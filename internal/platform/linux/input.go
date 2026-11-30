@@ -176,6 +176,11 @@ func (w *window) pointerDown(at driver.Point, button uint32, device uintptr, sta
 		w.pressConsumed = true
 		return
 	}
+	if w.beginWindowResize(button, device, at) {
+		w.pressConsumed = true
+		w.panning = nil
+		return
+	}
 	if button == 1 {
 		w.pressedDown = true
 		w.pressEdge(driver.EventPressDown, at)
@@ -924,6 +929,111 @@ type windowMove struct {
 
 // windowMoveSlop is how far a press on a window drag region travels before it moves the window, in points, as GTK's drag threshold.
 const windowMoveSlop = 8
+
+const (
+	// windowResizeBorder is the hit width of an undecorated hidden-title-bar
+	// window's edge resize handles in points; windowResizeCorner widens the
+	// corner grab zone along the perpendicular axis once on an edge.
+	windowResizeBorder driver.Points = 6
+	windowResizeCorner driver.Points = 14
+)
+
+// GdkSurfaceEdge values from <gdk/gdksurface.h>.
+const (
+	gdkSurfaceEdgeNorthWest int32 = 0
+	gdkSurfaceEdgeNorth     int32 = 1
+	gdkSurfaceEdgeNorthEast int32 = 2
+	gdkSurfaceEdgeWest      int32 = 3
+	gdkSurfaceEdgeEast      int32 = 4
+	gdkSurfaceEdgeSouthWest int32 = 5
+	gdkSurfaceEdgeSouth     int32 = 6
+	gdkSurfaceEdgeSouthEast int32 = 7
+)
+
+// windowResizeEdge reports which border or corner of a size-sized window at
+// falls on, along with the CSS cursor name for that resize direction.
+func windowResizeEdge(at driver.Point, size driver.Size) (edge int32, cursor string, ok bool) {
+	if size.Width <= 0 || size.Height <= 0 {
+		return 0, "", false
+	}
+	if at.X < 0 || at.Y < 0 || at.X > size.Width || at.Y > size.Height {
+		return 0, "", false
+	}
+	border := min(windowResizeBorder, size.Width/4, size.Height/4)
+	if border <= 0 {
+		return 0, "", false
+	}
+	corner := max(border, min(windowResizeCorner, size.Width/3, size.Height/3))
+	left := at.X < border
+	right := at.X >= size.Width-border
+	top := at.Y < border
+	bottom := at.Y >= size.Height-border
+	if !left && !right && !top && !bottom {
+		return 0, "", false
+	}
+	if top || bottom {
+		left = at.X < corner
+		right = at.X >= size.Width-corner
+	}
+	if left || right {
+		top = at.Y < corner
+		bottom = at.Y >= size.Height-corner
+	}
+	switch {
+	case top && left:
+		return gdkSurfaceEdgeNorthWest, "nw-resize", true
+	case top && right:
+		return gdkSurfaceEdgeNorthEast, "ne-resize", true
+	case bottom && left:
+		return gdkSurfaceEdgeSouthWest, "sw-resize", true
+	case bottom && right:
+		return gdkSurfaceEdgeSouthEast, "se-resize", true
+	case top:
+		return gdkSurfaceEdgeNorth, "n-resize", true
+	case bottom:
+		return gdkSurfaceEdgeSouth, "s-resize", true
+	case left:
+		return gdkSurfaceEdgeWest, "w-resize", true
+	case right:
+		return gdkSurfaceEdgeEast, "e-resize", true
+	default:
+		return 0, "", false
+	}
+}
+
+// resizeEdge reports the resize handle under surface point at for an
+// undecorated hidden-title-bar window that can currently be resized.
+func (w *window) resizeEdge(at driver.Point) (edge int32, cursor string, ok bool) {
+	if !w.hidden() || !w.ownWindow() || w.transparent || w.chrome.constraints.NoResize || w.surface == 0 || w.win == 0 {
+		return 0, "", false
+	}
+	if gtkWindowIsMaximized(w.win) != 0 {
+		return 0, "", false
+	}
+	size := driver.Size{
+		Width:  driver.Points(gtkWidgetGetWidth(w.surface)),
+		Height: driver.Points(gtkWidgetGetHeight(w.surface)),
+	}
+	return windowResizeEdge(at, size)
+}
+
+// beginWindowResize hands a left-button press on an undecorated hidden-title-bar
+// window's edge or corner to the window manager to resize the window.
+func (w *window) beginWindowResize(button uint32, device uintptr, at driver.Point) bool {
+	if button != 1 || device == 0 {
+		return false
+	}
+	edge, _, ok := w.resizeEdge(at)
+	if !ok {
+		return false
+	}
+	surface := gtkNativeGetSurface(gtkWidgetGetNative(w.surface))
+	if surface == 0 {
+		return false
+	}
+	gdkToplevelBeginResize(surface, edge, device, 1, float64(at.X), float64(at.Y), 0)
+	return true
+}
 
 // beginWindowDrag takes a press of button that is in a window drag region and not on a nearer control: the second press of a double click does what the desktop's title bars do, and another press of the first button moves the window once it is dragged.
 func (w *window) beginWindowDrag(button uint32, device uintptr, at driver.Point) bool {

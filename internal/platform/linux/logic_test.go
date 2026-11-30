@@ -597,6 +597,38 @@ func TestTitleBarDoubleClickFollowsGTK(t *testing.T) {
 	}
 }
 
+func TestWindowResizeEdge(t *testing.T) {
+	size := driver.Size{Width: 800, Height: 600}
+	cases := []struct {
+		name       string
+		at         driver.Point
+		wantEdge   int32
+		wantCursor string
+		wantOK     bool
+	}{
+		{"center", driver.Point{X: 400, Y: 300}, 0, "", false},
+		{"just inside left", driver.Point{X: 10, Y: 300}, 0, "", false},
+		{"top-left corner", driver.Point{X: 2, Y: 10}, gdkSurfaceEdgeNorthWest, "nw-resize", true},
+		{"top-right corner", driver.Point{X: 790, Y: 2}, gdkSurfaceEdgeNorthEast, "ne-resize", true},
+		{"bottom-left corner", driver.Point{X: 10, Y: 598}, gdkSurfaceEdgeSouthWest, "sw-resize", true},
+		{"bottom-right corner", driver.Point{X: 798, Y: 592}, gdkSurfaceEdgeSouthEast, "se-resize", true},
+		{"north edge", driver.Point{X: 400, Y: 2}, gdkSurfaceEdgeNorth, "n-resize", true},
+		{"south edge", driver.Point{X: 400, Y: 598}, gdkSurfaceEdgeSouth, "s-resize", true},
+		{"west edge", driver.Point{X: 2, Y: 300}, gdkSurfaceEdgeWest, "w-resize", true},
+		{"east edge", driver.Point{X: 798, Y: 300}, gdkSurfaceEdgeEast, "e-resize", true},
+		{"outside", driver.Point{X: -1, Y: 300}, 0, "", false},
+	}
+	for _, tc := range cases {
+		edge, cur, ok := windowResizeEdge(tc.at, size)
+		if ok != tc.wantOK || edge != tc.wantEdge || cur != tc.wantCursor {
+			t.Errorf("%s (%+v): got (%d, %q, %v), want (%d, %q, %v)", tc.name, tc.at, edge, cur, ok, tc.wantEdge, tc.wantCursor, tc.wantOK)
+		}
+	}
+	if _, _, ok := windowResizeEdge(driver.Point{X: 1, Y: 1}, driver.Size{}); ok {
+		t.Error("zero-size window reported a resize edge")
+	}
+}
+
 func TestTextDecorationAndContentBounds(t *testing.T) {
 	l := &textLayout{
 		width:  60,

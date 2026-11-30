@@ -308,41 +308,49 @@ func (w *window) updatePointerCursor() {
 		text = hit(root, w.lastPointer, func(v *view) bool { return v.kind == driver.KindText })
 	}
 	if root := w.view(w.root); root != nil && w.pointerIn {
-		cursor := driver.CursorAuto
-		var custom *driver.CustomCursor
-		for v := hit(root, w.lastPointer, func(*view) bool { return true }); v != nil; v = v.parent {
-			st := v.shownStyle()
-			if st.CursorImage != nil {
-				cursor, custom = st.Cursor, st.CursorImage
-				break
+		if _, edgeCursor, ok := w.resizeEdge(w.lastPointer); ok {
+			key := "edge:" + edgeCursor
+			if !w.surfaceCursorSet || w.surfaceCursorKey != key {
+				gtkWidgetSetCursorFromName(w.surface, cstr(edgeCursor))
+				w.surfaceCursor, w.surfaceCursorKey, w.surfaceCursorSet = driver.CursorAuto, key, true
 			}
-			if c := st.Cursor; c != driver.CursorAuto {
-				cursor = c
-				break
+		} else {
+			cursor := driver.CursorAuto
+			var custom *driver.CustomCursor
+			for v := hit(root, w.lastPointer, func(*view) bool { return true }); v != nil; v = v.parent {
+				st := v.shownStyle()
+				if st.CursorImage != nil {
+					cursor, custom = st.Cursor, st.CursorImage
+					break
+				}
+				if c := st.Cursor; c != driver.CursorAuto {
+					cursor = c
+					break
+				}
 			}
-		}
-		var customCur uintptr
-		var customKey string
-		if custom != nil {
-			customCur, customKey = w.customGdkCursor(custom, cursor)
-			if customCur == 0 {
-				cursor = custom.EffectiveFallback(cursor)
+			var customCur uintptr
+			var customKey string
+			if custom != nil {
+				customCur, customKey = w.customGdkCursor(custom, cursor)
+				if customCur == 0 {
+					cursor = custom.EffectiveFallback(cursor)
+				}
 			}
-		}
-		switch {
-		case w.surfaceCursorSet && customKey != "" && customKey == w.surfaceCursorKey:
-			// Already showing this custom cursor.
-		case customCur != 0:
-			gtkWidgetSetCursor(w.surface, customCur)
-			w.surfaceCursor, w.surfaceCursorKey, w.surfaceCursorSet = cursor, customKey, true
-		case w.surfaceCursorSet && w.surfaceCursorKey == "" && cursor == w.surfaceCursor:
-			// GTK makes a new cursor for every name it is given.
-		case cursor == driver.CursorAuto:
-			gtkWidgetSetCursorFromName(w.surface, nil)
-			w.surfaceCursor, w.surfaceCursorKey, w.surfaceCursorSet = cursor, "", true
-		default:
-			gtkWidgetSetCursorFromName(w.surface, cstr(cursor.Name()))
-			w.surfaceCursor, w.surfaceCursorKey, w.surfaceCursorSet = cursor, "", true
+			switch {
+			case w.surfaceCursorSet && customKey != "" && customKey == w.surfaceCursorKey:
+				// Already showing this custom cursor.
+			case customCur != 0:
+				gtkWidgetSetCursor(w.surface, customCur)
+				w.surfaceCursor, w.surfaceCursorKey, w.surfaceCursorSet = cursor, customKey, true
+			case w.surfaceCursorSet && w.surfaceCursorKey == "" && cursor == w.surfaceCursor:
+				// GTK makes a new cursor for every name it is given.
+			case cursor == driver.CursorAuto:
+				gtkWidgetSetCursorFromName(w.surface, nil)
+				w.surfaceCursor, w.surfaceCursorKey, w.surfaceCursorSet = cursor, "", true
+			default:
+				gtkWidgetSetCursorFromName(w.surface, cstr(cursor.Name()))
+				w.surfaceCursor, w.surfaceCursorKey, w.surfaceCursorSet = cursor, "", true
+			}
 		}
 	}
 	c, ok := driver.CursorAuto, false
