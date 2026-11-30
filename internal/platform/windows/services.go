@@ -526,12 +526,6 @@ func (v *view) reach(p driver.Point) (self, children bool) {
 	return self, children
 }
 
-// under reports whether p reaches v or its children.
-func (v *view) under(p driver.Point) bool {
-	self, children := v.reach(p)
-	return !v.style.Hidden && (self || children)
-}
-
 // press reports a click at p, with the modifiers and count of the
 // button's press: on text with links, with the offset of the character
 // under it; elsewhere the engine finds the view.

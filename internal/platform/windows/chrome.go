@@ -1089,32 +1089,7 @@ func (w *window) windowDragAt(p driver.Point) bool {
 	if root == nil {
 		return false
 	}
-	var path []*view
-	for v := root; v != nil; {
-		self, children := v.reach(p)
-		if v.style.Hidden || !self && !children {
-			break
-		}
-		if self {
-			path = append(path, v)
-		}
-		if !children {
-			break
-		}
-		p = v.local(p)
-		p.X += v.offset.X
-		p.Y += v.offset.Y
-		var next *view
-		for i := len(v.children) - 1; i >= 0; i-- {
-			if c := v.children[i]; c.under(p) {
-				next = c
-				break
-			}
-		}
-		v = next
-	}
-	for i := len(path) - 1; i >= 0; i-- {
-		v := path[i]
+	for v := pick(root, p); v != nil; v = v.parent {
 		switch v.props.WindowDrag {
 		case driver.WindowDragOn:
 			return true

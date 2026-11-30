@@ -2354,3 +2354,75 @@ func TestVideoAlphaRefusedNamesCodec(t *testing.T) {
 		}
 	}
 }
+
+// TestWindowDragAtBacktracksPastNonHittingSiblings verifies that windowDragAt
+// reaches an earlier title-bar drag handle when later siblings advertise
+// transformed descendants, use PointerEventsBoxNone, or are fully transparent,
+// while still honoring nearer controls and transformed overlays that actually
+// cover the point.
+func TestWindowDragAtBacktracksPastNonHittingSiblings(t *testing.T) {
+	visible := driver.ViewStyle{Opacity: 1}
+	root := &view{id: 1, kind: driver.KindView, style: visible,
+		frame: driver.Bounds{Size: driver.Size{Width: 1000, Height: 640}}}
+	titleBar := &view{id: 2, kind: driver.KindView, parent: root, style: visible,
+		frame: driver.Bounds{Size: driver.Size{Width: 1000, Height: 40}},
+		props: driver.ViewProps{WindowDrag: driver.WindowDragOn}}
+	controls := &view{id: 3, kind: driver.KindView, parent: titleBar, style: visible,
+		frame: driver.Bounds{Origin: driver.Point{X: 6, Y: 6}, Size: driver.Size{Width: 66, Height: 28}},
+		props: driver.ViewProps{WindowDrag: driver.WindowDragOff}}
+	button := &view{id: 4, kind: driver.KindView, parent: titleBar, style: visible,
+		frame:  driver.Bounds{Origin: driver.Point{X: 80, Y: 6}, Size: driver.Size{Width: 32, Height: 28}},
+		events: 1 << driver.EventPress}
+	title := &view{id: 5, kind: driver.KindText, parent: titleBar, style: visible,
+		frame: driver.Bounds{Origin: driver.Point{X: 140, Y: 12}, Size: driver.Size{Width: 120, Height: 16}}}
+	titleBar.children = []*view{controls, button, title}
+
+	// Sibling body below the title bar whose descendant carries a Transform,
+	// setting transformedKids so ReachView searches its children for any point.
+	body := &view{id: 6, kind: driver.KindView, parent: root, style: visible,
+		frame:           driver.Bounds{Origin: driver.Point{X: 0, Y: 40}, Size: driver.Size{Width: 1000, Height: 600}},
+		transformedKids: true}
+	toolbar := &view{id: 7, kind: driver.KindView, parent: body,
+		style: driver.ViewStyle{Opacity: 0, Transform: driver.Transform{TranslateY: 6}},
+		frame: driver.Bounds{Origin: driver.Point{X: 300, Y: 540}, Size: driver.Size{Width: 400, Height: 44}}}
+	body.children = []*view{toolbar}
+
+	// Pass-through box-none and fully transparent siblings covering the window.
+	boxNone := &view{id: 8, kind: driver.KindView, parent: root, style: visible,
+		frame: driver.Bounds{Size: driver.Size{Width: 1000, Height: 640}},
+		props: driver.ViewProps{PointerEvents: driver.PointerEventsBoxNone}}
+	invisible := &view{id: 9, kind: driver.KindView, parent: root,
+		style: driver.ViewStyle{Opacity: 0},
+		frame: driver.Bounds{Size: driver.Size{Width: 1000, Height: 40}}}
+
+	root.children = []*view{titleBar, body, boxNone, invisible}
+	w := &window{root: 1, views: []*view{nil, root, titleBar, controls, button, title, body, toolbar, boxNone, invisible}}
+
+	if !w.windowDragAt(driver.Point{X: 400, Y: 20}) {
+		t.Fatal("windowDragAt(empty title bar) = false, want true")
+	}
+	if !w.windowDragAt(driver.Point{X: 180, Y: 20}) {
+		t.Fatal("windowDragAt(title text) = false, want true")
+	}
+	if w.windowDragAt(driver.Point{X: 20, Y: 20}) {
+		t.Fatal("windowDragAt(WindowDragOff controls) = true, want false")
+	}
+	if w.windowDragAt(driver.Point{X: 96, Y: 20}) {
+		t.Fatal("windowDragAt(pressable button) = true, want false")
+	}
+	if w.windowDragAt(driver.Point{X: 400, Y: 120}) {
+		t.Fatal("windowDragAt(body below title bar) = true, want false")
+	}
+
+	// A transformed interactive child that actually lands over the title bar
+	// takes the pointer ahead of the title bar.
+	floating := &view{id: 10, kind: driver.KindView, parent: body,
+		style:  driver.ViewStyle{Opacity: 1, Transform: driver.Transform{TranslateY: -40}},
+		frame:  driver.Bounds{Origin: driver.Point{X: 350, Y: 10}, Size: driver.Size{Width: 100, Height: 30}},
+		events: 1 << driver.EventPress}
+	body.children = append(body.children, floating)
+	w.views = append(w.views, floating)
+	if w.windowDragAt(driver.Point{X: 400, Y: 20}) {
+		t.Fatal("windowDragAt(transformed pressable child over title bar) = true, want false")
+	}
+}
