@@ -258,27 +258,99 @@ func headerHeights() [2]driver.Points {
 	return [2]driver.Points{driver.Points(h), driver.Points(h + 52)}
 }
 
+// newNavBar allocates and configures a fresh UINavigationBar and its items.
+func (s *surface) newNavBar() *navBar {
+	b := &navBar{}
+	b.bar = objc.ID(apple.Msg(objc.ID(apple.Class("UINavigationBar")), selNew))
+	apple.Msg(b.bar, selSetDeleg, uintptr(navDelegate))
+	s.directTree(b.bar)
+	const flexibleWidth = 2
+	apple.Msg(b.bar, sel("setAutoresizingMask:"), flexibleWidth)
+	if apple.MsgBool(b.bar, sel("respondsToSelector:"), uintptr(sel("setPreferredBehavioralStyle:"))) {
+		const pad = 2
+		apple.Msg(b.bar, sel("setPreferredBehavioralStyle:"), pad)
+	}
+	// Outside a navigation controller the bar has no margins of its own.
+	b.bar.Send(sel("setLayoutMargins:"), edgeInsets{Left: 16, Right: 16})
+	b.item = objc.ID(apple.Msg(objc.ID(apple.Class("UINavigationItem")), selNew))
+	b.back = objc.ID(apple.Msg(objc.ID(apple.Class("UINavigationItem")), selNew))
+	return b
+}
+
+// warmNavBar creates one clean spare UINavigationBar and runs an initial hidden
+// layout pass inside the surface's window so UIKit instantiates the bar's
+// internal content subviews and backdrop off the push frame.
+func (s *surface) warmNavBar() {
+	if s.closed || s.spareBar != nil || s.native == 0 || s.uiWindow() == 0 || onTV() {
+		return
+	}
+	b := s.newNavBar()
+	b.item.Send(sel("setTitle:"), apple.NSString(" "))
+	b.back.Send(sel("setTitle:"), apple.NSString(" "))
+	b.item.Send(sel("setLeftItemsSupplementBackButton:"), true)
+	s.showLargeTitle(b)
+	array := objc.ID(apple.Class("NSMutableArray")).Send(selNew)
+	array.Send(sel("addObject:"), b.back)
+	array.Send(sel("addObject:"), b.item)
+	b.bar.Send(sel("setItems:animated:"), array, false)
+	array.Send(selRelease)
+	s.styleBar(b, &driver.ScreenConfig{})
+	w := objc.Send[apple.CGRect](s.native, selBounds).Size.Width
+	if w <= 0 {
+		w = 390
+	}
+	h := float64(s.headers[0])
+	if h <= 0 {
+		h = 44
+	}
+	b.bar.Send(selSetFrame, apple.Rect(0, 0, w, h))
+	b.bar.Send(selSetHidden, true)
+	apple.Msg(s.native, selAddSubview, uintptr(b.bar))
+	b.bar.Send(sel("layoutIfNeeded"))
+	b.bar.Send(selRemoveFromSuperview)
+	b.bar.Send(selSetHidden, false)
+	s.spareBar = b
+}
+
+// scheduleWarmNavBar prepares one spare UINavigationBar on a later main-queue
+// turn so the next route push avoids UIKit's first-layout spike.
+func (s *surface) scheduleWarmNavBar() {
+	if s.spareBar != nil || s.warmBarPending || s.closed || onTV() {
+		return
+	}
+	s.warmBarPending = true
+	apple.OnMain(func() {
+		s.warmBarPending = false
+		s.warmNavBar()
+	})
+}
+
+// releaseSpareBar releases any pre-warmed spare navigation bar held by s.
+func (s *surface) releaseSpareBar() {
+	if b := s.spareBar; b != nil {
+		s.spareBar = nil
+		b.bar.Send(selRelease)
+		b.item.Send(selRelease)
+		b.back.Send(selRelease)
+	}
+}
+
 // configureScreen applies screen v's header.
 func (s *surface) configureScreen(v *view, c *driver.ScreenConfig) {
 	b := v.bar
 	if b == nil {
-		b = &navBar{}
-		b.bar = objc.ID(apple.Class("UINavigationBar")).Send(selNew)
-		b.bar.Send(selSetDeleg, navDelegate)
-		s.directTree(b.bar)
-		const flexibleWidth = 2
-		b.bar.Send(sel("setAutoresizingMask:"), flexibleWidth)
-		if objc.Send[bool](b.bar, sel("respondsToSelector:"), sel("setPreferredBehavioralStyle:")) {
-			const pad = 2
-			b.bar.Send(sel("setPreferredBehavioralStyle:"), pad)
+		if s.spareBar != nil {
+			b = s.spareBar
+			s.spareBar = nil
+		} else {
+			b = s.newNavBar()
 		}
-		// Outside a navigation controller the bar has no margins of its own.
-		b.bar.Send(sel("setLayoutMargins:"), edgeInsets{Left: 16, Right: 16})
-		b.item = objc.ID(apple.Class("UINavigationItem")).Send(selNew)
-		b.back = objc.ID(apple.Class("UINavigationItem")).Send(selNew)
 		apple.Msg(v.native, selAddSubview, uintptr(b.bar))
 		bars[b.bar] = v
 		v.bar = b
+		if !c.CanGoBack {
+			s.scheduleWarmNavBar()
+		}
 		// Core already lays out a new screen using s.headers[0]/[1]; only
 		// dispatch EventScreenHeader if UIKit's measured bar height differs.
 		if c.LargeTitle {
@@ -1189,6 +1261,7 @@ func (s *surface) endSlide(sl *slide) {
 				v.native.Send(selSetHidden, v.style.Hidden)
 			}
 		}
+		s.scheduleWarmNavBar()
 		return
 	}
 	for _, v := range []*view{sl.top, sl.below} {
@@ -1204,6 +1277,7 @@ func (s *surface) endSlide(sl *slide) {
 	} else {
 		s.engine.Dispatch(driver.Event{Kind: driver.EventBackCancelled})
 	}
+	s.scheduleWarmNavBar()
 }
 
 // edgeSwiped follows a swipe back: the screen follows the finger over the

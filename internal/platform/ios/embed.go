@@ -315,6 +315,7 @@ func (s *surface) close() {
 		return
 	}
 	s.closed = true
+	s.releaseSpareBar()
 	s.dismissAppClipOverlay()
 	s.stopHapticPattern()
 	s.sensors.Close()

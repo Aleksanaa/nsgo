@@ -46,3 +46,94 @@ func TestNativeHeaderTitleAttributes(t *testing.T) {
 		}
 	})
 }
+
+func TestSpareNavBarPrewarmAndConsume(t *testing.T) {
+	onMainSync(func() {
+		app := objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication"))
+		window := objc.Send[objc.ID](app, sel("keyWindow"))
+		if window == 0 {
+			t.Fatal("no keyWindow")
+		}
+		host := objc.ID(apple.Class("UIView")).Send(selNew)
+		host.Send(selSetFrame, apple.Rect(0, 0, 393, 852))
+		window.Send(selAddSubview, host)
+		defer func() {
+			host.Send(selRemoveFromSuperview)
+			host.Send(selRelease)
+		}()
+
+		s := &surface{native: host, headers: headerHeights(), embedded: true}
+		defer s.releaseSpareBar()
+
+		s.warmNavBar()
+		if s.spareBar == nil {
+			t.Fatal("warmNavBar did not create spareBar")
+		}
+		spare := s.spareBar
+		if spare.bar.Send(selSuperview) != 0 {
+			t.Error("spareBar remained attached to superview after warming")
+		}
+		if objc.Send[bool](spare.bar, sel("isHidden")) {
+			t.Error("spareBar remained hidden after warming")
+		}
+		if !spare.styled || spare.itemsSet {
+			t.Errorf("spareBar state styled=%t itemsSet=%t, want true/false", spare.styled, spare.itemsSet)
+		}
+
+		// Direction changes reach the detached spare bar.
+		s.rtl, s.directed = true, true
+		s.applyDirection()
+		if attr := objc.Send[int](spare.bar, sel("semanticContentAttribute")); attr != semanticRTL {
+			t.Errorf("spareBar semanticContentAttribute = %d, want %d (RTL)", attr, semanticRTL)
+		}
+
+		// configureScreen consumes the spare bar and applies the real screen's items and style.
+		screen := objc.ID(apple.Class("UIView")).Send(selNew)
+		screen.Send(selSetFrame, apple.Rect(0, 0, 393, 852))
+		defer func() {
+			if spare.bar != 0 {
+				delete(bars, spare.bar)
+				spare.bar.Send(selRemoveFromSuperview)
+				spare.bar.Send(selRelease)
+				spare.item.Send(selRelease)
+				spare.back.Send(selRelease)
+			}
+			screen.Send(selRelease)
+		}()
+
+		v := &view{surface: s, id: 1, native: screen}
+		cfg := &driver.ScreenConfig{
+			Title:        "Details",
+			BackTitle:    "Home",
+			CanGoBack:    true,
+			HeaderHeight: 98,
+			Background:   driver.RGB(0x112233),
+		}
+		s.configureScreen(v, cfg)
+		if s.spareBar != nil {
+			t.Error("configureScreen did not consume spareBar")
+		}
+		if v.bar != spare {
+			t.Error("configureScreen did not reuse the pre-warmed spareBar")
+		}
+		if !v.bar.itemsSet {
+			t.Error("configureScreen did not set navigation items on consumed spareBar")
+		}
+		if got := apple.GoString(v.bar.item.Send(sel("title"))); got != "Details" {
+			t.Errorf("title = %q, want Details", got)
+		}
+		if got := apple.GoString(v.bar.back.Send(sel("title"))); got != "Home" {
+			t.Errorf("back title = %q, want Home", got)
+		}
+
+		// releaseSpareBar clears and releases a freshly warmed bar.
+		s.warmNavBar()
+		if s.spareBar == nil {
+			t.Fatal("second warmNavBar did not create spareBar")
+		}
+		s.releaseSpareBar()
+		if s.spareBar != nil {
+			t.Error("releaseSpareBar did not clear spareBar")
+		}
+	})
+}
