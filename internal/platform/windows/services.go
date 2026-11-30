@@ -498,6 +498,12 @@ func (v *view) PointerChildren(local driver.Point) (driver.Point, []*view) {
 }
 
 func (v *view) ScrollbarContains(local driver.Point) bool {
+	if in := v.field; v.kind == driver.KindInput && in != nil && in.multiline() {
+		box := in.paddingBox()
+		local.X -= driver.Points(box.left)
+		local.Y -= driver.Points(box.top)
+		return !in.config.HideIndicator && in.bar().Contains(local)
+	}
 	return v.kind == driver.KindScroll && !v.scroll.HideIndicator && !v.scroll.Behavior.NoScroll && v.bar().Contains(local)
 }
 

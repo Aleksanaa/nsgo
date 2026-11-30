@@ -38,7 +38,9 @@ func TestRichEditPasteKeepsLastPageVisible(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("field did not gain focus")
 	}
+	windows[hwnd].engine.Sync()
 	onMain(t, hwnd, func(w *window) {
+		w.applyBatches()
 		in := w.focusedField()
 		if in == nil || in.ensureRichEdit() == nil {
 			t.Error("focused field did not initialize RichEdit")
@@ -80,6 +82,8 @@ func TestRichEditPasteKeepsLastPageVisible(t *testing.T) {
 		if pos, _, _ := in.re.vScrollMetrics(); pos != 0 {
 			t.Errorf("home: offset %.1f, want zero", pos)
 		}
+		in.selectRange(driver.TextRange{Start: 1, End: 3})
+		check("programmatic selection")
 		w.editKey(vkEnd, true, false, false)
 		check("end")
 		for i := 0; i < 4; i++ {
@@ -92,6 +96,7 @@ func TestRichEditPasteKeepsLastPageVisible(t *testing.T) {
 				t.Errorf("wheel %d: scrolling upward moved from %.1f to %.1f", i, before, after)
 			}
 			for frame := 0; frame < 3; frame++ {
+				w.apply(&driver.MountBatch{Root: w.root})
 				w.redrawAll()
 				w.paint()
 				if pos, _, _ := in.re.vScrollMetrics(); pos != after {
@@ -104,5 +109,15 @@ func TestRichEditPasteKeepsLastPageVisible(t *testing.T) {
 		in.setSize(in.width, 120)
 		in.re.scrollCaret()
 		check("shrink viewport")
+		// A layout commit must still place the IME while RichEdit composes.
+		in.re.composing = true
+		w.apply(&driver.MountBatch{Root: w.root})
+		in.re.composing = false
+		w.withContext(func(himc uintptr) {
+			var comp compositionForm
+			if r, _, _ := immGetCompositionWindow.Call(himc, uintptr(unsafe.Pointer(&comp))); r == 0 || comp.pos == sentinel {
+				t.Error("composing input did not place the IME after a mount batch")
+			}
+		})
 	})
 }

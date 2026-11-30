@@ -2057,7 +2057,7 @@ func (w *window) apply(b *driver.MountBatch) {
 	}
 	w.checkFocus()
 	w.checkControlFocus()
-	w.placeIME()
+	w.followCaretIME()
 	// Views that moved, appeared or went under a still pointer.
 	if !w.panelStepping {
 		if w.panelHoverLayout {
@@ -2512,6 +2512,11 @@ func (w *window) pressBar(at driver.Point) bool {
 	if v == nil {
 		return false
 	}
+	if in := v.field; in != nil {
+		box := in.paddingBox()
+		local.X -= driver.Points(box.left)
+		local.Y -= driver.Points(box.top)
+	}
 	w.barDrag = &barDrag{v: v, origin: driver.Point{X: at.X - local.X, Y: at.Y - local.Y}, drag: v.bar().PressIndicator(local)}
 	w.showBar(v)
 	w.interruptScroll(v)
@@ -2529,7 +2534,12 @@ func (w *window) dragBar(at driver.Point) {
 		return
 	}
 	w.interruptScroll(d.v) // the bar takes over
-	w.scrollTo(d.v, d.drag.Offset(driver.Point{X: at.X - d.origin.X, Y: at.Y - d.origin.Y}))
+	offset := d.drag.Offset(driver.Point{X: at.X - d.origin.X, Y: at.Y - d.origin.Y})
+	if in := d.v.field; in != nil {
+		in.setScroll(float32(offset.Y))
+		return
+	}
+	w.scrollTo(d.v, offset)
 }
 
 func barAt(v *view, p driver.Point) (*view, driver.Point) {

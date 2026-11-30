@@ -316,6 +316,7 @@ func (in *textInput) onRichEditScroll() {
 		if in.scroll != old && in.v != nil {
 			in.w.showBar(in.v)
 		}
+		in.reportScroll(false)
 	}
 	in.caretMoved()
 	if in.v != nil {
@@ -571,31 +572,29 @@ func (in *textInput) scrollDelta(dy driver.Points) bool {
 		return false
 	}
 	if in.re != nil {
+		if pos, _, ok := in.re.vScrollMetrics(); ok {
+			in.scroll = pos
+		}
+	}
+	return in.setScroll(in.scroll + float32(dy))
+}
+
+// setScroll moves the editor without acknowledging an app scroll command:
+// wheel and scrollbar drags use the same native offset as ScrollTo.
+func (in *textInput) setScroll(y float32) bool {
+	if !in.multiline() {
+		return false
+	}
+	if in.re != nil {
 		if pos, ch, ok := in.re.vScrollMetrics(); ok {
 			in.scroll = pos
 			in.contentHeight = ch
 		}
-		maxScroll := max(in.contentHeight-in.height, 0)
-		if maxScroll <= 0 {
-			return false
-		}
-		to := min(max(in.scroll+float32(dy), 0), maxScroll)
+		to := min(max(y, 0), max(in.contentHeight-in.height, 0))
 		if to == in.scroll || !in.re.setVScroll(to) {
 			return false
 		}
-		if pos, ch, ok := in.re.vScrollMetrics(); ok {
-			in.scroll = pos
-			in.contentHeight = ch
-		} else {
-			in.scroll = to
-		}
-		if in.w != nil && in.v != nil {
-			in.w.showBar(in.v)
-			in.w.redrawView(in.v)
-		}
-		if in.w != nil {
-			in.caretMoved()
-		}
+		in.onRichEditScroll()
 		return true
 	}
 	if in.contentHeight == 0 && in.w != nil {
@@ -603,11 +602,7 @@ func (in *textInput) scrollDelta(dy driver.Points) bool {
 			in.contentHeight = layoutMetrics(l).height
 		}
 	}
-	maxScroll := max(in.contentHeight-in.height, 0)
-	if maxScroll <= 0 {
-		return false
-	}
-	to := min(max(in.scroll+float32(dy), 0), maxScroll)
+	to := min(max(y, 0), max(in.contentHeight-in.height, 0))
 	if to == in.scroll {
 		return false
 	}
@@ -764,6 +759,11 @@ func (in *textInput) maxScroll() float32 {
 	if !in.multiline() || in.model.text == "" && !in.model.composing() {
 		return 0
 	}
+	if in.re != nil {
+		if _, height, ok := in.re.vScrollMetrics(); ok {
+			return max(height-in.height, 0)
+		}
+	}
 	layout := in.textLayout()
 	if layout == nil {
 		return 0
@@ -804,12 +804,7 @@ func (in *textInput) scrollTo(p driver.Point) {
 	}
 	in.scrollApplied++
 	in.setSize(float32(in.config.Content.Size.Width), float32(in.config.Content.Size.Height))
-	maxY := in.maxScroll()
-	next := min(max(float32(p.Y), 0), maxY)
-	if next != in.scroll {
-		in.scroll = next
-		in.w.redrawView(in.v)
-	}
+	in.setScroll(float32(p.Y))
 	in.reportScroll(true)
 }
 
@@ -944,7 +939,7 @@ func (in *textInput) draw(p *painter, world matrix) {
 }
 
 func (in *textInput) drawScrollBar(p *painter) {
-	if in.v == nil || in.v.barAlpha <= 0 {
+	if in.config.HideIndicator || in.v == nil || in.v.barAlpha <= 0 {
 		return
 	}
 	if thumb, _, ok := in.bar().Indicator(); ok {
@@ -1360,7 +1355,7 @@ func (w *window) placeIME() {
 	})
 }
 
-// followCaretIME places the IME's windows after RichEdit moves the caret,
+// followCaretIME places the IME's windows after a caret or layout change,
 // when imeFollowsCaret says to.
 func (w *window) followCaretIME() {
 	if in := w.focusedField(); in != nil && !imeFollowsCaret(in.re != nil, in.re != nil && in.re.composing) {
@@ -1571,7 +1566,7 @@ func (in *textInput) afterEdit(changed bool) {
 	in.wakeCaret()
 	in.reveal()
 	w.invalidate()
-	w.placeIME()
+	w.followCaretIME()
 }
 
 // reportSelection reports the selection in UTF-16 units, if it moved.
@@ -1623,7 +1618,7 @@ func (in *textInput) selectRange(r driver.TextRange) {
 		if in.focused {
 			in.wakeCaret()
 			in.reveal()
-			in.w.placeIME()
+			in.w.followCaretIME()
 		}
 		in.w.invalidate()
 		return
