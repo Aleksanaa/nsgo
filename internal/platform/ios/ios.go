@@ -259,9 +259,11 @@ type surface struct {
 	// tops is the screen each stack shows, as the core last said, slides
 	// the stacks whose screens move, and changes the stacks a batch
 	// changes the screens of (nav.go).
-	tops           map[*view]*view
-	slides         map[*view]*slide
-	changes        []stackChange
+	tops    map[*view]*view
+	slides  map[*view]*slide
+	changes []stackChange
+	// spareBar is a navigation bar laid out ahead of the next screen that
+	// needs one, and warmBarPending says one is being prepared (nav.go).
 	spareBar       *navBar
 	warmBarPending bool
 	// history is how many entries back goes through (ItemHistory).
