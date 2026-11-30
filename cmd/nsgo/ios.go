@@ -737,7 +737,7 @@ type iosDevice struct {
 	Platform      string // "iOS", "tvOS"
 	UDID          string
 	Serial        string
-	ECID          int64
+	ECID          uint64
 	Paired        bool
 	Connected     bool
 	DeveloperMode bool
@@ -762,7 +762,7 @@ type devicectlDevice struct {
 		Platform     string `json:"platform"`
 		UDID         string `json:"udid"`
 		SerialNumber string `json:"serialNumber"`
-		ECID         int64  `json:"ecid"`
+		ECID         uint64 `json:"ecid"`
 	} `json:"hardwareProperties"`
 	ConnectionProperties struct {
 		PairingState string `json:"pairingState"`
@@ -774,7 +774,7 @@ type devicectlDevice struct {
 			Platform     string `json:"platform"`
 			UDID         string `json:"udid"`
 			SerialNumber string `json:"serialNumber"`
-			ECID         int64  `json:"ecid"`
+			ECID         uint64 `json:"ecid"`
 		} `json:"hardware"`
 		State struct {
 			Name                string          `json:"name"`
@@ -826,7 +826,7 @@ func (d devicectlDevice) serial() string {
 	return d.Properties.Hardware.SerialNumber
 }
 
-func (d devicectlDevice) ecid() int64 {
+func (d devicectlDevice) ecid() uint64 {
 	if d.HardwareProperties.ECID != 0 {
 		return d.HardwareProperties.ECID
 	}

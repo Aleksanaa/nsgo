@@ -139,6 +139,47 @@ func TestParseIOSDevices(t *testing.T) {
 	}
 }
 
+func TestParseIOSDevicesHighBitECID(t *testing.T) {
+	// Apple device ECIDs are unsigned 64-bit integers and frequently have bit 63 set
+	// (> math.MaxInt64), e.g. paired Apple Watches in `xcrun devicectl list devices`.
+	const highECID uint64 = 16184543189905391662
+	data := `{"result": {"devices": [
+		{
+			"identifier": "WATCH-1",
+			"deviceProperties": {"name": "Apple Watch"},
+			"hardwareProperties": {"reality": "physical", "platform": "watchOS", "udid": "00008301-0000000000000001", "ecid": 16184543189905391662},
+			"connectionProperties": {"pairingState": "paired", "tunnelState": "unavailable"}
+		},
+		{
+			"identifier": "LEGACY-1",
+			"properties": {
+				"hardware": {"reality": "physical", "platform": "iOS", "udid": "00008150-0000000000000002", "ecid": 16184543189905391662},
+				"state": {"name": "iPhone Air", "developerModeStatus": "enabled"},
+				"connection": {"pairingState": "paired", "state": "connected"}
+			}
+		}
+	]}}`
+	devices, err := parseIOSDevices([]byte(data))
+	if err != nil {
+		t.Fatalf("parseIOSDevices failed on uint64 ECID > math.MaxInt64: %v", err)
+	}
+	if len(devices) != 2 {
+		t.Fatalf("got %d devices, want 2: %+v", len(devices), devices)
+	}
+	for i, d := range devices {
+		if d.ECID != highECID {
+			t.Fatalf("device[%d].ECID = %d, want %d", i, d.ECID, highECID)
+		}
+	}
+	got, err := pickIOSDevice(iOS, devices, "16184543189905391662")
+	if err != nil {
+		t.Fatalf("pickIOSDevice by high-bit ECID: %v", err)
+	}
+	if got.UDID != "00008150-0000000000000002" {
+		t.Fatalf("picked %+v, want iPhone Air", got)
+	}
+}
+
 func TestParseIOSDevicesProperties(t *testing.T) {
 	data := `{"result": {"devices": [{
 		"identifier": "X",
