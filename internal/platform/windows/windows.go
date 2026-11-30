@@ -620,8 +620,9 @@ type window struct {
 	controlFocus, restoreControl *view
 	// textSelection is the selection of an area, and selected the texts
 	// that highlight a part of it (selection.go).
-	textSelection *textselect.Selection
-	selected      []*view
+	textSelection       *textselect.Selection
+	selected            []*view
+	selectionAutoScroll *selectionAutoScroll
 	// touching is the touch that may drag a scroll view (touchscroll.go).
 	touching *touchScroll
 	// blockNative is set while the touch responder keeps the scroll views from the touches (ItemBlockNative).
@@ -3176,6 +3177,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		}
 		if lParam != hwnd && w.textSelection != nil {
 			w.textSelection.Dragging = false
+			w.selectionAutoScroll = nil
 		}
 		w.releaseBar()
 		w.captureLost(lParam)
