@@ -231,7 +231,7 @@ func loadChecked(ctx context.Context, uri string, check func(string) error, prog
 		if err := check(canonURL); err != nil {
 			return nil, err
 		}
-		return os.ReadFile(canonPath)
+		return readFile(ctx, canonPath, progress)
 	}
 }
 
@@ -322,7 +322,7 @@ func (c *call) fetch(ctx context.Context, uri string) {
 	if inflight[uri] == c {
 		delete(inflight, uri)
 	}
-	if err == nil {
+	if err == nil && ctx.Err() == nil {
 		cache.put(uri, data, nil, false)
 	}
 	c.data, c.err = data, err
@@ -354,7 +354,7 @@ func fetch(ctx context.Context, uri string, progress Progress) ([]byte, error) {
 		if err != nil {
 			return nil, fmt.Errorf("imageload: %s: %w", uri, err)
 		}
-		return os.ReadFile(path)
+		return readFile(ctx, path, progress)
 	case strings.HasPrefix(uri, "http://"), strings.HasPrefix(uri, "https://"):
 		if c := disk.Load(); c != nil {
 			return c.fetch(ctx, uri, progress)
@@ -368,7 +368,59 @@ func fetch(ctx context.Context, uri string, progress Progress) ([]byte, error) {
 		}
 		return resp.Body, nil
 	}
-	return os.ReadFile(uri)
+	return readFile(ctx, uri, progress)
+}
+
+// fileReadChunk bounds each Read during local file loads so cancelling ctx
+// stops large reads (e.g. from network-mounted volumes) promptly.
+const fileReadChunk = 256 << 10
+
+func readFile(ctx context.Context, path string, progress Progress) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var total int64
+	if info, err := f.Stat(); err == nil && info.Mode().IsRegular() && info.Size() > 0 {
+		total = info.Size()
+	}
+	return readContext(ctx, f, total, progress)
+}
+
+func readContext(ctx context.Context, r io.Reader, total int64, progress Progress) ([]byte, error) {
+	initCap := int64(32 << 10)
+	if total > 0 {
+		// +1 lets the final Read see io.EOF without reallocating the buffer.
+		initCap = min(total+1, 64<<20)
+	}
+	buf := make([]byte, 0, initCap)
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if len(buf) == cap(buf) {
+			buf = append(buf, 0)[:len(buf)]
+		}
+		end := min(len(buf)+fileReadChunk, cap(buf))
+		n, err := r.Read(buf[len(buf):end])
+		buf = buf[:len(buf)+n]
+		if n > 0 && progress != nil {
+			progress(int64(len(buf)), max(total, 0))
+		}
+		if err == io.EOF {
+			if cerr := ctx.Err(); cerr != nil {
+				return nil, cerr
+			}
+			return buf, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
 }
 
 // ReadAll reads r to its end, total bytes long or 0 when unknown,

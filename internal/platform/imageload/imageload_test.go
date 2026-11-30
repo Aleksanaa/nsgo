@@ -1,9 +1,15 @@
 package imageload
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -276,5 +282,103 @@ func TestCacheBudgetLRUKeepAndClamping(t *testing.T) {
 	Release(ownerB, "https://example.invalid/big")
 	if CacheSize() != 0 || UnkeptCacheSize() != 0 {
 		t.Fatalf("released big not trimmed at limit 0: total=%d unkept=%d", CacheSize(), UnkeptCacheSize())
+	}
+}
+
+type chunkCancelReader struct {
+	reads   int
+	cancel  context.CancelFunc
+	payload []byte
+	pos     int
+}
+
+func (r *chunkCancelReader) Read(p []byte) (int, error) {
+	r.reads++
+	if r.pos >= len(r.payload) {
+		return 0, io.EOF
+	}
+	n := copy(p, r.payload[r.pos:])
+	r.pos += n
+	if r.reads == 1 && r.cancel != nil {
+		r.cancel()
+	}
+	return n, nil
+}
+
+func TestFileReadRespectsCancellationAndProgress(t *testing.T) {
+	isolatedCache(t)
+
+	// 1. Mid-read cancellation stops reading after the first chunk.
+	ctx, cancel := context.WithCancel(context.Background())
+	payload := bytes.Repeat([]byte("a"), fileReadChunk*3+17)
+	cr := &chunkCancelReader{cancel: cancel, payload: payload}
+	if _, err := readContext(ctx, cr, int64(len(payload)), nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("readContext cancelled err = %v, want context.Canceled", err)
+	}
+	if cr.reads != 1 {
+		t.Fatalf("readContext performed %d reads after cancel on chunk 1, want 1", cr.reads)
+	}
+
+	// 2. Local file: load reports progress across chunks and returns exact bytes.
+	dir := t.TempDir()
+	bigPath := filepath.Join(dir, "big.bin")
+	if err := os.WriteFile(bigPath, payload, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fileURI := driver.CanonicalFileURL(bigPath, runtime.GOOS == "windows")
+	var progressCalls int
+	var lastLoaded, lastTotal int64
+	got, err := Load(context.Background(), core.Src(fileURI), func(loaded, total int64) {
+		if loaded < lastLoaded {
+			t.Errorf("progress went backwards: %d < %d", loaded, lastLoaded)
+		}
+		progressCalls++
+		lastLoaded, lastTotal = loaded, total
+	})
+	if err != nil {
+		t.Fatalf("Load(file) err = %v", err)
+	}
+	if !bytes.Equal(got, payload) {
+		t.Fatalf("Load(file) returned %d bytes, want %d", len(got), len(payload))
+	}
+	if progressCalls < 2 || lastLoaded != int64(len(payload)) || lastTotal != int64(len(payload)) {
+		t.Fatalf("progress = (%d calls, %d/%d), want >=2 calls ending at %d/%d", progressCalls, lastLoaded, lastTotal, len(payload), len(payload))
+	}
+
+	// 3. Cancelled file: load does not populate the LRU cache.
+	otherPath := filepath.Join(dir, "other.bin")
+	if err := os.WriteFile(otherPath, payload, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	otherURI := driver.CanonicalFileURL(otherPath, runtime.GOOS == "windows")
+	beforeSize := CacheSize()
+	cancelledCtx, cancelNow := context.WithCancel(context.Background())
+	cancelNow()
+	if _, err := Load(cancelledCtx, core.Src(otherURI), nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled Load(file) err = %v, want context.Canceled", err)
+	}
+	// Wait briefly for any background fetch goroutine to exit.
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		_, stillInflight := inflight[otherURI]
+		mu.Unlock()
+		if !stillInflight {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if gotSize := CacheSize(); gotSize != beforeSize {
+		t.Fatalf("cancelled file load polluted LRU cache: size %d -> %d", beforeSize, gotSize)
+	}
+
+	// 4. Empty file reads cleanly.
+	emptyPath := filepath.Join(dir, "empty.bin")
+	if err := os.WriteFile(emptyPath, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	emptyData, err := readFile(context.Background(), emptyPath, nil)
+	if err != nil || len(emptyData) != 0 {
+		t.Fatalf("readFile(empty) = %d bytes, %v; want 0, nil", len(emptyData), err)
 	}
 }
