@@ -213,6 +213,9 @@ func (t *Tree) makeCommanded() {
 			if n == nil || n.deleted || t.detached(n) && (!n.created || commandNeedsPlacement(it.Kind)) {
 				continue
 			}
+			if it.Kind == driver.ItemFocus && n.input != nil && n.hidden {
+				continue
+			}
 			if !n.created {
 				t.makeNow(n)
 			}

@@ -111,6 +111,73 @@ func TestTabs(t *testing.T) {
 	app.Find("id:demo-Photos")
 }
 
+func TestTabShellBlursHiddenInput(t *testing.T) {
+	var selected *core.Signal[int]
+	var oldEditor, newEditor core.Ref
+	var built, blurred atomic.Int32
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		selected = core.NewSignal(cx, 0)
+		return core.View{Style: ui.FillRest, Children: []core.Node{
+			ui.Input{TestID: "outside-editor"},
+			ui.TabShell{Selected: selected.Get, OnChange: selected.Set, Tabs: []ui.ShellTab{
+				{Text: "Draft", Content: func(cx *core.Scope) core.Node {
+					built.Add(1)
+					pinned := core.NewSignal(cx, false)
+					return core.View{Children: []core.Node{
+						ui.Input{TestID: "draft-editor", Ref: &oldEditor, OnBlur: func() { blurred.Add(1) }},
+						ui.Button{TestID: "pin-draft", OnPress: func() { pinned.Set(true) },
+							TextFunc: func() string {
+								if pinned.Get() {
+									return "Draft pinned"
+								}
+								return "Pin draft"
+							}},
+					}}
+				}},
+				{Text: "Search", Content: func(*core.Scope) core.Node {
+					return ui.Input{TestID: "search-editor", Ref: &newEditor}
+				}},
+			}},
+		}}
+	}, nsgotest.Environment(desktopEnv))
+
+	draft := "id:draft-editor"
+	selectTab := func(i int) {
+		app.Post(func() { selected.Set(i) })
+		app.Settle()
+	}
+	app.Press("id:pin-draft")
+	app.Type(draft, "My draft")
+	if !app.Find(draft).Focused {
+		t.Fatal("typing did not focus the draft")
+	}
+	selectTab(1)
+	if app.Exists(draft) || app.FindMounted(draft).Focused || blurred.Load() != 1 {
+		t.Fatalf("hidden draft did not blur once (blur reports: %d)", blurred.Load())
+	}
+	selectTab(0)
+	if view := app.Find(draft); view.Focused || view.Text != "My draft" || built.Load() != 1 {
+		t.Fatalf("restored draft: focused=%v, value=%q, builds=%d", view.Focused, view.Text, built.Load())
+	}
+	app.Find("id:pin-draft >> text:Draft pinned")
+
+	app.Focus(draft)
+	app.Post(func() {
+		selected.Set(1)
+		newEditor.Focus()
+		oldEditor.Focus()
+	})
+	app.Settle()
+	if !app.Find("id:search-editor").Focused || app.FindMounted(draft).Focused {
+		t.Fatal("changing tabs did not leave focus in the newly shown editor")
+	}
+	app.Focus("id:outside-editor")
+	selectTab(0)
+	if !app.Find("id:outside-editor").Focused {
+		t.Fatal("changing tabs blurred an editor outside the shell")
+	}
+}
+
 // TestPhoneTabs shows the tabs and the settings at the bottom, and the
 // settings' theme.
 func TestPhoneTabs(t *testing.T) {

@@ -79,6 +79,11 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 	}
 	// The user's input let its owner move the focus until what it caused was committed.
 	t.activated = nil
+	// Resign the old editor before the platform hides it or focuses its replacement.
+	// Keep focus state native-reported, and target only the editor that stopped showing.
+	if n := t.focus; n != nil && n.input != nil && n.created && !n.deleted && n.hidden {
+		t.items = slices.Insert(t.items, 0, driver.MountItem{Kind: driver.ItemBlur, ID: n.id})
+	}
 	t.emitOrientation()
 	t.markShaderInputs()
 	if len(t.shaderStarts) > 0 {
@@ -1021,7 +1026,7 @@ func (t *Tree) emitParts(n *node) bool {
 			in.shown = in.value
 			add(driver.MountItem{Kind: driver.ItemInputValue, ID: n.id, Value: in.value, Count: in.count})
 		}
-		if first && !t.remounting && in.autoFocus && t.mayMoveFocus(n.owner) {
+		if first && !t.remounting && in.autoFocus && !n.hidden && t.mayMoveFocus(n.owner) {
 			t.command(driver.ItemFocus, n)
 		}
 		t.reportContentSize(n)

@@ -69,6 +69,45 @@ func TestFocusWithinFollowsTheFocusIntoOverlaysAndOut(t *testing.T) {
 	}
 }
 
+func TestBlurHiddenEditorBeforeMountingVisibilityChanges(t *testing.T) {
+	var hidden *Signal[bool]
+	var next Ref
+	h := newHost(t, Size{Width: 100, Height: 100}, func(cx *Scope) Node {
+		hidden = NewSignal(cx, false)
+		return View{Children: []Node{
+			View{StyleFunc: func() Style {
+				if hidden.Get() {
+					return Style{Display: DisplayNone}
+				}
+				return Style{}
+			}, Children: []Node{Input{TestID: "old"}}},
+			Input{TestID: "next", Ref: &next},
+		}}
+	})
+	h.commit()
+	old := h.find("old")
+	h.tree.Dispatch(driver.Event{Kind: driver.EventFocus, ID: old.id})
+	h.commit()
+
+	hidden.Set(true)
+	next.Focus()
+	batch := h.commit()
+	if batch == nil || len(batch.Items) == 0 || batch.Items[0].Kind != driver.ItemBlur || batch.Items[0].ID != old.id {
+		t.Fatal("the old editor must receive blur before any visibility or focus changes")
+	}
+	if item := command(batch, driver.ItemFocus); item == nil || item.ID != next.n.id {
+		t.Fatal("the visible editor did not receive its focus request")
+	}
+	if h.tree.focus != old {
+		t.Fatal("the batch cleared focus without a native report")
+	}
+	h.tree.Dispatch(driver.Event{Kind: driver.EventFocus, ID: next.n.id})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventBlur, ID: old.id})
+	if h.tree.focus != next.n {
+		t.Fatal("the old editor's later blur cleared the next editor's focus")
+	}
+}
+
 func TestBlurRunsOnceAsTheFocusedViewLeaves(t *testing.T) {
 	cases := []struct {
 		name string
