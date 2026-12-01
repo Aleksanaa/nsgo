@@ -520,10 +520,8 @@ func (w *segWriter) add(op *DrawOp) {
 		w.expanded = appendRoundRect(w.expanded[:0], op.X, op.Y, op.W, op.H, [4]float32{r, r, r, r})
 		w.addAll(w.expanded)
 	case DrawEllipse:
-		w.moveTo(op.X+op.R, op.Y)
-		w.expanded = appendEllipseArc(w.expanded[:0], true, op.X, op.Y, op.R, op.RY, 0, 0, 2*math.Pi, false)
-		w.addAll(w.expanded[1:])
-		w.closePath()
+		w.expanded = appendEllipse(w.expanded[:0], op.X, op.Y, op.R, op.RY)
+		w.addAll(w.expanded)
 	case DrawClosePath:
 		w.closePath()
 	}

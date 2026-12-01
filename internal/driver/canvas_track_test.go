@@ -29,6 +29,9 @@ func shapeCases() []shapeCase {
 			ops = append(ops, appendEllipseArc(nil, true, 50, 40, 30, 12, 0, 0, 2*math.Pi, false)[1:]...)
 			return append(ops, DrawOp{Kind: DrawClosePath})
 		}},
+		{"negative arc", DrawOp{Kind: DrawArc, X: 10, Y: 10, R: -8, A1: 2 * math.Pi}, func(bool) []DrawOp { return nil }},
+		{"negative ellipse x", DrawOp{Kind: DrawEllipse, X: 50, Y: 40, R: -30, RY: 12}, func(bool) []DrawOp { return nil }},
+		{"negative ellipse y", DrawOp{Kind: DrawEllipse, X: 50, Y: 40, R: 30, RY: -12}, func(bool) []DrawOp { return nil }},
 		{"round rect", DrawOp{Kind: DrawRoundRect, X: 5, Y: 6, W: 70, H: 40, R: 9}, func(bool) []DrawOp {
 			return appendRoundRect(nil, 5, 6, 70, 40, [4]float32{9, 9, 9, 9})
 		}},
@@ -92,6 +95,105 @@ func TestPathShapeSegmentsMatchTheirExpansion(t *testing.T) {
 				t.Fatalf("%s (lead %v): transformed segments\n got %v\nwant %v", c.name, lead, g, w)
 			}
 		}
+	}
+}
+
+func TestNegativeRadiiLeavePathsUnchanged(t *testing.T) {
+	for _, name := range []string{"empty", "current", "aside"} {
+		t.Run(name, func(t *testing.T) {
+			d, p := &Drawing{}, &Path{}
+			if name != "empty" {
+				d.MoveTo(0, 0).LineTo(10, 0)
+				p.MoveTo(0, 0).LineTo(10, 0)
+			}
+			if name == "aside" {
+				d.FillRect(20, 20, 5, 5)
+			}
+			before := len(d.Ops)
+			d.Ellipse(50, 40, -10, 8).Ellipse(50, 40, 10, -8).
+				Arc(50, 40, -10, 0, math.Pi, false).
+				EllipseArc(50, 40, -10, 8, 0, 0, math.Pi, false).
+				EllipseArc(50, 40, 10, -8, 0, 0, math.Pi, false).
+				ArcTo(50, 40, 60, 40, -10)
+			if len(d.Ops) != before {
+				t.Error("negative radii changed the drawing sent to players")
+			}
+			p.Ellipse(50, 40, -10, 8).Ellipse(50, 40, 10, -8).
+				Arc(50, 40, -10, 0, math.Pi, false).
+				EllipseArc(50, 40, -10, 8, 0, 0, math.Pi, false).
+				EllipseArc(50, 40, 10, -8, 0, 0, math.Pi, false).
+				ArcTo(50, 40, 60, 40, -10)
+			p.LineTo(20, 0)
+			var want float32
+			if name != "empty" {
+				want = 20
+			}
+			if got := p.Length(); got != want {
+				t.Errorf("path length after LineTo = %v, want %v", got, want)
+			}
+			// Reusing the path in a drawing must not reintroduce a negative shape.
+			before = len(d.Ops)
+			d.StrokePath((&Path{}).AddPath(p))
+			for _, op := range d.Ops[before:] {
+				if op.Kind == DrawEllipse || op.Kind == DrawArc {
+					t.Errorf("negative-radius shape was sent to players via StrokePath: %v", op.Kind)
+				}
+			}
+			d.LineTo(20, 0)
+			if d.IsPointInStroke(15, 0) != (name != "empty") {
+				t.Error("LineTo did not continue the unchanged current path")
+			}
+		})
+	}
+}
+
+func TestZeroRadiiKeepDegenerateGeometry(t *testing.T) {
+	for _, c := range []struct {
+		name         string
+		rx, ry       float32
+		testX, testY float32
+	}{
+		{"horizontal ellipse", 10, 0, 25, 30},
+		{"vertical ellipse", 0, 10, 20, 35},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := (&Drawing{}).Ellipse(20, 30, c.rx, c.ry)
+			if !d.IsPointInStroke(c.testX, c.testY) {
+				t.Error("degenerate ellipse lost its line")
+			}
+			p := (&Path{}).Ellipse(20, 30, c.rx, c.ry)
+			if got := p.Length(); !within(got, 40, 1e-3) {
+				t.Errorf("degenerate ellipse length = %v, want 40", got)
+			}
+		})
+	}
+	// A zero-size ellipse begins a subpath at the center. A zero-radius
+	// arc instead connects the existing subpath to the center.
+	for _, c := range []struct {
+		name string
+		draw func(*Drawing)
+		path func(*Path)
+		want float32
+	}{
+		{"point ellipse", func(d *Drawing) { d.Ellipse(10, 0, 0, 0) }, func(p *Path) { p.Ellipse(10, 0, 0, 0) }, 10},
+		{"zero arc", func(d *Drawing) { d.Arc(10, 0, 0, 0, math.Pi, false) }, func(p *Path) { p.Arc(10, 0, 0, 0, math.Pi, false) }, 20},
+		{"zero ellipse arc", func(d *Drawing) { d.EllipseArc(10, 0, 0, 0, 0, 0, math.Pi, false) }, func(p *Path) { p.EllipseArc(10, 0, 0, 0, 0, 0, math.Pi, false) }, 20},
+		{"zero arc to", func(d *Drawing) { d.ArcTo(10, 0, 10, 10, 0) }, func(p *Path) { p.ArcTo(10, 0, 10, 10, 0) }, 20},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := (&Drawing{}).MoveTo(0, 0)
+			c.draw(d)
+			d.LineTo(10, 10)
+			if !d.IsPointInStroke(10, 5) || d.IsPointInStroke(5, 0) != (c.want == 20) {
+				t.Error("wrong connection from the degenerate shape")
+			}
+			p := (&Path{}).MoveTo(0, 0)
+			c.path(p)
+			p.LineTo(10, 10)
+			if got := p.Length(); got != c.want {
+				t.Errorf("length = %v, want %v", got, c.want)
+			}
+		})
 	}
 }
 

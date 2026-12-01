@@ -982,15 +982,21 @@ func (d *Drawing) CubicTo(x1, y1, x2, y2, x, y float32) *Drawing {
 }
 
 // Arc adds an arc of radius r around (x, y) from angle a0 to a1, joined
-// to the path by a line.
+// to the path by a line. A negative radius adds nothing.
 func (d *Drawing) Arc(x, y, r, a0, a1 float32, ccw bool) *Drawing {
+	if r < 0 {
+		return d
+	}
 	return d.op(DrawOp{Kind: DrawArc, X: x, Y: y, R: r, A0: a0, A1: a1, CCW: ccw})
 }
 
 // ArcTo adds an arc of radius r touching the line from the current point
 // to (x1, y1) and the line from there to (x2, y2), joined to the path by
-// a line, as the web's arcTo.
+// a line, as the web's arcTo. A negative radius adds nothing.
 func (d *Drawing) ArcTo(x1, y1, x2, y2, r float32) *Drawing {
+	if r < 0 {
+		return d
+	}
 	t := d.tracked()
 	if !t.has {
 		return d.MoveTo(x1, y1)
@@ -1007,8 +1013,12 @@ func (d *Drawing) ArcTo(x1, y1, x2, y2, r float32) *Drawing {
 
 // EllipseArc adds an arc of the ellipse around (x, y) with radii rx and
 // ry turned by rotation, from angle a0 to a1, joined to the path by a
-// line, as the web's ellipse. Its curves are cubic Béziers.
+// line, as the web's ellipse. Its curves are cubic Béziers. If either
+// radius is negative, it adds nothing.
 func (d *Drawing) EllipseArc(x, y, rx, ry, rotation, a0, a1 float32, ccw bool) *Drawing {
+	if rx < 0 || ry < 0 {
+		return d
+	}
 	has := d.tracked().has
 	d.restorePath()
 	d.Ops = appendEllipseArc(d.Ops, has, x, y, rx, ry, rotation, a0, a1, ccw)
@@ -1034,8 +1044,11 @@ func (d *Drawing) RoundRectCorners(x, y, w, h, topLeft, topRight, bottomRight, b
 }
 
 // Ellipse adds the whole ellipse around (x, y) with radii rx and ry, as a
-// subpath of its own.
+// subpath of its own. If either radius is negative, it adds nothing.
 func (d *Drawing) Ellipse(x, y, rx, ry float32) *Drawing {
+	if rx < 0 || ry < 0 {
+		return d
+	}
 	return d.op(DrawOp{Kind: DrawEllipse, X: x, Y: y, R: rx, RY: ry})
 }
 

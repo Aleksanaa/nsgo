@@ -52,13 +52,19 @@ func (p *Path) CubicTo(x1, y1, x2, y2, x, y float32) *Path {
 func (p *Path) ClosePath() *Path { return p.op(DrawOp{Kind: DrawClosePath}) }
 
 // Arc adds an arc of radius r around (x, y) from angle a0 to a1, joined
-// to the path by a line.
+// to the path by a line. A negative radius adds nothing.
 func (p *Path) Arc(x, y, r, a0, a1 float32, ccw bool) *Path {
+	if r < 0 {
+		return p
+	}
 	return p.op(DrawOp{Kind: DrawArc, X: x, Y: y, R: r, A0: a0, A1: a1, CCW: ccw})
 }
 
 // ArcTo adds an arc as Drawing.ArcTo does.
 func (p *Path) ArcTo(x1, y1, x2, y2, r float32) *Path {
+	if r < 0 {
+		return p
+	}
 	t := p.tracked()
 	if !t.has {
 		return p.MoveTo(x1, y1)
@@ -69,12 +75,18 @@ func (p *Path) ArcTo(x1, y1, x2, y2, r float32) *Path {
 
 // EllipseArc adds an arc of an ellipse as Drawing.EllipseArc does.
 func (p *Path) EllipseArc(x, y, rx, ry, rotation, a0, a1 float32, ccw bool) *Path {
+	if rx < 0 || ry < 0 {
+		return p
+	}
 	p.ops = appendEllipseArc(p.ops, p.tracked().has, x, y, rx, ry, rotation, a0, a1, ccw)
 	return p
 }
 
-// Ellipse adds the whole ellipse around (x, y) with radii rx and ry.
+// Ellipse adds the whole ellipse as Drawing.Ellipse does.
 func (p *Path) Ellipse(x, y, rx, ry float32) *Path {
+	if rx < 0 || ry < 0 {
+		return p
+	}
 	return p.op(DrawOp{Kind: DrawEllipse, X: x, Y: y, R: rx, RY: ry})
 }
 
@@ -159,9 +171,6 @@ func local(op *DrawOp) canvasMatrix {
 // coordinates of the arguments: an arc touching the lines p0-p1 and
 // p1-p2, joined by a line, or a line to p1 where there is no arc.
 func appendArcTo(ops []DrawOp, p0 cpoint, x1, y1, x2, y2, r float32) []DrawOp {
-	if r < 0 {
-		return ops
-	}
 	p1 := cpoint{float64(x1), float64(y1)}
 	p2 := cpoint{float64(x2), float64(y2)}
 	ax, ay := p0.x-p1.x, p0.y-p1.y
@@ -247,6 +256,16 @@ func appendEllipseArc(ops []DrawOp, has bool, x, y, rx, ry, rotation, a0, a1 flo
 			X2: float32(x1 - k*d1x), Y2: float32(y1 - k*d1y),
 			X: float32(x1), Y: float32(y1)})
 		t += step
+	}
+	return ops
+}
+
+// appendEllipse adds a separate, closed subpath unless a radius is negative.
+func appendEllipse(ops []DrawOp, x, y, rx, ry float32) []DrawOp {
+	start := len(ops)
+	ops = appendEllipseArc(ops, false, x, y, rx, ry, 0, 0, 2*math.Pi, false)
+	if len(ops) > start {
+		ops = append(ops, DrawOp{Kind: DrawClosePath})
 	}
 	return ops
 }

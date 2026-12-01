@@ -160,10 +160,8 @@ func (t *drawTrack) add(op *DrawOp, m canvasMatrix) {
 		t.expanded = appendRoundRect(t.expanded[:0], op.X, op.Y, op.W, op.H, [4]float32{r, r, r, r})
 		t.addAll(t.expanded, m)
 	case DrawEllipse:
-		t.moveTo(pt(op.X+op.R, op.Y))
-		t.expanded = appendEllipseArc(t.expanded[:0], true, op.X, op.Y, op.R, op.RY, 0, 0, 2*math.Pi, false)
-		t.addAll(t.expanded[1:], m)
-		t.closePath()
+		t.expanded = appendEllipse(t.expanded[:0], op.X, op.Y, op.R, op.RY)
+		t.addAll(t.expanded, m)
 	case DrawClosePath:
 		t.closePath()
 	}

@@ -139,6 +139,18 @@ func Samples(text driver.TextEngine, logo []byte) []*Sample {
 	}})
 
 	d = driver.NewDrawing(text)
+	d.SetFillColor(driver.RGB(0x0000ff)).BeginPath().
+		Ellipse(16, 16, 8, 5).Ellipse(44, 16, -8, 5).Ellipse(72, 16, 8, -5).
+		Arc(100, 16, -8, 0, 2*math.Pi, false).Fill()
+	p := (&driver.Path{}).Ellipse(16, 42, 8, 5).Ellipse(44, 42, -8, 5).Ellipse(72, 42, 8, -5).
+		Arc(100, 42, -8, 0, 2*math.Pi, false)
+	d.FillPath(p, driver.NonZero)
+	out = append(out, &Sample{Name: "negative-radii", Width: 116, Height: 58, Drawing: d, Probes: []Probe{
+		pt(16, 16, "valid drawing ellipse", blue), pt(16, 42, "valid path ellipse", blue),
+		{X: 30, Y: 7, W: 82, H: 45, What: "negative radii draw nothing", OK: white, All: true},
+	}})
+
+	d = driver.NewDrawing(text)
 	d.SetStrokeColor(driver.RGB(0)).SetLineWidth(2)
 	d.BeginPath().LineTo(10, 10).LineTo(90, 10).Stroke()
 	d.BeginPath().MoveTo(10, 40).QuadTo(50, 80, 90, 40).Stroke()
