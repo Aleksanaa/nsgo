@@ -203,7 +203,7 @@ func TestPackageFrameworksSimulatorBundles(t *testing.T) {
 			data := frameworkMachO(c.platform, "15.0", "@rpath/Fixture.framework/Fixture")
 			p := frameworkFixture(t, target, data)
 			p.Apple.Info = map[string]any{"MinimumOSVersion": "17.2"}
-			if _, err := p.licenseNoticesFile(t.Context(), target, iosListEnv, nil, nil, ""); err != nil {
+			if _, err := p.collectLicenseNotices(t.Context(), target, iosListEnv, nil, nil, ""); err != nil {
 				t.Fatal(err)
 			}
 			if !strings.Contains(p.thirdPartyNotices, "native library Fixture.framework") || !strings.Contains(p.thirdPartyNotices, "legal/native.txt") {
@@ -245,7 +245,7 @@ func TestPackageFrameworksSimulatorBundles(t *testing.T) {
 // A device build leaves its frameworks unsigned, and sign.profile signs them with the app's identity before the app, whose signature seals them.
 func TestPackageFrameworksSignedBeforeDeviceApp(t *testing.T) {
 	p := frameworkFixture(t, "ios", frameworkMachO(2, "15.0", "@rpath/Fixture.framework/Fixture"))
-	if _, err := p.licenseNoticesFile(t.Context(), "ios", iosListEnv, nil, nil, ""); err != nil {
+	if _, err := p.collectLicenseNotices(t.Context(), "ios", iosListEnv, nil, nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
@@ -286,7 +286,7 @@ func TestPackageFrameworksSignedBeforeDeviceApp(t *testing.T) {
 func TestPackageFrameworksVersion1Unchanged(t *testing.T) {
 	p := nativeFixture(t, "linux_x64", "libfixture.so", nativeELF(false))
 	for _, target := range []string{"ios", "ios_simulator", "tvos", "tvos_simulator"} {
-		if _, err := p.licenseNoticesFile(t.Context(), target, iosListEnv, nil, nil, ""); err != nil {
+		if _, err := p.collectLicenseNotices(t.Context(), target, iosListEnv, nil, nil, ""); err != nil {
 			t.Fatalf("%s: %v", target, err)
 		}
 		if len(p.nativeLibraries) != 0 || strings.Contains(p.thirdPartyNotices, "native library") {
@@ -309,7 +309,7 @@ func TestPackageFrameworksVersion1Unchanged(t *testing.T) {
 	if err := os.WriteFile(dep, bytes.Replace(data, []byte("version: 1"), []byte("version: 2"), 1), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.licenseNoticesFile(t.Context(), "ios", iosListEnv, nil, nil, ""); err == nil || !strings.Contains(err.Error(), "has no ios entry") {
+	if _, err := p.collectLicenseNotices(t.Context(), "ios", iosListEnv, nil, nil, ""); err == nil || !strings.Contains(err.Error(), "has no ios entry") {
 		t.Fatalf("a version 2 file without ios: %v", err)
 	}
 }
@@ -484,10 +484,10 @@ func TestPackageFrameworksRefusedByEmbed(t *testing.T) {
 	p = frameworkFixture(t, "tvos", frameworkMachO(3, "17.0", "@rpath/Fixture.framework/Fixture"), "ios", "ios_simulator", "tvos_simulator")
 	p.buildEmbed = true
 	p.packageLicenses = false
-	if _, err := p.buildOverlay(t.Context(), "ios", iosListEnv, nil, nil, nil); err != nil {
+	if _, _, err := p.buildOverlay(t.Context(), "ios", iosListEnv, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.buildOverlay(t.Context(), "tvos", iosListEnv, nil, nil, nil); err == nil ||
+	if _, _, err := p.buildOverlay(t.Context(), "tvos", iosListEnv, nil, nil, nil); err == nil ||
 		!strings.Contains(err.Error(), "-embed cannot carry the tvos frameworks that example.com/native declares") {
 		t.Fatalf("tvos -embed with a package's frameworks: %v", err)
 	}
@@ -512,7 +512,7 @@ func TestPackageFrameworksConflict(t *testing.T) {
 		"other/lib/Fixture":           string(other),
 		"other/" + nativeManifestName: fmt.Sprintf("version: 2\nlibraries:\n  ios_simulator:\n    - name: fixture.framework\n      path: lib/Fixture\n      sha256: %s\n      licenses: [LICENSE]\n", nativeDigest(other)),
 	})
-	if _, err := p.licenseNoticesFile(t.Context(), "ios_simulator", iosListEnv, nil, nil, ""); err == nil || !strings.Contains(err.Error(), "conflicts between") {
+	if _, err := p.collectLicenseNotices(t.Context(), "ios_simulator", iosListEnv, nil, nil, ""); err == nil || !strings.Contains(err.Error(), "conflicts between") {
 		t.Fatalf("two files under one name: %v", err)
 	}
 }
@@ -531,7 +531,7 @@ func TestPackageFrameworksBundleIDs(t *testing.T) {
 				"lib/Fixture":      string(data),
 				nativeManifestName: fmt.Sprintf("version: 2\nlibraries:\n  ios_simulator:\n    - name: %s.framework\n      path: lib/Fixture\n      sha256: %s\n      licenses: [legal/native.txt]\n", c.name, nativeDigest(data)),
 			})
-			if _, err := p.licenseNoticesFile(t.Context(), "ios_simulator", iosListEnv, nil, nil, ""); err != nil {
+			if _, err := p.collectLicenseNotices(t.Context(), "ios_simulator", iosListEnv, nil, nil, ""); err != nil {
 				t.Fatal(err)
 			}
 			app := filepath.Join(t.TempDir(), "Fixture.app")

@@ -246,21 +246,28 @@ func (p *project) cacheFile(prefix, ext, content string) (string, error) {
 // it or by its real path (macOS's /tmp is /private/tmp), so the overlay
 // names both.
 func (p *project) overlay(files map[string]string) (string, error) {
-	abs, err := filepath.Abs(p.Dir)
+	data, err := p.overlayJSON(files)
 	if err != nil {
 		return "", err
 	}
+	return p.cacheFile("overlay", ".json", string(data))
+}
+
+func (p *project) overlayJSON(files map[string]string) ([]byte, error) {
+	abs, err := filepath.Abs(p.Dir)
+	if err != nil {
+		return nil, err
+	}
 	real, err := filepath.EvalSymlinks(abs)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	replace := map[string]string{}
 	for name, src := range files {
 		replace[filepath.Join(abs, name)] = src
 		replace[filepath.Join(real, name)] = src
 	}
-	b, _ := json.Marshal(map[string]any{"Replace": replace})
-	return p.cacheFile("overlay", ".json", string(b))
+	return json.Marshal(map[string]map[string]string{"Replace": replace})
 }
 
 // steps are nsgo test <entry>'s: the entry, relative to the package, and

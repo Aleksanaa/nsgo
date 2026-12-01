@@ -812,10 +812,17 @@ func goBuildCommand(ctx context.Context, p *project, out string, env []string, e
 		done = func() { os.Remove(token) }
 		files["zz_nsgo_devtoken.go"] = token
 	}
-	overlay, err := p.buildOverlay(ctx, extra.target, env, tags, extra.flags, files)
+	overlay, cleanOverlay, err := p.buildOverlay(ctx, extra.target, env, tags, extra.flags, files)
 	if err != nil {
 		done()
 		return nil, nil, err
+	}
+	if cleanOverlay != nil {
+		cleanBuild := done
+		done = func() {
+			cleanOverlay()
+			cleanBuild()
+		}
 	}
 	if err := rejectDesktopCgo(ctx, p, env, tags, extra.flags, overlay); err != nil {
 		done()
@@ -917,13 +924,13 @@ func rejectDesktopCgo(ctx context.Context, p *project, env, tags, flags []string
 	return nil
 }
 
-func (p *project) buildOverlay(ctx context.Context, target string, env, tags, flags []string, files map[string]string) (string, error) {
+func (p *project) buildOverlay(ctx context.Context, target string, env, tags, flags []string, files map[string]string) (string, func(), error) {
 	var overlay string
 	if len(files) > 0 {
 		var err error
 		overlay, err = p.overlay(files)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
 	}
 	if !p.packageLicenses || p.testBinary {
@@ -931,20 +938,72 @@ func (p *project) buildOverlay(ctx context.Context, target string, env, tags, fl
 		p.nativeLinuxDeps = map[string][]nativeLinuxDeps{}
 		if nativeTarget(target) != "" {
 			_, err := p.listLicenseSources(ctx, target, env, tags, flags, overlay, map[string]*licenseSource{})
-			return overlay, err
+			return overlay, nil, err
 		}
-		return overlay, nil
+		return overlay, nil, nil
 	}
 	stage(ctx, "collecting license notices")
-	noticeFile, err := p.licenseNoticesFile(ctx, target, env, tags, flags, overlay)
+	hasCore, err := p.collectLicenseNotices(ctx, target, env, tags, flags, overlay)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	if noticeFile == "" {
-		return overlay, nil
+	if !hasCore {
+		return overlay, nil, nil
 	}
-	files["zz_nsgo_notices.go"] = noticeFile
-	return p.overlay(files)
+	return p.licenseOverlay(files)
+}
+
+func (p *project) licenseOverlay(files map[string]string) (overlay string, done func(), err error) {
+	// Go's -trimpath rewrites the package directory before exact overlay file
+	// paths. Stage outside the package so the exact rewrite gives the linked
+	// file its in-package name. Go hashes the overlay source's contents.
+	temp, err := filepath.Abs(os.TempDir())
+	if err != nil {
+		return "", nil, err
+	}
+	temp, err = filepath.EvalSymlinks(temp)
+	if err != nil {
+		return "", nil, err
+	}
+	appDir, err := filepath.EvalSymlinks(p.Dir)
+	if err != nil {
+		return "", nil, err
+	}
+	if rel, err := filepath.Rel(appDir, temp); err == nil && filepath.IsLocal(rel) {
+		temp = filepath.Dir(appDir)
+		if temp == appDir {
+			return "", nil, errors.New("license overlay needs a temporary directory outside the app package")
+		}
+	}
+	dir, err := os.MkdirTemp(temp, "nsgo-notices-")
+	if err != nil {
+		return "", nil, err
+	}
+	cleanup := func() { os.RemoveAll(dir) }
+	defer func() {
+		if err != nil {
+			cleanup()
+		}
+	}()
+	source := filepath.Join(dir, noticesSourceName)
+	data := fmt.Appendf(nil, "// Written by nsgo: the app's third-party notices.\n\npackage main\n\nimport %q\n\nfunc init() { core.SetBundledThirdPartyNotices(%q) }\n",
+		corePath, p.thirdPartyNotices)
+	if err := os.WriteFile(source, data, 0o600); err != nil {
+		return "", nil, err
+	}
+	if files == nil {
+		files = map[string]string{}
+	}
+	files[noticesSourceName] = source
+	data, err = p.overlayJSON(files)
+	if err != nil {
+		return "", nil, err
+	}
+	overlay = filepath.Join(dir, "overlay.json")
+	if err := os.WriteFile(overlay, data, 0o600); err != nil {
+		return "", nil, err
+	}
+	return overlay, cleanup, nil
 }
 
 // devTokenFile writes the file a build for a target that passes the app no environment adds to its main package: it gives the app the run's token in NSGO_DEV_TOKEN as main initializes (devtools.Token). With -ldflags -X, the token would be on go build's command line and the linker's, which every user of the machine may read, and in the binary's build information; this file only its user reads, and goBuildCommand's done removes it.

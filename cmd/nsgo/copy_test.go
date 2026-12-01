@@ -520,8 +520,8 @@ func main() {}
 	goIn(t, dir, "test", "./components/field/...")
 
 	// Verify THIRD_PARTY_NOTICES.txt sectioning.
-	if _, err := proj.licenseNoticesFile(t.Context(), "macos_arm64", nil, nil, nil, ""); err != nil {
-		t.Fatalf("licenseNoticesFile: %v", err)
+	if _, err := proj.collectLicenseNotices(t.Context(), "macos_arm64", nil, nil, nil, ""); err != nil {
+		t.Fatalf("collectLicenseNotices: %v", err)
 	}
 	notices := proj.thirdPartyNotices
 	wantHeading := "example.com/app/components/field, copied from example.com/kit v1.0.0"
