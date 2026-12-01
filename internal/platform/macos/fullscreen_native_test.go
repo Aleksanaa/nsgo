@@ -98,13 +98,14 @@ func exerciseAccessoryFullScreen(t *testing.T, mounted <-chan *core.Scope) error
 		if got := objc.Send[int](nsApp(), sel("activationPolicy")); got != policyAccessory {
 			t.Errorf("activation policy = %d, want accessory", got)
 		}
+		const roles = fullScreenPrimary | fullScreenAuxiliary | fullScreenNone
+		const mask = roles | joinAllSpaces | ignoresCycle
 		behavior := func() uint { return objc.Send[uint](s.window, sel("collectionBehavior")) }
 		if got := behavior(); got&fullScreenPrimary == 0 {
 			t.Errorf("new accessory window is not full screen primary: %#x", got)
 		}
 		reject := func(want uint) {
-			const roles = fullScreenPrimary | fullScreenAuxiliary | fullScreenNone
-			if got := behavior(); got&(roles|joinAllSpaces|ignoresCycle) != want {
+			if got := behavior() & mask; got != want {
 				t.Errorf("collection behavior = %#x, want %#x among fullscreen and Spaces flags", got, want)
 			}
 			s.command(&driver.WindowCommand{Action: driver.WindowSetFullScreen, On: true})
@@ -118,7 +119,17 @@ func exerciseAccessoryFullScreen(t *testing.T, mounted <-chan *core.Scope) error
 		s.setWorkspaces(driver.WindowWorkspacesAll)
 		reject(joinAllSpaces | fullScreenAuxiliary | ignoresCycle)
 		s.setWorkspaces(driver.WindowWorkspacesCurrent)
+		s.setLevel(driver.WindowLevelDesktop)
+		reject(joinAllSpaces | ignoresCycle)
+		s.setLevel(driver.WindowLevelNormal)
 		s.setSkipTaskbar(true)
+		if got, want := behavior()&mask, uint(fullScreenPrimary|ignoresCycle); got != want {
+			t.Errorf("SkipTaskbar collection behavior = %#x, want %#x", got, want)
+		}
+		s.setSkipTaskbar(false)
+		if got, want := behavior()&mask, uint(fullScreenPrimary); got != want {
+			t.Errorf("restored collection behavior = %#x, want %#x", got, want)
+		}
 		return true
 	}) {
 		return fmt.Errorf("AppKit did not process the fullscreen exclusion checks")

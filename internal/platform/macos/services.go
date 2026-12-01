@@ -690,7 +690,7 @@ func (s *surface) setWorkspaces(ws driver.WindowWorkspaces) {
 	s.applySpaces()
 }
 
-// applySpaces sets the window's collection behavior from its level, workspaces and constraints together, so that none undoes another. The desktop's level keeps it on every space, out of Mission Control and Cmd-`, as desktop widgets are. Every workspace puts a window at any other level on every space and over other apps' full screen spaces as an auxiliary window, out of Cmd-`. NoMaximize keeps any other window from full screen, which an auxiliary one never enters.
+// applySpaces sets the window's collection behavior from its level, workspaces and constraints together, so that none undoes another. The desktop's level keeps it on every space, out of Mission Control and Cmd-`, as desktop widgets are. Every workspace puts a window at any other level on every space and over other apps' full screen spaces as an auxiliary window, out of Cmd-`. NoMaximize keeps any other window from full screen, which an auxiliary one never enters. Any other window of the app's own is marked fullScreenPrimary so it can enter full screen whether or not the app shows in the Dock.
 func (s *surface) applySpaces() {
 	w := s.window
 	if w == 0 {
@@ -717,8 +717,8 @@ func (s *surface) applySpaces() {
 	switch {
 	case behavior&(joinAllSpaces|fullScreenAuxiliary|fullScreenNone) != 0:
 		behavior &^= fullScreenPrimary
-	case s.ownWindow() && objc.Send[int](nsApp(), sel("activationPolicy")) == policyAccessory:
-		// AppKit only lets an accessory app's window enter full screen as an explicit primary.
+	case s.ownWindow():
+		// AppKit only lets an accessory app's window enter full screen as an explicit primary; setting it on every eligible window keeps full screen working after HideDock or a runtime setDock(false).
 		behavior |= fullScreenPrimary
 	}
 	if s.skipTaskbar {
