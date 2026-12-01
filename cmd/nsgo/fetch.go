@@ -30,7 +30,7 @@ func listPackagingPins(w io.Writer, targetFlag string) error {
 		default:
 			continue
 		}
-		if seen[release.name] {
+		if release.name == "" || seen[release.name] {
 			continue
 		}
 		seen[release.name] = true
