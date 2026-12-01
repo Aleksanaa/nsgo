@@ -214,9 +214,9 @@ func TestLicenseNoticesGoLayouts(t *testing.T) {
 	)
 	for _, root := range []string{plain, libexec} {
 		writeFiles(t, root, map[string]string{
-			"VERSION":               version + "\ntime 2026-11-01T00:00:00Z\n",
-			vendorPath + "/LICENSE": string(mit),
-			vendorPath + "/NOTICE":  noticeText,
+			"VERSION":                version + "\ntime 2026-11-01T00:00:00Z\n",
+			vendorPath + "/LICENSE":  string(mit),
+			vendorPath + "/NOTICE":   noticeText,
 			vendorPath + "/sub/f.go": "package sub\n",
 		})
 	}
@@ -295,7 +295,7 @@ func ThirdPartyNotices() string { return notices }
 			"go.mod":       "module " + nsgoModule + "\n\ngo 1.27.3\n",
 			"main.go":      "package main\nimport \"" + corePath + "\"\nfunc main() { println(core.ThirdPartyNotices()) }\n",
 			"core/core.go": coreFixture,
-			"NOTICE":      notice,
+			"NOTICE":       notice,
 		})
 		p := &project{Config: projectcfg.Config{Dir: app, Name: "Fixture", Version: "1.0.0"}, Release: true, packageLicenses: true}
 		path := filepath.Join(app, "app.wasm")

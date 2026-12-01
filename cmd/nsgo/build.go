@@ -965,7 +965,11 @@ func (p *project) licenseOverlay(files map[string]string) (overlay string, done 
 	if err != nil {
 		return "", nil, err
 	}
-	appDir, err := filepath.EvalSymlinks(p.Dir)
+	appDir, err := filepath.Abs(p.Dir)
+	if err != nil {
+		return "", nil, err
+	}
+	appDir, err = filepath.EvalSymlinks(appDir)
 	if err != nil {
 		return "", nil, err
 	}
