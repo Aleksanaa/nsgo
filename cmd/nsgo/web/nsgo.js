@@ -142,8 +142,6 @@ async function runApp(element, at, config, options, hostModule, report) {
   }
   go.env = { NSGO_BASE: at(".") };
   if (config.storage) go.env.NSGO_WEB_STORAGE = config.storage;
-  if (config.release) go.env.NSGO_WEB_CONFIG = JSON.stringify(config);
-  if (config.resources) go.env.NSGO_RESOURCES = JSON.stringify(config.resources);
   if (bridged) go.env.NSGO_HOST = key;
   if (element) {
     element.dataset.nsgoMount = key;
@@ -165,11 +163,14 @@ async function runApp(element, at, config, options, hostModule, report) {
     globalThis[name] = realm;
     go.env.NSGO_REALM = name;
   }
+  // The app's global holds what it needs from the loader that may grow with the app: its module for the formula worker, and a release's nsgo.json and resource names. The environment stays small, as wasm_exec.js allows argv and the environment 8 KiB together.
   const wasmKey = `nsgoWasm${++apps}`;
   globalThis[wasmKey] = {
     module: wasm.module,
     exec: at(config.exec),
     worker: config.worker ? at(config.worker) : "",
+    config: config.release ? JSON.stringify(config) : "",
+    resources: config.resources ?? null,
   };
   go.env.NSGO_WASM = wasmKey;
   go.run(wasm.instance);

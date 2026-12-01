@@ -195,10 +195,7 @@ func imageURL(src driver.ImageSource) (url string, object bool) {
 	return src.URI, false
 }
 
-// resourceURL returns where the browser fetches the app's resource path:
-// the page's resources, which a published site names by their content
-// (globalThis.nsgoResources maps each path to its name) and a dev build
-// serves under the paths themselves.
+// resourceURL returns where the browser fetches the app's resource path: the page's resources, which a published site names by their content (resourceNames maps each path to its name) and a dev build serves under the paths themselves.
 func resourceURL(path string) string {
 	path = strings.TrimPrefix(path, "/")
 	if name, ok := resourceNames[path]; ok {
@@ -207,27 +204,50 @@ func resourceURL(path string) string {
 	return resourceBase + path
 }
 
-// resourceBase is where the app's files are from the page, and
-// resourceNames the names a published site gave its resources. Each app
-// on a page is a Go program of its own, so they are its: the page sets
-// them in its environment (NSGO_BASE, NSGO_RESOURCES), or a page of the
-// app's own in globalThis.nsgoResources.
+// resourceBase is where the app's files are from the page, and resourceNames the names a published site gave its resources. Each app on a page is a Go program of its own, so they are its: the loader sets NSGO_BASE in its environment and the names in the app's loader global (loaderField), or a page of the app's own sets them in globalThis.nsgoResources.
 var (
 	resourceBase  string
 	resourceNames map[string]string
 )
 
-// loadResourceNames reads where the app's files are.
+// loadResourceNames reads where the app's files are. NSGO_RESOURCES, the environment variable earlier loaders set, is still read, though a large map in it exceeds what wasm_exec.js allows.
 func loadResourceNames() {
 	resourceBase = os.Getenv("NSGO_BASE")
+	if names := loaderField("resources"); names.Type() == js.TypeObject {
+		unmarshalJS(names, &resourceNames)
+		return
+	}
 	if s := os.Getenv("NSGO_RESOURCES"); s != "" {
 		json.Unmarshal([]byte(s), &resourceNames)
 		return
 	}
 	if names := js.Global().Get("nsgoResources"); names.Type() == js.TypeObject {
-		s := js.Global().Get("JSON").Call("stringify", names).String()
-		json.Unmarshal([]byte(s), &resourceNames)
+		unmarshalJS(names, &resourceNames)
 	}
+}
+
+// loaderField returns a field of the global nsgo.js, the loader, made for this app, which NSGO_WASM names, or undefined for a page that started the app itself. The global holds the app's module for the formula worker and what may grow with the app, kept out of the environment, which wasm_exec.js limits to 8 KiB with argv: a release's nsgo.json (config) and the names of its resources (resources).
+func loaderField(name string) js.Value {
+	key := os.Getenv("NSGO_WASM")
+	if key == "" {
+		return js.Undefined()
+	}
+	if app := js.Global().Get(key); app.Type() == js.TypeObject {
+		return app.Get(name)
+	}
+	return js.Undefined()
+}
+
+// ReleaseConfig returns the published nsgo.json the loader started the app from, or "" outside a release.
+func ReleaseConfig() string {
+	if config := loaderField("config"); config.Type() == js.TypeString {
+		return config.String()
+	}
+	return ""
+}
+
+func unmarshalJS(v js.Value, out any) {
+	json.Unmarshal([]byte(js.Global().Get("JSON").Call("stringify", v).String()), out)
 }
 
 // release stops loading and revokes the object URL the picture made.
