@@ -81,6 +81,8 @@ type trayIcon struct {
 	icon    uintptr
 	private bool
 	added   bool
+	// unseen is whether the app was told the icon cannot be seen, as the shell refused to add it while it has no notification area.
+	unseen bool
 	// drawn says icon comes from the attached view and wins over the PNG fallback.
 	drawn bool
 	// blurred is when a panel under it hid as it lost the focus to a press on the icon: the click that press ends does not show it again.
@@ -130,6 +132,7 @@ func (w *window) applyTray(cfg driver.TrayConfig) {
 				}
 				tr.icon, tr.private = 0, false
 			}
+			w.reportTrayUnseen(tr, true)
 			return
 		}
 		if !reused {
@@ -142,11 +145,21 @@ func (w *window) applyTray(cfg driver.TrayConfig) {
 	}
 	if op == nimAdd {
 		tr.added = true
+		w.reportTrayUnseen(tr, false)
 		version := data
 		version.Version = notifyIconVersion
 		version.Size = uint32(unsafe.Sizeof(version))
 		shellNotifyIcon.Call(uintptr(nimSetVersion), uintptr(unsafe.Pointer(&version)))
 	}
+}
+
+// reportTrayUnseen tells the app whether the icon cannot be seen, when that changed.
+func (w *window) reportTrayUnseen(tr *trayIcon, unseen bool) {
+	if tr.unseen == unseen || w.engine == nil {
+		return
+	}
+	tr.unseen = unseen
+	w.engine.Dispatch(driver.Event{Kind: driver.EventTrayVisible, Count: tr.cfg.ID, Finished: !unseen})
 }
 
 func (w *window) trayData(cfg driver.TrayConfig, icon uintptr) notifyIconData {

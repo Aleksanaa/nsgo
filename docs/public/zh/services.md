@@ -466,7 +466,7 @@ desktop.OpenPanel(cx, desktop.PanelOptions{Width: 600, Height: 400, PointerEvent
 
 在 macOS、Windows 和 Linux 上，`desktop.NewTray` 可通过 `TrayOptions.View` 绘制实时图标。Windows 将视图的透明绘制结果缩放到通知区域的图标大小，Linux 按 KDE Plasma、GNOME 的 AppIndicator 扩展等 StatusNotifierItem 宿主使用的图标尺寸绘制；两者都在视图变化或图片加载完成后更新。用 `TrayOptions.OnClick`、`Panel` 和 `Menu` 处理图标的操作。
 
-菜单栏放不下的图标，比如被 MacBook 刘海挡住或被挤出拥挤菜单栏的图标，macOS 会直接隐藏而不通知应用。`tray.Visible()` 说明用户能否看到这个图标，并且会被追踪，读取它的视图或 `Effect` 会随之更新：把图标当作唯一指示的应用，比如在图标上显示录制时长的录屏工具，可以在它为 false 时显示自己的控件。macOS 上它跟随状态项的窗口，所以菜单栏本身看不见时，比如另一个应用全屏时，它同样为 false。Windows 和 Linux 在图标添加后一直报告 `true`，因为它们不会告知收进溢出区的图标。图标移除后为 `false`。
+菜单栏放不下的图标，比如被 MacBook 刘海挡住或被挤出拥挤菜单栏的图标，macOS 会直接隐藏而不通知应用。`tray.Visible()` 说明用户能否看到这个图标，并且会被追踪，读取它的视图或 `Effect` 会随之更新：把图标当作唯一指示的应用，比如在图标上显示录制时长的录屏工具，可以在它为 false 时显示自己的控件。macOS 上它跟随状态项的窗口，所以菜单栏本身看不见时，比如另一个应用全屏、或设为自动隐藏的菜单栏收起时，它同样为 false；在这时显示控件的应用可以稍等片刻再显示。Linux 上没有 StatusNotifierWatcher 接收图标时为 `false`，比如未装 AppIndicator 扩展的 GNOME；Windows 上外壳还没有通知区域、即 Explorer 启动之前为 `false`。除此之外 Windows 和 Linux 报告 `true`，因为它们不会告知被溢出区或托盘宿主隐藏的图标。图标移除后为 `false`。
 
 ```go
 tray := desktop.NewTray(app, desktop.TrayOptions{Title: "0:42"})

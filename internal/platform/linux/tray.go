@@ -93,6 +93,8 @@ type linuxTray struct {
 	// asked are the hosts' AboutToShow calls for the menu, which wait for the app's menu (ItemTrayMenu) or until waitID's timeout.
 	asked  []uintptr
 	waitID uint32
+	// unseen is whether the app was told the icon cannot be seen, as no StatusNotifierWatcher took it.
+	unseen bool
 }
 
 var (
@@ -315,15 +317,23 @@ func trayMenuWaitCallback(data uintptr) int32 {
 
 func trayNameAcquired(bus, name, data uintptr) {
 	w := windowOf(data)
-	if w == nil || w.closing || w.trayOn(bus) == nil {
+	if w == nil || w.closing {
 		return
 	}
-	// The watcher finds the item at /StatusNotifierItem of the service it names. A missing watcher is normal on GNOME without its AppIndicator extension.
+	tr := w.trayOn(bus)
+	if tr == nil {
+		return
+	}
+	// The watcher finds the item at /StatusNotifierItem of the service it names. A missing watcher is normal on GNOME without its AppIndicator extension, where no host shows the item, so the app hears it cannot be seen.
 	service := goString(name)
-	if reply := dbusCall(bus, trayWatcher, trayWatcherPath, trayWatcherIface, "RegisterStatusNotifierItem", gVariantNewString(cstr(service))); reply != 0 {
-		gVariantUnref(reply)
-	} else {
-		gVariantUnrefNonZero(dbusCall(bus, trayWatcherAlt, trayWatcherPath, trayWatcherAlt, "RegisterStatusNotifierItem", gVariantNewString(cstr(service))))
+	reply := dbusCall(bus, trayWatcher, trayWatcherPath, trayWatcherIface, "RegisterStatusNotifierItem", gVariantNewString(cstr(service)))
+	if reply == 0 {
+		reply = dbusCall(bus, trayWatcherAlt, trayWatcherPath, trayWatcherAlt, "RegisterStatusNotifierItem", gVariantNewString(cstr(service)))
+	}
+	gVariantUnrefNonZero(reply)
+	if unseen := reply == 0; unseen != tr.unseen && w.engine != nil {
+		tr.unseen = unseen
+		w.engine.Dispatch(driver.Event{Kind: driver.EventTrayVisible, Count: tr.cfg.ID, Finished: !unseen})
 	}
 }
 

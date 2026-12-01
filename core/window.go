@@ -745,7 +745,7 @@ func (tr *Tray) ClickBounds() (Bounds, bool) {
 	return tr.bounds, true
 }
 
-// Visible is the core's part of desktop.Tray.Visible, which apps use: whether the user can see the icon, tracked, so a view or an effect that reads it follows it. On macOS it is false while the menu bar has no room for the icon, such as when it is behind a MacBook's notch or pushed off by other icons, and while the menu bar itself is out of sight, as under another app's full screen. Elsewhere it is true while the icon is added, as those platforms say nothing of an icon they hide. It is false on a nil Tray and after Remove.
+// Visible is the core's part of desktop.Tray.Visible, which apps use: whether the user can see the icon, tracked, so a view or an effect that reads it follows it. On macOS it is false while the menu bar has no room for the icon, such as when it is behind a MacBook's notch or pushed off by other icons, and while the menu bar itself is out of sight, as under another app's full screen or while a menu bar set to hide automatically is hidden. On Linux it is false while no StatusNotifierWatcher took the icon, as on GNOME without its AppIndicator extension, and on Windows while the shell has no notification area to add it to, before Explorer starts; otherwise it is true there, as those platforms say nothing of an icon a host or the overflow hides. It is false on a nil Tray and after Remove.
 func (tr *Tray) Visible() bool {
 	return tr != nil && !tr.removed && tr.visible.Get()
 }
