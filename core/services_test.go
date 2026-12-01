@@ -127,12 +127,12 @@ func TestWriteClipboardFiles(t *testing.T) {
 		t.Fatalf("rejected paths reached the platform: %+v", it)
 	}
 
-	given := slices.Clone(paths)
+	given := []string{paths[0], filepath.Dir(paths[1]) + "/./" + filepath.Base(paths[1])}
 	cx.WriteClipboardFiles(given)
 	given[0] = "changed"
 	it := command(h.commit(), driver.ItemSetClipboardFiles)
 	if it == nil || it.Count != 0 || !slices.Equal(it.Data.([]string), paths) {
-		t.Fatalf("write = %+v, want the paths as given", it)
+		t.Fatalf("write = %+v, want the paths cleaned", it)
 	}
 
 	called := false

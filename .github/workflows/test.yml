@@ -1057,8 +1057,8 @@ jobs:
         run: go tool nsgo test -run '^(TestWidgetTimelines|TestLiveActivityRecords|TestUnavailableWidgetServices)$' ./nsgotest
       - name: Test native focus, styles, activation and label relationships
         run: go tool nsgo test -run '^(TestRefFocusUsesNativeKeyboardStops|TestNativeLabeledByProvider)$' ./internal/platform/windows
-      - name: Test native clipboard representations
-        run: go tool nsgo test -run '^TestNativeClipboardItems$' ./internal/platform/windows
+      - name: Test native clipboard representations and files
+        run: go tool nsgo test -run '^(TestNativeClipboardItems|TestNativeClipboardFiles)$' ./internal/platform/windows
       - name: Test native dev window frame and full screen
         run: go tool nsgo test -run '^TestDevWindowFrameRestoresPlacementAndFullScreen$' ./internal/platform/windows -- -tags=nsgodev
       - name: Test retained image bytes and current shader textures

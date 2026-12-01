@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -71,7 +70,12 @@ func (cx *Scope) WriteClipboardFiles(paths []string, done ...func(error)) {
 		}
 		return
 	}
-	item := driver.MountItem{Kind: driver.ItemSetClipboardFiles, Data: slices.Clone(paths)}
+	// Clean gives each path the platform's separators, which Windows' shell needs in CF_HDROP.
+	cleaned := make([]string, len(paths))
+	for i, path := range paths {
+		cleaned[i] = filepath.Clean(path)
+	}
+	item := driver.MountItem{Kind: driver.ItemSetClipboardFiles, Data: cleaned}
 	if complete != nil {
 		t.request(cx, item, func(ev driver.Event) {
 			result, _ := ev.Data.(driver.ClipboardResult)
