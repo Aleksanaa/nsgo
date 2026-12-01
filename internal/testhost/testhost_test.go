@@ -34,3 +34,15 @@ func TestPinDisplay(t *testing.T) {
 		t.Errorf("platform display = %q in %+v", got.DisplayID, got.Displays)
 	}
 }
+
+// A test pins the camera preview's availability as the camera's, and its cameras only when it lists some.
+func TestPinCameraPreview(t *testing.T) {
+	platform := driver.Environment{CameraPreview: true, Cameras: []driver.CameraDevice{{ID: "built-in", Name: "FaceTime HD Camera"}}}
+	if got := Pin(platform, &driver.Environment{}); got.CameraPreview || !slices.Equal(got.Cameras, platform.Cameras) {
+		t.Errorf("unpinned: preview %v, cameras %+v", got.CameraPreview, got.Cameras)
+	}
+	pin := driver.Environment{CameraPreview: true, Cameras: []driver.CameraDevice{{ID: "test", Name: "Test Camera"}}}
+	if got := Pin(driver.Environment{}, &pin); !got.CameraPreview || !slices.Equal(got.Cameras, pin.Cameras) {
+		t.Errorf("pinned: preview %v, cameras %+v", got.CameraPreview, got.Cameras)
+	}
+}

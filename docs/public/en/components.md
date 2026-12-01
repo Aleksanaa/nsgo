@@ -57,6 +57,18 @@ The video copies the map when it mounts and uses the same headers if `SourceFunc
 
 On Linux, install GstPlay and GStreamer's `scaletempo` and `souphttpsrc` plug-ins. Use the final media URL if you set `User-Agent` or your `souphttpsrc` lacks the `location-trusted` property. With that property and the default user agent, GStreamer keeps app headers on same-origin redirects. The app's headers apply to the source file, and adaptive media segments use their own requests.
 
+`core.CameraPreview` shows a camera's live picture inside the app's own view, on macOS with an `AVCaptureVideoPreviewLayer`. `Device` names one of `cx.Env().Cameras()` by its `ID`, or the system's default camera when empty; the list follows cameras as they connect and disconnect. `Mirrored` flips the picture as a mirror does, and `ResizeMode` fits it, `core.Cover` by default. The preview clips the picture to its box and corners, so a `CornerRadius` of half its size shows a round feed, which a panel can float over other apps as a camera bubble.
+
+```go
+core.CameraPreview{
+    Mirrored: true,
+    Style:    core.Style{Width: core.Pt(160), Height: core.Pt(160), CornerRadius: 80},
+    OnError:  func(err error) { log.Print(err) },
+}
+```
+
+The first time it shows, the preview asks for `core.PermissionCamera`, which needs `NSCameraUsageDescription` in `apple.info`. Refused, it shows nothing and `OnError` receives a `*core.Error` whose `Code` is `core.CodeDenied`; a device that is not connected gives `core.CodeNotFound`. `cx.Env().CanPreviewCamera()` says whether the platform shows a camera: elsewhere, and headless in `nsgotest`, the preview is an empty box of its style. A test gives it the component with `nsgotest.Environment(core.Environment{OS: core.OSMacOS, CameraPreview: true})` and reports its failures with `App.Emit(selector, "error", core.CameraPreviewError{Reason: "denied"})`.
+
 ## Components
 
 A component is a function that takes a scope and returns an element. It runs once; what changes later is driven by signals.

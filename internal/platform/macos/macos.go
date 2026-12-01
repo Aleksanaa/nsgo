@@ -1271,6 +1271,10 @@ func (s *surface) environment() driver.Environment {
 	appearance := apple.GoString(s.native.Send(sel("effectiveAppearance")).Send(sel("name")))
 	displays, displayID := displaySnapshot(s.window.Send(sel("screen")))
 	hasCamera := camera.Available()
+	var cameras []driver.CameraDevice
+	if hasCamera {
+		cameras = camera.Devices()
+	}
 	return driver.Environment{
 		DeviceName:       deviceName,
 		DeviceModel:      deviceModel,
@@ -1284,6 +1288,8 @@ func (s *surface) environment() driver.Environment {
 		DiscoverServices:   true,
 		ScanCode:           hasCamera,
 		Camera:             hasCamera,
+		CameraPreview:      hasCamera,
+		Cameras:            cameras,
 		Speech:             apple.SpeechAvailable(),
 		Speak:              apple.SpeakAvailable(),
 		Audio:              apple.AudioAvailable(),

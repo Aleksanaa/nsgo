@@ -8,6 +8,10 @@ import "github.com/nsgo-dev/nsgo/internal/driver"
 type (
 	// DisplayInfo describes a display reported by Env.Display and Env.Displays.
 	DisplayInfo = driver.DisplayInfo
+	// CameraDevice is a camera Env.Cameras lists and CameraPreview.Device names by its ID.
+	CameraDevice = driver.CameraDevice
+	// CameraPreviewError is what CameraPreview's component emits as "error", which a test reports with nsgotest's App.Emit and the preview turns into the error OnError receives.
+	CameraPreviewError = driver.CameraPreviewError
 	// FrontmostAppInfo is the application in front on the desktop, which Scope.FrontmostApp returns: the core's part of desktop.FrontmostAppInfo.
 	FrontmostAppInfo = driver.FrontmostAppInfo
 	// AndroidEventMapper is implemented by an Android component that

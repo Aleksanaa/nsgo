@@ -64,6 +64,67 @@ func ScanCamera() objc.ID {
 	return objc.ID(Class("AVCaptureDevice")).Send(sel("defaultDeviceWithMediaType:"), NSString("vide"))
 }
 
+// Cameras lists the built-in and external video capture devices, in AVFoundation's order: the default device alone where AVCaptureDeviceDiscoverySession is missing, and none without AVFoundation.
+func Cameras() []driver.CameraDevice {
+	if !loadScanCapture() {
+		return nil
+	}
+	const path = "/System/Library/Frameworks/AVFoundation.framework/AVFoundation"
+	types := objc.ID(Class("NSMutableArray")).Send(sel("array"))
+	external := Global(path, "AVCaptureDeviceTypeExternal")
+	if external == 0 {
+		// Before macOS 14 external cameras are this type, deprecated since.
+		external = Global(path, "AVCaptureDeviceTypeExternalUnknown")
+	}
+	for _, t := range []objc.ID{Global(path, "AVCaptureDeviceTypeBuiltInWideAngleCamera"), external} {
+		if t != 0 {
+			types.Send(sel("addObject:"), t)
+		}
+	}
+	device := func(d objc.ID) driver.CameraDevice {
+		return driver.CameraDevice{ID: GoString(d.Send(sel("uniqueID"))), Name: GoString(d.Send(sel("localizedName")))}
+	}
+	discovery := Class("AVCaptureDeviceDiscoverySession")
+	if discovery == 0 || objc.Send[uint](types, sel("count")) == 0 {
+		if d := ScanCamera(); d != 0 {
+			return []driver.CameraDevice{device(d)}
+		}
+		return nil
+	}
+	const positionUnspecified = 0
+	session := objc.ID(discovery).Send(sel("discoverySessionWithDeviceTypes:mediaType:position:"), types, NSString("vide"), positionUnspecified)
+	var cameras []driver.CameraDevice
+	ForEach(session.Send(sel("devices")), func(d objc.ID) { cameras = append(cameras, device(d)) })
+	return cameras
+}
+
+// CameraDevice returns the video capture device whose uniqueID is id, the default one for "", or 0 when none is connected, such as a microphone's ID.
+func CameraDevice(id string) objc.ID {
+	if id == "" || !loadScanCapture() {
+		return ScanCamera()
+	}
+	d := objc.ID(Class("AVCaptureDevice")).Send(sel("deviceWithUniqueID:"), NSString(id))
+	if d == 0 || !objc.Send[bool](d, sel("hasMediaType:"), NSString("vide")) {
+		return 0
+	}
+	return d
+}
+
+// CaptureLoaded loads AVFoundation's capture classes, and reports whether they are there.
+func CaptureLoaded() bool { return loadScanCapture() }
+
+// NewPreviewCapture configures a session that only shows device, for a camera preview's AVCaptureVideoPreviewLayer. The caller owns the returned session.
+func NewPreviewCapture(device objc.ID) (session objc.ID, why string) {
+	input := objc.ID(Class("AVCaptureDeviceInput")).Send(sel("deviceInputWithDevice:error:"), device, objc.ID(0))
+	session = objc.ID(Class("AVCaptureSession")).Send(sel("new"))
+	if input == 0 || !objc.Send[bool](session, sel("canAddInput:"), input) {
+		session.Send(sel("release"))
+		return 0, "the camera cannot be used"
+	}
+	session.Send(sel("addInput:"), input)
+	return session, ""
+}
+
 // NewScanCapture configures a session to read the requested metadata
 // types. The caller owns the returned session and metadata output.
 func NewScanCapture(device objc.ID, r driver.ScanRequest) (session, output objc.ID, why string) {

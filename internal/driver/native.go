@@ -138,3 +138,18 @@ const TabBarComponent = "nsgo/tab-bar"
 // "disabled" and "size" ("small" or "large", which only macOS has); it
 // emits "change" with the value the user chose.
 const SwitchComponent = "nsgo/switch"
+
+// CameraPreviewComponent is the native component macOS registers for core.CameraPreview: an AVCaptureVideoPreviewLayer of a running AVCaptureSession, filling the view. Its props are "device", a CameraDevice's ID ("" for the system's default camera), "mirrored", a bool, and "resizeMode", "cover", "contain" or "stretch". It asks for the camera permission when it first shows and emits "error" with a CameraPreviewError when it shows nothing.
+const CameraPreviewComponent = "nsgo/camera-preview"
+
+// CameraDevice is a video capture device CameraPreviewComponent can show: ID is the platform's stable identifier (AVCaptureDevice's uniqueID on macOS) and Name what the system calls it.
+type CameraDevice struct {
+	ID   string
+	Name string
+}
+
+// CameraPreviewError is what CameraPreviewComponent emits as "error": Reason is "denied" when the user or the app's Info.plist did not allow the camera, "not-found" when the device asked for, or any camera, is not connected, and "failed" when the capture session could not start; Message is the platform's words.
+type CameraPreviewError struct {
+	Reason  string
+	Message string
+}

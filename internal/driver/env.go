@@ -78,6 +78,9 @@ type Environment struct {
 	Camera bool
 	// ScanCode says ItemScanCode shows a camera that reads codes here.
 	ScanCode bool
+	// CameraPreview says CameraPreviewComponent shows a camera's live picture here, and Cameras are the video capture devices it can show, in the platform's order; empty where the platform lists none.
+	CameraPreview bool
+	Cameras       []CameraDevice
 	// DiscoverServices says the target can advertise and browse DNS-SD services.
 	DiscoverServices bool
 	// CanSendInput says Ref.SendInput can deliver trusted input to web views.

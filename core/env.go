@@ -35,6 +35,8 @@ type Env struct {
 	nowPlaying              *Signal[bool]
 	camera                  *Signal[bool]
 	scanCode                *Signal[bool]
+	cameraPreview           *Signal[bool]
+	cameras                 *Signal[*cameraList]
 	discoverServices        *Signal[bool]
 	canSendInput            *Signal[bool]
 	canLockPointer          *Signal[bool]
@@ -100,6 +102,8 @@ type Env struct {
 
 type displayList struct{ values []DisplayInfo }
 
+type cameraList struct{ values []CameraDevice }
+
 // newEnv makes an environment owned by cx. A window's shares what the
 // app sets for all of them with the first's, app.
 func newEnv(cx *Scope, app *Env) *Env {
@@ -135,6 +139,8 @@ func newEnv(cx *Scope, app *Env) *Env {
 		gpu:               NewSignal(cx, false),
 		camera:            NewSignal(cx, false),
 		scanCode:          NewSignal(cx, false),
+		cameraPreview:     NewSignal(cx, false),
+		cameras:           NewSignal(cx, &cameraList{}),
 		discoverServices:  NewSignal(cx, false),
 		canSendInput:      NewSignal(cx, false),
 		canLockPointer:    NewSignal(cx, false),
@@ -279,6 +285,10 @@ func (e *Env) set(v Environment) {
 	e.gpu.Set(v.GPU)
 	e.camera.Set(v.Camera)
 	e.scanCode.Set(v.ScanCode)
+	e.cameraPreview.Set(v.CameraPreview)
+	if !slices.Equal(e.cameras.GetUntracked().values, v.Cameras) {
+		e.cameras.Set(&cameraList{values: slices.Clone(v.Cameras)})
+	}
 	e.discoverServices.Set(v.DiscoverServices)
 	e.canSendInput.Set(v.CanSendInput)
 	e.canLockPointer.Set(v.CanLockPointer)
@@ -481,6 +491,12 @@ func (e *Env) CanTakePhoto() bool { return e.camera.Get() }
 
 // CanScanCode reports whether Scope.ScanCode shows a camera that reads codes here: macOS and iOS devices with a camera (not the simulator), Android devices with one whose app's manifest asks for CAMERA (nsgo.yaml's android.permissions), Windows machines with a camera, Linux desktops with the Camera portal and GStreamer pipewiresrc, and browsers with getUserMedia and BarcodeDetector.
 func (e *Env) CanScanCode() bool { return e.scanCode.Get() }
+
+// CanPreviewCamera reports whether CameraPreview shows a camera's live picture here: macOS machines with a camera. Elsewhere CameraPreview shows an empty box.
+func (e *Env) CanPreviewCamera() bool { return e.cameraPreview.Get() }
+
+// Cameras returns the cameras CameraPreview can show, in the platform's order, following devices as they connect and disconnect: macOS lists its built-in, external and Continuity cameras. It is empty where Env.CanPreviewCamera is false.
+func (e *Env) Cameras() []CameraDevice { return slices.Clone(e.cameras.Get().values) }
 
 // CanDiscoverServices reports whether this target supports local DNS-SD.
 func (e *Env) CanDiscoverServices() bool { return e.discoverServices.Get() }
