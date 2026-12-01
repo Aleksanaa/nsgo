@@ -15,7 +15,7 @@ type Device struct {
 	Default bool
 }
 
-// Devices lists the inputs the app can record from, the system's default among them, in the system's order. It lists them on macOS, and the fake's while nsgotest's fake microphone is connected; elsewhere it lists none, so only the default input records there. Listing needs no permission.
+// Devices lists the inputs the app can record from, the system's default among them, in the system's order. It lists them on macOS, and the fake's while nsgotest's fake microphone is connected; elsewhere it lists none, so only the default input records there. Listing needs no permission. The fake's inputs are for RecordWAV, which the fake records; CaptureFrom, which it does not stand in for, always checks the ID against the system's inputs and records from them, so an ID only the fake lists fails there with ErrNoDevice.
 func Devices() []Device {
 	if reachable() {
 		return recorderDevices()
@@ -35,7 +35,7 @@ var deviceWatchers struct {
 	wake map[uint64]chan struct{}
 }
 
-// WatchDevices calls onChange, on a goroutine of microphone's, never an engine's, whenever an input connects or disconnects or the system's default input changes, until stop is called; an app that updates its views from it hops with Scope.Post and reads Devices again. Changes that come while onChange runs call it once more after. It hears changes on macOS and from nsgotest's fake microphone; elsewhere onChange never runs.
+// WatchDevices calls onChange, on a goroutine of microphone's, never an engine's, whenever an input connects or disconnects or the system's default input changes, until stop is called; an app that updates its views from it hops with Scope.Post, reads Devices again, and hands stop to Scope.Cleanup. Changes that come while onChange runs call it once more after. It hears changes on macOS and from nsgotest's fake microphone, only the fake's while it is connected; elsewhere onChange never runs.
 func WatchDevices(onChange func()) (stop func()) {
 	deviceWatchers.once.Do(watchSystemDevices)
 	if reachable() {

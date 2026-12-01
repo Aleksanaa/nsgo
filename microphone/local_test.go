@@ -53,6 +53,9 @@ func withLocalRecorder(t *testing.T, h localRecorderHooks) string {
 	dir := filepath.Join(t.TempDir(), "recordings")
 	prevDir := driver.RecordingsDir()
 	driver.SetRecordingsDir(dir)
+	if h.hasDevice == nil {
+		h.hasDevice = func(string) bool { return true }
+	}
 	if h.authorize == nil {
 		h.authorize = func() error { return nil }
 	}
@@ -127,6 +130,26 @@ func TestLocalRecordWAVOpensTheChosenDevice(t *testing.T) {
 		if got != device {
 			t.Errorf("opened device %q, want %q", got, device)
 		}
+	}
+}
+
+// TestLocalRecordWAVRefusesUnknownDeviceBeforeAsking checks that an input the system does not list fails with ErrNoDevice without the permission prompt or a file.
+func TestLocalRecordWAVRefusesUnknownDeviceBeforeAsking(t *testing.T) {
+	fc := &fakeLocalCapture{}
+	asked := false
+	dir := withLocalRecorder(t, localRecorderHooks{
+		hasDevice: func(id string) bool { return id == "headset-uid" },
+		authorize: func() error { asked = true; return nil },
+		open:      fakeOpener(fc),
+	})
+	if _, err := RecordWAV("take.wav", RecordOptions{Device: "unplugged-uid"}); !errors.Is(err, ErrNoDevice) {
+		t.Fatalf("RecordWAV = %v, want ErrNoDevice", err)
+	}
+	if asked {
+		t.Error("RecordWAV asked for the microphone before refusing the device")
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Errorf("RecordWAV left %d files", len(entries))
 	}
 }
 

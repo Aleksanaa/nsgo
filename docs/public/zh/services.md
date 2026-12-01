@@ -145,10 +145,10 @@ stop := microphone.WatchDevices(func() {
 	inputs := microphone.Devices()
 	cx.Post(func() { setInputs(inputs) })
 })
-defer stop()
+cx.Cleanup(stop)
 ```
 
-每当有输入设备接入或断开、或默认输入改变时，`WatchDevices` 会在该包自己的 goroutine 上调用传入的函数。列出设备不需要权限；录音仍会请求麦克风权限。macOS 会列出输入设备；其他目标暂时不列出任何设备，只从默认输入录音。在无界面测试中，`nsgotest.Microphone.Devices` 设定应用看到的设备，`SetDevices` 修改它，每个 `Recorded` 记录它来自哪个设备。
+每当有输入设备接入或断开、或默认输入改变时，`WatchDevices` 会在该包自己的 goroutine 上调用传入的函数。列出设备不需要权限；录音仍会请求麦克风权限。macOS 会列出输入设备；其他目标暂时不列出任何设备，只从默认输入录音。在无界面测试中，`nsgotest.Microphone.Devices` 设定应用看到、`RecordWAV` 录音所用的设备，`SetDevices` 修改它，每个 `Recorded` 记录它来自哪个设备；`CaptureFrom` 没有模拟，仍按系统真实的输入设备核对 ID。
 
 ## 存储
 

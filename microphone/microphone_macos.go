@@ -156,13 +156,16 @@ func useDevice(queue uintptr, uid string) error {
 	return nil
 }
 
-// watchSystemDevices has the HAL tell devicesChanged when its devices or its default input change, for the life of the process, as a callback is never freed.
+// watchSystemDevices has the HAL tell devicesChanged when its devices or its default input change, unless nsgotest's fake microphone is connected, for the life of the process, as a callback is never freed.
 func watchSystemDevices() {
 	if loadCoreAudio() != nil {
 		return
 	}
 	listener := purego.NewCallback(func(_, _, _, _ uintptr) uintptr {
-		devicesChanged()
+		// While nsgotest's fake microphone is connected, Devices lists the fake's inputs, so only the fake tells watchers of a change.
+		if !reachable() {
+			devicesChanged()
+		}
 		return 0
 	})
 	for _, selector := range []uint32{kAudioHardwarePropertyDevices, kAudioHardwarePropertyDefaultInputDevice} {

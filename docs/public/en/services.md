@@ -170,10 +170,10 @@ stop := microphone.WatchDevices(func() {
 	inputs := microphone.Devices()
 	cx.Post(func() { setInputs(inputs) })
 })
-defer stop()
+cx.Cleanup(stop)
 ```
 
-`WatchDevices` calls its function on a goroutine of the package's whenever an input connects or disconnects or the default changes. Listing needs no permission; recording still asks for the microphone. macOS lists its inputs; other targets list none yet and record from the default alone. In a headless test, `nsgotest.Microphone.Devices` sets what the app lists, `SetDevices` changes it, and each `Recorded` names the device it came from.
+`WatchDevices` calls its function on a goroutine of the package's whenever an input connects or disconnects or the default changes. Listing needs no permission; recording still asks for the microphone. macOS lists its inputs; other targets list none yet and record from the default alone. In a headless test, `nsgotest.Microphone.Devices` sets what the app lists and `RecordWAV` records from, `SetDevices` changes it, and each `Recorded` names the device it came from; `CaptureFrom` is not faked and still checks an ID against the system's real inputs.
 
 ## Storage
 

@@ -21,7 +21,7 @@ type Microphone struct {
 	Denied bool
 	// Rate is the rate the fake records at whatever the app asks, as a device with only its own does; 0 records at the rate asked, or 48 kHz.
 	Rate int
-	// Devices are the inputs microphone.Devices lists. RecordWAV records from the one RecordOptions.Device names, or the default, and answers microphone.ErrNoDevice for an ID none has. SetDevices changes them while the app runs.
+	// Devices are the inputs microphone.Devices lists. RecordWAV records from the one RecordOptions.Device names, or the default, and answers microphone.ErrNoDevice for an ID none has. SetDevices changes them while the app runs. They do not reach microphone.CaptureFrom, which the fake does not stand in for and which checks an ID against the system's real inputs.
 	Devices []MicrophoneDevice
 
 	mu       sync.Mutex
