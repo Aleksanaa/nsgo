@@ -271,7 +271,7 @@ func absDiff(a, b uint8) int {
 	return int(b - a)
 }
 
-// TestMaterialsBlendBehindATransparentPanel gives a rounded view of a transparent panel a material, as a floating HUD's card: it blends behind the window, so the desktop shows blurred through it, clipped by a mask of its corner radius, and the panel's pixels outside its corners stay clear while inside them the material draws. A window framed again blends the material within itself, unmasked, and a new radius makes a new mask.
+// TestMaterialsBlendBehindATransparentPanel gives a rounded view of a transparent panel a material, as a floating HUD's card: it blends behind the window, clipped by a mask of its corner radius clamped to half its shorter side, the mask following new radii and frames, and a window framed again blends the material within itself, unmasked. The panel's pixels, clear outside the card's corners and drawn inside them, confirm the outcome but not the blending mode, which a single window's capture cannot tell apart, so the mode and mask are asserted directly.
 func TestMaterialsBlendBehindATransparentPanel(t *testing.T) {
 	onMain(func() { materialsBlendBehindATransparentPanel(t) })
 }
@@ -339,6 +339,18 @@ func materialsBlendBehindATransparentPanel(t *testing.T) {
 	apply(8)
 	if maskSide() != 17 {
 		t.Errorf("a new radius of 8 keeps a mask %v points wide, want 17", maskSide())
+	}
+
+	// A pill's radius is clamped to half its height, as the layer's is, and follows the frame as it changes.
+	native.Send(selSetFrame, apple.Rect(20, 20, 200, 40))
+	apply(999)
+	if maskSide() != 41 {
+		t.Errorf("a 200x40 pill of radius 999 has a mask %v points wide, want 41", maskSide())
+	}
+	native.Send(selSetFrame, apple.Rect(20, 20, 200, 24))
+	v.fitBackdrop(&v.style)
+	if maskSide() != 25 {
+		t.Errorf("a pill shrunk to 24 points high keeps a mask %v points wide, want 25", maskSide())
 	}
 
 	s.transparent = false

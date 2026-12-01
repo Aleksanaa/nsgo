@@ -541,7 +541,7 @@ lookup := desktop.OpenPanel(cx, desktop.PanelOptions{Width: 380, Height: 520, Tr
 desktop.RegisterHotKey(cx, "alt+space", lookup.Toggle)
 ```
 
-On macOS, a view of a transparent panel or window whose backdrop blur names a material, `View.IOS.BackdropMaterial` other than `core.BackdropUltraThin`, frosts the desktop and the windows behind it, within the view's corner radius, as a recorder's controls or a launcher's card do; outside its corners nothing shows. A blur by its radius alone, and Windows and Linux, blur only what the app draws behind the view.
+On macOS, a view of a transparent panel or window whose backdrop blur names a material, `View.IOS.BackdropMaterial` other than `core.BackdropUltraThin`, frosts the desktop and the windows behind it, within the view's corner radius, as a recorder's controls or a launcher's card do; outside its corners nothing shows. Such a material shows the desktop even over what the app draws behind it in that window, so give a view over the app's own drawing a blur by its radius alone, which keeps blurring that drawing. The material's corners all take the top-left radius. A blur by its radius alone, and Windows and Linux, blur only what the app draws behind the view.
 
 ```go
 desktop.OpenPanel(cx, desktop.PanelOptions{Width: 320, Height: 64, Transparent: true}, func(cx *core.Scope) core.Node {

@@ -489,7 +489,7 @@ lookup := desktop.OpenPanel(cx, desktop.PanelOptions{Width: 380, Height: 520, Tr
 desktop.RegisterHotKey(cx, "alt+space", lookup.Toggle)
 ```
 
-在 macOS 上，透明面板或透明窗口里的视图，若其背景模糊指定了材质（`View.IOS.BackdropMaterial` 不是 `core.BackdropUltraThin`），会在视图的圆角内磨砂显示其背后的桌面和其他窗口，就像录屏控制条或启动器卡片那样；圆角之外什么也不显示。只按半径的模糊，以及 Windows 和 Linux，只模糊应用自己在视图背后绘制的内容。
+在 macOS 上，透明面板或透明窗口里的视图，若其背景模糊指定了材质（`View.IOS.BackdropMaterial` 不是 `core.BackdropUltraThin`），会在视图的圆角内磨砂显示其背后的桌面和其他窗口，就像录屏控制条或启动器卡片那样；圆角之外什么也不显示。这种材质即使盖在同一窗口里应用自己绘制的内容上，也会显示桌面，所以叠在应用自己内容上的视图应只按半径模糊，它仍会模糊那些内容。材质的四个圆角都取左上角的半径。只按半径的模糊，以及 Windows 和 Linux，只模糊应用自己在视图背后绘制的内容。
 
 ```go
 desktop.OpenPanel(cx, desktop.PanelOptions{Width: 320, Height: 64, Transparent: true}, func(cx *core.Scope) core.Node {

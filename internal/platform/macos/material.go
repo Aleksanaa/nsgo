@@ -111,11 +111,11 @@ func (s *surface) blending() int {
 	return blendingWithinWindow
 }
 
-// maskBackdrop clips v's material, blending in mode, to the corners of style vs: a mask of the backdrop's radius behind the window, which only a mask clips, or none, the layer's corners clipping it within the window.
-func (v *view) maskBackdrop(vs *driver.ViewStyle, mode int) {
+// maskBackdrop clips v's material, fitted to a w by h frame, to the corners of style vs: behind the window, which only a mask clips, a mask of the backdrop's radius, no more than half the frame's shorter side as Core Animation clamps the layer's corners, so a pill's mask is the pill the layer draws; within the window none, the layer's corners clipping it.
+func (v *view) maskBackdrop(vs *driver.ViewStyle, w, h float64) {
 	r := 0.0
-	if mode == blendingBehindWindow {
-		r = apple.BackdropRadius(vs)
+	if v.surface.blending() == blendingBehindWindow {
+		r = max(min(apple.BackdropRadius(vs), w/2, h/2), 0)
 	}
 	if r == v.backdropMask {
 		return
@@ -173,6 +173,11 @@ func (s *surface) keepGlassActive() {
 func (v *view) fitBackdrop(vs *driver.ViewStyle) {
 	b := objc.Send[apple.CGRect](v.native, selBounds)
 	apple.FitBackdrop(v.backdrop, vs, b.Size.Width, b.Size.Height)
+	if !v.glass && !v.gaussian {
+		// The mask follows the frame, which clamps its radius.
+		fitted := objc.Send[apple.CGRect](v.backdrop, selBounds).Size
+		v.maskBackdrop(vs, fitted.Width, fitted.Height)
+	}
 	if v.backdropLayer != 0 {
 		// A layer of its own would ease to its frame on its own.
 		apple.WithoutAnimation(func() { v.backdropLayer.Send(selSetFrame, objc.Send[apple.CGRect](v.backdrop, selBounds)) })
@@ -275,11 +280,9 @@ func (v *view) setBackdrop(vs *driver.ViewStyle) {
 		v.backdropLayer.Send(sel("setFilters:"), apple.BackdropFilters(vs.Effects.BackdropFilters))
 	} else {
 		v.backdrop.Send(selSetMaterial, backdropMaterial(vs.Material))
-		mode := v.surface.blending()
-		v.backdrop.Send(selSetBlendingMode, mode)
+		v.backdrop.Send(selSetBlendingMode, v.surface.blending())
 		v.backdrop.Send(selSetState, effectStateActive)
 		v.backdrop.Send(sel("setWantsLayer:"), true)
-		v.maskBackdrop(vs, mode)
 	}
 	v.fitBackdrop(vs)
 	if v.tint == 0 {
