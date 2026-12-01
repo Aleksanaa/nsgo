@@ -809,8 +809,8 @@ jobs:
       - name: Test public unified-log diagnostics
         run: go tool nsgo test -env NSGO_TEST_UNIFIED_LOG=1 ./internal/platform/applelog
       - name: Test macOS backend
-        # The four tests that drive a live window run in apple-window, which has a session; here they would only fail on an instance that came up in Setup Assistant (#2771).
-        run: go tool nsgo test ./internal/platform/macos -- -skip '^(TestChildWindowFollowsParent|TestInputMethodCommitAndSinkCandidates|TestBackdropColorFiltersChangeWhatIsBehind|TestPanelsRemainVisibleWithoutAnOnscreenOwnerNative)$' 
+        # Tests that drive a live window run in apple-window, which has a session; here they would only fail on an instance that came up in Setup Assistant (#2771).
+        run: go tool nsgo test ./internal/platform/macos -- -skip '^(TestAccessoryWindowFullScreenNative|TestChildWindowFollowsParent|TestInputMethodCommitAndSinkCandidates|TestBackdropColorFiltersChangeWhatIsBehind|TestPanelsRemainVisibleWithoutAnOnscreenOwnerNative)$'
       - name: Test native input isolation
         run: go tool nsgo test -target macos ./testdata/inputisolation
       - name: Test terminal mouse routing
@@ -864,11 +864,11 @@ jobs:
           done
 
   # Runs the tests that need a live window session on the macOS 15 pool, which
-  # serves one: the four in internal/platform/macos that drive a window, the
-  # keyboard activation end to end, and the shader pixel frames that ask for
-  # -activate. The apple job keeps the macOS 26 coverage for everything else; its
-  # instances sometimes come up in the first-boot Setup Assistant, which holds
-  # activation and leaves those tests nothing to judge (#2771). Move them back
+  # serves one: the backend's live-window tests, keyboard activation end to end,
+  # and shader pixel frames with -activate. The apple job keeps macOS 26 coverage
+  # for everything else; its instances sometimes come up in the first-boot
+  # Setup Assistant, which holds activation and leaves those tests nothing to
+  # judge (#2771). Move them back
   # into apple once the macos-26 image starts without it.
   apple-window:
     needs: changes
@@ -902,7 +902,7 @@ jobs:
           echo "::error::$(hostname) has no window session (frontmost: $(frontmost)); the live-window tests cannot run here (#2771)"
           exit 1
       - name: Test the live windows
-        run: go tool nsgo test -run '^(TestChildWindowFollowsParent|TestInputMethodCommitAndSinkCandidates|TestBackdropColorFiltersChangeWhatIsBehind|TestPanelsRemainVisibleWithoutAnOnscreenOwnerNative)$' ./internal/platform/macos -- -count=1
+        run: go tool nsgo test -run '^(TestAccessoryWindowFullScreenNative|TestChildWindowFollowsParent|TestInputMethodCommitAndSinkCandidates|TestBackdropColorFiltersChangeWhatIsBehind|TestPanelsRemainVisibleWithoutAnOnscreenOwnerNative)$' ./internal/platform/macos -- -count=1
       - name: Test keyboard activation
         env:
           NSGO_TARGET_E2E: "1"

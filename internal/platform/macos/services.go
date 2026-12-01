@@ -712,8 +712,14 @@ func (s *surface) applySpaces() {
 		behavior |= fullScreenNone
 	}
 	if s.childAttached {
-		const fullScreenPrimary = 1 << 7
-		behavior = behavior&^(fullScreenPrimary|fullScreenNone) | fullScreenAuxiliary
+		behavior = behavior&^fullScreenNone | fullScreenAuxiliary
+	}
+	switch {
+	case behavior&(joinAllSpaces|fullScreenAuxiliary|fullScreenNone) != 0:
+		behavior &^= fullScreenPrimary
+	case s.ownWindow() && objc.Send[int](nsApp(), sel("activationPolicy")) == policyAccessory:
+		// AppKit only lets an accessory app's window enter full screen as an explicit primary.
+		behavior |= fullScreenPrimary
 	}
 	if s.skipTaskbar {
 		// SkipTaskbar keeps the window out of Cmd-` cycling too.

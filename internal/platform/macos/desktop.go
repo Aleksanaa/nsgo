@@ -62,6 +62,8 @@ const (
 	titleHidden    = 1
 	titleVisible   = 0
 
+	fullScreenPrimary = 1 << 7
+
 	// fullScreenNone is the collection behavior of a window that never
 	// goes full screen.
 	fullScreenNone = 1 << 9
