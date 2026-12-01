@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -52,6 +53,7 @@ func TestWebLaunchPage(t *testing.T) {
 				":root { --nsgo-launch-background: #0b1020; --nsgo-launch-ink: #ffffff; --nsgo-launch-progress: #f2c14e; }",
 				"@media (prefers-color-scheme: dark) { :root { --nsgo-launch-background: #05070d; --nsgo-launch-ink: #ffffff; --nsgo-launch-progress: #f2c14e; } }",
 				"html { background: var(--nsgo-launch-background); }",
+				".nsgo-launch { color-scheme: light dark; }",
 				`<link rel="preload" as="image" href="launch.png" media="(prefers-color-scheme: light)">`,
 				`<link rel="preload" as="image" href="launch-dark.png" media="(prefers-color-scheme: dark)">`,
 				`<source srcset="launch-dark.png" media="(prefers-color-scheme: dark)"><img class="nsgo-launch-image" src="launch.png" alt="">`,
@@ -66,13 +68,14 @@ func TestWebLaunchPage(t *testing.T) {
 				":root { --nsgo-launch-background: #201C26; --nsgo-launch-ink: #ffffff; }",
 				`<img class="nsgo-launch-image" src="launch.png" alt="">`,
 			},
-			not: []string{"prefers-color-scheme", "#F5F1EA", "launch-dark.png"},
+			not: []string{"prefers-color-scheme", "color-scheme: light dark", "#F5F1EA", "launch-dark.png"},
 		},
 		{
 			name: "light background",
 			yaml: "launch_screen:\n  background: \"#F5F1EA\"\n",
 			want: []string{
 				":root { --nsgo-launch-background: #F5F1EA; --nsgo-launch-ink: #000000; }",
+				".nsgo-launch { color-scheme: light dark; }",
 				`<img class="nsgo-launch-icon" src="icon.png" alt="">`,
 				`<div class="nsgo-launch-name">Tom &amp; Jerry</div>`,
 			},
@@ -80,8 +83,18 @@ func TestWebLaunchPage(t *testing.T) {
 		},
 		{
 			name: "none",
+			want: []string{
+				".nsgo-launch { color-scheme: light dark; }",
+				`<div class="nsgo-launch-name">Tom &amp; Jerry</div>`,
+				".nsgo-launch {",
+			},
+			not: []string{":root {", "html { background", "--nsgo-launch-background:"},
+		},
+		{
+			name: "pinned light without launch screen",
+			yaml: "appearance: light\n",
 			want: []string{`<div class="nsgo-launch-name">Tom &amp; Jerry</div>`, ".nsgo-launch {"},
-			not:  []string{"html { background", "--nsgo-launch-background:"},
+			not:  []string{":root {", "color-scheme: light dark", "html { background"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -117,6 +130,9 @@ func TestWebLaunchPage(t *testing.T) {
 				if strings.Contains(html, not) {
 					t.Errorf("index.html has %q:\n%s", not, html)
 				}
+			}
+			if strings.Contains(html, ":root { }") {
+				t.Errorf("index.html has empty :root rule:\n%s", html)
 			}
 			if style, link := strings.Index(html, ".nsgo-launch {"), strings.Index(html, `<link rel="stylesheet"`); style < 0 || style > link {
 				t.Error("the launch screen's style is not inline before page.css")
@@ -207,6 +223,21 @@ func main(){ nsgo.Run(func(cx *core.Scope) core.Node { return core.Text{Content:
 		t.Fatal(err)
 	}
 
+	// An offline release caches its hashed launch image in nsgo-sw.js.
+	offlineProject := *p
+	offlineProject.Web.Offline = true
+	outOffline := t.TempDir()
+	if err := buildWeb(ctx, &offlineProject, outOffline, false); err != nil {
+		t.Fatal(err)
+	}
+	worker, err := os.ReadFile(filepath.Join(outOffline, offlineWorkerName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(worker, []byte(`"./`+string(launchImage[1])+`"`)) {
+		t.Errorf("%s does not cache launch image %s:\n%s", offlineWorkerName, launchImage[1], worker)
+	}
+
 	// The module waits for the test, which holds the page on its launch screen.
 	var mu sync.Mutex
 	gate := make(chan struct{})
@@ -289,4 +320,204 @@ func main(){ nsgo.Run(func(cx *core.Scope) core.Node { return core.Text{Content:
 	mu.Lock()
 	close(gate)
 	mu.Unlock()
+}
+
+// manifest.webmanifest carries the launch background, selecting dark.background when appearance pins dark.
+func TestWebLaunchManifest(t *testing.T) {
+	for _, tc := range []struct {
+		name, yaml, want string
+	}{
+		{
+			name: "system uses light background",
+			yaml: "launch_screen:\n  background: \"#0b1020\"\n  dark:\n    background: \"#05070d\"\n",
+			want: "#0b1020",
+		},
+		{
+			name: "pinned dark uses dark background",
+			yaml: "appearance: dark\nlaunch_screen:\n  background: \"#0b1020\"\n  dark:\n    background: \"#05070d\"\n",
+			want: "#05070d",
+		},
+		{
+			name: "pinned dark falls back to light background",
+			yaml: "appearance: dark\nlaunch_screen:\n  background: \"#0b1020\"\n",
+			want: "#0b1020",
+		},
+		{
+			name: "pinned light uses light background",
+			yaml: "appearance: light\nlaunch_screen:\n  background: \"#F5F1EA\"\n  dark:\n    background: \"#201C26\"\n",
+			want: "#F5F1EA",
+		},
+		{
+			name: "pinned dark without launch screen",
+			yaml: "appearance: dark\n",
+			want: appearanceColor("dark"),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "nsgo.yaml"), []byte("name: Orbit\n"+tc.yaml), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			p, err := load(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out := t.TempDir()
+			if err := writeWebManifest(p, out, nil); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(filepath.Join(out, "manifest.webmanifest"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var m webManifest
+			if err := json.Unmarshal(data, &m); err != nil {
+				t.Fatal(err)
+			}
+			if m.BackgroundColor != tc.want {
+				t.Errorf("background_color = %q, want %q", m.BackgroundColor, tc.want)
+			}
+		})
+	}
+}
+
+// Early mount failures remove .nsgo-launch so the error message is visible, and bubbling transitionend events from children do not remove .nsgo-launch before its own opacity transition ends.
+func TestWebLaunchLifecycle(t *testing.T) {
+	if _, err := findBrowser(); err != nil {
+		t.Skip(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	browser, err := startBrowser(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer browser.close()
+
+	open := func(t *testing.T, handler http.Handler) (*webPage, func(string) any, func(string, string)) {
+		t.Helper()
+		server := httptest.NewServer(handler)
+		t.Cleanup(server.Close)
+		var console strings.Builder
+		page, closePage, err := openWebPage(browser, webPageOptions{url: server.URL + "/", width: 640, height: 480, out: &console})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(closePage)
+		eval := func(expression string) any {
+			t.Helper()
+			raw, err := page.call("Runtime.evaluate", map[string]any{"expression": expression, "returnByValue": true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var result struct{ Result struct{ Value any } }
+			if err := json.Unmarshal(raw, &result); err != nil {
+				t.Fatal(err)
+			}
+			return result.Result.Value
+		}
+		waitFor := func(what, expression string) {
+			t.Helper()
+			deadline := time.Now().Add(10 * time.Second)
+			for eval(expression) != true {
+				if time.Now().After(deadline) {
+					t.Fatalf("%s: %s stayed false; body=%q console=%s", what, expression, eval("document.body.innerHTML"), console.String())
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+		}
+		return page, eval, waitFor
+	}
+
+	for _, tc := range []struct {
+		name      string
+		config    string
+		serveExec bool
+	}{
+		{
+			name:      "early host failure removes launch screen",
+			config:    `{"wasm":"app.wasm","exec":"wasm_exec.js","host":"host.js"}`,
+			serveExec: true,
+		},
+		{
+			name:      "early exec failure removes launch screen",
+			config:    `{"wasm":"app.wasm","exec":"wasm_exec.js"}`,
+			serveExec: false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, waitFor := open(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/":
+					w.Header().Set("Content-Type", "text/html")
+					fmt.Fprint(w, `<!doctype html><html><head><style>`+webLaunchCSS+`</style></head><body><div class="nsgo-launch"><progress class="nsgo-load-progress"></progress></div><script type="module" src="mount.js"></script></body></html>`)
+				case "/mount.js":
+					w.Header().Set("Content-Type", "text/javascript")
+					w.Write(mountJS("nsgo.js", tc.config, false))
+				case "/nsgo.js":
+					w.Header().Set("Content-Type", "text/javascript")
+					w.Write(loaderJS)
+				case "/wasm_exec.js":
+					if !tc.serveExec {
+						http.NotFound(w, r)
+						return
+					}
+					w.Header().Set("Content-Type", "text/javascript")
+					fmt.Fprint(w, `globalThis.Go = class { argv = []; importObject = {}; run() { return new Promise(() => {}); } };`)
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			waitFor("launch removed and error visible", `(() => {
+				if (document.querySelector(".nsgo-launch") !== null) return false;
+				const pre = document.querySelector("pre");
+				return pre !== null && pre.textContent.includes("The app could not be loaded:") && pre.getBoundingClientRect().height > 0;
+			})()`)
+		})
+	}
+
+	t.Run("child transitionend does not remove launch screen early", func(t *testing.T) {
+		_, eval, waitFor := open(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/":
+				w.Header().Set("Content-Type", "text/html")
+				fmt.Fprint(w, `<!doctype html><html><head><style>.nsgo-launch { opacity: 1; transition: opacity 2s linear; } .nsgo-launch.nsgo-launched { opacity: 0; }</style></head><body><div class="nsgo-launch"><div class="child"></div><progress class="nsgo-load-progress"></progress></div><script type="module" src="main.js"></script></body></html>`)
+			case "/main.js":
+				w.Header().Set("Content-Type", "text/javascript")
+				fmt.Fprint(w, `import { mount } from "./nsgo.js";
+globalThis.Go = class {
+	argv = [];
+	importObject = {};
+	run() {
+		window.shown = globalThis[this.env.NSGO_WASM].shown;
+		return new Promise(() => {});
+	}
+};
+mount(null, null, { config: { wasm: "app.wasm", exec: "wasm_exec.js" } });`)
+			case "/nsgo.js":
+				w.Header().Set("Content-Type", "text/javascript")
+				w.Write(loaderJS)
+			case "/app.wasm":
+				w.Header().Set("Content-Type", "application/wasm")
+				w.Write([]byte("\x00asm\x01\x00\x00\x00"))
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		waitFor("shown captured", `typeof window.shown === "function"`)
+		if got := eval(`(() => {
+			window.shown();
+			const launch = document.querySelector(".nsgo-launch");
+			if (!launch || !launch.classList.contains("nsgo-launched")) return "not launched";
+			launch.querySelector(".child").dispatchEvent(new TransitionEvent("transitionend", { bubbles: true, propertyName: "opacity" }));
+			if (document.querySelector(".nsgo-launch") === null) return "removed by child transitionend";
+			launch.dispatchEvent(new TransitionEvent("transitionend", { bubbles: true, propertyName: "background-color" }));
+			if (document.querySelector(".nsgo-launch") === null) return "removed by non-opacity transitionend";
+			launch.dispatchEvent(new TransitionEvent("transitionend", { bubbles: true, propertyName: "opacity" }));
+			if (document.querySelector(".nsgo-launch") !== null) return "not removed by opacity transitionend";
+			return "ok";
+		})()`); got != "ok" {
+			t.Fatalf("hideLaunch transition handling = %v, want ok", got)
+		}
+	})
 }

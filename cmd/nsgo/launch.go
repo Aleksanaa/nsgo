@@ -199,12 +199,19 @@ func (p *project) webLaunchScreen(write func(name string, data []byte) (string, 
 	if l.DarkImage, err = webLaunchImage(dark.Image, "launch-dark.png", write); err != nil {
 		return l, err
 	}
-	style := ":root {" + webLaunchVars(light) + " }\n"
-	if vars := webLaunchVars(dark); vars != webLaunchVars(light) {
-		style += "@media (prefers-color-scheme: dark) { :root {" + vars + " } }\n"
+	var style string
+	lightVars := webLaunchVars(light)
+	if lightVars != "" {
+		style += ":root {" + lightVars + " }\n"
+	}
+	if darkVars := webLaunchVars(dark); darkVars != lightVars {
+		style += "@media (prefers-color-scheme: dark) { :root {" + darkVars + " } }\n"
 	}
 	if light.Background != "" {
 		style += "html { background: var(--nsgo-launch-background); }\n"
+	}
+	if p.Appearance == "" {
+		style += ".nsgo-launch { color-scheme: light dark; }\n"
 	}
 	l.Style = style + webLaunchCSS
 	return l, nil

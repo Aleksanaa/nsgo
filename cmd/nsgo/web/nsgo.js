@@ -45,19 +45,20 @@ let apps = 0;
 // which spares fetching it, and url (the page's when null) still what its
 // names are relative to. It resolves with the player once the app runs.
 export async function mount(element, url, options = {}) {
-  const base = new URL(url ?? ".", document.baseURI);
-  const config = options.config ?? (await (await fetch(base)).json());
-  const at = (name) => new URL(name, base).href;
-  if (typeof globalThis.Go !== "function") await loadScript(at(config.exec));
-  const hostModule = options.host === undefined && config.host ? await import(at(config.host)) : null;
-  const onProgress = options.onProgress ?? hostModule?.onProgress;
   let launch = element == null ? document.querySelector("body > .nsgo-launch") : null;
-  if (launch && onProgress) {
-    launch.remove();
-    launch = null;
-  }
-  const progress = options.module ? null : loadProgress(element, onProgress, launch);
+  let progress = null;
   try {
+    const base = new URL(url ?? ".", document.baseURI);
+    const config = options.config ?? (await (await fetch(base)).json());
+    const at = (name) => new URL(name, base).href;
+    if (typeof globalThis.Go !== "function") await loadScript(at(config.exec));
+    const hostModule = options.host === undefined && config.host ? await import(at(config.host)) : null;
+    const onProgress = options.onProgress ?? hostModule?.onProgress;
+    if (launch && onProgress) {
+      launch.remove();
+      launch = null;
+    }
+    progress = options.module ? null : loadProgress(element, onProgress, launch);
     return await runApp(element, at, config, options, hostModule, progress?.report, () => launch && hideLaunch(launch));
   } catch (e) {
     launch?.remove();
@@ -74,9 +75,19 @@ function hideLaunch(launch) {
     launch.remove();
     return;
   }
-  launch.addEventListener("transitionend", () => launch.remove(), { once: true });
+  let timer = 0;
+  const done = () => {
+    clearTimeout(timer);
+    launch.removeEventListener("transitionend", onEnd);
+    launch.remove();
+  };
+  const onEnd = (e) => {
+    if (e.target !== launch || e.propertyName !== "opacity") return;
+    done();
+  };
+  launch.addEventListener("transitionend", onEnd);
   // A page without the screen's transition never ends one.
-  setTimeout(() => launch.remove(), 1000);
+  timer = setTimeout(done, 1000);
   launch.classList.add("nsgo-launched");
 }
 
