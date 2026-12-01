@@ -445,7 +445,7 @@ Unreported states are unknown, including thermal pressure on Windows and Linux a
 | watchOS | `WKInterfaceDevice`; a change reaches the app at its next environment report |
 | Windows | `GetSystemPowerStatus`, following `PBT_APMPOWERSTATUSCHANGE` and `GUID_BATTERY_PERCENTAGE_REMAINING` |
 | Linux | UPower's display device over D-Bus, following its property changes, or `/sys/class/power_supply` where UPower does not answer |
-| Android | `/sys/class/power_supply` read from Go, following inotify where the kernel reports a change |
+| Android | `/sys/class/power_supply` read from Go, following netlink power-supply uevents (or periodic polling where SELinux denies netlink) |
 | Web | `navigator.getBattery` where the browser exposes it, following its level and charging events |
 
 Targets without a battery report `BatteryUnknown`: tvOS, HarmonyOS and mini programs, and browsers without the battery API. Android reads power supplies without the Java runtime, so a device whose files the sandbox hides reports unknown.

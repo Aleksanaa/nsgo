@@ -17,6 +17,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
 // closingDialog is a dialog with an exit transition and a button outside it that closes it.
@@ -533,6 +534,53 @@ func TestEnvironmentReportsPowerChangesIndependently(t *testing.T) {
 	}
 	if !slices.Equal(lowPower, []core.LowPowerMode{core.LowPowerOff, core.LowPowerOn}) {
 		t.Errorf("low-power modes %v", lowPower)
+	}
+}
+
+func TestEnvironmentReportsBatteryChangesAndPins(t *testing.T) {
+	initial := core.Battery{Level: 0.45, State: core.BatteryUnplugged}
+	charging := core.Battery{Level: 0.55, State: core.BatteryCharging}
+	full := core.Battery{Level: 1, State: core.BatteryFull}
+
+	var heard []core.Battery
+	env := core.Environment{Battery: initial}
+	app := Start(t, func(cx *core.Scope) core.Node {
+		cx.OnBatteryChange(func(b core.Battery) { heard = append(heard, b) })
+		return core.Text{TestID: "battery", ContentFunc: func() string {
+			b := cx.Env().Battery()
+			return fmt.Sprintf("%.2f %v", b.Level, b.State)
+		}}
+	}, Environment(env))
+
+	if got := app.Find("id:battery").Text; got != fmt.Sprintf("%.2f %v", initial.Level, initial.State) {
+		t.Fatalf("initial battery text = %q", got)
+	}
+	if len(heard) != 0 {
+		t.Fatalf("OnBatteryChange fired initially: %+v", heard)
+	}
+
+	env.Battery = charging
+	app.SetEnvironment(env)
+	env.Dark = true
+	app.SetEnvironment(env) // unchanged battery must not fire OnBatteryChange
+	env.Battery = full
+	app.SetEnvironment(env)
+
+	if got := app.Find("id:battery").Text; got != fmt.Sprintf("%.2f %v", full.Level, full.State) {
+		t.Fatalf("updated battery text = %q", got)
+	}
+	if want := []core.Battery{charging, full}; !slices.Equal(heard, want) {
+		t.Fatalf("heard battery changes %+v, want %+v", heard, want)
+	}
+
+	platform := driver.Environment{OS: driver.OSMacOS, Battery: driver.Battery{Level: 0.9, State: driver.BatteryUnplugged}}
+	pinned := testhost.Pin(platform, &driver.Environment{Battery: driver.Battery{Level: 0.2, State: driver.BatteryCharging}})
+	if pinned.Battery != (driver.Battery{Level: 0.2, State: driver.BatteryCharging}) || pinned.OS != driver.OSMacOS {
+		t.Fatalf("testhost.Pin battery = %+v", pinned)
+	}
+	cleared := testhost.Pin(platform, &driver.Environment{})
+	if cleared.Battery != (driver.Battery{}) {
+		t.Fatalf("testhost.Pin zero battery = %+v, want zero", cleared.Battery)
 	}
 }
 

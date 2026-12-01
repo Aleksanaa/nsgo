@@ -60,3 +60,26 @@ func TestUnknownBatteryIsZero(t *testing.T) {
 		t.Fatalf("battery shows %q, want %q", got, want)
 	}
 }
+
+// Disposing a child scope stops its OnBatteryChange handler from hearing later changes.
+func TestOnBatteryChangeStopsWhenChildScopeDisposes(t *testing.T) {
+	var heard []Battery
+	var child *Scope
+	h := newHost(t, Size{Width: 200, Height: 100}, func(cx *Scope) Node {
+		child = cx.Child()
+		child.Run(func() {
+			child.OnBatteryChange(func(b Battery) { heard = append(heard, b) })
+		})
+		return View{}
+	})
+	h.commit()
+	h.tree.SetEnvironment(Environment{Battery: Battery{Level: 0.6, State: BatteryUnplugged}})
+	h.commit()
+	child.Dispose()
+	h.tree.SetEnvironment(Environment{Battery: Battery{Level: 0.8, State: BatteryCharging}})
+	h.commit()
+	want := []Battery{{Level: 0.6, State: BatteryUnplugged}}
+	if len(heard) != len(want) || heard[0] != want[0] {
+		t.Fatalf("heard %+v, want %+v", heard, want)
+	}
+}

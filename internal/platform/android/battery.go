@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -19,7 +21,7 @@ func readBattery() driver.Battery {
 	return batteryAt(powerSupplyRoot)
 }
 
-// batteryAt reads the first battery under root.
+// batteryAt reads the first system battery under root.
 func batteryAt(root string) driver.Battery {
 	entries, err := os.ReadDir(root)
 	if err != nil {
@@ -29,6 +31,11 @@ func batteryAt(root string) driver.Battery {
 		dir := filepath.Join(root, entry.Name())
 		kind, err := os.ReadFile(filepath.Join(dir, "type"))
 		if err != nil || strings.TrimSpace(string(kind)) != "Battery" {
+			continue
+		}
+		// Skip peripheral batteries such as Bluetooth headsets or styluses.
+		scope, _ := os.ReadFile(filepath.Join(dir, "scope"))
+		if strings.TrimSpace(string(scope)) == "Device" {
 			continue
 		}
 		capacity, err := os.ReadFile(filepath.Join(dir, "capacity"))
@@ -65,18 +72,46 @@ func batteryState(status string) driver.BatteryState {
 	return driver.BatteryUnknown
 }
 
+// watchBatteryPoll polls for battery changes on a cancellable ticker and waits for its goroutine to exit when stopped.
+func watchBatteryPoll(interval time.Duration, changed func()) func() {
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ticker.C:
+				changed()
+			}
+		}
+	}()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			close(stop)
+			<-done
+		})
+	}
+}
+
 // batteryChanged reports a new battery reading to the engine.
 func (s *surface) batteryChanged() {
-	b := readBattery()
+	s.updateBattery(readBattery())
+}
+
+// updateBattery records b and pushes the updated environment to the engine while holding s.envMu so it cannot overtake newer runtime environment snapshots.
+func (s *surface) updateBattery(b driver.Battery) {
 	s.envMu.Lock()
+	defer s.envMu.Unlock()
 	if s.env.OS == "" || s.env.Battery == b {
-		s.envMu.Unlock()
 		return
 	}
 	s.env.Battery = b
-	env := s.env
-	s.envMu.Unlock()
 	if s.engine != nil {
-		s.engine.SetEnvironment(env)
+		s.engine.SetEnvironment(s.env)
 	}
 }

@@ -498,16 +498,6 @@ cx.OnQuit(func(ctx context.Context) { saveDraft(ctx) })
 
 `cx.Env().ThermalState()` reports `core.ThermalNominal`, `ThermalFair`, `ThermalSerious` or `ThermalCritical` on Apple platforms and Android API 29 or later. `cx.Env().LowPowerMode()` reports `core.LowPowerOn` or `LowPowerOff` on Apple platforms, Android, Windows and Linux sessions with power-profiles-daemon. Where the system gives no value, the reads return `ThermalUnknown` and `LowPowerUnknown`. Each read follows changes independently, so an app can adjust its workload while it runs. In tests set `ThermalState` and `LowPowerMode` on `core.Environment` through `nsgotest.Environment` or `app.SetEnvironment`.
 
-`cx.Env().Battery()` reads the device's charge from 0 to 1 and its state: `core.BatteryUnplugged`, `BatteryCharging` or `BatteryFull`, or `BatteryUnknown` where the target reports none. A view that reads it follows each change, and `cx.OnBatteryChange(func(b core.Battery) { … })` hears them without one. macOS, iOS, watchOS, Windows, Linux and Android report the battery, and the web where the browser exposes `navigator.getBattery`; tvOS, HarmonyOS and mini programs report unknown. In tests set `Battery` on `core.Environment`.
-
-```go
-battery := cx.Env().Battery()
-if battery.State == core.BatteryUnplugged && battery.Level <= 0.2 {
-	// Offer to wait for a charger.
-}
-cx.OnBatteryChange(func(b core.Battery) { log.Printf("battery %v %v", b.Level, b.State) })
-```
-
 `desktop.CursorPoint(cx, func(p core.Point, available bool) { ... })` reads the pointer even outside the app's windows on macOS, Windows and X11. It takes one sample per call. The point is in the same screen coordinates as `desktop.Monitors(cx)` and `Window.ShowAt`. On Wayland and other unsupported targets, or if the scope lacks `core.AccessCursorPoint`, `available` is false.
 
 `desktop.SetWindowConstraints` limits content size and controls resizing, minimizing and maximizing; set `WindowOptions.Constraints` when opening a window or use `nsgo.WindowConstraints` for the main window. Linux applies nonfixed maximums on X11 and removes forbidden minimize/maximize buttons from GTK's native titlebar on X11 and Wayland. Wayland currently supports fixed sizes only for an upper bound.
@@ -635,6 +625,18 @@ loop = func(time.Time) {
 	cx.RequestAnimationFrame(loop)
 }
 cx.RequestAnimationFrame(loop)
+```
+
+## Battery
+
+`cx.Env().Battery()` reads the device's charge from 0 to 1 (or `-1` where the platform reports no level) and its state: `core.BatteryUnplugged`, `BatteryCharging` or `BatteryFull`, or `BatteryUnknown` where the target reports none. A view that reads it follows each change, and `cx.OnBatteryChange(func(b core.Battery) { … })` hears them without one. macOS, iOS, watchOS, Windows, Linux and Android report the battery, and the web where the browser exposes `navigator.getBattery`; tvOS, HarmonyOS and mini programs report unknown. In tests set `Battery` on `core.Environment`.
+
+```go
+battery := cx.Env().Battery()
+if battery.State == core.BatteryUnplugged && battery.Level >= 0 && battery.Level <= 0.2 {
+	// Offer to wait for a charger.
+}
+cx.OnBatteryChange(func(b core.Battery) { log.Printf("battery %v %v", b.Level, b.State) })
 ```
 
 ## Keeping the display awake

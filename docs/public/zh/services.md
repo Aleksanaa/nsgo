@@ -559,6 +559,18 @@ loop = func(time.Time) {
 cx.RequestAnimationFrame(loop)
 ```
 
+## 电池
+
+`cx.Env().Battery()` 读取设备的电量（0 到 1，平台不报告电量时为 `-1`）和充电状态：`core.BatteryUnplugged`、`BatteryCharging` 或 `BatteryFull`，不支持的目标报告 `BatteryUnknown`。读取它的视图会跟踪每次变化，`cx.OnBatteryChange(func(b core.Battery) { … })` 可以在没有视图时监听变化。macOS、iOS、watchOS、Windows、Linux 和 Android 报告电池状态，Web 在浏览器提供 `navigator.getBattery` 时报告；tvOS、HarmonyOS 和小程序报告未知。测试中通过 `core.Environment` 的 `Battery` 字段设置。
+
+```go
+battery := cx.Env().Battery()
+if battery.State == core.BatteryUnplugged && battery.Level >= 0 && battery.Level <= 0.2 {
+	// 提示连接充电器。
+}
+cx.OnBatteryChange(func(b core.Battery) { log.Printf("battery %v %v", b.Level, b.State) })
+```
+
 ## 保持屏幕常亮
 
 `cx.KeepAwake("Playing video", core.KeepAwakeOptions{Display: true})` 会让屏幕保持常亮，直到调用返回的释放函数或当前作用域被销毁。在 Android 上，应用可见时保持常亮。在 Web 上，它需要支持 Screen Wake Lock 的安全上下文，页面恢复可见时会重新请求锁。Safari 首次授予锁前可能需要点击或按键。这两个平台上的仅系统保活请求均无效。

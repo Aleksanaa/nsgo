@@ -433,12 +433,17 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 		}
 		if err != nil {
 			// The runtime is gone, and the app with it.
+			stopBattery()
 			s.textRPC.close()
 			s.assets.close()
 			s.closeAudioOutputs()
 			s.out.Close()
-			if s.engine != nil {
-				s.engine.Close()
+			s.envMu.Lock()
+			eng := s.engine
+			s.engine = nil
+			s.envMu.Unlock()
+			if eng != nil {
+				eng.Close()
 			}
 			if cr := canvasReqs.Load(); cr != nil {
 				cr.closeAll(&s.canvasRequests)
@@ -479,17 +484,19 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 				env.Battery = readBattery()
 			}
 			s.envMu.Lock()
-			current := s.env
-			if env == nil || env.Equal(current) {
+			if env == nil || env.Equal(s.env) {
+				eng := s.engine
 				s.envMu.Unlock()
-				s.engine.Resize(size, g)
+				eng.Resize(size, g)
 				break
 			}
 			// The environment that changed with the size, as a rotation's safe area, goes with it.
 			s.env = *env
-			s.envMu.Unlock()
 			s.ratio.Store(math.Float32bits(env.PixelRatio))
-			s.engine.ResizeWithEnvironment(size, g, *env)
+			if s.engine != nil {
+				s.engine.ResizeWithEnvironment(size, g, *env)
+			}
+			s.envMu.Unlock()
 		case msgEvent:
 			from, ev, data := readEvent(&r)
 			if ev.Kind == driver.EventNative {
@@ -585,18 +592,14 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			}
 			env.Battery = readBattery()
 			s.envMu.Lock()
-			changed := !env.Equal(s.env)
-			if changed {
+			if !env.Equal(s.env) {
 				s.env = env
+				s.ratio.Store(math.Float32bits(env.PixelRatio))
+				if s.engine != nil {
+					s.engine.SetEnvironment(env)
+				}
 			}
 			s.envMu.Unlock()
-			if !changed {
-				break
-			}
-			s.ratio.Store(math.Float32bits(env.PixelRatio))
-			if s.engine != nil {
-				s.engine.SetEnvironment(env)
-			}
 		case msgSurface:
 			s.surfaceReport(&r)
 		case msgFolderReply:
@@ -686,7 +689,10 @@ func init() {
 
 // startEngine starts app's engine at size with the fold geometry g measured at it; test, when set, is what a test host opens it with.
 func (s *surface) startEngine(app engine.App, size driver.Size, g driver.Geometry, opts Options, test *testOpen) {
-	eopts := engine.Options{Updater: updateConfig.State(false), Size: size, Geometry: g, Environment: s.env, Appearance: opts.Appearance, Host: s.hostOptions(),
+	s.envMu.Lock()
+	initialEnv := s.env
+	s.envMu.Unlock()
+	eopts := engine.Options{Updater: updateConfig.State(false), Size: size, Geometry: g, Environment: initialEnv, Appearance: opts.Appearance, Host: s.hostOptions(),
 		Secrets: keystore{s}, ReadAsset: s.readAsset}
 	eopts.SetDirs(engine.AppDirs(""))
 	if test != nil {
@@ -706,7 +712,13 @@ func (s *surface) startEngine(app engine.App, size driver.Size, g driver.Geometr
 	imageload.HTTPNoRedirect = s.httpGetNoRedirect
 	imageload.HTTPToFile = s.httpGetToFile
 	imageload.UseDiskCache(eopts.CacheDir)
-	s.engine = engine.Start(s, app, eopts)
+	eng := engine.Start(s, app, eopts)
+	s.envMu.Lock()
+	s.engine = eng
+	if !s.env.Equal(initialEnv) {
+		eng.SetEnvironment(s.env)
+	}
+	s.envMu.Unlock()
 	close(s.started)
 }
 

@@ -3,7 +3,9 @@
 package apple
 
 import (
+	"math"
 	"runtime"
+	"slices"
 	"sync"
 	"unsafe"
 
@@ -29,14 +31,18 @@ var (
 	cfArrayGetValueAtIndexBattery       func(uintptr, int) uintptr
 	cfDictionaryGetValueBattery         func(uintptr, uintptr) uintptr
 	cfNumberGetValueBattery             func(uintptr, int, unsafe.Pointer) bool
-	cfReleaseBattery                    func(uintptr)
+	cfEqualBattery                      func(uintptr, uintptr) bool
 	cfRunLoopGetMainBattery             func() uintptr
 	cfRunLoopAddSourceBattery           func(uintptr, uintptr, uintptr)
-	kIOPSCurrentCapacityKey             uintptr
-	kIOPSMaxCapacityKey                 uintptr
-	kIOPSIsChargingKey                  uintptr
-	kIOPSExternalConnectedKey           uintptr
-	kIOPSIsPresentKey                   uintptr
+	keyBatteryCurrentCapacity           uintptr
+	keyBatteryMaxCapacity               uintptr
+	keyBatteryIsCharging                uintptr
+	keyBatteryIsCharged                 uintptr
+	keyBatteryIsPresent                 uintptr
+	keyBatteryPowerSourceState          uintptr
+	valBatteryACPower                   uintptr
+	keyBatteryType                      uintptr
+	valBatteryInternal                  uintptr
 	kCFBooleanTrueBattery               uintptr
 	kCFRunLoopCommonModesBattery        uintptr
 )
@@ -50,18 +56,23 @@ func loadBattery() {
 		reg(&cfArrayGetValueAtIndexBattery, cf, "CFArrayGetValueAtIndex")
 		reg(&cfDictionaryGetValueBattery, cf, "CFDictionaryGetValue")
 		reg(&cfNumberGetValueBattery, cf, "CFNumberGetValue")
-		reg(&cfReleaseBattery, cf, "CFRelease")
+		reg(&cfEqualBattery, cf, "CFEqual")
 		reg(&cfRunLoopGetMainBattery, cf, "CFRunLoopGetMain")
 		reg(&cfRunLoopAddSourceBattery, cf, "CFRunLoopAddSource")
 		reg(&iopsCopyPowerSourcesInfo, iokit, "IOPSCopyPowerSourcesInfo")
 		reg(&iopsCopyPowerSourcesList, iokit, "IOPSCopyPowerSourcesList")
 		reg(&iopsGetPowerSourceDescription, iokit, "IOPSGetPowerSourceDescription")
 		reg(&iopsNotificationCreateRunLoopSource, iokit, "IOPSNotificationCreateRunLoopSource")
-		kIOPSCurrentCapacityKey = uintptr(Global(batteryIOKitPath, "kIOPSCurrentCapacityKey"))
-		kIOPSMaxCapacityKey = uintptr(Global(batteryIOKitPath, "kIOPSMaxCapacityKey"))
-		kIOPSIsChargingKey = uintptr(Global(batteryIOKitPath, "kIOPSIsChargingKey"))
-		kIOPSExternalConnectedKey = uintptr(Global(batteryIOKitPath, "kIOPSExternalConnectedKey"))
-		kIOPSIsPresentKey = uintptr(Global(batteryIOKitPath, "kIOPSIsPresentKey"))
+		// IOPSKeys.h defines kIOPS* keys as C string macros, not exported symbols.
+		keyBatteryCurrentCapacity = CFString("Current Capacity")
+		keyBatteryMaxCapacity = CFString("Max Capacity")
+		keyBatteryIsCharging = CFString("Is Charging")
+		keyBatteryIsCharged = CFString("Is Charged")
+		keyBatteryIsPresent = CFString("Is Present")
+		keyBatteryPowerSourceState = CFString("Power Source State")
+		valBatteryACPower = CFString("AC Power")
+		keyBatteryType = CFString("Type")
+		valBatteryInternal = CFString("InternalBattery")
 		kCFBooleanTrueBattery = uintptr(Global(batteryCoreFoundPath, "kCFBooleanTrue"))
 		kCFRunLoopCommonModesBattery = uintptr(Global(batteryCoreFoundPath, "kCFRunLoopCommonModes"))
 	})
@@ -73,68 +84,120 @@ func ProcessBattery() driver.Battery {
 	case "darwin":
 		return macBattery()
 	case "ios":
-		return deviceBattery()
-	case "watchos":
-		return watchBattery()
+		if Class("WKInterfaceDevice") != 0 {
+			return watchBattery()
+		}
+		if Class("UIDevice") != 0 && !television() {
+			return deviceBattery()
+		}
 	}
 	return driver.Battery{}
 }
 
-// macBattery reads the first present power source IOKit lists.
+// macBattery reads the first present internal battery IOKit lists.
 func macBattery() driver.Battery {
 	loadBattery()
 	info := iopsCopyPowerSourcesInfo()
 	if info == 0 {
 		return driver.Battery{}
 	}
-	defer cfReleaseBattery(info)
+	defer Release(info)
 	list := iopsCopyPowerSourcesList(info)
 	if list == 0 {
 		return driver.Battery{}
 	}
-	defer cfReleaseBattery(list)
+	defer Release(list)
 	for i, n := 0, cfArrayGetCountBattery(list); i < n; i++ {
 		desc := iopsGetPowerSourceDescription(info, cfArrayGetValueAtIndexBattery(list, i))
-		if desc == 0 || !batteryBool(desc, kIOPSIsPresentKey) {
-			continue
+		if b, ok := macBatteryDesc(desc); ok {
+			return b
 		}
-		max := batteryNumber(desc, kIOPSMaxCapacityKey)
-		if max <= 0 {
-			continue
-		}
-		level := float32(batteryNumber(desc, kIOPSCurrentCapacityKey) / max)
-		state := driver.BatteryUnplugged
-		switch {
-		case batteryBool(desc, kIOPSIsChargingKey):
-			state = driver.BatteryCharging
-		case batteryBool(desc, kIOPSExternalConnectedKey):
-			state = driver.BatteryFull
-		}
-		return driver.Battery{Level: level, State: state}
 	}
 	return driver.Battery{}
 }
 
-func batteryNumber(dict, key uintptr) float64 {
-	var v float64
-	if key == 0 {
-		return 0
+// macBatteryDesc decodes one IOKit power source description dictionary for an internal battery.
+func macBatteryDesc(desc uintptr) (driver.Battery, bool) {
+	loadBattery()
+	if desc == 0 || !batteryBool(desc, keyBatteryIsPresent) {
+		return driver.Battery{}, false
 	}
-	if n := cfDictionaryGetValueBattery(dict, key); n != 0 {
-		const float64Type = 6
-		cfNumberGetValueBattery(n, float64Type, unsafe.Pointer(&v))
+	if !batteryStringEqual(desc, keyBatteryType, valBatteryInternal) {
+		return driver.Battery{}, false
 	}
-	return v
+	level := float32(-1)
+	if cur, okCur := batteryInt(desc, keyBatteryCurrentCapacity); okCur {
+		if max, okMax := batteryInt(desc, keyBatteryMaxCapacity); okMax && max > 0 {
+			l := float32(cur) / float32(max)
+			if l < 0 {
+				l = 0
+			} else if l > 1 {
+				l = 1
+			}
+			level = l
+		}
+	}
+	state := driver.BatteryUnplugged
+	switch {
+	case batteryBool(desc, keyBatteryIsCharging):
+		state = driver.BatteryCharging
+	case batteryStringEqual(desc, keyBatteryPowerSourceState, valBatteryACPower) || batteryBool(desc, keyBatteryIsCharged):
+		// On external power without taking a charge (fully charged or held at a charge limit).
+		state = driver.BatteryFull
+	}
+	return driver.Battery{Level: level, State: state}, true
+}
+
+func batteryInt(dict, key uintptr) (int64, bool) {
+	if dict == 0 || key == 0 {
+		return 0, false
+	}
+	n := cfDictionaryGetValueBattery(dict, key)
+	if n == 0 {
+		return 0, false
+	}
+	const sint64Type = 4 // kCFNumberSInt64Type
+	var v int64
+	if !cfNumberGetValueBattery(n, sint64Type, unsafe.Pointer(&v)) {
+		return 0, false
+	}
+	return v, true
 }
 
 func batteryBool(dict, key uintptr) bool {
-	return key != 0 && kCFBooleanTrueBattery != 0 && cfDictionaryGetValueBattery(dict, key) == kCFBooleanTrueBattery
+	return dict != 0 && key != 0 && kCFBooleanTrueBattery != 0 && cfDictionaryGetValueBattery(dict, key) == kCFBooleanTrueBattery
+}
+
+func batteryStringEqual(dict, key, want uintptr) bool {
+	if dict == 0 || key == 0 || want == 0 {
+		return false
+	}
+	v := cfDictionaryGetValueBattery(dict, key)
+	return v != 0 && cfEqualBattery(v, want)
+}
+
+func normalizeBatteryLevel(level float32) float32 {
+	f := float64(level)
+	if math.IsNaN(f) || math.IsInf(f, 0) || level < 0 {
+		return -1
+	}
+	if level > 1 {
+		return 1
+	}
+	return level
 }
 
 // deviceBattery reads UIDevice's battery, which reports a level in 0 to 1 or -1.
 func deviceBattery() driver.Battery {
-	device := objc.ID(Class("UIDevice")).Send(sel("currentDevice"))
-	if device == 0 {
+	if television() {
+		return driver.Battery{}
+	}
+	class := Class("UIDevice")
+	if class == 0 {
+		return driver.Battery{}
+	}
+	device := objc.ID(class).Send(sel("currentDevice"))
+	if device == 0 || !responds(device, "setBatteryMonitoringEnabled:") || !responds(device, "batteryState") || !responds(device, "batteryLevel") {
 		return driver.Battery{}
 	}
 	device.Send(sel("setBatteryMonitoringEnabled:"), true)
@@ -142,7 +205,8 @@ func deviceBattery() driver.Battery {
 	if state == driver.BatteryUnknown {
 		return driver.Battery{}
 	}
-	return driver.Battery{Level: float32(objc.Send[float64](device, sel("batteryLevel"))), State: state}
+	level := normalizeBatteryLevel(objc.Send[float32](device, sel("batteryLevel")))
+	return driver.Battery{Level: level, State: state}
 }
 
 // watchBattery reads WKInterfaceDevice's battery on a watch.
@@ -152,14 +216,16 @@ func watchBattery() driver.Battery {
 		return driver.Battery{}
 	}
 	device := objc.ID(class).Send(sel("currentDevice"))
-	if device == 0 {
+	if device == 0 || !responds(device, "setBatteryMonitoringEnabled:") || !responds(device, "batteryState") || !responds(device, "batteryLevel") {
 		return driver.Battery{}
 	}
+	device.Send(sel("setBatteryMonitoringEnabled:"), true)
 	state := batteryStateOf(objc.Send[int](device, sel("batteryState")))
 	if state == driver.BatteryUnknown {
 		return driver.Battery{}
 	}
-	return driver.Battery{Level: float32(objc.Send[float64](device, sel("batteryLevel"))), State: state}
+	level := normalizeBatteryLevel(objc.Send[float32](device, sel("batteryLevel")))
+	return driver.Battery{Level: level, State: state}
 }
 
 // batteryStateOf maps UIDevice's and WKInterfaceDevice's battery state.
@@ -181,8 +247,15 @@ func ObserveBattery(changed func()) func() {
 	case "darwin":
 		return observeMacBattery(changed)
 	case "ios":
-		device := objc.ID(Class("UIDevice")).Send(sel("currentDevice"))
-		if device == 0 {
+		if Class("WKInterfaceDevice") != 0 || television() {
+			return func() {}
+		}
+		class := Class("UIDevice")
+		if class == 0 {
+			return func() {}
+		}
+		device := objc.ID(class).Send(sel("currentDevice"))
+		if device == 0 || !responds(device, "setBatteryMonitoringEnabled:") || !responds(device, "batteryState") || !responds(device, "batteryLevel") {
 			return func() {}
 		}
 		device.Send(sel("setBatteryMonitoringEnabled:"), true)
@@ -208,19 +281,7 @@ var (
 	batteryHandlers   []*batteryHandler
 	batterySourceOnce sync.Once
 	batterySource     uintptr
-	batteryCallback   = purego.NewCallback(func(uintptr) {
-		batteryHandlersMu.Lock()
-		handlers := make([]func(), 0, len(batteryHandlers))
-		for _, h := range batteryHandlers {
-			if h.active {
-				handlers = append(handlers, h.fn)
-			}
-		}
-		batteryHandlersMu.Unlock()
-		for _, fn := range handlers {
-			fn()
-		}
-	})
+	batteryCallback   uintptr
 )
 
 // observeMacBattery follows IOKit's power source changes on the main run loop.
@@ -231,14 +292,37 @@ func observeMacBattery(changed func()) func() {
 	batteryHandlers = append(batteryHandlers, handler)
 	batteryHandlersMu.Unlock()
 	batterySourceOnce.Do(func() {
+		batteryCallback = purego.NewCallback(func(uintptr) {
+			batteryHandlersMu.Lock()
+			handlers := make([]func(), 0, len(batteryHandlers))
+			for _, h := range batteryHandlers {
+				if h.active && h.fn != nil {
+					handlers = append(handlers, h.fn)
+				}
+			}
+			batteryHandlersMu.Unlock()
+			for _, fn := range handlers {
+				fn()
+			}
+		})
 		batterySource = iopsNotificationCreateRunLoopSource(batteryCallback, 0)
 		if batterySource != 0 && kCFRunLoopCommonModesBattery != 0 {
 			cfRunLoopAddSourceBattery(cfRunLoopGetMainBattery(), batterySource, kCFRunLoopCommonModesBattery)
 		}
 	})
+	var stopOnce sync.Once
 	return func() {
-		batteryHandlersMu.Lock()
-		handler.active = false
-		batteryHandlersMu.Unlock()
+		stopOnce.Do(func() {
+			batteryHandlersMu.Lock()
+			handler.active = false
+			handler.fn = nil
+			for i, h := range batteryHandlers {
+				if h == handler {
+					batteryHandlers = slices.Delete(batteryHandlers, i, i+1)
+					break
+				}
+			}
+			batteryHandlersMu.Unlock()
+		})
 	}
 }

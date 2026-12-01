@@ -103,17 +103,15 @@ func battery() driver.Battery {
 func batteryOf(status powerStatus) driver.Battery {
 	const (
 		noBatterySystem = 128
-		unknownFlag     = 255
 		chargingFlag    = 8
 		offline         = 0
 		online          = 1
-		unknownAC       = 255
 	)
 	if status.battery&noBatterySystem != 0 {
 		return driver.Battery{}
 	}
 	b := driver.Battery{Level: -1}
-	if status.percent != unknownFlag {
+	if status.percent <= 100 {
 		b.Level = float32(status.percent) / 100
 	}
 	switch status.ac {
@@ -124,7 +122,7 @@ func batteryOf(status powerStatus) driver.Battery {
 		}
 	case offline:
 		b.State = driver.BatteryUnplugged
-	case unknownAC:
+	default:
 		return driver.Battery{}
 	}
 	return b

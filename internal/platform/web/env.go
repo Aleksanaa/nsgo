@@ -33,6 +33,7 @@ type watch struct {
 	batteryLevel  float64
 	batteryCharge bool
 	batteryKnown  bool
+	batteryClosed bool
 }
 
 // rtlLanguages are the languages written right to left.
@@ -152,6 +153,7 @@ func (s *surface) watchChanges() {
 				w.tzTimer = js.Undefined()
 				w.tzTick.Release()
 			}
+			s.stopBattery()
 			s.clearDisplayHolds()
 			s.quit(s.engine.Close)
 		}
@@ -232,11 +234,18 @@ func (s *surface) motionReduced() bool { return driver.Pinned(s.env, s.envPin).R
 // watchBattery follows the page's battery, where the browser exposes its status.
 func (s *surface) watchBattery() {
 	navigator := js.Global().Get("navigator")
-	if navigator.Get("getBattery").Type() != js.TypeFunction {
+	if !navigator.Truthy() || navigator.Get("getBattery").Type() != js.TypeFunction {
+		return
+	}
+	promise := navigator.Call("getBattery")
+	if !promise.Truthy() || promise.Get("then").Type() != js.TypeFunction {
 		return
 	}
 	w := &s.watch
 	read := func() {
+		if w.batteryClosed || !w.battery.Truthy() {
+			return
+		}
 		w.batteryLevel = w.battery.Get("level").Float()
 		w.batteryCharge = w.battery.Get("charging").Bool()
 		w.batteryKnown = true
@@ -246,15 +255,44 @@ func (s *surface) watchBattery() {
 		read()
 		return nil
 	})
-	then := js.FuncOf(func(_ js.Value, args []js.Value) any {
+	var then, ignore js.Func
+	release := func() {
+		then.Release()
+		ignore.Release()
+	}
+	then = js.FuncOf(func(_ js.Value, args []js.Value) any {
+		defer release()
+		if w.batteryClosed || len(args) == 0 || !args[0].Truthy() {
+			s.stopBattery()
+			return nil
+		}
 		w.battery = args[0]
 		w.battery.Call("addEventListener", "levelchange", w.batteryEvents)
 		w.battery.Call("addEventListener", "chargingchange", w.batteryEvents)
 		read()
 		return nil
 	})
-	ignore := js.FuncOf(func(js.Value, []js.Value) any { return nil })
-	navigator.Call("getBattery").Call("then", then).Call("catch", ignore)
+	ignore = js.FuncOf(func(js.Value, []js.Value) any {
+		defer release()
+		s.stopBattery()
+		return nil
+	})
+	promise.Call("then", then, ignore)
+}
+
+// stopBattery removes battery listeners and releases its callback once the page closes or getBattery fails.
+func (s *surface) stopBattery() {
+	w := &s.watch
+	w.batteryClosed = true
+	if w.battery.Truthy() && w.batteryEvents.Truthy() {
+		w.battery.Call("removeEventListener", "levelchange", w.batteryEvents)
+		w.battery.Call("removeEventListener", "chargingchange", w.batteryEvents)
+	}
+	w.battery = js.Undefined()
+	if w.batteryEvents.Truthy() {
+		w.batteryEvents.Release()
+		w.batteryEvents = js.Func{}
+	}
 }
 
 // webBattery maps a page's battery level and charging flag to a battery.
@@ -262,9 +300,16 @@ func webBattery(level float64, charging, known bool) driver.Battery {
 	if !known {
 		return driver.Battery{}
 	}
-	b := driver.Battery{Level: float32(level)}
+	l := float32(-1)
+	if !math.IsNaN(level) && !math.IsInf(level, 0) && level >= 0 {
+		if level > 1 {
+			level = 1
+		}
+		l = float32(level)
+	}
+	b := driver.Battery{Level: l}
 	switch {
-	case charging && level >= 1:
+	case charging && l >= 1:
 		b.State = driver.BatteryFull
 	case charging:
 		b.State = driver.BatteryCharging
