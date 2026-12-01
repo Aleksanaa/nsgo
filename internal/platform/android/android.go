@@ -214,6 +214,7 @@ type surface struct {
 	textRPC   *textRPC
 	engine    *engine.Engine
 	started   chan struct{}      // closed once engine is set
+	envMu     sync.Mutex         // guards env, which the battery watcher also reads
 	env       driver.Environment // the last reported, on the reader goroutine
 	// omu guards overlays, the overlays over other apps the app opened, by their surface IDs (overlay.go).
 	omu      sync.Mutex
@@ -410,6 +411,8 @@ func connect(opts Options) *surface {
 // host's app is the test's: the runtime's size goes to test, and the
 // test starts the engine.
 func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
+	stopBattery := watchBattery(s.batteryChanged)
+	defer stopBattery()
 	in := bufio.NewReader(s.in)
 	bulk := bulkReader{accept: func(kind byte) bool { return kind == msgFolderReply || kind == msgFetched }}
 	var readScratch []byte
@@ -472,12 +475,19 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			s.perfFrame(&r)
 		case msgResize:
 			size, g, env := readResize(&r)
-			if env == nil || env.Equal(s.env) {
+			if env != nil {
+				env.Battery = readBattery()
+			}
+			s.envMu.Lock()
+			current := s.env
+			if env == nil || env.Equal(current) {
+				s.envMu.Unlock()
 				s.engine.Resize(size, g)
 				break
 			}
 			// The environment that changed with the size, as a rotation's safe area, goes with it.
 			s.env = *env
+			s.envMu.Unlock()
 			s.ratio.Store(math.Float32bits(env.PixelRatio))
 			s.engine.ResizeWithEnvironment(size, g, *env)
 		case msgEvent:
@@ -573,10 +583,16 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			if s.extendedMessages.Load() && s.bulkHello.CompareAndSwap(false, true) {
 				_ = s.sendExtended(extBulk, func(*writer) {})
 			}
-			if env.Equal(s.env) {
+			env.Battery = readBattery()
+			s.envMu.Lock()
+			changed := !env.Equal(s.env)
+			if changed {
+				s.env = env
+			}
+			s.envMu.Unlock()
+			if !changed {
 				break
 			}
-			s.env = env
 			s.ratio.Store(math.Float32bits(env.PixelRatio))
 			if s.engine != nil {
 				s.engine.SetEnvironment(env)

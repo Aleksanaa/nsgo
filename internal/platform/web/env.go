@@ -27,6 +27,12 @@ type watch struct {
 	// settings are what Intl says of settingsFor's hours and weeks.
 	settingsFor string
 	settings    driver.LocaleSettings
+	// battery is the page's battery once getBattery resolves; known says whether it did.
+	battery       js.Value
+	batteryEvents js.Func
+	batteryLevel  float64
+	batteryCharge bool
+	batteryKnown  bool
 }
 
 // rtlLanguages are the languages written right to left.
@@ -104,6 +110,7 @@ func (s *surface) watchChanges() {
 		screen.Call("addEventListener", "change", displayChanged)
 	}
 	s.measureDisplayRate()
+	s.watchBattery()
 	g.Call("addEventListener", "pageshow", w.changed)
 	// Browsers fire no time-zone change event; re-check lightly while the page stays visible.
 	if g.Get("setInterval").Type() == js.TypeFunction {
@@ -222,6 +229,51 @@ func (s *surface) updateEnv() {
 // motionReduced is the app's reduced motion: the page's, or what a test pins over it.
 func (s *surface) motionReduced() bool { return driver.Pinned(s.env, s.envPin).ReduceMotion }
 
+// watchBattery follows the page's battery, where the browser exposes its status.
+func (s *surface) watchBattery() {
+	navigator := js.Global().Get("navigator")
+	if navigator.Get("getBattery").Type() != js.TypeFunction {
+		return
+	}
+	w := &s.watch
+	read := func() {
+		w.batteryLevel = w.battery.Get("level").Float()
+		w.batteryCharge = w.battery.Get("charging").Bool()
+		w.batteryKnown = true
+		s.updateEnv()
+	}
+	w.batteryEvents = js.FuncOf(func(js.Value, []js.Value) any {
+		read()
+		return nil
+	})
+	then := js.FuncOf(func(_ js.Value, args []js.Value) any {
+		w.battery = args[0]
+		w.battery.Call("addEventListener", "levelchange", w.batteryEvents)
+		w.battery.Call("addEventListener", "chargingchange", w.batteryEvents)
+		read()
+		return nil
+	})
+	ignore := js.FuncOf(func(js.Value, []js.Value) any { return nil })
+	navigator.Call("getBattery").Call("then", then).Call("catch", ignore)
+}
+
+// webBattery maps a page's battery level and charging flag to a battery.
+func webBattery(level float64, charging, known bool) driver.Battery {
+	if !known {
+		return driver.Battery{}
+	}
+	b := driver.Battery{Level: float32(level)}
+	switch {
+	case charging && level >= 1:
+		b.State = driver.BatteryFull
+	case charging:
+		b.State = driver.BatteryCharging
+	default:
+		b.State = driver.BatteryUnplugged
+	}
+	return b
+}
+
 // environment reads the page's environment.
 func (s *surface) environment() driver.Environment {
 	g, w := js.Global(), &s.watch
@@ -268,6 +320,7 @@ func (s *surface) environment() driver.Environment {
 		AppleKeyboard:    apple,
 		Idiom:            driver.IdiomPhone,
 		FullScreen:       s.browserFullscreen(),
+		Battery:          webBattery(w.batteryLevel, w.batteryCharge, w.batteryKnown),
 	}
 	if s.whole {
 		env.OpenedURL = g.Get("location").Get("href").String()

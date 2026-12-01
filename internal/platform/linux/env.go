@@ -118,6 +118,7 @@ func (w *window) environment() driver.Environment {
 		CanDockPanels:     w.canDockPanels(),
 		Lifecycle:         w.lifecycle(),
 		LowPowerMode:      lowPowerMode(),
+		Battery:           battery(),
 		Speak:             speakAvailable(),
 		ScanCode:          scanCameraAvailable(),
 		Camera:            scanCameraAvailable(),

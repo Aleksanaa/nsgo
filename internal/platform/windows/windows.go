@@ -387,7 +387,8 @@ type window struct {
 	devFrame     devWindowFrame
 	devGeometry  driver.GeometryObserver
 
-	powerNotification uintptr
+	powerNotification   uintptr
+	batteryNotification uintptr
 	// primary is the backend's own surface. Opened surfaces share its engine
 	// and message loop, but closing one must not end the process.
 	primary          bool

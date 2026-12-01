@@ -73,6 +73,7 @@ type Env struct {
 	lifecycle      *Signal[Lifecycle]
 	thermal        *Signal[ThermalState]
 	lowPower       *Signal[LowPowerMode]
+	battery        *Signal[Battery]
 	appClip        *Signal[bool]
 	openedURL      *Signal[string]
 	appearance     *Signal[Appearance]
@@ -177,6 +178,7 @@ func newEnv(cx *Scope, app *Env) *Env {
 		lifecycle:         NewSignal(cx, LifecycleActive),
 		thermal:           NewSignal(cx, ThermalUnknown),
 		lowPower:          NewSignal(cx, LowPowerUnknown),
+		battery:           NewSignal(cx, Battery{}),
 		appClip:           NewSignal(cx, false),
 		openedURL:         NewSignal(cx, ""),
 		launchedAtLogin:   NewSignal(cx, false),
@@ -334,6 +336,7 @@ func (e *Env) set(v Environment) {
 	e.lifecycle.Set(v.Lifecycle)
 	e.thermal.Set(v.ThermalState)
 	e.lowPower.Set(v.LowPowerMode)
+	e.battery.Set(v.Battery)
 	e.appClip.Set(v.AppClip)
 	e.openedURL.Set(v.OpenedURL)
 	e.launchedAtLogin.Set(v.LaunchedAtLogin)
@@ -359,6 +362,9 @@ func (e *Env) ThermalState() ThermalState { return e.thermal.Get() }
 
 // LowPowerMode reports whether the system's energy-saving mode is on, or LowPowerUnknown when the system does not report it.
 func (e *Env) LowPowerMode() LowPowerMode { return e.lowPower.Get() }
+
+// Battery returns the device's charge and charging state, or a Battery whose State is BatteryUnknown where the system reports none. A view that reads it follows each change; Scope.OnBatteryChange reports them to a callback.
+func (e *Env) Battery() Battery { return e.battery.Get() }
 
 // Window returns the surface's size.
 func (e *Env) Window() Size { return e.window.Get() }

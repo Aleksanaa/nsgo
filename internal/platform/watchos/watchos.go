@@ -155,8 +155,9 @@ func runHost() {
 	apple.WatchNotifications()
 	apple.ObserveProcessPower(func() {
 		thermal, lowPower := apple.ProcessPower()
-		if thermal != s.env.ThermalState || lowPower != s.env.LowPowerMode {
-			s.env.ThermalState, s.env.LowPowerMode = thermal, lowPower
+		battery := apple.ProcessBattery()
+		if thermal != s.env.ThermalState || lowPower != s.env.LowPowerMode || battery != s.env.Battery {
+			s.env.ThermalState, s.env.LowPowerMode, s.env.Battery = thermal, lowPower, battery
 			if s.engine != nil {
 				s.engine.SetEnvironment(s.env)
 			}
@@ -247,6 +248,7 @@ func (s *surface) environment(scale float64, safe driver.Edges, flags uint32) dr
 	env.DeviceModel = apple.ModelIdentifier()
 	env.ThermalState = thermal
 	env.LowPowerMode = lowPower
+	env.Battery = apple.ProcessBattery()
 	// watchOS's notification center schedules once, daily and weekly notifications natively.
 	env.ScheduledNotifications = apple.NotificationsAvailable()
 	env.Speak = apple.SpeakAvailable()

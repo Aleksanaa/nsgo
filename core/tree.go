@@ -1127,6 +1127,7 @@ func environmentNeedsFullRound(previous, env Environment) bool {
 	previous.TitleBar = env.TitleBar
 	previous.ThermalState = env.ThermalState
 	previous.LowPowerMode = env.LowPowerMode
+	previous.Battery = env.Battery
 	previous.Network = env.Network
 	previous.HapticPatterns = env.HapticPatterns
 	previous.PageURL, previous.PageBaseURL = env.PageURL, env.PageBaseURL

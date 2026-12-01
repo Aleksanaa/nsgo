@@ -886,6 +886,7 @@ func (s *surface) environment() driver.Environment {
 		Lifecycle:         appLifecycle(),
 		ThermalState:      thermal,
 		LowPowerMode:      lowPower,
+		Battery:           apple.ProcessBattery(),
 		AppClip:           appClip(),
 		OpenedURL:         openedURL,
 	}
@@ -960,6 +961,7 @@ func (s *surface) observe() {
 	center := objc.ID(apple.Class("NSNotificationCenter")).Send(sel("defaultCenter"))
 	refresh := func(objc.ID) { s.refresh() }
 	s.stops = append(s.stops, apple.ObserveProcessPower(s.refresh))
+	s.stops = append(s.stops, apple.ObserveBattery(s.refresh))
 	on := func(name objc.ID, fn func(objc.ID)) { s.stops = append(s.stops, apple.Observe(center, name, fn)) }
 	for _, name := range []string{"UIContentSizeCategoryDidChangeNotification",
 		"UIAccessibilityReduceMotionStatusDidChangeNotification", "UIAccessibilityDarkerSystemColorsStatusDidChangeNotification",

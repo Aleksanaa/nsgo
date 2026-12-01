@@ -690,6 +690,12 @@ const (
 	textMenusClosed
 	textSystemEnvironment
 	textSystemUpdatesWhenTheWindowInsets
+	textSystemBattery
+	textSystemBatteryDescription
+	textSystemBatteryCharging
+	textSystemBatteryFull
+	textSystemBatteryUnplugged
+	textSystemBatteryUnknown
 	textSystemLive
 	textSystemWindow
 	textSystemKeyboard
@@ -3020,6 +3026,12 @@ var keyOfText = [numTexts]string{
 	"menusClosed",
 	"systemEnvironment",
 	"systemUpdatesWhenTheWindowInsets",
+	"systemBattery",
+	"systemBatteryDescription",
+	"systemBatteryCharging",
+	"systemBatteryFull",
+	"systemBatteryUnplugged",
+	"systemBatteryUnknown",
 	"systemLive",
 	"systemWindow",
 	"systemKeyboard",
@@ -5348,6 +5360,12 @@ var textsEn = i18n.NewTexts(""+
 	"closed"+
 	"Environment"+
 	"Updates when the window, insets or keyboard change"+
+	"Battery"+
+	"The device's charge and charging state, from the system"+
+	"Charging"+
+	"Full"+
+	"On battery"+
+	"Unknown"+
 	"Live"+
 	"Window"+
 	"Keyboard"+
@@ -7673,6 +7691,12 @@ var textsEn = i18n.NewTexts(""+
 		6,
 		11,
 		50,
+		7,
+		55,
+		8,
+		4,
+		10,
+		7,
 		4,
 		6,
 		8,
@@ -10001,6 +10025,12 @@ var textsZhHans = i18n.NewTexts(""+
 	"已关闭"+
 	"环境"+
 	"窗口、边距或键盘变化时更新"+
+	"电池"+
+	"系统报告的电量与充电状态"+
+	"充电中"+
+	"已充满"+
+	"使用电池"+
+	"未知"+
 	"实时"+
 	"窗口"+
 	"键盘"+
@@ -12326,6 +12356,12 @@ var textsZhHans = i18n.NewTexts(""+
 		9,
 		6,
 		39,
+		6,
+		36,
+		9,
+		9,
+		12,
+		6,
 		6,
 		6,
 		6,
@@ -16932,6 +16968,50 @@ func SystemUpdatesWhenTheWindowInsets(cx *core.Scope) string {
 func (msgs Messages) SystemUpdatesWhenTheWindowInsets() string {
 	return msgs.text(textSystemUpdatesWhenTheWindowInsets)
 }
+
+// SystemBattery says "Battery"
+// in the language the app shows under cx.
+func SystemBattery(cx *core.Scope) string { return For(cx).SystemBattery() }
+
+// SystemBattery is the package's SystemBattery in the language of msgs.
+func (msgs Messages) SystemBattery() string { return msgs.text(textSystemBattery) }
+
+// SystemBatteryDescription says "The device's charge and charging state, from the system"
+// in the language the app shows under cx.
+func SystemBatteryDescription(cx *core.Scope) string { return For(cx).SystemBatteryDescription() }
+
+// SystemBatteryDescription is the package's SystemBatteryDescription in the language of msgs.
+func (msgs Messages) SystemBatteryDescription() string {
+	return msgs.text(textSystemBatteryDescription)
+}
+
+// SystemBatteryCharging says "Charging"
+// in the language the app shows under cx.
+func SystemBatteryCharging(cx *core.Scope) string { return For(cx).SystemBatteryCharging() }
+
+// SystemBatteryCharging is the package's SystemBatteryCharging in the language of msgs.
+func (msgs Messages) SystemBatteryCharging() string { return msgs.text(textSystemBatteryCharging) }
+
+// SystemBatteryFull says "Full"
+// in the language the app shows under cx.
+func SystemBatteryFull(cx *core.Scope) string { return For(cx).SystemBatteryFull() }
+
+// SystemBatteryFull is the package's SystemBatteryFull in the language of msgs.
+func (msgs Messages) SystemBatteryFull() string { return msgs.text(textSystemBatteryFull) }
+
+// SystemBatteryUnplugged says "On battery"
+// in the language the app shows under cx.
+func SystemBatteryUnplugged(cx *core.Scope) string { return For(cx).SystemBatteryUnplugged() }
+
+// SystemBatteryUnplugged is the package's SystemBatteryUnplugged in the language of msgs.
+func (msgs Messages) SystemBatteryUnplugged() string { return msgs.text(textSystemBatteryUnplugged) }
+
+// SystemBatteryUnknown says "Unknown"
+// in the language the app shows under cx.
+func SystemBatteryUnknown(cx *core.Scope) string { return For(cx).SystemBatteryUnknown() }
+
+// SystemBatteryUnknown is the package's SystemBatteryUnknown in the language of msgs.
+func (msgs Messages) SystemBatteryUnknown() string { return msgs.text(textSystemBatteryUnknown) }
 
 // SystemLive says "Live"
 // in the language the app shows under cx.

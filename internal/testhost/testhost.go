@@ -252,6 +252,7 @@ func Pin(env driver.Environment, pin *driver.Environment) driver.Environment {
 	env.Dark, env.ReduceMotion, env.IncreaseContrast = pin.Dark, pin.ReduceMotion, pin.IncreaseContrast
 	env.Camera, env.ScanCode, env.CameraPreview = pin.Camera, pin.ScanCode, pin.CameraPreview
 	env.ThermalState, env.LowPowerMode = pin.ThermalState, pin.LowPowerMode
+	env.Battery = pin.Battery
 	env.HapticPatterns = pin.HapticPatterns
 	env.LaunchedAtLogin, env.FrontmostApp, env.CanReadFrontmostApp = pin.LaunchedAtLogin, pin.FrontmostApp, pin.CanReadFrontmostApp
 	if pin.Network != nil {

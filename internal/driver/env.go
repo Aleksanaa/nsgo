@@ -156,6 +156,8 @@ type Environment struct {
 	// ThermalState and LowPowerMode describe system power constraints.
 	ThermalState ThermalState
 	LowPowerMode LowPowerMode
+	// Battery is the device's charge and charging state; a zero Battery where the platform reports none (core.Env.Battery).
+	Battery Battery
 	// AppClip says the app runs as an iOS App Clip, and OpenedURL is the link that last invoked the iOS or Android app, or the current address of a whole-page web app; "" when none was supplied.
 	AppClip   bool
 	OpenedURL string
@@ -190,6 +192,28 @@ const (
 	LowPowerUnknown LowPowerMode = iota
 	LowPowerOff
 	LowPowerOn
+)
+
+// Battery is the device's battery as the system reports it.
+type Battery struct {
+	// Level is the charge from 0 to 1, or -1 where the system reports no level.
+	Level float32
+	// State is whether the device draws power from its battery.
+	State BatteryState
+}
+
+// BatteryState says whether the device draws power from its battery.
+type BatteryState uint8
+
+const (
+	// BatteryUnknown is a target or a reading that does not report the battery.
+	BatteryUnknown BatteryState = iota
+	// BatteryUnplugged is a device running on its battery.
+	BatteryUnplugged
+	// BatteryCharging is a device whose battery is taking a charge.
+	BatteryCharging
+	// BatteryFull is a device on external power whose battery takes no more charge.
+	BatteryFull
 )
 
 // Network is the device's connectivity as its system reports it.

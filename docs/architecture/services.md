@@ -434,6 +434,22 @@ It departs from MyGo where Go apps differ: answers come to callbacks on the engi
 
 Unreported states are unknown, including thermal pressure on Windows and Linux and both reads on the web, HarmonyOS and mini programs.
 
+## Battery
+
+`Env.Battery` reports the device's charge and charging state. `Level` is from 0 to 1, or -1 where the platform reports a state but no level; `State` is `BatteryUnplugged`, `BatteryCharging`, `BatteryFull` or `BatteryUnknown`, whose reading carries no charge. `Scope.OnBatteryChange` calls a function on each change, and a view that reads `Env.Battery` follows them. `nsgotest` pins the reading on headless and native targets.
+
+| Target | Reading |
+| --- | --- |
+| macOS | IOKit's present power sources, following `IOPSNotificationCreateRunLoopSource` on the main run loop |
+| iOS | `UIDevice` with battery monitoring on, following its level and state notifications |
+| watchOS | `WKInterfaceDevice`; a change reaches the app at its next environment report |
+| Windows | `GetSystemPowerStatus`, following `PBT_APMPOWERSTATUSCHANGE` and `GUID_BATTERY_PERCENTAGE_REMAINING` |
+| Linux | UPower's display device over D-Bus, following its property changes, or `/sys/class/power_supply` where UPower does not answer |
+| Android | `/sys/class/power_supply` read from Go, following inotify where the kernel reports a change |
+| Web | `navigator.getBattery` where the browser exposes it, following its level and charging events |
+
+Targets without a battery report `BatteryUnknown`: tvOS, HarmonyOS and mini programs, and browsers without the battery API. Android reads power supplies without the Java runtime, so a device whose files the sandbox hides reports unknown.
+
 ## Keeping the system awake
 
 `KeepAwake` takes a hold until the returned `release` function runs or its scope is disposed, and releasing twice is harmless. `KeepAwakeOptions.Display` keeps the display on as well; a computer-only hold keeps the computer from idle sleep and lets the display sleep. Windows, Linux and iOS count every surface's holds together and give holds of one kind one power request, inhibitor or setting, given the reason of the hold that made it where the platform takes one; macOS gives each surface's holds of one kind one IOKit assertion. A backend ends a surface's holds as the surface closes, since its tree's last releases never reach the platform. As the app quits, Linux ends every hold and waits up to two seconds for the releases to reach the session bus, since the process exits before its queue would send them, and elsewhere the system ends the rest. `nsgotest.App.Awake` lists the holds the app keeps, each with its ID, `AwakeHolds` every one it took and `AwakeReleases` the IDs it released, without changing the test machine's power state.

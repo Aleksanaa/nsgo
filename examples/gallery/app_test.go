@@ -2186,6 +2186,18 @@ func TestWebEvaluate(t *testing.T) {
 	}
 }
 
+// TestSystemBattery shows the battery card reading the environment's battery.
+func TestSystemBattery(t *testing.T) {
+	env := desktopEnv
+	env.Battery = core.Battery{Level: 0.42, State: core.BatteryCharging}
+	app := startDesktop(t, nsgotest.Size(1200, 900), nsgotest.Environment(env))
+	open(app, "System")
+	app.Find("text:Battery")
+	app.Find("text:42%")
+	app.Find("text:Charging")
+	app.Screenshot("system-battery")
+}
+
 func TestSystemPermissions(t *testing.T) {
 	headless(t)
 	app := startDesktop(t)

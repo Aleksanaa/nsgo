@@ -110,6 +110,46 @@ func environmentCard(cx *core.Scope) core.Node {
 	}}
 }
 
+// batteryCard shows the device's charge and charging state, as the system reports them.
+func batteryCard(cx *core.Scope) core.Node {
+	tr := locales.For(cx)
+	colors := ui.ColorsOf(cx)
+	battery := cx.Env().Battery
+	percent := func() float32 {
+		if b := battery(); b.State != core.BatteryUnknown && b.Level >= 0 {
+			return b.Level * 100
+		}
+		return 0
+	}
+	state := func() string {
+		switch battery().State {
+		case core.BatteryCharging:
+			return tr.SystemBatteryCharging()
+		case core.BatteryFull:
+			return tr.SystemBatteryFull()
+		case core.BatteryUnplugged:
+			return tr.SystemBatteryUnplugged()
+		}
+		return tr.SystemBatteryUnknown()
+	}
+	return Card{Title: tr.SystemBattery(), Description: tr.SystemBatteryDescription(), Children: []core.Node{
+		core.View{Style: core.Style{Direction: core.Row, Gap: 16, AlignItems: core.AlignCenter}, Children: []core.Node{
+			ui.ProgressRing{Value: percent, Size: 48, LabelFunc: state},
+			core.View{Style: core.Style{Gap: 2}, Children: []core.Node{
+				Figure{Value: func() string {
+					if b := battery(); b.State == core.BatteryUnknown || b.Level < 0 {
+						return "—"
+					}
+					return fmt.Sprintf("%d%%", int(percent()+0.5))
+				}},
+				core.Text{ContentFunc: state, StyleFunc: func() core.Style {
+					return core.Style{FontSize: 12, FontWeight: ui.Regular, Color: colors.Muted()}
+				}},
+			}},
+		}},
+	}}
+}
+
 func statusBarCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
 	colors := ui.ColorsOf(cx)
@@ -965,9 +1005,9 @@ func filesCard(cx *core.Scope) core.Node {
 	}}
 }
 
-// systemDemo is what the platform does for the app: the environment, the status bar, alerts, frames and timers, shortcuts, the network, the window, the clipboard, links, photos, the appearance, dictation, the lifecycle, notifications, the badge, task progress, haptics, biometrics, secrets, Sign in with Apple, in-app purchases, sign-in sessions, the system's permissions and files.
+// systemDemo is what the platform does for the app: the environment, the battery, the status bar, alerts, frames and timers, shortcuts, the network, the window, the clipboard, links, photos, the appearance, dictation, the lifecycle, notifications, the badge, task progress, haptics, biometrics, secrets, Sign in with Apple, in-app purchases, sign-in sessions, the system's permissions and files.
 func systemDemo(cx *core.Scope) core.Node {
-	return demoPage(cx, pageProps{}, environmentCard, statusBarCard, dialogsCard, framesAndTimers, shortcuts, networkCard, windowCard, clipboardCard, servicesCard, speechCard, speakCard, sensorsCard, notificationsCard, biometricsCard, secretsCard, signInWithAppleCard, purchasesCard, authSessionCard, permissionsCard, filesCard)
+	return demoPage(cx, pageProps{}, environmentCard, batteryCard, statusBarCard, dialogsCard, framesAndTimers, shortcuts, networkCard, windowCard, clipboardCard, servicesCard, speechCard, speakCard, sensorsCard, notificationsCard, biometricsCard, secretsCard, signInWithAppleCard, purchasesCard, authSessionCard, permissionsCard, filesCard)
 }
 
 // yesNo says whether in tr's language.

@@ -1,0 +1,30 @@
+//go:build js && wasm
+
+package web
+
+import (
+	"testing"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+)
+
+func TestWebBattery(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		level    float64
+		charging bool
+		known    bool
+		want     driver.Battery
+	}{
+		{name: "charging", level: 0.42, charging: true, known: true, want: driver.Battery{Level: 0.42, State: driver.BatteryCharging}},
+		{name: "full", level: 1, charging: true, known: true, want: driver.Battery{Level: 1, State: driver.BatteryFull}},
+		{name: "unplugged", level: 0.73, known: true, want: driver.Battery{Level: 0.73, State: driver.BatteryUnplugged}},
+		{name: "unknown", want: driver.Battery{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := webBattery(tc.level, tc.charging, tc.known); got != tc.want {
+				t.Fatalf("battery %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}

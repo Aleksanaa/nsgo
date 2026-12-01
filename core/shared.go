@@ -194,6 +194,10 @@ type (
 	ThermalState = driver.ThermalState
 	// LowPowerMode is the system's energy-saving setting.
 	LowPowerMode = driver.LowPowerMode
+	// Battery is the device's charge and charging state: Env.Battery.
+	Battery = driver.Battery
+	// BatteryState says whether the device draws power from its battery.
+	BatteryState = driver.BatteryState
 	// Geometry is how a fold or hinge divides a surface: Env.Geometry.
 	Geometry = driver.Geometry
 	// Region is a part of a surface an app can lay out in.
@@ -512,6 +516,11 @@ const (
 	LowPowerUnknown = driver.LowPowerUnknown
 	LowPowerOff     = driver.LowPowerOff
 	LowPowerOn      = driver.LowPowerOn
+
+	BatteryUnknown   = driver.BatteryUnknown
+	BatteryUnplugged = driver.BatteryUnplugged
+	BatteryCharging  = driver.BatteryCharging
+	BatteryFull      = driver.BatteryFull
 )
 
 const (

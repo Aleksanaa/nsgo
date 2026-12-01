@@ -11,7 +11,7 @@ func allowedPublicDriverType(name string) bool {
 		"AndroidPropMapper", "AndroidViewProp", "AnimatedArg", "AnimatedProp",
 		"AnimatedPropSetter", "Animation", "AnimationKind",
 		"Appearance", "AtlasSprite", "AtlasSprites", "AttributedText", "AudioSession", "AutoCapitalize",
-		"AutoComplete", "BackdropMaterial", "BlendMode", "BorderStyle",
+		"AutoComplete", "BackdropMaterial", "Battery", "BatteryState", "BlendMode", "BorderStyle",
 		"Bounds", "BoxShadow", "CanvasAction", "CanvasGradient", "CanvasNode",
 		"Caret", "Channel", "CheckedState", "ClipboardImage", "ClipboardItem", "ClipboardRepresentation", "CodeKind",
 		"Color", "ColorMatrix", "ColorSpace", "ColorStop",

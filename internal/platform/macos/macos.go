@@ -1327,6 +1327,7 @@ func (s *surface) environment() driver.Environment {
 		Lifecycle:          s.lifecycle(),
 		ThermalState:       thermal,
 		LowPowerMode:       lowPower,
+		Battery:            apple.ProcessBattery(),
 		LaunchedAtLogin:    s.opts.LaunchedAtLogin,
 		FrontmostApp:       frontmostApp(),
 		ClipboardItems:     true,
@@ -1586,6 +1587,7 @@ func observeApp() {
 	center := objc.ID(apple.Class("NSNotificationCenter")).Send(sel("defaultCenter"))
 	apple.Observe(center, apple.Global(foundation, "NSCurrentLocaleDidChangeNotification"), refresh)
 	apple.ObserveProcessPower(func() { refresh(0) })
+	apple.ObserveBattery(func() { refresh(0) })
 	distributed := objc.ID(apple.Class("NSDistributedNotificationCenter")).Send(sel("defaultCenter"))
 	apple.Observe(distributed, apple.Global(carbonPath, "kTISNotifySelectedKeyboardInputSourceChanged"), func(objc.ID) {
 		apple.OnMain(func() { refresh(0) })
