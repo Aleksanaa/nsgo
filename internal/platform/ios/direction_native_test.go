@@ -48,6 +48,7 @@ func TestDirectionMirrorsUIKitControls(t *testing.T) {
 			slides:   map[*view]*slide{},
 		}
 		defer s.native.Send(selRelease)
+		defer s.releaseSpareBar()
 		rootVC.Send(sel("view")).Send(selAddSubview, s.native)
 
 		// Build a tree: root (1) -> single-line input (2), multiline input (3),

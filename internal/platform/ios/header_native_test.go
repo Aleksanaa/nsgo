@@ -149,24 +149,46 @@ func TestSpareNavBarPrewarmAndConsume(t *testing.T) {
 func TestScheduleWarmNavBarDelayedAndSkipsActiveSlide(t *testing.T) {
 	var host objc.ID
 	var s *surface
+	var hasWindow bool
 	onMainSync(func() {
 		app := objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication"))
 		window := objc.Send[objc.ID](app, sel("keyWindow"))
 		if window == 0 {
-			t.Fatal("no keyWindow")
+			return
 		}
+		hasWindow = true
 		host = objc.ID(apple.Class("UIView")).Send(selNew)
 		host.Send(selSetFrame, apple.Rect(0, 0, 393, 852))
 		window.Send(selAddSubview, host)
 		s = &surface{native: host, headers: headerHeights(), embedded: true, slides: map[*view]*slide{}}
 	})
+	if !hasWindow {
+		t.Fatal("no keyWindow")
+	}
 	defer onMainSync(func() {
 		s.releaseSpareBar()
 		host.Send(selRemoveFromSuperview)
 		host.Send(selRelease)
 	})
 
-	// While a slide is active, the delayed timer skips warming.
+	pollMain := func(timeout time.Duration, cond func() bool) bool {
+		deadline := time.Now().Add(timeout)
+		for {
+			var ok bool
+			onMainSync(func() {
+				ok = cond()
+			})
+			if ok {
+				return true
+			}
+			if time.Now().After(deadline) {
+				return false
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+
+	// While a slide is active, the delayed timer fires and skips warming.
 	onMainSync(func() {
 		stack := &view{id: 1}
 		s.slides[stack] = &slide{stack: stack}
@@ -174,8 +196,13 @@ func TestScheduleWarmNavBarDelayedAndSkipsActiveSlide(t *testing.T) {
 		if s.spareBar != nil {
 			t.Error("scheduleWarmNavBar warmed synchronously on the same main-thread turn")
 		}
+		if s.warmBarTimer == nil {
+			t.Error("scheduleWarmNavBar did not arm warmBarTimer")
+		}
 	})
-	time.Sleep(warmNavBarDelay + 40*time.Millisecond)
+	if !pollMain(time.Second, func() bool { return s.warmBarTimer == nil }) {
+		t.Fatal("warmBarTimer did not fire while a slide was active")
+	}
 	onMainSync(func() {
 		if s.spareBar != nil {
 			t.Error("scheduleWarmNavBar warmed while a slide was active")
@@ -185,11 +212,11 @@ func TestScheduleWarmNavBarDelayedAndSkipsActiveSlide(t *testing.T) {
 		if s.spareBar != nil {
 			t.Error("scheduleWarmNavBar warmed synchronously before delay elapsed")
 		}
-	})
-	time.Sleep(warmNavBarDelay + 80*time.Millisecond)
-	onMainSync(func() {
-		if s.spareBar == nil {
-			t.Error("scheduleWarmNavBar did not warm spareBar after delay when idle")
+		if s.warmBarTimer == nil {
+			t.Error("scheduleWarmNavBar did not re-arm warmBarTimer after slide cleared")
 		}
 	})
+	if !pollMain(time.Second, func() bool { return s.spareBar != nil }) {
+		t.Fatal("scheduleWarmNavBar did not warm spareBar after delay when idle")
+	}
 }
