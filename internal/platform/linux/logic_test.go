@@ -923,6 +923,9 @@ func TestWindowResizeInputPrecedence(t *testing.T) {
 	if _, held := w.mouseHeld[driver.MouseButtonLeft]; !held {
 		t.Fatal("interior press did not record held left mouse button")
 	}
+	if len(events) == 0 || events[0].Kind != driver.EventInputModality || events[0].Count != driver.ModalityPointer {
+		t.Fatalf("interior press events = %+v, want leading pointer EventInputModality", events)
+	}
 }
 
 func TestResizeEdgeCursorPrecedence(t *testing.T) {

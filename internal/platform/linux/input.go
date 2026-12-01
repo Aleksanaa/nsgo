@@ -123,8 +123,6 @@ func (w *window) onEntry(v *view, at driver.Point) bool {
 // pointerDown follows a press of button at surface point at, the clicks'
 // press in a row, with modifiers state.
 func (w *window) pointerDown(at driver.Point, button uint32, device uintptr, state uint32, clicks int) {
-	// Test input enters here without GTK's legacy controller. A press after a key must still report pointer input and hide focus rings.
-	w.engine.InputModality(driver.ModalityPointer)
 	w.shieldScroll.reset()
 	w.lastPointer, w.pressConsumed, w.pressedDown, w.windowMove = at, false, false, nil
 	// Only this press may drag files out: panDown notes its view, and a press that returns before it (a braked touch, a scroll bar, a text selection) leaves none.
@@ -137,6 +135,8 @@ func (w *window) pointerDown(at driver.Point, button uint32, device uintptr, sta
 		w.panning = nil
 		return
 	}
+	// Test input enters here without GTK's legacy controller. A press after a key must still report pointer input and hide focus rings.
+	w.engine.InputModality(driver.ModalityPointer)
 	if button == 1 && !isTouch(device) {
 		root := w.view(w.root)
 		var target *view
@@ -1659,8 +1659,12 @@ func shieldCallback(controller, event, data uintptr) int32 {
 
 func (w *window) shield(event uintptr) bool {
 	typ := gdkEventGetEventType(event)
-	if typ == gdkButtonPress || typ == gdkTouchBegin {
+	if typ == gdkTouchBegin {
 		w.engine.InputModality(driver.ModalityPointer)
+		w.shieldScroll.reset()
+		return false
+	}
+	if typ == gdkButtonPress {
 		w.shieldScroll.reset()
 	}
 	if typ != gdkMotionNotify && typ != gdkButtonPress && typ != gdkButtonRelease && typ != gdkScrollEvent && typ != gdkTouchpadHold {
@@ -1668,6 +1672,9 @@ func (w *window) shield(event uintptr) bool {
 	}
 	at, ok := w.eventPoint(event)
 	if !ok {
+		if typ == gdkButtonPress {
+			w.engine.InputModality(driver.ModalityPointer)
+		}
 		return false
 	}
 	if typ == gdkButtonPress && !w.shielding &&
@@ -1676,6 +1683,9 @@ func (w *window) shield(event uintptr) bool {
 		w.hideMenuBar()
 		w.lastPointer, w.pressConsumed, w.pressedDown, w.panning, w.windowMove, w.dragOut.from = at, true, false, nil, nil, nil
 		return true
+	}
+	if typ == gdkButtonPress {
+		w.engine.InputModality(driver.ModalityPointer)
 	}
 	// Report mouse button downs and ups for all five buttons directly from GDK button events so simultaneous multi-button holds are not dropped by GtkGestureSingle.
 	if (typ == gdkButtonPress || typ == gdkButtonRelease) && !isTouch(gdkEventGetDevice(event)) {
