@@ -221,8 +221,10 @@ type surface struct {
 	env             driver.Environment
 	envPin          func(driver.Environment) driver.Environment
 
-	// resizedScrolls are checked after the current batch or animation step.
+	// resizedScrolls are checked after the current batch or animation step;
+	// scrollFollows are scroll views finishing a deferred ItemScrollTo across a shrinking layout motion.
 	resizedScrolls []*view
+	scrollFollows  map[*view]bool
 
 	keyboard driver.Points
 	// keyboardFrame is the last notified frame in the screen's coordinates; layout reprojects it as a scene or an embedded surface moves or resizes.
@@ -1688,17 +1690,36 @@ func (s *surface) apply(b *driver.MountBatch) {
 				break
 			}
 			start, end := scrollLimits(v.native)
-			to := apple.CGPoint{
-				X: min(max(float64(it.Point.X), start.X), end.X),
-				Y: min(max(float64(it.Point.Y), start.Y), end.Y),
-			}
+			var to apple.CGPoint
+			flushedPrior := false
 			if v.sc != nil {
-				v.sc.applied++
+				hadFollow := v.sc.follow.active
+				motionActive, curSize, targetSize := s.scrollMotionSizes(v)
+				applyTo, appliedDelta, active := v.sc.follow.scrollTo(
+					it.Point, it.Animated,
+					[2]float64{start.X, start.Y}, [2]float64{end.X, end.Y},
+					motionActive, curSize, targetSize,
+				)
+				to = apple.CGPoint{X: applyTo[0], Y: applyTo[1]}
+				v.sc.applied += appliedDelta
+				s.setScrollFollow(v, active)
+				flushedPrior = hadFollow && !active
+			} else {
+				to = apple.CGPoint{
+					X: min(max(float64(it.Point.X), start.X), end.X),
+					Y: min(max(float64(it.Point.Y), start.Y), end.Y),
+				}
 			}
+			at := objc.Send[apple.CGPoint](v.native, selContentOffset)
 			v.native.Send(sel("setContentOffset:animated:"), to, it.Animated)
+			if flushedPrior && to == at && v.sc != nil {
+				v.scrollEvent(driver.EventScroll)
+			}
 		case driver.ItemScrollBy:
 			if v.sc != nil {
-				v.sc.applied++
+				if !v.sc.follow.scrollBy(it.Point) {
+					v.sc.applied++
+				}
 				v.scrollBy(it.Point)
 			}
 		case driver.ItemStickyCells:
@@ -1965,6 +1986,7 @@ func (s *surface) delete(v *view, kept bool) {
 	}
 	s.animator.Forget(v.id)
 	delete(s.motions, v)
+	delete(s.scrollFollows, v)
 	delete(s.transitions, v)
 	if v.component != nil {
 		if nh := natives.Load(); nh != nil {

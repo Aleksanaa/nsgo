@@ -41,8 +41,10 @@ type scrollState struct {
 	// its bottom inset while an input in it has the focus (keyboard.go).
 	keyboard driver.Points
 	// applied counts the core's ItemScrollTo and ItemScrollBy items,
-	// reported with each offset; sticky are its sticky cells.
+	// reported with each offset; follow carries an unclamped non-animated
+	// ItemScrollTo across a shrinking layout motion; sticky are its sticky cells.
 	applied uint32
+	follow  scrollResizeFollow
 	sticky  scrollbar.StickyCells
 	// tvOS indirect remote-surface scrolling state (tvscroll.go).
 	defaultTouchTypes objc.ID
@@ -323,7 +325,7 @@ func scrollLimits(n objc.ID) (start, end apple.CGPoint) {
 func (s *surface) pullBackResizedScrolls() {
 	resized := len(s.resizedScrolls) > 0
 	for _, v := range s.resizedScrolls {
-		if s.viewOf(v.id) != v {
+		if s.viewOf(v.id) != v || (v.sc != nil && v.sc.follow.active) {
 			continue
 		}
 		n := v.native
@@ -349,8 +351,66 @@ func (s *surface) pullBackResizedScrolls() {
 	}
 	clear(s.resizedScrolls)
 	s.resizedScrolls = s.resizedScrolls[:0]
+	s.advanceScrollFollows()
 	if resized && onTV() && s.updateTVScrolls() {
 		s.refocus(true)
+	}
+}
+
+func (s *surface) setScrollFollow(v *view, active bool) {
+	if active {
+		if s.scrollFollows == nil {
+			s.scrollFollows = map[*view]bool{}
+		}
+		s.scrollFollows[v] = true
+		return
+	}
+	delete(s.scrollFollows, v)
+}
+
+func (s *surface) scrollMotionSizes(v *view) (motionActive bool, currentSize, targetSize [2]float64) {
+	m := s.motions[v]
+	if m == nil || m.Frame == nil {
+		return false, [2]float64{}, [2]float64{}
+	}
+	seen := objc.Send[apple.CGRect](v.native, selBounds).Size
+	target := m.Frame.Target().Size
+	return true, [2]float64{seen.Width, seen.Height}, [2]float64{float64(target.Width), float64(target.Height)}
+}
+
+func (s *surface) advanceScrollFollows() {
+	for v := range s.scrollFollows {
+		if s.viewOf(v.id) != v || v.sc == nil || !v.sc.follow.active {
+			delete(s.scrollFollows, v)
+			continue
+		}
+		n := v.native
+		if objc.Send[bool](n, sel("isTracking")) || objc.Send[bool](n, sel("isDragging")) ||
+			objc.Send[bool](n, sel("isZooming")) || objc.Send[bool](n, sel("isZoomBouncing")) {
+			v.sc.applied += v.sc.follow.cancel()
+			delete(s.scrollFollows, v)
+			v.scrollEvent(driver.EventScroll)
+			continue
+		}
+		start, end := scrollLimits(n)
+		motionActive, curSize, targetSize := s.scrollMotionSizes(v)
+		applyTo, appliedDelta, active := v.sc.follow.step(
+			[2]float64{start.X, start.Y}, [2]float64{end.X, end.Y},
+			motionActive, curSize, targetSize,
+		)
+		if appliedDelta > 0 {
+			v.sc.applied += appliedDelta
+		}
+		if !active {
+			delete(s.scrollFollows, v)
+		}
+		to := apple.CGPoint{X: applyTo[0], Y: applyTo[1]}
+		at := objc.Send[apple.CGPoint](n, selContentOffset)
+		if to != at {
+			n.Send(sel("setContentOffset:"), to)
+		} else if appliedDelta > 0 {
+			v.scrollEvent(driver.EventScroll)
+		}
 	}
 }
 
@@ -462,6 +522,10 @@ func scrollView(self objc.ID) *view {
 
 func scrollWillDrag(self objc.ID, _ objc.SEL, _ objc.ID) {
 	if v := scrollView(self); v != nil {
+		if n := v.sc.follow.cancel(); n > 0 {
+			v.sc.applied += n
+			delete(v.surface.scrollFollows, v)
+		}
 		v.surface.touchesTaken()
 		// Caught while gliding: the glide ended.
 		if objc.Send[bool](self, sel("isDecelerating")) {
