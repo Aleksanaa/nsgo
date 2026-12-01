@@ -27,6 +27,7 @@ type testOptions struct {
 	bench       string        // the benchmarks to run, as go test's -bench
 	junit       string        // where to write a JUnit report
 	trace       bool          // print each step's batches and commit times
+	failfast    bool          // stop the run at the first failing test
 	activate    bool          // explicitly activate macOS's test app for keyboard input
 	target      string        // the platform to run on; headless when ""
 	screenshots string        // screenshot output directory for target runs
@@ -129,6 +130,10 @@ type testRun struct {
 	label string
 	trace bool
 	out   io.Writer
+	// stop ends the current run's test processes, set when -failfast stops at the first failure.
+	stop func()
+	// stopped reports that -failfast ended the run.
+	stopped bool
 }
 
 // runTests runs the app's tests headless, or on a target, printing a line
@@ -139,6 +144,7 @@ func testFlagSet(o *testOptions) *flag.FlagSet {
 	fs.StringVar(&o.run, "run", "", "run only the tests matching this `regexp`, as go test's -run")
 	fs.DurationVar(&o.timeout, "timeout", testTimeout, "per-test timeout on a target (0 means no timeout)")
 	fs.StringVar(&o.bench, "bench", "", "run the benchmarks matching this `regexp`, as go test's -bench, and no tests unless -run names them")
+	fs.BoolVar(&o.failfast, "failfast", false, "stop the run at the first failing test")
 	fs.StringVar(&o.junit, "junit", "", "write a JUnit XML report to `file`")
 	fs.BoolVar(&o.trace, "trace", false, "print each step's mount items and commit times")
 	fs.BoolVar(&o.activate, "activate", false, "activate the test app for keyboard input (with -target macos)")
@@ -289,6 +295,12 @@ func runTests(ctx context.Context, p *project, opts testOptions) error {
 		a = append(append(a, patterns...), testFlags...)
 		cmd := exec.CommandContext(ctx, "go", a...)
 		cmd.Dir = p.Dir
+		if opts.failfast {
+			prepareTestProcess(cmd)
+			// A cancelled run, from an interrupt or a signal such as SIGTERM, ends the whole group too.
+			cmd.Cancel = func() error { return stopTestProcess(cmd) }
+			cmd.WaitDelay = 5 * time.Second
+		}
 		cmd.Env = append(os.Environ(), env...)
 		cmd.Env = append(cmd.Env, "NSGO_TEST_RESOURCES="+filepath.Join(p.Dir, resourcesDir))
 		if opts.trace {
@@ -656,9 +668,17 @@ func reportTests(opts testOptions, runs ...testCommand) error {
 			break
 		}
 		r.label, r.builds = run.label, nil
+		r.stop = nil
+		if opts.failfast {
+			cmd := run.cmd
+			r.stop = func() { _ = stopTestProcess(cmd) }
+		}
 		r.read(stdout)
 		err = run.cmd.Wait()
 		waitErr = cmp.Or(waitErr, err)
+		if r.stopped {
+			break
+		}
 		var exit *exec.ExitError
 		if err != nil && (!errors.As(err, &exit) || !exit.Exited()) {
 			break
@@ -749,6 +769,7 @@ func (r *testRun) event(ev testEvent) {
 				r.unbuilt[ev.Package] = true
 			}
 			r.interrupted(ev.Package)
+			r.stopOnFailure()
 		case "pass", "skip":
 			pkg.Status = ev.Action
 		}
@@ -783,7 +804,19 @@ func (r *testRun) event(ev testEvent) {
 		delete(r.running, key)
 		r.results = append(r.results, t)
 		r.print(t)
+		if t.Status == "fail" {
+			r.stopOnFailure()
+		}
 	}
+}
+
+// stopOnFailure ends the run at its first failing test when -failfast asked for it.
+func (r *testRun) stopOnFailure() {
+	if r.stop == nil || r.stopped {
+		return
+	}
+	r.stopped = true
+	r.stop()
 }
 
 // interrupted fails the tests still running when pkg's process ends without

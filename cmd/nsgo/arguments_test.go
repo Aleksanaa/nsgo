@@ -284,3 +284,18 @@ func TestTestCommandRegistersJSON(t *testing.T) {
 		t.Fatalf("patterns=%q flags=%q, want app and no forwarded flags", patterns, rest)
 	}
 }
+
+// The test command parses -failfast before the directory as its own flag.
+func TestTestCommandRegistersFailFast(t *testing.T) {
+	var o testOptions
+	fs := testFlagSet(&o)
+	if err := parseCommand(fs, []string{"-failfast", "app"}, -1); err != nil {
+		t.Fatal(err)
+	}
+	if !o.failfast {
+		t.Fatal("-failfast did not reach the test options")
+	}
+	if patterns, rest := splitTestArgs(fs.Args()); !slices.Equal(patterns, []string{"app"}) || len(rest) != 0 {
+		t.Fatalf("patterns=%q flags=%q, want app and no forwarded flags", patterns, rest)
+	}
+}
