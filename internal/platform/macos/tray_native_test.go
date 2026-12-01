@@ -139,3 +139,82 @@ func TestTrayTitleAndClickBoundsNative(t *testing.T) {
 		}
 	})
 }
+
+// A status item reports whether the menu bar shows it, as its button window's occlusion says: hidden while the menu bar leaves it below the screen, as it does for a test binary it does not place, or once the item is hidden, and visible again as it shows.
+func TestTrayVisibleFollowsOcclusionNative(t *testing.T) {
+	// AppKit's launch and status-bar tracking own process state.
+	if os.Getenv("NSGO_TEST_TRAY_PROCESS") != t.Name() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")
+		cmd.Env = append(os.Environ(), "NSGO_TEST_TRAY_PROCESS="+t.Name(), "HOME="+t.TempDir())
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		t.Logf("%s", out)
+		return
+	}
+	onMain(func() {
+		loadAppKit()
+		// An accessory app, as tray apps are, which the status bar may place.
+		const accessory = 1
+		nsApp().Send(sel("setActivationPolicy:"), accessory)
+		nsApp().Send(sel("finishLaunching"))
+		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+		defer pool.Send(sel("drain"))
+		var reports []bool
+		owner := &surface{}
+		owner.engine = engine.Start(actionEngine{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{
+			Event: func(_ uint32, e driver.Event) {
+				if e.Kind == driver.EventTrayVisible && e.Count == 2863 {
+					reports = append(reports, e.Finished)
+				}
+			},
+		})
+		defer owner.engine.Close()
+		owner.applyTray(driver.TrayConfig{ID: 2863, Title: "NSGo 2863"})
+		tr := trays[2863]
+		defer func() {
+			if tr.item != 0 {
+				tr.remove()
+			}
+		}()
+		// pump runs the app's events until done holds or a second passes.
+		pump := func(done func() bool) bool {
+			deadline := time.Now().Add(time.Second)
+			for !done() && time.Now().Before(deadline) {
+				until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.01)
+				e := nsApp().Send(sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), ^uint64(0), until, apple.NSString("kCFRunLoopDefaultMode"), true)
+				if e != 0 {
+					nsApp().Send(sel("sendEvent:"), e)
+				}
+			}
+			return done()
+		}
+		// reported is the state the engine last heard, true until it hears otherwise.
+		reported := func() bool { return len(reports) == 0 || reports[len(reports)-1] }
+		follows := func() bool { return reported() == tr.shown() }
+		pump(tr.shown)
+		if !pump(follows) {
+			t.Fatalf("new status item: shown %v, reported %v", tr.shown(), reports)
+		}
+		t.Logf("placed: %v", tr.shown())
+		tr.item.Send(sel("setVisible:"), false)
+		if !pump(func() bool { return !reported() }) || tr.shown() {
+			t.Fatalf("hidden status item: shown %v, reported %v", tr.shown(), reports)
+		}
+		tr.item.Send(sel("setVisible:"), true)
+		pump(tr.shown)
+		if !pump(follows) {
+			t.Fatalf("status item shown again: shown %v, reported %v", tr.shown(), reports)
+		}
+		t.Logf("placed again: %v", tr.shown())
+		tr.remove()
+		n := len(reports)
+		pump(func() bool { return len(reports) > n })
+		if len(reports) != n {
+			t.Fatalf("a removed status item reported %v", reports[n:])
+		}
+	})
+}

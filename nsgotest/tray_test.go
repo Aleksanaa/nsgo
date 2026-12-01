@@ -51,3 +51,27 @@ func TestClickTrayReportsUnavailableBoundsByDefault(t *testing.T) {
 		t.Fatal("headless tray click unexpectedly reported bounds")
 	}
 }
+
+func TestSetTrayVisibleDrivesTheAppsFallback(t *testing.T) {
+	if Target() != "" {
+		t.Skip("checks the headless model")
+	}
+	app := StartApp(t, func(cx *core.Scope) {
+		tray := desktop.NewTray(cx, desktop.TrayOptions{Title: "recording"})
+		cx.SetMainView(func(*core.Scope) core.Node {
+			return core.Show{When: tray.Visible, Then: func(*core.Scope) core.Node { return core.Text{Content: "in the menu bar"} },
+				Else: func(*core.Scope) core.Node { return core.Text{Content: "Stop recording"} }}
+		})
+	}, Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	if !app.Exists("text:in the menu bar") || app.Exists("text:Stop recording") {
+		t.Fatalf("visible tray: %s", app.Dump())
+	}
+	app.SetTrayVisible("title:recording", false)
+	if !app.Exists("text:Stop recording") {
+		t.Fatalf("hidden tray showed no fallback: %s", app.Dump())
+	}
+	app.SetTrayVisible("index:0", true)
+	if app.Exists("text:Stop recording") {
+		t.Fatalf("fallback stayed after the tray showed again: %s", app.Dump())
+	}
+}

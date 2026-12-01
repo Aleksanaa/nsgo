@@ -278,6 +278,30 @@ func (a *App) ClickTray(selector string, button core.MouseButton, bounds ...core
 	if a.target != nil {
 		a.t.Skip("nsgotest: ClickTray runs headless only until a tray test-host surface is available")
 	}
+	id := a.trayID(selector)
+	var data any
+	if len(bounds) == 1 {
+		data = bounds[0]
+	}
+	index := 0
+	if button == core.MouseButtonRight {
+		index = 1
+	}
+	a.dispatch(driver.Event{Kind: driver.EventTray, Count: id, Index: index, Data: data})
+}
+
+// SetTrayVisible reports that a tray icon can or cannot be seen, as macOS reports an icon its menu bar has no room for, such as one behind a MacBook's notch, so a test can check what the app shows in its place: Tray.Visible follows. selector picks the icon as ClickTray's does. Icons are visible until a test says otherwise.
+func (a *App) SetTrayVisible(selector string, visible bool) {
+	a.t.Helper()
+	if a.target != nil {
+		a.t.Skip("nsgotest: SetTrayVisible runs headless only until a tray test-host surface is available")
+	}
+	a.dispatch(driver.Event{Kind: driver.EventTrayVisible, Count: a.trayID(selector), Finished: visible})
+}
+
+// trayID finds the open tray icon selector names, index:N in the order icons were opened or title:Title, and fails the test unless exactly one matches.
+func (a *App) trayID(selector string) uint32 {
+	a.t.Helper()
 	kind, value, ok := strings.Cut(selector, ":")
 	if !ok || (kind != "index" && kind != "title") {
 		a.t.Fatalf("nsgotest: invalid tray selector %q: use title: or index:", selector)
@@ -316,15 +340,7 @@ func (a *App) ClickTray(selector string, button core.MouseButton, bounds ...core
 	if !found {
 		a.t.Fatalf("nsgotest: tray selector %q matched no open icon", selector)
 	}
-	var data any
-	if len(bounds) == 1 {
-		data = bounds[0]
-	}
-	index := 0
-	if button == core.MouseButtonRight {
-		index = 1
-	}
-	a.dispatch(driver.Event{Kind: driver.EventTray, Count: id, Index: index, Data: data})
+	return id
 }
 
 // ClickTrayIndex clicks the live tray icon at index in opening order.

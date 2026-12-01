@@ -543,6 +543,20 @@ desktop.RegisterHotKey(cx, "alt+space", lookup.Toggle)
 
 `desktop.NewTray` shows `TrayOptions.Title` beside its image or drawn view on macOS. For a custom popup, read `tray.ClickBounds()` inside `OnClick` or `Menu` and pass the available rectangle to `panel.ShowAt(bounds, core.PlaceBottom)`. It uses the same screen points as `Env.Displays` and includes the title. Bounds are unavailable before the first click, after removal, on Linux, and when the Windows shell cannot supply them. Each click replaces the previous bounds, so an unavailable result never reuses an old rectangle. Setting `TrayOptions.Panel` keeps the built-in click-to-toggle behavior instead.
 
+macOS hides a menu bar icon it has no room for, behind a MacBook's notch or past a crowded menu bar, without telling the app. `tray.Visible()` reports whether the user can see the icon and is tracked, so a view or an effect that reads it follows it: an app whose icon is its only indicator, such as a recorder's elapsed time, can show a control of its own while it is false. On macOS it follows the status item's window, so it is also false while the menu bar is out of sight, as under another app's full screen. Windows and Linux report `true` while the icon is added, as they say nothing of an icon they hide in an overflow. It is `false` after removal.
+
+```go
+tray := desktop.NewTray(app, desktop.TrayOptions{Title: "0:42"})
+controls := desktop.OpenPanel(app, desktop.PanelOptions{Width: 160, Height: 44, NoActivate: true}, recordingControls)
+app.Effect(func() {
+	if tray.Visible() {
+		controls.Hide()
+	} else {
+		controls.Show()
+	}
+})
+```
+
 `PanelOptions.Dock` keeps a panel centered along a display's usable edge through `Show`, `Focus`, `Toggle` and content resizing. Set `Edge` to `core.PlaceTop`, `PlaceBottom`, `PlaceLeft` or `PlaceRight`, `Display` to an `Env.Displays` ID (empty for the primary display), and `Margin` to the distance from that edge in points. A docked panel cannot use `ShowAt` or `MoveTo`; `SetWindowFrame` changes only its size. A tray icon shows it at its dock rather than under the icon.
 
 ```go

@@ -40,7 +40,7 @@ func TestMain(m *testing.M) {
 
 `app.Menu`、`app.DockMenu` 和 `app.PopupMenu` 提供 `nsgotest.MenuItem` 快照，其中包含标签、角色、勾选状态和子菜单项。调用对应的选择步骤并传入标签路径，即可选择菜单项。
 
-无头桌面测试中，`app.ClickTray("index:0", core.MouseButtonLeft)` 或 `app.ClickTray("title:Tools", core.MouseButtonRight)` 报告对一个已打开托盘图标的点击，`ClickTrayIndex` 和 `ClickTrayTitle` 是它的简便写法。需要模拟平台报告的图标矩形时，在按钮之后传入一个 `core.Bounds`；不传时 `Tray.ClickBounds` 不可用。托盘菜单随后可用 `ChoosePopup` 选择。
+无头桌面测试中，`app.ClickTray("index:0", core.MouseButtonLeft)` 或 `app.ClickTray("title:Tools", core.MouseButtonRight)` 报告对一个已打开托盘图标的点击，`ClickTrayIndex` 和 `ClickTrayTitle` 是它的简便写法。需要模拟平台报告的图标矩形时，在按钮之后传入一个 `core.Bounds`；不传时 `Tray.ClickBounds` 不可用。托盘菜单随后可用 `ChoosePopup` 选择。`app.SetTrayVisible("title:Recording", false)` 报告图标被隐藏，就像 macOS 菜单栏放不下图标时那样，使 `Tray.Visible` 变为 false，测试可以检查应用的替代显示；在测试另行设置前，图标都是可见的。
 
 已挂载的图片、输入框、模态框、屏幕、滚动视图、视频和画中画设置使用 `nsgotest` 的配置记录。`View.Sticky` 保存 `nsgotest.StickyCell` 值。模型收到一批更新时，会复制图片变体映射和滚动相关列表。
 

@@ -74,7 +74,7 @@ var unsupportedEvents = map[string]string{
 		EventWindowHidden EventReopen EventOpenFiles`,
 	"notifications and input modality": `EventNotificationPress EventInputModality
 		EventWindowEnded`,
-	"system and desktop": `EventTray EventHotKey EventLaunchAtLogin EventSpeech
+	"system and desktop": `EventTray EventTrayVisible EventHotKey EventLaunchAtLogin EventSpeech
 		EventQuitRequest EventDockMenu EventHotKeyState EventWindowPlacementFailed EventCursorPoint`,
 	"Apple only":         `EventSignInWithApple EventOpenScene`,
 	"mini programs only": `EventMiniProgramSignIn`,

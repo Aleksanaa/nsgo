@@ -466,6 +466,20 @@ desktop.OpenPanel(cx, desktop.PanelOptions{Width: 600, Height: 400, PointerEvent
 
 在 macOS、Windows 和 Linux 上，`desktop.NewTray` 可通过 `TrayOptions.View` 绘制实时图标。Windows 将视图的透明绘制结果缩放到通知区域的图标大小，Linux 按 KDE Plasma、GNOME 的 AppIndicator 扩展等 StatusNotifierItem 宿主使用的图标尺寸绘制；两者都在视图变化或图片加载完成后更新。用 `TrayOptions.OnClick`、`Panel` 和 `Menu` 处理图标的操作。
 
+菜单栏放不下的图标，比如被 MacBook 刘海挡住或被挤出拥挤菜单栏的图标，macOS 会直接隐藏而不通知应用。`tray.Visible()` 说明用户能否看到这个图标，并且会被追踪，读取它的视图或 `Effect` 会随之更新：把图标当作唯一指示的应用，比如在图标上显示录制时长的录屏工具，可以在它为 false 时显示自己的控件。macOS 上它跟随状态项的窗口，所以菜单栏本身看不见时，比如另一个应用全屏时，它同样为 false。Windows 和 Linux 在图标添加后一直报告 `true`，因为它们不会告知收进溢出区的图标。图标移除后为 `false`。
+
+```go
+tray := desktop.NewTray(app, desktop.TrayOptions{Title: "0:42"})
+controls := desktop.OpenPanel(app, desktop.PanelOptions{Width: 160, Height: 44, NoActivate: true}, recordingControls)
+app.Effect(func() {
+	if tray.Visible() {
+		controls.Hide()
+	} else {
+		controls.Show()
+	}
+})
+```
+
 `desktop.OpenPanel` 打开一个面板，供这样的快捷键或托盘图标显示：浮在其他窗口之上的无边框窗口。与 `desktop.OpenWindow`、`desktop.NewTray`、`mobile.OpenOverlay`、`audio.NewPlayer`、`audio.LoadSound` 和 `core.NewHolder` 一样，它直接归你显式传入的 `cx` 所有，而不被当前运行中的回调所有者覆盖，因此在按钮的 `OnPress` 里传入应用作用域即可让打开的窗口、面板或播放器在按钮作用域销毁后继续存活；`Effect`、`Cleanup`、`AfterFunc`、`OnKey` 等响应式原语则归当前运行中的所有者，需要切换时用 `cx.Run`。弹出卡片画在带 `Transparent` 的面板上，面板自己不画背景、边框和阴影，只显示卡片的圆角和 `BoxShadow`，阴影要在面板内留出空间；`FitContent` 让面板在首次显示前、以及内容变化时取内容的大小，最大到 `Width` 和 `Height`。`desktop.Transparent` 说明面板此刻是否不绘制任何自身内容，对透明窗口也一样；`desktop.CanMakeWindowsTransparent` 只说明窗口能否透明。为 false 时，例如没有合成器的 Linux，要给内容加上背景。
 
 在 macOS 上，未设置 `Transparent` 的面板在宽或高小于 24 点时使用直角，恢复到正常尺寸后重新使用圆角。

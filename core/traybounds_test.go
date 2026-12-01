@@ -1,6 +1,7 @@
 package core
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -70,5 +71,42 @@ func TestTrayMenuReceivesItsOwnClickBounds(t *testing.T) {
 	}
 	if _, ok := first.ClickBounds(); ok {
 		t.Fatal("a different tray received the click's bounds")
+	}
+}
+
+func TestTrayVisibleFollowsThePlatform(t *testing.T) {
+	var first, second *Tray
+	var seen []bool
+	w := newWindows(t, func(cx *Scope) {
+		first = cx.NewTray(TrayOptions{})
+		second = cx.NewTray(TrayOptions{})
+		cx.Effect(func() { seen = append(seen, first.Visible()) })
+	})
+	if !first.Visible() || !second.Visible() {
+		t.Fatal("a new tray is not visible before the platform reports otherwise")
+	}
+	w.dispatch(0, driver.Event{Kind: driver.EventTrayVisible, Count: first.cfg.ID, Finished: false})
+	if first.Visible() || !second.Visible() {
+		t.Fatalf("hidden report: first %v second %v", first.Visible(), second.Visible())
+	}
+	w.dispatch(0, driver.Event{Kind: driver.EventTrayVisible, Count: first.cfg.ID, Finished: true})
+	if !first.Visible() {
+		t.Fatal("tray did not become visible again")
+	}
+	first.Remove()
+	if first.Visible() {
+		t.Fatal("a removed tray is visible")
+	}
+	// A report for a removed icon changes nothing.
+	w.dispatch(0, driver.Event{Kind: driver.EventTrayVisible, Count: first.cfg.ID, Finished: true})
+	if first.Visible() {
+		t.Fatal("a removed tray became visible")
+	}
+	if want := []bool{true, false, true, false}; !slices.Equal(seen, want) {
+		t.Fatalf("effect saw %v, want %v", seen, want)
+	}
+	var none *Tray
+	if none.Visible() {
+		t.Fatal("a nil tray is visible")
 	}
 }

@@ -666,6 +666,7 @@ type Tray struct {
 	cfg     driver.TrayConfig
 	view    *Window
 	bounds  Bounds // the rectangle reported by the latest native click
+	visible *Signal[bool]
 	removed bool
 }
 
@@ -677,7 +678,7 @@ func (cx *Scope) NewTray(opts TrayOptions) *Tray {
 	}
 	owner := cx
 	rt.trayID++
-	tr := &Tray{rt: rt, owner: owner, opts: opts, cfg: driver.TrayConfig{ID: rt.trayID, Icon: opts.Icon,
+	tr := &Tray{rt: rt, owner: owner, opts: opts, visible: NewSignal(owner, true), cfg: driver.TrayConfig{ID: rt.trayID, Icon: opts.Icon,
 		Template: opts.Template, Title: opts.Title, Tooltip: opts.Tooltip}}
 	if opts.View != nil {
 		// The view's surface is the next opened.
@@ -744,12 +745,18 @@ func (tr *Tray) ClickBounds() (Bounds, bool) {
 	return tr.bounds, true
 }
 
+// Visible is the core's part of desktop.Tray.Visible, which apps use: whether the user can see the icon, tracked, so a view or an effect that reads it follows it. On macOS it is false while the menu bar has no room for the icon, such as when it is behind a MacBook's notch or pushed off by other icons, and while the menu bar itself is out of sight, as under another app's full screen. Elsewhere it is true while the icon is added, as those platforms say nothing of an icon they hide. It is false on a nil Tray and after Remove.
+func (tr *Tray) Visible() bool {
+	return tr != nil && !tr.removed && tr.visible.Get()
+}
+
 // Remove takes the icon away, as its owner going does.
 func (tr *Tray) Remove() {
 	if tr == nil || tr.removed {
 		return
 	}
 	tr.removed = true
+	tr.visible.Set(false)
 	delete(tr.rt.trays, tr.cfg.ID)
 	if !tr.rt.root.disposed {
 		tr.cfg.Removed = true
@@ -1024,6 +1031,10 @@ func (t *Tree) surfaceEvent(ev driver.Event) bool {
 	case driver.EventTray:
 		if tr := rt.trays[ev.Count]; tr != nil {
 			t.within(tr.owner, func() { tr.clicked(ev) })
+		}
+	case driver.EventTrayVisible:
+		if tr := rt.trays[ev.Count]; tr != nil {
+			t.within(tr.owner, func() { tr.visible.Set(ev.Finished) })
 		}
 	case driver.EventHotKey:
 		rt.hotKey(ev.Count)

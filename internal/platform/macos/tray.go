@@ -26,6 +26,9 @@ type tray struct {
 	// blurred is when a panel under it hid as it lost the focus: the
 	// click on the icon that made it hide does not show it again.
 	blurred time.Time
+	// visible is whether the user can see the icon, as last reported: true until found otherwise, as the core starts.
+	visible       bool
+	stopOcclusion func()
 }
 
 // trays are the status items by ID; trayButtons by their button. Only
@@ -63,6 +66,20 @@ func (s *surface) applyTray(cfg driver.TrayConfig) {
 		button.Send(sel("sendActionOn:"), uint64(leftUp|rightUp))
 		trays[cfg.ID] = tr
 		trayButtons[button] = tr
+		// The menu bar hides an item it has no room for, behind a notch or past the other items, by leaving its button's window occluded, and says so only through that window's occlusion.
+		tr.visible = true
+		center := objc.ID(apple.Class("NSNotificationCenter")).Send(sel("defaultCenter"))
+		tr.stopOcclusion = apple.Observe(center, apple.Global(appKitPath, "NSWindowDidChangeOcclusionStateNotification"), func(note objc.ID) {
+			if tr.item != 0 && note.Send(sel("object")) == tr.item.Send(sel("button")).Send(selWindow) {
+				tr.reportVisible()
+			}
+		})
+		// The status bar places the new item after this call returns.
+		apple.OnMain(func() {
+			if tr.item != 0 {
+				tr.reportVisible()
+			}
+		})
 	}
 	tr.cfg = cfg
 	button := tr.item.Send(sel("button"))
@@ -117,8 +134,32 @@ func (tr *tray) show(view *surface) {
 	view.native.Send(selSetFrame, apple.Rect(icon.Origin.X, (bounds.Size.Height-size.Height)/2, size.Width, size.Height))
 }
 
+// reportVisible tells the engine whether the user can see the icon, when that changed.
+func (tr *tray) reportVisible() {
+	if tr.owner.engine == nil || tr.owner.closed {
+		return
+	}
+	visible := tr.shown()
+	if visible == tr.visible {
+		return
+	}
+	tr.visible = visible
+	tr.owner.engine.Dispatch(driver.Event{Kind: driver.EventTrayVisible, Count: tr.cfg.ID, Finished: visible})
+}
+
+// shown reports whether the user can see the icon now: the item and its button's window show, and the window is not occluded, as it is behind a notch or below the screen where the menu bar puts an item it has no room for.
+func (tr *tray) shown() bool {
+	const occlusionVisible = 1 << 1
+	window := tr.item.Send(sel("button")).Send(selWindow)
+	return objc.Send[bool](tr.item, sel("isVisible")) && window != 0 && objc.Send[bool](window, sel("isVisible")) &&
+		objc.Send[uint](window, sel("occlusionState"))&occlusionVisible != 0
+}
+
 // remove takes the icon out of the menu bar.
 func (tr *tray) remove() {
+	if tr.stopOcclusion != nil {
+		tr.stopOcclusion()
+	}
 	delete(trays, tr.cfg.ID)
 	delete(trayButtons, tr.item.Send(sel("button")))
 	statusBar().Send(sel("removeStatusItem:"), tr.item)
