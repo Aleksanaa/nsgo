@@ -226,7 +226,7 @@ func loadResourceNames() {
 	}
 }
 
-// loaderField returns a field of the global nsgo.js, the loader, made for this app, which NSGO_WASM names, or undefined for a page that started the app itself. The global holds the app's module for the formula worker and what may grow with the app, kept out of the environment, which wasm_exec.js limits to 8 KiB with argv: a release's nsgo.json (config) and the names of its resources (resources).
+// loaderField returns a field of the global nsgo.js, the loader, made for this app, which NSGO_WASM names, or undefined for a page that started the app itself. The global holds the app's module for the formula worker and what may grow with the app, kept out of the environment, which wasm_exec.js limits to 8 KiB with argv: a release's nsgo.json (config), the names of its resources (resources) and the function to call once the app draws its first frame (shown).
 func loaderField(name string) js.Value {
 	key := os.Getenv("NSGO_WASM")
 	if key == "" {

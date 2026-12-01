@@ -128,6 +128,8 @@ type surface struct {
 	// their buttons out in.
 	rtl  bool
 	root *view
+	// drawn is whether the root's first batch is in the page, which the loader hears to take its launch screen away (announceDrawn).
+	drawn bool
 	// scrollsDue are the scroll views whose moves wait for reportScrolls
 	// (scrollSoon).
 	scrollsDue    []*view
@@ -1517,6 +1519,18 @@ func (s *surface) Mount(b *driver.MountBatch) {
 	done := s.perfWork(true)
 	driver.Apply(b, s.mount)
 	done()
+	s.announceDrawn()
+}
+
+// announceDrawn tells nsgo.js, the loader, once the app's first frame is in the page, so the page's launch screen fades away over it rather than leaving before the app draws.
+func (s *surface) announceDrawn() {
+	if s.drawn || s.root == nil {
+		return
+	}
+	s.drawn = true
+	if shown := loaderField("shown"); shown.Type() == js.TypeFunction {
+		shown.Invoke()
+	}
 }
 
 // mount applies b to the page at once, which runs on its one thread.

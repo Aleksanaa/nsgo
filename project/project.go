@@ -53,7 +53,7 @@ type Config struct {
 	// Appearance starts the app light or dark whatever the system's, its launch
 	// screen and window included; empty follows the system.
 	Appearance string `yaml:"appearance"`
-	// LaunchScreen gives standalone iOS and Android apps their launch artwork.
+	// LaunchScreen gives standalone iOS and Android apps their launch artwork, and the web its loading page.
 	LaunchScreen *LaunchScreen `yaml:"launch_screen"`
 	// Window is no longer nsgo.yaml's: Go code sizes windows.
 	Window any `yaml:"window"`
@@ -171,16 +171,17 @@ type LicensePolicy struct {
 	Allow    []string `yaml:"allow"`
 }
 
-// LaunchScreen configures standalone iOS and Android launch screen artwork.
+// LaunchScreen configures standalone iOS and Android launch screen artwork and the web's loading page.
 type LaunchScreen struct {
 	LaunchAppearance `yaml:",inline"`
 	Dark             LaunchAppearance `yaml:"dark"`
 }
 
-// LaunchAppearance is one appearance's launch screen background color and image.
+// LaunchAppearance is one appearance's launch screen background color and image, and the color of the web loading page's progress bar.
 type LaunchAppearance struct {
 	Background string `yaml:"background"`
 	Image      string `yaml:"image"`
+	Progress   string `yaml:"progress"`
 }
 
 // Color returns Background as an opaque ARGB uint32 (0xFFRRGGBB), or 0 when

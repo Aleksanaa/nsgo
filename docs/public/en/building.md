@@ -170,18 +170,22 @@ Every build also takes NSGo's own flags as it starts, such as `--nsgo-fps` ([Run
 
 ### Launch screen
 
-Set `launch_screen` to show an opaque background, a centered PNG, or both on iOS and Android 12 or later. Image paths are relative to `nsgo.yaml`. The image fits proportionally inside 128 × 128 points or dp. A transparent PNG with a longest side of at least 512 pixels keeps it sharp on high-density screens.
+Set `launch_screen` to show an opaque background, a centered PNG, or both on iOS, Android 12 or later and the web. Image paths are relative to `nsgo.yaml`, and `nsgo check` reports a missing image. The image fits proportionally inside 128 × 128 points or dp. A transparent PNG with a longest side of at least 512 pixels keeps it sharp on high-density screens.
 
 ```yaml
 launch_screen:
   background: "#F5F1EA"
   image: assets/Launch.png
+  progress: "#C2410C"
   dark:
     background: "#201C26"
     image: assets/LaunchDark.png
+    progress: "#F2C14E"
 ```
 
-The system selects the appearance unless `appearance` pins it. Omit either `dark` field to reuse the corresponding value. An omitted background or image keeps the platform's default. Embedded apps get their launch screen from the host.
+The system selects the appearance unless `appearance` pins it. Omit any `dark` field to reuse the corresponding value. An omitted background or image keeps the platform's default. Embedded apps get their launch screen from the host.
+
+On the web, the launch screen is the page while the WebAssembly downloads and starts: the background from the first paint, the image or, without one, the app's icon and name, and a download bar in `progress`, which only the web shows, or in black or white, whichever reads on the background. It fades out once the app draws its first frame, at once for readers who ask for reduced motion. A published site names the image by its content and preloads it, like the icon, and an installed web app's splash screen takes the background.
 
 ## Android native classes
 

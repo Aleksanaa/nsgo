@@ -132,6 +132,13 @@ func writeWebManifest(p *project, dir string, icons []webIcon) error {
 	color := appearanceColor(p.Appearance)
 	m := webManifest{ID: p.ID, Name: p.Name, ShortName: p.Name, StartURL: ".", Display: "standalone",
 		BackgroundColor: color, ThemeColor: color, Icons: icons}
+	// An installed app's splash screen is its launch screen.
+	if s := p.LaunchScreen; s != nil && s.Background != "" {
+		m.BackgroundColor = s.Background
+		if p.Appearance == "dark" && s.Dark.Background != "" {
+			m.BackgroundColor = s.Dark.Background
+		}
+	}
 	n, err := p.appNames()
 	if err != nil {
 		return err

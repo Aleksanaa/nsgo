@@ -1569,6 +1569,9 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 			return err
 		}
 	}
+	if page["Launch"], err = p.webLaunchScreen(write); err != nil {
+		return err
+	}
 	if !dev {
 		var icons []webIcon
 		for _, size := range []int{192, 512} {
@@ -1687,12 +1690,11 @@ func (p *project) webHost() ([]byte, error) {
 // interrupt drags; views that zoom or bounce handle them themselves.
 func pageCSS(p *project) []byte {
 	css := "* { touch-action: pan-x pan-y; }\nhtml, body { margin: 0; height: 100%; overscroll-behavior: none;"
-	if color := appearanceColor(p.Appearance); color != "" {
+	// A launch background is the page's, from index.html's own style.
+	if color := appearanceColor(p.Appearance); color != "" && (p.LaunchScreen == nil || p.LaunchScreen.Background == "") {
 		css += " background: " + color + ";"
 	}
-	return []byte(css + ` }
-body > .nsgo-load-progress { position: absolute; inset: 0; margin: auto; width: min(16rem, 70%); }
-`)
+	return []byte(css + " }\n")
 }
 
 // mountJS is the module that runs the app, and says so when the app cannot
@@ -1713,7 +1715,7 @@ mount(null, null, { config: ` + config + ` })` + register + `.catch((e) => {
   console.error(e);
   const message = document.createElement("pre");
   message.textContent = "The app could not be loaded: " + e.message;
-  message.style.cssText = "margin:20px;white-space:pre-wrap;font:13px ui-monospace,monospace";
+  message.style.cssText = "margin:20px;white-space:pre-wrap;font:13px ui-monospace,monospace;color:var(--nsgo-launch-ink)";
   document.body.append(message);
 });
 `)
@@ -1741,10 +1743,35 @@ var indexHTML = template.Must(template.New("index").Parse(`<!doctype html>
 {{- if .Manifest}}
 <link rel="manifest" href="{{.Manifest}}">
 {{- end}}
+{{- with .Launch}}
+<style>
+{{.Style}}</style>
+{{- if .Image}}
+<link rel="preload" as="image" href="{{.Image}}"{{if .DarkImage}} media="(prefers-color-scheme: light)"{{end}}>
+{{- end}}
+{{- if .DarkImage}}
+<link rel="preload" as="image" href="{{.DarkImage}}" media="(prefers-color-scheme: dark)">
+{{- end}}
+{{- end}}
 <link rel="stylesheet" href="{{.Style}}">
 <script src="{{.Exec}}"></script>
 </head>
 <body>
+{{- with .Launch}}
+<div class="nsgo-launch">
+{{- if .Image}}
+<picture>
+{{- if .DarkImage}}<source srcset="{{.DarkImage}}" media="(prefers-color-scheme: dark)">{{end -}}
+<img class="nsgo-launch-image" src="{{.Image}}" alt=""></picture>
+{{- else}}
+{{- if $.Icon}}
+<img class="nsgo-launch-icon" src="{{$.Icon}}" alt="">
+{{- end}}
+<div class="nsgo-launch-name">{{.Name}}</div>
+{{- end}}
+<progress class="nsgo-load-progress" aria-label="Loading application"></progress>
+</div>
+{{- end}}
 <script type="module" src="{{.Module}}"></script>
 {{- if .Reload}}
 <script type="module">

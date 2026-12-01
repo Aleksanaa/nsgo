@@ -303,8 +303,8 @@ func (c *Config) validateLaunchScreen() error {
 	if s.Background == "" && s.Image == "" {
 		return fmt.Errorf("launch_screen needs a background or image")
 	}
-	if (s.Dark.Background != "" && s.Background == "") || (s.Dark.Image != "" && s.Image == "") {
-		return fmt.Errorf("launch_screen.dark overrides a background or image set in launch_screen")
+	if (s.Dark.Background != "" && s.Background == "") || (s.Dark.Image != "" && s.Image == "") || (s.Dark.Progress != "" && s.Progress == "") {
+		return fmt.Errorf("launch_screen.dark overrides a background, image or progress set in launch_screen")
 	}
 	if _, ok := c.Apple.Info["UILaunchScreen"]; ok {
 		return fmt.Errorf("launch_screen and apple.info.UILaunchScreen both set the iOS launch screen")
@@ -321,8 +321,16 @@ func (c *Config) resolveLaunchAppearance(key string, a *LaunchAppearance) error 
 			return fmt.Errorf("%s.background: %q is not a #RRGGBB color", key, a.Background)
 		}
 	}
+	if a.Progress != "" {
+		if _, ok := parseLaunchColor(a.Progress); !ok {
+			return fmt.Errorf("%s.progress: %q is not a #RRGGBB color", key, a.Progress)
+		}
+	}
 	if a.Image != "" {
 		a.Image = c.Resolve(a.Image)
+		if _, err := os.Stat(a.Image); err != nil {
+			return fmt.Errorf("%s.image: %w", key, err)
+		}
 	}
 	return nil
 }

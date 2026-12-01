@@ -30,6 +30,8 @@
 // clears the indication when startup ends. The app's host module can
 // export onProgress to replace the bar in the app's own page.
 //
+// The app's own page, nsgo build's index.html, opens on its launch screen, a .nsgo-launch element holding the bar: mount fills the bar and fades the screen out once the app draws its first frame. An onProgress takes the screen away at once, leaving the page's background, so the page draws its own.
+//
 // A release's nsgo.json names the scripts of the app's realm: mount loads
 // them into an iframe of the page's own before the app starts, so a
 // Content-Security-Policy that allows no 'unsafe-eval' runs the app
@@ -48,15 +50,37 @@ export async function mount(element, url, options = {}) {
   const at = (name) => new URL(name, base).href;
   if (typeof globalThis.Go !== "function") await loadScript(at(config.exec));
   const hostModule = options.host === undefined && config.host ? await import(at(config.host)) : null;
-  const progress = options.module ? null : loadProgress(element, options.onProgress ?? hostModule?.onProgress);
+  const onProgress = options.onProgress ?? hostModule?.onProgress;
+  let launch = element == null ? document.querySelector("body > .nsgo-launch") : null;
+  if (launch && onProgress) {
+    launch.remove();
+    launch = null;
+  }
+  const progress = options.module ? null : loadProgress(element, onProgress, launch);
   try {
-    return await runApp(element, at, config, options, hostModule, progress?.report);
+    return await runApp(element, at, config, options, hostModule, progress?.report, () => launch && hideLaunch(launch));
+  } catch (e) {
+    launch?.remove();
+    throw e;
   } finally {
     progress?.close();
   }
 }
 
-async function runApp(element, at, config, options, hostModule, report) {
+// hideLaunch fades the page's launch screen out over the app's first frame, at once where the reader asks for reduced motion.
+function hideLaunch(launch) {
+  if (launch.classList.contains("nsgo-launched")) return;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    launch.remove();
+    return;
+  }
+  launch.addEventListener("transitionend", () => launch.remove(), { once: true });
+  // A page without the screen's transition never ends one.
+  setTimeout(() => launch.remove(), 1000);
+  launch.classList.add("nsgo-launched");
+}
+
+async function runApp(element, at, config, options, hostModule, report, shown) {
   const key = `nsgoHost${++apps}`;
   const environment = {
     appearance: options.appearance ?? "system",
@@ -171,20 +195,29 @@ async function runApp(element, at, config, options, hostModule, report) {
     worker: config.worker ? at(config.worker) : "",
     config: config.release ? JSON.stringify(config) : "",
     resources: config.resources ?? null,
+    // shown is called once the app's first frame is in the page.
+    shown,
   };
   go.env.NSGO_WASM = wasmKey;
-  go.run(wasm.instance);
+  // An app that exits before it draws leaves no launch screen over the page.
+  Promise.resolve(go.run(wasm.instance)).finally(shown);
   return player;
 }
 
-function loadProgress(element, report) {
+// loadProgress shows the download in report, or in a bar: the launch screen's, which leaves with the screen, or one of its own in element or the page.
+function loadProgress(element, report, launch) {
   if (report) return { report, close: () => report(null) };
-  const bar = document.createElement("progress");
-  bar.className = "nsgo-load-progress";
-  bar.setAttribute("aria-label", "Loading application");
-  (element ?? document.body).append(bar);
+  let bar = launch?.querySelector("progress.nsgo-load-progress");
+  if (!bar) {
+    bar = document.createElement("progress");
+    bar.className = "nsgo-load-progress";
+    bar.setAttribute("aria-label", "Loading application");
+    (launch ?? element ?? document.body).append(bar);
+  }
   return {
-    close: () => bar.remove(),
+    close: () => {
+      if (!launch) bar.remove();
+    },
     report({ loaded, total }) {
       if (total !== null) {
         bar.max = total;

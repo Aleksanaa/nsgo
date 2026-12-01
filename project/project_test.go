@@ -372,6 +372,9 @@ func TestLoadValidationErrors(t *testing.T) {
 		{"bad apple minimum", "name: App\napple: {info: {MinimumOSVersion: '12.0'}}\n", "below the runtime minimum"},
 		{"bad license rule", "name: App\nlicenses: {unknown: ignore}\n", "licenses.unknown"},
 		{"bad launch screen color", "name: App\nlaunch_screen: {background: red}\n", "not a #RRGGBB color"},
+		{"bad launch progress color", "name: App\nlaunch_screen: {background: \"#000000\", progress: gold}\n", "launch_screen.progress"},
+		{"dark launch progress alone", "name: App\nlaunch_screen: {background: \"#000000\", dark: {progress: \"#FFFFFF\"}}\n", "launch_screen.dark"},
+		{"missing launch screen image", "name: App\nlaunch_screen: {image: assets/Launch.png}\n", "launch_screen.image"},
 		{"bad appimage update", "name: App\nlinux: {appimage_update: ftp://example.com}\n", "linux.appimage_update"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

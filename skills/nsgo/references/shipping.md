@@ -48,7 +48,7 @@ Set `game: true` for game classification and Game Mode metadata, and `gamepad: t
 
 An iOS app with `app_clip` keeps its clip when Xcode automatically signs `dev` or `build -run`; it needs a paid-team account and provisioning for both targets. `dev -clip <url>` runs the clip alone; use `-release` if development symbols exceed the QR size limit. [App Clips](https://nsgo.dev/docs/building.md#app-clips).
 
-Set `launch_screen.background` to a quoted `"#RRGGBB"` color and/or `launch_screen.image` to a centered PNG path on iOS and Android 12 or later. Use `launch_screen.dark` to override either field for dark appearance ([Launch screen](https://nsgo.dev/docs/building.md#launch-screen)).
+Set `launch_screen.background` to a quoted `"#RRGGBB"` color and/or `launch_screen.image` to a centered PNG path on iOS, Android 12 or later and the web, and `launch_screen.progress` to the web loading bar's color. The web page shows them from the first paint, with the icon and name when there is no image, and fades out once the app draws. Use `launch_screen.dark` to override any field for dark appearance ([Launch screen](https://nsgo.dev/docs/building.md#launch-screen)).
 
 ## Build
 
@@ -157,6 +157,6 @@ For standalone Android apps that host a custom Android View with `core.Native`, 
 
 `nsgo build -embed -target ios|tvos|android_arm64` packages an app as an XCFramework or an AAR for a host app of your own, `nsgo.NewView` shows one in a Go desktop program, and the web build's loader puts apps in a page. `examples/embed-*` show each host ([Embedding](https://nsgo.dev/docs/embedding.md)).
 
-The web loader shows download progress. Style `progress.nsgo-load-progress` or replace it with `onProgress` in the mount options or the `web.host` module. A release includes smaller Brotli and gzip copies of its wasm for servers configured to negotiate precompressed files.
+The web loader shows download progress on the launch screen. Style `progress.nsgo-load-progress` or replace it with `onProgress` in the mount options or the `web.host` module. A release includes smaller Brotli and gzip copies of its wasm for servers configured to negotiate precompressed files.
 
 Windows setup and uninstall programs build with Go alone. Use `/S` for silent installation or removal, a final `/D=<folder>` to choose an installation directory, `/RELAUNCH` to reopen after an update, and `/LANG=<LCID>` to select dialog language for that invocation. Omit `/D` when updating to keep the registered directory. Signing applies to setup and its embedded uninstaller.

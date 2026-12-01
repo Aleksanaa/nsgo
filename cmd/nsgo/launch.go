@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"html"
 	"image"
 	"image/draw"
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 
@@ -151,3 +153,127 @@ func writeLaunchAsset(dir, key string, entries any, files map[string][]byte) err
 	files["Contents.json"] = data
 	return writeDir(dir, files)
 }
+
+// webLaunch is the web page's launch screen: index.html shows it from the first paint until the app draws its first frame, and nsgo.js fills its bar and fades it out.
+type webLaunch struct {
+	// Style is the screen's style sheet, inline in the page so the launch background holds before page.css loads.
+	Style string
+	// Image is the launch image's file, and DarkImage the dark appearance's when the system picks the appearance.
+	Image, DarkImage string
+	// Name is the app's name, HTML-escaped, which shows under its icon without an image.
+	Name string
+}
+
+// webLaunchImageScale is the pixels per CSS pixel the web's launch image keeps, enough for a phone's dense screen.
+const webLaunchImageScale = 3
+
+// webLaunchScreen makes p's launch screen for the web, writing its images with write, which names them by their content in a release.
+func (p *project) webLaunchScreen(write func(name string, data []byte) (string, error)) (webLaunch, error) {
+	l := webLaunch{Name: html.EscapeString(p.Name)}
+	var light, dark launchAppearance
+	if s := p.LaunchScreen; s != nil {
+		light, dark = s.LaunchAppearance, s.Dark
+		if dark.Background == "" {
+			dark.Background = light.Background
+		}
+		if dark.Progress == "" {
+			dark.Progress = light.Progress
+		}
+	}
+	// An appearance nsgo.yaml pins is the screen's whatever the system's.
+	switch p.Appearance {
+	case "dark":
+		if dark.Image == "" {
+			dark.Image = light.Image
+		}
+		light = dark
+		dark.Image = ""
+	case "light":
+		dark = light
+		dark.Image = ""
+	}
+	var err error
+	if l.Image, err = webLaunchImage(light.Image, "launch.png", write); err != nil {
+		return l, err
+	}
+	if l.DarkImage, err = webLaunchImage(dark.Image, "launch-dark.png", write); err != nil {
+		return l, err
+	}
+	style := ":root {" + webLaunchVars(light) + " }\n"
+	if vars := webLaunchVars(dark); vars != webLaunchVars(light) {
+		style += "@media (prefers-color-scheme: dark) { :root {" + vars + " } }\n"
+	}
+	if light.Background != "" {
+		style += "html { background: var(--nsgo-launch-background); }\n"
+	}
+	l.Style = style + webLaunchCSS
+	return l, nil
+}
+
+// webLaunchImage writes the launch image at path, fitted within the 128 points it shows at, and returns its name, or "" without one.
+func webLaunchImage(path, name string, write func(string, []byte) (string, error)) (string, error) {
+	if path == "" {
+		return "", nil
+	}
+	img, err := readLaunchImage(path)
+	if err != nil {
+		return "", err
+	}
+	w, h := img.Bounds().Dx(), img.Bounds().Dy()
+	if limit := launchImageSize * webLaunchImageScale; max(w, h) > limit {
+		side := max(w, h)
+		w, h = max(1, w*limit/side), max(1, h*limit/side)
+		img = scaledTo(img, w, h)
+	}
+	var out bytes.Buffer
+	if err := png.Encode(&out, img); err != nil {
+		return "", err
+	}
+	return write(name, out.Bytes())
+}
+
+// webLaunchVars is a's colors as the launch screen's custom properties: its background, the ink of the name on it, and its bar's.
+func webLaunchVars(a launchAppearance) string {
+	var vars string
+	if a.Background != "" {
+		vars += " --nsgo-launch-background: " + a.Background + "; --nsgo-launch-ink: " + launchInk(a.Color()) + ";"
+	}
+	if a.Progress != "" {
+		vars += " --nsgo-launch-progress: " + a.Progress + ";"
+	}
+	return vars
+}
+
+// launchInk is black or white, whichever is more legible on the opaque color c (0xFFRRGGBB): white where c's relative luminance is below 0.179, at which both contrast the same.
+func launchInk(c uint32) string {
+	linear := func(v uint32) float64 {
+		s := float64(v&0xff) / 255
+		if s <= 0.04045 {
+			return s / 12.92
+		}
+		return math.Pow((s+0.055)/1.055, 2.4)
+	}
+	if 0.2126*linear(c>>16)+0.7152*linear(c>>8)+0.0722*linear(c) < 0.179 {
+		return "#ffffff"
+	}
+	return "#000000"
+}
+
+// webLaunchCSS lays the launch screen out over the page: the image, or the icon above the name, over a bar in the launch progress color, or in the ink without one. It fades out in nsgo.js's nsgo-launched, at once where the reader asks for reduced motion.
+const webLaunchCSS = `.nsgo-launch { position: fixed; inset: 0; z-index: 2147483646; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; background: var(--nsgo-launch-background, Canvas); color: var(--nsgo-launch-ink, CanvasText); font: 500 17px/1.3 system-ui, -apple-system, sans-serif; text-align: center; transition: opacity 0.3s ease-out; }
+.nsgo-launch.nsgo-launched { opacity: 0; pointer-events: none; }
+.nsgo-launch-image { display: block; width: 128px; height: 128px; object-fit: contain; }
+.nsgo-launch-icon { display: block; width: 96px; height: 96px; }
+.nsgo-launch-name { max-width: 80%; opacity: 0.85; }
+.nsgo-launch > .nsgo-load-progress { appearance: none; -webkit-appearance: none; display: block; box-sizing: border-box; width: min(12rem, 60%); height: 4px; margin-top: 16px; border: 0; border-radius: 2px; overflow: hidden; color: var(--nsgo-launch-progress, currentColor); background: rgba(128, 128, 128, 0.25); background: color-mix(in srgb, var(--nsgo-launch-progress, currentColor) 22%, transparent); }
+.nsgo-launch > .nsgo-load-progress::-webkit-progress-bar { background: transparent; }
+.nsgo-launch > .nsgo-load-progress::-webkit-progress-value { background: currentColor; border-radius: 2px; transition: width 0.2s; }
+.nsgo-launch > .nsgo-load-progress::-moz-progress-bar { background: currentColor; border-radius: 2px; }
+.nsgo-launch > .nsgo-load-progress:indeterminate { background-image: linear-gradient(90deg, transparent, currentColor, transparent); background-size: 40% 100%; background-repeat: no-repeat; animation: nsgo-launch-wait 1.4s ease-in-out infinite; }
+.nsgo-launch > .nsgo-load-progress:indeterminate::-moz-progress-bar { background: transparent; }
+@keyframes nsgo-launch-wait { from { background-position: -100% 0; } to { background-position: 200% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .nsgo-launch, .nsgo-launch > .nsgo-load-progress::-webkit-progress-value { transition: none; }
+  .nsgo-launch > .nsgo-load-progress:indeterminate { animation: none; background-position: 50% 0; }
+}
+`

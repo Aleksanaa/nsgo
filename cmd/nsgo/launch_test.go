@@ -15,6 +15,8 @@ import (
 func TestLaunchScreenConfig(t *testing.T) {
 	dir := t.TempDir()
 	config := filepath.Join(dir, "nsgo.yaml")
+	writeLaunchPNG(t, filepath.Join(dir, "art", "logo.png"), 8, 8)
+	writeLaunchPNG(t, filepath.Join(dir, "logo.png"), 8, 8)
 	for _, tc := range []struct {
 		yaml string
 		err  string
