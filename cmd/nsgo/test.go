@@ -67,7 +67,7 @@ type testResult struct {
 	// Message is a skip's reason or why the tool failed a test after it ran, used in place of the output's first line.
 	Message  string
 	reported int // how much of a benchmark's Output it reported
-	// whole marks the result of one target test process, which counts in the tally whatever its name, a selected subtest's included, since no parent result is reported beside it.
+	// whole marks a result that counts in the tally whatever its name, such as one target test process's selected subtest or the failing subtest that ended a -failfast run before its parent reported.
 	whole    bool
 	children []*testResult
 }
@@ -261,6 +261,9 @@ func runTests(ctx context.Context, p *project, opts testOptions) error {
 	}
 	if opts.run != "" {
 		args = append(args, "-run", opts.run)
+	}
+	if opts.failfast {
+		args = append(args, "-failfast")
 	}
 	if opts.trace {
 		// Traces print as the tests run; -v keeps go test from hiding them.
@@ -703,6 +706,11 @@ func (r *testRun) read(in io.Reader) {
 			continue
 		}
 		r.event(ev)
+		if r.stopped {
+			_, _ = io.Copy(io.Discard, in)
+			r.builds = nil
+			return
+		}
 	}
 	for path, build := range r.builds {
 		if !build.failed || build.attached {
@@ -804,19 +812,20 @@ func (r *testRun) event(ev testEvent) {
 		delete(r.running, key)
 		r.results = append(r.results, t)
 		r.print(t)
-		if t.Status == "fail" {
-			r.stopOnFailure()
+		if t.Status == "fail" && r.stopOnFailure() && strings.Contains(t.Name, "/") {
+			t.whole = true
 		}
 	}
 }
 
-// stopOnFailure ends the run at its first failing test when -failfast asked for it.
-func (r *testRun) stopOnFailure() {
+// stopOnFailure ends the run at its first failing test when -failfast asked for it, reporting whether it stopped the run.
+func (r *testRun) stopOnFailure() bool {
 	if r.stop == nil || r.stopped {
-		return
+		return false
 	}
 	r.stopped = true
 	r.stop()
+	return true
 }
 
 // interrupted fails the tests still running when pkg's process ends without

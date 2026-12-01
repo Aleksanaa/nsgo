@@ -44,7 +44,14 @@ func TestRepeat(t *testing.T) {
   mark(t, "repeat")
  })
 }
-func TestFirstFailure(t *testing.T) { t.Fatal("stop here") }
+func TestFirstFailure(t *testing.T) {
+ mark(t, "first")
+ t.Fatal("stop here")
+}
+func TestSubFailFast(t *testing.T) {
+ t.Run("a", func(t *testing.T) { mark(t, "sub-a"); t.Fatal("stop in a") })
+ t.Run("b", func(t *testing.T) { mark(t, "sub-b") })
+}
 func TestSubs(t *testing.T) {
  t.Run("a", func(t *testing.T) { t.Run("leaf", func(t *testing.T) { mark(t, "leaf") }) })
  t.Run("b", func(t *testing.T) { t.Fatal("the selected subtest failed") })
@@ -52,7 +59,7 @@ func TestSubs(t *testing.T) {
 func TestLater(t *testing.T) { mark(t, "later") }
 `,
 	})
-	run := func(pattern string, args []string) (junitSuites, string, error) {
+	runWith := func(opts testOptions) (junitSuites, string, error) {
 		t.Helper()
 		p, err := loadForTest(dir, nil)
 		if err != nil {
@@ -60,7 +67,10 @@ func TestLater(t *testing.T) { mark(t, "later") }
 		}
 		out := t.TempDir()
 		mark, report := filepath.Join(out, "mark"), filepath.Join(out, "report.xml")
-		err = runTests(t.Context(), p, testOptions{target: target, run: pattern, args: args, junit: report, env: []string{"NSGO_FLAGS_MARK=" + mark, "GOMAXPROCS=1"}})
+		opts.target = target
+		opts.junit = report
+		opts.env = []string{"NSGO_FLAGS_MARK=" + mark, "GOMAXPROCS=1"}
+		err = runTests(t.Context(), p, opts)
 		var suite junitSuites
 		data, readErr := os.ReadFile(report)
 		if readErr != nil {
@@ -71,6 +81,10 @@ func TestLater(t *testing.T) { mark(t, "later") }
 		}
 		marks, _ := os.ReadFile(mark)
 		return suite, string(marks), err
+	}
+	run := func(pattern string, args []string) (junitSuites, string, error) {
+		t.Helper()
+		return runWith(testOptions{run: pattern, args: args})
 	}
 
 	r, marks, err := run("TestShort", []string{"-short"})
@@ -96,6 +110,15 @@ func TestLater(t *testing.T) { mark(t, "later") }
 	r, marks, err = run("TestFirstFailure|TestLater", []string{"-failfast"})
 	if err == nil || r.Tests != 1 || r.Failures != 1 || strings.Contains(marks, "later") {
 		t.Fatalf("-failfast: %+v, marks=%q, %v", r, marks, err)
+	}
+	// -failfast before the directory forwards -test.failfast=true into the target test binary too, so in-process -count repetitions and sibling subtests stop at the first failure.
+	r, marks, err = runWith(testOptions{failfast: true, run: "TestFirstFailure|TestLater", args: []string{"-count=3"}})
+	if err == nil || r.Tests != 1 || r.Failures != 1 || marks != "first\n" {
+		t.Fatalf("opts.failfast with -count=3: %+v, marks=%q, %v", r, marks, err)
+	}
+	r, marks, err = runWith(testOptions{failfast: true, run: "TestSubFailFast|TestLater"})
+	if err == nil || r.Tests != 1 || r.Failures != 1 || marks != "sub-a\n" {
+		t.Fatalf("opts.failfast with sibling subtests: %+v, marks=%q, %v", r, marks, err)
 	}
 	r, marks, err = run("TestLater", []string{"-count=0"})
 	if err != nil || r.Tests != 0 || marks != "" {

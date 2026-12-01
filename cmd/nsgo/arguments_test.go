@@ -119,6 +119,9 @@ func TestTestArgumentsKeepGoTestFlags(t *testing.T) {
 		{[]string{"--", "-timeout=20m", "-run", "TestOne"}, nil, []string{"-timeout=20m", "-run", "TestOne"}},
 		{[]string{"app", "-test.bench=.", "-trace", "trace.out"}, []string{"app"}, []string{"-test.bench=.", "-trace", "trace.out"}},
 		{[]string{"-ldflags", "-X a.b=c", "app", "-ldflags", "-X a.b=d"}, []string{"app"}, []string{"-ldflags", "-X a.b=d"}},
+		{[]string{"-target", "web", "app", "--", "-failfast"}, []string{"app"}, []string{"-failfast"}},
+		{[]string{"app", "--", "-failfast"}, []string{"app"}, []string{"-failfast"}},
+		{[]string{"--", "-failfast"}, nil, []string{"-failfast"}},
 	} {
 		fs := flag.NewFlagSet("test", flag.ContinueOnError)
 		fs.SetOutput(io.Discard)
@@ -126,6 +129,7 @@ func TestTestArgumentsKeepGoTestFlags(t *testing.T) {
 		fs.String("run", "", "")
 		fs.Duration("timeout", 0, "")
 		fs.String("bench", "", "")
+		fs.Bool("failfast", false, "")
 		fs.Bool("trace", false, "")
 		fs.String("ldflags", "", "")
 		if err := parseCommand(fs, tc.args, -1); err != nil {
@@ -285,7 +289,7 @@ func TestTestCommandRegistersJSON(t *testing.T) {
 	}
 }
 
-// The test command parses -failfast before the directory as its own flag.
+// The test command parses -failfast before the directory as its own flag, and still accepts -failfast after the directory or -- as a forwarded go test flag.
 func TestTestCommandRegistersFailFast(t *testing.T) {
 	var o testOptions
 	fs := testFlagSet(&o)
@@ -297,5 +301,50 @@ func TestTestCommandRegistersFailFast(t *testing.T) {
 	}
 	if patterns, rest := splitTestArgs(fs.Args()); !slices.Equal(patterns, []string{"app"}) || len(rest) != 0 {
 		t.Fatalf("patterns=%q flags=%q, want app and no forwarded flags", patterns, rest)
+	}
+	for _, tc := range []struct {
+		args     []string
+		target   string
+		patterns []string
+		rest     []string
+	}{
+		{[]string{"-target", "web", "app", "--", "-failfast"}, "web", []string{"app"}, []string{"-failfast"}},
+		{[]string{"app", "--", "-failfast"}, "", []string{"app"}, []string{"-failfast"}},
+		{[]string{"--", "-failfast"}, "", nil, []string{"-failfast"}},
+	} {
+		var o testOptions
+		fs := testFlagSet(&o)
+		if err := parseCommand(fs, tc.args, -1); err != nil {
+			t.Fatalf("%q: %v", tc.args, err)
+		}
+		if o.failfast || o.target != tc.target {
+			t.Fatalf("%q: options=%+v, want failfast=false target=%q", tc.args, o, tc.target)
+		}
+		if patterns, rest := splitTestArgs(fs.Args()); !slices.Equal(patterns, tc.patterns) || !slices.Equal(rest, tc.rest) {
+			t.Fatalf("%q: patterns=%q flags=%q, want %q %q", tc.args, patterns, rest, tc.patterns, tc.rest)
+		}
+	}
+}
+
+func TestWithTargetFailFast(t *testing.T) {
+	base, err := parseTargetTestFlags([]string{"-count=3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := withTargetFailFast(base)
+	if !got.failfast || !slices.Equal(got.args, []string{"-test.count=3", "-test.failfast=true"}) {
+		t.Fatalf("appended failfast = %+v, want failfast=true and -test.failfast=true", got)
+	}
+	if base.failfast || slices.Contains(base.args, "-test.failfast=true") {
+		t.Fatalf("withTargetFailFast mutated input: %+v", base)
+	}
+
+	disabled, err := parseTargetTestFlags([]string{"-count=3", "-failfast=false"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = withTargetFailFast(disabled)
+	if !got.failfast || !slices.Equal(got.args, []string{"-test.count=3", "-test.failfast=true"}) {
+		t.Fatalf("replaced failfast = %+v, want failfast=true and a single -test.failfast=true", got)
 	}
 }

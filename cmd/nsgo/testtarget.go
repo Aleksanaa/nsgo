@@ -54,7 +54,7 @@ func runTargetTests(ctx context.Context, p *project, opts testOptions) error {
 		return err
 	}
 	if opts.failfast {
-		flags.failfast = true
+		flags = withTargetFailFast(flags)
 	}
 	if flags.count <= 0 {
 		plain("no tests run (-count=%d)", flags.count)
@@ -170,6 +170,20 @@ tests:
 		}
 	}
 	return r.finish(opts, nil)
+}
+
+// withTargetFailFast enables fail-fast both between target test invocations and inside the test process itself, so library repetitions and sibling subtests stop at the first failure too.
+func withTargetFailFast(flags targetTestFlags) targetTestFlags {
+	flags.failfast = true
+	flags.args = slices.Clone(flags.args)
+	for i, arg := range flags.args {
+		if strings.HasPrefix(arg, "-test.failfast=") {
+			flags.args[i] = "-test.failfast=true"
+			return flags
+		}
+	}
+	flags.args = append(flags.args, "-test.failfast=true")
+	return flags
 }
 
 // needsTestHost reports whether target runs a test only through the platform's test host, which nsgotest.Main starts: Android's runtime reads its protocol from the test process's standard output, where go test would otherwise write its own lines, and the tool reads the test's output and exit code on Android and an iPhone between the marks the host writes (readMarkedRun).

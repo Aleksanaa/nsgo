@@ -8,7 +8,7 @@
 //	                                                      app nsgo dev -automation runs, started if none does
 //	nsgo build [-target all|T,...] [flags] [dir]         build packages for nsgo.yaml's targets or all platforms
 //	nsgo fetch -target T,...                            list pinned packaging downloads for the targets
-//	nsgo test  [-run R] [-bench R] [-junit F] [-trace] [-target T [-fps]] [packages... | dir | entry] [-- go test flags]
+//	nsgo test  [-run R] [-bench R] [-failfast] [-junit F] [-trace] [-target T [-fps]] [packages... | dir | entry] [-- go test flags]
 //	                                                      run the packages' or app's tests or benchmarks, or an
 //	                                                      entry with the steps of standard input, headless or
 //	                                                      on a platform
@@ -60,7 +60,7 @@
 // module, a TSX entry, or a -target run takes that directory or entry.
 // Flags replace the nsgo.yaml values they name; -h lists them.
 //
-// Put flags before the path or package patterns. Headless, test forwards go test flags after them, -run, -timeout, -bench and -trace there included; a target run accepts only -short, -count, -cpu, -parallel, -failfast and -fullpath there.
+// Put flags before the path or package patterns. Headless, test forwards go test flags after them, -run, -timeout, -bench, -failfast and -trace there included; a target run accepts only -short, -count, -cpu, -parallel, -failfast and -fullpath there.
 package main
 
 import (
@@ -424,7 +424,7 @@ func usage() {
   nsgo mcp   [dev flags] [dir]
   nsgo build [-target all|macos_arm64,windows_x64,linux_x64,ios,web,...] [-output DIR] [-open] [-fps] [-run [-device D]] [dir]
   nsgo fetch -target all|T,...
-  nsgo test  [-run REGEXP] [-bench REGEXP] [-junit FILE] [-trace] [-target macos|windows|linux|web|ios_simulator|tvos_simulator|android [-fps]] [packages... | dir | App.tsx < steps] [-- go test flags]
+  nsgo test  [-run REGEXP] [-bench REGEXP] [-failfast] [-junit FILE] [-trace] [-target macos|windows|linux|web|ios_simulator|tvos_simulator|android [-fps]] [packages... | dir | App.tsx < steps] [-- go test flags]
   nsgo check [-target all|macos_arm64,windows_x64,linux_x64,ios,web,...] [dir]
   nsgo i18n  [-source L] [dir]
   nsgo add    [-dry-run] [-y] [-diff] [-dir D] [-tests=false] name|@registry/name|module[@version][#component] ...

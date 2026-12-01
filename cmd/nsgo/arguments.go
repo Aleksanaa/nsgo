@@ -46,8 +46,8 @@ func testPathError(args []string) error {
 	return nil
 }
 
-// goTestOwnFlags are test's flags that go test defines too. After the directory they are go test's: headless runs forward them, and a target run refuses them in parseTargetTestFlags with its own hint.
-var goTestOwnFlags = map[string]bool{"run": true, "timeout": true, "bench": true, "trace": true, "ldflags": true}
+// goTestOwnFlags are test's flags that go test defines too. After the directory they are go test's: headless runs forward them, and a target run handles or refuses them in parseTargetTestFlags.
+var goTestOwnFlags = map[string]bool{"run": true, "timeout": true, "bench": true, "failfast": true, "trace": true, "ldflags": true}
 
 // misplacedFlags refuses one of the command's own flags written after its path or patterns, unless forwarded names it as an argument the command hands on.
 func misplacedFlags(fs *flag.FlagSet, paths, args []string, forwarded map[string]bool) error {
