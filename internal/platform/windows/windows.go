@@ -2536,7 +2536,7 @@ func (w *window) dragBar(at driver.Point) {
 	w.interruptScroll(d.v) // the bar takes over
 	offset := d.drag.Offset(driver.Point{X: at.X - d.origin.X, Y: at.Y - d.origin.Y})
 	if in := d.v.field; in != nil {
-		in.setScroll(float32(offset.Y))
+		in.setScroll(float32(offset.Y), true)
 		return
 	}
 	w.scrollTo(d.v, offset)

@@ -753,7 +753,7 @@ func reHostTxSetScrollPos(h *richEditHost, fnBar, nPos, fRedraw uintptr) uintptr
 		s := float32(h.scale())
 		old := h.in.scroll
 		h.in.scroll = max(float32(int32(nPos))/s, 0)
-		if h.in.multiline() && h.in.scroll != old && h.in.w != nil && h.in.v != nil {
+		if h.suppressNotify == 0 && h.in.multiline() && h.in.scroll != old && h.in.w != nil && h.in.v != nil {
 			h.in.w.showBar(h.in.v)
 		}
 		if fRedraw != 0 && h.in.w != nil && h.in.v != nil {

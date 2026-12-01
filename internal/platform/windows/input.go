@@ -304,6 +304,10 @@ func (in *textInput) onRichEditSelChange() {
 
 // onRichEditScroll handles RichEdit's EN_VSCROLL / EN_HSCROLL notifications.
 func (in *textInput) onRichEditScroll() {
+	in.afterRichEditScroll(true)
+}
+
+func (in *textInput) afterRichEditScroll(showBar bool) {
 	if in == nil || in.w == nil {
 		return
 	}
@@ -313,10 +317,12 @@ func (in *textInput) onRichEditScroll() {
 			in.scroll = pos
 			in.contentHeight = ch
 		}
-		if in.scroll != old && in.v != nil {
+		if showBar && in.scroll != old && !in.config.HideIndicator && in.v != nil {
 			in.w.showBar(in.v)
 		}
-		in.reportScroll(false)
+		if in.v != nil {
+			in.reportScroll(false)
+		}
 	}
 	in.caretMoved()
 	if in.v != nil {
@@ -576,12 +582,13 @@ func (in *textInput) scrollDelta(dy driver.Points) bool {
 			in.scroll = pos
 		}
 	}
-	return in.setScroll(in.scroll + float32(dy))
+	return in.setScroll(in.scroll+float32(dy), true)
 }
 
 // setScroll moves the editor without acknowledging an app scroll command:
-// wheel and scrollbar drags use the same native offset as ScrollTo.
-func (in *textInput) setScroll(y float32) bool {
+// wheel and scrollbar drags use the same native offset as ScrollTo, while
+// showBar is true only for user-driven scrolls.
+func (in *textInput) setScroll(y float32, showBar bool) bool {
 	if !in.multiline() {
 		return false
 	}
@@ -591,10 +598,18 @@ func (in *textInput) setScroll(y float32) bool {
 			in.contentHeight = ch
 		}
 		to := min(max(y, 0), max(in.contentHeight-in.height, 0))
-		if to == in.scroll || !in.re.setVScroll(to) {
+		if to == in.scroll {
 			return false
 		}
-		in.onRichEditScroll()
+		old := in.scroll
+		in.re.suppressNotify++
+		moved := in.re.setVScroll(to)
+		in.re.suppressNotify--
+		if !moved {
+			return false
+		}
+		in.scroll = old
+		in.afterRichEditScroll(showBar)
 		return true
 	}
 	if in.contentHeight == 0 && in.w != nil {
@@ -608,7 +623,7 @@ func (in *textInput) setScroll(y float32) bool {
 	}
 	in.scroll = to
 	if in.w != nil && in.v != nil {
-		if !in.config.HideIndicator {
+		if showBar && !in.config.HideIndicator {
 			in.w.showBar(in.v)
 		}
 		in.w.redrawView(in.v)
@@ -773,7 +788,7 @@ func (in *textInput) maxScroll() float32 {
 
 // reportScroll reports a multiline field's scroll offset and scrollable size.
 func (in *textInput) reportScroll(force bool) {
-	if !in.multiline() || in.v.deleted || in.w.engine == nil {
+	if !in.multiline() || in.v == nil || in.v.deleted || in.w == nil || in.w.engine == nil {
 		return
 	}
 	maxY := in.maxScroll()
@@ -804,8 +819,10 @@ func (in *textInput) scrollTo(p driver.Point) {
 	}
 	in.scrollApplied++
 	in.setSize(float32(in.config.Content.Size.Width), float32(in.config.Content.Size.Height))
-	in.setScroll(float32(p.Y))
-	in.reportScroll(true)
+	in.setScroll(float32(p.Y), false)
+	if in.lastScrollApplied != in.scrollApplied {
+		in.reportScroll(true)
+	}
 }
 
 // wakeCaret shows the caret for a whole blink: typing and moving never

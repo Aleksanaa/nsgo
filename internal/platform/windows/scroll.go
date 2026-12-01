@@ -223,7 +223,7 @@ func (w *window) releaseBar() {
 // and the pointer leaves it, as macOS's does: IndicatorHold at full, then
 // IndicatorFade to nothing. A held thumb stays until it is let go.
 func (w *window) showBar(v *view) {
-	if v.deleted || v.scroll.HideIndicator {
+	if v == nil || v.deleted || v.scroll.HideIndicator || (v.field != nil && v.field.config.HideIndicator) {
 		return
 	}
 	if _, _, ok := v.bar().Indicator(); !ok {
