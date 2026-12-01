@@ -119,6 +119,70 @@ func TestNativeClipboardItems(t *testing.T) {
 	}
 }
 
+// TestNativeClipboardFiles puts files on a private clipboard as WriteClipboardFiles does and reads them back as ReadClipboardFiles does, with the copy effect Explorer pastes by.
+func TestNativeClipboardFiles(t *testing.T) {
+	const child = "NSGO_TEST_PRIVATE_CLIPBOARD"
+	if os.Getenv(child) != "1" {
+		cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestNativeClipboardFiles$", "-test.v")
+		cmd.Env = append(os.Environ(), child+"=1")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("private clipboard test: %v\n%s", err, out)
+		}
+		if bytes.Contains(out, []byte("--- SKIP:")) {
+			t.Skipf("private clipboard test:\n%s", out)
+		}
+		t.Logf("private clipboard test:\n%s", out)
+		return
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	w := &window{hwnd: privateClipboardWindow(t)}
+	defer destroyWindow.Call(w.hwnd)
+
+	dir := t.TempDir()
+	paths := []string{filepath.Join(dir, "clip probe.txt"), filepath.Join(dir, "ファイル#1.png")}
+	for _, path := range paths {
+		if err := os.WriteFile(path, []byte("clipboard fixture"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.setClipboard("before")
+	if err := w.writeClipboardItems([]driver.ClipboardItem{clipboardFiles(paths)}); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.clipboard(); got != "" {
+		t.Errorf("the clipboard kept its text %q", got)
+	}
+	items, err := w.readClipboardItems()
+	if err != nil || len(items) != 1 {
+		t.Fatalf("read %v items: %v", len(items), err)
+	}
+	var effect []byte
+	for _, rep := range items[0].Representations {
+		if rep.Type == "Preferred DropEffect" {
+			effect = rep.Data
+		}
+	}
+	if len(effect) < 4 || binary.LittleEndian.Uint32(effect) != 1 {
+		t.Errorf("Preferred DropEffect = %v, want DROPEFFECT_COPY", effect)
+	}
+	if ok, _, err := openClipboard.Call(w.hwnd); ok == 0 {
+		t.Fatal(err)
+	}
+	defer closeClipboard.Call()
+	h, _, _ := getClipboardData.Call(cfHDrop)
+	got := hdropFiles(h)
+	if len(got) != len(paths) {
+		t.Fatalf("files = %v, want %v", got, paths)
+	}
+	for i, path := range paths {
+		if got[i] != fileURL(path) {
+			t.Errorf("file %d = %q, want %q", i, got[i], fileURL(path))
+		}
+	}
+}
+
 func privateClipboardWindow(t *testing.T) uintptr {
 	t.Helper()
 	const genericAll = 0x10000000

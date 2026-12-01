@@ -105,3 +105,16 @@ func setClipboardText(pb objc.ID, text string) {
 	pb.Send(sel("clearContents"))
 	pb.Send(sel("setString:forType:"), apple.NSString(text), apple.NSString(pasteboardText))
 }
+
+// writeClipboardFiles replaces the pasteboard's contents with the files at paths as file NSURLs, which Finder pastes as copies.
+func writeClipboardFiles(pb objc.ID, paths []string) error {
+	list := objc.ID(apple.Class("NSMutableArray")).Send(sel("array"))
+	for _, path := range paths {
+		list.Send(sel("addObject:"), objc.ID(apple.Class("NSURL")).Send(sel("fileURLWithPath:"), apple.NSString(path)))
+	}
+	pb.Send(sel("clearContents"))
+	if !objc.Send[bool](pb, sel("writeObjects:"), list) {
+		return errors.New("the pasteboard refused the files")
+	}
+	return nil
+}

@@ -4,6 +4,8 @@ package macos
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"testing"
@@ -70,6 +72,42 @@ func TestNativeClipboardItems(t *testing.T) {
 		got, err := readClipboardItems(pb)
 		if err != nil || !reflect.DeepEqual(saved, got) {
 			t.Errorf("restored clipboard = %#v, %v", got, err)
+		}
+	})
+}
+
+// TestNativeClipboardFiles puts files on a pasteboard as WriteClipboardFiles does and reads them back as ReadClipboardFiles does.
+func TestNativeClipboardFiles(t *testing.T) {
+	dir := t.TempDir()
+	paths := []string{filepath.Join(dir, "clip probe.txt"), filepath.Join(dir, "ファイル#1.png")}
+	for _, path := range paths {
+		if err := os.WriteFile(path, []byte("clipboard fixture"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	onMain(func() {
+		loadAppKit()
+		pb := objc.ID(apple.Class("NSPasteboard")).Send(sel("pasteboardWithUniqueName"))
+		if pb == 0 {
+			t.Error("cannot create a named pasteboard")
+			return
+		}
+		defer pb.Send(sel("releaseGlobally"))
+
+		setClipboardText(pb, "before")
+		if err := writeClipboardFiles(pb, paths); err != nil {
+			t.Error(err)
+			return
+		}
+		var want []string
+		for _, path := range paths {
+			want = append(want, driver.FilePathURL(path))
+		}
+		if got := fileURLs(pb); !slices.Equal(got, want) {
+			t.Errorf("files = %v, want %v", got, want)
+		}
+		if got := availableType(pb, []string{pasteboardText}); got != "" {
+			t.Errorf("the pasteboard kept its text as %q", got)
 		}
 	})
 }

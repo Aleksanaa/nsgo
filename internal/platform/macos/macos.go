@@ -1330,6 +1330,7 @@ func (s *surface) environment() driver.Environment {
 		LaunchedAtLogin:    s.opts.LaunchedAtLogin,
 		FrontmostApp:       frontmostApp(),
 		ClipboardItems:     true,
+		ClipboardFiles:     true,
 		NowPlaying:         true,
 
 		// Any window of the surface's own turns transparent and leaves the Window menu (look.go); a panel's look is its own.
@@ -2344,6 +2345,13 @@ func (s *surface) apply(b *driver.MountBatch) {
 		case driver.ItemSetClipboardItems:
 			items, _ := it.Data.([]driver.ClipboardItem)
 			err := writeClipboardItems(generalPasteboard(), items)
+			if it.Count != 0 {
+				s.engine.Dispatch(driver.Event{Kind: driver.EventClipboard, Count: it.Count, Data: driver.ClipboardResult{Err: err}})
+			}
+			continue
+		case driver.ItemSetClipboardFiles:
+			paths, _ := it.Data.([]string)
+			err := writeClipboardFiles(generalPasteboard(), paths)
 			if it.Count != 0 {
 				s.engine.Dispatch(driver.Event{Kind: driver.EventClipboard, Count: it.Count, Data: driver.ClipboardResult{Err: err}})
 			}

@@ -33,6 +33,16 @@ cx.ReadClipboard(func(text string) { pasted.Set(text) })
 cx.SetClipboard("Hello")
 ```
 
+在 macOS、Windows 和 Linux 上，`WriteClipboardFiles` 像文件管理器的复制那样把文件放到剪贴板上，粘贴到 Finder、资源管理器或 Linux 文件管理器时会复制这些文件，`ReadClipboardFiles` 回答它们的 `file:` URL。它接受绝对路径，以及一个接收写入错误的可选回调；其他平台报告 `CodeUnavailable`。
+
+```go
+cx.WriteClipboardFiles([]string{exported}, func(err error) {
+	if err != nil {
+		status.Set(err.Error())
+	}
+})
+```
+
 在 macOS 和 Windows 上，`ReadClipboardItems` 获取剪贴板中可读取的字节表示快照，总计最多 48 MiB。每一项包含有序的 `ClipboardRepresentation`，其中 `Type` 是原生格式名，`Data` 是原始字节，也包括数据为空的仅存在格式。`ClipboardFormats` 只列出原生格式名，不复制其内容。用 `WriteClipboardItems` 恢复快照，可同时传入回调以接收写入错误。传入空切片会清空剪贴板。比较 `ClipboardChangeCount` 的返回值是否相等，可以检测新的复制操作，即使复制的文本相同。
 
 macOS 保留项目边界和粘贴板类型名。Windows 使用单个项目，并保留基于字节的 Win32 格式（例如 `CF_HDROP`）与注册格式（例如 `Rich Text Format`），写入时合并格式各不相同的项目，并为零长度数据写入一个零字节。GDI 句柄、所有者显示格式和私有数字格式被省略。其他平台的读写回调收到 `CodeUnavailable`，计数回调收到 `-1`。

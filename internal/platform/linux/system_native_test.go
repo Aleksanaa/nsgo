@@ -127,6 +127,24 @@ func TestServicesReachGTK(t *testing.T) {
 		t.Errorf("text = %s", got)
 	}
 
+	// Files written to the clipboard read back as their file: URLs, offered to file managers as text/uri-list and GNOME's copy.
+	file := filepath.Join(t.TempDir(), "clip probe #1.txt")
+	if err := os.WriteFile(file, []byte("clipboard fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := ask(func(say func(string)) {
+		cx.WriteClipboardFiles([]string{file}, func(err error) {
+			cx.ReadClipboardFiles(func(uris []string) { say(fmt.Sprintf("%v %v", err, uris)) })
+		})
+	}); got != fmt.Sprintf("<nil> [%s]", fileURL(file)) {
+		t.Errorf("files = %s", got)
+	}
+	wait("the files' formats", func() bool {
+		formats := gdkClipboardGetFormats(displayClipboard())
+		return gdkContentFormatsContainMimeType(formats, cstr("text/uri-list")) != 0 &&
+			gdkContentFormatsContainMimeType(formats, cstr("x-special/gnome-copied-files")) != 0
+	})
+
 	// A forced appearance has GTK draw dark, and the system's setting
 	// comes back.
 	dark := func() bool {

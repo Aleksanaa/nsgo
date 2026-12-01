@@ -32,6 +32,7 @@ type Env struct {
 	audioSchedule           *Signal[bool]
 	hapticPatterns          *Signal[bool]
 	clipboardItems          *Signal[bool]
+	clipboardFiles          *Signal[bool]
 	nowPlaying              *Signal[bool]
 	camera                  *Signal[bool]
 	scanCode                *Signal[bool]
@@ -130,6 +131,7 @@ func newEnv(cx *Scope, app *Env) *Env {
 		screenColor:       NewSignal(cx, false),
 		speech:            NewSignal(cx, false),
 		clipboardItems:    NewSignal(cx, false),
+		clipboardFiles:    NewSignal(cx, false),
 		audio:             NewSignal(cx, false),
 		audioSchedule:     NewSignal(cx, false),
 		hapticPatterns:    NewSignal(cx, false),
@@ -279,6 +281,7 @@ func (e *Env) set(v Environment) {
 	e.audioSchedule.Set(v.Audio && v.AudioSchedule)
 	e.hapticPatterns.Set(v.HapticPatterns)
 	e.clipboardItems.Set(v.ClipboardItems)
+	e.clipboardFiles.Set(v.ClipboardFiles)
 	e.nowPlaying.Set(v.NowPlaying)
 	e.speak.Set(v.Speak)
 	e.gamepads.Set(v.Gamepads)

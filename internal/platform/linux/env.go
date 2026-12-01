@@ -122,6 +122,7 @@ func (w *window) environment() driver.Environment {
 		ScanCode:          scanCameraAvailable(),
 		Camera:            scanCameraAvailable(),
 		Gamepads:          true,
+		ClipboardFiles:    true,
 		Audio:             loadSound(),
 		DiscoverServices:  true,
 		AudioSchedule:     loadSound(),

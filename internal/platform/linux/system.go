@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -239,6 +240,40 @@ func setClipboardImage(data []byte) {
 	}
 	gdkClipboardSetTexture(clip, texture)
 	gObjectUnref(texture)
+}
+
+// setClipboardFiles puts the files at paths on the clipboard as a GdkFileList, which GTK offers as text/uri-list and through the file transfer portal, together with x-special/gnome-copied-files, the copy GNOME's Files, Nemo, Caja and Thunar paste.
+func setClipboardFiles(paths []string) error {
+	clip := displayClipboard()
+	if clip == 0 || len(paths) == 0 {
+		return errors.New("GDK has no clipboard to put files on")
+	}
+	files := make([]uintptr, len(paths))
+	copied := []byte("copy")
+	for i, path := range paths {
+		files[i] = gFileNewForPath(cstr(path))
+		copied = append(append(copied, '\n'), fileURL(path)...)
+	}
+	var value gValue
+	gValueInit(uintptr(unsafe.Pointer(&value)), gdkFileListGetType())
+	gValueTakeBoxed(uintptr(unsafe.Pointer(&value)), gdkFileListNewFromArray(&files[0], uintptr(len(files))))
+	for _, f := range files {
+		gObjectUnref(f)
+	}
+	list := gdkContentProviderNewForValue(uintptr(unsafe.Pointer(&value)))
+	gValueUnset(uintptr(unsafe.Pointer(&value)))
+	b := gBytesNew(unsafe.Pointer(&copied[0]), uintptr(len(copied)))
+	gnome := gdkContentProviderNewForBytes(cstr("x-special/gnome-copied-files"), b)
+	gBytesUnref(b)
+	// The union takes ownership of each provider; the file list comes first, so this app reads the files back as a GdkFileList.
+	providers := []uintptr{list, gnome}
+	content := gdkContentProviderNewUnion(&providers[0], uintptr(len(providers)))
+	runtime.KeepAlive(providers)
+	defer gObjectUnref(content)
+	if gdkClipboardSetContent(clip, content) == 0 {
+		return errors.New("GDK refused the files for the clipboard")
+	}
+	return nil
 }
 
 // openURL opens u with GtkUriLauncher, through the desktop portal where

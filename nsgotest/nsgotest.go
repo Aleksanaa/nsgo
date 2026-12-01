@@ -845,6 +845,7 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 	}
 	a.env = &env
 	env.ClipboardItems = true
+	env.ClipboardFiles = true
 	a.tree.SetEnvironment(env)
 	if desktop {
 		// The app's own surface runs the app's function, as on a desktop; a root view is one showing it as the main view, as nsgo.Run makes it.
@@ -1264,6 +1265,7 @@ func (a *App) WaitUntil(timeout time.Duration, cond func() bool) {
 // surfaceEnv is the app's environment env as the platform reports it to surface: a window or a panel that is transparent reports it, as on a compositing desktop, and a window SetWindowEnvironment changed reports its own state. A native window handle is each window's own, so the app's is not every window's: one only SetWindowEnvironment gives.
 func (a *App) surfaceEnv(surface *core.Tree, env driver.Environment) driver.Environment {
 	env.ClipboardItems = true
+	env.ClipboardFiles = true
 	env.WindowTransparent = a.clear[surface.ID()]
 	env.NativeWindow = driver.NativeHandle{}
 	for _, change := range a.own[surface.ID()] {
@@ -1305,6 +1307,7 @@ func (a *App) SetEnvironment(env driver.Environment) {
 	}
 	env.AudioPlaybackControls = env.Audio
 	env.ClipboardItems = true
+	env.ClipboardFiles = true
 	if a.cloud != nil {
 		a.cloud.setAvailable(env.CloudStorage)
 	}

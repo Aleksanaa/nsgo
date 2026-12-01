@@ -2,6 +2,10 @@ package core
 
 import (
 	"errors"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -49,6 +53,56 @@ func (cx *Scope) WriteClipboardItems(items []ClipboardItem, done ...func(error))
 	}
 	t.commands = append(t.commands, item)
 	t.changed = true
+}
+
+// WriteClipboardFiles replaces the clipboard with the local files at paths, as copying them in a file manager does: pasting into one copies them, and ReadClipboardFiles answers their file: URLs. Each path must be absolute; the files are not opened. An optional done callback receives the result when the platform finishes. It works on macOS, Windows and Linux, and reports CodeUnavailable elsewhere.
+func (cx *Scope) WriteClipboardFiles(paths []string, done ...func(error)) {
+	var complete func(error)
+	if len(done) > 0 {
+		complete = done[0]
+	}
+	t, err := cx.clipboardFilesTree()
+	if err == nil {
+		err = validateClipboardFiles(paths)
+	}
+	if err != nil {
+		if complete != nil {
+			complete(err)
+		}
+		return
+	}
+	item := driver.MountItem{Kind: driver.ItemSetClipboardFiles, Data: slices.Clone(paths)}
+	if complete != nil {
+		t.request(cx, item, func(ev driver.Event) {
+			result, _ := ev.Data.(driver.ClipboardResult)
+			complete(result.Err)
+		})
+		return
+	}
+	t.commands = append(t.commands, item)
+	t.changed = true
+}
+
+func (cx *Scope) clipboardFilesTree() (*Tree, error) {
+	if err := cx.gate(serviceClipboard, ""); err != nil {
+		return nil, err
+	}
+	if t := cx.tree(); t != nil && cx.Env().clipboardFiles.Get() {
+		return t, nil
+	}
+	return nil, Unavailable("putting files on the clipboard is unavailable on this platform")
+}
+
+func validateClipboardFiles(paths []string) error {
+	if len(paths) == 0 {
+		return errors.New("nsgo: WriteClipboardFiles needs at least one file")
+	}
+	for _, path := range paths {
+		if !filepath.IsAbs(path) || strings.ContainsRune(path, 0) {
+			return fmt.Errorf("nsgo: WriteClipboardFiles needs absolute paths, not %q", path)
+		}
+	}
+	return nil
 }
 
 // ClipboardChangeCount calls done with the platform's clipboard sequence

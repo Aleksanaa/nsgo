@@ -946,6 +946,16 @@ func (c *MemoryClipboard) Take(it *MountItem) (ev Event, answer, taken bool) {
 		if it.Count != 0 {
 			return Event{Kind: EventClipboard, Count: it.Count, Data: ClipboardResult{}}, true, true
 		}
+	case ItemSetClipboardFiles:
+		paths, _ := it.Data.([]string)
+		c.Text, c.Image, c.Items, c.Files = "", nil, nil, nil
+		for _, path := range paths {
+			c.Files = append(c.Files, FilePathURL(path))
+		}
+		c.ChangeCount++
+		if it.Count != 0 {
+			return Event{Kind: EventClipboard, Count: it.Count, Data: ClipboardResult{}}, true, true
+		}
 	case ItemReadClipboard:
 		ev = Event{Kind: EventClipboard, Count: it.Count}
 		switch it.Clipboard {

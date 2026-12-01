@@ -122,6 +122,7 @@ func (w *window) environment() driver.Environment {
 		GPU:                   gpuAvailable(),
 		DiscoverServices:      dnsAvailable(),
 		ClipboardItems:        true,
+		ClipboardFiles:        true,
 
 		// Only a window opened transparent has the composition that shows what is behind it (look.go); a transparent panel's is its own.
 		CanMakeWindowsTransparent: w.canTransparent && !w.embedded && w.kind == driver.SurfaceWindow,

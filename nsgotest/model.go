@@ -926,7 +926,7 @@ func (a *App) apply(b *driver.MountBatch) {
 			}
 		case driver.ItemStickyCells:
 			v.Sticky = stickyCells(it.Sticky)
-		case driver.ItemSetClipboard, driver.ItemSetClipboardImage, driver.ItemSetClipboardItems, driver.ItemReadClipboard:
+		case driver.ItemSetClipboard, driver.ItemSetClipboardImage, driver.ItemSetClipboardItems, driver.ItemSetClipboardFiles, driver.ItemReadClipboard:
 			a.applyClipboard(&it)
 		case driver.ItemOpenURL:
 			a.OpenedURLs = append(a.OpenedURLs, it.Value)

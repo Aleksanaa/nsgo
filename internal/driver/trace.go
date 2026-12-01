@@ -120,7 +120,7 @@ var itemNames = map[ItemKind]string{
 	ItemZoomTo: "zoom-to", ItemImageInfo: "image-info", ItemSelection: "selection",
 	ItemScrollBy: "scroll-by", ItemStickyCells: "sticky-cells", ItemAccessibilityLabel: "label",
 	ItemAccessibilityFocus: "accessibility-focus", ItemScreen: "screen", ItemOverflow: "overflow",
-	ItemBlockNative: "block-native", ItemShader: "shader", ItemSetClipboardImage: "set-clipboard-image",
+	ItemBlockNative: "block-native", ItemShader: "shader", ItemSetClipboardImage: "set-clipboard-image", ItemSetClipboardFiles: "set-clipboard-files",
 	ItemOpenURL: "open-url", ItemPickImages: "pick-images",
 	ItemAppearance: "appearance", ItemPopupMenu: "popup-menu", ItemQuit: "quit", ItemQuitResponse: "quit-response", ItemOverlayPermission: "overlay-permission", ItemBackPreview: "back-preview", ItemHistory: "history",
 	ItemPickFiles: "pick-files", ItemSaveFile: "save-file", ItemDirection: "direction", ItemPickDirectories: "pick-directories", ItemOpenDirectory: "open-directory", ItemReleaseDirectory: "release-directory", ItemPickScreenColor: "pick-screen-color",

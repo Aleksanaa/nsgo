@@ -55,6 +55,7 @@ var gated = map[string]service{
 	"ReadClipboardImage":            serviceClipboard,
 	"HasClipboardImage":             serviceClipboard,
 	"ReadClipboardFiles":            serviceClipboard,
+	"WriteClipboardFiles":           serviceClipboard,
 	"ReadClipboardItems":            serviceClipboard,
 	"WriteClipboardItems":           serviceClipboard,
 	"ClipboardChangeCount":          serviceClipboard,

@@ -433,6 +433,8 @@ const (
 	ItemRenderDrawing
 	// ItemSavePhoto is ItemSaveFile targeting the photo library on Android's pipe.
 	ItemSavePhoto
+	// ItemSetClipboardFiles replaces the clipboard with the local files at Data ([]string, absolute paths), as a file manager's copy does. When Count is nonzero, EventClipboard reports the outcome in a ClipboardResult. Sent only where Environment.ClipboardFiles is set.
+	ItemSetClipboardFiles
 )
 
 // EditAction is an editing action of an input's touch edit menu (ItemEditMenu, EventEditAction).

@@ -103,6 +103,51 @@ func TestClipboardReads(t *testing.T) {
 	}
 }
 
+func TestWriteClipboardFiles(t *testing.T) {
+	var cx *Scope
+	h := newHost(t, Size{Width: 100, Height: 100}, func(c *Scope) Node { cx = c; return View{} })
+	h.commit()
+	paths := []string{filepath.Join(t.TempDir(), "a b.txt"), filepath.Join(t.TempDir(), "c.png")}
+
+	var err error
+	cx.WriteClipboardFiles(paths, func(e error) { err = e })
+	if ErrorCode(err) != CodeUnavailable || command(h.commit(), driver.ItemSetClipboardFiles) != nil {
+		t.Fatalf("a platform without clipboard files = %v", err)
+	}
+
+	h.tree.SetEnvironment(Environment{ClipboardFiles: true})
+	for _, bad := range [][]string{nil, {"relative.txt"}, {paths[0], "x\x00y"}} {
+		err = nil
+		cx.WriteClipboardFiles(bad, func(e error) { err = e })
+		if err == nil || ErrorCode(err) == CodeUnavailable {
+			t.Errorf("WriteClipboardFiles(%q) = %v, want an argument error", bad, err)
+		}
+	}
+	if it := command(h.commit(), driver.ItemSetClipboardFiles); it != nil {
+		t.Fatalf("rejected paths reached the platform: %+v", it)
+	}
+
+	given := slices.Clone(paths)
+	cx.WriteClipboardFiles(given)
+	given[0] = "changed"
+	it := command(h.commit(), driver.ItemSetClipboardFiles)
+	if it == nil || it.Count != 0 || !slices.Equal(it.Data.([]string), paths) {
+		t.Fatalf("write = %+v, want the paths as given", it)
+	}
+
+	called := false
+	cx.WriteClipboardFiles(paths, func(e error) { called, err = true, e })
+	it = command(h.commit(), driver.ItemSetClipboardFiles)
+	if it == nil || it.Count == 0 || called {
+		t.Fatalf("a write with done = %+v, called %v", it, called)
+	}
+	refused := errors.New("refused")
+	h.tree.Dispatch(driver.Event{Kind: driver.EventClipboard, Count: it.Count, Data: driver.ClipboardResult{Err: refused}})
+	if !called || !errors.Is(err, refused) {
+		t.Fatalf("done = %v %v, want the platform's error", called, err)
+	}
+}
+
 func TestCheckURL(t *testing.T) {
 	for _, u := range []string{"https://example.com/a?b=c#d", "http://localhost:8080", "mailto:ada@example.com?subject=Hi%20there",
 		"tel:+1-555-0100", "sms:+15550100", "maps://?q=Paris", "lb://router/stock/700.HK"} {

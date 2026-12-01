@@ -72,6 +72,8 @@ type Environment struct {
 	HapticPatterns bool
 	// ClipboardItems says the clipboard supports native representations and a change count.
 	ClipboardItems bool
+	// ClipboardFiles says ItemSetClipboardFiles puts files on the clipboard here.
+	ClipboardFiles bool
 	// NowPlaying reports ItemNowPlaying support on this platform.
 	NowPlaying bool
 	// Camera says ItemTakePhoto shows a camera here.

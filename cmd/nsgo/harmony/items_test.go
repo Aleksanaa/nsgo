@@ -53,8 +53,8 @@ var unsupportedItems = map[string]string{
 	// The core answers these before the platform sees them: it resolves a
 	// path with os.Stat, which js/wasm does not implement, answers the
 	// install family itself off Android, and sends no audio or clipboard
-	// representation writes where the environment says none.
-	"answered by the core": `ItemAudio ItemRevealFile ItemTrashFile ItemSetClipboardItems ItemNowPlaying`,
+	// representation or file writes where the environment says none.
+	"answered by the core": `ItemAudio ItemRevealFile ItemTrashFile ItemSetClipboardItems ItemSetClipboardFiles ItemNowPlaying`,
 }
 
 // unsupportedEvents are the events no HarmonyOS code reads or dispatches.

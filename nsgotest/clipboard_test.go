@@ -2,12 +2,15 @@ package nsgotest
 
 import (
 	"encoding/binary"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
 	"unicode/utf16"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 func TestClipboardReadsRestoredWindowsText(t *testing.T) {
@@ -29,6 +32,43 @@ func TestClipboardReadsRestoredWindowsText(t *testing.T) {
 		return core.Text{ContentFunc: got.Get}
 	})
 	app.Find("text:" + text)
+}
+
+func TestClipboardFilesRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "clip probe #1.txt")
+	if err := os.WriteFile(path, []byte("clipboard fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	app := Start(t, func(cx *core.Scope) core.Node {
+		got := core.NewSignal(cx, "")
+		cx.WriteClipboardFiles([]string{path}, func(err error) {
+			if err != nil {
+				t.Error(err)
+			}
+			cx.ReadClipboardFiles(func(uris []string) {
+				if len(uris) != 1 {
+					t.Errorf("read files %v", uris)
+					return
+				}
+				f, err := core.FileFromURL(uris[0])
+				if err != nil {
+					t.Error(err)
+				}
+				if f.Path != path {
+					t.Errorf("read back %q, want %q", f.Path, path)
+				}
+				got.Set("read back")
+			})
+		})
+		return core.Text{ContentFunc: got.Get}
+	})
+	app.Find("text:read back")
+	if want := []string{driver.FilePathURL(path)}; !reflect.DeepEqual(app.ClipboardFiles, want) {
+		t.Errorf("ClipboardFiles = %v, want %v", app.ClipboardFiles, want)
+	}
+	if app.Clipboard != "" || app.ClipboardChangeCount != 1 {
+		t.Errorf("text %q, change count %d after writing files", app.Clipboard, app.ClipboardChangeCount)
+	}
 }
 
 func TestClipboardSaveOverwriteRestore(t *testing.T) {

@@ -141,6 +141,7 @@ var itemKindNames = map[ItemKind]string{
 	ItemReleaseDirectory:        "ItemReleaseDirectory",
 	ItemRenderDrawing:           "ItemRenderDrawing",
 	ItemSavePhoto:               "ItemSavePhoto",
+	ItemSetClipboardFiles:       "ItemSetClipboardFiles",
 }
 
 // String returns the kind's name, as a log or an event prints it.

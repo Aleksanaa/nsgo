@@ -1237,6 +1237,13 @@ func (w *window) apply(b *driver.MountBatch) {
 				setClipboardImage(data)
 			}
 			continue
+		case driver.ItemSetClipboardFiles:
+			paths, _ := it.Data.([]string)
+			err := setClipboardFiles(paths)
+			if it.Count != 0 {
+				w.engine.Dispatch(driver.Event{Kind: driver.EventClipboard, Count: it.Count, Data: driver.ClipboardResult{Err: err}})
+			}
+			continue
 		case driver.ItemOpenURL:
 			w.openURL(it.Value, it.Count)
 			continue

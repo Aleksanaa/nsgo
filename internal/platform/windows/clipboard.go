@@ -279,3 +279,24 @@ func encodeWindowsClipboardText(s string) []byte {
 	}
 	return out
 }
+
+// clipboardFiles is the clipboard item Explorer writes when it copies the files at paths: CF_HDROP, a DROPFILES header followed by the wide, double-NUL-terminated paths, and Preferred DropEffect set to DROPEFFECT_COPY, so a paste copies them rather than moving them.
+func clipboardFiles(paths []string) driver.ClipboardItem {
+	const dropFilesSize = 20 // DROPFILES: pFiles, pt, fNC, fWide
+	drop := make([]byte, dropFilesSize, dropFilesSize+64*len(paths))
+	binary.LittleEndian.PutUint32(drop, dropFilesSize)
+	binary.LittleEndian.PutUint32(drop[16:], 1)
+	for _, path := range paths {
+		for _, unit := range utf16.Encode([]rune(path)) {
+			drop = binary.LittleEndian.AppendUint16(drop, unit)
+		}
+		drop = binary.LittleEndian.AppendUint16(drop, 0)
+	}
+	drop = binary.LittleEndian.AppendUint16(drop, 0)
+	const dropEffectCopy = 1
+	effect := binary.LittleEndian.AppendUint32(nil, dropEffectCopy)
+	return driver.ClipboardItem{Representations: []driver.ClipboardRepresentation{
+		{Type: "CF_HDROP", Data: drop},
+		{Type: "Preferred DropEffect", Data: effect},
+	}}
+}
