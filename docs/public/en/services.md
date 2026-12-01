@@ -161,6 +161,20 @@ Use `audio.NewOutput(cx, audio.OutputConfig{SampleRate: 48000, Channels: 2, Rend
 
 `Render` returns the number of frames it filled. It runs on the audio thread and must avoid blocking, allocation and graph access. A short fill plays silence for the remainder and increments `Underruns`. `Position` returns the monotonic frame count and the host time at that frame. Use `Flush` to discard pending frames and `Latency` to read the buffer latency. Route changes and interruptions pause output and call `OnInterrupt` on the engine. The app can resume it with `Start`.
 
+## Choosing a microphone
+
+`microphone.Devices()` lists the inputs the app can record from, such as the built-in microphone, a headset or a USB interface, each with an `ID`, a `Name` and whether it is the system's `Default`. Put an `ID` in `microphone.RecordOptions.Device`, or pass it to `microphone.CaptureFrom(id, rate, samples)`, to record from that input while the system's default stays as it is; an empty ID records from the default. An ID no input has, such as a headset's that was unplugged, fails with `microphone.ErrNoDevice`.
+
+```go
+stop := microphone.WatchDevices(func() {
+	inputs := microphone.Devices()
+	cx.Post(func() { setInputs(inputs) })
+})
+defer stop()
+```
+
+`WatchDevices` calls its function on a goroutine of the package's whenever an input connects or disconnects or the default changes. Listing needs no permission; recording still asks for the microphone. macOS lists its inputs; other targets list none yet and record from the default alone. In a headless test, `nsgotest.Microphone.Devices` sets what the app lists, `SetDevices` changes it, and each `Recorded` names the device it came from.
+
 ## Storage
 
 `cx.Storage()` is the app's string key-value store. The first use loads the entries; subsequent reads are served from memory, and reads in a computation subscribe it to changes. `Storage.Err()` reports a failed load (for example, in a sandboxed iframe); that store will refuse all mutations. `SetItem` returns `*core.StorageFullError` above the app's quota (`core.StorageQuota`, 5 MiB by default), or an error if the browser refuses the write. A failed set keeps the previous value.

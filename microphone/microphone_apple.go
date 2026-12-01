@@ -155,20 +155,20 @@ func authorizeSystem() error {
 	return nil
 }
 
-// Capture records 16-bit mono at rate hertz, passing samples to the
-// callback, on a thread of the system's, until the Stream stops or the
-// system takes the microphone away, which Ended tells. It may wait for the user to answer the permission prompt, so call it off
-// the UI.
-func Capture(rate int, samples func([]int16)) (*Stream, error) {
+// CaptureFrom records 16-bit mono at rate hertz from device, one of Devices' IDs, or the system's default input for "", passing samples to the callback, on a thread of the system's, until the Stream stops or the system takes the microphone away, which Ended tells. A device Devices does not list answers ErrNoDevice, as every one does on iOS, which lists none. It may wait for the user to answer the permission prompt, so call it off the UI.
+func CaptureFrom(device string, rate int, samples func([]int16)) (*Stream, error) {
 	if rate <= 0 {
 		return nil, errors.New("microphone: sample rate must be positive")
+	}
+	if device != "" && !hasDevice(device) {
+		return nil, ErrNoDevice
 	}
 	if err := authorizeSystem(); err != nil {
 		return nil, err
 	}
 	ended := make(chan struct{})
 	end := sync.OnceFunc(func() { close(ended) })
-	stopQueue, _, err := openAudioQueue(rate, 1, bufferSeconds, bufferCount, samples, func(silenced bool) {
+	stopQueue, _, err := openAudioQueue(device, rate, 1, bufferSeconds, bufferCount, samples, func(silenced bool) {
 		if silenced {
 			end()
 		}
@@ -186,7 +186,8 @@ func Capture(rate int, samples func([]int16)) (*Stream, error) {
 	return &Stream{stop, ended}, nil
 }
 
-func openAudioQueue(rate, channels int, bufSec float64, bufCount int, samples func([]int16), onInterrupt func(bool)) (stop func(), resume func(), err error) {
+// openAudioQueue opens an input queue on device, a Core Audio UID, or the default input for "".
+func openAudioQueue(device string, rate, channels int, bufSec float64, bufCount int, samples func([]int16), onInterrupt func(bool)) (stop func(), resume func(), err error) {
 	frameBytes := uint32(channels * 2)
 	format := streamDescription{
 		sampleRate:       float64(rate),
@@ -221,6 +222,12 @@ func openAudioQueue(rate, channels int, bufSec float64, bufCount int, samples fu
 			leave()
 		})
 	}
+	if device != "" {
+		if err := useDevice(queue, device); err != nil {
+			stop()
+			return nil, nil, err
+		}
+	}
 	frames := max(256, int(float64(rate)*bufSec))
 	size := uint32(frames) * frameBytes
 	for range bufCount {
@@ -243,7 +250,10 @@ func openAudioQueue(rate, channels int, bufSec float64, bufCount int, samples fu
 	return stop, resume, nil
 }
 
-func openWAVCapture(rate, channels int, onSamples func([]int16), onInterrupt func(bool), _ func(error)) (*captureSession, error) {
+func openWAVCapture(device string, rate, channels int, onSamples func([]int16), onInterrupt func(bool), _ func(error)) (*captureSession, error) {
+	if device != "" && !hasDevice(device) {
+		return nil, ErrNoDevice
+	}
 	channelList := []int{1}
 	if channels == 2 {
 		channelList = []int{2, 1}
@@ -255,7 +265,7 @@ func openWAVCapture(rate, channels int, onSamples func([]int16), onInterrupt fun
 	var lastErr error
 	for _, ch := range channelList {
 		for _, r := range rateList {
-			stop, resume, err := openAudioQueue(r, ch, 0.02, 4, onSamples, onInterrupt)
+			stop, resume, err := openAudioQueue(device, r, ch, 0.02, 4, onSamples, onInterrupt)
 			if err == nil {
 				return &captureSession{rate: r, channels: ch, stop: stop, resume: resume}, nil
 			}

@@ -3,6 +3,7 @@
 package microphone
 
 import (
+	"errors"
 	"syscall"
 	"testing"
 	"unsafe"
@@ -27,5 +28,9 @@ func TestLinuxAudioLayoutsAndHelpers(t *testing.T) {
 	}
 	if _, err := Capture(0, func([]int16) {}); err == nil {
 		t.Error("Capture(0) succeeded, want error")
+	}
+	// No devices are listed here yet, so naming one fails before the system is asked.
+	if _, err := CaptureFrom("headset", 16000, func([]int16) {}); !errors.Is(err, ErrNoDevice) {
+		t.Errorf("CaptureFrom(headset) = %v, want ErrNoDevice", err)
 	}
 }

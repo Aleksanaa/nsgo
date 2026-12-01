@@ -16,5 +16,5 @@ func Authorize() error {
 	return recorderAuthorize()
 }
 
-// Capture reports ErrUnsupported. Android records only to a file, with RecordWAV, rather than streaming PCM through the runtime's pipe.
-func Capture(int, func([]int16)) (*Stream, error) { return nil, ErrUnsupported }
+// CaptureFrom reports ErrUnsupported. Android records only to a file, with RecordWAV, rather than streaming PCM through the runtime's pipe.
+func CaptureFrom(string, int, func([]int16)) (*Stream, error) { return nil, ErrUnsupported }

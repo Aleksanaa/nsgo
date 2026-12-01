@@ -222,12 +222,13 @@ func regStringValue(root syscall.Handle, path, name string) string {
 	return syscall.UTF16ToString(buf)
 }
 
-// Capture records 16-bit mono PCM at rate hertz from the default Windows
-// capture endpoint via WASAPI shared mode, passing samples to the callback
-// until the Stream stops or the device disconnects.
-func Capture(rate int, samples func([]int16)) (*Stream, error) {
+// CaptureFrom records 16-bit mono PCM at rate hertz from the default Windows capture endpoint via WASAPI shared mode, passing samples to the callback until the Stream stops or the device disconnects. Windows lists no devices yet, so a device other than "" answers ErrNoDevice.
+func CaptureFrom(device string, rate int, samples func([]int16)) (*Stream, error) {
 	if rate <= 0 {
 		return nil, errors.New("microphone: sample rate must be positive")
+	}
+	if device != "" && !hasDevice(device) {
+		return nil, ErrNoDevice
 	}
 	if err := authorizeSystem(); err != nil {
 		return nil, err
@@ -248,7 +249,10 @@ func Capture(rate int, samples func([]int16)) (*Stream, error) {
 	return &Stream{stop: stop, ended: ended}, nil
 }
 
-func openWAVCapture(rate, channels int, onSamples func([]int16), onInterrupt func(bool), onError func(error)) (*captureSession, error) {
+func openWAVCapture(device string, rate, channels int, onSamples func([]int16), onInterrupt func(bool), onError func(error)) (*captureSession, error) {
+	if device != "" && !hasDevice(device) {
+		return nil, ErrNoDevice
+	}
 	return openWASAPICapture(rate, channels, false, onSamples, onInterrupt, onError)
 }
 

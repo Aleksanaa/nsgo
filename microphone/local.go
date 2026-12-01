@@ -38,7 +38,7 @@ type captureSession struct {
 
 type localRecorderHooks struct {
 	authorize func() error
-	open      func(rate, channels int, onSamples func([]int16), onInterrupt func(bool), onError func(error)) (*captureSession, error)
+	open      func(device string, rate, channels int, onSamples func([]int16), onInterrupt func(bool), onError func(error)) (*captureSession, error)
 	freeSpace func(dir string) int64
 	maxData   uint64
 	reserve   int64
@@ -226,7 +226,7 @@ func startLocalWAV(name string, o RecordOptions) (*Recording, error) {
 		go lr.finish(err)
 	}
 
-	sess, err := hooks.open(o.Rate, max(o.Channels, 1), onSamples, onInterrupt, onError)
+	sess, err := hooks.open(o.Device, o.Rate, max(o.Channels, 1), onSamples, onInterrupt, onError)
 	if err != nil {
 		f.Close()
 		os.Remove(part)

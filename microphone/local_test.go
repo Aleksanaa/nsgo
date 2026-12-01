@@ -22,6 +22,7 @@ type fakeLocalCapture struct {
 	rate        int
 	channels    int
 	openErr     error
+	device      string
 	onSamples   func([]int16)
 	onInterrupt func(bool)
 	onError     func(error)
@@ -78,8 +79,8 @@ func withLocalRecorder(t *testing.T, h localRecorderHooks) string {
 	return dir
 }
 
-func fakeOpener(fc *fakeLocalCapture) func(int, int, func([]int16), func(bool), func(error)) (*captureSession, error) {
-	return func(rate, channels int, onSamples func([]int16), onInterrupt func(bool), onError func(error)) (*captureSession, error) {
+func fakeOpener(fc *fakeLocalCapture) func(string, int, int, func([]int16), func(bool), func(error)) (*captureSession, error) {
+	return func(device string, rate, channels int, onSamples func([]int16), onInterrupt func(bool), onError func(error)) (*captureSession, error) {
 		if fc.openErr != nil {
 			return nil, fc.openErr
 		}
@@ -96,6 +97,7 @@ func fakeOpener(fc *fakeLocalCapture) func(int, int, func([]int16), func(bool), 
 		}
 		fc.stopped.Store(false)
 		fc.mu.Lock()
+		fc.device = device
 		fc.onSamples = onSamples
 		fc.onInterrupt = onInterrupt
 		fc.onError = onError
@@ -106,6 +108,25 @@ func fakeOpener(fc *fakeLocalCapture) func(int, int, func([]int16), func(bool), 
 			stop:     func() { fc.stopped.Store(true) },
 			resume:   func() { fc.resumed.Add(1) },
 		}, nil
+	}
+}
+
+// TestLocalRecordWAVOpensTheChosenDevice checks that RecordOptions.Device reaches the platform's capture, empty for the default.
+func TestLocalRecordWAVOpensTheChosenDevice(t *testing.T) {
+	fc := &fakeLocalCapture{}
+	withLocalRecorder(t, localRecorderHooks{open: fakeOpener(fc)})
+	for _, device := range []string{"headset-uid", ""} {
+		r, err := RecordWAV("take-"+device+".wav", RecordOptions{Device: device})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Stop()
+		fc.mu.Lock()
+		got := fc.device
+		fc.mu.Unlock()
+		if got != device {
+			t.Errorf("opened device %q, want %q", got, device)
+		}
 	}
 }
 

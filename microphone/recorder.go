@@ -19,6 +19,7 @@ type command struct {
 	Op       string `json:"op"` // start, stop, authorize or taken
 	ID       uint64 `json:"id"`
 	Name     string `json:"name,omitempty"`
+	Device   string `json:"device,omitempty"` // the ID of the input a start records from, empty for the default
 	Rate     int    `json:"rate,omitempty"`
 	Channels int    `json:"channels,omitempty"`
 	// Level is the level interval in milliseconds, 0 for no levels.
@@ -26,6 +27,13 @@ type command struct {
 	Pause bool  `json:"pause,omitempty"`
 	// Path is the file of the earlier recording a taken command says Earlier returned, whose record the recorder then lets go of.
 	Path string `json:"path,omitempty"`
+}
+
+// reportDevice is a Device as the recorder reports it.
+type reportDevice struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Default bool   `json:"default"`
 }
 
 // report is what the recorder reports: its state, as it connects and as it changes; a recording's start, levels, interruption and end, and the frames it wrote about once a second when it reports no levels; an earlier run's recording; and the answer to an authorize.
@@ -41,6 +49,8 @@ type report struct {
 	Peak      float32 `json:"peak"`
 	RMS       float32 `json:"rms"`
 	Silenced  bool    `json:"silenced"`
+	// Devices are the inputs a state lists, none where the recorder cannot choose one, as on Android.
+	Devices []reportDevice `json:"devices"`
 	// Error is why a recording ended or a start or authorize failed, a code below; empty for none.
 	Error  string `json:"error"`
 	Detail string `json:"detail"`
@@ -52,6 +62,7 @@ var recorder struct {
 	nextID     uint64
 	supported  bool
 	allowed    bool
+	devices    []Device
 	recordings map[uint64]*Recording
 	asks       map[uint64]chan error
 	earlier    []*Recording
@@ -90,6 +101,14 @@ func hear(data []byte) {
 	switch m.Type {
 	case "state":
 		recorder.supported, recorder.allowed = m.Supported, m.Allowed
+		var devices []Device
+		for _, d := range m.Devices {
+			devices = append(devices, Device{ID: d.ID, Name: d.Name, Default: d.Default})
+		}
+		if !slices.Equal(recorder.devices, devices) {
+			recorder.devices = devices
+			devicesChanged()
+		}
 	case "authorized":
 		if ask, ok := recorder.asks[m.ID]; ok {
 			delete(recorder.asks, m.ID)
@@ -174,6 +193,8 @@ func reportError(m report) error {
 		err = ErrAbandoned
 	case "partial":
 		err = ErrPartial
+	case "nodevice":
+		err = ErrNoDevice
 	case "exists":
 		return &fs.PathError{Op: "record", Path: m.Path, Err: fs.ErrExist}
 	default:
@@ -194,6 +215,13 @@ func recorderAllowed() bool {
 	recorder.mu.Lock()
 	defer recorder.mu.Unlock()
 	return recorder.allowed
+}
+
+func recorderDevices() []Device {
+	listen()
+	recorder.mu.Lock()
+	defer recorder.mu.Unlock()
+	return slices.Clone(recorder.devices)
 }
 
 func recorderSupported() bool {

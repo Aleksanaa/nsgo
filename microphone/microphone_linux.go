@@ -129,12 +129,13 @@ func authorizeSystem() error {
 	return fmt.Errorf("%w: neither libpulse-simple.so.0 nor libasound.so.2 is available", ErrUnavailable)
 }
 
-// Capture records 16-bit mono PCM at rate hertz via PulseAudio (or PipeWire's
-// PulseAudio compatibility layer) with an ALSA fallback, passing samples to
-// the callback until the Stream stops or the input stream ends.
-func Capture(rate int, samples func([]int16)) (*Stream, error) {
+// CaptureFrom records 16-bit mono PCM at rate hertz from the default input via PulseAudio (or PipeWire's PulseAudio compatibility layer) with an ALSA fallback, passing samples to the callback until the Stream stops or the input stream ends. Linux lists no devices yet, so a device other than "" answers ErrNoDevice.
+func CaptureFrom(device string, rate int, samples func([]int16)) (*Stream, error) {
 	if rate <= 0 {
 		return nil, errors.New("microphone: sample rate must be positive")
+	}
+	if device != "" && !hasDevice(device) {
+		return nil, ErrNoDevice
 	}
 	if err := authorizeSystem(); err != nil {
 		return nil, err
@@ -155,7 +156,10 @@ func Capture(rate int, samples func([]int16)) (*Stream, error) {
 	return &Stream{stop: stop, ended: ended}, nil
 }
 
-func openWAVCapture(rate, channels int, onSamples func([]int16), onInterrupt func(bool), onError func(error)) (*captureSession, error) {
+func openWAVCapture(device string, rate, channels int, onSamples func([]int16), onInterrupt func(bool), onError func(error)) (*captureSession, error) {
+	if device != "" && !hasDevice(device) {
+		return nil, ErrNoDevice
+	}
 	return openLinuxCapture(rate, channels, true, onSamples, onInterrupt, onError)
 }
 

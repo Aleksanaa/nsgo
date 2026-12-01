@@ -136,6 +136,20 @@ cx.PickImages(core.PickOptions{Limit: 1, MaxDimension: 2048}, func(files []core.
 
 `Render` 返回填入的音频帧数。它在音频线程上运行，须避免阻塞、分配内存或访问响应式图。填入的帧数不足时，剩余部分播放静音并增加一次 `Underruns`。`Position` 返回单调递增的帧数及该帧对应的主机时间。`Flush` 丢弃待播放的帧，`Latency` 返回缓冲延迟。音频输出线路变化或会话被中断时，输出暂停并在引擎中调用 `OnInterrupt`。应用可调用 `Start` 恢复。
 
+## 选择麦克风
+
+`microphone.Devices()` 列出应用可以录音的输入设备，例如内置麦克风、耳机或 USB 音频接口，每个设备有 `ID`、`Name`，以及它是否为系统的 `Default`。把 `ID` 填进 `microphone.RecordOptions.Device`，或传给 `microphone.CaptureFrom(id, rate, samples)`，即可从该设备录音，系统默认输入保持不变；空 ID 从默认输入录音。没有设备对应的 ID（例如已拔下的耳机）返回 `microphone.ErrNoDevice`。
+
+```go
+stop := microphone.WatchDevices(func() {
+	inputs := microphone.Devices()
+	cx.Post(func() { setInputs(inputs) })
+})
+defer stop()
+```
+
+每当有输入设备接入或断开、或默认输入改变时，`WatchDevices` 会在该包自己的 goroutine 上调用传入的函数。列出设备不需要权限；录音仍会请求麦克风权限。macOS 会列出输入设备；其他目标暂时不列出任何设备，只从默认输入录音。在无界面测试中，`nsgotest.Microphone.Devices` 设定应用看到的设备，`SetDevices` 修改它，每个 `Recorded` 记录它来自哪个设备。
+
 ## 存储
 
 `cx.Storage()` 是应用的字符串键值存储。首次使用时加载条目，之后从内存读取；在计算中读取也会订阅变化。`Storage.Err()` 会报告加载失败（例如沙盒 iframe 禁用了存储），此时该存储拒绝所有修改。超出应用配额（默认为 `core.StorageQuota`，即 5 MiB）时，`SetItem` 返回 `*core.StorageFullError`；如果浏览器拒绝写入，也会返回错误。设置失败时保留原值。

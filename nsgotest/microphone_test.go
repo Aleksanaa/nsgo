@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -110,5 +111,55 @@ func TestMicrophoneInputIsOneAtATime(t *testing.T) {
 	msg := fails(t, func(tb testing.TB) { Start(tb, root, MicrophoneInput(&Microphone{})) })
 	if !strings.Contains(msg, "cannot run in parallel") {
 		t.Errorf("a second fake: %q", msg)
+	}
+}
+
+// TestMicrophoneInputDevices checks that the app lists the fake's inputs, records from the one it names or the default, refuses an ID none has, and hears the inputs change.
+func TestMicrophoneInputDevices(t *testing.T) {
+	builtIn := MicrophoneDevice{ID: "built-in", Name: "Built-in Microphone", Default: true}
+	headset := MicrophoneDevice{ID: "headset", Name: "Headset"}
+	m := &Microphone{Devices: []MicrophoneDevice{builtIn, headset}}
+	Start(t, func(cx *core.Scope) core.Node { return core.View{} }, MicrophoneInput(m))
+	want := []microphone.Device{{ID: "built-in", Name: "Built-in Microphone", Default: true}, {ID: "headset", Name: "Headset"}}
+	if got := microphone.Devices(); !slices.Equal(got, want) {
+		t.Fatalf("Devices = %+v, want %+v", got, want)
+	}
+	for _, name := range []string{"headset", ""} {
+		r, err := microphone.RecordWAV("from-"+name+".wav", microphone.RecordOptions{Device: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Stop()
+	}
+	if got := m.Recordings(); len(got) != 2 || got[0].Device != "headset" || got[1].Device != "built-in" {
+		t.Errorf("Recordings = %+v, want one from the headset, then one from the default", got)
+	}
+	if _, err := microphone.RecordWAV("gone.wav", microphone.RecordOptions{Device: "usb"}); !errors.Is(err, microphone.ErrNoDevice) {
+		t.Errorf("recording from an unknown device: %v, want ErrNoDevice", err)
+	}
+
+	changed := make(chan struct{}, 1)
+	stop := microphone.WatchDevices(func() {
+		select {
+		case changed <- struct{}{}:
+		default:
+		}
+	})
+	defer stop()
+	headset.Default, builtIn.Default = true, false
+	m.SetDevices([]MicrophoneDevice{builtIn, headset})
+	select {
+	case <-changed:
+	case <-time.After(10 * time.Second):
+		t.Fatal("WatchDevices did not hear the default change")
+	}
+	if got := microphone.Devices(); len(got) != 2 || got[0].Default || !got[1].Default {
+		t.Errorf("Devices after the change = %+v, want the headset as the default", got)
+	}
+	m.SetDevices([]MicrophoneDevice{builtIn, headset})
+	select {
+	case <-changed:
+		t.Error("WatchDevices heard a change when nothing changed")
+	case <-time.After(50 * time.Millisecond):
 	}
 }

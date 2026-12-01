@@ -91,3 +91,6 @@ func checkUsageDescription() error {
 	}
 	return nil
 }
+
+// useDevice answers ErrNoDevice, as iOS lists no inputs to choose.
+func useDevice(uintptr, string) error { return ErrNoDevice }

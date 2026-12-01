@@ -1,4 +1,4 @@
-// Package microphone records the system's default input and builds on every target, reporting where it cannot record. Capture streams 16-bit mono PCM on macOS, iOS, Windows and Linux, which it reaches directly, as base/terminal does. RecordWAV writes 16-bit PCM WAV files on macOS, iOS, Windows, Linux and Android; on Android the runtime's foreground service records, which the package reaches through a channel of internal/driver outside any view, as a recording belongs to the process.
+// Package microphone records the system's default input, or on macOS one the app picks from Devices, and builds on every target, reporting where it cannot record. Capture streams 16-bit mono PCM on macOS, iOS, Windows and Linux, which it reaches directly, as base/terminal does. RecordWAV writes 16-bit PCM WAV files on macOS, iOS, Windows, Linux and Android; on Android the runtime's foreground service records, which the package reaches through a channel of internal/driver outside any view, as a recording belongs to the process.
 //
 // Apps check and ask for the microphone with core.Scope.PermissionStatus and core.Scope.RequestPermission of core.PermissionMicrophone; Allowed and Authorize share their implementation for code that records without an engine.
 package microphone
@@ -6,6 +6,7 @@ package microphone
 import (
 	"errors"
 	"io/fs"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -32,6 +33,8 @@ var (
 	ErrNoSpace = errors.New("microphone: no space left for the recording")
 	// ErrAbandoned is an earlier recording whose Go process ended while it ran: the runtime finished its file.
 	ErrAbandoned = errors.New("microphone: the process that recorded ended")
+	// ErrNoDevice says no input Devices lists has the ID asked for, as the device was disconnected or the target lists none.
+	ErrNoDevice = errors.New("microphone: no input device with that ID")
 	// ErrPartial is an earlier recording whose app was killed while it ran: the next RecordWAV repaired its file, which holds what was written until then.
 	ErrPartial = errors.New("microphone: the recording was cut off when the app was killed")
 )
@@ -53,6 +56,8 @@ func (s *Stream) Ended() <-chan struct{} { return s.ended }
 
 // RecordOptions configures RecordWAV.
 type RecordOptions struct {
+	// Device is the ID of the input to record from, one of Devices'; empty records from the system's default input. Choosing one leaves the system's default alone, and an ID Devices does not list fails with ErrNoDevice.
+	Device string
 	// Rate is the sample rate asked for, in hertz; 0 takes the device's. A device that cannot record at it records at its own, which File reports.
 	Rate int
 	// Channels is 1 for mono, the default, or 2 for stereo, which a device without it records as mono.
@@ -64,6 +69,9 @@ type RecordOptions struct {
 	// PauseOnInterruption keeps a recording the system silenced, as a call does: it writes nothing while Interrupted says so and goes on after. Without it the interruption ends the recording with ErrInterrupted.
 	PauseOnInterruption bool
 }
+
+// Capture records 16-bit mono at rate hertz from the system's default input, as CaptureFrom does with no device.
+func Capture(rate int, samples func([]int16)) (*Stream, error) { return CaptureFrom("", rate, samples) }
 
 // Level is the loudness of the frames a level covers, each in [0, 1].
 type Level struct {
@@ -158,8 +166,11 @@ func RecordWAV(name string, o RecordOptions) (*Recording, error) {
 		return nil, ErrUnsupported
 	}
 	listen()
+	if o.Device != "" && !slices.ContainsFunc(recorderDevices(), func(d Device) bool { return d.ID == o.Device }) {
+		return nil, ErrNoDevice
+	}
 	r := &Recording{level: o.Level, started: make(chan struct{}), ended: make(chan struct{})}
-	cmd := command{Op: "start", Name: name, Rate: o.Rate, Channels: max(o.Channels, 1), Pause: o.PauseOnInterruption}
+	cmd := command{Op: "start", Name: name, Device: o.Device, Rate: o.Rate, Channels: max(o.Channels, 1), Pause: o.PauseOnInterruption}
 	if o.Level != nil {
 		interval := o.LevelInterval
 		if interval <= 0 {
