@@ -229,7 +229,7 @@ func (t *Tree) makeCommanded() {
 	}
 	clear(t.commands[len(kept):])
 	t.commands = kept
-	if t.focus != nil && !t.focus.created && !t.detached(t.focus) {
+	if t.focus != nil && !t.focus.created && !t.detached(t.focus) && !(t.remounting && t.focus.input != nil && t.focus.hidden) {
 		t.makeNow(t.focus)
 	}
 }

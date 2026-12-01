@@ -108,6 +108,95 @@ func TestBlurHiddenEditorBeforeMountingVisibilityChanges(t *testing.T) {
 	}
 }
 
+func TestBlurHiddenEditorEmitsOnceWhileBlurIsInFlight(t *testing.T) {
+	var hidden *Signal[bool]
+	var label *Signal[string]
+	h := newHost(t, Size{Width: 100, Height: 100}, func(cx *Scope) Node {
+		hidden = NewSignal(cx, false)
+		label = NewSignal(cx, "a")
+		return View{Children: []Node{
+			View{StyleFunc: func() Style {
+				if hidden.Get() {
+					return Style{Display: DisplayNone}
+				}
+				return Style{}
+			}, Children: []Node{Input{TestID: "old"}}},
+			Text{ContentFunc: label.Get},
+		}}
+	})
+	h.commit()
+	old := h.find("old")
+	h.tree.Dispatch(driver.Event{Kind: driver.EventFocus, ID: old.id})
+	h.commit()
+
+	hidden.Set(true)
+	batch := h.commit()
+	if batch == nil || len(batch.Items) == 0 || batch.Items[0].Kind != driver.ItemBlur || batch.Items[0].ID != old.id {
+		t.Fatal("hiding the focused editor did not emit an initial blur")
+	}
+	// A no-op commit before native EventBlur arrives must not manufacture a batch.
+	h.tree.changed = true
+	if b := h.tree.Commit(); b != nil {
+		t.Fatalf("no-op commit while blur is in flight emitted %+v, want nil", b.Items)
+	}
+	// An unrelated commit while EventBlur is still in flight must not repeat ItemBlur.
+	label.Set("b")
+	if b := h.commit(); b == nil || command(b, driver.ItemBlur) != nil {
+		t.Fatalf("unrelated commit while blur is in flight emitted blur: %+v", b)
+	}
+	// Showing and hiding the still-focused editor again sends blur anew.
+	hidden.Set(false)
+	if b := h.commit(); command(b, driver.ItemBlur) != nil {
+		t.Fatalf("showing the editor emitted blur: %+v", b.Items)
+	}
+	hidden.Set(true)
+	if b := h.commit(); b == nil || len(b.Items) == 0 || b.Items[0].Kind != driver.ItemBlur || b.Items[0].ID != old.id {
+		t.Fatal("hiding the still-focused editor a second time did not emit blur")
+	}
+}
+
+func TestDetachedHiddenEditorDoesNotEmitBlur(t *testing.T) {
+	var shown, hidden *Signal[bool]
+	h := newHost(t, Size{Width: 100, Height: 100}, func(cx *Scope) Node {
+		shown = NewSignal(cx, true)
+		hidden = NewSignal(cx, false)
+		held := NewHolder(cx, func(cx *Scope) Node {
+			return View{StyleFunc: func() Style {
+				if hidden.Get() {
+					return Style{Display: DisplayNone}
+				}
+				return Style{}
+			}, Children: []Node{Input{TestID: "field"}}}
+		})
+		return Show{When: shown.Get, Then: func(*Scope) Node { return held.Place() }}
+	})
+	made := map[NodeID]bool{}
+	commit := func() *driver.MountBatch {
+		b := h.commit()
+		if b != nil {
+			commandViews(t, made, b)
+		}
+		return b
+	}
+	commit()
+	field := h.find("field")
+	hidden.Set(true)
+	commit()
+	shown.Set(false)
+	commit()
+
+	h.tree.Dispatch(driver.Event{Kind: driver.EventFocus, ID: field.id})
+	if b := commit(); b != nil && command(b, driver.ItemBlur) != nil {
+		t.Fatalf("detached hidden editor emitted blur: %+v", b.Items)
+	}
+	// Placing the holder back while the editor is still hidden and focused emits blur once.
+	shown.Set(true)
+	b := commit()
+	if b == nil || len(b.Items) == 0 || b.Items[0].Kind != driver.ItemBlur || b.Items[0].ID != field.id {
+		t.Fatal("re-placing the hidden focused editor did not emit blur")
+	}
+}
+
 func TestBlurRunsOnceAsTheFocusedViewLeaves(t *testing.T) {
 	cases := []struct {
 		name string

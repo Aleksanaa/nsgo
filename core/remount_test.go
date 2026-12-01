@@ -159,3 +159,80 @@ func TestRemountOmitsDeletesForTheDiscardedNativeTree(t *testing.T) {
 		}
 	}
 }
+
+func TestRemountClearsHiddenFocusedInputWithoutBlurBeforeCreate(t *testing.T) {
+	for _, commitBeforeRemount := range []bool{false, true} {
+		name := "same-commit"
+		if commitBeforeRemount {
+			name = "blur-in-flight"
+		}
+		t.Run(name, func(t *testing.T) {
+			var hidden *Signal[bool]
+			var log []string
+			h := newHost(t, Size{Width: 240, Height: 120}, func(cx *Scope) Node {
+				hidden = NewSignal(cx, false)
+				return View{
+					TestID:     "frame",
+					Class:      "focus-within:bg-[#3366ff]",
+					OnFocusOut: func() { log = append(log, "out") },
+					Children: []Node{
+						View{StyleFunc: func() Style {
+							if hidden.Get() {
+								return Style{Display: DisplayNone}
+							}
+							return Style{}
+						}, Children: []Node{
+							Input{TestID: "field", OnBlur: func() { log = append(log, "blur") }},
+						}},
+					},
+				}
+			})
+			defer h.root.Dispose()
+			h.commit()
+			field := h.find("field")
+			frame := h.find("frame")
+			h.tree.Dispatch(driver.Event{Kind: driver.EventFocus, ID: field.id})
+			h.commit()
+			h.drain()
+			if frame.style.Background != RGB(0x3366ff) {
+				t.Fatalf("frame focus-within background = %x, want 3366ff", frame.style.Background)
+			}
+
+			hidden.Set(true)
+			if commitBeforeRemount {
+				b := h.commit()
+				if b == nil || len(b.Items) == 0 || b.Items[0].Kind != driver.ItemBlur || b.Items[0].ID != field.id {
+					t.Fatal("hiding the focused editor before remount did not emit blur")
+				}
+			}
+			h.tree.Remount()
+			b := h.commit()
+			if b == nil {
+				t.Fatal("remount returned nil batch")
+			}
+			// Every item in the remount batch must reference views already created in the new tree.
+			commandViews(t, map[NodeID]bool{}, b)
+			for _, it := range b.Items {
+				if it.Kind == driver.ItemBlur || it.Kind == driver.ItemFocus {
+					t.Fatalf("remount emitted %v for hidden editor", it)
+				}
+			}
+			h.drain()
+			if h.tree.focus != nil {
+				t.Fatalf("remount left focus stuck on %v", h.tree.focus)
+			}
+			if field.states&stateFocused != 0 {
+				t.Fatalf("remount left stateFocused on hidden editor: %b", field.states)
+			}
+			if frame.style.Background != 0 {
+				t.Fatalf("frame kept focus-within background after remount: %x", frame.style.Background)
+			}
+			if !slices.Equal(log, []string{"blur", "out"}) {
+				t.Fatalf("remount ran %q, want [blur out]", log)
+			}
+			if b := h.tree.Commit(); b != nil {
+				t.Fatalf("follow-up commit after remount emitted %+v", b.Items)
+			}
+		})
+	}
+}

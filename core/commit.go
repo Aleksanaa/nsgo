@@ -76,13 +76,39 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 		}
 		t.updateRelationStyles()
 		t.commitRound()
+		if t.remounting {
+			if n := t.focus; n != nil && n.input != nil && !n.deleted && n.hidden {
+				// Remount dropped ItemFocus for this hidden editor, so the new
+				// native tree will never focus or report a blur for it.
+				t.setState(n, stateFocused, false)
+				if s := n.input.suggest; s != nil && n.owner != nil && !n.owner.disposed {
+					n.owner.Post(func() {
+						if !n.deleted {
+							s.focus(false)
+						}
+					})
+				}
+				t.blurRemoved(n, false)
+				t.focus, t.blurredHidden, t.focusMoved = nil, nil, true
+				if t.focusKeys() {
+					t.keysChanged = true
+				}
+				t.changed = true
+			}
+		}
 	}
 	// The user's input let its owner move the focus until what it caused was committed.
 	t.activated = nil
+	if t.blurredHidden != nil && (t.focus != t.blurredHidden || !t.blurredHidden.hidden || t.blurredHidden.deleted) {
+		t.blurredHidden = nil
+	}
 	// Resign the old editor before the platform hides it or focuses its replacement.
 	// Keep focus state native-reported, and target only the editor that stopped showing.
-	if n := t.focus; n != nil && n.input != nil && n.created && !n.deleted && n.hidden {
-		t.items = slices.Insert(t.items, 0, driver.MountItem{Kind: driver.ItemBlur, ID: n.id})
+	if !t.remounting {
+		if n := t.focus; n != nil && n.input != nil && n.created && !n.deleted && !t.detached(n) && n.hidden && t.blurredHidden != n {
+			t.blurredHidden = n
+			t.items = slices.Insert(t.items, 0, driver.MountItem{Kind: driver.ItemBlur, ID: n.id})
+		}
 	}
 	t.emitOrientation()
 	t.markShaderInputs()

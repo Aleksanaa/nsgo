@@ -210,12 +210,15 @@ type Tree struct {
 	// and watches hear scroll views move (scrollbars.go).
 	bars    ScrollbarMaker
 	watches []*scrollWatch
-	// focus is the node with the keyboard focus, whatever tracks it, and
-	// focusChain it and the nodes around it, which hold stateFocusWithin
+	// focus is the node with the keyboard focus, whatever tracks it,
+	// blurredHidden is the hidden focused editor whose blur was already sent
+	// while waiting for the platform's EventBlur, and focusChain is the focus
+	// and the nodes around it, which hold stateFocusWithin
 	// (updateFocusWithin). focusMoved asks the next commit to walk them.
-	focus      *node
-	focusChain []*node
-	focusMoved bool
+	focus         *node
+	blurredHidden *node
+	focusChain    []*node
+	focusMoved    bool
 	// modality is what the user last gave the surface input with
 	// (driver.EventInputModality), 0 before any. focusVisible is whether
 	// the focus shows (focusShows), decided as it moves and again as a key
@@ -1718,7 +1721,7 @@ func (t *Tree) focusReported(n *node, focused bool) {
 			// A stop the keyboard reaches scrolls into view.
 			t.reveals = append(t.reveals, reveal{n: n, opts: RevealOptions{Vertical: ScrollAlignNearest, Horizontal: ScrollAlignNearest}})
 		}
-		t.focus, t.focusMoved = n, true
+		t.focus, t.blurredHidden, t.focusMoved = n, nil, true
 		t.changed = true
 		// Confined bindings and those yielding to text-sensitive menu items follow the focus.
 		if t.focusKeys() {
@@ -1877,7 +1880,7 @@ func (t *Tree) updateFocusWithin() {
 	t.focusMoved = false
 	if t.focus != nil && t.focus.deleted {
 		t.blurRemoved(t.focus, false)
-		t.focus = nil
+		t.focus, t.blurredHidden = nil, nil
 		if t.focusKeys() {
 			t.keysChanged = true
 		}
