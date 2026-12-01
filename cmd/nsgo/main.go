@@ -7,6 +7,7 @@
 //	nsgo mcp   [dev flags] [dir]                         serve MCP on standard input and output to drive the
 //	                                                      app nsgo dev -automation runs, started if none does
 //	nsgo build [-target all|T,...] [flags] [dir]         build packages for nsgo.yaml's targets or all platforms
+//	nsgo fetch -target T,...                            list pinned packaging downloads for the targets
 //	nsgo test  [-run R] [-bench R] [-junit F] [-trace] [-target T [-fps]] [packages... | dir | entry] [-- go test flags]
 //	                                                      run the packages' or app's tests or benchmarks, or an
 //	                                                      entry with the steps of standard input, headless or
@@ -155,6 +156,12 @@ func main() {
 		if p, err = load(fs.Arg(0)); err == nil {
 			f.apply(p)
 			err = buildAll(ctx, p)
+		}
+	case "fetch":
+		fs := flag.NewFlagSet("fetch", flag.ExitOnError)
+		target := fs.String("target", "", "list pinned packaging downloads for these comma-separated `targets`")
+		if err = parseCommand(fs, args, 0); err == nil {
+			err = listPackagingPins(os.Stdout, *target)
 		}
 	case "test":
 		o := testOptions{}
@@ -416,6 +423,7 @@ func usage() {
   nsgo dev   [-target native|web|ios|ios_simulator|tvos|tvos_simulator|android] [-android-host] [-hot-reload=false] [-release] [-trace] [-profile cpu|heap|trace] [-automation] [-fps] [-lang L] [-device D] [-port N] [-open=false] [dir]
   nsgo mcp   [dev flags] [dir]
   nsgo build [-target all|macos_arm64,windows_x64,linux_x64,ios,web,...] [-output DIR] [-open] [-fps] [-run [-device D]] [dir]
+  nsgo fetch -target all|T,...
   nsgo test  [-run REGEXP] [-bench REGEXP] [-junit FILE] [-trace] [-target macos|windows|linux|web|ios_simulator|tvos_simulator|android [-fps]] [packages... | dir | App.tsx < steps] [-- go test flags]
   nsgo check [-target all|macos_arm64,windows_x64,linux_x64,ios,web,...] [dir]
   nsgo i18n  [-source L] [dir]

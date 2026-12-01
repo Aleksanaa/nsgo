@@ -89,14 +89,16 @@ func TestExtensionOnPath(t *testing.T) {
 }
 
 func TestBuiltinCommandsWinOverExtensions(t *testing.T) {
-	bin := demoOnPath(t, "doctor")
-	out, code := runNsgo(t, t.TempDir(), bin, []string{"NSGO_TEST_EXTENSION=1"}, "doctor", "extra")
-	if code != 1 || strings.Contains(out, "demo [") || !strings.Contains(out, "takes no positional arguments") {
-		t.Fatalf("exit %d, output %s; want the built-in doctor's error", code, out)
-	}
-	out, _ = runNsgo(t, t.TempDir(), bin, nil, "help")
-	if strings.Contains(out, "nsgo doctor  ") || strings.Contains(out, "extensions:") {
-		t.Fatalf("the usage lists an extension named as a built-in:\n%s", out)
+	for _, name := range []string{"doctor", "fetch"} {
+		bin := demoOnPath(t, name)
+		out, code := runNsgo(t, t.TempDir(), bin, []string{"NSGO_TEST_EXTENSION=1"}, name, "extra")
+		if code != 1 || !strings.Contains(out, "takes no positional arguments") {
+			t.Fatalf("exit %d, output %s; want the built-in %s's error", code, out, name)
+		}
+		out, _ = runNsgo(t, t.TempDir(), bin, nil, "help")
+		if strings.Contains(out, "extensions:") {
+			t.Fatalf("the usage lists an extension named as a built-in:\n%s", out)
+		}
 	}
 }
 

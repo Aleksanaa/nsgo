@@ -7,11 +7,9 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -230,9 +228,6 @@ func (p *project) sparklePlist(target string) string {
 		downloads, xmlText(p.appcastURL(target)), pkg.EncodePublicKey(p.updatesPublic), automatic)
 }
 
-// pinned is a release of an updater nsgo bundles, by its SHA-256.
-type pinned struct{ name, url, sha256 string }
-
 // The updaters nsgo bundles: Sparkle in macOS packages and WinSparkle in Windows ones, under their MIT licenses. Moving WinSparkle to another release means checking its translations against internal/platform/updates' WinSparkleLanguage.
 var (
 	sparkleRelease = pinned{"Sparkle-2.10.1.tar.xz",
@@ -243,66 +238,8 @@ var (
 		"6037df37fc263bd1650a1c4949681a9d40ffe991d01f35892a406cb5d103c976"}
 )
 
-// The targets build at once (buildPackages), so one at a time downloads
-// the updaters and unpacks Sparkle into the user's cache.
-var fetching, unpacking sync.Mutex
-
-// fetch returns the release's path in the user's cache, downloading it
-// the first time.
-func (r pinned) fetch(ctx context.Context) (string, error) {
-	fetching.Lock()
-	defer fetching.Unlock()
-	cache, err := os.UserCacheDir()
-	if err != nil {
-		return "", err
-	}
-	dir := filepath.Join(cache, "nsgo", "downloads")
-	path := filepath.Join(dir, r.name)
-	if data, err := os.ReadFile(path); err == nil && r.matches(data) {
-		return path, nil
-	}
-	stage(ctx, "downloading %s", r.name)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.url, nil)
-	if err != nil {
-		return "", err
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("%s answered %s", r.url, resp.Status)
-	}
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return "", err
-	}
-	if !r.matches(data) {
-		return "", fmt.Errorf("%s does not have the SHA-256 nsgo pins", r.url)
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", err
-	}
-	tmp, err := os.CreateTemp(dir, r.name+".*")
-	if err != nil {
-		return "", err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return "", err
-	}
-	if err := tmp.Close(); err != nil {
-		return "", err
-	}
-	return path, os.Rename(tmp.Name(), path)
-}
-
-func (r pinned) matches(data []byte) bool {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:]) == r.sha256
-}
+// Targets can build at once, so only one unpacks Sparkle into the cache.
+var unpacking sync.Mutex
 
 // sparkleFramework returns Sparkle.framework, unpacked once from its
 // release in the user's cache. Unpacking takes macOS's tar, as the

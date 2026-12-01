@@ -31,6 +31,12 @@ Each file is named `<name>-<version>-<system>-<arch>`, such as `hello-1.2.0-wind
 
 The web site includes `.wasm.br` and `.wasm.gz` when they are smaller than the original module. Enable precompressed files on hosts that support them. Serve them at the original `.wasm` URL with `Content-Type: application/wasm`, the matching `Content-Encoding`, and `Vary: Accept-Encoding`. The original module works on any static host. [Publishing on the web](web.md) covers semantic headings, browser links, per-page metadata and CDN loading.
 
+### Pinned packaging downloads
+
+Run `nsgo fetch -target linux_x64,macos_arm64,windows_x64` to list the tool's pinned packaging downloads. It accepts the same target names and groups as `build` and prints one tab-separated row per distinct file: cache filename, URL and SHA-256. It does not need a project, write files or download anything. Targets with no built-in packaging pins produce no rows. The list includes optional downloads: Linux's AppImage runtime is used when building AppImages, and Sparkle and WinSparkle are used for macOS and Windows self-updates.
+
+To seed the cache for offline CI, put the listed files under their cache filenames in a directory and set `NSGO_DOWNLOADS_DIR` to that directory. Otherwise NSGo uses `nsgo/downloads` under the OS user cache. NSGo checks the SHA-256 before using a cached file; a missing or invalid file is downloaded and replaced only after verification. Transient network failures are retried. This cache does not cover Go modules or [libraries from Go packages](#libraries-from-go-packages).
+
 ### Web storage
 
 The default browser backend is `localStorage`, with the existing 5 MiB app quota. Set `web.storage` to `indexeddb` in `nsgo.yaml` to raise the app quota to 64 MiB, subject to the browser's own quota and storage policy. The setting applies to the standalone page and the web loader's embedded mounts.
@@ -620,7 +626,7 @@ nsgo build -channel none -installers=false -target web,macos_arm64
 nsgo publish itch -target web,macos_arm64
 ```
 
-Use the same `-output` and `-version` on both commands if you override them. The upload takes each target's package directory and sets its itch.io version to the build's version. NSGo uses `butler` on `PATH` or downloads a pinned copy from itch.io. After the first web upload, set the itch.io game type to HTML and mark the upload playable in the browser. [Butler documentation](https://itch.io/docs/butler/pushing.html)
+Use the same `-output` and `-version` on both commands if you override them. The upload takes each target's package directory and sets its itch.io version to the build's version. NSGo uses `butler` on `PATH` or downloads a pinned copy from itch.io into the [shared download cache](#pinned-packaging-downloads). `nsgo fetch` does not list Butler: it is a publishing tool selected for the host, not a packaging download for the target. After the first web upload, set the itch.io game type to HTML and mark the upload playable in the browser. [Butler documentation](https://itch.io/docs/butler/pushing.html)
 
 ## Updates
 

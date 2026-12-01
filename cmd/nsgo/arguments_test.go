@@ -60,6 +60,9 @@ func TestCommandsRefuseTrailingArguments(t *testing.T) {
 		{[]string{"mcp", "first", "second"}, "takes one path"},
 		{[]string{"check", "first", "second"}, "takes one path"},
 		{[]string{"doctor", "extra"}, "takes no positional arguments"},
+		{[]string{"fetch", "-target", "linux_x64", "extra"}, "takes no positional arguments"},
+		{[]string{"fetch"}, "fetch: set -target"},
+		{[]string{"fetch", "-target", "linux_x64,unknown"}, `unknown target "unknown"`},
 		{[]string{"certify", "extra"}, "takes no positional arguments"},
 		{[]string{"revoke", "extra"}, "takes no positional arguments"},
 	} {
