@@ -155,6 +155,8 @@ go tool nsgo check                  # vet every package
 go tool nsgo test                   # every package's tests
 ```
 
+Run `go tool nsgo check` and `go tool nsgo test` on the commit you push, then fill the `Local CI` block in the pull request template, which `pr-triage.yml` turns into `local-ci-pass`, `local-ci-fail` or `local-ci-skipped`; [Making a change](https://nsgo.dev/docs/contributing/changes/) explains what the block needs.
+
 [Contributing](https://nsgo.dev/docs/contributing/) has the rest of the setup. Read [ARCHITECTURE.md](ARCHITECTURE.md) and [AGENTS.md](AGENTS.md) before changing code, and [CHANGELOG.md](CHANGELOG.md) for what changed since the last release.
 
 ## Community

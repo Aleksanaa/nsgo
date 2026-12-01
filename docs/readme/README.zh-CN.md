@@ -155,6 +155,8 @@ go tool nsgo check                  # 检查所有包
 go tool nsgo test                   # 运行所有包的测试
 ```
 
+在推送的提交上运行 `go tool nsgo check` 和 `go tool nsgo test`，然后填写 pull request 模板里的 `Local CI` 块；`pr-triage.yml` 会据此打上 `local-ci-pass`、`local-ci-fail` 或 `local-ci-skipped`，[提交改动](https://nsgo.dev/zh/docs/contributing/changes/)说明了块里需要写什么。
+
 其余的开发环境配置见[参与开发](https://nsgo.dev/zh/docs/contributing/)。修改代码前请先阅读 [ARCHITECTURE.md](../../ARCHITECTURE.md) 和 [AGENTS.md](../../AGENTS.md)，上次发布以来的变更见 [CHANGELOG.md](../../CHANGELOG.md)。
 
 ## 社区
