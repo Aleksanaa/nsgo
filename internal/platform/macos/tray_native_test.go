@@ -31,8 +31,12 @@ func TestTrayTitleAndClickBoundsNative(t *testing.T) {
 		defer cancel()
 		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")
 		cmd.Env = append(os.Environ(), "NSGO_TEST_TRAY_PROCESS="+t.Name(), "HOME="+t.TempDir())
-		if out, err := cmd.CombinedOutput(); err != nil {
+		out, err := cmd.CombinedOutput()
+		if err != nil {
 			t.Fatalf("%v\n%s", err, out)
+		}
+		if bytes.Contains(out, []byte("--- SKIP: "+t.Name())) {
+			t.Skipf("%s", out)
 		}
 		return
 	}
@@ -48,6 +52,9 @@ func TestTrayTitleAndClickBoundsNative(t *testing.T) {
 	}
 	onMain(func() {
 		loadAppKit()
+		// An accessory app, as tray apps are, which the status bar may place.
+		const accessory = 1
+		nsApp().Send(sel("setActivationPolicy:"), accessory)
 		nsApp().Send(sel("finishLaunching"))
 		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
 		defer pool.Send(sel("drain"))
@@ -76,6 +83,18 @@ func TestTrayTitleAndClickBoundsNative(t *testing.T) {
 					tr.remove()
 				}
 			}()
+			// The menu bar may leave a test binary's status item unplaced, so it has no frame to check. The visibility test skips the same way.
+			shownDeadline := time.Now().Add(time.Second)
+			for !tr.shown() && time.Now().Before(shownDeadline) {
+				until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.01)
+				e := nsApp().Send(sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), ^uint64(0), until, apple.NSString("kCFRunLoopDefaultMode"), true)
+				if e != 0 {
+					nsApp().Send(sel("sendEvent:"), e)
+				}
+			}
+			if !tr.shown() {
+				t.Skip("the menu bar did not place the status item, as it may not for a test binary")
+			}
 			button := tr.item.Send(sel("button"))
 			clickedButton = button
 			var view objc.ID
