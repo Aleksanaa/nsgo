@@ -27,17 +27,17 @@ func TestSelectionDragAutoScroll(t *testing.T) {
 		}
 		padded := func(selectable bool) core.Node {
 			return core.View{Selectable: selectable, OnTextSelection: func(core.TextSelection) { selectionEvents.Add(1) },
-				Style: core.Style{Width: core.Pct(100), FlexShrink: 0, Padding: core.All(12)}, Children: []core.Node{text()}}
+				Style: core.Style{Width: core.Pct(100), FlexShrink: core.NoShrink, Padding: core.All(12)}, Children: []core.Node{text()}}
 		}
 		scroll := func(child core.Node) core.Node {
-			return core.Scroll{Style: core.Style{Width: core.Pt(480), Height: core.Pt(240), FlexShrink: 0},
+			return core.Scroll{Style: core.Style{Width: core.Pt(480), Height: core.Pt(240), FlexShrink: core.NoShrink},
 				OnScroll: func(core.ScrollEvent) { scrollEvents.Add(1) }, Children: []core.Node{child}}
 		}
 		return core.View{Style: core.Style{Width: core.Pct(100), Height: core.Pct(100), Direction: core.Row,
 			Padding: core.All(24), Gap: 24, Background: core.RGB(0xffffff)}, Children: []core.Node{
 			scroll(padded(true)),
 			core.View{Selectable: true, OnTextSelection: func(core.TextSelection) { selectionEvents.Add(1) },
-				Style: core.Style{Width: core.Pt(480), Height: core.Pt(240), FlexShrink: 0}, Children: []core.Node{scroll(padded(false))}},
+				Style: core.Style{Width: core.Pt(480), Height: core.Pt(240), FlexShrink: core.NoShrink}, Children: []core.Node{scroll(padded(false))}},
 		}}
 	}, 1032, 288)
 	windows[hwnd].engine.Sync()
@@ -98,6 +98,7 @@ func TestSelectionDragAutoScroll(t *testing.T) {
 					close(done)
 					return
 				}
+				sc.barAlpha, sc.barShown = 0, time.Time{}
 				pointer(wmMouseMove, mkLButton, edge)
 				beforeEvents, beforeSelections, applied := scrollEvents.Load(), selectionEvents.Load(), sc.applied
 				selected := func() int { return len(w.textSelection.Model.Text(w.textSelection)) }
@@ -123,6 +124,9 @@ func TestSelectionDragAutoScroll(t *testing.T) {
 						if !sampled || !moved(1000, sampleOffset) || !moved(sampleOffset, sc.offset.Y) || selected() <= sampleChars || sampleChars <= initialChars {
 							t.Errorf("stationary edge did not keep extending: offsets 1000 -> %g -> %g; chars %d -> %d -> %d", sampleOffset, sc.offset.Y, initialChars, sampleChars, selected())
 						}
+						if !w.showsBar(sc) {
+							t.Error("autoscroll did not show the scroll indicator")
+						}
 						middle := driver.Point{X: anchor.X, Y: bounds.Origin.Y + bounds.Size.Height/2}
 						pointer(wmMouseMove, mkLButton, middle)
 						resting, stage, started = sc.offset.Y, 1, now
@@ -139,6 +143,7 @@ func TestSelectionDragAutoScroll(t *testing.T) {
 						} else {
 							edge.Y = bounds.Origin.Y - 16
 						}
+						sc.barAlpha, sc.barShown = 0, time.Time{}
 						pointer(wmMouseMove, mkLButton, edge)
 						stage, started = 2, now
 					case 2:
@@ -147,6 +152,9 @@ func TestSelectionDragAutoScroll(t *testing.T) {
 						}
 						if !moved(resting, sc.offset.Y) {
 							t.Errorf("outside pointer did not resume: %g -> %g", resting, sc.offset.Y)
+						}
+						if !w.showsBar(sc) {
+							t.Error("resumed autoscroll did not show the scroll indicator")
 						}
 						if sc.applied != applied {
 							t.Errorf("user autoscroll advanced app command count: %d -> %d", applied, sc.applied)

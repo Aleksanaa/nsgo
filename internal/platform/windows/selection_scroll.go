@@ -47,7 +47,9 @@ func (w *window) autoScrollSelection(p driver.Point) {
 			return false
 		}
 		w.interruptScroll(v)
-		w.scrollTo(v, to)
+		if w.scrollTo(v, to) {
+			w.showBar(v)
+		}
 		// The pointer stayed put, but the text underneath it moved.
 		w.listSelection()
 		sl.Model.Drag(sl, s.point)
