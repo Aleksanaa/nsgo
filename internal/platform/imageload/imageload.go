@@ -149,6 +149,9 @@ func Load(ctx context.Context, src driver.ImageSource, progress Progress) ([]byt
 	if uri == "" {
 		return nil, errors.New("imageload: empty source")
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if check := driver.ImageSourceCheck(src); check != nil {
 		return loadChecked(ctx, uri, check, progress)
 	}
@@ -213,6 +216,9 @@ func loadChecked(ctx context.Context, uri string, check func(string) error, prog
 		}
 		data, hops, err := fetchCheckedHTTP(ctx, canon, check, progress)
 		if err != nil {
+			return nil, err
+		}
+		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		mu.Lock()
@@ -371,9 +377,21 @@ func fetch(ctx context.Context, uri string, progress Progress) ([]byte, error) {
 	return readFile(ctx, uri, progress)
 }
 
-// fileReadChunk bounds each Read during local file loads so cancelling ctx
-// stops large reads (e.g. from network-mounted volumes) promptly.
-const fileReadChunk = 256 << 10
+const (
+	// fileReadChunk bounds each Read during local file loads so cancelling ctx
+	// stops large reads (e.g. from network-mounted volumes) promptly.
+	fileReadChunk = 256 << 10
+	// fileReadMaxInitCap caps the initial buffer preallocation for local file reads.
+	fileReadMaxInitCap = 64 << 20
+)
+
+func fileReadInitCap(total int64) int64 {
+	if total <= 0 {
+		return 32 << 10
+	}
+	// +1 lets the final Read see io.EOF without reallocating the buffer.
+	return min(total, fileReadMaxInitCap-1) + 1
+}
 
 func readFile(ctx context.Context, path string, progress Progress) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
@@ -392,12 +410,7 @@ func readFile(ctx context.Context, path string, progress Progress) ([]byte, erro
 }
 
 func readContext(ctx context.Context, r io.Reader, total int64, progress Progress) ([]byte, error) {
-	initCap := int64(32 << 10)
-	if total > 0 {
-		// +1 lets the final Read see io.EOF without reallocating the buffer.
-		initCap = min(total+1, 64<<20)
-	}
-	buf := make([]byte, 0, initCap)
+	buf := make([]byte, 0, fileReadInitCap(total))
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -408,12 +421,18 @@ func readContext(ctx context.Context, r io.Reader, total int64, progress Progres
 		end := min(len(buf)+fileReadChunk, cap(buf))
 		n, err := r.Read(buf[len(buf):end])
 		buf = buf[:len(buf)+n]
+		if cerr := ctx.Err(); cerr != nil {
+			return nil, cerr
+		}
 		if n > 0 && progress != nil {
 			progress(int64(len(buf)), max(total, 0))
 		}
 		if err == io.EOF {
 			if cerr := ctx.Err(); cerr != nil {
 				return nil, cerr
+			}
+			if len(buf) == 0 {
+				return []byte{}, nil
 			}
 			return buf, nil
 		}

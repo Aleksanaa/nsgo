@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -308,15 +309,21 @@ func (r *chunkCancelReader) Read(p []byte) (int, error) {
 func TestFileReadRespectsCancellationAndProgress(t *testing.T) {
 	isolatedCache(t)
 
-	// 1. Mid-read cancellation stops reading after the first chunk.
+	// 1. Mid-read cancellation stops reading after the first chunk and suppresses progress after cancel.
 	ctx, cancel := context.WithCancel(context.Background())
 	payload := bytes.Repeat([]byte("a"), fileReadChunk*3+17)
 	cr := &chunkCancelReader{cancel: cancel, payload: payload}
-	if _, err := readContext(ctx, cr, int64(len(payload)), nil); !errors.Is(err, context.Canceled) {
+	var cancelledProgress int
+	if _, err := readContext(ctx, cr, int64(len(payload)), func(loaded, total int64) {
+		cancelledProgress++
+	}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("readContext cancelled err = %v, want context.Canceled", err)
 	}
 	if cr.reads != 1 {
 		t.Fatalf("readContext performed %d reads after cancel on chunk 1, want 1", cr.reads)
+	}
+	if cancelledProgress != 0 {
+		t.Fatalf("readContext reported progress %d times after cancel, want 0", cancelledProgress)
 	}
 
 	// 2. Local file: load reports progress across chunks and returns exact bytes.
@@ -345,7 +352,7 @@ func TestFileReadRespectsCancellationAndProgress(t *testing.T) {
 		t.Fatalf("progress = (%d calls, %d/%d), want >=2 calls ending at %d/%d", progressCalls, lastLoaded, lastTotal, len(payload), len(payload))
 	}
 
-	// 3. Cancelled file: load does not populate the LRU cache.
+	// 3. Pre-cancelled file: load returns immediately without starting a fetch or polluting the LRU cache.
 	otherPath := filepath.Join(dir, "other.bin")
 	if err := os.WriteFile(otherPath, payload, 0o644); err != nil {
 		t.Fatal(err)
@@ -357,28 +364,76 @@ func TestFileReadRespectsCancellationAndProgress(t *testing.T) {
 	if _, err := Load(cancelledCtx, core.Src(otherURI), nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled Load(file) err = %v, want context.Canceled", err)
 	}
-	// Wait briefly for any background fetch goroutine to exit.
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		mu.Lock()
-		_, stillInflight := inflight[otherURI]
-		mu.Unlock()
-		if !stillInflight {
-			break
-		}
-		time.Sleep(time.Millisecond)
+	mu.Lock()
+	_, stillInflight := inflight[otherURI]
+	mu.Unlock()
+	if stillInflight {
+		t.Fatal("pre-cancelled Load started an in-flight fetch")
 	}
 	if gotSize := CacheSize(); gotSize != beforeSize {
 		t.Fatalf("cancelled file load polluted LRU cache: size %d -> %d", beforeSize, gotSize)
 	}
 
-	// 4. Empty file reads cleanly.
+	// 4. Empty file reads cleanly without retaining a large backing buffer.
 	emptyPath := filepath.Join(dir, "empty.bin")
 	if err := os.WriteFile(emptyPath, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	emptyData, err := readFile(context.Background(), emptyPath, nil)
-	if err != nil || len(emptyData) != 0 {
-		t.Fatalf("readFile(empty) = %d bytes, %v; want 0, nil", len(emptyData), err)
+	if err != nil || len(emptyData) != 0 || cap(emptyData) != 0 {
+		t.Fatalf("readFile(empty) = len %d cap %d, %v; want len 0 cap 0, nil", len(emptyData), cap(emptyData), err)
+	}
+
+	// 5. Initial buffer capacity guards against int64 overflow.
+	if got := fileReadInitCap(math.MaxInt64); got != fileReadMaxInitCap {
+		t.Fatalf("fileReadInitCap(MaxInt64) = %d, want %d", got, fileReadMaxInitCap)
+	}
+	if got := fileReadInitCap(0); got != 32<<10 {
+		t.Fatalf("fileReadInitCap(0) = %d, want %d", got, 32<<10)
+	}
+	if got := fileReadInitCap(100); got != 101 {
+		t.Fatalf("fileReadInitCap(100) = %d, want 101", got)
+	}
+}
+
+func TestCancelledFetchDoesNotCacheCompletedResponse(t *testing.T) {
+	isolatedCache(t)
+	savedHTTP := HTTP
+	defer func() { HTTP = savedHTTP }()
+
+	started := make(chan struct{})
+	HTTP = func(ctx context.Context, url string, header Header, progress Progress) (*Response, error) {
+		close(started)
+		<-ctx.Done()
+		// Return a 200 response with err == nil after ctx cancellation to exercise
+		// call.fetch's ctx.Err() == nil cache guard deterministically.
+		return &Response{Status: 200, Body: []byte("late-bytes")}, nil
+	}
+
+	uri := "https://example.invalid/cancelled-late-response.png"
+	beforeSize := CacheSize()
+	ctx, cancel := context.WithCancel(context.Background())
+	errCh := make(chan error, 1)
+	go func() {
+		_, err := Load(ctx, core.Src(uri), nil)
+		errCh <- err
+	}()
+
+	<-started
+	mu.Lock()
+	c := inflight[uri]
+	mu.Unlock()
+	if c == nil {
+		t.Fatal("expected in-flight call")
+	}
+
+	cancel()
+	if err := <-errCh; !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled Load err = %v, want context.Canceled", err)
+	}
+	<-c.done
+
+	if gotSize := CacheSize(); gotSize != beforeSize {
+		t.Fatalf("cancelled fetch with nil err polluted LRU cache: size %d -> %d", beforeSize, gotSize)
 	}
 }
