@@ -36,8 +36,11 @@ jobs:
           # Keep labels a maintainer added by hand; "documentation" in particular may come from a docs: title too.
           sync-labels: false
 
+  # The labeler writes the whole label set, so every job that adds a label runs after it. !cancelled() keeps them running when paths is skipped for an edit or the merge queue.
   title:
     name: Conventional title
+    needs: paths
+    if: ${{ !cancelled() }}
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -105,7 +108,8 @@ jobs:
 
   size:
     name: Size label
-    if: github.event_name == 'pull_request_target' && github.event.action != 'edited'
+    needs: paths
+    if: ${{ !cancelled() && github.event_name == 'pull_request_target' && github.event.action != 'edited' }}
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -137,8 +141,9 @@ jobs:
 
   local-ci:
     name: Local CI label
+    needs: paths
     # A merge group has no body or head of its own: the labels were set when the pull request was reviewed. Bots such as Dependabot do not fill the template, so they get no label and no comment.
-    if: github.event_name == 'pull_request_target' && github.event.pull_request.user.type != 'Bot'
+    if: ${{ !cancelled() && github.event_name == 'pull_request_target' && github.event.pull_request.user.type != 'Bot' }}
     # Unlike the workflow's group, this one does not split edited runs from head runs: a push and the body edit that declares it arrive together, and the last run, which reads the live pull request, must be the one that labels it.
     concurrency:
       group: pr-triage-local-ci-${{ github.event.pull_request.number }}
