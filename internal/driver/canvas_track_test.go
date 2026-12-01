@@ -147,6 +147,36 @@ func TestNegativeRadiiLeavePathsUnchanged(t *testing.T) {
 	}
 }
 
+func TestNegativeRadiiSkipChainedBind(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		skip func(*Drawing)
+	}{
+		{"arc", func(d *Drawing) { d.Arc(20, 30, -1, 0, math.Pi, false) }},
+		{"ellipse rx", func(d *Drawing) { d.Ellipse(20, 30, -1, 5) }},
+		{"ellipse ry", func(d *Drawing) { d.Ellipse(20, 30, 5, -1) }},
+		{"arcTo", func(d *Drawing) { d.ArcTo(20, 30, 40, 30, -1) }},
+		{"ellipseArc", func(d *Drawing) { d.EllipseArc(20, 30, -1, 5, 0, 0, math.Pi, false) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := (&Drawing{}).Rect(0, 0, 10, 10)
+			c.skip(d)
+			d.Bind(ArgX, testNode(1)).Bind(ArgR, testNode(2))
+			if len(d.Ops) != 1 {
+				t.Fatalf("ops = %d, want 1", len(d.Ops))
+			}
+			if len(d.Slots) != 0 {
+				t.Fatalf("slots = %+v, want none bound to preceding Rect", d.Slots)
+			}
+			// A subsequent valid op binds normally.
+			d.Arc(20, 30, 5, 0, math.Pi, false).Bind(ArgR, testNode(3))
+			if len(d.Slots) != 1 || d.Slots[0].Op != 1 || d.Slots[0].Arg != ArgR || d.Slots[0].Node != 3 {
+				t.Fatalf("slots after valid arc = %+v, want Op 1 ArgR Node 3", d.Slots)
+			}
+		})
+	}
+}
+
 func TestZeroRadiiKeepDegenerateGeometry(t *testing.T) {
 	for _, c := range []struct {
 		name         string

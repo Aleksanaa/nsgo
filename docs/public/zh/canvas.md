@@ -24,6 +24,8 @@ core.Canvas{
 
 记录接口遵循网页的 `CanvasRenderingContext2D`：`Save` 和 `Restore`、变换、直线与曲线路径、矩形和圆弧、颜色和渐变填充与描边、裁剪、虚线、阴影、文本和图片。`core.ParsePath` 从 SVG 路径数据生成 `core.Path`。`Path` 能测量自身，供沿路径的动画使用：`Length` 求长度，`PointAt` 和 `TangentAt` 求某长度处的点和方向，`Trim` 截取两段长度之间的部分，随长度增长即可把路径描出来，`Segments` 列出它的移动、直线、曲线和闭合，圆弧和形状展开为三次曲线，用于在两条路径之间插值。`FillFromView` 和 `StrokeFromView` 使用画布视图继承的 `Fill` 和 `Stroke` 样式，因此图表会跟随应用主题。
 
+在 `Drawing` 和 `Path` 上，若传给 `Ellipse`、`Arc`、`EllipseArc` 或 `ArcTo` 的任意半径为负，则路径保持不变；允许为零。
+
 ```go
 d.SetFillGradient(core.CanvasLinear(0, 0, float32(size.Width), 0,
 	core.GradientStop{Offset: 0, Color: core.RGB(0x4da3ff)},

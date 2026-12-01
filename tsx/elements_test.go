@@ -543,6 +543,25 @@ mount(() => <Canvas testID="canvas" style={{ width: 100, height: 50 }} draw={cx 
 	}
 }
 
+func TestCanvasNegativeArcSkipsAnimatedBind(t *testing.T) {
+	app := run(t, `import { mount, createAnimatedValue, Canvas } from "nsgo";
+function App() {
+	const animX = createAnimatedValue(15);
+	return <Canvas testID="canvas" style={{ width: 100, height: 50 }} draw={ctx => {
+		ctx.moveTo(10, 20);
+		ctx.arc(animX, 30, -5, 0, Math.PI * 2);
+	}} />;
+}
+mount(App);`)
+	v := app.Find("id:canvas")
+	if len(v.Ops) != 1 || v.Ops[0].Kind != driver.DrawMoveTo {
+		t.Fatalf("ops = %+v, want only DrawMoveTo", v.Ops)
+	}
+	if len(v.Drawing.Slots) != 0 {
+		t.Errorf("slots = %+v, want none bound to preceding MoveTo", v.Drawing.Slots)
+	}
+}
+
 func TestDialogOpensAndReportsItsClose(t *testing.T) {
 	app := run(t, `import { mount, signal, Text, View } from "nsgo";
 import { Dialog } from "nsgo/base";

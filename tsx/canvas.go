@@ -157,10 +157,13 @@ func (c *context2D) newContextObject() *js.Object {
 		for i := range x {
 			x[i], nodes[i] = c.num(arg(call, i))
 		}
+		before := len(c.d.Ops)
 		c.d.Arc(x[0], x[1], x[2], x[3], x[4], arg(call, 5).ToBoolean())
-		for i, n := range nodes {
-			if n != nil {
-				c.d.Bind(slots[i], n)
+		if len(c.d.Ops) > before {
+			for i, n := range nodes {
+				if n != nil {
+					c.d.Bind(slots[i], n)
+				}
 			}
 		}
 		return js.Undefined()

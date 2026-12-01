@@ -53,6 +53,9 @@ type Drawing struct {
 	// pathAside is set while the current path is only the track's,
 	// after a FillPath, StrokePath or ClipPath (restorePath).
 	pathAside bool
+	// noBind is set when a drawing method skips recording an op, so a
+	// chained Bind leaves the preceding op untouched.
+	noBind bool
 
 	sampling      ImageSampling
 	samplingStack []ImageSampling
@@ -145,6 +148,7 @@ func (d *Drawing) Reset() {
 		d.track.reset()
 	}
 	d.pathAside = false
+	d.noBind = false
 	d.sampling = ImageSamplingSmooth
 	d.samplingStack = d.samplingStack[:0]
 	d.shader = nil
@@ -895,6 +899,7 @@ func (d *Drawing) op(o DrawOp) *Drawing {
 			o.Shader = ShaderPaint{d.shader}
 		}
 	}
+	d.noBind = false
 	d.Ops = append(d.Ops, o)
 	if o.Shader.s != nil {
 		d.bindLanes(o.Shader.s)
@@ -985,6 +990,7 @@ func (d *Drawing) CubicTo(x1, y1, x2, y2, x, y float32) *Drawing {
 // to the path by a line. A negative radius adds nothing.
 func (d *Drawing) Arc(x, y, r, a0, a1 float32, ccw bool) *Drawing {
 	if r < 0 {
+		d.noBind = true
 		return d
 	}
 	return d.op(DrawOp{Kind: DrawArc, X: x, Y: y, R: r, A0: a0, A1: a1, CCW: ccw})
@@ -995,6 +1001,7 @@ func (d *Drawing) Arc(x, y, r, a0, a1 float32, ccw bool) *Drawing {
 // a line, as the web's arcTo. A negative radius adds nothing.
 func (d *Drawing) ArcTo(x1, y1, x2, y2, r float32) *Drawing {
 	if r < 0 {
+		d.noBind = true
 		return d
 	}
 	t := d.tracked()
@@ -1003,10 +1010,12 @@ func (d *Drawing) ArcTo(x1, y1, x2, y2, r float32) *Drawing {
 	}
 	inv, ok := t.st.m.invert()
 	if !ok {
+		d.noBind = true
 		return d
 	}
 	p0 := inv.apply(t.cur)
 	d.restorePath()
+	d.noBind = false
 	d.Ops = appendArcTo(d.Ops, p0, x1, y1, x2, y2, r)
 	return d
 }
@@ -1017,10 +1026,12 @@ func (d *Drawing) ArcTo(x1, y1, x2, y2, r float32) *Drawing {
 // radius is negative, it adds nothing.
 func (d *Drawing) EllipseArc(x, y, rx, ry, rotation, a0, a1 float32, ccw bool) *Drawing {
 	if rx < 0 || ry < 0 {
+		d.noBind = true
 		return d
 	}
 	has := d.tracked().has
 	d.restorePath()
+	d.noBind = false
 	d.Ops = appendEllipseArc(d.Ops, has, x, y, rx, ry, rotation, a0, a1, ccw)
 	return d
 }
@@ -1039,6 +1050,7 @@ func (d *Drawing) RoundRect(x, y, w, h, r float32) *Drawing {
 // as the web's roundRect.
 func (d *Drawing) RoundRectCorners(x, y, w, h, topLeft, topRight, bottomRight, bottomLeft float32) *Drawing {
 	d.restorePath()
+	d.noBind = false
 	d.Ops = appendRoundRect(d.Ops, x, y, w, h, [4]float32{topLeft, topRight, bottomRight, bottomLeft})
 	return d
 }
@@ -1047,6 +1059,7 @@ func (d *Drawing) RoundRectCorners(x, y, w, h, topLeft, topRight, bottomRight, b
 // subpath of its own. If either radius is negative, it adds nothing.
 func (d *Drawing) Ellipse(x, y, rx, ry float32) *Drawing {
 	if rx < 0 || ry < 0 {
+		d.noBind = true
 		return d
 	}
 	return d.op(DrawOp{Kind: DrawEllipse, X: x, Y: y, R: rx, RY: ry})
@@ -1072,6 +1085,7 @@ func (d *Drawing) ClipPath(p *Path, rule FillRule) *Drawing {
 // rectangle alone.
 func (d *Drawing) withPath(p *Path, use DrawOp) *Drawing {
 	t := d.tracked()
+	d.noBind = false
 	d.Ops = append(d.Ops, DrawOp{Kind: DrawBeginPath})
 	if p != nil {
 		d.Ops = append(d.Ops, p.ops...)
@@ -1453,6 +1467,7 @@ func (d *Drawing) DrawImageFrom(img ImageSource, sx, sy, sw, sh, x, y, w, h floa
 // platform's text engine.
 func (d *Drawing) DrawSVG(svg *SVG, x, y float32) *Drawing {
 	if svg == nil {
+		d.noBind = true
 		return d
 	}
 	w, h := svg.Size()
@@ -1466,15 +1481,18 @@ func (d *Drawing) DrawSVG(svg *SVG, x, y float32) *Drawing {
 // platform's text engine.
 func (d *Drawing) DrawSVGIn(svg *SVG, x, y, w, h float32) *Drawing {
 	if svg == nil || w <= 0 || h <= 0 {
+		d.noBind = true
 		return d
 	}
 	t := d.tracked()
 	hasPath := len(t.pathOps) > 0
 	color := t.st.fill
+	before := len(d.Ops)
 	svg.drawAt(d, x, y, w, h, color)
 	if len(svg.ops) > 0 || svg.aspectSlice {
 		d.Ops = append(d.Ops, DrawOp{Kind: DrawBeginPath})
 	}
+	d.noBind = len(d.Ops) == before
 	if hasPath {
 		d.pathAside = true
 	}
@@ -1511,7 +1529,7 @@ func (d *Drawing) DrawTintedImageFrom(img ImageSource, tint Color, sx, sy, sw, s
 // value of node, every frame it changes, in place of the one recorded.
 // The queries and the text placement read the recorded value.
 func (d *Drawing) Bind(arg DrawArg, node AnimatedArg) *Drawing {
-	if node == nil || len(d.Ops) == 0 || d.Ops[len(d.Ops)-1].Kind == DrawVertices {
+	if node == nil || d.noBind || len(d.Ops) == 0 || d.Ops[len(d.Ops)-1].Kind == DrawVertices {
 		return d
 	}
 	if id := node.AnimatedNodeID(); id != 0 {
