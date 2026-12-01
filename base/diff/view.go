@@ -158,8 +158,8 @@ type DiffView struct {
 	// UnifiedFunc replaces Unified and switches between unified and split
 	// layout in place when the signals it reads change.
 	UnifiedFunc func() bool
-	Inline     Inline
-	Indicators Indicators
+	Inline      Inline
+	Indicators  Indicators
 	// ContextLines is the unchanged lines shown around each change: 3 when
 	// 0, none when negative. ExpandAll shows every one.
 	ContextLines int

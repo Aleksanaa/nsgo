@@ -442,9 +442,9 @@ type Editor struct {
 	// LanguageFunc replaces Language and updates highlighting and language
 	// rules in place when the signals it reads change.
 	LanguageFunc func() string
-	Placeholder string
-	ReadOnly    bool
-	AutoFocus   bool
+	Placeholder  string
+	ReadOnly     bool
+	AutoFocus    bool
 	// NoLineNumbers hides the numbers; SoftWrap wraps long lines at the
 	// editor's width.
 	NoLineNumbers, SoftWrap bool
