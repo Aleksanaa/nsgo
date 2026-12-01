@@ -2,6 +2,7 @@ package editor_test
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -350,28 +351,127 @@ func TestEditorMarksTheGutterAndOverviewRuler(t *testing.T) {
 }
 
 func TestLanguageFuncUpdatesHighlightingAndRules(t *testing.T) {
+	var b strings.Builder
+	for i := range 40 {
+		if i == 5 {
+			b.WriteString("func main() {}\n")
+		} else {
+			fmt.Fprintf(&b, "line%d\n", i)
+		}
+	}
 	var lang *core.Signal[string]
 	var seen []string
+	ref := &editor.Ref{}
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		lang = core.NewSignal(cx, "go")
+		lang = core.NewSignal(cx, "")
 		return editor.Editor{
-			DefaultValue: "func main() {}\n",
+			Ref:          ref,
+			DefaultValue: b.String(),
 			LanguageFunc: lang.Get,
+			LineHeight:   20,
 			Highlighter: func(name string) editor.Highlighter {
 				seen = append(seen, name)
 				return nil
 			},
 			TestID: "ed",
-			Style:  core.Style{Width: core.Pt(300), Height: core.Pt(120)},
+			Style:  core.Style{Width: core.Pt(300), Height: core.Pt(160)},
 		}
 	})
 	app.Settle()
-	if len(seen) != 1 || seen[0] != "go" {
-		t.Fatalf("initial highlighter calls = %v, want [go]", seen)
+	if !slices.Equal(seen, []string{""}) {
+		t.Fatalf("initial highlighter calls = %v, want [\"\"]", seen)
 	}
+	// Set selection on line 5 and scroll so line 5 is in view.
+	wantSel := []editor.Selection{{Anchor: editor.Position{Line: 5, Column: 0}, Head: editor.Position{Line: 5, Column: 4}}}
+	ref.SetSelections(wantSel)
+	ref.SetScrollOffset(core.Point{Y: 40})
+	app.Settle()
+	keywordColor := core.RGB(0x8250df)
+	plainColor := app.SpanStyle("text:/func main/ >> nth=0").Color
+	if plainColor == keywordColor {
+		t.Fatalf("initial plaintext already has keyword color %#x", plainColor)
+	}
+	// Switch from initial plaintext to Go: highlighting starts, selection and scroll stay intact.
+	app.Post(func() { lang.Set("go") })
+	app.WaitUntil(5*time.Second, func() bool {
+		return app.SpanStyle("text:/func main/ >> nth=0").Color == keywordColor
+	})
+	if !slices.Equal(seen, []string{"", "go"}) {
+		t.Fatalf("highlighter calls after plaintext -> go = %v, want [\"\" go]", seen)
+	}
+	if got := ref.Selections(); !slices.Equal(got, wantSel) {
+		t.Fatalf("selections after language switch = %+v, want %+v", got, wantSel)
+	}
+	if got := ref.ScrollOffset(); got.Y != 40 {
+		t.Fatalf("scroll Y after language switch = %v, want 40", got.Y)
+	}
+	// Go language rules: // comment toggle and hard tab indent.
+	ref.SetSelections([]editor.Selection{{Anchor: editor.Position{Line: 5, Column: 0}, Head: editor.Position{Line: 5, Column: 0}}})
+	ref.Run(editor.ToggleComment)
+	if !strings.Contains(ref.Value(), "\n// func main() {}\n") {
+		t.Fatalf("go ToggleComment got %q", ref.Value())
+	}
+	ref.Run(editor.ToggleComment)
+	ref.Run(editor.Indent)
+	if !strings.Contains(ref.Value(), "\n\tfunc main() {}\n") {
+		t.Fatalf("go Indent got %q", ref.Value())
+	}
+	ref.Run(editor.Outdent)
+
+	// Python language rules: # comment toggle and 4-space default indent.
 	app.Post(func() { lang.Set("python") })
 	app.Settle()
-	if len(seen) != 2 || seen[1] != "python" {
-		t.Fatalf("highlighter calls after LanguageFunc update = %v, want [go python]", seen)
+	if !slices.Equal(seen, []string{"", "go", "python"}) {
+		t.Fatalf("highlighter calls after python = %v", seen)
+	}
+	ref.Run(editor.ToggleComment)
+	if !strings.Contains(ref.Value(), "\n# func main() {}\n") {
+		t.Fatalf("python ToggleComment got %q", ref.Value())
+	}
+	ref.Run(editor.ToggleComment)
+	ref.Run(editor.Indent)
+	if !strings.Contains(ref.Value(), "\n    func main() {}\n") {
+		t.Fatalf("python default 4-space Indent got %q", ref.Value())
+	}
+	ref.Run(editor.Outdent)
+
+	// TypeScript language rules: 2-space default tabSize when TabSize == 0.
+	app.Post(func() { lang.Set("typescript") })
+	app.Settle()
+	ref.Run(editor.Indent)
+	if !strings.Contains(ref.Value(), "\n  func main() {}\n") {
+		t.Fatalf("typescript default 2-space Indent got %q", ref.Value())
+	}
+	ref.Run(editor.Outdent)
+
+	// Switch back to Go then immediately to plaintext without panic; colors clear.
+	app.Post(func() { lang.Set("go") })
+	app.Post(func() { lang.Set("") })
+	app.Settle()
+	if got := app.SpanStyle("text:/func main/ >> nth=0").Color; got != plainColor {
+		t.Fatalf("plaintext color after go -> \"\" = %#x, want %#x", got, plainColor)
+	}
+}
+
+func TestLanguageFuncRespectsExplicitTabSize(t *testing.T) {
+	var lang *core.Signal[string]
+	ref := &editor.Ref{}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		lang = core.NewSignal(cx, "python")
+		return editor.Editor{
+			Ref:          ref,
+			DefaultValue: "x = 1\n",
+			LanguageFunc: lang.Get,
+			TabSize:      6,
+			TestID:       "ed",
+			Style:        core.Style{Width: core.Pt(300), Height: core.Pt(120)},
+		}
+	})
+	app.Settle()
+	app.Post(func() { lang.Set("typescript") })
+	app.Settle()
+	ref.Run(editor.Indent)
+	if got := ref.Value(); got != "      x = 1\n" {
+		t.Fatalf("explicit TabSize=6 after switching to typescript gave %q, want 6 spaces", got)
 	}
 }

@@ -131,3 +131,43 @@ func TestViewExpandsCollapsedLinesFromAButtonAcrossTheSeparator(t *testing.T) {
 		t.Fatal(app.Dump())
 	}
 }
+
+func TestViewUnifiedFuncUpdatesSideBorder(t *testing.T) {
+	var unified *core.Signal[bool]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		unified = core.NewSignal(cx, false)
+		return View{
+			TestID:      "diff",
+			UnifiedFunc: unified.Get,
+			OldValue:    func() string { return "one\ntwo\n" },
+			NewValue:    func() string { return "one\nthree\n" },
+			Style:       core.Style{FlexGrow: 1},
+		}
+	}, nsgotest.Size(600, 400))
+	app.Settle()
+	rows := app.Query("id:diff >> id:diff-rows")
+	if len(rows) != 2 {
+		t.Fatalf("split diff-rows = %d, want 2", len(rows))
+	}
+	if side := rows[0].Parent.Parent; side.Style.Borders.Right != 1 || side.Style.BorderColors.Right == 0 {
+		t.Fatalf("split side style = %+v, want right border 1", side.Style)
+	}
+	app.Post(func() { unified.Set(true) })
+	app.Settle()
+	rows = app.Query("id:diff >> id:diff-rows")
+	if len(rows) != 1 {
+		t.Fatalf("unified diff-rows = %d, want 1", len(rows))
+	}
+	if side := rows[0].Parent.Parent; side.Style.Borders.Right != 0 {
+		t.Fatalf("unified side style = %+v, want no right border", side.Style)
+	}
+	app.Post(func() { unified.Set(false) })
+	app.Settle()
+	rows = app.Query("id:diff >> id:diff-rows")
+	if len(rows) != 2 {
+		t.Fatalf("restored split diff-rows = %d, want 2", len(rows))
+	}
+	if side := rows[0].Parent.Parent; side.Style.Borders.Right != 1 || side.Style.BorderColors.Right == 0 {
+		t.Fatalf("restored split side style = %+v, want right border 1", side.Style)
+	}
+}

@@ -13,7 +13,7 @@ import (
 func Options() []tsx.Option {
 	return []tsx.Option{
 		tsx.Enum(map[string]diff.Expansion{"down": diff.ExpandDown, "all": diff.ExpandEvery, "up": diff.ExpandUp}),
-		tsx.Flag("Unified", "layout", "unified", "DiffLayout"),
+		tsx.Flag("UnifiedFunc", "layout", "unified", "DiffLayout"),
 		tsx.Event("OnChange", "change"), tsx.Event("OnLineNumberPress", "line"), tsx.Event("OnStatsChange", "stats"),
 		tsx.Event("OnLineSelectionChange", "range"), tsx.Event("OnFileToggle", "file"), tsx.Event("OnHunkBoundsChange", "hunks"),
 		tsx.Enum(map[string]diff.FileStatus{"added": diff.FileAdded, "copied": diff.FileCopied, "deleted": diff.FileDeleted, "modified": diff.FileModified, "renamed": diff.FileRenamed}),

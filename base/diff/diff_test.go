@@ -1,10 +1,12 @@
 package diff
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -532,8 +534,8 @@ func TestDiffReactiveLanguageAndUnified(t *testing.T) {
 	if len(seen) != 1 || seen[0] != "go" {
 		t.Fatalf("initial highlighter calls = %v, want [go]", seen)
 	}
-	if got := len(app.Query("id:diff-scroll >> role:region")); got != 0 {
-		// Sanity: no error; check split vs unified via row count or height
+	if got := len(app.Query("id:diff-rows")); got != 2 {
+		t.Fatalf("split diff-rows = %d, want 2", got)
 	}
 	// Switch language reactively.
 	app.Post(func() { lang.Set("rust") })
@@ -541,11 +543,166 @@ func TestDiffReactiveLanguageAndUnified(t *testing.T) {
 	if len(seen) != 2 || seen[1] != "rust" {
 		t.Fatalf("highlighter calls after LanguageFunc update = %v, want [go rust]", seen)
 	}
-	// Toggle split -> unified -> split reactively without panic or lost lines.
+	// Toggle split -> unified -> split reactively and verify rendered columns.
 	app.Post(func() { unified.Set(true) })
 	app.Settle()
+	if got := len(app.Query("id:diff-rows")); got != 1 {
+		t.Fatalf("unified diff-rows = %d, want 1", got)
+	}
+	app.Find("text:b")
 	app.Find("text:B")
 	app.Post(func() { unified.Set(false) })
 	app.Settle()
+	if got := len(app.Query("id:diff-rows")); got != 2 {
+		t.Fatalf("restored split diff-rows = %d, want 2", got)
+	}
 	app.Find("text:B")
+}
+
+func TestDiffReactiveLanguagePreservesStateAndClearsToPlaintext(t *testing.T) {
+	var b strings.Builder
+	for i := range 30 {
+		fmt.Fprintf(&b, "func line%d() { return }\n", i)
+	}
+	oldText := b.String()
+	newText := strings.Replace(oldText, "func line15() { return }\n", "func line15() { changed() }\n", 1)
+	var lang *core.Signal[string]
+	ref := &Ref{}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		lang = core.NewSignal(cx, "go")
+		return DiffView{
+			Ref:          ref,
+			OldValue:     func() string { return oldText },
+			NewValue:     func() string { return newText },
+			LanguageFunc: lang.Get,
+			LineHeight:   20,
+			TestID:       "dv",
+			Style:        core.Style{Width: core.Pt(600), Height: core.Pt(200)},
+		}
+	})
+	app.Settle()
+	// Wait for Go syntax highlighting (Light[Keyword] = #8250df).
+	keywordColor := core.RGB(0x8250df)
+	app.WaitUntil(5*time.Second, func() bool {
+		return app.SpanStyle("text:/func line15/ >> nth=0").Color == keywordColor
+	})
+	// Expand gap 0, select a line, and scroll down.
+	ref.Expand(0, ExpandEvery, 0)
+	app.Settle()
+	if app.Exists("text:⋯ 12 unchanged lines") {
+		t.Fatal("gap 0 did not expand")
+	}
+	ref.v.selectLine(New, 15, false)
+	ref.SetScrollOffset(80)
+	app.Settle()
+	wantSel, ok := ref.SelectedLines()
+	if !ok || wantSel != (LineRange{Side: New, Start: 15, End: 15}) {
+		t.Fatalf("initial selection = %+v (ok=%v)", wantSel, ok)
+	}
+	wantScroll := ref.ScrollOffset()
+	if wantScroll != 80 {
+		t.Fatalf("initial scroll = %v, want 80", wantScroll)
+	}
+	// Switch to plaintext: tokens clear immediately, state is preserved.
+	app.Post(func() { lang.Set("") })
+	app.Settle()
+	if got := app.SpanStyle("text:/func line15/ >> nth=0").Color; got == keywordColor {
+		t.Fatalf("plaintext still has Go keyword color %#x", got)
+	}
+	if gotSel, ok := ref.SelectedLines(); !ok || gotSel != wantSel {
+		t.Fatalf("selection after language change = %+v (ok=%v), want %+v", gotSel, ok, wantSel)
+	}
+	if app.Exists("text:⋯ 12 unchanged lines") {
+		t.Fatal("expanded gap collapsed after language change")
+	}
+	if gotScroll := ref.ScrollOffset(); gotScroll != wantScroll {
+		t.Fatalf("scroll after language change = %v, want %v", gotScroll, wantScroll)
+	}
+	// Switch back to Go: syntax highlighting returns, state stays preserved.
+	app.Post(func() { lang.Set("go") })
+	app.WaitUntil(5*time.Second, func() bool {
+		return app.SpanStyle("text:/func line15/ >> nth=0").Color == keywordColor
+	})
+	if gotSel, ok := ref.SelectedLines(); !ok || gotSel != wantSel {
+		t.Fatalf("selection after re-highlighting = %+v (ok=%v), want %+v", gotSel, ok, wantSel)
+	}
+}
+
+func TestDiffSoftWrapWithUnifiedFunc(t *testing.T) {
+	long := strings.Repeat("word ", 40)
+	var unified *core.Signal[bool]
+	ref := &Ref{}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		unified = core.NewSignal(cx, false)
+		return DiffView{
+			Ref:         ref,
+			OldValue:    func() string { return "a\n" },
+			NewValue:    func() string { return "a\n" + long + "\nb\n" },
+			SoftWrap:    true,
+			UnifiedFunc: unified.Get,
+			Style:       core.Style{Width: core.Pt(400), Height: core.Pt(400)},
+		}
+	})
+	app.Settle()
+	if got := len(app.Query("id:diff-rows")); got != 2 {
+		t.Fatalf("split diff-rows = %d, want 2", got)
+	}
+	splitCols, splitHeight := ref.v.wrapCols, ref.v.height()
+	if splitCols <= 0 {
+		t.Fatalf("split wrapCols = %d, want > 0", splitCols)
+	}
+	// Unified gives the full width, so wrapCols widens and total height shrinks.
+	app.Post(func() { unified.Set(true) })
+	app.Settle()
+	if got := len(app.Query("id:diff-rows")); got != 1 {
+		t.Fatalf("unified diff-rows = %d, want 1", got)
+	}
+	if ref.v.wrapCols <= splitCols {
+		t.Fatalf("unified wrapCols = %d, want > split %d", ref.v.wrapCols, splitCols)
+	}
+	if ref.v.height() >= splitHeight {
+		t.Fatalf("unified height = %v, want < split %v", ref.v.height(), splitHeight)
+	}
+	// Back to split restores wrapCols and height.
+	app.Post(func() { unified.Set(false) })
+	app.Settle()
+	if got := len(app.Query("id:diff-rows")); got != 2 {
+		t.Fatalf("restored split diff-rows = %d, want 2", got)
+	}
+	if ref.v.wrapCols != splitCols || ref.v.height() != splitHeight {
+		t.Fatalf("restored wrapCols=%d height=%v, want %d %v", ref.v.wrapCols, ref.v.height(), splitCols, splitHeight)
+	}
+}
+
+func TestDiffPatchWithLanguageFunc(t *testing.T) {
+	var lang *core.Signal[string]
+	var seen []string
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		lang = core.NewSignal(cx, "")
+		return DiffView{
+			Patch:        func() string { return patch },
+			LanguageFunc: lang.Get,
+			Highlighter: func(name string) Highlighter {
+				seen = append(seen, name)
+				return nil
+			},
+			Style: core.Style{Width: core.Pt(600), Height: core.Pt(400)},
+		}
+	})
+	app.Settle()
+	if !slices.Equal(seen, []string{"main.go", "new.txt"}) {
+		t.Fatalf("initial patch languages = %v, want [main.go new.txt]", seen)
+	}
+	seen = nil
+	app.Post(func() { lang.Set("python") })
+	app.Settle()
+	if !slices.Equal(seen, []string{"python", "python"}) {
+		t.Fatalf("override patch languages = %v, want [python python]", seen)
+	}
+	seen = nil
+	app.Post(func() { lang.Set("") })
+	app.Settle()
+	if !slices.Equal(seen, []string{"main.go", "new.txt"}) {
+		t.Fatalf("restored patch path languages = %v, want [main.go new.txt]", seen)
+	}
 }

@@ -87,7 +87,6 @@ type ed struct {
 	// The last text OnChange reported, to know its echo.
 	reported string
 	langName string
-	version  int
 	// Search.
 	search Search
 	re     *regexp.Regexp
@@ -188,6 +187,7 @@ func newEd(cx *core.Scope, p Editor) *ed {
 
 // setLanguage resolves name into language rules and a fresh highlighter.
 func (e *ed) setLanguage(name string, notify bool) {
+	prevTab := e.st.tab
 	e.langName = name
 	lang := languageOf(name)
 	e.st.lang = lang
@@ -198,7 +198,6 @@ func (e *ed) setLanguage(name string, notify bool) {
 	if e.p.HardTabs {
 		e.st.hard = true
 	}
-	e.version++
 	e.hl = nil
 	if e.p.Highlighter != nil {
 		if app := e.p.Highlighter(name); app != nil {
@@ -209,9 +208,15 @@ func (e *ed) setLanguage(name string, notify bool) {
 		e.hl = newHighlighter(lang, e.st.r().lines())
 	}
 	if notify {
+		if e.st.tab != prevTab {
+			e.st.candOK = false
+			e.syncLayout(true)
+			e.measure()
+		}
 		e.cx.Batch(func() {
 			e.hlRev.Update(inc)
 			e.textRev.Update(inc)
+			e.selRev.Update(inc)
 		})
 	}
 }
@@ -288,7 +293,7 @@ func (e *ed) follow() {
 		})
 	}
 	// Highlighting runs jobs for the rows in view.
-	if e.hl != nil {
+	if e.hl != nil || (e.p.LanguageFunc != nil && (!e.p.NoHighlighting || e.p.Highlighter != nil)) {
 		e.cx.Effect(func() {
 			e.textRev.Get()
 			s, end := e.windowRows()
@@ -1061,12 +1066,13 @@ func (e *ed) highlight(from, to int) {
 	r := e.st.r()
 	lineFrom := e.st.disp.row(min(from, max(e.st.disp.count()-1, 0)), r).line
 	lineTo := e.st.disp.row(min(max(to-1, 0), max(e.st.disp.count()-1, 0)), r).line + 1
-	start, end, ok := e.hl.next(r, lineFrom, lineTo)
+	hl := e.hl
+	start, end, ok := hl.next(r, lineFrom, lineTo)
 	if !ok {
 		return
 	}
 	version := e.st.buf.version
-	lexer, app := e.hl.lexer, e.hl.app
+	lexer, app := hl.lexer, hl.app
 	var lines []string
 	if app != nil {
 		// The app's highlighter sees the whole text.
@@ -1090,8 +1096,8 @@ func (e *ed) highlight(from, to int) {
 		}
 		e.cx.Post(func() {
 			e.hlRunning = false
-			if e.st.buf.version == version {
-				e.hl.take(start, toks)
+			if e.hl == hl && e.st.buf.version == version {
+				hl.take(start, toks)
 				e.hlRev.Update(inc)
 			}
 			var s, end int

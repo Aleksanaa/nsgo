@@ -182,11 +182,20 @@ func eventSetter(t reflect.Type, prop string, names []string) func(p *props, v r
 	}
 }
 
-// Flag sets the bool field from prop, a choice of names: true when it is
-// on. It is declared as choices, a TypeScript union of the names:
-// Flag("Unified", "layout", "unified", `"split" | "unified"`).
+// Flag sets the bool or func() bool field from prop, a choice of names: true
+// when it is on. It is declared as choices, a TypeScript union of the names:
+// Flag("UnifiedFunc", "layout", "unified", `"split" | "unified"`).
 func Flag(field, prop, on, choices string) Option {
-	return custom(field, func(p *props, v reflect.Value) { v.SetBool(p.str(prop) == on) }, prop+"?: "+choices)
+	return custom(field, func(p *props, v reflect.Value) {
+		if v.Kind() == reflect.Func {
+			if !p.getterProp(prop) {
+				return
+			}
+			v.Set(reflect.ValueOf(func() bool { return p.str(prop) == on }).Convert(v.Type()))
+			return
+		}
+		v.SetBool(p.str(prop) == on)
+	}, prop+"?: "+choices)
 }
 
 // SandboxSafe gives what Register, RegisterClass, RegisterStatics or a part registers to the bundles a Sandbox runs, such as plugins, in the modules they import: only what reaches nothing past the sandbox's capabilities and acts on nothing outside the view that shows it. What is registered without it they import only as Sandbox.Modules names it, as a terminal, which starts programs, or a scroll bar theme, which restyles the whole window.

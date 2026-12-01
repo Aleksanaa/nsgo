@@ -332,7 +332,7 @@ type dv struct {
 	annH        map[string]float32
 	lang        string
 	unified     bool
-	unifiedSig  *core.Memo[bool]
+	unifiedSig  *core.Signal[bool]
 }
 
 // Render implements core.Node.
@@ -362,13 +362,12 @@ func (p DiffView) Render(cx *core.Scope) core.Node {
 	if p.Ref != nil {
 		p.Ref.v = v
 	}
-	v.unifiedSig = core.NewMemo(cx, func() bool {
-		if p.UnifiedFunc != nil {
-			return p.UnifiedFunc()
-		}
-		return p.Unified
-	})
-	v.unified = core.Untracked(cx, v.unifiedSig.Get)
+	initialUnified := p.Unified
+	if p.UnifiedFunc != nil {
+		cx.Untrack(func() { initialUnified = p.UnifiedFunc() })
+	}
+	v.unified = initialUnified
+	v.unifiedSig = core.NewSignal(cx, initialUnified)
 	v.window = core.NewMemo(cx, v.measureWindow)
 	v.followWidth()
 	if p.Annotations != nil {
@@ -402,25 +401,47 @@ func (p DiffView) Render(cx *core.Scope) core.Node {
 		}
 		return t
 	})
+	var loaded bool
+	var prev [3]string
 	cx.Effect(func() {
 		t := texts.Get()
 		cx.Untrack(func() {
-			v.lang = t[3]
-			v.load(t[0], t[1], t[2])
+			cur := [3]string{t[0], t[1], t[2]}
+			if !loaded || cur != prev {
+				loaded, prev = true, cur
+				v.lang = t[3]
+				v.load(t[0], t[1], t[2])
+				return
+			}
+			if t[3] != v.lang {
+				v.setLanguage(t[3])
+			}
 		})
 	})
 	if p.UnifiedFunc != nil {
 		cx.Effect(func() {
-			u := v.unifiedSig.Get()
+			u := p.UnifiedFunc()
 			cx.Untrack(func() {
 				if u == v.unified {
 					return
 				}
 				v.unified = u
 				v.scrollX = 0
-				if v.m != nil {
-					v.build()
+				if v.p.SoftWrap {
+					if vw := v.viewWidth(); vw > 0 {
+						sw := v.halfWidth()
+						if u {
+							sw = vw
+						}
+						v.wrapCols = max(int((sw-v.gutterWidth()-16)/v.charW), 8)
+					}
 				}
+				cx.Batch(func() {
+					v.unifiedSig.Set(u)
+					if v.m != nil {
+						v.build()
+					}
+				})
 			})
 		})
 	}
@@ -733,15 +754,32 @@ func (v *dv) patchRows(rows []row, s segment, gap *int) []row {
 	return rows
 }
 
+// setLanguage updates syntax highlighting in place without reloading rows,
+// preserving line selection, expanded gaps and scroll position.
+func (v *dv) setLanguage(lang string) {
+	v.lang = lang
+	for i := range v.segs {
+		segLang := lang
+		if segLang == "" && v.segs[i].patch {
+			segLang = path.Base(v.segs[i].file.Path)
+		}
+		v.segs[i].lexer = syntax.Lexer(segLang)
+		v.segs[i].app = v.appHighlighter(segLang)
+	}
+	v.highlight()
+}
+
 // highlight lexes each file's sides on a goroutine of its own.
 func (v *dv) highlight() {
 	v.hlOld, v.hlNew = make([][]syntax.Tok, len(v.m.old)), make([][]syntax.Tok, len(v.m.new))
 	v.job++
 	job := v.job
+	started := false
 	for _, s := range v.segs {
 		if s.lexer == nil && s.app == nil {
 			continue
 		}
+		started = true
 		strip := func(lines []string) []string {
 			out := make([]string, len(lines))
 			for i, l := range lines {
@@ -768,6 +806,9 @@ func (v *dv) highlight() {
 				v.hlRev.Update(func(n int) int { return n + 1 })
 			})
 		}()
+	}
+	if !started {
+		v.hlRev.Update(func(n int) int { return n + 1 })
 	}
 }
 
