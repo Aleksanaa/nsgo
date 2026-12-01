@@ -150,6 +150,10 @@ type window struct {
 	kind       driver.SurfaceKind
 	hideOnBlur bool
 	visible    bool
+	// trayID is the tray icon a SurfaceTrayIcon draws (traydraw.go); trayDrawPending coalesces its redraws, and trayWalk is set while it walks the views to draw them.
+	trayID          uint32
+	trayDrawPending bool
+	trayWalk        bool
 	// showFirst waits for the first mount batch before presenting a newly opened window or panel, so GTK does not map an empty window first.
 	showFirst         firstShow
 	focused           bool
@@ -613,9 +617,7 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 		opts.TitleBar, opts.TitleBarHeight = cfg.TitleBar, cfg.TitleBarHeight
 	}
 	if cfg.Kind == driver.SurfaceTrayIcon {
-		// The status item is still registered, but Linux does not yet draw a
-		// surface into it. Keep the attached tree out of sight until that
-		// slice is implemented.
+		// The tree is drawn into the status item's pixmaps (traydraw.go), never a visible window.
 		opts.Hidden = true
 	}
 	child := newWindow(opts, false)
@@ -629,6 +631,7 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 	}
 	child.kind, child.hideOnBlur, child.noActivate, child.opts = cfg.Kind, cfg.HideOnBlur, cfg.NoActivate, opts
 	child.dock = cfg.Dock
+	child.trayID = cfg.Tray
 	// Applied as the window maps (windowMappedCallback).
 	child.workspaces = cfg.Workspaces
 	child.createWindow(opts)
@@ -1001,6 +1004,7 @@ func (w *window) applyBatches() {
 		w.reapply = false
 	}
 	done()
+	w.queueTrayDraw()
 }
 
 func closeRequestCallback(win uintptr, data uintptr) int32 {

@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/ebitengine/purego"
 
@@ -296,4 +297,128 @@ func TestTrayServesItsItemAndMenuOverDBus(t *testing.T) {
 			t.Error("a canceled tray Quit ended the app")
 		}
 	})
+}
+
+// TestTrayPixelsAreStraightARGB unpremultiplies GDK's pixels into the item's byte order.
+func TestTrayPixelsAreStraightARGB(t *testing.T) {
+	got := argbFromPremultipliedBGRA([]byte{0, 0, 128, 128, 10, 20, 30, 255, 0, 0, 0, 0})
+	if want := []byte{128, 255, 0, 0, 255, 30, 20, 10, 0, 0, 0, 0}; !bytes.Equal(got, want) {
+		t.Errorf("ARGB %v, want %v", got, want)
+	}
+}
+
+// TestTrayDrawsItsView reads the pixmaps a tray with only a view publishes, as a StatusNotifierItem host does, and their update after a signal the view reads changes.
+func TestTrayDrawsItsView(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	if os.Getenv("DBUS_SESSION_BUS_ADDRESS") == "" {
+		t.Skip("no session bus")
+	}
+	type controls struct {
+		cx     *core.Scope
+		change func()
+	}
+	ready := make(chan controls, 1)
+	app := core.AppRoot(func(cx *core.Scope) {
+		cx.SetShutdownMode(core.ShutdownOnExplicit)
+		var change func()
+		cx.NewTray(core.TrayOptions{Tooltip: "drawn", View: func(cx *core.Scope) core.Node {
+			shade := core.NewSignal(cx, core.RGB(0x00ff00))
+			change = func() { shade.Set(core.RGB(0x0000ff)) }
+			return core.View{StyleFunc: func() core.Style {
+				return core.Style{Width: core.Pt(22), Height: core.Pt(22), CornerRadius: 11, Background: shade.Get()}
+			}}
+		}})
+		ready <- controls{cx, func() { change() }}
+	})
+	w := startTestWindow(t, app, Options{Title: "nsgo-tray-view", ID: "dev.nsgo.trayviewtest", Width: 120, Height: 80, Hidden: true})
+	defer w.onLoop(t, w.close)
+	ctl := <-ready
+	var name string
+	for deadline := time.Now().Add(10 * time.Second); name == ""; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the tray drew no pixmaps")
+		}
+		w.onLoop(t, func() {
+			if tr := w.trays[1]; tr != nil && len(tr.drawn) == len(trayIconSizes) {
+				name = tr.name
+			}
+		})
+	}
+	trayBind()
+	bindSecrets()
+	bus := sessionBus()
+	str := func(s string) uintptr { return gVariantNewString(cstr(s)) }
+	get := func(property string) uintptr {
+		t.Helper()
+		reply := dbusCall(bus, name, trayItemPath, "org.freedesktop.DBus.Properties", "Get", str(trayItemInterface), str(property))
+		if reply == 0 {
+			t.Fatalf("Get %s failed", property)
+		}
+		defer gVariantUnref(reply)
+		child := gVariantGetChildValue(reply, 0)
+		defer gVariantUnref(child)
+		return gVariantGetVariant(child)
+	}
+	// centers reads the middle pixel of every pixmap, as ARGB.
+	centers := func() [][4]byte {
+		t.Helper()
+		pixmaps := get("IconPixmap")
+		defer gVariantUnref(pixmaps)
+		var out [][4]byte
+		for i := range gVariantNChildren(pixmaps) {
+			item := gVariantGetChildValue(pixmaps, i)
+			pw, ph := int(variantInt32(item, 0)), int(variantInt32(item, 1))
+			data := gVariantGetChildValue(item, 2)
+			var n uintptr
+			p := gVariantGetFixedArray(data, &n, 1)
+			if pw <= 0 || ph <= 0 || int(n) != pw*ph*4 || p == 0 {
+				t.Fatalf("pixmap %d is %dx%d with %d bytes", i, pw, ph, n)
+			}
+			pix := unsafe.Slice((*byte)(cPointer(p)), n)
+			if pix[0] > 32 {
+				t.Errorf("pixmap %d lost its transparent corner: alpha %d", i, pix[0])
+			}
+			at := (ph/2*pw + pw/2) * 4
+			out = append(out, [4]byte(pix[at:at+4]))
+			gVariantUnref(data)
+			gVariantUnref(item)
+		}
+		return out
+	}
+	iconName := get("IconName")
+	if got := goString(gVariantGetString(iconName, 0)); got != "" {
+		t.Errorf("IconName %q beside the drawn pixmaps", got)
+	}
+	gVariantUnref(iconName)
+	got := centers()
+	if len(got) != len(trayIconSizes) {
+		t.Fatalf("%d pixmaps, want %d", len(got), len(trayIconSizes))
+	}
+	for i, c := range got {
+		if c != [4]byte{255, 0, 255, 0} {
+			t.Errorf("pixmap %d's center ARGB %v, want green", i, c)
+		}
+	}
+	var newIcons atomic.Int32
+	callback := newCallback(func(conn, sender, path, iface, signal, params, data uintptr) {
+		newIcons.Add(1)
+	})
+	var subscription uint32
+	w.onLoop(t, func() {
+		subscription = gDBusConnectionSignalSubscribe(bus, cstr(name), cstr(trayItemInterface), cstr("NewIcon"), cstr(trayItemPath), nil, 0, callback, 0, 0)
+	})
+	defer w.onLoop(t, func() { gDBusConnectionSignalUnsubscribe(bus, subscription) })
+	ctl.cx.Post(ctl.change)
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if newIcons.Load() > 0 {
+			if c := centers()[0]; c == [4]byte{255, 0, 0, 255} {
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("after the signal changed: %d NewIcon, centers %v", newIcons.Load(), centers())
+		}
+	}
 }

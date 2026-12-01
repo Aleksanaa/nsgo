@@ -136,9 +136,8 @@ func (w *window) snapshotView(v *view, snap uintptr) {
 				if c == 0 {
 					continue
 				}
-				// A view inserted since the last layout has no allocation until
-				// the next frame's; a snapshot taken between skips it.
-				if !child.allocated && child.frame.Size.Width >= 1 && child.frame.Size.Height >= 1 &&
+				// A view inserted since the last layout has no allocation until the next frame's; a snapshot taken between skips it. A tray icon's views are never allocated and draw where their frames are (walkChild).
+				if !w.trayWalk && !child.allocated && child.frame.Size.Width >= 1 && child.frame.Size.Height >= 1 &&
 					gtkWidgetGetWidth(c) == 0 && gtkWidgetGetHeight(c) == 0 {
 					continue
 				}
@@ -156,9 +155,8 @@ func (w *window) snapshotView(v *view, snap uintptr) {
 				if c == v.fxArea {
 					continue // drawn only while its effect shows
 				}
-				// A view inserted since the last layout has no allocation until
-				// the next frame's; a snapshot taken between skips it.
-				if r, ok := lookupWidget(c); ok && r.v != nil && !r.v.allocated &&
+				// A view inserted since the last layout has no allocation until the next frame's; a snapshot taken between skips it, unless it draws a tray icon.
+				if r, ok := lookupWidget(c); ok && r.v != nil && !w.trayWalk && !r.v.allocated &&
 					r.v.frame.Size.Width >= 1 && r.v.frame.Size.Height >= 1 &&
 					gtkWidgetGetWidth(c) == 0 && gtkWidgetGetHeight(c) == 0 {
 					continue
@@ -267,8 +265,14 @@ func (w *window) snapshotChild(v *view, c, cur uintptr, clip bool, sh *shape) ui
 	return cur
 }
 
-// snapshotChildWidget snapshots child widget c of v into snap: walking directly into the next ancestor on backdropPath without touching GTK's cached render nodes, and delegating other children to GTK.
+// snapshotChildWidget snapshots child widget c of v into snap: walking directly into the next ancestor on backdropPath without touching GTK's cached render nodes, walking every view of a tray icon's tree (walkChild), and delegating other children to GTK.
 func (w *window) snapshotChildWidget(v *view, c, snap uintptr) {
+	if w.trayWalk {
+		if r, ok := lookupWidget(c); ok && r.v != nil {
+			w.walkChild(v, r.v, snap)
+		}
+		return
+	}
 	if next := w.backdropPath[v]; next != nil && next.widget == c {
 		ox, oy := float32(math.Round(float64(v.offset.X))), float32(math.Round(float64(v.offset.Y)))
 		gtkSnapshotSave(snap)

@@ -346,26 +346,24 @@ func (w *window) markAllocNeeded(v *view) {
 	}
 }
 
-// moved tells GTK that v's frame, transform or visibility AND its own drawing
-// changed: its parent places it again and v re-snapshots.
+// moved tells GTK that v's frame, transform or visibility AND its own drawing changed: its parent places it again and v re-snapshots. A tray icon's tree draws its icon again instead (queueTrayDraw), as do reposition and changed.
 func (w *window) moved(v *view) {
 	if v.widget == 0 {
 		return
 	}
+	w.queueTrayDraw()
 	if parent := gtkWidgetGetParent(v.widget); parent != 0 {
 		w.queueAllocate(parent)
 	}
 	gtkWidgetQueueDraw(v.widget)
 }
 
-// reposition tells GTK that only v's placement or transform in its parent
-// changed: its parent re-allocates it with the new transform while GTK keeps
-// v's cached GskRenderNode intact. Views whose own snapshot depends on their
-// transform (BackfaceHidden or shader effects) still queue a draw.
+// reposition tells GTK that only v's placement or transform in its parent changed: its parent re-allocates it with the new transform while GTK keeps v's cached GskRenderNode intact. Views whose own snapshot depends on their transform (BackfaceHidden or shader effects) still queue a draw.
 func (w *window) reposition(v *view) {
 	if v.widget == 0 {
 		return
 	}
+	w.queueTrayDraw()
 	if parent := gtkWidgetGetParent(v.widget); parent != 0 {
 		w.queueAllocate(parent)
 	}
@@ -377,6 +375,7 @@ func (w *window) reposition(v *view) {
 // changed tells GTK that something v draws changed.
 func (w *window) changed(v *view) {
 	if v.widget != 0 {
+		w.queueTrayDraw()
 		gtkWidgetQueueDraw(v.widget)
 	}
 }

@@ -454,7 +454,7 @@ macOS と Windows では、painted ウィンドウ内の画像で `Image.HitTest
 
 macOS の painted ウィンドウでは、`Video.HitTestAlpha`（TSX では `hitTestAlpha`）がデコードされたビデオフレームに同じしきい値を適用します。これは `Controls` がオフで、デスクトップペット用のアルファ付き HEVC のような変形されていないビデオトラックで動作します。0 の場合、フレームが利用できない場合、およびその他のデスクトップホストでは、ビデオビューの境界を使います。
 
-`desktop.NewTray` は、macOS と Windows で `TrayOptions.View` を使ってライブアイコンを描画できます。Windows は、ビューの透過レンダリングを通知領域のアイコンサイズに合わせ、ビューが変わるか画像の読み込みが完了すると更新します。アクションには `TrayOptions.OnClick`、`Panel`、`Menu` を使います。Linux は現在 PNG アイコンを表示します。トレイのビューを描画することは今後の目標です。
+`desktop.NewTray` は、macOS、Windows、Linux で `TrayOptions.View` を使ってライブアイコンを描画できます。Windows はビューの透過レンダリングを通知領域のアイコンサイズに合わせ、Linux は KDE Plasma や GNOME の AppIndicator 拡張機能などの StatusNotifierItem ホストが使うアイコンサイズで描画します。どちらもビューが変わるか画像の読み込みが完了すると更新します。アクションには `TrayOptions.OnClick`、`Panel`、`Menu` を使います。
 
 `desktop.OpenPanel` は、そのようなショートカットやトレイアイコンが表示するパネル、つまり他のウィンドウより前面にある枠なしのウィンドウを開きます。`desktop.OpenWindow`、`desktop.NewTray`、`mobile.OpenOverlay`、`audio.NewPlayer`、`audio.LoadSound`、`core.NewHolder` と同様に、実行中のハンドラーの所有者ではなく、渡した `cx` に直接属します。そのため、ボタンの `OnPress` からアプリのスコープを渡すと、ボタンのスコープがなくなった後もウィンドウ、パネル、プレーヤーは生き続けます。一方、リアクティブなプリミティブ（`Effect`、`Cleanup`、`AfterFunc`、`OnKey`）は実行中の所有者に属し、それは `cx.Run` で切り替わります。ポップアップカードは `Transparent` を指定したパネル上に自身を描画します。このパネルには独自の背景、枠、影がないため、表示されるのはカードの角丸と `BoxShadow` だけで、パネル内には影のための余白を取ります。`FitContent` は、最初に表示する前とコンテンツが変化したときに、`Width` と `Height` を上限としてパネルをコンテンツに合わせたサイズにします。`desktop.Transparent` は、透明なウィンドウの場合のように、パネルが現在独自の描画を何もしていないかどうかを示します。一方 `desktop.CanMakeWindowsTransparent` はウィンドウを透明にできるかどうかだけを示します。これが false の場合（コンポジターのない Linux など）は、コンテンツに背景を付けてください。
 

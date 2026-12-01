@@ -321,12 +321,12 @@ jobs:
           kill -0 "$wm_pid"
           go tool nsgo test -run '^TestOwnedWindowsFollow' ./internal/platform/linux -- -count=1
           SCRIPT
-      - name: Test Linux launcher menus and recent files
+      - name: Test Linux launcher menus, recent files and trays
         env:
           GDK_BACKEND: x11
           GSK_RENDERER: cairo
           GIO_USE_VFS: local
-        run: xvfb-run -a dbus-run-session -- go tool nsgo test -run '^(TestLauncherQuicklistOverDBus|TestRecentFilesPreserveOtherApplications|TestTrayServesItsItemAndMenuOverDBus)$' ./internal/platform/linux
+        run: xvfb-run -a dbus-run-session -- go tool nsgo test -run '^(TestLauncherQuicklistOverDBus|TestRecentFilesPreserveOtherApplications|TestTrayServesItsItemAndMenuOverDBus|TestTrayDrawsItsView)$' ./internal/platform/linux
       - name: Test X11 frontmost player states
         env:
           GDK_BACKEND: x11

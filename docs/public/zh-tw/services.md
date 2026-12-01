@@ -454,7 +454,7 @@ desktop.OpenPanel(cx, desktop.PanelOptions{Width: 600, Height: 400, PointerEvent
 
 在 macOS 的繪製視窗中，`Video.HitTestAlpha`（TSX 為 `hitTestAlpha`）會對解碼後的影片影格套用相同的門檻值。它在 `Controls` 關閉且影片軌未經變形時有效，例如作為桌面寵物、帶有 alpha 的 HEVC。零、無法取得影格的情況以及其他桌面主機，則使用影片檢視的邊界。
 
-`desktop.NewTray` 在 macOS 與 Windows 上可透過 `TrayOptions.View` 繪製即時圖示。Windows 會將檢視的透明呈現結果調整為通知區域的圖示大小，並在檢視變更或圖片載入完成時更新；其動作請使用 `TrayOptions.OnClick`、`Panel` 與 `Menu`。Linux 目前顯示 PNG 圖示；繪製其系統匣檢視仍是待實現的目標。
+`desktop.NewTray` 在 macOS、Windows 與 Linux 上可透過 `TrayOptions.View` 繪製即時圖示。Windows 會將檢視的透明呈現結果調整為通知區域的圖示大小，Linux 則以 KDE Plasma、GNOME 的 AppIndicator 擴充功能等 StatusNotifierItem 主機使用的圖示尺寸繪製；兩者都會在檢視變更或圖片載入完成時更新。其動作請使用 `TrayOptions.OnClick`、`Panel` 與 `Menu`。
 
 `desktop.OpenPanel` 會開啟這類快捷鍵或系統匣圖示所顯示的面板：一個位於其他視窗之上的無邊框視窗。如同 `desktop.OpenWindow`、`desktop.NewTray`、`mobile.OpenOverlay`、`audio.NewPlayer`、`audio.LoadSound` 與 `core.NewHolder`，它直接屬於你傳入的 `cx`，而非正在執行之處理常式的擁有者，因此從按鈕的 `OnPress` 傳入應用程式的作用域，可讓視窗、面板或播放器在該按鈕的作用域消失後繼續存在；反應式基本元件（`Effect`、`Cleanup`、`AfterFunc`、`OnKey`）則屬於正在執行的擁有者，而 `cx.Run` 會切換該擁有者。彈出卡片會在設定了 `Transparent` 的面板上繪製自己，該面板沒有自己的背景、外框或陰影，因此只會顯示卡片的圓角與 `BoxShadow`，並在面板內為陰影保留空間；`FitContent` 會在面板首次顯示前及內容變更時，將面板大小調整為其內容大小，上限為 `Width` 與 `Height`。`desktop.Transparent` 會說明面板目前是否沒有繪製任何自己的內容，就像透明視窗一樣，而 `desktop.CanMakeWindowsTransparent` 只說明視窗是否可以透明：在其為 false 的地方（例如沒有合成器的 Linux），請為內容加上背景。
 

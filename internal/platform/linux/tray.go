@@ -85,11 +85,11 @@ type linuxTray struct {
 	owner  uint32
 	itemID uint32
 	menuID uint32
-	// pixmap is the icon as the item's ARGB32 pixels, pixW by pixH, nil without a PNG.
-	pixmap     []byte
-	pixW, pixH int
-	menu       dbusMenu
-	popupID    uint32
+	// pixmap is the PNG icon as the item's ARGB32 pixels, nil without one; drawn are the pixmaps the tray's view last drew (traydraw.go), which win over it.
+	pixmap  *trayPixmap
+	drawn   []trayPixmap
+	menu    dbusMenu
+	popupID uint32
 	// asked are the hosts' AboutToShow calls for the menu, which wait for the app's menu (ItemTrayMenu) or until waitID's timeout.
 	asked  []uintptr
 	waitID uint32
@@ -151,6 +151,8 @@ func (w *window) applyTray(cfg driver.TrayConfig) {
 		}
 		return
 	}
+	// The view's surface opens after the tray: a tray that comes after its first batch has it drawn now.
+	defer w.surfaceWindow(cfg.View).queueTrayDraw()
 	if tr != nil {
 		was := tr.cfg
 		tr.setConfig(cfg)
@@ -238,7 +240,10 @@ func closeTrayConnection(bus uintptr) {
 // setConfig takes cfg and its icon's pixels.
 func (tr *linuxTray) setConfig(cfg driver.TrayConfig) {
 	if tr.pixmap == nil || !bytes.Equal(tr.cfg.Icon, cfg.Icon) {
-		tr.pixmap, tr.pixW, tr.pixH = trayIcon(cfg.Icon)
+		tr.pixmap = nil
+		if pix, w, h := trayIcon(cfg.Icon); pix != nil {
+			tr.pixmap = &trayPixmap{w: w, h: h, pix: pix}
+		}
 	}
 	tr.cfg = cfg
 }
@@ -392,7 +397,7 @@ func trayProperty(tr *linuxTray, appID string, property string) uintptr {
 	cfg := tr.cfg
 	// A host shows a named icon from the theme ahead of the pixmap, so an icon the app gives leaves the name out; the app's own installed icon shows without one.
 	iconName := appID
-	if tr.pixmap != nil {
+	if len(tr.pixmaps()) > 0 {
 		iconName = ""
 	}
 	switch property {
@@ -536,15 +541,32 @@ func trayIcon(data []byte) (pix []byte, w, h int) {
 	return pix, w, h
 }
 
-// pixmapVariant is the tray's a(iiay) pixmap; an empty array lets a host use IconName.
-func (tr *linuxTray) pixmapVariant() uintptr {
-	if tr.pixmap == nil {
-		return menuArray("(iiay)", nil)
+// trayPixmap is one of a StatusNotifierItem's icon pixmaps: w by h network-order ARGB32 pixels with straight alpha.
+type trayPixmap struct {
+	w, h int
+	pix  []byte
+}
+
+// pixmaps are the icons the tray publishes: what its view drew, else its PNG's, else none.
+func (tr *linuxTray) pixmaps() []trayPixmap {
+	if len(tr.drawn) > 0 {
+		return tr.drawn
 	}
+	if tr.pixmap != nil {
+		return []trayPixmap{*tr.pixmap}
+	}
+	return nil
+}
+
+// pixmapVariant is the tray's a(iiay) pixmaps; an empty array lets a host use IconName.
+func (tr *linuxTray) pixmapVariant() uintptr {
+	var items []uintptr
 	byteType := gVariantTypeNew(cstr("y"))
-	bytesValue := gVariantNewFixedArray(byteType, unsafe.Pointer(&tr.pixmap[0]), uintptr(len(tr.pixmap)), 1)
+	for _, p := range tr.pixmaps() {
+		bytesValue := gVariantNewFixedArray(byteType, unsafe.Pointer(&p.pix[0]), uintptr(len(p.pix)), 1)
+		children := []uintptr{gVariantNewInt32(int32(p.w)), gVariantNewInt32(int32(p.h)), bytesValue}
+		items = append(items, gVariantNewTuple(&children[0], uintptr(len(children))))
+	}
 	gVariantTypeFree(byteType)
-	children := []uintptr{gVariantNewInt32(int32(tr.pixW)), gVariantNewInt32(int32(tr.pixH)), bytesValue}
-	item := gVariantNewTuple(&children[0], uintptr(len(children)))
-	return menuArray("(iiay)", []uintptr{item})
+	return menuArray("(iiay)", items)
 }

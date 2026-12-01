@@ -454,7 +454,7 @@ macOS와 Windows에서 painted 창 안의 이미지는 `Image.HitTestAlpha`(TSX 
 
 painted macOS 창에서 `Video.HitTestAlpha`(TSX `hitTestAlpha`)는 디코딩된 비디오 프레임에 같은 임계값을 적용합니다. `Controls`가 꺼져 있고 변환되지 않은 비디오 트랙, 예를 들어 데스크톱 펫을 위한 알파 채널이 있는 HEVC에서 동작합니다. 0, 사용할 수 없는 프레임, 그리고 다른 데스크톱 호스트에서는 비디오 뷰의 경계를 사용합니다.
 
-`desktop.NewTray`는 macOS와 Windows에서 `TrayOptions.View`로 실시간 아이콘을 그릴 수 있습니다. Windows는 뷰의 투명 렌더링을 알림 영역의 아이콘 크기에 맞추고, 뷰가 바뀌거나 이미지 로드가 끝나면 갱신합니다. 동작에는 `TrayOptions.OnClick`, `Panel`, `Menu`를 사용하세요. Linux는 현재 PNG 아이콘을 표시하며, 트레이 뷰를 그리는 것은 아직 목표로 남아 있습니다.
+`desktop.NewTray`는 macOS, Windows, Linux에서 `TrayOptions.View`로 실시간 아이콘을 그릴 수 있습니다. Windows는 뷰의 투명 렌더링을 알림 영역의 아이콘 크기에 맞추고, Linux는 KDE Plasma나 GNOME의 AppIndicator 확장 같은 StatusNotifierItem 호스트가 쓰는 아이콘 크기로 그립니다. 둘 다 뷰가 바뀌거나 이미지 로드가 끝나면 갱신합니다. 동작에는 `TrayOptions.OnClick`, `Panel`, `Menu`를 사용하세요.
 
 `desktop.OpenPanel`은 그런 단축키나 트레이 아이콘이 표시하는 패널, 즉 다른 창들 위에 있는 테두리 없는 창을 엽니다. `desktop.OpenWindow`, `desktop.NewTray`, `mobile.OpenOverlay`, `audio.NewPlayer`, `audio.LoadSound`, `core.NewHolder`와 마찬가지로, 이것은 실행 중인 핸들러의 소유자가 아니라 전달한 `cx`에 직접 속하므로, 버튼의 `OnPress`에서 앱의 스코프를 전달하면 그 버튼의 스코프가 사라진 뒤에도 창, 패널 또는 플레이어가 살아 있습니다. 반면 반응형 기본 요소(`Effect`, `Cleanup`, `AfterFunc`, `OnKey`)는 실행 중인 소유자에 속하며, 이 소유자는 `cx.Run`이 전환합니다. 팝업 카드는 `Transparent`를 지정한 패널 위에 스스로를 그립니다. 이 패널에는 자체 배경, 테두리, 그림자가 없으므로 카드의 둥근 모서리와 `BoxShadow`만 보이며, 패널 안에 그림자를 위한 공간이 있어야 합니다. `FitContent`는 패널이 처음 표시되기 전과 콘텐츠가 바뀔 때 패널 크기를 `Width`와 `Height`까지 콘텐츠에 맞춥니다. `desktop.Transparent`는 투명 창과 마찬가지로 패널이 지금 자체적으로 아무것도 그리지 않는지 알려 주며, `desktop.CanMakeWindowsTransparent`는 창이 투명해질 수 있는지만 알려 줍니다. 이 값이 false인 경우, 예를 들어 컴포지터가 없는 Linux에서는 콘텐츠에 배경을 지정하세요.
 
