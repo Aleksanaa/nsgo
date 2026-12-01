@@ -165,9 +165,9 @@ func (o *surface) openSurface(cfg driver.SurfaceConfig) {
 		s.setExcludedFromCapture(true)
 	}
 	if cfg.Kind == driver.SurfaceWindow {
+		s.titleBar, s.titleHeight = cfg.TitleBar, cfg.TitleBarHeight
 		if cfg.TitleBar == driver.TitleBarHidden {
 			// Before it is placed and attached, so it never shows AppKit's title bar and the app's first layout and environment have the full-size content and the controls' area; the content, now the whole window, keeps the size asked for.
-			s.titleBar, s.titleHeight = cfg.TitleBar, cfg.TitleBarHeight
 			s.applyTitleBar()
 			window.Send(sel("setContentSize:"), apple.CGSize{Width: float64(cfg.Width), Height: float64(cfg.Height)})
 		}

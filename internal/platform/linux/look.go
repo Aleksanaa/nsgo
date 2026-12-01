@@ -82,9 +82,9 @@ func (w *window) applyLook(opts Options) {
 	if opts.SkipTaskbar {
 		w.setSkipTaskbar(true)
 	}
-	// Undecorated before GTK first maps the window, so its decorations never show; the environment the window first reports has the bar's height.
+	// Keep the requested title bar style (TitleBarSystem included), and undecorate before GTK first maps the window when hidden so its decorations never show; the environment the window first reports has the bar's height.
+	w.chrome.titleBar, w.chrome.height = opts.TitleBar, opts.TitleBarHeight
 	if opts.TitleBar == driver.TitleBarHidden {
-		w.chrome.titleBar, w.chrome.height = opts.TitleBar, opts.TitleBarHeight
 		gtkWindowSetDecorated(w.win, 0)
 	}
 }

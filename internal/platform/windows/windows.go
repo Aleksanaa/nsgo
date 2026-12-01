@@ -798,10 +798,10 @@ func Run(app engine.App, opts Options) {
 	w.updateIME()
 	w.configureGestures()
 	// A hidden root is no window the app shows: the main window the app opens takes it.
-	hideTitleBar := opts.TitleBar == driver.TitleBarHidden && !opts.Hidden
-	if hideTitleBar {
+	if !opts.Hidden {
 		w.chrome.titleBar, w.chrome.height = opts.TitleBar, opts.TitleBarHeight
 	}
+	hideTitleBar := opts.TitleBar == driver.TitleBarHidden && !opts.Hidden
 	w.env = w.environment()
 	w.devFrame.start(w)
 	defer w.devFrame.close()
@@ -1183,9 +1183,7 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 	hearTaskbarButton(hwnd)
 	child.updateIME()
 	child.configureGestures()
-	if opts.TitleBar == driver.TitleBarHidden {
-		child.chrome.titleBar, child.chrome.height = opts.TitleBar, opts.TitleBarHeight
-	}
+	child.chrome.titleBar, child.chrome.height = opts.TitleBar, opts.TitleBarHeight
 	child.env = child.environment()
 	child.appearance = opts.Appearance
 	child.applyCaption()

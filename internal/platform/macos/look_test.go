@@ -10,7 +10,9 @@ import (
 
 	"github.com/ebitengine/purego/objc"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 )
 
@@ -272,5 +274,63 @@ func TestDefaultTitleBarBlends(t *testing.T) {
 		check("material gone", true, nsColor(light), "NSAppearanceNameAqua")
 		s.command(&driver.WindowCommand{Action: driver.WindowSetBackground})
 		check("no color", false, windowColor, "")
+		s.command(&driver.WindowCommand{Action: driver.WindowSetBackground, Color: driver.RGBA(0x1e2030, 0.5)})
+		check("translucent color", false, windowColor, "")
+
+		// An embedded view never mutates its host window's titlebar transparency.
+		s.embedded = true
+		s.titleBar = driver.TitleBarHidden
+		s.applyTitleBarLook()
+		if objc.Send[bool](window, sel("titlebarAppearsTransparent")) {
+			t.Error("an embedded surface changed its host window's titlebar transparency")
+		}
+		s.embedded = false
+		s.titleBar = driver.TitleBarDefault
+	})
+}
+
+// Opening a window with TitleBarSystem keeps AppKit's opaque system title bar even once the core sends WindowSetBackground (#2852).
+func TestOpenWindowTitleBarSystemDoesNotBlend(t *testing.T) {
+	onMain(func() {
+		loadAppKit()
+		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+		defer pool.Send(sel("drain"))
+		owner := newSurface(Options{}, false)
+		owner.engine = engine.Start(owner, func(*core.Scope) core.Node { return core.View{} }, engine.Options{})
+		defer owner.destroy()
+		title := t.Name()
+		owner.openSurface(driver.SurfaceConfig{
+			ID:       1,
+			Width:    200,
+			Height:   120,
+			Title:    title,
+			Hidden:   true,
+			TitleBar: driver.TitleBarSystem,
+		})
+		var win *surface
+		for s := range surfaces {
+			if s.id == 1 && s.window != 0 && apple.GoString(s.window.Send(sel("title"))) == title {
+				win = s
+				break
+			}
+		}
+		if win == nil {
+			t.Fatal("window did not open")
+		}
+		defer win.destroy()
+		if win.titleBar != driver.TitleBarSystem {
+			t.Fatalf("opened titleBar = %v, want TitleBarSystem", win.titleBar)
+		}
+		win.command(&driver.WindowCommand{Action: driver.WindowSetBackground, Color: driver.RGB(0x1e2030)})
+		if win.blendsTitleBar() {
+			t.Error("a window opened with TitleBarSystem reports blendsTitleBar")
+		}
+		if objc.Send[bool](win.window, sel("titlebarAppearsTransparent")) {
+			t.Error("a window opened with TitleBarSystem turned its title bar transparent")
+		}
+		windowColor := objc.ID(apple.Class("NSColor")).Send(sel("windowBackgroundColor"))
+		if !objc.Send[bool](win.window.Send(sel("backgroundColor")), sel("isEqual:"), windowColor) {
+			t.Error("a window opened with TitleBarSystem replaced AppKit's window background color")
+		}
 	})
 }

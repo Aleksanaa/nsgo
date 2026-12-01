@@ -334,20 +334,17 @@ func (s *surface) applyTitleBar() {
 
 // blendsTitleBar reports whether the default title bar shows the color along the top of the content: the core knows one, and the window draws an opaque background, being neither transparent nor behind a material.
 func (s *surface) blendsTitleBar() bool {
-	return s.kind == driver.SurfaceWindow && !s.embedded && s.titleBar == driver.TitleBarDefault && s.background != 0 && !s.transparent && s.effect == 0
+	return s.kind == driver.SurfaceWindow && !s.embedded && s.titleBar == driver.TitleBarDefault && s.background&0xff == 0xff && !s.transparent && s.effect == 0
 }
 
 // applyTitleBarLook makes the title bar transparent while it is hidden or blends with the content, over the window's background (applyBackground), and has a blending bar's title and traffic lights read in the appearance of the color under them; otherwise they follow the window's.
 func (s *surface) applyTitleBarLook() {
 	w := s.window
-	if w == 0 || s.kind == driver.SurfacePanel {
-		return
+	if w == 0 || s.embedded || s.kind != driver.SurfaceWindow {
+		return // no window of the app's own
 	}
 	blends := s.blendsTitleBar()
 	w.Send(sel("setTitlebarAppearsTransparent:"), s.titleBar == driver.TitleBarHidden || blends)
-	if s.embedded || s.kind != driver.SurfaceWindow {
-		return // the host's window
-	}
 	s.applyBackground()
 	// The close button's superview is the title bar's view, whose appearance its title and buttons draw in.
 	close := w.Send(selStandardButton, 0)

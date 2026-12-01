@@ -25,3 +25,17 @@ func TestTitleBarCSS(t *testing.T) {
 		}
 	}
 }
+
+// applyLook keeps TitleBarSystem on a window opened with it so WindowSetBackground leaves the title bar to the theme (#2852).
+func TestApplyLookPreservesTitleBarSystem(t *testing.T) {
+	w := &window{win: 1, kind: driver.SurfaceWindow}
+	w.applyLook(Options{TitleBar: driver.TitleBarSystem})
+	if w.chrome.titleBar != driver.TitleBarSystem {
+		t.Fatalf("chrome.titleBar = %v, want TitleBarSystem", w.chrome.titleBar)
+	}
+	w.chrome.background = driver.RGB(0x1e2030)
+	w.applyTitleBarColor()
+	if w.chrome.titleProvider != 0 {
+		t.Error("a window opened with TitleBarSystem installed a titlebar CSS provider")
+	}
+}

@@ -195,3 +195,51 @@ func TestWindowExcludedFromCapture(t *testing.T) {
 		t.Errorf("the screen shows %06x under a window no longer excluded; want the window's %06x", got, magenta)
 	}
 }
+
+// TestTitleBarSystemAtOpenDoesNotBlend verifies that opening either a main window (Run) or a child window (openSurface) with TitleBarSystem preserves the style so WindowSetBackground never blends its caption (#2852).
+func TestTitleBarSystemAtOpenDoesNotBlend(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens windows")
+	}
+	dark := driver.RGB(0x1e2030)
+	t.Run("main", func(t *testing.T) {
+		started := make(chan struct{})
+		hwnd := startAppWith(t, func(*core.Scope) core.Node {
+			close(started)
+			return core.View{Style: core.Style{FlexGrow: 1, Background: dark}}
+		}, Options{Title: "nsgo-titlebar-system-main", Width: 180, Height: 100, TitleBar: driver.TitleBarSystem})
+		select {
+		case <-started:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the app did not start")
+		}
+		onMain(t, hwnd, func(w *window) {
+			if w.chrome.titleBar != driver.TitleBarSystem {
+				t.Errorf("main window titleBar = %v, want TitleBarSystem", w.chrome.titleBar)
+			}
+			w.windowCommand(&driver.WindowCommand{Action: driver.WindowSetBackground, Color: dark})
+			if w.blendsCaption() {
+				t.Error("main window opened with TitleBarSystem still blends its caption")
+			}
+		})
+	})
+	t.Run("child", func(t *testing.T) {
+		childTitle := "nsgo-titlebar-system-child"
+		startAppWith(t, core.AppRoot(func(cx *core.Scope) {
+			cx.SetShutdownMode(core.ShutdownOnExplicit)
+			cx.OpenWindow(core.WindowOptions{Title: childTitle, Width: 180, Height: 100, TitleBar: core.TitleBarSystem}, func(*core.Scope) core.Node {
+				return core.View{Style: core.Style{FlexGrow: 1, Background: dark}}
+			})
+		}), Options{Title: "nsgo-titlebar-system-host", Width: 180, Height: 100, Hidden: true})
+		child := waitForWindow(t, childTitle, nil)
+		onMain(t, child, func(w *window) {
+			if w.chrome.titleBar != driver.TitleBarSystem {
+				t.Errorf("child window titleBar = %v, want TitleBarSystem", w.chrome.titleBar)
+			}
+			w.windowCommand(&driver.WindowCommand{Action: driver.WindowSetBackground, Color: dark})
+			if w.blendsCaption() {
+				t.Error("child window opened with TitleBarSystem still blends its caption")
+			}
+		})
+	})
+}

@@ -626,3 +626,64 @@ func TestWindowBackgroundFollowsTopOfContent(t *testing.T) {
 	step("opaque again", func() { faded.Set(false) }, RGB(0x101010))
 	step("not spanning the edge", func() { half.Set(true) }, 0)
 }
+
+// Hoisted overlays and modals (such as toasts, dialogs and sheets) never override or clear the blended title bar color, and transparent pass-through siblings let the opaque color behind them show while translucent ones block it; a zero-width root reports 0 (#2852).
+func TestWindowBackgroundSkipsOverlaysAndTransparentSiblings(t *testing.T) {
+	var dialogOpen, modalOpen, absTint *Signal[bool]
+	h := newHost(t, Size{Width: 200, Height: 100}, func(cx *Scope) Node {
+		dialogOpen, modalOpen, absTint = NewSignal(cx, false), NewSignal(cx, false), NewSignal(cx, false)
+		return View{Style: Style{FlexGrow: 1}, Children: []Node{
+			View{Style: Style{FlexGrow: 1, Background: RGB(0x1e2030)}},
+			// A transparent absolute sibling spanning the top edge passes through until tinted.
+			View{StyleFunc: func() Style {
+				s := Style{Position: Absolute, Left: Pt(0), Top: Pt(0), Width: Pct(100), Height: Pt(40)}
+				if absTint.Get() {
+					s.Background = RGBA(0x000000, 0.5)
+				}
+				return s
+			}},
+			// A permanently mounted transparent top overlay, as ui.Toasts mounts.
+			Overlay{Style: Style{Position: Absolute, Left: Pt(0), Top: Pt(0), Width: Pct(100), Height: Pt(60)}},
+			// A covering translucent overlay, as ui.Dialog or ui.Sheet mounts.
+			Show{When: dialogOpen.Get, Then: func(*Scope) Node {
+				return Overlay{Style: Style{Position: Absolute, Left: Pt(0), Top: Pt(0), Width: Pct(100), Height: Pct(100), Background: RGBA(0x000000, 0.4)}}
+			}},
+			// A modal layer hoisted onto the root view.
+			Show{When: modalOpen.Get, Then: func(*Scope) Node {
+				return Modal{Style: Style{FlexGrow: 1, Background: RGB(0xffffff)}}
+			}},
+		}}
+	})
+	backgrounds := func(b *driver.MountBatch) []Color {
+		var out []Color
+		for _, it := range b.Items {
+			if it.Kind == driver.ItemWindow && it.Window.Action == driver.WindowSetBackground {
+				out = append(out, it.Window.Color)
+			}
+		}
+		return out
+	}
+	step := func(name string, change func(), want ...Color) {
+		t.Helper()
+		if change != nil {
+			change()
+		}
+		if got := backgrounds(h.commit()); !slices.Equal(got, want) {
+			t.Fatalf("%s: backgrounds = %v, want %v", name, got, want)
+		}
+	}
+	step("with transparent overlay and absolute sibling", nil, RGB(0x1e2030))
+	step("opening translucent dialog overlay keeps background", func() { dialogOpen.Set(true) })
+	step("closing dialog overlay keeps background", func() { dialogOpen.Set(false) })
+	step("opening modal keeps background", func() { modalOpen.Set(true) })
+	step("closing modal keeps background", func() { modalOpen.Set(false) })
+	step("tinting absolute sibling clears blended color", func() { absTint.Set(true) }, 0)
+	step("clearing absolute sibling tint restores color", func() { absTint.Set(false) }, RGB(0x1e2030))
+
+	zero := newHost(t, Size{Width: 0, Height: 100}, func(*Scope) Node {
+		return View{Style: Style{FlexGrow: 1, Background: RGB(0x1e2030)}}
+	})
+	if got := backgrounds(zero.commit()); len(got) != 0 {
+		t.Fatalf("zero-width root: backgrounds = %v, want none", got)
+	}
+}

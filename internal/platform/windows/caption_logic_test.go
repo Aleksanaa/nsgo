@@ -21,6 +21,7 @@ func TestCaptionLookFor(t *testing.T) {
 		{"dark content, light appearance", true, driver.RGB(0x1e2030), false, captionLook{dark: true, caption: 0x30201e, text: 0xffffff}},
 		{"light content, dark appearance", true, driver.RGB(0xf3f3f3), true, captionLook{dark: false, caption: 0xf3f3f3, text: 0x000000}},
 		{"unknown color", true, 0, true, system(true)},
+		{"translucent color", true, driver.RGBA(0x1e2030, 0.5), false, system(false)},
 		{"system style", false, driver.RGB(0x1e2030), false, system(false)},
 	} {
 		if got := captionLookFor(c.blends, c.background, c.dark); got != c.want {

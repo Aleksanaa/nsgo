@@ -26,32 +26,53 @@ func (t *Tree) emitWindowBackground() {
 	}
 }
 
-// topBackground returns the opaque color that n, as the platform was last sent it, shows along its whole top edge: its own background when that is a solid opaque color, else that of the topmost child that spans the edge, or 0 when none does or something between, such as an opacity, a transform, a gradient or a material, changes what shows.
+// topBackground returns the opaque color that n, as the platform was last sent it, shows along its whole top edge: its own background when that is a solid opaque color, else that of the topmost child that spans the edge (skipping hoisted overlays and modals, and transparent pass-through siblings), or 0 when none does or something between, such as an opacity, a transform, a gradient or a material, changes what shows.
 func (n *node) topBackground() Color {
-	for range 64 {
-		vs := n.sent.viewStyle
-		if vs.Hidden || vs.Opacity < 1 || vs.Transform != (driver.Transform{}) || vs.Material != 0 || vs.Glass != 0 ||
-			vs.Effects != nil && (len(vs.Effects.Gradients) > 0 || len(vs.Effects.Filters) > 0) {
-			return 0
+	c, _ := n.topBackgroundAt(64)
+	return c
+}
+
+// topBackgroundAt walks n's top edge up to depth levels deep, returning the opaque color showing along n's whole top edge and whether n covers or alters that edge so siblings behind n cannot show cleanly through.
+func (n *node) topBackgroundAt(depth int) (Color, bool) {
+	if depth <= 0 {
+		return 0, true
+	}
+	vs := n.sent.viewStyle
+	if vs.Hidden || vs.Opacity <= 0 {
+		return 0, false
+	}
+	width := n.sent.frame.Size.Width
+	if width <= 0 || n.sent.frame.Size.Height <= 0 {
+		return 0, false
+	}
+	if vs.Opacity < 1 || vs.Transform != (driver.Transform{}) || vs.Material != 0 || vs.Glass != 0 ||
+		vs.Effects != nil && (len(vs.Effects.Gradients) > 0 || len(vs.Effects.Filters) > 0 || len(vs.Effects.BackdropFilters) > 0) {
+		return 0, true
+	}
+	if vs.Background&0xff == 0xff {
+		return vs.Background, true
+	}
+	for _, c := range slices.Backward(n.sent.children) {
+		if c.deleted || c.sent.viewStyle.Hidden {
+			continue
 		}
-		if vs.Background&0xff == 0xff {
-			return vs.Background
+		if c.hoist != nil && (c.hoist.overlay != nil || c.hoist.modal != nil) {
+			continue
 		}
-		width := n.sent.frame.Size.Width
-		var top *node
-		for _, c := range slices.Backward(n.sent.children) {
-			f := c.sent.frame
-			if !c.deleted && f.Origin.X <= 0 && f.Origin.Y <= 0 && f.Origin.X+f.Size.Width >= width && f.Origin.Y+f.Size.Height > 0 && !c.sent.viewStyle.Hidden {
-				top = c
-				break
+		f := c.sent.frame
+		if f.Origin.X <= 0 && f.Origin.Y <= 0 && f.Origin.X+f.Size.Width >= width && f.Origin.Y+f.Size.Height > 0 {
+			if col, stops := c.topBackgroundAt(depth - 1); stops {
+				return col, true
 			}
 		}
-		if top == nil {
-			return 0
-		}
-		n = top
 	}
-	return 0
+	if vs.Background&0xff != 0 {
+		return 0, true
+	}
+	if n.kind != driver.KindView && n.kind != driver.KindScroll && n.kind != driver.KindText {
+		return 0, true
+	}
+	return 0, false
 }
 
 // SetTitleBar is the core's part of desktop.SetTitleBar, which apps use.

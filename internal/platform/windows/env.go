@@ -438,7 +438,7 @@ func (w *window) reportFrameWindow() {
 
 // blendsCaption reports whether the default title bar takes the color along the top of the content: the core knows one, and DWM draws the caption of a framed window of the app's own, with no backdrop material showing through it.
 func (w *window) blendsCaption() bool {
-	return w.chrome.titleBar == driver.TitleBarDefault && w.chrome.background != 0 && !w.transparent && !w.embedded &&
+	return w.chrome.titleBar == driver.TitleBarDefault && w.chrome.background&0xff == 0xff && !w.transparent && !w.embedded &&
 		w.kind == driver.SurfaceWindow && w.material == driver.WindowMaterialNone
 }
 
