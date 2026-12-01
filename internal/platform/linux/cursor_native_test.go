@@ -114,3 +114,98 @@ func TestSpanCursorFollowsThePointer(t *testing.T) {
 	w.onLoop(t, func() { leaveCallback(0, w.handle) })
 	shows("help")
 }
+
+// TestTitleBarHiddenResizeEdgeCursor checks that a hidden-title-bar window's
+// resize cursor overrides a child view's widget cursor at the window edge and
+// updates when fixed constraints or title-bar state change under a still pointer.
+func TestTitleBarHiddenResizeEdgeCursor(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	title := "nsgo-native-" + t.Name()
+	app := func(cx *core.Scope) core.Node {
+		return core.View{
+			TestID: "edge",
+			Style: core.Style{
+				Width:      driver.Pt(360),
+				Height:     driver.Pt(240),
+				Background: driver.RGB(0xffffff),
+				Cursor:     driver.CursorPointer,
+			},
+		}
+	}
+	w := startTestWindow(t, app, Options{Title: title, Width: 360, Height: 240, TitleBar: driver.TitleBarHidden})
+
+	var edge *view
+	var sw, sh int32
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		w.onLoop(t, func() {
+			sw, sh = gtkWidgetGetWidth(w.surface), gtkWidgetGetHeight(w.surface)
+			for _, v := range w.views {
+				if v != nil && v.props.TestID == "edge" && v.widget != 0 {
+					edge = v
+				}
+			}
+		})
+		if edge != nil && sw > 40 && sh > 40 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("edge view did not mount: edge=%v size=%dx%d", edge, sw, sh)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	shows := func(wantSurface, wantChild string) {
+		t.Helper()
+		var gotSurface, gotChild string
+		w.onLoop(t, func() {
+			gotSurface = widgetCursorName(w.surface)
+			gotChild = widgetCursorName(edge.widget)
+		})
+		if gotSurface != wantSurface || gotChild != wantChild {
+			t.Fatalf("cursors surface=%q child=%q, want %q and %q", gotSurface, gotChild, wantSurface, wantChild)
+		}
+	}
+	move := func(x, y float64) { w.onLoop(t, func() { motionCallback(0, x, y, w.handle) }) }
+
+	move(2, 120)
+	shows("w-resize", "w-resize")
+
+	move(120, 120)
+	shows("pointer", "pointer")
+
+	move(2, 120)
+	shows("w-resize", "w-resize")
+
+	w.onLoop(t, func() {
+		w.setConstraints(driver.WindowConstraints{
+			MinWidth:  driver.Points(sw),
+			MaxWidth:  driver.Points(sw),
+			MinHeight: driver.Points(sh),
+			MaxHeight: driver.Points(sh),
+		})
+	})
+	shows("pointer", "pointer")
+
+	w.onLoop(t, func() { w.setConstraints(driver.WindowConstraints{}) })
+	shows("w-resize", "w-resize")
+
+	w.onLoop(t, func() {
+		w.windowCommand(&driver.WindowCommand{Action: driver.WindowSetTitleBar, TitleBar: driver.TitleBarDefault})
+	})
+	shows("pointer", "pointer")
+
+	w.onLoop(t, func() {
+		w.windowCommand(&driver.WindowCommand{Action: driver.WindowSetTitleBar, TitleBar: driver.TitleBarHidden})
+	})
+	shows("w-resize", "w-resize")
+
+	w.onLoop(t, func() { leaveCallback(0, w.handle) })
+	var gotChild string
+	w.onLoop(t, func() { gotChild = widgetCursorName(edge.widget) })
+	if gotChild != "pointer" {
+		t.Fatalf("child cursor after leave = %q, want pointer", gotChild)
+	}
+}

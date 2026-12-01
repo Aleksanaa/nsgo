@@ -806,6 +806,11 @@ func (w *window) setMaximized(on bool) {
 	}
 }
 
+// windowFixedSize reports whether constraints forbid resizing the window.
+func windowFixedSize(c driver.WindowConstraints) bool {
+	return c.NoResize || c.MaxWidth > 0 && c.MaxWidth == c.MinWidth && c.MaxHeight > 0 && c.MaxHeight == c.MinHeight
+}
+
 // setConstraints limits the surface's size, which the window's follows around its menu bar and title bar. A fixed window takes its natural size from the request; nonfixed X11 maximums use WM_NORMAL_HINTS.
 func (w *window) setConstraints(c driver.WindowConstraints) {
 	if w.win == 0 {
@@ -814,7 +819,7 @@ func (w *window) setConstraints(c driver.WindowConstraints) {
 	w.chrome.constraints = c
 	size := c.Clamp(driver.Size{Width: w.lastWidth, Height: w.lastHeight})
 	gtkWindowSetDefaultSize(w.win, int32(size.Width), int32(size.Height))
-	fixed := c.NoResize || c.MaxWidth > 0 && c.MaxWidth == c.MinWidth && c.MaxHeight > 0 && c.MaxHeight == c.MinHeight
+	fixed := windowFixedSize(c)
 	request := func(p driver.Points) int32 {
 		if p > 0 {
 			return int32(p)
@@ -828,6 +833,7 @@ func (w *window) setConstraints(c driver.WindowConstraints) {
 	}
 	gtkWindowSetResizable(w.win, boolInt(!fixed))
 	w.updateWindowLimits()
+	w.updatePointerCursor()
 }
 
 // The keyvals of the menu bar's keys.

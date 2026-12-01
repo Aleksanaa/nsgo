@@ -629,6 +629,450 @@ func TestWindowResizeEdge(t *testing.T) {
 	}
 }
 
+func TestResizeEdgeGating(t *testing.T) {
+	prevMax := gtkWindowIsMaximized
+	prevFull := gtkWindowIsFullscreen
+	prevW := gtkWidgetGetWidth
+	prevH := gtkWidgetGetHeight
+	t.Cleanup(func() {
+		gtkWindowIsMaximized = prevMax
+		gtkWindowIsFullscreen = prevFull
+		gtkWidgetGetWidth = prevW
+		gtkWidgetGetHeight = prevH
+	})
+
+	var maximized, fullscreen int32
+	gtkWindowIsMaximized = func(uintptr) int32 { return maximized }
+	gtkWindowIsFullscreen = func(uintptr) int32 { return fullscreen }
+	gtkWidgetGetWidth = func(uintptr) int32 { return 800 }
+	gtkWidgetGetHeight = func(uintptr) int32 { return 600 }
+
+	newWin := func() *window {
+		return &window{
+			win:     1,
+			surface: 2,
+			kind:    driver.SurfaceWindow,
+			chrome:  chrome{titleBar: driver.TitleBarHidden},
+		}
+	}
+	east := driver.Point{X: 798, Y: 300}
+
+	w := newWin()
+	if edge, cur, ok := w.resizeEdge(east); !ok || edge != gdkSurfaceEdgeEast || cur != "e-resize" {
+		t.Fatalf("resizable TitleBarHidden: got (%d, %q, %v), want (%d, %q, true)", edge, cur, ok, gdkSurfaceEdgeEast, "e-resize")
+	}
+
+	w = newWin()
+	w.chrome.titleBar = driver.TitleBarDefault
+	if _, _, ok := w.resizeEdge(east); ok {
+		t.Error("TitleBarDefault reported a resize edge")
+	}
+
+	w = newWin()
+	w.chrome.constraints.NoResize = true
+	if _, _, ok := w.resizeEdge(east); ok {
+		t.Error("NoResize window reported a resize edge")
+	}
+
+	w = newWin()
+	w.chrome.constraints = driver.WindowConstraints{MinWidth: 800, MaxWidth: 800, MinHeight: 600, MaxHeight: 600}
+	if _, _, ok := w.resizeEdge(east); ok {
+		t.Error("fixed min==max window reported a resize edge")
+	}
+
+	w = newWin()
+	w.chrome.constraints = driver.WindowConstraints{MinWidth: 800, MaxWidth: 800}
+	if _, _, ok := w.resizeEdge(east); !ok {
+		t.Error("single-axis constrained window should still allow resize handles")
+	}
+
+	w = newWin()
+	maximized = 1
+	if _, _, ok := w.resizeEdge(east); ok {
+		t.Error("maximized window reported a resize edge")
+	}
+	maximized = 0
+
+	w = newWin()
+	w.chrome.fullScreen = true
+	if _, _, ok := w.resizeEdge(east); ok {
+		t.Error("chrome.fullScreen window reported a resize edge")
+	}
+
+	w = newWin()
+	fullscreen = 1
+	if _, _, ok := w.resizeEdge(east); ok {
+		t.Error("gtkWindowIsFullscreen window reported a resize edge")
+	}
+	fullscreen = 0
+
+	w = newWin()
+	w.transparent = true
+	if _, _, ok := w.resizeEdge(east); ok {
+		t.Error("transparent window reported a resize edge")
+	}
+
+	w = newWin()
+	w.embedded = true
+	if _, _, ok := w.resizeEdge(east); ok {
+		t.Error("embedded window reported a resize edge")
+	}
+
+	w = newWin()
+	w.kind = driver.SurfacePanel
+	if _, _, ok := w.resizeEdge(east); ok {
+		t.Error("panel surface reported a resize edge")
+	}
+}
+
+func TestWindowResizeInputPrecedence(t *testing.T) {
+	prevMax := gtkWindowIsMaximized
+	prevFull := gtkWindowIsFullscreen
+	prevW := gtkWidgetGetWidth
+	prevH := gtkWidgetGetHeight
+	prevNative := gtkWidgetGetNative
+	prevSurf := gtkNativeGetSurface
+	prevBeginResize := gdkToplevelBeginResize
+	prevDevSrc := gdkDeviceGetSource
+	prevEvType := gdkEventGetEventType
+	prevEvPos := gdkEventGetPosition
+	prevSurfXform := gtkNativeGetSurfaceTransform
+	prevComputePt := gtkWidgetComputePoint
+	prevBtn := gdkButtonEventGetButton
+	prevEvDev := gdkEventGetDevice
+	prevEvState := gdkEventGetModifierState
+	prevPick := gtkWidgetPick
+	prevQueueDraw := gtkWidgetQueueDraw
+	t.Cleanup(func() {
+		gtkWindowIsMaximized = prevMax
+		gtkWindowIsFullscreen = prevFull
+		gtkWidgetGetWidth = prevW
+		gtkWidgetGetHeight = prevH
+		gtkWidgetGetNative = prevNative
+		gtkNativeGetSurface = prevSurf
+		gdkToplevelBeginResize = prevBeginResize
+		gdkDeviceGetSource = prevDevSrc
+		gdkEventGetEventType = prevEvType
+		gdkEventGetPosition = prevEvPos
+		gtkNativeGetSurfaceTransform = prevSurfXform
+		gtkWidgetComputePoint = prevComputePt
+		gdkButtonEventGetButton = prevBtn
+		gdkEventGetDevice = prevEvDev
+		gdkEventGetModifierState = prevEvState
+		gtkWidgetPick = prevPick
+		gtkWidgetQueueDraw = prevQueueDraw
+	})
+
+	const (
+		mouseDev uintptr = 10
+		touchDev uintptr = 11
+		gdkSurf  uintptr = 99
+	)
+	gtkWindowIsMaximized = func(uintptr) int32 { return 0 }
+	gtkWindowIsFullscreen = func(uintptr) int32 { return 0 }
+	gtkWidgetGetWidth = func(uintptr) int32 { return 800 }
+	gtkWidgetGetHeight = func(uintptr) int32 { return 600 }
+	gtkWidgetGetNative = func(uintptr) uintptr { return 55 }
+	gtkNativeGetSurface = func(uintptr) uintptr { return gdkSurf }
+	gtkNativeGetSurfaceTransform = func(_ uintptr, sx, sy *float64) { *sx, *sy = 0, 0 }
+	gtkWidgetComputePoint = func(_, _ uintptr, in, out *graphenePoint) int32 { *out = *in; return 1 }
+	gtkWidgetPick = func(uintptr, float64, float64, int32) uintptr { return 2 }
+	gtkWidgetQueueDraw = func(uintptr) {}
+	gdkDeviceGetSource = func(dev uintptr) int32 {
+		if dev == touchDev {
+			return gdkSourceTouchscreen
+		}
+		return 0
+	}
+
+	type resizeCall struct {
+		surface uintptr
+		edge    int32
+		device  uintptr
+		button  int32
+		x, y    float64
+	}
+	var resizes []resizeCall
+	gdkToplevelBeginResize = func(surface uintptr, edge int32, device uintptr, button int32, x, y float64, _ uint32) {
+		resizes = append(resizes, resizeCall{surface, edge, device, button, x, y})
+	}
+
+	var events []driver.Event
+	eng := engine.Start(noopPlatform{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{
+		Event: func(_ uint32, ev driver.Event) { events = append(events, ev) },
+	})
+	t.Cleanup(eng.Close)
+
+	visible := driver.ViewStyle{Opacity: 1}
+	scroll := &view{
+		id:    1,
+		kind:  driver.KindScroll,
+		style: visible,
+		frame: driver.Bounds{Size: driver.Size{Width: 800, Height: 600}},
+		size:  driver.Size{Width: 800, Height: 2000},
+	}
+	focused := &view{
+		id:     2,
+		kind:   driver.KindInput,
+		parent: scroll,
+		style:  visible,
+		frame:  driver.Bounds{Origin: driver.Point{X: 20, Y: 20}, Size: driver.Size{Width: 200, Height: 40}},
+	}
+	popover := &view{
+		id:     3,
+		kind:   driver.KindView,
+		parent: scroll,
+		style:  visible,
+		frame:  driver.Bounds{Origin: driver.Point{X: 20, Y: 100}, Size: driver.Size{Width: 200, Height: 100}},
+		events: 1<<driver.EventPressOutside | 1<<driver.EventTouch | 1<<driver.EventMouseDown,
+	}
+	scroll.children = []*view{focused, popover}
+
+	w := &window{
+		win:       1,
+		surface:   2,
+		kind:      driver.SurfaceWindow,
+		chrome:    chrome{titleBar: driver.TitleBarHidden},
+		engine:    eng,
+		root:      scroll.id,
+		views:     []*view{nil, scroll, focused, popover},
+		focus:     focused,
+		heldMouse: true,
+		animator:  driver.NewAnimator(func(driver.Event) {}),
+		ticking:   true,
+	}
+
+	// Verify the east edge overlaps the scrollbar grab strip so this exercises precedence.
+	east := driver.Point{X: 798, Y: 300}
+	if !scroll.bar().Contains(east) {
+		t.Fatalf("expected scroll bar to contain east edge %+v", east)
+	}
+
+	// 1. Mouse button 1 on the east edge starts WM resize before scrollbar, focus, pressOutside, or fingers.
+	w.pointerDown(east, 1, mouseDev, 0, 1)
+	if len(resizes) != 1 || resizes[0].edge != gdkSurfaceEdgeEast || resizes[0].button != 1 || resizes[0].device != mouseDev {
+		t.Fatalf("resizes = %+v, want 1 east mouse resize", resizes)
+	}
+	if w.barDrag != nil {
+		t.Fatal("scrollbar drag started on resize edge")
+	}
+	if w.focus != focused {
+		t.Fatal("resize press blurred focused entry")
+	}
+	if !w.pressConsumed || w.pressedDown {
+		t.Fatalf("pressConsumed=%v pressedDown=%v, want true/false", w.pressConsumed, w.pressedDown)
+	}
+	if len(events) != 0 {
+		t.Fatalf("dispatched events on resize press = %+v, want none", events)
+	}
+	if _, ok := w.fingers.Up(east); ok {
+		t.Fatal("resize press leaked an active finger in w.fingers")
+	}
+
+	// 2. Touch device and X11 touch events do not call gdk_toplevel_begin_resize with button=1.
+	resizes = nil
+	gdkEventGetEventType = func(uintptr) int32 { return gdkButtonPress }
+	if w.beginWindowResize(1, touchDev, east) {
+		t.Fatal("beginWindowResize accepted a touch device")
+	}
+	gdkEventGetEventType = func(uintptr) int32 { return gdkTouchBegin }
+	w.currentEvent = 1
+	if w.beginWindowResize(1, mouseDev, east) {
+		t.Fatal("beginWindowResize accepted a gdkTouchBegin event")
+	}
+	w.currentEvent = 0
+	if w.beginWindowResize(3, mouseDev, east) {
+		t.Fatal("beginWindowResize accepted button 3")
+	}
+	if len(resizes) != 0 {
+		t.Fatalf("unexpected resizes for touch/button3: %+v", resizes)
+	}
+
+	// 3. shield intercepts button-1 mouse presses on the resize edge before mouseButtonDown.
+	var evType int32 = gdkButtonPress
+	var evPos = east
+	var evBtn uint32 = 1
+	var evDev = mouseDev
+	gdkEventGetEventType = func(uintptr) int32 { return evType }
+	gdkEventGetPosition = func(_ uintptr, x, y *float64) int32 { *x, *y = float64(evPos.X), float64(evPos.Y); return 1 }
+	gdkButtonEventGetButton = func(uintptr) uint32 { return evBtn }
+	gdkEventGetDevice = func(uintptr) uintptr { return evDev }
+	gdkEventGetModifierState = func(uintptr) uint32 { return 0 }
+
+	events = nil
+	resizes = nil
+	if !w.shield(1) {
+		t.Fatal("shield did not intercept resize-edge press")
+	}
+	if len(resizes) != 1 || resizes[0].edge != gdkSurfaceEdgeEast {
+		t.Fatalf("shield resizes = %+v, want 1 east resize", resizes)
+	}
+	if len(w.mouseHeld) != 0 || len(events) != 0 {
+		t.Fatalf("shield resize leaked mouseHeld=%v events=%+v", w.mouseHeld, events)
+	}
+
+	// 4. shield lets interior button-1 presses reach mouseButtonDown normally.
+	evPos = driver.Point{X: 100, Y: 150}
+	resizes = nil
+	if w.shield(1) {
+		t.Fatal("shield unexpectedly consumed interior press")
+	}
+	if len(resizes) != 0 {
+		t.Fatalf("interior press triggered resize: %+v", resizes)
+	}
+	if _, held := w.mouseHeld[driver.MouseButtonLeft]; !held {
+		t.Fatal("interior press did not record held left mouse button")
+	}
+}
+
+func TestResizeEdgeCursorPrecedence(t *testing.T) {
+	prevMax := gtkWindowIsMaximized
+	prevFull := gtkWindowIsFullscreen
+	prevW := gtkWidgetGetWidth
+	prevH := gtkWidgetGetHeight
+	prevSetName := gtkWidgetSetCursorFromName
+	prevSetCur := gtkWidgetSetCursor
+	prevXY := pangoLayoutXyToIndex
+	t.Cleanup(func() {
+		gtkWindowIsMaximized = prevMax
+		gtkWindowIsFullscreen = prevFull
+		gtkWidgetGetWidth = prevW
+		gtkWidgetGetHeight = prevH
+		gtkWidgetSetCursorFromName = prevSetName
+		gtkWidgetSetCursor = prevSetCur
+		pangoLayoutXyToIndex = prevXY
+	})
+
+	cstrString := func(p *byte) string {
+		if p == nil {
+			return ""
+		}
+		var b []byte
+		for i := 0; ; i++ {
+			c := *(*byte)(unsafe.Add(unsafe.Pointer(p), i))
+			if c == 0 {
+				return string(b)
+			}
+			b = append(b, c)
+		}
+	}
+
+	var maximized int32
+	gtkWindowIsMaximized = func(uintptr) int32 { return maximized }
+	gtkWindowIsFullscreen = func(uintptr) int32 { return 0 }
+	gtkWidgetGetWidth = func(uintptr) int32 { return 800 }
+	gtkWidgetGetHeight = func(uintptr) int32 { return 600 }
+	pangoLayoutXyToIndex = func(_ uintptr, _, _ int32, index, trailing *int32) int32 {
+		*index, *trailing = 1, 0
+		return 1
+	}
+
+	cursors := map[uintptr]string{}
+	gtkWidgetSetCursorFromName = func(widget uintptr, name *byte) {
+		cursors[widget] = cstrString(name)
+	}
+	gtkWidgetSetCursor = func(uintptr, uintptr) {}
+
+	root := &view{
+		id:     1,
+		widget: 101,
+		kind:   driver.KindView,
+		style:  driver.ViewStyle{Opacity: 1, Cursor: driver.CursorCrosshair},
+		frame:  driver.Bounds{Size: driver.Size{Width: 800, Height: 600}},
+	}
+	child := &view{
+		id:     2,
+		widget: 102,
+		kind:   driver.KindView,
+		parent: root,
+		style:  driver.ViewStyle{Opacity: 1, Cursor: driver.CursorPointer},
+		frame:  driver.Bounds{Origin: driver.Point{X: 400, Y: 0}, Size: driver.Size{Width: 400, Height: 300}},
+	}
+	text := &view{
+		id:     3,
+		widget: 103,
+		kind:   driver.KindText,
+		parent: root,
+		style:  driver.ViewStyle{Opacity: 1, Cursor: driver.CursorHelp},
+		frame:  driver.Bounds{Origin: driver.Point{X: 400, Y: 300}, Size: driver.Size{Width: 400, Height: 300}},
+		text:   &textLayout{text: "link", layout: 1},
+		spans:  []driver.TextSpan{{Start: 0, End: 4, Cursor: driver.CursorGrab}},
+	}
+	root.children = []*view{child, text}
+
+	w := &window{
+		win:       1,
+		surface:   100,
+		kind:      driver.SurfaceWindow,
+		chrome:    chrome{titleBar: driver.TitleBarHidden},
+		root:      root.id,
+		views:     []*view{nil, root, child, text},
+		pointerIn: true,
+	}
+	h := registerWindow(w)
+	w.handle = h
+	t.Cleanup(func() { windowHandles.Delete(h) })
+
+	w.setCursor(root)
+	w.setCursor(child)
+	w.setCursor(text)
+
+	// 1. Inside child: shows child's cursor.
+	w.lastPointer = driver.Point{X: 600, Y: 150}
+	w.updatePointerCursor()
+	if cursors[w.surface] != "pointer" || cursors[child.widget] != "pointer" || w.cursorEdge != nil {
+		t.Fatalf("inside child: surface=%q child=%q cursorEdge=%v", cursors[w.surface], cursors[child.widget], w.cursorEdge)
+	}
+
+	// 2. East edge over child: both surface and child widget get the resize cursor.
+	w.lastPointer = driver.Point{X: 798, Y: 150}
+	w.updatePointerCursor()
+	if cursors[w.surface] != "e-resize" || cursors[child.widget] != "e-resize" || w.cursorEdge != child {
+		t.Fatalf("east edge over child: surface=%q child=%q cursorEdge=%v", cursors[w.surface], cursors[child.widget], w.cursorEdge)
+	}
+
+	// 3. setCursor on the overridden child does not clobber the active resize cursor.
+	w.setCursor(child)
+	if cursors[child.widget] != "e-resize" {
+		t.Fatalf("setCursor clobbered resize cursor: got %q, want e-resize", cursors[child.widget])
+	}
+
+	// 4. Move off edge onto text span: child widget restored, text shows span cursor.
+	w.lastPointer = driver.Point{X: 600, Y: 450}
+	w.updatePointerCursor()
+	if w.cursorEdge != nil || cursors[child.widget] != "pointer" {
+		t.Fatalf("after leaving child edge: child=%q cursorEdge=%v", cursors[child.widget], w.cursorEdge)
+	}
+	if w.cursorText != text || cursors[text.widget] != "grab" || cursors[w.surface] != "help" {
+		t.Fatalf("on text span: surface=%q text=%q cursorText=%v", cursors[w.surface], cursors[text.widget], w.cursorText)
+	}
+
+	// 5. Move onto east edge over text span: resize cursor wins and span cursor is suppressed.
+	w.lastPointer = driver.Point{X: 798, Y: 450}
+	w.updatePointerCursor()
+	if w.cursorText != nil || w.cursorEdge != text || cursors[w.surface] != "e-resize" || cursors[text.widget] != "e-resize" {
+		t.Fatalf("east edge over text span: surface=%q text=%q cursorText=%v cursorEdge=%v", cursors[w.surface], cursors[text.widget], w.cursorText, w.cursorEdge)
+	}
+
+	// 6. Maximizing while resting on the edge restores the view and span cursors.
+	maximized = 1
+	w.updatePointerCursor()
+	if w.cursorEdge != nil || w.cursorText != text || cursors[w.surface] != "help" || cursors[text.widget] != "grab" {
+		t.Fatalf("maximized on edge: surface=%q text=%q cursorText=%v cursorEdge=%v", cursors[w.surface], cursors[text.widget], w.cursorText, w.cursorEdge)
+	}
+
+	// 7. Unmaximize back to resize cursor, then leave the window: text widget restores its style cursor.
+	maximized = 0
+	w.updatePointerCursor()
+	if cursors[text.widget] != "e-resize" || w.cursorEdge != text {
+		t.Fatalf("unmaximized on edge: text=%q cursorEdge=%v", cursors[text.widget], w.cursorEdge)
+	}
+	leaveCallback(0, h)
+	if w.cursorEdge != nil || w.cursorText != nil || cursors[text.widget] != "help" {
+		t.Fatalf("after leave: text=%q cursorEdge=%v cursorText=%v", cursors[text.widget], w.cursorEdge, w.cursorText)
+	}
+}
+
 func TestTextDecorationAndContentBounds(t *testing.T) {
 	l := &textLayout{
 		width:  60,

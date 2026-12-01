@@ -298,25 +298,57 @@ func (w *window) movePointer(at driver.Point, state uint32) {
 	}
 }
 
-// updatePointerCursor shows the cursor a text's span names under the pointer on the text's widget, and gives the widget back its own as the pointer leaves the span: GTK shows the cursor of the widget under the pointer, which a span is not.
+// updatePointerCursor shows the resize-edge cursor, view cursor, or text-span
+// cursor under the pointer, restoring a widget's own cursor as the pointer
+// leaves an edge or span: GTK shows the cursor of the deepest picked widget.
 func (w *window) updatePointerCursor() {
-	if !w.pointerIn && w.cursorText == nil {
+	if !w.pointerIn && w.cursorText == nil && w.cursorEdge == nil {
 		return
 	}
-	var text *view
-	if root := w.view(w.root); root != nil && w.pointerIn {
-		text = hit(root, w.lastPointer, func(v *view) bool { return v.kind == driver.KindText })
-	}
-	if root := w.view(w.root); root != nil && w.pointerIn {
+	root := w.view(w.root)
+	if w.pointerIn {
 		if _, edgeCursor, ok := w.resizeEdge(w.lastPointer); ok {
 			key := "edge:" + edgeCursor
 			if !w.surfaceCursorSet || w.surfaceCursorKey != key {
 				gtkWidgetSetCursorFromName(w.surface, cstr(edgeCursor))
 				w.surfaceCursor, w.surfaceCursorKey, w.surfaceCursorSet = driver.CursorAuto, key, true
 			}
-		} else {
-			cursor := driver.CursorAuto
-			var custom *driver.CustomCursor
+			var target *view
+			if root != nil {
+				if v := hit(root, w.lastPointer, func(*view) bool { return true }); v != nil && v.widget != 0 {
+					target = v
+				}
+			}
+			if old := w.cursorText; old != nil {
+				w.cursorText = nil
+				if old != target {
+					w.setCursor(old)
+				}
+			}
+			if old := w.cursorEdge; old != nil && old != target {
+				w.cursorEdge = nil
+				w.setCursor(old)
+			}
+			if target != nil {
+				if !target.cursorSet || target.cursorKey != key {
+					gtkWidgetSetCursorFromName(target.widget, cstr(edgeCursor))
+					target.cursor, target.cursorKey, target.cursorSet = driver.CursorAuto, key, true
+				}
+				w.cursorEdge = target
+			}
+			return
+		}
+	}
+	if old := w.cursorEdge; old != nil {
+		w.cursorEdge = nil
+		w.setCursor(old)
+	}
+	var text *view
+	if w.pointerIn {
+		cursor := driver.CursorAuto
+		var custom *driver.CustomCursor
+		if root != nil {
+			text = hit(root, w.lastPointer, func(v *view) bool { return v.kind == driver.KindText })
 			for v := hit(root, w.lastPointer, func(*view) bool { return true }); v != nil; v = v.parent {
 				st := v.shownStyle()
 				if st.CursorImage != nil {
@@ -328,6 +360,8 @@ func (w *window) updatePointerCursor() {
 					break
 				}
 			}
+		}
+		if w.surface != 0 {
 			var customCur uintptr
 			var customKey string
 			if custom != nil {
@@ -368,7 +402,7 @@ func (w *window) updatePointerCursor() {
 		w.cursorText = nil
 		w.setCursor(old)
 	}
-	if ok && (text.cursor != c || text.cursorKey != "" || !text.cursorSet) {
+	if ok && text.widget != 0 && (text.cursor != c || text.cursorKey != "" || !text.cursorSet) {
 		text.cursor, text.cursorKey, text.cursorSet = c, "", true
 		gtkWidgetSetCursorFromName(text.widget, cstr(c.Name()))
 	}
@@ -554,7 +588,7 @@ func (w *window) contextMenu(at driver.Point) {
 
 // setCursor shows the cursor v's style names, or lets its parent's show.
 func (w *window) setCursor(v *view) {
-	if v.widget == 0 {
+	if v.widget == 0 || w.cursorEdge == v {
 		return
 	}
 	cursor := v.style.Cursor

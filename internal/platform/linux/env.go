@@ -592,6 +592,7 @@ func windowStateCallback(window, pspec, data uintptr) {
 		w.showMenuBar()
 	}
 	w.updateEnvironment()
+	w.updatePointerCursor()
 }
 
 // sessionLocale returns the user's locale as a BCP 47 tag, such as

@@ -94,6 +94,13 @@ func clickPressedCallback(gesture uintptr, n int32, x, y float64, data uintptr) 
 	w.hideMenuBar()
 	w.currentEvent = gtkEventControllerGetCurrentEvent(gesture)
 	defer func() { w.currentEvent = 0 }()
+	at := driver.Point{X: driver.Points(x), Y: driver.Points(y)}
+	button := gtkGestureSingleGetCurrentButton(gesture)
+	device := gtkGestureGetDevice(gesture)
+	if w.beginWindowResize(button, device, at) {
+		w.lastPointer, w.pressConsumed, w.pressedDown, w.panning, w.windowMove, w.dragOut.from = at, true, false, nil, nil, nil
+		return
+	}
 	// Presses on a field, a page or a video's controls are theirs, even
 	// where they bubble up here.
 	if w.nativeAt(gtkWidgetPick(w.surface, x, y, gtkPickDefault)) {
@@ -104,9 +111,7 @@ func clickPressedCallback(gesture uintptr, n int32, x, y float64, data uintptr) 
 		// A host's widget takes the keys once pressed. A focused control in it already has them, and grabbing the surface would blur it.
 		gtkWidgetGrabFocus(w.surface)
 	}
-	w.pointerDown(driver.Point{X: driver.Points(x), Y: driver.Points(y)},
-		gtkGestureSingleGetCurrentButton(gesture), gtkGestureGetDevice(gesture),
-		gtkEventControllerGetCurrentEventState(gesture), int(n))
+	w.pointerDown(at, button, device, gtkEventControllerGetCurrentEventState(gesture), int(n))
 }
 
 // onEntry reports whether surface point at is on the field v, the topmost field there.
@@ -124,6 +129,14 @@ func (w *window) pointerDown(at driver.Point, button uint32, device uintptr, sta
 	w.lastPointer, w.pressConsumed, w.pressedDown, w.windowMove = at, false, false, nil
 	// Only this press may drag files out: panDown notes its view, and a press that returns before it (a braked touch, a scroll bar, a text selection) leaves none.
 	w.dragOut.from = nil
+	// On X11 the released GTK 4 gives a touch's events the core pointer as their device, whose source is the mouse, so a touch is also known by its event's type.
+	touch := button == 1 && (isTouch(device) || w.currentEvent != 0 && gdkEventGetEventType(w.currentEvent) == gdkTouchBegin)
+	if !touch && w.beginWindowResize(button, device, at) {
+		w.touching = nil
+		w.pressConsumed = true
+		w.panning = nil
+		return
+	}
 	if button == 1 && !isTouch(device) {
 		root := w.view(w.root)
 		var target *view
@@ -143,8 +156,6 @@ func (w *window) pointerDown(at driver.Point, button uint32, device uintptr, sta
 		clicks -= w.clickSkip
 	}
 	w.down = driver.Event{Modifiers: modifiers(state), Count: uint32(max(clicks, 1)), Page: at}
-	// On X11 the released GTK 4 gives a touch's events the core pointer as their device, whose source is the mouse, so a touch is also known by its event's type.
-	touch := button == 1 && (isTouch(device) || w.currentEvent != 0 && gdkEventGetEventType(w.currentEvent) == gdkTouchBegin)
 	braked := false
 	if touch {
 		braked = w.touchDown(at)
@@ -174,11 +185,6 @@ func (w *window) pointerDown(at driver.Point, button uint32, device uintptr, sta
 	if button == 3 {
 		w.contextMenu(at)
 		w.pressConsumed = true
-		return
-	}
-	if w.beginWindowResize(button, device, at) {
-		w.pressConsumed = true
-		w.panning = nil
 		return
 	}
 	if button == 1 {
@@ -266,9 +272,13 @@ func leaveCallback(controller uintptr, data uintptr) {
 		return
 	}
 	w.pointerIn = false
-	if w.cursorText != nil {
-		w.setCursor(w.cursorText)
+	if old := w.cursorEdge; old != nil {
+		w.cursorEdge = nil
+		w.setCursor(old)
+	}
+	if old := w.cursorText; old != nil {
 		w.cursorText = nil
+		w.setCursor(old)
 	}
 	w.hoverViews()
 	if w.barDrag == nil {
@@ -1004,10 +1014,10 @@ func windowResizeEdge(at driver.Point, size driver.Size) (edge int32, cursor str
 // resizeEdge reports the resize handle under surface point at for an
 // undecorated hidden-title-bar window that can currently be resized.
 func (w *window) resizeEdge(at driver.Point) (edge int32, cursor string, ok bool) {
-	if !w.hidden() || !w.ownWindow() || w.transparent || w.chrome.constraints.NoResize || w.surface == 0 || w.win == 0 {
+	if !w.hidden() || !w.ownWindow() || w.transparent || windowFixedSize(w.chrome.constraints) || w.surface == 0 || w.win == 0 {
 		return 0, "", false
 	}
-	if gtkWindowIsMaximized(w.win) != 0 {
+	if gtkWindowIsMaximized(w.win) != 0 || gtkWindowIsFullscreen(w.win) != 0 {
 		return 0, "", false
 	}
 	size := driver.Size{
@@ -1017,10 +1027,12 @@ func (w *window) resizeEdge(at driver.Point) (edge int32, cursor string, ok bool
 	return windowResizeEdge(at, size)
 }
 
-// beginWindowResize hands a left-button press on an undecorated hidden-title-bar
-// window's edge or corner to the window manager to resize the window.
+// beginWindowResize hands a left-button mouse press on an undecorated
+// hidden-title-bar window's edge or corner to the window manager to resize the
+// window.
 func (w *window) beginWindowResize(button uint32, device uintptr, at driver.Point) bool {
-	if button != 1 || device == 0 {
+	if button != 1 || device == 0 || isTouch(device) ||
+		w.currentEvent != 0 && gdkEventGetEventType(w.currentEvent) == gdkTouchBegin {
 		return false
 	}
 	edge, _, ok := w.resizeEdge(at)
@@ -1657,6 +1669,13 @@ func (w *window) shield(event uintptr) bool {
 	at, ok := w.eventPoint(event)
 	if !ok {
 		return false
+	}
+	if typ == gdkButtonPress && !w.shielding &&
+		w.beginWindowResize(gdkButtonEventGetButton(event), gdkEventGetDevice(event), at) {
+		w.chrome.altAlone = false
+		w.hideMenuBar()
+		w.lastPointer, w.pressConsumed, w.pressedDown, w.panning, w.windowMove, w.dragOut.from = at, true, false, nil, nil, nil
+		return true
 	}
 	// Report mouse button downs and ups for all five buttons directly from GDK button events so simultaneous multi-button holds are not dropped by GtkGestureSingle.
 	if (typ == gdkButtonPress || typ == gdkButtonRelease) && !isTouch(gdkEventGetDevice(event)) {
