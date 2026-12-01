@@ -6,6 +6,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ebitengine/purego/objc"
 
@@ -113,6 +114,9 @@ func TestSpareNavBarPrewarmAndConsume(t *testing.T) {
 		if s.spareBar != nil {
 			t.Error("configureScreen did not consume spareBar")
 		}
+		if s.warmBarTimer == nil {
+			t.Error("configureScreen did not schedule a refill after consuming spareBar")
+		}
 		if v.bar != spare {
 			t.Error("configureScreen did not reuse the pre-warmed spareBar")
 		}
@@ -126,7 +130,11 @@ func TestSpareNavBarPrewarmAndConsume(t *testing.T) {
 			t.Errorf("back title = %q, want Home", got)
 		}
 
-		// releaseSpareBar clears and releases a freshly warmed bar.
+		// releaseSpareBar cancels a pending refill and releases any warmed bar.
+		s.releaseSpareBar()
+		if s.warmBarTimer != nil {
+			t.Error("releaseSpareBar did not cancel warmBarTimer")
+		}
 		s.warmNavBar()
 		if s.spareBar == nil {
 			t.Fatal("second warmNavBar did not create spareBar")
@@ -134,6 +142,54 @@ func TestSpareNavBarPrewarmAndConsume(t *testing.T) {
 		s.releaseSpareBar()
 		if s.spareBar != nil {
 			t.Error("releaseSpareBar did not clear spareBar")
+		}
+	})
+}
+
+func TestScheduleWarmNavBarDelayedAndSkipsActiveSlide(t *testing.T) {
+	var host objc.ID
+	var s *surface
+	onMainSync(func() {
+		app := objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication"))
+		window := objc.Send[objc.ID](app, sel("keyWindow"))
+		if window == 0 {
+			t.Fatal("no keyWindow")
+		}
+		host = objc.ID(apple.Class("UIView")).Send(selNew)
+		host.Send(selSetFrame, apple.Rect(0, 0, 393, 852))
+		window.Send(selAddSubview, host)
+		s = &surface{native: host, headers: headerHeights(), embedded: true, slides: map[*view]*slide{}}
+	})
+	defer onMainSync(func() {
+		s.releaseSpareBar()
+		host.Send(selRemoveFromSuperview)
+		host.Send(selRelease)
+	})
+
+	// While a slide is active, the delayed timer skips warming.
+	onMainSync(func() {
+		stack := &view{id: 1}
+		s.slides[stack] = &slide{stack: stack}
+		s.scheduleWarmNavBar()
+		if s.spareBar != nil {
+			t.Error("scheduleWarmNavBar warmed synchronously on the same main-thread turn")
+		}
+	})
+	time.Sleep(warmNavBarDelay + 40*time.Millisecond)
+	onMainSync(func() {
+		if s.spareBar != nil {
+			t.Error("scheduleWarmNavBar warmed while a slide was active")
+		}
+		clear(s.slides)
+		s.scheduleWarmNavBar()
+		if s.spareBar != nil {
+			t.Error("scheduleWarmNavBar warmed synchronously before delay elapsed")
+		}
+	})
+	time.Sleep(warmNavBarDelay + 80*time.Millisecond)
+	onMainSync(func() {
+		if s.spareBar == nil {
+			t.Error("scheduleWarmNavBar did not warm spareBar after delay when idle")
 		}
 	})
 }

@@ -263,9 +263,11 @@ type surface struct {
 	slides  map[*view]*slide
 	changes []stackChange
 	// spareBar is a navigation bar laid out ahead of the next screen that
-	// needs one, and warmBarPending says one is being prepared (nav.go).
-	spareBar       *navBar
-	warmBarPending bool
+	// needs one, warmBarTimer delays warming past the current frame commit,
+	// and warmBarGen invalidates queued callbacks on release (nav.go).
+	spareBar     *navBar
+	warmBarTimer *time.Timer
+	warmBarGen   uint64
 	// history is how many entries back goes through (ItemHistory).
 	history int
 	// modals are those shown, oldest first; topmostCaptures are input-capturing Topmost overlays shown, oldest first; focusScope is the active capture overlay or modal (on an Apple TV); focused is the explicitly focused view, or tvOS focus engine's, and focusBack the one to give it back to as a scope goes.

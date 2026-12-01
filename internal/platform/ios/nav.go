@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"structs"
+	"time"
 
 	"github.com/ebitengine/purego/objc"
 
@@ -312,21 +313,39 @@ func (s *surface) warmNavBar() {
 	s.spareBar = b
 }
 
-// scheduleWarmNavBar prepares one spare UINavigationBar on a later main-queue
-// turn so the next route push avoids UIKit's first-layout spike.
+const warmNavBarDelay = 50 * time.Millisecond
+
+// scheduleWarmNavBar prepares one spare UINavigationBar after a short delay so
+// warming runs after the current frame commits (off both the launch frame and
+// the push frame). If a slide transition is active when the timer fires,
+// warming is skipped and endSlide reschedules it once idle.
 func (s *surface) scheduleWarmNavBar() {
-	if s.spareBar != nil || s.warmBarPending || s.closed || onTV() {
+	if s.spareBar != nil || s.warmBarTimer != nil || s.closed || onTV() {
 		return
 	}
-	s.warmBarPending = true
-	apple.OnMain(func() {
-		s.warmBarPending = false
-		s.warmNavBar()
+	gen := s.warmBarGen
+	s.warmBarTimer = time.AfterFunc(warmNavBarDelay, func() {
+		apple.OnMain(func() {
+			if s.closed || gen != s.warmBarGen {
+				return
+			}
+			s.warmBarTimer = nil
+			if len(s.slides) > 0 {
+				return
+			}
+			s.warmNavBar()
+		})
 	})
 }
 
-// releaseSpareBar releases any pre-warmed spare navigation bar held by s.
+// releaseSpareBar cancels any pending pre-warm and releases any pre-warmed
+// spare navigation bar held by s.
 func (s *surface) releaseSpareBar() {
+	s.warmBarGen++
+	if s.warmBarTimer != nil {
+		s.warmBarTimer.Stop()
+		s.warmBarTimer = nil
+	}
 	if b := s.spareBar; b != nil {
 		s.spareBar = nil
 		b.bar.Send(selRelease)
@@ -348,9 +367,7 @@ func (s *surface) configureScreen(v *view, c *driver.ScreenConfig) {
 		apple.Msg(v.native, selAddSubview, uintptr(b.bar))
 		bars[b.bar] = v
 		v.bar = b
-		if !c.CanGoBack {
-			s.scheduleWarmNavBar()
-		}
+		s.scheduleWarmNavBar()
 		// Core already lays out a new screen using s.headers[0]/[1]; only
 		// dispatch EventScreenHeader if UIKit's measured bar height differs.
 		if c.LargeTitle {
