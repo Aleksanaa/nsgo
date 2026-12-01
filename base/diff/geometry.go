@@ -66,10 +66,10 @@ func (v *dv) lineCount(r row) int {
 		return 1
 	}
 	n := 1
-	if r.old >= 0 && (!v.p.Unified || r.kind == rowDeleted) {
+	if r.old >= 0 && (!v.unified || r.kind == rowDeleted) {
 		n = max(n, len(v.wrapped(true, r.old)))
 	}
-	if r.new >= 0 && (!v.p.Unified || r.kind != rowDeleted) {
+	if r.new >= 0 && (!v.unified || r.kind != rowDeleted) {
 		n = max(n, len(v.wrapped(false, r.new)))
 	}
 	return n

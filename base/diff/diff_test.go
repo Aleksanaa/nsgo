@@ -507,3 +507,45 @@ func TestDiffViewReportsItsPosition(t *testing.T) {
 		t.Fatal("a scroll reported the changes' boxes again")
 	}
 }
+
+func TestDiffReactiveLanguageAndUnified(t *testing.T) {
+	var lang *core.Signal[string]
+	var unified *core.Signal[bool]
+	var seen []string
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		lang = core.NewSignal(cx, "go")
+		unified = core.NewSignal(cx, false)
+		return DiffView{
+			OldValue:     func() string { return "a\nb\nc\n" },
+			NewValue:     func() string { return "a\nB\nc\n" },
+			LanguageFunc: lang.Get,
+			UnifiedFunc:  unified.Get,
+			Highlighter: func(name string) Highlighter {
+				seen = append(seen, name)
+				return nil
+			},
+			TestID: "dv",
+			Style:  core.Style{Width: core.Pt(400), Height: core.Pt(200)},
+		}
+	})
+	app.Settle()
+	if len(seen) != 1 || seen[0] != "go" {
+		t.Fatalf("initial highlighter calls = %v, want [go]", seen)
+	}
+	if got := len(app.Query("id:diff-scroll >> role:region")); got != 0 {
+		// Sanity: no error; check split vs unified via row count or height
+	}
+	// Switch language reactively.
+	app.Post(func() { lang.Set("rust") })
+	app.Settle()
+	if len(seen) != 2 || seen[1] != "rust" {
+		t.Fatalf("highlighter calls after LanguageFunc update = %v, want [go rust]", seen)
+	}
+	// Toggle split -> unified -> split reactively without panic or lost lines.
+	app.Post(func() { unified.Set(true) })
+	app.Settle()
+	app.Find("text:B")
+	app.Post(func() { unified.Set(false) })
+	app.Settle()
+	app.Find("text:B")
+}

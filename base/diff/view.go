@@ -146,12 +146,18 @@ type DiffView struct {
 	// Language colors the text; a patch's files by their paths without
 	// it.
 	Language string
+	// LanguageFunc replaces Language and updates syntax highlighting when
+	// the signals it reads change.
+	LanguageFunc func() string
 	// Highlighter gives the app's highlighter for a language's name or a
 	// file's path, nil for the built-in one.
 	Highlighter func(language string) Highlighter
 	// Unified shows one column, the deleted lines over the added ones,
 	// rather than two sides.
-	Unified    bool
+	Unified bool
+	// UnifiedFunc replaces Unified and switches between unified and split
+	// layout in place when the signals it reads change.
+	UnifiedFunc func() bool
 	Inline     Inline
 	Indicators Indicators
 	// ContextLines is the unchanged lines shown around each change: 3 when
@@ -324,6 +330,9 @@ type dv struct {
 	hoverStop   func() bool
 	annotations []Annotation
 	annH        map[string]float32
+	lang        string
+	unified     bool
+	unifiedSig  *core.Memo[bool]
 }
 
 // Render implements core.Node.
@@ -353,6 +362,13 @@ func (p DiffView) Render(cx *core.Scope) core.Node {
 	if p.Ref != nil {
 		p.Ref.v = v
 	}
+	v.unifiedSig = core.NewMemo(cx, func() bool {
+		if p.UnifiedFunc != nil {
+			return p.UnifiedFunc()
+		}
+		return p.Unified
+	})
+	v.unified = core.Untracked(cx, v.unifiedSig.Get)
 	v.window = core.NewMemo(cx, v.measureWindow)
 	v.followWidth()
 	if p.Annotations != nil {
@@ -368,7 +384,7 @@ func (p DiffView) Render(cx *core.Scope) core.Node {
 	}
 	// What the values read may change more often than they do, and loading
 	// makes every row again, which ends a text selection in them.
-	texts := core.NewMemo(cx, func() (t [3]string) {
+	texts := core.NewMemo(cx, func() (t [4]string) {
 		if p.OldValue != nil || p.NewValue != nil {
 			if p.OldValue != nil {
 				t[0] = p.OldValue()
@@ -379,12 +395,35 @@ func (p DiffView) Render(cx *core.Scope) core.Node {
 		} else if p.Patch != nil {
 			t[2] = p.Patch()
 		}
+		if p.LanguageFunc != nil {
+			t[3] = p.LanguageFunc()
+		} else {
+			t[3] = p.Language
+		}
 		return t
 	})
 	cx.Effect(func() {
 		t := texts.Get()
-		cx.Untrack(func() { v.load(t[0], t[1], t[2]) })
+		cx.Untrack(func() {
+			v.lang = t[3]
+			v.load(t[0], t[1], t[2])
+		})
 	})
+	if p.UnifiedFunc != nil {
+		cx.Effect(func() {
+			u := v.unifiedSig.Get()
+			cx.Untrack(func() {
+				if u == v.unified {
+					return
+				}
+				v.unified = u
+				v.scrollX = 0
+				if v.m != nil {
+					v.build()
+				}
+			})
+		})
+	}
 	v.reportPosition()
 	return core.View{
 		Class:     p.Class,
@@ -452,7 +491,7 @@ func (v *dv) load(oldText, newText, patch string) {
 	}
 	if patch == "" {
 		old, new := splitLines(oldText), splitLines(newText)
-		add(segment{lexer: syntax.Lexer(v.p.Language), app: v.appHighlighter(v.p.Language)}, old, new, myers(old, new, maxSteps))
+		add(segment{lexer: syntax.Lexer(v.lang), app: v.appHighlighter(v.lang)}, old, new, myers(old, new, maxSteps))
 	} else {
 		files, err := parsePatch(patch)
 		if err != nil && v.p.OnError != nil {
@@ -481,7 +520,7 @@ func (v *dv) load(oldText, newText, patch string) {
 					}
 				}
 			}
-			lang := v.p.Language
+			lang := v.lang
 			if lang == "" {
 				lang = path.Base(f.path)
 			}
@@ -591,7 +630,7 @@ func (v *dv) build() {
 // hunkRows are a change's rows: side by side in pairs, or the deleted
 // lines over the added ones.
 func (v *dv) hunkRows(rows []row, h hunk, index int) []row {
-	if v.p.Unified {
+	if v.unified {
 		for i := h.oldStart; i < h.oldEnd; i++ {
 			rows = append(rows, row{kind: rowDeleted, old: i, new: -1, hunk: index, pair: h.pairOf(0, i)})
 		}
@@ -834,7 +873,7 @@ func (v *dv) halfWidth() float32 { return float32(math.Floor(float64(v.viewWidth
 
 // sideWidth is a side's width: half the view split, all of it unified.
 func (v *dv) sideWidth() float32 {
-	if v.p.Unified {
+	if v.unifiedSig.Get() {
 		return v.viewWidth()
 	}
 	return v.halfWidth()
@@ -879,11 +918,16 @@ func (v *dv) relayout() {
 }
 
 func (v *dv) box() core.Node {
-	var sides []core.Node
-	if v.p.Unified {
-		sides = []core.Node{v.side(-1)}
-	} else {
-		sides = []core.Node{v.side(int(Old)), v.side(int(New))}
+	sides := core.Show{
+		When: v.unifiedSig.Get,
+		Then: func(*core.Scope) core.Node {
+			v.hs = nil
+			return v.side(-1)
+		},
+		Else: func(*core.Scope) core.Node {
+			v.hs = nil
+			return core.Group{v.side(int(Old)), v.side(int(New))}
+		},
 	}
 	return core.View{
 		StyleFunc: func() core.Style {
@@ -891,7 +935,7 @@ func (v *dv) box() core.Node {
 			v.geo.Get()
 			return core.Style{Width: core.Pt(core.Points(v.viewWidth())), Height: core.Pt(core.Points(v.height())), Direction: core.Row}
 		},
-		Children: append(sides, v.bands(), v.actions(), v.annotationsView(), v.addControls(), v.region()),
+		Children: []core.Node{sides, v.bands(), v.actions(), v.annotationsView(), v.addControls(), v.region()},
 	}
 }
 

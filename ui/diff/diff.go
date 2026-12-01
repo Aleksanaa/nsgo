@@ -43,7 +43,11 @@ func (v View) Render(cx *core.Scope) core.Node {
 	}
 	out.StylesFunc = ui.Themed(cx, func() diff.Styles {
 		s := styles(cx, out.LineHeight)
-		if v.Unified {
+		unified := v.Unified
+		if v.UnifiedFunc != nil {
+			unified = v.UnifiedFunc()
+		}
+		if unified {
 			s.Side = core.Style{}
 		}
 		app := v.Styles

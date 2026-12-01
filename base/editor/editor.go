@@ -86,6 +86,7 @@ type ed struct {
 	widestPx                                  float32
 	// The last text OnChange reported, to know its echo.
 	reported string
+	langName string
 	version  int
 	// Search.
 	search Search
@@ -158,14 +159,9 @@ func newEd(cx *core.Scope, p Editor) *ed {
 		link: core.NewSignalFunc(cx, span{}, func(a, b span) bool { return a == b }), hasLink: core.NewSignal(cx, false),
 		inline:  core.NewSignal(cx, ""),
 		sinkRef: &core.Ref{}, vs: &core.Ref{}, hs: &core.Ref{}, box: &core.Ref{}, win: window.New(4, 16), uniform: true}
-	lang := languageOf(p.Language)
-	e.st.lang = lang
-	e.st.tab, e.st.hard = lang.tabSize, lang.hardTabs
-	if p.TabSize > 0 {
-		e.st.tab = p.TabSize
-	}
-	if p.HardTabs {
-		e.st.hard = true
+	initialLang := p.Language
+	if p.LanguageFunc != nil {
+		cx.Untrack(func() { initialLang = p.LanguageFunc() })
 	}
 	e.st.autoClose, e.st.autoIndent = !p.NoAutoClose, !p.NoAutoIndent
 	e.font = core.Font{Family: p.FontFamily, Size: p.FontSize}
@@ -180,14 +176,7 @@ func newEd(cx *core.Scope, p Editor) *ed {
 		e.lh = 20
 	}
 	e.charW = max(cx.MeasureText("0000000000", e.font).Width/10, 1)
-	if p.Highlighter != nil {
-		if app := p.Highlighter(p.Language); app != nil {
-			e.hl = &highlighter{app: app, tokens: make([][]tok, e.st.r().lines()), fresh: make([]bool, e.st.r().lines())}
-		}
-	}
-	if e.hl == nil && !p.NoHighlighting {
-		e.hl = newHighlighter(lang, e.st.r().lines())
-	}
+	e.setLanguage(initialLang, false)
 	if p.Ref != nil {
 		p.Ref.e = e
 	}
@@ -197,8 +186,49 @@ func newEd(cx *core.Scope, p Editor) *ed {
 	return e
 }
 
+// setLanguage resolves name into language rules and a fresh highlighter.
+func (e *ed) setLanguage(name string, notify bool) {
+	e.langName = name
+	lang := languageOf(name)
+	e.st.lang = lang
+	e.st.tab, e.st.hard = lang.tabSize, lang.hardTabs
+	if e.p.TabSize > 0 {
+		e.st.tab = e.p.TabSize
+	}
+	if e.p.HardTabs {
+		e.st.hard = true
+	}
+	e.version++
+	e.hl = nil
+	if e.p.Highlighter != nil {
+		if app := e.p.Highlighter(name); app != nil {
+			e.hl = &highlighter{app: app, tokens: make([][]tok, e.st.r().lines()), fresh: make([]bool, e.st.r().lines())}
+		}
+	}
+	if e.hl == nil && !e.p.NoHighlighting {
+		e.hl = newHighlighter(lang, e.st.r().lines())
+	}
+	if notify {
+		e.cx.Batch(func() {
+			e.hlRev.Update(inc)
+			e.textRev.Update(inc)
+		})
+	}
+}
+
 // follow keeps the editor following its props.
 func (e *ed) follow() {
+	if e.p.LanguageFunc != nil {
+		e.cx.Effect(func() {
+			name := e.p.LanguageFunc()
+			e.cx.Untrack(func() {
+				if name == e.langName {
+					return
+				}
+				e.setLanguage(name, true)
+			})
+		})
+	}
 	if e.p.Value != nil {
 		e.cx.Effect(func() {
 			v := e.p.Value()

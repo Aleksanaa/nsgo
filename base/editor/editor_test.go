@@ -348,3 +348,30 @@ func TestEditorMarksTheGutterAndOverviewRuler(t *testing.T) {
 		t.Fatalf("a full lane's mark is %+v", b)
 	}
 }
+
+func TestLanguageFuncUpdatesHighlightingAndRules(t *testing.T) {
+	var lang *core.Signal[string]
+	var seen []string
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		lang = core.NewSignal(cx, "go")
+		return editor.Editor{
+			DefaultValue: "func main() {}\n",
+			LanguageFunc: lang.Get,
+			Highlighter: func(name string) editor.Highlighter {
+				seen = append(seen, name)
+				return nil
+			},
+			TestID: "ed",
+			Style:  core.Style{Width: core.Pt(300), Height: core.Pt(120)},
+		}
+	})
+	app.Settle()
+	if len(seen) != 1 || seen[0] != "go" {
+		t.Fatalf("initial highlighter calls = %v, want [go]", seen)
+	}
+	app.Post(func() { lang.Set("python") })
+	app.Settle()
+	if len(seen) != 2 || seen[1] != "python" {
+		t.Fatalf("highlighter calls after LanguageFunc update = %v, want [go python]", seen)
+	}
+}

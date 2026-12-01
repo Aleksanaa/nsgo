@@ -438,7 +438,10 @@ type Editor struct {
 	// Language is a language's name, alias, extension or file name ("go",
 	// "rs", "main.ts", "Dockerfile"): its comments, brackets, indentation
 	// and colors. Plain text without one.
-	Language    string
+	Language string
+	// LanguageFunc replaces Language and updates highlighting and language
+	// rules in place when the signals it reads change.
+	LanguageFunc func() string
 	Placeholder string
 	ReadOnly    bool
 	AutoFocus   bool

@@ -138,7 +138,7 @@ func (v *dv) annotationsByRow() map[int]float32 {
 			continue
 		}
 		key := [2]int{row, int(a.Side)}
-		if v.p.Unified {
+		if v.unified {
 			key[1] = 0
 		}
 		stacks[key] += v.annH[a.ID]
@@ -169,7 +169,7 @@ func (v *dv) annotationTop(i int) (float32, bool) {
 	}
 	y := v.tops[row] + float32(v.lineCount(v.rows[row]))*v.lh
 	for _, b := range v.annotations[:i] {
-		if v.rowOfLine(b.Side, b.Line) == row && (v.p.Unified || b.Side == a.Side) {
+		if v.rowOfLine(b.Side, b.Line) == row && (v.unified || b.Side == a.Side) {
 			y += v.annH[b.ID]
 		}
 	}
@@ -204,7 +204,7 @@ func (v *dv) annotationsView() core.Node {
 					return core.Style{Display: core.DisplayNone}
 				}
 				left, width := float32(0), v.viewWidth()
-				if !v.p.Unified {
+				if !v.unified {
 					width = v.halfWidth()
 					if v.annotations[at].Side == New {
 						left = width
@@ -260,7 +260,7 @@ func (v *dv) addControls() core.Node {
 					return core.Style{Display: core.DisplayNone}
 				}
 				left := float32(0)
-				if !v.p.Unified && place.Side == New {
+				if !v.unified && place.Side == New {
 					left = v.halfWidth()
 				}
 				return merge(core.Style{Position: core.Absolute, Top: core.Pt(core.Points(v.tops[row])), Left: core.Pt(core.Points(left)),
