@@ -98,13 +98,13 @@ func Cameras() []driver.CameraDevice {
 	return cameras
 }
 
-// CameraDevice returns the video capture device whose uniqueID is id, the default one for "", or 0 when none is connected, such as a microphone's ID.
+// CameraDevice returns the connected video capture device whose uniqueID is id, the default one for "", or 0 when none is connected, such as an unplugged camera's or a microphone's ID.
 func CameraDevice(id string) objc.ID {
 	if id == "" || !loadScanCapture() {
 		return ScanCamera()
 	}
 	d := objc.ID(Class("AVCaptureDevice")).Send(sel("deviceWithUniqueID:"), NSString(id))
-	if d == 0 || !objc.Send[bool](d, sel("hasMediaType:"), NSString("vide")) {
+	if d == 0 || !objc.Send[bool](d, sel("isConnected")) || !objc.Send[bool](d, sel("hasMediaType:"), NSString("vide")) {
 		return 0
 	}
 	return d

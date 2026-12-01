@@ -101,3 +101,110 @@ func TestCamerasListTheDefaultCamera(t *testing.T) {
 		}
 	})
 }
+
+// TestCameraPreviewRefusedShowsNothingAndFollowsDevices drives the permission and device paths with a stubbed request and observer: a refusal reports "denied" with no session and is not retried as devices come and go, an answer for a device the preview no longer shows or after it closed is dropped, a granted camera that is not connected reports "not-found", a device change reopens only when the camera to show changed, and another session's runtime error is ignored.
+func TestCameraPreviewRefusedShowsNothingAndFollowsDevices(t *testing.T) {
+	savedDeclared, savedRequest, savedObserve := cameraPreviewDeclared, cameraPreviewRequest, cameraPreviewObserve
+	defer func() {
+		cameraPreviewDeclared, cameraPreviewRequest, cameraPreviewObserve = savedDeclared, savedRequest, savedObserve
+	}()
+	cameraPreviewDeclared = func() bool { return true }
+	requests := make(chan func(int), 4)
+	cameraPreviewRequest = func(answer func(int)) { requests <- answer }
+	var devices func()
+	var failed func(objc.ID)
+	unobserved := false
+	cameraPreviewObserve = func(d func(), f func(objc.ID)) func() {
+		devices, failed = d, f
+		return func() { unobserved = true }
+	}
+	errs := make(chan driver.CameraPreviewError, 4)
+	cx := driver.NewNativeContext(func(name string, data any) {
+		if e, ok := data.(driver.CameraPreviewError); ok && name == "error" {
+			errs <- e
+		}
+	}, func(driver.Size) {})
+	var p *cameraPreview
+	onMain(func() {
+		loadAppKit()
+		c := newCameraPreview(cx)
+		if c == nil {
+			t.Skip("AVFoundation's capture classes are missing")
+		}
+		p = c.(*cameraPreview)
+		p.SetProp("device", "no such camera")
+	})
+	request := func() func(int) {
+		t.Helper()
+		done := make(chan struct{})
+		var answer func(int)
+		go func() { answer = <-requests; close(done) }()
+		pumpMainUntil(t, done)
+		return answer
+	}
+	wait := func() driver.CameraPreviewError {
+		t.Helper()
+		done := make(chan struct{})
+		var e driver.CameraPreviewError
+		go func() { e = <-errs; close(done) }()
+		pumpMainUntil(t, done)
+		return e
+	}
+
+	request()(driver.PermissionDenied)
+	if e := wait(); e.Reason != "denied" {
+		t.Fatalf("refused: error %+v, want denied", e)
+	}
+	onMain(func() {
+		if p.stop != nil || p.layer.Send(sel("session")) != 0 {
+			t.Error("a refused preview has a session")
+		}
+		devices()
+		if p.pending || p.opened != 1 {
+			t.Errorf("a device change reopened a refused preview: pending %v, opened %d", p.pending, p.opened)
+		}
+		p.SetProp("device", "another missing camera")
+	})
+	stale := request()
+	onMain(func() { p.SetProp("device", "no such camera") })
+	current := request()
+	stale(driver.PermissionGranted)
+	current(driver.PermissionGranted)
+	if e := wait(); e.Reason != "not-found" {
+		t.Fatalf("granted, missing camera: error %+v, want not-found", e)
+	}
+	onMain(func() {
+		if p.opened != 3 || p.shown != 0 || p.stop != nil {
+			t.Errorf("opened %d, shows %v, session %v; want 3 opens and nothing shown", p.opened, p.shown, p.stop != nil)
+		}
+		// The camera to show is still missing, so a device coming or going leaves the preview as it is.
+		devices()
+		if p.pending {
+			t.Error("a device change reopened a preview whose camera is still missing")
+		}
+		other := objc.ID(apple.Class("NSObject")).Send(selNew)
+		failed(other)
+		other.Send(selRelease)
+		// Shown as if a camera that is now unplugged: a device change reopens.
+		p.shown = objc.ID(apple.Class("NSObject")).Send(selNew)
+		devices()
+		if !p.pending {
+			t.Error("a device change did not reopen a preview whose camera went away")
+		}
+	})
+	late := request()
+	onMain(func() { p.Close() })
+	late(driver.PermissionGranted)
+	onMain(func() {
+		until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.2)
+		objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(sel("runUntilDate:"), until)
+	})
+	select {
+	case e := <-errs:
+		t.Errorf("unexpected error %+v", e)
+	default:
+	}
+	if !unobserved {
+		t.Error("Close did not stop observing devices")
+	}
+}

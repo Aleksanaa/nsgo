@@ -18,8 +18,13 @@ func TestCameraPreviewMountsTheComponent(t *testing.T) {
 		device, mode = core.NewSignal(cx, ""), core.NewSignal(cx, "")
 		return core.CameraPreview{Mirrored: true, DeviceFunc: device.Get, TestID: "camera",
 			ResizeModeFunc: func() core.ResizeMode {
-				if mode.Get() == "contain" {
+				switch mode.Get() {
+				case "contain":
 					return core.Contain
+				case "scale-down":
+					return core.ScaleDown
+				case "center":
+					return core.Center
 				}
 				return 0
 			},
@@ -38,6 +43,13 @@ func TestCameraPreviewMountsTheComponent(t *testing.T) {
 	app.Settle()
 	if props := app.FindMounted("id:camera").NativeProps; props["device"] != "usb" || props["resizeMode"] != "contain" {
 		t.Fatalf("props %v after the device and fit changed", props)
+	}
+	for mode2, want := range map[string]string{"scale-down": "contain", "center": "cover"} {
+		mode.Set(mode2)
+		app.Settle()
+		if got := app.FindMounted("id:camera").NativeProps["resizeMode"]; got != want {
+			t.Errorf("%s: resizeMode %v, want %s", mode2, got, want)
+		}
 	}
 }
 

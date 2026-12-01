@@ -495,7 +495,7 @@ func (e *Env) CanScanCode() bool { return e.scanCode.Get() }
 // CanPreviewCamera reports whether CameraPreview shows a camera's live picture here: macOS machines with a camera. Elsewhere CameraPreview shows an empty box.
 func (e *Env) CanPreviewCamera() bool { return e.cameraPreview.Get() }
 
-// Cameras returns the cameras CameraPreview can show, in the platform's order, following devices as they connect and disconnect: macOS lists its built-in, external and Continuity cameras. It is empty where Env.CanPreviewCamera is false.
+// Cameras returns the cameras CameraPreview can show, in the platform's order, following devices as they connect and disconnect: macOS lists its built-in and external cameras, not Continuity or Desk View cameras, which need NSCameraUseContinuityCameraDeviceType. CameraPreview's Device "" shows the system's default camera, which may be one this list leaves out. It is empty where Env.CanPreviewCamera is false.
 func (e *Env) Cameras() []CameraDevice { return slices.Clone(e.cameras.Get().values) }
 
 // CanDiscoverServices reports whether this target supports local DNS-SD.

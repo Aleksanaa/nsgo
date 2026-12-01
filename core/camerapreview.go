@@ -17,7 +17,7 @@ type CameraPreview struct {
 	// Mirrored flips the picture left to right, as a mirror shows the user facing the camera.
 	Mirrored     bool
 	MirroredFunc func() bool
-	// ResizeMode fits the picture into the view: Cover by default, Contain or Stretch.
+	// ResizeMode fits the picture into the view: Cover by default, Contain or Stretch. ScaleDown shows as Contain and Center as Cover, as a camera's picture is always scaled to the view.
 	ResizeMode     ResizeMode
 	ResizeModeFunc func() ResizeMode
 	Style          Style
@@ -75,10 +75,10 @@ func cameraClip(s Style) Style {
 	return s
 }
 
-// cameraResizeMode names the component's "resizeMode": Cover unless Contain or Stretch.
+// cameraResizeMode names the component's "resizeMode": Cover unless Contain, ScaleDown or Stretch.
 func cameraResizeMode(m ResizeMode) string {
 	switch m {
-	case Contain:
+	case Contain, ScaleDown:
 		return "contain"
 	case Stretch:
 		return "stretch"

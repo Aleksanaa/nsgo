@@ -48,7 +48,7 @@ core.View{
 
 在 Linux 上需要安装 GstPlay 和 GStreamer 的 `scaletempo`、`souphttpsrc` 插件。设置了 `User-Agent`，或 `souphttpsrc` 缺少 `location-trusted` 属性时，请使用重定向后的媒体 URL。具有该属性且使用默认 user agent 时，GStreamer 会在同源重定向中保留应用设置的请求头。应用设置的请求头用于来源文件，自适应媒体分段使用独立的请求。
 
-`core.CameraPreview` 在应用自己的视图里显示摄像头的实时画面，macOS 上用 `AVCaptureVideoPreviewLayer` 实现。`Device` 用 `ID` 指定 `cx.Env().Cameras()` 中的一个摄像头，留空时使用系统默认摄像头；这个列表会随摄像头的连接和断开而更新。`Mirrored` 像镜子一样左右翻转画面，`ResizeMode` 决定画面的缩放方式，默认是 `core.Cover`。预览会把画面裁剪到自身的方框和圆角内，所以把 `CornerRadius` 设为尺寸的一半就得到圆形画面，放进面板即可作为摄像头气泡浮在其他应用之上。
+`core.CameraPreview` 在应用自己的视图里显示摄像头的实时画面，macOS 上用 `AVCaptureVideoPreviewLayer` 实现。`Device` 用 `ID` 指定 `cx.Env().Cameras()` 中的一个摄像头，留空时使用系统默认摄像头；这个列表会随摄像头的连接和断开而更新。列表包含内置和外接摄像头；连续互通（Continuity）摄像头和桌上视角（Desk View）摄像头需要 `NSCameraUseContinuityCameraDeviceType`，不在列表中。`Mirrored` 像镜子一样左右翻转画面，`ResizeMode` 决定画面的缩放方式，默认是 `core.Cover`；`core.ScaleDown` 按 `core.Contain` 显示，`core.Center` 按 `core.Cover` 显示。预览会把画面裁剪到自身的方框和圆角内，所以把 `CornerRadius` 设为尺寸的一半就得到圆形画面，放进面板即可作为摄像头气泡浮在其他应用之上。
 
 ```go
 core.CameraPreview{
@@ -58,7 +58,7 @@ core.CameraPreview{
 }
 ```
 
-预览第一次显示时会请求 `core.PermissionCamera`，这需要在 `apple.info` 里写上 `NSCameraUsageDescription`。权限被拒绝时，预览什么也不显示，`OnError` 收到 `Code` 为 `core.CodeDenied` 的 `*core.Error`；指定的设备未连接时则是 `core.CodeNotFound`。`cx.Env().CanPreviewCamera()` 表示平台能否显示摄像头画面：其他平台上，以及 `nsgotest` 的无头模式中，预览是一个按其样式排布的空方框。测试可以用 `nsgotest.Environment(core.Environment{OS: core.OSMacOS, CameraPreview: true})` 让它挂载组件，并用 `App.Emit(selector, "error", core.CameraPreviewError{Reason: "denied"})` 模拟失败。
+预览第一次显示时会请求 `core.PermissionCamera`，这需要在 `apple.info` 里写上 `NSCameraUsageDescription`。权限被拒绝时，预览什么也不显示，`OnError` 收到 `Code` 为 `core.CodeDenied` 的 `*core.Error`。没有写用途说明时，预览不弹出提示，同样报告这个错误，`cx.PermissionStatus` 仍为未询问。指定的设备未连接时是 `core.CodeNotFound`，正在显示的摄像头被拔下时也是如此；摄像头重新连接后预览会恢复，`Device` 留空时则跟随系统默认摄像头。会话在运行中失败时，`OnError` 收到普通错误。`cx.Env().CanPreviewCamera()` 表示平台能否显示摄像头画面：其他平台上，以及 `nsgotest` 的无头模式中，预览是一个按其样式排布的空方框。测试可以用 `nsgotest.Environment(core.Environment{OS: core.OSMacOS, CameraPreview: true})` 让它挂载组件，并用 `App.Emit(selector, "error", core.CameraPreviewError{Reason: "denied"})` 模拟失败。
 
 ## 组件
 
