@@ -547,8 +547,9 @@ jobs:
           NSGO_REQUIRE_JDK: '1'
         # The shard's patterns are one run, so each package is built once and reported once.
         # examples/gallery runs its tests in sequence for about nine minutes on a hosted runner, beside the other packages, so go test's default ten-minute limit cuts it off.
+        # -failfast starts no package after one fails, so a red run reports the first failure instead of the end of the shard.
         run: |
-          xvfb-run -a go tool nsgo test ${{ matrix.packages }} -- -timeout=20m
+          xvfb-run -a go tool nsgo test ${{ matrix.packages }} -- -timeout=20m -failfast
   web:
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 30
