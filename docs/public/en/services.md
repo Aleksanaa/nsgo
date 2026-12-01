@@ -541,6 +541,17 @@ lookup := desktop.OpenPanel(cx, desktop.PanelOptions{Width: 380, Height: 520, Tr
 desktop.RegisterHotKey(cx, "alt+space", lookup.Toggle)
 ```
 
+On macOS, a view of a transparent panel or window whose backdrop blur names a material, `View.IOS.BackdropMaterial` other than `core.BackdropUltraThin`, frosts the desktop and the windows behind it, within the view's corner radius, as a recorder's controls or a launcher's card do; outside its corners nothing shows. A blur by its radius alone, and Windows and Linux, blur only what the app draws behind the view.
+
+```go
+desktop.OpenPanel(cx, desktop.PanelOptions{Width: 320, Height: 64, Transparent: true}, func(cx *core.Scope) core.Node {
+	return core.View{
+		Style: core.Style{CornerRadius: 16, BackdropFilters: []core.Filter{core.Blur(30)}},
+		IOS:   core.IOSViewProps{BackdropMaterial: core.BackdropThin},
+	}
+})
+```
+
 `desktop.NewTray` shows `TrayOptions.Title` beside its image or drawn view on macOS. For a custom popup, read `tray.ClickBounds()` inside `OnClick` or `Menu` and pass the available rectangle to `panel.ShowAt(bounds, core.PlaceBottom)`. It uses the same screen points as `Env.Displays` and includes the title. Bounds are unavailable before the first click, after removal, on Linux, and when the Windows shell cannot supply them. Each click replaces the previous bounds, so an unavailable result never reuses an old rectangle. Setting `TrayOptions.Panel` keeps the built-in click-to-toggle behavior instead.
 
 macOS hides a menu bar icon it has no room for, behind a MacBook's notch or past a crowded menu bar, without telling the app. `tray.Visible()` reports whether the user can see the icon and is tracked, so a view or an effect that reads it follows it: an app whose icon is its only indicator, such as a recorder's elapsed time, can show a control of its own while it is false. On macOS it follows the status item's window, so it is also false while the menu bar is out of sight, as under another app's full screen or while a menu bar set to hide automatically is hidden; an app that shows its control then can wait a moment before showing it. On Linux it is `false` while no StatusNotifierWatcher took the icon, as on GNOME without the AppIndicator extension, and on Windows while the shell has no notification area yet, before Explorer starts. Otherwise Windows and Linux report `true`, as they say nothing of an icon the notification area's overflow or a tray host hides. It is `false` after removal.

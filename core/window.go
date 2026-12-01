@@ -94,7 +94,7 @@ type PanelOptions struct {
 	Width, Height Points
 	// FitContent sizes the panel to its content, as an overlay sizes, up to Width and Height: before it first shows, and again as the content grows or shrinks, keeping the edge it is placed by, the side of what ShowAt placed it beside, the top under a tray icon or elsewhere.
 	FitContent bool
-	// Transparent has the panel draw nothing of its own: no background, no system frame and no shadow, so only what the content draws shows, its own corners and BoxShadow inside the panel's bounds. Env.WindowTransparent, read in the panel, reports whether the platform could; where it could not, as Linux without a compositor, the panel keeps its background.
+	// Transparent has the panel draw nothing of its own: no background, no system frame and no shadow, so only what the content draws shows, its own corners and BoxShadow inside the panel's bounds. On macOS, a view's backdrop blur with an IOS.BackdropMaterial frosts the desktop behind the panel within the view's corners. Env.WindowTransparent, read in the panel, reports whether the platform could; where it could not, as Linux without a compositor, the panel keeps its background.
 	Transparent bool
 	// HideOnBlur hides the panel as it loses the focus, as a tray icon's
 	// panel or a launcher does.

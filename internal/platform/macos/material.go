@@ -99,7 +99,45 @@ func (s *surface) setMaterial(m driver.WindowMaterial) {
 
 // A view's backdrop blur is a CABackdropLayer under its children whose Gaussian filter follows the style's radius, as CSS's backdrop-filter does; an NSVisualEffectView of the closest material when the view names an iOS material, whose strength AppKit sets by material, not radius; or Liquid Glass on macOS 26 and later. The view's background is a tint above the blur, where CSS has it. The Gaussian blur samples everything drawn under it, the view's own layer included, so that layer leaves the background to the tint (styleLayer); the material is opaque enough to hide it.
 
+// In a transparent window or panel, what is behind a view's material is the desktop and the other apps' windows, which only blending behind the window shows: a material there blends so, as the window's own material does. A layer's corner radius does not clip what a view blurs from behind the window, so a stretchable rounded mask keeps it within the view's corners, nothing showing outside them.
+
 const blendingWithinWindow = 1
+
+// blending is the NSVisualEffectBlendingMode of a view's material in s: behind the window in a transparent one, else within it.
+func (s *surface) blending() int {
+	if s.transparent {
+		return blendingBehindWindow
+	}
+	return blendingWithinWindow
+}
+
+// maskBackdrop clips v's material, blending in mode, to the corners of style vs: a mask of the backdrop's radius behind the window, which only a mask clips, or none, the layer's corners clipping it within the window.
+func (v *view) maskBackdrop(vs *driver.ViewStyle, mode int) {
+	r := 0.0
+	if mode == blendingBehindWindow {
+		r = apple.BackdropRadius(vs)
+	}
+	if r == v.backdropMask {
+		return
+	}
+	v.backdropMask = r
+	if r == 0 {
+		v.backdrop.Send(sel("setMaskImage:"), objc.ID(0))
+		return
+	}
+	mask := roundedMask(r)
+	v.backdrop.Send(sel("setMaskImage:"), mask)
+	mask.Send(selRelease)
+}
+
+// reblend blends the views' materials as the window now is, transparent or not.
+func (s *surface) reblend() {
+	for _, v := range s.views {
+		if v != nil && v.backdrop != 0 && !v.glass && !v.gaussian {
+			v.setBackdrop(&v.style)
+		}
+	}
+}
 
 // backdropMaterial is the NSVisualEffectMaterial of a backdrop material.
 func backdropMaterial(m driver.BackdropMaterial) int {
@@ -183,7 +221,7 @@ func (v *view) setBackdrop(vs *driver.ViewStyle) {
 		apple.MoveBorders(v.native.Send(selLayer), 0)
 		if v.backdrop != 0 {
 			v.backdrop.Send(sel("removeFromSuperview"))
-			v.backdrop, v.backdropLayer, v.tint, v.glassContent = 0, 0, 0, 0
+			v.backdrop, v.backdropLayer, v.tint, v.glassContent, v.backdropMask = 0, 0, 0, 0, 0
 			v.tintState.Reset()
 		}
 		if !want {
@@ -237,9 +275,11 @@ func (v *view) setBackdrop(vs *driver.ViewStyle) {
 		v.backdropLayer.Send(sel("setFilters:"), apple.BackdropFilters(vs.Effects.BackdropFilters))
 	} else {
 		v.backdrop.Send(selSetMaterial, backdropMaterial(vs.Material))
-		v.backdrop.Send(selSetBlendingMode, blendingWithinWindow)
+		mode := v.surface.blending()
+		v.backdrop.Send(selSetBlendingMode, mode)
 		v.backdrop.Send(selSetState, effectStateActive)
 		v.backdrop.Send(sel("setWantsLayer:"), true)
+		v.maskBackdrop(vs, mode)
 	}
 	v.fitBackdrop(vs)
 	if v.tint == 0 {

@@ -98,6 +98,8 @@ type view struct {
 	over bool
 	// backdrop is the view's backdrop: Liquid Glass when glass, a holder of backdropLayer, a CABackdropLayer drawing the backdrop filters, when gaussian, else an NSVisualEffectView of a material.
 	backdrop, backdropLayer objc.ID
+	// backdropMask is the radius of the rounded mask a material blending behind a transparent window is clipped to (material.go), 0 for none.
+	backdropMask float64
 	// tint is the view's background over its backdrop blur.
 	tint objc.ID
 	// glassContent is Liquid Glass's content view, which holds the per-side borders above the glass and receives hit-tested presses when glassInteractive is set.

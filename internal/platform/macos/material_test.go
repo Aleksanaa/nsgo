@@ -271,6 +271,83 @@ func absDiff(a, b uint8) int {
 	return int(b - a)
 }
 
+// TestMaterialsBlendBehindATransparentPanel gives a rounded view of a transparent panel a material, as a floating HUD's card: it blends behind the window, so the desktop shows blurred through it, clipped by a mask of its corner radius, and the panel's pixels outside its corners stay clear while inside them the material draws. A window framed again blends the material within itself, unmasked, and a new radius makes a new mask.
+func TestMaterialsBlendBehindATransparentPanel(t *testing.T) {
+	onMain(func() { materialsBlendBehindATransparentPanel(t) })
+}
+
+func materialsBlendBehindATransparentPanel(t *testing.T) {
+	loadAppKit()
+	pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+	defer pool.Send(sel("drain"))
+	panel := newPanel(driver.SurfaceConfig{Kind: driver.SurfacePanel, Width: 240, Height: 160, Transparent: true})
+	panel.Send(sel("setReleasedWhenClosed:"), false)
+	defer func() {
+		panel.Send(sel("close"))
+		panel.Send(selRelease)
+	}()
+	panel.Send(sel("setFrameOrigin:"), apple.CGPoint{X: 240, Y: 240})
+	root := panel.Send(sel("contentView"))
+	root.Send(selSetWantsLayer, true)
+	native := objc.ID(classView).Send(selNew)
+	native.Send(selSetWantsLayer, true)
+	native.Send(selSetFrame, apple.Rect(20, 20, 200, 120))
+	root.Send(selAddSubview, native)
+	native.Send(selRelease)
+	s := &surface{window: panel, transparent: true}
+	v := &view{kind: driver.KindView, native: native, content: native, surface: s}
+	s.views = []*view{nil, v}
+	views[native] = v
+	defer delete(views, native)
+	defer v.setBackdrop(&driver.ViewStyle{})
+
+	apply := func(radius driver.Points) {
+		vs := driver.ViewStyle{Opacity: 1, CornerRadius: radius, Material: driver.BackdropThin,
+			Effects: &driver.Effects{BackdropFilters: []driver.Filter{{Kind: driver.FilterBlur, Amount: 20}}}}
+		v.style = vs
+		v.setBackdrop(&vs)
+		v.styleLayer(&vs, 0)
+	}
+	mask := func() objc.ID { return v.backdrop.Send(sel("maskImage")) }
+	maskSide := func() float64 { return objc.Send[apple.CGSize](mask(), sel("size")).Width }
+	apply(16)
+	if !objc.Send[bool](v.backdrop, sel("isKindOfClass:"), classMaterial) {
+		t.Fatalf("a material's backdrop is %v, want an NSVisualEffectView", v.backdrop)
+	}
+	if mode := objc.Send[int](v.backdrop, sel("blendingMode")); mode != blendingBehindWindow {
+		t.Errorf("a material in a transparent panel blends in mode %d, want behind the window (%d)", mode, blendingBehindWindow)
+	}
+	if mask() == 0 || maskSide() != 33 {
+		t.Fatalf("a material of radius 16 behind the window has mask %v, want a stretchable 33-point rounded square", mask())
+	}
+
+	panel.Send(sel("orderFrontRegardless"))
+	for range 20 {
+		objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(sel("runUntilDate:"), objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.05))
+	}
+	if img := captureView(native); img == nil {
+		t.Log("WindowServer gives no picture of the panel here, so its corners' pixels are not checked")
+	} else {
+		b := img.Bounds()
+		_, _, _, corner := img.At(b.Min.X+1, b.Min.Y+1).RGBA()
+		_, _, _, middle := img.At(b.Min.X+b.Dx()/2, b.Min.Y+b.Dy()/2).RGBA()
+		if corner > 0x0800 || middle < 0x8000 {
+			t.Errorf("the panel's alpha is %#x at the card's corner and %#x in its middle, want it clear outside the corner and the material inside", corner, middle)
+		}
+	}
+
+	apply(8)
+	if maskSide() != 17 {
+		t.Errorf("a new radius of 8 keeps a mask %v points wide, want 17", maskSide())
+	}
+
+	s.transparent = false
+	s.reblend()
+	if mode := objc.Send[int](v.backdrop, sel("blendingMode")); mode != blendingWithinWindow || mask() != 0 {
+		t.Errorf("a window framed again blends its material in mode %d with mask %v, want within the window (%d) with none", mode, mask(), blendingWithinWindow)
+	}
+}
+
 // TestInteractiveLiquidGlassRoutesPresses verifies that an interactive Liquid
 // Glass view sets effectIsInteractive on macOS 27+, routes hit testing to its
 // glassContent view (which accepts first mouse and does not drag the window)

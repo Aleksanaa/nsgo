@@ -342,16 +342,27 @@ func setCorners(layer objc.ID, r driver.Points, masked uint, continuous bool, w,
 // as a blur on a fraction of a point lands between pixels, the fill closing
 // the seam.
 func FitBackdrop(backdrop objc.ID, vs *driver.ViewStyle, w, h float64) {
-	var in driver.Points
-	if _, _, rimmed := vs.Rim(); rimmed {
-		in = driver.Points(math.Ceil(float64(vs.BorderWidth)))
-	}
-	r, i := max(vs.CornerRadius, vs.Corners.TopLeft), float64(in)
+	in, r := backdropInset(vs)
+	i := float64(in)
 	w, h = max(w-2*i, 0), max(h-2*i, 0)
 	backdrop.Send(selSetFrame, CGRect{Origin: CGPoint{X: i, Y: i}, Size: CGSize{Width: w, Height: h}})
 	layer := backdrop.Send(sel("layer"))
 	setCorners(layer, max(r-in, 0), 1|2|4|8, vs.ContinuousCorners, w, h)
 	layer.Send(selSetMasksToBounds, r > 0)
+}
+
+// BackdropRadius is the radius FitBackdrop rounds the backdrop of a view of style vs to, inside its rim.
+func BackdropRadius(vs *driver.ViewStyle) float64 {
+	in, r := backdropInset(vs)
+	return float64(max(r-in, 0))
+}
+
+// backdropInset returns how far inside its view a backdrop of style vs lies, whole points inside a rim, and the view's corner radius.
+func backdropInset(vs *driver.ViewStyle) (in, r driver.Points) {
+	if _, _, rimmed := vs.Rim(); rimmed {
+		in = driver.Points(math.Ceil(float64(vs.BorderWidth)))
+	}
+	return in, max(vs.CornerRadius, vs.Corners.TopLeft)
 }
 
 // cornersOf returns the radius radii share and the corners it rounds.

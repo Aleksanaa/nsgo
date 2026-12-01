@@ -46,6 +46,7 @@ func (s *surface) setTransparent(on bool) {
 	w.Send(sel("setStyleMask:"), mask)
 	w.Send(sel("setFrame:display:"), objc.Send[apple.CGRect](w, sel("frameRectForContentRect:"), content), true)
 	s.applyBackground()
+	s.reblend()
 	if !on {
 		// The title bar the app hid, and its traffic lights, as it left them.
 		s.applyTitleBar()

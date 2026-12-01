@@ -489,6 +489,17 @@ lookup := desktop.OpenPanel(cx, desktop.PanelOptions{Width: 380, Height: 520, Tr
 desktop.RegisterHotKey(cx, "alt+space", lookup.Toggle)
 ```
 
+在 macOS 上，透明面板或透明窗口里的视图，若其背景模糊指定了材质（`View.IOS.BackdropMaterial` 不是 `core.BackdropUltraThin`），会在视图的圆角内磨砂显示其背后的桌面和其他窗口，就像录屏控制条或启动器卡片那样；圆角之外什么也不显示。只按半径的模糊，以及 Windows 和 Linux，只模糊应用自己在视图背后绘制的内容。
+
+```go
+desktop.OpenPanel(cx, desktop.PanelOptions{Width: 320, Height: 64, Transparent: true}, func(cx *core.Scope) core.Node {
+	return core.View{
+		Style: core.Style{CornerRadius: 16, BackdropFilters: []core.Filter{core.Blur(30)}},
+		IOS:   core.IOSViewProps{BackdropMaterial: core.BackdropThin},
+	}
+})
+```
+
 `PanelOptions.Dock` 让面板在 `Show`、`Focus`、`Toggle` 和内容尺寸变化时，始终居中贴在显示器可用区域的一侧。`Edge` 取 `core.PlaceTop`、`PlaceBottom`、`PlaceLeft` 或 `PlaceRight`，`Display` 是 `Env.Displays` 的 ID（空字符串表示主显示器），`Margin` 是离该边缘的点数。停靠面板不能调用 `ShowAt` 或 `MoveTo`；`SetWindowFrame` 只改变其尺寸。托盘图标显示它时仍保持停靠位置。
 
 ```go
