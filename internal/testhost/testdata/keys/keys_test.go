@@ -460,3 +460,56 @@ func TestRefFocusPlacesTheNativeCaret(t *testing.T) {
 		t.Fatalf("typing after Ref.Focus left %q, want hello!", got)
 	}
 }
+
+// TestFocusedFieldHearsKeysBeforeTheKeymap holds a field's OnKeyDown, single line or multiline, to hear a hardware key before the keymap and the field's own editing: Escape it consumes reaches no KeyAlways binding, and Backspace it leaves still edits the field (#2992).
+func TestFocusedFieldHearsKeysBeforeTheKeymap(t *testing.T) {
+	if nsgotest.Target() == "watchos_simulator" {
+		t.Skip("a watch has no hardware keyboard")
+	}
+	for _, multiline := range []bool{false, true} {
+		name := "single line"
+		if multiline {
+			name = "multiline"
+		}
+		t.Run(name, func(t *testing.T) {
+			var bindings atomic.Int32
+			var mu sync.Mutex
+			var downs []string
+			var text atomic.Value
+			text.Store("")
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				value := core.NewSignal(cx, "")
+				cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, func() { bindings.Add(1) })
+				return core.Input{
+					TestID: "field", AutoFocus: true, Multiline: multiline, Value: value.Get, AutoCapitalize: core.AutoCapitalizeNone,
+					Style:    core.Style{Width: core.Pt(240), Height: core.Pt(40)},
+					OnChange: func(s string) { text.Store(s); value.Set(s) },
+					OnKeyDown: func(e core.KeyEvent) bool {
+						mu.Lock()
+						downs = append(downs, e.Key)
+						mu.Unlock()
+						return e.Key == "escape"
+					},
+				}
+			}, nsgotest.Size(300, 120))
+			app.WaitUntil(5*time.Second, func() bool { return app.Find("id:field").Focused })
+			app.Type("id:field", "ab")
+			// Typing goes through the keyboard on some targets, whose keys the field hears too.
+			app.WaitUntil(5*time.Second, func() bool { return text.Load() == "ab" })
+			mu.Lock()
+			downs = nil
+			mu.Unlock()
+			app.Key("escape")
+			app.Key("backspace")
+			mu.Lock()
+			got := slices.Clone(downs)
+			mu.Unlock()
+			if !slices.Equal(got, []string{"escape", "backspace"}) || bindings.Load() != 0 {
+				t.Fatalf("the field heard %v and %d bindings fired; want [escape backspace] and none", got, bindings.Load())
+			}
+			if s := text.Load(); s != "a" || !app.Find("id:field").Focused {
+				t.Fatalf("the field holds %q, focused %v; want the Backspace it left to delete", s, app.Find("id:field").Focused)
+			}
+		})
+	}
+}

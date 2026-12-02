@@ -373,9 +373,13 @@ func (t *Tree) setInput(n *node, v Input) {
 		base = base.Merge(v.StyleFunc())
 	}
 	n.setBase(t, &base)
-	t.setClasses(n, v.Class)
+	class := v.Class
+	if v.ClassFunc != nil {
+		class = joinClasses(class, v.ClassFunc())
+	}
+	t.setClasses(n, class)
 	focus, blur := t.inputSourced(v)
-	n.setHandlers(handlers{change: v.OnChange, submit: v.OnSubmit, layout: v.OnLayout, action: v.OnAccessibilityAction, focus: focus, blur: blur})
+	n.setHandlers(handlers{change: v.OnChange, submit: v.OnSubmit, layout: v.OnLayout, action: v.OnAccessibilityAction, focus: focus, blur: blur, keyDown: v.OnKeyDown})
 	p := driver.ViewProps{Role: cmpOr(v.Role, RoleTextField), Label: v.Label, Description: v.AccessibilityDescription,
 		TestID: v.TestID, Invalid: read(v.Invalid)}
 	if v.LabelFunc != nil {
@@ -454,6 +458,7 @@ func (t *Tree) setInput(n *node, v Input) {
 	if in.suggest != nil {
 		in.suggest.sync(in.value)
 	}
+	t.setPartStates(n, v.PartStates)
 	t.markResolve(n) // a multiline field measures its value
 	t.restyled(n)
 }

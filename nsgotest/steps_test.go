@@ -71,6 +71,48 @@ func TestFocusedViewReceivesKeyDownBeforeTheKeymap(t *testing.T) {
 	}
 }
 
+// TestFocusedInputReceivesKeyDownBeforeTheKeymap holds Key to give a focused field's OnKeyDown, single line or multiline, each key before the keymap and the field's own editing: Escape it consumes reaches no KeyAlways binding, a character it leaves is typed, and while an input method composes the field hears no keys (#2992).
+func TestFocusedInputReceivesKeyDownBeforeTheKeymap(t *testing.T) {
+	for _, multiline := range []bool{false, true} {
+		t.Run(fmt.Sprint("multiline=", multiline), func(t *testing.T) {
+			var got []core.KeyEvent
+			var closes int
+			app := Start(t, func(cx *core.Scope) core.Node {
+				cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, func() { closes++ })
+				return core.View{Children: []core.Node{core.Input{
+					TestID: "field", Multiline: multiline,
+					OnKeyDown: func(e core.KeyEvent) bool { got = append(got, e); return e.Key == "escape" },
+					Style:     core.Style{Width: core.Pt(100), Height: core.Pt(30)},
+				}}}
+			}, Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+			app.Focus("id:field")
+			app.Key("Escape")
+			if want := []core.KeyEvent{{Key: "escape"}}; !slices.Equal(got, want) || closes != 0 {
+				t.Fatalf("Escape: keys %+v, %d closes; want %+v and none", got, closes, want)
+			}
+			got = nil
+			app.Key("a")
+			if want := []core.KeyEvent{{Key: "a"}}; !slices.Equal(got, want) {
+				t.Fatalf("a: keys %+v, want %+v", got, want)
+			}
+			if text := app.FindMounted("id:field").Text; text != "a" {
+				t.Fatalf("the field holds %q after a key it left, want %q", text, "a")
+			}
+			got = nil
+			app.Compose("id:field", "ni")
+			app.Key("Escape")
+			if len(got) != 0 || closes != 1 {
+				t.Fatalf("composing: keys %+v, %d closes; want none and 1", got, closes)
+			}
+			app.Compose("id:field", "")
+			app.Key("Escape")
+			if len(got) != 1 || closes != 1 {
+				t.Fatalf("after the composition: keys %+v, %d closes; want 1 and 1", got, closes)
+			}
+		})
+	}
+}
+
 // TestKeysGoDownAndComeUpSeparately holds KeyDown and KeyUp to hold a key and release it, the view its down went to hearing OnKeyUp with the modifiers still held, a modifier KeyDown holds joining the keys after it, Key to fire OnKeyUp as a full press does, and core.KeysDown to read what is held; a KeyUp of a key not held and a KeyDown of a chord fail (#1046).
 func TestKeysGoDownAndComeUpSeparately(t *testing.T) {
 	var downs, ups []core.KeyEvent

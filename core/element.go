@@ -408,8 +408,14 @@ type Span struct {
 // Its style's PlaceholderColor colors the placeholder and SelectionColor
 // the caret and the selection.
 type Input struct {
-	// Class is Tailwind CSS classes, as View's.
-	Class        string
+	// Class is Tailwind CSS classes, as View's, and ClassFunc classes after
+	// them that follow what they read.
+	Class     string
+	ClassFunc func() string
+	// PartStates styles the field in the states it returns without
+	// reporting them, as View's: a library's data-* states and data-slot
+	// on the field itself.
+	PartStates   func() PartStates
 	Value        func() string
 	DefaultValue string
 	Placeholder  string
@@ -472,6 +478,8 @@ type Input struct {
 	// OnFocus and OnBlur follow the focus to and from the field; a focused field that leaves the tree hears OnBlur once, after the commit that removed it, or before the next view's OnFocus when the platform reports that first.
 	OnFocus func()
 	OnBlur  func()
+	// OnKeyDown hears each key going down on a hardware keyboard while the field has the keyboard focus, as View's, before the keymap's bindings and the field's own editing, Return and Escape; returning true consumes the key, so none of them sees it, as a field clears itself on Escape before the dialog around it closes. Keys an input method takes while it composes go to it instead. It reports on macOS, Windows, Linux, the web, Android, iPhone, iPad and tvOS.
+	OnKeyDown func(KeyEvent) bool
 	// OnSelectionChange receives the selection, or the caret, as the user
 	// moves it.
 	OnSelectionChange func(TextRange)

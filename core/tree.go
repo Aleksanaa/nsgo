@@ -2436,10 +2436,10 @@ func (t *Tree) inputSourced(v Input) (focus, blur func()) {
 func (t *Tree) mountInput(cx *Scope, parent *node, v Input) {
 	n := t.newNode(driver.KindInput, parent, cx)
 	t.setLabels(n, nil, v.LabelledBy)
-	t.setClasses(n, v.Class)
+	t.bindClasses(cx, n, v.Class, v.ClassFunc)
 	t.bindStyle(cx, n, v.Style, v.StyleFunc)
 	focus, blur := t.inputSourced(v)
-	n.setHandlers(handlers{change: v.OnChange, submit: v.OnSubmit, layout: v.OnLayout, focus: focus, blur: blur, action: v.OnAccessibilityAction})
+	n.setHandlers(handlers{change: v.OnChange, submit: v.OnSubmit, layout: v.OnLayout, focus: focus, blur: blur, keyDown: v.OnKeyDown, action: v.OnAccessibilityAction})
 	n.setProps(driver.ViewProps{Role: cmpOr(v.Role, RoleTextField), Label: v.Label, Description: v.AccessibilityDescription, TestID: v.TestID})
 	if v.Invalid != nil {
 		t.bindBool(cx, n, v.Invalid, &n.ownProps().Invalid)
@@ -2472,6 +2472,7 @@ func (t *Tree) mountInput(cx *Scope, parent *node, v Input) {
 		}
 	}
 	t.bindInputTheme(cx, n)
+	t.bindPartStates(cx, n, v.PartStates)
 	t.bindBool(cx, n, v.Disabled, &in.config.Disabled)
 	if v.PlaceholderFunc != nil {
 		cx.renderEffect(func() {

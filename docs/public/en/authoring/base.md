@@ -19,7 +19,7 @@ base.Tab{Label: "Files", Selected: isFiles, OnPress: showFiles,
 	}}
 ```
 
-`core.Text`, `core.Image` and `core.Scroll` take `PartStates` as a view does, so a part a library renders as text, a picture or a scroll view shows its `data-*` states too.
+`core.Text`, `core.Image` and `core.Scroll` take `PartStates` as a view does, so a part a library renders as text, a picture or a scroll view shows its `data-*` states too. `base.Input` (`core.Input`) has the hooks' fields itself, `ClassFunc`, `PartStates`, `OnFocus`, `OnBlur` and `OnKeyDown`, single line or multiline, so a text field or a text area shows its `data-*` states and `data-slot` on the field and hears its keys with no view around it.
 
 ### Parts the app places
 

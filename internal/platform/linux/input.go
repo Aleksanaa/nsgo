@@ -1183,12 +1183,18 @@ func (w *window) keyEvent(keycode, keyval, state uint32, down bool) (name string
 	return name, modifiers(state), modifier
 }
 
-// keyDown reports a key going down, before the keymap and the view's own keys: to the focused view that hears keys (View.OnKeyDown), reporting whether it consumed the key, or, when no focused view hears keys and the app follows every key held (heldKeys), to no view (ID 0), which consumes nothing. Keys pressed while a field or a web view has the focus, the only places an input method composes, are not reported. The first report of the key at keycode records the view and the name its up reports (keyUp), even for a repeat of a key pressed while a field had the focus. A modifier alone is reported but never consumed, as no binding takes one.
+// keyDown reports a key going down, before the keymap and the view's own keys: to the focused view or field that hears keys (View.OnKeyDown, Input.OnKeyDown), reporting whether it consumed the key, or, when no focused view hears keys and the app follows every key held (heldKeys), to no view (ID 0), which consumes nothing. Keys pressed while a web view or a field that does not hear keys has the focus, or while an input method preedits in the field, are not reported. The first report of the key at keycode records the view and the name its up reports (keyUp), even for a repeat of a key pressed while a field had the focus. A modifier alone is reported but never consumed, as no binding takes one.
 func (w *window) keyDown(keycode, keyval, state uint32, repeat bool) bool {
-	if w.focus != nil || w.focusedWeb() != nil {
+	if w.focusedWeb() != nil {
 		return false
 	}
 	v := w.controlFocus
+	if f := w.focus; f != nil {
+		if f.deleted || !f.events.Has(driver.EventKeyDown) || f.preedit.Active() {
+			return false
+		}
+		v = f
+	}
 	hears := v != nil && !v.deleted && v.events.Has(driver.EventKeyDown)
 	if !hears && !w.heldKeys {
 		return false

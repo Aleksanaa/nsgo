@@ -97,6 +97,13 @@ func registerInput() {
 	}}
 	returnPress := objc.MethodDef{Cmd: sel("pressesBegan:withEvent:"), Fn: func(self objc.ID, cmd objc.SEL, presses, event objc.ID) {
 		in := inputOf(self)
+		// A field that hears keys (Input.OnKeyDown) has them before the keymap and UIKit's editing.
+		if v := views[self]; in != nil && v != nil && v.surface != nil && v.surface.engine != nil && iosInputAllowed(v.surface.window, event) {
+			if s := v.surface; s.fieldKeys(v, presses) {
+				s.keyMatcher.Reset()
+				return
+			}
+		}
 		hardwareReturn := false
 		apple.ForEach(presses, func(p objc.ID) {
 			if key := p.Send(sel("key")); key != 0 {

@@ -333,8 +333,15 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     private static boolean deliveringHardwareContinuation;
     private final HardwareKeys hardwareKeys = new HardwareKeys(new HardwareKeys.Host() {
         @Override public int target() {
+            View focused = findFocus();
+            if (focused instanceof InputField && focused.getParent() instanceof View) {
+                // A field that hears keys (Input.OnKeyDown) takes those the input method left it, none while it composes.
+                Node field = byView.get((View) focused.getParent());
+                boolean composing = android.view.inputmethod.BaseInputConnection.getComposingSpanStart(((InputField) focused).getText()) >= 0;
+                return field != null && field.field == focused && field.has(Protocol.EVENT_KEY) && !composing ? field.id : -1;
+            }
             if ((focusKeyUse() & Protocol.KEY_USE_TEXT) != 0) return -1;
-            Node node = byView.get(findFocus());
+            Node node = byView.get(focused);
             return node != null && node.has(Protocol.EVENT_KEY) ? node.id : 0;
         }
         @Override public boolean heldKeys() { return reportHeldKeys; }

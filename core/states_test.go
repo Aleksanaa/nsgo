@@ -622,3 +622,49 @@ func TestCurrentColorInAStyle(t *testing.T) {
 	sh, _ := ParseBoxShadows("1px 2px")
 	want(t, "a shadow without a color", sh[0].Color, Color(CurrentColor))
 }
+
+// TestInputTakesClassFuncAndPartStates checks that a text field, single
+// line or multiline, mounted or an element, follows its ClassFunc and the
+// part states it gives itself, a data-slot among them (#2992).
+func TestInputTakesClassFuncAndPartStates(t *testing.T) {
+	var on *Signal[bool]
+	var element *Element
+	states := func() PartStates {
+		if on.Get() {
+			return PartStates{Data: []string{"slot=input", "filled"}}
+		}
+		return PartStates{Data: []string{"slot=input"}}
+	}
+	classes := func() string {
+		if on.Get() {
+			return "border-2"
+		}
+		return ""
+	}
+	class := "data-filled:bg-[#123456]"
+	h := newHost(t, Size{Width: 390, Height: 844}, func(cx *Scope) Node {
+		on = NewSignal(cx, false)
+		element = NewElement(cx, Input{TestID: "element", Class: class, ClassFunc: classes, PartStates: states})
+		return View{Class: "[&_[data-slot=input]]:opacity-50", Children: []Node{
+			Input{TestID: "line", Class: class, ClassFunc: classes, PartStates: states},
+			Input{TestID: "lines", Multiline: true, Class: class, ClassFunc: classes, PartStates: states},
+			element,
+		}}
+	})
+	h.commit()
+	ids := []string{"line", "lines", "element"}
+	for _, id := range ids {
+		s := h.find(id).style
+		want(t, id+"'s slot", s.Opacity, Alpha(0.5))
+		want(t, id+" empty", s.Background, Color(0))
+		want(t, id+"'s border before", s.BorderWidth, Points(0))
+	}
+	on.Set(true)
+	element.Set(Input{TestID: "element", Class: class, ClassFunc: classes, PartStates: states})
+	h.commit()
+	for _, id := range ids {
+		s := h.find(id).style
+		want(t, id+" filled", s.Background, RGB(0x123456))
+		want(t, id+"'s ClassFunc", s.BorderWidth, Points(2))
+	}
+}

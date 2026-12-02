@@ -2443,7 +2443,7 @@ func withModifier(m driver.Modifiers, name string, held bool) driver.Modifiers {
 	return m
 }
 
-// pressKeys reports the hardware keys going down in presses, before the keymap: to the focused view that hears keys (View.OnKeyDown), which only an Apple TV has, or with ID 0 where none does and the surface asked for held keys. A press with no key, as the remote's buttons, and keys typed while a text input has the focus are left out. It records each key it reports, so its up reaches the same view, and reports whether the focused view consumed one. UIKit reports a held key once, so no down is a repeat.
+// pressKeys reports the hardware keys going down in presses, before the keymap: to the focused view that hears keys (View.OnKeyDown), or with ID 0 where none does and the surface asked for held keys. A press with no key, as the remote's buttons, and keys typed while a text input has the focus are left out: a field that hears keys takes them first (fieldKeys). It records each key it reports, so its up reaches the same view, and reports whether the focused view consumed one. UIKit reports a held key once, so no down is a repeat.
 func (s *surface) pressKeys(presses objc.ID) bool {
 	if s.editing() {
 		return false
@@ -2455,6 +2455,22 @@ func (s *surface) pressKeys(presses objc.ID) bool {
 	if v == nil && !s.heldKeys {
 		return false
 	}
+	return s.reportPresses(v, presses)
+}
+
+// fieldKeys reports the hardware keys going down in presses on the text field of input view v, as its own pressesBegan hears them before UIKit edits with them, when v hears keys (Input.OnKeyDown) and no input method composes in it, and reports whether v consumed one.
+func (s *surface) fieldKeys(v *view, presses objc.ID) bool {
+	if v == nil || v.input == nil || s.views[v.id] != v || !v.events.Has(driver.EventKeyDown) {
+		return false
+	}
+	if _, composing := v.input.markedText(); composing {
+		return false
+	}
+	return s.reportPresses(v, presses)
+}
+
+// reportPresses reports the hardware keys going down in presses to v, or with ID 0 when v is nil, recording each so its up reaches the same view, and reports whether v consumed one.
+func (s *surface) reportPresses(v *view, presses objc.ID) bool {
 	consumed := false
 	apple.ForEach(presses, func(press objc.ID) {
 		key := press.Send(sel("key"))

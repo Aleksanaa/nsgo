@@ -19,7 +19,7 @@ base.Tab{Label: "文件", Selected: isFiles, OnPress: showFiles,
 	}}
 ```
 
-`core.Text`、`core.Image` 和 `core.Scroll` 像视图一样接受 `PartStates`，组件库渲染成文字、图片或滚动视图的部件也能显示 `data-*` 状态。
+`core.Text`、`core.Image` 和 `core.Scroll` 像视图一样接受 `PartStates`，组件库渲染成文字、图片或滚动视图的部件也能显示 `data-*` 状态。`base.Input`（即 `core.Input`）自身就有这些钩子的字段：`ClassFunc`、`PartStates`、`OnFocus`、`OnBlur` 和 `OnKeyDown`，单行和多行都一样，因此文本框或文本区域不必在外面包一层视图，就能在自身显示 `data-*` 状态和 `data-slot`，并听到自己的按键。
 
 ### 由应用放置的部件
 
