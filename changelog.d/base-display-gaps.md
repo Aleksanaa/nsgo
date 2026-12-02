@@ -5,3 +5,4 @@
 - Add `base.PaginationRange`, which picks the pages by how many show on each side of the current one (#2987 by @oneo-me).
 - Let a `base.Carousel` ask the app before each move with its reason (`OnChanging`, `CarouselReason`), page by the slides that fit (`FitPages`) and take its autoplay from the app (`Playing`, `OnPlayingChange`), and add `CarouselState.Offset`, `Progress`, `Playing` and `SetPlaying` (#2987 by @oneo-me).
 - Let a `base.Scrollbar` page toward a press on its track with `PageOnTrackPress`, and end a drag of its thumb where it started on Escape (#2987 by @oneo-me).
+- Let a `base.ResizablePanelGroup` ask the app before every change of its layout with its reason (`OnResizing`, `ResizeChange`, `ResizeReason`), move its handles with the keyboard (`Keyboard`, `Step`, `LargeStep`), and put a drag's layout back on Escape (#2987 by @oneo-me).

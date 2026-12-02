@@ -63,8 +63,13 @@ const (
 // whose drag resizes the panel before it, taking from the panels after
 // it, nearest first, as far as their minimums let it; a Collapsible
 // panel collapses as a drag takes it past half its minimum, and expands
-// as one gives it as much back. Screen readers move it 10 points a step.
-// The band is a group (Style.Group "resize-handle"), so the app's
+// as one gives it as much back. Screen readers move it Step a step. With
+// Keyboard a handle is a Tab stop, which the arrows along Axis move by
+// Step, and with Shift, Page Up and Page Down by LargeStep, stopping at a
+// panel's minimum; Home and End move it as far as it goes, collapsing a
+// panel that can, and Enter collapses the Collapsible panel beside it or
+// brings it back to the size it had. Escape during a drag puts the layout
+// back as it was. The band is a group (Style.Group "resize-handle"), so the app's
 // HandleStyle and HandleThumbStyle follow its hover and press with a
 // GroupStyle.
 type ResizablePanelGroup struct {
@@ -82,6 +87,17 @@ type ResizablePanelGroup struct {
 	// in percent.
 	OnResize        func(sizes []core.Points)
 	OnResizePercent func(percents []float32)
+	// OnResizing hears each change of the layout before it is made, every
+	// step of a drag, a key or a screen reader, and Escape putting a
+	// drag's layout back, and cancels it by returning false: the layout
+	// stays as it was.
+	OnResizing func(change ResizeChange) bool
+	// Keyboard makes the handles Tab stops that the keys move.
+	Keyboard bool
+	// Step is how far an arrow key or a screen reader's step moves a
+	// handle, 10 points when 0; LargeStep is how far Shift with an arrow,
+	// Page Up and Page Down move it, 4 steps when 0.
+	Step, LargeStep core.Points
 	// AutoSave keeps the panels' shares and collapsed states in the app's
 	// storage under this key after each drag, and starts from them: a
 	// layout the user comes back to. Read as it is made.
@@ -114,6 +130,36 @@ type ResizablePanelGroup struct {
 	// OnLayout and Tooltip are its view's, as a core.View's.
 	OnLayout func(core.Bounds)
 	Tooltip  core.Node
+}
+
+// ResizeReason is what changes a ResizablePanelGroup's layout.
+type ResizeReason uint8
+
+const (
+	// ResizeReasonDrag is a drag of a handle, or a press, a drag that did
+	// not move.
+	ResizeReasonDrag ResizeReason = iota + 1
+	// ResizeReasonKey is a key on a handle with the focus.
+	ResizeReasonKey
+	// ResizeReasonStep is a screen reader's increment or decrement.
+	ResizeReasonStep
+	// ResizeReasonCancel is Escape putting a drag's layout back.
+	ResizeReasonCancel
+)
+
+func (r ResizeReason) String() string {
+	return [...]string{"", "drag", "key", "step", "cancel"}[r]
+}
+
+// ResizeChange is a layout a ResizablePanelGroup is about to take: every
+// visible panel's, in order.
+type ResizeChange struct {
+	Sizes []core.Points
+	// Percents are the sizes' shares of the room the handles leave, nil
+	// before the group is laid out.
+	Percents  []float32
+	Collapsed []bool
+	Reason    ResizeReason
 }
 
 // ResizeHandleState is how far the pointer has gone with a handle. A
@@ -229,8 +275,12 @@ type resizableCtl struct {
 	length, room *core.Signal[core.Points]
 	scale        *core.Memo[float32]
 	shown        *core.Memo[[]*resizablePart]
-	// drag is the resize a drag started from, moved where it took it.
+	// drag is the resize a drag started from, moved where it took it;
+	// before is what the panels wanted as it started, which Escape puts
+	// back, and dragging says one is under way.
 	drag, moved *groupResize
+	before      []panelWant
+	dragging    *core.Signal[bool]
 	// saved is what AutoSave kept, nil for nothing.
 	saved *resizableLayout
 }
@@ -244,8 +294,19 @@ type resizablePart struct {
 	user     *core.Signal[userSize]
 	own      *core.Signal[bool]
 	measured core.Points
+	// restore is the size the panel had as it last collapsed, which Enter
+	// brings it back to.
+	restore core.Points
 	// room is what a handle takes of the group's length.
 	room core.Points
+}
+
+// panelWant is what a panel wanted: its user size and its own collapsed
+// state.
+type panelWant struct {
+	pt   *resizablePart
+	user userSize
+	own  bool
 }
 
 // userSize is a size a drag gave a panel, in points or, for one that
@@ -459,8 +520,9 @@ func (c *resizableCtl) start() *groupResize {
 
 // resize is from with the panel before handle h given d more, collapsing
 // or expanding the panels either side of the handle as it passes half
-// their minimum.
-func (c *resizableCtl) resize(from *groupResize, h int, d core.Points) *groupResize {
+// their minimum; a step stops at a minimum rather than collapse, and
+// expands a collapsed panel it moves toward.
+func (c *resizableCtl) resize(from *groupResize, h int, d core.Points, step bool) *groupResize {
 	to := from.clone()
 	if h < 0 || h+1 >= len(from.panels) {
 		return to
@@ -474,6 +536,11 @@ func (c *resizableCtl) resize(from *groupResize, h int, d core.Points) *groupRes
 	if before := from.panels[h].p; before.Collapsible {
 		lo, hi, at := half(h)
 		switch {
+		case step && to.collapsed[h] && target > from.st.sizes[h]:
+			to.collapsed[h], to.st.ranges[h] = false, [2]core.Points{lo, hi}
+			target = max(target, lo)
+		case step && !to.collapsed[h] && target < lo:
+			target = min(lo, from.st.sizes[h])
 		case to.collapsed[h] && target >= at:
 			to.collapsed[h], to.st.ranges[h] = false, [2]core.Points{lo, hi}
 			target = max(target, lo)
@@ -490,6 +557,10 @@ func (c *resizableCtl) resize(from *groupResize, h int, d core.Points) *groupRes
 		lo, hi, at := half(h + 1)
 		rest := from.st.sizes[h+1] - (target - from.st.sizes[h])
 		switch {
+		case step && to.collapsed[h+1] && target < from.st.sizes[h]:
+			to.collapsed[h+1], to.st.ranges[h+1] = false, [2]core.Points{lo, hi}
+			target = from.st.sizes[h] - (max(rest, lo) - from.st.sizes[h+1])
+		case step:
 		case to.collapsed[h+1] && target < from.st.sizes[h] && rest >= at:
 			to.collapsed[h+1], to.st.ranges[h+1] = false, [2]core.Points{lo, hi}
 			target = from.st.sizes[h] - (max(rest, lo) - from.st.sizes[h+1])
@@ -501,8 +572,180 @@ func (c *resizableCtl) resize(from *groupResize, h int, d core.Points) *groupRes
 		}
 	}
 	to.st.resizeAtHandle(h, target)
-	c.apply(from, to)
 	return to
+}
+
+// same says a and b are one layout.
+func (a *groupResize) same(b *groupResize) bool {
+	return slices.Equal(a.st.sizes, b.st.sizes) && slices.Equal(a.collapsed, b.collapsed)
+}
+
+// change asks the app about to, the layout from moves to, and has the
+// panels take it; false when the app refused it.
+func (c *resizableCtl) change(from, to *groupResize, reason ResizeReason) bool {
+	if from.same(to) {
+		return true
+	}
+	if f := c.g.OnResizing; f != nil {
+		ch := ResizeChange{Sizes: slices.Clone(to.st.sizes), Collapsed: slices.Clone(to.collapsed), Reason: reason}
+		if avail := core.Untracked(c.cx, c.avail); avail > 0 {
+			for _, size := range to.st.sizes {
+				ch.Percents = append(ch.Percents, float32(size*100/avail))
+			}
+		}
+		if !f(ch) {
+			return false
+		}
+	}
+	c.apply(from, to)
+	return true
+}
+
+// steps are the group's Step and LargeStep.
+func (c *resizableCtl) steps() (step, large core.Points) {
+	step, large = c.g.Step, c.g.LargeStep
+	if step <= 0 {
+		step = handleStep
+	}
+	if large <= 0 {
+		large = 4 * step
+	}
+	return step, large
+}
+
+// stepBy moves handle h by d for reason and reports the layout.
+func (c *resizableCtl) stepBy(h int, d core.Points, step bool, reason ResizeReason) {
+	from := c.start()
+	if to := c.resize(from, h, d, step); c.change(from, to, reason) {
+		c.report(from, to)
+	}
+}
+
+// toggle collapses the Collapsible panel beside handle h, the one before
+// it first, or brings it back to the size it had, reporting whether there
+// is one.
+func (c *resizableCtl) toggle(h int) bool {
+	from := c.start()
+	if h < 0 || h+1 >= len(from.panels) {
+		return false
+	}
+	k := h
+	if !from.panels[k].p.Collapsible {
+		k = h + 1
+	}
+	pt := from.panels[k]
+	if !pt.p.Collapsible {
+		return false
+	}
+	target := pt.p.CollapsedSize
+	if from.collapsed[k] {
+		var lo core.Points
+		c.cx.Untrack(func() { lo, _ = c.expanded(pt) })
+		target = max(pt.restore, lo)
+	}
+	d := target - from.st.sizes[k]
+	if k == h+1 {
+		d = -d
+	}
+	to := c.resize(from, h, d, false)
+	if c.change(from, to, ResizeReasonKey) {
+		c.report(from, to)
+	}
+	return true
+}
+
+// key moves handle h for e, reporting whether it took the key.
+func (c *resizableCtl) key(h int, e core.KeyEvent) bool {
+	if c.disabled() || h < 0 {
+		return false
+	}
+	m := e.Modifiers
+	if m.Control || m.Alt || m.Platform {
+		return false
+	}
+	step, large := c.steps()
+	if m.Shift {
+		step = large
+	}
+	back, on := "left", "right"
+	if !c.horizontal {
+		back, on = "up", "down"
+	} else if core.Untracked(c.cx, c.cx.Env().RTL) {
+		back, on = on, back
+	}
+	switch e.Key {
+	case back:
+		c.stepBy(h, -step, true, ResizeReasonKey)
+	case on:
+		c.stepBy(h, step, true, ResizeReasonKey)
+	case "pageup":
+		c.stepBy(h, large, true, ResizeReasonKey)
+	case "pagedown":
+		c.stepBy(h, -large, true, ResizeReasonKey)
+	case "home":
+		c.stepBy(h, -core.Untracked(c.cx, c.length.Get), false, ResizeReasonKey)
+	case "end":
+		c.stepBy(h, core.Untracked(c.cx, c.length.Get), false, ResizeReasonKey)
+	case "enter":
+		return !m.Shift && c.toggle(h)
+	default:
+		return false
+	}
+	return true
+}
+
+// wants is what every panel wants, for Escape to put back.
+func (c *resizableCtl) wants() []panelWant {
+	var out []panelWant
+	c.cx.Untrack(func() {
+		for _, pt := range c.parts {
+			if pt.p != nil {
+				out = append(out, panelWant{pt: pt, user: pt.user.Get(), own: pt.own.Get()})
+			}
+		}
+	})
+	return out
+}
+
+// cancelDrag puts the layout back as it was when the drag started.
+func (c *resizableCtl) cancelDrag() {
+	if c.drag == nil {
+		return
+	}
+	if c.moved != nil && !c.moved.same(c.drag) {
+		if f := c.g.OnResizing; f != nil {
+			ch := ResizeChange{Sizes: slices.Clone(c.drag.st.sizes), Collapsed: slices.Clone(c.drag.collapsed), Reason: ResizeReasonCancel}
+			if avail := core.Untracked(c.cx, c.avail); avail > 0 {
+				for _, size := range c.drag.st.sizes {
+					ch.Percents = append(ch.Percents, float32(size*100/avail))
+				}
+			}
+			if !f(ch) {
+				return
+			}
+		}
+		var collapses []func()
+		c.cx.Batch(func() {
+			for _, w := range c.before {
+				collapsed := core.Untracked(c.cx, func() bool { return c.collapsed(w.pt) })
+				w.pt.user.Set(w.user)
+				if w.pt.p.Collapsed == nil {
+					w.pt.own.Set(w.own)
+				}
+				if p := w.pt.p; p.Collapsible && p.OnCollapse != nil {
+					if k := slices.Index(c.drag.panels, w.pt); k >= 0 && c.drag.collapsed[k] != collapsed {
+						was := c.drag.collapsed[k]
+						collapses = append(collapses, func() { p.OnCollapse(was) })
+					}
+				}
+			}
+		})
+		for _, f := range collapses {
+			f()
+		}
+	}
+	c.drag, c.moved, c.before = nil, nil, nil
+	c.dragging.Set(false)
 }
 
 // apply has the panels a resize moved want their new sizes, and those it
@@ -524,6 +767,9 @@ func (c *resizableCtl) apply(from, to *groupResize) {
 		for k, pt := range to.panels {
 			if now := core.Untracked(c.cx, func() bool { return c.collapsed(pt) }); now != to.collapsed[k] {
 				collapsed, p := to.collapsed[k], pt.p
+				if collapsed {
+					pt.restore = from.st.sizes[k]
+				}
 				if p.Collapsed == nil {
 					pt.own.Set(collapsed)
 				}
@@ -600,7 +846,7 @@ func (c *resizableCtl) save() {
 // Render implements core.Node.
 func (g ResizablePanelGroup) Render(cx *core.Scope) core.Node {
 	c := &resizableCtl{cx: cx, g: g, horizontal: g.Axis != Vertical, changed: core.NewSignal(cx, 0),
-		length: core.NewSignal(cx, core.Points(0)), room: core.NewSignal(cx, core.Points(0))}
+		length: core.NewSignal(cx, core.Points(0)), room: core.NewSignal(cx, core.Points(0)), dragging: core.NewSignal(cx, false)}
 	if g.AutoSave != "" {
 		var data string
 		var ok bool
@@ -657,6 +903,7 @@ func (g ResizablePanelGroup) Render(cx *core.Scope) core.Node {
 			children = append(children, p)
 		}
 	}
+	children = append(slices.Clip(children), bindWhile(c.dragging.Get, core.KeyAlways, false, controlKey{"escape", false, c.cancelDrag}))
 	style := func() core.Style {
 		out := core.Style{Direction: core.Row}
 		if !c.horizontal {
@@ -782,12 +1029,14 @@ func (r ResizableHandle) band(cx *core.Scope, c *resizableCtl, me *resizablePart
 		}
 		switch e.Phase {
 		case core.GestureBegan:
-			c.drag, c.moved = c.start(), nil
+			c.drag, c.moved, c.before = c.start(), nil, c.wants()
+			c.dragging.Set(true)
 		case core.GestureEnded, core.GestureCancelled:
 			if c.drag != nil && c.moved != nil {
 				c.report(c.drag, c.moved)
 			}
-			c.drag, c.moved = nil, nil
+			c.drag, c.moved, c.before = nil, nil, nil
+			c.dragging.Set(false)
 			return
 		}
 		h := core.Untracked(cx, at)
@@ -800,14 +1049,20 @@ func (r ResizableHandle) band(cx *core.Scope, c *resizableCtl, me *resizablePart
 		} else if cx.Env().RTL() {
 			d = -d
 		}
-		c.moved = c.resize(c.drag, h, d)
+		prev := c.moved
+		if prev == nil {
+			prev = c.drag
+		}
+		if to := c.resize(c.drag, h, d, false); c.change(prev, to, ResizeReasonDrag) {
+			c.moved = to
+		}
 	}
 	step := func(name string) {
 		h := core.Untracked(cx, at)
 		if c.disabled() || h < 0 {
 			return
 		}
-		d := handleStep
+		d, _ := c.steps()
 		switch name {
 		case core.ActionIncrement:
 		case core.ActionDecrement:
@@ -815,8 +1070,7 @@ func (r ResizableHandle) band(cx *core.Scope, c *resizableCtl, me *resizablePart
 		default:
 			return
 		}
-		from := c.start()
-		c.report(from, c.resize(from, h, d))
+		c.stepBy(h, d, false, ResizeReasonStep)
 	}
 	value := func() core.AccessibilityValue {
 		h := at()
@@ -863,6 +1117,10 @@ func (r ResizableHandle) band(cx *core.Scope, c *resizableCtl, me *resizablePart
 	v := handleBandNode(handleBandSpec{horizontal: c.horizontal, room: r.TakesRoom, thickness: thickness, line: line, thumb: thumb, label: label, testID: r.TestID,
 		disabled: g.Disabled, onPan: pan, onStep: step, value: value, touch: !core.Untracked(cx, cx.Env().Desktop),
 		state: state, content: content})
+	if g.Keyboard {
+		v.Focusable = func() bool { return !c.disabled() }
+		v.OnKeyDown = func(e core.KeyEvent) bool { return c.key(core.Untracked(cx, at), e) }
+	}
 	if r.TakesRoom {
 		v.OnLayout = func(b core.Bounds) {
 			size := b.Size.Width

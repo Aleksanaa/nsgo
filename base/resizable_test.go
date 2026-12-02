@@ -294,3 +294,66 @@ func TestResizablePanelsCollapseAndSaveTheirLayout(t *testing.T) {
 		t.Errorf("collapses %v", collapses)
 	}
 }
+
+func TestResizableHandlesTakeKeysAndTheAppCancelsChanges(t *testing.T) {
+	var reasons []string
+	var resized [][]core.Points
+	allow := true
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return base.ResizablePanelGroup{TestID: "group", Keyboard: true, Style: core.Style{Width: core.Pt(600), Height: core.Pt(100)},
+			OnResizing: func(c base.ResizeChange) bool {
+				reasons = append(reasons, c.Reason.String())
+				return allow
+			},
+			OnResize: func(sizes []core.Points) { resized = append(resized, sizes) },
+			Panels: []base.ResizablePanel{
+				{TestID: "side", Size: func() core.Points { return 200 }, MinSize: 120, Collapsible: true, CollapsedSize: 40},
+				{TestID: "main"},
+			}}
+	}, nsgotest.Size(700, 400), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	width := func() core.Points { return app.Find("id:side").Frame.Size.Width }
+	app.Focus("id:group-handle-0")
+	for _, step := range []struct {
+		key  string
+		want core.Points
+	}{
+		{"right", 210}, {"shift+right", 250}, {"pagedown", 210}, {"left", 200},
+		{"home", 40}, {"enter", 200}, {"end", 500}, {"enter", 40}, {"right", 120},
+	} {
+		app.Key(step.key)
+		if w := width(); w != step.want {
+			t.Fatalf("after %s the panel is %v, want %v", step.key, w, step.want)
+		}
+	}
+	for range 3 {
+		app.Key("left")
+	}
+	if w := width(); w != 120 {
+		t.Errorf("arrows took the panel to %v, want its minimum 120 without collapsing", w)
+	}
+	allow = false
+	app.Key("right")
+	if w := width(); w != 120 {
+		t.Errorf("a canceled key moved the panel to %v", w)
+	}
+	allow = true
+	n := len(resized)
+	f := app.Touch("id:group-handle-0", core.Point{X: 1, Y: 50})
+	f.Move(core.Point{X: 31, Y: 50})
+	f.Move(core.Point{X: 101, Y: 50})
+	if w := width(); w <= 150 {
+		t.Fatalf("the drag left the panel at %v", w)
+	}
+	app.Key("escape")
+	if w := width(); w != 120 {
+		t.Errorf("Escape left the panel at %v, want 120 as the drag started", w)
+	}
+	f.Move(core.Point{X: 201, Y: 50})
+	f.Lift()
+	if w := width(); w != 120 || len(resized) != n {
+		t.Errorf("after Escape the drag went on to %v, or reported %v", w, resized[n:])
+	}
+	if last := reasons[len(reasons)-1]; last != "cancel" || !slices.Contains(reasons, "drag") || reasons[0] != "key" {
+		t.Errorf("reasons %v", reasons)
+	}
+}
