@@ -63,6 +63,12 @@ var (
 	cgContextSetInterpolationQuality func(ctx uintptr, quality int32)
 )
 
+// Whether CoreGraphics may and should snap glyph positions: bools, 0 or 1.
+var (
+	cgContextSetAllowsFontSubpixelQuantization func(ctx uintptr, allows int32)
+	cgContextSetShouldSubpixelQuantizeFonts    func(ctx uintptr, should int32)
+)
+
 // Runs of points and rectangles go by pointer, in one call. The
 // gradients' CGPoints are their two fields, which arm64 and x86-64 pass
 // as two floats, without the cost of a struct argument.
@@ -124,6 +130,8 @@ func loadCanvas(cg uintptr) {
 	reg(&cgContextFillRect, cg, "CGContextFillRect")
 	reg(&cgContextSetTextMatrix, cg, "CGContextSetTextMatrix")
 	registerSyscall(&cgContextSetTextDrawingMode, cg, "CGContextSetTextDrawingMode")
+	registerSyscall(&cgContextSetAllowsFontSubpixelQuantization, cg, "CGContextSetAllowsFontSubpixelQuantization")
+	registerSyscall(&cgContextSetShouldSubpixelQuantizeFonts, cg, "CGContextSetShouldSubpixelQuantizeFonts")
 	registerSyscall(&cgContextBeginTransparency, cg, "CGContextBeginTransparencyLayer")
 	registerSyscall(&cgContextEndTransparency, cg, "CGContextEndTransparencyLayer")
 	addLines, addRects := symbol(cg, "CGContextAddLines"), symbol(cg, "CGContextAddRects")
@@ -747,6 +755,7 @@ func (p *player) text(op *driver.DrawOp) {
 	line := ctLineCreateWithAttrString(str)
 	Release(str)
 	defer Release(line)
+	precise := op.TextRendering == driver.TextRenderingGeometricPrecision
 	show := func() {
 		// Glyphs draw upright in a context whose y axis points down.
 		cgContextSetTextMatrix(p.ctx, affine{A: 1, D: -1})
@@ -754,7 +763,18 @@ func (p *player) text(op *driver.DrawOp) {
 		if stroke {
 			cgContextSetTextDrawingMode(p.ctx, textStroke)
 		}
-		ctLineDraw(line, p.ctx)
+		if precise {
+			// Filled glyphs otherwise snap to quarter pixels across and
+			// whole pixels down, where stroked ones never do. The
+			// settings are the graphics state's, which restoring resets.
+			cgContextSaveGState(p.ctx)
+			cgContextSetAllowsFontSubpixelQuantization(p.ctx, 0)
+			cgContextSetShouldSubpixelQuantizeFonts(p.ctx, 0)
+			ctLineDraw(line, p.ctx)
+			cgContextRestoreGState(p.ctx)
+		} else {
+			ctLineDraw(line, p.ctx)
+		}
 		cgContextSetTextDrawingMode(p.ctx, textFill)
 	}
 	p.layered(grad != nil, func() {

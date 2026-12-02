@@ -91,6 +91,7 @@ export type LineCap = "butt" | "round" | "square";
 export type LineJoin = "miter" | "round" | "bevel";
 export type CanvasTextAlign = "start" | "end" | "left" | "right" | "center";
 export type CanvasTextBaseline = "alphabetic" | "top" | "hanging" | "middle" | "ideographic" | "bottom";
+export type CanvasTextRendering = "auto" | "optimizeSpeed" | "optimizeLegibility" | "geometricPrecision";
 /** What measureText measures of a text. */
 export interface TextMetrics { width: number; fontBoundingBoxAscent: number; fontBoundingBoxDescent: number }
 export interface CanvasPathMethods {
@@ -134,6 +135,7 @@ export interface CanvasProperties {
   fontVariantNumeric: string;
   textAlign: CanvasTextAlign;
   textBaseline: CanvasTextBaseline;
+  textRendering: CanvasTextRendering;
 }
 /** What the context does besides its paths. */
 export interface CanvasContextMethods {

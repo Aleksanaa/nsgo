@@ -231,6 +231,7 @@ const (
 	d2dSweepClockwise          = 1
 	d2dPropertyFloat           = 5
 	d2dPropertyVector4         = 8
+	d2dDrawTextNoSnap          = 1
 	d2dDrawTextEnableColorFont = 4
 	d2dCapFlat                 = 0
 	d2dCapSquare               = 1

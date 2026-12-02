@@ -397,6 +397,10 @@ func hasTabularNums(f driver.Font) bool {
 }
 
 func drawText(ctx js.Value, method string, op *driver.DrawOp, x, y float64) {
+	if op.TextRendering == driver.TextRenderingGeometricPrecision {
+		ctx.Set("textRendering", "geometricPrecision")
+		defer ctx.Set("textRendering", "auto")
+	}
 	if !hasTabularNums(op.Font) || !strings.ContainsAny(op.Text, "0123456789") {
 		ctx.Call(method, op.Text, x, y)
 		return

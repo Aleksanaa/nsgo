@@ -355,3 +355,31 @@ func TestMeasurementPreparesTextOnce(t *testing.T) {
 			e.prepares, first)
 	}
 }
+
+func TestTextRenderingIsSavedAndStampedOnTexts(t *testing.T) {
+	texts := func(d *Drawing) string {
+		var got string
+		for _, op := range d.Ops {
+			if op.Kind == DrawFillText || op.Kind == DrawStrokeText {
+				got += op.Text + string("-+"[op.TextRendering])
+			}
+		}
+		return got
+	}
+	d := NewDrawing(nil)
+	d.FillText("a", 0, 0, Font{})
+	d.Save().SetTextRendering(TextRenderingGeometricPrecision)
+	d.FillText("b", 0, 0, Font{}).StrokeText("c", 0, 0, Font{}).FillTextBox("d", 0, 0, 100, Font{})
+	d.Save().SetTextRendering(TextRenderingAuto).Restore()
+	d.FillText("e", 0, 0, Font{})
+	d.Restore().FillText("f", 0, 0, Font{})
+	if got, want := texts(d), "a-b+c+d+e+f-"; got != want {
+		t.Errorf("texts = %q, want %q", got, want)
+	}
+	d.Save().SetTextRendering(TextRenderingGeometricPrecision)
+	d.Reset()
+	d.FillText("g", 0, 0, Font{})
+	if got := texts(d); got != "g-" {
+		t.Errorf("after Reset, texts = %q, want g-", got)
+	}
+}

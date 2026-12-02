@@ -82,6 +82,7 @@ type ctxState struct {
 	fontVariant    string
 	textAlign      string
 	textBaseline   string
+	textRendering  string
 	nearest        bool
 	parsedFont     core.Font
 	parsedFontFrom string
@@ -90,7 +91,8 @@ type ctxState struct {
 func defaultState(r *runtime) ctxState {
 	return ctxState{fill: r.vm.ToValue("#000"), stroke: r.vm.ToValue("#000"), lineWidth: 1, lineCap: "butt",
 		lineJoin: "miter", miterLimit: 10, alpha: 1, composite: "source-over", shadowColor: "rgba(0, 0, 0, 0)",
-		font: "10px sans-serif", fontVariant: "normal", textAlign: "start", textBaseline: "alphabetic"}
+		font: "10px sans-serif", fontVariant: "normal", textAlign: "start", textBaseline: "alphabetic",
+		textRendering: "auto"}
 }
 
 // begin points the context at a new drawing, its state reset.
@@ -422,6 +424,17 @@ func (c *context2D) newContextObject() *js.Object {
 	prop("textAlign", g, s)
 	g, s = str(&c.st.textBaseline, nil)
 	prop("textBaseline", g, s)
+	prop("textRendering", func() js.Value { return r.vm.ToValue(c.st.textRendering) }, func(v js.Value) {
+		switch name := v.String(); name {
+		case "auto", "optimizeSpeed", "optimizeLegibility", "geometricPrecision":
+			c.st.textRendering = name
+			mode := core.TextRenderingAuto
+			if name == "geometricPrecision" {
+				mode = core.TextRenderingGeometricPrecision
+			}
+			c.d.SetTextRendering(mode)
+		}
+	})
 	canvas := r.vm.NewObject()
 	_ = canvas.DefineAccessorProperty("width", r.function(func(js.FunctionCall) js.Value {
 		return r.vm.ToValue(js32(c.size.Width))

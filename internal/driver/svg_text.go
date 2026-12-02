@@ -436,15 +436,16 @@ func (s *SVG) drawTextOp(d *Drawing, t *svgTextOp, color Color) {
 
 			if ok, restore := emitTextPaint(d, r.fill, box, color, true); ok {
 				d.Ops = append(d.Ops, DrawOp{
-					Kind:         DrawFillText,
-					Text:         r.text,
-					Font:         font,
-					X:            px,
-					Y:            py,
-					X1:           ax,
-					Y1:           by,
-					TextAlign:    align,
-					TextBaseline: r.baseline,
+					Kind:          DrawFillText,
+					Text:          r.text,
+					Font:          font,
+					X:             px,
+					Y:             py,
+					X1:            ax,
+					Y1:            by,
+					TextAlign:     align,
+					TextBaseline:  r.baseline,
+					TextRendering: d.textRendering,
 				})
 				if restore {
 					d.Ops = append(d.Ops, DrawOp{Kind: DrawRestore})
@@ -466,15 +467,16 @@ func (s *SVG) drawTextOp(d *Drawing, t *svgTextOp, color Color) {
 						)
 					}
 					d.Ops = append(d.Ops, DrawOp{
-						Kind:         DrawStrokeText,
-						Text:         r.text,
-						Font:         font,
-						X:            px,
-						Y:            py,
-						X1:           ax,
-						Y1:           by,
-						TextAlign:    align,
-						TextBaseline: r.baseline,
+						Kind:          DrawStrokeText,
+						Text:          r.text,
+						Font:          font,
+						X:             px,
+						Y:             py,
+						X1:            ax,
+						Y1:            by,
+						TextAlign:     align,
+						TextBaseline:  r.baseline,
+						TextRendering: d.textRendering,
 					})
 					if dashed {
 						d.Ops = append(d.Ops, DrawOp{Kind: DrawLineDash}, DrawOp{Kind: DrawLineDashOffset})

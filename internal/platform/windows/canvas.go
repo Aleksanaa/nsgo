@@ -1007,9 +1007,15 @@ func (c *canvasPlayer) text(op *driver.DrawOp) {
 			return
 		}
 		defer b.release()
+		options := uintptr(d2dDrawTextEnableColorFont)
+		if op.TextRendering == driver.TextRenderingGeometricPrecision {
+			// The layout measures naturally already; this leaves its
+			// baseline off the pixel grid, where its outline is.
+			options |= d2dDrawTextNoSnap
+		}
 		c.paint(func(dc *comObject, base matrix) {
 			c.setTransform(dc, at.then(base))
-			dc.callPoint(rtDrawTextLayout, 0, 0, layout.ptr(), b.ptr(), d2dDrawTextEnableColorFont)
+			dc.callPoint(rtDrawTextLayout, 0, 0, layout.ptr(), b.ptr(), options)
 		})
 		return
 	}

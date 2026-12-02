@@ -55,7 +55,7 @@ func allowedPublicDriverType(name string) bool {
 		"StepPosition", "SubmitBehavior", "Subscription", "SubscriptionOffer", "SystemGestureEdge", "SystemGestureOptions",
 		"SubscriptionPeriod", "TabBadge", "TextAlign", "TextAttachment", "TextBackground",
 		"TextBaseline", "TextDecoration", "TextDecorationStyle", "TextEngine",
-		"TextLayout", "TextLine", "TextMetrics", "TextRange",
+		"TextLayout", "TextLine", "TextMetrics", "TextRange", "TextRendering",
 		"TextShadow", "TextSpan", "TextStyle", "ThermalState", "TimingConfig",
 		"TitleBarStyle", "Touch", "Transaction", "Transform",
 		"Transition", "TransitionProperty", "VerticalAlign", "VerticalBarEdge",

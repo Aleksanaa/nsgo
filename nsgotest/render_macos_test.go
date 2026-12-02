@@ -380,3 +380,54 @@ func TestWindowlessTextAlignsRightAndLeft(t *testing.T) {
 		t.Fatalf("left-aligned right-to-left ink spans x %d–%d, want it starting at 10", minX, maxX)
 	}
 }
+
+// TestWindowlessGeometricTextMovesSmoothly moves text a quarter pixel a
+// frame both ways: its ink follows evenly, and its fill stays on its
+// stroke, where glyphs snapped to the pixel grid would jump.
+func TestWindowlessGeometricTextMovesSmoothly(t *testing.T) {
+	requireWindowlessHost(t)
+	const w, h, scale, step = 120, 60, 2, 0.25 // step in pixels
+	font := core.Font{Size: 24}
+	centroid := func(at float32, stroke bool) (float64, float64) {
+		t.Helper()
+		d := core.NewDrawing(PlatformTextEngine())
+		d.SetTextRendering(core.TextRenderingGeometricPrecision)
+		if stroke {
+			d.SetStrokeColor(core.RGB(0)).SetLineWidth(1).StrokeText("Hg", 20+at, 40+at, font)
+		} else {
+			d.SetFillColor(core.RGB(0)).FillText("Hg", 20+at, 40+at, font)
+		}
+		img, err := Render(d, core.Size{Width: w, Height: h}, scale)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var sum, sx, sy float64
+		for y := range h * scale {
+			for x := range w * scale {
+				a := float64(img.RGBAAt(x, y).A)
+				sum, sx, sy = sum+a, sx+a*float64(x), sy+a*float64(y)
+			}
+		}
+		if sum == 0 {
+			t.Fatalf("text at +%v drew no pixels", at)
+		}
+		return sx / sum, sy / sum
+	}
+	var lastX, lastY, firstDX, firstDY float64
+	for i := range 9 {
+		at := float32(i) * step / scale
+		x, y := centroid(at, false)
+		sx, sy := centroid(at, true)
+		if i > 0 {
+			if dx, dy := x-lastX, y-lastY; math.Abs(dx-step) > 0.1 || math.Abs(dy-step) > 0.1 {
+				t.Errorf("frame %d moved the fill's ink by (%.3f, %.3f) pixels, want (%v, %v)", i, dx, dy, step, step)
+			}
+			if dx, dy := sx-x-firstDX, sy-y-firstDY; math.Abs(dx) > 0.1 || math.Abs(dy) > 0.1 {
+				t.Errorf("frame %d moved the stroke (%.3f, %.3f) pixels off the fill", i, dx, dy)
+			}
+		} else {
+			firstDX, firstDY = sx-x, sy-y
+		}
+		lastX, lastY = x, y
+	}
+}

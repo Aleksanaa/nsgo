@@ -178,6 +178,8 @@ type (
 	// TextBaseline is the line of a canvas text that the point it is drawn
 	// at sits on.
 	TextBaseline = driver.TextBaseline
+	// TextRendering is how a canvas text places its glyphs.
+	TextRendering = driver.TextRendering
 	// TextMetrics are a text's measurements in a font.
 	TextMetrics = driver.TextMetrics
 	// GradientSpread is how a CanvasGradient paints beyond offsets 0 and 1.
@@ -727,6 +729,11 @@ const (
 	BaselineMiddle      = driver.BaselineMiddle
 	BaselineIdeographic = driver.BaselineIdeographic
 	BaselineBottom      = driver.BaselineBottom
+)
+
+const (
+	TextRenderingAuto               = driver.TextRenderingAuto
+	TextRenderingGeometricPrecision = driver.TextRenderingGeometricPrecision
 )
 
 const (

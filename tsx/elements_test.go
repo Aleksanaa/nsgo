@@ -520,6 +520,34 @@ mount(() => <Canvas testID="c" style={{ width: 100, height: 50 }} draw={(ctx) =>
 	}
 }
 
+func TestCanvasTextRendering(t *testing.T) {
+	app := run(t, `import { mount, Canvas } from "nsgo";
+mount(() => <Canvas testID="c" style={{ width: 100, height: 50 }} draw={(ctx) => {
+	if (ctx.textRendering !== "auto") throw new Error("text rendering starts auto");
+	ctx.fillText("a", 0, 10);
+	ctx.save();
+	ctx.textRendering = "geometricPrecision";
+	ctx.textRendering = "sharp";
+	if (ctx.textRendering !== "geometricPrecision") throw new Error("an unknown value should be ignored");
+	ctx.fillText("b", 0, 10);
+	ctx.strokeText("c", 0, 10);
+	ctx.restore();
+	if (ctx.textRendering !== "auto") throw new Error("restore should return to auto");
+	ctx.fillText("d", 0, 10);
+}} />);`)
+	var got []core.TextRendering
+	for _, op := range app.Find("id:c").Ops {
+		if op.Kind == driver.DrawFillText || op.Kind == driver.DrawStrokeText {
+			got = append(got, op.TextRendering)
+		}
+	}
+	want := []core.TextRendering{core.TextRenderingAuto, core.TextRenderingGeometricPrecision,
+		core.TextRenderingGeometricPrecision, core.TextRenderingAuto}
+	if !slices.Equal(got, want) {
+		t.Errorf("text rendering = %v, want %v", got, want)
+	}
+}
+
 func TestCanvasRecordsTintedImage(t *testing.T) {
 	app := run(t, `import { mount, Canvas } from "nsgo";
 mount(() => <Canvas testID="canvas" style={{ width: 100, height: 50 }} draw={cx => {

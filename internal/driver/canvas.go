@@ -57,13 +57,13 @@ type Drawing struct {
 	// chained Bind leaves the preceding op untouched.
 	noBind bool
 
-	sampling      ImageSampling
-	samplingStack []ImageSampling
-	// shader shades the images drawn (SetShader), and shaderStack keeps
-	// it for Restore.
-	shader      *Shader
-	shaderStack []*Shader
-	shaded      bool
+	sampling ImageSampling
+	// shader shades the images drawn (SetShader).
+	shader        *Shader
+	shaded        bool
+	textRendering TextRendering
+	// saved keeps sampling, shader and textRendering for Restore.
+	saved []savedDrawing
 	// lease counts active platform retains on a pooled drawing (nil for
 	// unpooled drawings). Stored behind a pointer so shallow Drawing copies
 	// (core's scaled/Painted/copyDrawingFrames) share the lease without
@@ -150,11 +150,19 @@ func (d *Drawing) Reset() {
 	d.pathAside = false
 	d.noBind = false
 	d.sampling = ImageSamplingSmooth
-	d.samplingStack = d.samplingStack[:0]
 	d.shader = nil
-	clear(d.shaderStack)
-	d.shaderStack = d.shaderStack[:0]
 	d.shaded = false
+	d.textRendering = TextRenderingAuto
+	clear(d.saved)
+	d.saved = d.saved[:0]
+}
+
+// savedDrawing is the state a Drawing keeps itself across Save and
+// Restore, rather than recording it as an op.
+type savedDrawing struct {
+	sampling      ImageSampling
+	shader        *Shader
+	textRendering TextRendering
 }
 
 // Image returns the image source op draws, or nil when op has none or its
@@ -359,6 +367,9 @@ type DrawOp struct {
 	// TextAlign and TextBaseline are what a text op was placed with.
 	TextAlign    TextAlign
 	TextBaseline TextBaseline
+	// TextRendering is how a text op places its glyphs
+	// (Drawing.SetTextRendering).
+	TextRendering TextRendering
 }
 
 // LineDash is the lengths of a stroke's dashes and gaps in turn, an even
@@ -757,6 +768,19 @@ const (
 	BaselineBottom
 )
 
+// TextRendering is how a canvas text places its glyphs, as the web's
+// textRendering.
+type TextRendering uint8
+
+const (
+	// TextRenderingAuto lets the platform snap glyphs to the pixel grid,
+	// as its text elsewhere does, for the crispest still text.
+	TextRenderingAuto TextRendering = iota
+	// TextRenderingGeometricPrecision places glyphs exactly where the
+	// drawing puts them, for text that moves by fractions of a pixel.
+	TextRenderingGeometricPrecision
+)
+
 // FillRule is how a fill or a clip decides what is inside a path.
 type FillRule uint8
 
@@ -893,6 +917,9 @@ func (d *Drawing) op(o DrawOp) *Drawing {
 	case o.Kind.UsesPath():
 		d.restorePath()
 	}
+	if o.Kind == DrawFillText || o.Kind == DrawStrokeText {
+		o.TextRendering = d.textRendering
+	}
 	if o.ImageIndex > 0 {
 		o.Sampling = d.sampling
 		if d.shader != nil {
@@ -908,15 +935,16 @@ func (d *Drawing) op(o DrawOp) *Drawing {
 }
 
 func (d *Drawing) Save() *Drawing {
-	d.samplingStack = append(d.samplingStack, d.sampling)
-	d.shaderStack = append(d.shaderStack, d.shader)
+	d.saved = append(d.saved, savedDrawing{d.sampling, d.shader, d.textRendering})
 	return d.op(DrawOp{Kind: DrawSave})
 }
 
 func (d *Drawing) Restore() *Drawing {
-	if n := len(d.samplingStack); n != 0 {
-		d.sampling, d.samplingStack = d.samplingStack[n-1], d.samplingStack[:n-1]
-		d.shader, d.shaderStack = d.shaderStack[n-1], d.shaderStack[:n-1]
+	if n := len(d.saved); n != 0 {
+		s := d.saved[n-1]
+		d.saved[n-1] = savedDrawing{}
+		d.saved = d.saved[:n-1]
+		d.sampling, d.shader, d.textRendering = s.sampling, s.shader, s.textRendering
 	}
 	return d.op(DrawOp{Kind: DrawRestore})
 }
@@ -1246,6 +1274,16 @@ func (d *Drawing) SetShadow(color Color, dx, dy, blur float32) *Drawing {
 // right end, center at their middle.
 func (d *Drawing) SetTextAlign(a TextAlign) *Drawing {
 	return d.op(DrawOp{Kind: DrawTextAlign, TextAlign: a})
+}
+
+// SetTextRendering sets how later texts' glyphs are placed, as the web's
+// textRendering: TextRenderingGeometricPrecision keeps them at their exact
+// positions, unsnapped to the pixel grid, so text that moves, scales or
+// rotates by fractions of a pixel moves smoothly and its fill stays on its
+// stroke. Save and Restore keep this setting.
+func (d *Drawing) SetTextRendering(r TextRendering) *Drawing {
+	d.textRendering = r
+	return d
 }
 
 // SetTextBaseline sets which line of later texts the point they are
