@@ -33,7 +33,8 @@ type Avatar struct {
 	// Ref is its root view's, as a core.View's.
 	Ref *core.Ref
 	Hooks
-	// Src is the picture; an empty URI is none.
+	// Src is the picture; an empty source is none. An AvatarImage with a
+	// source of its own takes its place.
 	Src     core.ImageSource
 	SrcFunc func() core.ImageSource
 	// Name is what assistive technology says, unless Label does, and the
@@ -81,11 +82,13 @@ type Avatar struct {
 type avatarCtl struct {
 	name   string
 	src    func() core.ImageSource
-	source *core.Memo[string]
+	source *core.Memo[core.ImageSource]
+	// own is the source an AvatarImage brings, over the avatar's.
+	own    *core.Signal[func() core.ImageSource]
 	status *core.Signal[AvatarStatus]
 	set    func(AvatarStatus)
 	// waited is the fallback's delay over; previous is the picture kept
-	// while a new one loads, none when its URI is empty.
+	// while a new one loads, none when it is empty.
 	waited   *core.Signal[bool]
 	previous *core.Signal[core.ImageSource]
 }
@@ -93,22 +96,30 @@ type avatarCtl struct {
 func (c *avatarCtl) loaded() bool { return c.status.Get() == AvatarLoaded }
 
 // keeping says the previous picture shows in place of the current one.
-func (c *avatarCtl) keeping() bool { return !c.loaded() && c.previous.Get().URI != "" }
+func (c *avatarCtl) keeping() bool { return !c.loaded() && !c.previous.Get().Empty() }
 
 var avatarKey = core.NewKey[*avatarCtl]("base.avatar", nil)
 
 // Render implements core.Node.
 func (a Avatar) Render(cx *core.Scope) core.Node {
+	own := core.NewSignalFunc[func() core.ImageSource](cx, nil, func(a, b func() core.ImageSource) bool { return a == nil && b == nil })
 	src := func() core.ImageSource {
+		if f := own.Get(); f != nil {
+			return f()
+		}
 		if a.SrcFunc != nil {
 			return a.SrcFunc()
 		}
 		return a.Src
 	}
-	source := core.NewMemo(cx, func() string { return src().URI })
-	statusOf := func(uri string) AvatarStatus {
-		if uri == "" {
+	source := core.NewMemoFunc(cx, src, core.ImageSource.Same)
+	statusOf := func(s core.ImageSource) AvatarStatus {
+		switch {
+		case s.Empty():
 			return AvatarIdle
+		case s.Pixels != nil || s.Offscreen != nil:
+			// Pixels and drawings load nothing and fire no events.
+			return AvatarLoaded
 		}
 		return AvatarLoading
 	}
@@ -136,7 +147,7 @@ func (a Avatar) Render(cx *core.Scope) core.Node {
 	cx.Effect(func() {
 		next := statusOf(source.Get())
 		cx.Untrack(func() {
-			if a.KeepPrevious && next == AvatarLoading && shown.URI != "" {
+			if a.KeepPrevious && next == AvatarLoading && !shown.Empty() {
 				previous.Set(shown)
 			}
 			set(next)
@@ -159,7 +170,7 @@ func (a Avatar) Render(cx *core.Scope) core.Node {
 			}
 		})
 	})
-	avatarKey.Provide(cx, &avatarCtl{name: a.Name, src: src, source: source, status: status, set: set, waited: waited, previous: previous})
+	avatarKey.Provide(cx, &avatarCtl{name: a.Name, src: src, source: source, own: own, status: status, set: set, waited: waited, previous: previous})
 	label := a.Label
 	if label == "" {
 		label = a.Name
@@ -233,6 +244,19 @@ func (f AvatarFallback) Render(cx *core.Scope) core.Node {
 type AvatarImage struct {
 	// Ref is its image's, as a core.Image's.
 	Ref *core.Ref
+	// Src is a source of its own, any a core.Image takes, over the
+	// avatar's Src, which then drives the avatar's status; SrcFunc is one
+	// that follows what it reads. Pixels and offscreen drawings load
+	// nothing, so they are loaded as soon as they are set.
+	Src     core.ImageSource
+	SrcFunc func() core.ImageSource
+	// OnLoadStart, OnProgress, OnLoad, OnError and OnLoadEnd hear its
+	// loading, as a core.Image's, the previous picture's excepted.
+	OnLoadStart func()
+	OnProgress  func(loaded, total int64)
+	OnLoad      func(pixels core.Size)
+	OnError     func(err error)
+	OnLoadEnd   func()
 	// PartStates styles the image in the states it returns, as a
 	// core.Image's.
 	PartStates func() core.PartStates
@@ -250,6 +274,10 @@ func (i AvatarImage) Render(cx *core.Scope) core.Node {
 	if c == nil {
 		return nil
 	}
+	if own := i.source(); own != nil {
+		c.own.Set(own)
+		cx.Cleanup(func() { c.own.Set(nil) })
+	}
 	inset := core.Style{Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)}
 	image := func(source func() core.ImageSource, opacity func() float32, events bool) core.Image {
 		img := core.Image{Ref: i.Ref, Class: i.Class, Source: core.Untracked(cx, source), ResizeMode: i.ResizeMode, Style: inset.Merge(i.Style), TestID: i.TestID,
@@ -262,9 +290,25 @@ func (i AvatarImage) Render(cx *core.Scope) core.Node {
 				return s.Merge(core.Style{Opacity: core.Alpha(opacity())})
 			}}
 		if events {
-			img.OnLoadStart = func() { c.set(AvatarLoading) }
-			img.OnLoad = func(core.Size) { c.set(AvatarLoaded) }
-			img.OnError = func(error) { c.set(AvatarError) }
+			img.OnProgress, img.OnLoadEnd = i.OnProgress, i.OnLoadEnd
+			img.OnLoadStart = func() {
+				c.set(AvatarLoading)
+				if i.OnLoadStart != nil {
+					i.OnLoadStart()
+				}
+			}
+			img.OnLoad = func(pixels core.Size) {
+				c.set(AvatarLoaded)
+				if i.OnLoad != nil {
+					i.OnLoad(pixels)
+				}
+			}
+			img.OnError = func(err error) {
+				c.set(AvatarError)
+				if i.OnError != nil {
+					i.OnError(err)
+				}
+			}
 		} else {
 			img.Ref, img.TestID = nil, ""
 		}
@@ -273,7 +317,7 @@ func (i AvatarImage) Render(cx *core.Scope) core.Node {
 	kept := core.Dynamic(func(*core.Scope) core.Node {
 		// The previous picture, under the new one until it has loaded.
 		p := c.previous.Get()
-		if p.URI == "" {
+		if p.Empty() {
 			return nil
 		}
 		return image(func() core.ImageSource { return p }, func() float32 { return 1 }, false)
@@ -281,7 +325,7 @@ func (i AvatarImage) Render(cx *core.Scope) core.Node {
 	current := core.Dynamic(func(*core.Scope) core.Node {
 		// An image of its own for each source, so a late event of the old
 		// one is not heard as the new one's.
-		if c.source.Get() == "" {
+		if c.source.Get().Empty() {
 			return nil
 		}
 		return image(c.src, func() float32 {
@@ -292,6 +336,17 @@ func (i AvatarImage) Render(cx *core.Scope) core.Node {
 		}, true)
 	})
 	return core.Group([]core.Node{kept, current})
+}
+
+// source is the image's own source, nil when it takes the avatar's.
+func (i AvatarImage) source() func() core.ImageSource {
+	switch {
+	case i.SrcFunc != nil:
+		return i.SrcFunc
+	case !i.Src.Empty():
+		return func() core.ImageSource { return i.Src }
+	}
+	return nil
 }
 
 // fallbackDelay is FallbackDelay's milliseconds as a delay, and whether it

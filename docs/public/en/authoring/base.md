@@ -26,7 +26,7 @@ base.Tab{Label: "Files", Selected: isFiles, OnPress: showFiles,
 With `Parts: true`, `Progress`, `Avatar`, `Pagination` and `Scrollbar` leave out the parts they build in, and the app places them among `Children`, each with its own `Ref`, `Hooks`, classes and children:
 
 - `Progress`: `ProgressTrack` with a `ProgressIndicator` inside it, filled from `Min` to `Max` (0 to 100 by default); the indicator's own length wins unless `FillWins`, which keeps it for while it is indeterminate.
-- `Avatar`: `AvatarImage` and `AvatarFallback`. `KeepPrevious` keeps the last picture while a new source loads, and `LabelFunc` names an avatar that follows a signal.
+- `Avatar`: `AvatarImage` and `AvatarFallback`. `KeepPrevious` keeps the last picture while a new source loads, and `LabelFunc` names an avatar that follows a signal. An `AvatarImage` may bring a source of its own, `Src` or `SrcFunc`, of any kind a `core.Image` takes, pixels and data included, and hears its loading with `OnLoad`, `OnError` and the image's other handlers.
 - `Pagination`: `PaginationControl`s of each `Kind`, previous, next, first, last, a page or an ellipsis, laid out from `base.PaginationItems(page, total, visible, boundaries)`. The built-in row takes `FirstLast` and `Boundaries` too.
 - `Scrollbar`: `ScrollbarThumb`. `AreaHovered` shows the bar while the pointer is over the area it belongs to, and `ForceMount` keeps it shown so the app hides it from the `data-overflowing`, `data-scrolling`, `data-hovering` and `data-dragging` states its root shows.
 

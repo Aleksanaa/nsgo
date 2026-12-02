@@ -1,6 +1,7 @@
 package base_test
 
 import (
+	"image"
 	"math"
 	"testing"
 
@@ -201,5 +202,44 @@ func TestProgressIndicatorFillWins(t *testing.T) {
 	app.Settle()
 	if w := app.FindMounted("id:fill").Frame.Size.Width; w != 50 {
 		t.Errorf("an indeterminate indicator with FillWins is %v wide, want the app's 50", w)
+	}
+}
+
+func TestAvatarImageTakesItsOwnSource(t *testing.T) {
+	var photo *core.Signal[core.ImageSource]
+	var statuses []base.AvatarStatus
+	var loaded []core.Size
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		photo = core.NewSignalFunc(cx, core.ImageSource{Data: []byte{1, 2, 3}}, core.ImageSource.Same)
+		return base.Avatar{TestID: "avatar", Name: "Ada Lovelace", Parts: true,
+			OnStatusChange: func(s base.AvatarStatus) { statuses = append(statuses, s) },
+			Style:          core.Style{Width: core.Pt(40), Height: core.Pt(40)},
+			Children: []core.Node{
+				base.AvatarImage{TestID: "image", SrcFunc: photo.Get, OnLoad: func(s core.Size) { loaded = append(loaded, s) }},
+				base.AvatarFallback{TestID: "fallback"},
+			}}
+	})
+	if !app.Exists("id:fallback") {
+		t.Error("no fallback while the image's own source loads")
+	}
+	app.Load("id:image", core.Size{Width: 80, Height: 80})
+	if app.Exists("id:fallback") {
+		t.Error("the fallback shows over the image's own loaded source")
+	}
+	if len(loaded) != 1 || loaded[0].Width != 80 {
+		t.Errorf("OnLoad heard %v", loaded)
+	}
+	photo.Set(core.ImageSource{Pixels: image.NewRGBA(image.Rect(0, 0, 2, 2))})
+	app.Settle()
+	if app.Exists("id:fallback") || statuses[len(statuses)-1] != base.AvatarLoaded {
+		t.Errorf("pixels are not loaded as they are set: statuses %v", statuses)
+	}
+	if op := app.Find("id:image").Style.Opacity; op != 1 {
+		t.Errorf("pixels show at opacity %v", op)
+	}
+	photo.Set(core.ImageSource{})
+	app.Settle()
+	if !app.Exists("id:fallback") || statuses[len(statuses)-1] != base.AvatarIdle {
+		t.Errorf("no source shows no fallback: statuses %v", statuses)
 	}
 }

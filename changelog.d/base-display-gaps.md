@@ -1,3 +1,4 @@
 ### Added
 
 - Let a `base.ProgressIndicator`'s fill win over the app's length while determinate with `FillWins` (#2987 by @oneo-me).
+- Let a `base.AvatarImage` take a source of its own, `Src` or `SrcFunc`, pixels, drawings and data included, and its image's loading handlers (#2987 by @oneo-me).
