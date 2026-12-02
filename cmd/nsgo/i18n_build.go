@@ -146,6 +146,32 @@ func lacksModule(err string) bool {
 		strings.Contains(err, "updates to go.mod needed")
 }
 
+// catalogCanImport applies Go's module import-path rule: the last internal
+// element limits imports to packages in the tree rooted at its parent.
+func catalogCanImport(importer, imported string) bool {
+	parent, terminal := strings.CutSuffix(imported, "/internal")
+	if !terminal {
+		i := strings.LastIndex(imported, "/internal/")
+		if i < 0 {
+			return imported != "internal" && !strings.HasPrefix(imported, "internal/")
+		}
+		parent = imported[:i]
+	}
+	return importer == parent || strings.HasPrefix(importer, parent+"/")
+}
+
+func (cs *catalogSet) checkSupplyImport(c *catalog, f *catalogFile, s *supply) bool {
+	if s.importPath == c.importPath {
+		cs.ds.errorf(f.path, s.line, "supplies its own catalog; write the messages at the top level")
+		return false
+	}
+	if !catalogCanImport(c.importPath, s.importPath) {
+		cs.ds.errorf(f.path, s.line, "cannot supply %s: %s cannot import this internal package", s.importPath, c.importPath)
+		return false
+	}
+	return true
+}
+
 // resolve finds the catalogs each catalog's files supply, loading those
 // outside the set, and checks the supplied messages against them.
 func (cs *catalogSet) resolve() {
@@ -153,8 +179,7 @@ func (cs *catalogSet) resolve() {
 		c := cs.order[i]
 		for _, f := range c.files {
 			for _, s := range f.supplies {
-				if s.importPath == c.importPath {
-					cs.ds.errorf(f.path, s.line, "supplies its own catalog; write the messages at the top level")
+				if !cs.checkSupplyImport(c, f, s) {
 					continue
 				}
 				s.target = cs.byPath[s.importPath]
@@ -189,8 +214,8 @@ func (cs *catalogSet) checkSupply(f *catalogFile, s *supply) {
 	}
 }
 
-// checkCoverage warns when a dependency falls back to its source for
-// messages in a language the app shows.
+// checkCoverage warns when a dependency the app's catalog can import
+// falls back to its source for messages in a language the app shows.
 func (cs *catalogSet) checkCoverage(app *catalog) {
 	if app == nil {
 		return
@@ -221,7 +246,7 @@ func (cs *catalogSet) checkCoverage(app *catalog) {
 	}
 	appLangs := app.languages()
 	for _, c := range cs.order {
-		if c == app || len(c.keys) == 0 {
+		if c == app || len(c.keys) == 0 || !catalogCanImport(app.importPath, c.importPath) {
 			continue
 		}
 		added := supplied[c]

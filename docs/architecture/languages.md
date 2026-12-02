@@ -33,7 +33,7 @@ A message is formatted in its catalog's language: a translation's numbers and da
 
 `appName`, in the app's catalogs, is the app's name in each language, which its packages list it under ([the tool](#the-tool)); it takes no arguments.
 
-A key that is an import path supplies that package's catalog in the file's language, under its keys, with its parameters. Apps supply languages NSGo does not translate to, or replace its words in one it does.
+A key that is an import path supplies that package's catalog in the file's language, under its keys, with its parameters. Go must allow the generated catalog package to import it: an `internal` package is only visible within the import path tree rooted at its parent. The tool rejects an inaccessible key on its YAML line before writing Go. Apps supply languages NSGo does not translate to, or replace its words in one it does.
 
 NSGo's own catalogs are `base/locales`, `base/textview/locales`, `base/terminal/locales`, `base/formula/locales`, `mobile/locales`, `desktop/locales`, `ui/chat/locales` and `updater/locales`, in English and Simplified Chinese. A component in another package gives that package catalogs of its own.
 
@@ -108,12 +108,12 @@ Packages name the app by their catalogs' `appName`: a `CFBundleDisplayName` and 
 
 Errors stop them: a file not named by a canonical tag, a message that does not parse, a translation's key or argument the source lacks or uses as its type cannot be, two keys making one function name, a supplied package without catalogs or a key it lacks, an `appName` with arguments, and an `apple.info` message with arguments. Warnings do not: a translation's missing messages, plural cases its language lacks or never says, unused placeholders, and an app that does not import its catalogs. `TestCatalogsUpToDate` checks NSGo's own code against its catalogs.
 
-The tool also warns when a dependency's catalog falls back to its source for an app language. It checks each message after matching the language and looking in the matched language and its CLDR parents, counting both the package's own and supplied translations. It lists the missing keys for partial coverage. `i18n.coverage: off` in `nsgo.yaml` turns off only these dependency coverage warnings; the default is `warn`.
+The tool also warns when a dependency's catalog that the app's catalog can import falls back to its source for an app language. It checks each message after matching the language and looking in the matched language and its CLDR parents, counting both the package's own and supplied translations. It lists the missing keys for partial coverage. `i18n.coverage: off` in `nsgo.yaml` turns off only these dependency coverage warnings; the default is `warn`.
 
 ## Design choices
 
 - YAML catalogs, nested by key, with descriptions and placeholders beside each message.
 - Messages compiled to Go per language rather than catalogs parsed as the app starts: an app links no YAML or message parser, and a message costs a table lookup or a function's concatenation. Editing a message's text means writing the code again, which `nsgo dev`, `build` and `test` do themselves for the main module, and `go generate` for a library's catalogs.
-- Supplying keyed by the package's import path, any package to any other.
+- Supplying keyed by the package's import path, subject to Go's `internal` package visibility.
 - Functions take a `*core.Scope`, since several apps share a process when embedded, rather than reading a global language.
 - `SetLocale` forces any locale and keeps nothing; the app keeps its choice.

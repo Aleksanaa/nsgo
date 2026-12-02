@@ -2025,8 +2025,7 @@ func (p *copyPlan) resolveCopyCatalogSupplies(ctx context.Context, cs *catalogSe
 		c := cs.order[i]
 		for _, f := range c.files {
 			for _, s := range f.supplies {
-				if s.importPath == c.importPath {
-					cs.ds.errorf(f.path, s.line, "supplies its own catalog; write the messages at the top level")
+				if !cs.checkSupplyImport(c, f, s) {
 					continue
 				}
 				s.target = cs.byPath[s.importPath]

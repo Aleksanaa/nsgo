@@ -40,4 +40,6 @@ For a language rather than the user, `i18n.RegionalOf(lang)` gives its region's 
 
 NSGo's components say their words in the languages NSGo is translated to. For another language, a key that names a package, such as `github.com/nsgo-dev/nsgo/base/locales`, gives that package's messages in the file's language. The platforms' menus, and the roles and states Android's and Windows' screen readers announce where the system has no word of its own, such as a tab or a search box, say the words of `github.com/nsgo-dev/nsgo/desktop/locales`.
 
-`nsgo` warns when a dependency is missing an app language and lists which keys are missing if that language is only partly translated. To accept fallback to the dependency's source language, set `i18n: { coverage: off }` in `nsgo.yaml`. This leaves all other catalog warnings and errors enabled.
+The app's catalog can only supply packages it can import in Go. `nsgo` rejects a key for an inaccessible `internal` package and skips coverage warnings for that package.
+
+For importable catalogs, `nsgo` warns when a dependency is missing an app language and lists which keys are missing if that language is only partly translated. To accept fallback to the dependency's source language, set `i18n: { coverage: off }` in `nsgo.yaml`. This leaves all other catalog warnings and errors enabled.

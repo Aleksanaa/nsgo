@@ -442,6 +442,87 @@ func TestCatalogCoverage(t *testing.T) {
 	}
 }
 
+func TestCatalogInternalVisibility(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	const (
+		modulePath = nsgoModule + "-app" // Not a child of nsgoModule.
+		appDir     = "widgets/internal/tools-extra/locales"
+		localDir   = "widgets/internal/tools-extra/internal"
+		hiddenDir  = "widgets/internal/tools/internal/locales"
+		localPath  = modulePath + "/" + localDir
+		hiddenPath = modulePath + "/" + hiddenDir
+		devPath    = nsgoModule + "/internal/dev/locales"
+		publicPath = nsgoModule + "/base/locales"
+	)
+	const german = "title: Beispiel\n"
+	writeFiles(t, dir, map[string]string{
+		"go.mod":               "module " + modulePath + "\n",
+		appDir + "/en.yaml":    "title: Example\n",
+		appDir + "/de.yaml":    german,
+		localDir + "/en.yaml":  "open: Open\n",
+		hiddenDir + "/en.yaml": "open: Open\n",
+	})
+	for _, subdir := range []string{localDir, hiddenDir} {
+		if err := generateCatalog(ctx, filepath.Join(dir, subdir), "en"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := &project{Config: projectcfg.Config{Dir: dir}}
+	p.I18n.Dir, p.I18n.Source = filepath.Join(dir, appDir), "en"
+	pkgs := []goPackage{
+		{importPath: modulePath + "/" + appDir, dir: p.I18n.Dir, main: true},
+		{importPath: localPath, dir: filepath.Join(dir, localDir), main: true},
+		{importPath: hiddenPath, dir: filepath.Join(dir, hiddenDir), main: true},
+		{importPath: devPath, dir: "../../internal/dev/locales"},
+		{importPath: publicPath, dir: "../../base/locales"},
+	}
+	var err error
+	out := captureStderr(t, func() { _, err = p.writeCatalogs(ctx, pkgs, false) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(out, "has no de, so says en there;") != 2 ||
+		!strings.Contains(out, "under the key "+publicPath) || !strings.Contains(out, "under the key "+localPath) ||
+		strings.Contains(out, "under the key "+devPath) || strings.Contains(out, "under the key "+hiddenPath) {
+		t.Errorf("want coverage warnings only for the two importable catalogs:\n%s", out)
+	}
+
+	const override = german + localPath + ":\n  open: Öffnen\n"
+	writeFiles(t, dir, map[string]string{appDir + "/de.yaml": override})
+	out = captureStderr(t, func() { _, err = p.writeCatalogs(ctx, pkgs, false) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "under the key "+localPath) {
+		t.Errorf("the supplied German text should cover the internal catalog:\n%s", out)
+	}
+	generated := filepath.Join(p.I18n.Dir, genFile)
+	valid, err := os.ReadFile(generated)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(valid, []byte(`"`+localPath+`"`)) ||
+		!bytes.Contains(valid, []byte(`.Supply("de"`)) || !bytes.Contains(valid, []byte(`"open": "Öffnen"`)) {
+		t.Fatalf("generated catalog did not supply the allowed internal translation:\n%s", valid)
+	}
+
+	for _, denied := range []struct{ path, key string }{{devPath, "appFailed"}, {hiddenPath, "open"}} {
+		t.Run(denied.path, func(t *testing.T) {
+			writeFiles(t, dir, map[string]string{appDir + "/de.yaml": override + denied.path + ":\n  " + denied.key + ": Verboten\n"})
+			captureStderr(t, func() { _, err = p.writeCatalogs(ctx, pkgs, false) })
+			want := filepath.Join(p.I18n.Dir, "de.yaml") + ":4: cannot supply " + denied.path
+			if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "internal package") {
+				t.Errorf("want a YAML-line error naming the inaccessible catalog: %v", err)
+			}
+			got, err := os.ReadFile(generated)
+			if err != nil || !bytes.Equal(got, valid) {
+				t.Fatalf("invalid override changed the previously generated Go: %v\n%s", err, got)
+			}
+		})
+	}
+}
+
 func TestTranslationTimeSignature(t *testing.T) {
 	params := []param{{name: "d", typ: "time.Time"}}
 	if got := translationSignature(params); got != "hc string, d time.Time" {
