@@ -5,6 +5,8 @@ package macos
 import (
 	"fmt"
 	"os"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -18,6 +20,13 @@ import (
 // windowServerMarker starts the line TestWindowServerProbe reports through.
 const windowServerMarker = "window server: "
 
+// probeAnswer bounds the probe's wait, so its step fails after a minute, not
+// after go test's ten-minute timeout.
+const probeAnswer = 60 * time.Second
+
+// reported keeps the timer and the watchdog from printing two verdicts.
+var reported sync.Once
+
 // TestWindowServerProbe reports, as windowServerMarker and then either ok or
 // what this machine cannot do, whether a plain window can be the session's: the
 // apple and apple-window jobs run it before the tests that need a live window,
@@ -26,6 +35,11 @@ func TestWindowServerProbe(t *testing.T) {
 	if os.Getenv("NSGO_TEST_WINDOW_SERVER") != "1" {
 		t.Skip("the apple jobs run this probe with NSGO_TEST_WINDOW_SERVER=1 before the window tests")
 	}
+	// AppKit can hold its run loop before the check runs, so the probe answers
+	// on its own when the timer never fires.
+	time.AfterFunc(probeAnswer, func() {
+		reportWindowServer("AppKit did not answer within " + probeAnswer.String() + ", so no window here takes part in the session")
+	})
 	onMain(func() {
 		loadAppKit()
 		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
@@ -46,7 +60,6 @@ func TestWindowServerProbe(t *testing.T) {
 		// until the launch settles; a window that never becomes key is a machine
 		// without a session rather than a slow one, so the wait is short.
 		reason, checked, settle := "", false, time.Now().Add(4*time.Second)
-		var timer objc.ID
 		check := objcblock.New(func(_ objc.Block, _ objc.ID) {
 			switch {
 			case !objc.Send[bool](app, sel("isActive")) || !objc.Send[bool](window, sel("isKeyWindow")):
@@ -68,10 +81,8 @@ func TestWindowServerProbe(t *testing.T) {
 				verdict = "ok"
 			}
 			reportWindowServer(verdict)
-			timer.Send(sel("invalidate"))
-			app.Send(sel("stop:"), app)
 		})
-		timer = objc.ID(apple.Class("NSTimer")).Send(sel("scheduledTimerWithTimeInterval:repeats:block:"), 0.1, true, check)
+		objc.ID(apple.Class("NSTimer")).Send(sel("scheduledTimerWithTimeInterval:repeats:block:"), 0.1, true, check)
 		app.Send(sel("run"))
 		if !checked {
 			reportWindowServer("the app's loop returned before the probe could check the session")
@@ -79,15 +90,20 @@ func TestWindowServerProbe(t *testing.T) {
 	})
 }
 
-// reportWindowServer prints the probe's verdict and ends the process, since a
-// step of the apple job reads its exit code to know whether this machine can run
-// the window tests at all. A caller inside the parent's own test process only
-// ever reads the line, and kills the probe once it arrives.
+// reportWindowServer prints the probe's verdict and ends the process: a step of
+// the apple job reads the exit code, and a caller inside the parent's test
+// process reads the line. AppKit returns from its loop only after it processes
+// an event, and a machine without a session may send none. The probe therefore
+// ends itself instead of waiting. os.Exit(0) panics under testing, so the ok
+// path uses syscall.Exit.
 func reportWindowServer(verdict string) {
-	fmt.Println(windowServerMarker + verdict)
-	if verdict != "ok" {
-		os.Exit(1)
-	}
+	reported.Do(func() {
+		fmt.Println(windowServerMarker + verdict)
+		if verdict != "ok" {
+			os.Exit(1)
+		}
+		syscall.Exit(0)
+	})
 }
 
 // windowIsOnScreen reports whether the window server lists window among the
