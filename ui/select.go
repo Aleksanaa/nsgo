@@ -26,7 +26,10 @@ type Select[T comparable] struct {
 	OptionsFunc func() []Option[T]
 	Value       func() T
 	OnChange    func(value T)
-	Placeholder string
+	// Placeholder shows while no option is chosen. PlaceholderFunc replaces
+	// it with text that follows the signals it reads.
+	Placeholder     string
+	PlaceholderFunc func() string
 	// Searchable shows a field above the rows that filters them by label,
 	// with SearchPlaceholder in it and Empty while none matches.
 	Searchable        bool
@@ -42,7 +45,7 @@ type Select[T comparable] struct {
 	// Presentation is base's: a popup at the field by default, or a
 	// sheet, which ui chooses on no device of its own.
 	Presentation base.Presentation
-	// Label names the field for assistive technology. An empty label uses Placeholder.
+	// Label names the field for assistive technology. An empty label uses the current placeholder.
 	Label     string
 	LabelFunc func() string
 	// TestID names the field. An option's row takes the option's TestID, or without one this TestID, "-" and its index.
@@ -119,16 +122,11 @@ func (s Select[T]) Render(cx *core.Scope) core.Node {
 		return ""
 	}
 	root, field := pickerStyle(s.Style)
-	face := pickerField(cx, field, leading, pickerText(cx, field, title, s.Placeholder), lucide.ChevronDown, open.Get)
+	face := pickerField(cx, field, leading, pickerText(cx, field, title, s.Placeholder, s.PlaceholderFunc), lucide.ChevronDown, open.Get)
 	row, look := listRowStyle(cx, s.Presentation)
 	group, groupLook := listGroupStyle(cx)
 	popup, backdrop := pickerSurface(cx, s.Presentation)
-	label, labelFunc := s.Label, s.LabelFunc
-	if labelFunc == nil {
-		label = cmp.Or(label, s.Placeholder)
-	} else {
-		labelFunc = func() string { return cmp.Or(s.LabelFunc(), s.Placeholder) }
-	}
+	label, labelFunc := textBinding(s.Label, s.LabelFunc, s.Placeholder, s.PlaceholderFunc)
 	b := base.Select{Items: optionItemsFunc(options), Disabled: s.Disabled, Presentation: s.Presentation, Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
 		Value: func() *string {
 			if i := chosen.Get(); i >= 0 {

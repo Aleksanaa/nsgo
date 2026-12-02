@@ -19,7 +19,9 @@ ui.Select[string]{
 
 ## Options and search
 
-`Options` are `ui.Option[T]`s, each with a `Value`, a `Label`, and an optional `Group`, `Icon`, `Disabled` function or `Content` of the app's own. Adjacent options of one non-empty `Group` show under a header of it, in a `Select` or a `Combobox`, which the arrow keys and typing skip and screen readers read as a heading. Use `OptionsFunc` when the options follow a signal, so the open list updates in place and keeps the field's value and focus. `Placeholder` shows while no option is chosen. `Searchable` filters the list by typing, `OnClear` shows a clear button, and `Disabled` stops it.
+`Options` are `ui.Option[T]`s, each with a `Value`, a `Label`, and an optional `Group`, `Icon`, `Disabled` function or `Content` of the app's own. Adjacent options of one non-empty `Group` show under a header of it, in a `Select` or a `Combobox`, which the arrow keys and typing skip and screen readers read as a heading. Use `OptionsFunc` when the options follow a signal, so the open list updates in place and keeps the field's value and focus.
+
+`Placeholder` shows while no option is chosen. Use `PlaceholderFunc` instead to follow a signal such as the locale without losing focus or closing an open list. `Searchable` filters the list by typing, `OnClear` shows a clear button, and `Disabled` stops it.
 
 ```go preview=select/searchable height=400
 ui.Select[string]{
@@ -46,7 +48,7 @@ Up, Down, Return and Space open the list from the focused trigger; arrows move t
 
 ## Accessibility
 
-`Label` names the field for assistive technology. Use `LabelFunc` to update that name in place as its signals change. An empty label uses `Placeholder`. The trigger and list carry the select's roles, and the selected item is reported. The keyboard reaches the trigger with Tab and opens it with Return or Space.
+`Label` names the field for assistive technology. Use `LabelFunc` to update that name in place as its signals change. An empty label uses the current placeholder, including changes from `PlaceholderFunc`. The trigger and list carry the select's roles, and the selected item is reported. The keyboard reaches the trigger with Tab and opens it with Return or Space.
 
 ## Platform
 

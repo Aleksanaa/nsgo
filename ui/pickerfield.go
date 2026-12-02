@@ -43,14 +43,14 @@ func pickerField(cx *core.Scope, own core.Style, leading, text core.Node, mark f
 // pickerText is a field's words: value, else placeholder in the faint
 // color, in the body's type unless own, the field's part of the picker's
 // Style, sets another.
-func pickerText(cx *core.Scope, own core.Style, value func() string, placeholder string) core.Text {
+func pickerText(cx *core.Scope, own core.Style, value func() string, placeholder string, placeholderFunc func() string) core.Text {
 	colors := ColorsOf(cx)
 	return core.Text{MaxLines: 1, Style: TypeBody.Merge(core.Style{FontSize: own.FontSize, LineHeight: own.LineHeight, FlexGrow: 1, FlexShrink: core.Shrink(1)}),
 		ContentFunc: func() string {
 			if v := value(); v != "" {
 				return v
 			}
-			return placeholder
+			return textValue(placeholder, placeholderFunc)
 		},
 		StyleFunc: func() core.Style {
 			if value() != "" {

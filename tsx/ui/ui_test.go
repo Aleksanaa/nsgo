@@ -291,6 +291,27 @@ mount(App);`)}}
 	}
 }
 
+func TestSelectPlaceholderFromTSXStaysReactive(t *testing.T) {
+	files := fstest.MapFS{"App.tsx": {Data: []byte(`import { mount, signal, View } from "nsgo";
+import { Button, Select } from "nsgo/ui";
+function App() {
+    const prompt = signal("Pick a fruit");
+    return <View>
+        <Select testID="fruit" placeholder={prompt()} />
+        <Button testID="translate" onPress={() => prompt.set("Choisir un fruit")}>Translate</Button>
+    </View>;
+}
+mount(App);`)}}
+	app := nsgotest.Start(t, compiler.App(files, "App.tsx"), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	id := app.Find("id:fruit").ID
+	app.Find(`text:"Pick a fruit"`)
+	app.Press("id:translate")
+	app.Find(`text:"Choisir un fruit"`)
+	if got := app.Find("id:fruit"); got.ID != id || got.Props.Label != "Choisir un fruit" {
+		t.Fatalf("changing the TSX placeholder: same field = %v, accessible name = %q", got.ID == id, got.Props.Label)
+	}
+}
+
 func TestSliderBoundsFromTSXStayReactive(t *testing.T) {
 	files := fstest.MapFS{"App.tsx": {Data: []byte(`import { mount, signal, View } from "nsgo";
 import { Button, Slider } from "nsgo/ui";

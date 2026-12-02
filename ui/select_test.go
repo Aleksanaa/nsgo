@@ -38,6 +38,82 @@ func TestSelect(t *testing.T) {
 	})
 }
 
+func TestSelectPlaceholderFollowsLocaleInPlace(t *testing.T) {
+	var scope *core.Scope
+	app, _ := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+		scope = cx
+		value := core.NewSignal(cx, "")
+		return Select[string]{TestID: "fruit", Options: fruitOptions(), Value: value.Get, OnChange: value.Set,
+			PlaceholderFunc: func() string {
+				if cx.Env().Locale() == "fr" {
+					return "Choisir un fruit"
+				}
+				return "Pick a fruit"
+			}}
+	})
+	app.Focus("id:fruit")
+	field := app.Find("id:fruit")
+	placeholder := app.Find(`text:"Pick a fruit"`)
+	if !field.Focused || field.Props.Label != "Pick a fruit" {
+		t.Fatalf("initial focus = %v, accessible name = %q", field.Focused, field.Props.Label)
+	}
+	app.Key("Down")
+	list := app.Find("role:listbox")
+	app.Post(func() { scope.SetLocale("fr") })
+	app.Settle()
+
+	after := app.Find("id:fruit")
+	if after.ID != field.ID || !after.Focused || after.Props.Label != "Choisir un fruit" {
+		t.Fatalf("after changing locale: same field = %v, focus = %v, accessible name = %q", after.ID == field.ID, after.Focused, after.Props.Label)
+	}
+	if app.Find(`text:"Choisir un fruit"`).ID != placeholder.ID || app.Exists(`text:"Pick a fruit"`) {
+		t.Fatal("the existing placeholder did not update in place")
+	}
+	if app.Find("role:listbox").ID != list.ID {
+		t.Fatal("changing the placeholder recreated the open list")
+	}
+	app.Key("Return")
+	app.Find(`text:"Apple"`)
+	app.Post(func() { scope.SetLocale("en-US") })
+	app.Settle()
+	app.Find(`text:"Apple"`)
+	if app.Exists(`text:"Pick a fruit"`) || app.Exists(`text:"Choisir un fruit"`) {
+		t.Fatal("the placeholder replaced the chosen option's text")
+	}
+}
+
+func TestSelectPlaceholderDoesNotOverrideExplicitLabel(t *testing.T) {
+	headless(t)
+	var label, placeholder *core.Signal[string]
+	app, _ := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+		label = core.NewSignal(cx, "Dynamic name")
+		placeholder = core.NewSignal(cx, "Pick a fruit")
+		return core.Group{
+			Select[string]{TestID: "static", Label: "Static name", PlaceholderFunc: placeholder.Get},
+			Select[string]{TestID: "dynamic", Label: "Unused name", LabelFunc: label.Get, Placeholder: "Old prompt", PlaceholderFunc: placeholder.Get},
+		}
+	})
+	if got := app.Find("id:dynamic").Props.Label; got != "Dynamic name" {
+		t.Fatalf("name = %q, want the explicit label function", got)
+	}
+	app.Post(func() { label.Set(""); placeholder.Set("Choose again") })
+	app.Settle()
+	if got := app.Find("id:static").Props.Label; got != "Static name" {
+		t.Fatalf("name = %q, want the explicit static label", got)
+	}
+	if got := app.Find("id:dynamic").Props.Label; got != "Choose again" {
+		t.Fatalf("name = %q, want the live placeholder after clearing the explicit label", got)
+	}
+	app.Post(func() { placeholder.Set("") })
+	app.Settle()
+	if got := app.Find("id:dynamic").Props.Label; got != "" {
+		t.Fatalf("name = %q, want no label when both functions are empty", got)
+	}
+	if app.Exists(`text:"Old prompt"`) || app.Exists(`text:"Choose again"`) {
+		t.Fatal("an empty placeholder function did not clear the rendered text")
+	}
+}
+
 func TestSelectLabelFuncKeepsFocus(t *testing.T) {
 	var label *core.Signal[string]
 	app, _ := start(t, core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}, func(cx *core.Scope) core.Node {

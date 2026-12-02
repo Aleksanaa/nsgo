@@ -101,7 +101,7 @@ func (d DatePicker) Render(cx *core.Scope) core.Node {
 		},
 		Offset: 4, Margin: 8, Label: label, TestID: d.TestID, RootStyle: root,
 		Style: core.Style{Group: "button", CornerRadius: RadiusControl}, StyleFunc: func() core.Style { return core.Style{FocusVisible: FocusRing(cx, 2)} },
-		Trigger:        pickerField(cx, field, nil, pickerText(cx, field, text, d.Placeholder), lucide.Calendar, open),
+		Trigger:        pickerField(cx, field, nil, pickerText(cx, field, text, d.Placeholder, nil), lucide.Calendar, open),
 		PopupStyle:     core.Style{Padding: core.All(12), Gap: 8},
 		PopupStyleFunc: popup, BackdropStyle: backdrop, ContentStyle: core.Style{Direction: core.Row, Gap: 12},
 		PresetsStyle: core.Style{Gap: 2, MinWidth: core.Pt(96)},
