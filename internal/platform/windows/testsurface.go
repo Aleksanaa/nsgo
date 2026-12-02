@@ -751,13 +751,26 @@ func (t *testSurface) Answer(id uint32, index int) error {
 
 // Screenshot copies the window's client area as it composed it.
 func (t *testSurface) Screenshot() ([]byte, error) {
-	var img *image.RGBA
-	var err error
-	t.onMain(func() { img, err = captureClient(t.w.hwnd) })
-	if err != nil {
-		return nil, err
+	type capture struct {
+		img *image.RGBA
+		err error
 	}
-	return encodeCapture(img, nil)
+	// onMain stops waiting once the window closes, maybe while the capture still runs: it hands its result over rather than writing what this reads.
+	ch := make(chan capture, 1)
+	t.onMain(func() {
+		img, err := captureClient(t.w.hwnd)
+		ch <- capture{img, err}
+	})
+	var c capture
+	select {
+	case c = <-ch:
+	default:
+		return nil, testhost.ErrSurfaceClosed
+	}
+	if c.err != nil {
+		return nil, c.err
+	}
+	return encodeCapture(c.img, nil)
 }
 
 func (t *testSurface) PointerDelta(dx, dy float64) {

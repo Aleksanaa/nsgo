@@ -1553,8 +1553,9 @@ func findLabel(v objc.ID, text string) objc.ID {
 
 func (t *testSurface) Screenshot() ([]byte, error) {
 	var png []byte
+	var closed bool
 	onMainSync(func() {
-		if t.s.window == 0 {
+		if closed = t.s.closed; closed || t.s.window == 0 {
 			return
 		}
 		bounds := objc.Send[apple.CGRect](t.s.window, selBounds)
@@ -1572,6 +1573,9 @@ func (t *testSurface) Screenshot() ([]byte, error) {
 		}
 		renderer.Send(selRelease)
 	})
+	if closed {
+		return nil, testhost.ErrSurfaceClosed
+	}
 	if png == nil {
 		return nil, errors.New("the window drew nothing")
 	}

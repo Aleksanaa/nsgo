@@ -83,10 +83,9 @@ func darkPixels(t *testing.T, s *surface) int {
 	armed := s.armed
 	s.armed = nil
 	defer func() { s.armed = armed }()
-	ts := &testSurface{s: s, own: s, fixed: true}
 	bounds := objc.Send[apple.CGRect](s.native, selBounds)
 	for range 20 {
-		data, retry := ts.compositedAttempt(bounds)
+		data, retry := s.compositedAttempt(bounds)
 		if data == nil {
 			if !retry {
 				t.Fatal("no capture")

@@ -758,8 +758,12 @@ func (t *testSurface) answer(id uint32, index int) (done bool, err error) {
 // Screenshot renders the surface, hosted views included, offscreen.
 func (t *testSurface) Screenshot() ([]byte, error) {
 	var img *image.RGBA
+	var closed bool
 	t.onLoop(func() {
 		w := t.w
+		if closed = w.surface == 0; closed {
+			return
+		}
 		width, height := int(gtkWidgetGetWidth(w.surface)), int(gtkWidgetGetHeight(w.surface))
 		if width <= 0 || height <= 0 {
 			return
@@ -781,6 +785,9 @@ func (t *testSurface) Screenshot() ([]byte, error) {
 		cairoDestroy(cr)
 		cairoSurfaceDestroy(surface)
 	})
+	if closed {
+		return nil, testhost.ErrSurfaceClosed
+	}
 	if img == nil {
 		return nil, errors.New("the window has no size")
 	}

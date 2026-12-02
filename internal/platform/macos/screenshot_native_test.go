@@ -4,6 +4,7 @@ package macos
 
 import (
 	"bytes"
+	"errors"
 	"image/png"
 	"sync"
 	"testing"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
 func TestBitmapRepIsAllZero(t *testing.T) {
@@ -119,7 +121,7 @@ func TestScreenshotFailsWhenSurfaceCloses(t *testing.T) {
 			select {
 			case captures := <-done:
 				for i, shot := range captures {
-					if len(shot.png) != 0 || shot.err == nil || shot.err.Error() != "the surface is closed" {
+					if len(shot.png) != 0 || !errors.Is(shot.err, testhost.ErrSurfaceClosed) {
 						t.Errorf("capture %d: got %d PNG bytes, error %v; want no pixels and the closed surface error", i+1, len(shot.png), shot.err)
 					}
 				}

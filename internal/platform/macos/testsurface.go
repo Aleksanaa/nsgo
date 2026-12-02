@@ -115,10 +115,15 @@ func (t *testSurface) WindowSurface(id uint32) testhost.Surface {
 
 func (t *testSurface) RequestClose() error {
 	t.follow()
-	if t.s.window == 0 {
+	var window objc.ID
+	onMainSync(func() {
+		if window = t.s.window; window != 0 {
+			window.Send(sel("performClose:"), objc.ID(0))
+		}
+	})
+	if window == 0 {
 		return errors.New("this surface has no window to close")
 	}
-	onMainSync(func() { t.s.window.Send(sel("performClose:"), objc.ID(0)) })
 	return nil
 }
 
@@ -1327,8 +1332,6 @@ func pngFromBitmapRep(rep objc.ID) ([]byte, error) {
 	return apple.Bytes(data), nil
 }
 
-var errScreenshotClosed = errors.New("the surface is closed")
-
 // screenshotOnMain checks lifetime before touching AppKit and again after
 // rendering, which can reenter the main loop and tear the surface down.
 func (s *surface) screenshotOnMain(fn func()) error {
@@ -1340,7 +1343,7 @@ func (s *surface) screenshotOnMain(fn func()) error {
 		closed = s.closed
 	})
 	if closed {
-		return errScreenshotClosed
+		return testhost.ErrSurfaceClosed
 	}
 	return nil
 }

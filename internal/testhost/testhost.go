@@ -235,6 +235,10 @@ var ErrNoMenu = errors.New("the platform shows no native menus")
 // input method to compose with, as Windows without an IME.
 var ErrNoInputMethod = errors.New("no input method composes on this machine")
 
+// ErrSurfaceClosed is a screenshot's answer when its surface closed
+// before or while it was taken.
+var ErrSurfaceClosed = errors.New("the surface is closed")
+
 // Register makes h the test host; a backend's init calls it.
 func Register(h Host) { host = h }
 
