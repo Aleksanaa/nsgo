@@ -414,3 +414,49 @@ func TestSignInWithAppleEntitlement(t *testing.T) {
 		t.Errorf("signed with %v", signed)
 	}
 }
+
+// TestAppleSimulatorLinkEntitlements checks the entitlements a simulator
+// executable embeds for the simulator to grant, which the Keychain needs,
+// and that device builds embed none.
+func TestAppleSimulatorLinkEntitlements(t *testing.T) {
+	p := &project{Config: projectcfg.Config{ID: "dev.example.app"}}
+	link, done, err := appleLinkFlags(p, true, "-Wl,-w")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const section = "-Wl,-sectcreate,__TEXT,__entitlements,"
+	if !strings.HasPrefix(link, "-extldflags '-Wl,-w "+section) || !strings.HasSuffix(link, "'") {
+		t.Fatalf("simulator link flags = %q", link)
+	}
+	path := strings.TrimSuffix(link[strings.Index(link, section)+len(section):], "'")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ents, err := decodePlist(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The simulator launches nothing whose ad hoc signature claims the
+	// application identifier, so only the section has it.
+	want := map[string]any{"application-identifier": "dev.example.app"}
+	if got, ok := ents.(map[string]any); !ok || len(got) != len(want) || got["application-identifier"] != want["application-identifier"] {
+		t.Errorf("simulated entitlements = %v, want %v", ents, want)
+	}
+	if _, ok := p.simulatorEntitlements()["application-identifier"]; ok {
+		t.Error("the ad hoc signature claims the application identifier")
+	}
+	done()
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("done left %s: %v", path, err)
+	}
+
+	link, done, err = appleLinkFlags(p, false, "-Wl,-w", "host.o")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done()
+	if link != "-extldflags '-Wl,-w host.o'" {
+		t.Errorf("device link flags = %q", link)
+	}
+}

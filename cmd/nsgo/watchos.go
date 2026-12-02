@@ -58,10 +58,13 @@ func buildWatchApp(ctx context.Context, p *project, dir string, simulator bool) 
 	if err := os.RemoveAll(app); err != nil {
 		return "", err
 	}
-	// Go's runtime objects target a newer OS than the minimum; the
-	// linker's warning about it is noise. The host's object names the
-	// Swift libraries it needs, which the system holds.
-	link := fmt.Sprintf("-extldflags '-Wl,-w %s -L%s'", host, filepath.Join(sdk, "usr/lib/swift"))
+	// The host's object names the Swift libraries it needs, which the
+	// system holds.
+	link, done, err := appleLinkFlags(p, simulator, "-Wl,-w", host, "-L"+filepath.Join(sdk, "usr/lib/swift"))
+	if err != nil {
+		return "", err
+	}
+	defer done()
 	if err := goBuildWith(ctx, p, filepath.Join(app, p.Name), env, buildExtra{tags: []string{"nsgowatch"}}, link); err != nil {
 		return "", err
 	}

@@ -235,7 +235,12 @@ func buildIOSSimulatorBinary(ctx context.Context, p *project, out string) (strin
 	if err != nil {
 		return "", err
 	}
-	if err := goBuildWith(ctx, p, out, env, buildExtra{target: "ios_simulator"}, "-extldflags=-Wl,-w"); err != nil {
+	link, done, err := appleLinkFlags(p, true, "-Wl,-w")
+	if err != nil {
+		return "", err
+	}
+	defer done()
+	if err := goBuildWith(ctx, p, out, env, buildExtra{target: "ios_simulator"}, link); err != nil {
 		return "", err
 	}
 	ghosttyDir, err := linkedDir(ctx, p, env, ghosttyPackage)

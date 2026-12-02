@@ -188,9 +188,12 @@ func buildIOSApp(ctx context.Context, p *project, sys *appleOS, dir string, simu
 	if simulator {
 		target += "_simulator"
 	}
-	// Go's runtime objects target a newer OS than the minimum; the
-	// linker's warning about it is noise.
-	if err := goBuildWith(ctx, p, filepath.Join(app, p.Name), env, buildExtra{target: target}, "-extldflags=-Wl,-w"); err != nil {
+	link, done, err := appleLinkFlags(p, simulator, "-Wl,-w")
+	if err != nil {
+		return "", err
+	}
+	defer done()
+	if err := goBuildWith(ctx, p, filepath.Join(app, p.Name), env, buildExtra{target: target}, link); err != nil {
 		return "", err
 	}
 	stage(ctx, "bundling the app")
@@ -285,6 +288,36 @@ func buildIOSApp(ctx context.Context, p *project, sys *appleOS, dir string, simu
 		return app, nil
 	}
 	return app, signIOSSimulatorBundle(ctx, p, sys, app, assetPacks)
+}
+
+// simulatedEntitlements are what the simulator grants an app from its
+// executable's __TEXT,__entitlements section, as Xcode's
+// Simulated.xcent: the application identifier, without which the
+// Keychain refuses every read and write (errSecMissingEntitlement). The
+// simulator refuses to launch an app whose ad hoc signature claims it, so
+// it goes in the executable, not the signature (signIOSSimulatorBundle).
+// It has no team prefix, as the simulator needs none, so that items stay
+// readable whichever team, if any, builds the app.
+func (p *project) simulatedEntitlements() map[string]any {
+	return map[string]any{"application-identifier": p.ID}
+}
+
+// appleLinkFlags is the -extldflags of an Apple app's executable with
+// flags, the linker's arguments: Go's runtime objects target a newer OS
+// than the minimum, so callers pass -Wl,-w to silence the linker's
+// warning about it. A simulator build also embeds simulatedEntitlements
+// in the file done removes.
+func appleLinkFlags(p *project, simulator bool, flags ...string) (link string, done func(), err error) {
+	done = func() {}
+	if simulator {
+		path, err := writeEntitlements(p.simulatedEntitlements())
+		if err != nil {
+			return "", nil, err
+		}
+		done = func() { os.Remove(path) }
+		flags = append(flags, "-Wl,-sectcreate,__TEXT,__entitlements,"+path)
+	}
+	return "-extldflags '" + strings.Join(flags, " ") + "'", done, nil
 }
 
 // signIOSSimulatorBundle signs a simulator .app bundle ad hoc with any
