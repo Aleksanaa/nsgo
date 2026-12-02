@@ -32,7 +32,9 @@ const webTestPage = `<!doctype html>
 <script src="wasm_exec.js"></script>
 </head>
 <body>
-<script>
+<script type="module">
+import { wasmHelpers } from "./nsgo.js";
+
 const query = new URLSearchParams(location.search);
 const go = new Go();
 go.argv = ["test"].concat(JSON.parse(query.get("args") || "[]"));
@@ -45,6 +47,7 @@ WebAssembly.instantiateStreaming(fetch("app.wasm"), go.importObject)
       module: r.module,
       exec: new URL("wasm_exec.js", document.baseURI).href,
       worker: new URL("nsgo-worker.js", document.baseURI).href,
+      ...wasmHelpers,
     };
     go.env.NSGO_WASM = "__nsgoWasm";
     go.run(r.instance);

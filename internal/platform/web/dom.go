@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/wasmhost"
 )
 
 // Every call into JavaScript costs Go's WebAssembly more than the work it
@@ -17,52 +18,8 @@ import (
 // scroll or a ticking table sends most, frames and plain texts: Mount
 // queues them as numbers and bytes and the page applies a run of them in
 // one call, in order, before any other item. Measuring a text's width
-// passes its bytes and returns a number. Where the page's policy forbids
-// making the helpers (a Content-Security-Policy without 'unsafe-eval'),
-// each goes through syscall/js as before.
-
-// domJS makes the page's side: elements by view, the queued operations and
-// the canvas widths are measured on.
-const domJS = `
-const els = [], inners = [];
-const decoder = new TextDecoder();
-let ctx = null, font = "", uses = 0;
-const px = (v) => Math.round(v * 1000) / 1000 + "px";
-function frame(style, ops, i) {
-  const mask = ops[i];
-  if (mask & 1) style.left = px(ops[i + 1]);
-  if (mask & 2) style.top = px(ops[i + 2]);
-  if (mask & 4) style.width = px(ops[i + 3]);
-  if (mask & 8) style.height = px(ops[i + 4]);
-}
-return {
-  register(id, el, inner) { els[id] = el; inners[id] = inner; },
-  forget(id) { els[id] = undefined; inners[id] = undefined; },
-  apply(buf, n, bytes) {
-    const ops = new Float64Array(buf.buffer, 0, n);
-    for (let i = 0; i < n; ) {
-      const op = ops[i], id = ops[i + 1];
-      i += 2;
-      switch (op) {
-        case 1: frame(els[id].style, ops, i); i += 5; break;
-        case 2: frame(inners[id].style, ops, i); i += 5; break;
-        case 3: inners[id].textContent = decoder.decode(bytes.subarray(ops[i], ops[i + 1])); i += 2; break;
-        case 4: inners[id].style.whiteSpace = ops[i] ? "pre" : "pre-wrap"; i += 1; break;
-      }
-    }
-  },
-  width(f, bytes, n) {
-    // A fresh context drops the strings the last one shaped (NSH's
-    // MEASURE_ROUNDS).
-    if (ctx === null || ++uses >= 5000) {
-      uses = 0;
-      ctx = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(1, 1).getContext("2d") : document.createElement("canvas").getContext("2d");
-      if (font) ctx.font = font;
-    }
-    if (f !== null && f !== font) { font = f; ctx.font = f; }
-    return ctx.measureText(decoder.decode(bytes.subarray(0, n))).width;
-  },
-};`
+// passes its bytes and returns a number. A page that starts Wasm without
+// the NSGo loader uses individual syscall/js operations.
 
 const (
 	opFrame      = 1
@@ -87,17 +44,10 @@ type dom struct {
 }
 
 func newDOM() dom {
-	var d dom
-	func() {
-		defer func() {
-			if recover() != nil {
-				d.ok = false
-			}
-		}()
-		d.helpers = js.Global().Get("Function").New(domJS).Invoke()
-		d.ok = d.helpers.Truthy()
-	}()
-	return d
+	if makeDOM := wasmhost.Field("newDOM"); makeDOM.Type() == js.TypeFunction {
+		return dom{ok: true, helpers: makeDOM.Invoke()}
+	}
+	return dom{}
 }
 
 func (d *dom) num(v float64) {
@@ -187,8 +137,8 @@ func copyTo(a js.Value, b []byte) js.Value {
 	return a
 }
 
-// width is text's width in font on the page's canvas, false where the
-// helpers could not be made.
+// width is text's width in font on the page's canvas, false where batched
+// measurement is unavailable.
 func (d *dom) width(font, text string) (float64, bool) {
 	if !d.ok || !utf8.ValidString(text) {
 		return 0, false

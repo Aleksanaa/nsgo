@@ -11,6 +11,7 @@ import (
 	"syscall/js"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/wasmhost"
 	"github.com/nsgo-dev/nsgo/internal/platform/webstyle"
 )
 
@@ -204,7 +205,7 @@ func resourceURL(path string) string {
 	return resourceBase + path
 }
 
-// resourceBase is where the app's files are from the page, and resourceNames the names a published site gave its resources. Each app on a page is a Go program of its own, so they are its: the loader sets NSGO_BASE in its environment and the names in the app's loader global (loaderField), or a page of the app's own sets them in globalThis.nsgoResources.
+// resourceBase and resourceNames say where the app's files are from the page. The loader sets NSGO_BASE in the app's environment and the names in its loader object, or a page of the app's own sets them in globalThis.nsgoResources.
 var (
 	resourceBase  string
 	resourceNames map[string]string
@@ -213,7 +214,7 @@ var (
 // loadResourceNames reads where the app's files are. NSGO_RESOURCES, the environment variable earlier loaders set, is still read, though a large map in it exceeds what wasm_exec.js allows.
 func loadResourceNames() {
 	resourceBase = os.Getenv("NSGO_BASE")
-	if names := loaderField("resources"); names.Type() == js.TypeObject {
+	if names := wasmhost.Field("resources"); names.Type() == js.TypeObject {
 		unmarshalJS(names, &resourceNames)
 		return
 	}
@@ -226,21 +227,9 @@ func loadResourceNames() {
 	}
 }
 
-// loaderField returns a field of the global nsgo.js, the loader, made for this app, which NSGO_WASM names, or undefined for a page that started the app itself. The global holds the app's module for the formula worker and what may grow with the app, kept out of the environment, which wasm_exec.js limits to 8 KiB with argv: a release's nsgo.json (config), the names of its resources (resources) and the function to call once the app draws its first frame (shown).
-func loaderField(name string) js.Value {
-	key := os.Getenv("NSGO_WASM")
-	if key == "" {
-		return js.Undefined()
-	}
-	if app := js.Global().Get(key); app.Type() == js.TypeObject {
-		return app.Get(name)
-	}
-	return js.Undefined()
-}
-
 // ReleaseConfig returns the published nsgo.json the loader started the app from, or "" outside a release.
 func ReleaseConfig() string {
-	if config := loaderField("config"); config.Type() == js.TypeString {
+	if config := wasmhost.Field("config"); config.Type() == js.TypeString {
 		return config.String()
 	}
 	return ""

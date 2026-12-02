@@ -13,7 +13,7 @@ nsgo build -target web
 
 Serve the generated directory over HTTP. Release assets have content hashes in their names, so cache them as immutable; revalidate `index.html`, `nsgo.json` and `manifest.webmanifest`. The web app keeps NSGo's layout, scrolling, focus and pointer behavior.
 
-For a same-origin deployment, modern browsers apply NSGo's styles under `style-src 'self'` or an inherited `default-src 'self'`; no `'unsafe-inline'` is needed for styles. Older browsers without constructable stylesheets need a policy that allows inline styles. Allow WebAssembly with `script-src 'self' 'wasm-unsafe-eval'` and allow the origins and schemes your app uses for other resources.
+For a same-origin deployment, `script-src 'self' 'wasm-unsafe-eval'` lets the browser load NSGo's scripts and compile WebAssembly without `'unsafe-eval'`, and DOM updates and canvas sprite drawing stay batched. Modern browsers apply NSGo's styles under `style-src 'self'` or an inherited `default-src 'self'`; no `'unsafe-inline'` is needed for styles. Older browsers without constructable stylesheets need a policy that allows inline styles. Allow the origins and schemes your app uses for other resources.
 
 ## Headings and links
 

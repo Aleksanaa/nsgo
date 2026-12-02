@@ -25,6 +25,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/platform/wasmhost"
 	"github.com/nsgo-dev/nsgo/internal/platform/webstyle"
 	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
@@ -1524,7 +1525,7 @@ func (s *surface) announceDrawn() {
 		return
 	}
 	s.drawn = true
-	if shown := loaderField("shown"); shown.Type() == js.TypeFunction {
+	if shown := wasmhost.Field("shown"); shown.Type() == js.TypeFunction {
 		shown.Invoke()
 	}
 }

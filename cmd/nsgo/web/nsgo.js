@@ -40,6 +40,55 @@
 
 let apps = 0;
 
+// Each surface needs its own node IDs and text-measuring context. The
+// op numbers and packet layout match internal/platform/web/dom.go.
+function newDOM() {
+  const els = [], inners = [];
+  const decoder = new TextDecoder();
+  let ctx = null, font = "", uses = 0;
+  return {
+    register(id, el, inner) { els[id] = el; inners[id] = inner; },
+    forget(id) { els[id] = undefined; inners[id] = undefined; },
+    apply(buf, n, bytes) {
+      const ops = new Float64Array(buf.buffer, buf.byteOffset, n);
+      for (let i = 0; i < n; ) {
+        const op = ops[i], id = ops[i + 1];
+        i += 2;
+        switch (op) {
+          case 1: frame(els[id].style, ops, i); i += 5; break;
+          case 2: frame(inners[id].style, ops, i); i += 5; break;
+          case 3: inners[id].textContent = decoder.decode(bytes.subarray(ops[i], ops[i + 1])); i += 2; break;
+          case 4: inners[id].style.whiteSpace = ops[i] ? "pre" : "pre-wrap"; i += 1; break;
+        }
+      }
+    },
+    width(f, bytes, n) {
+      // A fresh context drops the strings the last one shaped (NSH's
+      // MEASURE_ROUNDS).
+      if (ctx === null || ++uses >= 5000) {
+        uses = 0;
+        ctx = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(1, 1).getContext("2d") : document.createElement("canvas").getContext("2d");
+        if (font) ctx.font = font;
+      }
+      if (f !== null && f !== font) { font = f; ctx.font = f; }
+      return ctx.measureText(decoder.decode(bytes.subarray(0, n))).width;
+    },
+  };
+}
+
+const px = (v) => Math.round(v * 1000) / 1000 + "px";
+function frame(style, ops, i) {
+  const mask = ops[i];
+  if (mask & 1) style.left = px(ops[i + 1]);
+  if (mask & 2) style.top = px(ops[i + 2]);
+  if (mask & 4) style.width = px(ops[i + 3]);
+  if (mask & 8) style.height = px(ops[i + 4]);
+}
+
+// The test host boots its own Wasm binary and uses these same helpers.
+// The build appends drawAtlas from the source shared with mini programs.
+export const wasmHelpers = { newDOM, drawAtlas };
+
 // mount runs the app nsgo.json at url describes in element, or the whole
 // page when element is null; config, when given, is that file's content,
 // which spares fetching it, and url (the page's when null) still what its
@@ -198,7 +247,8 @@ async function runApp(element, at, config, options, hostModule, report, shown) {
     globalThis[name] = realm;
     go.env.NSGO_REALM = name;
   }
-  // The app's global holds what it needs from the loader that may grow with the app: its module for the formula worker, and a release's nsgo.json and resource names. The environment stays small, as wasm_exec.js allows argv and the environment 8 KiB together.
+  // The app's loader object holds values the environment cannot carry,
+  // as well as config and resource names that can exceed its 8 KiB limit.
   const wasmKey = `nsgoWasm${++apps}`;
   globalThis[wasmKey] = {
     module: wasm.module,
@@ -206,6 +256,7 @@ async function runApp(element, at, config, options, hostModule, report, shown) {
     worker: config.worker ? at(config.worker) : "",
     config: config.release ? JSON.stringify(config) : "",
     resources: config.resources ?? null,
+    ...wasmHelpers,
     // shown is called once the app's first frame is in the page.
     shown,
   };

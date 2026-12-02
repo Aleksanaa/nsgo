@@ -206,7 +206,7 @@ func TestWebStrictCSP(t *testing.T) {
 		t.Skip(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
-	defer cancel()
+	t.Cleanup(cancel)
 	p, err := load("../../examples/tsx")
 	if err != nil {
 		t.Fatal(err)
@@ -239,63 +239,31 @@ func TestWebStrictCSP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer b.close()
-	raw, err := b.call("", "Target.createTarget", map[string]any{"url": "about:blank"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var target struct{ TargetID string }
-	json.Unmarshal(raw, &target)
-	raw, err = b.call("", "Target.attachToTarget", map[string]any{"targetId": target.TargetID, "flatten": true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var attached struct{ SessionID string }
-	json.Unmarshal(raw, &attached)
-	pg := &webPage{b: b, session: attached.SessionID}
-	// Navigate after attaching so the first load commits before polling the app.
-	if _, err := pg.call("Page.navigate", map[string]any{"url": fmt.Sprintf("http://%s/index.html", ln.Addr())}); err != nil {
-		t.Fatal(err)
-	}
-	eval := func(expr string) any {
-		t.Helper()
-		raw, err := pg.call("Runtime.evaluate", map[string]any{"expression": expr, "returnByValue": true, "awaitPromise": true})
-		if err != nil {
-			t.Fatal(err)
-		}
-		var res struct{ Result struct{ Value any } }
-		json.Unmarshal(raw, &res)
-		return res.Result.Value
-	}
+	t.Cleanup(b.close)
+	pg := openStrictCSPPage(t, b, fmt.Sprintf("http://%s/index.html", ln.Addr()))
 	// The app's heading, and the card of the chunk its import() names.
 	for _, text := range []string{"Today", "A 25 minute session"} {
-		for deadline := time.Now().Add(60 * time.Second); ; time.Sleep(100 * time.Millisecond) {
-			if eval(fmt.Sprintf("document.body.innerText.includes(%q)", text)) == true {
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("the page never showed %q; it shows %q", text, eval("document.body.innerText"))
-			}
-		}
+		waitStrictCSP(t, pg, fmt.Sprintf("document.body?.innerText.includes(%q) === true", text))
 	}
 	// The policy is the page's: a script the page makes inline does not run,
 	// as does nothing the runtime would compile from a string.
 	inline := `(() => { const s = document.createElement("script"); s.textContent = "globalThis.__inline = 1"; document.body.append(s); return globalThis.__inline === 1 })()`
-	if eval(inline) != false {
+	if evalStrictCSP(t, pg, inline) != false {
 		t.Fatalf("the page ran an inline script under %s", strictPolicy)
 	}
 	// The realm is the loader's, and it holds what the page shipped: the
 	// runtime ran those rather than their sources.
 	programs := `Array.from(Object.keys(document.querySelector("iframe").contentWindow.__nsgoPrograms ?? {})).sort().join()`
-	if got := eval(programs); got != "harden.js,helpers,merge.js,split.js,time.js,web.js" {
+	if got := evalStrictCSP(t, pg, programs); got != "harden.js,helpers,merge.js,split.js,time.js,web.js" {
 		t.Fatalf("the realm's programs = %v", got)
 	}
 	// The app's bundle, and the chunk its import() names, each a file the
 	// loader added to the realm: the chunk's script element ran it.
 	scripts := `Array.from(Object.keys(document.querySelector("iframe").contentWindow.__nsgoScripts ?? {})).sort().join()`
-	if got := eval(scripts); got != "App.tsx,focus.tsx" {
+	if got := evalStrictCSP(t, pg, scripts); got != "App.tsx,focus.tsx" {
 		t.Fatalf("the realm's scripts = %v", got)
 	}
+	checkNoCSPEval(t, pg)
 }
 
 // TestWebDevClientKeepsItsToken runs examples/tsx built by nsgo dev -devtools for the web in a headless browser, opened at the address nsgo dev prints: the page takes the run's token out of its address, and the app's Go, which starts after, still answers DevTools, as it does after a reload, whose address has no token at all.

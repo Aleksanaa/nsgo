@@ -1659,10 +1659,14 @@ type webApp struct {
 	Resources map[string]string `json:"resources,omitzero"`
 }
 
-// loaderJS is nsgo.js, which runs an app in a page.
-//
+//go:embed web/atlas.js
+var atlasJS []byte
+
 //go:embed web/nsgo.js
-var loaderJS []byte
+var loaderSource []byte
+
+// loaderJS ships the shared atlas player in the same static module as the DOM helpers.
+var loaderJS = slices.Concat(loaderSource, []byte("\n"), atlasJS)
 
 // workerJS is nsgo-worker.js, which boots the compiled WebAssembly module in a
 // dedicated Web Worker for background tasks such as formula font parsing.

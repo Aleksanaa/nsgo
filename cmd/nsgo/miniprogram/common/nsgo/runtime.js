@@ -22,6 +22,7 @@ const goExec = require('./wasm_exec.js')
 const config = require('./config.js')
 const { globalOf, apiOf } = require('./api.js')
 const { updateManager } = require('./updates.js')
+const drawAtlas = require('./atlas.js')
 
 // Where each platform loads WebAssembly from the code package: its own
 // object, as WeChat's WXWebAssembly, then the standard one.
@@ -256,6 +257,7 @@ function goGlobal(host, bridge) {
       },
     },
     nsgoMP: bridge,
+    nsgoWasm: { drawAtlas },
   }
   g.globalThis = g
   return g
@@ -329,7 +331,7 @@ function start(page, host = mpHost()) {
   const g = goGlobal(host, bridge)
   goExec(g, TextEncoder, TextDecoder, g.performance, g.crypto, { Instance: Object })
   const go = new g.Go()
-  go.env = Object.assign({}, config.env)
+  go.env = Object.assign({}, config.env, { NSGO_WASM: 'nsgoWasm' })
   return host
     .loadSubpackage(config.subpackage)
     .then(() => host.instantiate(config.wasm, go.importObject))

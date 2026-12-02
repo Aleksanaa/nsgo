@@ -333,6 +333,10 @@ assert(
 	rtMod := rtVM.NewObject()
 	rtVM.Set("module", rtMod)
 	rtVM.Set("console", map[string]any{"log": func() {}, "warn": func() {}, "error": func() {}})
+	atlas, err := rtVM.RunString("(function () {\n" + string(atlasJS) + "\nreturn drawAtlas;\n})()")
+	if err != nil {
+		t.Fatal(err)
+	}
 	rtVM.Set("require", func(call goja.FunctionCall) goja.Value {
 		switch call.Argument(0).String() {
 		case "./config.js":
@@ -352,6 +356,8 @@ assert(
 			return rtVM.ToValue(map[string]any{"updateManager": func() any { return nil }})
 		case "./api.js":
 			return rtVM.ToValue(map[string]any{"globalOf": func() any { return nil }, "apiOf": func() any { return nil }})
+		case "./atlas.js":
+			return atlas
 		case "./wasm_exec.js":
 			v, _ := rtVM.RunString(`(function (g) {
 				g.Go = function () {

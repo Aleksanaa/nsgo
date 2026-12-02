@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/andybalholm/brotli"
@@ -230,6 +231,10 @@ func writeMiniProgram(p *project, mp miniProgramPlatform, dir string, module []b
 		if err != nil {
 			return err
 		}
+	}
+	atlas := slices.Concat(atlasJS, []byte("\nmodule.exports = drawAtlas\n"))
+	if err := writeFile(filepath.Join(dir, "nsgo", "atlas.js"), atlas); err != nil {
+		return err
 	}
 	goroot, err := exec.Command("go", "env", "GOROOT").Output()
 	if err != nil {
