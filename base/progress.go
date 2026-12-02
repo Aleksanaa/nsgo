@@ -149,6 +149,10 @@ type ProgressIndicator struct {
 	// Ref is its root view's, as a core.View's.
 	Ref *core.Ref
 	Hooks
+	// FillWins makes the value's share win over a length in Style or
+	// StyleFunc, which then applies only while indeterminate; without it
+	// the app's length wins.
+	FillWins  bool
 	Class     string
 	Style     core.Style
 	StyleFunc func() core.Style
@@ -171,17 +175,21 @@ func (i ProgressIndicator) Render(cx *core.Scope) core.Node {
 	} else {
 		place.AlignSelf = core.AlignEnd
 	}
-	// The app's length wins, as for an indeterminate bar's.
+	// The app's length wins, as for an indeterminate bar's, unless
+	// FillWins.
 	return i.apply(i.Ref, core.View{Class: i.Class, TestID: i.TestID, Children: i.Children, StyleFunc: func() core.Style {
-		s := place
+		var fill core.Style
 		if !is(c.indeterminate) && c.axis == Vertical {
-			s.Height = core.Pct(c.fraction() * 100)
+			fill.Height = core.Pct(c.fraction() * 100)
 		} else if !is(c.indeterminate) {
-			s.Width = core.Pct(c.fraction() * 100)
+			fill.Width = core.Pct(c.fraction() * 100)
 		}
-		s = s.Merge(i.Style)
+		s := place.Merge(fill).Merge(i.Style)
 		if i.StyleFunc != nil {
 			s = s.Merge(i.StyleFunc())
+		}
+		if i.FillWins {
+			s = s.Merge(fill)
 		}
 		return s
 	}})

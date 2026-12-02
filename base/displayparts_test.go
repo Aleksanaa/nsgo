@@ -174,3 +174,32 @@ func TestScrollbarThumbPartAndForceMount(t *testing.T) {
 		t.Errorf("with the area hovered: opacity %v, style %v", op, area.Style.Opacity)
 	}
 }
+
+func TestProgressIndicatorFillWins(t *testing.T) {
+	var indeterminate *core.Signal[bool]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		indeterminate = core.NewSignal(cx, false)
+		track := core.Style{Width: core.Pt(200), Height: core.Pt(4)}
+		width := core.Style{Width: core.Pt(50)}
+		value := func() float32 { return 75 }
+		return core.View{Children: []core.Node{
+			base.Progress{Value: value, Indeterminate: indeterminate.Get, Parts: true, Children: []core.Node{
+				base.ProgressTrack{Style: track, Children: []core.Node{base.ProgressIndicator{TestID: "fill", FillWins: true, Style: width}}},
+			}},
+			base.Progress{Value: value, Indeterminate: indeterminate.Get, Parts: true, Children: []core.Node{
+				base.ProgressTrack{Style: track, Children: []core.Node{base.ProgressIndicator{TestID: "app", Style: width}}},
+			}},
+		}}
+	})
+	if w := app.FindMounted("id:fill").Frame.Size.Width; w != 150 {
+		t.Errorf("with FillWins the indicator is %v wide, want the value's 150", w)
+	}
+	if w := app.FindMounted("id:app").Frame.Size.Width; w != 50 {
+		t.Errorf("without FillWins the indicator is %v wide, want the app's 50", w)
+	}
+	indeterminate.Set(true)
+	app.Settle()
+	if w := app.FindMounted("id:fill").Frame.Size.Width; w != 50 {
+		t.Errorf("an indeterminate indicator with FillWins is %v wide, want the app's 50", w)
+	}
+}

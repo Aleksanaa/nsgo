@@ -25,7 +25,7 @@ base.Tab{Label: "文件", Selected: isFiles, OnPress: showFiles,
 
 设了 `Parts: true` 时，`Progress`、`Avatar`、`Pagination` 和 `Scrollbar` 不再生成内置的部件，由应用把部件放进 `Children`，每个部件都有自己的 `Ref`、`Hooks`、类和子视图：
 
-- `Progress`：`ProgressTrack`，里面放 `ProgressIndicator`，按 `Min` 到 `Max`（默认 0 到 100）填充。
+- `Progress`：`ProgressTrack`，里面放 `ProgressIndicator`，按 `Min` 到 `Max`（默认 0 到 100）填充；指示条自己设的长度优先，设了 `FillWins` 时填充优先，自己的长度只在不确定时生效。
 - `Avatar`：`AvatarImage` 和 `AvatarFallback`。`KeepPrevious` 在新图片加载时保留上一张，`LabelFunc` 让头像的名字跟随信号。
 - `Pagination`：各种 `Kind` 的 `PaginationControl`：上一页、下一页、首页、末页、页码或省略号，按 `base.PaginationItems(page, total, visible, boundaries)` 排布。内置的一行也接受 `FirstLast` 和 `Boundaries`。
 - `Scrollbar`：`ScrollbarThumb`。`AreaHovered` 在指针位于所属区域上时显示滚动条，`ForceMount` 让它一直显示，由应用按根视图的 `data-overflowing`、`data-scrolling`、`data-hovering` 和 `data-dragging` 状态隐藏。
