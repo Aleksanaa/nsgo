@@ -8,7 +8,7 @@ func (w *window) requestClose() {
 	switch {
 	case w.embedded:
 		w.close()
-	case w.primary:
+	case w.primary && !w.opts.PlatformMain:
 		w.requestQuit()
 	case w.engine != nil && !w.closing:
 		w.engine.Dispatch(driver.Event{Kind: driver.EventWindowClose})

@@ -11,7 +11,7 @@ import "github.com/nsgo-dev/nsgo/core"
 // (nsgo.SetMainView).
 
 type (
-	// Window is a window or a panel the app opened.
+	// Window is a desktop window or panel, including a root view's main window.
 	Window = core.Window
 	// WindowOptions are a window's title, size, constraints, key and where it takes the pointer.
 	WindowOptions = core.WindowOptions
@@ -80,7 +80,7 @@ func OpenPanel(cx *core.Scope, opts PanelOptions, content func(cx *core.Scope) c
 // CanDockPanels reports whether PanelOptions.Dock can attach a panel to a display's usable edge; a missing library or protocol on Wayland returns false.
 func CanDockPanels(cx *core.Scope) bool { return cx.Env().CanDockPanels() }
 
-// CurrentWindow returns the window cx is in, nil in the app's own scope.
+// CurrentWindow returns the window cx is in, including a root view's main window. It is nil in a windowless app scope.
 func CurrentWindow(cx *core.Scope) *Window { return cx.CurrentWindow() }
 
 // SetShutdownMode says when the app ends by itself: as its last window
@@ -93,7 +93,7 @@ func SetShutdownMode(cx *core.Scope, mode ShutdownMode) { cx.SetShutdownMode(mod
 // window nsgo.SetMainView opens is main.
 func SetMainWindow(cx *core.Scope, w *Window) { cx.SetMainWindow(w) }
 
-// MainWindow returns the main window, nil once it closed.
+// MainWindow returns the app's main window, including a root view's main window, or nil if none is open.
 func MainWindow(cx *core.Scope) *Window { return cx.MainWindow() }
 
 // OnReopen runs fn when the user opens the app again while it runs: by

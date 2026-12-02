@@ -626,7 +626,11 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 	child.surfaceID = cfg.ID
 	// The engine pins the environment of every surface it attaches, so a window reads its reduced motion as the app does: a test's pin, not the machine's setting.
 	child.envPin = w.envPin
-	child.parentWindow = w.surfaceWindow(cfg.Parent)
+	if cfg.ParentMain {
+		child.parentWindow = w
+	} else {
+		child.parentWindow = w.surfaceWindow(cfg.Parent)
+	}
 	child.opener = w
 	if w.opener != nil {
 		child.opener = w.opener
@@ -1977,8 +1981,24 @@ func (w *window) delete(v *view) {
 
 // windowCommand carries out a Window item.
 func (w *window) windowCommand(c *driver.WindowCommand) {
+	if w.primary && w.opts.PlatformMain {
+		if w.opts.Hidden {
+			return
+		}
+		if c.Action == driver.WindowClose {
+			// Like the close button, this can be canceled, including before first show.
+			w.requestClose()
+			return
+		}
+	}
 	w.showFirst.command(c.Action)
 	switch c.Action {
+	case driver.WindowRetireMain:
+		w.showFirst.cancel()
+		w.opts.Hidden, w.visible = true, false
+		gtkWidgetSetVisible(w.win, 0)
+		activityCallback(0, 0, 0)
+		w.updateEnvironment()
 	case driver.WindowSetTitleBar:
 		w.chrome.titleBar = c.TitleBar
 		w.chrome.height = c.Height

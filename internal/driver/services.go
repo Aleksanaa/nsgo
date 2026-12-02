@@ -194,6 +194,9 @@ const (
 	WindowSetExcludedFromCapture
 	// WindowSetBackground gives a window's default title bar Color, the opaque color along the top of its content, or the system's colors when Color is 0 (TitleBarDefault). The core sends it as the color changes.
 	WindowSetBackground
+	// WindowRetireMain closes the platform's main window while keeping the first
+	// surface available for app commands, such as a subsequent ItemQuit.
+	WindowRetireMain
 )
 
 // SurfaceKind is what an opened surface shows in.
@@ -223,8 +226,10 @@ type SurfaceConfig struct {
 	// ID numbers the surface's tree, which the platform attaches.
 	ID   uint32
 	Kind SurfaceKind
-	// Parent is the ID of the window this is a child of, or zero.
-	Parent uint32
+	// Parent is the ID of the window this is a child of. Zero means no
+	// parent unless ParentMain names the platform's own main window.
+	Parent     uint32
+	ParentMain bool
 	// Title is a window's; empty is the app's name.
 	Title string
 	// Width and Height are the content's size in points; zero is the

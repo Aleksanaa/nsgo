@@ -940,6 +940,11 @@ func NewTree(root *Scope, text driver.TextEngine) *Tree {
 	root.rt.tree = nil
 	t := newTree(root, text, 0)
 	root.rt.tree = t
+	if root.rt.platformMain {
+		w := &Window{t: t, scope: root, kind: driver.SurfaceWindow, visible: NewSignal(root, true)}
+		t.window, root.rt.main = w, w
+		root.addCleanup(func() { w.closed = true })
+	}
 	return t
 }
 
@@ -980,6 +985,9 @@ func (t *Tree) listed() bool { return t.rt.windows == nil || t.rt.platformMain |
 func (t *Tree) Mount(app func(cx *Scope) Node) {
 	if t.id == 0 {
 		t.rt.rootView = app
+		if w := t.window; w != nil {
+			app = w.platformRoot(app)
+		}
 	}
 	t.within(t.root, func() {
 		if fn := devtools.MountOverlay; fn != nil && t.root.rt.post != nil && t.listed() && t.highlights == nil {

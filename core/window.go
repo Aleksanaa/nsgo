@@ -111,10 +111,9 @@ type PanelOptions struct {
 	ExcludeFromCapture bool
 }
 
-// Window is a window or a panel the app opened: the core's part of
-// desktop.Window, which apps use. Its methods do nothing on a nil
-// Window, which OpenWindow returns where the platform opens no windows,
-// or once it closed.
+// Window is a window or panel, including the main window the platform
+// opens for a root view. Its methods do nothing on a nil Window, which
+// OpenWindow returns where the platform opens no windows, or once it closed.
 type Window struct {
 	t          *Tree
 	scope      *Scope
@@ -124,6 +123,9 @@ type Window struct {
 	visible    *Signal[bool]
 	parent     *Window
 	children   []*Window
+	// contentOpen keeps the first window's view mounted independently of
+	// app-level work the root function owns.
+	contentOpen *Signal[bool]
 	// anchorBounds and placement are where ShowAt or MoveTo last asked a panel to go, placement WindowPlaceDefault for none: every later show, focus and toggle keeps them.
 	anchorBounds    Bounds
 	placement       driver.WindowPlacement
@@ -241,7 +243,7 @@ func (rt *runtime) openSurface(owner *Scope, parent *Window, cfg driver.SurfaceC
 	cfg.ID = t.id
 	w := &Window{t: t, scope: s, kind: cfg.Kind, edgeDocked: cfg.Dock.Edge != driver.WindowPlaceDefault, visible: NewSignal(s, !cfg.Hidden), parent: parent}
 	if parent != nil {
-		cfg.Parent = parent.t.id
+		cfg.Parent, cfg.ParentMain = parent.t.id, parent.t.id == 0
 		parent.children = append(parent.children, w)
 	}
 	t.window = w
@@ -280,8 +282,28 @@ func (rt *runtime) openScene(scene uint32) {
 	rt.openSurface(rt.root, nil, driver.SurfaceConfig{Kind: driver.SurfaceScene, Scene: scene}, content)
 }
 
-// gone ends the window as its scope goes: the engine sends its platform
-// WindowDestroy, and the app may end with it.
+// platformRoot mounts the root view's contents separately from the root
+// function's own scope, which also owns app-level work and other windows.
+func (w *Window) platformRoot(app func(*Scope) Node) func(*Scope) Node {
+	return func(cx *Scope) Node {
+		n := app(cx)
+		if w.closed || n == nil {
+			return nil
+		}
+		open := NewSignal(cx, true)
+		w.contentOpen = open
+		return Dynamic(func(*Scope) Node {
+			view := n
+			n = nil // mount the root view once, without retaining its description
+			if open.Get() {
+				return view
+			}
+			return nil
+		})
+	}
+}
+
+// gone closes the window and ends the app if the shutdown mode calls for it.
 func (w *Window) gone() {
 	if w.closed {
 		return
@@ -298,8 +320,15 @@ func (w *Window) gone() {
 		child.Close()
 	}
 	t := w.t
-	t.closed = true
-	t.menuClosed()
+	if t.id == 0 {
+		// Only the window ends; the first tree is still the app's surface.
+		t.window = nil
+		w.visible.Set(false)
+		w.command(driver.WindowCommand{Action: driver.WindowRetireMain})
+	} else {
+		t.closed = true
+		t.menuClosed()
+	}
 	rt := t.rt
 	if w.key != "" && rt.keyed[w.key] == w {
 		delete(rt.keyed, w.key)
@@ -313,6 +342,9 @@ func (w *Window) gone() {
 	}
 	if w.endsApp(main) {
 		rt.quit(false)
+	} else if w.contentOpen != nil {
+		w.contentOpen.Set(false)
+		w.contentOpen = nil
 	}
 }
 
@@ -324,10 +356,24 @@ func (w *Window) endsApp(main bool) bool {
 	rt := w.t.rt
 	switch rt.shutdown {
 	case ShutdownOnLastWindowClose:
+		if primary := rt.tree.window; primary != nil && primary != w {
+			return false
+		}
 		for _, o := range rt.surfaces {
-			if o.window != w && o.window.kind == driver.SurfaceWindow && !o.closed {
-				return false
+			if o.window == w || o.window.kind != driver.SurfaceWindow || o.closed {
+				continue
 			}
+			if w.t.id == 0 {
+				// Retiring the platform main closes its native children too.
+				p := o.window.parent
+				for p != nil && p != w {
+					p = p.parent
+				}
+				if p == w {
+					continue
+				}
+			}
+			return false
 		}
 		return true
 	case ShutdownOnMainWindowClose:
@@ -461,6 +507,10 @@ func (w *Window) Close() {
 	if w == nil || w.closed {
 		return
 	}
+	if w.t.id == 0 {
+		w.scope.Batch(w.gone)
+		return
+	}
 	w.scope.Dispose()
 }
 
@@ -493,7 +543,10 @@ func (w *Window) OnClosing(cx *Scope, fn func(*WindowClosing)) {
 // this user close would end a desktop app. A refusal keeps the window open.
 func (w *Window) requestClose() {
 	c := &WindowClosing{}
-	for _, h := range slices.Backward(w.closing) {
+	for _, h := range slices.Backward(slices.Clone(w.closing)) {
+		if h.owner.disposed.Load() || w.closed {
+			continue
+		}
 		w.t.within(h.owner, func() { h.fn(c) })
 	}
 	if c.canceled || w.closed {
@@ -516,10 +569,10 @@ func (w *Window) requestClose() {
 }
 
 // CurrentWindow is the core's part of desktop.CurrentWindow, which apps
-// use: the window cx is in, nil in the app's own scope or where the
-// platform opens no windows.
+// use: the window cx is in, nil in a windowless app scope or on a platform
+// with no windows.
 func (cx *Scope) CurrentWindow() *Window {
-	if t := cx.surf; t != nil && t.window != nil && !t.window.closed {
+	if t := cx.tree(); t != nil && t.window != nil && !t.window.closed {
 		return t.window
 	}
 	return nil
@@ -620,8 +673,8 @@ func (cx *Scope) OnReopen(fn func()) {
 
 func (rt *runtime) reopen() {
 	if len(rt.reopens) == 0 {
-		if rt.windows == nil {
-			// Where the platform opens no windows of the app's (Windows and Linux hand a second launch here), the app's one surface is its main window: bring its window to the front, restored if minimized.
+		if rt.windows == nil && !rt.platformMain {
+			// Some hosts supply a first surface but do not expose desktop windows.
 			rt.root.OrderFront()
 			return
 		}
@@ -1071,7 +1124,7 @@ func (t *Tree) Surfaces() []*Tree { return t.rt.surfaces }
 // its window, and the engine forgets it.
 func (t *Tree) Closed() bool { return t.closed }
 
-// Window returns the window, panel or tray view an opened surface's tree shows, nil for the first tree: what a host compares with Scope.MainWindow to find the main window's tree.
+// Window returns the window, panel or tray view a tree shows, nil for a windowless or retired first tree: what a host compares with Scope.MainWindow to find the main window's tree.
 func (t *Tree) Window() *Window { return t.window }
 
 // Forget drops a closed surface's tree.

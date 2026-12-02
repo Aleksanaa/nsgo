@@ -1110,7 +1110,11 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 	child.surfaceID = cfg.ID
 	// The engine pins the environment of every surface it attaches, so a window reads its reduced motion as the app does: a test's pin, not the machine's setting.
 	child.envPin = w.envPin
-	child.parentWindow = w.surfaceWindow(cfg.Parent)
+	if cfg.ParentMain {
+		child.parentWindow = w
+	} else {
+		child.parentWindow = w.surfaceWindow(cfg.Parent)
+	}
 	child.opts, child.hostWindow, child.kind, child.hideOnBlur, child.noActivate = opts, w, cfg.Kind, cfg.HideOnBlur, cfg.NoActivate
 	child.dock = cfg.Dock
 	child.visible = !opts.Hidden
@@ -2752,7 +2756,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		switch message {
 		case wmClose:
 			if !w.destroying {
-				if w.primary {
+				if w.primary && !w.opts.PlatformMain {
 					w.requestQuit()
 				} else {
 					w.engine.Dispatch(driver.Event{Kind: driver.EventWindowClose})

@@ -127,12 +127,11 @@ type RootOptions struct {
 	// it until its root is disposed.
 	Host *Host
 	// Windows, set where the platform opens windows, are the main
-	// window's options (SetMainView): the first tree is then the app's
-	// own surface, which shows no view.
+	// window's options (SetMainView). Unless PlatformMain is set, the
+	// first tree is then the app's own surface, which shows no view.
 	Windows *WindowOptions
-	// PlatformMain says the platform shows the main view in a window of its
-	// own, so core opens none: OpenWindow and OpenPanel open further
-	// windows beside it.
+	// PlatformMain says the first tree already has a visible window. It
+	// is the main window, and OpenWindow and OpenPanel open others beside it.
 	PlatformMain bool
 	// HotKeys, set where the platform registers global shortcuts but opens no windows, sends RegisterHotKey's shortcuts to the first tree, as a platform that opens windows has them sent to the app's own surface. The platform answers each with EventHotKeyState; elsewhere RegisterHotKey's handles are unsupported at once.
 	HotKeys bool

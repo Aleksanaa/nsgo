@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"maps"
 	"slices"
 	"testing"
@@ -89,27 +90,179 @@ func (w *windows) dispatch(id uint32, ev driver.Event) {
 	w.commit()
 }
 
-// TestPlatformMainLeavesFurtherWindowsToTheApp checks that a run whose
-// platform shows the main view in a window of its own opens no main window
-// here, and that OpenWindow opens one beside it.
-func TestPlatformMainLeavesFurtherWindowsToTheApp(t *testing.T) {
-	root := testRoot(RootOptions{Post: func(func()) {}, Clock: NewManualClock(time.Unix(0, 0)),
+func newPlatformMain(t *testing.T, app func(cx *Scope) Node) *windows {
+	w := &windows{t: t, items: map[uint32][]driver.MountItem{}}
+	w.root = testRoot(RootOptions{Post: func(func()) {}, Clock: NewManualClock(time.Unix(0, 0)),
 		Windows: &WindowOptions{Width: 400, Height: 300}, PlatformMain: true})
-	app := NewTree(root, ApproxTextEngine{})
-	var mainAfterSet, second *Window
-	app.Mount(AppRoot(func(cx *Scope) {
-		cx.SetMainView(func(*Scope) Node { return Text{Content: "main"} })
-		mainAfterSet = cx.MainWindow()
-		second = cx.OpenWindow(WindowOptions{Width: 200, Height: 100}, func(*Scope) Node { return Text{Content: "second"} })
-	}))
-	if mainAfterSet != nil {
-		t.Errorf("a platform main still opened a main window")
+	w.app = NewTree(w.root, ApproxTextEngine{})
+	w.app.SetEnvironment(Environment{OS: OSWindows})
+	w.app.Mount(app)
+	w.commit()
+	return w
+}
+
+func TestPlatformMainControlsTheFirstSurface(t *testing.T) {
+	var main *Window
+	var cx *Scope
+	w := newPlatformMain(t, func(root *Scope) Node {
+		cx = root
+		main = root.MainWindow()
+		if main == nil || root.CurrentWindow() != main || !main.Visible() {
+			t.Fatal("the root view did not start in its visible main window")
+		}
+		root.SetTitle("Window title")
+		return Text{Content: "root"}
+	})
+	if got := w.take(0, driver.ItemOpenSurface); len(got) != 0 {
+		t.Fatalf("the main window opened a duplicate surface: %+v", got)
 	}
-	if second == nil {
-		t.Fatal("OpenWindow returned nil beside a platform main")
+	if got := w.texts(0); !slices.Equal(got, []string{"root"}) {
+		t.Fatalf("the first surface renders %q, want the root view", got)
 	}
-	if n := len(app.Surfaces()); n != 1 {
-		t.Errorf("%d surfaces opened, want 1", n)
+	if got := w.take(0, driver.ItemTitle); len(got) != 1 || got[0].Value != "Window title" {
+		t.Fatalf("title commands on the first surface: %+v", got)
+	}
+	w.take(0, driver.ItemWindow)
+	main.Hide()
+	if main.Visible() {
+		t.Fatal("the main window still reports visible after Hide")
+	}
+	main.Show()
+	if !main.Visible() {
+		t.Fatal("the main window still reports hidden after Show")
+	}
+	main.Hide()
+	main.Focus()
+	if !main.Visible() || cx.CurrentWindow() != main {
+		t.Fatal("Focus did not show the same window")
+	}
+	w.commit()
+	var actions []driver.WindowAction
+	for _, it := range w.take(0, driver.ItemWindow) {
+		actions = append(actions, it.Window.Action)
+	}
+	want := []driver.WindowAction{driver.WindowHide, driver.WindowShow, driver.WindowHide, driver.WindowOrderFront}
+	if !slices.Equal(actions, want) {
+		t.Fatalf("window commands on the first surface = %v, want %v", actions, want)
+	}
+}
+
+func TestPlatformMainClosesWithoutEndingSecondaryWindows(t *testing.T) {
+	var main, second, child *Window
+	var rootScope, contentScope *Scope
+	w := newPlatformMain(t, func(cx *Scope) Node {
+		rootScope = cx
+		main = cx.MainWindow()
+		second = cx.OpenWindow(WindowOptions{Title: "Independent"}, nil)
+		child = cx.OpenWindow(WindowOptions{Parent: main}, nil)
+		return Func(func(cx *Scope) Node {
+			contentScope = cx
+			return Text{Content: "root"}
+		})
+	})
+	opened := w.take(0, driver.ItemOpenSurface)
+	if len(opened) != 2 || opened[0].Surface.ParentMain || !opened[1].Surface.ParentMain ||
+		opened[0].Surface.ID == 0 || opened[1].Surface.ID == 0 {
+		t.Fatalf("secondary windows use the wrong surfaces or native parent: %+v", opened)
+	}
+	if second.Closed() || child.Closed() || contentScope.CurrentWindow() != main {
+		t.Fatal("the root content or secondaries did not start in their windows")
+	}
+	w.take(0, driver.ItemWindow)
+	w.dispatch(0, driver.Event{Kind: driver.EventWindowClose})
+	if !main.Closed() || main.Visible() || rootScope.MainWindow() != nil || rootScope.CurrentWindow() != nil {
+		t.Fatal("the closed main window remains available")
+	}
+	if !contentScope.Disposed() || !child.Closed() || second.Closed() || rootScope.Disposed() {
+		t.Fatal("closing the main window did not remove exactly its content and child window")
+	}
+	if got := w.take(0, driver.ItemWindow); len(got) != 1 || got[0].Window.Action != driver.WindowRetireMain {
+		t.Fatalf("closing the first surface sent %+v, want WindowRetireMain", got)
+	}
+	if got := w.take(opened[1].Surface.ID, driver.ItemWindow); len(got) != 1 || got[0].Window.Action != driver.WindowDestroy {
+		t.Fatalf("closing the owned window sent %+v, want WindowDestroy", got)
+	}
+	if got := w.take(0, driver.ItemQuit); len(got) != 0 {
+		t.Fatal("closing the main window quit with an independent secondary still open")
+	}
+	second.Close()
+	w.commit()
+	if got := w.take(0, driver.ItemQuit); len(got) != 1 {
+		t.Fatal("closing the last window did not quit through the first surface")
+	}
+}
+
+func TestPlatformMainHonorsUserCloseAndQuitRequests(t *testing.T) {
+	var main *Window
+	cancelClose, cancelQuit := true, true
+	var closing, quitting, quit int
+	w := newPlatformMain(t, func(cx *Scope) Node {
+		main = cx.MainWindow()
+		cx.OpenWindow(WindowOptions{Parent: main}, nil)
+		main.OnClosing(cx, func(c *WindowClosing) {
+			closing++
+			if cancelClose {
+				c.Cancel()
+			}
+		})
+		cx.OnQuitRequest(func(q *QuitRequest) {
+			quitting++
+			if cancelQuit {
+				q.Cancel()
+			}
+		})
+		cx.OnQuit(func(context.Context) { quit++ })
+		return Text{Content: "root"}
+	})
+	w.take(0, driver.ItemWindow)
+	w.dispatch(0, driver.Event{Kind: driver.EventWindowClose})
+	if main.Closed() || closing != 1 || quitting != 0 {
+		t.Fatal("a canceled close reached quit or closed the main window")
+	}
+	cancelClose = false
+	w.dispatch(0, driver.Event{Kind: driver.EventWindowClose})
+	if main.Closed() || closing != 2 || quitting != 1 || len(w.take(0, driver.ItemWindow)) != 0 {
+		t.Fatal("a canceled quit request did not leave the main window open")
+	}
+	cancelQuit = false
+	w.dispatch(0, driver.Event{Kind: driver.EventWindowClose})
+	if !main.Closed() || closing != 3 || quitting != 2 || len(w.take(0, driver.ItemQuit)) != 1 {
+		t.Fatal("an approved close did not quit the app")
+	}
+	w.root.Quitting()
+	w.root.Dispose()
+	if quit != 1 {
+		t.Fatal("the root view's quit handler was removed before shutdown")
+	}
+}
+
+func TestPlatformMainProgrammaticCloseAndDispose(t *testing.T) {
+	for _, close := range []bool{false, true} {
+		var main *Window
+		w := newPlatformMain(t, func(cx *Scope) Node {
+			main = cx.CurrentWindow()
+			cx.SetShutdownMode(ShutdownOnExplicit)
+			main.OnClosing(cx, func(*WindowClosing) { t.Error("programmatic close called OnClosing") })
+			return Text{Content: "root"}
+		})
+		w.take(0, driver.ItemWindow)
+		if close {
+			main.Close()
+			w.commit()
+			if !main.Closed() || w.root.Disposed() {
+				t.Fatal("Window.Close did not retire only the window")
+			}
+			if got := w.take(0, driver.ItemWindow); len(got) != 1 || got[0].Window.Action != driver.WindowRetireMain {
+				t.Fatalf("Window.Close sent %+v, want WindowRetireMain", got)
+			}
+			if got := w.take(0, driver.ItemQuit); len(got) != 0 {
+				t.Fatal("ShutdownOnExplicit did not keep the app running")
+			}
+		}
+		w.root.Dispose()
+		if !main.Closed() || main.Visible() {
+			t.Fatal("the main window outlived routine engine disposal")
+		}
 	}
 }
 
@@ -1346,48 +1499,44 @@ func TestWindowNativeHandleFollowsItsPlatform(t *testing.T) {
 	}
 }
 
-// Where the platform shows the root view in its own main window (PlatformMain), no Window stands for that window, so MainWindow is nil, but the root view's environment carries the handle its platform reports, while a window opened beside it has its own (#2827).
+// A platform-owned main window reads its native handle from the same environment as its view. A second window must not inherit it (#2827, #2841).
 func TestPlatformMainWindowNativeHandle(t *testing.T) {
-	root := testRoot(RootOptions{Post: func(func()) {}, Clock: NewManualClock(time.Unix(0, 0)),
-		Windows: &WindowOptions{Width: 400, Height: 300}, PlatformMain: true})
-	app := NewTree(root, ApproxTextEngine{})
-	var main, second *Scope
+	var main *Window
+	var rootView, second *Scope
 	var seen []NativeHandle
-	app.Mount(func(cx *Scope) Node {
-		main = cx
+	w := newPlatformMain(t, func(cx *Scope) Node {
+		rootView = cx
+		main = cx.MainWindow()
 		cx.OpenWindow(WindowOptions{Width: 200, Height: 100}, func(cx *Scope) Node {
 			second = cx
 			return View{}
 		})
 		cx.Effect(func() {
-			h, _ := cx.Env().NativeWindow()
+			h, _ := main.NativeHandle()
 			seen = append(seen, h)
 		})
 		return View{}
 	})
-	commit := func() {
-		for _, t := range append([]*Tree{app}, app.Surfaces()...) {
-			t.Commit()
-		}
-	}
-	commit()
-	if main.MainWindow() != nil {
-		t.Fatal("a platform main has a Window")
-	}
-	if _, ok := main.Env().NativeWindow(); ok {
-		t.Fatal("the root view reports a native handle before its platform did")
+	if _, ok := main.NativeHandle(); ok {
+		t.Fatal("the main window reports a native handle before its platform did")
 	}
 	handle := NativeHandle{Kind: NativeHandleWin32, Handle: 0x10}
-	app.SetEnvironment(Environment{NativeWindow: handle})
-	commit()
-	if got, ok := main.Env().NativeWindow(); !ok || got != handle {
-		t.Fatalf("the root view reports %+v, %v; want %+v", got, ok, handle)
+	w.app.SetEnvironment(Environment{OS: OSWindows, NativeWindow: handle})
+	w.commit()
+	want, envOK := rootView.Env().NativeWindow()
+	if got, ok := main.NativeHandle(); !envOK || !ok || got != want || got != handle {
+		t.Fatalf("the main window reports %+v, %v; want %+v", got, ok, handle)
 	}
 	if !slices.Equal(seen, []NativeHandle{{}, handle}) {
 		t.Fatalf("an effect reading the handle saw %+v", seen)
 	}
 	if got, ok := second.Env().NativeWindow(); ok {
 		t.Errorf("a window opened beside the platform main reports its handle %+v", got)
+	}
+	main.Close()
+	w.commit()
+	if _, ok := main.NativeHandle(); ok {
+		t.Fatal("the main window still exposes its native identity after close")
 	}
 }
 

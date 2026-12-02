@@ -319,8 +319,23 @@ func (w *window) chromeChanged() {
 
 // windowCommand carries out an ItemWindow.
 func (w *window) windowCommand(c *driver.WindowCommand) {
+	if w.primary && w.opts.PlatformMain {
+		if w.opts.Hidden && c.Action != driver.WindowDestroy {
+			return
+		}
+		if c.Action == driver.WindowClose {
+			// Like the close button, this can be canceled, including before first show.
+			w.engine.Dispatch(driver.Event{Kind: driver.EventWindowClose})
+			return
+		}
+	}
 	w.showFirst.command(c.Action)
 	switch c.Action {
+	case driver.WindowRetireMain:
+		w.showFirst.cancel()
+		w.opts.Hidden, w.visible = true, false
+		showWindow.Call(w.hwnd, swHide)
+		w.updateEnvironment()
 	case driver.WindowDestroy:
 		if w.testID != 0 {
 			delete(w.opts.test.windows, w.testID)
