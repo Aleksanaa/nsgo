@@ -112,7 +112,7 @@ func TestViewWheelReportsAndAlternateScreenKeys(t *testing.T) {
 	app, term, conn, _ := mouseApp(t, nil)
 	id := app.Find("id:terminal-screen").ID
 	mouseMode(app, term, "\x1b[?1000h\x1b[?1006h", true)
-	app.Wheel("id:terminal-screen", core.Point{Y: 40}, core.Modifiers{})
+	app.Wheel("id:terminal-screen", core.Point{Y: -40}, core.Modifiers{})
 	// Wheel's point is the content's center; only the button/count matter here, while the mouse test checks exact cell conversion.
 	const marker = "\x00wheel-barrier\x00"
 	term.Send([]byte(marker))
@@ -122,10 +122,10 @@ func TestViewWheelReportsAndAlternateScreenKeys(t *testing.T) {
 		t.Fatalf("wheel reports = %q, want three down reports", got)
 	}
 	mouseMode(app, term, "\x1b[?1000l\x1b[?1049h\x1b[?1007h\x1b[?1h", true)
-	app.Wheel("id:terminal-screen", core.Point{Y: -40}, core.Modifiers{})
+	app.Wheel("id:terminal-screen", core.Point{Y: 40}, core.Modifiers{})
 	mouseInput(t, app, term, conn, strings.Repeat("\x1bOA", 3))
 	mouseMode(app, term, "\x1b[?1l", true)
-	app.Wheel("id:terminal-screen", core.Point{Y: 40}, core.Modifiers{})
+	app.Wheel("id:terminal-screen", core.Point{Y: -40}, core.Modifiers{})
 	mouseInput(t, app, term, conn, strings.Repeat("\x1b[B", 3))
 	mouseMode(app, term, "\x1b[?1007l", false)
 	mouseInput(t, app, term, conn, "")
@@ -212,7 +212,7 @@ func TestTerminalNativeMouseAndTouchpad(t *testing.T) {
 	var height core.Points
 	app.Post(func() { height = core.Points(ref.v.cellH) })
 	app.Settle()
-	app.TouchpadScroll("id:terminal-screen", core.Point{}, core.Point{Y: 2 * height})
+	app.TouchpadScroll("id:terminal-screen", core.Point{}, core.Point{Y: -2 * height})
 	const marker = "\x00native-wheel-barrier\x00"
 	term.Send([]byte(marker))
 	var got string
@@ -221,7 +221,7 @@ func TestTerminalNativeMouseAndTouchpad(t *testing.T) {
 		t.Fatalf("native touchpad reports = %q", got)
 	}
 	mouseMode(app, term, "\x1b[?1000l\x1b[?1049h\x1b[?1007h\x1b[?1h", true)
-	app.TouchpadScroll("id:terminal-screen", core.Point{}, core.Point{Y: -2 * height})
+	app.TouchpadScroll("id:terminal-screen", core.Point{}, core.Point{Y: 2 * height})
 	mouseInput(t, app, term, conn, strings.Repeat("\x1bOA", 2))
 	term.Feed([]byte("\x1b[HMouse buttons and precision wheel reached the session.\r\n"))
 	app.Settle()

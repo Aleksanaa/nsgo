@@ -233,8 +233,9 @@ func (v *view) wheel(e core.WheelEvent) {
 		}
 		xUnit, yUnit, mult = unit, unit, mouseMultiplier(v.p.MouseScrollMultiplier.Discrete, 3)
 	}
-	x := wheelSteps(&v.wheelX, float64(e.Delta.X)/max(xUnit, 1)*mult)
-	y := wheelSteps(&v.wheelY, float64(e.Delta.Y)/max(yUnit, 1)*mult)
+	// Delta moves the content, so a positive one scrolls up or left: the steps count the other way, down and right.
+	x := wheelSteps(&v.wheelX, -float64(e.Delta.X)/max(xUnit, 1)*mult)
+	y := wheelSteps(&v.wheelY, -float64(e.Delta.Y)/max(yUnit, 1)*mult)
 	t.term.SetSelection(nil)
 	if mode == wheelMouse {
 		for range abs(y) {
