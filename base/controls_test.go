@@ -95,8 +95,8 @@ func TestButtonTabsCollapsibleAndProgress(t *testing.T) {
 				OnPressDown: func(core.PressEvent) { log = append(log, "down") },
 				OnPressUp:   func(core.PressEvent) { log = append(log, "up") },
 				OnPress:     func(core.PressEvent) { open.Update(func(o bool) bool { return !o }) }},
-			base.Collapsible{Open: open.Get, TestID: "more",
-				Content: base.Input{TestID: "kept"}},
+			base.Collapsible{Open: open.Get, Children: []core.Node{base.CollapsiblePanel{TestID: "more",
+				Children: []core.Node{base.Input{TestID: "kept"}}}}},
 			base.Tabs{TestID: "tabs", Children: []core.Node{
 				base.Tab{Label: "One", Style: core.Style{Height: core.Pt(20)}, Selected: func() bool { return tab.Get() == 0 }, OnPress: func(core.PressEvent) { tab.Set(0) }},
 				base.Tab{Label: "Two", Style: core.Style{Height: core.Pt(20)}, Selected: func() bool { return tab.Get() == 1 }, OnPress: func(core.PressEvent) { tab.Set(1) }},
@@ -180,8 +180,8 @@ func TestCollapsibleRevealsMeasured(t *testing.T) {
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		open = core.NewSignal(cx, false)
 		return core.View{Style: core.Style{Width: core.Pt(200)}, Children: []core.Node{
-			base.Collapsible{Open: open.Get, Reveal: func() bool { return true }, TestID: "more",
-				Content: core.View{TestID: "tall", Style: core.Style{Height: core.Pt(600)}}},
+			base.Collapsible{Open: open.Get, Children: []core.Node{base.CollapsiblePanel{Reveal: true, TestID: "more",
+				Children: []core.Node{core.View{TestID: "tall", Style: core.Style{Height: core.Pt(600)}}}}}},
 		}}
 	})
 	if app.Exists("id:tall") {

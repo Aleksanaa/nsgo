@@ -53,7 +53,7 @@ func init() {
 		"CollapsibleTrigger": base.CollapsibleTrigger{},
 		"CollapsiblePanel":   base.CollapsiblePanel{},
 	}, options(Event("OnOpen", "href"))...)
-	Register("nsgo/base", map[string]core.Node{"Accordion": base.Accordion{}}, options(Event("OnChange", "value"), Event("OnChangeEvent", "value", "press"))...)
+	Register("nsgo/base", map[string]core.Node{"Accordion": base.Accordion{}}, options(Event("OnChange", "value", "press"))...)
 	Register("nsgo/base", map[string]core.Node{"Avatar": base.Avatar{}}, options(Event("OnStatusChange", "status"),
 		custom("SrcFunc", func(p *props, v reflect.Value) {
 			if p.has("src") {

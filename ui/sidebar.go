@@ -229,8 +229,8 @@ func (s Sidebar) Render(cx *core.Scope) core.Node {
 			return core.Group(nodes)
 		})
 		if sec.Title != "" && sec.Collapsible {
-			return base.Collapsible{Open: open, Reveal: func() bool { return true }, TestID: sec.TestID, Children: []core.Node{heading},
-				Content: core.View{Style: core.Style{Padding: core.Edges{Top: 2}, Gap: 2}, Children: []core.Node{items}}}
+			return base.Collapsible{Open: open, TestID: sec.TestID, Children: []core.Node{heading,
+				base.CollapsiblePanel{Reveal: true, Children: []core.Node{core.View{Style: core.Style{Padding: core.Edges{Top: 2}, Gap: 2}, Children: []core.Node{items}}}}}}
 		}
 		nodes := []core.Node{items}
 		if heading != nil {

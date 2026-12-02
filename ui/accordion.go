@@ -42,7 +42,7 @@ func (a Accordion) Render(cx *core.Scope) core.Node {
 	}
 	// The app says what opens: the accordion reports each change as one,
 	// so every item is free to stay open.
-	change := func(next []string) {
+	change := func(next []string, _ core.PressEvent) {
 		now := core.Untracked(cx, open)
 		for i := range a.Items {
 			id := strconv.Itoa(i)
@@ -51,7 +51,6 @@ func (a Accordion) Render(cx *core.Scope) core.Node {
 			}
 		}
 	}
-	reveal := func() bool { return true }
 	face := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(10, 12),
 		CornerRadius: RadiusControl, Disabled: Dimmed()}
 	var sections []core.Node
@@ -62,7 +61,7 @@ func (a Accordion) Render(cx *core.Scope) core.Node {
 				base.AccordionHeader{Children: []core.Node{base.AccordionTrigger{Label: item.Text, Style: face,
 					StyleFunc: func() core.Style { return core.Style{Color: colors.Text(), FocusVisible: FocusRing(cx, -4)} },
 					Children:  []core.Node{line(item.Text, TypeLabel.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)}), 0), turn}}}},
-				base.AccordionPanel{Label: item.Text, Reveal: reveal,
+				base.AccordionPanel{Label: item.Text, Reveal: true,
 					Children: []core.Node{core.View{Style: core.Style{Padding: core.Edges{Left: 12, Right: 12, Bottom: 12}, Gap: 8}, Children: []core.Node{item.Content}}}},
 			}}
 		if i > 0 {

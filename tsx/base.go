@@ -116,7 +116,6 @@ export interface DataTableSort { key: string; direction?: DataTableSortDirection
 	Register("nsgo/base", map[string]core.Node{
 		"Button":              base.Button{},
 		"Checkbox":            base.Checkbox{},
-		"Collapsible":         base.Collapsible{},
 		"DataTable":           datatable.DataTable{},
 		"MenuSeparator":       base.MenuSeparator{},
 		"Progress":            base.Progress{},
@@ -139,6 +138,7 @@ export interface DataTableSort { key: string; direction?: DataTableSortDirection
 		"Toast":               toast.Toast{},
 		"Tooltip":             base.Tooltip{},
 	}, slices.Concat(enumOptions, baseRenames, []Option{SandboxSafe()})...)
+	Register("nsgo/base", map[string]core.Node{"Collapsible": base.Collapsible{}}, slices.Concat(enumOptions, baseRenames, []Option{Event("OnOpenChange", "open", "press"), SandboxSafe()})...)
 	Register("nsgo/base", map[string]core.Node{"DockArea": dock.Area{}}, slices.Concat(enumOptions, baseRenames, dockOptions, []Option{SandboxSafe()})...)
 }
 

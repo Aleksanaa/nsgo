@@ -78,14 +78,14 @@ func TestAccordionArrowsMoveBetweenItsTriggers(t *testing.T) {
 	}
 }
 
-func TestAccordionNoCollapseAndChangeEvent(t *testing.T) {
+func TestAccordionNoCollapseAndItsPress(t *testing.T) {
 	var value *core.Signal[[]string]
 	var presses []core.PressEvent
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		value = core.NewSignalFunc(cx, []string{"a"}, slices.Equal[[]string])
 		return base.Accordion{Value: value.Get, NoCollapse: func() bool { return true },
-			OnChangeEvent: func(v []string, e core.PressEvent) { presses = append(presses, e); value.Set(v) },
-			Children:      []core.Node{accordionItem("a", nil, base.AccordionPanel{}), accordionItem("b", nil, base.AccordionPanel{})}}
+			OnChange: func(v []string, e core.PressEvent) { presses = append(presses, e); value.Set(v) },
+			Children: []core.Node{accordionItem("a", nil, base.AccordionPanel{}), accordionItem("b", nil, base.AccordionPanel{})}}
 	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	app.Press("id:a")
 	if len(presses) != 0 || !slices.Equal(value.GetUntracked(), []string{"a"}) {
@@ -139,8 +139,8 @@ func TestCollapsibleTriggerAndPanel(t *testing.T) {
 	var changes []bool
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return core.View{Children: []core.Node{
-			base.Collapsible{OnOpenChange: func(open bool, r base.Reason) {
-				if r == base.ReasonTriggerPress {
+			base.Collapsible{OnOpenChange: func(open bool, e core.PressEvent) {
+				if !e.Keyboard {
 					changes = append(changes, open)
 				}
 			}, Children: []core.Node{
@@ -166,5 +166,27 @@ func TestCollapsibleTriggerAndPanel(t *testing.T) {
 	app.Press("id:trigger")
 	if app.Exists("id:inside") || !slices.Equal(changes, []bool{true, false}) {
 		t.Fatalf("the trigger closed nothing: changes %v", changes)
+	}
+}
+
+// TestKeptPanelRevealsToItsContent opens a revealing panel whose content
+// stays in the tree while closed, measured already.
+func TestKeptPanelRevealsToItsContent(t *testing.T) {
+	var open *core.Signal[bool]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		open = core.NewSignal(cx, false)
+		return core.View{Style: core.Style{Width: core.Pt(200)}, Children: []core.Node{
+			base.Collapsible{Open: open.Get, Children: []core.Node{base.CollapsiblePanel{Reveal: true, KeepMounted: func() bool { return true }, TestID: "panel",
+				Children: []core.Node{core.View{TestID: "tall", Style: core.Style{Height: core.Pt(80)}}}}}},
+		}}
+	})
+	if got := app.FindMounted("id:panel").Frame.Size.Height; got != 0 || len(app.QueryMounted("id:tall")) != 1 {
+		t.Fatalf("closed, the panel is %v high: want 0 with its content kept", got)
+	}
+	open.Set(true)
+	app.Settle()
+	app.FastForward(time.Second)
+	if got := app.Find("id:panel").Frame.Size.Height; got != 80 {
+		t.Fatalf("opened to %v high, want the content's 80", got)
 	}
 }

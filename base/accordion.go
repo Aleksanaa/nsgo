@@ -51,17 +51,15 @@ type Accordion struct {
 	// and Right move between the triggers instead of Up and Down, trading
 	// places right to left.
 	Horizontal bool
-	// OnChange receives the open values as they would be.
-	OnChange func(value []string)
-	// OnChangeEvent receives them with the trigger's press, whose Keyboard
-	// says Return or Space made it. When set, it replaces OnChange.
-	OnChangeEvent func(value []string, press core.PressEvent)
-	Class         string
-	Style         core.Style
-	StyleFunc     func() core.Style
-	Children      []core.Node
-	Label         string
-	TestID        string
+	// OnChange receives the open values as they would be, with the
+	// trigger's press, whose Keyboard says Return or Space made it.
+	OnChange  func(value []string, press core.PressEvent)
+	Class     string
+	Style     core.Style
+	StyleFunc func() core.Style
+	Children  []core.Node
+	Label     string
+	TestID    string
 	// OnLayout and Tooltip are its view's, as a core.View's.
 	OnLayout func(core.Bounds)
 	Tooltip  core.Node
@@ -76,11 +74,8 @@ func (a Accordion) Render(cx *core.Scope) core.Node {
 	}
 	accordionKey.Provide(cx, &accordionContext{value: a.Value, multiple: a.Multiple, locked: a.Disabled, noCollapse: a.NoCollapse, roving: roving,
 		change: func(v []string, e core.PressEvent) {
-			switch {
-			case a.OnChangeEvent != nil:
-				a.OnChangeEvent(v, e)
-			case a.OnChange != nil:
-				a.OnChange(v)
+			if a.OnChange != nil {
+				a.OnChange(v, e)
 			}
 		}})
 	return a.apply(a.Ref, core.View{Class: a.Class, Style: a.Style, StyleFunc: a.StyleFunc, Role: core.RoleGroup, Label: a.Label, TestID: a.TestID, OnLayout: a.OnLayout, Tooltip: a.Tooltip,
@@ -206,10 +201,13 @@ type AccordionPanel struct {
 	// Ref is its root view's, as a core.View's.
 	Ref *core.Ref
 	Hooks
-	// Reveal opens and closes it as a Collapsible's Reveal does. The panel
-	// is in the layout while closed, zero high, so its padding and borders
-	// belong on a view of its content.
-	Reveal func() bool
+	// Reveal opens and closes it with a clipped height that springs: the
+	// panel is in the layout while closed, zero high, so a gap before it
+	// stays and what follows moves with it. Its content comes into the
+	// tree first and goes in a view of its own, so the spring takes longer
+	// the taller it is, and the panel's padding and borders belong on a
+	// view of the content. With reduced motion it comes and goes at once.
+	Reveal bool
 	// KeepMounted keeps the content in the tree while closed, out of
 	// sight, of the focus and of assistive technology: a video keeps its
 	// place. Without it the content leaves as the panel closes and comes
@@ -220,7 +218,7 @@ type AccordionPanel struct {
 	// transition ends, as Popover's do: a transition in its style plays
 	// its opening and closing, a height one with OnContentSize. Without
 	// an ending part, or while the user asks for less motion, it hides at
-	// once. Reveal goes without them.
+	// once. A revealed panel takes none.
 	StartingClass string
 	StartingStyle core.Style
 	EndingClass   string
