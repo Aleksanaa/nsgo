@@ -67,6 +67,23 @@ func RaiseThread() { setQOS(qosUserInteractive, 0) }
 // reflection, which costs several times the message itself; what runs for
 // every changed view of every frame sends with Msg.
 func Msg(id objc.ID, sel objc.SEL, args ...uintptr) uintptr {
+	switch len(args) {
+	case 0:
+		r, _, _ := purego.SyscallN(msgSend, uintptr(id), uintptr(sel))
+		return r
+	case 1:
+		r, _, _ := purego.SyscallN(msgSend, uintptr(id), uintptr(sel), args[0])
+		return r
+	case 2:
+		r, _, _ := purego.SyscallN(msgSend, uintptr(id), uintptr(sel), args[0], args[1])
+		return r
+	case 3:
+		r, _, _ := purego.SyscallN(msgSend, uintptr(id), uintptr(sel), args[0], args[1], args[2])
+		return r
+	case 4:
+		r, _, _ := purego.SyscallN(msgSend, uintptr(id), uintptr(sel), args[0], args[1], args[2], args[3])
+		return r
+	}
 	var all [8]uintptr
 	if len(args) > len(all)-2 {
 		panic("apple: too many arguments to Msg")

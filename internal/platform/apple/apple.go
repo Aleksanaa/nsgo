@@ -8,6 +8,7 @@
 package apple
 
 import (
+	"runtime"
 	"structs"
 	"unsafe"
 
@@ -54,15 +55,18 @@ type cfRange struct {
 const utf8Encoding = 0x08000100
 
 var (
-	cfRelease               func(uintptr)
-	cfRetain                func(uintptr) uintptr
-	cfStringCreateWithBytes func(alloc uintptr, bytes *byte, n int, encoding uint32, bom bool) uintptr
-	cfDictionaryCreate      func(alloc uintptr, keys, values *uintptr, n int, keyCB, valueCB uintptr) uintptr
-	cfNumberCreate          func(alloc uintptr, kind int, value unsafe.Pointer) uintptr
-	cgColorCreateSRGB       func(r, g, b, a float64) uintptr
-	keyCallBacks, valueCBs  uintptr
-	cfArrayCreate           func(alloc uintptr, values *uintptr, n int, cb uintptr) uintptr
-	arrayCallBacks          uintptr
+	cfRelease                  func(uintptr)
+	cfRetain                   func(uintptr) uintptr
+	symCFStringCreateWithBytes uintptr
+	zeroByte                   byte
+	selAutorelease             = sel("autorelease")
+	selUTF8String              = sel("UTF8String")
+	cfDictionaryCreate         func(alloc uintptr, keys, values *uintptr, n int, keyCB, valueCB uintptr) uintptr
+	cfNumberCreate             func(alloc uintptr, kind int, value unsafe.Pointer) uintptr
+	cgColorCreateSRGB          func(r, g, b, a float64) uintptr
+	keyCallBacks, valueCBs     uintptr
+	cfArrayCreate              func(alloc uintptr, values *uintptr, n int, cb uintptr) uintptr
+	arrayCallBacks             uintptr
 )
 
 func load(path string) uintptr {
@@ -117,7 +121,7 @@ func init() {
 	cg := load("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
 	registerSyscall(&cfRelease, cf, "CFRelease")
 	registerSyscall(&cfRetain, cf, "CFRetain")
-	purego.RegisterLibFunc(&cfStringCreateWithBytes, cf, "CFStringCreateWithBytes")
+	symCFStringCreateWithBytes = symbol(cf, "CFStringCreateWithBytes")
 	purego.RegisterLibFunc(&cfDictionaryCreate, cf, "CFDictionaryCreate")
 	purego.RegisterLibFunc(&cfNumberCreate, cf, "CFNumberCreate")
 	keyCallBacks = symbol(cf, "kCFTypeDictionaryKeyCallBacks")
@@ -183,18 +187,19 @@ func int32Number(v int32) uintptr     { return cfNumberCreate(0, 3, unsafe.Point
 // CFString returns a new CFString (an NSString) holding s. The caller
 // releases it.
 func CFString(s string) uintptr {
-	b := []byte(s)
-	if len(b) == 0 {
-		b = []byte{0}
-		return cfStringCreateWithBytes(0, &b[0], 0, utf8Encoding, false)
+	if len(s) == 0 {
+		r, _, _ := purego.SyscallN(symCFStringCreateWithBytes, 0, uintptr(unsafe.Pointer(&zeroByte)), 0, utf8Encoding, 0)
+		return r
 	}
-	return cfStringCreateWithBytes(0, &b[0], len(b), utf8Encoding, false)
+	r, _, _ := purego.SyscallN(symCFStringCreateWithBytes, 0, uintptr(unsafe.Pointer(unsafe.StringData(s))), uintptr(len(s)), utf8Encoding, 0)
+	runtime.KeepAlive(s)
+	return r
 }
 
 // NSString returns an autoreleased NSString holding s.
 func NSString(s string) objc.ID {
 	ref := CFString(s)
-	return objc.ID(ref).Send(objc.RegisterName("autorelease"))
+	return objc.ID(Msg(objc.ID(ref), selAutorelease))
 }
 
 // GoString returns the Go string of an NSString.
@@ -202,10 +207,11 @@ func GoString(ns objc.ID) string {
 	if ns == 0 {
 		return ""
 	}
-	p := objc.Send[*byte](ns, objc.RegisterName("UTF8String"))
-	if p == nil {
+	raw := Msg(ns, selUTF8String)
+	if raw == 0 {
 		return ""
 	}
+	p := *(**byte)(unsafe.Pointer(&raw))
 	n := 0
 	for *(*byte)(unsafe.Add(unsafe.Pointer(p), n)) != 0 {
 		n++
