@@ -27,18 +27,26 @@ func TestPaginationItems(t *testing.T) {
 		return out
 	}
 	for _, c := range []struct {
-		page, total, visible int
-		want                 []int
+		page, total, visible, boundaries int
+		want                             []int
 	}{
-		{1, 1, 5, nil},
-		{2, 4, 5, []int{1, 2, 3, 4}},
-		{5, 20, 7, []int{1, -2, 3, 4, 5, 6, 7, -8, 20}},
-		{1, 10000, 5, []int{1, 2, 3, -4, 10000}},
-		{10000, 10000, 5, []int{1, -2, 9998, 9999, 10000}},
-		{99, 20, 7, []int{1, -2, 17, 18, 19, 20}},
+		{1, 1, 5, 0, nil},
+		{2, 4, 5, 0, []int{1, 2, 3, 4}},
+		{5, 20, 7, 0, []int{1, -2, 3, 4, 5, 6, 7, -8, 20}},
+		{1, 10000, 5, 0, []int{1, 2, 3, -4, 10000}},
+		{10000, 10000, 5, 0, []int{1, -2, 9998, 9999, 10000}},
+		{99, 20, 7, 0, []int{1, -2, 17, 18, 19, 20}},
+		{10, 20, 9, 2, []int{1, 2, -3, 8, 9, 10, 11, 12, -13, 19, 20}},
+		{1, 20, 5, 2, []int{1, 2, 3, 4, -5, 19, 20}},
+		{20, 20, 5, 2, []int{1, 2, -3, 17, 18, 19, 20}},
 	} {
-		if got := pages(paginationItems(c.page, c.total, c.visible)); !reflect.DeepEqual(got, c.want) {
-			t.Errorf("page %d of %d shows %v, want %v", c.page, c.total, got, c.want)
+		if got := pages(paginationItems(c.page, c.total, c.visible, c.boundaries)); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("page %d of %d with %d at the ends shows %v, want %v", c.page, c.total, c.boundaries, got, c.want)
+		}
+	}
+	for _, i := range PaginationItems(3, 4, 5, 0) {
+		if i.Current != (i.Page == 3) {
+			t.Errorf("page %d is current %v", i.Page, i.Current)
 		}
 	}
 }

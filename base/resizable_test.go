@@ -215,3 +215,82 @@ func TestResizeHandleReportsItsState(t *testing.T) {
 		t.Errorf("states %v, want hovered then idle", states)
 	}
 }
+
+// TestResizablePanelsAsPartsInPercent lays out panels placed among the
+// group's children by their shares of the room a handle taking room
+// leaves, and reports shares after a drag.
+func TestResizablePanelsAsPartsInPercent(t *testing.T) {
+	var shares [][]float32
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return base.ResizablePanelGroup{TestID: "group", Style: core.Style{Width: core.Pt(608), Height: core.Pt(100)},
+			OnResizePercent: func(p []float32) { shares = append(shares, p) },
+			Children: []core.Node{
+				base.ResizablePanel{TestID: "a", SizePercent: func() float32 { return 25 }, MinPercent: 10},
+				base.ResizableHandle{TestID: "handle", TakesRoom: true, Thickness: 8, Label: "Resize"},
+				base.ResizablePanel{TestID: "b", SizePercent: func() float32 { return 75 }},
+			}}
+	}, nsgotest.Size(700, 400))
+	width := func(id string) core.Points { return app.Find("id:" + id).Frame.Size.Width }
+	if a, h, b := width("a"), width("handle"), width("b"); a != 150 || h != 8 || b != 450 {
+		t.Fatalf("panels %v and %v around a handle %v wide, want 150, 8 and 450", a, b, h)
+	}
+	if x := app.Find("id:b").Frame.Origin.X; x != 158 {
+		t.Errorf("the second panel starts at %v, want after the handle's room", x)
+	}
+	app.Pan("id:handle", core.Point{X: 60})
+	if a := width("a"); a != 210 {
+		t.Errorf("after a drag of 60 the first panel is %v", a)
+	}
+	if len(shares) != 1 || shares[0][0] != 35 || shares[0][1] != 65 {
+		t.Errorf("shares %v, want 35 and 65", shares)
+	}
+	if l := app.Find("id:handle").Props.Label; l != "Resize" {
+		t.Errorf("the handle is labelled %q", l)
+	}
+}
+
+// TestResizablePanelsCollapseAndSaveTheirLayout collapses a panel past
+// half its minimum, expands it again, and starts from the saved layout.
+func TestResizablePanelsCollapseAndSaveTheirLayout(t *testing.T) {
+	var collapses []bool
+	group := func(cx *core.Scope) core.Node {
+		return base.ResizablePanelGroup{TestID: "group", AutoSave: "split", Style: core.Style{Width: core.Pt(600), Height: core.Pt(100)},
+			Panels: []base.ResizablePanel{
+				{TestID: "side", Size: func() core.Points { return 200 }, MinSize: 120, Collapsible: true, CollapsedSize: 40,
+					OnCollapse: func(c bool) { collapses = append(collapses, c) }},
+				{TestID: "main"},
+			}}
+	}
+	app := nsgotest.Start(t, group, nsgotest.Size(700, 400))
+	width := func(id string) core.Points { return app.Find("id:" + id).Frame.Size.Width }
+	app.Pan("id:group-handle-0", core.Point{X: -50})
+	if w := width("side"); w != 150 {
+		t.Fatalf("short of its minimum's half the panel is %v, want 150", w)
+	}
+	app.Pan("id:group-handle-0", core.Point{X: -40})
+	if w, m := width("side"), width("main"); w != 120 || m != 480 {
+		t.Errorf("past its minimum, short of half, the panel is %v and the other %v", w, m)
+	}
+	app.Pan("id:group-handle-0", core.Point{X: -50})
+	if w, m := width("side"), width("main"); w != 40 || m != 560 {
+		t.Fatalf("past half its minimum the panel is %v and the other %v, want collapsed to 40", w, m)
+	}
+	if len(collapses) != 1 || !collapses[0] {
+		t.Errorf("collapses %v", collapses)
+	}
+	saved, ok := app.Storage().GetItem("nsgo.resizable.split")
+	if !ok || saved == "" {
+		t.Fatal("the layout is not saved")
+	}
+	again := nsgotest.Start(t, group, nsgotest.Size(700, 400), nsgotest.Storage(map[string]string{"nsgo.resizable.split": saved}))
+	if w := again.Find("id:side").Frame.Size.Width; w != 40 {
+		t.Errorf("restored at %v, want collapsed", w)
+	}
+	app.Pan("id:group-handle-0", core.Point{X: 50})
+	if w := width("side"); w != 120 {
+		t.Errorf("dragged back past half its minimum the panel is %v, want expanded to 120", w)
+	}
+	if len(collapses) != 2 || collapses[1] {
+		t.Errorf("collapses %v", collapses)
+	}
+}

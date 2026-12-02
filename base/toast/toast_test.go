@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/base/toast"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
@@ -283,5 +284,64 @@ func TestToastStack(t *testing.T) {
 	app.Drag("id:toast-2", core.Point{Y: 80})
 	if len(dismissed) != 1 {
 		t.Errorf("a drag across the swipe dismissed %v", dismissed)
+	}
+}
+
+func TestManagerPausesOneToast(t *testing.T) {
+	motion := toast.SonnerMotion()
+	start := time.Unix(0, 0)
+	var m toast.Manager[string, int]
+	m.Push("a", 1, 3*time.Second, start)
+	m.Push("b", 2, 3*time.Second, start)
+	m.Advance(start.Add(motion.Duration), false)
+	if !m.Pause("a", true) || m.Pause("c", true) {
+		t.Fatal("Pause does not report which toasts it has")
+	}
+	if a := m.Advance(start.Add(motion.Duration+4*time.Second), false); !slices.Equal(a.Ending, []string{"b"}) {
+		t.Fatalf("ending %v, want b alone while a is paused", a.Ending)
+	}
+	if e := m.Entries()[0]; e.ID != "a" || !m.Paused("a") || e.Status != toast.Present {
+		t.Errorf("a is %+v", e)
+	}
+	m.Pause("a", false)
+	if a := m.Advance(start.Add(motion.Duration+8*time.Second), false); !slices.Contains(a.Ending, "a") {
+		t.Errorf("ending %v, want a once it runs again", a.Ending)
+	}
+}
+
+func TestToastSwipesInSeveralDirectionsWithItsHooks(t *testing.T) {
+	var dismissed int
+	var announced bool
+	var x *core.AnimatedValue
+	ref := new(core.Ref)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		x = core.NewAnimatedValue(cx, 0)
+		return core.View{Style: core.Style{Width: core.Pt(300), Height: core.Pt(300)}, Children: []core.Node{
+			toast.Toast{TestID: "toast", Ref: ref, Label: "Saved", NoAnnounce: true,
+				SwipeDirections:  []toast.SwipeDirection{toast.SwipeLeft, toast.SwipeUp},
+				SwipeValues:      core.AnimatedXY{X: x},
+				Hooks:            base.Hooks{ClassFunc: func() string { return "data-swiping:opacity-50" }},
+				Style:            core.Style{Width: core.Pt(200), Height: core.Pt(60)},
+				OnDismissRequest: func() { dismissed++ }},
+		}}
+	})
+	if announced = len(app.Announced) > 0; announced {
+		t.Error("a toast with NoAnnounce announced itself")
+	}
+	if _, ok := ref.Bounds(); !ok {
+		t.Error("the toast's ref is not on its root")
+	}
+	f := app.Touch("id:toast", core.Point{X: 150, Y: 30})
+	f.Move(core.Point{X: 120, Y: 30})
+	f.Move(core.Point{X: 60, Y: 30})
+	if op := app.Find("id:toast").Style.Opacity; op != 0.5 {
+		t.Errorf("swiping, the toast's opacity is %v, want its swiping class's", op)
+	}
+	if v := app.AnimatedValue(x.AnimatedNodeID()); v != -90 {
+		t.Errorf("the app's swipe value is %v, want -90", v)
+	}
+	f.Lift()
+	if dismissed != 1 {
+		t.Errorf("a swipe left dismissed %d times", dismissed)
 	}
 }

@@ -239,7 +239,7 @@ core.TextSelection.Text core.TrayOptions.Title core.WindowOptions.Title
 
 base.Accordion.Label base.AccordionPanel.Label base.AccordionTrigger.Label base.AccordionTrigger.Hint
 base.CollapsibleTrigger.Label base.CollapsibleTrigger.Hint
-base.AlertDialog.Title base.AlertDialog.Description base.Avatar.Label base.AvatarGroup.Label
+base.AlertDialog.Title base.AlertDialog.Description base.AvatarGroup.Label
 base.Carousel.Label base.CarouselItem.Label base.CarouselNext.Label base.CarouselPagination.Label
 base.CarouselPaginationItem.Label base.CarouselPrevious.Label base.ColorArea.Label base.ColorChoice.Text
 base.ColorEyeDropper.Label base.ColorField.Label base.ColorField.Placeholder base.ColorMenuParts.Label
@@ -247,7 +247,7 @@ base.ColorSlider.Label base.ColorSwatch.Label base.Combobox.Label base.Combobox.
 base.Command.Label base.Command.Placeholder base.CommandEntry.Label base.CommandEntry.Description
 base.CommandItem.Label base.CommandItem.Description base.DatePicker.Label base.DatePreset.Label
 base.Link.Label base.Link.Hint base.List.Label
-base.Pagination.Label base.RadioGroup.Label base.ResizeHandle.Label
+base.Pagination.Label base.PaginationControl.Label base.ResizableHandle.Label base.RadioGroup.Label base.ResizeHandle.Label
 base.Scrollbar.Label base.ScrollbarLook.Label base.SelectEntry.Title base.SelectGroup.Title
 base.SelectItem.Title base.Submenu.Label base.SuggestItem.Label base.SuggestList.Label base.Switch.Hint
 base.Table.Label base.TimeField.Label base.TimeFieldSegmentEntry.Label base.Toggle.Label base.Toggle.Hint
@@ -275,7 +275,7 @@ base.AvatarGroup.OverflowLabel base.CalendarConfig.NextLabel base.CalendarConfig
 base.Combobox.ClearButtonLabel base.Command.SearchLabel base.CommandEntry.ShortcutLabel
 base.DatePicker.ClearButtonLabel base.DatePicker.TimeFieldLabel
 base.NumberInput.IncrementLabel base.NumberInput.DecrementLabel
-base.Pagination.NextLabel base.Pagination.PreviousLabel base.ResizablePanelGroup.HandleLabel
+base.Pagination.NextLabel base.Pagination.PreviousLabel base.Pagination.FirstLabel base.Pagination.LastLabel base.ResizablePanelGroup.HandleLabel
 base.Select.ClearButtonLabel base.SuggestItem.Detail
 ui.Carousel.PreviousLabel ui.Carousel.NextLabel ui.Combobox.Empty ui.Command.SearchLabel
 ui.Command.Empty ui.Command.LoadingText ui.DatePicker.TimeLabel ui.DockArea.HandleLabel ui.DockTabLabel.CloseLabel

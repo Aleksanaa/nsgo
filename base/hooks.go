@@ -1,8 +1,6 @@
 package base
 
 import (
-	"slices"
-
 	"github.com/nsgo-dev/nsgo/base/internal/parts"
 	"github.com/nsgo-dev/nsgo/core"
 )
@@ -29,33 +27,7 @@ type Hooks struct {
 // otherwise be v's already, as the component renders its root with the
 // app's ref when it has one.
 func (h Hooks) apply(ref *core.Ref, v core.View) core.View {
-	if v.Ref == nil {
-		v.Ref = ref
-	}
-	if h.ClassFunc != nil {
-		if own := v.ClassFunc; own != nil {
-			v.ClassFunc = func() string { return parts.JoinClasses(own(), h.ClassFunc()) }
-		} else {
-			v.ClassFunc = h.ClassFunc
-		}
-	}
-	if h.PartStates != nil {
-		if own := v.PartStates; own != nil {
-			v.PartStates = func() core.PartStates { return mergeStates(own(), h.PartStates()) }
-		} else {
-			v.PartStates = h.PartStates
-		}
-	}
-	v.OnFocus = chain(v.OnFocus, h.OnFocus)
-	v.OnBlur = chain(v.OnBlur, h.OnBlur)
-	if h.OnKeyDown != nil {
-		if own := v.OnKeyDown; own != nil {
-			v.OnKeyDown = func(e core.KeyEvent) bool { return h.OnKeyDown(e) || own(e) }
-		} else {
-			v.OnKeyDown = h.OnKeyDown
-		}
-	}
-	return v
+	return parts.Apply(parts.Hooks(h), ref, v)
 }
 
 // refOr is ref, or a new one when it is nil, for a component that needs
@@ -65,27 +37,4 @@ func refOr(ref *core.Ref) *core.Ref {
 		return new(core.Ref)
 	}
 	return ref
-}
-
-func chain(a, b func()) func() {
-	switch {
-	case a == nil:
-		return b
-	case b == nil:
-		return a
-	}
-	return func() { a(); b() }
-}
-
-func mergeStates(a, b core.PartStates) core.PartStates {
-	a.Checked = a.Checked || b.Checked
-	a.Indeterminate = a.Indeterminate || b.Indeterminate
-	a.Selected = a.Selected || b.Selected
-	a.Disabled = a.Disabled || b.Disabled
-	a.Invalid = a.Invalid || b.Invalid
-	a.Focused = a.Focused || b.Focused
-	if len(b.Data) > 0 {
-		a.Data = append(slices.Clip(a.Data), b.Data...)
-	}
-	return a
 }

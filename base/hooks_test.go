@@ -23,9 +23,28 @@ var hooked = []core.Node{
 	Checkbox{}, Collapsible{}, CollapsibleTrigger{}, CollapsiblePanel{}, ColorArea{}, ColorChannels{}, ColorEyeDropper{}, ColorPicker{}, ColorSlider{}, ColorSwatch{},
 	Combobox{Items: func() []SelectItem { return nil }}, Command{Items: func() []CommandItem { return nil }}, ContextMenu{}, DatePicker{}, EmojiPicker{}, HoverCard{}, Link{}, List{},
 	Menu{}, MenuItem{}, MenuSeparator{}, NumberInput{}, OtpInput{}, Pagination{Page: func() int { return 1 }, TotalPages: func() int { return 3 }}, Popover{}, Progress{},
+	AvatarFallback{}, PaginationControl{Page: 2}, ProgressTrack{}, ProgressIndicator{}, ScrollbarThumb{}, ResizablePanel{}, ResizableHandle{},
 	Radio{}, RadioGroup{}, ResizablePanelGroup{}, ResizeHandle{}, Scrollbar{}, Select{Items: func() []SelectItem { return nil }}, Slider{}, Submenu{}, Switch{},
 	Table{}, TableHeader{}, TableBody{}, TableFooter{}, TableRow{}, TableHead{}, TableCell{}, TableCaption{},
 	Tab{}, Tabs{}, TimeField{}, Toggle{}, ToggleGroup{}, Toolbar{}, ToolbarGroup{}, ToolbarSeparator{}, Tooltip{}, Tree{Items: func() []TreeItem { return nil }},
+}
+
+// partOf puts each part checked in hooked inside the component it is a
+// part of.
+var partOf = map[string]func(core.Node) core.Node{
+	"AvatarFallback": func(n core.Node) core.Node { return Avatar{Parts: true, Children: []core.Node{n}} },
+	"PaginationControl": func(n core.Node) core.Node {
+		return Pagination{Parts: true, Page: func() int { return 1 }, TotalPages: func() int { return 3 }, Children: []core.Node{n}}
+	},
+	"ProgressTrack":     func(n core.Node) core.Node { return Progress{Parts: true, Children: []core.Node{n}} },
+	"ProgressIndicator": func(n core.Node) core.Node { return Progress{Parts: true, Children: []core.Node{n}} },
+	"ScrollbarThumb":    func(n core.Node) core.Node { return Scrollbar{Parts: true, Children: []core.Node{n}} },
+	"ResizablePanel": func(n core.Node) core.Node {
+		return ResizablePanelGroup{Style: core.Style{Width: core.Pt(400), Height: core.Pt(40)}, Children: []core.Node{n}}
+	},
+	"ResizableHandle": func(n core.Node) core.Node {
+		return ResizablePanelGroup{Style: core.Style{Width: core.Pt(400), Height: core.Pt(40)}, Children: []core.Node{ResizablePanel{}, n, ResizablePanel{}}}
+	},
 }
 
 // TestComponentsTakeHooks checks that each component's root view, the
@@ -57,6 +76,9 @@ func TestComponentsTakeHooks(t *testing.T) {
 				f.Set(reflect.ValueOf(core.Style{Width: core.Pt(40), Height: core.Pt(20)}))
 			}
 			node := v.Interface().(core.Node)
+			if wrap := partOf[name]; wrap != nil {
+				node = wrap(node)
+			}
 			app := nsgotest.Start(t, func(*core.Scope) core.Node {
 				return core.View{Children: []core.Node{node,
 					core.View{TestID: "after", Focusable: func() bool { return true }, Style: core.Style{Width: core.Pt(10), Height: core.Pt(10)}}}}
@@ -92,7 +114,7 @@ func TestComponentsTakeHooks(t *testing.T) {
 	}
 	// Those whose root is a keyboard stop heard their focus, key and blur.
 	for _, name := range []string{"AccordionTrigger", "Button", "Carousel", "Checkbox", "CollapsibleTrigger", "DatePicker", "Link", "Menu", "MenuItem",
-		"Popover", "Radio", "Select", "Submenu", "Switch", "Tab", "Toggle", "Tree"} {
+		"PaginationControl", "Popover", "Radio", "Select", "Submenu", "Switch", "Tab", "Toggle", "Tree"} {
 		if !stops[name] {
 			t.Errorf("%s's root took no focus", name)
 		}
@@ -115,7 +137,7 @@ func TestComponentsEmbedHooks(t *testing.T) {
 	// Components without a root view of their own: popups, which put
 	// their parts in layers, and fields and menus the app draws.
 	rootless := map[string]bool{"Dialog": true, "Sheet": true, "SuggestList": true, "ColorField": true,
-		"ColorNotationMenu": true, "ColorCopyMenu": true, "CarouselContent": true}
+		"ColorNotationMenu": true, "ColorCopyMenu": true, "CarouselContent": true, "AvatarImage": true}
 	for _, f := range pkgs["base"].Files {
 		for _, d := range f.Decls {
 			fn, ok := d.(*ast.FuncDecl)

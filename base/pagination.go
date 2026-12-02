@@ -7,7 +7,8 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-// minVisiblePages is the fewest pages a Pagination shows.
+// minVisiblePages is the fewest pages a Pagination shows with one page
+// at each end.
 const minVisiblePages = 5
 
 // PaginationItemKind is what a Pagination's item is.
@@ -18,34 +19,58 @@ const (
 	PaginationPrevious
 	PaginationEllipsis
 	PaginationNext
+	// PaginationFirst and PaginationLast go to the first and the last
+	// page.
+	PaginationFirst
+	PaginationLast
 )
 
 // PaginationItem is an item as RenderItem draws it.
 type PaginationItem struct {
 	Kind PaginationItemKind
-	// Page is a page's number; for Previous and Next the page they go to,
-	// the current one at the ends; for an ellipsis the first it leaves out.
+	// Page is a page's number; for Previous, Next, First and Last the page
+	// they go to, the current one at the ends; for an ellipsis the first
+	// it leaves out.
 	Page int
 	// Start and End are an ellipsis' pages, End past the last.
 	Start, End int
 	// Current is the current page.
 	Current bool
 	// Disabled takes no press: everything of a disabled pagination,
-	// Previous on the first page and Next on the last.
+	// Previous and First on the first page, Next and Last on the last.
 	Disabled bool
 }
 
-// paginationItems are what shows on page of total pages, showing at most
-// visible pages, the first and the last around the current one and its
-// neighbours, with an ellipsis for each run left out: gpui-base's
-// calculate_items.
-func paginationItems(page, total, visible int) []PaginationItem {
+// PaginationItems are the pages and ellipses a Pagination shows on page
+// of total pages, showing at most visible pages (at least 5, and two more
+// than the boundaries), boundaries pages at each end (1 when 0) and the
+// current one and its neighbours between, with an ellipsis for each run
+// left out: gpui-base's calculate_items. The current page is Current; an
+// app that places PaginationControls lays them out from these.
+func PaginationItems(page, total, visible, boundaries int) []PaginationItem {
+	items := paginationItems(page, total, visible, boundaries)
+	current := min(max(page, 1), max(total, 1))
+	for i := range items {
+		items[i].Current = items[i].Kind == PaginationPage && items[i].Page == current
+	}
+	return items
+}
+
+// paginationShown is how many pages a Pagination shows at most, for
+// visible and boundaries as PaginationItems takes them, and its
+// boundaries.
+func paginationShown(visible, boundaries int) (int, int) {
+	boundaries = max(boundaries, 1)
+	return max(visible, minVisiblePages, 2*boundaries+3), boundaries
+}
+
+func paginationItems(page, total, visible, boundaries int) []PaginationItem {
 	total = max(total, 1)
 	current := min(max(page, 1), total)
 	if total <= 1 {
 		return nil
 	}
-	visible = max(visible, minVisiblePages)
+	visible, b := paginationShown(visible, boundaries)
 	pageItem := func(p int) PaginationItem { return PaginationItem{Kind: PaginationPage, Page: p} }
 	var items []PaginationItem
 	if total <= visible {
@@ -54,41 +79,48 @@ func paginationItems(page, total, visible int) []PaginationItem {
 		}
 		return items
 	}
-	side := (visible - 3) / 2
+	side := (visible - 2*b - 1) / 2
 	start, end := current-side, current+side
 	switch {
-	case current <= side+1:
-		start = 2
-	case current > total-side-1:
-		start = total - side - 1
+	case current <= side+b:
+		start = b + 1
+	case current > total-side-b:
+		start = total - side - b
 	}
 	switch {
-	case current >= total-side:
-		end = total - 1
-	case current <= side+1:
-		end = side + 2
+	case current >= total-side-b+1:
+		end = total - b
+	case current <= side+b:
+		end = side + b + 1
 	}
-	items = append(items, pageItem(1))
-	if start > 2 {
-		items = append(items, PaginationItem{Kind: PaginationEllipsis, Page: 2, Start: 2, End: start})
+	for p := 1; p <= b; p++ {
+		items = append(items, pageItem(p))
+	}
+	if start > b+1 {
+		items = append(items, PaginationItem{Kind: PaginationEllipsis, Page: b + 1, Start: b + 1, End: start})
 	}
 	for p := start; p <= end; p++ {
 		items = append(items, pageItem(p))
 	}
-	if end < total-1 {
-		items = append(items, PaginationItem{Kind: PaginationEllipsis, Page: end + 1, Start: end + 1, End: total})
+	if end < total-b {
+		items = append(items, PaginationItem{Kind: PaginationEllipsis, Page: end + 1, Start: end + 1, End: total - b + 1})
 	}
-	return append(items, pageItem(total))
+	for p := total - b + 1; p <= total; p++ {
+		items = append(items, pageItem(p))
+	}
+	return items
 }
 
 // Pagination is the pages of a set to move among, a navigation landmark:
 // a row of Previous, the pages around the current one, ellipses for the
-// runs left out, its children and Next; Compact keeps Previous, the
-// children and Next. Page is the app's: a press reports the page it goes
-// to with OnChange. It looks like nothing: the app styles the items
-// (ItemClass, its selected: on the current page) or draws them
-// (RenderItem). The row is made once, a place for each item it can hold,
-// so a page change changes what the places show and makes no view.
+// runs left out, its children and Next, with First before and Last after
+// them with FirstLast; Compact keeps the steps and the children. Page is
+// the app's: a press reports the page it goes to with OnChange. It looks
+// like nothing: the app styles the items (ItemClass, its selected: on the
+// current page) or draws them (RenderItem). The row is made once, a place
+// for each item it can hold, so a page change changes what the places show
+// and makes no view. With Parts the app lays the items out itself, as
+// PaginationControls among its children, from PaginationItems.
 type Pagination struct {
 	// Ref is its root view's, as a core.View's.
 	Ref *core.Ref
@@ -96,15 +128,25 @@ type Pagination struct {
 	Page       func() int
 	TotalPages func() int
 	// VisiblePages is the most pages shown at once, at least 5, the
-	// default.
+	// default, and two more than twice Boundaries.
 	VisiblePages int
-	Compact      func() bool
-	Disabled     func() bool
-	// PreviousLabel and NextLabel are what assistive technology says for
-	// Previous and Next, and their content without RenderItem, else ‹ and ›.
+	// Boundaries is how many pages it keeps at each end, 1 when 0.
+	Boundaries int
+	// FirstLast adds First and Last, to the first and the last page.
+	FirstLast bool
+	Compact   func() bool
+	Disabled  func() bool
+	// PreviousLabel, NextLabel, FirstLabel and LastLabel are what
+	// assistive technology says for those items, and their content
+	// without RenderItem, else ‹, ›, « and ».
 	PreviousLabel string
 	NextLabel     string
+	FirstLabel    string
+	LastLabel     string
 	OnChange      func(page int)
+	// Parts leaves the row out: the app places PaginationControls among
+	// Children.
+	Parts bool
 	// RenderItem draws each item's content from its state.
 	RenderItem func(item PaginationItem) core.Node
 	ItemClass  string
@@ -122,13 +164,36 @@ type Pagination struct {
 	Tooltip  core.Node
 }
 
+// paginationCtl is what a Pagination's controls find of it.
+type paginationCtl struct {
+	current, total *core.Memo[int]
+	disabled       func() bool
+	request        func(page int)
+}
+
+var paginationKey = core.NewKey[*paginationCtl]("base.pagination", nil)
+
+// target is the page an item of kind goes to: a step's, the current
+// page's at its end.
+func (c *paginationCtl) target(kind PaginationItemKind, page int) int {
+	current, total := c.current.Get(), c.total.Get()
+	switch kind {
+	case PaginationPrevious:
+		return max(current-1, 1)
+	case PaginationNext:
+		return min(current+1, total)
+	case PaginationFirst:
+		return 1
+	case PaginationLast:
+		return total
+	}
+	return page
+}
+
 // Render implements core.Node.
 func (p Pagination) Render(cx *core.Scope) core.Node {
 	total := core.NewMemo(cx, func() int { return max(p.TotalPages(), 1) })
 	current := core.NewMemo(cx, func() int { return min(max(p.Page(), 1), total.Get()) })
-	items := core.NewMemoFunc(cx, func() []PaginationItem {
-		return paginationItems(current.Get(), total.Get(), p.VisiblePages)
-	}, slices.Equal[[]PaginationItem])
 	request := func(page int) {
 		if is(p.Disabled) || page == current.GetUntracked() || page < 1 || page > total.GetUntracked() {
 			return
@@ -137,13 +202,29 @@ func (p Pagination) Render(cx *core.Scope) core.Node {
 			p.OnChange(page)
 		}
 	}
+	paginationKey.Provide(cx, &paginationCtl{current: current, total: total, disabled: p.Disabled, request: request})
 	style := core.Style{Direction: core.Row}.Merge(p.Style)
-	children := []core.Node{p.step(cx, true, current, total, request)}
-	for at := range max(p.VisiblePages, minVisiblePages) + 2 {
-		children = append(children, p.place(cx, at, items, current, request)...)
+	children := p.Children
+	if !p.Parts {
+		items := core.NewMemoFunc(cx, func() []PaginationItem {
+			return paginationItems(current.Get(), total.Get(), p.VisiblePages, p.Boundaries)
+		}, slices.Equal[[]PaginationItem])
+		var row []core.Node
+		if p.FirstLast {
+			row = append(row, p.step(PaginationFirst, p.FirstLabel, "«"))
+		}
+		row = append(row, p.step(PaginationPrevious, p.PreviousLabel, "‹"))
+		visible, _ := paginationShown(p.VisiblePages, p.Boundaries)
+		for at := range visible + 2 {
+			row = append(row, p.place(cx, at, items, current, request)...)
+		}
+		row = append(row, p.Children...)
+		row = append(row, p.step(PaginationNext, p.NextLabel, "›"))
+		if p.FirstLast {
+			row = append(row, p.step(PaginationLast, p.LastLabel, "»"))
+		}
+		children = row
 	}
-	children = append(children, p.Children...)
-	children = append(children, p.step(cx, false, current, total, request))
 	return p.apply(p.Ref, core.View{Class: p.Class, Style: style, StyleFunc: p.StyleFunc, Role: core.RoleNavigation, Label: p.Label, TestID: p.TestID, OnLayout: p.OnLayout, Tooltip: p.Tooltip,
 		Children: children})
 }
@@ -162,39 +243,77 @@ func (p Pagination) content(shown func() bool, state func() PaginationItem, def 
 	})
 }
 
-// step is Previous or Next.
-func (p Pagination) step(cx *core.Scope, previous bool, current, total *core.Memo[int], request func(int)) core.Node {
-	atEnd := func() bool {
-		if previous {
-			return current.Get() <= 1
-		}
-		return current.Get() >= total.Get()
-	}
-	target := func() int {
-		switch {
-		case atEnd():
-			return current.Get()
-		case previous:
-			return current.Get() - 1
-		}
-		return current.Get() + 1
-	}
-	disabled := func() bool { return is(p.Disabled) || atEnd() }
-	kind, label, mark := PaginationNext, p.NextLabel, "›"
-	if previous {
-		kind, label, mark = PaginationPrevious, p.PreviousLabel, "‹"
-	}
+// step is First, Previous, Next or Last of the row.
+func (p Pagination) step(kind PaginationItemKind, label, mark string) core.Node {
 	if label != "" {
 		mark = label
 	}
-	state := func() PaginationItem { return PaginationItem{Kind: kind, Page: target(), Disabled: disabled()} }
-	return core.View{Role: core.RoleButton, Label: label, Disabled: disabled, Class: p.ItemClass, Style: p.ItemStyle, StyleFunc: p.ItemStyleFunc,
+	return PaginationControl{Kind: kind, Label: label, Class: p.ItemClass, Style: p.ItemStyle, StyleFunc: p.ItemStyleFunc,
+		render: func(state func() PaginationItem) core.Node {
+			return p.content(nil, state, func() string { return mark })
+		}}
+}
+
+// PaginationControl is an item of the Pagination around it, which the app
+// places with Parts: Previous, Next, First and Last go to their page and
+// are disabled at the end they go to; a page goes to Page, selected while
+// it is the current one; an ellipsis stands for pages left out, hidden
+// from assistive technology. Its children are its content.
+type PaginationControl struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
+	Kind PaginationItemKind
+	// Page is a page's number, for PaginationPage.
+	Page      int
+	Class     string
+	Style     core.Style
+	StyleFunc func() core.Style
+	Children  []core.Node
+	// Label is what assistive technology says for it.
+	Label  string
+	TestID string
+	// render draws a step of Pagination's own row.
+	render func(state func() PaginationItem) core.Node
+}
+
+// Render implements core.Node.
+func (a PaginationControl) Render(cx *core.Scope) core.Node {
+	c := paginationKey.Use(cx)
+	if c == nil {
+		return nil
+	}
+	if a.Kind == PaginationEllipsis {
+		return a.apply(a.Ref, core.View{Class: a.Class, Style: a.Style, StyleFunc: a.StyleFunc, TestID: a.TestID,
+			AccessibilityElementsHidden: func() bool { return true }, Children: a.Children})
+	}
+	target := func() int { return c.target(a.Kind, a.Page) }
+	isCurrent := func() bool { return a.Kind == PaginationPage && a.Page == c.current.Get() }
+	disabled := func() bool {
+		if is(c.disabled) {
+			return true
+		}
+		switch a.Kind {
+		case PaginationPrevious, PaginationFirst:
+			return c.current.Get() <= 1
+		case PaginationNext, PaginationLast:
+			return c.current.Get() >= c.total.Get()
+		}
+		return a.Page < 1 || a.Page > c.total.Get()
+	}
+	children := a.Children
+	if a.render != nil {
+		children = []core.Node{a.render(func() PaginationItem {
+			return PaginationItem{Kind: a.Kind, Page: target(), Current: isCurrent(), Disabled: disabled()}
+		})}
+	}
+	return a.apply(a.Ref, core.View{Role: core.RoleButton, Label: a.Label, Disabled: disabled, Selected: isCurrent, Class: a.Class, Style: a.Style, StyleFunc: a.StyleFunc, TestID: a.TestID,
 		OnPress: func(core.PressEvent) {
 			if !core.Untracked(cx, disabled) {
-				request(core.Untracked(cx, target))
+				c.request(core.Untracked(cx, target))
 			}
 		},
-		Children: []core.Node{p.content(nil, state, func() string { return mark })}}
+		Children: children})
 }
 
 // place is place at of the row: a page view and, past the first, which
