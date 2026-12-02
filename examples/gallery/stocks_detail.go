@@ -207,7 +207,7 @@ func rangesBlock(cx *core.Scope, m *market, s *stock) core.Node {
 }
 
 // marketControl runs the market: a pill of the button that pauses and
-// resumes it and the menu of its refresh rates.
+// resumes it.
 func marketControl(cx *core.Scope, m *market) core.Node {
 	tr := locales.For(cx)
 	colors := ui.ColorsOf(cx)
@@ -228,25 +228,11 @@ func marketControl(cx *core.Scope, m *market) core.Node {
 			StyleFunc: func() core.Style { return core.Style{Active: &core.Style{Background: colors.Pressed()}} },
 			Children:  []core.Node{ui.Icon(name, 13, tint)}}
 	})
-	var rates []core.Node
-	for _, d := range tickRates {
-		rates = append(rates, ui.MenuItem{Text: rateLabel(d), Checked: func() bool { return m.rate.Get() == d },
-			OnSelect: func() { m.setRate(d) }, TestID: "rate-" + rateLabel(d)})
-	}
-	rate := ui.Menu{Align: core.AlignEnd, Label: tr.StocksRefreshRate(), TestID: "refresh-rate",
-		Trigger: ui.Button{Variant: ui.ButtonGhost, Size: ui.SizeSmall},
-		Face: ui.HStack{Gap: 3, Children: []core.Node{
-			ui.Tabular(ui.Textf(func() string { return rateLabel(m.rate.Get()) }, 12, ui.Medium, colors.Text)),
-			ui.Icon(lucide.ChevronDown, 12, colors.Faint),
-		}},
-		Children: append([]core.Node{ui.MenuLabel{Text: tr.StocksRefreshRate()}}, rates...)}
 	return core.View{StyleFunc: func() core.Style {
 		return fin.Pill().Over(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(32), Padding: core.Symmetric(0, 1),
 			CornerRadius: 16, BorderWidth: 1})
 	}, Children: []core.Node{
 		toggle,
-		core.View{Style: core.Style{Width: core.Pt(1), Height: core.Pt(16)}, StyleFunc: ui.Filled(colors.Line)},
-		core.View{Style: core.Style{Padding: core.Edges{Left: 1, Right: 1}}, Children: []core.Node{rate}},
 	}}
 }
 

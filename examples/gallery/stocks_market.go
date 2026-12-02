@@ -13,24 +13,12 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
-// A simulated market: fictional companies whose prices walk every tick,
-// at the refresh rate chosen, once a second by default. A tick is one
-// market second, so the clock runs in real time at 1 s and 20× at 50 ms,
-// where a one-minute candle closes every three seconds.
+// A simulated market: fictional companies whose prices walk every tick.
+// A tick is one market second, so the clock runs at twice real time,
+// where a one-minute candle closes every 30 seconds.
 
-// tickRates are the refresh rates to choose from, the slowest first: the
-// default, then down to 8 ms, faster than most screens draw, to put the
-// engine under load.
-var tickRates = []time.Duration{time.Second, 500 * time.Millisecond, 250 * time.Millisecond, 100 * time.Millisecond,
-	50 * time.Millisecond, 16 * time.Millisecond, 8 * time.Millisecond}
-
-// rateLabel is a refresh rate as "1 s" or "50 ms".
-func rateLabel(d time.Duration) string {
-	if d >= time.Second {
-		return fmt.Sprintf("%g s", d.Seconds())
-	}
-	return fmt.Sprintf("%d ms", d.Milliseconds())
-}
+// tickRate is the time between ticks.
+const tickRate = 500 * time.Millisecond
 
 const (
 	// marketOpen and marketClose are 09:30 and 16:00, marketStart the
@@ -240,8 +228,6 @@ type market struct {
 	// summaries.
 	clock, ticks, pulse *core.Signal[int]
 	running             *core.Signal[bool]
-	// rate is the time between ticks.
-	rate *core.Signal[time.Duration]
 	// composite is the composite now, index one value per minute of
 	// today, changed in place.
 	composite *core.Signal[float64]
@@ -277,7 +263,6 @@ func newMarket(cx *core.Scope) *market {
 	}
 	m.clock, m.ticks, m.pulse = core.NewSignal(cx, marketStart), core.NewSignal(cx, 0), core.NewSignal(cx, 0)
 	m.running = core.NewSignal(cx, false)
-	m.rate = core.NewSignal(cx, tickRates[0])
 	m.book = core.NewSignalFunc(cx, orderBook{}, func(a, b orderBook) bool { return false })
 	m.trades = core.NewSignalFunc(cx, []trade(nil), func(a, b []trade) bool { return false })
 	m.flow = core.NewSignalFunc(cx, flow{}, func(a, b flow) bool { return false })
@@ -396,9 +381,9 @@ func (m *market) step() {
 	began := time.Now()
 	n := m.ticks.GetUntracked() + 1
 	now := m.clock.GetUntracked() + 1
-	// perSecond ticks make a real second at the rate; second is whether
-	// this one ends it.
-	perSecond := max(1, int(time.Second/m.rate.GetUntracked()))
+	// perSecond ticks make a real second; second is whether this one
+	// ends it.
+	perSecond := int(time.Second / tickRate)
 	m.second++
 	second := m.second >= perSecond
 	var tape []trade
@@ -547,17 +532,8 @@ func (m *market) start() {
 	if m.stop != nil {
 		return
 	}
-	m.stop = every(m.cx, m.rate.GetUntracked(), m.step)
+	m.stop = every(m.cx, tickRate, m.step)
 	m.running.Set(true)
-}
-
-// setRate ticks every d from now on.
-func (m *market) setRate(d time.Duration) {
-	m.rate.Set(d)
-	if m.stop != nil {
-		m.stop()
-		m.stop = every(m.cx, d, m.step)
-	}
 }
 
 func (m *market) halt() {

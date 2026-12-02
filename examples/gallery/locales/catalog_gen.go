@@ -1821,7 +1821,6 @@ const (
 	textStocksPriceRanges
 	textStocksResumeTheMarket
 	textStocksPauseTheMarket
-	textStocksRefreshRate
 	textStocksOrderTicket
 	textStocksPrice2
 	textStocksAvg
@@ -4157,7 +4156,6 @@ var keyOfText = [numTexts]string{
 	"stocksPriceRanges",
 	"stocksResumeTheMarket",
 	"stocksPauseTheMarket",
-	"stocksRefreshRate",
 	"stocksOrderTicket",
 	"stocksPrice2",
 	"stocksAvg",
@@ -6491,7 +6489,6 @@ var textsEn = i18n.NewTexts(""+
 	"Price ranges"+
 	"Resume the market"+
 	"Pause the market"+
-	"Refresh rate"+
 	"Order ticket"+
 	"Price"+
 	"Avg"+
@@ -8822,7 +8819,6 @@ var textsEn = i18n.NewTexts(""+
 		12,
 		17,
 		16,
-		12,
 		12,
 		5,
 		3,
@@ -11156,7 +11152,6 @@ var textsZhHans = i18n.NewTexts(""+
 	"价格区间"+
 	"恢复行情"+
 	"暂停行情"+
-	"刷新频率"+
 	"下单"+
 	"价格"+
 	"均价"+
@@ -13484,7 +13479,6 @@ var textsZhHans = i18n.NewTexts(""+
 		7,
 		6,
 		21,
-		12,
 		12,
 		12,
 		12,
@@ -26676,13 +26670,6 @@ func StocksPauseTheMarket(cx *core.Scope) string { return For(cx).StocksPauseThe
 
 // StocksPauseTheMarket is the package's StocksPauseTheMarket in the language of msgs.
 func (msgs Messages) StocksPauseTheMarket() string { return msgs.text(textStocksPauseTheMarket) }
-
-// StocksRefreshRate says "Refresh rate"
-// in the language the app shows under cx.
-func StocksRefreshRate(cx *core.Scope) string { return For(cx).StocksRefreshRate() }
-
-// StocksRefreshRate is the package's StocksRefreshRate in the language of msgs.
-func (msgs Messages) StocksRefreshRate() string { return msgs.text(textStocksRefreshRate) }
 
 // StocksOrderTicket says "Order ticket"
 // in the language the app shows under cx.

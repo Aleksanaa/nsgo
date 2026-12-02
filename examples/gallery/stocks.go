@@ -381,7 +381,7 @@ func stocksDemo(cx *core.Scope) core.Node {
 			}},
 			core.Text{ContentFunc: func() string {
 				st := m.stats.Get()
-				return tr.StocksSimulatedFooter(rateLabel(m.rate.Get()), fmt.Sprintf("%.2f", st[0]), fmt.Sprintf("%.0f", st[1]))
+				return tr.StocksSimulatedFooter(fmt.Sprintf("%d ms", tickRate.Milliseconds()), fmt.Sprintf("%.2f", st[0]), fmt.Sprintf("%.0f", st[1]))
 			}, Style: core.Style{Padding: core.Edges{Top: 16, Right: 16, Bottom: 40, Left: 16}, FontSize: 12, LineHeight: 17, FontVariant: core.FontTabularNums}, StyleFunc: ui.Colored(colors.Faint)},
 		}},
 	}}
