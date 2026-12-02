@@ -148,28 +148,6 @@
       html[data-theme='dark'] .platforms input:checked + span {
         background: #262a32;
       }
-      .groups {
-        flex: none;
-        border: 1px solid var(--border);
-        margin-right: 8px;
-        padding: 4px 8px;
-        border-radius: 8px;
-        background: var(--surface);
-        color: var(--text);
-        font: inherit;
-        font-size: 13px;
-        font-weight: 500;
-        box-shadow: var(--shadow-sm);
-      }
-      @media (max-width: 600px) {
-        .groups {
-          max-width: 40vw;
-        }
-      }
-      .groups:focus-visible {
-        outline: 2px solid var(--blue);
-        outline-offset: 2px;
-      }
       .platforms input:focus-visible + span {
         outline: 2px solid var(--blue);
         outline-offset: -2px;
@@ -551,7 +529,6 @@
         <label><input type="radio" name="platform" value="android" /><span>Android</span></label>
         <label><input type="radio" name="platform" value="web" /><span>Web</span></label>
       </fieldset>
-      <select class="groups" id="groups" aria-label="Demo group" hidden></select>
       <button class="theme" id="theme" type="button" aria-label="Dark appearance" aria-pressed="false">
         <svg class="theme__moon" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M13.5 10.1A5.8 5.8 0 0 1 5.9 2.5a.5.5 0 0 0-.7-.6 6.8 6.8 0 1 0 8.9 8.9.5.5 0 0 0-.6-.7Z" /></svg>
         <svg class="theme__sun" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3.2" fill="currentColor" /><path stroke="currentColor" stroke-width="1.4" stroke-linecap="round" d="M8 1v1.6M8 13.4V15M1 8h1.6M13.4 8H15M3 3l1.1 1.1M11.9 11.9 13 13M3 13l1.1-1.1M11.9 4.1 13 3" /></svg>
@@ -652,8 +629,6 @@
         var retry = document.getElementById('retry');
         var themeButton = document.getElementById('theme');
         var radios = document.querySelectorAll('#platforms input');
-        var groupsBox = document.getElementById('groups');
-        var group = 'apps';
         var frame = null;
         var settle = function () {};
         var lastMessage = 0;
@@ -661,7 +636,6 @@
 
         // The platforms and the app URL's debugging flags are constants: the URL an iframe
         // loads is built from them, never from the page's own text.
-        var GROUPS = __GROUPS__;
         var THEMES = ['light', 'dark'];
         var PLATFORMS = ['macos', 'windows', 'linux', 'ios', 'android', 'web'];
         var LANGS = ['en', 'en-GB', 'en-XA', 'zh-Hans', 'zh-Hant', 'zh-CN', 'zh-TW', 'ja', 'ko', 'es', 'fr', 'de', 'pt', 'pt-BR', 'ru', 'it', 'vi', 'id', 'tr', 'ar', 'he'];
@@ -708,7 +682,7 @@
           if (frame && frame.contentWindow) frame.contentWindow.postMessage({ type: 'nsgo-gallery-theme', theme: currentTheme }, location.origin);
         }
 
-        // Every load passes on the URL's debugging flags, so a switch or a retry starts the app as the URL asks. Each group is its own web build (build-gallery.mjs), so the frame names its directory. Every part comes from a constant list, so the address the frame loads holds nothing the page did not put there.
+        // Every load passes on the URL's debugging flags, so a switch or a retry starts the app as the URL asks. Every part comes from a constant list, so the address the frame loads holds nothing the page did not put there.
         function appURL() {
           var parts = ['embed=1', 'theme=' + encodeURIComponent(theme())];
           if (platform !== 'web') parts.push('nsgo-os=' + encodeURIComponent(platform));
@@ -717,7 +691,7 @@
           if (lang >= 0) parts.push('nsgo-lang=' + encodeURIComponent(LANGS[lang]));
           var appearance = APPEARANCES.indexOf(params.get('nsgo-appearance'));
           if (appearance >= 0) parts.push('nsgo-appearance=' + encodeURIComponent(APPEARANCES[appearance]));
-          return encodeURIComponent(group) + '/app.html?' + parts.join('&');
+          return 'app.html?' + parts.join('&');
         }
 
         // fit scales a frame to the stage, never above its own size, so the app keeps its CSS size and with it its layout and media queries.
@@ -807,14 +781,14 @@
             clearInterval(watch);
             bootTitle.textContent = 'The gallery could not start';
             meta.className = 'boot__meta boot__meta--error';
-            meta.textContent = 'The demo group did not load. Check the connection and try again.';
+            meta.textContent = 'The gallery did not load. Check the connection and try again.';
             retry.hidden = false;
           }, 5000);
           next.addEventListener('error', function () {
             settle(false);
             bootTitle.textContent = 'The gallery could not start';
             meta.className = 'boot__meta boot__meta--error';
-            meta.textContent = 'The demo group did not load. Check the connection and try again.';
+            meta.textContent = 'The gallery did not load. Check the connection and try again.';
             retry.hidden = false;
           });
           var depth = pushed(frame);
@@ -823,12 +797,11 @@
           frame = next;
           if (depth > 0) {
             // The removed app's entries are still on the history: stepping back
-            // over them replaces the address, so restore the chosen group and
-            // platform once the step is done.
+            // over them replaces the address, so restore the chosen platform
+            // once the step is done.
             window.addEventListener('popstate', function restore() {
               window.removeEventListener('popstate', restore);
               var url = new URL(location.href);
-              url.searchParams.set('group', group);
               url.searchParams.set('platform', platform);
               history.replaceState(history.state, '', url);
             });
@@ -864,42 +837,6 @@
           load();
         }
 
-        // chooseGroup switches the demo group: each group is its own web build, so its frame loads on first use and comes from the HTTP cache after.
-        function chooseGroup(value) {
-          var wanted = -1;
-          for (var i = 0; i < GROUPS.length; i++) if (GROUPS[i].id === value) wanted = i;
-          if (wanted < 0 || GROUPS[wanted].id === group) return;
-          group = GROUPS[wanted].id;
-          var url = new URL(location.href);
-          url.searchParams.set('group', group);
-          history.replaceState(history.state, '', url);
-          if (window.umami) window.umami.track('switch-group', { group: group });
-          load();
-        }
-
-        // start lists the groups the build wrote here and loads the one the URL names, the first otherwise.
-        function start() {
-          var ids = GROUPS.map(function (g) {
-            return g.id;
-          });
-          var wanted = ids.indexOf(params.get('group'));
-          group = wanted >= 0 ? ids[wanted] : ids[0];
-          GROUPS.forEach(function (g) {
-            var option = document.createElement('option');
-            option.value = g.id;
-            option.textContent = g.title;
-            groupsBox.appendChild(option);
-          });
-          groupsBox.value = group;
-          groupsBox.hidden = false;
-          if (params.get('group') !== group) {
-            var url = new URL(location.href);
-            url.searchParams.set('group', group);
-            history.replaceState(history.state, '', url);
-          }
-          load();
-        }
-
         function showTheme() {
           var dark = theme() === 'dark';
           themeButton.setAttribute('aria-pressed', String(dark));
@@ -929,11 +866,6 @@
           choose(event.target.value);
         });
 
-        groupsBox.addEventListener('change', function (event) {
-          chooseGroup(event.target.value);
-          groupsBox.value = group;
-        });
-
         retry.addEventListener('click', load);
 
         // Returning to the page restarts the stall timer; the loader resumes
@@ -956,7 +888,7 @@
             boot.hidden = true;
             // Keys go to the app unless the visitor is elsewhere on the page; arrow keys left on the platforms would switch again.
             var active = document.activeElement;
-            if (!active || active === document.body || active === groupsBox || active.name === 'platform') {
+            if (!active || active === document.body || active.name === 'platform') {
               frame.focus();
               frame.contentWindow.focus();
             }
@@ -973,7 +905,7 @@
 
         select(platform);
         showTheme();
-        start();
+        load();
       })();
     </script>
   </body>

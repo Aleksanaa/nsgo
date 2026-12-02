@@ -75,6 +75,128 @@ var tabs []tab
 // settingsTab is the narrow layout's tab after the demos'.
 func settingsTab() int { return len(tabs) }
 
+func init() {
+	type m = locales.Messages
+	tabs = []tab{
+		{"components", m.TabComponents, lucide.Component, "puzzlepiece.extension", "android:ic_menu_agenda", []group{
+			{"Apps", m.GroupApps, []demo{
+				{"Stocks", m.DemoStocks, m.DemoStocksDetail, lucide.ChartCandlestick, stocksDemo},
+				{"AI Chat", m.DemoAIChat, m.DemoAIChatDetail, lucide.MessageCircle, chatDemo},
+				{"Photos", m.DemoPhotos, m.DemoPhotosDetail, lucide.Images, photosDemo},
+			}},
+			{"Actions", m.GroupActions, []demo{
+				{"Button", m.DemoButton, m.DemoButtonDetail, lucide.MousePointerClick, cardsDemo(buttonCard, iconButtonCard, toggleButtonCard, toggleGroupCard, holdPlayground)},
+				{"Link", m.DemoLink, m.DemoLinkDetail, lucide.Link, cardsDemo(linkCard)},
+				{"Toolbar", m.DemoToolbar, m.DemoToolbarDetail, lucide.PanelTop, cardsDemo(toolbarCard)},
+			}},
+			{"Inputs", m.GroupInputs, []demo{
+				{"Input", m.DemoInput, m.DemoInputDetail, lucide.TextCursorInput, inputDemo},
+				{"Form", m.DemoForm, m.DemoFormDetail, lucide.ClipboardList, cardsDemo(formFieldCard, formSectionCard)},
+				{"Checkbox", m.DemoCheckbox, m.DemoCheckboxDetail, lucide.SquareCheck, cardsDemo(checkboxCard, radioCard, switchCard)},
+				{"Select", m.DemoSelect, m.DemoSelectDetail, lucide.ChevronsUpDown, cardsDemo(selectPlayground, comboboxPlayground)},
+				{"DatePicker", m.DemoDatePicker, m.DemoDatePickerDetail, lucide.Calendar, cardsDemo(datePickerPlayground, calendarPlayground, timeFieldPlayground)},
+				{"ColorPicker", m.DemoColorPicker, m.DemoColorPickerDetail, lucide.Palette, cardsDemo(colorPickerPlayground, colorWellPlayground)},
+				{"EmojiPicker", m.DemoEmojiPicker, m.DemoEmojiPickerDetail, lucide.FaceSlightlySmiling, cardsDemo(emojiPickerPlayground)},
+				{"Slider", m.DemoSlider, m.DemoSliderDetail, lucide.SlidersHorizontal, cardsDemo(sliderPlayground, ratingCard)},
+			}},
+			{"Display", m.GroupDisplay, []demo{
+				{"Badge", m.DemoBadge, m.DemoBadgeDetail, lucide.Tag, cardsDemo(badgeCard)},
+				{"Avatar", m.DemoAvatar, m.DemoAvatarDetail, lucide.User, cardsDemo(avatarCard, avatarGroupCard)},
+				{"Image", m.DemoImage, m.DemoImageDetail, lucide.Image, cardsDemo(imagePlayground, imageCompareCard)},
+				{"Carousel", m.DemoCarousel, m.DemoCarouselDetail, lucide.GalleryHorizontal, cardsDemo(carouselCard)},
+			}},
+			{"Data", m.GroupData, []demo{
+				{"List", m.DemoList, m.DemoListDetail, lucide.List, cardsDemo(listCard, treeCard)},
+				{"Table", m.DemoTable, m.DemoTableDetail, lucide.Table, cardsDemo(tableCard)},
+				{"DataTable", m.DemoDataTable, m.DemoDataTableDetail, lucide.Table, dataTableDemo},
+				{"CommitGraph", m.DemoCommitGraph, m.DemoCommitGraphDetail, lucide.GitGraph, commitGraphDemo},
+				{"Plot", m.DemoPlot, m.DemoPlotDetail, lucide.ChartSpline, chartsDemo},
+				{"FlowDiagram", m.DemoFlowDiagram, m.DemoFlowDiagramDetail, lucide.Workflow, flowDemo},
+			}},
+			{"Containers", m.GroupContainers, []demo{
+				{"Accordion", m.DemoAccordion, m.DemoAccordionDetail, lucide.Rows3, cardsDemo(accordionCard, collapsiblePlayground)},
+				{"Resizable", m.DemoResizable, m.DemoResizableDetail, lucide.PanelLeft, resizableDemo},
+				{"Dock", m.DemoDock, m.DemoDockDetail, lucide.AppWindow, dockDemo},
+				{"Camera", m.DemoCamera, m.DemoCameraDetail, lucide.Move, cameraDemo},
+			}},
+			{"Feedback", m.GroupFeedback, []demo{
+				{"Progress", m.DemoProgress, m.DemoProgressDetail, lucide.LoaderCircle, cardsDemo(progressCard, progressRingCard, spinnerPlayground, meterCard, skeletonCard)},
+				{"Toast", m.DemoToast, m.DemoToastDetail, lucide.Bell, cardsDemo(toastPlayground)},
+			}},
+			{"Popups", m.GroupPopups, []demo{
+				{"Dialog", m.DemoDialog, m.DemoDialogDetail, lucide.AppWindow, cardsDemo(dialogCard, alertDialogCard, sheetCard)},
+				{"Popover", m.DemoPopover, m.DemoPopoverDetail, lucide.MessageSquare, cardsDemo(popoverPlayground, tooltipPlayground, hoverCardPlayground)},
+				{"Command", m.DemoCommand, m.DemoCommandDetail, lucide.Search, cardsDemo(commandPlayground)},
+				{"Menu", m.DemoMenu, m.DemoMenuDetail, lucide.Menu, menusDemo},
+			}},
+			{"Navigation", m.GroupNavigation, []demo{
+				{"Tabs", m.DemoTabs, m.DemoTabsDetail, lucide.NotebookTabs, cardsDemo(tabsCard)},
+				{"Breadcrumbs", m.DemoBreadcrumbs, m.DemoBreadcrumbsDetail, lucide.ChevronRight, cardsDemo(breadcrumbsCard, paginationCard, stepperPlayground)},
+				{"Sidebar", m.DemoSidebar, m.DemoSidebarDetail, lucide.PanelLeft, cardsDemo(sidebarCard)},
+				{"NavStack", m.DemoNavStack, m.DemoNavStackDetail, lucide.PanelsTopLeft, navigationDemo},
+			}},
+			{"Documents", m.GroupDocuments, []demo{
+				{"Conversation", m.DemoConversation, m.DemoConversationDetail, lucide.MessagesSquare, conversationDemo},
+				{"Editor", m.DemoEditor, m.DemoEditorDetail, lucide.Code, editorDemo},
+				{"RichEditor", m.DemoRichEditor, m.DemoRichEditorDetail, lucide.PencilLine, richEditorDemo},
+				{"DiffView", m.DemoDiffView, m.DemoDiffViewDetail, lucide.FileDiff, diffDemo},
+				{"Terminal", m.DemoTerminal, m.DemoTerminalDetail, lucide.Terminal, terminalDemo},
+				{"TextView", m.DemoTextView, m.DemoTextViewDetail, lucide.FileText, textViewDemo},
+			}},
+		}},
+		{"basics", m.TabBasics, lucide.Shapes, "square.on.circle", "android:ic_menu_sort_by_size", []group{
+			{"Primitives", m.GroupPrimitives, []demo{
+				{"Text", m.DemoText, m.DemoTextDetail, lucide.Type, textDemo},
+				{"Images", m.DemoImages, m.DemoImagesDetail, lucide.Image, imagesDemo},
+				{"Scroll", m.DemoScroll, m.DemoScrollDetail, lucide.ScrollText, scrollingDemo},
+				{"Lists", m.DemoLists, m.DemoListsDetail, lucide.List, listsDemo},
+				{"Canvas", m.DemoCanvas, m.DemoCanvasDetail, lucide.PenTool, canvasDemo},
+				{"Shader", m.DemoShader, m.DemoShaderDetail, lucide.Sparkles, shaderDemo},
+				{"WebView", m.DemoWebView, m.DemoWebViewDetail, lucide.Globe, webViewDemo},
+				{"Video", m.DemoVideo, m.DemoVideoDetail, lucide.Film, videoDemo},
+				{"Overlay", m.DemoOverlay, m.DemoOverlayDetail, lucide.Layers, cardsDemo(overlayCard)},
+			}},
+			{"Styling", m.GroupStyling, []demo{
+				{"Styles", m.DemoStyles, m.DemoStylesDetail, lucide.Palette, stylesDemo},
+				{"Layout", m.DemoLayout, m.DemoLayoutDetail, lucide.Columns2, layoutDemo},
+			}},
+			{"Interaction", m.GroupInteraction, []demo{
+				{"Animations", m.DemoAnimations, m.DemoAnimationsDetail, lucide.Zap, animationsDemo},
+				{"Gestures", m.DemoGestures, m.DemoGesturesDetail, lucide.Hand, gesturesDemo},
+				{"Physics", m.DemoPhysics, m.DemoPhysicsDetail, lucide.Atom, physicsDemo},
+				{"Collapsing header", m.DemoCollapsingHeader, m.DemoCollapsingHeaderDetail, lucide.PanelTop, collapsingDemo},
+				{"Patterns", m.DemoPatterns, m.DemoPatternsDetail, lucide.Component, componentsDemo},
+			}},
+			{"Platform", m.GroupPlatform, []demo{
+				{"Foldable display", m.DemoFold, m.DemoFoldDetail, lucide.Columns2, foldDemo},
+				{"Mobile keyboard", m.DemoMobileKeyboard, m.DemoMobileKeyboardDetail, lucide.Keyboard, keyboardDemo},
+				{"System", m.DemoSystem, m.DemoSystemDetail, lucide.Cpu, systemDemo},
+				{"Storage", m.DemoStorage, m.DemoStorageDetail, lucide.Database, storageDemo},
+				{"Widgets", m.DemoWidgets, m.DemoWidgetsDetail, lucide.LayoutDashboard, widgetsDemo},
+				{"Accessibility", m.DemoAccessibility, m.DemoAccessibilityDetail, lucide.Accessibility, accessibilityDemo},
+			}},
+		}},
+	}
+	// Filter omitted demos before pruning so a target that omits every demo in
+	// a group leaves neither an empty group nor an empty tab behind.
+	kept := tabs[:0]
+	for _, t := range tabs {
+		var groups []group
+		for _, g := range t.groups {
+			g.demos = slices.DeleteFunc(slices.Clone(g.demos), func(d demo) bool { return omitted[d.name] })
+			if len(g.demos) > 0 {
+				groups = append(groups, g)
+			}
+		}
+		if len(groups) == 0 {
+			continue
+		}
+		t.groups = groups
+		kept = append(kept, t)
+	}
+	tabs = kept
+}
+
 // allGroups is every group, in the tabs' order.
 func allGroups() []group {
 	var out []group

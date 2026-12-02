@@ -13,13 +13,12 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const website = path.resolve(here, '..');
 const publicDir = path.join(website, 'public');
 const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const group = 'apps';
 const port = 9330;
 
-const page = path.join(publicDir, 'gallery', group, 'app.html');
+const page = path.join(publicDir, 'gallery', 'app.html');
 if (!existsSync(page)) throw new Error('public/gallery/ is missing: run `bun run gallery` first');
-const config = JSON.parse(readFileSync(path.join(publicDir, 'gallery', group, 'nsgo.json'), 'utf8'));
-const wasmPath = `/gallery/${group}/${config.stream}`;
+const config = JSON.parse(readFileSync(path.join(publicDir, 'gallery', 'nsgo.json'), 'utf8'));
+const wasmPath = `/gallery/${config.stream}`;
 
 // A slow answer lets the test interrupt the download on purpose.
 const chunkBytes = 256 * 1024;
@@ -40,7 +39,7 @@ const server = Bun.serve({
       return (await file.exists()) ? new Response(file) : new Response('Not found', { status: 404 });
     }
     if (failAll) return new Response('unavailable', { status: 503 });
-    const file = Bun.file(path.join(publicDir, 'gallery', group, config.stream));
+    const file = Bun.file(path.join(publicDir, 'gallery', config.stream));
     const size = file.size;
     const range = request.headers.get('range');
     const start = range ? Number(/^bytes=(\d+)-$/.exec(range)[1]) : 0;
@@ -149,7 +148,7 @@ try {
   await call('Runtime.enable');
   await call('Network.enable');
 
-  const url = `http://127.0.0.1:${server.port}/gallery/${group}/app.html`;
+  const url = `http://127.0.0.1:${server.port}/gallery/app.html`;
 
   // A whole download reaches ready on one plain request.
   await call('Page.navigate', { url });

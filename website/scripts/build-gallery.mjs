@@ -1,9 +1,10 @@
-// Builds the gallery for the web, one group at a time, and puts them in
-// public/gallery/: the shell (index.html) lists the groups and loads one's
-// app.html on demand, so a first visit fetches the shell and one group
-// instead of the whole gallery. Each group's demo list lives in
-// examples/gallery/demos_<group>.go behind a build tag, so the linker
-// leaves the other groups' demos out.
+// Builds the gallery for the web and puts it in public/gallery/ for the
+// site's demo links at /gallery/: the tool's site, its wasm compressed
+// (web-build.mjs), behind gallery-loader.html, which reports its download,
+// decompression, compilation and start progress and is written to
+// app.html. index.html is gallery-frame.html, which runs app.html in a
+// frame drawn as the platform the visitor chooses. loader.html, the
+// gallery's old address, redirects to /gallery/.
 //
 // public/gallery/ is generated: do not edit it.
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -14,7 +15,7 @@ import { buildWeb, website } from './web-build.mjs';
 
 const galleryDir = path.join(website, 'public', 'gallery');
 
-// emitModule copies a loader module beside the group pages under its content
+// emitModule copies a loader module into the gallery under its content
 // hash. A cached app.html then never pairs with a newer module.
 function emitModule(name) {
   const source = readFileSync(path.join(website, 'scripts', name), 'utf8');
@@ -22,74 +23,35 @@ function emitModule(name) {
   const file = name.replace(/\.js$/, `-${hash}.js`);
   mkdirSync(galleryDir, { recursive: true });
   writeFileSync(path.join(galleryDir, file), source);
-  return `../${file}`;
+  return `./${file}`;
 }
-
-// The groups, in the gallery's order, named as its index names them.
-export const groups = [
-  { id: 'apps', title: 'Apps' },
-  { id: 'actions', title: 'Actions' },
-  { id: 'inputs', title: 'Inputs' },
-  { id: 'display', title: 'Display' },
-  { id: 'data', title: 'Data' },
-  { id: 'containers', title: 'Containers' },
-  { id: 'feedback', title: 'Feedback' },
-  { id: 'popups', title: 'Popups' },
-  { id: 'navigation', title: 'Navigation' },
-  { id: 'documents', title: 'Documents' },
-  { id: 'primitives', title: 'Primitives' },
-  { id: 'styling', title: 'Styling' },
-  { id: 'interaction', title: 'Interaction' },
-  { id: 'platform', title: 'Platform' },
-];
 
 rmSync(galleryDir, { recursive: true, force: true });
 
+console.log('Building the gallery for the web...');
+const app = buildWeb({ app: 'examples/gallery', name: 'Gallery', output: galleryDir });
+const icon =
+  readFileSync(path.join(galleryDir, 'index.html'), 'utf8').match(/<link rel="icon" href="([^"]+)">/)?.[1] ?? '';
+
 const downloader = emitModule('gallery-download.js');
 const store = emitModule('gallery-store.js');
-
-const index = { groups: [] };
-let icon = '';
-for (const group of groups) {
-  console.log(`Building the gallery's ${group.title}...`);
-  const app = buildWeb({
-    app: 'examples/gallery',
-    name: group.title,
-    output: path.join(galleryDir, group.id),
-    tags: ['gallery_group', `gallery_${group.id}`],
-  });
-  icon ||=
-    readFileSync(path.join(galleryDir, group.id, 'index.html'), 'utf8').match(
-      /<link rel="icon" href="([^"]+)">/,
-    )?.[1] ?? '';
-  writeFileSync(
-    path.join(galleryDir, group.id, 'app.html'),
-    readFileSync(path.join(website, 'scripts', 'gallery-loader.html'), 'utf8')
-      .replaceAll('__EXEC__', app.exec)
-      .replaceAll('__STREAM__', app.stream)
-      .replaceAll('__RESOURCES__', JSON.stringify(app.resources ?? {}))
-      .replaceAll('__STREAM_SIZE__', String(app.streamSize))
-      .replaceAll('__WASM_SIZE__', String(app.wasmSize))
-      .replaceAll('__DOWNLOAD__', downloader)
-      .replaceAll('__STORE__', store)
-      .replaceAll('__ICON__', icon),
-  );
-  rmSync(path.join(galleryDir, group.id, 'index.html'));
-  index.groups.push({ id: group.id, title: group.title, stream: app.stream, streamSize: app.streamSize });
-}
-
-// The group pages import one decoder from the gallery's root, so a
-// visitor fetches it once.
 copyFileSync(fileURLToPath(import.meta.resolve('zstddec')), path.join(galleryDir, 'zstddec.mjs'));
 
-const frame = readFileSync(path.join(website, 'scripts', 'gallery-frame.html'), 'utf8')
-  .replaceAll('__ICON__', `${groups[0].id}/${icon}`)
-  .replaceAll('__GROUPS__', JSON.stringify(index.groups.map(({ id, title }) => ({ id, title }))));
-writeFileSync(path.join(galleryDir, 'index.html'), frame);
-// Old links to the full bundle open the shell, which loads a group.
 writeFileSync(
   path.join(galleryDir, 'app.html'),
-  '<!doctype html><meta charset="utf-8"><script>location.replace("./" + location.search + location.hash)</script>\n',
+  readFileSync(path.join(website, 'scripts', 'gallery-loader.html'), 'utf8')
+    .replaceAll('__EXEC__', app.exec)
+    .replaceAll('__STREAM__', app.stream)
+    .replaceAll('__RESOURCES__', JSON.stringify(app.resources ?? {}))
+    .replaceAll('__STREAM_SIZE__', String(app.streamSize))
+    .replaceAll('__WASM_SIZE__', String(app.wasmSize))
+    .replaceAll('__DOWNLOAD__', downloader)
+    .replaceAll('__STORE__', store)
+    .replaceAll('__ICON__', icon),
+);
+writeFileSync(
+  path.join(galleryDir, 'index.html'),
+  readFileSync(path.join(website, 'scripts', 'gallery-frame.html'), 'utf8').replaceAll('__ICON__', icon),
 );
 writeFileSync(
   path.join(galleryDir, 'loader.html'),
