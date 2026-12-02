@@ -34,6 +34,8 @@ esegue l'app in una pseudo-locale che evidenzia il testo non tradotto e quello t
 
 `i18n.Regional(cx)` indica come l'utente legge settimane, orari e unità di misura, indipendentemente dalla lingua: il giorno in cui iniziano le settimane, l'orario a 12 o 24 ore, il sistema di misura e l'unità di temperatura, come li ha impostati sulla piattaforma, altrimenti come li usa la sua regione. Calendari e selettori di data iniziano le settimane da quel giorno e i campi orari mostrano quelle ore, a meno che l'app non imposti `FirstDayOfWeek` o `HourCycle`, e gli orari scritti dai messaggi di un catalogo seguono le ore dell'utente.
 
+Per una lingua anziché per l'utente, `i18n.RegionalOf(lang)` dà il primo giorno della settimana e il formato orario della sua regione, e `DatePattern`, `FormatDateToParts`, `MonthNames`, `WeekdayNames` e `DayPeriods` danno i suoi modelli di data, le parti tipizzate di una data scritta e i suoi nomi di mesi, giorni della settimana e momenti della giornata, per costruire calendari e campi data.
+
 ## Le parole di NSGo
 
 I componenti di NSGo pronunciano le proprie parole nelle lingue in cui NSGo è tradotto. Per un'altra lingua, una chiave che nomina un pacchetto, come `github.com/nsgo-dev/nsgo/base/locales`, fornisce i messaggi di quel pacchetto nella lingua del file. I menu delle piattaforme, e i ruoli e gli stati annunciati dagli screen reader di Android e Windows dove il sistema non ha una parola propria, come una scheda o una casella di ricerca, usano le parole di `github.com/nsgo-dev/nsgo/desktop/locales`.

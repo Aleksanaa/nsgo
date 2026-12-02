@@ -16,10 +16,35 @@ func TestRegionalOf(t *testing.T) {
 		{"ar-EG", Regional{6, "h12", "metric", "celsius"}},
 		{"en-US-u-fw-mon-hc-h23-ms-metric-mu-celsius", Regional{1, "h23", "metric", "celsius"}},
 		{"de-DE-u-mu-fahrenhe", Regional{1, "h23", "metric", "fahrenheit"}},
-		{"zh", Regional{7, "h23", "metric", "celsius"}},
+		{"zh", Regional{1, "h23", "metric", "celsius"}},
+		{"zh-TW", Regional{7, "h12", "metric", "celsius"}},
+		{"is", Regional{7, "h23", "metric", "celsius"}},
+		{"ar-AE", Regional{1, "h12", "metric", "celsius"}},
+		{"dv", Regional{5, "h12", "metric", "celsius"}},
 	} {
 		if got := RegionalOf(c.locale); got != c.want {
 			t.Errorf("RegionalOf(%q) = %+v, want %+v", c.locale, got, c.want)
+		}
+	}
+}
+
+// Likely scripts and regions come from CLDR's likelySubtags, for
+// languages without data of their own too.
+func TestLikely(t *testing.T) {
+	for _, c := range []struct{ lang, sub, script, region string }{
+		{"zh", "", "Hans", "CN"},
+		{"zh", "HK", "Hant", "HK"},
+		{"zh", "Hant", "Hant", "TW"},
+		{"sr", "ME", "Latn", "ME"},
+		{"sr", "Latn", "Cyrl", "RS"},
+		{"lb", "", "Latn", "LU"},
+		{"xx", "", "Latn", ""},
+	} {
+		if got := LikelyScript(c.lang, c.sub); got != c.script {
+			t.Errorf("LikelyScript(%q, %q) = %q, want %q", c.lang, c.sub, got, c.script)
+		}
+		if got := LikelyRegion(c.lang, c.sub); got != c.region {
+			t.Errorf("LikelyRegion(%q, %q) = %q, want %q", c.lang, c.sub, got, c.region)
 		}
 	}
 }

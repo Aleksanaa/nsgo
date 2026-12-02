@@ -34,6 +34,8 @@ nsgo dev -lang en-XA
 
 `i18n.Regional(cx)` 说明用户在语言之外如何读周、时间和度量：每周从哪天开始、12 或 24 小时制、度量单位制和温度单位，取用户在系统里的设置，否则按所在地区的习惯。除非应用设置了 `FirstDayOfWeek` 或 `HourCycle`，日历和日期选择器会从这一天开始每周，时间字段按这种小时制显示，目录消息里写的时间也跟随用户的小时制。
 
+要按语言而不是用户来取，`i18n.RegionalOf(lang)` 给出该语言所在地区每周的第一天和时制，`DatePattern`、`FormatDateToParts`、`MonthNames`、`WeekdayNames` 和 `DayPeriods` 给出它的日期模式、写出的日期按类型分好的各段，以及月份、星期和时段的名称，用来构建日历和日期输入。
+
 ## NSGo 自己的文案
 
 NSGo 的组件以 NSGo 已翻译的语言显示自己的文案。对于其他语言，以包名为键（例如 `github.com/nsgo-dev/nsgo/base/locales`）即可用该文件的语言提供这个包的文案。平台菜单，以及 Android 和 Windows 的读屏软件在系统没有现成说法时播报的角色和状态（例如标签页、搜索框），使用 `github.com/nsgo-dev/nsgo/desktop/locales` 的文案。

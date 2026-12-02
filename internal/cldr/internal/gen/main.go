@@ -209,7 +209,8 @@ func main() {
 		}
 		fmt.Fprintf(&b, "\t%q: %q,\n", l, strings.Join(lines, "\n"))
 	}
-	b.WriteString("}\n")
+	b.WriteString("}\n\n")
+	writeRegional(&b, files)
 	src, err := format.Source(b.Bytes())
 	if err != nil {
 		log.Fatal(err)
@@ -217,6 +218,77 @@ func main() {
 	if err := os.WriteFile(filepath.Join(*out, "tables.go"), src, 0o644); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// writeRegional writes the regions' first days of the week, from
+// weekData, and the likely scripts and regions of the languages
+// cldr-dates-full has, and of their deprecated codes, from likelySubtags.
+func writeRegional(b *bytes.Buffer, files map[string][]byte) {
+	var week struct {
+		Supplemental struct {
+			WeekData struct {
+				FirstDay map[string]string `json:"firstDay"`
+			} `json:"weekData"`
+		} `json:"supplemental"`
+	}
+	decode(files, "cldr-core/supplemental/weekData.json", &week)
+	days := map[string]int{"mon": 1, "tue": 2, "wed": 3, "thu": 4, "fri": 5, "sat": 6, "sun": 7}
+	var first []string
+	for region, day := range week.Supplemental.WeekData.FirstDay {
+		if len(region) != 2 || days[day] == 0 {
+			if days[day] == 0 && !strings.Contains(region, "-alt-") {
+				log.Fatalf("weekData: %s starts its weeks on %q", region, day)
+			}
+			continue
+		}
+		if days[day] != 1 {
+			first = append(first, fmt.Sprintf("%s%d", region, days[day]))
+		}
+	}
+	slices.Sort(first)
+	b.WriteString("// firstDays are the regions whose weeks do not start on Monday, by\n// weekData, each with its first day, 1 for Monday to 7 for Sunday, in\n// four bytes: \"AF6 \".\n")
+	fmt.Fprintf(b, "const firstDays = %q\n\n", strings.Join(first, " ")+" ")
+
+	langs := map[string]bool{"in": true, "iw": true, "ji": true, "mo": true, "tl": true}
+	for name := range files {
+		if loc, ok := strings.CutPrefix(name, "cldr-dates-full/main/"); ok {
+			lang, _, _ := strings.Cut(loc, "/")
+			lang, _, _ = strings.Cut(lang, "-")
+			langs[lang] = true
+		}
+	}
+	var likely struct {
+		Supplemental struct {
+			LikelySubtags map[string]string `json:"likelySubtags"`
+		} `json:"supplemental"`
+	}
+	decode(files, "cldr-core/supplemental/likelySubtags.json", &likely)
+	var keys []string
+	for k := range likely.Supplemental.LikelySubtags {
+		if lang, _, _ := strings.Cut(k, "-"); langs[lang] {
+			keys = append(keys, k)
+		}
+	}
+	slices.Sort(keys)
+	var values []string
+	for _, k := range keys {
+		parts := strings.Split(likely.Supplemental.LikelySubtags[k], "-")
+		if len(parts) != 3 {
+			log.Fatalf("likelySubtags: %s is %q", k, likely.Supplemental.LikelySubtags[k])
+		}
+		values = append(values, parts[1]+"-"+parts[2])
+	}
+	b.WriteString("// likelyKeys are the languages, alone or with a script or region, of\n// likelySubtags, sorted, and likelyValues their likely script and region.\n")
+	fmt.Fprintf(b, "var likelyKeys = [...]string{%s}\n\n", joinQuoted(keys))
+	fmt.Fprintf(b, "var likelyValues = [...]string{%s}\n", joinQuoted(values))
+}
+
+func joinQuoted(v []string) string {
+	s := make([]string, len(v))
+	for i, x := range v {
+		s[i] = fmt.Sprintf("%q", x)
+	}
+	return strings.Join(s, ", ")
 }
 
 // numberFormats returns the distinct number formats of locales, as Go

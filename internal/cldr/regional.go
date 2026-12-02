@@ -51,24 +51,16 @@ var weekdays = map[string]int{"mon": 1, "tue": 2, "wed": 3, "thu": 4, "fri": 5, 
 // firstDayOf is CLDR's weekData firstDay of region, Monday where it
 // names none.
 func firstDayOf(region string) int {
-	switch {
-	case strings.Contains(sundayRegions, region) && len(region) == 2:
-		return 7
-	case strings.Contains(saturdayRegions, region) && len(region) == 2:
-		return 6
-	case region == "MV":
-		return 5
+	if len(region) != 2 {
+		return 1
+	}
+	for i := 0; i+3 < len(firstDays); i += 4 {
+		if firstDays[i:i+2] == region {
+			return int(firstDays[i+2] - '0')
+		}
 	}
 	return 1
 }
-
-// The regions whose weeks start on Sunday and on Saturday, CLDR 48's
-// weekData.
-const (
-	sundayRegions = "AG AS BD BR BS BT BW BZ CA CN CO DM DO ET GT GU HK HN ID IL IN JM JP KE KH KR LA MH MM MO MT MX MZ " +
-		"NI NP PA PE PH PK PR PT PY SA SG SV TH TT TW UM US VE VI WS YE ZA ZW"
-	saturdayRegions = "AE AF BH DJ DZ EG IQ IR JO KW LY OM QA SD SY"
-)
 
 // measurementOf is CLDR's measurementData of region.
 func measurementOf(region string) string {

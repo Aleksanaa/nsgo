@@ -34,6 +34,8 @@ chạy ứng dụng trong một ngôn ngữ giả (pseudo locale) để làm l�
 
 `i18n.Regional(cx)` cho biết cách người dùng đọc tuần, giờ và đơn vị đo, độc lập với ngôn ngữ: ngày bắt đầu tuần, định dạng giờ 12 hoặc 24 giờ, hệ đo lường và đơn vị nhiệt độ, theo cài đặt của họ trên nền tảng, nếu không thì theo khu vực của họ. Lịch và bộ chọn ngày bắt đầu tuần từ ngày đó và các trường thời gian hiển thị theo định dạng giờ đó, trừ khi ứng dụng đặt `FirstDayOfWeek` hoặc `HourCycle`, và giờ mà các thông điệp trong catalog viết ra cũng theo định dạng giờ của người dùng.
 
+Để lấy theo một ngôn ngữ thay vì theo người dùng, `i18n.RegionalOf(lang)` cho biết ngày đầu tuần và cách tính giờ của vùng của ngôn ngữ đó, còn `DatePattern`, `FormatDateToParts`, `MonthNames`, `WeekdayNames` và `DayPeriods` cho biết mẫu ngày, các phần có kiểu của một ngày đã viết và tên tháng, thứ và buổi trong ngày, để xây dựng lịch và ô nhập ngày.
+
 ## Văn bản riêng của NSGo
 
 Các thành phần của NSGo hiển thị văn bản của chúng bằng những ngôn ngữ mà NSGo đã được dịch sang. Với ngôn ngữ khác, một khóa đặt tên theo một package, chẳng hạn `github.com/nsgo-dev/nsgo/base/locales`, cung cấp các thông điệp của package đó bằng ngôn ngữ của tệp. Menu của các nền tảng, cùng các vai trò và trạng thái mà trình đọc màn hình của Android và Windows thông báo ở những chỗ hệ thống không có từ riêng, chẳng hạn một thẻ (tab) hay một hộp tìm kiếm, sẽ dùng văn bản của `github.com/nsgo-dev/nsgo/desktop/locales`.

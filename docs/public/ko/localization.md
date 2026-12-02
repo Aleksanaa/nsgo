@@ -34,6 +34,8 @@ go tool nsgo dev -lang en-XA
 
 `i18n.Regional(cx)`는 언어와는 별개로 사용자가 주, 시간, 단위를 읽는 방식을 알려 줍니다. 즉, 플랫폼에 설정되어 있거나 사용자의 지역 설정에 따른 한 주의 시작 요일, 12시간제 또는 24시간제, 측정 단위계, 온도 단위를 반환합니다. 앱에서 `FirstDayOfWeek`나 `HourCycle`을 별도로 지정하지 않는 한 달력과 날짜 선택기는 해당 요일부터 주를 시작하고 시간 필드는 해당 시간 형식을 표시하며, 카탈로그의 메시지가 출력하는 시각도 사용자의 시간 형식을 따릅니다.
 
+사용자가 아니라 언어 기준으로 얻으려면 `i18n.RegionalOf(lang)`가 그 지역의 주 시작 요일과 시간 표기를 알려 주고, `DatePattern`, `FormatDateToParts`, `MonthNames`, `WeekdayNames`, `DayPeriods`가 날짜 패턴, 작성된 날짜의 유형별 부분, 월·요일·시간대 이름을 알려 줍니다. 달력과 날짜 입력을 만들 때 씁니다.
+
 ## NSGo 기본 문구
 
 NSGo의 컴포넌트는 NSGo가 번역된 언어로 기본 문구를 표시합니다. 지원되지 않는 다른 언어의 경우, `github.com/nsgo-dev/nsgo/base/locales`처럼 패키지 이름을 키로 지정하면 해당 파일의 언어로 그 패키지의 메시지를 제공할 수 있습니다. 플랫폼의 메뉴와, 탭이나 검색 상자처럼 시스템 자체 문구가 없는 곳에서 Android 및 Windows 스크린 리더가 읽어 주는 역할 및 상태는 `github.com/nsgo-dev/nsgo/desktop/locales`의 문구를 사용합니다.

@@ -1,6 +1,9 @@
 package cldr
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // Tag is a parsed BCP 47 language tag (language, optional script and region,
 // and optional -u- Unicode extension key-value pairs).
@@ -116,254 +119,40 @@ func (t Tag) CanonicalRegion() string {
 	return LikelyRegion(t.Lang, t.CanonicalScript())
 }
 
-// LikelyScript returns CLDR's likely script for lang and optional region.
+// LikelyScript returns CLDR's likely script for lang and optional region,
+// by likelySubtags: lang's in region, else lang's, else Latin.
 func LikelyScript(lang, region string) string {
-	switch lang {
-	case "zh":
-		switch region {
-		case "TW", "HK", "MO":
-			return "Hant"
-		}
-		return "Hans"
-	case "yue":
-		if region == "CN" {
-			return "Hans"
-		}
-		return "Hant"
-	case "sr":
-		if region == "ME" {
-			return "Latn"
-		}
-		return "Cyrl"
-	case "az":
-		if region == "IR" {
-			return "Arab"
-		}
+	v := likelyOf(lang, region)
+	if v == "" {
 		return "Latn"
-	case "uz":
-		if region == "AF" {
-			return "Arab"
-		}
-		return "Latn"
-	case "pa":
-		if region == "PK" {
-			return "Arab"
-		}
-		return "Guru"
-	case "kk":
-		if region == "CN" || region == "IR" {
-			return "Arab"
-		}
-		return "Cyrl"
-	case "ja":
-		return "Jpan"
-	case "ko":
-		return "Kore"
-	case "ar", "fa", "ur", "ps", "sd", "ug", "ks", "ku":
-		return "Arab"
-	case "he", "iw", "yi":
-		return "Hebr"
-	case "ru", "uk", "be", "bg", "mk", "ky", "mn", "tg", "ba", "cv", "ce", "tt", "os":
-		return "Cyrl"
-	case "el":
-		return "Grek"
-	case "hi", "mr", "ne", "kok", "sa", "mai", "bho", "doi":
-		return "Deva"
-	case "bn", "as":
-		return "Beng"
-	case "gu":
-		return "Gujr"
-	case "ta":
-		return "Taml"
-	case "te":
-		return "Telu"
-	case "kn":
-		return "Knda"
-	case "ml":
-		return "Mlym"
-	case "or":
-		return "Orya"
-	case "si":
-		return "Sinh"
-	case "th":
-		return "Thai"
-	case "lo":
-		return "Laoo"
-	case "my", "shn":
-		return "Mymr"
-	case "km":
-		return "Khmr"
-	case "ka":
-		return "Geor"
-	case "hy":
-		return "Armn"
-	case "am", "ti":
-		return "Ethi"
-	case "chr":
-		return "Cher"
 	}
-	return "Latn"
+	script, _, _ := strings.Cut(v, "-")
+	return script
 }
 
-// LikelyRegion returns CLDR's likely region for lang and script.
+// LikelyRegion returns CLDR's likely region for lang and optional script,
+// by likelySubtags: lang's in script, else lang's, else "".
 func LikelyRegion(lang, script string) string {
-	if lang == "zh" && script == "Hant" {
-		return "TW"
+	_, region, _ := strings.Cut(likelyOf(lang, script), "-")
+	return region
+}
+
+// likelyOf is the likely script and region of lang with sub, a script
+// or a region, else of lang alone, as "Latn-US"; "" for a language
+// likelySubtags does not have.
+func likelyOf(lang, sub string) string {
+	at := func(key string) string {
+		if i, ok := slices.BinarySearch(likelyKeys[:], key); ok {
+			return likelyValues[i]
+		}
+		return ""
 	}
-	if lang == "yue" && script == "Hans" {
-		return "CN"
+	if sub != "" {
+		if v := at(lang + "-" + sub); v != "" {
+			return v
+		}
 	}
-	switch lang {
-	case "en":
-		return "US"
-	case "zh":
-		return "CN"
-	case "yue":
-		return "HK"
-	case "de":
-		return "DE"
-	case "fr":
-		return "FR"
-	case "es":
-		return "ES"
-	case "pt":
-		return "BR"
-	case "ja":
-		return "JP"
-	case "ko":
-		return "KR"
-	case "ru":
-		return "RU"
-	case "ar":
-		return "EG"
-	case "it":
-		return "IT"
-	case "nl":
-		return "NL"
-	case "pl":
-		return "PL"
-	case "tr":
-		return "TR"
-	case "sv":
-		return "SE"
-	case "da":
-		return "DK"
-	case "nb", "no", "nn":
-		return "NO"
-	case "fi":
-		return "FI"
-	case "cs":
-		return "CZ"
-	case "sk":
-		return "SK"
-	case "hu":
-		return "HU"
-	case "ro":
-		return "RO"
-	case "bg":
-		return "BG"
-	case "el":
-		return "GR"
-	case "he", "iw":
-		return "IL"
-	case "hi", "mr", "kok", "pa", "gu", "ta", "te", "kn", "ml", "or", "as":
-		return "IN"
-	case "th":
-		return "TH"
-	case "vi":
-		return "VN"
-	case "id", "jv":
-		return "ID"
-	case "ms":
-		return "MY"
-	case "uk":
-		return "UA"
-	case "fa":
-		return "IR"
-	case "ur", "sd":
-		return "PK"
-	case "bn":
-		return "BD"
-	case "ca", "gl", "eu":
-		return "ES"
-	case "hr":
-		return "HR"
-	case "sr":
-		return "RS"
-	case "sl":
-		return "SI"
-	case "lt":
-		return "LT"
-	case "lv":
-		return "LV"
-	case "et":
-		return "EE"
-	case "is":
-		return "IS"
-	case "ga":
-		return "IE"
-	case "cy", "gd":
-		return "GB"
-	case "fil", "tl":
-		return "PH"
-	case "sw":
-		return "TZ"
-	case "af", "zu":
-		return "ZA"
-	case "am", "ti":
-		return "ET"
-	case "km":
-		return "KH"
-	case "lo":
-		return "LA"
-	case "my", "shn":
-		return "MM"
-	case "ka":
-		return "GE"
-	case "hy":
-		return "AM"
-	case "kk":
-		return "KZ"
-	case "uz":
-		return "UZ"
-	case "az":
-		return "AZ"
-	case "be":
-		return "BY"
-	case "sq":
-		return "AL"
-	case "mk":
-		return "MK"
-	case "bs":
-		return "BA"
-	case "ne":
-		return "NP"
-	case "si":
-		return "LK"
-	case "ps":
-		return "AF"
-	case "mn":
-		return "MN"
-	case "ky":
-		return "KG"
-	case "tk":
-		return "TM"
-	case "ha", "yo", "ig", "pcm":
-		return "NG"
-	case "so":
-		return "SO"
-	case "rm":
-		return "CH"
-	case "ht":
-		return "HT"
-	case "qu":
-		return "PE"
-	case "ak":
-		return "GH"
-	case "chr":
-		return "US"
-	}
-	return ""
+	return at(lang)
 }
 
 // ParentLocale returns the CLDR parent locale of lang, or "" after the base

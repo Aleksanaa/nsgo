@@ -47,6 +47,71 @@ type formatter struct {
 // way of locale: its patterns, names and digits. Time zones are written as
 // offsets from GMT in the locale's format.
 func FormatDate(locale string, t time.Time, o DateOptions) string {
+	return formatterOf(locale, o).format(t)
+}
+
+// DateField is what a part of a written date is, as Intl's
+// formatToParts names it.
+type DateField uint8
+
+const (
+	LiteralField DateField = iota
+	EraField
+	YearField
+	MonthField
+	DayField
+	WeekdayField
+	DayPeriodField
+	HourField
+	MinuteField
+	SecondField
+	FractionField
+	ZoneField
+)
+
+// String returns the field's name in Intl: "literal", "year", ...
+func (f DateField) String() string {
+	return [...]string{"literal", "era", "year", "month", "day", "weekday", "dayPeriod",
+		"hour", "minute", "second", "fractionalSecond", "timeZoneName"}[f]
+}
+
+// fieldOf is the field a pattern letter writes.
+var fieldOf = map[byte]DateField{
+	'G': EraField, 'y': YearField, 'Y': YearField, 'u': YearField, 'M': MonthField, 'L': MonthField,
+	'd': DayField, 'D': DayField, 'E': WeekdayField, 'c': WeekdayField, 'e': WeekdayField,
+	'a': DayPeriodField, 'b': DayPeriodField, 'B': DayPeriodField,
+	'h': HourField, 'H': HourField, 'K': HourField, 'k': HourField, 'm': MinuteField, 's': SecondField,
+	'S': FractionField, 'z': ZoneField, 'O': ZoneField, 'v': ZoneField, 'V': ZoneField,
+	'Z': ZoneField, 'X': ZoneField, 'x': ZoneField,
+}
+
+// DatePart is a piece of a written date: a field's value, or the text
+// between fields.
+type DatePart struct {
+	Field DateField
+	Value string
+}
+
+// FormatDateToParts writes t as FormatDate does, in pieces: joined, their
+// values are FormatDate's text.
+func FormatDateToParts(locale string, t time.Time, o DateOptions) []DatePart {
+	f := formatterOf(locale, o)
+	parts := make([]DatePart, 0, len(f.items))
+	var b strings.Builder
+	for _, it := range f.items {
+		if it.letter == 0 {
+			parts = append(parts, DatePart{LiteralField, spaces.Replace(it.text)})
+			continue
+		}
+		b.Reset()
+		f.field(&b, it.letter, it.n, t)
+		parts = append(parts, DatePart{fieldOf[it.letter], spaces.Replace(b.String())})
+	}
+	return parts
+}
+
+// formatterOf returns the formatter of locale and o.
+func formatterOf(locale string, o DateOptions) *formatter {
 	key := formatterKey{locale, o}
 	f, ok := formatters.Load(key)
 	if !ok {
@@ -55,7 +120,7 @@ func FormatDate(locale string, t time.Time, o DateOptions) string {
 		lang, _, _ := strings.Cut(tables().names[i], "-")
 		f, _ = formatters.LoadOrStore(key, &formatter{data: d, lang: lang, items: parsePattern(cycled(pattern(withHour(d, locale), o), locale))})
 	}
-	return f.(*formatter).format(t)
+	return f.(*formatter)
 }
 
 // Pattern returns the CLDR pattern FormatDate writes for locale and o, as
@@ -379,24 +444,44 @@ func (f *formatter) ampm(b *strings.Builder, w string, t time.Time) {
 // language by CLDR's rules, as "morning1", or "".
 func (f *formatter) dayPeriod(t time.Time) string {
 	minute := t.Hour()*60 + t.Minute()
+	for _, r := range periodRulesOf(f.lang) {
+		if r.from == r.before {
+			continue
+		}
+		if r.from < r.before && r.from <= minute && minute < r.before ||
+			r.from > r.before && (minute >= r.from || minute < r.before) {
+			return r.name
+		}
+	}
+	return ""
+}
+
+// periodRule is a flexible day period of a language: from a minute of
+// the day and before another, or at one when they are equal.
+type periodRule struct {
+	name         string
+	from, before int
+}
+
+// periodRulesOf is lang's day periods, by their names' order.
+func periodRulesOf(lang string) []periodRule {
 	clock := func(s string) int {
 		h, m, _ := strings.Cut(s, ":")
 		hh, _ := strconv.Atoi(h)
 		mm, _ := strconv.Atoi(m)
 		return hh*60 + mm
 	}
-	for _, line := range strings.Split(periodRules[f.lang], "\n") {
-		parts := strings.Fields(line)
-		if len(parts) != 3 {
-			continue
-		}
-		from, before := clock(parts[1]), clock(parts[2])
-		if from < before && from <= minute && minute < before ||
-			from > before && (minute >= from || minute < before) {
-			return parts[0]
+	var rules []periodRule
+	for _, line := range strings.Split(periodRules[lang], "\n") {
+		switch parts := strings.Fields(line); len(parts) {
+		case 2:
+			at := clock(parts[1])
+			rules = append(rules, periodRule{parts[0], at, at})
+		case 3:
+			rules = append(rules, periodRule{parts[0], clock(parts[1]), clock(parts[2])})
 		}
 	}
-	return ""
+	return rules
 }
 
 // zone writes t's offset from UTC in the locale's GMT format: short

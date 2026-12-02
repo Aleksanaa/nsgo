@@ -34,6 +34,8 @@ menjalankan aplikasi dalam pseudo locale yang menampilkan teks yang belum diterj
 
 `i18n.Regional(cx)` menyatakan bagaimana pengguna membaca minggu, waktu, dan satuan ukur, terpisah dari bahasa: hari dimulainya minggu, format waktu 12 atau 24 jam, sistem pengukuran, dan satuan suhu, sesuai pengaturan mereka di platform, atau jika tidak, sesuai wilayah mereka. Kalender dan pemilih tanggal memulai minggunya di hari tersebut dan kolom waktu menampilkan format jam tersebut kecuali aplikasi mengatur `FirstDayOfWeek` atau `HourCycle`, dan waktu yang ditulis oleh pesan-pesan katalog mengikuti format jam pengguna.
 
+Untuk sebuah bahasa alih-alih pengguna, `i18n.RegionalOf(lang)` memberikan hari pertama dalam seminggu dan format jam wilayahnya, sedangkan `DatePattern`, `FormatDateToParts`, `MonthNames`, `WeekdayNames`, dan `DayPeriods` memberikan pola tanggalnya, bagian-bagian bertipe dari tanggal yang ditulis, serta nama bulan, hari, dan waktu dalam sehari, untuk membangun kalender dan input tanggal.
+
 ## Kata-kata milik NSGo
 
 Komponen NSGo mengucapkan kata-katanya dalam bahasa-bahasa yang sudah diterjemahkan untuk NSGo. Untuk bahasa lain, kunci yang menamai sebuah paket, seperti `github.com/nsgo-dev/nsgo/base/locales`, memberikan pesan-pesan paket tersebut dalam bahasa file itu. Menu platform, serta peran dan status yang diumumkan pembaca layar Android dan Windows ketika sistem tidak memiliki kata sendiri untuknya, seperti tab atau kotak pencarian, mengucapkan kata-kata dari `github.com/nsgo-dev/nsgo/desktop/locales`.

@@ -34,6 +34,8 @@ uygulamayı, çevrilmemiş ve kesilmiş metni gösteren bir sözde yerel ayarda 
 
 `i18n.Regional(cx)`, dilden bağımsız olarak kullanıcının haftaları, saatleri ve ölçüleri nasıl okuduğunu söyler: haftaların başladığı gün, 12 veya 24 saatlik zaman, ölçü sistemi ve sıcaklık birimi; bunlar kullanıcının platformda ayarladığı gibi, aksi takdirde bölgesinin kullandığı gibidir. Takvimler ve tarih seçiciler haftalarını orada başlatır ve uygulama `FirstDayOfWeek` veya `HourCycle` ayarlamadıkça saat alanları bu saatleri gösterir; bir kataloğun iletilerinin yazdığı saatler de kullanıcının saat biçimini izler.
 
+Kullanıcı yerine bir dil için `i18n.RegionalOf(lang)` o dilin bölgesindeki haftanın ilk gününü ve saat biçimini verir; `DatePattern`, `FormatDateToParts`, `MonthNames`, `WeekdayNames` ve `DayPeriods` ise tarih kalıplarını, yazılmış bir tarihin türlü parçalarını ve ay, gün ve gün dilimi adlarını verir; takvimler ve tarih girişleri kurmak için kullanılır.
+
 ## NSGo'nun kendi sözcükleri
 
 NSGo'nun bileşenleri sözcüklerini NSGo'nun çevrildiği dillerde söyler. Başka bir dil için, `github.com/nsgo-dev/nsgo/base/locales` gibi bir paketi adlandıran bir anahtar, o paketin iletilerini dosyanın dilinde verir. Platformların menüleri ve sistemin kendi sözcüğü olmadığı yerlerde Android ile Windows ekran okuyucularının duyurduğu sekme veya arama kutusu gibi roller ve durumlar, `github.com/nsgo-dev/nsgo/desktop/locales` sözcüklerini söyler.
