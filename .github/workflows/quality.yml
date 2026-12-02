@@ -66,9 +66,11 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
+      # Keep the shared cache for the full jobs; this one test runs cold.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          cache: false
       - name: Find new duplicate backend functions
         env:
           NSGO_PLATFORM_DUPLICATES_BASE: HEAD^1
