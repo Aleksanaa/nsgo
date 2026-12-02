@@ -21,6 +21,8 @@
 //	view:<node>              the view of that node ID, as traces print it
 //	anything else            a test ID, else a label, else a whole text
 //
+// A prefix such as text or state is only special with its colon.
+//
 // label:, text: and a role's name take /regexp/flags, with JavaScript's
 // i, m and s flags. " >> " chains selectors, each part looking inside the
 // views the last matched, and " >> nth=<i>" keeps one match. Matches come

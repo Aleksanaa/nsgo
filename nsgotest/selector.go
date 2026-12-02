@@ -112,7 +112,10 @@ func parseSelector(s string) (*selector, error) {
 			continue
 		}
 		p := part{nth: -1}
-		kind, arg, _ := strings.Cut(piece, ":")
+		kind, arg, qualified := strings.Cut(piece, ":")
+		if !qualified {
+			kind = ""
+		}
 		var err error
 		switch kind {
 		case "id":
@@ -150,7 +153,7 @@ func parseSelector(s string) (*selector, error) {
 			}
 			p.view = driver.NodeID(id)
 		default:
-			p.text = textMatch{want: strings.TrimSpace(piece), whole: true}
+			p.text = textMatch{want: piece, whole: true}
 		}
 		if err != nil {
 			return nil, err

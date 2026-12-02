@@ -348,6 +348,33 @@ func TestSelectorsMatchBareTextsAndRegularExpressions(t *testing.T) {
 	}
 }
 
+func TestBareSelectorsCanSpellSelectorKinds(t *testing.T) {
+	ids := []string{"live", "state", "hint", "value", "view", "id", "label", "role", "text", "custom:label"}
+	app := Start(t, func(*core.Scope) core.Node {
+		children := make([]core.Node, 0, len(ids)+1)
+		for _, id := range ids {
+			children = append(children, core.View{TestID: id, Style: core.Style{Height: core.Pt(20)}})
+		}
+		children = append(children, core.View{TestID: "fallback", Children: []core.Node{
+			core.View{Label: "state", Style: core.Style{Height: core.Pt(20)}},
+			core.Text{Content: "view"},
+		}})
+		return core.View{Children: children}
+	})
+	for _, id := range ids {
+		want := app.Find("id:" + id)
+		if got := app.Query(id); !slices.Equal(got, []*View{want}) {
+			t.Errorf("bare selector %q matched %d views, want exactly the view with that test ID", id, len(got))
+		}
+	}
+	if got := app.Find("id:fallback >> state"); got.Props.Label != "state" {
+		t.Error("bare state did not fall back to the accessibility label")
+	}
+	if got := app.Find("id:fallback >> view"); got.Text != "view" {
+		t.Error("bare view did not fall back to the whole text")
+	}
+}
+
 // Views hidden, clipped away, outside the window or without an area are
 // not seen; a scroll view's content is, and so is a modal over all.
 func TestQueriesSeeWhatAUserSees(t *testing.T) {
