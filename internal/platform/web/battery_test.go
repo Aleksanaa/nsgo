@@ -4,7 +4,9 @@ package web
 
 import (
 	"math"
+	"syscall/js"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -32,4 +34,45 @@ func TestWebBattery(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestWatchBatteryPlainObject checks that a getBattery answering with a
+// plain object, as privacy extensions such as AdGuard do, neither panics
+// nor is listened to.
+func TestWatchBatteryPlainObject(t *testing.T) {
+	g := js.Global()
+	navigator := g.Get("navigator")
+	if !navigator.Truthy() {
+		t.Skip("requires a browser")
+	}
+	original := navigator.Get("getBattery")
+	stub := js.FuncOf(func(js.Value, []js.Value) any {
+		return g.Get("Promise").Call("resolve", g.Get("Object").New())
+	})
+	defer stub.Release()
+	g.Get("Object").Call("defineProperty", navigator, "getBattery", map[string]any{"value": stub, "configurable": true, "writable": true})
+	defer func() {
+		if original.Truthy() {
+			g.Get("Object").Call("defineProperty", navigator, "getBattery", map[string]any{"value": original, "configurable": true, "writable": true})
+		} else {
+			g.Get("Reflect").Call("deleteProperty", navigator, "getBattery")
+		}
+	}()
+
+	s := &surface{}
+	s.watchBattery()
+	limit := time.Now().Add(3 * time.Second)
+	for !s.watch.battery.Truthy() {
+		if time.Now().After(limit) {
+			t.Fatal("timed out waiting for the battery")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if eventTarget(s.watch.battery) {
+		t.Fatal("a plain object is an event target")
+	}
+	if s.watch.batteryKnown {
+		t.Fatal("a battery without a level or charging flag is known")
+	}
+	s.stopBattery()
 }

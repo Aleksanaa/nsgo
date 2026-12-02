@@ -246,8 +246,12 @@ func (s *surface) watchBattery() {
 		if w.batteryClosed || !w.battery.Truthy() {
 			return
 		}
-		w.batteryLevel = w.battery.Get("level").Float()
-		w.batteryCharge = w.battery.Get("charging").Bool()
+		level, charging := w.battery.Get("level"), w.battery.Get("charging")
+		if level.Type() != js.TypeNumber || charging.Type() != js.TypeBoolean {
+			return
+		}
+		w.batteryLevel = level.Float()
+		w.batteryCharge = charging.Bool()
 		w.batteryKnown = true
 		s.updateEnv()
 	}
@@ -267,8 +271,12 @@ func (s *surface) watchBattery() {
 			return nil
 		}
 		w.battery = args[0]
-		w.battery.Call("addEventListener", "levelchange", w.batteryEvents)
-		w.battery.Call("addEventListener", "chargingchange", w.batteryEvents)
+		// Privacy extensions such as AdGuard answer with a plain object
+		// that cannot be listened to; its values are still read once.
+		if eventTarget(w.battery) {
+			w.battery.Call("addEventListener", "levelchange", w.batteryEvents)
+			w.battery.Call("addEventListener", "chargingchange", w.batteryEvents)
+		}
 		read()
 		return nil
 	})
@@ -284,7 +292,7 @@ func (s *surface) watchBattery() {
 func (s *surface) stopBattery() {
 	w := &s.watch
 	w.batteryClosed = true
-	if w.battery.Truthy() && w.batteryEvents.Truthy() {
+	if w.battery.Truthy() && eventTarget(w.battery) && w.batteryEvents.Truthy() {
 		w.battery.Call("removeEventListener", "levelchange", w.batteryEvents)
 		w.battery.Call("removeEventListener", "chargingchange", w.batteryEvents)
 	}
@@ -293,6 +301,12 @@ func (s *surface) stopBattery() {
 		w.batteryEvents.Release()
 		w.batteryEvents = js.Func{}
 	}
+}
+
+// eventTarget reports whether v can be listened to, as a page's own
+// objects can and a privacy extension's stand-ins may not.
+func eventTarget(v js.Value) bool {
+	return v.Get("addEventListener").Type() == js.TypeFunction && v.Get("removeEventListener").Type() == js.TypeFunction
 }
 
 // webBattery maps a page's battery level and charging flag to a battery.
