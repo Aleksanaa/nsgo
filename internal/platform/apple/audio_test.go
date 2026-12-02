@@ -151,14 +151,39 @@ func (ta *testAudio) native(fn func()) {
 	})
 }
 
-// engineStarts reports whether the sounds' engine starts, starting it.
+// engineStarts reports whether the sounds' engine starts and renders, starting it.
+// A headless machine can start the engine but run no IO cycle. Its first playback
+// then aborts the process with an Objective-C exception that Go cannot recover,
+// so the test skips instead.
 func (ta *testAudio) engineStarts() bool {
 	var started bool
 	onMain(func() {
 		ta.audio.queue.push(func() { started = ta.audio.startEngine() != 0 })
 		ta.audio.flush()
 	})
-	return started
+	if !started {
+		return false
+	}
+	for deadline := time.Now().Add(time.Second); ; {
+		var rendered bool
+		onMain(func() { rendered = ta.audio.outputRenders() })
+		if rendered {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// outputRenders reports whether the engine's output has rendered, which it does once per IO cycle.
+func (a *Audio) outputRenders() bool {
+	if a.engine == 0 {
+		return false
+	}
+	node := a.audioEngine().Send(sel("outputNode"))
+	return node != 0 && objc.Send[objc.ID](node, sel("lastRenderTime")) != 0
 }
 
 func (ta *testAudio) send(id uint32, r driver.AudioRequest) {
