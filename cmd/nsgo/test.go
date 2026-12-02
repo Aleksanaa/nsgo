@@ -241,6 +241,13 @@ func runTests(ctx context.Context, p *project, opts testOptions) error {
 	if opts.target != "" {
 		return runTargetTests(ctx, p, opts)
 	}
+	// The parent owns go test's work directory. A fail-fast run kills the
+	// process group, so the child cannot remove its work directory.
+	workDir, err := os.MkdirTemp("", "nsgo-test-work-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(workDir)
 	if p.steps != nil {
 		opts.run = "^" + stepsTest + "$"
 	}
@@ -309,6 +316,7 @@ func runTests(ctx context.Context, p *project, opts testOptions) error {
 		if opts.trace {
 			cmd.Env = append(cmd.Env, "NSGO_TEST_TRACE=1")
 		}
+		cmd.Env = withEnv(cmd.Env, "GOTMPDIR", workDir)
 		return cmd, nil
 	}
 	runFlags := flags
@@ -349,6 +357,19 @@ func runTests(ctx context.Context, p *project, opts testOptions) error {
 		}
 	}
 	return err
+}
+
+// withEnv returns env with key set to value, replacing earlier values. The
+// child must see one GOTMPDIR: the directory the parent removes.
+func withEnv(env []string, key, value string) []string {
+	out := make([]string, 0, len(env)+1)
+	for _, e := range env {
+		if k, _, ok := strings.Cut(e, "="); ok && k == key {
+			continue
+		}
+		out = append(out, e)
+	}
+	return append(out, key+"="+value)
 }
 
 // runCovers reports whether the run's package patterns name importPath, which they name from dir: a run without patterns of its own tests every package.

@@ -55,6 +55,24 @@ func TestSlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	mark := filepath.Join(t.TempDir(), "mark")
+	fresh := t.TempDir()
+	t.Setenv("TMPDIR", fresh)
+	t.Setenv("TMP", fresh)
+	t.Setenv("TEMP", fresh)
+	assertEmpty := func(when string) {
+		t.Helper()
+		entries, err := os.ReadDir(fresh)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) != 0 {
+			names := make([]string, 0, len(entries))
+			for _, entry := range entries {
+				names = append(names, entry.Name())
+			}
+			t.Fatalf("%s left %v in TMPDIR", when, names)
+		}
+	}
 	env := []string{"GOWORK=off", "GOFLAGS=", "NSGO_FAILFAST_MARK=" + mark}
 
 	err = runTests(t.Context(), p, testOptions{failfast: true, patterns: []string{"./..."}, env: env, args: []string{"-count=1"}})
@@ -64,6 +82,7 @@ func TestSlow(t *testing.T) {
 	if _, statErr := os.Stat(mark); statErr == nil {
 		t.Fatal("a test still running after the failure wrote its mark")
 	}
+	assertEmpty("fail-fast run")
 
 	err = runTests(t.Context(), p, testOptions{patterns: []string{"./..."}, env: env, args: []string{"-count=1"}})
 	if err == nil || !strings.Contains(err.Error(), "test failed") {
@@ -72,6 +91,7 @@ func TestSlow(t *testing.T) {
 	if _, statErr := os.Stat(mark); statErr != nil {
 		t.Fatal("the slow test did not run without -failfast")
 	}
+	assertEmpty("plain run")
 }
 
 // A fail-fast run that stops on a failing subtest counts that subtest as the
