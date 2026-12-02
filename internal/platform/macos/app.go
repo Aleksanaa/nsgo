@@ -484,8 +484,10 @@ func (s *surface) destroy() {
 		window.Send(sel("orderOut:"), objc.ID(0))
 	}
 	s.close()
-	delete(views, s.native)
-	s.native.Send(selRelease)
+	native := s.native
+	s.native = 0
+	delete(views, native)
+	native.Send(selRelease)
 	if window != 0 {
 		// Closed once the batch that destroyed it has returned.
 		apple.OnMain(func() {

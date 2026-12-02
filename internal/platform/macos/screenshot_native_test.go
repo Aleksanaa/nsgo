@@ -5,7 +5,9 @@ package macos
 import (
 	"bytes"
 	"image/png"
+	"sync"
 	"testing"
+	"time"
 	"unsafe"
 
 	"github.com/ebitengine/purego/objc"
@@ -55,16 +57,79 @@ func TestHiddenWindowSkipsCompositeAndUsesFallback(t *testing.T) {
 		}()
 
 		// An ordered-out window is not visible, so WindowServer cannot composite it.
-		ts := &testSurface{s: s, own: s, fixed: true}
 		bounds := objc.Send[apple.CGRect](s.native, selBounds)
-		if data, retry := ts.compositedAttempt(bounds); data != nil || retry {
+		if data, retry := s.compositedAttempt(bounds); data != nil || retry {
 			t.Fatalf("hidden window compositedAttempt = (len=%d, retry=%v), want (nil, false)", len(data), retry)
 		}
-		fallbackPNG := ts.fallbackScreenshot()
+		fallbackPNG := s.fallbackScreenshot()
 		cfg, err := png.DecodeConfig(bytes.NewReader(fallbackPNG))
 		if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
 			t.Fatalf("fallback PNG invalid: cfg=%+v err=%v", cfg, err)
 		}
+	})
+}
+
+var closeWhileCachingView = sync.OnceValue(func() objc.Class {
+	return register("NsgoCloseWhileCachingView", apple.Class("NSView"), nil, []objc.MethodDef{{
+		Cmd: sel("cacheDisplayInRect:toBitmapImageRep:"),
+		Fn: func(self objc.ID, cmd objc.SEL, bounds apple.CGRect, rep objc.ID) {
+			apple.Super(self, cmd, bounds, rep)
+			views[self].surface.destroy()
+		},
+	}})
+})
+
+func TestScreenshotFailsWhenSurfaceCloses(t *testing.T) {
+	onMain(func() {
+		loadAppKit()
+		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+		defer pool.Send(sel("drain"))
+		window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+			apple.Rect(0, 0, 120, 80), uint(styleTitled), uint(2), false)
+		window.Send(sel("setReleasedWhenClosed:"), false)
+		s := newSurface(Options{Width: 120, Height: 80}, false)
+		defer s.destroy()
+		s.window = window
+		loadSetClass()
+		objectSetClass(s.native, closeWhileCachingView())
+		window.Send(sel("setContentView:"), s.native)
+
+		// Never order the window in: the real AppKit fallback redraws it
+		// without depending on a WindowServer frame or screen permissions.
+		ts := &testSurface{s: s, fixed: true}
+		type result struct {
+			png []byte
+			err error
+		}
+		done := make(chan [2]result, 1)
+		go func() {
+			var captures [2]result
+			captures[0].png, captures[0].err = ts.Screenshot()
+			// Wait behind the deferred NSWindow close/release before taking
+			// another screenshot with the same handle.
+			released := make(chan struct{})
+			apple.OnMain(func() { close(released) })
+			<-released
+			captures[1].png, captures[1].err = ts.Screenshot()
+			done <- captures
+		}()
+
+		loop := objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop"))
+		for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); {
+			select {
+			case captures := <-done:
+				for i, shot := range captures {
+					if len(shot.png) != 0 || shot.err == nil || shot.err.Error() != "the surface is closed" {
+						t.Errorf("capture %d: got %d PNG bytes, error %v; want no pixels and the closed surface error", i+1, len(shot.png), shot.err)
+					}
+				}
+				return
+			default:
+				date := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.01)
+				loop.Send(sel("runUntilDate:"), date)
+			}
+		}
+		t.Fatal("screenshot did not return after the surface closed")
 	})
 }
 
@@ -95,12 +160,11 @@ func TestOffscreenPartOfWindowIsCaptured(t *testing.T) {
 		// AppKit keeps a titled window's title bar on the screen but lets its sides go off it; put it back where the test wants it.
 		window.Send(sel("setFrameOrigin:"), apple.CGPoint{X: screen.Origin.X - 200, Y: screen.Origin.Y + 100})
 
-		ts := &testSurface{s: s, own: s, fixed: true}
 		bounds := objc.Send[apple.CGRect](s.native, selBounds)
 		var data []byte
 		for range 20 {
 			objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(sel("runUntilDate:"), objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.05))
-			if data, _ = ts.compositedAttempt(bounds); data != nil {
+			if data, _ = s.compositedAttempt(bounds); data != nil {
 				break
 			}
 		}

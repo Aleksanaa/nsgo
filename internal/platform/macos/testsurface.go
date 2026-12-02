@@ -500,8 +500,11 @@ func (t *testSurface) Scroll(at driver.Point, delta driver.Point) error {
 // screenPoint is p in the global display coordinates CGEvents use: from
 // the main screen's top left.
 func (t *testSurface) screenPoint(p driver.Point) apple.CGPoint {
-	wp := t.windowPoint(p)
-	sp := objc.Send[apple.CGPoint](t.s.window, sel("convertPointToScreen:"), wp)
+	return windowPointOnScreen(t.s.window, t.windowPoint(p))
+}
+
+func windowPointOnScreen(w objc.ID, wp apple.CGPoint) apple.CGPoint {
+	sp := objc.Send[apple.CGPoint](w, sel("convertPointToScreen:"), wp)
 	screens := objc.ID(apple.Class("NSScreen")).Send(sel("screens"))
 	main := screens.Send(sel("objectAtIndex:"), uint(0))
 	h := objc.Send[apple.CGRect](main, sel("frame")).Size.Height
@@ -1063,17 +1066,31 @@ func (t *testSurface) Answer(id uint32, index int) error {
 // an AppKit cacheDisplayInRect: redraw omits. Returns retry=true when the
 // window is visible and not minimized but WindowServer has not finished
 // compositing a full frame yet. Must be called on the main thread.
-func (t *testSurface) compositedAttempt(bounds apple.CGRect) (data []byte, retry bool) {
-	w := t.s.window
-	if w == 0 || bounds.Size.Width <= 0 || bounds.Size.Height <= 0 ||
-		!objc.Send[bool](w, sel("isVisible")) || objc.Send[bool](w, sel("isMiniaturized")) {
+func (s *surface) compositedAttempt(bounds apple.CGRect) (data []byte, retry bool) {
+	v, w := s.native, s.window
+	if s.closed || !screenshotWindowVisible(w, bounds) {
 		return nil, false
 	}
+	// Display and layer commits can call back into AppKit and close the
+	// surface. Keep these objects alive until those calls have returned.
+	v.Send(sel("retain"))
+	defer v.Send(selRelease)
+	w.Send(sel("retain"))
+	defer w.Send(selRelease)
 	// Flush pending AppKit display and Core Animation layer commits so
 	// WindowServer's composite reflects the settled scene.
-	t.s.commitPending()
+	s.commitPending()
+	if s.closed {
+		return nil, false
+	}
 	w.Send(sel("displayIfNeeded"))
+	if s.closed {
+		return nil, false
+	}
 	objc.ID(apple.Class("CATransaction")).Send(sel("flush"))
+	if s.closed {
+		return nil, false
+	}
 	number := objc.Send[int](w, sel("windowNumber"))
 	if number <= 0 {
 		return nil, true
@@ -1081,8 +1098,8 @@ func (t *testSurface) compositedAttempt(bounds apple.CGRect) (data []byte, retry
 	if loadCG(); cgWindowListCreateImage == nil && cgWindowListCreateImageFromArray == nil {
 		return nil, false
 	}
-	// screenPoint is in the global top-left coordinates CGWindowListCreateImage takes.
-	origin := t.screenPoint(driver.Point{})
+	wp := objc.Send[apple.CGPoint](v, sel("convertPoint:toView:"), apple.CGPoint{}, objc.ID(0))
+	origin := windowPointOnScreen(w, wp)
 	const (
 		windowListIncludingWindow    = 1 << 3
 		windowImageBoundsIgnoreFrame = 1 << 0
@@ -1090,9 +1107,9 @@ func (t *testSurface) compositedAttempt(bounds apple.CGRect) (data []byte, retry
 	)
 	rect := apple.Rect(origin.X, origin.Y, bounds.Size.Width, bounds.Size.Height)
 	const imageOptions = windowImageBoundsIgnoreFrame | windowImageBestResolution
-	image := t.popupImage(rect, uint32(number), imageOptions)
+	image := s.popupImage(rect, uint32(number), imageOptions)
 	if image == 0 && cgWindowListCreateImage != nil {
-		image = t.windowImage(w, rect, uint32(number), windowListIncludingWindow, imageOptions)
+		image = windowImage(w, rect, uint32(number), windowListIncludingWindow, imageOptions)
 	}
 	if image == 0 {
 		return nil, true
@@ -1116,6 +1133,11 @@ func (t *testSurface) compositedAttempt(bounds apple.CGRect) (data []byte, retry
 	}
 	data, _ = pngFromBitmapRep(rep)
 	return data, data == nil
+}
+
+func screenshotWindowVisible(w objc.ID, bounds apple.CGRect) bool {
+	return w != 0 && bounds.Size.Width > 0 && bounds.Size.Height > 0 &&
+		objc.Send[bool](w, sel("isVisible")) && !objc.Send[bool](w, sel("isMiniaturized"))
 }
 
 // bitmapRepIsAllZero reports whether rep is an alpha-bearing interleaved bitmap
@@ -1148,18 +1170,17 @@ func bitmapRepIsAllZero(rep objc.ID) bool {
 // compositedSC captures the window through ScreenCaptureKit's current-process
 // API (macOS 14.4+, no Screen Recording permission required) when
 // CGWindowListCreateImage is unavailable or did not produce a composite.
-func (t *testSurface) compositedSC() []byte {
+func (s *surface) compositedSC() []byte {
 	ch := make(chan []byte, 1)
 	var minW, minH int
 	var opaque, started bool
 	onMainSync(func() {
-		v, w := t.s.native, t.s.window
-		if v == 0 || w == 0 || (t.s.popup != 0 && t.s.tracking) ||
-			!objc.Send[bool](w, sel("isVisible")) || objc.Send[bool](w, sel("isMiniaturized")) {
+		v, w := s.native, s.window
+		if s.closed || v == 0 || w == 0 || (s.popup != 0 && s.tracking) {
 			return
 		}
 		bounds := objc.Send[apple.CGRect](v, selBounds)
-		if bounds.Size.Width <= 0 || bounds.Size.Height <= 0 {
+		if !screenshotWindowVisible(w, bounds) {
 			return
 		}
 		number := objc.Send[int](w, sel("windowNumber"))
@@ -1174,6 +1195,7 @@ func (t *testSurface) compositedSC() []byte {
 		minH = int(math.Floor(bounds.Size.Height * scale))
 		opaque = objc.Send[bool](w, sel("isOpaque"))
 		loadCapture()
+		// Only the window number and geometry cross the asynchronous boundary.
 		started = captureOwnWindow(uint32(number), frame, region, scale, func(data []byte, err error) {
 			if err != nil {
 				ch <- nil
@@ -1220,7 +1242,7 @@ func imageIsAllTransparent(img image.Image) bool {
 }
 
 // windowImage captures the whole window and crops it to rect, in the global top-left coordinates CGWindowListCreateImage takes. A capture of rect itself keeps only the part of the window that is on a screen and leaves the rest transparent, as when a window larger than its screen is centred on it; the whole window's composite does not depend on the screen. https://github.com/nsgo-dev/nsgo/issues/2788
-func (t *testSurface) windowImage(w objc.ID, rect apple.CGRect, number, option, imageOptions uint32) uintptr {
+func windowImage(w objc.ID, rect apple.CGRect, number, option, imageOptions uint32) uintptr {
 	whole := cgWindowListCreateImage(apple.Rect(math.Inf(1), math.Inf(1), 0, 0), option, number, imageOptions)
 	if whole == 0 {
 		return 0
@@ -1242,8 +1264,8 @@ func (t *testSurface) windowImage(w objc.ID, rect apple.CGRect, number, option, 
 
 // popupImage uses only explicit window IDs: other apps' windows must never
 // appear in the capture, even if they overlap the window or its menu.
-func (t *testSurface) popupImage(bounds apple.CGRect, window, options uint32) uintptr {
-	if t.s.popup == 0 || !t.s.tracking || cgWindowListCreateImageFromArray == nil || !loadWindowList() {
+func (s *surface) popupImage(bounds apple.CGRect, window, options uint32) uintptr {
+	if s.popup == 0 || !s.tracking || cgWindowListCreateImageFromArray == nil || !loadWindowList() {
 		return 0
 	}
 	const windowListAboveWindow = 1 << 1
@@ -1305,6 +1327,24 @@ func pngFromBitmapRep(rep objc.ID) ([]byte, error) {
 	return apple.Bytes(data), nil
 }
 
+var errScreenshotClosed = errors.New("the surface is closed")
+
+// screenshotOnMain checks lifetime before touching AppKit and again after
+// rendering, which can reenter the main loop and tear the surface down.
+func (s *surface) screenshotOnMain(fn func()) error {
+	var closed bool
+	onMainSync(func() {
+		if !s.closed {
+			fn()
+		}
+		closed = s.closed
+	})
+	if closed {
+		return errScreenshotClosed
+	}
+	return nil
+}
+
 // Screenshot implements testhost.Surface.
 func (t *testSurface) Screenshot() ([]byte, error) {
 	res, err := t.ScreenshotDetailed()
@@ -1316,6 +1356,7 @@ func (t *testSurface) Screenshot() ([]byte, error) {
 // fall back to AppKit's cacheDisplayInRect: redraw.
 func (t *testSurface) ScreenshotDetailed() (testhost.ScreenshotResult, error) {
 	t.follow()
+	s := t.s
 	const (
 		compositeWait = 500 * time.Millisecond
 		compositeStep = 20 * time.Millisecond
@@ -1325,19 +1366,19 @@ func (t *testSurface) ScreenshotDetailed() (testhost.ScreenshotResult, error) {
 	deadline := time.Now().Add(compositeWait)
 	for {
 		var retry bool
-		onMainSync(func() {
-			v := t.s.native
+		if err := s.screenshotOnMain(func() {
+			v := s.native
 			if v == 0 {
 				return
 			}
 			bounds := objc.Send[apple.CGRect](v, selBounds)
-			pngData, retry = t.compositedAttempt(bounds)
-			if pngData == nil {
-				w := t.s.window
-				trySC = w != 0 && bounds.Size.Width > 0 && bounds.Size.Height > 0 &&
-					objc.Send[bool](w, sel("isVisible")) && !objc.Send[bool](w, sel("isMiniaturized"))
+			pngData, retry = s.compositedAttempt(bounds)
+			if pngData == nil && !s.closed {
+				trySC = screenshotWindowVisible(s.window, bounds)
 			}
-		})
+		}); err != nil {
+			return testhost.ScreenshotResult{}, err
+		}
 		if pngData != nil {
 			return testhost.ScreenshotResult{PNG: pngData}, nil
 		}
@@ -1347,35 +1388,49 @@ func (t *testSurface) ScreenshotDetailed() (testhost.ScreenshotResult, error) {
 		time.Sleep(compositeStep)
 	}
 	if trySC {
-		if pngData = t.compositedSC(); pngData != nil {
-			return testhost.ScreenshotResult{PNG: pngData}, nil
-		}
+		pngData = s.compositedSC()
 	}
-	onMainSync(func() {
-		pngData = t.fallbackScreenshot()
-	})
+	fallback := pngData == nil
+	// A ScreenCaptureKit result may arrive after its surface was destroyed.
+	// Check again before accepting its pixels or asking AppKit to redraw.
+	if err := s.screenshotOnMain(func() {
+		if fallback {
+			pngData = s.fallbackScreenshot()
+		}
+	}); err != nil {
+		return testhost.ScreenshotResult{}, err
+	}
 	if pngData == nil {
 		return testhost.ScreenshotResult{}, errors.New("the window drew nothing")
 	}
-	return testhost.ScreenshotResult{PNG: pngData, Fallback: true}, nil
+	return testhost.ScreenshotResult{PNG: pngData, Fallback: fallback}, nil
 }
 
 // fallbackScreenshot redraws the surface through AppKit's cacheDisplayInRect:
 // when WindowServer's composite is unavailable. Must be called on the main thread.
-func (t *testSurface) fallbackScreenshot() []byte {
-	v := t.s.native
-	if v == 0 {
+func (s *surface) fallbackScreenshot() []byte {
+	v := s.native
+	if s.closed || v == 0 {
 		return nil
+	}
+	v.Send(sel("retain"))
+	defer v.Send(selRelease)
+	if w := s.window; w != 0 {
+		w.Send(sel("retain"))
+		defer w.Send(selRelease)
 	}
 	bounds := objc.Send[apple.CGRect](v, selBounds)
 	screenshotFallbackOnce.Do(func() {
 		log.Printf("nsgo: macOS composited screenshot unavailable; falling back to cacheDisplayInRect: (shadows, animations and visual effects may be missing)")
 	})
 	rep := v.Send(sel("bitmapImageRepForCachingDisplayInRect:"), bounds)
-	if rep == 0 {
+	if s.closed || rep == 0 {
 		return nil
 	}
 	v.Send(sel("cacheDisplayInRect:toBitmapImageRep:"), bounds, rep)
+	if s.closed {
+		return nil
+	}
 	pngData, _ := pngFromBitmapRep(rep)
 	return pngData
 }

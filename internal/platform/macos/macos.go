@@ -1155,6 +1155,7 @@ func (s *surface) close() {
 		}
 	}
 	delete(menuTargets, s.menuTarget)
+	s.window = 0
 	if s.test != nil {
 		s.test.main.CompareAndSwap(s, nil)
 	}
