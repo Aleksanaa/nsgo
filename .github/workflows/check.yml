@@ -60,11 +60,13 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Build and vet five targets
-        run: go tool nsgo check -target macos_arm64,windows_x64,linux_x64,web,tui -jobs 2
+      # The nested module check takes seconds, so it runs before the vet.
+      # A stale go.mod then fails the job in a minute, not after five.
       - name: Check the benchmark module
         run: go list -mod=readonly ./...
         working-directory: benchmark
+      - name: Build and vet five targets
+        run: go tool nsgo check -target macos_arm64,windows_x64,linux_x64,web,tui -jobs 2
 
   check-targets-b:
     name: Build and vet (targets B)
