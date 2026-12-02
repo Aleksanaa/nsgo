@@ -1,8 +1,6 @@
 package i18n
 
 import (
-	"math"
-	"strconv"
 	"strings"
 	"time"
 
@@ -36,153 +34,14 @@ func Cardinal(lang string, n float64) Category { return cardinalCategory(lang, n
 // other in English (1st, 2nd, 3rd, 4th).
 func Ordinal(lang string, n float64) Category { return ordinalCategory(lang, n) }
 
-type numberSymbols struct {
-	decimal     string
-	group       string
-	minGroup    int // minimum integer digits before inserting grouping (4 means group at >= 1000, 5 at >= 10000)
-	indianGroup bool
-	percentPre  string
-	percentPost string
-}
-
-func symbolsFor(lang string) numberSymbols {
-	t, ok := cldr.ParseTag(lang)
-	base, region := "", ""
-	if ok {
-		base, region = t.Lang, t.Region
-	} else {
-		base = langBase(lang)
-	}
-	// Defaults match root / en.
-	s := numberSymbols{decimal: ".", group: ",", minGroup: 4, percentPost: "%"}
-	switch base {
-	case "de":
-		if region == "CH" || region == "LI" {
-			s.decimal, s.group, s.percentPost = ".", "\u2019", "\u00a0%"
-		} else {
-			s.decimal, s.group, s.percentPost = ",", ".", "\u00a0%"
-		}
-	case "fr":
-		s.decimal, s.group, s.percentPost = ",", "\u00a0", "\u00a0%"
-	case "es":
-		if region == "MX" || region == "US" || region == "PR" || region == "DO" || region == "GT" || region == "HN" || region == "NI" || region == "PA" || region == "SV" || region == "PE" {
-			s.decimal, s.group, s.percentPost = ".", ",", "\u00a0%"
-		} else {
-			s.decimal, s.group, s.minGroup, s.percentPost = ",", ".", 5, "\u00a0%"
-		}
-	case "it":
-		if region == "CH" {
-			s.decimal, s.group, s.percentPost = ".", "\u2019", "%"
-		} else {
-			s.decimal, s.group, s.percentPost = ",", ".", "%"
-		}
-	case "nl", "pt", "da", "el", "ro", "id", "vi", "ca", "gl", "eu", "is", "hr", "sr", "bs", "sl", "mk":
-		s.decimal, s.group = ",", "."
-		if base == "da" || base == "el" || base == "sl" || base == "hr" {
-			s.percentPost = "\u00a0%"
-		}
-	case "tr":
-		s.decimal, s.group, s.percentPre, s.percentPost = ",", ".", "%", ""
-	case "pl", "cs", "sk", "fi", "sv", "nb", "nn", "no", "ru", "uk", "be", "bg", "hu", "lt", "lv", "et", "kk", "ky", "uz", "az", "ka", "hy", "sq":
-		s.decimal, s.group = ",", "\u00a0"
-		if base == "pl" || base == "bg" || base == "et" {
-			s.minGroup = 5
-		}
-		if base == "cs" || base == "sk" || base == "fi" || base == "sv" || base == "nb" || base == "nn" || base == "no" || base == "lt" || base == "ka" {
-			s.percentPost = "\u00a0%"
-		}
-	case "hi", "bn", "gu", "kn", "ml", "mr", "or", "pa", "ta", "te", "as":
-		s.indianGroup = true
-	case "en":
-		if region == "IN" {
-			s.indianGroup = true
-		}
-	}
-	return s
-}
-
 func formatDecimal(lang string, n float64, minFrac, maxFrac int, group, percent bool) string {
-	if math.IsNaN(n) {
-		return "NaN"
-	}
-	if math.IsInf(n, 1) {
-		return "∞"
-	}
-	if math.IsInf(n, -1) {
-		return "-∞"
-	}
-	sym := symbolsFor(lang)
-	if percent {
-		n *= 100
-	}
-	neg := math.Signbit(n)
-	abs := math.Abs(n)
-	raw := strconv.FormatFloat(abs, 'f', maxFrac, 64)
-	whole, frac, hasFrac := strings.Cut(raw, ".")
-	if hasFrac {
-		for len(frac) > minFrac && frac[len(frac)-1] == '0' {
-			frac = frac[:len(frac)-1]
-		}
-	}
-	if whole == "0" && frac == "" {
-		neg = false
-	}
-	if group && len(whole) >= sym.minGroup {
-		whole = insertGrouping(whole, sym.group, sym.indianGroup)
-	}
-	var b strings.Builder
-	if neg {
-		b.WriteByte('-')
-	}
-	if percent && sym.percentPre != "" {
-		b.WriteString(sym.percentPre)
-	}
-	b.WriteString(whole)
-	if len(frac) > 0 {
-		b.WriteString(sym.decimal)
-		b.WriteString(frac)
-	}
-	if percent && sym.percentPost != "" {
-		b.WriteString(sym.percentPost)
-	}
-	return b.String()
-}
-
-func insertGrouping(whole, sep string, indian bool) string {
-	n := len(whole)
-	if n <= 3 {
-		return whole
-	}
-	var parts []string
-	end := n
-	first := 3
-	step := 3
-	if indian {
-		step = 2
-	}
-	if end > first {
-		parts = append(parts, whole[end-first:end])
-		end -= first
-		for end > step {
-			parts = append(parts, whole[end-step:end])
-			end -= step
-		}
-	}
-	if end > 0 {
-		parts = append(parts, whole[:end])
-	}
-	var b strings.Builder
-	for i := len(parts) - 1; i >= 0; i-- {
-		if i < len(parts)-1 {
-			b.WriteString(sep)
-		}
-		b.WriteString(parts[i])
-	}
-	return b.String()
+	return cldr.FormatNumber(lang, n, cldr.NumberOptions{MinFraction: minFrac, MaxFraction: maxFrac, NoGroup: !group, Percent: percent})
 }
 
 // FormatNumber writes n in lang's way, with up to three fraction digits
-// and grouped: 1,234.5 in English, 1.234,5 in German.
+// and grouped, in the digits, symbols and grouping of its default
+// numbering system by CLDR: 1,234.5 in English, 1.234,5 in German,
+// ١٬٢٣٤٫٥ in Egyptian Arabic, −2 in Swedish.
 func FormatNumber(lang string, n float64) string { return formatDecimal(lang, n, 0, 3, true, false) }
 
 // FormatInteger writes n rounded to an integer in lang's way.

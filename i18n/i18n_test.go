@@ -1,6 +1,7 @@
 package i18n_test
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -84,7 +85,25 @@ func TestFormat(t *testing.T) {
 		{i18n.FormatNumber("en", 1.0004), "1"},
 		{i18n.FormatInteger("en", 1234.4), "1,234"},
 		{i18n.FormatPercent("en", 0.25), "25%"},
-		{i18n.FormatNumber("fr", 1234567), "1\u00a0234\u00a0567"},
+		{i18n.FormatNumber("fr", 1234567), "1\u202f234\u202f567"},
+		{i18n.FormatNumber("ar-EG", 1234.5), "١٬٢٣٤٫٥"},
+		{i18n.FormatNumber("ar-EG", -1234.5), "\u061c-١٬٢٣٤٫٥"},
+		{i18n.FormatPercent("ar-EG", 0.25), "٢٥٪\u061c"},
+		{i18n.FormatNumber("ar", -2), "\u200e-2"},
+		{i18n.FormatNumber("fa", 1234.5), "۱٬۲۳۴٫۵"},
+		{i18n.FormatNumber("sv", -2), "−2"},
+		{i18n.FormatNumber("sv", -0.0001), "0"},
+		{i18n.FormatNumber("es", 1234), "1234"},
+		{i18n.FormatNumber("es", 12345), "12.345"},
+		{i18n.FormatNumber("hi", 12345678), "1,23,45,678"},
+		{i18n.FormatNumber("en-IN", 12345678.9), "1,23,45,678.9"},
+		{i18n.FormatNumber("bn", 1234), "১,২৩৪"},
+		{i18n.FormatPercent("tr", -0.25), "-%25"},
+		{i18n.FormatPercent("de", 0.25), "25\u00a0%"},
+		{i18n.FormatNumber("de-CH", 1234.5), "1'234.5"},
+		{i18n.FormatNumber("en", math.Inf(-1)), "-∞"},
+		{i18n.FormatNumber("en", math.NaN()), "NaN"},
+		{i18n.FormatNumberSkeleton("en", 1234.5, "group-off"), "1234.5"},
 		{i18n.FormatNumberSkeleton("en", 1.5, ".00"), "1.50"},
 		{i18n.FormatDate("en", day, i18n.DateOptions{Date: i18n.MediumStyle}), "Jan 5, 2026"},
 		{i18n.FormatDate("de", day, i18n.DateOptions{Date: i18n.ShortStyle, Time: i18n.ShortStyle}), "05.01.26, 13:07"},
