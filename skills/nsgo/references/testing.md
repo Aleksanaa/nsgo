@@ -129,7 +129,7 @@ On HarmonyOS, `nsgo test -target harmonyos` uses `build.harmonyos_bundles` and r
 
 HarmonyOS target tests have fresh data, cache and log directories under `os.TempDir()` and can use Go file operations there.
 
-On macOS, test windows accept only the test host's input, so the developer's mouse, keyboard and trackpad cannot change their scenes while the suite runs.
+On macOS, test windows accept only the test host's input. Desktop focus changes and clicks in other apps do not hide a `HideOnBlur` panel; use `Surface.BlurWindow()` to test hiding a panel that takes focus.
 
 Test windows take keys without activating the app. AppKit may refuse a field's click while another app is active, which `Focus` and `Type` diagnose. `-activate` lets the test app take the keyboard on an unlocked desktop before a field click or key step. It needs tests that import `github.com/nsgo-dev/nsgo` (a blank import is enough) and call `nsgotest.Main` in `TestMain`.
 

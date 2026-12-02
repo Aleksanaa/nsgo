@@ -182,7 +182,7 @@ Tests run in a real window with the platform's own input. Discovery follows the 
 nsgo test -target macos
 ```
 
-On macOS, test windows ignore mouse, keyboard and trackpad input from outside the test host, so using the machine while a suite runs does not change its scenes. The test's own steps still work.
+On macOS, test windows ignore mouse, keyboard and trackpad input from outside the test host. Desktop focus changes and clicks in other apps do not hide a `HideOnBlur` panel. To test hiding a panel that takes focus, call `BlurWindow()` on its test `Surface`.
 
 Test windows take the test's keys without activating the app, so the app you work in stays in front. AppKit may refuse a field's click while another app is active. `Focus` and `Type` diagnose that refusal. `nsgo test -target macos -activate` lets the test app activate and take the keyboard before it clicks a field or presses keys. It needs an unlocked desktop session, and tests that import `github.com/nsgo-dev/nsgo` (a blank import is enough) and start `nsgotest.Main` or `nsgotest.MainFunc` from `TestMain`.
 

@@ -270,7 +270,7 @@ func TestPanelFrameRepicksStationaryNativeHover(t *testing.T) {
 		front := func() int {
 			return objc.Send[int](objc.ID(apple.Class("NSWindow")), sel("windowNumberAtPoint:belowWindowWithWindowNumber:"), point, 0)
 		}
-		cover := newPanel(driver.SurfaceConfig{Width: 100, Height: 80, NoActivate: true})
+		cover := newPanel(driver.SurfaceConfig{Width: 100, Height: 80, NoActivate: true}, false)
 		cover.Send(sel("setReleasedWhenClosed:"), false)
 		defer cover.Send(selRelease)
 		defer cover.Send(sel("close"))

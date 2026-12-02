@@ -280,7 +280,7 @@ func materialsBlendBehindATransparentPanel(t *testing.T) {
 	loadAppKit()
 	pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
 	defer pool.Send(sel("drain"))
-	panel := newPanel(driver.SurfaceConfig{Kind: driver.SurfacePanel, Width: 240, Height: 160, Transparent: true})
+	panel := newPanel(driver.SurfaceConfig{Kind: driver.SurfacePanel, Width: 240, Height: 160, Transparent: true}, false)
 	panel.Send(sel("setReleasedWhenClosed:"), false)
 	defer func() {
 		panel.Send(sel("close"))

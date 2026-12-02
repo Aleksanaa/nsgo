@@ -332,15 +332,21 @@ func (t *testSurface) mouseButtonStep(at driver.Point, button driver.MouseButton
 	}
 }
 
-// BlurWindow implements testhost.BlurWindowSurface, releasing held keys and mouse buttons as NSWindowDidResignKeyNotification does.
+// BlurWindow releases held input and simulates a HideOnBlur panel losing the focus in a test.
 func (t *testSurface) BlurWindow() error {
 	t.follow()
+	t.heldFlags = 0
+	clear(t.heldModifiers)
+	clear(t.heldCodes)
 	onMainSync(func() {
 		if t.s.closed {
 			return
 		}
 		t.s.releaseKeys()
 		t.s.releaseMouseButtons()
+		if t.test != nil && t.s.hideOnBlur && !t.s.noActivate && objc.Send[bool](t.s.window, sel("isVisible")) {
+			t.s.hidePanel(true)
+		}
 	})
 	return nil
 }
@@ -682,12 +688,12 @@ func (t *testSurface) performUntargeted(item objc.ID) bool {
 
 // activates reports whether the run opted in to activating the test app for the keyboard (nsgo test -target macos -activate). Live surfaces never activate here.
 func (t *testSurface) activates() bool {
-	return t.test != nil && os.Getenv("NSGO_TEST_ACTIVATE") == "1"
+	return t.test != nil && t.test.activate
 }
 
 // keyboard readies the window for a key step. A live surface's window becomes key within the app, without activating it, as the test host gives a test's window as it opens. A test's window is activated only with the run's opt-in; otherwise key delivers to it in the background.
 func (t *testSurface) keyboard() error {
-	if t.test != nil && (!t.fixed || t.activates()) {
+	if t.test != nil && (!t.fixed || t.s.kind == driver.SurfacePanel || t.activates()) {
 		return t.PrepareKeyboard()
 	}
 	onMainSync(func() {
@@ -701,7 +707,7 @@ func (t *testSurface) keyboard() error {
 // PrepareKeyboard implements testhost.KeyboardSurface. With the run's opt-in it activates the app and waits up to 2 seconds for it to be active with its window key: AppKit activates asynchronously, so the wait polls from the test goroutine rather than blocking the main thread. Without the opt-in it leaves the user's active app alone and does nothing.
 func (t *testSurface) PrepareKeyboard() error {
 	t.follow()
-	if !t.activates() {
+	if !t.activates() || t.s.noActivate {
 		return nil
 	}
 	deadline := time.Now().Add(2 * time.Second)

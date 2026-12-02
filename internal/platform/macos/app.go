@@ -102,7 +102,8 @@ func (o *surface) openSurface(cfg driver.SurfaceConfig) {
 	}
 	var window objc.ID
 	if cfg.Kind == driver.SurfacePanel {
-		window = newPanel(cfg)
+		// AppKit can otherwise make a panel key on a scripted click, even if it was shown without taking focus.
+		window = newPanel(cfg, o.test != nil && !o.test.activate)
 	} else {
 		style := uint(styleTitled | styleClosable | styleMiniaturizable | styleResizable)
 		if cfg.Transparent {
@@ -205,7 +206,7 @@ func (o *surface) openSurface(cfg driver.SurfaceConfig) {
 }
 
 // newPanel returns a panel of cfg's size, above the windows of every space: titled for its rounded corners and shadow, with no title bar or controls; or, transparent, borderless, clear and without a shadow, so that only what the app draws shows, its own corners and shadow among it.
-func newPanel(cfg driver.SurfaceConfig) objc.ID {
+func newPanel(cfg driver.SurfaceConfig, backgroundTest bool) objc.ID {
 	if classPanel == 0 {
 		no := func(objc.ID, objc.SEL) bool { return false }
 		yes := func(objc.ID, objc.SEL) bool { return true }
@@ -218,7 +219,7 @@ func newPanel(cfg driver.SurfaceConfig) objc.ID {
 		})
 	}
 	class := classPanel
-	if cfg.NoActivate {
+	if cfg.NoActivate || backgroundTest {
 		class = classStillPanel
 	}
 	size := apple.CGSize{Width: float64(cfg.Width), Height: float64(cfg.Height)}
@@ -260,7 +261,8 @@ func (s *surface) attach(app *engine.Engine) {
 		return
 	}
 	s.observe()
-	if s.hideOnBlur {
+	// The test host controls when panels blur; the user's desktop does not.
+	if s.hideOnBlur && s.test == nil {
 		center := objc.ID(apple.Class("NSNotificationCenter")).Send(sel("defaultCenter"))
 		s.stops = append(s.stops, apple.Observe(center, apple.Global(appKitPath, "NSWindowDidResignKeyNotification"),
 			func(note objc.ID) {
@@ -377,9 +379,9 @@ func (s *surface) fitPanel(f driver.WindowFrame) {
 	s.setPanelFrame(frame, f.Animated, time.Now())
 }
 
-// orderPanelFront shows a panel in front, as the key window unless it never takes the keyboard: then orderFrontRegardless leaves the key window, and the app in front, as they are.
+// orderPanelFront shows a panel in front. Tests deliver their keyboard input directly unless they opt in to activation; NoActivate panels never take the keyboard.
 func (s *surface) orderPanelFront() {
-	if s.noActivate {
+	if s.noActivate || s.test != nil {
 		s.window.Send(sel("orderFrontRegardless"))
 	} else {
 		s.window.Send(sel("makeKeyAndOrderFront:"), objc.ID(0))

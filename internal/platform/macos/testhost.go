@@ -31,7 +31,7 @@ func (host) Main(run func() int) {
 
 func (host) Open(app func(cx *core.Scope) core.Node, o testhost.Options) (testhost.Surface, error) {
 	var s *surface
-	test := &testWindow{options: o}
+	test := &testWindow{options: o, activate: os.Getenv("NSGO_TEST_ACTIVATE") == "1"}
 	onMainSync(func() {
 		s = startTest(app, Options{Title: "NSGo test", Width: o.Size.Width, Height: o.Size.Height, Perf: o.FPS}, test)
 	})
