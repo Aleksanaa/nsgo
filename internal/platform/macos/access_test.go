@@ -675,3 +675,115 @@ func accessibilityLevel(t *testing.T) {
 	heading.native.Send(selRelease)
 	item.native.Send(selRelease)
 }
+
+// TestAccessibilityFollowsChangedProps checks, through the NSAccessibility properties VoiceOver reads, that a view's role, help, enabled, selected, expanded, hidden and value follow each change of its props, now that updateAccessibility sends AppKit only what changed.
+func TestAccessibilityFollowsChangedProps(t *testing.T) {
+	onMain(func() { accessibilityFollowsChangedProps(t) })
+}
+
+func accessibilityFollowsChangedProps(t *testing.T) {
+	loadAppKit()
+	v := &view{id: 1, kind: driver.KindView, native: objc.ID(classView).Send(selNew)}
+	views[v.native] = v
+	defer func() {
+		delete(views, v.native)
+		v.native.Send(selRelease)
+	}()
+	str := func(s string) string { return apple.GoString(v.native.Send(sel(s))) }
+	is := func(s string) bool { return objc.Send[bool](v.native, sel(s)) }
+	number := func() (int, bool) {
+		val := v.native.Send(sel("accessibilityValue"))
+		if val == 0 || !objc.Send[bool](val, sel("isKindOfClass:"), objc.ID(apple.Class("NSNumber"))) {
+			return 0, false
+		}
+		return objc.Send[int](val, sel("intValue")), true
+	}
+	set := func(p driver.ViewProps) {
+		t.Helper()
+		v.setProps(&p)
+	}
+
+	set(driver.ViewProps{Role: driver.RoleCheckbox, Label: "Box", Hint: "Toggles"})
+	if got := str("accessibilityRole"); got != "AXCheckBox" {
+		t.Errorf("checkbox role = %q, want AXCheckBox", got)
+	}
+	if got := str("accessibilityHelp"); got != "Toggles" {
+		t.Errorf("help = %q, want Toggles", got)
+	}
+	if n, ok := number(); !ok || n != 0 {
+		t.Errorf("unchecked value = %d, %v; want 0", n, ok)
+	}
+	set(driver.ViewProps{Role: driver.RoleCheckbox, Label: "Box", Hint: "Toggles", Checked: true})
+	if n, ok := number(); !ok || n != 1 {
+		t.Errorf("checked value = %d, %v; want 1", n, ok)
+	}
+	set(driver.ViewProps{Role: driver.RoleCheckbox, Label: "Box", Checked: true, Disabled: true})
+	if is("isAccessibilityEnabled") {
+		t.Error("disabled checkbox is enabled")
+	}
+	if got := v.native.Send(sel("accessibilityHelp")); got != 0 {
+		t.Errorf("cleared help = %q, want nil", apple.GoString(got))
+	}
+
+	// A heading's level 1 is the same number as the checked box's value.
+	set(driver.ViewProps{Role: driver.RoleHeader, Label: "Title", Level: 1})
+	if got := str("accessibilityRole"); got != "AXHeading" {
+		t.Errorf("heading role = %q, want AXHeading", got)
+	}
+	if !is("isAccessibilityEnabled") {
+		t.Error("enabled heading is disabled")
+	}
+	if n, ok := number(); !ok || n != 1 {
+		t.Errorf("heading level 1 value = %d, %v; want 1", n, ok)
+	}
+	set(driver.ViewProps{Role: driver.RoleHeader, Label: "Title", Level: 2})
+	if n, ok := number(); !ok || n != 2 {
+		t.Errorf("heading level 2 value = %d, %v; want 2", n, ok)
+	}
+
+	set(driver.ViewProps{Role: driver.RoleTab, Label: "Tab", Selected: true})
+	if got := str("accessibilitySubrole"); got != "AXTabButton" {
+		t.Errorf("tab subrole = %q, want AXTabButton", got)
+	}
+	if !is("isAccessibilitySelected") {
+		t.Error("selected tab is not selected")
+	}
+	set(driver.ViewProps{Role: driver.RoleTab, Label: "Tab"})
+	if is("isAccessibilitySelected") {
+		t.Error("unselected tab is selected")
+	}
+
+	set(driver.ViewProps{Role: driver.RoleButton, Label: "More", Expandable: true, Expanded: true})
+	if got := v.native.Send(sel("accessibilitySubrole")); got != 0 {
+		t.Errorf("button subrole = %q, want nil", apple.GoString(got))
+	}
+	if !is("isAccessibilityExpanded") {
+		t.Error("expanded button is collapsed")
+	}
+	set(driver.ViewProps{Role: driver.RoleButton, Label: "More", Expandable: true})
+	if is("isAccessibilityExpanded") {
+		t.Error("collapsed button is expanded")
+	}
+
+	set(driver.ViewProps{Role: driver.RoleButton, Label: "More", Value: driver.AccessibilityValue{Text: "one"}})
+	if got := str("accessibilityValue"); got != "one" {
+		t.Errorf("text value = %q, want one", got)
+	}
+	set(driver.ViewProps{Role: driver.RoleButton, Label: "More", Value: driver.AccessibilityValue{Text: "two"}})
+	if got := str("accessibilityValue"); got != "two" {
+		t.Errorf("changed text value = %q, want two", got)
+	}
+	set(driver.ViewProps{Role: driver.RoleButton, Label: "More"})
+	if got := v.native.Send(sel("accessibilityValue")); got != 0 {
+		t.Errorf("cleared value = %q, want nil", apple.GoString(got))
+	}
+
+	set(driver.ViewProps{Role: driver.RoleButton, Label: "More", ElementsHidden: true})
+	if !is("isAccessibilityHidden") || is("isAccessibilityElement") {
+		t.Error("a view hiding its elements is still shown")
+	}
+	set(driver.ViewProps{Role: driver.RoleButton, Label: "More"})
+	if is("isAccessibilityHidden") || !is("isAccessibilityElement") {
+		t.Error("a view showing its elements again is still hidden")
+	}
+}

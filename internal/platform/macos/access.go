@@ -570,39 +570,26 @@ func (v *view) announceLive(text string) {
 	}
 }
 
-// updateAccessibility sets v's attributes from its props, events and text.
-var cachedAXStrings struct {
-	sync.RWMutex
-	m map[string]objc.ID
-}
+// axStrings holds the role and subrole NSStrings updateAccessibility has
+// sent, made once each and kept for the process: roles are a fixed set.
+// Only the main thread reads or writes it.
+var axStrings = map[string]objc.ID{}
 
-// cachedAXString returns a retained, process-lived NSString for static
-// accessibility role and subrole constants.
-func cachedAXString(s string) objc.ID {
+// axString returns the process-lived NSString for role or subrole s, or nil
+// for an empty one.
+func axString(s string) objc.ID {
 	if s == "" {
 		return 0
 	}
-	cachedAXStrings.RLock()
-	id := cachedAXStrings.m[s]
-	cachedAXStrings.RUnlock()
-	if id != 0 {
-		return id
+	id, ok := axStrings[s]
+	if !ok {
+		id = objc.ID(apple.CFString(s))
+		axStrings[s] = id
 	}
-	id = objc.ID(apple.CFString(s))
-	cachedAXStrings.Lock()
-	if cachedAXStrings.m == nil {
-		cachedAXStrings.m = make(map[string]objc.ID, 32)
-	}
-	if existing := cachedAXStrings.m[s]; existing != 0 {
-		cachedAXStrings.Unlock()
-		apple.Release(uintptr(id))
-		return existing
-	}
-	cachedAXStrings.m[s] = id
-	cachedAXStrings.Unlock()
 	return id
 }
 
+// boolArg is b as a BOOL argument to apple.Msg.
 func boolArg(b bool) uintptr {
 	if b {
 		return 1
@@ -610,6 +597,8 @@ func boolArg(b bool) uintptr {
 	return 0
 }
 
+// updateAccessibility sets v's attributes from its props, events and text,
+// sending AppKit only those that changed since the last call (axSet).
 func (v *view) updateAccessibility() {
 	native, p := v.native, &v.props
 	if sw := switchViewOf(v.component); sw != 0 {
@@ -639,11 +628,11 @@ func (v *view) updateAccessibility() {
 		return
 	}
 	if !v.axSet || role[0] != v.axRoleStr {
-		apple.Msg(native, selSetAccessibilityRole, uintptr(cachedAXString(role[0])))
+		apple.Msg(native, selSetAccessibilityRole, uintptr(axString(role[0])))
 		v.axRoleStr = role[0]
 	}
 	if !v.axSet || role[1] != v.axSubroleStr {
-		apple.Msg(native, selSetAccessibilitySubrole, uintptr(cachedAXString(role[1])))
+		apple.Msg(native, selSetAccessibilitySubrole, uintptr(axString(role[1])))
 		v.axSubroleStr = role[1]
 	}
 	if help := p.HelpText(); !v.axSet || help != v.axHelpStr {
