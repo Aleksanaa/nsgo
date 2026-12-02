@@ -51,6 +51,49 @@ func TestPaginationItems(t *testing.T) {
 	}
 }
 
+func TestPaginationRange(t *testing.T) {
+	pages := func(items []PaginationItem) []int {
+		var out []int
+		for _, i := range items {
+			if i.Kind == PaginationEllipsis {
+				out = append(out, -i.Start)
+			} else {
+				out = append(out, i.Page)
+			}
+		}
+		return out
+	}
+	for _, c := range []struct {
+		page, total, siblings, boundaries int
+		want                              []int
+	}{
+		{1, 0, 1, 1, nil},
+		{1, 1, 1, 1, []int{1}},
+		{2, 7, 1, 1, []int{1, 2, 3, 4, 5, 6, 7}},
+		{1, 10, 1, 1, []int{1, 2, 3, 4, 5, -6, 10}},
+		{4, 10, 1, 1, []int{1, 2, 3, 4, 5, -6, 10}},
+		{5, 10, 1, 1, []int{1, -2, 4, 5, 6, -7, 10}},
+		{10, 10, 1, 1, []int{1, -2, 6, 7, 8, 9, 10}},
+		{6, 12, 1, 2, []int{1, 2, -3, 5, 6, 7, -8, 11, 12}},
+		{3, 20, 0, 0, []int{-1, 3, -4}},
+		{1, 20, 0, 0, []int{1, 2, -3}},
+		{10, 30, 2, -1, []int{-1, 8, 9, 10, 11, 12, -13}},
+		{99, 3, 1, 1, []int{1, 2, 3}},
+	} {
+		if got := pages(PaginationRange(c.page, c.total, c.siblings, c.boundaries)); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("page %d of %d with %d siblings and %d at the ends shows %v, want %v", c.page, c.total, c.siblings, c.boundaries, got, c.want)
+		}
+	}
+	for _, i := range PaginationRange(5, 10, 1, 1) {
+		if i.Current != (i.Kind == PaginationPage && i.Page == 5) {
+			t.Errorf("page %d is current %v", i.Page, i.Current)
+		}
+	}
+	if e := PaginationRange(5, 10, 1, 1)[1]; e.Start != 2 || e.End != 4 {
+		t.Errorf("the first ellipsis leaves out %d to %d, want 2 to 4", e.Start, e.End)
+	}
+}
+
 func TestOtpEdits(t *testing.T) {
 	for _, c := range []struct {
 		shown    string

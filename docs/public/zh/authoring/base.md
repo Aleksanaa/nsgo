@@ -27,7 +27,7 @@ base.Tab{Label: "文件", Selected: isFiles, OnPress: showFiles,
 
 - `Progress`：`ProgressTrack`，里面放 `ProgressIndicator`，按 `Min` 到 `Max`（默认 0 到 100）填充；指示条自己设的长度优先，设了 `FillWins` 时填充优先，自己的长度只在不确定时生效。
 - `Avatar`：`AvatarImage` 和 `AvatarFallback`。`KeepPrevious` 在新图片加载时保留上一张，`LabelFunc` 让头像的名字跟随信号。`AvatarImage` 可以用 `Src` 或 `SrcFunc` 带自己的来源，`core.Image` 接受的各种来源都行，包括像素和数据，并用 `OnLoad`、`OnError` 等图片的回调监听加载。
-- `Pagination`：各种 `Kind` 的 `PaginationControl`：上一页、下一页、首页、末页、页码或省略号，按 `base.PaginationItems(page, total, visible, boundaries)` 排布。内置的一行也接受 `FirstLast` 和 `Boundaries`。
+- `Pagination`：各种 `Kind` 的 `PaginationControl`：上一页、下一页、首页、末页、页码或省略号，按 `base.PaginationItems(page, total, visible, boundaries)` 排布，或者按 `base.PaginationRange(page, total, siblings, boundaries)` 以当前页两侧的页数排布，翻页时列表长度不变。内置的一行也接受 `FirstLast` 和 `Boundaries`。
 - `Scrollbar`：`ScrollbarThumb`。`AreaHovered` 在指针位于所属区域上时显示滚动条，`ForceMount` 让它一直显示，由应用按根视图的 `data-overflowing`、`data-scrolling`、`data-hovering` 和 `data-dragging` 状态隐藏。
 
 ```go

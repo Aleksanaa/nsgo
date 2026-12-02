@@ -56,6 +56,56 @@ func PaginationItems(page, total, visible, boundaries int) []PaginationItem {
 	return items
 }
 
+// PaginationRange are the pages and ellipses for page of total pages
+// with boundaries pages at each end and siblings on each side of the
+// current one, an ellipsis for each run left out, as MUI's usePagination
+// picks them: once the pages do not all fit, the list keeps one length,
+// 2*boundaries + 2*siblings + 3, as page moves, so the controls do not
+// shift, and a run of one page shows that page rather than an ellipsis.
+// Negative counts are 0, page is clamped to the pages, and no pages give
+// none. The current page is Current.
+func PaginationRange(page, total, siblings, boundaries int) []PaginationItem {
+	if total <= 0 {
+		return nil
+	}
+	page = min(max(page, 1), total)
+	s, b := max(siblings, 0), max(boundaries, 0)
+	// The pages the end's first boundary leaves before it, past the
+	// siblings' window.
+	last := total - 1
+	if b > 0 {
+		last = max(total-b+1, b+1) - 2
+	}
+	start := max(min(page-s, total-b-2*s-1), b+2)
+	end := min(max(page+s, b+2*s+2), last)
+	var items []PaginationItem
+	add := func(p int) {
+		items = append(items, PaginationItem{Kind: PaginationPage, Page: p, Current: p == page})
+	}
+	for p := 1; p <= min(b, total); p++ {
+		add(p)
+	}
+	switch {
+	case start > b+2:
+		items = append(items, PaginationItem{Kind: PaginationEllipsis, Page: b + 1, Start: b + 1, End: start})
+	case b+1 < total-b:
+		add(b + 1)
+	}
+	for p := start; p <= end; p++ {
+		add(p)
+	}
+	switch {
+	case end < total-b-1:
+		items = append(items, PaginationItem{Kind: PaginationEllipsis, Page: end + 1, Start: end + 1, End: total - b})
+	case total-b > b:
+		add(total - b)
+	}
+	for p := max(total-b+1, b+1); p <= total; p++ {
+		add(p)
+	}
+	return items
+}
+
 // paginationShown is how many pages a Pagination shows at most, for
 // visible and boundaries as PaginationItems takes them, and its
 // boundaries.
