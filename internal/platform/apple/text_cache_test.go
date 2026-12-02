@@ -128,14 +128,14 @@ func TestMeasureIsCachedPerWidth(t *testing.T) {
 	defer p.Release()
 
 	a := p.Measure(driver.Points(90))
-	if n := len(p.(*prepared).measured); n != 1 {
+	if n := p.(*prepared).measuredCount(); n != 1 {
 		t.Fatalf("after one measure the cache holds %d entries, want 1", n)
 	}
 	b := p.Measure(driver.Points(90))
 	if a != b {
 		t.Fatalf("the same width measured twice gave %v then %v", a, b)
 	}
-	if n := len(p.(*prepared).measured); n != 1 {
+	if n := p.(*prepared).measuredCount(); n != 1 {
 		t.Fatalf("measuring the same width again left %d entries, want 1", n)
 	}
 }
@@ -152,8 +152,8 @@ func TestMeasureCacheKeysOnWidth(t *testing.T) {
 
 	wide := p.Measure(driver.Auto)
 	narrow := p.Measure(driver.Points(20))
-	if len(p.(*prepared).measured) != 2 {
-		t.Fatalf("two widths left %d entries, want 2", len(p.(*prepared).measured))
+	if p.(*prepared).measuredCount() != 2 {
+		t.Fatalf("two widths left %d entries, want 2", p.(*prepared).measuredCount())
 	}
 	if wide.Width <= narrow.Width {
 		t.Fatalf("a 20pt wrap should be no wider than unwrapped: %v vs %v", narrow, wide)

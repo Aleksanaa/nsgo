@@ -62,6 +62,7 @@ func RegisterFont(data []byte) error {
 	Release(font)
 	// Families looked up before it found another face.
 	fontCache.clear()
+	clearFontStrutCache()
 	attrsCache.clear()
 	return nil
 }
