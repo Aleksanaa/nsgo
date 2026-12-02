@@ -340,6 +340,9 @@ type surface struct {
 	fieldEditor        objc.ID // NSGo's field editor of the window, made as a field first edits
 	// stale are the views whose content changed out of sight.
 	stale []*view
+	// inputs are the text inputs, which AppKit draws only where its
+	// geometry shows them (scroll.go's drawInputsInSight).
+	inputs map[*view]struct{}
 	// shading are the shader views to draw once the batch or the frame
 	// is applied.
 	shading []*view
@@ -450,6 +453,7 @@ var (
 	selCommit                       = sel("commit")
 	selRemoveFromSuperview          = sel("removeFromSuperview")
 	selSetHidden                    = sel("setHidden:")
+	selVisibleRect                  = sel("visibleRect")
 	selSetNeedsDisplay              = sel("setNeedsDisplay:")
 	selSetNeedsLayout               = sel("setNeedsLayout:")
 	selConvertPoint                 = sel("convertPoint:fromView:")
@@ -2911,6 +2915,10 @@ func (s *surface) create(kind driver.ViewKind, id driver.NodeID) *view {
 	case driver.KindInput:
 		v.native = objc.ID(apple.Msg(objc.ID(classInput), selNew))
 		v.newInput()
+		if s.inputs == nil {
+			s.inputs = map[*view]struct{}{}
+		}
+		s.inputs[v] = struct{}{}
 	default:
 		v.native = objc.ID(apple.Msg(objc.ID(classView), selNew))
 	}
@@ -2955,6 +2963,7 @@ func (s *surface) delete(v *view, kept bool) {
 	delete(s.motions, v)
 	delete(s.transitions, v)
 	delete(s.live, v)
+	delete(s.inputs, v)
 	if v.sc != nil {
 		s.forgetScroll(v)
 	}

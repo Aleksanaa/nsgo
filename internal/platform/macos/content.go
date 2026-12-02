@@ -164,36 +164,53 @@ func (v *view) drawLayer() objc.ID {
 // text a frame changes. Transforms are left out: one at most draws a view
 // early or late.
 func (v *view) shown() bool {
+	_, ok := v.shownPart()
+	return ok
+}
+
+// shownPart is the part of v that can be seen, in v's own points, as
+// shown finds it: the scroll views' offsets are those they show, which
+// AppKit's geometry takes only once they commit.
+func (v *view) shownPart() (driver.Bounds, bool) {
 	s := v.surface
-	// r is v's placed frame in the space of n's parent's content.
+	// r is v's placed frame in the space of n's parent's content, o where
+	// v's origin is in it.
 	r := v.frame
 	r.Origin.X += v.shift.X
 	r.Origin.Y += v.shift.Y
+	o := r.Origin
 	for n := v; ; n = n.up {
 		if n == nil || s.views[n.id] != n || n.style.Hidden {
-			return false
+			return driver.Bounds{}, false
 		}
 		if n.id == s.root {
-			return true
+			r.Origin.X -= o.X
+			r.Origin.Y -= o.Y
+			return r, true
 		}
 		p := n.up
 		if p == nil {
-			return false
+			return driver.Bounds{}, false
 		}
 		if p.sc != nil {
 			// The content shows from the offset, as large as the view.
-			o, size := p.sc.at, p.frame.Size
-			x0, y0 := max(r.Origin.X, o.X), max(r.Origin.Y, o.Y)
-			x1 := min(r.Origin.X+r.Size.Width, o.X+size.Width)
-			y1 := min(r.Origin.Y+r.Size.Height, o.Y+size.Height)
+			at, size := p.sc.at, p.frame.Size
+			x0, y0 := max(r.Origin.X, at.X), max(r.Origin.Y, at.Y)
+			x1 := min(r.Origin.X+r.Size.Width, at.X+size.Width)
+			y1 := min(r.Origin.Y+r.Size.Height, at.Y+size.Height)
 			if x1 <= x0 || y1 <= y0 {
-				return false
+				return driver.Bounds{}, false
 			}
-			r = driver.Bounds{Origin: driver.Point{X: x0 - o.X, Y: y0 - o.Y},
+			r = driver.Bounds{Origin: driver.Point{X: x0 - at.X, Y: y0 - at.Y},
 				Size: driver.Size{Width: x1 - x0, Height: y1 - y0}}
+			o.X -= at.X
+			o.Y -= at.Y
 		}
-		r.Origin.X += p.frame.Origin.X + p.shift.X
-		r.Origin.Y += p.frame.Origin.Y + p.shift.Y
+		d := driver.Point{X: p.frame.Origin.X + p.shift.X, Y: p.frame.Origin.Y + p.shift.Y}
+		r.Origin.X += d.X
+		r.Origin.Y += d.Y
+		o.X += d.X
+		o.Y += d.Y
 	}
 }
 
