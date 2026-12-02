@@ -22,8 +22,14 @@ var (
 	// drawers maps content layers to their views.
 	drawers = map[objc.ID]*view{}
 
-	selContentsAreFlipped = sel("contentsAreFlipped")
-	selSetNeedsDisplayL   = sel("setNeedsDisplay")
+	selContentsAreFlipped      = sel("contentsAreFlipped")
+	selSetNeedsDisplayL        = sel("setNeedsDisplay")
+	selSetActions              = sel("setActions:")
+	selSetDelegate             = sel("setDelegate:")
+	selSetNeedsDisplayOnResize = sel("setNeedsDisplayOnBoundsChange:")
+	selSetDrawsAsynchronously  = sel("setDrawsAsynchronously:")
+	selSetContentsScale        = sel("setContentsScale:")
+	selSetZPosition            = sel("setZPosition:")
 )
 
 // contentZ puts a content layer below the view's other sublayers.
@@ -79,20 +85,24 @@ func drawContent(_ objc.ID, _ objc.SEL, layer objc.ID, ctx uintptr) {
 
 // newContent gives text or canvas view v its content layer.
 func (v *view) newContent() {
-	layer := objc.ID(apple.Class("CALayer")).Send(selNew)
-	layer.Send(sel("setActions:"), contentActions)
-	layer.Send(sel("setDelegate:"), contentDrawer)
-	layer.Send(sel("setNeedsDisplayOnBoundsChange:"), true)
+	layer := objc.ID(apple.Msg(objc.ID(apple.Class("CALayer")), selNew))
+	apple.Msg(layer, selSetActions, uintptr(contentActions))
+	apple.Msg(layer, selSetDelegate, uintptr(contentDrawer))
+	apple.Msg(layer, selSetNeedsDisplayOnResize, 1)
 	// Canvases are drawn on Core Animation's threads: paths and gradients
 	// cost more than glyphs.
-	layer.Send(sel("setDrawsAsynchronously:"), v.kind == driver.KindCanvas)
-	layer.Send(sel("setContentsScale:"), v.contentScale())
+	var async uintptr
+	if v.kind == driver.KindCanvas {
+		async = 1
+	}
+	apple.Msg(layer, selSetDrawsAsynchronously, async)
+	apple.MsgSetFloat64(layer, selSetContentsScale, v.contentScale())
 	if v.drawing != nil {
 		apple.StretchCanvas(layer, v.drawing)
 	}
-	layer.Send(sel("setZPosition:"), apple.Z(contentZ))
+	apple.MsgSetFloat64(layer, selSetZPosition, apple.Z(contentZ))
 	v.attachContentLayer(layer)
-	layer.Send(selRelease)
+	apple.Msg(layer, selRelease)
 	v.contentLayer, v.laidFrame, v.needFrame = layer, apple.CGRect{}, apple.CGRect{}
 	drawers[layer] = v
 }
@@ -116,7 +126,7 @@ func (v *view) redrawAnimated() {
 // redraw draws v's content again.
 func (v *view) redraw() {
 	if v.contentLayer != 0 {
-		v.contentLayer.Send(selSetNeedsDisplayL)
+		apple.Msg(v.contentLayer, selSetNeedsDisplayL)
 	}
 }
 

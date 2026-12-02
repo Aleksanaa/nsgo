@@ -302,13 +302,15 @@ type surface struct {
 	// frameWanted is set while the app waits for a display frame, by the
 	// engine goroutine; fullRate while the clock ticks at the display's
 	// full rate, which serves it without a hop to the main thread.
-	frameWanted atomic.Bool
-	fullRate    atomic.Bool
-	motions     map[*view]*apple.LayoutMotion
-	transitions map[*view]bool
-	ghosts      []*apple.LayoutGhost
-	components  driver.NativeComponents
-	unknown     map[string]bool
+	frameWanted      atomic.Bool
+	fullRate         atomic.Bool
+	motions          map[*view]*apple.LayoutMotion
+	cachedLayoutHost apple.LayoutHost[*view]
+	layoutHostReady  bool
+	transitions      map[*view]bool
+	ghosts           []*apple.LayoutGhost
+	components       driver.NativeComponents
+	unknown          map[string]bool
 	// accessories are the inputs each InputAccessoryView rides above.
 	accessories map[driver.NodeID]*view
 	// ownTexts are the selectable texts, which select on their own
@@ -1525,7 +1527,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 				v.presented = false
 				s.updateOrientations()
 			}
-			v.native.Send(selRemoveFromSuperview)
+			apple.Msg(v.native, selRemoveFromSuperview)
 		case driver.ItemInsert:
 			if v.kind == driver.KindModal && v.isSheet() {
 				// A sheet holds the modal's view, wherever the core puts it.
@@ -1587,11 +1589,15 @@ func (s *surface) apply(b *driver.MountBatch) {
 				// A rounded text's layer takes its exact frame (sizeContent).
 				v.sizeContent()
 			}
-			var hidden uintptr
-			if it.ViewStyle.Hidden {
-				hidden = 1
+			// Navigation screens have their hidden state toggled directly by nav.go;
+			// skip unchanged setHidden: only for ordinary views.
+			if v.bar != nil || it.ViewStyle.Hidden != prev.Hidden {
+				var hidden uintptr
+				if it.ViewStyle.Hidden {
+					hidden = 1
+				}
+				apple.Msg(v.native, selSetHidden, hidden)
 			}
-			apple.Msg(v.native, selSetHidden, hidden)
 			if (v.kind == driver.KindScroll || v.kind == driver.KindVideo) && !v.clipsInHolder(it.ViewStyle) {
 				// A scroll view shows only what it scrolls to, and a video only its frame, unless a holder clips them for their decoration.
 				v.native.Send(sel("setClipsToBounds:"), true)

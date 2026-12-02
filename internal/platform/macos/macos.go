@@ -184,10 +184,16 @@ type view struct {
 
 	// props are the view's last props; the rest what access.go last
 	// gave AppKit.
-	props                driver.ViewProps
-	propsSet, textSet    bool
-	axElement, axGrouped bool
-	axCustom             bool
+	props                                driver.ViewProps
+	propsSet, textSet                    bool
+	axElement, axGrouped                 bool
+	axCustom, axSet, axHidden            bool
+	axEnabled, axSelected, axExpandedSet bool
+	axExpanded                           bool
+	axRoleStr, axSubroleStr, axHelpStr   string
+	axValKind                            uint8
+	axValInt                             int
+	axValText                            string
 
 	windowDrag driver.WindowDrag
 	activation driver.PanActivation
@@ -371,17 +377,19 @@ type surface struct {
 	// frameWanted is set while the app waits for a display frame, by the
 	// engine goroutine; fullRate while the clock ticks at the display's
 	// full rate, which serves it without a hop to the main thread.
-	frameWanted atomic.Bool
-	fullRate    atomic.Bool
-	stepping    bool // while tick steps a frame, up to the frame it reports
-	motions     map[*view]*apple.LayoutMotion
-	transitions map[*view]bool
-	ghosts      []*apple.LayoutGhost
-	components  driver.NativeComponents
-	unknown     map[string]bool // component names warned about
-	dragTarget  *view           // the view files are dragged over
-	dragFiles   bool            // whether the drag carries files
-	applying    bool            // whether batches are applying
+	frameWanted      atomic.Bool
+	fullRate         atomic.Bool
+	stepping         bool // while tick steps a frame, up to the frame it reports
+	motions          map[*view]*apple.LayoutMotion
+	cachedLayoutHost apple.LayoutHost[*view]
+	layoutHostReady  bool
+	transitions      map[*view]bool
+	ghosts           []*apple.LayoutGhost
+	components       driver.NativeComponents
+	unknown          map[string]bool // component names warned about
+	dragTarget       *view           // the view files are dragged over
+	dragFiles        bool            // whether the drag carries files
+	applying         bool            // whether batches are applying
 	// reapply says a nested run loop delivered Mount's wakeup while
 	// batches applied: what it queued waits for the applying call.
 	reapply bool
@@ -437,6 +445,9 @@ var (
 	selSetFrameSize                 = sel("setFrameSize:")
 	selAddSubview, selSuperview     = sel("addSubview:"), sel("superview")
 	selAddSubviewPositioned         = sel("addSubview:positioned:relativeTo:")
+	selBegin                        = sel("begin")
+	selSetDisableActions            = sel("setDisableActions:")
+	selCommit                       = sel("commit")
 	selRemoveFromSuperview          = sel("removeFromSuperview")
 	selSetHidden                    = sel("setHidden:")
 	selSetNeedsDisplay              = sel("setNeedsDisplay:")
@@ -2283,11 +2294,11 @@ func (s *surface) apply(b *driver.MountBatch) {
 		lb = &layoutBatch{Animation: b.LayoutAnimation, Created: map[driver.NodeID]bool{}, Deleted: map[objc.ID]bool{}}
 	}
 	// Row frames and their anchoring scroll must reach the display in the same transaction.
-	if s.native.Send(selWindow) != 0 {
+	if apple.Msg(s.native, selWindow) != 0 {
 		transaction := objc.ID(apple.Class("CATransaction"))
-		transaction.Send(sel("begin"))
-		transaction.Send(sel("setDisableActions:"), true)
-		defer transaction.Send(sel("commit"))
+		apple.Msg(transaction, selBegin)
+		apple.Msg(transaction, selSetDisableActions, 1)
+		defer apple.Msg(transaction, selCommit)
 	}
 	for i := range b.Items {
 		it := &b.Items[i]
@@ -2626,15 +2637,15 @@ func (s *surface) apply(b *driver.MountBatch) {
 		case driver.ItemRemove:
 			v.up = nil
 			s.repick = true
-			v.native.Send(selRemoveFromSuperview)
+			apple.Msg(v.native, selRemoveFromSuperview)
 		case driver.ItemInsert:
 			v.up = s.views[it.Parent]
 			parent := s.views[it.Parent].content
 			if it.Before == 0 {
-				parent.Send(selAddSubview, v.native)
+				apple.Msg(parent, selAddSubview, uintptr(v.native))
 			} else {
-				const below = -1
-				parent.Send(selAddSubviewPositioned, v.native, below, s.views[it.Before].native)
+				const below = ^uintptr(0) // NSWindowBelow (-1)
+				apple.Msg(parent, selAddSubviewPositioned, uintptr(v.native), below, uintptr(s.views[it.Before].native))
 			}
 			s.repick = true
 			if v.kind == driver.KindModal && !v.presented {
@@ -2666,7 +2677,13 @@ func (s *surface) apply(b *driver.MountBatch) {
 			v.setBackdrop(it.ViewStyle)
 			v.updateTransformTransition(prev)
 			v.restyleWith(true)
-			v.native.Send(selSetHidden, it.ViewStyle.Hidden)
+			if it.ViewStyle.Hidden != prev.Hidden {
+				var hidden uintptr
+				if it.ViewStyle.Hidden {
+					hidden = 1
+				}
+				apple.Msg(v.native, selSetHidden, hidden)
+			}
 			if v.image != nil {
 				v.image.SetStyle(it.ViewStyle)
 			}
@@ -2888,16 +2905,16 @@ func (s *surface) create(kind driver.ViewKind, id driver.NodeID) *view {
 		drawn: driver.DefaultViewStyle, born: s.batch}
 	switch kind {
 	case driver.KindScroll:
-		v.native = objc.ID(classScroll).Send(selNew)
-		v.native.Send(selSetWantsLayer, true)
+		v.native = objc.ID(apple.Msg(objc.ID(classScroll), selNew))
+		apple.Msg(v.native, selSetWantsLayer, 1)
 		v.newScroll()
 	case driver.KindInput:
-		v.native = objc.ID(classInput).Send(selNew)
+		v.native = objc.ID(apple.Msg(objc.ID(classInput), selNew))
 		v.newInput()
 	default:
-		v.native = objc.ID(classView).Send(selNew)
+		v.native = objc.ID(apple.Msg(objc.ID(classView), selNew))
 	}
-	v.native.Send(selSetWantsLayer, true)
+	apple.Msg(v.native, selSetWantsLayer, 1)
 	if v.content == 0 {
 		v.content = v.native
 	}

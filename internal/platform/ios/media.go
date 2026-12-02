@@ -356,18 +356,24 @@ func (v *view) styleLayer(vs *driver.ViewStyle, bound uint16) {
 
 // layoutHost binds the surface's views, placement and clock to the layout animations apple shares with UIKit and AppKit.
 func (s *surface) layoutHost() apple.LayoutHost[*view] {
-	return apple.LayoutHost[*view]{
-		Motions: s.motions, Ghosts: &s.ghosts,
-		ID:     func(v *view) driver.NodeID { return v.id },
-		Native: func(v *view) objc.ID { return v.native },
-		Framed: func(v *view) bool { return v.framed },
-		Frame:  func(v *view) driver.Bounds { return v.frame },
-		Shift:  func(v *view) driver.Point { return v.shift },
-		Place:  (*view).place, Restyle: (*view).restyle,
-		Now: s.clock, Tick: s.startTicking,
-		Start:   s.layoutStart,
-		Disable: func(v *view) { v.native.Send(sel("setUserInteractionEnabled:"), false) },
+	if !s.layoutHostReady {
+		s.cachedLayoutHost = apple.LayoutHost[*view]{
+			Motions: s.motions, Ghosts: &s.ghosts,
+			ID:     func(v *view) driver.NodeID { return v.id },
+			Native: func(v *view) objc.ID { return v.native },
+			Framed: func(v *view) bool { return v.framed },
+			Frame:  func(v *view) driver.Bounds { return v.frame },
+			Shift:  func(v *view) driver.Point { return v.shift },
+			Place:  (*view).place, Restyle: (*view).restyle,
+			Now: s.clock, Tick: s.startTicking,
+			Start:   s.layoutStart,
+			Disable: func(v *view) { apple.Msg(v.native, sel("setUserInteractionEnabled:"), 0) },
+		}
+		s.layoutHostReady = true
+	} else {
+		s.cachedLayoutHost.Motions = s.motions
 	}
+	return s.cachedLayoutHost
 }
 
 // layoutBatch is what a batch with a layout animation tracks.
