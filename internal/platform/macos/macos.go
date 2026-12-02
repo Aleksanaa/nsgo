@@ -259,6 +259,7 @@ type surface struct {
 	placement         driver.WindowPlacement
 	hideOnBlur        bool
 	noActivate        bool
+	outsideClicks     objc.ID // global monitor of a HideOnBlur panel (watchOutsideClicks)
 	dock              driver.PanelDock
 	panelMotion       driver.PanelFrameMotion
 	settingPanelFrame bool          // inside a native style/geometry change
@@ -1068,6 +1069,7 @@ func (s *surface) close() {
 	}
 	s.closed = true
 	s.panelMotion.Stop()
+	s.stopOutsideClicks()
 	s.closeDialogs()
 
 	s.releaseChildWindows()

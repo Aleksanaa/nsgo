@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
+	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
 // The app's own surface and the surfaces it opens. Run starts the app on
@@ -382,8 +383,45 @@ func (s *surface) orderPanelFront() {
 		s.window.Send(sel("orderFrontRegardless"))
 	} else {
 		s.window.Send(sel("makeKeyAndOrderFront:"), objc.ID(0))
+		if s.hideOnBlur {
+			s.watchOutsideClicks()
+		}
 	}
 	s.queuePanelRepick()
+}
+
+// watchOutsideClicks hides a HideOnBlur panel on a click into another app until it hides. Showing it leaves the app in front as it was, so a click back into that app, such as its window or Finder's desktop, changes no app in front and the panel never resigns key (#2946). A global monitor needs no Accessibility permission and never hears the app's own clicks, such as one on the tray icon that hides the panel itself.
+func (s *surface) watchOutsideClicks() {
+	if s.outsideClicks != 0 {
+		return
+	}
+	const leftDown, rightDown, otherDown = 1 << 1, 1 << 3, 1 << 25
+	// Hidden after the handler returns: hiding removes the monitor, which holds the block.
+	handler := objcblock.New(func(_ objc.Block, _ objc.ID) {
+		apple.OnMain(func() {
+			if s.closed || s.outsideClicks == 0 || s.settingPanelFrame {
+				return
+			}
+			if objc.Send[bool](s.window, sel("isVisible")) {
+				s.hidePanel(true)
+			} else {
+				s.stopOutsideClicks()
+			}
+		})
+	})
+	s.outsideClicks = objc.ID(apple.Class("NSEvent")).Send(sel("addGlobalMonitorForEventsMatchingMask:handler:"),
+		uint64(leftDown|rightDown|otherDown), handler).Send(sel("retain"))
+	handler.Release()
+}
+
+// stopOutsideClicks ends watchOutsideClicks.
+func (s *surface) stopOutsideClicks() {
+	if s.outsideClicks == 0 {
+		return
+	}
+	objc.ID(apple.Class("NSEvent")).Send(sel("removeMonitor:"), s.outsideClicks)
+	s.outsideClicks.Send(selRelease)
+	s.outsideClicks = 0
 }
 
 // placePanel returns the AppKit origin of a panel of size beside at, a rectangle in the coordinates of displays, on side: inside the visible frame of the display that holds at's center, else of the primary display.
@@ -411,6 +449,7 @@ func placePanel(at driver.Bounds, size apple.CGSize, side driver.WindowPlacement
 func (s *surface) hidePanel(blurred bool) {
 	s.panelMotion.Stop()
 	s.panelRepickAfter = 0
+	s.stopOutsideClicks()
 	s.window.Send(sel("orderOut:"), objc.ID(0))
 	s.repickPanel()
 	if !blurred {
