@@ -45,6 +45,9 @@ type rovingGroup struct {
 	toolbar bool
 	axis    Axis
 	hasAxis bool
+	// stops leaves every item the Tab stop it is on its own, as an
+	// accordion's triggers are, the arrow keys only moving between them.
+	stops bool
 }
 
 var rovingKey = core.NewKey[*rovingGroup]("base.roving", nil)
@@ -52,9 +55,16 @@ var rovingKey = core.NewKey[*rovingGroup]("base.roving", nil)
 // newRoving provides a group to what the scope renders. homeKeys binds
 // Home and End to the first and last item.
 func newRoving(cx *core.Scope, homeKeys bool) *rovingGroup {
+	g := makeRoving(cx, homeKeys)
+	rovingKey.Provide(cx, g)
+	return g
+}
+
+// makeRoving is newRoving's group, provided to nothing: its items join it
+// with rovingJoin.
+func makeRoving(cx *core.Scope, homeKeys bool) *rovingGroup {
 	g := &rovingGroup{cx: cx, changed: core.NewSignal(cx, 0), focus: core.NewSignal[*rovingItem](cx, nil),
 		last: core.NewSignal[*rovingItem](cx, nil), homeKeys: homeKeys}
-	rovingKey.Provide(cx, g)
 	var shown *rovingItem
 	cx.Effect(func() {
 		next := g.stop()
@@ -243,7 +253,9 @@ func rovingJoin(cx *core.Scope, g *rovingGroup, v core.View, current func() bool
 		v.Ref = new(core.Ref)
 	}
 	item := g.add(cx, v.Ref, current, v.Disabled, activate)
-	v.Focusable = item.stop.Get
+	if !g.stops {
+		v.Focusable = item.stop.Get
+	}
 	onFocus, onBlur := v.OnFocus, v.OnBlur
 	v.OnFocus = func() {
 		g.focus.Set(item)

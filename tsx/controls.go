@@ -41,17 +41,19 @@ func init() {
 	}
 	Register("nsgo/base", map[string]core.Node{"Toggle": base.Toggle{}}, options(Event("OnChange", "pressed"))...)
 	Register("nsgo/base", map[string]core.Node{
-		"ToggleGroup":      base.ToggleGroup{},
-		"Toolbar":          base.Toolbar{},
-		"ToolbarGroup":     base.ToolbarGroup{},
-		"ToolbarSeparator": base.ToolbarSeparator{},
-		"Link":             base.Link{},
-		"AccordionItem":    base.AccordionItem{},
-		"AccordionHeader":  base.AccordionHeader{},
-		"AccordionTrigger": base.AccordionTrigger{},
-		"AccordionPanel":   base.AccordionPanel{},
+		"ToggleGroup":        base.ToggleGroup{},
+		"Toolbar":            base.Toolbar{},
+		"ToolbarGroup":       base.ToolbarGroup{},
+		"ToolbarSeparator":   base.ToolbarSeparator{},
+		"Link":               base.Link{},
+		"AccordionItem":      base.AccordionItem{},
+		"AccordionHeader":    base.AccordionHeader{},
+		"AccordionTrigger":   base.AccordionTrigger{},
+		"AccordionPanel":     base.AccordionPanel{},
+		"CollapsibleTrigger": base.CollapsibleTrigger{},
+		"CollapsiblePanel":   base.CollapsiblePanel{},
 	}, options(Event("OnOpen", "href"))...)
-	Register("nsgo/base", map[string]core.Node{"Accordion": base.Accordion{}}, options(Event("OnChange", "value"))...)
+	Register("nsgo/base", map[string]core.Node{"Accordion": base.Accordion{}}, options(Event("OnChange", "value"), Event("OnChangeEvent", "value", "press"))...)
 	Register("nsgo/base", map[string]core.Node{"Avatar": base.Avatar{}}, options(Event("OnStatusChange", "status"),
 		custom("SrcFunc", func(p *props, v reflect.Value) {
 			if p.has("src") {

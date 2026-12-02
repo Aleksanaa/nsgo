@@ -259,6 +259,8 @@ nsgo/base.CarouselPaginationItem
 nsgo/base.CarouselPrevious
 nsgo/base.Checkbox
 nsgo/base.Collapsible
+nsgo/base.CollapsiblePanel
+nsgo/base.CollapsibleTrigger
 nsgo/base.ColorArea
 nsgo/base.ColorEyeDropper
 nsgo/base.ColorField

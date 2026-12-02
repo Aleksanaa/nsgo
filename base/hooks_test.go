@@ -20,7 +20,7 @@ var hooked = []core.Node{
 	Accordion{}, AccordionItem{}, AccordionHeader{}, AccordionTrigger{}, AccordionPanel{},
 	Avatar{}, AvatarGroup{}, Button{}, Calendar{},
 	Carousel{}, CarouselItem{}, CarouselPrevious{}, CarouselNext{}, CarouselPagination{}, CarouselPaginationItem{},
-	Checkbox{}, Collapsible{}, ColorArea{}, ColorChannels{}, ColorEyeDropper{}, ColorPicker{}, ColorSlider{}, ColorSwatch{},
+	Checkbox{}, Collapsible{}, CollapsibleTrigger{}, CollapsiblePanel{}, ColorArea{}, ColorChannels{}, ColorEyeDropper{}, ColorPicker{}, ColorSlider{}, ColorSwatch{},
 	Combobox{Items: func() []SelectItem { return nil }}, Command{Items: func() []CommandItem { return nil }}, ContextMenu{}, DatePicker{}, EmojiPicker{}, HoverCard{}, Link{}, List{},
 	Menu{}, MenuItem{}, MenuSeparator{}, NumberInput{}, OtpInput{}, Pagination{Page: func() int { return 1 }, TotalPages: func() int { return 3 }}, Popover{}, Progress{},
 	Radio{}, RadioGroup{}, ResizablePanelGroup{}, ResizeHandle{}, Scrollbar{}, Select{Items: func() []SelectItem { return nil }}, Slider{}, Submenu{}, Switch{},
@@ -91,7 +91,7 @@ func TestComponentsTakeHooks(t *testing.T) {
 		})
 	}
 	// Those whose root is a keyboard stop heard their focus, key and blur.
-	for _, name := range []string{"AccordionTrigger", "Button", "Carousel", "Checkbox", "DatePicker", "Link", "Menu", "MenuItem",
+	for _, name := range []string{"AccordionTrigger", "Button", "Carousel", "Checkbox", "CollapsibleTrigger", "DatePicker", "Link", "Menu", "MenuItem",
 		"Popover", "Radio", "Select", "Submenu", "Switch", "Tab", "Toggle", "Tree"} {
 		if !stops[name] {
 			t.Errorf("%s's root took no focus", name)

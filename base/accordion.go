@@ -8,15 +8,18 @@ import (
 
 // accordionContext is what an AccordionItem finds of its Accordion.
 type accordionContext struct {
-	value            func() []string
-	multiple, locked func() bool
-	change           func([]string)
+	value                        func() []string
+	multiple, locked, noCollapse func() bool
+	change                       func([]string, core.PressEvent)
+	// roving moves the focus between the triggers.
+	roving *rovingGroup
 }
 
 // accordionItem is what a trigger and a panel find of their item.
 type accordionItem struct {
 	open, disabled func() bool
-	toggle         func()
+	toggle         func(core.PressEvent)
+	roving         *rovingGroup
 }
 
 var (
@@ -28,7 +31,10 @@ var (
 // header, one at a time or, with Multiple, several. Value holds the open
 // AccordionItems' values: a trigger's press reports the next ones with
 // OnChange. It has no look, and assistive technology hears a group. Each
-// trigger is a Tab stop of its own, as gpui-base's are.
+// trigger is a Tab stop of its own, as gpui-base's are, and while one has
+// the focus Up and Down move it to the previous and next enabled trigger,
+// around the ends, and Home and End to the first and last, as WAI-ARIA's
+// accordion pattern has it.
 type Accordion struct {
 	// Ref is its root view's, as a core.View's.
 	Ref *core.Ref
@@ -38,14 +44,24 @@ type Accordion struct {
 	Multiple func() bool
 	// Disabled disables every item.
 	Disabled func() bool
+	// NoCollapse keeps the open item of an accordion without Multiple
+	// open as its trigger is pressed: once one is open, one stays open.
+	NoCollapse func() bool
+	// Horizontal lays the items out side by side for the arrow keys: Left
+	// and Right move between the triggers instead of Up and Down, trading
+	// places right to left.
+	Horizontal bool
 	// OnChange receives the open values as they would be.
-	OnChange  func(value []string)
-	Class     string
-	Style     core.Style
-	StyleFunc func() core.Style
-	Children  []core.Node
-	Label     string
-	TestID    string
+	OnChange func(value []string)
+	// OnChangeEvent receives them with the trigger's press, whose Keyboard
+	// says Return or Space made it. When set, it replaces OnChange.
+	OnChangeEvent func(value []string, press core.PressEvent)
+	Class         string
+	Style         core.Style
+	StyleFunc     func() core.Style
+	Children      []core.Node
+	Label         string
+	TestID        string
 	// OnLayout and Tooltip are its view's, as a core.View's.
 	OnLayout func(core.Bounds)
 	Tooltip  core.Node
@@ -53,14 +69,22 @@ type Accordion struct {
 
 // Render implements core.Node.
 func (a Accordion) Render(cx *core.Scope) core.Node {
-	accordionKey.Provide(cx, &accordionContext{value: a.Value, multiple: a.Multiple, locked: a.Disabled,
-		change: func(v []string) {
-			if a.OnChange != nil {
+	roving := makeRoving(cx, true)
+	roving.stops, roving.axis, roving.hasAxis = true, Vertical, true
+	if a.Horizontal {
+		roving.axis = Horizontal
+	}
+	accordionKey.Provide(cx, &accordionContext{value: a.Value, multiple: a.Multiple, locked: a.Disabled, noCollapse: a.NoCollapse, roving: roving,
+		change: func(v []string, e core.PressEvent) {
+			switch {
+			case a.OnChangeEvent != nil:
+				a.OnChangeEvent(v, e)
+			case a.OnChange != nil:
 				a.OnChange(v)
 			}
 		}})
 	return a.apply(a.Ref, core.View{Class: a.Class, Style: a.Style, StyleFunc: a.StyleFunc, Role: core.RoleGroup, Label: a.Label, TestID: a.TestID, OnLayout: a.OnLayout, Tooltip: a.Tooltip,
-		Children: a.Children})
+		Children: append(slices.Clip(a.Children), roving.keys())})
 }
 
 // AccordionItem is one section of an Accordion: an AccordionHeader with
@@ -89,23 +113,30 @@ func (i AccordionItem) Render(cx *core.Scope) core.Node {
 	a := accordionKey.Use(cx)
 	open := core.NewMemo(cx, func() bool { return a != nil && a.value != nil && slices.Contains(a.value(), i.Value) })
 	disabled := core.NewMemo(cx, func() bool { return is(i.Disabled) || a != nil && is(a.locked) })
-	accordionItemKey.Provide(cx, &accordionItem{open: open.Get, disabled: disabled.Get, toggle: func() {
+	var roving *rovingGroup
+	if a != nil {
+		roving = a.roving
+	}
+	accordionItemKey.Provide(cx, &accordionItem{open: open.Get, disabled: disabled.Get, roving: roving, toggle: func(e core.PressEvent) {
 		if a == nil {
 			return
 		}
+		single := !core.Untracked(cx, func() bool { return is(a.multiple) })
 		next := []string{}
 		if a.value != nil {
 			next = slices.Clone(core.Untracked(cx, a.value))
 		}
 		switch at := slices.Index(next, i.Value); {
+		case at >= 0 && single && core.Untracked(cx, func() bool { return is(a.noCollapse) }):
+			return
 		case at >= 0:
 			next = slices.Delete(next, at, at+1)
-		case core.Untracked(cx, func() bool { return is(a.multiple) }):
+		case !single:
 			next = append(next, i.Value)
 		default:
 			next = []string{i.Value}
 		}
-		a.change(next)
+		a.change(next, e)
 	}})
 	return i.apply(i.Ref, core.View{Class: i.Class, Style: i.Style, StyleFunc: i.StyleFunc, TestID: i.TestID, OnLayout: i.OnLayout, Tooltip: i.Tooltip,
 		Children: i.Children})
@@ -162,10 +193,11 @@ type AccordionTrigger struct {
 func (t AccordionTrigger) Render(cx *core.Scope) core.Node {
 	item := accordionItemKey.Use(cx)
 	if item == nil {
-		item = &accordionItem{open: func() bool { return false }, disabled: func() bool { return false }, toggle: func() {}}
+		item = &accordionItem{open: func() bool { return false }, disabled: func() bool { return false }, toggle: func(core.PressEvent) {}}
 	}
-	return t.apply(t.Ref, core.View{Class: t.Class, Style: t.Style, StyleFunc: t.StyleFunc, Role: core.RoleButton, Label: t.Label, Hint: t.Hint, TestID: t.TestID, OnLayout: t.OnLayout, Tooltip: t.Tooltip,
-		Disabled: item.disabled, Expanded: item.open, ShowsExpanded: true, OnPress: func(core.PressEvent) { item.toggle() }, Children: t.Children})
+	v := core.View{Ref: refOr(t.Ref), Class: t.Class, Style: t.Style, StyleFunc: t.StyleFunc, Role: core.RoleButton, Label: t.Label, Hint: t.Hint, TestID: t.TestID, OnLayout: t.OnLayout, Tooltip: t.Tooltip,
+		Disabled: item.disabled, Expanded: item.open, ShowsExpanded: true, OnPress: func(e core.PressEvent) { item.toggle(e) }, Children: t.Children}
+	return t.apply(t.Ref, rovingJoin(cx, item.roving, v, nil, nil))
 }
 
 // AccordionPanel is the content of an AccordionItem, shown while it is
@@ -183,12 +215,27 @@ type AccordionPanel struct {
 	// place. Without it the content leaves as the panel closes and comes
 	// back as it was.
 	KeepMounted func() bool
-	Class       string
-	Style       core.Style
-	StyleFunc   func() core.Style
-	Children    []core.Node
-	Label       string
-	TestID      string
+	// StartingStyle styles the panel in its first frame open and
+	// EndingStyle as it closes, where it stays until that style's
+	// transition ends, as Popover's do: a transition in its style plays
+	// its opening and closing, a height one with OnContentSize. Without
+	// an ending part, or while the user asks for less motion, it hides at
+	// once. Reveal goes without them.
+	StartingClass string
+	StartingStyle core.Style
+	EndingClass   string
+	EndingStyle   core.Style
+	// OnContentSize receives the size the content lays out at, as it
+	// changes, open or closing, for a height to spring to: the content
+	// goes in a view of its own, which the panel's padding and gap are
+	// then around, not between its children.
+	OnContentSize func(core.Size)
+	Class         string
+	Style         core.Style
+	StyleFunc     func() core.Style
+	Children      []core.Node
+	Label         string
+	TestID        string
 	// OnLayout and Tooltip are its view's, as a core.View's.
 	OnLayout func(core.Bounds)
 	Tooltip  core.Node
@@ -200,30 +247,7 @@ func (p AccordionPanel) Render(cx *core.Scope) core.Node {
 	if item := accordionItemKey.Use(cx); item != nil {
 		open = item.open
 	}
-	mounted := followOpen(cx, open, p.Reveal)
-	held := core.NewHolder(cx, func(*core.Scope) core.Node { return core.Group(p.Children) })
-	style := func() core.Style {
-		var s core.Style
-		if p.StyleFunc != nil {
-			s = p.StyleFunc()
-		}
-		switch {
-		case !is(p.Reveal):
-			if !open() {
-				s.Display = core.DisplayNone
-			}
-		default:
-			s.Overflow = core.Hidden
-			if !open() {
-				s.Height = core.Pt(0)
-				if !mounted() {
-					s.Visibility = core.VisibilityHidden
-				}
-			}
-		}
-		return s
-	}
-	return p.apply(p.Ref, core.View{Class: p.Class, Style: p.Style, StyleFunc: style, Role: core.RoleRegion, Label: p.Label, TestID: p.TestID, OnLayout: p.OnLayout, Tooltip: p.Tooltip,
-		AccessibilityElementsHidden: func() bool { return !open() },
-		Children:                    []core.Node{core.Show{When: func() bool { return mounted() || is(p.KeepMounted) }, Then: func(*core.Scope) core.Node { return held.Place() }}}})
+	v := disclosurePanel(cx, p, open)
+	v.Role, v.Label = core.RoleRegion, p.Label
+	return p.apply(p.Ref, v)
 }

@@ -193,8 +193,16 @@ type popupMotion struct {
 
 // newPopupMotion returns the motion of a popup following open.
 func newPopupMotion(cx *core.Scope, open func() bool, starting, ending part) *popupMotion {
+	return newMotion(cx, open, false, starting, ending)
+}
+
+// newMotion returns the motion of what follows open: settled, shown and
+// past its first frame, when settled is set and open holds already, as a
+// panel open from the start comes in with no entry.
+func newMotion(cx *core.Scope, open func() bool, settled bool, starting, ending part) *popupMotion {
+	there := settled && core.Untracked(cx, open)
 	m := &popupMotion{starting: starting, ending: ending,
-		shown: core.NewSignal(cx, false), entered: core.NewSignal(cx, false), closing: core.NewSignal(cx, false),
+		shown: core.NewSignal(cx, there), entered: core.NewSignal(cx, there), closing: core.NewSignal(cx, false),
 		startingClass: parts.Important(starting.Class), endingClass: parts.Important(ending.Class)}
 	cx.Effect(func() {
 		o := open()

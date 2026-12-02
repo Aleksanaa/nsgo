@@ -1,6 +1,7 @@
 package base
 
 import (
+	"slices"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -22,14 +23,23 @@ func revealSpringFor(height core.Points) core.LayoutTransition {
 
 // Collapsible is a region whose Content expands and collapses: a "show
 // more", a section of settings. Its children show either way, among them
-// the app's trigger that flips Open (a Button with Expanded). Content is
-// made the first time it opens and kept while closed, out of layout and
-// hidden from assistive technology, so what is inside keeps its state.
+// its trigger: a CollapsibleTrigger, or the app's that flips Open (a
+// Button with Expanded). Content is made the first time it opens and
+// kept while closed, out of layout and hidden from assistive technology,
+// so what is inside keeps its state, after the children; a
+// CollapsiblePanel among them is content where it stands instead.
 type Collapsible struct {
 	// Ref is its root view's, as a core.View's.
 	Ref *core.Ref
 	Hooks
-	Open func() bool
+	// Open makes it controlled, and DefaultOpen starts it open otherwise.
+	// OnOpenChange receives each request of its CollapsibleTrigger to
+	// open or close it, as a popup's does: ReasonTriggerPress.
+	Open         func() bool
+	DefaultOpen  bool
+	OnOpenChange func(open bool, reason Reason)
+	// Disabled stops its CollapsibleTrigger.
+	Disabled func() bool
 	// Reveal opens and closes it with a clipped height that springs, in a
 	// region that is there while closed too, zero high, so a gap of the
 	// collapsible's comes before it, and what follows moves with it. The
@@ -50,9 +60,27 @@ type Collapsible struct {
 
 // Render implements core.Node.
 func (c Collapsible) Render(cx *core.Scope) core.Node {
-	opened := core.NewMemo(cx, func() bool { return is(c.Open) })
+	openFn := c.Open
+	var own *core.Signal[bool]
+	if openFn == nil {
+		own = core.NewSignal(cx, c.DefaultOpen)
+		openFn = own.Get
+	}
+	opened := core.NewMemo(cx, func() bool { return openFn() })
+	collapsibleKey.Provide(cx, &collapsibleContext{open: opened.Get, disabled: func() bool { return is(c.Disabled) },
+		toggle: func() {
+			next := !core.Untracked(cx, opened.Get)
+			if own != nil {
+				own.Set(next)
+			}
+			if c.OnOpenChange != nil {
+				c.OnOpenChange(next, ReasonTriggerPress)
+			}
+		}})
 	var content core.Node
-	if core.Untracked(cx, func() bool { return is(c.Reveal) }) {
+	switch {
+	case c.Content == nil:
+	case core.Untracked(cx, func() bool { return is(c.Reveal) }):
 		held := core.NewHolder(cx, func(*core.Scope) core.Node { return c.Content })
 		shown, mounted, measured := c.reveal(cx, opened.Get)
 		content = core.View{Style: core.Style{Overflow: core.Hidden},
@@ -65,7 +93,7 @@ func (c Collapsible) Render(cx *core.Scope) core.Node {
 			Children: []core.Node{core.Show{When: mounted, Then: func(*core.Scope) core.Node {
 				return core.View{OnLayout: measured, Children: []core.Node{held.Place()}}
 			}}}}
-	} else {
+	default:
 		made := false
 		content = core.Show{When: func() bool { made = made || opened.Get(); return made }, Then: func(*core.Scope) core.Node {
 			return core.View{
@@ -78,8 +106,88 @@ func (c Collapsible) Render(cx *core.Scope) core.Node {
 				Children: []core.Node{c.Content}}
 		}}
 	}
+	children := c.Children
+	if content != nil {
+		children = append(slices.Clip(children), content)
+	}
 	return c.apply(c.Ref, core.View{Class: c.Class, Style: c.Style, StyleFunc: c.StyleFunc, TestID: c.TestID, OnLayout: c.OnLayout, Tooltip: c.Tooltip,
-		Children: append(append([]core.Node(nil), c.Children...), content)})
+		Children: children})
+}
+
+// collapsibleContext is what a CollapsibleTrigger and a CollapsiblePanel
+// find of their Collapsible.
+type collapsibleContext struct {
+	open, disabled func() bool
+	toggle         func()
+}
+
+var collapsibleKey = core.NewKey[*collapsibleContext]("base.collapsible", nil)
+
+// usedCollapsible is the Collapsible around cx, or one that stays closed.
+func usedCollapsible(cx *core.Scope) *collapsibleContext {
+	if c := collapsibleKey.Use(cx); c != nil {
+		return c
+	}
+	return &collapsibleContext{open: func() bool { return false }, disabled: func() bool { return false }, toggle: func() {}}
+}
+
+// CollapsibleTrigger is the button of a Collapsible that opens and closes
+// it, asking with its OnOpenChange. Style.Expanded styles it while open.
+type CollapsibleTrigger struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
+	Class     string
+	Style     core.Style
+	StyleFunc func() core.Style
+	Children  []core.Node
+	Label     string
+	Hint      string
+	TestID    string
+	// OnLayout and Tooltip are its view's, as a core.View's.
+	OnLayout func(core.Bounds)
+	Tooltip  core.Node
+}
+
+// Render implements core.Node.
+func (t CollapsibleTrigger) Render(cx *core.Scope) core.Node {
+	c := usedCollapsible(cx)
+	return t.apply(t.Ref, core.View{Class: t.Class, Style: t.Style, StyleFunc: t.StyleFunc, Role: core.RoleButton, Label: t.Label, Hint: t.Hint, TestID: t.TestID, OnLayout: t.OnLayout, Tooltip: t.Tooltip,
+		Disabled: c.disabled, Expanded: c.open, ShowsExpanded: true, OnPress: func(core.PressEvent) { c.toggle() }, Children: t.Children})
+}
+
+// CollapsiblePanel is the content of a Collapsible where it stands among
+// its children, shown while it is open and hidden from assistive
+// technology while closed, as an AccordionPanel is.
+type CollapsiblePanel struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
+	// Reveal, KeepMounted, the starting and ending parts and
+	// OnContentSize are an AccordionPanel's.
+	Reveal        func() bool
+	KeepMounted   func() bool
+	StartingClass string
+	StartingStyle core.Style
+	EndingClass   string
+	EndingStyle   core.Style
+	OnContentSize func(core.Size)
+	Class         string
+	Style         core.Style
+	StyleFunc     func() core.Style
+	Children      []core.Node
+	TestID        string
+	// OnLayout and Tooltip are its view's, as a core.View's.
+	OnLayout func(core.Bounds)
+	Tooltip  core.Node
+}
+
+// Render implements core.Node.
+func (p CollapsiblePanel) Render(cx *core.Scope) core.Node {
+	return p.apply(p.Ref, disclosurePanel(cx, AccordionPanel{Reveal: p.Reveal, KeepMounted: p.KeepMounted,
+		StartingClass: p.StartingClass, StartingStyle: p.StartingStyle, EndingClass: p.EndingClass, EndingStyle: p.EndingStyle,
+		OnContentSize: p.OnContentSize, Class: p.Class, Style: p.Style, StyleFunc: p.StyleFunc, Children: p.Children,
+		TestID: p.TestID, OnLayout: p.OnLayout, Tooltip: p.Tooltip}, usedCollapsible(cx).open))
 }
 
 // reveal follows open for Reveal's region: whether the region shows open,

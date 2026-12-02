@@ -238,6 +238,7 @@ core.SelectionBlock.Label core.SelectionBlock.Title core.SelectionInline.Label c
 core.TextSelection.Text core.TrayOptions.Title core.WindowOptions.Title
 
 base.Accordion.Label base.AccordionPanel.Label base.AccordionTrigger.Label base.AccordionTrigger.Hint
+base.CollapsibleTrigger.Label base.CollapsibleTrigger.Hint
 base.AlertDialog.Title base.AlertDialog.Description base.Avatar.Label base.AvatarGroup.Label
 base.Carousel.Label base.CarouselItem.Label base.CarouselNext.Label base.CarouselPagination.Label
 base.CarouselPaginationItem.Label base.CarouselPrevious.Label base.ColorArea.Label base.ColorChoice.Text

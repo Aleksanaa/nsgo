@@ -8,13 +8,13 @@ Each part a component styles takes Tailwind classes beside its style, as NSH's `
 
 ## Controls
 
-`Button`, `Checkbox`, `Radio` in a `RadioGroup`, `Switch`, `Tab` in `Tabs`, `Collapsible` and `Progress` hold no value: the app passes it and sets it from `OnChange` or `OnPress`, as NSH's controlled props do.
+`Button`, `Checkbox`, `Radio` in a `RadioGroup`, `Switch`, `Tab` in `Tabs`, `Accordion` and `Progress` hold no value: the app passes it and sets it from `OnChange` or `OnPress`, as NSH's controlled props do. `Collapsible` follows the popups' contract instead: `Open`, else its own state from `DefaultOpen`, and `OnOpenChange` for its `CollapsibleTrigger`'s requests.
 
 `Invalid func() bool` on buttons, choices, value controls and their groups follows the app's validation through `core.View.Invalid`: `aria-invalid:` classes and `Style.AriaInvalid` update without remounting or disabling the control. Composite fields pass it to their native input, sliders to their adjustable thumbs, and decorative parts through `PartStates.Invalid`. `ColorPicker` shares it with its fields, areas, sliders and eyedropper; a part may also mark itself invalid.
 
-`Checkbox.OnChangeEvent` takes the requested value and its `core.PressEvent`, so an app can implement Shift-press range selection without reaching into the rendered view. When set, it replaces `OnChange`; the app still owns the value. `ui.Checkbox` forwards it, and TSX receives `{ checked, press }`.
+`Checkbox.OnChangeEvent` takes the requested value and its `core.PressEvent`, so an app can implement Shift-press range selection without reaching into the rendered view. When set, it replaces `OnChange`; the app still owns the value. `ui.Checkbox` forwards it, and TSX receives `{ checked, press }`. `Accordion.OnChangeEvent` does the same for the open values, its press's `Keyboard` telling Return or Space from a press.
 
-`Tabs` and `RadioGroup` are one Tab stop (`base/roving.go`, as NSH's `roving.rs`): the item the focus is on, else the selected tab or checked radio, else the first enabled one is `Focusable`. Their arrows, bound in the keymap only while an item has the focus, focus the item they reach and activate it, swapped right to left, and `Tabs` adds Home and End. The items sort in tree order (`Ref.Before`), since an `Each` may mount one between others. `HitSlop` goes to the view of `Button`, `Checkbox`, `Radio` and `Switch`; `Toggle` and `Link` also take `HitSlopFunc`, which follows what it reads.
+`Tabs` and `RadioGroup` are one Tab stop (`base/roving.go`, as NSH's `roving.rs`): the item the focus is on, else the selected tab or checked radio, else the first enabled one is `Focusable`. Their arrows, bound in the keymap only while an item has the focus, focus the item they reach and activate it, swapped right to left, and `Tabs` adds Home and End. An `Accordion`'s triggers form a group that leaves each its own Tab stop (`stops`), as WAI-ARIA's accordion pattern has it: its arrows, along the accordion's axis, and Home and End only move the focus. The items sort in tree order (`Ref.Before`), since an `Each` may mount one between others. `HitSlop` goes to the view of `Button`, `Checkbox`, `Radio` and `Switch`; `Toggle` and `Link` also take `HitSlopFunc`, which follows what it reads.
 
 `Toolbar` and `ToggleGroup` are bars (`barItem`): groups of the same roving focus whose `Button`s, `Toggle`s and `Link`s join them, in a `ToolbarGroup` or a `ToggleGroup` inside a toolbar too, disabled with the bar. An arrow key only moves the focus, along a toolbar's `Axis`, and a toolbar's Tab comes back to the item it left where a toggle group's enters at the first pressed toggle. A `Menu`'s or `Popover`'s trigger is one of a bar's items, with what the app puts in it no item of its own, and with one of a toolbar's menus open the pointer over another's trigger moves there, as a menu bar does.
 
@@ -22,7 +22,7 @@ Each part a component styles takes Tailwind classes beside its style, as NSH's `
 
 `OtpInput` is one transparent native field over cells that only show the code, which keeps typing, input methods, paste and the system's code autofill the platform's. Edits are read from what the field reports and apply to the code as typed, so a controlled `Value` a few keys behind is no conflict (`otpEchoes`).
 
-`Accordion`'s and `Collapsible`'s `Reveal` animate the commit that opens or closes them with a critically damped layout spring, and the content, in a `Holder`, comes back as it was. `Avatar` lays its image out transparent over the fallback, so loading changes those two parts and nothing else, with an image node per source so a late event of the old one is not the new one's. `Pagination` makes its row once, a place for each item it can hold, so a page change makes no view. `Tree` flattens the items once per change of them and looks rows up by bisection; a move of the selection wakes the rows it leaves and reaches, spread over 32 signals (`treeFollow`). `Carousel` is a native scroll view snapping to where its slides report they are laid out, a looping one with a period of runway each side and each slide drawn in the period nearest the viewport's center by an animated translation.
+`Accordion`'s and `Collapsible`'s `Reveal` animate the commit that opens or closes them with a critically damped layout spring, and the content, in a `Holder`, comes back as it was. Without it, an `AccordionPanel` or a `CollapsiblePanel` (`disclosure.go`) takes the popups' motion (`popupMotion`), settled when it starts open: its starting part in its first frame open, its ending part as it closes, staying shown until that part's transition ends, and `OnContentSize` reports what its content lays out at, for an app's height transition. `Avatar` lays its image out transparent over the fallback, so loading changes those two parts and nothing else, with an image node per source so a late event of the old one is not the new one's. `Pagination` makes its row once, a place for each item it can hold, so a page change makes no view. `Tree` flattens the items once per change of them and looks rows up by bisection; a move of the selection wakes the rows it leaves and reaches, spread over 32 signals (`treeFollow`). `Carousel` is a native scroll view snapping to where its slides report they are laid out, a looping one with a period of runway each side and each slide drawn in the period nearest the viewport's center by an animated translation.
 
 `Scrollbar` watches its target with `Scope.WatchScroll` and scrolls it with `Ref.ScrollTo`; its built-in form is [scrolling](scrolling.md#bars-of-the-apps)'s.
 
@@ -32,7 +32,7 @@ Each part a component styles takes Tailwind classes beside its style, as NSH's `
 
 - A control's parts (a checkbox's indicator, a switch's track and thumb) follow its states through `View.PartStates`, which styles a view by states it does not report, so assistive technology hears them from the control alone. Content the app puts inside follows them with a `GroupStyle` under the control's `Style.Group`.
 - A radio reports checked and selected both, as `gpui-base`'s does, since screen readers read one or the other.
-- `Collapsible` makes its content the first time it opens and keeps it, hidden, while closed.
+- `Collapsible` makes its `Content` the first time it opens and keeps it, hidden, while closed; a `CollapsiblePanel`, placed among its children, drops its content as it closes unless `KeepMounted`, as an `AccordionPanel` does.
 - `Progress` is one accessible element with a range from 0 to 100, and none while indeterminate.
 
 | NSH | NSGo | Why |
@@ -43,6 +43,7 @@ Each part a component styles takes Tailwind classes beside its style, as NSH's `
 | `Collapsible` and `AccordionPanel` keep their `reveal` as it changes | `Reveal` read as a `Collapsible` is made | Its two forms are different views |
 | Items ordered by the core's `watch_order` | `Ref.Before` as they are read | One way to order, as `Tabs` has |
 | `Checkbox` reports only the next value | Optional `OnChangeEvent` also reports the press | Apps need modifiers for range selection, while existing `OnChange` calls keep their contract |
+| `Accordion` reports only the next value | Optional `OnChangeEvent` also reports the press, as `Checkbox`'s | A library tells a key's change from a press's, while existing `OnChange` calls keep their contract |
 
 ## What only NSGo has
 
