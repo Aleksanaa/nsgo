@@ -103,6 +103,13 @@ func (s *surface) tick(stamp time.Duration) {
 		}
 		s.requestGlassPaint()
 	}
+	if s.canvasRecoveryPending {
+		s.canvasRecoveryPending = false
+		if s.doc.Get("visibilityState").String() == "visible" {
+			s.restoreCanvases()
+			dirty = true
+		}
+	}
 	if sh := shaders.Load(); sh != nil {
 		sh.changedShaders(s)
 		if len(s.shading) > 0 || s.hasStaleEffects() {

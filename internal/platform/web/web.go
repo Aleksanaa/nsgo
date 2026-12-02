@@ -233,6 +233,8 @@ type surface struct {
 	closed   bool
 	// frameWanted is set while the app waits for a display frame.
 	frameWanted bool
+	// canvasRecoveryPending is set when the browser may have discarded its 2D backing buffers.
+	canvasRecoveryPending bool
 	// perf measures the surface when --nsgo-fps or nsgo test -fps asks.
 	perf       *engine.PerfMonitor
 	hud        *hud
@@ -378,26 +380,31 @@ type view struct {
 type listeners []listener
 
 type listener struct {
-	target js.Value
-	name   string
-	fn     js.Func
+	target  js.Value
+	name    string
+	fn      js.Func
+	capture bool
 }
 
 // on listens to name on target until the listeners are released.
 func (ls *listeners) on(target js.Value, name string, fn func(e js.Value)) {
+	ls.add(target, name, false, fn)
+}
+
+func (ls *listeners) add(target js.Value, name string, capture bool, fn func(e js.Value)) {
 	f := js.FuncOf(func(_ js.Value, args []js.Value) any {
 		fn(args[0])
 		return nil
 	})
-	*ls = append(*ls, listener{target, name, f})
-	target.Call("addEventListener", name, f)
+	*ls = append(*ls, listener{target, name, f, capture})
+	target.Call("addEventListener", name, f, capture)
 }
 
 // release removes the listeners first, so no event queued for them can
 // call a released function.
 func (ls *listeners) release() {
 	for _, l := range *ls {
-		l.target.Call("removeEventListener", l.name, l.fn)
+		l.target.Call("removeEventListener", l.name, l.fn, l.capture)
 		l.fn.Release()
 	}
 	*ls = nil
@@ -3056,6 +3063,7 @@ var ignore = js.FuncOf(func(js.Value, []js.Value) any { return nil })
 // listeners see presses outside views and Escape anywhere.
 func (s *surface) listen() {
 	var ls listeners
+	s.listenCanvasRecovery(&ls)
 	for _, name := range []string{"pointerup", "touchend", "click"} {
 		ls.on(s.host, name, s.activateAudio)
 	}

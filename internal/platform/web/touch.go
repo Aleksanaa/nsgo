@@ -24,26 +24,21 @@ type fingers struct {
 
 func (s *surface) listenTouches(ls *listeners) {
 	for _, name := range []string{"pointerdown", "pointermove", "pointerup", "pointercancel"} {
-		fn := js.FuncOf(func(_ js.Value, args []js.Value) any {
-			s.finger(args[0])
-			return nil
-		})
-		*ls = append(*ls, listener{s.host, name, fn})
-		s.host.Call("addEventListener", name, fn, true)
+		ls.add(s.host, name, true, s.finger)
 	}
 	passive := map[string]any{"passive": true}
 	start := js.FuncOf(func(_ js.Value, args []js.Value) any {
 		s.touchStart(args[0])
 		return nil
 	})
-	*ls = append(*ls, listener{s.host, "touchstart", start})
+	*ls = append(*ls, listener{target: s.host, name: "touchstart", fn: start})
 	s.host.Call("addEventListener", "touchstart", start, passive)
 	for _, name := range []string{"touchend", "touchcancel"} {
 		end := js.FuncOf(func(_ js.Value, args []js.Value) any {
 			s.touchEnd(args[0])
 			return nil
 		})
-		*ls = append(*ls, listener{s.host, name, end})
+		*ls = append(*ls, listener{target: s.host, name: name, fn: end})
 		s.host.Call("addEventListener", name, end, passive)
 	}
 	// A touchmove the page ignores scrolls it, so one is cancelled synchronously
@@ -55,7 +50,7 @@ func (s *surface) listenTouches(ls *listeners) {
 		}
 		return nil
 	})
-	*ls = append(*ls, listener{s.host, "touchmove", block})
+	*ls = append(*ls, listener{target: s.host, name: "touchmove", fn: block})
 	s.host.Call("addEventListener", "touchmove", block, map[string]any{"passive": false})
 }
 
