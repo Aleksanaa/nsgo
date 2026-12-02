@@ -2024,14 +2024,14 @@ func TestPickerForms(t *testing.T) {
 	app.Press("role:option Cherry")
 	app.Find("id:stage-Combobox >> text:Cherry")
 	open(app, "DatePicker")
-	day := "id:stage-Calendar >> label:2026-01-15"
+	day := "id:stage-Calendar >> label:Thursday, January 15, 2026"
 	app.Press(day)
 	if !app.Find(day).Props.Selected {
 		t.Fatal("the day pressed is not selected")
 	}
 	app.Press("id:stage-DatePicker >> role:combobox")
 	// The page's calendar shows it too; the popup is the last.
-	app.Press("label:2026-01-20 >> nth=1")
+	app.Press("label:Tuesday, January 20, 2026 >> nth=1")
 	app.Find("id:stage-DatePicker >> text:/2026/")
 	open(app, "ColorPicker")
 	app.Clear("id:stage-ColorPicker >> label:Hex color")

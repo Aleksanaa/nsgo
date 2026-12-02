@@ -40,12 +40,14 @@ func For(cx *core.Scope) Messages {
 // its method, for the TSX declarations of the messages
 // (tsx.RegisterMessages).
 var Parameters = map[string][]string{
-	"SortBy":             {"column"},
-	"DiffUnchangedLines": {"n"},
-	"CalendarMonth":      {"d"},
-	"CalendarMonthName":  {"d"},
-	"CalendarWeekday":    {"d"},
-	"FlowLabel":          {"nodes", "edges"},
+	"SortBy":              {"column"},
+	"DiffUnchangedLines":  {"n"},
+	"CalendarMonth":       {"d"},
+	"CalendarMonthName":   {"d"},
+	"CalendarWeekday":     {"d"},
+	"CalendarWeekdayName": {"d"},
+	"CalendarDay":         {"d"},
+	"FlowLabel":           {"nodes", "edges"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -53,13 +55,15 @@ var Parameters = map[string][]string{
 // of the others; a key or a field left out leaves the message to the
 // catalog.
 type Translation struct {
-	Texts              map[string]string
-	SortBy             func(column string) string
-	DiffUnchangedLines func(n int) string
-	CalendarMonth      func(hc string, d time.Time) string
-	CalendarMonthName  func(hc string, d time.Time) string
-	CalendarWeekday    func(hc string, d time.Time) string
-	FlowLabel          func(nodes int, edges int) string
+	Texts               map[string]string
+	SortBy              func(column string) string
+	DiffUnchangedLines  func(n int) string
+	CalendarMonth       func(hc string, d time.Time) string
+	CalendarMonthName   func(hc string, d time.Time) string
+	CalendarWeekday     func(hc string, d time.Time) string
+	CalendarWeekdayName func(hc string, d time.Time) string
+	CalendarDay         func(hc string, d time.Time) string
+	FlowLabel           func(nodes int, edges int) string
 }
 
 var supplied = map[string]Translation{}
@@ -470,6 +474,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.CalendarWeekday != nil {
 		s.CalendarWeekday = t.CalendarWeekday
+	}
+	if t.CalendarWeekdayName != nil {
+		s.CalendarWeekdayName = t.CalendarWeekdayName
+	}
+	if t.CalendarDay != nil {
+		s.CalendarDay = t.CalendarDay
 	}
 	if t.FlowLabel != nil {
 		s.FlowLabel = t.FlowLabel
@@ -886,6 +896,54 @@ func (msgs Messages) CalendarWeekday(d time.Time) string {
 			return msgs.arg(i18n.FormatDate(msgs.dated("en"), d, i18n.DateOptions{Skeleton: "EEEEE"}))
 		case "zh-Hans":
 			return i18n.FormatDate(msgs.dated("zh-Hans"), d, i18n.DateOptions{Skeleton: "EEEEE"})
+		}
+	}
+}
+
+// CalendarWeekdayName says "{d, date, ::EEEE}"
+// in the language the app shows under cx.
+//
+// What screen readers say of a calendar's weekday heading.
+func CalendarWeekdayName(cx *core.Scope, d time.Time) string { return For(cx).CalendarWeekdayName(d) }
+
+// CalendarWeekdayName is the package's CalendarWeekdayName in the language of msgs.
+func (msgs Messages) CalendarWeekdayName(d time.Time) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CalendarWeekdayName(d))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].CalendarWeekdayName; f != nil {
+			return f(msgs.hc, d)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(i18n.FormatDate(msgs.dated("en"), d, i18n.DateOptions{Skeleton: "EEEE"}))
+		case "zh-Hans":
+			return i18n.FormatDate(msgs.dated("zh-Hans"), d, i18n.DateOptions{Skeleton: "EEEE"})
+		}
+	}
+}
+
+// CalendarDay says "{d, date, ::yMMMMEEEEd}"
+// in the language the app shows under cx.
+//
+// What screen readers say of a calendar's day.
+func CalendarDay(cx *core.Scope, d time.Time) string { return For(cx).CalendarDay(d) }
+
+// CalendarDay is the package's CalendarDay in the language of msgs.
+func (msgs Messages) CalendarDay(d time.Time) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CalendarDay(d))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].CalendarDay; f != nil {
+			return f(msgs.hc, d)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(i18n.FormatDate(msgs.dated("en"), d, i18n.DateOptions{Skeleton: "yMMMMEEEEd"}))
+		case "zh-Hans":
+			return i18n.FormatDate(msgs.dated("zh-Hans"), d, i18n.DateOptions{Skeleton: "yMMMMEEEEd"})
 		}
 	}
 }

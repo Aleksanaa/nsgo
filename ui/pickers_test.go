@@ -213,16 +213,24 @@ func TestCommandDialogFitsTheFieldUntilASearch(t *testing.T) {
 	}
 }
 
+// october is the selector of a day of October 2026 by its label.
+func october(cx *core.Scope) func(int) string {
+	tr := locales.For(cx)
+	return func(d int) string { return "label:" + tr.CalendarDay(base.NewDate(2026, 10, d, base.TimeOfDay{})) }
+}
+
 func TestCalendarPicksADay(t *testing.T) {
 	each(t, func(t *testing.T, e core.Environment) {
 		var got base.DateValue
-		app, _ := start(t, e, func(*core.Scope) core.Node {
+		var day func(int) string
+		app, _ := start(t, e, func(cx *core.Scope) core.Node {
+			day = october(cx)
 			return Calendar{DefaultValue: base.DateValue{Start: base.NewDate(2026, 10, 9, base.TimeOfDay{})}, OnChange: func(v base.DateValue) { got = v }}
 		})
-		if !app.Exists("label:2026-10-09") || !app.Exists("text:October") && !app.Exists("text:Oct") {
+		if !app.Exists(day(9)) || !app.Exists("text:October") && !app.Exists("text:Oct") {
 			t.Fatal("no October")
 		}
-		app.Press("label:2026-10-15")
+		app.Press(day(15))
 		if d := base.ISODate(got.Start); d != "2026-10-15" {
 			t.Fatalf("picked %q", d)
 		}
@@ -235,20 +243,22 @@ func TestCalendarKeepsItsSize(t *testing.T) {
 	headless(t)
 	february := base.DateValue{Start: base.NewDate(2026, 2, 9, base.TimeOfDay{})}
 	each(t, func(t *testing.T, e core.Environment) {
-		var next string
+		var next, may, march14 string
 		app, _ := start(t, e, func(cx *core.Scope) core.Node {
 			next = "label:" + locales.CalendarNext(cx)
+			may = "label:" + locales.CalendarMonthName(cx, base.NewDate(2026, 5, 1, base.TimeOfDay{}))
+			march14 = "label:" + locales.CalendarDay(cx, base.NewDate(2026, 3, 14, base.TimeOfDay{}))
 			return Calendar{DefaultValue: february, TestID: "calendar"}
 		})
 		was := app.Find("id:calendar").Frame
 		if was.Size.Width != 224 || was.Size.Height != 232 {
 			t.Fatalf("a calendar is %v", was.Size)
 		}
-		if !app.Exists("label:2026-03-14") {
+		if !app.Exists(march14) {
 			t.Fatal("February does not show six weeks")
 		}
 		// Each toggle opens its view, and the first of its label closes it.
-		for _, p := range []string{next, next, next, "label:5", "label:5 >> nth=0", "label:2026", "label:2026 >> nth=0"} {
+		for _, p := range []string{next, next, next, may, may + " >> nth=0", "label:2026", "label:2026 >> nth=0"} {
 			app.Press(p)
 			if now := app.Find("id:calendar").Frame; now != was {
 				t.Fatalf("%v became %v after %s", was, now, p)
@@ -261,14 +271,15 @@ func TestCalendarKeepsItsSize(t *testing.T) {
 func TestDatePickerKeepsItsSize(t *testing.T) {
 	headless(t)
 	each(t, func(t *testing.T, e core.Environment) {
-		var next string
+		var next, may string
 		app, _ := start(t, e, func(cx *core.Scope) core.Node {
 			next = "label:" + locales.CalendarNext(cx)
+			may = "label:" + locales.CalendarMonthName(cx, base.NewDate(2026, 5, 1, base.TimeOfDay{}))
 			return DatePicker{DefaultValue: base.DateValue{Start: base.NewDate(2026, 2, 9, base.TimeOfDay{})}, TestID: "picker", Label: "Date"}
 		})
 		app.Press("id:picker")
 		was := app.Find(next).Frame
-		for _, p := range []string{next, next, next, "label:5"} {
+		for _, p := range []string{next, next, next, may} {
 			app.Press(p)
 			if now := app.Find(next).Frame; now != was {
 				t.Fatalf("%v became %v after %s", was, now, p)
@@ -279,14 +290,16 @@ func TestDatePickerKeepsItsSize(t *testing.T) {
 
 func TestDatePickerShowsWhatItPicked(t *testing.T) {
 	each(t, func(t *testing.T, e core.Environment) {
-		app, _ := start(t, e, func(*core.Scope) core.Node {
+		var day func(int) string
+		app, _ := start(t, e, func(cx *core.Scope) core.Node {
+			day = october(cx)
 			return DatePicker{DefaultValue: base.DateValue{Start: base.NewDate(2026, 10, 9, base.TimeOfDay{})}, Placeholder: "Pick", TestID: "date", Label: "Date"}
 		})
 		if !app.Exists("text:2026-10-09") {
 			t.Fatal("the field does not show its date")
 		}
 		app.Press("id:date")
-		app.Press("label:2026-10-15")
+		app.Press(day(15))
 		if !app.Exists("text:2026-10-15") {
 			t.Fatal("the field does not show the date picked")
 		}

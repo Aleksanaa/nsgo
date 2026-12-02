@@ -261,7 +261,7 @@ type contentState struct {
 
 // content is the presets, the calendar and the time.
 func (d DatePicker) content(cx *core.Scope, onSheet bool, s contentState) core.Node {
-	g := newCalendarGrid(cx, d.CalendarConfig, s.date.Get)
+	g := newCalendarGrid(cx, d.CalendarConfig, s.date.Get, calendarOptions{})
 	if !onSheet {
 		g.focusDays()
 	}
@@ -301,7 +301,7 @@ func (d DatePicker) content(cx *core.Scope, onSheet bool, s contentState) core.N
 		}
 		children = append(children, core.View{Class: d.PresetsClass, Style: d.PresetsStyle, Children: buttons})
 	}
-	column := []core.Node{core.View{Class: d.CalendarClass, Style: d.CalendarStyle, Children: g.nodes(picked)}}
+	column := []core.Node{core.View{Class: d.CalendarClass, Style: d.CalendarStyle, Children: g.nodes(func(c CalendarChange) { picked(c.Value) })}}
 	if s.editsTime {
 		changed := func(t TimeOfDay) {
 			s.setTimes(t, s.times.GetUntracked()[1])

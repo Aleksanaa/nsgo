@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/testhost"
@@ -18,7 +19,7 @@ import (
 // Hooks.
 var hooked = []core.Node{
 	Accordion{}, AccordionItem{}, AccordionHeader{}, AccordionTrigger{}, AccordionPanel{},
-	Avatar{}, AvatarGroup{}, Button{}, Calendar{},
+	Avatar{}, AvatarGroup{}, Button{}, Calendar{}, CalendarControl{Kind: CalendarNext}, CalendarHeading{}, CalendarGrid{}, CalendarHeaderCell{}, CalendarCell{},
 	Carousel{}, CarouselItem{}, CarouselPrevious{}, CarouselNext{}, CarouselPagination{}, CarouselPaginationItem{},
 	Checkbox{}, Collapsible{}, CollapsibleTrigger{}, CollapsiblePanel{}, ColorArea{}, ColorChannels{}, ColorEyeDropper{}, ColorPicker{}, ColorSlider{}, ColorSwatch{},
 	Combobox{Items: func() []SelectItem { return nil }}, Command{Items: func() []CommandItem { return nil }}, ContextMenu{}, DatePicker{}, EmojiPicker{}, HoverCard{}, Link{}, List{},
@@ -32,7 +33,28 @@ var hooked = []core.Node{
 // partOf puts each part checked in hooked inside the component it is a
 // part of.
 var partOf = map[string]func(core.Node) core.Node{
-	"AvatarFallback": func(n core.Node) core.Node { return Avatar{Parts: true, Children: []core.Node{n}} },
+	"AvatarFallback":  func(n core.Node) core.Node { return Avatar{Parts: true, Children: []core.Node{n}} },
+	"CalendarControl": func(n core.Node) core.Node { return Calendar{Parts: true, Children: []core.Node{n}} },
+	"CalendarHeading": func(n core.Node) core.Node { return Calendar{Parts: true, Children: []core.Node{n}} },
+	"CalendarGrid":    func(n core.Node) core.Node { return Calendar{Parts: true, Children: []core.Node{n}} },
+	"CalendarHeaderCell": func(n core.Node) core.Node {
+		return Calendar{Parts: true, Children: []core.Node{CalendarGrid{HeaderCell: func(w time.Weekday) core.Node {
+			if w == time.Monday {
+				return n
+			}
+			return CalendarHeaderCell{}
+		}}}}
+	},
+	// The calendar's Tab stop is today's cell.
+	"CalendarCell": func(n core.Node) core.Node {
+		today := time.Date(2026, 3, 10, 0, 0, 0, 0, time.UTC)
+		return Calendar{Parts: true, CalendarConfig: CalendarConfig{Today: today}, DefaultMonth: today, Children: []core.Node{CalendarGrid{Cell: func(day func() CalendarDayState) core.Node {
+			if day().Date == today {
+				return n
+			}
+			return CalendarCell{}
+		}}}}
+	},
 	"PaginationControl": func(n core.Node) core.Node {
 		return Pagination{Parts: true, Page: func() int { return 1 }, TotalPages: func() int { return 3 }, Children: []core.Node{n}}
 	},
@@ -113,7 +135,7 @@ func TestComponentsTakeHooks(t *testing.T) {
 		})
 	}
 	// Those whose root is a keyboard stop heard their focus, key and blur.
-	for _, name := range []string{"AccordionTrigger", "Button", "Carousel", "Checkbox", "CollapsibleTrigger", "DatePicker", "Link", "Menu", "MenuItem",
+	for _, name := range []string{"AccordionTrigger", "Button", "CalendarCell", "CalendarControl", "Carousel", "Checkbox", "CollapsibleTrigger", "DatePicker", "Link", "Menu", "MenuItem",
 		"PaginationControl", "Popover", "Radio", "Select", "Submenu", "Switch", "Tab", "Toggle", "Tree"} {
 		if !stops[name] {
 			t.Errorf("%s's root took no focus", name)

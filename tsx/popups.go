@@ -59,6 +59,7 @@ func init() {
 			}
 		}, "onChange?: (e: { value: string | null }) => void"))...)
 	Register("nsgo/base", map[string]core.Node{"Calendar": base.Calendar{}}, options(append(calendarOptions(),
+		Omit("Dates", "DefaultDates", "Month", "DefaultMonth", "OnMonthChange", "OnValueChange", "Parts"),
 		typed("Value", custom("Value", dateValueProp("value"), "value?: DatePickerValue"), reflect.TypeFor[base.DateValue]()),
 		custom("DefaultValue", defaultDateProp, "defaultValue?: DatePickerValue"),
 		custom("OnChange", dateEvent(func(*props) base.TimePrecision { return base.TimeNone }), "onChange?: (e: { value: DatePickerValue }) => void"))...)...)
