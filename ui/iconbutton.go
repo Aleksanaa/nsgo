@@ -58,7 +58,11 @@ func (b IconButton) Render(cx *core.Scope) core.Node {
 	if tint == nil {
 		tint = colors.Text
 	}
-	return base.Button{OnPress: func(core.PressEvent) { b.OnPress() }, Label: b.Label, LabelFunc: b.LabelFunc,
+	var press func(core.PressEvent)
+	if b.OnPress != nil {
+		press = func(core.PressEvent) { b.OnPress() }
+	}
+	return base.Button{OnPress: press, Label: b.Label, LabelFunc: b.LabelFunc,
 		Selected: b.Selected, Disabled: b.Disabled, TestID: b.TestID, Tooltip: b.tooltip(cx), Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
 		Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
 			CornerRadius: 8, Disabled: Dimmed()},

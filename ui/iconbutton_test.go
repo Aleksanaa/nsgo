@@ -2,12 +2,83 @@ package ui
 
 import (
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	_ "github.com/nsgo-dev/nsgo" // Register the native test host.
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 )
+
+func TestIconButtonActivation(t *testing.T) {
+	var presses [4]atomic.Int32
+	variants := []struct {
+		name    string
+		variant IconButtonVariant
+	}{
+		{"ghost", IconButtonGhost},
+		{"primary", IconButtonPrimary},
+		{"raised", IconButtonRaised},
+		{"filled", IconButtonFilled},
+	}
+	app, _ := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+		children := []core.Node{
+			Menu{TestID: "menu", Label: "Actions",
+				Face:     IconButton{Icon: lucide.Ellipsis, TestID: "face"},
+				Children: []core.Node{MenuItem{Text: "Rename"}}},
+		}
+		for i, v := range variants {
+			button := IconButton{Icon: lucide.Plus, Variant: v.variant, TestID: v.name}
+			action := button
+			action.TestID += "-action"
+			action.OnPress = func() { presses[i].Add(1) }
+			children = append(children, button, action)
+		}
+		return core.View{Children: children}
+	})
+
+	for i, v := range variants {
+		for _, active := range []bool{false, true} {
+			id := "id:" + v.name
+			var want int32
+			if active {
+				id += "-action"
+				want++
+			}
+			app.Press(id)
+			if got := presses[i].Load(); got != want {
+				t.Fatalf("%s after pointer press: got %d callbacks, want %d", id, got, want)
+			}
+			app.Focus(id)
+			for _, key := range []string{"space", "enter"} {
+				app.Key(key)
+				if !app.Find(id).Focused {
+					t.Fatalf("%s lost keyboard focus after %s", id, key)
+				}
+				if active {
+					want++
+				}
+				if got := presses[i].Load(); got != want {
+					t.Fatalf("%s after %s: got %d callbacks, want %d", id, key, got, want)
+				}
+			}
+		}
+	}
+
+	app.PressAt("id:face", core.Point{X: 14, Y: 14})
+	if app.Exists("text:Rename") {
+		t.Fatal("pointer press on the icon button opened the enclosing menu")
+	}
+	app.Focus("id:face")
+	app.Key("space")
+	if !app.Find("id:face").Focused || app.Exists("text:Rename") {
+		t.Fatal("keyboard activation escaped the icon button face")
+	}
+	app.Focus("id:menu")
+	app.Key("space")
+	app.Find("text:Rename")
+}
 
 // TestIconButtonShowsItsLabelAsATooltip shows the label of a ghost button and of a circle once the pointer has rested on each, and not before.
 func TestIconButtonShowsItsLabelAsATooltip(t *testing.T) {
