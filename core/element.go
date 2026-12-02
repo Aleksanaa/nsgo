@@ -324,6 +324,8 @@ type Text struct {
 	ContentFunc func() string
 	Style       Style
 	StyleFunc   func() Style
+	// PartStates styles the text in the states it returns, as View's.
+	PartStates func() PartStates
 	// MaxLines limits the lines shown, cutting the rest as EllipsizeMode
 	// says: an ellipsis at the last line's end by default.
 	MaxLines      int
@@ -536,7 +538,10 @@ func (i Input) mountIn(t *Tree, cx *Scope, parent *node) { t.mountInput(cx, pare
 // Scroll scrolls its children, laid out as a column (or a row when Horizontal) as long as they need. Along its scroll axis, it and auto-sized wrappers around it shrink to fit their container unless their style sets FlexShrink: NoShrink; NoShrink is a shorthand for that on Scroll.
 type Scroll struct {
 	// Class is Tailwind CSS classes, as View's.
-	Class      string
+	Class string
+	// PartStates styles the scroll view in the states it returns, as
+	// View's.
+	PartStates func() PartStates
 	Horizontal bool
 	// NoShrink keeps the scroll view from shrinking below its requested size.
 	NoShrink      bool
@@ -872,6 +877,8 @@ type Image struct {
 	HitTestAlpha float32
 	Style        Style
 	StyleFunc    func() Style
+	// PartStates styles the image in the states it returns, as View's.
+	PartStates func() PartStates
 
 	OnLoadStart func()
 	// OnProgress receives bytes loaded and the total, 0 when unknown.

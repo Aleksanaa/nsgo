@@ -1850,6 +1850,30 @@ func (t *Tree) partStates(n *node, p PartStates) {
 	n.ownExtra().part = p
 }
 
+// bindPartStates has n follow the part states f returns, if any.
+func (t *Tree) bindPartStates(cx *Scope, n *node, f func() PartStates) {
+	if f == nil {
+		return
+	}
+	cx.renderEffect(func() {
+		t.partStates(n, f())
+		if t.restyle(n) {
+			t.markLayout(n)
+		}
+		t.restyleGroup(n)
+	})
+}
+
+// setPartStates sets n's part states from f, read once, as a set of its
+// parts does.
+func (t *Tree) setPartStates(n *node, f func() PartStates) {
+	var p PartStates
+	if f != nil {
+		p = f()
+	}
+	t.partStates(n, p)
+}
+
 // forgetFocusPart takes n out of the nodes whose part shows the focus,
 // as its part stops showing it or it is deleted, so the list keeps no
 // removed subtree.
@@ -2110,15 +2134,7 @@ func (t *Tree) mountView(cx *Scope, parent *node, v View) {
 	if v.Web.HrefFunc != nil {
 		t.bindAccessibilityText(cx, n, &n.ownProps().Href, func() string { return v.Web.href(n.owner) })
 	}
-	if v.PartStates != nil {
-		cx.renderEffect(func() {
-			t.partStates(n, v.PartStates())
-			if t.restyle(n) {
-				t.markLayout(n)
-			}
-			t.restyleGroup(n)
-		})
-	}
+	t.bindPartStates(cx, n, v.PartStates)
 	t.rebind(n, boundValues{pan: v.PanValues, pinch: v.PinchValue, rotation: v.RotationValue})
 	for _, c := range v.Children {
 		t.mount(cx, n, c)
@@ -2186,6 +2202,7 @@ func (t *Tree) mountText(cx *Scope, parent *node, v Text) {
 	t.setLabels(n, v.LabelFor, v.LabelledBy)
 	t.bindClasses(cx, n, v.Class, v.ClassFunc)
 	t.bindStyle(cx, n, v.Style, v.StyleFunc)
+	t.bindPartStates(cx, n, v.PartStates)
 	n.setHandlers(handlers{press: v.OnPress, longPress: v.OnLongPress, layout: v.OnLayout})
 	role := v.Role
 	if role == RoleNone {
@@ -2510,6 +2527,7 @@ func (t *Tree) mountScroll(cx *Scope, parent *node, v Scroll) {
 		style = Style{FlexShrink: NoShrink}.Merge(style)
 	}
 	t.bindStyle(cx, n, style, v.StyleFunc)
+	t.bindPartStates(cx, n, v.PartStates)
 	h := handlers{layout: v.OnLayout}
 	if on := v.OnScroll; on != nil {
 		h.scroll = func(p Point) { on(n.scrollEvent(p)) }

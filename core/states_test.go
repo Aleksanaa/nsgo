@@ -456,6 +456,35 @@ func TestAriaAndDataVariants(t *testing.T) {
 	}
 }
 
+// TestTextImageAndScrollTakePartStates checks that a text, an image and
+// a scroll view, as parts of a control, follow the states it gives them.
+func TestTextImageAndScrollTakePartStates(t *testing.T) {
+	var on *Signal[bool]
+	h := newHost(t, Size{Width: 390, Height: 844}, func(cx *Scope) Node {
+		on = NewSignal(cx, false)
+		states := func() PartStates {
+			if on.Get() {
+				return PartStates{Selected: true, Data: []string{"filled"}}
+			}
+			return PartStates{}
+		}
+		return View{Children: []Node{
+			Text{TestID: "text", Content: "Text", Class: "data-filled:opacity-50", PartStates: states},
+			Image{TestID: "image", Source: Src("a.png"), Class: "data-filled:opacity-50", PartStates: states},
+			Scroll{TestID: "scroll", Class: "aria-selected:opacity-50", PartStates: states},
+		}}
+	})
+	h.commit()
+	for _, id := range []string{"text", "image", "scroll"} {
+		want(t, id+" before", h.find(id).style.Opacity, Opacity{})
+	}
+	on.Set(true)
+	h.commit()
+	for _, id := range []string{"text", "image", "scroll"} {
+		want(t, id+" in the states", h.find(id).style.Opacity, Alpha(0.5))
+	}
+}
+
 func TestShowsExpandedReachesTheTrigger(t *testing.T) {
 	var open *Signal[bool]
 	h := newHost(t, Size{Width: 390, Height: 844}, func(cx *Scope) Node {

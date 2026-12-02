@@ -50,6 +50,7 @@ func (t *Tree) mountImage(cx *Scope, parent *node, v Image) {
 	n := t.newNode(driver.KindImage, parent, cx)
 	t.setClasses(n, v.Class)
 	t.bindStyle(cx, n, v.Style, v.StyleFunc)
+	t.bindPartStates(cx, n, v.PartStates)
 	t.setRef(n, v.Ref)
 	n.setHandlers(handlers{press: v.OnPress, layout: v.OnLayout, loadStart: v.OnLoadStart, loadEnd: v.OnLoadEnd,
 		progress: v.OnProgress, load: v.OnLoad, loadError: v.OnError})
