@@ -36,7 +36,7 @@ base.Progress{Value: copied.Get, Max: total, Parts: true, Label: "Copying",
 		Children: []core.Node{base.ProgressIndicator{Class: "rounded-full bg-blue-500"}}}}}
 ```
 
-A `Carousel`'s `State`, from `base.NewCarouselState(cx)`, reads which slide shows and moves it from controls anywhere, and `CarouselPrevious`, `CarouselNext`, `CarouselPagination` and `CarouselPaginationItem` take it to work outside the carousel. `SlidesPerPage`, `Align`, `DragFree`, `SkipSnaps` and `Autoplay`, which waits while the pointer or the focus is on the carousel, set how it moves.
+A `Carousel`'s `State`, from `base.NewCarouselState(cx)`, reads which slide shows and moves it from controls anywhere, and `CarouselPrevious`, `CarouselNext`, `CarouselPagination` and `CarouselPaginationItem` take it to work outside the carousel. `SlidesPerPage`, or `FitPages` to page by as many slides as fit, `Align`, `DragFree`, `SkipSnaps` and `Autoplay`, which waits while the pointer or the focus is on the carousel, set how it moves. `OnChanging` hears each move before it is made, with its `CarouselReason` (drag, key, autoplay or control), and cancels it by returning false; the state's `Offset` and `Progress` follow the content as it scrolls, and `Playing` with `OnPlayingChange` makes whether autoplay runs the app's, which the state's `SetPlaying` asks to change.
 
 Without `Panels`, a `ResizablePanelGroup`'s `ResizablePanel`s and the `ResizableHandle`s between them are its `Children`. A panel takes a share with `SizePercent`, `MinPercent` and `MaxPercent`, collapses to `CollapsedSize` when `Collapsible`, and `AutoSave` keeps the layout in the app's storage. A handle with `TakesRoom` takes its thickness in the layout.
 

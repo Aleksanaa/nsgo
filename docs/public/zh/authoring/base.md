@@ -36,7 +36,7 @@ base.Progress{Value: copied.Get, Max: total, Parts: true, Label: "正在复制",
 		Children: []core.Node{base.ProgressIndicator{Class: "rounded-full bg-blue-500"}}}}}
 ```
 
-`Carousel` 的 `State` 由 `base.NewCarouselState(cx)` 创建，可以读出当前显示的幻灯片，并从任何地方的控件移动它；`CarouselPrevious`、`CarouselNext`、`CarouselPagination` 和 `CarouselPaginationItem` 接受它后可以放在轮播之外。`SlidesPerPage`、`Align`、`DragFree`、`SkipSnaps` 和 `Autoplay` 决定它怎样移动，自动播放在指针或焦点位于轮播上时暂停。
+`Carousel` 的 `State` 由 `base.NewCarouselState(cx)` 创建，可以读出当前显示的幻灯片，并从任何地方的控件移动它；`CarouselPrevious`、`CarouselNext`、`CarouselPagination` 和 `CarouselPaginationItem` 接受它后可以放在轮播之外。`SlidesPerPage`（或按能放下多少张分页的 `FitPages`）、`Align`、`DragFree`、`SkipSnaps` 和 `Autoplay` 决定它怎样移动，自动播放在指针或焦点位于轮播上时暂停。`OnChanging` 在每次切换发生前收到它和原因 `CarouselReason`（拖动、按键、自动播放或控件），返回 false 即取消；状态的 `Offset` 和 `Progress` 随内容滚动变化；`Playing` 和 `OnPlayingChange` 让是否自动播放由应用掌握，状态的 `SetPlaying` 请求改变它。
 
 没有 `Panels` 时，`ResizablePanelGroup` 的 `Children` 就是它的 `ResizablePanel` 和放在它们之间的 `ResizableHandle`。面板用 `SizePercent`、`MinPercent` 和 `MaxPercent` 按比例布局，设了 `Collapsible` 时折叠到 `CollapsedSize`，`AutoSave` 把布局保存在应用的存储里。设了 `TakesRoom` 的手柄在布局中占据它的厚度。
 

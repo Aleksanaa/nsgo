@@ -115,6 +115,7 @@ type carouselCtl struct {
 	// perPage, align, free and skip are the Carousel's SlidesPerPage,
 	// Align, DragFree and SkipSnaps.
 	perPage int
+	fit     bool
 	align   CarouselAlign
 	free    bool
 	skip    bool
@@ -150,6 +151,11 @@ type carouselCtl struct {
 	generation     int
 	dragging       *core.Signal[bool]
 	focused        *core.Signal[int]
+	// scrolled is the content's offset as it last reported it.
+	scrolled *core.Signal[float64]
+	// playing says autoplay may run, the app's Playing or its own.
+	playing    func() bool
+	setPlaying func(bool)
 }
 
 // isZeroStyle reports whether s sets nothing.
@@ -188,10 +194,10 @@ func (c *carouselCtl) makeTrack() carouselTrack {
 	if seamless {
 		pad = min(c.runwayAt[0], c.runwayAt[1])
 	}
-	per := max(c.perPage, 1)
+	pageFirst, pageEnd := c.pages(frames, pad)
 	for i := range frames {
 		// A page's slides share the snap point of its first.
-		from, to := frames[i/per*per], frames[min(i/per*per+per, len(frames))-1]
+		from, to := frames[pageFirst[i]], frames[pageEnd[i]-1]
 		length := to[0] + to[1] - from[0]
 		s := from[0] - first
 		switch c.align {
@@ -214,6 +220,30 @@ func (c *carouselCtl) makeTrack() carouselTrack {
 		t.origin = first - min(c.runwayAt[0], c.runwayAt[1])
 	}
 	return t
+}
+
+// pages groups frames, the slides in order along the axis, into pages:
+// SlidesPerPage at a time, or as many as fit the viewport, less pad each
+// side, with FitPages. first is each slide's page's first, end past its
+// last.
+func (c *carouselCtl) pages(frames [][2]float64, pad float64) (first, end []int) {
+	first, end = make([]int, len(frames)), make([]int, len(frames))
+	per := max(c.perPage, 1)
+	room := c.viewport - 2*pad
+	for i := 0; i < len(frames); {
+		j := min(i+per, len(frames))
+		if c.fit {
+			j = i + 1
+			for c.known && j < len(frames) && frames[j][0]+frames[j][1]-frames[i][0] <= room+carouselEpsilon {
+				j++
+			}
+		}
+		for k := i; k < j; k++ {
+			first[k], end[k] = i, j
+		}
+		i = j
+	}
+	return first, end
 }
 
 // settleLater makes the track from what the layout reported, once, after
@@ -305,10 +335,11 @@ func (c *carouselCtl) along(frame core.Bounds) (start, length float64) {
 }
 
 func (c *carouselCtl) measured(e core.ScrollEvent) {
-	content, viewport := float64(e.ContentSize.Width), float64(e.Size.Width)
+	content, viewport, offset := float64(e.ContentSize.Width), float64(e.Size.Width), float64(e.Offset.X)
 	if c.axis == Vertical {
-		content, viewport = float64(e.ContentSize.Height), float64(e.Size.Height)
+		content, viewport, offset = float64(e.ContentSize.Height), float64(e.Size.Height), float64(e.Offset.Y)
 	}
+	c.scrolled.Set(offset)
 	m := math.Max(content-viewport, 0)
 	if c.known && c.max == m && c.viewport == viewport {
 		return
@@ -378,18 +409,25 @@ func (c *carouselCtl) report(index int) {
 	}
 }
 
-// goTo asks for a slide from a control, a key or a pagination item.
-func (c *carouselCtl) goTo(index int) {
-	if index < 0 || index == c.shown.GetUntracked() {
-		return
+// allows asks the app whether the carousel may move to index for r.
+func (c *carouselCtl) allows(index int, r CarouselReason) bool {
+	return c.onEvent.OnChanging == nil || c.onEvent.OnChanging(index, r)
+}
+
+// goTo asks for a slide from a control, a key, autoplay or a pagination
+// item, reporting whether it moved.
+func (c *carouselCtl) goTo(index int, r CarouselReason) bool {
+	if index < 0 || index == c.shown.GetUntracked() || !c.allows(index, r) {
+		return false
 	}
 	if c.index == nil {
 		c.own.Set(index)
 	}
 	c.report(index)
+	return true
 }
 
-func (c *carouselCtl) goStep(forward bool) {
+func (c *carouselCtl) goStep(forward bool, r CarouselReason) {
 	from := c.shown.GetUntracked()
 	to := core.Untracked(c.cx, func() int { return c.step(from, forward) })
 	if to < 0 {
@@ -401,7 +439,9 @@ func (c *carouselCtl) goStep(forward bool) {
 	} else if !forward && to >= from {
 		c.wrap = -1
 	}
-	c.goTo(to)
+	if !c.goTo(to, r) {
+		c.wrap = 0
+	}
 }
 
 func (c *carouselCtl) dragStarted() {
@@ -443,6 +483,12 @@ func (c *carouselCtl) rested(offset float64) {
 	t := c.track.GetUntracked()
 	index, target, cycle, ok := t.nearest(offset)
 	if !ok {
+		return
+	}
+	if shown := c.shown.GetUntracked(); index != shown && !c.allows(index, CarouselReasonDrag) {
+		// The app kept the slide shown: back to it.
+		c.scrollToSlide(t, index, true, shown)
+		c.placed = shown
 		return
 	}
 	if c.free {
@@ -582,6 +628,26 @@ const (
 	CarouselAlignEnd
 )
 
+// CarouselReason is what moves a Carousel to another slide.
+type CarouselReason uint8
+
+const (
+	// CarouselReasonDrag is the user's swipe, wheel or touchpad coming to
+	// rest on another slide.
+	CarouselReasonDrag CarouselReason = iota + 1
+	// CarouselReasonKey is an arrow, Home or End.
+	CarouselReasonKey
+	// CarouselReasonAutoplay is Autoplay's interval passing.
+	CarouselReasonAutoplay
+	// CarouselReasonControl is a previous or next control, a pagination
+	// item or a move of its CarouselState.
+	CarouselReasonControl
+)
+
+func (r CarouselReason) String() string {
+	return [...]string{"", "drag", "key", "autoplay", "control"}[r]
+}
+
 // CarouselState is a Carousel's slide state, for a library that drives
 // it with controls of its own, inside it or anywhere else: which slide
 // shows, how many there are and whether a step goes anywhere, and moves.
@@ -657,24 +723,76 @@ func (s *CarouselState) Dragging() bool {
 	return c != nil && c.dragging.Get()
 }
 
+// Offset is how far the content has scrolled from the first slide's
+// rest, in points along the axis, as the content last reported it; in a
+// carousel that loops seamlessly, within one period.
+func (s *CarouselState) Offset() float64 {
+	c := s.get()
+	if c == nil {
+		return 0
+	}
+	at := c.scrolled.Get()
+	t := c.track.Get()
+	if t.period > 0 {
+		return math.Mod(math.Mod(at-t.origin-t.snaps[0], t.period)+t.period, t.period)
+	}
+	if len(t.snaps) == 0 {
+		return at
+	}
+	return at - t.snaps[0]
+}
+
+// Progress is Offset's share of the way from the first slide's rest to the
+// last's, 0 to 1; in a carousel that loops seamlessly, of a period.
+func (s *CarouselState) Progress() float64 {
+	c := s.get()
+	if c == nil {
+		return 0
+	}
+	t := c.track.Get()
+	span := t.period
+	if span == 0 && len(t.snaps) > 0 {
+		span = t.snaps[len(t.snaps)-1] - t.snaps[0]
+	}
+	if span <= 0 {
+		return 0
+	}
+	return min(max(s.Offset()/span, 0), 1)
+}
+
+// Playing says its Autoplay may run, which it then does unless the pointer
+// or the focus holds it; false without Autoplay.
+func (s *CarouselState) Playing() bool {
+	c := s.get()
+	return c != nil && c.playing != nil && c.playing()
+}
+
+// SetPlaying starts or stops its Autoplay, as the Carousel's Playing and
+// OnPlayingChange say.
+func (s *CarouselState) SetPlaying(playing bool) {
+	if c := s.untracked(); c != nil && c.setPlaying != nil {
+		c.setPlaying(playing)
+	}
+}
+
 // GoTo moves to slide index, as a pagination item does.
 func (s *CarouselState) GoTo(index int) {
 	if c := s.untracked(); c != nil {
-		c.goTo(index)
+		c.goTo(index, CarouselReasonControl)
 	}
 }
 
 // Previous and Next step back and on, as its controls do.
 func (s *CarouselState) Previous() {
 	if c := s.untracked(); c != nil {
-		c.goStep(false)
+		c.goStep(false, CarouselReasonControl)
 	}
 }
 
 // Next: see Previous.
 func (s *CarouselState) Next() {
 	if c := s.untracked(); c != nil {
-		c.goStep(true)
+		c.goStep(true, CarouselReasonControl)
 	}
 }
 
@@ -718,6 +836,10 @@ type Carousel struct {
 	// SlidesPerPage moves the slides that many at a time, each page's
 	// resting where its first does; 1 when 0. Read as it is made.
 	SlidesPerPage int
+	// FitPages, over SlidesPerPage, makes each page as many slides as fit
+	// the viewport by their laid out sizes, less the content's padding,
+	// and one at least. Read as it is made.
+	FitPages bool
 	// Align is where a slide, or a page of them, rests in the viewport;
 	// at the ends of a carousel that does not loop, its first and last
 	// rest at its ends. Read as it is made.
@@ -733,9 +855,18 @@ type Carousel struct {
 	// while the pointer is over the carousel, the focus is in it or the
 	// user drags it, and starts again when the slide changes.
 	Autoplay func() time.Duration
+	// Playing says whether Autoplay runs; the app owns it, a change asked
+	// of its State being reported with OnPlayingChange. Without it the
+	// carousel keeps its own, playing from the start.
+	Playing         func() bool
+	OnPlayingChange func(playing bool)
 	// State follows it, for controls of a library's own.
-	State    *CarouselState
-	OnChange func(index int)
+	State *CarouselState
+	// OnChanging hears a move to another slide before it is made, with what
+	// makes it, and cancels it by returning false: a drag's content then
+	// goes back to the slide shown.
+	OnChanging func(index int, reason CarouselReason) bool
+	OnChange   func(index int)
 	// OnDragStart and OnDragEnd follow the user dragging the content.
 	OnDragStart, OnDragEnd func()
 	// OnFocus and OnBlur follow the focus coming into the carousel, a
@@ -755,13 +886,14 @@ type Carousel struct {
 // Render implements core.Node.
 func (a Carousel) Render(cx *core.Scope) core.Node {
 	c := &carouselCtl{cx: cx, axis: a.Axis, looping: a.Looping, index: a.Index, onEvent: a, root: refOr(a.Ref), scroller: new(core.Ref), placed: -1,
-		perPage: a.SlidesPerPage, align: a.Align, free: a.DragFree, skip: a.SkipSnaps}
+		perPage: a.SlidesPerPage, fit: a.FitPages, align: a.Align, free: a.DragFree, skip: a.SkipSnaps}
 	c.changed = core.NewSignal(cx, 0)
 	c.settled = core.NewSignal(cx, 0)
 	c.own = core.NewSignal(cx, a.DefaultIndex)
 	c.pending = core.NewSignal(cx, -1)
 	c.dragging = core.NewSignal(cx, false)
 	c.focused = core.NewSignal(cx, 0)
+	c.scrolled = core.NewSignal(cx, 0.0)
 	c.track = core.NewMemoFunc(cx, c.makeTrack, carouselTracksEqual)
 	c.count = core.NewMemo(cx, func() int { c.changed.Get(); return len(c.slides) })
 	if a.Looping {
@@ -791,17 +923,34 @@ func (a Carousel) Render(cx *core.Scope) core.Node {
 	}
 	hovered := core.NewSignal(cx, false)
 	if a.Autoplay != nil {
+		own := core.NewSignal(cx, true)
+		c.playing = own.Get
+		if a.Playing != nil {
+			c.playing = a.Playing
+		}
+		c.setPlaying = func(p bool) {
+			if p == core.Untracked(cx, c.playing) {
+				return
+			}
+			if a.Playing == nil {
+				own.Set(p)
+			}
+			if a.OnPlayingChange != nil {
+				a.OnPlayingChange(p)
+			}
+		}
 		c.autoplay(a.Autoplay, hovered)
 	}
-	keys := []controlKey{{"left", true, func() { c.goStep(false) }}, {"right", true, func() { c.goStep(true) }}}
+	back, on := func() { c.goStep(false, CarouselReasonKey) }, func() { c.goStep(true, CarouselReasonKey) }
+	keys := []controlKey{{"left", true, back}, {"right", true, on}}
 	if a.Axis == Vertical {
-		keys = []controlKey{{"up", true, func() { c.goStep(false) }}, {"down", true, func() { c.goStep(true) }}}
+		keys = []controlKey{{"up", true, back}, {"down", true, on}}
 	}
 	keys = append(keys, controlKey{"home", false, func() {
 		if c.count.GetUntracked() > 0 {
-			c.goTo(0)
+			c.goTo(0, CarouselReasonKey)
 		}
-	}}, controlKey{"end", false, func() { c.goTo(c.last()) }})
+	}}, controlKey{"end", false, func() { c.goTo(c.last(), CarouselReasonKey) }})
 	bound := bindWhile(func() bool { return c.focused.Get() > 0 }, core.KeyNotEditing, true, keys...)
 	return a.apply(c.root, core.View{Ref: c.root, Class: a.Class, Style: a.Style, StyleFunc: a.StyleFunc, Role: core.RoleRegion, Label: a.Label, TestID: a.TestID, OnLayout: a.OnLayout, Tooltip: a.Tooltip,
 		Focusable: func() bool { return true }, OnFocus: c.focusIn, OnBlur: c.focusOut, OnFocusIn: a.OnFocus, OnFocusOut: a.OnBlur,
@@ -816,7 +965,7 @@ func (c *carouselCtl) autoplay(interval func() time.Duration, hovered *core.Sign
 	c.cx.Effect(func() {
 		d := interval()
 		shown := c.shown.Get()
-		held := hovered.Get() || c.focused.Get() > 0 || c.dragging.Get() || c.count.Get() < 2
+		held := !c.playing() || hovered.Get() || c.focused.Get() > 0 || c.dragging.Get() || c.count.Get() < 2
 		c.cx.Untrack(func() {
 			if stop != nil {
 				stop()
@@ -828,10 +977,10 @@ func (c *carouselCtl) autoplay(interval func() time.Duration, hovered *core.Sign
 			stop = c.cx.AfterFunc(d, func() {
 				stop = nil
 				if core.Untracked(c.cx, func() int { return c.step(shown, true) }) < 0 {
-					c.goTo(0)
+					c.goTo(0, CarouselReasonAutoplay)
 					return
 				}
-				c.goStep(true)
+				c.goStep(true, CarouselReasonAutoplay)
 			})
 		})
 	})
@@ -1052,7 +1201,7 @@ func (a CarouselPrevious) control(cx *core.Scope, forward bool) core.Node {
 	})
 	v := core.View{Class: a.Class, Style: a.Style, StyleFunc: a.StyleFunc, Role: core.RoleButton, Label: a.Label, TestID: a.TestID, OnLayout: a.OnLayout, Tooltip: a.Tooltip,
 		Disabled: none.Get, Children: a.Children}
-	v = carouselPart(cx, find, v, none.Get, func(c *carouselCtl) { c.goStep(forward) })
+	v = carouselPart(cx, find, v, none.Get, func(c *carouselCtl) { c.goStep(forward, CarouselReasonControl) })
 	return a.apply(a.Ref, v)
 }
 
@@ -1206,6 +1355,6 @@ func (a CarouselPaginationItem) Render(cx *core.Scope) core.Node {
 	})
 	v := core.View{Ref: ref, Class: a.Class, Style: a.Style, StyleFunc: a.StyleFunc, Role: core.RoleButton, Label: a.Label, TestID: a.TestID, OnLayout: a.OnLayout, Tooltip: a.Tooltip,
 		Disabled: disabled.Get, Selected: selected.Get, HitSlop: a.HitSlop, Children: a.Children}
-	v = carouselPart(cx, find, v, disabled.Get, func(c *carouselCtl) { c.goTo(a.Index) })
+	v = carouselPart(cx, find, v, disabled.Get, func(c *carouselCtl) { c.goTo(a.Index, CarouselReasonControl) })
 	return a.apply(ref, v)
 }

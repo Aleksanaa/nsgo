@@ -1,6 +1,7 @@
 package base_test
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -145,5 +146,114 @@ func TestCarouselAutoplay(t *testing.T) {
 	app.Advance(2 * time.Second)
 	if i := state.Index(); i != 1 {
 		t.Errorf("autoplay is on %d once the pointer left, want 1", i)
+	}
+}
+
+// TestCarouselChangesTheAppCancels asks the app before each move, with
+// what makes it, and takes a drag back when it says no.
+func TestCarouselChangesTheAppCancels(t *testing.T) {
+	var state *base.CarouselState
+	var asked []string
+	allow := true
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		state = base.NewCarouselState(cx)
+		return core.View{Style: core.Style{Width: core.Pt(100)}, Children: []core.Node{
+			base.Carousel{TestID: "carousel", State: state, Children: []core.Node{
+				base.CarouselContent{TestID: "track", Children: carouselSlides(4)},
+				base.CarouselNext{Label: "On", Style: core.Style{Height: core.Pt(20)}},
+			}, OnChanging: func(index int, r base.CarouselReason) bool {
+				asked = append(asked, fmt.Sprintf("%d:%v", index, r))
+				return allow
+			}},
+		}}
+	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS}))
+	app.Press("role:button On")
+	app.Advance(time.Second)
+	app.Focus("id:carousel")
+	app.Key("right")
+	app.Advance(time.Second)
+	allow = false
+	app.DragScroll("track", core.Point{X: 300}, 0)
+	app.Advance(time.Second)
+	if i, x := state.Index(), app.Find("track").Offset.X; i != 2 || x != 200 {
+		t.Errorf("a canceled drag leaves slide %d at %v, want 2 at 200", i, x)
+	}
+	state.Previous()
+	app.Advance(time.Second)
+	if i := state.Index(); i != 2 {
+		t.Errorf("a canceled Previous moved to %d", i)
+	}
+	if want := []string{"1:control", "2:key", "3:drag", "1:control"}; fmt.Sprint(asked) != fmt.Sprint(want) {
+		t.Errorf("asked %v, want %v", asked, want)
+	}
+}
+
+// TestCarouselOffsetProgressAndFitPages follows the content's offset and
+// pages by the slides that fit the viewport.
+func TestCarouselOffsetProgressAndFitPages(t *testing.T) {
+	var state *base.CarouselState
+	var progress float64
+	app := startDesktop(t, func(cx *core.Scope) core.Node {
+		state = base.NewCarouselState(cx)
+		cx.Effect(func() { progress = state.Progress() })
+		var slides []core.Node
+		for _, w := range []core.Points{60, 60, 120, 50, 50, 50} {
+			slides = append(slides, base.CarouselItem{Style: core.Style{Width: core.Pt(w), Height: core.Pt(50)}})
+		}
+		return core.View{Style: core.Style{Width: core.Pt(130)}, Children: []core.Node{
+			base.Carousel{State: state, FitPages: true, Children: []core.Node{
+				base.CarouselContent{TestID: "track", Children: slides},
+			}},
+		}}
+	})
+	state.Next()
+	app.Advance(time.Second)
+	if i, x := state.Index(), app.Find("track").Offset.X; i != 2 || x != 120 {
+		t.Errorf("a fitted page on is slide %d at %v, want 2 at 120", i, x)
+	}
+	if o := state.Offset(); o != 120 {
+		t.Errorf("offset %v, want 120", o)
+	}
+	state.Next()
+	app.Advance(time.Second)
+	if i, x := state.Index(), app.Find("track").Offset.X; i != 3 || x != 240 || !state.Snapped(4) {
+		t.Errorf("the next fitted page is slide %d at %v, want 3 and 4 at 240", i, x)
+	}
+	state.Next()
+	app.Advance(time.Second)
+	// The content is 390 long in a 130 viewport: the last rest is 260.
+	if i, p := state.Index(), progress; i != 5 || p != 1 {
+		t.Errorf("the last page is slide %d at progress %v, want 5 at 1", i, p)
+	}
+}
+
+// TestCarouselPlayingIsTheApps runs autoplay only while the app's Playing
+// says so, asking it to change through the State.
+func TestCarouselPlayingIsTheApps(t *testing.T) {
+	var state *base.CarouselState
+	var playing *core.Signal[bool]
+	var heard []bool
+	app := startDesktop(t, func(cx *core.Scope) core.Node {
+		state = base.NewCarouselState(cx)
+		playing = core.NewSignal(cx, false)
+		return core.View{Style: core.Style{Width: core.Pt(100)}, Children: []core.Node{
+			base.Carousel{State: state, Autoplay: func() time.Duration { return time.Second }, Playing: playing.Get,
+				OnPlayingChange: func(p bool) { heard = append(heard, p) },
+				Children:        []core.Node{base.CarouselContent{Children: carouselSlides(3)}}},
+		}}
+	})
+	app.Advance(3 * time.Second)
+	if i := state.Index(); i != 0 || state.Playing() {
+		t.Errorf("stopped autoplay moved to %d", i)
+	}
+	state.SetPlaying(true)
+	app.Advance(3 * time.Second)
+	if i := state.Index(); i != 0 || len(heard) != 1 || !heard[0] {
+		t.Errorf("SetPlaying played on its own (slide %d), or was not heard: %v", i, heard)
+	}
+	playing.Set(true)
+	app.Advance(time.Second)
+	if i := state.Index(); i != 1 || !state.Playing() {
+		t.Errorf("playing autoplay is on %d, want 1", i)
 	}
 }
