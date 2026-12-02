@@ -672,6 +672,7 @@ APK 和 App Bundle 都会为单项和多项分享注册这些类型。用 [`mobi
 ```yaml
 apple:
   share_types: [public.url, public.plain-text, public.image, com.adobe.pdf]
+  # share_open_app: true  # 保存分享后打开应用；需要 url_schemes
   # app_group: group.com.example.app  # 默认为 group.<id>
 sign:
   # share_profile: assets/Share.mobileprovision
@@ -680,6 +681,8 @@ sign:
 工具将 Go 实现的 `<id>.share` 扩展打包进应用。真机运行时由 Xcode 为应用和扩展签名并注册 App Group；构建 IPA 时，`sign.profile` 与 `sign.share_profile` 必须为两者授予同一个 App Group。App Clip、tvOS 和 watchOS 不包含分享扩展。
 
 扩展在把每批最多 128 项、512 MiB 的文件复制到 App Group 时显示应用的图标和名称，然后提示已保存、打开应用即可继续，或说明失败原因，再关闭分享面板。这些文字是 `github.com/nsgo-dev/nsgo/mobile/locales` 的 `shareSaved`、`shareFailed`、`shareTooLarge`、`shareDone` 和 `shareCancel`，按应用目录中最符合用户语言的那种显示；应用的目录可以在这个导入路径下[提供](localization.md#nsgo-自己的文案)它们，用 `{app}` 表示应用名。`mobile.OnShared` 在应用处于活动状态或用户下次打开时接收这些批次；在交付之前，应用或扩展退出不会丢失批次。iOS 没有支持 Share 扩展自动启动或切到主应用的公开 API，因此此流程不会自动打开应用。
+
+`apple.share_open_app: true` 仍会打开它：分享保存后，扩展用 [`url_schemes`](#链接) 的第一个打开 `<scheme>://nsgo-share`，代替确认提示；只有应用没有打开时才显示确认提示。应用在变为活动状态时通过 `mobile.OnShared` 收到分享，并通过 `mobile.OnOpenLinks` 和 `mobile.OpenedURL` 收到这个链接，可凭主机名 `nsgo-share` 把它与应用自己的链接区分开。扩展通过响应链调用 `UIApplication` 的 `openURL:options:completionHandler:`，这不在 Apple 为扩展公开的 API 之内：App Review 可能因此拒绝应用，将来的 iOS 也可能让它失效，届时会重新显示确认提示。默认关闭。
 
 ## 小程序
 

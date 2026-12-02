@@ -142,3 +142,88 @@ func TestRequestWithoutAppearCompletes(t *testing.T) {
 		t.Fatalf("finished %v, want a completion after appearTimeout", o.finished)
 	}
 }
+
+// testOpeningRequest is a request with apple.share_open_app, whose opens records each attempt to open the app for the test to answer.
+func testOpeningRequest() (*request, *clock, *outcome, *[]func(bool)) {
+	r, c, o := testRequest()
+	opens := &[]func(bool){}
+	r.open = func(done func(bool)) { *opens = append(*opens, done) }
+	return r, c, o, opens
+}
+
+// With apple.share_open_app, a saved share opens the containing app once the view has appeared and the import has finished, with no confirmation, and completes once the app has opened (#2921).
+func TestRequestOpensTheApp(t *testing.T) {
+	for _, importFirst := range []bool{true, false} {
+		r, c, o, opens := testOpeningRequest()
+		if importFirst {
+			r.done(nil)
+			if c.fire(0) || len(*opens) > 0 {
+				t.Fatal("opened the app before the view appeared")
+			}
+			r.appear()
+		} else {
+			r.appear()
+			if c.fire(0) || len(*opens) > 0 {
+				t.Fatal("opened the app before the import finished")
+			}
+			r.done(nil)
+		}
+		if !c.fire(0) || len(*opens) != 1 {
+			t.Fatalf("import first %v: opened %d times, want once", importFirst, len(*opens))
+		}
+		if len(o.shown) > 0 || len(o.finished) > 0 {
+			t.Fatalf("showed %v or completed %v before the app opened", o.shown, o.finished)
+		}
+		(*opens)[0](true)
+		if len(o.shown) > 0 || len(o.finished) != 1 || o.finished[0] != nil {
+			t.Fatalf("showed %v, finished %v, want one completion with no confirmation", o.shown, o.finished)
+		}
+		c.fire(appearTimeout)
+		if c.fire(savedFor) || len(o.finished) != 1 {
+			t.Fatalf("completed %d times", len(o.finished))
+		}
+	}
+}
+
+// When the app does not open, the sheet falls back to the saved confirmation and completes after savedFor, as without apple.share_open_app.
+func TestRequestShowsTheConfirmationWhenTheAppDoesNotOpen(t *testing.T) {
+	r, c, o, opens := testOpeningRequest()
+	r.appear()
+	r.done(nil)
+	c.fire(0)
+	(*opens)[0](false)
+	if len(o.shown) != 1 || o.shown[0] != nil || len(o.finished) > 0 {
+		t.Fatalf("shown %v, finished %v, want the saved confirmation", o.shown, o.finished)
+	}
+	if !c.fire(savedFor) || len(o.finished) != 1 || o.finished[0] != nil {
+		t.Fatalf("finished %v, want one completion after savedFor", o.finished)
+	}
+}
+
+// A failed import never opens the app: it shows its error as without apple.share_open_app.
+func TestRequestFailureDoesNotOpenTheApp(t *testing.T) {
+	failure := errors.New("copy failed")
+	r, c, o, opens := testOpeningRequest()
+	r.appear()
+	r.done(failure)
+	c.fire(0)
+	if len(*opens) > 0 || len(o.shown) != 1 || o.shown[0] != failure {
+		t.Fatalf("opened %d times, shown %v, want the failure", len(*opens), o.shown)
+	}
+	if !c.fire(failedFor) || len(o.finished) != 1 || o.finished[0] != failure {
+		t.Fatalf("finished %v, want the failure after failedFor", o.finished)
+	}
+}
+
+// Done while the app is opening completes the request; the late answer neither shows the confirmation nor completes it again.
+func TestRequestClosedWhileOpeningTheApp(t *testing.T) {
+	r, c, o, opens := testOpeningRequest()
+	r.appear()
+	r.done(nil)
+	c.fire(0)
+	r.close()
+	(*opens)[0](false)
+	if len(o.shown) > 0 || len(o.finished) != 1 || o.finished[0] != nil || c.fire(savedFor) {
+		t.Fatalf("shown %v, finished %v, want one completion and nothing after", o.shown, o.finished)
+	}
+}

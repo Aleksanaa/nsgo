@@ -774,6 +774,7 @@ Declare the Uniform Type Identifiers the share extension accepts, with URL and t
 ```yaml
 apple:
   share_types: [public.url, public.plain-text, public.image, com.adobe.pdf]
+  # share_open_app: true  # open the app once a share is saved; needs url_schemes
   # app_group: group.com.example.app  # defaults to group.<id>
 sign:
   # share_profile: assets/Share.mobileprovision
@@ -782,6 +783,8 @@ sign:
 `build` and `dev` package a Go share extension, `<id>.share`, with the app. Xcode signs it and registers its App Group for device runs. For an IPA, enable the same App Group for `<id>` and `<id>.share`; `sign.profile` and `sign.share_profile` must grant it. App Clips, tvOS and watchOS have no share extension.
 
 The extension shows the app's icon and name while it copies up to 128 items and 512 MiB of files into the App Group, then says the share was saved and to open the app, or why it failed, and closes the share sheet. Its words are `github.com/nsgo-dev/nsgo/mobile/locales`' `shareSaved`, `shareFailed`, `shareTooLarge`, `shareDone` and `shareCancel`, in the language of the app's catalogs that suits the user's; the app's catalogs can [supply](localization.md#nsgos-own-words) them under that import path, with `{app}` for the app's name. `mobile.OnShared` receives those batches while the app is active or when the user next opens it; they survive the extension and app exiting before delivery. iOS provides no supported API for a Share extension to foreground or launch its containing app. This handoff therefore does not automatically open the app.
+
+`apple.share_open_app: true` opens it anyway: once the share is saved, the extension opens `<scheme>://nsgo-share`, with the first of [`url_schemes`](#links), in place of its confirmation, which it shows only if the app does not open. The app then receives the share through `mobile.OnShared` as it becomes active, and that link through `mobile.OnOpenLinks` and `mobile.OpenedURL`, where the host `nsgo-share` tells it from the app's own links. The extension reaches `UIApplication`'s `openURL:options:completionHandler:` through its responder chain, which is outside the APIs Apple documents for extensions: App Review may reject the app for it, and a future iOS may stop it working, when the confirmation shows again. It is off by default.
 
 ## Mini programs
 

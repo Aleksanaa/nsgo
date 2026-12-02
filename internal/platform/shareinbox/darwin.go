@@ -15,6 +15,9 @@ const GroupKey = "NSGoShareAppGroup"
 const TypesKey = "NSGoShareTypes"
 const NotificationKey = "NSGoShareNotification"
 
+// OpenURLKey is the share extension's Info.plist key for the link that opens the containing app once a share is saved, set by apple.share_open_app.
+const OpenURLKey = "NSGoShareOpenURL"
+
 var native = sync.OnceFunc(func() {
 	lib, err := purego.Dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", purego.RTLD_NOW|purego.RTLD_GLOBAL)
 	if err != nil {

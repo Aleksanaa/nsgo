@@ -19,6 +19,15 @@ const shareExecutable = "NSGoShare"
 const shareGroupKey = "NSGoShareAppGroup"
 const shareTypesKey = "NSGoShareTypes"
 const shareNotificationKey = "NSGoShareNotification"
+const shareOpenURLKey = "NSGoShareOpenURL"
+
+// shareOpenLink is the link that opens the containing app from the share extension with apple.share_open_app, or "": its first URL scheme with the host nsgo-share, by which the app's OnOpenLinks can tell it from its own links.
+func (p *project) shareOpenLink() string {
+	if !p.Apple.ShareOpenApp || len(p.URLSchemes) == 0 {
+		return ""
+	}
+	return p.URLSchemes[0] + "://nsgo-share"
+}
 
 func (p *project) iosShares() bool { return len(p.Apple.ShareTypes) > 0 && p.clipParent == "" }
 func (p *project) sharePlist() string {
@@ -60,6 +69,9 @@ func shareInfo(p *project, platform map[string]any) map[string]any {
 		shareGroupKey:        p.appGroup(),
 		shareTypesKey:        types,
 		shareNotificationKey: p.ID + ".nsgo-shared",
+	}
+	if link := p.shareOpenLink(); link != "" {
+		out[shareOpenURLKey] = link
 	}
 	for k, v := range platform {
 		out[k] = v

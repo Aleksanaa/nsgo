@@ -31,6 +31,48 @@ func TestIOSShareTypes(t *testing.T) {
 	}
 }
 
+// apple.share_open_app needs a share extension and a URL scheme to open the app through, and writes the extension the first scheme's nsgo-share link (#2921).
+func TestIOSShareOpenApp(t *testing.T) {
+	for _, tc := range []struct {
+		name, yaml, link, err string
+	}{
+		{"off", "url_schemes: [shares]\napple:\n  share_types: [public.url]\n", "", ""},
+		{"on", "url_schemes: [Shares, other]\napple:\n  share_types: [public.url]\n  share_open_app: true\n", "shares://nsgo-share", ""},
+		{"no scheme", "apple:\n  share_types: [public.url]\n  share_open_app: true\n", "", "set url_schemes"},
+		{"no extension", "url_schemes: [shares]\napple:\n  share_open_app: true\n", "", "set apple.share_types"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFiles(t, dir, map[string]string{"nsgo.yaml": "name: Shares\nid: dev.example.shares\n" + tc.yaml})
+			p, err := load(dir)
+			if tc.err != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.err) {
+					t.Fatalf("load: %v, want %q", err, tc.err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			info := shareInfo(p, nil)
+			link, ok := info[shareOpenURLKey]
+			if tc.link == "" {
+				if ok {
+					t.Fatalf("%s = %v without apple.share_open_app", shareOpenURLKey, link)
+				}
+				return
+			}
+			if link != tc.link {
+				t.Fatalf("%s = %v, want %s", shareOpenURLKey, link, tc.link)
+			}
+			decoded, err := decodePlist(encodePlist(info))
+			if err != nil || decoded.(map[string]any)[shareOpenURLKey] != tc.link {
+				t.Fatalf("Info.plist %s: %v (%v)", shareOpenURLKey, decoded, err)
+			}
+		})
+	}
+}
+
 func TestIOSShareMetadataAndAppGroup(t *testing.T) {
 	p := &project{Config: projectcfg.Config{ID: "dev.example.app", Name: "Share App", Version: "1.2.3"}}
 	p.Apple.ShareTypes = []string{"public.url", "public.data"}

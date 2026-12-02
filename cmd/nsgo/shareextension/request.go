@@ -26,7 +26,7 @@ var errCancelled = errors.New("the user closed the share sheet")
 // errTimedOut is how an import whose provider never answered fails.
 var errTimedOut = errors.New("the item provider did not answer")
 
-// request is one share request, from viewDidLoad to its completion. The host dismisses the whole share sheet only for a request that completes once the extension's view has finished appearing: one completed earlier, as an import of a link finishes within a few hundred milliseconds, dismisses the extension's view alone and leaves the share sheet open, whose close button then brings back an extension view nothing can dismiss until the host is killed (#2668). So the request completes once the view has appeared and the import has finished, whichever is later, after the sheet has shown the result for savedFor or failedFor; the user's Done or Cancel, or the view disappearing, completes it at once.
+// request is one share request, from viewDidLoad to its completion. The host dismisses the whole share sheet only for a request that completes once the extension's view has finished appearing: one completed earlier, as an import of a link finishes within a few hundred milliseconds, dismisses the extension's view alone and leaves the share sheet open, whose close button then brings back an extension view nothing can dismiss until the host is killed (#2668). So the request completes once the view has appeared and the import has finished, whichever is later, after the sheet has shown the result for savedFor or failedFor; the user's Done or Cancel, or the view disappearing, completes it at once. With apple.share_open_app, a saved share opens the containing app at that point instead and completes once it has opened, showing the confirmation only if it did not.
 type request struct {
 	mu                         sync.Mutex
 	appeared, imported, closed bool
@@ -35,6 +35,8 @@ type request struct {
 	show   func(error)
 	finish func(error)
 	after  func(d time.Duration, fn func())
+	// open, nil unless the app set apple.share_open_app, opens the containing app and calls done with whether it did, once and possibly on another goroutine (#2921).
+	open func(done func(opened bool))
 }
 
 func newRequest(show, finish func(error)) *request {
@@ -61,9 +63,15 @@ func (r *request) done(err error) {
 	}
 	r.imported, r.err = true, err
 	r.schedule()
+	opens := r.opens()
 	r.mu.Unlock()
-	r.show(err)
+	if !opens {
+		r.show(err)
+	}
 }
+
+// opens reports whether a saved share opens the containing app in place of the confirmation, which it shows only if the app does not open.
+func (r *request) opens() bool { return r.open != nil && r.err == nil }
 
 // stopped reports whether the request has ended, when an import still running should stop and save nothing.
 func (r *request) stopped() bool {
@@ -78,11 +86,32 @@ func (r *request) schedule() {
 	case r.closed || !r.imported:
 	case !r.appeared:
 		r.after(appearTimeout, r.closeUnseen)
+	case r.opens():
+		r.after(0, r.openApp)
 	case r.err == nil:
 		r.after(savedFor, r.close)
 	default:
 		r.after(failedFor, r.close)
 	}
+}
+
+// openApp opens the containing app and completes the request once it has opened; if it does not, the sheet says the share was saved, as without apple.share_open_app.
+func (r *request) openApp() {
+	r.open(func(opened bool) {
+		if opened {
+			r.close()
+			return
+		}
+		r.mu.Lock()
+		closed := r.closed
+		if !closed {
+			r.after(savedFor, r.close)
+		}
+		r.mu.Unlock()
+		if !closed {
+			r.show(nil)
+		}
+	})
 }
 
 // closeUnseen closes a request whose view has still not appeared; once it has, the confirmation's own timer closes it.

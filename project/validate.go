@@ -514,6 +514,14 @@ func (c *Config) validateIOSShareTypes() error {
 		}
 		seen[uti] = true
 	}
+	if c.Apple.ShareOpenApp {
+		if len(c.Apple.ShareTypes) == 0 {
+			return errors.New("apple.share_open_app: the app has no share extension; set apple.share_types")
+		}
+		if len(c.URLSchemes) == 0 {
+			return errors.New("apple.share_open_app: the share extension opens the app through its URL scheme; set url_schemes")
+		}
+	}
 	return nil
 }
 

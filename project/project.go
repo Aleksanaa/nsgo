@@ -284,6 +284,8 @@ type AppleConfig struct {
 	Info map[string]any `yaml:"info"`
 	// ShareTypes are the UTIs the iOS share extension accepts.
 	ShareTypes []string `yaml:"share_types"`
+	// ShareOpenApp has the share extension open the app through its first URL scheme, <scheme>://nsgo-share, once a share is saved, rather than say to open it; this calls UIApplication from the extension, outside Apple's extension APIs.
+	ShareOpenApp bool `yaml:"share_open_app"`
 	// RequiresFullScreen is the iOS package's UIRequiresFullScreen, true unless
 	// set; false lets an iPad run the app in Split View, Slide Over and Stage Manager.
 	RequiresFullScreen *bool `yaml:"requires_full_screen"`

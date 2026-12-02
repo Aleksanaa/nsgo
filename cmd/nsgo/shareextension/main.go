@@ -53,6 +53,9 @@ func loaded(self objc.ID, _ objc.SEL) {
 		controllers.Delete(self)
 		finish(context, err)
 	})
+	if link := text(shareinbox.Info(shareinbox.OpenURLKey)); link != "" {
+		r.open = func(done func(bool)) { openApp(self, link, done) }
+	}
 	controllers.Store(self, r)
 	receive(context, r.done, r.stopped)
 }
@@ -282,6 +285,24 @@ func storeText(batch *shareinbox.Batch, value objc.ID, mime string) error {
 		return fmt.Errorf("%w: shared text", shareinbox.ErrTooLarge)
 	}
 	return batch.Text(text(value), mime)
+}
+
+// openApp opens link, the containing app's URL apple.share_open_app names, from the extension and calls done with whether it opened (#2921). An extension has no supported way to open its app: UIApplication's openURL:options:completionHandler: is unavailable to extensions at compile time, but the UIApplication at the end of the controller's responder chain answers it, as the variant openURL: no longer does from iOS 18. done(false) when no responder is a UIApplication, so the sheet falls back to its confirmation.
+func openApp(controller objc.ID, link string, done func(bool)) {
+	onMain(func() {
+		app := controller
+		for app != 0 && !objc.Send[bool](app, sel("isKindOfClass:"), objc.GetClass("UIApplication")) {
+			app = app.Send(sel("nextResponder"))
+		}
+		url := objc.ID(objc.GetClass("NSURL")).Send(sel("URLWithString:"), ns(link))
+		if app == 0 || url == 0 || !objc.Send[bool](app, sel("respondsToSelector:"), sel("openURL:options:completionHandler:")) {
+			done(false)
+			return
+		}
+		handler := objcblock.New(func(_ objc.Block, opened bool) { done(opened) })
+		app.Send(sel("openURL:options:completionHandler:"), url, objc.ID(objc.GetClass("NSDictionary")).Send(sel("dictionary")), handler)
+		handler.Release()
+	})
 }
 
 func finish(context objc.ID, err error) {
