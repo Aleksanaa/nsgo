@@ -563,7 +563,7 @@ func (t *Tree) keymap() []driver.KeyBinding {
 
 // keyActive reports whether binding b may fire: its owner lives and shows (keyPlaces.shows), above any modal unless it is OverModals, the focus is within what it is confined to, and if it is YieldsToMenu, no enabled item of the application menu takes its key where the focus is (menuHasKey). A foreign binding's owner shows in its home surface, not in this one: it rests while its owner is hidden there, whatever modal covers it there, and while a modal shows in this surface unless it is OverModals (#712).
 func (t *Tree) keyActive(b *keyBinding, places *keyPlaces) bool {
-	if b.owner.disposed {
+	if b.owner.Disposed() {
 		return false
 	}
 	if b.home != nil {
@@ -581,7 +581,7 @@ func (t *Tree) followHome() {
 	var places *keyPlaces
 	moved := false
 	for _, g := range t.rt.globalKeys {
-		if g.home != t || g.owner.disposed {
+		if g.home != t || g.owner.Disposed() {
 			continue
 		}
 		if places == nil {

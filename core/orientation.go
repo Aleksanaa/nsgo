@@ -25,7 +25,7 @@ func (cx *Scope) RequestOrientation(mask Orientation) {
 	mask &= OrientationPortrait | OrientationPortraitUpsideDown | OrientationLandscape
 	owner := cx.current()
 	t := owner.rt.tree
-	if t == nil || mask == 0 || owner.disposed {
+	if t == nil || mask == 0 || owner.Disposed() {
 		return
 	}
 	r := &t.orientations

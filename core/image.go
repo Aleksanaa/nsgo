@@ -166,7 +166,7 @@ const DefaultImageCacheLimit int64 = driver.DefaultImageCacheLimit
 func (cx *Scope) SetImageCacheLimit(maxBytes int64) {
 	owner := cx.current()
 	t := owner.tree()
-	if t == nil || owner.disposed {
+	if t == nil || owner.Disposed() {
 		return
 	}
 	if maxBytes < 0 {
@@ -187,7 +187,7 @@ func (cx *Scope) SetImageCacheLimit(maxBytes int64) {
 func (cx *Scope) KeepImage(src ImageSource) (release func()) {
 	owner := cx.current()
 	t := owner.tree()
-	if t == nil || owner.disposed || src.Pixels != nil || src.Empty() {
+	if t == nil || owner.Disposed() || src.Pixels != nil || src.Empty() {
 		return func() {}
 	}
 	src = t.pickScale(src)
@@ -245,7 +245,7 @@ func (t *Tree) answerImageInfo(ev driver.Event) {
 	}
 	delete(t.imageInfos, ev.Count)
 	owner := w.owner
-	if owner.disposed {
+	if owner.Disposed() {
 		owner = t.root
 	}
 	var err error

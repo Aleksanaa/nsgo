@@ -409,7 +409,7 @@ func (cx *Scope) CallHostTimeout(name string, data any, timeout time.Duration, d
 	finish := func(result any, err error) {
 		if done != nil {
 			rt.post(func() {
-				if !o.disposed {
+				if !o.Disposed() {
 					rt.run(o, func() { done(result, err) })
 				}
 			})

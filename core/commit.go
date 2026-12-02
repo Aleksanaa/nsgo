@@ -81,7 +81,7 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 				// Remount dropped ItemFocus for this hidden editor, so the new
 				// native tree will never focus or report a blur for it.
 				t.setState(n, stateFocused, false)
-				if s := n.input.suggest; s != nil && n.owner != nil && !n.owner.disposed {
+				if s := n.input.suggest; s != nil && n.owner != nil && !n.owner.Disposed() {
 					n.owner.Post(func() {
 						if !n.deleted {
 							s.focus(false)
@@ -213,7 +213,7 @@ func (t *Tree) timeTransitionEnds() {
 // PendingTransitionEnds reports whether a live view waits for its style transition to end before its OnTransitionEnd runs. It is nsgotest's: a step takes frames until it is false.
 func (t *Tree) PendingTransitionEnds() bool {
 	for _, n := range t.nodes {
-		if n != nil && !n.deleted && !n.owner.disposed && n.endStop != nil {
+		if n != nil && !n.deleted && !n.owner.Disposed() && n.endStop != nil {
 			return true
 		}
 	}

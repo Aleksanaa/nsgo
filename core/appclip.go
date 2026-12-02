@@ -16,7 +16,7 @@ func (cx *Scope) ShowAppClipOverlay(position AppClipOverlayPosition) (dismiss fu
 	owner := cx.current()
 	t := owner.tree()
 	noop := func() {}
-	if t == nil || t.closed || owner.disposed || position > AppClipOverlayBottomRaised {
+	if t == nil || t.closed || owner.Disposed() || position > AppClipOverlayBottomRaised {
 		return noop
 	}
 	if !Untracked(cx, cx.Env().AppClip) || cx.Env().hostUntracked() != OSIOS || Untracked(cx, cx.Env().Simulated) {

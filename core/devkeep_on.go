@@ -42,7 +42,7 @@ func DevKeep[T any](cx *Scope, key string, sig *Signal[T]) {
 // cannot encode or decode as JSON are ignored. Release builds compile
 // DevKeepFunc out.
 func DevKeepFunc[T any](cx *Scope, key string, read func() T, restore func(T)) {
-	if cx == nil || cx.disposed || key == "" || read == nil {
+	if cx == nil || cx.Disposed() || key == "" || read == nil {
 		return
 	}
 	if restore != nil {
@@ -68,7 +68,7 @@ func DevKeepFunc[T any](cx *Scope, key string, read func() T, restore func(T)) {
 // functions, channels, or structs with only unexported fields). Release builds
 // compile DevKeepNav out.
 func DevKeepNav[R any](cx *Scope, read func() []R, restore func([]R)) {
-	if cx == nil || cx.disposed || read == nil {
+	if cx == nil || cx.Disposed() || read == nil {
 		return
 	}
 	t := reflect.TypeFor[R]()

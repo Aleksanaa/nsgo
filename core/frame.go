@@ -209,7 +209,7 @@ func (rt *runtime) runFrames(runs ...frameRun) {
 	for _, run := range runs {
 		for _, cb := range run.waiting {
 			// A callback whose owner is gone does not run, and the frame that was asked for it takes it away.
-			if !cb.owner.disposed {
+			if !cb.owner.Disposed() {
 				rt.run(cb.owner, func() { cb.fn(run.at) })
 			}
 		}

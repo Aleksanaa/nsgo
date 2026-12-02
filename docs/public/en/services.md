@@ -339,7 +339,7 @@ go func() {
 }()
 ```
 
-`cx.Post` runs its function on the graph's goroutine, where signals may be set. On Android the manifest asks for the internet permission, and image downloads cache themselves on disk.
+`cx.Post` runs its function on the graph's goroutine, where signals may be set, and skips it if the scope has since been disposed. A worker can read `cx.Disposed()`, but a false result does not keep the scope alive. On Android the manifest asks for the internet permission, and image downloads cache themselves on disk.
 
 `core.NewResource` does the same for a value loaded from a source. Its fetcher runs on a goroutine of its own and loads again when the source changes:
 

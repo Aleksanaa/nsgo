@@ -204,7 +204,7 @@ func (t *Tree) finishDismissal(id NodeID) {
 		return
 	}
 	for _, s := range d.owners {
-		if !s.disposed {
+		if !s.Disposed() {
 			t.within(s, d.fn)
 			return
 		}
@@ -874,7 +874,7 @@ func (t *Tree) back() {
 	}
 	for i := len(t.backs) - 1; i >= 0; i-- {
 		b := t.backs[i]
-		if b.owner.disposed || !places.shows(b.owner, true) || !t.focusWithin(b.within) {
+		if b.owner.Disposed() || !places.shows(b.owner, true) || !t.focusWithin(b.within) {
 			continue
 		}
 		taken := false
@@ -910,7 +910,7 @@ func (t *Tree) backPreview() (moving, uncovered, scrim driver.NodeID) {
 	if host.kind != driver.KindModal {
 		places := t.keyPlaces()
 		for i := len(t.backs) - 1; i >= 0; i-- {
-			if b := t.backs[i]; !b.owner.disposed && places.shows(b.owner, true) && t.focusWithin(b.within) && t.backTakes(b) {
+			if b := t.backs[i]; !b.owner.Disposed() && places.shows(b.owner, true) && t.focusWithin(b.within) && t.backTakes(b) {
 				return t.handlerPreview(b)
 			}
 		}

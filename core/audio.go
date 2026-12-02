@@ -304,7 +304,7 @@ type Sound struct {
 // LoadSound has the platform read and decode src into memory once and calls done with the sound or why not, an AudioError: the core's part of audio.LoadSound, which apps use. A source this engine's surface already holds, the same URI or bytes of the same digest, shares its decoded sound. The sound belongs to cx itself rather than the running owner, so loading with the app's scope from a handler keeps it until cx goes or Close is called; done, which runs in a later turn, never runs once cx went.
 func (cx *Scope) LoadSound(src AudioSource, done func(*Sound, error)) {
 	owner := cx
-	if owner.disposed {
+	if owner.Disposed() {
 		return
 	}
 	fail := func(err error) {

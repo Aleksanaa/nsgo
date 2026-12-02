@@ -522,7 +522,7 @@ func (r *Ref) Evaluate(script string, done func(json string, err error)) {
 		if err == nil {
 			raw, err = driver.WebEvaluateAnswer(raw)
 		}
-		if !n.owner.disposed {
+		if !n.owner.Disposed() {
 			t.within(n.owner, func() { done(raw, err) })
 		}
 	}

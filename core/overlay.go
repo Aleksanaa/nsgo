@@ -111,7 +111,7 @@ func (cx *Scope) overlays() bool {
 // OpenOverlay is the core's part of mobile.OpenOverlay, which apps use: it opens an overlay over other apps showing content, a tree of its own that belongs to cx and closes as cx goes. The app has one overlay at a time: it returns nil while another is open, once cx is disposed, off Android and where Access does not grant AccessOverlay. Without the permission the platform ends it at once (OverlayEndDenied).
 func (cx *Scope) OpenOverlay(opts OverlayOptions, content func(cx *Scope) Node) *Window {
 	rt := cx.rt
-	if !cx.overlays() || cx.disposed || rt.overlay != nil && !rt.overlay.closed {
+	if !cx.overlays() || cx.Disposed() || rt.overlay != nil && !rt.overlay.closed {
 		return nil
 	}
 	if opts.Width <= 0 || opts.Height <= 0 {
@@ -139,7 +139,7 @@ func (w *Window) end(reason OverlayEnd) {
 	if fn := w.onEnd; fn != nil {
 		w.onEnd = nil
 		owner := w.endOwner
-		if owner.disposed {
+		if owner.Disposed() {
 			owner = w.t.rt.root
 		}
 		w.t.within(owner, func() { fn(reason) })

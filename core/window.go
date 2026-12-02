@@ -163,7 +163,7 @@ func (cx *Scope) OpenWindow(opts WindowOptions, content func(cx *Scope) Node) *W
 // openWindow is OpenWindow, opening the main window when main is set.
 func (cx *Scope) openWindow(opts WindowOptions, content func(cx *Scope) Node, main bool) *Window {
 	rt := cx.rt
-	if rt.windows == nil || cx.disposed {
+	if rt.windows == nil || cx.Disposed() {
 		return nil
 	}
 	if opts.Key != "" {
@@ -206,7 +206,7 @@ func (cx *Scope) openWindow(opts WindowOptions, content func(cx *Scope) Node, ma
 // to show. It belongs to cx, as OpenWindow does. It returns nil where the platform opens no windows or once cx is disposed.
 func (cx *Scope) OpenPanel(opts PanelOptions, content func(cx *Scope) Node) *Window {
 	rt := cx.rt
-	if rt.windows == nil || cx.disposed {
+	if rt.windows == nil || cx.Disposed() {
 		return nil
 	}
 	if opts.Width <= 0 || opts.Height <= 0 {
@@ -304,7 +304,7 @@ func (w *Window) gone() {
 	if w.key != "" && rt.keyed[w.key] == w {
 		delete(rt.keyed, w.key)
 	}
-	if w.kind != driver.SurfaceWindow || rt.root.disposed {
+	if w.kind != driver.SurfaceWindow || rt.root.Disposed() {
 		return
 	}
 	main := rt.main == w
@@ -673,7 +673,7 @@ type Tray struct {
 // NewTray is the core's part of desktop.NewTray, which apps use: it adds a tray icon, the macOS menu bar's or the Windows notification area's, which cx keeps. It returns nil once cx is disposed.
 func (cx *Scope) NewTray(opts TrayOptions) *Tray {
 	rt := cx.rt
-	if (rt.windows == nil && !rt.tray) || cx.disposed {
+	if (rt.windows == nil && !rt.tray) || cx.Disposed() {
 		return nil
 	}
 	owner := cx
@@ -758,7 +758,7 @@ func (tr *Tray) Remove() {
 	tr.removed = true
 	tr.visible.Set(false)
 	delete(tr.rt.trays, tr.cfg.ID)
-	if !tr.rt.root.disposed {
+	if !tr.rt.root.Disposed() {
 		tr.cfg.Removed = true
 		tr.send()
 	}
@@ -845,7 +845,7 @@ func (cx *Scope) RegisterHotKey(key string, fn func()) *HotKey {
 	rt.sendHotKeys()
 	h.owner.addCleanup(func() {
 		rt.hotKeys = slices.DeleteFunc(rt.hotKeys, func(o *hotKey) bool { return o == h })
-		if !rt.root.disposed {
+		if !rt.root.Disposed() {
 			rt.sendHotKeys()
 		}
 	})

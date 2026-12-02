@@ -45,7 +45,7 @@ func (p holderPlace) Render(*Scope) Node { return p }
 // mount implements regionMounter: the region is a place.
 func (p holderPlace) mount(t *Tree, region *node, _ *Scope) {
 	h := p.h
-	if h.scope.disposed || h.t != t {
+	if h.scope.Disposed() || h.t != t {
 		return
 	}
 	region.ownExtra().place = h
@@ -69,7 +69,7 @@ func (h *Holder) show() {
 		at = h.places[k-1]
 	}
 	if h.root == nil {
-		if at == nil || h.scope.disposed {
+		if at == nil || h.scope.Disposed() {
 			return
 		}
 		h.root = t.newRegion(at, h.scope)

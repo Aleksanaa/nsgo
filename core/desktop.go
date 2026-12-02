@@ -465,7 +465,7 @@ func (t *Tree) popupClosed(id uint32, user bool) {
 	t.popup.id, t.popup.closed = 0, nil
 	if p.closed != nil {
 		owner := p.owner
-		if owner.disposed {
+		if owner.Disposed() {
 			owner = t.root
 		}
 		if user {
@@ -515,7 +515,7 @@ func (t *Tree) chooseMenu(id uint32) {
 	if !ok {
 		a, ok = t.popup.actions[id]
 	}
-	if ok && !a.owner.disposed {
+	if ok && !a.owner.Disposed() {
 		// Choosing it is the user's input on its owner's views (mayMoveFocus).
 		t.activated = a.owner
 		t.within(a.owner, a.fn)
@@ -532,7 +532,7 @@ func (t *Tree) chooseDockMenu(ev driver.Event) {
 	if d.tree != t {
 		return
 	}
-	if a, ok := d.actions[ev.Count]; ok && !a.owner.disposed {
+	if a, ok := d.actions[ev.Count]; ok && !a.owner.Disposed() {
 		d.tree.activated = a.owner
 		d.tree.within(a.owner, a.fn)
 	}
@@ -551,7 +551,7 @@ func (t *Tree) chooseDockTask(label string) {
 		if e.Label != label || e.ID == 0 || e.Disabled || len(e.Items) > 0 {
 			continue
 		}
-		if a, ok := d.actions[e.ID]; ok && !a.owner.disposed {
+		if a, ok := d.actions[e.ID]; ok && !a.owner.Disposed() {
 			d.tree.activated = a.owner
 			d.tree.within(a.owner, a.fn)
 		}

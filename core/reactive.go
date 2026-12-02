@@ -50,7 +50,7 @@ type Scope struct {
 	surf *Tree
 	// park, set on a list cell's scope, holds back what runs under it while the cell is spare.
 	park     *parking
-	disposed bool
+	disposed atomic.Bool
 }
 
 // parking holds back the computations under a list cell's scope while the cell is spare, as its index may name a row that is gone or another row's, and runs them when the cell shows a row again: its effects, and its memos read from outside it, for their readers. guard, the list's computation that frees and binds its cells, is brought up to date before anything under the scope runs, so a row's binding never runs with an index its list has not settled.
@@ -75,7 +75,7 @@ func (rt *runtime) unpark(p *parking) {
 		rt.parked--
 	}
 	for _, c := range p.deferred {
-		if !c.disposed && c.state != clean {
+		if !c.Disposed() && c.state != clean {
 			rt.enqueue(c)
 		}
 	}
@@ -332,8 +332,8 @@ func (cx *Scope) adopt(child *Scope) {
 	if child.surf == nil {
 		child.surf = cx.surf
 	}
-	if cx.disposed {
-		child.disposed = true
+	if cx.Disposed() {
+		child.disposed.Store(true)
 		return
 	}
 	child.prev = cx.last
@@ -356,7 +356,7 @@ func (cx *Scope) Child() *Scope {
 // cancels its Context.
 func (cx *Scope) Dispose() {
 	cx.rt.check()
-	if cx.disposed {
+	if cx.Disposed() {
 		return
 	}
 	rt := cx.rt
@@ -370,7 +370,7 @@ func (cx *Scope) Dispose() {
 	disp := rt.beginExplicitDisposal(cx)
 	cx.disposeOwned()
 	rt.endDisposal(disp)
-	cx.disposed = true
+	cx.disposed.Store(true)
 	if rt.dev != nil {
 		rt.dev.forget(cx)
 	}
@@ -407,8 +407,10 @@ func (cx *Scope) Abort() {
 	cx.Dispose()
 }
 
-// Disposed reports whether the scope has been disposed.
-func (cx *Scope) Disposed() bool { return cx.disposed }
+// Disposed reports whether the scope has been disposed. It is safe to
+// call from any goroutine. Use Post to run graph work only if the scope
+// is still live when the work runs.
+func (cx *Scope) Disposed() bool { return cx.disposed.Load() }
 
 // HasTree reports whether the scope belongs to a view tree.
 func (cx *Scope) HasTree() bool { return cx.tree() != nil }
@@ -449,7 +451,7 @@ func (cx *Scope) disposeDetached() {
 	disp := cx.rt.beginCascadeDisposal(cx)
 	cx.disposeOwned()
 	cx.rt.endDisposal(disp)
-	cx.disposed = true
+	cx.disposed.Store(true)
 	if cx.rt != nil && cx.rt.dev != nil {
 		cx.rt.dev.forget(cx)
 	}
@@ -466,7 +468,7 @@ func (cx *Scope) Cleanup(fn func()) {
 
 // addCleanup registers fn on o, or runs it at once if o is disposed, in which case it returns nil.
 func (o *Scope) addCleanup(fn func()) *cleanup {
-	if o.disposed {
+	if o.Disposed() {
 		o.rt.guard(o, fn)
 		return nil
 	}
@@ -532,7 +534,7 @@ func (o *Scope) context() context.Context {
 			parent = o.parent.context()
 		}
 		o.ctx, o.cancel = context.WithCancel(parent)
-		if o.disposed {
+		if o.Disposed() {
 			o.cancel()
 		}
 	}
@@ -548,7 +550,7 @@ func (cx *Scope) Post(fn func()) {
 		panic("core: Post needs a host: start the scope's graph with an engine or a test driver")
 	}
 	rt.post(func() {
-		if !o.disposed {
+		if !o.Disposed() {
 			rt.run(o, fn)
 		}
 	})
@@ -621,7 +623,7 @@ func (o *Scope) stopTimers() {
 func (cx *Scope) AfterFunc(d time.Duration, fn func()) (stop func() bool) {
 	o := cx.current()
 	t := &afterTimer{owner: o, fn: fn}
-	if o.disposed {
+	if o.Disposed() {
 		// As a cleanup registered on a disposed owner runs at once, the timer is stopped before it starts.
 		t.done.Store(true)
 		t.fn = nil
@@ -757,7 +759,7 @@ func (rt *runtime) fail(o *Scope, r any) {
 // raise sends err to the nearest Catch above o, or to the host's Report without one.
 func (rt *runtime) raise(o *Scope, err error) {
 	for s := o; s != nil; s = s.parent {
-		if s.catch != nil && !s.disposed {
+		if s.catch != nil && !s.Disposed() {
 			s.catch(err)
 			return
 		}
@@ -856,7 +858,7 @@ func (c *computation) unlink() {
 }
 
 func (c *computation) mark(s compState) {
-	if c.disposed {
+	if c.Disposed() {
 		return
 	}
 	c.rt.noteMarked(c)
@@ -879,7 +881,7 @@ func (c *computation) mark(s compState) {
 
 // update recomputes c if a source really changed.
 func (c *computation) update() {
-	if c.disposed {
+	if c.Disposed() {
 		return
 	}
 	if c.state == check {
@@ -1059,7 +1061,7 @@ func (c *computation) runTop() {
 				p.guard.update()
 			}
 			if p.parked {
-				if !c.disposed && c.state != clean {
+				if !c.Disposed() && c.state != clean {
 					p.deferred = append(p.deferred, c)
 				}
 				return
@@ -1108,7 +1110,7 @@ func (s *subscribers) remove(i int) {
 func (rt *runtime) track(src source, subs *subscribers) {
 	c := rt.observer
 	// A disposed computation never runs again, so nothing would take out a link it made (#997).
-	if c == nil || c.disposed {
+	if c == nil || c.Disposed() {
 		return
 	}
 	for _, s := range c.sources {

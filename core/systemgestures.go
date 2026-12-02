@@ -25,7 +25,7 @@ type SystemGestureOptions = driver.SystemGestureOptions
 func (cx *Scope) DeferSystemGestures(opts SystemGestureOptions) (release func()) {
 	owner := cx.current()
 	t := owner.tree()
-	if t == nil || t.closed || owner.disposed {
+	if t == nil || t.closed || owner.Disposed() {
 		return func() {}
 	}
 	hold := &SystemGestureOptions{

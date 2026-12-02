@@ -198,7 +198,7 @@ func (n *node) hearsTouches() bool {
 }
 
 // alive reports whether n is still mounted.
-func (n *node) alive() bool { return n != nil && !n.deleted && !n.owner.disposed }
+func (n *node) alive() bool { return n != nil && !n.deleted && !n.owner.Disposed() }
 
 // touchPhase is the TouchPhase of a platform's report.
 func touchPhase(p GesturePhase) TouchPhase {

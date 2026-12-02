@@ -165,7 +165,7 @@ func (s *SpeechSession) end(report driver.SpeechEvent) {
 // within runs fn under the session's owner, or the root once it is gone.
 func (s *SpeechSession) within(fn func()) {
 	owner := s.owner
-	if owner.disposed {
+	if owner.Disposed() {
 		owner = s.tree.root
 	}
 	s.tree.within(owner, fn)

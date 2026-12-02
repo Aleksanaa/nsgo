@@ -466,7 +466,7 @@ func (t *Tree) refuseSource(n *node, permission string, uri, refused *string, re
 	if *refused != raw && report != nil && t.rt.post != nil {
 		owner := n.owner
 		t.rt.post(func() {
-			if !owner.disposed {
+			if !owner.Disposed() {
 				t.within(owner, func() { report(err) })
 			}
 		})

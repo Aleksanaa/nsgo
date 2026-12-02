@@ -120,7 +120,7 @@ func (cx *Scope) OnMediaCommand(fn func(MediaCommand)) {
 }
 
 func (rt *runtime) publishNowPlaying() {
-	if rt.root.disposed {
+	if rt.root.Disposed() {
 		return
 	}
 	rt.mediaRevision++

@@ -167,7 +167,7 @@ func (u *utterance) end(stopped bool, err error) {
 		return
 	}
 	owner := u.owner
-	if owner.disposed {
+	if owner.Disposed() {
 		owner = u.tree.root
 	}
 	u.tree.within(owner, func() { u.done(stopped, err) })

@@ -191,7 +191,7 @@ func (cx *Scope) newSensor(r driver.SensorRequest) (*SensorStream, error) {
 		return nil, err
 	}
 	t := cx.tree()
-	if t == nil || cx.disposed {
+	if t == nil || cx.Disposed() {
 		return nil, SensorNotAvailable
 	}
 	t.alertID++
@@ -271,7 +271,7 @@ func (s *SensorStream) Stopped() bool { return s == nil || s.stopped }
 
 func (s *SensorStream) fail(err error) {
 	s.Stop()
-	if !s.owner.disposed && s.onError != nil {
+	if !s.owner.Disposed() && s.onError != nil {
 		s.tree.within(s.owner, func() { s.onError(err) })
 	}
 }
@@ -291,7 +291,7 @@ func (t *Tree) sensorEvent(ev driver.Event) {
 		return
 	}
 	s := t.sensors[ev.Count]
-	if s == nil || s.stopped || s.paused || s.owner.disposed || r.Generation != s.request.Generation {
+	if s == nil || s.stopped || s.paused || s.owner.Disposed() || r.Generation != s.request.Generation {
 		return
 	}
 	if r.Error != "" {

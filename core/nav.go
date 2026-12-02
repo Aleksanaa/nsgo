@@ -589,7 +589,7 @@ func (t *Tree) backTaken() bool {
 	}
 	var places *keyPlaces
 	for _, b := range t.backs {
-		if b.owner.disposed || !t.focusWithin(b.within) || !t.backTakes(b) {
+		if b.owner.Disposed() || !t.focusWithin(b.within) || !t.backTakes(b) {
 			continue
 		}
 		if places == nil {

@@ -76,7 +76,7 @@ func (cx *Scope) startDiscovery(op driver.DiscoveryOp, service LocalService, rep
 		return nil, err
 	}
 	t, owner := cx.tree(), cx.current()
-	if t == nil || owner.disposed || !Untracked(cx, cx.Env().CanDiscoverServices) {
+	if t == nil || owner.Disposed() || !Untracked(cx, cx.Env().CanDiscoverServices) {
 		return nil, ErrDiscoveryUnavailable
 	}
 	if t.discovery == nil {
@@ -104,7 +104,7 @@ func (t *Tree) sendDiscovery(id uint32, req driver.DiscoveryRequest) {
 func (t *Tree) discoveryEvent(ev driver.Event) {
 	op, live := t.discovery[ev.Count]
 	report, ok := ev.Data.(*driver.DiscoveryReply)
-	if !live || op.owner.disposed || !ok || report == nil {
+	if !live || op.owner.Disposed() || !ok || report == nil {
 		return
 	}
 	if report.Error != "" {

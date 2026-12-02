@@ -27,7 +27,7 @@ type ownedAutomationTool struct {
 
 // RegisterAutomationTool is automation's registration for a graph and scope.
 func RegisterAutomationTool(cx *Scope, tool AutomationTool) error {
-	if cx == nil || cx.disposed {
+	if cx == nil || cx.Disposed() {
 		return errors.New("automation: registration needs a live scope")
 	}
 	cx.rt.check()
@@ -89,7 +89,7 @@ func lookupAutomationTool(cx *Scope, ctx context.Context, name string, args json
 	if err := ctx.Err(); err != nil {
 		return ownedAutomationTool{}, nil, err
 	}
-	if cx == nil || cx.disposed {
+	if cx == nil || cx.Disposed() {
 		return ownedAutomationTool{}, nil, errors.New("automation: call needs a live scope")
 	}
 	cx.rt.check()

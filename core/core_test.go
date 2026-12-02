@@ -269,6 +269,37 @@ func TestDisposalFlushesOutsideEffectsAfterCleanup(t *testing.T) {
 	root.Dispose()
 }
 
+func TestScopeDisposedFromWorker(t *testing.T) {
+	for _, mode := range []string{"direct", "parent"} {
+		t.Run(mode, func(t *testing.T) {
+			root := testRoot(RootOptions{})
+			t.Cleanup(root.Dispose)
+			child := root.Child()
+			if child.Disposed() {
+				t.Fatal("new child is disposed")
+			}
+			states := make(chan bool, 2)
+			done := make(chan struct{})
+			go func() {
+				states <- child.Disposed()
+				<-done
+				states <- child.Disposed()
+			}()
+			// The first read is unordered with disposal; -race checks it.
+			if mode == "direct" {
+				child.Dispose()
+			} else {
+				root.Dispose()
+			}
+			close(done)
+			<-states
+			if !<-states {
+				t.Fatal("worker did not see the child disposed")
+			}
+		})
+	}
+}
+
 // A Show whose condition a cleanup flips while the app is torn down does not build a branch in the tree being disposed.
 func TestDisposalBuildsNoBranch(t *testing.T) {
 	user := NewKey("user during dispose", "")

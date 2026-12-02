@@ -48,7 +48,7 @@ func (t *Tree) answerAlert(id uint32, index int) {
 	}
 	delete(t.alerts, id)
 	owner := w.owner
-	if owner.disposed {
+	if owner.Disposed() {
 		owner = t.root
 	}
 	if w.done != nil {
@@ -97,7 +97,7 @@ func (t *Tree) answerSavePreflight(ev driver.Event) {
 	w.saveAttempt = attempt
 	t.waits[ev.Count] = w
 	owner := w.owner
-	if owner.disposed {
+	if owner.Disposed() {
 		owner = t.root
 	}
 	t.within(owner, func() { check(ev.Text, attempt) })
@@ -111,7 +111,7 @@ func (t *Tree) answer(ev driver.Event) {
 	}
 	delete(t.waits, ev.Count)
 	owner := w.owner
-	if owner.disposed {
+	if owner.Disposed() {
 		owner = t.root
 	}
 	t.within(owner, func() { w.done(ev) })
@@ -303,7 +303,7 @@ func (cx *Scope) OpenURL(u string, done func(opened bool)) {
 	o := cx.current()
 	platform := func() {
 		t := cx.tree()
-		if t == nil || o.disposed {
+		if t == nil || o.Disposed() {
 			answer(false)
 			return
 		}

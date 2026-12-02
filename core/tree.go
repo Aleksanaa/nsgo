@@ -1939,13 +1939,13 @@ func (t *Tree) blurRemoved(n *node, now bool) {
 	}
 	o := t.root
 	for p := n; p != nil; p = p.parent {
-		if p.owner != nil && !p.owner.disposed {
+		if p.owner != nil && !p.owner.Disposed() {
 			o = p.owner
 			break
 		}
 	}
 	switch {
-	case o.disposed:
+	case o.Disposed():
 	case now:
 		t.within(o, blur)
 	default:
@@ -2689,7 +2689,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		if h := t.previewing; h != nil && ev.ID != 0 && ev.ID == t.previewed {
 			// The gesture moved the handler's views: it takes the moving one away.
 			t.previewing, t.previewed = nil, 0
-			if !h.owner.disposed {
+			if !h.owner.Disposed() {
 				t.within(h.owner, h.previewed)
 				t.changed = true
 				return
