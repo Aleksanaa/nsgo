@@ -242,8 +242,13 @@ func runTests(ctx context.Context, p *project, opts testOptions) error {
 		return runTargetTests(ctx, p, opts)
 	}
 	// The parent owns go test's work directory. A fail-fast run kills the
-	// process group, so the child cannot remove its work directory.
-	workDir, err := os.MkdirTemp("", "nsgo-test-work-")
+	// process group, so the child cannot remove its work directory. It
+	// stays under the GOTMPDIR the user chose, such as one off a noexec /tmp.
+	goEnv, err := goEnvValues(ctx, "go", p.Dir, append(os.Environ(), opts.env...), "GOTMPDIR")
+	if err != nil {
+		return err
+	}
+	workDir, err := os.MkdirTemp(goEnv["GOTMPDIR"], "nsgo-test-work-")
 	if err != nil {
 		return err
 	}

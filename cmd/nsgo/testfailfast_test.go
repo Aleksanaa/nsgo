@@ -55,7 +55,10 @@ func TestSlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	mark := filepath.Join(t.TempDir(), "mark")
+	// The run's work directory goes under GOTMPDIR, which nsgo test sets for
+	// this test too, so point it at the directory this test inspects.
 	fresh := t.TempDir()
+	t.Setenv("GOTMPDIR", fresh)
 	t.Setenv("TMPDIR", fresh)
 	t.Setenv("TMP", fresh)
 	t.Setenv("TEMP", fresh)
