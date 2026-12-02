@@ -19,6 +19,29 @@ base.Tab{Label: "文件", Selected: isFiles, OnPress: showFiles,
 	}}
 ```
 
+`core.Text`、`core.Image` 和 `core.Scroll` 像视图一样接受 `PartStates`，组件库渲染成文字、图片或滚动视图的部件也能显示 `data-*` 状态。
+
+### 由应用放置的部件
+
+设了 `Parts: true` 时，`Progress`、`Avatar`、`Pagination` 和 `Scrollbar` 不再生成内置的部件，由应用把部件放进 `Children`，每个部件都有自己的 `Ref`、`Hooks`、类和子视图：
+
+- `Progress`：`ProgressTrack`，里面放 `ProgressIndicator`，按 `Min` 到 `Max`（默认 0 到 100）填充。
+- `Avatar`：`AvatarImage` 和 `AvatarFallback`。`KeepPrevious` 在新图片加载时保留上一张，`LabelFunc` 让头像的名字跟随信号。
+- `Pagination`：各种 `Kind` 的 `PaginationControl`：上一页、下一页、首页、末页、页码或省略号，按 `base.PaginationItems(page, total, visible, boundaries)` 排布。内置的一行也接受 `FirstLast` 和 `Boundaries`。
+- `Scrollbar`：`ScrollbarThumb`。`AreaHovered` 在指针位于所属区域上时显示滚动条，`ForceMount` 让它一直显示，由应用按根视图的 `data-overflowing`、`data-scrolling`、`data-hovering` 和 `data-dragging` 状态隐藏。
+
+```go
+base.Progress{Value: copied.Get, Max: total, Parts: true, Label: "正在复制",
+	Children: []core.Node{base.ProgressTrack{Class: "h-1 rounded-full bg-gray-200",
+		Children: []core.Node{base.ProgressIndicator{Class: "rounded-full bg-blue-500"}}}}}
+```
+
+`Carousel` 的 `State` 由 `base.NewCarouselState(cx)` 创建，可以读出当前显示的幻灯片，并从任何地方的控件移动它；`CarouselPrevious`、`CarouselNext`、`CarouselPagination` 和 `CarouselPaginationItem` 接受它后可以放在轮播之外。`SlidesPerPage`、`Align`、`DragFree`、`SkipSnaps` 和 `Autoplay` 决定它怎样移动，自动播放在指针或焦点位于轮播上时暂停。
+
+没有 `Panels` 时，`ResizablePanelGroup` 的 `Children` 就是它的 `ResizablePanel` 和放在它们之间的 `ResizableHandle`。面板用 `SizePercent`、`MinPercent` 和 `MaxPercent` 按比例布局，设了 `Collapsible` 时折叠到 `CollapsedSize`，`AutoSave` 把布局保存在应用的存储里。设了 `TakesRoom` 的手柄在布局中占据它的厚度。
+
+`base/toast` 的 `Toast` 接受 `Ref` 和 `Hooks`，用 `SwipeDirections` 支持多个滑动关闭方向，用 `SwipeValues` 读取滑动的位移，用 `NoAnnounce` 把播报交给应用；`Manager.Pause` 暂停单条通知的计时。
+
 ## Button
 
 `base.Button` 的外观来自 `Style`，内容来自 `Children`。`OnPress` 在完整的按压后运行；`OnPressDown` 和 `OnPressUp` 跟随按压的开始和结束，用于你自己的反馈。

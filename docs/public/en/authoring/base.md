@@ -19,6 +19,29 @@ base.Tab{Label: "Files", Selected: isFiles, OnPress: showFiles,
 	}}
 ```
 
+`core.Text`, `core.Image` and `core.Scroll` take `PartStates` as a view does, so a part a library renders as text, a picture or a scroll view shows its `data-*` states too.
+
+### Parts the app places
+
+With `Parts: true`, `Progress`, `Avatar`, `Pagination` and `Scrollbar` leave out the parts they build in, and the app places them among `Children`, each with its own `Ref`, `Hooks`, classes and children:
+
+- `Progress`: `ProgressTrack` with a `ProgressIndicator` inside it, filled from `Min` to `Max` (0 to 100 by default).
+- `Avatar`: `AvatarImage` and `AvatarFallback`. `KeepPrevious` keeps the last picture while a new source loads, and `LabelFunc` names an avatar that follows a signal.
+- `Pagination`: `PaginationControl`s of each `Kind`, previous, next, first, last, a page or an ellipsis, laid out from `base.PaginationItems(page, total, visible, boundaries)`. The built-in row takes `FirstLast` and `Boundaries` too.
+- `Scrollbar`: `ScrollbarThumb`. `AreaHovered` shows the bar while the pointer is over the area it belongs to, and `ForceMount` keeps it shown so the app hides it from the `data-overflowing`, `data-scrolling`, `data-hovering` and `data-dragging` states its root shows.
+
+```go
+base.Progress{Value: copied.Get, Max: total, Parts: true, Label: "Copying",
+	Children: []core.Node{base.ProgressTrack{Class: "h-1 rounded-full bg-gray-200",
+		Children: []core.Node{base.ProgressIndicator{Class: "rounded-full bg-blue-500"}}}}}
+```
+
+A `Carousel`'s `State`, from `base.NewCarouselState(cx)`, reads which slide shows and moves it from controls anywhere, and `CarouselPrevious`, `CarouselNext`, `CarouselPagination` and `CarouselPaginationItem` take it to work outside the carousel. `SlidesPerPage`, `Align`, `DragFree`, `SkipSnaps` and `Autoplay`, which waits while the pointer or the focus is on the carousel, set how it moves.
+
+Without `Panels`, a `ResizablePanelGroup`'s `ResizablePanel`s and the `ResizableHandle`s between them are its `Children`. A panel takes a share with `SizePercent`, `MinPercent` and `MaxPercent`, collapses to `CollapsedSize` when `Collapsible`, and `AutoSave` keeps the layout in the app's storage. A handle with `TakesRoom` takes its thickness in the layout.
+
+`base/toast`'s `Toast` takes a `Ref` and `Hooks`, `SwipeDirections` to swipe it away more ways than one, `SwipeValues` to read the swipe's movement and `NoAnnounce` to leave announcing it to the app; `Manager.Pause` holds one toast's timeout.
+
 For application values dragged between views, use [`base/dragdrop`](../drag-drop.md): an area connects sources and targets while the app supplies their content, preview and appearance.
 
 ## Button
