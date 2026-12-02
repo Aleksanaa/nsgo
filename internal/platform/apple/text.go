@@ -991,14 +991,6 @@ func (p *prepared) Measure(maxWidth driver.Points) driver.Size {
 	return size
 }
 
-func (p *prepared) measuredCount() int {
-	n := len(p.measured)
-	if p.m0Set {
-		n++
-	}
-	return n
-}
-
 // measure is Measure without the cache.
 func (p *prepared) measure(maxWidth driver.Points) driver.Size {
 	if p.emptyHeight > 0 {

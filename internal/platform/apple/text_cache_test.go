@@ -8,6 +8,16 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
+// measuredCount is how many widths p's Measure cache holds: its first
+// slot and its map.
+func (p *prepared) measuredCount() int {
+	n := len(p.measured)
+	if p.m0Set {
+		n++
+	}
+	return n
+}
+
 // A font request that names the same face must hand back the same font
 // object. Without that, every cell of every frame rebuilds it, which is
 // what this cost before: a frame of the quotes case asked forty times.
