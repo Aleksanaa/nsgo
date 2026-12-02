@@ -1049,6 +1049,7 @@ func (m *mounter) reportFocus(id driver.NodeID) {
 	}
 	m.focused = id
 	m.nativeFocused = id
+	m.keyMatcher.Reset()
 	if m.reportedFocus == id {
 		return
 	}
@@ -1064,6 +1065,7 @@ func (m *mounter) reportBlur(id driver.NodeID) {
 	if m.nativeFocused == id {
 		m.nativeFocused = 0
 	}
+	m.keyMatcher.Reset()
 	if m.reportedFocus != id {
 		return
 	}
@@ -1175,6 +1177,9 @@ func (m *mounter) scrollTarget(p driver.Point) driver.NodeID {
 
 // press reports a press on id at page.
 func (m *mounter) press(id driver.NodeID, kind driver.EventKind, page driver.Point, mods driver.Modifiers) {
+	if kind == driver.EventPressDown {
+		m.keyMatcher.Reset()
+	}
 	m.s.dispatch(driver.Event{Kind: kind, ID: id, Point: page, Page: page, Modifiers: mods})
 }
 

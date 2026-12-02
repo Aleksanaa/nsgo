@@ -1063,6 +1063,7 @@ func (a *App) press(key, code string) {
 	k := driver.NormalizeKey(key)
 	a.inputBy(driver.ModalityKeyboard)
 	if (k == "escape" || strings.HasSuffix(k, "+escape")) && a.unlockPointer() {
+		a.keyMatcher.Reset()
 		a.done()
 		return
 	}

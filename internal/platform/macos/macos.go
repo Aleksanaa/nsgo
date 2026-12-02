@@ -314,7 +314,7 @@ type surface struct {
 	keys                     []driver.KeyBinding // the keymap's bindings
 	keyMatcher               driver.KeyMatcher
 	heldKeys                 bool // ItemKeymap's HeldKeys: report every key going down and up, not only a focused view's
-	heldMouse                bool                // ItemKeymap's HeldMouseButtons: report every mouse button going down and up
+	heldMouse                bool // ItemKeymap's HeldMouseButtons: report every mouse button going down and up
 	keyLayoutID              string
 	keyLayoutType            uint8
 	webFocus                 *view  // the page holding the window's first responder
@@ -3035,9 +3035,6 @@ func trackingArea(view objc.ID, moves bool) objc.ID {
 }
 
 func (v *view) dispatch(kind driver.EventKind) {
-	if (kind == driver.EventFocus || kind == driver.EventBlur) && v.surface != nil {
-		v.surface.keyMatcher.Reset()
-	}
 	v.report(driver.Event{Kind: kind})
 }
 
@@ -3106,6 +3103,9 @@ func (v *view) pressed(kind driver.EventKind) {
 // report sends e about v if v listens for its kind.
 func (v *view) report(e driver.Event) {
 	kind := e.Kind
+	if (kind == driver.EventFocus || kind == driver.EventBlur) && v.surface != nil {
+		v.surface.keyMatcher.Reset()
+	}
 	if kind == driver.EventMouseUp {
 		kind = driver.EventMouseDown // one mask bit subscribes to both
 	}

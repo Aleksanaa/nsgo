@@ -186,7 +186,7 @@ type surface struct {
 	scanner        *codeScanner
 	keys           []driver.KeyBinding // the keymap
 	keyMatcher     driver.KeyMatcher
-	live           js.Value            // the region announcements are read from
+	live           js.Value // the region announcements are read from
 	watch          watch
 	env            driver.Environment // as last sent
 	gestures       gestures

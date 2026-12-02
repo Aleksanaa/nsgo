@@ -2014,14 +2014,14 @@ func (s *surface) delete(v *view, kept bool) {
 }
 
 func (v *view) dispatch(kind driver.EventKind) {
-	if (kind == driver.EventFocus || kind == driver.EventBlur) && v.surface != nil {
-		v.surface.keyMatcher.Reset()
-	}
 	v.report(driver.Event{Kind: kind})
 }
 
 // report sends e about v if v listens for its kind.
 func (v *view) report(e driver.Event) {
+	if (e.Kind == driver.EventFocus || e.Kind == driver.EventBlur) && v.surface != nil {
+		v.surface.keyMatcher.Reset()
+	}
 	if v.events.Has(e.Kind) {
 		e.ID = v.id
 		// Values bound to the gesture move before it is reported, so they
@@ -2229,6 +2229,9 @@ func touchesBegan(self objc.ID, cmd objc.SEL, touches, event objc.ID) {
 	v := views[self]
 	if v != nil && !iosInputAllowed(v.surface.window, event) {
 		return
+	}
+	if v != nil && v.surface != nil {
+		v.surface.keyMatcher.Reset()
 	}
 	// A secondary click of a pointer opens a context menu.
 	const secondary = 1 << 1

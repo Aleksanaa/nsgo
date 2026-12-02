@@ -209,7 +209,7 @@ func NormalizeKeySequence(key string) []string {
 	out := make([]string, 0, len(raw))
 	for _, tok := range raw {
 		norm := NormalizeKey(tok)
-		if !validStroke(norm) {
+		if !validStroke(norm) || (len(raw) > 1 && isModifierToken(norm)) {
 			return nil
 		}
 		out = append(out, norm)
@@ -219,7 +219,8 @@ func NormalizeKeySequence(key string) []string {
 
 // NormalizeKeyStrokes normalizes an ordered slice of stroke strings into one
 // flat slice of normalized strokes. Each element must produce at least one
-// valid stroke; an empty slice or any empty/malformed element returns nil.
+// valid stroke; an empty slice, any empty/malformed element, or a bare
+// modifier stroke inside a multi-stroke sequence returns nil.
 func NormalizeKeyStrokes(keys []string) []string {
 	if len(keys) == 0 {
 		return nil
@@ -231,6 +232,13 @@ func NormalizeKeyStrokes(keys []string) []string {
 			return nil
 		}
 		out = append(out, strokes...)
+	}
+	if len(out) > 1 {
+		for _, s := range out {
+			if isModifierToken(s) {
+				return nil
+			}
+		}
 	}
 	return out
 }

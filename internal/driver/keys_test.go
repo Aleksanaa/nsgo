@@ -86,6 +86,8 @@ func TestNormalizeKeySequence(t *testing.T) {
 		{"   ", nil},
 		{"ctrl+", nil},
 		{"ctrl+k ctrl+", nil},
+		{"ctrl+k ctrl", nil},
+		{"shift ctrl+k", nil},
 	} {
 		if got := NormalizeKeySequence(c.in); !slices.Equal(got, c.want) {
 			t.Errorf("NormalizeKeySequence(%q) = %v, want %v", c.in, got, c.want)
@@ -105,6 +107,7 @@ func TestNormalizeKeyStrokes(t *testing.T) {
 		{[]string{}, nil},
 		{[]string{"ctrl+k", ""}, nil},
 		{[]string{"ctrl+k", "ctrl+"}, nil},
+		{[]string{"ctrl+k", "shift"}, nil},
 	} {
 		if got := NormalizeKeyStrokes(c.in); !slices.Equal(got, c.want) {
 			t.Errorf("NormalizeKeyStrokes(%v) = %v, want %v", c.in, got, c.want)
