@@ -312,7 +312,8 @@ type surface struct {
 	// transparent leaves the window borderless and clear behind the app's views (look.go), or has a panel draw nothing of its own (newPanel); skipTaskbar keeps a window out of the Window menu and Cmd+` (look.go).
 	transparent, skipTaskbar bool
 	keys                     []driver.KeyBinding // the keymap's bindings
-	heldKeys                 bool                // ItemKeymap's HeldKeys: report every key going down and up, not only a focused view's
+	keyMatcher               driver.KeyMatcher
+	heldKeys                 bool // ItemKeymap's HeldKeys: report every key going down and up, not only a focused view's
 	heldMouse                bool                // ItemKeymap's HeldMouseButtons: report every mouse button going down and up
 	keyLayoutID              string
 	keyLayoutType            uint8
@@ -1683,6 +1684,7 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 		}
 		s.engine.InputModality(driver.ModalityKeyboard)
 		if name := keyName(event); name != "" && s.keyDown(objc.Send[uint16](event, sel("keyCode")), name, event, objc.Send[bool](event, sel("isARepeat"))) {
+			s.keyMatcher.Reset()
 			return 0
 		}
 		if id, consumed := s.binding(event); consumed {
@@ -1700,6 +1702,7 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 		}
 	case typeLeftDown:
 		s.engine.InputModality(driver.ModalityPointer)
+		s.keyMatcher.Reset()
 		s.commitPending()
 		s.mouseButtonDown(driver.MouseButtonLeft, event)
 		s.pressOutside(event)
@@ -1720,6 +1723,7 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 		}
 	case typeRightDown:
 		s.engine.InputModality(driver.ModalityPointer)
+		s.keyMatcher.Reset()
 		s.commitPending()
 		s.mouseButtonDown(driver.MouseButtonRight, event)
 		s.pressOutside(event)
@@ -1727,6 +1731,7 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 		s.mouseButtonUp(driver.MouseButtonRight, event)
 	case typeOtherDown:
 		s.engine.InputModality(driver.ModalityPointer)
+		s.keyMatcher.Reset()
 		s.commitPending()
 		btn := macMouseButton(objc.Send[int](event, sel("buttonNumber")))
 		heard := s.mouseButtonDown(btn, event)
@@ -1964,6 +1969,7 @@ func (s *surface) releaseMouseButtons() {
 
 // releaseKeys reports the up of every key whose down was reported, with no modifiers held, as the window stops being key: AppKit sends their ups to another window, or to none.
 func (s *surface) releaseKeys() {
+	s.keyMatcher.Reset()
 	if s.engine == nil {
 		return
 	}
@@ -2039,17 +2045,21 @@ func keyName(event objc.ID) string {
 	return strings.ToLower(apple.GoString(event.Send(sel("charactersByApplyingModifiers:"), uint(0))))
 }
 
-// binding returns the ID of the keymap's binding a key event presses, as driver.FindKey decides for the focused view, and whether the event is consumed. It names the press both with "mod", Command here, and with "meta". Keys go to an input method composing text, as arrows choose its candidates.
+// binding returns the ID of the keymap's binding a key event presses, as driver.KeyMatcher decides for the focused view, and whether the event is consumed. It names the press both with "mod", Command here, and with "meta". Keys go to an input method composing text, as arrows choose its candidates.
 func (s *surface) binding(event objc.ID) (uint32, bool) {
-	if len(s.keys) == 0 || s.composing() {
+	if s.composing() {
+		s.keyMatcher.Reset()
+		return 0, false
+	}
+	if len(s.keys) == 0 {
 		return 0, false
 	}
 	name := keyName(event)
 	if name == "" {
 		return 0, false
 	}
-	return driver.FindKey(s.keys, apple.KeyNames(name, objc.Send[uint](event, sel("modifierFlags"))), s.focusKeyUse(),
-		objc.Send[bool](event, sel("isARepeat")))
+	return s.keyMatcher.Match(apple.KeyNames(name, objc.Send[uint](event, sel("modifierFlags"))), s.focusKeyUse(),
+		objc.Send[bool](event, sel("isARepeat")), time.Now())
 }
 
 // isBack reports whether a key event is Escape, Cmd-[ or Option-Left.
@@ -2575,6 +2585,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 		case driver.ItemKeymap:
 			started := it.HeldKeys && !s.heldKeys
 			s.keys, s.heldKeys, s.heldMouse = it.Keys, it.HeldKeys, it.HeldMouseButtons
+			s.keyMatcher.SetKeymap(it.Keys)
 			if started {
 				s.refresh()
 			}
@@ -3024,6 +3035,9 @@ func trackingArea(view objc.ID, moves bool) objc.ID {
 }
 
 func (v *view) dispatch(kind driver.EventKind) {
+	if (kind == driver.EventFocus || kind == driver.EventBlur) && v.surface != nil {
+		v.surface.keyMatcher.Reset()
+	}
 	v.report(driver.Event{Kind: kind})
 }
 

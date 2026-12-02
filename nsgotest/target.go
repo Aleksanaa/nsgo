@@ -487,6 +487,7 @@ func (t *target) mainClosed() {
 	t.surface = t.source
 	a.releaseDrawings()
 	a.views, a.rootID, a.Keymap, a.keyBindings = map[driver.NodeID]*View{}, 0, nil, nil
+	a.keyMatcher.SetKeymap(nil)
 	a.SystemGestures = core.SystemGestureOptions{}
 	delete(a.menus, nil)
 	a.showMenu()

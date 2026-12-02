@@ -23,6 +23,7 @@ type harmonyKey struct {
 // dispatchKey orders Go callbacks and the Go keymap. ArkTS currently returns false before its asynchronous bridge delivers the event, so consumption here prevents only Go keymap actions, not an ArkUI native action already taken.
 func (m *mounter) dispatchKey(key harmonyKey) {
 	if key.action == 2 { // lifecycle loss is queued after any pending down
+		m.keyMatcher.Reset()
 		clear(m.pressed)
 		for code, held := range m.held {
 			delete(m.held, code)
@@ -64,6 +65,7 @@ func (m *mounter) dispatchKey(key harmonyKey) {
 			ev := driver.Event{Kind: driver.EventKeyDown, ID: id, Text: name, KeyCode: keyPosition(key.code), Modifiers: harmonyModifiers(mods), Repeat: repeat}
 			if id != 0 && harmonyModifier(name) == 0 {
 				if <-m.s.engine.DispatchKeyDownAsync(ev) {
+					m.keyMatcher.Reset()
 					return
 				}
 			} else {

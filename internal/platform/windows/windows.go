@@ -524,6 +524,7 @@ type window struct {
 	// an embedding host sets in place of the system's.
 	appearance, host driver.Appearance
 	keys             []driver.KeyBinding // the keyboard shortcuts
+	keyMatcher       driver.KeyMatcher
 	hotKeys          map[uint32]struct{} // the registered global shortcuts
 	animating        []*view
 	ticking          bool

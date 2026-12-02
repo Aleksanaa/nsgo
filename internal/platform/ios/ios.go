@@ -234,7 +234,8 @@ type surface struct {
 	// keyboardStart is when the keyboard last started to move, on clock.
 	keyboardStart time.Duration
 
-	keys []driver.KeyBinding // the keymap's bindings
+	keys       []driver.KeyBinding // the keymap's bindings
+	keyMatcher driver.KeyMatcher
 	// keysHeld are the hardware keys whose down was reported, by UIKeyboardHIDUsage: the view the down went to, 0 for none, and the name it reported, which the key's up reports wherever the focus has gone since.
 	keysHeld map[int]heldKey
 	heldKeys bool // ItemKeymap's HeldKeys: report every hardware key going down and up, not only a focused view's
@@ -1475,6 +1476,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 			continue
 		case driver.ItemKeymap:
 			s.keys, s.heldKeys = it.Keys, it.HeldKeys
+			s.keyMatcher.SetKeymap(it.Keys)
 			keysChanged = true
 			continue
 		case driver.ItemOrientation:
@@ -2012,6 +2014,9 @@ func (s *surface) delete(v *view, kept bool) {
 }
 
 func (v *view) dispatch(kind driver.EventKind) {
+	if (kind == driver.EventFocus || kind == driver.EventBlur) && v.surface != nil {
+		v.surface.keyMatcher.Reset()
+	}
 	v.report(driver.Event{Kind: kind})
 }
 
@@ -2317,6 +2322,7 @@ func pressesBegan(self objc.ID, cmd objc.SEL, presses, event objc.ID) {
 	}
 	if app != nil && app.engine != nil && app.pressKeys(presses) {
 		// The focused view consumed the key: the keymap and UIKit do not see it.
+		app.keyMatcher.Reset()
 		return
 	}
 	var id uint32
@@ -2340,8 +2346,8 @@ func pressesBegan(self objc.ID, cmd objc.SEL, presses, event objc.ID) {
 				name = remoteArrowName(objc.Send[int](press, sel("type")))
 			}
 			if name != "" {
-				id, consumed = driver.FindKey(app.keys, apple.KeyNames(name, flags),
-					focus, false)
+				id, consumed = app.keyMatcher.Match(apple.KeyNames(name, flags),
+					focus, false, time.Now())
 			}
 		})
 	}
@@ -2360,9 +2366,11 @@ func pressesBegan(self objc.ID, cmd objc.SEL, presses, event objc.ID) {
 		}
 		return
 	}
-	app.engine.Dispatch(driver.Event{Kind: driver.EventKey, Count: id})
-	if i := slices.IndexFunc(app.keys, func(b driver.KeyBinding) bool { return b.ID == id }); i >= 0 && app.keys[i].Repeat {
-		app.repeatKey(id)
+	if id != 0 {
+		app.engine.Dispatch(driver.Event{Kind: driver.EventKey, Count: id})
+		if i := slices.IndexFunc(app.keys, func(b driver.KeyBinding) bool { return b.ID == id }); i >= 0 && app.keys[i].Repeat {
+			app.repeatKey(id)
+		}
 	}
 }
 
@@ -2496,6 +2504,7 @@ func (s *surface) holds(name string) bool {
 
 // releaseKeys reports the up of every hardware key whose down was reported, with no modifiers held, as the app stops being active.
 func (s *surface) releaseKeys() {
+	s.keyMatcher.Reset()
 	if s.engine == nil {
 		return
 	}

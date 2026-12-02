@@ -4,6 +4,7 @@ package ios
 
 import (
 	"sync"
+	"time"
 
 	"github.com/ebitengine/purego/objc"
 
@@ -437,8 +438,8 @@ func (in *input) takeSoftwareReturn() bool {
 	if v == nil || v.surface.engine == nil {
 		return false
 	}
-	id, ok := driver.FindKey(v.surface.keys, []string{"enter"}, driver.KeyUseText, false)
-	if ok {
+	id, ok := v.surface.keyMatcher.Match([]string{"enter"}, driver.KeyUseText, false, time.Now())
+	if ok && id != 0 {
 		v.surface.engine.Dispatch(driver.Event{Kind: driver.EventKey, Count: id})
 	}
 	return ok

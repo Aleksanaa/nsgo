@@ -185,6 +185,7 @@ type surface struct {
 	alerts         []*alert
 	scanner        *codeScanner
 	keys           []driver.KeyBinding // the keymap
+	keyMatcher     driver.KeyMatcher
 	live           js.Value            // the region announcements are read from
 	watch          watch
 	env            driver.Environment // as last sent
@@ -2870,6 +2871,7 @@ func (s *surface) hostPagePoint(x, y float64) driver.Point {
 
 func (s *surface) mouseButtonDown(e js.Value) {
 	defer s.perfWork(false)()
+	s.keyMatcher.Reset()
 	btn := domMouseButton(e.Get("button").Int())
 	if btn == driver.MouseButtonNone || s.engine == nil {
 		return
@@ -3107,7 +3109,9 @@ func (s *surface) listen() {
 			if !modifierKey(args[0].Get("key").String()) {
 				s.engine.InputModality(driver.ModalityKeyboard)
 			}
-			if !s.focusKeyDown(args[0]) {
+			if s.focusKeyDown(args[0]) {
+				s.keyMatcher.Reset()
+			} else {
 				s.shortcut(args[0])
 			}
 		}

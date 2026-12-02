@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 	"unicode"
 	"unicode/utf16"
 	"unsafe"
@@ -104,6 +105,7 @@ func (w *window) editing() bool {
 // setKeymap replaces the keyboard shortcuts, and whether every key or mouse button going down and up on the surface is reported (driver.MountItem.HeldKeys, HeldMouseButtons).
 func (w *window) setKeymap(keys []driver.KeyBinding, held, heldMouse bool) {
 	w.keys, w.heldKeys, w.heldMouse = keys, held, heldMouse
+	w.keyMatcher.SetKeymap(keys)
 }
 
 // heldMouseButton is a mouse button whose down was reported: the view it went to (nil/0 for none) and its click count.
@@ -157,6 +159,7 @@ func (w *window) mouseViewAt(at driver.Point) *view {
 
 // mouseButtonDown reports btn going down at client point at, returning whether a view heard it.
 func (w *window) mouseButtonDown(btn driver.MouseButton, at driver.Point, clicks uint32) bool {
+	w.keyMatcher.Reset()
 	if btn == driver.MouseButtonNone || w.engine == nil {
 		return false
 	}
@@ -339,7 +342,11 @@ func (w *window) keyDown(vk, lParam uintptr) bool {
 		return false
 	}
 	consumed := w.engine.DispatchKeyDown(ev)
-	return consumed && !modifier
+	if consumed && !modifier {
+		w.keyMatcher.Reset()
+		return true
+	}
+	return false
 }
 
 // keyUp reports a key the window recorded going down coming up (driver.EventKeyUp), to the view its down went to wherever the focus is now, with the modifiers still held, which GetKeyState no longer counts the released key among. An up the window recorded no down for (a key pressed in a field, or before the window had the keyboard) is not reported.
@@ -378,6 +385,7 @@ func (w *window) releaseShifts() {
 
 // releaseKeys reports every key the window holds coming up, with no modifiers, as the window loses the keyboard and with it the keys' ups.
 func (w *window) releaseKeys() {
+	w.keyMatcher.Reset()
 	if w.engine == nil {
 		clear(w.keysHeld)
 		return
@@ -419,7 +427,7 @@ func (w *window) shortcut(vk, lParam uintptr) bool {
 		}
 		names = append(names, strings.Join(append(parts, name), "+"))
 	}
-	if id, consumed := driver.FindKey(w.keys, names, w.focusKeyUse(), repeated(lParam)); consumed {
+	if id, consumed := w.keyMatcher.Match(names, w.focusKeyUse(), repeated(lParam), time.Now()); consumed {
 		if id != 0 {
 			w.engine.Dispatch(driver.Event{Kind: driver.EventKey, Count: id})
 		}

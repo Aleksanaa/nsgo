@@ -3,6 +3,7 @@ package tui
 import (
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/clipperhouse/uax29/v2/graphemes"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -69,7 +70,7 @@ func (t *tree) key(name, text string, mods driver.Modifiers, repeat bool) bool {
 	} else {
 		v = nil
 	}
-	if id, taken := driver.FindKey(t.keys, chordNames(name, mods), use, repeat); taken {
+	if id, taken := t.keyMatcher.Match(chordNames(name, mods), use, repeat, time.Now()); taken {
 		if id != 0 {
 			t.emit(driver.Event{Kind: driver.EventKey, Count: id})
 		}
@@ -258,6 +259,7 @@ func (t *tree) local(v *view, p driver.Point) driver.Point {
 }
 
 func (t *tree) mouseDown(p driver.Point, mods driver.Modifiers) {
+	t.keyMatcher.Reset()
 	v := t.hit(p, func(v *view) bool {
 		return enabled(v) && (v.kind == driver.KindInput || v.events.Has(driver.EventPress) || v.events.Has(driver.EventPressDown) || v.events.Has(driver.EventPressUp))
 	})

@@ -1215,3 +1215,210 @@ func TestKeysDownFromAFrameAsksThePlatform(t *testing.T) {
 		t.Fatal("the frame's read committed no keymap asking for held keys")
 	}
 }
+
+func TestMultiStrokeKeyBindingsLifecycleAndRemoval(t *testing.T) {
+	var ran []string
+	var shown *Signal[bool]
+	var mounted *Signal[bool]
+	var modalOpen *Signal[bool]
+	var removeSeq func()
+	h := newHost(t, Size{Width: 200, Height: 100}, func(cx *Scope) Node {
+		shown = NewSignal(cx, true)
+		mounted = NewSignal(cx, true)
+		modalOpen = NewSignal(cx, false)
+		// Empty/malformed bindings are ignored cleanly.
+		cx.OnKey("", func() { ran = append(ran, "empty") })
+		cx.OnKey("ctrl+", func() { ran = append(ran, "bad") })
+		_ = cx.OnKeySequence(nil, func() { ran = append(ran, "nil") })
+		_ = cx.OnKeySequence([]string{"ctrl+k", ""}, func() { ran = append(ran, "blank") })
+
+		removeSeq = cx.OnKeySequence([]string{"Ctrl+K", "Ctrl+C"}, func() { ran = append(ran, "comment") })
+		cx.OnKey("ctrl+k ctrl+u", func() { ran = append(ran, "uncomment") })
+		cx.OnKey("ctrl+k ctrl+x ctrl+s", func() { ran = append(ran, "save-chord") })
+
+		return View{Children: []Node{
+			View{
+				StyleFunc: func() Style {
+					if !shown.Get() {
+						return Style{Display: DisplayNone}
+					}
+					return Style{}
+				},
+				Children: []Node{Func(func(cx *Scope) Node {
+					cx.OnKey("g d", func() { ran = append(ran, "goto-def") })
+					return Text{Content: "editor"}
+				})},
+			},
+			Show{When: mounted.Get, Then: func(cx *Scope) Node {
+				cx.OnKeySequence([]string{"alt+m", "alt+n"}, func() { ran = append(ran, "mounted") })
+				return Text{Content: "panel"}
+			}},
+			Show{When: modalOpen.Get, Then: func(cx *Scope) Node {
+				return Modal{Children: []Node{Text{Content: "dialog"}}}
+			}},
+		}}
+	})
+	var matcher driver.KeyMatcher
+	sync := func() {
+		if b := h.commit(); b != nil {
+			for _, it := range b.Items {
+				if it.Kind == driver.ItemKeymap {
+					matcher.SetKeymap(it.Keys)
+				}
+			}
+		}
+	}
+	now := time.Unix(2000, 0)
+	press := func(name string, focus driver.KeyUse) bool {
+		id, consumed := matcher.Match([]string{name}, focus, false, now)
+		if id != 0 {
+			h.tree.Dispatch(driver.Event{Kind: driver.EventKey, Count: id})
+		}
+		return consumed
+	}
+
+	sync()
+
+	// Complete two-stroke in text focus: first stroke ctrl+k does not edit text, so ctrl+k ctrl+c fires over KeyUseText.
+	if !press("ctrl+k", driver.KeyUseText) || !matcher.Pending(now) {
+		t.Fatal("ctrl+k did not enter pending state in text focus")
+	}
+	if !press("ctrl+c", driver.KeyUseText) || matcher.Pending(now) {
+		t.Fatal("ctrl+c did not complete ctrl+k ctrl+c")
+	}
+	if !slices.Equal(ran, []string{"comment"}) {
+		t.Fatalf("ran = %v, want [comment]", ran)
+	}
+
+	// Complete three-stroke sequence.
+	press("ctrl+k", 0)
+	press("ctrl+x", 0)
+	press("ctrl+s", 0)
+	if !slices.Equal(ran, []string{"comment", "save-chord"}) {
+		t.Fatalf("ran = %v, want [comment save-chord]", ran)
+	}
+
+	// Explicit removal removes ctrl+k ctrl+c idempotently, leaving ctrl+k ctrl+u intact.
+	removeSeq()
+	removeSeq()
+	sync()
+	press("ctrl+k", 0)
+	press("ctrl+c", 0) // cancelled because ctrl+k ctrl+c is removed
+	if !slices.Equal(ran, []string{"comment", "save-chord"}) {
+		t.Fatalf("removed binding fired: ran = %v", ran)
+	}
+	press("ctrl+k", 0)
+	press("ctrl+u", 0)
+	if !slices.Equal(ran, []string{"comment", "save-chord", "uncomment"}) {
+		t.Fatalf("sibling sequence did not fire: ran = %v", ran)
+	}
+
+	// Hiding the owner's view clears pending state even when shown again before timeout.
+	press("g", 0)
+	if !matcher.Pending(now) {
+		t.Fatal("g did not enter pending state")
+	}
+	shown.Set(false)
+	sync()
+	if matcher.Pending(now) {
+		t.Fatal("hiding owner view did not clear pending state")
+	}
+	shown.Set(true)
+	sync()
+	if press("d", 0) {
+		t.Fatal("stale prefix survived hide/show cycle")
+	}
+	if slices.Contains(ran, "goto-def") {
+		t.Fatalf("hidden binding fired: ran = %v", ran)
+	}
+
+	// Disposing the owner clears pending state.
+	press("alt+m", 0)
+	if !matcher.Pending(now) {
+		t.Fatal("alt+m did not enter pending state")
+	}
+	mounted.Set(false)
+	sync()
+	if matcher.Pending(now) {
+		t.Fatal("disposing owner did not clear pending state")
+	}
+	if press("alt+n", 0) || slices.Contains(ran, "mounted") {
+		t.Fatalf("disposed binding fired: ran = %v", ran)
+	}
+
+	// Opening a modal clears pending state of covered page bindings.
+	press("ctrl+k", 0)
+	if !matcher.Pending(now) {
+		t.Fatal("ctrl+k did not enter pending state before modal")
+	}
+	modalOpen.Set(true)
+	sync()
+	if matcher.Pending(now) {
+		t.Fatal("opening modal did not clear pending state")
+	}
+	modalOpen.Set(false)
+	sync()
+	if press("ctrl+u", 0) || len(ran) != 3 {
+		t.Fatalf("stale prefix fired after modal closed: ran = %v", ran)
+	}
+}
+
+func TestMultiStrokeAllSurfacesRemoval(t *testing.T) {
+	var ran int
+	var remove func()
+	w := newWindows(t, func(cx *Scope) {
+		cx.SetMainView(func(*Scope) Node { return View{} })
+		remove = cx.OnKeySequenceWith([]string{"ctrl+k", "ctrl+r"}, KeyOptions{AllSurfaces: true}, func() { ran++ })
+		cx.OpenWindow(WindowOptions{Title: "Other"}, func(*Scope) Node { return View{} })
+	})
+	w.commit()
+	other := w.app.Surfaces()[1]
+	var m driver.KeyMatcher
+	items := w.take(other.ID(), driver.ItemKeymap)
+	if len(items) == 0 {
+		t.Fatal("no keymap sent to second surface")
+	}
+	m.SetKeymap(items[len(items)-1].Keys)
+	now := time.Unix(3000, 0)
+	id, consumed := m.Match([]string{"ctrl+k"}, 0, false, now)
+	if id != 0 || !consumed {
+		t.Fatalf("first stroke = (%d, %v), want (0, true)", id, consumed)
+	}
+	id, consumed = m.Match([]string{"ctrl+r"}, 0, false, now.Add(50*time.Millisecond))
+	if id == 0 || !consumed {
+		t.Fatalf("second stroke = (%d, %v), want (>0, true)", id, consumed)
+	}
+	w.dispatch(other.ID(), driver.Event{Kind: driver.EventKey, Count: id})
+	if ran != 1 {
+		t.Fatalf("ran = %d, want 1", ran)
+	}
+
+	// Removing clears it from every surface.
+	remove()
+	w.commit()
+	items = w.take(other.ID(), driver.ItemKeymap)
+	if len(items) == 0 || len(items[len(items)-1].Keys) != 0 {
+		t.Fatalf("second surface keymap after remove = %+v, want empty", items)
+	}
+}
+
+func TestMultiStrokeKeyLabelAndEditsText(t *testing.T) {
+	if got := KeyLabel("ctrl+k ctrl+c", OSMacOS, true); got != "⌃K ⌃C" {
+		t.Errorf("macOS KeyLabel = %q, want ⌃K ⌃C", got)
+	}
+	if got := KeyLabel("mod+k mod+u", OSMacOS, true); got != "⌘K ⌘U" {
+		t.Errorf("macOS mod KeyLabel = %q, want ⌘K ⌘U", got)
+	}
+	if got := KeyLabel("ctrl+k ctrl+c", OSWindows, false); got != "Ctrl+K Ctrl+C" {
+		t.Errorf("Windows KeyLabel = %q, want Ctrl+K Ctrl+C", got)
+	}
+	if got := KeyLabel("mod+k shift+u", OSLinux, false); got != "Ctrl+K Shift+U" {
+		t.Errorf("Linux KeyLabel = %q, want Ctrl+K Shift+U", got)
+	}
+	if EditsText("ctrl+k ctrl+c") {
+		t.Error("EditsText(ctrl+k ctrl+c) = true, want false (first stroke is ctrl+k)")
+	}
+	if !EditsText("g d") {
+		t.Error("EditsText(g d) = false, want true (first stroke is g)")
+	}
+}

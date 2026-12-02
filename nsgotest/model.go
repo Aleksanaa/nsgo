@@ -523,6 +523,7 @@ func (a *App) closed(surface *core.Tree) {
 		a.SystemGestures = core.SystemGestureOptions{}
 		a.pointerLock = driver.PointerLock{}
 		a.views, a.rootID, a.tree, a.main, a.Keymap, a.keyBindings, a.heldKeys, a.heldMouse = map[driver.NodeID]*View{}, 0, a.appTree, nil, nil, nil, false, false
+		a.keyMatcher.SetKeymap(nil)
 	}
 	// A key or mouse button held stays held, but its up has no window to go to.
 	for name, h := range a.held {
@@ -1282,6 +1283,7 @@ func (a *App) apply(b *driver.MountBatch) {
 			a.setImageCacheLimit(it.Bytes)
 		case driver.ItemKeymap:
 			a.keyBindings = slices.Clone(it.Keys)
+			a.keyMatcher.SetKeymap(a.keyBindings)
 			a.heldKeys = it.HeldKeys
 			a.heldMouse = it.HeldMouseButtons
 			a.Keymap = a.Keymap[:0]
@@ -1912,6 +1914,7 @@ func (a *App) setFocus(v *View, on bool) {
 		return
 	}
 	v.Focused = on
+	a.keyMatcher.Reset()
 	if !on && a.EditMenu != nil && a.EditMenu.Input == v {
 		a.EditMenu = nil
 	}

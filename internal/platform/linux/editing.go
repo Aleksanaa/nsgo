@@ -964,6 +964,7 @@ func entryFocusEnterCallback(controller, data uintptr) {
 	}
 	w.setControlFocus(nil)
 	w.focus = v
+	w.keyMatcher.Reset()
 	if v.events.Has(driver.EventFocus) {
 		w.engine.Dispatch(driver.Event{Kind: driver.EventFocus, ID: v.id})
 	}

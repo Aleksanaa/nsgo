@@ -222,6 +222,10 @@ func (g *globalKey) bind(t *Tree, own bool) {
 	g.bindings[t] = b
 }
 
+// KeySequenceTimeout is how long a pending multi-stroke keyboard shortcut
+// prefix waits for the next stroke before expiring.
+const KeySequenceTimeout = driver.KeySequenceTimeout
+
 // KeyWhen says when a binding fires.
 type KeyWhen uint8
 
@@ -252,24 +256,49 @@ type KeyOptions struct {
 	Group func() string
 }
 
-// OnKey runs fn when key is pressed, while the current owner lives and the user can see what it shows. key names modifiers and a key joined by "+": "mod+s" (Command on Apple platforms, Control elsewhere), "ctrl+shift+z", "alt+left", "escape", "enter", "f5", "a". Of the bindings of a key that fire where the focus is, the newest wins, and only it runs. It fires once while the key is held, and not while the view with the keyboard focus uses the key itself, a text input its editing keys, a button Return and Space, a slider or a tab bar its arrows (KeyAuto); OnKeyWith says else. A control that binds its own keys while it has the focus binds them with KeyNotEditing, or the focus it holds would keep them from it.
+// OnKey runs fn when key is pressed, while the current owner lives and the user can see what it shows. key names modifiers and a key joined by "+": "mod+s" (Command on Apple platforms, Control elsewhere), "ctrl+shift+z", "alt+left", "escape", "enter", "f5", "a". Multiple strokes separated by spaces bind an ordered sequence such as "ctrl+k ctrl+c" or "g g". Of the bindings that fire where the focus is, the newest matching the strokes entered so far wins: a complete binding runs once and clears any pending sequence, while a longer sequence consumes the stroke and waits up to KeySequenceTimeout for the next stroke. Pressing Escape (unless a pending sequence expects it), pressing an unmatched key, moving focus to an incompatible view, losing window focus, clicking, or removing/hiding the binding's owner clears the pending sequence without dispatching it. A single-stroke binding fires once while the key is held, and not while the view with the keyboard focus uses the key itself, a text input its editing keys, a button Return and Space, a slider or a tab bar its arrows (KeyAuto); for a sequence, KeyWhen applies to its first stroke. OnKeyWith says else. A control that binds its own keys while it has the focus binds them with KeyNotEditing, or the focus it holds would keep them from it.
 //
 // What the owner shows are the views of the nearest owner at or above it that has any. The binding rests while none of them shows: in a Holder's content no place shows, under a DisplayNone view such as a navigation stack's screen below the top, in a dismissed modal. While a modal is shown it rests too if any of them is outside the topmost modal, as the page under a dialog is, unless KeyOptions.OverModals. It fires again once they show, without binding it again.
 func (cx *Scope) OnKey(key string, fn func()) { cx.OnKeyWith(key, KeyOptions{}, fn) }
 
 // OnKeyWith is OnKey firing as opts say.
 func (cx *Scope) OnKeyWith(key string, opts KeyOptions, fn func()) {
+	_ = cx.bindKey(driver.NormalizeKeySequence(key), opts, fn)
+}
+
+// OnKeySequence runs fn when the ordered sequence of key strokes in keys is
+// pressed (for example []string{"ctrl+k", "ctrl+c"}), following OnKey's owner,
+// visibility, modal, focus and conflict rules. It returns an idempotent
+// function that removes the binding before the current owner is disposed.
+func (cx *Scope) OnKeySequence(keys []string, fn func()) func() {
+	return cx.OnKeySequenceWith(keys, KeyOptions{}, fn)
+}
+
+// OnKeySequenceWith is OnKeySequence firing as opts say.
+func (cx *Scope) OnKeySequenceWith(keys []string, opts KeyOptions, fn func()) func() {
+	return cx.bindKey(driver.NormalizeKeyStrokes(keys), opts, fn)
+}
+
+func (cx *Scope) bindKey(strokes []string, opts KeyOptions, fn func()) func() {
 	t := cx.tree()
-	if t == nil {
-		return
+	if t == nil || len(strokes) == 0 {
+		return func() {}
 	}
-	k := driver.NormalizeKey(key)
-	inText := opts.When == KeyAlways || opts.When == KeyAuto && !EditsText(k)
+	first := strokes[0]
+	k := strings.Join(strokes, " ")
+	multi := len(strokes) > 1
+	if multi {
+		// Multi-stroke sequences fire once per completed sequence and are not
+		// exposed as single-stroke UIKeyCommands.
+		opts.Repeat = false
+	}
+	inText := opts.When == KeyAlways || opts.When == KeyAuto && !EditsText(first)
 	var yields driver.KeyUse
 	if opts.When == KeyAuto {
-		yields = driver.KeyUsedBy(k)
+		yields = driver.KeyUsedBy(first)
 	}
 	owner := cx.current()
+	removed := false
 	if opts.AllSurfaces {
 		rt := cx.rt
 		g := &globalKey{owner: owner, key: k, inText: inText, yields: yields, opts: opts, fn: fn, home: t, bindings: map[*Tree]*keyBinding{}}
@@ -280,23 +309,48 @@ func (cx *Scope) OnKeyWith(key string, opts KeyOptions, fn func()) {
 				g.bind(s, s == t)
 			}
 		}
-		cx.observeKeyTitle(opts, func(title, group string) {
-			g.title, g.group = title, group
-			for tree, b := range g.bindings {
-				tree.setKeyTitle(b, title, group)
+		if !multi {
+			cx.observeKeyTitle(opts, func(title, group string) {
+				if removed {
+					return
+				}
+				g.title, g.group = title, group
+				for tree, b := range g.bindings {
+					tree.setKeyTitle(b, title, group)
+				}
+			})
+		}
+		remove := func() {
+			if removed {
+				return
 			}
-		})
-		owner.addCleanup(func() {
+			removed = true
 			rt.globalKeys = slices.DeleteFunc(rt.globalKeys, func(o *globalKey) bool { return o == g })
 			for tree, b := range g.bindings {
 				tree.removeKeyBinding(b)
 			}
-		})
-		return
+		}
+		owner.addCleanup(remove)
+		return remove
 	}
 	b := t.addKeyBinding(owner, k, inText, yields, opts, fn, nil)
-	cx.observeKeyTitle(opts, func(title, group string) { t.setKeyTitle(b, title, group) })
-	owner.addCleanup(func() { t.removeKeyBinding(b) })
+	if !multi {
+		cx.observeKeyTitle(opts, func(title, group string) {
+			if removed {
+				return
+			}
+			t.setKeyTitle(b, title, group)
+		})
+	}
+	remove := func() {
+		if removed {
+			return
+		}
+		removed = true
+		t.removeKeyBinding(b)
+	}
+	owner.addCleanup(remove)
+	return remove
 }
 
 func (cx *Scope) observeKeyTitle(opts KeyOptions, update func(title, group string)) {
@@ -330,7 +384,7 @@ func (t *Tree) addKeyBinding(owner *Scope, key string, inText bool, yields drive
 		t.keyID++
 	}
 	b := &keyBinding{
-		KeyBinding: driver.KeyBinding{Key: key, InText: inText, Repeat: opts.Repeat, Yields: yields, ID: t.keyID, Priority: opts.Title != nil && opts.When != KeyAuto},
+		KeyBinding: driver.KeyBinding{Key: key, InText: inText, Repeat: opts.Repeat, Yields: yields, ID: t.keyID, Priority: !driver.IsMultiStrokeKey(key) && opts.Title != nil && opts.When != KeyAuto},
 		owner:      owner, within: confinement(owner), overModals: opts.OverModals, yieldsToMenu: opts.YieldsToMenu, home: home, fn: fn,
 	}
 	if home != nil {
@@ -519,7 +573,7 @@ func (t *Tree) keyActive(b *keyBinding, places *keyPlaces) bool {
 	} else if !places.shows(b.owner, b.overModals) {
 		return false
 	}
-	return t.focusWithin(b.within) && !(b.yieldsToMenu && t.menuHasKey(b.Key))
+	return t.focusWithin(b.within) && !(b.yieldsToMenu && t.menuHasKey(driver.KeyFirstStroke(b.Key)))
 }
 
 // followHome has the other surfaces send their keymaps again as the owner of an app-wide binding made in t comes to show in t or stops showing there, which their copies of the binding follow (keyActive). t sends its own keymap then, as what shows in it changed. A surface the platform commits before t takes it in the next pass, which a post asks for.
@@ -672,9 +726,11 @@ func (t *Tree) pressKey(id uint32) {
 
 // EditsText reports whether a text input with the keyboard focus uses
 // the normalized key itself: keys that type, move the caret or delete,
-// and select all, cut, copy, paste, undo and redo. A binding of it fires
-// in text inputs only with KeyAlways.
+// and select all, cut, copy, paste, undo and redo. For a multi-stroke
+// shortcut it inspects the first stroke. A binding of it fires in text
+// inputs only with KeyAlways.
 func EditsText(key string) bool {
+	key = driver.KeyFirstStroke(key)
 	parts := strings.Split(key, "+")
 	name, mods := parts[len(parts)-1], parts[:len(parts)-1]
 	command := slices.Contains(mods, "mod") || slices.Contains(mods, "ctrl") || slices.Contains(mods, "meta")
@@ -689,10 +745,31 @@ func EditsText(key string) bool {
 
 // KeyLabel is key as menus and hints show it: ⌃⌥⇧⌘K where "mod" is
 // Command (apple), else Ctrl+Alt+Shift+K, with "meta" as Win on Windows,
-// Meta on the web and Super elsewhere.
+// Meta on the web and Super elsewhere. Multi-stroke sequences format each
+// stroke separated by a space (⌃K ⌃C, Ctrl+K Ctrl+C).
 func KeyLabel(key string, os OS, apple bool) string {
-	parts := strings.Split(driver.NormalizeKey(key), "+")
-	name, mods := parts[len(parts)-1], parts[:len(parts)-1]
+	if strokes := driver.NormalizeKeySequence(key); len(strokes) > 1 {
+		labels := make([]string, len(strokes))
+		for i, s := range strokes {
+			labels[i] = keyStrokeLabel(s, os, apple)
+		}
+		return strings.Join(labels, " ")
+	}
+	return keyStrokeLabel(driver.NormalizeKey(key), os, apple)
+}
+
+func keyStrokeLabel(norm string, os OS, apple bool) string {
+	var mods []string
+	var name string
+	if norm == "+" {
+		name = "+"
+	} else if strings.HasSuffix(norm, "++") {
+		mods = strings.Split(norm[:len(norm)-2], "+")
+		name = "+"
+	} else {
+		parts := strings.Split(norm, "+")
+		name, mods = parts[len(parts)-1], parts[:len(parts)-1]
+	}
 	has := func(m string) bool { return slices.Contains(mods, m) }
 	ctrl, cmd := has("ctrl"), has("meta")
 	if has("mod") {

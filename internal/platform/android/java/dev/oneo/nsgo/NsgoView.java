@@ -327,11 +327,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     private boolean backTaken;
     /** The OnBackInvokedDispatcher and OnBackInvokedCallback of back on API 33 and later. */
     private Object backDispatcher, backCallback;
-    /** The keymap's bindings, oldest first: each key with its flags (1 fires in text, 2 repeats). */
-    private String[] keys = new String[0];
-    private int[] keyFlags = new int[0];
-    /** The keymap's binding IDs, which EventKey reports. */
-    private int[] keyIds = new int[0];
+    /** Matches key presses against the current keymap, tracking multi-stroke prefixes. */
+    private final KeyMatcher keyMatcher = new KeyMatcher();
     /** Set while a key Go did not consume re-enters the Activity's dispatch, so that no NSGo view asks Go about that same key again. UI thread only. */
     private static boolean deliveringHardwareContinuation;
     private final HardwareKeys hardwareKeys = new HardwareKeys(new HardwareKeys.Host() {
@@ -768,6 +765,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         if (!hasFocus) {
             hardwareKeys.cancel();
             activationKeys.clear();
+            keyMatcher.reset();
         }
         environment();
         videoPictureInPicture.windowChanged();
@@ -1526,7 +1524,10 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 boolean consumed = message.readUnsignedByte() != 0;
                 ui.post(() -> {
                     NsgoView view = from == surface ? this : overlays == null ? null : overlays.view(from);
-                    if (view != null) view.hardwareKeys.reply(request, consumed);
+                    if (view != null) {
+                        if (consumed) view.keyMatcher.reset();
+                        view.hardwareKeys.reply(request, consumed);
+                    }
                 });
                 break;
             }
@@ -3187,7 +3188,10 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     public boolean dispatchTouchEvent(MotionEvent e) {
         if (!inputGate.allowInput()) return true;
         boolean down = e.getActionMasked() == MotionEvent.ACTION_DOWN;
-        if (down) modality(Protocol.MODALITY_POINTER);
+        if (down) {
+            modality(Protocol.MODALITY_POINTER);
+            keyMatcher.reset();
+        }
         boolean mouseHandled = mouse.touch(e);
         if (selectTouch(e)) return true;
         touches(e);
@@ -4451,9 +4455,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     flags[i] = in.readUnsignedByte();
                     ids[i] = in.readInt();
                 }
-                keys = bindings;
-                keyFlags = flags;
-                keyIds = ids;
+                keyMatcher.setKeymap(bindings, flags, ids);
                 reportHeldKeys = in.readUnsignedByte() != 0;
                 break;
             }
@@ -6121,18 +6123,16 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     private boolean keyBinding(KeyEvent e) {
         int code = e.getKeyCode();
         if (e.getAction() == KeyEvent.ACTION_UP && consumedKeys.remove(code)) return true;
-        if (e.getAction() == KeyEvent.ACTION_DOWN && keys.length > 0) {
+        if (e.getAction() == KeyEvent.ACTION_DOWN && !keyMatcher.isEmpty()) {
             String[] names = names(e);
-            int focus = names == null ? 0 : focusKeyUse();
-            // The newest binding of the key that fires here, as driver.FindKey decides.
-            for (int i = keys.length - 1; names != null && i >= 0; i--) {
-                if (!keys[i].equals(names[0]) && !keys[i].equals(names[1])) continue;
-                if ((focus & Protocol.KEY_USE_TEXT) != 0 && (keyFlags[i] & 1) == 0) continue;
-                if ((focus & (keyFlags[i] >> 2)) != 0) continue;
-                consumedKeys.add(code);
-                // The count carries the binding's ID, as driver.EventKey's.
-                if (e.getRepeatCount() == 0 || (keyFlags[i] & 2) != 0) event(Protocol.EVENT_KEY, 0, keyIds[i], 0, 0, "");
-                return true;
+            if (names != null) {
+                KeyMatcher.Match m = keyMatcher.match(names, focusKeyUse(), e.getRepeatCount() > 0, android.os.SystemClock.uptimeMillis());
+                if (m.consumed) {
+                    consumedKeys.add(code);
+                    // The count carries the binding's ID, as driver.EventKey's.
+                    if (m.id != 0) event(Protocol.EVENT_KEY, 0, m.id, 0, 0, "");
+                    return true;
+                }
             }
         }
         return false;

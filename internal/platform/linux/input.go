@@ -679,6 +679,7 @@ func keyPressedCallback(controller uintptr, keyval, keycode, state uint32, data 
 	if w.keyDown(keycode, keyval, state, repeat) {
 		// Alt released after a key it took does not toggle the menu bar.
 		w.chrome.altAlone = false
+		w.keyMatcher.Reset()
 		return 1
 	}
 	if w.selectKey(keyval, state) || w.shortcut(keyval, state, repeat) || w.canvasPartKey(keyval, state, repeat) || w.controlKey(keyval, state, repeat) {
@@ -1227,6 +1228,7 @@ func (w *window) keyUp(keycode, keyval, state uint32) {
 
 // releaseKeys reports every key held whose down was reported as coming up, with no modifiers, and forgets every key held, as the window loses the keyboard: their releases go to another window, and a key pressed again on return is a new press, not a repeat.
 func (w *window) releaseKeys() {
+	w.keyMatcher.Reset()
 	w.chrome.altAlone = false
 	for keycode, k := range w.held {
 		if k.reported && w.engine != nil {
@@ -1310,6 +1312,7 @@ func (w *window) countMouseClicks(btn driver.MouseButton, at driver.Point) uint3
 
 // mouseButtonDown reports btn going down at surface point at with modifiers mods.
 func (w *window) mouseButtonDown(btn driver.MouseButton, at driver.Point, mods driver.Modifiers) bool {
+	w.keyMatcher.Reset()
 	if btn == driver.MouseButtonNone || w.engine == nil {
 		return false
 	}
@@ -1435,7 +1438,7 @@ func (w *window) shortcut(keyval, state uint32, repeat bool) bool {
 	} else if v := w.controlFocus; v != nil && !v.deleted {
 		focus = driver.FocusKeyUse(v.kind, v.props.Role, v.events.Pressable())
 	}
-	if id, consumed := driver.FindKey(w.keys, names, focus, repeat); consumed {
+	if id, consumed := w.keyMatcher.Match(names, focus, repeat, time.Now()); consumed {
 		if id != 0 {
 			w.engine.Dispatch(driver.Event{Kind: driver.EventKey, Count: id})
 		}

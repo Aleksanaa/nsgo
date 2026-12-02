@@ -222,6 +222,7 @@ func (a *App) pressAt(v *View, at driver.Point, index int, mods driver.Modifiers
 	}
 	a.countClick(v)
 	a.inputBy(driver.ModalityPointer)
+	a.keyMatcher.Reset()
 	a.touchAt(driver.GestureBegan, at, 0)
 	a.pressOutside(v, at)
 	a.keyboardAwayOnTap(v)
@@ -1074,9 +1075,10 @@ func (a *App) press(key, code string) {
 	}
 	_, repeat := a.held[identity]
 	if a.keyDown(k, name, code, identity, repeat) {
+		a.keyMatcher.Reset()
 		return
 	}
-	if id, consumed := driver.FindKey(a.keyBindings, names, a.focusKeyUse(), repeat); consumed {
+	if id, consumed := a.keyMatcher.Match(names, a.focusKeyUse(), repeat, a.Clock.Now()); consumed {
 		if id != 0 {
 			a.dispatch(driver.Event{Kind: driver.EventKey, Count: id})
 		}

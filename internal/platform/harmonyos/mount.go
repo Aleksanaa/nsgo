@@ -10,6 +10,7 @@ import (
 	"io"
 	"log"
 	"strings"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/webstyle"
@@ -37,7 +38,8 @@ type mounter struct {
 	droppedNative map[string]bool
 	// keys is the surface's keyboard shortcut table, which the page's
 	// physical key events are matched against here.
-	keys []driver.KeyBinding
+	keys       []driver.KeyBinding
+	keyMatcher driver.KeyMatcher
 	// focused is the view with the keyboard focus, for a shortcut that
 	// must not fire while an input edits text; reportedFocus is the last
 	// focus reported to the engine so focus changes always pair blur and
@@ -669,6 +671,7 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem) {
 		m.o.op("match", it.ID).num(float64(it.Before))
 	case driver.ItemKeymap:
 		m.keys = append([]driver.KeyBinding(nil), it.Keys...)
+		m.keyMatcher.SetKeymap(m.keys)
 		m.heldKeys = it.HeldKeys
 	case driver.ItemAppearance:
 		m.o.op("app", 0).num(float64(it.Appearance))
@@ -1230,7 +1233,7 @@ func (m *mounter) matchKey(name string, mods int, repeat, editing bool) bool {
 	if editing {
 		focus = driver.KeyUseText
 	}
-	id, consumed := driver.FindKey(m.keys, names, focus, repeat)
+	id, consumed := m.keyMatcher.Match(names, focus, repeat, time.Now())
 	if id != 0 {
 		m.s.dispatch(driver.Event{Kind: driver.EventKey, Count: id})
 	}

@@ -247,6 +247,7 @@ func (w *window) setControlFocus(v *view) {
 		return
 	}
 	w.controlFocus = v
+	w.keyMatcher.Reset()
 	if old != nil && !old.deleted {
 		if old.events.Has(driver.EventBlur) {
 			w.engine.Dispatch(driver.Event{Kind: driver.EventBlur, ID: old.id})

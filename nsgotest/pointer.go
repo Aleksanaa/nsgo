@@ -751,6 +751,7 @@ func (a *App) mouseButton(selector string, local *driver.Point, button driver.Mo
 				prev.tree.Dispatch(driver.Event{Kind: driver.EventMouseUp, ID: prev.id, Page: at, Modifiers: mods, Button: button})
 			}
 		}
+		a.keyMatcher.Reset()
 		target := a.viewAt(at, func(v *View) bool { return v.Events.Has(driver.EventMouseDown) })
 		var targetID driver.NodeID
 		if target != nil {
@@ -827,6 +828,7 @@ func (a *App) BlurWindow() {
 		a.done()
 		return
 	}
+	a.keyMatcher.Reset()
 	for identity, h := range a.held {
 		delete(a.held, identity)
 		if h.reported && h.tree != nil {

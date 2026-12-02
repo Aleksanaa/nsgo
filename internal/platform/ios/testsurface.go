@@ -1085,7 +1085,7 @@ func (t *testSurface) softwareKeyBinding(name string, flags uint) bool {
 	if t.s == nil || t.s.engine == nil || len(t.s.keys) == 0 {
 		return false
 	}
-	id, ok := driver.FindKey(t.s.keys, apple.KeyNames(name, flags), t.s.focusKeyUse(), false)
+	id, ok := t.s.keyMatcher.Match(apple.KeyNames(name, flags), t.s.focusKeyUse(), false, time.Now())
 	if !ok {
 		return false
 	}
@@ -1097,7 +1097,9 @@ func (t *testSurface) softwareKeyBinding(name string, flags uint) bool {
 				break
 			}
 		}
-		t.s.engine.Dispatch(driver.Event{Kind: driver.EventKey, Count: id})
+		if id != 0 {
+			t.s.engine.Dispatch(driver.Event{Kind: driver.EventKey, Count: id})
+		}
 		if editor != 0 && !objc.Send[bool](editor, sel("isFirstResponder")) {
 			editor.Send(selBecomeFirst)
 		}
@@ -1272,9 +1274,13 @@ func (t *testSurface) keyDevice(w objc.ID, key string) error {
 				t.s.engine.Dispatch(driver.Event{Kind: driver.EventKeyDown, Text: parsed, Modifiers: mods})
 			}
 		}
-		if !consumed && len(t.s.keys) > 0 {
-			if id, ok := driver.FindKey(t.s.keys, apple.KeyNames(parsed, flags), t.s.focusKeyUse(), false); ok {
-				t.s.engine.Dispatch(driver.Event{Kind: driver.EventKey, Count: id})
+		if consumed {
+			t.s.keyMatcher.Reset()
+		} else if len(t.s.keys) > 0 {
+			if id, ok := t.s.keyMatcher.Match(apple.KeyNames(parsed, flags), t.s.focusKeyUse(), false, time.Now()); ok {
+				if id != 0 {
+					t.s.engine.Dispatch(driver.Event{Kind: driver.EventKey, Count: id})
+				}
 				consumed = true
 			}
 		}
@@ -1383,9 +1389,13 @@ func (t *testSurface) holdKeyDevice(key, code string, isDown bool) error {
 					t.s.engine.Dispatch(driver.Event{Kind: driver.EventKeyDown, Text: parsed, KeyCode: code, Modifiers: mods})
 				}
 			}
-			if !consumed && len(t.s.keys) > 0 {
-				if id, ok := driver.FindKey(t.s.keys, apple.KeyNames(parsed, flags), t.s.focusKeyUse(), false); ok {
-					t.s.engine.Dispatch(driver.Event{Kind: driver.EventKey, Count: id})
+			if consumed {
+				t.s.keyMatcher.Reset()
+			} else if len(t.s.keys) > 0 {
+				if id, ok := t.s.keyMatcher.Match(apple.KeyNames(parsed, flags), t.s.focusKeyUse(), false, time.Now()); ok {
+					if id != 0 {
+						t.s.engine.Dispatch(driver.Event{Kind: driver.EventKey, Count: id})
+					}
 					consumed = true
 				}
 			}

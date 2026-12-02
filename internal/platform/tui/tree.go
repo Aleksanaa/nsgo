@@ -97,6 +97,7 @@ type tree struct {
 	root                    driver.NodeID
 	focus, pressed, hovered *view
 	keys                    []driver.KeyBinding
+	keyMatcher              driver.KeyMatcher
 	heldKeys                bool
 	send                    func(driver.Event)
 	quit                    func()
@@ -129,6 +130,7 @@ func (t *tree) apply(b *driver.MountBatch) {
 			t.views[it.ID] = &view{id: it.ID, kind: it.View, style: driver.DefaultViewStyle}
 		case driver.ItemKeymap:
 			t.keys = slices.Clone(it.Keys)
+			t.keyMatcher.SetKeymap(t.keys)
 			t.heldKeys = it.HeldKeys
 		case driver.ItemTitle:
 			if t.title != nil {
@@ -295,6 +297,7 @@ func (t *tree) setFocus(v *view) {
 	if v == t.focus || v != nil && !enabled(v) {
 		return
 	}
+	t.keyMatcher.Reset()
 	if t.focus != nil {
 		t.emit(driver.Event{Kind: driver.EventBlur, ID: t.focus.id})
 	}

@@ -39,6 +39,7 @@ func (w *window) focusView(v *view) {
 	w.setFocus(nil)
 	w.restore = nil
 	w.controlFocus = v
+	w.keyMatcher.Reset()
 	w.report(v, driver.Event{Kind: driver.EventFocus, ID: v.id})
 	w.uiaFocusChanged(v)
 	w.revealView(v)
@@ -47,6 +48,7 @@ func (w *window) focusView(v *view) {
 func (w *window) blurControl() {
 	if v := w.controlFocus; v != nil {
 		w.controlFocus = nil
+		w.keyMatcher.Reset()
 		if !v.deleted {
 			w.report(v, driver.Event{Kind: driver.EventBlur, ID: v.id})
 		}

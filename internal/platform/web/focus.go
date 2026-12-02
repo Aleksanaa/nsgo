@@ -26,12 +26,14 @@ type covered struct {
 
 func (s *surface) listenFocus(ls *listeners) {
 	ls.on(s.host, "focusin", func(e js.Value) {
+		s.keyMatcher.Reset()
 		if v := s.viewOf(e.Get("target")); v != nil && v.kind != driver.KindInput {
 			v.focused = true
 			s.send(v, driver.Event{Kind: driver.EventFocus})
 		}
 	})
 	ls.on(s.host, "focusout", func(e js.Value) {
+		s.keyMatcher.Reset()
 		if v := s.viewOf(e.Get("target")); v != nil && v.focused {
 			v.focused = false
 			s.send(v, driver.Event{Kind: driver.EventBlur})

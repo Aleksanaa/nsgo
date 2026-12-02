@@ -1709,3 +1709,194 @@ func TestBlurWindowReleasesKeysHeldByCode(t *testing.T) {
 		t.Fatalf("ups %+v, want %+v", ups, want)
 	}
 }
+
+func TestMultiStrokeShortcutsEndToEnd(t *testing.T) {
+	var log []string
+	var removeComment func()
+	var panelShown *core.Signal[bool]
+	var panelMounted *core.Signal[bool]
+	var modalOpen *core.Signal[bool]
+	var singleOverride *core.Signal[bool]
+	var text *core.Signal[string]
+
+	app := Start(t, func(cx *core.Scope) core.Node {
+		panelShown = core.NewSignal(cx, true)
+		panelMounted = core.NewSignal(cx, true)
+		modalOpen = core.NewSignal(cx, false)
+		singleOverride = core.NewSignal(cx, false)
+		text = core.NewSignal(cx, "")
+
+		// Older single-stroke ctrl+k shadowed by newer multi-stroke shortcuts.
+		cx.OnKey("ctrl+k", func() { log = append(log, "single-k") })
+		removeComment = cx.OnKeySequence([]string{"ctrl+k", "ctrl+c"}, func() { log = append(log, "comment") })
+		cx.OnKey("ctrl+k ctrl+u", func() { log = append(log, "uncomment") })
+		cx.OnKey("ctrl+k ctrl+x ctrl+s", func() { log = append(log, "three-stroke") })
+
+		return core.View{Children: []core.Node{
+			core.Input{
+				TestID: "editor", Value: text.Get, OnChange: text.Set,
+				Style: core.Style{Width: core.Pt(160), Height: core.Pt(30)},
+			},
+			core.View{
+				TestID: "btn", OnPress: func(core.PressEvent) { log = append(log, "btn") },
+				Style: core.Style{Width: core.Pt(80), Height: core.Pt(30)},
+			},
+			core.View{
+				StyleFunc: func() core.Style {
+					if !panelShown.Get() {
+						return core.Style{Display: core.DisplayNone}
+					}
+					return core.Style{}
+				},
+				Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
+					cx.OnKey("g d", func() { log = append(log, "goto-def") })
+					return core.Text{Content: "panel"}
+				})},
+			},
+			core.Show{When: panelMounted.Get, Then: func(cx *core.Scope) core.Node {
+				cx.OnKey("alt+a alt+b", func() { log = append(log, "ephemeral") })
+				return core.Text{Content: "ephemeral"}
+			}},
+			core.Show{When: singleOverride.Get, Then: func(cx *core.Scope) core.Node {
+				cx.OnKey("ctrl+k", func() { log = append(log, "override-k") })
+				return core.Text{Content: "override"}
+			}},
+			core.Show{When: modalOpen.Get, Then: func(cx *core.Scope) core.Node {
+				return core.Modal{
+					OnRequestClose: func(string) { modalOpen.Set(false) },
+					Children:       []core.Node{core.Text{Content: "modal"}},
+				}
+			}},
+		}}
+	}, Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+
+	// 1. Two-stroke sequence fires once even while text input has focus.
+	app.Focus("id:editor")
+	app.Key("ctrl+k")
+	app.Key("ctrl+c")
+	if !slices.Equal(log, []string{"comment"}) {
+		t.Fatalf("after ctrl+k ctrl+c: log = %v, want [comment]", log)
+	}
+	if text.Get() != "" {
+		t.Fatalf("editor received text during chord: %q", text.Get())
+	}
+
+	// 2. Holding modifiers individually with KeyDown/KeyUp works across strokes.
+	app.KeyDown("ctrl")
+	app.Key("k")
+	app.KeyUp("ctrl")
+	app.KeyDown("ctrl")
+	app.Key("u")
+	app.KeyUp("ctrl")
+	if !slices.Equal(log, []string{"comment", "uncomment"}) {
+		t.Fatalf("after KeyDown/KeyUp chord: log = %v", log)
+	}
+
+	// 3. Three-stroke sequence fires once.
+	app.Key("ctrl+k")
+	app.Key("ctrl+x")
+	app.Key("ctrl+s")
+	if !slices.Equal(log, []string{"comment", "uncomment", "three-stroke"}) {
+		t.Fatalf("after 3-stroke: log = %v", log)
+	}
+
+	// 4. Timeout expires pending prefix; subsequent key is handled normally (typed into editor).
+	log = nil
+	app.Key("ctrl+k")
+	app.Advance(core.KeySequenceTimeout)
+	app.Key("u")
+	if len(log) != 0 {
+		t.Fatalf("timed-out sequence fired: %v", log)
+	}
+	if text.Get() != "u" {
+		t.Fatalf("after timeout, editor text = %q, want %q", text.Get(), "u")
+	}
+
+	// 5. Cancellation by Escape or unmatched key consumes it and does not dispatch or type.
+	app.Key("ctrl+k")
+	app.Key("escape")
+	app.Key("ctrl+u")
+	if len(log) != 0 {
+		t.Fatalf("cancelled sequence fired after Escape: %v", log)
+	}
+	app.Key("ctrl+k")
+	app.Key("z")
+	if len(log) != 0 || text.Get() != "u" {
+		t.Fatalf("unmatched key leaked: log=%v text=%q", log, text.Get())
+	}
+
+	// 6. Newer single-stroke overrides older multi-stroke immediately; disposing restores multi-stroke.
+	singleOverride.Set(true)
+	app.Settle()
+	app.Key("ctrl+k")
+	if !slices.Equal(log, []string{"override-k"}) {
+		t.Fatalf("newer single-stroke override = %v, want [override-k]", log)
+	}
+	singleOverride.Set(false)
+	app.Settle()
+	log = nil
+	app.Key("ctrl+k")
+	app.Key("ctrl+u")
+	if !slices.Equal(log, []string{"uncomment"}) {
+		t.Fatalf("restored multi-stroke = %v, want [uncomment]", log)
+	}
+
+	// 7. Explicit removal removes ctrl+k ctrl+c.
+	log = nil
+	removeComment()
+	app.Settle()
+	app.Key("ctrl+k")
+	app.Key("ctrl+c")
+	if len(log) != 0 {
+		t.Fatalf("removed binding fired: %v", log)
+	}
+
+	// 8. BlurWindow clears pending prefix.
+	app.Key("ctrl+k")
+	app.BlurWindow()
+	app.Key("ctrl+u")
+	if len(log) != 0 {
+		t.Fatalf("sequence survived BlurWindow: %v", log)
+	}
+
+	// 9. Pointer press clears pending prefix.
+	app.Key("ctrl+k")
+	app.Press("id:btn")
+	app.Key("ctrl+u")
+	if !slices.Equal(log, []string{"btn"}) {
+		t.Fatalf("sequence survived Press: %v", log)
+	}
+
+	// 10. Hiding owner view clears pending state (even if shown again before timeout).
+	log = nil
+	app.Focus("id:btn")
+	app.Key("g")
+	panelShown.Set(false)
+	app.Settle()
+	panelShown.Set(true)
+	app.Settle()
+	app.Key("d")
+	if len(log) != 0 {
+		t.Fatalf("sequence survived owner hide/show: %v", log)
+	}
+
+	// 11. Disposing owner clears pending state.
+	app.Key("alt+a")
+	panelMounted.Set(false)
+	app.Settle()
+	app.Key("alt+b")
+	if len(log) != 0 {
+		t.Fatalf("sequence survived owner dispose: %v", log)
+	}
+
+	// 12. Opening a modal clears pending state of covered page bindings.
+	app.Key("ctrl+k")
+	modalOpen.Set(true)
+	app.Settle()
+	modalOpen.Set(false)
+	app.Settle()
+	app.Key("ctrl+u")
+	if len(log) != 0 {
+		t.Fatalf("sequence survived modal open/close: %v", log)
+	}
+}

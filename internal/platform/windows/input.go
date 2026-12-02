@@ -1040,6 +1040,7 @@ func (w *window) setFocus(in *textInput) {
 		old.relayout()
 		old.compose()
 		w.focus = nil
+		w.keyMatcher.Reset()
 		if w.selecting == old {
 			w.selecting = nil
 		}
@@ -1047,6 +1048,7 @@ func (w *window) setFocus(in *textInput) {
 	}
 	if in != nil {
 		w.focus = in
+		w.keyMatcher.Reset()
 		in.focused = true
 		in.active = !w.inactive
 		if re := in.ensureRichEdit(); re != nil {

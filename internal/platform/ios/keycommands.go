@@ -150,6 +150,7 @@ func (s *surface) keyCommandID(command objc.ID) uint32 {
 func invokeKeyCommand(self objc.ID, _ objc.SEL, command objc.ID) {
 	s := pressSurface(self)
 	if id := s.keyCommandID(command); id != 0 {
+		s.keyMatcher.Reset()
 		s.engine.InputModality(driver.ModalityKeyboard)
 		s.engine.Dispatch(driver.Event{Kind: driver.EventKey, Count: id})
 	}

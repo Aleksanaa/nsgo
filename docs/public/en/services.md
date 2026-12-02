@@ -488,8 +488,11 @@ An editing role in the application menu takes the focused editor before its `OnS
 
 On iOS, give `cx.OnKeyWith` a `core.KeyOptions.Title` function to offer the shortcut in the system's keyboard menu while the binding can fire. `Group` names its menu on iPadOS 26 and later. The functions can read the app's catalog so the shortcut titles follow the language. Use `app.KeyCommands()` in tests to inspect the current list.
 
+`cx.OnKey` and `cx.OnKeyWith` also accept ordered multi-stroke shortcuts separated by spaces, such as `"ctrl+k ctrl+c"` or `"g g"`. For dynamic keymaps built from slices of strokes, `cx.OnKeySequence` and `cx.OnKeySequenceWith` take `[]string` and return an idempotent function that removes the binding before the owner disposes. `KeyWhen` and `YieldsToMenu` apply to the first stroke, and `cx.KeyLabel` formats each stroke separated by a space (`⌃K ⌃C`, `Ctrl+K Ctrl+C`). At each stroke the newest active binding wins: a complete binding runs once and clears any pending sequence, while a longer sequence consumes the stroke and waits up to `core.KeySequenceTimeout` (1.5 s) for the next stroke. Pressing Escape (unless expected by a pending sequence) or an unmatched key cancels and consumes the stroke without dispatching; pointer presses, focus changes, window focus loss, and hiding, covering with a modal, removing or disposing the owner clear pending state.
+
 ```go
 cx.OnKey("mod+k", func() { palette.Set(true) })
+stop := cx.OnKeySequence([]string{"ctrl+k", "ctrl+c"}, commentLine)
 cx.SetLocale("de")
 cx.OnQuit(func(ctx context.Context) { saveDraft(ctx) })
 ```

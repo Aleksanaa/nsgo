@@ -622,6 +622,33 @@ mount(App);`)
 	}
 }
 
+func TestMultiStrokeKeymap(t *testing.T) {
+	app := run(t, `import { mount, signal, keymap, Text } from "nsgo";
+function App() {
+	const out = signal(""), label = keymap.label("ctrl+k ctrl+c");
+	const stop = keymap.bind("ctrl+k ctrl+c", (e) => { out.set(out() + e.keystroke + ";"); stop(); });
+	keymap.bind("ctrl+k ctrl+u", (e) => out.set(out() + e.keystroke + ";"));
+	return <>
+		<Text testID="out">{out}</Text>
+		<Text testID="label">{label}</Text>
+	</>;
+}
+mount(App);`)
+	app.Key("ctrl+k")
+	app.Key("ctrl+c")
+	// stop() removed ctrl+k ctrl+c, so pressing it again does nothing while ctrl+k ctrl+u still works.
+	app.Key("ctrl+k")
+	app.Key("ctrl+c")
+	app.Key("ctrl+k")
+	app.Key("ctrl+u")
+	if got := app.Find("id:out").Text; got != "ctrl+k ctrl+c;ctrl+k ctrl+u;" {
+		t.Errorf("out = %q, want %q", got, "ctrl+k ctrl+c;ctrl+k ctrl+u;")
+	}
+	if got := app.Find("id:label").Text; got == "" || !strings.Contains(got, " ") {
+		t.Errorf("label = %q, want space-separated multi-stroke label", got)
+	}
+}
+
 func TestScheduledNotifications(t *testing.T) {
 	app := run(t, `import { mount, signal, Notifications, Text } from "nsgo";
 function App() {

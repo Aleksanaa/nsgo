@@ -3,7 +3,12 @@ package driver
 import (
 	"slices"
 	"strings"
+	"time"
 )
+
+// KeySequenceTimeout is how long a pending multi-stroke keyboard shortcut
+// prefix waits for the next stroke before expiring.
+const KeySequenceTimeout = 1500 * time.Millisecond
 
 // HotKeyState is the platform's answer to a global shortcut registration.
 type HotKeyState uint8
@@ -56,12 +61,14 @@ type KeyBinding struct {
 	Priority bool
 }
 
-// KeyCommands returns the titled bindings that currently win their key's
-// physical press. names gives the platform's spellings for the same press.
+// KeyCommands returns the titled single-stroke bindings that currently win
+// their key's physical press. names gives the platform's spellings for the
+// same press. Multi-stroke shortcuts are omitted because UIKeyCommand only
+// represents single-stroke combinations.
 func KeyCommands(keymap []KeyBinding, focus KeyUse, names func(string) []string) []KeyBinding {
 	var commands []KeyBinding
 	for _, b := range keymap {
-		if b.Title != "" {
+		if b.Title != "" && !IsMultiStrokeKey(b.Key) {
 			if id, _ := FindKey(keymap, names(b.Key), focus, false); id == b.ID {
 				commands = append(commands, b)
 			}
@@ -114,16 +121,30 @@ func FocusKeyUse(kind ViewKind, role Role, pressable bool) KeyUse {
 	return use
 }
 
-// NormalizeKey returns key lowercased with its modifiers in the order mod, ctrl, alt, shift, meta; "cmd" and "command" are meta, "option" is alt, "control" is ctrl and the key "return" is "enter".
+// NormalizeKey returns a single key stroke lowercased with its modifiers in
+// the order mod, ctrl, alt, shift, meta; "cmd" and "command" are meta,
+// "option" is alt, "control" is ctrl and the key "return" is "enter".
 func NormalizeKey(key string) string {
-	parts := strings.Split(strings.ToLower(strings.ReplaceAll(key, " ", "")), "+")
-	name := parts[len(parts)-1]
+	s := strings.ToLower(strings.ReplaceAll(key, " ", ""))
+	if s == "+" {
+		return "+"
+	}
+	var parts []string
+	var name string
+	if strings.HasSuffix(s, "++") {
+		parts = strings.Split(s[:len(s)-2], "+")
+		name = "+"
+	} else {
+		split := strings.Split(s, "+")
+		parts = split[:len(split)-1]
+		name = split[len(split)-1]
+	}
 	if name == "return" {
 		name = "enter"
 	}
 	alias := map[string]string{"cmd": "meta", "command": "meta", "option": "alt", "control": "ctrl"}
 	var given []string
-	for _, m := range parts[:len(parts)-1] {
+	for _, m := range parts {
 		if a, ok := alias[m]; ok {
 			m = a
 		}
@@ -138,22 +159,298 @@ func NormalizeKey(key string) string {
 	return strings.Join(append(mods, name), "+")
 }
 
+// isModifierToken reports whether tok is a modifier name or alias.
+func isModifierToken(tok string) bool {
+	switch tok {
+	case "mod", "ctrl", "control", "alt", "option", "shift", "meta", "cmd", "command":
+		return true
+	}
+	return false
+}
+
+// endsWithModifier reports whether token s (already lowercased) ends with a
+// modifier name after any "+" prefix, as in "ctrl" or "ctrl+shift".
+func endsWithModifier(s string) bool {
+	if i := strings.LastIndexByte(s, '+'); i >= 0 {
+		s = s[i+1:]
+	}
+	return isModifierToken(s)
+}
+
+// NormalizeKeySequence splits a shortcut string into one or more normalized
+// strokes separated by whitespace (such as "ctrl+k ctrl+c" or "g g"). Spaces
+// around "+" joining a modifier to its key (such as "ctrl + k") are still read
+// as one stroke. An empty or malformed stroke (such as a dangling "ctrl+")
+// returns nil.
+func NormalizeKeySequence(key string) []string {
+	fields := strings.Fields(strings.ToLower(key))
+	if len(fields) == 0 {
+		return nil
+	}
+	var raw []string
+	for i := 0; i < len(fields); i++ {
+		tok := fields[i]
+		for i+1 < len(fields) {
+			next := fields[i+1]
+			if strings.HasSuffix(tok, "+") && tok != "+" && !strings.HasSuffix(tok, "++") {
+				tok += next
+				i++
+				continue
+			}
+			if strings.HasPrefix(next, "+") && endsWithModifier(tok) {
+				tok += next
+				i++
+				continue
+			}
+			break
+		}
+		raw = append(raw, tok)
+	}
+	out := make([]string, 0, len(raw))
+	for _, tok := range raw {
+		norm := NormalizeKey(tok)
+		if !validStroke(norm) {
+			return nil
+		}
+		out = append(out, norm)
+	}
+	return out
+}
+
+// NormalizeKeyStrokes normalizes an ordered slice of stroke strings into one
+// flat slice of normalized strokes. Each element must produce at least one
+// valid stroke; an empty slice or any empty/malformed element returns nil.
+func NormalizeKeyStrokes(keys []string) []string {
+	if len(keys) == 0 {
+		return nil
+	}
+	var out []string
+	for _, k := range keys {
+		strokes := NormalizeKeySequence(k)
+		if len(strokes) == 0 {
+			return nil
+		}
+		out = append(out, strokes...)
+	}
+	return out
+}
+
+func validStroke(norm string) bool {
+	if norm == "" {
+		return false
+	}
+	if norm == "+" || strings.HasSuffix(norm, "++") {
+		return true
+	}
+	return !strings.HasSuffix(norm, "+")
+}
+
+// IsMultiStrokeKey reports whether a normalized KeyBinding.Key holds more than
+// one stroke.
+func IsMultiStrokeKey(key string) bool {
+	return strings.Contains(key, " ")
+}
+
+// KeyFirstStroke returns the first stroke of a normalized KeyBinding.Key.
+func KeyFirstStroke(key string) string {
+	if first, _, ok := strings.Cut(key, " "); ok {
+		return first
+	}
+	return key
+}
+
 // FiresOver reports whether the binding takes a press while the view with the keyboard focus uses the keys focus says: not from a text input or web view unless InText, nor from a control whose keys it Yields.
 func (b KeyBinding) FiresOver(focus KeyUse) bool {
 	return (focus&KeyUseText == 0 || b.InText) && focus&b.Yields == 0
 }
 
-// FindKey says what a key press does with keymap: names are the press's normalized names (with "mod" and with the literal modifier), focus the keys the view with the keyboard focus uses itself (FocusKeyUse, KeyUseText alone for a backend that knows only whether a text input or web view has it), and repeat whether it is a held key's auto-repeat. A binding takes no press from a focused text input or web view unless InText, nor from a focused control whose keys it Yields. It returns the ID of the binding that fires, or 0, and whether the press is consumed: a binding fires, or a held key's repeat is taken by a binding that fires once.
+// FindKey says what a single key press does with keymap: names are the press's normalized names (with "mod" and with the literal modifier), focus the keys the view with the keyboard focus uses itself (FocusKeyUse, KeyUseText alone for a backend that knows only whether a text input or web view has it), and repeat whether it is a held key's auto-repeat. A binding takes no press from a focused text input or web view unless InText, nor from a focused control whose keys it Yields. It returns the ID of the binding that fires, or 0, and whether the press is consumed: a binding fires, a multi-stroke prefix shadows older bindings, or a held key's repeat is taken by a binding that fires once.
 func FindKey(keymap []KeyBinding, names []string, focus KeyUse, repeat bool) (id uint32, consumed bool) {
 	for i := len(keymap) - 1; i >= 0; i-- {
 		b := keymap[i]
-		if !slices.Contains(names, b.Key) || !b.FiresOver(focus) {
+		first := KeyFirstStroke(b.Key)
+		if !slices.Contains(names, first) || !b.FiresOver(focus) {
 			continue
+		}
+		if IsMultiStrokeKey(b.Key) {
+			return 0, true
 		}
 		if repeat && !b.Repeat {
 			return 0, true
 		}
 		return b.ID, true
+	}
+	return 0, false
+}
+
+// KeyMatcher matches key presses against a surface's current keymap, tracking
+// pending prefixes of multi-stroke shortcuts (bindings whose Key holds
+// space-separated normalized strokes such as "ctrl+k ctrl+c").
+// The zero value is ready to use.
+type KeyMatcher struct {
+	keys    []KeyBinding
+	strokes [][]string
+	pending []uint32
+	depth   int
+	at      time.Time
+}
+
+// SetKeymap replaces the active keymap. Any pending multi-stroke candidates
+// whose bindings are no longer present in keys are dropped; if none remain,
+// the pending prefix state is cleared immediately.
+func (m *KeyMatcher) SetKeymap(keys []KeyBinding) {
+	m.keys = slices.Clone(keys)
+	if cap(m.strokes) < len(keys) {
+		m.strokes = make([][]string, len(keys))
+	} else {
+		m.strokes = m.strokes[:len(keys)]
+	}
+	for i, b := range keys {
+		if IsMultiStrokeKey(b.Key) {
+			m.strokes[i] = strings.Split(b.Key, " ")
+		} else if b.Key != "" {
+			m.strokes[i] = []string{b.Key}
+		} else {
+			m.strokes[i] = nil
+		}
+	}
+	if m.depth == 0 {
+		return
+	}
+	kept := m.pending[:0]
+	for _, id := range m.pending {
+		i := slices.IndexFunc(m.keys, func(b KeyBinding) bool { return b.ID == id })
+		if i >= 0 && len(m.strokes[i]) > m.depth {
+			kept = append(kept, id)
+		}
+	}
+	m.pending = kept
+	if len(m.pending) == 0 {
+		m.Reset()
+	}
+}
+
+// Reset clears any pending multi-stroke prefix state.
+func (m *KeyMatcher) Reset() {
+	m.pending = m.pending[:0]
+	m.depth = 0
+	m.at = time.Time{}
+}
+
+// Pending reports whether a multi-stroke prefix is currently active at now.
+func (m *KeyMatcher) Pending(now time.Time) bool {
+	if m.depth == 0 {
+		return false
+	}
+	if !now.IsZero() && !m.at.IsZero() && now.Sub(m.at) >= KeySequenceTimeout {
+		return false
+	}
+	return true
+}
+
+func isBareModifier(names []string) bool {
+	for _, n := range names {
+		switch n {
+		case "shift", "ctrl", "alt", "meta", "mod":
+		default:
+			return false
+		}
+	}
+	return len(names) > 0
+}
+
+// Match matches a key press against the current keymap, advancing, completing,
+// expiring or cancelling any pending multi-stroke prefix.
+//
+// Resolution rules:
+//   - Bare modifier presses do not advance, cancel or consume a pending prefix.
+//   - If a pending prefix has reached KeySequenceTimeout since its last
+//     matched stroke, it expires and the press is matched fresh.
+//   - Auto-repeats while a prefix is pending are consumed without advancing or
+//     cancelling the sequence.
+//   - At every stroke (first or subsequent), the newest active eligible
+//     binding matching the strokes entered so far decides: a complete binding
+//     fires its ID and clears pending state; a longer binding consumes the
+//     stroke and advances pending state with all matching longer candidates.
+//   - While a prefix is pending and at least one candidate still fires over
+//     focus, any non-matching stroke (including Escape when no candidate
+//     expects Escape) cancels the pending sequence and is consumed without
+//     dispatching any binding. If no candidate can fire over the current focus
+//     anymore, the stale prefix is cleared and the press is matched fresh.
+func (m *KeyMatcher) Match(names []string, focus KeyUse, repeat bool, now time.Time) (id uint32, consumed bool) {
+	if len(m.keys) == 0 || len(names) == 0 || isBareModifier(names) {
+		return 0, false
+	}
+	if m.depth > 0 && !now.IsZero() && !m.at.IsZero() && now.Sub(m.at) >= KeySequenceTimeout {
+		m.Reset()
+	}
+	if m.depth > 0 {
+		if repeat {
+			return 0, true
+		}
+		anyEligible := false
+		for i := len(m.keys) - 1; i >= 0; i-- {
+			b := m.keys[i]
+			if !slices.Contains(m.pending, b.ID) || !b.FiresOver(focus) {
+				continue
+			}
+			anyEligible = true
+			s := m.strokes[i]
+			if len(s) <= m.depth || !slices.Contains(names, s[m.depth]) {
+				continue
+			}
+			if len(s) == m.depth+1 {
+				m.Reset()
+				return b.ID, true
+			}
+			// Advance to the next prefix depth with all still-matching longer candidates.
+			next := make([]uint32, 0, len(m.pending))
+			for j, cand := range m.keys {
+				if !slices.Contains(m.pending, cand.ID) || !cand.FiresOver(focus) {
+					continue
+				}
+				cs := m.strokes[j]
+				if len(cs) > m.depth+1 && slices.Contains(names, cs[m.depth]) {
+					next = append(next, cand.ID)
+				}
+			}
+			m.pending = next
+			m.depth++
+			m.at = now
+			return 0, true
+		}
+		m.Reset()
+		if anyEligible {
+			return 0, true
+		}
+		// Focus moved somewhere none of the pending candidates can fire over;
+		// clear the stale prefix and let this press match fresh.
+	}
+	for i := len(m.keys) - 1; i >= 0; i-- {
+		b := m.keys[i]
+		s := m.strokes[i]
+		if len(s) == 0 || !slices.Contains(names, s[0]) || !b.FiresOver(focus) {
+			continue
+		}
+		if len(s) == 1 {
+			if repeat && !b.Repeat {
+				return 0, true
+			}
+			return b.ID, true
+		}
+		if repeat {
+			return 0, true
+		}
+		m.pending = m.pending[:0]
+		for j, cand := range m.keys {
+			cs := m.strokes[j]
+			if len(cs) > 1 && slices.Contains(names, cs[0]) && cand.FiresOver(focus) {
+				m.pending = append(m.pending, cand.ID)
+			}
+		}
+		m.depth = 1
+		m.at = now
+		return 0, true
 	}
 	return 0, false
 }

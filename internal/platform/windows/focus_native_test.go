@@ -64,15 +64,15 @@ func TestRefFocusUsesNativeKeyboardStops(t *testing.T) {
 		}
 		// The keymap has Return before the focused button: a binding that yields it to the button leaves it, one that does not takes it.
 		keys := w.keys
-		w.keys = []driver.KeyBinding{{Key: "enter", Yields: driver.KeyUsePress}}
+		w.setKeymap([]driver.KeyBinding{{Key: "enter", Yields: driver.KeyUsePress}}, w.heldKeys, w.heldMouse)
 		if w.shortcut(vkReturn, 1) {
 			t.Error("a binding that yields Return to a focused button took it")
 		}
-		w.keys = []driver.KeyBinding{{Key: "enter"}}
+		w.setKeymap([]driver.KeyBinding{{Key: "enter"}}, w.heldKeys, w.heldMouse)
 		if !w.shortcut(vkReturn, 1) {
 			t.Error("a binding that does not yield Return left it to the focused button")
 		}
-		w.keys = keys
+		w.setKeymap(keys, w.heldKeys, w.heldMouse)
 		for _, key := range []uintptr{vkSpace, vkReturn} {
 			postMessageW.Call(hwnd, wmKeyDown, key, 1)
 			postMessageW.Call(hwnd, wmKeyDown, key, 1<<30|1)

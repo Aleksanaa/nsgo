@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall/js"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -36,6 +37,7 @@ var apple = func() bool {
 func (s *surface) setKeymap(keys []driver.KeyBinding, held, heldMouse bool) {
 	started := held && !s.heldKeys
 	s.keys, s.heldKeys, s.heldMouse = keys, held, heldMouse
+	s.keyMatcher.SetKeymap(keys)
 	if started {
 		s.readKeyboardLayout()
 	}
@@ -226,6 +228,9 @@ func (s *surface) focusKeyUp(e js.Value) {
 
 // releaseKeys reports the keys focusKeyDown recorded coming up, with mods held, and forgets them, as when the page loses the focus and hears no more ups. With modifiers false it leaves the modifier keys recorded, whose own ups the page still hears.
 func (s *surface) releaseKeys(mods driver.Modifiers, modifiers bool) {
+	if modifiers {
+		s.keyMatcher.Reset()
+	}
 	for _, code := range slices.Sorted(maps.Keys(s.keysHeld)) {
 		held := s.keysHeld[code]
 		if !modifiers && modifierName(held.name) {
@@ -249,7 +254,11 @@ func modifierName(name string) bool {
 // with "mod" or with the literal modifier, and reports it, as
 // driver.FindKey decides for the focused element and a held key.
 func (s *surface) shortcut(e js.Value) {
-	if len(s.keys) == 0 || len(s.alerts) > 0 || e.Get("isComposing").Bool() {
+	if e.Get("isComposing").Bool() {
+		s.keyMatcher.Reset()
+		return
+	}
+	if len(s.keys) == 0 || len(s.alerts) > 0 {
 		return
 	}
 	name := keyName(e)
@@ -276,7 +285,7 @@ func (s *surface) shortcut(e js.Value) {
 	case !apple && ctrl:
 		names = append([]string{join(true, false, alt, shift, meta)}, names...)
 	}
-	id, consumed := driver.FindKey(s.keys, names, s.focusKeyUse(), e.Get("repeat").Bool())
+	id, consumed := s.keyMatcher.Match(names, s.focusKeyUse(), e.Get("repeat").Bool(), time.Now())
 	if !consumed {
 		return
 	}

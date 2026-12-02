@@ -580,6 +580,7 @@ type App struct {
 	verticalBarEdge *driver.VerticalBarEdge
 	// keyBindings is the keymap as the platform matches it, which Key reads.
 	keyBindings []driver.KeyBinding
+	keyMatcher  driver.KeyMatcher
 	// heldKeys is whether the keymap asked for every key going down and up (driver.MountItem.HeldKeys).
 	heldKeys bool
 	// held are the keys KeyDown holds, by the name the platforms report (KeyEvent.Key).

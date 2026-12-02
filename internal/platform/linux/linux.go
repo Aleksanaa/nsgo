@@ -250,6 +250,7 @@ type window struct {
 	natives        map[uintptr]*view // by the objects of hosted widgets
 	appID          string
 	keys           []driver.KeyBinding
+	keyMatcher     driver.KeyMatcher
 	dockMenu       *launcherMenu
 	hotKeys        *globalHotKeys
 	colorPick      *portalColorPick
@@ -2206,4 +2207,7 @@ func (w *window) back() {
 }
 
 // setKeymap replaces the app's keyboard shortcuts.
-func (w *window) setKeymap(keys []driver.KeyBinding) { w.keys = keys }
+func (w *window) setKeymap(keys []driver.KeyBinding) {
+	w.keys = keys
+	w.keyMatcher.SetKeymap(keys)
+}
