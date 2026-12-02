@@ -13,6 +13,8 @@ nsgo build -target web
 
 Serve the generated directory over HTTP. Release assets have content hashes in their names, so cache them as immutable; revalidate `index.html`, `nsgo.json` and `manifest.webmanifest`. The web app keeps NSGo's layout, scrolling, focus and pointer behavior.
 
+For a same-origin deployment, modern browsers apply NSGo's styles under `style-src 'self'` or an inherited `default-src 'self'`; no `'unsafe-inline'` is needed for styles. Older browsers without constructable stylesheets need a policy that allows inline styles. Allow WebAssembly with `script-src 'self' 'wasm-unsafe-eval'` and allow the origins and schemes your app uses for other resources.
+
 ## Headings and links
 
 A `core.View` or `core.Text` with `Role: core.RoleHeader` becomes `h1` through `h6`, selected by `AccessibilityLevel`; without a level it is `h2`. Markdown headings from `base/textview` carry their levels. The browser's heading margins and fonts do not change the app's styling.

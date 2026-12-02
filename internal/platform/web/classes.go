@@ -81,25 +81,26 @@ func (c *cssText) add(name, value string) {
 func (s *surface) classSheet() *classSheet {
 	c := &s.classes
 	if c.names == nil {
-		head := s.doc.Get("head")
-		for _, id := range []string{"nsgo-classes", "nsgo-own"} {
-			el := s.doc.Call("createElement", "style")
-			el.Set("id", id)
-			head.Call("appendChild", el)
-			if id == "nsgo-classes" {
-				c.sheet = el.Get("sheet")
-			} else {
-				c.own = el.Get("sheet")
-			}
-		}
+		c.sheet = newStyleSheet(s.doc, "nsgo-classes", "")
+		c.own = newStyleSheet(s.doc, "nsgo-own", "")
 		c.names, c.taken = map[string]*classRule{}, map[string]bool{}
 	}
 	return c
 }
 
+func (c *classSheet) close(doc js.Value) {
+	removeStyleSheet(doc, c.own)
+	removeStyleSheet(doc, c.sheet)
+	*c = classSheet{}
+}
+
 // class returns the class of css, held by one more holder, and whether
 // it inserted its rule: the first time, or after the rule was deleted.
+// It is nil if the browser did not give the surface a sheet.
 func (c *classSheet) class(css string) (*classRule, bool) {
+	if !c.sheet.Truthy() {
+		return nil, false
+	}
 	if r, ok := c.names[css]; ok {
 		if r.holders == 0 {
 			c.unused--
@@ -190,7 +191,7 @@ func (s *surface) setClass(el js.Value, slot *classSlot, css cssText) {
 	name := ""
 	switch {
 	case slot.css == "":
-	case slot.count >= ownRulesAfter:
+	case slot.count >= ownRulesAfter && c.own.Truthy():
 		slot.own = c.ownRule()
 		slot.own.style.Set("cssText", slot.css)
 		name = slot.own.name
@@ -199,7 +200,9 @@ func (s *surface) setClass(el js.Value, slot *classSlot, css cssText) {
 		if class, defined = c.class(slot.css); defined {
 			slot.count++
 		}
-		name = class.name
+		if class != nil {
+			name = class.name
+		}
 	}
 	c.release(slot.class)
 	slot.class = class

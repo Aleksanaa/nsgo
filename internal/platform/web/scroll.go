@@ -38,7 +38,7 @@ const scrollCSS = `@keyframes nsgo-spin { to { transform: rotate(360deg) } }
 // scrollState is what a scroll view keeps beside its element.
 type scrollState struct {
 	// edges are the bands of its sides' edge effects.
-	edges   [4]js.Value
+	edges   [4]edgeBand
 	config  driver.ScrollConfig
 	spacer  js.Value // sizes what scrolls: the content, zoomed, and insets
 	markers []js.Value
@@ -86,9 +86,7 @@ type scrollState struct {
 func (s *surface) newScroll(v *view) {
 	if !s.scrollCSS {
 		s.scrollCSS = true
-		el := s.doc.Call("createElement", "style")
-		el.Set("textContent", scrollCSS)
-		s.doc.Get("head").Call("appendChild", el)
+		pageStyle(s.doc, "nsgo-scroll", scrollCSS)
 	}
 	v.sc = &scrollState{zoom: 1}
 	v.sc.spacer = s.element("div")

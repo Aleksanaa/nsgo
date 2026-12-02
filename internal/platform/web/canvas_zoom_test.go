@@ -17,16 +17,14 @@ func canvasZoomSurface(t *testing.T) (*surface, *view) {
 	if !doc.Truthy() {
 		t.Skip("run with nsgo test -target web")
 	}
-	style := doc.Call("createElement", "style")
-	style.Set("textContent", baseCSS)
-	doc.Get("head").Call("appendChild", style)
+	style := newStyleSheet(doc, "nsgo-base", baseCSS)
 	host := doc.Call("createElement", "div")
 	doc.Get("body").Call("appendChild", host)
 	s := &surface{doc: doc, host: host, animator: driver.NewAnimator(nil), env: driver.Environment{PixelRatio: 2, ReduceMotion: true}}
 	s.parked = s.element("div")
 	host.Call("appendChild", s.parked)
 	t.Cleanup(func() {
-		defer style.Call("remove")
+		defer removeStyleSheet(doc, style)
 		if t.Failed() {
 			for _, v := range s.views {
 				if v != nil && v.sc != nil {

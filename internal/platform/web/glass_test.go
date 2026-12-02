@@ -17,12 +17,7 @@ func glassTestSurface(t *testing.T, w, h driver.Points, ratio float32) *surface 
 	if !doc.Truthy() {
 		t.Skip("run with nsgo test -target web")
 	}
-	if doc.Call("getElementById", "nsgo-base").IsNull() {
-		base := doc.Call("createElement", "style")
-		base.Set("id", "nsgo-base")
-		base.Set("textContent", baseCSS)
-		doc.Get("head").Call("appendChild", base)
-	}
+	pageStyle(doc, "nsgo-base", baseCSS)
 	host := doc.Call("createElement", "div")
 	setStyle(host, map[string]string{
 		"position": "fixed", "left": "0", "top": "0",

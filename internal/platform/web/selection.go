@@ -56,9 +56,7 @@ func (s *surface) selectionStyle() {
 		return
 	}
 	s.selectionCSS = true
-	el := s.doc.Call("createElement", "style")
-	el.Set("textContent", selectionCSS)
-	s.doc.Get("head").Call("appendChild", el)
+	pageStyle(s.doc, "nsgo-selection", selectionCSS)
 }
 
 // selectKey selects the whole area or text the selection is in on Cmd or

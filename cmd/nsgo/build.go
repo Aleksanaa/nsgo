@@ -1569,9 +1569,11 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 			return err
 		}
 	}
-	if page["Launch"], err = p.webLaunchScreen(write); err != nil {
+	launch, err := p.webLaunchScreen(write)
+	if err != nil {
 		return err
 	}
+	page["Launch"] = launch
 	if !dev {
 		var icons []webIcon
 		for _, size := range []int{192, 512} {
@@ -1611,7 +1613,7 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 	// The page's own files: its style, and the module that runs the app, so
 	// a policy that runs none of its scripts inline still runs it.
 	page["Exec"] = app.Exec
-	if page["Style"], err = write("page.css", pageCSS(p)); err != nil {
+	if page["Style"], err = write("page.css", pageCSS(p, launch.Style)); err != nil {
 		return err
 	}
 	if page["Module"], err = write("mount.js", mountJS(app.Loader, string(data), offline)); err != nil {
@@ -1688,13 +1690,13 @@ func (p *project) webHost() ([]byte, error) {
 // pageCSS is the page's style: the app fills the window, never zooms, and
 // disables page overscroll so pull-to-refresh and rubber-banding do not
 // interrupt drags; views that zoom or bounce handle them themselves.
-func pageCSS(p *project) []byte {
+func pageCSS(p *project, launchStyle string) []byte {
 	css := "* { touch-action: pan-x pan-y; }\nhtml, body { margin: 0; height: 100%; overscroll-behavior: none;"
-	// A launch background is the page's, from index.html's own style.
+	// A custom launch background is also the page's.
 	if color := appearanceColor(p.Appearance); color != "" && (p.LaunchScreen == nil || p.LaunchScreen.Background == "") {
 		css += " background: " + color + ";"
 	}
-	return []byte(css + " }\n")
+	return []byte(launchStyle + css + " }\n")
 }
 
 // mountJS is the module that runs the app, and says so when the app cannot
@@ -1744,8 +1746,6 @@ var indexHTML = template.Must(template.New("index").Parse(`<!doctype html>
 <link rel="manifest" href="{{.Manifest}}">
 {{- end}}
 {{- with .Launch}}
-<style>
-{{.Style}}</style>
 {{- if .Image}}
 <link rel="preload" as="image" href="{{.Image}}"{{if .DarkImage}} media="(prefers-color-scheme: light)"{{end}}>
 {{- end}}

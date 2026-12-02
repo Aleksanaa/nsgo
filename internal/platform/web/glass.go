@@ -713,13 +713,10 @@ func (s *surface) activateGlassStage() bool {
 	if g.gl.failed {
 		return false
 	}
-	if !g.styled && s.doc.Call("getElementById", "nsgo-glass-style").IsNull() {
-		st := s.doc.Call("createElement", "style")
-		st.Set("id", "nsgo-glass-style")
-		st.Set("textContent", glassStageCSS)
-		s.doc.Get("head").Call("appendChild", st)
+	if !g.styled {
+		pageStyle(s.doc, "nsgo-glass-style", glassStageCSS)
+		g.styled = true
 	}
-	g.styled = true
 
 	stage := s.doc.Call("createElement", "canvas")
 	stage.Set("className", "nsgo-glass-stage")

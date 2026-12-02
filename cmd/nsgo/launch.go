@@ -156,7 +156,7 @@ func writeLaunchAsset(dir, key string, entries any, files map[string][]byte) err
 
 // webLaunch is the web page's launch screen: index.html shows it from the first paint until the app draws its first frame, and nsgo.js fills its bar and fades it out.
 type webLaunch struct {
-	// Style is the screen's style sheet, inline in the page so the launch background holds before page.css loads.
+	// Style is the screen's CSS, included in the page's render-blocking stylesheet for the first paint.
 	Style string
 	// Image is the launch image's file, and DarkImage the dark appearance's when the system picks the appearance.
 	Image, DarkImage string

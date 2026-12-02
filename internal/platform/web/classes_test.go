@@ -4,8 +4,10 @@ package web
 
 import (
 	"strconv"
+	"strings"
 	"syscall/js"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -17,11 +19,7 @@ func TestClassSheetDropsClassesNoElementHolds(t *testing.T) {
 		t.Skip("no document here: run with nsgo test -target web")
 	}
 	s := &surface{doc: doc}
-	defer func() {
-		for _, id := range []string{"nsgo-classes", "nsgo-own"} {
-			doc.Call("getElementById", id).Call("remove")
-		}
-	}()
+	defer s.classes.close(doc)
 	rules := func() int { return s.classes.sheet.Get("cssRules").Length() }
 	inSheet := func(name string) bool {
 		list := s.classes.sheet.Get("cssRules")
@@ -60,5 +58,80 @@ func TestClassSheetDropsClassesNoElementHolds(t *testing.T) {
 	}
 	if !inSheet(keep.name) {
 		t.Errorf("a held class was deleted")
+	}
+}
+
+func TestClassStylesWithAndWithoutConstructableSheets(t *testing.T) {
+	doc := js.Global().Get("document")
+	if !doc.Truthy() {
+		t.Skip("run with nsgo test -target web")
+	}
+	for _, tc := range []struct {
+		name          string
+		allowInline   bool
+		constructable bool
+	}{
+		{name: "constructable under CSP", constructable: true},
+		{name: "fallback element", allowInline: true},
+		{name: "fallback blocked by CSP"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			frame := doc.Call("createElement", "iframe")
+			var ls listeners
+			defer ls.release()
+			loaded := make(chan struct{}, 1)
+			ls.on(frame, "load", func(js.Value) { loaded <- struct{}{} })
+			page := `<!doctype html><html><head>`
+			if !tc.allowInline {
+				page += `<meta http-equiv="Content-Security-Policy" content="style-src 'none'">`
+			}
+			frame.Set("srcdoc", page+`</head><body></body></html>`)
+			doc.Get("body").Call("appendChild", frame)
+			defer frame.Call("remove")
+			select {
+			case <-loaded:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the browser did not load the test frame")
+			}
+			win := frame.Get("contentWindow")
+			doc := win.Get("document")
+			if !tc.constructable {
+				win.Set("CSSStyleSheet", js.Undefined())
+			}
+			console := js.Global().Get("console")
+			var warnings []string
+			warn := js.FuncOf(func(_ js.Value, args []js.Value) any {
+				warnings = append(warnings, args[0].String())
+				return nil
+			})
+			original := console.Get("warn")
+			console.Set("warn", warn)
+			defer func() {
+				console.Set("warn", original)
+				warn.Release()
+			}()
+			s := &surface{doc: doc}
+			defer s.classes.close(doc)
+			probe := doc.Call("createElement", "div")
+			doc.Get("body").Call("appendChild", probe)
+			var slot classSlot
+			for i := range ownRulesAfter + 2 {
+				s.setClass(probe, &slot, cssText("width:"+strconv.Itoa(31+i)+"px;"))
+			}
+			width := func() float64 { return probe.Call("getBoundingClientRect").Get("width").Float() }
+			if !tc.constructable && !tc.allowInline {
+				if width() == 32+ownRulesAfter || !strings.Contains(strings.Join(warnings, "\n"), "nsgo-classes is unavailable (no CSSOM access)") {
+					t.Fatalf("blocked fallback: width=%g, warnings=%v", width(), warnings)
+				}
+				return
+			}
+			if width() != 32+ownRulesAfter || len(warnings) != 0 {
+				t.Fatalf("updated style: width=%g, warnings=%v", width(), warnings)
+			}
+			s.classes.close(doc)
+			if width() == 32+ownRulesAfter {
+				t.Fatal("the closed surface's style still applies")
+			}
+		})
 	}
 }

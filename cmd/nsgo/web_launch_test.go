@@ -39,21 +39,23 @@ func writeLaunchPNG(t *testing.T, path string, w, h int) {
 	}
 }
 
-// The web page opens on the launch screen nsgo.yaml gives iOS and Android: its colors and image are in index.html itself, so they hold from the first paint, and an appearance nsgo.yaml pins picks its colors whatever the system's.
+// The launch screen's markup and render-blocking CSS honor nsgo.yaml, including an appearance pinned against the system's.
 func TestWebLaunchPage(t *testing.T) {
 	for _, tc := range []struct {
 		name, yaml string
-		want       []string
+		html, css  []string
 		not        []string
 	}{
 		{
 			name: "system",
 			yaml: "launch_screen:\n  background: \"#0b1020\"\n  image: assets/Launch.png\n  progress: \"#f2c14e\"\n  dark:\n    background: \"#05070d\"\n    image: assets/LaunchDark.png\n",
-			want: []string{
+			css: []string{
 				":root { --nsgo-launch-background: #0b1020; --nsgo-launch-ink: #ffffff; --nsgo-launch-progress: #f2c14e; }",
 				"@media (prefers-color-scheme: dark) { :root { --nsgo-launch-background: #05070d; --nsgo-launch-ink: #ffffff; --nsgo-launch-progress: #f2c14e; } }",
 				"html { background: var(--nsgo-launch-background); }",
 				".nsgo-launch { color-scheme: light dark; }",
+			},
+			html: []string{
 				`<link rel="preload" as="image" href="launch.png" media="(prefers-color-scheme: light)">`,
 				`<link rel="preload" as="image" href="launch-dark.png" media="(prefers-color-scheme: dark)">`,
 				`<source srcset="launch-dark.png" media="(prefers-color-scheme: dark)"><img class="nsgo-launch-image" src="launch.png" alt="">`,
@@ -64,8 +66,10 @@ func TestWebLaunchPage(t *testing.T) {
 		{
 			name: "pinned dark",
 			yaml: "appearance: dark\nlaunch_screen:\n  background: \"#F5F1EA\"\n  image: assets/Launch.png\n  dark:\n    background: \"#201C26\"\n",
-			want: []string{
+			css: []string{
 				":root { --nsgo-launch-background: #201C26; --nsgo-launch-ink: #ffffff; }",
+			},
+			html: []string{
 				`<img class="nsgo-launch-image" src="launch.png" alt="">`,
 			},
 			not: []string{"prefers-color-scheme", "color-scheme: light dark", "#F5F1EA", "launch-dark.png"},
@@ -73,9 +77,11 @@ func TestWebLaunchPage(t *testing.T) {
 		{
 			name: "light background",
 			yaml: "launch_screen:\n  background: \"#F5F1EA\"\n",
-			want: []string{
+			css: []string{
 				":root { --nsgo-launch-background: #F5F1EA; --nsgo-launch-ink: #000000; }",
 				".nsgo-launch { color-scheme: light dark; }",
+			},
+			html: []string{
 				`<img class="nsgo-launch-icon" src="icon.png" alt="">`,
 				`<div class="nsgo-launch-name">Tom &amp; Jerry</div>`,
 			},
@@ -83,17 +89,15 @@ func TestWebLaunchPage(t *testing.T) {
 		},
 		{
 			name: "none",
-			want: []string{
-				".nsgo-launch { color-scheme: light dark; }",
-				`<div class="nsgo-launch-name">Tom &amp; Jerry</div>`,
-				".nsgo-launch {",
-			},
-			not: []string{":root {", "html { background", "--nsgo-launch-background:"},
+			html: []string{`<div class="nsgo-launch-name">Tom &amp; Jerry</div>`},
+			css:  []string{".nsgo-launch { color-scheme: light dark; }", ".nsgo-launch {"},
+			not:  []string{":root {", "html { background", "--nsgo-launch-background:"},
 		},
 		{
 			name: "pinned light without launch screen",
 			yaml: "appearance: light\n",
-			want: []string{`<div class="nsgo-launch-name">Tom &amp; Jerry</div>`, ".nsgo-launch {"},
+			html: []string{`<div class="nsgo-launch-name">Tom &amp; Jerry</div>`},
+			css:  []string{".nsgo-launch {"},
 			not:  []string{":root {", "color-scheme: light dark", "html { background"},
 		},
 	} {
@@ -120,22 +124,27 @@ func TestWebLaunchPage(t *testing.T) {
 			if err := indexHTML.Execute(&page, map[string]any{"Name": p.Name, "Icon": "icon.png", "Style": "page.css", "Exec": "exec.js", "Module": "mount.js", "Launch": launch}); err != nil {
 				t.Fatal(err)
 			}
-			html := page.String()
-			for _, want := range tc.want {
+			html, css := page.String(), string(pageCSS(p, launch.Style))
+			for _, want := range tc.html {
 				if !strings.Contains(html, want) {
 					t.Errorf("index.html lacks %q:\n%s", want, html)
 				}
 			}
-			for _, not := range tc.not {
-				if strings.Contains(html, not) {
-					t.Errorf("index.html has %q:\n%s", not, html)
+			for _, want := range tc.css {
+				if !strings.Contains(css, want) {
+					t.Errorf("page.css lacks %q:\n%s", want, css)
 				}
 			}
-			if strings.Contains(html, ":root { }") {
-				t.Errorf("index.html has empty :root rule:\n%s", html)
+			for _, not := range tc.not {
+				if strings.Contains(html, not) || strings.Contains(css, not) {
+					t.Errorf("index.html or page.css has %q", not)
+				}
 			}
-			if style, link := strings.Index(html, ".nsgo-launch {"), strings.Index(html, `<link rel="stylesheet"`); style < 0 || style > link {
-				t.Error("the launch screen's style is not inline before page.css")
+			if strings.Contains(css, ":root { }") {
+				t.Errorf("page.css has empty :root rule:\n%s", css)
+			}
+			if strings.Contains(html, "<style>") || !strings.Contains(html, `<link rel="stylesheet" href="page.css">`) {
+				t.Error("index.html does not use only the external stylesheet")
 			}
 			if data, ok := written["launch.png"]; ok {
 				img, err := png.Decode(bytes.NewReader(data))
@@ -160,7 +169,7 @@ func TestWebLaunchPage(t *testing.T) {
 	}
 }
 
-// A published web app shows its launch background, image and themed bar from the first paint while its WebAssembly loads, the dark ones under a dark system appearance, and fades the screen away once the app draws.
+// A published web app shows its styled launch screen while WebAssembly loads, then mounts and lays out its views under a policy that disallows inline styles.
 func TestPublishedWebAppShowsLaunchScreen(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds a published web app")
@@ -196,7 +205,23 @@ import (
  "github.com/nsgo-dev/nsgo"
  "github.com/nsgo-dev/nsgo/core"
 )
-func main(){ nsgo.Run(func(cx *core.Scope) core.Node { return core.Text{Content: "Orbit ready"} }) }
+func main() {
+	nsgo.Run(func(cx *core.Scope) core.Node {
+		scroll := &core.Ref{}
+		return core.View{Children: []core.Node{
+			core.View{TestID: "styled", Class: "w-[123px] h-[45px] p-[8px] bg-[#123456]", PointerEvents: core.PointerEventsNone, Children: []core.Node{
+				core.Text{TestID: "caption", Content: "Orbit ready", Class: "text-[#abcdef]"},
+			}},
+			core.View{Style: core.Style{Width: core.Pt(180), Height: core.Pt(80)}, Children: []core.Node{
+				core.Scroll{Ref: scroll, TestID: "scroll", Style: core.Style{FlexGrow: 1},
+					EdgeEffects: core.EdgeEffects{Top: core.EdgeEffectHard},
+					Children: []core.Node{core.View{Style: core.Style{Height: core.Pt(200)}}}},
+				core.View{EdgeBar: core.EdgeBar{Scroll: scroll, Side: core.SideTop},
+					Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Height: core.Pt(16)}},
+			}},
+		}}
+	})
+}
 `,
 	})
 	writeLaunchPNG(t, filepath.Join(dir, "assets", "Launch.png"), 512, 512)
@@ -246,6 +271,11 @@ func main(){ nsgo.Run(func(cx *core.Scope) core.Node { return core.Text{Content:
 	asked := make(chan struct{}, 1)
 	site := webFiles(out)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		policy := "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'"
+		if r.URL.Query().Has("style-src") {
+			policy += "; style-src 'self'"
+		}
+		w.Header().Set("Content-Security-Policy", policy)
 		w.Header().Set("Cache-Control", "no-store")
 		if strings.Contains(r.URL.Path, ".wasm") {
 			mu.Lock()
@@ -270,11 +300,28 @@ func main(){ nsgo.Run(func(cx *core.Scope) core.Node { return core.Text{Content:
 	}
 	defer browser.close()
 	var console strings.Builder
-	page, closePage, err := openWebPage(browser, webPageOptions{url: server.URL + "/", width: 640, height: 480, out: &console})
+	page, closePage, err := openWebPage(browser, webPageOptions{url: "about:blank", width: 640, height: 480, out: &console})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer closePage()
+	_, err = page.call("Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": `
+		globalThis.styleViolations = [];
+		document.addEventListener("securitypolicyviolation", event => {
+			if (event.effectiveDirective.startsWith("style-src")) {
+				styleViolations.push(event.effectiveDirective + ": " + event.blockedURI);
+			}
+		});
+	`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	navigate := func(path string) {
+		t.Helper()
+		if _, err := page.call("Page.navigate", map[string]any{"url": server.URL + path}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	eval := func(expression string) any {
 		t.Helper()
 		raw, err := page.call("Runtime.evaluate", map[string]any{"expression": expression, "returnByValue": true})
@@ -299,6 +346,16 @@ func main(){ nsgo.Run(func(cx *core.Scope) core.Node { return core.Text{Content:
 	}
 	const loading = `(() => { const img = document.querySelector(".nsgo-launch-image"); return img !== null && img.complete && img.naturalWidth > 0; })()`
 	const drawn = `document.querySelector(".nsgo-launch") === null && document.body.innerText.includes("Orbit ready")`
+	const styled = `(() => {
+		const box = document.querySelector('[data-testid="styled"]');
+		const caption = box.querySelector('[data-testid="caption"]');
+		const edge = document.querySelector('[data-testid="scroll"] > [aria-hidden="true"] > div');
+		const bounds = box.getBoundingClientRect(), style = getComputedStyle(box);
+		return [bounds.width, bounds.height, caption.getBoundingClientRect().left - bounds.left,
+			style.position, style.backgroundColor, style.pointerEvents,
+			getComputedStyle(caption.querySelector(".nsgo-text")).color,
+			edge && getComputedStyle(edge).backdropFilter].join(" | ");
+	})()`
 	check := func(scheme, background string) {
 		t.Helper()
 		waitFor(scheme+" launch image", loading)
@@ -320,14 +377,20 @@ func main(){ nsgo.Run(func(cx *core.Scope) core.Node { return core.Text{Content:
 		if got := eval(`getComputedStyle(document.documentElement).backgroundColor`); got != background {
 			t.Errorf("%s page background under the app = %v, want %s", scheme, got, background)
 		}
+		const wantStyle = "123 | 45 | 8 | absolute | rgb(18, 52, 86) | none | rgb(171, 205, 239) | blur(6.4px)"
+		if got := eval(styled); got != wantStyle {
+			t.Errorf("%s app styles and layout = %q, want %q", scheme, got, wantStyle)
+		}
+		if got := eval(`styleViolations.join("\n")`); got != "" {
+			t.Errorf("%s page style CSP violations: %q", scheme, got)
+		}
 	}
+	navigate("/")
 	check("light", "rgb(11, 16, 32)")
 	if _, err := page.call("Emulation.setEmulatedMedia", map[string]any{"features": []map[string]string{{"name": "prefers-color-scheme", "value": "dark"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := page.call("Page.navigate", map[string]any{"url": server.URL + "/"}); err != nil {
-		t.Fatal(err)
-	}
+	navigate("/?style-src")
 	check("dark", "rgb(5, 7, 13)")
 	mu.Lock()
 	close(gate)

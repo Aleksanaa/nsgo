@@ -475,7 +475,7 @@ func TestPageCSSOverscrollBehavior(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := &project{}
 			p.Appearance = tc.appearance
-			css := string(pageCSS(p))
+			css := string(pageCSS(p, ""))
 			if !strings.Contains(css, "* { touch-action: pan-x pan-y; }") {
 				t.Errorf("pageCSS missing global touch-action rule:\n%s", css)
 			}

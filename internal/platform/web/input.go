@@ -357,7 +357,5 @@ func (s *surface) fieldStyle() {
 		return
 	}
 	s.fieldCSS = true
-	el := s.doc.Call("createElement", "style")
-	el.Set("textContent", fieldCSS)
-	s.doc.Get("head").Call("appendChild", el)
+	pageStyle(s.doc, "nsgo-field", fieldCSS)
 }

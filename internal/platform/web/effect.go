@@ -62,9 +62,7 @@ func (s *surface) setEffect(v *view, sh *driver.Shader) {
 	}
 	if !s.effectStyled {
 		s.effectStyled = true
-		el := s.doc.Call("createElement", "style")
-		el.Set("textContent", effectCSS)
-		s.doc.Get("head").Call("appendChild", el)
+		pageStyle(s.doc, "nsgo-effects", effectCSS)
 	}
 	fx := v.fx
 	if fx == nil {

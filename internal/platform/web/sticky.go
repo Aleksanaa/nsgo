@@ -37,9 +37,7 @@ func (v *view) outer() js.Value {
 func (s *surface) setSticky(v *view, cells []driver.StickyCell) {
 	if !s.stickyCSS {
 		s.stickyCSS = true
-		el := s.doc.Call("createElement", "style")
-		el.Set("textContent", stickyCSS)
-		s.doc.Get("head").Call("appendChild", el)
+		pageStyle(s.doc, "nsgo-sticky", stickyCSS)
 	}
 	sc := v.sc
 	ranges := make(map[driver.NodeID]driver.StickyCell, len(cells))

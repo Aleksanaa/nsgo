@@ -90,6 +90,8 @@ For Steam, upload the desktop target directories directly. Use `steam-launch.sh`
 
 Set `web.offline: true` in `nsgo.yaml` to cache a published web build and its packaged resources for offline launch. Serve the site over HTTPS or preview it with `nsgo build -target web -run`. See [Offline web packages](https://nsgo.dev/docs/building.md#offline-web-packages).
 
+On same-origin web deployments, modern browsers need no `'unsafe-inline'` for NSGo's styles. See [Publishing on the web](https://nsgo.dev/docs/web.md#build-the-app) for the Content Security Policy and older browser support.
+
 For larger browser saves use `web.storage: indexeddb` in `nsgo.yaml`. It raises the app's quota from 5 MiB to 64 MiB subject to browser limits; it applies to standalone and embedded apps and does not migrate `localStorage` data. [Web storage](https://nsgo.dev/docs/building.md#web-storage)
 
 Mac App Store builds use Apple's lookup and native store page. A Google Play install's manual `updater.Check` enters Play's immediate update flow when allowed; other store installs stay managed, and no store install reads a direct appcast. Embedded Android hosts supply `com.google.android.play:app-update:2.1.0` and its [shrink rules](https://nsgo.dev/docs/embedding.md#android).

@@ -436,12 +436,7 @@ func open(app engine.App, opts Options, test *testOpen) *surface {
 		setStyle(doc.Get("documentElement"), map[string]string{"width": "100%", "height": "100%"})
 		setStyle(host, map[string]string{"position": "relative", "overflow": "hidden", "margin": "0", "width": "100%", "height": "100%"})
 	}
-	if doc.Call("getElementById", "nsgo-base").IsNull() {
-		base := doc.Call("createElement", "style")
-		base.Set("id", "nsgo-base")
-		base.Set("textContent", baseCSS)
-		doc.Get("head").Call("appendChild", base)
-	}
+	pageStyle(doc, "nsgo-base", baseCSS)
 	s := &surface{doc: doc, host: host, components: opts.Components, unknown: map[string]bool{}, dom: newDOM(), effects: map[*view]bool{}}
 	s.animator = driver.NewAnimator(func(e driver.Event) { s.engine.Dispatch(e) })
 	// Inside the host, measured text inherits what drawn text does.
@@ -2676,9 +2671,7 @@ func (s *surface) setPointer(v *view, p *driver.ViewProps) {
 			return
 		}
 		s.pointerCSS = true
-		el := s.doc.Call("createElement", "style")
-		el.Set("textContent", pointerCSS)
-		s.doc.Get("head").Call("appendChild", el)
+		pageStyle(s.doc, "nsgo-pointer", pointerCSS)
 	}
 	classes := v.el.Get("classList")
 	for pe, name := range pointerClasses {
@@ -3044,6 +3037,7 @@ func (s *surface) windowCommand(c *driver.WindowCommand) {
 		s.closeNotifications()
 		s.clearDisplayHolds()
 		s.losePointerLock()
+		s.classes.close(s.doc)
 	}
 }
 
