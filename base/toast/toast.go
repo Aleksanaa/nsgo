@@ -98,7 +98,7 @@ func (s SwipeDirection) String() string {
 // While swiped its root shows the data states swiping and the
 // direction's, such as swipe-right.
 //
-// The swipe moves a view around the root so its animated translation composes with StartingStyle, EndingStyle and the app's own Transform.
+// The swipe moves a view around the root so its animated translation composes with StartingStyle, EndingStyle and the app's own Transform; with SwipeOnRoot it moves the root itself.
 type Toast struct {
 	// Ref is its root view's, as a core.View's.
 	Ref *core.Ref
@@ -108,8 +108,21 @@ type Toast struct {
 	SwipeDirection SwipeDirection
 	// SwipeDirections are the directions it is swiped away in, over
 	// SwipeDirection: the first a drag moves toward takes it.
-	SwipeDirections []SwipeDirection
-	SwipeThreshold  core.Points
+	// SwipeDirectionsFunc, over both, is the directions following what it
+	// reads as each swipe starts, such as none while the toast cannot be
+	// dismissed.
+	SwipeDirections     []SwipeDirection
+	SwipeDirectionsFunc func() []SwipeDirection
+	SwipeThreshold      core.Points
+	// SwipeOnRoot puts the swipe's translation on the root, with no view
+	// around it: along the axes of its directions, over the translation
+	// its styles give it there, which they then leave alone.
+	SwipeOnRoot bool
+	// OnSwipeStart hears a swipe start, toward dir; OnSwipeEnd hears it
+	// end, dismissed when it went far or fast enough to ask to be
+	// dismissed.
+	OnSwipeStart func(dir SwipeDirection)
+	OnSwipeEnd   func(dismissed bool)
 	// SwipeValues, when set, are the swipe's translation, which the toast
 	// moves by and the app reads, as for a style that follows the swipe.
 	SwipeValues   core.AnimatedXY
@@ -193,15 +206,20 @@ func (t Toast) Render(cx *core.Scope) core.Node {
 	if threshold == 0 {
 		threshold = 50
 	}
-	dirs := t.SwipeDirections
-	if len(dirs) == 0 && t.SwipeDirection != SwipeOff {
-		dirs = []SwipeDirection{t.SwipeDirection}
+	directions := func() []SwipeDirection {
+		dirs := t.SwipeDirections
+		if t.SwipeDirectionsFunc != nil {
+			dirs = t.SwipeDirectionsFunc()
+		}
+		if len(dirs) == 0 && t.SwipeDirectionsFunc == nil && t.SwipeDirection != SwipeOff {
+			dirs = []SwipeDirection{t.SwipeDirection}
+		}
+		return slices.DeleteFunc(slices.Clone(dirs), func(d SwipeDirection) bool { return d == SwipeOff })
 	}
-	dirs = slices.DeleteFunc(slices.Clone(dirs), func(d SwipeDirection) bool { return d == SwipeOff })
 	// dir is the direction of the swipe under way, the first while none
 	// is.
 	dir := SwipeOff
-	if len(dirs) > 0 {
+	if dirs := core.Untracked(cx, directions); len(dirs) > 0 {
 		dir = dirs[0]
 	}
 	if report := leavingKey.Use(cx); report != nil {
@@ -235,8 +253,13 @@ func (t Toast) Render(cx *core.Scope) core.Node {
 		c := core.TimingConfig{Duration: toastSettle, Easing: core.BezierEasing(core.EaseOut)}
 		cx.StartAnimation(core.Parallel(core.Timing(x, tx, c), core.Timing(y, ty, c)), nil)
 	}
-	release := func(e core.ResponderEvent) {
+	ended := func(dismissed bool) {
 		swiping.Set(false)
+		if t.OnSwipeEnd != nil {
+			t.OnSwipeEnd(dismissed)
+		}
+	}
+	release := func(e core.ResponderEvent) {
 		distance := dir.along(moved(e))
 		if distance >= threshold || dir.along(e.Gesture.Velocity) >= toastFlick {
 			far := size.Height
@@ -244,12 +267,41 @@ func (t Toast) Render(cx *core.Scope) core.Node {
 				far = size.Width
 			}
 			settle(dir.to(max(far, distance) + 16))
+			ended(true)
 			if t.OnDismissRequest != nil {
 				t.OnDismissRequest()
 			}
 			return
 		}
 		settle(0, 0)
+		ended(false)
+	}
+	// axes are the axes the root's own translation follows the swipe on,
+	// with SwipeOnRoot.
+	axes := core.NewMemo(cx, func() (a [2]bool) {
+		for _, d := range directions() {
+			a[0] = a[0] || d.horizontal()
+			a[1] = a[1] || !d.horizontal()
+		}
+		return a
+	})
+	onRoot := func(s core.Style) core.Style {
+		if !t.SwipeOnRoot {
+			return s
+		}
+		var bound core.AnimatedStyle
+		if s.Animated != nil {
+			bound = *s.Animated
+		}
+		a := axes.Get()
+		if a[0] {
+			bound.TranslateX = x
+		}
+		if a[1] {
+			bound.TranslateY = y
+		}
+		s.Animated = &bound
+		return s
 	}
 
 	startingClass, endingClass, swipingClass := parts.Important(t.StartingClass), parts.Important(t.EndingClass), parts.Important(t.SwipingClass)
@@ -303,7 +355,7 @@ func (t Toast) Render(cx *core.Scope) core.Node {
 				case st == Starting && !entered.Get():
 					s = s.Merge(t.StartingStyle)
 				}
-				return s
+				return onRoot(s)
 			},
 			OnLayout: func(b core.Bounds) {
 				size = b.Size
@@ -322,7 +374,7 @@ func (t Toast) Render(cx *core.Scope) core.Node {
 						return false
 					}
 					d := e.Gesture.Delta
-					for _, to := range dirs {
+					for _, to := range core.Untracked(cx, directions) {
 						main, cross := d.Y, d.X
 						if to.horizontal() {
 							main, cross = d.X, d.Y
@@ -340,6 +392,9 @@ func (t Toast) Render(cx *core.Scope) core.Node {
 						swipedTo.Set(dir)
 						swiping.Set(true)
 					})
+					if t.OnSwipeStart != nil {
+						t.OnSwipeStart(dir)
+					}
 				},
 				OnMove: func(e core.ResponderEvent) {
 					// Toward the direction only.
@@ -348,7 +403,7 @@ func (t Toast) Render(cx *core.Scope) core.Node {
 					y.Set(ty)
 				},
 				OnRelease:   release,
-				OnTerminate: func(core.ResponderEvent) { swiping.Set(false); settle(0, 0) },
+				OnTerminate: func(core.ResponderEvent) { settle(0, 0); ended(false) },
 			},
 			// What is going takes no more presses.
 			Children: append(slices.Clip(t.Children), core.Show{When: func() bool { return status() == Ending }, Then: func(*core.Scope) core.Node {
@@ -361,6 +416,9 @@ func (t Toast) Render(cx *core.Scope) core.Node {
 		child = core.Dynamic(func(*core.Scope) core.Node { return makeRoot(polite.Get()) })
 	} else {
 		child = makeRoot(t.Polite)
+	}
+	if t.SwipeOnRoot {
+		return child
 	}
 	return core.View{Style: core.Style{Animated: &core.AnimatedStyle{TranslateX: x, TranslateY: y}}, Children: []core.Node{child}}
 }

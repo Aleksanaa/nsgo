@@ -345,3 +345,50 @@ func TestToastSwipesInSeveralDirectionsWithItsHooks(t *testing.T) {
 		t.Errorf("a swipe left dismissed %d times", dismissed)
 	}
 }
+
+func TestToastSwipesOnItsRootAsStateAllows(t *testing.T) {
+	var dismissible *core.Signal[bool]
+	var heard []string
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		dismissible = core.NewSignal(cx, false)
+		return core.View{TestID: "outer", Style: core.Style{Width: core.Pt(300), Height: core.Pt(300)}, Children: []core.Node{
+			toast.Toast{TestID: "toast", Label: "Saved", NoAnnounce: true, SwipeOnRoot: true,
+				SwipeDirectionsFunc: func() []toast.SwipeDirection {
+					if !dismissible.Get() {
+						return nil
+					}
+					return []toast.SwipeDirection{toast.SwipeLeft}
+				},
+				OnSwipeStart:     func(d toast.SwipeDirection) { heard = append(heard, "start "+d.String()) },
+				OnSwipeEnd:       func(dismissed bool) { heard = append(heard, fmt.Sprint("end ", dismissed)) },
+				OnDismissRequest: func() { heard = append(heard, "dismiss") },
+				Style:            core.Style{Width: core.Pt(200), Height: core.Pt(60)}},
+		}}
+	})
+	if p := app.Find("id:toast").Parent; p == nil || p.Props.TestID != "outer" {
+		t.Fatal("with SwipeOnRoot a view stands around the toast's root")
+	}
+	swipe := func(to core.Points) {
+		f := app.Touch("id:toast", core.Point{X: 150, Y: 30})
+		f.Move(core.Point{X: 130, Y: 30})
+		f.Move(core.Point{X: 150 - to, Y: 30})
+		f.Lift()
+	}
+	swipe(90)
+	if len(heard) != 0 {
+		t.Fatalf("a toast with no directions swiped: %v", heard)
+	}
+	dismissible.Set(true)
+	app.Settle()
+	swipe(20)
+	f := app.Touch("id:toast", core.Point{X: 150, Y: 30})
+	f.Move(core.Point{X: 130, Y: 30})
+	f.Move(core.Point{X: 60, Y: 30})
+	if x := app.Find("id:toast").Animated.TranslateX; x != -90 {
+		t.Errorf("the root swiped by %v, want -90", x)
+	}
+	f.Lift()
+	if want := []string{"start left", "end false", "start left", "end true", "dismiss"}; !slices.Equal(heard, want) {
+		t.Errorf("heard %v, want %v", heard, want)
+	}
+}

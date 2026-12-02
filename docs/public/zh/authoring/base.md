@@ -40,7 +40,7 @@ base.Progress{Value: copied.Get, Max: total, Parts: true, Label: "正在复制",
 
 没有 `Panels` 时，`ResizablePanelGroup` 的 `Children` 就是它的 `ResizablePanel` 和放在它们之间的 `ResizableHandle`。面板用 `SizePercent`、`MinPercent` 和 `MaxPercent` 按比例布局，设了 `Collapsible` 时折叠到 `CollapsedSize`，`AutoSave` 把布局保存在应用的存储里。设了 `TakesRoom` 的手柄在布局中占据它的厚度。`OnResizing` 在布局每次变化前收到它和原因 `ResizeReason`，包括拖动的每一步，返回 false 即取消；设了 `Keyboard` 时手柄可以用 Tab 聚焦，方向键按 `Step` 移动，Shift、Page Up 和 Page Down 按 `LargeStep` 移动，Home 和 End 移到尽头，Enter 折叠或还原旁边的面板。拖动中按 Escape 会把布局恢复原样。
 
-`base/toast` 的 `Toast` 接受 `Ref` 和 `Hooks`，用 `SwipeDirections` 支持多个滑动关闭方向，用 `SwipeValues` 读取滑动的位移，用 `NoAnnounce` 把播报交给应用；`Manager.Pause` 暂停单条通知的计时。
+`base/toast` 的 `Toast` 接受 `Ref` 和 `Hooks`，用 `SwipeDirections` 支持多个滑动关闭方向，用 `SwipeValues` 读取滑动的位移，用 `NoAnnounce` 把播报交给应用。`SwipeDirectionsFunc` 让滑动方向（或不能滑动）随状态变化，例如通知能否关闭；`OnSwipeStart` 和 `OnSwipeEnd` 跟随滑动，便于应用在滑动期间暂停计时；`SwipeOnRoot` 直接移动根视图，不在外面另包一层视图；`Manager.Pause` 暂停单条通知的计时。
 
 ## Button
 
