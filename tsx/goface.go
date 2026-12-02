@@ -676,17 +676,24 @@ func lowerCamel(s string) string {
 
 // primaryRef names the *core.Ref field of t that takes the component's ref prop: Ref, else the first one.
 func primaryRef(t reflect.Type) string {
-	first := ""
+	first, view := "", ""
 	for _, f := range reflect.VisibleFields(t) {
 		if !f.IsExported() || f.Anonymous || f.Type != refType {
 			continue
 		}
-		if f.Name == "Ref" {
+		switch {
+		case f.Name == "Ref":
 			return f.Name
-		}
-		if first == "" {
+		case f.Name == "ViewRef":
+			// The root view's, beside the ref the component means, such as
+			// a Slider's thumb's.
+			view = f.Name
+		case first == "":
 			first = f.Name
 		}
+	}
+	if first == "" {
+		return view
 	}
 	return first
 }

@@ -11,6 +11,9 @@ import (
 // one with OnChange and it shows what Pressed returns. Style.Pressed and
 // GroupStyle.Pressed style it and its content while it is on.
 type Toggle struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
 	// Invalid is core.View.Invalid, for accessibility and aria-invalid styles.
 	Invalid  func() bool
 	Pressed  func() bool
@@ -43,7 +46,7 @@ func (t Toggle) Render(cx *core.Scope) core.Node {
 			}
 		},
 		Children: t.Children}
-	return barItem(cx, v, func() bool { return is(t.Pressed) })
+	return barItem(cx, t.apply(t.Ref, v), func() bool { return is(t.Pressed) })
 }
 
 // ToggleGroup is the toolbar around a set of Toggles: assistive technology
@@ -54,6 +57,9 @@ func (t Toggle) Render(cx *core.Scope) core.Node {
 // any number of them or exactly one. Inside a Toolbar it is one of the
 // toolbar's groups, whose stop it shares.
 type ToggleGroup struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
 	// Invalid is core.View.Invalid, for accessibility and aria-invalid styles.
 	Invalid  func() bool
 	Disabled func() bool
@@ -80,6 +86,6 @@ func (t ToggleGroup) Render(cx *core.Scope) core.Node {
 		barKey.Provide(cx, &bar{roving: group, disabled: t.Disabled})
 		children = append(slices.Clip(children), group.keys())
 	}
-	return core.View{Class: t.Class, Style: t.Style, StyleFunc: t.StyleFunc, Role: role, Label: t.Label, Invalid: t.Invalid, TestID: t.TestID, OnLayout: t.OnLayout, Tooltip: t.Tooltip,
-		Children: children}
+	return t.apply(t.Ref, core.View{Class: t.Class, Style: t.Style, StyleFunc: t.StyleFunc, Role: role, Label: t.Label, Invalid: t.Invalid, TestID: t.TestID, OnLayout: t.OnLayout, Tooltip: t.Tooltip,
+		Children: children})
 }

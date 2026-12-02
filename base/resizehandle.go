@@ -50,7 +50,7 @@ const (
 // margins give back its thickness, so the band lies over the boundary
 // within its parent's bounds, where the platforms give it its cursor and
 // track the pointer over it.
-func handleBandNode(h handleBandSpec) core.Node {
+func handleBandNode(h handleBandSpec) core.View {
 	zero := core.Pt(0)
 	band := core.Style{Group: handleGroup, ZIndex: 1, FlexShrink: core.NoShrink,
 		AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}
@@ -195,6 +195,9 @@ var handleActions = []core.AccessibilityAction{{Name: core.ActionIncrement}, {Na
 // points. OnDoublePress hears a double click or tap, which apps take to
 // restore what it edges to its default size.
 type ResizeHandle struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
 	// Axis is the axis it moves along.
 	Axis Axis
 	Edge HandleEdge
@@ -292,9 +295,9 @@ func (r ResizeHandle) Render(cx *core.Scope) core.Node {
 	if thickness <= 0 {
 		thickness = parts.HandleBand
 	}
-	return handleBandNode(handleBandSpec{horizontal: horizontal, edge: r.Edge, thickness: thickness, line: parts.Of(r.Class, r.Style, r.StyleFunc),
+	return r.apply(r.Ref, handleBandNode(handleBandSpec{horizontal: horizontal, edge: r.Edge, thickness: thickness, line: parts.Of(r.Class, r.Style, r.StyleFunc),
 		thumb: parts.Of(r.ThumbClass, r.ThumbStyle, r.ThumbStyleFunc), label: r.Label, testID: r.TestID, disabled: r.Disabled, onPan: pan, onStep: step,
-		onDoublePress: r.OnDoublePress, value: r.Value, touch: !core.Untracked(cx, cx.Env().Desktop), state: state, content: r.content()})
+		onDoublePress: r.OnDoublePress, value: r.Value, touch: !core.Untracked(cx, cx.Env().Desktop), state: state, content: r.content()}))
 }
 
 func (r ResizeHandle) content() core.Node {

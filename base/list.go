@@ -22,6 +22,9 @@ import (
 // it has the keyboard focus, or after a press on a row until another list
 // takes them.
 type List struct {
+	// ViewRef is its root view's, as a core.View's Ref; Ref is its rows'.
+	ViewRef *core.Ref
+	Hooks
 	// Invalid is core.View.Invalid, for accessibility and aria-invalid styles.
 	Invalid func() bool
 	Count   func() int
@@ -408,7 +411,7 @@ func (l List) Render(cx *core.Scope) core.Node {
 	outer := core.View{Class: l.Class, TestID: l.TestID, Label: l.Label, Style: core.Style{MinHeight: core.Pt(0)}.Merge(l.Style),
 		StyleFunc: l.StyleFunc, Invalid: l.Invalid, Children: []core.Node{list}}
 	if !selectable {
-		return outer
+		return l.apply(l.ViewRef, outer)
 	}
 	outer.Role = core.RoleListbox
 	outer.Children = append(outer.Children, core.Dynamic(func(cx *core.Scope) core.Node {
@@ -432,5 +435,5 @@ func (l List) Render(cx *core.Scope) core.Node {
 		outer.OnFocus = func() { focused.Set(true); take() }
 		outer.OnBlur = func() { focused.Set(false); held.Set(0) }
 	}
-	return outer
+	return l.apply(l.ViewRef, outer)
 }

@@ -321,7 +321,9 @@ func TestFuncFieldsBindTheirValue(t *testing.T) {
 				continue
 			}
 			st, ok := tn.Type().Underlying().(*types.Struct)
-			if !ok {
+			// base.Hooks' ClassFunc joins the Class of the component
+			// that embeds it.
+			if !ok || rel == "base" && name == "Hooks" {
 				continue
 			}
 			fields := map[string]types.Type{}

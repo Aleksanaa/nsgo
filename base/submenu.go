@@ -13,6 +13,9 @@ import (
 // with Back first. Its popups take the menu's PopupStyle unless it has
 // its own. Choosing one of its items closes the whole menu.
 type Submenu struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
 	Disabled func() bool
 	// Style styles the item that opens it.
 	Class     string
@@ -42,7 +45,7 @@ type Submenu struct {
 func (s Submenu) Render(cx *core.Scope) core.Node {
 	menu := menuKey.Use(cx)
 	trigger := func(press func(), hover func(), expanded func() bool, ref *core.Ref, style func() core.Style) core.View {
-		return core.View{Ref: ref, Class: s.Class, Style: s.Style, StyleFunc: merged(s.StyleFunc, style),
+		return s.apply(s.Ref, core.View{Ref: ref, Class: s.Class, Style: s.Style, StyleFunc: merged(s.StyleFunc, style),
 			Role: core.RoleMenuItem, Label: s.Label, TestID: s.TestID, OnLayout: s.OnLayout, Tooltip: s.Tooltip, Disabled: s.Disabled, Expanded: expanded,
 			OnPress: func(core.PressEvent) {
 				if press != nil {
@@ -53,7 +56,7 @@ func (s Submenu) Render(cx *core.Scope) core.Node {
 				if hover != nil {
 					hover()
 				}
-			}, Children: []core.Node{s.Trigger}}
+			}, Children: []core.Node{s.Trigger}})
 	}
 	if menu == nil {
 		// Outside a menu: nothing to open.
@@ -97,7 +100,7 @@ func (s Submenu) Render(cx *core.Scope) core.Node {
 			}},
 		}
 	}
-	anchor := new(core.Ref)
+	anchor := refOr(s.Ref)
 	open := func() {
 		if enabled() {
 			menu.openSub.Set(id)

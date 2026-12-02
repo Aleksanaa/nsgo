@@ -26,6 +26,9 @@ const HoverNever time.Duration = math.MaxInt64
 // and closes it and a press outside closes it. The card takes presses and
 // looks like nothing.
 type HoverCard struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
 	Open         func() bool
 	DefaultOpen  bool
 	OnOpenChange func(open bool, reason Reason)
@@ -177,5 +180,5 @@ func (h HoverCard) Render(cx *core.Scope) core.Node {
 		return o
 	}}
 	root.Children = []core.Node{trigger, card}
-	return root
+	return h.apply(h.Ref, root)
 }

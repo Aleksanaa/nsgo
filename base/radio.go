@@ -10,6 +10,7 @@ import (
 // RadioGroup with the others. Its children are the app's indicator and
 // label; a GroupStyle under Style.Group follows the radio's Checked.
 type Radio struct {
+	Hooks
 	// Ref and LabelledBy are the control view's, as a core.View's.
 	Ref        *core.Ref
 	LabelledBy []*core.Ref
@@ -44,12 +45,12 @@ func (r Radio) Render(cx *core.Scope) core.Node {
 			r.OnChange(true)
 		}
 	}
-	return rovingView(cx, core.View{Class: r.Class, Style: r.Style, StyleFunc: r.StyleFunc, Ref: r.Ref, LabelledBy: r.LabelledBy, Role: core.RoleRadio, Label: r.Label, LabelFunc: r.LabelFunc, Hint: r.Hint, HintFunc: r.HintFunc, TestID: r.TestID, OnLayout: r.OnLayout, Tooltip: r.Tooltip, HitSlop: r.HitSlop,
+	return rovingView(cx, r.apply(r.Ref, core.View{Class: r.Class, Style: r.Style, StyleFunc: r.StyleFunc, Ref: r.Ref, LabelledBy: r.LabelledBy, Role: core.RoleRadio, Label: r.Label, LabelFunc: r.LabelFunc, Hint: r.Hint, HintFunc: r.HintFunc, TestID: r.TestID, OnLayout: r.OnLayout, Tooltip: r.Tooltip, HitSlop: r.HitSlop,
 		// Checked and selected both: some screen readers read one, some
 		// the other, as gpui-base's Radio states toggled and selected.
 		Disabled: r.Disabled, Invalid: r.Invalid, Checked: r.Checked, Selected: r.Checked,
 		OnPress:  func(core.PressEvent) { check() },
-		Children: r.Children}, r.Checked, check)
+		Children: r.Children}), r.Checked, check)
 }
 
 // RadioGroup holds a set of Radios, which assistive technology hears as
@@ -58,6 +59,9 @@ func (r Radio) Render(cx *core.Scope) core.Node {
 // and next enabled radio, around the ends, and check it. It holds no
 // value: each radio is told whether it is checked.
 type RadioGroup struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
 	// Invalid is core.View.Invalid, for accessibility and aria-invalid styles.
 	Invalid   func() bool
 	Class     string
@@ -74,6 +78,6 @@ type RadioGroup struct {
 // Render implements core.Node.
 func (g RadioGroup) Render(cx *core.Scope) core.Node {
 	group := newRoving(cx, false)
-	return core.View{Class: g.Class, Style: g.Style, StyleFunc: g.StyleFunc, Role: core.RoleRadioGroup, Invalid: g.Invalid, Label: g.Label, TestID: g.TestID, OnLayout: g.OnLayout, Tooltip: g.Tooltip,
-		Children: append(slices.Clip(g.Children), group.keys())}
+	return g.apply(g.Ref, core.View{Class: g.Class, Style: g.Style, StyleFunc: g.StyleFunc, Role: core.RoleRadioGroup, Invalid: g.Invalid, Label: g.Label, TestID: g.TestID, OnLayout: g.OnLayout, Tooltip: g.Tooltip,
+		Children: append(slices.Clip(g.Children), group.keys())})
 }

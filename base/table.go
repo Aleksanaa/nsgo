@@ -9,6 +9,9 @@ import "github.com/nsgo-dev/nsgo/core"
 // readers call it; a caption is content the app shows. For many rows,
 // sorting, selection and resizing, DataTable is the table.
 type Table struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
 	Label     string
 	Class     string
 	Style     core.Style
@@ -22,13 +25,16 @@ type Table struct {
 
 // Render implements core.Node.
 func (t Table) Render(*core.Scope) core.Node {
-	return core.View{Role: core.RoleTable, Label: t.Label, Class: t.Class, Style: t.Style, StyleFunc: t.StyleFunc, Children: t.Children, TestID: t.TestID,
-		OnLayout: t.OnLayout, Tooltip: t.Tooltip}
+	return t.apply(t.Ref, core.View{Role: core.RoleTable, Label: t.Label, Class: t.Class, Style: t.Style, StyleFunc: t.StyleFunc, Children: t.Children, TestID: t.TestID,
+		OnLayout: t.OnLayout, Tooltip: t.Tooltip})
 }
 
 // TablePart holds a part of a Table: Children, styled by Class, Style and
 // StyleFunc.
 type TablePart struct {
+	// Ref is its view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
 	Class     string
 	Style     core.Style
 	StyleFunc func() core.Style
@@ -44,8 +50,8 @@ func (p TablePart) view(role core.Role, row bool) core.Node {
 	if row && s.Direction == 0 {
 		s.Direction = core.Row
 	}
-	return core.View{Role: role, Class: p.Class, Style: s, StyleFunc: p.StyleFunc, Children: p.Children, TestID: p.TestID,
-		OnLayout: p.OnLayout, Tooltip: p.Tooltip}
+	return p.apply(p.Ref, core.View{Role: role, Class: p.Class, Style: s, StyleFunc: p.StyleFunc, Children: p.Children, TestID: p.TestID,
+		OnLayout: p.OnLayout, Tooltip: p.Tooltip})
 }
 
 // TableHeader is a Table's header group: the rows of column headers.

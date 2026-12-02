@@ -6,6 +6,9 @@ import "github.com/nsgo-dev/nsgo/core"
 // system's sampler, for the picker around it and OnPick; disabled where
 // the platform has none (core.Env.CanPickScreenColor).
 type ColorEyeDropper struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
 	// Invalid is core.View.Invalid, for accessibility and aria-invalid styles.
 	Invalid   func() bool
 	Disabled  func() bool
@@ -30,7 +33,7 @@ func (e ColorEyeDropper) Render(cx *core.Scope) core.Node {
 	disabled := func() bool {
 		return is(e.Disabled) || !env.CanPickScreenColor() || picker != nil && picker.isDisabled()
 	}
-	return core.View{Class: e.Class, Style: e.Style, StyleFunc: e.StyleFunc, Disabled: disabled, Invalid: invalid, Accessible: true, Role: core.RoleButton, Label: e.Label,
+	return e.apply(e.Ref, core.View{Class: e.Class, Style: e.Style, StyleFunc: e.StyleFunc, Disabled: disabled, Invalid: invalid, Accessible: true, Role: core.RoleButton, Label: e.Label,
 		TestID: e.TestID, OnLayout: e.OnLayout, Tooltip: e.Tooltip, Children: e.Children,
 		OnPress: func(core.PressEvent) {
 			if picking || core.Untracked(cx, disabled) {
@@ -50,5 +53,5 @@ func (e ColorEyeDropper) Render(cx *core.Scope) core.Node {
 					e.OnPick(c)
 				}
 			})
-		}}
+		}})
 }

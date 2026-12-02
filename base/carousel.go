@@ -555,6 +555,9 @@ var carouselKey = core.NewKey[*carouselCtl]("base.carousel", nil)
 // a Tab stop: while it, a control or a pagination item has the focus the
 // arrows along Axis, swapped right to left, and Home and End move.
 type Carousel struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
 	// Index is the slide shown; the app owns it, a change being reported
 	// with OnChange. Without it the carousel keeps its own, from
 	// DefaultIndex. A swipe's slide shows until the app has answered.
@@ -584,7 +587,7 @@ type Carousel struct {
 
 // Render implements core.Node.
 func (a Carousel) Render(cx *core.Scope) core.Node {
-	c := &carouselCtl{cx: cx, axis: a.Axis, looping: a.Looping, index: a.Index, onEvent: a, root: new(core.Ref), scroller: new(core.Ref), placed: -1}
+	c := &carouselCtl{cx: cx, axis: a.Axis, looping: a.Looping, index: a.Index, onEvent: a, root: refOr(a.Ref), scroller: new(core.Ref), placed: -1}
 	c.changed = core.NewSignal(cx, 0)
 	c.settled = core.NewSignal(cx, 0)
 	c.own = core.NewSignal(cx, a.DefaultIndex)
@@ -620,9 +623,9 @@ func (a Carousel) Render(cx *core.Scope) core.Node {
 		}
 	}}, controlKey{"end", false, func() { c.goTo(c.last()) }})
 	bound := bindWhile(func() bool { return c.focused.Get() > 0 }, core.KeyNotEditing, true, keys...)
-	return core.View{Ref: c.root, Class: a.Class, Style: a.Style, StyleFunc: a.StyleFunc, Role: core.RoleRegion, Label: a.Label, TestID: a.TestID, OnLayout: a.OnLayout, Tooltip: a.Tooltip,
+	return a.apply(c.root, core.View{Ref: c.root, Class: a.Class, Style: a.Style, StyleFunc: a.StyleFunc, Role: core.RoleRegion, Label: a.Label, TestID: a.TestID, OnLayout: a.OnLayout, Tooltip: a.Tooltip,
 		Focusable: func() bool { return true }, OnFocus: c.focusIn, OnBlur: c.focusOut, OnFocusIn: a.OnFocus, OnFocusOut: a.OnBlur,
-		Children: append(slices.Clone(a.Children), bound)}
+		Children: append(slices.Clone(a.Children), bound)})
 }
 
 // CarouselContent is the viewport the slides scroll in: a native scroll
@@ -630,6 +633,8 @@ func (a Carousel) Render(cx *core.Scope) core.Node {
 // size it and lay the slides out as a track: a gap between them, padding
 // that shows a peek of the slides beside the one in view.
 type CarouselContent struct {
+	// Ref is its root view's, as a core.View's.
+	Ref       *core.Ref
 	Class     string
 	Style     core.Style
 	StyleFunc func() core.Style
@@ -646,7 +651,7 @@ type CarouselContent struct {
 // Render implements core.Node.
 func (a CarouselContent) Render(cx *core.Scope) core.Node {
 	c := carouselKey.Use(cx)
-	scroll := core.Scroll{Class: a.Class, Style: a.Style, StyleFunc: a.StyleFunc, TestID: a.TestID, OnLayout: a.OnLayout, OffsetValues: a.OffsetValues,
+	scroll := core.Scroll{Ref: a.Ref, Class: a.Class, Style: a.Style, StyleFunc: a.StyleFunc, TestID: a.TestID, OnLayout: a.OnLayout, OffsetValues: a.OffsetValues,
 		HideIndicator: true, Horizontal: c == nil || c.axis == Horizontal}
 	if c != nil {
 		scroll.Style = core.Style{Direction: scrollDirection(c.axis)}.Merge(a.Style)
@@ -672,6 +677,9 @@ func (a CarouselContent) Render(cx *core.Scope) core.Node {
 			c.scrollToSlide(t, from, same, index)
 		})
 	})
+	if a.Ref != nil {
+		c.scroller = a.Ref
+	}
 	scroll.Ref = c.scroller
 	if c.looping {
 		// The slides' translations read the app's value when it has one.
@@ -749,6 +757,9 @@ func (c *carouselCtl) runway(i int) core.Node {
 // the period nearest the viewport's center, a translation of its own that
 // the app's transform must not set.
 type CarouselItem struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
 	Class     string
 	Style     core.Style
 	StyleFunc func() core.Style
@@ -760,7 +771,7 @@ type CarouselItem struct {
 
 // Render implements core.Node.
 func (a CarouselItem) Render(cx *core.Scope) core.Node {
-	v := core.View{Ref: new(core.Ref), Class: a.Class, Style: a.Style, StyleFunc: a.StyleFunc, Role: core.RoleGroup, Label: a.Label, TestID: a.TestID, Tooltip: a.Tooltip, Children: a.Children}
+	v := a.apply(nil, core.View{Ref: refOr(a.Ref), Class: a.Class, Style: a.Style, StyleFunc: a.StyleFunc, Role: core.RoleGroup, Label: a.Label, TestID: a.TestID, Tooltip: a.Tooltip, Children: a.Children})
 	c := carouselKey.Use(cx)
 	if c == nil {
 		return v
@@ -796,6 +807,9 @@ func (a CarouselItem) Render(cx *core.Scope) core.Node {
 // CarouselPrevious is a button that moves to the previous slide, in the
 // Carousel, disabled on the first unless it loops.
 type CarouselPrevious struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
 	Class     string
 	Style     core.Style
 	StyleFunc func() core.Style
@@ -824,7 +838,7 @@ func (a CarouselPrevious) control(cx *core.Scope, forward bool) core.Node {
 	if c != nil {
 		v = c.part(cx, v, none.Get, func() { c.goStep(forward) })
 	}
-	return v
+	return a.apply(a.Ref, v)
 }
 
 // part has v take presses and report its focus to the carousel.
@@ -859,6 +873,9 @@ var carouselPaginationKey = core.NewKey[*carouselPagination]("base.carouselPagin
 // CarouselPaginationItems, one per slide, and an optional indicator that
 // follows the item of the slide shown natively, as Tabs' does.
 type CarouselPagination struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
 	IndicatorClass string
 	IndicatorStyle core.Style
 	Class          string
@@ -902,13 +919,16 @@ func (a CarouselPagination) Render(cx *core.Scope) core.Node {
 			}}
 		children = append([]core.Node{indicator}, children...)
 	}
-	return core.View{Class: a.Class, Style: a.Style, StyleFunc: a.StyleFunc, Role: core.RoleGroup, Label: a.Label, TestID: a.TestID, OnLayout: a.OnLayout, Tooltip: a.Tooltip,
-		Children: children}
+	return a.apply(a.Ref, core.View{Class: a.Class, Style: a.Style, StyleFunc: a.StyleFunc, Role: core.RoleGroup, Label: a.Label, TestID: a.TestID, OnLayout: a.OnLayout, Tooltip: a.Tooltip,
+		Children: children})
 }
 
 // CarouselPaginationItem is a button that moves to its slide, selected
 // while that slide shows.
 type CarouselPaginationItem struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
 	Index int
 	// HitSlop is how far outside it presses count.
 	HitSlop   core.Edges
@@ -925,7 +945,7 @@ type CarouselPaginationItem struct {
 // Render implements core.Node.
 func (a CarouselPaginationItem) Render(cx *core.Scope) core.Node {
 	c := carouselKey.Use(cx)
-	ref := new(core.Ref)
+	ref := refOr(a.Ref)
 	if p := carouselPaginationKey.Use(cx); p != nil {
 		d := &carouselDot{a.Index, ref}
 		p.items = append(p.items, d)
@@ -942,5 +962,5 @@ func (a CarouselPaginationItem) Render(cx *core.Scope) core.Node {
 	if c != nil {
 		v = c.part(cx, v, disabled.Get, func() { c.goTo(a.Index) })
 	}
-	return v
+	return a.apply(ref, v)
 }

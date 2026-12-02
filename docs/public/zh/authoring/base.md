@@ -9,6 +9,16 @@ order: 73
 
 控件（如 `Button`、`Checkbox`、`Select`、`Slider` 和 `NumberInput`）接受 `Invalid: rejected.Get`，跟随校验信号。用 `Class: "aria-invalid:border-red-500"` 或 `Style.AriaInvalid` 设置该状态的样式。它更新无障碍状态和样式，不会禁用控件。复合字段会把它传给实际输入框和装饰部件；`ColorPicker` 会把它共享给内部控件。
 
+以自己的视图为根的组件为这个视图接受 `Ref`，并嵌入 `base.Hooks`，包装它的组件库用它代替改写组件渲染的视图：`ClassFunc` 在组件自己的类之后加上跟随信号的类，`PartStates` 在组件自己的状态上加上 `data-*` 等状态，`OnFocus` 和 `OnBlur` 在组件自己的之后运行，`OnKeyDown` 先运行，返回 true 时组件收不到这个键。弹层和菜单的钩子和 `Class` 一样作用在触发视图上。`Tree`、`Command`、`OtpInput`、`EmojiPicker` 和 `List` 的 `Ref` 是句柄或行列表的，`Slider` 有滑块的 `ThumbRef`，它们根视图的引用用 `ViewRef`。
+
+```go
+base.Tab{Label: "文件", Selected: isFiles, OnPress: showFiles,
+	Hooks: base.Hooks{
+		PartStates: func() core.PartStates { return core.PartStates{Data: []string{"slot=tabs-tab"}} },
+		OnKeyDown: func(e core.KeyEvent) bool { return e.Key == "down" && openPanel() },
+	}}
+```
+
 ## Button
 
 `base.Button` 的外观来自 `Style`，内容来自 `Children`。`OnPress` 在完整的按压后运行；`OnPressDown` 和 `OnPressUp` 跟随按压的开始和结束，用于你自己的反馈。

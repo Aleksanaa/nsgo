@@ -66,6 +66,10 @@ const (
 // it whose length the values map onto, the range and the thumbs on it,
 // then its children.
 type Slider struct {
+	// ViewRef is its root view's, as a core.View's Ref; ThumbRef is the
+	// thumb's, which assistive technology hears.
+	ViewRef *core.Ref
+	Hooks
 	// Invalid is core.View.Invalid, for accessibility and aria-invalid styles.
 	Invalid func() bool
 	// Value makes it controlled; without it the slider keeps its own, from
@@ -493,6 +497,6 @@ func (s Slider) Render(cx *core.Scope) core.Node {
 		Children: parts}
 	track := core.View{Class: s.TrackClass, Style: core.Style{Group: "slider-track"}.Merge(s.TrackStyle), PartStates: part, NoFocus: true,
 		Responder: c.responder(c.pressTrack), Children: []core.Node{indicator}}
-	return core.View{Class: s.Class, Style: s.Style, StyleFunc: s.StyleFunc, Disabled: s.Disabled, Invalid: s.Invalid, TestID: s.TestID, OnLayout: s.OnLayout, Tooltip: s.Tooltip,
-		Children: append([]core.Node{track, keys}, s.Children...)}
+	return s.apply(s.ViewRef, core.View{Class: s.Class, Style: s.Style, StyleFunc: s.StyleFunc, Disabled: s.Disabled, Invalid: s.Invalid, TestID: s.TestID, OnLayout: s.OnLayout, Tooltip: s.Tooltip,
+		Children: append([]core.Node{track, keys}, s.Children...)})
 }

@@ -19,6 +19,7 @@ const pageSteps = 10
 // ControlsRight the field between them and a column with the increment
 // over the decrement.
 type NumberInput struct {
+	Hooks
 	// Ref is the field's; LabelledBy is a core.Input's.
 	Ref        *core.Ref
 	LabelledBy []*core.Ref
@@ -538,7 +539,7 @@ func (n NumberInput) Render(cx *core.Scope) core.Node {
 	} else {
 		children = []core.Node{dec, n.Prefix, input, n.Suffix, inc}
 	}
-	return core.View{Class: n.Class, Style: n.Style, StyleFunc: n.StyleFunc, Disabled: n.Disabled, Invalid: n.Invalid, TestID: n.TestID, OnLayout: n.OnLayout, Tooltip: n.Tooltip,
+	return n.apply(n.Ref, core.View{Class: n.Class, Style: n.Style, StyleFunc: n.StyleFunc, Disabled: n.Disabled, Invalid: n.Invalid, TestID: n.TestID, OnLayout: n.OnLayout, Tooltip: n.Tooltip,
 		PartStates: func() core.PartStates { return core.PartStates{Focused: focused.Get()} },
-		Children:   append(children, keys)}
+		Children:   append(children, keys)})
 }

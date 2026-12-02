@@ -16,6 +16,9 @@ import (
 // takes the pointer. A View's Tooltip is the shorter form, with the
 // defaults.
 type Tooltip struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
 	Open         func() bool
 	DefaultOpen  bool
 	OnOpenChange func(open bool, reason Reason)
@@ -51,8 +54,8 @@ type Tooltip struct {
 func (t Tooltip) Render(cx *core.Scope) core.Node {
 	hint := t
 	hint.Class, hint.Style, hint.StyleFunc, hint.TestID, hint.Trigger = "", core.Style{}, nil, "", nil
-	return core.View{Class: t.Class, Style: t.Style, StyleFunc: t.StyleFunc, TestID: t.TestID,
-		Tooltip: hint, Children: []core.Node{t.Trigger}}
+	return t.apply(t.Ref, core.View{Class: t.Class, Style: t.Style, StyleFunc: t.StyleFunc, TestID: t.TestID,
+		Tooltip: hint, Children: []core.Node{t.Trigger}})
 }
 
 // Hint implements core.HintTooltip: given as a view's Tooltip, the

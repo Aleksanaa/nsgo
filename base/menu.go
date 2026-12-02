@@ -152,6 +152,9 @@ func menuSurface(cx *core.Scope, st *popup, anchor *core.Ref, point *core.Signal
 // Choosing an item closes it, as do a press outside or on the backdrop,
 // Escape and back, which OnCancel hears.
 type Menu struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
 	Open         func() bool
 	DefaultOpen  bool
 	OnOpenChange func(open bool, reason Reason)
@@ -202,7 +205,7 @@ type Menu struct {
 func (m Menu) Render(cx *core.Scope) core.Node {
 	st := newPopup(cx, m.Open, m.DefaultOpen, m.OnOpenChange, m.OnOpen, m.OnClose)
 	st.onCancel = m.OnCancel
-	anchor, level := new(core.Ref), newMenuLevel(cx)
+	anchor, level := refOr(m.Ref), newMenuLevel(cx)
 	st.focusBack(cx, anchor, level.panel)
 	align := m.Align
 	if align == 0 {
@@ -210,7 +213,7 @@ func (m Menu) Render(cx *core.Scope) core.Node {
 	}
 	around := popupBar(cx)
 	return core.Group{
-		barTrigger(cx, around, core.View{Ref: anchor, Class: m.Class, Style: m.Style, StyleFunc: m.StyleFunc, Label: m.Label, LabelFunc: m.LabelFunc, TestID: m.TestID, OnLayout: m.OnLayout, Tooltip: m.Tooltip, Role: core.RoleButton,
+		barTrigger(cx, around, m.apply(anchor, core.View{Ref: anchor, Class: m.Class, Style: m.Style, StyleFunc: m.StyleFunc, Label: m.Label, LabelFunc: m.LabelFunc, TestID: m.TestID, OnLayout: m.OnLayout, Tooltip: m.Tooltip, Role: core.RoleButton,
 			Expanded: st.open, ShowsExpanded: true,
 			OnPress: func(e core.PressEvent) {
 				// The keyboard's opening focuses the first item.
@@ -218,7 +221,7 @@ func (m Menu) Render(cx *core.Scope) core.Node {
 				st.set(!st.open(), ReasonTriggerPress)
 			},
 			OnMouseEnter: barMenu(cx, around, st),
-			Children:     []core.Node{m.Trigger}}),
+			Children:     []core.Node{m.Trigger}})),
 		menuSurface(cx, st, anchor, nil, menuParts{placement: m.Placement, align: align, offset: m.Offset, margin: m.Margin, onPosition: m.OnPosition,
 			presentation: m.Presentation,
 			popup:        parts.Of(m.PopupClass, m.PopupStyle, m.PopupStyleFunc),
@@ -233,6 +236,9 @@ func (m Menu) Render(cx *core.Scope) core.Node {
 // Checked it is a checkable item, a setting or by its Role one choice of a
 // group: the value is the app's, and OnSelect is the press.
 type MenuItem struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
 	OnSelect        func()
 	Disabled        func() bool
 	NoCloseOnSelect bool
@@ -282,12 +288,12 @@ func (i MenuItem) Render(cx *core.Scope) core.Node {
 			role = core.RoleMenuItemCheckbox
 		}
 	}
-	ref := new(core.Ref)
+	ref := refOr(i.Ref)
 	var item *menuItem
 	if menu != nil && menu.keys != nil {
 		item = menu.keys.add(cx, ref, i.Disabled, nil)
 	}
-	return core.View{Ref: ref, Class: i.Class, Style: i.Style, StyleFunc: merged(i.StyleFunc, menu.hiddenUnlessShown()),
+	return i.apply(ref, core.View{Ref: ref, Class: i.Class, Style: i.Style, StyleFunc: merged(i.StyleFunc, menu.hiddenUnlessShown()),
 		Role: role, Label: i.Label, LabelFunc: i.LabelFunc, TestID: i.TestID, OnLayout: i.OnLayout, Tooltip: i.Tooltip, Disabled: i.Disabled, Checked: i.Checked, Children: children,
 		// Over another item, a submenu of its level closes, and the keys
 		// go on from this one.
@@ -311,7 +317,7 @@ func (i MenuItem) Render(cx *core.Scope) core.Node {
 			if menu != nil && !i.NoCloseOnSelect {
 				menu.close(ReasonSelect)
 			}
-		}}
+		}})
 }
 
 // merged returns a style function merging b over a; either may be nil.
@@ -327,6 +333,9 @@ func merged(a, b func() core.Style) func() core.Style {
 
 // MenuSeparator separates groups of items, shown with its level's.
 type MenuSeparator struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
 	Class     string
 	Style     core.Style
 	StyleFunc func() core.Style
@@ -339,6 +348,6 @@ type MenuSeparator struct {
 // Render implements core.Node.
 func (s MenuSeparator) Render(cx *core.Scope) core.Node {
 	menu := menuKey.Use(cx)
-	return core.View{Class: s.Class, Style: s.Style, StyleFunc: merged(s.StyleFunc, menu.hiddenUnlessShown()), NoFocus: true,
-		TestID: s.TestID, OnLayout: s.OnLayout, Tooltip: s.Tooltip}
+	return s.apply(s.Ref, core.View{Class: s.Class, Style: s.Style, StyleFunc: merged(s.StyleFunc, menu.hiddenUnlessShown()), NoFocus: true,
+		TestID: s.TestID, OnLayout: s.OnLayout, Tooltip: s.Tooltip})
 }

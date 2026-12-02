@@ -9,6 +9,16 @@ order: 73
 
 Controls such as `Button`, `Checkbox`, `Select`, `Slider` and `NumberInput` accept `Invalid: rejected.Get` to follow a validation signal. Style that state with `Class: "aria-invalid:border-red-500"` or `Style.AriaInvalid`. It updates accessibility and styles without disabling the control. Composite fields pass it to their real input and decorative parts; `ColorPicker` shares it with its controls.
 
+A component whose root is a view of its own takes a `Ref` for it and embeds `base.Hooks`, which a library wrapping it uses instead of rewriting the view it renders: `ClassFunc` adds classes that follow signals after the component's own, `PartStates` adds states such as `data-*` ones to its own, `OnFocus` and `OnBlur` run after its own, and `OnKeyDown` runs first and keeps a key from the component by returning true. A popup's or a menu's hooks go on its trigger, as its `Class` does. `Tree`, `Command`, `OtpInput`, `EmojiPicker` and `List`, whose `Ref` is a handle or their rows', and `Slider`, whose thumbs take refs of their own, take the root's as `ViewRef`.
+
+```go
+base.Tab{Label: "Files", Selected: isFiles, OnPress: showFiles,
+	Hooks: base.Hooks{
+		PartStates: func() core.PartStates { return core.PartStates{Data: []string{"slot=tabs-tab"}} },
+		OnKeyDown: func(e core.KeyEvent) bool { return e.Key == "down" && openPanel() },
+	}}
+```
+
 For application values dragged between views, use [`base/dragdrop`](../drag-drop.md): an area connects sources and targets while the app supplies their content, preview and appearance.
 
 ## Button

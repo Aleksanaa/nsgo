@@ -18,6 +18,9 @@ type DatePreset struct {
 // touch screen picks the day at its time and closes. Return opens and
 // closes it from the focused trigger, Delete and Backspace clear.
 type DatePicker struct {
+	// Ref is its trigger view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
 	// Invalid is core.View.Invalid, for accessibility and aria-invalid styles.
 	Invalid      func() bool
 	Value        func() DateValue
@@ -143,7 +146,7 @@ func (d DatePicker) Render(cx *core.Scope) core.Node {
 	}
 	date := core.NewMemo(cx, func() DateValue { return current.Get().dateOnly().shaped(d.Range) })
 	editsTime := d.TimePrecision != TimeNone && !d.Range
-	anchor := new(core.Ref)
+	anchor := refOr(d.Ref)
 	width := core.NewSignal[core.Points](cx, -1)
 	focused := core.NewSignal(cx, false)
 	closedBy := Reason(0)
@@ -217,7 +220,7 @@ func (d DatePicker) Render(cx *core.Scope) core.Node {
 			}
 			closedBy = 0
 		}}
-	trigger := core.View{Ref: anchor, Class: d.Class, Style: d.Style, StyleFunc: d.StyleFunc, Label: d.Label, TestID: d.TestID, Role: core.RoleCombobox, Invalid: d.Invalid,
+	trigger := d.apply(anchor, core.View{Ref: anchor, Class: d.Class, Style: d.Style, StyleFunc: d.StyleFunc, Label: d.Label, TestID: d.TestID, Role: core.RoleCombobox, Invalid: d.Invalid,
 		Disabled: d.Disabled, Focusable: func() bool { return !disabled() }, Expanded: st.open, ShowsExpanded: true,
 		AccessibilityValue: func() core.AccessibilityValue {
 			format := d.DateFormat
@@ -234,7 +237,7 @@ func (d DatePicker) Render(cx *core.Scope) core.Node {
 		},
 		OnFocus: func() { focused.Set(true) }, OnBlur: func() { focused.Set(false) },
 		OnPress:  func(core.PressEvent) { toggle() },
-		Children: []core.Node{d.Trigger}}
+		Children: []core.Node{d.Trigger}})
 	clearButton := core.Show{When: func() bool { return d.Cleanable && date.Get().IsSet() }, Then: func(*core.Scope) core.Node {
 		return core.View{Role: core.RoleButton, Label: d.ClearButtonLabel, NoFocus: true, Disabled: d.Disabled,
 			Class: d.ClearButtonClass, Style: d.ClearButtonStyle,

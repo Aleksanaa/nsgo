@@ -29,6 +29,9 @@ const (
 // assistive technology, labelled with the person's name, and sizes,
 // shapes and colors are the app's.
 type Avatar struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
 	// Src is the picture; an empty URI is none.
 	Src     core.ImageSource
 	SrcFunc func() core.ImageSource
@@ -147,9 +150,9 @@ func (a Avatar) Render(cx *core.Scope) core.Node {
 	if a.Decorative || label == "" {
 		important = core.ImportantNoHideDescendants
 	}
-	return core.View{Class: a.Class, Style: a.Style, StyleFunc: a.StyleFunc, Role: core.RoleImage, Label: label, TestID: a.TestID, OnLayout: a.OnLayout, Tooltip: a.Tooltip,
+	return a.apply(a.Ref, core.View{Class: a.Class, Style: a.Style, StyleFunc: a.StyleFunc, Role: core.RoleImage, Label: label, TestID: a.TestID, OnLayout: a.OnLayout, Tooltip: a.Tooltip,
 		Accessible: !a.Decorative && label != "", ImportantForAccessibility: important,
-		Children: append([]core.Node{fallback, image}, a.Children...)}
+		Children: append([]core.Node{fallback, image}, a.Children...)})
 }
 
 // fallbackDelay is FallbackDelay's milliseconds as a delay, and whether it
@@ -191,6 +194,9 @@ func initials(name string) string {
 // overlap, rings and the overflow's shape are the app's, and assistive
 // technology hears a group.
 type AvatarGroup struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
 	// Limit is how many of its avatars show, 3 when 0 and none when
 	// negative; the others make no views.
 	Limit int
@@ -231,6 +237,6 @@ func (g AvatarGroup) Render(*core.Scope) core.Node {
 		children = append(children, core.View{Accessible: g.OverflowLabel != "", Label: g.OverflowLabel,
 			Class: g.OverflowClass, Style: g.OverflowStyle, Children: []core.Node{g.Overflow}})
 	}
-	return core.View{Class: g.Class, Style: g.Style, StyleFunc: g.StyleFunc, Role: core.RoleGroup, Label: g.Label, TestID: g.TestID, OnLayout: g.OnLayout, Tooltip: g.Tooltip,
-		Children: children}
+	return g.apply(g.Ref, core.View{Class: g.Class, Style: g.Style, StyleFunc: g.StyleFunc, Role: core.RoleGroup, Label: g.Label, TestID: g.TestID, OnLayout: g.OnLayout, Tooltip: g.Tooltip,
+		Children: children})
 }

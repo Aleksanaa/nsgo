@@ -54,6 +54,9 @@ const defaultThumbLength = 48
 // shows; it has no look of its own. Hidden, it takes no presses. Turn the
 // target's own indicator off with HideIndicator.
 type Scrollbar struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
 	// Scroll is the view it follows and moves, read in every commit.
 	Scroll func() *core.Ref
 	// Horizontal says the target scrolls sideways; read as it is made.
@@ -449,7 +452,7 @@ func (s Scrollbar) Render(cx *core.Scope) core.Node {
 	if horizontal {
 		base.Direction = core.Row
 	}
-	return core.View{Class: s.Class, Style: base.Merge(s.Style), Label: s.Label, TestID: s.TestID, NoFocus: true,
+	return s.apply(s.Ref, core.View{Class: s.Class, Style: base.Merge(s.Style), Label: s.Label, TestID: s.TestID, NoFocus: true,
 		StyleFunc: func() core.Style {
 			out := core.Style{PointerEvents: core.PointerEventsNone}
 			if takes() {
@@ -470,7 +473,7 @@ func (s Scrollbar) Render(cx *core.Scope) core.Node {
 		OnMouseEnter: func(core.MouseEvent) { c.hoverTrack(true) },
 		OnMouseLeave: func(core.MouseEvent) { c.hoverTrack(false) },
 		Responder:    c.responder(c.pressTrack),
-		Children:     []core.Node{rail}}
+		Children:     []core.Node{rail}})
 }
 
 // ScrollbarLook is the look of the built-in bars of one axis, placed in the

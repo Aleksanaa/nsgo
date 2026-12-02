@@ -90,6 +90,9 @@ func paginationItems(page, total, visible int) []PaginationItem {
 // (RenderItem). The row is made once, a place for each item it can hold,
 // so a page change changes what the places show and makes no view.
 type Pagination struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
 	Page       func() int
 	TotalPages func() int
 	// VisiblePages is the most pages shown at once, at least 5, the
@@ -141,8 +144,8 @@ func (p Pagination) Render(cx *core.Scope) core.Node {
 	}
 	children = append(children, p.Children...)
 	children = append(children, p.step(cx, false, current, total, request))
-	return core.View{Class: p.Class, Style: style, StyleFunc: p.StyleFunc, Role: core.RoleNavigation, Label: p.Label, TestID: p.TestID, OnLayout: p.OnLayout, Tooltip: p.Tooltip,
-		Children: children}
+	return p.apply(p.Ref, core.View{Class: p.Class, Style: style, StyleFunc: p.StyleFunc, Role: core.RoleNavigation, Label: p.Label, TestID: p.TestID, OnLayout: p.OnLayout, Tooltip: p.Tooltip,
+		Children: children})
 }
 
 // content is an item's content: RenderItem's while the item shows, else

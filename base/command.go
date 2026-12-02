@@ -81,6 +81,9 @@ func (r *CommandRef) MatchedCount() int {
 // Without a search field, Home, End, Space and letters by typeahead work
 // too. The rows' Focused and Checked styles are the app's: it has no look.
 type Command struct {
+	// ViewRef is its root view's, as a core.View's Ref; Ref is its handle.
+	ViewRef *core.Ref
+	Hooks
 	Items func() []CommandItem
 	// Query makes the query the app's, nil for the field's own, from
 	// DefaultQuery.
@@ -565,7 +568,7 @@ func (c Command) Render(cx *core.Scope) core.Node {
 			p.follow(reset, initial)
 		})
 	})
-	root, field := new(core.Ref), new(core.Ref)
+	root, field := refOr(c.ViewRef), new(core.Ref)
 	fieldFocused, rootFocused, composing := core.NewSignal(cx, false), core.NewSignal(cx, false), core.NewSignal(cx, false)
 	focused := func() bool {
 		if c.NoSearch {
@@ -714,9 +717,9 @@ func (c Command) Render(cx *core.Scope) core.Node {
 			return s
 		}
 	}
-	return core.View{Ref: root, ClassFunc: class, Style: c.Style, StyleFunc: style, TestID: c.TestID, OnLayout: c.OnLayout, Tooltip: c.Tooltip,
+	return c.apply(root, core.View{Ref: root, ClassFunc: class, Style: c.Style, StyleFunc: style, TestID: c.TestID, OnLayout: c.OnLayout, Tooltip: c.Tooltip,
 		Focusable: func() bool { return c.NoSearch }, OnFocus: func() { rootFocused.Set(true) }, OnBlur: func() { rootFocused.Set(false) },
-		Children: children}
+		Children: children})
 }
 
 func (p *palette) row(cx *core.Scope, r core.ListRow) core.Node {

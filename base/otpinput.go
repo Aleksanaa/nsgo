@@ -29,6 +29,9 @@ const (
 // focus styles the cell that takes the next digit, data-filled those that
 // hold one. A press anywhere on it focuses it.
 type OtpInput struct {
+	// ViewRef is its root view's, as a core.View's Ref; Ref is its handle.
+	ViewRef *core.Ref
+	Hooks
 	// Invalid is core.View.Invalid, for accessibility and aria-invalid styles.
 	Invalid func() bool
 	Length  int
@@ -291,8 +294,8 @@ func (o OtpInput) Render(cx *core.Scope) core.Node {
 				o.OnBlur()
 			}
 		}}
-	return core.View{Class: o.Class, Style: o.Style, StyleFunc: o.StyleFunc, Disabled: o.Disabled, Invalid: o.Invalid, TestID: o.TestID, OnLayout: o.OnLayout, Tooltip: o.Tooltip,
-		Children: append(groups, input)}
+	return o.apply(o.ViewRef, core.View{Class: o.Class, Style: o.Style, StyleFunc: o.StyleFunc, Disabled: o.Disabled, Invalid: o.Invalid, TestID: o.TestID, OnLayout: o.OnLayout, Tooltip: o.Tooltip,
+		Children: append(groups, input)})
 }
 
 // otpBlinker blinks the caret: its opacity, moved natively, so a blink

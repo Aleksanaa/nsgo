@@ -463,6 +463,9 @@ func segmentView(cx *core.Scope, c timeConfig, editor *core.Signal[segmentEditor
 // edit the selected segment and move between them, and a press selects
 // one. The app lays the field out and styles its parts, or draws them.
 type TimeField struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
 	// Invalid is core.View.Invalid, for accessibility and aria-invalid styles.
 	Invalid      func() bool
 	Value        func() TimeOfDay
@@ -510,6 +513,6 @@ func (t TimeField) Render(cx *core.Scope) core.Node {
 	c := timeConfig{precision: t.Precision, cycle: t.HourCycle.of(cx), disabled: t.Disabled, invalid: t.Invalid, label: t.Label,
 		segment:   parts.Of(t.SegmentClass, t.SegmentStyle, t.SegmentStyleFunc),
 		separator: part{Class: t.SeparatorClass, Style: t.SeparatorStyle}, renderSegment: t.RenderSegment}
-	return core.View{Class: t.Class, Style: calendarRow.Merge(t.Style), StyleFunc: t.StyleFunc, Disabled: t.Disabled, Invalid: t.Invalid, TestID: t.TestID,
-		OnLayout: t.OnLayout, Tooltip: t.Tooltip, Children: timeField(cx, c, value, changed)}
+	return t.apply(t.Ref, core.View{Class: t.Class, Style: calendarRow.Merge(t.Style), StyleFunc: t.StyleFunc, Disabled: t.Disabled, Invalid: t.Invalid, TestID: t.TestID,
+		OnLayout: t.OnLayout, Tooltip: t.Tooltip, Children: timeField(cx, c, value, changed)})
 }

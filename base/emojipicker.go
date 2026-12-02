@@ -286,6 +286,9 @@ func (r *EmojiPickerRef) MatchedCount() int {
 // labels come from base/locales. Emoji data is loaded lazily on first render
 // so apps that never use EmojiPicker link none of it.
 type EmojiPicker struct {
+	// ViewRef is its root view's, as a core.View's Ref; Ref is its handle.
+	ViewRef *core.Ref
+	Hooks
 	// Query makes the search query controlled, nil for internal state seeded
 	// from DefaultQuery.
 	Query         func() *string
@@ -890,7 +893,7 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 		}
 	}
 
-	root, field := new(core.Ref), new(core.Ref)
+	root, field := refOr(p.ViewRef), new(core.Ref)
 	fieldFocused := core.NewSignal(cx, false)
 	rootFocused := core.NewSignal(cx, false)
 	composing := core.NewSignal(cx, false)
@@ -1236,7 +1239,7 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 	}
 	children = append(children, keys, emptyFieldNav)
 
-	return core.View{
+	return p.apply(root, core.View{
 		Ref:  root,
 		Role: core.RoleGrid,
 		LabelFunc: func() string {
@@ -1260,7 +1263,7 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 		OnLayout:  p.OnLayout,
 		Tooltip:   p.Tooltip,
 		Children:  children,
-	}
+	})
 }
 
 var skinToneHandSamples = []string{"✋🏻", "✋🏼", "✋🏽", "✋🏾", "✋🏿"}

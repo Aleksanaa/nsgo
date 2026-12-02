@@ -26,6 +26,9 @@ func revealSpringFor(height core.Points) core.LayoutTransition {
 // made the first time it opens and kept while closed, out of layout and
 // hidden from assistive technology, so what is inside keeps its state.
 type Collapsible struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
 	Open func() bool
 	// Reveal opens and closes it with a clipped height that springs, in a
 	// region that is there while closed too, zero high, so a gap of the
@@ -75,8 +78,8 @@ func (c Collapsible) Render(cx *core.Scope) core.Node {
 				Children: []core.Node{c.Content}}
 		}}
 	}
-	return core.View{Class: c.Class, Style: c.Style, StyleFunc: c.StyleFunc, TestID: c.TestID, OnLayout: c.OnLayout, Tooltip: c.Tooltip,
-		Children: append(append([]core.Node(nil), c.Children...), content)}
+	return c.apply(c.Ref, core.View{Class: c.Class, Style: c.Style, StyleFunc: c.StyleFunc, TestID: c.TestID, OnLayout: c.OnLayout, Tooltip: c.Tooltip,
+		Children: append(append([]core.Node(nil), c.Children...), content)})
 }
 
 // reveal follows open for Reveal's region: whether the region shows open,

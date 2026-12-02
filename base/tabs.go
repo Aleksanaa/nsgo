@@ -11,6 +11,9 @@ import (
 // Tab is one tab of a tab list, in Tabs with the others. The app keeps
 // which is selected and shows its content beside the list.
 type Tab struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
 	// Invalid is core.View.Invalid, for accessibility and aria-invalid styles.
 	Invalid  func() bool
 	Selected func() bool
@@ -39,8 +42,8 @@ func (t Tab) Render(cx *core.Scope) core.Node {
 	if press == nil {
 		press = func(core.PressEvent) {}
 	}
-	return rovingView(cx, core.View{Class: t.Class, Style: t.Style, StyleFunc: t.StyleFunc, Role: core.RoleTab, Label: t.Label, LabelFunc: t.LabelFunc, Hint: t.Hint, HintFunc: t.HintFunc, TestID: t.TestID, OnLayout: t.OnLayout, Tooltip: t.Tooltip,
-		AccessibilityValue: t.AccessibilityValue, Disabled: t.Disabled, Invalid: t.Invalid, Selected: t.Selected, OnPress: press, Children: t.Children}, t.Selected, func() { press(core.PressEvent{}) })
+	return rovingView(cx, t.apply(t.Ref, core.View{Class: t.Class, Style: t.Style, StyleFunc: t.StyleFunc, Role: core.RoleTab, Label: t.Label, LabelFunc: t.LabelFunc, Hint: t.Hint, HintFunc: t.HintFunc, TestID: t.TestID, OnLayout: t.OnLayout, Tooltip: t.Tooltip,
+		AccessibilityValue: t.AccessibilityValue, Disabled: t.Disabled, Invalid: t.Invalid, Selected: t.Selected, OnPress: press, Children: t.Children}), t.Selected, func() { press(core.PressEvent{}) })
 }
 
 // tabsIndicator is how a tab list's indicator moves to another tab:
@@ -54,6 +57,9 @@ var tabsIndicator = core.LayoutTransition{Curve: core.LayoutSpring, Response: 28
 // first and last, and the tab reached reports a press. It holds no value
 // and no content.
 type Tabs struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
 	// Invalid is core.View.Invalid, for accessibility and aria-invalid styles.
 	Invalid   func() bool
 	Class     string
@@ -83,8 +89,8 @@ func (t Tabs) Render(cx *core.Scope) core.Node {
 	if t.IndicatorClass != "" || !reflect.ValueOf(t.IndicatorStyle).IsZero() {
 		children = append([]core.Node{t.indicator(group)}, children...)
 	}
-	return core.View{Class: t.Class, Style: t.Style, StyleFunc: t.StyleFunc, Role: core.RoleTabList, Invalid: t.Invalid, Label: t.Label, LabelFunc: t.LabelFunc, TestID: t.TestID, OnLayout: t.OnLayout, Tooltip: t.Tooltip,
-		Children: children}
+	return t.apply(t.Ref, core.View{Class: t.Class, Style: t.Style, StyleFunc: t.StyleFunc, Role: core.RoleTabList, Invalid: t.Invalid, Label: t.Label, LabelFunc: t.LabelFunc, TestID: t.TestID, OnLayout: t.OnLayout, Tooltip: t.Tooltip,
+		Children: children})
 }
 
 // indicator is the view on the selected tab.

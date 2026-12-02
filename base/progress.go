@@ -11,6 +11,9 @@ import (
 // and an indicator inside it, as long as Value's share of the track while
 // determinate, then its children, which assistive technology reads.
 type Progress struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
 	// Value is a percentage from 0 to 100, clamped; NaN is none yet.
 	Value func() float32
 	// Axis is the direction of the track: the indicator fills it from the
@@ -84,7 +87,7 @@ func (p Progress) Render(*core.Scope) core.Node {
 		}
 		return s
 	}}
-	return core.View{Class: p.Class, Style: p.Style, StyleFunc: p.StyleFunc, Role: core.RoleProgressBar, Label: p.Label, LabelFunc: p.LabelFunc, TestID: p.TestID, OnLayout: p.OnLayout, Tooltip: p.Tooltip,
+	return p.apply(p.Ref, core.View{Class: p.Class, Style: p.Style, StyleFunc: p.StyleFunc, Role: core.RoleProgressBar, Label: p.Label, LabelFunc: p.LabelFunc, TestID: p.TestID, OnLayout: p.OnLayout, Tooltip: p.Tooltip,
 		Accessible: true,
 		AccessibilityValue: func() core.AccessibilityValue {
 			if is(p.Indeterminate) {
@@ -97,5 +100,5 @@ func (p Progress) Render(*core.Scope) core.Node {
 			return v
 		},
 		Children: append([]core.Node{core.View{Class: p.TrackClass, Style: track.Merge(p.TrackStyle), StyleFunc: p.TrackStyleFunc,
-			Children: []core.Node{indicator}}}, p.Children...)}
+			Children: []core.Node{indicator}}}, p.Children...)})
 }

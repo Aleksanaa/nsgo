@@ -33,6 +33,9 @@ func colorNotationOf(f ColorFormat) int {
 // notation the picker around it spells the color in, which
 // ColorNotationMenu chooses, each with its letter as a scrub handle.
 type ColorChannels struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
 	// Number draws each field, as ColorField's.
 	Number func(NumberInput) core.Node
 	Class  string
@@ -43,12 +46,12 @@ type ColorChannels struct {
 // Render implements core.Node.
 func (c ColorChannels) Render(cx *core.Scope) core.Node {
 	picker := colorStateOf(cx)
-	return core.View{Class: c.Class, Style: c.Style, TestID: c.TestID, Children: []core.Node{core.Dynamic(func(*core.Scope) core.Node {
+	return c.apply(c.Ref, core.View{Class: c.Class, Style: c.Style, TestID: c.TestID, Children: []core.Node{core.Dynamic(func(*core.Scope) core.Node {
 		n := colorNotations[picker.notation.Get()]
 		fields := make(core.Group, len(n.channels))
 		for i, channel := range n.channels {
 			fields[i] = ColorField{ColorSpace: n.space, Channel: channel, Letter: n.letters[i], Number: c.Number}
 		}
 		return fields
-	})}}
+	})}})
 }

@@ -15,6 +15,9 @@ import (
 // ToggleGroups too; other controls stay stops of their own and keep their
 // arrows. It lays its children out along Axis and has no look.
 type Toolbar struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
 	// Axis is the way its items run, read as it is made.
 	Axis Axis
 	// Disabled disables every item, whatever its own.
@@ -43,14 +46,17 @@ func (t Toolbar) Render(cx *core.Scope) core.Node {
 	group := newRoving(cx, true)
 	group.toolbar, group.axis, group.hasAxis = true, t.Axis, true
 	barKey.Provide(cx, &bar{roving: group, disabled: t.Disabled, axis: t.Axis, toolbar: true, menu: new(*popup)})
-	return core.View{Class: t.Class, Style: axisStyle(t.Axis, t.Style), StyleFunc: t.StyleFunc, Role: core.RoleToolbar, Label: t.Label, TestID: t.TestID, OnLayout: t.OnLayout, Tooltip: t.Tooltip,
-		Children: append(slices.Clip(t.Children), group.keys())}
+	return t.apply(t.Ref, core.View{Class: t.Class, Style: axisStyle(t.Axis, t.Style), StyleFunc: t.StyleFunc, Role: core.RoleToolbar, Label: t.Label, TestID: t.TestID, OnLayout: t.OnLayout, Tooltip: t.Tooltip,
+		Children: append(slices.Clip(t.Children), group.keys())})
 }
 
 // ToolbarGroup is a run of related items in a Toolbar (undo and redo):
 // assistive technology hears the group and its label; its items are the
 // toolbar's, and it lays them out along the toolbar's Axis.
 type ToolbarGroup struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
 	// Disabled disables every item of the group, whatever its own.
 	Disabled  func() bool
 	Class     string
@@ -73,13 +79,16 @@ func (t ToolbarGroup) Render(cx *core.Scope) core.Node {
 			style = axisStyle(outer.axis, style)
 		}
 	}
-	return core.View{Class: t.Class, Style: style, StyleFunc: t.StyleFunc, Role: core.RoleGroup, Label: t.Label, TestID: t.TestID, OnLayout: t.OnLayout, Tooltip: t.Tooltip,
-		Children: t.Children}
+	return t.apply(t.Ref, core.View{Class: t.Class, Style: style, StyleFunc: t.StyleFunc, Role: core.RoleGroup, Label: t.Label, TestID: t.TestID, OnLayout: t.OnLayout, Tooltip: t.Tooltip,
+		Children: t.Children})
 }
 
 // ToolbarSeparator is a line between runs of a Toolbar's items, a view the
 // app styles, never a stop of the keyboard focus.
 type ToolbarSeparator struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
 	Class     string
 	Style     core.Style
 	StyleFunc func() core.Style
@@ -88,5 +97,5 @@ type ToolbarSeparator struct {
 
 // Render implements core.Node.
 func (t ToolbarSeparator) Render(*core.Scope) core.Node {
-	return core.View{Class: t.Class, Style: t.Style, StyleFunc: t.StyleFunc, TestID: t.TestID, NoFocus: true}
+	return t.apply(t.Ref, core.View{Class: t.Class, Style: t.Style, StyleFunc: t.StyleFunc, TestID: t.TestID, NoFocus: true})
 }

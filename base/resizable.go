@@ -59,6 +59,9 @@ const (
 // HandleStyle and HandleThumbStyle follow its hover and press with a
 // GroupStyle.
 type ResizablePanelGroup struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
 	Axis   Axis
 	Panels []ResizablePanel
 	// OnResize receives every visible panel's size after a drag or a
@@ -424,7 +427,7 @@ func (g ResizablePanelGroup) Render(cx *core.Scope) core.Node {
 		return out
 	}
 	// It fills its container, as NSH's does, unless the app sizes it.
-	return core.View{Class: strings.TrimSpace("size-full " + g.Class), Style: g.Style, StyleFunc: style, TestID: g.TestID, Tooltip: g.Tooltip,
+	return g.apply(g.Ref, core.View{Class: strings.TrimSpace("size-full " + g.Class), Style: g.Style, StyleFunc: style, TestID: g.TestID, Tooltip: g.Tooltip,
 		OnLayout: func(b core.Bounds) {
 			size := b.Size.Width
 			if !horizontal {
@@ -437,7 +440,7 @@ func (g ResizablePanelGroup) Render(cx *core.Scope) core.Node {
 				g.OnLayout(b)
 			}
 		},
-		Children: children}
+		Children: children})
 }
 
 // maxLength is a maximum size, none when unbounded.

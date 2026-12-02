@@ -15,6 +15,7 @@ import (
 // the value. Up, Down, Return and Space open it from the focused trigger,
 // and letters choose by typeahead.
 type Select struct {
+	Hooks
 	// Ref and LabelledBy are the trigger view's, as a core.View's.
 	Ref        *core.Ref
 	LabelledBy []*core.Ref
@@ -272,7 +273,7 @@ func (s Select) Render(cx *core.Scope) core.Node {
 			width.Set(b.Size.Width)
 		}
 	}
-	trigger := core.View{Ref: anchor, Class: s.Class, Style: s.Style, StyleFunc: s.StyleFunc, Label: s.Label, LabelFunc: s.LabelFunc, LabelledBy: s.LabelledBy, TestID: s.TestID, Role: core.RoleCombobox, Invalid: s.Invalid,
+	trigger := s.apply(anchor, core.View{Ref: anchor, Class: s.Class, Style: s.Style, StyleFunc: s.StyleFunc, Label: s.Label, LabelFunc: s.LabelFunc, LabelledBy: s.LabelledBy, TestID: s.TestID, Role: core.RoleCombobox, Invalid: s.Invalid,
 		Disabled: s.Disabled, Focusable: func() bool { return !disabled() }, Expanded: st.open, ShowsExpanded: true,
 		AccessibilityValue: func() core.AccessibilityValue {
 			if v := current.Get(); v != nil {
@@ -286,7 +287,7 @@ func (s Select) Render(cx *core.Scope) core.Node {
 			how = openedByPress
 			change(!core.Untracked(cx, st.open), ReasonTriggerPress)
 		},
-		Children: []core.Node{s.Trigger}}
+		Children: []core.Node{s.Trigger}})
 	// A sibling of the trigger, so a press on it never opens the list.
 	clear := core.Show{When: func() bool { return s.Cleanable && current.Get() != nil }, Then: func(*core.Scope) core.Node {
 		return core.View{Role: core.RoleButton, Label: s.ClearButtonLabel, NoFocus: true, Disabled: s.Disabled,

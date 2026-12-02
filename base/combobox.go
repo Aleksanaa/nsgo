@@ -15,6 +15,9 @@ import (
 // toggles, leaving it open. OnConfirm reports the value on every close;
 // Mod+Return closes it as it is. It has no look.
 type Combobox struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
 	// Invalid is core.View.Invalid, for accessibility and aria-invalid styles.
 	Invalid      func() bool
 	Items        func() []SelectItem
@@ -110,7 +113,7 @@ func (c Combobox) Render(cx *core.Scope) core.Node {
 	cx.Effect(func() { latest = current.Get() })
 	searching := func() bool { return true }
 	lb := newListbox(cx, c.Items, searching, listQuery{controlled: c.Query, def: func() string { return c.DefaultQuery }})
-	anchor, field := new(core.Ref), new(core.Ref)
+	anchor, field := refOr(c.Ref), new(core.Ref)
 	// typed: something was typed since the list opened, so the input shows
 	// the query, else one value's title. pending is what was typed while
 	// closed, and replaced the chosen title the first characters followed.
@@ -345,12 +348,12 @@ func (c Combobox) Render(cx *core.Scope) core.Node {
 		children = append(children, c.Suffix)
 	}
 	children = append(children, lb.keys(st.open, pick), closedKeys, confirmKey, lb.present(cx, anchor, width, false, list, hooks))
-	return core.View{Ref: anchor, Class: c.Class, Style: core.Style{Direction: core.Row}.Merge(c.Style), StyleFunc: c.StyleFunc,
+	return c.apply(anchor, core.View{Ref: anchor, Class: c.Class, Style: core.Style{Direction: core.Row}.Merge(c.Style), StyleFunc: c.StyleFunc,
 		TestID: c.TestID, Tooltip: c.Tooltip, Invalid: c.Invalid,
 		OnLayout: func(b core.Bounds) {
 			width.Set(b.Size.Width)
 			if c.OnLayout != nil {
 				c.OnLayout(b)
 			}
-		}, Children: children}
+		}, Children: children})
 }

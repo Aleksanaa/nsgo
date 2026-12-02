@@ -10,6 +10,9 @@ import (
 // goes on to what is under the pointer; on touch screens a transparent
 // backdrop takes it, so it only closes the popover.
 type Popover struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
 	Open         func() bool
 	DefaultOpen  bool
 	OnOpenChange func(open bool, reason Reason)
@@ -57,15 +60,15 @@ func (p Popover) Render(cx *core.Scope) core.Node {
 	m := newPopupMotion(cx, st.open, parts.Part{Class: p.StartingClass, Style: p.StartingStyle},
 		parts.Part{Class: p.EndingClass, Style: p.EndingStyle})
 	st.lifecycle(cx, m.shown.Get)
-	anchor, panel := new(core.Ref), new(core.Ref)
+	anchor, panel := refOr(p.Ref), new(core.Ref)
 	st.focusBack(cx, anchor, panel)
 	outside := func() { st.cancel(ReasonPressOutside, p.NoCloseOnPressOutside) }
 	around := popupBar(cx)
 	return core.Group{
-		barTrigger(cx, around, core.View{Ref: anchor, Class: p.Class, Style: p.Style, StyleFunc: p.StyleFunc, Label: p.Label, LabelFunc: p.LabelFunc, TestID: p.TestID, OnLayout: p.OnLayout, Tooltip: p.Tooltip, Role: core.RoleButton,
+		barTrigger(cx, around, p.apply(anchor, core.View{Ref: anchor, Class: p.Class, Style: p.Style, StyleFunc: p.StyleFunc, Label: p.Label, LabelFunc: p.LabelFunc, TestID: p.TestID, OnLayout: p.OnLayout, Tooltip: p.Tooltip, Role: core.RoleButton,
 			Expanded: st.open, ShowsExpanded: true,
 			OnPress:  func(core.PressEvent) { st.set(!st.open(), ReasonTriggerPress) },
-			Children: []core.Node{p.Trigger}}),
+			Children: []core.Node{p.Trigger}})),
 		core.Show{When: m.shown.Get, Then: func(cx *core.Scope) core.Node {
 			popup := m.overlay(core.Overlay{
 				Anchor: anchor, AnchorContent: true, Placement: p.Placement, Align: p.Align, Offset: p.Offset, Margin: p.Margin,

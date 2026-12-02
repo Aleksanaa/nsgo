@@ -79,6 +79,9 @@ func (s *colorState) emit(end bool) {
 // its end, with the color written as Format says, which is also the
 // notation ColorChannels start in.
 type ColorPicker struct {
+	// Ref is its root view's, as a core.View's.
+	Ref *core.Ref
+	Hooks
 	// Invalid is core.View.Invalid, for accessibility and aria-invalid styles.
 	Invalid      func() bool
 	Value        func() core.Color
@@ -134,7 +137,7 @@ func (p ColorPicker) Render(cx *core.Scope) core.Node {
 		})
 	}
 	colorKey.Provide(cx, s)
-	return core.View{Class: p.Class, Style: p.Style, Disabled: p.Disabled, Invalid: p.Invalid, TestID: p.TestID, OnLayout: p.OnLayout, Tooltip: p.Tooltip, Children: p.Children}
+	return p.apply(p.Ref, core.View{Class: p.Class, Style: p.Style, Disabled: p.Disabled, Invalid: p.Invalid, TestID: p.TestID, OnLayout: p.OnLayout, Tooltip: p.Tooltip, Children: p.Children})
 }
 
 // colorDragging is what a thumb shows while it moves.
