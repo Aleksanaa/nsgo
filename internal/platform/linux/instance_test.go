@@ -214,9 +214,15 @@ func TestInstancePathIsPrivate(t *testing.T) {
 	}
 }
 
-// privateTempDir is a temporary directory only this user may enter, as $XDG_RUNTIME_DIR is: t.TempDir's are open to others to read.
+// privateTempDir returns a temporary directory only this user may enter, as
+// $XDG_RUNTIME_DIR is, and short enough for the socket it holds: t.TempDir
+// names the test and leaves no room in the address.
 func privateTempDir(t *testing.T) string {
-	dir := t.TempDir()
+	dir, err := os.MkdirTemp("", "nsgo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
 	if err := os.Chmod(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
