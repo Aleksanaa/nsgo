@@ -151,27 +151,27 @@ func (ta *testAudio) native(fn func()) {
 	})
 }
 
-// engineStarts reports whether the sounds' engine starts and renders, starting it.
-// A headless machine can start the engine but run no IO cycle. Its first playback
-// then aborts the process with an Objective-C exception that Go cannot recover,
-// so the test skips instead.
-func (ta *testAudio) engineStarts() bool {
+// outputUnavailable starts the sounds' engine and waits for its output to render,
+// returning why a test cannot play, or "" once it renders. A headless machine can
+// start the engine but run no IO cycle; its first playback then aborts the process
+// with an Objective-C exception that Go cannot recover, so the test skips instead.
+func (ta *testAudio) outputUnavailable() string {
 	var started bool
 	onMain(func() {
 		ta.audio.queue.push(func() { started = ta.audio.startEngine() != 0 })
 		ta.audio.flush()
 	})
 	if !started {
-		return false
+		return "AVAudioEngine cannot open the test host's audio output"
 	}
 	for deadline := time.Now().Add(time.Second); ; {
 		var rendered bool
-		onMain(func() { rendered = ta.audio.outputRenders() })
+		ta.native(func() { rendered = ta.audio.outputRenders() })
 		if rendered {
-			return true
+			return ""
 		}
 		if time.Now().After(deadline) {
-			return false
+			return "AVAudioEngine started but its output ran no IO cycle within a second"
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -182,7 +182,7 @@ func (a *Audio) outputRenders() bool {
 	if a.engine == 0 {
 		return false
 	}
-	node := a.audioEngine().Send(sel("outputNode"))
+	node := a.engine.Send(sel("outputNode"))
 	return node != 0 && objc.Send[objc.ID](node, sel("lastRenderTime")) != 0
 }
 
@@ -353,8 +353,8 @@ func TestScheduledSoundsAreHalfASecondApartInTheMixer(t *testing.T) {
 			onMain(func() { mixer.Send(sel("removeTapOnBus:"), uint(0)) })
 		}
 	})
-	if !ta.engineStarts() {
-		t.Skip("AVAudioEngine cannot open the test host's audio output")
+	if reason := ta.outputUnavailable(); reason != "" {
+		t.Skip(reason)
 	}
 	// Reuse nodes that have already played a buffer, as a running app does when it schedules the next pair of sounds.
 	warm := driver.AudioRequest{Command: driver.AudioPlay, Rate: 1}
@@ -529,9 +529,9 @@ func TestRaisedSoundPlaybackLimitKeepsTheRestrictedCap(t *testing.T) {
 	ta.send(1, driver.AudioRequest{Command: driver.AudioLoad, Source: driver.ImageSource{Data: wav(5 * time.Second)},
 		MaxBytes: driver.MaxSoundBytes, MaxDuration: driver.MaxSoundDuration})
 	ta.wait(1, driver.AudioLoaded, 5*time.Second, nil)
-	available := ta.engineStarts()
+	unavailable := ta.outputUnavailable()
 	onMain(func() {
-		if !available {
+		if unavailable != "" {
 			return
 		}
 		play := driver.AudioRequest{Command: driver.AudioPlay, Volume: 0.01, Rate: 1, MaxPlaybacks: limit}
@@ -559,8 +559,8 @@ func TestRaisedSoundPlaybackLimitKeepsTheRestrictedCap(t *testing.T) {
 			t.Errorf("voices = %d, want %d", n, limit)
 		}
 	})
-	if !available {
-		t.Skip("AVAudioEngine cannot open the test host's audio output")
+	if unavailable != "" {
+		t.Skip(unavailable)
 	}
 }
 

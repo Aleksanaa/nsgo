@@ -16,8 +16,8 @@ func TestShortSoundsLeaveTheMainThreadFree(t *testing.T) {
 	ta.send(1, driver.AudioRequest{Command: driver.AudioLoad, Source: driver.ImageSource{Data: toneWAV(60*time.Millisecond, 22050, 1)},
 		MaxBytes: driver.MaxSoundBytes, MaxDuration: driver.MaxSoundDuration})
 	ta.wait(1, driver.AudioLoaded, 5*time.Second, nil)
-	if !ta.engineStarts() {
-		t.Skip("AVAudioEngine cannot open the test host's audio output")
+	if reason := ta.outputUnavailable(); reason != "" {
+		t.Skip(reason)
 	}
 	time.Sleep(200 * time.Millisecond)
 
