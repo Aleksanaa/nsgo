@@ -238,9 +238,12 @@ func main(){ nsgo.Run(func(cx *core.Scope) core.Node { return core.Text{Content:
 		t.Errorf("%s does not cache launch image %s:\n%s", offlineWorkerName, launchImage[1], worker)
 	}
 
-	// The module waits for the test, which holds the page on its launch screen.
+	// The module waits for the test, which holds the page on its launch screen
+	// and releases it only once its request waits on the gate: a page asks for
+	// its module only after its scripts load, which can be after its launch image.
 	var mu sync.Mutex
 	gate := make(chan struct{})
+	asked := make(chan struct{}, 1)
 	site := webFiles(out)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -248,6 +251,10 @@ func main(){ nsgo.Run(func(cx *core.Scope) core.Node { return core.Text{Content:
 			mu.Lock()
 			wait := gate
 			mu.Unlock()
+			select {
+			case asked <- struct{}{}:
+			default:
+			}
 			select {
 			case <-wait:
 			case <-r.Context().Done():
@@ -299,6 +306,11 @@ func main(){ nsgo.Run(func(cx *core.Scope) core.Node { return core.Text{Content:
 		want := background + " | " + background + " | rgb(242, 193, 78) | 128"
 		if got != want {
 			t.Errorf("%s loading page = %q, want %q", scheme, got, want)
+		}
+		select {
+		case <-asked:
+		case <-time.After(60 * time.Second):
+			t.Fatalf("%s app never asked for its module; console=%s", scheme, console.String())
 		}
 		mu.Lock()
 		close(gate)
