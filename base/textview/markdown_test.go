@@ -115,3 +115,78 @@ func TestPlainText(t *testing.T) {
 		t.Errorf("PlainText = %q, want %q", got, want)
 	}
 }
+
+func TestStandaloneAutolinksAndType7HTMLBlocks(t *testing.T) {
+	autolinkCases := []struct {
+		name  string
+		src   string
+		url   string
+		label string
+	}{
+		{"https", "<https://example.com/issues/582#issuecomment-8461>", "https://example.com/issues/582#issuecomment-8461", "https://example.com/issues/582#issuecomment-8461"},
+		{"http", "<http://example.com/path?a=1&b=2>", "http://example.com/path?a=1&b=2", "http://example.com/path?a=1&b=2"},
+		{"mailto", "<mailto:user@example.com>", "mailto:user@example.com", "mailto:user@example.com"},
+		{"email", "<user@example.com>", "mailto:user@example.com", "user@example.com"},
+		{"custom-scheme", "<foo-bar+1.2://host/path>", "foo-bar+1.2://host/path", "foo-bar+1.2://host/path"},
+	}
+	for _, tc := range autolinkCases {
+		for _, noHTML := range []bool{false, true} {
+			name := tc.name
+			if noHTML {
+				name += "/NoHTML"
+			}
+			t.Run(name, func(t *testing.T) {
+				doc := ParseWith("Intro:\n\n"+tc.src, Options{NoHTML: noHTML})
+				want := []Block{
+					Paragraph{Content: []Inline{Text{"Intro:"}}},
+					Paragraph{Content: []Inline{Link{URL: tc.url, Content: []Inline{Text{tc.label}}}}},
+				}
+				if !reflect.DeepEqual(doc.Blocks, want) {
+					t.Errorf("got  %#v\nwant %#v", doc.Blocks, want)
+				}
+			})
+		}
+	}
+
+	// Non-tag angle constructs must not start a Type 7 HTML block or scan as
+	// inline HTML, so they stay literal text and the next line parses as Markdown.
+	for _, invalidTag := range []string{"<foo.bar>", "<foo/bar>", "<a=b>", "</foo:bar>", "</foo.bar>"} {
+		for _, noHTML := range []bool{false, true} {
+			name := "not-html-block/" + invalidTag
+			if noHTML {
+				name += "/NoHTML"
+			}
+			t.Run(name, func(t *testing.T) {
+				doc := ParseWith(invalidTag+"\n*em*", Options{NoHTML: noHTML})
+				want := []Block{
+					Paragraph{Content: []Inline{Text{invalidTag + " "}, Emphasis{[]Inline{Text{"em"}}}}},
+				}
+				if !reflect.DeepEqual(doc.Blocks, want) {
+					t.Errorf("got  %#v\nwant %#v", doc.Blocks, want)
+				}
+			})
+		}
+	}
+
+	// Valid Type 6 and Type 7 HTML blocks stay HTML blocks: subsequent lines
+	// before a blank line are kept verbatim, and NoHTML renders them literally.
+	htmlBlockCases := []string{
+		"<div>\n*raw*",
+		"<custom-tag>\n*raw*",
+		`<custom-tag class="x">` + "\n*raw*",
+		"<custom-tag/>\n*raw*",
+		"<custom-tag />\n*raw*",
+		"</custom-tag>\n*raw*",
+	}
+	for _, src := range htmlBlockCases {
+		t.Run("html-block/"+src, func(t *testing.T) {
+			doc := ParseWith(src, Options{NoHTML: true})
+			want := []Block{
+				Paragraph{Content: []Inline{Text{src}}},
+			}
+			if !reflect.DeepEqual(doc.Blocks, want) {
+				t.Errorf("got  %#v\nwant %#v", doc.Blocks, want)
+			}
+		})
+	}
+}

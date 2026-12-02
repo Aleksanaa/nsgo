@@ -2125,7 +2125,7 @@ func scanInlineHTMLTag(src string, pos int) (int, bool) {
 		if j >= len(s) || !isASCIILetter(s[j]) {
 			return 0, false
 		}
-		for j < len(s) && (isASCIILetter(s[j]) || isDigit(s[j]) || s[j] == '-' || s[j] == ':' || s[j] == '.') {
+		for j < len(s) && (isASCIILetter(s[j]) || isDigit(s[j]) || s[j] == '-') {
 			j++
 		}
 		for j < len(s) && isSpaceOrNewline(s[j]) {
@@ -2141,8 +2141,23 @@ func scanInlineHTMLTag(src string, pos int) (int, bool) {
 		return 0, false
 	}
 	j := 2
-	for j < len(s) && (isASCIILetter(s[j]) || isDigit(s[j]) || s[j] == '-' || s[j] == ':' || s[j] == '.') {
+	for j < len(s) && (isASCIILetter(s[j]) || isDigit(s[j]) || s[j] == '-') {
 		j++
+	}
+	if j >= len(s) {
+		return 0, false
+	}
+	if s[j] == '>' {
+		return pos + j + 1, true
+	}
+	if s[j] == '/' {
+		if j+1 < len(s) && s[j+1] == '>' {
+			return pos + j + 2, true
+		}
+		return 0, false
+	}
+	if !isSpaceOrNewline(s[j]) {
+		return 0, false
 	}
 	inSingle, inDouble := false, false
 	for j < len(s) {
