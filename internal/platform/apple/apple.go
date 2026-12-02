@@ -101,6 +101,12 @@ func registerSyscall(fn any, lib uintptr, name string) {
 		*fn = func(a uintptr) uintptr { r, _, _ := purego.SyscallN(sym, a); return r }
 	case *func(uintptr) bool:
 		*fn = func(a uintptr) bool { r, _, _ := purego.SyscallN(sym, a); return byte(r) != 0 }
+	case *func(uintptr) int:
+		*fn = func(a uintptr) int { r, _, _ := purego.SyscallN(sym, a); return int(r) }
+	case *func(uintptr, int) uintptr:
+		*fn = func(a uintptr, i int) uintptr { r, _, _ := purego.SyscallN(sym, a, uintptr(i)); return r }
+	case *func(uintptr, uintptr, uintptr) uintptr:
+		*fn = func(a, b, c uintptr) uintptr { r, _, _ := purego.SyscallN(sym, a, b, c); return r }
 	case *func(uintptr, uintptr):
 		*fn = func(a, b uintptr) { purego.SyscallN(sym, a, b) }
 	case *func(uintptr, int32):

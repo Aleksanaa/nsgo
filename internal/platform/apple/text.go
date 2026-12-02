@@ -92,28 +92,12 @@ var (
 func loadText(cf, cg uintptr) {
 	ct := load("/System/Library/Frameworks/CoreText.framework/CoreText")
 	reg := purego.RegisterLibFunc
-	symCFAttributedStringCreate := symbol(cf, "CFAttributedStringCreate")
-	cfAttributedStringCreate = func(alloc, str, attrs uintptr) uintptr {
-		r, _, _ := purego.SyscallN(symCFAttributedStringCreate, alloc, str, attrs)
-		return r
-	}
-	symCFAttributedStringLength := symbol(cf, "CFAttributedStringGetLength")
-	cfAttributedStringLength = func(str uintptr) int {
-		r, _, _ := purego.SyscallN(symCFAttributedStringLength, str)
-		return int(r)
-	}
+	registerSyscall(&cfAttributedStringCreate, cf, "CFAttributedStringCreate")
+	registerSyscall(&cfAttributedStringLength, cf, "CFAttributedStringGetLength")
 	reg(&cfAttributedStringSubstr, cf, "CFAttributedStringCreateWithSubstring")
 	reg(&cfAttributedStringAttrsAt, cf, "CFAttributedStringGetAttributes")
-	symCFArrayGetCount := symbol(cf, "CFArrayGetCount")
-	cfArrayGetCount = func(a uintptr) int {
-		r, _, _ := purego.SyscallN(symCFArrayGetCount, a)
-		return int(r)
-	}
-	symCFArrayGetValueAtIndex := symbol(cf, "CFArrayGetValueAtIndex")
-	cfArrayGetValueAtIndex = func(a uintptr, i int) uintptr {
-		r, _, _ := purego.SyscallN(symCFArrayGetValueAtIndex, a, uintptr(i))
-		return r
-	}
+	registerSyscall(&cfArrayGetCount, cf, "CFArrayGetCount")
+	registerSyscall(&cfArrayGetValueAtIndex, cf, "CFArrayGetValueAtIndex")
 	reg(&cgPathCreateWithRect, cg, "CGPathCreateWithRect")
 	registerSyscall(&cgPathRelease, cg, "CGPathRelease")
 	registerSyscall(&cgContextSaveGState, cg, "CGContextSaveGState")
@@ -150,11 +134,7 @@ func loadText(cf, cg uintptr) {
 	reg(&cfAttributedStringMutable, cf, "CFAttributedStringCreateMutableCopy")
 	reg(&cfAttributedStringSetAttrs, cf, "CFAttributedStringSetAttributes")
 	registerSyscall(&ctLineGetGlyphRuns, ct, "CTLineGetGlyphRuns")
-	symCTRunGetGlyphCount := symbol(ct, "CTRunGetGlyphCount")
-	ctRunGetGlyphCount = func(run uintptr) int {
-		r, _, _ := purego.SyscallN(symCTRunGetGlyphCount, run)
-		return int(r)
-	}
+	registerSyscall(&ctRunGetGlyphCount, ct, "CTRunGetGlyphCount")
 	reg(&ctRunGetStringIndices, ct, "CTRunGetStringIndices")
 	reg(&ctRunGetPositions, ct, "CTRunGetPositions")
 	reg(&ctRunGetAdvances, ct, "CTRunGetAdvances")
@@ -207,6 +187,20 @@ type fontKey struct {
 	features string
 }
 
+// fontKeyOf returns the key Font and fontStrut cache f under.
+func fontKeyOf(f driver.Font) fontKey {
+	return fontKey{
+		family:   f.Family,
+		language: f.Language,
+		size:     float64(f.Size),
+		weight:   f.Weight,
+		italic:   f.Italic,
+		variant:  f.Variant,
+		axes:     driver.FontAxesKey(f),
+		features: driver.FontFeaturesKey(f),
+	}
+}
+
 // fontCacheLimit bounds the cache. A screen uses a handful of fonts; an
 // app that animates its font size would otherwise add one per frame.
 const fontCacheLimit = 64
@@ -230,16 +224,7 @@ func clearFontStrutCache() {
 // caching them per fontKey so Prepare does not repeat three reflected CoreText
 // calls on every text run.
 func fontStrut(f driver.Font) strutSpec {
-	k := fontKey{
-		family:   f.Family,
-		language: f.Language,
-		size:     float64(f.Size),
-		weight:   f.Weight,
-		italic:   f.Italic,
-		variant:  f.Variant,
-		axes:     driver.FontAxesKey(f),
-		features: driver.FontFeaturesKey(f),
-	}
+	k := fontKeyOf(f)
 	fontStrutCache.RLock()
 	s, ok := fontStrutCache.entries[k]
 	fontStrutCache.RUnlock()
@@ -269,16 +254,7 @@ func fontStrut(f driver.Font) strutSpec {
 // again by reference. Building one is seven CoreText calls through purego;
 // a frame of a table asks for the same font forty times.
 func Font(f driver.Font) uintptr {
-	k := fontKey{
-		family:   f.Family,
-		language: f.Language,
-		size:     float64(f.Size),
-		weight:   f.Weight,
-		italic:   f.Italic,
-		variant:  f.Variant,
-		axes:     driver.FontAxesKey(f),
-		features: driver.FontFeaturesKey(f),
-	}
+	k := fontKeyOf(f)
 	if ref := fontCache.get(k); ref != 0 {
 		return ref
 	}
@@ -821,20 +797,8 @@ func placeholderStyle(t *driver.AttributedText, i int) driver.TextStyle {
 type TextEngine struct{}
 
 // Prepare implements core.TextEngine. It is safe off the main thread.
-// isPlainASCIILine reports whether s contains only single-line ASCII bytes,
-// so UTF-8 and UTF-16 offsets match and no line breaks or tabs are present.
-func isPlainASCIILine(s string) bool {
-	for i := 0; i < len(s); i++ {
-		b := s[i]
-		if b >= 0x7f || b == '\n' || b == '\r' || b == '\t' || b == '\v' || b == '\f' {
-			return false
-		}
-	}
-	return true
-}
-
 func (TextEngine) Prepare(t *driver.AttributedText) driver.PreparedText {
-	plainASCII := isPlainASCIILine(t.Text)
+	plainASCII := isASCIILine(t.Text)
 	var laid string
 	var toUTF16, toUTF8, pads []int
 	var decos []decoration
@@ -887,10 +851,11 @@ func (p *prepared) ensureOffsets() {
 	}
 }
 
-// isASCIILine reports whether s is all ASCII, which a text's font draws without falling back to another for some of its characters: a line whose runs fall back, Japanese in Menlo say, is taller as a CTLine than the framesetter lays it out on some macOS versions, so only an ASCII text takes the one-line shortcut.
+// isASCIILine reports whether s is one line of ASCII with no tabs, whose UTF-8 and UTF-16 offsets match and which a text's font draws without falling back to another for some of its characters: a line whose runs fall back, Japanese in Menlo say, is taller as a CTLine than the framesetter lays it out on some macOS versions, so only an ASCII text takes the one-line shortcut.
 func isASCIILine(s string) bool {
 	for i := 0; i < len(s); i++ {
-		if s[i] >= utf8.RuneSelf {
+		switch b := s[i]; {
+		case b >= utf8.RuneSelf, b == '\n', b == '\r', b == '\t', b == '\v', b == '\f':
 			return false
 		}
 	}
