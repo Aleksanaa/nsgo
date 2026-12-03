@@ -365,6 +365,32 @@ func TestComboboxInlineCompletion(t *testing.T) {
 	}
 }
 
+// Typing completes to the item starting with the text, not the first
+// match, whether typing opens the list or it is open, and whether the
+// query is the combobox's own or the app's.
+func TestComboboxInlineCompletesTheItemStartingWithTheText(t *testing.T) {
+	cities := func() []base.SelectItem {
+		return []base.SelectItem{{Value: "a", Title: "Amsterdam"}, {Value: "t", Title: "Tokyo"}}
+	}
+	for _, controlled := range []bool{false, true} {
+		for _, open := range []bool{false, true} {
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				c := autocomplete(base.Combobox{InlineComplete: true, Items: cities, DefaultOpen: open})
+				if controlled {
+					query := core.NewSignal(cx, "")
+					c.Query = func() *string { q := query.Get(); return &q }
+					c.OnQueryChange = query.Set
+				}
+				return c
+			}, desktop)
+			app.Type("label:Fruit", "t")
+			if field := app.Find("label:Fruit"); field.Text != "tokyo" || field.Selection != (driver.TextRange{Start: 1, End: 5}) {
+				t.Errorf("controlled %v, open %v: field %q selecting %+v", controlled, open, field.Text, field.Selection)
+			}
+		}
+	}
+}
+
 func TestComboboxFiltersAsTheAppSays(t *testing.T) {
 	items := func() []base.SelectItem {
 		return []base.SelectItem{{Value: "a", Title: "Green Apple"}, {Value: "b", Title: "Pineapple"}, {Value: "c", Title: "Grape"}}

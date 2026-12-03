@@ -328,6 +328,9 @@ type listOptions struct {
 	// autocomplete's text, and noFirst leaves an edit highlighting
 	// nothing.
 	keepQuery, noFirst bool
+	// prefer, when set, is the item a new query highlights before the
+	// first match, -1 none: an inline completion's.
+	prefer func(query string) int
 	// announce has screen readers hear how many items match as the user
 	// edits the query.
 	announce bool
@@ -537,12 +540,20 @@ func (lb *listbox) setQuery(query string) {
 	}
 }
 
-// queried follows a new query: the first match is highlighted, and screen
+// queried follows a new query: the preferred item, else the first match,
+// is highlighted, and screen
 // readers hear how many items match.
 func (lb *listbox) queried() {
-	if lb.opts.noFirst {
+	preferred := -1
+	if lb.opts.prefer != nil {
+		preferred = lb.opts.prefer(core.Untracked(lb.cx, lb.queryNow))
+	}
+	switch {
+	case preferred >= 0:
+		lb.setHighlight(preferred, true)
+	case lb.opts.noFirst:
 		lb.setHighlight(-1, false)
-	} else {
+	default:
 		lb.highlightFirst()
 	}
 	if !lb.opts.announce || !core.Untracked(lb.cx, lb.cx.Env().ScreenReader) {

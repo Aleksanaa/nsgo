@@ -192,6 +192,11 @@ func newCombobox(cx *core.Scope, c Combobox) *comboboxState {
 	cx.Effect(func() { p.latest = p.current.Get() })
 	p.lb = newListbox(cx, c.Items, func() bool { return true }, listOptions{query: listQuery{controlled: c.Query, def: func() string { return c.DefaultQuery }},
 		filter: listFilter{mode: c.Filter, fn: c.Match}, keepQuery: c.Autocomplete, noFirst: c.Autocomplete && !c.InlineComplete, announce: true})
+	if c.Autocomplete && c.InlineComplete {
+		// An edit, the app storing it in a controlled query included,
+		// highlights the item it completes to.
+		p.lb.opts.prefer = p.completable
+	}
 	p.completion = core.NewMemo(cx, p.rest)
 	p.sp = &selectPopup{lb: p.lb, loading: c.Loading, failure: c.Error, searches: core.NewSignal(cx, 0),
 		d: dropdown{anchor: p.anchor, width: p.width, ref: c.PopupRef, keepMounted: c.KeepMounted, onPosition: c.OnPosition},
@@ -245,18 +250,23 @@ func newCombobox(cx *core.Scope, c Combobox) *comboboxState {
 }
 
 // opened starts the list on the first selected item shown, else as it was
-// asked for; typing opened it, the query is what was typed.
+// asked for; typing opened it, the query is what was typed, and an inline
+// completion starts on the item it completes to.
 func (p *comboboxState) opened() {
 	asked := p.how
 	p.how = openedByPress
 	selected := p.current.GetUntracked()
+	completes := -1
 	if p.c.Autocomplete {
 		selected = nil
-		if p.c.InlineComplete && p.lb.queryNow() != "" {
-			asked = openedByDown
+		if q := core.Untracked(p.cx, p.lb.queryNow); p.c.InlineComplete && q != "" {
+			asked, completes = openedByDown, p.completable(q)
 		}
 	}
 	p.lb.opened(func(shown *listShown, items []SelectItem) int {
+		if completes >= 0 {
+			return completes
+		}
 		for i, it := range items {
 			if !it.Disabled && slices.Contains(selected, it.Value) && shown.rowOf(i) >= 0 {
 				return i
@@ -273,19 +283,18 @@ func (p *comboboxState) opened() {
 	}
 }
 
-// highlightCompletable highlights the first match whose title starts
-// with text, when one does, rather than the first match.
-func (p *comboboxState) highlightCompletable(text string) {
+// completable is the first match whose title starts with text, -1 none.
+func (p *comboboxState) completable(text string) int {
 	if text == "" {
-		return
+		return -1
 	}
 	folded, x := strings.ToLower(text), p.lb.index.GetUntracked()
 	for _, e := range p.lb.shown.GetUntracked().enabled {
 		if strings.HasPrefix(x.folded[e.item], folded) {
-			p.lb.setHighlight(e.item, true)
-			return
+			return e.item
 		}
 	}
+	return -1
 }
 
 // selectCompletion selects the completion after what was typed.
@@ -505,9 +514,6 @@ func (p *comboboxState) edited(text string) {
 		}
 		p.kept.Set(len(text) < len(q))
 		p.lb.edited(text)
-		if c.InlineComplete {
-			p.highlightCompletable(text)
-		}
 		if c.OnQueryChange != nil {
 			c.OnQueryChange(text)
 		}
