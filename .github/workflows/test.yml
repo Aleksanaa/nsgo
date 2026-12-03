@@ -213,6 +213,11 @@ jobs:
         run: |
           go tool nsgo test -env GOOS=js -env GOARCH=wasm ./internal/platform/miniprogram -- -count=1
           go tool nsgo test -env GOOS=js -env GOARCH=wasm ./internal/platform/miniprogram -- -tags=nsgominigame -count=1
+      - name: Test package miniprogram in mini program and mini game builds under Node.js
+        # Current's Kind and Platform come from the build's tags and nsgoMP.host, which only these tag sets compile.
+        run: |
+          go tool nsgo test -env GOOS=js -env GOARCH=wasm ./miniprogram -- -tags=nsgominiprogram -count=1
+          go tool nsgo test -env GOOS=js -env GOARCH=wasm ./miniprogram -- -tags=nsgominiprogram,nsgominigame -count=1
       - name: Test headless press routing, modifiers and visible labels
         run: go tool nsgo test ./internal/testhost/testdata/press
       - name: Test native press routing, modifiers and visible labels
