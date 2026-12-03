@@ -51,6 +51,22 @@ func TestMiniGameSizeLimits(t *testing.T) {
 	}
 }
 
+func TestMiniGameWarnsOfWebGL2OnIOS(t *testing.T) {
+	wechat, _ := miniGamePlatformOf("minigame_wechat")
+	douyin, _ := miniGamePlatformOf("minigame_douyin")
+	p := &project{}
+	if w := wechat.webGL2Warning(p); !strings.Contains(w, "minigame.ios_high_performance") {
+		t.Errorf("WeChat without high-performance mode: %q", w)
+	}
+	if w := douyin.webGL2Warning(p); w != "" {
+		t.Errorf("Douyin: %q", w)
+	}
+	p.MiniGame.IOSHighPerformance = true
+	if w := wechat.webGL2Warning(p); w != "" {
+		t.Errorf("WeChat in high-performance mode: %q", w)
+	}
+}
+
 func TestMeasureMiniGameSplitsPackages(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name string, n int) {

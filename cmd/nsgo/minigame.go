@@ -104,6 +104,9 @@ func buildMiniGame(ctx context.Context, p *project, mg miniGamePlatform, dir str
 	} else if use != "" {
 		tags = minigameGPUTags
 		stage(ctx, "drawing with WebGL 2 for %s", use)
+		if w := mg.webGL2Warning(p); w != "" {
+			warnIn(ctx, "%s", w)
+		}
 	}
 	// What an earlier build or a packing tool wrote would count against the limits; the project file stays, keeping the AppID a developer tool wrote.
 	for _, name := range []string{"nsgo", miniprogramSubpackage, "resources", "subpackages"} {
@@ -323,6 +326,14 @@ func writeMiniGameConfig(p *project, mg miniGamePlatform, dir string, layout min
 		return err
 	}
 	return writeFile(filepath.Join(dir, "nsgo", "config.js"), fmt.Appendf(nil, "module.exports = %s\n", data))
+}
+
+// webGL2Warning is what a game drawing with WebGL 2 is told on mg, empty when nothing: WeChat on iOS has WebGL 2 only in its high-performance modes (high-performance from iOS 15, high-performance+ from iOS 14), and without one an iPhone shows none of the game's shader views, effects and GPU views.
+func (mg miniGamePlatform) webGL2Warning(p *project) string {
+	if mg.name != "wechat" || p.MiniGame.IOSHighPerformance {
+		return ""
+	}
+	return "WeChat on iOS has WebGL 2 only in its high-performance mode (iOS 15 and later), which minigame.ios_high_performance turns on: without it, iPhones show none of this game's shader views, effects and GPU views"
 }
 
 // game is mg's game.json: the orientation, the subpackages (the module's, then nsgo.yaml's, each root a folder ending in a slash) under the key mg reads, and the network timeouts.
