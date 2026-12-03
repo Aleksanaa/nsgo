@@ -7,8 +7,9 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-// SoftwareRenderer hosts a standalone, deterministic pure-Go software 3D GPU
-// device for headless unit tests and offscreen rendering without a UI window.
+// SoftwareRenderer hosts a standalone pure-Go software 3D GPU device for headless unit tests and offscreen rendering without a UI window.
+//
+// Its pixels are bit-exact for the same inputs on the same GOARCH (and GOAMD64 level) built by the same Go toolchain. Across architectures they can differ, usually by one level in an 8-bit channel in a few pixels near triangle edges, because the Go compiler fuses multiply-adds on arm64 and other FMA targets but not on default amd64; compare goldens across architectures with a small per-channel tolerance, or keep one per architecture.
 type SoftwareRenderer struct {
 	mu   sync.Mutex
 	soft *driver.GPUSoftwareDevice

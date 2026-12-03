@@ -194,8 +194,9 @@ type softComputePipeline struct {
 	prog *softProgram
 }
 
-// GPUSoftwareDevice is a deterministic pure-Go software 3D GPU rasterizer
-// and shaderir interpreter used by headless nsgotest and unit tests.
+// GPUSoftwareDevice is a pure-Go software 3D GPU rasterizer and shaderir interpreter used by headless nsgotest and unit tests.
+//
+// Its output is bit-exact for the same inputs on the same GOARCH (and GOAMD64 level) built by the same Go toolchain, but not across architectures. The Go compiler may fuse x*y+z into one fused multiply-add on arm64, on amd64 with GOAMD64=v3 or later, and on other targets with FMA instructions, and only the edge functions round each product with an explicit float32 conversion to forbid it. Vertex transforms, attribute interpolation, depth, blending and shader arithmetic can therefore round differently, which usually changes a few pixels near triangle edges by one level in an 8-bit channel; a depth test that flips can change a pixel by more. Golden images compared across architectures need a small per-channel tolerance or a golden per architecture.
 type GPUSoftwareDevice struct {
 	mu            sync.Mutex
 	width, height int
