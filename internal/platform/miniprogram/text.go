@@ -1,9 +1,11 @@
 package miniprogram
 
 import (
+	"maps"
 	"math"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"unicode"
 	"unicode/utf8"
 
@@ -64,6 +66,29 @@ func defaultFamilyFor(language string) string {
 	return defaultFamily
 }
 
+// hostFamilies are the names the host gave the families of fonts it loaded under names of its own, by the family the font file names (*map[string]string, replaced whole on each change): a mini game's wx.loadFont returns the family it loaded a file as, which its canvases' fonts must name (minigame_fonts.go).
+var hostFamilies atomic.Pointer[map[string]string]
+
+// hostFamily is the name the host knows family name as.
+func hostFamily(name string) string {
+	if m := hostFamilies.Load(); m != nil {
+		if h, ok := (*m)[name]; ok {
+			return h
+		}
+	}
+	return name
+}
+
+// setHostFamily records that the host knows family name as host.
+func setHostFamily(name, host string) {
+	next := map[string]string{}
+	if m := hostFamilies.Load(); m != nil {
+		maps.Copy(next, *m)
+	}
+	next[name] = host
+	hostFamilies.Store(&next)
+}
+
 // family returns the CSS font-family of a family name in language.
 func family(name, language string) string {
 	fallback := defaultFamilyFor(language)
@@ -83,7 +108,7 @@ func family(name, language string) string {
 		case driver.FamilySystem, driver.FamilyRounded:
 			list = append(list, fallback)
 		default:
-			list = append(list, strconv.Quote(f.Name))
+			list = append(list, strconv.Quote(hostFamily(f.Name)))
 		}
 	}
 	return strings.Join(append(list, fallback), ", ")

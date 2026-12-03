@@ -365,20 +365,22 @@ func (p *screenPainter) text(v *view) {
 	}
 }
 
-// input draws a text field's value, or its placeholder while it is empty, in its content box: one line centered down it, or a multiline field's lines from its top.
+// input draws a text field's value, or its placeholder while it is empty, in its content box: one line centered down it, or a multiline field's lines from its top. The focused field the user can edit has a caret after its text, the host's keyboard editing the text whole; a single line wider than the box is drawn with its end, where the caret is, in view.
 func (p *screenPainter) input(v *view) {
 	cfg := v.inputConfig
 	text, col := v.value, cfg.Style.Color
 	if text != "" && cfg.Masked {
 		text = strings.Repeat("•", utf8.RuneCountInString(text))
 	}
+	value := text
 	if text == "" {
 		text, col = cfg.Placeholder, cfg.PlaceholderColor
 		if col == 0 {
 			col = cfg.Style.Color&0xffffff00 | (cfg.Style.Color&0xff)/2
 		}
 	}
-	if text == "" {
+	caret := p.m.focused == v && !cfg.HideCaret && !v.inputReadonly && !v.inputDisabled
+	if text == "" && !caret {
 		return
 	}
 	c := p.ctx
@@ -398,20 +400,63 @@ func (p *screenPainter) input(v *view) {
 	case driver.TextAlignEnd, driver.TextAlignRight:
 		align, at = "right", x+w
 	}
-	c.set("textAlign", align)
-	if !cfg.Multiline {
-		c.set("textBaseline", "middle")
-		c.call("fillText", text, at, y+h/2)
-		return
+	if caret && align == "right" {
+		// The caret goes after the text, inside the box.
+		at -= caretWidth
 	}
-	c.set("textBaseline", "top")
+	c.set("textAlign", align)
+	size := float64(cfg.Style.Font.Size)
 	lh := float64(cfg.Style.LineHeight)
 	if lh <= 0 {
-		lh = float64(cfg.Style.Font.Size) * 1.2
+		lh = size * 1.2
 	}
-	for i, line := range strings.Split(text, "\n") {
-		c.call("fillText", line, at, y+float64(i)*lh)
+	// last is the line the caret ends, and top where that line starts down the box.
+	last, top := value, y+h/2-lh/2
+	if !cfg.Multiline {
+		if caret && align == "left" && value != "" {
+			if over := c.textWidth(value) + caretWidth - w; over > 0 {
+				at -= over
+			}
+		}
+		if text != "" {
+			c.set("textBaseline", "middle")
+			c.call("fillText", text, at, y+h/2)
+		}
+	} else {
+		c.set("textBaseline", "top")
+		for i, line := range strings.Split(text, "\n") {
+			c.call("fillText", line, at, y+float64(i)*lh)
+		}
+		lines := strings.Split(value, "\n")
+		last, top = lines[len(lines)-1], y+float64(len(lines)-1)*lh
 	}
+	if !caret {
+		return
+	}
+	end := at
+	if last != "" {
+		switch width := c.textWidth(last); align {
+		case "left":
+			end += width
+		case "center":
+			end += width / 2
+		}
+	}
+	c.set("fillStyle", webstyle.Color(caretColor(cfg)))
+	c.call("fillRect", end, top+(lh-size*1.2)/2, caretWidth, size*1.2)
+}
+
+// caretWidth is how wide a text field's caret is drawn, in points.
+const caretWidth = 2.0
+
+// caretColor is the color of cfg's caret: its own, else its selection's, else its accent's, else its text's.
+func caretColor(cfg *driver.InputConfig) driver.Color {
+	for _, col := range []driver.Color{cfg.CaretColor, cfg.SelectionColor, cfg.AccentColor} {
+		if col != 0 {
+			return col
+		}
+	}
+	return cfg.Style.Color
 }
 
 // compositeOf is the canvas's composite operation for a blend mode, CSS's name but for the two canvases call otherwise.

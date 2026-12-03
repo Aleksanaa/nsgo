@@ -3,6 +3,7 @@ package miniprogram
 import (
 	"encoding/base64"
 	"errors"
+	"hash/fnv"
 	"strconv"
 	"strings"
 
@@ -60,6 +61,24 @@ func fontMIME(data []byte) string {
 		}
 	}
 	return "font/ttf"
+}
+
+// fontFileName is the name a mini game writes font file data under in the user's data folder: its content's hash, so the same font is written to the same file every launch, with its kind's extension.
+func fontFileName(data []byte) string {
+	h := fnv.New64a()
+	h.Write(data)
+	ext := ".ttf"
+	switch fontMIME(data) {
+	case "font/otf":
+		ext = ".otf"
+	case "font/collection":
+		ext = ".ttc"
+	case "font/woff":
+		ext = ".woff"
+	case "font/woff2":
+		ext = ".woff2"
+	}
+	return "nsgo-font-" + strconv.FormatUint(h.Sum64(), 16) + ext
 }
 
 // resourceFileCandidates returns the package file paths a mini program's

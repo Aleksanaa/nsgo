@@ -20,8 +20,8 @@ type game struct {
 	painter screenPainter
 	// dirty is set when the screen shows something no longer so.
 	dirty bool
-	// field is the text field the keyboard is open on (minigame_keyboard.go).
-	field *view
+	// kb is the host's keyboard over the text fields (keyboard.go).
+	kb fieldKeyboard
 	// speaker plays the app's sounds, players and PCM outputs (minigame_audio.go).
 	speaker *gameAudio
 }
@@ -36,6 +36,7 @@ func Run(app engine.App, opts Options) {
 	s.m = newMounter(gm)
 	s.m.frame = func() { s.engine.Frame() }
 	gm.input = newScreenInput(s.m)
+	gm.kb = gm.newKeyboard()
 	gm.input.tapField = gm.tapField
 	s.m.scrollTo = gm.input.scrollTo
 	s.m.focusChanged = gm.focusChanged
@@ -62,6 +63,7 @@ func Run(app engine.App, opts Options) {
 	assets := newAssetReader(s.api, roots...)
 	gm.speaker = newGameAudio(s.api, &s.mu, s.dispatch, assets.read, s.assetPath)
 	updater := s.initUpdates(opts)
+	gm.loadFonts(opts.Fonts, assets.read)
 	s.engine = engine.Start(gm, app, engine.Options{
 		Size: size, Environment: s.env, Appearance: opts.Appearance,
 		Updater:   updater,
@@ -69,7 +71,6 @@ func Run(app engine.App, opts Options) {
 		Secrets:   s.secretsStore(),
 		ReadAsset: assets.read,
 	})
-	s.registerFonts(opts.Fonts)
 	bridge.Set("event", js.FuncOf(func(_ js.Value, args []js.Value) any {
 		gm.event(args)
 		return nil
@@ -82,7 +83,10 @@ func Run(app engine.App, opts Options) {
 }
 
 // submit takes the mounter's operations, which no render layer draws: the screen paints again.
-func (gm *game) submit([]byte) { gm.invalidate() }
+func (gm *game) submit([]byte) {
+	gm.syncKeyboard()
+	gm.invalidate()
+}
 
 // paint is a canvas's drawing changing, which the screen paints in place.
 func (gm *game) paint(driver.NodeID, *driver.Drawing, []driver.DrawOp, driver.Size, float64, bool) string {

@@ -82,9 +82,9 @@ func (gm *game) audio(it *driver.MountItem) bool {
 	return true
 }
 
-// service carries out an item no view shows: audio first, then what a mini program does.
+// service carries out an item no view shows: audio and the keyboard first, then what a mini program does.
 func (gm *game) service(it *driver.MountItem) {
-	if gm.audio(it) {
+	if gm.audio(it) || gm.keyboardService(it) {
 		return
 	}
 	gm.surface.service(it)

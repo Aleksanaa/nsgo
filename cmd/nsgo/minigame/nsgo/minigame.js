@@ -223,6 +223,8 @@ function start(host = gameHost()) {
     showKeyboard: (options) => host.api.showKeyboard && host.api.showKeyboard(options),
     updateKeyboard: (options) => host.api.updateKeyboard && host.api.updateKeyboard(options),
     hideKeyboard: () => host.api.hideKeyboard && host.api.hideKeyboard({}),
+    /** Loads the font file at path (the user's data folder or the package); the family the host loaded it as, or null. */
+    loadFont: (path) => (typeof host.api.loadFont === 'function' ? host.api.loadFont(path) || null : null),
   }
   const generator = random.createGenerator()
   let stopSeeding = null
