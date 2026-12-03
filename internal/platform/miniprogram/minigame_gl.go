@@ -26,6 +26,8 @@ import (
 //
 // Each run's drawing is kept in a texture of its own, so a frame where only GL's pictures changed (a GPU view's frame, a shader's animated lanes) draws the runs and the items again without walking the views or uploading anything.
 //
+// The friend ranking's shared canvas may be drawn onto the screen canvas only, or taken as a WebGL texture (WeChat's open data guide), never drawn onto an offscreen 2D canvas, so a ranking view is a GL item too: its shared canvas is uploaded each time it is drawn, as it changes on its own, and drawn fitted in its box. The 2D canvases (the layer and the effects' pictures) are marked offscreen, so the 2D path never draws it there.
+//
 // Transitions, screen and navigation shaders, a picture of the backdrop, the GPU views' multisampling and the context's loss are not drawn or handled: the views show as they are.
 
 // screenAttributes are the screen context's attributes: premultiplied as the 2D canvas it stands in for, no depth or stencil buffer of its own (a GPU view has its own), and its pixels kept between the frames a game draws nothing new in.
@@ -48,6 +50,8 @@ type screenWebGL struct {
 	pass     uint64
 	// canvas draws canvases' shaded ops.
 	canvas *canvasShading
+	// ranking is the texture the friend ranking's shared canvas is uploaded to, undefined until one is drawn.
+	ranking js.Value
 }
 
 type glTexture struct {
@@ -191,7 +195,7 @@ func (gm *game) openGL() bool {
 		log.Printf("nsgo: the screen's WebGL 2 context does not link the program that draws on it")
 	}
 	sg.layer = gm.api.Call("createOffscreenCanvas", map[string]any{"type": "2d", "width": 1, "height": 1})
-	// The layer is offscreen, which the friend ranking's shared canvas may not be drawn onto, so a game drawing with WebGL leaves the ranking out until GL draws it as a texture (https://github.com/nsgo-dev/nsgo/issues/3107).
+	// The layer is offscreen, which the friend ranking's shared canvas may not be drawn onto: GL draws the ranking (glRanking).
 	gm.canvas = &jsScreen{ctx: sg.layer.Call("getContext", "2d"), api: gm.api, offscreen: true}
 	gm.gl = sg
 	gm.m.gl = sg.item
@@ -396,8 +400,11 @@ func (sg *screenWebGL) view(v *view) *glView {
 	return g
 }
 
-// kind is how GL draws v: a shader view's fill or a ready GPU view, an effect over its children, or not at all, as when its program does not link.
+// kind is how GL draws v: a shader view's fill or a ready GPU view, an effect over its children, the friend ranking, or not at all, as when its program does not link.
 func (sg *screenWebGL) kind(v *view) glKind {
+	if v.image != nil && v.image.Source.URI == driver.MiniProgramRankingURI {
+		return glRanking
+	}
 	g := sg.views[v]
 	switch {
 	case g == nil:
@@ -430,7 +437,8 @@ func (sg *screenWebGL) picture(v *view, w, h float64) (screenContext, affine, bo
 	}
 	if g.picture == nil {
 		g.pictureCanvas = sg.gm.api.Call("createOffscreenCanvas", map[string]any{"type": "2d", "width": pw, "height": ph})
-		g.picture = &jsScreen{ctx: g.pictureCanvas.Call("getContext", "2d"), api: sg.gm.api}
+		// The picture is offscreen, which the friend ranking's shared canvas may not be drawn onto: a ranking inside an effect is left out of it.
+		g.picture = &jsScreen{ctx: g.pictureCanvas.Call("getContext", "2d"), api: sg.gm.api, offscreen: true}
 	}
 	if g.picture.width != pw || g.picture.height != ph {
 		g.pictureCanvas.Set("width", pw)
@@ -493,6 +501,10 @@ func (sg *screenWebGL) blitLayer(tex js.Value) {
 
 // draw draws it, the item that ended a walk, onto the screen; fresh is set when the walk just painted an effect's picture, which is uploaded then.
 func (sg *screenWebGL) draw(it glItem, fresh bool) {
+	if it.kind == glRanking {
+		sg.drawRanking(it)
+		return
+	}
 	g := sg.views[it.v]
 	if g == nil {
 		return
@@ -523,6 +535,38 @@ func (sg *screenWebGL) draw(it glItem, fresh bool) {
 			sg.blitTexture(g.target.tex, it.mat.times(affine{1, 0, 0, 1, -ov, -ov}), tw, th, true, it.clip, it.alpha)
 		}
 	}
+}
+
+// drawRanking uploads the friend ranking's shared canvas and draws it fitted in its box, as the 2D path draws an image: its resize mode and position, its sampling, untinted. It keeps the screen painting while the ranking shows (sharedShown), as the open data context redraws it on its own.
+func (sg *screenWebGL) drawRanking(it glItem) {
+	img := sg.gm.sharedCanvas()
+	if !img.Truthy() || it.v.image == nil {
+		return
+	}
+	pw, ph := img.Get("width").Float(), img.Get("height").Float()
+	if pw <= 0 || ph <= 0 {
+		return
+	}
+	sg.gm.sharedShown = true
+	ratio := sg.gm.ratio()
+	c := it.v.image
+	fit := c.ResizeMode.Fit(driver.Size{Width: driver.Points(pw / ratio), Height: driver.Points(ph / ratio)}, it.size, c.Position)
+	if fit.Size.Width <= 0 || fit.Size.Height <= 0 {
+		return
+	}
+	gl := sg.gl
+	filter := gl.Get("LINEAR")
+	if c.Sampling == driver.ImageSamplingNearest {
+		filter = gl.Get("NEAREST")
+	}
+	if sg.ranking.IsUndefined() {
+		sg.ranking = sg.newTexture(filter)
+	}
+	sg.upload(sg.ranking, img, true)
+	gl.Call("texParameteri", gl.Get("TEXTURE_2D"), gl.Get("TEXTURE_MIN_FILTER"), filter)
+	gl.Call("texParameteri", gl.Get("TEXTURE_2D"), gl.Get("TEXTURE_MAG_FILTER"), filter)
+	m := it.mat.times(affine{1, 0, 0, 1, float64(fit.Origin.X), float64(fit.Origin.Y)})
+	sg.blitTexture(sg.ranking, m, float64(fit.Size.Width), float64(fit.Size.Height), false, it.clip, it.alpha)
 }
 
 // endPass lets the textures of pixels no pass read since the one before go, as each version is a copy of its own, and, past maxImageTextures, those of the loaded images this pass did not read.

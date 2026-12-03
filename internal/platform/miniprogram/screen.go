@@ -66,13 +66,15 @@ type screenPainter struct {
 	clip [4]float64
 }
 
-// glKind is how a view draws through GL: not at all, its own picture (a shader or a GPU view), or its children through an effect.
+// glKind is how a view draws through GL: not at all, its own picture (a shader or a GPU view), its children through an effect, or the friend ranking's shared canvas.
 type glKind uint8
 
 const (
 	glNone glKind = iota
 	glFill
 	glEffect
+	// glRanking is an image view showing the friend ranking (package miniprogram's RankingImage): its shared canvas may not be drawn onto the offscreen 2D canvas a game drawing with WebGL paints on, so GL takes it as a texture, which WeChat's open data guide allows.
+	glRanking
 )
 
 // glItem is a view GL draws, where the painter came to it: its box of size points at the pixels' transform mat, its clip and its alpha.
@@ -215,6 +217,14 @@ func (p *screenPainter) view(v *view, alpha float64) {
 		if content.Width > 0 && content.Height > 0 {
 			m := p.mat.times(affine{1, 0, 0, 1, float64(border.Left), float64(border.Top)})
 			p.glItem(glItem{v: v, kind: glFill, size: content, mat: m, clip: p.clip, alpha: alpha})
+		}
+	case gk == glRanking:
+		if content.Width > 0 && content.Height > 0 {
+			m := p.mat.times(affine{1, 0, 0, 1, float64(border.Left), float64(border.Top)})
+			// The picture stays inside its box, as the 2D path clips it; GL clips to a rectangle, so rounded corners do not cut it.
+			x0, y0, x1, y1 := m.bounds(float64(content.Width), float64(content.Height))
+			clip := [4]float64{math.Max(p.clip[0], x0), math.Max(p.clip[1], y0), math.Min(p.clip[2], x1), math.Min(p.clip[3], y1)}
+			p.glItem(glItem{v: v, kind: glRanking, size: content, mat: m, clip: clip, alpha: alpha})
 		}
 	case v.kind == driver.KindText && v.layout != nil && v.text != nil:
 		p.text(v)

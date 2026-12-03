@@ -10,7 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-// standInGLHost is a mini game's host for WebGL: createCanvas makes canvases whose webgl2 context records every call it takes as "name" in host.calls[canvas], reports host.version as its VERSION and compiles and links as host.links says; 2D contexts count what they draw in host.drawn. The screen is host.canvases[0].
+// standInGLHost is a mini game's host for WebGL: createCanvas makes canvases whose webgl2 context records every call it takes as "name" in host.calls[canvas], reports host.version as its VERSION and compiles and links as host.links says; 2D contexts count what they draw in host.drawn and set host.sharedDrawn when they draw a canvas marked shared. The screen is host.canvases[0].
 const standInGLHost = `
 const host = { version: 'WebGL 2.0 (OpenGL ES 3.0 Chromium)', links: true, canvases: [], calls: [], drawn: 0, contexts: [] }
 function makeGL(i) {
@@ -47,6 +47,7 @@ function make2D() {
       if (name === 'canvas') return undefined
       return (...args) => {
         if (['fill', 'fillRect', 'drawImage'].includes(name)) host.drawn++
+        if (name === 'drawImage' && args[0] && args[0].shared) host.sharedDrawn = true
         if (name === 'measureText') return { width: 0 }
         return undefined
       }
@@ -263,5 +264,46 @@ func TestMiniGameFollowsTheRuntimesWebGL2Verdict(t *testing.T) {
 	}
 	if got := h.host.Get("canvases").Length(); got != 1 || h.contexts(0) != "" {
 		t.Fatalf("Go probed again (%d canvases) or asked the screen for %q", got, h.contexts(0))
+	}
+}
+
+// TestMiniGameDrawsTheRankingAsATexture checks that a game drawing with WebGL uploads the open data context's shared canvas as a texture each frame it shows, never draws it onto a 2D canvas, and keeps painting while it shows.
+func TestMiniGameDrawsTheRankingAsATexture(t *testing.T) {
+	h := newGLHarness(t)
+	gm := h.gm
+	shared := js.Global().Get("Object").New()
+	shared.Set("width", 200)
+	shared.Set("height", 100)
+	shared.Set("shared", true)
+	host := js.Global().Get("Object").New()
+	host.Set("sharedCanvas", js.FuncOf(func(js.Value, []js.Value) any { return shared }))
+	h.host.Get("bridge").Set("host", host)
+	if !gm.openGL() {
+		t.Fatal("a working WebGL 2 was refused")
+	}
+	gm.m.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+		{Kind: driver.ItemCreate, ID: 1, View: driver.KindView},
+		{Kind: driver.ItemCreate, ID: 2, View: driver.KindImage},
+		{Kind: driver.ItemInsert, ID: 2, Parent: 1},
+		frame(1, 0, 0, 300, 150), frame(2, 10, 10, 100, 50),
+		{Kind: driver.ItemViewStyle, ID: 2, ViewStyle: &driver.ViewStyle{Opacity: 1}},
+		{Kind: driver.ItemImage, ID: 2, Image: &driver.ImageConfig{Source: driver.ImageSource{URI: driver.MiniProgramRankingURI}}},
+	}})
+	uploads := func() int { return count(h.calls(0), "texImage2D/6") }
+	gm.invalidate()
+	gm.paintScreen()
+	// The run under the ranking and the ranking itself.
+	if got := uploads(); got != 2 {
+		t.Fatalf("the first paint uploaded %d times, want the layer and the ranking", got)
+	}
+	if h.host.Get("sharedDrawn").Truthy() {
+		t.Fatal("the shared canvas was drawn onto a 2D canvas")
+	}
+	if !gm.dirty {
+		t.Fatal("the screen stopped painting while the ranking shows")
+	}
+	gm.paintScreen()
+	if got := uploads(); got < 3 {
+		t.Fatalf("the next frame uploaded the ranking %d times in all, want it again", got-1)
 	}
 }

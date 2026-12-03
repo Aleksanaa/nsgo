@@ -147,3 +147,33 @@ func TestScreenPaintsEffectChildrenOnItsPicture(t *testing.T) {
 		t.Fatalf("the box after the effect is not drawn over it:\n%s", strings.Join(logs[1], "\n"))
 	}
 }
+
+// TestScreenLeavesTheRankingToGL checks that in a game drawing with WebGL the friend ranking is a GL item, fitted in its content box and clipped to it and its scroll view, and that no walk draws it in 2D or puts its fading group in a layer.
+func TestScreenLeavesTheRankingToGL(t *testing.T) {
+	m := newMounter(&fakeHost{})
+	m.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+		{Kind: driver.ItemCreate, ID: 1, View: driver.KindView},
+		{Kind: driver.ItemCreate, ID: 2, View: driver.KindView},
+		{Kind: driver.ItemCreate, ID: 3, View: driver.KindImage},
+		{Kind: driver.ItemInsert, ID: 2, Parent: 1},
+		{Kind: driver.ItemInsert, ID: 3, Parent: 2},
+		frame(1, 0, 0, 375, 600), frame(2, 10, 20, 100, 50), frame(3, 0, 0, 100, 200),
+		{Kind: driver.ItemViewStyle, ID: 2, ViewStyle: &driver.ViewStyle{Opacity: 0.5, Clip: true}},
+		{Kind: driver.ItemViewStyle, ID: 3, ViewStyle: &driver.ViewStyle{Opacity: 1}},
+		{Kind: driver.ItemImage, ID: 3, Image: &driver.ImageConfig{Source: driver.ImageSource{URI: driver.MiniProgramRankingURI}}},
+	}})
+	logs, items := segments(t, m, &fakeGL{kinds: map[driver.NodeID]glKind{3: glRanking}})
+	if len(items) != 1 || items[0].v.id != 3 || items[0].kind != glRanking {
+		t.Fatalf("items = %+v; want the ranking", items)
+	}
+	it := items[0]
+	// At 2 pixels a point, the ranking's box starts at (20, 40) and its group clips it to 100 × 50 points.
+	if it.size != (driver.Size{Width: 100, Height: 200}) || it.mat != (affine{2, 0, 0, 2, 20, 40}) || it.clip != [4]float64{20, 40, 220, 140} || it.alpha != 0.5 {
+		t.Fatalf("item = %+v", it)
+	}
+	for i, log := range logs {
+		if slices.ContainsFunc(log, func(s string) bool { return strings.HasPrefix(s, "beginLayer") || strings.HasPrefix(s, "image ") }) {
+			t.Fatalf("walk %d drew the ranking or a layer around it:\n%s", i, strings.Join(log, "\n"))
+		}
+	}
+}
