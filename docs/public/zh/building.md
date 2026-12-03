@@ -704,7 +704,7 @@ nsgo dev -target miniprogram_alipay
 
 `miniprogram.appid` 按平台（`wechat`、`qq`、`alipay`、`douyin`）设置小程序的 AppID；没有时微信开发者工具以测试号预览，其他工具会要求填写。微信的 `-run` 和 `dev` 每次重新构建都会通过 CLI 关闭并自动打开项目，因此开发者工具会编译最新文件。此流程已用 2.01.2510290 版开发者工具检查。平台的导航栏显示应用的标题；开启 `custom_navigation` 后应用占满页面，安全区让它避开右上角的胶囊按钮。在微信公众平台启用官方「微信同声传译」插件（`wx069ba97219f66d99`）后，可将 `miniprogram.wechat_speech_plugin` 设为插件版本（例如 `"0.3.5"`），在微信的 `app.json` 中声明该插件以启用 `Speak`。应用读到的是手机的操作系统，`Env.Simulated` 为 true，与网页的 `--nsgo-os` 相同：导航栈的页面显示自己的 `Header`，没有系统标题栏代替它。`crypto/rand` 在应用启动前从平台的安全随机源（`wx.getRandomValues`、`tt.getRandomValues`）取种子。平台没有安全随机源时应用照常启动，但 `crypto/rand` 改由弱熵（时间和 `Math.random`）取种子，`Env.HasSecureRandom()` 返回 false：支付宝没有这样的接口，抖音的沙盒和 2.87.0 以下的抖音基础库也是如此。生成密钥、令牌等机密的应用应检查它，为 false 时改在服务器上生成，或关闭相应功能。QQ、支付宝和抖音尚未在各自的工具中试过；支付宝暂不支持由应用处理返回、关键帧动画和键盘高度。
 
-小程序为试验性支持。小程序只运行 Go 应用：`build` 会拒绝链接了 `tsx` 的应用（在 `nsgominiprogram` 构建中 `tsx` 入口也会返回 `tsx.ErrUnsupported`），且各平台把应用压缩后的模块限制在 2 MB 以内：基于 `base` 的几个页面的应用放得下，`examples/gallery-miniprogram` 就是一例，用 `ui` 控件的应用暂时放不下，放不下时 `build` 会说明。网页视图（`<web-view>` 必须占满整个页面）、自定义原生组件和着色器（`nsgo_noshader`）在小程序中不可用，会报告 `errors.ErrUnsupported`（`core.CodeUnavailable`）；应用自带字体文件（`loadFontFace`）、`TintColor` 着色图片、偏离基线的行内视图、文本选区与 `<video>` 视频播放已接入四个平台的模板，但尚未在各平台开发者工具中实测。
+小程序为试验性支持。小程序只运行 Go 应用：`build` 会拒绝链接了 `tsx` 的应用（在 `nsgominiprogram` 构建中 `tsx` 入口也会返回 `tsx.ErrUnsupported`），且各平台把应用压缩后的模块限制在 2 MB 以内：基于 `base` 的几个页面的应用放得下，`examples/gallery-miniprogram` 就是一例，用 `ui` 控件的应用暂时放不下，放不下时 `build` 会说明。网页视图（`<web-view>` 必须占满整个页面）、自定义原生组件和着色器（`nsgo_noshader`）在小程序中不可用，会报告 `errors.ErrUnsupported`（`core.CodeUnavailable`）；应用编译着色器或链接 `gpu` 时 `build` 和 `check` 会给出警告，因为这时 `MustCompileWGSL` 和 `MustCompileShader` 会在启动时 panic；应用自带字体文件（`loadFontFace`）、`TintColor` 着色图片、偏离基线的行内视图、文本选区与 `<video>` 视频播放已接入四个平台的模板，但尚未在各平台开发者工具中实测。
 
 ### 预览与上传
 
@@ -736,6 +736,8 @@ nsgo dev -target minigame_douyin
 ```
 
 `minigame_wechat` 和 `minigame_douyin`（`minigame` 构建两者）把应用作为微信或抖音小游戏而不是小程序运行，写到 `dist/releases/minigame/<平台>`，用该平台小程序的同一个开发者工具以游戏项目打开。小游戏没有页面：每当有变化，Go 就在那一帧把应用的视图画到游戏的屏幕画布上；点按、长按、按下与抬起，以及带惯性、边缘回弹和分页的滚动，都由 Go 从屏幕的触摸中识别。画布直接画在屏幕上，图片用游戏的 `createImage` 加载。向下拉可刷新的滚动视图越过顶部即可刷新，内容上方会画出指示器。布局、出现和样式的过渡动画暂不播放，变化会立即呈现；遮罩、滤镜和背景滤镜暂不绘制。
+
+编译着色器（`core.CompileWGSL`、`core.CompileShader` 及其 `Must` 形式）或链接 `gpu` 的游戏会带着着色器编译器构建，屏幕通过 WebGL 2 绘制：着色器视图、`ShaderEffect`、画布着色器和 `gpu.View` 画在它们在视图中的位置上，遵循裁剪框和不透明度，`Env.SupportsGPU()` 为 true。`build` 根据游戏链接的包作出判断，两者都不用的游戏仍不带编译器，压缩后小 0.4 到 0.5 MB。微信从基础库 2.24.0 起提供 WebGL 2；没有 WebGL 1 回退，因此在更旧的宿主上着色器视图为空，效果直接显示其子视图，`gpu.View` 报告 `gpu.ErrUnsupported`。过渡、屏幕和导航着色器、背景画面、`gpu.View` 的多重采样和圆角都不绘制，WebGL 上下文丢失后也不会恢复。
 
 ```yaml
 minigame:

@@ -81,7 +81,7 @@ Core `wx.*`, QQ (`qq.*`), consumer Alipay (`my.*`) and Douyin (`tt.*`) provide n
 
 `WXWebAssembly` and its likes load only files of the code package, `.wasm.br` among them, and every platform holds each package to 2 MB, so the module goes in a subpackage of its own, which the page loads before it, and its size decides which apps fit:
 
-- `nsgo_noshader` leaves the shader compilers out of `core` (`shader_nocompile.go`), as the render layer draws no shader: `CompileShader` and `CompileWGSL` return `CodeUnavailable` wrapping `errors.ErrUnsupported`, default crossfade transitions degrade cleanly without panicking, and `ItemShader` reports `errors.ErrUnsupported` through `Shader.OnError` while `ItemShaderTransition`, `ItemShaderInput` and `ItemGPU` are no-ops.
+- `nsgo_noshader` leaves the shader compilers out of `core` (`shader_nocompile.go`), as the render layer draws no shader: `CompileShader` and `CompileWGSL` return `CodeUnavailable` wrapping `errors.ErrUnsupported`, default crossfade transitions degrade cleanly without panicking, and `ItemShader` reports `errors.ErrUnsupported` through `Shader.OnError` while `ItemShaderTransition`, `ItemShaderInput` and `ItemGPU` are no-ops. `build` and `check` warn when the app compiles shaders or links `gpu` (`shaderUse` in `cmd/nsgo/shaderuse.go`), as the `Must` compilers then panic as it starts.
 - Web views (`<web-view>` fills a page of its own) and custom native components are unavailable: `Env.HasWebView` is false, `ItemWeb` and `Ref.Load` report `*core.WebError` wrapping `errors.ErrUnsupported`, `Ref.Evaluate` answers with `errors.ErrUnsupported`, `ItemWebCookies` answers `NoWebCookieStore` (`CodeUnavailable` wrapping `errors.ErrUnsupported`), and `ItemNative` reports `CodeUnavailable` wrapping `errors.ErrUnsupported` through `Native.OnError`; other web and native commands are no-ops.
 - The module is built with `GOEXPERIMENT=nojsonv2`, encoding/json's smaller first implementation, as every app's is where it can be ([packages](tool.md#packages)), and again without inlining when it is still too large.
 - TSX does not run: a mini program evaluates no code it did not ship, which the page's engine needs, and moejs does not fit. The tool refuses apps that link `tsx` (wrapping `errors.ErrUnsupported`), and `tsx` entry points built under `nsgominiprogram` fail with `tsx.ErrUnsupported`.
@@ -101,7 +101,7 @@ Measured on 2026-11-27 with Go 1.27, release stripping (`-s -w -trimpath`), `nsg
 
 ## Mini games
 
-The `minigame_wechat` and `minigame_douyin` targets ([#2671](https://github.com/nsgo-dev/nsgo/issues/2671)) run the same package, `internal/platform/miniprogram`, built with `nsgominigame` beside `nsgominiprogram` and `nsgo_noshader`: `run.go` (the mini program's `Run`) is left out and `minigame.go` builds the surface instead, so `internal/backend` calls `miniprogram.Run` either way. A mini game has no render layer and no DOM, only canvases, and the first canvas it creates is the screen.
+The `minigame_wechat` and `minigame_douyin` targets ([#2671](https://github.com/nsgo-dev/nsgo/issues/2671)) run the same package, `internal/platform/miniprogram`, built with `nsgominigame` beside `nsgominiprogram`, and `nsgo_noshader` unless the game compiles shaders or links `gpu` ([shaders and GPU views](#shaders-and-gpu-views)): `run.go` (the mini program's `Run`) is left out and `minigame.go` builds the surface instead, so `internal/backend` calls `miniprogram.Run` either way. A mini game has no render layer and no DOM, only canvases, and the first canvas it creates is the screen.
 
 ### The container
 
@@ -202,6 +202,10 @@ The seed comes first, from the shared `random.js` as in mini programs, and `mini
 - `core.Download` stays unavailable: its contract is a durable task, kept across restarts, paused and resumed, optionally pinned to a certificate, and written to an absolute path the app reads with `os`, while `downloadFile` has no pause, resume or pinning, lives only as long as the game, and writes under `USER_DATA_PATH` (`wxfile://usr/…`), which a mini game's `os` cannot read.
 
 Tests run `net.js` on moejs with a stand-in `request` and `connectSocket`; neither platform's tool has run them.
+
+### Shaders and GPU views
+
+`nsgo build` and `nsgo dev` list the game's packages with the mini game's tags and keep the shader compilers in (`minigameGPUTags`, without `nsgo_noshader`) when it links `gpu` or a package outside NSGo's core and internal packages calls `core.CompileWGSL`, `core.CompileShader` or their `Must` forms, as a parse of its files finds (`shaderUse`). Such a game takes the screen canvas's WebGL 2 context (`minigame_gl.go`), paints its 2D drawing on an offscreen canvas WebGL uploads, and draws shader views, effects, canvas shaders and GPU views through `internal/platform/webgl` among the views ([GPU](gpu.md#mini-games-webgl-2-on-the-screen-canvas-3073)); `minigame_nogl.go` keeps the 2D screen of a game built with `nsgo_noshader`, and a host without WebGL 2 keeps it too, reporting `Env.SupportsGPU()` false. `nsgo check` in the repository vets `internal/platform/miniprogram` and `internal/platform/webgl` with both tag sets.
 
 ### Seams
 
