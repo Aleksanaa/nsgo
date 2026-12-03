@@ -123,8 +123,8 @@ type view struct {
 	contentSize    driver.Size
 	horizontal     bool
 	scrollBehavior driver.ScrollBehavior
-	applied     uint32
-	sticky      []driver.StickyCell
+	applied        uint32
+	sticky         []driver.StickyCell
 	// A text field's edits by the user, the value it shows, its configuration and whether the automation selected all of it.
 	edits         uint32
 	value         string

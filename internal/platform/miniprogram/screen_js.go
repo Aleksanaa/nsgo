@@ -23,7 +23,9 @@ func (c jsScreen) call(method string, args ...any) {
 	c.ctx.Call(method, args...)
 }
 
-func (c jsScreen) textWidth(text string) float64 { return c.ctx.Call("measureText", text).Get("width").Float() }
+func (c jsScreen) textWidth(text string) float64 {
+	return c.ctx.Call("measureText", text).Get("width").Float()
+}
 
 // gradient makes p's canvas gradient over w × h. Canvas gradients are circular, so a radial one is drawn to its larger radius, and a host without conic gradients paints the first stop's color.
 func (c jsScreen) gradient(p *driver.GradientPaint, w, h float64) any {

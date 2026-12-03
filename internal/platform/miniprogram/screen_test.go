@@ -13,7 +13,9 @@ import (
 // recording is a 2D context that writes down what is drawn on it.
 type recording struct{ log []string }
 
-func (r *recording) set(prop string, value any) { r.log = append(r.log, fmt.Sprintf("%s=%v", prop, value)) }
+func (r *recording) set(prop string, value any) {
+	r.log = append(r.log, fmt.Sprintf("%s=%v", prop, value))
+}
 func (r *recording) call(method string, args ...any) {
 	parts := make([]string, len(args))
 	for i, a := range args {

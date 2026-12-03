@@ -588,8 +588,8 @@ type run struct {
 // TextLayout is the text laid out at its final size: what the render
 // layer draws.
 type TextLayout struct {
-	styles    []string // the runs' CSS
-	languages []string // the runs' BCP 47 language tags, parallel to styles
+	styles    []string   // the runs' CSS
+	languages []string   // the runs' BCP 47 language tags, parallel to styles
 	paints    []runPaint // how a canvas draws them, parallel to styles
 	runs      []run
 	lines     []driver.TextLine
