@@ -31,7 +31,7 @@ func (p *Sampler) Sample() engine.ProcessSample {
 		}
 		p.at, p.cpu, p.has = now, used, true
 	}
-	if m, ok := memory(); ok {
+	if m, ok := ProcessMemory(); ok {
 		out.Memory = &m
 	}
 	return out

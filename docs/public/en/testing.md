@@ -208,6 +208,8 @@ On Android, the tool wakes a sleeping screen and dismisses a lock screen without
 
 To measure rather than check, start with `nsgotest.Measure()`: the app runs on the system's clock, `Advance` waits as long as it moves, and steps wait only for what animates to rest. `app.Mark("name")` names what the readings from there on measure, and `app.Mark("-")` ends it; the marks print with or without `-fps`.
 
+`nsgotest.ProcessMemory()` returns the process's memory in bytes, as the platform's own tools show it: the physical footprint on macOS, iOS, tvOS and watchOS, the resident set on Linux and Android, and the working set on Windows. It returns false where the platform cannot say, such as on the web. A test on a target reads the app's own process, so a component can check what it costs on a watch with `nsgo test -target watchos_simulator`.
+
 Put NSGo flags before the directory: `nsgo test -target web ./app`, not after it. `-failfast` before the directory stops the run at the first failing test, ending the tests still running; on a target it starts no further test or repetition. The report then holds what ran before the stop. For headless runs, flags after `--` go to `go test`. Target runs support `-short`, `-count`, `-cpu`, `-parallel`, `-failfast` and `-fullpath` there, for example `nsgo test -target web ./app -- -short -count=3`; they reject other Go test flags explicitly, `-run` and `-timeout` included, which go before the directory there. `-count=0` runs no tests. Tests that link NSGo's native host repeat in fresh processes for each count and CPU setting, with `[run N]` in their results, screenshots in `run-N` subdirectories and a timeout per invocation; libraries keep Go's in-process repetitions.
 
 ## Media reports

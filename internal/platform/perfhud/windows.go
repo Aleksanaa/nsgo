@@ -42,8 +42,8 @@ type processMemoryCounters struct {
 	peakPagefileUsage          uintptr
 }
 
-// memory is the working set, as Task Manager's details show it.
-func memory() (uint64, bool) {
+// ProcessMemory is the working set, as Task Manager's details show it.
+func ProcessMemory() (uint64, bool) {
 	process, err := syscall.GetCurrentProcess()
 	if err != nil {
 		return 0, false

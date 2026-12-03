@@ -186,6 +186,8 @@ nsgo test -target macos
 
 要测量而不是检查时，用 `nsgotest.Measure()` 启动：应用运行在系统时钟上，`Advance` 会真实等待相应时长，各步骤只等待正在进行的动画停下。`app.Mark("name")` 标出此后的读数测的是什么，`app.Mark("-")` 结束标记；无论是否加 `-fps`，标记都会打印出来。
 
+`nsgotest.ProcessMemory()` 返回进程占用的内存字节数，与平台自带工具显示的一致：macOS、iOS、tvOS 和 watchOS 上是物理占用（physical footprint），Linux 和 Android 上是常驻内存，Windows 上是工作集。平台给不出读数时（例如 Web）返回 false。在目标平台上运行的测试读的就是应用自己的进程，因此组件可以用 `nsgo test -target watchos_simulator` 检查它在手表上的开销。
+
 NSGo 的参数要写在目录之前：`nsgo test -target web ./app`，而不是写在目录之后。目录之前的 `-failfast` 会在第一个失败的测试处停止整轮运行，并结束仍在运行的测试；在目标上则不再启动后续测试或重复。报告只包含停止前已经运行的结果。无头运行时，`--` 之后的参数交给 `go test`。在目标上运行时，`--` 之后只支持 `-short`、`-count`、`-cpu`、`-parallel`、`-failfast` 和 `-fullpath`，例如 `nsgo test -target web ./app -- -short -count=3`；其他 Go 测试参数会明确报错，包括此时应写在目录之前的 `-run` 和 `-timeout`。`-count=0` 不运行任何测试。链接 NSGo 原生宿主的测试按每个次数和 CPU 设置在新进程中重复运行，结果带 `[run N]`，截图保存在 `run-N` 子目录中，每次调用各有超时；库包保留 Go 在进程内的重复运行。
 
 使用 `tui` 目标测试时，需要交互式终端、链接 NSGo 后端，并由 `TestMain` 调用 `nsgotest.Main`。每个进程只打开一个应用，测试步骤经过终端的编辑、焦点、鼠标和键盘路径。测试输出会暂存到终端恢复之后再打印；PNG 截图使用固定字体绘制单元格。[终端目标](building.md#terminal)

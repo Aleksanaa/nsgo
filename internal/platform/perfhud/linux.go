@@ -8,9 +8,9 @@ import (
 	"strconv"
 )
 
-// memory is the resident set: the second field of /proc/self/statm, in
+// ProcessMemory is the resident set: the second field of /proc/self/statm, in
 // pages.
-func memory() (uint64, bool) {
+func ProcessMemory() (uint64, bool) {
 	data, err := os.ReadFile("/proc/self/statm")
 	if err != nil {
 		return 0, false
