@@ -145,3 +145,65 @@ func TestKeyboardSkipsFieldsTheUserCannotEditAndDismisses(t *testing.T) {
 		t.Fatalf("calls = %v, focused %v", calls.log, m.focused)
 	}
 }
+
+// The app moves the focus from one field to another in one batch: the keyboard closed on the first answers with a kbcomplete that comes back after the keyboard opened on the second, and it leaves the second focused, with the keyboard's input going to it.
+func TestKeyboardCompleteOfAHiddenKeyboardKeepsTheNextField(t *testing.T) {
+	m, h, k, calls := fields(&driver.InputConfig{}, &driver.InputConfig{})
+	m.focusChanged = k.focusChanged
+	k.tap(m.view(4))
+	m.mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemBlur, ID: 4}, {Kind: driver.ItemFocus, ID: 5}}})
+	k.event("kbcomplete", "")
+	k.event("kbinput", "x")
+	if got := strings.Join(calls.log, ","); !strings.HasPrefix(got, "showKeyboard(") || !strings.Contains(got, ",hideKeyboard,showKeyboard(") {
+		t.Fatalf("calls = %s", got)
+	}
+	if m.focused != m.view(5) || k.field != m.view(5) || m.view(5).value != "x" {
+		t.Fatalf("focused %v, keyboard on %v, value %q; events %s", m.focused, k.field, m.view(5).value, fieldEvents(h.events))
+	}
+	// The second field's own keyboard closing still blurs it.
+	k.event("kbcomplete", "x")
+	if m.focused != nil || k.field != nil {
+		t.Fatalf("after its keyboard closed: focused %v, field %v", m.focused, k.field)
+	}
+}
+
+// A field removed under the keyboard, or the keyboard dismissed, followed by a focus in the same batch: the closed keyboard's kbcomplete does not blur the field focused after it.
+func TestKeyboardCompleteAfterRemoveOrDismissKeepsTheNextField(t *testing.T) {
+	m, _, k, _ := fields(&driver.InputConfig{}, &driver.InputConfig{})
+	m.focusChanged = k.focusChanged
+	k.tap(m.view(4))
+	m.mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemRemove, ID: 4, Parent: 2}, {Kind: driver.ItemDelete, ID: 4}}})
+	k.sync()
+	m.mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemFocus, ID: 5}}})
+	k.event("kbcomplete", "")
+	if m.focused != m.view(5) || k.field != m.view(5) {
+		t.Fatalf("after the removed field's keyboard closed: focused %v, field %v", m.focused, k.field)
+	}
+	k.dismiss()
+	k.tap(m.view(5))
+	k.event("kbcomplete", "")
+	if m.focused != m.view(5) || k.field != m.view(5) {
+		t.Fatalf("after the dismissed keyboard closed: focused %v, field %v", m.focused, k.field)
+	}
+	// Dismissing with no keyboard open expects no kbcomplete: the next keyboard's closing blurs its field.
+	k.event("kbcomplete", "")
+	k.dismiss()
+	k.tap(m.view(5))
+	k.event("kbcomplete", "")
+	if m.focused != nil || k.field != nil {
+		t.Fatalf("a keyboard the user closed: focused %v, field %v", m.focused, k.field)
+	}
+}
+
+// A host that never answers hideKeyboard with kbcomplete: once the user types on the next keyboard, its closing blurs its field.
+func TestKeyboardInputForgetsUnansweredHides(t *testing.T) {
+	m, _, k, _ := fields(&driver.InputConfig{}, &driver.InputConfig{})
+	m.focusChanged = k.focusChanged
+	k.tap(m.view(4))
+	m.mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemBlur, ID: 4}, {Kind: driver.ItemFocus, ID: 5}}})
+	k.event("kbinput", "y")
+	k.event("kbcomplete", "y")
+	if m.focused != nil || k.field != nil || m.view(5).value != "y" {
+		t.Fatalf("focused %v, field %v, value %q", m.focused, k.field, m.view(5).value)
+	}
+}

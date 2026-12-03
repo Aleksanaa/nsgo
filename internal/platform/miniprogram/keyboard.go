@@ -15,6 +15,8 @@ type fieldKeyboard struct {
 	// field is the text field the keyboard is open on, and shown the text the keyboard shows.
 	field *view
 	shown string
+	// hides counts the keyboards Go closed with hideKeyboard whose kbcomplete has not come back yet. A host hands Go that kbcomplete after the call returned (minigame.js defers it to a microtask, and a host may fire it later still), so it can arrive after the showKeyboard of a field focused in the same batch; it belongs to the keyboard that was closed and must not blur the field the keyboard is now open on.
+	hides int
 }
 
 // tap focuses a text field the user tapped, blurring the one focused before, and opens the keyboard on it.
@@ -33,9 +35,15 @@ func (k *fieldKeyboard) focusChanged(v *view, focused bool) {
 	if focused {
 		k.show(v)
 	} else if k.field == v {
-		k.field = nil
-		k.call("hideKeyboard", nil)
+		k.hide()
 	}
+}
+
+// hide closes the keyboard open on k.field, expecting its kbcomplete.
+func (k *fieldKeyboard) hide() {
+	k.field = nil
+	k.hides++
+	k.call("hideKeyboard", nil)
 }
 
 // show opens the keyboard on v with its text and configuration; a field the user cannot edit opens none.
@@ -49,6 +57,17 @@ func (k *fieldKeyboard) show(v *view) {
 
 // event handles the keyboard's kbinput, kbconfirm and kbcomplete with its text.
 func (k *fieldKeyboard) event(name, text string) {
+	switch name {
+	case "kbcomplete":
+		if k.hides > 0 {
+			// The close of a keyboard Go hid, not of the one open now.
+			k.hides--
+			return
+		}
+	case "kbinput", "kbconfirm":
+		// The user is typing on the keyboard open now: whatever closes Go asked for that have not been answered never will be, so a later kbcomplete is this keyboard's.
+		k.hides = 0
+	}
 	v := k.field
 	if v == nil || k.m.view(v.id) != v {
 		k.field = nil
@@ -86,8 +105,7 @@ func (k *fieldKeyboard) sync() {
 	switch {
 	case v == nil:
 	case k.m.view(v.id) != v:
-		k.field = nil
-		k.call("hideKeyboard", nil)
+		k.hide()
 	case v.value != k.shown:
 		k.shown = v.value
 		k.call("updateKeyboard", map[string]any{"value": v.value})
@@ -96,13 +114,16 @@ func (k *fieldKeyboard) sync() {
 
 // dismiss closes the keyboard and blurs the field it is open on (core.Scope.DismissKeyboard).
 func (k *fieldKeyboard) dismiss() {
-	if v := k.field; v != nil {
-		k.field = nil
-		if k.m.focused == v {
-			k.m.field(v.id, driver.EventBlur, "")
-		}
+	v := k.field
+	if v == nil {
+		// No keyboard Go opened is open, so none closes to answer with kbcomplete.
+		k.call("hideKeyboard", nil)
+		return
 	}
-	k.call("hideKeyboard", nil)
+	k.hide()
+	if k.m.focused == v {
+		k.m.field(v.id, driver.EventBlur, "")
+	}
 }
 
 // keyboardOptions are wx.showKeyboard's options for v: its text, its lines, its return key's label, whether confirming keeps the keyboard open (a field that submits and keeps the focus), its length limit and a number pad for numbers.
