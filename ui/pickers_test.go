@@ -160,7 +160,7 @@ func TestCommandRuns(t *testing.T) {
 	each(t, func(t *testing.T, e core.Environment) {
 		ran := ""
 		app, _ := start(t, e, func(*core.Scope) core.Node {
-			return Command{Label: "Commands", Placeholder: "Find", Empty: "Nothing", Style: core.Style{Height: core.Pt(200)},
+			return Command{Label: "Commands", Placeholder: "Find", EmptyText: "Nothing", Style: core.Style{Height: core.Pt(200)},
 				Items: func() []base.CommandItem {
 					return []base.CommandItem{{ID: "a", Label: "Alpha", Shortcut: "mod+a"}, {ID: "b", Label: "Beta", Keywords: []string{"second"}}}
 				}, OnSelect: func(id string) { ran = id }}
@@ -193,6 +193,46 @@ func TestCommandShowsWhatAnItemSays(t *testing.T) {
 		app.Type("role:textbox", "zz")
 		if !app.Exists("text:No matching commands") {
 			t.Fatal("no words of its own for no matches")
+		}
+	})
+}
+
+func TestCommandDialogTakesTheAppsSlots(t *testing.T) {
+	each(t, func(t *testing.T, e core.Environment) {
+		ran := ""
+		app, _ := start(t, e, func(cx *core.Scope) core.Node {
+			return CommandDialog{Open: func() bool { return true }, Command: Command{OnSelect: func(id string) { ran = id },
+				Items: func() []base.CommandItem {
+					return []base.CommandItem{{ID: "a", Label: "Alpha", Group: "Letters"}, {ID: "b", Label: "Beta", Group: "Letters"}}
+				},
+				Header:       core.Text{Content: "Top"},
+				Footer:       core.Text{Content: "2 results"},
+				SearchSuffix: core.View{TestID: "suffix", Style: core.Style{Width: core.Pt(20), Height: core.Pt(20)}},
+				Empty:        core.Text{Content: "Try another word"},
+				RenderGroup:  func(g base.CommandGroup) core.Node { return core.Text{Content: g.Heading + " (2)"} },
+				RenderItem: func(e base.CommandEntry) core.Node {
+					return core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1}, Children: []core.Node{CommandRow(cx, e), core.Text{Content: "match " + e.ID}}}
+				}}}
+		})
+		app.Settle()
+		for _, want := range []string{"text:Top", "text:2 results", "text:Letters (2)", "text:Alpha", "text:match a", "text:match b"} {
+			app.Find(want)
+		}
+		if app.Find("id:suffix").Frame.Origin.X <= app.Find("role:textbox").Frame.Origin.X {
+			t.Fatal("SearchSuffix is not after the field")
+		}
+		app.Key("down")
+		app.Key("enter")
+		if ran != "b" {
+			t.Fatalf("Return ran %q", ran)
+		}
+		app.Press("role:option Alpha")
+		if ran != "a" {
+			t.Fatalf("the pointer ran %q", ran)
+		}
+		app.Type("role:textbox", "zz")
+		if !app.Exists("text:Try another word") || app.Exists("text:No matching commands") {
+			t.Fatal("Empty does not take the message's place")
 		}
 	})
 }

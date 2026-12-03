@@ -14,9 +14,15 @@ import (
 // end. Put it in a CommandDialog, or anywhere with a height of its own.
 type Command struct {
 	Items func() []base.CommandItem
-	// Placeholder and SearchLabel are the field's, Empty what shows while
-	// none matches, LoadingText while Loading: all have words of their own.
-	Placeholder, SearchLabel, Empty, LoadingText string
+	// Placeholder and SearchLabel are the field's, EmptyText what shows while none matches, LoadingText while Loading: all have words of their own.
+	Placeholder, SearchLabel, EmptyText, LoadingText string
+	// Empty shows in EmptyText's place while none matches.
+	Empty core.Node
+	// Header and Footer go above the search bar and below the rows, and SearchSuffix after the field, as they are.
+	Header, Footer, SearchSuffix core.Node
+	// RenderItem draws a row's content in CommandRow's place, inside the row that keeps its highlight, padding and choosing; RenderGroup draws a group's heading inside ui's heading row.
+	RenderItem  func(base.CommandEntry) core.Node
+	RenderGroup func(base.CommandGroup) core.Node
 	// Query makes the query the app's, nil for the field's own, from
 	// DefaultQuery.
 	Query         func() *string
@@ -53,15 +59,12 @@ type Command struct {
 // Render implements core.Node.
 func (c Command) Render(cx *core.Scope) core.Node {
 	colors := ColorsOf(cx)
-	placeholder, searchLabel, empty, loading, label := c.Placeholder, c.SearchLabel, c.Empty, c.LoadingText, c.Label
+	placeholder, searchLabel, loading, label := c.Placeholder, c.SearchLabel, c.LoadingText, c.Label
 	if placeholder == "" {
 		placeholder = locales.CommandSearchPlaceholder(cx)
 	}
 	if searchLabel == "" {
 		searchLabel = locales.CommandSearch(cx)
-	}
-	if empty == "" {
-		empty = locales.CommandNoMatches(cx)
 	}
 	if loading == "" {
 		loading = locales.CommandLoading(cx)
@@ -73,6 +76,18 @@ func (c Command) Render(cx *core.Scope) core.Node {
 	if c.ExpandOnSearch {
 		style.Height, expanded.Height = core.Length{}, style.Height
 	}
+	empty := c.Empty
+	if empty == nil {
+		text := c.EmptyText
+		if text == "" {
+			text = locales.CommandNoMatches(cx)
+		}
+		empty = commandMessage(cx, text)
+	}
+	renderItem := c.RenderItem
+	if renderItem == nil {
+		renderItem = func(e base.CommandEntry) core.Node { return CommandRow(cx, e) }
+	}
 	group, groupLook := listGroupStyle(cx)
 	group.Padding = core.Symmetric(8, 10)
 	return base.Command{Items: c.Items, Query: c.Query, DefaultQuery: c.DefaultQuery, OnQueryChange: c.OnQueryChange, Filter: c.Filter, NoFilter: c.NoFilter,
@@ -80,7 +95,7 @@ func (c Command) Render(cx *core.Scope) core.Node {
 		OnCancel: c.OnCancel, ExpandOnSearch: c.ExpandOnSearch, ExpandedStyle: expanded, Loading: c.Loading, Error: c.Error,
 		InputSource: c.InputSource, KeepInputSource: c.KeepInputSource, Label: label, TestID: c.TestID, Style: style,
 		SearchBarStyle: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.All(18), FlexShrink: core.NoShrink},
-		SearchPrefix:   Icon(lucide.Search, 20, colors.Muted),
+		Header:         c.Header, Footer: c.Footer, SearchPrefix: Icon(lucide.Search, 20, colors.Muted), SearchSuffix: c.SearchSuffix,
 		SearchField: func(in core.Input) core.Node {
 			in.Style = in.Style.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FontSize: 15, Padding: core.All(0), BorderWidth: 0, Background: core.Transparent})
 			in.StyleFunc = func() core.Style {
@@ -94,9 +109,9 @@ func (c Command) Render(cx *core.Scope) core.Node {
 			return core.Style{Focus: &core.Style{Background: Alpha(colors.Text(), 0.1)}, Checked: &core.Style{Background: Alpha(colors.Text(), 0.04)}}
 		},
 		GroupStyle: group, GroupStyleFunc: groupLook, NoSeparator: true,
-		Empty: commandMessage(cx, empty), Pending: commandMessage(cx, loading),
+		Empty: empty, Pending: commandMessage(cx, loading),
 		RenderError: func(message string) core.Node { return commandMessage(cx, message) },
-		RenderItem:  func(e base.CommandEntry) core.Node { return commandRow(cx, e) }}
+		RenderItem:  renderItem, RenderGroup: c.RenderGroup}
 }
 
 // commandMessage is what shows in a palette's rows' place.
@@ -106,8 +121,8 @@ func commandMessage(cx *core.Scope, text string) core.Node {
 			StyleFunc: Colored(ColorsOf(cx).Muted)}}}
 }
 
-// commandRow draws what a palette's row shows.
-func commandRow(cx *core.Scope, e base.CommandEntry) core.Node {
+// CommandRow draws what a Command's row shows: the entry's icon or Leading, its label over its description, then its Trailing and shortcut. A RenderItem can wrap it or put it beside what it adds.
+func CommandRow(cx *core.Scope, e base.CommandEntry) core.Node {
 	colors := ColorsOf(cx)
 	var children []core.Node
 	switch {

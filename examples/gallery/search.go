@@ -56,7 +56,7 @@ func (g *gallery) searchDialog(cx *core.Scope) core.Node {
 	cx.OnKey(searchKey, func() { g.searchOpen.Set(true) })
 	return ui.CommandDialog{TestID: "search-dialog", Open: g.searchOpen.Get, OnOpenChange: func(open bool, _ base.Reason) { g.searchOpen.Set(open) },
 		Command: ui.Command{Items: func() []base.CommandItem { return items }, Placeholder: tr.AppSearchDemos(), SearchLabel: tr.AppSearchDemos(),
-			Label: tr.AppSearchDemos(), Empty: tr.PickerNothingFound(), InputSource: commandInputSource(cx),
+			Label: tr.AppSearchDemos(), EmptyText: tr.PickerNothingFound(), InputSource: commandInputSource(cx),
 			OnSelect: func(name string) {
 				g.searchOpen.Set(false)
 				g.open(name)
