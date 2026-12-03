@@ -64,7 +64,9 @@ func TestInitTemplates(t *testing.T) {
 	}
 }
 
-// TestInitTestsAssumeNoStartingCount keeps the scaffolding tests from asserting a count a press changes, which a person using the app in a target window makes wrong.
+// TestInitTestsAssumeNoStartingCount keeps the scaffolding tests from
+// asserting a count a press changes, which a person using the app in a
+// target window makes wrong.
 func TestInitTestsAssumeNoStartingCount(t *testing.T) {
 	for name, tmpl := range map[string]*template.Template{"go": initTest, "tsx": initTSXTest} {
 		var b strings.Builder

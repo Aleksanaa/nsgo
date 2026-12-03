@@ -7,16 +7,16 @@ order: 21
 
 ## 一个测试
 
-`nsgotest` 无需窗口即可启动应用。测试按文本或角色找到控件，并像用户一样操作它们：
+`nsgotest` 无需窗口即可启动应用。测试按文本、角色或测试 ID 找到控件，并像用户一样操作它们：
 
 ```go
 func TestMain(m *testing.M) { nsgotest.Main(m) }
 
 func TestPress(t *testing.T) {
 	app := nsgotest.Start(t, Root)
-	before := app.Find("text:Pressed").Text
+	before := app.Find("id:presses").Text
 	app.Press("text:Press me")
-	if after := app.Find("text:Pressed").Text; after == before {
+	if after := app.Find("id:presses").Text; after == before {
 		t.Fatalf("a press left the count at %q", after)
 	}
 }
