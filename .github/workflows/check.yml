@@ -109,12 +109,73 @@ jobs:
           GOFLAGS: -tags=nsgodev,nsgoandroidhost
         run: go tool nsgo check -target macos_arm64,linux_x64,windows_x64 -jobs 2
 
+  # An app's go.mod declares the floor, as nsgo init writes it, so an install
+  # older than the floor builds by selecting it. This repeats that on the
+  # minor below the floor, where a change that only the floor's toolchain
+  # compiles fails.
+  older-consumer:
+    name: Older consumer
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Name the floor and the minor below it
+        id: floor
+        run: |
+          set -euo pipefail
+          floor=$(awk '$1 == "go" { print $2; exit }' go.mod)
+          printf 'floor=%s\nprevious=1.%d.x\n' "$floor" "$(( $(cut -d. -f2 <<<"$floor") - 1 ))" >> "$GITHUB_OUTPUT"
+      - name: Set up the previous minor
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ steps.floor.outputs.previous }}
+          cache: false
+      - name: Build an app that declares the floor
+        env:
+          FLOOR: ${{ steps.floor.outputs.floor }}
+          GOFLAGS: -mod=mod
+        run: |
+          set -euo pipefail
+          dir=$(mktemp -d)
+          cd "$dir"
+          running=$(go version | awk '{ print $3 }')
+          if [ "$running" = "go$FLOOR" ]; then
+            echo "::error::This check needs an install older than the floor, and $running is not."
+            exit 1
+          fi
+          cat > go.mod <<EOF
+          module example.com/older
+
+          go $FLOOR
+
+          require github.com/nsgo-dev/nsgo v0.0.0
+
+          replace github.com/nsgo-dev/nsgo => $GITHUB_WORKSPACE
+          EOF
+          cat > main.go <<'EOF'
+          package main
+
+          import _ "github.com/nsgo-dev/nsgo/core"
+
+          func main() {}
+          EOF
+          GOTOOLCHAIN=auto go build -o app .
+          built=$(go version ./app | awk '{ print $2 }')
+          if [ "$built" != "go$FLOOR" ]; then
+            echo "::error::The build used $built, not the floor go$FLOOR."
+            exit 1
+          fi
+          echo "The install $running built with $built, the floor."
+
   # The required check: it passes only when every part of the build and vet
   # passed. It runs whatever happened before it, as a skipped required check
   # would count as passed.
   check:
     name: Build and vet
-    needs: [check-targets-a, check-targets-b, check-android-host]
+    needs: [check-targets-a, check-targets-b, check-android-host, older-consumer]
     if: ${{ !cancelled() }}
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 5
@@ -124,8 +185,9 @@ jobs:
           TARGETS_A: ${{ needs.check-targets-a.result }}
           TARGETS_B: ${{ needs.check-targets-b.result }}
           ANDROID_HOST: ${{ needs.check-android-host.result }}
+          OLDER_CONSUMER: ${{ needs.older-consumer.result }}
         run: |
-          for result in "$TARGETS_A" "$TARGETS_B" "$ANDROID_HOST"; do
+          for result in "$TARGETS_A" "$TARGETS_B" "$ANDROID_HOST" "$OLDER_CONSUMER"; do
             if [ "$result" != "success" ]; then
               echo "::error::A part of Build and vet did not pass: $result."
               exit 1

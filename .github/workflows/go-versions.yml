@@ -1,0 +1,130 @@
+name: Go versions
+
+# Certifies the next Go minor without blocking a pull request, fails one on a
+# reachable vulnerability, and opens an issue when Go publishes a release the
+# floor must follow (docs/go-versions.md).
+
+on:
+  pull_request:
+  # The merge queue tests each pull request on top of the ones ahead of it before it lands on main.
+  merge_group:
+    types: [checks_requested]
+  schedule:
+    # Once a day, after Go's usual release hours in UTC.
+    - cron: '41 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: go-versions-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  vulnerabilities:
+    name: Vulnerabilities
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Check reachable vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+
+  # A pull request must not wait for a Go it does not use, so this runs on a
+  # schedule alone. The check vets every package the way check.yml does, and
+  # the tests cover the packages a language or standard library change reaches
+  # without the native setup the Linux test jobs install.
+  canary:
+    name: Go canary
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 60
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Name the newest stable Go
+        id: stable
+        run: |
+          set -euo pipefail
+          floor=$(awk '$1 == "go" { print $2; exit }' go.mod)
+          stable=$(curl -fsSL 'https://go.dev/dl/?mode=json' | jq -r '.[0].version | ltrimstr("go")')
+          if [ "${stable%.*}" = "${floor%.*}" ]; then
+            echo 'certify=no' >> "$GITHUB_OUTPUT"
+          else
+            echo 'certify=yes' >> "$GITHUB_OUTPUT"
+            echo "version=$stable" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Set up the newest stable Go
+        if: steps.stable.outputs.certify == 'yes'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ steps.stable.outputs.version }}
+          cache: false
+      - name: Vet every package
+        if: steps.stable.outputs.certify == 'yes'
+        run: go tool nsgo check
+      - name: Test what a toolchain change reaches
+        if: steps.stable.outputs.certify == 'yes'
+        run: go tool nsgo test ./core/... ./internal/moduletest
+      - name: Report nothing to certify
+        if: steps.stable.outputs.certify == 'no'
+        run: echo "The floor is on the newest stable Go minor; nothing to certify."
+
+  watch:
+    name: Go release watch
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Open an issue when the floor is behind
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          floor=$(awk '$1 == "go" { print $2; exit }' go.mod)
+          stable=$(curl -fsSL 'https://go.dev/dl/?mode=json' | jq -r '.[0].version | ltrimstr("go")')
+          if [ "$stable" = "$floor" ]; then
+            echo "The floor $floor is the newest stable Go."
+            exit 0
+          fi
+          if [ "${stable%.*}" = "${floor%.*}" ]; then
+            title="Patch: raise the Go floor from $floor to $stable"
+          else
+            title="Minor: certify Go $stable and raise the floor from $floor"
+          fi
+          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq 'length')
+          if [ "$open" != 0 ]; then
+            echo "An issue is open: $title"
+            exit 0
+          fi
+          body=$(mktemp)
+          cat > "$body" <<'EOF'
+          Go published a release the floor must follow. The rule and the windows are in
+          [Go versions](https://github.com/nsgo-dev/nsgo/blob/main/docs/go-versions.md).
+
+          - Patch: raise the floor within 7 days, or 24 hours when the release notes name a
+            security fix. An older install selects the new floor through `GOTOOLCHAIN`, so
+            an app that follows the floor needs no edit.
+          - Minor: the canary vets and tests it without blocking a pull request. Certify it
+            after its first patch ships and 14 days after its release, then raise the floor
+            and declare the version the floor left deprecated for 30 days.
+          EOF
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file "$body"
