@@ -1,7 +1,9 @@
 package gpu_test
 
 import (
+	"errors"
 	"image/color"
+	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -57,9 +59,6 @@ func TestPipelineTargetMismatchSkipsTheDraw(t *testing.T) {
 		pass.Draw(6, 0)
 		pass.End()
 		dev.Submit(enc.Finish())
-		if err := sr.LastError(); err != nil {
-			t.Fatalf("SoftwareRenderer error: %v", err)
-		}
 	}
 	center := func() []byte {
 		t.Helper()
@@ -77,6 +76,9 @@ func TestPipelineTargetMismatchSkipsTheDraw(t *testing.T) {
 	draw(pipe(gpu.FormatRGBA16Float))
 	if got := center(); got[0] != 255 || got[1] != 0 || got[2] != 0 {
 		t.Fatalf("draw with a mismatched target = %v, want the red clear colour", got)
+	}
+	if err := sr.LastError(); !errors.Is(err, gpu.ErrInvalidDescriptor) {
+		t.Fatalf("LastError after a mismatched target = %v, want ErrInvalidDescriptor", err)
 	}
 
 	// A pipeline for the attachment's format draws.
@@ -269,4 +271,89 @@ func TestPipelineSampleAndDepthMismatchesSkipTheDraw(t *testing.T) {
 			t.Fatalf("a single-sample pipeline drew into a 4-sample swapchain: %v", got)
 		}
 	})
+}
+
+// A pipeline SetPipeline refuses is reported as an ErrInvalidDescriptor error naming the mismatch, in release builds too, and its draws are not recorded (#3086).
+func TestPipelineMismatchIsReported(t *testing.T) {
+	mod := gpu.MustCompileWGSL(directVertexColorWGSL)
+	quad := packFloat32s(
+		-1, -1, 0.5, 1, 0, 0, 1, 1,
+		1, -1, 0.5, 1, 0, 0, 1, 1,
+		1, 1, 0.5, 1, 0, 0, 1, 1,
+		-1, -1, 0.5, 1, 0, 0, 1, 1,
+		1, 1, 0.5, 1, 0, 0, 1, 1,
+		-1, 1, 0.5, 1, 0, 0, 1, 1,
+	)
+	for _, tc := range []struct {
+		name        string
+		samples     int
+		target      gpu.TextureFormat
+		attachments int
+		want        string
+	}{
+		{name: "sample count", samples: 4, target: gpu.FormatRGBA8Unorm, attachments: 1, want: "the pipeline's sample count is 4 and colour attachment 0 has 1"},
+		{name: "format", samples: 1, target: gpu.FormatRGBA16Float, attachments: 1, want: "colour target 0 is " + gpu.FormatRGBA16Float.String() + " and its attachment " + gpu.FormatRGBA8Unorm.String()},
+		{name: "target count", samples: 1, target: gpu.FormatRGBA8Unorm, attachments: 2, want: "the pipeline has 1 colour targets and the pass 2 colour attachments"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sr := gpu.NewSoftwareRenderer(8, 8, gpu.FormatUndefined)
+			dev := sr.Device()
+			var attachments []gpu.ColorAttachment
+			for range tc.attachments {
+				tex, err := dev.CreateTexture(nil, gpu.TextureDesc{Width: 8, Height: 8, Format: gpu.FormatRGBA8Unorm, Usage: gpu.TextureRenderAttachment | gpu.TextureCopySrc})
+				if err != nil {
+					t.Fatalf("CreateTexture: %v", err)
+				}
+				attachments = append(attachments, gpu.ColorAttachment{Texture: tex})
+			}
+			vertices, err := dev.CreateBuffer(nil, gpu.BufferDesc{Usage: gpu.UsageVertex, Data: quad})
+			if err != nil {
+				t.Fatalf("CreateBuffer: %v", err)
+			}
+			pipe, err := dev.CreatePipeline(nil, gpu.PipelineDesc{
+				Label:    "scene",
+				Vertex:   gpu.ShaderStage{Module: mod, EntryPoint: "vs_main"},
+				Fragment: gpu.ShaderStage{Module: mod, EntryPoint: "fs_main"},
+				VertexBuffers: []gpu.VertexBufferLayout{{
+					Stride: 8 * 4,
+					Attributes: []gpu.VertexAttribute{
+						{Location: 0, Offset: 0, Format: gpu.VertexFloat32x4},
+						{Location: 1, Offset: 4 * 4, Format: gpu.VertexFloat32x4},
+					},
+				}},
+				Targets:     []gpu.ColorTargetState{{Format: tc.target}},
+				SampleCount: tc.samples,
+			})
+			if err != nil {
+				t.Fatalf("CreatePipeline: %v", err)
+			}
+			enc := dev.BeginEncoder()
+			pass := enc.BeginRenderPass(gpu.RenderPassDesc{ColorAttachments: attachments})
+			pass.ClearColor(core.RGB(0xff0000))
+			pass.SetPipeline(pipe)
+			pass.SetVertexBuffer(0, vertices, 0)
+			pass.Draw(6, 0)
+			pass.End()
+			dev.Submit(enc.Finish())
+			err = sr.LastError()
+			if !errors.Is(err, gpu.ErrInvalidDescriptor) {
+				t.Fatalf("LastError = %v, want ErrInvalidDescriptor", err)
+			}
+			for _, want := range []string{"render pass 0", `pipeline "scene"`, tc.want} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("LastError = %q, want it to name %q", err, want)
+				}
+			}
+			var got []byte
+			dev.ReadTexture(attachments[0].Texture, gpu.TextureRegion{Width: 8, Height: 8}, func(rgba []byte, err error) {
+				if err != nil {
+					t.Fatalf("ReadTexture: %v", err)
+				}
+				got = rgba
+			})
+			if px := got[(4*8+4)*4 : (4*8+4)*4+4]; px[0] != 255 || px[1] != 0 || px[2] != 0 {
+				t.Fatalf("the refused pipeline drew: %v, want the red clear colour", px)
+			}
+		})
+	}
 }

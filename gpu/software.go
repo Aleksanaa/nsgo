@@ -78,6 +78,11 @@ func newSoftwareRenderer(width, height int, colorFormat, depthFormat TextureForm
 			dev.completeReadback(rb.ID, rb.Pixels, rb.Err)
 		}
 	})
+	dev.onError = func(err Error) {
+		r.mu.Lock()
+		r.err = err
+		r.mu.Unlock()
+	}
 	dev.submitFn = func(frame driver.GPUFrame) {
 		r.mu.Lock()
 		rbs, err := soft.Submit(frame)
@@ -176,7 +181,7 @@ func (r *SoftwareRenderer) ResourceLabel(id uint64) string {
 	return r.soft.ResourceLabel(driver.GPUID(id))
 }
 
-// LastError returns the last execution error reported by the software device.
+// LastError returns the last error reported by the software device: an execution error, or a validation error found while recording, such as a pipeline RenderPass.SetPipeline refused.
 func (r *SoftwareRenderer) LastError() error {
 	r.mu.Lock()
 	err := r.err

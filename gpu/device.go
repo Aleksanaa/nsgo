@@ -69,6 +69,44 @@ type Device struct {
 	retainedLayouts    []*BindGroupLayout
 	retainedBindGroups []*BindGroup
 	retainedPipelines  []*Pipeline
+
+	// onError receives the validation errors found while recording, such as a pipeline refused by SetPipeline: ViewProps.OnError for a view, LastError for a SoftwareRenderer. reportedMismatches holds the pipeline mismatches already reported, so a mistake repeated every frame is reported once.
+	onError            func(Error)
+	reportedMismatches map[pipelineMismatch]struct{}
+}
+
+// pipelineMismatch is a pipeline SetPipeline refused and why, the key that reports each refusal once.
+type pipelineMismatch struct {
+	pipeline driver.GPUID
+	detail   string
+}
+
+// pipelineRefusal is a SetPipeline an encoder refused, reported when its command buffer is submitted.
+type pipelineRefusal struct {
+	pipelineMismatch
+	label     string
+	passIndex int
+}
+
+// reportRefusals delivers each refusal not reported before as an ErrInvalidDescriptor error, numbering passes from passOffset as the submitted frame does.
+func (d *Device) reportRefusals(refusals []pipelineRefusal, passOffset int) {
+	if d.onError == nil {
+		return
+	}
+	for _, r := range refusals {
+		if _, ok := d.reportedMismatches[r.pipelineMismatch]; ok {
+			continue
+		}
+		if d.reportedMismatches == nil {
+			d.reportedMismatches = map[pipelineMismatch]struct{}{}
+		}
+		d.reportedMismatches[r.pipelineMismatch] = struct{}{}
+		name := "pipeline"
+		if r.label != "" {
+			name = fmt.Sprintf("pipeline %q", r.label)
+		}
+		d.onError(Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("render pass %d: %s does not fit the pass's attachments, so its draws are skipped: %s", passOffset+r.passIndex, name, r.detail)})
+	}
 }
 
 func newDevice(surf *core.GPUSurface, scope *core.Scope, gen uint32, w, h int, fmt TextureFormat, colorSpace ColorSpace, framesInFlight int, lim Limits, feat Features, compressed []TextureFormat) *Device {
@@ -2478,6 +2516,7 @@ type CommandBuffer struct {
 	copies   []driver.GPUCopyOp
 	passes   []driver.GPUPass
 	debugOps []driver.GPUDebugOp
+	refusals []pipelineRefusal
 }
 
 // Encoder records render passes and copy commands for one Device.Submit call.
@@ -2487,6 +2526,7 @@ type Encoder struct {
 	copies   []driver.GPUCopyOp
 	passes   []driver.GPUPass
 	debugOps []driver.GPUDebugOp
+	refusals []pipelineRefusal
 	finished bool
 }
 
@@ -2846,7 +2886,7 @@ func (e *Encoder) ResolveTexture(src, dst TextureCopy) {
 // Finish seals the encoder into an immutable CommandBuffer.
 func (e *Encoder) Finish() *CommandBuffer {
 	e.finished = true
-	return &CommandBuffer{dev: e.dev, epoch: e.epoch, copies: e.copies, passes: e.passes, debugOps: e.debugOps}
+	return &CommandBuffer{dev: e.dev, epoch: e.epoch, copies: e.copies, passes: e.passes, debugOps: e.debugOps, refusals: e.refusals}
 }
 
 // RenderPass records drawing state and draw calls for one render pass.
@@ -2939,7 +2979,7 @@ func (p *RenderPass) SetScissor(x, y, width, height int32) {
 	})
 }
 
-// SetPipeline binds the active render pipeline. Stale handles from a lost device or pipelines still compiling asynchronously are safely ignored, and subsequent draws are skipped until a valid ready pipeline is bound. A pipeline whose colour targets do not fit the pass's attachments — another number of targets, another format, a sample count the attachment does not have, or a depth format the pass's depth attachment does not have — is ignored the same way, since the backends would refuse its draws.
+// SetPipeline binds the active render pipeline. Stale handles from a lost device or pipelines still compiling asynchronously are safely ignored, and subsequent draws are skipped until a valid ready pipeline is bound. A pipeline whose colour targets do not fit the pass's attachments — another number of targets, another format, a sample count the attachment does not have, or a depth format the pass's depth attachment does not have — is ignored the same way, since the backends would refuse its draws, and Device.Submit reports it as an ErrInvalidDescriptor error naming the mismatch through ViewProps.OnError, or SoftwareRenderer.LastError, once per pipeline and mismatch.
 func (p *RenderPass) SetPipeline(pipe *Pipeline) {
 	if p.ended || p.invalid {
 		return
@@ -2949,10 +2989,11 @@ func (p *RenderPass) SetPipeline(pipe *Pipeline) {
 		p.pipe = nil
 		return
 	}
-	if !p.matchesPipeline(pipe) {
-		// The strictest backends refuse a draw whose pipeline does not fit the pass's attachments; skip it here too, and leave a marker naming the mismatch.
+	if detail := p.pipelineMismatch(pipe); detail != "" {
+		// The strictest backends refuse a draw whose pipeline does not fit the pass's attachments; skip it here too, report it when the command buffer is submitted, and leave a marker naming the mismatch.
 		p.pipeValid = false
-		p.enc.debugOps = append(p.enc.debugOps, driver.GPUDebugOp{Kind: driver.GPUDebugInsertMarker, Label: "pipeline targets do not match the render pass attachments", PassIndex: len(p.enc.passes)})
+		p.enc.refusals = append(p.enc.refusals, pipelineRefusal{pipeline: pipe.id, detail: detail, label: pipe.desc.Label, passIndex: len(p.enc.passes)})
+		p.enc.debugOps = append(p.enc.debugOps, driver.GPUDebugOp{Kind: driver.GPUDebugInsertMarker, Label: "pipeline does not fit the render pass attachments: " + detail, PassIndex: len(p.enc.passes)})
 		return
 	}
 	p.pipeValid = true
@@ -2965,11 +3006,11 @@ func (p *RenderPass) SetPipeline(pipe *Pipeline) {
 }
 
 // SetBindGroup binds group to @group(slot) with optional dynamic offsets.
-// matchesPipeline reports whether the pipeline's colour targets and depth format fit the pass's attachments: the same number of colour targets, the same formats and sample counts, and the same depth format where the pass has a depth attachment. A pipeline target left FormatUndefined takes the device's surface format, as CreatePipeline resolves it.
-func (p *RenderPass) matchesPipeline(pipe *Pipeline) bool {
+// pipelineMismatch describes how the pipeline's colour targets and depth format fail to fit the pass's attachments, or returns "" when they fit: the same number of colour targets, the same formats and sample counts, and the same depth format where the pass has a depth attachment. A pipeline target left FormatUndefined takes the device's surface format, as CreatePipeline resolves it.
+func (p *RenderPass) pipelineMismatch(pipe *Pipeline) string {
 	targets := pipe.desc.Targets
 	if len(targets) != len(p.colorFormats) {
-		return false
+		return fmt.Sprintf("the pipeline has %d colour targets and the pass %d colour attachments", len(targets), len(p.colorFormats))
 	}
 	for i, target := range targets {
 		format := target.Format
@@ -2977,17 +3018,20 @@ func (p *RenderPass) matchesPipeline(pipe *Pipeline) bool {
 			format = p.enc.dev.SurfaceFormat()
 		}
 		if format != p.colorFormats[i] {
-			return false
+			return fmt.Sprintf("colour target %d is %s and its attachment %s", i, format, p.colorFormats[i])
 		}
 		if n := p.colorSamples[i]; n > 0 && max(pipe.desc.SampleCount, 1) != n {
-			return false
+			return fmt.Sprintf("the pipeline's sample count is %d and colour attachment %d has %d", max(pipe.desc.SampleCount, 1), i, n)
 		}
 	}
 	// A pipeline that declares a depth format needs the pass to hold that attachment; one that declares none draws with the depth test off, whatever the pass has.
 	if pipe.desc.DepthStencil != nil && pipe.desc.DepthStencil.Format != FormatUndefined && pipe.desc.DepthStencil.Format != p.depthFormat {
-		return false
+		if p.depthFormat == FormatUndefined {
+			return fmt.Sprintf("the pipeline's depth format is %s and the pass has no depth attachment", pipe.desc.DepthStencil.Format)
+		}
+		return fmt.Sprintf("the pipeline's depth format is %s and the pass's depth attachment %s", pipe.desc.DepthStencil.Format, p.depthFormat)
 	}
-	return true
+	return ""
 }
 
 func (p *RenderPass) SetBindGroup(slot uint32, group *BindGroup, dynamicOffsets ...uint32) {
@@ -3211,6 +3255,7 @@ func (d *Device) Submit(cmds ...*CommandBuffer) {
 			continue
 		}
 		passOffset := len(frame.Passes)
+		d.reportRefusals(cb.refusals, passOffset)
 		appendFrameDebugOps(&frame, cb.debugOps, passOffset)
 		frame.Copies = append(frame.Copies, cb.copies...)
 		frame.Passes = append(frame.Passes, cb.passes...)

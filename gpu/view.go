@@ -47,7 +47,7 @@ type ViewProps struct {
 	OnSuspend func()
 	// OnResume runs when the app or surface shows again, active or, except on iOS, inactive, and GPU frame submission resumes.
 	OnResume func()
-	// OnError reports asynchronous GPU validation, unsupported, or OOM errors.
+	// OnError reports asynchronous GPU validation, unsupported, or OOM errors, and validation errors found while recording, such as a pipeline RenderPass.SetPipeline refused, when Device.Submit sends the frame.
 	OnError func(Error)
 	// OnPassTimings runs on the engine goroutine when per-pass GPU timing measurements complete for a submitted frame.
 	OnPassTimings func([]PassTiming)
@@ -238,6 +238,7 @@ func View(cx *core.Scope, props ViewProps) core.Node {
 				dev.surfaceSamples = max(props.SampleCount, 1)
 				dev.surfaceDepth = props.DepthFormat
 				dev.cache = props.PipelineCache
+				dev.onError = props.OnError
 				if suspended {
 					dev.setSuspended(true)
 				}
