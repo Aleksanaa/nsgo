@@ -78,6 +78,6 @@ func (c Combobox[T]) Render(cx *core.Scope) core.Node {
 		PopupStyleFunc: popup, BackdropStyle: backdrop, ListStyle: core.Style{MaxHeight: core.Pt(320)}, Empty: emptyList(cx, empty),
 		ItemStyle: row, ItemStyleFunc: look, GroupStyle: group, GroupStyleFunc: groupLook,
 		RenderItem: func(e base.SelectEntry) core.Node {
-			return optionRow(cx, c.Options[e.Index], "")
+			return optionRow(cx, c.Options[e.Index], c.Options[e.Index].TestID)
 		}}
 }

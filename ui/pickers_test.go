@@ -121,6 +121,41 @@ func TestComboboxToggles(t *testing.T) {
 	})
 }
 
+// An option's TestID names its row in a select, popup or sheet, and in a combobox; a select's options without one keep the field's TestID and their index.
+func TestOptionTestIDNamesRows(t *testing.T) {
+	for _, p := range []base.Presentation{base.PresentPopup, base.PresentSheet} {
+		each(t, func(t *testing.T, e core.Environment) {
+			var mode *core.Signal[string]
+			app, _ := start(t, e, func(cx *core.Scope) core.Node {
+				mode = core.NewSignal(cx, "all")
+				return Select[string]{TestID: "mode", Label: "Mode", Presentation: p, Value: mode.Get, OnChange: mode.Set,
+					Options: []Option[string]{{Value: "all", Label: "All"}, {Value: "staged", Label: "Staged", TestID: "mode-staged"}}}
+			})
+			app.Press("id:mode")
+			if !app.Exists("id:mode-0") || app.Exists("id:mode-1") {
+				t.Fatal("rows are not named by their option's TestID or, without one, by index")
+			}
+			app.Press("id:mode-staged")
+			if mode.Get() != "staged" {
+				t.Fatalf("pressing the option's TestID chose %q, want staged", mode.Get())
+			}
+		})
+	}
+	each(t, func(t *testing.T, e core.Environment) {
+		var got []string
+		app, _ := start(t, e, func(*core.Scope) core.Node {
+			options := fruitOptions()
+			options[2].TestID = "fruit-plum"
+			return Combobox[string]{Options: options, Label: "Fruit", OnChange: func(v []string) { got = v }}
+		})
+		app.Press("role:button")
+		app.Press("id:fruit-plum")
+		if len(got) != 1 || got[0] != "plum" {
+			t.Fatalf("pressing the option's TestID chose %v, want [plum]", got)
+		}
+	})
+}
+
 func TestCommandRuns(t *testing.T) {
 	each(t, func(t *testing.T, e core.Environment) {
 		ran := ""

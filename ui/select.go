@@ -45,7 +45,7 @@ type Select[T comparable] struct {
 	// Label names the field for assistive technology. An empty label uses Placeholder.
 	Label     string
 	LabelFunc func() string
-	// TestID names the field; each option adds "-" and its index.
+	// TestID names the field. An option's row takes the option's TestID, or without one this TestID, "-" and its index.
 	TestID string
 	// Style merges over the field's, 200 pt wide: its height, padding and
 	// type reach the field, as an Input's do, so a smaller one lines up
@@ -158,15 +158,16 @@ func (s Select[T]) Render(cx *core.Scope) core.Node {
 		Trigger:   face, PopupStyleFunc: popup, BackdropStyle: backdrop, ListStyle: core.Style{MaxHeight: core.Pt(320)},
 		ItemStyle: row, ItemStyleFunc: look, GroupStyle: group, GroupStyleFunc: groupLook, Ref: s.Ref, LabelledBy: s.LabelledBy, Invalid: s.Invalid, Label: label, LabelFunc: labelFunc, TestID: s.TestID,
 		RenderItem: func(e base.SelectEntry) core.Node {
-			id := ""
-			if s.TestID != "" {
-				id = s.TestID + "-" + strconv.Itoa(e.Index)
-			}
 			options := options()
 			if e.Index < 0 || e.Index >= len(options) {
 				return nil
 			}
-			return optionRow(cx, options[e.Index], id)
+			o := options[e.Index]
+			id := o.TestID
+			if id == "" && s.TestID != "" {
+				id = s.TestID + "-" + strconv.Itoa(e.Index)
+			}
+			return optionRow(cx, o, id)
 		}}
 	if s.Searchable {
 		b.Searchable = func() bool { return true }
