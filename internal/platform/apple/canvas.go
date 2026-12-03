@@ -584,23 +584,20 @@ func (p *player) setDash(lengths []float64, phase float64) {
 	cgContextSetLineDash(p.ctx, st.phase, &st.dash[0], uintptr(len(st.dash)))
 }
 
-// shadowing lets a canvas cast a shadow only while no other thread's
-// canvas draws. Core Graphics shares something between contexts while it
-// draws a shadow, so draws in other contexts at the same time, shadowed
-// or not and in a transparency layer or not, take wrong shadow colors,
-// clips and stray marks (#3030).
-var shadowing sync.RWMutex
+// drawing lets one canvas draw at a time across threads. Core Graphics
+// shares something between contexts while it draws, so draws in other
+// contexts on other threads at the same time take wrong shadow colors,
+// clips and stray marks (#3030), and without any shadow, a translucent
+// stroke followed by a translucent fill comes out dashed and in other
+// draws' colors (#3036). Recording, image decoding and pixel copies stay
+// parallel.
+var drawing sync.Mutex
 
-// draw runs fn, which draws into the player's context, alone when it
-// casts a shadow and beside other plain draws otherwise. It never nests.
+// draw runs fn, which draws into the player's context, alone across
+// threads. It never nests.
 func (p *player) draw(fn func()) {
-	if p.st().shadow {
-		shadowing.Lock()
-		defer shadowing.Unlock()
-	} else {
-		shadowing.RLock()
-		defer shadowing.RUnlock()
-	}
+	drawing.Lock()
+	defer drawing.Unlock()
 	fn()
 }
 

@@ -474,3 +474,67 @@ func TestWindowlessConcurrentShadowedRenders(t *testing.T) {
 		}
 	}
 }
+
+// Large compositions with no shadow on their halos and rays, a translucent stroke followed by a translucent fill and round-capped radial strokes of their own alpha and color, rendered at once match their renders one at a time (#3036).
+func TestWindowlessConcurrentPlainRenders(t *testing.T) {
+	requireWindowlessHost(t)
+	if testing.Short() {
+		t.Skip("renders large drawings many times")
+	}
+	const n = 10
+	const w, h = 1080, 1512
+	drawings := make([]*core.Drawing, n)
+	for i := range drawings {
+		d := &core.Drawing{}
+		d.SetFillColor(core.RGB(0x101820)).FillRect(0, 0, w, h)
+		// Shadows under translucent shapes.
+		d.Save().SetShadow(core.RGBA(0x000000, 0.4), 0, 8, 24)
+		d.SetFillColor(core.RGBA(0x3080e0, 0.6))
+		for k := range 3 {
+			d.BeginPath().RoundRect(80+float32(k*320), 120+float32(i*4), 280, 200, 32).Fill()
+		}
+		d.Restore()
+		cx, cy := float32(w/2), float32(h/2)+float32(i*6)
+		for k := range 6 {
+			// A translucent halo with no shadow, then a translucent fill.
+			d.Save().SetAlpha(0.18 + float32(k)*0.05).SetStrokeColor(core.RGB(uint32(0x40c0ff + i*0x0101))).SetLineWidth(6)
+			d.BeginPath().Ellipse(cx, cy, 300-float32(k*30), 300-float32(k*30)).Stroke().Restore()
+			d.SetFillColor(core.RGBA(uint32(0xff6040+k*0x0a0a00), 0.5))
+			d.BeginPath().RoundRect(60+float32(k*150), 1150, 120, 240, 24).Fill()
+		}
+		d.SetLineCap(core.CapRound).SetLineWidth(8)
+		for k := range 72 {
+			a := float64(k) * 2 * math.Pi / 72
+			sin, cos := math.Sincos(a)
+			d.Save().SetAlpha(0.3 + float32(k%7)*0.1).SetStrokeColor(core.RGB(uint32(k*0x030507+i*0x112233) & 0xffffff))
+			d.BeginPath().MoveTo(cx+float32(cos*340), cy+float32(sin*340)).LineTo(cx+float32(cos*480), cy+float32(sin*480)).Stroke().Restore()
+		}
+		drawings[i] = d
+	}
+	size := core.Size{Width: w, Height: h}
+	want := make([][]byte, n)
+	for i, d := range drawings {
+		img, err := Render(d, size, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want[i] = img.Pix
+	}
+	for round := range 4 {
+		got := make([][]byte, n)
+		var jobs sync.WaitGroup
+		for i, d := range drawings {
+			jobs.Go(func() {
+				if img, err := Render(d, size, 2); err == nil {
+					got[i] = img.Pix
+				}
+			})
+		}
+		jobs.Wait()
+		for i := range got {
+			if !bytes.Equal(got[i], want[i]) {
+				t.Errorf("round %d: drawing %d differs from its serial render", round, i)
+			}
+		}
+	}
+}
