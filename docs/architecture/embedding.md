@@ -37,7 +37,7 @@ On the web each app is a Go program of its own, and a page shows several. `nsgo 
 
 - Parameters are read as the app starts and fixed for its life; later requests are events.
 - `Send` never waits. While no app runs the channel keeps events for the next one; a stopping app leaves what it had not taken there.
-- An app keeps the events of a name nobody hears until its first listener, which hears them once the turn that added it ends. Each keeps `HostInbox` (256), dropping the oldest.
+- An app keeps the events of a name nobody hears until its first listener, which hears them once the turn that added it ends. One pass delivers the kept events of every name that has a listener by then, in the order the host sent them, so names that gained listeners in the same turn keep their order across names (#3019). Each keeps `HostInbox` (256), dropping the oldest.
 - A call runs the handler of its name on the app's goroutine at once, which answers once, from any goroutine; posts reach it with nothing to answer.
 - A call fails without a handler, after `HostCallTimeout` (30 seconds; `CallHostTimeout` with 0 waits for good), when the handler panics, or past 1024 waiting.
 - `HandleOpenURL` sees the URLs `Scope.OpenURL` opens, once they pass `CheckURL`, before the platform: the host answers once, and false hands the URL to the platform.

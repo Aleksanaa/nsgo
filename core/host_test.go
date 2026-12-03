@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -79,6 +80,49 @@ func TestHostParamsAndEvents(t *testing.T) {
 	}).drain()
 	if !slices.Equal(heard, []any{"queued", "between"}) {
 		t.Fatalf("the next app heard %v", heard)
+	}
+}
+
+// Kept events of several names reach the listeners added in one turn in the order the host sent them, and a listener added later hears only its own name's (#3019).
+func TestHostEventReplayOrder(t *testing.T) {
+	ch := NewHost()
+	ch.Send("a", 1)
+	ch.Send("b", 2)
+	ch.Send("c", 3)
+	ch.Send("a", 4)
+	ch.Send("d", 5)
+	ch.Send("b", 6)
+	var heard []string
+	record := func(name string) func(any) {
+		return func(data any) { heard = append(heard, fmt.Sprint(name, data)) }
+	}
+	// The app starts with no listener, so every event is kept.
+	var cx *Scope
+	h := newEmbedded(t, ch, func(c *Scope) Node {
+		cx = c
+		return View{}
+	})
+	cx.OnHostEvent("a", record("a"))
+	cx.OnHostEvent("b", record("b"))
+	cx.OnHostEvent("b", record("b'"))
+	if len(heard) != 0 {
+		t.Fatal("kept events reached the listeners before their turn ended")
+	}
+	h.drain()
+	if want := []string{"a1", "b2", "b'2", "a4", "b6", "b'6"}; !slices.Equal(heard, want) {
+		t.Fatalf("listeners added together heard %v, want %v", heard, want)
+	}
+	heard = nil
+	cx.OnHostEvent("c", record("c"))
+	h.drain()
+	if want := []string{"c3"}; !slices.Equal(heard, want) {
+		t.Fatalf("a later listener of c heard %v, want %v", heard, want)
+	}
+	heard = nil
+	cx.OnHostEvent("d", record("d"))
+	h.drain()
+	if want := []string{"d5"}; !slices.Equal(heard, want) {
+		t.Fatalf("a later listener of d heard %v, want %v", heard, want)
 	}
 }
 
