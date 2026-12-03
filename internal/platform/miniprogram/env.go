@@ -21,6 +21,8 @@ type deviceInfo struct {
 	DeviceModel  string
 	// SecureRandom says the runtime seeded crypto.getRandomValues from the host's secure source (the bridge's secureRandom, random.js).
 	SecureRandom bool
+	// Pointer is the runtime's pointer precision, "coarse" for a mini game's touchscreen, "" where it says none.
+	Pointer string
 }
 
 // deviceOS sets the OS the runtime reports, the device's, as a mini program has it: Simulated, as none of that OS's native parts are there, so the app's own views stand in for its system header and tab bar and a stack's pages show their Header; and Apple's keys on iOS and macOS, which Simulated alone would turn off.
@@ -53,6 +55,9 @@ func buildEnvironment(env driver.Environment, d deviceInfo) driver.Environment {
 	env.HasWebView = false
 	env.CustomCursor = false
 	env.WeakRandom = !d.SecureRandom
+	if d.Pointer == "coarse" {
+		env.Pointer = driver.PointerCoarse
+	}
 	return env
 }
 

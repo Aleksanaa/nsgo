@@ -132,6 +132,20 @@ type runStyle struct {
 	xHeight       driver.Points
 	capHeight     driver.Points
 	hidden        bool
+	paint         runPaint
+}
+
+// runPaint is how a canvas draws a style's runs, where nothing draws CSS: a mini game's screen.
+type runPaint struct {
+	font  string
+	size  driver.Points
+	color driver.Color
+	// above is how far the baseline is below the top of a run.
+	above         driver.Points
+	letterSpacing driver.Points
+	decoration    driver.TextDecoration
+	// decorationColor is the lines' color, color's when 0.
+	decorationColor driver.Color
 }
 
 type fontMetrics struct {
@@ -159,7 +173,7 @@ func (e *TextEngine) newRunStyle(t driver.TextStyle) runStyle {
 	}
 	font := canvasFont(t.Font)
 	fm := e.fontMetrics(font, t.Font.Language, t.Font.Size)
-	return runStyle{
+	st := runStyle{
 		font:          font,
 		css:           css,
 		language:      t.Font.Language,
@@ -172,6 +186,9 @@ func (e *TextEngine) newRunStyle(t driver.TextStyle) runStyle {
 		xHeight:       fm.xHeight,
 		capHeight:     fm.capHeight,
 	}
+	st.paint = runPaint{font: font, size: t.Font.Size, color: t.Color, above: st.above(), letterSpacing: t.LetterSpacing,
+		decoration: t.Decoration, decorationColor: t.DecorationColor}
+	return st
 }
 
 // above is how far the baseline is below the top of the style's line box:
@@ -573,6 +590,7 @@ type run struct {
 type TextLayout struct {
 	styles    []string // the runs' CSS
 	languages []string // the runs' BCP 47 language tags, parallel to styles
+	paints    []runPaint // how a canvas draws them, parallel to styles
 	runs      []run
 	lines     []driver.TextLine
 	boxes     []attachmentBox
@@ -618,6 +636,7 @@ func (p *prepared) Layout(size driver.Size) driver.TextLayout {
 	for _, st := range p.styles {
 		l.styles = append(l.styles, st.css)
 		l.languages = append(l.languages, st.language)
+		l.paints = append(l.paints, st.paint)
 	}
 	var y driver.Points
 	type laid struct {

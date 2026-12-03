@@ -150,6 +150,7 @@ function gameDevice(api) {
     safeLeft: Math.max(0, safe.left || 0),
     safeRight: Math.max(0, width - (safe.right || width)),
     safeBottom: Math.max(0, height - (safe.bottom || height)),
+    pointer: 'coarse',
   }
 }
 

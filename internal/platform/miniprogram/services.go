@@ -139,9 +139,22 @@ func (s *surface) service(it *driver.MountItem) {
 	case driver.ItemNotificationPermission, driver.ItemShowNotification:
 		// A mini program shows no system notifications: its platforms' subscription messages are sent by a server.
 		s.engine.Dispatch(driver.NoNotification(it))
+	case driver.ItemHaptic:
+		s.call("vibrateShort", map[string]any{"type": hapticType(it.Count)}, nil)
 	case driver.ItemCloseNotification, driver.ItemBadge:
 		// Nothing shows to close, and a mini program has no icon badge.
 	}
+}
+
+// hapticType is the strength wx.vibrateShort plays a haptic at.
+func hapticType(h driver.Haptic) string {
+	switch h {
+	case driver.HapticMedium, driver.HapticSuccess, driver.HapticWarning:
+		return "medium"
+	case driver.HapticHeavy, driver.HapticRigid, driver.HapticError:
+		return "heavy"
+	}
+	return "light"
 }
 
 // alert shows the platform's modal for one or two actions, its action sheet

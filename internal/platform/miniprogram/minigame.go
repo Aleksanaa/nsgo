@@ -1,0 +1,160 @@
+//go:build js && wasm && nsgominigame
+
+package miniprogram
+
+import (
+	"syscall/js"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/engine"
+)
+
+// A mini game (the minigame_<platform> targets, tagged nsgominigame) runs the mini program backend with no render layer: game is the surface, its mounter's operations dropped, and every frame something changed the screen painter (screen.go) draws the views onto the screen canvas the runtime (cmd/nsgo/minigame) hands Go as nsgoMP.screen. Raw touches on the screen come back as gtouch events, which screenInput (gestures.go) turns into presses, pans and scrolls.
+
+// game is a mini game's surface.
+type game struct {
+	*surface
+	screen  js.Value
+	input   *screenInput
+	painter screenPainter
+	// dirty is set when the screen shows something no longer so.
+	dirty bool
+	// field is the text field the keyboard is open on (minigame_keyboard.go).
+	field *view
+}
+
+// Run runs app in the mini game. Call it from main; it does not return.
+func Run(app engine.App, opts Options) {
+	bridge := js.Global().Get("nsgoMP")
+	s := &surface{bridge: bridge, api: bridge.Get("api"), started: time.Now(), files: map[string]string{}}
+	s.images.onEvict = func(im *canvasImage) { im.release() }
+	s.text = NewTextEngine(measurer{s.bridge})
+	gm := &game{surface: s, screen: bridge.Get("screen")}
+	s.m = newMounter(gm)
+	s.m.frame = func() { s.engine.Frame() }
+	gm.input = newScreenInput(s.m)
+	gm.input.tapField = gm.tapField
+	s.m.scrollTo = gm.input.scrollTo
+	s.m.focusChanged = gm.focusChanged
+	s.assetPath = func(p string) string { return bridge.Call("assetPath", p).String() }
+	s.onImageLoad = gm.invalidate
+	s.appearance = opts.Appearance
+	s.env = s.environment()
+	s.m.reduce = s.env.ReduceMotion
+	size := s.size()
+	s.m.viewport = size
+	id := opts.ID
+	if id == "" {
+		id = "default"
+	}
+	var roots []string
+	if list := bridge.Get("resourceRoots"); list.Type() == js.TypeObject {
+		for i := range list.Length() {
+			roots = append(roots, list.Index(i).String())
+		}
+	}
+	if len(roots) == 0 {
+		roots = packageResourceRoots
+	}
+	updater := s.initUpdates(opts)
+	s.engine = engine.Start(gm, app, engine.Options{
+		Size: size, Environment: s.env, Appearance: opts.Appearance,
+		Updater:   updater,
+		Storage:   engine.NewStorage(&storage{api: s.api, prefix: "nsgo:" + id + ":"}),
+		Secrets:   s.secretsStore(),
+		ReadAsset: newAssetReader(s.api, roots...).read,
+	})
+	s.registerFonts(opts.Fonts)
+	bridge.Set("event", js.FuncOf(func(_ js.Value, args []js.Value) any {
+		gm.event(args)
+		return nil
+	}))
+	bridge.Call("ready")
+	s.mu.Lock()
+	gm.invalidate()
+	s.mu.Unlock()
+	select {}
+}
+
+// submit takes the mounter's operations, which no render layer draws: the screen paints again.
+func (gm *game) submit([]byte) { gm.invalidate() }
+
+// paint is a canvas's drawing changing, which the screen paints in place.
+func (gm *game) paint(driver.NodeID, *driver.Drawing, []driver.DrawOp, driver.Size, float64, bool) string {
+	gm.invalidate()
+	return "screen"
+}
+
+// EnableCanvas implements driver.CanvasEnabler.
+func (gm *game) EnableCanvas() { enableCanvasDrawer() }
+
+// invalidate has the next frame paint the screen.
+func (gm *game) invalidate() {
+	gm.dirty = true
+	gm.m.startTicking()
+}
+
+// event handles what the runtime reports: the mini game's own events here, the rest as a mini program's.
+func (gm *game) event(args []js.Value) {
+	arg := func(i int) js.Value {
+		if i < len(args) {
+			return args[i]
+		}
+		return js.Undefined()
+	}
+	switch name := args[0].String(); name {
+	case "frame":
+		gm.mu.Lock()
+		defer gm.mu.Unlock()
+		now := time.Since(gm.started)
+		gm.m.tick(now)
+		if gm.input.step(now) {
+			gm.invalidate()
+		}
+		if gm.dirty {
+			gm.paintScreen()
+		}
+	case "gtouch":
+		gm.mu.Lock()
+		defer gm.mu.Unlock()
+		phase := []driver.GesturePhase{driver.GestureBegan, driver.GestureChanged, driver.GestureEnded,
+			driver.GestureCancelled}[arg(2).Int()]
+		gm.input.touch(phase, fingers(arg(3)), fingers(arg(4)), time.Since(gm.started))
+		gm.invalidate()
+	case "kbinput", "kbconfirm", "kbcomplete":
+		gm.mu.Lock()
+		defer gm.mu.Unlock()
+		gm.keyboard(name, arg(2).String())
+	default:
+		gm.surface.event(args)
+		if name == "device" || name == "lifecycle" {
+			gm.mu.Lock()
+			gm.invalidate()
+			gm.mu.Unlock()
+		}
+	}
+}
+
+// paintScreen paints the views onto the screen canvas, sized for the device by the runtime.
+func (gm *game) paintScreen() {
+	gm.dirty = false
+	ratio := float64(gm.env.PixelRatio)
+	if ratio <= 0 {
+		ratio = 2
+	}
+	ctx := gm.screen.Call("getContext", "2d")
+	gm.painter.m = gm.m
+	gm.painter.ctx = jsScreen{ctx}
+	gm.painter.content = surfaceContent{s: gm.surface, ctx: ctx, ratio: ratio}
+	gm.painter.ratio = ratio
+	background := driver.Color(0xffffffff)
+	if gm.dark() {
+		background = 0x000000ff
+	}
+	gm.painter.paint(gm.m.viewport, background)
+	gm.images.endPass()
+	if gm.painter.animating {
+		gm.invalidate()
+	}
+}

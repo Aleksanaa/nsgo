@@ -119,9 +119,10 @@ type view struct {
 	selHL           string // last sent selection highlight JSON
 	selSH           string // last sent selection handles JSON
 	// A scroll view's offset, content size, axis, the scrolls it applied and sticky cells.
-	offset      driver.Point
-	contentSize driver.Size
-	horizontal  bool
+	offset         driver.Point
+	contentSize    driver.Size
+	horizontal     bool
+	scrollBehavior driver.ScrollBehavior
 	applied     uint32
 	sticky      []driver.StickyCell
 	// A text field's edits by the user, the value it shows, its configuration and whether the automation selected all of it.
@@ -142,6 +143,8 @@ type view struct {
 	video        *videoState
 	modal        driver.ModalAnimation
 	shown        bool // a modal was presented
+	// animationStart is when its keyframe animation last started, which a mini game's screen painter runs it from.
+	animationStart time.Duration
 }
 
 // border returns the width of each side of v's border.
@@ -187,6 +190,9 @@ type mounter struct {
 	selHandle       driver.SelectionHandle
 	selHandleActive bool
 	selGrab         driver.Point
+	// scrollTo and focusChanged, when set, take what a render layer would: a mini game scrolls its scroll views and shows the keyboard itself, so the mounter hands it the scrolls the app asks for and the fields it focuses and blurs instead of writing their operations.
+	scrollTo     func(v *view, to driver.Point, animated bool)
+	focusChanged func(v *view, focused bool)
 }
 
 type modalPresent struct {
@@ -501,16 +507,25 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 		m.o.op("iv", v.id).str(it.Value)
 	case driver.ItemFocus:
 		m.focused = v
+		if m.focusChanged != nil {
+			m.focusChanged(v, true)
+			break
+		}
 		m.o.op("fo", v.id).boolean(true)
 	case driver.ItemBlur:
 		if m.focused == v {
 			m.focused = nil
+		}
+		if m.focusChanged != nil {
+			m.focusChanged(v, false)
+			break
 		}
 		m.o.op("fo", v.id).boolean(false)
 	case driver.ItemSelection:
 		m.o.op("sel", v.id).num(float64(it.Selection.Start)).num(float64(it.Selection.End))
 	case driver.ItemScrollConfig:
 		v.horizontal = it.Scroll.Horizontal
+		v.scrollBehavior = it.Scroll.Behavior
 		var cfg object
 		cfg.boolean("h", it.Scroll.Horizontal).boolean("hide", it.Scroll.HideIndicator).
 			boolean("rf", it.Scroll.Refreshable).boolean("rt", it.Scroll.Refreshing).
@@ -522,10 +537,18 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 		m.o.op("ss", v.id).pt(it.Size.Width).pt(it.Size.Height)
 	case driver.ItemScrollTo:
 		v.applied++
+		if m.scrollTo != nil {
+			m.scrollTo(v, it.Point, it.Animated)
+			break
+		}
 		m.o.op("so", v.id).pt(it.Point.X).pt(it.Point.Y).boolean(it.Animated)
 	case driver.ItemScrollBy:
 		v.applied++
 		to := driver.Point{X: v.offset.X + it.Point.X, Y: v.offset.Y + it.Point.Y}
+		if m.scrollTo != nil {
+			m.scrollTo(v, to, false)
+			break
+		}
 		m.o.op("so", v.id).pt(to.X).pt(to.Y).boolean(false)
 	case driver.ItemStickyCells:
 		for _, c := range v.sticky {
@@ -992,6 +1015,7 @@ func (m *mounter) appear(v *view, tr *driver.LayoutTransition) {
 // keyframes runs v's keyframe animation in the render layer, which keeps
 // it going with no work here.
 func (m *mounter) keyframes(v *view) {
+	v.animationStart = m.now
 	a := v.style.Animation
 	d, frames := a.Cycle()
 	if d <= 0 || m.reduce {

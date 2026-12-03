@@ -74,51 +74,16 @@ type surface struct {
 	pixelCount    int
 	// files are images of bytes written for <image> to load, by key.
 	files map[string]string
+	// assetPath, when set, is the package path of an asset: path's file; nil reads them all from resources/. A mini game's resources may be in its subpackages too.
+	assetPath func(p string) string
+	// onImageLoad, when set, is called as an image finishes loading: a mini game paints its screen again.
+	onImageLoad func()
 	// appearance is the one the app forces, AppearanceSystem for none.
 	appearance    driver.Appearance
 	updates       *miniUpdater
 	updateUnsub   js.Value
 	updateChanged js.Func
 	updateClose   js.Func
-}
-
-// Run runs app in the mini program's page. Call it from main; it does
-// not return.
-func Run(app engine.App, opts Options) {
-	g := js.Global()
-	bridge := g.Get("nsgoMP")
-	s := &surface{bridge: bridge, api: bridge.Get("api"), started: time.Now(),
-		files:       map[string]string{},
-		pixelImages: bridge.Get("pixelImages").Truthy()}
-	s.images.onEvict = func(im *canvasImage) { im.release() }
-	s.text = NewTextEngine(measurer{s.bridge})
-	s.m = newMounter(s)
-	s.m.frame = func() { s.engine.Frame() }
-	s.appearance = opts.Appearance
-	s.env = s.environment()
-	s.m.reduce = s.env.ReduceMotion
-	size := s.size()
-	s.m.viewport = size
-	id := opts.ID
-	if id == "" {
-		id = "default"
-	}
-	updater := s.initUpdates(opts)
-	s.engine = engine.Start(s, app, engine.Options{
-		Size: size, Environment: s.env, Appearance: opts.Appearance,
-		Updater:   updater,
-		Storage:   engine.NewStorage(&storage{api: s.api, prefix: "nsgo:" + id + ":"}),
-		Secrets:   s.secretsStore(),
-		ReadAsset: newAssetReader(s.api, packageResourceRoots...).read,
-	})
-	s.registerFonts(opts.Fonts)
-	s.registerAutomation()
-	s.bridge.Set("event", js.FuncOf(func(_ js.Value, args []js.Value) any {
-		s.event(args)
-		return nil
-	}))
-	s.bridge.Call("ready")
-	select {}
 }
 
 // measurer measures text on the runtime's offscreen canvas.
@@ -186,7 +151,12 @@ func (s *surface) environment() driver.Environment {
 	}
 	env := s.env
 	env.MiniProgramSignIn = s.bridge.Get("canSignIn").Truthy()
+	var pointer string
+	if p := d.Get("pointer"); p.Type() == js.TypeString {
+		pointer = p.String()
+	}
 	return buildEnvironment(env, deviceInfo{
+		Pointer:      pointer,
 		SafeArea:     driver.Edges{Top: num("safeTop"), Right: num("safeRight"), Bottom: num("safeBottom"), Left: num("safeLeft")},
 		Dark:         d.Get("dark").Truthy(),
 		PixelRatio:   float32(d.Get("pixelRatio").Float()),
@@ -370,7 +340,23 @@ func (s *surface) paintDrawing(id driver.NodeID, d *driver.Drawing, ops []driver
 	ctx := c.Call("getContext", "2d")
 	ctx.Call("scale", ratio, ratio)
 	waiting := false
-	p := canvas2d.NewPlayer(ctx, ratio, math.Hypot(w, h))
+	p := s.player(ctx, id, d, ratio, math.Hypot(w, h), &waiting)
+	for i := range ops {
+		p.Play(&ops[i])
+	}
+	s.images.endPass()
+	if waiting {
+		return ""
+	}
+	if !smooth && scale < 1 {
+		c = s.stretch(c, int(w*full+0.999), int(h*full+0.999))
+	}
+	return c.Call("toDataURL", "image/png").String()
+}
+
+// player returns a player of d into ctx, at ratio pixels per point over a diagonal of size points, loading the images it draws for view id; it sets waiting while one loads.
+func (s *surface) player(ctx js.Value, id driver.NodeID, d *driver.Drawing, ratio, size float64, waiting *bool) *canvas2d.Player {
+	p := canvas2d.NewPlayer(ctx, ratio, size)
 	p.Drawing = d
 	p.Font = canvasFont
 	p.NewCanvas = func(width, height int) js.Value {
@@ -387,7 +373,7 @@ func (s *surface) paintDrawing(id driver.NodeID, d *driver.Drawing, ops []driver
 		}
 		im := s.canvasImage(src, id)
 		if !im.loaded {
-			waiting = waiting || !im.failed
+			*waiting = *waiting || !im.failed
 			return js.Undefined(), 1, false
 		}
 		return im.img, float64(src.Density()), true
@@ -402,7 +388,7 @@ func (s *surface) paintDrawing(id driver.NodeID, d *driver.Drawing, ops []driver
 		}
 		im := s.canvasImage(src, id)
 		if !im.loaded {
-			waiting = waiting || !im.failed
+			*waiting = *waiting || !im.failed
 			return canvasmesh.Texture{}
 		}
 		if !im.readTexture {
@@ -412,17 +398,7 @@ func (s *surface) paintDrawing(id driver.NodeID, d *driver.Drawing, ops []driver
 		}
 		return im.texture
 	}
-	for i := range ops {
-		p.Play(&ops[i])
-	}
-	s.images.endPass()
-	if waiting {
-		return ""
-	}
-	if !smooth && scale < 1 {
-		c = s.stretch(c, int(w*full+0.999), int(h*full+0.999))
-	}
-	return c.Call("toDataURL", "image/png").String()
+	return p
 }
 
 // stretch draws c over width × height pixels of stretchCanvas, each of
@@ -564,6 +540,9 @@ func (s *surface) canvasImage(src driver.ImageSource, id driver.NodeID) *canvasI
 		}
 		im.loaded, im.failed = ok, !ok
 		s.m.repaintWaiting()
+		if s.onImageLoad != nil {
+			s.onImageLoad()
+		}
 		bytes := encodedBytes
 		if ok && bytes == 0 {
 			w := int64(im.img.Get("width").Float())
@@ -610,7 +589,11 @@ func (s *surface) imageURL(src driver.ImageSource) string {
 		return path
 	}
 	if path, ok := strings.CutPrefix(src.URI, "asset:"); ok {
-		return "/resources/" + strings.TrimPrefix(path, "/")
+		path = strings.TrimPrefix(path, "/")
+		if s.assetPath != nil {
+			return s.assetPath(path)
+		}
+		return "/resources/" + path
 	}
 	return src.URI
 }
