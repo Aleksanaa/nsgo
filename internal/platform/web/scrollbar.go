@@ -15,10 +15,10 @@ import (
 // which the page hides: each scroll view and multiline field draws macOS's
 // overlay indicator (scrollbar.Bar.Indicator) as its macOS backend does.
 // It shows while the user moves the view or the mouse moves along its edge,
-// within Grab of it, holds IndicatorHold and fades in IndicatorFade. A press
-// within Grab of the edge and barSlop of the thumb's ends takes the thumb,
-// faded out or not, and drags it by the pointer's moves; a press elsewhere
-// is the content's. A scroll view's bar lies in a sticky layer pinned to
+// within its GrabWidth, holds IndicatorHold and fades in IndicatorFade. While it shows, a press
+// within GrabWidth of the edge and barSlop of the thumb's ends takes the thumb
+// and drags it by the pointer's moves; a press elsewhere, or on a faded bar,
+// is the content's (#3089). A scroll view's bar lies in a sticky layer pinned to
 // its viewport, so it moves with the browser's scrolling in step with the
 // compositor; a field's lies over its textarea.
 
@@ -31,10 +31,10 @@ const barCSS = `.nsgo-scroll, .nsgo-no-bar { scrollbar-width: none; }
 .nsgo-bar-pin { position: sticky; top: 0; left: 0; width: 0; height: 0; visibility: visible; z-index: 2147483000; }
 .nsgo-bar-field { position: absolute; z-index: 1; pointer-events: none; }
 .nsgo-bar-thumb { position: absolute; opacity: 0; pointer-events: none; }
-.nsgo-bar-grab { position: absolute; pointer-events: auto; touch-action: none; }`
+.nsgo-bar-grab { position: absolute; pointer-events: none; touch-action: none; }`
 
 // webBar is a view's scroll bar: thumb, what shows, and grab, the box
-// around it that takes a press.
+// around it that takes a press while it shows.
 type webBar struct {
 	layer, thumb, grab js.Value
 	// thumbAt and grabAt are the rectangles placed, so a move that keeps
@@ -165,18 +165,18 @@ func (s *surface) placeBar(v *view) bool {
 			"width": webstyle.Px(geom.Frame.Width), "height": webstyle.Px(geom.Frame.Height),
 		})
 	}
-	// The grab box: Grab across from the edge, the thumb and barSlop each
-	// way along it, within the viewport.
-	f := geom.Frame
+	// The grab box: GrabWidth across from the edge, the thumb and barSlop
+	// each way along it, within the viewport.
+	f, across := geom.Frame, geom.GrabWidth()
 	var grab driver.Bounds
 	if geom.Horizontal {
 		x := max(thumb.Origin.X-barSlop, 0)
-		grab = driver.Bounds{Origin: driver.Point{X: x, Y: f.Height - scrollbar.Grab},
-			Size: driver.Size{Width: min(thumb.Origin.X+thumb.Size.Width+barSlop, f.Width) - x, Height: scrollbar.Grab}}
+		grab = driver.Bounds{Origin: driver.Point{X: x, Y: f.Height - across},
+			Size: driver.Size{Width: min(thumb.Origin.X+thumb.Size.Width+barSlop, f.Width) - x, Height: across}}
 	} else {
 		y := max(thumb.Origin.Y-barSlop, 0)
-		grab = driver.Bounds{Origin: driver.Point{X: f.Width - scrollbar.Grab, Y: y},
-			Size: driver.Size{Width: scrollbar.Grab, Height: min(thumb.Origin.Y+thumb.Size.Height+barSlop, f.Height) - y}}
+		grab = driver.Bounds{Origin: driver.Point{X: f.Width - across, Y: y},
+			Size: driver.Size{Width: across, Height: min(thumb.Origin.Y+thumb.Size.Height+barSlop, f.Height) - y}}
 		if geom.RTL {
 			grab.Origin.X = 0
 		}
@@ -222,6 +222,7 @@ func (s *surface) showBar(v *view) {
 	if !b.on {
 		b.on = true
 		setStyle(b.thumb, map[string]string{"transition": "none", "opacity": "1"})
+		b.grab.Get("style").Set("pointerEvents", "auto")
 	}
 	if !b.timer.Truthy() {
 		b.timer = js.Global().Call("setTimeout", b.fade, scrollbar.IndicatorHold.Milliseconds())
@@ -245,6 +246,8 @@ func (s *surface) fadeBar(v *view) {
 	b.on = false
 	setStyle(b.thumb, map[string]string{
 		"transition": "opacity " + strconv.FormatInt(scrollbar.IndicatorFade.Milliseconds(), 10) + "ms linear", "opacity": "0"})
+	// A fading bar leaves presses to the content beneath.
+	b.grab.Get("style").Set("pointerEvents", "none")
 }
 
 // hideBar takes v's bar away at once, for a view with nothing to scroll or
@@ -257,6 +260,7 @@ func (s *surface) hideBar(v *view) {
 	if b.on {
 		b.on = false
 		setStyle(b.thumb, map[string]string{"transition": "none", "opacity": "0"})
+		b.grab.Get("style").Set("pointerEvents", "none")
 	}
 	if b.grabAt != (driver.Bounds{}) {
 		b.grabAt = driver.Bounds{}
@@ -277,8 +281,8 @@ func (b *webBar) stop() {
 	}
 }
 
-// hoverBar shows v's bar while the mouse moves along its edge, within Grab
-// of it, as macOS's does.
+// hoverBar shows v's bar while the mouse moves along its edge, within its
+// GrabWidth, as macOS's does.
 func (s *surface) hoverBar(v *view, e js.Value) {
 	if e.Get("pointerType").String() != "mouse" || v.bar != nil && v.bar.drag != nil {
 		return
@@ -290,20 +294,7 @@ func (s *surface) hoverBar(v *view, e js.Value) {
 	if _, _, ok := geom.Indicator(); !ok {
 		return
 	}
-	p := v.barPoint(e.Get("clientX").Float(), e.Get("clientY").Float())
-	f := geom.Frame
-	if p.X < 0 || p.Y < 0 || p.X > f.Width || p.Y > f.Height {
-		return
-	}
-	switch {
-	case geom.Horizontal:
-		ok = p.Y >= f.Height-scrollbar.Grab
-	case geom.RTL:
-		ok = p.X <= scrollbar.Grab
-	default:
-		ok = p.X >= f.Width-scrollbar.Grab
-	}
-	if ok {
+	if geom.OnEdge(v.barPoint(e.Get("clientX").Float(), e.Get("clientY").Float())) {
 		s.showBar(v)
 	}
 }

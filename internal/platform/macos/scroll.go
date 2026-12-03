@@ -55,10 +55,7 @@ const (
 	// nothing draws, while an endless animation holds it back briefly.
 	commitDelay = 140 * time.Millisecond
 	restWait    = time.Second
-	// A press within thumbGrab of the edge and thumbSlop of the
-	// indicator's ends grabs it, as it is thinner than a pointer is
-	// precise. Its thickness, inset and margins are scrollbar's.
-	thumbGrab driver.Points = 12
+	// A press on the edge's strip (scrollbar.Bar.OnEdge) within thumbSlop of the shown indicator's ends grabs it, as it is thinner than a pointer is precise. Its thickness, inset and margins are scrollbar's.
 	thumbSlop driver.Points = 4
 )
 
@@ -1234,24 +1231,12 @@ func (v *view) bar() scrollbar.Bar {
 		Content: driver.Size{Width: s.content.Width * z, Height: s.content.Height * z}, Offset: s.at, Inset: s.config.Behavior.ContentInset}
 }
 
-func (v *view) onThumbTrack(p driver.Point) bool {
-	w, h := v.frame.Size.Width, v.frame.Size.Height
-	if p.X < 0 || p.X > w || p.Y < 0 || p.Y > h {
-		return false
-	}
-	if v.sc.config.Horizontal {
-		return p.Y >= h-thumbGrab
-	}
-	if v.surface != nil && v.surface.rtl {
-		return p.X <= thumbGrab
-	}
-	return p.X >= w-thumbGrab
-}
+// onThumbTrack reports whether p, in the view, is on the indicator's track along the edge, which narrows on a view short across it (scrollbar.Bar.GrabWidth).
+func (v *view) onThumbTrack(p driver.Point) bool { return v.bar().OnEdge(p) }
 
-// grabsThumb reports whether a mouse press at p, in the view, grabs the
-// indicator, faded out or not: on the desktop it is a scroll bar.
+// grabsThumb reports whether a mouse press at p, in the view, grabs the indicator, which on the desktop is a scroll bar. Only a shown one takes the press, whether the view's move or the pointer on its track (hovered) showed it, as AppKit's overlay scrollers do: a faded indicator leaves the press to the content beneath (#3089).
 func (v *view) grabsThumb(p driver.Point) bool {
-	if !v.indicates() || v.sc.config.Behavior.NoScroll || !v.onThumbTrack(p) {
+	if !v.indicates() || v.sc.config.Behavior.NoScroll || v.sc.alpha <= 0 || !v.onThumbTrack(p) {
 		return false
 	}
 	r, _, ok := v.thumbRect()

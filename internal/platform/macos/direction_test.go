@@ -275,6 +275,9 @@ func TestDirectionMirrorsNativeControlsInLiveWindow(t *testing.T) {
 					err = fmt.Errorf("scroll view has no vertical thumb")
 					return
 				}
+				// Only a shown indicator takes a press; restored before a frame draws it, so no overlay is made here.
+				sc.sc.alpha = 1
+				defer func() { sc.sc.alpha = 0 }()
 				if rtl {
 					if thumb.Origin.X != scrollbar.Inset {
 						err = fmt.Errorf("RTL scroll thumb X = %v, want %v", thumb.Origin.X, scrollbar.Inset)

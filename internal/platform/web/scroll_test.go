@@ -162,4 +162,11 @@ func TestScrollViewsDrawTheirOwnBar(t *testing.T) {
 	if v.bar.drag != nil || v.sc.bar {
 		t.Error("the drag outlived the pointer going up")
 	}
+	// A faded bar leaves presses on it to the content (#3089).
+	v.bar.shown = 0
+	s.fadeBar(v)
+	at := v.bar.thumb.Call("getBoundingClientRect")
+	if hit := doc.Call("elementFromPoint", at.Get("left").Float()+3, at.Get("top").Float()+16); v.bar.on || hit.Equal(v.bar.grab) {
+		t.Error("a press on the faded thumb takes it")
+	}
 }

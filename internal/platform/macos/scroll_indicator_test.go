@@ -84,8 +84,21 @@ func TestScrollIndicatorPointer(t *testing.T) {
 				fade()
 				check("idle", false)
 				thumb, _, ok := v.thumbRect()
-				if !ok || !v.grabsThumb(thumb.Origin) {
-					t.Fatal("could not grab the faded thumb")
+				if !ok {
+					t.Fatal("no thumb")
+				}
+				if v.grabsThumb(thumb.Origin) {
+					t.Fatal("a press on the faded thumb grabbed it rather than the content")
+				}
+				if tc.preference == "WhenScrolling" {
+					v.wheelBy(0, 20, mediaTime())
+				} else {
+					mouseMoved(v.native, 0, event)
+				}
+				check("revealed", true)
+				thumb, _, _ = v.thumbRect()
+				if !v.grabsThumb(thumb.Origin) {
+					t.Fatal("could not grab the shown thumb")
 				}
 				if v.grabsThumb(driver.Point{X: tc.x, Y: 160}) {
 					t.Fatal("press on the track away from the thumb grabbed it")
@@ -101,4 +114,40 @@ func TestScrollIndicatorPointer(t *testing.T) {
 			})
 		})
 	}
+}
+
+// TestShortStripKeepsContentPressable checks a horizontal strip as short as a row of tabs: a faded indicator takes no press, and a shown one only those on the strip's bottom third (#3089).
+func TestShortStripKeepsContentPressable(t *testing.T) {
+	onMain(func() {
+		loadAppKit()
+		s := &surface{native: objc.ID(classView).Send(selNew), animator: driver.NewAnimator(nil), inside: map[*view]struct{}{}}
+		defer s.native.Send(selRelease)
+		defer func() { s.closed = true }()
+		v := s.create(driver.KindScroll, 1)
+		defer v.native.Send(selRelease)
+		defer delete(views, v.native)
+		s.views = []*view{nil, v}
+		v.sc.config.Horizontal = true
+		v.frame = driver.Bounds{Size: driver.Size{Width: 300, Height: 23}}
+		v.native.Send(sel("setFrame:"), apple.Rect(0, 0, 300, 23))
+		v.sc.content = driver.Size{Width: 1200, Height: 23}
+		thumb, _, ok := v.thumbRect()
+		if !ok {
+			t.Fatal("no thumb")
+		}
+		x := thumb.Origin.X + thumb.Size.Width/2
+		// 4 points above the bottom edge, on the indicator.
+		low := driver.Point{X: x, Y: 19}
+		if v.sc.alpha != 0 || v.grabsThumb(low) {
+			t.Fatal("a press on the faded indicator grabbed it rather than the content")
+		}
+		v.showIndicator()
+		if !v.grabsThumb(low) {
+			t.Fatal("a press on the shown indicator did not grab it")
+		}
+		// 12 points from the edge would reach 11; a third of 23 stops short of 15.
+		if v.grabsThumb(driver.Point{X: x, Y: 14}) {
+			t.Fatal("the grab strip covers more than a third of a short strip")
+		}
+	})
 }

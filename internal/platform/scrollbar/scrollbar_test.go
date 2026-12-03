@@ -118,6 +118,28 @@ func TestContainsTheStripAlongTheEdge(t *testing.T) {
 	}
 }
 
+func TestShortViewNarrowsTheGrabStrip(t *testing.T) {
+	// A 23-point row of tabs that overflows: the strip is a third of it, not Grab.
+	b := Bar{Horizontal: true, Frame: driver.Size{Width: 300, Height: 23}, Content: driver.Size{Width: 1200, Height: 23}}
+	if got, want := b.GrabWidth(), driver.Points(23)/3; got != want {
+		t.Fatalf("grab width = %v, want %v", got, want)
+	}
+	if !b.Contains(driver.Point{X: 10, Y: 19}) {
+		t.Error("the strip misses the indicator 4 points above the edge")
+	}
+	if b.Contains(driver.Point{X: 10, Y: 14}) {
+		t.Error("the strip takes presses above the short view's bottom third")
+	}
+	// A view at least three times Grab across keeps the whole strip.
+	tall := Bar{Frame: driver.Size{Width: 36, Height: 200}, Content: driver.Size{Width: 36, Height: 800}}
+	if got := tall.GrabWidth(); got != Grab {
+		t.Fatalf("grab width = %v, want %v", got, Grab)
+	}
+	if !tall.OnEdge(driver.Point{X: 36 - Grab, Y: 10}) || tall.OnEdge(driver.Point{X: 36 - Grab - 1, Y: 10}) {
+		t.Error("a 36-point view's strip is not Grab wide")
+	}
+}
+
 func TestDragMovesTheContentByTheThumb(t *testing.T) {
 	b := Bar{Frame: driver.Size{Width: 100, Height: 200}, Content: driver.Size{Width: 100, Height: 800}}
 	d := b.Press(driver.Point{X: 95, Y: 10}) // on the thumb, 0 to 50

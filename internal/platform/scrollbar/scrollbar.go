@@ -19,8 +19,7 @@ const (
 	Inset     driver.Points = 3
 	// MinLength is the shortest a thumb gets on long content.
 	MinLength driver.Points = 24
-	// Grab is the width of the strip along the edge where a press takes
-	// the bar.
+	// Grab is the widest the strip along the edge where a press takes the bar gets (GrabWidth).
 	Grab driver.Points = 12
 )
 
@@ -94,19 +93,36 @@ func (b Bar) Indicator() (rect driver.Bounds, travel driver.Points, ok bool) {
 	return rect, frame - 2*IndicatorMargin - length, true
 }
 
+// GrabWidth returns how wide the strip along the bar's edge is: Grab, or a third of the view across the bar where that is less, so a short strip, such as a row of tabs that overflows, keeps most of its content pressable (#3089).
+func (b Bar) GrabWidth() driver.Points {
+	if b.Horizontal {
+		return min(Grab, b.Frame.Height/3)
+	}
+	return min(Grab, b.Frame.Width/3)
+}
+
+// OnEdge reports whether p, in the scroll view, lies in the strip along the bar's edge, GrabWidth wide.
+func (b Bar) OnEdge(p driver.Point) bool {
+	if !(driver.Bounds{Size: b.Frame}).Contains(p) {
+		return false
+	}
+	grab := b.GrabWidth()
+	if b.Horizontal {
+		return p.Y >= b.Frame.Height-grab
+	}
+	if b.RTL {
+		return p.X <= grab
+	}
+	return p.X >= b.Frame.Width-grab
+}
+
 // Contains reports whether p, in the scroll view, is on the bar: in the
 // strip along its edge, while there is something to scroll.
 func (b Bar) Contains(p driver.Point) bool {
-	if _, ok := b.Thumb(); !ok || !(driver.Bounds{Size: b.Frame}).Contains(p) {
+	if _, ok := b.Thumb(); !ok {
 		return false
 	}
-	if b.Horizontal {
-		return p.Y >= b.Frame.Height-Grab
-	}
-	if b.RTL {
-		return p.X <= Grab
-	}
-	return p.X >= b.Frame.Width-Grab
+	return b.OnEdge(p)
 }
 
 // Drag follows the pointer pressing a bar.
