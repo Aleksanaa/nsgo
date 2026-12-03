@@ -296,6 +296,30 @@ func TestAndroidDNSLinks(t *testing.T) {
 	}
 }
 
+// TestCoreImportsNoNet verifies that core reaches no networking on any target, so an offline app that imports it brings in net only through a backend or its own code; golang.org/x/sys/windows, for one, imports net.
+func TestCoreImportsNoNet(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("needs the go command")
+	}
+	for _, target := range linkTargets {
+		t.Run(target[0]+"_"+target[1], func(t *testing.T) {
+			t.Parallel()
+			cmd := exec.Command("go", "list", "-deps", "-f", "{{.ImportPath}}", modulePath+"/core")
+			cmd.Dir = moduleRoot
+			cmd.Env = append(os.Environ(), "GOOS="+target[0], "GOARCH="+target[1], "CGO_ENABLED=0", "GOFLAGS=")
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
+			out, err := cmd.Output()
+			if err != nil {
+				t.Fatalf("go list: %v\n%s", err, stderr.Bytes())
+			}
+			if slices.Contains(strings.Fields(string(out)), "net") {
+				t.Errorf("core imports net on %s/%s", target[0], target[1])
+			}
+		})
+	}
+}
+
 // TestDevBuildsLink builds the minimal app as nsgo dev does, with the dev client (nsgodev), for each target, which TestReleaseBuildsLinkNoDevClient does for this machine's alone, and checks that the client, which reaches the dev server over HTTP, links.
 func TestDevBuildsLink(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
