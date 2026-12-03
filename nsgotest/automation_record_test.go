@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/internal/automation"
+	"github.com/nsgo-dev/nsgo/internal/devtools"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
@@ -235,19 +236,41 @@ func TestAgentRecordNotes(t *testing.T) {
 	if _, note := stepLine(t, g, automation.Press, automation.PressParams{Window: 1, Selector: "id:ask"}); note != "" {
 		t.Errorf("a step in the main window noted %q", note)
 	}
-	// Window 2's alert is not the oldest: window 1's is.
+	// Window 2's alert showed first, so it is the oldest, as a test's single app answers alerts in the order they showed, though window 1 is the older window.
 	var alerts automation.AlertResult
 	result(t, g, automation.Alert, automation.AlertParams{}, &alerts)
-	if len(alerts.Alerts) != 2 {
-		t.Fatalf("alerts %+v", alerts)
+	if len(alerts.Alerts) != 2 || alerts.Alerts[0].Window != 2 {
+		t.Fatalf("alerts, the one shown first first: %+v", alerts)
 	}
 	no := 1
-	w := uint32(2)
+	w := uint32(1)
 	line, note := stepLine(t, g, automation.Alert, automation.AlertParams{Window: &w, Answer: &no})
 	if line != "app.Answer(1)" || !strings.HasPrefix(note, "nsgotest's Answer answers the oldest alert, not alert ") {
 		t.Errorf("answering a newer alert: %s, %q", line, note)
 	}
 	if line, note := stepLine(t, g, automation.Alert, automation.AlertParams{Answer: &no}); line != "app.Answer(1)" || note != "" {
 		t.Errorf("answering the oldest alert: %s, %q", line, note)
+	}
+	if len(second.Alerts()) != 0 {
+		t.Errorf("window 2's alert was left: %+v", second.Alerts())
+	}
+}
+
+// A wait counts the app's views alone, as find does: DevTools' overlay is no view of the app a test starts.
+func TestAgentWaitLeavesOutDevTools(t *testing.T) {
+	app := Start(t, func(cx *core.Scope) core.Node {
+		return core.View{Children: []core.Node{
+			core.Text{Content: "App"},
+			core.View{TestID: devtools.OverlayTestID, Children: []core.Node{core.Text{Content: "Overlay"}}},
+		}}
+	})
+	g := newAgent()
+	t.Cleanup(g.close)
+	g.serve(1, app, "Main")
+	if c := code(t, g, automation.Wait, automation.WaitParams{Selector: `text:"Overlay"`, TimeoutMS: 50}); c != automation.Timeout {
+		t.Errorf("waiting for DevTools' view: %v", c)
+	}
+	if line, _ := stepLine(t, g, automation.Wait, automation.WaitParams{Selector: `text:"Overlay"`, Gone: true, TimeoutMS: 50}); line != "app.WaitForGone(`text:\"Overlay\"`, 50*time.Millisecond)" {
+		t.Errorf("waiting for DevTools' view to go: %s", line)
 	}
 }

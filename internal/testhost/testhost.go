@@ -257,6 +257,8 @@ type EnvironmentPin struct {
 	// VerticalBarEdge takes precedence over Full's edge, including when
 	// explicitly Unspecified to keep the platform's edge.
 	VerticalBarEdge *driver.VerticalBarEdge
+	// Locale, the Locale option's, takes precedence over Full's locale.
+	Locale *string
 }
 
 // Pin applies the test's overrides to env as the platform reports it.
@@ -292,6 +294,9 @@ func Pin(env driver.Environment, p EnvironmentPin) driver.Environment {
 			env.DeviceModel = pin.DeviceModel
 		}
 		edge = pin.VerticalBarEdge
+	}
+	if p.Locale != nil {
+		env.Locale = *p.Locale
 	}
 	if p.VerticalBarEdge != nil {
 		edge = *p.VerticalBarEdge

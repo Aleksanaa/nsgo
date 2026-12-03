@@ -75,11 +75,12 @@ func addMCPTool[In any](s *mcp.Server, b mcpBridge, rec *mcpRecorder, method, do
 		if err != nil {
 			return nil, nil, err
 		}
+		started := rec.clock()
 		result, aerr := b.call(ctx, method, params)
 		if aerr != nil {
 			return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: aerr.Error()}}}, nil, nil
 		}
-		rec.take(ctx, method, result)
+		rec.take(ctx, method, result, started)
 		return mcpResult(method, result), nil, nil
 	})
 }

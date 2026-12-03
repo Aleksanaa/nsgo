@@ -399,7 +399,7 @@ func (a *App) targetOptions(t *target) testhost.Options {
 	return testhost.Options{
 		CheckCommits: !automationBuild && !a.measure,
 		Updater:      a.updater,
-		Environment:  testhost.EnvironmentPin{Full: a.env, VerticalBarEdge: a.verticalBarEdge},
+		Environment:  testhost.EnvironmentPin{Full: a.env, VerticalBarEdge: a.verticalBarEdge, Locale: a.locale},
 		Size:         size, Windows: t.windowed, Storage: a.store, Secrets: a.Secrets, Host: a.host, Clock: clock,
 		FPS:        os.Getenv("NSGO_TEST_FPS") != "",
 		Observe:    t.observe,
@@ -478,7 +478,9 @@ func (t *target) drain() bool {
 
 func (a *App) applyPlatformEvent(ev driver.Event) {
 	if ev.Kind == driver.EventAlert {
-		a.alerts = slices.DeleteFunc(a.alerts, func(c driver.AlertConfig) bool { return c.ID == ev.Count })
+		if i := slices.IndexFunc(a.alerts, func(c driver.AlertConfig) bool { return c.ID == ev.Count }); i >= 0 {
+			a.removeAlert(i)
+		}
 		return
 	}
 	v := a.views[ev.ID]

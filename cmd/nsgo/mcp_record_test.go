@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -78,7 +80,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
@@ -87,7 +88,7 @@ func TestMain(m *testing.M) { nsgotest.Main(m) }
 
 // TestRecorded replays the steps an agent took through nsgo mcp.
 func TestRecorded(t *testing.T) {
-	app := nsgotest.StartApp(t, App, nsgotest.Size(420, 320), nsgotest.Environment(core.Environment{Locale: "zh-CN"}), nsgotest.PendingAlerts())
+	app := nsgotest.StartApp(t, App, nsgotest.Size(420, 320), nsgotest.Locale("zh-CN"), nsgotest.PendingAlerts())
 	app.Press("id:add")
 	// view:3 has no test ID, role, label or text
 	app.Press("view:3")
@@ -197,8 +198,8 @@ func TestMainRoot(t *testing.T) {
 			t.Errorf("%s: %+v, %v; want no root", name, pkg, err)
 		}
 		// root and app name it instead.
-		src, err := exportTest(dir, automation.ExportParams{Root: "mypkg.Root"}, []recordedStep{{line: `app.Press("id:add")`}}, automation.Window{})
-		if err != nil || !strings.Contains(string(src), "nsgotest.Start(t, mypkg.Root, nsgotest.PendingAlerts())") {
+		src, err := exportTest(dir, automation.ExportParams{Root: "Root"}, []recordedStep{{line: `app.Press("id:add")`}}, automation.Window{})
+		if err != nil || !strings.Contains(string(src), "nsgotest.Start(t, Root, nsgotest.PendingAlerts())") {
 			t.Errorf("%s with root: %s, %v", name, src, err)
 		}
 		src, err = exportTest(dir, automation.ExportParams{Root: "Main", App: true}, []recordedStep{{line: `app.Press("id:add")`}}, automation.Window{})
@@ -298,5 +299,141 @@ func runExportedTest(t *testing.T, root, dir string) {
 	}
 	if !strings.Contains(string(out), "TestRecorded") {
 		t.Fatalf("the exported test did not run:\n%s", out)
+	}
+}
+
+// The time that passed between the agent's steps, in which the live app's timers ran, passes in the exported test too: a find made after a timer fired finds what it showed.
+func TestMCPExportKeepsTheTimeBetweenSteps(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"main.go": appMain})
+	now := time.Unix(1000, 0)
+	rec := &mcpRecorder{dir: dir, bridge: &fakeBridge{}, now: func() time.Time { return now }}
+	ctx := context.Background()
+	step := func(line string, took, after time.Duration) {
+		t.Helper()
+		started := now
+		now = now.Add(took)
+		rec.take(ctx, automation.Press, json.RawMessage(`{"Line":`+strconv.Quote(line)+`}`), started)
+		now = now.Add(after)
+	}
+	if _, err := rec.record(ctx, automation.RecordParams{}); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(1200 * time.Millisecond)
+	step(`app.Press("id:start")`, 300*time.Millisecond, 4*time.Second)
+	step(`app.Find("text:Saved")`, 0, 40*time.Millisecond)
+	step(`app.Press("id:again")`, time.Second, 2001*time.Millisecond)
+	step(`app.Press("id:last")`, 0, 0)
+	out, err := rec.export(ctx, automation.ExportParams{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `	app.Advance(1200 * time.Millisecond) // as long as the live app ran before the next step
+	app.Press("id:start")
+	app.Advance(4 * time.Second) // as long as the live app ran before the next step
+	app.Find("text:Saved")
+	app.Press("id:again")
+	app.Advance(2100 * time.Millisecond) // as long as the live app ran before the next step
+	app.Press("id:last")
+`
+	if !strings.Contains(out, want) || !strings.Contains(out, "\t\"time\"\n") {
+		t.Errorf("export:\n%s\nwant within it:\n%s", out, want)
+	}
+}
+
+// The locale the app ran in leaves the rest of the test's environment as nsgotest's default, drawings included.
+func TestMCPExportLocaleOnly(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"main.go": appMain})
+	src, err := exportTest(dir, automation.ExportParams{}, []recordedStep{{line: `app.Press("id:add")`}}, automation.Window{Width: 10, Height: 20, Locale: "zh-CN"})
+	if err != nil || !strings.Contains(string(src), `nsgotest.StartApp(t, App, nsgotest.Size(10, 20), nsgotest.Locale("zh-CN"), nsgotest.PendingAlerts())`) || strings.Contains(string(src), "Environment") {
+		t.Errorf("export with a locale: %s, %v", src, err)
+	}
+}
+
+// A root another package declares is imported by the name the package's files use it by, its package's name when they give none; a root naming a package the files do not import is refused, not exported as a file that does not build.
+func TestMCPExportRootImports(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"main.go": `package main
+
+import (
+	"github.com/nsgo-dev/nsgo"
+	"github.com/x/ui/v2"
+	"github.com/x/go-widgets"
+	other "github.com/y/z"
+	"gopkg.in/yaml.v3"
+)
+
+var state = struct{ Root any }{}
+
+func main() { nsgo.Run(ui.Root, widgets.Option, other.X, yaml.Y) }
+`})
+	steps := []recordedStep{{line: `app.Press("id:add")`}}
+	for root, imp := range map[string]string{
+		"ui.Root":                    `ui "github.com/x/ui/v2"`,
+		"ui.New()":                   `ui "github.com/x/ui/v2"`,
+		"widgets.Root":               `widgets "github.com/x/go-widgets"`,
+		"other.New(other.Options{})": `other "github.com/y/z"`,
+		"yaml.Root":                  `yaml "gopkg.in/yaml.v3"`,
+		"state.Root":                 "",
+		"func() any { var s struct{ Root any }; return s.Root }()": "",
+	} {
+		src, err := exportTest(dir, automation.ExportParams{Root: root}, steps, automation.Window{})
+		if err != nil || imp != "" && !strings.Contains(string(src), "\t"+imp+"\n") {
+			t.Errorf("root %s: %s, %v; want the import %s", root, src, err, imp)
+		}
+	}
+	for _, root := range []string{"v2.Root", "missing.Root", "ui.New(missing.X)"} {
+		if src, err := exportTest(dir, automation.ExportParams{Root: root}, steps, automation.Window{}); err == nil {
+			t.Errorf("root %s: %s", root, src)
+		}
+	}
+}
+
+// export refuses a file name go test leaves out, or builds for one system alone.
+func TestMCPExportPathBuilds(t *testing.T) {
+	dir := t.TempDir()
+	for _, file := range []string{"_flow_test.go", "checkout_ios_test.go", "login_windows_test.go", "flow_amd64_test.go", "flow_linux_arm64_test.go"} {
+		if _, err := exportPath(dir, file, false); err == nil {
+			t.Errorf("%s was accepted", file)
+		}
+	}
+	for _, file := range []string{"flow_test.go", "windows_test.go", "my_ios_flow_test.go"} {
+		if _, err := exportPath(dir, file, false); err != nil {
+			t.Errorf("%s: %v", file, err)
+		}
+	}
+}
+
+// Replacing a file replaces it, never writing through a symbolic link put at its path after export checked it.
+func TestWriteExportReplacesLinks(t *testing.T) {
+	dir, outside := t.TempDir(), t.TempDir()
+	target := filepath.Join(outside, "target_test.go")
+	if err := os.WriteFile(target, []byte("theirs"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "flow_test.go")
+	if err := os.Symlink(target, path); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeExport(path, []byte("ours"), true); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(target); string(data) != "theirs" {
+		t.Errorf("the link's target became %q", data)
+	}
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o644 {
+		t.Fatalf("the file: %v, %v", info, err)
+	}
+	if data, _ := os.ReadFile(path); string(data) != "ours" {
+		t.Errorf("the file holds %q", data)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Errorf("the directory holds %d entries", len(entries))
+	}
+	// Without overwrite an existing file, a link's too, is never replaced.
+	if err := writeExport(path, []byte("again"), false); err == nil {
+		t.Error("writing over a file without overwrite succeeded")
 	}
 }

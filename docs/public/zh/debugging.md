@@ -246,11 +246,11 @@ func TestRecorded(t *testing.T) {
 }
 ```
 
-给出以 `_test.go` 结尾的文件名时，`export` 会把文件写在主包旁边，`go tool nsgo test` 可以无窗口或用 `-target` 重放它，不需要智能体。测试以主窗口的大小启动应用；平台报告过语言区域时，也以应用运行时的语言区域启动（`nsgotest.Environment`），让文本选择器匹配同样的文字。`find` 只断言找到的内容存在，`wait` 按原来的方式等待。测试会以空存储重新启动应用，所以要从首屏开始录制，应用已经离开首屏时先 `reload`；录制期间应用重启过时 `export` 会说明，并列出各步骤无法保留的内容。
+给出以 `_test.go` 结尾的文件名时，`export` 会把文件写在主包旁边，`go tool nsgo test` 可以无窗口或用 `-target` 重放它，不需要智能体。测试以主窗口的大小启动应用；平台报告过语言区域时，也以应用运行时的语言区域启动（`nsgotest.Locale`），让文本选择器匹配同样的文字。两步之间，测试会把时钟推进（`app.Advance`）智能体选择下一步时实时应用运行的时长，所以应用的定时器在这段时间里显示的内容，在测试中也会显示。`find` 只断言找到的内容存在，`wait` 按原来的方式等待。测试会以空存储重新启动应用，所以要从首屏开始录制，应用已经离开首屏时先 `reload`；录制期间应用重启过时 `export` 会说明，并列出各步骤无法保留的内容。
 
 ### 应用自定义的 MCP 工具
 
-Go 应用或库可以在引擎 goroutine 中调用 `automation.Register`，传入作用域以及包含名称、描述和 JSON 对象输入模式的 `automation.Tool`。名称在应用的响应式图内必须唯一，也不能与内置工具重名。作用域清理时，`nsgo mcp` 会移除该工具。`Handler` 与 `Start` 必须且只能设置一个。它们都在引擎 goroutine 中运行，可以读写信号，并接收 JSON 对象、自行检查所需的参数。`Handler` 直接返回可编码为 JSON 的值或错误，不能阻塞等待 `Scope.Post`、`audio.LoadSound` 或其他需要回到引擎 goroutine 的工作。
+Go 应用或库可以在引擎 goroutine 中调用 `automation.Register`，传入作用域以及包含名称、描述和 JSON 对象输入模式的 `automation.Tool`。名称在应用的响应式图内必须唯一，也不能与内置工具重名，包括 `record` 和 `export`。作用域清理时，`nsgo mcp` 会移除该工具。`Handler` 与 `Start` 必须且只能设置一个。它们都在引擎 goroutine 中运行，可以读写信号，并接收 JSON 对象、自行检查所需的参数。`Handler` 直接返回可编码为 JSON 的值或错误，不能阻塞等待 `Scope.Post`、`audio.LoadSound` 或其他需要回到引擎 goroutine 的工作。
 
 如果结果稍后才就绪，就用 `Start`：启动工作后立即返回，等结果就绪后从任意 goroutine 调用一次 `reply`。MCP 最多等待一分钟，包括在引擎队列中的时间。清理注册工具的作用域会以错误结束尚未完成的调用；重复回复、取消后或清理后的回复会被忽略。参见[注册工具的示例](https://nsgo.dev/docs/debugging.md#app-defined-mcp-tools)。
 

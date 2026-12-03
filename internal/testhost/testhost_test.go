@@ -75,6 +75,17 @@ func TestPinPartialEnvironment(t *testing.T) {
 		t.Errorf("unspecified edge over full pin: edge = %v, dark = %v, camera = %v; want native edge %v, dark and no camera",
 			got.VerticalBarEdge, got.Dark, got.Camera, platform.VerticalBarEdge)
 	}
+
+	locale := "ja-JP"
+	want := platform
+	want.Locale = locale
+	if got := Pin(platform, EnvironmentPin{Locale: &locale}); !got.Equal(want) {
+		t.Errorf("locale-only pin = %+v, want %+v", got, want)
+	}
+	full = driver.Environment{Dark: true, Locale: "fr-FR"}
+	if got := Pin(platform, EnvironmentPin{Full: &full, Locale: &locale}); got.Locale != locale || !got.Dark {
+		t.Errorf("locale over full pin: locale = %q, dark = %v; want %q and dark", got.Locale, got.Dark, locale)
+	}
 }
 
 func TestPinDisplay(t *testing.T) {

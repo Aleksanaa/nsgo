@@ -792,15 +792,16 @@ func menuItemAt(items []driver.MenuEntry, path []string) (*driver.MenuEntry, str
 	return nil, "no menu item"
 }
 
-// shownAlert is an alert showing, the automation window ID of the surface showing it, and where it is among its model's alerts.
+// shownAlert is an alert showing, the automation window ID of the surface showing it, where it is among its model's alerts, and when it showed (App.alertsShown).
 type shownAlert struct {
 	window uint32
 	f      *followed
 	alert  driver.AlertConfig
 	index  int
+	shown  uint64
 }
 
-// alerts lists the alerts showing across every graph, oldest surface first: window's alone when it names one.
+// alerts lists the alerts showing across every graph, the one shown first first, as a test's single app answers them: window's alone when it names one.
 func (g *agent) alerts(window *uint32) []shownAlert {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -817,9 +818,11 @@ func (g *agent) alerts(window *uint32) []shownAlert {
 			continue
 		}
 		for i, a := range f.app.alerts {
-			out = append(out, shownAlert{winID, f, a, i})
+			out = append(out, shownAlert{winID, f, a, i, f.app.alertsShown[i]})
 		}
 	}
+	// Stable, as a surface's alerts are in the order they showed already.
+	slices.SortStableFunc(out, func(a, b shownAlert) int { return cmp.Compare(a.shown, b.shown) })
 	return out
 }
 
@@ -879,7 +882,9 @@ func (g *agent) alert(p *automation.AlertParams) (any, *automation.Error) {
 	if err := live.Answer(s.alert.ID, index); err != nil {
 		return nil, automation.Errorf(automation.Failed, "%v", err)
 	}
-	a.alerts = slices.DeleteFunc(a.alerts, func(c driver.AlertConfig) bool { return c.ID == s.alert.ID })
+	if i := slices.IndexFunc(a.alerts, func(c driver.AlertConfig) bool { return c.ID == s.alert.ID }); i >= 0 {
+		a.removeAlert(i)
+	}
 	g.prepare(s.f)
 	if err := g.tb.try(a.target.settle); err != nil {
 		return nil, err
@@ -911,11 +916,11 @@ func (g *agent) wait(p *automation.WaitParams) (any, *automation.Error) {
 		} else if err := g.tb.try(a.Settle); err != nil {
 			return nil, err
 		}
-		if n := len(a.Query(p.Selector)); n > 0 != p.Gone {
+		// DevTools' own views count no more than find counts them: a test's app never shows them.
+		if n := len(appViews(a.Query(p.Selector))); n > 0 != p.Gone {
 			if !named && !p.Gone {
 				sel, note, _ = stableSelector(p.Selector, a.resolve)
 			}
-			n = len(appViews(a.Query(p.Selector)))
 			return automation.StepResult{Settled: true, Line: waitLine(sel, p.Gone, n, timeout), Note: joinNotes(g.windowNote(id), note)}, nil
 		}
 		if time.Now().After(deadline) {

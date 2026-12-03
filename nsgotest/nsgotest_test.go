@@ -2231,3 +2231,34 @@ func TestWindowBackgroundFollowsContent(t *testing.T) {
 		t.Fatalf("window requests = %+v; want %+v", app.Window, want)
 	}
 }
+
+// Locale, Idiom and VerticalBarEdge change their part of the environment alone: the rest stays the default, drawings included, or the Environment option's in either order.
+func TestLocaleOptionChangesOnlyTheLocale(t *testing.T) {
+	root := func(cx *core.Scope) core.Node {
+		return core.Text{TestID: "env", ContentFunc: func() string {
+			e := cx.Env()
+			return fmt.Sprintf("locale=%q dark=%v drawings=%v", e.Locale(), e.Dark(), e.CanRenderDrawings())
+		}}
+	}
+	read := func(opts ...Option) string { return Start(t, root, opts...).Find("id:env").Text }
+	drawings := canRenderDrawings()
+	if got, want := read(Locale("zh-CN")), fmt.Sprintf(`locale="zh-CN" dark=false drawings=%v`, drawings); got != want {
+		t.Errorf("with Locale = %s, want %s", got, want)
+	}
+	for _, opt := range []Option{Idiom(core.IdiomDesktop), VerticalBarEdge(core.VerticalBarTrailing)} {
+		if got, want := read(opt), fmt.Sprintf(`locale="" dark=false drawings=%v`, drawings); got != want {
+			t.Errorf("with another part's option = %s, want %s", got, want)
+		}
+	}
+	env := Environment(core.Environment{Dark: true, Locale: "fr-FR"})
+	want := `locale="ja-JP" dark=true drawings=false`
+	if got := read(env, Locale("ja-JP")); got != want {
+		t.Errorf("Environment then Locale = %s, want %s", got, want)
+	}
+	if got := read(Locale("ja-JP"), env); got != want {
+		t.Errorf("Locale then Environment = %s, want %s", got, want)
+	}
+	if got, want := read(env), `locale="fr-FR" dark=true drawings=false`; got != want {
+		t.Errorf("Environment reused after Locale = %s, want %s", got, want)
+	}
+}

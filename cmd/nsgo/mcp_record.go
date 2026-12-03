@@ -7,15 +7,19 @@ import (
 	"errors"
 	"fmt"
 	"go/ast"
+	"go/build"
 	"go/format"
 	"go/parser"
 	"go/token"
+	"io"
 	"os"
+	pathpkg "path"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -43,15 +47,27 @@ type mcpRecorder struct {
 	sized bool
 	// run is status's run count as recording started, 0 when status did not answer.
 	run int
+	// last is when the last step recorded ended, or recording started.
+	last time.Time
+	// now is the clock steps are timed by, time.Now when nil.
+	now func() time.Time
 }
 
-// recordedStep is a step's line and what it could not keep.
+// recordedStep is a step's line, what it could not keep, and the time the live app ran before it since the step before ended, or recording started.
 type recordedStep struct {
 	line, note string
+	gap        time.Duration
 }
 
-// take keeps the line of method's result, a step's that succeeded, while recording.
-func (r *mcpRecorder) take(ctx context.Context, method string, result json.RawMessage) {
+func (r *mcpRecorder) clock() time.Time {
+	if r.now != nil {
+		return r.now()
+	}
+	return time.Now()
+}
+
+// take keeps the line of method's result, a step's that succeeded and started at started, while recording.
+func (r *mcpRecorder) take(ctx context.Context, method string, result json.RawMessage, started time.Time) {
 	if !slices.Contains(mcpRecorded, method) {
 		return
 	}
@@ -64,7 +80,8 @@ func (r *mcpRecorder) take(ctx context.Context, method string, result json.RawMe
 		r.mu.Unlock()
 		return
 	}
-	r.steps = append(r.steps, recordedStep{step.Line, step.Note})
+	r.steps = append(r.steps, recordedStep{step.Line, step.Note, started.Sub(r.last)})
+	r.last = r.clock()
 	ask := !r.sized
 	r.sized = true
 	r.mu.Unlock()
@@ -102,7 +119,7 @@ func (r *mcpRecorder) record(ctx context.Context, p automation.RecordParams) (st
 	run := r.runCount(ctx)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.on, r.steps, r.main, r.sized, r.run = true, nil, automation.Window{}, false, run
+	r.on, r.steps, r.main, r.sized, r.run, r.last = true, nil, automation.Window{}, false, run, r.clock()
 	return "recording: each step, find and wait that succeeds is kept until record with stop, and export writes them as a test", nil
 }
 
@@ -147,19 +164,7 @@ func (r *mcpRecorder) export(ctx context.Context, p automation.ExportParams) (st
 	}
 	out.Write(src)
 	if path != "" {
-		flag := os.O_WRONLY | os.O_CREATE | os.O_EXCL
-		if p.Overwrite {
-			flag = os.O_WRONLY | os.O_CREATE | os.O_TRUNC
-		}
-		f, err := os.OpenFile(path, flag, 0o644)
-		if err != nil {
-			return "", err
-		}
-		_, err = f.Write(src)
-		if cerr := f.Close(); err == nil {
-			err = cerr
-		}
-		if err != nil {
+		if err := writeExport(path, src, p.Overwrite); err != nil {
 			return "", err
 		}
 		fmt.Fprintf(&out, "\nwritten to %s: run it with go tool nsgo test -run '^%s$'\n", path, testName(p.Name))
@@ -167,10 +172,48 @@ func (r *mcpRecorder) export(ctx context.Context, p automation.ExportParams) (st
 	return out.String(), nil
 }
 
+// writeExport writes src to path: a new file, or with overwrite one renamed over what is there, which replaces a symbolic link put at path since exportPath checked it instead of writing through it.
+func writeExport(path string, src []byte, overwrite bool) error {
+	if !overwrite {
+		// O_EXCL fails on any file at path, a symbolic link too.
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if err != nil {
+			return err
+		}
+		_, err = f.Write(src)
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), ".nsgo-export-*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	_, err = f.Write(src)
+	if err == nil {
+		err = f.Chmod(0o644)
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
+		os.Remove(tmp)
+	}
+	return err
+}
+
 // exportPath is where file, a bare name ending in _test.go, goes in dir: never through a symbolic link, which could point out of the project, and over a file only with overwrite.
 func exportPath(dir, file string, overwrite bool) (string, error) {
 	if filepath.Base(file) != file || strings.HasPrefix(file, ".") || !strings.HasSuffix(file, "_test.go") || strings.ContainsAny(file, `/\`) {
 		return "", fmt.Errorf("file %q: give a file name ending in _test.go, without a directory: the test goes beside the app's main package", file)
+	}
+	if !buildsEverywhere(file) {
+		return "", fmt.Errorf("file %q: go test leaves out a file whose name starts with _, and builds one ending in a system or architecture, such as _windows_test.go, for that one alone: name the file another way", file)
 	}
 	path := filepath.Join(dir, file)
 	info, err := os.Lstat(path)
@@ -187,6 +230,16 @@ func exportPath(dir, file string, overwrite bool) (string, error) {
 		return "", fmt.Errorf("%s exists: pass overwrite to replace it, or name another file", path)
 	}
 	return path, nil
+}
+
+// buildsEverywhere reports whether go builds file, a test file's name, for every system and architecture: whether go/build matches it for a system and an architecture none names, which a name ending in _windows or _arm64 does not, nor one go leaves out.
+func buildsEverywhere(file string) bool {
+	ctx := build.Default
+	ctx.GOOS, ctx.GOARCH, ctx.BuildTags, ctx.ToolTags, ctx.ReleaseTags = "none", "none", nil, nil, nil
+	// The name alone: the file need not exist yet, and what it holds is the export's.
+	ctx.OpenFile = func(string) (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("package p\n")), nil }
+	ok, err := ctx.MatchFile(".", file)
+	return err == nil && ok
 }
 
 // testName is name, or TestRecorded, the name DevTools' recorder gives its test.
@@ -229,15 +282,19 @@ func exportTest(dir string, p automation.ExportParams, steps []recordedStep, win
 	if win.Width > 0 && win.Height > 0 {
 		fmt.Fprintf(&body, ", nsgotest.Size(%s, %s)", strconv.FormatFloat(win.Width, 'g', -1, 64), strconv.FormatFloat(win.Height, 'g', -1, 64))
 	}
-	// Text selectors name text in the locale the app ran in, which a test's headless platform would otherwise report as its own default.
+	// Text selectors name text in the locale the app ran in, which a test's headless platform would otherwise report as its own default. Locale sets it alone: Environment would replace the rest of the test's default environment too.
 	if win.Locale != "" {
-		fmt.Fprintf(&body, ", nsgotest.Environment(core.Environment{Locale: %s})", strconv.Quote(win.Locale))
+		fmt.Fprintf(&body, ", nsgotest.Locale(%s)", strconv.Quote(win.Locale))
 	}
 	// The live app keeps alerts until the agent answers them; a test's would answer them with their default at its next step.
 	body.WriteString(", nsgotest.PendingAlerts())\n")
 	for i, s := range steps {
 		if err := checkLine(s.line); err != nil {
 			return nil, fmt.Errorf("step %d's line %q: %v", i+1, s.line, err)
+		}
+		// The live app's timers and background work ran while the agent chose its next step; a test's clock moves only as its steps move it, so it moves as far, or a find of what a timer showed would find nothing yet.
+		if d := advanceFor(s.gap); d > 0 {
+			fmt.Fprintf(&body, "app.Advance(%s) // as long as the live app ran before the next step\n", durationExpr(d))
 		}
 		if s.note != "" {
 			body.WriteString("// " + strings.Join(strings.Fields(s.note), " ") + "\n")
@@ -268,6 +325,25 @@ func exportTest(dir string, p automation.ExportParams, steps []recordedStep, win
 	}
 	src.WriteString(fn)
 	return format.Source(src.Bytes())
+}
+
+// minGap is the least time between steps an exported test advances its clock by: less is the agent's own pace, no wait the app's work needs.
+const minGap = 100 * time.Millisecond
+
+// advanceFor is how far an exported test advances its clock for gap: the gap rounded up to minGap, so what came due in it comes due, or 0 for one shorter than minGap.
+func advanceFor(gap time.Duration) time.Duration {
+	if gap < minGap {
+		return 0
+	}
+	return (gap + minGap - 1) / minGap * minGap
+}
+
+// durationExpr is d, whole milliseconds, as a constant expression of package time.
+func durationExpr(d time.Duration) string {
+	if d%time.Second == 0 {
+		return fmt.Sprintf("%d*time.Second", d/time.Second)
+	}
+	return fmt.Sprintf("%d*time.Millisecond", d/time.Millisecond)
 }
 
 func first(s string) rune {
@@ -315,9 +391,11 @@ type mainPackage struct {
 	root testRoot
 	// imports are the non-test files' imports by the name they are used by, as an import spec.
 	imports map[string]string
+	// names are what the non-test files declare at package level.
+	names map[string]bool
 }
 
-// testRoot is the expression a test starts: app is set for the app's function, started with StartApp; imp is the import spec it needs; err says why none was found.
+// testRoot is the expression a test starts: app is set for the app's function, started with StartApp; imp is the import specs it needs, a line each; err says why none was found.
 type testRoot struct {
 	expr string
 	app  bool
@@ -332,7 +410,7 @@ func readMainPackage(dir, skip string) (*mainPackage, error) {
 		return nil, err
 	}
 	fset := token.NewFileSet()
-	pkg := &mainPackage{imports: map[string]string{}}
+	pkg := &mainPackage{imports: map[string]string{}, names: map[string]bool{}}
 	var files []*ast.File
 	for _, e := range entries {
 		n := e.Name()
@@ -365,15 +443,27 @@ func readMainPackage(dir, skip string) (*mainPackage, error) {
 	}
 	for _, f := range files {
 		for _, imp := range f.Imports {
-			path, _ := strconv.Unquote(imp.Path.Value)
-			local := filepath.Base(path)
-			spec := imp.Path.Value
-			if imp.Name != nil {
-				local = imp.Name.Name
-				spec = imp.Name.Name + " " + spec
-			}
-			if local != "_" && local != "." {
+			if local, spec := importName(imp); local != "_" && local != "." {
 				pkg.imports[local] = spec
+			}
+		}
+		for _, d := range f.Decls {
+			switch d := d.(type) {
+			case *ast.FuncDecl:
+				if d.Recv == nil {
+					pkg.names[d.Name.Name] = true
+				}
+			case *ast.GenDecl:
+				for _, sp := range d.Specs {
+					switch sp := sp.(type) {
+					case *ast.ValueSpec:
+						for _, n := range sp.Names {
+							pkg.names[n.Name] = true
+						}
+					case *ast.TypeSpec:
+						pkg.names[sp.Name.Name] = true
+					}
+				}
 			}
 		}
 	}
@@ -412,21 +502,9 @@ func findRoot(files []*ast.File) testRoot {
 		nsgo := ""
 		imports := map[string]string{}
 		for _, imp := range f.Imports {
-			path, _ := strconv.Unquote(imp.Path.Value)
-			local := filepath.Base(path)
-			if imp.Name != nil {
-				local = imp.Name.Name
-			}
-			if path == nsgoPath {
-				local = "nsgo"
-				if imp.Name != nil {
-					local = imp.Name.Name
-				}
+			local, spec := importName(imp)
+			if path, _ := strconv.Unquote(imp.Path.Value); path == nsgoPath {
 				nsgo = local
-			}
-			spec := imp.Path.Value
-			if imp.Name != nil {
-				spec = imp.Name.Name + " " + spec
 			}
 			imports[local] = spec
 		}
@@ -467,6 +545,29 @@ func findRoot(files []*ast.File) testRoot {
 	return roots[0]
 }
 
+// importName is the name a file uses imp by and the import spec that gives an exported test the same name: imp's own name, or else the name its package is assumed to have, as goimports assumes it, written out when it is not the path's last element (github.com/x/ui/v2 is ui, github.com/x/go-ui ui, gopkg.in/yaml.v3 yaml).
+func importName(imp *ast.ImportSpec) (local, spec string) {
+	if imp.Name != nil {
+		return imp.Name.Name, imp.Name.Name + " " + imp.Path.Value
+	}
+	path, _ := strconv.Unquote(imp.Path.Value)
+	base := pathpkg.Base(path)
+	name := base
+	if rest, ok := strings.CutPrefix(name, "v"); ok {
+		if _, err := strconv.Atoi(rest); err == nil && pathpkg.Dir(path) != "." {
+			name = pathpkg.Base(pathpkg.Dir(path))
+		}
+	}
+	name = strings.TrimPrefix(name, "go-")
+	if i := strings.IndexFunc(name, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_' }); i >= 0 {
+		name = name[:i]
+	}
+	if name == base {
+		return name, imp.Path.Value
+	}
+	return name, name + " " + imp.Path.Value
+}
+
 // rootOf is the root arg, nsgo.Run's argument, names.
 func rootOf(arg ast.Expr, funcs map[string]*ast.FuncType, vars map[string]*ast.ValueSpec, imports map[string]string) testRoot {
 	unknown := testRoot{err: errors.New("nsgo.Run runs neither a function nor a variable the export can name: pass root, the expression the test starts, and app when it is the app's function")}
@@ -497,19 +598,74 @@ func rootOf(arg ast.Expr, funcs map[string]*ast.FuncType, vars map[string]*ast.V
 
 func returns(ft *ast.FuncType) bool { return ft.Results != nil && len(ft.Results.List) > 0 }
 
-// rootFrom is the root expr names, as export's root param gives it.
+// rootFrom is the root expr names, as export's root param gives it, with the imports of the packages it selects from: refused when it selects from a name neither the package nor expr declares nor the package's files import, which the exported test could not build with.
 func (pkg *mainPackage) rootFrom(expr string, app bool) (testRoot, error) {
 	e, err := parser.ParseExpr(expr)
 	if err != nil {
 		return testRoot{}, fmt.Errorf("root %q: %v", expr, err)
 	}
-	r := testRoot{expr: expr, app: app}
-	if sel, ok := e.(*ast.SelectorExpr); ok {
-		if id, ok := sel.X.(*ast.Ident); ok {
-			r.imp = pkg.imports[id.Name]
+	declared := declaredIn(e)
+	var specs []string
+	var unknown error
+	ast.Inspect(e, func(n ast.Node) bool {
+		sel, ok := n.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		id, ok := sel.X.(*ast.Ident)
+		switch {
+		case !ok || declared[id.Name] || pkg.names[id.Name]:
+		case pkg.imports[id.Name] != "":
+			if spec := pkg.imports[id.Name]; !slices.Contains(specs, spec) {
+				specs = append(specs, spec)
+			}
+		case unknown == nil:
+			unknown = fmt.Errorf("root %q selects from %s, which the package neither declares nor imports by that name: name the root as the package's own files do", expr, id.Name)
+		}
+		return true
+	})
+	if unknown != nil {
+		return testRoot{}, unknown
+	}
+	return testRoot{expr: expr, app: app, imp: strings.Join(specs, "\n")}, nil
+}
+
+// declaredIn are the names e declares itself, such as a function literal's parameters and variables.
+func declaredIn(e ast.Expr) map[string]bool {
+	names := map[string]bool{}
+	add := func(ids ...*ast.Ident) {
+		for _, id := range ids {
+			names[id.Name] = true
 		}
 	}
-	return r, nil
+	ast.Inspect(e, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.Field:
+			add(n.Names...)
+		case *ast.ValueSpec:
+			add(n.Names...)
+		case *ast.TypeSpec:
+			add(n.Name)
+		case *ast.AssignStmt:
+			if n.Tok == token.DEFINE {
+				for _, l := range n.Lhs {
+					if id, ok := l.(*ast.Ident); ok {
+						add(id)
+					}
+				}
+			}
+		case *ast.RangeStmt:
+			if n.Tok == token.DEFINE {
+				for _, l := range []ast.Expr{n.Key, n.Value} {
+					if id, ok := l.(*ast.Ident); ok {
+						add(id)
+					}
+				}
+			}
+		}
+		return true
+	})
+	return names
 }
 
 // addRecordTools adds the tools nsgo mcp answers itself: record and export.

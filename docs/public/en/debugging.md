@@ -246,7 +246,7 @@ func TestRecorded(t *testing.T) {
 }
 ```
 
-`export` writes the file beside the main package when given a name ending in `_test.go`, and `go tool nsgo test` replays it headless or with `-target`, with no agent. The test starts the app at the main window's size and, when the platform reported one, in the locale the app ran in (`nsgotest.Environment`), so text selectors match the same text. A `find` asserts only that what it found exists, and a `wait` waits as it did. The test starts the app afresh, with empty storage, so record from the first screen, after `reload` if the app has moved on; `export` says when the app restarted while recording, and lists what a step could not keep.
+`export` writes the file beside the main package when given a name ending in `_test.go`, and `go tool nsgo test` replays it headless or with `-target`, with no agent. The test starts the app at the main window's size and, when the platform reported one, in the locale the app ran in (`nsgotest.Locale`), so text selectors match the same text. Between steps the test advances its clock (`app.Advance`) by as long as the live app ran while the agent chose its next step, so what the app's timers showed in that time shows in the test too. A `find` asserts only that what it found exists, and a `wait` waits as it did. The test starts the app afresh, with empty storage, so record from the first screen, after `reload` if the app has moved on; `export` says when the app restarted while recording, and lists what a step could not keep.
 
 ### App-defined MCP tools
 
@@ -273,7 +273,7 @@ func registerSceneTool(cx *core.Scope, sceneID *core.Signal[string]) error {
 }
 ```
 
-The name must be unique on the app's graph and distinct from the built-in names. `nsgo mcp` lists the tool until the scope is cleaned up. Set exactly one of `Handler` and `Start`. Both run on the engine goroutine, so they can read or set signals. Both receive a JSON object and check the arguments they need. `Handler` returns a JSON-encodable value or an error directly; it must not block waiting for `Scope.Post`, `audio.LoadSound` or other work that calls back on the engine goroutine.
+The name must be unique on the app's graph and distinct from the built-in tools' names, `record` and `export` among them. `nsgo mcp` lists the tool until the scope is cleaned up. Set exactly one of `Handler` and `Start`. Both run on the engine goroutine, so they can read or set signals. Both receive a JSON object and check the arguments they need. `Handler` returns a JSON-encodable value or an error directly; it must not block waiting for `Scope.Post`, `audio.LoadSound` or other work that calls back on the engine goroutine.
 
 For a deferred result, use `Start` instead. Start the work, return without waiting, and call `reply` once when the result is ready. For example, replace the `Handler` above with:
 

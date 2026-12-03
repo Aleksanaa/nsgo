@@ -44,6 +44,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -102,7 +103,12 @@ func UpdaterState(state core.UpdaterState) Option { return func(a *App) { a.upda
 // Environment starts the app in env from its first frame. Under `nsgo test -target` it pins appearance, reduced motion, increased contrast, camera, code scanner, camera preview and timed haptic support, thermal state, low-power mode, battery, the login launch reason and frontmost app and its availability, even to zero values. It also pins locale, text size, device name and model, vertical bar edge, network, displays (with DisplayID) and cameras when set. Other fields, such as the OS, idiom, safe area and header heights, stay the platform's.
 func Environment(env driver.Environment) Option {
 	env.AudioPlaybackControls = env.Audio
-	return func(a *App) { a.env = &env }
+	return func(a *App) { a.env, a.envGiven = &env, true }
+}
+
+// Locale starts the app with the system locale (core.Env.Locale) set to tag, a BCP 47 tag such as "zh-CN", and the rest of its environment as it would be otherwise: Environment's when the test passes one, before or after Locale, the defaults when not. On a target it pins only the locale, over Environment's in either order.
+func Locale(tag string) Option {
+	return func(a *App) { a.locale = &tag }
 }
 
 // Idiom starts a headless app with idiom, core.IdiomPhone by default, and the rest of its environment as it would be otherwise: Environment's when the test passes one, before or after Idiom, the defaults when not. IdiomDesktop has what reads Env.Desktop take its desktop path, such as hover tooltips; keyboard focus follows the environment's OS instead. App.SetEnvironment later reports its environment whole, idiom included. Under `nsgo test -target` the platform's idiom stays, as Environment's does.
@@ -576,13 +582,19 @@ type App struct {
 	anim       *driver.Animator
 	start      time.Time
 	alerts     []driver.AlertConfig
-	rootID     driver.NodeID
-	edits      map[driver.NodeID]uint32
-	env        *driver.Environment
+	// alertsShown are when each alert showed, alongside them: alertCount's count then, which orders the alerts of separate apps, as an agent following several windows lists them.
+	alertsShown []uint64
+	rootID      driver.NodeID
+	edits       map[driver.NodeID]uint32
+	env         *driver.Environment
 	// idiom is the Idiom option's, which a headless start applies over env.
 	idiom *driver.Idiom
 	// verticalBarEdge is the VerticalBarEdge option's, applied over env.
 	verticalBarEdge *driver.VerticalBarEdge
+	// locale is the Locale option's, applied over env.
+	locale *string
+	// envGiven is set by the Environment option: env is then the test's whole, and a headless start keeps the defaults only of an env the other options made.
+	envGiven bool
 	// keyBindings is the keymap as the platform matches it, which Key reads.
 	keyBindings []driver.KeyBinding
 	keyMatcher  driver.KeyMatcher
@@ -738,6 +750,14 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 		env.VerticalBarEdge = *a.verticalBarEdge
 		a.env = &env
 	}
+	if a.locale != nil {
+		env := driver.Environment{}
+		if a.env != nil {
+			env = *a.env
+		}
+		env.Locale = *a.locale
+		a.env = &env
+	}
 	if a.idiom != nil {
 		// On a copy, as one Environment option may start other apps too.
 		env := driver.Environment{}
@@ -844,7 +864,9 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 	env := driver.Environment{}
 	if a.env != nil {
 		env = *a.env
-	} else {
+	}
+	// Idiom, Locale and the other options that set one part keep the rest as it would be without them.
+	if !a.envGiven {
 		env.CanRenderDrawings = canRenderDrawings()
 	}
 	if !a.noGPU {
@@ -1610,10 +1632,19 @@ func (a *App) Answer(index int) {
 	a.done()
 }
 
+// alertCount counts the alerts every app showed, numbering each as it shows.
+var alertCount atomic.Uint64
+
+// removeAlert removes the alert at i in Alerts, which nothing answers any more.
+func (a *App) removeAlert(i int) {
+	a.alerts = slices.Delete(slices.Clone(a.alerts), i, i+1)
+	a.alertsShown = slices.Delete(slices.Clone(a.alertsShown), i, i+1)
+}
+
 // answerAt chooses the button at index of the alert at i in Alerts, headless on the surface that showed it, as each numbers its alerts itself.
 func (a *App) answerAt(i, index int) {
 	alert := a.alerts[i]
-	a.alerts = slices.Delete(slices.Clone(a.alerts), i, i+1)
+	a.removeAlert(i)
 	if a.target != nil {
 		a.target.answer(alert, index)
 		return
