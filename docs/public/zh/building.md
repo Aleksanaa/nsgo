@@ -746,7 +746,9 @@ minigame:
 
 模块放在 `nsgo-app` 分包中，Go 启动前加载；应用的资源留在主包的 `resources/`，`Scope.ReadAsset` 和图片都从那里读取。资源分发工具在 `game.json` 中以 `subpackages/<名字>/` 加入的分包也在 Go 启动前加载，其 `resources/` 排在主包之后读取。`build` 在两个平台上都把主包限制在 4 MB 以内，整个游戏在微信上不超过 30 MB、在抖音上不超过 20 MB，抖音的每个分包也不超过 20 MB；模块放不下时会去掉内联重新构建，仍放不下时 `build` 会指出是哪个包超了。`ios_high_performance` 设置微信的 `iOSHighPerformance`，在 iOS 上以 JIT 运行 WebAssembly，但游戏可用的内存更少，需先在公众平台为该游戏开通此模式。
 
-小游戏为试验性支持，除了小程序缺少的能力，还暂不支持音频、应用字体、`net/http` 和 WebSocket；文本框通过平台的键盘输入，框内不画光标和选区。两个平台的开发者工具都还没有实际运行过。
+音效、播放器和 `audio.NewOutput` 通过宿主的 WebAudioContext 和 InnerAudioContext 播放，一开始就能出声，无需先点按解锁，游戏切到后台时暂停；播放器的字节和 data URL 会先写进用户数据目录再播放。
+
+小游戏为试验性支持，除了小程序缺少的能力，还暂不支持应用字体、`net/http` 和 WebSocket；文本框通过平台的键盘输入，框内不画光标和选区。两个平台的开发者工具都还没有实际运行过。
 
 ## 鸿蒙
 

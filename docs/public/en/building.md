@@ -848,7 +848,9 @@ minigame:
 
 The module goes in the `nsgo-app` subpackage, loaded before Go starts, and the app's resources stay in the main package's `resources/`, which `Scope.ReadAsset` and images read; a subpackage an asset delivery tool adds to `game.json` under `subpackages/<name>/` is loaded before Go starts too, and its `resources/` read after the main package's. `build` holds the main package to 4 MB on both platforms, and the whole game to 30 MB on WeChat or 20 MB on Douyin, which also holds each subpackage to 20 MB; when the module does not fit, it is built again without inlining, and `build` says which package is too large. `ios_high_performance` sets WeChat's `iOSHighPerformance`, which runs WebAssembly with a JIT on iOS but holds the game to less memory, and needs the mode enabled for the game in the MP console first.
 
-Mini games are experimental, with what mini programs lack and more: no audio, no app fonts, and neither `net/http` nor WebSockets yet, and a text field types through the platform's keyboard, with no caret or selection drawn in the field. Neither platform's tool has run one yet.
+Sounds, players and `audio.NewOutput` play through the host's WebAudioContext and InnerAudioContext from the start, with no tap to unlock them, and pause while the game is in the background; a player's bytes and data URLs are written to the user data folder for it.
+
+Mini games are experimental, with what mini programs lack and more: no app fonts, and neither `net/http` nor WebSockets yet, and a text field types through the platform's keyboard, with no caret or selection drawn in the field. Neither platform's tool has run one yet.
 
 ## HarmonyOS
 

@@ -147,11 +147,20 @@ It starts in this order: `random.js` seeds `crypto.getRandomValues`, `loadSubpac
 - `gestures.go` (`screenInput`) recognizes from `gtouch`: presses going down and up, a tap within 10 points, a long press after 500 ms, and a tap on a field, which focuses it. A drag past 10 points in a scroll view's axis moves it, rubber-banded past its edges unless it does not bounce, then flings with a decay of 0.998 per millisecond, snaps to pages, or springs back in 300 ms. `ItemScrollTo` and `ItemScrollBy` go through it too (`mounter.scrollTo`), animated or at once. The mounter's `touch` still makes pans, pinches and `EventTouch`.
 - The screen is painted on the frame after anything changes, and again while keyframes, modal entrances, scrolls, long presses or images still loading need it.
 
+### Audio
+
+`minigame_audio.go` takes `ItemAudio` (`game.audio`) before the mini program's services. Go calls the host's audio APIs through `nsgoMP.api` and installs no `AudioContext` on `g`: the web backend's audio needs the DOM and cannot be linked into a mini game, and the host's objects already have the Web Audio node API, so a polyfill would only turn `decodeAudioData`'s callbacks into a Promise.
+
+- Sounds decode once on one `WebAudioContext` per engine, made with the first load, and play from `AudioBufferSourceNode`s through a gain at the voice's volume and `playbackRate`, through a `StereoPannerNode` where the host has one and centered where it does not, within core's limits on bytes, decoded size, duration and voices. Their bytes come from the request's `Data`, `ReadAsset`'s roots for `asset:` paths, `data:` URLs, files under the user data path (`wxfile://`, `ttfile://`, `file:`), or the host's `request` with `responseType: "arraybuffer"` for http(s), where a domain not on the game's allow-list fails with the host's `errMsg`.
+- Players stream through `InnerAudioContext` (`minigame_audio_player.go`): `src` is the bridge's `assetPath` for `asset:` paths, so subpackages' resources play too, a file written under `USER_DATA_PATH` for `Data` and `data:` URLs (removed as the player closes), and URLs and user files as they are. Its `volume`, `playbackRate` and `loop` follow the player, a loop with a `LoopStart` seeks back at `onEnded`, and a Go timer reads `currentTime` every `ProgressInterval`. `onCanplay`, `onWaiting`, `onPlay`, `onPause`, `onStop`, `onEnded` and `onError` (10002 network, 10003 file, 10004 format) map to `driver.AudioEvent`s; a session other than the default sets `setInnerAudioOption` (`obeyMuteSwitch: false`, `mixWithOther` for `MixWithOthers`).
+- `audio.Output` is `minigame_audio_output.go`, the web's scheduled-buffer fallback over `internal/platform/webpcm` (`audio.md`).
+- Audio starts activated. On `lifecycle` hidden the sounds' context is suspended, playing players pause and outputs stop pumping, with no pause reported; showing again resumes them.
+- `minigame.js`'s `device()` reports `audio` (`createInnerAudioContext`) and `webAudio` (`createWebAudioContext`), which set `Env.Audio`, and `AudioSchedule` and `AudioPlaybackControls` with both; a mini program's reports neither.
+
 ### Seams
 
 What mini games do not do yet each has one place to go:
 
-- Web APIs (`fetch`, `Headers`, `AbortController`, `WebSocket`, `AudioContext`) go in `nsgo/polyfills.js`'s `install(g, host)`, members of `g` built from `host.api`; it installs none.
-- Audio goes in `minigame_audio.go`: `game.audio` takes `ItemAudio` before the mini program's services, and the environment reports no audio until it does.
+- Web APIs (`fetch`, `Headers`, `AbortController`, `WebSocket`) go in `nsgo/polyfills.js`'s `install(g, host)`, members of `g` built from `host.api`; it installs none.
 - The keyboard is `minigame_keyboard.go`: `tapField` and `focusChanged` (`mounter.focusChanged`) open it with the field's value, multiline, return key and length, and `keyboard` turns its events into `edited`, `EventSubmitEditing` and a blur. The field draws its value but no caret or selection.
 - Fonts would add a `loadFont` member to the bridge from `minigame.js` and register faces through it in place of the mini program's `registerFonts`.
