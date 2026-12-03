@@ -22,7 +22,7 @@ func TestPress(t *testing.T) {
 }
 ```
 
-从 `TestMain` 调用 `nsgotest.Main` 或 `nsgotest.MainFunc`，在目标平台上会把主线程交给测试宿主；在 macOS 上无头运行时，则会运行主线程的 run loop 而不打开窗口，因此测试可以等待 `apple.OnMain` 的回调。普通 Go 测试不会自动启动这个循环。
+从 `TestMain` 调用 `nsgotest.Main` 或 `nsgotest.MainFunc`，在目标平台上会把主线程交给测试宿主；在 macOS 上无头运行时，则会运行主线程的 run loop 而不打开窗口，因此测试可以等待 `apple.OnMain` 的回调。普通 Go 测试不会自动启动这个循环。驱动运行中应用的智能体可以[录制](debugging.md#录制测试)这样的测试。
 
 需要进程级初始化和清理时，把它们放在 `MainFunc` 中 `m.Run` 的前后；测试进程退出前会执行延迟清理：
 

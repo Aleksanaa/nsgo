@@ -233,6 +233,21 @@ Other clients take the same command, `go` with the arguments `tool nsgo mcp`, ru
 
 The agent acts on the app's real data, as `dev` runs it. Only `dev -automation` builds carry it, and only tools on this machine holding the token in `.nsgo/automation.yaml`, which only you can read, reach it.
 
+### Record a test
+
+Each step an agent takes answers the [test](testing.md#a-test) line it equals, such as `app.Press("id:add")`, with a `view:` reference replaced by the most stable selector naming that view alone: its test ID, its role and name, its label, then its whole text, or its place among a selector's matches, which the answer notes. To keep a flow the agent explored as a regression test, it calls `record` on the app's first screen, takes the steps, then `export`, here with `file`:
+
+```go
+func TestRecorded(t *testing.T) {
+	app := nsgotest.StartApp(t, App, nsgotest.Size(1280, 800), nsgotest.PendingAlerts())
+	app.Press("id:add")
+	app.Type("id:name", "Ada")
+	app.WaitFor(`text:"Hello, Ada"`, 5*time.Second)
+}
+```
+
+`export` writes the file beside the main package when given a name ending in `_test.go`, and `go tool nsgo test` replays it headless or with `-target`, with no agent. A `find` asserts only that what it found exists, and a `wait` waits as it did. The test starts the app afresh, with empty storage, so record from the first screen, after `reload` if the app has moved on; `export` says when the app restarted while recording, and lists what a step could not keep.
+
 ### App-defined MCP tools
 
 Call `automation.Register` from a Go app or library on the engine goroutine. For example, this function gives agents the ID of the scene currently shown.

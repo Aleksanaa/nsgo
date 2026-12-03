@@ -22,7 +22,7 @@ func TestPress(t *testing.T) {
 }
 ```
 
-Calling `nsgotest.Main` or `nsgotest.MainFunc` from `TestMain` gives the test host the main thread on a target. On headless macOS it instead runs the main thread's run loop without opening a window, so tests can wait for `apple.OnMain` callbacks. Plain Go tests do not start this loop automatically.
+Calling `nsgotest.Main` or `nsgotest.MainFunc` from `TestMain` gives the test host the main thread on a target. On headless macOS it instead runs the main thread's run loop without opening a window, so tests can wait for `apple.OnMain` callbacks. Plain Go tests do not start this loop automatically. An agent driving the running app can [record](debugging.md#record-a-test) such a test.
 
 When a package needs process-wide setup and teardown, put them around `m.Run` in `MainFunc`; deferred cleanup runs before the test process exits:
 

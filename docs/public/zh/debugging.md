@@ -233,6 +233,21 @@ claude mcp add nsgo -- nsgo mcp
 
 智能体操作的是应用的真实数据，与 `dev` 运行时相同。只有 `dev -automation` 的构建带有它，也只有本机上持有 `.nsgo/automation.yaml` 中令牌的工具能连接它，而这个文件只有你能读取。
 
+### 录制测试
+
+智能体执行的每一步都会返回与之等价的[测试](testing.md#一个测试)代码行，例如 `app.Press("id:add")`；其中的 `view:` 引用会换成只命名该视图的最稳定选择器：依次是测试 ID、角色和名称、标签、完整文本，都不唯一时用它在某个选择器匹配结果中的位置，并在返回中注明。要把智能体探索过的流程保存为回归测试，让它在应用的首屏调用 `record`，执行这些步骤，然后调用 `export`，这里带上 `file`：
+
+```go
+func TestRecorded(t *testing.T) {
+	app := nsgotest.StartApp(t, App, nsgotest.Size(1280, 800), nsgotest.PendingAlerts())
+	app.Press("id:add")
+	app.Type("id:name", "Ada")
+	app.WaitFor(`text:"Hello, Ada"`, 5*time.Second)
+}
+```
+
+给出以 `_test.go` 结尾的文件名时，`export` 会把文件写在主包旁边，`go tool nsgo test` 可以无窗口或用 `-target` 重放它，不需要智能体。`find` 只断言找到的内容存在，`wait` 按原来的方式等待。测试会以空存储重新启动应用，所以要从首屏开始录制，应用已经离开首屏时先 `reload`；录制期间应用重启过时 `export` 会说明，并列出各步骤无法保留的内容。
+
 ### 应用自定义的 MCP 工具
 
 Go 应用或库可以在引擎 goroutine 中调用 `automation.Register`，传入作用域以及包含名称、描述和 JSON 对象输入模式的 `automation.Tool`。名称在应用的响应式图内必须唯一，也不能与内置工具重名。作用域清理时，`nsgo mcp` 会移除该工具。`Handler` 与 `Start` 必须且只能设置一个。它们都在引擎 goroutine 中运行，可以读写信号，并接收 JSON 对象、自行检查所需的参数。`Handler` 直接返回可编码为 JSON 的值或错误，不能阻塞等待 `Scope.Post`、`audio.LoadSound` 或其他需要回到引擎 goroutine 的工作。
