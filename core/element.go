@@ -550,8 +550,10 @@ func (i Input) mountIn(t *Tree, cx *Scope, parent *node) { t.mountInput(cx, pare
 
 // Scroll scrolls its children, laid out as a column (or a row when Horizontal) as long as they need. Along its scroll axis, it and auto-sized wrappers around it shrink to fit their container unless their style sets FlexShrink: NoShrink; NoShrink is a shorthand for that on Scroll.
 type Scroll struct {
-	// Class is Tailwind CSS classes, as View's.
-	Class string
+	// Class is Tailwind CSS classes, as View's, and ClassFunc classes after
+	// them that follow what they read.
+	Class     string
+	ClassFunc func() string
 	// PartStates styles the scroll view in the states it returns, as
 	// View's.
 	PartStates func() PartStates

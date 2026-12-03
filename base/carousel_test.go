@@ -257,3 +257,103 @@ func TestCarouselPlayingIsTheApps(t *testing.T) {
 		t.Errorf("playing autoplay is on %d, want 1", i)
 	}
 }
+
+// TestCarouselStatePages groups slides into pages as they rest: by
+// SlidesPerPage, and at the end of one that does not loop.
+func TestCarouselStatePages(t *testing.T) {
+	var paged, single *base.CarouselState
+	startDesktop(t, func(cx *core.Scope) core.Node {
+		paged, single = base.NewCarouselState(cx), base.NewCarouselState(cx)
+		return core.View{Style: core.Style{Width: core.Pt(200)}, Children: []core.Node{
+			base.Carousel{State: paged, SlidesPerPage: 2, Children: []core.Node{
+				base.CarouselContent{Children: carouselSlides(5)},
+			}},
+			base.Carousel{State: single, Children: []core.Node{
+				base.CarouselContent{Children: carouselSlides(4)},
+			}},
+		}}
+	})
+	if got := paged.Pages(); fmt.Sprint(got) != "[0 2 4]" {
+		t.Errorf("two slides a page: pages %v, want [0 2 4]", got)
+	}
+	if p := paged.PageOf(3); p != 1 {
+		t.Errorf("slide 3 is on page %d, want 1", p)
+	}
+	// Four slides of 100 in 200: the last two rest at the end together.
+	if got := single.Pages(); fmt.Sprint(got) != "[0 1 2]" {
+		t.Errorf("one slide a page: pages %v, want [0 1 2]", got)
+	}
+	if p, none := single.PageOf(3), single.PageOf(4); p != 2 || none != -1 {
+		t.Errorf("slide 3 is on page %d and slide 4 on %d, want 2 and -1", p, none)
+	}
+}
+
+// TestCarouselContentTakesClassFuncAndPartStates styles the scroll view
+// with classes and states that follow signals.
+func TestCarouselContentTakesClassFuncAndPartStates(t *testing.T) {
+	var on *core.Signal[bool]
+	app := startDesktop(t, func(cx *core.Scope) core.Node {
+		on = core.NewSignal(cx, false)
+		return base.Carousel{Children: []core.Node{
+			base.CarouselContent{TestID: "track", Class: "data-on:opacity-50",
+				ClassFunc: func() string {
+					if on.Get() {
+						return "border-2"
+					}
+					return ""
+				},
+				PartStates: func() core.PartStates {
+					if on.Get() {
+						return core.PartStates{Data: []string{"on"}}
+					}
+					return core.PartStates{}
+				},
+				Children: carouselSlides(2)},
+		}}
+	})
+	if s := app.Find("track").Style; s.Opacity == 0.5 || s.BorderWidth != 0 {
+		t.Fatalf("before the signal: opacity %v, border %v", s.Opacity, s.BorderWidth)
+	}
+	on.Set(true)
+	app.Advance(0)
+	if s := app.Find("track").Style; s.Opacity != 0.5 || s.BorderWidth != 2 {
+		t.Errorf("after the signal: opacity %v, padding %v, want 0.5 and 8", s.Opacity, s.BorderWidth)
+	}
+}
+
+// TestCarouselDisabled takes no drag, key, press or autoplay while it is
+// disabled, and moves again once it is not.
+func TestCarouselDisabled(t *testing.T) {
+	var state *base.CarouselState
+	var disabled *core.Signal[bool]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		state = base.NewCarouselState(cx)
+		disabled = core.NewSignal(cx, true)
+		return core.View{Style: core.Style{Width: core.Pt(100)}, Children: []core.Node{
+			base.Carousel{TestID: "carousel", State: state, Disabled: disabled.Get, Autoplay: func() time.Duration { return time.Second }, Children: []core.Node{
+				base.CarouselContent{TestID: "track", Children: carouselSlides(3)},
+				base.CarouselNext{Label: "On", Style: core.Style{Height: core.Pt(20)}},
+				base.CarouselPaginationItem{Index: 2, Label: "Third", Style: core.Style{Height: core.Pt(20)}},
+			}},
+		}}
+	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS}))
+	if !app.Find("role:button On").Props.Disabled || !app.Find("role:button Third").Props.Disabled || !state.Disabled() {
+		t.Fatal("a disabled carousel's controls are enabled")
+	}
+	if !app.Find("track").Scroll.Behavior.NoScroll {
+		t.Error("a disabled carousel's content scrolls")
+	}
+	state.Next()
+	state.GoTo(2)
+	app.Advance(3 * time.Second)
+	if i := state.Index(); i != 0 {
+		t.Errorf("a disabled carousel moved to %d", i)
+	}
+	disabled.Set(false)
+	app.Advance(0)
+	app.Press("role:button On")
+	app.Advance(500 * time.Millisecond)
+	if i := state.Index(); i != 1 || app.Find("track").Scroll.Behavior.NoScroll {
+		t.Errorf("enabled again, On reached %d", i)
+	}
+}

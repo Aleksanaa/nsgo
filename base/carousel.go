@@ -156,7 +156,11 @@ type carouselCtl struct {
 	// playing says autoplay may run, the app's Playing or its own.
 	playing    func() bool
 	setPlaying func(bool)
+	// disabled is the Carousel's Disabled.
+	disabled func() bool
 }
+
+func (c *carouselCtl) off() bool { return is(c.disabled) }
 
 // isZeroStyle reports whether s sets nothing.
 func isZeroStyle(s core.Style) bool { return reflect.ValueOf(s).IsZero() }
@@ -417,7 +421,7 @@ func (c *carouselCtl) allows(index int, r CarouselReason) bool {
 // goTo asks for a slide from a control, a key, autoplay or a pagination
 // item, reporting whether it moved.
 func (c *carouselCtl) goTo(index int, r CarouselReason) bool {
-	if index < 0 || index == c.shown.GetUntracked() || !c.allows(index, r) {
+	if index < 0 || index == c.shown.GetUntracked() || core.Untracked(c.cx, c.off) || !c.allows(index, r) {
 		return false
 	}
 	if c.index == nil {
@@ -717,6 +721,61 @@ func (s *CarouselState) Snapped(index int) bool {
 	return math.Abs(snaps[index]-snaps[shown]) <= carouselEpsilon
 }
 
+// Pages are each page's first slide, in order: the slides that rest at
+// one snap point make a page, as SlidesPerPage, FitPages and the ends of
+// a carousel that does not loop group them. Until the slides are laid
+// out, every SlidesPerPage slides make one.
+func (s *CarouselState) Pages() []int {
+	c := s.get()
+	if c == nil {
+		return nil
+	}
+	return c.pageFirsts()
+}
+
+// PageOf is the page slide index is on, an index into Pages; -1 for none.
+func (s *CarouselState) PageOf(index int) int {
+	c := s.get()
+	if c == nil {
+		return -1
+	}
+	firsts := c.pageFirsts()
+	if index < 0 || index >= c.count.Get() {
+		return -1
+	}
+	page, _ := slices.BinarySearch(firsts, index+1)
+	return page - 1
+}
+
+// pageFirsts is each page's first slide, in order.
+func (c *carouselCtl) pageFirsts() []int {
+	count := c.count.Get()
+	snaps := c.track.Get().snaps
+	var out []int
+	if len(snaps) == count {
+		for i := range snaps {
+			if carouselFirstAt(snaps, i) == i {
+				out = append(out, i)
+			}
+		}
+		return out
+	}
+	per := max(c.perPage, 1)
+	if c.fit {
+		per = 1
+	}
+	for i := 0; i < count; i += per {
+		out = append(out, i)
+	}
+	return out
+}
+
+// Disabled says the carousel is disabled.
+func (s *CarouselState) Disabled() bool {
+	c := s.get()
+	return c != nil && c.off()
+}
+
 // Dragging says the user is dragging its content.
 func (s *CarouselState) Dragging() bool {
 	c := s.get()
@@ -775,7 +834,8 @@ func (s *CarouselState) SetPlaying(playing bool) {
 	}
 }
 
-// GoTo moves to slide index, as a pagination item does.
+// GoTo moves to slide index, as a pagination item does. It and the other
+// moves do nothing while the carousel is disabled.
 func (s *CarouselState) GoTo(index int) {
 	if c := s.untracked(); c != nil {
 		c.goTo(index, CarouselReasonControl)
@@ -862,6 +922,11 @@ type Carousel struct {
 	OnPlayingChange func(playing bool)
 	// State follows it, for controls of a library's own.
 	State *CarouselState
+	// Disabled keeps the user from moving it while it returns true: its
+	// content takes no drags, it no keys, its controls, pagination items
+	// and State no presses, and Autoplay waits. A new Index from the app
+	// still shows.
+	Disabled func() bool
 	// OnChanging hears a move to another slide before it is made, with what
 	// makes it, and cancels it by returning false: a drag's content then
 	// goes back to the slide shown.
@@ -886,7 +951,7 @@ type Carousel struct {
 // Render implements core.Node.
 func (a Carousel) Render(cx *core.Scope) core.Node {
 	c := &carouselCtl{cx: cx, axis: a.Axis, looping: a.Looping, index: a.Index, onEvent: a, root: refOr(a.Ref), scroller: new(core.Ref), placed: -1,
-		perPage: a.SlidesPerPage, fit: a.FitPages, align: a.Align, free: a.DragFree, skip: a.SkipSnaps}
+		perPage: a.SlidesPerPage, fit: a.FitPages, align: a.Align, free: a.DragFree, skip: a.SkipSnaps, disabled: a.Disabled}
 	c.changed = core.NewSignal(cx, 0)
 	c.settled = core.NewSignal(cx, 0)
 	c.own = core.NewSignal(cx, a.DefaultIndex)
@@ -951,9 +1016,9 @@ func (a Carousel) Render(cx *core.Scope) core.Node {
 			c.goTo(0, CarouselReasonKey)
 		}
 	}}, controlKey{"end", false, func() { c.goTo(c.last(), CarouselReasonKey) }})
-	bound := bindWhile(func() bool { return c.focused.Get() > 0 }, core.KeyNotEditing, true, keys...)
+	bound := bindWhile(func() bool { return c.focused.Get() > 0 && !c.off() }, core.KeyNotEditing, true, keys...)
 	return a.apply(c.root, core.View{Ref: c.root, Class: a.Class, Style: a.Style, StyleFunc: a.StyleFunc, Role: core.RoleRegion, Label: a.Label, TestID: a.TestID, OnLayout: a.OnLayout, Tooltip: a.Tooltip,
-		Focusable: func() bool { return true }, OnFocus: c.focusIn, OnBlur: c.focusOut, OnFocusIn: a.OnFocus, OnFocusOut: a.OnBlur,
+		Disabled: a.Disabled, Focusable: func() bool { return !c.off() }, OnFocus: c.focusIn, OnBlur: c.focusOut, OnFocusIn: a.OnFocus, OnFocusOut: a.OnBlur,
 		OnMouseEnter: func(core.MouseEvent) { hovered.Set(true) }, OnMouseLeave: func(core.MouseEvent) { hovered.Set(false) },
 		Children: append(slices.Clone(a.Children), bound)})
 }
@@ -965,7 +1030,7 @@ func (c *carouselCtl) autoplay(interval func() time.Duration, hovered *core.Sign
 	c.cx.Effect(func() {
 		d := interval()
 		shown := c.shown.Get()
-		held := !c.playing() || hovered.Get() || c.focused.Get() > 0 || c.dragging.Get() || c.count.Get() < 2
+		held := !c.playing() || c.off() || hovered.Get() || c.focused.Get() > 0 || c.dragging.Get() || c.count.Get() < 2
 		c.cx.Untrack(func() {
 			if stop != nil {
 				stop()
@@ -992,12 +1057,16 @@ func (c *carouselCtl) autoplay(interval func() time.Duration, hovered *core.Sign
 // that shows a peek of the slides beside the one in view.
 type CarouselContent struct {
 	// Ref is its root view's, as a core.View's.
-	Ref       *core.Ref
-	Class     string
-	Style     core.Style
-	StyleFunc func() core.Style
-	Children  []core.Node
-	TestID    string
+	Ref *core.Ref
+	// ClassFunc and PartStates are its scroll view's, as Hooks' are a
+	// view's.
+	ClassFunc  func() string
+	PartStates func() core.PartStates
+	Class      string
+	Style      core.Style
+	StyleFunc  func() core.Style
+	Children   []core.Node
+	TestID     string
 	// OnLayout is its scroll view's.
 	OnLayout func(core.Bounds)
 	// OffsetValues follow its offset on the platform's main thread, for
@@ -1009,7 +1078,7 @@ type CarouselContent struct {
 // Render implements core.Node.
 func (a CarouselContent) Render(cx *core.Scope) core.Node {
 	c := carouselKey.Use(cx)
-	scroll := core.Scroll{Ref: a.Ref, Class: a.Class, Style: a.Style, StyleFunc: a.StyleFunc, TestID: a.TestID, OnLayout: a.OnLayout, OffsetValues: a.OffsetValues,
+	scroll := core.Scroll{Ref: a.Ref, Class: a.Class, ClassFunc: a.ClassFunc, PartStates: a.PartStates, Style: a.Style, StyleFunc: a.StyleFunc, TestID: a.TestID, OnLayout: a.OnLayout, OffsetValues: a.OffsetValues,
 		HideIndicator: true, Horizontal: c == nil || c.axis == Horizontal}
 	if c != nil {
 		scroll.Style = core.Style{Direction: scrollDirection(c.axis)}.Merge(a.Style)
@@ -1067,10 +1136,11 @@ func (a CarouselContent) Render(cx *core.Scope) core.Node {
 				}
 			}
 		}
+		noScroll := c.off()
 		if c.free {
-			return core.ScrollBehavior{}
+			return core.ScrollBehavior{NoScroll: noScroll}
 		}
-		return core.ScrollBehavior{SnapToOffsets: offsets, DisableIntervalMomentum: !c.skip}
+		return core.ScrollBehavior{SnapToOffsets: offsets, DisableIntervalMomentum: !c.skip, NoScroll: noScroll}
 	}
 	axisOf := func(e core.ScrollEvent) float64 {
 		if c.axis == Vertical {
@@ -1197,7 +1267,7 @@ func (a CarouselPrevious) control(cx *core.Scope, forward bool) core.Node {
 	find := carouselOf(cx, a.State)
 	none := core.NewMemo(cx, func() bool {
 		c := find()
-		return c == nil || c.step(c.shown.Get(), forward) < 0
+		return c == nil || c.off() || c.step(c.shown.Get(), forward) < 0
 	})
 	v := core.View{Class: a.Class, Style: a.Style, StyleFunc: a.StyleFunc, Role: core.RoleButton, Label: a.Label, TestID: a.TestID, OnLayout: a.OnLayout, Tooltip: a.Tooltip,
 		Disabled: none.Get, Children: a.Children}
@@ -1351,7 +1421,7 @@ func (a CarouselPaginationItem) Render(cx *core.Scope) core.Node {
 	})
 	disabled := core.NewMemo(cx, func() bool {
 		c := find()
-		return c == nil || a.Index >= c.count.Get()
+		return c == nil || c.off() || a.Index >= c.count.Get()
 	})
 	v := core.View{Ref: ref, Class: a.Class, Style: a.Style, StyleFunc: a.StyleFunc, Role: core.RoleButton, Label: a.Label, TestID: a.TestID, OnLayout: a.OnLayout, Tooltip: a.Tooltip,
 		Disabled: disabled.Get, Selected: selected.Get, HitSlop: a.HitSlop, Children: a.Children}

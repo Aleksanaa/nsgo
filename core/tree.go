@@ -2539,7 +2539,7 @@ func (t *Tree) mountInput(cx *Scope, parent *node, v Input) {
 
 func (t *Tree) mountScroll(cx *Scope, parent *node, v Scroll) {
 	n := t.newNode(driver.KindScroll, parent, cx)
-	t.setClasses(n, v.Class)
+	t.bindClasses(cx, n, v.Class, v.ClassFunc)
 	style := v.Style
 	if v.NoShrink {
 		style = Style{FlexShrink: NoShrink}.Merge(style)

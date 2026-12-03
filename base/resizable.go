@@ -45,13 +45,13 @@ const (
 	handleGroup             = "resize-handle"
 )
 
-// ResizablePanelGroup lays out its panels along Axis, each visible
-// one at the size it wants: the size the user last dragged it to, else
-// its Size or SizePercent. Panels without a size share what is left; when
-// every panel has one, they share what is left over in proportion. A
-// group too small for them shrinks them, fixed ones aside, and they come
-// back as room returns; one too short for their minimums shares its
-// length in proportion to them.
+// ResizablePanelGroup lays out its panels along Axis, inside its padding,
+// each visible one at the size it wants: the size the user last dragged it
+// to, else its Size or SizePercent. Panels without a size share what is
+// left; when every panel has one, they share what is left over in
+// proportion. A group too small for them shrinks them, fixed ones aside,
+// and they come back as room returns; one too short for their minimums
+// shares its length in proportion to them.
 //
 // Its panels are Panels, with a handle on each boundary between two
 // visible ones; without Panels they are the ResizablePanels among its
@@ -126,7 +126,14 @@ type ResizablePanelGroup struct {
 	RenderHandle func(cx *core.Scope, h ResizeHandleContext) core.Node
 	// HandleLabel names the handles for assistive technology.
 	HandleLabel string
-	TestID      string
+	// HandleValuePercent reports each handle's value to assistive
+	// technology as the share of the room the panel before it takes, in
+	// percent, rather than its size in points.
+	HandleValuePercent bool
+	// HandleValueText, when set, is what assistive technology reads for a
+	// handle's value.
+	HandleValueText func(v ResizeHandleValue) string
+	TestID          string
 	// OnLayout and Tooltip are its view's, as a core.View's.
 	OnLayout func(core.Bounds)
 	Tooltip  core.Node
@@ -194,6 +201,18 @@ type ResizeHandleContext struct {
 	State ResizeHandleState
 }
 
+// ResizeHandleValue is what HandleValueText is told about a handle: the
+// panel before it.
+type ResizeHandleValue struct {
+	// Index is the boundary after the Index'th visible panel.
+	Index int
+	// Size is the panel's along the axis, and Percent its share of the room
+	// the handles leave, 0 before the group is laid out.
+	Size      core.Points
+	Percent   float32
+	Collapsed bool
+}
+
 // ResizablePanel is one panel of a ResizablePanelGroup: one of its
 // Panels, or a part among its Children.
 type ResizablePanel struct {
@@ -217,13 +236,17 @@ type ResizablePanel struct {
 	// Fixed keeps its size while the group is too small for the panels.
 	Fixed bool
 	// Collapsible collapses it to CollapsedSize as a drag takes it past
-	// half its minimum, and expands it as a drag gives it as much back.
-	// Collapsed is whether it is, the app's, a change of it reported with
-	// OnCollapse; without it the panel keeps its own.
-	Collapsible   bool
-	CollapsedSize core.Points
-	Collapsed     func() bool
-	OnCollapse    func(collapsed bool)
+	// half its minimum, and expands it as a drag gives it as much back;
+	// CollapsedPercent, when positive, is that size as a share of the room
+	// in percent, over CollapsedSize. Collapsed is whether it is, the
+	// app's, a change of it reported with OnCollapse; without it the panel
+	// keeps its own. Either way Enter brings it back to the size it had as
+	// it collapsed.
+	Collapsible      bool
+	CollapsedSize    core.Points
+	CollapsedPercent float32
+	Collapsed        func() bool
+	OnCollapse       func(collapsed bool)
 	// Visible hides the panel while it returns false; it comes back at
 	// the size it wanted.
 	Visible func() bool
@@ -270,11 +293,14 @@ type resizableCtl struct {
 	parts   []*resizablePart
 	order   int
 	changed *core.Signal[int]
-	// length is the group's along the axis, room what its handles that
-	// take room take of it.
-	length, room *core.Signal[core.Points]
-	scale        *core.Memo[float32]
-	shown        *core.Memo[[]*resizablePart]
+	// frame is the group's length along the axis, length that inside its
+	// padding and border, and room what its handles that take room take of
+	// it.
+	frame, room *core.Signal[core.Points]
+	length      *core.Memo[core.Points]
+	ref         *core.Ref
+	scale       *core.Memo[float32]
+	shown       *core.Memo[[]*resizablePart]
 	// drag is the resize a drag started from, moved where it took it;
 	// before is what the panels wanted as it started, which Escape puts
 	// back, and dragging says one is under way.
@@ -294,8 +320,8 @@ type resizablePart struct {
 	user     *core.Signal[userSize]
 	own      *core.Signal[bool]
 	measured core.Points
-	// restore is the size the panel had as it last collapsed, which Enter
-	// brings it back to.
+	// restore is the size the panel had as it last collapsed, by a drag,
+	// a key or the app, which Enter brings it back to.
 	restore core.Points
 	// room is what a handle takes of the group's length.
 	room core.Points
@@ -359,6 +385,18 @@ func (c *resizableCtl) add(cx *core.Scope, p *ResizablePanel) *resizablePart {
 				pt.own.Set(l.Collapsed[index] && p.Collapsible)
 			}
 		}
+		if p.Collapsible {
+			// The size it was laid out at as it collapses, before it is laid
+			// out collapsed.
+			was := false
+			cx.Effect(func() {
+				now := c.collapsed(pt)
+				if now && !was {
+					pt.restore = pt.measured
+				}
+				was = now
+			})
+		}
 		if p.Size != nil || p.SizePercent != nil {
 			// A new size from the app replaces the user's.
 			first := true
@@ -394,6 +432,14 @@ func (c *resizableCtl) avail() core.Points { return max(c.length.Get()-c.room.Ge
 
 func (c *resizableCtl) pct(v float32) core.Points { return core.Points(v) * c.avail() / 100 }
 
+// collapsedSize is the panel's size while it is collapsed.
+func (c *resizableCtl) collapsedSize(p *ResizablePanel) core.Points {
+	if p.CollapsedPercent > 0 {
+		return c.pct(p.CollapsedPercent)
+	}
+	return p.CollapsedSize
+}
+
 func (c *resizableCtl) collapsed(pt *resizablePart) bool {
 	switch {
 	case !pt.p.Collapsible:
@@ -420,7 +466,8 @@ func (c *resizableCtl) expanded(pt *resizablePart) (lo, hi core.Points) {
 // ranged is the panel's range: its size alone while it is collapsed.
 func (c *resizableCtl) ranged(pt *resizablePart) (lo, hi core.Points) {
 	if c.collapsed(pt) {
-		return pt.p.CollapsedSize, pt.p.CollapsedSize
+		cs := c.collapsedSize(pt.p)
+		return cs, cs
 	}
 	return c.expanded(pt)
 }
@@ -429,7 +476,7 @@ func (c *resizableCtl) ranged(pt *resizablePart) (lo, hi core.Points) {
 // positive, if any.
 func (c *resizableCtl) wanted(pt *resizablePart) (size core.Points, pct float32, ok bool) {
 	if c.collapsed(pt) {
-		return pt.p.CollapsedSize, 0, true
+		return c.collapsedSize(pt.p), 0, true
 	}
 	if u := pt.user.Get(); u.set {
 		if u.pct {
@@ -528,9 +575,14 @@ func (c *resizableCtl) resize(from *groupResize, h int, d core.Points, step bool
 		return to
 	}
 	target := from.st.sizes[h] + d
+	var collapsedAt [2]core.Points
+	c.cx.Untrack(func() {
+		collapsedAt[0] = c.collapsedSize(from.panels[h].p)
+		collapsedAt[1] = c.collapsedSize(from.panels[h+1].p)
+	})
 	half := func(k int) (lo, hi, at core.Points) {
 		c.cx.Untrack(func() { lo, hi = c.expanded(from.panels[k]) })
-		cs := from.panels[k].p.CollapsedSize
+		cs := collapsedAt[k-h]
 		return lo, hi, cs + (lo-cs)/2
 	}
 	if before := from.panels[h].p; before.Collapsible {
@@ -547,8 +599,8 @@ func (c *resizableCtl) resize(from *groupResize, h int, d core.Points, step bool
 		case to.collapsed[h]:
 			target = from.st.sizes[h]
 		case target < lo && target <= at:
-			to.collapsed[h], to.st.ranges[h] = true, [2]core.Points{before.CollapsedSize, before.CollapsedSize}
-			target = before.CollapsedSize
+			to.collapsed[h], to.st.ranges[h] = true, [2]core.Points{collapsedAt[0], collapsedAt[0]}
+			target = collapsedAt[0]
 		case target < lo:
 			target = lo
 		}
@@ -567,8 +619,8 @@ func (c *resizableCtl) resize(from *groupResize, h int, d core.Points, step bool
 		case to.collapsed[h+1] && target < from.st.sizes[h]:
 			target = from.st.sizes[h]
 		case !to.collapsed[h+1] && target > from.st.sizes[h] && rest < lo && rest <= at:
-			to.collapsed[h+1], to.st.ranges[h+1] = true, [2]core.Points{after.CollapsedSize, after.CollapsedSize}
-			target = from.st.sizes[h] + from.st.sizes[h+1] - after.CollapsedSize
+			to.collapsed[h+1], to.st.ranges[h+1] = true, [2]core.Points{collapsedAt[1], collapsedAt[1]}
+			target = from.st.sizes[h] + from.st.sizes[h+1] - collapsedAt[1]
 		}
 	}
 	to.st.resizeAtHandle(h, target)
@@ -637,7 +689,7 @@ func (c *resizableCtl) toggle(h int) bool {
 	if !pt.p.Collapsible {
 		return false
 	}
-	target := pt.p.CollapsedSize
+	target := core.Untracked(c.cx, func() core.Points { return c.collapsedSize(pt.p) })
 	if from.collapsed[k] {
 		var lo core.Points
 		c.cx.Untrack(func() { lo, _ = c.expanded(pt) })
@@ -656,7 +708,7 @@ func (c *resizableCtl) toggle(h int) bool {
 
 // key moves handle h for e, reporting whether it took the key.
 func (c *resizableCtl) key(h int, e core.KeyEvent) bool {
-	if c.disabled() || h < 0 {
+	if h < 0 {
 		return false
 	}
 	m := e.Modifiers
@@ -767,9 +819,6 @@ func (c *resizableCtl) apply(from, to *groupResize) {
 		for k, pt := range to.panels {
 			if now := core.Untracked(c.cx, func() bool { return c.collapsed(pt) }); now != to.collapsed[k] {
 				collapsed, p := to.collapsed[k], pt.p
-				if collapsed {
-					pt.restore = from.st.sizes[k]
-				}
 				if p.Collapsed == nil {
 					pt.own.Set(collapsed)
 				}
@@ -846,7 +895,19 @@ func (c *resizableCtl) save() {
 // Render implements core.Node.
 func (g ResizablePanelGroup) Render(cx *core.Scope) core.Node {
 	c := &resizableCtl{cx: cx, g: g, horizontal: g.Axis != Vertical, changed: core.NewSignal(cx, 0),
-		length: core.NewSignal(cx, core.Points(0)), room: core.NewSignal(cx, core.Points(0)), dragging: core.NewSignal(cx, false)}
+		frame: core.NewSignal(cx, core.Points(0)), room: core.NewSignal(cx, core.Points(0)), dragging: core.NewSignal(cx, false), ref: refOr(g.Ref)}
+	// The panels share what is inside the group's padding and border, once
+	// it is laid out.
+	c.length = core.NewMemo(cx, func() core.Points {
+		frame := c.frame.Get()
+		if box, ok := c.ref.ContentBox(); ok && frame > 0 {
+			if c.horizontal {
+				return box.Size.Width
+			}
+			return box.Size.Height
+		}
+		return frame
+	})
 	if g.AutoSave != "" {
 		var data string
 		var ok bool
@@ -874,7 +935,7 @@ func (g ResizablePanelGroup) Render(cx *core.Scope) core.Node {
 		var sum core.Points
 		for _, pt := range c.shown.Get() {
 			if c.collapsed(pt) {
-				sum += pt.p.CollapsedSize
+				sum += c.collapsedSize(pt.p)
 				continue
 			}
 			lo, _ := pt.p.limits()
@@ -915,14 +976,14 @@ func (g ResizablePanelGroup) Render(cx *core.Scope) core.Node {
 		return out
 	}
 	// It fills its container, as NSH's does, unless the app sizes it.
-	return g.apply(g.Ref, core.View{Class: strings.TrimSpace("size-full " + g.Class), Style: g.Style, StyleFunc: style, TestID: g.TestID, Tooltip: g.Tooltip,
+	return g.apply(c.ref, core.View{Class: strings.TrimSpace("size-full " + g.Class), Style: g.Style, StyleFunc: style, TestID: g.TestID, Tooltip: g.Tooltip,
 		OnLayout: func(b core.Bounds) {
 			size := b.Size.Width
 			if !c.horizontal {
 				size = b.Size.Height
 			}
-			if size != c.length.GetUntracked() {
-				c.length.Set(size)
+			if size != c.frame.GetUntracked() {
+				c.frame.Set(size)
 			}
 			if g.OnLayout != nil {
 				g.OnLayout(b)
@@ -980,6 +1041,12 @@ type ResizableHandle struct {
 	// Label names it for assistive technology, the group's HandleLabel
 	// when empty.
 	Label string
+	// OnDoublePress hears a double click or tap, which apps take to bring
+	// the panels back to their default sizes.
+	OnDoublePress func()
+	// Disabled keeps it from moving while it returns true, as the group's
+	// Disabled keeps every handle.
+	Disabled func() bool
 	// Children are the app's, inside the line.
 	Children []core.Node
 	TestID   string
@@ -1023,8 +1090,9 @@ func (r ResizableHandle) Render(cx *core.Scope) core.Node {
 
 func (r ResizableHandle) band(cx *core.Scope, c *resizableCtl, me *resizablePart, at func() int) core.Node {
 	g := c.g
+	off := func() bool { return c.disabled() || is(r.Disabled) }
 	pan := func(e core.PanEvent) {
-		if c.disabled() {
+		if off() {
 			return
 		}
 		switch e.Phase {
@@ -1059,7 +1127,7 @@ func (r ResizableHandle) band(cx *core.Scope, c *resizableCtl, me *resizablePart
 	}
 	step := func(name string) {
 		h := core.Untracked(cx, at)
-		if c.disabled() || h < 0 {
+		if off() || h < 0 {
 			return
 		}
 		d, _ := c.steps()
@@ -1078,12 +1146,35 @@ func (r ResizableHandle) band(cx *core.Scope, c *resizableCtl, me *resizablePart
 			return core.AccessibilityValue{}
 		}
 		before := c.shown.Get()[h]
-		lo, hi := c.ranged(before)
+		collapsed := c.collapsed(before)
+		// A collapsed panel keeps the range it expands in.
+		lo, hi := c.expanded(before)
+		cs := c.collapsedSize(before.p)
+		if before.p.Collapsible {
+			lo = min(lo, cs)
+		}
 		size, _, ok := c.wanted(before)
 		if !ok {
 			size = before.measured
 		}
-		return core.AccessibilityValue{Min: float32(lo), Max: float32(min(hi, c.length.Get())), Now: float32(min(max(size, lo), hi))}
+		hi = min(hi, c.length.Get())
+		size = min(max(size, lo), hi)
+		if collapsed {
+			size = cs
+		}
+		v := core.AccessibilityValue{Min: float32(lo), Max: float32(hi), Now: float32(size)}
+		avail := c.avail()
+		var percent float32
+		if avail > 0 {
+			percent = float32(size * 100 / avail)
+		}
+		if g.HandleValuePercent && avail > 0 {
+			v = core.AccessibilityValue{Min: float32(lo * 100 / avail), Max: float32(min(hi*100/avail, 100)), Now: percent}
+		}
+		if g.HandleValueText != nil {
+			v.Text = g.HandleValueText(ResizeHandleValue{Index: h, Size: size, Percent: percent, Collapsed: collapsed})
+		}
+		return v
 	}
 	state := core.NewSignal(cx, HandleIdle)
 	var content core.Node
@@ -1115,11 +1206,11 @@ func (r ResizableHandle) band(cx *core.Scope, c *resizableCtl, me *resizablePart
 	line := parts.Of(parts.JoinClasses(g.HandleClass, r.Class), g.HandleStyle.Merge(r.Style), under(g.HandleStyleFunc, r.StyleFunc))
 	thumb := parts.Of(parts.JoinClasses(g.HandleThumbClass, r.ThumbClass), g.HandleThumbStyle.Merge(r.ThumbStyle), under(g.HandleThumbStyleFunc, r.ThumbStyleFunc))
 	v := handleBandNode(handleBandSpec{horizontal: c.horizontal, room: r.TakesRoom, thickness: thickness, line: line, thumb: thumb, label: label, testID: r.TestID,
-		disabled: g.Disabled, onPan: pan, onStep: step, value: value, touch: !core.Untracked(cx, cx.Env().Desktop),
+		disabled: off, onPan: pan, onStep: step, onDoublePress: r.OnDoublePress, value: value, touch: !core.Untracked(cx, cx.Env().Desktop),
 		state: state, content: content})
 	if g.Keyboard {
-		v.Focusable = func() bool { return !c.disabled() }
-		v.OnKeyDown = func(e core.KeyEvent) bool { return c.key(core.Untracked(cx, at), e) }
+		v.Focusable = func() bool { return !off() }
+		v.OnKeyDown = func(e core.KeyEvent) bool { return !off() && c.key(core.Untracked(cx, at), e) }
 	}
 	if r.TakesRoom {
 		v.OnLayout = func(b core.Bounds) {

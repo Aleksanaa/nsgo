@@ -357,3 +357,97 @@ func TestResizableHandlesTakeKeysAndTheAppCancelsChanges(t *testing.T) {
 		t.Errorf("reasons %v", reasons)
 	}
 }
+
+// TestResizablePanelsShareTheRoomInsideThePadding sizes shares and
+// reports them from the group's length less its padding.
+func TestResizablePanelsShareTheRoomInsideThePadding(t *testing.T) {
+	var percents [][]float32
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return base.ResizablePanelGroup{TestID: "group", Style: core.Style{Width: core.Pt(600), Height: core.Pt(100), Padding: core.Edges{Left: 20, Right: 20}},
+			OnResizePercent: func(p []float32) { percents = append(percents, p) },
+			Panels: []base.ResizablePanel{
+				{TestID: "a", SizePercent: func() float32 { return 25 }, MinPercent: 10},
+				{TestID: "b", SizePercent: func() float32 { return 75 }},
+			}}
+	}, nsgotest.Size(700, 400))
+	width := func(id string) core.Points { return app.Find("id:" + id).Frame.Size.Width }
+	if a, b := width("a"), width("b"); a != 140 || b != 420 {
+		t.Fatalf("panels %v %v, want 140 and 420 of the 560 inside the padding", a, b)
+	}
+	app.Pan("id:group-handle-0", core.Point{X: 140})
+	if a := width("a"); a != 280 || len(percents) != 1 || percents[0][0] != 50 || percents[0][1] != 50 {
+		t.Errorf("after a drag of 140 the first is %v, reporting %v, want 280 and [50 50]", a, percents)
+	}
+	app.Pan("id:group-handle-0", core.Point{X: -400})
+	if a := width("a"); a != 56 {
+		t.Errorf("at its minimum the first is %v, want 10%% of 560", a)
+	}
+}
+
+// TestResizableHandleValueInPercentAndText reports a handle's value as a
+// share with the app's text, keeping its range while the panel is
+// collapsed.
+func TestResizableHandleValueInPercentAndText(t *testing.T) {
+	var collapsed *core.Signal[bool]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		collapsed = core.NewSignal(cx, false)
+		return base.ResizablePanelGroup{TestID: "group", Keyboard: true, HandleValuePercent: true, Style: core.Style{Width: core.Pt(600), Height: core.Pt(100)},
+			HandleValueText: func(v base.ResizeHandleValue) string {
+				return fmt.Sprintf("%d: %.0f%% %v", v.Index, v.Percent, v.Collapsed)
+			},
+			Panels: []base.ResizablePanel{
+				{TestID: "side", Size: func() core.Points { return 300 }, MinSize: 120, Collapsible: true, CollapsedPercent: 10,
+					Collapsed: collapsed.Get, OnCollapse: collapsed.Set},
+				{TestID: "main"},
+			}}
+	}, nsgotest.Size(700, 400), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	value := func() core.AccessibilityValue { return app.Find("id:group-handle-0").Props.Value }
+	if v := value(); v.Now != 50 || v.Min != 10 || v.Max != 100 || v.Text != "0: 50% false" {
+		t.Errorf("value %+v, want 50 in 10 to 100 with the app's text", v)
+	}
+	// The app collapses it itself; Enter brings it back to its size.
+	collapsed.Set(true)
+	app.Advance(0)
+	if w := app.Find("id:side").Frame.Size.Width; w != 60 {
+		t.Errorf("collapsed to %v, want 10%% of 600", w)
+	}
+	if v := value(); v.Now != 10 || v.Min != 10 || v.Max != 100 || v.Text != "0: 10% true" {
+		t.Errorf("collapsed value %+v, want 10 in 10 to 100", v)
+	}
+	app.Focus("id:group-handle-0")
+	app.Key("enter")
+	if w := app.Find("id:side").Frame.Size.Width; w != 300 || collapsed.GetUntracked() {
+		t.Errorf("Enter brought it back to %v, want 300", w)
+	}
+}
+
+// TestResizableHandleDoublePressAndDisabled hears a handle's double
+// press, and keeps a disabled handle still while the others move.
+func TestResizableHandleDoublePressAndDisabled(t *testing.T) {
+	doubles := 0
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return base.ResizablePanelGroup{TestID: "group", Style: core.Style{Width: core.Pt(600), Height: core.Pt(100)}, Children: []core.Node{
+			base.ResizablePanel{TestID: "a", Size: func() core.Points { return 200 }},
+			base.ResizableHandle{TestID: "first", OnDoublePress: func() { doubles++ }},
+			base.ResizablePanel{TestID: "b", Size: func() core.Points { return 200 }},
+			base.ResizableHandle{TestID: "second", Disabled: func() bool { return true }},
+			base.ResizablePanel{TestID: "c"},
+		}}
+	}, nsgotest.Size(700, 400))
+	width := func(id string) core.Points { return app.Find("id:" + id).Frame.Size.Width }
+	app.DoublePress("id:first")
+	if doubles != 1 {
+		t.Errorf("heard %d double presses, want 1", doubles)
+	}
+	if !app.Find("id:second").Props.Disabled || app.Find("id:first").Props.Disabled {
+		t.Error("the handles' disabled states are off")
+	}
+	app.Pan("id:second", core.Point{X: 50})
+	if b := width("b"); b != 200 {
+		t.Errorf("a disabled handle resized its panel to %v", b)
+	}
+	app.Pan("id:first", core.Point{X: 50})
+	if a := width("a"); a != 250 {
+		t.Errorf("the enabled handle resized its panel to %v, want 250", a)
+	}
+}

@@ -326,7 +326,11 @@ func (t *Tree) setScroll(n *node, v Scroll) {
 		base = base.Merge(v.StyleFunc())
 	}
 	n.setBase(t, &base)
-	t.setClasses(n, v.Class)
+	class := v.Class
+	if v.ClassFunc != nil {
+		class = joinClasses(class, v.ClassFunc())
+	}
+	t.setClasses(n, class)
 	t.setPartStates(n, v.PartStates)
 	h := handlers{layout: v.OnLayout}
 	if on := v.OnScroll; on != nil {
