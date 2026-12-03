@@ -23,7 +23,9 @@ const mcpInstructions = `Drives the NSGo app of this directory as it runs under 
 
 Start with windows, then snapshot: it outlines what a window shows, an element a line, such as - button "Add" [view:12] id=add focused. Name what to act on with a selector: id:<test ID>, label:<label>, text:<text>, role:<role> <name>, or the [view:N] ref a snapshot printed; a >> b looks inside a, and >> nth=0 keeps the first match. Act with press, type, key, scroll, drag, hover, menu and alert, passing snapshot: true to see the window after the step, and wait for what work on other goroutines shows. A step answers not settled when the app kept changing for 5 seconds.
 
-Saving a Go file rebuilds and restarts the app: status says whether it builds and its last build error, and its run count grows with each start, which makes earlier view refs stale. logs reads the app's output, reload builds and starts it again, and screenshot captures a window as a PNG. The app runs with its real data. The app may register tools of its own, which appear as it starts.`
+Saving a Go file rebuilds and restarts the app: status says whether it builds and its last build error, and its run count grows with each start, which makes earlier view refs stale. logs reads the app's output, reload builds and starts it again, and screenshot captures a window as a PNG. The app runs with its real data. The app may register tools of its own, which appear as it starts.
+
+Each step, find and wait answers its nsgotest line, such as app.Press("id:add"), with a [view:N] ref replaced by a stable selector. To keep a flow as a regression test, call record on the app's first screen, take the steps, then export, which writes them as a Go test that go tool nsgo test replays headless.`
 
 // mcpBridge reaches nsgo dev -automation: it sends an automation request and returns its result.
 type mcpBridge interface {
@@ -33,7 +35,7 @@ type mcpBridge interface {
 // mcpTools are the tools nsgo mcp serves, with what each does.
 var mcpTools = []struct {
 	name, doc string
-	add       func(*mcp.Server, mcpBridge, string, string)
+	add       func(*mcp.Server, mcpBridge, *mcpRecorder, string, string)
 }{
 	{automation.Status, "Whether the app builds, its last build error, whether it runs, and its run count", addMCPTool[automation.StatusParams]},
 	{automation.Windows, "The app's windows: IDs, titles, sizes, and the default one requests act on", addMCPTool[automation.WindowsParams]},
@@ -53,19 +55,21 @@ var mcpTools = []struct {
 	{automation.Reload, "Build the app and start it again", addMCPTool[automation.ReloadParams]},
 }
 
-// newMCPServer returns the MCP server answering through b.
-func newMCPServer(b mcpBridge) (*mcp.Server, *mcpAppTools) {
+// newMCPServer returns the MCP server answering through b for the app in dir, which an exported test is written beside.
+func newMCPServer(b mcpBridge, dir string) (*mcp.Server, *mcpAppTools) {
 	s := mcp.NewServer(&mcp.Implementation{Name: "nsgo", Version: toolVersion()}, &mcp.ServerOptions{Instructions: mcpInstructions})
+	rec := &mcpRecorder{dir: dir, bridge: b}
 	for _, t := range mcpTools {
-		t.add(s, b, t.name, t.doc)
+		t.add(s, b, rec, t.name, t.doc)
 	}
+	addRecordTools(s, rec)
 	appTools := &mcpAppTools{server: s, bridge: b}
 	s.AddReceivingMiddleware(appTools.receive)
 	return s, appTools
 }
 
-// addMCPTool adds the tool of method, whose input is the method's params In.
-func addMCPTool[In any](s *mcp.Server, b mcpBridge, method, doc string) {
+// addMCPTool adds the tool of method, whose input is the method's params In; rec keeps the line of a step that succeeds.
+func addMCPTool[In any](s *mcp.Server, b mcpBridge, rec *mcpRecorder, method, doc string) {
 	mcp.AddTool(s, &mcp.Tool{Name: method, Description: doc}, func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
 		params, err := json.Marshal(in)
 		if err != nil {
@@ -75,11 +79,12 @@ func addMCPTool[In any](s *mcp.Server, b mcpBridge, method, doc string) {
 		if aerr != nil {
 			return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: aerr.Error()}}}, nil, nil
 		}
+		rec.take(ctx, method, result)
 		return mcpResult(method, result), nil, nil
 	})
 }
 
-// mcpResult is a method's result as a tool's: a screenshot as an image, an outline as its text, a step as what it left, and the rest as JSON.
+// mcpResult is a method's result as a tool's: a screenshot as an image, an outline as its text, a step as what it left and its nsgotest line, and the rest as JSON, a find's and an alert's line with it.
 func mcpResult(method string, result json.RawMessage) *mcp.CallToolResult {
 	text := func(s string) *mcp.CallToolResult {
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: s}}}
@@ -104,6 +109,12 @@ func mcpResult(method string, result json.RawMessage) *mcp.CallToolResult {
 			s := "done"
 			if !r.Settled {
 				s = "done; the app was still changing 5 seconds later"
+			}
+			if r.Line != "" {
+				s += "\n" + r.Line
+			}
+			if r.Note != "" {
+				s += "\nnote: " + r.Note
 			}
 			if r.Snapshot != "" {
 				s += "\n\n" + r.Snapshot
@@ -131,7 +142,7 @@ func serveMCP(ctx context.Context, p *project, args []string) error {
 			return err
 		}
 	}
-	s, appTools := newMCPServer(b)
+	s, appTools := newMCPServer(b, p.Dir)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go appTools.watch(ctx)

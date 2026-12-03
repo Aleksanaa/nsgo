@@ -1135,7 +1135,8 @@ func embedMatches(globs []string) string {
 
 // scan returns a fingerprint of the watched files' names, sizes and times:
 // the Go and YAML files of each directory (nsgo.yaml and catalogs), and
-// each file listed.
+// each file listed. Test files are left out, as no build of the app reads
+// them: writing one, as nsgo mcp's export does, restarts nothing.
 func scan(dirs []string) string {
 	var b strings.Builder
 	for _, dir := range dirs {
@@ -1146,7 +1147,7 @@ func scan(dirs []string) string {
 		entries, _ := os.ReadDir(dir)
 		for _, e := range entries {
 			name := e.Name()
-			if e.IsDir() || !(strings.HasSuffix(name, ".go") || strings.HasSuffix(name, ".yaml") || name == "go.mod" || name == "go.sum") {
+			if e.IsDir() || strings.HasSuffix(name, "_test.go") || !(strings.HasSuffix(name, ".go") || strings.HasSuffix(name, ".yaml") || name == "go.mod" || name == "go.sum") {
 				continue
 			}
 			if info, err := e.Info(); err == nil {

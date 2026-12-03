@@ -721,6 +721,11 @@ func TestWebMCPEndToEnd(t *testing.T) {
 			t.Fatalf("%s: %v", method, err)
 		}
 		if result.IsError || len(result.Content) == 0 {
+			if len(result.Content) > 0 {
+				if text, ok := result.Content[0].(*mcp.TextContent); ok {
+					t.Fatalf("%s %v: %s", method, args, text.Text)
+				}
+			}
 			t.Fatalf("%s: %+v", method, result)
 		}
 		return result.Content
@@ -774,6 +779,27 @@ func TestWebMCPEndToEnd(t *testing.T) {
 	if len(list.Windows) != 1 || !list.Windows[0].Default || list.Windows[0].Kind != "app" || list.Windows[0].Width != webAutomationWidth || list.Windows[0].Height != webAutomationHeight {
 		t.Fatalf("windows: %+v", list.Windows)
 	}
+
+	// Record press, type, wait and find from the first screen, a press given a view ref among them, and export the test, which runs headless once the session ends.
+	read(automation.Record, nil)
+	read(automation.Press, map[string]any{"selector": "id:add"})
+	snapshot := read(automation.Snapshot, nil)
+	_, after, _ := strings.Cut(snapshot, `- button "Add" [`)
+	ref, _, _ := strings.Cut(after, "]")
+	if !strings.HasPrefix(ref, "view:") {
+		t.Fatalf("no ref for Add in the snapshot:\n%s", snapshot)
+	}
+	if pressed := read(automation.Press, map[string]any{"selector": ref}); !strings.Contains(pressed, `app.Press("id:add")`) {
+		t.Fatalf("pressing %s answered %q", ref, pressed)
+	}
+	read(automation.Type, map[string]any{"selector": "id:name", "text": "Ada"})
+	read(automation.Wait, map[string]any{"selector": `text:"Hello, Ada"`})
+	read(automation.Find, map[string]any{"selector": `text:"Count: 2"`})
+	read(automation.Record, map[string]any{"stop": true})
+	if exported := read(automation.Export, map[string]any{"file": "recorded_test.go"}); !strings.Contains(exported, "nsgotest.StartApp(t, App, ") {
+		t.Fatalf("export:\n%s", exported)
+	}
+	read(automation.Type, map[string]any{"selector": "id:name", "clear": true})
 
 	// App-defined MCP tools appear in tools/list and update the web app's state.
 	tools, err := session.ListTools(ctx, nil)
@@ -894,4 +920,15 @@ func TestWebMCPEndToEnd(t *testing.T) {
 	if _, err := readSession(dir); !os.IsNotExist(err) {
 		t.Fatalf("the dev session did not end with MCP: %v", err)
 	}
+
+	// The exported test passes headless as it was written, from a directory Go takes as an import path, which the leading dot of dir's name is not.
+	recorded, err := os.ReadFile(filepath.Join(dir, "recorded_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	replay := copyAutomationApp(t, root)
+	if err := os.WriteFile(filepath.Join(replay, "recorded_test.go"), recorded, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runExportedTest(t, root, replay)
 }

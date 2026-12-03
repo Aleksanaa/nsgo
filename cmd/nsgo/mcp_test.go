@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -22,6 +23,8 @@ type fakeBridge struct {
 	calls    []string
 	png      []byte
 	appTools []automation.AppTool
+	// run is status's run count, 1 when 0.
+	run int
 }
 
 func (f *fakeBridge) call(_ context.Context, method string, params json.RawMessage) (json.RawMessage, *automation.Error) {
@@ -34,15 +37,33 @@ func (f *fakeBridge) call(_ context.Context, method string, params json.RawMessa
 		result = params
 	case automation.Screenshot:
 		result = automation.ScreenshotResult{PNG: f.png, Width: 2, Height: 1}
+	case automation.Windows:
+		result = automation.WindowsResult{Windows: []automation.Window{{ID: 1, Kind: "window", Width: 420, Height: 320}, {ID: 2, Kind: "window", Width: 200, Height: 100, Default: true}}}
 	case automation.Press:
 		var p automation.PressParams
 		json.Unmarshal(params, &p)
 		if p.Selector == "id:none" {
 			return nil, automation.Errorf(automation.NoMatch, "no view shown matches %q", p.Selector)
 		}
-		result = automation.StepResult{Settled: true, Snapshot: "- button \"Add\" [view:3]"}
+		r := automation.StepResult{Settled: true, Snapshot: "- button \"Add\" [view:3]", Line: fmt.Sprintf("app.Press(%q)", p.Selector)}
+		if strings.HasPrefix(p.Selector, "view:") {
+			r.Note = p.Selector + " has no test ID, role, label or text"
+		}
+		result = r
+	case automation.Type:
+		var p automation.TypeParams
+		json.Unmarshal(params, &p)
+		result = automation.StepResult{Settled: true, Line: fmt.Sprintf("app.Type(%q, %q)", p.Selector, p.Text)}
+	case automation.Wait:
+		var p automation.WaitParams
+		json.Unmarshal(params, &p)
+		result = automation.StepResult{Settled: true, Line: fmt.Sprintf("app.WaitFor(%q, 5*time.Second)", p.Selector)}
+	case automation.Find:
+		var p automation.FindParams
+		json.Unmarshal(params, &p)
+		result = automation.FindResult{Elements: []automation.Element{{Ref: "view:3", Role: "button"}}, Line: fmt.Sprintf("app.Find(%q)", p.Selector)}
 	default:
-		result = automation.StatusResult{Target: "native", App: true, Run: 1}
+		result = automation.StatusResult{Target: "native", App: true, Run: max(f.run, 1)}
 	}
 	data, _ := json.Marshal(result)
 	return data, nil
@@ -51,9 +72,15 @@ func (f *fakeBridge) call(_ context.Context, method string, params json.RawMessa
 // connectMCP connects a client to an nsgo mcp server answering through b.
 func connectMCP(t *testing.T, b mcpBridge) *mcp.ClientSession {
 	t.Helper()
+	return connectMCPIn(t, b, t.TempDir())
+}
+
+// connectMCPIn connects a client to an nsgo mcp server answering through b for the app in dir.
+func connectMCPIn(t *testing.T, b mcpBridge, dir string) *mcp.ClientSession {
+	t.Helper()
 	ctx := context.Background()
 	st, ct := mcp.NewInMemoryTransports()
-	server, _ := newMCPServer(b)
+	server, _ := newMCPServer(b, dir)
 	ss, err := server.Connect(ctx, st, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -126,7 +153,7 @@ func TestMCPTools(t *testing.T) {
 		}
 	}
 	slices.Sort(names)
-	want := []string{"alert", "drag", "find", "hover", "key", "logs", "menu", "press", "reload", "screenshot", "scroll", "snapshot", "status", "type", "wait", "windows"}
+	want := []string{"alert", "drag", "export", "find", "hover", "key", "logs", "menu", "press", "record", "reload", "screenshot", "scroll", "snapshot", "status", "type", "wait", "windows"}
 	if !slices.Equal(names, want) {
 		t.Errorf("tools %v, want %v", names, want)
 	}
@@ -158,8 +185,19 @@ func TestMCPResults(t *testing.T) {
 	if err != nil || press.IsError {
 		t.Fatalf("press: %+v %v", press, err)
 	}
-	if text := press.Content[0].(*mcp.TextContent).Text; !strings.HasPrefix(text, "done\n\n- button") {
+	if text := press.Content[0].(*mcp.TextContent).Text; !strings.HasPrefix(text, "done\napp.Press(\"id:add\")\n\n- button") {
 		t.Errorf("press answered %q", text)
+	}
+	byRef, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: automation.Press, Arguments: map[string]any{"selector": "view:3"}})
+	if err != nil || byRef.IsError {
+		t.Fatalf("press by ref: %+v %v", byRef, err)
+	}
+	if text := byRef.Content[0].(*mcp.TextContent).Text; !strings.HasPrefix(text, "done\napp.Press(\"view:3\")\nnote: view:3 has no test ID") {
+		t.Errorf("press by ref answered %q", text)
+	}
+	found, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: automation.Find, Arguments: map[string]any{"selector": "id:add"}})
+	if err != nil || !strings.Contains(found.Content[0].(*mcp.TextContent).Text, `"line": "app.Find(\"id:add\")"`) {
+		t.Errorf("find answered %+v %v", found, err)
 	}
 	if !slices.Contains(b.calls, `press {"selector":"id:add","snapshot":true}`) {
 		t.Errorf("the bridge was asked %q", b.calls)

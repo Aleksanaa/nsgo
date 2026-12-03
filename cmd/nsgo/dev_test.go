@@ -162,6 +162,9 @@ func main() {}
 		{"static/_draft.md", false},
 		{"static/.hidden/page.md", false},
 		{"raw/_kept", true},
+		// No build of the app reads a test file.
+		{"recorded_test.go", false},
+		{"more.go", true},
 	} {
 		before := fingerprint()
 		writeFiles(t, dir, map[string]string{tc.file: "new"})
