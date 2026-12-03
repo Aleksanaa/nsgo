@@ -466,3 +466,42 @@ func TestMiniGameWithoutWebAudio(t *testing.T) {
 		t.Errorf("output: %v", err)
 	}
 }
+
+// TestMiniGameDecodeOnAPromiseHost checks a host that follows Web Audio, calling decodeAudioData's callbacks and settling its Promise too: the sound is answered once, and neither call reaches a released Func.
+func TestMiniGameDecodeOnAPromiseHost(t *testing.T) {
+	console := js.Global().Get("console")
+	logged := js.Global().Get("Array").New()
+	original := console.Get("error")
+	record := js.FuncOf(func(_ js.Value, args []js.Value) any {
+		for _, a := range args {
+			logged.Call("push", a)
+		}
+		return nil
+	})
+	console.Set("error", record)
+	defer func() {
+		console.Set("error", original)
+		record.Release()
+	}()
+	output := js.Global().Get("Function").New(`
+const later = (f) => setTimeout(f, 0)
+return { decodeAudioData: (ab, ok, fail) => new Promise((resolve, reject) => later(() => {
+  if (new Uint8Array(ab)[0] === 0xee) { fail({ errMsg: 'bad data' }); reject({ message: 'bad data' }) }
+  else { const b = { duration: 0.1 }; ok(b); resolve(b) }
+})) }`).Invoke()
+	for _, data := range [][]byte{{1}, {0xee}} {
+		answers := make(chan error, 2)
+		decodeAudio(output, data, func(_ js.Value, err error) { answers <- err })
+		err := <-answers
+		if (err != nil) != (data[0] == 0xee) {
+			t.Fatalf("decoding %x: %v", data, err)
+		}
+		time.Sleep(50 * time.Millisecond)
+		if len(answers) > 0 {
+			t.Fatalf("decoding %x answered twice", data)
+		}
+	}
+	if n := logged.Length(); n > 0 {
+		t.Fatalf("console.error was called: %v", logged.Call("join", " | ").String())
+	}
+}

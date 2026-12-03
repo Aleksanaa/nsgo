@@ -198,29 +198,39 @@ func (a *gameAudio) load(id uint32, source driver.ImageSource, maxBytes, decoded
 	}()
 }
 
-// decodeAudio decodes data on output, answering done once. WeChat's and Douyin's decodeAudioData take callbacks; one that returns a Promise instead is answered from it.
+// decodeAudio decodes data on output, answering done once. WeChat's and Douyin's decodeAudioData take callbacks; one that returns a Promise is answered from whichever comes first. A host following Web Audio calls the callbacks and settles the Promise too, the callbacks first, so the callbacks' Funcs are released only once the Promise settles, and a later call reaches no released Func.
 func decodeAudio(output js.Value, data []byte, done func(js.Value, error)) {
 	var success, failure js.Func
-	answered := false
-	answer := func(buffer js.Value, err error) {
-		if answered {
-			return
-		}
-		answered = true
+	answered, promised := false, false
+	release := func() {
 		success.Release()
 		failure.Release()
-		done(buffer, err)
 	}
-	success = js.FuncOf(func(_ js.Value, args []js.Value) any {
+	answer := func(buffer js.Value, err error) {
+		if !answered {
+			answered = true
+			done(buffer, err)
+		}
+		if !promised {
+			release()
+		}
+	}
+	decoded := func(args []js.Value) {
 		if b := first(args); b.Truthy() {
 			answer(b, nil)
 		} else {
 			answer(js.Undefined(), errors.New("the host decoded no audio"))
 		}
+	}
+	refused := func(args []js.Value) {
+		answer(js.Undefined(), hostError(first(args), "the host could not decode the sound"))
+	}
+	success = js.FuncOf(func(_ js.Value, args []js.Value) any {
+		decoded(args)
 		return nil
 	})
 	failure = js.FuncOf(func(_ js.Value, args []js.Value) any {
-		answer(js.Undefined(), hostError(first(args), "the host could not decode the sound"))
+		refused(args)
 		return nil
 	})
 	var promise js.Value
@@ -230,9 +240,27 @@ func decodeAudio(output js.Value, data []byte, done func(js.Value, error)) {
 		answer(js.Undefined(), err)
 		return
 	}
-	if promise.Type() == js.TypeObject && promise.Get("then").Type() == js.TypeFunction {
-		promise.Call("then", success, failure)
+	if answered || promise.Type() != js.TypeObject || promise.Get("then").Type() != js.TypeFunction {
+		return
 	}
+	promised = true
+	var fulfilled, rejected js.Func
+	settled := func() {
+		release()
+		fulfilled.Release()
+		rejected.Release()
+	}
+	fulfilled = js.FuncOf(func(_ js.Value, args []js.Value) any {
+		decoded(args)
+		settled()
+		return nil
+	})
+	rejected = js.FuncOf(func(_ js.Value, args []js.Value) any {
+		refused(args)
+		settled()
+		return nil
+	})
+	promise.Call("then", fulfilled, rejected)
 }
 
 // hostError is the error a host's failure carries: its errMsg or message, else fallback.
