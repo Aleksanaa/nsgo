@@ -402,8 +402,10 @@ func TestResizableHandleValueInPercentAndText(t *testing.T) {
 			}}
 	}, nsgotest.Size(700, 400), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	value := func() core.AccessibilityValue { return app.Find("id:group-handle-0").Props.Value }
-	if v := value(); v.Now != 50 || v.Min != 10 || v.Max != 100 || v.Text != "0: 50% false" {
-		t.Errorf("value %+v, want 50 in 10 to 100 with the app's text", v)
+	// The main panel keeps its minimum of 100 of the 600.
+	max := float32(500) * 100 / 600
+	if v := value(); v.Now != 50 || v.Min != 10 || v.Max != max || v.Text != "0: 50% false" {
+		t.Errorf("value %+v, want 50 in 10 to %v with the app's text", v, max)
 	}
 	// The app collapses it itself; Enter brings it back to its size.
 	collapsed.Set(true)
@@ -411,8 +413,8 @@ func TestResizableHandleValueInPercentAndText(t *testing.T) {
 	if w := app.Find("id:side").Frame.Size.Width; w != 60 {
 		t.Errorf("collapsed to %v, want 10%% of 600", w)
 	}
-	if v := value(); v.Now != 10 || v.Min != 10 || v.Max != 100 || v.Text != "0: 10% true" {
-		t.Errorf("collapsed value %+v, want 10 in 10 to 100", v)
+	if v := value(); v.Now != 10 || v.Min != 10 || v.Max != max || v.Text != "0: 10% true" {
+		t.Errorf("collapsed value %+v, want 10 in 10 to %v", v, max)
 	}
 	app.Focus("id:group-handle-0")
 	app.Key("enter")
@@ -449,5 +451,128 @@ func TestResizableHandleDoublePressAndDisabled(t *testing.T) {
 	app.Pan("id:first", core.Point{X: 50})
 	if a := width("a"); a != 250 {
 		t.Errorf("the enabled handle resized its panel to %v, want 250", a)
+	}
+}
+
+// TestResizableGroupReportsItsDrags hears each drag of a handle start and
+// end once, after its OnResize, a press and Escape included.
+func TestResizableGroupReportsItsDrags(t *testing.T) {
+	var log []string
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return base.ResizablePanelGroup{TestID: "group", Style: core.Style{Width: core.Pt(600), Height: core.Pt(100)},
+			OnDragStart: func(h int) { log = append(log, fmt.Sprint("start ", h)) },
+			OnDragEnd:   func(h int) { log = append(log, fmt.Sprint("end ", h)) },
+			OnResize:    func([]core.Points) { log = append(log, "resize") },
+			Panels:      []base.ResizablePanel{{TestID: "a"}, {TestID: "b"}, {TestID: "c"}}}
+	}, nsgotest.Size(700, 400), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	app.Pan("id:group-handle-1", core.Point{X: 20}, core.Point{X: 40})
+	app.Press("id:group-handle-0")
+	f := app.Touch("id:group-handle-0", core.Point{X: 1, Y: 50})
+	f.Move(core.Point{X: 31, Y: 50})
+	app.Key("escape")
+	f.Move(core.Point{X: 61, Y: 50})
+	f.Lift()
+	want := []string{"start 1", "resize", "end 1", "start 0", "end 0", "start 0", "end 0"}
+	if !slices.Equal(log, want) {
+		t.Errorf("heard %v, want %v", log, want)
+	}
+}
+
+// TestResizableHandleValueRangesOverWhatTheLayoutReaches ranges a
+// handle's value over the sizes Home and End take its panel to, the other
+// panels' minimums and a collapsible one's collapse included.
+func TestResizableHandleValueRangesOverWhatTheLayoutReaches(t *testing.T) {
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return base.ResizablePanelGroup{TestID: "group", Keyboard: true, HandleValuePercent: true, Style: core.Style{Width: core.Pt(600), Height: core.Pt(100)},
+			Panels: []base.ResizablePanel{
+				{TestID: "a", Size: func() core.Points { return 120 }, MinSize: 60},
+				{TestID: "b", Size: func() core.Points { return 180 }, MinSize: 120, Collapsible: true, CollapsedSize: 30},
+				{TestID: "c", MinSize: 150},
+			}}
+	}, nsgotest.Size(700, 400), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	value := func() core.AccessibilityValue { return app.Find("id:group-handle-0").Props.Value }
+	// The first panel reaches 600 less the second collapsed and the third
+	// at its minimum: 420, 70%.
+	if v := value(); v.Min != 10 || v.Max != 70 || v.Now != 20 {
+		t.Fatalf("value %+v, want 20 in 10 to 70", v)
+	}
+	app.Focus("id:group-handle-0")
+	app.Key("end")
+	if v, w := value(), app.Find("id:a").Frame.Size.Width; v.Now != v.Max || v.Max != 70 || w != 420 {
+		t.Errorf("after End the value is %+v and the panel %v, want at its maximum 70, 420", v, w)
+	}
+	app.Key("home")
+	if v := value(); v.Now != v.Min || v.Min != 10 {
+		t.Errorf("after Home the value is %+v, want at its minimum 10", v)
+	}
+}
+
+// TestResizablePanelsShareTheRoomTheGapsLeave takes the group's gaps out
+// of the room its panels share, however the app sets them.
+func TestResizablePanelsShareTheRoomTheGapsLeave(t *testing.T) {
+	for _, gap := range []struct {
+		name  string
+		class string
+		style core.Style
+	}{{"style", "", core.Style{Gap: 20}}, {"class", "gap-5", core.Style{}}} {
+		t.Run(gap.name, func(t *testing.T) {
+			var percents [][]float32
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				return base.ResizablePanelGroup{TestID: "group", Class: gap.class,
+					Style:           core.Style{Width: core.Pt(600), Height: core.Pt(100)}.Merge(gap.style),
+					OnResizePercent: func(p []float32) { percents = append(percents, p) },
+					Panels: []base.ResizablePanel{
+						{TestID: "a", SizePercent: func() float32 { return 25 }, MinPercent: 10},
+						{TestID: "b", SizePercent: func() float32 { return 75 }},
+					}}
+			}, nsgotest.Size(700, 400))
+			width := func(id string) core.Points { return app.Find("id:" + id).Frame.Size.Width }
+			// The handle between the panels makes two gaps, 40 of the 600.
+			if a, b := width("a"), width("b"); a != 140 || b != 420 {
+				t.Fatalf("panels %v %v, want 140 and 420 of the 560 the gaps leave", a, b)
+			}
+			app.Pan("id:group-handle-0", core.Point{X: 140})
+			if len(percents) != 1 || percents[0][0] != 50 || percents[0][1] != 50 {
+				t.Errorf("after a drag of 140 the shares are %v, want [50 50]", percents)
+			}
+			app.Pan("id:group-handle-0", core.Point{X: -400})
+			if a := width("a"); a != 56 {
+				t.Errorf("at its minimum the first is %v, want 10%% of 560", a)
+			}
+		})
+	}
+}
+
+// TestResizableStepCollapses collapses a panel at its minimum with a
+// further arrow, on either side of the handle.
+func TestResizableStepCollapses(t *testing.T) {
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return base.ResizablePanelGroup{TestID: "group", Keyboard: true, StepCollapses: true, Step: 20,
+			Style: core.Style{Width: core.Pt(600), Height: core.Pt(100)},
+			Panels: []base.ResizablePanel{
+				{TestID: "side", Size: func() core.Points { return 140 }, MinSize: 120, Collapsible: true, CollapsedSize: 40},
+				{TestID: "main", MinSize: 200},
+				{TestID: "last", Size: func() core.Points { return 140 }, MinSize: 120, Collapsible: true, CollapsedSize: 20},
+			}}
+	}, nsgotest.Size(700, 400), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	width := func(id string) core.Points { return app.Find("id:" + id).Frame.Size.Width }
+	app.Focus("id:group-handle-0")
+	for _, step := range []struct {
+		key  string
+		want core.Points
+	}{{"left", 120}, {"left", 40}, {"right", 120}} {
+		app.Key(step.key)
+		if w := width("side"); w != step.want {
+			t.Fatalf("after %s the panel is %v, want %v", step.key, w, step.want)
+		}
+	}
+	app.Focus("id:group-handle-1")
+	app.Key("right")
+	if w := width("last"); w != 120 {
+		t.Fatalf("a step toward the last panel left it at %v, want its minimum", w)
+	}
+	app.Key("right")
+	if w := width("last"); w != 20 {
+		t.Errorf("a step past its minimum left the last panel at %v, want collapsed", w)
 	}
 }
