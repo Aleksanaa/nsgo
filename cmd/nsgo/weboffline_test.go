@@ -35,7 +35,7 @@ func TestWebOfflineRelease(t *testing.T) {
 	}
 	appDir := t.TempDir()
 	writeFiles(t, appDir, map[string]string{
-		"go.mod":    "module example.com/offline\n\ngo 1.27.3\n\nrequire github.com/nsgo-dev/nsgo v0.0.0\n\nreplace github.com/nsgo-dev/nsgo => " + root + "\n",
+		"go.mod":    "module example.com/offline\n\ngo 1.27.4\n\nrequire github.com/nsgo-dev/nsgo v0.0.0\n\nreplace github.com/nsgo-dev/nsgo => " + root + "\n",
 		"go.sum":    string(sum),
 		"nsgo.yaml": "name: Example\nid: com.example.offline\nweb:\n  offline: true\n",
 		"main.go": `package main

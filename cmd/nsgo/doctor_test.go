@@ -7,7 +7,7 @@ import (
 )
 
 func TestDoctorVerdicts(t *testing.T) {
-	mac := &machine{goos: "darwin", goarch: "arm64", goVersion: "go1.27.3", xcode: "Xcode 26.1",
+	mac := &machine{goos: "darwin", goarch: "arm64", goVersion: "go1.27.4", xcode: "Xcode 26.1",
 		sdks:         map[string]bool{"iphoneos": true, "iphonesimulator": true, "appletvos": true, "appletvsimulator": true},
 		simulators:   map[string]int{"iOS": 2},
 		appleDevices: map[string]int{},
@@ -62,7 +62,7 @@ func TestDoctorOlderGoThatSwitches(t *testing.T) {
 		pathGo             bool
 		ok, downloads      bool
 	}{
-		{"go1.27.3", "local", false, true, false},
+		{"go1.27.4", "local", false, true, false},
 		{"go1.26.0", "auto", false, true, true},
 		{"go1.26.0", "go1.26.0+auto", false, true, true},
 		{"go1.26.0", "local", true, false, false},
@@ -76,7 +76,7 @@ func TestDoctorOlderGoThatSwitches(t *testing.T) {
 			t.Errorf("%s with GOTOOLCHAIN=%s: builds %v, downloads %v", c.version, c.toolchain, m.goBuilds(), m.goDownloads())
 		}
 		tool := m.tools()[0]
-		if tool.ok != c.ok || c.downloads && !strings.Contains(tool.why, "Go 1.27.3 will be downloaded") {
+		if tool.ok != c.ok || c.downloads && !strings.Contains(tool.why, "Go 1.27.4 will be downloaded") {
 			t.Errorf("%s with GOTOOLCHAIN=%s: doctor says %+v", c.version, c.toolchain, tool)
 		}
 	}

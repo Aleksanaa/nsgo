@@ -7,7 +7,7 @@ order: 10
 
 ## 요구 사항
 
-- [Go](https://go.dev/dl/) 1.27.3 이상.
+- [Go](https://go.dev/dl/) 1.27.4 이상.
 - iOS, tvOS, watchOS용으로 빌드하려면 Xcode가 설치된 Mac이 필요합니다. 다른 모든 대상은 macOS에서 Go만으로 빌드할 수 있으며, x86_64 Android 에뮬레이터용 빌드에는 Android NDK도 필요합니다.
 - iPhone에서 실행하려면 Xcode의 Accounts에 등록된 Apple ID와 신뢰할 수 있는 기기로 설정된 iPhone이 필요하며, 개발자 모드(Developer Mode)가 켜져 있어야 합니다.
 - Android에서 실행하려면 Android SDK의 platform-tools에 포함된 `adb`가 필요합니다.

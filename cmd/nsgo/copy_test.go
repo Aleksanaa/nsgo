@@ -303,7 +303,7 @@ func copyApp(t *testing.T, nsgoCheckout string, extraFiles map[string]string) st
 	t.Helper()
 	dir := t.TempDir()
 	files := map[string]string{
-		"go.mod": "module example.com/app\n\ngo 1.27.3\n\nrequire github.com/nsgo-dev/nsgo v0.0.0\n\nreplace github.com/nsgo-dev/nsgo => " + filepath.ToSlash(nsgoCheckout) + "\n",
+		"go.mod": "module example.com/app\n\ngo 1.27.4\n\nrequire github.com/nsgo-dev/nsgo v0.0.0\n\nreplace github.com/nsgo-dev/nsgo => " + filepath.ToSlash(nsgoCheckout) + "\n",
 		"nsgo.yaml": `name: Demo
 build:
   targets: [macos_arm64, android_arm64]
@@ -597,7 +597,7 @@ func TestCopyFormTransitiveAndDependencies(t *testing.T) {
 
 	t.Run("never lowers app's higher example.com/flags v1.3.0", func(t *testing.T) {
 		dir := copyApp(t, checkout, map[string]string{
-			"go.mod":  "module example.com/app\n\ngo 1.27.3\n\nrequire (\n\texample.com/flags v1.3.0\n\tgithub.com/nsgo-dev/nsgo v0.0.0\n)\n\nreplace github.com/nsgo-dev/nsgo => " + filepath.ToSlash(checkout) + "\n",
+			"go.mod":  "module example.com/app\n\ngo 1.27.4\n\nrequire (\n\texample.com/flags v1.3.0\n\tgithub.com/nsgo-dev/nsgo v0.0.0\n)\n\nreplace github.com/nsgo-dev/nsgo => " + filepath.ToSlash(checkout) + "\n",
 			"main.go": "package main\n\nimport (\n\t_ \"example.com/flags\"\n\t_ \"github.com/nsgo-dev/nsgo/core\"\n\t_ \"github.com/nsgo-dev/nsgo/i18n\"\n)\n\nfunc main() {}\n",
 		})
 		if _, err := runAdd(t, dir, addOptions{yes: true}, nil, "example.com/kit#form"); err != nil {
@@ -665,8 +665,8 @@ func TestCopyUnderWorkspaceAndVendor(t *testing.T) {
 		ws := t.TempDir()
 		appDir := filepath.Join(ws, "app")
 		writeFiles(t, ws, map[string]string{
-			"go.work":     "go 1.27.3\n\nuse ./app\n",
-			"app/go.mod":  "module example.com/wsapp\n\ngo 1.27.3\n\nrequire github.com/nsgo-dev/nsgo v0.0.0\n\nreplace github.com/nsgo-dev/nsgo => " + filepath.ToSlash(checkout) + "\n",
+			"go.work":     "go 1.27.4\n\nuse ./app\n",
+			"app/go.mod":  "module example.com/wsapp\n\ngo 1.27.4\n\nrequire github.com/nsgo-dev/nsgo v0.0.0\n\nreplace github.com/nsgo-dev/nsgo => " + filepath.ToSlash(checkout) + "\n",
 			"app/main.go": "package main\n\nfunc main() {}\n",
 		})
 		t.Setenv("GOWORK", filepath.Join(ws, "go.work"))
@@ -682,7 +682,7 @@ func TestCopyUnderWorkspaceAndVendor(t *testing.T) {
 	t.Run("vendor directory without -mod=mod", func(t *testing.T) {
 		dir := t.TempDir()
 		writeFiles(t, dir, map[string]string{
-			"go.mod":  "module example.com/vapp\n\ngo 1.27.3\n\nrequire example.com/flags v1.2.0\n",
+			"go.mod":  "module example.com/vapp\n\ngo 1.27.4\n\nrequire example.com/flags v1.2.0\n",
 			"main.go": "package main\n\nimport _ \"example.com/flags\"\n\nfunc main() {}\n",
 		})
 		goIn(t, dir, "mod", "tidy")
@@ -741,7 +741,7 @@ func TestCopyVersionsAndTestsFlag(t *testing.T) {
 
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
-		"go.mod":  "module example.com/vtest\n\ngo 1.27.3\n\nrequire example.com/verkit v1.0.0\n",
+		"go.mod":  "module example.com/vtest\n\ngo 1.27.4\n\nrequire example.com/verkit v1.0.0\n",
 		"main.go": "package main\n\nimport _ \"example.com/verkit/lib\"\n\nfunc main() {}\n",
 	})
 	goIn(t, dir, "mod", "tidy")
@@ -794,7 +794,7 @@ func TestCopyVersionsAndTestsFlag(t *testing.T) {
 	// 5. Typed version below app's requirement leaves requirement alone and says copy is older.
 	dirOlder := t.TempDir()
 	writeFiles(t, dirOlder, map[string]string{
-		"go.mod":  "module example.com/older\n\ngo 1.27.3\n\nrequire example.com/verkit v1.2.0\n",
+		"go.mod":  "module example.com/older\n\ngo 1.27.4\n\nrequire example.com/verkit v1.2.0\n",
 		"main.go": "package main\n\nimport _ \"example.com/verkit/lib\"\n\nfunc main() {}\n",
 	})
 	goIn(t, dirOlder, "mod", "tidy")
@@ -910,7 +910,7 @@ func TestCopyRefusals(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, yes := range []bool{false, true} {
 				dir := t.TempDir()
-				writeFiles(t, dir, map[string]string{"go.mod": "module example.com/app\n\ngo 1.27.3\n"})
+				writeFiles(t, dir, map[string]string{"go.mod": "module example.com/app\n\ngo 1.27.4\n"})
 				_, err := runAdd(t, dir, addOptions{yes: yes}, func(context.Context) (bool, error) { return true, nil }, tc.arg)
 				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 					t.Errorf("yes=%v: got %v, want %q", yes, err, tc.wantErr)
@@ -923,7 +923,7 @@ func TestCopyRefusals(t *testing.T) {
 	goodArg := makeBadMod("good", false, "", map[string][]byte{})
 	t.Run("destination in vendor", func(t *testing.T) {
 		dir := t.TempDir()
-		writeFiles(t, dir, map[string]string{"go.mod": "module example.com/app\n\ngo 1.27.3\n"})
+		writeFiles(t, dir, map[string]string{"go.mod": "module example.com/app\n\ngo 1.27.4\n"})
 		_, err := runAdd(t, dir, addOptions{yes: true, dir: "vendor/comp"}, nil, goodArg)
 		if err == nil || !strings.Contains(err.Error(), "vendor") {
 			t.Errorf("vendor dest = %v", err)
@@ -935,7 +935,7 @@ func TestCopyRefusals(t *testing.T) {
 		}
 		dir := t.TempDir()
 		outside := t.TempDir()
-		writeFiles(t, dir, map[string]string{"go.mod": "module example.com/app\n\ngo 1.27.3\n"})
+		writeFiles(t, dir, map[string]string{"go.mod": "module example.com/app\n\ngo 1.27.4\n"})
 		if err := os.Symlink(outside, filepath.Join(dir, "components")); err != nil {
 			t.Fatal(err)
 		}
@@ -947,7 +947,7 @@ func TestCopyRefusals(t *testing.T) {
 	t.Run("destination already exists", func(t *testing.T) {
 		dir := t.TempDir()
 		writeFiles(t, dir, map[string]string{
-			"go.mod":                   "module example.com/app\n\ngo 1.27.3\n",
+			"go.mod":                   "module example.com/app\n\ngo 1.27.4\n",
 			"components/comp/other.go": "package comp\n",
 		})
 		_, err := runAdd(t, dir, addOptions{yes: true}, nil, goodArg)
@@ -958,7 +958,7 @@ func TestCopyRefusals(t *testing.T) {
 	t.Run("destination case collision", func(t *testing.T) {
 		dir := t.TempDir()
 		writeFiles(t, dir, map[string]string{
-			"go.mod":                   "module example.com/app\n\ngo 1.27.3\n",
+			"go.mod":                   "module example.com/app\n\ngo 1.27.4\n",
 			"components/Comp/other.go": "package comp\n",
 		})
 		_, err := runAdd(t, dir, addOptions{yes: true}, nil, goodArg)
@@ -972,7 +972,7 @@ func TestCopyRefusals(t *testing.T) {
 	t.Run("copyleft license refused", func(t *testing.T) {
 		dir := t.TempDir()
 		writeFiles(t, dir, map[string]string{
-			"go.mod":    "module example.com/app\n\ngo 1.27.3\n",
+			"go.mod":    "module example.com/app\n\ngo 1.27.4\n",
 			"nsgo.yaml": "name: App\nlicenses:\n  copyleft: error\n",
 		})
 		for _, yes := range []bool{false, true} {
@@ -987,7 +987,7 @@ func TestCopyRefusals(t *testing.T) {
 	t.Run("go.sum mismatch refused", func(t *testing.T) {
 		dir := t.TempDir()
 		writeFiles(t, dir, map[string]string{
-			"go.mod": "module example.com/app\n\ngo 1.27.3\n",
+			"go.mod": "module example.com/app\n\ngo 1.27.4\n",
 			"go.sum": "example.com/bad/good v1.0.0 h1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n",
 		})
 		_, err := runAdd(t, dir, addOptions{yes: true}, nil, goodArg)
@@ -999,7 +999,7 @@ func TestCopyRefusals(t *testing.T) {
 	// Tampered zip in module cache after download.
 	t.Run("tampered cached zip refused", func(t *testing.T) {
 		dir := t.TempDir()
-		writeFiles(t, dir, map[string]string{"go.mod": "module example.com/app\n\ngo 1.27.3\n"})
+		writeFiles(t, dir, map[string]string{"go.mod": "module example.com/app\n\ngo 1.27.4\n"})
 		// Prime the module cache.
 		if _, err := runAdd(t, dir, addOptions{dryRun: true}, nil, goodArg); err != nil {
 			t.Fatalf("prime cache: %v", err)
@@ -1042,7 +1042,7 @@ func TestCopyRefusals(t *testing.T) {
 	t.Run("replaced module refused", func(t *testing.T) {
 		dir := t.TempDir()
 		writeFiles(t, dir, map[string]string{
-			"go.mod": "module example.com/app\n\ngo 1.27.3\n\nreplace example.com/bad/good => ../local\n",
+			"go.mod": "module example.com/app\n\ngo 1.27.4\n\nreplace example.com/bad/good => ../local\n",
 		})
 		_, err := runAdd(t, dir, addOptions{yes: true}, nil, goodArg)
 		if err == nil || !strings.Contains(err.Error(), "replaced") {
@@ -1095,7 +1095,7 @@ func TestCopyFlagsShownAndRefusedUnderYes(t *testing.T) {
 					"ui/flag/flag.go":  []byte(tc.code),
 				})
 			dir := t.TempDir()
-			writeFiles(t, dir, map[string]string{"go.mod": "module example.com/app\n\ngo 1.27.3\n"})
+			writeFiles(t, dir, map[string]string{"go.mod": "module example.com/app\n\ngo 1.27.4\n"})
 
 			// Refused under -y, with position shown in plan.
 			plan, err := runAdd(t, dir, addOptions{yes: true}, nil, modPath+"#flag")
@@ -1137,7 +1137,7 @@ func TestCopyConfirmationRollbackAndStaleStagingCleanup(t *testing.T) {
 
 	t.Run("no terminal without -y writes nothing", func(t *testing.T) {
 		dir := t.TempDir()
-		writeFiles(t, dir, map[string]string{"go.mod": "module example.com/app\n\ngo 1.27.3\n"})
+		writeFiles(t, dir, map[string]string{"go.mod": "module example.com/app\n\ngo 1.27.4\n"})
 		oldMod, oldSum := moduleFiles(t, dir)
 		_, err := runAdd(t, dir, addOptions{}, nil, "example.com/atomic#box")
 		if err == nil || !strings.Contains(err.Error(), "without a terminal") {
@@ -1154,7 +1154,7 @@ func TestCopyConfirmationRollbackAndStaleStagingCleanup(t *testing.T) {
 
 	t.Run("injected rename failure restores module cleanly", func(t *testing.T) {
 		dir := t.TempDir()
-		writeFiles(t, dir, map[string]string{"go.mod": "module example.com/app\n\ngo 1.27.3\n"})
+		writeFiles(t, dir, map[string]string{"go.mod": "module example.com/app\n\ngo 1.27.4\n"})
 		oldMod, oldSum := moduleFiles(t, dir)
 
 		prevRename := addRename
@@ -1182,7 +1182,7 @@ func TestCopyConfirmationRollbackAndStaleStagingCleanup(t *testing.T) {
 	t.Run("leftover staging directory removed by next add", func(t *testing.T) {
 		dir := t.TempDir()
 		writeFiles(t, dir, map[string]string{
-			"go.mod": "module example.com/app\n\ngo 1.27.3\n",
+			"go.mod": "module example.com/app\n\ngo 1.27.4\n",
 			"components/.nsgo-copy-stale123/stale.go": "package box\n",
 		})
 		if _, err := runAdd(t, dir, addOptions{yes: true}, nil, "example.com/atomic#box"); err != nil {
@@ -1224,7 +1224,7 @@ func TestCopyCustomDirAndRegistryIndexItem(t *testing.T) {
 	// Custom components.dir in nsgo.yaml + bare name "card" via built-in index.
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
-		"go.mod":    "module example.com/app\n\ngo 1.27.3\n",
+		"go.mod":    "module example.com/app\n\ngo 1.27.4\n",
 		"nsgo.yaml": "name: App\ncomponents:\n  dir: internal/ui\n",
 	})
 	t.Chdir(dir)
@@ -1246,7 +1246,7 @@ func TestCopyCustomDirAndRegistryIndexItem(t *testing.T) {
 
 	// -dir must end in package name.
 	dir2 := t.TempDir()
-	writeFiles(t, dir2, map[string]string{"go.mod": "module example.com/app\n\ngo 1.27.3\n"})
+	writeFiles(t, dir2, map[string]string{"go.mod": "module example.com/app\n\ngo 1.27.4\n"})
 	t.Chdir(dir2)
 	planBuf.Reset()
 	captureStderr(t, func() {
@@ -1269,7 +1269,7 @@ func TestCopyCustomDirAndRegistryIndexItem(t *testing.T) {
 	// Custom registry @team/card resolves and prints the registry header on line 1.
 	dir3 := t.TempDir()
 	writeFiles(t, dir3, map[string]string{
-		"go.mod":    "module example.com/app\n\ngo 1.27.3\n",
+		"go.mod":    "module example.com/app\n\ngo 1.27.4\n",
 		"nsgo.yaml": "name: App\nregistries:\n  \"@team\": tools/registry.yaml\n",
 		"tools/registry.yaml": `version: 1
 items:

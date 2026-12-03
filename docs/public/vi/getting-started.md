@@ -7,7 +7,7 @@ order: 10
 
 ## Yêu cầu
 
-- [Go](https://go.dev/dl/) 1.27.3 trở lên.
+- [Go](https://go.dev/dl/) 1.27.4 trở lên.
 - Để build cho iOS, tvOS và watchOS, cần một máy Mac có Xcode. Mọi nền tảng đích khác đều build được từ macOS chỉ với Go; riêng trình giả lập Android x86_64 cần thêm Android NDK.
 - Để chạy trên iPhone, cần một Apple ID trong mục Accounts của Xcode và iPhone đã được tin cậy, với Developer Mode được bật.
 - Để chạy trên Android, cần `adb` từ platform-tools của Android SDK.

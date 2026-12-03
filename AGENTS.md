@@ -53,7 +53,7 @@ NSGo is a cross-platform native UI engine with a Go backend, ported from the des
 
 ## Verification
 
-Run `go tool nsgo check` and `go tool nsgo test` from the repository root, never `go vet`, `go test`, `go build` or `go run` directly; when the tool cannot do something an app or this repository needs, extend the tool. The development setup lives in [Contributing](docs/public/en/contributing.md).
+Run `go tool nsgo check` and `go tool nsgo test` from the repository root, never `go vet`, `go test`, `go build` or `go run` directly; when the tool cannot do something an app or this repository needs, extend the tool. The development setup lives in [Contributing](docs/public/en/contributing.md). The supported Go version, and how it moves, are in [Go versions](docs/go-versions.md).
 
 To vet the platforms a change touches, name them all in one `go tool nsgo check -target a,b -jobs n`, which vets those targets instead of the host, rather than starting several checks, which wait for each other; `check.yml` vets every target.
 

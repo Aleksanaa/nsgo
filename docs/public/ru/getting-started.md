@@ -7,7 +7,7 @@ order: 10
 
 ## Требования
 
-- [Go](https://go.dev/dl/) 1.27.3 или новее.
+- [Go](https://go.dev/dl/) 1.27.4 или новее.
 - Для сборки под iOS, tvOS и watchOS — Mac с Xcode. Все остальные целевые платформы собираются на macOS с одним только Go; для эмулятора Android на x86_64 также нужен Android NDK.
 - Для запуска на iPhone — Apple ID в разделе Accounts в Xcode и доверенный iPhone с включённым режимом разработчика (Developer Mode).
 - Для запуска на Android — `adb` из пакета platform-tools в Android SDK.

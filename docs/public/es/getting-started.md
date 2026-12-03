@@ -7,7 +7,7 @@ order: 10
 
 ## Requisitos
 
-- [Go](https://go.dev/dl/) 1.27.3 o posterior.
+- [Go](https://go.dev/dl/) 1.27.4 o posterior.
 - Para compilar para iOS, tvOS y watchOS, una Mac con Xcode. Todos los demás destinos se compilan desde macOS solo con Go; el emulador de Android x86_64 también necesita un Android NDK.
 - Para ejecutar en un iPhone, un Apple ID en las cuentas (Accounts) de Xcode y el iPhone marcado como confiable, con el Modo de desarrollador activado.
 - Para ejecutar en Android, `adb` de las platform-tools del Android SDK.

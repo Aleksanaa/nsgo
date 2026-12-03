@@ -19,7 +19,7 @@ func TestInitModuleTemplate(t *testing.T) {
 	addTemplateVersion(t, proxy, module, "v1.0.0", map[string][]byte{
 		"nsgo.yaml":            []byte("name: {{printf \"%q\" .Name}}\nid: {{.ID}}\nversion: 0.1.0\n"),
 		"main.go":              []byte("package main\nfunc main() { println({{printf \"%q\" .Slug}}) }\n"),
-		"go.mod.tmpl":          []byte("module {{.Module}}\n\ngo 1.27.3\n"),
+		"go.mod.tmpl":          []byte("module {{.Module}}\n\ngo 1.27.4\n"),
 		"assets/images/sprite": blob,
 	})
 	addTemplateVersion(t, proxy, module, "v1.1.0", map[string][]byte{
@@ -41,7 +41,7 @@ func TestInitModuleTemplate(t *testing.T) {
 	for name, want := range map[string][]byte{
 		"nsgo.yaml":            []byte("name: \"My Game\"\nid: dev.nsgo.mygame\nversion: 0.1.0\n"),
 		"main.go":              []byte("package main\nfunc main() { println(\"my-game\") }\n"),
-		"go.mod":               []byte("module example.com/mygame\n\ngo 1.27.3\n"),
+		"go.mod":               []byte("module example.com/mygame\n\ngo 1.27.4\n"),
 		"assets/images/sprite": blob,
 	} {
 		got, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(name)))
@@ -96,7 +96,7 @@ func addTemplateVersion(t *testing.T, proxy, module, version string, files map[s
 	}
 	var archive bytes.Buffer
 	zipper := zip.NewWriter(&archive)
-	mod := []byte("module " + module + "\n\ngo 1.27.3\n")
+	mod := []byte("module " + module + "\n\ngo 1.27.4\n")
 	files["../go.mod"] = mod
 	for name, contents := range files {
 		name, rootFile := strings.CutPrefix(name, "../")
@@ -140,7 +140,7 @@ func TestInitModuleTemplateStandardLibraryCollisions(t *testing.T) {
 	addTemplateVersion(t, proxy, module, "v1.0.0", map[string][]byte{
 		"nsgo.yaml":   []byte("name: {{printf \"%q\" .Name}}\nid: {{.ID}}\nversion: 0.1.0\n"),
 		"main.go":     []byte("package main\nfunc main() {}\n"),
-		"go.mod.tmpl": []byte("module {{.Module}}\n\ngo 1.27.3\n"),
+		"go.mod.tmpl": []byte("module {{.Module}}\n\ngo 1.27.4\n"),
 	})
 	server := httptest.NewServer(http.FileServer(http.Dir(proxy)))
 	t.Cleanup(server.Close)

@@ -7,7 +7,7 @@ order: 10
 
 ## Persyaratan
 
-- [Go](https://go.dev/dl/) 1.27.3 atau lebih baru.
+- [Go](https://go.dev/dl/) 1.27.4 atau lebih baru.
 - Untuk membangun aplikasi iOS, tvOS, dan watchOS, dibutuhkan Mac dengan Xcode. Semua target lainnya dapat dibangun dari macOS dengan Go saja; emulator Android x86_64 juga membutuhkan Android NDK.
 - Untuk menjalankan di iPhone, dibutuhkan Apple ID di Accounts Xcode dan iPhone tersebut harus dipercaya (*trusted*), dengan Developer Mode aktif.
 - Untuk menjalankan di Android, dibutuhkan `adb` dari platform-tools Android SDK.

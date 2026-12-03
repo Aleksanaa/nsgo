@@ -303,7 +303,7 @@ build:
 
 var initMod = template.Must(template.New("mod").Parse(`module {{.Module}}
 
-go 1.27.3
+go 1.27.4
 `))
 
 var initApp_ = template.Must(template.New("app").Parse(`// Command {{.Name}} is an NSGo app.

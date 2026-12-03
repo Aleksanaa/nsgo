@@ -161,7 +161,7 @@ func makeUpdateApp(t *testing.T, nsgoCheckout, modPath string) string {
 	t.Helper()
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
-		"go.mod":    "module " + modPath + "\n\ngo 1.27.3\n\nrequire github.com/nsgo-dev/nsgo v0.0.0\n\nreplace github.com/nsgo-dev/nsgo => " + filepath.ToSlash(nsgoCheckout) + "\n",
+		"go.mod":    "module " + modPath + "\n\ngo 1.27.4\n\nrequire github.com/nsgo-dev/nsgo v0.0.0\n\nreplace github.com/nsgo-dev/nsgo => " + filepath.ToSlash(nsgoCheckout) + "\n",
 		"nsgo.yaml": "name: UpdateApp\nid: com.example.updateapp\nbuild:\n  targets:\n    - " + hostVetTargetLabel() + "\n",
 		"main.go":   "package main\n\nimport _ \"github.com/nsgo-dev/nsgo/i18n\"\n\nfunc main() {}\n",
 	})
@@ -368,7 +368,7 @@ func makeUpdateLiteApp(t *testing.T, modPath string) string {
 	t.Helper()
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
-		"go.mod":  "module " + modPath + "\n\ngo 1.27.3\n",
+		"go.mod":  "module " + modPath + "\n\ngo 1.27.4\n",
 		"main.go": "package main\n\nfunc main() {}\n",
 	})
 	return dir
@@ -670,7 +670,7 @@ func TestUpdateComponentAmbiguousNameAndDirResolution(t *testing.T) {
 
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
-		"go.mod":  "module example.com/twoapp\n\ngo 1.27.3\n",
+		"go.mod":  "module example.com/twoapp\n\ngo 1.27.4\n",
 		"main.go": "package main\n\nfunc main() {}\n",
 	})
 

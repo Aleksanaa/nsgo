@@ -7,7 +7,7 @@ order: 10
 
 ## 系統需求
 
-- [Go](https://go.dev/dl/) 1.27.3 或更新版本。
+- [Go](https://go.dev/dl/) 1.27.4 或更新版本。
 - 若要建置 iOS、tvOS 與 watchOS 版本，需要一台安裝 Xcode 的 Mac。其他所有目標平台皆可直接在 macOS 上單獨使用 Go 建置；x86_64 Android 模擬器另外還需要 Android NDK。
 - 若要在 iPhone 上執行，需在 Xcode 的 Accounts 中登入 Apple ID、信任該 iPhone，並開啟開發者模式。
 - 若要在 Android 上執行，需要 Android SDK platform-tools 中的 `adb`。

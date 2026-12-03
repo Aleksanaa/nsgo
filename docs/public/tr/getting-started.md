@@ -7,7 +7,7 @@ order: 10
 
 ## Gereksinimler
 
-- [Go](https://go.dev/dl/) 1.27.3 veya sonrası.
+- [Go](https://go.dev/dl/) 1.27.4 veya sonrası.
 - iOS, tvOS ve watchOS için derlemek üzere Xcode yüklü bir Mac. Diğer tüm hedefler macOS'ta yalnızca Go ile derlenir; x86_64 Android emülatörününki ayrıca bir Android NDK gerektirir.
 - Bir iPhone'da çalıştırmak için Xcode'un Accounts bölümünde bir Apple ID ve Developer Mode açık, güvenilir olarak işaretlenmiş bir iPhone.
 - Android'de çalıştırmak için Android SDK'nın platform-tools paketinden `adb`.

@@ -73,7 +73,7 @@ func main(){var manifest Manifest;if err:=json.Unmarshal(manifestBytes,&manifest
 	if err := os.WriteFile(filepath.Join(temp, "main.go"), []byte(main), 0600); err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(filepath.Join(temp, "go.mod"), []byte("module nsgo-windows-installer\n\ngo 1.27.3\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(temp, "go.mod"), []byte("module nsgo-windows-installer\n\ngo 1.27.4\n"), 0600); err != nil {
 		return "", err
 	}
 	goarch := goArch(arch)

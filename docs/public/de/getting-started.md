@@ -7,7 +7,7 @@ order: 10
 
 ## Voraussetzungen
 
-- [Go](https://go.dev/dl/) 1.27.3 oder neuer.
+- [Go](https://go.dev/dl/) 1.27.4 oder neuer.
 - Für Builds für iOS, tvOS und watchOS ein Mac mit Xcode. Jede andere Zielplattform lässt sich unter macOS allein mit Go bauen; die x86_64-Android-Emulatoren benötigen zusätzlich ein Android NDK.
 - Zur Ausführung auf einem iPhone eine Apple-ID in den Accounts von Xcode sowie ein als vertrauenswürdig eingestuftes iPhone mit aktiviertem Entwicklermodus.
 - Zur Ausführung unter Android `adb` aus den platform-tools des Android SDK.
