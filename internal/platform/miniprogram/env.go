@@ -25,6 +25,8 @@ type deviceInfo struct {
 	Pointer string
 	// Audio says the host plays audio files (a mini game's createInnerAudioContext) and WebAudio that it has a WebAudioContext for sounds, their schedule and their playbacks. A mini program's runtime reports neither: its backend routes no audio.
 	Audio, WebAudio bool
+	// Network is the host's last reported connectivity, nil while it cannot say.
+	Network *driver.Network
 }
 
 // deviceOS sets the OS the runtime reports, the device's, as a mini program has it: Simulated, as none of that OS's native parts are there, so the app's own views stand in for its system header and tab bar and a stack's pages show their Header; and Apple's keys on iOS and macOS, which Simulated alone would turn off.
@@ -44,6 +46,7 @@ func buildEnvironment(env driver.Environment, d deviceInfo) driver.Environment {
 	deviceOS(&env, d.OS)
 	env.OSVersion = osVersion(d.OSVersion)
 	env.DeviceModel = d.DeviceModel
+	env.Network = d.Network
 	env.Idiom = driver.IdiomPhone
 	if d.Tablet {
 		env.Idiom = driver.IdiomTablet

@@ -102,8 +102,11 @@ function mpHost(platform = config.platform || 'wechat') {
   const api = apiOf(platform, globalOf(platform))
   const canvas = api.createOffscreenCanvas({ type: '2d', width: 1, height: 1 })
   const context = canvas.getContext('2d')
+  // network is the last state the host reported; an event sets it before the next snapshot reads it.
+  const network = { state: undefined }
   return {
     api,
+    network,
     instantiate: (path, imports) => instantiate(LOADERS[platform] || LOADERS.wechat, path, imports),
     loadSubpackage: (name) =>
       new Promise((resolve, reject) => {
@@ -125,7 +128,7 @@ function mpHost(platform = config.platform || 'wechat') {
       if (!(asc > 0) || !(desc >= 0)) return null
       return [asc, desc, (small && small.actualBoundingBoxAscent) || 0, (cap && cap.actualBoundingBoxAscent) || 0]
     },
-    device: () => device(api),
+    device: () => device(api, network.state),
     // The secure random source crypto.getRandomValues is seeded from (random.js), null where the host has none.
     random: random.hostSource(api, globalCrypto()),
     now: () => Date.now(),
@@ -178,10 +181,23 @@ function instantiate(loaders, path, imports) {
   return next()
 }
 
+/** networkOf maps a host's network status to the environment's: online
+ * says the host reports a route, and expensive says the type is metered.
+ * undefined leaves the state unknown. */
+function networkOf(e) {
+  if (!e) return undefined
+  const type = String(e.networkType || '').toLowerCase()
+  const known = type !== '' && type !== 'unknown'
+  if (!known && typeof e.isConnected !== 'boolean') return undefined
+  const online = typeof e.isConnected === 'boolean' ? e.isConnected : type !== 'none'
+  const metered = known && type !== 'none' && type !== 'wifi' && type !== 'ethernet'
+  return { online, expensive: online && metered }
+}
+
 /** What Go reads of the page and the device (miniprogram.go's
  * environment): the page's size, the safe area within it, the
  * appearance and the system. */
-function device(api) {
+function device(api, network) {
   const win = api.getWindowInfo ? api.getWindowInfo() : api.getSystemInfoSync()
   const base = api.getAppBaseInfo ? api.getAppBaseInfo() : api.getSystemInfoSync()
   const dev = api.getDeviceInfo ? api.getDeviceInfo() : api.getSystemInfoSync()
@@ -198,7 +214,7 @@ function device(api) {
   }
   const os = osOf(dev.platform, dev.system)
   const deviceModel = deviceModelOf(dev)
-  return {
+  const snapshot = {
     width: win.windowWidth,
     height: win.windowHeight,
     pixelRatio: win.pixelRatio || 2,
@@ -214,6 +230,9 @@ function device(api) {
     safeRight: Math.max(0, win.windowWidth - (safe.right || win.windowWidth)),
     safeBottom: Math.max(0, win.windowHeight + pageTop - (safe.bottom || win.screenHeight)),
   }
+  // A host without the API leaves the state out, so Go keeps its fallback.
+  if (network) snapshot.network = network
+  return snapshot
 }
 
 /** The device's model from getDeviceInfo(), with its brand once: some hosts already include the brand in their model, and a platform that supplies only a brand gives no model. */
@@ -369,6 +388,18 @@ function start(page, host = mpHost()) {
       host.on('onWindowResize', () => send('device', 0))
       host.on('onAppShow', () => send('lifecycle', 0, true))
       host.on('onAppHide', () => send('lifecycle', 0, false))
+      const network = host.network || (host.network = { state: undefined })
+      const applyNetwork = (e) => {
+        // Alipay wraps some events in detail, as it does the keyboard's.
+        const state = networkOf(e && e.detail ? e.detail : e)
+        if (state === undefined) return
+        network.state = state
+        send('device', 0)
+      }
+      host.on('onNetworkStatusChange', applyNetwork)
+      if (host.api && typeof host.api.getNetworkType === 'function') {
+        host.api.getNetworkType({ success: applyNetwork })
+      }
       if (config.platform === 'alipay') {
         host.on('onKeyboardHeightChange', (e) => {
           const h = e && (e.height != null ? e.height : e.detail && e.detail.height)
@@ -389,6 +420,7 @@ function start(page, host = mpHost()) {
         stop() {
           speaker.close()
           if (typeof bridge.closeUpdates === 'function') bridge.closeUpdates()
+          if (host.api && typeof host.api.offNetworkStatusChange === 'function') host.api.offNetworkStatusChange(applyNetwork)
           stopped = true
           if (seeding) seeding.stop()
           pixels.clear()
@@ -403,4 +435,4 @@ function pageShares() {
   return hostAPIs.pageShares(config.platform)
 }
 
-module.exports = { start, pageShares, device, deviceModelOf, osOf, instantiate, utf8Encode, utf8Decode, goGlobal, TextEncoder, TextDecoder }
+module.exports = { start, pageShares, device, deviceModelOf, networkOf, osOf, instantiate, utf8Encode, utf8Decode, goGlobal, TextEncoder, TextDecoder }

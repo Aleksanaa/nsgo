@@ -174,6 +174,11 @@ func (s *surface) environment() driver.Environment {
 	if m := d.Get("deviceModel"); m.Type() == js.TypeString {
 		model = m.String()
 	}
+	// The host omits network while it cannot say, which keeps the fallback.
+	var network *driver.Network
+	if n := d.Get("network"); n.Type() == js.TypeObject {
+		network = &driver.Network{Online: n.Get("online").Truthy(), Expensive: n.Get("expensive").Truthy()}
+	}
 	env := s.env
 	env.MiniProgramSignIn = s.bridge.Get("canSignIn").Truthy()
 	// The host APIs package miniprogram reaches, as the runtime's host.js finds them.
@@ -201,6 +206,7 @@ func (s *surface) environment() driver.Environment {
 		SecureRandom: s.bridge.Get("secureRandom").Truthy(),
 		Audio:        d.Get("audio").Truthy(),
 		WebAudio:     d.Get("webAudio").Truthy(),
+		Network:      network,
 	})
 }
 

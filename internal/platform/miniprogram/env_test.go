@@ -20,6 +20,19 @@ func TestDeviceOSIsSimulated(t *testing.T) {
 	}
 }
 
+// A host that cannot report the network leaves it out, and one that can replaces it.
+func TestBuildEnvironmentNetwork(t *testing.T) {
+	env := buildEnvironment(driver.Environment{}, deviceInfo{})
+	if env.Network != nil {
+		t.Fatalf("network without a report = %+v", env.Network)
+	}
+	reported := driver.Network{Online: true, Expensive: true}
+	env = buildEnvironment(env, deviceInfo{Network: &reported})
+	if env.Network == nil || *env.Network != reported {
+		t.Fatalf("reported network = %+v", env.Network)
+	}
+}
+
 func TestBuildEnvironmentCapabilities(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
