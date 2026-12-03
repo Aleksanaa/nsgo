@@ -301,10 +301,7 @@ build:
   targets: [macos_arm64, windows_x64, ios_simulator, android_arm64, web]
 `))
 
-var initMod = template.Must(template.New("mod").Parse(`module {{.Module}}
-
-go 1.27.4
-`))
+var initMod = template.Must(template.New("mod").Parse("module {{.Module}}\n\ngo " + strings.TrimPrefix(minGo, "go") + "\n"))
 
 var initApp_ = template.Must(template.New("app").Parse(`// Command {{.Name}} is an NSGo app.
 package main

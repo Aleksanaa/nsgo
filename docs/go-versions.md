@@ -11,7 +11,7 @@ NSGo builds with one Go version: the newest patch of the newest minor. Go ships 
 | Deprecated | none | a minor the floor left, documented for 30 days |
 | Unsupported | 1.26 and older | an app that declares the floor selects it through `GOTOOLCHAIN` |
 
-A move changes this table, `go.mod`, `benchmark/go.mod`, `minGo` in `cmd/nsgo/doctor.go`, and every page that states the requirement in one commit. `TestGoVersions` fails while any of them disagrees.
+A move changes this table, `go.mod`, `benchmark/go.mod`, the fixture modules under `internal/testhost/testdata`, `minGo` in `cmd/nsgo/doctor.go`, which `nsgo init` and the Windows installer write, and every page that states the requirement in one commit. `TestGoVersions` fails while any of them disagrees.
 
 ## Rules
 
@@ -19,7 +19,7 @@ A move changes this table, `go.mod`, `benchmark/go.mod`, `minGo` in `cmd/nsgo/do
 - **Minor.** Start the canary when the new minor becomes Go's stable release. Certify it after its first patch ships and 14 days after its release, whichever is later, and raise the floor then.
 - **CVE.** Raise the floor to the release that carries the fix and ship NSGo in the same window. When only a newer minor carries the fix, move the floor there. When no release carries a fix, record the reachable path and the mitigation in the issue and the release notes.
 - **Floor.** The `go` line is the floor, and it is also what an app built on NSGo requires. Add no `toolchain` line: it would raise every consumer to one exact toolchain and defeat the switch.
-- **Modules.** `benchmark/go.mod` stays at or above the root floor.
+- **Modules.** `benchmark/go.mod` and the fixture modules stay at or above the root floor.
 
 ## What a move declares
 
@@ -31,16 +31,19 @@ A move changes this table, `go.mod`, `benchmark/go.mod`, `minGo` in `cmd/nsgo/do
 
 ## Enforcement
 
-| Check | What it proves |
-|-------|----------------|
-| `TestGoVersions` | the modules, the tool's minimum, this table and every requirement page name one floor, and no module sets a toolchain |
+`TestGoVersions` proves that the modules, the tool's minimum, this table and every requirement page name one floor, and that no module sets a toolchain.
+
+Goals, which [#3011](https://github.com/nsgo-dev/nsgo/pull/3011) adds:
+
+| Check | What it would prove |
+|-------|---------------------|
 | Older consumer | an app that declares the floor builds on an install one minor older, which selects the floor through `GOTOOLCHAIN` |
 | Go canary | the newest stable Go vets and tests NSGo while it is newer than the floor, without blocking a pull request |
 | Vulnerabilities | `govulncheck` finds no reachable known vulnerability |
 | Go release watch | an issue opens for each Go release the floor must follow, so nobody has to watch go.dev |
 
-The older consumer and the vulnerabilities checks run on every pull request; the canary and the watch run on a schedule. Making a new check required is a branch protection change outside a pull request.
+The older consumer and the vulnerabilities checks are to run on every pull request, and the canary and the watch on a schedule. Making a new check required is a branch protection change outside a pull request.
 
 ## Review
 
-Move the floor when Go publishes: a patch within the window above, a minor once its canary certifies it. The watch opens the issue, and this table names the version to move to.
+Move the floor when Go publishes: a patch within the window above, a minor once its canary certifies it. Once the watch exists it opens the issue; the supported table names the version to move to.
