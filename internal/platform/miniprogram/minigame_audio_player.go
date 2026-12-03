@@ -36,12 +36,18 @@ type gamePlayer struct {
 	pausing bool
 	// tick stops the progress timer.
 	tick chan struct{}
+	// held are the requests made while the subpackage holding an asset: source loads (awaitAsset), carried out in order once it has; nil when nothing is loading.
+	held []driver.AudioRequest
 }
 
 // openedWait is how long a player that can play but has no duration yet waits for one before it reports AudioOpened, as hosts can read the duration only a little after onCanplay.
 var openedWait = 300 * time.Millisecond
 
 func (p *gamePlayer) apply(r *driver.AudioRequest) {
+	if p.held != nil {
+		p.held = append(p.held, *r)
+		return
+	}
 	switch r.Command {
 	case driver.AudioPreload:
 		p.preload()
@@ -183,6 +189,38 @@ func (p *gamePlayer) on(name string, fn func(js.Value)) {
 	ctx.Call(name, f)
 }
 
+// awaitAsset holds the player's requests while the subpackage its asset: source is in loads, then carries them out, or fails the player with the reason the subpackage did not load.
+func (p *gamePlayer) awaitAsset() {
+	a := p.audio
+	if a.assets == nil || len(p.source.Data) > 0 || !strings.HasPrefix(p.source.URI, "asset:") {
+		return
+	}
+	path, ok := assetAudioPath(p.source.URI)
+	if !ok {
+		return
+	}
+	p.held = []driver.AudioRequest{}
+	ready := a.assets.need(path, func(err error) {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if a.players[p.id] != p {
+			return
+		}
+		held := p.held
+		p.held = nil
+		if err != nil {
+			p.fail(driver.AudioNetwork, err.Error())
+			return
+		}
+		for i := range held {
+			p.apply(&held[i])
+		}
+	})
+	if ready {
+		p.held = nil
+	}
+}
+
 // src is what the context's src is for the player's source, or "" and why not.
 func (p *gamePlayer) src() (string, string) {
 	a := p.audio
@@ -204,8 +242,8 @@ func (p *gamePlayer) src() (string, string) {
 		if !ok {
 			return "", "the audio's asset path is not valid"
 		}
-		if a.assetPath != nil {
-			return a.assetPath(path), ""
+		if a.assets != nil {
+			return a.assets.path(path), ""
 		}
 		return "resources/" + path, ""
 	case driver.HasSchemePrefix(uri, "http"), driver.HasSchemePrefix(uri, "https"):

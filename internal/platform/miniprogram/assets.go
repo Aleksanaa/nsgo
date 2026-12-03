@@ -12,12 +12,14 @@ import (
 	"syscall/js"
 )
 
-// assetReader reads the app's packaged files for core.Scope.ReadAsset through the host's FileSystemManager, asynchronously with readFile and no encoding, so the bytes arrive as an ArrayBuffer. It looks for a path under each root in turn and answers fs.ErrNotExist when none has it. Mini programs read from the package's resources/ folder alone, where the build copies them and where imageURL points asset: paths; a variant that knows more roots, such as subpackages' resources/ folders, passes them as well.
+// assetReader reads the app's packaged files for core.Scope.ReadAsset through the host's FileSystemManager, asynchronously with readFile and no encoding, so the bytes arrive as an ArrayBuffer. It looks for a path under each root in turn and answers fs.ErrNotExist when none has it. Mini programs read from the package's resources/ folder alone, where the build copies them and where imageURL points asset: paths; a mini game, whose resources may be in subpackages, sets locate instead (minigame_assets.go).
 type assetReader struct {
 	// api is the platform's APIs, with WeChat's names (nsgoMP.api).
 	api js.Value
 	// roots are the package folders to look in, in order, each ending in "/".
 	roots []string
+	// locate, when set, gives the roots for one path in place of roots, after loading what holds it, or the error that kept it from loading.
+	locate func(ctx context.Context, p string) ([]string, error)
 }
 
 // packageResourceRoots are where a mini program's build puts resources/: both spellings, as hosts differ on whether a package path is read with a leading slash, the way readResource reads fonts.
@@ -29,8 +31,15 @@ func newAssetReader(api js.Value, roots ...string) *assetReader {
 
 // read answers engine.Options.ReadAsset: the bytes of p, a slash-separated path core has already validated, or an error. It asks every root whatever the earlier ones answered, as fonts' readResource does, because a host that refuses one spelling of a package path may report it as some other failure; the error is fs.ErrNotExist only when every root reported a missing file, and otherwise the first other failure. Cancelling ctx stops at once.
 func (r *assetReader) read(ctx context.Context, p string) ([]byte, error) {
+	roots := r.roots
+	if r.locate != nil {
+		var err error
+		if roots, err = r.locate(ctx, p); err != nil {
+			return nil, err
+		}
+	}
 	var notFound, failed error
-	for _, root := range r.roots {
+	for _, root := range roots {
 		data, err := r.readFile(ctx, root+p)
 		switch {
 		case err == nil:

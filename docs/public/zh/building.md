@@ -117,7 +117,7 @@ build:
 # store: { dir: store }     # 商店列表目录（按语言存放的 YAML 和 Markdown）
 # registries: { "@acme": https://nsgo.acme.example/registry.yaml, "@team": tools/registry.yaml }  # 供 nsgo add @名称/条目 使用的自定义注册表
 # miniprogram: { appid: { wechat: wx0123456789abcdef, alipay: "2021000000000000" }, custom_navigation: false }  # 小程序的设置
-# minigame: { appid: { wechat: wx0123456789abcdef }, orientation: landscape, ios_high_performance: false }  # 小游戏的设置
+# minigame: { appid: { wechat: wx0123456789abcdef }, orientation: landscape, ios_high_performance: false, subpackages: [{ name: levels, resources: [levels], preload: false }] }  # 小游戏的设置
 ```
 
 只写操作系统名的目标表示它的全部架构（`windows` 即 `windows_arm64` 和 `windows_x64`；`android` 仅表示 `android_arm64`，因 x86_64 构建需要 NDK），可用于 `targets`、`nsgo build -target` 和 `nsgo check -target`。需要写入或检查 `targets` 的工具可以通过 `github.com/nsgo-dev/nsgo/targets` 共用工具自己的目标表：`targets.Names()` 列出所有可接受的名字，`targets.Expand` 按 `nsgo build` 的方式展开 `all`、`tui`、`miniprogram`、`minigame` 和裸操作系统名。`macos_universal` 不在 `macos` 和 `all` 之内：它构建 macOS 的两种架构并合成一个应用（库和小组件也一并合成）。Steam 渠道使用合成后的应用包。安装器构建会生成一个磁盘映像，直接分发渠道还会生成一份 Sparkle feed。`nsgo test -target` 也接受测试实际运行的那个架构的名字：桌面系统是本机的架构，Android 是 `arm64`。所以在 x64 的 Windows 机器上 `windows_x64` 即 `windows` 目标；目标不在其上运行的架构会被拒绝，并提示应使用的名字。
@@ -742,13 +742,19 @@ minigame:
   appid: { wechat: wx0123456789abcdef, douyin: tt0123456789abcdef }  # 游戏自己的 AppID，不是小程序的
   orientation: landscape        # portrait（默认）或 landscape
   ios_high_performance: false   # 微信的 iOS 高性能模式，需先在公众平台为游戏开通
+  subpackages:                  # 移出 4 MB 主包的资源
+    - name: shared
+      resources: [sprites/chars, audio, ui/title.jpg]   # resources/ 下的文件、目录或 path.Match 模式
+      preload: true             # 游戏启动前加载
+    - name: chapter1
+      resources: ["sprites/monsters/ch1_*", ground/1.jpg]  # 游戏第一次读取其中文件时加载
 ```
 
-小游戏与小程序分开注册，有自己的 AppID：没有 `minigame.appid` 时，`build` 保留开发者工具写进项目的 AppID，之后才取 `miniprogram.appid` 并给出警告。模块放在 `nsgo-app` 分包中，Go 启动前加载；应用的资源留在主包的 `resources/`，`Scope.ReadAsset` 和图片都从那里读取。在 `game.json` 中以 `subpackages/<名字>/` 声明的分包也在 Go 启动前加载，其 `resources/` 排在主包之后读取，但目前还没有工具会把游戏的资源移进分包。`build` 在两个平台上都把主包限制在 4 MB 以内，整个游戏在微信上不超过 30 MB、在抖音上不超过 20 MB，抖音的每个分包也不超过 20 MB；模块放不下时会去掉内联重新构建，仍放不下时 `build` 会指出是哪个包超了。`ios_high_performance` 设置微信的 `iOSHighPerformance`，在 iOS 上以 JIT 运行 WebAssembly，但游戏可用的内存更少，需先在公众平台为该游戏开通此模式。
+小游戏与小程序分开注册，有自己的 AppID：没有 `minigame.appid` 时，`build` 保留开发者工具写进项目的 AppID，之后才取 `miniprogram.appid` 并给出警告。模块放在 `nsgo-app` 分包中，Go 启动前加载。应用的资源放在主包的 `resources/`，`minigame.subpackages` 移走的除外，它们放到 `subpackages/<名字>/resources/`：每一项给出分包的名字和它包含的 `resources/` 下的文件、目录或模式，`build` 在 `game.json` 中声明该分包，拒绝被两个分包同时包含的文件和不包含任何文件的条目，并为游戏记下每个资源所在的分包。`preload: true` 的分包与模块一起加载，期间显示 `launch_screen` 配色的进度条；其他分包在游戏第一次通过 `Scope.ReadAsset`、图片、音效、播放器或字体读取其中文件时加载，无论多少处同时读取都只加载一次，加载失败会作为这次读取的错误返回，下次读取时重试。`build` 在两个平台上都把主包限制在 4 MB 以内（[微信](https://developers.weixin.qq.com/minigame/dev/guide/base-ability/subPackage/useSubPackage.html)、[抖音](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/guide/dev-guide/bytedance-mini-game)），整个游戏在微信上不超过 30 MB、在抖音上不超过 20 MB，抖音的每个分包也不超过 20 MB，均在资源分配到各包之后计算；模块放不下时会去掉内联重新构建，仍放不下时 `build` 会指出是哪个包超了，主包超出时还会列出主包中最大的几个资源。nsgo-dev/game 为小游戏划分的资源组也写在 `minigame.subpackages` 中，由构建完成分包。`ios_high_performance` 设置微信的 `iOSHighPerformance`，在 iOS 上以 JIT 运行 WebAssembly，但游戏可用的内存更少，需先在公众平台为该游戏开通此模式。
 
 音效、播放器和 `audio.NewOutput` 通过宿主的 WebAudioContext 和 InnerAudioContext 播放，一开始就能出声，无需先点按解锁，游戏切到后台时暂停；播放器的字节和 data URL 会先写进用户数据目录再播放。
 
-用户点按或应用聚焦文本框时会打开平台的键盘，正在编辑的文字显示在键盘上方平台自己的输入栏里（密码框的文字也会显示）；键盘的确认按钮按文本框的提交方式提交，键盘收起时文本框失去焦点，框内在文字之后画光标，不画选区。应用字体（`nsgo.Fonts`、`Scope.RegisterFont`）写入游戏的用户数据目录后用游戏的 `loadFont` 加载。振动反馈、剪贴板和打开链接与小程序相同，没有返回键。
+用户点按或应用聚焦文本框时会打开平台的键盘，正在编辑的文字显示在键盘上方平台自己的输入栏里（密码框的文字也会显示）；键盘的确认按钮按文本框的提交方式提交，键盘收起时文本框失去焦点，框内在文字之后画光标，不画选区。应用字体（`nsgo.Fonts`、`Scope.RegisterFont`）写入游戏的用户数据目录后用游戏的 `loadFont` 加载。振动反馈、剪贴板和打开链接与小程序相同，没有返回键。`Scope.Secrets` 在微信基础库 2.21.3 及以上使用微信的加密存储，在抖音上不可用，因为抖音的存储不提供加密。小游戏收不到主题切换事件，外观保持游戏启动时的样子。
 
 小游戏中可以使用 `net/http`、`fetch` 和 `WebSocket`：NSGo 在 Go 运行的全局对象上，基于平台的 `request` 和 `connectSocket` 提供 `fetch`、`Headers`、`AbortController` 和 `WebSocket`，因此 `http.DefaultClient` 和为浏览器 API 写的代码无需改动即可运行。每个响应都会完整缓冲后再交给 Go 读取。发布版游戏只能访问在公众平台配置为合法域名的请求和 socket 域名（`https` 和 `wss`），访问其他域名会以平台的消息失败，例如 `net/http: fetch() failed: TypeError: request:fail url not in domain list`；开发期间可以在开发者工具中跳过此校验。微信的 `request` 不支持 `PATCH`，这类请求在发出前即失败；`redirect: "manual"` 只在平台支持时才停在重定向处，否则会跟随重定向；`credentials`、`mode` 和 `cache` 会被忽略；微信同时最多打开 5 个 socket。`core.Download` 不可用。
 

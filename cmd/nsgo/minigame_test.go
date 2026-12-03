@@ -77,7 +77,7 @@ func TestMiniGameProject(t *testing.T) {
 			p.MiniGame.Orientation = "landscape"
 			p.MiniGame.IOSHighPerformance = true
 			p.MiniProgram.AppID = map[string]string{mg.name: "mp-id"}
-			if err := writeMiniGame(p, mg, dir, []byte("module")); err != nil {
+			if _, err := writeMiniGame(p, mg, dir, []byte("module")); err != nil {
 				t.Fatal(err)
 			}
 			for _, name := range []string{"game.js", "game.json", mg.project, "nsgo/minigame.js", "nsgo/polyfills.js", "nsgo/runtime.js",
@@ -87,17 +87,15 @@ func TestMiniGameProject(t *testing.T) {
 				}
 			}
 			var game struct {
-				Orientation string `json:"deviceOrientation"`
-				Subpackages []struct {
-					Name, Root string
-				} `json:"subpackages"`
-				IOSHighPerformance *bool `json:"iOSHighPerformance"`
+				Orientation        string `json:"deviceOrientation"`
+				IOSHighPerformance *bool  `json:"iOSHighPerformance"`
 			}
 			data, _ := os.ReadFile(filepath.Join(dir, "game.json"))
 			if err := json.Unmarshal(data, &game); err != nil {
 				t.Fatal(err)
 			}
-			if game.Orientation != "landscape" || len(game.Subpackages) != 1 || game.Subpackages[0].Name != "nsgo-app" || game.Subpackages[0].Root != "nsgo-app/" {
+			subpackages := miniGameSubpackagesOf(t, mg, data)
+			if game.Orientation != "landscape" || len(subpackages) != 1 || subpackages[0].Name != "nsgo-app" || subpackages[0].Root != "nsgo-app/" {
 				t.Fatalf("game.json = %s", data)
 			}
 			if (game.IOSHighPerformance != nil) != (mg.name == "wechat") {
@@ -129,7 +127,7 @@ func TestMiniGameProject(t *testing.T) {
 			}
 			// Written twice, the files do not change.
 			before, _ := os.ReadFile(filepath.Join(dir, "game.json"))
-			if err := writeMiniGame(p, mg, dir, []byte("module")); err != nil {
+			if _, err := writeMiniGame(p, mg, dir, []byte("module")); err != nil {
 				t.Fatal(err)
 			}
 			if after, _ := os.ReadFile(filepath.Join(dir, "game.json")); string(after) != string(before) {
@@ -168,7 +166,7 @@ function require(name) {
     case './runtime.js': m = load(srcRuntime); break
     case './polyfills.js': m = load(srcPolyfills); var install = m.install; m.install = function (g, host) { log.push('polyfills'); return install(g, host) }; break
     case './net.js': m = load(srcNet); break
-    case './config.js': m = { platform: 'wechat', wasm: 'nsgo-app/app.wasm.br', subpackage: 'nsgo-app', env: {} }; break
+    case './config.js': m = Object.assign({ platform: 'wechat', wasm: 'nsgo-app/app.wasm.br', subpackage: 'nsgo-app', moduleBytes: 300, env: {} }, typeof testConfig === 'object' ? testConfig : {}); break
     case './tree.js': m = { Tree: class {} }; break
     case './speak.js': m = { createSpeaker() {} }; break
     case './updates.js': m = { updateManager: () => null }; break
@@ -190,14 +188,22 @@ var minigame = load(srcMinigame)`)
 
 func TestMiniGameRuntimeStartsGoAndForwardsTouches(t *testing.T) {
 	vm := runRandomModule(t)
+	runJS(t, vm, `var testConfig = {
+  subpackages: [{ name: 'levels', root: 'subpackages/levels/', preload: true, bytes: 100 }, { name: 'music', root: 'subpackages/music/', preload: false, bytes: 50 }],
+  assets: { 'l1.yaml': 'levels', 'theme.m4a': 'music' },
+  loader: { background: '#0b1020', progress: '#f2c14e' },
+}`)
 	loadMiniGameRuntime(t, vm)
-	runJS(t, vm, `var handlers = {}, frames = [], events = []
-var screen = { width: 0, height: 0 }
+	runJS(t, vm, `var handlers = {}, frames = [], events = [], painted = []
+var screen = { width: 0, height: 0, getContext() { return ctx } }
+var ctx = { save() {}, restore() {}, fillRect(x, y, w, h) { if (this.globalAlpha === 1 && this.fillStyle === '#f2c14e') painted.push(w) } }
 var host = {
   api: {}, screen: screen,
-  subpackages() { return [{ name: 'levels', root: 'subpackages/levels/' }] },
-  exists(path) { return path === 'subpackages/levels/resources/l1.yaml' },
-  loadSubpackage(name) { log.push('load:' + name); return Promise.resolve() },
+  loadSubpackage(name, onProgress) {
+    log.push('load:' + name)
+    if (name === 'nsgo-app') onProgress({ progress: 50, totalBytesWritten: 150, totalBytesExpectedToWrite: 300 })
+    return Promise.resolve()
+  },
   instantiate(path) { log.push('instantiate:' + path); return Promise.resolve({ instance: {} }) },
   device() { return { width: 375, height: 812, pixelRatio: 3 } },
   measure() { return 0 }, measureMetrics() { return null },
@@ -211,12 +217,20 @@ minigame.start(host).then(function (gm) { game = gm }, function (e) { failed = e
 	runJS(t, vm, `if (failed) throw failed
 check(game, 'the game did not start')
 check(log.join() === 'seed,load:nsgo-app,load:levels,instantiate:nsgo-app/app.wasm.br,polyfills,run', 'start order ' + log.join())
+check(!('onThemeChange' in handlers), 'registered onThemeChange, which mini games do not have')
 check(screen.width === 1125 && screen.height === 2436, 'screen ' + screen.width + 'x' + screen.height)
 var bridge = window.g.nsgoMP
 check(bridge.screen === screen, 'the bridge has no screen')
-check(bridge.resourceRoots.join() === '/resources/,resources/,subpackages/levels/resources/', 'roots ' + bridge.resourceRoots.join())
+check(bridge.platform === 'wechat', 'platform ' + bridge.platform)
 check(bridge.assetPath('l1.yaml') === 'subpackages/levels/resources/l1.yaml', 'asset in a subpackage ' + bridge.assetPath('l1.yaml'))
 check(bridge.assetPath('a.png') === 'resources/a.png', 'asset in the main package ' + bridge.assetPath('a.png'))
+check(bridge.assetRoots('theme.m4a').join() === '/subpackages/music/resources/,subpackages/music/resources/', 'roots ' + bridge.assetRoots('theme.m4a').join())
+check(bridge.assetRoots('a.png').join() === '/resources/,resources/', 'main roots ' + bridge.assetRoots('a.png').join())
+check(bridge.assetSubpackage('l1.yaml') === null, 'a preloaded subpackage is pending')
+check(bridge.assetSubpackage('theme.m4a') === 'music', 'a lazy subpackage is not pending')
+check(bridge.assetSubpackage('a.png') === null, 'the main package is pending')
+// The bar is drawn empty, at half the module's bytes (150 of 400), at the whole module's (300 of 400), and full once both loaded: 192 points at 3x is 576 pixels.
+check(painted.join() === '0,216,432,576', 'loader painted ' + painted.join())
 bridge.event = function () { events.push(JSON.stringify(Array.prototype.slice.call(arguments))) }
 handlers.onTouchStart({ changedTouches: [{ identifier: 4, clientX: 10, clientY: 20 }], touches: [{ identifier: 4, clientX: 10, clientY: 20 }] })
 handlers.onTouchEnd({ changedTouches: [{ identifier: 4, clientX: 11, clientY: 21 }], touches: [] })
@@ -231,15 +245,70 @@ bridge.tick()
 check(frames.length === 1, 'a stopped game asked for a frame')`)
 }
 
-func TestMiniGameRuntimeReadsDeclaredSubpackages(t *testing.T) {
+// TestMiniGameRuntimeLoadsSubpackagesLazily checks the bridge's lazy loading with a stand-in host: a subpackage loads once however many readers ask, every waiter hears when it has, and a failed load reaches every waiter as its reason and is tried again on the next read.
+func TestMiniGameRuntimeLoadsSubpackagesLazily(t *testing.T) {
 	vm := runRandomModule(t)
 	loadMiniGameRuntime(t, vm)
-	got := runJS(t, vm, `var files = { 'game.json': JSON.stringify({ subPackages: [{ name: 'nsgo-app', root: 'nsgo-app/' }, { name: 'levels', root: 'subpackages/levels' }, { root: 'subpackages/music/' }] }) }
-var api = { getFileSystemManager() { return { readFileSync(p) { if (!(p in files)) throw new Error('no ' + p); return files[p] } } } }
-JSON.stringify(minigame.declaredSubpackages(api)) + ' ' + JSON.stringify(minigame.declaredSubpackages({ getFileSystemManager() { return { readFileSync() { throw new Error('none') } } } }))`)
-	if want := `[{"name":"levels","root":"subpackages/levels/"},{"name":"subpackages/music/","root":"subpackages/music/"}] []`; got != want {
-		t.Fatalf("subpackages = %s, want %s", got, want)
-	}
+	runJS(t, vm, `var asked = [], answers = {}
+var host = {
+  loadSubpackage(name) {
+    asked.push(name)
+    return new Promise(function (resolve, reject) { answers[name] = { resolve: resolve, reject: reject } })
+  },
+}
+var packages = minigame.resourcePackages(host, [{ name: 'music', root: 'subpackages/music/' }, { name: 'levels', root: 'subpackages/levels/' }], { 'theme.m4a': 'music', 'sfx/hit.wav': 'music', 'l1.yaml': 'levels' })
+var heard = []
+function read(path) {
+  var name = packages.pending(path)
+  if (!name) { heard.push(path + ':now'); return }
+  packages.load(name).then(function () { heard.push(path + ':ok') }, function (e) { heard.push(path + ':' + e.errMsg) })
+}
+read('theme.m4a'); read('sfx/hit.wav'); read('a.png')`)
+	runJS(t, vm, `check(asked.join() === 'music', 'asked ' + asked.join())
+check(heard.join() === 'a.png:now', 'heard before the load ' + heard.join())
+answers.music.resolve()`)
+	runJS(t, vm, `check(heard.join() === 'a.png:now,theme.m4a:ok,sfx/hit.wav:ok', 'heard ' + heard.join())
+check(packages.pending('theme.m4a') === null, 'a loaded subpackage is still pending')
+heard = []
+read('l1.yaml'); read('l1.yaml')`)
+	runJS(t, vm, `check(asked.join() === 'music,levels', 'asked ' + asked.join())
+answers.levels.reject({ errMsg: 'loadSubpackage:fail network' })`)
+	runJS(t, vm, `check(heard.join() === 'l1.yaml:loadSubpackage:fail network,l1.yaml:loadSubpackage:fail network', 'heard ' + heard.join())
+check(packages.pending('l1.yaml') === 'levels', 'a failed subpackage is not pending')
+read('l1.yaml')`)
+	runJS(t, vm, `check(asked.join() === 'music,levels,levels', 'a failed load was not tried again: ' + asked.join())`)
+}
+
+// TestMiniGameRuntimeBridgeReportsLoadFailures checks the bridge Go calls: loadSubpackage answers null once loaded and the host's errMsg when the load fails.
+func TestMiniGameRuntimeBridgeReportsLoadFailures(t *testing.T) {
+	vm := runRandomModule(t)
+	runJS(t, vm, `var testConfig = { subpackages: [{ name: 'levels', root: 'subpackages/levels/', preload: false, bytes: 10 }], assets: { 'l1.yaml': 'levels' } }`)
+	loadMiniGameRuntime(t, vm)
+	runJS(t, vm, `var fail = true, loads = 0
+var host = {
+  api: {}, screen: { width: 0, height: 0 },
+  loadSubpackage(name) {
+    if (name === 'levels') { loads++; return fail ? Promise.reject({ errMsg: 'loadSubpackage:fail timeout' }) : Promise.resolve() }
+    return Promise.resolve()
+  },
+  instantiate() { return Promise.resolve({ instance: {} }) },
+  device() { return { width: 10, height: 10, pixelRatio: 1 } },
+  measure() { return 0 }, measureMetrics() { return null },
+  random: random.hostSource({ getRandomValues(o) { o.success({ randomValues: new Uint8Array(o.length).fill(7).buffer }) } }),
+  setTimeout() { return 1 }, clearTimeout() {}, requestFrame() { return 1 }, cancelFrame() {}, on() {},
+}
+var answers = []
+minigame.start(host).then(function () {
+  var bridge = window.g.nsgoMP
+  check(loads === 0, 'a lazy subpackage loaded before Go started')
+  bridge.loadSubpackage('levels', function (e) {
+    answers.push(e)
+    fail = false
+    bridge.loadSubpackage('levels', function (e) { answers.push(e); answers.push(bridge.assetSubpackage('l1.yaml')) })
+  })
+})`)
+	runJS(t, vm, `check(JSON.stringify(answers) === '["loadSubpackage:fail timeout",null,null]', 'answers ' + JSON.stringify(answers))
+check(loads === 2, 'loads ' + loads)`)
 }
 
 // TestMiniGameInstantiateKeepsThePlatformsError checks that a module no loader takes is reported with the platform loader's error, not the standard WebAssembly's refusal of a path that comes after it.

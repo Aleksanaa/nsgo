@@ -101,6 +101,33 @@ func TestAssetReaderMoreRoots(t *testing.T) {
 	}
 }
 
+// TestAssetReaderLocates checks a reader with locate, as a mini game's: it reads a path from the roots locate gives once it has loaded what holds the path, and answers locate's error, a subpackage that did not load, without reading.
+func TestAssetReaderLocates(t *testing.T) {
+	files := &standInFiles{files: map[string][]byte{
+		"subpackages/level1/resources/level1/map.tmx": []byte("<map/>"),
+	}}
+	failed := errors.New("subpackage level1 did not load")
+	var located []string
+	r := &assetReader{api: files.api(t), locate: func(_ context.Context, p string) ([]string, error) {
+		located = append(located, p)
+		if p == "level2/map.tmx" {
+			return nil, failed
+		}
+		return []string{"/subpackages/level1/resources/", "subpackages/level1/resources/"}, nil
+	}}
+	data, err := r.read(context.Background(), "level1/map.tmx")
+	if err != nil || string(data) != "<map/>" {
+		t.Fatalf("read = %q, %v", data, err)
+	}
+	files.asked = nil
+	if _, err := r.read(context.Background(), "level2/map.tmx"); !errors.Is(err, failed) {
+		t.Fatalf("read of an asset whose subpackage failed = %v", err)
+	}
+	if len(files.asked) != 0 || !slices.Equal(located, []string{"level1/map.tmx", "level2/map.tmx"}) {
+		t.Errorf("asked %q, located %q", files.asked, located)
+	}
+}
+
 func TestAssetReaderMissingIsNotExist(t *testing.T) {
 	for _, tc := range []struct {
 		name string

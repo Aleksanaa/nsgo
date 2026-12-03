@@ -4,8 +4,10 @@ package miniprogram
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"slices"
+	"strings"
 	"sync"
 	"syscall/js"
 	"testing"
@@ -94,6 +96,33 @@ type audioHarness struct {
 	// assets are what readAsset answers.
 	assets map[string][]byte
 	read   []string
+	// finder is the player's asset finder.
+	finder *standInFinder
+}
+
+// standInFinder puts every asset in subpackages/level1/ and has the paths in lazy wait for that subpackage, answering each waiter when the test calls finish.
+type standInFinder struct {
+	lazy    map[string]bool
+	waiting []func(error)
+}
+
+func (f *standInFinder) path(p string) string { return "subpackages/level1/resources/" + p }
+
+func (f *standInFinder) need(p string, done func(error)) bool {
+	if !f.lazy[p] {
+		return true
+	}
+	f.waiting = append(f.waiting, done)
+	return false
+}
+
+// finish answers the waiters with err, as the runtime does once the subpackage loads or fails, without the surface's lock.
+func (f *standInFinder) finish(err error) {
+	waiting := f.waiting
+	f.waiting = nil
+	for _, done := range waiting {
+		done(err)
+	}
 }
 
 type audioReport struct {
@@ -110,10 +139,10 @@ func newAudioHarness(t *testing.T) *audioHarness {
 		}
 		return nil, fs.ErrNotExist
 	}
-	assetPath := func(p string) string { return "subpackages/level1/resources/" + p }
+	h.finder = &standInFinder{lazy: map[string]bool{}}
 	h.a = newGameAudio(h.api, &h.mu, func(ev driver.Event) {
 		h.events = append(h.events, audioReport{ev.Count, *ev.Data.(*driver.AudioEvent)})
-	}, read, assetPath)
+	}, read, h.finder)
 	return h
 }
 
@@ -353,6 +382,45 @@ func TestMiniGamePlayerSourcesAndErrors(t *testing.T) {
 	h.do(3, driver.AudioRequest{Command: driver.AudioResume})
 	if e := h.wait(3, driver.AudioFailure); e.Error != driver.AudioNotSupported {
 		t.Errorf("unreadable source: %+v", e)
+	}
+}
+
+// TestMiniGamePlayerWaitsForItsSubpackage checks that a player whose asset is in a subpackage not loaded yet holds its requests until the subpackage loads, then carries them out in order, and fails with the subpackage's error when it does not load.
+func TestMiniGamePlayerWaitsForItsSubpackage(t *testing.T) {
+	h := newAudioHarness(t)
+	h.finder.lazy["music/theme.mp3"] = true
+	h.do(1, driver.AudioRequest{Command: driver.AudioOpen, Source: driver.ImageSource{URI: "asset:music/theme.mp3"}, Volume: 1, Rate: 1})
+	h.do(1, driver.AudioRequest{Command: driver.AudioSet, Volume: 0.5, Rate: 1})
+	h.do(1, driver.AudioRequest{Command: driver.AudioResume})
+	if n := h.api.Get("inners").Length(); n != 0 {
+		t.Fatalf("%d InnerAudioContexts made before the subpackage loaded", n)
+	}
+	h.finder.finish(nil)
+	c := h.inner(0)
+	if src := c.Get("src").String(); src != "subpackages/level1/resources/music/theme.mp3" {
+		t.Errorf("src = %q", src)
+	}
+	if c.Get("volume").Float() != 0.5 || strings.Join(calls(c), ",") != "play" {
+		t.Errorf("held requests not carried out in order: volume %v, calls %v", c.Get("volume").Float(), calls(c))
+	}
+
+	h.do(2, driver.AudioRequest{Command: driver.AudioOpen, Source: driver.ImageSource{URI: "asset:music/theme.mp3"}, Volume: 1, Rate: 1})
+	h.do(2, driver.AudioRequest{Command: driver.AudioResume})
+	h.finder.finish(errors.New("subpackage level1 did not load: network down"))
+	if e := h.wait(2, driver.AudioFailure); e.Error != driver.AudioNetwork || !strings.Contains(e.Message, "network down") {
+		t.Errorf("failed load: %+v", e)
+	}
+	if n := h.api.Get("inners").Length(); n != 1 {
+		t.Errorf("a player whose subpackage failed made an InnerAudioContext")
+	}
+
+	// A player closed while its subpackage loads is not opened afterwards.
+	h.do(3, driver.AudioRequest{Command: driver.AudioOpen, Source: driver.ImageSource{URI: "asset:music/theme.mp3"}, Volume: 1, Rate: 1})
+	h.do(3, driver.AudioRequest{Command: driver.AudioResume})
+	h.do(3, driver.AudioRequest{Command: driver.AudioClose})
+	h.finder.finish(nil)
+	if n := h.api.Get("inners").Length(); n != 1 || h.count(3, driver.AudioFailure) != 0 {
+		t.Errorf("a closed player went on after its subpackage loaded")
 	}
 }
 

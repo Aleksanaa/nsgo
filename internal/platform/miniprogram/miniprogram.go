@@ -78,6 +78,8 @@ type surface struct {
 	files map[string]string
 	// assetPath, when set, is the package path of an asset: path's file; nil reads them all from resources/. A mini game's resources may be in its subpackages too.
 	assetPath func(p string) string
+	// assetNeed, when set, reports whether an asset: path can be loaded now, and otherwise loads what holds it and calls done once it has, with the error that kept it from loading (a mini game's subpackages, minigame_assets.go).
+	assetNeed func(p string, done func(error)) bool
 	// onImageLoad, when set, is called as an image finishes loading: a mini game paints its screen again.
 	onImageLoad func()
 	// appearance is the one the app forces, AppearanceSystem for none.
@@ -476,6 +478,8 @@ func (s *surface) canvasPixelFrame(pixels *image.RGBA) js.Value {
 type canvasImage struct {
 	img            js.Value
 	loaded, failed bool
+	// err is why the image did not load when something before the host's image failed, such as the subpackage holding it.
+	err            error
 	onload         js.Func
 	onerror        js.Func
 	texture        canvasmesh.Texture
@@ -561,6 +565,26 @@ func (s *surface) canvasImage(src driver.ImageSource, id driver.NodeID) *canvasI
 	im.onerror = js.FuncOf(func(js.Value, []js.Value) any { done(false); return nil })
 	im.img.Set("onload", im.onload)
 	im.img.Set("onerror", im.onerror)
+	if path, ok := strings.CutPrefix(src.URI, "asset:"); ok && len(src.Data) == 0 && s.assetNeed != nil {
+		ready := s.assetNeed(strings.TrimPrefix(path, "/"), func(err error) {
+			s.mu.Lock()
+			cur, exists := s.images.peek(key)
+			current := exists && cur == im
+			if current && err == nil {
+				im.img.Set("src", s.imageURL(src))
+			}
+			if current && err != nil {
+				im.err = err
+			}
+			s.mu.Unlock()
+			if current && err != nil {
+				done(false)
+			}
+		})
+		if !ready {
+			return im
+		}
+	}
 	im.img.Set("src", s.imageURL(src))
 	return im
 }

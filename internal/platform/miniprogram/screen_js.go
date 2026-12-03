@@ -178,7 +178,11 @@ func (sc surfaceContent) image(v *view, c *driver.ImageConfig, box driver.Size) 
 		if !im.loaded {
 			if im.failed && v.imageNatural == (driver.Size{}) {
 				v.imageNatural = driver.Size{Width: -1, Height: -1}
-				s.m.send(v, driver.Event{Kind: driver.EventError, Text: "nsgo: the image did not load"})
+				text := "nsgo: the image did not load"
+				if im.err != nil {
+					text += ": " + im.err.Error()
+				}
+				s.m.send(v, driver.Event{Kind: driver.EventError, Text: text})
 				s.m.send(v, driver.Event{Kind: driver.EventLoadEnd})
 			}
 			return im.failed

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -289,6 +290,43 @@ type MiniGameConfig struct {
 	Orientation string `yaml:"orientation"`
 	// IOSHighPerformance runs a WeChat mini game in WeChat's high-performance mode on iOS, which gives WebAssembly a JIT but holds the game to a lower memory ceiling; the AppID must have the mode enabled on the WeChat MP platform first.
 	IOSHighPerformance bool `yaml:"ios_high_performance"`
+	// Subpackages move resources out of the main package, which the platforms hold to 4 MB, into subpackages of their own, each loaded before the game starts or the first time something reads one of its files.
+	Subpackages []MiniGameSubpackage `yaml:"subpackages"`
+}
+
+// MiniGameSubpackage is one of nsgo.yaml's minigame.subpackages.
+type MiniGameSubpackage struct {
+	// Name names the subpackage in game.json and its folder, subpackages/<name>/: letters, digits, _ and -, starting with a letter or digit, at most 64 characters.
+	Name string `yaml:"name"`
+	// Resources are the files it holds, as paths under resources/: a file, a folder and everything in it, or a path.Match pattern, which also takes everything in a folder it matches.
+	Resources []string `yaml:"resources"`
+	// Preload loads the subpackage before the game's Go code starts, as the module's own subpackage loads; otherwise it loads the first time something reads one of its files.
+	Preload bool `yaml:"preload"`
+}
+
+// Matches reports whether rel, a slash-separated path under resources/, is one of s's resources.
+func (s MiniGameSubpackage) Matches(rel string) bool {
+	for _, pattern := range s.Resources {
+		if MatchMiniGameResource(pattern, rel) {
+			return true
+		}
+	}
+	return false
+}
+
+// MatchMiniGameResource reports whether rel, a slash-separated path under resources/, is pattern or lies in a folder pattern names or matches.
+func MatchMiniGameResource(pattern, rel string) bool {
+	pattern = strings.TrimSuffix(pattern, "/")
+	for p := rel; ; {
+		if ok, _ := path.Match(pattern, p); ok {
+			return true
+		}
+		i := strings.LastIndexByte(p, '/')
+		if i < 0 {
+			return false
+		}
+		p = p[:i]
+	}
 }
 
 // AppleConfig is nsgo.yaml's apple section.
@@ -689,6 +727,9 @@ func (c *Config) Validate() error {
 	case "", "portrait", "landscape":
 	default:
 		return fmt.Errorf("nsgo.yaml: minigame.orientation %q must be portrait or landscape", c.MiniGame.Orientation)
+	}
+	if err := validateMiniGameSubpackages(c.MiniGame.Subpackages); err != nil {
+		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
 	if c.MiniProgram.WeChatSpeechPlugin != "" {
 		v := strings.TrimSpace(c.MiniProgram.WeChatSpeechPlugin)

@@ -34,9 +34,9 @@ type gameAudio struct {
 	// mu is the surface's lock.
 	mu       *sync.Mutex
 	dispatch func(driver.Event)
-	// readAsset reads an asset: path from the package's resource roots; assetPath is the package path an asset: path's file is at.
+	// readAsset reads an asset: path from the package's resource roots; assets knows the package path an asset: path's file is at and loads the subpackage it is in.
 	readAsset func(context.Context, string) ([]byte, error)
-	assetPath func(string) string
+	assets    gameAssetFinder
 	// output is the WebAudioContext sounds decode and play on, made on the first load.
 	output  js.Value
 	sounds  map[uint32]*gameSound
@@ -68,8 +68,14 @@ type gameVoice struct {
 	restricted           bool
 }
 
-func newGameAudio(api js.Value, mu *sync.Mutex, dispatch func(driver.Event), readAsset func(context.Context, string) ([]byte, error), assetPath func(string) string) *gameAudio {
-	return &gameAudio{api: api, mu: mu, dispatch: dispatch, readAsset: readAsset, assetPath: assetPath,
+// gameAssetFinder is what players need of gameAssets: a resource's package path, and its subpackage loaded before the player's src names it.
+type gameAssetFinder interface {
+	path(p string) string
+	need(p string, done func(error)) bool
+}
+
+func newGameAudio(api js.Value, mu *sync.Mutex, dispatch func(driver.Event), readAsset func(context.Context, string) ([]byte, error), assets gameAssetFinder) *gameAudio {
+	return &gameAudio{api: api, mu: mu, dispatch: dispatch, readAsset: readAsset, assets: assets,
 		sounds: map[uint32]*gameSound{}, players: map[uint32]*gamePlayer{}}
 }
 
@@ -115,8 +121,10 @@ func (a *gameAudio) handle(id uint32, r *driver.AudioRequest) {
 		a.unload(id)
 	case driver.AudioOpen:
 		a.closePlayer(id)
-		a.players[id] = &gamePlayer{audio: a, id: id, source: r.Source, volume: r.Volume, rate: r.Rate, loop: r.Loop,
+		p := &gamePlayer{audio: a, id: id, source: r.Source, volume: r.Volume, rate: r.Rate, loop: r.Loop,
 			loopStart: r.LoopStart, interval: r.ProgressInterval, position: r.Position, session: r.Session}
+		a.players[id] = p
+		p.awaitAsset()
 	case driver.AudioClose:
 		a.closePlayer(id)
 	default:

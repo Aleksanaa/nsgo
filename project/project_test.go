@@ -486,3 +486,65 @@ registries:
 		})
 	}
 }
+
+func TestLoadMiniGameSubpackages(t *testing.T) {
+	dir := t.TempDir()
+	writeYAML(t, dir, "name: App\nminigame:\n  subpackages:\n    - {name: shared, resources: [sprites/chars, audio/], preload: true}\n    - {name: chapter-1, resources: ['sprites/monsters/ch1_*', ground/1.jpg]}\n")
+	cfg, err := project.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	subs := cfg.MiniGame.Subpackages
+	if len(subs) != 2 || subs[0].Name != "shared" || !subs[0].Preload || subs[1].Preload || !slices.Equal(subs[1].Resources, []string{"sprites/monsters/ch1_*", "ground/1.jpg"}) {
+		t.Fatalf("subpackages = %+v", subs)
+	}
+	for rel, want := range map[string]string{
+		"sprites/chars/hero.png":            "shared",
+		"audio/theme.m4a":                   "shared",
+		"sprites/monsters/ch1_blob.png":     "chapter-1",
+		"sprites/monsters/ch1_dir/blob.png": "chapter-1",
+		"ground/1.jpg":                      "chapter-1",
+		"ground/2.jpg":                      "",
+		"sprites/characters.png":            "",
+		"audio.txt":                         "",
+	} {
+		got := ""
+		for _, s := range subs {
+			if s.Matches(rel) {
+				got = s.Name
+			}
+		}
+		if got != want {
+			t.Errorf("%s is in %q, want %q", rel, got, want)
+		}
+	}
+}
+
+func TestLoadMiniGameSubpackagesRefused(t *testing.T) {
+	for _, tc := range []struct{ name, subs, want string }{
+		{"bad name", "[{name: 'a b', resources: [x]}]", "name \"a b\""},
+		{"long name", "[{name: " + strings.Repeat("a", 65) + ", resources: [x]}]", "at most 64"},
+		{"reserved", "[{name: nsgo-app, resources: [x]}]", "module's own subpackage"},
+		{"repeated", "[{name: Levels, resources: [x]}, {name: levels, resources: [y]}]", "name the same subpackage"},
+		{"empty", "[{name: a}]", "resources is empty"},
+		{"absolute", "[{name: a, resources: [/x]}]", "path under resources/"},
+		{"parent", "[{name: a, resources: [../x]}]", "path under resources/"},
+		{"backslash", "[{name: a, resources: ['x\\y']}]", "path under resources/"},
+		{"dot", "[{name: a, resources: [.]}]", "path under resources/"},
+		{"bad pattern", "[{name: a, resources: ['x[']}]", "not a valid pattern"},
+		{"twice", "[{name: a, resources: [x, x/]}]", "twice"},
+		{"same path", "[{name: a, resources: [x]}, {name: b, resources: [x]}]", "take the same files"},
+		{"nested folder", "[{name: a, resources: [x]}, {name: b, resources: [x/y.png]}]", "take the same files"},
+		{"pattern takes a path", "[{name: a, resources: ['lv*']}, {name: b, resources: [lv1/a.png]}]", "take the same files"},
+		{"pattern in a folder", "[{name: a, resources: ['lv1/*.png']}, {name: b, resources: [lv1]}]", "take the same files"},
+		{"unknown field", "[{name: a, resources: [x], lazy: true}]", "lazy"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeYAML(t, dir, "name: App\nminigame:\n  subpackages: "+tc.subs+"\n")
+			if _, err := project.Load(dir); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Load error = %v, want substring %q", err, tc.want)
+			}
+		})
+	}
+}

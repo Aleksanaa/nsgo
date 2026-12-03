@@ -44,7 +44,9 @@ func Run(app engine.App, opts Options) {
 	s.m.scrollChanged = gm.input.scrollChanged
 	s.m.clock = func() time.Duration { return time.Since(s.started) }
 	s.m.focusChanged = gm.focusChanged
-	s.assetPath = func(p string) string { return bridge.Call("assetPath", p).String() }
+	assets := gameAssets{bridge: bridge}
+	s.assetPath = assets.path
+	s.assetNeed = assets.need
 	s.onImageLoad = gm.invalidate
 	s.appearance = opts.Appearance
 	s.env = s.environment()
@@ -55,25 +57,16 @@ func Run(app engine.App, opts Options) {
 	if id == "" {
 		id = "default"
 	}
-	var roots []string
-	if list := bridge.Get("resourceRoots"); list.Type() == js.TypeObject {
-		for i := range list.Length() {
-			roots = append(roots, list.Index(i).String())
-		}
-	}
-	if len(roots) == 0 {
-		roots = packageResourceRoots
-	}
-	assets := newAssetReader(s.api, roots...)
-	gm.speaker = newGameAudio(s.api, &s.mu, s.dispatch, assets.read, s.assetPath)
+	reader := &assetReader{api: s.api, locate: assets.locate}
+	gm.speaker = newGameAudio(s.api, &s.mu, s.dispatch, reader.read, assets)
 	updater := s.initUpdates(opts)
-	gm.loadFonts(opts.Fonts, assets.read)
+	gm.loadFonts(opts.Fonts, reader.read)
 	s.engine = engine.Start(gm, app, engine.Options{
 		Size: size, Environment: s.env, Appearance: opts.Appearance,
 		Updater:   updater,
 		Storage:   engine.NewStorage(&storage{api: s.api, prefix: "nsgo:" + id + ":"}),
 		Secrets:   s.secretsStore(),
-		ReadAsset: assets.read,
+		ReadAsset: reader.read,
 	})
 	bridge.Set("event", js.FuncOf(func(_ js.Value, args []js.Value) any {
 		gm.event(args)

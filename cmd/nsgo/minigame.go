@@ -27,18 +27,20 @@ type miniGamePlatform struct {
 	project, tourist string
 	// tool is its developer tool on macOS, download where to get it.
 	tool, download string
+	// subpackagesKey is the key game.json declares subpackages under.
+	subpackagesKey string
 	// mainLimit is the most the main package may hold, totalLimit every package together, subpackageLimit one ordinary subpackage (0 for no limit of its own).
 	mainLimit, totalLimit, subpackageLimit int64
 }
 
-// The limits, as the platforms documented them on 2026-12-03: WeChat's subpackage guide (main package 4 MB, all packages 30 MB, an ordinary subpackage unlimited) and Douyin's code package rules (main package 4 MB, a subpackage 20 MB, the whole game 20 MB).
+// The limits, as the platforms documented them on 2026-12-03: WeChat's subpackage guide (https://developers.weixin.qq.com/minigame/dev/guide/base-ability/subPackage/useSubPackage.html: main package 4 MB, all packages 30 MB, an ordinary subpackage unlimited, declared under game.json's subpackages) and Douyin's development guide (https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/guide/dev-guide/bytedance-mini-game: main package 4 MB, a subpackage 20 MB, the whole game 20 MB) and subpackage guide (https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/guide/basic-function/subpackages/basic: declared under game.json's subPackages, in camel case).
 var miniGamePlatforms = []miniGamePlatform{
 	{name: "wechat", title: "WeChat", project: "project.config.json", tourist: "touristappid",
 		tool: "/Applications/wechatwebdevtools.app", download: "https://developers.weixin.qq.com/minigame/dev/devtools/download.html",
-		mainLimit: 4 << 20, totalLimit: 30 << 20},
+		subpackagesKey: "subpackages", mainLimit: 4 << 20, totalLimit: 30 << 20},
 	{name: "douyin", title: "Douyin", project: "project.config.json",
 		tool: "/Applications/抖音开发者工具.app", download: "https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/guide/dev-tools/developer-instrument-update-and-download",
-		mainLimit: 4 << 20, totalLimit: 20 << 20, subpackageLimit: 20 << 20},
+		subpackagesKey: "subPackages", mainLimit: 4 << 20, totalLimit: 20 << 20, subpackageLimit: 20 << 20},
 }
 
 // miniGameTargets are the mini game targets' names.
@@ -104,7 +106,8 @@ func buildMiniGame(ctx context.Context, p *project, mg miniGamePlatform, dir str
 		return err
 	}
 	stage(ctx, "writing the project")
-	if err := writeMiniGame(p, mg, dir, module); err != nil {
+	layout, err := writeMiniGame(p, mg, dir, module)
+	if err != nil {
 		return err
 	}
 	if _, from := mg.appID(p, dir); from == appIDMiniProgram {
@@ -118,6 +121,10 @@ func buildMiniGame(ctx context.Context, p *project, mg miniGamePlatform, dir str
 		if err := writeFile(filepath.Join(dir, miniprogramSubpackage, "app.wasm.br"), module); err != nil {
 			return err
 		}
+		// The module's size weighs the loader's progress.
+		if err := writeMiniGameConfig(p, mg, dir, layout); err != nil {
+			return err
+		}
 	}
 	return mg.checkSizes(measureMiniGame(dir))
 }
@@ -126,6 +133,8 @@ func buildMiniGame(ctx context.Context, p *project, mg miniGamePlatform, dir str
 type miniGameSizes struct {
 	main, module int64
 	subpackages  map[string]int64
+	// biggest are the main package's largest resources, largest first, which the error for a main package past its limit names.
+	biggest []miniGameFile
 }
 
 func (z miniGameSizes) total() int64 {
@@ -150,14 +159,22 @@ func measureMiniGame(dir string) miniGameSizes {
 	for _, n := range z.subpackages {
 		z.main -= n
 	}
+	z.biggest = biggestResources(dir, 5)
 	return z
 }
 
 // checkSizes refuses packages past mg's limits, naming the package, its size and the limit.
 func (mg miniGamePlatform) checkSizes(z miniGameSizes) error {
 	if z.main > mg.mainLimit {
-		return fmt.Errorf("the main package is %s, past the %s a %s mini game's main package holds: every resource goes in it, as nsgo build moves none into subpackages yet, so keep fewer or smaller resources",
-			formatSize(z.main), formatSize(mg.mainLimit), mg.title)
+		msg := fmt.Sprintf("the main package is %s, past the %s a %s mini game's main package holds", formatSize(z.main), formatSize(mg.mainLimit), mg.title)
+		if len(z.biggest) == 0 {
+			return errors.New(msg)
+		}
+		names := make([]string, len(z.biggest))
+		for i, f := range z.biggest {
+			names[i] = fmt.Sprintf("%s (%s)", f.path, formatSize(f.size))
+		}
+		return fmt.Errorf("%s; its biggest resources are %s: move resources into subpackages with nsgo.yaml's minigame.subpackages, each a name and the resources it takes, preload: true for those the game shows first", msg, strings.Join(names, ", "))
 	}
 	if mg.subpackageLimit > 0 {
 		if z.module > mg.subpackageLimit {
@@ -184,17 +201,30 @@ func (mg miniGamePlatform) checkSizes(z miniGameSizes) error {
 
 // minigameConfig is nsgo/config.js: what the runtime starts the game with.
 type minigameConfig struct {
-	Platform   string            `json:"platform"`
-	Wasm       string            `json:"wasm"`
-	Subpackage string            `json:"subpackage"`
-	Env        map[string]string `json:"env"`
+	Platform   string `json:"platform"`
+	Wasm       string `json:"wasm"`
+	Subpackage string `json:"subpackage"`
+	// ModuleBytes is the module subpackage's size, its share of the loader's progress.
+	ModuleBytes int64 `json:"moduleBytes"`
+	// Subpackages are nsgo.yaml's minigame.subpackages as laid out, and Assets the subpackage each resource moved into one is in, by its path under resources/.
+	Subpackages []miniGameSubpackage `json:"subpackages"`
+	Assets      map[string]string    `json:"assets"`
+	// Loader is the colors the runtime paints its progress bar in while the module and the preloaded subpackages load.
+	Loader minigameLoader     `json:"loader"`
+	Env    map[string]string `json:"env"`
+}
+
+// minigameLoader is the loader's colors, #RRGGBB, from nsgo.yaml's launch_screen; empty ones follow the system's appearance.
+type minigameLoader struct {
+	Background string `json:"background"`
+	Progress   string `json:"progress"`
 }
 
 // miniGameShared are the mini programs' runtime files a mini game runs too: runtime.js for its codecs, loaders and Go's global object, and what it requires.
 var miniGameShared = []string{"api.js", "pixels.js", "random.js", "runtime.js", "signin.js", "speak.js", "tree.js", "updates.js"}
 
-// writeMiniGame writes the runtime, module and project files for mg to dir. A project written before keeps its AppID, as a mini program's does.
-func writeMiniGame(p *project, mg miniGamePlatform, dir string, module []byte) error {
+// writeMiniGame writes the runtime, module and project files for mg to dir, with the resources laid out into nsgo.yaml's subpackages, and returns that layout. A project written before keeps its AppID, as a mini program's does.
+func writeMiniGame(p *project, mg miniGamePlatform, dir string, module []byte) (miniGameLayout, error) {
 	err := fs.WalkDir(minigameRuntime, "minigame", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
@@ -206,32 +236,75 @@ func writeMiniGame(p *project, mg miniGamePlatform, dir string, module []byte) e
 		return writeFile(filepath.Join(dir, filepath.FromSlash(strings.TrimPrefix(path, "minigame/"))), data)
 	})
 	if err != nil {
-		return err
+		return miniGameLayout{}, err
 	}
 	for _, name := range miniGameShared {
 		data, err := miniprogramRuntime.ReadFile("miniprogram/common/nsgo/" + name)
 		if err != nil {
-			return err
+			return miniGameLayout{}, err
 		}
 		if err := writeFile(filepath.Join(dir, "nsgo", name), data); err != nil {
-			return err
+			return miniGameLayout{}, err
 		}
 	}
 	if err := writeFile(filepath.Join(dir, "nsgo", "atlas.js"), slices.Concat(atlasJS, []byte("\nmodule.exports = drawAtlas\n"))); err != nil {
-		return err
+		return miniGameLayout{}, err
 	}
 	goroot, err := exec.Command("go", "env", "GOROOT").Output()
 	if err != nil {
-		return err
+		return miniGameLayout{}, err
 	}
 	exec, err := os.ReadFile(filepath.Join(strings.TrimSpace(string(goroot)), "lib", "wasm", "wasm_exec.js"))
 	if err != nil {
-		return err
+		return miniGameLayout{}, err
 	}
 	if err := writeFile(filepath.Join(dir, "nsgo", "wasm_exec.js"), miniprogramExec(exec)); err != nil {
-		return err
+		return miniGameLayout{}, err
 	}
-	cfg := minigameConfig{Platform: mg.name, Wasm: miniprogramSubpackage + "/app.wasm.br", Subpackage: miniprogramSubpackage, Env: map[string]string{}}
+	sub := filepath.Join(dir, miniprogramSubpackage)
+	if err := writeFile(filepath.Join(sub, "app.wasm.br"), module); err != nil {
+		return miniGameLayout{}, err
+	}
+	// A subpackage directory runs its game.js when it loads.
+	if err := writeFile(filepath.Join(sub, "game.js"), []byte("module.exports = {}\n")); err != nil {
+		return miniGameLayout{}, err
+	}
+	if err := copyResources(p, filepath.Join(dir, "resources")); err != nil {
+		return miniGameLayout{}, err
+	}
+	layout, err := layoutMiniGameSubpackages(p, dir)
+	if err != nil {
+		return layout, err
+	}
+	if err := writeMiniGameConfig(p, mg, dir, layout); err != nil {
+		return layout, err
+	}
+	files := map[string]any{"game.json": mg.game(p, layout), mg.project: mg.projectFile(p, dir)}
+	for name, v := range files {
+		data, err := json.MarshalIndent(v, "", "  ")
+		if err != nil {
+			return miniGameLayout{}, err
+		}
+		if err := writeFile(filepath.Join(dir, name), append(data, '\n')); err != nil {
+			return miniGameLayout{}, err
+		}
+	}
+	return layout, nil
+}
+
+// writeMiniGameConfig writes nsgo/config.js, what the runtime starts the game with, after the module and the resources are laid out, as it holds their sizes.
+func writeMiniGameConfig(p *project, mg miniGamePlatform, dir string, layout miniGameLayout) error {
+	cfg := minigameConfig{Platform: mg.name, Wasm: miniprogramSubpackage + "/app.wasm.br", Subpackage: miniprogramSubpackage,
+		ModuleBytes: dirSize(filepath.Join(dir, miniprogramSubpackage)), Subpackages: layout.subpackages, Assets: layout.assets, Env: map[string]string{}}
+	if cfg.Subpackages == nil {
+		cfg.Subpackages = []miniGameSubpackage{}
+	}
+	if cfg.Assets == nil {
+		cfg.Assets = map[string]string{}
+	}
+	if s := p.LaunchScreen; s != nil {
+		cfg.Loader = minigameLoader{Background: s.Background, Progress: s.Progress}
+	}
 	if p.Updates.Channel != "" {
 		cfg.Env["NSGO_UPDATE_CHANNEL"] = p.Updates.Channel
 	}
@@ -239,42 +312,22 @@ func writeMiniGame(p *project, mg miniGamePlatform, dir string, module []byte) e
 	if err != nil {
 		return err
 	}
-	if err := writeFile(filepath.Join(dir, "nsgo", "config.js"), fmt.Appendf(nil, "module.exports = %s\n", data)); err != nil {
-		return err
-	}
-	sub := filepath.Join(dir, miniprogramSubpackage)
-	if err := writeFile(filepath.Join(sub, "app.wasm.br"), module); err != nil {
-		return err
-	}
-	// A subpackage directory runs its game.js when it loads.
-	if err := writeFile(filepath.Join(sub, "game.js"), []byte("module.exports = {}\n")); err != nil {
-		return err
-	}
-	if err := copyResources(p, filepath.Join(dir, "resources")); err != nil {
-		return err
-	}
-	files := map[string]any{"game.json": mg.game(p), mg.project: mg.projectFile(p, dir)}
-	for name, v := range files {
-		data, err := json.MarshalIndent(v, "", "  ")
-		if err != nil {
-			return err
-		}
-		if err := writeFile(filepath.Join(dir, name), append(data, '\n')); err != nil {
-			return err
-		}
-	}
-	return nil
+	return writeFile(filepath.Join(dir, "nsgo", "config.js"), fmt.Appendf(nil, "module.exports = %s\n", data))
 }
 
-// game is mg's game.json: the orientation, the module's subpackage, whose root ends in a slash as a packing tool writes its own beside it, and the network timeouts.
-func (mg miniGamePlatform) game(p *project) map[string]any {
+// game is mg's game.json: the orientation, the subpackages (the module's, then nsgo.yaml's, each root a folder ending in a slash) under the key mg reads, and the network timeouts.
+func (mg miniGamePlatform) game(p *project, layout miniGameLayout) map[string]any {
 	orientation := p.MiniGame.Orientation
 	if orientation == "" {
 		orientation = "portrait"
 	}
+	subpackages := []any{map[string]any{"name": miniprogramSubpackage, "root": miniprogramSubpackage + "/"}}
+	for _, s := range layout.subpackages {
+		subpackages = append(subpackages, map[string]any{"name": s.Name, "root": s.Root})
+	}
 	game := map[string]any{
 		"deviceOrientation": orientation,
-		"subpackages":       []any{map[string]any{"name": miniprogramSubpackage, "root": miniprogramSubpackage + "/"}},
+		mg.subpackagesKey:   subpackages,
 		"networkTimeout":    map[string]any{"request": 60000, "connectSocket": 60000, "uploadFile": 60000, "downloadFile": 60000},
 	}
 	if mg.name == "wechat" && p.MiniGame.IOSHighPerformance {
