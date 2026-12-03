@@ -7,6 +7,7 @@ import (
 	"syscall/js"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/webgl"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 )
 
@@ -84,7 +85,7 @@ func (g *gpuView) initWebGPU() {
 	}
 	adapterPromise := navGPU.Call("requestAdapter")
 	g.promiseThen(adapterPromise, func(adapter js.Value) {
-		if g.ctrl.state == gpuStateDestroyed {
+		if g.ctrl.State == webgl.StateDestroyed {
 			return
 		}
 		if !adapter.Truthy() {
@@ -93,7 +94,7 @@ func (g *gpuView) initWebGPU() {
 		}
 		devicePromise := adapter.Call("requestDevice")
 		g.promiseThen(devicePromise, func(device js.Value) {
-			if g.ctrl.state == gpuStateDestroyed {
+			if g.ctrl.State == webgl.StateDestroyed {
 				if device.Truthy() {
 					device.Call("destroy")
 				}
@@ -111,13 +112,13 @@ func (g *gpuView) initWebGPU() {
 			}
 			g.finishWebGPUInit(navGPU, device, ctx)
 		}, func(js.Value) {
-			if g.ctrl.state == gpuStateDestroyed {
+			if g.ctrl.State == webgl.StateDestroyed {
 				return
 			}
 			g.initWebGL2()
 		})
 	}, func(js.Value) {
-		if g.ctrl.state == gpuStateDestroyed {
+		if g.ctrl.State == webgl.StateDestroyed {
 			return
 		}
 		g.initWebGL2()
@@ -141,14 +142,14 @@ func (g *gpuView) finishWebGPUInit(navGPU, device, ctx js.Value) {
 	}
 	ctx.Call("configure", cfgObj)
 
-	samples := g.ctrl.cfg.SampleCount
+	samples := g.ctrl.Config.SampleCount
 	if samples <= 0 {
 		samples = 1
 	}
 	if samples > 1 {
 		samples = 4
 	}
-	depthFmt := g.ctrl.cfg.DepthFormat
+	depthFmt := g.ctrl.Config.DepthFormat
 	depthFmtStr := ""
 	if depthFmt.IsDepth() {
 		depthFmtStr = wgslTextureFormat(depthFmt)
@@ -164,8 +165,8 @@ func (g *gpuView) finishWebGPUInit(navGPU, device, ctx js.Value) {
 		depthFormat:      depthFmt,
 		depthFormatStr:   depthFmtStr,
 		sampleCount:      samples,
-		width:            g.ctrl.width,
-		height:           g.ctrl.height,
+		width:            g.ctrl.Width,
+		height:           g.ctrl.Height,
 		buffers:          map[driver.GPUID]*webgpuBuffer{},
 		textures:         map[driver.GPUID]*webgpuTexture{},
 		samplers:         map[driver.GPUID]*webgpuSampler{},
@@ -177,7 +178,7 @@ func (g *gpuView) finishWebGPUInit(navGPU, device, ctx js.Value) {
 
 	// Listen for asynchronous validation / OOM errors.
 	b.devListeners.on(device, "uncapturederror", func(e js.Value) {
-		if b.destroyed || g.ctrl.state == gpuStateDestroyed {
+		if b.destroyed || g.ctrl.State == webgl.StateDestroyed {
 			return
 		}
 		errVal := e.Get("error")
@@ -189,13 +190,13 @@ func (g *gpuView) finishWebGPUInit(navGPU, device, ctx js.Value) {
 				}
 			}
 		}
-		g.emitEvent(g.ctrl.makeError(code, jsErrorMessage(errVal)))
+		g.emitEvent(g.ctrl.MakeError(code, jsErrorMessage(errVal)))
 	})
 
 	// Watch device.lost -> EventGPU (GPUEventDeviceLost) and recover on resets.
 	if lostPromise := device.Get("lost"); lostPromise.Truthy() {
 		g.promiseThen(lostPromise, func(info js.Value) {
-			if b.destroyed || g.ctrl.state == gpuStateDestroyed {
+			if b.destroyed || g.ctrl.State == webgl.StateDestroyed {
 				return
 			}
 			reasonStr := ""
@@ -213,11 +214,11 @@ func (g *gpuView) finishWebGPUInit(navGPU, device, ctx js.Value) {
 			if g.backend == b {
 				g.backend = nil
 			}
-			if ev := g.ctrl.markLost(reason, msg); ev != nil {
+			if ev := g.ctrl.MarkLost(reason, msg); ev != nil {
 				g.emitEvent(ev)
 			}
 			// Recover automatically on non-explicit destruction (e.g. driver/GPU reset).
-			if reason != driver.GPULostDestroyed && g.ctrl.state == gpuStateLost {
+			if reason != driver.GPULostDestroyed && g.ctrl.State == webgl.StateLost {
 				g.startInit()
 			}
 		}, nil)
@@ -233,7 +234,7 @@ func (g *gpuView) finishWebGPUInit(navGPU, device, ctx js.Value) {
 		Anisotropy:     true,
 		Texture3D:      true,
 	}
-	if ev := g.ctrl.markReady(gpuBackendWebGPU, surfFmt, limits, features); ev != nil {
+	if ev := g.ctrl.MarkReady(webgl.BackendWebGPU, surfFmt, limits, features); ev != nil {
 		g.emitEvent(ev)
 	}
 }
@@ -267,7 +268,7 @@ func readWebGPULimits(device js.Value) driver.GPULimits {
 			l.MinUniformBufferAlignment = uint32(v.Int())
 		}
 	}
-	return clampGPULimits(l)
+	return webgl.ClampLimits(l)
 }
 
 func (b *webgpuBackend) destroySwapchainAttachments() {
@@ -497,8 +498,8 @@ func (b *webgpuBackend) execOp(op driver.GPUResourceOp) {
 			return
 		}
 		src := op.Data[off:]
-		mipW := mipDim(tex.desc.Width, op.TextureDst.MipLevel)
-		mipH := mipDim(tex.desc.Height, op.TextureDst.MipLevel)
+		mipW := webgl.MipDim(tex.desc.Width, op.TextureDst.MipLevel)
+		mipH := webgl.MipDim(tex.desc.Height, op.TextureDst.MipLevel)
 		bpr := op.DataLayout.BytesPerRow
 		if bpr == 0 {
 			bpr = mipW * bpp
@@ -524,7 +525,7 @@ func (b *webgpuBackend) execOp(op driver.GPUResourceOp) {
 		depth := uint32(1)
 		sliceRows := rows
 		if tex.desc.Dimension == driver.GPUDim3D {
-			mipD := mipDim(max(tex.desc.Depth, 1), op.TextureDst.MipLevel)
+			mipD := webgl.MipDim(max(tex.desc.Depth, 1), op.TextureDst.MipLevel)
 			originZ = op.TextureDst.OriginZ
 			if originZ >= mipD {
 				return
@@ -762,7 +763,7 @@ func (b *webgpuBackend) resolveBindGroup(bg *webgpuBindGroup, pipe *webgpuPipeli
 func (b *webgpuBackend) createPipeline(id driver.GPUID, desc driver.GPUPipelineDesc) {
 	compiled, err := compileWebGPUShaders(desc.Vertex, desc.Fragment)
 	if err != nil {
-		b.g.emitEvent(b.g.ctrl.makeError(driver.GPUErrorShaderCompile, err.Error()))
+		b.g.emitEvent(b.g.ctrl.MakeError(driver.GPUErrorShaderCompile, err.Error()))
 		return
 	}
 	vsMod := b.device.Call("createShaderModule", map[string]any{"code": compiled.VertexWGSL})
@@ -1180,7 +1181,7 @@ func (b *webgpuBackend) execReadTexture(op driver.GPUResourceOp) {
 		rw, rh    uint32
 		mipLevel  uint32
 		arrayLay  uint32
-		readbackG = b.g.ctrl.generation
+		readbackG = b.g.ctrl.Generation
 	)
 	if op.ReadbackSurface {
 		if b.hasPresented && b.lastSurfaceTex.Truthy() {
@@ -1208,8 +1209,8 @@ func (b *webgpuBackend) execReadTexture(op driver.GPUResourceOp) {
 		if tex.desc.Dimension == driver.GPUDim3D {
 			arrayLay = op.ReadbackRegion.Z
 		}
-		mipW := mipDim(tex.desc.Width, mipLevel)
-		mipH := mipDim(tex.desc.Height, mipLevel)
+		mipW := webgl.MipDim(tex.desc.Width, mipLevel)
+		mipH := webgl.MipDim(tex.desc.Height, mipLevel)
 		x, y = op.ReadbackRegion.X, op.ReadbackRegion.Y
 		rw, rh = op.ReadbackRegion.Width, op.ReadbackRegion.Height
 		if rw == 0 {
@@ -1260,7 +1261,7 @@ func (b *webgpuBackend) execReadTexture(op driver.GPUResourceOp) {
 	mapPromise := staging.Call("mapAsync", int(webgpuMapRead))
 	swizzle := fmtKind == driver.GPUFormatBGRA8Unorm
 	b.g.promiseThen(mapPromise, func(js.Value) {
-		if b.destroyed || b.g.ctrl.state == gpuStateDestroyed {
+		if b.destroyed || b.g.ctrl.State == webgl.StateDestroyed {
 			staging.Call("destroy")
 			return
 		}
@@ -1278,7 +1279,7 @@ func (b *webgpuBackend) execReadTexture(op driver.GPUResourceOp) {
 		})
 	}, func(errVal js.Value) {
 		staging.Call("destroy")
-		if b.destroyed || b.g.ctrl.state == gpuStateDestroyed {
+		if b.destroyed || b.g.ctrl.State == webgl.StateDestroyed {
 			return
 		}
 		b.g.emitEvent(&driver.GPUEvent{

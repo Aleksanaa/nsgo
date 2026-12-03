@@ -8,6 +8,7 @@ import (
 	"syscall/js"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/webgl"
 )
 
 // gpuForceWebGL2, when true (or when globalThis.__nsgoForceWebGL2 is truthy), skips WebGPU and forces the automatic WebGL 2 fallback path for testing.
@@ -83,7 +84,7 @@ type gpuView struct {
 	s         *surface
 	v         *view
 	canvas    js.Value
-	ctrl      *gpuViewController
+	ctrl      *webgl.Controller
 	backend   gpuBackend
 	needsInit bool
 	listeners listeners
@@ -108,7 +109,7 @@ func (s *surface) createGPU(v *view) {
 		s:            s,
 		v:            v,
 		canvas:       v.inner,
-		ctrl:         newGPUViewController(v.id),
+		ctrl:         webgl.NewController(v.id),
 		pendingFuncs: map[*js.Func]struct{}{},
 	}
 }
@@ -118,9 +119,9 @@ func (s *surface) configureGPU(v *view, cfg driver.GPUViewConfig) {
 	if g == nil {
 		return
 	}
-	g.ctrl.configure(cfg)
+	g.ctrl.Configure(cfg)
 	g.syncSize(false)
-	if g.ctrl.state == gpuStateUninitialized {
+	if g.ctrl.State == webgl.StateUninitialized {
 		g.needsInit = true
 		s.gpuInitDue = append(s.gpuInitDue, v)
 	}
@@ -157,7 +158,7 @@ func (g *gpuView) contentCSSSize() (driver.Points, driver.Points) {
 }
 
 func (g *gpuView) syncSize(emitEvent bool) {
-	if g.ctrl.state == gpuStateDestroyed {
+	if g.ctrl.State == webgl.StateDestroyed {
 		return
 	}
 	cw, ch := g.contentCSSSize()
@@ -170,7 +171,7 @@ func (g *gpuView) syncSize(emitEvent bool) {
 			ratio = 1
 		}
 	}
-	pw, ph, changed, ev := g.ctrl.resize(cw, ch, ratio)
+	pw, ph, changed, ev := g.ctrl.Resize(cw, ch, ratio)
 	if g.canvas.Get("width").Int() != pw {
 		g.canvas.Set("width", pw)
 	}
@@ -186,7 +187,7 @@ func (g *gpuView) syncSize(emitEvent bool) {
 }
 
 func (g *gpuView) startInit() {
-	if !g.ctrl.beginInit() {
+	if !g.ctrl.BeginInit() {
 		return
 	}
 	if !forceWebGL2Enabled() && hasNavigatorGPU() {
@@ -200,21 +201,21 @@ func (g *gpuView) submit(frame driver.GPUFrame) {
 	if g == nil || g.backend == nil {
 		return
 	}
-	if !g.ctrl.acceptFrame(frame) {
+	if !g.ctrl.AcceptFrame(frame) {
 		return
 	}
 	g.backend.submit(frame)
 }
 
 func (g *gpuView) prepareCapture() {
-	if g == nil || g.backend == nil || g.ctrl.state != gpuStateReady {
+	if g == nil || g.backend == nil || g.ctrl.State != webgl.StateReady {
 		return
 	}
 	g.backend.prepareCapture()
 }
 
 func (g *gpuView) emitEvent(ev *driver.GPUEvent) {
-	if g == nil || ev == nil || g.ctrl.state == gpuStateDestroyed {
+	if g == nil || ev == nil || g.ctrl.State == webgl.StateDestroyed {
 		return
 	}
 	if g.onEvent != nil {
@@ -248,7 +249,7 @@ func (g *gpuView) releaseFunc(f *js.Func) {
 
 // promiseThen attaches resolve/reject handlers to a JS Promise, guaranteeing both js.Funcs are released as soon as the promise settles or on unmount.
 func (g *gpuView) promiseThen(p js.Value, onResolve func(js.Value), onReject func(js.Value)) {
-	if !p.Truthy() || g.ctrl.state == gpuStateDestroyed {
+	if !p.Truthy() || g.ctrl.State == webgl.StateDestroyed {
 		if onReject != nil {
 			onReject(js.ValueOf("invalid promise"))
 		}
@@ -285,13 +286,13 @@ func (g *gpuView) promiseThen(p js.Value, onResolve func(js.Value), onReject fun
 }
 
 func (g *gpuView) release() {
-	if g == nil || g.ctrl.state == gpuStateDestroyed {
+	if g == nil || g.ctrl.State == webgl.StateDestroyed {
 		return
 	}
-	g.ctrl.destroy()
+	g.ctrl.Destroy()
 	g.listeners.release()
 	if g.backend != nil {
-		// Destroying a WebGPU device resolves device.lost and rejects any pending mapAsync promises; their promiseThen handlers see gpuStateDestroyed, clean up late objects, and release their js.Funcs upon settlement without invoking a released callback.
+		// Destroying a WebGPU device resolves device.lost and rejects any pending mapAsync promises; their promiseThen handlers see webgl.StateDestroyed, clean up late objects, and release their js.Funcs upon settlement without invoking a released callback.
 		g.backend.destroy()
 		g.backend = nil
 	}

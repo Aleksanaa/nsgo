@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/webgl"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 )
 
@@ -14,42 +15,42 @@ func TestSelectGPUBackend(t *testing.T) {
 	cases := []struct {
 		name string
 		caps gpuProbeCaps
-		want gpuBackendKind
+		want webgl.BackendKind
 	}{
 		{
 			name: "webgpu primary when navigator.gpu, adapter, and device succeed",
 			caps: gpuProbeCaps{HasNavigatorGPU: true, WebGPUAdapterOK: true, WebGPUDeviceOK: true, HasWebGL2: true},
-			want: gpuBackendWebGPU,
+			want: webgl.BackendWebGPU,
 		},
 		{
 			name: "webgpu primary even without webgl2",
 			caps: gpuProbeCaps{HasNavigatorGPU: true, WebGPUAdapterOK: true, WebGPUDeviceOK: true, HasWebGL2: false},
-			want: gpuBackendWebGPU,
+			want: webgl.BackendWebGPU,
 		},
 		{
 			name: "fallback to webgl2 when navigator.gpu absent",
 			caps: gpuProbeCaps{HasNavigatorGPU: false, HasWebGL2: true},
-			want: gpuBackendWebGL2,
+			want: webgl.BackendWebGL2,
 		},
 		{
 			name: "fallback to webgl2 when requestAdapter returns null",
 			caps: gpuProbeCaps{HasNavigatorGPU: true, WebGPUAdapterOK: false, WebGPUDeviceOK: false, HasWebGL2: true},
-			want: gpuBackendWebGL2,
+			want: webgl.BackendWebGL2,
 		},
 		{
 			name: "fallback to webgl2 when requestDevice fails",
 			caps: gpuProbeCaps{HasNavigatorGPU: true, WebGPUAdapterOK: true, WebGPUDeviceOK: false, HasWebGL2: true},
-			want: gpuBackendWebGL2,
+			want: webgl.BackendWebGL2,
 		},
 		{
 			name: "forced webgl2 skips webgpu even when available",
 			caps: gpuProbeCaps{HasNavigatorGPU: true, WebGPUAdapterOK: true, WebGPUDeviceOK: true, HasWebGL2: true, ForceWebGL2: true},
-			want: gpuBackendWebGL2,
+			want: webgl.BackendWebGL2,
 		},
 		{
 			name: "none when neither webgpu nor webgl2 is available",
 			caps: gpuProbeCaps{HasNavigatorGPU: false, HasWebGL2: false},
-			want: gpuBackendNone,
+			want: webgl.BackendNone,
 		},
 	}
 	for _, tc := range cases {
@@ -164,81 +165,11 @@ func TestWebGPUDescriptorMappings(t *testing.T) {
 	if got := webgpuReadbackBytesPerRow(65, 4); got != 512 {
 		t.Errorf("webgpuReadbackBytesPerRow(65, 4) = %d, want 512", got)
 	}
-}
-
-func TestWebGL2DescriptorMappingsAndPixelHelpers(t *testing.T) {
-	if fi := glFormatInfo(driver.GPUFormatDepth32Float); !fi.IsDepth || fi.HasStencil || fi.InternalFormat != glDepthComponent32F {
-		t.Errorf("glFormatInfo(Depth32Float) = %+v", fi)
-	}
-	if fi := glFormatInfo(driver.GPUFormatDepth24PlusStencil8); !fi.IsDepth || !fi.HasStencil || fi.InternalFormat != glDepth24Stencil8 {
-		t.Errorf("glFormatInfo(Depth24PlusStencil8) = %+v", fi)
-	}
-	if fi := glFormatInfo(driver.GPUFormatRGBA16Float); fi.IsDepth || fi.InternalFormat != glRGBA16F || fi.Type != glHalfFloat {
-		t.Errorf("glFormatInfo(RGBA16Float) = %+v", fi)
-	}
-	if got := glTextureTarget(driver.GPUDimCube); got != glTextureCubeMap {
-		t.Errorf("glTextureTarget(Cube) = 0x%x", got)
-	}
-	if got := glTextureTarget(driver.GPUDim2DArray); got != glTexture2DArray {
-		t.Errorf("glTextureTarget(2DArray) = 0x%x", got)
-	}
-	if got := glTextureTarget(driver.GPUDim3D); got != glTexture3D {
-		t.Errorf("glTextureTarget(3D) = 0x%x, want 0x%x", got, glTexture3D)
-	}
 	if got := webgpuTextureDimension(driver.GPUDim3D); got != "3d" {
 		t.Errorf("webgpuTextureDimension(3D) = %q, want 3d", got)
 	}
 	if got := webgpuTextureViewDimension(driver.GPUDim3D); got != "3d" {
 		t.Errorf("webgpuTextureViewDimension(3D) = %q, want 3d", got)
-	}
-	if got := glBufferTarget(driver.GPUBufferUniform); got != glUniformBuffer {
-		t.Errorf("glBufferTarget(Uniform) = 0x%x", got)
-	}
-	if got := glBufferTarget(driver.GPUBufferIndex); got != glElementArrayBuffer {
-		t.Errorf("glBufferTarget(Index) = 0x%x", got)
-	}
-	if va := glVertexAttrInfo(driver.GPUVertexUint32x2); !va.Integer || va.Components != 2 || va.GLType != glUnsignedInt {
-		t.Errorf("glVertexAttrInfo(Uint32x2) = %+v", va)
-	}
-	if va := glVertexAttrInfo(driver.GPUVertexUnorm8x4); va.Integer || !va.Normalized || va.Components != 4 {
-		t.Errorf("glVertexAttrInfo(Unorm8x4) = %+v", va)
-	}
-	if enabled, face := glCullFace(driver.GPUCullBack); !enabled || face != glBack {
-		t.Errorf("glCullFace(Back) = %v, 0x%x", enabled, face)
-	}
-	if enabled, _ := glCullFace(driver.GPUCullNone); enabled {
-		t.Error("glCullFace(None) should disable culling")
-	}
-	if got := glMinFilter(driver.GPUFilterLinear, driver.GPUFilterNearest, true); got != glLinearMipmapNearest {
-		t.Errorf("glMinFilter = 0x%x", got)
-	}
-	if got := glMinFilter(driver.GPUFilterLinear, driver.GPUFilterLinear, false); got != glLinear {
-		t.Errorf("glMinFilter no mips = 0x%x", got)
-	}
-	if typ, sz := glIndexType(driver.GPUIndexUint16); typ != glUnsignedShort || sz != 2 {
-		t.Errorf("glIndexType(Uint16) = 0x%x, %d", typ, sz)
-	}
-
-	// Top-left to bottom-left viewport/scissor Y inversion.
-	if y := glViewportY(10, 30, 100); y != 60 {
-		t.Errorf("glViewportY(10, 30, 100) = %d, want 60", y)
-	}
-	if y := glScissorY(0, 100, 100); y != 0 {
-		t.Errorf("glScissorY(0, 100, 100) = %d, want 0", y)
-	}
-
-	// Row flip helper (2x2 RGBA).
-	pix := []byte{
-		1, 2, 3, 4, 5, 6, 7, 8, // row 0 (bottom)
-		9, 10, 11, 12, 13, 14, 15, 16, // row 1 (top)
-	}
-	glFlipRowsRGBA(pix, 2, 2)
-	wantFlipped := []byte{
-		9, 10, 11, 12, 13, 14, 15, 16,
-		1, 2, 3, 4, 5, 6, 7, 8,
-	}
-	if !bytes.Equal(pix, wantFlipped) {
-		t.Errorf("glFlipRowsRGBA = %v, want %v", pix, wantFlipped)
 	}
 
 	// Strip 256-byte row padding and swizzle BGRA -> RGBA.
@@ -347,7 +278,7 @@ func samplePipelineIR() *shaderir.Program {
 	}
 }
 
-func TestCompileWebGPUAndWebGL2Shaders(t *testing.T) {
+func TestCompileWebGPUShaders(t *testing.T) {
 	ir := samplePipelineIR()
 
 	// WebGPU shared module compilation.
@@ -367,215 +298,12 @@ func TestCompileWebGPUAndWebGL2Shaders(t *testing.T) {
 		}
 	}
 
-	// WebGL 2 GLSL ES 3.00 compilation with UBO and combined sampler pair table.
-	glSrc, err := compileWebGL2Shaders(
-		driver.GPUShaderStage{IR: ir, EntryPoint: "vs_main"},
-		driver.GPUShaderStage{IR: ir, EntryPoint: "fs_main"},
-	)
-	if err != nil {
-		t.Fatalf("compileWebGL2Shaders: %v", err)
-	}
-	if !strings.Contains(glSrc.VertexSource, "#version 300 es") {
-		t.Errorf("GLSL vertex missing #version 300 es:\n%s", glSrc.VertexSource)
-	}
-	if !strings.Contains(glSrc.VertexSource, "gl_Position.z = gl_Position.z * 2.0 - gl_Position.w;") {
-		t.Errorf("GLSL vertex missing [0,1]->[-1,1] depth remap:\n%s", glSrc.VertexSource)
-	}
-	if len(glSrc.UniformBlocks) != 1 || glSrc.UniformBlocks[0].BlockName != "UB0" || glSrc.UniformBlocks[0].Group != 0 || glSrc.UniformBlocks[0].Binding != 0 {
-		t.Errorf("unexpected UniformBlocks: %+v", glSrc.UniformBlocks)
-	}
-	if len(glSrc.SamplerPairs) != 1 || glSrc.SamplerPairs[0].TextureBinding != 1 || glSrc.SamplerPairs[0].SamplerBinding != 2 {
-		t.Errorf("unexpected SamplerPairs: %+v", glSrc.SamplerPairs)
-	}
-	if !strings.Contains(glSrc.FragmentSource, "uniform sampler2D "+glSrc.SamplerPairs[0].Name+";") {
-		t.Errorf("GLSL fragment missing combined sampler declaration:\n%s", glSrc.FragmentSource)
-	}
-
-	// Depth-only pass (nil fragment stage) produces valid empty GLSL ES 3.00 fragment shader.
-	depthOnly, err := compileWebGL2Shaders(driver.GPUShaderStage{IR: ir}, driver.GPUShaderStage{})
-	if err != nil {
-		t.Fatalf("compileWebGL2Shaders depth-only: %v", err)
-	}
-	if depthOnly.FragmentSource == "" || !strings.Contains(depthOnly.FragmentSource, "#version 300 es") {
-		t.Errorf("expected valid empty GLSL ES 3.00 fragment shader, got %q", depthOnly.FragmentSource)
-	}
-
-	// Nil vertex IR returns error on both paths.
 	if _, err := compileWebGPUShaders(driver.GPUShaderStage{}, driver.GPUShaderStage{}); err == nil {
 		t.Error("expected error for nil vertex IR in WebGPU")
 	}
-	if _, err := compileWebGL2Shaders(driver.GPUShaderStage{}, driver.GPUShaderStage{}); err == nil {
-		t.Error("expected error for nil vertex IR in WebGL 2")
-	}
 }
 
-func TestGPUViewControllerLifecycle(t *testing.T) {
-	c := newGPUViewController(42)
-	c.configure(driver.GPUViewConfig{
-		ColorFormat: driver.GPUFormatRGBA8Unorm,
-		DepthFormat: driver.GPUFormatDepth32Float,
-		SampleCount: 1,
-	})
-
-	// Resize before ready updates physical pixels without emitting GPUEventResize.
-	w, h, changed, ev := c.resize(200, 100, 2)
-	if !changed || w != 400 || h != 200 || ev != nil {
-		t.Fatalf("pre-ready resize = (%d,%d,%v,%v), want (400,200,true,nil)", w, h, changed, ev)
-	}
-
-	if !c.beginInit() {
-		t.Fatal("first beginInit should succeed")
-	}
-	if c.beginInit() {
-		t.Fatal("second beginInit while initializing must return false")
-	}
-
-	// Mark Ready on WebGPU -> generation 1.
-	readyEv := c.markReady(gpuBackendWebGPU, driver.GPUFormatBGRA8Unorm, driver.DefaultGPULimits(), driver.GPUFeatures{StorageBuffers: true, Depth32Float: true})
-	if readyEv == nil || readyEv.Kind != driver.GPUEventDeviceReady || readyEv.Generation != 1 || readyEv.Width != 400 || readyEv.Height != 200 || readyEv.SurfaceFormat != driver.GPUFormatBGRA8Unorm {
-		t.Fatalf("unexpected ready event: %+v", readyEv)
-	}
-
-	// Resize while ready emits GPUEventResize.
-	w, h, changed, ev = c.resize(250, 150, 2)
-	if !changed || w != 500 || h != 300 || ev == nil || ev.Kind != driver.GPUEventResize || ev.Generation != 1 {
-		t.Fatalf("ready resize = (%d,%d,%v,%+v)", w, h, changed, ev)
-	}
-	// Identical size is a no-op.
-	if _, _, changed, ev := c.resize(250, 150, 2); changed || ev != nil {
-		t.Fatalf("no-op resize should not change or emit event: %v, %+v", changed, ev)
-	}
-
-	// Accept frame with matching generation and track all resource types.
-	ok := c.acceptFrame(driver.GPUFrame{
-		ViewID:     42,
-		Generation: 1,
-		Ops: []driver.GPUResourceOp{
-			{Kind: driver.GPUOpCreateBuffer, ID: 1},
-			{Kind: driver.GPUOpCreateTexture, ID: 2},
-			{Kind: driver.GPUOpCreateSampler, ID: 3},
-			{Kind: driver.GPUOpCreateBindGroupLayout, ID: 4},
-			{Kind: driver.GPUOpCreateBindGroup, ID: 5},
-			{Kind: driver.GPUOpCreatePipeline, ID: 6},
-		},
-	})
-	if !ok {
-		t.Fatal("expected generation-1 frame to be accepted")
-	}
-	if cnt := c.resourceCounts(); cnt != (gpuResourceCounts{1, 1, 1, 1, 1, 1}) {
-		t.Fatalf("resourceCounts = %+v, want all 1s", cnt)
-	}
-
-	// Reject stale generation frame.
-	if c.acceptFrame(driver.GPUFrame{ViewID: 42, Generation: 99}) {
-		t.Fatal("frame with mismatched generation must be dropped")
-	}
-
-	// Destroy individual resources.
-	c.acceptFrame(driver.GPUFrame{
-		ViewID:     42,
-		Generation: 1,
-		Ops: []driver.GPUResourceOp{
-			{Kind: driver.GPUOpDestroyBuffer, ID: 1},
-			{Kind: driver.GPUOpDestroyPipeline, ID: 6},
-		},
-	})
-	if cnt := c.resourceCounts(); cnt.Buffers != 0 || cnt.Pipelines != 0 || cnt.Textures != 1 {
-		t.Fatalf("unexpected counts after partial destroy: %+v", cnt)
-	}
-
-	// Device lost clears tracked resources and emits GPUEventDeviceLost once.
-	lostEv := c.markLost(driver.GPULostReset, "GPU reset")
-	if lostEv == nil || lostEv.Kind != driver.GPUEventDeviceLost || lostEv.Generation != 1 || lostEv.LostReason != driver.GPULostReset {
-		t.Fatalf("unexpected lost event: %+v", lostEv)
-	}
-	if c.markLost(driver.GPULostReset, "duplicate") != nil {
-		t.Fatal("duplicate markLost must be suppressed")
-	}
-	if cnt := c.resourceCounts(); cnt != (gpuResourceCounts{}) {
-		t.Fatalf("device loss must clear tracked resources, got %+v", cnt)
-	}
-	if c.acceptFrame(driver.GPUFrame{ViewID: 42, Generation: 1}) {
-		t.Fatal("frames must be rejected while device is lost")
-	}
-
-	// Restore (e.g. fallback to WebGL 2) bumps generation to 2.
-	restoredEv := c.markReady(gpuBackendWebGL2, driver.GPUFormatRGBA8Unorm, driver.DefaultGPULimits(), driver.GPUFeatures{Depth32Float: true})
-	if restoredEv == nil || restoredEv.Generation != 2 || restoredEv.SurfaceFormat != driver.GPUFormatRGBA8Unorm {
-		t.Fatalf("unexpected restored ready event: %+v", restoredEv)
-	}
-	if c.acceptFrame(driver.GPUFrame{ViewID: 42, Generation: 1}) {
-		t.Fatal("generation-1 frame must be rejected after generation-2 restore")
-	}
-	if !c.acceptFrame(driver.GPUFrame{ViewID: 42, Generation: 2, Ops: []driver.GPUResourceOp{{Kind: driver.GPUOpCreateBuffer, ID: 10}}}) {
-		t.Fatal("generation-2 frame should be accepted")
-	}
-
-	// Unmount / destroy releases everything and suppresses all late async events.
-	c.destroy()
-	if cnt := c.resourceCounts(); cnt != (gpuResourceCounts{}) {
-		t.Fatalf("destroy must clear tracked resources, got %+v", cnt)
-	}
-	if c.markReady(gpuBackendWebGPU, driver.GPUFormatRGBA8Unorm, driver.DefaultGPULimits(), driver.GPUFeatures{}) != nil {
-		t.Fatal("late markReady after destroy must return nil")
-	}
-	if c.markLost(driver.GPULostDestroyed, "late") != nil {
-		t.Fatal("late markLost after destroy must return nil")
-	}
-	if c.makeError(driver.GPUErrorFailed, "late") != nil {
-		t.Fatal("late makeError after destroy must return nil")
-	}
-	if c.acceptFrame(driver.GPUFrame{ViewID: 42, Generation: 2}) {
-		t.Fatal("frames after destroy must be rejected")
-	}
-}
-
-func TestResolveDynamicOffsetsAndClampLimits(t *testing.T) {
-	layout := []driver.GPUBindGroupLayoutEntry{
-		{Binding: 0, Type: driver.GPUBindingUniform, HasDynamicOffset: false},
-		{Binding: 1, Type: driver.GPUBindingUniform, HasDynamicOffset: true},
-		{Binding: 4, Type: driver.GPUBindingUniform, HasDynamicOffset: true},
-	}
-	got := resolveDynamicOffsets(layout, []uint32{256, 512})
-	if got[1] != 256 || got[4] != 512 || got[0] != 0 {
-		t.Fatalf("resolveDynamicOffsets = %v", got)
-	}
-
-	lim := clampGPULimits(driver.GPULimits{MaxTextureDimension2D: 8192})
-	if lim.MaxTextureDimension2D != 8192 || lim.MaxBindGroups == 0 || lim.MinUniformBufferAlignment == 0 {
-		t.Fatalf("clampGPULimits = %+v", lim)
-	}
-}
-
-func TestPassClassificationMipDimScissorAndRowPadding(t *testing.T) {
-	// Swapchain vs offscreen pass classification (including depth-only shadow passes).
-	if !isSwapchainPass(driver.GPUPass{}) {
-		t.Error("empty pass should target swapchain")
-	}
-	if !isSwapchainPass(driver.GPUPass{ColorAttachments: []driver.GPUColorAttachment{{Texture: 0}}}) {
-		t.Error("color texture 0 should target swapchain")
-	}
-	if isSwapchainPass(driver.GPUPass{ColorAttachments: []driver.GPUColorAttachment{{Texture: 5}}}) {
-		t.Error("non-zero color texture must be offscreen")
-	}
-	if isSwapchainPass(driver.GPUPass{DepthStencil: &driver.GPUDepthStencilAttachment{Texture: 7}}) {
-		t.Error("depth-only pass with non-zero depth texture must be offscreen")
-	}
-	if !isSwapchainPass(driver.GPUPass{DepthStencil: &driver.GPUDepthStencilAttachment{Texture: 0}}) {
-		t.Error("depth-only pass with depth texture 0 should target swapchain")
-	}
-
-	// Mip dimensions clamp at 1.
-	if got := mipDim(128, 0); got != 128 {
-		t.Errorf("mipDim(128, 0) = %d, want 128", got)
-	}
-	if got := mipDim(128, 2); got != 32 {
-		t.Errorf("mipDim(128, 2) = %d, want 32", got)
-	}
-	if got := mipDim(128, 10); got != 1 {
-		t.Errorf("mipDim(128, 10) = %d, want 1", got)
-	}
-
+func TestScissorAndRowPadding(t *testing.T) {
 	// Scissor clamping for negative origin/dimensions.
 	if x, y, w, h := clampScissorRect(-4, -2, 10, 8); x != 0 || y != 0 || w != 6 || h != 6 {
 		t.Errorf("clampScissorRect(-4,-2,10,8) = (%d,%d,%d,%d), want (0,0,6,6)", x, y, w, h)
@@ -614,16 +342,5 @@ func TestCompileSeparateStageShaders(t *testing.T) {
 	}
 	if wgpu.SharedModule || wgpu.VertexWGSL == "" || wgpu.FragmentWGSL == "" {
 		t.Fatalf("expected non-shared WGSL modules, got %+v", wgpu)
-	}
-
-	glSrc, err := compileWebGL2Shaders(
-		driver.GPUShaderStage{IR: vsIR, EntryPoint: "vs_main"},
-		driver.GPUShaderStage{IR: fsIR, EntryPoint: "fs_main"},
-	)
-	if err != nil {
-		t.Fatalf("compileWebGL2Shaders separate: %v", err)
-	}
-	if len(glSrc.UniformBlocks) != 1 || len(glSrc.SamplerPairs) != 1 {
-		t.Fatalf("expected deduplicated UB and sampler pair across stages: UBs=%+v SPs=%+v", glSrc.UniformBlocks, glSrc.SamplerPairs)
 	}
 }

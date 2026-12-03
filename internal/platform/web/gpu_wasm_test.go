@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/webgl"
 )
 
 func packF32(vals ...float32) []byte {
@@ -58,15 +59,15 @@ func TestWebGPUViewWebGL2FallbackAndTeardown(t *testing.T) {
 	g.onEvent = func(ev *driver.GPUEvent) {
 		gotEvents = append(gotEvents, ev)
 	}
-	if g == nil || g.ctrl.state != gpuStateReady || g.ctrl.backend != gpuBackendWebGL2 {
-		t.Fatalf("expected WebGL 2 backend ready, got state=%v backend=%v", g.ctrl.state, g.ctrl.backend)
+	if g == nil || g.ctrl.State != webgl.StateReady || g.ctrl.Backend != webgl.BackendWebGL2 {
+		t.Fatalf("expected WebGL 2 backend ready, got state=%v backend=%v", g.ctrl.State, g.ctrl.Backend)
 	}
 	if g.canvas.Get("width").Int() != 64 || g.canvas.Get("height").Int() != 64 {
 		t.Fatalf("canvas size = %dx%d, want 64x64", g.canvas.Get("width").Int(), g.canvas.Get("height").Int())
 	}
 
 	// Submit an off-commit frame that uploads a textured fullscreen triangle + identity MVP uniform buffer, renders it to an offscreen render target, clears the swapchain to a known color, and reads back both surfaces.
-	gen := g.ctrl.generation
+	gen := g.ctrl.Generation
 	vbufData := packF32(
 		-1, -1, 0, 0, 0,
 		3, -1, 0, 2, 0,
@@ -224,9 +225,8 @@ func TestWebGPUViewWebGL2FallbackAndTeardown(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected *webgl2Backend, got %T", g.backend)
 	}
-	if len(gl2.buffers) != 2 || len(gl2.textures) != 2 || len(gl2.samplers) != 1 || len(gl2.pipelines) != 1 {
-		t.Fatalf("unexpected GL2 resource counts: buf=%d tex=%d samp=%d pipe=%d",
-			len(gl2.buffers), len(gl2.textures), len(gl2.samplers), len(gl2.pipelines))
+	if n := gl2.Counts(); n.Buffers != 2 || n.Textures != 2 || n.Samplers != 1 || n.Pipelines != 1 {
+		t.Fatalf("unexpected GL2 resource counts: buf=%d tex=%d samp=%d pipe=%d", n.Buffers, n.Textures, n.Samplers, n.Pipelines)
 	}
 
 	var swapPix, rtPix []byte
@@ -272,19 +272,19 @@ func TestWebGPUViewWebGL2FallbackAndTeardown(t *testing.T) {
 	evCtor := js.Global().Get("Event")
 	if evCtor.Truthy() {
 		g.canvas.Call("dispatchEvent", evCtor.New("webglcontextlost", map[string]any{"cancelable": true}))
-		if g.ctrl.state != gpuStateLost {
-			t.Fatalf("expected gpuStateLost after webglcontextlost, got %v", g.ctrl.state)
+		if g.ctrl.State != webgl.StateLost {
+			t.Fatalf("expected webgl.StateLost after webglcontextlost, got %v", g.ctrl.State)
 		}
 		g.canvas.Call("dispatchEvent", evCtor.New("webglcontextrestored"))
-		if g.ctrl.state != gpuStateReady || g.ctrl.generation != gen+1 {
-			t.Fatalf("expected restored ready gen=%d, got state=%v gen=%d", gen+1, g.ctrl.state, g.ctrl.generation)
+		if g.ctrl.State != webgl.StateReady || g.ctrl.Generation != gen+1 {
+			t.Fatalf("expected restored ready gen=%d, got state=%v gen=%d", gen+1, g.ctrl.State, g.ctrl.Generation)
 		}
 	}
 
 	// Unmount and verify full resource + js.Func teardown.
 	g.release()
-	if g.ctrl.state != gpuStateDestroyed {
-		t.Fatalf("expected gpuStateDestroyed after release, got %v", g.ctrl.state)
+	if g.ctrl.State != webgl.StateDestroyed {
+		t.Fatalf("expected webgl.StateDestroyed after release, got %v", g.ctrl.State)
 	}
 	if len(g.pendingFuncs) != 0 || len(g.listeners) != 0 || g.backend != nil {
 		t.Fatalf("leaked resources after release: pendingFuncs=%d listeners=%d backend=%v",
@@ -356,9 +356,9 @@ func TestWebGPUPrimaryOrAutoFallbackReadback(t *testing.T) {
 	case errEv := <-errCh:
 		t.Fatalf("GPU init failed: code=%d msg=%q", errEv.ErrorCode, errEv.Message)
 	case <-time.After(5 * time.Second):
-		t.Fatalf("timed out waiting for GPUEventDeviceReady (state=%v)", g.ctrl.state)
+		t.Fatalf("timed out waiting for GPUEventDeviceReady (state=%v)", g.ctrl.State)
 	}
-	t.Logf("initialized web GPU backend=%s format=%d limits=%+v", g.ctrl.backend, readyEv.SurfaceFormat, readyEv.Limits)
+	t.Logf("initialized web GPU backend=%s format=%d limits=%+v", g.ctrl.Backend, readyEv.SurfaceFormat, readyEv.Limits)
 
 	s.SubmitGPU(driver.GPUFrame{
 		ViewID:     v.id,
