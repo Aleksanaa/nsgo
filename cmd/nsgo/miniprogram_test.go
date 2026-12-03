@@ -204,7 +204,7 @@ func TestMiniProgramProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"app.js", "pages/index/index.wxml", "components/nsgo-node/index.wxml", "components/nsgo-node/index.wxs", "nsgo/runtime.js",
-		"nsgo/api.js",
+		"nsgo/api.js", "nsgo/random.js",
 		"nsgo/tree.js", "nsgo/wasm_exec.js", "nsgo/config.js", "nsgo-app/index.js", "sitemap.json"} {
 		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
 			t.Errorf("missing %s", name)
