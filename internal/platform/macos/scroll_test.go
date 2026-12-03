@@ -408,3 +408,20 @@ func TestRefreshingKeepsRoomAcrossInsetChanges(t *testing.T) {
 		checkAt("confirming commit with inset change", driver.Point{Y: -68}, driver.Point{Y: -12})
 	})
 }
+
+func TestMouseWheelLinesScrollAsBrowsersDo(t *testing.T) {
+	// A slow notch reports a fraction of a line; a mouse's lines are 40 points, as in Safari and Chrome and on the web target.
+	for _, c := range []struct {
+		dx, dy, wantX, wantY driver.Points
+		precise              bool
+	}{
+		{0, 1, 0, 40, false},
+		{0, 0.1, 0, 4, false},
+		{-2, 0, -80, 0, false},
+		{3, -7.5, 3, -7.5, true},
+	} {
+		if x, y := wheelPoints(c.dx, c.dy, c.precise); abs(x-c.wantX) > 1e-9 || abs(y-c.wantY) > 1e-9 {
+			t.Errorf("wheelPoints(%v, %v, %v) = (%v, %v), want (%v, %v)", c.dx, c.dy, c.precise, x, y, c.wantX, c.wantY)
+		}
+	}
+}

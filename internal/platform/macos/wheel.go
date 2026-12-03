@@ -216,12 +216,18 @@ func (s *surface) wheelEvent(event objc.ID) bool {
 	case momentum != 0:
 		return s.momentumEvent(momentum, dx, dy, at)
 	case phase == 0:
-		if !objc.Send[bool](event, sel("hasPreciseScrollingDeltas")) {
-			dx, dy = dx*wheelLine, dy*wheelLine // a mouse's lines
-		}
+		dx, dy = wheelPoints(dx, dy, objc.Send[bool](event, sel("hasPreciseScrollingDeltas")))
 		return s.wheelStep(dx, dy, at)
 	}
 	return s.gestureEvent(event, phase, dx, dy, at)
+}
+
+// wheelPoints returns a wheel event's deltas in points: a mouse wheel's lines count wheelLine each, while a trackpad's and a smooth wheel's precise deltas are points already.
+func wheelPoints(dx, dy driver.Points, precise bool) (driver.Points, driver.Points) {
+	if precise {
+		return dx, dy
+	}
+	return dx * wheelLine, dy * wheelLine
 }
 
 // scrollTarget returns the innermost scroll view of the chain that can
@@ -511,15 +517,10 @@ func (s *surface) wheelTaken(event objc.ID) bool {
 		return false
 	}
 	ev := v.pointer(driver.EventWheel, event)
-	// AppKit's deltas move the content, as the event's do. Only touch
-	// surfaces report phases; a wheel's lines count 40 points, as in
-	// browsers.
-	ev.Delta = driver.Point{X: driver.Points(objc.Send[float64](event, sel("scrollingDeltaX"))),
-		Y: driver.Points(objc.Send[float64](event, sel("scrollingDeltaY")))}
+	// AppKit's deltas move the content, as the event's do. Only touch surfaces report phases.
+	ev.Delta.X, ev.Delta.Y = wheelPoints(driver.Points(objc.Send[float64](event, sel("scrollingDeltaX"))),
+		driver.Points(objc.Send[float64](event, sel("scrollingDeltaY"))), objc.Send[bool](event, sel("hasPreciseScrollingDeltas")))
 	ev.Precise = phase != 0 || momentum != 0
-	if !objc.Send[bool](event, sel("hasPreciseScrollingDeltas")) {
-		ev.Delta.X, ev.Delta.Y = ev.Delta.X*40, ev.Delta.Y*40
-	}
 	switch {
 	case phase&phaseMayBegin != 0:
 		return true
