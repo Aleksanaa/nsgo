@@ -406,6 +406,8 @@ func (a *gameAudio) request(ctx context.Context, uri string, limit int64, tooLar
 	}
 }
 
+// audioBytes copies data into a new Uint8Array.
+// nsgo:allow-duplicate the web and mini game backends share no js/wasm helper package; the body is the three-line Uint8Array copy.
 func audioBytes(data []byte) js.Value {
 	bytes := js.Global().Get("Uint8Array").New(len(data))
 	js.CopyBytesToJS(bytes, data)
