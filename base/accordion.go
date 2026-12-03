@@ -12,14 +12,14 @@ type accordionContext struct {
 	multiple, locked, noCollapse func() bool
 	change                       func([]string, core.PressEvent)
 	// roving moves the focus between the triggers.
-	roving *rovingGroup
+	roving *RovingGroup
 }
 
 // accordionItem is what a trigger and a panel find of their item.
 type accordionItem struct {
 	open, disabled func() bool
 	toggle         func(core.PressEvent)
-	roving         *rovingGroup
+	roving         *RovingGroup
 }
 
 var (
@@ -67,11 +67,11 @@ type Accordion struct {
 
 // Render implements core.Node.
 func (a Accordion) Render(cx *core.Scope) core.Node {
-	roving := makeRoving(cx, true)
-	roving.stops, roving.axis, roving.hasAxis = true, Vertical, true
+	opts := RovingOptions{Orientation: OrientationVertical, HomeEnd: true, ManualActivation: true}
 	if a.Horizontal {
-		roving.axis = Horizontal
+		opts.Orientation = OrientationHorizontal
 	}
+	roving := makeRoving(cx, opts)
 	accordionKey.Provide(cx, &accordionContext{value: a.Value, multiple: a.Multiple, locked: a.Disabled, noCollapse: a.NoCollapse, roving: roving,
 		change: func(v []string, e core.PressEvent) {
 			if a.OnChange != nil {
@@ -79,7 +79,7 @@ func (a Accordion) Render(cx *core.Scope) core.Node {
 			}
 		}})
 	return a.apply(a.Ref, core.View{Class: a.Class, Style: a.Style, StyleFunc: a.StyleFunc, Role: core.RoleGroup, Label: a.Label, TestID: a.TestID, OnLayout: a.OnLayout, Tooltip: a.Tooltip,
-		Children: append(slices.Clip(a.Children), roving.keys())})
+		Children: append(slices.Clip(a.Children), roving.Keys())})
 }
 
 // AccordionItem is one section of an Accordion: an AccordionHeader with
@@ -108,7 +108,7 @@ func (i AccordionItem) Render(cx *core.Scope) core.Node {
 	a := accordionKey.Use(cx)
 	open := core.NewMemo(cx, func() bool { return a != nil && a.value != nil && slices.Contains(a.value(), i.Value) })
 	disabled := core.NewMemo(cx, func() bool { return is(i.Disabled) || a != nil && is(a.locked) })
-	var roving *rovingGroup
+	var roving *RovingGroup
 	if a != nil {
 		roving = a.roving
 	}
@@ -192,7 +192,7 @@ func (t AccordionTrigger) Render(cx *core.Scope) core.Node {
 	}
 	v := core.View{Ref: refOr(t.Ref), Class: t.Class, Style: t.Style, StyleFunc: t.StyleFunc, Role: core.RoleButton, Label: t.Label, Hint: t.Hint, TestID: t.TestID, OnLayout: t.OnLayout, Tooltip: t.Tooltip,
 		Disabled: item.disabled, Expanded: item.open, ShowsExpanded: true, OnPress: func(e core.PressEvent) { item.toggle(e) }, Children: t.Children}
-	return t.apply(t.Ref, rovingJoin(cx, item.roving, v, nil, nil))
+	return t.apply(t.Ref, joinRoving(cx, item.roving, nil, v, RovingItem{KeepFocusable: true}))
 }
 
 // AccordionPanel is the content of an AccordionItem, shown while it is

@@ -176,6 +176,17 @@ base.Tabs{Label: "Sections", IndicatorStyle: core.Style{Height: core.Pt(2), Back
 }}
 ```
 
+The tab list is one Tab stop, whose arrows, Home and End move between the tabs and select the one they reach. `Orientation` keeps the arrows to Left and Right or Up and Down, `ManualActivation` has them only move the focus, leaving Return, Space or a press to select, and `FocusableWhenDisabled` lets them reach disabled tabs. `Tab.OnActivate`, when set, replaces `OnPress` and says what selected the tab: `base.ActivationPress`, with the press, or `base.ActivationNavigation`, the arrows. `Radio.OnChangeEvent` and `Toggle.OnChangeEvent` say the same. `RadioGroup` takes `NoLoop` and `FocusableWhenDisabled`; `Toolbar` those too; and `ToggleGroup` `Orientation` beside them, and `Single`, which makes it a radio group of toggles, as a segmented control is, whose arrows press the toggle they reach unless `ManualActivation`.
+
+### Roving focus
+
+`base.NewRovingGroup` makes such a group of your own views, with `RovingOptions` for the arrows, Home and End, looping, manual activation, remembering the last item and disabled items the arrows reach, and its `Keys` among the views; `base.UseRovingGroup` finds the one a `Tabs`, `RadioGroup`, `Toolbar` or `ToggleGroup` around makes. `Join` puts a view in it, with what is current, what disables it and what the arrows reaching it do; `KeepFocusable` leaves a view, such as a text field among a toolbar's items, a Tab stop of its own that only moves with the group. `Move`, `Focus`, `Stop`, `Current` and `Focused` move the focus in it and read where it is.
+
+```go
+group := base.UseRovingGroup(cx)
+return group.Join(cx, core.View{Ref: ref, OnPress: open, Children: icon}, base.RovingItem{Activate: preview})
+```
+
 ## Dialog
 
 `base.Dialog` takes its backdrop, layer and popup styles, an `Animation` or a `TransitionShader`, and your children. `Open`, `DefaultOpen` and `OnOpenChange` control it; `OnOpen`, `OnClose` and `OnCancel` report what happened. `OnConfirm` is the default action: Return runs it, unless the keyboard focus is on a button or a field that takes Return itself or another modal covers the dialog, then the dialog closes with `ReasonSelect`. `Role` and `AccessibilityDescription` are what screen readers announce, `RoleAlertDialog` for a confirmation. `NoCloseOnSwipe` keeps iOS's swipe from closing it, `Presentation` chooses the iOS presentation, and `StatusBar` changes the bar while it is open.

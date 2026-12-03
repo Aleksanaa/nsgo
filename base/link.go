@@ -71,5 +71,5 @@ func (l Link) Render(cx *core.Scope) core.Node {
 				l.OnPress(e)
 			}
 		}}
-	return barItem(cx, l.apply(l.Ref, v), nil)
+	return barItem(cx, l.apply(l.Ref, v), nil, nil)
 }

@@ -52,7 +52,16 @@ var enumOptions = []Option{
 		"prefix": base.FilterPrefix, "fuzzy": base.FilterFuzzy, "none": base.FilterNone}),
 	Enum(map[string]base.AlertPresentation{"alert": base.AlertPresentAlert,
 		"actionSheet": base.AlertPresentActionSheet}),
+	rovingEnums[0], rovingEnums[1],
 	Enum(roles),
+}
+
+// rovingEnums are the roving groups' enums, which Tabs, RadioGroup and
+// the toolbars share.
+var rovingEnums = []Option{
+	Enum(map[string]base.Orientation{"both": base.OrientationBoth, "horizontal": base.OrientationHorizontal,
+		"vertical": base.OrientationVertical}),
+	Enum(map[string]base.ActivationReason{"press": base.ActivationPress, "navigation": base.ActivationNavigation}),
 }
 
 func init() {
@@ -121,7 +130,6 @@ export interface DataTableSort { key: string; direction?: DataTableSortDirection
 		"Checkbox":            base.Checkbox{},
 		"MenuSeparator":       base.MenuSeparator{},
 		"Progress":            base.Progress{},
-		"Radio":               base.Radio{},
 		"RadioGroup":          base.RadioGroup{},
 		"ResizablePanelGroup": base.ResizablePanelGroup{},
 		"Sheet":               base.Sheet{},
@@ -142,6 +150,7 @@ export interface DataTableSort { key: string; direction?: DataTableSortDirection
 	}, slices.Concat(enumOptions, baseRenames, []Option{SandboxSafe()})...)
 	Register("nsgo/base", map[string]core.Node{"DataTable": datatable.DataTable{}}, slices.Concat(enumOptions, baseRenames, []Option{TypePrefix("DataTable"), SandboxSafe()})...)
 	Register("nsgo/base", map[string]core.Node{"Toast": toast.Toast{}}, slices.Concat(enumOptions, baseRenames, []Option{TypePrefix("Toast"), SandboxSafe()})...)
+	Register("nsgo/base", map[string]core.Node{"Radio": base.Radio{}}, slices.Concat(enumOptions, baseRenames, []Option{Event("OnChangeEvent", "checked", "press", "reason"), SandboxSafe()})...)
 	Register("nsgo/base", map[string]core.Node{"Collapsible": base.Collapsible{}}, slices.Concat(enumOptions, baseRenames, []Option{Event("OnOpenChange", "open", "press"), SandboxSafe()})...)
 	Register("nsgo/base", map[string]core.Node{"DockArea": dock.Area{}}, slices.Concat(enumOptions, baseRenames, dockOptions, []Option{TypePrefix("Dock"), SandboxSafe()})...)
 }
@@ -153,7 +162,7 @@ var baseRenames = []Option{
 	Rename("CellSelect", "cellSelectable"), Rename("NoResizeColumns", "resizableColumns"),
 	Rename("NoMoveColumns", "movableColumns"), Rename("NoBounce", "bounces"), Rename("Status", "transitionStatus"),
 	Event("OnChange", "checked"), Event("OnOpenChange", "open", "reason"), Event("OnResize", "sizes"),
-	Event("OnChangeEvent", "checked", "press"),
+	Event("OnChangeEvent", "checked", "press"), Event("OnActivate", "press", "reason"),
 	Event("OnColumnResize", "key", "width"), Event("OnSelectionChange", "selection"), Event("OnSelectedRowsChange", "rows"), Event("OnSortChange", "sort"),
 	Omit("Data", "DataStart", "IndicatorHooks", "TrackHooks", "ThumbHooks"),
 	Rename("NoIndicator", "indicatorBox"),

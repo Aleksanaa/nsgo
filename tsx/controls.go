@@ -2,6 +2,7 @@ package tsx
 
 import (
 	"reflect"
+	"slices"
 
 	"github.com/nsgo-dev/nsgo/tsx/internal/js"
 
@@ -38,9 +39,9 @@ func init() {
 	Fields[base.PaginationItem](map[string]string{})
 	Fields[base.SliderThumb](map[string]string{"Label": "accessibilityLabel"})
 	options := func(extra ...Option) []Option {
-		return append(append([]Option{SandboxSafe()}, controlEnums...), extra...)
+		return slices.Concat([]Option{SandboxSafe()}, controlEnums, rovingEnums, extra)
 	}
-	Register("nsgo/base", map[string]core.Node{"Toggle": base.Toggle{}}, options(Event("OnChange", "pressed"))...)
+	Register("nsgo/base", map[string]core.Node{"Toggle": base.Toggle{}}, options(Event("OnChange", "pressed"), Event("OnChangeEvent", "pressed", "press", "reason"))...)
 	Register("nsgo/base", map[string]core.Node{
 		"ToggleGroup":        base.ToggleGroup{},
 		"Toolbar":            base.Toolbar{},

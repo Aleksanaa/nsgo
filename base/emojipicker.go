@@ -1210,18 +1210,18 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 					StyleFunc: p.SkinToneStyleFunc,
 					OnPress:   func(core.PressEvent) { check() },
 					Children:  []core.Node{content},
-				}, checked, check)
+				}, RovingItem{Current: checked, Activate: check})
 			})
 		}
 		footerBar = append(footerBar, core.Func(func(cx *core.Scope) core.Node {
-			group := newRoving(cx, false)
+			group := NewRovingGroup(cx, RovingOptions{})
 			return core.View{
 				Role:      core.RoleRadioGroup,
 				LabelFunc: func() string { return locales.EmojiSkinTone(cx) },
 				Class:     p.SkinToneBarClass,
 				Style:     core.Style{Direction: core.Row}.Merge(p.SkinToneBarStyle),
 				StyleFunc: p.SkinToneBarStyleFunc,
-				Children:  append(swatches, group.keys()),
+				Children:  append(swatches, group.Keys()),
 			}
 		}))
 	}

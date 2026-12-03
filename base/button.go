@@ -107,7 +107,7 @@ func (b Button) Render(cx *core.Scope) core.Node {
 		NoFocus:                     b.NoFocus,
 		AccessibilityElementsHidden: b.AccessibilityElementsHidden,
 		TestID:                      b.TestID, OnLayout: b.OnLayout,
-	}), nil)
+	}), nil, nil)
 	if b.AutoFocus && !b.NoFocus && ref != nil {
 		cx.Post(func() {
 			if view.Disabled == nil || !view.Disabled() {

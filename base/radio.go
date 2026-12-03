@@ -21,16 +21,20 @@ type Radio struct {
 	// OnChange receives true when an unchecked radio is pressed: the app
 	// checks it and unchecks the others. A checked radio reports nothing,
 	// as a radio cannot uncheck itself.
-	OnChange  func(checked bool)
-	Class     string
-	Style     core.Style
-	StyleFunc func() core.Style
-	Children  []core.Node
-	Label     string
-	LabelFunc func() string
-	Hint      string
-	HintFunc  func() string
-	TestID    string
+	OnChange func(checked bool)
+	// OnChangeEvent, when set, replaces OnChange, and tells a press, whose
+	// event it takes, from the arrows reaching the radio, whose event's
+	// Keyboard is set.
+	OnChangeEvent func(checked bool, press core.PressEvent, reason ActivationReason)
+	Class         string
+	Style         core.Style
+	StyleFunc     func() core.Style
+	Children      []core.Node
+	Label         string
+	LabelFunc     func() string
+	Hint          string
+	HintFunc      func() string
+	TestID        string
 	// HitSlop is how far outside the radio presses count.
 	HitSlop core.Edges
 	// OnLayout and Tooltip are its view's, as a core.View's.
@@ -40,8 +44,12 @@ type Radio struct {
 
 // Render implements core.Node.
 func (r Radio) Render(cx *core.Scope) core.Node {
-	check := func() {
-		if r.OnChange != nil && !is(r.Checked) {
+	check := func(e core.PressEvent, reason ActivationReason) {
+		switch {
+		case is(r.Checked):
+		case r.OnChangeEvent != nil:
+			r.OnChangeEvent(true, e, reason)
+		case r.OnChange != nil:
 			r.OnChange(true)
 		}
 	}
@@ -49,8 +57,8 @@ func (r Radio) Render(cx *core.Scope) core.Node {
 		// Checked and selected both: some screen readers read one, some
 		// the other, as gpui-base's Radio states toggled and selected.
 		Disabled: r.Disabled, Invalid: r.Invalid, Checked: r.Checked, Selected: r.Checked,
-		OnPress:  func(core.PressEvent) { check() },
-		Children: r.Children}), r.Checked, check)
+		OnPress:  func(e core.PressEvent) { check(e, ActivationPress) },
+		Children: r.Children}), RovingItem{Current: r.Checked, Activate: func() { check(core.PressEvent{Keyboard: true}, ActivationNavigation) }})
 }
 
 // RadioGroup holds a set of Radios, which assistive technology hears as
@@ -67,9 +75,14 @@ type RadioGroup struct {
 	Class     string
 	Style     core.Style
 	StyleFunc func() core.Style
-	Children  []core.Node
-	Label     string
-	TestID    string
+	// NoLoop stops the arrows at the first and last radio.
+	NoLoop bool
+	// FocusableWhenDisabled lets the arrows reach disabled radios, which
+	// they do not check.
+	FocusableWhenDisabled bool
+	Children              []core.Node
+	Label                 string
+	TestID                string
 	// OnLayout and Tooltip are its view's, as a core.View's.
 	OnLayout func(core.Bounds)
 	Tooltip  core.Node
@@ -77,7 +90,7 @@ type RadioGroup struct {
 
 // Render implements core.Node.
 func (g RadioGroup) Render(cx *core.Scope) core.Node {
-	group := newRoving(cx, false)
+	group := NewRovingGroup(cx, RovingOptions{NoLoop: g.NoLoop, FocusableWhenDisabled: g.FocusableWhenDisabled})
 	return g.apply(g.Ref, core.View{Class: g.Class, Style: g.Style, StyleFunc: g.StyleFunc, Role: core.RoleRadioGroup, Invalid: g.Invalid, Label: g.Label, TestID: g.TestID, OnLayout: g.OnLayout, Tooltip: g.Tooltip,
-		Children: append(slices.Clip(g.Children), group.keys())})
+		Children: append(slices.Clip(g.Children), group.Keys())})
 }
