@@ -174,11 +174,12 @@ func (gm *game) paintScreen() {
 	if gm.dark() {
 		background = 0x000000ff
 	}
+	gm.sharedShown = false
 	if !gm.paintGL(background, redraw) {
 		gm.painter.paint(gm.m.viewport, background)
 	}
 	gm.images.endPass()
-	if gm.painter.animating {
+	if gm.painter.animating || gm.sharedShown {
 		gm.invalidate()
 	}
 }

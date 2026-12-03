@@ -86,6 +86,8 @@ type surface struct {
 	assetReady func(p string) bool
 	// assetNeed, when set, reports whether an asset: path can be loaded now, and otherwise loads what holds it and calls done once it has, with the error that kept it from loading (a mini game's subpackages, minigame_assets.go).
 	assetNeed func(p string, done func(error)) bool
+	// sharedShown is set as the screen painter draws the open data context's shared canvas (package miniprogram's RankingImage), which changes on its own, so a mini game paints its screen again on the next frame.
+	sharedShown bool
 	// onImageLoad, when set, is called as an image finishes loading: a mini game paints its screen again.
 	onImageLoad func()
 	// appearance is the one the app forces, AppearanceSystem for none.
@@ -174,6 +176,11 @@ func (s *surface) environment() driver.Environment {
 	}
 	env := s.env
 	env.MiniProgramSignIn = s.bridge.Get("canSignIn").Truthy()
+	// The host APIs package miniprogram reaches, as the runtime's host.js finds them.
+	env.MiniProgramAPIs = 0
+	if h := s.bridge.Get("host"); h.Type() == js.TypeObject && h.Get("apis").Type() == js.TypeNumber {
+		env.MiniProgramAPIs = driver.MiniProgramAPI(h.Get("apis").Int())
+	}
 	var pointer string
 	if p := d.Get("pointer"); p.Type() == js.TypeString {
 		pointer = p.String()

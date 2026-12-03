@@ -106,6 +106,8 @@ type Environment struct {
 	SignInWithApple bool
 	// MiniProgramSignIn says ItemMiniProgramSignIn reaches the host login API.
 	MiniProgramSignIn bool
+	// MiniProgramAPIs are the host APIs package miniprogram reaches here, none outside mini programs and mini games.
+	MiniProgramAPIs MiniProgramAPI
 	// Purchases says ItemPurchase reaches the platform's store here.
 	Purchases bool
 	// CanRequestReview says ItemRequestReview can ask the platform's store to show an in-app rating prompt.

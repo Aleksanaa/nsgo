@@ -187,6 +187,7 @@ function require(name) {
     case './speak.js': m = { createSpeaker() {} }; break
     case './updates.js': m = { updateManager: () => null }; break
     case './signin.js': m = { available: () => false, signIn() {} }; break
+    case './host.js': m = { createHost: () => ({ apis: 0 }) }; break
     case './pixels.js': m = {}; break
     case './api.js': m = { globalOf() {}, apiOf() {} }; break
     case './atlas.js': m = function () {}; break

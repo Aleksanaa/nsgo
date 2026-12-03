@@ -290,6 +290,7 @@ function require(name) {
     case './speak.js': return { createSpeaker: () => ({ available: false, voices() { return [] }, start() {}, stop() {}, close() {} }) }
     case './updates.js': return { updateManager: () => null }
     case './signin.js': return { available: () => false, signIn() {} }
+    case './host.js': return { createHost: () => ({ apis: 0 }) }
     case './pixels.js': return { clear() {} }
     case './api.js': return { globalOf() {}, apiOf() {} }
     case './atlas.js': return function () {}

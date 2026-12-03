@@ -13,6 +13,11 @@ Page({
       .catch((error) => console.error('nsgo: the app did not start', error))
   },
 
+  // The host's share menu shares the card the app sets through package miniprogram's OnShareRequest, else this page with the mini program's name.
+  onShareAppMessage() {
+    return this.app ? this.app.shareMessage() : {}
+  },
+
   onUnload() {
     if (this.app) this.app.stop()
   },

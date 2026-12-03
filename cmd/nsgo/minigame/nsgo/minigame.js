@@ -11,6 +11,7 @@ const config = require('./config.js')
 const { globalOf, apiOf } = require('./api.js')
 const { instantiate, osOf, deviceModelOf, goGlobal, TextEncoder, TextDecoder } = require('./runtime.js')
 const signin = require('./signin.js')
+const hostAPIs = require('./host.js')
 const { updateManager } = require('./updates.js')
 const pixels = require('./pixels.js')
 const random = require('./random.js')
@@ -317,6 +318,8 @@ function start(host = gameHost()) {
     api: host.api,
     canSignIn: signin.available(config.platform, host.api),
     signIn: (options) => signin.signIn(config.platform, host.api, options),
+    // The host APIs package miniprogram reaches (host.js), the ranking's open data context when game.json declares one.
+    host: hostAPIs.createHost(config.platform, host.api, { game: true, openData: config.openData || '' }),
     canSpeak: false,
     // Whether crypto.getRandomValues was seeded from the host's secure source (random.js), set before Go runs; Go reports it as core.Env.HasSecureRandom.
     secureRandom: false,

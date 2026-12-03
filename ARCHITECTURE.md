@@ -45,6 +45,7 @@ Apps import the public packages; `internal/` holds the implementation, which onl
 | `updater`, `updater/locales` | `nsh/updater` | Updating the app the way its platform and channel do: Sparkle, WinSparkle, the appcast `nsgo build` signs, or the App Store ([updates](docs/architecture/updates.md)) |
 | `widget` | — | Timelines of views that macOS and iOS widgets show, drawn by a SwiftUI extension the tool compiles, and Live Activities, which the extension draws on iOS and Android's runtime posts as Live Updates ([widgets](docs/architecture/tool.md#widgets)) |
 | `gameservices` | — | Provider-neutral platform game services: player sign-in, achievements, leaderboards and native Game Center / Play Games UI overlays, via `purego` GameKit on macOS/iOS/tvOS and Android's runtime bridge, reporting `ErrUnsupported` elsewhere ([game services](docs/architecture/gameservices.md)) |
+| `miniprogram` | — | WeChat's and Douyin's mini program and mini game host APIs: launch options, sharing, hosted data and the friend ranking drawn by an open data context, ads, virtual payments, subscribe messages and the game club button, over the runtime's `nsgoMP.host`, gated by `Env.HasMiniProgramAPI` and reporting `ErrUnsupported` elsewhere ([mini programs](docs/architecture/miniprogram.md#host-apis)) |
 | `apple` | — | What an app calling an Apple framework NSGo does not wrap needs on macOS, iOS, tvOS and watchOS: GC-safe Objective-C blocks, the main thread and autorelease pools, forwarded to `internal/platform/objcblock` and `internal/platform/apple` and empty on other targets ([native code](docs/public/en/native-code.md#macos-ios-and-tvos)) |
 | `nsgotest` | `nsh-testing` | App tests, headless or on a platform, and the agent `nsgo dev -automation` drives a running app through ([testing](docs/architecture/testing.md)) |
 | `automation` | — | Registers app-defined MCP tools for Go apps and libraries ([automation](docs/architecture/tool.md#automation)) |
@@ -188,7 +189,7 @@ Record a design question here, and confirm the answer with the user before choos
 | [Performance](docs/architecture/performance.md) | The performance monitor, a frame clock or a per-frame path |
 | [Embedding](docs/architecture/embedding.md) | `nsgo.NewView`, the host channel or `-embed` packages |
 | [Android engine and view lifetime](docs/architecture/android-lifecycle.md) | `NsgoEngine`, `NsgoView`'s attach and detach, or Android embedding in services and several Activities |
-| [Mini programs](docs/architecture/miniprogram.md) | The mini program backend, its runtime or the `miniprogram_*` targets |
+| [Mini programs](docs/architecture/miniprogram.md) | The mini program backend, its runtime, the `miniprogram_*` and `minigame_*` targets or package `miniprogram` |
 | [HarmonyOS](docs/architecture/harmonyos.md) | The ArkTS host, the render layer or the `harmonyos` target |
 | [Testing](docs/architecture/testing.md) | `nsgotest`, its steps or a backend's test host |
 | [Tool](docs/architecture/tool.md) | `nsgo`: the dev server, tests on targets, packages or signing |

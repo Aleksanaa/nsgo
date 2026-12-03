@@ -292,6 +292,8 @@ type MiniGameConfig struct {
 	IOSHighPerformance bool `yaml:"ios_high_performance"`
 	// Subpackages move resources out of the main package, which the platforms hold to 4 MB, into subpackages of their own, each loaded before the game starts or the first time something reads one of its files.
 	Subpackages []MiniGameSubpackage `yaml:"subpackages"`
+	// FriendRanking declares the open data context NSGo's friend ranking draws in (game.json's openDataContext), which package miniprogram's ShowRanking needs. The platforms then forbid toDataURL and toTempFilePath on the game's own canvases, so it is off unless a game shows a ranking.
+	FriendRanking bool `yaml:"friend_ranking"`
 }
 
 // MiniGameSubpackage is one of nsgo.yaml's minigame.subpackages.

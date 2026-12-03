@@ -33,6 +33,7 @@ var layers = []struct {
 	{"widget", []string{"core", "internal/driver"}},
 	// Platform game services reach GameKit through purego and objcblock on Apple platforms, Android's runtime through the driver's game services channel, and nsgotest's per-app fake through core.
 	{"gameservices", []string{"core", "internal/driver", "internal/platform/objcblock"}},
+	{"miniprogram", []string{"core", "internal/driver"}},
 	// Cloud storage reaches Apple's Foundation/iCloud APIs through purego and objcblock, Android's Play Games runtime bridge through internal/driver, and nsgotest's isolated in-memory store through core.Scope.CloudStore.
 	{"cloud", []string{"core", "internal/driver", "internal/platform/objcblock"}},
 	{"internal/woff", nil},

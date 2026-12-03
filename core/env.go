@@ -49,6 +49,7 @@ type Env struct {
 	hasWebView              *Signal[bool]
 	appleSignIn             *Signal[bool]
 	miniSignIn              *Signal[bool]
+	miniAPIs                *Signal[MiniProgramAPI]
 	purchases               *Signal[bool]
 	canRequestReview        *Signal[bool]
 	gameServices            *Signal[bool]
@@ -157,6 +158,7 @@ func newEnv(cx *Scope, app *Env) *Env {
 		hasWebView:        NewSignal(cx, false),
 		appleSignIn:       NewSignal(cx, false),
 		miniSignIn:        NewSignal(cx, false),
+		miniAPIs:          NewSignal(cx, MiniProgramAPI(0)),
 		purchases:         NewSignal(cx, false),
 		canRequestReview:  NewSignal(cx, false),
 		gameServices:      NewSignal(cx, false),
@@ -308,6 +310,7 @@ func (e *Env) set(v Environment) {
 	e.hasWebView.Set(v.HasWebView)
 	e.appleSignIn.Set(v.SignInWithApple)
 	e.miniSignIn.Set(v.MiniProgramSignIn)
+	e.miniAPIs.Set(v.MiniProgramAPIs)
 	e.purchases.Set(v.Purchases)
 	e.canRequestReview.Set(v.CanRequestReview)
 	e.gameServices.Set(v.CanUseGameServices)
@@ -536,6 +539,11 @@ func (e *Env) CanSignInWithApple() bool { return e.appleSignIn.Get() }
 
 // CanSignInMiniProgram reports whether SignInMiniProgram reaches the host login API.
 func (e *Env) CanSignInMiniProgram() bool { return e.miniSignIn.Get() }
+
+// HasMiniProgramAPI reports whether package miniprogram reaches every host API in api here: in a WeChat or Douyin mini program or mini game whose host has them, fewer in QQ's and Alipay's, none elsewhere, where its calls answer miniprogram.ErrUnsupported without asking the host.
+func (e *Env) HasMiniProgramAPI(api MiniProgramAPI) bool {
+	return api != 0 && e.miniAPIs.Get()&api == api
+}
 
 // CanPurchase reports whether Scope.Products, Purchase and the other in-app purchase services reach a store here: the App Store on macOS, iOS and tvOS, in a build nsgo.yaml's apple.purchases gives StoreKit.
 func (e *Env) CanPurchase() bool { return e.purchases.Get() }

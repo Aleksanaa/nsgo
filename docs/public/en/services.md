@@ -1005,6 +1005,52 @@ If code shrinking is enabled, keep `com.google.android.gms.games.**` and `com.go
 
 In tests, enable game services with `nsgotest.Environment(core.Environment{CanUseGameServices: true})` and drive each app's isolated fake with `App.SetGameServicesPlayer`, `App.SetGameServicesFriends`, `App.SeedLeaderboardScores`, `App.SetGameServicesError`, `App.GameServicesAchievements`, `App.GameServicesScores`, `App.GameServicesShownAchievements` and `App.GameServicesShownLeaderboards`.
 
+## Mini program and mini game host APIs
+
+Package `miniprogram` reaches what WeChat's and Douyin's mini programs and mini games grow and earn with: the launch query, sharing, hosted data and the friend ranking, ads, virtual payments, subscribe messages and the game club button. Each call answers `miniprogram.ErrUnsupported`, which wraps `errors.ErrUnsupported`, unless `cx.Env().HasMiniProgramAPI` is true for its API: on every other target, on QQ and Alipay, and where the platform has no such API for that kind of app. Answers run on the engine goroutine.
+
+```go
+if l, err := miniprogram.LaunchOptions(cx); err == nil {
+	level.Set(l.Query["level"]) // "3" for a card shared with Query "level=3"
+}
+miniprogram.OnShow(cx, func(l miniprogram.Launch) { level.Set(l.Query["level"]) })
+miniprogram.OnShareRequest(cx, func() miniprogram.ShareCard {
+	return miniprogram.ShareCard{Title: "Beat level " + level.Get(), Query: "level=" + level.Get()}
+})
+
+ad := miniprogram.NewRewardedAd(cx, "adunit-0123456789")
+ad.OnClose(func(completed bool) {
+	if completed {
+		coins.Set(coins.Get() + 10)
+	}
+})
+ad.Show(func(err error) { /* errors.Is(err, miniprogram.ErrUnsupported) off the platforms */ })
+```
+
+| API | WeChat mini game | WeChat mini program | Douyin mini game | Douyin mini program |
+| --- | --- | --- | --- | --- |
+| `LaunchOptions`, `OnShow`, `OnShareRequest`, `ShowShareMenu` | yes | yes | yes | yes |
+| `Share` | yes | — | yes | — |
+| `ShareTicketInfo` | yes | yes | — | — |
+| `SetCloudStorage` | yes | — | yes | — |
+| `ShowRanking` | with `friend_ranking` | — | with `friend_ranking` | — |
+| `NewRewardedAd`, `NewInterstitialAd` | yes | yes | yes | — |
+| `NewBannerAd` | yes | — | yes | — |
+| `RequestPayment`, `RequestSubscribeMessage` | yes | yes | yes | — |
+| `NewGameClubButton` | yes | — | — | — |
+
+The share menu shares the card `OnShareRequest`'s function returns, again whenever the signals it reads change; without one it shares the app with the platform's title and picture. A mini program's menu shares from the start, and its card opens the app with the card's `Query`. `Share` opens the share sheet from the game's own button; WeChat reports no result, so its `done` gets nil once the sheet is asked for. `ShowShareMenu(cx, true, …)` puts a WeChat group's share ticket in what a card shared to a group launches with, which `ShareTicketInfo` turns into data for the app's server to decrypt, and which ranks that group in `ShowRanking`.
+
+A friend ranking needs `nsgo.yaml`'s `minigame.friend_ranking`, which adds NSGo's open data context to the game ([building](building.md#mini-programs)). `SetCloudStorage` writes the user's score as JSON whose `wxgame` (WeChat) or `ttgame` (Douyin) object holds `score` and `update_time`, or as a plain number; `ShowRanking` has the context draw the friends' scores under that key, highest first, and an image whose source is `miniprogram.RankingImage` shows them at the ranking's size:
+
+```go
+miniprogram.SetCloudStorage(cx, map[string]string{"best": fmt.Sprintf(`{"wxgame":{"score":%d,"update_time":%d}}`, best, time.Now().Unix())}, nil)
+miniprogram.ShowRanking(cx, miniprogram.Ranking{Key: "best", Width: 300, Height: 400})
+core.Image{Source: miniprogram.RankingImage, Style: core.Style{Width: core.Pt(300), Height: core.Pt(400)}}
+```
+
+Mini programs have no open data context, so they rank friends only through their own server. `RequestPayment` passes the platform's own fields, which the app's server signs, and answers `core.PurchaseCancelled`, `core.PurchaseFailed` or `core.PurchasesUnavailable` as in-app purchases do; confirm each order on the server before delivering it. The ads, the game club button and the ranking are drawn by the host over the app, which a screenshot of the app does not show.
+
 ## Next
 
 - [Notifications](notifications.md): permission, badges and presses.

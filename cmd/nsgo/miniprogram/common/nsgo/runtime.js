@@ -17,6 +17,7 @@
 const { Tree } = require('./tree.js')
 const pixels = require('./pixels.js')
 const signin = require('./signin.js')
+const hostAPIs = require('./host.js')
 const { createSpeaker } = require('./speak.js')
 const goExec = require('./wasm_exec.js')
 const config = require('./config.js')
@@ -307,6 +308,8 @@ function start(page, host = mpHost()) {
     api: host.api,
     canSignIn: signin.available(config.platform, host.api),
     signIn: (options) => signin.signIn(config.platform, host.api, options),
+    // The host APIs package miniprogram reaches (host.js).
+    host: hostAPIs.createHost(config.platform, host.api),
     canSpeak: speaker.available,
     // Whether crypto.getRandomValues was seeded from the host's secure source (random.js), set before Go runs; Go reports it as core.Env.HasSecureRandom.
     secureRandom: false,
@@ -381,6 +384,8 @@ function start(page, host = mpHost()) {
           if (name === 'scroll') tree.scrolled(id, rest[0], rest[1])
           send(name, id, ...rest)
         },
+        /** The card the page's onShareAppMessage answers. */
+        shareMessage: () => bridge.host.shareMessage(),
         stop() {
           speaker.close()
           if (typeof bridge.closeUpdates === 'function') bridge.closeUpdates()

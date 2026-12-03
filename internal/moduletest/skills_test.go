@@ -16,7 +16,7 @@ import (
 // skillPackages are the packages the skill names by their last element.
 var skillPackages = map[string]string{
 	"nsgo": "", "core": "core", "base": "base", "ui": "ui", "mobile": "mobile", "desktop": "desktop",
-	"gamepad": "gamepad", "gameservices": "gameservices", "nsgotest": "nsgotest", "tsx": "tsx", "compiler": "tsx/compiler", "updater": "updater", "cloud": "cloud", "project": "project", "apple": "apple",
+	"gamepad": "gamepad", "gameservices": "gameservices", "miniprogram": "miniprogram", "nsgotest": "nsgotest", "tsx": "tsx", "compiler": "tsx/compiler", "updater": "updater", "cloud": "cloud", "project": "project", "apple": "apple",
 }
 
 // skillAnyTarget are the skill's packages built only for some targets, which the test reads from all their files instead of those the host builds.
@@ -25,7 +25,7 @@ var skillAnyTarget = map[string]bool{"apple": true}
 var (
 	skillName     = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 	skillLink     = regexp.MustCompile(`\]\(([^)#\s]+)(#[^)]*)?\)`)
-	skillIdent    = regexp.MustCompile(`\b(nsgo|core|base|ui|mobile|desktop|gamepad|gameservices|nsgotest|tsx|compiler|updater|cloud|project|apple)\.([A-Z]\w*)(?:\.([A-Z]\w*))?`)
+	skillIdent    = regexp.MustCompile(`\b(nsgo|core|base|ui|mobile|desktop|gamepad|gameservices|miniprogram|nsgotest|tsx|compiler|updater|cloud|project|apple)\.([A-Z]\w*)(?:\.([A-Z]\w*))?`)
 	skillMethod   = regexp.MustCompile("(?:`|\\b)(cx|app)\\.([A-Z]\\w*)\\(")
 	skillPackage  = regexp.MustCompile("`((?:base|ui|tsx|icons)/[a-z]+)`")
 	skillReceiver = map[string][2]string{"cx": {"core", "Scope"}, "app": {"nsgotest", "App"}}

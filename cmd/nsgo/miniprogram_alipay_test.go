@@ -348,6 +348,8 @@ assert(
 			return rtVM.ToValue(map[string]any{"clear": func() {}})
 		case "./signin.js":
 			return rtVM.ToValue(map[string]any{"available": func() bool { return false }, "signIn": func() {}})
+		case "./host.js":
+			return rtVM.ToValue(map[string]any{"createHost": func() any { return map[string]any{"apis": 0} }})
 		case "./speak.js":
 			return rtVM.ToValue(map[string]any{"createSpeaker": func() any {
 				return map[string]any{"available": false, "voices": func() []any { return nil }, "start": func() {}, "stop": func() {}, "close": func() {}}

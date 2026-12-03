@@ -223,8 +223,10 @@ type minigameConfig struct {
 	Subpackages []miniGameSubpackage `json:"subpackages"`
 	Assets      map[string]string    `json:"assets"`
 	// Loader is the colors the runtime paints its progress bar in while the module and the preloaded subpackages load.
-	Loader minigameLoader    `json:"loader"`
-	Env    map[string]string `json:"env"`
+	Loader minigameLoader `json:"loader"`
+	// OpenData is the open data context's directory when the game declares one for the friend ranking.
+	OpenData string            `json:"openData,omitempty"`
+	Env      map[string]string `json:"env"`
 	// WebGL is set for a game built with shaders (minigameGPUTags): the runtime tries the host's WebGL 2 before its loader takes a context on the screen, the one Go then draws with.
 	WebGL bool `json:"webgl"`
 }
@@ -235,14 +237,20 @@ type minigameLoader struct {
 	Progress   string `json:"progress"`
 }
 
+// miniGameOpenData is the directory of the open data context NSGo's friend ranking runs in (minigame/nsgo-open), which game.json declares when nsgo.yaml sets minigame.friend_ranking.
+const miniGameOpenData = "nsgo-open"
+
 // miniGameShared are the mini programs' runtime files a mini game runs too: runtime.js for its codecs, loaders and Go's global object, and what it requires.
-var miniGameShared = []string{"api.js", "pixels.js", "random.js", "runtime.js", "signin.js", "speak.js", "tree.js", "updates.js"}
+var miniGameShared = []string{"api.js", "host.js", "pixels.js", "random.js", "runtime.js", "signin.js", "speak.js", "tree.js", "updates.js"}
 
 // writeMiniGame writes the runtime, module and project files for mg to dir, with the resources laid out into nsgo.yaml's subpackages, and returns that layout; gl is set for a module built with shaders. A project written before keeps its AppID, as a mini program's does.
 func writeMiniGame(p *project, mg miniGamePlatform, dir string, module []byte, gl bool) (miniGameLayout, error) {
 	err := fs.WalkDir(minigameRuntime, "minigame", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
+		}
+		if strings.HasPrefix(path, "minigame/"+miniGameOpenData+"/") && !p.MiniGame.FriendRanking {
+			return nil
 		}
 		data, err := minigameRuntime.ReadFile(path)
 		if err != nil {
@@ -320,6 +328,9 @@ func writeMiniGameConfig(p *project, mg miniGamePlatform, dir string, layout min
 	if s := p.LaunchScreen; s != nil {
 		cfg.Loader = minigameLoader{Background: s.Background, Progress: s.Progress}
 	}
+	if p.MiniGame.FriendRanking {
+		cfg.OpenData = miniGameOpenData
+	}
 	if p.Updates.Channel != "" {
 		cfg.Env["NSGO_UPDATE_CHANNEL"] = p.Updates.Channel
 	}
@@ -338,7 +349,7 @@ func (mg miniGamePlatform) webGL2Warning(p *project) string {
 	return "WeChat on iOS has WebGL 2 only in its high-performance mode (iOS 15 and later), which minigame.ios_high_performance turns on: without it, iPhones show none of this game's shader views, effects and GPU views"
 }
 
-// game is mg's game.json: the orientation, the subpackages (the module's, then nsgo.yaml's, each root a folder ending in a slash) under the key mg reads, and the network timeouts.
+// game is mg's game.json: the orientation, the subpackages (the module's, then nsgo.yaml's, each root a folder ending in a slash) under the key mg reads, the network timeouts, and the friend ranking's open data context when nsgo.yaml asks for it.
 func (mg miniGamePlatform) game(p *project, layout miniGameLayout) map[string]any {
 	orientation := p.MiniGame.Orientation
 	if orientation == "" {
@@ -355,6 +366,9 @@ func (mg miniGamePlatform) game(p *project, layout miniGameLayout) map[string]an
 	}
 	if mg.name == "wechat" && p.MiniGame.IOSHighPerformance {
 		game["iOSHighPerformance"] = true
+	}
+	if p.MiniGame.FriendRanking {
+		game["openDataContext"] = miniGameOpenData
 	}
 	return game
 }

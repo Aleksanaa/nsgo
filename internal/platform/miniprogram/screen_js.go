@@ -181,7 +181,15 @@ func (sc surfaceContent) image(v *view, c *driver.ImageConfig, box driver.Size) 
 	var natural driver.Size
 	// key is what the picture is drawn from, which its tinted copies are kept by.
 	var key any
-	if src.Pixels != nil {
+	if src.URI == driver.MiniProgramRankingURI {
+		img = s.sharedCanvas()
+		if !img.Truthy() || img.Get("width").Float() <= 0 || img.Get("height").Float() <= 0 {
+			return true
+		}
+		s.sharedShown = true
+		key = driver.MiniProgramRankingURI
+		natural = driver.Size{Width: driver.Points(img.Get("width").Float() / sc.ratio), Height: driver.Points(img.Get("height").Float() / sc.ratio)}
+	} else if src.Pixels != nil {
 		key = src.Pixels
 		img = s.canvasPixelFrame(src.Pixels)
 		natural = src.Size
@@ -228,6 +236,15 @@ func (sc surfaceContent) image(v *view, c *driver.ImageConfig, box driver.Size) 
 	ctx.Call("drawImage", img, float64(fit.Origin.X), float64(fit.Origin.Y), float64(fit.Size.Width), float64(fit.Size.Height))
 	ctx.Call("restore")
 	return true
+}
+
+// sharedCanvas is the open data context's shared canvas a mini game's friend ranking is drawn on (nsgoMP.host.sharedCanvas, host.js), or undefined where there is none.
+func (s *surface) sharedCanvas() js.Value {
+	h := s.bridge.Get("host")
+	if h.Type() != js.TypeObject || h.Get("sharedCanvas").Type() != js.TypeFunction {
+		return js.Undefined()
+	}
+	return h.Call("sharedCanvas")
 }
 
 // tintKey is a tinted copy of a picture: what it is drawn from, the tint and its size in pixels.
