@@ -53,3 +53,22 @@ func TestIsStorageNotFound(t *testing.T) {
 		}
 	}
 }
+
+func TestCompareBaseLibrary(t *testing.T) {
+	for _, tc := range []struct {
+		a, b string
+		want int
+	}{
+		{"2.21.3", "2.21.3", 0},
+		{"2.21.4", "2.21.3", 1},
+		{"2.9.0", "2.21.3", -1},
+		{"3.0", "2.21.3", 1},
+		{"2.21", "2.21.3", -1},
+		{"2.21.3.0", "2.21.3", 0},
+		{"", "2.21.3", -1},
+	} {
+		if got := compareBaseLibrary(tc.a, tc.b); got != tc.want {
+			t.Errorf("compareBaseLibrary(%q, %q) = %d, want %d", tc.a, tc.b, got, tc.want)
+		}
+	}
+}

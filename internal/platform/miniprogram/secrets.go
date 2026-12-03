@@ -9,30 +9,31 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-// WeChat mini programs (base library >= 2.21.3) provide platform-managed
-// AES-128 encrypted local storage through asynchronous wx.setStorage /
-// wx.getStorage with encrypt: true, where WeChat's native client manages the
-// key outside the mini program's JavaScript sandbox. Other mini program hosts
-// (older WeChat, QQ, Alipay, Douyin) lack this capability and receive nil so
-// core.Secrets answers core.ErrSecretsUnavailable rather than storing secrets
-// in plain storage.
+// WeChat mini programs and mini games (base library >= 2.21.3) provide platform-managed AES-128 encrypted local storage through asynchronous wx.setStorage / wx.getStorage with encrypt: true, where WeChat's native client manages the key outside the JavaScript sandbox. Other hosts (older WeChat, QQ, Alipay, Douyin, whose tt.setStorage documents no encrypt option) lack this capability and receive nil, so core.Secrets answers core.ErrSecretsUnavailable rather than storing secrets in plain storage.
+//
+// Mini programs ask canIUse("setStorage.object.encrypt"). WeChat's mini games document no wx.canIUse (the mini game API index, https://developers.weixin.qq.com/minigame/dev/api/, lists none, read 2026-12-03), so where canIUse is missing the base library version decides: getAppBaseInfo().SDKVersion at least the version the platform documents the option from (encryptedStorageSince), which only WeChat does (https://developers.weixin.qq.com/minigame/dev/api/storage/wx.setStorage.html).
 
 // secretsStore returns a driver.SecretStore when the host supports
 // platform-encrypted storage, or nil otherwise.
 func (s *surface) secretsStore() driver.SecretStore {
-	if !supportsEncryptedStorage(s.api) {
+	platform := ""
+	if v := s.bridge.Get("platform"); v.Type() == js.TypeString {
+		platform = v.String()
+	}
+	if !supportsEncryptedStorage(s.api, platform) {
 		return nil
 	}
 	return &encryptedStorage{s: s}
 }
 
-func supportsEncryptedStorage(api js.Value) (ok bool) {
+// supportsEncryptedStorage reports whether api, the host's APIs on platform ("" when the runtime does not say), stores encrypted: canIUse's answer where the host has canIUse, else whether its base library is at least encryptedStorageSince[platform].
+func supportsEncryptedStorage(api js.Value, platform string) (ok bool) {
 	defer func() {
 		if recover() != nil {
 			ok = false
 		}
 	}()
-	if !api.Truthy() || api.Get("canIUse").Type() != js.TypeFunction {
+	if !api.Truthy() {
 		return false
 	}
 	for _, fn := range []string{"setStorage", "getStorage", "removeStorage"} {
@@ -40,7 +41,15 @@ func supportsEncryptedStorage(api js.Value) (ok bool) {
 			return false
 		}
 	}
-	return canIUse(api, "setStorage.object.encrypt") && canIUse(api, "getStorage.object.encrypt")
+	if api.Get("canIUse").Type() == js.TypeFunction {
+		return canIUse(api, "setStorage.object.encrypt") && canIUse(api, "getStorage.object.encrypt")
+	}
+	since := encryptedStorageSince[platform]
+	if since == "" || api.Get("getAppBaseInfo").Type() != js.TypeFunction {
+		return false
+	}
+	version := api.Call("getAppBaseInfo").Get("SDKVersion")
+	return version.Type() == js.TypeString && compareBaseLibrary(version.String(), since) >= 0
 }
 
 func canIUse(api js.Value, schema string) bool {
