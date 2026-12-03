@@ -750,7 +750,9 @@ minigame:
 
 用户点按或应用聚焦文本框时会打开平台的键盘，正在编辑的文字显示在键盘上方平台自己的输入栏里（密码框的文字也会显示）；键盘的确认按钮按文本框的提交方式提交，键盘收起时文本框失去焦点，框内在文字之后画光标，不画选区。应用字体（`nsgo.Fonts`、`Scope.RegisterFont`）写入游戏的用户数据目录后用游戏的 `loadFont` 加载。振动反馈、剪贴板和打开链接与小程序相同，没有返回键。
 
-小游戏为试验性支持，除了小程序缺少的能力，还暂不支持 `net/http` 和 WebSocket。两个平台的开发者工具都还没有实际运行过。
+小游戏中可以使用 `net/http`、`fetch` 和 `WebSocket`：NSGo 在 Go 运行的全局对象上，基于平台的 `request` 和 `connectSocket` 提供 `fetch`、`Headers`、`AbortController` 和 `WebSocket`，因此 `http.DefaultClient` 和为浏览器 API 写的代码无需改动即可运行。每个响应都会完整缓冲后再交给 Go 读取。发布版游戏只能访问在公众平台配置为合法域名的请求和 socket 域名（`https` 和 `wss`），访问其他域名会以平台的消息失败，例如 `net/http: fetch() failed: TypeError: request:fail url not in domain list`；开发期间可以在开发者工具中跳过此校验。微信的 `request` 不支持 `PATCH`，这类请求在发出前即失败；`redirect: "manual"` 只在平台支持时才停在重定向处，否则会跟随重定向；`credentials`、`mode` 和 `cache` 会被忽略；微信同时最多打开 5 个 socket。`core.Download` 不可用。
+
+小游戏为试验性支持，小程序缺少的能力小游戏同样缺少。两个平台的开发者工具都还没有实际运行过。
 
 ## 鸿蒙
 

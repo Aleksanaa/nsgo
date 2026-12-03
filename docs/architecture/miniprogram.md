@@ -112,6 +112,7 @@ game.json               deviceOrientation, subpackages (nsgo-app first), network
 project.config.json     compileType "game"; the AppID kept as a mini program's is
 nsgo/minigame.js        The host (gameHost), the bridge, the start order, the host's events
 nsgo/polyfills.js       install(g, host): where web APIs Go's packages reach go
+nsgo/net.js             fetch, Headers, AbortController, AbortSignal and WebSocket on g
 nsgo/runtime.js …       The mini programs' runtime.js, api.js, random.js, signin.js,
                         updates.js, pixels.js, tree.js and speak.js, as they are
 nsgo/wasm_exec.js       Go's own, as a mini program's
@@ -165,8 +166,22 @@ It starts in this order: `random.js` seeds `crypto.getRandomValues`, `loadSubpac
 - Fonts load with `loadFont`, which takes a file: `minigame_fonts.go` writes the font's bytes to `USER_DATA_PATH/nsgo-font-<content hash>.<ext>`, so each launch overwrites the same file, and maps the family the file names to the family the host returns (`hostFamily` in `text.go`), which every canvas font and measurement names from then on. `nsgo.Fonts` are read through the asset reader and loaded before the engine starts, so the first layout measures with them; `core.Scope.RegisterFont` loads at once, clears the measured widths, and core prepares the text again.
 - The mini program's services stand: `ItemHaptic` is `vibrateShort` at a strength (`vibrateLong`, 400 ms, matches no core haptic, and the environment reports no haptic patterns); the clipboard is `setClipboardData` and `getClipboardData`; `ItemOpenURL` copies the address, the host showing that it did, as a mini program does. A mini game has no page container, so no back press reaches the app.
 
+### Network
+
+`polyfills.install` puts `net.js`'s web network APIs on `g` before Go runs, since `net/http` reads `fetch` when its package initializes (`roundtrip_js.go`'s `jsFetchMissing`). With them `http.DefaultClient`, and code written for the browser's `fetch` and `WebSocket` (nsgo-dev/game's `wsclient`, `netplay` and leaderboard client), run unchanged, and the release build links nothing new.
+
+- `fetch` sends through `request` (`wx.request`, `tt.request`) with `responseType: "arraybuffer"` and a `dataType` other than `json`, so the body is not parsed. The request body is a string or a typed array or `ArrayBuffer`, sent as an `ArrayBuffer` of its own bytes, with `application/octet-stream` (or `text/plain;charset=UTF-8` for a string) when no type is given, because the hosts otherwise send `application/json`. A method WeChat's `request` does not take (`PATCH`, for one; it takes `OPTIONS`, `GET`, `HEAD`, `POST`, `PUT`, `DELETE`, `TRACE` and `CONNECT`) rejects with a `TypeError` before reaching the host. `fail` rejects with a `TypeError` whose message is the host's `errMsg`, also kept as `errMsg` and `errno`, so a domain missing from the allow-list surfaces in Go as `net/http: fetch() failed: TypeError: request:fail url not in domain list`.
+- The response has `status`, `ok`, `statusText` (empty, as over HTTP/2), `headers`, `url` (the request's), `redirected` (false), `type` (`basic`), `body` and `arrayBuffer()`, `text()` and `json()`. The body is buffered whole: `body.getReader()` is given once, and its first `read()` returns every byte, which `net/http` and Web Audio's sound loading read; a `HEAD` request and the null-body statuses have `body` null. Response headers come from `res.header`, plus `res.cookies` as `set-cookie` when the header object lacks it.
+- `AbortSignal`'s `abort` calls the task's `abort()` and rejects the pending fetch with its reason, an `Error` named `AbortError` by default, as `net/http` waits for that rejection when its context ends; aborted after the response, the body's reads reject instead.
+- `redirect: "manual"` and `"error"` ask the host for `redirect: "manual"`, which WeChat honors: a 3xx answer then resolves as an `opaqueredirect` response with status 0, or rejects for `"error"`. A host that ignores the option follows the redirect, and the response is the last one, with `redirected` still false. `mode`, `credentials` and `cache` are ignored.
+- `Headers` compares names without case and iterates them lowercased and sorted, a name's values joined with `, ` except `set-cookie`'s, through `entries()`, `keys()`, `values()` and `forEach`, and takes a `Headers`, a plain object or a list of pairs.
+- `WebSocket` opens with `connectSocket` (`protocols` as a list) and keeps its own `readyState` through `CONNECTING`, `OPEN`, `CLOSING` and `CLOSED`. `protocol` is read from the open event's `Sec-WebSocket-Protocol` header. It dispatches `open`, `message` (`data` a string or an `ArrayBuffer`), `error` and `close` (`code`, `reason`, `wasClean`) to the `on…` properties and then to `addEventListener`'s listeners. `send` takes a string, an `ArrayBuffer` or a typed array (sent as an `ArrayBuffer` of its bytes, since the hosts take no views); `close(code, reason)` refuses codes other than 1000 and 3000-4999 and reasons over 123 bytes. An error, a failed `connectSocket` included, is followed by a close with 1006 on the next turn unless the host reports a close first. `binaryType` is always `arraybuffer` in effect, as the global has no `Blob`.
+- `core.Download` stays unavailable: its contract is a durable task, kept across restarts, paused and resumed, optionally pinned to a certificate, and written to an absolute path the app reads with `os`, while `downloadFile` has no pause, resume or pinning, lives only as long as the game, and writes under `USER_DATA_PATH` (`wxfile://usr/…`), which a mini game's `os` cannot read.
+
+Tests run `net.js` on moejs with a stand-in `request` and `connectSocket`; neither platform's tool has run them.
+
 ### Seams
 
 What mini games do not do yet each has one place to go:
 
-- Web APIs (`fetch`, `Headers`, `AbortController`, `WebSocket`) go in `nsgo/polyfills.js`'s `install(g, host)`, members of `g` built from `host.api`; it installs none.
+- Web APIs go in `nsgo/polyfills.js`'s `install(g, host)`, members of `g` built from `host.api`: it installs the network's (`net.js`).

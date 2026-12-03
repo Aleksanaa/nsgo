@@ -852,7 +852,9 @@ Sounds, players and `audio.NewOutput` play through the host's WebAudioContext an
 
 A text field the user taps, or the app focuses, opens the platform's keyboard, whose own bar above it shows the text being edited (a masked field's text too); its confirm button submits as the field's submit behavior says, closing the keyboard blurs the field, and the field shows a caret after its text but no selection. App fonts (`nsgo.Fonts`, `Scope.RegisterFont`) are written to the game's user data folder and loaded with the game's `loadFont`. Haptics, the clipboard and opening links work as in mini programs, and there is no back button.
 
-Mini games are experimental, with what mini programs lack and more: neither `net/http` nor WebSockets yet. Neither platform's tool has run one yet.
+`net/http`, `fetch` and `WebSocket` work in a mini game: NSGo puts `fetch`, `Headers`, `AbortController` and `WebSocket` over the platform's `request` and `connectSocket` on the global Go runs in, so `http.DefaultClient` and code written for the browser's APIs run unchanged. Each answer is buffered whole before Go reads it. A release game reaches only the request and socket domains (`https` and `wss`) on its allow-list in the MP console, and a request to another fails with the platform's message, such as `net/http: fetch() failed: TypeError: request:fail url not in domain list`; the developer tool can skip the check while you develop. WeChat's `request` sends no `PATCH`, which fails before it is sent; `redirect: "manual"` stops at a redirect only where the platform supports it, and otherwise the redirect is followed; `credentials`, `mode` and `cache` are ignored; WeChat keeps at most 5 sockets open at once. `core.Download` is unavailable.
+
+Mini games are experimental, with what mini programs lack. Neither platform's tool has run one yet.
 
 ## HarmonyOS
 
