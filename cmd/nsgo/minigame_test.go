@@ -128,7 +128,7 @@ func TestMiniGameProject(t *testing.T) {
 	}
 }
 
-// loadMiniGameRuntime runs minigame.js in vm with the runtime files it requires: runtime.js, random.js and polyfills.js as shipped, the rest as stand-ins. The stand-in wasm_exec.js's Go records its run in log and signals ready.
+// loadMiniGameRuntime runs minigame.js in vm with the runtime files it requires: runtime.js, random.js, polyfills.js and net.js as shipped, the rest as stand-ins. The stand-in wasm_exec.js's Go records its run in log and signals ready.
 func loadMiniGameRuntime(t *testing.T, vm *jsvm.Runtime) {
 	t.Helper()
 	read := func(fs interface{ ReadFile(string) ([]byte, error) }, name string) string {
@@ -140,6 +140,7 @@ func loadMiniGameRuntime(t *testing.T, vm *jsvm.Runtime) {
 	}
 	vm.Set("srcRuntime", read(miniprogramRuntime, "miniprogram/common/nsgo/runtime.js"))
 	vm.Set("srcPolyfills", read(minigameRuntime, "minigame/nsgo/polyfills.js"))
+	vm.Set("srcNet", read(minigameRuntime, "minigame/nsgo/net.js"))
 	vm.Set("srcMinigame", read(minigameRuntime, "minigame/nsgo/minigame.js"))
 	runJS(t, vm, `var log = []
 var loaded = {}
@@ -155,6 +156,7 @@ function require(name) {
     case './random.js': m = random; break
     case './runtime.js': m = load(srcRuntime); break
     case './polyfills.js': m = load(srcPolyfills); var install = m.install; m.install = function (g, host) { log.push('polyfills'); return install(g, host) }; break
+    case './net.js': m = load(srcNet); break
     case './config.js': m = { platform: 'wechat', wasm: 'nsgo-app/app.wasm.br', subpackage: 'nsgo-app', env: {} }; break
     case './tree.js': m = { Tree: class {} }; break
     case './speak.js': m = { createSpeaker() {} }; break
