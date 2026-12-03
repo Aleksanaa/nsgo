@@ -6,11 +6,11 @@ import (
 	"testing"
 	"time"
 
-	_ "github.com/nsgo-dev/nsgo" // Register the native test host.
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 )
 
+// TestIconButtonActivation presses every variant with and without OnPress, by pointer and by keyboard, and keeps a face's press from opening its menu.
 func TestIconButtonActivation(t *testing.T) {
 	var presses [4]atomic.Int32
 	variants := []struct {
