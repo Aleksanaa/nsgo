@@ -244,7 +244,7 @@ func runTests(ctx context.Context, p *project, opts testOptions) error {
 	// The parent owns go test's work directory. A fail-fast run kills the
 	// process group, so the child cannot remove its work directory. It
 	// stays under the GOTMPDIR the user chose, such as one off a noexec /tmp.
-	goEnv, err := goEnvValues(ctx, "go", p.Dir, append(os.Environ(), opts.env...), "GOTMPDIR")
+	goEnv, err := goEnvValues(ctx, "go", p.Dir, append(os.Environ(), opts.env...), "GOTMPDIR", "GOOS", "GOARCH", "GOROOT")
 	if err != nil {
 		return err
 	}
@@ -257,6 +257,13 @@ func runTests(ctx context.Context, p *project, opts testOptions) error {
 		opts.run = "^" + stepsTest + "$"
 	}
 	args := []string{"test", "-json"}
+	// The run's own variables, which js/wasm test binaries keep as nsgo runs them (wasmexec.go).
+	keep := append(slices.Clone(opts.env), "NSGO_TEST_RESOURCES=", "NSGO_TEST_TRACE=", "GOTMPDIR=")
+	execFlags, execEnv, err := wasmTestExec(goEnv, opts.args, keep)
+	if err != nil {
+		return err
+	}
+	args = append(args, execFlags...)
 	if ldflags := p.appLdflags(); ldflags != "" {
 		args = append(args, "-ldflags", ldflags)
 	}
@@ -316,7 +323,7 @@ func runTests(ctx context.Context, p *project, opts testOptions) error {
 			cmd.Cancel = func() error { return stopTestProcess(cmd) }
 			cmd.WaitDelay = 5 * time.Second
 		}
-		cmd.Env = append(os.Environ(), env...)
+		cmd.Env = append(append(os.Environ(), env...), execEnv...)
 		cmd.Env = append(cmd.Env, "NSGO_TEST_RESOURCES="+filepath.Join(p.Dir, resourcesDir))
 		if opts.trace {
 			cmd.Env = append(cmd.Env, "NSGO_TEST_TRACE=1")

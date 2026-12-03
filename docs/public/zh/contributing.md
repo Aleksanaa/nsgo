@@ -48,11 +48,10 @@ go tool nsgo test -bench . ./core  # core 的基准测试
 
 `check -target all` 在任何宿主系统上都会检查 macOS、Windows、Linux、Android arm64 和 Web 目标。有对应 Xcode SDK 时，还会检查 iOS、tvOS 和 watchOS，并集中列出跳过的目标。显式指定的目标（例如 `check -target ios`）在所需工具不可用时仍会失败，与 `all` 一起指定时也一样。一个目标失败不会阻止后续目标的检查，任何必需检查失败都会让命令失败。`build -target all` 仍需要装有 Xcode 的 macOS。在 NSGo 自己的仓库里，每个指定的目标还会带 `nsgotest` 检查平台的测试宿主，且宿主检查与每个被检查的目标都会运行 `go fix -diff` 以防代码回退到旧写法，失败时给出应用修改的 `go fix` 命令。`go fix` 的修复随 Go 版本增加，请和 CI 一样用 `go.mod` 指定的 Go 版本检查；`go fix` 可能在 `slices.Backward` 循环开头留下空行，需手动删除；`harmonyos` 预览目标不在 `all` 里，CI 会单独指定它。
 
-Linux CI 通过 Node.js 和 Go 的 Wasm 启动器运行 HarmonyOS Go 后端的 `js/wasm` 测试。Gallery 测试需通过 `hdc` 连接 ArkUI 模拟器后单独运行。编译 [HarmonyOS 宿主模板](building.md#harmonyos) 需要 OpenHarmony SDK API 26。
+Linux CI 通过 Node.js 和 Go 的 Wasm 启动器运行 HarmonyOS Go 后端的 `js/wasm` 测试。`GOOS` 和 `GOARCH` 为 `js` 和 `wasm` 的无界面 `test` 通过 `go_js_wasm_exec`（取自 `PATH` 或 Go 的 `lib/wasm`）运行每个测试二进制，只传入 Go 读取的变量、`NSGO_` 变量和 `-env` 设置的变量，因为 Go 的 `wasm_exec.js` 在参数和环境变量超过 8 KiB 时拒绝启动；运行自己传入的 `-exec` 会取代它。Gallery 测试需通过 `hdc` 连接 ArkUI 模拟器后单独运行。编译 [HarmonyOS 宿主模板](building.md#harmonyos) 需要 OpenHarmony SDK API 26。
 
 ```sh
-go tool nsgo test -env GOOS=js -env GOARCH=wasm ./internal/platform/harmonyos \
-  -- "-exec=env -i \"PATH=$PATH\" \"$(go env GOROOT)/lib/wasm/go_js_wasm_exec\"" -count=1
+go tool nsgo test -env GOOS=js -env GOARCH=wasm ./internal/platform/harmonyos -- -count=1
 go tool nsgo test -target harmonyos -run TestHarmonyOSPages -timeout 10m ./examples/gallery
 ```
 

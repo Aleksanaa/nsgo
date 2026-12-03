@@ -78,6 +78,10 @@ import (
 )
 
 func main() {
+	// go test runs nsgo test's js/wasm binaries through this, in the package's directory, before any module could have nsgo delegate.
+	if len(os.Args) > 1 && os.Args[1] == wasmExecCommand {
+		os.Exit(runWasmExec(os.Args[2:]))
+	}
 	if code, delegated := delegate(context.Background(), os.Args[1:]); delegated {
 		os.Exit(code)
 	}
