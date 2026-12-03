@@ -76,7 +76,7 @@ func (b boolValue) toObject(r *Runtime) *Object {
 func (b boolValue) StrictEquals(o Value) bool { ob, ok := o.(boolValue); return ok && ob == b }
 func (b boolValue) js() sjs.Value             { return sjs.ValueOf(bool(b)) }
 
-// Export gives an integer as int64, as goja does, else float64.
+// Export gives an integer as int64, else float64.
 func (f floatValue) Export() any {
 	v := float64(f)
 	if v == math.Trunc(v) && math.Abs(v) < 1<<53 && !(v == 0 && math.Signbit(v)) {
@@ -302,7 +302,7 @@ func (o *Object) SetPrototype(p *Object) error {
 // names it.
 func (o *Object) ClassName() string { return o.r.h.className.Invoke(o.v).String() }
 
-// Export gives the object as goja does: a Go value as it is, an array as
+// Export gives the object as the native engine does: a Go value as it is, an array as
 // []any, a function as func(FunctionCall) Value, a promise as *Promise,
 // a date as time.Time, and other objects as map[string]any.
 func (o *Object) Export() any { return o.r.export(o, 0) }

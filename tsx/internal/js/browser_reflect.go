@@ -23,7 +23,7 @@ var (
 // ToObject boxes v using the realm's prototypes and returns objects unchanged.
 func (r *Runtime) ToObject(v Value) *Object { return v.(browserValue).toObject(r) }
 
-// ToValue makes a JS value of a Go one, as goja does: primitives as
+// ToValue makes a JS value of a Go one, as the native engine does: primitives as
 // themselves, functions as JS functions converting their arguments and
 // results, slices and maps as arrays and objects of their items, and
 // other values as objects whose properties are their fields and
@@ -298,7 +298,7 @@ func (r *Runtime) results(out []reflect.Value) sjs.Value {
 	return r.h.array.Invoke(items...)
 }
 
-// exportAs converts v to a Go value of type t, as goja's ExportTo does.
+// exportAs converts v to a Go value of type t, as the native engine's ExportTo does.
 func (r *Runtime) exportAs(v Value, t reflect.Type) (reflect.Value, error) {
 	if v == nil {
 		v = undefinedValue{}

@@ -1,11 +1,17 @@
 package bundler
 
 import (
+	"encoding/base64"
+	"errors"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
 
-	"github.com/nsgo-dev/goja"
+	"github.com/MoeForge/moejs"
+	"github.com/MoeForge/moejs/engine"
+	"github.com/go-sourcemap/sourcemap"
 )
 
 // The tests of NSH's compiler (nsh-bundler's jsx.rs), on this one's
@@ -226,26 +232,49 @@ export const a = <View testID={boom()} />;
 	if err != nil {
 		t.Fatal(err)
 	}
-	vm := goja.New()
-	rt := vm.NewObject()
-	for _, name := range []string{"element", "prop"} {
-		_ = rt.Set(name, func(goja.FunctionCall) goja.Value { return vm.NewObject() })
+	rt := moejs.NewRuntime(moejs.Options{})
+	obj := func(r *engine.Realm, _ engine.Value, _ []engine.Value) (engine.Value, error) {
+		return engine.ObjectValue(r.NewObject()), nil
 	}
-	_ = rt.Set("bindProp", func(c goja.FunctionCall) goja.Value {
-		f, _ := goja.AssertFunction(c.Argument(2))
-		if _, err := f(goja.Undefined()); err != nil {
-			panic(err)
+	nsgoRT := map[string]any{
+		"element": moejs.NativeFunc(obj),
+		"prop":    moejs.NativeFunc(obj),
+		"bindProp": moejs.NativeFunc(func(r *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+			return r.Call(engine.Arg(args, 2), engine.Undefined(), nil)
+		}),
+	}
+	require := moejs.NativeFunc(func(r *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+		if name, _ := r.ToString(engine.Arg(args, 0)); name != nil && name.GoString() == "nsgo:rt" {
+			return r.FromGo(nsgoRT)
 		}
-		return goja.Undefined()
+		return engine.ObjectValue(r.NewObject()), nil
 	})
-	_ = vm.Set("require", func(name string) goja.Value {
-		if name == "nsgo:rt" {
-			return rt
-		}
-		return vm.NewObject()
-	})
-	_, err = vm.RunScript("bundle.js", code)
-	if err == nil || !strings.Contains(err.Error(), "bad") || !strings.Contains(err.Error(), "App.tsx:4:") {
-		t.Errorf("the error %v is not at App.tsx:4", err)
+	if err := rt.SetGlobal("require", require); err != nil {
+		t.Fatal(err)
+	}
+	script, err := moejs.CompileScript("bundle.js", code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = rt.RunScript(script)
+	var exc *moejs.Exception
+	if !errors.As(err, &exc) || !strings.Contains(err.Error(), "bad") {
+		t.Fatalf("the bundle ran to %v, want its throw", err)
+	}
+	// The stack's first frame in the bundle maps to App.tsx:4.
+	i := strings.LastIndex(code, "base64,")
+	data, _ := base64.StdEncoding.DecodeString(strings.TrimSpace(code[i+len("base64,"):]))
+	sm, err := sourcemap.Parse("bundle.js", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`bundle\.js:(\d+):(\d+)`).FindStringSubmatch(rt.StackTrace(exc))
+	if m == nil {
+		t.Fatalf("no frame in the bundle in %s", rt.StackTrace(exc))
+	}
+	line, _ := strconv.Atoi(m[1])
+	col, _ := strconv.Atoi(m[2])
+	if src, _, l, _, ok := sm.Source(line, col-1); !ok || !strings.HasSuffix(src, "App.tsx") || l != 4 {
+		t.Errorf("the error is at %s:%d, want App.tsx:4", src, l)
 	}
 }

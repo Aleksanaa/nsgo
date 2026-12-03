@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/dlclark/regexp2/v2"
 	"github.com/nsgo-dev/nsgo/tsx/internal/js"
 	"github.com/nsgo-dev/nsgo/tsx/pkg"
 	"github.com/nsgo-dev/nsgo/tsx/websrc"
@@ -27,10 +26,8 @@ import (
 
 // Limits are what a bundle may use. Zero time budgets and quotas leave them unlimited.
 type Limits struct {
-	// Load limits the entry script and Call limits each slice of JS. On goja, a Plugin.Call whose slice is cut fails with ErrBudget even after it has awaited. CallTotal limits the wall time of a plugin call or sandboxed view event and its work. At the deadline, pending work is dropped and a waiting call fails with ErrBudget. When CallTotal is set, work begun by the entry module is held to Load, or CallTotal when Load is zero.
+	// Load limits the entry script and Call limits each slice of JS. On native targets, a Plugin.Call whose own slice is cut fails with ErrBudget; a promise reaction runs in the slice of the call that drains it. CallTotal limits the wall time of a plugin call or sandboxed view event and its work. At the deadline, pending work is dropped and a waiting call fails with ErrBudget. When CallTotal is set, work begun by the entry module is held to Load, or CallTotal when Load is zero.
 	Load, Call, CallTotal time.Duration
-	// Stack is the call depth in frames on native targets. Values at or below zero or above 10,000 use 10,000, so a plugin's recursion throws a catchable RangeError rather than overflowing the goroutine's stack. DefaultLimits uses 1,000. The web uses the browser's stack limit.
-	Stack int
 	// Harden deletes eval, makes the Function constructors throw and freezes the constructors and prototypes of the realm's built-ins, including typed arrays and DataView.
 	Harden bool
 	// Nodes is how many elements the bundle may hold at once, each of
@@ -44,12 +41,12 @@ type Limits struct {
 	// hold (Sandbox.Storage). Zero leaves no partition quota; use
 	// Sandbox.DisableStorage to deny the nsgo Storage module instead.
 	Storage int
-	// Memory limits metered allocation on goja, including buffers, large array stores and strings built by concatenation or replacement. Checks precede allocation and collected stores release their charge. It does not cap the whole heap: ordinary objects, closures, small allocations and other unmetered storage can still grow, and it does not apply in the browser. Zero leaves it unlimited; DefaultLimits holds 64 MiB.
+	// Memory limits what the bundle's JavaScript keeps on native targets, beyond what the runtime keeps as it starts: moejs counts what it allocates and, past the limit, measures what is still reachable, from the realm and from what Go holds of it, and stops the bundle once that does not fit. A built-in that knows the size it would allocate, as new ArrayBuffer or repeat does, throws a catchable RangeError instead; what a built-in allocates is counted once it returns. It does not apply in the browser. Zero leaves it unlimited; DefaultLimits holds 64 MiB.
 	Memory int
 }
 
 // DefaultLimits are NSH's, 10 seconds to load, 2 per call, 1000 frames, hardened, 200 000 nodes, 10 000 timers, 32 requests, 64 MiB bodies and 1 MiB of storage, and NSGo's 256 sounds and 64 MiB of memory.
-var DefaultLimits = Limits{Load: 10 * time.Second, Call: 2 * time.Second, Stack: 1000, Harden: true,
+var DefaultLimits = Limits{Load: 10 * time.Second, Call: 2 * time.Second, Harden: true,
 	Nodes: 200_000, Timers: 10_000, Requests: 32, Sounds: 256, Body: 64 << 20, Memory: 64 << 20, Storage: 1 << 20}
 
 // ErrBudget is what a call cut at its time budget fails with.
@@ -58,35 +55,6 @@ var ErrBudget = errors.New("tsx: the script ran past its time budget")
 // ErrInterrupted is used when a host interrupts a sandboxed runtime without
 // supplying its own error.
 var ErrInterrupted = errors.New("tsx: the plugin was interrupted")
-
-// regexpTimeouts are the match timeouts of the sandboxed calls running, whose shortest is regexp2's process-wide default while any runs, as a regular expression takes it when it compiles, and the default before them once none runs. The lock is held only while the default changes, never across a call: a sandboxed call can run another sandbox's on the same goroutine, as a host function calling a plugin does.
-var regexpTimeouts struct {
-	sync.Mutex
-	running []time.Duration
-	before  time.Duration
-}
-
-// limitRegexps makes d a match timeout of the regular expressions compiled until the returned func runs.
-func limitRegexps(d time.Duration) (restore func()) {
-	regexpTimeouts.Lock()
-	defer regexpTimeouts.Unlock()
-	if len(regexpTimeouts.running) == 0 {
-		regexpTimeouts.before = regexp2.DefaultMatchTimeout
-	}
-	regexpTimeouts.running = append(regexpTimeouts.running, d)
-	regexp2.DefaultMatchTimeout = slices.Min(regexpTimeouts.running)
-	return func() {
-		regexpTimeouts.Lock()
-		defer regexpTimeouts.Unlock()
-		i := slices.Index(regexpTimeouts.running, d)
-		regexpTimeouts.running = slices.Delete(regexpTimeouts.running, i, i+1)
-		if len(regexpTimeouts.running) == 0 {
-			regexp2.DefaultMatchTimeout = regexpTimeouts.before
-		} else {
-			regexp2.DefaultMatchTimeout = slices.Min(regexpTimeouts.running)
-		}
-	}
-}
 
 // ParseLimits reads limits as nsgo dev -limits writes them: DefaultLimits with the fields spec names set, as "nodes=1000,call=500ms". Its keys are load, call, call-total, stack, nodes, timers, requests, sounds, body, storage and memory; "default" or "" is DefaultLimits.
 func ParseLimits(spec string) (Limits, error) {
@@ -113,15 +81,15 @@ func ParseLimits(spec string) (Limits, error) {
 					l.CallTotal = d
 				}
 			}
-		case "stack", "nodes", "timers", "requests", "sounds", "body", "storage", "memory":
+		case "nodes", "timers", "requests", "sounds", "body", "storage", "memory":
 			var n int
 			if n, err = strconv.Atoi(v); err == nil && n < 0 {
 				err = errors.New("is negative")
 			}
-			*map[string]*int{"stack": &l.Stack, "nodes": &l.Nodes, "timers": &l.Timers, "requests": &l.Requests,
+			*map[string]*int{"nodes": &l.Nodes, "timers": &l.Timers, "requests": &l.Requests,
 				"sounds": &l.Sounds, "body": &l.Body, "storage": &l.Storage, "memory": &l.Memory}[k] = n
 		default:
-			return l, fmt.Errorf("tsx: no limit %q: load, call, call-total, stack, nodes, timers, requests, sounds, body, storage or memory", k)
+			return l, fmt.Errorf("tsx: no limit %q: load, call, call-total, nodes, timers, requests, sounds, body, storage or memory", k)
 		}
 		if err != nil {
 			return l, fmt.Errorf("tsx: limit %s: %v", k, err)
@@ -273,9 +241,6 @@ func (s Sandbox) start(cx *core.Scope, name, src string) *runtime {
 	if s.Limits != nil {
 		limits = *s.Limits
 	}
-	if limits.Stack <= 0 || limits.Stack > maxCallStack {
-		limits.Stack = maxCallStack
-	}
 	for _, c := range []*pkg.Capabilities{s.Capabilities, s.Grant} {
 		if c != nil {
 			cx.ProvideAccess(access{c})
@@ -290,11 +255,6 @@ func (s Sandbox) start(cx *core.Scope, name, src string) *runtime {
 	}
 	r := newRuntime(cx)
 	r.limits = limits
-	if limits.Call > 0 && (limits.Load <= 0 || limits.Call < limits.Load) {
-		r.regexTimeout = limits.Call
-	} else {
-		r.regexTimeout = limits.Load
-	}
 	r.sandbox = &sandboxed{
 		caps:           s.Capabilities != nil || s.Grant != nil,
 		modules:        s.Modules,
@@ -303,9 +263,6 @@ func (s Sandbox) start(cx *core.Scope, name, src string) *runtime {
 	r.exportView = s.exportView
 	if s.plugin {
 		r.onError = s.OnError
-	}
-	if limits.Stack < maxCallStack {
-		r.vm.SetMaxCallStackSize(limits.Stack)
 	}
 	if limits.Memory > 0 {
 		r.limitMemory(int64(limits.Memory))
@@ -523,7 +480,7 @@ func (r *runtime) stop(err error) {
 	r.vm.Interrupt(err)
 }
 
-// interrupt stops the runtime for err as stop does, from any goroutine: goja's interrupt is safe to call concurrently, while the timers and the waiting calls belong to the engine's goroutine, which a post stops and fails.
+// interrupt stops the runtime for err as stop does, from any goroutine: the engine's interrupt is safe to call concurrently, while the timers and the waiting calls belong to the engine's goroutine, which a post stops and fails.
 func (r *runtime) interrupt(err error) {
 	if err == nil {
 		err = ErrInterrupted
@@ -595,9 +552,6 @@ func (r *runtime) within(budget time.Duration, fn func() error) (err error, cut 
 	}
 	r.depth++
 	resumed := len(r.continuations.resume)
-	if r.regexTimeout > 0 && js.Properties().CanLimitRegexps {
-		defer limitRegexps(r.regexTimeout)()
-	}
 	r.sliceDeadline = r.current
 	var end time.Time
 	if budget > 0 {
@@ -626,7 +580,7 @@ func (r *runtime) within(budget time.Duration, fn func() error) (err error, cut 
 			r.slice = nil
 		}
 		r.sliceDeadline = nil
-		// Goja may unwind an interrupted reaction without calling Exited.
+		// An interrupted reaction unwinds without calling Exited.
 		for len(r.continuations.resume) > resumed {
 			r.continuations.Exited()
 		}

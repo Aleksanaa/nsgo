@@ -46,7 +46,7 @@ Vị trí của NSGo giữa các UI framework bắt nguồn từ ba lựa chọn
 - **Hệ sinh thái nhỏ.** Chưa có nhiều thành phần bên thứ ba, ví dụ hay câu trả lời trên mạng so với Flutter, React Native hay Qt.
 - **Khác biệt giữa các nền tảng.** Dùng view gốc đồng nghĩa với việc có những khác biệt nhỏ giữa các nền tảng, nên ứng dụng cần được kiểm tra trên từng nền tảng. Một framework tự vẽ giao diện sẽ trông giống hệt nhau ở mọi nơi.
 - **Cầu nối riêng.** Trên Android, chương trình Go chạy song song với Java runtime và giao tiếp qua pipe, còn trên Linux người dùng cần GTK 4.14 trở lên.
-- **TSX chạy qua trình thông dịch.** TSX chạy trong goja — một trình thông dịch JavaScript viết bằng Go — nên chậm hơn các engine mà React Native hay Electron sử dụng.
+- **TSX chạy qua trình thông dịch.** TSX chạy trong moejs — một trình thông dịch JavaScript viết bằng Go — nên chậm hơn các engine mà React Native hay Electron sử dụng.
 
 ## NSH
 

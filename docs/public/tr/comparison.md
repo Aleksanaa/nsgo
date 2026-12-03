@@ -46,7 +46,7 @@ NSGo'nun UI çerçeveleri arasındaki yeri üç tercihe dayanır: uygulamalar Go
 - **Küçük bir ekosistem.** Flutter, React Native veya Qt'nin yanında çevrimiçi ortamda az sayıda üçüncü taraf bileşen, örnek veya yanıt bulunur.
 - **Platformlar farklıdır.** Yerel görünümler platformlar arasında küçük farklar anlamına gelir; bu yüzden bir uygulamanın her birinde kontrol edilmesi gerekir. Kendi çizimini yapan bir çerçeve her yerde aynı görünür.
 - **Kendi köprüleri.** Android'de Go programı Java çalışma zamanının yanında çalışır ve onunla borular (pipes) üzerinden haberleşir; Linux'ta ise kullanıcıların GTK 4.14 veya daha yenisine ihtiyacı vardır.
-- **TSX yorumlanır.** TSX, Go ile yazılmış bir JavaScript yorumlayıcısı olan goja içinde çalışır; bu da React Native veya Electron'un kullandığı motorlardan daha yavaştır.
+- **TSX yorumlanır.** TSX, Go ile yazılmış bir JavaScript yorumlayıcısı olan moejs içinde çalışır; bu da React Native veya Electron'un kullandığı motorlardan daha yavaştır.
 
 ## NSH
 

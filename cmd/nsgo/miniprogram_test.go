@@ -15,7 +15,7 @@ import (
 	"testing"
 
 	"github.com/andybalholm/brotli"
-	"github.com/nsgo-dev/goja"
+	"github.com/nsgo-dev/nsgo/cmd/nsgo/internal/jsvm"
 	projectcfg "github.com/nsgo-dev/nsgo/project"
 )
 
@@ -64,13 +64,13 @@ func TestMiniProgramSessionReopensOnlyWeChat(t *testing.T) {
 	}
 }
 
-func runMiniProgramModule(t *testing.T, name string) *goja.Runtime {
+func runMiniProgramModule(t *testing.T, name string) *jsvm.Runtime {
 	t.Helper()
 	src, err := miniprogramRuntime.ReadFile("miniprogram/common/nsgo/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	vm := goja.New()
+	vm := jsvm.New()
 	module := vm.NewObject()
 	vm.Set("module", module)
 	if _, err := vm.RunString(string(src)); err != nil {
@@ -91,16 +91,16 @@ func TestMiniProgramUpdateManagerLifecycle(t *testing.T) {
 	if _, err := vm.RunString(string(src)); err != nil {
 		t.Fatal(err)
 	}
-	fn, ok := goja.AssertFunction(testModule.Get("exports"))
+	fn, ok := jsvm.AssertFunction(testModule.Get("exports"))
 	if !ok {
 		t.Fatal("update lifecycle fixture did not export a function")
 	}
-	if _, err := fn(goja.Undefined(), updateManager); err != nil {
+	if _, err := fn(jsvm.Undefined(), updateManager); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// runTree runs the runtime's tree.js on goja and returns a function that
+// runTree runs the runtime's tree.js on moejs and returns a function that
 // applies a batch of operations (JSON) and returns the page's setData
 // object as JSON.
 func runTree(t *testing.T) func(ops string) string {
@@ -287,9 +287,9 @@ func TestMiniProgramPlatforms(t *testing.T) {
 	}
 }
 
-// runAPI runs the runtime's api.js on goja over the platform's global
+// runAPI runs the runtime's api.js on moejs over the platform's global
 // object, written in JavaScript, and returns the VM with api, the result.
-func runAPI(t *testing.T, platform, global string) *goja.Runtime {
+func runAPI(t *testing.T, platform, global string) *jsvm.Runtime {
 	t.Helper()
 	vm := runMiniProgramModule(t, "api.js")
 	if _, err := vm.RunString("const base = " + global + "\nconst api = module.exports.apiOf('" + platform + "', base)"); err != nil {
@@ -454,10 +454,10 @@ func TestMiniProgramRenderingOpsVideoAndTemplates(t *testing.T) {
 	}
 
 	// 2. video.js executes queued VideoContext commands in order.
-	vm := goja.New()
+	vm := jsvm.New()
 	module := vm.NewObject()
 	vm.Set("module", module)
-	vm.Set("require", func(call goja.FunctionCall) goja.Value {
+	vm.Set("require", func(call jsvm.FunctionCall) jsvm.Value {
 		switch call.Argument(0).String() {
 		case "./config.js":
 			return vm.ToValue(map[string]any{"platform": "wechat"})
@@ -467,7 +467,7 @@ func TestMiniProgramRenderingOpsVideoAndTemplates(t *testing.T) {
 				"apiOf":    func() any { return nil },
 			})
 		}
-		return goja.Undefined()
+		return jsvm.Undefined()
 	})
 	src, err := miniprogramRuntime.ReadFile("miniprogram/common/nsgo/video.js")
 	if err != nil {

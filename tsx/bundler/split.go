@@ -20,8 +20,8 @@ import (
 // does not; modules either holds are defined once in the VM, by their
 // keys (app:<path>), so a chunk shares the entry's state.
 //
-// goja's parser reads no import(), so the split transform writes each as
-// _$load(spec, key), the same length: `import("./Stats")` is
+// The split transform writes each import() as _$load(spec, key), the
+// same length, which the runtime answers from the VM's modules: `import("./Stats")` is
 // `_$load("./Stats", "app:Stats.tsx")`.
 
 // CompileSplit compiles the app whose entry is entry in fsys as Compile
@@ -97,7 +97,7 @@ func (s *splitter) build(root string, shared map[string]bool) (string, map[strin
 		Format:      api.FormatIIFE,
 		Platform:    api.PlatformNeutral,
 		Target:      api.ES2020,
-		Supported:   gojaLacks,
+		Supported:   lowered,
 		Sourcemap:   api.SourceMapInline,
 		Outfile:     strings.TrimSuffix(path.Base(root), path.Ext(root)) + ".js",
 		Charset:     api.CharsetUTF8,

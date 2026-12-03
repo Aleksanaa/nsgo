@@ -26,7 +26,6 @@ type runtimeAPI interface {
 	ExportTo(Value, any) error
 	SetFieldNameMapper(FieldNameMapper)
 	SetTimeSource(func() time.Time)
-	SetMaxCallStackSize(int)
 	SetAsyncContextTracker(AsyncContextTracker)
 	SetPromiseJobFilter(func(any) bool)
 	DrainPromiseJobs() error

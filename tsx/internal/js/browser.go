@@ -49,7 +49,7 @@ func uncap(s string) string {
 }
 
 // UncapFieldNameMapper names fields and methods with a lowercase first
-// letter, as goja's does.
+// letter.
 func UncapFieldNameMapper() FieldNameMapper { return uncapMapper{} }
 
 // Program is a script compiled for RunProgram: on the page's engine, its
@@ -90,7 +90,7 @@ func (e *Exception) Unwrap() error {
 	return nil
 }
 
-// InterruptedError and StackOverflowError are available on Goja. The browser
+// InterruptedError and StackOverflowError are the native engine's. The browser
 // reports overflows as regular JavaScript exceptions and cannot be interrupted.
 type InterruptedError struct{ exception Exception }
 type StackOverflowError struct{ exception Exception }
@@ -154,7 +154,7 @@ type Runtime struct {
 	panicked any
 	closed   bool
 	// maps are the source maps of the scripts run, by name, which the
-	// stacks of exceptions are read through, as goja reads them.
+	// stacks of exceptions are read through, as the native engine reads them.
 	maps map[string]*sourcemap.Consumer
 
 	dispatch, release sjs.Func
@@ -254,7 +254,6 @@ func (r *Runtime) Close() {
 func SetEntry(r *Runtime, entry func(run func())) { r.entry = entry }
 
 func (r *Runtime) SetFieldNameMapper(m FieldNameMapper)       { r.mapper = m }
-func (r *Runtime) SetMaxCallStackSize(int)                    {}
 func (r *Runtime) SetAsyncContextTracker(AsyncContextTracker) {}
 func (r *Runtime) SetPromiseJobFilter(func(any) bool)         {}
 func (r *Runtime) DrainPromiseJobs() error                    { return nil }

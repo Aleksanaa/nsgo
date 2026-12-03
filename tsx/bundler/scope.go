@@ -1,9 +1,6 @@
 package bundler
 
-import (
-	"github.com/nsgo-dev/goja/ast"
-	"github.com/nsgo-dev/goja/token"
-)
+import "github.com/MoeForge/moejs/syntax"
 
 // The bindings of a module, enough to resolve tags and refs as NSH's
 // compiler does with Oxc's scopes: what a name means at a place is its
@@ -27,43 +24,42 @@ type bindings struct {
 	names  map[string][]declaration
 }
 
-func newBindings(prog *ast.Program, length int) *bindings {
+func newBindings(prog *syntax.Script, length int) *bindings {
 	b := &bindings{names: map[string][]declaration{}}
 	b.scopes = append(b.scopes, scopeRange{0, length, true})
-	walk(prog, func(n ast.Node) bool {
+	walk(prog, func(n syntax.Node) bool {
 		switch n := n.(type) {
-		case *ast.FunctionLiteral, *ast.ArrowFunctionLiteral:
-			b.scopes = append(b.scopes, scopeRange{off(n.Idx0()), off(n.Idx1()), true})
-		case *ast.BlockStatement:
-			b.scopes = append(b.scopes, scopeRange{off(n.Idx0()), off(n.Idx1()), false})
+		case *syntax.Function:
+			b.scopes = append(b.scopes, scopeRange{n.Pos, n.End, true})
+		case *syntax.BlockStmt:
+			b.scopes = append(b.scopes, scopeRange{n.Pos, n.End, false})
 		}
 		return true
 	})
-	walk(prog, func(n ast.Node) bool {
+	walk(prog, func(n syntax.Node) bool {
 		switch n := n.(type) {
-		case *ast.VariableStatement:
-			for _, d := range n.List {
-				b.pattern(d.Target, off(n.Idx0()), true, false)
+		case *syntax.VarDecl:
+			for _, d := range n.Decls {
+				b.pattern(d.Target, n.Pos, n.Kind == syntax.DeclVar, n.Kind == syntax.DeclConst)
 			}
-		case *ast.LexicalDeclaration:
-			for _, d := range n.List {
-				b.pattern(d.Target, off(n.Idx0()), false, n.Token == token.CONST)
+		case *syntax.FuncDecl:
+			if id := n.Func.Name; id != nil {
+				b.declare(id.Name, max(n.Pos-1, 0), false, true)
 			}
-		case *ast.FunctionDeclaration:
-			if id := n.Function.Name; id != nil {
-				b.declare(id.Name.String(), max(off(n.Idx0())-1, 0), false, true)
-			}
-		case *ast.ClassDeclaration:
+		case *syntax.ClassDecl:
 			if id := n.Class.Name; id != nil {
-				b.declare(id.Name.String(), max(off(n.Idx0())-1, 0), false, true)
+				b.declare(id.Name, max(n.Pos-1, 0), false, true)
 			}
-		case *ast.FunctionLiteral:
-			b.params(n.ParameterList, off(n.Idx0()))
-		case *ast.ArrowFunctionLiteral:
-			b.params(n.ParameterList, off(n.Idx0()))
-		case *ast.CatchStatement:
-			if n.Parameter != nil {
-				b.pattern(n.Parameter, off(n.Body.Idx0()), false, false)
+		case *syntax.Function:
+			for _, p := range n.Params {
+				b.pattern(p, n.Pos, true, false)
+			}
+			if n.Rest != nil {
+				b.pattern(n.Rest, n.Pos, true, false)
+			}
+		case *syntax.TryStmt:
+			if n.Param != nil && n.Handler != nil {
+				b.pattern(n.Param, n.Handler.Pos, false, false)
 			}
 		}
 		return true
@@ -71,44 +67,10 @@ func newBindings(prog *ast.Program, length int) *bindings {
 	return b
 }
 
-func (b *bindings) params(list *ast.ParameterList, at int) {
-	if list == nil {
-		return
-	}
-	for _, p := range list.List {
-		b.pattern(p.Target, at, true, false)
-	}
-	if list.Rest != nil {
-		b.pattern(list.Rest, at, true, false)
-	}
-}
-
 // pattern declares the names a binding target names.
-func (b *bindings) pattern(target ast.Expression, at int, function, fixed bool) {
-	switch t := target.(type) {
-	case *ast.Identifier:
-		b.declare(t.Name.String(), at, function, fixed)
-	case *ast.ObjectPattern:
-		for _, p := range t.Properties {
-			switch p := p.(type) {
-			case *ast.PropertyShort:
-				b.declare(p.Name.Name.String(), at, function, fixed)
-			case *ast.PropertyKeyed:
-				b.pattern(p.Value, at, function, fixed)
-			}
-		}
-		if t.Rest != nil {
-			b.pattern(t.Rest, at, function, fixed)
-		}
-	case *ast.ArrayPattern:
-		for _, e := range t.Elements {
-			b.pattern(e, at, function, fixed)
-		}
-		if t.Rest != nil {
-			b.pattern(t.Rest, at, function, fixed)
-		}
-	case *ast.AssignExpression:
-		b.pattern(t.Left, at, function, fixed)
+func (b *bindings) pattern(target syntax.Pattern, at int, function, fixed bool) {
+	for _, id := range syntax.BoundNames(target) {
+		b.declare(id.Name, at, function, fixed)
 	}
 }
 

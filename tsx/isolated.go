@@ -125,9 +125,6 @@ func (s Sandbox) startIsolated(cx *core.Scope, name, src string, view ViewOption
 	if s.Limits != nil {
 		limits = *s.Limits
 	}
-	if limits.Stack <= 0 || limits.Stack > maxCallStack {
-		limits.Stack = maxCallStack
-	}
 	for _, c := range []*pkg.Capabilities{s.Capabilities, s.Grant} {
 		if c != nil {
 			cx.ProvideAccess(access{c})
@@ -274,7 +271,7 @@ func (b *isolatedBridge) boot(name, src string, view ViewOptions, limits Limits)
 	}
 
 	// Start the entry load deadline only once the iframe is ready to run the bundle,
-	// matching goja where VM setup completes before the load budget starts.
+	// matching native targets, where VM setup completes before the load budget starts.
 	if b.r.deadlines && b.r.stoppedErr() == nil {
 		b.r.current = newDeadline(cmp.Or(limits.Load, limits.CallTotal))
 		b.r.watch(b.r.current)

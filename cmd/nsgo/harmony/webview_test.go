@@ -8,10 +8,10 @@ import (
 	"testing"
 
 	"github.com/evanw/esbuild/pkg/api"
-	"github.com/nsgo-dev/goja"
+	"github.com/nsgo-dev/nsgo/cmd/nsgo/internal/jsvm"
 )
 
-// TestWebViewConfigLogic runs the actual ArkTS WebViewConfig.ets helpers in goja
+// TestWebViewConfigLogic runs the actual ArkTS WebViewConfig.ets helpers in moejs
 // to verify user-agent composition, reload/recreation semantics, navigation
 // restrictions, injected script ordering, media mapping, and download sanitization.
 func TestWebViewConfigLogic(t *testing.T) {
@@ -53,7 +53,7 @@ func TestWebViewConfigLogic(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			vm := goja.New()
+			vm := jsvm.New()
 			if _, err := vm.RunString(string(js.Code)); err != nil {
 				t.Fatal(err)
 			}

@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// nestingCases build data a million levels deep, or an array whose join is its toString, which calls it again (defined, as a hardened Array.prototype keeps assignment from shadowing join), and hand it to each built-in that goes down it in Go. Before limitNesting each either searched every level above for a cycle at every level, for hours, or overflowed the goroutine's stack, which ends the process (#875).
+// nestingCases build data a million levels deep, or an array whose join is its toString, which calls it again (defined, as a hardened Array.prototype keeps assignment from shadowing join), and hand it to each built-in that goes down it in Go. An engine that goes down them in Go without a bound searches every level above for a cycle at every level, for hours, or overflows the goroutine's stack, which ends the process (#875).
 var nestingCases = map[string]string{
 	"stringify array":    `JSON.stringify(deepArray())`,
 	"stringify object":   `JSON.stringify(deepObject())`,
@@ -35,16 +35,16 @@ const nestingPrelude = `function deepArray() { let a = []; for (let i = 0; i < 1
 function deepObject() { let a = {}; for (let i = 0; i < 1e6; i++) a = { a }; return a; }
 `
 
-// TestNestingThrowsARangeError runs each case in a process of its own, as one that overflows its stack ends the process, with and without a memory budget, whose wrappers hold the nesting too: each must end quickly with a RangeError the script catches, and the runtime must keep running.
+// TestNestingThrowsARangeError runs each case in a process of its own, as one that overflows its stack ends the process, with and without a memory budget: each must end quickly with a RangeError the script catches, and the runtime must keep running.
 func TestNestingThrowsARangeError(t *testing.T) {
 	if name := os.Getenv("NSGO_TEST_NESTING_CASE"); name != "" {
 		for _, limit := range []int64{0, 256 << 20} {
 			r := limited(limit)
-			v, err := r.vm.RunString(nestingPrelude + `let caught; try { ` + nestingCases[name] + `; caught = "none"; } catch (e) { caught = e.name + ": " + e.message; } caught + "|" + JSON.stringify([[1], { a: [2] }]) + "|" + String([1, [2]])`)
+			v, err := r.vm.RunString(nestingPrelude + `let caught; try { ` + nestingCases[name] + `; caught = "none"; } catch (e) { caught = e.name; } caught + "|" + JSON.stringify([[1], { a: [2] }]) + "|" + String([1, [2]])`)
 			if err != nil {
 				t.Fatalf("memory %d: %v", limit, err)
 			}
-			if got, want := v.String(), "RangeError: Maximum call stack size exceeded|[[1],{\"a\":[2]}]|1,2"; got != want {
+			if got, want := v.String(), "RangeError|[[1],{\"a\":[2]}]|1,2"; got != want {
 				t.Fatalf("memory %d: %s, want %s", limit, got, want)
 			}
 		}

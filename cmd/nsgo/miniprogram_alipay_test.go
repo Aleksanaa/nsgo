@@ -4,19 +4,19 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nsgo-dev/goja"
+	"github.com/nsgo-dev/nsgo/cmd/nsgo/internal/jsvm"
 )
 
-// runAlipayPage loads common/pages/index/index.js on Goja with Page and
+// runAlipayPage loads common/pages/index/index.js on moejs with Page and
 // require stubbed, exposing page (the instantiated Page object with working
 // setData and recorded events in pageEvents).
-func runAlipayPage(t *testing.T) *goja.Runtime {
+func runAlipayPage(t *testing.T) *jsvm.Runtime {
 	t.Helper()
 	src, err := miniprogramRuntime.ReadFile("miniprogram/common/pages/index/index.js")
 	if err != nil {
 		t.Fatal(err)
 	}
-	vm := goja.New()
+	vm := jsvm.New()
 	if _, err := vm.RunString(`
 var pageDef
 function Page(d) { pageDef = d }
@@ -46,16 +46,16 @@ var page = Object.assign({}, pageDef, {
 	return vm
 }
 
-// runAlipayNodeVM loads alipay/components/nsgo-node/index.js on Goja with a
+// runAlipayNodeVM loads alipay/components/nsgo-node/index.js on moejs with a
 // deterministic fake timer queue (advance(ms)) so keyframes and scroll-end
 // timers can be stepped synchronously without real wall-clock sleeps.
-func runAlipayNodeVM(t *testing.T) *goja.Runtime {
+func runAlipayNodeVM(t *testing.T) *jsvm.Runtime {
 	t.Helper()
 	src, err := miniprogramRuntime.ReadFile("miniprogram/alipay/components/nsgo-node/index.js")
 	if err != nil {
 		t.Fatal(err)
 	}
-	vm := goja.New()
+	vm := jsvm.New()
 	if _, err := vm.RunString(`
 var compDef, now = 0, nextTimer = 1, timers = []
 function Component(d) { compDef = d }
@@ -188,7 +188,7 @@ func TestMiniProgramAlipayKeyframes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sjsVM := goja.New()
+	sjsVM := jsvm.New()
 	sjsSrc := strings.Replace(string(sjsBytes), "export default ", "var sjs = ", 1)
 	if _, err := sjsVM.RunString(sjsSrc + `
 var out = sjs.box({ f: [1, 2, 30, 40], s: 'opacity:1;', a: '', tr: '' }, 'opacity:0;transition:none;')
@@ -329,7 +329,7 @@ assert(
 	if err != nil {
 		t.Fatal(err)
 	}
-	rtVM := goja.New()
+	rtVM := jsvm.New()
 	rtMod := rtVM.NewObject()
 	rtVM.Set("module", rtMod)
 	rtVM.Set("console", map[string]any{"log": func() {}, "warn": func() {}, "error": func() {}})
@@ -337,7 +337,7 @@ assert(
 	if err != nil {
 		t.Fatal(err)
 	}
-	rtVM.Set("require", func(call goja.FunctionCall) goja.Value {
+	rtVM.Set("require", func(call jsvm.FunctionCall) jsvm.Value {
 		switch call.Argument(0).String() {
 		case "./config.js":
 			return rtVM.ToValue(map[string]any{"platform": "alipay", "wasm": "/nsgo-app/app.wasm.br", "subpackage": "nsgo-app"})
@@ -373,7 +373,7 @@ assert(
 			})`)
 			return v
 		}
-		return goja.Undefined()
+		return jsvm.Undefined()
 	})
 	if _, err := rtVM.RunString(string(rtSrc)); err != nil {
 		t.Fatal(err)
@@ -405,7 +405,7 @@ appPromise.then(function (app) {
 `); err != nil {
 		t.Fatal(err)
 	}
-	// Goja drains microtasks automatically after RunString.
+	// moejs runs the promise jobs before RunString returns.
 	if _, err := rtVM.RunString(`
 if (err) throw err
 if (!done) throw new Error('start did not settle')

@@ -9,10 +9,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/MoeForge/moejs/syntax"
 	"github.com/evanw/esbuild/pkg/api"
-	"github.com/nsgo-dev/goja/ast"
-	"github.com/nsgo-dev/goja/parser"
-	"github.com/nsgo-dev/goja/token"
 )
 
 // Hot bundles (NSH's nsh-bundler hot.rs and nsh-js hot.rs): esbuild's
@@ -228,15 +226,15 @@ type insertion struct {
 // hotInsertions returns what the hot transform inserts into src, module
 // key after esbuild's transform, in order.
 func hotInsertions(key, src string) ([]insertion, error) {
-	prog, err := parser.ParseFile(nil, key, src, 0)
+	prog, err := parse(key, src)
 	if err != nil {
 		return nil, fmt.Errorf("%s: the transformed module does not parse: %w", key, err)
 	}
-	hasJSX := func(n ast.Node) bool {
+	hasJSX := func(n syntax.Node) bool {
 		found := false
-		walk(n, func(n ast.Node) bool {
-			if c, ok := n.(*ast.CallExpression); ok {
-				if id, ok := c.Callee.(*ast.Identifier); ok && id.Name.String() == jsxFactory {
+		walk(n, func(n syntax.Node) bool {
+			if c, ok := n.(*syntax.CallExpr); ok {
+				if id, ok := c.Callee.(*syntax.Ident); ok && id.Name == jsxFactory {
 					found = true
 				}
 			}
@@ -256,35 +254,29 @@ func hotInsertions(key, src string) ([]insertion, error) {
 	mounts := 0
 	for _, st := range prog.Body {
 		switch st := st.(type) {
-		case *ast.FunctionDeclaration:
-			f := st.Function
-			if f.Name != nil && isComponentName(f.Name.Name.String()) && hasJSX(f) {
-				targets = append(targets, target{"component", f.Name.Name.String(), off(f.Idx0()), off(f.Idx1()), true})
+		case *syntax.FuncDecl:
+			f := st.Func
+			if f.Name != nil && isComponentName(f.Name.Name) && hasJSX(f) {
+				targets = append(targets, target{"component", f.Name.Name, st.Pos, st.End, true})
 			}
-		case *ast.LexicalDeclaration, *ast.VariableStatement:
-			list, isConst := []*ast.Binding(nil), false
-			if l, ok := st.(*ast.LexicalDeclaration); ok {
-				list, isConst = l.List, l.Token == token.CONST
-			} else {
-				list = st.(*ast.VariableStatement).List
-			}
-			for _, b := range list {
-				id, ok := b.Target.(*ast.Identifier)
-				if !ok || b.Initializer == nil {
+		case *syntax.VarDecl:
+			isConst := st.Kind == syntax.DeclConst
+			for _, b := range st.Decls {
+				id, ok := b.Target.(*syntax.Ident)
+				if !ok || b.Init == nil {
 					continue
 				}
-				name := id.Name.String()
-				// The initializer starts after the =: goja's positions
-				// leave out the parentheses of a callee such as
-				// (0, import_nsgo.signal).
-				start := skipSpace(src, strings.IndexByte(src[off(id.Idx1()):], '=')+off(id.Idx1())+1)
-				end := off(b.Initializer.Idx1())
-				switch init := b.Initializer.(type) {
-				case *ast.ArrowFunctionLiteral, *ast.FunctionLiteral:
+				name := id.Name
+				// The initializer starts after the =: the parser's
+				// positions may leave out parentheses around it.
+				start := skipSpace(src, strings.IndexByte(src[id.End:], '=')+id.End+1)
+				end := span1(b.Init)
+				switch init := b.Init.(type) {
+				case *syntax.Function:
 					if isComponentName(name) && hasJSX(init) {
 						targets = append(targets, target{"component", name, start, end, false})
 					}
-				case *ast.CallExpression:
+				case *syntax.CallExpr:
 					switch c := calleeName(init.Callee); {
 					case c == "context":
 						targets = append(targets, target{"context", name, start, end, false})
@@ -293,15 +285,15 @@ func hotInsertions(key, src string) ([]insertion, error) {
 					}
 				}
 			}
-		case *ast.ExpressionStatement:
-			call, ok := st.Expression.(*ast.CallExpression)
-			if !ok || calleeName(call.Callee) != "mount" || len(call.ArgumentList) == 0 {
+		case *syntax.ExprStmt:
+			call, ok := st.X.(*syntax.CallExpr)
+			if !ok || calleeName(call.Callee) != "mount" || len(call.Args) == 0 {
 				continue
 			}
-			switch arg := call.ArgumentList[0].(type) {
-			case *ast.ArrowFunctionLiteral, *ast.FunctionLiteral:
+			switch arg := call.Args[0].(type) {
+			case *syntax.Function:
 				if hasJSX(arg) {
-					targets = append(targets, target{"component", fmt.Sprintf("mount#%d", mounts), off(arg.Idx0()), off(arg.Idx1()), false})
+					targets = append(targets, target{"component", fmt.Sprintf("mount#%d", mounts), arg.Pos, arg.End, false})
 					mounts++
 				}
 			}
@@ -353,15 +345,15 @@ func isComponentName(name string) bool { return name != "" && name[0] >= 'A' && 
 
 // calleeName is the name a call calls: f, or the f of import_x.f and
 // (0, import_x.f), as esbuild writes an imported function's call.
-func calleeName(e ast.Expression) string {
+func calleeName(e syntax.Expr) string {
 	switch c := e.(type) {
-	case *ast.Identifier:
-		return c.Name.String()
-	case *ast.DotExpression:
-		return c.Identifier.Name.String()
-	case *ast.SequenceExpression:
-		if len(c.Sequence) > 0 {
-			return calleeName(c.Sequence[len(c.Sequence)-1])
+	case *syntax.Ident:
+		return c.Name
+	case *syntax.MemberExpr:
+		return memberName(c)
+	case *syntax.SeqExpr:
+		if len(c.Exprs) > 0 {
+			return calleeName(c.Exprs[len(c.Exprs)-1])
 		}
 	}
 	return ""

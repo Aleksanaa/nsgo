@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nsgo-dev/goja"
+	"github.com/nsgo-dev/nsgo/tsx/internal/js"
 	"go.yaml.in/yaml/v3"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -30,12 +30,12 @@ type testHost struct {
 // its calls and posts, each a value it answers with or a function of the
 // data whose result, or the promise of it, answers. A call of a name not
 // listed fails; a post of one is dropped.
-func (r *runner) playHost(o *goja.Object, app func() *nsgotest.App) *testHost {
+func (r *runner) playHost(o *js.Object, app func() *nsgotest.App) *testHost {
 	th := &testHost{h: core.NewHost()}
-	if params, ok := o.Get("params").(*goja.Object); ok {
+	if params, ok := o.Get("params").(*js.Object); ok {
 		_ = th.h.SetParams(params.Export().(map[string]any))
 	}
-	handlers, ok := o.Get("handlers").(*goja.Object)
+	handlers, ok := o.Get("handlers").(*js.Object)
 	if !ok {
 		return th
 	}
@@ -48,17 +48,17 @@ func (r *runner) playHost(o *goja.Object, app func() *nsgotest.App) *testHost {
 			} else {
 				th.calls = append(th.calls, msg)
 			}
-			fn, ok := goja.AssertFunction(hv)
+			fn, ok := js.AssertFunction(hv)
 			if !ok {
 				c.Resolve(hv.Export())
 				return
 			}
-			res, err := fn(goja.Undefined(), r.vm.ToValue(c.Data))
+			res, err := fn(js.Undefined(), r.vm.ToValue(c.Data))
 			if err != nil {
 				c.Reject(errors.New(message(err)))
 				return
 			}
-			settle(res, app(), func(v goja.Value, err error) {
+			settle(res, app(), func(v js.Value, err error) {
 				if err != nil {
 					c.Reject(err)
 					return
@@ -72,16 +72,16 @@ func (r *runner) playHost(o *goja.Object, app func() *nsgotest.App) *testHost {
 
 // settle has done hear v, or what the promise v is settles with: at
 // once when it is settled, else as the app settles later, polling it.
-func settle(v goja.Value, app *nsgotest.App, done func(goja.Value, error)) {
-	p, ok := v.Export().(*goja.Promise)
+func settle(v js.Value, app *nsgotest.App, done func(js.Value, error)) {
+	p, ok := v.Export().(*js.Promise)
 	if !ok {
 		done(v, nil)
 		return
 	}
 	switch p.State() {
-	case goja.PromiseStatePending:
+	case js.PromiseStatePending:
 		testhost.PostToTest(app, func() { settle(v, app, done) })
-	case goja.PromiseStateRejected:
+	case js.PromiseStateRejected:
 		done(nil, errors.New(message(p.Result())))
 	default:
 		done(p.Result(), nil)
@@ -90,15 +90,15 @@ func settle(v goja.Value, app *nsgotest.App, done func(goja.Value, error)) {
 
 // message is what a JS error says: an Error's message, else the value.
 func message(v any) string {
-	if ex, ok := v.(*goja.Exception); ok {
+	if ex, ok := v.(*js.Exception); ok {
 		v = ex.Value()
 	}
-	if o, ok := v.(*goja.Object); ok {
-		if m := o.Get("message"); m != nil && !goja.IsUndefined(m) {
+	if o, ok := v.(*js.Object); ok {
+		if m := o.Get("message"); m != nil && !js.IsUndefined(m) {
 			return m.String()
 		}
 	}
-	if gv, ok := v.(goja.Value); ok {
+	if gv, ok := v.(js.Value); ok {
 		return gv.String()
 	}
 	return fmt.Sprint(v)
@@ -142,23 +142,23 @@ func pageHost(fsys fs.FS, file string, a *nsgotest.App, h *core.Host) error {
 	if err != nil {
 		return fmt.Errorf("nsgo.yaml web.host: %w", err)
 	}
-	vm := goja.New()
+	vm := js.New()
 	module, exports := vm.NewObject(), vm.NewObject()
 	_ = module.Set("exports", exports)
 	_ = vm.Set("module", module)
 	_ = vm.Set("exports", exports)
-	_ = vm.Set("require", func(name string) goja.Value {
+	_ = vm.Set("require", func(name string) js.Value {
 		panic(vm.NewTypeError("nsgo.yaml web.host: %s cannot import %q in a headless run", file, name))
 	})
 	console := vm.NewObject()
 	for _, level := range []string{"log", "info", "debug", "warn", "error"} {
-		_ = console.Set(level, func(call goja.FunctionCall) goja.Value {
+		_ = console.Set(level, func(call js.FunctionCall) js.Value {
 			parts := make([]string, len(call.Arguments))
 			for i, v := range call.Arguments {
 				parts[i] = v.String()
 			}
 			log.Printf("js %s: %s", level, strings.Join(parts, " "))
-			return goja.Undefined()
+			return js.Undefined()
 		})
 	}
 	_ = vm.Set("console", console)
@@ -166,39 +166,39 @@ func pageHost(fsys fs.FS, file string, a *nsgotest.App, h *core.Host) error {
 	if _, err := vm.RunScript(file, code); err != nil {
 		return fmt.Errorf("nsgo.yaml web.host: %w", err)
 	}
-	create, ok := goja.AssertFunction(module.Get("exports").ToObject(vm).Get("createHost"))
+	create, ok := js.AssertFunction(vm.ToObject(module.Get("exports")).Get("createHost"))
 	if !ok {
 		return fmt.Errorf("nsgo.yaml web.host: %s exports no createHost", file)
 	}
 	player := vm.NewObject()
-	_ = player.Set("hostEvent", func(name string, payload goja.Value) {
+	_ = player.Set("hostEvent", func(name string, payload js.Value) {
 		var data any
-		if payload != nil && !goja.IsUndefined(payload) {
+		if payload != nil && !js.IsUndefined(payload) {
 			data = payload.Export()
 		}
 		if err := h.Send(name, data); err != nil {
 			panic(vm.NewTypeError("the event %s's payload is not JSON", name))
 		}
 	})
-	res, err := create(goja.Undefined(), player)
+	res, err := create(js.Undefined(), player)
 	if err != nil {
 		return fmt.Errorf("nsgo.yaml web.host: createHost: %w", err)
 	}
-	if p, ok := res.Export().(*goja.Promise); ok {
-		if p.State() != goja.PromiseStateFulfilled {
+	if p, ok := res.Export().(*js.Promise); ok {
+		if p.State() != js.PromiseStateFulfilled {
 			return fmt.Errorf("nsgo.yaml web.host: createHost's promise did not resolve: %v", p.Result())
 		}
 		res = p.Result()
 	}
-	host, _ := res.(*goja.Object)
+	host, _ := res.(*js.Object)
 	if host == nil {
 		return errors.New("the app's host could not be loaded")
 	}
-	call, ok := goja.AssertFunction(host.Get("call"))
+	call, ok := js.AssertFunction(host.Get("call"))
 	if !ok {
 		return errors.New("the app's host could not be loaded")
 	}
-	post, hasPost := goja.AssertFunction(host.Get("post"))
+	post, hasPost := js.AssertFunction(host.Get("post"))
 	h.HandleDefault(func(c *core.HostCall) {
 		fn := call
 		if c.IsPost() && hasPost {
@@ -209,7 +209,7 @@ func pageHost(fsys fs.FS, file string, a *nsgotest.App, h *core.Host) error {
 			c.Reject(errors.New(message(err)))
 			return
 		}
-		settle(v, a, func(v goja.Value, err error) {
+		settle(v, a, func(v js.Value, err error) {
 			if err != nil {
 				c.Reject(err)
 				return
@@ -222,12 +222,12 @@ func pageHost(fsys fs.FS, file string, a *nsgotest.App, h *core.Host) error {
 
 // installTimers gives vm setTimeout, setInterval and their clear* on
 // clock: they run as the test moves the app's time.
-func installTimers(vm *goja.Runtime, clock *core.ManualClock) {
+func installTimers(vm *js.Runtime, clock *core.ManualClock) {
 	stops := map[int64]func() bool{}
 	var next int64
-	set := func(repeat bool) func(goja.FunctionCall) goja.Value {
-		return func(call goja.FunctionCall) goja.Value {
-			fn, ok := goja.AssertFunction(call.Argument(0))
+	set := func(repeat bool) func(js.FunctionCall) js.Value {
+		return func(call js.FunctionCall) js.Value {
+			fn, ok := js.AssertFunction(call.Argument(0))
 			if !ok {
 				panic(vm.NewTypeError("a timer runs a function"))
 			}
@@ -246,7 +246,7 @@ func installTimers(vm *goja.Runtime, clock *core.ManualClock) {
 					} else {
 						delete(stops, id)
 					}
-					if _, err := fn(goja.Undefined(), args...); err != nil {
+					if _, err := fn(js.Undefined(), args...); err != nil {
 						log.Printf("nsgo.yaml web.host: a timer failed: %v", err)
 					}
 				})

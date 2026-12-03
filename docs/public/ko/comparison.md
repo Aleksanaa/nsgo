@@ -46,7 +46,7 @@ UI 프레임워크 가운데 NSGo가 자리한 위치는 세 가지 선택에서
 - **작은 생태계.** Flutter, React Native, Qt에 비해 서드파티 컴포넌트, 예제, 온라인 자료가 적습니다.
 - **플랫폼 간 차이.** 네이티브 뷰를 사용하므로 플랫폼 간에 작은 차이가 있어 각 플랫폼에서 확인해야 합니다. 직접 그리는 프레임워크는 어디서나 똑같이 보입니다.
 - **자체 브리지 구조.** Android에서는 Go 프로그램이 Java 런타임 옆에서 실행되며 파이프로 통신하고, Linux에서는 사용자가 GTK 4.14 이상을 설치해야 합니다.
-- **인터프리터 기반 TSX.** TSX는 Go로 작성된 JavaScript 인터프리터인 goja에서 실행되므로 React Native나 Electron이 사용하는 엔진보다 느립니다.
+- **인터프리터 기반 TSX.** TSX는 Go로 작성된 JavaScript 인터프리터인 moejs에서 실행되므로 React Native나 Electron이 사용하는 엔진보다 느립니다.
 
 ## NSH
 

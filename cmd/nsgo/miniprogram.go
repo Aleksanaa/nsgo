@@ -129,7 +129,7 @@ func buildMiniProgram(ctx context.Context, p *project, mp miniProgramPlatform, d
 		return err
 	}
 	// A mini program runs no code it did not ship, which the page's
-	// engine would, and goja does not fit in its package.
+	// engine would, and moejs does not fit in its package.
 	tsx, err := linkedDir(ctx, p, env, "github.com/nsgo-dev/nsgo/tsx", miniprogramTags...)
 	if err != nil {
 		return err

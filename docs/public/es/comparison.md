@@ -46,7 +46,7 @@ El lugar de NSGo entre los frameworks de interfaz de usuario proviene de tres de
 - **Un ecosistema pequeño.** Pocos componentes de terceros, ejemplos o respuestas en línea, frente a Flutter, React Native o Qt.
 - **Las plataformas difieren.** Las vistas nativas implican pequeñas diferencias entre plataformas, por lo que una aplicación debe comprobarse en cada una. Un framework que dibuja por sí mismo se ve igual en todas partes.
 - **Sus propios puentes.** En Android el programa Go se ejecuta junto al entorno de ejecución de Java y se comunica con él mediante tuberías, y en Linux los usuarios necesitan GTK 4.14 o posterior.
-- **TSX se interpreta.** TSX se ejecuta en goja, un intérprete de JavaScript escrito en Go, más lento que los motores que usan React Native o Electron.
+- **TSX se interpreta.** TSX se ejecuta en moejs, un intérprete de JavaScript escrito en Go, más lento que los motores que usan React Native o Electron.
 
 ## NSH
 

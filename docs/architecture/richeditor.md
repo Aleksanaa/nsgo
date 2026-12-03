@@ -68,5 +68,5 @@ Markdown uses an `inlineImage` leaf when the schema defines it and an image shar
 | Paste rules | Pasted text with Markdown's syntax reads as Markdown | One parser for the same marks |
 | Keymaps resolve `Mod` | The view does, through `core`'s `mod` | The kernel stays free of the platform, and the web's platform is the page's |
 | `ProseMirror` plugins after the keymap | Extensions' plugins before it | A suggestion's list and a cell selection take Enter and Backspace before they edit |
-| JS hooks called only in the app's own calls, input posted to JS | Hooks called in place, on the engine goroutine | goja runs there anyway; posting would split one key's handling across turns |
+| JS hooks called only in the app's own calls, input posted to JS | Hooks called in place, on the engine goroutine | moejs runs there anyway; posting would split one key's handling across turns |
 | `StarterKit.configure(...)` on classes | `StarterKit(options)` and `configure` on what it returns | Go registers functions and classes, not classes standing for values |

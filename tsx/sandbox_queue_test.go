@@ -13,6 +13,9 @@ import (
 )
 
 func TestPluginKeepsIndependentPromiseJobsAfterBudgetCut(t *testing.T) {
+	if !js.Properties().TracksReactions {
+		t.Skip("the engine runs a promise reaction under the call that drains it, not the one that registered it")
+	}
 	for _, tc := range []struct {
 		name          string
 		order         [2]string

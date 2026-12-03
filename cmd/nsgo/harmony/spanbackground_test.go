@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/evanw/esbuild/pkg/api"
-	"github.com/nsgo-dev/goja"
+	"github.com/nsgo-dev/nsgo/cmd/nsgo/internal/jsvm"
 )
 
 // Run the actual ArkTS paint helpers, keeping native layout and Canvas APIs outside the test: native rectangles remain supplied by ArkUI itself.
@@ -26,7 +26,7 @@ func TestSpanBackgroundGeometry(t *testing.T) {
 		{"fallback fonts", `JSON.stringify(paint.joinSpanBoxes([{left:10,top:1,right:20,bottom:11},{left:30,top:0,right:40,bottom:12},{left:0,top:0,right:10,bottom:12}])) === '[{"left":0,"top":0,"right":20,"bottom":12},{"left":30,"top":0,"right":40,"bottom":12}]'`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			vm := goja.New()
+			vm := jsvm.New()
 			if _, err := vm.RunString(string(js.Code)); err != nil {
 				t.Fatal(err)
 			}

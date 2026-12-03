@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/nsgo-dev/goja"
+	"github.com/nsgo-dev/nsgo/cmd/nsgo/internal/jsvm"
 )
 
 // TestMiniProgramDeviceModel exercises the actual runtime's modern and
@@ -21,9 +21,9 @@ func TestMiniProgramDeviceModel(t *testing.T) {
 			{"", "", ""},
 		} {
 			t.Run(fmt.Sprintf("legacy=%v/%s/%s", legacy, tc.brand, tc.model), func(t *testing.T) {
-				vm := goja.New()
+				vm := jsvm.New()
 				vm.Set("module", vm.NewObject())
-				vm.Set("require", func(string) *goja.Object { return vm.NewObject() })
+				vm.Set("require", func(string) jsvm.Value { return vm.NewObject() })
 				src, err := miniprogramRuntime.ReadFile("miniprogram/common/nsgo/runtime.js")
 				if err != nil {
 					t.Fatal(err)

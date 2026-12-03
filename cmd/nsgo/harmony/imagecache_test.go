@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/evanw/esbuild/pkg/api"
-	"github.com/nsgo-dev/goja"
+	"github.com/nsgo-dev/nsgo/cmd/nsgo/internal/jsvm"
 )
 
 // Exercise the actual ArkTS cache, with synthetic PixelMaps whose release is observable. A Go mirror would not catch changes in the shipped host.
@@ -24,7 +24,7 @@ func TestHostCanvasImageCache(t *testing.T) {
 	if len(js.Errors) != 0 {
 		t.Fatal(js.Errors)
 	}
-	vm := goja.New()
+	vm := jsvm.New()
 	if _, err := vm.RunString(string(js.Code)); err != nil {
 		t.Fatal(err)
 	}

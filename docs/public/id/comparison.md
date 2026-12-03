@@ -46,7 +46,7 @@ Posisi NSGo di antara framework UI berasal dari tiga pilihan: aplikasi ditulis d
 - **Ekosistem kecil.** Masih sedikit komponen pihak ketiga, contoh, atau jawaban daring dibandingkan Flutter, React Native, atau Qt.
 - **Platform tetap berbeda.** View native berarti terdapat perbedaan kecil antar platform, sehingga aplikasi tetap perlu diperiksa di masing-masing platform. Framework yang menggambar sendiri tampak sama di mana saja.
 - **Bridge tersendiri.** Di Android program Go berjalan berdampingan dengan runtime Java dan berkomunikasi melaluinya lewat pipe, dan di Linux pengguna membutuhkan GTK 4.14 atau yang lebih baru.
-- **TSX diinterpretasikan.** TSX berjalan di goja, sebuah interpreter JavaScript yang ditulis dalam Go, yang lebih lambat daripada engine yang dipakai React Native atau Electron.
+- **TSX diinterpretasikan.** TSX berjalan di moejs, sebuah interpreter JavaScript yang ditulis dalam Go, yang lebih lambat daripada engine yang dipakai React Native atau Electron.
 
 ## NSH
 

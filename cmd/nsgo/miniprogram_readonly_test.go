@@ -5,17 +5,17 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nsgo-dev/goja"
+	"github.com/nsgo-dev/nsgo/cmd/nsgo/internal/jsvm"
 )
 
 // runNodeComponent runs a host's nsgo-node component with Component and require stubbed, with self an instance of it whose node is node (JS), the sends it makes recorded in sent.
-func runNodeComponent(t *testing.T, host, node string) *goja.Runtime {
+func runNodeComponent(t *testing.T, host, node string) *jsvm.Runtime {
 	t.Helper()
 	src, err := miniprogramRuntime.ReadFile("miniprogram/" + host + "/components/nsgo-node/index.js")
 	if err != nil {
 		t.Fatal(err)
 	}
-	vm := goja.New()
+	vm := jsvm.New()
 	if _, err := vm.RunString(`var def; function Component(d) { def = d }; function require() { return {} }`); err != nil {
 		t.Fatal(err)
 	}

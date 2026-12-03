@@ -6,15 +6,13 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nsgo-dev/goja/ast"
-	"github.com/nsgo-dev/goja/file"
-	"github.com/nsgo-dev/goja/parser"
+	"github.com/MoeForge/moejs/syntax"
 )
 
 // The JSX compiler (NSH's jsx.rs). esbuild has no hook between parsing and
 // printing, so each module goes through its classic JSX transform first:
 // `<View a={x()}>{y}</View>` is `__jsx(import_nsgo.View, { a: x() }, y)`
-// in CommonJS. This pass reads that with goja's parser and writes each
+// in CommonJS. This pass reads that with moejs's parser and writes each
 // call as what NSH's compiler emits, the expressions copied as they are:
 // host elements made in place (element, prop, bindProp, append, insert),
 // components called with props whose changing parts are getters, If and
@@ -81,7 +79,7 @@ type lowering struct {
 	// import_nsgo = require("nsgo")`.
 	modules map[string]string
 	binds   *bindings
-	calls   map[int]*ast.CallExpression // the JSX calls by their start
+	calls   map[int]*syntax.CallExpr // the JSX calls by their start
 	used    map[string]bool
 	vars    int
 	errs    []*Error
@@ -93,11 +91,11 @@ type lowering struct {
 
 // lower compiles the JSX of src, a module after esbuild's transform.
 func lower(file, src string, at func(off int) (line, col int), ambient []string) (frag, error) {
-	prog, err := parser.ParseFile(nil, file, src, 0)
+	prog, err := parse(file, src)
 	if err != nil {
 		return nil, fmt.Errorf("%s: the transformed module does not parse: %w", file, err)
 	}
-	l := &lowering{src: src, modules: map[string]string{}, calls: map[int]*ast.CallExpression{},
+	l := &lowering{src: src, modules: map[string]string{}, calls: map[int]*syntax.CallExpr{},
 		used: map[string]bool{}, at: at, file: file}
 	l.scan(prog)
 	for _, name := range ambient {
@@ -127,19 +125,19 @@ func lower(file, src string, at func(off int) (line, col int), ambient []string)
 
 // scan finds the JSX calls, the module's bindings and the variables
 // holding modules.
-func (l *lowering) scan(prog *ast.Program) {
+func (l *lowering) scan(prog *syntax.Script) {
 	l.binds = newBindings(prog, len(l.src))
 	for _, st := range prog.Body {
-		if v, ok := st.(*ast.VariableStatement); ok {
-			for _, b := range v.List {
+		if v, ok := st.(*syntax.VarDecl); ok && v.Kind == syntax.DeclVar {
+			for _, b := range v.Decls {
 				l.module(b)
 			}
 		}
 	}
-	walk(prog, func(n ast.Node) bool {
-		if c, ok := n.(*ast.CallExpression); ok {
-			if id, ok := c.Callee.(*ast.Identifier); ok && id.Name.String() == jsxFactory {
-				l.calls[off(c.Idx0())] = c
+	walk(prog, func(n syntax.Node) bool {
+		if c, ok := n.(*syntax.CallExpr); ok {
+			if id, ok := c.Callee.(*syntax.Ident); ok && id.Name == jsxFactory {
+				l.calls[c.Pos] = c
 			}
 		}
 		return true
@@ -147,22 +145,19 @@ func (l *lowering) scan(prog *ast.Program) {
 }
 
 // module records `var import_nsgo = require("nsgo")`.
-func (l *lowering) module(b *ast.Binding) {
-	id, ok := b.Target.(*ast.Identifier)
+func (l *lowering) module(b *syntax.Declarator) {
+	id, ok := b.Target.(*syntax.Ident)
 	if !ok {
 		return
 	}
-	if call, ok := b.Initializer.(*ast.CallExpression); ok {
-		if callee, ok := call.Callee.(*ast.Identifier); ok && callee.Name.String() == "require" && len(call.ArgumentList) == 1 {
-			if s, ok := call.ArgumentList[0].(*ast.StringLiteral); ok {
-				l.modules[id.Name.String()] = s.Value.String()
+	if call, ok := b.Init.(*syntax.CallExpr); ok {
+		if callee, ok := call.Callee.(*syntax.Ident); ok && callee.Name == "require" && len(call.Args) == 1 {
+			if s, ok := call.Args[0].(*syntax.StringLit); ok {
+				l.modules[id.Name] = s.Value
 			}
 		}
 	}
 }
-
-// off is a goja position as an offset into the source.
-func off(i file.Idx) int { return int(i) - 1 }
 
 func (l *lowering) errorAt(at int, format string, args ...any) {
 	line, col := l.at(at)
@@ -184,7 +179,7 @@ func (l *lowering) copyRange(start, end int) frag {
 			out = append(out, chunk{text, pos, true})
 		}
 		out.add(l.element(c))
-		pos = off(c.Idx1())
+		pos = c.End
 	}
 	if pos < end {
 		out = append(out, chunk{l.src[pos:end], pos, true})
@@ -196,7 +191,7 @@ func (l *lowering) copyRange(start, end int) frag {
 func (l *lowering) starts(start, end int) []int {
 	var out []int
 	for s, c := range l.calls {
-		if s >= start && off(c.Idx1()) <= end {
+		if s >= start && c.End <= end {
 			out = append(out, s)
 		}
 	}
@@ -206,24 +201,24 @@ func (l *lowering) starts(start, end int) []int {
 
 // span is an expression and where its text is.
 type span struct {
-	e          ast.Expression
+	e          syntax.Expr
 	start, end int
 }
 
 // copy copies an expression's text, its JSX compiled.
 func (l *lowering) copy(s span) frag { return l.copyRange(s.start, s.end) }
 
-// args returns the spans of a call's arguments: goja's positions leave
-// out the parentheses around an expression, so each argument runs to the
-// comma after it.
-func (l *lowering) args(c *ast.CallExpression) []span {
-	out := make([]span, len(c.ArgumentList))
-	start := off(c.LeftParenthesis) + 1
-	for i, a := range c.ArgumentList {
-		end := off(c.RightParenthesis)
+// args returns the spans of a call's arguments: the parser's positions
+// leave out the parentheses around an expression, so each argument runs
+// to the comma after it.
+func (l *lowering) args(c *syntax.CallExpr) []span {
+	out := make([]span, len(c.Args))
+	start := l.after(span1(c.Callee), '(') + 1
+	for i, a := range c.Args {
+		end := c.End - 1
 		next := end
-		if i+1 < len(c.ArgumentList) {
-			next = l.after(off(a.Idx1()), ',')
+		if i+1 < len(c.Args) {
+			next = l.after(span1(a), ',')
 			end = next
 		}
 		out[i] = l.trim(span{a, start, end})
@@ -278,40 +273,48 @@ type prop struct {
 
 // props reads the props object esbuild wrote: `null` or `{ a: x, ...y }`.
 func (l *lowering) props(s span) []prop {
-	o, ok := s.e.(*ast.ObjectLiteral)
+	o, ok := s.e.(*syntax.ObjectLit)
 	if !ok {
-		if _, null := s.e.(*ast.NullLiteral); null {
+		if _, null := s.e.(*syntax.NullLit); null {
 			return nil
 		}
 		return []prop{{spread: true, value: s}}
 	}
 	var out []prop
-	start := off(o.LeftBrace) + 1
-	for i, p := range o.Value {
-		end := off(o.RightBrace)
-		if i+1 < len(o.Value) {
-			end = l.after(off(p.Idx1()), ',')
+	start := o.Pos + 1
+	for i, p := range o.Props {
+		end := o.End - 1
+		if i+1 < len(o.Props) {
+			end = l.after(p.End, ',')
 		}
-		switch p := p.(type) {
-		case *ast.SpreadElement:
+		switch p.Kind {
+		case syntax.PropSpread:
 			at := strings.Index(l.src[start:end], "...")
-			out = append(out, prop{spread: true, value: l.trim(span{p.Expression, start + at + 3, end})})
-		case *ast.PropertyKeyed:
+			out = append(out, prop{spread: true, value: l.trim(span{p.Value, start + at + 3, end})})
+		case syntax.PropInit:
 			var name, key string
 			switch k := p.Key.(type) {
-			case *ast.StringLiteral:
-				name, key = k.Value.String(), k.Literal
-			case *ast.Identifier:
-				name, key = k.Name.String(), k.Name.String()
-			default:
-				l.errorAt(off(p.Idx0()), "computed props are not supported")
+			case *syntax.StringLit:
+				if !p.Computed {
+					name, key = k.Value, l.src[k.Pos:k.End]
+				}
+			case *syntax.Ident:
+				if !p.Computed {
+					name, key = k.Name, k.Name
+				}
+			}
+			if name == "" && key == "" {
+				l.errorAt(p.Pos, "computed props are not supported")
 				continue
 			}
-			colon := l.after(off(p.Key.Idx1()), ':')
+			colon := l.after(span1(p.Key), ':')
 			out = append(out, prop{name: name, key: key, value: l.trim(span{p.Value, colon + 1, end})})
-		case *ast.PropertyShort:
-			name := p.Name.Name.String()
-			out = append(out, prop{name: name, key: name, value: span{&p.Name, off(p.Name.Idx0()), off(p.Name.Idx1())}})
+		case syntax.PropShorthand:
+			id := p.Value.(*syntax.Ident)
+			out = append(out, prop{name: id.Name, key: id.Name, value: span{id, id.Pos, id.End}})
+		default:
+			l.errorAt(p.Pos, "methods and accessors are not supported as props")
+			continue
 		}
 		start = end + 1
 	}
@@ -334,8 +337,8 @@ const (
 // of a component.
 func (l *lowering) tag(s span) (tagKind, string, frag) {
 	switch t := s.e.(type) {
-	case *ast.Identifier:
-		name := t.Name.String()
+	case *syntax.Ident:
+		name := t.Name
 		if name == jsxFragment {
 			return tagFragment, "", nil
 		}
@@ -353,14 +356,14 @@ func (l *lowering) tag(s span) (tagKind, string, frag) {
 			l.errorAt(s.start, "<%s> names nothing in scope%s", name, hint)
 			return tagNone, "", nil
 		}
-	case *ast.StringLiteral:
-		name := t.Value.String()
+	case *syntax.StringLit:
+		name := t.Value
 		l.errorAt(s.start, "lowercase tag <%s>: tags are PascalCase components: write <%s>%s", name, pascal(name), importHint(pascal(name)))
 		return tagNone, "", nil
-	case *ast.DotExpression:
-		if id, ok := t.Left.(*ast.Identifier); ok {
-			if module, ok := l.modules[id.Name.String()]; ok {
-				switch p, ok := primitives[[2]string{module, t.Identifier.Name.String()}]; {
+	case *syntax.MemberExpr:
+		if id, ok := t.Object.(*syntax.Ident); ok && !t.Computed {
+			if module, ok := l.modules[id.Name]; ok {
+				switch p, ok := primitives[[2]string{module, memberName(t)}]; {
 				case ok && p.host != "":
 					return tagHost, p.host, nil
 				case ok && p.list:
@@ -415,8 +418,8 @@ func (l *lowering) newVar() string {
 }
 
 // element compiles a JSX call as an expression.
-func (l *lowering) element(c *ast.CallExpression) frag {
-	at := off(c.Idx0())
+func (l *lowering) element(c *syntax.CallExpr) frag {
+	at := c.Pos
 	args := l.args(c)
 	if len(args) == 0 {
 		return frag{chunk{"undefined", at, false}}
@@ -455,9 +458,9 @@ func (l *lowering) element(c *ast.CallExpression) frag {
 }
 
 // isJSX reports whether e is a JSX call.
-func (l *lowering) isJSX(e ast.Expression) bool {
-	c, ok := e.(*ast.CallExpression)
-	return ok && l.calls[off(c.Idx0())] == c
+func (l *lowering) isJSX(e syntax.Expr) bool {
+	c, ok := e.(*syntax.CallExpr)
+	return ok && l.calls[c.Pos] == c
 }
 
 // host compiles a host element: its statements go to body; it returns
@@ -511,16 +514,16 @@ func (l *lowering) checkUnshownText(core string, children []span) {
 	for _, c := range children {
 		var text string
 		switch e := c.e.(type) {
-		case *ast.StringLiteral:
-			text = e.Value.String()
-		case *ast.NumberLiteral:
-			text = e.Literal
-		case *ast.TemplateLiteral:
-			if len(e.Expressions) > 0 || e.Tag != nil {
+		case *syntax.StringLit:
+			text = e.Value
+		case *syntax.NumberLit:
+			text = l.src[e.Pos:e.End]
+		case *syntax.TemplateLit:
+			if len(e.Exprs) > 0 {
 				continue
 			}
-			for _, el := range e.Elements {
-				text += el.Parsed.String()
+			for _, el := range e.Quasis {
+				text += el.Cooked
 			}
 		default:
 			continue
@@ -545,14 +548,14 @@ func (l *lowering) hostChildren(v string, children []span, body *frag) {
 	}
 	var items []item
 	for _, c := range children {
-		if s, ok := c.e.(*ast.StringLiteral); ok {
+		if s, ok := c.e.(*syntax.StringLit); ok {
 			tv := l.newVar()
-			body.gen(fmt.Sprintf("const %s = %s(%s); ", tv, l.helper("text"), quote(s.Value.String())), c.start)
+			body.gen(fmt.Sprintf("const %s = %s(%s); ", tv, l.helper("text"), quote(s.Value)), c.start)
 			items = append(items, item{static: tv})
 			continue
 		}
 		if l.isJSX(c.e) {
-			call := c.e.(*ast.CallExpression)
+			call := c.e.(*syntax.CallExpr)
 			args := l.args(call)
 			if len(args) > 0 {
 				if kind, core, _ := l.peekTag(args[0]); kind == tagHost {
@@ -564,7 +567,7 @@ func (l *lowering) hostChildren(v string, children []span, body *frag) {
 					if len(args) > 2 {
 						kids = args[2:]
 					}
-					items = append(items, item{static: l.host(off(call.Idx0()), core, props, kids, body)})
+					items = append(items, item{static: l.host(call.Pos, core, props, kids, body)})
 					continue
 				}
 			}
@@ -612,10 +615,10 @@ func (l *lowering) hostChildren(v string, children []span, body *frag) {
 
 // peekTag is tag without reporting errors or copying: what a child is.
 func (l *lowering) peekTag(s span) (tagKind, string, frag) {
-	if d, ok := s.e.(*ast.DotExpression); ok {
-		if id, ok := d.Left.(*ast.Identifier); ok {
-			if module, ok := l.modules[id.Name.String()]; ok {
-				if p, ok := primitives[[2]string{module, d.Identifier.Name.String()}]; ok && p.host != "" {
+	if d, ok := s.e.(*syntax.MemberExpr); ok && !d.Computed {
+		if id, ok := d.Object.(*syntax.Ident); ok {
+			if module, ok := l.modules[id.Name]; ok {
+				if p, ok := primitives[[2]string{module, memberName(d)}]; ok && p.host != "" {
 					return tagHost, p.host, nil
 				}
 			}
@@ -753,33 +756,38 @@ func (l *lowering) component(at int, callee frag, props []prop, children []span)
 func (l *lowering) ref(s span, node string, host bool) frag {
 	var out frag
 	switch e := s.e.(type) {
-	case *ast.Identifier:
-		name := e.Name.String()
+	case *syntax.Ident:
+		name := e.Name
 		if d, ok := l.binds.lookup(name, s.start); !ok || d.fixed {
 			out.gen(fmt.Sprintf("%s(%s, %s, %q); ", l.helper("ref"), name, node, name), s.start)
 		} else {
 			out.gen(fmt.Sprintf("%s(%s, %s) || (%s = %s); ", l.helper("ref"), name, node, name, node), s.start)
 		}
 		return out
-	case *ast.DotExpression:
-		if id, ok := e.Left.(*ast.Identifier); ok {
-			if _, ok := l.modules[id.Name.String()]; ok {
-				// An import: not assignable.
-				out.gen(fmt.Sprintf("%s(", l.helper("ref")), s.start)
-				out.add(l.copy(s))
-				out.gen(fmt.Sprintf(", %s, %q); ", node, e.Identifier.Name.String()), s.start)
-				return out
-			}
+	case *syntax.MemberExpr:
+		if _, private := e.Prop.(*syntax.PrivateName); private || e.Optional {
+			break
 		}
-		dot := s.start + strings.LastIndexByte(l.src[s.start:off(e.Identifier.Idx0())], '.')
-		left := l.trim(span{e.Left, s.start, dot})
-		out.gen("(("+hole+"o, "+hole+"k) => "+l.helper("ref")+"("+hole+"o["+hole+"k], "+node+") || ("+hole+"o["+hole+"k] = "+node+"))(", s.start)
-		out.add(l.copy(left))
-		out.gen(", "+quote(e.Identifier.Name.String())+"); ", s.start)
-		return out
-	case *ast.BracketExpression:
-		left := l.trim(span{e.Left, s.start, off(e.LeftBracket)})
-		key := l.trim(span{e.Member, off(e.LeftBracket) + 1, off(e.RightBracket)})
+		if !e.Computed {
+			if id, ok := e.Object.(*syntax.Ident); ok {
+				if _, ok := l.modules[id.Name]; ok {
+					// An import: not assignable.
+					out.gen(fmt.Sprintf("%s(", l.helper("ref")), s.start)
+					out.add(l.copy(s))
+					out.gen(fmt.Sprintf(", %s, %q); ", node, memberName(e)), s.start)
+					return out
+				}
+			}
+			dot := s.start + strings.LastIndexByte(l.src[s.start:span0(e.Prop)], '.')
+			left := l.trim(span{e.Object, s.start, dot})
+			out.gen("(("+hole+"o, "+hole+"k) => "+l.helper("ref")+"("+hole+"o["+hole+"k], "+node+") || ("+hole+"o["+hole+"k] = "+node+"))(", s.start)
+			out.add(l.copy(left))
+			out.gen(", "+quote(memberName(e))+"); ", s.start)
+			return out
+		}
+		bracket := l.after(span1(e.Object), '[')
+		left := l.trim(span{e.Object, s.start, bracket})
+		key := l.trim(span{e.Prop, bracket + 1, s.end - 1})
 		out.gen("(("+hole+"o, "+hole+"k) => "+l.helper("ref")+"("+hole+"o["+hole+"k], "+node+") || ("+hole+"o["+hole+"k] = "+node+"))(", s.start)
 		out.add(l.copy(left))
 		out.gen(", ", s.start)
@@ -899,23 +907,19 @@ func (l *lowering) eachElement(at int, props []prop, children []span) frag {
 // something or reads a member, outside nested functions. A member of a
 // module (import_nsgo.View) is what NSH's source names directly, and
 // does not count.
-func (l *lowering) isDynamic(e ast.Expression) bool {
+func (l *lowering) isDynamic(e syntax.Expr) bool {
 	dynamic := false
-	walk(e, func(n ast.Node) bool {
+	walk(e, func(n syntax.Node) bool {
 		if dynamic {
 			return false
 		}
 		switch n := n.(type) {
-		case *ast.FunctionLiteral, *ast.ArrowFunctionLiteral:
+		case *syntax.Function:
 			return false
-		case *ast.CallExpression, *ast.NewExpression, *ast.BracketExpression, *ast.PrivateDotExpression:
+		case *syntax.CallExpr, *syntax.NewExpr, *syntax.TaggedTemplate:
 			dynamic = true
-		case *ast.DotExpression:
+		case *syntax.MemberExpr:
 			if !l.isName(n) {
-				dynamic = true
-			}
-		case *ast.TemplateLiteral:
-			if n.Tag != nil {
 				dynamic = true
 			}
 		}
@@ -926,33 +930,41 @@ func (l *lowering) isDynamic(e ast.Expression) bool {
 
 // isName reports whether e names something: an identifier, or an import
 // (import_nsgo.View).
-func (l *lowering) isName(e ast.Expression) bool {
+func (l *lowering) isName(e syntax.Expr) bool {
 	switch e := e.(type) {
-	case *ast.Identifier:
+	case *syntax.Ident:
 		return true
-	case *ast.DotExpression:
-		if id, ok := e.Left.(*ast.Identifier); ok {
-			_, ok := l.modules[id.Name.String()]
+	case *syntax.MemberExpr:
+		if id, ok := e.Object.(*syntax.Ident); ok && !e.Computed && !e.Optional {
+			if _, private := e.Prop.(*syntax.PrivateName); private {
+				return false
+			}
+			_, ok := l.modules[id.Name]
 			return ok
 		}
 	}
 	return false
 }
 
-func isLiteral(e ast.Expression) bool {
+// memberName is the name of a member, the b of a.b.
+func memberName(e *syntax.MemberExpr) string {
+	if id, ok := e.Prop.(*syntax.Ident); ok {
+		return id.Name
+	}
+	return ""
+}
+
+func isLiteral(e syntax.Expr) bool {
 	switch e.(type) {
-	case *ast.StringLiteral, *ast.NumberLiteral, *ast.BooleanLiteral, *ast.NullLiteral, *ast.TemplateLiteral:
+	case *syntax.StringLit, *syntax.NumberLit, *syntax.BoolLit, *syntax.NullLit, *syntax.TemplateLit:
 		return true
 	}
 	return false
 }
 
-func isFunction(e ast.Expression) bool {
-	switch e.(type) {
-	case *ast.FunctionLiteral, *ast.ArrowFunctionLiteral:
-		return true
-	}
-	return false
+func isFunction(e syntax.Expr) bool {
+	_, ok := e.(*syntax.Function)
+	return ok
 }
 
 // isEvent reports whether name is an event handler prop: onPress.

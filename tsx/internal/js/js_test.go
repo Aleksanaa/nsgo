@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// The engines' shared behavior: what tsx relies on, on goja and on the
+// The engines' shared behavior: what tsx relies on, on moejs and on the
 // page's engine alike.
 
 func newRuntime(t *testing.T) *Runtime {

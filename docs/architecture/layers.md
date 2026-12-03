@@ -23,7 +23,7 @@ nsgo
 │   │   ├── internal/dev                 The dev client of nsgo dev's builds
 │   │   │   └── locales                  Its failure overlay's words
 │   │   └── internal/restart             Starts a desktop app again once it exits
-│   ├── tsx                              Runs TSX apps on goja, or the page's engine
+│   ├── tsx                              Runs TSX apps on moejs, or the page's engine
 │   │   ├── internal/js                  The engines' one API
 │   │   ├── bundler, compiler            Compiles and loads their bundles
 │   │   ├── textview, editor, diff, terminal  Register base's optional components

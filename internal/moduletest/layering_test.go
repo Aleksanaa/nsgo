@@ -128,7 +128,7 @@ var layers = []struct {
 	{"tsx/tsxtest", []string{"core", "internal/driver", "internal/testhost", "nsgotest", "tsx", "tsx/"}},
 	// The nsgo tool links the bundler, so it reaches no runtime.
 	{"tsx/bundler", []string{"core", "internal/driver", "internal/woff"}},
-	// The JS engines' API reaches goja or the page, nothing of NSGo's.
+	// The JS engines' API reaches moejs or the page, nothing of NSGo's.
 	{"tsx/internal/js", []string{"tsx/websrc"}},
 	// Packages are signed and verified with the standard library alone,
 	// so the nsgo tool links them.

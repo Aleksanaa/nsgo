@@ -38,7 +38,7 @@
 //
 // A package's identity, which revocation lists name, is the SHA-256 of
 // the whole file. A package holds the bundle's source, whose assets and
-// source map are inline; goja runs source alone, which it parses safely,
+// source map are inline; moejs runs source alone, which it parses safely,
 // so a package is trusted for where it came from, never for memory
 // safety, as NSH's bytecode is.
 //

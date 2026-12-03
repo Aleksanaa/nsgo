@@ -7,7 +7,7 @@ import (
 )
 
 // The reactive graph JS runs on (NSH's reactive.rs): core's graph with
-// goja values. Reading a signal or a memo is a call of a function over
+// JS values. Reading a signal or a memo is a call of a function over
 // it; writes run the graph in Go, and only the app's closures run in JS.
 
 // signal is `signal(value, options)`: a function reading the value, with

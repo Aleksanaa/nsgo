@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/tsx"
+	"github.com/nsgo-dev/nsgo/tsx/internal/js"
 	"github.com/nsgo-dev/nsgo/tsx/pkg"
 )
 
@@ -261,6 +262,9 @@ export function status() { return caught; }`, pkg.Capabilities{})
 }
 
 func TestPluginCallbackSliceDoesNotFailAnotherCallsResult(t *testing.T) {
+	if !js.Properties().TracksReactions {
+		t.Skip("the engine runs a promise reaction under the call that drains it, not the one that registered it")
+	}
 	if runtime.GOOS == "js" {
 		t.Skip("the browser cannot interrupt JavaScript slices")
 	}

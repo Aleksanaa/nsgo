@@ -137,8 +137,8 @@ func (f frag) mapped(src *positions, prev *sourcemap.Consumer, path, original st
 	return code.String(), string(doc)
 }
 
-// inline appends a source map to code as a comment that esbuild and goja
-// read.
+// inline appends a source map to code as a comment that esbuild and the
+// runtime read.
 func inline(code, sourceMap string) string {
 	return code + "\n//# sourceMappingURL=data:application/json;base64," +
 		base64.StdEncoding.EncodeToString([]byte(sourceMap)) + "\n"

@@ -1,4 +1,4 @@
-// Package js defines the JavaScript API TSX shares between Goja and the browser.
+// Package js defines the JavaScript API TSX shares between moejs and the browser.
 package js
 
 import "reflect"

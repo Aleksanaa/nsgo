@@ -27,7 +27,7 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/nsgo-dev/goja"
+	"github.com/nsgo-dev/nsgo/tsx/internal/js"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -102,11 +102,11 @@ func (w withFile) Open(name string) (fs.File, error) {
 
 // runner is one test file's VM.
 type runner struct {
-	vm   *goja.Runtime
+	vm   *js.Runtime
 	fsys fs.FS
 	dir  string
 	t    *testing.T
-	reg  *goja.Object
+	reg  *js.Object
 	// apps are the apps the tests opened, whose failures outside a step
 	// fail the test running.
 	apps []*appTB
@@ -157,35 +157,35 @@ func runFile(t *testing.T, fsys fs.FS, file string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &runner{vm: goja.New(), fsys: fsys, dir: path.Dir(file), t: t}
-	r.vm.SetFieldNameMapper(goja.UncapFieldNameMapper())
+	r := &runner{vm: js.New(), fsys: fsys, dir: path.Dir(file), t: t}
+	r.vm.SetFieldNameMapper(js.UncapFieldNameMapper())
 	install, err := r.vm.RunString(testSource)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, _ := goja.AssertFunction(install)
+	f, _ := js.AssertFunction(install)
 	natives := r.vm.NewObject()
 	_ = natives.Set("open", r.open)
-	reg, err := f(goja.Undefined(), natives)
+	reg, err := f(js.Undefined(), natives)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.reg = reg.ToObject(r.vm)
+	r.reg = r.vm.ToObject(reg)
 	module := r.reg.Get("module")
-	_ = r.vm.Set("require", func(name string) goja.Value {
+	_ = r.vm.Set("require", func(name string) js.Value {
 		if name == "nsgo/test" {
 			return module
 		}
 		panic(r.vm.NewTypeError("a test file imports nsgo/test and the app's own files, not %q", name))
 	})
 	console := r.vm.NewObject()
-	_ = console.Set("log", func(call goja.FunctionCall) goja.Value {
+	_ = console.Set("log", func(call js.FunctionCall) js.Value {
 		parts := make([]string, len(call.Arguments))
 		for i, a := range call.Arguments {
 			parts[i] = a.String()
 		}
 		r.t.Log(strings.Join(parts, " "))
-		return goja.Undefined()
+		return js.Undefined()
 	})
 	_ = r.vm.Set("console", console)
 	// The web's base64 functions, which tests write fixtures with.
@@ -213,9 +213,9 @@ func runFile(t *testing.T, fsys fs.FS, file string) {
 		Name string
 		Run  bool
 	}
-	call := func(name string, args ...goja.Value) goja.Value {
-		fn, _ := goja.AssertFunction(r.reg.Get(name))
-		v, err := fn(goja.Undefined(), args...)
+	call := func(name string, args ...js.Value) js.Value {
+		fn, _ := js.AssertFunction(r.reg.Get(name))
+		v, err := fn(js.Undefined(), args...)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -230,7 +230,7 @@ func runFile(t *testing.T, fsys fs.FS, file string) {
 				t.Skip()
 			}
 			r.t = t
-			p, _ := call("run", r.vm.ToValue(i)).Export().(*goja.Promise)
+			p, _ := call("run", r.vm.ToValue(i)).Export().(*js.Promise)
 			for _, a := range r.apps {
 				for _, f := range a.failed {
 					t.Error(f)
@@ -239,9 +239,9 @@ func runFile(t *testing.T, fsys fs.FS, file string) {
 			}
 			switch {
 			case p == nil:
-			case p.State() == goja.PromiseStateRejected:
+			case p.State() == js.PromiseStateRejected:
 				t.Fatal(describe(p.Result()))
-			case p.State() == goja.PromiseStatePending:
+			case p.State() == js.PromiseStatePending:
 				t.Fatal("the test did not finish: it waits for something that never comes")
 			}
 		})
@@ -258,8 +258,8 @@ func latin1(b []byte) string {
 }
 
 // jsError is err as a JS Error, with the stack of the test's call.
-func (r *runner) jsError(err error) *goja.Object {
-	ctor, _ := goja.AssertConstructor(r.vm.Get("Error"))
+func (r *runner) jsError(err error) *js.Object {
+	ctor, _ := js.AssertConstructor(r.vm.Get("Error"))
 	o, cerr := ctor(nil, r.vm.ToValue(err.Error()))
 	if cerr != nil {
 		return r.vm.NewGoError(err)
@@ -268,9 +268,9 @@ func (r *runner) jsError(err error) *goja.Object {
 }
 
 // describe is what a test threw, with its stack.
-func describe(v goja.Value) string {
-	if o, ok := v.(*goja.Object); ok {
-		if s := o.Get("stack"); s != nil && !goja.IsUndefined(s) {
+func describe(v js.Value) string {
+	if o, ok := v.(*js.Object); ok {
+		if s := o.Get("stack"); s != nil && !js.IsUndefined(s) {
 			return s.String()
 		}
 	}
@@ -279,15 +279,15 @@ func describe(v goja.Value) string {
 
 // open is open(entry, options): the app entry names, relative to the test
 // file, started for the test.
-func (r *runner) open(call goja.FunctionCall) goja.Value {
+func (r *runner) open(call js.FunctionCall) js.Value {
 	entry := path.Join(r.dir, call.Argument(0).String())
-	o, _ := call.Argument(1).(*goja.Object)
-	opt := func(k string) goja.Value {
+	o, _ := call.Argument(1).(*js.Object)
+	opt := func(k string) js.Value {
 		if o == nil {
 			return nil
 		}
 		v := o.Get(k)
-		if v == nil || goja.IsUndefined(v) || goja.IsNull(v) {
+		if v == nil || js.IsUndefined(v) || js.IsNull(v) {
 			return nil
 		}
 		return v
@@ -342,7 +342,7 @@ func (r *runner) open(call goja.FunctionCall) goja.Value {
 	var app *nsgotest.App
 	var th *testHost
 	if v := opt("host"); v != nil {
-		th = r.playHost(v.ToObject(r.vm), func() *nsgotest.App { return app })
+		th = r.playHost(r.vm.ToObject(v), func() *nsgotest.App { return app })
 		opts = append(opts, nsgotest.Host(th.h))
 	} else if nsgotest.Target() == "" {
 		module, err := webHost(r.fsys, entry)
@@ -358,8 +358,8 @@ func (r *runner) open(call goja.FunctionCall) goja.Value {
 			})
 		}
 	}
-	if c, ok := opt("clock").(*goja.Object); ok {
-		if at := c.Get("time"); at != nil && !goja.IsUndefined(at) && !goja.IsNull(at) {
+	if c, ok := opt("clock").(*js.Object); ok {
+		if at := c.Get("time"); at != nil && !js.IsUndefined(at) && !js.IsNull(at) {
 			wall := time.UnixMilli(at.ToInteger())
 			if d, ok := at.Export().(time.Time); ok {
 				wall = d
@@ -371,7 +371,7 @@ func (r *runner) open(call goja.FunctionCall) goja.Value {
 		text := v.String()
 		opts = append(opts, func(a *nsgotest.App) { a.Clipboard = text })
 	}
-	if u, ok := opt("updater").(*goja.Object); ok {
+	if u, ok := opt("updater").(*js.Object); ok {
 		opts = append(opts, nsgotest.UpdaterState(r.updaterStateOption(u)))
 	}
 	picks := &pickState{}
@@ -383,7 +383,7 @@ func (r *runner) open(call goja.FunctionCall) goja.Value {
 			if picks.handler == nil {
 				return nil
 			}
-			res, err := picks.handler(goja.Undefined(), r.vm.ToValue(maps.Clone(rec)))
+			res, err := picks.handler(js.Undefined(), r.vm.ToValue(maps.Clone(rec)))
 			if err != nil {
 				panic(err)
 			}
@@ -395,7 +395,7 @@ func (r *runner) open(call goja.FunctionCall) goja.Value {
 			if picks.handler == nil {
 				return nil, nil
 			}
-			res, err := picks.handler(goja.Undefined(), r.vm.ToValue(maps.Clone(rec)))
+			res, err := picks.handler(js.Undefined(), r.vm.ToValue(maps.Clone(rec)))
 			if err != nil {
 				return nil, errors.New(message(err))
 			}
@@ -411,10 +411,10 @@ func (r *runner) open(call goja.FunctionCall) goja.Value {
 	if v := opt("network"); v == nil || v.String() != "live" {
 		net.stubbed = true
 		if v != nil {
-			routes := v.ToObject(r.vm)
+			routes := r.vm.ToObject(v)
 			for _, k := range routes.Keys() {
 				rt := route(k)
-				if fn, ok := goja.AssertFunction(routes.Get(k)); ok {
+				if fn, ok := js.AssertFunction(routes.Get(k)); ok {
 					rt.fn = fn
 				} else {
 					res, err := r.stub(routes.Get(k))
@@ -442,7 +442,7 @@ func (r *runner) open(call goja.FunctionCall) goja.Value {
 type pickState struct {
 	recorded []map[string]any
 	images   int
-	handler  goja.Callable
+	handler  js.Callable
 }
 
 // A stubResponse is what a route of open's network answers with.
@@ -456,14 +456,14 @@ type stubResponse struct {
 
 // stub reads a StubResponse: { status, headers, body, error, delay }, a
 // body that is no string sent as JSON.
-func (r *runner) stub(v goja.Value) (stubResponse, error) {
-	o, ok := v.(*goja.Object)
-	if _, fn := goja.AssertFunction(v); !ok || fn {
+func (r *runner) stub(v js.Value) (stubResponse, error) {
+	o, ok := v.(*js.Object)
+	if _, fn := js.AssertFunction(v); !ok || fn {
 		return stubResponse{}, errors.New("not a response object")
 	}
 	res := stubResponse{status: 200, headers: http.Header{}}
-	get := func(k string) goja.Value {
-		if v := o.Get(k); v != nil && !goja.IsUndefined(v) && !goja.IsNull(v) {
+	get := func(k string) js.Value {
+		if v := o.Get(k); v != nil && !js.IsUndefined(v) && !js.IsNull(v) {
 			return v
 		}
 		return nil
@@ -472,7 +472,7 @@ func (r *runner) stub(v goja.Value) (stubResponse, error) {
 		res.status = int(v.ToInteger())
 	}
 	if v := get("headers"); v != nil {
-		h := v.ToObject(r.vm)
+		h := r.vm.ToObject(v)
 		for _, k := range h.Keys() {
 			res.headers.Set(k, h.Get(k).String())
 		}
@@ -507,7 +507,7 @@ type stubRoute struct {
 	method string
 	url    *regexp.Regexp
 	res    stubResponse
-	fn     goja.Callable
+	fn     js.Callable
 }
 
 // route reads a route's key, "<METHOD> <URL>", a bare URL a GET.
@@ -536,18 +536,18 @@ type network struct {
 }
 
 // answer is what a route's function returns for rec, which runs on the test's goroutine as a step or wait settles, its VM's, also on a target (testhost.PostToTest): a response, or a promise of one, which the settles after look at until it is settled.
-func (n *network) answer(fn goja.Callable, rec map[string]any, ctx context.Context) (stubResponse, error) {
+func (n *network) answer(fn js.Callable, rec map[string]any, ctx context.Context) (stubResponse, error) {
 	type result struct {
 		res stubResponse
 		err error
 	}
 	done := make(chan result, 1)
-	var check func(p *goja.Promise)
-	check = func(p *goja.Promise) {
+	var check func(p *js.Promise)
+	check = func(p *js.Promise) {
 		switch p.State() {
-		case goja.PromiseStatePending:
+		case js.PromiseStatePending:
 			testhost.PostToTest(n.app, func() { check(p) })
-		case goja.PromiseStateRejected:
+		case js.PromiseStateRejected:
 			done <- result{err: fmt.Errorf("nsgo/test: the route failed: %v", p.Result())}
 		default:
 			res, err := n.r.stub(p.Result())
@@ -555,12 +555,12 @@ func (n *network) answer(fn goja.Callable, rec map[string]any, ctx context.Conte
 		}
 	}
 	testhost.PostToTest(n.app, func() {
-		v, err := fn(goja.Undefined(), n.r.vm.ToValue(rec))
+		v, err := fn(js.Undefined(), n.r.vm.ToValue(rec))
 		if err != nil {
 			done <- result{err: err}
 			return
 		}
-		if p, ok := v.Export().(*goja.Promise); ok {
+		if p, ok := v.Export().(*js.Promise); ok {
 			check(p)
 			return
 		}
@@ -649,7 +649,7 @@ func selector(s string) string {
 }
 
 // app is a JS App over an nsgotest app.
-func (r *runner) app(a *nsgotest.App, tb *appTB, env driver.Environment, net *network, th *testHost, picks *pickState, manual bool) *goja.Object {
+func (r *runner) app(a *nsgotest.App, tb *appTB, env driver.Environment, net *network, th *testHost, picks *pickState, manual bool) *js.Object {
 	o := r.vm.NewObject()
 	// An explicit clock leaves time under the test's control during waits.
 	until := func(timeout time.Duration, cond func() bool) {
@@ -672,21 +672,21 @@ func (r *runner) app(a *nsgotest.App, tb *appTB, env driver.Environment, net *ne
 	// step runs f as a step: a promise that resolves once the app is
 	// quiet, or rejects with why the step could not be taken or what the
 	// app threw.
-	step := func(f func()) goja.Value {
+	step := func(f func()) js.Value {
 		p, resolve, reject := r.vm.NewPromise()
 		if err := tb.try(f); err != nil {
 			_ = reject(r.jsError(err))
 		} else {
-			_ = resolve(goja.Undefined())
+			_ = resolve(js.Undefined())
 		}
 		return r.vm.ToValue(p)
 	}
-	act := func(name string, f func(call goja.FunctionCall)) {
-		_ = o.Set(name, func(call goja.FunctionCall) goja.Value { return step(func() { f(call) }) })
+	act := func(name string, f func(call js.FunctionCall)) {
+		_ = o.Set(name, func(call js.FunctionCall) js.Value { return step(func() { f(call) }) })
 	}
 	// read reads the app now, throwing what fails.
-	read := func(name string, f func(call goja.FunctionCall) any) {
-		_ = o.Set(name, func(call goja.FunctionCall) goja.Value {
+	read := func(name string, f func(call js.FunctionCall) any) {
+		_ = o.Set(name, func(call js.FunctionCall) js.Value {
 			var v any
 			if err := tb.try(func() { v = f(call) }); err != nil {
 				panic(r.jsError(err))
@@ -694,27 +694,27 @@ func (r *runner) app(a *nsgotest.App, tb *appTB, env driver.Environment, net *ne
 			return r.vm.ToValue(v)
 		})
 	}
-	sel := func(call goja.FunctionCall) string { return selector(call.Argument(0).String()) }
-	ms := func(v goja.Value) time.Duration { return time.Duration(v.ToFloat() * float64(time.Millisecond)) }
-	act("press", func(c goja.FunctionCall) { a.Press(sel(c)) })
-	act("longPress", func(c goja.FunctionCall) { a.LongPress(sel(c)) })
-	act("type", func(c goja.FunctionCall) { a.Type(sel(c), c.Argument(1).String()) })
-	act("submit", func(c goja.FunctionCall) { a.Submit(sel(c)) })
-	act("clear", func(c goja.FunctionCall) { a.Clear(sel(c)) })
-	act("scroll", func(c goja.FunctionCall) { a.Scroll(sel(c), driver.Points(c.Argument(1).ToFloat())) })
-	act("drag", func(c goja.FunctionCall) {
+	sel := func(call js.FunctionCall) string { return selector(call.Argument(0).String()) }
+	ms := func(v js.Value) time.Duration { return time.Duration(v.ToFloat() * float64(time.Millisecond)) }
+	act("press", func(c js.FunctionCall) { a.Press(sel(c)) })
+	act("longPress", func(c js.FunctionCall) { a.LongPress(sel(c)) })
+	act("type", func(c js.FunctionCall) { a.Type(sel(c), c.Argument(1).String()) })
+	act("submit", func(c js.FunctionCall) { a.Submit(sel(c)) })
+	act("clear", func(c js.FunctionCall) { a.Clear(sel(c)) })
+	act("scroll", func(c js.FunctionCall) { a.Scroll(sel(c), driver.Points(c.Argument(1).ToFloat())) })
+	act("drag", func(c js.FunctionCall) {
 		var by struct{ X, Y float64 }
 		_ = r.vm.ExportTo(c.Argument(1), &by)
 		a.Drag(sel(c), driver.Point{X: driver.Points(by.X), Y: driver.Points(by.Y)})
 	})
-	act("dragTo", func(c goja.FunctionCall) { a.DragTo(sel(c), selector(c.Argument(1).String())) })
-	act("rightClick", func(c goja.FunctionCall) { a.RightClick(sel(c)) })
-	act("hover", func(c goja.FunctionCall) { a.Hover(sel(c)) })
-	act("chooseMenuItem", func(c goja.FunctionCall) { a.ChoosePopup(strings.Split(c.Argument(0).String(), " > ")...) })
-	act("closeMenu", func(goja.FunctionCall) { a.ClosePopup() })
-	act("back", func(goja.FunctionCall) { a.Back() })
-	act("wait", func(c goja.FunctionCall) { a.Advance(ms(c.Argument(0))) })
-	act("paste", func(c goja.FunctionCall) {
+	act("dragTo", func(c js.FunctionCall) { a.DragTo(sel(c), selector(c.Argument(1).String())) })
+	act("rightClick", func(c js.FunctionCall) { a.RightClick(sel(c)) })
+	act("hover", func(c js.FunctionCall) { a.Hover(sel(c)) })
+	act("chooseMenuItem", func(c js.FunctionCall) { a.ChoosePopup(strings.Split(c.Argument(0).String(), " > ")...) })
+	act("closeMenu", func(js.FunctionCall) { a.ClosePopup() })
+	act("back", func(js.FunctionCall) { a.Back() })
+	act("wait", func(c js.FunctionCall) { a.Advance(ms(c.Argument(0))) })
+	act("paste", func(c js.FunctionCall) {
 		var pc struct {
 			Text string
 			Uris []string
@@ -722,17 +722,17 @@ func (r *runner) app(a *nsgotest.App, tb *appTB, env driver.Environment, net *ne
 		_ = r.vm.ExportTo(c.Argument(1), &pc)
 		a.Paste(sel(c), driver.PasteEvent{Text: pc.Text, URIs: pc.Uris})
 	})
-	timeout := func(v goja.Value) time.Duration {
-		if o, ok := v.(*goja.Object); ok {
-			if t := o.Get("timeout"); t != nil && !goja.IsUndefined(t) {
+	timeout := func(v js.Value) time.Duration {
+		if o, ok := v.(*js.Object); ok {
+			if t := o.Get("timeout"); t != nil && !js.IsUndefined(t) {
 				return ms(t)
 			}
 		}
 		return 5 * time.Second
 	}
-	act("waitFor", func(c goja.FunctionCall) {
+	act("waitFor", func(c js.FunctionCall) {
 		state := ""
-		if o, ok := c.Argument(1).(*goja.Object); ok {
+		if o, ok := c.Argument(1).(*js.Object); ok {
 			state = fmt.Sprint(o.Get("state"))
 		}
 		if state == "gone" {
@@ -741,38 +741,38 @@ func (r *runner) app(a *nsgotest.App, tb *appTB, env driver.Environment, net *ne
 			until(timeout(c.Argument(1)), func() bool { return a.Exists(sel(c)) })
 		}
 	})
-	act("waitUntil", func(c goja.FunctionCall) {
-		cond, _ := goja.AssertFunction(c.Argument(0))
+	act("waitUntil", func(c js.FunctionCall) {
+		cond, _ := js.AssertFunction(c.Argument(0))
 		until(timeout(c.Argument(1)), func() bool {
-			v, err := cond(goja.Undefined())
+			v, err := cond(js.Undefined())
 			return err == nil && v.ToBoolean()
 		})
 	})
-	act("setViewport", func(c goja.FunctionCall) {
+	act("setViewport", func(c js.FunctionCall) {
 		a.Resize(driver.Points(c.Argument(0).ToFloat()), driver.Points(c.Argument(1).ToFloat()))
 	})
-	act("setColorScheme", func(c goja.FunctionCall) {
+	act("setColorScheme", func(c js.FunctionCall) {
 		env.Dark = c.Argument(0).String() == "dark"
 		a.SetEnvironment(env)
 	})
-	act("screenshot", func(c goja.FunctionCall) {
+	act("screenshot", func(c js.FunctionCall) {
 		name := "screenshot"
-		if v := c.Argument(0); !goja.IsUndefined(v) && !goja.IsNull(v) {
+		if v := c.Argument(0); !js.IsUndefined(v) && !js.IsNull(v) {
 			name = strings.TrimSuffix(v.String(), ".png")
 		}
 		a.Screenshot(name)
 	})
-	read("count", func(c goja.FunctionCall) any { return len(a.Query(sel(c))) })
-	read("shows", func(c goja.FunctionCall) any { return a.Exists(sel(c)) })
-	read("enabled", func(c goja.FunctionCall) any { return a.Enabled(sel(c)) })
-	read("texts", func(goja.FunctionCall) any { return a.Texts() })
-	read("value", func(c goja.FunctionCall) any {
+	read("count", func(c js.FunctionCall) any { return len(a.Query(sel(c))) })
+	read("shows", func(c js.FunctionCall) any { return a.Exists(sel(c)) })
+	read("enabled", func(c js.FunctionCall) any { return a.Enabled(sel(c)) })
+	read("texts", func(js.FunctionCall) any { return a.Texts() })
+	read("value", func(c js.FunctionCall) any {
 		if !a.Exists(sel(c)) {
 			return nil
 		}
 		return a.Find(sel(c)).Text
 	})
-	read("storage", func(goja.FunctionCall) any {
+	read("storage", func(js.FunctionCall) any {
 		s, out := a.Storage(), map[string]any{}
 		for _, k := range s.Keys() {
 			v, _ := s.GetItem(k)
@@ -780,39 +780,39 @@ func (r *runner) app(a *nsgotest.App, tb *appTB, env driver.Environment, net *ne
 		}
 		return out
 	})
-	read("dialogs", func(goja.FunctionCall) any {
+	read("dialogs", func(js.FunctionCall) any {
 		out := []map[string]any{}
 		for _, d := range a.Alerts() {
 			out = append(out, dialog(d))
 		}
 		return out
 	})
-	read("answer", func(c goja.FunctionCall) any {
+	read("answer", func(c js.FunctionCall) any {
 		a.Answer(int(c.Argument(0).ToInteger()))
 		return nil
 	})
-	read("requests", func(goja.FunctionCall) any {
+	read("requests", func(js.FunctionCall) any {
 		net.mu.Lock()
 		defer net.mu.Unlock()
 		return append([]map[string]any{}, net.requests...)
 	})
-	read("openedUrls", func(goja.FunctionCall) any { return append([]string{}, a.OpenedURLs...) })
-	read("updateChecks", func(goja.FunctionCall) any {
+	read("openedUrls", func(js.FunctionCall) any { return append([]string{}, a.OpenedURLs...) })
+	read("updateChecks", func(js.FunctionCall) any {
 		out := make([]map[string]any, len(a.UpdateChecks))
 		for i, bg := range a.UpdateChecks {
 			out[i] = map[string]any{"background": bg}
 		}
 		return out
 	})
-	read("restarts", func(goja.FunctionCall) any { return a.Restarts })
-	read("onUpdateCheck", func(c goja.FunctionCall) any {
-		h, ok := goja.AssertFunction(c.Argument(0))
+	read("restarts", func(js.FunctionCall) any { return a.Restarts })
+	read("onUpdateCheck", func(c js.FunctionCall) any {
+		h, ok := js.AssertFunction(c.Argument(0))
 		if !ok {
 			a.Update = nil
 			return nil
 		}
 		a.Update = func(background bool) core.UpdateCheck {
-			res, err := h(goja.Undefined(), r.vm.ToValue(background))
+			res, err := h(js.Undefined(), r.vm.ToValue(background))
 			if err != nil {
 				panic(err)
 			}
@@ -820,27 +820,27 @@ func (r *runner) app(a *nsgotest.App, tb *appTB, env driver.Environment, net *ne
 		}
 		return nil
 	})
-	read("speech", func(goja.FunctionCall) any {
+	read("speech", func(js.FunctionCall) any {
 		if a.Speech == nil {
 			return nil
 		}
 		return map[string]any{"lang": a.Speech.Lang, "interim": a.Speech.Interim}
 	})
-	act("hearSpeech", func(c goja.FunctionCall) { a.HearSpeech(c.Argument(0).String(), c.Argument(1).ToBoolean()) })
-	act("endSpeech", func(c goja.FunctionCall) {
+	act("hearSpeech", func(c js.FunctionCall) { a.HearSpeech(c.Argument(0).String(), c.Argument(1).ToBoolean()) })
+	act("endSpeech", func(c js.FunctionCall) {
 		code := ""
-		if v := c.Argument(0); !goja.IsUndefined(v) && !goja.IsNull(v) {
+		if v := c.Argument(0); !js.IsUndefined(v) && !js.IsNull(v) {
 			code = v.String()
 		}
 		a.EndSpeech(code)
 	})
-	read("clipboard", func(goja.FunctionCall) any {
+	read("clipboard", func(js.FunctionCall) any {
 		if a.Clipboard == "" {
 			return nil
 		}
 		return a.Clipboard
 	})
-	read("picks", func(goja.FunctionCall) any {
+	read("picks", func(js.FunctionCall) any {
 		for picks.images < len(a.Picks) {
 			picks.recorded = append(picks.recorded, pick(a.Picks[picks.images], false))
 			picks.images++
@@ -851,13 +851,13 @@ func (r *runner) app(a *nsgotest.App, tb *appTB, env driver.Environment, net *ne
 		}
 		return out
 	})
-	read("menu", func(goja.FunctionCall) any {
+	read("menu", func(js.FunctionCall) any {
 		if a.PopupMenu == nil {
 			return nil
 		}
 		return menuEntries(a.PopupMenu, "", false, []map[string]any{})
 	})
-	read("spanStyle", func(c goja.FunctionCall) any {
+	read("spanStyle", func(c js.FunctionCall) any {
 		sp := a.Span(sel(c))
 		s := sp.Style
 		hex := func(c driver.Color) string { return fmt.Sprintf("#%08x", uint32(c)) }
@@ -869,18 +869,18 @@ func (r *runner) app(a *nsgotest.App, tb *appTB, env driver.Environment, net *ne
 		}
 		return out
 	})
-	read("onDialog", func(c goja.FunctionCall) any {
-		h, ok := goja.AssertFunction(c.Argument(0))
+	read("onDialog", func(c js.FunctionCall) any {
+		h, ok := js.AssertFunction(c.Argument(0))
 		if !ok {
 			a.OnAlert = nil
 			return nil
 		}
 		a.OnAlert = func(d driver.AlertConfig) int {
-			res, err := h(goja.Undefined(), r.vm.ToValue(dialog(d)))
+			res, err := h(js.Undefined(), r.vm.ToValue(dialog(d)))
 			if err != nil {
 				panic(err)
 			}
-			if res == nil || goja.IsNull(res) || goja.IsUndefined(res) {
+			if res == nil || js.IsNull(res) || js.IsUndefined(res) {
 				return -1
 			}
 			for i, b := range d.Actions {
@@ -892,8 +892,8 @@ func (r *runner) app(a *nsgotest.App, tb *appTB, env driver.Environment, net *ne
 		}
 		return nil
 	})
-	read("onPick", func(c goja.FunctionCall) any {
-		h, ok := goja.AssertFunction(c.Argument(0))
+	read("onPick", func(c js.FunctionCall) any {
+		h, ok := js.AssertFunction(c.Argument(0))
 		if !ok {
 			picks.handler = nil
 			return nil
@@ -902,31 +902,31 @@ func (r *runner) app(a *nsgotest.App, tb *appTB, env driver.Environment, net *ne
 		return nil
 	})
 	keyboard := r.vm.NewObject()
-	_ = keyboard.Set("press", func(c goja.FunctionCall) goja.Value {
+	_ = keyboard.Set("press", func(c js.FunctionCall) js.Value {
 		return step(func() { a.Key(c.Argument(0).String()) })
 	})
 	_ = o.Set("keyboard", keyboard)
 	clock := r.vm.NewObject()
-	_ = clock.Set("runFor", func(c goja.FunctionCall) goja.Value {
+	_ = clock.Set("runFor", func(c js.FunctionCall) js.Value {
 		return step(func() { a.Advance(ms(c.Argument(0))) })
 	})
-	_ = clock.Set("fastForward", func(c goja.FunctionCall) goja.Value {
+	_ = clock.Set("fastForward", func(c js.FunctionCall) js.Value {
 		return step(func() { a.FastForward(ms(c.Argument(0))) })
 	})
-	_ = clock.Set("setSystemTime", func(c goja.FunctionCall) goja.Value {
+	_ = clock.Set("setSystemTime", func(c js.FunctionCall) js.Value {
 		at := c.Argument(0)
 		if d, ok := at.Export().(time.Time); ok {
 			a.Clock.SetWallTime(d)
 		} else {
 			a.Clock.SetWallTime(time.UnixMilli(at.ToInteger()))
 		}
-		return goja.Undefined()
+		return js.Undefined()
 	})
 	_ = o.Set("clock", clock)
 	// host is the embedding app the test plays: its events to the app,
 	// and the calls and posts of the names open's host handles.
 	host := r.vm.NewObject()
-	_ = host.Set("send", func(c goja.FunctionCall) goja.Value {
+	_ = host.Set("send", func(c js.FunctionCall) js.Value {
 		return step(func() {
 			if th == nil {
 				tb.Fatalf("nsgo/test: the app has no host: open it with one (open's host)")
@@ -937,8 +937,8 @@ func (r *runner) app(a *nsgotest.App, tb *appTB, env driver.Environment, net *ne
 			a.Settle()
 		})
 	})
-	messages := func(list func() []map[string]any) func(goja.FunctionCall) goja.Value {
-		return func(goja.FunctionCall) goja.Value {
+	messages := func(list func() []map[string]any) func(js.FunctionCall) js.Value {
+		return func(js.FunctionCall) js.Value {
 			out := []map[string]any{}
 			if th != nil {
 				out = append(out, list()...)
@@ -953,8 +953,8 @@ func (r *runner) app(a *nsgotest.App, tb *appTB, env driver.Environment, net *ne
 }
 
 // exportData is a value a test sends the app: undefined is null.
-func exportData(v goja.Value) any {
-	if v == nil || goja.IsUndefined(v) || goja.IsNull(v) {
+func exportData(v js.Value) any {
+	if v == nil || js.IsUndefined(v) || js.IsNull(v) {
 		return nil
 	}
 	return v.Export()
@@ -989,37 +989,37 @@ func pick(p nsgotest.ImagePick, camera bool) map[string]any {
 }
 
 // pickFiles reads a PickFile, a PickFile array or null from an onPick handler.
-func (r *runner) pickFiles(res goja.Value) []driver.PickedFile {
-	if res == nil || goja.IsNull(res) || goja.IsUndefined(res) {
+func (r *runner) pickFiles(res js.Value) []driver.PickedFile {
+	if res == nil || js.IsNull(res) || js.IsUndefined(res) {
 		return nil
 	}
-	obj := res.ToObject(r.vm)
+	obj := r.vm.ToObject(res)
 	if obj.ClassName() == "Array" {
 		n := int(obj.Get("length").ToInteger())
 		files := make([]driver.PickedFile, 0, n)
 		for i := range n {
 			item := obj.Get(strconv.Itoa(i))
-			if item == nil || goja.IsNull(item) || goja.IsUndefined(item) {
+			if item == nil || js.IsNull(item) || js.IsUndefined(item) {
 				continue
 			}
-			files = append(files, r.pickFile(item.ToObject(r.vm)))
+			files = append(files, r.pickFile(r.vm.ToObject(item)))
 		}
 		return files
 	}
 	return []driver.PickedFile{r.pickFile(obj)}
 }
 
-func (r *runner) pickFile(f *goja.Object) driver.PickedFile {
+func (r *runner) pickFile(f *js.Object) driver.PickedFile {
 	pf := driver.PickedFile{Data: r.bytes(f.Get("data"))}
-	if n := f.Get("name"); n != nil && !goja.IsUndefined(n) && !goja.IsNull(n) {
+	if n := f.Get("name"); n != nil && !js.IsUndefined(n) && !js.IsNull(n) {
 		pf.Name = n.String()
 	}
-	if t := f.Get("type"); t != nil && !goja.IsUndefined(t) && !goja.IsNull(t) {
+	if t := f.Get("type"); t != nil && !js.IsUndefined(t) && !js.IsNull(t) {
 		pf.MIME = t.String()
 	} else if pf.Name != "" {
 		pf.MIME = mime.TypeByExtension(path.Ext(pf.Name))
 	}
-	if s := f.Get("size"); s != nil && !goja.IsUndefined(s) && !goja.IsNull(s) {
+	if s := f.Get("size"); s != nil && !js.IsUndefined(s) && !js.IsNull(s) {
 		var sz struct{ Width, Height float64 }
 		_ = r.vm.ExportTo(s, &sz)
 		pf.Size = driver.Size{Width: driver.Points(sz.Width), Height: driver.Points(sz.Height)}
@@ -1048,27 +1048,27 @@ func menuEntries(items []nsgotest.MenuItem, prefix string, disabled bool, out []
 }
 
 // bytes reads a Uint8Array, an ArrayBuffer, an array of bytes or a string.
-func (r *runner) bytes(v goja.Value) []byte {
-	if v == nil || goja.IsUndefined(v) || goja.IsNull(v) {
+func (r *runner) bytes(v js.Value) []byte {
+	if v == nil || js.IsUndefined(v) || js.IsNull(v) {
 		return nil
 	}
 	switch x := v.Export().(type) {
-	case goja.ArrayBuffer:
+	case js.ArrayBuffer:
 		return x.Bytes()
 	case []byte:
 		return x
 	case string:
 		return []byte(x)
 	}
-	o := v.ToObject(r.vm)
-	if b := o.Get("buffer"); b != nil && !goja.IsUndefined(b) && !goja.IsNull(b) {
-		if buf, ok := b.Export().(goja.ArrayBuffer); ok {
+	o := r.vm.ToObject(v)
+	if b := o.Get("buffer"); b != nil && !js.IsUndefined(b) && !js.IsNull(b) {
+		if buf, ok := b.Export().(js.ArrayBuffer); ok {
 			off, n := o.Get("byteOffset").ToInteger(), o.Get("byteLength").ToInteger()
 			return buf.Bytes()[off : off+n]
 		}
 	}
 	l := o.Get("length")
-	if l == nil || goja.IsUndefined(l) || goja.IsNull(l) {
+	if l == nil || js.IsUndefined(l) || js.IsNull(l) {
 		return nil
 	}
 	out := make([]byte, l.ToInteger())
@@ -1095,10 +1095,10 @@ func parseUpdaterManaged(name string) core.UpdaterManaged {
 	}
 }
 
-func (r *runner) updaterStateOption(o *goja.Object) core.UpdaterState {
-	get := func(k string) goja.Value {
+func (r *runner) updaterStateOption(o *js.Object) core.UpdaterState {
+	get := func(k string) js.Value {
 		v := o.Get(k)
-		if v == nil || goja.IsUndefined(v) || goja.IsNull(v) {
+		if v == nil || js.IsUndefined(v) || js.IsNull(v) {
 			return nil
 		}
 		return v
@@ -1135,14 +1135,14 @@ func (r *runner) updaterStateOption(o *goja.Object) core.UpdaterState {
 	return state
 }
 
-func (r *runner) updateCheckResult(res goja.Value) core.UpdateCheck {
-	if res == nil || goja.IsNull(res) || goja.IsUndefined(res) {
+func (r *runner) updateCheckResult(res js.Value) core.UpdateCheck {
+	if res == nil || js.IsNull(res) || js.IsUndefined(res) {
 		return core.UpdateCheck{}
 	}
-	o := res.ToObject(r.vm)
-	get := func(k string) goja.Value {
+	o := r.vm.ToObject(res)
+	get := func(k string) js.Value {
 		v := o.Get(k)
-		if v == nil || goja.IsUndefined(v) || goja.IsNull(v) {
+		if v == nil || js.IsUndefined(v) || js.IsNull(v) {
 			return nil
 		}
 		return v

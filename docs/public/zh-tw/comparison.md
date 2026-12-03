@@ -46,7 +46,7 @@ NSGo 在眾多 UI 框架中的定位來自三項選擇：應用程式以 Go（�
 - **生態系較小。** 相較於 Flutter、React Native 或 Qt，目前網路上的第三方元件、範例與解答仍較少。
 - **平台之間存在差異。** 使用原生檢視意味著各平台之間會有細微差異，因此應用程式仍須在各平台上檢查。自行繪製的框架則在各處看起來完全一致。
 - **專屬的橋接機制。** 在 Android 上，Go 程式會與 Java 執行環境並行運作並透過管線通訊；而在 Linux 上，使用者需要 GTK 4.14 或更新版本。
-- **TSX 採直譯執行。** TSX 運行於以 Go 撰寫的 JavaScript 直譯器 goja 中，速度慢於 React Native 或 Electron 所使用的引擎。
+- **TSX 採直譯執行。** TSX 運行於以 Go 撰寫的 JavaScript 直譯器 moejs 中，速度慢於 React Native 或 Electron 所使用的引擎。
 
 ## NSH
 

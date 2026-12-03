@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"image"
 	"image/png"
-	"math"
 	"runtime"
 	"slices"
 	"strings"
@@ -14,7 +13,6 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/dlclark/regexp2/v2"
 	"golang.org/x/image/font/gofont/gomedium"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -967,7 +965,6 @@ mount(() => <Text testID="a" onPress={() => { call(); new RegExp("(a+)+\\1$").te
 	if loadErr != nil {
 		t.Fatal(loadErr)
 	}
-	before := regexp2.DefaultMatchTimeout
 	started := time.Now()
 	app.Press("id:a")
 	if elapsed := time.Since(started); elapsed > time.Second {
@@ -978,9 +975,6 @@ mount(() => <Text testID="a" onPress={() => { call(); new RegExp("(a+)+\\1$").te
 	}
 	if failed == nil || !strings.Contains(failed.Error(), "time budget") {
 		t.Errorf("the handler ended with %v", failed)
-	}
-	if regexp2.DefaultMatchTimeout != before || before != time.Duration(math.MaxInt64) {
-		t.Errorf("regexp2's default is %v after the calls, %v before", regexp2.DefaultMatchTimeout, before)
 	}
 }
 

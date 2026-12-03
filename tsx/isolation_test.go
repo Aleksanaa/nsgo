@@ -30,8 +30,8 @@ func TestIsolation(t *testing.T) {
 		{"disabled storage on the web without frame", Sandbox{DisableStorage: true}, true, false, true},
 		{"disabled storage on the web with opaque frame", Sandbox{DisableStorage: true}, true, true, false},
 		{"disabled storage opted in on the web", Sandbox{DisableStorage: true, WebUnisolated: true}, true, false, false},
-		{"disabled storage on goja", Sandbox{DisableStorage: true}, false, false, false},
-		{"capabilities on goja", Sandbox{Capabilities: caps, Grant: caps}, false, false, false},
+		{"disabled storage on native", Sandbox{DisableStorage: true}, false, false, false},
+		{"capabilities on native", Sandbox{Capabilities: caps, Grant: caps}, false, false, false},
 	} {
 		err := c.s.isolationWith(c.browser, c.hasIsolatedFrame)
 		if c.refused != errors.Is(err, ErrUnisolated) || !c.refused && err != nil {

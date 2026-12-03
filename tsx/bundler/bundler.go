@@ -1,6 +1,6 @@
 // Package bundler compiles TSX apps into the scripts the tsx package
 // runs, as NSH's bundler does (nsh-bundler): esbuild strips TypeScript,
-// lowers syntax goja lacks and bundles the app's modules into one script,
+// lowers syntax the runtime does not run and bundles the app's modules into one script,
 // and jsx.go compiles the JSX into calls of the renderer, as NSH's
 // compiler does. Imports of NSGo's modules (nsgo, nsgo/*, nsgo:rt) stay,
 // as require calls the runtime answers. No Node is needed.
@@ -27,8 +27,9 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-// gojaLacks are the features goja does not run, which esbuild lowers.
-var gojaLacks = map[string]bool{"async-generator": false, "for-await": false, "dynamic-import": false}
+// lowered are the features esbuild lowers: import() becomes a require of
+// the module, which the runtime defines with the bundle.
+var lowered = map[string]bool{"dynamic-import": false}
 
 // Compile compiles the app whose entry is entry in fsys, and the modules
 // it imports, into one script with its source map inline.
@@ -63,7 +64,7 @@ func build(fsys fs.FS, entry string, hot bool) (string, error) {
 		GlobalName:  globalName,
 		Platform:    api.PlatformNeutral,
 		Target:      api.ES2020,
-		Supported:   gojaLacks,
+		Supported:   lowered,
 		Sourcemap:   api.SourceMapInline,
 		Outfile:     "bundle.js",
 		Charset:     api.CharsetUTF8,
@@ -254,10 +255,10 @@ func Transform(file, src string) (string, error) { return transform(file, src, f
 // transform is Transform, with the hot transform (hot.go) when hot, and
 // the split one (split.go) when split is set.
 func transform(file, src string, hot bool, split *splitter) (string, error) {
-	supported := gojaLacks
+	supported := lowered
 	if split != nil {
 		// import() stays, for splitImports.
-		supported = map[string]bool{"async-generator": false, "for-await": false}
+		supported = nil
 	}
 	loader := api.LoaderTS
 	switch path.Ext(file) {

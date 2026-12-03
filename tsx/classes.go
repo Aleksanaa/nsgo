@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"reflect"
-	goruntime "runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -137,7 +136,7 @@ type vmClasses struct {
 	made map[*classDef]*classObj
 	slot *js.Symbol
 	mu   sync.Mutex
-	objs map[any]weak.Pointer[js.Object]
+	objs map[any]js.WeakObject
 }
 
 // class is def in this VM, made on first use.
@@ -147,7 +146,7 @@ func (r *runtime) class(def *classDef) *classObj {
 	}
 	if r.classes.made == nil {
 		r.classes.made = map[*classDef]*classObj{}
-		r.classes.objs = map[any]weak.Pointer[js.Object]{}
+		r.classes.objs = map[any]js.WeakObject{}
 		r.classes.slot = js.NewSymbol("nsgo.instance")
 	}
 	ctor := r.vm.ToValue(func(call js.ConstructorCall) *js.Object {
@@ -227,8 +226,8 @@ func (r *runtime) class(def *classDef) *classObj {
 	return c
 }
 
-// goInstance is what an object's slot holds: a *T, as a value goja does
-// not reflect on.
+// goInstance is what an object's slot holds: a *T, as a value the engine
+// does not reflect on.
 type goInstance struct{ v reflect.Value }
 
 // bind makes o the object of instance v.
@@ -236,11 +235,11 @@ func (r *runtime) bind(def *classDef, o *js.Object, v reflect.Value) {
 	_ = o.DefineDataPropertySymbol(r.classes.slot, r.vm.ToValue(&goInstance{v}), js.FLAG_TRUE, js.FLAG_FALSE, js.FLAG_FALSE)
 	key := def.key(v.Interface())
 	r.classes.mu.Lock()
-	r.classes.objs[key] = weak.Make(o)
+	r.classes.objs[key] = js.MakeWeak(o)
 	r.classes.mu.Unlock()
 	// The cleanup holds the runtime weakly: the runtime's values can reach o, and a cleanup that reaches o never runs nor lets o, or the runtime, be collected. A runtime that is gone has no objects left to forget (nsgo-dev/nsgo#2823).
 	wr := weak.Make(r)
-	goruntime.AddCleanup(o, func(key any) {
+	js.AddCleanup(o, func(key any) {
 		r := wr.Value()
 		if r == nil {
 			return

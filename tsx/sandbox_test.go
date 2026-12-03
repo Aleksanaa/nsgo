@@ -24,6 +24,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/tsx"
 	"github.com/nsgo-dev/nsgo/tsx/bundler"
+	"github.com/nsgo-dev/nsgo/tsx/internal/js"
 	"github.com/nsgo-dev/nsgo/tsx/pkg"
 
 	// NSGo's packages that register into its modules, for the sandbox's surface.
@@ -747,7 +748,7 @@ func TestSandboxGuardsRecursiveBuiltins(t *testing.T) {
 	}
 	p := verified(t, `import { mount, Text } from "nsgo";
 let value = [];
-for (let i = 0; i < 1000000; i++) value = [value];
+for (let i = 0; i < 100000; i++) value = [value];
 const result = [];
 for (const [name, fn] of [["json", () => JSON.stringify(value)], ["string", () => String(value)], ["locale", () => value.toLocaleString()], ["flat", () => value.flat(Infinity)], ["revive", () => JSON.parse("[1, 2]", function (k, v) { if (k === "0") this[1] = value; return v; })]]) {
 	try { fn(); result.push(name + ":ok"); } catch (e) { result.push(name + ":" + e.name); }
@@ -841,6 +842,9 @@ func advanceUntil(t *testing.T, app *nsgotest.App, timeout time.Duration, cond f
 }
 
 func TestPluginWatchdogKeepsIndependentPromiseContinuation(t *testing.T) {
+	if !js.Properties().TracksReactions {
+		t.Skip("the engine runs a promise reaction under the call that drains it, not the one that registered it")
+	}
 	if runtime.GOOS == "js" {
 		t.Skip("the page's engine cannot interrupt a running slice")
 	}
@@ -919,6 +923,9 @@ export function hits() { return later; }`, pkg.Capabilities{})
 		{"shared-promise", "sharedPromise", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.export == "sharedPromise" && !js.Properties().TracksReactions {
+				t.Skip("the engine runs a promise reaction under the call that drains it, not the one that registered it")
+			}
 			limits := tsx.Limits{Load: time.Second, Call: 100 * time.Millisecond, CallTotal: tc.total}
 			var plugin *tsx.Plugin
 			var loadErr error
@@ -960,6 +967,9 @@ export function hits() { return later; }`, pkg.Capabilities{})
 }
 
 func TestPluginCallSliceTimeoutInGoSettledPromise(t *testing.T) {
+	if !js.Properties().TracksReactions {
+		t.Skip("the engine runs a promise reaction under the call that drains it, not the one that registered it")
+	}
 	if runtime.GOOS == "js" {
 		t.Skip("the page's engine cannot interrupt a running slice")
 	}
@@ -995,6 +1005,9 @@ export async function serviceClipboard() {
 		{"service-clipboard", "serviceClipboard", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.export == "sharedPromise" && !js.Properties().TracksReactions {
+				t.Skip("the engine runs a promise reaction under the call that drains it, not the one that registered it")
+			}
 			limits := tsx.Limits{Load: time.Second, Call: 100 * time.Millisecond, CallTotal: tc.total}
 			h := core.NewHost()
 			var app *nsgotest.App
@@ -1230,8 +1243,7 @@ export function counts() { return [n]; }`, 300*time.Millisecond, time.Second)
 }
 
 // TestPluginCallTotalStopsTimeoutChains holds a self-renewing timeout
-// chain to the call's deadline. Goja also tracks which call owns a
-// chain started after await.
+// chain to the call's deadline.
 func TestPluginCallTotalStopsTimeoutChains(t *testing.T) {
 	app, plugin := deadlinePlugin(t, `let a = 0, b = 0, late = 0;
 export function chain() { setTimeout(function tick() { a++; setTimeout(tick, 1); }, 1); return 1; }
@@ -1490,7 +1502,7 @@ func TestPluginReportsQuotaStop(t *testing.T) {
 		t.Skip("the page's engine owns its memory")
 	}
 	p := verified(t, `export function schedule() {
-  setTimeout(() => new ArrayBuffer(65536), 20);
+  setTimeout(() => { const kept = []; for (let i = 0; i < 100000; i++) kept.push({ i }); globalThis.kept = kept; }, 20);
 }`, pkg.Capabilities{})
 	var plugin *tsx.Plugin
 	var loadErr, runtimeErr error

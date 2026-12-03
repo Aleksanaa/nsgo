@@ -2,7 +2,7 @@
 	"use strict";
 	const refuse = function () { throw new EvalError("nsgo: code is not made from strings here"); };
 	const functionPrototypes = [function () {}, async function () {}, function* () {}].map(Object.getPrototypeOf);
-	// Goja does not parse async generators. Include the intrinsic on engines that support the syntax before removing the Function constructors.
+	// Include the async generator intrinsic on engines that support the syntax before removing the Function constructors.
 	try {
 		const make = g.Function("return (async function* () {})");
 		functionPrototypes.push(Object.getPrototypeOf(make()));
@@ -39,7 +39,7 @@
 		"Promise", "Map", "Set", "WeakMap", "WeakSet", "WeakRef", "FinalizationRegistry", "Date", "RegExp",
 		"Error", "AggregateError", "EvalError", "GoError", "RangeError", "ReferenceError", "SyntaxError", "TypeError",
 		"URIError", "SuppressedError", "ArrayBuffer", "SharedArrayBuffer", "DataView", "Proxy", "Iterator",
-		"AsyncIterator", "DisposableStack", "AsyncDisposableStack"]) {
+		"AsyncIterator", "DisposableStack", "AsyncDisposableStack", "TextEncoder", "TextDecoder"]) {
 		freezeConstructor(g[name]);
 	}
 	// Discover concrete typed arrays by their shared constructor, including arrays that only a newer engine exposes.
