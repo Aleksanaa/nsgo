@@ -303,6 +303,8 @@ export default defineSite({
   // The icons of the workflow's steps, which its component draws.
   icons: ['folder-plus', 'play', 'test-tube', 'package-check'],
   customCss: ['./src/styles/site.css'],
+  // These replace nsgo-website's own route middleware, so its share cards come first; src/seo.ts adds the pages' structured data.
+  starlight: { routeMiddleware: ['nsgo-website/share', './src/seo.ts'] },
   home: {
     status: {
       en: 'Open source · Early preview',
