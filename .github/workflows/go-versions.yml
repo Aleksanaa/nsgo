@@ -37,7 +37,7 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Check reachable vulnerabilities
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
   # A pull request must not wait for a Go it does not use, so this runs on a
   # schedule alone. The check vets every package the way check.yml does, and
