@@ -111,10 +111,21 @@ func TestMiniGameProject(t *testing.T) {
 			if err := json.Unmarshal(data, &proj); err != nil || proj.CompileType != "game" || proj.AppID != "mp-id" {
 				t.Fatalf("%s = %s", mg.project, data)
 			}
-			// A mini game's own AppID wins over the mini program's.
+			if _, from := mg.appID(p, dir); from != appIDMiniProgram {
+				t.Fatalf("the mini program's AppID, kept by the last build, came from %d", from)
+			}
+			// The AppID a developer tool wrote into the project wins over the mini program's, which a game never opens with.
+			kept := strings.Replace(string(data), `"mp-id"`, `"dev-id"`, 1)
+			if err := os.WriteFile(filepath.Join(dir, mg.project), []byte(kept), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if got, from := mg.appID(p, dir); got != "dev-id" || from != appIDKept {
+				t.Fatalf("appID = %q from %d, want the kept dev-id", got, from)
+			}
+			// A mini game's own AppID wins over both.
 			p.MiniGame.AppID = map[string]string{mg.name: "mg-id"}
-			if got := mg.appID(p, dir); got != "mg-id" {
-				t.Fatalf("appID = %q", got)
+			if got, from := mg.appID(p, dir); got != "mg-id" || from != appIDMiniGame {
+				t.Fatalf("appID = %q from %d", got, from)
 			}
 			// Written twice, the files do not change.
 			before, _ := os.ReadFile(filepath.Join(dir, "game.json"))

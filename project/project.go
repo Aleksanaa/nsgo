@@ -283,7 +283,7 @@ type MiniProgramConfig struct {
 
 // MiniGameConfig is nsgo.yaml's minigame section.
 type MiniGameConfig struct {
-	// AppID is each platform's mini game AppID (wechat, douyin), which differs from its mini program's; a platform it leaves out takes miniprogram.appid's.
+	// AppID is each platform's mini game AppID (wechat, douyin), which differs from its mini program's; a platform it leaves out keeps the AppID its developer tool wrote, else takes miniprogram.appid's with a warning.
 	AppID map[string]string `yaml:"appid"`
 	// Orientation is the screen's: portrait (the default) or landscape.
 	Orientation string `yaml:"orientation"`

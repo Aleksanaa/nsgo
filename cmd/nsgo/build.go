@@ -68,7 +68,7 @@ func buildAll(ctx context.Context, p *project) error {
 			out = append(out, "the mini programs, which take Go apps of 2 MB (miniprogram)")
 		}
 		if !slices.ContainsFunc(buildTargets, func(t string) bool { return strings.HasPrefix(t, "minigame_") }) {
-			out = append(out, "the mini games, which take Go apps of 4 MB (minigame)")
+			out = append(out, "the mini games, whose main package holds 4 MB and whole game 30 MB on WeChat or 20 MB on Douyin (minigame)")
 		}
 		if len(out) > 0 {
 			detail("all leaves out %s", strings.Join(out, " and "))

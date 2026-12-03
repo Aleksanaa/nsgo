@@ -739,12 +739,12 @@ nsgo dev -target minigame_douyin
 
 ```yaml
 minigame:
-  appid: { wechat: wx0123456789abcdef, douyin: tt0123456789abcdef }  # 没有时取 miniprogram.appid
+  appid: { wechat: wx0123456789abcdef, douyin: tt0123456789abcdef }  # 游戏自己的 AppID，不是小程序的
   orientation: landscape        # portrait（默认）或 landscape
   ios_high_performance: false   # 微信的 iOS 高性能模式，需先在公众平台为游戏开通
 ```
 
-模块放在 `nsgo-app` 分包中，Go 启动前加载；应用的资源留在主包的 `resources/`，`Scope.ReadAsset` 和图片都从那里读取。资源分发工具在 `game.json` 中以 `subpackages/<名字>/` 加入的分包也在 Go 启动前加载，其 `resources/` 排在主包之后读取。`build` 在两个平台上都把主包限制在 4 MB 以内，整个游戏在微信上不超过 30 MB、在抖音上不超过 20 MB，抖音的每个分包也不超过 20 MB；模块放不下时会去掉内联重新构建，仍放不下时 `build` 会指出是哪个包超了。`ios_high_performance` 设置微信的 `iOSHighPerformance`，在 iOS 上以 JIT 运行 WebAssembly，但游戏可用的内存更少，需先在公众平台为该游戏开通此模式。
+小游戏与小程序分开注册，有自己的 AppID：没有 `minigame.appid` 时，`build` 保留开发者工具写进项目的 AppID，之后才取 `miniprogram.appid` 并给出警告。模块放在 `nsgo-app` 分包中，Go 启动前加载；应用的资源留在主包的 `resources/`，`Scope.ReadAsset` 和图片都从那里读取。在 `game.json` 中以 `subpackages/<名字>/` 声明的分包也在 Go 启动前加载，其 `resources/` 排在主包之后读取，但目前还没有工具会把游戏的资源移进分包。`build` 在两个平台上都把主包限制在 4 MB 以内，整个游戏在微信上不超过 30 MB、在抖音上不超过 20 MB，抖音的每个分包也不超过 20 MB；模块放不下时会去掉内联重新构建，仍放不下时 `build` 会指出是哪个包超了。`ios_high_performance` 设置微信的 `iOSHighPerformance`，在 iOS 上以 JIT 运行 WebAssembly，但游戏可用的内存更少，需先在公众平台为该游戏开通此模式。
 
 音效、播放器和 `audio.NewOutput` 通过宿主的 WebAudioContext 和 InnerAudioContext 播放，一开始就能出声，无需先点按解锁，游戏切到后台时暂停；播放器的字节和 data URL 会先写进用户数据目录再播放。
 

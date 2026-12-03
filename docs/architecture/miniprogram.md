@@ -119,10 +119,11 @@ nsgo/wasm_exec.js       Go's own, as a mini program's
 nsgo/config.js          { platform, wasm: "nsgo-app/app.wasm.br", subpackage, env }
 nsgo-app/app.wasm.br    The module, Brotli-compressed, and a game.js stub the subpackage runs
 resources/              The app's resources
-subpackages/<name>/     Subpackages nsgo-dev/game's asset delivery adds after the build
+subpackages/<name>/     Subpackages a packing tool declares in game.json, which the runtime
+                        loads and reads resources/ from; no tool writes them for games yet
 ```
 
-`build` measures the packages as the platforms count them: the main package is the tree less `nsgo-app/` and each `subpackages/<name>/`. WeChat holds the main package to 4 MB and the game to 30 MB, with no limit on an ordinary subpackage (an independent one is 4 MB); Douyin holds the main package to 4 MB, each subpackage to 20 MB and the game to 20 MB. A module that does not fit is built again with `-gcflags=all=-l` before `build` names the package past its limit. The main package is checked when `nsgo build` writes it, before nsgo-dev/game's packing moves resources into subpackages, so a game whose resources pass 4 MB fails there until that packing runs inside the build.
+`build` measures the packages as the platforms count them: the main package is the tree less `nsgo-app/` and each `subpackages/<name>/`. WeChat holds the main package to 4 MB and the game to 30 MB, with no limit on an ordinary subpackage (an independent one is 4 MB); Douyin holds the main package to 4 MB, each subpackage to 20 MB and the game to 20 MB. A module that does not fit is built again with `-gcflags=all=-l` before `build` names the package past its limit. Every resource goes in the main package, so a game whose resources pass 4 MB fails there. Moving resources into subpackages is a goal, not done: nsgo-dev/game's packing (`SupportsSubpackages`) takes only mini program targets today, and it edits the package directory after `nsgo build`, which has already copied it into `releases/minigame/<platform>`, so its edits would not reach the copy to upload until the packing runs inside the build.
 
 ### The bridge
 

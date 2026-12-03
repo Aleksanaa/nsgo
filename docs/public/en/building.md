@@ -841,12 +841,12 @@ nsgo dev -target minigame_douyin
 
 ```yaml
 minigame:
-  appid: { wechat: wx0123456789abcdef, douyin: tt0123456789abcdef }  # else miniprogram.appid
+  appid: { wechat: wx0123456789abcdef, douyin: tt0123456789abcdef }  # the games' own, not the mini programs'
   orientation: landscape        # portrait (the default) or landscape
   ios_high_performance: false   # WeChat's iOS high-performance mode, once the MP console enables it
 ```
 
-The module goes in the `nsgo-app` subpackage, loaded before Go starts, and the app's resources stay in the main package's `resources/`, which `Scope.ReadAsset` and images read; a subpackage an asset delivery tool adds to `game.json` under `subpackages/<name>/` is loaded before Go starts too, and its `resources/` read after the main package's. `build` holds the main package to 4 MB on both platforms, and the whole game to 30 MB on WeChat or 20 MB on Douyin, which also holds each subpackage to 20 MB; when the module does not fit, it is built again without inlining, and `build` says which package is too large. `ios_high_performance` sets WeChat's `iOSHighPerformance`, which runs WebAssembly with a JIT on iOS but holds the game to less memory, and needs the mode enabled for the game in the MP console first.
+A mini game is registered apart from its mini program and has an AppID of its own: without `minigame.appid`, `build` keeps the AppID the developer tool wrote into the project, and only then takes `miniprogram.appid`, with a warning. The module goes in the `nsgo-app` subpackage, loaded before Go starts, and the app's resources stay in the main package's `resources/`, which `Scope.ReadAsset` and images read; a subpackage declared in `game.json` under `subpackages/<name>/` is loaded before Go starts too, and its `resources/` read after the main package's, though no tool moves a game's resources into one yet. `build` holds the main package to 4 MB on both platforms, and the whole game to 30 MB on WeChat or 20 MB on Douyin, which also holds each subpackage to 20 MB; when the module does not fit, it is built again without inlining, and `build` says which package is too large. `ios_high_performance` sets WeChat's `iOSHighPerformance`, which runs WebAssembly with a JIT on iOS but holds the game to less memory, and needs the mode enabled for the game in the MP console first.
 
 Sounds, players and `audio.NewOutput` play through the host's WebAudioContext and InnerAudioContext from the start, with no tap to unlock them, and pause while the game is in the background; a player's bytes and data URLs are written to the user data folder for it.
 

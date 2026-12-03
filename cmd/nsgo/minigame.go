@@ -93,7 +93,7 @@ func buildMiniGame(ctx context.Context, p *project, mg miniGamePlatform, dir str
 	if tsx != "" {
 		return fmt.Errorf("mini games run Go apps alone: this app links package tsx: %w", errors.ErrUnsupported)
 	}
-	// What an earlier build or nsgo-dev/game's packing wrote would count against the limits; the project file stays, keeping the AppID a developer tool wrote.
+	// What an earlier build or a packing tool wrote would count against the limits; the project file stays, keeping the AppID a developer tool wrote.
 	for _, name := range []string{"nsgo", miniprogramSubpackage, "resources", "subpackages"} {
 		if err := os.RemoveAll(filepath.Join(dir, name)); err != nil {
 			return err
@@ -107,6 +107,9 @@ func buildMiniGame(ctx context.Context, p *project, mg miniGamePlatform, dir str
 	if err := writeMiniGame(p, mg, dir, module); err != nil {
 		return err
 	}
+	if _, from := mg.appID(p, dir); from == appIDMiniProgram {
+		warnIn(ctx, "the %s mini game takes miniprogram.appid.%s, a mini program's AppID, which a game project does not open with: set minigame.appid.%s to the game's own", mg.title, mg.name, mg.name)
+	}
 	if mg.checkSizes(measureMiniGame(dir)) != nil {
 		stage(ctx, "compiling Go without inlining")
 		if module, err = buildMiniProgramModule(ctx, p, wasm, env, minigameTags, []string{"-gcflags=all=-l"}); err != nil {
@@ -119,7 +122,7 @@ func buildMiniGame(ctx context.Context, p *project, mg miniGamePlatform, dir str
 	return mg.checkSizes(measureMiniGame(dir))
 }
 
-// miniGameSizes are a written mini game's packages: the main package, the module's subpackage, and every subpackage nsgo-dev/game's packing declared under subpackages/.
+// miniGameSizes are a written mini game's packages: the main package, the module's subpackage, and every subpackage declared under subpackages/.
 type miniGameSizes struct {
 	main, module int64
 	subpackages  map[string]int64
@@ -153,7 +156,7 @@ func measureMiniGame(dir string) miniGameSizes {
 // checkSizes refuses packages past mg's limits, naming the package, its size and the limit.
 func (mg miniGamePlatform) checkSizes(z miniGameSizes) error {
 	if z.main > mg.mainLimit {
-		return fmt.Errorf("the main package is %s, past the %s a %s mini game's main package holds: move resources the game does not need at start into subpackages (nsgo-dev/game's asset delivery)",
+		return fmt.Errorf("the main package is %s, past the %s a %s mini game's main package holds: every resource goes in it, as nsgo build moves none into subpackages yet, so keep fewer or smaller resources",
 			formatSize(z.main), formatSize(mg.mainLimit), mg.title)
 	}
 	if mg.subpackageLimit > 0 {
@@ -263,7 +266,7 @@ func writeMiniGame(p *project, mg miniGamePlatform, dir string, module []byte) e
 	return nil
 }
 
-// game is mg's game.json: the orientation, the module's subpackage, whose root ends in a slash as nsgo-dev/game's packing writes its own beside it, and the network timeouts.
+// game is mg's game.json: the orientation, the module's subpackage, whose root ends in a slash as a packing tool writes its own beside it, and the network timeouts.
 func (mg miniGamePlatform) game(p *project) map[string]any {
 	orientation := p.MiniGame.Orientation
 	if orientation == "" {
@@ -280,21 +283,31 @@ func (mg miniGamePlatform) game(p *project) map[string]any {
 	return game
 }
 
-// appID is mg's AppID: nsgo.yaml's minigame.appid, else its miniprogram.appid, else the one the project file holds, else mg's tourist one.
-func (mg miniGamePlatform) appID(p *project, dir string) string {
+// Where a mini game's AppID came from.
+const (
+	appIDMiniGame = iota
+	appIDKept
+	appIDMiniProgram
+	appIDTourist
+)
+
+// appID is mg's AppID and where it came from: nsgo.yaml's minigame.appid, else the one the project file holds, which a developer tool wrote, else its miniprogram.appid, else mg's tourist one. A mini game's AppID is never its mini program's, as the platforms register games apart, so the mini program's comes after the kept one and build warns when it is taken.
+func (mg miniGamePlatform) appID(p *project, dir string) (string, int) {
 	if id := p.MiniGame.AppID[mg.name]; id != "" {
-		return id
-	}
-	if id := p.MiniProgram.AppID[mg.name]; id != "" {
-		return id
+		return id, appIDMiniGame
 	}
 	var kept struct {
 		AppID string `json:"appid"`
 	}
 	if data, err := os.ReadFile(filepath.Join(dir, mg.project)); err == nil && json.Unmarshal(data, &kept) == nil && kept.AppID != "" && kept.AppID != mg.tourist {
-		return kept.AppID
+		if id := p.MiniProgram.AppID[mg.name]; id == "" || kept.AppID != id {
+			return kept.AppID, appIDKept
+		}
 	}
-	return mg.tourist
+	if id := p.MiniProgram.AppID[mg.name]; id != "" {
+		return id, appIDMiniProgram
+	}
+	return mg.tourist, appIDTourist
 }
 
 // projectFile is the project file mg's developer tool reads, a game's.
@@ -307,7 +320,7 @@ func (mg miniGamePlatform) projectFile(p *project, dir string) map[string]any {
 		"setting":     map[string]any{"es6": true, "enhance": true, "minified": true, "urlCheck": false},
 		"packOptions": map[string]any{"ignore": []any{}, "include": []any{}},
 	}
-	if id := mg.appID(p, dir); id != "" {
+	if id, _ := mg.appID(p, dir); id != "" {
 		project["appid"] = id
 	}
 	if mg.name == "wechat" {
