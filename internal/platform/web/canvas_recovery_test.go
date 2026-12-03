@@ -33,9 +33,15 @@ func TestCanvasRecovery(t *testing.T) {
 		{Kind: driver.ItemFrame, ID: 6, Frame: driver.Bounds{Size: driver.Size{Width: 1, Height: 1}}},
 		{Kind: driver.ItemImage, ID: 6, Image: &driver.ImageConfig{Source: driver.ImageSource{Pixels: pixels}}},
 		{Kind: driver.ItemInsert, ID: 6, Parent: 1},
+		// A drawing of pixels draws them from a detached canvas the surface keeps.
+		{Kind: driver.ItemCreate, ID: 7, View: driver.KindCanvas},
+		{Kind: driver.ItemFrame, ID: 7, Frame: driver.Bounds{Size: driver.Size{Width: 1, Height: 1}}},
+		{Kind: driver.ItemCanvas, ID: 7, Drawing: driver.NewDrawing(nil).DrawImageIn(driver.ImageSource{Pixels: pixels}, 0, 0, 1, 1)},
+		{Kind: driver.ItemInsert, ID: 7, Parent: 1},
 	}})
 	bitmap := s.view(6).image.source.bitmap.el
-	canvases := []js.Value{v.inner, bitmap}
+	drawn := s.view(7).inner
+	canvases := []js.Value{v.inner, bitmap, drawn}
 	alpha := func(canvas js.Value) int {
 		return canvas.Call("getContext", "2d").Call("getImageData", 0, 0, 1, 1).Get("data").Index(3).Int()
 	}
@@ -73,6 +79,10 @@ func TestCanvasRecovery(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			for _, f := range s.canvasFrames {
+				c := f.image.img
+				c.Set("width", c.Get("width"))
+			}
 			for _, c := range canvases {
 				// Reset the backing store without updating the drawing or image.
 				c.Set("width", c.Get("width"))
@@ -82,12 +92,12 @@ func TestCanvasRecovery(t *testing.T) {
 			}
 			tc.restore()
 			for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
-				drawingAlpha, imageAlpha := alpha(v.inner), alpha(bitmap)
-				if drawingAlpha == 255 && imageAlpha == 255 {
+				drawingAlpha, imageAlpha, drawnAlpha := alpha(v.inner), alpha(bitmap), alpha(drawn)
+				if drawingAlpha == 255 && imageAlpha == 255 && drawnAlpha == 255 {
 					break
 				}
 				if time.Now().After(deadline) {
-					t.Fatalf("the canvas and pixel image have alpha %d and %d after resuming, want 255 each", drawingAlpha, imageAlpha)
+					t.Fatalf("the canvas, pixel image and drawn pixels have alpha %d, %d and %d after resuming, want 255 each", drawingAlpha, imageAlpha, drawnAlpha)
 				}
 			}
 		})

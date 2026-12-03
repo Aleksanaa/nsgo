@@ -32,7 +32,13 @@ func (s *surface) listenCanvasRecovery(ls *listeners) {
 }
 
 // restoreCanvases replays mounted 2D canvases without rebuilding their views.
+// The detached canvases they draw from may have lost their pixels too, so the
+// replay makes its pixel images and offscreen drawings anew.
 func (s *surface) restoreCanvases() {
+	s.canvasFrames, s.canvasFramePixels = nil, 0
+	for _, e := range s.offscreen {
+		e.version = 0
+	}
 	ch := canvases.Load()
 	for _, v := range s.views {
 		if v == nil {
