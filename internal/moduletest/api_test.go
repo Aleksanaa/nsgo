@@ -226,7 +226,7 @@ func TestPublicAPINamesNoInternalType(t *testing.T) {
 
 // twinned lists part styles that follow layout (#294) and range labels
 // (#145). Text with a general-purpose prop name is checked separately.
-var twinned = []string{"base.List.ListStyle", "base.Slider.StartLabel", "base.Tree.ListStyle", "ui.Slider.HighLabel", "ui.Slider.LowLabel"}
+var twinned = []string{"base.List.ListStyle", "base.Tree.ListStyle", "ui.Slider.HighLabel", "ui.Slider.LowLabel"}
 
 // textFuncExceptions records one-shot options, data snapshots and existing
 // component props still awaiting bindings. Remove a field when adding its

@@ -34,7 +34,7 @@ func TestAppKeysLeaveAFocusedControlItsKeys(t *testing.T) {
 			}),
 			base.Button{TestID: "resend", Label: "Resend", OnPress: func(core.PressEvent) { log = append(log, "pressed") },
 				Style: core.Style{Height: core.Pt(20)}, Children: []core.Node{core.Text{Content: "Resend"}}},
-			base.Slider{TestID: "slider", Label: "Level", OnChange: func(v base.SliderValue) { level = v.End },
+			base.Slider{TestID: "slider", Label: "Level", OnChange: func(v base.SliderValue) { level = v[0] },
 				Style:          core.Style{Width: core.Pt(200)},
 				TrackStyle:     core.Style{Height: core.Pt(24), JustifyContent: core.JustifyCenter},
 				IndicatorStyle: core.Style{Height: core.Pt(4)},

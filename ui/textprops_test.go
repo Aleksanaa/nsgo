@@ -113,8 +113,8 @@ func TestBaseSliderStartLabelFuncFallsBack(t *testing.T) {
 	var startLabel *core.Signal[string]
 	app, _ := start(t, desktopEnv, func(cx *core.Scope) core.Node {
 		startLabel = core.NewSignal(cx, "Start")
-		return base.Slider{Value: func() base.SliderValue { return base.RangeValue(20, 60) }, Label: "Range", StartLabelFunc: startLabel.Get,
-			StartThumbTestID: "start", ThumbTestID: "end",
+		return base.Slider{Value: func() base.SliderValue { return base.SliderValue{20, 60} }, Label: "Range",
+			Thumbs:     []base.SliderThumb{{LabelFunc: startLabel.Get, TestID: "start"}, {TestID: "end"}},
 			Style:      core.Style{Width: core.Pt(210), Height: core.Pt(40)},
 			TrackStyle: core.Style{Height: core.Pct(100)}, ThumbStyle: core.Style{Width: core.Pt(16), Height: core.Pt(16)}}
 	})

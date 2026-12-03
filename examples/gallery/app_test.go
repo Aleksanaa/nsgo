@@ -1305,6 +1305,13 @@ func TestBaseForms(t *testing.T) {
 	if app.Find(sw).Props.Checked {
 		t.Fatal("base.Switch stayed on")
 	}
+	open(app, "Slider")
+	showBase(app, "Rating")
+	rating := "id:stage-base.Rating >> role:adjustable"
+	app.AccessibilityAction(rating, core.ActionIncrement)
+	if v := app.Find(rating).Props.Value; v.Now != 4 {
+		t.Fatalf("base.Rating is at %v after an increment from 3, want 4", v.Now)
+	}
 	open(app, "Dialog")
 	showBase(app, "Dialog")
 	app.Press("id:stage-base.Dialog >> role:button Open")

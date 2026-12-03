@@ -76,7 +76,7 @@ base.Checkbox{
 }
 ```
 
-The indicator takes its state from the box through `PartStates`, so `checked:` classes style it without making it a second stop.
+The indicator takes its state from the box through `PartStates`, so `checked:` classes style it without making it a second stop. Like every part of `Checkbox`, `Switch` and `Slider`, it takes a ref (`IndicatorRef`) and `base.Hooks` (`IndicatorHooks`), so a library adds its own classes and states to it, and `NoIndicator` leaves it out for one you draw among the children.
 
 For modifiers, set `OnChangeEvent func(checked bool, press core.PressEvent)`. It replaces `OnChange` and leaves the value with the app; `press.Modifiers.Shift` lets a list select a range. Space/Return activation on desktops, the web, Android and iOS/tvOS preserves modifiers unless an app shortcut handles the key first; on Windows, Alt with Space or Return goes to the window menu instead. In TSX, `onChangeEvent` receives `{ checked, press }`.
 
@@ -95,17 +95,17 @@ base.Switch{
 }
 ```
 
-The track and thumb take `StyleFunc`s of their own, and their state styles follow `Checked`.
+The track and thumb take `StyleFunc`s of their own, and their state styles follow `Checked`; `TrackRef`, `TrackHooks`, `ThumbRef` and `ThumbHooks` reach their views, and `NoTrack` or `NoThumb` leaves one out. `OnChangeEvent` reports the press beside the value, as `Checkbox`'s does.
 
 ## Slider
 
-`base.Slider` takes a `base.SliderValue`: `base.SingleValue(v)` or `base.RangeValue(low, high)`. It styles the track, the indicator, the range and the thumbs apart.
+`base.Slider` takes a `base.SliderValue`, its values in order, a thumb each: one, two for a range, or more. It styles the track, the indicator, the range and the thumbs apart.
 
 ```go
 level := core.NewSignal(cx, 3.0)
 base.Slider{
-	Value:      func() base.SliderValue { return base.SingleValue(level.Get()) },
-	OnChange:   func(v base.SliderValue) { level.Set(v.End) },
+	Value:      func() base.SliderValue { return base.SliderValue{level.Get()} },
+	OnChange:   func(v base.SliderValue) { level.Set(v[0]) },
 	Min:        func() float64 { return 0 },
 	Max:        func() float64 { return 10 },
 	Step:       func() float64 { return 1 },
@@ -116,7 +116,27 @@ base.Slider{
 }
 ```
 
-`Min`, `Max` and `Step` are reactive getters: changing their signals updates the mounted slider and its accessible range, including during a drag. `Axis` makes it vertical and `Inverted` puts its minimum at the far end, as `base.Progress`'s do; `Marks` places your own ticks on the indicator, and `OnChangeEnd` reports the value once a drag stops.
+`Min`, `Max` and `Step` are reactive getters: changing their signals updates the mounted slider and its accessible range, including during a drag. `Axis` makes it vertical and `Inverted` puts its minimum at the far end, as `base.Progress`'s do; `Marks` places your own ticks on the indicator, and `OnChangeEnd` reports the value once a drag stops. A controlled slider's thumbs follow `Value` during a drag too, so a value the app holds back or rewrites shows at once.
+
+`Thumbs` gives each thumb its `Ref`, `Hooks`, `Label` and `TestID`; a thumb without a label takes the slider's. `MinStepsBetweenThumbs` keeps the thumbs that many steps apart, and `LargeStep` is how far Page Up, Page Down and Shift with an arrow move one, a tenth of the range when unset. `TrackRef`, `IndicatorRef` and `RangeRef` take the parts' refs, with `…Hooks` beside them, and `NoTrack` or `NoRange` leaves a part out: without a track, the indicator takes the presses.
+
+## Rating
+
+`base.Rating` is a score in stars with no look: you draw each star in `Star` from how full it is, 0 to 1, following the score or the score the pointer previews.
+
+```go
+base.Rating{
+	Value:    score.Get,
+	OnChange: score.Set,
+	Half:     true,
+	Label:    "Rating",
+	Star: func(i int, fill func() float64) core.Node {
+		return core.Icon{SVGFunc: func() *core.SVG { return starOf(fill()) }}
+	},
+}
+```
+
+A press on a star gives its score, or its half with `Half`, and a press on the score clears it unless `NoClear` is set. It is one adjustable Tab stop for the arrows, Home and End, read with `ValueText`, "3.5 of 5 stars" by default; a `Readonly` rating is an image named by that text. Each star's view is `checked:` when full and `indeterminate:` when part full, with `data-preview:` while the pointer previews.
 
 ## Select
 

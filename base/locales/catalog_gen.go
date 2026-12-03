@@ -48,6 +48,7 @@ var Parameters = map[string][]string{
 	"CalendarWeekdayName": {"d"},
 	"CalendarDay":         {"d"},
 	"FlowLabel":           {"nodes", "edges"},
+	"RatingValue":         {"value", "max_"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -64,6 +65,7 @@ type Translation struct {
 	CalendarWeekdayName func(hc string, d time.Time) string
 	CalendarDay         func(hc string, d time.Time) string
 	FlowLabel           func(nodes int, edges int) string
+	RatingValue         func(value string, max_ int) string
 }
 
 var supplied = map[string]Translation{}
@@ -483,6 +485,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.FlowLabel != nil {
 		s.FlowLabel = t.FlowLabel
+	}
+	if t.RatingValue != nil {
+		s.RatingValue = t.RatingValue
 	}
 	supplied[lang] = s
 	Catalog.Add(lang)
@@ -1198,6 +1203,32 @@ func EmojiCategoryFlags(cx *core.Scope) string { return For(cx).EmojiCategoryFla
 
 // EmojiCategoryFlags is the package's EmojiCategoryFlags in the language of msgs.
 func (msgs Messages) EmojiCategoryFlags() string { return msgs.text(textEmojiCategoryFlags) }
+
+// RatingValue says "{value} of {max} stars"
+// in the language the app shows under cx.
+//
+// What screen readers say of a rating's score, such as "3.5 of 5 stars".
+func RatingValue(cx *core.Scope, value string, max_ int) string {
+	return For(cx).RatingValue(value, max_)
+}
+
+// RatingValue is the package's RatingValue in the language of msgs.
+func (msgs Messages) RatingValue(value string, max_ int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RatingValue(value, max_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].RatingValue; f != nil {
+			return f(value, max_)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(value) + " of " + msgs.arg(i18n.FormatNumber("en", float64(max_))) + " stars"
+		case "zh-Hans":
+			return value + " 星（满分 " + i18n.FormatNumber("zh-Hans", float64(max_)) + " 星）"
+		}
+	}
+}
 
 // dated is lang with the hour cycle the user set, which times take.
 func (msgs Messages) dated(lang string) string {

@@ -1,6 +1,7 @@
 package base
 
 import (
+	"strings"
 	"time"
 	"unicode"
 
@@ -16,18 +17,17 @@ type controlKey struct {
 }
 
 // bindWhile binds keys while active holds, a control's focus, so they
-// never take a key from the rest of the app; with directed Left and Right
-// trade places in a right-to-left layout, as WAI-ARIA's patterns say.
+// never take a key from the rest of the app; with directed Left and Right,
+// with their modifiers, trade places in a right-to-left layout, as WAI-ARIA's patterns say.
 func bindWhile(active func() bool, when core.KeyWhen, directed bool, keys ...controlKey) core.Node {
 	return core.Show{When: active, Then: func(cx *core.Scope) core.Node {
 		env := cx.Env()
 		for _, k := range keys {
 			key, swapped := k.key, k.key
-			switch k.key {
-			case "left":
-				swapped = "right"
-			case "right":
-				swapped = "left"
+			if mods, ok := strings.CutSuffix(k.key, "left"); ok {
+				swapped = mods + "right"
+			} else if mods, ok := strings.CutSuffix(k.key, "right"); ok {
+				swapped = mods + "left"
 			}
 			run := k.run
 			if directed && key != swapped {

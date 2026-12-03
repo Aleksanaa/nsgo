@@ -294,6 +294,7 @@ nsgo/base.Popover
 nsgo/base.Progress
 nsgo/base.Radio
 nsgo/base.RadioGroup
+nsgo/base.Rating
 nsgo/base.ResizablePanel
 nsgo/base.ResizablePanelGroup
 nsgo/base.RichCommand

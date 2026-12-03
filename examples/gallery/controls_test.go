@@ -42,7 +42,7 @@ func TestControlsOnThePlatform(t *testing.T) {
 				},
 				Expanded: func(any) bool { return open.Get() }, OnExpand: func(_ any, on bool) { open.Set(on) },
 				RowLabel: func(k any) string { return k.(string) }},
-			base.Slider{TestID: "slider", Label: "Level", OnChange: func(v base.SliderValue) { value = v.End },
+			base.Slider{TestID: "slider", Label: "Level", OnChange: func(v base.SliderValue) { value = v[0] },
 				Style:          core.Style{Width: core.Pt(200)},
 				TrackStyle:     core.Style{Height: core.Pt(24), JustifyContent: core.JustifyCenter},
 				IndicatorStyle: core.Style{Height: core.Pt(4), Background: core.RGB(0xc8c8c8)},

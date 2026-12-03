@@ -38,3 +38,12 @@ func refOr(ref *core.Ref) *core.Ref {
 	}
 	return ref
 }
+
+// optionalPart is a part's view with the app's ref and hooks, or none when
+// the app leaves the part out.
+func optionalPart(omit bool, h Hooks, ref *core.Ref, v core.View) []core.Node {
+	if omit {
+		return nil
+	}
+	return []core.Node{h.apply(ref, v)}
+}

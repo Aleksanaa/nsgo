@@ -62,7 +62,7 @@ function App() {
 		<Pagination page={page()} totalPages={5} nextAccessibilityLabel="Next" onChange={(e) => page.set(e.page)} />
 		<OtpInput testID="otp" length={2} value={otp()} accessibilityLabel="Code" onChange={(e) => otp.set(e.value)}
 			onComplete={(e) => done.set(e.value)} />
-		<Slider testID="range" defaultValue={[10, 20]} thumbTestID="end" startThumbTestID="start" thumbStyle={{ width: 10, height: 10 }} />
+		<Slider testID="range" defaultValue={[10, 20]} thumbs={[{ testID: "start" }, { testID: "end" }]} thumbStyle={{ width: 10, height: 10 }} />
 		<Slider testID="one" value={30} accessibilityLabel="One" valueText={(v) => v + " units"} thumbStyle={{ width: 10, height: 10 }} />
 		<Text>{() => ["n", n(), "page", page(), "otp", otp(), "done", done()].join(" ")}</Text>
 	</View>;
@@ -78,6 +78,30 @@ mount(App);`)
 	if v := app.Find("label:One"); v.Props.Value.Text != "30 units" {
 		t.Errorf("the slider says %+v", v.Props.Value)
 	}
+}
+
+func TestSliderThumbsAndRatingStars(t *testing.T) {
+	app := run(t, `import { mount, signal, Text, View } from "nsgo";
+import { Rating, Slider } from "nsgo/base";
+function App() {
+	const values = signal([10, 20, 30]), score = signal(1);
+	return <View style={{ width: 200 }}>
+		<Slider value={values()} onChange={(e) => values.set(e.value)} minStepsBetweenThumbs={5}
+			thumbs={[{ testID: "a" }, { testID: "b", accessibilityLabel: "Middle" }, { testID: "c" }]} thumbStyle={{ width: 10, height: 10 }} />
+		<Rating testID="rating" value={score()} onChange={(e) => score.set(e.value)} accessibilityLabel="Score"
+			star={(i, fill) => <Text>{() => "star " + i + " " + fill()}</Text>} />
+		<Text>{() => "values " + values().join()}</Text>
+	</View>;
+}
+mount(App);`)
+	app.AccessibilityAction("label:Middle", core.ActionIncrement)
+	app.WaitFor("text:values 10,21,30", time.Second)
+	if v := app.Find("id:b").Props.Value; v.Max != 25 {
+		t.Errorf("the middle thumb goes up to %v, want 25", v.Max)
+	}
+	app.WaitFor("text:star 0 1", time.Second)
+	app.Press("id:rating-3")
+	app.WaitFor("text:star 2 1", time.Second)
 }
 
 func TestTreeExpandsAndSelects(t *testing.T) {
@@ -372,12 +396,12 @@ mount(() => <List each={[1, 2]} empty="None" style={{ height: 200 }}>{(item) => 
 func TestBaseSliderUndefinedBoundsUseDefaults(t *testing.T) {
 	app := run(t, `import { mount, signal, View } from "nsgo";
 import { Slider } from "nsgo/base";
-function Forwarded(props) { return <Slider value={props.value} onChange={props.onChange} min={props.min} max={props.max} step={props.step} thumbTestID="thumb" thumbStyle={{ width: 10, height: 10 }} style={{ width: 200, height: 20 }} />; }
+function Forwarded(props) { return <Slider value={props.value} onChange={props.onChange} min={props.min} max={props.max} step={props.step} thumbs={[{ testID: "thumb" }]} thumbStyle={{ width: 10, height: 10 }} style={{ width: 200, height: 20 }} />; }
 function App() {
 	const value = signal(30);
 	return <View>
 		<Forwarded value={value()} onChange={(e) => value.set(e.value)} />
-		<Slider testID="plain" value={30} max={undefined} step={undefined} thumbTestID="plain-thumb" thumbStyle={{ width: 10, height: 10 }} />
+		<Slider testID="plain" value={30} max={undefined} step={undefined} thumbs={[{ testID: "plain-thumb" }]} thumbStyle={{ width: 10, height: 10 }} />
 	</View>;
 }
 mount(App);`, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))

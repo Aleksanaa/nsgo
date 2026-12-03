@@ -222,6 +222,24 @@ func baseSwitchForm(cx *core.Scope, checked, disabled *core.Signal[bool]) Form {
 	}}
 }
 
+func baseRatingForm(cx *core.Scope, value *core.Signal[int], most *core.Signal[float64], readonly, disabled *core.Signal[bool]) Form {
+	tr := locales.For(cx)
+	colors := ui.ColorsOf(cx)
+	return Form{Name: "base.Rating", Stage: func() core.Node {
+		return base.Rating{Label: tr.KitRating(), Value: func() float64 { return float64(value.Get()) }, OnChange: func(v float64) { value.Set(int(v)) },
+			Max: int(most.Get()), Readonly: readonly.Get(), Disabled: disabled.Get,
+			Style: core.Style{Gap: 2, Disabled: &core.Style{Opacity: core.Alpha(0.4)}},
+			Star: func(_ int, fill func() float64) core.Node {
+				return core.Text{Content: "★", Style: core.Style{FontSize: 18}, StyleFunc: func() core.Style {
+					if fill() > 0 {
+						return core.Style{Color: colors.Text()}
+					}
+					return core.Style{Color: colors.Line()}
+				}}
+			}}
+	}}
+}
+
 func baseSliderForm(cx *core.Scope, start, end, step *core.Signal[float64], ranged, disabled *core.Signal[bool], axis *core.Signal[base.Axis], inverted *core.Signal[bool]) Form {
 	tr := locales.For(cx)
 	colors := ui.ColorsOf(cx)
@@ -236,17 +254,23 @@ func baseSliderForm(cx *core.Scope, start, end, step *core.Signal[float64], rang
 				rail = core.Style{Width: core.Pt(4), Margin: core.Edges{Left: 8}}
 			}
 			rail.CornerRadius = 2
-			return base.Slider{Label: tr.LibVolume(), StartLabel: tr.LibMinimum(), Step: step.Get, Disabled: disabled.Get, Axis: axis.Get(), Inverted: inverted.Get(),
+			return base.Slider{Label: tr.LibVolume(), Thumbs: []base.SliderThumb{{LabelFunc: func() string {
+				// A range's start; a lone thumb takes the slider's label.
+				if ranged.Get() {
+					return tr.LibMinimum()
+				}
+				return ""
+			}}}, Step: step.Get, Disabled: disabled.Get, Axis: axis.Get(), Inverted: inverted.Get(),
 				Value: func() base.SliderValue {
 					if ranged.Get() {
-						return base.RangeValue(start.Get(), end.Get())
+						return base.SliderValue{start.Get(), end.Get()}
 					}
-					return base.SingleValue(start.Get())
+					return base.SliderValue{start.Get()}
 				},
 				OnChange: func(v base.SliderValue) {
-					start.Set(v.Start)
-					if v.Range {
-						end.Set(v.End)
+					start.Set(v[0])
+					if len(v) > 1 {
+						end.Set(v[1])
 					}
 				},
 				Style:          box.Merge(style).Merge(core.Style{Disabled: &core.Style{Opacity: core.Alpha(0.4)}}),

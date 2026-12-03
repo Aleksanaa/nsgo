@@ -92,8 +92,8 @@ func ratingCard(cx *core.Scope) core.Node {
 	value := core.NewSignal(cx, 3)
 	most := core.NewSignal(cx, 5.0)
 	readonly, disabled := core.NewSignal(cx, false), core.NewSignal(cx, false)
-	return Playground{Title: "Rating", UIOnly: true, Stage: func() core.Node {
+	return Playground{Title: "Rating", Base: baseRatingForm(cx, value, most, readonly, disabled), Stage: func() core.Node {
 		return ui.Rating{Label: tr.KitRating(), Value: value.Get, Max: int(most.Get()), Readonly: readonly.Get(), Disabled: disabled.Get,
 			OnChange: value.Set}
-	}, Knobs: []core.Node{numberKnob("Max", most, 3, 10, 1), boolKnob("Readonly", readonly), boolKnob("Disabled", disabled)}}
+	}, BaseKnobs: []core.Node{numberKnob("Max", most, 3, 10, 1), boolKnob("Readonly", readonly), boolKnob("Disabled", disabled)}}
 }

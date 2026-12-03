@@ -25,7 +25,7 @@ var hooked = []core.Node{
 	Combobox{Items: func() []SelectItem { return nil }}, Command{Items: func() []CommandItem { return nil }}, ContextMenu{}, DatePicker{}, EmojiPicker{}, HoverCard{}, Link{}, List{},
 	Menu{}, MenuItem{}, MenuSeparator{}, NumberInput{}, OtpInput{}, Pagination{Page: func() int { return 1 }, TotalPages: func() int { return 3 }}, Popover{}, Progress{},
 	AvatarFallback{}, PaginationControl{Page: 2}, ProgressTrack{}, ProgressIndicator{}, ScrollbarThumb{}, ResizablePanel{}, ResizableHandle{},
-	Radio{}, RadioGroup{}, ResizablePanelGroup{}, ResizeHandle{}, Scrollbar{}, Select{Items: func() []SelectItem { return nil }}, Slider{}, Submenu{}, Switch{},
+	Radio{}, RadioGroup{}, Rating{}, ResizablePanelGroup{}, ResizeHandle{}, Scrollbar{}, Select{Items: func() []SelectItem { return nil }}, Slider{}, Submenu{}, Switch{},
 	Table{}, TableHeader{}, TableBody{}, TableFooter{}, TableRow{}, TableHead{}, TableCell{}, TableCaption{},
 	Tab{}, Tabs{}, TimeField{}, Toggle{}, ToggleGroup{}, Toolbar{}, ToolbarGroup{}, ToolbarSeparator{}, Tooltip{}, Tree{Items: func() []TreeItem { return nil }},
 }
@@ -136,7 +136,7 @@ func TestComponentsTakeHooks(t *testing.T) {
 	}
 	// Those whose root is a keyboard stop heard their focus, key and blur.
 	for _, name := range []string{"AccordionTrigger", "Button", "CalendarCell", "CalendarControl", "Carousel", "Checkbox", "CollapsibleTrigger", "DatePicker", "Link", "Menu", "MenuItem",
-		"PaginationControl", "Popover", "Radio", "Select", "Submenu", "Switch", "Tab", "Toggle", "Tree"} {
+		"PaginationControl", "Popover", "Radio", "Rating", "Select", "Submenu", "Switch", "Tab", "Toggle", "Tree"} {
 		if !stops[name] {
 			t.Errorf("%s's root took no focus", name)
 		}

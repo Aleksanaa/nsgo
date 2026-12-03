@@ -74,7 +74,7 @@ base.Checkbox{
 }
 ```
 
-指示器通过 `PartStates` 从框取得状态，所以 `checked:` class 可以给它设置样式，而它不会成为第二个停靠点。
+指示器通过 `PartStates` 从框取得状态，所以 `checked:` class 可以给它设置样式，而它不会成为第二个停靠点。和 `Checkbox`、`Switch`、`Slider` 的每个部件一样，它接受 ref（`IndicatorRef`）和 `base.Hooks`（`IndicatorHooks`），组件库可以给它加上自己的 class 和状态；`NoIndicator` 省略它，由你在子元素里自己绘制。
 
 需要修饰键时，设置 `OnChangeEvent func(checked bool, press core.PressEvent)`。它替代 `OnChange`，值仍由应用保存；列表可以用 `press.Modifiers.Shift` 选择范围。桌面和 Web 的空格/回车激活保留修饰键，应用快捷键会先处理按键；在 Windows 上，Alt 加空格或回车交给窗口菜单。在 TSX 中，`onChangeEvent` 接收 `{ checked, press }`。
 
@@ -93,17 +93,17 @@ base.Switch{
 }
 ```
 
-轨道和滑块有各自的 `StyleFunc`，它们的状态样式跟随 `Checked`。
+轨道和滑块有各自的 `StyleFunc`，它们的状态样式跟随 `Checked`；`TrackRef`、`TrackHooks`、`ThumbRef` 和 `ThumbHooks` 作用于它们的视图，`NoTrack` 或 `NoThumb` 省略其中一个。`OnChangeEvent` 和 `Checkbox` 的一样，在值之外报告这次按压。
 
 ## Slider
 
-`base.Slider` 接受 `base.SliderValue`：`base.SingleValue(v)` 或 `base.RangeValue(low, high)`。轨道、指示器、范围和旋钮分别设置样式。
+`base.Slider` 接受 `base.SliderValue`：按顺序排列的值，每个值一个旋钮，可以是一个、表示范围的两个，或更多。轨道、指示器、范围和旋钮分别设置样式。
 
 ```go
 level := core.NewSignal(cx, 3.0)
 base.Slider{
-	Value:      func() base.SliderValue { return base.SingleValue(level.Get()) },
-	OnChange:   func(v base.SliderValue) { level.Set(v.End) },
+	Value:      func() base.SliderValue { return base.SliderValue{level.Get()} },
+	OnChange:   func(v base.SliderValue) { level.Set(v[0]) },
 	Min:        func() float64 { return 0 },
 	Max:        func() float64 { return 10 },
 	Step:       func() float64 { return 1 },
@@ -114,7 +114,27 @@ base.Slider{
 }
 ```
 
-`Min`、`Max` 和 `Step` 是响应式的 getter：改变它们的信号会更新已挂载的滑块及其无障碍范围，拖动中也一样。`Axis` 让它垂直，`Inverted` 把最小值放到另一端，`base.Progress` 的这两个字段也一样；`Marks` 在指示器上放置你自己的刻度，`OnChangeEnd` 在拖动停止时报告一次值。
+`Min`、`Max` 和 `Step` 是响应式的 getter：改变它们的信号会更新已挂载的滑块及其无障碍范围，拖动中也一样。`Axis` 让它垂直，`Inverted` 把最小值放到另一端，`base.Progress` 的这两个字段也一样；`Marks` 在指示器上放置你自己的刻度，`OnChangeEnd` 在拖动停止时报告一次值。受控滑块在拖动中也跟随 `Value`，应用拦下或改写的值会立即显示。
+
+`Thumbs` 给每个旋钮设置 `Ref`、`Hooks`、`Label` 和 `TestID`；没有标签的旋钮使用滑块的。`MinStepsBetweenThumbs` 让旋钮之间至少隔这么多步，`LargeStep` 是 Page Up、Page Down 和 Shift 加方向键移动的距离，未设置时为范围的十分之一。`TrackRef`、`IndicatorRef` 和 `RangeRef` 接受部件的 ref，旁边有对应的 `…Hooks`；`NoTrack` 或 `NoRange` 省略部件，没有轨道时由指示器接收按压。
+
+## Rating
+
+`base.Rating` 是没有外观的星级评分：你在 `Star` 里按每颗星的填充比例（0 到 1）绘制它，比例跟随分数或指针预览的分数。
+
+```go
+base.Rating{
+	Value:    score.Get,
+	OnChange: score.Set,
+	Half:     true,
+	Label:    "评分",
+	Star: func(i int, fill func() float64) core.Node {
+		return core.Icon{SVGFunc: func() *core.SVG { return starOf(fill()) }}
+	},
+}
+```
+
+按一颗星给出它的分数，设置 `Half` 时按到哪一半给出半星；再按当前分数会清除它，除非设置了 `NoClear`。它是一个可调节的 Tab 停靠点，响应方向键、Home 和 End，用 `ValueText` 朗读，默认是“3.5 星（满分 5 星）”；`Readonly` 的评分是以这段文字命名的图片。每颗星的视图在全满时是 `checked:`，部分填充时是 `indeterminate:`，指针预览时带 `data-preview:`。
 
 ## Select
 

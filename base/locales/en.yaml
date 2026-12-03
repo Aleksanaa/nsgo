@@ -181,3 +181,9 @@ emojiCategorySymbols:
 emojiCategoryFlags:
   message: "Flags"
   description: The section and category label for flags emoji.
+ratingValue:
+  message: "{value} of {max} stars"
+  description: What screen readers say of a rating's score, such as "3.5 of 5 stars".
+  placeholders:
+    value: { type: String }
+    max: { type: int }

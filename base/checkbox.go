@@ -5,7 +5,9 @@ import "github.com/nsgo-dev/nsgo/core"
 // Checkbox is checked, unchecked or indeterminate: an option, an item of a
 // selection, a "select all". Its parts are the indicator, the box holding
 // the app's Indicator mark, then its children, the label assistive
-// technology reads.
+// technology reads. The indicator takes IndicatorRef and IndicatorHooks,
+// and NoIndicator leaves it out with its mark, for an app that draws its
+// own among the children.
 type Checkbox struct {
 	Hooks
 	// Ref and LabelledBy are the control view's, as a core.View's.
@@ -33,6 +35,9 @@ type Checkbox struct {
 	IndicatorClass     string
 	IndicatorStyle     core.Style
 	IndicatorStyleFunc func() core.Style
+	IndicatorRef       *core.Ref
+	IndicatorHooks     Hooks
+	NoIndicator        bool
 	// Indicator is the mark inside the indicator, which the app shows by
 	// the value it owns.
 	Indicator core.Node
@@ -76,6 +81,6 @@ func (c Checkbox) Render(*core.Scope) core.Node {
 				c.OnChange(next)
 			}
 		},
-		Children: append([]core.Node{core.View{Class: c.IndicatorClass, Style: c.IndicatorStyle, StyleFunc: c.IndicatorStyleFunc,
-			PartStates: shows, Children: mark}}, c.Children...)})
+		Children: append(optionalPart(c.NoIndicator, c.IndicatorHooks, c.IndicatorRef, core.View{Class: c.IndicatorClass, Style: c.IndicatorStyle, StyleFunc: c.IndicatorStyleFunc,
+			PartStates: shows, Children: mark}), c.Children...)})
 }
