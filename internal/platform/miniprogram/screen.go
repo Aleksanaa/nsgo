@@ -2,6 +2,7 @@ package miniprogram
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -213,8 +214,7 @@ func (p *screenPainter) shadows(st *driver.ViewStyle, w, h float64, radii driver
 	}
 	c := p.ctx
 	const far = 1 << 14
-	for i := len(list) - 1; i >= 0; i-- {
-		s := list[i]
+	for _, s := range slices.Backward(list) {
 		if s.Inset != inset || s.Color&0xff == 0 {
 			continue
 		}
