@@ -39,6 +39,8 @@ type Composer struct {
 	OnDropFiles func(uris []string)
 	// OnPaste hears what the user pastes, images and files included.
 	OnPaste func(core.PasteEvent)
+	// PasteBehavior is the editor's, as core.Input's: core.PasteReport keeps pasted text out of the draft, for OnPaste to handle, such as by attaching a large paste as a file.
+	PasteBehavior core.PasteBehavior
 	// AutoFocus focuses the editor as the composer mounts, as core.Input's.
 	AutoFocus bool
 	// SendDisabled holds Send while attachments are prepared, and
@@ -91,6 +93,7 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 	editor := base.Input{Value: draft, OnChange: m.OnDraftChange, Multiline: true, SubmitBehavior: submit, Label: m.Label, Placeholder: m.Placeholder, PlaceholderFunc: m.PlaceholderFunc, TestID: "composer", Suggest: suggest, AutoFocus: m.AutoFocus,
 		OnSubmit:            func(string) { send() },
 		OnPaste:             m.OnPaste,
+		PasteBehavior:       m.PasteBehavior,
 		OnFocus:             func() { focused.Set(true) },
 		OnBlur:              func() { focused.Set(false) },
 		OnContentSizeChange: func(s core.Size) { height.Set(min(10*chatEditorLine, max(chatEditorLine, s.Height))) },

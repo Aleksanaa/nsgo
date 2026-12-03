@@ -320,6 +320,32 @@ func TestComposerAutoFocus(t *testing.T) {
 	}
 }
 
+// TestComposerPasteBehavior inserts a paste into the draft by default and, with PasteReport, only reports it to OnPaste.
+func TestComposerPasteBehavior(t *testing.T) {
+	for _, tc := range []struct {
+		behavior core.PasteBehavior
+		want     string
+	}{{core.PasteInsert, "hello log"}, {core.PasteReport, "hello "}} {
+		var draft *core.Signal[string]
+		var pasted []string
+		app := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+			draft = core.NewSignal(cx, "hello ")
+			return Composer{Draft: draft.Get, OnDraftChange: draft.Set, Label: "Message", SendLabel: "Send", StopLabel: "Stop", PasteBehavior: tc.behavior,
+				OnPaste: func(p core.PasteEvent) { pasted = append(pasted, p.Text) }}
+		})
+		app.Paste("id:composer", core.PasteEvent{Text: "log"})
+		if len(pasted) != 1 || pasted[0] != "log" {
+			t.Errorf("PasteBehavior %v: OnPaste heard %q, want [log]", tc.behavior, pasted)
+		}
+		if got := draft.GetUntracked(); got != tc.want {
+			t.Errorf("PasteBehavior %v: draft %q, want %q", tc.behavior, got, tc.want)
+		}
+		if got := app.Find("id:composer").Text; got != tc.want {
+			t.Errorf("PasteBehavior %v: editor shows %q, want %q", tc.behavior, got, tc.want)
+		}
+	}
+}
+
 // suggestStage is a composer whose Suggest offers the files a query starts, README.md and release.md unless given others, and whose OnSend clears the draft, beside another field.
 type suggestStage struct {
 	draft                     *core.Signal[string]
