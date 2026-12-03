@@ -158,13 +158,17 @@ function loader(name) {
 }
 
 /** Instantiates the module at path, in the code package, with the first
- * of loaders, the names of global objects, that takes it. */
+ * of loaders, the names of global objects, that takes it. When none does,
+ * it rejects with the first loader's error, the platform's own (Douyin's
+ * TTWebAssembly), not the standard WebAssembly's refusal of a path. */
 function instantiate(loaders, path, imports) {
   const found = loaders.map(loader).filter((l) => l && typeof l.instantiate === 'function')
   let i = 0
+  let first = null
   const next = (error) => {
+    if (error !== undefined && first === null) first = error
     if (i >= found.length) {
-      return Promise.reject(error || new Error('nsgo: this mini program loads no WebAssembly (' + loaders.join(', ') + ')'))
+      return Promise.reject(first || new Error('nsgo: this mini program loads no WebAssembly (' + loaders.join(', ') + ')'))
     }
     return Promise.resolve()
       .then(() => found[i++].instantiate(path, imports))

@@ -230,3 +230,15 @@ JSON.stringify(minigame.declaredSubpackages(api)) + ' ' + JSON.stringify(minigam
 		t.Fatalf("subpackages = %s, want %s", got, want)
 	}
 }
+
+// TestMiniGameInstantiateKeepsThePlatformsError checks that a module no loader takes is reported with the platform loader's error, not the standard WebAssembly's refusal of a path that comes after it.
+func TestMiniGameInstantiateKeepsThePlatformsError(t *testing.T) {
+	vm := runRandomModule(t)
+	loadMiniGameRuntime(t, vm)
+	runJS(t, vm, `var rt = require('./runtime.js')
+var TTWebAssembly = { instantiate() { return Promise.reject(new Error('tt: no such subpackage')) } }
+var WebAssembly = { instantiate() { return Promise.reject(new TypeError('WebAssembly.instantiate(): Argument 0 must be a buffer source')) } }
+var why = null
+rt.instantiate(['TTWebAssembly', 'WebAssembly'], 'nsgo-app/app.wasm.br', {}).then(null, function (e) { why = e })`)
+	runJS(t, vm, `check(why && why.message === 'tt: no such subpackage', 'rejected with ' + why)`)
+}
