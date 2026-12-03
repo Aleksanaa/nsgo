@@ -271,6 +271,7 @@ nsgo/base.Combobox
 nsgo/base.Command
 nsgo/base.ContextMenu
 nsgo/base.DataTable
+nsgo/base.DateField
 nsgo/base.DatePicker
 nsgo/base.Diagram
 nsgo/base.Dialog

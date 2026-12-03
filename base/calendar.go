@@ -392,6 +392,9 @@ type Calendar struct {
 	OnChange func(value DateValue)
 	// OnValueChange hears each change with its reason, Multiple's too.
 	OnValueChange func(change CalendarChange)
+	// OnRangeStart hears a range's first pick, which the value takes only
+	// with its end.
+	OnRangeStart func(start time.Time)
 	// Parts leaves the header and the months out: the app places parts
 	// among Children.
 	Parts    bool
@@ -414,6 +417,25 @@ var calendarKey = core.NewKey[*calendarCtl]("base.calendar", nil)
 
 // Render implements core.Node.
 func (c Calendar) Render(cx *core.Scope) core.Node {
+	// In a DatePicker's content, it picks the picker's value.
+	if p := datePickerKey.Use(cx); p != nil && c.Value == nil && !c.Multiple {
+		onSheet, own, start := onSheetKey.Use(cx), c.OnChange, c.OnRangeStart
+		c.Range, c.Value = p.d.Range, p.date.Get
+		c.OnChange = func(v DateValue) {
+			p.picked(v, onSheet)
+			if own != nil {
+				own(v)
+			}
+		}
+		c.OnRangeStart = func(t time.Time) {
+			if p.d.OnRangeStart != nil {
+				p.d.OnRangeStart(t)
+			}
+			if start != nil {
+				start(t)
+			}
+		}
+	}
 	own := core.NewSignal(cx, c.DefaultValue.shaped(c.Range))
 	ownDates := core.NewSignalFunc(cx, sortedDays(c.DefaultDates), sameDays)
 	value := func() DateValue {
@@ -429,7 +451,7 @@ func (c Calendar) Render(cx *core.Scope) core.Node {
 		return ownDates.Get()
 	}, sameDays)
 	g := newCalendarGrid(cx, c.CalendarConfig, value, calendarOptions{multiple: c.Multiple, dates: dates.Get, deselectable: c.Deselectable,
-		readOnly: c.ReadOnly, month: c.Month, defaultMonth: c.DefaultMonth, onMonth: c.OnMonthChange})
+		readOnly: c.ReadOnly, month: c.Month, defaultMonth: c.DefaultMonth, onMonth: c.OnMonthChange, onRangeStart: c.OnRangeStart})
 	changed := func(ch CalendarChange) {
 		switch {
 		case c.Multiple:

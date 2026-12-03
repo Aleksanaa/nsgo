@@ -187,3 +187,30 @@ ratingValue:
   placeholders:
     value: { type: String }
     max: { type: int }
+segmentYear:
+  message: "Year"
+  description: What screen readers say of a date field's year.
+segmentMonth:
+  message: "Month"
+  description: What screen readers say of a date field's month.
+segmentDay:
+  message: "Day"
+  description: What screen readers say of a date field's day.
+segmentHour:
+  message: "Hour"
+  description: What screen readers say of a time field's hour.
+segmentMinute:
+  message: "Minute"
+  description: What screen readers say of a time field's minute.
+segmentSecond:
+  message: "Second"
+  description: What screen readers say of a time field's second.
+segmentPeriod:
+  message: "AM/PM"
+  description: What screen readers say of a time field's AM or PM.
+segmentEmpty:
+  message: "Empty"
+  description: What screen readers say of a date or time field's segment nothing is typed in.
+datePickerShow:
+  message: "Show calendar"
+  description: What screen readers say of the button that opens a date picker's calendar.

@@ -27,7 +27,8 @@ var hooked = []core.Node{
 	AvatarFallback{}, PaginationControl{Page: 2}, ProgressTrack{}, ProgressIndicator{}, ScrollbarThumb{}, ResizablePanel{}, ResizableHandle{},
 	Radio{}, RadioGroup{}, Rating{}, ResizablePanelGroup{}, ResizeHandle{}, Scrollbar{}, Select{Items: func() []SelectItem { return nil }}, Slider{}, Submenu{}, Switch{},
 	Table{}, TableHeader{}, TableBody{}, TableFooter{}, TableRow{}, TableHead{}, TableCell{}, TableCaption{},
-	Tab{}, Tabs{}, TimeField{}, Toggle{}, ToggleGroup{}, Toolbar{}, ToolbarGroup{}, ToolbarSeparator{}, Tooltip{}, Tree{Items: func() []TreeItem { return nil }},
+	Tab{}, Tabs{}, TimeField{}, TimeFieldSegments{}, TimeFieldSegment{}, DateField{},
+	DatePickerInput{}, DatePickerTrigger{}, DatePickerClear{}, DatePickerPreset{}, Toggle{}, ToggleGroup{}, Toolbar{}, ToolbarGroup{}, ToolbarSeparator{}, Tooltip{}, Tree{Items: func() []TreeItem { return nil }},
 }
 
 // partOf puts each part checked in hooked inside the component it is a
@@ -57,6 +58,25 @@ var partOf = map[string]func(core.Node) core.Node{
 	},
 	"PaginationControl": func(n core.Node) core.Node {
 		return Pagination{Parts: true, Page: func() int { return 1 }, TotalPages: func() int { return 3 }, Children: []core.Node{n}}
+	},
+	"TimeFieldSegments": func(n core.Node) core.Node { return TimeField{Parts: true, Children: []core.Node{n}} },
+	"TimeFieldSegment": func(n core.Node) core.Node {
+		first := true
+		return TimeField{Parts: true, Children: []core.Node{TimeFieldSegments{Segment: func(func() TimeFieldSegmentEntry) core.Node {
+			if first {
+				first = false
+				return n
+			}
+			return TimeFieldSegment{}
+		}}}}
+	},
+	"DatePickerInput":   func(n core.Node) core.Node { return DatePicker{Parts: true, Children: []core.Node{n}} },
+	"DatePickerTrigger": func(n core.Node) core.Node { return DatePicker{Parts: true, Children: []core.Node{n}} },
+	"DatePickerClear": func(n core.Node) core.Node {
+		return DatePicker{Parts: true, DefaultValue: DateValue{Start: time.Date(2026, 3, 10, 0, 0, 0, 0, time.UTC)}, Children: []core.Node{n}}
+	},
+	"DatePickerPreset": func(n core.Node) core.Node {
+		return DatePicker{Parts: true, DefaultOpen: true, Children: []core.Node{DatePickerContent{Children: []core.Node{n}}}}
 	},
 	"ProgressTrack":     func(n core.Node) core.Node { return Progress{Parts: true, Children: []core.Node{n}} },
 	"ProgressIndicator": func(n core.Node) core.Node { return Progress{Parts: true, Children: []core.Node{n}} },
@@ -135,7 +155,7 @@ func TestComponentsTakeHooks(t *testing.T) {
 		})
 	}
 	// Those whose root is a keyboard stop heard their focus, key and blur.
-	for _, name := range []string{"AccordionTrigger", "Button", "CalendarCell", "CalendarControl", "Carousel", "Checkbox", "CollapsibleTrigger", "DatePicker", "Link", "Menu", "MenuItem",
+	for _, name := range []string{"AccordionTrigger", "Button", "CalendarCell", "CalendarControl", "Carousel", "Checkbox", "CollapsibleTrigger", "DatePicker", "DatePickerInput", "DatePickerTrigger", "Link", "Menu", "MenuItem",
 		"PaginationControl", "Popover", "Radio", "Rating", "Select", "Submenu", "Switch", "Tab", "Toggle", "Tree"} {
 		if !stops[name] {
 			t.Errorf("%s's root took no focus", name)
@@ -158,7 +178,7 @@ func TestComponentsEmbedHooks(t *testing.T) {
 	}
 	// Components without a root view of their own: popups, which put
 	// their parts in layers, and fields and menus the app draws.
-	rootless := map[string]bool{"Dialog": true, "Sheet": true, "SuggestList": true, "ColorField": true,
+	rootless := map[string]bool{"DatePickerContent": true, "Dialog": true, "Sheet": true, "SuggestList": true, "ColorField": true,
 		"ColorNotationMenu": true, "ColorCopyMenu": true, "CarouselContent": true, "AvatarImage": true}
 	for _, f := range pkgs["base"].Files {
 		for _, d := range f.Decls {

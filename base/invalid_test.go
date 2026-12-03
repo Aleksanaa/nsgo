@@ -120,7 +120,8 @@ func TestInvalidPartsStyleWithoutReportingValidation(t *testing.T) {
 					if v.Style.Background != partColor {
 						t.Errorf("%s part background=%x, want %x", id, v.Style.Background, partColor)
 					}
-					if id != "number" && v.Props.Invalid {
+					// A time's segments are spin buttons, which say they are invalid.
+					if id != "number" && v.Props.Invalid && v.Props.Role != core.RoleSpinButton {
 						t.Errorf("%s decorative part reports invalid", id)
 					}
 				}

@@ -125,6 +125,15 @@ const (
 	textEmojiCategoryObjects
 	textEmojiCategorySymbols
 	textEmojiCategoryFlags
+	textSegmentYear
+	textSegmentMonth
+	textSegmentDay
+	textSegmentHour
+	textSegmentMinute
+	textSegmentSecond
+	textSegmentPeriod
+	textSegmentEmpty
+	textDatePickerShow
 	numTexts
 )
 
@@ -184,6 +193,15 @@ var keyOfText = [numTexts]string{
 	"emojiCategoryObjects",
 	"emojiCategorySymbols",
 	"emojiCategoryFlags",
+	"segmentYear",
+	"segmentMonth",
+	"segmentDay",
+	"segmentHour",
+	"segmentMinute",
+	"segmentSecond",
+	"segmentPeriod",
+	"segmentEmpty",
+	"datePickerShow",
 }
 
 // textsEn are the messages without arguments in en.
@@ -240,7 +258,16 @@ var textsEn = i18n.NewTexts(""+
 	"Activities"+
 	"Objects"+
 	"Symbols"+
-	"Flags",
+	"Flags"+
+	"Year"+
+	"Month"+
+	"Day"+
+	"Hour"+
+	"Minute"+
+	"Second"+
+	"AM/PM"+
+	"Empty"+
+	"Show calendar",
 	[]uint16{
 		10,
 		5,
@@ -295,6 +322,15 @@ var textsEn = i18n.NewTexts(""+
 		7,
 		7,
 		5,
+		4,
+		5,
+		3,
+		4,
+		6,
+		6,
+		5,
+		5,
+		13,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -351,7 +387,16 @@ var textsZhHans = i18n.NewTexts(""+
 	"活动"+
 	"物品"+
 	"符号"+
-	"旗帜",
+	"旗帜"+
+	"年"+
+	"月"+
+	"日"+
+	"时"+
+	"分"+
+	"秒"+
+	"上午/下午"+
+	"空"+
+	"显示日历",
 	[]uint16{
 		12,
 		6,
@@ -406,6 +451,15 @@ var textsZhHans = i18n.NewTexts(""+
 		6,
 		6,
 		6,
+		3,
+		3,
+		3,
+		3,
+		3,
+		3,
+		13,
+		3,
+		12,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -1229,6 +1283,87 @@ func (msgs Messages) RatingValue(value string, max_ int) string {
 		}
 	}
 }
+
+// SegmentYear says "Year"
+// in the language the app shows under cx.
+//
+// What screen readers say of a date field's year.
+func SegmentYear(cx *core.Scope) string { return For(cx).SegmentYear() }
+
+// SegmentYear is the package's SegmentYear in the language of msgs.
+func (msgs Messages) SegmentYear() string { return msgs.text(textSegmentYear) }
+
+// SegmentMonth says "Month"
+// in the language the app shows under cx.
+//
+// What screen readers say of a date field's month.
+func SegmentMonth(cx *core.Scope) string { return For(cx).SegmentMonth() }
+
+// SegmentMonth is the package's SegmentMonth in the language of msgs.
+func (msgs Messages) SegmentMonth() string { return msgs.text(textSegmentMonth) }
+
+// SegmentDay says "Day"
+// in the language the app shows under cx.
+//
+// What screen readers say of a date field's day.
+func SegmentDay(cx *core.Scope) string { return For(cx).SegmentDay() }
+
+// SegmentDay is the package's SegmentDay in the language of msgs.
+func (msgs Messages) SegmentDay() string { return msgs.text(textSegmentDay) }
+
+// SegmentHour says "Hour"
+// in the language the app shows under cx.
+//
+// What screen readers say of a time field's hour.
+func SegmentHour(cx *core.Scope) string { return For(cx).SegmentHour() }
+
+// SegmentHour is the package's SegmentHour in the language of msgs.
+func (msgs Messages) SegmentHour() string { return msgs.text(textSegmentHour) }
+
+// SegmentMinute says "Minute"
+// in the language the app shows under cx.
+//
+// What screen readers say of a time field's minute.
+func SegmentMinute(cx *core.Scope) string { return For(cx).SegmentMinute() }
+
+// SegmentMinute is the package's SegmentMinute in the language of msgs.
+func (msgs Messages) SegmentMinute() string { return msgs.text(textSegmentMinute) }
+
+// SegmentSecond says "Second"
+// in the language the app shows under cx.
+//
+// What screen readers say of a time field's second.
+func SegmentSecond(cx *core.Scope) string { return For(cx).SegmentSecond() }
+
+// SegmentSecond is the package's SegmentSecond in the language of msgs.
+func (msgs Messages) SegmentSecond() string { return msgs.text(textSegmentSecond) }
+
+// SegmentPeriod says "AM/PM"
+// in the language the app shows under cx.
+//
+// What screen readers say of a time field's AM or PM.
+func SegmentPeriod(cx *core.Scope) string { return For(cx).SegmentPeriod() }
+
+// SegmentPeriod is the package's SegmentPeriod in the language of msgs.
+func (msgs Messages) SegmentPeriod() string { return msgs.text(textSegmentPeriod) }
+
+// SegmentEmpty says "Empty"
+// in the language the app shows under cx.
+//
+// What screen readers say of a date or time field's segment nothing is typed in.
+func SegmentEmpty(cx *core.Scope) string { return For(cx).SegmentEmpty() }
+
+// SegmentEmpty is the package's SegmentEmpty in the language of msgs.
+func (msgs Messages) SegmentEmpty() string { return msgs.text(textSegmentEmpty) }
+
+// DatePickerShow says "Show calendar"
+// in the language the app shows under cx.
+//
+// What screen readers say of the button that opens a date picker's calendar.
+func DatePickerShow(cx *core.Scope) string { return For(cx).DatePickerShow() }
+
+// DatePickerShow is the package's DatePickerShow in the language of msgs.
+func (msgs Messages) DatePickerShow() string { return msgs.text(textDatePickerShow) }
 
 // dated is lang with the hour cycle the user set, which times take.
 func (msgs Messages) dated(lang string) string {

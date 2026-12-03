@@ -380,12 +380,23 @@ type dropdown struct {
 	shown   func(bool)
 	// content makes what it holds, for a sheet when true.
 	content func(sheet bool) []core.Node
+	// ref is the popup's view's, and keepMounted keeps the content, with
+	// its state, from its first opening on.
+	ref         *core.Ref
+	keepMounted bool
 }
 
 // node is the dropdown.
 func (d dropdown) node(cx *core.Scope) core.Node {
 	onSheet := d.frame.presentation == PresentSheet
 	leaveBar(cx)
+	if d.keepMounted {
+		held := core.NewHolder(cx, func(cx *core.Scope) core.Node {
+			onSheetKey.Provide(cx, onSheet)
+			return core.Group(d.content(onSheet))
+		})
+		d.content = func(bool) []core.Node { return []core.Node{held.Place()} }
+	}
 	report := func(there func() bool) {
 		var was bool
 		cx.Effect(func() {
@@ -445,7 +456,7 @@ func (d dropdown) node(cx *core.Scope) core.Node {
 			return s
 		}
 		popup := d.frame.popup
-		o := core.Overlay{Anchor: d.anchor, AnchorContent: d.onContent, Placement: d.frame.placement, Align: d.frame.align, Offset: d.frame.offset, Margin: d.frame.margin,
+		o := core.Overlay{Ref: d.ref, Anchor: d.anchor, AnchorContent: d.onContent, Placement: d.frame.placement, Align: d.frame.align, Offset: d.frame.offset, Margin: d.frame.margin,
 			Class: popup.Class, Children: d.lazyContent(false),
 			StyleFunc: func() core.Style {
 				s := size().Merge(popup.Style)
@@ -475,8 +486,11 @@ func (d dropdown) measure() {
 }
 
 // lazyContent makes the content as the popup or the sheet shows it, each
-// opening anew.
+// opening anew unless it is kept mounted.
 func (d dropdown) lazyContent(onSheet bool) []core.Node {
+	if d.keepMounted {
+		return d.content(onSheet)
+	}
 	return []core.Node{core.Func(func(cx *core.Scope) core.Node {
 		onSheetKey.Provide(cx, onSheet)
 		return core.Group(d.content(onSheet))

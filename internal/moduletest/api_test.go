@@ -245,7 +245,8 @@ base.CarouselPaginationItem.Label base.CarouselPrevious.Label base.ColorArea.Lab
 base.ColorEyeDropper.Label base.ColorField.Label base.ColorField.Placeholder base.ColorMenuParts.Label
 base.ColorSlider.Label base.ColorSwatch.Label base.Combobox.Label base.Combobox.Placeholder
 base.Command.Label base.Command.Placeholder base.CommandEntry.Label base.CommandEntry.Description
-base.CommandItem.Label base.CommandItem.Description base.DatePicker.Label base.DatePreset.Label
+base.CommandItem.Label base.CommandItem.Description base.DateField.Label base.DatePicker.Label base.DatePickerClear.Label
+base.DatePickerInput.Label base.DatePickerInput.Placeholder base.DatePickerPreset.Label base.DatePickerTrigger.Label base.DatePreset.Label
 base.Link.Label base.Link.Hint base.List.Label
 base.Pagination.Label base.PaginationControl.Label base.CalendarControl.Label base.ResizableHandle.Label base.RadioGroup.Label base.ResizeHandle.Label
 base.Scrollbar.Label base.ScrollbarLook.Label base.SelectEntry.Title base.SelectGroup.Title

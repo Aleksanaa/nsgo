@@ -43,7 +43,7 @@ func TestCalendarsAndTimesFollowTheUser(t *testing.T) {
 			base.Calendar{TestID: "user", DefaultValue: base.DateValue{Start: base.NewDate(2026, 11, 12, base.TimeOfDay{})}},
 			base.Calendar{TestID: "sunday", CalendarConfig: base.CalendarConfig{FirstDayOfWeek: 7},
 				DefaultValue: base.DateValue{Start: base.NewDate(2026, 11, 12, base.TimeOfDay{})}},
-			base.TimeField{Label: "Time", DefaultValue: base.TimeOfDay{Hour: 13, Minute: 5}},
+			base.TimeField{Label: "Time", DefaultValue: &base.TimeOfDay{Hour: 13, Minute: 5}},
 		}}
 	}, nsgotest.Environment(env))
 	// The first weekday's narrow name.

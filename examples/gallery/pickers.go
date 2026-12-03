@@ -160,7 +160,7 @@ func timeFieldPlayground(cx *core.Scope) core.Node {
 			if twelve.Get() {
 				cycle = base.HourCycle12
 			}
-			return ui.TimeField{HourCycle: cycle, Label: tr.PickerTime(), DefaultValue: base.TimeOfDay{Hour: 9, Minute: 30}}
+			return ui.TimeField{HourCycle: cycle, Label: tr.PickerTime(), DefaultValue: &base.TimeOfDay{Hour: 9, Minute: 30}}
 		})
 	}, BaseKnobs: []core.Node{boolKnob("HourCycle12", twelve)}}
 }
@@ -293,8 +293,8 @@ func baseTimeFieldForm(cx *core.Scope, twelve *core.Signal[bool]) Form {
 			if twelve.Get() {
 				cycle = base.HourCycle12
 			}
-			return base.TimeField{HourCycle: cycle, Label: tr.PickerTime(), DefaultValue: base.TimeOfDay{Hour: 9, Minute: 30},
-				Style: bareBox, StyleFunc: bareField(cx), SegmentClass: "px-1 rounded focus:bg-blue-500 focus:text-white"}
+			return base.TimeField{HourCycle: cycle, Label: tr.PickerTime(), DefaultValue: &base.TimeOfDay{Hour: 9, Minute: 30},
+				Style: bareBox, StyleFunc: bareField(cx), SegmentLook: base.SegmentLook{SegmentClass: "px-1 rounded focus:bg-blue-500 focus:text-white"}}
 		})
 	}}
 }

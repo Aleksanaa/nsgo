@@ -29,6 +29,15 @@ func init() {
 		return append(append(append([]Option{SandboxSafe()}, enumOptions...), dateEnums...), extra...)
 	}
 	openChange := Event("OnOpenChange", "open", "reason")
+	rangeStart := custom("OnRangeStart", func(p *props, v reflect.Value) {
+		if h := p.handler("onRangeStart"); h != nil {
+			v.Set(reflect.ValueOf(func(t time.Time) {
+				e := p.r.vm.NewObject()
+				_ = e.Set("start", writeDate(t))
+				h(e)
+			}))
+		}
+	}, "onRangeStart?: (e: { start: string }) => void")
 	Register("nsgo/base", map[string]core.Node{"MenuItem": base.MenuItem{}}, options(
 		custom("Checked", func(p *props, v reflect.Value) {
 			if p.has("checked") {
@@ -59,30 +68,53 @@ func init() {
 			}
 		}, "onChange?: (e: { value: string | null }) => void"))...)
 	Register("nsgo/base", map[string]core.Node{"Calendar": base.Calendar{}}, options(append(calendarOptions(),
-		Omit("Dates", "DefaultDates", "Month", "DefaultMonth", "OnMonthChange", "OnValueChange", "Parts"),
+		Omit("Dates", "DefaultDates", "Month", "DefaultMonth", "OnMonthChange", "OnValueChange", "Parts"), rangeStart,
 		typed("Value", custom("Value", dateValueProp("value"), "value?: DatePickerValue"), reflect.TypeFor[base.DateValue]()),
 		custom("DefaultValue", defaultDateProp, "defaultValue?: DatePickerValue"),
 		custom("OnChange", dateEvent(func(*props) base.TimePrecision { return base.TimeNone }), "onChange?: (e: { value: DatePickerValue }) => void"))...)...)
-	Register("nsgo/base", map[string]core.Node{"TimeField": base.TimeField{}}, options(
+	Register("nsgo/base", map[string]core.Node{"TimeField": base.TimeField{}}, options(Omit("Parts", "Unavailable"),
 		custom("Value", func(p *props, v reflect.Value) {
 			if p.has("value") {
-				v.Set(reflect.ValueOf(func() base.TimeOfDay { t, _ := base.ParseTimeOfDay(p.str("value")); return t }))
+				v.Set(reflect.ValueOf(func() *base.TimeOfDay { return timeOrNil(p.str("value")) }))
 			}
-		}, "value?: string"),
+		}, "value?: string | null"),
 		custom("DefaultValue", func(p *props, v reflect.Value) {
-			t, _ := base.ParseTimeOfDay(p.str("defaultValue"))
-			v.Set(reflect.ValueOf(t))
-		}, "defaultValue?: string"),
+			v.Set(reflect.ValueOf(timeOrNil(p.str("defaultValue"))))
+		}, "defaultValue?: string | null"),
+		custom("Min", timeProp("min"), "min?: string"), custom("Max", timeProp("max"), "max?: string"),
 		custom("OnChange", func(p *props, v reflect.Value) {
 			if h := p.handler("onChange"); h != nil {
-				v.Set(reflect.ValueOf(func(t base.TimeOfDay) {
+				v.Set(reflect.ValueOf(func(t *base.TimeOfDay) {
 					e := p.r.vm.NewObject()
-					_ = e.Set("value", t.String())
+					if t == nil {
+						_ = e.Set("value", nil)
+					} else {
+						_ = e.Set("value", t.String())
+					}
 					h(e)
 				}))
 			}
-		}, "onChange?: (e: { value: string }) => void"))...)
+		}, "onChange?: (e: { value: string | null }) => void"))...)
+	Register("nsgo/base", map[string]core.Node{"DateField": base.DateField{}}, options(Omit("Parts", "Unavailable"),
+		custom("Value", func(p *props, v reflect.Value) {
+			if p.has("value") {
+				v.Set(reflect.ValueOf(func() time.Time { return dateTime(p.get("value")) }))
+			}
+		}, "value?: string | null"),
+		custom("DefaultValue", func(p *props, v reflect.Value) { v.Set(reflect.ValueOf(dateTime(p.get("defaultValue")))) }, "defaultValue?: string | null"),
+		custom("Min", func(p *props, v reflect.Value) { v.Set(reflect.ValueOf(dateTime(p.get("min")))) }, "min?: string | null"),
+		custom("Max", func(p *props, v reflect.Value) { v.Set(reflect.ValueOf(dateTime(p.get("max")))) }, "max?: string | null"),
+		custom("OnChange", func(p *props, v reflect.Value) {
+			if h := p.handler("onChange"); h != nil {
+				v.Set(reflect.ValueOf(func(t time.Time) {
+					e := p.r.vm.NewObject()
+					_ = e.Set("value", writeDate(t))
+					h(e)
+				}))
+			}
+		}, "onChange?: (e: { value: string | null }) => void"))...)
 	Register("nsgo/base", map[string]core.Node{"DatePicker": base.DatePicker{}}, options(append(calendarOptions(), openChange,
+		Omit("Parts", "PopupRef"), rangeStart,
 		Rename("ClearButtonLabel", "clearButtonAccessibilityLabel"), Rename("TimeFieldLabel", "timeAccessibilityLabel"), Rename("TimeLabel", "timeLabel"),
 		typed("Value", custom("Value", dateValueProp("value"), "value?: DatePickerValue"), reflect.TypeFor[base.DateValue]()),
 		custom("DefaultValue", defaultDateProp, "defaultValue?: DatePickerValue"),
@@ -201,16 +233,32 @@ func delayProp(field, prop string) Option {
 	}, prop+"?: number")
 }
 
-var timePrecisions = map[string]base.TimePrecision{"minute": base.TimeMinute, "second": base.TimeSecond}
+var timePrecisions = map[string]base.TimePrecision{"hour": base.TimeHour, "minute": base.TimeMinute, "second": base.TimeSecond}
 
 var dateEnums = []Option{
-	Enum(map[string]base.TimePrecision{"minute": base.TimeMinute, "second": base.TimeSecond}),
+	Enum(timePrecisions),
 	Enum(map[string]base.HourCycle{"h23": base.HourCycle23, "h12": base.HourCycle12}),
 	Enum(map[string]base.TimeSegment{"hour": base.SegmentHour, "minute": base.SegmentMinute, "second": base.SegmentSecond,
-		"period": base.SegmentPeriod}),
+		"period": base.SegmentPeriod, "year": base.SegmentYear, "month": base.SegmentMonth, "day": base.SegmentDay, "literal": base.SegmentLiteral}),
 	Enum(map[string]base.CalendarItemKind{"day": base.CalendarDay, "previous": base.CalendarPrevious, "monthToggle": base.CalendarMonthToggle,
 		"yearToggle": base.CalendarYearToggle, "next": base.CalendarNext, "weekday": base.CalendarWeekday, "month": base.CalendarMonth,
 		"year": base.CalendarYear}),
+}
+
+// timeOrNil reads "09:30", or nil for anything else.
+func timeOrNil(text string) *base.TimeOfDay {
+	if t, ok := base.ParseTimeOfDay(text); ok {
+		return &t
+	}
+	return nil
+}
+
+// timeProp reads a time of day prop, "09:30".
+func timeProp(name string) func(p *props, v reflect.Value) {
+	return func(p *props, v reflect.Value) {
+		t, _ := base.ParseTimeOfDay(p.str(name))
+		v.Set(reflect.ValueOf(t))
+	}
 }
 
 // calendarOptions are the props a Calendar and a DatePicker share.

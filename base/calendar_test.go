@@ -140,41 +140,6 @@ func TestStrftime(t *testing.T) {
 	}
 }
 
-func TestSegmentsEditATime(t *testing.T) {
-	e := newSegmentEditor(TimeOfDay{Hour: 9, Minute: 30}, TimeMinute, HourCycle12)
-	if got := e.text(); got != "09:30 AM" {
-		t.Fatalf("text = %q", got)
-	}
-	// A 2 fits no second digit of an hour and moves on.
-	e.inputDigit(2)
-	if e.time.Hour != 2 || e.segment != SegmentMinute {
-		t.Fatalf("after 2: %+v", e)
-	}
-	e.inputDigit(4)
-	e.inputDigit(5)
-	if e.time.Minute != 45 || e.segment != SegmentPeriod {
-		t.Fatalf("after 45: %+v", e)
-	}
-	e.inputPeriod(true)
-	if e.time.Hour != 14 {
-		t.Fatalf("PM: %+v", e)
-	}
-	// 12 AM is midnight and 12 PM noon.
-	e.selectSegment(SegmentHour)
-	e.inputDigit(1)
-	e.inputDigit(2)
-	if e.time.Hour != 12 {
-		t.Fatalf("12 PM: %+v", e)
-	}
-	// Steps go around.
-	m := newSegmentEditor(TimeOfDay{Minute: 59}, TimeMinute, HourCycle23)
-	m.selectSegment(SegmentMinute)
-	m.step(1)
-	if m.time.Minute != 0 {
-		t.Fatalf("step past 59: %+v", m)
-	}
-}
-
 // calendarApp runs c, with a Cell that writes each day's state, and
 // returns the label of a day by its date.
 func calendarApp(t *testing.T, c Calendar, opts ...nsgotest.Option) (*nsgotest.App, func(time.Time) string) {

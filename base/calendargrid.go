@@ -30,6 +30,7 @@ type calendarOptions struct {
 	month        func() time.Time
 	defaultMonth time.Time
 	onMonth      func(month time.Time, reason CalendarReason)
+	onRangeStart func(start time.Time)
 }
 
 // calendarGrid is a calendar's state: the shown page, the view and where
@@ -315,8 +316,11 @@ func (g *calendarGrid) pick(day time.Time, reason CalendarReason, changed func(C
 	}
 	next := core.Untracked(g.cx, func() DateValue { return g.shown.GetUntracked().picked(day, g.rules()) })
 	g.show(next, reason)
-	if next.Complete() || !next.IsSet() {
+	switch {
+	case next.Complete() || !next.IsSet():
 		changed(CalendarChange{Value: next, Reason: reason})
+	case next.half() && g.opts.onRangeStart != nil:
+		g.opts.onRangeStart(next.Start)
 	}
 }
 
