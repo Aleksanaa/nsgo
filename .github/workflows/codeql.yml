@@ -103,7 +103,7 @@ jobs:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
-      - uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
         if: steps.scope.outputs.run == 'true'
         with:
           languages: ${{ matrix.language }}
@@ -127,7 +127,7 @@ jobs:
               ;;
             *) echo "::error::Unexpected pull request state: $state"; exit 1 ;;
           esac
-      - uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
         if: steps.scope.outputs.run == 'true'
         with:
           category: "/language:${{ matrix.language }}"
