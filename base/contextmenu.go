@@ -17,7 +17,7 @@ type ContextMenu struct {
 	OnOpenChange func(open bool, reason Reason)
 	OnOpen       func()
 	OnClose      func()
-	OnCancel     func()
+	OnCancel     func(Reason)
 	// OnPosition reports where the popup went, as Popover's.
 	OnPosition func(core.OverlayPosition)
 	Disabled   bool

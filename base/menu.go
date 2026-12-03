@@ -160,7 +160,7 @@ type Menu struct {
 	OnOpenChange func(open bool, reason Reason)
 	OnOpen       func()
 	OnClose      func()
-	OnCancel     func()
+	OnCancel     func(Reason)
 	// OnPosition reports where the popup went, as Popover's.
 	OnPosition func(core.OverlayPosition)
 	// Presentation is a popup at the trigger, or a sheet.
@@ -206,7 +206,7 @@ func (m Menu) Render(cx *core.Scope) core.Node {
 	st := newPopup(cx, m.Open, m.DefaultOpen, m.OnOpenChange, m.OnOpen, m.OnClose)
 	st.onCancel = m.OnCancel
 	anchor, level := refOr(m.Ref), newMenuLevel(cx)
-	st.focusBack(cx, anchor, level.panel)
+	st.focusBack(cx, func() *core.Ref { return anchor }, level.panel, nil)
 	align := m.Align
 	if align == 0 {
 		align = core.AlignStart

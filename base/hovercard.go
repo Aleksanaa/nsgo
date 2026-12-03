@@ -34,16 +34,40 @@ type HoverCard struct {
 	OnOpenChange func(open bool, reason Reason)
 	OnOpen       func()
 	OnClose      func()
-	// OnPosition reports where the popup went, as Popover's.
-	OnPosition func(core.OverlayPosition)
+	// OnCancel hears every attempt to close it by Escape or a press
+	// outside, allowed or not, and MayClose, when set, may refuse one.
+	OnCancel func(Reason)
+	MayClose func(Reason) bool
+	// State, when set, follows the card (PopupState).
+	State *PopupState
+	// KeepMounted makes the content on first opening and keeps it, with
+	// its state, while the card is closed.
+	KeepMounted bool
+	// PopupRef, PopupHooks, PopupLabelledBy and PopupDescribedBy are the
+	// card's view's, as Dialog's.
+	PopupRef                          *core.Ref
+	PopupHooks                        Hooks
+	PopupLabelledBy, PopupDescribedBy []*core.Ref
+	// InitialFocus, when set, returns what takes the focus as the card
+	// opens, nil for nothing; without it the focus stays. FinalFocus is
+	// Popover's.
+	InitialFocus, FinalFocus func() *core.Ref
 	// OpenDelay is how long the pointer rests or the focus stays before
 	// the card opens, 600 ms when 0; CloseDelay how long both are away
 	// before it closes, 300 ms when 0. HoverNever waits for good.
 	OpenDelay, CloseDelay time.Duration
 
-	Placement      core.Placement
-	Align          core.Align
-	Offset, Margin core.Points
+	// Anchor, OnPosition, Placement, Align, Offset, Margin, AlignOffset,
+	// HoldToRoom, ArrowRef and ArrowPadding are Popover's: with Anchor
+	// and no Trigger the app opens the card against its own view.
+	Anchor                      func() *core.Ref
+	OnPosition                  func(PopupPosition)
+	Placement                   core.Placement
+	Align                       core.Align
+	Offset, Margin, AlignOffset core.Points
+	HoldToRoom                  bool
+	ArrowRef                    *core.Ref
+	ArrowPadding                core.Points
 
 	PopupClass     string
 	PopupStyle     core.Style
@@ -65,120 +89,93 @@ type HoverCard struct {
 // Render implements core.Node.
 func (h HoverCard) Render(cx *core.Scope) core.Node {
 	st := newPopup(cx, h.Open, h.DefaultOpen, h.OnOpenChange, h.OnOpen, h.OnClose)
+	st.onCancel, st.mayClose = h.OnCancel, h.MayClose
 	m := newPopupMotion(cx, st.open, parts.Part{Class: h.StartingClass, Style: h.StartingStyle},
 		parts.Part{Class: h.EndingClass, Style: h.EndingStyle})
 	st.lifecycle(cx, m.shown.Get)
-	// Where the pointer and the focus are, read only by the timer.
-	var onTrigger, onCard, focused bool
-	holds := func() bool { return onTrigger || onCard || focused }
-	// The one pending open or close: a new one replaces it.
-	var pending func() bool
-	stop := func() {
-		if pending != nil {
-			pending()
-			pending = nil
-		}
+	state := st.share(cx, h.State, m.phase)
+	panel := refOr(h.PopupRef)
+	content := keepContent(cx, h.KeepMounted, state, h.Children)
+	part := popupPart{ref: panel, hooks: h.PopupHooks, labelledBy: h.PopupLabelledBy, described: h.PopupDescribedBy, state: state,
+		states: func() []string { return state.position.Get().states() }}
+	focusIn(cx, m.shown.Get, panel, h.InitialFocus, false)
+	intent := newHoverIntent(cx, st, h.OpenDelay, h.CloseDelay)
+	// An attempt to close it at once, which MayClose may refuse.
+	dismiss := func(r Reason) {
+		intent.stop()
+		st.cancel(r, false)
 	}
-	after := func(open bool, r Reason) {
-		stop()
-		if core.Untracked(cx, st.open) == open {
-			return
-		}
-		delay := h.CloseDelay
-		if open {
-			delay = h.OpenDelay
-		}
-		if delay == 0 {
-			delay = hoverCloseDelay
-			if open {
-				delay = hoverOpenDelay
-			}
-		}
-		if delay == HoverNever {
-			return
-		}
-		fire := func() {
-			pending = nil
-			if open || !holds() {
-				st.set(open, r)
-			}
-		}
-		if delay < 0 {
-			fire()
-			return
-		}
-		pending = cx.AfterFunc(delay, fire)
+	trigger := new(core.Ref)
+	anchor := h.Anchor
+	if anchor == nil {
+		anchor = func() *core.Ref { return trigger }
 	}
-	atOnce := func(open bool, r Reason) {
-		stop()
-		st.set(open, r)
-	}
-	cx.Cleanup(stop)
-	leave := func(r Reason) {
-		if !holds() {
-			after(false, r)
-		}
-	}
-	anchor := new(core.Ref)
+	st.focusBack(cx, func() *core.Ref { return core.Untracked(cx, anchor) }, panel, h.FinalFocus)
 	desktop := core.Untracked(cx, cx.Env().Desktop)
 	leaveBar(cx)
-	trigger := core.View{Ref: anchor, Children: []core.Node{h.Trigger}, NoFocus: true}
-	root := core.View{TestID: h.TestID, OnLayout: h.OnLayout, Tooltip: h.Tooltip}
-	if desktop {
-		root.OnFocusIn = func() {
-			focused = true
-			after(true, ReasonFocus)
-		}
-		root.OnFocusOut = func() {
-			focused = false
-			leave(ReasonFocus)
-		}
-		trigger.OnMouseEnter = func(core.MouseEvent) {
-			onTrigger = true
-			after(true, ReasonHover)
-		}
-		trigger.OnMouseLeave = func(core.MouseEvent) {
-			onTrigger = false
-			leave(ReasonHover)
-		}
-	} else {
-		// No pointer to rest: a press opens and closes it. A disclosure
-		// there, it says whether its card is open.
-		trigger.Expanded = st.open
-		trigger.OnPress = func(core.PressEvent) { atOnce(!core.Untracked(cx, st.open), ReasonTriggerPress) }
-	}
+	place := anchoring{align: h.Align, arrow: h.ArrowRef, arrowPadding: h.ArrowPadding, rtl: core.Untracked(cx, cx.Env().RTL)}
 	card := core.Show{When: m.shown.Get, Then: func(cx *core.Scope) core.Node {
 		// The card leaves with the pointer on it: it hears no leave.
-		cx.Cleanup(func() { onCard = false })
-		o := m.overlay(core.Overlay{Anchor: anchor, AnchorContent: true, Placement: h.Placement, Align: h.Align, Offset: h.Offset, Margin: h.Margin,
-			OnPosition: h.OnPosition,
+		cx.Cleanup(func() { intent.onPopup = false })
+		o := m.overlay(core.Overlay{AnchorContent: h.Anchor == nil, Placement: h.Placement, Align: h.Align,
+			Offset: h.Offset, Margin: h.Margin, AlignOffset: h.AlignOffset, HoldToRoom: h.HoldToRoom,
 			OnPressOutside: func(core.Point) {
 				if core.Untracked(cx, st.open) {
-					atOnce(false, ReasonPressOutside)
+					dismiss(ReasonPressOutside)
 				}
 			},
 			OnCancel: func() {
 				if core.Untracked(cx, st.open) {
-					atOnce(false, ReasonCancel)
+					dismiss(ReasonCancel)
 				}
 			},
 		}, parts.Of(h.PopupClass, h.PopupStyle, h.PopupStyleFunc))
-		o.Children = h.Children
+		o = anchorOverlay(cx, o, st, state, place, anchor, h.OnPosition)
+		o.Children = content
+		o = part.overlay(o, h.InitialFocus != nil)
 		if desktop {
-			o.OnMouseEnter = func(core.MouseEvent) {
-				onCard = true
-				// Reached in time: it stays open.
-				if core.Untracked(cx, st.open) {
-					stop()
-				}
-			}
-			o.OnMouseLeave = func(core.MouseEvent) {
-				onCard = false
-				leave(ReasonHover)
-			}
+			o.OnMouseEnter = func(core.MouseEvent) { intent.enterPopup() }
+			o.OnMouseLeave = func(core.MouseEvent) { intent.leavePopup() }
 		}
 		return o
 	}}
-	root.Children = []core.Node{trigger, card}
+	if h.Trigger == nil && h.Anchor != nil {
+		// The app's view is the trigger, which opens it as it likes.
+		return card
+	}
+	view := core.View{Ref: trigger, Children: []core.Node{h.Trigger}, NoFocus: true}
+	root := core.View{TestID: h.TestID, OnLayout: h.OnLayout, Tooltip: h.Tooltip}
+	if desktop {
+		root.OnFocusIn, root.OnFocusOut = intent.focus, intent.blur
+		view.OnMouseEnter = func(core.MouseEvent) { intent.enterTrigger() }
+		view.OnMouseLeave = func(core.MouseEvent) { intent.leaveTrigger() }
+	} else {
+		// No pointer to rest: a press opens and closes it. A disclosure
+		// there, it says whether its card is open.
+		view.Expanded = st.open
+		view.OnPress = func(core.PressEvent) {
+			intent.stop()
+			st.set(!core.Untracked(cx, st.open), ReasonTriggerPress)
+		}
+	}
+	root.Children = []core.Node{view, card}
 	return h.apply(h.Ref, root)
+}
+
+// anchorOverlay places o, an anchored popup's overlay, against what
+// anchor returns, again as that changes, reports where it went to state
+// and onPosition, and tries to close the popup as its anchor hides.
+func anchorOverlay(cx *core.Scope, o core.Overlay, st *popup, state *PopupState, a anchoring, anchor func() *core.Ref, onPosition func(PopupPosition)) core.Overlay {
+	o.AnchorFunc = anchor
+	o.OnPosition = func(p core.OverlayPosition) {
+		pos := a.position(p)
+		state.position.Set(pos)
+		if onPosition != nil {
+			onPosition(pos)
+		}
+		if pos.AnchorHidden && core.Untracked(cx, st.open) {
+			st.cancel(ReasonAnchorHidden, false)
+		}
+	}
+	return o
 }

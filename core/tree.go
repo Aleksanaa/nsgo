@@ -1710,10 +1710,11 @@ func (t *Tree) setState(n *node, state uint8, on bool) {
 
 // focusReported records what the platform says of the keyboard focus. A
 // view taking it is the focus, in whatever order a move is reported: the
-// blur of another view changes nothing, and the root taking it is none.
+// blur of another view changes nothing, and the root taking it is none;
+// an overlay, a root of its own, is a view that takes it.
 func (t *Tree) focusReported(n *node, focused bool) {
 	switch {
-	case focused && n.isRoot:
+	case focused && n.isRoot && (n.hoist == nil || n.hoist.overlay == nil):
 		n = nil
 	case !focused && t.focus != n:
 		return
@@ -2174,6 +2175,7 @@ func liveRegion(role Role, live LiveRegion) LiveRegion {
 // them.
 func (t *Tree) setViewParts(n *node, v View) {
 	t.setLabels(n, v.LabelFor, v.LabelledBy)
+	t.setDescribedBy(n, v.DescribedBy)
 	n.ownPointer, n.showsExpanded = v.PointerEvents, v.ShowsExpanded
 	t.pointersMoved = t.pointerStyled
 	n.setHandlers(handlers{focusIn: v.OnFocusIn, focusOut: v.OnFocusOut, press: v.OnPress, longPress: v.OnLongPress, pressDown: v.OnPressDown, pressUp: v.OnPressUp,

@@ -227,7 +227,7 @@ func TestComponentsEmbedHooks(t *testing.T) {
 	// Components without a root view of their own: popups, which put
 	// their parts in layers, and fields and menus the app draws.
 	rootless := map[string]bool{"DatePickerContent": true, "Dialog": true, "Sheet": true, "SuggestList": true, "ColorField": true,
-		"ColorNotationMenu": true, "ColorCopyMenu": true, "CarouselContent": true, "AvatarImage": true}
+		"ColorNotationMenu": true, "ColorCopyMenu": true, "CarouselContent": true, "AvatarImage": true, "TooltipGroup": true}
 	for _, f := range pkgs["base"].Files {
 		for _, d := range f.Decls {
 			fn, ok := d.(*ast.FuncDecl)

@@ -59,7 +59,7 @@ func TestSheetSlidesInAndReportsAfterItsMotion(t *testing.T) {
 			OnOpenChange:  func(o bool, r base.Reason) { log = append(log, r.String()); open.Set(o) },
 			OnOpen:        func() { log = append(log, "open") },
 			OnClose:       func() { log = append(log, "close") },
-			OnCancel:      func() { log = append(log, "cancel") },
+			OnCancel:      func(base.Reason) { log = append(log, "cancel") },
 			BackdropStyle: core.Style{Background: core.RGBA(0, 0.3)},
 			PopupStyle:    core.Style{Height: core.Pt(300)},
 			Children:      []core.Node{core.Text{Content: "inside"}}}

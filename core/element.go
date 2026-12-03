@@ -237,6 +237,8 @@ type View struct {
 	LabelFor *Ref
 	// LabelledBy names the view from these visible elements, in order, ahead of Label. Without it or Label, LabelFor labels name a control in tree order. Missing, hidden, repeated and cyclic references are ignored. LabelledBy alone does not forward presses.
 	LabelledBy []*Ref
+	// DescribedBy describes the view by the text of these visible elements, in order, over AccessibilityDescription, as LabelledBy names it.
+	DescribedBy []*Ref
 	// Hint says what activating the element does, read after its label.
 	Hint     string
 	HintFunc func() string
@@ -928,6 +930,9 @@ type Overlay struct {
 	// are sampled when the overlay opens and on later relayouts. It does not
 	// subscribe to animation frames.
 	Anchor *Ref
+	// AnchorFunc, when set, is the anchor, again when what it returns
+	// changes: one popup shared by several triggers.
+	AnchorFunc func() *Ref
 	// AnchorContent places it against the box around what Anchor holds
 	// rather than Anchor's own: a popup's trigger, a view its column
 	// stretches around the app's element.
@@ -936,12 +941,16 @@ type Overlay struct {
 	// the bounds it returns in the surface, again when they change: an
 	// input's caret (CaretEvent.PageBounds), or a point.
 	AnchorBounds func() Bounds
-	Placement    Placement
+	// Centered centers an overlay with no anchor in its host along each
+	// axis its insets leave open, as a dialog that leaves the page usable.
+	Centered  bool
+	Placement Placement
 	// Align places the overlay along the anchor's side; centered when 0.
 	Align Align
 	// Offset is the gap to the anchor; Margin keeps the overlay off the
-	// edges of its host.
-	Offset, Margin Points
+	// edges of its host. AlignOffset moves it along the anchor's side
+	// from where Align puts it, toward the end.
+	Offset, Margin, AlignOffset Points
 	// Cover, while CoverShown holds, names a view inside the overlay to
 	// lay over the anchor, a select's selected row over its trigger: the
 	// overlay starts where the anchor does, the view centered on it, then
@@ -969,6 +978,12 @@ type Overlay struct {
 	OnCancel func()
 	// OnMouseEnter and OnMouseLeave are View's.
 	OnMouseEnter, OnMouseLeave func(MouseEvent)
+	// Focusable, OnFocus, OnBlur, OnFocusIn, OnFocusOut, OnKeyDown and PartStates are View's, for a popup that takes the focus itself.
+	Focusable             func() bool
+	OnFocus, OnBlur       func()
+	OnFocusIn, OnFocusOut func()
+	OnKeyDown             func(KeyEvent) bool
+	PartStates            func() PartStates
 	// OnPosition reports where an anchored overlay went, again when it
 	// moves or its room changes.
 	OnPosition func(OverlayPosition)
@@ -986,7 +1001,12 @@ type Overlay struct {
 	Role      Role
 	Label     string
 	LabelFunc func() string
-	TestID    string
+	// LabelledBy, DescribedBy, AccessibilityDescription and AccessibilityElementsHidden are View's.
+	LabelledBy, DescribedBy      []*Ref
+	AccessibilityDescription     string
+	AccessibilityDescriptionFunc func() string
+	AccessibilityElementsHidden  func() bool
+	TestID                       string
 }
 
 // Render implements Node.
@@ -1001,6 +1021,10 @@ type OverlayPosition struct {
 	Placement Placement
 	Bounds    Bounds
 	Available Size
+	// Anchor is the anchor's box in the host, and AnchorHidden reports an
+	// anchor gone, out of its host or scrolled out of sight.
+	Anchor       Bounds
+	AnchorHidden bool
 }
 
 // Placement is the side of its anchor an overlay goes on.

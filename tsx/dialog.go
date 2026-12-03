@@ -38,7 +38,9 @@ func dialogFace(p *props) core.Node {
 		TestID:         p.str("testID"),
 		OnOpen:         p.on("onOpen"),
 		OnClose:        p.on("onClose"),
-		OnCancel:       p.on("onCancel"),
+	}
+	if h := p.handler("onCancel"); h != nil {
+		d.OnCancel = func(base.Reason) { h() }
 	}
 	// NSH's layer lays the popup out as a column's child, the app's style
 	// placing it.

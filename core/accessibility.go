@@ -191,6 +191,9 @@ func (n *node) sentProps() driver.ViewProps {
 		if l.name != "" {
 			p.Label = l.name
 		}
+		if l.description != "" {
+			p.Description = l.description
+		}
 		p.LabelledBy = l.ids
 		if target := n.labelTarget(); target != nil {
 			p.LabelFor = target.id

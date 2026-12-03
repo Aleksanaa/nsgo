@@ -330,7 +330,14 @@ func (t *Tree) mountOverlay(cx *Scope, parent *node, o Overlay) {
 	t.bindClasses(cx, n, o.Class, o.ClassFunc)
 	t.bindStyle(cx, n, o.Style, o.StyleFunc)
 	t.setRef(n, o.Ref)
-	if o.AnchorBounds != nil && o.Anchor == nil {
+	if o.AnchorFunc != nil {
+		cx.renderEffect(func() {
+			spec.Anchor = o.AnchorFunc()
+			t.markLayout(t.view)
+			t.changed = true
+		})
+	}
+	if o.AnchorBounds != nil && o.Anchor == nil && o.AnchorFunc == nil {
 		cx.renderEffect(func() {
 			b := o.AnchorBounds()
 			h.anchorBounds = &b
@@ -346,11 +353,21 @@ func (t *Tree) mountOverlay(cx *Scope, parent *node, o Overlay) {
 		})
 	}
 	n.setHandlers(handlers{pressOutside: o.OnPressOutside, cancel: o.OnCancel, transitionEnd: o.OnTransitionEnd,
-		mouseEnter: o.OnMouseEnter, mouseLeave: o.OnMouseLeave})
-	n.setProps(driver.ViewProps{Role: o.Role, Label: o.Label, TestID: o.TestID, PointerEvents: o.PointerEvents})
-	if o.LabelFunc != nil {
-		t.bindAccessibilityText(cx, n, &n.ownProps().Label, o.LabelFunc)
+		mouseEnter: o.OnMouseEnter, mouseLeave: o.OnMouseLeave, focus: o.OnFocus, blur: o.OnBlur,
+		focusIn: o.OnFocusIn, focusOut: o.OnFocusOut, keyDown: o.OnKeyDown})
+	n.setProps(driver.ViewProps{Role: o.Role, Label: o.Label, Description: o.AccessibilityDescription, TestID: o.TestID, PointerEvents: o.PointerEvents})
+	t.setLabels(n, nil, o.LabelledBy)
+	t.setDescribedBy(n, o.DescribedBy)
+	t.bindAccessibility(cx, n, a11y{labelFunc: o.LabelFunc, descriptionFunc: o.AccessibilityDescriptionFunc, hidden: o.AccessibilityElementsHidden})
+	if focusable := o.Focusable; focusable != nil {
+		p := n.ownProps()
+		cx.renderEffect(func() {
+			p.Focusable = focusable()
+			p.NoFocus = !p.Focusable
+			t.restyle(n)
+		})
 	}
+	t.bindPartStates(cx, n, o.PartStates)
 	n.ownPointer = o.PointerEvents
 	for _, c := range o.Children {
 		t.mount(cx, n, c)
@@ -576,10 +593,33 @@ func (t *Tree) placeOverlay(n *node, host *node, hostSize Size) {
 			anchor.Origin.Y -= hb.Origin.Y
 		}
 	}
+	if !ok && o.Anchor != nil {
+		// Its anchor went: it stays where it was, and says so.
+		pos := n.hoist.placed
+		if !pos.AnchorHidden && o.OnPosition != nil {
+			pos.AnchorHidden = true
+			f := o.OnPosition
+			t.after(n, func() { f(pos) })
+		}
+		pos.AnchorHidden = true
+		n.hoist.placed = pos
+		t.setFrame(n, Bounds{Origin: pos.Bounds.Origin, Size: size})
+		return
+	}
 	if !ok {
 		// Without an anchor, an overlay is placed as an absolute child of
 		// its host.
-		origin = t.onPixel(insetOrigin(s, size, hostSize, n.rtl))
+		origin = insetOrigin(s, size, hostSize, n.rtl)
+		if o.Centered {
+			// Centered along each axis its insets leave open.
+			if s.Left.Resolve(w).IsAuto() && s.Right.Resolve(w).IsAuto() {
+				origin.X = (w - size.Width) / 2
+			}
+			if s.Top.Resolve(h).IsAuto() && s.Bottom.Resolve(h).IsAuto() {
+				origin.Y = (h - size.Height) / 2
+			}
+		}
+		origin = t.onPixel(origin)
 	} else {
 		safe := t.root.Env().safe.GetUntracked()
 		switch {
@@ -613,7 +653,7 @@ func (t *Tree) placeOverlay(n *node, host *node, hostSize Size) {
 					area.Origin.Y+area.Size.Height, size.Height)}
 			side, room = want, area.Size
 		} else {
-			origin, side, room = place(anchor, size, area, want, o.Align, o.Offset, rtl)
+			origin, side, room = place(anchor, size, area, want, o.Align, o.Offset, o.AlignOffset, rtl)
 			if o.HoldToRoom {
 				var held Points
 				if size.Height > room.Height {
@@ -622,12 +662,13 @@ func (t *Tree) placeOverlay(n *node, host *node, hostSize Size) {
 				if held != n.hoist.held {
 					t.hold(n, held, hostSize)
 					size = Size{Width: Points(l.Size.Width), Height: Points(l.Size.Height)}
-					origin, side, room = place(anchor, size, area, side, o.Align, o.Offset, rtl)
+					origin, side, room = place(anchor, size, area, side, o.Align, o.Offset, o.AlignOffset, rtl)
 				}
 			}
 		}
 		origin = t.onPixel(origin)
-		pos := OverlayPosition{Placement: side, Bounds: Bounds{Origin: origin, Size: size}, Available: room}
+		pos := OverlayPosition{Placement: side, Bounds: Bounds{Origin: origin, Size: size}, Available: room,
+			Anchor: anchor, AnchorHidden: o.Anchor != nil && !t.anchorShown(o.Anchor.n, anchor, hostSize)}
 		if pos != n.hoist.placed && o.OnPosition != nil {
 			f := o.OnPosition
 			t.after(n, func() { f(pos) })
@@ -908,6 +949,26 @@ func (t *Tree) anchorRect(n *node, content bool, host *node) (Bounds, bool) {
 	return b, true
 }
 
+// anchorShown reports whether anchor a, at box in its host of hostSize,
+// shows: inside the host and in sight of each scroll view around it.
+func (t *Tree) anchorShown(a *node, box Bounds, hostSize Size) bool {
+	// A box meets another when they overlap, an empty box as a point.
+	meets := func(x, y Bounds) bool {
+		return x.Origin.X <= y.Origin.X+y.Size.Width && y.Origin.X <= x.Origin.X+x.Size.Width &&
+			x.Origin.Y <= y.Origin.Y+y.Size.Height && y.Origin.Y <= x.Origin.Y+x.Size.Height
+	}
+	if !meets(box, Bounds{Size: hostSize}) || hiddenIn(a) {
+		return false
+	}
+	own := t.surfaceBounds(a)
+	for p := a.parent; p != nil && p.hoist == nil; p = p.parent {
+		if p.scroll != nil && !meets(own, t.surfaceBounds(p)) {
+			return false
+		}
+	}
+	return true
+}
+
 // contentBounds is the box around the views n holds in the surface, its
 // own frame while it holds none.
 func (t *Tree) contentBounds(n *node) Bounds {
@@ -959,7 +1020,7 @@ func (t *Tree) surfaceBounds(n *node) Bounds {
 // on the side asked unless it does not fit there and the opposite side
 // fits or has more room, aligned along that side, then clamped into area.
 // In right-to-left layouts start and end swap for top and bottom.
-func place(anchor Bounds, size Size, area Bounds, side Placement, align Align, offset Points, rtl bool) (Point, Placement, Size) {
+func place(anchor Bounds, size Size, area Bounds, side Placement, align Align, offset, alignOffset Points, rtl bool) (Point, Placement, Size) {
 	aLeft, aTop := anchor.Origin.X, anchor.Origin.Y
 	aRight, aBottom := aLeft+anchor.Size.Width, aTop+anchor.Size.Height
 	lo, hi := area.Origin, Point{X: area.Origin.X + area.Size.Width, Y: area.Origin.Y + area.Size.Height}
@@ -998,15 +1059,19 @@ func place(anchor Bounds, size Size, area Bounds, side Placement, align Align, o
 		return a0 + (a1-a0-length)/2
 	}
 	var p Point
+	across := alignOffset
+	if rtl {
+		across = -across
+	}
 	switch side {
 	case PlaceTop:
-		p = Point{X: along(aLeft, aRight, size.Width, rtl), Y: aTop - offset - size.Height}
+		p = Point{X: along(aLeft, aRight, size.Width, rtl) + across, Y: aTop - offset - size.Height}
 	case PlaceBottom:
-		p = Point{X: along(aLeft, aRight, size.Width, rtl), Y: aBottom + offset}
+		p = Point{X: along(aLeft, aRight, size.Width, rtl) + across, Y: aBottom + offset}
 	case PlaceLeft:
-		p = Point{X: aLeft - offset - size.Width, Y: along(aTop, aBottom, size.Height, false)}
+		p = Point{X: aLeft - offset - size.Width, Y: along(aTop, aBottom, size.Height, false) + alignOffset}
 	case PlaceRight:
-		p = Point{X: aRight + offset, Y: along(aTop, aBottom, size.Height, false)}
+		p = Point{X: aRight + offset, Y: along(aTop, aBottom, size.Height, false) + alignOffset}
 	}
 	p.X = max(min(p.X, hi.X-size.Width), lo.X)
 	p.Y = max(min(p.Y, hi.Y-size.Height), lo.Y)

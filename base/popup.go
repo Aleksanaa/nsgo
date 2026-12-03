@@ -28,19 +28,22 @@ const (
 	ReasonHover
 	ReasonLongPress
 	ReasonContextMenu
-	// ReasonSwipe is a sheet swiped down: base.Sheet's, or an iOS
-	// dialog's.
+	// ReasonSwipe is a sheet swiped toward its edge, or in from the
+	// window's edge (Sheet.EdgeSwipe): base.Sheet's, or an iOS dialog's.
 	ReasonSwipe
 	// ReasonFocus is a hover card's or a tooltip's trigger gaining or
 	// losing the keyboard's focus.
 	ReasonFocus
 	// ReasonInputChange is typing in a combobox's input.
 	ReasonInputChange
+	// ReasonAnchorHidden is an anchored popup's anchor gone, out of the
+	// window or scrolled out of sight.
+	ReasonAnchorHidden
 )
 
 func (r Reason) String() string {
 	return [...]string{"", "triggerPress", "pressOutside", "backdropPress", "cancel", "select",
-		"hover", "longPress", "contextMenu", "swipe", "focus", "inputChange"}[r]
+		"hover", "longPress", "contextMenu", "swipe", "focus", "inputChange", "anchorHidden"}[r]
 }
 
 // popup is the open state of one popup.
@@ -50,12 +53,25 @@ type popup struct {
 	onChange func(bool, Reason)
 	onOpen   func()
 	onClose  func()
-	onCancel func()
+	onCancel func(Reason)
+	// mayClose, when set, may keep it open on an attempt to close it.
+	mayClose func(Reason) bool
+	// keepOn says which attempts its NoCloseOn... flags refuse, for
+	// PopupState.Dismiss.
+	keepOn func(Reason) bool
 	// userClosed, for a controlled dialog, is set while the user closed
 	// it and the app has not set Open false since.
 	userClosed *core.Signal[bool]
 	// asked is the reason of the last request, until it is answered.
 	asked Reason
+	// popupRef is the popup's view's, once focusBack watches it, and
+	// heldFocus whether the focus was in it as a request closed it.
+	popupRef  *core.Ref
+	heldFocus bool
+	// state is what it shows of itself, once shared, and aside keeps it
+	// off its window's PopupStack, as a tooltip.
+	state *PopupState
+	aside bool
 }
 
 func newPopup(cx *core.Scope, open func() bool, def bool, onChange func(bool, Reason), onOpen, onClose func()) *popup {
@@ -65,6 +81,141 @@ func newPopup(cx *core.Scope, open func() bool, def bool, onChange func(bool, Re
 		p.open = p.own.Get
 	}
 	return p
+}
+
+// share makes given, or a new state when it is nil or follows another
+// popup already, follow p in the phase phase says, and returns it.
+func (p *popup) share(cx *core.Scope, given *PopupState, phase func() MotionPhase) *PopupState {
+	st := given
+	if st == nil || st.bound {
+		st = NewPopupState(cx)
+	}
+	st.aside = p.aside
+	p.state = st
+	st.dismiss = func(r Reason) { p.cancel(r, p.keepOn != nil && p.keepOn(r)) }
+	st.follow(cx, p.open, func(r Reason) { p.set(false, r) })
+	cx.Effect(func() {
+		ph := phase()
+		cx.Untrack(func() { st.phase.Set(ph) })
+	})
+	return st
+}
+
+// phase is the motion's phase.
+func (m *popupMotion) phase() MotionPhase {
+	switch {
+	case !m.shown.Get():
+		return PhaseClosed
+	case m.closing.Get():
+		return PhaseEnding
+	case !m.entered.Get():
+		return PhaseStarting
+	}
+	return PhaseOpen
+}
+
+// popupPart is what the app adds to a popup's view: its ref, hooks,
+// labels and description, with the part states of its state.
+type popupPart struct {
+	ref                   *core.Ref
+	hooks                 Hooks
+	labelledBy, described []*core.Ref
+	state                 *PopupState
+	// states are the component's own part states, if any.
+	states func() []string
+}
+
+// partStates are the view's part states: the state's, the component's
+// and the app's hooks'.
+func (pp popupPart) partStates() func() core.PartStates {
+	return func() core.PartStates {
+		var data []string
+		if pp.state != nil {
+			data = pp.state.states()
+		}
+		if pp.states != nil {
+			data = append(data, pp.states()...)
+		}
+		own := core.PartStates{Data: data}
+		if pp.hooks.PartStates != nil {
+			return parts.MergeStates(own, pp.hooks.PartStates())
+		}
+		return own
+	}
+}
+
+// view gives v, the popup's view, the part's ref, hooks, labels and
+// states; focusable makes it take the focus.
+func (pp popupPart) view(v core.View, focusable bool) core.View {
+	v.LabelledBy, v.DescribedBy = pp.labelledBy, pp.described
+	if focusable {
+		v.Focusable = func() bool { return true }
+	}
+	h := pp.hooks
+	h.PartStates = pp.partStates()
+	return h.apply(pp.ref, v)
+}
+
+// overlay gives o, the popup's overlay, what view gives a view.
+func (pp popupPart) overlay(o core.Overlay, focusable bool) core.Overlay {
+	v := pp.view(core.View{Ref: o.Ref, ClassFunc: o.ClassFunc, OnFocus: o.OnFocus, OnBlur: o.OnBlur, OnKeyDown: o.OnKeyDown}, focusable)
+	o.Ref, o.ClassFunc, o.PartStates, o.OnFocus, o.OnBlur, o.OnKeyDown = v.Ref, v.ClassFunc, v.PartStates, v.OnFocus, v.OnBlur, v.OnKeyDown
+	o.LabelledBy, o.DescribedBy, o.Focusable = v.LabelledBy, v.DescribedBy, v.Focusable
+	return o
+}
+
+// focusIn moves the keyboard focus into the popup once there says it is
+// in the tree on each opening: to what initial returns, nowhere when it
+// returns nil, and to the popup itself without initial when def holds.
+func focusIn(cx *core.Scope, there func() bool, popup *core.Ref, initial func() *core.Ref, def bool) {
+	if initial == nil && !def {
+		return
+	}
+	var was bool
+	turn := 0
+	cx.Effect(func() {
+		is := there()
+		if is == was {
+			return
+		}
+		was = is
+		turn++
+		if !is {
+			return
+		}
+		at := turn
+		// After the commit that made the content, so its refs reach
+		// their views.
+		cx.Post(func() {
+			if turn != at {
+				return
+			}
+			target := popup
+			if initial != nil {
+				target = core.Untracked(cx, initial)
+			}
+			if target != nil {
+				target.Focus()
+			}
+		})
+	})
+}
+
+// keep holds content, made on first need, in a holder that keeps it with
+// its state while the popup is closed, reading st as its popup's state;
+// without keep it is made on each opening.
+func keepContent(cx *core.Scope, keep bool, st *PopupState, children []core.Node) []core.Node {
+	if !keep {
+		return []core.Node{core.Func(func(cx *core.Scope) core.Node {
+			popupStateKey.Provide(cx, st)
+			return core.Group(children)
+		})}
+	}
+	held := core.NewHolder(cx, func(cx *core.Scope) core.Node {
+		popupStateKey.Provide(cx, st)
+		return core.Group(children)
+	})
+	return []core.Node{held.Place()}
 }
 
 // lifecycle reports OnOpen and OnClose as there, tracked, turns: once a
@@ -121,6 +272,13 @@ func (p *popup) request(open bool, r Reason, action func()) {
 		return
 	}
 	p.asked = r
+	if !open && p.popupRef != nil {
+		// Before the popup can go with the focus in it.
+		p.heldFocus = p.popupRef.HoldsFocus()
+	}
+	if p.state != nil {
+		p.state.reason.Set(r)
+	}
 	if p.own != nil {
 		p.own.Set(open)
 	}
@@ -135,32 +293,59 @@ func (p *popup) request(open bool, r Reason, action func()) {
 	}
 }
 
-// focusBack gives the keyboard focus inside the popup back to the
-// trigger as the popup starts to close, not once it is gone, so a key
-// pressed while it goes is the trigger's: Return opens it again. A press
-// outside leaves the focus where it went.
-func (p *popup) focusBack(cx *core.Scope, trigger, popup *core.Ref) {
+// focusBack gives the keyboard focus inside the popup back as the
+// popup starts to close, not once it is gone, so a key pressed while it
+// goes is the trigger's: Return opens it again. It goes to what final
+// returns, nowhere when that returns nil, and without final to what back
+// returns. A press outside leaves the focus where it went.
+func (p *popup) focusBack(cx *core.Scope, back func() *core.Ref, popup *core.Ref, final func() *core.Ref) {
+	p.popupRef = popup
 	var was bool
 	cx.Effect(func() {
 		is := p.open()
+		held := p.heldFocus || popup.HoldsFocus()
+		p.heldFocus = false
 		if was && !is {
-			if p.asked != ReasonPressOutside && popup.HoldsFocus() {
-				trigger.Focus()
+			if p.asked != ReasonPressOutside && held {
+				cx.Untrack(func() {
+					target := back
+					if final != nil {
+						target = final
+					}
+					if r := target(); r != nil {
+						r.Focus()
+					}
+				})
 			}
 		}
 		was, p.asked = is, 0
 	})
 }
 
-// cancel reports an attempt to close the popup, which closes it unless
-// keep holds.
+// focusedBefore returns what held the focus as the popup last opened.
+func (p *popup) focusedBefore(cx *core.Scope) func() *core.Ref {
+	var held *core.Ref
+	var was bool
+	cx.Effect(func() {
+		is := p.open()
+		if is && !was {
+			held = core.FocusedRef(cx)
+		}
+		was = is
+	})
+	return func() *core.Ref { return held }
+}
+
+// cancel reports an attempt to close the popup for r, which closes it
+// unless keep holds or MayClose refuses.
 func (p *popup) cancel(r Reason, keep bool) {
 	if p.onCancel != nil {
-		p.onCancel()
+		p.onCancel(r)
 	}
-	if !keep {
-		p.set(false, r)
+	if keep || p.mayClose != nil && !p.mayClose(r) {
+		return
 	}
+	p.set(false, r)
 }
 
 // confirm is what Return does on a dialog or sheet whose default action is action: run it and ask to close with ReasonSelect. It is nil for no action.
@@ -294,9 +479,10 @@ func (m *popupMotion) overlay(o core.Overlay, popup part) core.Overlay {
 // part is the class and styles the app gives one of a component's parts.
 type part = parts.Part
 
-// modalLayer shows m, holding the backdrop, the popup and what d lays out
-// around it, while the motion keeps the popup in the tree.
-func modalLayer(st *popup, motion *popupMotion, m core.Modal, d Dialog) core.Node {
+// modalLayer shows m, holding the backdrop, the popup with content and
+// what d lays out around it, while the motion keeps the popup in the
+// tree.
+func modalLayer(st *popup, motion *popupMotion, m core.Modal, d Dialog, part popupPart, content []core.Node) core.Node {
 	backdrop, popup := parts.Of(d.BackdropClass, d.BackdropStyle, d.BackdropStyleFunc), parts.Of(d.PopupClass, d.PopupStyle, d.PopupStyleFunc)
 	return core.Show{When: motion.shown.Get, Then: func(cx *core.Scope) core.Node {
 		var nodes []core.Node
@@ -314,10 +500,10 @@ func modalLayer(st *popup, motion *popupMotion, m core.Modal, d Dialog) core.Nod
 		if role == core.RoleNone {
 			role = core.RoleDialog
 		}
-		nodes = append(nodes, core.View{Class: popup.Class, ClassFunc: motion.class, Style: popup.Style, StyleFunc: motion.style(popup.Fn), Role: role,
+		nodes = append(nodes, part.view(core.View{Class: popup.Class, ClassFunc: motion.class, Style: popup.Style, StyleFunc: motion.style(popup.Fn), Role: role,
 			OnPress: func(core.PressEvent) {}, NoFocus: true,
 			OnTransitionEnd: motion.transitionEnd, Label: d.Label, LabelFunc: d.LabelFunc, AccessibilityDescription: d.AccessibilityDescription,
-			AccessibilityDescriptionFunc: d.AccessibilityDescriptionFunc, TestID: d.TestID, Children: d.Children})
+			AccessibilityDescriptionFunc: d.AccessibilityDescriptionFunc, TestID: d.TestID, Children: content}, d.InitialFocus != nil))
 		nodes = append(nodes, d.After...)
 		// What is going takes no more presses.
 		nodes = append(nodes, core.Show{When: motion.closing.Get, Then: func(*core.Scope) core.Node {

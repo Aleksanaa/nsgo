@@ -283,7 +283,7 @@ func orderFocusEntries(in []focusEntry) []focusEntry {
 }
 
 func isNodeFocusStop(n *node) bool {
-	if n == nil || n.deleted || n.isRoot {
+	if n == nil || n.deleted || n.isRoot && (n.hoist == nil || n.hoist.overlay == nil) {
 		return false
 	}
 	// Check ancestor disabled state as well as node's own props.
