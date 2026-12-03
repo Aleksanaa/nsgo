@@ -137,6 +137,11 @@ func buildMiniProgram(ctx context.Context, p *project, mp miniProgramPlatform, d
 	if tsx != "" {
 		return fmt.Errorf("mini programs run Go apps alone: this app links package tsx: %w", errors.ErrUnsupported)
 	}
+	if use, err := shaderUse(ctx, p, env, miniprogramTags...); err != nil {
+		return err
+	} else if use != "" {
+		warnIn(ctx, "%s", miniProgramShaderWarning(use))
+	}
 	module, err := buildMiniProgramModule(ctx, p, wasm, env, miniprogramTags, nil)
 	if err != nil {
 		return err
@@ -165,6 +170,11 @@ func buildMiniProgram(ctx context.Context, p *project, mp miniProgramPlatform, d
 		warnIn(ctx, "the main package is %s, past %s's %s: move resources the app does not need out", formatSize(main), mp.title, formatSize(packageLimit))
 	}
 	return nil
+}
+
+// miniProgramShaderWarning says that use, what shaderUse found, draws nothing in a mini program, whose render layer runs no shader: a program compiled with core's Must functions panics as the app starts.
+func miniProgramShaderWarning(use string) string {
+	return fmt.Sprintf("%s draws with shaders, which mini programs cannot run: CompileWGSL and CompileShader return errors.ErrUnsupported, MustCompileWGSL and MustCompileShader panic as the app starts, and gpu.View shows its children alone; build a mini game (minigame_wechat, minigame_douyin) to draw them", use)
 }
 
 // miniProgramLdflags returns the extra linker flags for a dev mini program module: stripped with -s -w so dev builds fit the 2 MB package cap while keeping full file paths for DevTools and core.App().Development true. Release builds are stripped already.

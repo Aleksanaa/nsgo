@@ -19,6 +19,8 @@ type jsScreen struct {
 	// under are the contexts the layers being drawn were begun over, and layers the offscreen canvases with their contexts, one per layer deep.
 	under  []js.Value
 	layers []screenLayer
+	// drew is set when something was drawn since it was last cleared: a mini game with WebGL uploads its 2D drawing only then.
+	drew bool
 }
 
 type screenLayer struct{ canvas, ctx js.Value }
@@ -29,8 +31,13 @@ const maxLayers = 4
 func (c *jsScreen) set(prop string, value any) { c.ctx.Set(prop, value) }
 
 func (c *jsScreen) call(method string, args ...any) {
-	if method == "setLineDash" && c.ctx.Get(method).Type() != js.TypeFunction {
-		return
+	switch method {
+	case "setLineDash":
+		if c.ctx.Get(method).Type() != js.TypeFunction {
+			return
+		}
+	case "fill", "stroke", "fillRect", "strokeRect", "fillText", "strokeText", "drawImage", "putImageData":
+		c.drew = true
 	}
 	c.ctx.Call(method, args...)
 }
@@ -80,6 +87,7 @@ func (c *jsScreen) endLayer(alpha float64, composite string) {
 	c.ctx.Set("globalCompositeOperation", composite)
 	c.ctx.Call("drawImage", l.canvas, 0, 0)
 	c.ctx.Call("restore")
+	c.drew = true
 }
 
 // gradient makes p's canvas gradient over w × h. Canvas gradients are circular, so a radial one is drawn to its larger radius, and a host without conic gradients paints the first stop's color.
@@ -123,11 +131,20 @@ type surfaceContent struct {
 	ratio  float64
 }
 
+// on is the content drawn onto ctx instead, an effect's picture.
+func (sc surfaceContent) on(ctx screenContext) screenContent {
+	if js, ok := ctx.(*jsScreen); ok {
+		sc.screen = js
+	}
+	return sc
+}
+
 func (sc surfaceContent) drawing(v *view, size driver.Size) bool {
 	fn := canvasDrawer.Load()
 	if fn == nil {
 		return true
 	}
+	sc.screen.drew = true
 	return (*fn)(sc.s, sc.screen.ctx, v, size, sc.ratio)
 }
 
@@ -158,6 +175,7 @@ func (s *surface) drawCanvasOn(ctx js.Value, v *view, size driver.Size, ratio fl
 // image draws v's image fitted in box, as its resize mode and position place it, telling the app its size the first time it draws.
 func (sc surfaceContent) image(v *view, c *driver.ImageConfig, box driver.Size) bool {
 	s, ctx := sc.s, sc.screen.ctx
+	sc.screen.drew = true
 	src := c.Source
 	var img js.Value
 	var natural driver.Size

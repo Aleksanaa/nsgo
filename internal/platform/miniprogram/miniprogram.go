@@ -71,9 +71,11 @@ type surface struct {
 	// stretchCanvas is where a canvas drawn below the pixel ratio is
 	// stretched to it pixel by pixel (Drawing.Upscale nearest).
 	stretchCanvas js.Value
-	pixelImages   bool
-	pixelFrames   []canvasPixelFrame
-	pixelCount    int
+	// shade, set in a mini game with canvas shaders, draws drawing's shaded op on ctx through WebGL (minigame_gl.go). It names no canvas2d type, so a game that draws no canvas leaves that package out.
+	shade       func(ctx js.Value, drawing *driver.Drawing, op *driver.DrawOp) bool
+	pixelImages bool
+	pixelFrames []canvasPixelFrame
+	pixelCount  int
 	// tinted are the tinted copies of pictures the screen painter drew (screen_js.go).
 	tinted map[tintKey]js.Value
 	// files are images of bytes written for <image> to load, by key.
@@ -402,6 +404,9 @@ func (s *surface) player(ctx js.Value, id driver.NodeID, d *driver.Drawing, rati
 		return im.img, float64(src.Density()), true
 	}
 	p.MeshCanvas = s.scratchMeshCanvas
+	if s.shade != nil {
+		p.Shade = func(op *driver.DrawOp) bool { return s.shade(p.Ctx, p.Drawing, op) }
+	}
 	p.Texture = func(src driver.ImageSource) canvasmesh.Texture {
 		switch {
 		case src.Pixels != nil:

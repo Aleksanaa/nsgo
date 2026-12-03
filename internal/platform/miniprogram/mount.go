@@ -199,6 +199,8 @@ type mounter struct {
 	scrollChanged func(v *view)
 	// clock, when set, is the monotonic time now, which animations and modal entrances mounted between frames start at: a mini game's screen painter runs them, and the last frame's time may be long past.
 	clock func() time.Duration
+	// gl, when set, takes the shader and GPU items a mini game draws through WebGL, and is told of each view deleted; it reports whether it took the item (minigame_gl.go).
+	gl func(v *view, it *driver.MountItem) bool
 }
 
 type modalPresent struct {
@@ -397,6 +399,9 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 		}
 		if m.selArea == v {
 			m.selArea = nil
+		}
+		if m.gl != nil {
+			m.gl(v, it)
 		}
 		m.animator.Forget(v.id)
 		delete(m.repaint, v.id)
@@ -637,9 +642,14 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 	case driver.ItemNativeCommand:
 		// Mini programs host no custom native components.
 	case driver.ItemShader:
-		m.send(v, driver.Event{Kind: driver.EventError, Text: noMiniProgramShader, Data: errors.ErrUnsupported})
+		if m.gl == nil || !m.gl(v, it) {
+			m.send(v, driver.Event{Kind: driver.EventError, Text: noMiniProgramShader, Data: errors.ErrUnsupported})
+		}
 	case driver.ItemShaderTransition, driver.ItemShaderInput, driver.ItemGPU:
-		// Mini programs have no GPU shader surface.
+		// Mini programs have no GPU shader surface; a mini game with WebGL takes them.
+		if m.gl != nil {
+			m.gl(v, it)
+		}
 	default:
 		m.h.service(it)
 	}

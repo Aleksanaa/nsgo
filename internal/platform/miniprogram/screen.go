@@ -54,17 +54,74 @@ type screenPainter struct {
 	waiting []driver.NodeID
 	// mat is the context's transform as the painter has moved it, which shadows need to place what they draw.
 	mat affine
+	// gl, set in a mini game built with shaders, draws shader views, GPU views and effects; without it the painter leaves them out.
+	gl screenGL
+	// segment is the run of 2D drawing this walk draws where gl is set: what comes after that many GL items and before the next, item. The game walks the views once per segment, drawing GL's item between them, so GL's pictures stay in their place among the views (minigame_gl.go).
+	segment int
+	seen    int
+	item    glItem
+	// real is the context paint was given, which a muted one draws nothing on (muted).
+	real screenContext
+	// clip is the box of the screen's pixels the views being drawn are clipped to, x0, y0, x1 and y1, as far as their boxes go.
+	clip [4]float64
 }
+
+// glKind is how a view draws through GL: not at all, its own picture (a shader or a GPU view), or its children through an effect.
+type glKind uint8
+
+const (
+	glNone glKind = iota
+	glFill
+	glEffect
+)
+
+// glItem is a view GL draws, where the painter came to it: its box of size points at the pixels' transform mat, its clip and its alpha.
+type glItem struct {
+	v     *view
+	kind  glKind
+	size  driver.Size
+	mat   affine
+	clip  [4]float64
+	alpha float64
+}
+
+// screenGL is what a mini game draws through WebGL.
+type screenGL interface {
+	// kind is how v draws through it.
+	kind(v *view) glKind
+	// picture returns the context an effect's children are painted into for v of w × h points, cleared, with the transform from v's points to its pixels; false where v has none.
+	picture(v *view, w, h float64) (screenContext, affine, bool)
+}
+
+// muted is a context that draws nothing and keeps its state: the views of a segment the walk does not draw.
+type muted struct{ screenContext }
+
+func (c muted) call(method string, args ...any) {
+	switch method {
+	case "fill", "stroke", "fillRect", "strokeRect", "clearRect", "fillText", "strokeText", "drawImage", "putImageData":
+		return
+	}
+	c.screenContext.call(method, args...)
+}
+
+// beginLayer draws no layer: a layer draws itself on the context it ends on, which a view the walk does not draw must not.
+func (muted) beginLayer(affine) bool { return false }
 
 // paint draws the views over size points of background.
 func (p *screenPainter) paint(size driver.Size, background driver.Color) {
 	p.animating = false
 	p.waiting = p.waiting[:0]
-	c := p.ctx
 	ratio := p.ratio
 	if ratio <= 0 {
 		ratio = 1
 	}
+	p.real, p.seen, p.item = p.ctx, 0, glItem{}
+	p.clip = [4]float64{math.Inf(-1), math.Inf(-1), math.Inf(1), math.Inf(1)}
+	defer func() { p.ctx = p.real }()
+	if p.gl != nil && p.segment > 0 {
+		p.ctx = muted{p.real}
+	}
+	c := p.ctx
 	c.call("setTransform", ratio, 0.0, 0.0, ratio, 0.0, 0.0)
 	p.mat = affine{ratio, 0, 0, ratio, 0, 0}
 	c.set("globalAlpha", 1.0)
@@ -113,7 +170,12 @@ func (p *screenPainter) view(v *view, alpha float64) {
 		composite = compositeOf(st.BlendMode)
 	}
 	// A view fading or blending with children draws as one, as CSS's opacity and mix-blend-mode composite the group: its box and children go to a layer drawn once at its alpha, not each at it over the others.
-	if (own < 1 || composite != "source-over") && hasChildren(v) && c.beginLayer(p.mat) {
+	gk := glNone
+	if p.gl != nil {
+		gk = p.gl.kind(v)
+	}
+	// A layer is a 2D canvas, which GL's pictures cannot go into: a group holding one draws each part at its alpha.
+	if (own < 1 || composite != "source-over") && hasChildren(v) && !p.holdsGL(v) && c.beginLayer(p.mat) {
 		defer c.endLayer(alpha, composite)
 		alpha = 1
 	} else {
@@ -143,13 +205,23 @@ func (p *screenPainter) view(v *view, alpha float64) {
 	clipped := st.Clip || v.kind == driver.KindScroll
 	if clipped {
 		clipInside(c, &st, f.Size)
+		savedClip := p.clip
+		defer func() { p.clip = savedClip }()
+		p.clipTo(w, h)
 	}
 	content := driver.Size{Width: max(f.Size.Width-border.Left-border.Right, 0), Height: max(f.Size.Height-border.Top-border.Bottom, 0)}
 	switch {
+	case gk == glFill:
+		if content.Width > 0 && content.Height > 0 {
+			m := p.mat.times(affine{1, 0, 0, 1, float64(border.Left), float64(border.Top)})
+			p.glItem(glItem{v: v, kind: glFill, size: content, mat: m, clip: p.clip, alpha: alpha})
+		}
 	case v.kind == driver.KindText && v.layout != nil && v.text != nil:
 		p.text(v)
 	case v.kind == driver.KindInput && v.inputConfig != nil:
 		p.input(v)
+	case p.muted():
+		// What the context would draw here goes in another segment's walk.
 	case v.kind == driver.KindCanvas && v.drawing != nil && content.Width > 0 && content.Height > 0:
 		c.call("save")
 		c.call("translate", float64(border.Left), float64(border.Top))
@@ -173,11 +245,100 @@ func (p *screenPainter) view(v *view, alpha float64) {
 		p.refreshIndicator(v, w)
 		p.translate(0-float64(v.offset.X), 0-float64(v.offset.Y))
 	}
+	if gk == glEffect {
+		p.effect(v, f.Size, alpha)
+		return
+	}
 	for _, child := range v.children {
 		if child.kind != driver.KindModal {
 			p.view(child, alpha)
 		}
 	}
+}
+
+// glItem records it, the next GL item of the walk, as the one that ends the walk's segment if it is, and draws the views after it only in the walk of the segment that follows it.
+func (p *screenPainter) glItem(it glItem) {
+	if p.seen == p.segment {
+		p.item = it
+	}
+	p.seen++
+	if p.seen == p.segment {
+		p.ctx = p.real
+	} else {
+		p.ctx = muted{p.real}
+	}
+}
+
+// effect leaves v's children of size points, at alpha, to its effect: in the walk the effect draws in, painted onto its picture.
+func (p *screenPainter) effect(v *view, size driver.Size, alpha float64) {
+	// The effect draws over v's box at v's origin, which the painter moved from to its content for a scroll view.
+	m := p.mat
+	if v.kind == driver.KindScroll {
+		m = m.times(affine{1, 0, 0, 1, float64(v.offset.X), float64(v.offset.Y)})
+	}
+	if p.seen == p.segment {
+		if pic, base, ok := p.gl.picture(v, float64(size.Width), float64(size.Height)); ok {
+			ctx, mat, clip, gl, item, content := p.ctx, p.mat, p.clip, p.gl, p.item, p.content
+			// What the picture holds is 2D only: GL's pictures inside an effect are left out.
+			p.ctx, p.mat, p.gl = pic, base, nil
+			if on, ok := content.(interface {
+				on(screenContext) screenContent
+			}); ok {
+				p.content = on.on(pic)
+			}
+			p.clip = [4]float64{math.Inf(-1), math.Inf(-1), math.Inf(1), math.Inf(1)}
+			pic.call("setTransform", base[0], base[1], base[2], base[3], base[4], base[5])
+			if v.kind == driver.KindScroll {
+				p.translate(0-float64(v.offset.X), 0-float64(v.offset.Y))
+			}
+			for _, child := range v.children {
+				if child.kind != driver.KindModal {
+					p.view(child, 1)
+				}
+			}
+			p.ctx, p.mat, p.clip, p.gl, p.item, p.content = ctx, mat, clip, gl, item, content
+		}
+	}
+	p.glItem(glItem{v: v, kind: glEffect, size: size, mat: m, clip: p.clip, alpha: alpha})
+}
+
+// muted reports whether the walk draws nothing where it is.
+func (p *screenPainter) muted() bool {
+	_, ok := p.ctx.(muted)
+	return ok
+}
+
+// holdsGL reports whether GL draws v or any of the views in it.
+func (p *screenPainter) holdsGL(v *view) bool {
+	if p.gl == nil {
+		return false
+	}
+	if p.gl.kind(v) != glNone {
+		return true
+	}
+	for _, child := range v.children {
+		if child.kind != driver.KindModal && p.holdsGL(child) {
+			return true
+		}
+	}
+	return false
+}
+
+// clipTo narrows clip to the box of w × h points at the painter's transform.
+func (p *screenPainter) clipTo(w, h float64) {
+	x0, y0, x1, y1 := p.mat.bounds(w, h)
+	p.clip = [4]float64{math.Max(p.clip[0], x0), math.Max(p.clip[1], y0), math.Min(p.clip[2], x1), math.Min(p.clip[3], y1)}
+}
+
+// bounds is the box, in m's space, of the box of w × h at the origin.
+func (m affine) bounds(w, h float64) (x0, y0, x1, y1 float64) {
+	x0, y0, x1, y1 = math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
+	for _, pt := range [][2]float64{{0, 0}, {w, 0}, {0, h}, {w, h}} {
+		x := m[0]*pt[0] + m[2]*pt[1] + m[4]
+		y := m[1]*pt[0] + m[3]*pt[1] + m[5]
+		x0, y0, x1, y1 = math.Min(x0, x), math.Min(y0, y), math.Max(x1, x), math.Max(y1, y)
+	}
+	return
 }
 
 // hasChildren reports whether v has children the painter draws with it.

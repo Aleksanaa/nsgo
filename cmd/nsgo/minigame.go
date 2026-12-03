@@ -63,8 +63,11 @@ func miniGamePlatformOf(target string) (miniGamePlatform, bool) {
 	return miniGamePlatform{}, false
 }
 
-// minigameTags are a mini game's tags: the mini program backend, its mini game variant, which paints on the screen canvas, and no shader compiler yet.
+// minigameTags are a mini game's tags: the mini program backend, its mini game variant, which paints on the screen canvas, and no shader compiler, which an app that draws no shader leaves out for its package's size.
 var minigameTags = []string{"nsgominiprogram", "nsgominigame", "nsgo_noshader"}
+
+// minigameGPUTags are the tags of a mini game that draws with shaders (shaderUse): the compilers stay in, and the screen draws through WebGL 2 (internal/platform/miniprogram/minigame_gl.go).
+var minigameGPUTags = []string{"nsgominiprogram", "nsgominigame"}
 
 // miniProgramPlatform is the mini program platform whose developer tool opens mg's projects too.
 func (mg miniGamePlatform) miniProgramPlatform() miniProgramPlatform {
@@ -95,13 +98,20 @@ func buildMiniGame(ctx context.Context, p *project, mg miniGamePlatform, dir str
 	if tsx != "" {
 		return fmt.Errorf("mini games run Go apps alone: this app links package tsx: %w", errors.ErrUnsupported)
 	}
+	tags := minigameTags
+	if use, err := shaderUse(ctx, p, env, minigameTags...); err != nil {
+		return err
+	} else if use != "" {
+		tags = minigameGPUTags
+		stage(ctx, "drawing with WebGL 2 for %s", use)
+	}
 	// What an earlier build or a packing tool wrote would count against the limits; the project file stays, keeping the AppID a developer tool wrote.
 	for _, name := range []string{"nsgo", miniprogramSubpackage, "resources", "subpackages"} {
 		if err := os.RemoveAll(filepath.Join(dir, name)); err != nil {
 			return err
 		}
 	}
-	module, err := buildMiniProgramModule(ctx, p, wasm, env, minigameTags, nil)
+	module, err := buildMiniProgramModule(ctx, p, wasm, env, tags, nil)
 	if err != nil {
 		return err
 	}
@@ -115,7 +125,7 @@ func buildMiniGame(ctx context.Context, p *project, mg miniGamePlatform, dir str
 	}
 	if mg.checkSizes(measureMiniGame(dir)) != nil {
 		stage(ctx, "compiling Go without inlining")
-		if module, err = buildMiniProgramModule(ctx, p, wasm, env, minigameTags, []string{"-gcflags=all=-l"}); err != nil {
+		if module, err = buildMiniProgramModule(ctx, p, wasm, env, tags, []string{"-gcflags=all=-l"}); err != nil {
 			return err
 		}
 		if err := writeFile(filepath.Join(dir, miniprogramSubpackage, "app.wasm.br"), module); err != nil {

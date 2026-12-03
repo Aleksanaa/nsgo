@@ -268,6 +268,13 @@ func checkTargets(ctx context.Context, p *project, target string, jobs int) erro
 					err = fmt.Errorf("dev client: %w", err)
 				}
 			}
+			if err == nil && repository && strings.HasPrefix(name, "minigame_") {
+				// A mini game that draws with shaders builds without nsgo_noshader, which takes the screen's WebGL code in.
+				err = goToolWithTags(ctx, p, env, minigameGPUTags, vetArgs(jobs, "./internal/platform/miniprogram/...", "./internal/platform/webgl/...")...)
+				if err != nil {
+					err = fmt.Errorf("WebGL: %w", err)
+				}
+			}
 			if err == nil && repository {
 				// Guard every checked target with go fix -diff so modernization regressions fail check.
 				err = goToolWithTags(ctx, p, env, targetTags(name), fixArgs(jobs, "./...")...)
@@ -284,6 +291,11 @@ func checkTargets(ctx context.Context, p *project, target string, jobs int) erro
 				return
 			}
 			outcomes[i].warnings = checkLinkedModuleTargets(ctx, p, name, env, targetTags(name))
+			if !repository && strings.HasPrefix(name, "miniprogram_") {
+				if use, err := shaderUse(ctx, p, env, targetTags(name)...); err == nil && use != "" {
+					outcomes[i].warnings = append(outcomes[i].warnings, name+": "+miniProgramShaderWarning(use))
+				}
+			}
 			s.done("vetted for "+name, "")
 		})
 	}

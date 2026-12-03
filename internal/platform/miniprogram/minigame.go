@@ -26,6 +26,8 @@ type game struct {
 	kb fieldKeyboard
 	// speaker plays the app's sounds, players and PCM outputs (minigame_audio.go).
 	speaker *gameAudio
+	// gl draws shader views, GPU views, effects and canvas shaders through the screen's WebGL 2 context, the views' 2D drawing going on a canvas of its own, in a game built with shaders where the host has WebGL 2 (minigame_gl.go); nil otherwise, and the screen is a 2D canvas.
+	gl *screenWebGL
 }
 
 // Run runs app in the mini game. Call it from main; it does not return.
@@ -51,6 +53,7 @@ func Run(app engine.App, opts Options) {
 	s.onImageLoad = gm.invalidate
 	s.appearance = opts.Appearance
 	s.env = s.environment()
+	s.env.GPU = gm.openGL()
 	s.m.reduce = s.env.ReduceMotion
 	size := s.size()
 	s.m.viewport = size
@@ -118,6 +121,7 @@ func (gm *game) event(args []js.Value) {
 		if gm.input.step(now) {
 			gm.invalidate()
 		}
+		gm.stepGL()
 		if gm.dirty {
 			gm.paintScreen()
 		}
@@ -164,7 +168,9 @@ func (gm *game) paintScreen() {
 	if gm.dark() {
 		background = 0x000000ff
 	}
-	gm.painter.paint(gm.m.viewport, background)
+	if !gm.paintGL(background) {
+		gm.painter.paint(gm.m.viewport, background)
+	}
 	gm.images.endPass()
 	if gm.painter.animating {
 		gm.invalidate()
