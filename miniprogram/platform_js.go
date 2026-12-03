@@ -15,3 +15,14 @@ func platformHost() host {
 	}
 	return jsHost{v}
 }
+
+// current is the build's kind with the platform host.js reports.
+func current() Container {
+	c := Container{Kind: buildKind}
+	if v := js.Global().Get("nsgoMP"); v.Type() == js.TypeObject {
+		if h := v.Get("host"); h.Type() == js.TypeObject {
+			c.Platform = Platform(str(h.Get("platform")))
+		}
+	}
+	return c
+}

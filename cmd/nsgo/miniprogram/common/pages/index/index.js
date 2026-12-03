@@ -1,8 +1,8 @@
 // The app's page: starts the app (nsgo/runtime.js), which keeps root and
 // ov up to date, and hands it the nsgo events of the views.
-const { start } = require('../../nsgo/runtime.js')
+const { start, pageShares } = require('../../nsgo/runtime.js')
 
-Page({
+const definition = {
   data: { root: null, ov: [], back: false },
 
   onLoad() {
@@ -11,11 +11,6 @@ Page({
         this.app = app
       })
       .catch((error) => console.error('nsgo: the app did not start', error))
-  },
-
-  // The host's share menu shares the card the app sets through package miniprogram's OnShareRequest, else this page with the mini program's name.
-  onShareAppMessage() {
-    return this.app ? this.app.shareMessage() : {}
   },
 
   onUnload() {
@@ -51,4 +46,13 @@ Page({
       if (this.app) this.app.event('keyboard', 0, Math.max(0, Number(h) || 0), Number(d) || 0.25)
     },
   },
-})
+}
+
+// Where NSGo reaches the share menu (WeChat, Douyin), the page answers it with the card the app sets through package miniprogram's OnShareRequest, else this page with the mini program's name. The runtime keeps the menu's share item hidden until the app calls ShowShareMenu or OnShareRequest, as defining the method shows it on WeChat.
+if (pageShares()) {
+  definition.onShareAppMessage = function () {
+    return this.app ? this.app.shareMessage() : {}
+  }
+}
+
+Page(definition)

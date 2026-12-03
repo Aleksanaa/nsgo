@@ -1,5 +1,7 @@
 // Package miniprogram reaches the host APIs WeChat's and Douyin's mini programs and mini games are built around for growth and revenue: the options the app launched or came back with, share cards and the host's share menu, a group's share ticket, the user's hosted data and the friend ranking the open data context draws, rewarded, interstitial and banner ads, virtual payments, subscribe messages and the game club button.
 //
+// Current tells whether the app runs as a mini program or a mini game, and in which platform's app, on every target.
+//
 // Each call answers ErrUnsupported, without asking the host, where cx.Env().HasMiniProgramAPI is false for its API: on every other target, on QQ and Alipay, and where the platform does not document the API for a mini program or a mini game (docs/public/en/miniprogram-host.md lists which). Answers run on cx's engine goroutine through core.Scope.Post, and none runs once cx is disposed.
 package miniprogram
 
@@ -191,7 +193,7 @@ func Share(cx *core.Scope, card ShareCard, done func(error)) {
 	h.share(card, reply)
 }
 
-// OnShareRequest makes fn's card what the host's share menu shares while cx lives: fn runs at once and again whenever the signals it reads change, as the host asks for the card synchronously, so the menu shares the latest. In a mini program the card opens the app's page with its Query. Without it, the menu shares the app with the platform's title and picture.
+// OnShareRequest makes fn's card what the host's share menu shares while cx lives: fn runs at once and again whenever the signals it reads change, as the host asks for the card synchronously, so the menu shares the latest. In a mini program the card opens the app's page with its Query. It shows the menu's share item, which stays hidden until the app calls OnShareRequest or ShowShareMenu where the platform leaves that to the app (WeChat, and Douyin's mini programs below base library 2.91.0), and hides it again when cx ends unless ShowShareMenu asked for it. Without a card, the menu shares the app with the platform's title and picture.
 func OnShareRequest(cx *core.Scope, fn func() ShareCard) {
 	h := bridge(cx, core.MiniProgramShareMenu)
 	if h == nil || fn == nil {
@@ -204,7 +206,7 @@ func OnShareRequest(cx *core.Scope, fn func() ShareCard) {
 	cx.Cleanup(func() { h.setShareCard(nil) })
 }
 
-// ShowShareMenu shows the share button in the host's menu, on WeChat with a group's share ticket in what a card shared to a group launches with when withShareTicket.
+// ShowShareMenu shows the share item in the host's menu for the rest of the run, on WeChat with a group's share ticket in what a card shared to a group launches with when withShareTicket. Until the app calls it or OnShareRequest, NSGo keeps the item hidden where the platform does (WeChat, and Douyin's mini programs below base library 2.91.0); elsewhere the platform decides, and Douyin's mini programs show it on every page from 2.91.0.
 func ShowShareMenu(cx *core.Scope, withShareTicket bool, done func(error)) {
 	reply := answer(cx, done)
 	h := bridge(cx, core.MiniProgramShareMenu)

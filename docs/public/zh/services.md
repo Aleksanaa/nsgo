@@ -880,7 +880,7 @@ ad.Show(func(err error) { /* 在其他平台上 errors.Is(err, miniprogram.ErrUn
 | `RequestPayment`、`RequestSubscribeMessage` | 支持 | 支持 | 支持 | — |
 | `NewGameClubButton` | 支持 | — | — | — |
 
-分享菜单分享 `OnShareRequest` 的函数返回的卡片，函数读取的信号变化时重新取卡片；未设置时以平台的标题和图片分享应用。小程序的菜单一开始就可以分享，卡片以其 `Query` 打开应用。`Share` 从游戏自己的按钮打开分享面板；微信不返回结果，所以面板一经请求，`done` 就收到 nil。`ShowShareMenu(cx, true, …)` 让分享到群的卡片在启动参数中带上微信群的 shareTicket，`ShareTicketInfo` 用它取得交给应用服务器解密的数据，`ShowRanking` 也可用它显示该群的排行。
+分享菜单分享 `OnShareRequest` 的函数返回的卡片，函数读取的信号变化时重新取卡片；未设置时以平台的标题和图片分享应用。小程序的卡片以其 `Query` 打开应用。在应用请求之前，菜单中的分享项保持平台的默认状态：平台默认不显示时（微信，以及基础库 2.91.0 以下的抖音小程序），应用调用 `ShowShareMenu` 或 `OnShareRequest` 后才显示，`OnShareRequest` 的作用域结束时再次隐藏，除非 `ShowShareMenu` 请求过；抖音小程序从 2.91.0 起在每个页面都显示分享项。`Share` 从游戏自己的按钮打开分享面板；微信不返回结果，所以面板一经请求，`done` 就收到 nil。`ShowShareMenu(cx, true, …)` 让分享到群的卡片在启动参数中带上微信群的 shareTicket，`ShareTicketInfo` 用它取得交给应用服务器解密的数据，`ShowRanking` 也可用它显示该群的排行。
 
 好友排行需要在 `nsgo.yaml` 中设置 `minigame.friend_ranking`，它为游戏加上 NSGo 的开放数据域（[构建](building.md#小游戏)）。`SetCloudStorage` 写入用户的分数，值为 JSON，其中 `wxgame`（微信）或 `ttgame`（抖音）对象含 `score` 和 `update_time`，也可以是一个数字；`ShowRanking` 让开放数据域按该键绘制好友的分数，从高到低，来源为 `miniprogram.RankingImage` 的图片按排行的尺寸显示它：
 
@@ -888,6 +888,14 @@ ad.Show(func(err error) { /* 在其他平台上 errors.Is(err, miniprogram.ErrUn
 miniprogram.SetCloudStorage(cx, map[string]string{"best": fmt.Sprintf(`{"wxgame":{"score":%d,"update_time":%d}}`, best, time.Now().Unix())}, nil)
 miniprogram.ShowRanking(cx, miniprogram.Ranking{Key: "best", Width: 300, Height: 400})
 core.Image{Source: miniprogram.RankingImage, Style: core.Style{Width: core.Pt(300), Height: core.Pt(400)}}
+```
+
+`miniprogram.Current()` 在所有目标上都能告诉应用以什么身份运行：`Kind` 为 `miniprogram.MiniGame`、`miniprogram.MiniProgram` 或 `miniprogram.None`，`Platform` 为宿主应用（`miniprogram.WeChat`、`Douyin`、`QQ` 或 `Alipay`）。它在整次运行中不变，可以据此去掉平台审核不允许的内容，例如微信中指向应用外部的链接：
+
+```go
+if miniprogram.Current().Kind == miniprogram.None {
+	children = append(children, ui.Button{Text: "隐私政策", OnPress: func() { cx.OpenURL(policyURL, nil) }})
+}
 ```
 
 小程序没有开放数据域，只能通过自己的服务器做好友排行。`RequestPayment` 传入平台自己的字段（由应用服务器签名），与应用内购买一样返回 `core.PurchaseCancelled`、`core.PurchaseFailed` 或 `core.PurchasesUnavailable`；发货前请在服务器上确认每笔订单。广告、游戏圈按钮和排行由宿主绘制在应用上方，应用的截图中不会出现。

@@ -68,10 +68,10 @@ var all = 0
 Object.keys(A).forEach(function (k) { all |= A[k] })
 check(hostjs.apisOf('wechat', stub(WX_GAME), true, 'nsgo-open') === all, 'a WeChat mini game has every API')
 check(hostjs.apisOf('wechat', stub(WX_GAME), true, '') === (all & ~A.ranking), 'the ranking needs the open data context')
-var wxProgram = stub(WX_GAME.concat(['onAppShow', 'requestVirtualPayment']))
+var wxProgram = stub(WX_GAME.concat(['onAppShow', 'hideShareMenu', 'requestVirtualPayment']))
 check(hostjs.apisOf('wechat', wxProgram, false, '') === (A.launch | A.shareMenu | A.shareTicket | A.rewardedAd | A.interstitialAd | A.payment | A.subscribe), 'a WeChat mini program ' + hostjs.apisOf('wechat', wxProgram, false, ''))
 check(hostjs.apisOf('douyin', stub(TT_GAME), true, 'nsgo-open') === (all & ~A.shareTicket & ~A.gameClub), 'a Douyin mini game')
-check(hostjs.apisOf('douyin', stub(['getLaunchOptionsSync', 'onAppShow', 'showShareMenu', 'createRewardedVideoAd']), false, '') === (A.launch | A.shareMenu), 'a Douyin mini program')
+check(hostjs.apisOf('douyin', stub(['getLaunchOptionsSync', 'onAppShow', 'showShareMenu', 'hideShareMenu', 'createRewardedVideoAd']), false, '') === (A.launch | A.shareMenu), 'a Douyin mini program')
 check(hostjs.apisOf('qq', stub(WX_GAME), true, 'x') === 0 && hostjs.apisOf('alipay', stub(WX_GAME), false, '') === 0, 'QQ and Alipay document none of them')
 check(hostjs.apisOf('wechat', stub(['getLaunchOptionsSync']), true, '') === 0, 'a host without onShow has no launch options')
 check(hostjs.apisOf('wechat', null, true, '') === 0, 'no host')`)
@@ -116,7 +116,7 @@ check(JSON.stringify(calls.onShareAppMessage[0]()) === '{"title":"B","query":"x=
 h.setShareCard(null)
 check(JSON.stringify(calls.onShareAppMessage[0]()) === '{}', 'no card shares the platform default')
 h.showShareMenu(true, function () {})
-check(calls.showShareMenu[0].withShareTicket === true, 'withShareTicket')
+check(calls.showShareMenu[1].withShareTicket === true, 'withShareTicket')
 var tt = stub(TT_GAME)
 failures.shareAppMessage = { errMsg: 'shareAppMessage:fail cancel', errNo: 10502 }
 var tth = hostjs.createHost('douyin', tt, { game: true })
@@ -124,10 +124,50 @@ tth.share({ title: 'T', imageUrl: 'x.png', templateId: 'tpl', query: 'a=b' }, fu
 check(answered && answered.cancelled && answered.code === 10502, 'Douyin reports a cancellation ' + JSON.stringify(answered))
 check(JSON.stringify(calls.shareAppMessage[1]).indexOf('"templateId":"tpl"') > 0 && !('imageUrl' in calls.shareAppMessage[1]), 'Douyin takes templateId and no picture')
 tth.showShareMenu(true, function () {})
-check(!('withShareTicket' in calls.showShareMenu[1]), 'Douyin has no share ticket')
-var mp = hostjs.createHost('wechat', stub(['showShareMenu']), {})
+check(!('withShareTicket' in calls.showShareMenu[2]), 'Douyin has no share ticket')
+var mp = hostjs.createHost('wechat', stub(['showShareMenu', 'hideShareMenu']), {})
 mp.setShareCard({ title: 'P', imageUrl: 'p.png', query: 'level=3' })
-check(JSON.stringify(mp.shareMessage()) === '{"title":"P","imageUrl":"p.png","path":"pages/index/index?level=3"}', 'a mini program shares its page ' + JSON.stringify(mp.shareMessage()))`)
+check(JSON.stringify(mp.shareMessage()) === '{"title":"P","imageUrl":"p.png","path":"/pages/index/index?level=3"}', 'a mini program shares its page ' + JSON.stringify(mp.shareMessage()))`)
+}
+
+// TestMiniProgramHostShareMenuOptIn holds the share item to the app's asking: hidden at a WeChat page's load though the page defines onShareAppMessage, shown by OnShareRequest's first card or ShowShareMenu, hidden again when the card goes unless ShowShareMenu asked; Douyin's pages are hidden only below base library 2.91.0, where defining the method shows the item, and QQ's and Alipay's pages leave the method out.
+func TestMiniProgramHostShareMenuOptIn(t *testing.T) {
+	vm := hostTestVM(t)
+	runJS(t, vm, `var names = ['getLaunchOptionsSync', 'onAppShow', 'showShareMenu', 'hideShareMenu']
+check(hostjs.pageShares('wechat') && hostjs.pageShares('douyin') && !hostjs.pageShares('qq') && !hostjs.pageShares('alipay'), 'the page defines onShareAppMessage on WeChat and Douyin only')
+var wx = stub(names)
+var mp = hostjs.createHost('wechat', wx, {})
+check(calls.hideShareMenu.length === 1 && !calls.showShareMenu, 'a WeChat page hides the item at load')
+mp.setShareCard({ title: 'A' })
+mp.setShareCard({ title: 'B' })
+check(calls.showShareMenu.length === 1 && calls.showShareMenu[0].withShareTicket === false, 'the first card shows it, once')
+mp.setShareCard(null)
+check(calls.hideShareMenu.length === 2, 'the card going hides it again')
+mp.showShareMenu(true, function () {})
+mp.setShareCard({ title: 'C' })
+mp.setShareCard(null)
+check(calls.showShareMenu.length === 2 && calls.showShareMenu[1].withShareTicket === true && calls.hideShareMenu.length === 2, 'after ShowShareMenu a card neither shows nor hides it')
+calls = {}
+var g = hostjs.createHost('wechat', stub(WX_GAME.concat(['hideShareMenu'])), { game: true })
+check(!calls.hideShareMenu && !calls.showShareMenu, 'a WeChat mini game keeps the item disabled as the platform does, without calls')
+g.setShareCard({ title: 'G' })
+check(calls.showShareMenu.length === 1 && calls.onShareAppMessage.length === 1, 'a mini game card registers the listener and shows the item')
+calls = {}
+var tt = stub(names)
+tt.getSystemInfoSync = function () { return { SDKVersion: '2.90.9' } }
+hostjs.createHost('douyin', tt, {})
+check(JSON.stringify(calls.hideShareMenu) === '[{"menus":["share"]}]', 'Douyin below 2.91.0 hides the share item only ' + JSON.stringify(calls.hideShareMenu))
+calls = {}
+tt.getSystemInfoSync = function () { return { SDKVersion: '3.10.0' } }
+var dp = hostjs.createHost('douyin', tt, {})
+check(!calls.hideShareMenu, 'Douyin from 2.91.0 shows it on every page anyway')
+dp.setShareCard({ title: 'D' })
+dp.setShareCard(null)
+check(calls.showShareMenu.length === 1 && !calls.hideShareMenu, 'nor hides it when the card goes')
+calls = {}
+hostjs.createHost('qq', stub(names), {})
+hostjs.createHost('alipay', stub(names), {})
+check(!calls.hideShareMenu && !calls.showShareMenu, 'QQ and Alipay are left alone')`)
 }
 
 func TestMiniProgramHostDataAndRanking(t *testing.T) {
@@ -349,6 +389,30 @@ func TestMiniGameFriendRankingDeclaresTheOpenDataContext(t *testing.T) {
 		configured := strings.Contains(string(config), `"openData": "nsgo-open"`)
 		if declared != ranking || configured != ranking || (err == nil) != ranking {
 			t.Errorf("friend_ranking %v: game.json declares %v, config.js names %v, index.js written %v", ranking, declared, configured, err == nil)
+		}
+	}
+}
+
+// TestMiniProgramPageSharesWhereTheMenuIsReached loads the page with pageShares true and false: only the first defines onShareAppMessage, which answers the app's card, or {} before the app starts.
+func TestMiniProgramPageSharesWhereTheMenuIsReached(t *testing.T) {
+	src, err := miniprogramRuntime.ReadFile("miniprogram/common/pages/index/index.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, shares := range []bool{true, false} {
+		vm := jsvm.New()
+		vm.Set("shares", shares)
+		runJS(t, vm, `var pageDef
+function Page(d) { pageDef = d }
+function require() { return { start() { return new Promise(function () {}) }, pageShares() { return shares } } }`)
+		runJS(t, vm, string(src))
+		got := runJS(t, vm, `typeof pageDef.onShareAppMessage === 'function' ? JSON.stringify([pageDef.onShareAppMessage.call({}), pageDef.onShareAppMessage.call({ app: { shareMessage: function () { return { path: '/p' } } } })]) : 'none'`)
+		want := "none"
+		if shares {
+			want = `[{},{"path":"/p"}]`
+		}
+		if got != want {
+			t.Errorf("pageShares %v: onShareAppMessage %s, want %s", shares, got, want)
 		}
 	}
 }

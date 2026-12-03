@@ -20,7 +20,7 @@ func runAlipayPage(t *testing.T) *jsvm.Runtime {
 	if _, err := vm.RunString(`
 var pageDef
 function Page(d) { pageDef = d }
-function require() { return { start() { return Promise.resolve({ event() {}, stop() {} }) } } }
+function require() { return { start() { return Promise.resolve({ event() {}, stop() {} }) }, pageShares() { return false } } }
 `); err != nil {
 		t.Fatal(err)
 	}

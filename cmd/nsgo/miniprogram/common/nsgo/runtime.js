@@ -398,4 +398,9 @@ function start(page, host = mpHost()) {
     })
 }
 
-module.exports = { start, device, deviceModelOf, osOf, instantiate, utf8Encode, utf8Decode, goGlobal, TextEncoder, TextDecoder }
+/** Whether the app's page defines onShareAppMessage for package miniprogram's share menu (host.js's pageShares). */
+function pageShares() {
+  return hostAPIs.pageShares(config.platform)
+}
+
+module.exports = { start, pageShares, device, deviceModelOf, osOf, instantiate, utf8Encode, utf8Decode, goGlobal, TextEncoder, TextDecoder }

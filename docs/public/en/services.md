@@ -1039,7 +1039,7 @@ ad.Show(func(err error) { /* errors.Is(err, miniprogram.ErrUnsupported) off the 
 | `RequestPayment`, `RequestSubscribeMessage` | yes | yes | yes | — |
 | `NewGameClubButton` | yes | — | — | — |
 
-The share menu shares the card `OnShareRequest`'s function returns, again whenever the signals it reads change; without one it shares the app with the platform's title and picture. A mini program's menu shares from the start, and its card opens the app with the card's `Query`. `Share` opens the share sheet from the game's own button; WeChat reports no result, so its `done` gets nil once the sheet is asked for. `ShowShareMenu(cx, true, …)` puts a WeChat group's share ticket in what a card shared to a group launches with, which `ShareTicketInfo` turns into data for the app's server to decrypt, and which ranks that group in `ShowRanking`.
+The share menu shares the card `OnShareRequest`'s function returns, again whenever the signals it reads change; without one it shares the app with the platform's title and picture. A mini program's card opens the app with the card's `Query`. The menu's share item stays as the platform has it until the app asks: where the platform leaves it off (WeChat, and Douyin's mini programs below base library 2.91.0) it shows once the app calls `ShowShareMenu` or `OnShareRequest`, and hides again when `OnShareRequest`'s scope ends unless `ShowShareMenu` asked; Douyin's mini programs show it on every page from 2.91.0. `Share` opens the share sheet from the game's own button; WeChat reports no result, so its `done` gets nil once the sheet is asked for. `ShowShareMenu(cx, true, …)` puts a WeChat group's share ticket in what a card shared to a group launches with, which `ShareTicketInfo` turns into data for the app's server to decrypt, and which ranks that group in `ShowRanking`.
 
 A friend ranking needs `nsgo.yaml`'s `minigame.friend_ranking`, which adds NSGo's open data context to the game ([building](building.md#mini-programs)). `SetCloudStorage` writes the user's score as JSON whose `wxgame` (WeChat) or `ttgame` (Douyin) object holds `score` and `update_time`, or as a plain number; `ShowRanking` has the context draw the friends' scores under that key, highest first, and an image whose source is `miniprogram.RankingImage` shows them at the ranking's size:
 
@@ -1047,6 +1047,14 @@ A friend ranking needs `nsgo.yaml`'s `minigame.friend_ranking`, which adds NSGo'
 miniprogram.SetCloudStorage(cx, map[string]string{"best": fmt.Sprintf(`{"wxgame":{"score":%d,"update_time":%d}}`, best, time.Now().Unix())}, nil)
 miniprogram.ShowRanking(cx, miniprogram.Ranking{Key: "best", Width: 300, Height: 400})
 core.Image{Source: miniprogram.RankingImage, Style: core.Style{Width: core.Pt(300), Height: core.Pt(400)}}
+```
+
+`miniprogram.Current()` tells what the app runs as, on every target: `Kind` is `miniprogram.MiniGame`, `miniprogram.MiniProgram` or `miniprogram.None`, and `Platform` the host app (`miniprogram.WeChat`, `Douyin`, `QQ` or `Alipay`). It holds for the whole run, so branch on it to leave out what a platform's review refuses, such as WeChat's links to outside the app:
+
+```go
+if miniprogram.Current().Kind == miniprogram.None {
+	children = append(children, ui.Button{Text: "Privacy policy", OnPress: func() { cx.OpenURL(policyURL, nil) }})
+}
 ```
 
 Mini programs have no open data context, so they rank friends only through their own server. `RequestPayment` passes the platform's own fields, which the app's server signs, and answers `core.PurchaseCancelled`, `core.PurchaseFailed` or `core.PurchasesUnavailable` as in-app purchases do; confirm each order on the server before delivering it. The ads, the game club button and the ranking are drawn by the host over the app, which a screenshot of the app does not show.

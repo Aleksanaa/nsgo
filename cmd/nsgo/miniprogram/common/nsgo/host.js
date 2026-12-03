@@ -39,7 +39,7 @@ const DOCUMENTED = {
     },
     program: {
       launch: ['getLaunchOptionsSync', 'onAppShow'],
-      shareMenu: ['showShareMenu'],
+      shareMenu: ['showShareMenu', 'hideShareMenu'],
       shareTicket: ['getShareInfo'],
       rewardedAd: ['createRewardedVideoAd'],
       interstitialAd: ['createInterstitialAd'],
@@ -62,7 +62,7 @@ const DOCUMENTED = {
     },
     program: {
       launch: ['getLaunchOptionsSync', 'onAppShow'],
-      shareMenu: ['showShareMenu'],
+      shareMenu: ['showShareMenu', 'hideShareMenu'],
     },
   },
 }
@@ -77,6 +77,32 @@ function apisOf(platform, api, game, openData) {
     if (table[name].every((f) => typeof api[f] === 'function')) bits |= API[name]
   }
   return bits
+}
+
+/** Whether a mini program's page defines onShareAppMessage, which the menu needs to share the app's card: on the platforms whose share menu NSGo reaches (WeChat and Douyin). QQ's and Alipay's pages leave it out, so their menus stay as the platform has them. */
+function pageShares(platform) {
+  return !!(DOCUMENTED[platform] && DOCUMENTED[platform].program.shareMenu)
+}
+
+/** Whether version a (major.minor.patch) is below b. */
+function versionBelow(a, b) {
+  const x = String(a || '').split('.').map(Number)
+  const y = String(b).split('.').map(Number)
+  for (let i = 0; i < y.length; i++) {
+    const p = x[i] || 0
+    if (p !== y[i]) return p < y[i]
+  }
+  return false
+}
+
+/**
+ * Whether the host's menu leaves out the share item until the app asks for it, so NSGo keeps it out until then: WeChat's mini games disable it until showShareMenu, and WeChat's mini program pages show it only for a page that defines onShareAppMessage, which NSGo's page does; Douyin's mini program pages did the same below base library 2.91.0 and show it on every page from then on. Douyin's mini games are left as the platform has them.
+ */
+function menuOffByDefault(platform, api, game) {
+  if (platform === 'wechat') return true
+  if (platform !== 'douyin' || game) return false
+  const info = typeof api.getSystemInfoSync === 'function' ? api.getSystemInfoSync() : null
+  return !!info && versionBelow(info.SDKVersion, '2.91.0')
 }
 
 /** The error Go reads from a host's fail answer, or from what a call threw: its code (errCode, errNo or errno) and message (errMsg). */
@@ -134,7 +160,7 @@ function launchOf(o) {
 }
 
 /** The page a mini program's share opens, with the card's query. */
-const PAGE = 'pages/index/index'
+const PAGE = '/pages/index/index'
 
 /** The share card for the platform's API from Go's (title, imageUrl, templateId, query): WeChat's mini games take imageUrlId, Douyin's templateId, and a mini program's card names the page with the query. */
 function shareOf(platform, game, c) {
@@ -168,6 +194,20 @@ function createHost(platform, api, { game = false, openData = '' } = {}) {
   const has = (name) => (apis & API[name]) !== 0
   let card = null
   let menuListening = false
+  // The share item shows once the app asks: asked by ShowShareMenu, carded while OnShareRequest sets a card.
+  let asked = false
+  let carded = false
+  const offByDefault = !!api && menuOffByDefault(platform, api, game)
+  const showMenu = (withShareTicket, done) => {
+    const o = platform === 'wechat' ? { withShareTicket: !!withShareTicket } : {}
+    request((x) => api.showShareMenu(x), o, done)
+  }
+  const hideMenu = () => {
+    if (typeof api.hideShareMenu !== 'function') return
+    request((x) => api.hideShareMenu(x), platform === 'douyin' ? { menus: ['share'] } : {}, () => {})
+  }
+  // A mini program's page defines onShareAppMessage (pageShares), which on these hosts shows the share item by itself: hide it until the app asks.
+  if (!game && offByDefault && pageShares(platform)) hideMenu()
   let openContext = null
   const openDataContext = () => {
     if (!openContext && has('ranking')) openContext = api.getOpenDataContext()
@@ -245,6 +285,8 @@ function createHost(platform, api, { game = false, openData = '' } = {}) {
   }
   const host = {
     apis,
+    /** The platform, which Go reports as miniprogram.Current's Platform. */
+    platform,
     /** The options the game or program launched with. */
     launch: () => launchOf(api.getLaunchOptionsSync()),
     /** Calls fn with the options of each return to the foreground; returns what stops it, after which fn is never called, even on a host without offShow or offAppShow, where the listener stays registered (Go releases fn). */
@@ -276,20 +318,24 @@ function createHost(platform, api, { game = false, openData = '' } = {}) {
       }
       request((x) => api.shareAppMessage(x), o, (e) => done(e && Object.assign(e, { cancelled: cancelled(e) })))
     },
-    /** Sets the card the host's share menu shares, null for the host's own; the first call starts answering the host's menu. */
+    /** Sets the card the host's share menu shares, null for the host's own; the first call starts answering the host's menu. A card shows the share item unless ShowShareMenu already did, and null hides it again where the host keeps it hidden until asked. */
     setShareCard(c) {
       card = c
       if (game && !menuListening && has('shareMenu')) {
         menuListening = true
         api.onShareAppMessage(() => shareOf(platform, game, card))
       }
+      if (!has('shareMenu') || asked || carded === !!c) return
+      carded = !!c
+      if (carded) showMenu(false, () => {})
+      else if (offByDefault) hideMenu()
     },
     /** What a mini program's page answers from onShareAppMessage. */
     shareMessage: () => shareOf(platform, game, card),
     /** Shows the share button in the host's menu, WeChat's with the group's share ticket when withShareTicket. */
     showShareMenu(withShareTicket, done) {
-      const o = platform === 'wechat' ? { withShareTicket: !!withShareTicket } : {}
-      request((x) => api.showShareMenu(x), o, (e) => done(e))
+      asked = true
+      showMenu(withShareTicket, (e) => done(e))
     },
     /** The encrypted data of a group's share ticket, for the app's server to decrypt. */
     shareInfo(ticket, done) {
@@ -421,4 +467,4 @@ function createHost(platform, api, { game = false, openData = '' } = {}) {
   return host
 }
 
-module.exports = { API, DOCUMENTED, apisOf, launchOf, shareOf, failure, createHost }
+module.exports = { API, DOCUMENTED, apisOf, pageShares, menuOffByDefault, launchOf, shareOf, failure, createHost }
