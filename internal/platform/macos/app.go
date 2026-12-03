@@ -379,13 +379,13 @@ func (s *surface) fitPanel(f driver.WindowFrame) {
 	s.setPanelFrame(frame, f.Animated, time.Now())
 }
 
-// orderPanelFront shows a panel in front. Tests deliver their keyboard input directly unless they opt in to activation; NoActivate panels never take the keyboard.
+// orderPanelFront shows a panel in front, as the key window unless it never takes the keyboard: then orderFrontRegardless leaves the key window, and the app in front, as they are. A test's panel takes the keyboard only with the run's opt-in to activation, as making a panel key activates the test app, and hides only on Surface.BlurWindow.
 func (s *surface) orderPanelFront() {
-	if s.noActivate || s.test != nil {
+	if s.noActivate || (s.test != nil && !s.test.activate) {
 		s.window.Send(sel("orderFrontRegardless"))
 	} else {
 		s.window.Send(sel("makeKeyAndOrderFront:"), objc.ID(0))
-		if s.hideOnBlur {
+		if s.hideOnBlur && s.test == nil {
 			s.watchOutsideClicks()
 		}
 	}
