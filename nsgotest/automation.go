@@ -341,7 +341,7 @@ func (g *agent) Do(request []byte) []byte {
 func (g *agent) do(req automation.Request) (any, *automation.Error) {
 	params := automation.Params[req.Method]
 	switch req.Method {
-	case automation.Status, automation.Logs, automation.Reload:
+	case automation.Status, automation.Logs, automation.Reload, automation.Record, automation.Export:
 		params = nil
 	}
 	if params == nil {
@@ -386,7 +386,7 @@ func (g *agent) do(req automation.Request) (any, *automation.Error) {
 		default:
 			return nil, automation.Errorf(automation.InvalidRequest, "no press mode %q: tap, long or right", p.Mode)
 		}
-		return g.step(p.Window, p.Selector, p.Snapshot, step)
+		return g.step(p.Window, p.Selector, p.Snapshot, step, func(sel string) string { return pressLine(sel, p.Mode, p.At) })
 	case *automation.TypeParams:
 		return g.step(p.Window, p.Selector, p.Snapshot, func(a *App) {
 			if p.Clear {
@@ -401,7 +401,7 @@ func (g *agent) do(req automation.Request) (any, *automation.Error) {
 			if !p.Clear && p.Text == "" && !p.Submit {
 				a.Focus(p.Selector)
 			}
-		})
+		}, func(sel string) string { return typeLine(sel, p) })
 	case *automation.KeyParams:
 		if p.Key == "" {
 			return nil, automation.Errorf(automation.InvalidRequest, "key names no key")
@@ -412,13 +412,20 @@ func (g *agent) do(req automation.Request) (any, *automation.Error) {
 			} else {
 				a.Key(p.Key)
 			}
+		}, func(sel string) string {
+			if sel != "" {
+				return appCall("KeyPress", sel, p.Key)
+			}
+			return appCall("Key", p.Key)
 		})
 	case *automation.ScrollParams:
 		if p.By == 0 && p.To == nil {
 			return nil, automation.Errorf(automation.InvalidRequest, "scroll needs by or to")
 		}
+		// A scroll to an offset is recorded as the distance it scrolled, which a test that starts afresh scrolls by.
+		var by driver.Points
 		return g.step(p.Window, p.Selector, p.Snapshot, func(a *App) {
-			by := driver.Points(p.By)
+			by = driver.Points(p.By)
 			if p.To != nil {
 				v := scrollViewOf(a, p.Selector)
 				at := v.Offset.Y
@@ -428,7 +435,7 @@ func (g *agent) do(req automation.Request) (any, *automation.Error) {
 				by = driver.Points(*p.To) - at
 			}
 			a.Scroll(p.Selector, by)
-		})
+		}, func(sel string) string { return fmt.Sprintf("app.Scroll(%s, %s)", goString(sel), goPoints(by)) })
 	case *automation.DragParams:
 		if len(p.Path) == 0 {
 			return nil, automation.Errorf(automation.InvalidRequest, "drag needs a path")
@@ -437,15 +444,19 @@ func (g *agent) do(req automation.Request) (any, *automation.Error) {
 		for i, q := range p.Path {
 			path[i] = driver.Point{X: driver.Points(q.X), Y: driver.Points(q.Y)}
 		}
+		var at *driver.Point
+		if p.At != nil {
+			at = &driver.Point{X: driver.Points(p.At.X), Y: driver.Points(p.At.Y)}
+		}
 		return g.step(p.Window, p.Selector, p.Snapshot, func(a *App) {
-			if p.At != nil {
-				a.DragAt(p.Selector, driver.Point{X: driver.Points(p.At.X), Y: driver.Points(p.At.Y)}, path...)
+			if at != nil {
+				a.DragAt(p.Selector, *at, path...)
 			} else {
 				a.Drag(p.Selector, path...)
 			}
-		})
+		}, func(sel string) string { return dragLine(sel, at, path) })
 	case *automation.HoverParams:
-		return g.step(p.Window, p.Selector, p.Snapshot, func(a *App) { a.Hover(p.Selector) })
+		return g.step(p.Window, p.Selector, p.Snapshot, func(a *App) { a.Hover(p.Selector) }, func(sel string) string { return appCall("Hover", sel) })
 	case *automation.MenuParams:
 		return g.menu(p)
 	case *automation.AlertParams:
@@ -574,22 +585,25 @@ func match(a *App, selector string) *automation.Error {
 	return nil
 }
 
-// step takes a step in window, on what selector names when given, and answers how the app came to rest.
-func (g *agent) step(window uint32, selector string, snapshot bool, step func(a *App)) (any, *automation.Error) {
-	_, f, err := g.window(window)
+// step takes a step in window, on what selector names when given, and answers how the app came to rest and the step as line writes it for a stable form of selector, derived before the step, which may remove what it names.
+func (g *agent) step(window uint32, selector string, snapshot bool, step func(a *App), line func(sel string) string) (any, *automation.Error) {
+	id, f, err := g.window(window)
 	if err != nil {
 		return nil, err
 	}
 	a := f.app
+	sel, note := selector, ""
 	if selector != "" {
 		if err := match(a, selector); err != nil {
 			return nil, err
 		}
+		sel, note, _ = stableSelector(selector, a.resolve)
 	}
+	note = joinNotes(g.windowNote(id), note)
 	if err := g.tb.try(func() { step(a) }); err != nil {
 		return nil, err
 	}
-	r := automation.StepResult{Settled: a.target == nil || a.target.quiet}
+	r := automation.StepResult{Settled: a.target == nil || a.target.quiet, Line: line(sel), Note: note}
 	if snapshot {
 		r.Snapshot = outline(a, false, false)
 	}
@@ -597,7 +611,7 @@ func (g *agent) step(window uint32, selector string, snapshot bool, step func(a 
 }
 
 func (g *agent) find(p *automation.FindParams) (any, *automation.Error) {
-	_, f, err := g.window(p.Window)
+	id, f, err := g.window(p.Window)
 	if err != nil {
 		return nil, err
 	}
@@ -622,6 +636,12 @@ func (g *agent) find(p *automation.FindParams) (any, *automation.Error) {
 	if len(r.Elements) == 0 {
 		return nil, automation.Errorf(automation.NoMatch, "no view matches %q", p.Selector)
 	}
+	resolve := f.app.resolve
+	if p.Mounted {
+		resolve = func(sel *selector) []*View { return f.app.resolveIn(sel, f.app.mounted()) }
+	}
+	sel, note, _ := stableSelector(p.Selector, resolve)
+	r.Line, r.Note = findLine(sel, p.Mounted, len(r.Elements)), joinNotes(g.windowNote(id), note)
 	return r, nil
 }
 
@@ -652,7 +672,7 @@ func (g *agent) menu(p *automation.MenuParams) (any, *automation.Error) {
 		}
 	}
 	if p.Popup {
-		return g.step(id, "", p.Snapshot, func(a *App) { a.ChoosePopup(p.Path...) })
+		return g.step(id, "", p.Snapshot, func(a *App) { a.ChoosePopup(p.Path...) }, func(string) string { return appCall("ChoosePopup", p.Path...) })
 	}
 	owner := f
 	var item *driver.MenuEntry
@@ -732,7 +752,12 @@ func (g *agent) menu(p *automation.MenuParams) (any, *automation.Error) {
 			return nil, err
 		}
 	}
-	r := automation.StepResult{Settled: f == nil || f.app.target == nil || f.app.target.quiet}
+	r := automation.StepResult{Settled: f == nil || f.app.target == nil || f.app.target.quiet, Line: appCall("ChooseMenu", p.Path...)}
+	if p.Dock {
+		r.Line = appCall("ChooseDockMenu", p.Path...)
+	} else if f != nil {
+		r.Note = g.windowNote(id)
+	}
 	if p.Snapshot && f != nil {
 		r.Snapshot = outline(f.app, false, false)
 	}
@@ -823,6 +848,16 @@ func (g *agent) alert(p *automation.AlertParams) (any, *automation.Error) {
 	if index < -1 || index >= len(s.alert.Actions) {
 		return nil, automation.Errorf(automation.InvalidRequest, "the alert has no button %d: %d buttons", index, len(s.alert.Actions))
 	}
+	// Checked before the answer takes the alert away.
+	note := ""
+	if all := g.alerts(nil); all[0].f != s.f || all[0].index != s.index {
+		note = fmt.Sprintf("nsgotest's Answer answers the oldest alert, not alert %d of window %d", s.alert.ID, s.window)
+	}
+	answered := func() automation.AlertResult {
+		r := list()
+		r.Line, r.Note = fmt.Sprintf("app.Answer(%d)", index), note
+		return r
+	}
 	a := s.f.app
 	if a.target == nil {
 		// By its place, as a model's surfaces number their alerts alike, answered to the surface that showed it.
@@ -830,7 +865,7 @@ func (g *agent) alert(p *automation.AlertParams) (any, *automation.Error) {
 		if err := g.tb.try(func() { a.answerAt(s.index, index); a.done() }); err != nil {
 			return nil, err
 		}
-		return list(), nil
+		return answered(), nil
 	}
 	live := testhost.Live(s.f.key.graph, s.f.key.id)
 	if live == nil {
@@ -844,11 +879,11 @@ func (g *agent) alert(p *automation.AlertParams) (any, *automation.Error) {
 	if err := g.tb.try(a.target.settle); err != nil {
 		return nil, err
 	}
-	return list(), nil
+	return answered(), nil
 }
 
 func (g *agent) wait(p *automation.WaitParams) (any, *automation.Error) {
-	_, f, err := g.window(p.Window)
+	id, f, err := g.window(p.Window)
 	if err != nil {
 		return nil, err
 	}
@@ -860,6 +895,8 @@ func (g *agent) wait(p *automation.WaitParams) (any, *automation.Error) {
 		timeout = settleWait
 	}
 	a := f.app
+	// A ref shown now is named before the wait, which may be for it to go; one not shown yet once it shows.
+	sel, note, named := stableSelector(p.Selector, a.resolve)
 	deadline := time.Now().Add(timeout)
 	for {
 		if a.target != nil {
@@ -870,7 +907,11 @@ func (g *agent) wait(p *automation.WaitParams) (any, *automation.Error) {
 			return nil, err
 		}
 		if n := len(a.Query(p.Selector)); n > 0 != p.Gone {
-			return automation.StepResult{Settled: true}, nil
+			if !named && !p.Gone {
+				sel, note, _ = stableSelector(p.Selector, a.resolve)
+			}
+			n = len(appViews(a.Query(p.Selector)))
+			return automation.StepResult{Settled: true, Line: waitLine(sel, p.Gone, n, timeout), Note: joinNotes(g.windowNote(id), note)}, nil
 		}
 		if time.Now().After(deadline) {
 			if p.Gone {

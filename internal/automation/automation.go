@@ -6,7 +6,7 @@ import (
 	"fmt"
 )
 
-// Request asks the app, or the tool for Status, Logs and Reload, to do Method with Params, one of the params types below.
+// Request asks the app, or the tool for Status, Logs, Reload, Record and Export, to do Method with Params, one of the params types below.
 type Request struct {
 	ID     uint64          `json:"id"`
 	Method string          `json:"method"`
@@ -91,6 +91,12 @@ const (
 	Reload = "reload"
 )
 
+// nsgo mcp's own methods, which reach no app: they record the steps an agent takes and export them as an nsgotest test.
+const (
+	Record = "record"
+	Export = "export"
+)
+
 // Params are each method's params type, as a new value.
 var Params = map[string]func() any{
 	Windows: func() any { return &WindowsParams{} }, Snapshot: func() any { return &SnapshotParams{} },
@@ -102,6 +108,7 @@ var Params = map[string]func() any{
 	Screenshot: func() any { return &ScreenshotParams{} },
 	Status:     func() any { return &StatusParams{} }, Logs: func() any { return &LogsParams{} },
 	Reload: func() any { return &ReloadParams{} },
+	Record: func() any { return &RecordParams{} }, Export: func() any { return &ExportParams{} },
 }
 
 // Point is a point in a view's own points, from its top left.
@@ -219,6 +226,20 @@ type LogsParams struct {
 // ReloadParams build and start the app again.
 type ReloadParams struct{}
 
+// RecordParams start recording the steps taken, afresh, or stop.
+type RecordParams struct {
+	Stop bool `json:"stop,omitempty" jsonschema:"stop recording, keeping the steps for export"`
+}
+
+// ExportParams export the steps recorded as an nsgotest test.
+type ExportParams struct {
+	Name      string `json:"name,omitempty" jsonschema:"the test function's name, starting with Test; TestRecorded by default"`
+	File      string `json:"file,omitempty" jsonschema:"also write the test to this file beside the app's main package, a bare name ending in _test.go; without it nothing is written"`
+	Overwrite bool   `json:"overwrite,omitempty" jsonschema:"replace the file when it exists"`
+	Root      string `json:"root,omitempty" jsonschema:"the Go expression the test starts, such as Root or app.Root, when it is not what the package's nsgo.Run runs"`
+	App       bool   `json:"app,omitempty" jsonschema:"root is the app's function, func(app *core.Scope), started with nsgotest.StartApp rather than a root view's with nsgotest.Start"`
+}
+
 // Window is a window or embedded view the process shows.
 type Window struct {
 	ID uint32 `json:"id"`
@@ -254,6 +275,9 @@ type Element struct {
 // FindResult lists what a selector matched, in the order a user finds it.
 type FindResult struct {
 	Elements []Element `json:"elements"`
+	// Line is the find as nsgotest calls on app asserting what it found exists; Note says what the line could not keep.
+	Line string `json:"line,omitempty"`
+	Note string `json:"note,omitempty"`
 }
 
 // SnapshotResult outlines what a window shows, an element a line: `- button "Add" [view:12] id=add focused`.
@@ -266,6 +290,9 @@ type SnapshotResult struct {
 type StepResult struct {
 	Settled  bool   `json:"settled"`
 	Snapshot string `json:"snapshot,omitempty"`
+	// Line is the step as nsgotest calls on app, one or more Go statements, with a view:<ref> replaced by a stable selector; Note says what the line could not keep.
+	Line string `json:"line,omitempty"`
+	Note string `json:"note,omitempty"`
 }
 
 // ScreenshotResult is a window as a PNG, in pixels.
@@ -287,6 +314,9 @@ type AlertInfo struct {
 // AlertResult lists the alerts showing, oldest first, after any answer.
 type AlertResult struct {
 	Alerts []AlertInfo `json:"alerts"`
+	// Line is an answer as nsgotest calls on app, empty for a listing; Note says what the line could not keep.
+	Line string `json:"line,omitempty"`
+	Note string `json:"note,omitempty"`
 }
 
 // StatusResult is how the app's build and run stand.

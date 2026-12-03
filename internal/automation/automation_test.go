@@ -39,13 +39,13 @@ func TestReply(t *testing.T) {
 }
 
 func TestEveryMethodHasParams(t *testing.T) {
-	for _, m := range []string{Windows, Snapshot, Find, Press, Type, Key, Scroll, Drag, Hover, Menu, Alert, Wait, Screenshot, Status, Logs, Reload} {
+	for _, m := range []string{Windows, Snapshot, Find, Press, Type, Key, Scroll, Drag, Hover, Menu, Alert, Wait, Screenshot, Status, Logs, Reload, Record, Export} {
 		if Params[m] == nil {
 			t.Errorf("%s has no params type", m)
 		}
 	}
-	if len(Params) != 16 {
-		t.Errorf("%d params types for 16 methods", len(Params))
+	if len(Params) != 18 {
+		t.Errorf("%d params types for 18 methods", len(Params))
 	}
 }
 
