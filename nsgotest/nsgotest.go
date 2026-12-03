@@ -1225,11 +1225,16 @@ func (a *App) runFrame() {
 	}
 }
 
-// WaitFor settles until selector matches a view, failing the test after
-// timeout of real time. Use it for work on other goroutines.
+// WaitFor settles until selector matches exactly one visible view and returns it, failing the test after timeout of real time. Use it for work on other goroutines. A selector still matching several views when the time is up fails naming how many and how to narrow it; to wait for any number of matches, use WaitUntil with Exists.
 func (a *App) WaitFor(selector string, timeout time.Duration) *View {
 	a.t.Helper()
-	a.WaitUntil(timeout, func() bool { return len(a.Query(selector)) == 1 })
+	if !a.waitUntil(timeout, func() bool { return len(a.Query(selector)) == 1 }) {
+		if n := len(a.Query(selector)); n > 1 {
+			a.t.Fatalf("nsgotest: %q still matches %d views after %v: WaitFor waits for one, so say which (%q), or look inside a view around it (\"id:list >> %s\")\n%s",
+				selector, n, timeout, selector+" >> nth=0", selector, a.Dump())
+		}
+		a.t.Fatalf("nsgotest: no view matches %q after %v\n%s", selector, timeout, a.Dump())
+	}
 	return a.Find(selector)
 }
 
@@ -1243,6 +1248,14 @@ func (a *App) WaitForGone(selector string, timeout time.Duration) {
 // WaitUntil settles until cond holds, failing the test after timeout of real time. Headless it advances one frame between checks unless ManualFrames was set; on a target it takes a step's frames between checks, moving the clock only while a style transition waits for its OnTransitionEnd.
 func (a *App) WaitUntil(timeout time.Duration, cond func() bool) {
 	a.t.Helper()
+	if !a.waitUntil(timeout, cond) {
+		a.t.Fatalf("nsgotest: the condition did not hold after %v\n%s", timeout, a.Dump())
+	}
+}
+
+// waitUntil is WaitUntil reporting whether cond held before timeout instead of failing, so a caller can say why it did not.
+func (a *App) waitUntil(timeout time.Duration, cond func() bool) bool {
+	a.t.Helper()
 	deadline := time.Now().Add(timeout)
 	clockApp := a
 	if a.owner != nil {
@@ -1251,7 +1264,7 @@ func (a *App) WaitUntil(timeout time.Duration, cond func() bool) {
 	a.Settle()
 	for !cond() {
 		if time.Now().After(deadline) {
-			a.t.Fatalf("nsgotest: the condition did not hold after %v\n%s", timeout, a.Dump())
+			return false
 		}
 		time.Sleep(time.Millisecond)
 		switch {
@@ -1263,6 +1276,7 @@ func (a *App) WaitUntil(timeout time.Duration, cond func() bool) {
 			a.Settle()
 		}
 	}
+	return true
 }
 
 // surfaceEnv is the app's environment env as the platform reports it to surface: a window or a panel that is transparent reports it, as on a compositing desktop, and a window SetWindowEnvironment changed reports its own state. A native window handle is each window's own, so the app's is not every window's: one only SetWindowEnvironment gives.

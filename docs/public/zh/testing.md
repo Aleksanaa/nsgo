@@ -144,7 +144,7 @@ nsgo test
 
 无论无头运行还是在目标平台上，应用都运行在 `app.Clock` 上，它是一个从 2026-01-01 00:00 UTC 开始的 `core.ManualClock`，只在测试推进它时才走动。`app.Advance(d)` 将它推进 `d`，每个计时器在到期时运行；应用等待显示帧时，每隔一个帧间隔运行一帧，和显示器一样。`app.FastForward(d)` 一次跳到前面，就像笔记本合上一段时间后再打开：途中到期的每个计时器在末尾各运行一次，显示帧也运行一次。
 
-应用用 `cx.Now()` 读取这个时钟，用 `cx.WallTime()` 读取它显示的日期，所以应用自己测量的时间（例如手势速度、双击的时间窗口）要用它们来计时。`time.Now()` 和 `time.Sleep` 跟随系统时钟，`Advance` 不会推进它：用 `time.Now()` 计时的应用察觉不到测试推进的时间，测试里的 `time.Sleep` 只会让测试变慢。等待来自其他 goroutine 的工作（例如收到回复后的 `cx.Post`）时，用 `app.WaitFor`、`app.WaitForGone` 或 `app.WaitUntil`，它们的超时按真实时间计算。
+应用用 `cx.Now()` 读取这个时钟，用 `cx.WallTime()` 读取它显示的日期，所以应用自己测量的时间（例如手势速度、双击的时间窗口）要用它们来计时。`time.Now()` 和 `time.Sleep` 跟随系统时钟，`Advance` 不会推进它：用 `time.Now()` 计时的应用察觉不到测试推进的时间，测试里的 `time.Sleep` 只会让测试变慢。等待来自其他 goroutine 的工作（例如收到回复后的 `cx.Post`）时，用 `app.WaitFor`、`app.WaitForGone` 或 `app.WaitUntil`，它们的超时按真实时间计算。`WaitFor` 等到恰好一个可见视图匹配并返回它，所以屏幕上出现两次的文字（例如两个都写着 `3.0 MB` 的单元格）会超时，并说明有几个视图匹配：用 `>>`（`id:usage >> text:3.0 MB`）或 `nth=` 缩小选择器，或者用 `app.WaitUntil(timeout, func() bool { return app.Exists(selector) })` 等待任意数量的匹配。
 
 无头运行时，这些等待在每次检查之间逐帧推进时钟。用 `nsgotest.ManualFrames()` 启动可在等待时保持时钟不动。在目标平台上，等待会让应用稳定下来，动画则由平台自行运行；只有样式过渡在等它的 `OnTransitionEnd` 时，等待才会像步骤一样在检查之间推进时钟。
 

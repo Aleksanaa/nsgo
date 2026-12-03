@@ -428,6 +428,27 @@ func TestStepsFailOnManyDisabledOrMissingViews(t *testing.T) {
 	Start(t, root).Press("text:Go >> nth=1")
 }
 
+// WaitFor waits for exactly one view, and a timeout says whether none or several matched and how to narrow several.
+func TestWaitForSaysWhyItTimedOut(t *testing.T) {
+	root := func(*core.Scope) core.Node {
+		return core.View{Children: []core.Node{core.Text{Content: "3.0 MB"}, core.Text{Content: "3.0 MB"}}}
+	}
+	for selector, wants := range map[string][]string{
+		"text:3.0 MB": {`"text:3.0 MB" still matches 2 views after 20ms`, `"text:3.0 MB >> nth=0"`, `"id:list >> text:3.0 MB"`},
+		"text:4.0 MB": {`no view matches "text:4.0 MB" after 20ms`},
+	} {
+		msg := fails(t, func(tb testing.TB) { Start(tb, root).WaitFor(selector, 20*time.Millisecond) })
+		for _, want := range wants {
+			if !strings.Contains(msg, want) {
+				t.Errorf("waiting for %q failed with %q, want %q", selector, msg, want)
+			}
+		}
+	}
+	if v := Start(t, root).WaitFor("text:3.0 MB >> nth=1", time.Second); v.Text != "3.0 MB" {
+		t.Errorf("WaitFor with nth=1 found %q", v.Text)
+	}
+}
+
 func TestPressesAndLongPressesSendWhatPlatformsSend(t *testing.T) {
 	var log []string
 	var at time.Duration
