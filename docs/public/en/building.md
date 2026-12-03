@@ -11,7 +11,7 @@ order: 22
 nsgo build
 ```
 
-`build` writes a stripped release package for each target `nsgo.yaml` lists, into `dist/<name>-<version>-<target>`: an `.app`, an `.ipa`, an `.apk`, Windows' and Linux's directories, or a web site, whose page fetches each TSX module an `import()` names when the import runs. `-target` replaces the list, and `all` means every target that needs only Go and Xcode; add `android_x64` when an Android NDK is installed, and `miniprogram`, or `miniprogram_wechat`, `miniprogram_qq`, `miniprogram_alipay` or `miniprogram_douyin` alone, for [mini programs](#mini-programs), and `harmonyos` for a [HarmonyOS](#harmonyos) preview. `-run` starts the package built for this machine, or installs it on the iPhone, simulator or Android device `-device` picks.
+`build` writes a stripped release package for each target `nsgo.yaml` lists, into `dist/<name>-<version>-<target>`: an `.app`, an `.ipa`, an `.apk`, Windows' and Linux's directories, or a web site, whose page fetches each TSX module an `import()` names when the import runs. `-target` replaces the list, and `all` means every target that needs only Go and Xcode; add `android_x64` when an Android NDK is installed, and `miniprogram`, or `miniprogram_wechat`, `miniprogram_qq`, `miniprogram_alipay` or `miniprogram_douyin` alone, for [mini programs](#mini-programs), `minigame`, or `minigame_wechat` or `minigame_douyin` alone, for [mini games](#mini-games), and `harmonyos` for a [HarmonyOS](#harmonyos) preview. `-run` starts the package built for this machine, or installs it on the iPhone, simulator or Android device `-device` picks.
 
 Everything to hand out lands in `dist/releases`, the only directory to look in:
 
@@ -26,6 +26,7 @@ Everything to hand out lands in `dist/releases`, the only directory to look in:
 | `homebrew/<name>.rb`, `winget/` | Direct-release [Homebrew cask and winget manifests](#channels) |
 | `*-web.zip` | The site, to unpack and serve as it is |
 | `miniprogram/<platform>/` | Each mini program's project, to upload from its developer tool |
+| `minigame/<platform>/` | Each mini game's project, to upload from its developer tool |
 
 Each file is named `<name>-<version>-<system>-<arch>`, such as `hello-1.2.0-windows-x64-setup.exe`, so users find their system's on a release page, and has its `.sha256` beside it. A build of another version empties the directory first; builds of the same version, on other machines too, add to it. Simulators' packages stay in their `dist/<name>-<version>-<target>` directories.
 
@@ -97,7 +98,7 @@ icon:
     background: "#1F1F1F"                 # a color or a square PNG
     monochrome: assets/IconMonochrome.png  # optional: the shape Android 13's themed icons tint
 dev:
-  target: native        # native, web, ios, ios_simulator, tvos, tvos_simulator, watchos, watchos_simulator, android, harmonyos or miniprogram_<platform>
+  target: native        # native, web, ios, ios_simulator, tvos, tvos_simulator, watchos, watchos_simulator, android, harmonyos, miniprogram_<platform> or minigame_<platform>
   hot_reload: true      # false builds once, watching no files
   # icon: { png: assets/Icon-dev.png }  # replaces icon's files in dev's builds; defaults to assets/*-dev.*
 build:
@@ -138,9 +139,10 @@ build:
 # store: { dir: store }           # store listings directory (YAML and Markdown per language)
 # registries: { "@acme": https://nsgo.acme.example/registry.yaml, "@team": tools/registry.yaml }  # custom registries for nsgo add @name/item
 # miniprogram: { appid: { wechat: wx0123456789abcdef, alipay: "2021000000000000" }, custom_navigation: false }  # the mini programs'
+# minigame: { appid: { wechat: wx0123456789abcdef }, orientation: landscape, ios_high_performance: false }  # the mini games'
 ```
 
-A bare OS name in `targets` — or in `nsgo build -target` and `nsgo check -target` — means its architectures (`windows` is `windows_arm64` and `windows_x64`; `android` is `android_arm64` only, as the x86_64 build needs an NDK). A tool that writes or checks `targets` shares the tool's own table through `github.com/nsgo-dev/nsgo/targets`: `targets.Names()` lists every accepted name, and `targets.Expand` replaces `all`, `tui`, `miniprogram` and a bare OS name as `nsgo build` does.
+A bare OS name in `targets` — or in `nsgo build -target` and `nsgo check -target` — means its architectures (`windows` is `windows_arm64` and `windows_x64`; `android` is `android_arm64` only, as the x86_64 build needs an NDK). A tool that writes or checks `targets` shares the tool's own table through `github.com/nsgo-dev/nsgo/targets`: `targets.Names()` lists every accepted name, and `targets.Expand` replaces `all`, `tui`, `miniprogram`, `minigame` and a bare OS name as `nsgo build` does.
 
 `macos_universal`, which `macos` and `all` leave out, builds both macOS architectures and joins them into one app, its libraries and widgets included. The Steam channel uses the universal app bundle. Installer builds wrap it in one disk image, with one Sparkle feed on the direct channel. `nsgo test -target` also takes the name of the architecture its tests run for: a desktop OS's on this machine's architecture and Android's on `arm64`, so `windows_x64` runs the `windows` target on an x64 Windows machine, while an architecture the target does not run for is refused with the name to use.
 
@@ -594,7 +596,7 @@ For local testing outside the Steam client, set `steam: {app_id: 480}` in `nsgo.
 
 ## Publish on GitHub
 
-When the build has a macOS, Windows or Linux target, `dist/releases` also holds `install.sh` and `install.ps1`, which install the app from the releases of the GitHub repository `release.github` names, else the one the app's Git remote `origin` is on; without either `build` writes none and says so. Upload its files, the top level without `miniprogram/`, to the release tagged `v<version>` (`release.tag_prefix` replaces `v`; the scripts encode reserved URL characters in that prefix):
+When the build has a macOS, Windows or Linux target, `dist/releases` also holds `install.sh` and `install.ps1`, which install the app from the releases of the GitHub repository `release.github` names, else the one the app's Git remote `origin` is on; without either `build` writes none and says so. Upload its files, the top level without `miniprogram/` and `minigame/`, to the release tagged `v<version>` (`release.tag_prefix` replaces `v`; the scripts encode reserved URL characters in that prefix):
 
 ```sh
 gh release create v1.2.0 dist/releases/*.*
@@ -827,6 +829,26 @@ Without `-preview` it uploads `-version` (`major.minor.patch`, else the app's `v
 | Douyin mini programs | `tma` (`npm install -g tt-ide-cli`) | `NSGO_MINIPROGRAM_UPLOAD_KEY` as a CLI token, else a `tma login` |
 
 With the WeChat key, `-check` previews a throwaway project; when the key's IP allowlist leaves this machine out, it names the address to add, which every upload refusal does too. Node resolves WeChat's servers over IPv4 first, as rotating temporary IPv6 addresses make an allowlisted one go stale. A key given as text goes to a private temporary file that the command removes, and errors show neither the key, its path nor a PEM body. Without a WeChat key, `-check` asks DevTools whether it is logged in; for Douyin mini games it asks `tmg version`, which needs `tmg login`; for Douyin mini programs it asks `tma check-session` for the login, or with a token only stores it, as `tma` cannot check a token before it is used. `tmg` and `tma` exit successfully after a failed step, so the command reads what they print instead: an upload counts only when the tool reports success, a preview only when it wrote the QR code, and a missing login names the login to make. Each step has a time limit: 2 minutes for the check, 5 for a preview, 15 for an upload.
+
+### Mini games
+
+```sh
+nsgo build -target minigame_wechat -run
+nsgo dev -target minigame_douyin
+```
+
+`minigame_wechat` and `minigame_douyin` (`minigame` builds both) run the app as a WeChat or Douyin mini game rather than a mini program, written to `dist/releases/minigame/<platform>` and opened in the same developer tool as that platform's mini program, switched to a game project. A mini game has no pages: the app's views are painted by Go onto the game's screen canvas each frame something changes, and taps, long presses, presses going down and up, and scrolling with inertia, edge bounce and paging are recognized in Go from the screen's touches. Canvases are drawn straight onto the screen, and images load with the game's `createImage`.
+
+```yaml
+minigame:
+  appid: { wechat: wx0123456789abcdef, douyin: tt0123456789abcdef }  # else miniprogram.appid
+  orientation: landscape        # portrait (the default) or landscape
+  ios_high_performance: false   # WeChat's iOS high-performance mode, once the MP console enables it
+```
+
+The module goes in the `nsgo-app` subpackage, loaded before Go starts, and the app's resources stay in the main package's `resources/`, which `Scope.ReadAsset` and images read; a subpackage an asset delivery tool adds to `game.json` under `subpackages/<name>/` is loaded before Go starts too, and its `resources/` read after the main package's. `build` holds the main package to 4 MB on both platforms, and the whole game to 30 MB on WeChat or 20 MB on Douyin, which also holds each subpackage to 20 MB; when the module does not fit, it is built again without inlining, and `build` says which package is too large. `ios_high_performance` sets WeChat's `iOSHighPerformance`, which runs WebAssembly with a JIT on iOS but holds the game to less memory, and needs the mode enabled for the game in the MP console first.
+
+Mini games are experimental, with what mini programs lack and more: no audio, no app fonts, and neither `net/http` nor WebSockets yet, and a text field types through the platform's keyboard, with no caret or selection drawn in the field. Neither platform's tool has run one yet.
 
 ## HarmonyOS
 

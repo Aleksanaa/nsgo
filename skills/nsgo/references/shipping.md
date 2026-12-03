@@ -54,13 +54,15 @@ Set `launch_screen.background` to a quoted `"#RRGGBB"` color and/or `launch_scre
 
 ```sh
 nsgo build                       # every target nsgo.yaml lists
-nsgo build -target web           # or all, macos, windows, macos_arm64, ios, android_arm64, miniprogram_wechat, ...
+nsgo build -target web           # or all, macos, windows, macos_arm64, ios, android_arm64, miniprogram_wechat, minigame_wechat, ...
 nsgo build -release              # add build.release_tags to build.tags
 nsgo build -run -device "iPhone" # build and start or install it
 nsgo build -channel store        # store packages instead of installers and self-updates
 nsgo build -channel steam -target macos_universal,windows_x64,linux_x64
 nsgo build -release-notes notes.md  # the release's notes, which the update prompts show
 ```
+
+`minigame_wechat` and `minigame_douyin` build a mini game: no pages, every view painted by Go onto the game's screen canvas, `nsgo.yaml`'s `minigame.orientation` (`portrait` or `landscape`) and `minigame.appid` (else `miniprogram.appid`), the module in the `nsgo-app` subpackage and the main package held to 4 MB ([Mini games](https://nsgo.dev/docs/building.md#mini-games)).
 
 Packages land in `dist/<name>-<version>-<target>`, and everything to hand out in `dist/releases`, each file named `<name>-<version>-<system>-<arch>` with its `.sha256`. Direct releases with macOS or Windows installers also write a Homebrew cask (`dist/releases/homebrew/<slug>.rb`, with `auto_updates true`) and a winget multi-file manifest (`dist/releases/winget/`). Builds are release builds; `nsgo dev -release` runs one with hot reload for measuring.
 

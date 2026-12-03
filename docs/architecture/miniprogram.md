@@ -98,3 +98,60 @@ Measured on 2026-11-27 with Go 1.27, release stripping (`-s -w -trimpath`), `nsg
 | `examples/gallery-miniprogram` (via `nsgo build -target miniprogram_wechat`) | 1,968,775 (non-inlined fallback; 2,198,151 with inlining) | -128,377 |
 
 `examples/hello` and apps of `ui`'s common controls fit under 2 MB with inlining kept on because `core` parses YAML themes without `go.yaml.in/yaml/v3` or `regexp`, `internal/backend` excludes `internal/platform/updates` (and `crypto/ed25519`) on mini programs, `base/textview` parses Markdown without `goldmark`, `ui.Spinner` and `ui.Checkbox` draw on `core.Canvas` without `encoding/xml` or `ParseSVG`, `i18n` and `internal/cldr` run without `golang.org/x/text` and inflate `packedLocales` lazily, `internal/driver` hashes without `crypto/sha256`'s FIPS140 cascade and resolves MIME types without `mime` on `js/wasm`, and unused `core` elements (`List`, `Screen`, `Modal`) stay unlinked. NSH's full gallery in Go still exceeds the 2 MB cap.
+
+## Mini games
+
+The `minigame_wechat` and `minigame_douyin` targets ([#2671](https://github.com/nsgo-dev/nsgo/issues/2671)) run the same package, `internal/platform/miniprogram`, built with `nsgominigame` beside `nsgominiprogram` and `nsgo_noshader`: `run.go` (the mini program's `Run`) is left out and `minigame.go` builds the surface instead, so `internal/backend` calls `miniprogram.Run` either way. A mini game has no render layer and no DOM, only canvases, and the first canvas it creates is the screen.
+
+### The container
+
+```text
+game.js                 Requires nsgo/minigame.js and starts it
+game.json               deviceOrientation, subpackages (nsgo-app first), networkTimeout,
+                        and iOSHighPerformance on WeChat when nsgo.yaml opts in
+project.config.json     compileType "game"; the AppID kept as a mini program's is
+nsgo/minigame.js        The host (gameHost), the bridge, the start order, the host's events
+nsgo/polyfills.js       install(g, host): where web APIs Go's packages reach go
+nsgo/runtime.js …       The mini programs' runtime.js, api.js, random.js, signin.js,
+                        updates.js, pixels.js, tree.js and speak.js, as they are
+nsgo/wasm_exec.js       Go's own, as a mini program's
+nsgo/config.js          { platform, wasm: "nsgo-app/app.wasm.br", subpackage, env }
+nsgo-app/app.wasm.br    The module, Brotli-compressed, and a game.js stub the subpackage runs
+resources/              The app's resources
+subpackages/<name>/     Subpackages nsgo-dev/game's asset delivery adds after the build
+```
+
+`build` measures the packages as the platforms count them: the main package is the tree less `nsgo-app/` and each `subpackages/<name>/`. WeChat holds the main package to 4 MB and the game to 30 MB, with no limit on an ordinary subpackage (an independent one is 4 MB); Douyin holds the main package to 4 MB, each subpackage to 20 MB and the game to 20 MB. A module that does not fit is built again with `-gcflags=all=-l` before `build` names the package past its limit. The main package is checked when `nsgo build` writes it, before nsgo-dev/game's packing moves resources into subpackages, so a game whose resources pass 4 MB fails there until that packing runs inside the build.
+
+### The bridge
+
+`nsgoMP` keeps the mini program's members Go calls (`api`, `device`, `measure`, `measureMetrics`, `ready`, `tick`, `updates`, `canSignIn` and `signIn`, `pixelCanvas`) with `submit` doing nothing and `pixelImages` and `canSpeak` false, and adds:
+
+| Member | What it is |
+| --- | --- |
+| `screen` | The screen canvas, sized to the window in pixels and again on `onWindowResize` |
+| `resourceRoots` | Where `asset:` paths are read: `/resources/`, `resources/`, then each declared subpackage's `resources/` |
+| `assetPath(path)` | The package path an image loads `asset:path` from: the first subpackage that has it, else `resources/` |
+| `createImage()` | The game's `wx.createImage` or `tt.createImage` |
+| `showKeyboard(o)`, `updateKeyboard(o)`, `hideKeyboard()` | The platform's keyboard |
+
+`nsgoMP.api` is the platform object with `createOffscreenCanvas` made from `createCanvas` where it is missing, and each offscreen canvas given `createImage`, so the mini program's text measuring, image cache and canvas player run unchanged. The runtime hands Go these events besides the mini program's (`device`, `lifecycle`): `frame` from `requestAnimationFrame` after `tick`; `gtouch` with a phase (0 start, 1 move, 2 end, 3 cancel), the changed fingers and every finger on the screen, each `[identifier, x, y]` in points; `kbinput`, `kbconfirm` and `kbcomplete` with the keyboard's text.
+
+It starts in this order: `random.js` seeds `crypto.getRandomValues`, `loadSubpackage("nsgo-app")`, every other subpackage `game.json` declares, `WXWebAssembly` (WeChat) or `TTWebAssembly` then `WebAssembly` (Douyin) instantiates the module, `polyfills.install(g, host)`, and Go runs. Loading every declared subpackage before Go starts keeps `ReadAsset` synchronous with the package; loading a subpackage only when an asset in it is first read is a goal, not done.
+
+### Painting and input
+
+- `screen.go` paints the mounted views and the modals over them, as the render layer's CSS would: translation, transform, keyframes and modal entrances, opacity, blend mode, outer and inset shadows, background, gradients, borders (dashed when uniform), outlines, the clip of clipping and scroll views, scroll offsets, text runs with their span backgrounds, shadows, letter spacing and decorations, fields' values and placeholders, canvases and images. It draws through `screenContext` and `screenContent`, so tests record it; `screen_js.go` puts it on a 2D context. The automation's screenshots (`automation.go`) paint with it too.
+- Canvas views are played onto the screen by `canvas2d.Player` once core asks for canvases (`EnableCanvas`), clipped to their content box, with the player's origin set from the context's transform, so a game without one leaves `canvas2d` out.
+- Images draw from the surface's image cache, loaded through the game's images; the first time one draws, it reports its size, and one that fails reports its error.
+- `gestures.go` (`screenInput`) recognizes from `gtouch`: presses going down and up, a tap within 10 points, a long press after 500 ms, and a tap on a field, which focuses it. A drag past 10 points in a scroll view's axis moves it, rubber-banded past its edges unless it does not bounce, then flings with a decay of 0.998 per millisecond, snaps to pages, or springs back in 300 ms. `ItemScrollTo` and `ItemScrollBy` go through it too (`mounter.scrollTo`), animated or at once. The mounter's `touch` still makes pans, pinches and `EventTouch`.
+- The screen is painted on the frame after anything changes, and again while keyframes, modal entrances, scrolls, long presses or images still loading need it.
+
+### Seams
+
+What mini games do not do yet each has one place to go:
+
+- Web APIs (`fetch`, `Headers`, `AbortController`, `WebSocket`, `AudioContext`) go in `nsgo/polyfills.js`'s `install(g, host)`, members of `g` built from `host.api`; it installs none.
+- Audio goes in `minigame_audio.go`: `game.audio` takes `ItemAudio` before the mini program's services, and the environment reports no audio until it does.
+- The keyboard is `minigame_keyboard.go`: `tapField` and `focusChanged` (`mounter.focusChanged`) open it with the field's value, multiline, return key and length, and `keyboard` turns its events into `edited`, `EventSubmitEditing` and a blur. The field draws its value but no caret or selection.
+- Fonts would add a `loadFont` member to the bridge from `minigame.js` and register faces through it in place of the mini program's `registerFonts`.

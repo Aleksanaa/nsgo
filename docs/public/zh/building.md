@@ -11,7 +11,7 @@ order: 22
 nsgo build
 ```
 
-`build` 为 `nsgo.yaml` 列出的每个目标写出精简的发布包，放在 `dist/<name>-<version>-<target>`：`.app`、`.ipa`、`.apk`、Windows 和 Linux 的目录，或一个网站，网站页面会在 `import()` 执行时才获取它指定的 TSX 模块。`-target` 替换目标列表，`all` 表示所有只需 Go 和 Xcode 的目标；安装 Android NDK 后可再加上 `android_x64`；`miniprogram` 构建全部[小程序](#小程序)，也可单独指定 `miniprogram_wechat`、`miniprogram_qq`、`miniprogram_alipay` 或 `miniprogram_douyin`；`harmonyos` 构建[鸿蒙](#鸿蒙)预览版。`-run` 启动为本机构建的包，或把它安装到 `-device` 选中的 iPhone、模拟器或 Android 设备上。
+`build` 为 `nsgo.yaml` 列出的每个目标写出精简的发布包，放在 `dist/<name>-<version>-<target>`：`.app`、`.ipa`、`.apk`、Windows 和 Linux 的目录，或一个网站，网站页面会在 `import()` 执行时才获取它指定的 TSX 模块。`-target` 替换目标列表，`all` 表示所有只需 Go 和 Xcode 的目标；安装 Android NDK 后可再加上 `android_x64`；`miniprogram` 构建全部[小程序](#小程序)，也可单独指定 `miniprogram_wechat`、`miniprogram_qq`、`miniprogram_alipay` 或 `miniprogram_douyin`；`minigame` 构建全部[小游戏](#小游戏)，也可单独指定 `minigame_wechat` 或 `minigame_douyin`；`harmonyos` 构建[鸿蒙](#鸿蒙)预览版。`-run` 启动为本机构建的包，或把它安装到 `-device` 选中的 iPhone、模拟器或 Android 设备上。
 
 所有要交付出去的东西都在 `dist/releases`，只需看这一个目录：
 
@@ -26,6 +26,7 @@ nsgo build
 | `homebrew/<name>.rb`、`winget/` | direct 发布的 [Homebrew cask 与 winget 清单](#渠道) |
 | `*-web.zip` | 网站，解压后原样部署即可 |
 | `miniprogram/<平台>/` | 各小程序的项目，用对应开发者工具上传 |
+| `minigame/<平台>/` | 各小游戏的项目，用对应开发者工具上传 |
 
 每个文件都命名为 `<name>-<version>-<系统>-<架构>`，例如 `hello-1.2.0-windows-x64-setup.exe`，方便用户在 Release 页面找到自己系统的文件；每个文件旁都有 `.sha256`。构建其他版本时会先清空该目录；同一版本的构建（包括在其他机器上的）会往里追加。模拟器的包留在各自的 `dist/<name>-<version>-<target>` 目录中。
 
@@ -80,7 +81,7 @@ icon:
     background: "#1F1F1F"                 # 颜色或方形 PNG
     monochrome: assets/IconMonochrome.png  # 可选：Android 13 主题图标着色的形状
 dev:
-  target: native        # native、web、ios、ios_simulator、tvos、tvos_simulator、watchos、watchos_simulator、android、harmonyos 或 miniprogram_<平台>
+  target: native        # native、web、ios、ios_simulator、tvos、tvos_simulator、watchos、watchos_simulator、android、harmonyos、miniprogram_<平台> 或 minigame_<平台>
   hot_reload: true      # false 时只构建一次，不监听文件
   # icon: { png: assets/Icon-dev.png }  # 在 dev 构建中替换 icon 的文件；默认取 assets/*-dev.*
 build:
@@ -116,9 +117,10 @@ build:
 # store: { dir: store }     # 商店列表目录（按语言存放的 YAML 和 Markdown）
 # registries: { "@acme": https://nsgo.acme.example/registry.yaml, "@team": tools/registry.yaml }  # 供 nsgo add @名称/条目 使用的自定义注册表
 # miniprogram: { appid: { wechat: wx0123456789abcdef, alipay: "2021000000000000" }, custom_navigation: false }  # 小程序的设置
+# minigame: { appid: { wechat: wx0123456789abcdef }, orientation: landscape, ios_high_performance: false }  # 小游戏的设置
 ```
 
-只写操作系统名的目标表示它的全部架构（`windows` 即 `windows_arm64` 和 `windows_x64`；`android` 仅表示 `android_arm64`，因 x86_64 构建需要 NDK），可用于 `targets`、`nsgo build -target` 和 `nsgo check -target`。需要写入或检查 `targets` 的工具可以通过 `github.com/nsgo-dev/nsgo/targets` 共用工具自己的目标表：`targets.Names()` 列出所有可接受的名字，`targets.Expand` 按 `nsgo build` 的方式展开 `all`、`tui`、`miniprogram` 和裸操作系统名。`macos_universal` 不在 `macos` 和 `all` 之内：它构建 macOS 的两种架构并合成一个应用（库和小组件也一并合成）。Steam 渠道使用合成后的应用包。安装器构建会生成一个磁盘映像，直接分发渠道还会生成一份 Sparkle feed。`nsgo test -target` 也接受测试实际运行的那个架构的名字：桌面系统是本机的架构，Android 是 `arm64`。所以在 x64 的 Windows 机器上 `windows_x64` 即 `windows` 目标；目标不在其上运行的架构会被拒绝，并提示应使用的名字。
+只写操作系统名的目标表示它的全部架构（`windows` 即 `windows_arm64` 和 `windows_x64`；`android` 仅表示 `android_arm64`，因 x86_64 构建需要 NDK），可用于 `targets`、`nsgo build -target` 和 `nsgo check -target`。需要写入或检查 `targets` 的工具可以通过 `github.com/nsgo-dev/nsgo/targets` 共用工具自己的目标表：`targets.Names()` 列出所有可接受的名字，`targets.Expand` 按 `nsgo build` 的方式展开 `all`、`tui`、`miniprogram`、`minigame` 和裸操作系统名。`macos_universal` 不在 `macos` 和 `all` 之内：它构建 macOS 的两种架构并合成一个应用（库和小组件也一并合成）。Steam 渠道使用合成后的应用包。安装器构建会生成一个磁盘映像，直接分发渠道还会生成一份 Sparkle feed。`nsgo test -target` 也接受测试实际运行的那个架构的名字：桌面系统是本机的架构，Android 是 `arm64`。所以在 x64 的 Windows 机器上 `windows_x64` 即 `windows` 目标；目标不在其上运行的架构会被拒绝，并提示应使用的名字。
 
 命令行参数会替换同名的值，例如 `-target`、`-version` 或 `-output`；`-h` 列出全部参数。
 
@@ -494,7 +496,7 @@ Linux x64 depot 内含 Steam Linux Runtime 3.0 和 4.0 所需的 GTK 4 及其依
 
 ## 发布到 GitHub
 
-构建包含 macOS、Windows 或 Linux 目标时，`dist/releases` 还会包含 `install.sh` 和 `install.ps1`，它们从 `release.github` 指定的 GitHub 仓库的 Releases 安装应用；未指定时取应用 Git 远程 `origin` 所在的仓库，两者都没有时 `build` 不写脚本并给出提示。把其中顶层的文件（不含 `miniprogram/`）上传到标签为 `v<version>` 的 Release（`release.tag_prefix` 可替换 `v`，脚本会编码前缀中的 URL 保留字符）：
+构建包含 macOS、Windows 或 Linux 目标时，`dist/releases` 还会包含 `install.sh` 和 `install.ps1`，它们从 `release.github` 指定的 GitHub 仓库的 Releases 安装应用；未指定时取应用 Git 远程 `origin` 所在的仓库，两者都没有时 `build` 不写脚本并给出提示。把其中顶层的文件（不含 `miniprogram/` 和 `minigame/`）上传到标签为 `v<version>` 的 Release（`release.tag_prefix` 可替换 `v`，脚本会编码前缀中的 URL 保留字符）：
 
 ```sh
 gh release create v1.2.0 dist/releases/*.*
@@ -725,6 +727,26 @@ nsgo publish miniprogram -target minigame_wechat -version 1.2.0 -desc "新关卡
 | 抖音小程序 | `tma`（`npm install -g tt-ide-cli`） | 把 `NSGO_MINIPROGRAM_UPLOAD_KEY` 作为 CLI token，否则用 `tma login` |
 
 使用微信密钥时，`-check` 会预览一个临时项目；如果密钥的 IP 白名单不包括本机，它会给出要添加的地址，每次上传被拒时也会。Node 优先通过 IPv4 解析微信的服务器，因为轮换的临时 IPv6 地址会让白名单中的地址失效。以文本给出的密钥写入一个私有临时文件，命令结束后删除；错误信息不会显示密钥、它的路径或 PEM 内容。不使用微信密钥时，`-check` 询问开发者工具是否已登录；抖音小游戏用 `tmg version` 检查，它需要 `tmg login`；抖音小程序用 `tma check-session` 检查登录，有 token 时只保存 token，因为 `tma` 在使用前无法检查 token。`tmg` 和 `tma` 在某一步失败后仍以成功状态退出，所以命令改为读取它们的输出：工具报告成功才算上传成功，写出了二维码才算预览成功，未登录时会说明要做哪种登录。每一步都有时限：检查 2 分钟，预览 5 分钟，上传 15 分钟。
+
+### 小游戏
+
+```sh
+nsgo build -target minigame_wechat -run
+nsgo dev -target minigame_douyin
+```
+
+`minigame_wechat` 和 `minigame_douyin`（`minigame` 构建两者）把应用作为微信或抖音小游戏而不是小程序运行，写到 `dist/releases/minigame/<平台>`，用该平台小程序的同一个开发者工具以游戏项目打开。小游戏没有页面：每当有变化，Go 就在那一帧把应用的视图画到游戏的屏幕画布上；点按、长按、按下与抬起，以及带惯性、边缘回弹和分页的滚动，都由 Go 从屏幕的触摸中识别。画布直接画在屏幕上，图片用游戏的 `createImage` 加载。
+
+```yaml
+minigame:
+  appid: { wechat: wx0123456789abcdef, douyin: tt0123456789abcdef }  # 没有时取 miniprogram.appid
+  orientation: landscape        # portrait（默认）或 landscape
+  ios_high_performance: false   # 微信的 iOS 高性能模式，需先在公众平台为游戏开通
+```
+
+模块放在 `nsgo-app` 分包中，Go 启动前加载；应用的资源留在主包的 `resources/`，`Scope.ReadAsset` 和图片都从那里读取。资源分发工具在 `game.json` 中以 `subpackages/<名字>/` 加入的分包也在 Go 启动前加载，其 `resources/` 排在主包之后读取。`build` 在两个平台上都把主包限制在 4 MB 以内，整个游戏在微信上不超过 30 MB、在抖音上不超过 20 MB，抖音的每个分包也不超过 20 MB；模块放不下时会去掉内联重新构建，仍放不下时 `build` 会指出是哪个包超了。`ios_high_performance` 设置微信的 `iOSHighPerformance`，在 iOS 上以 JIT 运行 WebAssembly，但游戏可用的内存更少，需先在公众平台为该游戏开通此模式。
+
+小游戏为试验性支持，除了小程序缺少的能力，还暂不支持音频、应用字体、`net/http` 和 WebSocket；文本框通过平台的键盘输入，框内不画光标和选区。两个平台的开发者工具都还没有实际运行过。
 
 ## 鸿蒙
 
