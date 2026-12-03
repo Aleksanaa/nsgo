@@ -20,9 +20,8 @@ import (
 // end, since setting the value would end the composition and commit the
 // text as typed.
 
-// fieldCSS colors placeholders that have a color and hides native scrollbars when HideIndicator is set.
-const fieldCSS = `.nsgo-placeholder::placeholder { color: var(--nsgo-placeholder); opacity: 1; }
-.nsgo-no-bar::-webkit-scrollbar { display: none; }`
+// fieldCSS colors placeholders that have a color.
+const fieldCSS = `.nsgo-placeholder::placeholder { color: var(--nsgo-placeholder); opacity: 1; }`
 
 var inputModes = map[driver.KeyboardType]string{
 	driver.KeyboardEmail:   "email",
@@ -55,6 +54,8 @@ type webInput struct {
 	lastScrollMax  driver.Points
 	lastApplied    uint32
 	scrollReported bool
+	// quiet is where scrollInputTo put the textarea.
+	quiet *[2]float64
 }
 
 // createInput puts an <input> in v's element.
@@ -137,7 +138,10 @@ func (s *surface) setFieldElement(v *view, tag string) {
 		on(name, func(js.Value) { s.caretMoved(v) })
 	}
 	if tag == "textarea" {
-		on("scroll", func(js.Value) { s.reportInputScroll(v, false) })
+		on("scroll", func(js.Value) {
+			s.reportInputScroll(v, false)
+			s.inputScrolled(v)
+		})
 	}
 	on("paste", func(e js.Value) { s.pasted(v, e) })
 	on("focus", func(js.Value) { s.send(v, driver.Event{Kind: driver.EventFocus}) })
@@ -285,10 +289,17 @@ func (s *surface) setInput(v *view, c *driver.InputConfig) {
 	} else {
 		classes.Call("remove", "nsgo-placeholder")
 	}
-	if c.Multiline && c.HideIndicator {
-		s.fieldStyle()
+	// A textarea's bar is NSGo's own (scrollbar.go).
+	if c.Multiline {
+		s.barStyle()
 		classes.Call("add", "nsgo-no-bar")
-		css["scrollbar-width"] = "none"
+		if !v.hoversBar {
+			v.hoversBar = true
+			v.listeners.on(v.el, "pointermove", func(e js.Value) { s.hoverBar(v, e) })
+		}
+		if c.HideIndicator {
+			s.hideBar(v)
+		}
 	} else {
 		classes.Call("remove", "nsgo-no-bar")
 	}
@@ -348,7 +359,21 @@ func (s *surface) scrollInputTo(v *view, to driver.Point, animated bool) {
 	} else {
 		el.Set("scrollTop", y)
 	}
+	in.quiet = &[2]float64{el.Get("scrollLeft").Float(), el.Get("scrollTop").Float()}
 	s.reportInputScroll(v, true)
+}
+
+// inputScrolled shows a textarea's bar as the user scrolls it; a scroll of
+// the core's (scrollInputTo) only moves it.
+func (s *surface) inputScrolled(v *view) {
+	in, el := v.input, v.inner
+	quiet := in.quiet != nil && in.quiet[0] == el.Get("scrollLeft").Float() && in.quiet[1] == el.Get("scrollTop").Float()
+	in.quiet = nil
+	if !quiet {
+		s.showBar(v)
+	} else if v.bar != nil {
+		s.placeBar(v)
+	}
 }
 
 // fieldStyle adds fieldCSS to the page once.

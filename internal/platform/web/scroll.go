@@ -15,8 +15,8 @@ import (
 // CSS scroll snapping stops at the snap points core.ScrollBehavior lists,
 // overscroll-behavior turns bounces off, and the content inset is room
 // around the content. Touch drags bracket the drag events, and the
-// browser's glide or snap after a drag the momentum events; a scroll bar
-// drag is a drag too. A touch pulling a refreshable view down past its top
+// browser's glide or snap after a drag the momentum events; dragging its
+// scroll bar, NSGo's own (scrollbar.go), is a drag too. A touch pulling a refreshable view down past its top
 // refreshes it, and a spinner, or the app's own indicator, keeps room
 // above the content while it refreshes. A zoomable view scales its content element, pinched with two
 // fingers or Ctrl and the wheel. DecelerationRate and the keyboard props
@@ -71,7 +71,11 @@ type scrollState struct {
 	// sticky cells by ID.
 	applied uint32
 	// due is set while a move waits to be reported (scrollSoon).
-	due    bool
+	due bool
+	// extent is the spacer's size, what the browser scrolls; quiet is
+	// where a scroll of the core's put the view, which shows no bar.
+	extent driver.Size
+	quiet  *[2]float64
 	smooth *[2]float64
 	tracks map[driver.NodeID]*view
 	// glide is the wheel's (wheel.go); driven counts what scrolls the view
@@ -88,9 +92,12 @@ func (s *surface) newScroll(v *view) {
 		s.scrollCSS = true
 		pageStyle(s.doc, "nsgo-scroll", scrollCSS)
 	}
+	s.barStyle()
+	v.el.Get("classList").Call("add", "nsgo-scroll")
 	v.sc = &scrollState{zoom: 1}
 	v.sc.spacer = s.element("div")
-	setStyle(v.sc.spacer, map[string]string{"pointer-events": "none", "visibility": "hidden"})
+	// At least the viewport, so the bar's sticky layer spans it.
+	setStyle(v.sc.spacer, map[string]string{"pointer-events": "none", "visibility": "hidden", "min-width": "100%", "min-height": "100%"})
 	v.el.Call("appendChild", v.sc.spacer)
 	setStyle(v.content, map[string]string{"transform-origin": "0 0"})
 	v.listeners.on(v.el, "scroll", func(js.Value) { s.scrolled(v) })
@@ -99,19 +106,12 @@ func (s *surface) newScroll(v *view) {
 	v.listeners.on(v.el, "touchmove", func(e js.Value) { s.scrollTouchMove(v, e) })
 	v.listeners.on(v.el, "touchend", func(e js.Value) { s.scrollTouchEnd(v, e) })
 	v.listeners.on(v.el, "touchcancel", func(e js.Value) { s.scrollTouchEnd(v, e) })
-	v.listeners.on(v.el, "pointerdown", func(e js.Value) { s.scrollBarDown(v, e) })
+	v.listeners.on(v.el, "pointermove", func(e js.Value) { s.hoverBar(v, e) })
 	v.listeners.on(v.el, "wheel", func(e js.Value) { s.scrollWheelZoom(v, e) })
 	// The user takes over a smooth scroll of the core's.
 	for _, kind := range []string{"wheel", "pointerdown", "touchstart", "keydown"} {
 		v.listeners.on(v.el, kind, func(js.Value) { v.sc.smooth = nil })
 	}
-	v.listeners.on(s.doc, "pointerup", func(js.Value) {
-		if v.sc.bar && s.view(v.id) == v {
-			v.sc.bar = false
-			s.scrollEvent(v, driver.EventScrollDragEnd)
-			v.sc.released = now()
-		}
-	})
 }
 
 func now() float64 { return js.Global().Get("performance").Call("now").Float() }
@@ -135,10 +135,6 @@ func (s *surface) configureScroll(v *view, c *driver.ScrollConfig) {
 	case c.Horizontal:
 		x, y = y, x
 	}
-	bar := "auto"
-	if c.HideIndicator {
-		bar = "none"
-	}
 	overscroll := ""
 	if b.NoBounces {
 		overscroll = "none"
@@ -147,7 +143,7 @@ func (s *surface) configureScroll(v *view, c *driver.ScrollConfig) {
 	if c.Zooms() {
 		touch = "pan-x pan-y" // pinches are the view's
 	}
-	v.css().set(map[string]string{"overflow-x": x, "overflow-y": y, "scrollbar-width": bar,
+	v.css().set(map[string]string{"overflow-x": x, "overflow-y": y,
 		"overscroll-behavior": overscroll, "touch-action": touch})
 	if !c.Zooms() {
 		sc.zoom = 1
@@ -163,6 +159,9 @@ func (s *surface) configureScroll(v *view, c *driver.ScrollConfig) {
 		s.zoomCommand(v, &driver.ZoomRequest{Scale: c.ZoomScale}, true)
 	}
 	s.placeEdges(v)
+	if v.bar != nil {
+		s.placeBar(v)
+	}
 }
 
 // placeContent sizes a scroll view's content. Children are framed from
@@ -189,10 +188,8 @@ func (v *view) placeContent() {
 		"left": webstyle.Px(in.Left - b.Left + driver.Points(ox)), "top": webstyle.Px(in.Top - b.Top + driver.Points(oy+sc.pull)),
 		"width": webstyle.Px(v.scroll.Width - b.Left), "height": webstyle.Px(v.scroll.Height - b.Top), "transform": transform,
 	})
-	setStyle(sc.spacer, map[string]string{
-		"width":  webstyle.Px(driver.Points(w+ox) + in.Left + in.Right - b.Left),
-		"height": webstyle.Px(driver.Points(h+oy+sc.pull) + in.Top + in.Bottom - b.Top),
-	})
+	sc.extent = driver.Size{Width: driver.Points(w+ox) + in.Left + in.Right - b.Left, Height: driver.Points(h+oy+sc.pull) + in.Top + in.Bottom - b.Top}
+	setStyle(sc.spacer, map[string]string{"width": webstyle.Px(sc.extent.Width), "height": webstyle.Px(sc.extent.Height)})
 	if sc.spinner.Truthy() {
 		setStyle(sc.spinner, map[string]string{"top": webstyle.Px((driver.RefreshSpace-22)/2 - b.Top)})
 	}
@@ -262,6 +259,13 @@ func (s *surface) scrollTo(v *view, p driver.Point, animated bool) {
 	}
 	s.stopGlide(v, to)
 	v.el.Call("scrollTo", map[string]any{"left": to[0], "top": to[1], "behavior": behavior})
+	v.quietScroll()
+}
+
+// quietScroll marks where a scroll of the core's put v: its scroll event
+// there moves the bar but does not show it, as on the native backends.
+func (v *view) quietScroll() {
+	v.sc.quiet = &[2]float64{v.el.Get("scrollLeft").Float(), v.el.Get("scrollTop").Float()}
 }
 
 // scrollBy moves the offset by d: the core keeps the visible content in
@@ -282,6 +286,7 @@ func (v *view) scrollBy(d driver.Point) {
 	}
 	v.el.Set("scrollLeft", v.el.Get("scrollLeft").Float()+float64(d.X))
 	v.el.Set("scrollTop", v.el.Get("scrollTop").Float()+float64(d.Y))
+	v.quietScroll()
 }
 
 // clipOverflow is overflow: clip where the browser has it, which clips
@@ -331,6 +336,15 @@ func (s *surface) scrolled(v *view) {
 		s.applyAnimated()
 	}
 	s.requestGlassPaint()
+	// The user's moves show the bar; the core's and its smooth scrolls only
+	// move it.
+	quiet := sc.smooth != nil || sc.quiet != nil && sc.quiet[0] == v.el.Get("scrollLeft").Float() && sc.quiet[1] == v.el.Get("scrollTop").Float()
+	sc.quiet = nil
+	if !quiet {
+		s.showBar(v)
+	} else if v.bar != nil {
+		s.placeBar(v)
+	}
 	if sc.touching && !sc.dragging {
 		sc.dragging = true
 		s.scrollEvent(v, driver.EventScrollDragStart)
@@ -395,21 +409,6 @@ func (s *surface) scrollEnded(v *view) {
 		s.scrollEvent(v, driver.EventMomentumEnd)
 	}
 	s.scrollEvent(v, driver.EventScrollEnd)
-}
-
-// scrollBarDown follows a mouse press on the view's scroll bar, outside
-// its content's client area, as a drag.
-func (s *surface) scrollBarDown(v *view, e js.Value) {
-	if e.Get("pointerType").String() != "mouse" || !e.Get("target").Equal(v.el) || v.sc.config.Behavior.NoScroll {
-		return
-	}
-	x, y := e.Get("offsetX").Float(), e.Get("offsetY").Float()
-	if x < v.el.Get("clientWidth").Float() && y < v.el.Get("clientHeight").Float() {
-		return
-	}
-	s.interruptMomentum(v)
-	v.sc.bar = true
-	s.scrollEvent(v, driver.EventScrollDragStart)
 }
 
 func (s *surface) interruptMomentum(v *view) {

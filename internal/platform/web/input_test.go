@@ -181,3 +181,54 @@ func TestLanguageInInputsAndKoreanWordBreak(t *testing.T) {
 		t.Errorf("ko text word-break = %q, want keep-all", got)
 	}
 }
+
+// A multiline field hides the browser's bar and draws NSGo's over its
+// textarea's edge as the user scrolls it.
+func TestMultilineInputDrawsItsOwnBar(t *testing.T) {
+	doc := js.Global().Get("document")
+	if !doc.Truthy() {
+		t.Skip("run with nsgo test -target web")
+	}
+	mount := doc.Call("createElement", "div")
+	mount.Set("id", "nsgo-multiline-bar")
+	setStyle(mount, map[string]string{"width": "320px", "height": "240px"})
+	doc.Get("body").Call("appendChild", mount)
+	defer mount.Call("remove")
+	lines := strings.Repeat("line of text\n", 40)
+	s := open(func(*core.Scope) core.Node {
+		return core.Input{TestID: "multi", Multiline: true, Value: func() string { return lines },
+			Style: core.Style{Width: core.Pt(300), Height: core.Pt(200), BorderWidth: 1, BorderColor: core.RGB(0xcccccc)}}
+	}, Options{Mount: "#nsgo-multiline-bar"}, nil)
+	defer s.engine.Close()
+	var field js.Value
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if field = mount.Call("querySelector", `[data-testid="multi"]`); field.Truthy() {
+			break
+		}
+	}
+	if !field.Truthy() {
+		t.Fatal("the input did not mount")
+	}
+	if field.Get("offsetWidth").Int() != field.Get("clientWidth").Int() {
+		t.Errorf("the browser's bar takes %d px", field.Get("offsetWidth").Int()-field.Get("clientWidth").Int())
+	}
+	var v *view
+	for _, candidate := range s.views {
+		if candidate != nil && candidate.inner.Equal(field) {
+			v = candidate
+		}
+	}
+	field.Set("scrollTop", 100)
+	s.inputScrolled(v)
+	if v.bar == nil || !v.bar.on {
+		t.Fatal("the user's scroll left the bar hidden")
+	}
+	thumb := v.bar.thumb.Call("getBoundingClientRect")
+	box := field.Call("getBoundingClientRect")
+	if right := box.Get("right").Float() - thumb.Get("right").Float(); math.Abs(right-3) > 0.5 {
+		t.Errorf("thumb inset from the field's right = %v, want 3", right)
+	}
+	if top := thumb.Get("top").Float() - box.Get("top").Float(); top <= 2 {
+		t.Errorf("thumb top = %v, want below the start once scrolled", top)
+	}
+}

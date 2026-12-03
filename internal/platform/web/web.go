@@ -215,6 +215,7 @@ type surface struct {
 	selectedText   string
 	selectedRanges []driver.SelectedRange
 	scrollCSS      bool
+	barCSS         bool
 	stickyCSS      bool
 	// fieldCSS is whether fieldCSS is in the page.
 	fieldCSS bool
@@ -298,6 +299,8 @@ type view struct {
 	size          driver.Size  // the frame's
 	scroll        driver.Size  // a scroll view's content size
 	sc            *scrollState
+	bar           *webBar // its scroll bar, once it has shown
+	hoversBar     bool    // a multiline field's pointer moves show its bar
 	layout        *textLayout
 	image         *image
 	drawing       *driver.Drawing // a canvas's
@@ -1813,6 +1816,9 @@ func (s *surface) mount(b *driver.MountBatch) {
 			if v.sc != nil {
 				v.sc.stopRaster()
 				v.sc.stopZoom()
+			}
+			if v.bar != nil {
+				v.bar.stop()
 			}
 			v.stopTransformRaster()
 			delete(s.slicedCanvases, v)
