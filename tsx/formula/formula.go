@@ -1,4 +1,4 @@
-// Package formula gives TSX nsgo/base's Formula, base/formula's View, which links Untie and its bundled math font. Apps whose TSX typesets formulas import this package for its effect; TextView takes renderMath={(math) => <Formula source={math.tex} display={math.display} />}.
+// Package formula gives TSX nsgo/base's Formula, base/formula's View, which links Untie and its bundled math font. Apps whose TSX typesets formulas import this package for its effect; TextView takes plugins={[{ renderMath: (math) => <Formula source={math.tex} display={math.display} /> }]}.
 package formula
 
 import (

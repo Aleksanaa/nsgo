@@ -93,15 +93,15 @@ textview.TextView{
 }
 ```
 
-公式（`$…$`、`$$…$$`）預設會直接顯示其 TeX 原始碼，直到應用程式傳入來自 `base/formula` 的 `RenderMath: formula.RenderMath` 才會進行排版；它會以周圍文字的大小與顏色排版公式，以應用程式的語言朗讀，並在複製時輸出為 TeX；包含字型在內，這會為桌面應用程式增加約 6.5 MB、為網頁應用程式增加約 3 MB（經 gzip 壓縮後）的體積。`formula.View` 可在任何其他位置以 TeX 或 Typst 顯示公式；其 `OnHit` 回呼會回報 Untie 原始碼區段、最近的游標位置以及重疊的診斷資訊，供公式編輯器使用。在 watchOS 上，公式使用相同的畫布繪製路徑；連結該套件會增加約 6.1 MB 的執行檔大小（包含 1.4 MB 的字型）。在手錶模擬器上實測載入並解析該字型（含其持有的位元組副本）約會保留 3.9 MB 的 Go 堆積記憶體。模擬器的量測結果既不能代表實體手錶的記憶體上限，也不能代表其可用餘裕；請務必在實際執行應用程式的手錶上進行量測。若設定的字型無法涵蓋文字片段（`\text{}` 或 Typst 字串），將會改用系統字型，包含 CJK 與其他書寫系統；明確指定的 `formula.Fonts.Fallbacks` 會優先使用。
+公式（`$…$`、`$$…$$`）預設會直接顯示其 TeX 原始碼，直到應用程式傳入來自 `base/formula` 的 `Plugins: []textview.Plugin{formula.Plugin()}` 才會進行排版；它會以周圍文字的大小與顏色排版公式，以應用程式的語言朗讀，並在複製時輸出為 TeX；包含字型在內，這會為桌面應用程式增加約 6.5 MB、為網頁應用程式增加約 3 MB（經 gzip 壓縮後）的體積。`formula.View` 可在任何其他位置以 TeX 或 Typst 顯示公式；其 `OnHit` 回呼會回報 Untie 原始碼區段、最近的游標位置以及重疊的診斷資訊，供公式編輯器使用。在 watchOS 上，公式使用相同的畫布繪製路徑；連結該套件會增加約 6.1 MB 的執行檔大小（包含 1.4 MB 的字型）。在手錶模擬器上實測載入並解析該字型（含其持有的位元組副本）約會保留 3.9 MB 的 Go 堆積記憶體。模擬器的量測結果既不能代表實體手錶的記憶體上限，也不能代表其可用餘裕；請務必在實際執行應用程式的手錶上進行量測。若設定的字型無法涵蓋文字片段（`\text{}` 或 Typst 字串），將會改用系統字型，包含 CJK 與其他書寫系統；明確指定的 `formula.Fonts.Fallbacks` 會優先使用。
 
-對於分段抵達的原始碼，請將 `SourceFunc` 傳入 `formula.View` 並設定 `Streaming: true`，或將 `StreamingFunc` 繫結至應用程式的接收狀態。這會在有效內容持續排版的同時，隱藏可恢復的錯誤與預留位置墨跡（placeholder ink）。接收完成後請清除該旗標，以顯示剩餘的錯誤。在 `TextView` 中，請提供回傳該 `formula.View` 的 `RenderMath` 函式，並傳入所提供的 `Math.TeX` 與 `Math.Display`；其 `StreamingFunc` 即可讀取相同的接收狀態。
+對於分段抵達的原始碼，請將 `SourceFunc` 傳入 `formula.View` 並設定 `Streaming: true`，或將 `StreamingFunc` 繫結至應用程式的接收狀態。這會在有效內容持續排版的同時，隱藏可恢復的錯誤與預留位置墨跡（placeholder ink）。接收完成後請清除該旗標，以顯示剩餘的錯誤。在 `TextView` 中，請提供回傳該 `formula.View` 的 `textview.Plugin.RenderMath` 函式，並傳入所提供的 `Math.TeX` 與 `Math.Display`；其 `StreamingFunc` 即可讀取相同的接收狀態。
 
 區塊公式（display formula）會在安全的位置（關係符號與運算子處）依據區塊在內距與邊框內的寬度自動折行，同時維持文字的字型大小。調整大小或變更文字大小時會重新排布各行。無法折行的部分仍可橫向捲動；行內公式則維持其原始大小。
 
-`mermaid` 程式碼區塊預設會顯示其原始碼，直到應用程式傳入來自 `base/diagram` 的 `RenderDiagram: diagram.RenderDiagram` 才會透過 limu 繪製為原生圖表：包含流程圖、循序圖、類別圖、狀態圖與實體關聯圖、甘特圖、圓餅圖、心智圖、時間軸等，並採用平台的字型與應用程式目前的淺色或深色外觀。帶有連結的圖表項目在點擊時會透過應用程式的 URL 服務開啟，而指標停留於項目上方時會顯示其 Mermaid 工具提示。圖表會依據文字的可用寬度進行版面配置，在維持標籤大小的同時將較寬的流程圖轉為由上而下排列；仍無法容納的圖表則支援橫向捲動。複製時會取得其原始碼，而仍在串流接收中的區塊在完成前會以程式碼形式顯示。`diagram.View` 可在任何其他位置顯示圖表，並隨其容器寬度變化而調整。其 `Icons` 會將諸如 `"fa:fa-car"` 等 Mermaid 名稱對應至 `*core.SVG` 文件，包含來自 `icons/lucide` 的圖示；找不到的名稱不會留下行內空隙。圖片節點會透過共用的畫布圖片載入器載入 HTTP(S)、檔案或 `asset:` 來源，當設定 `constraint: "on"` 時會等比縮放並置中，否則會拉伸填滿。Mermaid 會在載入前過濾圖片位址（包含拒絕 `data:` URL）。若要在文字檢視中提供圖示，請將 `RenderDiagram` 設為回傳 `diagram.View{Source: code.Code, Icons: icons}` 的回呼函式。
+`mermaid` 程式碼區塊預設會顯示其原始碼，直到應用程式傳入來自 `base/diagram` 的 `Plugins: []textview.Plugin{diagram.Plugin()}` 才會透過 limu 繪製為原生圖表：包含流程圖、循序圖、類別圖、狀態圖與實體關聯圖、甘特圖、圓餅圖、心智圖、時間軸等，並採用平台的字型與應用程式目前的淺色或深色外觀。帶有連結的圖表項目在點擊時會透過應用程式的 URL 服務開啟，而指標停留於項目上方時會顯示其 Mermaid 工具提示。圖表會依據文字的可用寬度進行版面配置，在維持標籤大小的同時將較寬的流程圖轉為由上而下排列；仍無法容納的圖表則支援橫向捲動。複製時會取得其原始碼，而仍在串流接收中的區塊在完成前會以程式碼形式顯示。`diagram.View` 可在任何其他位置顯示圖表，並隨其容器寬度變化而調整。其 `Icons` 會將諸如 `"fa:fa-car"` 等 Mermaid 名稱對應至 `*core.SVG` 文件，包含來自 `icons/lucide` 的圖示；找不到的名稱不會留下行內空隙。圖片節點會透過共用的畫布圖片載入器載入 HTTP(S)、檔案或 `asset:` 來源，當設定 `constraint: "on"` 時會等比縮放並置中，否則會拉伸填滿。Mermaid 會在載入前過濾圖片位址（包含拒絕 `data:` URL）。若要在文字檢視中提供圖示，請將 `textview.Plugin.RenderCode` 設為回傳 `diagram.View{Source: code.Code, Icons: icons}` 的回呼函式。
 
-若要將你的 `ui` 調色盤套用至圖表，請從 `RenderDiagram` 回呼回傳帶有 `ThemeFunc` 的 `diagram.View`。該函式會在畫布繪製時讀取顏色，因此當調色盤或子樹外觀變更時，既有的檢視也會隨之重新著色。保留為零值的顏色將沿用圖表的預設值。
+若要將你的 `ui` 調色盤套用至圖表，請從 `textview.Plugin.RenderCode` 回呼回傳帶有 `ThemeFunc` 的 `diagram.View`。該函式會在畫布繪製時讀取顏色，因此當調色盤或子樹外觀變更時，既有的檢視也會隨之重新著色。保留為零值的顏色將沿用圖表的預設值。
 
 ```go
 func drawDiagram(cx *core.Scope, code textview.CodeBlock) core.Node {
@@ -113,8 +113,10 @@ func drawDiagram(cx *core.Scope, code textview.CodeBlock) core.Node {
 		}
 	}}
 }
-// ui.TextView{Markdown: source, RenderDiagram: drawDiagram}
+// ui.TextView{Markdown: source, Plugins: []textview.Plugin{{CodeLanguage: "mermaid", RenderCode: drawDiagram}}}
 ```
+
+任何套件都能用同樣的方式繪製某種程式碼語言：提供一個 `textview.Plugin`，以其 `RenderCode` 繪製每個語言為 `CodeLanguage`（不分大小寫）的程式碼區塊。複製時會得到帶圍欄的原始碼，仍在串流中的區塊先顯示為程式碼；繪製的內容以附件在無邊界空間中排版，因此由 `textview.BlockWidth(cx)` 提供區塊的寬度。`textview.Provide(cx, plugins...)` 會把外掛提供給某個作用域下的所有文字視圖，排在各視圖自己的外掛之後。`PartDrawing` 和 `PartDrawingScroll` 設定外掛所繪區塊（包括獨立公式）的樣式，`NoDrawingScrollbar` 隱藏其捲軸。
 
 `textview.Parse` 可讀取 Markdown，而 `textview.ParseHTML` 可讀取 HTML，將其轉換為應用程式同樣可以建構的區塊。`Options.Streaming` 會修復分段抵達的文件，補齊結尾尚未閉合的語法並暫緩顯示語意需視後續字元而定的最後一行（例如單獨出現的清單標記），使串流回覆不會閃現出原始標記文字；而 `StreamingCaret` 會在結尾繪製輸入游標，適合用於邊串流邊輸出的回覆內容。`FadeIn` 會讓文件新增的字元依序淡入，且不會落後抵達太久，使成批抵達的回覆讀起來依然流暢。
 

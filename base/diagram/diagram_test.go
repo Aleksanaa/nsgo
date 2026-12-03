@@ -215,18 +215,18 @@ func TestEveryKindDraws(t *testing.T) {
 	}
 }
 
-// RenderDiagram draws a text view's mermaid code blocks, which TextView centers in a sideways scroll and copies as their fenced source; other code blocks, and a mermaid block still streaming in, show as code.
-func TestRenderDiagram(t *testing.T) {
+// Plugin draws a text view's mermaid code blocks, which TextView centers in a sideways scroll and copies as their fenced source; other code blocks, and a mermaid block still streaming in, show as code.
+func TestPlugin(t *testing.T) {
 	md := "Steps:\n\n```mermaid\n" + flowchart + "\n```\n\n```go\nx := 1\n```"
 	var streaming *core.Signal[bool]
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		streaming = core.NewSignal(cx, false)
 		return core.Show{When: streaming.Get,
 			Then: func(cx *core.Scope) core.Node {
-				return textview.TextView{TestID: "doc", RenderDiagram: RenderDiagram, Markdown: "```mermaid\n" + flowchart, StreamingCaret: core.Text{Content: "|"}}
+				return textview.TextView{TestID: "doc", Plugins: []textview.Plugin{Plugin()}, Markdown: "```mermaid\n" + flowchart, StreamingCaret: core.Text{Content: "|"}}
 			},
 			Else: func(cx *core.Scope) core.Node {
-				return textview.TextView{TestID: "doc", RenderDiagram: RenderDiagram, Markdown: md}
+				return textview.TextView{TestID: "doc", Plugins: []textview.Plugin{Plugin()}, Markdown: md}
 			}}
 	}, nsgotest.Size(400, 600))
 	app.Screenshot("diagram-textview")

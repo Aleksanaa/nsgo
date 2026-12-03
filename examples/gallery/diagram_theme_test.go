@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/nsgotest"
@@ -23,7 +24,7 @@ func TestDocumentDiagramsFollowTheAppPalette(t *testing.T) {
 		cx.SetTheme(first)
 		return core.View{Style: core.Style{Width: core.Pct(100), Height: core.Pct(100), Padding: core.All(16), Gap: 12}, Children: []core.Node{
 			base.Button{TestID: "change-palette", OnPress: func(core.PressEvent) { cx.SetTheme(second) }, Children: []core.Node{core.Text{Content: "Change palette"}}},
-			ui.TextView{TestID: "document", Markdown: markdown, RenderDiagram: renderThemedDiagram},
+			ui.TextView{TestID: "document", Markdown: markdown, Plugins: []textview.Plugin{themedDiagram}},
 		}}
 	}, nsgotest.Size(760, 680), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	app.Settle()

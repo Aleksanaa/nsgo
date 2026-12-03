@@ -68,12 +68,12 @@ mount(App);`)
 	check("Changed")
 }
 
-func TestTextViewRenderDiagramUsesTheCodeBlock(t *testing.T) {
+func TestTextViewPluginDrawsTheCodeBlock(t *testing.T) {
 	const markdown = "Before.\n\n```mermaid\nflowchart LR\n  A[Start] --> B[Done]\n```\n\n```go\nplain code\n```"
 	app := start(t, `import { mount } from "nsgo";
 import { Diagram, TextView } from "nsgo/base";
 mount(() => <TextView markdown={`+strconv.Quote(markdown)+`}
-  renderDiagram={(code) => <Diagram testID="attachment" source={code.code} />} />);`)
+  plugins={[{ codeLanguage: "mermaid", renderCode: (code) => <Diagram testID="attachment" source={code.code} /> }]} />);`)
 	v := app.Find("id:attachment")
 	if v.Kind != nsgotest.KindCanvas || !slices.Contains(drawnText(v), "Start") || !slices.Contains(drawnText(v), "Done") {
 		t.Fatalf("mermaid attachment shows %v with %q", v.Kind, drawnText(v))
@@ -85,7 +85,8 @@ mount(() => <TextView markdown={`+strconv.Quote(markdown)+`}
 
 func TestDiagramDeclarations(t *testing.T) {
 	d := tsx.Declarations()["types/nsgo/base.d.ts"]
-	for _, want := range []string{"export declare const Diagram:", "export interface DiagramTheme", "theme?: DiagramTheme", "radius?: number", "strokeWidth?: number"} {
+	for _, want := range []string{"export declare const Diagram:", "export interface DiagramTheme", "theme?: DiagramTheme", "radius?: number", "strokeWidth?: number",
+		"plugins?: (TextViewPlugin)[]", "extension?: MarkdownExtension", "codeLanguage?: string", "renderCode?: (a0: TextViewCodeBlock) => JSX.Element"} {
 		if !strings.Contains(d, want) {
 			t.Errorf("diagram declarations lack %q", want)
 		}

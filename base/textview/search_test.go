@@ -181,9 +181,9 @@ func TestTextViewSearchFollowsChanges(t *testing.T) {
 		return textview.TextView{MarkdownFunc: md.Get, Styles: searchStyles, Search: s,
 			Extensions: []textview.Extension{{Name: "mention", Pattern: mentionPattern}},
 			CustomSpan: func(n textview.Custom) core.Span { return core.Span{Content: "user " + n.Text[1:]} },
-			RenderMath: func(cx *core.Scope, m textview.Math) core.Node {
+			Plugins: []textview.Plugin{{RenderMath: func(cx *core.Scope, m textview.Math) core.Node {
 				return core.View{Style: core.Style{Width: core.Pt(10), Height: core.Pt(10)}}
-			},
+			}}},
 			OnLinkPress: func(e textview.LinkPressEvent) { pressed = append(pressed, e.URL) }}
 	})
 	s.Open()
@@ -344,7 +344,7 @@ func TestTextViewSearchFollowsAStream(t *testing.T) {
 	}
 }
 
-// A formula's TeX is searched where the view shows it, not where RenderMath draws it.
+// A formula's TeX is searched where the view shows it, not where a plugin draws it.
 func TestTextViewSearchFindsTeXItShows(t *testing.T) {
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		s := textview.NewSearch(cx)
@@ -354,9 +354,9 @@ func TestTextViewSearchFindsTeXItShows(t *testing.T) {
 		return core.View{Children: []core.Node{
 			textview.TextView{Markdown: "Inline $\\frac{a}{b}$ text.\n\n$$\n\\frac{c}{d}\n$$", Styles: searchStyles},
 			textview.TextView{Markdown: "Drawn $\\frac{a}{b}$ text.\n\n$$\n\\frac{c}{d}\n$$", Styles: searchStyles,
-				RenderMath: func(cx *core.Scope, m textview.Math) core.Node {
+				Plugins: []textview.Plugin{{RenderMath: func(cx *core.Scope, m textview.Math) core.Node {
 					return core.View{Style: core.Style{Width: core.Pt(10), Height: core.Pt(10)}}
-				}},
+				}}}},
 		}}
 	})
 	if got := highlights(t, app); !reflect.DeepEqual(got, []string{"*frac", "frac"}) {
@@ -387,10 +387,10 @@ func TestTextViewSearchKeepsAttachments(t *testing.T) {
 		s = textview.NewSearch(cx)
 		return textview.TextView{Markdown: "See ![a](https://x.y/a.png) and $x$ readme, then readme.", Styles: searchStyles, Search: s,
 			Options: textview.Options{Streaming: true},
-			RenderMath: func(cx *core.Scope, m textview.Math) core.Node {
+			Plugins: []textview.Plugin{{RenderMath: func(cx *core.Scope, m textview.Math) core.Node {
 				formulas++
 				return core.View{TestID: "formula", Style: core.Style{Width: core.Pt(10), Height: core.Pt(10)}}
-			},
+			}}},
 			StreamingCaret: core.Func(func(cx *core.Scope) core.Node {
 				carets++
 				return core.View{TestID: "caret", Style: core.Style{Width: core.Pt(6), Height: core.Pt(12)}}

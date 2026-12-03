@@ -111,7 +111,7 @@ var featurePackages = map[string][]string{
 // linkTargets are the targets the link tests build for.
 var linkTargets = [][2]string{{"darwin", "arm64"}, {"windows", "amd64"}, {"linux", "amd64"}, {"android", "arm64"}, {"js", "wasm"}}
 
-// A text view without RenderMath, RenderDiagram or EmojiPicker links no formulas, diagrams or emoji data: Untie and its font come with base/formula alone, limu with base/diagram, and emoji data with EmojiPicker alone.
+// A text view without formula.Plugin, diagram.Plugin or EmojiPicker links no formulas, diagrams or emoji data: Untie and its font come with base/formula alone, limu with base/diagram, and emoji data with EmojiPicker alone.
 func TestTextViewAppLinks(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("needs the go command")

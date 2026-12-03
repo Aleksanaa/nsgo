@@ -110,9 +110,9 @@ func TestStreamingTextViewFormulaFollowsTheReply(t *testing.T) {
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		reply = core.NewSignal(cx, `Result: $x+\fr`)
 		return textview.TextView{MarkdownFunc: reply.Get, Options: textview.Options{Streaming: true},
-			RenderMath: func(_ *core.Scope, m textview.Math) core.Node {
+			Plugins: []textview.Plugin{{RenderMath: func(_ *core.Scope, m textview.Math) core.Node {
 				return View{TestID: "reply-math", Source: m.TeX, Display: m.Display, Streaming: true, ErrorStyle: core.Style{Color: core.RGB(0x00ff00)}}
-			}}
+			}}}}
 	})
 	waitForFont(app, Default(), "id:reply-math")
 	initial := app.Find("id:reply-math").Frame.Size

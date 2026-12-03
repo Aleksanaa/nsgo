@@ -1,4 +1,4 @@
-// Package formula typesets math, written in TeX or Typst, with Untie (github.com/caelyreth/untie), and draws it in the font size and the text color it inherits: inline, on its text's baseline, or as a display formula of its own. Its font is New Computer Modern Math Book, embedded and loaded off the engine's goroutine as a formula first shows, or the app's through NewRenderer. textview.TextView draws its formulas so with RenderMath: formula.RenderMath.
+// Package formula typesets math, written in TeX or Typst, with Untie (github.com/caelyreth/untie), and draws it in the font size and the text color it inherits: inline, on its text's baseline, or as a display formula of its own. Its font is New Computer Modern Math Book, embedded and loaded off the engine's goroutine as a formula first shows, or the app's through NewRenderer. textview.TextView draws its formulas so with Plugin.
 package formula
 
 import (
@@ -9,7 +9,7 @@ import (
 	"github.com/caelyreth/untie/display"
 
 	"github.com/nsgo-dev/nsgo/base/formula/locales"
-	"github.com/nsgo-dev/nsgo/base/internal/mathlayout"
+	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"
 )
 
@@ -145,7 +145,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 		}
 		return v.Diagnostics
 	}
-	viewport := mathlayout.Width.Use(cx)
+	viewport := textview.BlockWidth(cx)
 	// AlignSelf keeps a container's stretch from widening it, which its em box would follow in height too.
 	base := core.Style{Fill: core.PaintCurrentColor, AlignSelf: core.AlignStart}.Merge(v.Style)
 	return core.Show{

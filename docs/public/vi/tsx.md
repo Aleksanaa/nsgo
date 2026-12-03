@@ -45,10 +45,10 @@ Với sơ đồ Mermaid, import `github.com/nsgo-dev/nsgo/tsx/diagram` để l�
 import { Diagram, TextView } from "nsgo/base";
 
 <TextView markdown={markdown}
-  renderDiagram={(code) => <Diagram source={code.code} errorClass="font-mono" />} />
+  plugins={[{ codeLanguage: "mermaid", renderCode: (code) => <Diagram source={code.code} errorClass="font-mono" /> }]} />
 ```
 
-Prop `renderDiagram` tương tự cũng hoạt động trên TextView của `nsgo/ui`. Một khối mã không phải Mermaid giữ trình hiển thị thông thường của nó; một sơ đồ không hợp lệ sẽ hiển thị mã nguồn.
+Prop `plugins` tương tự cũng hoạt động trên TextView của `nsgo/ui`. Một khối mã không phải Mermaid giữ trình hiển thị thông thường của nó; một sơ đồ không hợp lệ sẽ hiển thị mã nguồn.
 
 Với công thức toán được dàn trang, import `github.com/nsgo-dev/nsgo/tsx/formula` để lấy hiệu ứng của nó trong host Go, cùng với `tsx/textview` hoặc `tsx/ui`. Việc này thêm `Formula` vào `nsgo/base`; những ứng dụng bỏ qua package này sẽ không đưa bộ máy toán học và phông chữ vào tệp nhị phân. Nó nhận `source`, `dialect` (mặc định là `tex`, hoặc `typst`), `display`, `accessibilityLabel` và các prop định kiểu. Cỡ chữ và màu sắc tuân theo văn bản xung quanh. Dùng trực tiếp hoặc cung cấp một trình hiển thị cho TextView:
 
@@ -56,10 +56,10 @@ Với công thức toán được dàn trang, import `github.com/nsgo-dev/nsgo/t
 import { Formula, TextView } from "nsgo/base";
 
 <TextView markdown={markdown}
-  renderMath={(math) => <Formula source={math.tex} display={math.display} />} />
+  plugins={[{ renderMath: (math) => <Formula source={math.tex} display={math.display} /> }]} />
 ```
 
-`renderMath` tương tự cũng hoạt động trên TextView của `nsgo/ui`. Công thức giữ nguyên mã TeX khi được sao chép. `Renderer` của Go vẫn là một cấu hình của host.
+`plugins` tương tự cũng hoạt động trên TextView của `nsgo/ui`. Công thức giữ nguyên mã TeX khi được sao chép. `Renderer` của Go vẫn là một cấu hình của host.
 
 `UrlScheme.url()` đọc địa chỉ ứng dụng đang được theo dõi; `UrlScheme.setUrl(url, { history: "push" })` thêm một mục địa chỉ, hoặc thay thế nó khi bỏ qua options. `UrlScheme.on("change", fn)` theo dõi các thao tác quay lại, tiến tới và thay đổi hash của trình duyệt, và trả về một hàm hủy đăng ký. Xem [Địa chỉ ứng dụng](addresses.md) để biết về định tuyến, kiểm tra cùng nguồn gốc (same-origin) và lưu trữ deep link.
 

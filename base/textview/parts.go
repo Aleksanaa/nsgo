@@ -102,14 +102,14 @@ const (
 	PartRule
 	// PartMath is a formula in text: its TeX.
 	PartMath
-	// PartMathBlock is a formula block: its TeX, or, with RenderMath, around its scroll view.
+	// PartMathBlock is a formula block's TeX, with no plugin to typeset it.
 	PartMathBlock
-	// PartMathBlockScroll is the horizontal scroll view of a block's formula with RenderMath.
-	PartMathBlockScroll
-	// PartDiagramBlock is a diagram block with RenderDiagram, around its scroll view.
-	PartDiagramBlock
-	// PartDiagramBlockScroll is the horizontal scroll view of a block's diagram with RenderDiagram.
-	PartDiagramBlockScroll
+	// PartDrawing is a block a plugin draws, a display formula or a code
+	// block, around its scroll view.
+	PartDrawing
+	// PartDrawingScroll is the horizontal scroll view of a block a plugin
+	// draws.
+	PartDrawingScroll
 	// PartDetails is a disclosure: a column of its summary and, while
 	// open, its blocks.
 	PartDetails

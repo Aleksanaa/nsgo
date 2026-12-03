@@ -45,10 +45,10 @@ Para diagramas Mermaid, importe `github.com/nsgo-dev/nsgo/tsx/diagram` pelo seu 
 import { Diagram, TextView } from "nsgo/base";
 
 <TextView markdown={markdown}
-  renderDiagram={(code) => <Diagram source={code.code} errorClass="font-mono" />} />
+  plugins={[{ codeLanguage: "mermaid", renderCode: (code) => <Diagram source={code.code} errorClass="font-mono" /> }]} />
 ```
 
-A mesma prop `renderDiagram` funciona na TextView de `nsgo/ui`. Um bloco de código que não é Mermaid mantém seu renderizador habitual; um diagrama inválido exibe sua fonte.
+A mesma prop `plugins` funciona na TextView de `nsgo/ui`. Um bloco de código que não é Mermaid mantém seu renderizador habitual; um diagrama inválido exibe sua fonte.
 
 Para matemática tipografada, importe `github.com/nsgo-dev/nsgo/tsx/formula` pelo seu efeito no host Go, junto com `tsx/textview` ou `tsx/ui`. Isso adiciona `Formula` a `nsgo/base`; apps que omitem o pacote deixam o mecanismo de matemática e a fonte fora do seu binário. Ele aceita `source`, `dialect` (`tex` por padrão, ou `typst`), `display`, `accessibilityLabel` e props de estilo. O tamanho e a cor da fonte seguem o texto ao redor. Use-o diretamente ou forneça um renderizador de TextView:
 
@@ -56,10 +56,10 @@ Para matemática tipografada, importe `github.com/nsgo-dev/nsgo/tsx/formula` pel
 import { Formula, TextView } from "nsgo/base";
 
 <TextView markdown={markdown}
-  renderMath={(math) => <Formula source={math.tex} display={math.display} />} />
+  plugins={[{ renderMath: (math) => <Formula source={math.tex} display={math.display} /> }]} />
 ```
 
-A mesma `renderMath` funciona na TextView de `nsgo/ui`. As fórmulas mantêm seu TeX quando copiadas. O `Renderer` Go continua sendo uma configuração do host.
+A mesma `plugins` funciona na TextView de `nsgo/ui`. As fórmulas mantêm seu TeX quando copiadas. O `Renderer` Go continua sendo uma configuração do host.
 
 `UrlScheme.url()` lê o endereço da aplicação rastreado; `UrlScheme.setUrl(url, { history: "push" })` adiciona uma entrada de endereço, ou a substitui quando as opções são omitidas. `UrlScheme.on("change", fn)` observa as ações de voltar e avançar do navegador e as mudanças de hash, e retorna uma função para cancelar a inscrição. Veja [Endereços da aplicação](addresses.md) para roteamento, validação de mesma origem e hospedagem de deep links.
 

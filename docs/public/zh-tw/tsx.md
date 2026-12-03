@@ -45,10 +45,10 @@ TSX 會從 `nsgo` 匯入基礎原語、從 `nsgo/base` 匯入 `base` 的元件�
 import { Diagram, TextView } from "nsgo/base";
 
 <TextView markdown={markdown}
-  renderDiagram={(code) => <Diagram source={code.code} errorClass="font-mono" />} />
+  plugins={[{ codeLanguage: "mermaid", renderCode: (code) => <Diagram source={code.code} errorClass="font-mono" /> }]} />
 ```
 
-相同的 `renderDiagram` 屬性也適用於 `nsgo/ui` 的 TextView。非 Mermaid 程式碼區塊會保留其一般的算繪器；無效的圖表則會顯示其原始碼。
+相同的 `plugins` 屬性也適用於 `nsgo/ui` 的 TextView。非 Mermaid 程式碼區塊會保留其一般的算繪器；無效的圖表則會顯示其原始碼。
 
 若要使用排版數學公式，請在 Go 宿主中匯入 `github.com/nsgo-dev/nsgo/tsx/formula` 以啟用其副作用，並搭配 `tsx/textview` 或 `tsx/ui`。這會將 `Formula` 加入 `nsgo/base`；省略該套件的應用程式則不會將數學引擎與字型納入二進位檔。它接受 `source`、`dialect`（預設為 `tex`，或設為 `typst`）、`display`、`accessibilityLabel` 與樣式屬性。字型大小與顏色會跟隨周圍文字。可直接單獨使用，或提供給 TextView 作為算繪器：
 
@@ -56,10 +56,10 @@ import { Diagram, TextView } from "nsgo/base";
 import { Formula, TextView } from "nsgo/base";
 
 <TextView markdown={markdown}
-  renderMath={(math) => <Formula source={math.tex} display={math.display} />} />
+  plugins={[{ renderMath: (math) => <Formula source={math.tex} display={math.display} /> }]} />
 ```
 
-相同的 `renderMath` 也適用於 `nsgo/ui` 的 TextView。複製公式時會保留其 TeX 語法。Go 的 `Renderer` 仍為宿主設定。
+相同的 `plugins` 也適用於 `nsgo/ui` 的 TextView。複製公式時會保留其 TeX 語法。Go 的 `Renderer` 仍為宿主設定。
 
 `UrlScheme.url()` 會讀取追蹤中的應用程式網址；`UrlScheme.setUrl(url, { history: "push" })` 會新增一筆網址項目，若省略選項則會取代目前項目。`UrlScheme.on("change", fn)` 會監聽瀏覽器的上一頁、下一頁與 hash 變更，並回傳取消訂閱函式。關於路由、同源驗證與深層連結託管，請參閱[應用程式網址](addresses.md)。
 

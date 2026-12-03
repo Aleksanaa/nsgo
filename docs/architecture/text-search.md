@@ -4,7 +4,7 @@ This is the shared design for issue [#47](https://github.com/nsgo-dev/nsgo/issue
 
 ## What a view searches
 
-A search matches the text a `TextView` shows, which depends on the view as much as on its document: with `RenderMath` a formula is an attachment where a plain view shows its TeX, `CustomSpan` shows an inline custom node as a span of the app's, and a footnote reference shows "[n]". So matching runs in the renderer, over each `core.Text` it builds, rather than over a `Document` alone (decision 3):
+A search matches the text a `TextView` shows, which depends on the view as much as on its document: with `formula.Plugin` a formula is an attachment where a plain view shows its TeX, `CustomSpan` shows an inline custom node as a span of the app's, and a footnote reference shows "[n]". So matching runs in the renderer, over each `core.Text` it builds, rather than over a `Document` alone (decision 3):
 
 ```go
 type FindOptions struct {
@@ -24,7 +24,7 @@ type Match struct {
 }
 ```
 
-A view searches the texts it builds: paragraphs, headings, code blocks' code, table cells, a details' summary, and a formula's TeX, a custom node's content and an inline custom node's `CustomSpan` where the view shows them as text. What the app shows itself is not searched, since `base` can neither split nor measure it: attachments (images, `RenderMath`'s formulas, `RenderCustom`'s and plugins' nodes), `RenderCodeBlock`'s and `RenderImage`'s nodes, `RenderTableActions`, code block actions, list and footnote markers, the disclosure marker and image alt text (decision 7). HTML's hidden elements never reach the document, as the reader drops them, and a closed details' children are not built, so they are searched once it opens (decision 8). A match never crosses a text, so a query containing a line break does not join two paragraphs (decision 1). Regex is deliberately outside the first contract; the options can grow later without making plain search ambiguous (decision 4).
+A view searches the texts it builds: paragraphs, headings, code blocks' code, table cells, a details' summary, and a formula's TeX, a custom node's content and an inline custom node's `CustomSpan` where the view shows them as text. What the app shows itself is not searched, since `base` can neither split nor measure it: attachments (images, and plugins' and `RenderCustom`'s formulas, diagrams and nodes), `RenderCodeBlock`'s and `RenderImage`'s nodes, `RenderTableActions`, code block actions, list and footnote markers, the disclosure marker and image alt text (decision 7). HTML's hidden elements never reach the document, as the reader drops them, and a closed details' children are not built, so they are searched once it opens (decision 8). A match never crosses a text, so a query containing a line break does not join two paragraphs (decision 1). Regex is deliberately outside the first contract; the options can grow later without making plain search ambiguous (decision 4).
 
 `Path` steps through the blocks as they nest: a block's index among its siblings, then inside a list the item's index and the block's in it, inside a table the row's (0 the head, the body's rows from 1) and the cell's, and inside a details -1 for its summary or a child block's index. Paths order one view's texts, a footnote's after the blocks, and are stable for a document revision; a view finds its matches again when its document changes rather than moving old offsets. A view caps its work and its matches so an untrusted transcript cannot allocate without bound, and an empty query matches nothing.
 
@@ -74,7 +74,7 @@ A completed turn folds its steps and a completed reasoning block its detail, bui
 
 The implementation is complete only when these checks exist:
 
-- `base/textview` tests cover a three-block document, case and whole-word options, a match at an inline span boundary, code and math TeX, a table cell, a details' summary, a closed details opening, paths into lists, tables, details and footnotes, a `CustomSpan` and a `RenderMath` attachment, UTF-16 offsets past a character outside the BMP, and the result cap;
+- `base/textview` tests cover a three-block document, case and whole-word options, a match at an inline span boundary, code and math TeX, a table cell, a details' summary, a closed details opening, paths into lists, tables, details and footnotes, a `CustomSpan` and a plugin's formula attachment, UTF-16 offsets past a character outside the BMP, and the result cap;
 - `TextView` tests cover search parts, selected parts, syntax-highlight merging, stale registrations and selection remaining independent;
 - shared-search tests cover tree order with a view mounted late, replacement, removal, opening and closing, next/previous wrapping, selected bounds across three views and revealing a match in a code block's horizontal scroll; and
 - `ui/chat` tests type a query over three turns, one match in a folded turn's step and one in folded reasoning, show the count, navigate and reveal the selected match clear of the bar, then close with Escape, the focus back where it was and the transcript selection unchanged.
@@ -89,5 +89,5 @@ The user confirmed these on 2026-11-15, each the first answer of the question it
 4. Regular expressions and accent- or Unicode-insensitive matching come later as options, not as a separate package.
 5. An open search unfolds a transcript's turns and reasoning rather than leaving folded content out.
 6. `TextView` reveals its own match through core's box reveal; the transcript does not scroll to `SelectedBounds` itself.
-7. What the app renders itself (`RenderMath`, `RenderCustom`, `RenderCodeBlock`, plugins) stays out of the search.
+7. What the app renders itself (plugins, `RenderCustom`, `RenderCodeBlock`) stays out of the search.
 8. A closed details' children are searched once it opens, not while it is closed.

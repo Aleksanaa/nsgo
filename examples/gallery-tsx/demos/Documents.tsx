@@ -141,9 +141,11 @@ export function TextViewDemo() {
         <Scroll testID="textview-scroll" class="flex-1">
           <View class="p-4">
             <TextView testID="textview" markdown={markdown} selectable={selectable()}
-              renderDiagram={(code) => <Diagram testID="textview-diagram" source={code.code} errorClass="font-mono" />}
-              renderMath={(math) => <Formula testID={math.display ? "textview-display-math" : "textview-inline-math"}
-                source={math.tex} display={math.display} />} />
+              plugins={[
+                { codeLanguage: "mermaid", renderCode: (code) => <Diagram testID="textview-diagram" source={code.code} errorClass="font-mono" /> },
+                { renderMath: (math) => <Formula testID={math.display ? "textview-display-math" : "textview-inline-math"}
+                  source={math.tex} display={math.display} /> },
+              ]} />
           </View>
         </Scroll>
       </View>

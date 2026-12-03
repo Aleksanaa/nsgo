@@ -127,7 +127,7 @@ func Root(cx *core.Scope) core.Node {
 		// The reply always reads as streaming: a complete one ends with a
 		// line break, which leaves nothing open to repair.
 		return ui.TextView{MarkdownFunc: reply.Get, Options: textview.Options{Streaming: true}, FadeIn: d, Selectable: true,
-			Highlighter: hl, RenderMath: formula.RenderMath, NoCodeBlockScrollbar: true, TestID: "reply",
+			Highlighter: hl, Plugins: []textview.Plugin{formula.Plugin()}, NoCodeBlockScrollbar: true, TestID: "reply",
 			CodeBlockActions: []textview.CodeAction{{ID: textview.CopyAction, Label: "Copy"}}}
 	})
 	return core.View{Style: ui.FillRest, StyleFunc: ui.Filled(colors.Background), Children: []core.Node{

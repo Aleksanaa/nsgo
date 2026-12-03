@@ -34,7 +34,7 @@ func TestWatchFormulaMemory(t *testing.T) {
 		show = core.NewSignal(cx, false)
 		return core.Scroll{Style: core.Style{Background: core.RGB(0x000000), Color: core.RGB(0xffffff)}, Children: []core.Node{
 			core.Show{When: show.Get, Then: func(cx *core.Scope) core.Node {
-				return core.View{Style: core.Style{Padding: core.All(6)}, Children: []core.Node{textview.TextView{Markdown: markdown, RenderMath: renderer.RenderMath}}}
+				return core.View{Style: core.Style{Padding: core.All(6)}, Children: []core.Node{textview.TextView{Markdown: markdown, Plugins: []textview.Plugin{renderer.Plugin()}}}}
 			}, Else: func(cx *core.Scope) core.Node { return core.Text{Content: "Formula memory probe"} }},
 		}}
 	})

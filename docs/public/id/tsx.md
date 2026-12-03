@@ -45,10 +45,10 @@ Untuk diagram Mermaid, impor `github.com/nsgo-dev/nsgo/tsx/diagram` demi efeknya
 import { Diagram, TextView } from "nsgo/base";
 
 <TextView markdown={markdown}
-  renderDiagram={(code) => <Diagram source={code.code} errorClass="font-mono" />} />
+  plugins={[{ codeLanguage: "mermaid", renderCode: (code) => <Diagram source={code.code} errorClass="font-mono" /> }]} />
 ```
 
-Prop `renderDiagram` yang sama berfungsi pada TextView milik `nsgo/ui`. Blok kode non-Mermaid tetap memakai renderer biasanya; diagram yang tidak valid menampilkan sumbernya.
+Prop `plugins` yang sama berfungsi pada TextView milik `nsgo/ui`. Blok kode non-Mermaid tetap memakai renderer biasanya; diagram yang tidak valid menampilkan sumbernya.
 
 Untuk matematika yang ditata, impor `github.com/nsgo-dev/nsgo/tsx/formula` demi efeknya di host Go, bersama dengan `tsx/textview` atau `tsx/ui`. Ini menambahkan `Formula` ke `nsgo/base`; aplikasi yang tidak menyertakan paket ini menjaga mesin matematika dan fontnya tetap di luar binernya. Komponen ini menerima `source`, `dialect` (`tex` secara default, atau `typst`), `display`, `accessibilityLabel`, dan prop gaya. Ukuran dan warna font mengikuti teks di sekitarnya. Gunakan secara langsung atau sediakan renderer TextView:
 
@@ -56,10 +56,10 @@ Untuk matematika yang ditata, impor `github.com/nsgo-dev/nsgo/tsx/formula` demi 
 import { Formula, TextView } from "nsgo/base";
 
 <TextView markdown={markdown}
-  renderMath={(math) => <Formula source={math.tex} display={math.display} />} />
+  plugins={[{ renderMath: (math) => <Formula source={math.tex} display={math.display} /> }]} />
 ```
 
-`renderMath` yang sama berfungsi pada TextView milik `nsgo/ui`. Formula mempertahankan TeX-nya saat disalin. `Renderer` Go tetap menjadi konfigurasi host.
+`plugins` yang sama berfungsi pada TextView milik `nsgo/ui`. Formula mempertahankan TeX-nya saat disalin. `Renderer` Go tetap menjadi konfigurasi host.
 
 `UrlScheme.url()` membaca alamat aplikasi yang dilacak; `UrlScheme.setUrl(url, { history: "push" })` menambahkan entri alamat, atau menggantinya jika opsi dihilangkan. `UrlScheme.on("change", fn)` mengamati navigasi mundur, maju, dan perubahan hash di browser serta mengembalikan fungsi untuk berhenti berlangganan. Lihat [Alamat aplikasi](addresses.md) untuk routing, validasi same-origin, dan hosting deep link.
 

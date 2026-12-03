@@ -45,10 +45,10 @@ Mermaid diyagramları için, `tsx/textview` veya `tsx/ui` ile birlikte Go ana uy
 import { Diagram, TextView } from "nsgo/base";
 
 <TextView markdown={markdown}
-  renderDiagram={(code) => <Diagram source={code.code} errorClass="font-mono" />} />
+  plugins={[{ codeLanguage: "mermaid", renderCode: (code) => <Diagram source={code.code} errorClass="font-mono" /> }]} />
 ```
 
-Aynı `renderDiagram` prop'u `nsgo/ui`'ın TextView'inde de çalışır. Mermaid olmayan bir kod bloğu olağan çizicisini korur; geçersiz bir diyagram kaynağını gösterir.
+Aynı `plugins` prop'u `nsgo/ui`'ın TextView'inde de çalışır. Mermaid olmayan bir kod bloğu olağan çizicisini korur; geçersiz bir diyagram kaynağını gösterir.
 
 Dizilmiş matematik için, `tsx/textview` veya `tsx/ui` ile birlikte Go ana uygulamasında yan etkisi için `github.com/nsgo-dev/nsgo/tsx/formula`'yı içe aktarın. Bu, `nsgo/base`'e `Formula` ekler; paketi dışarıda bırakan uygulamalar matematik motorunu ve yazı tipini ikili dosyalarının dışında tutar. `source`, `dialect` (varsayılan olarak `tex` ya da `typst`), `display`, `accessibilityLabel` ve stil prop'larını alır. Yazı tipi boyutu ve rengi çevredeki metni izler. Onu doğrudan kullanın ya da bir TextView çizicisi sağlayın:
 
@@ -56,10 +56,10 @@ Dizilmiş matematik için, `tsx/textview` veya `tsx/ui` ile birlikte Go ana uygu
 import { Formula, TextView } from "nsgo/base";
 
 <TextView markdown={markdown}
-  renderMath={(math) => <Formula source={math.tex} display={math.display} />} />
+  plugins={[{ renderMath: (math) => <Formula source={math.tex} display={math.display} /> }]} />
 ```
 
-Aynı `renderMath`, `nsgo/ui`'ın TextView'inde de çalışır. Formüller kopyalandığında TeX'lerini korur. Go `Renderer`'ı bir ana uygulama yapılandırması olarak kalır.
+Aynı `plugins`, `nsgo/ui`'ın TextView'inde de çalışır. Formüller kopyalandığında TeX'lerini korur. Go `Renderer`'ı bir ana uygulama yapılandırması olarak kalır.
 
 `UrlScheme.url()` izlenen uygulama adresini okur; `UrlScheme.setUrl(url, { history: "push" })` bir adres girdisi ekler ya da seçenekler verilmediğinde onu değiştirir. `UrlScheme.on("change", fn)` tarayıcının geri, ileri ve hash değişikliklerini gözlemler ve bir abonelikten çıkma fonksiyonu döndürür. Yönlendirme, aynı köken doğrulaması ve derin bağlantı barındırma için [Uygulama adresleri](addresses.md) sayfasına bakın.
 

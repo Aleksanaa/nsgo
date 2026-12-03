@@ -1,4 +1,4 @@
-// Package diagram draws Mermaid diagrams natively, with limu (github.com/firede/limu), which reads every diagram type Pele, the Obsidian team's Mermaid renderer, draws and lays it out: flowcharts, sequence, class, state and entity relationship diagrams, Gantt charts, pies, mind maps, timelines and more. It draws the laid-out scene on a canvas in the platform's font, which it measures the labels in too, so text fills the room the layout gave it. textview.TextView draws its mermaid code blocks so with RenderDiagram: diagram.RenderDiagram.
+// Package diagram draws Mermaid diagrams natively, with limu (github.com/firede/limu), which reads every diagram type Pele, the Obsidian team's Mermaid renderer, draws and lays it out: flowcharts, sequence, class, state and entity relationship diagrams, Gantt charts, pies, mind maps, timelines and more. It draws the laid-out scene on a canvas in the platform's font, which it measures the labels in too, so text fills the room the layout gave it. textview.TextView draws its mermaid code blocks so with Plugin.
 package diagram
 
 import (
@@ -15,7 +15,7 @@ import (
 	"github.com/firede/limu/style"
 
 	"github.com/nsgo-dev/nsgo/base/diagram/locales"
-	"github.com/nsgo-dev/nsgo/base/internal/diagramlayout"
+	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"
 )
 
@@ -162,7 +162,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 	icons, iconKey := snapshotIcons(v.Icons)
 	env := cx.Env()
 	width := core.NewSignal(cx, core.Points(0))
-	viewport := diagramlayout.Width.Use(cx)
+	viewport := textview.BlockWidth(cx)
 	styles := func() core.Style {
 		s := v.Style
 		if v.StyleFunc != nil {

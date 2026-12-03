@@ -1,6 +1,6 @@
 // Package diagram gives TSX nsgo/base's Diagram, base/diagram's View,
 // which links limu: an app whose TSX uses it imports this package for its
-// effect. TextView takes renderDiagram={(code) => <Diagram source={code.code} />}.
+// effect. TextView takes plugins={[{ codeLanguage: "mermaid", renderCode: (code) => <Diagram source={code.code} /> }]}.
 package diagram
 
 import (

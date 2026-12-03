@@ -34,9 +34,9 @@ func TestTextView(t *testing.T) {
 func TestTextViewMathBlock(t *testing.T) {
 	app, _ := start(t, core.Environment{}, func(cx *core.Scope) core.Node {
 		return core.View{Style: core.Style{Gap: 12}, Children: []core.Node{
-			TextView{TestID: "typeset", Markdown: "$$\nx\n$$\n", RenderMath: func(cx *core.Scope, m textview.Math) core.Node {
+			TextView{TestID: "typeset", Markdown: "$$\nx\n$$\n", Plugins: []textview.Plugin{{RenderMath: func(cx *core.Scope, m textview.Math) core.Node {
 				return core.Canvas{TestID: "formula", Em: core.EmBox{Width: 1, Ascent: 1}, Style: core.Style{AlignSelf: core.AlignStart}}
-			}},
+			}}}},
 			TextView{TestID: "source", Markdown: "$$\nx\n$$\n"},
 		}}
 	})
@@ -55,7 +55,7 @@ func TestTextViewMathBlock(t *testing.T) {
 		t.Errorf("a %v %v wide in a block %v wide with background %x: the scroll fills the block that has the background", scroll.Kind, scroll.Frame.Size.Width, block.Frame.Size.Width, block.Style.Background)
 	}
 	if got := text.Frame.Origin; got.X != 12 || got.Y != 12 {
-		t.Errorf("the formula's text is at %v in its scroll, want PartMathBlockScroll's padding", got)
+		t.Errorf("the formula's text is at %v in its scroll, want PartDrawingScroll's padding", got)
 	}
 }
 

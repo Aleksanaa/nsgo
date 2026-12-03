@@ -45,10 +45,10 @@ TSX импортирует примитивы из `nsgo`, компоненты 
 import { Diagram, TextView } from "nsgo/base";
 
 <TextView markdown={markdown}
-  renderDiagram={(code) => <Diagram source={code.code} errorClass="font-mono" />} />
+  plugins={[{ codeLanguage: "mermaid", renderCode: (code) => <Diagram source={code.code} errorClass="font-mono" /> }]} />
 ```
 
-То же свойство `renderDiagram` работает в TextView из `nsgo/ui`. Блок кода не на Mermaid сохраняет обычную отрисовку; некорректная диаграмма показывает свой исходник.
+То же свойство `plugins` работает в TextView из `nsgo/ui`. Блок кода не на Mermaid сохраняет обычную отрисовку; некорректная диаграмма показывает свой исходник.
 
 Для набора математических формул импортируйте `github.com/nsgo-dev/nsgo/tsx/formula` ради его побочного эффекта в хосте на Go, вместе с `tsx/textview` или `tsx/ui`. Это добавляет `Formula` в `nsgo/base`; приложения, которые не подключают этот пакет, не включают математический движок и шрифт в свой бинарный файл. Компонент принимает `source`, `dialect` (по умолчанию `tex` или `typst`), `display`, `accessibilityLabel` и свойства оформления. Размер шрифта и цвет следуют окружающему тексту. Используйте его напрямую или передайте функцию отрисовки в TextView:
 
@@ -56,10 +56,10 @@ import { Diagram, TextView } from "nsgo/base";
 import { Formula, TextView } from "nsgo/base";
 
 <TextView markdown={markdown}
-  renderMath={(math) => <Formula source={math.tex} display={math.display} />} />
+  plugins={[{ renderMath: (math) => <Formula source={math.tex} display={math.display} /> }]} />
 ```
 
-То же `renderMath` работает в TextView из `nsgo/ui`. При копировании формулы сохраняют свой TeX. `Renderer` на Go остаётся настройкой хоста.
+То же `plugins` работает в TextView из `nsgo/ui`. При копировании формулы сохраняют свой TeX. `Renderer` на Go остаётся настройкой хоста.
 
 `UrlScheme.url()` читает отслеживаемый адрес приложения; `UrlScheme.setUrl(url, { history: "push" })` добавляет запись адреса или заменяет её, если параметры не указаны. `UrlScheme.on("change", fn)` отслеживает переходы браузера назад и вперёд и изменения хеша и возвращает функцию отписки. О маршрутизации, проверке того же источника (same-origin) и размещении глубоких ссылок см. [Адреса приложения](addresses.md).
 

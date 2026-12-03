@@ -95,15 +95,15 @@ textview.TextView{
 }
 ```
 
-公式（`$…$`、`$$…$$`）默认显示 TeX 源码；应用传入 `base/formula` 的 `RenderMath: formula.RenderMath` 后才会排版，字号和颜色与周围文本一致，读屏时使用应用的语言，复制时除纯文本 TeX 外，还提供 Presentation MathML（`application/mathml+xml`）和源码格式（`text/x-tex`，Typst 为 `text/x-typst`）；`formula.MathML`、`formula.ClipboardItem` 和 `formula.Copy` 可直接导出或复制相同格式，在不支持多格式剪贴板的平台上自动回退为纯文本。链接 `base/formula` 会让桌面应用增大约 6.5 MB，网页应用增大约 3 MB（gzip 压缩后），其中包括字体。在其他地方显示公式用 `formula.View`，支持 TeX 和 Typst；它的 `OnHit` 回调会把 Untie 的源码部分、最近插入符和重叠诊断传给公式编辑器。watchOS 也使用同一画布路径；链接公式会让可执行文件增大约 6.1 MB，其中包括 1.4 MB 字体。在手表模拟器中测得，加载并解析字体会增加约 3.9 MB 的常驻 Go 堆，包括字体字节的独立副本。模拟器的测量不能确定真实手表的应用内存上限或剩余空间，这些需要在运行应用的手表上测量。配置的字体无法覆盖的文本（`\text{}` 或 Typst 字符串）使用系统字体，包括中日韩文字及其他文字系统；显式设置的 `formula.Fonts.Fallbacks` 优先。
+公式（`$…$`、`$$…$$`）默认显示 TeX 源码；应用传入 `base/formula` 的 `Plugins: []textview.Plugin{formula.Plugin()}` 后才会排版，字号和颜色与周围文本一致，读屏时使用应用的语言，复制时除纯文本 TeX 外，还提供 Presentation MathML（`application/mathml+xml`）和源码格式（`text/x-tex`，Typst 为 `text/x-typst`）；`formula.MathML`、`formula.ClipboardItem` 和 `formula.Copy` 可直接导出或复制相同格式，在不支持多格式剪贴板的平台上自动回退为纯文本。链接 `base/formula` 会让桌面应用增大约 6.5 MB，网页应用增大约 3 MB（gzip 压缩后），其中包括字体。在其他地方显示公式用 `formula.View`，支持 TeX 和 Typst；它的 `OnHit` 回调会把 Untie 的源码部分、最近插入符和重叠诊断传给公式编辑器。watchOS 也使用同一画布路径；链接公式会让可执行文件增大约 6.1 MB，其中包括 1.4 MB 字体。在手表模拟器中测得，加载并解析字体会增加约 3.9 MB 的常驻 Go 堆，包括字体字节的独立副本。模拟器的测量不能确定真实手表的应用内存上限或剩余空间，这些需要在运行应用的手表上测量。配置的字体无法覆盖的文本（`\text{}` 或 Typst 字符串）使用系统字体，包括中日韩文字及其他文字系统；显式设置的 `formula.Fonts.Fallbacks` 优先。
 
-源码分段到达时，为 `formula.View` 设置 `SourceFunc`，并设 `Streaming: true`，或让 `StreamingFunc` 读取应用的接收状态。这会在有效内容继续排版时隐藏可恢复错误和占位符的图形；接收完成后清除标记，显示仍然存在的错误。在 `TextView` 中，通过 `RenderMath` 返回这样的 `formula.View`，传入 `Math.TeX` 和 `Math.Display`，并让 `StreamingFunc` 读取同一接收状态。
+源码分段到达时，为 `formula.View` 设置 `SourceFunc`，并设 `Streaming: true`，或让 `StreamingFunc` 读取应用的接收状态。这会在有效内容继续排版时隐藏可恢复错误和占位符的图形；接收完成后清除标记，显示仍然存在的错误。在 `TextView` 中，通过 `textview.Plugin.RenderMath` 返回这样的 `formula.View`，传入 `Math.TeX` 和 `Math.Display`，并让 `StreamingFunc` 读取同一接收状态。
 
 块级公式按扣除内边距和边框后的宽度，在安全的关系符和运算符处换行，保持文本字号；调整宽度或字号会重新分行。无法安全拆分的部分仍可横向滚动，行内公式保持自然尺寸。
 
-`mermaid` 代码块默认显示源码；应用传入 `base/diagram` 的 `RenderDiagram: diagram.RenderDiagram` 后，会用 limu 把它画成原生图表，支持流程图、时序图、类图、状态图、实体关系图、甘特图、饼图、思维导图、时间线等，使用平台字体，并随应用的浅色或深色外观切换。带链接的图表项目按下时通过应用的 URL 服务打开，指针停在项目上时显示 Mermaid 提示。图表按文本的可用宽度布局，过宽的流程图会改为向下排列，标签字号保持不变；无法适配的图表仍可横向滚动。复制时得到源码；仍在流式输出中的代码块会先显示为代码，写完后再画成图。在其他地方显示图表用 `diagram.View`，它会随容器宽度的变化重新布局。它的 `Icons` 把 `"fa:fa-car"` 等 Mermaid 名称映射到 `*core.SVG`，也可使用 `icons/lucide` 中的图标；缺少的名称不会留下行内空隙。图片节点通过共用的画布图片加载器加载 HTTP(S)、文件或 `asset:` 来源；设置 `constraint: "on"` 时保持比例并居中，否则拉伸填满。Mermaid 会先筛选图片地址（包括拒绝 `data:` URL）。要给文本中的图表提供图标，把 `RenderDiagram` 设为返回 `diagram.View{Source: code.Code, Icons: icons}` 的回调。
+`mermaid` 代码块默认显示源码；应用传入 `base/diagram` 的 `Plugins: []textview.Plugin{diagram.Plugin()}` 后，会用 limu 把它画成原生图表，支持流程图、时序图、类图、状态图、实体关系图、甘特图、饼图、思维导图、时间线等，使用平台字体，并随应用的浅色或深色外观切换。带链接的图表项目按下时通过应用的 URL 服务打开，指针停在项目上时显示 Mermaid 提示。图表按文本的可用宽度布局，过宽的流程图会改为向下排列，标签字号保持不变；无法适配的图表仍可横向滚动。复制时得到源码；仍在流式输出中的代码块会先显示为代码，写完后再画成图。在其他地方显示图表用 `diagram.View`，它会随容器宽度的变化重新布局。它的 `Icons` 把 `"fa:fa-car"` 等 Mermaid 名称映射到 `*core.SVG`，也可使用 `icons/lucide` 中的图标；缺少的名称不会留下行内空隙。图片节点通过共用的画布图片加载器加载 HTTP(S)、文件或 `asset:` 来源；设置 `constraint: "on"` 时保持比例并居中，否则拉伸填满。Mermaid 会先筛选图片地址（包括拒绝 `data:` URL）。要给文本中的图表提供图标，把 `textview.Plugin.RenderCode` 设为返回 `diagram.View{Source: code.Code, Icons: icons}` 的回调。
 
-在 `RenderDiagram` 回调中返回带有 `ThemeFunc` 的 `diagram.View`，可以让图表采用应用的 `ui` 调色板。这个函数在画布绘制时读取颜色，因此调色板或子树外观变化时会给现有视图重新着色。保持为零的颜色继续使用图表的默认值：
+在 `textview.Plugin.RenderCode` 回调中返回带有 `ThemeFunc` 的 `diagram.View`，可以让图表采用应用的 `ui` 调色板。这个函数在画布绘制时读取颜色，因此调色板或子树外观变化时会给现有视图重新着色。保持为零的颜色继续使用图表的默认值：
 
 ```go
 func drawDiagram(cx *core.Scope, code textview.CodeBlock) core.Node {
@@ -115,8 +115,10 @@ func drawDiagram(cx *core.Scope, code textview.CodeBlock) core.Node {
 		}
 	}}
 }
-// ui.TextView{Markdown: source, RenderDiagram: drawDiagram}
+// ui.TextView{Markdown: source, Plugins: []textview.Plugin{{CodeLanguage: "mermaid", RenderCode: drawDiagram}}}
 ```
+
+任何包都能用同样的方式画某种代码语言：提供一个 `textview.Plugin`，用它的 `RenderCode` 画每个语言为 `CodeLanguage`（不区分大小写）的代码块。复制时得到带围栏的源码，仍在流式输出中的代码块先显示为代码；画出的内容作为附件在无边界空间中布局，所以由 `textview.BlockWidth(cx)` 提供代码块的宽度。`textview.Provide(cx, plugins...)` 把插件提供给某个作用域下的所有文本视图，排在各视图自己的插件之后。`PartDrawing` 和 `PartDrawingScroll` 设置插件所画区块（包括独立公式）的样式，`NoDrawingScrollbar` 隐藏它的滚动条。
 
 `textview.Parse` 读取 Markdown，`textview.ParseHTML` 读取 HTML，得到应用也可以自己构建的块。`Options.Streaming` 修复仍在到达的文档：补全末尾未闭合的语法，并暂缓显示含义还要由后续字符决定的最后一行，例如单独的列表标记，让回复不会把标记闪成文本；`StreamingCaret` 在末尾绘制光标，适合逐字生成的回复。`FadeIn` 让文档新增的字符依次淡入，且不会落后到达太久，让成批到达的回复也读起来流畅。
 

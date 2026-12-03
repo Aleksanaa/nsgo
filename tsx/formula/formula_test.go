@@ -61,12 +61,12 @@ mount(App);`)
 	app.Screenshot("tsx-formula-source")
 }
 
-func TestTextViewRenderMathUsesInlineAndDisplay(t *testing.T) {
+func TestTextViewPluginTypesetsInlineAndDisplay(t *testing.T) {
 	const markdown = "Energy $E=mc^2$.\n\n$$\n\\frac{1}{2}\n$$"
 	app := start(t, `import { mount } from "nsgo";
 import { Formula, TextView } from "nsgo/base";
 mount(() => <TextView markdown={`+strconv.Quote(markdown)+`}
- renderMath={(math) => <Formula testID={math.display ? "display" : "inline"} source={math.tex} display={math.display} />} />);`)
+ plugins={[{ renderMath: (math) => <Formula testID={math.display ? "display" : "inline"} source={math.tex} display={math.display} /> }]} />);`)
 	inline := waitForFormula(t, app, "id:inline")
 	display := waitForFormula(t, app, "id:display")
 	if inline.Props.Label != "E equals m c squared" || display.Props.Label != "1 over 2" {

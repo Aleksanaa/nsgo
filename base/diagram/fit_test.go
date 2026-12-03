@@ -49,7 +49,7 @@ func TestViewFitsItsContainerAndRestoresDirection(t *testing.T) {
 func TestTextViewDiagramFitsItsViewport(t *testing.T) {
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return core.View{Style: core.Style{Padding: core.All(16)}, Children: []core.Node{
-			textview.TextView{TestID: "doc", Markdown: "```mermaid\n" + wideFlowchart + "\n```", RenderDiagram: RenderDiagram},
+			textview.TextView{TestID: "doc", Markdown: "```mermaid\n" + wideFlowchart + "\n```", Plugins: []textview.Plugin{Plugin()}},
 		}}
 	}, nsgotest.Size(320, 1000))
 	narrow := app.Find("label:Diagram").Frame.Size
@@ -68,7 +68,7 @@ func TestTextViewDiagramWidthsStayIndependent(t *testing.T) {
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		doc := func(id string, width core.Points) core.Node {
 			return core.View{Style: core.Style{Width: core.Pt(width)}, Children: []core.Node{
-				textview.TextView{TestID: id, Markdown: "```mermaid\n" + wideFlowchart + "\n```", RenderDiagram: RenderDiagram},
+				textview.TextView{TestID: id, Markdown: "```mermaid\n" + wideFlowchart + "\n```", Plugins: []textview.Plugin{Plugin()}},
 			}}
 		}
 		return core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{doc("narrow", 280), doc("wide", 1100)}}
@@ -83,9 +83,9 @@ func TestTextViewDiagramHonorsItsOwnWidth(t *testing.T) {
 	var width *core.Signal[core.Points]
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		width = core.NewSignal(cx, core.Points(240))
-		return textview.TextView{Markdown: "```mermaid\n" + wideFlowchart + "\n```", RenderDiagram: func(cx *core.Scope, block textview.CodeBlock) core.Node {
+		return textview.TextView{Markdown: "```mermaid\n" + wideFlowchart + "\n```", Plugins: []textview.Plugin{{CodeLanguage: "mermaid", RenderCode: func(cx *core.Scope, block textview.CodeBlock) core.Node {
 			return View{Source: block.Code, TestID: "styled", StyleFunc: func() core.Style { return core.Style{Width: core.Pt(width.Get())} }}
-		}}
+		}}}}
 	}, nsgotest.Size(1400, 1000))
 	narrow := app.Find("id:styled").Frame.Size
 	if narrow.Width != 240 || narrow.Height <= narrow.Width {
@@ -101,7 +101,7 @@ func TestTextViewDiagramHonorsItsOwnWidth(t *testing.T) {
 
 func TestTextViewKeepsAnUnfittableDiagramScrollable(t *testing.T) {
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return textview.TextView{Markdown: "```mermaid\nflowchart LR\n A[" + strings.Repeat("W", 80) + "]\n```", RenderDiagram: RenderDiagram}
+		return textview.TextView{Markdown: "```mermaid\nflowchart LR\n A[" + strings.Repeat("W", 80) + "]\n```", Plugins: []textview.Plugin{Plugin()}}
 	}, nsgotest.Size(320, 600))
 	diagram := app.Find("label:Diagram")
 	scroll := diagram.Parent

@@ -160,7 +160,7 @@ func TestTextViewFormulaSelectionCopiesMathMLAndTeX(t *testing.T) {
 		return textview.TextView{
 			TestID:     "doc",
 			Selectable: true,
-			RenderMath: RenderMath,
+			Plugins:    []textview.Plugin{Plugin()},
 			Markdown:   "Energy $E=mc^2$.\n\n$$\nx^2\n$$",
 		}
 	}, nsgotest.Size(360, 400), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))

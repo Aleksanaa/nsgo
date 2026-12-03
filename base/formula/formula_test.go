@@ -277,11 +277,11 @@ func TestViewFallsBackToItsSource(t *testing.T) {
 	}
 }
 
-// RenderMath typesets a text view's inline formula and its display one, which TextView centers in a sideways scroll, both copying as TeX.
-func TestRenderMath(t *testing.T) {
+// Plugin typesets a text view's inline formula and its display one, which TextView centers in a sideways scroll, both copying as TeX.
+func TestPlugin(t *testing.T) {
 	r := Default()
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return textview.TextView{TestID: "doc", RenderMath: RenderMath,
+		return textview.TextView{TestID: "doc", Plugins: []textview.Plugin{Plugin()},
 			Markdown: "Energy $E=mc^2$.\n\n$$\nx^2\n$$\n\n$$\n" + strings.Repeat(`a+`, 60) + "b\n$$"}
 	}, nsgotest.Size(300, 400))
 	waitForFont(app, r, "label:E equals m c squared", "label:x squared")

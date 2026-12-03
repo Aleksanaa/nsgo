@@ -45,10 +45,10 @@ Per i diagrammi Mermaid, importa `github.com/nsgo-dev/nsgo/tsx/diagram` per il s
 import { Diagram, TextView } from "nsgo/base";
 
 <TextView markdown={markdown}
-  renderDiagram={(code) => <Diagram source={code.code} errorClass="font-mono" />} />
+  plugins={[{ codeLanguage: "mermaid", renderCode: (code) => <Diagram source={code.code} errorClass="font-mono" /> }]} />
 ```
 
-La stessa prop `renderDiagram` funziona sulla TextView di `nsgo/ui`. Un blocco di codice non Mermaid mantiene il suo renderer consueto; un diagramma non valido mostra la propria sorgente.
+La stessa prop `plugins` funziona sulla TextView di `nsgo/ui`. Un blocco di codice non Mermaid mantiene il suo renderer consueto; un diagramma non valido mostra la propria sorgente.
 
 Per la composizione tipografica della matematica, importa `github.com/nsgo-dev/nsgo/tsx/formula` per il suo effetto nell'host Go, insieme a `tsx/textview` o `tsx/ui`. Questo aggiunge `Formula` a `nsgo/base`; le app che omettono il pacchetto tengono il motore matematico e il font fuori dal proprio binario. Accetta `source`, `dialect` (`tex` per impostazione predefinita, oppure `typst`), `display`, `accessibilityLabel` e le prop di stile. La dimensione del font e il colore seguono il testo circostante. Usalo direttamente oppure fornisci un renderer per TextView:
 
@@ -56,10 +56,10 @@ Per la composizione tipografica della matematica, importa `github.com/nsgo-dev/n
 import { Formula, TextView } from "nsgo/base";
 
 <TextView markdown={markdown}
-  renderMath={(math) => <Formula source={math.tex} display={math.display} />} />
+  plugins={[{ renderMath: (math) => <Formula source={math.tex} display={math.display} /> }]} />
 ```
 
-Lo stesso `renderMath` funziona sulla TextView di `nsgo/ui`. Le formule mantengono il loro TeX quando vengono copiate. Il `Renderer` Go resta una configurazione dell'host.
+Lo stesso `plugins` funziona sulla TextView di `nsgo/ui`. Le formule mantengono il loro TeX quando vengono copiate. Il `Renderer` Go resta una configurazione dell'host.
 
 `UrlScheme.url()` legge l'indirizzo dell'applicazione tracciato; `UrlScheme.setUrl(url, { history: "push" })` aggiunge una voce di indirizzo, oppure la sostituisce quando le opzioni sono omesse. `UrlScheme.on("change", fn)` osserva i comandi indietro e avanti del browser e le modifiche dell'hash, e restituisce una funzione per annullare la sottoscrizione. Consulta [Indirizzi dell'applicazione](addresses.md) per il routing, la validazione della stessa origine e l'hosting dei deep link.
 

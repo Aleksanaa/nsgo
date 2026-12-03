@@ -93,15 +93,15 @@ textview.TextView{
 }
 ```
 
-수식(`$…$`, `$$…$$`)은 앱이 `base/formula`의 `RenderMath: formula.RenderMath`를 전달하기 전까지는 TeX 원문으로 표시됩니다. 이를 전달하면 주변 텍스트의 크기와 색상으로 조판되고 앱의 언어로 소리 내어 읽히며 TeX로 복사됩니다. 이 기능은 글꼴을 포함해 데스크톱 앱에 약 6.5 MB, 웹 앱에 gzip 기준 약 3 MB를 추가합니다. `formula.View`는 그 외의 모든 곳에서 TeX 또는 Typst 형식의 수식을 표시하며, `OnHit` 콜백은 수식 에디터를 위해 Untie 소스 파트, 가장 가까운 캐럿, 겹치는 진단을 보고합니다. watchOS에서도 수식은 동일한 캔버스 경로를 사용하며, 이를 링크하면 1.4 MB 글꼴을 포함해 실행 파일 크기가 약 6.1 MB 늘어납니다. 워치 시뮬레이터 실행에서는 소유된 바이트 복사본을 포함해 해당 글꼴을 로드하고 파싱하는 데 약 3.9 MB의 상주 Go 힙 메모리가 측정되었습니다. 시뮬레이터 측정치는 실제 워치의 메모리 한계나 여유 공간을 확정하지 않으므로, 앱을 실행할 실제 워치에서 직접 측정하세요. 설정된 글꼴이 지원하지 못하는 텍스트 런(`\text{}` 또는 Typst 문자열)은 CJK 및 기타 문자를 포함한 시스템 글꼴을 사용하며, 명시적인 `formula.Fonts.Fallbacks`가 우선순위를 가집니다.
+수식(`$…$`, `$$…$$`)은 앱이 `base/formula`의 `Plugins: []textview.Plugin{formula.Plugin()}`를 전달하기 전까지는 TeX 원문으로 표시됩니다. 이를 전달하면 주변 텍스트의 크기와 색상으로 조판되고 앱의 언어로 소리 내어 읽히며 TeX로 복사됩니다. 이 기능은 글꼴을 포함해 데스크톱 앱에 약 6.5 MB, 웹 앱에 gzip 기준 약 3 MB를 추가합니다. `formula.View`는 그 외의 모든 곳에서 TeX 또는 Typst 형식의 수식을 표시하며, `OnHit` 콜백은 수식 에디터를 위해 Untie 소스 파트, 가장 가까운 캐럿, 겹치는 진단을 보고합니다. watchOS에서도 수식은 동일한 캔버스 경로를 사용하며, 이를 링크하면 1.4 MB 글꼴을 포함해 실행 파일 크기가 약 6.1 MB 늘어납니다. 워치 시뮬레이터 실행에서는 소유된 바이트 복사본을 포함해 해당 글꼴을 로드하고 파싱하는 데 약 3.9 MB의 상주 Go 힙 메모리가 측정되었습니다. 시뮬레이터 측정치는 실제 워치의 메모리 한계나 여유 공간을 확정하지 않으므로, 앱을 실행할 실제 워치에서 직접 측정하세요. 설정된 글꼴이 지원하지 못하는 텍스트 런(`\text{}` 또는 Typst 문자열)은 CJK 및 기타 문자를 포함한 시스템 글꼴을 사용하며, 명시적인 `formula.Fonts.Fallbacks`가 우선순위를 가집니다.
 
-소스가 조각 단위로 도착하는 경우 `formula.View`에 `SourceFunc`를 전달하고 `Streaming: true`를 설정하거나 `StreamingFunc`를 앱의 수신 상태에 바인딩하세요. 이렇게 하면 유효한 콘텐츠가 계속 레이아웃되는 동안 복구 가능한 오류와 플레이스홀더 표시가 숨겨집니다. 수신이 끝나면 플래그를 해제해 남은 오류를 표시하세요. `TextView`에서는 전달된 `Math.TeX`와 `Math.Display`를 사용해 해당 `formula.View`를 반환하는 `RenderMath` 함수를 제공하면 되며, 그 안의 `StreamingFunc`도 같은 수신 상태를 읽을 수 있습니다.
+소스가 조각 단위로 도착하는 경우 `formula.View`에 `SourceFunc`를 전달하고 `Streaming: true`를 설정하거나 `StreamingFunc`를 앱의 수신 상태에 바인딩하세요. 이렇게 하면 유효한 콘텐츠가 계속 레이아웃되는 동안 복구 가능한 오류와 플레이스홀더 표시가 숨겨집니다. 수신이 끝나면 플래그를 해제해 남은 오류를 표시하세요. `TextView`에서는 전달된 `Math.TeX`와 `Math.Display`를 사용해 해당 `formula.View`를 반환하는 `textview.Plugin.RenderMath` 함수를 제공하면 되며, 그 안의 `StreamingFunc`도 같은 수신 상태를 읽을 수 있습니다.
 
 디스플레이 수식은 텍스트의 글꼴 크기를 유지하면서 패딩과 테두리 안쪽의 블록 너비에 맞춰 안전한 관계 기호와 연산자 위치에서 줄바꿈됩니다. 크기를 조절하거나 텍스트 크기를 변경하면 줄이 다시 배치됩니다. 나눌 수 없는 부분은 계속 가로로 스크롤되며, 인라인 수식은 본래 크기를 유지합니다.
 
-`mermaid` 코드 블록은 앱이 `base/diagram`의 `RenderDiagram: diagram.RenderDiagram`을 전달하기 전까지는 소스를 그대로 표시합니다. 이를 전달하면 limu를 사용해 플로우차트, 시퀀스, 클래스, 상태, 개체-관계(ER) 다이어그램, 간트 차트, 파이 차트, 마인드맵, 타임라인 등을 앱의 화면 모드(라이트 또는 다크)와 플랫폼 글꼴에 맞춰 네이티브 다이어그램으로 그립니다. 링크가 있는 다이어그램 항목은 누르면 앱의 URL 서비스를 통해 열리며, 포인터를 올려두면 항목의 Mermaid 툴팁이 표시됩니다. 텍스트의 가용 너비에 맞춰 레이아웃되므로 넓은 플로우차트는 레이블 크기를 유지한 채 세로 방향으로 전환되며, 여전히 들어맞지 않는 다이어그램은 가로로 스크롤됩니다. 복사 시에는 원본 소스가 복사되고, 스트리밍 중인 블록은 완성될 때까지 코드로 표시됩니다. `diagram.View`는 다른 어느 곳에서나 다이어그램을 표시하며 컨테이너 너비가 바뀔 때 그에 맞춰 따라갑니다. `Icons` 필드는 `"fa:fa-car"` 같은 Mermaid 이름을 `icons/lucide`를 포함한 `*core.SVG` 문서에 매핑하며, 없는 이름은 인라인 여백을 남기지 않습니다. 이미지 노드는 공유 캔버스 이미지 로더를 통해 HTTP(S), 파일 또는 `asset:` 소스를 불러오며 `constraint: "on"`이 설정된 경우 비율에 맞춰 가운데 정렬하고 그렇지 않으면 늘려 채웁니다. Mermaid는 로드 전에 이미지 주소를 필터링합니다(`data:` URL 거부 포함). 텍스트 뷰에서 아이콘을 제공하려면 `RenderDiagram`에 `diagram.View{Source: code.Code, Icons: icons}`를 반환하는 콜백을 설정하세요.
+`mermaid` 코드 블록은 앱이 `base/diagram`의 `Plugins: []textview.Plugin{diagram.Plugin()}`을 전달하기 전까지는 소스를 그대로 표시합니다. 이를 전달하면 limu를 사용해 플로우차트, 시퀀스, 클래스, 상태, 개체-관계(ER) 다이어그램, 간트 차트, 파이 차트, 마인드맵, 타임라인 등을 앱의 화면 모드(라이트 또는 다크)와 플랫폼 글꼴에 맞춰 네이티브 다이어그램으로 그립니다. 링크가 있는 다이어그램 항목은 누르면 앱의 URL 서비스를 통해 열리며, 포인터를 올려두면 항목의 Mermaid 툴팁이 표시됩니다. 텍스트의 가용 너비에 맞춰 레이아웃되므로 넓은 플로우차트는 레이블 크기를 유지한 채 세로 방향으로 전환되며, 여전히 들어맞지 않는 다이어그램은 가로로 스크롤됩니다. 복사 시에는 원본 소스가 복사되고, 스트리밍 중인 블록은 완성될 때까지 코드로 표시됩니다. `diagram.View`는 다른 어느 곳에서나 다이어그램을 표시하며 컨테이너 너비가 바뀔 때 그에 맞춰 따라갑니다. `Icons` 필드는 `"fa:fa-car"` 같은 Mermaid 이름을 `icons/lucide`를 포함한 `*core.SVG` 문서에 매핑하며, 없는 이름은 인라인 여백을 남기지 않습니다. 이미지 노드는 공유 캔버스 이미지 로더를 통해 HTTP(S), 파일 또는 `asset:` 소스를 불러오며 `constraint: "on"`이 설정된 경우 비율에 맞춰 가운데 정렬하고 그렇지 않으면 늘려 채웁니다. Mermaid는 로드 전에 이미지 주소를 필터링합니다(`data:` URL 거부 포함). 텍스트 뷰에서 아이콘을 제공하려면 `textview.Plugin.RenderCode`에 `diagram.View{Source: code.Code, Icons: icons}`를 반환하는 콜백을 설정하세요.
 
-다이어그램에 `ui` 팔레트를 적용하려면 `RenderDiagram` 콜백에서 `ThemeFunc`를 설정한 `diagram.View`를 반환하세요. 이 함수는 캔버스가 그릴 때 색상을 읽으므로, 팔레트나 하위 트리 외관 모드가 바뀌면 기존 뷰의 색상이 다시 입혀집니다. 제로 값으로 남겨 둔 색상은 다이어그램의 기본값을 유지합니다.
+다이어그램에 `ui` 팔레트를 적용하려면 `textview.Plugin.RenderCode` 콜백에서 `ThemeFunc`를 설정한 `diagram.View`를 반환하세요. 이 함수는 캔버스가 그릴 때 색상을 읽으므로, 팔레트나 하위 트리 외관 모드가 바뀌면 기존 뷰의 색상이 다시 입혀집니다. 제로 값으로 남겨 둔 색상은 다이어그램의 기본값을 유지합니다.
 
 ```go
 func drawDiagram(cx *core.Scope, code textview.CodeBlock) core.Node {
@@ -113,8 +113,10 @@ func drawDiagram(cx *core.Scope, code textview.CodeBlock) core.Node {
 		}
 	}}
 }
-// ui.TextView{Markdown: source, RenderDiagram: drawDiagram}
+// ui.TextView{Markdown: source, Plugins: []textview.Plugin{{CodeLanguage: "mermaid", RenderCode: drawDiagram}}}
 ```
+
+어떤 패키지든 같은 방식으로 코드 언어를 그릴 수 있습니다. `textview.Plugin`의 `RenderCode`가 `CodeLanguage`(대소문자 구분 없음)인 각 코드 블록을 그립니다. 복사하면 펜스로 감싼 소스가 나오고, 아직 스트리밍 중인 블록은 완료될 때까지 코드로 표시됩니다. 그린 내용은 첨부로서 제한 없는 공간에 배치되므로 블록의 너비는 `textview.BlockWidth(cx)`로 얻습니다. `textview.Provide(cx, plugins...)`는 범위 아래의 모든 텍스트 뷰에 플러그인을 각 뷰 자신의 플러그인 뒤에 제공합니다. `PartDrawing`과 `PartDrawingScroll`은 플러그인이 그리는 블록(디스플레이 수식 포함)의 스타일을 지정하고, `NoDrawingScrollbar`는 그 스크롤 막대를 숨깁니다.
 
 `textview.Parse`는 Markdown을, `textview.ParseHTML`은 HTML을 앱에서도 직접 구성할 수 있는 블록들로 파싱합니다. `Options.Streaming`은 조각 단위로 도착하는 문서를 복구해 끝부분에서 열린 채 남은 구문을 닫고, 단독 목록 기호처럼 다음 문자가 와야 의미가 결정되는 마지막 줄을 보류하므로 응답이 스트리밍되는 동안 기호가 일반 텍스트로 깜빡이지 않으며, `StreamingCaret`은 스트리밍으로 작성되는 응답의 끝에 캐럿을 그려 줍니다. `FadeIn`은 문서에 새로 더해진 문자를 하나씩 차례로 페이드인하되 도착 시점보다 크게 늦지 않게 하여, 한꺼번에 몰려오는 응답도 부드럽게 읽히게 합니다.
 

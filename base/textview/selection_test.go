@@ -241,12 +241,11 @@ func TestSelectionWithStreamingCaretSearchMathAndDiagrams(t *testing.T) {
 			Options:      textview.Options{Streaming: true},
 			Selectable:   true,
 			Search:       s,
-			RenderMath: func(cx *core.Scope, m textview.Math) core.Node {
+			Plugins: []textview.Plugin{{RenderMath: func(cx *core.Scope, m textview.Math) core.Node {
 				return core.View{Style: core.Style{Width: core.Pt(10), Height: core.Pt(10)}}
-			},
-			RenderDiagram: func(cx *core.Scope, c textview.CodeBlock) core.Node {
+			}}, {CodeLanguage: "mermaid", RenderCode: func(cx *core.Scope, c textview.CodeBlock) core.Node {
 				return core.View{Style: core.Style{Width: core.Pt(20), Height: core.Pt(20)}}
-			},
+			}}},
 			StreamingCaret:  core.View{TestID: "caret", Style: core.Style{Width: core.Pt(4), Height: core.Pt(12)}},
 			OnTextSelection: func(s core.TextSelection) { sel = s },
 		}

@@ -97,7 +97,7 @@ func (r *renderer) selectionInlinesOf(content []Inline) []core.SelectionInline {
 			out = append(out, core.SelectionInline{Kind: core.SelectionInlineKeyboard, Text: in.Text})
 		case Math:
 			si := core.SelectionInline{Kind: core.SelectionInlineMath, Text: in.TeX}
-			if r.tv.RenderMath != nil {
+			if r.math() != nil {
 				si.UTF16Len = 1
 			}
 			out = append(out, si)

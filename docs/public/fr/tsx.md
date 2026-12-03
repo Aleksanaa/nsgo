@@ -45,10 +45,10 @@ Pour les diagrammes Mermaid, importez `github.com/nsgo-dev/nsgo/tsx/diagram` pou
 import { Diagram, TextView } from "nsgo/base";
 
 <TextView markdown={markdown}
-  renderDiagram={(code) => <Diagram source={code.code} errorClass="font-mono" />} />
+  plugins={[{ codeLanguage: "mermaid", renderCode: (code) => <Diagram source={code.code} errorClass="font-mono" /> }]} />
 ```
 
-La même propriété `renderDiagram` fonctionne sur le TextView de `nsgo/ui`. Un bloc de code non Mermaid conserve son moteur de rendu habituel ; un diagramme invalide affiche sa source.
+La même propriété `plugins` fonctionne sur le TextView de `nsgo/ui`. Un bloc de code non Mermaid conserve son moteur de rendu habituel ; un diagramme invalide affiche sa source.
 
 Pour les formules mathématiques composées, importez `github.com/nsgo-dev/nsgo/tsx/formula` pour son effet dans l’hôte Go, aux côtés de `tsx/textview` ou `tsx/ui`. Cela ajoute `Formula` à `nsgo/base` ; les applications qui omettent ce paquet gardent le moteur mathématique et sa police hors de leur binaire. Il accepte `source`, `dialect` (`tex` par défaut, ou `typst`), `display`, `accessibilityLabel` et les propriétés de style. La taille de police et la couleur suivent le texte environnant. Utilisez-le directement ou fournissez un moteur de rendu TextView :
 
@@ -56,10 +56,10 @@ Pour les formules mathématiques composées, importez `github.com/nsgo-dev/nsgo/
 import { Formula, TextView } from "nsgo/base";
 
 <TextView markdown={markdown}
-  renderMath={(math) => <Formula source={math.tex} display={math.display} />} />
+  plugins={[{ renderMath: (math) => <Formula source={math.tex} display={math.display} /> }]} />
 ```
 
-La même propriété `renderMath` fonctionne sur le TextView de `nsgo/ui`. Les formules conservent leur code TeX lorsqu’elles sont copiées. Le `Renderer` Go reste une configuration de l’hôte.
+La même propriété `plugins` fonctionne sur le TextView de `nsgo/ui`. Les formules conservent leur code TeX lorsqu’elles sont copiées. Le `Renderer` Go reste une configuration de l’hôte.
 
 `UrlScheme.url()` lit l’adresse suivie de l’application ; `UrlScheme.setUrl(url, { history: "push" })` ajoute une entrée d’adresse, ou la remplace lorsque les options sont omises. `UrlScheme.on("change", fn)` observe les navigations arrière et avant du navigateur ainsi que les changements de fragment (`#`), et renvoie une fonction de résiliation d’abonnement. Voir [Adresses d’application](addresses.md) pour le routage, la validation de même origine et l’hébergement de liens profonds.
 

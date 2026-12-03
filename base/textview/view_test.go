@@ -122,10 +122,10 @@ func TestTextViewStreamKeepsAttachments(t *testing.T) {
 							images++
 							return core.View{TestID: "image", Style: core.Style{Width: core.Pt(10), Height: core.Pt(10)}}
 						},
-						RenderMath: func(cx *core.Scope, m textview.Math) core.Node {
+						Plugins: []textview.Plugin{{RenderMath: func(cx *core.Scope, m textview.Math) core.Node {
 							formulas++
 							return core.View{TestID: "formula", Style: core.Style{Width: core.Pt(10), Height: core.Pt(10)}}
-						},
+						}}},
 						StreamingCaret: core.Func(func(cx *core.Scope) core.Node {
 							carets++
 							return core.View{TestID: "caret", Style: core.Style{Width: core.Pt(6), Height: core.Pt(12)}}
@@ -262,10 +262,10 @@ func TestTextViewRendersFormulasAndInlineNodes(t *testing.T) {
 		return textview.TextView{
 			Markdown:   "Energy $E=mc^2$ and ![dot](dot.png) and @ada.\n\n$$\nx^2\n$$",
 			Extensions: []textview.Extension{{Name: "mention", Pattern: regexp.MustCompile(`@(\w+)`)}},
-			RenderMath: func(cx *core.Scope, m textview.Math) core.Node {
+			Plugins: []textview.Plugin{{RenderMath: func(cx *core.Scope, m textview.Math) core.Node {
 				shown = append(shown, fmt.Sprint(m.TeX, " ", m.Display))
 				return core.View{TestID: "math " + m.TeX, Style: core.Style{Width: core.Pt(10), Height: core.Pt(10)}}
-			},
+			}}},
 			RenderCustom: func(cx *core.Scope, node textview.Custom) core.Node {
 				return core.View{TestID: "custom " + node.Text, Style: core.Style{Width: core.Pt(10), Height: core.Pt(10)}}
 			},
@@ -291,14 +291,14 @@ func TestTextViewRendersFormulasAndInlineNodes(t *testing.T) {
 	}
 }
 
-// A display formula centers in a sideways scroll that fills its block and takes PartMathBlockScroll's padding, so its bar runs along the block's edge as a code block's does, and copies as its TeX between $$ fences.
+// A display formula centers in a sideways scroll that fills its block and takes PartDrawingScroll's padding, so its bar runs along the block's edge as a code block's does, and copies as its TeX between $$ fences.
 func TestTextViewScrollsDisplayFormulasAtTheBlocksEdge(t *testing.T) {
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return textview.TextView{Markdown: "$$\nx^2\n$$",
-			Styles: textview.Styles{textview.PartMathBlock: {Background: core.RGB(0xeeeeee)}, textview.PartMathBlockScroll: {Padding: core.All(12)}},
-			RenderMath: func(cx *core.Scope, m textview.Math) core.Node {
+			Styles: textview.Styles{textview.PartDrawing: {Background: core.RGB(0xeeeeee)}, textview.PartDrawingScroll: {Padding: core.All(12)}},
+			Plugins: []textview.Plugin{{RenderMath: func(cx *core.Scope, m textview.Math) core.Node {
 				return core.View{TestID: "formula", Style: core.Style{Width: core.Pt(10), Height: core.Pt(10)}}
-			}}
+			}}}}
 	}, nsgotest.Size(300, 200))
 	text := app.Find("id:formula")
 	for text.Kind != nsgotest.KindText {
@@ -312,11 +312,11 @@ func TestTextViewScrollsDisplayFormulasAtTheBlocksEdge(t *testing.T) {
 		t.Fatalf("the formula's text is in a %v, not a sideways scroll", scroll.Kind)
 	}
 	if scroll.Scroll.HideIndicator {
-		t.Errorf("the display formula's scroll bar is hidden without NoMathBlockScrollbar")
+		t.Errorf("the display formula's scroll bar is hidden without NoDrawingScrollbar")
 	}
 	block := scroll.Parent
 	if block.Style.Background == 0 || scroll.Style.Background != 0 {
-		t.Errorf("the block's background is %v and its scroll's %v: PartMathBlock is the block", block.Style.Background, scroll.Style.Background)
+		t.Errorf("the block's background is %v and its scroll's %v: PartDrawing is the block", block.Style.Background, scroll.Style.Background)
 	}
 	if scroll.Frame.Size.Width != block.Frame.Size.Width || scroll.Frame.Size.Width != 300 {
 		t.Errorf("the scroll is %v wide in a block %v wide: it fills the block", scroll.Frame.Size.Width, block.Frame.Size.Width)
@@ -327,26 +327,26 @@ func TestTextViewScrollsDisplayFormulasAtTheBlocksEdge(t *testing.T) {
 	}
 }
 
-func TestTextViewHidesDisplayFormulasScrollBarsWithNoMathBlockScrollbar(t *testing.T) {
+func TestTextViewHidesDisplayFormulasScrollBarsWithNoDrawingScrollbar(t *testing.T) {
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return textview.TextView{Markdown: "$$\nx^2\n$$\n\n```\ncode\n```", NoMathBlockScrollbar: true,
-			RenderMath: func(cx *core.Scope, m textview.Math) core.Node {
+		return textview.TextView{Markdown: "$$\nx^2\n$$\n\n```\ncode\n```", NoDrawingScrollbar: true,
+			Plugins: []textview.Plugin{{RenderMath: func(cx *core.Scope, m textview.Math) core.Node {
 				return core.View{TestID: "formula", Style: core.Style{Width: core.Pt(10), Height: core.Pt(10)}}
-			}}
+			}}}}
 	})
 	scroll := app.Find("id:formula")
 	for scroll.Kind != nsgotest.KindScroll {
 		scroll = scroll.Parent
 	}
 	if !scroll.Scroll.HideIndicator {
-		t.Errorf("NoMathBlockScrollbar leaves the display formula's scroll bar showing")
+		t.Errorf("NoDrawingScrollbar leaves the display formula's scroll bar showing")
 	}
 	code := app.Find("text:code")
 	for code.Kind != nsgotest.KindScroll {
 		code = code.Parent
 	}
 	if code.Scroll.HideIndicator {
-		t.Errorf("NoMathBlockScrollbar hides a code block's scroll bar: that is NoCodeBlockScrollbar's")
+		t.Errorf("NoDrawingScrollbar hides a code block's scroll bar: that is NoCodeBlockScrollbar's")
 	}
 }
 
@@ -392,4 +392,41 @@ func TestTextViewAlertTitleFollowsLanguage(t *testing.T) {
 	// German is the app's, which the text view lacks: its source shows.
 	app.SetEnvironment(core.Environment{Locale: "de-DE"})
 	app.Find("text:Warning")
+}
+
+// A plugin draws the code blocks of its language, in any case, in a sideways scroll whose padded width BlockWidth gives it, copying as their fenced source; a view's own plugins come before those Provide gives, and other languages stay code.
+func TestTextViewPluginsDrawCodeBlocks(t *testing.T) {
+	var width func() core.Points
+	draw := func(id string) textview.Plugin {
+		return textview.Plugin{CodeLanguage: "Chart", RenderCode: func(cx *core.Scope, code textview.CodeBlock) core.Node {
+			if width == nil {
+				width = textview.BlockWidth(cx)
+			}
+			return core.View{TestID: id, Style: core.Style{Width: core.Pt(10), Height: core.Pt(10)}}
+		}}
+	}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		textview.Provide(cx, draw("provided"))
+		return core.Func(func(cx *core.Scope) core.Node {
+			return textview.TextView{Markdown: "```chart\nbars\n```\n\n```go\nx\n```",
+				Styles:  textview.Styles{textview.PartDrawingScroll: {Padding: core.All(12)}},
+				Plugins: []textview.Plugin{draw("own")}}
+		})
+	}, nsgotest.Size(300, 200))
+	if app.Exists("id:provided") {
+		t.Errorf("a provided plugin drew the block the view's own draws")
+	}
+	text := app.Find("id:own")
+	for text.Kind != nsgotest.KindText {
+		text = text.Parent
+	}
+	if got := text.Spans[0].Copy; got != "```chart\nbars\n```" {
+		t.Errorf("the drawn block copies as %q", got)
+	}
+	if width == nil || width() != 300-24 {
+		t.Errorf("BlockWidth gives no width or one other than the scroll's padded %v", 300-24)
+	}
+	if !app.Exists("text:x") {
+		t.Errorf("a go block shows no code")
+	}
 }

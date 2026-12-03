@@ -89,9 +89,9 @@ func TestTextViewDisplayWrapUsesEachPaddedViewport(t *testing.T) {
 		block := func(id string, width core.Points) core.Node {
 			return core.View{Style: core.Style{Width: core.Pt(width), FontSize: 20}, Children: []core.Node{
 				textview.TextView{Markdown: "$$\n" + wrappingFormula + "\n$$",
-					Classes: textview.Classes{textview.PartMathBlockScroll: "px-4"},
+					Classes: textview.Classes{textview.PartDrawingScroll: "px-4"},
 					StyleOf: func(part textview.Part) core.Style {
-						if part != textview.PartMathBlockScroll {
+						if part != textview.PartDrawingScroll {
 							return core.Style{}
 						}
 						s := core.Style{BorderWidth: 2}
@@ -100,9 +100,9 @@ func TestTextViewDisplayWrapUsesEachPaddedViewport(t *testing.T) {
 						}
 						return s
 					},
-					RenderMath: func(_ *core.Scope, m textview.Math) core.Node {
+					Plugins: []textview.Plugin{{RenderMath: func(_ *core.Scope, m textview.Math) core.Node {
 						return View{Source: m.TeX, Display: m.Display, Renderer: r, TestID: id}
-					}},
+					}}}},
 			}}
 		}
 		return core.View{Style: core.Style{Width: core.Pct(100), Height: core.Pct(100)}, Children: []core.Node{block("narrow", 180), block("wide", 340)}}

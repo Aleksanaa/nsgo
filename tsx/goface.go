@@ -914,21 +914,24 @@ func renderSetter(t reflect.Type, prop string) func(p *props, v reflect.Value) {
 			fn := p.peek(prop)
 			// Arguments that are getters are read as the region renders,
 			// so it renders again as they change.
-			return []reflect.Value{reflect.ValueOf(core.Node(lazy{r, p.n, func() js.Value {
-				var args []js.Value
-				for _, a := range in {
-					switch {
-					case a.Type() == scopeType:
-					case a.Kind() == reflect.Func && a.Type().NumIn() == 0 && a.Type().NumOut() == 1:
-						args = append(args, r.encode(a.Call(nil)[0]))
-					default:
-						args = append(args, r.encode(a))
-					}
-				}
-				return r.call(fn, args...)
-			}}))}
+			return []reflect.Value{reflect.ValueOf(core.Node(lazy{r, p.n, func() js.Value { return r.call(fn, r.renderArgs(in)...) }}))}
 		}))
 	}
+}
+
+// renderArgs are a render function's arguments for JS: its scope left out, and getters read as the region renders, so it renders again as they change.
+func (r *runtime) renderArgs(in []reflect.Value) []js.Value {
+	var args []js.Value
+	for _, a := range in {
+		switch {
+		case a.Type() == scopeType:
+		case a.Kind() == reflect.Func && a.Type().NumIn() == 0 && a.Type().NumOut() == 1:
+			args = append(args, r.encode(a.Call(nil)[0]))
+		default:
+			args = append(args, r.encode(a))
+		}
+	}
+	return args
 }
 
 // decode reads v as a value of t.
@@ -1097,6 +1100,13 @@ func (r *runtime) decode(v js.Value, t reflect.Type) reflect.Value {
 			out.Set(reflect.ValueOf(e))
 		}
 	case reflect.Func:
+		if fn := v; isFunction(fn) && t.NumOut() == 1 && t.Out(0) == nodeType {
+			// A data object's render function, such as a TextView plugin's, works as a render prop does.
+			out.Set(reflect.MakeFunc(t, func(in []reflect.Value) []reflect.Value {
+				return []reflect.Value{reflect.ValueOf(core.Node(lazy{r, nil, func() js.Value { return r.call(fn, r.renderArgs(in)...) }}))}
+			}))
+			break
+		}
 		if !isFunction(v) && t.NumIn() == 0 && t.NumOut() == 1 {
 			// A data object's func() T takes a plain T too.
 			value := r.decode(v, t.Out(0))
