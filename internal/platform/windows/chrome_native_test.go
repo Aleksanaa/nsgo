@@ -13,10 +13,12 @@ import (
 )
 
 // TestHiddenTitleBarNoSystemCaptionButtonsOnMaximize checks that a hidden
-// title bar suppresses WM_NCPAINT, WM_NCUAHDRAWCAPTION and WM_NCUAHDRAWFRAME
-// while keeping the framed non-client borders (shadow/backdrop), so Windows/DWM
-// never paints system caption buttons behind NSGo's custom buttons on Mica in
-// either normal (unmaximized) or maximized state.
+// title bar suppresses WM_NCUAHDRAWCAPTION and WM_NCUAHDRAWFRAME while
+// keeping the framed non-client borders (shadow/backdrop). WM_NCPAINT stays
+// with DefWindowProc so the resize border is the system's gray frame rather
+// than the Mica backdrop. The caption-button pixels are checked directly, so
+// Windows never leaves system caption buttons behind NSGo's custom buttons
+// on Mica in either normal (unmaximized) or maximized state.
 func TestHiddenTitleBarNoSystemCaptionButtonsOnMaximize(t *testing.T) {
 	if testing.Short() {
 		t.Skip("opens a window")
@@ -150,7 +152,6 @@ func TestHiddenTitleBarNoSystemCaptionButtonsOnMaximize(t *testing.T) {
 			name string
 			id   uint32
 		}{
-			{"WM_NCPAINT", wmNCPaint},
 			{"WM_NCUAHDRAWCAPTION", wmNCUAHDrawCaption},
 			{"WM_NCUAHDRAWFRAME", wmNCUAHDrawFrame},
 		} {

@@ -3268,7 +3268,8 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		if !w.embedded {
 			return w.ncHitTest(lParam)
 		}
-	case wmNCPaint, wmNCUAHDrawCaption, wmNCUAHDrawFrame:
+	case wmNCUAHDrawCaption, wmNCUAHDrawFrame:
+		// Windows 11 draws the system caption buttons with these, over a hidden title bar's own buttons. WM_NCPAINT stays with DefWindowProc: swallowing it leaves the Mica backdrop in the resize border, a blue strip down the right side.
 		if !w.embedded && w.hidden() {
 			return 0
 		}

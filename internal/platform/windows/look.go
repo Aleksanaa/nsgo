@@ -19,8 +19,9 @@ const (
 	dwmwaWindowCornerPreference = 33
 	dwmNCRPUseWindowStyle       = 0
 	dwmNCRPDisabled             = 1
-	dwmCornerDefault            = 0
-	dwmCornerDoNotRound         = 1
+	dwmCornerDefault            = 0 // DWMWCP_DEFAULT
+	dwmCornerDoNotRound         = 1 // DWMWCP_DONOTROUND
+	dwmCornerRound              = 2 // DWMWCP_ROUND
 
 	taskbarAddTab    = 4
 	taskbarDeleteTab = 5
@@ -55,14 +56,14 @@ func (w *window) shadowless() bool {
 	return w.opts.NoShadow && w.hidden()
 }
 
-// applyBare has DWM draw a transparent window without a shadow or rounded corners, a shadowless one without its non-client rendering, or a framed one as its style says.
+// applyBare has DWM draw a transparent window without a shadow or rounded corners, a shadowless one without its non-client rendering, or a framed one with Windows 11's rounded corners. DWM's own default leaves a composed window square once its title bar is hidden: the backdrop needs WS_EX_NOREDIRECTIONBITMAP, and with that set DWMWCP_DEFAULT no longer rounds, so a framed window asks for the corners.
 func (w *window) applyBare() {
-	policy, corners := int32(dwmNCRPUseWindowStyle), int32(dwmCornerDefault)
+	policy, corners := int32(dwmNCRPUseWindowStyle), int32(dwmCornerRound)
 	switch {
 	case w.transparent:
 		policy, corners = dwmNCRPDisabled, dwmCornerDoNotRound
 	case w.shadowless():
-		policy = dwmNCRPDisabled
+		policy, corners = dwmNCRPDisabled, dwmCornerDefault
 	}
 	// Each fails quietly where the system lacks it.
 	dwmSetWindowAttribute.Call(w.hwnd, dwmwaNCRenderingPolicy, uintptr(unsafe.Pointer(&policy)), 4)

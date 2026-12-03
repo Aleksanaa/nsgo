@@ -16,9 +16,11 @@ import (
 //
 //   - The hidden title bar: WM_NCCALCSIZE gives the client area the
 //     window's whole height (the side and bottom resize borders stay
-//     non-client), WM_NCPAINT, WM_NCUAHDRAWCAPTION and WM_NCUAHDRAWFRAME
-//     return 0 so Windows never paints the system caption buttons (such as
-//     during maximize or title updates), and WM_NCHITTEST answers the top
+//     non-client), WM_NCUAHDRAWCAPTION and WM_NCUAHDRAWFRAME return 0 so
+//     Windows never paints the system caption buttons (such as during
+//     maximize or title updates). WM_NCPAINT is left to DefWindowProc, which
+//     paints the resize border; swallowing it leaves the Mica backdrop there.
+//     WM_NCHITTEST answers the top
 //     resize border, the maximize button (HTMAXBUTTON, so Windows 11 shows
 //     snap layouts) and the views that drag the window (HTCAPTION: the
 //     system moves the window, maximizes it on a double click and opens its
