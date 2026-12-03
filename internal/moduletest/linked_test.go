@@ -176,6 +176,28 @@ func TestUIAppLinks(t *testing.T) {
 				"github.com/nsgo-dev/nsgo/internal/cldr.tables",
 			},
 		},
+		{
+			name: "minigame", goos: "js", goarch: "wasm", tags: "nsgominiprogram,nsgominigame,nsgo_noshader",
+			unlinkedPkgs: []string{
+				"go.yaml.in/yaml/v3",
+				"regexp",
+				"crypto/ed25519",
+				"github.com/nsgo-dev/nsgo/internal/platform/updates",
+				"github.com/yuin/goldmark",
+				"encoding/xml",
+				"github.com/nsgo-dev/nsgo/internal/cldr",
+				"golang.org/x/text/language",
+				"golang.org/x/text/feature/plural",
+				"golang.org/x/text/message",
+				"golang.org/x/text/number",
+				"mime",
+			},
+			unlinkedSyms: []string{
+				"github.com/nsgo-dev/nsgo/internal/driver.ParseSVG",
+				"github.com/nsgo-dev/nsgo/core.MustParseSVG",
+				"github.com/nsgo-dev/nsgo/internal/cldr.tables",
+			},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -349,6 +371,16 @@ func TestDevBuildsLink(t *testing.T) {
 		} {
 			if linked[pkg] {
 				t.Errorf("a release mini program links %s", pkg)
+			}
+		}
+	})
+	t.Run("minigame_release", func(t *testing.T) {
+		t.Parallel()
+		linked := linkedPackages(t, "js", "wasm", "nsgominiprogram,nsgominigame,nsgo_noshader")
+		// A game with no canvas leaves the canvas player out (EnableCanvas).
+		for _, pkg := range []string{"net/http", "github.com/nsgo-dev/nsgo/internal/dev/locales", "go.yaml.in/yaml/v3", "regexp", "github.com/nsgo-dev/nsgo/internal/platform/canvas2d"} {
+			if linked[pkg] {
+				t.Errorf("a release mini game links %s", pkg)
 			}
 		}
 	})
@@ -557,6 +589,15 @@ func TestMiniProgramAutomationIsGated(t *testing.T) {
 	autoFiles := listFiles("./internal/platform/miniprogram", "nsgominiprogram,nsgo_noshader,nsgodev,nsgoautomation")
 	if !slices.Contains(autoFiles, "automation.go") || !slices.Contains(autoFiles, "testsurface.go") || slices.Contains(autoFiles, "automation_off.go") {
 		t.Errorf("miniprogram automation files = %v", autoFiles)
+	}
+	// A mini game builds the same package with nsgominigame: its screen surface instead of the mini program's.
+	game := listFiles("./internal/platform/miniprogram", "nsgominiprogram,nsgominigame,nsgo_noshader")
+	program := listFiles("./internal/platform/miniprogram", "nsgominiprogram,nsgo_noshader")
+	if !slices.Contains(game, "minigame.go") || slices.Contains(game, "run.go") || slices.Contains(game, "automation.go") {
+		t.Errorf("minigame files = %v", game)
+	}
+	if slices.Contains(program, "minigame.go") || !slices.Contains(program, "run.go") {
+		t.Errorf("miniprogram files = %v", program)
 	}
 	linked := linkedPackages(t, "js", "wasm", "nsgominiprogram,nsgo_noshader")
 	for _, pkg := range []string{"testing", "github.com/nsgo-dev/nsgo/nsgotest", "github.com/nsgo-dev/nsgo/internal/automation", "net/http", "image/png"} {

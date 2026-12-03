@@ -291,7 +291,7 @@ func (mg miniGamePlatform) appID(p *project, dir string) string {
 	var kept struct {
 		AppID string `json:"appid"`
 	}
-	if data, err := os.ReadFile(filepath.Join(dir, mg.project)); err == nil && json.Unmarshal(data, &kept) == nil && kept.AppID != mg.tourist {
+	if data, err := os.ReadFile(filepath.Join(dir, mg.project)); err == nil && json.Unmarshal(data, &kept) == nil && kept.AppID != "" && kept.AppID != mg.tourist {
 		return kept.AppID
 	}
 	return mg.tourist
