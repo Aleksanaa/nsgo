@@ -233,15 +233,6 @@ The [games plan (#1047)](https://github.com/nsgo-dev/nsgo/issues/1047) targets m
 
 [Steam verification (#1228)](https://github.com/nsgo-dev/nsgo/issues/1228), [Runtime 3 depot](https://repo.steampowered.com/steamrt3/images/3.0.20261110.268881/), [Runtime 4 depot](https://repo.steampowered.com/steamrt4/images/4.0.20261021.265997/)
 
-## Formulas
-
-What `base/formula` still lacks ([formulas](architecture/components.md#formulas)), Untie's and MyGo's adapter the references.
-
-| Item | Reference | Done when |
-| --- | --- | --- |
-| Formulas in mini programs | `miniprogram.md`, [#1442](https://github.com/nsgo-dev/nsgo/issues/1442) | A mini program typesets formulas within its 2 MB package; the measured one-formula module is 4,106,282 compressed bytes without inlining, still 3,336,609 with all font data zeroed ([package audit](architecture/miniprogram.md#the-package)). Depends on [#1505](https://github.com/nsgo-dev/nsgo/issues/1505); separate-module packaging and its runtime interface remain unimplemented |
-| Formula memory on Apple Watch | [#1443](https://github.com/nsgo-dev/nsgo/issues/1443) | Simulator rendering, executable cost, retained font heap and sampled loading peak are measured; compare process footprint and available headroom on a physical arm64 watch |
-
 ## Terminal
 
 What `base/terminal` still lacks of a terminal app's features, Ghostty's the reference ([terminal](architecture/terminal.md)), in the order to build them.

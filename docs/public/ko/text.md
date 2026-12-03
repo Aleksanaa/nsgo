@@ -93,11 +93,7 @@ textview.TextView{
 }
 ```
 
-수식(`$…$`, `$$…$$`)은 앱이 `base/formula`의 `Plugins: []textview.Plugin{formula.Plugin()}`를 전달하기 전까지는 TeX 원문으로 표시됩니다. 이를 전달하면 주변 텍스트의 크기와 색상으로 조판되고 앱의 언어로 소리 내어 읽히며 TeX로 복사됩니다. 이 기능은 글꼴을 포함해 데스크톱 앱에 약 6.5 MB, 웹 앱에 gzip 기준 약 3 MB를 추가합니다. `formula.View`는 그 외의 모든 곳에서 TeX 또는 Typst 형식의 수식을 표시하며, `OnHit` 콜백은 수식 에디터를 위해 Untie 소스 파트, 가장 가까운 캐럿, 겹치는 진단을 보고합니다. watchOS에서도 수식은 동일한 캔버스 경로를 사용하며, 이를 링크하면 1.4 MB 글꼴을 포함해 실행 파일 크기가 약 6.1 MB 늘어납니다. 워치 시뮬레이터 실행에서는 소유된 바이트 복사본을 포함해 해당 글꼴을 로드하고 파싱하는 데 약 3.9 MB의 상주 Go 힙 메모리가 측정되었습니다. 시뮬레이터 측정치는 실제 워치의 메모리 한계나 여유 공간을 확정하지 않으므로, 앱을 실행할 실제 워치에서 직접 측정하세요. 설정된 글꼴이 지원하지 못하는 텍스트 런(`\text{}` 또는 Typst 문자열)은 CJK 및 기타 문자를 포함한 시스템 글꼴을 사용하며, 명시적인 `formula.Fonts.Fallbacks`가 우선순위를 가집니다.
-
-소스가 조각 단위로 도착하는 경우 `formula.View`에 `SourceFunc`를 전달하고 `Streaming: true`를 설정하거나 `StreamingFunc`를 앱의 수신 상태에 바인딩하세요. 이렇게 하면 유효한 콘텐츠가 계속 레이아웃되는 동안 복구 가능한 오류와 플레이스홀더 표시가 숨겨집니다. 수신이 끝나면 플래그를 해제해 남은 오류를 표시하세요. `TextView`에서는 전달된 `Math.TeX`와 `Math.Display`를 사용해 해당 `formula.View`를 반환하는 `textview.Plugin.RenderMath` 함수를 제공하면 되며, 그 안의 `StreamingFunc`도 같은 수신 상태를 읽을 수 있습니다.
-
-디스플레이 수식은 텍스트의 글꼴 크기를 유지하면서 패딩과 테두리 안쪽의 블록 너비에 맞춰 안전한 관계 기호와 연산자 위치에서 줄바꿈됩니다. 크기를 조절하거나 텍스트 크기를 변경하면 줄이 다시 배치됩니다. 나눌 수 없는 부분은 계속 가로로 스크롤되며, 인라인 수식은 본래 크기를 유지합니다.
+수식(`$…$`, `$$…$$`)은 TeX 소스를 표시합니다. 조판하려면 [NSGo Formula](https://github.com/nsgo-dev/nsgo-formula)(`github.com/nsgo-dev/nsgo-formula`)를 추가하고 그 `formula.Plugin()`을 뷰의 `Plugins`에 전달하세요. 스트리밍 중인 소스, MathML로 복사하기, 지원 플랫폼도 그 README에 있습니다.
 
 `mermaid` 코드 블록은 소스를 표시합니다. 네이티브 다이어그램으로 그리려면 [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram)(`github.com/nsgo-dev/nsgo-diagram`)을 추가하고 그 `diagram.Plugin()`을 뷰의 `Plugins`에 전달하세요. 앱의 `ui` 팔레트로 다이어그램을 그리는 방법도 그 README에 있습니다.
 

@@ -93,11 +93,7 @@ textview.TextView{
 }
 ```
 
-数式（`$…$`、`$$…$$`）は、アプリが `base/formula` の `Plugins: []textview.Plugin{formula.Plugin()}` を渡すまでは TeX ソースのまま表示されます。渡すと周囲のテキストのサイズと色で組版され、アプリの言語で読み上げられ、TeX としてコピーできるようになります。フォントを含めてデスクトップアプリでは約 6.5 MB、Web アプリでは gzip 圧縮後で約 3 MB サイズが増えます。`formula.View` はドキュメント以外の場所でも TeX または Typst の数式を表示でき、その `OnHit` コールバックは数式エディタ向けに Untie のソース箇所、最も近いキャレット位置、および重なっている診断情報を報告します。watchOS でも数式は同じキャンバス経路を使い、リンクすると 1.4 MB のフォントを含めて実行ファイルが約 6.1 MB 増えます。watch シミュレータでの実行では、そのフォントの読み込みとパース（所有するバイト列のコピーを含む）に約 3.9 MB の保持 Go ヒープが計測されました。シミュレータでの計測は実機のメモリ上限や利用可能な余裕（ヘッドルーム）を示すものではないため、実際の値をアプリを動かす watch 実機で計測してください。設定されたフォントでカバーできないテキストラン（`\text{}` や Typst 文字列）には、CJK を含む各文字体系用のシステムフォントが使われますが、明示的な `formula.Fonts.Fallbacks` が優先されます。
-
-少しずつ届くソースには、`formula.View` に `SourceFunc` を渡して `Streaming: true` を設定するか、`StreamingFunc` をアプリの受信状態にバインドします。これにより、有効な部分のレイアウトを続けながら回復可能なエラー表示やプレースホルダー描画が非表示になります。受信が完了したらこのフラグをクリアし、残っているエラーを表示してください。`TextView` で使う場合は、渡された `Math.TeX` と `Math.Display` を使ってその `formula.View` を返す `textview.Plugin.RenderMath` 関数を指定します。その `StreamingFunc` でも同じ受信状態を読み取れます。
-
-ディスプレイ数式はテキストのフォントサイズを保ったまま、パディングとボーダーの内側のブロック幅に合わせて安全な関係演算子や演算子の位置で折り返されます。リサイズや文字サイズの変更に応じて行も再配置されます。分割できない部分は引き続き横スクロールし、インライン数式は本来のサイズを維持します。
+数式（`$…$`、`$$…$$`）は TeX のソースを表示します。組版するには、[NSGo Formula](https://github.com/nsgo-dev/nsgo-formula)（`github.com/nsgo-dev/nsgo-formula`）を追加し、その `formula.Plugin()` をビューの `Plugins` に渡します。ストリーミング中のソース、MathML としてのコピー、対応プラットフォームについてもその README にあります。
 
 `mermaid` コードブロックはソースを表示します。ネイティブな図として描くには、[NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram)（`github.com/nsgo-dev/nsgo-diagram`）を追加し、その `diagram.Plugin()` をビューの `Plugins` に渡します。アプリの `ui` パレットで図を描く方法もその README にあります。
 

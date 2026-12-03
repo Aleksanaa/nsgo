@@ -41,16 +41,7 @@ TSX import các phần tử cơ bản từ `nsgo`, các thành phần của `bas
 
 Để dùng sơ đồ Mermaid, hãy import `github.com/nsgo-dev/nsgo-diagram/tsx` để lấy hiệu ứng của nó trong host Go, thao tác này thêm `Diagram` vào module `nsgo-diagram`; [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) hướng dẫn dùng nó trong `plugins` của TextView.
 
-Với công thức toán được dàn trang, import `github.com/nsgo-dev/nsgo/tsx/formula` để lấy hiệu ứng của nó trong host Go, cùng với `tsx/textview` hoặc `tsx/ui`. Việc này thêm `Formula` vào `nsgo/base`; những ứng dụng bỏ qua package này sẽ không đưa bộ máy toán học và phông chữ vào tệp nhị phân. Nó nhận `source`, `dialect` (mặc định là `tex`, hoặc `typst`), `display`, `accessibilityLabel` và các prop định kiểu. Cỡ chữ và màu sắc tuân theo văn bản xung quanh. Dùng trực tiếp hoặc cung cấp một trình hiển thị cho TextView:
-
-```tsx
-import { Formula, TextView } from "nsgo/base";
-
-<TextView markdown={markdown}
-  plugins={[{ renderMath: (math) => <Formula source={math.tex} display={math.display} /> }]} />
-```
-
-`plugins` tương tự cũng hoạt động trên TextView của `nsgo/ui`. Công thức giữ nguyên mã TeX khi được sao chép. `Renderer` của Go vẫn là một cấu hình của host.
+Để dàn trang công thức, hãy import `github.com/nsgo-dev/nsgo-formula/tsx` để lấy hiệu ứng của nó trong host Go, thao tác này thêm `Formula` vào module `nsgo-formula`; [NSGo Formula](https://github.com/nsgo-dev/nsgo-formula) hướng dẫn dùng nó trong `plugins` của TextView.
 
 `UrlScheme.url()` đọc địa chỉ ứng dụng đang được theo dõi; `UrlScheme.setUrl(url, { history: "push" })` thêm một mục địa chỉ, hoặc thay thế nó khi bỏ qua options. `UrlScheme.on("change", fn)` theo dõi các thao tác quay lại, tiến tới và thay đổi hash của trình duyệt, và trả về một hàm hủy đăng ký. Xem [Địa chỉ ứng dụng](addresses.md) để biết về định tuyến, kiểm tra cùng nguồn gốc (same-origin) và lưu trữ deep link.
 

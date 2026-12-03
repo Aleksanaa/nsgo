@@ -41,16 +41,7 @@ O TSX importa as primitivas de `nsgo`, os componentes de `base` de `nsgo/base`, 
 
 Para diagramas Mermaid, importe `github.com/nsgo-dev/nsgo-diagram/tsx` pelo seu efeito no host Go, o que adiciona `Diagram` ao módulo `nsgo-diagram`; o [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) mostra como usá-lo nos `plugins` de uma TextView.
 
-Para matemática tipografada, importe `github.com/nsgo-dev/nsgo/tsx/formula` pelo seu efeito no host Go, junto com `tsx/textview` ou `tsx/ui`. Isso adiciona `Formula` a `nsgo/base`; apps que omitem o pacote deixam o mecanismo de matemática e a fonte fora do seu binário. Ele aceita `source`, `dialect` (`tex` por padrão, ou `typst`), `display`, `accessibilityLabel` e props de estilo. O tamanho e a cor da fonte seguem o texto ao redor. Use-o diretamente ou forneça um renderizador de TextView:
-
-```tsx
-import { Formula, TextView } from "nsgo/base";
-
-<TextView markdown={markdown}
-  plugins={[{ renderMath: (math) => <Formula source={math.tex} display={math.display} /> }]} />
-```
-
-A mesma `plugins` funciona na TextView de `nsgo/ui`. As fórmulas mantêm seu TeX quando copiadas. O `Renderer` Go continua sendo uma configuração do host.
+Para fórmulas compostas, importe `github.com/nsgo-dev/nsgo-formula/tsx` pelo seu efeito no host Go, o que adiciona `Formula` ao módulo `nsgo-formula`; o [NSGo Formula](https://github.com/nsgo-dev/nsgo-formula) mostra como usá-lo nos `plugins` de uma TextView.
 
 `UrlScheme.url()` lê o endereço da aplicação rastreado; `UrlScheme.setUrl(url, { history: "push" })` adiciona uma entrada de endereço, ou a substitui quando as opções são omitidas. `UrlScheme.on("change", fn)` observa as ações de voltar e avançar do navegador e as mudanças de hash, e retorna uma função para cancelar a inscrição. Veja [Endereços da aplicação](addresses.md) para roteamento, validação de mesma origem e hospedagem de deep links.
 

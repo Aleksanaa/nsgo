@@ -1,5 +1,5 @@
 import { Scroll, signal, Text, View } from "nsgo";
-import { Editor, Formula } from "nsgo/base";
+import { Editor } from "nsgo/base";
 import { DiffView, TextView } from "nsgo/ui";
 import { BoolKnob, ChoiceKnob, NumberKnob, StagePage, Status } from "../parts";
 
@@ -116,13 +116,6 @@ fmt.Println("hello")
 
 > A quotation, for good measure.
 
-## Formulas
-
-Inline energy: $E=mc^2$.
-
-$$
-\\frac{1}{2}
-$$
 `;
 
 export function TextViewDemo() {
@@ -132,11 +125,7 @@ export function TextViewDemo() {
       <View class="flex-1 overflow-hidden rounded-lg border border-border bg-surface">
         <Scroll testID="textview-scroll" class="flex-1">
           <View class="p-4">
-            <TextView testID="textview" markdown={markdown} selectable={selectable()}
-              plugins={[
-                { renderMath: (math) => <Formula testID={math.display ? "textview-display-math" : "textview-inline-math"}
-                  source={math.tex} display={math.display} /> },
-              ]} />
+            <TextView testID="textview" markdown={markdown} selectable={selectable()} />
           </View>
         </Scroll>
       </View>

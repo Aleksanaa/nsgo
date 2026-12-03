@@ -41,16 +41,7 @@ TSX importe les primitives depuis `nsgo`, les composants de `base` depuis `nsgo/
 
 Pour les diagrammes Mermaid, importez `github.com/nsgo-dev/nsgo-diagram/tsx` pour son effet dans l’hôte Go, ce qui ajoute `Diagram` au module `nsgo-diagram` ; [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) le montre dans les `plugins` d’une TextView.
 
-Pour les formules mathématiques composées, importez `github.com/nsgo-dev/nsgo/tsx/formula` pour son effet dans l’hôte Go, aux côtés de `tsx/textview` ou `tsx/ui`. Cela ajoute `Formula` à `nsgo/base` ; les applications qui omettent ce paquet gardent le moteur mathématique et sa police hors de leur binaire. Il accepte `source`, `dialect` (`tex` par défaut, ou `typst`), `display`, `accessibilityLabel` et les propriétés de style. La taille de police et la couleur suivent le texte environnant. Utilisez-le directement ou fournissez un moteur de rendu TextView :
-
-```tsx
-import { Formula, TextView } from "nsgo/base";
-
-<TextView markdown={markdown}
-  plugins={[{ renderMath: (math) => <Formula source={math.tex} display={math.display} /> }]} />
-```
-
-La même propriété `plugins` fonctionne sur le TextView de `nsgo/ui`. Les formules conservent leur code TeX lorsqu’elles sont copiées. Le `Renderer` Go reste une configuration de l’hôte.
+Pour les formules composées, importez `github.com/nsgo-dev/nsgo-formula/tsx` pour son effet dans l’hôte Go, ce qui ajoute `Formula` au module `nsgo-formula` ; [NSGo Formula](https://github.com/nsgo-dev/nsgo-formula) le montre dans les `plugins` d’une TextView.
 
 `UrlScheme.url()` lit l’adresse suivie de l’application ; `UrlScheme.setUrl(url, { history: "push" })` ajoute une entrée d’adresse, ou la remplace lorsque les options sont omises. `UrlScheme.on("change", fn)` observe les navigations arrière et avant du navigateur ainsi que les changements de fragment (`#`), et renvoie une fonction de résiliation d’abonnement. Voir [Adresses d’application](addresses.md) pour le routage, la validation de même origine et l’hébergement de liens profonds.
 

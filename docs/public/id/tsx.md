@@ -41,16 +41,7 @@ TSX mengimpor primitif dari `nsgo`, komponen `base` dari `nsgo/base`, pengontrol
 
 Untuk diagram Mermaid, impor `github.com/nsgo-dev/nsgo-diagram/tsx` demi efeknya di host Go, yang menambahkan `Diagram` ke modul `nsgo-diagram`; [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) menunjukkan pemakaiannya di `plugins` sebuah TextView.
 
-Untuk matematika yang ditata, impor `github.com/nsgo-dev/nsgo/tsx/formula` demi efeknya di host Go, bersama dengan `tsx/textview` atau `tsx/ui`. Ini menambahkan `Formula` ke `nsgo/base`; aplikasi yang tidak menyertakan paket ini menjaga mesin matematika dan fontnya tetap di luar binernya. Komponen ini menerima `source`, `dialect` (`tex` secara default, atau `typst`), `display`, `accessibilityLabel`, dan prop gaya. Ukuran dan warna font mengikuti teks di sekitarnya. Gunakan secara langsung atau sediakan renderer TextView:
-
-```tsx
-import { Formula, TextView } from "nsgo/base";
-
-<TextView markdown={markdown}
-  plugins={[{ renderMath: (math) => <Formula source={math.tex} display={math.display} /> }]} />
-```
-
-`plugins` yang sama berfungsi pada TextView milik `nsgo/ui`. Formula mempertahankan TeX-nya saat disalin. `Renderer` Go tetap menjadi konfigurasi host.
+Untuk rumus yang diset, impor `github.com/nsgo-dev/nsgo-formula/tsx` demi efeknya di host Go, yang menambahkan `Formula` ke modul `nsgo-formula`; [NSGo Formula](https://github.com/nsgo-dev/nsgo-formula) menunjukkan pemakaiannya di `plugins` sebuah TextView.
 
 `UrlScheme.url()` membaca alamat aplikasi yang dilacak; `UrlScheme.setUrl(url, { history: "push" })` menambahkan entri alamat, atau menggantinya jika opsi dihilangkan. `UrlScheme.on("change", fn)` mengamati navigasi mundur, maju, dan perubahan hash di browser serta mengembalikan fungsi untuk berhenti berlangganan. Lihat [Alamat aplikasi](addresses.md) untuk routing, validasi same-origin, dan hosting deep link.
 

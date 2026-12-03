@@ -41,16 +41,7 @@ TSX 从 `nsgo` 导入基本元素，从 `nsgo/base` 导入 `base` 的组件，�
 
 要使用 Mermaid 图表，在 Go 宿主中副作用导入 `github.com/nsgo-dev/nsgo-diagram/tsx`，它会把 `Diagram` 加到模块 `nsgo-diagram`；[NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) 说明了如何在 TextView 的 `plugins` 中使用它。
 
-在 Go 宿主中副作用导入 `github.com/nsgo-dev/nsgo/tsx/formula`，并导入 `tsx/textview` 或 `tsx/ui`，即可从 `nsgo/base` 使用排版后的 `Formula`；未导入该包的应用不会链接数学引擎和字体。它接受 `source`、`dialect`（默认为 `tex`，也可设为 `typst`）、`display`、`accessibilityLabel` 和样式属性，字号和颜色继承周围的文本。可以直接使用，也可以给 TextView 提供渲染函数：
-
-```tsx
-import { Formula, TextView } from "nsgo/base";
-
-<TextView markdown={markdown}
-  plugins={[{ renderMath: (math) => <Formula source={math.tex} display={math.display} /> }]} />
-```
-
-`nsgo/ui` 的 TextView 也接受相同的 `plugins`；复制公式时仍得到 TeX。Go 的 `Renderer` 由宿主配置。
+要排版公式，在 Go 宿主中副作用导入 `github.com/nsgo-dev/nsgo-formula/tsx`，它会把 `Formula` 加到模块 `nsgo-formula`；[NSGo Formula](https://github.com/nsgo-dev/nsgo-formula) 说明了如何在 TextView 的 `plugins` 中使用它。
 
 ## 在 TSX 中使用 Go
 

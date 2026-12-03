@@ -171,7 +171,7 @@ func TestWindowlessAlternatingTints(t *testing.T) {
 
 func TestWindowlessRegisteredFontAndMetrics(t *testing.T) {
 	requireWindowlessHost(t)
-	data, err := os.ReadFile("../base/formula/fonts/NewCMMath-Book.otf")
+	data, err := os.ReadFile("../examples/gallery/resources/fonts/Go-Smallcaps.ttf")
 	if err != nil {
 		t.Fatal(err)
 	}

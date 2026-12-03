@@ -10,9 +10,8 @@ Finding text across views is [Text-level search](text-search.md)'s.
 | --- | --- |
 | `base/textview` | `Document` and its blocks and inlines, `Parse`, `ParseHTML`, `Extension`, and the unstyled `TextView`, styled by `Part` |
 | `base/textview/highlight` | A `Highlighter` from chroma's lexers in NSH's light and dark palette, following the system's appearance |
-| `base/formula` | `Plugin`, typesetting formulas with Untie ([formulas](components.md#formulas)) |
 
-Highlighting is its own package because chroma's lexers add about 4.5 MB to a binary, against about 0.3 MB for goldmark. Apps opt in with `Highlighter: highlight.New(cx)`. Formulas cost more, about 6.5 MB natively with their font, so apps opt in with `formula.Plugin()` in `Plugins`; `ui.TextView` does not by itself. `textview` knows no formulas: what draws a document's content is a plugin, so another module can draw its own code languages, as [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) draws Mermaid.
+Highlighting is its own package because chroma's lexers add about 4.5 MB to a binary, against about 0.3 MB for goldmark. Apps opt in with `Highlighter: highlight.New(cx)`. `textview` typesets no formulas and draws no diagrams: what draws a document's content is a plugin, so modules of their own add them, as [NSGo Formula](https://github.com/nsgo-dev/nsgo-formula) typesets formulas, about 6.5 MB natively with their font, and [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) draws Mermaid.
 
 `highlight.New` keeps the last 64 blocks' tokens for the process and measures each language's lexing speed: a block is colored from the cache, lexed on the spot when its language should take under 2 ms, and otherwise shown plain, or with the colors of the block it grew from, and lexed on a goroutine whose result colors it again. This keeps lexing off the engine goroutine, as NSH's highlighter does with its blocking thread.
 

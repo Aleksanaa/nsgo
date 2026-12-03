@@ -15,7 +15,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo"
-	"github.com/nsgo-dev/nsgo/base/formula"
 	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/base/textview/highlight"
 	"github.com/nsgo-dev/nsgo/core"
@@ -127,7 +126,7 @@ func Root(cx *core.Scope) core.Node {
 		// The reply always reads as streaming: a complete one ends with a
 		// line break, which leaves nothing open to repair.
 		return ui.TextView{MarkdownFunc: reply.Get, Options: textview.Options{Streaming: true}, FadeIn: d, Selectable: true,
-			Highlighter: hl, Plugins: []textview.Plugin{formula.Plugin()}, NoCodeBlockScrollbar: true, TestID: "reply",
+			Highlighter: hl, NoCodeBlockScrollbar: true, TestID: "reply",
 			CodeBlockActions: []textview.CodeAction{{ID: textview.CopyAction, Label: "Copy"}}}
 	})
 	return core.View{Style: ui.FillRest, StyleFunc: ui.Filled(colors.Background), Children: []core.Node{
@@ -171,6 +170,6 @@ const answer = "## Streaming Markdown smoothly\n\n" +
 	"```go\nreturn ui.TextView{\n\tMarkdownFunc: reply.Get,\n\tOptions:      textview.Options{Streaming: true},\n\tFadeIn:       320 * time.Millisecond,\n}\n```\n\n" +
 	"### What it costs\n\n" +
 	"| Step | Work per frame |\n|---|---|\n| Parse | the last block |\n| Layout | only when text grows |\n| Fade | colors of the last lines |\n\n" +
-	"A fade changes colors alone, so the text is not laid out again: the alpha of each character follows an ease-out curve, $\\alpha(t) = 1 - (1 - t)^3$, in 32 steps.\n\n" +
+	"A fade changes colors alone, so the text is not laid out again: the alpha of each character follows an ease-out curve in 32 steps.\n\n" +
 	"中文与日本語也逐字淡入，每个字符独立出现，像笔尖划过纸面。\n\n" +
 	"- [x] Repair open syntax\n- [x] Keep earlier blocks\n- [x] Fade in new characters\n"

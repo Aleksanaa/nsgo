@@ -41,12 +41,6 @@ func Root(cx *core.Scope) core.Node {
 > [!WARNING]
 > Apps are never rebuilt once delivered, so nothing that reached ` + "`" + `main` + "`" + ` is removed.
 
-A list stays smooth at $60$ frames a second, $16.7\,\text{ms}$ each.
-
-$$
-t_{\text{frame}} = \tfrac{1000}{60}\,\text{ms}
-$$
-
 <details>
 <summary>Why Go</summary>
 

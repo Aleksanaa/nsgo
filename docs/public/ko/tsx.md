@@ -41,16 +41,7 @@ TSX는 `nsgo`에서 기본 프리미티브를, `nsgo/base`에서 `base`의 컴�
 
 Mermaid 다이어그램을 쓰려면 Go 호스트에서 `github.com/nsgo-dev/nsgo-diagram/tsx`를 부수 효과용으로 가져오세요. 그러면 모듈 `nsgo-diagram`에 `Diagram`이 추가됩니다. TextView의 `plugins`에서 쓰는 방법은 [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram)을 참고하세요.
 
-조판된 수식을 사용하려면 Go 호스트에서 부수 효과를 위해 `tsx/textview` 또는 `tsx/ui`와 함께 `github.com/nsgo-dev/nsgo/tsx/formula`를 임포트하세요. 이렇게 하면 `nsgo/base`에 `Formula`가 추가되며, 이 패키지를 생략한 앱의 바이너리에는 수식 엔진과 폰트가 포함되지 않습니다. `Formula`는 `source`, `dialect`(기본값은 `tex`, 또는 `typst`), `display`, `accessibilityLabel` 및 스타일링 prop을 받습니다. 폰트 크기와 색상은 주변 텍스트를 따릅니다. 직접 사용하거나 TextView 렌더러를 제공하세요:
-
-```tsx
-import { Formula, TextView } from "nsgo/base";
-
-<TextView markdown={markdown}
-  plugins={[{ renderMath: (math) => <Formula source={math.tex} display={math.display} /> }]} />
-```
-
-동일한 `plugins`가 `nsgo/ui`의 TextView에서도 동작합니다. 수식을 복사할 때는 원래 TeX가 유지됩니다. Go의 `Renderer`는 여전히 호스트 설정으로 남습니다.
+수식을 조판하려면 Go 호스트에서 `github.com/nsgo-dev/nsgo-formula/tsx`를 부수 효과용으로 가져오세요. 그러면 모듈 `nsgo-formula`에 `Formula`가 추가됩니다. TextView의 `plugins`에서 쓰는 방법은 [NSGo Formula](https://github.com/nsgo-dev/nsgo-formula)를 참고하세요.
 
 `UrlScheme.url()`은 추적된 애플리케이션 주소를 읽으며, `UrlScheme.setUrl(url, { history: "push" })`는 주소 항목을 추가하고 옵션을 생략하면 현재 항목을 교체합니다. `UrlScheme.on("change", fn)`은 브라우저 뒤로 가기, 앞으로 가기 및 해시 변경을 관찰하고 구독 해제 함수를 반환합니다. 라우팅, 동일 출처 검증 및 딥 링크 호스팅에 대해서는 [애플리케이션 주소](addresses.md)를 참고하세요.
 

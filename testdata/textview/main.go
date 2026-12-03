@@ -1,4 +1,4 @@
-// Command textview shows a styled text view without plugins: linked_test.go checks that it links no formulas.
+// Command textview shows a styled text view: linked_test.go checks that it links no emoji data or goldmark.
 package main
 
 import (

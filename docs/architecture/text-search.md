@@ -4,7 +4,7 @@ This is the shared design for issue [#47](https://github.com/nsgo-dev/nsgo/issue
 
 ## What a view searches
 
-A search matches the text a `TextView` shows, which depends on the view as much as on its document: with `formula.Plugin` a formula is an attachment where a plain view shows its TeX, `CustomSpan` shows an inline custom node as a span of the app's, and a footnote reference shows "[n]". So matching runs in the renderer, over each `core.Text` it builds, rather than over a `Document` alone (decision 3):
+A search matches the text a `TextView` shows, which depends on the view as much as on its document: with a plugin's `RenderMath` a formula is an attachment where a plain view shows its TeX, `CustomSpan` shows an inline custom node as a span of the app's, and a footnote reference shows "[n]". So matching runs in the renderer, over each `core.Text` it builds, rather than over a `Document` alone (decision 3):
 
 ```go
 type FindOptions struct {

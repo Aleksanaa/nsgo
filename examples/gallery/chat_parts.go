@@ -7,7 +7,6 @@ import (
 
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 
-	"github.com/nsgo-dev/nsgo/base/formula"
 	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/base/textview/highlight"
 	"github.com/nsgo-dev/nsgo/core"
@@ -172,7 +171,7 @@ func chatMarkdown(md func() string, streaming func() bool) core.Node {
 					c, fade = caret(cx), chatFade
 				}
 				return textview.TextView{MarkdownFunc: md, Options: textview.Options{Streaming: on}, StreamingCaret: c, FadeIn: fade, Selectable: true, NoCodeBlockScrollbar: true, NoDrawingScrollbar: true,
-					StyleOf: chatStyles(cx), Highlighter: hl, Plugins: []textview.Plugin{formula.Plugin()}, CodeBlockActions: []textview.CodeAction{{ID: textview.CopyAction, Label: tr.ChatCopyCode()}}, RenderCodeBlockAction: copyAction,
+					StyleOf: chatStyles(cx), Highlighter: hl, CodeBlockActions: []textview.CodeAction{{ID: textview.CopyAction, Label: tr.ChatCopyCode()}}, RenderCodeBlockAction: copyAction,
 					OnImagePress: func(im textview.Image) { used.Set(true); viewing.Set(im) }}
 			}),
 			core.Show{When: used.Get, Then: func(cx *core.Scope) core.Node {

@@ -216,46 +216,6 @@ Popups are placed against what their trigger holds (`Overlay.AnchorContent`), th
 | A pointing hand over nodes | The platform's arrow | Pressables keep it ([components](../../AGENTS.md#components)) |
 | `Card`'s `Border` color | `CardVariant` | `ui` takes color from variants |
 
-## Formulas
-
-`base/formula` typesets TeX and Typst math with [Untie](https://github.com/caelyreth/untie) and draws it on a `core.Canvas`; NSH has none, and MyGo's `contrib/mygo` adapter of Untie is the reference. Its font is New Computer Modern Math Book (GUST Font License, that is LPPL 1.3c: `fonts/LICENSE`, `NOTICE`), embedded unmodified, which a test pins by its digest; `NewRenderer` takes an app's fonts.
-
-- A formula is laid out once at 100 points and kept as em-unit paths in runs of one paint, 256 layouts a `Renderer` (`TestLayoutScalesLinearly` holds layout linear in the size). The canvas is sized by `Canvas.Em` in ems of the font it inherits, so it follows the text size, the user's setting and a text's own limits on it, follows `AdjustsFontSizeToFit` when its text shrinks, and its baseline sits on its line's through the attachment's `Descent` ([text](text.md#text-and-drawing)).
-- Display math uses `Canvas.MeasureEm` to pass its available width, converted by its resolved font size, to Untie's `Style.MaxWidth`. Its centered lines are drawn once from the parent box, at the inherited font size; the cache key includes this width. `TextView` supplies each block's tracked `Ref.ContentBox` width through `textview.BlockWidth`, so class padding, borders, resizing and text-size changes reflow it independently of siblings. Inline formulas keep their natural box; unbreakable display parts keep their overflow and the block's horizontal scroll.
-- Text-mode runs (`\text{}` and Typst strings) use the configured text and fallback fonts first. If any cluster lacks coverage, the whole run uses the platform's system text engine, preserving shaping and bidi. Its measured width, ascent and descent become a filled `ir.Box` around an `ir.Space` in a private IR snapshot; Untie positions it in fractions, scripts, colors and phantoms. The box's opaque node identity identifies a positioning marker, replaced by `FillText` in drawing order. This uses public Untie IR because it exposes no host shaping callback, and works on the web where system font bytes are unavailable. These layouts stay with the mounted view, outside the shared renderer cache, and follow font and language changes. Drawing uses the measured 100-point font under a canvas scale, avoiding the browser's different rounding at one point.
-- Its box is Untie's `Bounds`, with the ink past the box: canvases clip on the web, a `<canvas>` element, and on Linux, an image surface of the view's size ([canvas](canvas.md)), so an inline formula has its overflow's gap on each side rather than lose ink.
-- Rules retain Untie's snapping axis separately from glyph paths. At drawing time `PixelGrid` aligns thin rules' minor axis to whole device pixels using the final em scale and environment pixel ratio; glyph outlines, rule lengths and cached layout dimensions stay unchanged on every backend.
-- Ink fills from the view's text color (`FillFromView`), which a theme or appearance change resends without drawing again; colors the formula names stay, and errors take `ErrorStyle`'s color. A formula past Untie's limits, or whose fonts did not load, shows its source in `ErrorClass` and `ErrorStyle`.
-- `SourceFunc` relays a growing formula's current layout. `Streaming` or `StreamingFunc` hides recoverable error and placeholder ink until the app finishes receiving source, preserving valid ink and authored colors. Clearing it shows remaining errors without rebuilding the canvas. The flag affects painting alone, so ordinary and streaming views safely share cached geometry; source commits update geometry directly rather than interpolate glyphs.
-- The font loads on a `core.Resource`'s goroutine, as parsing it takes about 120 ms on an M-series Mac; until then a formula is an empty em square. On the web, `base/formula` lazily starts a shared dedicated Web Worker (`nsgo-worker.js`, reusing the page's compiled `WebAssembly.Module` without re-fetching or recompiling it, with a `Blob` bootstrap fallback for cross-origin CDNs) so font parsing and Untie layout run off the page's main thread and `requestAnimationFrame` keeps ticking; hosts without `Worker` (or HarmonyOS and mini programs) fall back to in-process parsing.
-- Assistive technology reads the canvas as an image labelled by Untie's structured description, spoken through `base/formula/locales` in English and Chinese, which `LabelFunc` follows as the source and the language change; the description's literal letters, digits and `\text` stay as written, and digits read as numbers. A text with hidden spans reads the label in the formula's place, never its TeX.
-- `View.OnHit` maps hover, press and click points back into Untie's `Box.At` and `NearestCaret`, carrying the source part and overlapping `Diagnostics` so an editor can place a caret or route a diagnostic without rebuilding formula geometry.
-- `Plugin` gives `TextView` a `View` for each formula, `Display` for a block's; `TextView` places either as an attachment, whose span's `Content`, `$…$` or `$$…$$`, is what a copy takes as plain text ([TextView](textview.md#rendering)). `View` supplies Presentation MathML (`application/mathml+xml`, via Untie's `Expr.RootSnapshot` and `mathml.Marshal`) and the dialect source (`text/x-tex` or `text/x-typst`) through `Canvas.CopyItemFunc`, so copying a single selected formula writes plain text alongside MathML and its source on macOS, iOS, Windows, Linux and the web, and `formula.MathML`, `formula.ClipboardItem` and `formula.Copy` expose the same representations directly (falling back to plain text where `WriteClipboardItems` is unavailable). A typeset block is a drawn block, `PartDrawing`, which takes the type around it as inline formulas do; `PartMathBlock` is for TeX alone.
-
-What formulas cost an app, from a `ui.TextView` with and without `formula.Plugin` (2026-11-15):
-
-| Target | Added |
-| --- | --- |
-| macOS, Windows, Linux | 6.2, 6.6 and 6.5 MB of binary, the 1.4 MB font among it |
-| Android | 2.8 MB of APK |
-| watchOS arm64 | 6.1 MB of executable (2026-11-23), its 1,432,068-byte font included |
-| Web | 10.8 MB of WebAssembly, 3.0 MB gzipped (2.2 MB with Brotli), the font 0.95 MB of it |
-
-On a Series 9 (41 mm) watchOS 27.0 simulator, the gallery's three formulas render through the SwiftUI/Core Graphics host. Three fresh runs of `TestWatchFormulaMemory` (2026-11-23, Go 1.27.4) retained a median 3,896,768 additional Go heap bytes after parsing the font and collecting garbage; this includes Untie's owned copy of the embedded font and its parsed tables. The median sampled loading peak was 8,758,312 bytes of Go heap (2 ms sampling), and the focused test host after drawing the formulas used 33,261,560 bytes of physical footprint. These are simulator test-process readings, including the test harness, not a physical watch's budget. `os_proc_available_memory` returned 0; [Apple's available-memory guidance](https://developer.apple.com/documentation/os/os_proc_available_memory) makes the app's current limit device- and lifecycle-dependent. Comparing footprint and headroom on a physical arm64 watch remains open ([roadmap](../roadmap.md#formulas)).
-
-Repeat the opt-in probe alone in fresh processes; `-trace` retains its JSON measurements:
-
-```sh
-go tool nsgo test -target watchos_simulator -device <owned-UUID> -env NSGO_FORMULA_MEMORY=1 -run TestWatchFormulaMemory -trace ./base/formula -- -count=3
-```
-
-| MyGo's adapter | NSGo | Why |
-| --- | --- | --- |
-| Fits or keeps a natural size in points | Em-sized by the inherited font | Formulas follow the text size as text does |
-| Its own layout cache of boxes | Em-unit paths at one reference size | One layout serves every size and engine |
-| English speech, `LocalizeLabel` for others | Untie's description spoken from catalogs | A component's words come from its catalogs |
-| Context menu copying MathML | Selection copy and `formula.Copy` write plain TeX, Presentation MathML (`application/mathml+xml`) and `text/x-tex`/`text/x-typst`; `View.OnHit` supplies source hits, carets and overlapping diagnostics | Fits native text selection and leaves custom menus to `ui` or the app |
-
 ## Resizable panels
 
 `ResizablePanelGroup` ports `gpui-base`'s sizing (`resizeState`, tested as NSH tests it), filling its container unless the app sizes it: a drag grows the panel before its handle by taking from the panels after it, nearest first, as far as their minimums allow, and shrinking below a minimum takes from the panels before.

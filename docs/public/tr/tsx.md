@@ -41,16 +41,7 @@ TSX temel yapı taşlarını `nsgo`'dan, `base`'in bileşenlerini `nsgo/base`'de
 
 Mermaid diyagramları için Go ana makinesinde `github.com/nsgo-dev/nsgo-diagram/tsx` paketini etkisi için içe aktarın; bu, `nsgo-diagram` modülüne `Diagram` ekler. [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) onu bir TextView'un `plugins` özelliğinde gösterir.
 
-Dizilmiş matematik için, `tsx/textview` veya `tsx/ui` ile birlikte Go ana uygulamasında yan etkisi için `github.com/nsgo-dev/nsgo/tsx/formula`'yı içe aktarın. Bu, `nsgo/base`'e `Formula` ekler; paketi dışarıda bırakan uygulamalar matematik motorunu ve yazı tipini ikili dosyalarının dışında tutar. `source`, `dialect` (varsayılan olarak `tex` ya da `typst`), `display`, `accessibilityLabel` ve stil prop'larını alır. Yazı tipi boyutu ve rengi çevredeki metni izler. Onu doğrudan kullanın ya da bir TextView çizicisi sağlayın:
-
-```tsx
-import { Formula, TextView } from "nsgo/base";
-
-<TextView markdown={markdown}
-  plugins={[{ renderMath: (math) => <Formula source={math.tex} display={math.display} /> }]} />
-```
-
-Aynı `plugins`, `nsgo/ui`'ın TextView'inde de çalışır. Formüller kopyalandığında TeX'lerini korur. Go `Renderer`'ı bir ana uygulama yapılandırması olarak kalır.
+Dizilmiş formüller için Go ana makinesinde `github.com/nsgo-dev/nsgo-formula/tsx` paketini etkisi için içe aktarın; bu, `nsgo-formula` modülüne `Formula` ekler. [NSGo Formula](https://github.com/nsgo-dev/nsgo-formula) onu bir TextView'un `plugins` özelliğinde gösterir.
 
 `UrlScheme.url()` izlenen uygulama adresini okur; `UrlScheme.setUrl(url, { history: "push" })` bir adres girdisi ekler ya da seçenekler verilmediğinde onu değiştirir. `UrlScheme.on("change", fn)` tarayıcının geri, ileri ve hash değişikliklerini gözlemler ve bir abonelikten çıkma fonksiyonu döndürür. Yönlendirme, aynı köken doğrulaması ve derin bağlantı barındırma için [Uygulama adresleri](addresses.md) sayfasına bakın.
 

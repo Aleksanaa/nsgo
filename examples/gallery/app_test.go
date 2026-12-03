@@ -1479,7 +1479,7 @@ func TestAppearanceRestylesInPlace(t *testing.T) {
 			// answers the terminal when it will.
 			drawings := d.name != "Stocks" && d.name != "Terminal"
 			shown := "id:demo-" + d.name
-			// The live price ticks each second and glides to each tick: both builds pause it, so they show the same prices at rest. What goroutines of their own do, which the clock does not wait for, is waited for in real time: the Editor's language server answering, the code lexing in the Editor, the DiffView and the TextView's document, and the font of the document's formulas loading, once a process.
+			// The live price ticks each second and glides to each tick: both builds pause it, so they show the same prices at rest. What goroutines of their own do, which the clock does not wait for, is waited for in real time: the Editor's language server answering, the code lexing in the Editor, the DiffView and the TextView's document.
 			settle := func(app *nsgotest.App) {
 				if d.name == "Plot" {
 					app.Press("role:button Pause")
@@ -1493,15 +1493,7 @@ func TestAppearanceRestylesInPlace(t *testing.T) {
 				case "DiffView":
 					app.WaitUntil(5*time.Second, func() bool { return lexed(app, `id:diff-rows >> text:/^ *"sync"$/`) })
 				case "TextView":
-					app.WaitUntil(10*time.Second, func() bool {
-						// A formula draws nothing until its font has loaded.
-						for _, v := range views(app.Find("id:document")) {
-							if v.Kind == nsgotest.KindCanvas && len(v.Ops) == 0 {
-								return false
-							}
-						}
-						return lexed(app, "id:document >> text:/func Root/")
-					})
+					app.WaitUntil(10*time.Second, func() bool { return lexed(app, "id:document >> text:/func Root/") })
 				}
 			}
 			app := startDesktop(t)
@@ -2272,30 +2264,6 @@ func TestSystemPermissionsOnTheWeb(t *testing.T) {
 	if len(app.Query("id:permission-accessibility")) != 0 {
 		t.Error("the page lists Accessibility")
 	}
-}
-
-// The TextView demo's document typesets its formulas: the number of frames inline, on its text's baseline, and a block of its own, which copy as their TeX.
-func TestTextViewFormulas(t *testing.T) {
-	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return core.Scroll{TestID: "page", Children: []core.Node{markdownCard(cx)}}
-	}, nsgotest.Size(700, 800), nsgotest.Environment(desktopEnv))
-	sixty := app.WaitFor("label:60", 10*time.Second)
-	if sixty.Kind != nsgotest.KindCanvas {
-		t.Errorf("$60$ shows as %v, not typeset", sixty.Kind)
-	}
-	paragraph := sixty.Parent.Parent
-	copies := []string{}
-	for _, sp := range paragraph.Spans {
-		if sp.Copy != "" {
-			copies = append(copies, sp.Copy)
-		}
-	}
-	if got := strings.Join(copies, " "); got != `$60$ $16.7\,\text{ms}$` {
-		t.Errorf("the paragraph's formulas copy as %q", got)
-	}
-	app.Find(`label:t sub frame equals 1000 over 60 ms`)
-	app.Scroll("id:page", 600)
-	app.Screenshot("textview-formulas")
 }
 
 // TestListsTabsAndSidebarSearchKeepHeight keeps the sidebar's search and

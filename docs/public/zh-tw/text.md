@@ -93,11 +93,7 @@ textview.TextView{
 }
 ```
 
-公式（`$…$`、`$$…$$`）預設會直接顯示其 TeX 原始碼，直到應用程式傳入來自 `base/formula` 的 `Plugins: []textview.Plugin{formula.Plugin()}` 才會進行排版；它會以周圍文字的大小與顏色排版公式，以應用程式的語言朗讀，並在複製時輸出為 TeX；包含字型在內，這會為桌面應用程式增加約 6.5 MB、為網頁應用程式增加約 3 MB（經 gzip 壓縮後）的體積。`formula.View` 可在任何其他位置以 TeX 或 Typst 顯示公式；其 `OnHit` 回呼會回報 Untie 原始碼區段、最近的游標位置以及重疊的診斷資訊，供公式編輯器使用。在 watchOS 上，公式使用相同的畫布繪製路徑；連結該套件會增加約 6.1 MB 的執行檔大小（包含 1.4 MB 的字型）。在手錶模擬器上實測載入並解析該字型（含其持有的位元組副本）約會保留 3.9 MB 的 Go 堆積記憶體。模擬器的量測結果既不能代表實體手錶的記憶體上限，也不能代表其可用餘裕；請務必在實際執行應用程式的手錶上進行量測。若設定的字型無法涵蓋文字片段（`\text{}` 或 Typst 字串），將會改用系統字型，包含 CJK 與其他書寫系統；明確指定的 `formula.Fonts.Fallbacks` 會優先使用。
-
-對於分段抵達的原始碼，請將 `SourceFunc` 傳入 `formula.View` 並設定 `Streaming: true`，或將 `StreamingFunc` 繫結至應用程式的接收狀態。這會在有效內容持續排版的同時，隱藏可恢復的錯誤與預留位置墨跡（placeholder ink）。接收完成後請清除該旗標，以顯示剩餘的錯誤。在 `TextView` 中，請提供回傳該 `formula.View` 的 `textview.Plugin.RenderMath` 函式，並傳入所提供的 `Math.TeX` 與 `Math.Display`；其 `StreamingFunc` 即可讀取相同的接收狀態。
-
-區塊公式（display formula）會在安全的位置（關係符號與運算子處）依據區塊在內距與邊框內的寬度自動折行，同時維持文字的字型大小。調整大小或變更文字大小時會重新排布各行。無法折行的部分仍可橫向捲動；行內公式則維持其原始大小。
+公式（`$…$`、`$$…$$`）預設顯示 TeX 原始碼。要排版公式，請加入 [NSGo Formula](https://github.com/nsgo-dev/nsgo-formula)（`github.com/nsgo-dev/nsgo-formula`），並在視圖的 `Plugins` 中傳入它的 `formula.Plugin()`；它的 README 也說明了串流中的原始碼、複製為 MathML 以及支援的平台。
 
 `mermaid` 程式碼區塊預設顯示原始碼。要把它畫成原生圖表，請加入 [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram)（`github.com/nsgo-dev/nsgo-diagram`），並在視圖的 `Plugins` 中傳入它的 `diagram.Plugin()`；它的 README 也說明了如何讓圖表使用應用程式的 `ui` 調色盤。
 

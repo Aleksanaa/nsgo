@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nsgo-dev/nsgo/base/formula"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/testhost"
@@ -21,7 +20,7 @@ func TestFormulaSelectionCopiesOnAndroid(t *testing.T) {
 	window, err := testhost.Current().Open(func(cx *core.Scope) core.Node {
 		ready <- cx
 		copyText = core.NewSignal(cx, "$x_i^2$")
-		attachment := &formula.View{Source: "x_i^2"}
+		attachment := &core.Canvas{Em: core.EmBox{Width: 2, Ascent: 0.8, Descent: 0.2}}
 		return core.View{TestID: "root", Style: core.Style{Width: core.Pct(100), Height: core.Pct(100), Padding: core.All(40), FontSize: 32}, Children: []core.Node{
 			core.View{Selectable: true, OnTextSelection: func(s core.TextSelection) { selected <- s.Text }, Children: []core.Node{
 				core.Text{TestID: "formula", Ref: &ref, SpansFunc: func() []core.Span {

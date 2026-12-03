@@ -41,16 +41,7 @@ TSX では、プリミティブを `nsgo` から、`base` のコンポーネン�
 
 Mermaid の図を使うには、Go ホスト側で `github.com/nsgo-dev/nsgo-diagram/tsx` を副作用目的でインポートします。これによりモジュール `nsgo-diagram` に `Diagram` が追加されます。TextView の `plugins` での使い方は [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) を参照してください。
 
-組版された数式を使用するには、Go ホスト側で `tsx/textview` または `tsx/ui` とともに `github.com/nsgo-dev/nsgo/tsx/formula` を副作用目的でインポートします。これにより `nsgo/base` に `Formula` が追加されます。このパッケージを省いたアプリのバイナリには数式エンジンとフォントは含まれません。`source`、`dialect`（デフォルトは `tex`、または `typst`）、`display`、`accessibilityLabel`、およびスタイリング用 props を受け取ります。フォントサイズと色は周囲のテキストに従います。直接使うか、TextView レンダラーとして指定してください：
-
-```tsx
-import { Formula, TextView } from "nsgo/base";
-
-<TextView markdown={markdown}
-  plugins={[{ renderMath: (math) => <Formula source={math.tex} display={math.display} /> }]} />
-```
-
-同じ `plugins` は `nsgo/ui` の TextView でも動作します。コピー時には数式の TeX が保持されます。Go の `Renderer` は引き続きホスト側の設定として扱われます。
+数式を組版するには、Go ホスト側で `github.com/nsgo-dev/nsgo-formula/tsx` を副作用目的でインポートします。これによりモジュール `nsgo-formula` に `Formula` が追加されます。TextView の `plugins` での使い方は [NSGo Formula](https://github.com/nsgo-dev/nsgo-formula) を参照してください。
 
 `UrlScheme.url()` は追跡中のアプリケーションアドレスを読み取り、`UrlScheme.setUrl(url, { history: "push" })` はアドレスエントリを追加します（オプションを省略した場合は現在のエントリを置き換えます）。`UrlScheme.on("change", fn)` はブラウザーの戻る・進む・ハッシュ変更を監視し、購読解除用の関数を返します。ルーティング、同一オリジン検証、ディープリンクのホスティングについては[アプリケーションアドレス](addresses.md)を参照してください。
 

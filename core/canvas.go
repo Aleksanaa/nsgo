@@ -39,10 +39,10 @@ type Canvas struct {
 	Label     string
 	LabelFunc func() string
 	TestID    string
-	// Em sizes the canvas where its style sets no size, in ems of the font size it inherits, scaled by the user's text size setting as text is: Em.Width wide and Em.Ascent+Em.Descent high, so it grows with the text around it as an icon does. In a text's attachment aligned to the baseline (VerticalAlignBaseline), its baseline, Em.Descent ems above its bottom, sits on the line's, and the text's NoFontScaling and MaxFontSizeMultiplier hold it too. AdjustsFontSizeToFit shrinks its font-relative size with the text. EmFunc follows what it reads, laying the canvas out again; base/formula sizes its formulas so.
+	// Em sizes the canvas where its style sets no size, in ems of the font size it inherits, scaled by the user's text size setting as text is: Em.Width wide and Em.Ascent+Em.Descent high, so it grows with the text around it as an icon does. In a text's attachment aligned to the baseline (VerticalAlignBaseline), its baseline, Em.Descent ems above its bottom, sits on the line's, and the text's NoFontScaling and MaxFontSizeMultiplier hold it too. AdjustsFontSizeToFit shrinks its font-relative size with the text. EmFunc follows what it reads, laying the canvas out again; nsgo-formula sizes its formulas so.
 	Em     EmBox
 	EmFunc func() EmBox
-	// MeasureEm measures a width-aware em canvas, such as base/formula's display math, at width in points (Auto when unconstrained) and the resolved, scaled font size. It returns its box in ems without drawing. Em or EmFunc may supply its preferred box. Reads are tracked; the callback also runs during layout, so it must not change signals.
+	// MeasureEm measures a width-aware em canvas, such as nsgo-formula's display math, at width in points (Auto when unconstrained) and the resolved, scaled font size. It returns its box in ems without drawing. Em or EmFunc may supply its preferred box. Reads are tracked; the callback also runs during layout, so it must not change signals.
 	MeasureEm func(width, fontSize Points) EmBox
 	// ResolutionScale multiplies the pixels per point the canvas is drawn at, the screen's density times any zoom or transform around it: 0.5 draws half the pixels per side and stretches them to the canvas's box, so a heavy drawing such as a game's scene has fewer to fill. Zero and values outside (0, 1) draw at the screen's density. ResolutionScaleFunc follows what it reads, playing the last drawing again at the new scale without running Draw. Hit tests, OnPress and the size Draw gets stay in points.
 	ResolutionScale     float32
@@ -50,7 +50,7 @@ type Canvas struct {
 	// Sampling is how a canvas drawn below the screen's density (ResolutionScale) is stretched to its box: smoothly by default, or to the nearest pixel for pixel art. SamplingFunc follows what it reads, as ResolutionScaleFunc does.
 	Sampling     ImageSampling
 	SamplingFunc func() ImageSampling
-	// CopyItem supplies extra clipboard representations when a text selection copies this canvas as a single attachment; CopyItemFunc follows what it reads. base/formula provides Presentation MathML and source representations through it.
+	// CopyItem supplies extra clipboard representations when a text selection copies this canvas as a single attachment; CopyItemFunc follows what it reads. nsgo-formula provides Presentation MathML and source representations through it.
 	CopyItem     *ClipboardItem
 	CopyItemFunc func() *ClipboardItem
 }

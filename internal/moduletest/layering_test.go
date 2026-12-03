@@ -163,8 +163,6 @@ var platformShared = []string{
 // owned lists modules outside NSGo that only some packages may import, by module path: what is large enough that an app links it only by asking for what needs it (docs/architecture/layers.md, What an app links).
 var owned = map[string][]string{
 	"github.com/gdamore/tcell/v3": {"internal/platform/tui"},
-	// Untie and the font it lays out in, for the formulas apps ask for.
-	"github.com/caelyreth/untie": {"base/formula"},
 }
 
 // portable lists the packages that build unchanged for every target: no
@@ -174,10 +172,8 @@ var portable = []string{"core", "internal/automation", "internal/appstartup", "i
 
 // unportable are the packages among portable's that reach the system: the
 // terminal loads libghostty-vt and runs programs, on macOS, Linux and
-// Windows, and builds elsewhere to report that it cannot; formula reaches
-// browser Web Workers on the web so parsing its math font stays off the page's
-// main thread.
-var unportable = []string{"base/terminal/", "base/formula/"}
+// Windows, and builds elsewhere to report that it cannot.
+var unportable = []string{"base/terminal/"}
 
 // layerTargets are the GOOS/GOARCH pairs the nsgo tool builds for.
 var layerTargets = [][2]string{
