@@ -1085,6 +1085,16 @@ func (m *mounter) paint(v *view) {
 	m.o.op("cv", v.id).str(url)
 }
 
+// repaintCanvases paints the canvases among ids again, as repaintWaiting does, with those that waited for an image: an image they drew failed and may load again.
+func (m *mounter) repaintCanvases(ids map[driver.NodeID]bool) {
+	for id := range ids {
+		if v := m.view(id); v != nil && v.kind == driver.KindCanvas {
+			m.repaint[id] = true
+		}
+	}
+	m.repaintWaiting()
+}
+
 // repaintWaiting paints the canvases that waited for an image again.
 func (m *mounter) repaintWaiting() {
 	for id := range m.repaint {

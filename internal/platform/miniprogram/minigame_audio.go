@@ -88,9 +88,13 @@ func (gm *game) audio(it *driver.MountItem) bool {
 	return true
 }
 
-// service carries out an item no view shows: audio and the keyboard first, then what a mini program does.
+// service carries out an item no view shows: audio, the keyboard and image info first, then what a mini program does.
 func (gm *game) service(it *driver.MountItem) {
 	if gm.audio(it) || gm.keyboardService(it) {
+		return
+	}
+	if it.Kind == driver.ItemImageInfo {
+		gm.imageInfo(it)
 		return
 	}
 	gm.surface.service(it)
@@ -269,21 +273,6 @@ func decodeAudio(output js.Value, data []byte, done func(js.Value, error)) {
 		return nil
 	})
 	promise.Call("then", fulfilled, rejected)
-}
-
-// hostError is the error a host's failure carries: its errMsg or message, else fallback.
-func hostError(res js.Value, fallback string) error {
-	if res.Type() == js.TypeObject {
-		for _, key := range []string{"errMsg", "message"} {
-			if m := res.Get(key); m.Type() == js.TypeString && m.String() != "" {
-				return errors.New(m.String())
-			}
-		}
-	}
-	if res.Type() == js.TypeString && res.String() != "" {
-		return errors.New(res.String())
-	}
-	return errors.New(fallback)
 }
 
 // soundBytes reads a sound's encoded bytes, at most limit of them: the request's Data, an asset: path from the resource roots, a data: URL, a file of the user's data, or an http(s) URL through the host's request.

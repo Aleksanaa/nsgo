@@ -3,6 +3,7 @@
 package miniprogram
 
 import (
+	"errors"
 	"log"
 	"path"
 	"syscall/js"
@@ -32,7 +33,8 @@ func (s *surface) call(name string, opts map[string]any, done func(res js.Value,
 	fail = js.FuncOf(func(_ js.Value, args []js.Value) any { finish(first(args), false); return nil })
 	opts["success"], opts["fail"] = success, fail
 	if fn := s.api.Get(name); fn.Type() != js.TypeFunction {
-		finish(js.Undefined(), false)
+		// done may take mu, which the caller may hold: it runs once the caller is done, as a host's answer does.
+		go finish(js.Undefined(), false)
 		return
 	}
 	s.api.Call(name, opts)
@@ -43,6 +45,21 @@ func first(args []js.Value) js.Value {
 		return args[0]
 	}
 	return js.Undefined()
+}
+
+// hostError is the error a host's failure carries: its errMsg or message, else fallback.
+func hostError(res js.Value, fallback string) error {
+	if res.Type() == js.TypeObject {
+		for _, key := range []string{"errMsg", "message"} {
+			if m := res.Get(key); m.Type() == js.TypeString && m.String() != "" {
+				return errors.New(m.String())
+			}
+		}
+	}
+	if res.Type() == js.TypeString && res.String() != "" {
+		return errors.New(res.String())
+	}
+	return errors.New(fallback)
 }
 
 // service carries out an item no view shows.
@@ -161,10 +178,13 @@ func hapticType(h driver.Haptic) string {
 // for more or for a sheet. The sheet lists the actions but the cancel
 // one, which its own cancel button is.
 func (s *surface) alert(c *driver.AlertConfig) {
+	// A host may answer within showModal or showActionSheet, called with mu held: the answer takes mu on a goroutine of its own.
 	answer := func(index int) {
-		s.mu.Lock()
-		s.m.answerAlert(c.ID, index)
-		s.mu.Unlock()
+		go func() {
+			s.mu.Lock()
+			defer s.unlock()
+			s.m.answerAlert(c.ID, index)
+		}()
 	}
 	cancel := -1
 	for i, a := range c.Actions {
@@ -334,7 +354,7 @@ func (s *surface) openFile(f *driver.SharedFile, count uint32) {
 	s.call("openDocument", map[string]any{"filePath": f.Path, "showMenu": true}, func(res js.Value, ok bool) {
 		ev := driver.Event{Kind: driver.EventFiles, Count: count, Finished: ok}
 		if !ok {
-			ev.Text = res.Get("errMsg").String()
+			ev.Text = hostError(res, "the document did not open").Error()
 		}
 		s.engine.Dispatch(ev)
 	})
@@ -343,10 +363,14 @@ func (s *surface) openFile(f *driver.SharedFile, count uint32) {
 func (s *surface) imageInfo(it *driver.MountItem) {
 	ev := driver.Event{Kind: driver.EventImageInfo, Count: it.Count}
 	s.call("getImageInfo", map[string]any{"src": s.imageURL(it.Image.Source)}, func(res js.Value, ok bool) {
-		if ok {
-			ev.Size = driver.Size{Width: driver.Points(res.Get("width").Float()), Height: driver.Points(res.Get("height").Float())}
+		var w, h js.Value
+		if ok && res.Type() == js.TypeObject {
+			w, h = res.Get("width"), res.Get("height")
+		}
+		if w.Type() == js.TypeNumber && h.Type() == js.TypeNumber {
+			ev.Size = driver.Size{Width: driver.Points(w.Float()), Height: driver.Points(h.Float())}
 		} else {
-			ev.Text = res.Get("errMsg").String()
+			ev.Text = hostError(res, "the image did not load").Error()
 		}
 		s.engine.Dispatch(ev)
 	})

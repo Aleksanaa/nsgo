@@ -335,9 +335,14 @@ function start(host = gameHost()) {
       host.on('onTouchMove', touch(1))
       host.on('onTouchEnd', touch(2))
       host.on('onTouchCancel', touch(3))
-      host.on('onKeyboardInput', (e) => send('kbinput', 0, String((e && e.value) || '')))
-      host.on('onKeyboardConfirm', (e) => send('kbconfirm', 0, String((e && e.value) || '')))
-      host.on('onKeyboardComplete', (e) => send('kbcomplete', 0, String((e && e.value) || '')))
+      // A host may call these within showKeyboard or hideKeyboard, which Go calls: Go hears of them once that call has returned, in order.
+      const keyboard = (name) => (e) => {
+        const value = String((e && e.value) || '')
+        Promise.resolve().then(() => send(name, 0, value))
+      }
+      host.on('onKeyboardInput', keyboard('kbinput'))
+      host.on('onKeyboardConfirm', keyboard('kbconfirm'))
+      host.on('onKeyboardComplete', keyboard('kbcomplete'))
       host.on('onWindowResize', () => {
         sizeScreen(host.screen, host.device())
         send('device', 0)

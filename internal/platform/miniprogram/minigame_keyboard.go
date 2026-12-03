@@ -6,14 +6,16 @@ import "github.com/nsgo-dev/nsgo/internal/driver"
 
 // A mini game's text fields take their text from the host's keyboard (keyboard.go), over the runtime's nsgoMP.showKeyboard, updateKeyboard and hideKeyboard; its kbinput, kbconfirm and kbcomplete events come back to keyboard.
 
-// newKeyboard is the game's keyboard over its mounter and bridge.
+// newKeyboard is the game's keyboard over its mounter and bridge. The keyboard is driven with mu held, and a host may answer showKeyboard or hideKeyboard by calling its onKeyboardInput, onKeyboardComplete... handlers at once, which reach game.event and take mu: the calls are made once mu is released.
 func (gm *game) newKeyboard() fieldKeyboard {
 	return fieldKeyboard{m: gm.m, call: func(method string, opts map[string]any) {
-		if opts == nil {
-			gm.bridge.Call(method)
-			return
-		}
-		gm.bridge.Call(method, opts)
+		gm.afterUnlock(func() {
+			if opts == nil {
+				gm.bridge.Call(method)
+				return
+			}
+			gm.bridge.Call(method, opts)
+		})
 	}}
 }
 

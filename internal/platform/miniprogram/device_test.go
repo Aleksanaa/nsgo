@@ -25,7 +25,7 @@ func TestDeviceModelReachesEnvironment(t *testing.T) {
 			}
 			return d
 		})
-		s := surface{bridge: js.ValueOf(map[string]any{"device": read}),
+		s := surface{bridge: js.ValueOf(map[string]any{"device": read}), api: js.ValueOf(map[string]any{}),
 			env: driver.Environment{DeviceModel: "Previous phone"}}
 		got := s.environment()
 		read.Release()

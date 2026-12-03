@@ -29,6 +29,11 @@ func (a gameAssets) roots(p string) []string {
 	return roots
 }
 
+// ready reports whether p can be read now, loading nothing.
+func (a gameAssets) ready(p string) bool {
+	return a.bridge.Call("assetSubpackage", p).Type() != js.TypeString
+}
+
 // need reports true when p can be read now: it is in the main package or a subpackage already loaded. Otherwise it has the runtime load p's subpackage, returns false, and calls done on a goroutine of its own, with no lock held, with nil once the subpackage is loaded or with the reason it did not load.
 func (a gameAssets) need(p string, done func(error)) bool {
 	name := a.bridge.Call("assetSubpackage", p)

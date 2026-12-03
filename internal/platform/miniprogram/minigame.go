@@ -47,6 +47,7 @@ func Run(app engine.App, opts Options) {
 	assets := gameAssets{bridge: bridge}
 	s.assetPath = assets.path
 	s.assetNeed = assets.need
+	s.assetReady = assets.ready
 	s.onImageLoad = gm.invalidate
 	s.appearance = opts.Appearance
 	s.env = s.environment()
@@ -75,7 +76,7 @@ func Run(app engine.App, opts Options) {
 	bridge.Call("ready")
 	s.mu.Lock()
 	gm.invalidate()
-	s.mu.Unlock()
+	s.unlock()
 	select {}
 }
 
@@ -111,7 +112,7 @@ func (gm *game) event(args []js.Value) {
 	switch name := args[0].String(); name {
 	case "frame":
 		gm.mu.Lock()
-		defer gm.mu.Unlock()
+		defer gm.unlock()
 		now := time.Since(gm.started)
 		gm.m.tick(now)
 		if gm.input.step(now) {
@@ -122,14 +123,14 @@ func (gm *game) event(args []js.Value) {
 		}
 	case "gtouch":
 		gm.mu.Lock()
-		defer gm.mu.Unlock()
+		defer gm.unlock()
 		phase := []driver.GesturePhase{driver.GestureBegan, driver.GestureChanged, driver.GestureEnded,
 			driver.GestureCancelled}[arg(2).Int()]
 		gm.input.touch(phase, fingers(arg(3)), fingers(arg(4)), time.Since(gm.started))
 		gm.invalidate()
 	case "kbinput", "kbconfirm", "kbcomplete":
 		gm.mu.Lock()
-		defer gm.mu.Unlock()
+		defer gm.unlock()
 		gm.keyboard(name, arg(2).String())
 	default:
 		gm.surface.event(args)
@@ -139,7 +140,7 @@ func (gm *game) event(args []js.Value) {
 				gm.speaker.lifecycle(arg(2).Truthy())
 			}
 			gm.invalidate()
-			gm.mu.Unlock()
+			gm.unlock()
 		}
 	}
 }

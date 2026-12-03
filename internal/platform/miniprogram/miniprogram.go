@@ -52,7 +52,9 @@ type Options struct {
 
 // surface is the app's page: the engine's platform.
 type surface struct {
-	mu     sync.Mutex
+	mu sync.Mutex
+	// later are bridge calls made with mu held whose host may answer synchronously by calling back into Go, which takes mu: unlock makes them once mu is released.
+	later  []func()
 	bridge js.Value
 	// api is the platform's APIs, with WeChat's names and options.
 	api     js.Value
@@ -78,6 +80,8 @@ type surface struct {
 	files map[string]string
 	// assetPath, when set, is the package path of an asset: path's file; nil reads them all from resources/. A mini game's resources may be in its subpackages too.
 	assetPath func(p string) string
+	// assetReady, when set, reports whether an asset: path can be loaded now, loading nothing: a failed image waits no longer for its backoff once the subpackage holding it has loaded.
+	assetReady func(p string) bool
 	// assetNeed, when set, reports whether an asset: path can be loaded now, and otherwise loads what holds it and calls done once it has, with the error that kept it from loading (a mini game's subpackages, minigame_assets.go).
 	assetNeed func(p string, done func(error)) bool
 	// onImageLoad, when set, is called as an image finishes loading: a mini game paints its screen again.
@@ -123,8 +127,21 @@ func (s *surface) MountsAtOnce() {}
 // Mount implements engine.Platform.
 func (s *surface) Mount(b *driver.MountBatch) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlock()
 	driver.Apply(b, s.m.mount)
+}
+
+// afterUnlock has unlock make fn, a bridge call made with mu held whose host may call back into Go synchronously, once mu is released: a callback that takes mu would otherwise wait on the caller, which waits on the callback.
+func (s *surface) afterUnlock(fn func()) { s.later = append(s.later, fn) }
+
+// unlock releases mu, then makes the bridge calls afterUnlock queued while it was held, in order.
+func (s *surface) unlock() {
+	later := s.later
+	s.later = nil
+	s.mu.Unlock()
+	for _, fn := range later {
+		fn()
+	}
 }
 
 // RequestFrame implements engine.Platform.
@@ -196,7 +213,7 @@ func (s *surface) changed() {
 // what the event carries.
 func (s *surface) event(args []js.Value) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlock()
 	name := args[0].String()
 	arg := func(i int) js.Value {
 		if i < len(args) {
@@ -478,17 +495,32 @@ func (s *surface) canvasPixelFrame(pixels *image.RGBA) js.Value {
 type canvasImage struct {
 	img            js.Value
 	loaded, failed bool
-	// err is why the image did not load when something before the host's image failed, such as the subpackage holding it.
-	err            error
-	onload         js.Func
-	onerror        js.Func
-	texture        canvasmesh.Texture
-	readTexture    bool
+	// err is why the image did not load: what came before the host's image failing, such as the subpackage holding it, or the host's error.
+	err     error
+	onload  js.Func
+	onerror js.Func
+	texture canvasmesh.Texture
+	// readTexture is set once texture is read.
+	readTexture bool
+	// asset is the asset: path the image is of, "" for another source, and subpackage set when the subpackage holding it did not load.
+	asset      string
+	subpackage bool
+	// failures counts the loads of its source that failed in a row, this one's once it fails, and retryAt is when a draw loads it again; retry paints the canvases in drawn and the screen again then.
+	failures int
+	retryAt  time.Time
+	retry    *time.Timer
+	drawn    map[driver.NodeID]bool
+	// waiters are told once the load ends (ItemImageInfo).
+	waiters []func(*canvasImage)
 }
 
 func (im *canvasImage) release() {
 	if im == nil {
 		return
+	}
+	if im.retry != nil {
+		im.retry.Stop()
+		im.retry = nil
 	}
 	if !im.onload.Value.IsUndefined() {
 		im.onload.Release()
@@ -506,6 +538,28 @@ func (im *canvasImage) release() {
 	im.texture = canvasmesh.Texture{}
 }
 
+// imageRetryBase is how long after a first failed load an image is loaded again; each failure in a row doubles it, up to imageRetryMax.
+var imageRetryBase = 2 * time.Second
+
+const imageRetryMax = 2 * time.Minute
+
+// imageRetryDelay is how long after its failures-th failed load in a row an image is loaded again.
+func imageRetryDelay(failures int) time.Duration {
+	d := imageRetryBase
+	for i := 1; i < failures && d < imageRetryMax; i++ {
+		d *= 2
+	}
+	return min(d, imageRetryMax)
+}
+
+// retryDue reports whether a draw loads failed image im again: its backoff has passed, or the subpackage that kept it from loading has loaded since.
+func (s *surface) retryDue(im *canvasImage) bool {
+	if !time.Now().Before(im.retryAt) {
+		return true
+	}
+	return im.subpackage && s.assetReady != nil && s.assetReady(im.asset)
+}
+
 // scratchMeshCanvas returns the offscreen canvas meshes use, creating it the first time.
 func (s *surface) scratchMeshCanvas() js.Value {
 	if !s.meshCanvas.Truthy() {
@@ -514,23 +568,34 @@ func (s *surface) scratchMeshCanvas() js.Value {
 	return s.meshCanvas
 }
 
-// canvasImage returns src's image, loading it the first time; the
-// canvases waiting for it paint again once it loads.
+// canvasImage returns src's image, loading it the first time, and again once a failed load's backoff has passed; the canvases waiting for it, and those that drew it failed, paint again once it loads or may load again. View id draws it; 0 is none.
 func (s *surface) canvasImage(src driver.ImageSource, id driver.NodeID) *canvasImage {
 	if s.images.onEvict == nil {
 		s.images.onEvict = func(im *canvasImage) { im.release() }
 	}
 	key := src.Key()
+	failures := 0
 	if im, ok := s.images.get(key); ok {
-		return im
+		if !im.failed || !s.retryDue(im) {
+			if im.failed && id != 0 {
+				if im.drawn == nil {
+					im.drawn = map[driver.NodeID]bool{}
+				}
+				im.drawn[id] = true
+			}
+			return im
+		}
+		failures = im.failures
 	}
 	if !s.canvas.Truthy() {
 		s.canvas = s.api.Call("createOffscreenCanvas", map[string]any{"type": "2d", "width": 1, "height": 1})
 	}
-	im := &canvasImage{img: s.canvas.Call("createImage")}
+	im := &canvasImage{img: s.canvas.Call("createImage"), failures: failures}
 	encodedBytes := int64(len(src.Data))
+	// The image replaces a failed one, which addPending releases.
 	s.images.addPending(key, im, encodedBytes)
-	done := func(ok bool) {
+	// done ends the load, with the host's error for a failed one; it takes mu, so it runs on a goroutine of its own, as a host may answer within a call made with mu held.
+	done := func(ok bool, failure error) {
 		if !im.onload.Value.IsUndefined() {
 			im.onload.Release()
 			im.onload = js.Func{}
@@ -541,12 +606,28 @@ func (s *surface) canvasImage(src driver.ImageSource, id driver.NodeID) *canvasI
 		}
 		// The automation's goroutine reads the mounter under mu too (testsurface.go).
 		s.mu.Lock()
-		defer s.mu.Unlock()
+		defer s.unlock()
 		cur, exists := s.images.peek(key)
 		if !exists || cur != im {
 			return
 		}
 		im.loaded, im.failed = ok, !ok
+		if ok {
+			im.failures = 0
+		} else {
+			if im.err == nil {
+				im.err = failure
+			}
+			im.failures++
+			delay := imageRetryDelay(im.failures)
+			im.retryAt = time.Now().Add(delay)
+			im.retry = time.AfterFunc(delay, func() { s.retryImage(key, im) })
+		}
+		waiters := im.waiters
+		im.waiters = nil
+		for _, w := range waiters {
+			w(im)
+		}
 		s.m.repaintWaiting()
 		if s.onImageLoad != nil {
 			s.onImageLoad()
@@ -561,12 +642,18 @@ func (s *surface) canvasImage(src driver.ImageSource, id driver.NodeID) *canvasI
 		}
 		s.images.complete(key, bytes)
 	}
-	im.onload = js.FuncOf(func(js.Value, []js.Value) any { done(true); return nil })
-	im.onerror = js.FuncOf(func(js.Value, []js.Value) any { done(false); return nil })
+	im.onload = js.FuncOf(func(js.Value, []js.Value) any { go done(true, nil); return nil })
+	im.onerror = js.FuncOf(func(_ js.Value, args []js.Value) any {
+		go done(false, hostError(first(args), "the image did not load"))
+		return nil
+	})
 	im.img.Set("onload", im.onload)
 	im.img.Set("onerror", im.onerror)
-	if path, ok := strings.CutPrefix(src.URI, "asset:"); ok && len(src.Data) == 0 && s.assetNeed != nil {
-		ready := s.assetNeed(strings.TrimPrefix(path, "/"), func(err error) {
+	if path, ok := strings.CutPrefix(src.URI, "asset:"); ok && len(src.Data) == 0 {
+		im.asset = strings.TrimPrefix(path, "/")
+	}
+	if im.asset != "" && s.assetNeed != nil {
+		ready := s.assetNeed(im.asset, func(err error) {
 			s.mu.Lock()
 			cur, exists := s.images.peek(key)
 			current := exists && cur == im
@@ -574,11 +661,11 @@ func (s *surface) canvasImage(src driver.ImageSource, id driver.NodeID) *canvasI
 				im.img.Set("src", s.imageURL(src))
 			}
 			if current && err != nil {
-				im.err = err
+				im.err, im.subpackage = err, true
 			}
-			s.mu.Unlock()
+			s.unlock()
 			if current && err != nil {
-				done(false)
+				done(false, err)
 			}
 		})
 		if !ready {
@@ -587,6 +674,20 @@ func (s *surface) canvasImage(src driver.ImageSource, id driver.NodeID) *canvasI
 	}
 	im.img.Set("src", s.imageURL(src))
 	return im
+}
+
+// retryImage paints again, once failed image im of key may load again, the canvases that drew it and a mini game's screen, whose next draw of it loads it again.
+func (s *surface) retryImage(key string, im *canvasImage) {
+	s.mu.Lock()
+	defer s.unlock()
+	if cur, ok := s.images.peek(key); !ok || cur != im || !im.failed {
+		return
+	}
+	im.retry = nil
+	s.m.repaintCanvases(im.drawn)
+	if s.onImageLoad != nil {
+		s.onImageLoad()
+	}
 }
 
 // imageURL is where an <image> loads src: the package's resources for

@@ -51,7 +51,18 @@ check(calls.join() === 'show:ab:8,update:abc,font:wxfile://usr/nsgo-font-1.ttf,f
 handlers.onKeyboardInput({ value: 'abcd' })
 handlers.onKeyboardConfirm({ value: 'abcd' })
 handlers.onKeyboardComplete({})
-check(events.join('|') === '["kbinput",0,"abcd"]|["kbconfirm",0,"abcd"]|["kbcomplete",0,""]', 'events ' + events.join('|'))`)
+check(events.length === 0, 'keyboard events reached Go within the host call: ' + events.join('|'))`)
+	runJS(t, vm, `check(events.join('|') === '["kbinput",0,"abcd"]|["kbconfirm",0,"abcd"]|["kbcomplete",0,""]', 'events ' + events.join('|'))`)
+}
+
+// A host that answers hideKeyboard by calling its onKeyboardComplete handler at once reaches Go only after hideKeyboard has returned to Go, which calls it with its lock held.
+func TestMiniGameRuntimeForwardsKeyboardEventsAfterTheHostCall(t *testing.T) {
+	vm := startMiniGameWith(t, `{
+  hideKeyboard(o) { calls.push('hide'); handlers.onKeyboardComplete({ value: 'x' }); calls.push('hidden:' + events.length) },
+}`)
+	runJS(t, vm, `bridge.hideKeyboard()
+check(calls.join() === 'hide,hidden:0', 'calls ' + calls.join())`)
+	runJS(t, vm, `check(events.join('|') === '["kbcomplete",0,"x"]', 'events ' + events.join('|'))`)
 }
 
 func TestMiniGameRuntimeWithoutFontsOrKeyboard(t *testing.T) {

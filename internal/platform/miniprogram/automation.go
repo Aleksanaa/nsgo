@@ -43,7 +43,7 @@ func liveSurfaceFor(graph int, id uint32) testhost.Surface {
 		m: s.m,
 		run: func(fn func()) {
 			s.mu.Lock()
-			defer s.mu.Unlock()
+			defer s.unlock()
 			fn()
 		},
 		syncFn:     func() { s.engine.Sync() },
