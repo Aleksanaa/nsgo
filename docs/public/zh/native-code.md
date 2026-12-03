@@ -45,7 +45,7 @@ core.Native{
 
 ### 窗口句柄
 
-`desktop.NativeWindow(cx)` 返回系统 API 用来指代 `cx` 的视图所在窗口或面板的值，`Window.NativeHandle` 对应用持有的窗口或面板返回同样的值，在平台创建该窗口之后可用：macOS 上 `Handle` 是 `NSWindow` 的 `windowNumber`，即 ScreenCaptureKit 和 `CGWindowListCopyWindowInfo` 匹配的 `CGWindowID`，`Object` 是 `NSWindow` 本身，供原生组件在主线程上调用 AppKit；Windows 上 `Handle` 是顶层 `HWND`；X11 上是窗口的 XID，GTK 在窗口第一次显示时才创建它，所以隐藏打开的窗口在显示之前没有句柄。`desktop.NativeWindow` 也能取到 Windows 和 Linux 为 `nsgo.Run(Root)` 打开的主窗口，这时 `desktop.MainWindow` 返回 nil。两者都会被追踪，所以 effect 能在句柄到达时重新运行。窗口关闭后、应用自身的作用域不在窗口里时、Wayland 上（窗口没有全局 ID）、手机和 Web 上，以及 `nsgotest` 的无头模型中，它们返回 false；无头模型里用 `App.SetWindowEnvironment` 给某个窗口设置句柄。
+`desktop.NativeWindow(cx)` 返回系统 API 用来指代 `cx` 的视图所在窗口或面板的值，`Window.NativeHandle` 对应用持有的窗口或面板返回同样的值，在平台创建该窗口之后可用：macOS 上 `Handle` 是 `NSWindow` 的 `windowNumber`，即 ScreenCaptureKit 和 `CGWindowListCopyWindowInfo` 匹配的 `CGWindowID`，`Object` 是 `NSWindow` 本身，供原生组件在主线程上调用 AppKit；Windows 上 `Handle` 是顶层 `HWND`；X11 上是窗口的 XID，GTK 在窗口第一次显示时才创建它，所以隐藏打开的窗口在显示之前没有句柄。两者都会被追踪，所以 effect 能在句柄到达时重新运行。窗口关闭后、应用自身的作用域不在窗口里时、Wayland 上（窗口没有全局 ID）、手机和 Web 上，以及 `nsgotest` 的无头模型中，它们返回 false；无头模型里用 `App.SetWindowEnvironment` 给某个窗口设置句柄。
 
 ```go
 cx.Effect(func() {
