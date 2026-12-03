@@ -7,15 +7,17 @@ import (
 	"errors"
 	"io/fs"
 	"slices"
+	"strings"
 	"syscall/js"
 	"testing"
 	"time"
 )
 
-// standInFiles is a FileSystemManager over files, answering readFile asynchronously as hosts do; fail answers every read with that errMsg instead.
+// standInFiles is a FileSystemManager over files, answering readFile asynchronously as hosts do; fail answers every read with that result instead, and failOn answers reads of its paths with theirs.
 type standInFiles struct {
-	files map[string][]byte
-	fail  map[string]any
+	files  map[string][]byte
+	fail   map[string]any
+	failOn map[string]map[string]any
 	// asked are the paths read, in order, and opts their options.
 	asked []string
 	opts  []js.Value
@@ -30,7 +32,9 @@ func (f *standInFiles) api(t *testing.T) js.Value {
 		f.asked = append(f.asked, name)
 		f.opts = append(f.opts, o)
 		var answer func()
-		if data, ok := f.files[name]; ok && f.fail == nil {
+		if res, ok := f.failOn[name]; ok {
+			answer = func() { o.Call("fail", res) }
+		} else if data, ok := f.files[name]; ok && f.fail == nil {
 			buf := js.Global().Get("Uint8Array").New(len(data))
 			js.CopyBytesToJS(buf, data)
 			answer = func() { o.Call("success", map[string]any{"data": buf.Get("buffer")}) }
@@ -62,7 +66,7 @@ func (f *standInFiles) api(t *testing.T) js.Value {
 
 func TestAssetReaderReadsPackageResources(t *testing.T) {
 	files := &standInFiles{files: map[string][]byte{
-		"/resources/data/x.yaml": []byte("hp: 3\n"),
+		"/resources/data/x.yaml":      []byte("hp: 3\n"),
 		"resources/only-relative.bin": {0, 1, 2, 255},
 	}}
 	r := newAssetReader(files.api(t), packageResourceRoots...)
@@ -120,20 +124,83 @@ func TestAssetReaderMissingIsNotExist(t *testing.T) {
 	}
 }
 
-func TestAssetReaderOtherFailureStops(t *testing.T) {
-	files := &standInFiles{fail: map[string]any{"errMsg": "readFile:fail permission denied"}}
+func TestAssetReaderOtherFailureTriesNextRoot(t *testing.T) {
+	files := &standInFiles{
+		files:  map[string][]byte{"resources/a.bin": []byte("a")},
+		failOn: map[string]map[string]any{"/resources/a.bin": {"errMsg": "readFile:fail invalid path"}},
+	}
 	r := newAssetReader(files.api(t), packageResourceRoots...)
-	_, err := r.read(context.Background(), "secret.bin")
-	if err == nil || errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("err = %v, want a failure other than not-exist", err)
+	data, err := r.read(context.Background(), "a.bin")
+	if err != nil || string(data) != "a" {
+		t.Fatalf("read = %q, %v, want the second root's file", data, err)
 	}
-	var pe *fs.PathError
-	if !errors.As(err, &pe) || pe.Path != "/resources/secret.bin" || pe.Err.Error() != "readFile:fail permission denied" {
-		t.Errorf("err = %#v", err)
+	if !slices.Equal(files.asked, []string{"/resources/a.bin", "resources/a.bin"}) {
+		t.Errorf("asked %q", files.asked)
 	}
-	if len(files.asked) != 1 {
-		t.Errorf("asked %q, want the first root alone", files.asked)
+}
+
+func TestAssetReaderOtherFailureWinsOverNotFound(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		failOn map[string]map[string]any
+		fail   map[string]any
+		path   string
+	}{
+		{"first root", map[string]map[string]any{"/resources/secret.bin": {"errMsg": "readFile:fail permission denied"}}, nil, "/resources/secret.bin"},
+		{"second root", map[string]map[string]any{"resources/secret.bin": {"errMsg": "readFile:fail permission denied"}}, nil, "resources/secret.bin"},
+		{"every root", nil, map[string]any{"errMsg": "readFile:fail permission denied"}, "/resources/secret.bin"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := &standInFiles{fail: tc.fail, failOn: tc.failOn}
+			r := newAssetReader(files.api(t), packageResourceRoots...)
+			_, err := r.read(context.Background(), "secret.bin")
+			if err == nil || errors.Is(err, fs.ErrNotExist) {
+				t.Fatalf("err = %v, want a failure other than not-exist", err)
+			}
+			var pe *fs.PathError
+			if !errors.As(err, &pe) || pe.Path != tc.path || pe.Err.Error() != "readFile:fail permission denied" {
+				t.Errorf("err = %#v", err)
+			}
+			if len(files.asked) != len(packageResourceRoots) {
+				t.Errorf("asked %q, want every root", files.asked)
+			}
+		})
 	}
+}
+
+// throwing is a JS function that throws msg, as a host API rejecting its arguments does.
+func throwing(msg string) js.Value {
+	return js.Global().Get("Function").New("throw new Error(" + js.Global().Get("JSON").Call("stringify", msg).String() + ")")
+}
+
+func TestAssetReaderHostThrows(t *testing.T) {
+	t.Run("getFileSystemManager", func(t *testing.T) {
+		api := js.Global().Get("Object").New()
+		api.Set("getFileSystemManager", throwing("no file system"))
+		_, err := newAssetReader(api, packageResourceRoots...).read(context.Background(), "a")
+		var pe *fs.PathError
+		if !errors.As(err, &pe) || pe.Path != "/resources/a" || !strings.Contains(err.Error(), "no file system") {
+			t.Fatalf("err = %v, want a PathError carrying the thrown message", err)
+		}
+	})
+	t.Run("readFile", func(t *testing.T) {
+		fsm := js.Global().Get("Object").New()
+		fsm.Set("readFile", throwing("bad filePath"))
+		getFSM := js.FuncOf(func(js.Value, []js.Value) any { return fsm })
+		defer getFSM.Release()
+		api := js.Global().Get("Object").New()
+		api.Set("getFileSystemManager", getFSM)
+		_, err := newAssetReader(api, packageResourceRoots...).read(context.Background(), "a")
+		if err == nil || errors.Is(err, fs.ErrNotExist) || !strings.Contains(err.Error(), "bad filePath") {
+			t.Fatalf("err = %v, want the thrown message", err)
+		}
+	})
+	t.Run("missing getFileSystemManager", func(t *testing.T) {
+		_, err := newAssetReader(js.Global().Get("Object").New(), packageResourceRoots...).read(context.Background(), "a")
+		if !errors.Is(err, errors.ErrUnsupported) {
+			t.Fatalf("err = %v, want errors.ErrUnsupported", err)
+		}
+	})
 }
 
 func TestAssetReaderCancelled(t *testing.T) {

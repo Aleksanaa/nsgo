@@ -5,8 +5,10 @@ package miniprogram
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"strings"
+	"sync"
 	"syscall/js"
 )
 
@@ -25,20 +27,31 @@ func newAssetReader(api js.Value, roots ...string) *assetReader {
 	return &assetReader{api: api, roots: roots}
 }
 
-// read answers engine.Options.ReadAsset: the bytes of p, a slash-separated path core has already validated, or an error that is fs.ErrNotExist when no root has the file.
+// read answers engine.Options.ReadAsset: the bytes of p, a slash-separated path core has already validated, or an error. It asks every root whatever the earlier ones answered, as fonts' readResource does, because a host that refuses one spelling of a package path may report it as some other failure; the error is fs.ErrNotExist only when every root reported a missing file, and otherwise the first other failure. Cancelling ctx stops at once.
 func (r *assetReader) read(ctx context.Context, p string) ([]byte, error) {
-	var last error = fs.ErrNotExist
+	var notFound, failed error
 	for _, root := range r.roots {
 		data, err := r.readFile(ctx, root+p)
-		if err == nil {
+		switch {
+		case err == nil:
 			return data, nil
+		case ctx.Err() != nil:
+			return nil, ctx.Err()
+		case errors.Is(err, fs.ErrNotExist):
+			if notFound == nil {
+				notFound = err
+			}
+		case failed == nil:
+			failed = err
 		}
-		if !errors.Is(err, fs.ErrNotExist) {
-			return nil, err
-		}
-		last = err
 	}
-	return nil, last
+	if failed != nil {
+		return nil, failed
+	}
+	if notFound != nil {
+		return nil, notFound
+	}
+	return nil, fs.ErrNotExist
 }
 
 type readResult struct {
@@ -46,17 +59,34 @@ type readResult struct {
 	err  error
 }
 
-// readFile reads one package file, waiting for the host's answer or ctx.
-func (r *assetReader) readFile(ctx context.Context, name string) ([]byte, error) {
+// readFile reads one package file, waiting for the host's answer or ctx. A host that throws instead of answering, from getFileSystemManager or readFile itself, gives an error rather than a panic on core's reading goroutine, which would end the app.
+func (r *assetReader) readFile(ctx context.Context, name string) (data []byte, err error) {
+	var success, fail js.Func
+	// release frees both callbacks once, whether an answer or a throw comes first.
+	release := sync.OnceFunc(func() {
+		success.Release()
+		fail.Release()
+	})
+	pending := false
+	defer func() {
+		if v := recover(); v != nil {
+			// readFile threw, so the host may never call either callback.
+			if pending {
+				release()
+			}
+			data, err = nil, &fs.PathError{Op: "read", Path: name, Err: thrownError(v)}
+		}
+	}()
+	if t := r.api.Get("getFileSystemManager").Type(); t != js.TypeFunction {
+		return nil, &fs.PathError{Op: "read", Path: name, Err: errors.ErrUnsupported}
+	}
 	fsm := r.api.Call("getFileSystemManager")
 	if fsm.Type() != js.TypeObject || fsm.Get("readFile").Type() != js.TypeFunction {
 		return nil, &fs.PathError{Op: "read", Path: name, Err: errors.ErrUnsupported}
 	}
 	answer := make(chan readResult, 1)
-	var success, fail js.Func
 	finish := func(res readResult) {
-		success.Release()
-		fail.Release()
+		release()
 		answer <- res
 	}
 	success = js.FuncOf(func(_ js.Value, args []js.Value) any {
@@ -71,7 +101,9 @@ func (r *assetReader) readFile(ctx context.Context, name string) ([]byte, error)
 		finish(readResult{nil, readFileError(name, first(args))})
 		return nil
 	})
+	pending = true
 	fsm.Call("readFile", map[string]any{"filePath": name, "success": success, "fail": fail})
+	pending = false
 	select {
 	case res := <-answer:
 		return res.data, res.err
@@ -79,6 +111,14 @@ func (r *assetReader) readFile(ctx context.Context, name string) ([]byte, error)
 		// The host still answers later; finish releases the callbacks then, into the buffered channel no one reads.
 		return nil, ctx.Err()
 	}
+}
+
+// thrownError is the error a recovered syscall/js panic carries: the js.Error of a thrown exception, or the panic value as text.
+func thrownError(v any) error {
+	if err, ok := v.(error); ok {
+		return err
+	}
+	return fmt.Errorf("%v", v)
 }
 
 // bytesOf copies an ArrayBuffer, or a typed array over one, into Go.
