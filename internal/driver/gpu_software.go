@@ -6,6 +6,7 @@ import (
 	"go/constant"
 	"image"
 	"math"
+	"runtime"
 	"slices"
 	"sort"
 	"sync"
@@ -115,7 +116,72 @@ type softAttrBinding struct {
 type softPipeline struct {
 	desc     GPUPipelineDesc
 	combined *shaderir.Program
+	prog     *softProgram
 	attrs    []softAttrBinding
+}
+
+// softProgram holds what the interpreter would otherwise work out on every evaluation, built once per pipeline: float constants already converted from go/constant, a big.Rat conversion with allocations that otherwise ran for every literal of every fragment, and functions by index.
+type softProgram struct {
+	floats map[constant.Value]float32
+	funcs  []*shaderir.Func
+	// writes reports whether the program may write storage buffers or storage textures, whose order across invocations is observable, so its fragments run one at a time.
+	writes bool
+}
+
+func newSoftProgram(p *shaderir.Program) *softProgram {
+	sp := &softProgram{floats: map[constant.Value]float32{}}
+	if p == nil {
+		return sp
+	}
+	maxIdx := -1
+	for i := range p.Funcs {
+		maxIdx = max(maxIdx, p.Funcs[i].Index)
+	}
+	sp.funcs = make([]*shaderir.Func, maxIdx+1)
+	for i := range p.Funcs {
+		// The first function with an index wins, as the linear search this replaces did.
+		if idx := p.Funcs[i].Index; idx >= 0 && sp.funcs[idx] == nil {
+			sp.funcs[idx] = &p.Funcs[i]
+		}
+	}
+	for _, b := range p.Bindings {
+		if b.Kind == shaderir.BindingStorageBufferReadWrite || (b.Kind == shaderir.BindingStorageTexture && b.StorageAccess != shaderir.StorageAccessRead) {
+			sp.writes = true
+		}
+	}
+	var visit func(e shaderir.Expr)
+	visit = func(e shaderir.Expr) {
+		if e.Type == shaderir.NumberExpr && e.Const != nil && e.Const.Kind() == constant.Float {
+			if _, ok := sp.floats[e.Const]; !ok {
+				f, _ := constant.Float64Val(e.Const)
+				sp.floats[e.Const] = float32(f)
+			}
+		}
+		for _, sub := range e.Exprs {
+			visit(sub)
+		}
+	}
+	var visitBlock func(b *shaderir.Block)
+	visitBlock = func(b *shaderir.Block) {
+		if b == nil {
+			return
+		}
+		for _, s := range b.Stmts {
+			for _, e := range s.Exprs {
+				visit(e)
+			}
+			for _, sub := range s.Blocks {
+				visitBlock(sub)
+			}
+		}
+	}
+	visitBlock(p.VertexFunc.Block)
+	visitBlock(p.FragmentFunc.Block)
+	visitBlock(p.ComputeFunc.Block)
+	for i := range p.Funcs {
+		visitBlock(p.Funcs[i].Block)
+	}
+	return sp
 }
 
 type softWorkItem struct {
@@ -125,6 +191,7 @@ type softWorkItem struct {
 
 type softComputePipeline struct {
 	desc GPUComputePipelineDesc
+	prog *softProgram
 }
 
 // GPUSoftwareDevice is a deterministic pure-Go software 3D GPU rasterizer
@@ -162,6 +229,9 @@ type GPUSoftwareDevice struct {
 	beforePass  func(GPUFrame)
 	afterFrame  func(GPUFrame)
 	onReadbacks func([]GPUSoftReadback, error)
+
+	// rasterWorkers is how many goroutines shade a draw's fragments, each owning interleaved bands of rows; zero means GOMAXPROCS. Tests set it to compare a parallel render with a serial one.
+	rasterWorkers int
 }
 
 // NewGPUSoftwareDevice creates a software GPU device for a surface of width x height pixels.
@@ -762,7 +832,7 @@ func (d *GPUSoftwareDevice) execOp(op GPUResourceOp) (*GPUSoftReadback, error) {
 				}
 			}
 		}
-		d.pipelines[op.ID] = &softPipeline{desc: *op.Pipeline, combined: comb, attrs: attrMaps}
+		d.pipelines[op.ID] = &softPipeline{desc: *op.Pipeline, combined: comb, prog: newSoftProgram(comb), attrs: attrMaps}
 		d.recordResourceLabel("pipeline", op.ID, op.Pipeline.Label)
 		if op.Pipeline.Vertex.Label != "" {
 			d.debugEvents = append(d.debugEvents, GPUDebugEvent{Kind: "shader", Label: op.Pipeline.Vertex.Label, Depth: d.debugDepth})
@@ -779,7 +849,7 @@ func (d *GPUSoftwareDevice) execOp(op GPUResourceOp) (*GPUSoftReadback, error) {
 		if b := unsupportedSoftBuiltin(op.ComputePipeline.Compute.IR); b != "" {
 			return nil, fmt.Errorf("gpu: the software device does not implement the %q builtin", b)
 		}
-		d.computePipelines[op.ID] = &softComputePipeline{desc: *op.ComputePipeline}
+		d.computePipelines[op.ID] = &softComputePipeline{desc: *op.ComputePipeline, prog: newSoftProgram(op.ComputePipeline.Compute.IR)}
 	case GPUOpDestroyComputePipeline:
 		delete(d.computePipelines, op.ID)
 	case GPUOpReadBuffer:
@@ -1411,6 +1481,18 @@ func (d *GPUSoftwareDevice) execPass(pass GPUPass) error {
 			scX: int(scX), scY: int(scY), scW: int(scW), scH: int(scH),
 			blendConst: blendConst,
 			stencilRef: stencilRef,
+			sp:         pipe.prog,
+		}
+		flush := d.startRasterWorkers(ctx, nb, nv, fLocalN)
+		if flush != nil {
+			// Also on an error return, so the triangles before it are drawn as a serial raster would have drawn them.
+			defer flush()
+		}
+		raster := func(v0, v1, v2 shadedVertex) {
+			ctx.rasterTriangle(v0, v1, v2)
+			if ctx.batch != nil && len(ctx.batch.tris) >= rasterBatchTris {
+				flush()
+			}
 		}
 		fetchIndex := func(i uint32) (uint32, error) {
 			if !indexed {
@@ -1485,7 +1567,7 @@ func (d *GPUSoftwareDevice) execPass(pass GPUPass) error {
 					ctx.runVertexInto(&v0Out, fetchAttrs(i0, inst), i0, instID)
 					ctx.runVertexInto(&v1Out, fetchAttrs(i1, inst), i1, instID)
 					ctx.runVertexInto(&v2Out, fetchAttrs(i2, inst), i2, instID)
-					ctx.rasterTriangle(v0Out, v1Out, v2Out)
+					raster(v0Out, v1Out, v2Out)
 				}
 			default: // TriangleList
 				for t := uint32(0); t+2 < count; t += 3 {
@@ -1504,7 +1586,7 @@ func (d *GPUSoftwareDevice) execPass(pass GPUPass) error {
 					ctx.runVertexInto(&v0Out, fetchAttrs(i0, inst), i0, instID)
 					ctx.runVertexInto(&v1Out, fetchAttrs(i1, inst), i1, instID)
 					ctx.runVertexInto(&v2Out, fetchAttrs(i2, inst), i2, instID)
-					ctx.rasterTriangle(v0Out, v1Out, v2Out)
+					raster(v0Out, v1Out, v2Out)
 				}
 			}
 		}
@@ -1583,6 +1665,56 @@ func (d *GPUSoftwareDevice) execPass(pass GPUPass) error {
 		}
 	}
 	return nil
+}
+
+// startRasterWorkers sets ctx up to batch its triangles for parallel rasterization and returns the function that rasterizes the batch, or nil when the draw rasterizes serially: on a small target, with one worker, or when its shaders write storage, whose order across fragments is observable.
+func (d *GPUSoftwareDevice) startRasterWorkers(ctx *softDrawCtx, nb, nv, fLocalN int) func() {
+	workers := d.rasterWorkers
+	if workers <= 0 {
+		workers = 1
+		if ctx.targetW*ctx.targetH >= rasterParallelMinPixels {
+			workers = runtime.GOMAXPROCS(0)
+		}
+	}
+	if ctx.sp.writes {
+		workers = 1
+	}
+	workers = min(workers, (ctx.targetH+rasterBandRows-1)/rasterBandRows)
+	if workers <= 1 {
+		return nil
+	}
+	batch := &rasterBatch{nv: nv}
+	ctx.batch = batch
+	workerCtxs := make([]*softDrawCtx, workers)
+	for k := range workerCtxs {
+		w := *ctx
+		w.batch = nil
+		w.bands, w.band = workers, k
+		w.bindingCache = make([]irVal, nb)
+		w.bindingCached = make([]bool, nb)
+		w.fragLocals = make([]irVal, fLocalN)
+		w.interpVaryings = make([]irVal, nv)
+		w.callStack = nil
+		// Vertex shading and clipping stay on the draw's goroutine.
+		w.vertLocals, w.clipBufA, w.clipBufB = nil, nil, nil
+		workerCtxs[k] = &w
+	}
+	return func() {
+		if len(batch.tris) == 0 {
+			return
+		}
+		var wg sync.WaitGroup
+		for _, w := range workerCtxs {
+			wg.Go(func() {
+				for i := range batch.tris {
+					v0, v1, v2 := batch.triangle(i)
+					w.rasterClippedTriangle(v0, v1, v2)
+				}
+			})
+		}
+		wg.Wait()
+		batch.reset()
+	}
 }
 
 func (d *GPUSoftwareDevice) flushSwapchain() {
@@ -1716,6 +1848,7 @@ func (d *GPUSoftwareDevice) execComputePass(pass GPUPass) error {
 			dev:        d,
 			prog:       prog,
 			bindGroups: bindGroups,
+			sp:         pipe.prog,
 		}
 		block := prog.ComputeFunc.Block
 		for wgZ := range numZ {
@@ -1819,6 +1952,53 @@ type softDrawCtx struct {
 	scW, scH       int
 	blendConst     [4]float32
 	stencilRef     uint8
+
+	sp *softProgram
+	// callStack holds the locals of the shader functions being called, a frame per call, so a call allocates none.
+	callStack []irVal
+	// bands and band restrict rasterization to the rows this worker owns: those whose rasterBandRows-row band index is band modulo bands. Zero bands means every row.
+	bands, band int
+	// batch, when set, collects the draw's clipped triangles for the workers to rasterize instead of rasterizing them as they come.
+	batch *rasterBatch
+}
+
+// rasterBandRows is the height of the row bands the raster workers own in turn; the bands interleave so that a triangle covering a part of the target spreads across all workers.
+const rasterBandRows = 4
+
+// rasterBatchTris is how many triangles a draw collects before its workers rasterize them, bounding the memory of a large draw's copied vertices.
+const rasterBatchTris = 512
+
+// rasterParallelMinPixels is the smallest target the raster workers split: below it, starting them costs more than they save.
+const rasterParallelMinPixels = 128 * 128
+
+// rasterBatch is a draw's clipped triangles waiting for the raster workers, which run each over all of them in order, each on its own rows, so that every pixel sees the triangles in submission order and the result matches a serial raster.
+type rasterBatch struct {
+	tris     [][3]shadedVertex
+	varyings []irVal
+	nv       int
+}
+
+// add copies a triangle into the batch. Its varyings slices are set only when the batch is drained, in triangle, as appending may move their backing array.
+func (b *rasterBatch) add(v0, v1, v2 shadedVertex) {
+	b.varyings = append(b.varyings, v0.varyings[:b.nv]...)
+	b.varyings = append(b.varyings, v1.varyings[:b.nv]...)
+	b.varyings = append(b.varyings, v2.varyings[:b.nv]...)
+	b.tris = append(b.tris, [3]shadedVertex{{pos: v0.pos}, {pos: v1.pos}, {pos: v2.pos}})
+}
+
+func (b *rasterBatch) reset() {
+	b.tris = b.tris[:0]
+	b.varyings = b.varyings[:0]
+}
+
+// triangle returns batched triangle i with its varyings.
+func (b *rasterBatch) triangle(i int) (v0, v1, v2 shadedVertex) {
+	t := b.tris[i]
+	base := i * 3 * b.nv
+	t[0].varyings = b.varyings[base : base+b.nv : base+b.nv]
+	t[1].varyings = b.varyings[base+b.nv : base+2*b.nv : base+2*b.nv]
+	t[2].varyings = b.varyings[base+2*b.nv : base+3*b.nv : base+3*b.nv]
+	return t[0], t[1], t[2]
 }
 
 type shadedVertex struct {
@@ -2103,7 +2283,7 @@ func (c *softDrawCtx) rasterTriangle(v0, v1, v2 shadedVertex) {
 		return
 	}
 	if inClipFastPath(v0.pos) && inClipFastPath(v1.pos) && inClipFastPath(v2.pos) {
-		c.rasterClippedTriangle(v0, v1, v2)
+		c.emitTriangle(v0, v1, v2)
 		return
 	}
 
@@ -2146,8 +2326,17 @@ func (c *softDrawCtx) rasterTriangle(v0, v1, v2 shadedVertex) {
 		}
 	}
 	for k := 1; k+1 < n; k++ {
-		c.rasterClippedTriangle(curBuf[0], curBuf[k], curBuf[k+1])
+		c.emitTriangle(curBuf[0], curBuf[k], curBuf[k+1])
 	}
+}
+
+// emitTriangle rasterizes a clipped triangle now, or batches it for the raster workers when the draw has them.
+func (c *softDrawCtx) emitTriangle(v0, v1, v2 shadedVertex) {
+	if c.batch != nil {
+		c.batch.add(v0, v1, v2)
+		return
+	}
+	c.rasterClippedTriangle(v0, v1, v2)
 }
 
 func (c *softDrawCtx) rasterClippedTriangle(v0, v1, v2 shadedVertex) {
@@ -2300,6 +2489,9 @@ func (c *softDrawCtx) rasterClippedTriangle(v0, v1, v2 shadedVertex) {
 	skipFragment := len(c.colorTargets) == 0 && c.prog.FragmentFunc.Block == nil
 
 	for py := minY; py <= maxY; py++ {
+		if c.bands > 1 && (py/rasterBandRows)%c.bands != c.band {
+			continue
+		}
 		for px := minX; px <= maxX; px++ {
 			coveredCount := 0
 			var centX, centY float32
@@ -3525,6 +3717,11 @@ func (vm *irVM) evalExpr(e shaderir.Expr) irVal {
 			v, _ := constant.Int64Val(e.Const)
 			return irVal{typ: shaderir.Type{Main: shaderir.Int}, i: [4]int32{int32(v)}, f: [16]float32{float32(v)}}
 		case constant.Float:
+			if vm.ctx != nil && vm.ctx.sp != nil {
+				if f, ok := vm.ctx.sp.floats[e.Const]; ok {
+					return irVal{typ: shaderir.Type{Main: shaderir.Float}, f: [16]float32{f}}
+				}
+			}
 			f, _ := constant.Float64Val(e.Const)
 			return irVal{typ: shaderir.Type{Main: shaderir.Float}, f: [16]float32{float32(f)}}
 		}
@@ -4058,20 +4255,36 @@ func unsupportedSoftBuiltin(p *shaderir.Program) shaderir.BuiltinFunc {
 	return ""
 }
 
+// function returns the program's function with the index, or nil.
+func (c *softDrawCtx) function(index int) *shaderir.Func {
+	if c.sp != nil {
+		if index >= 0 && index < len(c.sp.funcs) {
+			return c.sp.funcs[index]
+		}
+		return nil
+	}
+	for i := range c.prog.Funcs {
+		if c.prog.Funcs[i].Index == index {
+			return &c.prog.Funcs[i]
+		}
+	}
+	return nil
+}
+
 func (vm *irVM) evalCall(e shaderir.Expr) irVal {
 	callee := e.Exprs[0]
 	if callee.Type == shaderir.FunctionExpr {
-		var fn *shaderir.Func
-		for i := range vm.ctx.prog.Funcs {
-			if vm.ctx.prog.Funcs[i].Index == callee.Index {
-				fn = &vm.ctx.prog.Funcs[i]
-				break
-			}
-		}
+		fn := vm.ctx.function(callee.Index)
 		if fn == nil {
 			return irVal{}
 		}
-		locals := make([]irVal, len(fn.InParams)+len(fn.Block.LocalVars))
+		// The frame goes on the call stack, above the caller's; calls made while evaluating the arguments push theirs above it. A call that grows the stack leaves earlier frames in the old array, where their callers still hold them.
+		n := len(fn.InParams) + len(fn.Block.LocalVars)
+		base := len(vm.ctx.callStack)
+		vm.ctx.callStack = slices.Grow(vm.ctx.callStack, n)[:base+n]
+		locals := vm.ctx.callStack[base : base+n : base+n]
+		defer func() { vm.ctx.callStack = vm.ctx.callStack[:base] }()
+		clear(locals)
 		for i, a := range e.Exprs[1:] {
 			if i < len(fn.InParams) {
 				locals[i] = vm.evalExpr(a)
@@ -4080,7 +4293,7 @@ func (vm *irVM) evalCall(e shaderir.Expr) irVal {
 		for i, lt := range fn.Block.LocalVars {
 			locals[len(fn.InParams)+i] = zeroIRVal(lt)
 		}
-		sub := &irVM{
+		sub := irVM{
 			ctx:           vm.ctx,
 			locals:        locals,
 			vertID:        vm.vertID,
