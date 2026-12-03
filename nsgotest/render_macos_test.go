@@ -431,3 +431,48 @@ func TestWindowlessGeometricTextMovesSmoothly(t *testing.T) {
 		lastX, lastY = x, y
 	}
 }
+
+// Translucent draws under shadows of different colors, and others beside them without one, rendered at once, match their renders one at a time (#3030).
+func TestWindowlessConcurrentShadowedRenders(t *testing.T) {
+	requireWindowlessHost(t)
+	const n = 32
+	drawings := make([]*core.Drawing, n)
+	for i := range drawings {
+		d := &core.Drawing{}
+		d.SetAlpha(0.5 + float32(i%4)*0.1)
+		if i%3 != 2 {
+			d.SetShadow(core.RGBA(uint32(i*0x0b3a71)&0xffffff, 0.6), 2, 3, 6)
+		}
+		d.SetFillColor(core.RGBA(0x3080e0, 1-float32(i%2)*0.3))
+		for k := range 4 {
+			d.BeginPath().RoundRect(4+float32(k*14), 6+float32(i%5), 10, 20, 4).Fill()
+		}
+		drawings[i] = d
+	}
+	size := core.Size{Width: 64, Height: 40}
+	want := make([][]byte, n)
+	for i, d := range drawings {
+		img, err := Render(d, size, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want[i] = img.Pix
+	}
+	for round := range 16 {
+		got := make([][]byte, n)
+		var jobs sync.WaitGroup
+		for i, d := range drawings {
+			jobs.Go(func() {
+				if img, err := Render(d, size, 2); err == nil {
+					got[i] = img.Pix
+				}
+			})
+		}
+		jobs.Wait()
+		for i := range got {
+			if !bytes.Equal(got[i], want[i]) {
+				t.Errorf("round %d: drawing %d differs from its serial render", round, i)
+			}
+		}
+	}
+}

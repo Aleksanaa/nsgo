@@ -9,6 +9,7 @@ import (
 	"math"
 	"slices"
 	"structs"
+	"sync"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -547,7 +548,7 @@ func (p *player) play(at int) {
 		cgContextSetShadowWithColor(ctx, shadowOffset(f(op.X), f(op.Y), p.host.BaseUp), f(op.R), p.cgColor(op.Color))
 		p.st().shadow = op.Color&0xff != 0
 	case driver.DrawClear:
-		cgContextClearRect(ctx, Rect(f(op.X), f(op.Y), f(op.W), f(op.H)))
+		p.draw(func() { cgContextClearRect(ctx, Rect(f(op.X), f(op.Y), f(op.W), f(op.H))) })
 	case driver.DrawFillText, driver.DrawStrokeText:
 		p.text(op)
 	case driver.DrawImage:
@@ -583,6 +584,26 @@ func (p *player) setDash(lengths []float64, phase float64) {
 	cgContextSetLineDash(p.ctx, st.phase, &st.dash[0], uintptr(len(st.dash)))
 }
 
+// shadowing lets a canvas cast a shadow only while no other thread's
+// canvas draws. Core Graphics shares something between contexts while it
+// draws a shadow, so draws in other contexts at the same time, shadowed
+// or not and in a transparency layer or not, take wrong shadow colors,
+// clips and stray marks (#3030).
+var shadowing sync.RWMutex
+
+// draw runs fn, which draws into the player's context, alone when it
+// casts a shadow and beside other plain draws otherwise. It never nests.
+func (p *player) draw(fn func()) {
+	if p.st().shadow {
+		shadowing.Lock()
+		defer shadowing.Unlock()
+	} else {
+		shadowing.RLock()
+		defer shadowing.RUnlock()
+	}
+	fn()
+}
+
 // layered runs draw in a transparency layer when what it draws must be
 // composited as a whole: under an operator that clears outside the
 // shape, or a gradient under a shadow. The layer takes the shadow, alpha
@@ -590,17 +611,19 @@ func (p *player) setDash(lengths []float64, phase float64) {
 func (p *player) layered(gradient bool, draw func()) {
 	st := p.st()
 	if !st.composite.Unbounded() && !(gradient && st.shadow) {
-		draw()
+		p.draw(draw)
 		return
 	}
-	cgContextBeginTransparency(p.ctx, 0)
-	cgContextSaveGState(p.ctx)
-	cgContextSetBlendMode(p.ctx, 0)
-	cgContextSetAlpha(p.ctx, 1)
-	cgContextSetShadowWithColor(p.ctx, CGSize{}, 0, 0)
-	draw()
-	cgContextRestoreGState(p.ctx)
-	cgContextEndTransparency(p.ctx)
+	p.draw(func() {
+		cgContextBeginTransparency(p.ctx, 0)
+		cgContextSaveGState(p.ctx)
+		cgContextSetBlendMode(p.ctx, 0)
+		cgContextSetAlpha(p.ctx, 1)
+		cgContextSetShadowWithColor(p.ctx, CGSize{}, 0, 0)
+		draw()
+		cgContextRestoreGState(p.ctx)
+		cgContextEndTransparency(p.ctx)
+	})
 }
 
 func (p *player) fillPath(evenOdd bool) {

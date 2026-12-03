@@ -137,22 +137,24 @@ func (p *player) atlasCG(op *driver.DrawOp, sprites driver.AtlasSprites, im *loa
 		cgContextScaleCTM(ctx, 1, -1)
 		setImageSampling(ctx, op.Sampling)
 		alpha := st.alpha
-		for _, sprite := range sprites {
-			tile, temporary := im.crop(sprite.Rect, untinted)
-			if tile == 0 {
-				continue
+		p.draw(func() {
+			for _, sprite := range sprites {
+				tile, temporary := im.crop(sprite.Rect, untinted)
+				if tile == 0 {
+					continue
+				}
+				if next := st.alpha * float64(sprite.Alpha); next != alpha {
+					alpha = next
+					cgContextSetAlpha(ctx, alpha)
+				}
+				t := sprite.Transform
+				w, h := float64(sprite.Rect.Size.Width)*float64(t.SCos), float64(sprite.Rect.Size.Height)*float64(t.SCos)
+				cgContextDrawImage(ctx, Rect(float64(t.TX), -float64(t.TY)-h, w, h), tile)
+				if temporary {
+					Release(tile)
+				}
 			}
-			if next := st.alpha * float64(sprite.Alpha); next != alpha {
-				alpha = next
-				cgContextSetAlpha(ctx, alpha)
-			}
-			t := sprite.Transform
-			w, h := float64(sprite.Rect.Size.Width)*float64(t.SCos), float64(sprite.Rect.Size.Height)*float64(t.SCos)
-			cgContextDrawImage(ctx, Rect(float64(t.TX), -float64(t.TY)-h, w, h), tile)
-			if temporary {
-				Release(tile)
-			}
-		}
+		})
 		cgContextRestoreGState(ctx)
 		return
 	}
