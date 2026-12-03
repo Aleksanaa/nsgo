@@ -121,6 +121,8 @@ app.Press("id:record")
 app.Find("text:The microphone is off")
 ```
 
+Under `nsgo test -target` the platform answers, with its prompt where it has one, until the test answers the permission itself: once `app.PermissionAnswers` has an answer for it, `app.NotificationAnswer` one for notifications, or `app.GrantPermission` turned it on, the model answers its requests from the next step on as it does headless, and keeps the notifications the app shows, which the platform then never shows. A machine nobody watches, such as a CI runner, so never waits on a prompt.
+
 ## Next
 
 - [Notifications](notifications.md): their own permission, badges and presses.

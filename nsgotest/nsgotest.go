@@ -391,7 +391,7 @@ type App struct {
 	InstallPackage  func(path string) error
 	InstallAllowed  bool
 	InstallSettings int
-	// Notifications are the notifications showing, oldest first, one of an ID replacing the one before; Badge is the count on the app's icon. NotificationPermission is what the platform answers whether the app may show them with, the user not asked at first; a request while not asked makes it NotificationAnswer, the user granting it when that is zero. Only a granted app shows them. PendingNotifications are those scheduled for a later time, where the environment says ScheduledNotifications, each At the next time it shows: Advance and FastForward show them as the clock's wall time reaches it, and a repeated one stays for its next time.
+	// Notifications are the notifications showing, oldest first, one of an ID replacing the one before; Badge is the count on the app's icon. NotificationPermission is what the platform answers whether the app may show them with, the user not asked at first; a request while not asked makes it NotificationAnswer, the user granting it when that is zero. Only a granted app shows them. Under `nsgo test -target` the platform answers and shows them, unless the test answers notifications' permission (Permissions): then the model does, as headless, and the platform shows none. PendingNotifications are those scheduled for a later time, where the environment says ScheduledNotifications, each At the next time it shows: Advance and FastForward show them as the clock's wall time reaches it, and a repeated one stays for its next time.
 	Notifications        []core.Notification
 	PendingNotifications []core.Notification
 	Badge                int
@@ -426,7 +426,7 @@ type App struct {
 	RefundError              error
 	// transactions numbers the transactions the model's store makes.
 	transactions int
-	// Permissions is each permission's status as the platform answers it, PermissionNotAsked for one it does not hold; a request while not asked makes it PermissionAnswers' for it, the user granting it when that has none. Start makes both maps. PermissionSettings are the permissions whose settings the app opened, oldest first, and Guide the permission a guide shows, "" for none: GrantPermission and CloseGuide end it.
+	// Permissions is each permission's status as the platform answers it, PermissionNotAsked for one it does not hold; a request while not asked makes it PermissionAnswers' for it, the user granting it when that has none. Start makes both maps. Under `nsgo test -target` the platform answers a permission's requests, asking the user where it does, unless the test answers it: once PermissionAnswers has an answer for it, NotificationAnswer one for notifications, or GrantPermission turned it on, the model answers its requests as headless, from the next step or settle on, and the platform never sees them. PermissionSettings are the permissions whose settings the app opened, oldest first, and Guide the permission a guide shows, "" for none: GrantPermission and CloseGuide end it.
 	Permissions        map[core.Permission]core.PermissionStatus
 	PermissionAnswers  map[core.Permission]core.PermissionStatus
 	PermissionSettings []core.Permission
@@ -538,9 +538,12 @@ type App struct {
 	// cloud is the app's isolated in-memory cloud store for package cloud; cloudInit is what CloudAvailable sets before Start.
 	cloud     *memoryCloudStore
 	cloudInit *bool
-	// responseTree is the surface whose batch is being applied, which the platform's answers to what it asked go back to; guideTree the one that asked for the permission guide shown.
+	// responseTree is the surface whose batch is being applied, which the platform's answers to what it asked go back to; guideAnswer answers the permission guide shown, to the surface that asked for it (answerer).
 	responseTree *core.Tree
-	guideTree    *core.Tree
+	guideAnswer  func(driver.Event)
+	// granted are the permissions GrantPermission turned on, which on a target the test answers from then on (target.syncAnswers); notificationPress is how PressNotification reaches the app there, set once the test showed a notification in the platform's place.
+	granted           map[core.Permission]bool
+	notificationPress func(driver.Event)
 	// menus are the application menus the surfaces set, by tree, nil under a target; menuBar is the surface that sent one last, menuTree the one Menu came from, dockTree the one that set DockMenu and popupTree the one that shows PopupMenu, where choosing their items goes.
 	menus map[*core.Tree][]driver.MenuEntry
 	// Menu entries keep the handler IDs used by steps and automation.
@@ -1064,6 +1067,9 @@ func (a *App) step(format string, args ...any) {
 	if a.owner != nil {
 		a.owner.step(format, args...)
 		return
+	}
+	if a.target != nil {
+		a.target.syncAnswers()
 	}
 	for len(a.alerts) > 0 && !a.pendingAlerts {
 		index, err := defaultAnswer(a.alerts[0])

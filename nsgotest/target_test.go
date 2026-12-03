@@ -594,3 +594,32 @@ func TestScreenshotMarksFallbackSurface(t *testing.T) {
 	}
 	a.target = nil
 }
+
+// A target answers the permission requests the test answers, through the dispatch of the surface asking, and leaves the others to the platform, whose prompt may wait for a user (#3090).
+func TestTargetAnswersOnlyThePermissionsTheTestAnswers(t *testing.T) {
+	a := Start(t, func(*core.Scope) core.Node { return core.View{} })
+	tg := &target{a: a}
+	camera := driver.MountItem{Kind: driver.ItemPermission, Count: 7, Permission: &driver.PermissionRequest{Command: driver.PermissionAsk, Name: string(core.PermissionCamera)}}
+	notify := driver.MountItem{Kind: driver.ItemNotificationPermission, Count: 8, On: true}
+	var got []driver.Event
+	dispatch := func(ev driver.Event) { got = append(got, ev) }
+	tg.syncAnswers()
+	if tg.take(0, &camera, dispatch) {
+		t.Fatal("the target took a request the test does not answer")
+	}
+	a.PermissionAnswers[core.PermissionCamera] = core.PermissionDenied
+	tg.syncAnswers()
+	if !tg.take(0, &camera, dispatch) || tg.take(0, &notify, dispatch) {
+		t.Fatal("the target took other requests than the camera's, the one the test answers")
+	}
+	a.target = tg
+	defer func() { a.target = nil }()
+	tg.observe(0, &driver.MountBatch{Items: []driver.MountItem{camera, notify}})
+	tg.drain()
+	if len(got) != 1 || got[0].Kind != driver.EventPermission || got[0].Count != 7 || core.PermissionStatus(got[0].Index) != core.PermissionDenied {
+		t.Fatalf("answers = %+v, want the camera's, denied", got)
+	}
+	if len(tg.taken) != 0 {
+		t.Fatalf("taken = %v, want none left once applied", tg.taken)
+	}
+}

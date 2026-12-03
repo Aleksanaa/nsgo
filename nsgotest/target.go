@@ -104,6 +104,73 @@ type target struct {
 	heldCodes map[string]string
 	// heldButtons are the mouse buttons MouseDown holds on the surface, with the last point pressed, so MouseUp of a button not held fails and cleanup releases them.
 	heldButtons map[driver.MouseButton]driver.Point
+	// answered are the permissions the test answers in the platform's place, as syncAnswers last read them from the model, and taken the requests take took for them, each with the dispatch of the surface asking, until the model applying it claims it; mu guards both. applying is the surface whose batch drain applies.
+	answered map[core.Permission]bool
+	taken    map[takenRequest]func(driver.Event)
+	applying uint32
+}
+
+// takenRequest names a request a surface's batch carries: its surface's number and the request's.
+type takenRequest struct{ surface, id uint32 }
+
+// root is the target that follows all of the app's surfaces.
+func (t *target) root() *target {
+	if t.owner != nil {
+		return t.owner
+	}
+	return t
+}
+
+// syncAnswers reads from the model which permissions the test answers in the platform's place (App.Permissions), for take, on the test's goroutine.
+func (t *target) syncAnswers() {
+	a := t.a
+	var answered map[core.Permission]bool
+	add := func(p core.Permission) {
+		if answered == nil {
+			answered = map[core.Permission]bool{}
+		}
+		answered[p] = true
+	}
+	for p := range a.PermissionAnswers {
+		add(p)
+	}
+	for p := range a.granted {
+		add(p)
+	}
+	if a.NotificationAnswer != core.NotificationsNotAsked {
+		add(core.PermissionNotifications)
+	}
+	t.mu.Lock()
+	t.answered = answered
+	t.mu.Unlock()
+}
+
+// take reports whether the test answers it, a permission request or a notification to show of the surface numbered surface, in the platform's place (testhost.Options.Answer), keeping dispatch for the model to answer it with as it applies the batch. It runs on the engine's goroutine.
+func (t *target) take(surface uint32, it *driver.MountItem, dispatch func(driver.Event)) bool {
+	p := core.PermissionNotifications
+	if it.Kind == driver.ItemPermission {
+		p = core.Permission(it.Permission.Name)
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.answered[p] {
+		return false
+	}
+	if t.taken == nil {
+		t.taken = map[takenRequest]func(driver.Event){}
+	}
+	t.taken[takenRequest{surface, it.Count}] = dispatch
+	return true
+}
+
+// claim returns the dispatch take kept for the request numbered id of the batch drain applies, nil for one the platform answers.
+func (t *target) claim(id uint32) func(driver.Event) {
+	key := takenRequest{t.applying, id}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	dispatch := t.taken[key]
+	delete(t.taken, key)
+	return dispatch
 }
 
 // targetUpdate is a batch or an event reported by the named surface.
@@ -257,6 +324,7 @@ func (a *App) startTarget(view func(cx *core.Scope) core.Node, fn func(app *core
 	})
 	a.seed()
 	a.anim = driver.NewAnimator(func(driver.Event) {})
+	t.syncAnswers()
 	s, err := h.Open(func(cx *core.Scope) core.Node {
 		t.mu.Lock()
 		t.appScope = cx
@@ -337,6 +405,7 @@ func (a *App) targetOptions(t *target) testhost.Options {
 		ScanCode:   scanCode,
 		DiskSpace:  a.diskSpace,
 		UserDirs:   a.targetUserDirs(),
+		Answer:     t.take,
 		TransitionEnds: func(pending func() bool) {
 			t.mu.Lock()
 			t.transitionsEnding = pending
@@ -379,6 +448,7 @@ func (t *target) drain() bool {
 	for _, u := range updates {
 		if b := u.batch; b != nil {
 			t.a.traceBatch(b, 0)
+			t.applying = u.surface
 			switch {
 			case u.aside:
 				t.applyOwn(b)
@@ -530,6 +600,7 @@ func (t *target) settleUntil(deadline time.Time) {
 		t.quiet = t.owner.quiet
 		return
 	}
+	t.syncAnswers()
 	t.runPosts()
 	if !t.sync(deadline) {
 		t.drain()

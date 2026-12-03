@@ -121,6 +121,8 @@ app.Press("id:record")
 app.Find("text:The microphone is off")
 ```
 
+在 `nsgo test -target` 下由平台回答，有提示框的平台会弹出提示框，直到测试自己回答这项权限：一旦 `app.PermissionAnswers` 中有它的答案、通知有 `app.NotificationAnswer`，或者 `app.GrantPermission` 打开了它，模型就从下一步起像无界面测试时一样回答它的请求，并保存应用显示的通知，平台不再显示它们。这样在无人值守的机器上（例如 CI runner）测试不会卡在提示框上。
+
 ## 下一步
 
 - [通知](notifications.md)：通知自己的权限、角标和点按。

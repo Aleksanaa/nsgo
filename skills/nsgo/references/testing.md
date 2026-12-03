@@ -125,6 +125,8 @@ nsgo test -target macos -run TestAdd
 nsgo test -target macos -activate  # allow the test app to take the keyboard
 ```
 
+A permission the test answers (`app.PermissionAnswers`, `app.NotificationAnswer` or `app.GrantPermission`) is answered by the model on a target too, never by the system's prompt, and the notifications it allows show in `app.Notifications` instead of the system's; others go to the platform. [Permissions](https://nsgo.dev/docs/permissions.md#testing)
+
 On HarmonyOS, `nsgo test -target harmonyos` uses `build.harmonyos_bundles` and reports whether the HAP used the committed host or a host compiled from templates. See [Building](https://nsgo.dev/docs/building.md#harmonyos).
 
 HarmonyOS target tests have fresh data, cache and log directories under `os.TempDir()` and can use Go file operations there.

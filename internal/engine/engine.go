@@ -72,6 +72,7 @@ type observed struct {
 	clipboard *driver.MemoryClipboard
 	takePhoto func(driver.PickRequest, func(*driver.PickedFile, error))
 	scanCode  func(driver.ScanRequest, func(*driver.ScannedCode, error))
+	answer    func(uint32, *driver.MountItem, func(driver.Event)) bool
 	dispatch  func(driver.Event)
 }
 
@@ -115,10 +116,22 @@ func platformGeometrySource(p Platform) driver.GeometrySource {
 }
 
 func (o observed) Mount(b *driver.MountBatch) {
+	// The test takes what it answers before it sees the batch, which it answers as it applies it.
+	var answered []int
+	if o.answer != nil {
+		for i := range b.Items {
+			if answerable(b.Items[i].Kind) && o.answer(o.surface, &b.Items[i], o.dispatch) {
+				answered = append(answered, i)
+			}
+		}
+	}
 	o.observe(o.surface, b)
-	if o.clipboard != nil || o.takePhoto != nil || o.scanCode != nil || o.diskSpace != nil {
+	if o.clipboard != nil || o.takePhoto != nil || o.scanCode != nil || o.diskSpace != nil || answered != nil {
 		var kept []driver.MountItem
 		for i := range b.Items {
+			if slices.Contains(answered, i) {
+				continue
+			}
 			if o.takePhoto != nil && b.Items[i].Kind == driver.ItemTakePhoto && b.Items[i].Pick != nil {
 				item := b.Items[i]
 				o.takePhoto(*item.Pick, func(photo *driver.PickedFile, err error) {
@@ -162,6 +175,11 @@ func (o observed) Mount(b *driver.MountBatch) {
 		}
 	}
 	o.Platform.Mount(b)
+}
+
+// answerable reports whether a test host may answer an item of kind in the platform's place (Options.Answer): a permission request or a notification to show.
+func answerable(kind driver.ItemKind) bool {
+	return kind == driver.ItemPermission || kind == driver.ItemNotificationPermission || kind == driver.ItemShowNotification
 }
 
 // answerScan answers it, a code to scan, from o's scanCode instead of the platform's camera.
@@ -249,6 +267,8 @@ type Options struct {
 	TakePhoto func(driver.PickRequest, func(*driver.PickedFile, error))
 	// ScanCode, with Observe, answers code scans in a test instead of handing them to the platform.
 	ScanCode func(driver.ScanRequest, func(*driver.ScannedCode, error))
+	// Answer, with Observe, takes the permission requests and notifications a test answers instead of the platform (testhost.Options.Answer).
+	Answer func(surface uint32, it *driver.MountItem, dispatch func(driver.Event)) bool
 	// LogPerf logs Perf's readings once a second while the engine runs.
 	LogPerf bool
 }
@@ -438,7 +458,7 @@ func Start(p Platform, app App, opts Options) *Engine {
 	e.raw = opts.Environment
 	opts.Environment = e.effective(opts.Environment)
 	if observe := opts.Observe; observe != nil {
-		p = observed{Platform: p, surface: 0, observe: observe, clipboard: opts.Clipboard, takePhoto: opts.TakePhoto, scanCode: opts.ScanCode, diskSpace: opts.DiskSpace, dispatch: e.Dispatch}.platform()
+		p = observed{Platform: p, surface: 0, observe: observe, clipboard: opts.Clipboard, takePhoto: opts.TakePhoto, scanCode: opts.ScanCode, diskSpace: opts.DiskSpace, answer: opts.Answer, dispatch: e.Dispatch}.platform()
 	}
 	go e.run(p, app, opts, tokens)
 	if opts.LogPerf && opts.Perf != nil {
@@ -761,7 +781,7 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 				opened := m.attach
 				if opts.Observe != nil {
 					// A test host follows the windows the app opens too, and their clipboard commands use the test's clipboard.
-					opened = observed{Platform: opened, surface: m.surface, observe: opts.Observe, clipboard: opts.Clipboard, takePhoto: opts.TakePhoto, scanCode: opts.ScanCode, diskSpace: opts.DiskSpace, dispatch: (&Engine{runner: e.runner, surface: m.surface}).Dispatch}.platform()
+					opened = observed{Platform: opened, surface: m.surface, observe: opts.Observe, clipboard: opts.Clipboard, takePhoto: opts.TakePhoto, scanCode: opts.ScanCode, diskSpace: opts.DiskSpace, answer: opts.Answer, dispatch: (&Engine{runner: e.runner, surface: m.surface}).Dispatch}.platform()
 				}
 				attached := attach(tree.Surfaces()[surfaceIndex], opened)
 				taken[i].attach = nil

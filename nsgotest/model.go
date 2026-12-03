@@ -936,6 +936,7 @@ func (a *App) apply(b *driver.MountBatch) {
 		case driver.ItemCheckForUpdates:
 			a.checkForUpdates(&it)
 		case driver.ItemNotificationPermission:
+			answer, _ := a.answerer(it.Count)
 			perm := a.notificationPermission()
 			if it.On && perm == core.NotificationsNotAsked {
 				ans := a.NotificationAnswer
@@ -948,8 +949,12 @@ func (a *App) apply(b *driver.MountBatch) {
 			}
 			a.NotificationPermission = perm
 			a.Permissions[core.PermissionNotifications] = notificationToPermission(perm)
-			a.post(driver.Event{Kind: driver.EventNotification, Count: it.Count, Index: int(perm)})
+			answer(driver.Event{Kind: driver.EventNotification, Count: it.Count, Index: int(perm)})
 		case driver.ItemShowNotification:
+			answer, taken := a.answerer(it.Count)
+			if taken {
+				a.notificationPress = answer
+			}
 			shown := a.notificationPermission() == core.NotificationsGranted
 			if shown {
 				d := it.Notification
@@ -961,7 +966,7 @@ func (a *App) apply(b *driver.MountBatch) {
 					a.PendingNotifications = append(a.PendingNotifications, n)
 				}
 			}
-			a.post(driver.Event{Kind: driver.EventNotification, Count: it.Count, Finished: shown})
+			answer(driver.Event{Kind: driver.EventNotification, Count: it.Count, Finished: shown})
 		case driver.ItemCloseNotification:
 			if it.Value == "" {
 				a.Notifications, a.PendingNotifications = nil, nil
@@ -1734,6 +1739,7 @@ func (a *App) notificationPermission() core.NotificationPermission {
 
 // permission answers an ItemPermission from Permissions, as a platform whose system keeps every permission does.
 func (a *App) permission(it *driver.MountItem) {
+	answer, _ := a.answerer(it.Count)
 	r := it.Permission
 	p := core.Permission(r.Name)
 	if p == core.PermissionNotifications && a.Permissions[p] == core.PermissionNotAsked && a.NotificationPermission != core.NotificationsNotAsked {
@@ -1747,12 +1753,12 @@ func (a *App) permission(it *driver.MountItem) {
 		}
 	case driver.PermissionOpenSettings:
 		a.PermissionSettings = append(a.PermissionSettings, p)
-		a.post(driver.Event{Kind: driver.EventPermission, Count: it.Count, Finished: true})
+		answer(driver.Event{Kind: driver.EventPermission, Count: it.Count, Finished: true})
 		return
 	case driver.PermissionGuide:
 		// One guide shows at a time, and none for what the app has.
 		a.endGuide()
-		a.guideTree = a.responseTree
+		a.guideAnswer = answer
 		if !a.Permissions[p].Allowed() {
 			a.Guide, a.guideID = p, it.Count
 			return
@@ -1763,7 +1769,19 @@ func (a *App) permission(it *driver.MountItem) {
 		}
 		return
 	}
-	a.post(driver.Event{Kind: driver.EventPermission, Count: it.Count, Index: int(a.Permissions[p])})
+	answer(driver.Event{Kind: driver.EventPermission, Count: it.Count, Index: int(a.Permissions[p])})
+}
+
+// answerer returns how the model answers the request numbered id of the batch it applies: headless to the surface that asked, and on a target through that surface's engine when the test took the request in the platform's place (target.take), which taken reports, else not at all, as the platform answers it.
+func (a *App) answerer(id uint32) (answer func(driver.Event), taken bool) {
+	if a.target == nil {
+		tree := a.responseTree
+		return func(ev driver.Event) { a.postTo(tree, ev) }, false
+	}
+	if dispatch := a.target.root().claim(id); dispatch != nil {
+		return dispatch, true
+	}
+	return func(driver.Event) {}, false
 }
 
 // endGuide ends the guide showing, answering its request with its permission's status.
@@ -1771,15 +1789,19 @@ func (a *App) endGuide() {
 	if a.Guide == "" {
 		return
 	}
-	a.postTo(a.guideTree, driver.Event{Kind: driver.EventPermission, Count: a.guideID, Index: int(a.Permissions[a.Guide])})
+	a.guideAnswer(driver.Event{Kind: driver.EventPermission, Count: a.guideID, Index: int(a.Permissions[a.Guide])})
 	a.Guide, a.guideID = "", 0
-	a.guideTree = nil
+	a.guideAnswer = nil
 }
 
 // GrantPermission has the user turn p on in the system's settings, which ends a guide of p, and settles.
 func (a *App) GrantPermission(p core.Permission) {
 	a.t.Helper()
 	a.Permissions[p] = core.PermissionGranted
+	if a.granted == nil {
+		a.granted = map[core.Permission]bool{}
+	}
+	a.granted[p] = true
 	if p == core.PermissionNotifications {
 		a.NotificationPermission = core.NotificationsGranted
 	}
@@ -1841,7 +1863,14 @@ func (a *App) PressNotification(id string) {
 		a.t.Fatalf("nsgotest: no notification %q shows", id)
 	}
 	a.Notifications = slices.Delete(a.Notifications, i, i+1)
-	a.post(driver.Event{Kind: driver.EventNotificationPress, Text: id})
+	if a.target != nil {
+		// The platform shows no notification the test showed in its place, nor one to press.
+		if a.notificationPress != nil {
+			a.notificationPress(driver.Event{Kind: driver.EventNotificationPress, Text: id})
+		}
+	} else {
+		a.post(driver.Event{Kind: driver.EventNotificationPress, Text: id})
+	}
 	a.Settle()
 }
 

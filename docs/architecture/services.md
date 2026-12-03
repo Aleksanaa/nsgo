@@ -421,7 +421,7 @@ macOS's guide is a borderless panel that never takes the focus (`macos/permissio
 
 It departs from MyGo where Go apps differ: answers come to callbacks on the engine instead of blocking calls, the guide waits so no `Wait` is needed, `not-gated` stands for MyGo's `ErrUnsupported` beside `Allowed`, and the statuses take the web's names.
 
-`nsgotest` keeps each status (`Permissions`) and what a request makes of one not asked (`PermissionAnswers`), both made by `Start`, keeping `Permissions[PermissionNotifications]` and `NotificationPermission` in sync, the settings opened (`PermissionSettings`) and the guide showing (`Guide`), which `GrantPermission` and `CloseGuide` end.
+`nsgotest` keeps each status (`Permissions`) and what a request makes of one not asked (`PermissionAnswers`), both made by `Start`, keeping `Permissions[PermissionNotifications]` and `NotificationPermission` in sync, the settings opened (`PermissionSettings`) and the guide showing (`Guide`), which `GrantPermission` and `CloseGuide` end. On a target the platform answers, unless the test answers the permission (`PermissionAnswers`, `NotificationAnswer` or `GrantPermission`): then the engine hands the requests about it, and the notifications to show, to the test instead (`testhost.Options.Answer`), which the model answers as it applies the batch, through the engine of the surface asking.
 
 ## Thermal state and low-power mode
 
