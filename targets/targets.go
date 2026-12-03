@@ -10,6 +10,9 @@ import (
 // MiniProgram names every mini program target at once.
 const MiniProgram = "miniprogram"
 
+// MiniGame names every mini game target at once.
+const MiniGame = "minigame"
+
 // names are the targets nsgo build accepts, each one package, in build order.
 var names = []string{
 	"macos_arm64", "macos_x64", "macos_universal",
@@ -22,24 +25,25 @@ var names = []string{
 	"harmonyos",
 	"web",
 	"miniprogram_wechat", "miniprogram_qq", "miniprogram_alipay", "miniprogram_douyin",
+	"minigame_wechat", "minigame_douyin",
 	"tui_macos_arm64", "tui_macos_x64", "tui_windows_arm64", "tui_windows_x64", "tui_linux_arm64", "tui_linux_x64",
 }
 
 // Names returns every target nsgo build accepts, in build order.
 func Names() []string { return slices.Clone(names) }
 
-// GoAndXcode returns the packages a Mac with Go and Xcode can build, which is what all stands for. android_x64 is omitted: Go links android/amd64 only with cgo, so it needs an NDK; macos_universal, which joins the two macOS targets' builds; the harmonyos preview, and the mini programs, which only some apps fit.
+// GoAndXcode returns the packages a Mac with Go and Xcode can build, which is what all stands for. android_x64 is omitted: Go links android/amd64 only with cgo, so it needs an NDK; macos_universal, which joins the two macOS targets' builds; the harmonyos preview, and the mini programs and mini games, which only some apps fit.
 func GoAndXcode() []string {
 	var out []string
 	for _, target := range names {
-		if target != "android_x64" && target != "macos_universal" && target != "harmonyos" && !strings.HasPrefix(target, "miniprogram_") {
+		if target != "android_x64" && target != "macos_universal" && target != "harmonyos" && !strings.HasPrefix(target, "miniprogram_") && !strings.HasPrefix(target, "minigame_") {
 			out = append(out, target)
 		}
 	}
 	return out
 }
 
-// Expand replaces all with every target that needs only Go and Xcode, a bare OS name with its architectures, and MiniProgram with every mini program, checks every name and drops duplicates, so each package is built once. android_x64 stays out of all and android because it needs an NDK, macos_universal out of all and macos because it builds both macOS architectures again to join them, and the mini programs because they take only Go apps that fit their packages.
+// Expand replaces all with every target that needs only Go and Xcode, a bare OS name with its architectures, MiniProgram with every mini program and MiniGame with every mini game, checks every name and drops duplicates, so each package is built once. android_x64 stays out of all and android because it needs an NDK, macos_universal out of all and macos because it builds both macOS architectures again to join them, and the mini programs and mini games because they take only Go apps that fit their packages.
 func Expand(requested []string) ([]string, error) {
 	var out []string
 	for _, name := range requested {
@@ -51,6 +55,8 @@ func Expand(requested []string) ([]string, error) {
 			expanded = withPrefix("tui_")
 		case name == MiniProgram:
 			expanded = withPrefix("miniprogram_")
+		case name == MiniGame:
+			expanded = withPrefix("minigame_")
 		case slices.Contains([]string{"macos", "windows", "linux", "android"}, name):
 			// The bare OS, as nsgo test -target spells it (#589).
 			expanded = nil
@@ -60,7 +66,7 @@ func Expand(requested []string) ([]string, error) {
 				}
 			}
 		case !slices.Contains(names, name):
-			return nil, fmt.Errorf("unknown target %q; use all, miniprogram or one of %s", name, strings.Join(names, ", "))
+			return nil, fmt.Errorf("unknown target %q; use all, miniprogram, minigame or one of %s", name, strings.Join(names, ", "))
 		}
 		for _, target := range expanded {
 			if !slices.Contains(out, target) {

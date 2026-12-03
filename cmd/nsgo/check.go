@@ -261,8 +261,8 @@ func checkTargets(ctx context.Context, p *project, target string, jobs int) erro
 					err = fmt.Errorf("automation: %w", err)
 				}
 			}
-			if err == nil && repository && strings.HasPrefix(name, "miniprogram_") {
-				// Mini programs build their own nsgodev transport without net/http.
+			if err == nil && repository && (strings.HasPrefix(name, "miniprogram_") || strings.HasPrefix(name, "minigame_")) {
+				// Mini programs and mini games build their own nsgodev transport without net/http.
 				err = goToolWithTags(ctx, p, env, slices.Concat(targetTags(name), []string{"nsgodev"}), vetArgs(jobs, ".", "./internal/dev", "./internal/devtools", "./internal/backend")...)
 				if err != nil {
 					err = fmt.Errorf("dev client: %w", err)
@@ -437,7 +437,7 @@ func vetEnv(ctx context.Context, target string) ([]string, error) {
 		return []string{"GOOS=darwin", "GOARCH=" + goArch(arch), "CGO_ENABLED=0"}, nil
 	case "windows", "linux":
 		return []string{"GOOS=" + os, "GOARCH=" + goArch(arch), "CGO_ENABLED=0"}, nil
-	case "web", "miniprogram":
+	case "web", "miniprogram", "minigame":
 		return []string{"GOOS=js", "GOARCH=wasm"}, nil
 	case "harmonyos":
 		return []string{"GOOS=js", "GOARCH=wasm"}, nil

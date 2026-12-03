@@ -303,7 +303,12 @@ func (m *machine) run(target string) verdict {
 	if target == "web" {
 		return yes()
 	}
-	if mp, ok := miniProgramPlatformOf(target); ok {
+	mp, ok := miniProgramPlatformOf(target)
+	if mg, game := miniGamePlatformOf(target); game {
+		// A mini game opens in its platform's mini program tool.
+		mp, ok = mg.miniProgramPlatform(), true
+	}
+	if ok {
 		// WeChat's tool runs on macOS and Windows, the others' only on macOS.
 		if m.goos != "darwin" && (mp.name != "wechat" || m.goos != "windows") {
 			return elsewhere(mp.title + "'s developer tool runs on macOS")

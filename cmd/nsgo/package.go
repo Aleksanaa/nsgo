@@ -234,6 +234,9 @@ func runnable(target string) bool {
 	if mp, ok := miniProgramPlatformOf(target); ok {
 		return canOpenMiniProgram(mp)
 	}
+	if mg, ok := miniGamePlatformOf(target); ok {
+		return canOpenMiniProgram(mg.miniProgramPlatform())
+	}
 	return false
 }
 
@@ -288,6 +291,9 @@ func runPackage(ctx context.Context, p *project, target, dir string) error {
 	case strings.HasPrefix(target, "miniprogram_"):
 		mp, _ := miniProgramPlatformOf(target)
 		return openMiniProgram(ctx, mp, dir)
+	case strings.HasPrefix(target, "minigame_"):
+		mg, _ := miniGamePlatformOf(target)
+		return openMiniProgram(ctx, mg.miniProgramPlatform(), dir)
 	case strings.HasPrefix(target, "macos_"):
 		return run(ctx, "open", "-n", filepath.Join(dir, p.Name+".app"))
 	case target == "ios" || target == "tvos" || target == "watchos":

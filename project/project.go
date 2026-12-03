@@ -89,6 +89,8 @@ type Config struct {
 	Web WebConfig `yaml:"web"`
 	// MiniProgram is the mini program targets' configuration.
 	MiniProgram MiniProgramConfig `yaml:"miniprogram"`
+	// MiniGame is the mini game targets' configuration.
+	MiniGame MiniGameConfig `yaml:"minigame"`
 	// Apple is the macOS and iOS targets' configuration.
 	Apple AppleConfig `yaml:"apple"`
 	// Cloud configures cloud storage entitlements, such as Apple iCloud key-value
@@ -277,6 +279,16 @@ type MiniProgramConfig struct {
 	AppID              map[string]string `yaml:"appid"`
 	CustomNavigation   bool              `yaml:"custom_navigation"`
 	WeChatSpeechPlugin string            `yaml:"wechat_speech_plugin"`
+}
+
+// MiniGameConfig is nsgo.yaml's minigame section.
+type MiniGameConfig struct {
+	// AppID is each platform's mini game AppID (wechat, douyin), which differs from its mini program's; a platform it leaves out takes miniprogram.appid's.
+	AppID map[string]string `yaml:"appid"`
+	// Orientation is the screen's: portrait (the default) or landscape.
+	Orientation string `yaml:"orientation"`
+	// IOSHighPerformance runs a WeChat mini game in WeChat's high-performance mode on iOS, which gives WebAssembly a JIT but holds the game to a lower memory ceiling; the AppID must have the mode enabled on the WeChat MP platform first.
+	IOSHighPerformance bool `yaml:"ios_high_performance"`
 }
 
 // AppleConfig is nsgo.yaml's apple section.
@@ -672,6 +684,11 @@ func (c *Config) Validate() error {
 	}
 	if err := validateAllowResources(c.Build.AllowResources); err != nil {
 		return err
+	}
+	switch c.MiniGame.Orientation {
+	case "", "portrait", "landscape":
+	default:
+		return fmt.Errorf("nsgo.yaml: minigame.orientation %q must be portrait or landscape", c.MiniGame.Orientation)
 	}
 	if c.MiniProgram.WeChatSpeechPlugin != "" {
 		v := strings.TrimSpace(c.MiniProgram.WeChatSpeechPlugin)

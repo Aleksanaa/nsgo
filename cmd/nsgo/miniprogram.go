@@ -137,13 +137,13 @@ func buildMiniProgram(ctx context.Context, p *project, mp miniProgramPlatform, d
 	if tsx != "" {
 		return fmt.Errorf("mini programs run Go apps alone: this app links package tsx: %w", errors.ErrUnsupported)
 	}
-	module, err := buildMiniProgramModule(ctx, p, wasm, env, nil)
+	module, err := buildMiniProgramModule(ctx, p, wasm, env, miniprogramTags, nil)
 	if err != nil {
 		return err
 	}
 	if len(module) > packageLimit {
 		stage(ctx, "compiling Go without inlining")
-		if module, err = buildMiniProgramModule(ctx, p, wasm, env, []string{"-gcflags=all=-l"}); err != nil {
+		if module, err = buildMiniProgramModule(ctx, p, wasm, env, miniprogramTags, []string{"-gcflags=all=-l"}); err != nil {
 			return err
 		}
 	}
@@ -175,10 +175,9 @@ func miniProgramLdflags(p *project) []string {
 	return []string{"-s -w"}
 }
 
-// buildMiniProgramModule builds the module to wasm and returns it
-// compressed.
-func buildMiniProgramModule(ctx context.Context, p *project, wasm string, env, flags []string) ([]byte, error) {
-	if err := goBuildWith(ctx, p, wasm, env, buildExtra{tags: miniprogramTags, flags: flags}, miniProgramLdflags(p)...); err != nil {
+// buildMiniProgramModule builds the module to wasm with tags, a mini program's or a mini game's, and returns it compressed.
+func buildMiniProgramModule(ctx context.Context, p *project, wasm string, env, tags, flags []string) ([]byte, error) {
+	if err := goBuildWith(ctx, p, wasm, env, buildExtra{tags: tags, flags: flags}, miniProgramLdflags(p)...); err != nil {
 		return nil, err
 	}
 	data, err := os.ReadFile(wasm)

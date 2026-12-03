@@ -67,6 +67,9 @@ func buildAll(ctx context.Context, p *project) error {
 		if !slices.ContainsFunc(buildTargets, func(t string) bool { return strings.HasPrefix(t, "miniprogram_") }) {
 			out = append(out, "the mini programs, which take Go apps of 2 MB (miniprogram)")
 		}
+		if !slices.ContainsFunc(buildTargets, func(t string) bool { return strings.HasPrefix(t, "minigame_") }) {
+			out = append(out, "the mini games, which take Go apps of 4 MB (minigame)")
+		}
 		if len(out) > 0 {
 			detail("all leaves out %s", strings.Join(out, " and "))
 		}
@@ -540,6 +543,12 @@ func buildTarget(ctx context.Context, p *project, target, dir string) error {
 			return err
 		}
 		return p.releaseTree(dir, "miniprogram/"+mp.name)
+	}
+	if mg, ok := miniGamePlatformOf(target); ok {
+		if err := buildMiniGame(ctx, p, mg, dir); err != nil {
+			return err
+		}
+		return p.releaseTree(dir, "minigame/"+mg.name)
 	}
 	return fmt.Errorf("unknown target %q; use all or one of %s", target, strings.Join(targets, ", "))
 }

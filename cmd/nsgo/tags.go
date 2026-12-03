@@ -93,6 +93,8 @@ func targetTags(target string) []string {
 		return []string{"nsgowatch"}
 	case "miniprogram":
 		return miniprogramTags
+	case "minigame":
+		return minigameTags
 	}
 	return nil
 }

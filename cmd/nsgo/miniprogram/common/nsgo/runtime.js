@@ -192,12 +192,7 @@ function device(api) {
     top = menu && menu.bottom ? menu.bottom + (menu.top - status) : status
   }
   const os = osOf(dev.platform, dev.system)
-  const brand = typeof dev.brand === 'string' ? dev.brand.trim() : ''
-  const model = typeof dev.model === 'string' ? dev.model.trim() : ''
-  // Some hosts already include the brand in their model. Keep one copy,
-  // and leave the model empty when the platform supplies only a brand.
-  const deviceModel = !model ? '' : !brand || model.toLowerCase().startsWith(brand.toLowerCase())
-    ? model : brand + ' ' + model
+  const deviceModel = deviceModelOf(dev)
   return {
     width: win.windowWidth,
     height: win.windowHeight,
@@ -214,6 +209,13 @@ function device(api) {
     safeRight: Math.max(0, win.windowWidth - (safe.right || win.windowWidth)),
     safeBottom: Math.max(0, win.windowHeight + pageTop - (safe.bottom || win.screenHeight)),
   }
+}
+
+/** The device's model from getDeviceInfo(), with its brand once: some hosts already include the brand in their model, and a platform that supplies only a brand gives no model. */
+function deviceModelOf(dev) {
+  const brand = typeof dev.brand === 'string' ? dev.brand.trim() : ''
+  const model = typeof dev.model === 'string' ? dev.model.trim() : ''
+  return !model ? '' : !brand || model.toLowerCase().startsWith(brand.toLowerCase()) ? model : brand + ' ' + model
 }
 
 /** NSGo's OS of getDeviceInfo()'s platform (ios, android, ohos, mac,
@@ -387,4 +389,4 @@ function start(page, host = mpHost()) {
     })
 }
 
-module.exports = { start, device, osOf, instantiate, utf8Encode, utf8Decode, goGlobal }
+module.exports = { start, device, deviceModelOf, osOf, instantiate, utf8Encode, utf8Decode, goGlobal, TextEncoder, TextDecoder }

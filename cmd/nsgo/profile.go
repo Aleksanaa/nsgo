@@ -33,6 +33,9 @@ func (o devProfileOptions) forProject(p *project, release bool) (devProfileOptio
 	if _, mini := miniProgramPlatformOf(p.Dev.Target); mini {
 		return o, errors.New("-profile is not available in mini programs")
 	}
+	if _, game := miniGamePlatformOf(p.Dev.Target); game {
+		return o, errors.New("-profile is not available in mini games")
+	}
 	name, ok := names[o.kind]
 	if !ok {
 		return o, fmt.Errorf("-profile %q is invalid, use cpu, heap or trace", o.kind)

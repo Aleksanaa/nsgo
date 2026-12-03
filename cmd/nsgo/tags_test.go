@@ -84,6 +84,7 @@ func TestTargetTags(t *testing.T) {
 		"watchos":            {"nsgowatch"},
 		"watchos_simulator":  {"nsgowatch"},
 		"miniprogram_wechat": miniprogramTags,
+		"minigame_douyin":    minigameTags,
 		"ios":                nil,
 		"macos_arm64":        nil,
 		"web":                nil,
@@ -93,7 +94,7 @@ func TestTargetTags(t *testing.T) {
 		}
 	}
 	// vetEnv leaves the tags to targetTags, so the app's GOFLAGS stay whole.
-	for _, target := range []string{"web", "miniprogram_wechat", "macos_arm64", "android_arm64"} {
+	for _, target := range []string{"web", "miniprogram_wechat", "minigame_wechat", "macos_arm64", "android_arm64"} {
 		env, err := vetEnv(t.Context(), target)
 		if err != nil {
 			t.Fatal(err)

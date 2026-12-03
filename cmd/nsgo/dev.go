@@ -1058,8 +1058,11 @@ func sessionFor(p *project, opts devOptions) (session, error) {
 		if mp, ok := miniProgramPlatformOf(p.Dev.Target); ok {
 			return miniprogramSession(mp, opts), nil
 		}
+		if mg, ok := miniGamePlatformOf(p.Dev.Target); ok {
+			return minigameSession(mg, opts), nil
+		}
 		return session{}, fmt.Errorf("unknown dev target %q; use native, tui, web, ios, ios_simulator, tvos, tvos_simulator, watchos, watchos_simulator, android or %s",
-			p.Dev.Target, strings.Join(miniProgramTargets(), ", "))
+			p.Dev.Target, strings.Join(slices.Concat(miniProgramTargets(), miniGameTargets()), ", "))
 	}
 }
 

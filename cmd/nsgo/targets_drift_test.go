@@ -43,6 +43,9 @@ func TestEveryTargetHasABuildCase(t *testing.T) {
 		if _, ok := miniProgramPlatformOf(name); ok {
 			continue
 		}
+		if _, ok := miniGamePlatformOf(name); ok {
+			continue
+		}
 		ok := false
 		for _, prefix := range routed {
 			if strings.HasPrefix(name, prefix) {

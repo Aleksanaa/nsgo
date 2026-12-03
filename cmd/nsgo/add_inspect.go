@@ -90,7 +90,7 @@ func addTargetSlices(target string) ([]addTargetSlice, error) {
 		return []addTargetSlice{{nativeTarget: nativeTarget(target), env: []string{"GOOS=darwin", "GOARCH=" + goArch(arch), "CGO_ENABLED=0"}}}, nil
 	case "windows", "linux":
 		return []addTargetSlice{{nativeTarget: nativeTarget(target), env: []string{"GOOS=" + sys, "GOARCH=" + goArch(arch), "CGO_ENABLED=0"}}}, nil
-	case "web", "miniprogram", "harmonyos":
+	case "web", "miniprogram", "minigame", "harmonyos":
 		return []addTargetSlice{{env: []string{"GOOS=js", "GOARCH=wasm", "CGO_ENABLED=0"}, tags: targetTags(target)}}, nil
 	case "ios", "tvos", "watchos":
 		return []addTargetSlice{{nativeTarget: nativeTarget(target), env: []string{"GOOS=ios", "GOARCH=arm64", "CGO_ENABLED=1"}, tags: targetTags(target)}}, nil
