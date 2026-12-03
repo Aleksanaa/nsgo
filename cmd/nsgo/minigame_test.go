@@ -93,7 +93,7 @@ func TestMiniGameProject(t *testing.T) {
 			p.MiniGame.Orientation = "landscape"
 			p.MiniGame.IOSHighPerformance = true
 			p.MiniProgram.AppID = map[string]string{mg.name: "mp-id"}
-			if _, err := writeMiniGame(p, mg, dir, []byte("module")); err != nil {
+			if _, err := writeMiniGame(p, mg, dir, []byte("module"), false); err != nil {
 				t.Fatal(err)
 			}
 			for _, name := range []string{"game.js", "game.json", mg.project, "nsgo/minigame.js", "nsgo/polyfills.js", "nsgo/runtime.js",
@@ -143,7 +143,7 @@ func TestMiniGameProject(t *testing.T) {
 			}
 			// Written twice, the files do not change.
 			before, _ := os.ReadFile(filepath.Join(dir, "game.json"))
-			if _, err := writeMiniGame(p, mg, dir, []byte("module")); err != nil {
+			if _, err := writeMiniGame(p, mg, dir, []byte("module"), false); err != nil {
 				t.Fatal(err)
 			}
 			if after, _ := os.ReadFile(filepath.Join(dir, "game.json")); string(after) != string(before) {
@@ -371,4 +371,53 @@ var WebAssembly = { instantiate() { return Promise.reject(new TypeError('WebAsse
 var why = null
 rt.instantiate(['TTWebAssembly', 'WebAssembly'], 'nsgo-app/app.wasm.br', {}).then(null, function (e) { why = e })`)
 	runJS(t, vm, `check(why && why.message === 'tt: no such subpackage', 'rejected with ' + why)`)
+}
+
+// TestMiniGameLoaderTakesTheScreenContextGoDrawsWith checks that a game built with shaders has the runtime try WebGL 2 on a canvas of its own before the loader paints the screen: where it works the loader clears through the screen's WebGL 2 context, which Go then draws on, and where it does not the loader paints in 2D and Go is told why; a game without shaders paints in 2D and tells Go nothing.
+func TestMiniGameLoaderTakesTheScreenContextGoDrawsWith(t *testing.T) {
+	vm := runRandomModule(t)
+	loadMiniGameRuntime(t, vm)
+	runJS(t, vm, `function glHost(version, links) {
+  var h = { asked: [], probe: null, clears: [], lost: 0 }
+  function gl(rec) {
+    return {
+      VERSION: 1, COMPILE_STATUS: 2, LINK_STATUS: 3, COLOR_BUFFER_BIT: 4, SCISSOR_TEST: 5, VERTEX_SHADER: 6, FRAGMENT_SHADER: 7,
+      getParameter: function () { return version },
+      createShader: function () { return {} }, shaderSource: function () {}, compileShader: function () {},
+      createProgram: function () { return {} }, attachShader: function () {}, linkProgram: function () {},
+      getShaderParameter: function () { return links }, getProgramParameter: function () { return links },
+      deleteProgram: function () {}, deleteShader: function () {},
+      getExtension: function (name) { return name === 'WEBGL_lose_context' ? { loseContext: function () { h.lost++ } } : null },
+      viewport: function () {}, enable: function () {}, disable: function () {},
+      scissor: function (x, y, w, hh) { this.box = [x, y, w, hh].join(' ') },
+      clearColor: function (r, g, b) { this.color = [r, g, b].map(function (c) { return Math.round(c * 255) }).join(' ') },
+      clear: function () { if (rec) h.clears.push(this.color + (this.box ? ' @ ' + this.box : '')); this.box = null },
+    }
+  }
+  var screenGL = gl(true)
+  h.screen = { width: 300, height: 200, getContext: function (type) { h.asked.push(type); return type === 'webgl2' ? screenGL : { save() {}, restore() {}, fillRect() { h.clears.push('2d') } } } }
+  h.api = { createCanvas: function () { h.probe = { getContext: function (type) { return type === 'webgl2' ? gl(false) : null } }; return h.probe } }
+  return h
+}
+var device = { pixelRatio: 2 }, colors = { background: '#000000', progress: '#ffffff' }
+var h = glHost('WebGL 2.0 (OpenGL ES 3.0 Chromium)', true)
+var s = minigame.screenContext(h, true)
+check(s.webgl2 === true && s.gl, 'a working WebGL 2 was refused: ' + s.webgl2)
+check(h.asked.join() === 'webgl2', 'the screen was asked for ' + h.asked.join())
+check(h.probe && h.lost === 1, 'the probe did not run on a canvas of its own or kept its context')
+minigame.paintLoader(s, h.screen, device, colors, 0.5)
+// 192 points at 2x is wider than 60% of 300 pixels: a 180 by 8 bar centred at y 96, which WebGL counts from the bottom; the track is white at 22% over black.
+check(h.clears.join('|') === '0 0 0|56 56 56 @ 60 96 180 8|255 255 255 @ 60 96 90 8', 'loader cleared ' + h.clears.join('|'))
+var cases = [['WebGL 1.0 (OpenGL ES 2.0)', true, "the host's webgl2 context is WebGL 1.0 (OpenGL ES 2.0)"], ['WebGL 2.0', false, "the host's WebGL 2 does not link a GLSL ES 3.00 program"]]
+cases.forEach(function (c) {
+  var h = glHost(c[0], c[1])
+  var s = minigame.screenContext(h, true)
+  check(s.webgl2 === c[2], 'verdict ' + s.webgl2)
+  check(h.asked.join() === '2d' && !s.gl && h.lost === 1, 'a failed probe left the screen asked for ' + h.asked.join())
+  minigame.paintLoader(s, h.screen, device, colors, 1)
+  check(h.clears.length === 3 && h.clears.every(function (c) { return c === '2d' }), 'the 2D loader painted ' + h.clears.join('|'))
+})
+h = glHost('WebGL 2.0', true)
+s = minigame.screenContext(h, false)
+check(s.webgl2 === undefined && !s.gl && h.probe === null && h.asked.join() === '2d', 'a game without shaders tried WebGL')`)
 }

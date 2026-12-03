@@ -245,3 +245,23 @@ func TestMiniGameKeepsTheTexturesItsPassReads(t *testing.T) {
 		t.Fatalf("%d textures kept under the bound", len(sg.textures))
 	}
 }
+
+// TestMiniGameFollowsTheRuntimesWebGL2Verdict checks that where the runtime tried WebGL 2 before its loader took the screen (minigame.js screenContext), Go takes its verdict without probing again: the screen's WebGL 2 context where it worked, 2D where it did not.
+func TestMiniGameFollowsTheRuntimesWebGL2Verdict(t *testing.T) {
+	h := newGLHarness(t)
+	h.host.Get("bridge").Set("webgl2", true)
+	if !h.gm.openGL() {
+		t.Fatal("the runtime's working WebGL 2 was refused")
+	}
+	if got := h.host.Get("canvases").Length(); got != 2 || h.contexts(0) != "webgl2" {
+		t.Fatalf("with the runtime's verdict Go made %d canvases and asked the screen for %q", got, h.contexts(0))
+	}
+	h = newGLHarness(t)
+	h.host.Get("bridge").Set("webgl2", "the host has no WebGL 2")
+	if h.gm.openGL() || h.gm.gl != nil {
+		t.Fatal("the game draws through a WebGL 2 the runtime refused")
+	}
+	if got := h.host.Get("canvases").Length(); got != 1 || h.contexts(0) != "" {
+		t.Fatalf("Go probed again (%d canvases) or asked the screen for %q", got, h.contexts(0))
+	}
+}

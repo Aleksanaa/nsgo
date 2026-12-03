@@ -74,7 +74,7 @@ func TestMiniGameSubpackagesLayout(t *testing.T) {
 			)
 			p.LaunchScreen = &projectcfg.LaunchScreen{Background: "#0b1020", Progress: "#f2c14e"}
 			dir := t.TempDir()
-			layout, err := writeMiniGame(p, mg, dir, []byte("module"))
+			layout, err := writeMiniGame(p, mg, dir, []byte("module"), false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -131,7 +131,7 @@ func TestMiniGameSubpackagesLayout(t *testing.T) {
 				os.RemoveAll(filepath.Join(dir, name))
 			}
 			before, _ := os.ReadFile(filepath.Join(dir, "nsgo", "config.js"))
-			if _, err := writeMiniGame(p, mg, dir, []byte("module")); err != nil {
+			if _, err := writeMiniGame(p, mg, dir, []byte("module"), false); err != nil {
 				t.Fatal(err)
 			}
 			if after, _ := os.ReadFile(filepath.Join(dir, "nsgo", "config.js")); string(after) != string(before) {
@@ -153,7 +153,7 @@ func TestMiniGameSubpackagesLayoutRefusals(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := miniGameTestProject(t, map[string]int{"lv1.png": 10, "lv2.yaml": 10}, tc.subs...)
-			if _, err := writeMiniGame(p, mg, t.TempDir(), []byte("module")); err == nil || !strings.Contains(err.Error(), tc.want) {
+			if _, err := writeMiniGame(p, mg, t.TempDir(), []byte("module"), false); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("error = %v, want %q", err, tc.want)
 			}
 		})
@@ -166,7 +166,7 @@ func TestMiniGameMainPackageErrorNamesResources(t *testing.T) {
 	const mb = 1 << 20
 	files := map[string]int{"monsters/big.png": 2 * mb, "monsters/mid.png": mb + mb/2, "ui/title.jpg": mb, "tiny.txt": 10}
 	dir := t.TempDir()
-	if _, err := writeMiniGame(miniGameTestProject(t, files), mg, dir, []byte("module")); err != nil {
+	if _, err := writeMiniGame(miniGameTestProject(t, files), mg, dir, []byte("module"), false); err != nil {
 		t.Fatal(err)
 	}
 	err := mg.checkSizes(measureMiniGame(dir))
@@ -180,7 +180,7 @@ func TestMiniGameMainPackageErrorNamesResources(t *testing.T) {
 	}
 	dir = t.TempDir()
 	p := miniGameTestProject(t, files, projectcfg.MiniGameSubpackage{Name: "monsters", Resources: []string{"monsters"}})
-	if _, err := writeMiniGame(p, mg, dir, []byte("module")); err != nil {
+	if _, err := writeMiniGame(p, mg, dir, []byte("module"), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := mg.checkSizes(measureMiniGame(dir)); err != nil {
@@ -190,10 +190,24 @@ func TestMiniGameMainPackageErrorNamesResources(t *testing.T) {
 	douyin, _ := miniGamePlatformOf("minigame_douyin")
 	dir = t.TempDir()
 	p = miniGameTestProject(t, map[string]int{"big/a.bin": 21 * mb}, projectcfg.MiniGameSubpackage{Name: "big", Resources: []string{"big"}})
-	if _, err := writeMiniGame(p, douyin, dir, []byte("module")); err != nil {
+	if _, err := writeMiniGame(p, douyin, dir, []byte("module"), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := douyin.checkSizes(measureMiniGame(dir)); err == nil || !strings.Contains(err.Error(), "subpackage big is") {
 		t.Fatalf("a 21 MB Douyin subpackage: %v", err)
+	}
+}
+
+// TestMiniGameConfigSaysWhetherTheGameDrawsWithWebGL checks that config.js tells the runtime a game built with shaders, whose loader must take the screen's WebGL 2 context before Go starts.
+func TestMiniGameConfigSaysWhetherTheGameDrawsWithWebGL(t *testing.T) {
+	mg, _ := miniGamePlatformOf("minigame_wechat")
+	for _, gl := range []bool{false, true} {
+		dir := t.TempDir()
+		if _, err := writeMiniGame(miniGameTestProject(t, map[string]int{"a.txt": 1}), mg, dir, []byte("module"), gl); err != nil {
+			t.Fatal(err)
+		}
+		if got := readMiniGameConfig(t, dir).WebGL; got != gl {
+			t.Errorf("built with shaders %v: config.js webgl = %v", gl, got)
+		}
 	}
 }

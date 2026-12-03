@@ -157,9 +157,62 @@ function loaderColors(colors = {}, dark = false) {
   return { background, progress }
 }
 
-/** Paints the loader on the screen: the background, and a bar 4 points high and at most 192 wide, filled to fraction (0 to 1), as the web's loading page shows. Go's first frame paints over it. */
-function paintLoader(screen, device, colors, fraction) {
-  const ctx = typeof screen.getContext === 'function' ? screen.getContext('2d') : null
+/** The screen's WebGL 2 attributes, minigame_gl.go's screenAttributes: a canvas keeps those it first gave its context with, and Go draws on the context the loader takes. */
+const SCREEN_GL = { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: true }
+
+/** Tries WebGL 2 for a game built with shaders on a canvas of its own, as minigame_gl.go's probeWebGL2 does, before the loader takes a context on the screen, which keeps the first kind it gives: the host must give a webgl2 context that says it is WebGL 2 and links a GLSL ES 3.00 program, which WeChat on iOS outside its high-performance modes is reported not to. Returns '' when it works, else why not; the probe's context is let go after. */
+function probeWebGL2(api) {
+  if (typeof api.createCanvas !== 'function') return 'the host makes no canvas to try WebGL 2 on'
+  let gl = null
+  try {
+    const canvas = api.createCanvas()
+    if (!canvas) return 'the host made no canvas to try WebGL 2 on'
+    canvas.width = 1
+    canvas.height = 1
+    gl = canvas.getContext('webgl2', SCREEN_GL)
+    if (!gl) return 'the host has no WebGL 2'
+    const version = gl.getParameter(gl.VERSION)
+    if (typeof version !== 'string' || !version.includes('WebGL 2')) return "the host's webgl2 context is " + version
+    const shader = (type, source) => {
+      const sh = gl.createShader(type)
+      gl.shaderSource(sh, source)
+      gl.compileShader(sh)
+      return sh
+    }
+    const vs = shader(gl.VERTEX_SHADER, '#version 300 es\nin vec2 p;\nvoid main() { gl_Position = vec4(p, 0.0, 1.0); }\n')
+    const fs = shader(gl.FRAGMENT_SHADER, '#version 300 es\nprecision mediump float;\nout vec4 c;\nvoid main() { c = vec4(1.0); }\n')
+    const prog = gl.createProgram()
+    gl.attachShader(prog, vs)
+    gl.attachShader(prog, fs)
+    gl.linkProgram(prog)
+    const linked = gl.getShaderParameter(vs, gl.COMPILE_STATUS) && gl.getShaderParameter(fs, gl.COMPILE_STATUS) && gl.getProgramParameter(prog, gl.LINK_STATUS)
+    gl.deleteProgram(prog)
+    gl.deleteShader(vs)
+    gl.deleteShader(fs)
+    return linked ? '' : "the host's WebGL 2 does not link a GLSL ES 3.00 program"
+  } catch (err) {
+    return errorText(err)
+  } finally {
+    const lose = gl && gl.getExtension('WEBGL_lose_context')
+    if (lose) lose.loseContext()
+  }
+}
+
+/** The screen's context the loader paints with: its WebGL 2 context in a game built with shaders (gl) where the host's works, which Go then draws on, else its 2D one. webgl2 is the verdict Go follows: true, why not, or undefined where the game draws in 2D. */
+function screenContext(host, gl) {
+  if (typeof host.screen.getContext !== 'function') return { ctx: null, webgl2: gl ? 'the screen gives no context' : undefined }
+  if (gl) {
+    const failure = probeWebGL2(host.api)
+    const ctx = failure ? null : host.screen.getContext('webgl2', SCREEN_GL)
+    if (ctx) return { ctx, gl: true, webgl2: true }
+    return { ctx: host.screen.getContext('2d'), webgl2: failure || 'the screen gives no WebGL 2 context' }
+  }
+  return { ctx: host.screen.getContext('2d'), webgl2: undefined }
+}
+
+/** Paints the loader on screen through surface, the context screenContext took on it: the background, and a bar 4 points high and at most 192 wide, filled to fraction (0 to 1), as the web's loading page shows. Go's first frame paints over it. */
+function paintLoader(surface, screen, device, colors, fraction) {
+  const { ctx, gl } = surface
   if (!ctx) return
   const r = device.pixelRatio
   const w = screen.width
@@ -168,6 +221,28 @@ function paintLoader(screen, device, colors, fraction) {
   const barH = Math.round(4 * r)
   const x = Math.round((w - barW) / 2)
   const y = Math.round((h - barH) / 2)
+  const filled = Math.round(barW * Math.max(0, Math.min(1, fraction)))
+  if (gl) {
+    // Clears of scissored rectangles, with no program to link: WebGL's rows count up from the bottom, and the track is the bar's color at 22% over the background, as 2D draws it.
+    const rgb = (hex) => [16, 8, 0].map((s) => ((parseInt(hex.slice(1), 16) >> s) & 255) / 255)
+    const bg = rgb(colors.background)
+    const fg = rgb(colors.progress)
+    const fill = (c, rx, rw) => {
+      if (rw <= 0) return
+      ctx.scissor(rx, h - y - barH, rw, barH)
+      ctx.clearColor(c[0], c[1], c[2], 1)
+      ctx.clear(ctx.COLOR_BUFFER_BIT)
+    }
+    ctx.viewport(0, 0, w, h)
+    ctx.disable(ctx.SCISSOR_TEST)
+    ctx.clearColor(bg[0], bg[1], bg[2], 1)
+    ctx.clear(ctx.COLOR_BUFFER_BIT)
+    ctx.enable(ctx.SCISSOR_TEST)
+    fill(bg.map((b, i) => b + (fg[i] - b) * 0.22), x, barW)
+    fill(fg, x, filled)
+    ctx.disable(ctx.SCISSOR_TEST)
+    return
+  }
   ctx.save()
   ctx.globalAlpha = 1
   ctx.fillStyle = colors.background
@@ -176,7 +251,7 @@ function paintLoader(screen, device, colors, fraction) {
   ctx.globalAlpha = 0.22
   ctx.fillRect(x, y, barW, barH)
   ctx.globalAlpha = 1
-  ctx.fillRect(x, y, Math.round(barW * Math.max(0, Math.min(1, fraction))), barH)
+  ctx.fillRect(x, y, filled, barH)
   ctx.restore()
 }
 
@@ -300,7 +375,9 @@ function start(host = gameHost()) {
     .map((s) => ({ name: s.name, bytes: Math.max(1, s.bytes || 0), done: 0 }))
   const total = preload.reduce((n, p) => n + p.bytes, 0)
   const colors = loaderColors(config.loader, device.dark)
-  const progress = () => paintLoader(host.screen, device, colors, preload.reduce((n, p) => n + p.bytes * p.done, 0) / total)
+  const surface = screenContext(host, config.webgl)
+  if (surface.webgl2 !== undefined) bridge.webgl2 = surface.webgl2
+  const progress = () => paintLoader(surface, host.screen, device, colors, preload.reduce((n, p) => n + p.bytes * p.done, 0) / total)
   return random
     .seed(generator, host.random, host)
     .then((s) => {
@@ -360,4 +437,4 @@ function start(host = gameHost()) {
     })
 }
 
-module.exports = { start, gameHost, gameAPI, gameDevice, resourcePackages, loaderColors, paintLoader, fingers }
+module.exports = { start, gameHost, gameAPI, gameDevice, resourcePackages, loaderColors, paintLoader, screenContext, probeWebGL2, fingers }

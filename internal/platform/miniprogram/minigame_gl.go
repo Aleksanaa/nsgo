@@ -165,8 +165,19 @@ func (gm *game) openGL() bool {
 	if !gm.screen.Truthy() || !gm.api.Truthy() {
 		return false
 	}
-	// A canvas keeps the first kind of context it gives, so the screen takes WebGL's only once a canvas of its own shows that it works.
-	if err := gm.probeWebGL2(); err != nil {
+	// A canvas keeps the first kind of context it gives, so the screen takes WebGL's only once a canvas of its own shows that it works. The runtime tries it before Go starts in a game built with shaders, as its loader paints the screen meanwhile and must take the context Go will draw with (minigame.js webGL2), and Go follows its verdict: true, or why not.
+	var err error
+	switch verdict := gm.bridge.Get("webgl2"); verdict.Type() {
+	case js.TypeBoolean:
+		if !verdict.Bool() {
+			err = errors.New("the runtime draws the screen in 2D")
+		}
+	case js.TypeString:
+		err = errors.New(verdict.String())
+	default:
+		err = gm.probeWebGL2()
+	}
+	if err != nil {
 		log.Printf("nsgo: the screen draws in 2D, without shader or GPU views: %v", err)
 		return false
 	}

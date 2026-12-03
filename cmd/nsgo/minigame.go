@@ -98,11 +98,11 @@ func buildMiniGame(ctx context.Context, p *project, mg miniGamePlatform, dir str
 	if tsx != "" {
 		return fmt.Errorf("mini games run Go apps alone: this app links package tsx: %w", errors.ErrUnsupported)
 	}
-	tags := minigameTags
+	tags, gl := minigameTags, false
 	if use, err := shaderUse(ctx, p, env, minigameTags...); err != nil {
 		return err
 	} else if use != "" {
-		tags = minigameGPUTags
+		tags, gl = minigameGPUTags, true
 		stage(ctx, "drawing with WebGL 2 for %s", use)
 		if w := mg.webGL2Warning(p); w != "" {
 			warnIn(ctx, "%s", w)
@@ -119,7 +119,7 @@ func buildMiniGame(ctx context.Context, p *project, mg miniGamePlatform, dir str
 		return err
 	}
 	stage(ctx, "writing the project")
-	layout, err := writeMiniGame(p, mg, dir, module)
+	layout, err := writeMiniGame(p, mg, dir, module, gl)
 	if err != nil {
 		return err
 	}
@@ -135,7 +135,7 @@ func buildMiniGame(ctx context.Context, p *project, mg miniGamePlatform, dir str
 			return err
 		}
 		// The module's size weighs the loader's progress.
-		if err := writeMiniGameConfig(p, mg, dir, layout); err != nil {
+		if err := writeMiniGameConfig(p, mg, dir, layout, gl); err != nil {
 			return err
 		}
 	}
@@ -225,6 +225,8 @@ type minigameConfig struct {
 	// Loader is the colors the runtime paints its progress bar in while the module and the preloaded subpackages load.
 	Loader minigameLoader    `json:"loader"`
 	Env    map[string]string `json:"env"`
+	// WebGL is set for a game built with shaders (minigameGPUTags): the runtime tries the host's WebGL 2 before its loader takes a context on the screen, the one Go then draws with.
+	WebGL bool `json:"webgl"`
 }
 
 // minigameLoader is the loader's colors, #RRGGBB, from nsgo.yaml's launch_screen; empty ones follow the system's appearance.
@@ -236,8 +238,8 @@ type minigameLoader struct {
 // miniGameShared are the mini programs' runtime files a mini game runs too: runtime.js for its codecs, loaders and Go's global object, and what it requires.
 var miniGameShared = []string{"api.js", "pixels.js", "random.js", "runtime.js", "signin.js", "speak.js", "tree.js", "updates.js"}
 
-// writeMiniGame writes the runtime, module and project files for mg to dir, with the resources laid out into nsgo.yaml's subpackages, and returns that layout. A project written before keeps its AppID, as a mini program's does.
-func writeMiniGame(p *project, mg miniGamePlatform, dir string, module []byte) (miniGameLayout, error) {
+// writeMiniGame writes the runtime, module and project files for mg to dir, with the resources laid out into nsgo.yaml's subpackages, and returns that layout; gl is set for a module built with shaders. A project written before keeps its AppID, as a mini program's does.
+func writeMiniGame(p *project, mg miniGamePlatform, dir string, module []byte, gl bool) (miniGameLayout, error) {
 	err := fs.WalkDir(minigameRuntime, "minigame", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
@@ -289,7 +291,7 @@ func writeMiniGame(p *project, mg miniGamePlatform, dir string, module []byte) (
 	if err != nil {
 		return layout, err
 	}
-	if err := writeMiniGameConfig(p, mg, dir, layout); err != nil {
+	if err := writeMiniGameConfig(p, mg, dir, layout, gl); err != nil {
 		return layout, err
 	}
 	files := map[string]any{"game.json": mg.game(p, layout), mg.project: mg.projectFile(p, dir)}
@@ -306,9 +308,9 @@ func writeMiniGame(p *project, mg miniGamePlatform, dir string, module []byte) (
 }
 
 // writeMiniGameConfig writes nsgo/config.js, what the runtime starts the game with, after the module and the resources are laid out, as it holds their sizes.
-func writeMiniGameConfig(p *project, mg miniGamePlatform, dir string, layout miniGameLayout) error {
+func writeMiniGameConfig(p *project, mg miniGamePlatform, dir string, layout miniGameLayout, gl bool) error {
 	cfg := minigameConfig{Platform: mg.name, Wasm: miniprogramSubpackage + "/app.wasm.br", Subpackage: miniprogramSubpackage,
-		ModuleBytes: dirSize(filepath.Join(dir, miniprogramSubpackage)), Subpackages: layout.subpackages, Assets: layout.assets, Env: map[string]string{}}
+		ModuleBytes: dirSize(filepath.Join(dir, miniprogramSubpackage)), Subpackages: layout.subpackages, Assets: layout.assets, Env: map[string]string{}, WebGL: gl}
 	if cfg.Subpackages == nil {
 		cfg.Subpackages = []miniGameSubpackage{}
 	}
