@@ -100,11 +100,8 @@ func TestMiniProgramPermissionWasmBridge(t *testing.T) {
 
 	// Synchronous throw in host API must not panic or hang.
 	throwing := js.Global().Get("Object").New()
-	boom := js.FuncOf(func(js.Value, []js.Value) any {
-		js.Global().Get("Function").New("throw new Error('boom')").Invoke()
-		return nil
-	})
-	defer boom.Release()
+	// A host's method throws in JS: a Go js.Func that panicked instead would unwind across the JS frame that called it, which Go's js/wasm runtime does not survive (the test binary then hangs on its next write to stdout).
+	boom := js.Global().Get("Function").New("throw new Error('boom')")
 	throwing.Set("getSetting", boom)
 	throwing.Set("openSetting", boom)
 	handlePermission(10, driver.PermissionRequest{Command: driver.PermissionCheck, Name: driver.PermissionCamera}, jsPermissionHost{api: throwing}, func(e driver.Event) { ev = e })
