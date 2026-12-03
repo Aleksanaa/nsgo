@@ -147,6 +147,15 @@ function alipay(api, my) {
       writeFileSync(filePath, data) {
         return fs.writeFileSync({ filePath, data })
       },
+      readFile(o) {
+        const opts = {
+          filePath: o.filePath,
+          success: (r) => o.success && o.success({ data: r && r.data }),
+          fail: (e) => o.fail && o.fail({ errMsg: String((e && (e.errorMessage || e.errMsg)) || 'readFile failed') }),
+        }
+        if (o.encoding) opts.encoding = o.encoding
+        fs.readFile(opts)
+      },
     }
   }
   api.request = (o) => {

@@ -556,3 +556,37 @@ assert(outerV.sent.length === 0, 'outerV duplicated same-axis inner drag: ' + JS
 		t.Fatal(err)
 	}
 }
+
+func TestMiniProgramAlipayReadFile(t *testing.T) {
+	vm := runMiniProgramModule(t, "api.js")
+	_, err := vm.RunString(`
+;(() => {
+const { apiOf } = module.exports
+function check(cond, msg) {
+  if (!cond) throw new Error(msg)
+}
+const asked = []
+const api = apiOf('alipay', {
+  getFileSystemManager() {
+    return {
+      readFile(o) {
+        asked.push(o)
+        if (o.filePath === '/resources/a.bin') o.success({ data: 'bytes' })
+        else o.fail({ error: 10022, errorMessage: 'file not exist' })
+      },
+    }
+  },
+})
+const fsm = api.getFileSystemManager()
+let data, failure
+fsm.readFile({ filePath: '/resources/a.bin', success: (r) => (data = r.data) })
+check(data === 'bytes', 'alipay readFile data')
+check(!('encoding' in asked[0]), 'alipay readFile passes no encoding unless asked')
+fsm.readFile({ filePath: '/resources/b.bin', fail: (e) => (failure = e.errMsg) })
+check(failure === 'file not exist', 'alipay readFile errorMessage as errMsg: ' + failure)
+})()
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+}

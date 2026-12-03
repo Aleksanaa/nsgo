@@ -106,9 +106,10 @@ func Run(app engine.App, opts Options) {
 	updater := s.initUpdates(opts)
 	s.engine = engine.Start(s, app, engine.Options{
 		Size: size, Environment: s.env, Appearance: opts.Appearance,
-		Updater: updater,
-		Storage: engine.NewStorage(&storage{api: s.api, prefix: "nsgo:" + id + ":"}),
-		Secrets: s.secretsStore(),
+		Updater:   updater,
+		Storage:   engine.NewStorage(&storage{api: s.api, prefix: "nsgo:" + id + ":"}),
+		Secrets:   s.secretsStore(),
+		ReadAsset: newAssetReader(s.api, packageResourceRoots...).read,
 	})
 	s.registerFonts(opts.Fonts)
 	s.registerAutomation()
