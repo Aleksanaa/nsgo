@@ -3,10 +3,13 @@
 package miniprogram
 
 import (
+	"errors"
+	"fmt"
 	goimage "image"
 	"log"
 	"math"
 	"strconv"
+	"strings"
 	"syscall/js"
 	"unsafe"
 
@@ -21,6 +24,8 @@ import (
 //
 // A shader view, a GPU view or an effect stands among the views, so the painter walks them once per run of 2D drawing between two such items (screen.go's segments): each walk paints its run onto the 2D canvas, which is drawn onto the screen, then GL draws the item that ends the run at its place, its clip's box and its alpha. A shader view renders its program into a framebuffer of its own, a GPU view runs package webgl's backend with that framebuffer as its swapchain, and an effect renders its program over a picture of its children painted on a 2D canvas of their own; each is then drawn onto the screen through its view's transform. A canvas's shaded op (canvasshade) is rendered the same way and read back onto the canvas's 2D context, so it stays under what the drawing draws after it.
 //
+// Each run's drawing is kept in a texture of its own, so a frame where only GL's pictures changed (a GPU view's frame, a shader's animated lanes) draws the runs and the items again without walking the views or uploading anything.
+//
 // Transitions, screen and navigation shaders, a picture of the backdrop, the GPU views' multisampling and the context's loss are not drawn or handled: the views show as they are.
 
 // screenAttributes are the screen context's attributes: premultiplied as the 2D canvas it stands in for, no depth or stencil buffer of its own (a GPU view has its own), and its pixels kept between the frames a game draws nothing new in.
@@ -30,14 +35,16 @@ var screenAttributes = map[string]any{"alpha": true, "premultipliedAlpha": true,
 type screenWebGL struct {
 	gm *game
 	gl js.Value
-	// layer is the 2D canvas the views are painted on, and layerTex its texture.
-	layer, layerTex js.Value
-	width, height   int
-	blit            blitProgram
-	views           map[*view]*glView
-	// textures are the loaded images shaders read, by ImageSource.Key, and pixels those of images of pixels, by the core's copy, kept for the pass that drew them last.
-	textures map[any]glTexture
-	pixels   map[*goimage.RGBA]*shadePixels
+	// layer is the 2D canvas the views are painted on.
+	layer         js.Value
+	width, height int
+	// segments are what the last walk of the views drew, one per run of 2D drawing: the texture its drawing was uploaded to and the GL item that ends it. A frame where only GL's pictures changed (a GPU view's frame, a shader's animated lanes) draws them again (replay) without walking the views or uploading their 2D drawing.
+	segments []glSegment
+	blit     blitProgram
+	views    map[*view]*glView
+	// textures are the loaded images shaders read, by ImageSource.Key, and pixels those of images of pixels, by the core's copy, each with the pass that drew it last.
+	textures map[any]*passTexture
+	pixels   map[*goimage.RGBA]*passTexture
 	pass     uint64
 	// canvas draws canvases' shaded ops.
 	canvas *canvasShading
@@ -48,10 +55,21 @@ type glTexture struct {
 	w, h float64
 }
 
-type shadePixels struct {
+// passTexture is a texture with the pass that read it last, which the pass's end keeps.
+type passTexture struct {
 	glTexture
 	used uint64
 }
+
+// glSegment is a run of 2D drawing a walk drew: tex holds its drawing where drew is set, and item is the GL item that ends it, none for the last.
+type glSegment struct {
+	tex  js.Value
+	drew bool
+	item glItem
+}
+
+// maxImageTextures bounds the loaded images' textures kept past the pass that read them, as the image cache's 64 sources.
+const maxImageTextures = 64
 
 // glTarget is a framebuffer drawn into and the texture it holds, w × h pixels, with depth where a GPU view asks for it.
 type glTarget struct {
@@ -142,26 +160,79 @@ void main() {
 // maxTarget bounds a shader's target and an effect's picture on each side, in pixels.
 const maxTarget = 4096
 
-// openGL takes the screen's WebGL 2 context and reports whether the game draws through it; where the host has none the screen stays a 2D canvas and GPU views are unsupported.
+// openGL takes the screen's WebGL 2 context and reports whether the game draws through it; where the host has none that works the screen stays a 2D canvas and GPU views are unsupported.
 func (gm *game) openGL() bool {
 	if !gm.screen.Truthy() || !gm.api.Truthy() {
+		return false
+	}
+	// A canvas keeps the first kind of context it gives, so the screen takes WebGL's only once a canvas of its own shows that it works.
+	if err := gm.probeWebGL2(); err != nil {
+		log.Printf("nsgo: the screen draws in 2D, without shader or GPU views: %v", err)
 		return false
 	}
 	gl := gm.screen.Call("getContext", "webgl2", screenAttributes)
 	if !gl.Truthy() {
 		return false
 	}
-	sg := &screenWebGL{gm: gm, gl: gl, views: map[*view]*glView{}, textures: map[any]glTexture{}, pixels: map[*goimage.RGBA]*shadePixels{}}
+	sg := &screenWebGL{gm: gm, gl: gl, views: map[*view]*glView{}, textures: map[any]*passTexture{}, pixels: map[*goimage.RGBA]*passTexture{}}
 	if !sg.linkBlit() {
-		// The screen's context is WebGL's now, and nothing can draw on it.
+		// The probe linked this program, so the screen's context differs from the probe's; it is WebGL's now, and nothing can draw on it.
 		log.Printf("nsgo: the screen's WebGL 2 context does not link the program that draws on it")
 	}
 	sg.layer = gm.api.Call("createOffscreenCanvas", map[string]any{"type": "2d", "width": 1, "height": 1})
-	sg.layerTex = sg.newTexture(gl.Get("LINEAR"))
 	gm.canvas = &jsScreen{ctx: sg.layer.Call("getContext", "2d"), api: gm.api}
 	gm.gl = sg
 	gm.m.gl = sg.item
 	return true
+}
+
+// probeWebGL2 tries WebGL 2 on a canvas of its own, which createCanvas makes offscreen after the screen: the host must give it a webgl2 context that says it is WebGL 2 and links the program the screen draws with. A host may answer webgl2 with a context that does neither, as WeChat on iOS outside its high-performance modes is reported to. The probe's context is let go after.
+func (gm *game) probeWebGL2() error {
+	api := gm.api
+	if api.Get("createCanvas").Type() != js.TypeFunction {
+		return errors.New("the host makes no canvas to try WebGL 2 on")
+	}
+	var probeErr error
+	err := jsError(func() {
+		canvas := api.Call("createCanvas")
+		if !canvas.Truthy() {
+			probeErr = errors.New("the host made no canvas to try WebGL 2 on")
+			return
+		}
+		canvas.Set("width", 1)
+		canvas.Set("height", 1)
+		gl := canvas.Call("getContext", "webgl2", screenAttributes)
+		if !gl.Truthy() {
+			probeErr = errors.New("the host has no WebGL 2")
+			return
+		}
+		defer func() {
+			if ext := gl.Call("getExtension", "WEBGL_lose_context"); ext.Truthy() {
+				ext.Call("loseContext")
+			}
+		}()
+		if version := gl.Call("getParameter", gl.Get("VERSION")); version.Type() != js.TypeString || !strings.Contains(version.String(), "WebGL 2") {
+			probeErr = fmt.Errorf("the host's webgl2 context is %s", version.String())
+			return
+		}
+		probe := &screenWebGL{gm: gm, gl: gl}
+		if !probe.linkBlit() {
+			probeErr = errors.New("the host's WebGL 2 does not link the program the screen draws with")
+			return
+		}
+		gl.Call("deleteVertexArray", probe.blit.vao)
+		gl.Call("deleteProgram", probe.blit.prog)
+	})
+	if err != nil {
+		return err
+	}
+	return probeErr
+}
+
+// invalidateGL has the next frame draw GL's pictures again, over the views' 2D drawing as the screen last painted it.
+func (gm *game) invalidateGL() {
+	gm.dirty = true
+	gm.m.startTicking()
 }
 
 // EnableCanvasShaders implements driver.CanvasShaderEnabler: canvases draw their shaded ops through the screen's context.
@@ -186,7 +257,7 @@ func (gm *game) SubmitGPU(frame driver.GPUFrame) {
 		return
 	}
 	g.gpu.backend.Submit(frame)
-	gm.invalidate()
+	gm.invalidateGL()
 }
 
 // ratio is the screen's pixels per point.
@@ -203,7 +274,7 @@ func (gm *game) stepGL() {
 	if sg == nil {
 		return
 	}
-	gm.m.animator.ChangedShaders(func(driver.NodeID) { gm.invalidate() })
+	gm.m.animator.ChangedShaders(func(driver.NodeID) { gm.invalidateGL() })
 	for v, g := range sg.views {
 		if g.gpu != nil {
 			sg.syncGPU(v, g.gpu)
@@ -211,13 +282,30 @@ func (gm *game) stepGL() {
 	}
 }
 
-// paintGL paints the screen through WebGL, one walk of the views per segment; it reports false where the game draws in 2D.
-func (gm *game) paintGL(background driver.Color) bool {
+// paintGL paints the screen through WebGL, one walk of the views per segment; where redraw is false and the screen kept its size, it draws the segments the last walk drew again instead, GL's pictures as they are now. It reports false where the game draws in 2D.
+func (gm *game) paintGL(background driver.Color, redraw bool) bool {
 	sg := gm.gl
 	if sg == nil {
 		return false
 	}
-	sg.begin(gm.canvas.width, gm.canvas.height)
+	width, height := gm.canvas.width, gm.canvas.height
+	if !redraw && len(sg.segments) > 0 && sg.width == width && sg.height == height {
+		sg.begin(width, height)
+		for i := range sg.segments {
+			seg := &sg.segments[i]
+			if seg.drew {
+				sg.blitLayer(seg.tex)
+			}
+			if seg.item.v != nil {
+				sg.draw(seg.item, false)
+			}
+		}
+		gm.painter.animating = false
+		gm.painter.waiting = gm.painter.waiting[:0]
+		sg.endPass()
+		return true
+	}
+	sg.begin(width, height)
 	gm.painter.gl = sg
 	animating := false
 	var waiting []driver.NodeID
@@ -226,12 +314,22 @@ func (gm *game) paintGL(background driver.Color) bool {
 		gm.painter.paint(gm.m.viewport, background)
 		animating = animating || gm.painter.animating
 		waiting = append(waiting, gm.painter.waiting...)
-		sg.flush()
-		it := gm.painter.item
-		if it.v == nil {
+		if segment == len(sg.segments) {
+			sg.segments = append(sg.segments, glSegment{tex: js.Undefined()})
+		}
+		seg := &sg.segments[segment]
+		sg.flush(seg)
+		seg.item = gm.painter.item
+		if seg.item.v == nil {
+			for _, rest := range sg.segments[segment+1:] {
+				if !rest.tex.IsUndefined() {
+					sg.gl.Call("deleteTexture", rest.tex)
+				}
+			}
+			sg.segments = sg.segments[:segment+1]
 			break
 		}
-		sg.draw(it)
+		sg.draw(seg.item, true)
 	}
 	gm.painter.animating = animating
 	gm.painter.waiting = append(gm.painter.waiting[:0], waiting...)
@@ -350,16 +448,24 @@ func (sg *screenWebGL) begin(width, height int) {
 	gl.Call("clear", gl.Get("COLOR_BUFFER_BIT"))
 }
 
-// flush draws what the walk painted on the 2D canvas onto the screen and clears the canvas for the next.
-func (sg *screenWebGL) flush() {
+// flush draws what the walk painted on the 2D canvas onto the screen, keeping it in seg's texture for frames that draw it again, and clears the canvas for the next.
+func (sg *screenWebGL) flush(seg *glSegment) {
 	c := sg.gm.canvas
+	seg.drew = c.drew
 	if !c.drew {
+		// A run that drew nothing holds no texture.
+		if !seg.tex.IsUndefined() {
+			sg.gl.Call("deleteTexture", seg.tex)
+			seg.tex = js.Undefined()
+		}
 		return
 	}
 	c.drew = false
-	sg.upload(sg.layerTex, sg.layer, true)
-	sg.blitTexture(sg.layerTex, affine{1, 0, 0, 1, 0, 0}, float64(sg.width), float64(sg.height), false,
-		[4]float64{0, 0, float64(sg.width), float64(sg.height)}, 1)
+	if seg.tex.IsUndefined() {
+		seg.tex = sg.newTexture(sg.gl.Get("LINEAR"))
+	}
+	sg.upload(seg.tex, sg.layer, true)
+	sg.blitLayer(seg.tex)
 	ctx := c.ctx
 	ctx.Call("save")
 	ctx.Call("setTransform", 1, 0, 0, 1, 0, 0)
@@ -367,8 +473,14 @@ func (sg *screenWebGL) flush() {
 	ctx.Call("restore")
 }
 
-// draw draws it, the item that ended a walk, onto the screen.
-func (sg *screenWebGL) draw(it glItem) {
+// blitLayer draws tex, a run of 2D drawing of the screen's size, over the screen.
+func (sg *screenWebGL) blitLayer(tex js.Value) {
+	sg.blitTexture(tex, affine{1, 0, 0, 1, 0, 0}, float64(sg.width), float64(sg.height), false,
+		[4]float64{0, 0, float64(sg.width), float64(sg.height)}, 1)
+}
+
+// draw draws it, the item that ended a walk, onto the screen; fresh is set when the walk just painted an effect's picture, which is uploaded then.
+func (sg *screenWebGL) draw(it glItem, fresh bool) {
 	g := sg.views[it.v]
 	if g == nil {
 		return
@@ -387,8 +499,11 @@ func (sg *screenWebGL) draw(it glItem) {
 		}
 		if g.pictureTex.IsUndefined() {
 			g.pictureTex = sg.newTexture(sg.gl.Get("NEAREST"))
+			fresh = true
 		}
-		sg.upload(g.pictureTex, g.pictureCanvas, true)
+		if fresh {
+			sg.upload(g.pictureTex, g.pictureCanvas, true)
+		}
 		ov := g.shader.Overflow
 		tw, th := w+2*ov, h+2*ov
 		pic := glTexture{tex: g.pictureTex, w: float64(g.picture.width), h: float64(g.picture.height)}
@@ -398,12 +513,20 @@ func (sg *screenWebGL) draw(it glItem) {
 	}
 }
 
-// endPass lets the textures of pixels no pass read since the one before go: each version is a copy of its own.
+// endPass lets the textures of pixels no pass read since the one before go, as each version is a copy of its own, and, past maxImageTextures, those of the loaded images this pass did not read.
 func (sg *screenWebGL) endPass() {
 	for px, t := range sg.pixels {
 		if t.used+1 < sg.pass {
 			sg.gl.Call("deleteTexture", t.tex)
 			delete(sg.pixels, px)
+		}
+	}
+	if len(sg.textures) > maxImageTextures {
+		for key, t := range sg.textures {
+			if t.used != sg.pass {
+				sg.gl.Call("deleteTexture", t.tex)
+				delete(sg.textures, key)
+			}
 		}
 	}
 }
@@ -688,6 +811,10 @@ func (sg *screenWebGL) render(v *view, g *glView, w, h float64, textures func(i 
 			sg.gl.Call("deleteBuffer", g.prog.ubo)
 		}
 		g.program, g.prog = sh.Program, sg.link(sh.Program)
+		if g.prog == nil {
+			// kind no longer draws v through GL, which the next walk splits its runs by.
+			sg.gm.invalidate()
+		}
 	}
 	p := g.prog
 	if p == nil {
@@ -768,7 +895,7 @@ func (sg *screenWebGL) texture(src driver.ImageSource, id driver.NodeID) (glText
 		// The core's copy is premultiplied already.
 		sg.unpack(false)
 		gl.Call("texImage2D", gl.Get("TEXTURE_2D"), 0, gl.Get("RGBA"), w, h, 0, gl.Get("RGBA"), gl.Get("UNSIGNED_BYTE"), bytes)
-		sg.pixels[px] = &shadePixels{glTexture: t, used: sg.pass}
+		sg.pixels[px] = &passTexture{glTexture: t, used: sg.pass}
 		return t, density, true
 	}
 	if src.Offscreen != nil {
@@ -780,8 +907,9 @@ func (sg *screenWebGL) texture(src driver.ImageSource, id driver.NodeID) (glText
 		density = 1
 	}
 	key := src.Key()
-	if t, ok := sg.textures[key]; ok {
-		return t, density, true
+	if t := sg.textures[key]; t != nil {
+		t.used = sg.pass
+		return t.glTexture, density, true
 	}
 	im := sg.gm.canvasImage(src, id)
 	if !im.loaded {
@@ -791,16 +919,11 @@ func (sg *screenWebGL) texture(src driver.ImageSource, id driver.NodeID) (glText
 	if w <= 0 || h <= 0 {
 		return glTexture{}, 0, false
 	}
-	if len(sg.textures) >= 64 {
-		for _, t := range sg.textures {
-			gl.Call("deleteTexture", t.tex)
-		}
-		clear(sg.textures)
-	}
 	t := glTexture{tex: sg.newTexture(gl.Get("NEAREST")), w: w, h: h}
 	// Programs read premultiplied colors, the image's top row first.
 	sg.upload(t.tex, im.img, true)
-	sg.textures[key] = t
+	// The pass's end lets go of images past maxImageTextures, never one this pass reads: a draw binds its images one after another.
+	sg.textures[key] = &passTexture{glTexture: t, used: sg.pass}
 	return t, density, true
 }
 

@@ -16,4 +16,4 @@ func (gm *game) openGL() bool { return false }
 func (gm *game) stepGL() {}
 
 // paintGL reports that the screen is painted in 2D.
-func (gm *game) paintGL(driver.Color) bool { return false }
+func (gm *game) paintGL(driver.Color, bool) bool { return false }

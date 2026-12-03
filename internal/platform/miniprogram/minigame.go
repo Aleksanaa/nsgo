@@ -22,6 +22,8 @@ type game struct {
 	canvas *jsScreen
 	// dirty is set when the screen shows something no longer so.
 	dirty bool
+	// drawn is set while the views' 2D drawing is as the screen last painted it: a game drawing through WebGL then draws its GL items again over the 2D drawing it kept, without walking the views (minigame_gl.go).
+	drawn bool
 	// kb is the host's keyboard over the text fields (keyboard.go).
 	kb fieldKeyboard
 	// speaker plays the app's sounds, players and PCM outputs (minigame_audio.go).
@@ -101,6 +103,7 @@ func (gm *game) EnableCanvas() { enableCanvasDrawer() }
 // invalidate has the next frame paint the screen.
 func (gm *game) invalidate() {
 	gm.dirty = true
+	gm.drawn = false
 	gm.m.startTicking()
 }
 
@@ -152,6 +155,9 @@ func (gm *game) event(args []js.Value) {
 // paintScreen paints the views onto the screen canvas, sized for the device by the runtime.
 func (gm *game) paintScreen() {
 	gm.dirty = false
+	// What invalidates the views while they paint has the next frame paint them again.
+	redraw := !gm.drawn
+	gm.drawn = true
 	ratio := float64(gm.env.PixelRatio)
 	if ratio <= 0 {
 		ratio = 2
@@ -168,7 +174,7 @@ func (gm *game) paintScreen() {
 	if gm.dark() {
 		background = 0x000000ff
 	}
-	if !gm.paintGL(background) {
+	if !gm.paintGL(background, redraw) {
 		gm.painter.paint(gm.m.viewport, background)
 	}
 	gm.images.endPass()
