@@ -222,6 +222,7 @@ check(screen.width === 1125 && screen.height === 2436, 'screen ' + screen.width 
 var bridge = window.g.nsgoMP
 check(bridge.screen === screen, 'the bridge has no screen')
 check(bridge.platform === 'wechat', 'platform ' + bridge.platform)
+check(bridge.secureRandom === true, 'a game seeded from the secure source reports weak')
 check(bridge.assetPath('l1.yaml') === 'subpackages/levels/resources/l1.yaml', 'asset in a subpackage ' + bridge.assetPath('l1.yaml'))
 check(bridge.assetPath('a.png') === 'resources/a.png', 'asset in the main package ' + bridge.assetPath('a.png'))
 check(bridge.assetRoots('theme.m4a').join() === '/subpackages/music/resources/,subpackages/music/resources/', 'roots ' + bridge.assetRoots('theme.m4a').join())
@@ -277,6 +278,37 @@ answers.levels.reject({ errMsg: 'loadSubpackage:fail network' })`)
 check(packages.pending('l1.yaml') === 'levels', 'a failed subpackage is not pending')
 read('l1.yaml')`)
 	runJS(t, vm, `check(asked.join() === 'music,levels,levels', 'a failed load was not tried again: ' + asked.join())`)
+}
+
+// TestMiniGameRuntimeStartsWithoutASecureSource checks that a host with no secure random source, as Douyin's mini games may be, still starts the game, seeded from weak entropy, with the bridge's secureRandom false so Go reports core.Env.HasSecureRandom false.
+func TestMiniGameRuntimeStartsWithoutASecureSource(t *testing.T) {
+	vm := runRandomModule(t)
+	loadMiniGameRuntime(t, vm)
+	runJS(t, vm, `var warned = []
+console.warn = function (m) { warned.push(m) }
+// The prelude makes Math.random throw; weakEntropy draws on it here.
+Math.random = function () { return 0.25 }
+var host = {
+  api: {}, screen: { width: 0, height: 0 },
+  loadSubpackage(name) { log.push('load:' + name); return Promise.resolve() },
+  instantiate() { log.push('instantiate'); return Promise.resolve({ instance: {} }) },
+  device() { return { width: 10, height: 10, pixelRatio: 1 } },
+  measure() { return 0 }, measureMetrics() { return null },
+  random: random.hostSource({}),
+  setTimeout() { return 1 }, clearTimeout() {}, requestFrame() { return 1 }, cancelFrame() {}, on() {},
+}
+var game = null, failed = null
+minigame.start(host).then(function (gm) { game = gm }, function (e) { failed = e })`)
+	runJS(t, vm, `if (failed) throw failed
+check(host.random === null, 'the stand-in host has a secure source')
+check(game, 'the game did not start without a secure source')
+check(log.join() === 'load:nsgo-app,instantiate,polyfills,run', 'start order ' + log.join())
+check(window.g.nsgoMP.secureRandom === false, 'a weakly seeded game reports secure')
+check(warned.length === 1 && /no secure random source/.test(warned[0]), 'warnings ' + JSON.stringify(warned))
+var bytes = new Uint8Array(16)
+window.g.crypto.getRandomValues(bytes)
+check(bytes.some(function (b) { return b !== 0 }), 'getRandomValues served zeros')
+game.stop()`)
 }
 
 // TestMiniGameRuntimeBridgeReportsLoadFailures checks the bridge Go calls: loadSubpackage answers null once loaded and the host's errMsg when the load fails.

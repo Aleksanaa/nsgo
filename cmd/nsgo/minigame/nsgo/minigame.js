@@ -243,6 +243,8 @@ function start(host = gameHost()) {
     canSignIn: signin.available(config.platform, host.api),
     signIn: (options) => signin.signIn(config.platform, host.api, options),
     canSpeak: false,
+    // Whether crypto.getRandomValues was seeded from the host's secure source (random.js), set before Go runs; Go reports it as core.Env.HasSecureRandom.
+    secureRandom: false,
     updates: updateManager(['none', 'steam'].includes(config.env?.NSGO_UPDATE_CHANNEL) ? null : host.api),
     pixelImages: false,
     pixelCanvas: (bytes, width, height) => pixels.offscreen(host.api, bytes, width, height),
@@ -284,7 +286,7 @@ function start(host = gameHost()) {
     loadFont: (path) => (typeof host.api.loadFont === 'function' ? host.api.loadFont(path) || null : null),
   }
   const generator = random.createGenerator()
-  let stopSeeding = null
+  let seeding = null
   const g = goGlobal(host, bridge, generator)
   goExec(g, TextEncoder, TextDecoder, g.performance, g.crypto, { Instance: Object })
   const go = new g.Go()
@@ -301,7 +303,10 @@ function start(host = gameHost()) {
   const progress = () => paintLoader(host.screen, device, colors, preload.reduce((n, p) => n + p.bytes * p.done, 0) / total)
   return random
     .seed(generator, host.random, host)
-    .then((stop) => (stopSeeding = stop))
+    .then((s) => {
+      seeding = s
+      bridge.secureRandom = s.secure
+    })
     .then(() => {
       progress()
       return Promise.all(
@@ -343,7 +348,7 @@ function start(host = gameHost()) {
         stop() {
           stopped = true
           if (typeof bridge.closeUpdates === 'function') bridge.closeUpdates()
-          if (stopSeeding) stopSeeding()
+          if (seeding) seeding.stop()
           if (frame != null) host.cancelFrame(frame)
         },
       }
