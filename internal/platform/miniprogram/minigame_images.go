@@ -2,9 +2,13 @@
 
 package miniprogram
 
-import "github.com/nsgo-dev/nsgo/internal/driver"
+import (
+	"time"
 
-// imageInfo answers ItemImageInfo (core.Scope.ImageSize, PrefetchImage) in a mini game, whose API has no getImageInfo for the mini program's answer to call: the image loads as the screen draws it, through the canvas's createImage into the canvas image cache, after the subpackage holding an asset: path, and the views that show it next draw it from there. A failed load answers with the subpackage's or the host's error.
+	"github.com/nsgo-dev/nsgo/internal/driver"
+)
+
+// imageInfo answers ItemImageInfo (core.Scope.ImageSize, PrefetchImage) in a mini game, whose API has no getImageInfo for the mini program's answer to call: the image loads as the screen draws it, through the canvas's createImage into the canvas image cache, after the subpackage holding an asset: path, and the views that show it next draw it from there. A failed load answers with the subpackage's or the host's error. An image that failed earlier loads again at once, its subpackage too, whatever its draws' backoff says: the request is the app asking again, as a Retry button does, and the web backend loads again on every request.
 func (gm *game) imageInfo(it *driver.MountItem) {
 	count := it.Count
 	answer := func(ev driver.Event) {
@@ -33,6 +37,9 @@ func (gm *game) imageInfo(it *driver.MountItem) {
 			text = im.err.Error()
 		}
 		answer(driver.Event{Text: text})
+	}
+	if cached, ok := gm.images.peek(src.Key()); ok && cached.failed {
+		cached.retryAt = time.Time{}
 	}
 	im := gm.canvasImage(src, 0)
 	if im.loaded || im.failed {

@@ -104,10 +104,10 @@ func TestMiniGameImageInfoLoadsThroughCreateImage(t *testing.T) {
 	if ev.Count != 8 || !strings.Contains(ev.Text, "createImage:fail https://example.com/bad.png") {
 		t.Fatalf("failed image info = %+v, want the host's error", ev)
 	}
-	// Asked again before the backoff, the failed image answers at once from the cache.
+	// Asked again within its draws' backoff, the failed image loads again, as an app's Retry asks it to.
 	ev = info(9, "https://example.com/bad.png")
-	if ev.Count != 9 || ev.Text == "" || api.Get("created").Int() != 2 {
-		t.Fatalf("image info again = %+v with %d images made, want the error and no new image", ev, api.Get("created").Int())
+	if ev.Count != 9 || ev.Text == "" || api.Get("created").Int() != 3 {
+		t.Fatalf("image info again = %+v with %d images made, want the error from a new load", ev, api.Get("created").Int())
 	}
 }
 
@@ -125,6 +125,18 @@ func TestMiniGameImageInfoReportsTheSubpackage(t *testing.T) {
 	ev := waitEvent(t, events, driver.EventImageInfo)
 	if ev.Count != 3 || !strings.Contains(ev.Text, "subpackage art, which holds hero.png, did not load: loadSubpackage:fail network") {
 		t.Fatalf("image info = %+v, want the subpackage's error", ev)
+	}
+	// Asked again at once, it asks for the subpackage again instead of waiting out the backoff.
+	asked := 0
+	gm.assetNeed = func(p string, done func(error)) bool {
+		asked++
+		return true
+	}
+	gm.mu.Lock()
+	gm.service(&driver.MountItem{Kind: driver.ItemImageInfo, Count: 4, Image: &driver.ImageConfig{Source: driver.ImageSource{URI: "asset:hero.png"}}})
+	gm.unlock()
+	if ev := waitEvent(t, events, driver.EventImageInfo); ev.Count != 4 || ev.Text != "" || asked != 1 {
+		t.Fatalf("image info again = %+v after %d subpackage requests, want the image from a new request", ev, asked)
 	}
 }
 
