@@ -181,7 +181,7 @@ func TestMiniPublishTargets(t *testing.T) {
 		}
 	}
 	for _, target := range []string{"", "miniprogram_qq", "miniprogram_alipay", "web"} {
-		if _, err := prepareMiniPublish(miniPublishOptions{target: target, version: "1.0.0"}, t.TempDir(), "", ""); err == nil || !strings.Contains(err.Error(), "minigame_wechat") {
+		if _, err := prepareMiniPublish(t.Context(), miniPublishOptions{target: target, version: "1.0.0"}, t.TempDir(), "", ""); err == nil || !strings.Contains(err.Error(), "minigame_wechat") {
 			t.Errorf("target %q error = %v", target, err)
 		}
 	}
@@ -190,10 +190,10 @@ func TestMiniPublishTargets(t *testing.T) {
 func TestMiniPublishRefusesBeforeRunning(t *testing.T) {
 	e := setupMiniPublish(t)
 	opts := miniPublishOptions{target: "minigame_wechat"}
-	if _, err := prepareMiniPublish(opts, e.dir, miniTestPEM, ""); err == nil || !strings.Contains(err.Error(), "needs a completed nsgo build -target minigame_wechat") {
+	if _, err := prepareMiniPublish(t.Context(), opts, e.dir, miniTestPEM, ""); err == nil || !strings.Contains(err.Error(), "needs a completed nsgo build -target minigame_wechat") {
 		t.Errorf("missing build error = %v", err)
 	}
-	if _, err := prepareMiniPublish(opts, filepath.Join(e.dir, "nowhere.zip"), miniTestPEM, ""); err == nil || !strings.Contains(err.Error(), "neither an NSGo project nor a built") {
+	if _, err := prepareMiniPublish(t.Context(), opts, filepath.Join(e.dir, "nowhere.zip"), miniTestPEM, ""); err == nil || !strings.Contains(err.Error(), "neither an NSGo project nor a built") {
 		t.Errorf("missing path error = %v", err)
 	}
 	built := e.built(t, "minigame_wechat", "touristappid")
@@ -216,16 +216,62 @@ func TestMiniPublishRefusesBeforeRunning(t *testing.T) {
 			e.built(t, "minigame_wechat", miniTestWeChatAppID)
 			tc.path = built
 		}
-		if _, err := prepareMiniPublish(tc.opts, tc.path, miniTestPEM, tc.env); err == nil || !strings.Contains(err.Error(), tc.want) {
+		if _, err := prepareMiniPublish(t.Context(), tc.opts, tc.path, miniTestPEM, tc.env); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: error = %v, want %q", tc.name, err, tc.want)
 		}
 	}
 	e.built(t, "minigame_douyin", miniTestDouyinAppID)
-	if _, err := prepareMiniPublish(miniPublishOptions{target: "minigame_douyin"}, e.dir, "", "tt9999999999999999"); err == nil || !strings.Contains(err.Error(), "was built for AppID") {
+	if _, err := prepareMiniPublish(t.Context(), miniPublishOptions{target: "minigame_douyin"}, e.dir, "", "tt9999999999999999"); err == nil || !strings.Contains(err.Error(), "was built for AppID") {
 		t.Errorf("AppID mismatch error = %v", err)
 	}
 	if calls := e.calls(t); calls != nil {
 		t.Errorf("a tool ran before the checks passed: %q", calls)
+	}
+}
+
+// A mini game's AppID is the one nsgo build gives its project: minigame.appid, else the AppID the built project.config.json keeps, else miniprogram.appid; a mini program's stays miniprogram.appid.
+func TestMiniPublishResolvesAGamesAppIDAsBuildDoes(t *testing.T) {
+	e := setupMiniPublish(t)
+	const game, kept = "wx1111111111111111", "wx2222222222222222"
+	yaml := func(minigame string) {
+		text := "name: TestGame\nversion: 1.2.3\nminiprogram:\n  appid:\n    wechat: " + miniTestWeChatAppID + "\n"
+		if minigame != "" {
+			text += "minigame:\n  appid:\n    wechat: " + minigame + "\n"
+		}
+		makeItchFile(t, filepath.Join(e.dir, "nsgo.yaml"), text)
+	}
+	for _, tc := range []struct {
+		name, minigame, built, key, want string
+	}{
+		{"minigame.appid", game, game, "", game},
+		{"minigame.appid with a key", game, kept, miniTestPEM, game},
+		{"kept by a developer tool", "", kept, miniTestPEM, kept},
+		{"miniprogram.appid", "", miniTestWeChatAppID, "", miniTestWeChatAppID},
+	} {
+		yaml(tc.minigame)
+		e.built(t, "minigame_wechat", tc.built)
+		m, err := prepareMiniPublish(t.Context(), miniPublishOptions{target: "minigame_wechat"}, e.dir, tc.key, "")
+		if err != nil {
+			t.Errorf("%s: %v", tc.name, err)
+			continue
+		}
+		if m.appID != tc.want {
+			t.Errorf("%s: AppID %s, want %s", tc.name, m.appID, tc.want)
+		}
+		m.close()
+	}
+	// A mini program's built project with another AppID is refused, naming its key.
+	yaml(game)
+	e.built(t, "miniprogram_wechat", game)
+	if _, err := prepareMiniPublish(t.Context(), miniPublishOptions{target: "miniprogram_wechat"}, e.dir, "", ""); err == nil || !strings.Contains(err.Error(), "miniprogram.appid.wechat") {
+		t.Errorf("mini program AppID mismatch error = %v", err)
+	}
+	e.built(t, "minigame_wechat", kept)
+	if _, err := prepareMiniPublish(t.Context(), miniPublishOptions{target: "minigame_wechat"}, e.dir, "", ""); err == nil || !strings.Contains(err.Error(), "minigame.appid.wechat") {
+		t.Errorf("mini game AppID mismatch error = %v", err)
+	}
+	if calls := e.calls(t); calls != nil {
+		t.Errorf("a tool ran: %q", calls)
 	}
 }
 

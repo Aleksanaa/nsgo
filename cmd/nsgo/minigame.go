@@ -111,7 +111,7 @@ func buildMiniGame(ctx context.Context, p *project, mg miniGamePlatform, dir str
 		return err
 	}
 	if _, from := mg.appID(p, dir); from == appIDMiniProgram {
-		warnIn(ctx, "the %s mini game takes miniprogram.appid.%s, a mini program's AppID, which a game project does not open with: set minigame.appid.%s to the game's own", mg.title, mg.name, mg.name)
+		mg.warnMiniProgramAppID(ctx)
 	}
 	if mg.checkSizes(measureMiniGame(dir)) != nil {
 		stage(ctx, "compiling Go without inlining")
@@ -210,7 +210,7 @@ type minigameConfig struct {
 	Subpackages []miniGameSubpackage `json:"subpackages"`
 	Assets      map[string]string    `json:"assets"`
 	// Loader is the colors the runtime paints its progress bar in while the module and the preloaded subpackages load.
-	Loader minigameLoader     `json:"loader"`
+	Loader minigameLoader    `json:"loader"`
 	Env    map[string]string `json:"env"`
 }
 
@@ -361,6 +361,11 @@ func (mg miniGamePlatform) appID(p *project, dir string) (string, int) {
 		return id, appIDMiniProgram
 	}
 	return mg.tourist, appIDTourist
+}
+
+// warnMiniProgramAppID warns that appID took nsgo.yaml's miniprogram.appid for mg, as build and publish do.
+func (mg miniGamePlatform) warnMiniProgramAppID(ctx context.Context) {
+	warnIn(ctx, "the %s mini game takes miniprogram.appid.%s, a mini program's AppID, which a game project does not open with: set minigame.appid.%s to the game's own", mg.title, mg.name, mg.name)
 }
 
 // projectFile is the project file mg's developer tool reads, a game's.

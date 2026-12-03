@@ -717,7 +717,7 @@ nsgo publish miniprogram -target minigame_wechat -preview qr.png
 nsgo publish miniprogram -target minigame_wechat -version 1.2.0 -desc "新关卡"
 ```
 
-不带 `-preview` 时，它上传 `-version`（`major.minor.patch`，默认为应用的 `version`）和 `-desc`（最多 200 个字符，默认为 `nsgo <version>`），供平台审核。`-preview` 把预览二维码写入 PNG 文件并打印它的 `file://` URL；`-check` 只检查本机能否上传。AppID 取 `NSGO_MINIPROGRAM_APP_ID`，否则取 `miniprogram.appid.<平台>`，再否则取项目构建时的 AppID；测试号 AppID 不能上传，命令会拒绝。
+不带 `-preview` 时，它上传 `-version`（`major.minor.patch`，默认为应用的 `version`）和 `-desc`（最多 200 个字符，默认为 `nsgo <version>`），供平台审核。`-preview` 把预览二维码写入 PNG 文件并打印它的 `file://` URL；`-check` 只检查本机能否上传。AppID 取 `NSGO_MINIPROGRAM_APP_ID`，否则取 `build` 为项目确定的 AppID：小程序取 `miniprogram.appid.<平台>`；小游戏取 `minigame.appid.<平台>`，否则取构建出的 `project.config.json` 中保留的 AppID，再否则取 `miniprogram.appid.<平台>` 并给出同样的警告；仍没有时取项目构建时的 AppID；测试号 AppID 不能上传，命令会拒绝。
 
 | 平台 | `PATH` 上的工具 | 登录方式 |
 | --- | --- | --- |

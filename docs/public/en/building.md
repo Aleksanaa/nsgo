@@ -819,7 +819,7 @@ nsgo publish miniprogram -target minigame_wechat -preview qr.png
 nsgo publish miniprogram -target minigame_wechat -version 1.2.0 -desc "New levels"
 ```
 
-Without `-preview` it uploads `-version` (`major.minor.patch`, else the app's `version`) with `-desc`, at most 200 characters, else `nsgo <version>`, for the platform's review. `-preview` writes the preview's QR code to the PNG file and prints its `file://` URL; `-check` only checks that this machine can upload. The AppID is `NSGO_MINIPROGRAM_APP_ID`, else `miniprogram.appid.<platform>`, else the one the project was built with; the tourist AppID cannot upload, and the command refuses it.
+Without `-preview` it uploads `-version` (`major.minor.patch`, else the app's `version`) with `-desc`, at most 200 characters, else `nsgo <version>`, for the platform's review. `-preview` writes the preview's QR code to the PNG file and prints its `file://` URL; `-check` only checks that this machine can upload. The AppID is `NSGO_MINIPROGRAM_APP_ID`, else the one `build` gives the project: a mini program's `miniprogram.appid.<platform>`, a mini game's `minigame.appid.<platform>`, else the AppID its built `project.config.json` keeps, else `miniprogram.appid.<platform>` with the same warning; else the one the project was built with; the tourist AppID cannot upload, and the command refuses it.
 
 | Platform | Tool on `PATH` | Signs in with |
 | --- | --- | --- |

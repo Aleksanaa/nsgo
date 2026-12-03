@@ -57,6 +57,30 @@ func (t miniPublishTarget) compileType() string {
 	return "miniprogram"
 }
 
+// appIDKey is the nsgo.yaml key that names the target's AppID, by platform.
+func (t miniPublishTarget) appIDKey() string {
+	if t.game {
+		return "minigame.appid"
+	}
+	return "miniprogram.appid"
+}
+
+// projectAppID is the AppID nsgo.yaml gives the target's project, built in dir, as nsgo build resolves it: a mini program's miniprogram.appid; a mini game's minigame.appid, else the AppID its built project.config.json keeps, else its miniprogram.appid with build's warning; "" for none.
+func (t miniPublishTarget) projectAppID(ctx context.Context, p *project, dir string) string {
+	if !t.game {
+		return p.MiniProgram.AppID[t.platform]
+	}
+	mg, _ := miniGamePlatformOf(t.name)
+	id, from := mg.appID(p, dir)
+	switch from {
+	case appIDMiniProgram:
+		mg.warnMiniProgramAppID(ctx)
+	case appIDTourist:
+		return ""
+	}
+	return id
+}
+
 func (t miniPublishTarget) title() string {
 	vendor := map[string]string{"wechat": "WeChat", "douyin": "Douyin"}[t.platform]
 	if t.game {
@@ -113,7 +137,7 @@ func publishMiniProgram(ctx context.Context, args []string) error {
 	if err := parseCommand(flags, args, 1); err != nil {
 		return err
 	}
-	m, err := prepareMiniPublish(o, flags.Arg(0), os.Getenv("NSGO_MINIPROGRAM_UPLOAD_KEY"), strings.TrimSpace(os.Getenv("NSGO_MINIPROGRAM_APP_ID")))
+	m, err := prepareMiniPublish(ctx, o, flags.Arg(0), os.Getenv("NSGO_MINIPROGRAM_UPLOAD_KEY"), strings.TrimSpace(os.Getenv("NSGO_MINIPROGRAM_APP_ID")))
 	if err != nil {
 		return err
 	}
@@ -128,7 +152,7 @@ func publishMiniProgram(ctx context.Context, args []string) error {
 }
 
 // prepareMiniPublish checks everything that needs no network, finds the tool and writes a key given as text to a private file, before any step runs.
-func prepareMiniPublish(o miniPublishOptions, path, key, envAppID string) (*miniPublisher, error) {
+func prepareMiniPublish(ctx context.Context, o miniPublishOptions, path, key, envAppID string) (*miniPublisher, error) {
 	t, ok := miniPublishTargetOf(o.target)
 	if !ok {
 		names := make([]string, len(miniPublishTargets))
@@ -173,7 +197,7 @@ func prepareMiniPublish(o miniPublishOptions, path, key, envAppID string) (*mini
 	}
 	m.appID = envAppID
 	if m.appID == "" && p != nil {
-		m.appID = p.MiniProgram.AppID[t.platform]
+		m.appID = t.projectAppID(ctx, p, dir)
 	}
 	if m.appID == "" {
 		m.appID = built.AppID
@@ -185,7 +209,7 @@ func prepareMiniPublish(o miniPublishOptions, path, key, envAppID string) (*mini
 	m.ci = t.platform == "wechat" && key != ""
 	if !m.ci && built.AppID != m.appID {
 		// DevTools, tmg and tma upload with the AppID in project.config.json, whatever this command is told.
-		return nil, fmt.Errorf("publish miniprogram: %s was built for AppID %q, not %s; build it again with miniprogram.appid.%s set in nsgo.yaml", rel(filepath.Join(dir, "project.config.json")), built.AppID, m.appID, t.platform)
+		return nil, fmt.Errorf("publish miniprogram: %s was built for AppID %q, not %s; build it again with %s.%s set in nsgo.yaml", rel(filepath.Join(dir, "project.config.json")), built.AppID, m.appID, t.appIDKey(), t.platform)
 	}
 	if err := m.findTool(); err != nil {
 		return nil, err
