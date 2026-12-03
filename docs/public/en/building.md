@@ -850,7 +850,9 @@ The module goes in the `nsgo-app` subpackage, loaded before Go starts, and the a
 
 Sounds, players and `audio.NewOutput` play through the host's WebAudioContext and InnerAudioContext from the start, with no tap to unlock them, and pause while the game is in the background; a player's bytes and data URLs are written to the user data folder for it.
 
-Mini games are experimental, with what mini programs lack and more: no app fonts, and neither `net/http` nor WebSockets yet, and a text field types through the platform's keyboard, with no caret or selection drawn in the field. Neither platform's tool has run one yet.
+A text field the user taps, or the app focuses, opens the platform's keyboard, whose own bar above it shows the text being edited (a masked field's text too); its confirm button submits as the field's submit behavior says, closing the keyboard blurs the field, and the field shows a caret after its text but no selection. App fonts (`nsgo.Fonts`, `Scope.RegisterFont`) are written to the game's user data folder and loaded with the game's `loadFont`. Haptics, the clipboard and opening links work as in mini programs, and there is no back button.
+
+Mini games are experimental, with what mini programs lack and more: neither `net/http` nor WebSockets yet. Neither platform's tool has run one yet.
 
 ## HarmonyOS
 
