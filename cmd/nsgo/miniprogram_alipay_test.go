@@ -358,6 +358,8 @@ assert(
 			return rtVM.ToValue(map[string]any{"globalOf": func() any { return nil }, "apiOf": func() any { return nil }})
 		case "./atlas.js":
 			return atlas
+		case "./random.js":
+			return randomModule(t, rtVM)
 		case "./wasm_exec.js":
 			v, _ := rtVM.RunString(`(function (g) {
 				g.Go = function () {
@@ -382,6 +384,7 @@ assert(
 var listeners = {}
 var host = {
   api: {},
+  random: function (n) { return Promise.resolve(new Uint8Array(n).fill(1)) },
   loadSubpackage: function () { return Promise.resolve() },
   instantiate: function () { return Promise.resolve({ instance: {} }) },
   device: function () { return { width: 375, height: 812 } },

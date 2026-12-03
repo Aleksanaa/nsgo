@@ -23,6 +23,7 @@ const config = require('./config.js')
 const { globalOf, apiOf } = require('./api.js')
 const { updateManager } = require('./updates.js')
 const drawAtlas = require('./atlas.js')
+const random = require('./random.js')
 
 // Where each platform loads WebAssembly from the code package: its own
 // object, as WeChat's WXWebAssembly, then the standard one.
@@ -124,6 +125,8 @@ function mpHost(platform = config.platform || 'wechat') {
       return [asc, desc, (small && small.actualBoundingBoxAscent) || 0, (cap && cap.actualBoundingBoxAscent) || 0]
     },
     device: () => device(api),
+    // The secure random source crypto.getRandomValues is seeded from (random.js).
+    random: random.hostSource(api, globalCrypto()),
     now: () => Date.now(),
     setTimeout: (f, ms) => setTimeout(f, ms),
     clearTimeout: (t) => clearTimeout(t),
@@ -131,6 +134,12 @@ function mpHost(platform = config.platform || 'wechat') {
       if (typeof api[name] === 'function') api[name](f)
     },
   }
+}
+
+/** The host's own standard crypto object, if its global has one. */
+function globalCrypto() {
+  /* global crypto */
+  return typeof crypto !== 'undefined' ? crypto : undefined
 }
 
 /** The global object name names, as mini programs run no code they
@@ -219,8 +228,8 @@ function osOf(platform = '', system = '') {
   return 'ios'
 }
 
-/** The global object Go runs in. */
-function goGlobal(host, bridge) {
+/** The global object Go runs in; its crypto is generator, seeded before Go runs. */
+function goGlobal(host, bridge, generator) {
   const started = Date.now()
   const g = {
     Object,
@@ -250,12 +259,7 @@ function goGlobal(host, bridge) {
     setTimeout: (f, ms) => host.setTimeout(f, ms),
     clearTimeout: (t) => host.clearTimeout(t),
     performance: { now: () => Date.now() - started },
-    crypto: {
-      getRandomValues(a) {
-        for (let i = 0; i < a.length; i++) a[i] = Math.floor(Math.random() * 256)
-        return a
-      },
-    },
+    crypto: { getRandomValues: (a) => generator.getRandomValues(a) },
     nsgoMP: bridge,
     nsgoWasm: { drawAtlas },
   }
@@ -328,12 +332,16 @@ function start(page, host = mpHost()) {
       }
     },
   }
-  const g = goGlobal(host, bridge)
+  const generator = random.createGenerator()
+  let stopSeeding = null
+  const g = goGlobal(host, bridge, generator)
   goExec(g, TextEncoder, TextDecoder, g.performance, g.crypto, { Instance: Object })
   const go = new g.Go()
   go.env = Object.assign({}, config.env, { NSGO_WASM: 'nsgoWasm' })
-  return host
-    .loadSubpackage(config.subpackage)
+  return random
+    .seed(generator, host.random, host)
+    .then((stop) => (stopSeeding = stop))
+    .then(() => host.loadSubpackage(config.subpackage))
     .then(() => host.instantiate(config.wasm, go.importObject))
     .then((result) => {
       go.run(result.instance || result).catch((err) => console.error('nsgo: the app stopped', err))
@@ -366,6 +374,7 @@ function start(page, host = mpHost()) {
           speaker.close()
           if (typeof bridge.closeUpdates === 'function') bridge.closeUpdates()
           stopped = true
+          if (stopSeeding) stopSeeding()
           pixels.clear()
           if (frameTimer != null) host.clearTimeout(frameTimer)
         },
