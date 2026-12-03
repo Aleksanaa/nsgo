@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/scrollbar"
 )
 
 // List anchoring can precede the new content size in a mount batch. The browser must see that size before it clamps the relative scroll.
@@ -162,11 +163,14 @@ func TestScrollViewsDrawTheirOwnBar(t *testing.T) {
 	if v.bar.drag != nil || v.sc.bar {
 		t.Error("the drag outlived the pointer going up")
 	}
-	// A faded bar leaves presses on it to the content (#3089).
-	v.bar.shown = 0
+	// A faded bar leaves presses on it to the content (#3089). Its last show is put a full hold back on the page's clock, which may have started under IndicatorHold ago.
+	v.bar.shown = now() - float64(scrollbar.IndicatorHold.Milliseconds()) - 1
 	s.fadeBar(v)
+	if v.bar.on {
+		t.Fatal("the bar held for IndicatorHold did not fade")
+	}
 	at := v.bar.thumb.Call("getBoundingClientRect")
-	if hit := doc.Call("elementFromPoint", at.Get("left").Float()+3, at.Get("top").Float()+16); v.bar.on || hit.Equal(v.bar.grab) {
+	if hit := doc.Call("elementFromPoint", at.Get("left").Float()+3, at.Get("top").Float()+16); hit.Equal(v.bar.grab) {
 		t.Error("a press on the faded thumb takes it")
 	}
 }
