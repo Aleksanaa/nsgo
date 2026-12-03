@@ -191,7 +191,8 @@ func (gm *game) openGL() bool {
 		log.Printf("nsgo: the screen's WebGL 2 context does not link the program that draws on it")
 	}
 	sg.layer = gm.api.Call("createOffscreenCanvas", map[string]any{"type": "2d", "width": 1, "height": 1})
-	gm.canvas = &jsScreen{ctx: sg.layer.Call("getContext", "2d"), api: gm.api}
+	// The layer is offscreen, which the friend ranking's shared canvas may not be drawn onto, so a game drawing with WebGL leaves the ranking out until GL draws it as a texture (https://github.com/nsgo-dev/nsgo/issues/3107).
+	gm.canvas = &jsScreen{ctx: sg.layer.Call("getContext", "2d"), api: gm.api, offscreen: true}
 	gm.gl = sg
 	gm.m.gl = sg.item
 	return true

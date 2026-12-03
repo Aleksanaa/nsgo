@@ -21,6 +21,8 @@ type jsScreen struct {
 	layers []screenLayer
 	// drew is set when something was drawn since it was last cleared: a mini game with WebGL uploads its 2D drawing only then.
 	drew bool
+	// offscreen is set when ctx is an offscreen canvas's (nsgo dev -automation's screenshots, and the 2D canvas of a game drawing with WebGL), which the friend ranking's shared canvas may not be drawn onto.
+	offscreen bool
 }
 
 type screenLayer struct{ canvas, ctx js.Value }
@@ -181,13 +183,17 @@ func (sc surfaceContent) image(v *view, c *driver.ImageConfig, box driver.Size) 
 	var natural driver.Size
 	// key is what the picture is drawn from, which its tinted copies are kept by.
 	var key any
-	if src.URI == driver.MiniProgramRankingURI {
+	ranking := src.URI == driver.MiniProgramRankingURI
+	if ranking {
+		// WeChat's open data guide lets the shared canvas be drawn onto the screen canvas only, never an offscreen one: a screenshot and a layer leave it out, and it is drawn untinted, as a tinted copy is an offscreen canvas that would also miss the ranking's later redraws.
+		if sc.screen.offscreen || len(sc.screen.under) > 0 {
+			return true
+		}
 		img = s.sharedCanvas()
 		if !img.Truthy() || img.Get("width").Float() <= 0 || img.Get("height").Float() <= 0 {
 			return true
 		}
 		s.sharedShown = true
-		key = driver.MiniProgramRankingURI
 		natural = driver.Size{Width: driver.Points(img.Get("width").Float() / sc.ratio), Height: driver.Points(img.Get("height").Float() / sc.ratio)}
 	} else if src.Pixels != nil {
 		key = src.Pixels
@@ -225,7 +231,7 @@ func (sc surfaceContent) image(v *view, c *driver.ImageConfig, box driver.Size) 
 		}
 	}
 	fit := c.ResizeMode.Fit(natural, box, c.Position)
-	if tint := v.style.TintColor; tint != 0 {
+	if tint := v.style.TintColor; tint != 0 && !ranking {
 		img = sc.tinted(img, tintKey{key, tint, int(math.Ceil(float64(fit.Size.Width) * sc.ratio)), int(math.Ceil(float64(fit.Size.Height) * sc.ratio))})
 	}
 	ctx.Call("save")

@@ -227,6 +227,33 @@ func TestScreenRoundsImagesAndLayersOnlyGroups(t *testing.T) {
 	}
 }
 
+// TestScreenDrawsTheRankingOnlyOnTheScreen checks that a fading group holding the friend ranking draws each part at its alpha rather than through a layer, as the ranking's shared canvas may not be drawn onto an offscreen canvas.
+func TestScreenDrawsTheRankingOnlyOnTheScreen(t *testing.T) {
+	for _, uri := range []string{"asset:a.png", driver.MiniProgramRankingURI} {
+		h := &fakeHost{}
+		m := newMounter(h)
+		m.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+			{Kind: driver.ItemCreate, ID: 1, View: driver.KindView},
+			{Kind: driver.ItemCreate, ID: 2, View: driver.KindView},
+			{Kind: driver.ItemCreate, ID: 3, View: driver.KindImage},
+			{Kind: driver.ItemInsert, ID: 2, Parent: 1},
+			{Kind: driver.ItemInsert, ID: 3, Parent: 2},
+			frame(1, 0, 0, 375, 600), frame(2, 0, 0, 200, 200), frame(3, 0, 0, 100, 100),
+			{Kind: driver.ItemViewStyle, ID: 2, ViewStyle: &driver.ViewStyle{Opacity: 0.5}},
+			{Kind: driver.ItemImage, ID: 3, Image: &driver.ImageConfig{Source: driver.ImageSource{URI: uri}}},
+		}})
+		_, r := painted(m)
+		layered := slices.ContainsFunc(r.log, func(s string) bool { return strings.HasPrefix(s, "beginLayer") })
+		ranking := uri == driver.MiniProgramRankingURI
+		if layered == ranking || !r.has("image 3 100x100") {
+			t.Fatalf("%s: layered %v:\n%s", uri, layered, strings.Join(r.log, "\n"))
+		}
+		if ranking && !r.has("globalAlpha=0.5", "image 3 100x100") {
+			t.Fatalf("the ranking's group draws at its alpha:\n%s", strings.Join(r.log, "\n"))
+		}
+	}
+}
+
 func TestScreenStartsAnimationsMountedWhileIdleNow(t *testing.T) {
 	h := &fakeHost{}
 	m := newMounter(h)

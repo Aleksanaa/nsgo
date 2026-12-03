@@ -93,7 +93,12 @@ calls.onShow[0]({ scene: 1007, query: { level: '5' } })
 off()
 check(JSON.stringify(shown) === '[[["level","5"]]]' && calls.offShow[0] === calls.onShow[0], 'a game listens with onShow and stops with offShow')
 hostjs.createHost('wechat', wx, {}).onShow(function () {})
-check(calls.onAppShow.length === 1, 'a mini program listens with onAppShow')`)
+check(calls.onAppShow.length === 1, 'a mini program listens with onAppShow')
+var old = { onShow: function (f) { old.listener = f } }
+var after = 0
+hostjs.createHost('wechat', old, { game: true }).onShow(function () { after++ })()
+old.listener({ scene: 1001 })
+check(after === 0, 'a host without offShow keeps the listener, which stops calling once stopped')`)
 }
 
 func TestMiniProgramHostShare(t *testing.T) {
@@ -203,6 +208,48 @@ try { h.ad('interstitial', 'u', null, ev) } catch (e) { thrown = e }
 check(thrown, 'a host without the maker throws for Go to report')`)
 }
 
+// TestMiniProgramHostSharesARewardedAd checks that Go ads on one host object, as WeChat's and Douyin's mini games hand every create the same rewarded ad, each get only their own close and error, and that the object is destroyed with the last of them.
+func TestMiniProgramHostSharesARewardedAd(t *testing.T) {
+	vm := hostTestVM(t)
+	runJS(t, vm, `var on = {}, log = []
+var single = { load: function () { log.push('load'); return Promise.resolve() }, show: function () { log.push('show'); return Promise.resolve() }, destroy: function () { log.push('destroy') } }
+;['Load', 'Error', 'Close'].forEach(function (n) {
+  single['on' + n] = function (f) { (on[n] = on[n] || []).push(f) }
+  single['off' + n] = function (f) { on[n] = (on[n] || []).filter(function (g) { return g !== f }) }
+})
+function fire(n, x) { (on[n] || []).slice().forEach(function (f) { f(x) }) }
+var h = hostjs.createHost('wechat', { createRewardedVideoAd: function () { return single } }, { game: true })
+var events = []
+function ev(name) { return { load: function () {}, close: function (c) { events.push(name + ':close:' + c) }, error: function (e) { events.push(name + ':error:' + e.code) }, resize: function () {} } }
+var shop = h.ad('rewarded', 'u', null, ev('shop')), level = h.ad('rewarded', 'u', null, ev('level'))
+check(on.Close.length === 1 && on.Error.length === 1, 'the shared ad is listened to once')
+fire('Error', { errCode: 1000 })
+level.show(function () {})
+fire('Close', { isEnded: true })
+shop.load(function () {})
+fire('Error', { errCode: 1004 })
+check(events.join() === 'shop:error:1000,level:error:1000,level:close:true,shop:error:1004', 'events ' + events.join())
+shop.destroy()
+check(log.indexOf('destroy') < 0 && on.Close.length === 1, 'the other Go ad keeps the host ad')
+events = []
+fire('Close', { isEnded: false })
+check(events.join() === 'level:close:false', 'the remaining ad still closes ' + events.join())
+level.destroy()
+level.destroy()
+check(log.filter(function (x) { return x === 'destroy' }).length === 1 && on.Close.length === 0 && on.Error.length === 0 && on.Load.length === 0, 'the last Go ad destroys it')
+var again = h.ad('rewarded', 'u', null, ev('again'))
+check(on.Close.length === 1, 'a destroyed shared ad is listened to anew')
+var tries = 0, shown = 'none'
+single.show = function () { tries++; return tries === 1 ? Promise.reject({ errMsg: 'no ad', errCode: 1004 }) : Promise.resolve() }
+log = []
+again.show(function (e) { shown = e })
+var failed = 'none'
+var never = { load: function () { return Promise.reject({ errMsg: 'no fill', errCode: 1004 }) }, show: function () { return Promise.reject({ errMsg: 'not loaded', errCode: 1 }) }, onLoad: function () {}, onError: function () {}, onClose: function () {} }
+hostjs.createHost('wechat', { createInterstitialAd: function () { return never } }, { game: true }).ad('interstitial', 'i', null, ev('i')).show(function (e) { failed = e })`)
+	runJS(t, vm, `check(shown === null && tries === 2 && log.join() === 'load', 'a show with nothing loaded loads and shows once more ' + shown + ' ' + tries + ' ' + log.join())
+check(failed && failed.code === 1004, 'a load that fails answers its error ' + JSON.stringify(failed))`)
+}
+
 func TestMiniProgramHostPaymentSubscribeAndClub(t *testing.T) {
 	vm := hostTestVM(t)
 	runJS(t, vm, `var answered = []
@@ -225,6 +272,10 @@ pay('douyin', true, false, ['requestGamePayment'])
 pay('wechat', false, false, ['requestVirtualPayment'])
 pay('wechat', true, true, [])
 check(answered[0].cancelled && answered[1].cancelled && !answered[2].cancelled && answered[2].code === -15001 && answered[3].unsupported, 'failures ' + JSON.stringify(answered))
+failures.requestMidasPayment = { errMsg: 'requestMidasPayment:fail 支付取消', errCode: 7 }
+answered = []
+pay('wechat', true, false, ['requestMidasPayment'])
+check(answered[0].cancelled, 'WeChat Midas reports 7 as a cancellation ' + JSON.stringify(answered))
 answers.requestSubscribeMessage = { errMsg: 'requestSubscribeMessage:ok', t1: 'accept', t2: 'reject', other: 'x' }
 var subs
 hostjs.createHost('wechat', stub(['requestSubscribeMessage']), {}).subscribe(['t1', 't2', 't3'], function (e, r) { subs = r })

@@ -152,7 +152,7 @@ function shareOf(platform, game, c) {
   return out
 }
 
-/** Whether a host's failure is the user cancelling, by the payment codes the platforms document (-2 everywhere, and WeChat Midas's 1) or a message that says so. */
+/** Whether a host's failure is the user cancelling, by the payment codes the platforms document (-2 everywhere, and WeChat requestMidasPayment's 1 and 7) or a message that says so. */
 function cancelled(e, codes = []) {
   return codes.includes(e.code) || /cancel/i.test(e.message)
 }
@@ -173,17 +173,91 @@ function createHost(platform, api, { game = false, openData = '' } = {}) {
     if (!openContext && has('ranking')) openContext = api.getOpenDataContext()
     return openContext
   }
+  // The rewarded and interstitial ads Go ads hold, by host object: each listens once, sends a close to the owner that last showed it and an error to the one that last loaded or showed it (every owner when none has), and is destroyed with its last owner.
+  const sharedAds = new Map()
+  const sharedAd = (ad, kind) => {
+    let s = sharedAds.get(ad)
+    if (s) return s
+    s = { owners: new Set(), asker: null, shower: null }
+    s.onLoad = () => {
+      for (const o of s.owners) o.events.load()
+    }
+    s.onError = (e) => {
+      const f = failure(e)
+      for (const o of s.asker ? [s.asker] : [...s.owners]) o.events.error(f)
+    }
+    // A rewarded ad's close says whether the video played to its end; WeChat's base libraries before 2.1.0 pass nothing, which their documentation reads as watched.
+    s.onClose = (r) => {
+      if (s.shower) s.shower.events.close(kind !== 'rewarded' || r == null || r.isEnded !== false)
+    }
+    ad.onLoad(s.onLoad)
+    ad.onError(s.onError)
+    ad.onClose(s.onClose)
+    sharedAds.set(ad, s)
+    return s
+  }
+  // A banner, one host object per Go ad, loads as it is made and has no load(): load answers with its last load or error, or waits for the first.
+  const bannerAd = (ad, events, promised) => {
+    const onLoad = () => events.load()
+    const onError = (e) => events.error(failure(e))
+    const onResize = (r) => events.resize((r && r.width) || 0, (r && r.height) || 0)
+    ad.onLoad(onLoad)
+    ad.onError(onError)
+    if (typeof ad.onResize === 'function') ad.onResize(onResize)
+    let result
+    const waiting = []
+    const settle = (r) => {
+      result = r
+      for (const f of waiting.splice(0)) f(r)
+    }
+    const onSettleLoad = () => settle(null)
+    const onSettleError = (e) => settle(failure(e))
+    ad.onLoad(onSettleLoad)
+    ad.onError(onSettleError)
+    return {
+      load(done) {
+        if (result !== undefined) return done(result)
+        waiting.push(once(done))
+      },
+      show(done) {
+        try {
+          promised(ad.show(), done)
+        } catch (e) {
+          done(failure(e))
+        }
+      },
+      hide() {
+        if (typeof ad.hide === 'function') ad.hide()
+      },
+      destroy() {
+        if (typeof ad.offLoad === 'function') {
+          ad.offLoad(onLoad)
+          ad.offLoad(onSettleLoad)
+        }
+        if (typeof ad.offError === 'function') {
+          ad.offError(onError)
+          ad.offError(onSettleError)
+        }
+        if (typeof ad.offResize === 'function') ad.offResize(onResize)
+        if (typeof ad.destroy === 'function') ad.destroy()
+      },
+    }
+  }
   const host = {
     apis,
     /** The options the game or program launched with. */
     launch: () => launchOf(api.getLaunchOptionsSync()),
-    /** Calls fn with the options of each return to the foreground; returns what stops it. */
+    /** Calls fn with the options of each return to the foreground; returns what stops it, after which fn is never called, even on a host without offShow or offAppShow, where the listener stays registered (Go releases fn). */
     onShow(fn) {
       const on = game ? 'onShow' : 'onAppShow'
       const off = game ? 'offShow' : 'offAppShow'
-      const listener = (o) => fn(launchOf(o))
+      let stopped = false
+      const listener = (o) => {
+        if (!stopped) fn(launchOf(o))
+      }
       api[on](listener)
       return () => {
+        stopped = true
         if (typeof api[off] === 'function') api[off](listener)
       }
     },
@@ -251,26 +325,6 @@ function createHost(platform, api, { game = false, openData = '' } = {}) {
       if (kind === 'banner') o.style = Object.assign({}, style)
       const ad = api[AD_MAKERS[kind]](o)
       if (!ad) throw new Error(AD_MAKERS[kind] + ' made no ad')
-      const onLoad = () => events.load()
-      const onError = (e) => events.error(failure(e))
-      // A rewarded ad's close says whether the video played to its end; WeChat's base libraries before 2.1.0 pass nothing, which their documentation reads as watched.
-      const onClose = (r) => events.close(kind !== 'rewarded' || r == null || r.isEnded !== false)
-      const onResize = (r) => events.resize((r && r.width) || 0, (r && r.height) || 0)
-      ad.onLoad(onLoad)
-      ad.onError(onError)
-      if (kind !== 'banner') ad.onClose(onClose)
-      if (kind === 'banner' && typeof ad.onResize === 'function') ad.onResize(onResize)
-      // A banner loads as it is made and has no load(): load answers with its last load or error, or waits for the first.
-      let bannerResult
-      const bannerWaiting = []
-      if (kind === 'banner') {
-        const settle = (r) => {
-          bannerResult = r
-          for (const f of bannerWaiting.splice(0)) f(r)
-        }
-        ad.onLoad(() => settle(null))
-        ad.onError((e) => settle(failure(e)))
-      }
       const promised = (p, done) => {
         done = once(done)
         Promise.resolve(p).then(
@@ -278,33 +332,51 @@ function createHost(platform, api, { game = false, openData = '' } = {}) {
           (e) => done(failure(e)),
         )
       }
+      if (kind === 'banner') return bannerAd(ad, events, promised)
+      // WeChat's and Douyin's mini games hand every create the same rewarded ad (WeChat's mini programs one per page), so several Go ads may hold one host object: it is shared by object, and each Go ad on it is an owner.
+      const s = sharedAd(ad, kind)
+      const owner = { events }
+      s.owners.add(owner)
       return {
         load(done) {
-          if (kind !== 'banner') {
-            try {
-              return promised(ad.load(), done)
-            } catch (e) {
-              return done(failure(e))
-            }
-          }
-          if (bannerResult !== undefined) return done(bannerResult)
-          bannerWaiting.push(once(done))
-        },
-        show(done) {
+          s.asker = owner
           try {
-            promised(ad.show(), done)
+            promised(ad.load(), done)
           } catch (e) {
             done(failure(e))
           }
         },
-        hide() {
-          if (typeof ad.hide === 'function') ad.hide()
+        show(done) {
+          s.asker = owner
+          s.shower = owner
+          done = once(done)
+          const fail = (e) => done(failure(e))
+          let p
+          try {
+            p = ad.show()
+          } catch (e) {
+            return fail(e)
+          }
+          // show rejects when no ad is loaded, as after a failed load or a close: load one and show it once more, as the platforms' guides do.
+          Promise.resolve(p).then(
+            () => done(null),
+            () =>
+              Promise.resolve()
+                .then(() => ad.load())
+                .then(() => ad.show())
+                .then(() => done(null), fail),
+          )
         },
+        hide() {},
         destroy() {
-          if (typeof ad.offLoad === 'function') ad.offLoad(onLoad)
-          if (typeof ad.offError === 'function') ad.offError(onError)
-          if (typeof ad.offClose === 'function') ad.offClose(onClose)
-          if (typeof ad.offResize === 'function') ad.offResize(onResize)
+          if (!s.owners.delete(owner)) return
+          if (s.asker === owner) s.asker = null
+          if (s.shower === owner) s.shower = null
+          if (s.owners.size > 0) return
+          sharedAds.delete(ad)
+          if (typeof ad.offLoad === 'function') ad.offLoad(s.onLoad)
+          if (typeof ad.offError === 'function') ad.offError(s.onError)
+          if (typeof ad.offClose === 'function') ad.offClose(s.onClose)
           if (typeof ad.destroy === 'function') ad.destroy()
         },
       }
@@ -316,7 +388,10 @@ function createHost(platform, api, { game = false, openData = '' } = {}) {
       else if (!game) name = 'requestVirtualPayment'
       else name = item ? 'requestMidasPaymentGameItem' : 'requestMidasPayment'
       if (typeof api[name] !== 'function') return done({ code: 0, message: name + ' is not available', unsupported: true })
-      const codes = platform === 'wechat' && game ? [-2, 1] : [-2]
+      // WeChat's requestMidasPayment documents 1 (用户取消支付) and 7 (支付取消) as cancellations besides -2.
+      let codes = [-2]
+      if (name === 'requestMidasPayment') codes = [-2, 1, 7]
+      else if (name === 'requestMidasPaymentGameItem') codes = [-2, 1]
       request((x) => api[name](x), params, (e) => done(e && Object.assign(e, { cancelled: cancelled(e, codes) })))
     },
     /** Asks the user to subscribe to templateIds; answers [[id, status], ...] for each asked. */

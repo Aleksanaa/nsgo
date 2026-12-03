@@ -174,8 +174,8 @@ func (p *screenPainter) view(v *view, alpha float64) {
 	if p.gl != nil {
 		gk = p.gl.kind(v)
 	}
-	// A layer is a 2D canvas, which GL's pictures cannot go into: a group holding one draws each part at its alpha.
-	if (own < 1 || composite != "source-over") && hasChildren(v) && !p.holdsGL(v) && c.beginLayer(p.mat) {
+	// A layer is a 2D canvas, which GL's pictures cannot go into, and the friend ranking's shared canvas may not be drawn onto: a group holding either draws each part at its alpha.
+	if (own < 1 || composite != "source-over") && hasChildren(v) && !p.holdsGL(v) && !holdsRanking(v) && c.beginLayer(p.mat) {
 		defer c.endLayer(alpha, composite)
 		alpha = 1
 	} else {
@@ -345,6 +345,19 @@ func (m affine) bounds(w, h float64) (x0, y0, x1, y1 float64) {
 func hasChildren(v *view) bool {
 	for _, child := range v.children {
 		if child.kind != driver.KindModal {
+			return true
+		}
+	}
+	return false
+}
+
+// holdsRanking reports whether v or a view it draws shows the friend ranking (package miniprogram's RankingImage). The ranking's shared canvas may be drawn onto the screen canvas only, never onto an offscreen one such as a layer's (WeChat's open data guide), so a group holding it draws each part at its alpha instead.
+func holdsRanking(v *view) bool {
+	if v.image != nil && v.image.Source.URI == driver.MiniProgramRankingURI {
+		return true
+	}
+	for _, child := range v.children {
+		if child.kind != driver.KindModal && holdsRanking(child) {
 			return true
 		}
 	}

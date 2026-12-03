@@ -82,7 +82,7 @@ func (s *surface) capturePNG() (data []byte, err error) {
 	if s.dark() {
 		background = 0x000000ff
 	}
-	scr := &jsScreen{ctx: ctx, api: s.api, width: pw, height: ph}
+	scr := &jsScreen{ctx: ctx, api: s.api, width: pw, height: ph, offscreen: true}
 	p := screenPainter{m: s.m, ctx: scr, content: surfaceContent{s: s, screen: scr, ratio: ratio}, ratio: ratio}
 	p.paint(size, background)
 	s.images.endPass()

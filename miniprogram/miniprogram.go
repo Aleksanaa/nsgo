@@ -86,7 +86,7 @@ type Ranking struct {
 	Dark bool
 }
 
-// RankingImage is the source of an image view that shows the friend ranking ShowRanking asks for: a mini game's screen painter draws the open data context's shared canvas there, and again every frame while the view shows, as the context draws when the friends' data arrives.
+// RankingImage is the source of an image view that shows the friend ranking ShowRanking asks for: a mini game's screen painter draws the open data context's shared canvas there, and again every frame while the view shows, as the context draws when the friends' data arrives. The platforms allow the shared canvas onto the screen canvas only, so the ranking ignores TintColor and leaves nsgo dev -automation's screenshots blank where it shows.
 var RankingImage = core.ImageSource{URI: driver.MiniProgramRankingURI}
 
 // BannerFrame places a banner ad, in points: its left edge, top and width, which the platform scales its height to.

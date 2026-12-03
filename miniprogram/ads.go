@@ -120,7 +120,7 @@ func (a *ad) destroy() {
 	}
 }
 
-// RewardedAd is a rewarded video ad: the user earns the reward by watching it to its end, which OnClose reports. WeChat's mini games and Douyin's keep one per game, WeChat's mini programs one per page.
+// RewardedAd is a rewarded video ad: the user earns the reward by watching it to its end, which OnClose reports. WeChat's mini games and Douyin's keep one per game, WeChat's mini programs one per page, so RewardedAds alive at once share it: OnClose runs only for the one that showed it last, OnError for the one that loaded or showed it last, and the host's ad is destroyed with the last of them.
 type RewardedAd struct{ a *ad }
 
 // NewRewardedAd makes a rewarded video ad of the platform's ad unit, destroyed with cx.
@@ -131,7 +131,7 @@ func NewRewardedAd(cx *core.Scope, unitID string) *RewardedAd {
 // Load fetches an ad, answering nil once one is ready to show; ErrUnsupported where the host has none, a HostError otherwise (WeChat's 1004 when it has no ad for the user, which is no fault).
 func (r *RewardedAd) Load(done func(error)) { r.a.load(done) }
 
-// Show shows the ad, loading one first if none is ready, and answers nil once it shows.
+// Show shows the ad, loading one and trying once more if none is ready, and answers nil once it shows.
 func (r *RewardedAd) Show(done func(error)) { r.a.show(done) }
 
 // OnClose runs fn when the user closes the ad, completed when they watched it to its end and so earned the reward.
@@ -154,7 +154,7 @@ func NewInterstitialAd(cx *core.Scope, unitID string) *InterstitialAd {
 // Load fetches an ad, answering nil once one is ready to show.
 func (i *InterstitialAd) Load(done func(error)) { i.a.load(done) }
 
-// Show shows the ad and answers nil once it shows.
+// Show shows the ad, loading one and trying once more if none is ready, and answers nil once it shows.
 func (i *InterstitialAd) Show(done func(error)) { i.a.show(done) }
 
 // OnClose runs fn when the user closes the ad.
