@@ -1,6 +1,6 @@
 ### Added
 
-- Add `Env.HasSecureRandom`, false only in a mini program on a host without a secure random source, where `crypto/rand` is seeded from weak entropy (#3061).
+- Add `Env.HasSecureRandom`, false only in a mini program or mini game on a host without a secure random source, such as Douyin mini games, whose API documents none, where `crypto/rand` is seeded from weak entropy (#3061).
 
 ### Security
 
