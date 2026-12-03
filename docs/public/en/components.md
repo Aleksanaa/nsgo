@@ -89,7 +89,7 @@ func (b Badge) Render(*core.Scope) core.Node {
 }
 ```
 
-`ui.ToastContent` can omit its close button with `NoClose`, add a `Trailing` node, and dismiss the toast through `OnPress`. `Toasts.NoClose` hides close buttons across the stack.
+`ui.ToastContent` can omit its close button with `NoClose`, add a `Trailing` node, and dismiss the toast through `OnPress`. An `Action` whose label needs more than 40% of the row moves under the title and description, at the trailing edge, so long or translated labels need no shortening. `Toasts.NoClose` hides close buttons across the stack.
 
 `Toaster.Limit` makes the toasts a queue: the oldest show, an error and one that stays until dismissed first unless `ToastContent.Priority` sets `PriorityNormal` (and `PriorityHigh` puts any toast ahead of waiting normal ones), those beyond the limit waiting in their place with their timeout starting when they show, and `Toaster.Waiting` counts them for a stack's own count. A toast's timeout also waits while the app is in the background. `Toasts.Polite` reads them as a polite status region instead of an alert, an error keeping its alert, and `Toasts.Motion` sets their entering and leaving, Sonner's where a field is zero and none under `ReduceMotion`.
 

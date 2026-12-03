@@ -7,6 +7,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/base/toast"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/i18n"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
@@ -216,8 +217,9 @@ func TestToastKeepsContentAcrossOtherToasts(t *testing.T) {
 		if builds != before {
 			t.Fatalf("other toasts built a toast's leading view %d more times", builds-before)
 		}
-		if row := app.Find("text:Bare").Parent.Parent; len(row.Children) != 2 {
-			t.Fatalf("a toast without a leading view or an action lays out %d views beside its text, want only its close button", len(row.Children)-1)
+		body := app.Find("text:Bare").Parent.Parent
+		if row := body.Parent; len(body.Children) != 1 || len(row.Children) != 2 {
+			t.Fatalf("a toast without a leading view or an action lays out %d views beside its text and %d beside its body, want only its close button", len(body.Children)-1, len(row.Children)-1)
 		}
 	})
 }
@@ -618,4 +620,86 @@ func TestToastsPriorityOptOutAndPoliteMergeAndLimitChange(t *testing.T) {
 	if !app.Exists("job") || app.Exists("minor") || waiting != 1 {
 		t.Fatalf("after lowering Toaster.Limit: job=%v minor=%v waiting=%d", app.Exists("job"), app.Exists("minor"), waiting)
 	}
+}
+
+// TestToastLongActionWrapsBelow moves an action whose label needs more than the rest of the row onto a line of its own at the trailing edge, keeping the title and description as wide as without an action, and keeps a short one beside them, left to right, right to left and in a pseudo locale.
+func TestToastLongActionWrapsBelow(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		rtl  bool
+		lang string
+	}{{"ltr", false, ""}, {"rtl", true, ""}, {"en-XA", false, "en-XA"}, {"ar-XB", true, "ar-XB"}} {
+		t.Run(c.name, func(t *testing.T) {
+			e := desktopEnv
+			e.RTL = c.rtl
+			word := func(s string) string {
+				if c.lang == "" {
+					return s
+				}
+				return i18n.Pseudo(c.lang, s)
+			}
+			var toaster *Toaster
+			app, _ := start(t, e, func(cx *core.Scope) core.Node {
+				toaster = NewToaster(cx)
+				return Toasts{Toaster: toaster, CloseLabel: "Close"}
+			})
+			title, description := word("Agents are still running"), word("Quitting stops them unless the daemon keeps running.")
+			show := func(id, action string) {
+				toaster.DismissAll()
+				app.Advance(time.Second)
+				toaster.Show(ToastContent{ID: id, Title: title, Description: description, Action: action, Duration: -1})
+				app.Advance(time.Second)
+			}
+			show("bare", "")
+			bareTitle, bareDescription := textView(t, app, "bare", title).Frame.Size, textView(t, app, "bare", description).Frame.Size
+
+			show("long", word("Keep daemon running and quit"))
+			action := app.Find("long-action")
+			body := action.Parent
+			text := textView(t, app, "long", title)
+			if got := text.Frame.Size; got != bareTitle {
+				t.Errorf("a long action squeezes the title to %v, want %v as without one", got, bareTitle)
+			}
+			if got := textView(t, app, "long", description).Frame.Size; got != bareDescription {
+				t.Errorf("a long action squeezes the description to %v, want %v as without one", got, bareDescription)
+			}
+			column := text.Parent
+			if action.Frame.Origin.Y < column.Frame.Origin.Y+column.Frame.Size.Height {
+				t.Errorf("a long action at y %v sits beside the text, which ends at %v", action.Frame.Origin.Y, column.Frame.Origin.Y+column.Frame.Size.Height)
+			}
+			trailing := body.Frame.Size.Width - action.Frame.Origin.X - action.Frame.Size.Width
+			if c.rtl {
+				trailing = action.Frame.Origin.X
+			}
+			if trailing > 0.5 || trailing < -0.5 {
+				t.Errorf("a long action on its own line is %v from the trailing edge, want 0", trailing)
+			}
+
+			show("short", word("Undo"))
+			action = app.Find("short-action")
+			column = textView(t, app, "short", title).Parent
+			if action.Frame.Origin.Y >= column.Frame.Origin.Y+column.Frame.Size.Height {
+				t.Errorf("a short action at y %v moved under the text, which ends at %v", action.Frame.Origin.Y, column.Frame.Origin.Y+column.Frame.Size.Height)
+			}
+			beside := action.Frame.Origin.X >= column.Frame.Origin.X+column.Frame.Size.Width
+			if c.rtl {
+				beside = action.Frame.Origin.X+action.Frame.Size.Width <= column.Frame.Origin.X
+			}
+			if !beside {
+				t.Errorf("a short action at x %v is not after the text at %v+%v", action.Frame.Origin.X, column.Frame.Origin.X, column.Frame.Size.Width)
+			}
+		})
+	}
+}
+
+// textView is the text view showing s in the toast id.
+func textView(t *testing.T, app *nsgotest.App, id, s string) *nsgotest.View {
+	t.Helper()
+	for _, v := range views(app.Find(id)) {
+		if v.Text == s {
+			return v
+		}
+	}
+	t.Fatalf("the toast %s shows no %q", id, s)
+	return nil
 }

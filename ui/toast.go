@@ -62,6 +62,8 @@ type toastEntry = toast.Entry[string, ToastContent]
 const (
 	toastLimit = 3                     // how many show at once by default
 	toastTick  = 50 * time.Millisecond // how often the lifecycle advances while one shows
+	// toastTextShare is the percentage of a toast's row its title and description keep beside the action.
+	toastTextShare = 60
 )
 
 // Toaster keeps the app's toasts: the app makes one near its root with
@@ -415,7 +417,8 @@ func (ts Toasts) item(cx *core.Scope, e func() toastEntry) core.Node {
 		if c.Description != "" {
 			texts = append(texts, core.Text{Content: c.Description, Style: TypeCaption, StyleFunc: Colored(detailColor)})
 		}
-		return core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 2}, Children: texts}
+		// The text keeps at least toastTextShare of the row: an action that needs more than the rest moves under it (body).
+		return core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pct(toastTextShare), MinWidth: core.Pt(0), Gap: 2}, Children: texts}
 	})
 	action := core.Dynamic(func(*core.Scope) core.Node {
 		c := content.Get()
@@ -429,7 +432,17 @@ func (ts Toasts) item(cx *core.Scope, e func() toastEntry) core.Node {
 			t.Dismiss(id)
 		}}
 	})
-	children := []core.Node{leading, textBody, action}
+	// body wraps the action onto a line of its own, at the trailing edge, when it does not fit beside the text's share, so that a long label never squeezes the title to a word per line.
+	body := core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyEnd,
+		FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), ColumnGap: 12, RowGap: 8},
+		StyleFunc: func() core.Style {
+			if content.Get().Description != "" {
+				return core.Style{AlignItems: core.AlignStart}
+			}
+			return core.Style{AlignItems: core.AlignCenter}
+		},
+		Children: []core.Node{textBody, action}}
+	children := []core.Node{leading, body}
 	if content.Get().Trailing != nil {
 		children = append(children, content.Get().Trailing)
 	}
