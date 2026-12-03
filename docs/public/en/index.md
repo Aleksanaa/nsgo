@@ -14,7 +14,13 @@ An app is a Go main package. Its components return elements: views, text, images
 func Root(cx *core.Scope) core.Node {
 	count := core.NewSignal(cx, 0)
 	return core.View{Style: core.Style{Padding: core.All(24), Gap: 12}, Children: []core.Node{
-		core.Text{ContentFunc: func() string { return fmt.Sprintf("Pressed %d times", count.Get()) }},
+		core.Text{TestID: "presses", ContentFunc: func() string {
+			n := count.Get()
+			if n == 1 {
+				return "Pressed 1 time"
+			}
+			return fmt.Sprintf("Pressed %d times", n)
+		}},
 		ui.Button{Text: "Press me", OnPress: func() { count.Update(func(n int) int { return n + 1 }) }},
 	}}
 }

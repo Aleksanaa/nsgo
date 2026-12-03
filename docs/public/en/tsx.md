@@ -25,7 +25,7 @@ function App() {
   const count = signal(0);
   return (
     <View class="gap-3 p-6" onPress={() => count.update((n) => n + 1)}>
-      <Text class="text-lg font-bold">Pressed {count()} times</Text>
+      <Text class="text-lg font-bold">Pressed {count()} {count() === 1 ? "time" : "times"}</Text>
     </View>
   );
 }

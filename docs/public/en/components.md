@@ -102,7 +102,13 @@ A signal holds a value. Reading it inside a function an element calls, such as `
 ```go
 count := core.NewSignal(cx, 0)
 
-core.Text{ContentFunc: func() string { return fmt.Sprintf("Pressed %d times", count.Get()) }}
+core.Text{ContentFunc: func() string {
+	n := count.Get()
+	if n == 1 {
+		return "Pressed 1 time"
+	}
+	return fmt.Sprintf("Pressed %d times", n)
+}}
 
 ui.Button{Text: "Press me", OnPress: func() { count.Update(func(n int) int { return n + 1 }) }}
 ```

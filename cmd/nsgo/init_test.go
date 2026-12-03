@@ -4,10 +4,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"text/template"
 )
 
 // TestInitTemplates writes each template's app and runs its tests, Go's
@@ -59,6 +61,19 @@ func TestInitTemplates(t *testing.T) {
 			}
 			run("test", ".")
 		})
+	}
+}
+
+// TestInitTestsAssumeNoStartingCount keeps the scaffolding tests from asserting a count a press changes, which a person using the app in a target window makes wrong.
+func TestInitTestsAssumeNoStartingCount(t *testing.T) {
+	for name, tmpl := range map[string]*template.Template{"go": initTest, "tsx": initTSXTest} {
+		var b strings.Builder
+		if err := tmpl.Execute(&b, initData{Name: "My App"}); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if regexp.MustCompile(`Pressed \d`).MatchString(b.String()) {
+			t.Errorf("%s test assumes a starting count:\n%s", name, b.String())
+		}
 	}
 }
 

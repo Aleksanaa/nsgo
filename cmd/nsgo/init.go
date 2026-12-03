@@ -322,7 +322,13 @@ func Root(cx *core.Scope) core.Node {
 	count := core.NewSignal(cx, 0)
 	return core.View{Style: core.Style{FlexGrow: 1, Padding: core.All(24), PaddingEnv: core.EnvAll(core.EnvSafeArea), Gap: 16}, Children: []core.Node{
 		core.Text{Content: "{{.Name}}", Style: core.Style{FontSize: 28, FontWeight: core.FontWeightBold}},
-		core.Text{ContentFunc: func() string { return fmt.Sprintf("Pressed %d times", count.Get()) }},
+		core.Text{TestID: "presses", ContentFunc: func() string {
+			n := count.Get()
+			if n == 1 {
+				return "Pressed 1 time"
+			}
+			return fmt.Sprintf("Pressed %d times", n)
+		}},
 		base.Button{OnPress: func(core.PressEvent) { count.Update(func(n int) int { return n + 1 }) }, Label: "Press me",
 			Style: core.Style{Background: core.RGB(0x0969da), CornerRadius: 8, Padding: core.Symmetric(10, 16),
 				AlignSelf: core.AlignStart, Active: &core.Style{Opacity: core.Alpha(0.8)}},
@@ -346,8 +352,11 @@ func TestMain(m *testing.M) { nsgotest.Main(m) }
 
 func TestPress(t *testing.T) {
 	app := nsgotest.Start(t, Root)
+	before := app.Find("id:presses").Text
 	app.Press("role:button Press me")
-	app.Find("text:Pressed 1 times")
+	if after := app.Find("id:presses").Text; after == before {
+		t.Fatalf("a press left the count at %q", after)
+	}
 }
 `))
 
@@ -379,7 +388,7 @@ function App() {
   return (
     <View class="flex-1 gap-4 p-6">
       <Text class="text-3xl font-bold">{{.Name}}</Text>
-      <Text>Pressed {count()} times</Text>
+      <Text testID="presses">Pressed {count()} {count() === 1 ? "time" : "times"}</Text>
       <View
         role="button"
         accessibilityLabel="Press me"
@@ -405,7 +414,7 @@ function App() {
   return (
     <View class="flex-1 gap-4 p-6">
       <Text class="text-3xl font-bold">{greet("{{.Name}}")}</Text>
-      <Badge text={` + "`" + `Pressed ${count()} times` + "`" + `} />
+      <Badge testID="presses" text={` + "`" + `Pressed ${count()} ${count() === 1 ? "time" : "times"}` + "`" + `} />
       <View
         role="button"
         accessibilityLabel="Press me"
@@ -431,11 +440,12 @@ import (
 // Badge is a Go component App.tsx renders: its fields are its props, in
 // lower camel case (Text is text).
 type Badge struct {
-	Text string
+	Text   string
+	TestID string
 }
 
 func (b Badge) Render(*core.Scope) core.Node {
-	return core.Text{Content: b.Text, Class: "self-start rounded-full bg-zinc-100 px-3 py-1 text-sm"}
+	return core.Text{Content: b.Text, TestID: b.TestID, Class: "self-start rounded-full bg-zinc-100 px-3 py-1 text-sm"}
 }
 
 // Tally is a Go class App.tsx makes with new: its methods are the
@@ -463,8 +473,9 @@ import { expect, open, test } from "nsgo/test";
 
 test("counts presses", async () => {
   const app = await open("App.tsx");
+  const before = app.value("id:presses");
   await app.press("role:button[Press me]");
-  expect(app.shows("Pressed 1 times")).toBe(true);
+  expect(app.value("id:presses")).not.toBe(before);
 });
 `))
 

@@ -133,7 +133,11 @@ const tvHTML = `<article>
 	count := core.NewSignal(cx, 0)
 	return core.View{OnPress: func(core.PressEvent) { count.Update(inc) },
 		Children: []core.Node{core.Text{ContentFunc: func() string {
-			return fmt.Sprintf("Pressed %d times", count.Get())
+			n := count.Get()
+			if n == 1 {
+				return "Pressed 1 time"
+			}
+			return fmt.Sprintf("Pressed %d times", n)
 		}}}}
 }</code></pre>
   </section>

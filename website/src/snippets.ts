@@ -16,7 +16,11 @@ func Root(cx *core.Scope) core.Node {
 		Style: core.Style{Padding: core.All(24), Gap: 12},
 		Children: []core.Node{
 			core.Text{ContentFunc: func() string {
-				return fmt.Sprintf("Pressed %d times", count.Get())
+				n := count.Get()
+				if n == 1 {
+					return "Pressed 1 time"
+				}
+				return fmt.Sprintf("Pressed %d times", n)
 			}},
 			base.Button{
 				Label:   "Press me",

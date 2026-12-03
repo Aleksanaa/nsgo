@@ -14,8 +14,11 @@ func TestMain(m *testing.M) { nsgotest.Main(m) }
 
 func TestPress(t *testing.T) {
 	app := nsgotest.Start(t, Root)
+	before := app.Find("text:Pressed").Text
 	app.Press("text:Press me")
-	app.Find("text:Pressed 1 times")
+	if after := app.Find("text:Pressed").Text; after == before {
+		t.Fatalf("a press left the count at %q", after)
+	}
 }
 ```
 

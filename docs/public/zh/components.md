@@ -93,7 +93,13 @@ signal 保存一个值。在元素调用的函数（例如 `ContentFunc`）中�
 ```go
 count := core.NewSignal(cx, 0)
 
-core.Text{ContentFunc: func() string { return fmt.Sprintf("Pressed %d times", count.Get()) }}
+core.Text{ContentFunc: func() string {
+	n := count.Get()
+	if n == 1 {
+		return "Pressed 1 time"
+	}
+	return fmt.Sprintf("Pressed %d times", n)
+}}
 
 ui.Button{Text: "Press me", OnPress: func() { count.Update(func(n int) int { return n + 1 }) }}
 ```

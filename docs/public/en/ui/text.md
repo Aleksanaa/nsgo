@@ -17,7 +17,13 @@ ui.Textf(func() string { return fmt.Sprintf("%d files", n.Get()) }, 13, ui.Regul
 `Content` is fixed and `ContentFunc` follows a signal. `MaxLines` limits the lines and `EllipsizeMode` cuts the rest at its head, middle or tail; `Style.WhiteSpaceNoWrap` keeps a paragraph on one line. `TextAlign`, `TextTransform`, `LineHeight` and `LetterSpacing` style the paragraph, and `OnTextLayout` reports its lines after layout.
 
 ```go
-core.Text{ContentFunc: func() string { return fmt.Sprintf("Pressed %d times", count.Get()) },
+core.Text{ContentFunc: func() string {
+	n := count.Get()
+	if n == 1 {
+		return "Pressed 1 time"
+	}
+	return fmt.Sprintf("Pressed %d times", n)
+},
 	MaxLines: 2, EllipsizeMode: core.EllipsizeTail, Style: core.Style{FontSize: 15}}
 ```
 
