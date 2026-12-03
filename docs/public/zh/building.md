@@ -704,6 +704,28 @@ nsgo dev -target miniprogram_alipay
 
 小程序为试验性支持。小程序只运行 Go 应用：`build` 会拒绝链接了 `tsx` 的应用（在 `nsgominiprogram` 构建中 `tsx` 入口也会返回 `tsx.ErrUnsupported`），且各平台把应用压缩后的模块限制在 2 MB 以内：基于 `base` 的几个页面的应用放得下，`examples/gallery-miniprogram` 就是一例，用 `ui` 控件的应用暂时放不下，放不下时 `build` 会说明。网页视图（`<web-view>` 必须占满整个页面）、自定义原生组件和着色器（`nsgo_noshader`）在小程序中不可用，会报告 `errors.ErrUnsupported`（`core.CodeUnavailable`）；应用自带字体文件（`loadFontFace`）、`TintColor` 着色图片、偏离基线的行内视图、文本选区与 `<video>` 视频播放已接入四个平台的模板，但尚未在各平台开发者工具中实测。
 
+### 预览与上传
+
+`nsgo publish miniprogram` 通过平台自己的命令行工具预览或上传微信、抖音的构建：`minigame_wechat`、`minigame_douyin`、`miniprogram_wechat` 或 `miniprogram_douyin`。它使用 `dist/releases/minigame/<平台>` 或 `dist/releases/miniprogram/<平台>` 中的项目，也可以用构建好的项目目录（含 `project.config.json` 的目录）代替应用目录：
+
+```sh
+nsgo build -target minigame_wechat
+nsgo publish miniprogram -target minigame_wechat -check
+nsgo publish miniprogram -target minigame_wechat -preview qr.png
+nsgo publish miniprogram -target minigame_wechat -version 1.2.0 -desc "新关卡"
+```
+
+不带 `-preview` 时，它上传 `-version`（`major.minor.patch`，默认为应用的 `version`）和 `-desc`（最多 200 个字符，默认为 `nsgo <version>`），供平台审核。`-preview` 把预览二维码写入 PNG 文件并打印它的 `file://` URL；`-check` 只检查本机能否上传。AppID 取 `NSGO_MINIPROGRAM_APP_ID`，否则取 `miniprogram.appid.<平台>`，再否则取项目构建时的 AppID；测试号 AppID 不能上传，命令会拒绝。
+
+| 平台 | `PATH` 上的工具 | 登录方式 |
+| --- | --- | --- |
+| 微信，设置了 `NSGO_MINIPROGRAM_UPLOAD_KEY` | `miniprogram-ci`（`npm install -g miniprogram-ci`） | 微信公众平台（开发管理、开发设置）中的代码上传密钥，PEM 文本或密钥文件的路径 |
+| 微信，未设置 | 微信开发者工具的 CLI，需开启服务端口 | 开发者工具的登录 |
+| 抖音小游戏 | `tmg`（`npm install -g tt-minigame-ide-cli`） | 在本机执行过一次 `tmg login` |
+| 抖音小程序 | `tma`（`npm install -g tt-ide-cli`） | 把 `NSGO_MINIPROGRAM_UPLOAD_KEY` 作为 CLI token，否则用 `tma login` |
+
+使用微信密钥时，`-check` 会预览一个临时项目；如果密钥的 IP 白名单不包括本机，它会给出要添加的地址，每次上传被拒时也会。Node 优先通过 IPv4 解析微信的服务器，因为轮换的临时 IPv6 地址会让白名单中的地址失效。以文本给出的密钥写入一个私有临时文件，命令结束后删除；错误信息不会显示密钥、它的路径或 PEM 内容。每一步都有时限：检查 2 分钟，预览 5 分钟，上传 15 分钟。
+
 ## 鸿蒙
 
 ```sh

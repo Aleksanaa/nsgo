@@ -31,6 +31,8 @@
 //	nsgo certify -key P -apps A [-days N] [-out F]       certify a release key for apps
 //	nsgo publish itch -target web,macos_arm64 [dir]
 //	                                                      upload built packages to itch.io
+//	nsgo publish miniprogram -target minigame_wechat|minigame_douyin|miniprogram_wechat|miniprogram_douyin [-version V] [-desc D] [-preview qr.png | -check] [dir | built project]
+//	                                                      preview or upload a built mini game or mini program with WeChat's or Douyin's tool
 //	nsgo publish -cert C [-entry E] [-min-runtime V] [-out F] [dir | package]
 //	                                                      compile a TSX app into a signed package, or sign one again
 //	nsgo publish ios|macos <file>
@@ -309,6 +311,10 @@ func main() {
 			err = publishItch(ctx, args[1:])
 			break
 		}
+		if len(args) > 0 && args[0] == "miniprogram" {
+			err = publishMiniProgram(ctx, args[1:])
+			break
+		}
 		if len(args) > 0 && (args[0] == "ios" || args[0] == "macos") {
 			err = publishApple(ctx, args[0], args[1:])
 			break
@@ -436,6 +442,7 @@ func usage() {
   nsgo keygen
   nsgo certify -key P -apps A [-days N] [-out F]
   nsgo publish itch -target web,macos_arm64 [dir]
+  nsgo publish miniprogram -target minigame_wechat|minigame_douyin|miniprogram_wechat|miniprogram_douyin [-version V] [-desc D] [-preview qr.png | -check] [dir | built project]
   nsgo publish -cert C [-entry E] [-min-runtime V] [-extra F] [-out F] [dir | package]
   nsgo publish -store appstore|play|all [-listings DIR] [-dry-run] [-platform P] [-version V] [-track T] [-version-code N] [dir]
   nsgo publish ios|macos <file>

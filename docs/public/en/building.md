@@ -806,6 +806,28 @@ Each target writes a project for its platform's developer tool, also in `dist/re
 
 Mini programs are experimental. A mini program runs Go apps alone: `build` refuses apps that link `tsx` (and `tsx` entry points built with `nsgominiprogram` fail with `tsx.ErrUnsupported`), and the platforms hold the app's compressed module to 2 MB — an app of a few screens on `base` fits, as `examples/gallery-miniprogram` does, one of `ui`'s controls does not yet, and `build` says when one does not. Web views (`<web-view>` fills a page of its own), custom native components and shaders (`nsgo_noshader`) are unavailable and report `errors.ErrUnsupported` (`core.CodeUnavailable`); app font files (`loadFontFace`), tinted images, off-baseline inline attachments, selection areas and `<video>` playback are wired across all four platforms' templates though still unchecked in vendor DevTools.
 
+### Preview and upload
+
+`nsgo publish miniprogram` previews or uploads a WeChat or Douyin build, `minigame_wechat`, `minigame_douyin`, `miniprogram_wechat` or `miniprogram_douyin`, through the platform's own command line tool. It takes the project in `dist/releases/minigame/<platform>` or `dist/releases/miniprogram/<platform>`, or the built project directory (the one holding `project.config.json`) given in place of the app's:
+
+```sh
+nsgo build -target minigame_wechat
+nsgo publish miniprogram -target minigame_wechat -check
+nsgo publish miniprogram -target minigame_wechat -preview qr.png
+nsgo publish miniprogram -target minigame_wechat -version 1.2.0 -desc "New levels"
+```
+
+Without `-preview` it uploads `-version` (`major.minor.patch`, else the app's `version`) with `-desc`, at most 200 characters, else `nsgo <version>`, for the platform's review. `-preview` writes the preview's QR code to the PNG file and prints its `file://` URL; `-check` only checks that this machine can upload. The AppID is `NSGO_MINIPROGRAM_APP_ID`, else `miniprogram.appid.<platform>`, else the one the project was built with; the tourist AppID cannot upload, and the command refuses it.
+
+| Platform | Tool on `PATH` | Signs in with |
+| --- | --- | --- |
+| WeChat, with `NSGO_MINIPROGRAM_UPLOAD_KEY` | `miniprogram-ci` (`npm install -g miniprogram-ci`) | the code upload key from the WeChat Official Accounts Platform (Development, Development settings), as PEM text or the path of its file |
+| WeChat, without it | WeChat DevTools' CLI, with its service port on | DevTools' login |
+| Douyin mini games | `tmg` (`npm install -g tt-minigame-ide-cli`) | a `tmg login` made once on the machine |
+| Douyin mini programs | `tma` (`npm install -g tt-ide-cli`) | `NSGO_MINIPROGRAM_UPLOAD_KEY` as a CLI token, else a `tma login` |
+
+With the WeChat key, `-check` previews a throwaway project; when the key's IP allowlist leaves this machine out, it names the address to add, which every upload refusal does too. Node resolves WeChat's servers over IPv4 first, as rotating temporary IPv6 addresses make an allowlisted one go stale. A key given as text goes to a private temporary file that the command removes, and errors show neither the key, its path nor a PEM body. Each step has a time limit: 2 minutes for the check, 5 for a preview, 15 for an upload.
+
 ## HarmonyOS
 
 ```sh
