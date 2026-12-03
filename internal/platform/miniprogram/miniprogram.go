@@ -169,6 +169,8 @@ func (s *surface) environment() driver.Environment {
 		CanSpeak:     s.bridge.Get("canSpeak").Truthy(),
 		DeviceModel:  model,
 		SecureRandom: s.bridge.Get("secureRandom").Truthy(),
+		Audio:        d.Get("audio").Truthy(),
+		WebAudio:     d.Get("webAudio").Truthy(),
 	})
 }
 

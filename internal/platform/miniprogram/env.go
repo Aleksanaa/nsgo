@@ -23,6 +23,8 @@ type deviceInfo struct {
 	SecureRandom bool
 	// Pointer is the runtime's pointer precision, "coarse" for a mini game's touchscreen, "" where it says none.
 	Pointer string
+	// Audio says the host plays audio files (a mini game's createInnerAudioContext) and WebAudio that it has a WebAudioContext for sounds, their schedule and their playbacks. A mini program's runtime reports neither: its backend routes no audio.
+	Audio, WebAudio bool
 }
 
 // deviceOS sets the OS the runtime reports, the device's, as a mini program has it: Simulated, as none of that OS's native parts are there, so the app's own views stand in for its system header and tab bar and a stack's pages show their Header; and Apple's keys on iOS and macOS, which Simulated alone would turn off.
@@ -48,7 +50,9 @@ func buildEnvironment(env driver.Environment, d deviceInfo) driver.Environment {
 	}
 	// Mobile mini programs open the camera through chooseMedia / chooseImage (ItemTakePhoto); desktop mini program hosts do not.
 	env.Camera = d.HasCameraAPI && (env.OS == driver.OSIOS || env.OS == driver.OSAndroid)
-	env.Audio = false
+	env.Audio = d.Audio
+	env.AudioSchedule = d.Audio && d.WebAudio
+	env.AudioPlaybackControls = d.Audio && d.WebAudio
 	env.Speak = d.CanSpeak
 	env.Speech = false
 	env.ScanCode = false

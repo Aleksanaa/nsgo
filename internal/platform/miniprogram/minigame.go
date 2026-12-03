@@ -22,6 +22,8 @@ type game struct {
 	dirty bool
 	// field is the text field the keyboard is open on (minigame_keyboard.go).
 	field *view
+	// speaker plays the app's sounds, players and PCM outputs (minigame_audio.go).
+	speaker *gameAudio
 }
 
 // Run runs app in the mini game. Call it from main; it does not return.
@@ -57,13 +59,15 @@ func Run(app engine.App, opts Options) {
 	if len(roots) == 0 {
 		roots = packageResourceRoots
 	}
+	assets := newAssetReader(s.api, roots...)
+	gm.speaker = newGameAudio(s.api, &s.mu, s.dispatch, assets.read, s.assetPath)
 	updater := s.initUpdates(opts)
 	s.engine = engine.Start(gm, app, engine.Options{
 		Size: size, Environment: s.env, Appearance: opts.Appearance,
 		Updater:   updater,
 		Storage:   engine.NewStorage(&storage{api: s.api, prefix: "nsgo:" + id + ":"}),
 		Secrets:   s.secretsStore(),
-		ReadAsset: newAssetReader(s.api, roots...).read,
+		ReadAsset: assets.read,
 	})
 	s.registerFonts(opts.Fonts)
 	bridge.Set("event", js.FuncOf(func(_ js.Value, args []js.Value) any {
@@ -130,6 +134,9 @@ func (gm *game) event(args []js.Value) {
 		gm.surface.event(args)
 		if name == "device" || name == "lifecycle" {
 			gm.mu.Lock()
+			if name == "lifecycle" {
+				gm.speaker.lifecycle(arg(2).Truthy())
+			}
 			gm.invalidate()
 			gm.mu.Unlock()
 		}

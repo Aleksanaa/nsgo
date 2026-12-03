@@ -151,6 +151,8 @@ function gameDevice(api) {
     safeRight: Math.max(0, width - (safe.right || width)),
     safeBottom: Math.max(0, height - (safe.bottom || height)),
     pointer: 'coarse',
+    audio: typeof api.createInnerAudioContext === 'function',
+    webAudio: typeof api.createWebAudioContext === 'function',
   }
 }
 
