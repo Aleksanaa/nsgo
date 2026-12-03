@@ -12,7 +12,6 @@ require (
 	github.com/clipperhouse/uax29/v2 v2.7.0
 	github.com/ebitengine/purego v0.11.3
 	github.com/evanw/esbuild v0.28.2
-	github.com/firede/limu v0.5.1
 	github.com/gdamore/tcell/v3 v3.6.0
 	github.com/go-sourcemap/sourcemap v2.1.4+incompatible
 	github.com/google/licenseclassifier/v2 v2.0.0

@@ -99,22 +99,7 @@ Pour une source arrivant par morceaux, passez `SourceFunc` à `formula.View` et 
 
 Les formules en mode bloc passent à la ligne aux relations et opérateurs sûrs selon la largeur du bloc à l’intérieur de ses marges internes et bordures, en conservant la taille de police du texte. Le redimensionnement ou le changement de la taille du texte réajuste les lignes. Les parties insécables défilent toujours latéralement ; les formules en ligne conservent leur taille naturelle.
 
-Un bloc de code `mermaid` affiche sa source tant que l’application ne passe pas `Plugins: []textview.Plugin{diagram.Plugin()}` depuis `base/diagram`, qui le dessine comme un diagramme natif, avec limu : organigrammes, diagrammes de séquence, de classes, d’états et entité-association, diagrammes de Gantt, graphiques circulaires, cartes mentales, chronologies et plus encore, dans la police de la plateforme, en clair ou en sombre selon l’affichage de l’application. Les éléments de diagramme dotés de liens les ouvrent via le service d’URL de l’application lors d’un appui, et l’infobulle Mermaid d’un élément apparaît lorsque le pointeur reste immobile dessus. Le diagramme s’adapte à la largeur disponible du texte, faisant passer un large organigramme à la verticale tout en conservant la taille de ses libellés ; les diagrammes qui ne peuvent pas tenir défilent toujours latéralement. Une copie reprend sa source, et un bloc encore en cours de diffusion s’affiche sous forme de code jusqu’à ce qu’il soit complet. `diagram.View` affiche un diagramme n’importe où ailleurs et suit la largeur de son conteneur lorsqu’elle change. Son champ `Icons` associe des noms Mermaid tels que `"fa:fa-car"` à des documents `*core.SVG`, y compris ceux issus d’`icons/lucide` ; les noms absents ne laissent aucun espace vide en ligne. Les nœuds d’image chargent des sources HTTP(S), fichier ou `asset:` via le chargeur d’images partagé du canevas, en ajustant et centrant lorsque `constraint: "on"` est défini et en étirant sinon. Mermaid filtre les adresses d’images avant le chargement (y compris en rejetant les URL `data:`). Pour fournir des icônes dans une vue de texte, définissez `textview.Plugin.RenderCode` sur un rappel renvoyant `diagram.View{Source: code.Code, Icons: icons}`.
-
-Pour donner à vos diagrammes votre palette `ui`, renvoyez un `diagram.View` avec `ThemeFunc` depuis votre rappel `textview.Plugin.RenderCode`. La fonction lit les couleurs au moment où le canevas dessine, de sorte qu’un changement de palette ou d’apparence d’un sous-arbre recolore la vue existante. Les couleurs laissées à zéro conservent les valeurs par défaut du diagramme.
-
-```go
-func drawDiagram(cx *core.Scope, code textview.CodeBlock) core.Node {
-	colors := ui.ColorsOf(cx)
-	return diagram.View{Source: code.Code, ThemeFunc: func() *diagram.Theme {
-		return &diagram.Theme{
-			Text: colors.Text(), Surface: colors.Surface(), Border: colors.Border(),
-			Line: colors.Muted(), Accent: colors.Accent(), Critical: colors.Danger(),
-		}
-	}}
-}
-// ui.TextView{Markdown: source, Plugins: []textview.Plugin{{CodeLanguage: "mermaid", RenderCode: drawDiagram}}}
-```
+Un bloc de code `mermaid` affiche sa source. Pour le dessiner comme un diagramme natif, ajoutez [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) (`github.com/nsgo-dev/nsgo-diagram`) et passez son `diagram.Plugin()` dans les `Plugins` de la vue ; son README montre aussi des diagrammes dans la palette `ui` de l’application.
 
 N’importe quel paquet peut dessiner un langage de code de la même façon : un `textview.Plugin` dont le `RenderCode` dessine chaque bloc de son `CodeLanguage`, sans tenir compte de la casse. La vue copie le dessin comme sa source entre clôtures, affiche comme du code un bloc encore en cours de streaming et donne au dessin la largeur du bloc via `textview.BlockWidth(cx)`, car un dessin se met en page comme une pièce jointe dans un espace non borné. `textview.Provide(cx, plugins...)` donne des plugins à toutes les vues de texte sous une portée, après ceux de chaque vue. `PartDrawing` et `PartDrawingScroll` stylent le bloc autour de ce que dessinent les plugins, formules centrées comprises, et `NoDrawingScrollbar` masque sa barre de défilement.
 

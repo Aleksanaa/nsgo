@@ -119,7 +119,6 @@ export interface DataTableSort { key: string; direction?: DataTableSortDirection
 	Register("nsgo/base", map[string]core.Node{
 		"Button":              base.Button{},
 		"Checkbox":            base.Checkbox{},
-		"DataTable":           datatable.DataTable{},
 		"MenuSeparator":       base.MenuSeparator{},
 		"Progress":            base.Progress{},
 		"Radio":               base.Radio{},
@@ -139,11 +138,12 @@ export interface DataTableSort { key: string; direction?: DataTableSortDirection
 		"TableRowHeader":      base.TableRowHeader{},
 		"TableCell":           base.TableCell{},
 		"TableCaption":        base.TableCaption{},
-		"Toast":               toast.Toast{},
 		"Tooltip":             base.Tooltip{},
 	}, slices.Concat(enumOptions, baseRenames, []Option{SandboxSafe()})...)
+	Register("nsgo/base", map[string]core.Node{"DataTable": datatable.DataTable{}}, slices.Concat(enumOptions, baseRenames, []Option{TypePrefix("DataTable"), SandboxSafe()})...)
+	Register("nsgo/base", map[string]core.Node{"Toast": toast.Toast{}}, slices.Concat(enumOptions, baseRenames, []Option{TypePrefix("Toast"), SandboxSafe()})...)
 	Register("nsgo/base", map[string]core.Node{"Collapsible": base.Collapsible{}}, slices.Concat(enumOptions, baseRenames, []Option{Event("OnOpenChange", "open", "press"), SandboxSafe()})...)
-	Register("nsgo/base", map[string]core.Node{"DockArea": dock.Area{}}, slices.Concat(enumOptions, baseRenames, dockOptions, []Option{SandboxSafe()})...)
+	Register("nsgo/base", map[string]core.Node{"DockArea": dock.Area{}}, slices.Concat(enumOptions, baseRenames, dockOptions, []Option{TypePrefix("Dock"), SandboxSafe()})...)
 }
 
 // baseRenames are the props whose NSH names base's fields do not give,

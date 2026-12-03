@@ -39,16 +39,7 @@ mount(App);
 
 TSX importe les primitives depuis `nsgo`, les composants de `base` depuis `nsgo/base`, les manettes de jeu depuis `nsgo/gamepad` (sous la capacité `gamepad` dans les paquets signés), les sons depuis `nsgo/audio` (sous `audio`) et ceux de `ui` depuis `nsgo/ui`, une fois que l’application importe `tsx/ui` ; `examples/gallery-tsx` les illustre.
 
-Pour les diagrammes Mermaid, importez `github.com/nsgo-dev/nsgo/tsx/diagram` pour son effet dans l’hôte Go, aux côtés de `tsx/textview` ou `tsx/ui`. Cela ajoute `Diagram` à `nsgo/base` sans lier l’analyseur de diagrammes aux applications qui ne l’utilisent pas. Il accepte `source`, `fontSize`, un `theme` partiel, `accessibilityLabel` et les propriétés de style habituelles. Utilisez-le directement ou fournissez un moteur de rendu TextView :
-
-```tsx
-import { Diagram, TextView } from "nsgo/base";
-
-<TextView markdown={markdown}
-  plugins={[{ codeLanguage: "mermaid", renderCode: (code) => <Diagram source={code.code} errorClass="font-mono" /> }]} />
-```
-
-La même propriété `plugins` fonctionne sur le TextView de `nsgo/ui`. Un bloc de code non Mermaid conserve son moteur de rendu habituel ; un diagramme invalide affiche sa source.
+Pour les diagrammes Mermaid, importez `github.com/nsgo-dev/nsgo-diagram/tsx` pour son effet dans l’hôte Go, ce qui ajoute `Diagram` au module `nsgo-diagram` ; [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) le montre dans les `plugins` d’une TextView.
 
 Pour les formules mathématiques composées, importez `github.com/nsgo-dev/nsgo/tsx/formula` pour son effet dans l’hôte Go, aux côtés de `tsx/textview` ou `tsx/ui`. Cela ajoute `Formula` à `nsgo/base` ; les applications qui omettent ce paquet gardent le moteur mathématique et sa police hors de leur binaire. Il accepte `source`, `dialect` (`tex` par défaut, ou `typst`), `display`, `accessibilityLabel` et les propriétés de style. La taille de police et la couleur suivent le texte environnant. Utilisez-le directement ou fournissez un moteur de rendu TextView :
 
@@ -75,6 +66,8 @@ tsx.RegisterFunctions("app/native", map[string]any{
 ```
 
 `import { Badge, greet } from "app/native"` accepte alors les champs de `Badge` en tant que propriétés (*props*) et appelle `greet`. Les fonctions qui prennent un `context.Context` deviennent des promesses, et `tsx.RegisterClass` transforme des types Go en classes que TSX instancie avec `new`.
+
+Les types d’un paquet sont déclarés sous leurs propres noms ; `tsx.TypePrefix("Chip")` parmi les options de `tsx.Register` déclare ceux du paquet des composants enregistrés avec le préfixe, si bien que `chips.Size` devient `ChipSize`.
 
 Une propriété optionnelle transmise avec la valeur `undefined` utilise sa valeur par défaut. Lors de l’enregistrement d’un composant Go doté d’un accesseur dont la valeur par défaut diffère de la valeur nulle de son type, ajoutez une option telle que `tsx.Default("Max", float64(100))` ; la même valeur par défaut s’applique tant qu’une propriété réactive renvoie undefined, sans remplacer le composant.
 

@@ -99,22 +99,7 @@ textview.TextView{
 
 區塊公式（display formula）會在安全的位置（關係符號與運算子處）依據區塊在內距與邊框內的寬度自動折行，同時維持文字的字型大小。調整大小或變更文字大小時會重新排布各行。無法折行的部分仍可橫向捲動；行內公式則維持其原始大小。
 
-`mermaid` 程式碼區塊預設會顯示其原始碼，直到應用程式傳入來自 `base/diagram` 的 `Plugins: []textview.Plugin{diagram.Plugin()}` 才會透過 limu 繪製為原生圖表：包含流程圖、循序圖、類別圖、狀態圖與實體關聯圖、甘特圖、圓餅圖、心智圖、時間軸等，並採用平台的字型與應用程式目前的淺色或深色外觀。帶有連結的圖表項目在點擊時會透過應用程式的 URL 服務開啟，而指標停留於項目上方時會顯示其 Mermaid 工具提示。圖表會依據文字的可用寬度進行版面配置，在維持標籤大小的同時將較寬的流程圖轉為由上而下排列；仍無法容納的圖表則支援橫向捲動。複製時會取得其原始碼，而仍在串流接收中的區塊在完成前會以程式碼形式顯示。`diagram.View` 可在任何其他位置顯示圖表，並隨其容器寬度變化而調整。其 `Icons` 會將諸如 `"fa:fa-car"` 等 Mermaid 名稱對應至 `*core.SVG` 文件，包含來自 `icons/lucide` 的圖示；找不到的名稱不會留下行內空隙。圖片節點會透過共用的畫布圖片載入器載入 HTTP(S)、檔案或 `asset:` 來源，當設定 `constraint: "on"` 時會等比縮放並置中，否則會拉伸填滿。Mermaid 會在載入前過濾圖片位址（包含拒絕 `data:` URL）。若要在文字檢視中提供圖示，請將 `textview.Plugin.RenderCode` 設為回傳 `diagram.View{Source: code.Code, Icons: icons}` 的回呼函式。
-
-若要將你的 `ui` 調色盤套用至圖表，請從 `textview.Plugin.RenderCode` 回呼回傳帶有 `ThemeFunc` 的 `diagram.View`。該函式會在畫布繪製時讀取顏色，因此當調色盤或子樹外觀變更時，既有的檢視也會隨之重新著色。保留為零值的顏色將沿用圖表的預設值。
-
-```go
-func drawDiagram(cx *core.Scope, code textview.CodeBlock) core.Node {
-	colors := ui.ColorsOf(cx)
-	return diagram.View{Source: code.Code, ThemeFunc: func() *diagram.Theme {
-		return &diagram.Theme{
-			Text: colors.Text(), Surface: colors.Surface(), Border: colors.Border(),
-			Line: colors.Muted(), Accent: colors.Accent(), Critical: colors.Danger(),
-		}
-	}}
-}
-// ui.TextView{Markdown: source, Plugins: []textview.Plugin{{CodeLanguage: "mermaid", RenderCode: drawDiagram}}}
-```
+`mermaid` 程式碼區塊預設顯示原始碼。要把它畫成原生圖表，請加入 [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram)（`github.com/nsgo-dev/nsgo-diagram`），並在視圖的 `Plugins` 中傳入它的 `diagram.Plugin()`；它的 README 也說明了如何讓圖表使用應用程式的 `ui` 調色盤。
 
 任何套件都能用同樣的方式繪製某種程式碼語言：提供一個 `textview.Plugin`，以其 `RenderCode` 繪製每個語言為 `CodeLanguage`（不分大小寫）的程式碼區塊。複製時會得到帶圍欄的原始碼，仍在串流中的區塊先顯示為程式碼；繪製的內容以附件在無邊界空間中排版，因此由 `textview.BlockWidth(cx)` 提供區塊的寬度。`textview.Provide(cx, plugins...)` 會把外掛提供給某個作用域下的所有文字視圖，排在各視圖自己的外掛之後。`PartDrawing` 和 `PartDrawingScroll` 設定外掛所繪區塊（包括獨立公式）的樣式，`NoDrawingScrollbar` 隱藏其捲軸。
 

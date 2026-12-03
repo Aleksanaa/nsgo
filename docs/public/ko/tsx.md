@@ -39,16 +39,7 @@ mount(App);
 
 TSX는 `nsgo`에서 기본 프리미티브를, `nsgo/base`에서 `base`의 컴포넌트를, `nsgo/gamepad`에서 게임 컨트롤러(서명된 패키지에서는 `gamepad` 권한 아래)를, `nsgo/audio`에서 사운드(`audio` 아래)를 임포트하며, 앱이 `tsx/ui`를 임포트하면 `nsgo/ui`에서 `ui`의 컴포넌트도 임포트할 수 있습니다. `examples/gallery-tsx`에서 이를 확인할 수 있습니다.
 
-Mermaid 다이어그램을 사용하려면 Go 호스트에서 부수 효과를 위해 `tsx/textview` 또는 `tsx/ui`와 함께 `github.com/nsgo-dev/nsgo/tsx/diagram`을 임포트하세요. 이렇게 하면 다이어그램 파서를 사용하지 않는 앱에는 링크하지 않으면서도 `nsgo/base`에 `Diagram`이 추가됩니다. `Diagram`은 `source`, `fontSize`, 부분적인 `theme`, `accessibilityLabel` 및 일반 스타일링 prop을 받습니다. 직접 사용하거나 TextView 렌더러로 전달하세요:
-
-```tsx
-import { Diagram, TextView } from "nsgo/base";
-
-<TextView markdown={markdown}
-  plugins={[{ codeLanguage: "mermaid", renderCode: (code) => <Diagram source={code.code} errorClass="font-mono" /> }]} />
-```
-
-동일한 `plugins` prop이 `nsgo/ui`의 TextView에서도 동작합니다. Mermaid가 아닌 코드 블록은 기존 렌더러를 그대로 유지하며, 유효하지 않은 다이어그램은 소스를 그대로 표시합니다.
+Mermaid 다이어그램을 쓰려면 Go 호스트에서 `github.com/nsgo-dev/nsgo-diagram/tsx`를 부수 효과용으로 가져오세요. 그러면 모듈 `nsgo-diagram`에 `Diagram`이 추가됩니다. TextView의 `plugins`에서 쓰는 방법은 [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram)을 참고하세요.
 
 조판된 수식을 사용하려면 Go 호스트에서 부수 효과를 위해 `tsx/textview` 또는 `tsx/ui`와 함께 `github.com/nsgo-dev/nsgo/tsx/formula`를 임포트하세요. 이렇게 하면 `nsgo/base`에 `Formula`가 추가되며, 이 패키지를 생략한 앱의 바이너리에는 수식 엔진과 폰트가 포함되지 않습니다. `Formula`는 `source`, `dialect`(기본값은 `tex`, 또는 `typst`), `display`, `accessibilityLabel` 및 스타일링 prop을 받습니다. 폰트 크기와 색상은 주변 텍스트를 따릅니다. 직접 사용하거나 TextView 렌더러를 제공하세요:
 
@@ -75,6 +66,8 @@ tsx.RegisterFunctions("app/native", map[string]any{
 ```
 
 그러면 `import { Badge, greet } from "app/native"`로 임포트해 `Badge`의 필드를 prop으로 전달하고 `greet`을 호출할 수 있습니다. `context.Context`를 인자로 받는 함수는 프로미스(Promise)가 되며, `tsx.RegisterClass`는 Go 타입을 TSX에서 `new`로 생성할 수 있는 클래스로 만듭니다.
+
+패키지의 타입은 원래 이름으로 선언됩니다. `tsx.Register`의 옵션에 `tsx.TypePrefix("Chip")`을 넣으면 등록한 컴포넌트 패키지의 타입이 그 접두사를 붙여 선언되어, `chips.Size`는 `ChipSize`가 됩니다.
 
 `undefined`로 전달된 선택적 prop은 기본값을 사용합니다. 기본값이 해당 타입의 제로 값과 다른 게터(getter)를 가진 Go 컴포넌트를 등록할 때는 `tsx.Default("Max", float64(100))` 같은 옵션을 추가하세요. 반응형 prop이 undefined를 반환하는 동안에도 컴포넌트를 교체하지 않고 동일한 기본값이 적용됩니다.
 

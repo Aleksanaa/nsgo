@@ -10,7 +10,7 @@ import (
 )
 
 func init() {
-	tsx.Register("nsgo/base", map[string]core.Node{"Editor": editor.Editor{}},
+	tsx.Register("nsgo/base", map[string]core.Node{"Editor": editor.Editor{}}, tsx.TypePrefix("Editor"),
 		tsx.Enum(map[string]editor.CompletionTrigger{"character": editor.CompletionCharacter, "invoked": editor.CompletionInvoked, "typing": editor.CompletionTyping}),
 		tsx.Enum(map[string]editor.DefinitionTrigger{"hover": editor.DefinitionHover, "key": editor.DefinitionKey, "press": editor.DefinitionPress}),
 		tsx.Enum(map[string]editor.Severity{"error": editor.SeverityError, "hint": editor.SeverityHint, "info": editor.SeverityInfo, "warning": editor.SeverityWarning}),

@@ -99,22 +99,7 @@ textview.TextView{
 
 디스플레이 수식은 텍스트의 글꼴 크기를 유지하면서 패딩과 테두리 안쪽의 블록 너비에 맞춰 안전한 관계 기호와 연산자 위치에서 줄바꿈됩니다. 크기를 조절하거나 텍스트 크기를 변경하면 줄이 다시 배치됩니다. 나눌 수 없는 부분은 계속 가로로 스크롤되며, 인라인 수식은 본래 크기를 유지합니다.
 
-`mermaid` 코드 블록은 앱이 `base/diagram`의 `Plugins: []textview.Plugin{diagram.Plugin()}`을 전달하기 전까지는 소스를 그대로 표시합니다. 이를 전달하면 limu를 사용해 플로우차트, 시퀀스, 클래스, 상태, 개체-관계(ER) 다이어그램, 간트 차트, 파이 차트, 마인드맵, 타임라인 등을 앱의 화면 모드(라이트 또는 다크)와 플랫폼 글꼴에 맞춰 네이티브 다이어그램으로 그립니다. 링크가 있는 다이어그램 항목은 누르면 앱의 URL 서비스를 통해 열리며, 포인터를 올려두면 항목의 Mermaid 툴팁이 표시됩니다. 텍스트의 가용 너비에 맞춰 레이아웃되므로 넓은 플로우차트는 레이블 크기를 유지한 채 세로 방향으로 전환되며, 여전히 들어맞지 않는 다이어그램은 가로로 스크롤됩니다. 복사 시에는 원본 소스가 복사되고, 스트리밍 중인 블록은 완성될 때까지 코드로 표시됩니다. `diagram.View`는 다른 어느 곳에서나 다이어그램을 표시하며 컨테이너 너비가 바뀔 때 그에 맞춰 따라갑니다. `Icons` 필드는 `"fa:fa-car"` 같은 Mermaid 이름을 `icons/lucide`를 포함한 `*core.SVG` 문서에 매핑하며, 없는 이름은 인라인 여백을 남기지 않습니다. 이미지 노드는 공유 캔버스 이미지 로더를 통해 HTTP(S), 파일 또는 `asset:` 소스를 불러오며 `constraint: "on"`이 설정된 경우 비율에 맞춰 가운데 정렬하고 그렇지 않으면 늘려 채웁니다. Mermaid는 로드 전에 이미지 주소를 필터링합니다(`data:` URL 거부 포함). 텍스트 뷰에서 아이콘을 제공하려면 `textview.Plugin.RenderCode`에 `diagram.View{Source: code.Code, Icons: icons}`를 반환하는 콜백을 설정하세요.
-
-다이어그램에 `ui` 팔레트를 적용하려면 `textview.Plugin.RenderCode` 콜백에서 `ThemeFunc`를 설정한 `diagram.View`를 반환하세요. 이 함수는 캔버스가 그릴 때 색상을 읽으므로, 팔레트나 하위 트리 외관 모드가 바뀌면 기존 뷰의 색상이 다시 입혀집니다. 제로 값으로 남겨 둔 색상은 다이어그램의 기본값을 유지합니다.
-
-```go
-func drawDiagram(cx *core.Scope, code textview.CodeBlock) core.Node {
-	colors := ui.ColorsOf(cx)
-	return diagram.View{Source: code.Code, ThemeFunc: func() *diagram.Theme {
-		return &diagram.Theme{
-			Text: colors.Text(), Surface: colors.Surface(), Border: colors.Border(),
-			Line: colors.Muted(), Accent: colors.Accent(), Critical: colors.Danger(),
-		}
-	}}
-}
-// ui.TextView{Markdown: source, Plugins: []textview.Plugin{{CodeLanguage: "mermaid", RenderCode: drawDiagram}}}
-```
+`mermaid` 코드 블록은 소스를 표시합니다. 네이티브 다이어그램으로 그리려면 [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram)(`github.com/nsgo-dev/nsgo-diagram`)을 추가하고 그 `diagram.Plugin()`을 뷰의 `Plugins`에 전달하세요. 앱의 `ui` 팔레트로 다이어그램을 그리는 방법도 그 README에 있습니다.
 
 어떤 패키지든 같은 방식으로 코드 언어를 그릴 수 있습니다. `textview.Plugin`의 `RenderCode`가 `CodeLanguage`(대소문자 구분 없음)인 각 코드 블록을 그립니다. 복사하면 펜스로 감싼 소스가 나오고, 아직 스트리밍 중인 블록은 완료될 때까지 코드로 표시됩니다. 그린 내용은 첨부로서 제한 없는 공간에 배치되므로 블록의 너비는 `textview.BlockWidth(cx)`로 얻습니다. `textview.Provide(cx, plugins...)`는 범위 아래의 모든 텍스트 뷰에 플러그인을 각 뷰 자신의 플러그인 뒤에 제공합니다. `PartDrawing`과 `PartDrawingScroll`은 플러그인이 그리는 블록(디스플레이 수식 포함)의 스타일을 지정하고, `NoDrawingScrollbar`는 그 스크롤 막대를 숨깁니다.
 

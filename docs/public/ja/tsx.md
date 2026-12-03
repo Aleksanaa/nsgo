@@ -39,16 +39,7 @@ mount(App);
 
 TSX では、プリミティブを `nsgo` から、`base` のコンポーネントを `nsgo/base` から、ゲームコントローラーを `nsgo/gamepad`（署名付きパッケージでは `gamepad` ケーパビリティ配下）から、サウンドを `nsgo/audio`（`audio` 配下）から、そしてアプリが `tsx/ui` をインポートしている場合は `ui` のコンポーネントを `nsgo/ui` からインポートします。これらの一覧は `examples/gallery-tsx` で確認できます。
 
-Mermaid 図を使用するには、Go ホスト側で `tsx/textview` または `tsx/ui` とともに `github.com/nsgo-dev/nsgo/tsx/diagram` を副作用目的でインポートします。これにより、図パーサーを使用しないアプリにリンクすることなく、`nsgo/base` に `Diagram` が追加されます。`source`、`fontSize`、部分的な `theme`、`accessibilityLabel`、および通常のスタイリング用 props を受け取ります。直接使うか、TextView レンダラーとして指定してください：
-
-```tsx
-import { Diagram, TextView } from "nsgo/base";
-
-<TextView markdown={markdown}
-  plugins={[{ codeLanguage: "mermaid", renderCode: (code) => <Diagram source={code.code} errorClass="font-mono" /> }]} />
-```
-
-同じ `plugins` prop は `nsgo/ui` の TextView でも動作します。Mermaid 以外のコードブロックでは通常のレンダラーが使われ、無効な図の場合はそのソースが表示されます。
+Mermaid の図を使うには、Go ホスト側で `github.com/nsgo-dev/nsgo-diagram/tsx` を副作用目的でインポートします。これによりモジュール `nsgo-diagram` に `Diagram` が追加されます。TextView の `plugins` での使い方は [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) を参照してください。
 
 組版された数式を使用するには、Go ホスト側で `tsx/textview` または `tsx/ui` とともに `github.com/nsgo-dev/nsgo/tsx/formula` を副作用目的でインポートします。これにより `nsgo/base` に `Formula` が追加されます。このパッケージを省いたアプリのバイナリには数式エンジンとフォントは含まれません。`source`、`dialect`（デフォルトは `tex`、または `typst`）、`display`、`accessibilityLabel`、およびスタイリング用 props を受け取ります。フォントサイズと色は周囲のテキストに従います。直接使うか、TextView レンダラーとして指定してください：
 
@@ -75,6 +66,8 @@ tsx.RegisterFunctions("app/native", map[string]any{
 ```
 
 すると `import { Badge, greet } from "app/native"` によって `Badge` のフィールドを props として渡し、`greet` を呼び出せるようになります。`context.Context` を受け取る関数は Promise になり、`tsx.RegisterClass` を使うと Go の型を TSX から `new` で生成できるクラスにできます。
+
+パッケージの型は元の名前で宣言されます。`tsx.Register` のオプションに `tsx.TypePrefix("Chip")` を加えると、登録したコンポーネントのパッケージの型がその接頭辞付きで宣言され、`chips.Size` は `ChipSize` になります。
 
 省略可能な prop に `undefined` が渡された場合はそのデフォルト値が使われます。デフォルト値が型のゼロ値と異なるゲッターを持つ Go コンポーネントを登録する場合は、`tsx.Default("Max", float64(100))` のようなオプションを追加してください。コンポーネントを置き換えることなく、リアクティブな prop が undefined を返している間も同じデフォルト値が適用されます。
 

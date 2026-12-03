@@ -99,22 +99,7 @@ Per una sorgente che arriva a pezzi, passa `SourceFunc` a `formula.View` e impos
 
 Le formule in display vanno a capo in corrispondenza di relazioni e operatori sicuri, alla larghezza del blocco all'interno di padding e bordi, mantenendo la dimensione del font del testo. Ridimensionare o cambiare la dimensione del testo ridistribuisce le righe. Le parti non divisibili scorrono comunque lateralmente; le formule inline mantengono la loro dimensione naturale.
 
-Un blocco di codice `mermaid` mostra la sua sorgente finché l'app non passa `Plugins: []textview.Plugin{diagram.Plugin()}` da `base/diagram`, che lo disegna come diagramma nativo, con limu: diagrammi di flusso, di sequenza, delle classi, degli stati ed entità-relazione, diagrammi di Gantt, grafici a torta, mappe mentali, linee temporali e altro ancora, nel font della piattaforma, chiaro o scuro come mostra l'app. Gli elementi del diagramma con link li aprono tramite il servizio URL dell'app quando vengono premuti, e il tooltip Mermaid di un elemento appare mentre il puntatore vi resta sopra. Si impagina alla larghezza disponibile del testo, disponendo verticalmente un diagramma di flusso largo pur mantenendo la dimensione delle etichette; i diagrammi che non possono rientrare scorrono comunque lateralmente. Una copia ne prende la sorgente, e un blocco ancora in arrivo viene mostrato come codice finché non è completo. `diagram.View` mostra un diagramma in qualsiasi altro punto e segue la larghezza del suo contenitore man mano che cambia. Il suo `Icons` associa nomi Mermaid come `"fa:fa-car"` a documenti `*core.SVG`, inclusi quelli di `icons/lucide`; i nomi assenti non lasciano spazi vuoti inline. I nodi immagine caricano sorgenti HTTP(S), file o `asset:` tramite il caricatore di immagini condiviso del canvas, adattandole e centrandole quando è impostato `constraint: "on"` e stirandole altrimenti. Mermaid filtra gli indirizzi delle immagini prima del caricamento (rifiutando anche gli URL `data:`). Per fornire icone in una text view, imposta `textview.Plugin.RenderCode` su una callback che restituisca `diagram.View{Source: code.Code, Icons: icons}`.
-
-Per dare ai diagrammi la tua palette `ui`, restituisci una `diagram.View` con `ThemeFunc` dalla tua callback `textview.Plugin.RenderCode`. La funzione legge i colori mentre il canvas disegna, quindi un cambio di palette o di aspetto del sottoalbero ricolora la vista esistente. I colori lasciati a zero mantengono i valori predefiniti del diagramma.
-
-```go
-func drawDiagram(cx *core.Scope, code textview.CodeBlock) core.Node {
-	colors := ui.ColorsOf(cx)
-	return diagram.View{Source: code.Code, ThemeFunc: func() *diagram.Theme {
-		return &diagram.Theme{
-			Text: colors.Text(), Surface: colors.Surface(), Border: colors.Border(),
-			Line: colors.Muted(), Accent: colors.Accent(), Critical: colors.Danger(),
-		}
-	}}
-}
-// ui.TextView{Markdown: source, Plugins: []textview.Plugin{{CodeLanguage: "mermaid", RenderCode: drawDiagram}}}
-```
+Un blocco di codice `mermaid` mostra la sua sorgente. Per disegnarlo come diagramma nativo, aggiungi [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) (`github.com/nsgo-dev/nsgo-diagram`) e passa il suo `diagram.Plugin()` nei `Plugins` della view; il suo README mostra anche diagrammi nella palette `ui` dell'app.
 
 Qualsiasi pacchetto può disegnare un linguaggio di codice allo stesso modo: un `textview.Plugin` il cui `RenderCode` disegna ogni blocco del suo `CodeLanguage`, senza distinguere maiuscole e minuscole. La vista copia il disegno come la sua sorgente tra recinti, mostra come codice un blocco ancora in arrivo in streaming e dà al disegno la larghezza del blocco tramite `textview.BlockWidth(cx)`, poiché un disegno si dispone come allegato in uno spazio illimitato. `textview.Provide(cx, plugins...)` fornisce plugin a ogni vista di testo sotto un ambito, dopo quelli propri di ciascuna vista. `PartDrawing` e `PartDrawingScroll` danno stile al blocco attorno a ciò che disegnano i plugin, formule in display comprese, e `NoDrawingScrollbar` ne nasconde la barra di scorrimento.
 

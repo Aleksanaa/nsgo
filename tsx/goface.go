@@ -111,6 +111,8 @@ type faceSpec struct {
 	events map[string][]string
 	// sandboxSafe gives the exports to sandboxed bundles.
 	sandboxSafe bool
+	// typePrefix prefixes the declared names of the components' packages' types.
+	typePrefix string
 }
 
 func newSpec(opts []Option) *faceSpec {
@@ -201,6 +203,9 @@ func Flag(field, prop, on, choices string) Option {
 
 // SandboxSafe gives what Register, RegisterClass, RegisterStatics or a part registers to the bundles a Sandbox runs, such as plugins, in the modules they import: only what reaches nothing past the sandbox's capabilities and acts on nothing outside the view that shows it. What is registered without it they import only as Sandbox.Modules names it, as a terminal, which starts programs, or a scroll bar theme, which restyles the whole window.
 func SandboxSafe() Option { return func(s *faceSpec) { s.sandboxSafe = true } }
+
+// TypePrefix declares the types of the registered components' package in TSX under names starting with prefix, as NSGo's own component packages are: with TypePrefix("Diagram"), diagram.Theme is DiagramTheme, while a name that starts with prefix already keeps it. A package takes one prefix: Register panics when it already has another.
+func TypePrefix(prefix string) Option { return func(s *faceSpec) { s.typePrefix = prefix } }
 
 // Omit leaves fields out of a Go component's TSX face: what JS has no use
 // for, as a Go function of Go values.
@@ -298,6 +303,9 @@ func Register(module string, components map[string]core.Node, opts ...Option) {
 	defer registryMu.Unlock()
 	for name, zero := range components {
 		t := reflect.TypeOf(zero)
+		if spec.typePrefix != "" {
+			prefixTypes(t.PkgPath(), spec.typePrefix)
+		}
 		for _, field := range reflect.VisibleFields(t) {
 			if _, set := spec.custom[field.Name]; !set && field.IsExported() && isEvent(field.Name, field.Type) {
 				eventFields(spec, t, field.Name, field.Type)

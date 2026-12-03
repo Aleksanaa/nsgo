@@ -39,16 +39,7 @@ mount(App);
 
 TSX temel yapı taşlarını `nsgo`'dan, `base`'in bileşenlerini `nsgo/base`'den, oyun kumandalarını `nsgo/gamepad`'den (imzalı paketlerde `gamepad` yeteneği altında), sesleri `nsgo/audio`'dan (`audio` altında) ve uygulama `tsx/ui`'ı içe aktardığında `ui`'ın bileşenlerini `nsgo/ui`'dan içe aktarır; `examples/gallery-tsx` bunları gösterir.
 
-Mermaid diyagramları için, `tsx/textview` veya `tsx/ui` ile birlikte Go ana uygulamasında yan etkisi için `github.com/nsgo-dev/nsgo/tsx/diagram`'ı içe aktarın. Bu, diyagram ayrıştırıcısını onu kullanmayan uygulamalara bağlamadan `nsgo/base`'e `Diagram` ekler. `source`, `fontSize`, kısmi bir `theme`, `accessibilityLabel` ve olağan stil prop'larını alır. Onu doğrudan kullanın ya da bir TextView çizicisi sağlayın:
-
-```tsx
-import { Diagram, TextView } from "nsgo/base";
-
-<TextView markdown={markdown}
-  plugins={[{ codeLanguage: "mermaid", renderCode: (code) => <Diagram source={code.code} errorClass="font-mono" /> }]} />
-```
-
-Aynı `plugins` prop'u `nsgo/ui`'ın TextView'inde de çalışır. Mermaid olmayan bir kod bloğu olağan çizicisini korur; geçersiz bir diyagram kaynağını gösterir.
+Mermaid diyagramları için Go ana makinesinde `github.com/nsgo-dev/nsgo-diagram/tsx` paketini etkisi için içe aktarın; bu, `nsgo-diagram` modülüne `Diagram` ekler. [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) onu bir TextView'un `plugins` özelliğinde gösterir.
 
 Dizilmiş matematik için, `tsx/textview` veya `tsx/ui` ile birlikte Go ana uygulamasında yan etkisi için `github.com/nsgo-dev/nsgo/tsx/formula`'yı içe aktarın. Bu, `nsgo/base`'e `Formula` ekler; paketi dışarıda bırakan uygulamalar matematik motorunu ve yazı tipini ikili dosyalarının dışında tutar. `source`, `dialect` (varsayılan olarak `tex` ya da `typst`), `display`, `accessibilityLabel` ve stil prop'larını alır. Yazı tipi boyutu ve rengi çevredeki metni izler. Onu doğrudan kullanın ya da bir TextView çizicisi sağlayın:
 
@@ -75,6 +66,8 @@ tsx.RegisterFunctions("app/native", map[string]any{
 ```
 
 Ardından `import { Badge, greet } from "app/native"`, `Badge`'in alanlarını prop olarak alır ve `greet`'i çağırır. `context.Context` alan fonksiyonlar promise'lere dönüşür ve `tsx.RegisterClass` Go türlerini TSX'in `new` ile oluşturduğu sınıflara dönüştürür.
+
+Bir paketin türleri kendi adlarıyla bildirilir; `tsx.Register` seçenekleri arasındaki `tsx.TypePrefix("Chip")`, kaydedilen bileşenlerin paketindeki türleri bu önekle bildirir, böylece `chips.Size` `ChipSize` olur.
 
 `undefined` olarak iletilen isteğe bağlı bir prop varsayılanını kullanır. Varsayılanı türünün sıfır değerinden farklı olan bir getter'a sahip bir Go bileşeni kaydederken `tsx.Default("Max", float64(100))` gibi bir seçenek ekleyin; aynı varsayılan, reaktif bir prop undefined döndürdüğü sürece de bileşeni değiştirmeden uygulanır.
 

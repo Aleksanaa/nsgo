@@ -101,22 +101,7 @@ textview.TextView{
 
 块级公式按扣除内边距和边框后的宽度，在安全的关系符和运算符处换行，保持文本字号；调整宽度或字号会重新分行。无法安全拆分的部分仍可横向滚动，行内公式保持自然尺寸。
 
-`mermaid` 代码块默认显示源码；应用传入 `base/diagram` 的 `Plugins: []textview.Plugin{diagram.Plugin()}` 后，会用 limu 把它画成原生图表，支持流程图、时序图、类图、状态图、实体关系图、甘特图、饼图、思维导图、时间线等，使用平台字体，并随应用的浅色或深色外观切换。带链接的图表项目按下时通过应用的 URL 服务打开，指针停在项目上时显示 Mermaid 提示。图表按文本的可用宽度布局，过宽的流程图会改为向下排列，标签字号保持不变；无法适配的图表仍可横向滚动。复制时得到源码；仍在流式输出中的代码块会先显示为代码，写完后再画成图。在其他地方显示图表用 `diagram.View`，它会随容器宽度的变化重新布局。它的 `Icons` 把 `"fa:fa-car"` 等 Mermaid 名称映射到 `*core.SVG`，也可使用 `icons/lucide` 中的图标；缺少的名称不会留下行内空隙。图片节点通过共用的画布图片加载器加载 HTTP(S)、文件或 `asset:` 来源；设置 `constraint: "on"` 时保持比例并居中，否则拉伸填满。Mermaid 会先筛选图片地址（包括拒绝 `data:` URL）。要给文本中的图表提供图标，把 `textview.Plugin.RenderCode` 设为返回 `diagram.View{Source: code.Code, Icons: icons}` 的回调。
-
-在 `textview.Plugin.RenderCode` 回调中返回带有 `ThemeFunc` 的 `diagram.View`，可以让图表采用应用的 `ui` 调色板。这个函数在画布绘制时读取颜色，因此调色板或子树外观变化时会给现有视图重新着色。保持为零的颜色继续使用图表的默认值：
-
-```go
-func drawDiagram(cx *core.Scope, code textview.CodeBlock) core.Node {
-	colors := ui.ColorsOf(cx)
-	return diagram.View{Source: code.Code, ThemeFunc: func() *diagram.Theme {
-		return &diagram.Theme{
-			Text: colors.Text(), Surface: colors.Surface(), Border: colors.Border(),
-			Line: colors.Muted(), Accent: colors.Accent(), Critical: colors.Danger(),
-		}
-	}}
-}
-// ui.TextView{Markdown: source, Plugins: []textview.Plugin{{CodeLanguage: "mermaid", RenderCode: drawDiagram}}}
-```
+`mermaid` 代码块默认显示源码。要把它画成原生图表，添加 [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram)（`github.com/nsgo-dev/nsgo-diagram`），并在视图的 `Plugins` 中传入它的 `diagram.Plugin()`；它的 README 也说明了如何让图表使用应用的 `ui` 调色板。
 
 任何包都能用同样的方式画某种代码语言：提供一个 `textview.Plugin`，用它的 `RenderCode` 画每个语言为 `CodeLanguage`（不区分大小写）的代码块。复制时得到带围栏的源码，仍在流式输出中的代码块先显示为代码；画出的内容作为附件在无边界空间中布局，所以由 `textview.BlockWidth(cx)` 提供代码块的宽度。`textview.Provide(cx, plugins...)` 把插件提供给某个作用域下的所有文本视图，排在各视图自己的插件之后。`PartDrawing` 和 `PartDrawingScroll` 设置插件所画区块（包括独立公式）的样式，`NoDrawingScrollbar` 隐藏它的滚动条。
 

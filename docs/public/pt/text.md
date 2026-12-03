@@ -99,22 +99,7 @@ Para uma fonte que chega em partes, passe `SourceFunc` para `formula.View` e def
 
 Fórmulas de exibição quebram linha em relações e operadores seguros na largura do bloco, dentro do seu padding e das suas bordas, mantendo o tamanho da fonte do texto. Redimensionar ou alterar o tamanho do texto refaz as linhas. Partes que não podem ser quebradas ainda rolam lateralmente; fórmulas inline mantêm seu tamanho natural.
 
-Um bloco de código `mermaid` exibe sua fonte até que o app passe `Plugins: []textview.Plugin{diagram.Plugin()}` de `base/diagram`, que o desenha como um diagrama nativo, com limu: fluxogramas, diagramas de sequência, de classes, de estados e de entidade-relacionamento, gráficos de Gantt, gráficos de pizza, mapas mentais, linhas do tempo e mais, na fonte da plataforma, claro ou escuro conforme o app exibe. Itens de diagrama com links os abrem pelo serviço de URL do app quando tocados, e a dica Mermaid de um item aparece enquanto o ponteiro repousa sobre ele. Ele é disposto conforme a largura disponível do texto, fazendo um fluxograma largo correr para baixo enquanto mantém o tamanho dos rótulos; diagramas que não cabem ainda rolam lateralmente. Uma cópia leva sua fonte, e um bloco que ainda está chegando aparece como código até estar completo. `diagram.View` exibe um diagrama em qualquer outro lugar e acompanha a largura do seu contêiner conforme ela muda. Seu `Icons` mapeia nomes Mermaid como `"fa:fa-car"` para documentos `*core.SVG`, incluindo os de `icons/lucide`; nomes ausentes não deixam espaço inline. Nós de imagem carregam fontes HTTP(S), de arquivo ou `asset:` pelo carregador de imagens de canvas compartilhado, ajustando e centralizando quando `constraint: "on"` está definido e esticando nos demais casos. O Mermaid filtra os endereços de imagem antes de carregar (incluindo rejeitar URLs `data:`). Para fornecer ícones em uma visualização de texto, defina `textview.Plugin.RenderCode` como um callback que retorne `diagram.View{Source: code.Code, Icons: icons}`.
-
-Para dar aos diagramas a sua paleta `ui`, retorne um `diagram.View` com `ThemeFunc` do seu callback `textview.Plugin.RenderCode`. A função lê as cores enquanto o canvas desenha, de modo que uma mudança de paleta ou de aparência da subárvore recolore a visualização existente. Cores deixadas em zero mantêm os padrões do diagrama.
-
-```go
-func drawDiagram(cx *core.Scope, code textview.CodeBlock) core.Node {
-	colors := ui.ColorsOf(cx)
-	return diagram.View{Source: code.Code, ThemeFunc: func() *diagram.Theme {
-		return &diagram.Theme{
-			Text: colors.Text(), Surface: colors.Surface(), Border: colors.Border(),
-			Line: colors.Muted(), Accent: colors.Accent(), Critical: colors.Danger(),
-		}
-	}}
-}
-// ui.TextView{Markdown: source, Plugins: []textview.Plugin{{CodeLanguage: "mermaid", RenderCode: drawDiagram}}}
-```
+Um bloco de código `mermaid` mostra seu código-fonte. Para desenhá-lo como um diagrama nativo, adicione o [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) (`github.com/nsgo-dev/nsgo-diagram`) e passe seu `diagram.Plugin()` nos `Plugins` da view; o README dele também mostra diagramas na paleta `ui` do app.
 
 Qualquer pacote pode desenhar uma linguagem de código da mesma forma: um `textview.Plugin` cujo `RenderCode` desenha cada bloco da sua `CodeLanguage`, sem diferenciar maiúsculas. A view copia o desenho como sua fonte entre cercas, mostra como código um bloco ainda chegando em streaming e dá ao desenho a largura do bloco por meio de `textview.BlockWidth(cx)`, já que um desenho é disposto como anexo em espaço ilimitado. `textview.Provide(cx, plugins...)` fornece plugins a todas as text views abaixo de um escopo, depois dos próprios de cada view. `PartDrawing` e `PartDrawingScroll` estilizam o bloco ao redor do que os plugins desenham, fórmulas em destaque incluídas, e `NoDrawingScrollbar` oculta sua barra de rolagem.
 

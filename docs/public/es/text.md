@@ -99,22 +99,7 @@ Cuando el código fuente llega por partes, pasa `SourceFunc` a `formula.View` y 
 
 Las fórmulas en bloque se dividen en relaciones y operadores seguros al ancho del bloque dentro de su relleno y bordes, manteniendo el tamaño de fuente del texto. Redimensionar o cambiar el tamaño del texto vuelve a ajustar las líneas. Las partes indivisibles siguen desplazándose lateralmente; las fórmulas en línea mantienen su tamaño natural.
 
-Un bloque de código `mermaid` muestra su código fuente hasta que la aplicación pasa `Plugins: []textview.Plugin{diagram.Plugin()}` de `base/diagram`, que lo dibuja como un diagrama nativo, con limu: diagramas de flujo, de secuencia, de clases, de estado y de entidad-relación, diagramas de Gantt, gráficos circulares, mapas mentales, líneas de tiempo y más, con la fuente de la plataforma, en claro u oscuro según muestre la aplicación. Los elementos del diagrama con enlaces los abren mediante el servicio de URL de la aplicación al pulsarlos, y la información emergente de Mermaid de un elemento aparece mientras el puntero descansa sobre él. Se dispone al ancho disponible del texto, girando un diagrama de flujo ancho para que fluya hacia abajo mientras conserva el tamaño de sus etiquetas; los diagramas que no caben siguen desplazándose lateralmente. Al copiar se obtiene su código fuente, y un bloque que aún se está recibiendo en streaming se muestra como código hasta que se completa. `diagram.View` muestra un diagrama en cualquier otro lugar y sigue el ancho de su contenedor conforme cambia. Su campo `Icons` asigna nombres de Mermaid como `"fa:fa-car"` a documentos `*core.SVG`, incluidos los de `icons/lucide`; los nombres ausentes no dejan hueco en línea. Los nodos de imagen cargan fuentes HTTP(S), de archivo o `asset:` mediante el cargador de imágenes compartido del lienzo, ajustándose y centrándose cuando se establece `constraint: "on"` y estirándose en caso contrario. Mermaid filtra las direcciones de imagen antes de cargarlas (incluido el rechazo de URL `data:`). Para proporcionar iconos en una vista de texto, establece `textview.Plugin.RenderCode` en un callback que devuelva `diagram.View{Source: code.Code, Icons: icons}`.
-
-Para dar a los diagramas tu paleta de `ui`, devuelve un `diagram.View` con `ThemeFunc` desde tu callback `textview.Plugin.RenderCode`. La función lee los colores mientras se dibuja el lienzo, por lo que un cambio en la paleta o en la apariencia del subárbol vuelve a colorear la vista existente. Los colores que se dejan en cero mantienen los valores predeterminados del diagrama.
-
-```go
-func drawDiagram(cx *core.Scope, code textview.CodeBlock) core.Node {
-	colors := ui.ColorsOf(cx)
-	return diagram.View{Source: code.Code, ThemeFunc: func() *diagram.Theme {
-		return &diagram.Theme{
-			Text: colors.Text(), Surface: colors.Surface(), Border: colors.Border(),
-			Line: colors.Muted(), Accent: colors.Accent(), Critical: colors.Danger(),
-		}
-	}}
-}
-// ui.TextView{Markdown: source, Plugins: []textview.Plugin{{CodeLanguage: "mermaid", RenderCode: drawDiagram}}}
-```
+Un bloque de código `mermaid` muestra su código fuente. Para dibujarlo como un diagrama nativo, añade [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) (`github.com/nsgo-dev/nsgo-diagram`) y pasa su `diagram.Plugin()` en los `Plugins` de la vista; su README también muestra diagramas con la paleta `ui` de la aplicación.
 
 Cualquier paquete puede dibujar un lenguaje de código del mismo modo: un `textview.Plugin` cuyo `RenderCode` dibuja cada bloque de su `CodeLanguage`, sin distinguir mayúsculas. La vista copia el dibujo como su código fuente entre vallas, muestra como código un bloque que aún llega en streaming y le da al dibujo el ancho del bloque mediante `textview.BlockWidth(cx)`, ya que un dibujo se distribuye como adjunto en un espacio sin límites. `textview.Provide(cx, plugins...)` da plugins a todas las vistas de texto bajo un ámbito, después de los propios de cada vista. `PartDrawing` y `PartDrawingScroll` dan estilo al bloque que rodea lo que dibujan los plugins, fórmulas en bloque incluidas, y `NoDrawingScrollbar` oculta su barra de desplazamiento.
 

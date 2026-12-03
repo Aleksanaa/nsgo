@@ -39,16 +39,7 @@ mount(App);
 
 TSX mengimpor primitif dari `nsgo`, komponen `base` dari `nsgo/base`, pengontrol game dari `nsgo/gamepad` (di bawah kapabilitas `gamepad` dalam paket bertanda tangan), suara dari `nsgo/audio` (di bawah `audio`), dan komponen `ui` dari `nsgo/ui`, setelah aplikasi mengimpor `tsx/ui`; `examples/gallery-tsx` menampilkannya.
 
-Untuk diagram Mermaid, impor `github.com/nsgo-dev/nsgo/tsx/diagram` demi efeknya di host Go, bersama dengan `tsx/textview` atau `tsx/ui`. Ini menambahkan `Diagram` ke `nsgo/base` tanpa menautkan parser diagram ke aplikasi yang tidak menggunakannya. Komponen ini menerima `source`, `fontSize`, `theme` parsial, `accessibilityLabel`, dan prop gaya yang biasa. Gunakan secara langsung atau sediakan renderer TextView:
-
-```tsx
-import { Diagram, TextView } from "nsgo/base";
-
-<TextView markdown={markdown}
-  plugins={[{ codeLanguage: "mermaid", renderCode: (code) => <Diagram source={code.code} errorClass="font-mono" /> }]} />
-```
-
-Prop `plugins` yang sama berfungsi pada TextView milik `nsgo/ui`. Blok kode non-Mermaid tetap memakai renderer biasanya; diagram yang tidak valid menampilkan sumbernya.
+Untuk diagram Mermaid, impor `github.com/nsgo-dev/nsgo-diagram/tsx` demi efeknya di host Go, yang menambahkan `Diagram` ke modul `nsgo-diagram`; [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) menunjukkan pemakaiannya di `plugins` sebuah TextView.
 
 Untuk matematika yang ditata, impor `github.com/nsgo-dev/nsgo/tsx/formula` demi efeknya di host Go, bersama dengan `tsx/textview` atau `tsx/ui`. Ini menambahkan `Formula` ke `nsgo/base`; aplikasi yang tidak menyertakan paket ini menjaga mesin matematika dan fontnya tetap di luar binernya. Komponen ini menerima `source`, `dialect` (`tex` secara default, atau `typst`), `display`, `accessibilityLabel`, dan prop gaya. Ukuran dan warna font mengikuti teks di sekitarnya. Gunakan secara langsung atau sediakan renderer TextView:
 
@@ -75,6 +66,8 @@ tsx.RegisterFunctions("app/native", map[string]any{
 ```
 
 `import { Badge, greet } from "app/native"` kemudian menerima field `Badge` sebagai prop dan memanggil `greet`. Fungsi yang menerima `context.Context` menjadi promise, dan `tsx.RegisterClass` menjadikan tipe Go sebagai kelas yang dibuat TSX dengan `new`.
+
+Tipe sebuah paket dideklarasikan dengan namanya sendiri; `tsx.TypePrefix("Chip")` di antara opsi `tsx.Register` mendeklarasikan tipe paket komponen yang didaftarkan dengan awalan itu, sehingga `chips.Size` menjadi `ChipSize`.
 
 Prop opsional yang diteruskan sebagai `undefined` menggunakan nilai default-nya. Saat mendaftarkan komponen Go dengan getter yang default-nya berbeda dari nilai nol tipenya, tambahkan opsi seperti `tsx.Default("Max", float64(100))`; default yang sama berlaku selama prop reaktif mengembalikan undefined, tanpa mengganti komponen.
 

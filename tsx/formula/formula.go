@@ -9,5 +9,5 @@ import (
 
 func init() {
 	tsx.Register("nsgo/base", map[string]core.Node{"Formula": formula.View{}},
-		tsx.Omit("Renderer"), tsx.Enum(map[string]formula.Dialect{"tex": formula.TeX, "typst": formula.Typst}), tsx.SandboxSafe())
+		tsx.TypePrefix("Formula"), tsx.Omit("Renderer"), tsx.Enum(map[string]formula.Dialect{"tex": formula.TeX, "typst": formula.Typst}), tsx.SandboxSafe())
 }

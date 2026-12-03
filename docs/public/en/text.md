@@ -101,22 +101,7 @@ For source arriving in pieces, pass `SourceFunc` to `formula.View` and set `Stre
 
 Display formulas wrap at safe relations and operators to the block's width inside its padding and borders, keeping the text's font size. Resizing or changing the text size reflows the lines. Unbreakable parts still scroll sideways; inline formulas keep their natural size.
 
-A `mermaid` code block shows its source until the app passes `diagram.Plugin()` from `base/diagram` in the view's `Plugins`, which draws it as a native diagram, with limu: flowcharts, sequence, class, state and entity relationship diagrams, Gantt charts, pies, mind maps, timelines and more, in the platform's font, light or dark as the app shows. Diagram items with links open them through the app's URL service when pressed, and an item's Mermaid tooltip appears while the pointer rests over it. It lays out to the text's available width, turning a wide flowchart to run down while keeping its label size; diagrams that cannot fit still scroll sideways. A copy takes its source, and a block still streaming in shows as code until it is complete. `diagram.View` shows a diagram anywhere else and follows its container's width as it changes. Its `Icons` maps Mermaid names such as `"fa:fa-car"` to `*core.SVG` documents, including those from `icons/lucide`; absent names leave no inline gap. Image nodes load HTTP(S), file or `asset:` sources through the shared canvas image loader, fitting and centering when `constraint: "on"` is set and stretching otherwise. Mermaid filters image addresses before loading (including rejecting `data:` URLs). To supply icons in a text view, give a plugin whose `RenderCode` returns `diagram.View{Source: code.Code, Icons: icons}`.
-
-To give diagrams your `ui` palette, return a `diagram.View` with `ThemeFunc` from your plugin's `RenderCode`. The function reads colors as the canvas draws, so a palette or subtree appearance change recolors the existing view. Colors left zero keep the diagram's defaults.
-
-```go
-func drawDiagram(cx *core.Scope, code textview.CodeBlock) core.Node {
-	colors := ui.ColorsOf(cx)
-	return diagram.View{Source: code.Code, ThemeFunc: func() *diagram.Theme {
-		return &diagram.Theme{
-			Text: colors.Text(), Surface: colors.Surface(), Border: colors.Border(),
-			Line: colors.Muted(), Accent: colors.Accent(), Critical: colors.Danger(),
-		}
-	}}
-}
-// ui.TextView{Markdown: source, Plugins: []textview.Plugin{{CodeLanguage: "mermaid", RenderCode: drawDiagram}}}
-```
+A `mermaid` code block shows its source. To draw it as a native diagram, add [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) (`github.com/nsgo-dev/nsgo-diagram`) and pass its `diagram.Plugin()` in the view's `Plugins`; its README also shows diagrams in an app's `ui` palette.
 
 Any package can draw a code language the same way: a `textview.Plugin` whose `RenderCode` draws each block of its `CodeLanguage`, in any case. The view copies the drawing as its fenced source, shows a block still streaming in as code, and gives the drawing the block's width through `textview.BlockWidth(cx)`, since a drawing lays out as an attachment in unbounded space. `textview.Provide(cx, plugins...)` gives plugins to every text view below a scope, after each view's own. `PartDrawing` and `PartDrawingScroll` style the block around what plugins draw, display formulas included, and `NoDrawingScrollbar` hides its scroll bar.
 

@@ -99,22 +99,7 @@ Untuk sumber yang tiba sepotong-sepotong, berikan `SourceFunc` ke `formula.View`
 
 Formula tampilan (*display*) membungkus pada relasi dan operator yang aman sesuai lebar blok di dalam padding dan border-nya, dengan mempertahankan ukuran font teks. Mengubah ukuran atau mengubah ukuran teks akan menata ulang baris. Bagian yang tidak dapat dipecah tetap menggulir ke samping; formula inline mempertahankan ukuran alaminya.
 
-Blok kode `mermaid` menampilkan sumbernya hingga aplikasi memberikan `Plugins: []textview.Plugin{diagram.Plugin()}` dari `base/diagram`, yang menggambarnya sebagai diagram native, dengan limu: flowchart, diagram sekuens, kelas, state, dan relasi entitas, diagram Gantt, pie, mind map, timeline, dan lainnya, dalam font platform, terang atau gelap sesuai tampilan aplikasi. Item diagram yang memiliki tautan membukanya melalui layanan URL aplikasi saat ditekan, dan tooltip Mermaid sebuah item muncul selama penunjuk berada di atasnya. Diagram ditata sesuai lebar teks yang tersedia, mengubah flowchart lebar menjadi mengalir ke bawah sambil mempertahankan ukuran labelnya; diagram yang tidak muat tetap menggulir ke samping. Salinan mengambil sumbernya, dan blok yang masih sedang di-streaming ditampilkan sebagai kode hingga selesai. `diagram.View` menampilkan diagram di tempat lain dan mengikuti lebar kontainernya saat berubah. `Icons`-nya memetakan nama Mermaid seperti `"fa:fa-car"` ke dokumen `*core.SVG`, termasuk dari `icons/lucide`; nama yang tidak ada tidak meninggalkan celah inline. Node gambar memuat sumber HTTP(S), file, atau `asset:` melalui pemuat gambar canvas bersama, menyesuaikan dan memusatkan ketika `constraint: "on"` diatur dan meregangkannya jika tidak. Mermaid menyaring alamat gambar sebelum memuat (termasuk menolak URL `data:`). Untuk menyediakan ikon di text view, atur `textview.Plugin.RenderCode` ke callback yang mengembalikan `diagram.View{Source: code.Code, Icons: icons}`.
-
-Untuk memberi diagram palet `ui` Anda, kembalikan `diagram.View` dengan `ThemeFunc` dari callback `textview.Plugin.RenderCode` Anda. Fungsi tersebut membaca warna saat canvas menggambar, sehingga perubahan palet atau tampilan subpohon mewarnai ulang view yang ada. Warna yang dibiarkan nol mempertahankan default diagram.
-
-```go
-func drawDiagram(cx *core.Scope, code textview.CodeBlock) core.Node {
-	colors := ui.ColorsOf(cx)
-	return diagram.View{Source: code.Code, ThemeFunc: func() *diagram.Theme {
-		return &diagram.Theme{
-			Text: colors.Text(), Surface: colors.Surface(), Border: colors.Border(),
-			Line: colors.Muted(), Accent: colors.Accent(), Critical: colors.Danger(),
-		}
-	}}
-}
-// ui.TextView{Markdown: source, Plugins: []textview.Plugin{{CodeLanguage: "mermaid", RenderCode: drawDiagram}}}
-```
+Blok kode `mermaid` menampilkan sumbernya. Untuk menggambarnya sebagai diagram native, tambahkan [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) (`github.com/nsgo-dev/nsgo-diagram`) dan berikan `diagram.Plugin()`-nya di `Plugins` view; README-nya juga menunjukkan diagram dengan palet `ui` aplikasi.
 
 Paket apa pun dapat menggambar suatu bahasa kode dengan cara yang sama: sebuah `textview.Plugin` yang `RenderCode`-nya menggambar setiap blok dengan `CodeLanguage`-nya, tanpa membedakan huruf besar-kecil. View menyalin gambar sebagai sumbernya di antara pagar, menampilkan blok yang masih di-stream sebagai kode, dan memberi gambar lebar blok melalui `textview.BlockWidth(cx)`, karena gambar ditata sebagai lampiran di ruang tanpa batas. `textview.Provide(cx, plugins...)` memberikan plugin ke setiap text view di bawah sebuah scope, setelah plugin milik view itu sendiri. `PartDrawing` dan `PartDrawingScroll` menata blok di sekitar apa yang digambar plugin, termasuk rumus display, dan `NoDrawingScrollbar` menyembunyikan bilah gulirnya.
 

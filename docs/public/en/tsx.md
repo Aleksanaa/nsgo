@@ -39,16 +39,7 @@ mount(App);
 
 TSX imports the primitives from `nsgo`, `base`'s components from `nsgo/base`, game controllers from `nsgo/gamepad` (under the `gamepad` capability in signed packages), sounds from `nsgo/audio` (under `audio`), app updates from `nsgo/updater` (`checkForUpdate`, `checkInBackground`, `checkDaily`, `capability`, `status`, `setAutomaticChecks` and `setAutomaticDownloads`, withheld from sandboxes unless `Sandbox.Modules` names it) and `ui`'s from `nsgo/ui`, once the app imports `tsx/ui`; `examples/gallery-tsx` shows them.
 
-For Mermaid diagrams, import `github.com/nsgo-dev/nsgo/tsx/diagram` for its effect in the Go host, alongside `tsx/textview` or `tsx/ui`. This adds `Diagram` to `nsgo/base` without linking the diagram parser into apps that do not use it. It takes `source`, `fontSize`, a partial `theme`, `accessibilityLabel` and the usual styling props. Use it directly or supply a TextView renderer:
-
-```tsx
-import { Diagram, TextView } from "nsgo/base";
-
-<TextView markdown={markdown}
-  plugins={[{ codeLanguage: "mermaid", renderCode: (code) => <Diagram source={code.code} errorClass="font-mono" /> }]} />
-```
-
-The same `plugins` prop works on `nsgo/ui`'s TextView. A non-Mermaid code block keeps its usual renderer; an invalid diagram shows its source.
+For Mermaid diagrams, import `github.com/nsgo-dev/nsgo-diagram/tsx` for its effect in the Go host, which adds `Diagram` to the module `nsgo-diagram`; [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) shows it in a TextView's `plugins`.
 
 For typeset math, import `github.com/nsgo-dev/nsgo/tsx/formula` for its effect in the Go host, alongside `tsx/textview` or `tsx/ui`. This adds `Formula` to `nsgo/base`; apps that omit the package keep the math engine and font out of their binary. It takes `source`, `dialect` (`tex` by default, or `typst`), `display`, `accessibilityLabel` and styling props. Font size and color follow the surrounding text. Use it directly or provide a TextView renderer:
 
@@ -75,6 +66,8 @@ tsx.RegisterFunctions("app/native", map[string]any{
 ```
 
 `import { Badge, greet } from "app/native"` then takes `Badge`'s fields as props and calls `greet`. Functions taking a `context.Context` become promises, and `tsx.RegisterClass` makes Go types classes TSX creates with `new`.
+
+A package's types are declared under their own names; `tsx.TypePrefix("Chip")` among `tsx.Register`'s options declares those of the registered components' package with the prefix, so `chips.Size` becomes `ChipSize`.
 
 An optional prop forwarded as `undefined` uses its default. When registering a Go component with a getter whose default differs from its type's zero, add an option such as `tsx.Default("Max", float64(100))`; the same default applies while a reactive prop returns undefined, without replacing the component.
 

@@ -273,7 +273,6 @@ nsgo/base.ContextMenu
 nsgo/base.DataTable
 nsgo/base.DateField
 nsgo/base.DatePicker
-nsgo/base.Diagram
 nsgo/base.Dialog
 nsgo/base.DiffView
 nsgo/base.DockArea

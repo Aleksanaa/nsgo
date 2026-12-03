@@ -39,16 +39,7 @@ mount(App);
 
 TSX 會從 `nsgo` 匯入基礎原語、從 `nsgo/base` 匯入 `base` 的元件、從 `nsgo/gamepad` 匯入遊戲控制器（在已簽署的套件中需具備 `gamepad` 權限能力）、從 `nsgo/audio` 匯入音效（需具備 `audio` 權限能力），以及一旦應用程式匯入 `tsx/ui` 後，即可從 `nsgo/ui` 匯入 `ui` 的元件；`examples/gallery-tsx` 展示了這些元件。
 
-若要使用 Mermaid 圖表，請在 Go 宿主中匯入 `github.com/nsgo-dev/nsgo/tsx/diagram` 以啟用其副作用（effect），並搭配 `tsx/textview` 或 `tsx/ui`。這會將 `Diagram` 加入 `nsgo/base`，而不會將圖表剖析器連結到未使用它的應用程式中。它接受 `source`、`fontSize`、部分 `theme`、`accessibilityLabel` 以及常見的樣式屬性。可直接單獨使用，或提供給 TextView 作為算繪器：
-
-```tsx
-import { Diagram, TextView } from "nsgo/base";
-
-<TextView markdown={markdown}
-  plugins={[{ codeLanguage: "mermaid", renderCode: (code) => <Diagram source={code.code} errorClass="font-mono" /> }]} />
-```
-
-相同的 `plugins` 屬性也適用於 `nsgo/ui` 的 TextView。非 Mermaid 程式碼區塊會保留其一般的算繪器；無效的圖表則會顯示其原始碼。
+要使用 Mermaid 圖表，請在 Go 宿主中以副作用匯入 `github.com/nsgo-dev/nsgo-diagram/tsx`，它會把 `Diagram` 加到模組 `nsgo-diagram`；[NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) 說明了如何在 TextView 的 `plugins` 中使用它。
 
 若要使用排版數學公式，請在 Go 宿主中匯入 `github.com/nsgo-dev/nsgo/tsx/formula` 以啟用其副作用，並搭配 `tsx/textview` 或 `tsx/ui`。這會將 `Formula` 加入 `nsgo/base`；省略該套件的應用程式則不會將數學引擎與字型納入二進位檔。它接受 `source`、`dialect`（預設為 `tex`，或設為 `typst`）、`display`、`accessibilityLabel` 與樣式屬性。字型大小與顏色會跟隨周圍文字。可直接單獨使用，或提供給 TextView 作為算繪器：
 
@@ -75,6 +66,8 @@ tsx.RegisterFunctions("app/native", map[string]any{
 ```
 
 接著 `import { Badge, greet } from "app/native"` 便能將 `Badge` 的欄位作為 props 傳入並呼叫 `greet`。接受 `context.Context` 的函式會成為 Promise，而 `tsx.RegisterClass` 會將 Go 型別轉為 TSX 可透過 `new` 建立的類別。
+
+套件的型別以原名宣告；在 `tsx.Register` 的選項中加上 `tsx.TypePrefix("Chip")`，所註冊元件所在套件的型別就會帶上這個前綴宣告，`chips.Size` 變成 `ChipSize`。
 
 轉發為 `undefined` 的選用屬性會使用其預設值。當註冊帶有 getter 且其預設值不同於型別零值的 Go 元件時，請加上例如 `tsx.Default("Max", float64(100))` 的選項；當響應式屬性回傳 undefined 時也會套用相同的預設值，而不會替換該元件。
 

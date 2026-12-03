@@ -99,22 +99,7 @@ Für Quelltext, der stückweise eintrifft, übergeben Sie `SourceFunc` an `formu
 
 Abgesetzte Formeln brechen an sicheren Relationen und Operatoren auf die Breite des Blocks innerhalb seiner Innenabstände und Rahmen um und behalten dabei die Schriftgröße des Textes bei. Eine Größenänderung oder eine geänderte Textgröße ordnet die Zeilen neu an. Unteilbare Teile scrollen weiterhin seitwärts; Inline-Formeln behalten ihre natürliche Größe.
 
-Ein `mermaid`-Codeblock zeigt seinen Quelltext, bis die App `Plugins: []textview.Plugin{diagram.Plugin()}` aus `base/diagram` übergibt, das ihn mit limu als natives Diagramm zeichnet: Flussdiagramme, Sequenz-, Klassen-, Zustands- und Entity-Relationship-Diagramme, Gantt-Diagramme, Kreisdiagramme, Mindmaps, Zeitleisten und mehr, in der Schrift der Plattform, hell oder dunkel, wie die App es anzeigt. Diagrammelemente mit Links öffnen diese beim Drücken über den URL-Dienst der App, und der Mermaid-Tooltip eines Elements erscheint, während der Zeiger darauf ruht. Es ordnet sich in der verfügbaren Breite des Textes an und lässt ein breites Flussdiagramm nach unten verlaufen, wobei die Größe seiner Beschriftungen erhalten bleibt; Diagramme, die nicht passen, scrollen weiterhin seitwärts. Eine Kopie übernimmt seinen Quelltext, und ein Block, der noch hereinströmt, wird als Code angezeigt, bis er vollständig ist. `diagram.View` zeigt ein Diagramm an beliebiger anderer Stelle an und folgt der Breite seines Containers, wenn sie sich ändert. Sein `Icons` ordnet Mermaid-Namen wie `"fa:fa-car"` `*core.SVG`-Dokumenten zu, einschließlich solcher aus `icons/lucide`; fehlende Namen hinterlassen keine Inline-Lücke. Bildknoten laden HTTP(S)-, Datei- oder `asset:`-Quellen über den gemeinsamen Canvas-Bildlader, eingepasst und zentriert, wenn `constraint: "on"` gesetzt ist, andernfalls gestreckt. Mermaid filtert Bildadressen vor dem Laden (und lehnt dabei unter anderem `data:`-URLs ab). Um in einer Text-View Icons bereitzustellen, setzen Sie `textview.Plugin.RenderCode` auf einen Callback, der `diagram.View{Source: code.Code, Icons: icons}` zurückgibt.
-
-Um Diagrammen Ihre `ui`-Palette zu geben, geben Sie aus Ihrem `textview.Plugin.RenderCode`-Callback eine `diagram.View` mit `ThemeFunc` zurück. Die Funktion liest die Farben, während der Canvas zeichnet, sodass eine Änderung der Palette oder des Erscheinungsbilds eines Teilbaums die bestehende View neu einfärbt. Auf null belassene Farben behalten die Standardwerte des Diagramms.
-
-```go
-func drawDiagram(cx *core.Scope, code textview.CodeBlock) core.Node {
-	colors := ui.ColorsOf(cx)
-	return diagram.View{Source: code.Code, ThemeFunc: func() *diagram.Theme {
-		return &diagram.Theme{
-			Text: colors.Text(), Surface: colors.Surface(), Border: colors.Border(),
-			Line: colors.Muted(), Accent: colors.Accent(), Critical: colors.Danger(),
-		}
-	}}
-}
-// ui.TextView{Markdown: source, Plugins: []textview.Plugin{{CodeLanguage: "mermaid", RenderCode: drawDiagram}}}
-```
+Ein `mermaid`-Codeblock zeigt seinen Quelltext. Um ihn als natives Diagramm zu zeichnen, fügen Sie [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) (`github.com/nsgo-dev/nsgo-diagram`) hinzu und übergeben dessen `diagram.Plugin()` in den `Plugins` der View; seine README zeigt auch Diagramme in der `ui`-Palette der App.
 
 Jedes Paket kann eine Codesprache auf dieselbe Weise zeichnen: ein `textview.Plugin`, dessen `RenderCode` jeden Block seiner `CodeLanguage` zeichnet, ohne Beachtung der Groß- und Kleinschreibung. Die Ansicht kopiert die Zeichnung als ihren eingezäunten Quelltext, zeigt einen noch eintreffenden Block als Code und gibt der Zeichnung die Breite des Blocks über `textview.BlockWidth(cx)`, da eine Zeichnung als Anhang in unbegrenztem Raum angeordnet wird. `textview.Provide(cx, plugins...)` gibt Plugins an jede Textansicht unterhalb eines Bereichs, nach den eigenen der Ansicht. `PartDrawing` und `PartDrawingScroll` gestalten den Block um das, was Plugins zeichnen, abgesetzte Formeln eingeschlossen, und `NoDrawingScrollbar` blendet seine Bildlaufleiste aus.
 

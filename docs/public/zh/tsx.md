@@ -39,16 +39,7 @@ mount(App);
 
 TSX 从 `nsgo` 导入基本元素，从 `nsgo/base` 导入 `base` 的组件，从 `nsgo/gamepad` 读取游戏手柄（签名包需声明 `gamepad` 权限），从 `nsgo/audio` 加载音效（需声明 `audio` 权限），从 `nsgo/updater` 检查与管理应用更新（`checkForUpdate`、`checkInBackground`、`checkDaily`、`capability`、`status`、`setAutomaticChecks` 与 `setAutomaticDownloads`，沙箱默认不可导入，需通过 `Sandbox.Modules` 放行）；应用导入 `tsx/ui` 后，还能从 `nsgo/ui` 导入 `ui` 的组件；`examples/gallery-tsx` 展示了这些组件。
 
-在 Go 宿主中副作用导入 `github.com/nsgo-dev/nsgo/tsx/diagram`，并导入 `tsx/textview` 或 `tsx/ui`，即可从 `nsgo/base` 使用 Mermaid `Diagram`；未使用它的应用不会链接图表解析器。它接受 `source`、`fontSize`、部分 `theme`、`accessibilityLabel` 和常用样式属性。可以直接使用，也可以给 TextView 提供渲染函数：
-
-```tsx
-import { Diagram, TextView } from "nsgo/base";
-
-<TextView markdown={markdown}
-  plugins={[{ codeLanguage: "mermaid", renderCode: (code) => <Diagram source={code.code} errorClass="font-mono" /> }]} />
-```
-
-`nsgo/ui` 的 TextView 也接受相同的 `plugins`。其他语言的代码块继续使用原有渲染方式；无效的图表显示源码。
+要使用 Mermaid 图表，在 Go 宿主中副作用导入 `github.com/nsgo-dev/nsgo-diagram/tsx`，它会把 `Diagram` 加到模块 `nsgo-diagram`；[NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) 说明了如何在 TextView 的 `plugins` 中使用它。
 
 在 Go 宿主中副作用导入 `github.com/nsgo-dev/nsgo/tsx/formula`，并导入 `tsx/textview` 或 `tsx/ui`，即可从 `nsgo/base` 使用排版后的 `Formula`；未导入该包的应用不会链接数学引擎和字体。它接受 `source`、`dialect`（默认为 `tex`，也可设为 `typst`）、`display`、`accessibilityLabel` 和样式属性，字号和颜色继承周围的文本。可以直接使用，也可以给 TextView 提供渲染函数：
 
@@ -73,6 +64,8 @@ tsx.RegisterFunctions("app/native", map[string]any{
 ```
 
 之后 `import { Badge, greet } from "app/native"` 就会把 `Badge` 的字段当作属性，并能调用 `greet`。接收 `context.Context` 的函数会变成 promise，`tsx.RegisterClass` 则把 Go 类型变成 TSX 可以用 `new` 创建的类。
+
+包的类型按原名声明；在 `tsx.Register` 的选项中加上 `tsx.TypePrefix("Chip")`，所注册组件所在包的类型就会带上这个前缀声明，`chips.Size` 变成 `ChipSize`。
 
 以 `undefined` 转发的可选属性使用它的默认值。注册的 Go 组件若有默认值不是其类型零值的 getter，加上 `tsx.Default("Max", float64(100))` 这样的选项；响应式属性返回 undefined 时同样使用这个默认值，而且不会替换组件。
 

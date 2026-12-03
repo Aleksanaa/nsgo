@@ -99,22 +99,7 @@ Parça parça gelen kaynak için `formula.View`'e `SourceFunc` geçirin ve `Stre
 
 Blok formüller, metnin yazı tipi boyutunu koruyarak, bloğun dolgu ve kenarlıkları içindeki genişliğine göre güvenli ilişki ve işleç noktalarında satır kaydırır. Yeniden boyutlandırma veya metin boyutunu değiştirme satırları yeniden akıtır. Bölünemeyen kısımlar yine yana doğru kayar; satır içi formüller doğal boyutlarını korur.
 
-Bir `mermaid` kod bloğu, uygulama `base/diagram`'dan `Plugins: []textview.Plugin{diagram.Plugin()}` geçirene kadar kaynağını gösterir; bu, onu limu ile yerel bir diyagram olarak çizer: akış şemaları, sıra, sınıf, durum ve varlık ilişki diyagramları, Gantt şemaları, pastalar, zihin haritaları, zaman çizelgeleri ve daha fazlası; platformun yazı tipiyle, uygulamanın gösterdiği gibi açık veya koyu. Bağlantılı diyagram öğeleri basıldığında bağlantıları uygulamanın URL hizmeti üzerinden açar ve bir öğenin Mermaid ipucu, işaretçi üzerinde durduğu sürece görünür. Metnin kullanılabilir genişliğine göre yerleşir; geniş bir akış şemasını etiket boyutunu koruyarak aşağı doğru akacak şekilde çevirir; sığamayan diyagramlar yine yana doğru kayar. Bir kopya kaynağını alır ve hâlâ akış hâlinde gelen bir blok tamamlanana kadar kod olarak görünür. `diagram.View` bir diyagramı başka herhangi bir yerde gösterir ve kapsayıcısının genişliği değiştikçe onu izler. `Icons` alanı `"fa:fa-car"` gibi Mermaid adlarını, `icons/lucide`'dakiler dahil `*core.SVG` belgelerine eşler; bulunmayan adlar satır içinde boşluk bırakmaz. Resim düğümleri HTTP(S), dosya veya `asset:` kaynaklarını paylaşılan tuval resim yükleyicisi üzerinden yükler; `constraint: "on"` ayarlıysa sığdırıp ortalar, aksi halde gerer. Mermaid, resim adreslerini yüklemeden önce süzer (`data:` URL'lerini reddetmek dahil). Bir metin görünümünde simge sağlamak için `textview.Plugin.RenderCode`'ı `diagram.View{Source: code.Code, Icons: icons}` döndüren bir geri çağrıya ayarlayın.
-
-Diyagramlara `ui` paletinizi vermek için `textview.Plugin.RenderCode` geri çağrınızdan `ThemeFunc` içeren bir `diagram.View` döndürün. Fonksiyon renkleri tuval çizerken okur; böylece bir palet veya alt ağaç görünümü değişikliği mevcut görünümü yeniden renklendirir. Sıfır bırakılan renkler diyagramın varsayılanlarını korur.
-
-```go
-func drawDiagram(cx *core.Scope, code textview.CodeBlock) core.Node {
-	colors := ui.ColorsOf(cx)
-	return diagram.View{Source: code.Code, ThemeFunc: func() *diagram.Theme {
-		return &diagram.Theme{
-			Text: colors.Text(), Surface: colors.Surface(), Border: colors.Border(),
-			Line: colors.Muted(), Accent: colors.Accent(), Critical: colors.Danger(),
-		}
-	}}
-}
-// ui.TextView{Markdown: source, Plugins: []textview.Plugin{{CodeLanguage: "mermaid", RenderCode: drawDiagram}}}
-```
+Bir `mermaid` kod bloğu kaynağını gösterir. Onu yerel bir diyagram olarak çizmek için [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) (`github.com/nsgo-dev/nsgo-diagram`) ekleyin ve `diagram.Plugin()` öğesini görünümün `Plugins` alanına verin; README dosyası diyagramların uygulamanın `ui` paletiyle nasıl çizileceğini de gösterir.
 
 Her paket bir kod dilini aynı şekilde çizebilir: `RenderCode`’u büyük-küçük harf ayırt etmeden `CodeLanguage`’ındaki her bloğu çizen bir `textview.Plugin`. Görünüm çizimi çitler arasındaki kaynağı olarak kopyalar, hâlâ akışla gelen bir bloğu kod olarak gösterir ve bir çizim ek olarak sınırsız alanda yerleştiği için bloğun genişliğini çizime `textview.BlockWidth(cx)` ile verir. `textview.Provide(cx, plugins...)` bir kapsamın altındaki her metin görünümüne, görünümün kendi eklentilerinden sonra eklentiler verir. `PartDrawing` ve `PartDrawingScroll` eklentilerin çizdiği bloğu, bağımsız formüller dahil, biçimlendirir; `NoDrawingScrollbar` kaydırma çubuğunu gizler.
 

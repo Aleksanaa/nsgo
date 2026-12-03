@@ -16,7 +16,7 @@ Use `ui`'s component whenever one exists: it is `base`'s control with NSGo's loo
 | Menus and commands | `ui.Menu` with `ui.MenuItem` and `ui.Submenu`, `ui.ContextMenu`, `ui.CommandDialog`, `ui.Toolbar` |
 | Disclosure and layout helpers | `ui.Accordion`, `ui.Collapsible`, `ui.Carousel`, `ui.Spacer`, `ui.HStack`, `ui.Wrap`, `ui.Settings` and `ui.FormSection` for settings pages |
 | Progress and status | `ui.Progress`, `ui.ProgressRing`, `ui.Spinner`, `ui.Skeleton`, `ui.Meter`, `ui.Badge`, `ui.Avatar`, `ui.AvatarGroup` |
-| Documents and editors | `base/textview` for streaming Markdown with formulas (`base/formula`) and Mermaid diagrams (`base/diagram`), `ui/editor` for code, `ui/richeditor` for rich text, `ui/diff`, `ui/terminal` |
+| Documents and editors | `base/textview` for streaming Markdown with formulas (`base/formula`) and code languages drawn by plugins, such as Mermaid with `github.com/nsgo-dev/nsgo-diagram`, `ui/editor` for code, `ui/richeditor` for rich text, `ui/diff`, `ui/terminal` |
 | Complex views | `ui/chat` for conversations, `ui/flow` for flow diagrams, `ui/commitgraph`, `base/dock` for dockable panels |
 | Web content and media | `core.WebView`, `core.Video`, `core.CameraPreview` for a live camera feed, `core.Canvas` for 2D drawing and shaders |
 | Platform services | `cx` methods and `core.Env` (clipboard, storage, secrets, links, pickers, speaking, notifications, haptics, permissions, biometrics, Sign in with Apple, in-app purchases through `cx.Purchase`, OAuth sign-in through `cx.AuthSession` rather than a web view, `cx.SetWebCookies` to carry a sign-in into web views, `cx.WebCookies` to read one out and `cx.ClearWebsiteData` to sign out of every site, all three answering `Unavailable` on HarmonyOS), `desktop` for windows, trays and menus, `mobile` for phones, `widget` for widgets and Live Activities, `updater` for updates |
@@ -26,9 +26,7 @@ Use `ReadClipboardItems` and `WriteClipboardItems` to save and restore native cl
 ## Using them well
 
 - Give a text attachment's span `Content` for selections to copy in its place; empty content omits it ([text](https://nsgo.dev/docs/text.md#runs-and-links)).
-- For diagrams in an app's palette, return `base/diagram.View` with `ThemeFunc` from the `RenderCode` of a text view's `textview.Plugin{CodeLanguage: "mermaid"}` and build its `diagram.Theme` from `ui.ColorsOf(cx)` inside that function ([text](https://nsgo.dev/docs/text.md#documents)).
 - For formulas receiving source in chunks, use `formula.View.SourceFunc` with `Streaming` or `StreamingFunc` to hide unfinished recovery ink, and clear the flag at completion so remaining errors show; a TextView plugin's `RenderMath` can return that view ([text](https://nsgo.dev/docs/text.md)).
-- Let `diagram.View` follow its container's width; `diagram.Plugin()` in a TextView's `Plugins` fits its Mermaid blocks to their viewport. Wide flowcharts can turn down while labels keep their size ([text](https://nsgo.dev/docs/text.md)).
 - For terminal rendering, `Options.CursorBlink` enables the default blink; programs may override it. `View.MinimumContrast` adjusts ordinary text and `PaddingColor` takes `PaddingBackground`, `PaddingExtend` or `PaddingExtendAlways`; TSX uses `cursorBlink`, `minimumContrast` and `paddingColor` ([Terminal](https://nsgo.dev/docs/terminal.md)).
 - `widget.Update` publishes the same timeline to Apple widgets and Android App Widgets. Android standalone APKs/AABs generate providers from `widgets` in YAML; use registered URL schemes for `Entry.URL` and `Style.Link`, `Image` for portable artwork, and allow background transitions to follow Android's inexact alarm schedule. [Widgets](https://nsgo.dev/docs/widgets.md).
 - `base/terminal` renders Kitty RGB/RGBA/PNG images with `Options.ImageLimit` (zero: 64 MiB; negative: disabled), search colors through `Theme.Search`, `SearchText`, `SearchSelected`, `SearchSelectedText`, and Alt/Option-click cursor movement in an active OSC 133 command input. Apps provide shell integration markers; NSGo installs no scripts. [Terminal](https://nsgo.dev/docs/components.md#terminal)
@@ -100,8 +98,6 @@ Use `ReadClipboardItems` and `WriteClipboardItems` to save and restore native cl
 Formulas also render on watchOS. Their font loader retains its own parsed font and byte copy; simulator memory readings do not establish a physical watch's available headroom. Measure the app on its target watch before budgeting memory ([text](https://nsgo.dev/docs/text.md)).
 
 Terminal path links use the shell’s OSC 7 directory, or `terminal.Options.Dir` for a local shell before its first directory report. Quote paths with spaces; modifier-click opens existing local files/folders through `Scope.OpenFile`, and URL links use `Scope.OpenURL`. Remote authorities are not local paths. [Components](https://nsgo.dev/docs/ui.md)
-
-Mermaid diagrams use `diagram.View.Icons` to map names such as `"fa:fa-car"` to `*core.SVG` documents. Image nodes share the canvas image loader (HTTP(S), files and `asset:`); `constraint: "on"` preserves their proportions. A plugin's own `RenderCode` can return a `diagram.View` with the app's icon map ([text](https://nsgo.dev/docs/text.md)).
 
 Android Live Activity actions reach `widget.OnAction` without opening the Activity while the posting engine runs; keep that engine alive for actions, and use the notification content tap to reopen the app. [Live Activities](https://nsgo.dev/docs/live-activities.md#presses).
 

@@ -130,8 +130,8 @@ type rowKey struct {
 }
 
 // Plugin extends text views: syntax they read and what shows it. A
-// package that draws what a document holds, such as base/diagram or
-// base/formula, gives one for TextView.Plugins or Provide. A view asks
+// package that draws what a document holds, such as base/formula or
+// github.com/nsgo-dev/nsgo-diagram, gives one for TextView.Plugins or Provide. A view asks
 // its own plugins first, then those Provide gives, outermost first.
 type Plugin struct {
 	// Extension is syntax the plugin reads into Custom nodes named its

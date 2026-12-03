@@ -99,22 +99,7 @@ textview.TextView{
 
 ディスプレイ数式はテキストのフォントサイズを保ったまま、パディングとボーダーの内側のブロック幅に合わせて安全な関係演算子や演算子の位置で折り返されます。リサイズや文字サイズの変更に応じて行も再配置されます。分割できない部分は引き続き横スクロールし、インライン数式は本来のサイズを維持します。
 
-`mermaid` コードブロックは、アプリが `base/diagram` の `Plugins: []textview.Plugin{diagram.Plugin()}` を渡すまではソースコードを表示します。渡すと、アプリの外観に合わせてライトまたはダークで、プラットフォームのフォントを使い、limu によってネイティブの図（フローチャート、シーケンス図、クラス図、ステート図、ER 図、ガントチャート、円グラフ、マインドマップ、タイムラインなど）として描画されます。リンクを持つ図の要素は押すとアプリの URL サービスを通じてリンクを開き、ポインタを上に置くと Mermaid のツールチップが表示されます。テキストの利用可能な幅に合わせてレイアウトされ、横幅の広いフローチャートはラベルのサイズを保ったまま縦向きに配置され、それでも収まらない図は横スクロールします。コピー時には元のソースが取得され、ストリーミング中のブロックは完了するまでコードとして表示されます。`diagram.View` はドキュメント以外の場所にも図を表示でき、コンテナ幅の変化に追従します。`Icons` は `"fa:fa-car"` のような Mermaid のアイコン名を `icons/lucide` を含む `*core.SVG` ドキュメントにマップし、該当名がない場合でも行内に空白は残りません。画像ノードは共有キャンバス画像ローダーを通じて HTTP(S)、ファイル、または `asset:` ソースを読み込み、`constraint: "on"` が設定されている場合はアスペクト比を保って中央に収め、そうでない場合は引き伸ばします。Mermaid は読み込み前に画像アドレスをフィルタリングします（`data:` URL の拒否を含む）。テキストビューでアイコンを渡すには、`textview.Plugin.RenderCode` に `diagram.View{Source: code.Code, Icons: icons}` を返すコールバックを設定してください。
-
-図に `ui` パレットを適用するには、`textview.Plugin.RenderCode` コールバックから `ThemeFunc` 付きの `diagram.View` を返します。この関数はキャンバスの描画時に色を読み取るため、パレットやサブツリーの外観が変更されると既存のビューも再配色されます。ゼロ値のままの色には図のデフォルト色が使われます。
-
-```go
-func drawDiagram(cx *core.Scope, code textview.CodeBlock) core.Node {
-	colors := ui.ColorsOf(cx)
-	return diagram.View{Source: code.Code, ThemeFunc: func() *diagram.Theme {
-		return &diagram.Theme{
-			Text: colors.Text(), Surface: colors.Surface(), Border: colors.Border(),
-			Line: colors.Muted(), Accent: colors.Accent(), Critical: colors.Danger(),
-		}
-	}}
-}
-// ui.TextView{Markdown: source, Plugins: []textview.Plugin{{CodeLanguage: "mermaid", RenderCode: drawDiagram}}}
-```
+`mermaid` コードブロックはソースを表示します。ネイティブな図として描くには、[NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram)（`github.com/nsgo-dev/nsgo-diagram`）を追加し、その `diagram.Plugin()` をビューの `Plugins` に渡します。アプリの `ui` パレットで図を描く方法もその README にあります。
 
 どのパッケージも同じ方法でコード言語を描画できます。`textview.Plugin` を用意し、その `RenderCode` で `CodeLanguage`（大文字小文字を区別しない）の各コードブロックを描きます。コピーするとフェンス付きのソースが得られ、ストリーミング中のブロックは完了するまでコードとして表示されます。描画はアタッチメントとして無制限の空間でレイアウトされるため、ブロックの幅は `textview.BlockWidth(cx)` から得ます。`textview.Provide(cx, plugins...)` はスコープ以下のすべてのテキストビューにプラグインを渡し、各ビュー自身のプラグインの後に並べます。`PartDrawing` と `PartDrawingScroll` はプラグインが描くブロック（ディスプレイ数式を含む）をスタイルし、`NoDrawingScrollbar` はそのスクロールバーを隠します。
 

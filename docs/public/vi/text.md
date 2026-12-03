@@ -99,22 +99,7 @@ Với nguồn đến theo từng phần, truyền `SourceFunc` cho `formula.View
 
 Công thức dạng hiển thị (display) xuống dòng tại các quan hệ và toán tử an toàn theo chiều rộng của khối bên trong khoảng đệm và viền, giữ nguyên cỡ chữ của văn bản. Thay đổi kích thước hoặc thay đổi cỡ chữ sẽ dàn lại các dòng. Những phần không thể ngắt vẫn cuộn ngang; công thức inline giữ kích thước tự nhiên của chúng.
 
-Một khối mã `mermaid` hiển thị mã nguồn của nó cho đến khi ứng dụng truyền `Plugins: []textview.Plugin{diagram.Plugin()}` từ `base/diagram`, thứ sẽ vẽ nó thành sơ đồ gốc, bằng limu: lưu đồ, sơ đồ tuần tự, sơ đồ lớp, sơ đồ trạng thái và sơ đồ quan hệ thực thể, biểu đồ Gantt, biểu đồ tròn, sơ đồ tư duy, dòng thời gian và nhiều loại khác, bằng phông chữ của nền tảng, sáng hoặc tối theo giao diện ứng dụng đang hiển thị. Các mục trong sơ đồ có liên kết sẽ mở liên kết đó qua dịch vụ URL của ứng dụng khi được nhấn, và tooltip Mermaid của một mục xuất hiện khi con trỏ dừng trên nó. Nó được dàn trang theo chiều rộng khả dụng của văn bản, chuyển một lưu đồ rộng sang chạy theo chiều dọc trong khi giữ nguyên cỡ nhãn; những sơ đồ không thể vừa vẫn cuộn ngang. Một bản sao sẽ lấy mã nguồn của nó, và một khối vẫn đang được truyền đến sẽ hiển thị dưới dạng mã cho đến khi hoàn tất. `diagram.View` hiển thị một sơ đồ ở bất kỳ nơi nào khác và tuân theo chiều rộng của vùng chứa khi nó thay đổi. `Icons` của nó ánh xạ các tên Mermaid như `"fa:fa-car"` sang tài liệu `*core.SVG`, bao gồm cả các tài liệu từ `icons/lucide`; những tên không có sẽ không để lại khoảng trống inline. Các nút hình ảnh tải nguồn HTTP(S), tệp hoặc `asset:` qua bộ tải hình ảnh canvas dùng chung, vừa khít và căn giữa khi đặt `constraint: "on"` và kéo giãn trong trường hợp khác. Mermaid lọc địa chỉ hình ảnh trước khi tải (bao gồm việc từ chối URL `data:`). Để cung cấp biểu tượng trong một text view, đặt `textview.Plugin.RenderCode` thành một callback trả về `diagram.View{Source: code.Code, Icons: icons}`.
-
-Để áp bảng màu `ui` của bạn cho sơ đồ, trả về một `diagram.View` có `ThemeFunc` từ callback `textview.Plugin.RenderCode`. Hàm này đọc màu khi canvas vẽ, nên khi bảng màu hoặc giao diện của cây con thay đổi, view hiện có sẽ được tô màu lại. Những màu để giá trị không sẽ giữ màu mặc định của sơ đồ.
-
-```go
-func drawDiagram(cx *core.Scope, code textview.CodeBlock) core.Node {
-	colors := ui.ColorsOf(cx)
-	return diagram.View{Source: code.Code, ThemeFunc: func() *diagram.Theme {
-		return &diagram.Theme{
-			Text: colors.Text(), Surface: colors.Surface(), Border: colors.Border(),
-			Line: colors.Muted(), Accent: colors.Accent(), Critical: colors.Danger(),
-		}
-	}}
-}
-// ui.TextView{Markdown: source, Plugins: []textview.Plugin{{CodeLanguage: "mermaid", RenderCode: drawDiagram}}}
-```
+Khối mã `mermaid` hiển thị mã nguồn của nó. Để vẽ nó thành sơ đồ native, hãy thêm [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) (`github.com/nsgo-dev/nsgo-diagram`) và truyền `diagram.Plugin()` của nó vào `Plugins` của view; README của nó cũng hướng dẫn vẽ sơ đồ theo bảng màu `ui` của ứng dụng.
 
 Bất kỳ gói nào cũng có thể vẽ một ngôn ngữ mã theo cùng cách: một `textview.Plugin` có `RenderCode` vẽ mọi khối thuộc `CodeLanguage` của nó, không phân biệt hoa thường. View sao chép hình vẽ dưới dạng mã nguồn trong hàng rào, hiển thị khối vẫn đang được stream dưới dạng mã, và cấp cho hình vẽ chiều rộng của khối qua `textview.BlockWidth(cx)`, vì hình vẽ được bố trí như một tệp đính kèm trong không gian không giới hạn. `textview.Provide(cx, plugins...)` cung cấp plugin cho mọi text view bên dưới một phạm vi, sau các plugin riêng của từng view. `PartDrawing` và `PartDrawingScroll` định kiểu khối bao quanh những gì plugin vẽ, kể cả công thức hiển thị riêng, và `NoDrawingScrollbar` ẩn thanh cuộn của nó.
 
