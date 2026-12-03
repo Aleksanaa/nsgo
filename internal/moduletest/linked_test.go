@@ -384,6 +384,18 @@ func TestDevBuildsLink(t *testing.T) {
 			}
 		}
 	})
+	t.Run("minigame_dev", func(t *testing.T) {
+		t.Parallel()
+		linked := linkedPackages(t, "js", "wasm", "nsgominiprogram,nsgominigame,nsgo_noshader,nsgodev")
+		if !linked["github.com/nsgo-dev/nsgo/internal/dev/locales"] {
+			t.Error("a dev mini game does not link the dev client")
+		}
+		for _, pkg := range []string{"net/http", "runtime/pprof", "runtime/trace"} {
+			if linked[pkg] {
+				t.Errorf("a dev mini game links %s, which its dev client reaches the dev server without", pkg)
+			}
+		}
+	})
 	t.Run("miniprogram_dev", func(t *testing.T) {
 		t.Parallel()
 		linked := linkedPackages(t, "js", "wasm", "nsgominiprogram,nsgo_noshader,nsgodev")
@@ -593,8 +605,18 @@ func TestMiniProgramAutomationIsGated(t *testing.T) {
 	// A mini game builds the same package with nsgominigame: its screen surface instead of the mini program's.
 	game := listFiles("./internal/platform/miniprogram", "nsgominiprogram,nsgominigame,nsgo_noshader")
 	program := listFiles("./internal/platform/miniprogram", "nsgominiprogram,nsgo_noshader")
-	if !slices.Contains(game, "minigame.go") || slices.Contains(game, "run.go") || slices.Contains(game, "automation.go") {
+	if !slices.Contains(game, "minigame.go") || slices.Contains(game, "run.go") || !slices.Contains(game, "automation_off.go") {
 		t.Errorf("minigame files = %v", game)
+	}
+	// A mini game's dev build with the automation screenshots through the screen painter; without it, the automation stays out.
+	for _, tags := range []string{"nsgominiprogram,nsgominigame,nsgo_noshader", "nsgominiprogram,nsgominigame,nsgo_noshader,nsgodev"} {
+		if files := listFiles("./internal/platform/miniprogram", tags); slices.Contains(files, "automation.go") || slices.Contains(files, "testsurface.go") {
+			t.Errorf("minigame tags=%q compiled the automation: %v", tags, files)
+		}
+	}
+	gameAuto := listFiles("./internal/platform/miniprogram", "nsgominiprogram,nsgominigame,nsgo_noshader,nsgodev,nsgoautomation")
+	if !slices.Contains(gameAuto, "automation.go") || slices.Contains(gameAuto, "automation_off.go") || !slices.Contains(gameAuto, "minigame.go") {
+		t.Errorf("minigame automation files = %v", gameAuto)
 	}
 	if slices.Contains(program, "minigame.go") || !slices.Contains(program, "run.go") {
 		t.Errorf("miniprogram files = %v", program)
