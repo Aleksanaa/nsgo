@@ -1,4 +1,5 @@
-package web
+// Package webpcm is the part of a pull PCM output over Web Audio that touches no JavaScript: the chunk geometry for a latency, the ring of rendered chunks, the timeline of chunks scheduled on an AudioContext clock, and the state machine of starting, pausing, flushing and closing. The web backend (internal/platform/web) and the mini game backend (internal/platform/miniprogram, tagged nsgominigame) drive it with the JavaScript their hosts have.
+package webpcm
 
 import (
 	"encoding/binary"
@@ -22,18 +23,18 @@ var (
 	errWebPCMContextGone = errors.New("nsgo: audio: Web Audio context closed")
 )
 
-// webPCMGeometry holds the derived frame counts and scheduling cadence for a Web pull PCM stream.
-type webPCMGeometry struct {
+// Geometry holds the derived frame counts and scheduling cadence for a Web pull PCM stream.
+type Geometry struct {
 	sampleRate     int
 	channels       int
-	chunkFrames    int
+	ChunkFrames    int
 	targetFrames   int
-	ringCapFrames  int
-	reportFrames   int
-	pumpIntervalMs int
+	RingCapFrames  int
+	ReportFrames   int
+	PumpIntervalMs int
 }
 
-func computeWebPCMGeometry(sampleRate, channels int, latency time.Duration) webPCMGeometry {
+func computeWebPCMGeometry(sampleRate, channels int, latency time.Duration) Geometry {
 	if sampleRate <= 0 {
 		sampleRate = 48000
 	}
@@ -66,14 +67,14 @@ func computeWebPCMGeometry(sampleRate, channels int, latency time.Duration) webP
 	chunkMs := int(framesToDuration(int64(chunk), sampleRate) / time.Millisecond)
 	intervalMs := min(max(chunkMs/2, 4), 20)
 
-	return webPCMGeometry{
+	return Geometry{
 		sampleRate:     sampleRate,
 		channels:       channels,
-		chunkFrames:    chunk,
+		ChunkFrames:    chunk,
 		targetFrames:   target,
-		ringCapFrames:  ringCap,
-		reportFrames:   chunk,
-		pumpIntervalMs: intervalMs,
+		RingCapFrames:  ringCap,
+		ReportFrames:   chunk,
+		PumpIntervalMs: intervalMs,
 	}
 }
 
@@ -109,8 +110,8 @@ func secToNanos(sec float64) int64 {
 	return int64(math.Round(sec * float64(time.Second)))
 }
 
-// webOutputClock resolves the audio presentation clock (in AudioContext seconds) and corresponding wall-clock reference from AudioContext.currentTime and AudioContext.getOutputTimestamp(). When getOutputTimestamp reports a valid positive contextTime it is preferred; otherwise currentTime minus outputLatency is used.
-func webOutputClock(curSec, tsContextSec, tsPerfMs, perfNowMs, outputLatencySec float64, wallNow time.Time) (float64, time.Time) {
+// OutputClock resolves the audio presentation clock (in AudioContext seconds) and corresponding wall-clock reference from AudioContext.currentTime and AudioContext.getOutputTimestamp(). When getOutputTimestamp reports a valid positive contextTime it is preferred; otherwise currentTime minus outputLatency is used.
+func OutputClock(curSec, tsContextSec, tsPerfMs, perfNowMs, outputLatencySec float64, wallNow time.Time) (float64, time.Time) {
 	if math.IsNaN(curSec) || math.IsInf(curSec, 0) || curSec < 0 {
 		curSec = 0
 	}
@@ -336,74 +337,82 @@ func (t *webPCMTimeline) aheadFrames(nowSec float64) int {
 	return int((aheadNs*int64(t.sampleRate) + int64(time.Second) - 1) / int64(time.Second))
 }
 
-// webPCMState encapsulates the platform-independent state machine for Web pull PCM output: ring buffering, short-fill silence padding, underrun accounting, monotonic position tracking, flush/pause/close transitions, latency reporting and AudioContext statechange interruption classification.
-type webPCMState struct {
-	geom        webPCMGeometry
-	ring        *pcmRing
-	timeline    webPCMTimeline
-	scratch     []float32
-	active      bool
-	pausing     bool
-	closed      bool
-	seenRunning bool
+// State encapsulates the platform-independent state machine for Web pull PCM output: ring buffering, short-fill silence padding, underrun accounting, monotonic position tracking, flush/pause/close transitions, latency reporting and AudioContext statechange interruption classification.
+type State struct {
+	// Geom is the stream's chunk size, ring capacity, progress cadence and pump interval.
+	Geom     Geometry
+	ring     *pcmRing
+	timeline webPCMTimeline
+	scratch  []float32
+	// Active says the stream was started and not paused since; Pausing that it was paused, or opened paused, on purpose, so a suspended context is no interruption; Closed that it is closed for good; SeenRunning that its context ran once.
+	Active      bool
+	Pausing     bool
+	Closed      bool
+	SeenRunning bool
 	rendered    bool
-	underruns   int
+	// Underruns counts short renders and the underruns a worklet reported.
+	Underruns int
 }
 
-func newWebPCMState(sampleRate, channels int, latency time.Duration) *webPCMState {
+// NewState is a paused stream of sampleRate and channels, its chunks sized for latency (24 ms when zero).
+func NewState(sampleRate, channels int, latency time.Duration) *State {
 	g := computeWebPCMGeometry(sampleRate, channels, latency)
-	return &webPCMState{
-		geom:     g,
-		ring:     newPCMRing(g.ringCapFrames, g.channels),
+	return &State{
+		Geom:     g,
+		ring:     newPCMRing(g.RingCapFrames, g.channels),
 		timeline: newWebPCMTimeline(g.sampleRate),
-		scratch:  make([]float32, g.chunkFrames*g.channels),
+		scratch:  make([]float32, g.ChunkFrames*g.channels),
 	}
 }
 
-func (s *webPCMState) start() error {
-	if s.closed {
+// Start makes the stream active, failing once it is closed.
+func (s *State) Start() error {
+	if s.Closed {
 		return errWebPCMClosed
 	}
-	s.active = true
-	s.pausing = false
+	s.Active = true
+	s.Pausing = false
 	return nil
 }
 
-func (s *webPCMState) pause(nowSec float64, wallNow time.Time) int {
-	dropped := s.timeline.resetSegment(nowSec, wallNow, s.active)
+// Pause freezes the position at the context time nowSec and drops what was rendered but not yet heard, returning the client frames dropped.
+func (s *State) Pause(nowSec float64, wallNow time.Time) int {
+	dropped := s.timeline.resetSegment(nowSec, wallNow, s.Active)
 	dropped += s.ring.flush()
-	s.active = false
-	s.pausing = true
+	s.Active = false
+	s.Pausing = true
 	return dropped
 }
 
-func (s *webPCMState) flush(nowSec float64, wallNow time.Time) int {
-	dropped := s.timeline.resetSegment(nowSec, wallNow, s.active)
+// Flush drops what was rendered but not yet heard, returning the client frames dropped, and keeps the stream as active as it was.
+func (s *State) Flush(nowSec float64, wallNow time.Time) int {
+	dropped := s.timeline.resetSegment(nowSec, wallNow, s.Active)
 	dropped += s.ring.flush()
 	return dropped
 }
 
-func (s *webPCMState) close(nowSec float64, wallNow time.Time) bool {
-	if s.closed {
+// Close pauses the stream for good, reporting false when it was already closed.
+func (s *State) Close(nowSec float64, wallNow time.Time) bool {
+	if s.Closed {
 		return false
 	}
-	s.pause(nowSec, wallNow)
-	s.closed = true
+	s.Pause(nowSec, wallNow)
+	s.Closed = true
 	return true
 }
 
-// pullIntoRing invokes render for one chunk, zero-pads any short fill, increments underruns on short fill, and pushes the chunk into the ring buffer.
-func (s *webPCMState) pullIntoRing(render func([]float32) int) (frames, produced int, underrun bool) {
-	frames = s.geom.chunkFrames
+// PullIntoRing invokes render for one chunk, zero-pads any short fill, increments underruns on short fill, and pushes the chunk into the ring buffer.
+func (s *State) PullIntoRing(render func([]float32) int) (frames, produced int, underrun bool) {
+	frames = s.Geom.ChunkFrames
 	if s.ring.free() < frames {
 		return 0, 0, false
 	}
-	buf := s.scratch[:frames*s.geom.channels]
+	buf := s.scratch[:frames*s.Geom.channels]
 	n := render(buf)
 	produced = min(max(n, 0), frames)
 	if produced < frames {
-		clear(buf[produced*s.geom.channels:])
-		s.underruns++
+		clear(buf[produced*s.Geom.channels:])
+		s.Underruns++
 		underrun = true
 	}
 	s.rendered = true
@@ -411,54 +420,58 @@ func (s *webPCMState) pullIntoRing(render func([]float32) int) (frames, produced
 	return frames, produced, underrun
 }
 
-func (s *webPCMState) addWorkletUnderruns(n int) {
+// AddWorkletUnderruns counts n underruns an AudioWorklet reported.
+func (s *State) AddWorkletUnderruns(n int) {
 	if n > 0 {
-		s.underruns += n
+		s.Underruns += n
 	}
 }
 
-func (s *webPCMState) neededChunks(nowSec float64) int {
-	if !s.active || s.closed {
+// NeededChunks is how many chunks to render now, at context time nowSec, to keep the latency's worth of audio queued.
+func (s *State) NeededChunks(nowSec float64) int {
+	if !s.Active || s.Closed {
 		return 0
 	}
 	queued := s.timeline.aheadFrames(nowSec) + s.ring.buffered()
-	deficit := s.geom.targetFrames - queued
+	deficit := s.Geom.targetFrames - queued
 	if deficit <= 0 {
 		return 0
 	}
-	chunks := (deficit + s.geom.chunkFrames - 1) / s.geom.chunkFrames
-	maxByRing := s.ring.free() / s.geom.chunkFrames
+	chunks := (deficit + s.Geom.ChunkFrames - 1) / s.Geom.ChunkFrames
+	maxByRing := s.ring.free() / s.Geom.ChunkFrames
 	return min(chunks, min(maxByRing, webPCMMaxChunksPerTick))
 }
 
-func (s *webPCMState) position(nowSec float64, wallNow time.Time) (int64, time.Time) {
-	return s.timeline.position(nowSec, wallNow, s.active)
+// Position is the frames heard by context time nowSec and the wall time the last of them was heard.
+func (s *State) Position(nowSec float64, wallNow time.Time) (int64, time.Time) {
+	return s.timeline.position(nowSec, wallNow, s.Active)
 }
 
-func (s *webPCMState) latency(baseSec, outputSec, nowSec float64) time.Duration {
+// Latency is the context's base and output latency plus what is queued at nowSec, zero before the first render.
+func (s *State) Latency(baseSec, outputSec, nowSec float64) time.Duration {
 	if !s.rendered {
 		return 0
 	}
 	hw := sanitizeSeconds(baseSec) + sanitizeSeconds(outputSec)
 	queued := s.timeline.aheadFrames(nowSec) + s.ring.buffered()
-	buf := framesToDuration(int64(max(queued, s.geom.chunkFrames)), s.geom.sampleRate)
+	buf := framesToDuration(int64(max(queued, s.Geom.ChunkFrames)), s.Geom.sampleRate)
 	return hw + buf
 }
 
-// onContextState updates statechange tracking for an AudioContext state name ("running", "suspended", "interrupted", "closed") and reports whether the transition is an unexpected interruption that should pause the stream and notify OnInterrupt.
-func (s *webPCMState) onContextState(state string) (bool, error) {
+// OnContextState updates statechange tracking for an AudioContext state name ("running", "suspended", "interrupted", "closed") and reports whether the transition is an unexpected interruption that should pause the stream and notify OnInterrupt.
+func (s *State) OnContextState(state string) (bool, error) {
 	if state == "running" {
-		s.seenRunning = true
+		s.SeenRunning = true
 		return false, nil
 	}
-	if !s.active || s.pausing || s.closed {
+	if !s.Active || s.Pausing || s.Closed {
 		return false, nil
 	}
 	switch state {
 	case "interrupted":
 		return true, errWebPCMInterrupted
 	case "suspended":
-		if s.seenRunning {
+		if s.SeenRunning {
 			return true, errWebPCMSuspended
 		}
 	case "closed":
@@ -467,17 +480,26 @@ func (s *webPCMState) onContextState(state string) (bool, error) {
 	return false, nil
 }
 
-// encodeInterleavedFloat32LE encodes interleaved Float32 samples into little-endian bytes for bulk transfer to a JS Float32Array via CopyBytesToJS.
-func encodeInterleavedFloat32LE(dst []byte, src []float32) {
+// EncodeInterleavedFloat32LE encodes interleaved Float32 samples into little-endian bytes for bulk transfer to a JS Float32Array via CopyBytesToJS.
+func EncodeInterleavedFloat32LE(dst []byte, src []float32) {
 	for i, v := range src {
 		binary.LittleEndian.PutUint32(dst[i*4:], math.Float32bits(v))
 	}
 }
 
-// encodePlanarChannelFloat32LE extracts one channel from interleaved Float32 samples into little-endian bytes for AudioBuffer.copyToChannel in the AudioBufferSourceNode fallback path.
-func encodePlanarChannelFloat32LE(dst []byte, interleaved []float32, channel, channels, frames int) {
+// EncodePlanarChannelFloat32LE extracts one channel from interleaved Float32 samples into little-endian bytes for AudioBuffer.copyToChannel in the AudioBufferSourceNode fallback path.
+func EncodePlanarChannelFloat32LE(dst []byte, interleaved []float32, channel, channels, frames int) {
 	for i := range frames {
 		v := interleaved[i*channels+channel]
 		binary.LittleEndian.PutUint32(dst[i*4:], math.Float32bits(v))
 	}
+}
+
+// Next takes the oldest rendered chunk from the ring into dst and schedules it on the timeline, no earlier than nowSec on the context's clock. It reports the chunk's frames and the context time it starts at, and false when the ring holds no chunk or dst cannot hold it.
+func (s *State) Next(dst []float32, nowSec float64) (frames int, startSec float64, ok bool) {
+	frames, produced, ok := s.ring.readChunk(dst)
+	if !ok {
+		return 0, 0, false
+	}
+	return frames, s.timeline.schedule(nowSec, int64(frames), int64(produced)), true
 }

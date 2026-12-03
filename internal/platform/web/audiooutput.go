@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/webpcm"
 )
 
 type webPCMMode uint8
@@ -62,10 +63,10 @@ class NsgoPCMProcessor extends AudioWorkletProcessor {
 		this.writePos = 0;
 		this.buffered = 0;
 		this.playing = false;
-		this.closed = false;
+		this.Closed = false;
 		this.consumedSinceReport = 0;
 		this.underrunsSinceReport = 0;
-		this.reportEvery = opts.reportFrames || 256;
+		this.reportEvery = opts.ReportFrames || 256;
 		this.port.onmessage = (e) => {
 			const msg = e.data;
 			if (!msg) return;
@@ -99,13 +100,13 @@ class NsgoPCMProcessor extends AudioWorkletProcessor {
 				this.playing = !!msg.playing;
 			} else if (msg.type === 'close') {
 				this.playing = false;
-				this.closed = true;
+				this.Closed = true;
 			}
 		};
 	}
 
 	process(_inputs, outputs) {
-		if (this.closed) return false;
+		if (this.Closed) return false;
 		const out = outputs[0];
 		if (!out || out.length === 0) return true;
 		const frames = out[0].length;
@@ -171,7 +172,7 @@ func (*surface) OpenAudioOutput(c driver.AudioOutputConfig) (driver.AudioOutput,
 type webAudioOutput struct {
 	conf  driver.AudioOutputConfig
 	mu    sync.Mutex
-	state *webPCMState
+	state *webpcm.State
 	mode  webPCMMode
 
 	ctx     js.Value
@@ -222,10 +223,10 @@ func openWebAudioOutput(conf driver.AudioOutputConfig) (driver.AudioOutput, erro
 		return nil, driver.ErrAudioOutputUnsupported
 	}
 
-	st := newWebPCMState(conf.SampleRate, conf.Channels, conf.Latency)
+	st := webpcm.NewState(conf.SampleRate, conf.Channels, conf.Latency)
 	// NewOutput opens paused; suspend immediately if the browser started running.
 	if ctx.Get("state").String() == "running" {
-		st.pausing = true
+		st.Pausing = true
 		if ctx.Get("suspend").Type() == js.TypeFunction {
 			catchPromise(ctx.Call("suspend"))
 		}
@@ -236,9 +237,9 @@ func openWebAudioOutput(conf driver.AudioOutputConfig) (driver.AudioOutput, erro
 		state:            st,
 		mode:             webPCMModeFallback,
 		ctx:              ctx,
-		drainBuf:         make([]float32, st.geom.chunkFrames*conf.Channels),
-		interleavedBytes: make([]byte, st.geom.chunkFrames*conf.Channels*4),
-		planarBytes:      make([]byte, st.geom.chunkFrames*4),
+		drainBuf:         make([]float32, st.Geom.ChunkFrames*conf.Channels),
+		interleavedBytes: make([]byte, st.Geom.ChunkFrames*conf.Channels*4),
+		planarBytes:      make([]byte, st.Geom.ChunkFrames*4),
 		funcsAlive:       true,
 	}
 
@@ -254,7 +255,7 @@ func openWebAudioOutput(conf driver.AudioOutputConfig) (driver.AudioOutput, erro
 	})
 	o.onPumpTimer = js.FuncOf(func(js.Value, []js.Value) any {
 		o.mu.Lock()
-		if o.state.active && !o.state.closed {
+		if o.state.Active && !o.state.Closed {
 			o.pumpLocked()
 		}
 		o.mu.Unlock()
@@ -328,9 +329,9 @@ func (o *webAudioOutput) startWorkletLoad() {
 		defer releaseLoadFuncs()
 		revoke()
 		o.mu.Lock()
-		if !o.state.closed {
+		if !o.state.Closed {
 			o.mode = webPCMModeFallback
-			if o.state.active {
+			if o.state.Active {
 				o.pumpLocked()
 			}
 		}
@@ -354,7 +355,7 @@ func (o *webAudioOutput) startWorkletLoad() {
 func (o *webAudioOutput) finishWorkletLoad() {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if o.state.closed {
+	if o.state.Closed {
 		return
 	}
 	var node js.Value
@@ -365,8 +366,8 @@ func (o *webAudioOutput) finishWorkletLoad() {
 			"outputChannelCount": []any{o.conf.Channels},
 			"processorOptions": map[string]any{
 				"channels":       o.conf.Channels,
-				"capacityFrames": o.state.geom.ringCapFrames,
-				"reportFrames":   o.state.geom.reportFrames,
+				"capacityFrames": o.state.Geom.RingCapFrames,
+				"reportFrames":   o.state.Geom.ReportFrames,
 			},
 		}
 		node = js.Global().Get("AudioWorkletNode").New(o.ctx, "nsgo-pcm-output", opts)
@@ -374,7 +375,7 @@ func (o *webAudioOutput) finishWorkletLoad() {
 	})
 	if err != nil || !node.Truthy() {
 		o.mode = webPCMModeFallback
-		if o.state.active {
+		if o.state.Active {
 			o.pumpLocked()
 		}
 		return
@@ -385,7 +386,7 @@ func (o *webAudioOutput) finishWorkletLoad() {
 		o.port.Set("onmessage", o.onPortMsg)
 	}
 	o.mode = webPCMModeWorklet
-	if o.state.active {
+	if o.state.Active {
 		o.postWorkletStateLocked(true)
 		o.pumpLocked()
 	}
@@ -393,15 +394,15 @@ func (o *webAudioOutput) finishWorkletLoad() {
 
 func (o *webAudioOutput) handleStateChange() {
 	o.mu.Lock()
-	if o.state.closed {
+	if o.state.Closed {
 		o.mu.Unlock()
 		return
 	}
 	st := o.ctx.Get("state").String()
-	interrupt, err := o.state.onContextState(st)
+	interrupt, err := o.state.OnContextState(st)
 	if interrupt {
 		nowSec, wallRef := o.clockLocked()
-		o.state.pause(nowSec, wallRef)
+		o.state.Pause(nowSec, wallRef)
 		o.stopPumpLocked()
 		o.discardDeviceLocked()
 		cb := o.conf.Interrupt
@@ -411,7 +412,7 @@ func (o *webAudioOutput) handleStateChange() {
 		}
 		return
 	}
-	if st == "running" && o.state.active {
+	if st == "running" && o.state.Active {
 		o.pumpLocked()
 	}
 	o.mu.Unlock()
@@ -420,7 +421,7 @@ func (o *webAudioOutput) handleStateChange() {
 func (o *webAudioOutput) handlePortMessage(ev js.Value) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if o.state.closed || !o.state.active {
+	if o.state.Closed || !o.state.Active {
 		return
 	}
 	data := ev.Get("data")
@@ -428,7 +429,7 @@ func (o *webAudioOutput) handlePortMessage(ev js.Value) {
 		return
 	}
 	if u := data.Get("underruns"); u.Type() == js.TypeNumber && u.Int() > 0 {
-		o.state.addWorkletUnderruns(u.Int())
+		o.state.AddWorkletUnderruns(u.Int())
 	}
 	o.pumpLocked()
 }
@@ -436,11 +437,11 @@ func (o *webAudioOutput) handlePortMessage(ev js.Value) {
 func (o *webAudioOutput) Start() error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if err := o.state.start(); err != nil {
+	if err := o.state.Start(); err != nil {
 		return err
 	}
 	if o.ctx.Get("state").String() == "running" {
-		o.state.seenRunning = true
+		o.state.SeenRunning = true
 	} else if o.ctx.Get("resume").Type() == js.TypeFunction {
 		catchPromise(o.ctx.Call("resume"))
 	}
@@ -455,11 +456,11 @@ func (o *webAudioOutput) Start() error {
 func (o *webAudioOutput) Pause() {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if o.state.closed || !o.state.active {
+	if o.state.Closed || !o.state.Active {
 		return
 	}
 	nowSec, wallRef := o.clockLocked()
-	o.state.pause(nowSec, wallRef)
+	o.state.Pause(nowSec, wallRef)
 	o.stopPumpLocked()
 	o.discardDeviceLocked()
 	if o.ctx.Get("suspend").Type() == js.TypeFunction {
@@ -471,9 +472,9 @@ func (o *webAudioOutput) Flush() int {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	nowSec, wallRef := o.clockLocked()
-	dropped := o.state.flush(nowSec, wallRef)
+	dropped := o.state.Flush(nowSec, wallRef)
 	o.flushDeviceLocked()
-	if o.state.active && !o.state.closed {
+	if o.state.Active && !o.state.Closed {
 		o.pumpLocked()
 	}
 	return dropped
@@ -483,7 +484,7 @@ func (o *webAudioOutput) Close() {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	nowSec, wallRef := o.clockLocked()
-	if !o.state.close(nowSec, wallRef) {
+	if !o.state.Close(nowSec, wallRef) {
 		return
 	}
 	o.stopPumpLocked()
@@ -517,7 +518,7 @@ func (o *webAudioOutput) Position() (int64, time.Time) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	nowSec, wallRef := o.clockLocked()
-	return o.state.position(nowSec, wallRef)
+	return o.state.Position(nowSec, wallRef)
 }
 
 func (o *webAudioOutput) Latency() time.Duration {
@@ -526,20 +527,20 @@ func (o *webAudioOutput) Latency() time.Duration {
 	curSec := o.currentTimeLocked()
 	baseSec := o.floatPropLocked("baseLatency")
 	outSec := o.floatPropLocked("outputLatency")
-	return o.state.latency(baseSec, outSec, curSec)
+	return o.state.Latency(baseSec, outSec, curSec)
 }
 
 func (o *webAudioOutput) Underruns() int {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	return o.state.underruns
+	return o.state.Underruns
 }
 
 func (o *webAudioOutput) startPumpLocked() {
 	if o.timer.Truthy() {
 		return
 	}
-	o.timer = js.Global().Call("setInterval", o.onPumpTimer, o.state.geom.pumpIntervalMs)
+	o.timer = js.Global().Call("setInterval", o.onPumpTimer, o.state.Geom.PumpIntervalMs)
 }
 
 func (o *webAudioOutput) stopPumpLocked() {
@@ -580,13 +581,13 @@ func (o *webAudioOutput) stopSourcesLocked() {
 }
 
 func (o *webAudioOutput) pumpLocked() {
-	if !o.state.active || o.state.closed {
+	if !o.state.Active || o.state.Closed {
 		return
 	}
 	curSec := o.currentTimeLocked()
-	needed := o.state.neededChunks(curSec)
+	needed := o.state.NeededChunks(curSec)
 	for range needed {
-		o.state.pullIntoRing(o.conf.Render)
+		o.state.PullIntoRing(o.conf.Render)
 	}
 	switch o.mode {
 	case webPCMModeWorklet:
@@ -604,14 +605,13 @@ func (o *webAudioOutput) drainWorkletLocked(curSec float64) {
 	u8Ctor := g.Get("Uint8Array")
 	f32Ctor := g.Get("Float32Array")
 	for {
-		frames, produced, ok := o.state.ring.readChunk(o.drainBuf)
+		frames, _, ok := o.state.Next(o.drainBuf, curSec)
 		if !ok {
 			return
 		}
-		o.state.timeline.schedule(curSec, int64(frames), int64(produced))
 		samples := frames * o.conf.Channels
 		byteLen := samples * 4
-		encodeInterleavedFloat32LE(o.interleavedBytes[:byteLen], o.drainBuf[:samples])
+		webpcm.EncodeInterleavedFloat32LE(o.interleavedBytes[:byteLen], o.drainBuf[:samples])
 		jsBytes := u8Ctor.New(byteLen)
 		js.CopyBytesToJS(jsBytes, o.interleavedBytes[:byteLen])
 		jsFloats := f32Ctor.New(jsBytes.Get("buffer"), jsBytes.Get("byteOffset"), samples)
@@ -634,18 +634,17 @@ func (o *webAudioOutput) drainFallbackLocked(curSec float64) {
 	f32Ctor := g.Get("Float32Array")
 	dest := o.ctx.Get("destination")
 	for {
-		frames, produced, ok := o.state.ring.readChunk(o.drainBuf)
+		frames, startSec, ok := o.state.Next(o.drainBuf, curSec)
 		if !ok {
 			return
 		}
-		startSec := o.state.timeline.schedule(curSec, int64(frames), int64(produced))
 		var buf js.Value
 		if err := jsTry(func() { buf = o.ctx.Call("createBuffer", o.conf.Channels, frames, o.conf.SampleRate) }); err != nil || !buf.Truthy() {
 			return
 		}
 		byteLen := frames * 4
 		for ch := range o.conf.Channels {
-			encodePlanarChannelFloat32LE(o.planarBytes[:byteLen], o.drainBuf[:frames*o.conf.Channels], ch, o.conf.Channels, frames)
+			webpcm.EncodePlanarChannelFloat32LE(o.planarBytes[:byteLen], o.drainBuf[:frames*o.conf.Channels], ch, o.conf.Channels, frames)
 			jsBytes := u8Ctor.New(byteLen)
 			js.CopyBytesToJS(jsBytes, o.planarBytes[:byteLen])
 			jsFloats := f32Ctor.New(jsBytes.Get("buffer"), jsBytes.Get("byteOffset"), frames)
@@ -707,5 +706,5 @@ func (o *webAudioOutput) clockLocked() (float64, time.Time) {
 			perfNow = pn.Float()
 		}
 	}
-	return webOutputClock(curSec, tsCtx, tsPerf, perfNow, outLatSec, wallNow)
+	return webpcm.OutputClock(curSec, tsCtx, tsPerf, perfNow, outLatSec, wallNow)
 }

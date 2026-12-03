@@ -71,6 +71,7 @@ nsgo
 │   │   ├── scrollbar, textselect        Shared scrolling and selection
 │   │   ├── speechd                      speech-dispatcher's protocol, Linux's speaking
 │   │   ├── pcmoutput                    Shared pull-based PCM output loop and timing
+│   │   ├── webpcm                       Shared Web Audio PCM output state of the web and mini games
 │   │   ├── imagedecode, imageload       Shared images
 │   │   ├── canvasmesh                   Shared triangle-mesh rasterizer of canvases without textured vertices
 │   │   ├── menutext, menuspeech         Shared menu labels and the Speech menu's read of a focused page
