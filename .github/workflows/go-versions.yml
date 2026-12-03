@@ -100,21 +100,12 @@ jobs:
         run: |
           set -euo pipefail
           floor=$(awk '$1 == "go" { print $2; exit }' go.mod)
-          stable=$(curl -fsSL 'https://go.dev/dl/?mode=json' | jq -r '.[0].version | ltrimstr("go")')
-          if [ "$stable" = "$floor" ]; then
-            echo "The floor $floor is the newest stable Go."
-            exit 0
-          fi
-          if [ "${stable%.*}" = "${floor%.*}" ]; then
-            title="Patch: raise the Go floor from $floor to $stable"
-          else
-            title="Minor: certify Go $stable and raise the floor from $floor"
-          fi
-          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq 'length')
-          if [ "$open" != 0 ]; then
-            echo "An issue is open: $title"
-            exit 0
-          fi
+          releases=$(curl -fsSL 'https://go.dev/dl/?mode=json' | jq -r '.[].version | ltrimstr("go")')
+          newest=$(head -n 1 <<<"$releases")
+          # go.dev lists the two supported minors, newest first, so the floor's
+          # minor keeps its patches visible while a newer minor is certifying.
+          patch=$(awk -v minor="${floor%.*}." 'index($0, minor) == 1 { print; exit }' <<<"$releases")
+
           body=$(mktemp)
           cat > "$body" <<'EOF'
           Go published a release the floor must follow. The rule and the windows are in
@@ -127,4 +118,35 @@ jobs:
             after its first patch ships and 14 days after its release, then raise the floor
             and declare the version the floor left deprecated for 30 days.
           EOF
-          gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file "$body"
+
+          # Opens an issue whose title starts with the key, or retitles the open
+          # one when a newer release has replaced the one it names.
+          report() {
+            local key=$1 title=$2 found number current
+            found=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$key\" in:title" --json number,title |
+              jq -r --arg key "$key" 'map(select(.title | startswith($key))) | first // empty | "\(.number)\t\(.title)"')
+            if [ -z "$found" ]; then
+              gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file "$body"
+              return
+            fi
+            IFS=$'\t' read -r number current <<<"$found"
+            if [ "$current" = "$title" ]; then
+              echo "An issue is open: $title"
+              return
+            fi
+            gh issue edit "$number" --repo "$GITHUB_REPOSITORY" --title "$title"
+            gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body "Go published a newer release: $title."
+          }
+
+          behind=no
+          if [ -n "$patch" ] && [ "$patch" != "$floor" ]; then
+            behind=yes
+            report "Patch: raise the Go floor from $floor to " "Patch: raise the Go floor from $floor to $patch"
+          fi
+          if [ "${newest%.*}" != "${floor%.*}" ]; then
+            behind=yes
+            report "Minor: certify Go ${newest%.*} " "Minor: certify Go ${newest%.*} ($newest) and raise the floor from $floor"
+          fi
+          if [ "$behind" = no ]; then
+            echo "The floor $floor is the newest stable Go."
+          fi

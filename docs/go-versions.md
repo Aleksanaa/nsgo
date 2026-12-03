@@ -33,17 +33,15 @@ A move changes this table, `go.mod`, `benchmark/go.mod`, the fixture modules und
 
 `TestGoVersions` proves that the modules, the tool's minimum, this table and every requirement page name one floor, and that no module sets a toolchain.
 
-Goals, which [#3011](https://github.com/nsgo-dev/nsgo/pull/3011) adds:
+| Check | Where | What it proves |
+|-------|-------|----------------|
+| Older consumer | `check.yml`, inside the required `Build and vet` | an app that declares the floor builds on an install one minor older, which selects the floor through `GOTOOLCHAIN` |
+| Vulnerabilities | `go-versions.yml`, every pull request and daily | `govulncheck` finds no reachable known vulnerability |
+| Go canary | `go-versions.yml`, daily | the newest stable Go vets and tests NSGo while it is newer than the floor, without blocking a pull request |
+| Go release watch | `go-versions.yml`, daily | an issue opens for a patch of the floor's minor and for a newer minor, and is retitled when a newer release replaces the one it names, so nobody has to watch go.dev |
 
-| Check | What it would prove |
-|-------|---------------------|
-| Older consumer | an app that declares the floor builds on an install one minor older, which selects the floor through `GOTOOLCHAIN` |
-| Go canary | the newest stable Go vets and tests NSGo while it is newer than the floor, without blocking a pull request |
-| Vulnerabilities | `govulncheck` finds no reachable known vulnerability |
-| Go release watch | an issue opens for each Go release the floor must follow, so nobody has to watch go.dev |
-
-The older consumer and the vulnerabilities checks are to run on every pull request, and the canary and the watch on a schedule. Making a new check required is a branch protection change outside a pull request.
+Making `Vulnerabilities` a required check is a branch protection change outside a pull request.
 
 ## Review
 
-Move the floor when Go publishes: a patch within the window above, a minor once its canary certifies it. Once the watch exists it opens the issue; the supported table names the version to move to.
+Move the floor when Go publishes: a patch within the window above, a minor once its canary certifies it. The watch opens the issue; the supported table names the version to move to.
