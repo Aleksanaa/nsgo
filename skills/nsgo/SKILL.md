@@ -211,8 +211,6 @@ Declare `url_schemes` for private app URLs and `app_links` for explicit HTTPS DN
 
 Use `web.Head` (`github.com/nsgo-dev/nsgo/web`) for a page's title and description, or `Head` from `nsgo/web` in TSX. It follows the visible owner's lifetime and renders no layout node. `RoleHeader` and `AccessibilityLevel` give views and texts semantic headings; `base.Link` and `ui.Link` publish browser addresses with native middle-click behavior. Custom links use `core.View.Web` with `core.WebViewProps.Href` or `HrefFunc`. Keep the app's styles and pointer behavior. [Publishing on the web](https://nsgo.dev/docs/web.md) covers metadata inheritance, confined content and CDN loading.
 
-When publishing on the web, use the generated loader for batched rendering without `'unsafe-eval'`. A same-origin `script-src 'self' 'wasm-unsafe-eval'` permits WebAssembly; allow styles and other assets separately. [Publishing on the web](https://nsgo.dev/docs/web.md)
-
 ## Tests and checks
 
 Run the tool, never `go vet`, `go test`, `go build` or `go run` directly: it type-checks TSX, generates catalogs and vets build tags for every target.
