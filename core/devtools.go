@@ -325,6 +325,13 @@ func (s *devSurface) Post(fn func())             { s.t.root.Post(fn) }
 func (s *devSurface) Highlight(on bool)          { s.highlights(func(h *highlights) { h.updates = on }) }
 func (s *devSurface) Follow(f devtools.Follower) { s.t.follower = f }
 
+func (s *devSurface) Locale() string {
+	if l := s.t.reportedLocale.Load(); l != nil {
+		return *l
+	}
+	return ""
+}
+
 func (s *devSurface) highlights(fn func(*highlights)) {
 	if h := s.t.highlights; h != nil {
 		fn(h)

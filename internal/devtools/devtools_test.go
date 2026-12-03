@@ -12,6 +12,7 @@ type stubSurface struct {
 func (s *stubSurface) ID() int                               { return s.id }
 func (s *stubSurface) Graph() int                            { return s.graph }
 func (s *stubSurface) Post(fn func())                        { fn() }
+func (s *stubSurface) Locale() string                        { return "" }
 func (s *stubSurface) Elements() Node                        { return Node{} }
 func (s *stubSurface) Owners() Owner                         { return Owner{} }
 func (s *stubSurface) Inspect(uint32)                        {}

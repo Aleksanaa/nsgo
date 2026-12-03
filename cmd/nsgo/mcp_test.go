@@ -38,7 +38,7 @@ func (f *fakeBridge) call(_ context.Context, method string, params json.RawMessa
 	case automation.Screenshot:
 		result = automation.ScreenshotResult{PNG: f.png, Width: 2, Height: 1}
 	case automation.Windows:
-		result = automation.WindowsResult{Windows: []automation.Window{{ID: 1, Kind: "window", Width: 420, Height: 320}, {ID: 2, Kind: "window", Width: 200, Height: 100, Default: true}}}
+		result = automation.WindowsResult{Windows: []automation.Window{{ID: 1, Kind: "window", Width: 420, Height: 320, Locale: "zh-CN"}, {ID: 2, Kind: "window", Width: 200, Height: 100, Default: true}}}
 	case automation.Press:
 		var p automation.PressParams
 		json.Unmarshal(params, &p)

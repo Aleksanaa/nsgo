@@ -41,7 +41,7 @@ type Follower interface {
 	Event(ev driver.Event)
 }
 
-// Surface is one surface's tree, as DevTools read and drive it. Every method but ID, Graph and Post, whose answers never change, runs on the surface's graph goroutine: call it through Post.
+// Surface is one surface's tree, as DevTools read and drive it. Every method but ID, Graph, Post and Locale runs on the surface's graph goroutine: call it through Post.
 type Surface interface {
 	// ID numbers the surface within its graph, 0 for the main window's.
 	ID() int
@@ -49,6 +49,8 @@ type Surface interface {
 	Graph() int
 	// Post runs fn on the surface's graph goroutine, from any goroutine.
 	Post(fn func())
+	// Locale is the locale the platform last reported to the surface (core.Environment's Locale), a BCP 47 tag, or "" before it reported one or when it reports none; it is safe to call from any goroutine.
+	Locale() string
 	// Elements returns the surface's views as a tree, from its root view.
 	Elements() Node
 	// Owners returns the graph's owners as a tree, from its root, with the values and computations each holds.

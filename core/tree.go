@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -32,9 +33,10 @@ type Tree struct {
 
 	root *Scope
 	// env is a window's own environment (Scope.Env); the first tree's is
-	// the graph's. reported is the platform's last report of it.
-	env      *Env
-	reported Environment
+	// the graph's. reported is the platform's last report of it, and reportedLocale its locale for DevTools' agent, which reads it from another goroutine (devtools.Surface.Locale).
+	env            *Env
+	reported       Environment
+	reportedLocale atomic.Pointer[string]
 	// id numbers an opened surface's tree, 0 the first's; window is its
 	// handle, closed set once it is gone.
 	id              uint32
@@ -1106,6 +1108,9 @@ func (t *Tree) SetEnvironment(env Environment) {
 	}
 	previous := t.reported
 	t.reported = env
+	if env.Locale != previous.Locale || t.reportedLocale.Load() == nil {
+		t.reportedLocale.Store(&env.Locale)
+	}
 	if t.hapticActive && (env.Lifecycle == LifecycleBackground || !env.HapticPatterns) {
 		t.setHapticPattern(nil)
 	}

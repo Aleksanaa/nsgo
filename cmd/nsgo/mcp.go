@@ -38,7 +38,7 @@ var mcpTools = []struct {
 	add       func(*mcp.Server, mcpBridge, *mcpRecorder, string, string)
 }{
 	{automation.Status, "Whether the app builds, its last build error, whether it runs, and its run count", addMCPTool[automation.StatusParams]},
-	{automation.Windows, "The app's windows: IDs, titles, sizes, and the default one requests act on", addMCPTool[automation.WindowsParams]},
+	{automation.Windows, "The app's windows: IDs, titles, sizes, locales, and the default one requests act on", addMCPTool[automation.WindowsParams]},
 	{automation.Snapshot, "An outline of what a window shows, an element a line, with each element's view ref", addMCPTool[automation.SnapshotParams]},
 	{automation.Find, "The elements a selector matches: refs, roles, names, texts, states and frames", addMCPTool[automation.FindParams]},
 	{automation.Press, "Press what a selector names, as a click does; long or right with mode", addMCPTool[automation.PressParams]},

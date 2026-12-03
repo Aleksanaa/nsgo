@@ -510,7 +510,12 @@ func (g *agent) windows() []automation.Window {
 		if title == "" {
 			title = f.title
 		}
-		out = append(out, automation.Window{ID: id, Graph: f.key.graph, Title: title, Kind: kind, Width: float64(size.Width), Height: float64(size.Height)})
+		w := automation.Window{ID: id, Graph: f.key.graph, Title: title, Kind: kind, Width: float64(size.Width), Height: float64(size.Height)}
+		// A surface the app opened is followed from its opener's batch, before DevTools registers it.
+		if f.native != nil {
+			w.Locale = f.native.Locale()
+		}
+		out = append(out, w)
 	}
 	if len(out) > 0 {
 		out[len(out)-1].Default = true

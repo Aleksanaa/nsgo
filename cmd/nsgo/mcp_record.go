@@ -38,8 +38,8 @@ type mcpRecorder struct {
 	mu    sync.Mutex
 	on    bool
 	steps []recordedStep
-	// size is the main window's, the oldest windows lists, as the first step recorded left it; sized is set once it was asked for.
-	size  [2]float64
+	// main is the main window, the oldest windows lists, as the first step recorded left it, whose size and locale the exported test starts the app in; sized is set once it was asked for.
+	main  automation.Window
 	sized bool
 	// run is status's run count as recording started, 0 when status did not answer.
 	run int
@@ -74,7 +74,7 @@ func (r *mcpRecorder) take(ctx context.Context, method string, result json.RawMe
 	var ws automation.WindowsResult
 	if data, err := r.bridge.call(ctx, automation.Windows, nil); err == nil && json.Unmarshal(data, &ws) == nil && len(ws.Windows) > 0 {
 		r.mu.Lock()
-		r.size = [2]float64{ws.Windows[0].Width, ws.Windows[0].Height}
+		r.main = ws.Windows[0]
 		r.mu.Unlock()
 	}
 }
@@ -102,14 +102,14 @@ func (r *mcpRecorder) record(ctx context.Context, p automation.RecordParams) (st
 	run := r.runCount(ctx)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.on, r.steps, r.size, r.sized, r.run = true, nil, [2]float64{}, false, run
+	r.on, r.steps, r.main, r.sized, r.run = true, nil, automation.Window{}, false, run
 	return "recording: each step, find and wait that succeeds is kept until record with stop, and export writes them as a test", nil
 }
 
 // export answers the recording as a test's source, the notes on its steps first, and writes it to p.File when given.
 func (r *mcpRecorder) export(ctx context.Context, p automation.ExportParams) (string, error) {
 	r.mu.Lock()
-	steps, size, started := slices.Clone(r.steps), r.size, r.run
+	steps, win, started := slices.Clone(r.steps), r.main, r.run
 	r.mu.Unlock()
 	if len(steps) == 0 {
 		return "", errors.New("nothing recorded: record, take steps, then export")
@@ -133,7 +133,7 @@ func (r *mcpRecorder) export(ctx context.Context, p automation.ExportParams) (st
 			return "", err
 		}
 	}
-	src, err := exportTest(dir, p, steps, size)
+	src, err := exportTest(dir, p, steps, win)
 	if err != nil {
 		return "", err
 	}
@@ -197,8 +197,8 @@ func testName(name string) string {
 	return name
 }
 
-// exportTest returns the test of steps as a formatted Go file of dir's package.
-func exportTest(dir string, p automation.ExportParams, steps []recordedStep, size [2]float64) ([]byte, error) {
+// exportTest returns the test of steps as a formatted Go file of dir's package, which starts the app at win's size and in its locale.
+func exportTest(dir string, p automation.ExportParams, steps []recordedStep, win automation.Window) ([]byte, error) {
 	name := testName(p.Name)
 	if rest, ok := strings.CutPrefix(name, "Test"); !ok || !token.IsIdentifier(name) || rest != "" && unicode.IsLower(first(rest)) {
 		return nil, fmt.Errorf("test name %q: go test runs a function named Test, or Test followed by a name not starting in lower case", name)
@@ -226,8 +226,12 @@ func exportTest(dir string, p automation.ExportParams, steps []recordedStep, siz
 		start = "StartApp"
 	}
 	fmt.Fprintf(&body, "app := nsgotest.%s(t, %s", start, root.expr)
-	if size[0] > 0 && size[1] > 0 {
-		fmt.Fprintf(&body, ", nsgotest.Size(%s, %s)", strconv.FormatFloat(size[0], 'g', -1, 64), strconv.FormatFloat(size[1], 'g', -1, 64))
+	if win.Width > 0 && win.Height > 0 {
+		fmt.Fprintf(&body, ", nsgotest.Size(%s, %s)", strconv.FormatFloat(win.Width, 'g', -1, 64), strconv.FormatFloat(win.Height, 'g', -1, 64))
+	}
+	// Text selectors name text in the locale the app ran in, which a test's headless platform would otherwise report as its own default.
+	if win.Locale != "" {
+		fmt.Fprintf(&body, ", nsgotest.Environment(core.Environment{Locale: %s})", strconv.Quote(win.Locale))
 	}
 	// The live app keeps alerts until the agent answers them; a test's would answer them with their default at its next step.
 	body.WriteString(", nsgotest.PendingAlerts())\n")

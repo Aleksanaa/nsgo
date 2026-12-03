@@ -78,6 +78,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
@@ -86,7 +87,7 @@ func TestMain(m *testing.M) { nsgotest.Main(m) }
 
 // TestRecorded replays the steps an agent took through nsgo mcp.
 func TestRecorded(t *testing.T) {
-	app := nsgotest.StartApp(t, App, nsgotest.Size(420, 320), nsgotest.PendingAlerts())
+	app := nsgotest.StartApp(t, App, nsgotest.Size(420, 320), nsgotest.Environment(core.Environment{Locale: "zh-CN"}), nsgotest.PendingAlerts())
 	app.Press("id:add")
 	// view:3 has no test ID, role, label or text
 	app.Press("view:3")
@@ -196,11 +197,11 @@ func TestMainRoot(t *testing.T) {
 			t.Errorf("%s: %+v, %v; want no root", name, pkg, err)
 		}
 		// root and app name it instead.
-		src, err := exportTest(dir, automation.ExportParams{Root: "mypkg.Root"}, []recordedStep{{line: `app.Press("id:add")`}}, [2]float64{})
+		src, err := exportTest(dir, automation.ExportParams{Root: "mypkg.Root"}, []recordedStep{{line: `app.Press("id:add")`}}, automation.Window{})
 		if err != nil || !strings.Contains(string(src), "nsgotest.Start(t, mypkg.Root, nsgotest.PendingAlerts())") {
 			t.Errorf("%s with root: %s, %v", name, src, err)
 		}
-		src, err = exportTest(dir, automation.ExportParams{Root: "Main", App: true}, []recordedStep{{line: `app.Press("id:add")`}}, [2]float64{})
+		src, err = exportTest(dir, automation.ExportParams{Root: "Main", App: true}, []recordedStep{{line: `app.Press("id:add")`}}, automation.Window{})
 		if err != nil || !strings.Contains(string(src), "nsgotest.StartApp(t, Main, nsgotest.PendingAlerts())") {
 			t.Errorf("%s with root and app: %s, %v", name, src, err)
 		}
@@ -217,17 +218,17 @@ func TestExportRefusesLinesBeyondStatements(t *testing.T) {
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{"main.go": appMain})
 	for _, line := range []string{"}\nfunc init() {", "app.Press(", `app.Press("a") // ok`} {
-		_, err := exportTest(dir, automation.ExportParams{}, []recordedStep{{line: line}}, [2]float64{})
+		_, err := exportTest(dir, automation.ExportParams{}, []recordedStep{{line: line}}, automation.Window{})
 		if err == nil != strings.HasSuffix(line, "// ok") {
 			t.Errorf("line %q: %v", line, err)
 		}
 	}
 	// A selector naming core. or time. imports neither.
-	src, err := exportTest(dir, automation.ExportParams{}, []recordedStep{{line: `app.Press("text:core.Point time.Second")`}}, [2]float64{})
+	src, err := exportTest(dir, automation.ExportParams{}, []recordedStep{{line: `app.Press("text:core.Point time.Second")`}}, automation.Window{})
 	if err != nil || strings.Contains(string(src), `"time"`) || strings.Contains(string(src), "nsgo/core\"") {
 		t.Errorf("imports for a string: %s, %v", src, err)
 	}
-	src, err = exportTest(dir, automation.ExportParams{}, []recordedStep{{line: `app.PressAt("id:a", core.Point{X: 1, Y: 2})`}}, [2]float64{})
+	src, err = exportTest(dir, automation.ExportParams{}, []recordedStep{{line: `app.PressAt("id:a", core.Point{X: 1, Y: 2})`}}, automation.Window{})
 	if err != nil || !strings.Contains(string(src), `"github.com/nsgo-dev/nsgo/core"`) {
 		t.Errorf("imports for a point: %s, %v", src, err)
 	}

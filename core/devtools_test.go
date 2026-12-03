@@ -153,6 +153,19 @@ func TestDevToolsRecordTestSteps(t *testing.T) {
 	}
 }
 
+// A surface answers the locale its platform last reported from any goroutine, without a Post, as nsgo mcp's export reads it to start a test in it.
+func TestDevToolsReadTheReportedLocale(t *testing.T) {
+	d := startDevApp(t)
+	d.app.SetEnvironment(core.Environment{Locale: "zh-CN"})
+	if got := d.surface.Locale(); got != "zh-CN" {
+		t.Fatalf("Locale() = %q, want zh-CN", got)
+	}
+	d.app.SetEnvironment(core.Environment{})
+	if got := d.surface.Locale(); got != "" {
+		t.Fatalf("Locale() after a report of none = %q, want \"\"", got)
+	}
+}
+
 func TestDevToolsPickAViewOnTheSurface(t *testing.T) {
 	d := startDevApp(t)
 	var picked uint32

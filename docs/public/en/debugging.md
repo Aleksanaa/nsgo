@@ -246,7 +246,7 @@ func TestRecorded(t *testing.T) {
 }
 ```
 
-`export` writes the file beside the main package when given a name ending in `_test.go`, and `go tool nsgo test` replays it headless or with `-target`, with no agent. A `find` asserts only that what it found exists, and a `wait` waits as it did. The test starts the app afresh, with empty storage, so record from the first screen, after `reload` if the app has moved on; `export` says when the app restarted while recording, and lists what a step could not keep.
+`export` writes the file beside the main package when given a name ending in `_test.go`, and `go tool nsgo test` replays it headless or with `-target`, with no agent. The test starts the app at the main window's size and, when the platform reported one, in the locale the app ran in (`nsgotest.Environment`), so text selectors match the same text. A `find` asserts only that what it found exists, and a `wait` waits as it did. The test starts the app afresh, with empty storage, so record from the first screen, after `reload` if the app has moved on; `export` says when the app restarted while recording, and lists what a step could not keep.
 
 ### App-defined MCP tools
 

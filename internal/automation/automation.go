@@ -249,6 +249,8 @@ type Window struct {
 	Kind   string  `json:"kind"`
 	Width  float64 `json:"width"`
 	Height float64 `json:"height"`
+	// Locale is the locale the platform reported to the window, a BCP 47 tag such as "zh-CN", or "" before it reported one or when it reports none. An exported test starts the app in it, as its text selectors name text in that locale.
+	Locale string `json:"locale,omitempty"`
 	// Default is the window requests without a window act on.
 	Default bool `json:"default,omitempty"`
 }
