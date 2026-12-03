@@ -35,6 +35,47 @@ func TestRichEditGUIDs(t *testing.T) {
 	}
 }
 
+func TestRichEditResumesTypingAfterReadonly(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	if !richEditAvailable() {
+		t.Skip("msftedit.dll windowless RichEdit unavailable on this architecture")
+	}
+
+	const title = "nsgo-richedit-readonly"
+	hwnd := startApp(t, title, func(cx *core.Scope) core.Node {
+		value := core.NewSignal(cx, "0")
+		cx.Effect(func() { cx.SetTitle(title + "|" + value.Get()) })
+		return core.Input{Value: value.Get, OnChange: value.Set, Readonly: true, AutoFocus: true,
+			Style: core.Style{Width: driver.Pt(160), Height: driver.Pt(32)}}
+	}, 200, 100)
+	waitForTitle(t, hwnd, title+"|0", 5*time.Second)
+
+	onMain(t, hwnd, func(w *window) {
+		in := w.focusedField()
+		if in == nil || in.re == nil {
+			t.Error("the windowless RichEdit input did not take focus")
+			return
+		}
+		in.selectAll()
+		w.fieldChar('9')
+		if got := in.model.text; got != "0" {
+			t.Errorf("typing in a read-only input changed the text to %q", got)
+		}
+
+		config := in.config
+		config.Readonly = false
+		in.configure(&config)
+		in.selectAll()
+		w.fieldChar('4')
+		w.fieldChar('1')
+		if got := in.model.text; got != "41" {
+			t.Errorf("typing after clearing read-only gave %q, want 41", got)
+		}
+	})
+}
+
 // TestRichEditNativeEditingUndoMaskingScrollAndDraw exercises windowless RichEdit (ITextServices2 + ITextHost2) end to end on a real Windows surface: editing, selection, native undo/redo, password masking, spell-checking options, multiline vertical scrolling, and Direct2D TxDrawD2D rendering.
 func TestRichEditNativeEditingUndoMaskingScrollAndDraw(t *testing.T) {
 	if testing.Short() {

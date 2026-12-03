@@ -185,7 +185,7 @@ func newRichEditHost(in *textInput) *richEditHost {
 	h.ts2 = ts2
 
 	h.suppressNotify++
-	h.applyAllConfig()
+	h.applyAllConfig(true)
 	rc := h.clientRect()
 	h.ts2.call(tsOnTxInPlaceActivate, uintptr(unsafe.Pointer(&rc)))
 	h.activated = true
@@ -271,7 +271,7 @@ func (h *richEditHost) sendMessage(msg uint32, wParam, lParam uintptr) (uintptr,
 	return res, !failed(hr)
 }
 
-func (h *richEditHost) applyAllConfig() {
+func (h *richEditHost) applyAllConfig(initial bool) {
 	if h == nil || h.ts2 == nil || h.in == nil {
 		return
 	}
@@ -281,10 +281,16 @@ func (h *richEditHost) applyAllConfig() {
 	h.yOffset = h.computeYOffset()
 
 	bits := richEditPropertyBits(cfg)
-	allBits := txtBitRichText | txtBitMultiline | txtBitReadOnly | txtBitUsePassword |
+	mask := txtBitMultiline | txtBitReadOnly | txtBitUsePassword |
 		txtBitHideSelection | txtBitSaveSelection | txtBitAutoWordSel | txtBitWordWrap |
 		txtBitAllowBeep | txtBitD2DDWrite
-	h.ts2.call(tsOnTxPropertyBitsChange, uintptr(allBits), uintptr(bits))
+	// Set plain-text mode before seeding the editor. Notifying RichEdit about
+	// its text mode again after it has text can reject the entire update,
+	// including changes to read-only state.
+	if initial {
+		mask |= txtBitRichText
+	}
+	h.ts2.call(tsOnTxPropertyBitsChange, uintptr(mask), uintptr(bits))
 
 	es, esMask := richEditEditStyle(cfg)
 	h.sendMessage(emSetEditStyle, uintptr(es), uintptr(esMask))
@@ -313,7 +319,7 @@ func (h *richEditHost) configure(old, cur driver.InputConfig) {
 	if !old.Style.Equal(cur.Style) || old.Multiline != cur.Multiline || old.Masked != cur.Masked ||
 		old.Readonly != cur.Readonly || old.Disabled != cur.Disabled ||
 		old.MaxLength != cur.MaxLength || old.NoAutoCorrect != cur.NoAutoCorrect {
-		h.applyAllConfig()
+		h.applyAllConfig(false)
 	}
 	h.resize(float32(cur.Content.Size.Width), float32(cur.Content.Size.Height))
 }
