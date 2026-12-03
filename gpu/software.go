@@ -146,11 +146,11 @@ func (r *SoftwareRenderer) Image() *image.RGBA {
 	return r.soft.SurfaceImage()
 }
 
-// FrameCount returns how many GPU frames have been submitted.
+// FrameCount returns how many GPU frames have been submitted. The renderer keeps only this count, not the submitted frames.
 func (r *SoftwareRenderer) FrameCount() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return len(r.soft.Frames())
+	return int(r.soft.FrameCount())
 }
 
 // PassTimings returns the per-pass timings measured during the most recent frame.
@@ -158,7 +158,7 @@ func (r *SoftwareRenderer) PassTimings() []PassTiming {
 	return r.dev.LastPassTimings()
 }
 
-// DebugEvents returns all debug labels, groups, and markers observed by the software renderer (empty in release builds where labels are stripped).
+// DebugEvents returns the most recent debug labels, groups, and markers observed by the software renderer, oldest first (empty in release builds where labels are stripped). It keeps the last 4096 events, so a long render does not grow memory with its frame count.
 func (r *SoftwareRenderer) DebugEvents() []DebugEvent {
 	raw := r.soft.DebugEvents()
 	if len(raw) == 0 {

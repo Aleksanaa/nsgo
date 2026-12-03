@@ -214,8 +214,10 @@ type GPUSoftwareDevice struct {
 	pipelines        map[GPUID]*softPipeline
 	computePipelines map[GPUID]*softComputePipeline
 
-	frames      []GPUFrame
+	// frameCount counts the frames submitted so far. The device keeps no submitted GPUFrame, whose ops hold every uploaded byte, so a long offscreen render does not grow memory with its frame count.
+	frameCount  uint64
 	lastTimings []GPUPassTiming
+	// debugEvents holds the most recent debug events, at most maxSoftDebugEvents of them once recordDebugEvent trims it.
 	debugEvents []GPUDebugEvent
 	debugDepth  int
 	labels      map[GPUID]string
@@ -393,11 +395,11 @@ func (d *GPUSoftwareDevice) Size() (int, int) {
 	return d.width, d.height
 }
 
-// Frames returns all GPUFrames submitted to this device, oldest first.
-func (d *GPUSoftwareDevice) Frames() []GPUFrame {
+// FrameCount returns how many GPUFrames have been submitted to this device.
+func (d *GPUSoftwareDevice) FrameCount() uint64 {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return slices.Clone(d.frames)
+	return d.frameCount
 }
 
 // LastPassTimings returns a copy of the pass timings measured during the most recent Submit call.
@@ -407,11 +409,22 @@ func (d *GPUSoftwareDevice) LastPassTimings() []GPUPassTiming {
 	return slices.Clone(d.lastTimings)
 }
 
-// DebugEvents returns a copy of all debug labels, groups, and markers observed by this software device.
+// maxSoftDebugEvents is how many of the most recent debug events the software device keeps, so a long render with debug labels does not grow memory with its frame count.
+const maxSoftDebugEvents = 4096
+
+// DebugEvents returns a copy of the most recent debug labels, groups, and markers observed by this software device, oldest first: all of them until there are more than maxSoftDebugEvents, then the last maxSoftDebugEvents.
 func (d *GPUSoftwareDevice) DebugEvents() []GPUDebugEvent {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return slices.Clone(d.debugEvents)
+	return slices.Clone(d.debugEvents[max(0, len(d.debugEvents)-maxSoftDebugEvents):])
+}
+
+// recordDebugEvent appends ev, dropping the oldest events once twice maxSoftDebugEvents are held, so appends stay amortized O(1) and retention stays bounded.
+func (d *GPUSoftwareDevice) recordDebugEvent(ev GPUDebugEvent) {
+	if len(d.debugEvents) >= 2*maxSoftDebugEvents {
+		d.debugEvents = slices.Clone(d.debugEvents[len(d.debugEvents)-maxSoftDebugEvents+1:])
+	}
+	d.debugEvents = append(d.debugEvents, ev)
 }
 
 // ResourceLabel returns the debug label recorded for resource id, if any.
@@ -424,7 +437,7 @@ func (d *GPUSoftwareDevice) recordResourceLabel(kind string, id GPUID, label str
 		return
 	}
 	d.labels[id] = label
-	d.debugEvents = append(d.debugEvents, GPUDebugEvent{Kind: kind, Label: label, Depth: d.debugDepth})
+	d.recordDebugEvent(GPUDebugEvent{Kind: kind, Label: label, Depth: d.debugDepth})
 }
 
 func (d *GPUSoftwareDevice) applyEncoderDebugOps(ops []GPUDebugOp, cursor *int, passIndex int) {
@@ -433,15 +446,15 @@ func (d *GPUSoftwareDevice) applyEncoderDebugOps(ops []GPUDebugOp, cursor *int, 
 		*cursor++
 		switch op.Kind {
 		case GPUDebugPushGroup:
-			d.debugEvents = append(d.debugEvents, GPUDebugEvent{Kind: "push_group", Label: op.Label, Depth: d.debugDepth})
+			d.recordDebugEvent(GPUDebugEvent{Kind: "push_group", Label: op.Label, Depth: d.debugDepth})
 			d.debugDepth++
 		case GPUDebugPopGroup:
 			if d.debugDepth > 0 {
 				d.debugDepth--
 			}
-			d.debugEvents = append(d.debugEvents, GPUDebugEvent{Kind: "pop_group", Depth: d.debugDepth})
+			d.recordDebugEvent(GPUDebugEvent{Kind: "pop_group", Depth: d.debugDepth})
 		case GPUDebugInsertMarker:
-			d.debugEvents = append(d.debugEvents, GPUDebugEvent{Kind: "marker", Label: op.Label, Depth: d.debugDepth})
+			d.recordDebugEvent(GPUDebugEvent{Kind: "marker", Label: op.Label, Depth: d.debugDepth})
 		}
 	}
 }
@@ -489,7 +502,7 @@ func (d *GPUSoftwareDevice) Submit(frame GPUFrame) ([]GPUSoftReadback, error) {
 
 func (d *GPUSoftwareDevice) execFrame(frame GPUFrame) ([]GPUSoftReadback, error) {
 	d.mu.Lock()
-	d.frames = append(d.frames, frame)
+	d.frameCount++
 	d.lastTimings = nil
 	var readbacks []GPUSoftReadback
 	var err error
@@ -525,7 +538,7 @@ func (d *GPUSoftwareDevice) execFrame(frame GPUFrame) ([]GPUSoftReadback, error)
 		for passIdx, pass := range frame.Passes {
 			d.applyEncoderDebugOps(frame.DebugOps, &debugCursor, passIdx)
 			if pass.Label != "" {
-				d.debugEvents = append(d.debugEvents, GPUDebugEvent{Kind: "pass", Label: pass.Label, Depth: d.debugDepth})
+				d.recordDebugEvent(GPUDebugEvent{Kind: "pass", Label: pass.Label, Depth: d.debugDepth})
 			}
 			measure := pass.TimingLabel != "" || pass.TimestampQueryID != 0
 			var start time.Time
@@ -835,10 +848,10 @@ func (d *GPUSoftwareDevice) execOp(op GPUResourceOp) (*GPUSoftReadback, error) {
 		d.pipelines[op.ID] = &softPipeline{desc: *op.Pipeline, combined: comb, prog: newSoftProgram(comb), attrs: attrMaps}
 		d.recordResourceLabel("pipeline", op.ID, op.Pipeline.Label)
 		if op.Pipeline.Vertex.Label != "" {
-			d.debugEvents = append(d.debugEvents, GPUDebugEvent{Kind: "shader", Label: op.Pipeline.Vertex.Label, Depth: d.debugDepth})
+			d.recordDebugEvent(GPUDebugEvent{Kind: "shader", Label: op.Pipeline.Vertex.Label, Depth: d.debugDepth})
 		}
 		if op.Pipeline.Fragment.Label != "" && op.Pipeline.Fragment.Label != op.Pipeline.Vertex.Label {
-			d.debugEvents = append(d.debugEvents, GPUDebugEvent{Kind: "shader", Label: op.Pipeline.Fragment.Label, Depth: d.debugDepth})
+			d.recordDebugEvent(GPUDebugEvent{Kind: "shader", Label: op.Pipeline.Fragment.Label, Depth: d.debugDepth})
 		}
 	case GPUOpDestroyPipeline:
 		delete(d.pipelines, op.ID)
@@ -1644,15 +1657,15 @@ func (d *GPUSoftwareDevice) execPass(pass GPUPass) error {
 				return err
 			}
 		case GPUCmdPushDebugGroup:
-			d.debugEvents = append(d.debugEvents, GPUDebugEvent{Kind: "pass_push_group", Label: cmd.Label, Depth: d.debugDepth})
+			d.recordDebugEvent(GPUDebugEvent{Kind: "pass_push_group", Label: cmd.Label, Depth: d.debugDepth})
 			d.debugDepth++
 		case GPUCmdPopDebugGroup:
 			if d.debugDepth > 0 {
 				d.debugDepth--
 			}
-			d.debugEvents = append(d.debugEvents, GPUDebugEvent{Kind: "pass_pop_group", Depth: d.debugDepth})
+			d.recordDebugEvent(GPUDebugEvent{Kind: "pass_pop_group", Depth: d.debugDepth})
 		case GPUCmdInsertDebugMarker:
-			d.debugEvents = append(d.debugEvents, GPUDebugEvent{Kind: "pass_marker", Label: cmd.Label, Depth: d.debugDepth})
+			d.recordDebugEvent(GPUDebugEvent{Kind: "pass_marker", Label: cmd.Label, Depth: d.debugDepth})
 		}
 	}
 
