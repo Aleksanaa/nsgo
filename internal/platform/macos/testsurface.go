@@ -523,9 +523,7 @@ func (t *testSurface) hit(at driver.Point) objc.ID {
 	return root.Send(sel("hitTest:"), objc.Send[apple.CGPoint](root.Send(sel("superview")), sel("convertPoint:fromView:"), wp, objc.ID(0)))
 }
 
-// Hover moves the mouse over at: posted moves reach only the first
-// responder, so the views under it hear what their tracking areas would
-// report.
+// Hover moves the mouse over at: posted moves reach only the first responder, so the views under it hear what their tracking areas would report. Tracking areas fire whatever a press would hit, so the views under it are found from the deepest one that takes the pointer (hitAt), not from the pressable ancestor hitTest: gives a press: a view inside a button is entered with the button (#3039).
 func (t *testSurface) Hover(at driver.Point) error {
 	t.follow()
 	onMainSync(func() {
@@ -536,7 +534,7 @@ func (t *testSurface) Hover(at driver.Point) error {
 		var under []objc.ID
 		root := t.s.native
 		if at.X >= 0 && at.Y >= 0 {
-			for n := t.hit(at); n != 0 && n != root; n = n.Send(selSuperview) {
+			for n := t.s.hitAt(t.windowPoint(at)); n != 0 && n != root; n = n.Send(selSuperview) {
 				if v := views[n]; v != nil && v.native == n {
 					under = append(under, n)
 				}
