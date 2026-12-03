@@ -116,3 +116,20 @@ func TestListAlignedToItsEndShrinksAndFollowsAgain(t *testing.T) {
 		t.Errorf("back at the end, a new row ends at %v", b)
 	}
 }
+
+// ListShownRows reads the rows shown whole, whatever the list's
+// ViewabilityConfig counts as viewable.
+func TestListShownRows(t *testing.T) {
+	app, _, ref := listOf(t, 100, core.ListAlignStart)
+	if first, last, ok := ref.ListShownRows(); !ok || first != 0 || last != 4 {
+		t.Fatalf("at the start the rows shown whole are %d to %d (%v), want 0 to 4", first, last, ok)
+	}
+	ref.ScrollTo(core.Point{Y: 40}, false)
+	app.Settle()
+	if first, last, ok := ref.ListShownRows(); !ok || first != 1 || last != 4 {
+		t.Fatalf("40 down the rows shown whole are %d to %d (%v), want 1 to 4", first, last, ok)
+	}
+	if _, _, ok := new(core.Ref).ListShownRows(); ok {
+		t.Fatal("a ref of no list reads rows")
+	}
+}

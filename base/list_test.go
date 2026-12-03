@@ -119,7 +119,7 @@ func TestListSelectionChange(t *testing.T) {
 	app := startDesktop(t, func(cx *core.Scope) core.Node {
 		sel = base.NewSelection(cx, false)
 		l := rowsOf(sel, nil)
-		l.OnSelectionChange = func(s *base.Selection) { changes = append(changes, s.Keys()) }
+		l.OnSelectionChange = func(s *base.Selection, _ base.ListChange) { changes = append(changes, s.Keys()) }
 		return l
 	})
 	step := selectionSteps(t, &sel, &changes)
@@ -142,7 +142,7 @@ func TestListMultipleSelectionChange(t *testing.T) {
 	app := startDesktop(t, func(cx *core.Scope) core.Node {
 		sel = base.NewSelection(cx, true)
 		l := rowsOf(sel, nil)
-		l.OnSelectionChange = func(s *base.Selection) { changes = append(changes, s.Keys()) }
+		l.OnSelectionChange = func(s *base.Selection, _ base.ListChange) { changes = append(changes, s.Keys()) }
 		return l
 	})
 	press := func(label string, mods core.Modifiers) func() {

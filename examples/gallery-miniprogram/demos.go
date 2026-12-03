@@ -202,7 +202,7 @@ func listDemo(cx *core.Scope, _ *gallery) []core.Node {
 		card(cx, "List", "200 rows, made as they scroll in; a tap selects one",
 			base.List{Label: "Rows", Selection: selection, TapSelects: true, TestID: "list", EstimatedSize: 40,
 				Count: func() int { return 200 }, Key: func(i int) any { return i }, RowLabel: label,
-				OnSelectionChange: func(s *base.Selection) {
+				OnSelectionChange: func(s *base.Selection, _ base.ListChange) {
 					if k, ok := s.Cursor().(int); ok {
 						picked.Set(k)
 					}

@@ -725,6 +725,11 @@ func (s *listState) stickyRange(index int, cell NodeID, size Points) stickyRange
 // viewableItems are the items viewable under the list's viewability
 // config, as React Native's ViewabilityHelper decides.
 func (s *listState) viewableItems() (first, last int, ok bool) {
+	return s.viewableBy(s.viewability)
+}
+
+// viewableBy are the items viewable under c.
+func (s *listState) viewableBy(c ViewabilityConfig) (first, last int, ok bool) {
 	if s.viewport <= 0 {
 		return 0, 0, false
 	}
@@ -743,7 +748,7 @@ func (s *listState) viewableItems() (first, last int, ok bool) {
 		}
 		pixels := max(min(end, bottom)-max(start, top), 0)
 		var percent, threshold float32
-		switch c := &s.viewability; {
+		switch {
 		case c.ViewAreaCoveragePercentThreshold > 0:
 			percent, threshold = float32(100*pixels/s.viewport), c.ViewAreaCoveragePercentThreshold
 		case c.ItemVisiblePercentThreshold > 0:
