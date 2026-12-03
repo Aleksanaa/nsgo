@@ -82,7 +82,8 @@ func (s *surface) capturePNG() (data []byte, err error) {
 	if s.dark() {
 		background = 0x000000ff
 	}
-	p := screenPainter{m: s.m, ctx: jsScreen{ctx}, content: surfaceContent{s: s, ctx: ctx, ratio: ratio}, ratio: ratio}
+	scr := &jsScreen{ctx: ctx, api: s.api, width: pw, height: ph}
+	p := screenPainter{m: s.m, ctx: scr, content: surfaceContent{s: s, screen: scr, ratio: ratio}, ratio: ratio}
 	p.paint(size, background)
 	s.images.endPass()
 	url := c.Call("toDataURL", "image/png").String()

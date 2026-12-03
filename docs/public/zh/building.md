@@ -735,7 +735,7 @@ nsgo build -target minigame_wechat -run
 nsgo dev -target minigame_douyin
 ```
 
-`minigame_wechat` 和 `minigame_douyin`（`minigame` 构建两者）把应用作为微信或抖音小游戏而不是小程序运行，写到 `dist/releases/minigame/<平台>`，用该平台小程序的同一个开发者工具以游戏项目打开。小游戏没有页面：每当有变化，Go 就在那一帧把应用的视图画到游戏的屏幕画布上；点按、长按、按下与抬起，以及带惯性、边缘回弹和分页的滚动，都由 Go 从屏幕的触摸中识别。画布直接画在屏幕上，图片用游戏的 `createImage` 加载。
+`minigame_wechat` 和 `minigame_douyin`（`minigame` 构建两者）把应用作为微信或抖音小游戏而不是小程序运行，写到 `dist/releases/minigame/<平台>`，用该平台小程序的同一个开发者工具以游戏项目打开。小游戏没有页面：每当有变化，Go 就在那一帧把应用的视图画到游戏的屏幕画布上；点按、长按、按下与抬起，以及带惯性、边缘回弹和分页的滚动，都由 Go 从屏幕的触摸中识别。画布直接画在屏幕上，图片用游戏的 `createImage` 加载。向下拉可刷新的滚动视图越过顶部即可刷新，内容上方会画出指示器。布局、出现和样式的过渡动画暂不播放，变化会立即呈现；遮罩、滤镜和背景滤镜暂不绘制。
 
 ```yaml
 minigame:

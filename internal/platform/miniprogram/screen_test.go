@@ -27,6 +27,13 @@ func (r *recording) gradient(p *driver.GradientPaint, w, h float64) any {
 	return fmt.Sprintf("gradient%d[%gx%g]", p.Kind, w, h)
 }
 func (r *recording) textWidth(text string) float64 { return 6 * float64(len(text)) }
+func (r *recording) beginLayer(m affine) bool {
+	r.log = append(r.log, fmt.Sprintf("beginLayer(%g %g %g %g %g %g)", m[0], m[1], m[2], m[3], m[4], m[5]))
+	return true
+}
+func (r *recording) endLayer(alpha float64, composite string) {
+	r.log = append(r.log, fmt.Sprintf("endLayer(%g %s)", alpha, composite))
+}
 
 // has reports whether the log holds each of want, in order.
 func (r *recording) has(want ...string) bool {
@@ -81,13 +88,15 @@ func TestScreenPaintsBoxesAndText(t *testing.T) {
 	_, r := painted(m)
 	steps := []string{
 		"setTransform(2 0 0 2 0 0)", "clearRect(0 0 375 600)", "fillStyle=rgba(255,255,255,1)", "fillRect(0 0 375 600)",
-		// View 2 at 10, 20, half opaque, its shadow outside it, scaled to pixels.
-		"translate(10 20)", "globalAlpha=0.5", "shadowBlur=12", "shadowOffsetY=4", "clip(evenodd)", "fill()",
+		// View 2 at 10, 20, half opaque with its text as one layer, its shadow outside it, scaled to pixels.
+		"translate(10 20)", "beginLayer(2 0 0 2 20 40)", "shadowBlur=12", "shadowOffsetY=4", "clip(evenodd)", "fill()",
 		// Its rounded background, gradient over it, then its border inside its edge.
 		"arcTo(200 0 200 8 8)", "fillStyle=rgba(255,0,0,1)", "fill()", "fillStyle=gradient0[200x100]", "fill()",
 		"lineWidth=2", "strokeStyle=rgba(0,255,0,1)", "stroke()",
 		// Clipped inside the border, then the text at its baseline, underlined.
 		"clip()", "translate(5 6)", "fillStyle=rgba(17,34,51,1)",
+		// The layer drawn at the view's opacity.
+		"endLayer(0.5 source-over)",
 	}
 	if !r.has(steps...) {
 		t.Fatalf("painted:\n%s\nwant in order:\n%s", strings.Join(r.log, "\n"), strings.Join(steps, "\n"))
@@ -169,5 +178,87 @@ func TestScreenRunsKeyframesAndModalEntrances(t *testing.T) {
 	m.tick(250*time.Millisecond + driver.ModalSlide.Duration())
 	if _, r = painted(m); slices.Contains(r.log, "translate(0 600)") {
 		t.Fatal("the modal is still coming in")
+	}
+}
+
+func TestScreenSpreadShadowsPaintOnlyTheShadow(t *testing.T) {
+	for _, inset := range []bool{false, true} {
+		m, _ := mounted()
+		m.mount(&driver.MountBatch{Items: []driver.MountItem{
+			{Kind: driver.ItemViewStyle, ID: 2, ViewStyle: &driver.ViewStyle{Opacity: 1,
+				Effects: &driver.Effects{Shadows: []driver.BoxShadow{{Inset: inset, Spread: 4, Blur: 6, Color: driver.RGBA(0, 0.5)}}}}},
+		}})
+		_, r := painted(m)
+		// View 2's box, 200 wide at 10, 20, is at x 20 to 420 on the canvas at 2 pixels a point; what casts the shadow goes left of the canvas, and the shadow's offset brings the shadow back.
+		var shift, moved float64
+		for _, line := range r.log {
+			fmt.Sscanf(line, "shadowOffsetX=%g", &shift)
+			if strings.HasPrefix(line, "translate(-") {
+				fmt.Sscanf(line, "translate(%g", &moved)
+			}
+		}
+		right := 420 + 2*4.0
+		if inset {
+			right = 420 + 2*(2*6+4+1.0)
+		}
+		if shift != right+1 || moved != -shift/2 {
+			t.Fatalf("inset %v: shadow offset %v, shape moved %v points; want %v and %v:\n%s", inset, shift, moved, right+1, -(right+1)/2, strings.Join(r.log, "\n"))
+		}
+	}
+}
+
+func TestScreenRoundsImagesAndLayersOnlyGroups(t *testing.T) {
+	h := &fakeHost{}
+	m := newMounter(h)
+	m.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+		{Kind: driver.ItemCreate, ID: 1, View: driver.KindView},
+		{Kind: driver.ItemCreate, ID: 2, View: driver.KindImage},
+		{Kind: driver.ItemInsert, ID: 2, Parent: 1},
+		frame(1, 0, 0, 375, 600), frame(2, 0, 0, 40, 40),
+		{Kind: driver.ItemViewStyle, ID: 2, ViewStyle: &driver.ViewStyle{Opacity: 0.5, CornerRadius: 20}},
+		{Kind: driver.ItemImage, ID: 2, Image: &driver.ImageConfig{Source: driver.ImageSource{URI: "asset:a.png"}}},
+	}})
+	_, r := painted(m)
+	if !r.has("globalAlpha=0.5", "arcTo(40 0 40 20 20)", "clip()", "image 2 40x40") {
+		t.Fatalf("a rounded image is drawn inside its corners:\n%s", strings.Join(r.log, "\n"))
+	}
+	if slices.ContainsFunc(r.log, func(s string) bool { return strings.HasPrefix(s, "beginLayer") }) {
+		t.Fatalf("a view with no children drew a layer:\n%s", strings.Join(r.log, "\n"))
+	}
+}
+
+func TestScreenStartsAnimationsMountedWhileIdleNow(t *testing.T) {
+	h := &fakeHost{}
+	m := newMounter(h)
+	clock := time.Second
+	m.clock = func() time.Duration { return clock }
+	m.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+		{Kind: driver.ItemCreate, ID: 1, View: driver.KindView},
+		frame(1, 0, 0, 375, 600),
+	}})
+	m.tick(time.Second)
+	// Five seconds with nothing moving, so no frame, then a timer mounts a bounce and a modal.
+	clock = 6 * time.Second
+	m.mount(&driver.MountBatch{Items: []driver.MountItem{
+		{Kind: driver.ItemCreate, ID: 2, View: driver.KindView},
+		{Kind: driver.ItemInsert, ID: 2, Parent: 1},
+		frame(2, 0, 0, 100, 100),
+		{Kind: driver.ItemViewStyle, ID: 2, ViewStyle: &driver.ViewStyle{Opacity: 1,
+			Animation: driver.KeyframeAnimation{Keyframes: driver.KeyframesSpin, Duration: time.Second, Iterations: 1}}},
+		{Kind: driver.ItemCreate, ID: 3, View: driver.KindModal},
+		{Kind: driver.ItemModal, ID: 3, Modal: &driver.ModalConfig{Animation: driver.ModalFade}},
+		frame(3, 0, 0, 375, 600),
+		{Kind: driver.ItemInsert, ID: 3, Parent: 1},
+	}})
+	if v := m.view(2); v.animationStart != 6*time.Second {
+		t.Fatalf("the animation starts at %v, want 6s", v.animationStart)
+	}
+	m.tick(6*time.Second + 16*time.Millisecond)
+	p, r := painted(m)
+	if _, ok := m.presenting[3]; !ok || !p.animating {
+		t.Fatalf("the modal finished coming in on its first frame:\n%s", strings.Join(r.log, "\n"))
+	}
+	if !slices.ContainsFunc(r.log, func(s string) bool { return strings.HasPrefix(s, "rotate(") }) {
+		t.Fatalf("the spin was drawn as finished:\n%s", strings.Join(r.log, "\n"))
 	}
 }

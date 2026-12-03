@@ -837,7 +837,7 @@ nsgo build -target minigame_wechat -run
 nsgo dev -target minigame_douyin
 ```
 
-`minigame_wechat` and `minigame_douyin` (`minigame` builds both) run the app as a WeChat or Douyin mini game rather than a mini program, written to `dist/releases/minigame/<platform>` and opened in the same developer tool as that platform's mini program, switched to a game project. A mini game has no pages: the app's views are painted by Go onto the game's screen canvas each frame something changes, and taps, long presses, presses going down and up, and scrolling with inertia, edge bounce and paging are recognized in Go from the screen's touches. Canvases are drawn straight onto the screen, and images load with the game's `createImage`.
+`minigame_wechat` and `minigame_douyin` (`minigame` builds both) run the app as a WeChat or Douyin mini game rather than a mini program, written to `dist/releases/minigame/<platform>` and opened in the same developer tool as that platform's mini program, switched to a game project. A mini game has no pages: the app's views are painted by Go onto the game's screen canvas each frame something changes, and taps, long presses, presses going down and up, and scrolling with inertia, edge bounce and paging are recognized in Go from the screen's touches. Canvases are drawn straight onto the screen, and images load with the game's `createImage`. Pulling a refreshable scroll view down past its top refreshes it, with an indicator above the content. Layout, appear and style transitions do not animate yet, so the change shows at once, and masks, filters and backdrop filters are not drawn.
 
 ```yaml
 minigame:

@@ -18,6 +18,8 @@ type game struct {
 	screen  js.Value
 	input   *screenInput
 	painter screenPainter
+	// canvas is the painter's context over the screen, with the layers it keeps.
+	canvas *jsScreen
 	// dirty is set when the screen shows something no longer so.
 	dirty bool
 	// kb is the host's keyboard over the text fields (keyboard.go).
@@ -39,6 +41,8 @@ func Run(app engine.App, opts Options) {
 	gm.kb = gm.newKeyboard()
 	gm.input.tapField = gm.tapField
 	s.m.scrollTo = gm.input.scrollTo
+	s.m.scrollChanged = gm.input.scrollChanged
+	s.m.clock = func() time.Duration { return time.Since(s.started) }
 	s.m.focusChanged = gm.focusChanged
 	s.assetPath = func(p string) string { return bridge.Call("assetPath", p).String() }
 	s.onImageLoad = gm.invalidate
@@ -154,10 +158,13 @@ func (gm *game) paintScreen() {
 	if ratio <= 0 {
 		ratio = 2
 	}
-	ctx := gm.screen.Call("getContext", "2d")
+	if gm.canvas == nil {
+		gm.canvas = &jsScreen{ctx: gm.screen.Call("getContext", "2d"), api: gm.api}
+	}
+	gm.canvas.width, gm.canvas.height = gm.screen.Get("width").Int(), gm.screen.Get("height").Int()
 	gm.painter.m = gm.m
-	gm.painter.ctx = jsScreen{ctx}
-	gm.painter.content = surfaceContent{s: gm.surface, ctx: ctx, ratio: ratio}
+	gm.painter.ctx = gm.canvas
+	gm.painter.content = surfaceContent{s: gm.surface, screen: gm.canvas, ratio: ratio}
 	gm.painter.ratio = ratio
 	background := driver.Color(0xffffffff)
 	if gm.dark() {

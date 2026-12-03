@@ -119,12 +119,14 @@ type view struct {
 	selHL           string // last sent selection highlight JSON
 	selSH           string // last sent selection handles JSON
 	// A scroll view's offset, content size, axis, the scrolls it applied and sticky cells.
-	offset         driver.Point
-	contentSize    driver.Size
-	horizontal     bool
-	scrollBehavior driver.ScrollBehavior
-	applied        uint32
-	sticky         []driver.StickyCell
+	offset      driver.Point
+	contentSize driver.Size
+	// refreshable and refreshing are a scroll view's pull to refresh, as the app last configured it.
+	refreshable, refreshing bool
+	horizontal              bool
+	scrollBehavior          driver.ScrollBehavior
+	applied                 uint32
+	sticky                  []driver.StickyCell
 	// A text field's edits by the user, the value it shows, its configuration and whether the automation selected all of it.
 	edits         uint32
 	value         string
@@ -193,6 +195,10 @@ type mounter struct {
 	// scrollTo and focusChanged, when set, take what a render layer would: a mini game scrolls its scroll views and shows the keyboard itself, so the mounter hands it the scrolls the app asks for and the fields it focuses and blurs instead of writing their operations.
 	scrollTo     func(v *view, to driver.Point, animated bool)
 	focusChanged func(v *view, focused bool)
+	// scrollChanged, when set, is told of a scroll view whose content size, frame or refreshing changed: a mini game keeps its offset within its scrolling itself, as a render layer would.
+	scrollChanged func(v *view)
+	// clock, when set, is the monotonic time now, which animations and modal entrances mounted between frames start at: a mini game's screen painter runs them, and the last frame's time may be long past.
+	clock func() time.Duration
 }
 
 type modalPresent struct {
@@ -415,6 +421,9 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 			m.o.op("tr", v.id).str("")
 		}
 		m.sendFrame(v)
+		if resized && v.kind == driver.KindScroll && m.scrollChanged != nil {
+			m.scrollChanged(v)
+		}
 		if resized {
 			// Gradients are resolved against the box.
 			if e := v.style.Effects; e != nil && (len(e.Gradients) > 0 || e.Mask != nil) {
@@ -526,6 +535,11 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 	case driver.ItemScrollConfig:
 		v.horizontal = it.Scroll.Horizontal
 		v.scrollBehavior = it.Scroll.Behavior
+		refreshing := v.refreshing
+		v.refreshable, v.refreshing = it.Scroll.Refreshable, it.Scroll.Refreshing
+		if m.scrollChanged != nil && refreshing != v.refreshing {
+			m.scrollChanged(v)
+		}
 		var cfg object
 		cfg.boolean("h", it.Scroll.Horizontal).boolean("hide", it.Scroll.HideIndicator).
 			boolean("rf", it.Scroll.Refreshable).boolean("rt", it.Scroll.Refreshing).
@@ -534,6 +548,9 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 		m.o.op("sc", v.id).raw(cfg.bytes())
 	case driver.ItemScrollContent:
 		v.contentSize = it.Size
+		if m.scrollChanged != nil {
+			m.scrollChanged(v)
+		}
 		m.o.op("ss", v.id).pt(it.Size.Width).pt(it.Size.Height)
 	case driver.ItemScrollTo:
 		v.applied++
@@ -991,8 +1008,8 @@ func (m *mounter) present(v *view) {
 		return
 	}
 	p := modalPresent{view: v, dur: anim.Duration()}
-	if m.hasNow {
-		p.started, p.end = true, m.now+p.dur
+	if now, ok := m.startTime(); ok {
+		p.started, p.end = true, now+p.dur
 	}
 	m.presenting[v.id] = p
 	m.startTicking()
@@ -1015,7 +1032,7 @@ func (m *mounter) appear(v *view, tr *driver.LayoutTransition) {
 // keyframes runs v's keyframe animation in the render layer, which keeps
 // it going with no work here.
 func (m *mounter) keyframes(v *view) {
-	v.animationStart = m.now
+	v.animationStart, _ = m.startTime()
 	a := v.style.Animation
 	d, frames := a.Cycle()
 	if d <= 0 || m.reduce {
@@ -1132,6 +1149,14 @@ func (m *mounter) startTicking() {
 func (m *mounter) requestFrame() {
 	m.frameWanted = true
 	m.startTicking()
+}
+
+// startTime is when an animation or entrance mounted now starts, and whether it is known: the clock's time where the surface has one, else the last frame's.
+func (m *mounter) startTime() (time.Duration, bool) {
+	if m.clock != nil {
+		return m.clock(), true
+	}
+	return m.now, m.hasNow
 }
 
 // tick runs one frame at now, a monotonic time.

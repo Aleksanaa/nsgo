@@ -20,6 +20,19 @@ type screenContext interface {
 	gradient(p *driver.GradientPaint, w, h float64) any
 	// textWidth measures text in the context's font.
 	textWidth(text string) float64
+	// beginLayer has what is drawn next go to a transparent layer the size of the context at transform m, until endLayer; it reports false where the context has no layers, and what is drawn next goes straight on.
+	beginLayer(m affine) bool
+	// endLayer draws the layer begun last onto what it was begun over, at alpha with the composite operation.
+	endLayer(alpha float64, composite string)
+}
+
+// affine is a 2D context's transform, a, b, c, d, e and f as setTransform takes them.
+type affine [6]float64
+
+// times is m followed by n, as a context's transform(n) leaves it at m.
+func (m affine) times(n affine) affine {
+	return affine{m[0]*n[0] + m[2]*n[1], m[1]*n[0] + m[3]*n[1], m[0]*n[2] + m[2]*n[3], m[1]*n[2] + m[3]*n[3],
+		m[0]*n[4] + m[2]*n[5] + m[4], m[1]*n[4] + m[3]*n[5] + m[5]}
 }
 
 // screenContent draws what a view holds besides its box and text, its origin at the context's: a canvas's drawing at its content size, and an image view's picture fitted in box. Each reports false while an image it draws loads.
@@ -39,6 +52,8 @@ type screenPainter struct {
 	animating bool
 	// waiting are the views paint left unfinished as an image they draw loads.
 	waiting []driver.NodeID
+	// mat is the context's transform as the painter has moved it, which shadows need to place what they draw.
+	mat affine
 }
 
 // paint draws the views over size points of background.
@@ -51,6 +66,7 @@ func (p *screenPainter) paint(size driver.Size, background driver.Color) {
 		ratio = 1
 	}
 	c.call("setTransform", ratio, 0.0, 0.0, ratio, 0.0, 0.0)
+	p.mat = affine{ratio, 0, 0, ratio, 0, 0}
 	c.set("globalAlpha", 1.0)
 	c.set("globalCompositeOperation", "source-over")
 	w, h := float64(size.Width), float64(size.Height)
@@ -79,19 +95,32 @@ func (p *screenPainter) view(v *view, alpha float64) {
 	c := p.ctx
 	c.call("save")
 	defer c.call("restore")
-	c.call("translate", float64(f.Origin.X), float64(f.Origin.Y))
+	saved := p.mat
+	defer func() { p.mat = saved }()
+	p.translate(float64(f.Origin.X), float64(f.Origin.Y))
 	if a, b, cc, d, e, ff, ok := st.Matrix(f.Size).Affine(); ok && (a != 1 || b != 0 || cc != 0 || d != 1 || e != 0 || ff != 0) {
-		c.call("transform", a, b, cc, d, e, ff)
+		p.transform(affine{a, b, cc, d, e, ff})
 	}
-	alpha *= p.presented(v, w, h)
-	alpha *= p.keyframe(v, &st, w, h)
-	alpha *= math.Min(math.Max(float64(st.Opacity), 0), 1)
+	own := p.presented(v, w, h)
+	own *= p.keyframe(v, &st, w, h)
+	own *= math.Min(math.Max(float64(st.Opacity), 0), 1)
+	alpha *= own
 	if alpha <= 0 {
 		return
 	}
-	c.set("globalAlpha", alpha)
+	composite := "source-over"
 	if st.BlendMode != driver.BlendNormal {
-		c.set("globalCompositeOperation", compositeOf(st.BlendMode))
+		composite = compositeOf(st.BlendMode)
+	}
+	// A view fading or blending with children draws as one, as CSS's opacity and mix-blend-mode composite the group: its box and children go to a layer drawn once at its alpha, not each at it over the others.
+	if (own < 1 || composite != "source-over") && hasChildren(v) && c.beginLayer(p.mat) {
+		defer c.endLayer(alpha, composite)
+		alpha = 1
+	} else {
+		c.set("globalAlpha", alpha)
+		if composite != "source-over" {
+			c.set("globalCompositeOperation", composite)
+		}
 	}
 	radii := st.Radii(f.Size)
 	p.shadows(&st, w, h, radii, false)
@@ -111,12 +140,9 @@ func (p *screenPainter) view(v *view, alpha float64) {
 	p.border(&st, w, h, radii)
 	p.outline(st.Outline, w, h, radii)
 	border := st.BorderWidths()
-	if st.Clip || v.kind == driver.KindScroll {
-		x, y, cw, ch, inner := st.ClipBox(f.Size)
-		roundRect(c, x, y, cw, ch, driver.Corners{TopLeft: driver.Points(min(inner[0][0], inner[0][1])),
-			TopRight: driver.Points(min(inner[1][0], inner[1][1])), BottomRight: driver.Points(min(inner[2][0], inner[2][1])),
-			BottomLeft: driver.Points(min(inner[3][0], inner[3][1]))})
-		c.call("clip")
+	clipped := st.Clip || v.kind == driver.KindScroll
+	if clipped {
+		clipInside(c, &st, f.Size)
 	}
 	content := driver.Size{Width: max(f.Size.Width-border.Left-border.Right, 0), Height: max(f.Size.Height-border.Top-border.Bottom, 0)}
 	switch {
@@ -133,6 +159,10 @@ func (p *screenPainter) view(v *view, alpha float64) {
 		c.call("restore")
 	case v.image != nil && (v.image.Source.URI != "" || len(v.image.Source.Data) > 0 || v.image.Source.Pixels != nil):
 		c.call("save")
+		if !clipped && radii != (driver.Corners{}) {
+			// The picture follows the view's corners, as the web's image layer inherits its border radius.
+			clipInside(c, &st, f.Size)
+		}
 		c.call("translate", float64(border.Left), float64(border.Top))
 		if !p.content.image(v, v.image, content) {
 			p.waiting = append(p.waiting, v.id)
@@ -140,13 +170,55 @@ func (p *screenPainter) view(v *view, alpha float64) {
 		c.call("restore")
 	}
 	if v.kind == driver.KindScroll {
-		c.call("translate", 0-float64(v.offset.X), 0-float64(v.offset.Y))
+		p.refreshIndicator(v, w)
+		p.translate(0-float64(v.offset.X), 0-float64(v.offset.Y))
 	}
 	for _, child := range v.children {
 		if child.kind != driver.KindModal {
 			p.view(child, alpha)
 		}
 	}
+}
+
+// hasChildren reports whether v has children the painter draws with it.
+func hasChildren(v *view) bool {
+	for _, child := range v.children {
+		if child.kind != driver.KindModal {
+			return true
+		}
+	}
+	return false
+}
+
+// clipInside clips c to st's box of size inside its border, with the corners left inside it, as CSS clips overflow and an image to the padding box.
+func clipInside(c screenContext, st *driver.ViewStyle, size driver.Size) {
+	x, y, cw, ch, inner := st.ClipBox(size)
+	roundRect(c, x, y, cw, ch, driver.Corners{TopLeft: driver.Points(min(inner[0][0], inner[0][1])),
+		TopRight: driver.Points(min(inner[1][0], inner[1][1])), BottomRight: driver.Points(min(inner[2][0], inner[2][1])),
+		BottomLeft: driver.Points(min(inner[3][0], inner[3][1]))})
+	c.call("clip")
+}
+
+// translate, transform, rotate and scale move the context's transform, keeping mat with it.
+func (p *screenPainter) translate(x, y float64) {
+	p.ctx.call("translate", x, y)
+	p.mat = p.mat.times(affine{1, 0, 0, 1, x, y})
+}
+
+func (p *screenPainter) transform(n affine) {
+	p.ctx.call("transform", n[0], n[1], n[2], n[3], n[4], n[5])
+	p.mat = p.mat.times(n)
+}
+
+func (p *screenPainter) rotate(r float64) {
+	p.ctx.call("rotate", r)
+	sin, cos := math.Sincos(r)
+	p.mat = p.mat.times(affine{cos, sin, -sin, cos, 0, 0})
+}
+
+func (p *screenPainter) scale(s float64) {
+	p.ctx.call("scale", s, s)
+	p.mat = p.mat.times(affine{s, 0, 0, s, 0, 0})
 }
 
 // presented is the opacity of a modal coming in, which it moves as it slides in.
@@ -169,7 +241,7 @@ func (p *screenPainter) presented(v *view, w, h float64) float64 {
 	}
 	if anim == driver.ModalSlide {
 		e := driver.Curve{X1: 0.2, Y1: 0.8, X2: 0.2, Y2: 1}.At(t)
-		p.ctx.call("translate", 0.0, (1-e)*h)
+		p.translate(0.0, (1-e)*h)
 		return 1
 	}
 	return driver.EaseOut.At(t)
@@ -185,21 +257,43 @@ func (p *screenPainter) keyframe(v *view, st *driver.ViewStyle, w, h float64) fl
 	if running {
 		p.animating = true
 	}
-	c := p.ctx
 	if k.TranslateY != 0 {
-		c.call("translate", 0.0, float64(k.TranslateY)*h)
+		p.translate(0.0, float64(k.TranslateY)*h)
 	}
 	if k.Rotate != 0 || k.Scale != 1 {
-		c.call("translate", w/2, h/2)
+		p.translate(w/2, h/2)
 		if k.Rotate != 0 {
-			c.call("rotate", float64(k.Rotate)*math.Pi/180)
+			p.rotate(float64(k.Rotate) * math.Pi / 180)
 		}
 		if k.Scale != 1 {
-			c.call("scale", float64(k.Scale), float64(k.Scale))
+			p.scale(float64(k.Scale))
 		}
-		c.call("translate", -w/2, -h/2)
+		p.translate(-w/2, -h/2)
 	}
 	return math.Min(math.Max(float64(k.Opacity), 0), 1)
+}
+
+// refreshIndicator draws a refreshable scroll view's indicator in the gap pulled open above its content w wide: an arc that grows as the pull nears refreshPull, turning while the app refreshes.
+func (p *screenPainter) refreshIndicator(v *view, w float64) {
+	gap := -float64(v.offset.Y)
+	if !v.refreshable || v.horizontal || gap <= 0 {
+		return
+	}
+	c := p.ctx
+	const radius = 9.0
+	start, sweep := -math.Pi/2, 2*math.Pi*math.Min(gap/refreshPull, 1)*0.85
+	if v.refreshing {
+		p.animating = true
+		start += 2 * math.Pi * math.Mod(p.m.now.Seconds(), 1)
+	}
+	c.call("save")
+	c.call("beginPath")
+	c.call("arc", w/2, gap/2, radius, start, start+sweep)
+	c.set("lineWidth", 2.5)
+	c.set("lineCap", "round")
+	c.set("strokeStyle", "rgba(128,128,128,0.9)")
+	c.call("stroke")
+	c.call("restore")
 }
 
 // shadows draws st's outer shadows, outside its box, or its inset ones, inside it, the first on top.
@@ -219,17 +313,41 @@ func (p *screenPainter) shadows(st *driver.ViewStyle, w, h float64, radii driver
 			continue
 		}
 		spread := float64(s.Spread)
+		// The shape that casts the shadow: the box grown by the spread outside it, or a ring around the box shrunk by it inside.
+		x, y, sw, sh := 0-spread, 0-spread, w+2*spread, h+2*spread
+		if inset {
+			pad := 2*float64(s.Blur) + math.Abs(float64(s.Offset.X)) + math.Abs(float64(s.Offset.Y)) + math.Abs(spread) + 1
+			x, y, sw, sh = -pad, -pad, w+2*pad, h+2*pad
+		}
+		// Canvas paints the shape as well as its shadow, and a shape grown past the box outside it, or shrunk inside it, would show through the clip. Such a shape goes off the canvas to its left, and the shadow's offset brings only the shadow back.
+		var shift, ux, uy float64
+		if spread > 0 {
+			m := p.mat
+			det := m[0]*m[3] - m[1]*m[2]
+			if math.Abs(det) < 1e-9 {
+				continue
+			}
+			right := math.Inf(-1)
+			for _, pt := range [][2]float64{{x, y}, {x + sw, y}, {x, y + sh}, {x + sw, y + sh}} {
+				right = math.Max(right, m[0]*pt[0]+m[2]*pt[1]+m[4])
+			}
+			shift = math.Max(right, 0) + 1
+			ux, uy = -shift*m[3]/det, shift*m[1]/det
+		}
 		c.call("save")
 		c.set("shadowColor", webstyle.Color(s.Color))
 		c.set("shadowBlur", float64(s.Blur)*p.ratio)
-		c.set("shadowOffsetX", float64(s.Offset.X)*p.ratio)
+		c.set("shadowOffsetX", float64(s.Offset.X)*p.ratio+shift)
 		c.set("shadowOffsetY", float64(s.Offset.Y)*p.ratio)
 		c.set("fillStyle", "#000")
 		if inset {
 			roundRect(c, 0, 0, w, h, radii)
 			c.call("clip")
+			if shift != 0 {
+				c.call("translate", ux, uy)
+			}
 			c.call("beginPath")
-			c.call("rect", -far, -far, 2*far, 2*far)
+			c.call("rect", x, y, sw, sh)
 			subpath(c, spread, spread, w-2*spread, h-2*spread, grow(radii, -spread))
 			c.call("fill", "evenodd")
 		} else {
@@ -238,7 +356,10 @@ func (p *screenPainter) shadows(st *driver.ViewStyle, w, h float64, radii driver
 			c.call("rect", -far, -far, 2*far, 2*far)
 			subpath(c, 0, 0, w, h, radii)
 			c.call("clip", "evenodd")
-			roundRect(c, 0-spread, 0-spread, w+2*spread, h+2*spread, grow(radii, spread))
+			if shift != 0 {
+				c.call("translate", ux, uy)
+			}
+			roundRect(c, x, y, sw, sh, grow(radii, spread))
 			c.call("fill")
 		}
 		c.call("restore")

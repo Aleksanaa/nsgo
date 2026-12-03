@@ -72,6 +72,8 @@ type surface struct {
 	pixelImages   bool
 	pixelFrames   []canvasPixelFrame
 	pixelCount    int
+	// tinted are the tinted copies of pictures the screen painter drew (screen_js.go).
+	tinted map[tintKey]js.Value
 	// files are images of bytes written for <image> to load, by key.
 	files map[string]string
 	// assetPath, when set, is the package path of an asset: path's file; nil reads them all from resources/. A mini game's resources may be in its subpackages too.

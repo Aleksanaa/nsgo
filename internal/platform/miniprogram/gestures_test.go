@@ -2,6 +2,7 @@ package miniprogram
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -95,11 +96,12 @@ func scrolling(behavior driver.ScrollBehavior) (*mounter, *fakeHost, *screenInpu
 		frame(1, 0, 0, 375, 600), frame(2, 0, 0, 375, 2000),
 		{Kind: driver.ItemScrollConfig, ID: 1, Scroll: &driver.ScrollConfig{Behavior: behavior}},
 		{Kind: driver.ItemScrollContent, ID: 1, Size: driver.Size{Width: 375, Height: 2000}},
-		{Kind: driver.ItemEvents, ID: 1, Events: 1<<driver.EventScroll | 1<<driver.EventScrollDragStart | 1<<driver.EventScrollDragEnd | 1<<driver.EventScrollEnd},
+		{Kind: driver.ItemEvents, ID: 1, Events: 1<<driver.EventScroll | 1<<driver.EventScrollDragStart | 1<<driver.EventScrollDragEnd | 1<<driver.EventScrollEnd | 1<<driver.EventRefresh},
 		{Kind: driver.ItemEvents, ID: 2, Events: 1<<driver.EventPress | 1<<driver.EventPressDown | 1<<driver.EventPressUp},
 	}})
 	in := newScreenInput(m)
 	m.scrollTo = in.scrollTo
+	m.scrollChanged = in.scrollChanged
 	return m, h, in
 }
 
@@ -199,5 +201,84 @@ func TestScreenPagesSnap(t *testing.T) {
 	settle(in, 2*time.Second)
 	if v.offset.Y != 0 {
 		t.Fatalf("a slow third of a page settled at %v, want 0", v.offset.Y)
+	}
+}
+
+func TestScreenSecondFingerLetsTheDragGoNow(t *testing.T) {
+	m, _, in := scrolling(driver.ScrollBehavior{})
+	v := m.view(1)
+	// A minute into the game, as a drag's let go at time 0 would glide on for the whole minute at once.
+	now := time.Minute
+	in.touch(driver.GestureBegan, at(1, 100, 500), at(1, 100, 500), now)
+	for y := driver.Points(480); y >= 300; y -= 20 {
+		now += 16 * time.Millisecond
+		in.touch(driver.GestureChanged, at(1, 100, y), at(1, 100, y), now)
+	}
+	second := []finger{{id: 2, page: driver.Point{X: 200, Y: 200}}}
+	in.touch(driver.GestureBegan, second, append(at(1, 100, 300), second...), now)
+	let := v.offset.Y
+	in.step(now + 16*time.Millisecond)
+	if moved := v.offset.Y - let; moved < 0 || moved > 100 {
+		t.Fatalf("the first frame after a second finger moved the view %v points", moved)
+	}
+	settle(in, now+16*time.Millisecond)
+	if v.offset.Y < 0 || v.offset.Y > 1400 {
+		t.Fatalf("the glide ended at %v, past an edge", v.offset.Y)
+	}
+}
+
+func TestScreenKeepsTheOffsetWithinShrunkContent(t *testing.T) {
+	m, h, in := scrolling(driver.ScrollBehavior{})
+	v := m.view(1)
+	m.mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemScrollTo, ID: 1, Point: driver.Point{Y: 1300}}}})
+	in.step(0)
+	m.mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemScrollContent, ID: 1, Size: driver.Size{Width: 375, Height: 1000}}}})
+	in.step(16 * time.Millisecond)
+	if v.offset.Y != 400 {
+		t.Fatalf("offset = %v, want the new end, 400", v.offset.Y)
+	}
+	if e := h.events[len(h.events)-1]; e.Kind != driver.EventScroll || e.Point.Y != 400 {
+		t.Fatalf("last event = %+v, want a scroll to 400", e)
+	}
+	m.mount(&driver.MountBatch{Items: []driver.MountItem{frame(1, 0, 0, 375, 1200)}})
+	in.step(32 * time.Millisecond)
+	if v.offset.Y != 0 {
+		t.Fatalf("offset = %v once the view holds all its content, want 0", v.offset.Y)
+	}
+}
+
+func TestScreenPullsToRefresh(t *testing.T) {
+	m, h, in := scrolling(driver.ScrollBehavior{})
+	v := m.view(1)
+	m.mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemScrollConfig, ID: 1, Scroll: &driver.ScrollConfig{Refreshable: true}}}})
+	in.touch(driver.GestureBegan, at(1, 100, 100), at(1, 100, 100), 0)
+	in.touch(driver.GestureChanged, at(1, 100, 400), at(1, 100, 400), 500*time.Millisecond)
+	in.touch(driver.GestureEnded, at(1, 100, 400), nil, time.Second)
+	if !slices.Contains(kinds(h.events), driver.EventRefresh) {
+		t.Fatalf("a pull past the top sent no refresh: %v", kinds(h.events))
+	}
+	m.mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemScrollConfig, ID: 1, Scroll: &driver.ScrollConfig{Refreshable: true, Refreshing: true}}}})
+	now := settle(in, time.Second)
+	if v.offset.Y != -refreshHold {
+		t.Fatalf("offset while refreshing = %v, want %v", v.offset.Y, -refreshHold)
+	}
+	p, r := painted(m)
+	if !p.animating || !slices.ContainsFunc(r.log, func(s string) bool { return strings.HasPrefix(s, "arc(") }) {
+		t.Fatalf("no turning indicator while refreshing:\n%s", strings.Join(r.log, "\n"))
+	}
+	m.mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemScrollConfig, ID: 1, Scroll: &driver.ScrollConfig{Refreshable: true}}}})
+	settle(in, now)
+	if v.offset.Y != 0 {
+		t.Fatalf("offset after refreshing = %v, want 0", v.offset.Y)
+	}
+
+	// A short pull only springs back.
+	m, h, in = scrolling(driver.ScrollBehavior{})
+	m.mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemScrollConfig, ID: 1, Scroll: &driver.ScrollConfig{Refreshable: true}}}})
+	in.touch(driver.GestureBegan, at(1, 100, 100), at(1, 100, 100), 0)
+	in.touch(driver.GestureChanged, at(1, 100, 160), at(1, 100, 160), 500*time.Millisecond)
+	in.touch(driver.GestureEnded, at(1, 100, 160), nil, time.Second)
+	if slices.Contains(kinds(h.events), driver.EventRefresh) {
+		t.Fatal("a short pull refreshed")
 	}
 }
