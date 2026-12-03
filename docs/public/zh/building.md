@@ -724,7 +724,7 @@ nsgo publish miniprogram -target minigame_wechat -version 1.2.0 -desc "新关卡
 | 抖音小游戏 | `tmg`（`npm install -g tt-minigame-ide-cli`） | 在本机执行过一次 `tmg login` |
 | 抖音小程序 | `tma`（`npm install -g tt-ide-cli`） | 把 `NSGO_MINIPROGRAM_UPLOAD_KEY` 作为 CLI token，否则用 `tma login` |
 
-使用微信密钥时，`-check` 会预览一个临时项目；如果密钥的 IP 白名单不包括本机，它会给出要添加的地址，每次上传被拒时也会。Node 优先通过 IPv4 解析微信的服务器，因为轮换的临时 IPv6 地址会让白名单中的地址失效。以文本给出的密钥写入一个私有临时文件，命令结束后删除；错误信息不会显示密钥、它的路径或 PEM 内容。每一步都有时限：检查 2 分钟，预览 5 分钟，上传 15 分钟。
+使用微信密钥时，`-check` 会预览一个临时项目；如果密钥的 IP 白名单不包括本机，它会给出要添加的地址，每次上传被拒时也会。Node 优先通过 IPv4 解析微信的服务器，因为轮换的临时 IPv6 地址会让白名单中的地址失效。以文本给出的密钥写入一个私有临时文件，命令结束后删除；错误信息不会显示密钥、它的路径或 PEM 内容。不使用微信密钥时，`-check` 询问开发者工具是否已登录；抖音小游戏用 `tmg version` 检查，它需要 `tmg login`；抖音小程序用 `tma check-session` 检查登录，有 token 时只保存 token，因为 `tma` 在使用前无法检查 token。`tmg` 和 `tma` 在某一步失败后仍以成功状态退出，所以命令改为读取它们的输出：工具报告成功才算上传成功，写出了二维码才算预览成功，未登录时会说明要做哪种登录。每一步都有时限：检查 2 分钟，预览 5 分钟，上传 15 分钟。
 
 ## 鸿蒙
 

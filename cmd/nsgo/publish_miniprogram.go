@@ -78,8 +78,8 @@ var (
 	wechatInvalidIP = regexp.MustCompile(`(?i)invalid ip:\s*([0-9a-f:.]*[0-9a-f])`)
 	// pemBlock matches a PEM body, also one cut short or echoed with escaped newlines.
 	pemBlock = regexp.MustCompile(`(?s)-----BEGIN.*?(?:-----END[^\r\n]*?-----|$)`)
-	// douyinNotLoggedIn matches tmg's and tma's refusal without a login.
-	douyinNotLoggedIn = regexp.MustCompile(`(?i)未登录|not logged in|not login|please login|login first`)
+	// douyinNotLoggedIn matches what tmg and tma print without a login: "请先登录" without a user, "检测到本地无 Cookie，请重新登录" without a cookie, "尚未登录" on a 401, and check-session's "❌ 未登录(Not logged in, ...)".
+	douyinNotLoggedIn = regexp.MustCompile(`(?i)请先登录|请重新登录|尚未登录|未登录|not logged in|not login|please login|login first`)
 	devToolsLoggedOut = regexp.MustCompile(`(?i)"?login"?\s*:\s*false`)
 )
 
@@ -109,7 +109,7 @@ func publishMiniProgram(ctx context.Context, args []string) error {
 	flags.StringVar(&o.version, "version", "", "the upload's `version`, major.minor.patch (default: nsgo.yaml's version)")
 	flags.StringVar(&o.desc, "desc", "", "the upload's `description`, at most 200 characters (default: nsgo <version>)")
 	flags.StringVar(&o.preview, "preview", "", "preview instead of uploading, writing the QR code to this PNG `file`")
-	flags.BoolVar(&o.check, "check", false, "only check that the tool, the AppID and, for WeChat with an upload key, the key and its IP allowlist let this machine upload")
+	flags.BoolVar(&o.check, "check", false, "only check that the tool, its login or the upload key, the AppID and, for WeChat with an upload key, its IP allowlist let this machine upload")
 	if err := parseCommand(flags, args, 1); err != nil {
 		return err
 	}
@@ -386,14 +386,28 @@ func (m *miniPublisher) run(ctx context.Context, timeout time.Duration, what str
 	if m.ci && ip != nil {
 		return text, fmt.Errorf("publish miniprogram: WeChat refuses this upload key from %s: add the address to the key's IP allowlist (WeChat Official Accounts Platform, Development, Development settings, code upload), or turn the allowlist off\n%s", ip[1], text)
 	}
+	return text, m.failed(what, text, m.scrub(err.Error()))
+}
+
+// failed is the error of a step that failed, whether or not the tool exited non-zero: text is its scrubbed output, cause what went wrong. A Douyin login problem in the output turns into the login to make.
+func (m *miniPublisher) failed(what, text, cause string) error {
 	if m.t.platform == "douyin" && douyinNotLoggedIn.MatchString(text) {
 		login := "run tmg login once on this machine"
 		if !m.t.game {
 			login = "set NSGO_MINIPROGRAM_UPLOAD_KEY to a Douyin CLI token, or run tma login once on this machine"
 		}
-		return text, fmt.Errorf("publish miniprogram: %s failed: Douyin's tool is not logged in; %s\n%s", what, login, text)
+		return fmt.Errorf("publish miniprogram: %s failed: Douyin's tool is not logged in; %s\n%s", what, login, text)
 	}
-	return text, fmt.Errorf("publish miniprogram: %s failed: %s\n%s", what, m.scrub(err.Error()), text)
+	return fmt.Errorf("publish miniprogram: %s failed: %s\n%s", what, cause, text)
+}
+
+// expect runs the tool as run does, and fails too when the output lacks want, the text the tool prints on success: tmg and tma log a failed upload, set-app-config or check-session and still exit 0.
+func (m *miniPublisher) expect(ctx context.Context, timeout time.Duration, what, want string, args ...string) error {
+	text, err := m.run(ctx, timeout, what, args...)
+	if err == nil && !strings.Contains(text, want) {
+		err = m.failed(what, text, fmt.Sprintf("it exited without printing %q", want))
+	}
+	return err
 }
 
 // ciArgs are miniprogram-ci's arguments for command on the project in dir.
@@ -411,14 +425,14 @@ func (m *miniPublisher) login(ctx context.Context) error {
 	if m.t.platform != "douyin" || m.t.game || m.key == "" {
 		return nil
 	}
-	_, err := m.run(ctx, miniPublishTimeouts.check, "tma set-app-config", "set-app-config", m.appID, "--token", m.key)
-	return err
+	return m.expect(ctx, miniPublishTimeouts.check, "tma set-app-config", "Set app config success", "set-app-config", m.appID, "--token", m.key)
 }
 
-// checkUpload runs the preflight: with miniprogram-ci, a preview of a throwaway project with the key, whose refusal names the address to allowlist; with DevTools, whether it is logged in; with tma, whether its session holds.
+// checkUpload runs the preflight: with miniprogram-ci, a preview of a throwaway project with the key, whose refusal names the address to allowlist; with DevTools, whether it is logged in; with tma and no token, whether its login holds; with tmg, a query of the AppID's released version, which needs tmg's login.
 func (m *miniPublisher) checkUpload(ctx context.Context) error {
 	step := begin("checking %s uploads for %s", m.t.title(), m.appID)
 	var err error
+	done := m.t.title() + " " + m.appID + " can upload from this machine"
 	switch {
 	case m.ci:
 		err = m.checkKey(ctx)
@@ -427,20 +441,23 @@ func (m *miniPublisher) checkUpload(ctx context.Context) error {
 		if out, err = m.run(ctx, miniPublishTimeouts.check, "WeChat DevTools islogin", "islogin", "--lang", "en"); err == nil && devToolsLoggedOut.MatchString(out) {
 			err = errors.New("publish miniprogram: WeChat DevTools is not logged in; log in to it, or set NSGO_MINIPROGRAM_UPLOAD_KEY to use miniprogram-ci")
 		}
-	case !m.t.game:
+	case m.t.game:
+		// tmg has no session check; version reads the AppID from project.config.json and asks Douyin with the login's cookie, and unlike tmg's other commands sets a failing exit status when that fails.
+		_, err = m.run(ctx, miniPublishTimeouts.check, "tmg version", "version", m.dir)
+	case m.key != "":
+		// set-app-config only stores the token, and check-session checks the login a token stands in for, so nothing checks the token before it is used.
 		if err = m.login(ctx); err == nil {
-			_, err = m.run(ctx, miniPublishTimeouts.check, "tma check-session", "check-session")
+			done = "tma holds the token for " + m.appID + "; Douyin checks it on the first preview or upload"
 		}
+	default:
+		// check-session prints "✅ 已登录(Logged in with <user>)" or "❌ 未登录(Not logged in, ...)" and exits 0 either way.
+		err = m.expect(ctx, miniPublishTimeouts.check, "tma check-session", "已登录(Logged in", "check-session")
 	}
 	if err != nil {
 		step.fail()
 		return err
 	}
-	if m.t.platform == "douyin" && m.t.game {
-		step.done("found tmg; Douyin has no upload key or IP allowlist, and tmg uploads with the session tmg login keeps", "")
-		return nil
-	}
-	step.done(m.t.title()+" "+m.appID+" can upload from this machine", "")
+	step.done(done, "")
 	return nil
 }
 
@@ -499,13 +516,15 @@ func (m *miniPublisher) previewTo(ctx context.Context, png string) error {
 		args = []string{"preview", m.dir, "--qrcode-output", abs}
 	}
 	step := begin("previewing %s %s", m.t.title(), m.appID)
-	if _, err := m.run(ctx, miniPublishTimeouts.preview, m.t.title()+" preview", args...); err != nil {
+	what := m.t.title() + " preview"
+	text, err := m.run(ctx, miniPublishTimeouts.preview, what, args...)
+	if err == nil && !regularFile(abs) {
+		// tmg and tma log a failed preview and still exit 0; the QR code they did not write is the sign.
+		err = m.failed(what, text, "it wrote no QR code at "+rel(abs))
+	}
+	if err != nil {
 		step.fail()
 		return err
-	}
-	if !regularFile(abs) {
-		step.fail()
-		return fmt.Errorf("publish miniprogram: the preview succeeded but wrote no QR code at %s", rel(abs))
 	}
 	step.done("previewed "+m.t.title()+" "+m.appID, "")
 	note("scan %s", rel(abs))
@@ -537,7 +556,15 @@ func (m *miniPublisher) upload(ctx context.Context) error {
 		args = []string{"upload", m.dir, "-v", m.version, "-c", m.desc}
 	}
 	step := begin("uploading %s %s %s", m.t.title(), m.appID, m.version)
-	if _, err := m.run(ctx, miniPublishTimeouts.upload, m.t.title()+" upload", args...); err != nil {
+	what := m.t.title() + " upload"
+	var err error
+	if m.t.platform == "douyin" {
+		// tmg and tma log a failed upload, a rejected package or a missing login, and still exit 0.
+		err = m.expect(ctx, miniPublishTimeouts.upload, what, "Upload success", args...)
+	} else {
+		_, err = m.run(ctx, miniPublishTimeouts.upload, what, args...)
+	}
+	if err != nil {
 		step.fail()
 		return err
 	}

@@ -18,13 +18,14 @@ const (
 	miniTestPEM         = "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCtestonly\n-----END PRIVATE KEY-----"
 )
 
-// miniTestTool is a vendor tool stand-in: it logs each argument on a line and "--" after them, writes a QR code where it is told to, copies the key file it is given beside the log, and fails as NSGO_MP_TEST_MODE asks.
+// miniTestTool is a vendor tool stand-in: it logs each argument on a line and "--" after them, writes a QR code where it is told to, copies the key file it is given beside the log, prints the success lines tmg and tma print, and fails as NSGO_MP_TEST_MODE asks. Its login and fail modes exit 0 after printing tmg's and tma's own messages, as those tools do; only tmg version sets a failing exit status.
 const miniTestTool = `#!/bin/sh
 printf '%s\n' "$@" -- >> "$NSGO_MP_TEST_LOG"
-prev= key=
+prev= key= qr=yes
+case "$NSGO_MP_TEST_MODE" in login|fail) qr= ;; esac
 for a in "$@"; do
 	case "$prev" in
-	--qrcode-output-dest|--qr-output|--output|--qrcode-output) printf png > "$a" ;;
+	--qrcode-output-dest|--qr-output|--output|--qrcode-output) [ -n "$qr" ] && printf png > "$a" ;;
 	--pkp) key="$a" ;;
 	esac
 	prev="$a"
@@ -42,13 +43,26 @@ ip)
 	echo 'Error: {"errCode":-10008,"errMsg":"invalid ip: 203.0.113.7, reference: https://developers.weixin.qq.com/community/develop/doc/"}' >&2
 	exit 1 ;;
 login)
-	echo '❌ 未登录(Not logged in, reason: session expired)' >&2
-	exit 1 ;;
+	case "$1" in
+	check-session) echo '❌ 未登录(Not logged in, reason: session expired)' ;;
+	set-app-config) echo '🎉 Set app config success' ;;
+	version) echo '检测到本地无 Cookie，请重新登录' >&2; exit 1 ;;
+	*) echo '检测到本地无 Cookie，请重新登录' >&2 ;;
+	esac
+	exit 0 ;;
+fail)
+	echo 'Error: the package was rejected' >&2
+	exit 0 ;;
 echo)
 	printf '%s\n' "$@" >&2
 	exit 1 ;;
 slow)
 	exec sleep 5 ;;
+esac
+case "$1" in
+upload) echo '🎉 Upload success' ;;
+set-app-config) echo '🎉 Set app config success' ;;
+check-session) echo '✅ 已登录(Logged in with tester)' ;;
 esac
 `
 
@@ -378,11 +392,23 @@ func TestMiniPublishDouyin(t *testing.T) {
 	if err := publishMiniProgram(context.Background(), []string{"-target", "miniprogram_douyin", "-desc", "notes", e.dir}); err != nil {
 		t.Fatal(err)
 	}
+	for _, target := range []string{"minigame_douyin", "miniprogram_douyin"} {
+		if err := publishMiniProgram(context.Background(), []string{"-target", target, "-check", e.dir}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("NSGO_MINIPROGRAM_UPLOAD_KEY", "")
+	if err := publishMiniProgram(context.Background(), []string{"-target", "miniprogram_douyin", "-check", e.dir}); err != nil {
+		t.Fatal(err)
+	}
 	want := [][]string{
 		{"upload", game, "-v", "1.2.3", "-c", "nsgo 1.2.3"},
 		{"preview", game, "--output", png},
 		{"set-app-config", miniTestDouyinAppID, "--token", "douyin-test-token"},
 		{"upload", program, "-v", "1.2.3", "-c", "notes"},
+		{"version", game},
+		{"set-app-config", miniTestDouyinAppID, "--token", "douyin-test-token"},
+		{"check-session"},
 	}
 	calls := e.calls(t)
 	if len(calls) != len(want) {
@@ -394,16 +420,42 @@ func TestMiniPublishDouyin(t *testing.T) {
 		}
 	}
 
+	// tmg and tma exit 0 after a failed step, so the output decides.
 	t.Setenv("NSGO_MP_TEST_MODE", "login")
-	if err := publishMiniProgram(context.Background(), []string{"-target", "minigame_douyin", e.dir}); err == nil || !strings.Contains(err.Error(), "run tmg login") {
-		t.Errorf("login error = %v", err)
+	for _, tc := range []struct {
+		name, want string
+		args       []string
+	}{
+		{"tmg upload", "run tmg login", []string{"-target", "minigame_douyin", e.dir}},
+		{"tmg preview", "run tmg login", []string{"-target", "minigame_douyin", "-preview", png, e.dir}},
+		{"tmg check", "run tmg login", []string{"-target", "minigame_douyin", "-check", e.dir}},
+		{"tma check", "run tma login", []string{"-target", "miniprogram_douyin", "-check", e.dir}},
+	} {
+		if _, err := captureStdout(t, func() error { return publishMiniProgram(context.Background(), tc.args) }); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s without a login: error = %v, want %q", tc.name, err, tc.want)
+		}
 	}
+	// A token stands in for tma's login, so the preflight does not ask check-session.
+	t.Setenv("NSGO_MINIPROGRAM_UPLOAD_KEY", "douyin-test-token")
+	if err := publishMiniProgram(context.Background(), []string{"-target", "miniprogram_douyin", "-check", e.dir}); err != nil {
+		t.Errorf("tma check with a token and no login: %v", err)
+	}
+	t.Setenv("NSGO_MP_TEST_MODE", "fail")
+	if err := publishMiniProgram(context.Background(), []string{"-target", "minigame_douyin", e.dir}); err == nil || !strings.Contains(err.Error(), `"Upload success"`) || !strings.Contains(err.Error(), "the package was rejected") {
+		t.Errorf("failed upload error = %v, want the missing success line and the tool's output", err)
+	}
+	if _, err := captureStdout(t, func() error {
+		return publishMiniProgram(context.Background(), []string{"-target", "minigame_douyin", "-preview", png, e.dir})
+	}); err == nil || strings.Contains(err.Error(), "succeeded") || !strings.Contains(err.Error(), "wrote no QR code") || !strings.Contains(err.Error(), "the package was rejected") {
+		t.Errorf("failed preview error = %v, want the missing QR code and the tool's output", err)
+	}
+	e.calls(t)
 	t.Setenv("NSGO_MP_TEST_MODE", "echo")
 	err := publishMiniProgram(context.Background(), []string{"-target", "miniprogram_douyin", e.dir})
 	if err == nil || strings.Contains(err.Error(), "douyin-test-token") || !strings.Contains(err.Error(), "[redacted key]") {
 		t.Errorf("token error = %v, want the token redacted", err)
 	}
-	if calls := e.calls(t); len(calls) != 2 || calls[1][0] != "set-app-config" {
+	if calls := e.calls(t); len(calls) != 1 || calls[0][0] != "set-app-config" {
 		t.Errorf("the upload ran after tma set-app-config failed: %q", calls)
 	}
 }
