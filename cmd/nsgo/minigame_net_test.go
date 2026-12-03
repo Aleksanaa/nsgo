@@ -18,7 +18,11 @@ var rt = require('./runtime.js')
 var net = require('./net.js')
 var reqs = [], socks = []
 var api = {
-  request(o) { var task = { aborted: false, abort() { task.aborted = true } }; reqs.push({ o: o, task: task }); return task },
+  request(o) {
+    var task = { aborted: false, abort() { task.aborted = true }, onHeadersReceived(f) { task.headers = f } }
+    reqs.push({ o: o, task: task })
+    return task
+  },
   connectSocket(o) {
     var task = { sent: [], closed: [], h: {} }
     ;['onOpen', 'onMessage', 'onError', 'onClose'].forEach(function (n) { task[n] = function (f) { task.h[n] = f } })
@@ -147,6 +151,26 @@ g.fetch('https://example.com/r', { redirect: 'error' }).then(null, function (e) 
 reqs[1].o.success({ statusCode: 301, header: { Location: '/x' }, data: buf([]) })`)
 	runJS(t, vm, `check(manual.type === 'opaqueredirect' && manual.status === 0 && !manual.ok && manual.body === null, 'manual ' + manual.type + ' ' + manual.status)
 check(refused instanceof TypeError, 'redirect error resolved')`)
+}
+
+// TestMiniGameFetchRedirectOnHeaders checks a redirect that stops with onHeadersReceived and no success, as WeChat documents redirect "manual".
+func TestMiniGameFetchRedirectOnHeaders(t *testing.T) {
+	vm := netTestVM(t)
+	runJS(t, vm, `var g = newG()
+var manual = null, refused = null, plain = null
+g.fetch('https://example.com/r', { redirect: 'manual' }).then(function (r) { manual = r })
+reqs[0].task.headers({ header: { location: '/x' } })
+g.fetch('https://example.com/r', { redirect: 'error' }).then(null, function (e) { refused = e })
+reqs[1].task.headers({ statusCode: 307, header: {} })
+g.fetch('https://example.com/ok', { redirect: 'manual' }).then(function (r) { plain = r })
+reqs[2].task.headers({ statusCode: 200, header: { 'Content-Type': 'text/plain' } })
+reqs[2].o.success({ statusCode: 200, header: { 'Content-Type': 'text/plain' }, data: buf([104, 105]) })
+check(!reqs[3], 'a request was sent twice')
+reqs[0].o.success({ statusCode: 302, header: { Location: '/x' }, data: buf([]) })
+check(typeof g.fetch('https://example.com/f').then === 'function' && !reqs[3].task.headers, 'follow listened for headers')`)
+	runJS(t, vm, `check(manual && manual.type === 'opaqueredirect' && manual.status === 0, 'manual ' + manual)
+check(refused instanceof TypeError, 'redirect error resolved')
+check(plain && plain.status === 200 && plain.type === 'basic', 'headers of a plain answer settled it ' + (plain && plain.type))`)
 }
 
 func TestMiniGameWebSocket(t *testing.T) {

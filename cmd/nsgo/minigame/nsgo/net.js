@@ -310,6 +310,14 @@ function makeFetch(g, api) {
         if (signal) signal.removeEventListener('abort', onAbort)
       }
       if (signal) signal.addEventListener('abort', onAbort)
+      // stopped settles a request that stopped at a redirect, as redirect asks.
+      const stopped = (status) => {
+        settled = true
+        done()
+        if (redirect === 'error') return reject(new TypeError(`fetch: ${url} redirected (${status}) and redirect is "error"`))
+        response = makeResponse(g, { status: 0, headers: new Headers(), url, type: 'opaqueredirect', hasBody: false })
+        resolve(response)
+      }
       const options = {
         url,
         method,
@@ -321,12 +329,7 @@ function makeFetch(g, api) {
           if (settled) return
           settled = true
           const status = res.statusCode | 0
-          if (redirect !== 'follow' && status >= 300 && status < 400) {
-            done()
-            if (redirect === 'error') return reject(new TypeError(`fetch: ${url} redirected (${status}) and redirect is "error"`))
-            response = makeResponse(g, { status: 0, headers: new Headers(), url, type: 'opaqueredirect', hasBody: false })
-            return resolve(response)
-          }
+          if (redirect !== 'follow' && status >= 300 && status < 400) return stopped(status)
           let bytes = res.data
           if (typeof bytes === 'string') bytes = new g.TextEncoder().encode(bytes).buffer
           else bytes = bufferOf(bytes) || new ArrayBuffer(0)
@@ -355,6 +358,16 @@ function makeFetch(g, api) {
       if (redirect !== 'follow') options.redirect = 'manual'
       if (data !== undefined) options.data = data
       task = api.request(options)
+      if (redirect !== 'follow' && task && typeof task.onHeadersReceived === 'function') {
+        // WeChat documents a stopped redirect as onHeadersReceived and the request ending, with no success promised, so a 3xx there settles it; success still does on a host that calls it.
+        task.onHeadersReceived((res) => {
+          if (settled || !res) return
+          const header = res.header || {}
+          const location = Object.keys(header).some((name) => name.toLowerCase() === 'location')
+          const status = typeof res.statusCode === 'number' ? res.statusCode | 0 : location ? 302 : 0
+          if (status >= 300 && status < 400) stopped(status)
+        })
+      }
     })
   }
 }
