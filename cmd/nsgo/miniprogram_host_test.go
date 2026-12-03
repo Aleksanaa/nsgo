@@ -164,6 +164,12 @@ check(!calls.hideShareMenu, 'Douyin from 2.91.0 shows it on every page anyway')
 dp.setShareCard({ title: 'D' })
 dp.setShareCard(null)
 check(calls.showShareMenu.length === 1 && !calls.hideShareMenu, 'nor hides it when the card goes')
+check(dp.shareMessage() === undefined, 'a Douyin 2.91.0 page without a card answers nothing, leaving the platform its card')
+dp.setShareCard({ title: 'E', query: 'q=1' })
+check(JSON.stringify(dp.shareMessage()) === '{"title":"E","path":"/pages/index/index?q=1"}', 'and the app card once set ' + JSON.stringify(dp.shareMessage()))
+dp.setShareCard(null)
+check(dp.shareMessage() === undefined, 'and nothing again once the card goes')
+check(JSON.stringify(hostjs.createHost('wechat', stub(names), {}).shareMessage()) === '{"path":"/pages/index/index"}', 'a WeChat page without a card answers itself')
 calls = {}
 hostjs.createHost('qq', stub(names), {})
 hostjs.createHost('alipay', stub(names), {})
@@ -393,7 +399,7 @@ func TestMiniGameFriendRankingDeclaresTheOpenDataContext(t *testing.T) {
 	}
 }
 
-// TestMiniProgramPageSharesWhereTheMenuIsReached loads the page with pageShares true and false: only the first defines onShareAppMessage, which answers the app's card, or {} before the app starts.
+// TestMiniProgramPageSharesWhereTheMenuIsReached loads the page with pageShares true and false: only the first defines onShareAppMessage, which answers the app's card, or nothing before the app starts or when the host has no card for it.
 func TestMiniProgramPageSharesWhereTheMenuIsReached(t *testing.T) {
 	src, err := miniprogramRuntime.ReadFile("miniprogram/common/pages/index/index.js")
 	if err != nil {
@@ -406,10 +412,10 @@ func TestMiniProgramPageSharesWhereTheMenuIsReached(t *testing.T) {
 function Page(d) { pageDef = d }
 function require() { return { start() { return new Promise(function () {}) }, pageShares() { return shares } } }`)
 		runJS(t, vm, string(src))
-		got := runJS(t, vm, `typeof pageDef.onShareAppMessage === 'function' ? JSON.stringify([pageDef.onShareAppMessage.call({}), pageDef.onShareAppMessage.call({ app: { shareMessage: function () { return { path: '/p' } } } })]) : 'none'`)
+		got := runJS(t, vm, `typeof pageDef.onShareAppMessage === 'function' ? JSON.stringify([pageDef.onShareAppMessage.call({}) === undefined, pageDef.onShareAppMessage.call({ app: { shareMessage: function () { return undefined } } }) === undefined, pageDef.onShareAppMessage.call({ app: { shareMessage: function () { return { path: '/p' } } } })]) : 'none'`)
 		want := "none"
 		if shares {
-			want = `[{},{"path":"/p"}]`
+			want = `[true,true,{"path":"/p"}]`
 		}
 		if got != want {
 			t.Errorf("pageShares %v: onShareAppMessage %s, want %s", shares, got, want)

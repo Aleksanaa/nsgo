@@ -330,8 +330,8 @@ function createHost(platform, api, { game = false, openData = '' } = {}) {
       if (carded) showMenu(false, () => {})
       else if (offByDefault) hideMenu()
     },
-    /** What a mini program's page answers from onShareAppMessage. */
-    shareMessage: () => shareOf(platform, game, card),
+    /** What a mini program's page answers from onShareAppMessage: the app's card; without one, the page with the mini program's name on WeChat and nothing on Douyin, whose menu shows the share item on every page from base library 2.91.0 and takes the card from a page that answers one instead of the share card set in Douyin's console. */
+    shareMessage: () => (card == null && platform === 'douyin' ? undefined : shareOf(platform, game, card)),
     /** Shows the share button in the host's menu, WeChat's with the group's share ticket when withShareTicket. */
     showShareMenu(withShareTicket, done) {
       asked = true

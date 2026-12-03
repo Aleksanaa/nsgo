@@ -48,10 +48,10 @@ const definition = {
   },
 }
 
-// Where NSGo reaches the share menu (WeChat, Douyin), the page answers it with the card the app sets through package miniprogram's OnShareRequest, else this page with the mini program's name. The runtime keeps the menu's share item hidden until the app calls ShowShareMenu or OnShareRequest, as defining the method shows it on WeChat.
+// Where NSGo reaches the share menu (WeChat, Douyin), the page answers it with the card the app sets through package miniprogram's OnShareRequest. Without a card it answers what the host's shareMessage does: this page with the mini program's name on WeChat, and nothing on Douyin so the platform's own card stays; before the app starts it answers nothing. The runtime keeps the menu's share item hidden until the app calls ShowShareMenu or OnShareRequest, as defining the method shows it on WeChat.
 if (pageShares()) {
   definition.onShareAppMessage = function () {
-    return this.app ? this.app.shareMessage() : {}
+    return this.app ? this.app.shareMessage() : undefined
   }
 }
 

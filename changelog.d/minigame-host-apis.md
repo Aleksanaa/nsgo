@@ -5,4 +5,4 @@
 
 ### Changed
 
-- The share item in a WeChat or Douyin mini program's or mini game's menu stays as the platform has it until the app calls `miniprogram.ShowShareMenu` or `miniprogram.OnShareRequest`: where the platform leaves it off (WeChat, and Douyin's mini programs below base library 2.91.0) existing apps keep it off, and the card `OnShareRequest` sets is shared once the app asks (#2672).
+- The share item in a WeChat or Douyin mini program's or mini game's menu stays as the platform has it until the app calls `miniprogram.ShowShareMenu` or `miniprogram.OnShareRequest`: where the platform leaves it off (WeChat, and Douyin's mini programs below base library 2.91.0) existing apps keep it off, Douyin's mini programs answer no card of their own until the app sets one so the platform's card stays, and the card `OnShareRequest` sets is shared once the app asks (#2672).
