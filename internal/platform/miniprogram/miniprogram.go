@@ -198,6 +198,7 @@ func (s *surface) environment() driver.Environment {
 		HasCameraAPI: s.api.Get("chooseMedia").Type() == js.TypeFunction,
 		CanSpeak:     s.bridge.Get("canSpeak").Truthy(),
 		DeviceModel:  model,
+		SecureRandom: s.bridge.Get("secureRandom").Truthy(),
 	})
 }
 

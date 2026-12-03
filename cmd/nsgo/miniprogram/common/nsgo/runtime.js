@@ -125,7 +125,7 @@ function mpHost(platform = config.platform || 'wechat') {
       return [asc, desc, (small && small.actualBoundingBoxAscent) || 0, (cap && cap.actualBoundingBoxAscent) || 0]
     },
     device: () => device(api),
-    // The secure random source crypto.getRandomValues is seeded from (random.js).
+    // The secure random source crypto.getRandomValues is seeded from (random.js), null where the host has none.
     random: random.hostSource(api, globalCrypto()),
     now: () => Date.now(),
     setTimeout: (f, ms) => setTimeout(f, ms),
@@ -302,6 +302,8 @@ function start(page, host = mpHost()) {
     canSignIn: signin.available(config.platform, host.api),
     signIn: (options) => signin.signIn(config.platform, host.api, options),
     canSpeak: speaker.available,
+    // Whether crypto.getRandomValues was seeded from the host's secure source (random.js), set before Go runs; Go reports it as core.Env.HasSecureRandom.
+    secureRandom: false,
     speak: (req, complete) => speaker.start(req, complete),
     stopSpeaking: (id) => speaker.stop(id),
     voices: () => speaker.voices(),
@@ -333,14 +335,17 @@ function start(page, host = mpHost()) {
     },
   }
   const generator = random.createGenerator()
-  let stopSeeding = null
+  let seeding = null
   const g = goGlobal(host, bridge, generator)
   goExec(g, TextEncoder, TextDecoder, g.performance, g.crypto, { Instance: Object })
   const go = new g.Go()
   go.env = Object.assign({}, config.env, { NSGO_WASM: 'nsgoWasm' })
   return random
     .seed(generator, host.random, host)
-    .then((stop) => (stopSeeding = stop))
+    .then((s) => {
+      seeding = s
+      bridge.secureRandom = s.secure
+    })
     .then(() => host.loadSubpackage(config.subpackage))
     .then(() => host.instantiate(config.wasm, go.importObject))
     .then((result) => {
@@ -374,7 +379,7 @@ function start(page, host = mpHost()) {
           speaker.close()
           if (typeof bridge.closeUpdates === 'function') bridge.closeUpdates()
           stopped = true
-          if (stopSeeding) stopSeeding()
+          if (seeding) seeding.stop()
           pixels.clear()
           if (frameTimer != null) host.clearTimeout(frameTimer)
         },

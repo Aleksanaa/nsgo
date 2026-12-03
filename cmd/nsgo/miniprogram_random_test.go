@@ -151,7 +151,7 @@ func TestMiniProgramRandomGenerator(t *testing.T) {
 	seed2 := bytes.Repeat([]byte{0x3c}, 32)
 	runJS(t, vm, `var gen = random.createGenerator()
 var refused = false
-try { gen.getRandomValues(new Uint8Array(1)) } catch (e) { refused = /secure seed/.test(e.message) }
+try { gen.getRandomValues(new Uint8Array(1)) } catch (e) { refused = /has a seed/.test(e.message) }
 check(refused && !gen.seeded(), 'read before the seed')`)
 	runJS(t, vm, fmt.Sprintf(`gen.seed(unhex(%q)); check(gen.seeded(), 'not seeded')`, hex.EncodeToString(seed1)))
 	var m generatorModel
@@ -192,7 +192,7 @@ check(x === z, 'same seed, different stream')
 check(x !== hex(a.getRandomValues(new Uint8Array(64))), 'a read repeated')`, hex.EncodeToString(seed1), hex.EncodeToString(seed2)))
 }
 
-// TestMiniProgramRandomHostSource checks that seeds come from the host's getRandomValues in each shape it has, that the generator reseeds from it in the background until stopped, and that a host without one, or whose source fails, does not start.
+// TestMiniProgramRandomHostSource checks that seeds come from the host's getRandomValues in each shape it has, that the generator reseeds from it in the background until stopped, and that a host without one, or whose source fails, starts from weak entropy and says so.
 func TestMiniProgramRandomHostSource(t *testing.T) {
 	vm := runRandomModule(t)
 	seed1 := bytes.Repeat([]byte{0x11}, 32)
@@ -200,11 +200,12 @@ func TestMiniProgramRandomHostSource(t *testing.T) {
 	runJS(t, vm, fmt.Sprintf(`var seeds = [unhex(%q), unhex(%q)], asked = []
 function give(o) { asked.push(o.length); var s = seeds[asked.length - 1]; o.success({ randomValues: s.buffer.slice(0), errMsg: 'getRandomValues:ok' }) }
 var timers = { queued: null, cleared: 0, setTimeout(f, ms) { check(ms === random.RESEED_MS, 'interval ' + ms); this.queued = f; return 7 }, clearTimeout(id) { check(id === 7, 'cleared ' + id); this.cleared++ } }
-var gen = random.createGenerator(), stop = null, failed = null
-random.seed(gen, random.hostSource({ getRandomValues: give }), timers).then(function (s) { stop = s }).catch(function (e) { failed = e })`,
+var gen = random.createGenerator(), seeding = null, failed = null
+function noWeak() { throw new Error('weak entropy with a secure source') }
+random.seed(gen, random.hostSource({ getRandomValues: give }), timers, noWeak).then(function (s) { seeding = s }).catch(function (e) { failed = e })`,
 		hex.EncodeToString(seed1), hex.EncodeToString(seed2)))
 	runJS(t, vm, `if (failed) throw failed
-check(stop && asked.join() === '32' && timers.queued, 'seeded ' + asked.join())`)
+check(seeding && seeding.secure === true && asked.join() === '32' && timers.queued, 'seeded ' + asked.join())`)
 	var m generatorModel
 	m.seed(seed1)
 	if got, want := runJS(t, vm, `hex(gen.getRandomValues(new Uint8Array(40)))`), hex.EncodeToString(m.read(40)); got != want {
@@ -217,7 +218,7 @@ check(stop && asked.join() === '32' && timers.queued, 'seeded ' + asked.join())`
 	if got, want := runJS(t, vm, `hex(gen.getRandomValues(new Uint8Array(40)))`), hex.EncodeToString(m.read(40)); got != want {
 		t.Errorf("read after reseed = %s, want %s", got, want)
 	}
-	runJS(t, vm, `stop(); check(timers.cleared === 1, 'reseed timer kept')`)
+	runJS(t, vm, `seeding.stop(); check(timers.cleared === 1, 'reseed timer kept')`)
 
 	// WeChat mini games' UserCryptoManager, and a standard crypto object.
 	runJS(t, vm, `var got = []
@@ -228,21 +229,40 @@ var direct = random.hostSource({ getRandomValues(o) { got.push('direct') }, getU
 direct(32)`)
 	runJS(t, vm, `check(got.join() === 'manager,direct,' + '05'.repeat(32) + ',09090909', 'sources ' + got.join())`)
 
-	// A host with no secure source, or whose source fails or answers short, does not start.
+	// A host with no secure source, or whose source fails or answers short, starts from weak entropy, reports secure false, warns, and reseeds from weak entropy.
 	runJS(t, vm, `check(random.hostSource({}) === null && random.hostSource(undefined, {}) === null, 'insecure host has a source')
-var errors = []
-function noted(p) { p.then(function () { errors.push('started') }, function (e) { errors.push(e.message) }) }
-noted(random.seed(random.createGenerator(), null, timers))
-noted(random.seed(random.createGenerator(), random.hostSource({ getRandomValues(o) { o.fail({ errMsg: 'getRandomValues:fail denied' }) } }), timers))
-noted(random.seed(random.createGenerator(), random.hostSource({ getRandomValues(o) { o.success({ randomValues: new ArrayBuffer(8) }) } }), timers))`)
-	got := runJS(t, vm, `errors.join('|')`)
-	for _, want := range []string{"no secure random source", "getRandomValues:fail denied", "gave no 32 bytes"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("start errors = %q, want one with %q", got, want)
+var warned = []
+console.warn = function (m) { warned.push(m) }
+var weakFill = 0x40, weakAsked = []
+function weak(n) { weakAsked.push(n); return new Uint8Array(n).fill(weakFill) }
+var weakStarts = []
+function weakStart(source) {
+  var w = { gen: random.createGenerator(), timers: { queued: null, setTimeout(f) { this.queued = f; return 3 }, clearTimeout() {} }, seeding: null, error: null }
+  random.seed(w.gen, source, w.timers, weak).then(function (s) { w.seeding = s }, function (e) { w.error = e })
+  weakStarts.push(w)
+}
+weakStart(null)
+weakStart(random.hostSource({ getRandomValues(o) { o.fail({ errMsg: 'getRandomValues:fail denied' }) } }))
+weakStart(random.hostSource({ getRandomValues(o) { o.success({ randomValues: new ArrayBuffer(8) }) } }))`)
+	runJS(t, vm, `weakStarts.forEach(function (w, i) {
+  if (w.error) throw w.error
+  check(w.seeding && w.seeding.secure === false && w.gen.seeded() && w.timers.queued, 'weak start ' + i)
+})
+check(weakAsked.join() === '32,32,32', 'weak entropy asked ' + weakAsked.join())
+check(warned.length === 3 && warned.every(function (m) { return /weak entropy/.test(m) }), 'warnings ' + warned.join('|'))`)
+	var weak generatorModel
+	weak.seed(bytes.Repeat([]byte{0x40}, 32))
+	want := hex.EncodeToString(weak.read(16))
+	for i := range 3 {
+		if got := runJS(t, vm, fmt.Sprintf(`hex(weakStarts[%d].gen.getRandomValues(new Uint8Array(16)))`, i)); got != want {
+			t.Errorf("weak start %d read %s, want %s", i, got, want)
 		}
 	}
-	if strings.Contains(got, "started") {
-		t.Errorf("start errors = %q: a host without a seed started", got)
+	runJS(t, vm, `weakFill = 0x41; var w0 = weakStarts[0], f0 = w0.timers.queued; w0.timers.queued = null; f0()`)
+	runJS(t, vm, `check(weakAsked.join() === '32,32,32,32' && weakStarts[0].timers.queued, 'weak reseed ' + weakAsked.join())`)
+	weak.seed(bytes.Repeat([]byte{0x41}, 32))
+	if got, want := runJS(t, vm, `hex(weakStarts[0].gen.getRandomValues(new Uint8Array(16)))`), hex.EncodeToString(weak.read(16)); got != want {
+		t.Errorf("read after weak reseed = %s, want %s", got, want)
 	}
 
 	// A failed reseed keeps the key and tries again.
@@ -253,7 +273,7 @@ random.seed(g2, function (n) { calls++; return calls === 1 ? Promise.resolve(new
 	runJS(t, vm, `check(calls === 2 && t2.queued && g2.seeded(), 'failed reseed stopped reseeding'); g2.getRandomValues(new Uint8Array(8))`)
 }
 
-// TestMiniProgramRuntimeSeedsBeforeGo starts runtime.js with stand-in hosts: the seed comes from the host's getRandomValues before the module loads, Go's crypto then reads the generator, two starts with different seeds read different streams, and a host without a secure source does not start or load the module.
+// TestMiniProgramRuntimeSeedsBeforeGo starts runtime.js with stand-in hosts: the seed comes from the host's getRandomValues before the module loads, Go's crypto then reads the generator, two starts with different seeds read different streams, and the bridge's secureRandom is true; a host without a secure source starts from weak entropy with secureRandom false.
 func TestMiniProgramRuntimeSeedsBeforeGo(t *testing.T) {
 	rt, err := miniprogramRuntime.ReadFile("miniprogram/common/nsgo/runtime.js")
 	if err != nil {
@@ -263,7 +283,8 @@ func TestMiniProgramRuntimeSeedsBeforeGo(t *testing.T) {
 	runJS(t, vm, `var exported = { module: { exports: {} } }
 function require(name) {
   switch (name) {
-    case './random.js': return random
+    // The weak entropy of a start is the stand-in host's weakFill, logged; random.seed's third argument is the host.
+    case './random.js': return Object.assign({}, random, { seed: function (g, source, host) { return random.seed(g, source, host, function (n) { host.log.push('weak:' + n); return new Uint8Array(n).fill(host.weakFill) }) } })
     case './config.js': return { platform: 'wechat', wasm: '/nsgo-app/app.wasm.br', subpackage: 'nsgo-app', env: {} }
     case './tree.js': return { Tree: class { add() {} take() { return {} } typed() {} scrolled() {} } }
     case './speak.js': return { createSpeaker: () => ({ available: false, voices() { return [] }, start() {}, stop() {}, close() {} }) }
@@ -287,6 +308,7 @@ function standIn(fill) {
     setTimeout() { return 1 }, clearTimeout() {}, on() {} }
   if (fill != null) host.random = random.hostSource({ getRandomValues(o) { host.log.push('seed:' + o.length); o.success({ randomValues: new Uint8Array(o.length).fill(fill).buffer }) } })
   else host.random = random.hostSource({})
+  host.weakFill = 3
   return host
 }
 function launch(host) {
@@ -301,8 +323,11 @@ function launch(host) {
 	runJS(t, vm, `var h3 = standIn(null); launch(h3)`)
 	runJS(t, vm, `if (h1.error) throw h1.error
 check(h1.log.join() === 'seed:32,load,instantiate,run', 'start order ' + h1.log.join())
-check(h3.error && /no secure random source/.test(h3.error.message) && h3.log.length === 0, 'insecure host started: ' + h3.log.join())`)
-	for i, fill := range []byte{1, 2} {
+if (h3.error) throw h3.error
+check(h3.log.join() === 'weak:32,load,instantiate,run', 'weak start order ' + h3.log.join())
+check(h1.g.nsgoMP.secureRandom === true && h2.g.nsgoMP.secureRandom === true, 'secure start reports weak')
+check(h3.g.nsgoMP.secureRandom === false, 'weak start reports secure')`)
+	for i, fill := range []byte{1, 2, 3} {
 		var m generatorModel
 		m.seed(bytes.Repeat([]byte{fill}, 32))
 		got := runJS(t, vm, fmt.Sprintf(`hex(h%d.g.crypto.getRandomValues(new Uint8Array(32)))`, i+1))
@@ -310,5 +335,21 @@ check(h3.error && /no secure random source/.test(h3.error.message) && h3.log.len
 			t.Errorf("start %d: Go's crypto read %s, want %s", i+1, got, want)
 		}
 	}
-	runJS(t, vm, `h1.app.stop()`)
+	runJS(t, vm, `h1.app.stop(); h3.app.stop()`)
+}
+
+// TestMiniProgramRandomWeakEntropy checks the weak entropy a host without a secure source is seeded from: Math.random's bytes with the wall clock, performance.now's microseconds and a call count XORed into the first three 8-byte words, so two calls in the same instant differ.
+func TestMiniProgramRandomWeakEntropy(t *testing.T) {
+	vm := runRandomModule(t)
+	runJS(t, vm, `var draws = 0
+Math.random = function () { draws++; return 0 }
+var performance = { now: function () { return 2.5 } }
+Date.now = function () { return 0x0102030405 }
+var a = random.weakEntropy(32), b = random.weakEntropy(32)
+check(a.length === 32 && draws === 64, 'draws ' + draws)
+check(hex(a.subarray(0, 16)) === '0504030201000000' + 'c409000000000000', 'clock words ' + hex(a))
+check(a[16] !== b[16] && hex(a.subarray(0, 16)) === hex(b.subarray(0, 16)), 'call count ' + hex(a) + ' ' + hex(b))
+check(hex(a.subarray(24)) === '0000000000000000', 'Math.random bytes ' + hex(a))
+Math.random = function () { return 0.5 }
+check(random.weakEntropy(32)[31] === 128, 'Math.random not mixed')`)
 }

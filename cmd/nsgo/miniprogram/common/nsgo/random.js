@@ -1,4 +1,4 @@
-// The runtime's crypto.getRandomValues: ChaCha20 (RFC 8439) keyed by a seed from the host's secure source, with fast key erasure. Go's crypto/rand reads getRandomValues synchronously, while mini programs and mini games only have an asynchronous secure source (wx.getRandomValues and its likes), so the runtime seeds a generator before Go starts, serves every read from it and reseeds it in the background. It never falls back to Math.random: a host without a secure source does not start.
+// The runtime's crypto.getRandomValues: ChaCha20 (RFC 8439) keyed by a seed from the host's secure source, with fast key erasure. Go's crypto/rand reads getRandomValues synchronously, while mini programs and mini games only have an asynchronous secure source (wx.getRandomValues and its likes), so the runtime seeds a generator before Go starts, serves every read from it and reseeds it in the background. A host without a secure source (Alipay, Douyin's sandbox, a Douyin base library before 2.87.0) still starts: the generator is seeded from the weak entropy the host has (the time, performance.now and Math.random mixed), and the bridge's secureRandom, which Go reports as core.Env.HasSecureRandom, is false.
 
 'use strict'
 
@@ -88,7 +88,7 @@ function createGenerator() {
         throw new TypeError('getRandomValues: not a typed array')
       }
       if (a.byteLength > MAX_BYTES) throw new Error('getRandomValues: more than ' + MAX_BYTES + ' bytes (QuotaExceededError)')
-      if (!seeded) throw new Error('nsgo: getRandomValues before the runtime has a secure seed')
+      if (!seeded) throw new Error('nsgo: getRandomValues before the runtime has a seed')
       const out = new Uint8Array(a.buffer, a.byteOffset, a.byteLength)
       chacha20Block(key, 0, nonce, block)
       const next = words(block, 8)
@@ -136,38 +136,75 @@ function hostSource(api, crypto) {
   return null
 }
 
+// How many times weakEntropy ran, so two calls in the same millisecond differ.
+let weakCalls = 0
+
 /**
- * Seeds generator from source, then again every RESEED_MS with timers' setTimeout and clearTimeout; resolves to a function that stops the reseeding once the first seed is in. It rejects when source is null or fails, as the app must not start without a secure seed; a later reseed that fails keeps the current key, which stays secure, and tries again at the next interval.
+ * length bytes of weak entropy, for a host without a secure source: Math.random's bytes XORed with the wall clock, performance.now's microseconds where the global has it, and a count of calls. Anyone who can guess when the app started can narrow these down, so the generator they seed is not secure; they only keep different starts from sharing a stream.
  */
-function seed(generator, source, timers) {
-  if (!source) {
-    return Promise.reject(new Error('nsgo: this host has no secure random source (getRandomValues), so the app cannot start'))
+function weakEntropy(length) {
+  const out = new Uint8Array(length)
+  for (let i = 0; i < length; i++) out[i] = Math.floor(Math.random() * 256)
+  /* global performance */
+  const perf = typeof performance !== 'undefined' && performance && typeof performance.now === 'function' ? performance.now() : 0
+  const mix = [Date.now(), Math.floor(perf * 1000), ++weakCalls]
+  for (let j = 0; j < mix.length && 8 * j + 8 <= length; j++) {
+    const v = mix[j]
+    const lo = v >>> 0
+    const hi = Math.floor(v / 4294967296) >>> 0
+    for (let k = 0; k < 4; k++) {
+      out[8 * j + k] ^= (lo >>> (8 * k)) & 0xff
+      out[8 * j + 4 + k] ^= (hi >>> (8 * k)) & 0xff
+    }
   }
-  let timer = null
-  let stopped = false
-  const again = () => {
-    timer = timers.setTimeout(() => {
-      timer = null
-      if (stopped) return
-      source(SEED_BYTES)
-        .then((bytes) => {
-          if (!stopped) generator.seed(bytes)
-        })
-        .catch((e) => console.warn('nsgo: reseeding the random generator failed', e))
-        .then(() => {
-          if (!stopped) again()
-        })
-    }, RESEED_MS)
-  }
-  return source(SEED_BYTES).then((bytes) => {
+  return out
+}
+
+/**
+ * Seeds generator, then again every RESEED_MS with timers' setTimeout and clearTimeout, and resolves to { secure, stop }: stop ends the reseeding, and secure says the seed came from source. Without a source, or when its first seed fails, the generator is seeded from weak (weakEntropy unless given) and secure is false: the app still starts, and core.Env.HasSecureRandom tells it. A secure generator reseeds from source, a failed reseed keeping the current key, which stays secure, and trying again at the next interval; a weak one mixes in fresh weak entropy.
+ */
+function seed(generator, source, timers, weak = weakEntropy) {
+  const first = source
+    ? source(SEED_BYTES).then(
+        (bytes) => ({ bytes, secure: true }),
+        (e) => {
+          console.warn('nsgo: the secure random source failed, so crypto/rand is seeded from weak entropy', e)
+          return { bytes: weak(SEED_BYTES), secure: false }
+        },
+      )
+    : Promise.resolve().then(() => {
+        console.warn('nsgo: this host has no secure random source (getRandomValues), so crypto/rand is seeded from weak entropy')
+        return { bytes: weak(SEED_BYTES), secure: false }
+      })
+  return first.then(({ bytes, secure }) => {
+    const next = secure ? () => source(SEED_BYTES) : () => Promise.resolve().then(() => weak(SEED_BYTES))
+    let timer = null
+    let stopped = false
+    const again = () => {
+      timer = timers.setTimeout(() => {
+        timer = null
+        if (stopped) return
+        next()
+          .then((b) => {
+            if (!stopped) generator.seed(b)
+          })
+          .catch((e) => console.warn('nsgo: reseeding the random generator failed', e))
+          .then(() => {
+            if (!stopped) again()
+          })
+      }, RESEED_MS)
+    }
     generator.seed(bytes)
     again()
-    return () => {
-      stopped = true
-      if (timer != null) timers.clearTimeout(timer)
-      timer = null
+    return {
+      secure,
+      stop() {
+        stopped = true
+        if (timer != null) timers.clearTimeout(timer)
+        timer = null
+      },
     }
   })
 }
 
-module.exports = { createGenerator, hostSource, seed, chacha20Block, SEED_BYTES, RESEED_MS }
+module.exports = { createGenerator, hostSource, seed, weakEntropy, chacha20Block, SEED_BYTES, RESEED_MS }

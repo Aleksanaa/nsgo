@@ -19,6 +19,8 @@ type deviceInfo struct {
 	HasCameraAPI bool
 	CanSpeak     bool
 	DeviceModel  string
+	// SecureRandom says the runtime seeded crypto.getRandomValues from the host's secure source (the bridge's secureRandom, random.js).
+	SecureRandom bool
 }
 
 // deviceOS sets the OS the runtime reports, the device's, as a mini program has it: Simulated, as none of that OS's native parts are there, so the app's own views stand in for its system header and tab bar and a stack's pages show their Header; and Apple's keys on iOS and macOS, which Simulated alone would turn off.
@@ -50,6 +52,7 @@ func buildEnvironment(env driver.Environment, d deviceInfo) driver.Environment {
 	env.ScanCode = false
 	env.HasWebView = false
 	env.CustomCursor = false
+	env.WeakRandom = !d.SecureRandom
 	return env
 }
 

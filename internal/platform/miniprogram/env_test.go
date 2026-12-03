@@ -89,3 +89,13 @@ func TestBuildEnvironmentCapabilities(t *testing.T) {
 		t.Errorf("parsed version/locale = %v / %q, want 17.4 / zh-CN", got.OSVersion, got.Locale)
 	}
 }
+
+// The bridge's secureRandom reaches the environment as WeakRandom's opposite, and core.Env.HasSecureRandom from there.
+func TestBuildEnvironmentSecureRandom(t *testing.T) {
+	for _, secure := range []bool{true, false} {
+		env := buildEnvironment(driver.Environment{WeakRandom: secure}, deviceInfo{OS: "ios", SecureRandom: secure})
+		if env.WeakRandom == secure {
+			t.Errorf("SecureRandom %v: WeakRandom %v", secure, env.WeakRandom)
+		}
+	}
+}
