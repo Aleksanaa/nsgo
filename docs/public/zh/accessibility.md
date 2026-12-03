@@ -7,7 +7,7 @@ order: 61
 
 ## 屏幕阅读器读到什么
 
-视图的 `Label` 是辅助技术朗读的内容，`AccessibilityDescription` 是在标签之后朗读的补充说明，`Hint` 说明激活它会发生什么，`Role` 说明它是什么：`core.RoleButton`、`RoleLink`、`RoleHeader`、`RoleImage`、`RoleCheckbox`、`RoleSwitch`、`RoleRadio`、`RoleTab`、`RoleTextField`、`RoleSearchField`、`RoleStatus`、`RoleMenu`、`RoleMenuItem`、`RoleDialog`、`RoleAlertDialog`、`RoleAlert`、`RoleAdjustable`、`RoleProgressBar`、`RoleTable` 等。状态视图默认是礼貌播报的 live region；搜索框仍是文本输入框，但辅助技术会将其读作搜索框。对话框打开时会朗读它的角色和标签，再朗读它的说明，`ui.Dialog` 的标题和描述就是这样朗读的。没有标签的文本会朗读它的内容。`LabelFunc`、`HintFunc` 和 `AccessibilityDescriptionFunc` 在同一个视图上绑定会变化的无障碍文本，让控件在切换语言时保留焦点和状态。所有支持 `Label` 的 `core` 元素也接受 `LabelFunc`，`View` 和 `Text` 接受 `HintFunc`。
+视图的 `Label` 是辅助技术朗读的内容，`AccessibilityDescription` 是在标签之后朗读的补充说明，`Hint` 说明激活它会发生什么，`Role` 说明它是什么：`core.RoleButton`、`RoleLink`、`RoleHeader`、`RoleImage`、`RoleCheckbox`、`RoleSwitch`、`RoleRadio`、`RoleTab`、`RoleTextField`、`RoleSearchField`、`RoleStatus`、`RoleMenu`、`RoleMenuItem`、`RoleDialog`、`RoleAlertDialog`、`RoleAlert`、`RoleAdjustable`、`RoleProgressBar`、`RoleTable`、`RoleGrid`、`RoleTreeGrid`、`RoleRowHeader` 等。状态视图默认是礼貌播报的 live region；搜索框仍是文本输入框，但辅助技术会将其读作搜索框。对话框打开时会朗读它的角色和标签，再朗读它的说明，`ui.Dialog` 的标题和描述就是这样朗读的。没有标签的文本会朗读它的内容。`LabelFunc`、`HintFunc` 和 `AccessibilityDescriptionFunc` 在同一个视图上绑定会变化的无障碍文本，让控件在切换语言时保留焦点和状态。所有支持 `Label` 的 `core` 元素也接受 `LabelFunc`，`View` 和 `Text` 接受 `HintFunc`。
 
 `ui.Button`、`ui.Checkbox`、`ui.MenuItem` 和 `ui.AlertAction` 接受 `TextFunc`，无障碍名称也随文字变化。按钮和复选框还可以通过 `LabelFunc` 单独指定无障碍名称。滑块、选项卡、开关、进度条和弹出层触发器也接受 `LabelFunc`。选项卡、选择器和组合框通过 `ui.Option.LabelFunc` 更新选项文字。数字输入框、验证码输入框、进度环和两种加载指示器也接受 `LabelFunc`。
 
@@ -21,7 +21,7 @@ core.View{
 }
 ```
 
-`AccessibilityValue` 给出范围值或文本值：滑块的最小值、最大值和当前值，或“3 件商品”这样的文本。`Accessible` 把视图变成一个元素，因此卡片的名称和价格会一起朗读，而不是两个停靠点；没有标签时它会朗读子元素的文本。`AccessibilityElementsHidden` 隐藏装饰，例如箭头或分隔线，`ImportantForAccessibility` 隐藏整个子树。
+`AccessibilityLevel` 给出标题或树形项的层级，`AccessibilityPosition` 给出视图在虚拟化列表未全部渲染的行或项之间的位置：行的 `RowIndex` 与表格的 `RowCount`，项在同级中的 `PosInSet` 与同级数量 `SetSize`。`AccessibilityValue` 给出范围值或文本值：滑块的最小值、最大值和当前值，或“3 件商品”这样的文本。`Accessible` 把视图变成一个元素，因此卡片的名称和价格会一起朗读，而不是两个停靠点；没有标签时它会朗读子元素的文本。`AccessibilityElementsHidden` 隐藏装饰，例如箭头或分隔线，`ImportantForAccessibility` 隐藏整个子树。
 
 ```go
 core.View{Accessible: true, Label: "苹果，每公斤 12 元", Children: []core.Node{
@@ -88,7 +88,7 @@ core.Text{ContentFunc: func() string { return fmt.Sprintf("购物车里有 %d �
 
 工具提示在触发控件获得焦点前就提供描述。`View.Tooltip`、`base.Tooltip` 和 `ui.Tooltip` 将当前文本作为控件的无障碍描述；与控件名称相同的文字会去重，应用设置的 `AccessibilityDescription` 优先保留，`Disabled` 的工具提示不提供描述。包裹控件的容器会把描述传给其中的控件。气泡及其子元素对屏幕阅读器隐藏，不会作为警报播报，因此 `ui.IconButton` 的默认提示不会重复朗读标签。
 
-`base.DataTable` 将带标签的网格作为键盘和辅助功能的焦点停靠点；指针命中层对辅助技术隐藏。
+`base.DataTable` 将带标签的网格作为键盘和辅助功能的焦点停靠点；指针命中层对辅助技术隐藏。`Mode` 为 `base.TableGrid` 或 `base.TableTreeGrid` 的 `base.Table` 是一个停靠点，方向键在它的行和单元格之间移动（[列表](lists.md#表格)）。
 
 在桌面、Web 和 Apple TV 上，可按压的视图和文本框一起成为 Tab 停靠点；`NoFocus` 让一个视图退出，`Focusable` 让没有按压的视图成为停靠点。`Style.FocusVisible` 只在键盘移动焦点时绘制焦点环（`focus-visible:`），`Style.Focus` 对应任何焦点，`Style.FocusWithin` 对应视图内的焦点，`OnFocus` 和 `OnBlur` 听到焦点变化（获得焦点的视图离开树时也会收到 `OnBlur`），`Ref.Focus()` 和 `Ref.SetAccessibilityFocus()` 移动焦点；`core.FocusedRef(cx)` 返回指向当前焦点视图的 ref，供没有触发器、由按键打开的界面（例如查找栏）在关闭时把焦点交还。Return 和空格按下获得焦点的视图，方向键在标签列表、单选组和菜单中移动。键盘把焦点移到视图上时，它的 `Tooltip` 立即显示，直到焦点离开或按下 Escape。弹出层的 `OnOpen` 在内容就绪后运行，在其中调用 `Focus` 就能把焦点移进去，非模态对话框应当这样做；popover 的内容在 Tab 顺序中紧跟触发器，弹出层关闭时焦点回到触发器。
 

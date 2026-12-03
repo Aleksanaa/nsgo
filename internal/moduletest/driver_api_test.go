@@ -6,7 +6,7 @@ func allowedPublicDriverType(name string) bool {
 	switch name {
 	// Values apps and tests build or read.
 	case
-		"AccessibilityAction", "AccessibilityValue", "Accessible", "Affinity",
+		"AccessibilityAction", "AccessibilityPosition", "AccessibilityValue", "Accessible", "Affinity",
 		"AlertAction", "AlertConfig", "AlertRole", "AndroidEventMapper",
 		"AndroidPropMapper", "AndroidViewProp", "AnimatedArg", "AnimatedProp",
 		"AnimatedPropSetter", "Animation", "AnimationKind",

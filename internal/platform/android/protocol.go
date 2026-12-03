@@ -354,7 +354,7 @@ func spoken(lang string) []string {
 		m.RoleSpinButton(), m.RoleHeadingLevel("{level}"), m.StateLevel("{level}"),
 		m.RoleListBox(), m.RoleOption(), m.RoleComboBox(), m.RoleGroup(), m.RoleRegion(), m.RoleNavigation(),
 		m.RoleTree(), m.RoleTreeItem(), m.RoleToolbar(),
-		m.StatePressed(), m.StateBusy(),
+		m.StatePressed(), m.StateBusy(), m.RoleTreeGrid(), m.RoleRowHeader(),
 	}
 }
 

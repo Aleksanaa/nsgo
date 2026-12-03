@@ -50,7 +50,7 @@ core.List{
 }
 ```
 
-`Row` 对每个复用的单元格只运行一次，复用到另一行时会更新 `r.Index()`，因此应在响应式函数（`ContentFunc`、`StyleFunc`、`NewMemo`）里读取 `r.Index()` 和条目 signal，而不要在构建行组件时读成静态值。空闲单元格的作用域会被挂起（park），其中的计算会等到单元格重新绑定到有效行时再运行。
+`Row` 对每个复用的单元格只运行一次，复用到另一行时会更新 `r.Index()`，因此应在响应式函数（`ContentFunc`、`StyleFunc`、`NewMemo`）里读取 `r.Index()` 和条目 signal，而不要在构建行组件时读成静态值。空闲单元格的作用域会被挂起（park），其中的计算会等到单元格重新绑定到有效行时再运行。挂起的单元格不会运行 `Cleanup`，所以行在单元格外注册的内容仍然存在：在单元格外读取 `cx.Spare()` 可得知单元格已成为备用，行加入的分组据此把它排除，直到单元格再次显示一行。
 
 `Header`、`Footer`、`Empty` 和 `Separator` 放置在列表首尾和行之间。`NumColumns` 让行并排，`Gap` 和 `ColumnGap` 设置间距，`Horizontal` 横向滚动。`StickyHeaderIndices` 把这些行固定在视口起点，直到下一行把它们推走，`StickyHeaderOffset` 让它们上方的内容保持可见。
 
@@ -65,9 +65,28 @@ core.List{Ref: list, Count: count, EstimatedSize: 64, Row: row, OnLoadMore: load
 
 ## 表格
 
-`base/datatable` 显示百万行的表格，行和列都虚拟化，带固定表头，可以把列固定在左侧（`Fixed`）或右侧（`FixedRight`），其余列在它们下面滚动，支持单选或多行选择、排序、调整和移动列，以及应用自己的单元格。`MultiSelect` 支持 Command 或 Control 切换、Shift 范围选择和 Shift 键盘扩展，`SelectedRows` 与 `OnSelectedRowsChange` 可让应用控制所选行。`CellTooltip` 为单元格提供提示，同一段文字也作为单元格的描述提供给屏幕阅读器，外观由 `Styles.CellTooltip` 设定；`RenderCell` 绘制的内容不接收指针，因此放在单元格里的 `ui.Tooltip` 不会显示。`base.Table` 用于较小数据的普通表格，`base/plot` 绘制图表。
+`base/datatable` 显示百万行的表格，行和列都虚拟化，带固定表头，可以把列固定在左侧（`Fixed`）或右侧（`FixedRight`），其余列在它们下面滚动，支持单选或多行选择、排序、调整和移动列，以及应用自己的单元格。`MultiSelect` 支持 Command 或 Control 切换、Shift 范围选择和 Shift 键盘扩展，`SelectedRows` 与 `OnSelectedRowsChange` 可让应用控制所选行。`CellTooltip` 为单元格提供提示，同一段文字也作为单元格的描述提供给屏幕阅读器，外观由 `Styles.CellTooltip` 设定；`RenderCell` 绘制的内容不接收指针，因此放在单元格里的 `ui.Tooltip` 不会显示。`base.Table` 是由应用自己的行和单元格组成的表格，`base/plot` 绘制图表。
 
 使用 `DataTable.LabelFunc` 可让表格的无障碍名称跟随语言或应用状态。`ColumnGroup.LabelFunc` 可在列组保持显示时更新其标题。
+
+`Mode: base.TableGrid` 的 `base.Table` 是可交互的网格，`base.TableTreeGrid` 则是行可以嵌套的树形网格。表体的行和单元格共用一个 Tab 停靠点，焦点进入过之前停在选中的行上：上下键在行之间移动，右键从行进入它的单元格，左键返回，Home 和 End 移到第一行和最后一行，或行内的第一个和最后一个单元格，Mod+Home 和 Mod+End 移到第一行和最后一行。`TableRow` 给出 `Selected` 状态、在行或其单元格上按下或按 Return、Space 时运行的 `OnPress`，在树形网格里还有 `Level`、`Expanded` 及右键和左键请求展开或折叠时调用的 `OnExpandedChange`，以及在同级中的位置 `SetPosition`。`TableRowHeader` 是为所在行命名的单元格。行可以来自 `core.List`：每行给出 `Index`，`RowCount` 说明共有多少行，`RevealRow` 把列表滚动到方向键要去的行，该行渲染后获得焦点。
+
+```go
+base.Table{Label: "请求", Mode: base.TableTreeGrid, RowCount: func() int { return len(rows.Get()) },
+	RevealRow: func(i int) { list.ScrollToIndex(i, false) },
+	Children: []core.Node{core.List{Ref: list, Count: func() int { return len(rows.Get()) },
+		Row: func(cx *core.Scope, r core.ListRow) core.Node {
+			row := func() Row { return rows.Get()[r.Index()] }
+			return base.TableRow{Index: r.Index, Level: func() int { return row().Level },
+				Expanded:         func() bool { return row().Open },
+				OnExpandedChange: func(open bool) { setOpen(row().ID, open) },
+				Children: []core.Node{
+					base.TableRowHeader{Children: []core.Node{core.Text{ContentFunc: func() string { return row().Name }}}},
+					base.TableCell{Children: []core.Node{core.Text{ContentFunc: func() string { return row().Time }}}},
+				}}
+		}}},
+}
+```
 
 ## 下一步
 

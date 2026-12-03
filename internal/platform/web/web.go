@@ -2525,7 +2525,9 @@ var roles = map[driver.Role]string{
 	driver.RoleGrid:         "grid",
 	driver.RoleRowGroup:     "rowgroup",
 	driver.RoleRow:          "row",
+	driver.RoleTreeGrid:     "treegrid",
 	driver.RoleColumnHeader: "columnheader",
+	driver.RoleRowHeader:    "rowheader",
 	driver.RoleCell:         "cell",
 
 	driver.RoleListbox:          "listbox",
@@ -2624,6 +2626,16 @@ func setViewProps(v *view, p *driver.ViewProps) {
 		level = strconv.Itoa(p.Level)
 	}
 	setAttr(el, "aria-level", level)
+	count := func(n int) string {
+		if n > 0 {
+			return strconv.Itoa(n)
+		}
+		return ""
+	}
+	setAttr(el, "aria-rowindex", count(p.Position.RowIndex))
+	setAttr(el, "aria-rowcount", count(p.Position.RowCount))
+	setAttr(el, "aria-posinset", count(p.Position.PosInSet))
+	setAttr(el, "aria-setsize", count(p.Position.SetSize))
 	var lo, hi, now string
 	if val := p.Value; val.IsRange() {
 		f := func(x float32) string { return strconv.FormatFloat(float64(x), 'g', -1, 32) }

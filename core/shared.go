@@ -29,6 +29,9 @@ type (
 	// AccessibilityValue is a range's or a textual element's value
 	// (accessibilityValue).
 	AccessibilityValue = driver.AccessibilityValue
+	// AccessibilityPosition is where a view is among the rows or items
+	// around it, rendered or not (View.AccessibilityPosition).
+	AccessibilityPosition = driver.AccessibilityPosition
 	// Accessible says whether a view is one element for assistive technology.
 	Accessible = driver.Accessible
 	// AlertAction is one button of an alert.
@@ -828,13 +831,16 @@ const (
 	// RoleCombobox picks a value from a list it opens.
 	RoleCombobox    = driver.RoleCombobox
 	RoleProgressBar = driver.RoleProgressBar
-	// RoleTable and RoleGrid are a table and an interactive one, around
-	// RoleRowGroup, RoleRow, RoleColumnHeader and RoleCell.
+	// RoleTable and RoleGrid are a table and an interactive one, and
+	// RoleTreeGrid a grid whose rows nest, around RoleRowGroup, RoleRow,
+	// RoleColumnHeader, RoleRowHeader, which names its row, and RoleCell.
 	RoleTable        = driver.RoleTable
 	RoleGrid         = driver.RoleGrid
+	RoleTreeGrid     = driver.RoleTreeGrid
 	RoleRowGroup     = driver.RoleRowGroup
 	RoleRow          = driver.RoleRow
 	RoleColumnHeader = driver.RoleColumnHeader
+	RoleRowHeader    = driver.RoleRowHeader
 	RoleCell         = driver.RoleCell
 )
 

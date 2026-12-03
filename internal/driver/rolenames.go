@@ -13,7 +13,7 @@ var roleNames = map[Role]string{
 	RoleNavigation: "navigation", RoleTree: "tree", RoleTreeItem: "treeitem",
 	RoleToolbar: "toolbar", RoleMenuItemCheckbox: "menuitemcheckbox",
 	RoleMenuItemRadio: "menuitemradio", RoleSpinButton: "spinbutton", RoleCombobox: "combobox",
-	RoleStatus: "status", RoleSearchField: "searchbox",
+	RoleStatus: "status", RoleSearchField: "searchbox", RoleTreeGrid: "treegrid", RoleRowHeader: "rowheader",
 }
 
 // RoleName is r's name in selectors such as nsgotest's role:button, "" for none.

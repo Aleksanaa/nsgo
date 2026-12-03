@@ -228,6 +228,7 @@ var roleNicks = [...]string{
 	driver.RoleTreeItem: "tree-item", driver.RoleToolbar: "toolbar",
 	driver.RoleMenuItemCheckbox: "menu-item-checkbox", driver.RoleMenuItemRadio: "menu-item-radio",
 	driver.RoleStatus: "status", driver.RoleSearchField: "search-box",
+	driver.RoleTreeGrid: "tree-grid", driver.RoleRowHeader: "row-header",
 }
 
 // roleNick returns the GTK role of a view: its Role's, else a text's
@@ -320,6 +321,7 @@ func newAccessibleWidget(t uintptr, role int32) uintptr {
 type accessState struct {
 	label, description, valueText string
 	level                         int
+	position                      driver.AccessibilityPosition
 	multiSelectable               bool
 	min, max, now                 float32
 	ranged                        bool
@@ -340,7 +342,7 @@ func (w *window) updateAccess(v *view) bool {
 		label = v.plain
 	}
 	old := v.access
-	n := accessState{label: label, description: p.HelpText(), valueText: p.Value.Text, level: max(p.Level, 0), multiSelectable: p.MultiSelectable, set: true, testID: p.TestID}
+	n := accessState{label: label, description: p.HelpText(), valueText: p.Value.Text, level: max(p.Level, 0), position: p.Position, multiSelectable: p.MultiSelectable, set: true, testID: p.TestID}
 	if p.Value.IsRange() {
 		n.ranged, n.min, n.max, n.now = true, p.Value.Min, p.Value.Max, p.Value.Now
 	}
@@ -404,6 +406,9 @@ func (w *window) updateAccess(v *view) bool {
 				gtkAccessibleResetProperty(acc, prop)
 			}
 		}
+	}
+	if n.position != old.position {
+		setPosition(acc, n.position, old.position)
 	}
 	if n.multiSelectable != old.multiSelectable {
 		// GTK_ACCESSIBLE_PROPERTY_MULTI_SELECTABLE, whose nick has a hyphen.
@@ -512,6 +517,35 @@ func (w *window) updateEditorPlaceholder(v *view) {
 		setAccessibleString(v.textView, editorPlaceholderProperty, v.input.Placeholder)
 	case editorPlaceholderReset:
 		setAccessibleString(v.textView, editorPlaceholderProperty, "")
+	}
+}
+
+// positionRelations are GTK's integer relations of a row's index, a
+// table's row count, an item's place among its siblings and their number.
+var positionRelations = [...]string{"row-index", "row-count", "pos-in-set", "set-size"}
+
+// setPosition gives GTK the parts of a view's position that changed from
+// was, resetting those that became 0.
+func setPosition(acc uintptr, at, was driver.AccessibilityPosition) {
+	now := [...]int{at.RowIndex, at.RowCount, at.PosInSet, at.SetSize}
+	before := [...]int{was.RowIndex, was.RowCount, was.PosInSet, was.SetSize}
+	for i, nick := range positionRelations {
+		if now[i] == before[i] {
+			continue
+		}
+		relation := enumValue("relation", nick)
+		if relation < 0 {
+			continue
+		}
+		if now[i] <= 0 {
+			gtkAccessibleResetRelation(acc, relation)
+			continue
+		}
+		var val gValue
+		gValueInit(uintptr(unsafe.Pointer(&val)), gTypeInt)
+		gValueSetInt(&val, int32(now[i]))
+		gtkAccessibleUpdateRelationValue(acc, 1, &relation, &val)
+		gValueUnset(uintptr(unsafe.Pointer(&val)))
 	}
 }
 

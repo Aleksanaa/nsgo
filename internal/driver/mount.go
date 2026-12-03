@@ -1154,6 +1154,8 @@ type ViewProps struct {
 	Invalid    bool
 	Expandable bool
 	Expanded   bool
+	// Position is where the view is among the rows or items around it.
+	Position AccessibilityPosition
 	// Value is a range's or a textual element's value.
 	Value AccessibilityValue
 	// Accessible makes the view one element, or none.
@@ -1204,6 +1206,20 @@ type ViewProps struct {
 	// DragFiles are the absolute paths of the local files a drag on the view carries out of the app, on the desktops (core.DesktopViewProps.DragFiles), nil for none; the view's events then hold EventDragFilesEnd. The list is shared and never changed, as Actions is; read it with DragFileList. DragFilesMove lets the destination move them rather than copy them.
 	DragFiles     *[]string
 	DragFilesMove bool
+}
+
+// AccessibilityPosition is where a view is among others for assistive
+// technology, each 0 for none, as virtualized rows and items say what
+// is not rendered.
+type AccessibilityPosition struct {
+	// RowIndex is a row's place among its table's rows, from 1
+	// (aria-rowindex); RowCount a table's or grid's rows, rendered or not
+	// (aria-rowcount).
+	RowIndex, RowCount int
+	// PosInSet is an item's place among its siblings, from 1, and SetSize
+	// their number (aria-posinset, aria-setsize): a tree item's or a tree
+	// grid row's among those at its level under the same parent.
+	PosInSet, SetSize int
 }
 
 // DragFileList returns the files a drag on the view carries out, or nil.
@@ -1314,6 +1330,11 @@ const (
 	RoleStatus
 	// RoleSearchField is a text field used to filter or find content, ARIA's searchbox.
 	RoleSearchField
+	// RoleTreeGrid is a RoleGrid whose rows nest, expanding and
+	// collapsing at their Level, ARIA's treegrid.
+	RoleTreeGrid
+	// RoleRowHeader is a row's cell that names it, ARIA's rowheader.
+	RoleRowHeader
 )
 
 // ScrollConfig configures a scroll view.

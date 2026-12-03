@@ -45,6 +45,8 @@ var (
 	selSetAccessibilityHelp         = sel("setAccessibilityHelp:")
 	selSetAccessibilityExpanded     = sel("setAccessibilityExpanded:")
 	selAccessibilityDisclosureLevel = sel("accessibilityDisclosureLevel")
+	selAccessibilityIndex           = sel("accessibilityIndex")
+	selAccessibilityRowCount        = sel("accessibilityRowCount")
 	selCustomAction                 = sel("nsgoAccessibilityAction:")
 
 	axPerform = map[objc.SEL]string{
@@ -105,6 +107,20 @@ func accessMethods() []objc.MethodDef {
 			}
 			return 0
 		}},
+		// A row's index and a table's row count, as WebKit gives ARIA's
+		// aria-rowindex and aria-rowcount: AXIndex and AXRowCount.
+		{Cmd: selAccessibilityIndex, Fn: func(self objc.ID, _ objc.SEL) int {
+			if v := views[self]; v != nil && v.props.Position.RowIndex > 0 {
+				return v.props.Position.RowIndex - 1
+			}
+			return 0
+		}},
+		{Cmd: selAccessibilityRowCount, Fn: func(self objc.ID, _ objc.SEL) int {
+			if v := views[self]; v != nil {
+				return v.props.Position.RowCount
+			}
+			return 0
+		}},
 		{Cmd: sel("accessibilityTitleUIElement"), Fn: func(self objc.ID, _ objc.SEL) objc.ID {
 			if v := views[self]; v != nil {
 				return v.titleUIElement()
@@ -160,9 +176,11 @@ var roles = map[driver.Role][2]string{
 	// WebKit's roles for ARIA's tables.
 	driver.RoleTable:        {"AXTable", ""},
 	driver.RoleGrid:         {"AXTable", ""},
+	driver.RoleTreeGrid:     {"AXTable", ""},
 	driver.RoleRowGroup:     {"AXGroup", ""},
 	driver.RoleRow:          {"AXRow", ""},
 	driver.RoleColumnHeader: {"AXCell", ""},
+	driver.RoleRowHeader:    {"AXCell", ""},
 	driver.RoleCell:         {"AXCell", ""},
 	// WebKit's subroles for ARIA's dialog and alert.
 	driver.RoleDialog: {"AXGroup", "AXApplicationDialog"},
@@ -740,6 +758,14 @@ func accessibilityAllowed(self objc.ID, cmd objc.SEL, selector objc.SEL) bool {
 	if selector == selAccessibilityDisclosureLevel {
 		v := views[self]
 		return v != nil && v.props.Role != driver.RoleHeader && v.props.Level > 0
+	}
+	switch selector {
+	case selAccessibilityIndex:
+		v := views[self]
+		return v != nil && v.props.Position.RowIndex > 0
+	case selAccessibilityRowCount:
+		v := views[self]
+		return v != nil && v.props.Position.RowCount > 0
 	}
 	if name, ok := axPerform[selector]; ok {
 		v := views[self]

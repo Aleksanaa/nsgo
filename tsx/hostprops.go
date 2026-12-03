@@ -814,8 +814,8 @@ var roles = map[string]core.Role{"button": core.RoleButton, "imagebutton": core.
 	"listbox": core.RoleListbox, "option": core.RoleOption, "group": core.RoleGroup, "region": core.RoleRegion,
 	"navigation": core.RoleNavigation, "tree": core.RoleTree, "treeitem": core.RoleTreeItem,
 	"menuitemcheckbox": core.RoleMenuItemCheckbox, "menuitemradio": core.RoleMenuItemRadio,
-	"grid": core.RoleGrid, "table": core.RoleTable, "row": core.RoleRow, "cell": core.RoleCell,
-	"columnheader": core.RoleColumnHeader, "rowgroup": core.RoleRowGroup, "none": core.RoleNone}
+	"grid": core.RoleGrid, "treegrid": core.RoleTreeGrid, "table": core.RoleTable, "row": core.RoleRow, "cell": core.RoleCell,
+	"columnheader": core.RoleColumnHeader, "rowheader": core.RoleRowHeader, "rowgroup": core.RoleRowGroup, "none": core.RoleNone}
 
 var pointerEvents = map[string]core.PointerEvents{"auto": core.PointerEventsAuto, "none": core.PointerEventsNone,
 	"box-none": core.PointerEventsBoxNone, "box-only": core.PointerEventsBoxOnly}

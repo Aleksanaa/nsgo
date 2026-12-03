@@ -513,7 +513,10 @@ func (t *Tree) loadMore(ln *listNode, v *node) {
 
 // spare makes c a spare cell: what runs in it waits until it shows a row again.
 func (ln *listNode) spare(c *listCell) {
-	c.scope.rt.park(c.scope.park)
+	c.scope.Batch(func() {
+		c.scope.rt.park(c.scope.park)
+		c.scope.park.spare.Set(true)
+	})
 	ln.free = append(ln.free, c)
 }
 
@@ -521,6 +524,7 @@ func (ln *listNode) spare(c *listCell) {
 func (ln *listNode) reuse(c *listCell, i int) {
 	c.scope.Batch(func() {
 		c.scope.rt.unpark(c.scope.park)
+		c.scope.park.spare.Set(false)
 		c.pos.index.Set(i)
 	})
 }
@@ -1051,7 +1055,7 @@ func (t *Tree) setSpacer(ln *listNode, total Points) {
 func (t *Tree) newCell(ln *listNode, i int) *listCell {
 	c := &listCell{scope: &Scope{}, index: i}
 	ln.owner.adopt(c.scope)
-	p := &parking{guard: ln.guard}
+	p := &parking{guard: ln.guard, spare: NewSignal(c.scope, false)}
 	c.scope.park = p
 	// A cell disposed while spare no longer counts as parked.
 	c.scope.addCleanup(func() { c.scope.rt.unpark(p) })

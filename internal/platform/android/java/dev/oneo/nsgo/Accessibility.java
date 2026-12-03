@@ -93,8 +93,10 @@ final class Accessibility {
             case Protocol.ROLE_PROGRESS_BAR: className = "android.widget.ProgressBar"; break;
             case Protocol.ROLE_TABLE: spokenRole = Protocol.SPOKEN_TABLE; break;
             case Protocol.ROLE_GRID: spokenRole = Protocol.SPOKEN_GRID; break;
+            case Protocol.ROLE_TREE_GRID: spokenRole = Protocol.SPOKEN_TREE_GRID; break;
             case Protocol.ROLE_ROW: spokenRole = Protocol.SPOKEN_ROW; break;
             case Protocol.ROLE_COLUMN_HEADER: spokenRole = Protocol.SPOKEN_COLUMN_HEADER; heading = true; break;
+            case Protocol.ROLE_ROW_HEADER: spokenRole = Protocol.SPOKEN_ROW_HEADER; heading = true; break;
             case Protocol.ROLE_CELL: spokenRole = Protocol.SPOKEN_CELL; break;
             case Protocol.ROLE_LISTBOX: spokenRole = Protocol.SPOKEN_LIST_BOX; break;
             case Protocol.ROLE_OPTION: spokenRole = Protocol.SPOKEN_OPTION; break;

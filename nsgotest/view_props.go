@@ -45,6 +45,8 @@ type ViewProps struct {
 	Invalid    bool
 	Expandable bool
 	Expanded   bool
+	// Position is where the view is among the rows or items around it.
+	Position core.AccessibilityPosition
 	// Value is a range's or a textual element's value.
 	Value core.AccessibilityValue
 	// Accessible makes the view one element, or none.
@@ -146,6 +148,7 @@ func viewProps(p driver.ViewProps) ViewProps {
 		Invalid:          p.Invalid,
 		Expandable:       p.Expandable,
 		Expanded:         p.Expanded,
+		Position:         p.Position,
 		Value:            p.Value,
 		Accessible:       p.Accessible,
 		ElementsHidden:   p.ElementsHidden,
@@ -194,6 +197,7 @@ func (p ViewProps) driverProps() driver.ViewProps {
 		Invalid:          p.Invalid,
 		Expandable:       p.Expandable,
 		Expanded:         p.Expanded,
+		Position:         p.Position,
 		Value:            p.Value,
 		Accessible:       p.Accessible,
 		ElementsHidden:   p.ElementsHidden,

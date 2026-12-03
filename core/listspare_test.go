@@ -180,3 +180,40 @@ func TestListSpareCellsMemosReadOnlyOutsideFollowTheirNewRow(t *testing.T) {
 		t.Fatalf("seen = %v, want the reused cells' new rows", seen)
 	}
 }
+
+// Content registered outside its cell, as an item of a group around the list, reads Spare to know the cell went spare and shows a row again.
+func TestListSpareCellsTellReadersOutsideThem(t *testing.T) {
+	var items *Signal[[]string]
+	scopes := map[string]*Scope{}
+	h := newHost(t, Size{Width: 200, Height: 300}, func(cx *Scope) Node {
+		items = NewSignalFunc(cx, []string{"a", "b", "c"}, nil)
+		return List{Count: func() int { return len(items.Get()) }, Style: Style{FlexGrow: 1},
+			Row: func(cx *Scope, row ListRow) Node {
+				scopes[items.GetUntracked()[row.Index()]] = cx
+				return Text{Style: Style{Height: Pt(30)}, ContentFunc: func() string { return items.Get()[row.Index()] }}
+			}}
+	})
+	h.commit()
+	c := scopes["c"]
+	if c == nil || c.Spare() {
+		t.Fatal("a cell showing a row is spare")
+	}
+	var seen []bool
+	h.root.Effect(func() { seen = append(seen, c.Spare()) })
+	items.Set([]string{"a", "b"})
+	h.commit()
+	if !c.Spare() || !slices.Equal(seen, []bool{false, true}) {
+		t.Fatalf("spare %v, seen %v after its row left", c.Spare(), seen)
+	}
+	if scopes["a"].Spare() {
+		t.Error("a cell still showing its row is spare")
+	}
+	items.Set([]string{"a", "b", "d"})
+	h.commit()
+	if c.Spare() || !slices.Equal(seen, []bool{false, true, false}) {
+		t.Fatalf("spare %v, seen %v after it shows a row again", c.Spare(), seen)
+	}
+	if (&Scope{}).Spare() {
+		t.Error("a scope outside any list is spare")
+	}
+}

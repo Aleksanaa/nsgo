@@ -259,7 +259,7 @@ func (v *view) updateAccessibility() {
 	}
 	switch role {
 	case driver.RoleRadioGroup, driver.RoleTabList, driver.RoleMenu, driver.RoleDialog, driver.RoleAlertDialog, driver.RoleAlert, driver.RoleStatus,
-		driver.RoleTable, driver.RoleGrid, driver.RoleRowGroup, driver.RoleRow, driver.RoleListbox, driver.RoleGroup,
+		driver.RoleTable, driver.RoleGrid, driver.RoleTreeGrid, driver.RoleRowGroup, driver.RoleRow, driver.RoleListbox, driver.RoleGroup,
 		driver.RoleRegion, driver.RoleNavigation, driver.RoleTree, driver.RoleToolbar:
 		// Groups are containers, so their children stay accessible.
 		if v.axElement {
@@ -285,7 +285,7 @@ func (v *view) updateAccessibility() {
 		t = traits["Button"]
 	case driver.RoleLink:
 		t = traits["Link"]
-	case driver.RoleHeader, driver.RoleColumnHeader:
+	case driver.RoleHeader, driver.RoleColumnHeader, driver.RoleRowHeader:
 		t = traits["Header"]
 	case driver.RoleImage:
 		t = traits["Image"]

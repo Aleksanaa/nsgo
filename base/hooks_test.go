@@ -26,7 +26,7 @@ var hooked = []core.Node{
 	Menu{}, MenuItem{}, MenuSeparator{}, NumberInput{}, OtpInput{}, Pagination{Page: func() int { return 1 }, TotalPages: func() int { return 3 }}, Popover{}, Progress{},
 	AvatarFallback{}, PaginationControl{Page: 2}, ProgressTrack{}, ProgressIndicator{}, ScrollbarThumb{}, ResizablePanel{}, ResizableHandle{},
 	Radio{}, RadioGroup{}, Rating{}, ResizablePanelGroup{}, ResizeHandle{}, Scrollbar{}, Select{Items: func() []SelectItem { return nil }}, Slider{}, Submenu{}, Switch{},
-	Table{}, TableHeader{}, TableBody{}, TableFooter{}, TableRow{}, TableHead{}, TableCell{}, TableCaption{},
+	Table{}, TableHeader{}, TableBody{}, TableFooter{}, TableRow{}, TableHead{}, TableRowHeader{}, TableCell{}, TableCaption{},
 	Tab{}, Tabs{}, TimeField{}, TimeFieldSegments{}, TimeFieldSegment{}, DateField{},
 	DatePickerInput{}, DatePickerTrigger{}, DatePickerClear{}, DatePickerPreset{}, Toggle{}, ToggleGroup{}, Toolbar{}, ToolbarGroup{}, ToolbarSeparator{}, Tooltip{}, Tree{Items: func() []TreeItem { return nil }},
 }

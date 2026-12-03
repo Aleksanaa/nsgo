@@ -108,7 +108,7 @@ var gated = map[string]service{
 var exempt = map[string][]string{
 	"document metadata is ignored without a browser head capability and is refused to confined owners": {"BindWebHead"},
 	"app-wide downloads are held to unrestricted owners":                                               {"Download", "OnDownloadUpdate"},
-	"the graph, its scopes and what they read": {"Child", "Dispose", "Abort", "Disposed", "HasTree", "Cleanup", "Context", "Post", "AfterFunc",
+	"the graph, its scopes and what they read": {"Child", "Dispose", "Spare", "Abort", "Disposed", "HasTree", "Cleanup", "Context", "Post", "AfterFunc",
 		"ObserveWork", "BeginWork", "Untrack", "PauseTracking", "Batch", "Effect", "RenderEffect", "Run", "Env", "Theme", "Dark", "Palette", "Now", "ResolveImage",
 		"WallTime", "KeyLabel", "Present", "OnExit", "CurrentWindow", "MainWindow", "Quitting", "Hiding", "LaunchAtLogin", "OnNetworkChange", "OnBatteryChange"},
 	"Access itself, Confine, and what ProvideHost, ProvideStorage and ProvideSecrets scope to the owner": {"ProvideAccess", "CheckAccess",

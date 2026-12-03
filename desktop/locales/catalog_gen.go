@@ -119,6 +119,8 @@ const (
 	textRoleRow
 	textRoleColumnHeader
 	textRoleCell
+	textRoleTreeGrid
+	textRoleRowHeader
 	textRoleSpinButton
 	textRoleListBox
 	textRoleOption
@@ -196,6 +198,8 @@ var keyOfText = [numTexts]string{
 	"roleRow",
 	"roleColumnHeader",
 	"roleCell",
+	"roleTreeGrid",
+	"roleRowHeader",
 	"roleSpinButton",
 	"roleListBox",
 	"roleOption",
@@ -271,6 +275,8 @@ var textsEn = i18n.NewTexts(""+
 	"row"+
 	"column header"+
 	"cell"+
+	"tree grid"+
+	"row header"+
 	"spin button"+
 	"list box"+
 	"option"+
@@ -343,6 +349,8 @@ var textsEn = i18n.NewTexts(""+
 		3,
 		13,
 		4,
+		9,
+		10,
 		11,
 		8,
 		6,
@@ -418,6 +426,8 @@ var textsZhHans = i18n.NewTexts(""+
 	"行"+
 	"列标题"+
 	"单元格"+
+	"树形网格"+
+	"行标题"+
 	"微调按钮"+
 	"列表框"+
 	"选项"+
@@ -489,6 +499,8 @@ var textsZhHans = i18n.NewTexts(""+
 		6,
 		3,
 		9,
+		9,
+		12,
 		9,
 		12,
 		9,
@@ -1151,6 +1163,24 @@ func RoleCell(cx *core.Scope) string { return For(cx).RoleCell() }
 
 // RoleCell is the package's RoleCell in the language of msgs.
 func (msgs Messages) RoleCell() string { return msgs.text(textRoleCell) }
+
+// RoleTreeGrid says "tree grid"
+// in the language the app shows under cx.
+//
+// What Android's screen reader announces a grid whose rows nest and expand as.
+func RoleTreeGrid(cx *core.Scope) string { return For(cx).RoleTreeGrid() }
+
+// RoleTreeGrid is the package's RoleTreeGrid in the language of msgs.
+func (msgs Messages) RoleTreeGrid() string { return msgs.text(textRoleTreeGrid) }
+
+// RoleRowHeader says "row header"
+// in the language the app shows under cx.
+//
+// What Android's screen reader announces the cell naming a row of a table or grid as.
+func RoleRowHeader(cx *core.Scope) string { return For(cx).RoleRowHeader() }
+
+// RoleRowHeader is the package's RoleRowHeader in the language of msgs.
+func (msgs Messages) RoleRowHeader() string { return msgs.text(textRoleRowHeader) }
 
 // RoleSpinButton says "spin button"
 // in the language the app shows under cx.

@@ -2128,6 +2128,15 @@ func (t *Tree) mountView(cx *Scope, parent *node, v View) {
 			}
 		})
 	}
+	if v.AccessibilityPosition != nil {
+		p := n.ownProps()
+		cx.renderEffect(func() {
+			if at := v.AccessibilityPosition(); at != p.Position {
+				p.Position = at
+				t.touch(n)
+			}
+		})
+	}
 	if href := v.Web.href(n.owner); href != "" || n.props.Href != "" {
 		n.ownProps().Href = href
 	}

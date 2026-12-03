@@ -209,6 +209,9 @@ func (t *Tree) setView(n *node, v View) {
 	if v.AccessibilityLevel != nil {
 		p.Level = v.AccessibilityLevel()
 	}
+	if v.AccessibilityPosition != nil {
+		p.Position = v.AccessibilityPosition()
+	}
 	p.DragFiles = nil
 	if v.Desktop.DragFiles != nil {
 		if files := v.Desktop.DragFiles(); len(files) > 0 {

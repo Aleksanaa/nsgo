@@ -225,6 +225,11 @@ type View struct {
 	// AccessibilityLevel is the element's level for assistive technology,
 	// from 1: a heading's among the page's, a tree item's depth.
 	AccessibilityLevel func() int
+	// AccessibilityPosition is where the element is among the rows or
+	// items around it, as a virtualized list's rows say what is not
+	// rendered: a row's index and its table's row count, an item's place
+	// among its siblings and their number.
+	AccessibilityPosition func() AccessibilityPosition
 	// Label is what assistive technology reads.
 	Label     string
 	LabelFunc func() string

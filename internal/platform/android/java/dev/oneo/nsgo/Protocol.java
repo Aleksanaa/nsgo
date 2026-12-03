@@ -794,6 +794,8 @@ final class Protocol {
     static final int ROLE_COMBOBOX = 36;
     static final int ROLE_STATUS = 38;
     static final int ROLE_SEARCH_FIELD = 39;
+    static final int ROLE_TREE_GRID = 40;
+    static final int ROLE_ROW_HEADER = 41;
 
     // The keys a focused view uses itself, as driver.KeyUse: a keymap binding's flags carry the ones it yields from bit 2 on.
     static final int KEY_USE_PRESS = 1;
@@ -837,6 +839,8 @@ final class Protocol {
     static final int SPOKEN_TOOLBAR = 28;
     static final int SPOKEN_PRESSED = 29;
     static final int SPOKEN_BUSY = 30;
+    static final int SPOKEN_TREE_GRID = 31;
+    static final int SPOKEN_ROW_HEADER = 32;
 
     // Keyboard types, as in core/mount.go.
     static final int KEYBOARD_EMAIL = 1;

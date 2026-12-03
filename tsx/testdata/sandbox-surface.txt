@@ -317,6 +317,7 @@ nsgo/base.TableFooter
 nsgo/base.TableHead
 nsgo/base.TableHeader
 nsgo/base.TableRow
+nsgo/base.TableRowHeader
 nsgo/base.Tabs
 nsgo/base.TextView
 nsgo/base.TextView.parse

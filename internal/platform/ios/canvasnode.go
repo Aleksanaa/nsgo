@@ -71,7 +71,7 @@ func (v *view) setCanvasNodes(nodes []driver.CanvasNode) {
 			t = traits["Button"]
 		case driver.RoleLink:
 			t = traits["Link"]
-		case driver.RoleHeader, driver.RoleColumnHeader:
+		case driver.RoleHeader, driver.RoleColumnHeader, driver.RoleRowHeader:
 			t = traits["Header"]
 		case driver.RoleImage:
 			t = traits["Image"]

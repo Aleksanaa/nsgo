@@ -97,6 +97,8 @@ const (
 	propIsPassword            = 30019
 	propLabeledBy             = 30018
 	propLiveSetting           = 30135
+	propPositionInSet         = 30152
+	propSizeOfSet             = 30153
 	propLevel                 = 30154
 	propHeadingLevel          = 30173
 	propIsDialog              = 30174
@@ -336,6 +338,7 @@ type uiaSpec struct {
 	min, max, now, step                             float32
 	live                                            driver.LiveRegion
 	level                                           int
+	posInSet, setSize                               int
 	heading, dialog, password                       bool
 }
 
@@ -357,8 +360,8 @@ var uiaControls = [...]int32{
 	driver.RoleText: ctText, driver.RoleTextField: ctEdit, driver.RoleRadioGroup: ctGroup, driver.RoleTabList: ctTab,
 	driver.RoleMenu: ctMenu, driver.RoleMenuItem: ctMenuItem, driver.RoleDialog: ctWindow, driver.RoleAlert: ctText,
 	driver.RoleAdjustable: ctSlider, driver.RoleSpinButton: ctSpinner, driver.RoleCombobox: ctComboBox, driver.RoleProgressBar: ctProgressBar, driver.RoleTable: ctTable,
-	driver.RoleGrid: ctDataGrid, driver.RoleRowGroup: ctGroup, driver.RoleRow: ctDataItem,
-	driver.RoleColumnHeader: ctHeaderItem, driver.RoleCell: ctText, driver.RoleListbox: ctList,
+	driver.RoleGrid: ctDataGrid, driver.RoleTreeGrid: ctDataGrid, driver.RoleRowGroup: ctGroup, driver.RoleRow: ctDataItem,
+	driver.RoleColumnHeader: ctHeaderItem, driver.RoleRowHeader: ctHeaderItem, driver.RoleCell: ctText, driver.RoleListbox: ctList,
 	driver.RoleOption: ctListItem, driver.RoleGroup: ctGroup, driver.RoleRegion: ctGroup,
 	driver.RoleNavigation: ctGroup, driver.RoleTree: ctTree, driver.RoleTreeItem: ctTreeItem,
 	driver.RoleToolbar: ctToolBar, driver.RoleMenuItemCheckbox: ctMenuItem, driver.RoleMenuItemRadio: ctMenuItem,
@@ -369,7 +372,7 @@ var uiaControls = [...]int32{
 func groups(p *driver.ViewProps, pressable bool) bool {
 	switch p.Role {
 	case driver.RoleButton, driver.RoleLink, driver.RoleCheckbox, driver.RoleSwitch, driver.RoleRadio, driver.RoleTab,
-		driver.RoleMenuItem, driver.RoleHeader, driver.RoleCell, driver.RoleColumnHeader, driver.RoleOption,
+		driver.RoleMenuItem, driver.RoleHeader, driver.RoleCell, driver.RoleColumnHeader, driver.RoleRowHeader, driver.RoleOption,
 		driver.RoleTreeItem, driver.RoleMenuItemCheckbox, driver.RoleMenuItemRadio:
 		return true
 	case driver.RoleStatus:
@@ -481,6 +484,7 @@ func (e *uiaElement) spec(v *view) uiaSpec {
 		}
 	}
 	s.level = max(p.Level, 0)
+	s.posInSet, s.setSize = max(p.Position.PosInSet, 0), max(p.Position.SetSize, 0)
 	s.heading, s.dialog = p.Role == driver.RoleHeader, p.Role == driver.RoleDialog || p.Role == driver.RoleAlertDialog
 	if p.Role == driver.RoleAlert && s.live == driver.LiveRegionNone {
 		s.live = driver.LiveRegionAssertive
@@ -699,6 +703,14 @@ func uiaGetPropertyValue(i *uiaIface, id uintptr, out *variant) uintptr {
 	case propLevel:
 		if s.level > 0 {
 			out.setInt(int32(s.level))
+		}
+	case propPositionInSet:
+		if s.posInSet > 0 {
+			out.setInt(int32(s.posInSet))
+		}
+	case propSizeOfSet:
+		if s.setSize > 0 {
+			out.setInt(int32(s.setSize))
 		}
 	case propHeadingLevel:
 		if hl := s.headingLevel(); hl != 0 {
@@ -1299,6 +1311,21 @@ func (w *window) uiaChanged(held []uiaShown) {
 				b.setInt(int32(now.level))
 			}
 			h.e.raise(propLevel, &a, &b)
+		}
+		for _, c := range [...]struct {
+			prop     int32
+			was, now int
+		}{{propPositionInSet, was.posInSet, now.posInSet}, {propSizeOfSet, was.setSize, now.setSize}} {
+			if c.was != c.now {
+				var a, b variant
+				if c.was > 0 {
+					a.setInt(int32(c.was))
+				}
+				if c.now > 0 {
+					b.setInt(int32(c.now))
+				}
+				h.e.raise(c.prop, &a, &b)
+			}
 		}
 		if wasHL, nowHL := was.headingLevel(), now.headingLevel(); wasHL != nowHL {
 			var a, b variant

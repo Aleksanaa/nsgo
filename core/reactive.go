@@ -58,6 +58,8 @@ type parking struct {
 	guard    *computation
 	parked   bool
 	deferred []*computation
+	// spare is parked for readers outside the cell (Scope.Spare).
+	spare *Signal[bool]
 }
 
 // park holds back what runs under p's scope.
@@ -906,6 +908,23 @@ func (c *computation) update() {
 	}
 	c.state = clean
 	c.clearPendingCause()
+}
+
+// Spare reports whether the scope is in a List's spare cell, which shows
+// no row since its row left the list or its window and waits to show
+// another. What runs in the cell waits meanwhile, and its Cleanups do not
+// run, so what the content registered outside it, such as an item of a
+// group around the list, stays; that group reads Spare to leave the item
+// out until the cell shows a row again. Content in the cell never sees
+// true, as it runs only once the cell shows a row. Tracked.
+func (cx *Scope) Spare() bool {
+	spare := false
+	for s := cx; s != nil; s = s.parent {
+		if s.park != nil && s.park.spare != nil && s.park.spare.Get() {
+			spare = true
+		}
+	}
+	return spare
 }
 
 // heldBack returns the parking of s or the nearest owner above it that is parked, or nil.

@@ -64,7 +64,7 @@ func watchAccessOf(kind driver.ViewKind, p *driver.ViewProps, events driver.Even
 	}
 	switch role {
 	case driver.RoleRadioGroup, driver.RoleTabList, driver.RoleMenu, driver.RoleDialog, driver.RoleAlertDialog, driver.RoleAlert, driver.RoleStatus,
-		driver.RoleTable, driver.RoleGrid, driver.RoleRowGroup, driver.RoleRow, driver.RoleListbox, driver.RoleGroup,
+		driver.RoleTable, driver.RoleGrid, driver.RoleTreeGrid, driver.RoleRowGroup, driver.RoleRow, driver.RoleListbox, driver.RoleGroup,
 		driver.RoleRegion, driver.RoleNavigation, driver.RoleTree, driver.RoleToolbar:
 		if p.Role == driver.RoleTabList {
 			a.traits |= traitTabBar
@@ -85,7 +85,7 @@ func watchAccessOf(kind driver.ViewKind, p *driver.ViewProps, events driver.Even
 		a.traits |= traitButton
 	case driver.RoleLink:
 		a.traits |= traitLink
-	case driver.RoleHeader, driver.RoleColumnHeader:
+	case driver.RoleHeader, driver.RoleColumnHeader, driver.RoleRowHeader:
 		a.traits |= traitHeader
 	case driver.RoleImage:
 		a.traits |= traitImage

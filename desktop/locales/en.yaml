@@ -132,6 +132,12 @@ roleColumnHeader:
 roleCell:
   message: "cell"
   description: What Android's screen reader announces a cell of a table or grid as.
+roleTreeGrid:
+  message: "tree grid"
+  description: What Android's screen reader announces a grid whose rows nest and expand as.
+roleRowHeader:
+  message: "row header"
+  description: What Android's screen reader announces the cell naming a row of a table or grid as.
 roleSpinButton:
   message: "spin button"
   description: What Android's screen reader announces a numeric spin button as.
