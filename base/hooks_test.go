@@ -28,7 +28,9 @@ var hooked = []core.Node{
 	Radio{}, RadioGroup{}, Rating{}, ResizablePanelGroup{}, ResizeHandle{}, Scrollbar{}, Select{Items: func() []SelectItem { return nil }}, Slider{}, Submenu{}, Switch{},
 	Table{}, TableHeader{}, TableBody{}, TableFooter{}, TableRow{}, TableHead{}, TableRowHeader{}, TableCell{}, TableCaption{},
 	Tab{}, Tabs{}, TimeField{}, TimeFieldSegments{}, TimeFieldSegment{}, DateField{},
-	DatePickerInput{}, DatePickerTrigger{}, DatePickerClear{}, DatePickerPreset{}, Toggle{}, ToggleGroup{}, Toolbar{}, ToolbarGroup{}, ToolbarSeparator{}, Tooltip{}, Tree{Items: func() []TreeItem { return nil }},
+	DatePickerInput{}, DatePickerTrigger{}, DatePickerClear{}, DatePickerPreset{},
+	SelectTrigger{}, SelectValue{}, SelectClear{}, SelectContent{}, SelectSearch{}, SelectList{}, SelectOption{}, SelectGroupLabel{}, SelectSeparator{},
+	SelectEmpty{}, SelectStatus{Loading: core.Text{Content: "…"}}, SelectAll{}, ComboboxInput{}, ComboboxTrigger{}, ComboboxClear{}, Toggle{}, ToggleGroup{}, Toolbar{}, ToolbarGroup{}, ToolbarSeparator{}, Tooltip{}, Tree{Items: func() []TreeItem { return nil }},
 }
 
 // partOf puts each part checked in hooked inside the component it is a
@@ -78,6 +80,39 @@ var partOf = map[string]func(core.Node) core.Node{
 	"DatePickerPreset": func(n core.Node) core.Node {
 		return DatePicker{Parts: true, DefaultOpen: true, Children: []core.Node{DatePickerContent{Children: []core.Node{n}}}}
 	},
+	"SelectTrigger": func(n core.Node) core.Node { return Select{Parts: true, Items: hookItems, Children: []core.Node{n}} },
+	"SelectValue":   func(n core.Node) core.Node { return Select{Parts: true, Items: hookItems, Children: []core.Node{n}} },
+	"SelectClear": func(n core.Node) core.Node {
+		return Select{Parts: true, Items: hookItems, DefaultValue: "a", Children: []core.Node{n}}
+	},
+	"SelectContent": func(n core.Node) core.Node { return openSelect(n) },
+	"SelectSearch":  func(n core.Node) core.Node { return openSelect(SelectContent{Children: []core.Node{n}}) },
+	"SelectList":    func(n core.Node) core.Node { return openSelect(SelectContent{Children: []core.Node{n}}) },
+	"SelectOption": func(n core.Node) core.Node {
+		return openSelect(SelectContent{Children: []core.Node{SelectList{Item: func(item func() SelectItemState) core.Node {
+			if item().Value == "a" {
+				return n
+			}
+			return SelectOption{}
+		}}}})
+	},
+	"SelectGroupLabel": func(n core.Node) core.Node {
+		return openSelect(SelectContent{Children: []core.Node{SelectList{Group: func(func() SelectGroup) core.Node { return n }}}})
+	},
+	"SelectEmpty": func(n core.Node) core.Node {
+		return Select{Parts: true, DefaultOpen: true, Items: func() []SelectItem { return nil }, Children: []core.Node{SelectContent{Children: []core.Node{n}}}}
+	},
+	"SelectStatus": func(n core.Node) core.Node {
+		return Select{Parts: true, DefaultOpen: true, Items: hookItems, Loading: func() bool { return true }, Children: []core.Node{SelectContent{Children: []core.Node{n}}}}
+	},
+	"SelectAll": func(n core.Node) core.Node {
+		return Select{Parts: true, Multiple: true, DefaultOpen: true, Items: hookItems, Children: []core.Node{SelectContent{Children: []core.Node{n}}}}
+	},
+	"ComboboxInput":   func(n core.Node) core.Node { return Combobox{Parts: true, Items: hookItems, Children: []core.Node{n}} },
+	"ComboboxTrigger": func(n core.Node) core.Node { return Combobox{Parts: true, Items: hookItems, Children: []core.Node{n}} },
+	"ComboboxClear": func(n core.Node) core.Node {
+		return Combobox{Parts: true, Items: hookItems, DefaultValue: []string{"a"}, Children: []core.Node{n}}
+	},
 	"ProgressTrack":     func(n core.Node) core.Node { return Progress{Parts: true, Children: []core.Node{n}} },
 	"ProgressIndicator": func(n core.Node) core.Node { return Progress{Parts: true, Children: []core.Node{n}} },
 	"ScrollbarThumb":    func(n core.Node) core.Node { return Scrollbar{Parts: true, Children: []core.Node{n}} },
@@ -87,6 +122,16 @@ var partOf = map[string]func(core.Node) core.Node{
 	"ResizableHandle": func(n core.Node) core.Node {
 		return ResizablePanelGroup{Style: core.Style{Width: core.Pt(400), Height: core.Pt(40)}, Children: []core.Node{ResizablePanel{}, n, ResizablePanel{}}}
 	},
+}
+
+// hookItems are a select's items, the first in a group.
+func hookItems() []SelectItem {
+	return []SelectItem{{Value: "a", Title: "A", Group: "G"}, {Value: "b", Title: "B"}}
+}
+
+// openSelect is n in an open select laid out by parts.
+func openSelect(n core.Node) core.Node {
+	return Select{Parts: true, DefaultOpen: true, Items: hookItems, Children: []core.Node{n}}
 }
 
 // TestComponentsTakeHooks checks that each component's root view, the
@@ -132,9 +177,12 @@ func TestComponentsTakeHooks(t *testing.T) {
 			if _, ok := ref.Bounds(); !ok {
 				t.Error("the ref is not on a mounted view")
 			}
-			// A root that is a keyboard stop is the first; Tab leaves it
-			// for the stop after it, through any inside it.
-			app.Key("Tab")
+			// A root that is a keyboard stop is the first, unless it took
+			// the focus itself as a popup's search field does; Tab leaves
+			// it for the stop after it, through any inside it.
+			if !root.Focused {
+				app.Key("Tab")
+			}
 			if !root.Focused {
 				if focused {
 					t.Error("OnFocus ran while the root is not focused")
@@ -156,7 +204,7 @@ func TestComponentsTakeHooks(t *testing.T) {
 	}
 	// Those whose root is a keyboard stop heard their focus, key and blur.
 	for _, name := range []string{"AccordionTrigger", "Button", "CalendarCell", "CalendarControl", "Carousel", "Checkbox", "CollapsibleTrigger", "DatePicker", "DatePickerInput", "DatePickerTrigger", "Link", "Menu", "MenuItem",
-		"PaginationControl", "Popover", "Radio", "Rating", "Select", "Submenu", "Switch", "Tab", "Toggle", "Tree"} {
+		"PaginationControl", "Popover", "Radio", "Rating", "Select", "SelectTrigger", "ComboboxInput", "Submenu", "Switch", "Tab", "Toggle", "Tree"} {
 		if !stops[name] {
 			t.Errorf("%s's root took no focus", name)
 		}

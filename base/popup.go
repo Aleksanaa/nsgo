@@ -384,6 +384,8 @@ type dropdown struct {
 	// its state, from its first opening on.
 	ref         *core.Ref
 	keepMounted bool
+	// onPosition hears where the popup went.
+	onPosition func(SelectPosition)
 }
 
 // node is the dropdown.
@@ -391,9 +393,10 @@ func (d dropdown) node(cx *core.Scope) core.Node {
 	onSheet := d.frame.presentation == PresentSheet
 	leaveBar(cx)
 	if d.keepMounted {
+		content := d.content
 		held := core.NewHolder(cx, func(cx *core.Scope) core.Node {
 			onSheetKey.Provide(cx, onSheet)
-			return core.Group(d.content(onSheet))
+			return core.Group(content(onSheet))
 		})
 		d.content = func(bool) []core.Node { return []core.Node{held.Place()} }
 	}
@@ -465,7 +468,12 @@ func (d dropdown) node(cx *core.Scope) core.Node {
 				}
 				return s
 			},
-			OnPosition:     func(p core.OverlayPosition) { room.Set(p.Available.Height) },
+			OnPosition: func(p core.OverlayPosition) {
+				room.Set(p.Available.Height)
+				if d.onPosition != nil {
+					d.onPosition(d.position(p))
+				}
+			},
 			OnPressOutside: func(core.Point) { d.dismiss(ReasonPressOutside) },
 			OnCancel:       func() { d.dismiss(ReasonCancel) }}
 		if d.cover != nil {
@@ -473,6 +481,40 @@ func (d dropdown) node(cx *core.Scope) core.Node {
 		}
 		return o
 	}}
+}
+
+// position is where the popup went, p, with the side and the alignment
+// it took against its anchor.
+func (d dropdown) position(p core.OverlayPosition) SelectPosition {
+	out := SelectPosition{Placement: p.Placement, Align: d.frame.align, Available: p.Available, Popup: p.Bounds.Size}
+	a, ok := d.anchor.Bounds()
+	if d.onContent {
+		a, ok = d.anchor.ContentBounds()
+	}
+	if !ok {
+		return out
+	}
+	out.Anchor = a.Size
+	if d.cover != nil && d.cover.shown.GetUntracked() {
+		// Its selected row over the trigger.
+		out.Align = core.AlignCenter
+		return out
+	}
+	start, end, length := a.Origin.X, a.Origin.X+a.Size.Width, p.Bounds.Size.Width
+	at := p.Bounds.Origin.X
+	if p.Placement == core.PlaceLeft || p.Placement == core.PlaceRight {
+		start, end, length, at = a.Origin.Y, a.Origin.Y+a.Size.Height, p.Bounds.Size.Height, p.Bounds.Origin.Y
+	}
+	near := func(x, y core.Points) bool { return x-y < 0.5 && y-x < 0.5 }
+	switch {
+	case near(at, start):
+		out.Align = core.AlignStart
+	case near(at+length, end):
+		out.Align = core.AlignEnd
+	case near(at+length/2, (start+end)/2):
+		out.Align = core.AlignCenter
+	}
+	return out
 }
 
 // measure takes the trigger's width.

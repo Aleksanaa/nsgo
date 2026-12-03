@@ -65,7 +65,7 @@ func (l SuggestList) Render(cx *core.Scope) core.Node {
 		return out
 	}
 	none := ""
-	lb := newListbox(cx, items, func() bool { return true }, listQuery{controlled: func() *string { return &none }})
+	lb := newListbox(cx, items, func() bool { return true }, listOptions{query: listQuery{controlled: func() *string { return &none }}})
 	shown := func() bool { return s.Open() && len(rows.Get()) > 0 }
 	first := func(shown *listShown, _ []SelectItem) int { return shown.step(-1, listMove{kind: moveFirst}) }
 	was := false
@@ -130,7 +130,7 @@ func (l SuggestList) Render(cx *core.Scope) core.Node {
 			return nil
 		}
 	}
-	hooks := listHooks{open: shown, choose: accept, selected: func(string) bool { return false }}
+	hooks := listHooks{open: shown, choose: func(item int, _ SelectChange) { accept(item) }, selected: func(string) bool { return false }}
 	return core.Group{keys, core.Show{When: shown, Then: func(cx *core.Scope) core.Node {
 		leaveBar(cx)
 		return core.Overlay{AnchorBounds: s.Anchor, Placement: l.Placement, Align: l.Align, Offset: l.Offset, Margin: l.Margin, HoldToRoom: true,

@@ -42,6 +42,7 @@ func For(cx *core.Scope) Messages {
 var Parameters = map[string][]string{
 	"SortBy":              {"column"},
 	"DiffUnchangedLines":  {"n"},
+	"ListResults":         {"n"},
 	"CalendarMonth":       {"d"},
 	"CalendarMonthName":   {"d"},
 	"CalendarWeekday":     {"d"},
@@ -59,6 +60,7 @@ type Translation struct {
 	Texts               map[string]string
 	SortBy              func(column string) string
 	DiffUnchangedLines  func(n int) string
+	ListResults         func(n int) string
 	CalendarMonth       func(hc string, d time.Time) string
 	CalendarMonthName   func(hc string, d time.Time) string
 	CalendarWeekday     func(hc string, d time.Time) string
@@ -97,6 +99,7 @@ const (
 	textListClear
 	textListNothingFound
 	textListSearch
+	textListSelectAll
 	textCommandSearch
 	textCommandSearchPlaceholder
 	textCommandNoMatches
@@ -165,6 +168,7 @@ var keyOfText = [numTexts]string{
 	"listClear",
 	"listNothingFound",
 	"listSearch",
+	"listSelectAll",
 	"commandSearch",
 	"commandSearchPlaceholder",
 	"commandNoMatches",
@@ -231,6 +235,7 @@ var textsEn = i18n.NewTexts(""+
 	"Clear"+
 	"Nothing found"+
 	"Search"+
+	"Select all"+
 	"Search commands"+
 	"Search commands…"+
 	"No matching commands"+
@@ -294,6 +299,7 @@ var textsEn = i18n.NewTexts(""+
 		5,
 		13,
 		6,
+		10,
 		15,
 		18,
 		20,
@@ -360,6 +366,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"清除"+
 	"未找到结果"+
 	"搜索"+
+	"全选"+
 	"搜索命令"+
 	"搜索命令…"+
 	"没有匹配的命令"+
@@ -422,6 +429,7 @@ var textsZhHans = i18n.NewTexts(""+
 		9,
 		6,
 		15,
+		6,
 		6,
 		12,
 		15,
@@ -521,6 +529,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.DiffUnchangedLines != nil {
 		s.DiffUnchangedLines = t.DiffUnchangedLines
+	}
+	if t.ListResults != nil {
+		s.ListResults = t.ListResults
 	}
 	if t.CalendarMonth != nil {
 		s.CalendarMonth = t.CalendarMonth
@@ -839,6 +850,64 @@ func ListSearch(cx *core.Scope) string { return For(cx).ListSearch() }
 
 // ListSearch is the package's ListSearch in the language of msgs.
 func (msgs Messages) ListSearch() string { return msgs.text(textListSearch) }
+
+// ListResults says "{n, plural, =0 {No results} one {# result} other {# results}}"
+// in the language the app shows under cx.
+//
+// What screen readers hear of how many items of a select or a combobox match what was typed.
+func ListResults(cx *core.Scope, n int) string { return For(cx).ListResults(n) }
+
+// ListResults is the package's ListResults in the language of msgs.
+func (msgs Messages) ListResults(n int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ListResults(n))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ListResults; f != nil {
+			return f(n)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch {
+			case n == 0:
+				b.WriteString("No results")
+			default:
+				switch i18n.Cardinal("en", float64(n)) {
+				case i18n.One:
+					b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(n))))
+					b.WriteString(" result")
+				default:
+					b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(n))))
+					b.WriteString(" results")
+				}
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch {
+			case n == 0:
+				b.WriteString("无结果")
+			default:
+				switch i18n.Cardinal("zh-Hans", float64(n)) {
+				default:
+					b.WriteString(i18n.FormatNumber("zh-Hans", float64(n)))
+					b.WriteString(" 个结果")
+				}
+			}
+			return b.String()
+		}
+	}
+}
+
+// ListSelectAll says "Select all"
+// in the language the app shows under cx.
+//
+// What screen readers say of the checkbox that chooses every item of a select of several values.
+func ListSelectAll(cx *core.Scope) string { return For(cx).ListSelectAll() }
+
+// ListSelectAll is the package's ListSelectAll in the language of msgs.
+func (msgs Messages) ListSelectAll() string { return msgs.text(textListSelectAll) }
 
 // CommandSearch says "Search commands"
 // in the language the app shows under cx.

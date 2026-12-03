@@ -55,18 +55,21 @@ func init() {
 		options(append(looks, openChange)...)...)
 	Register("nsgo/base", map[string]core.Node{"HoverCard": base.HoverCard{}}, options(append(looks, openChange,
 		delayProp("OpenDelay", "openDelay"), delayProp("CloseDelay", "closeDelay"))...)...)
-	Register("nsgo/base", map[string]core.Node{"Select": base.Select{}}, options(openChange,
+	Register("nsgo/base", map[string]core.Node{"Select": base.Select{}}, options(openChange, Event("OnCancel", "reason"),
 		Rename("SearchLabel", "searchAccessibilityLabel"), Rename("ClearButtonLabel", "clearButtonAccessibilityLabel"), Omit("SearchField"),
+		Omit("Parts", "Children", "PopupRef"),
 		custom("Value", optionalString("value"), "value?: string | null"),
 		custom("OnChange", func(p *props, v reflect.Value) {
 			if h := p.handler("onChange"); h != nil {
-				v.Set(reflect.ValueOf(func(value *string) {
+				v.Set(reflect.ValueOf(func(c base.SelectChange) {
 					e := p.r.vm.NewObject()
-					_ = e.Set("value", stringOrNull(value))
+					_ = e.Set("value", stringOrNull(c.Value))
+					_ = e.Set("values", p.r.encode(reflect.ValueOf(c.Values)))
+					_ = e.Set("reason", c.Reason.String())
 					h(e)
 				}))
 			}
-		}, "onChange?: (e: { value: string | null }) => void"))...)
+		}, "onChange?: (e: { value: string | null; values: string[]; reason: string }) => void"))...)
 	Register("nsgo/base", map[string]core.Node{"Calendar": base.Calendar{}}, options(append(calendarOptions(),
 		Omit("Dates", "DefaultDates", "Month", "DefaultMonth", "OnMonthChange", "OnValueChange", "Parts"), rangeStart,
 		typed("Value", custom("Value", dateValueProp("value"), "value?: DatePickerValue"), reflect.TypeFor[base.DateValue]()),
@@ -168,9 +171,19 @@ func init() {
 				}))
 			}
 		}, "onHighlightChange?: (e: { highlighted: string | null }) => void"))...)
-	Register("nsgo/base", map[string]core.Node{"Combobox": base.Combobox{}}, options(openChange,
-		Rename("ClearButtonLabel", "clearButtonAccessibilityLabel"), Omit("Field"),
-		Event("OnChange", "value"), Event("OnConfirm", "value"), Event("OnQueryChange", "query"),
+	Register("nsgo/base", map[string]core.Node{"Combobox": base.Combobox{}}, options(openChange, Event("OnCancel", "reason"),
+		Rename("ClearButtonLabel", "clearButtonAccessibilityLabel"), Omit("Field"), Omit("Parts", "Children", "PopupRef"),
+		Event("OnConfirm", "value"), Event("OnQueryChange", "query"), Event("OnSubmit", "text"),
+		custom("OnChange", func(p *props, v reflect.Value) {
+			if h := p.handler("onChange"); h != nil {
+				v.Set(reflect.ValueOf(func(c base.SelectChange) {
+					e := p.r.vm.NewObject()
+					_ = e.Set("value", p.r.encode(reflect.ValueOf(c.Values)))
+					_ = e.Set("reason", c.Reason.String())
+					h(e)
+				}))
+			}
+		}, "onChange?: (e: { value: string[]; reason: string }) => void"),
 		custom("Value", func(p *props, v reflect.Value) {
 			if p.has("value") {
 				v.Set(reflect.ValueOf(func() []string { return p.r.stringList(p.get("value")) }))

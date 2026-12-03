@@ -349,7 +349,7 @@ func fruit() []base.SelectItem {
 func TestSelectKeysOnADesktop(t *testing.T) {
 	var value *string
 	app := nsgotest.Start(t, func(*core.Scope) core.Node {
-		return base.Select{Items: fruit, OnChange: func(v *string) { value = v }, TestID: "root", Label: "Fruit", ItemClass: "focus:h-[40px]",
+		return base.Select{Items: fruit, OnChange: func(c base.SelectChange) { value = c.Value }, TestID: "root", Label: "Fruit", ItemClass: "focus:h-[40px]",
 			Trigger: core.Text{Content: "Trigger"}}
 	}, nsgotest.Environment(core.Environment{Idiom: core.IdiomDesktop, OS: core.OSMacOS}))
 	app.Key("Tab")

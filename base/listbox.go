@@ -8,6 +8,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/nsgo-dev/nsgo/base/internal/parts"
+	"github.com/nsgo-dev/nsgo/base/locales"
 	"github.com/nsgo-dev/nsgo/core"
 )
 
@@ -23,7 +25,9 @@ import (
 //   - listbox.present lays it out in a dropdown: rows of a virtualized list
 //     in the popup's scroll view, so the popup is as tall as its rows up to
 //     the room it has. The app's RenderItem gets what an item is, never its
-//     state: the row's Selected and Focused states are its classes.
+//     state: the row's Selected and Focused states are its classes. Each
+//     row is a SelectOption, or what a SelectList's Item makes, which finds
+//     its row through a context key.
 
 const (
 	// typeaheadReset is how long typeahead keeps what was typed.
@@ -36,6 +40,9 @@ const (
 	listLit = 32
 	// listInView is the percent of a row that shows when it is in view.
 	listInView = 99.5
+	// listAnnounceDelay is how long typing pauses before screen readers
+	// hear how many items match.
+	listAnnounceDelay = 500 * time.Millisecond
 )
 
 // SelectItem is an item of a Select or a Combobox.
@@ -93,9 +100,15 @@ func newListIndex(items []SelectItem) *listIndex {
 // matching are the items whose folded title holds query, among among
 // when given: the matches of a query this one holds.
 func (x *listIndex) matching(query string, among []int) []int {
+	return x.matchingBy(listFilter{}, query, query, among)
+}
+
+// matchingBy are the items f matches to query, folded, or raw as the app
+// typed it, among among when given.
+func (x *listIndex) matchingBy(f listFilter, query, raw string, among []int) []int {
 	out := make([]int, 0, len(x.items))
 	hit := func(i int) {
-		if query == "" || strings.Contains(x.folded[i], query) {
+		if query == "" || f.hit(x, i, query, raw) {
 			out = append(out, i)
 		}
 	}
@@ -307,12 +320,34 @@ type listQuery struct {
 	def        func() string
 }
 
+// listOptions are how a list matches and keeps its query.
+type listOptions struct {
+	query  listQuery
+	filter listFilter
+	// keepQuery keeps the query as the list closes and opens, an
+	// autocomplete's text, and noFirst leaves an edit highlighting
+	// nothing.
+	keepQuery, noFirst bool
+	// announce has screen readers hear how many items match as the user
+	// edits the query.
+	announce bool
+}
+
+// listDrag is a press on a trigger that opened its list, dragged onto
+// the rows while the button is down: over is the row's item it is on, -1
+// none.
+type listDrag struct {
+	active bool
+	over   int
+}
+
 // listbox is the list's state.
 type listbox struct {
 	cx         *core.Scope
 	items      func() []SelectItem
 	searchable func() bool
 	query      listQuery
+	opts       listOptions
 	own        *core.Signal[string]
 	index      *core.Memo[*listIndex]
 	shown      *core.Memo[*listShown]
@@ -320,9 +355,14 @@ type listbox struct {
 	// row reads it.
 	highlight *core.Signal[int]
 	lit       [listLit]*core.Signal[int]
-	// highlighted is its value, which it follows when the items change.
+	// highlighted is its value, which it follows when the items change,
+	// and byKeys whether a key or an edit put it there, not the pointer.
 	highlighted *string
-	open        bool
+	byKeys      *core.Signal[bool]
+	drag        listDrag
+	// announced counts the edits, so only the last one's count is said.
+	announced int
+	open      bool
 	// first and last are the rows in view, known once the list said.
 	first, last int
 	known       bool
@@ -334,9 +374,13 @@ type listbox struct {
 	a11y *core.Signal[int]
 }
 
-func newListbox(cx *core.Scope, items func() []SelectItem, searchable func() bool, query listQuery) *listbox {
-	lb := &listbox{cx: cx, items: items, searchable: searchable, query: query, own: core.NewSignal(cx, ""),
-		highlight: core.NewSignal(cx, -1), reveal: -1, list: new(core.Ref), a11y: core.NewSignal(cx, -1)}
+func newListbox(cx *core.Scope, items func() []SelectItem, searchable func() bool, opts listOptions) *listbox {
+	query := opts.query
+	lb := &listbox{cx: cx, items: items, searchable: searchable, query: query, opts: opts, own: core.NewSignal(cx, ""),
+		highlight: core.NewSignal(cx, -1), byKeys: core.NewSignal(cx, false), reveal: -1, list: new(core.Ref), a11y: core.NewSignal(cx, -1)}
+	if opts.keepQuery && query.def != nil {
+		lb.own.Set(core.Untracked(cx, query.def))
+	}
 	for i := range lb.lit {
 		lb.lit[i] = core.NewSignal(cx, -1)
 	}
@@ -345,12 +389,13 @@ func newListbox(cx *core.Scope, items func() []SelectItem, searchable func() boo
 	var lastQuery string
 	var lastMatches []int
 	lb.shown = core.NewMemoFunc(cx, func() *listShown {
-		x, q := lb.index.Get(), strings.ToLower(lb.queryNow())
+		x, raw := lb.index.Get(), lb.queryNow()
+		q := strings.ToLower(raw)
 		var among []int
-		if x == lastIndex && lastQuery != "" && strings.Contains(q, lastQuery) {
+		if x == lastIndex && opts.filter.narrows(lastQuery, q) {
 			among = lastMatches
 		}
-		matches := x.matching(q, among)
+		matches := x.matchingBy(opts.filter, q, raw, among)
 		lastIndex, lastQuery, lastMatches = x, q, matches
 		return newListShown(x, matches)
 	}, func(a, b *listShown) bool { return a == b })
@@ -378,7 +423,7 @@ func newListbox(cx *core.Scope, items func() []SelectItem, searchable func() boo
 			same := now == last || now != nil && last != nil && *now == *last
 			last = now
 			if !same && now != nil && lb.open {
-				cx.Untrack(lb.highlightFirst)
+				cx.Untrack(lb.queried)
 			}
 		})
 	}
@@ -405,6 +450,7 @@ func (lb *listbox) defaultQuery() string {
 // setHighlight highlights item; by a key it is revealed and screen readers
 // hear of it.
 func (lb *listbox) setHighlight(item int, keyboard bool) {
+	lb.byKeys.Set(keyboard && item >= 0)
 	lb.highlighted = nil
 	x := lb.index.GetUntracked()
 	if item >= 0 && item < len(x.items) {
@@ -454,7 +500,9 @@ func (lb *listbox) page() int {
 // opened starts the query, the pointer and typeahead again and highlights
 // the item initial picks.
 func (lb *listbox) opened(initial func(s *listShown, items []SelectItem) int) {
-	lb.own.Set(lb.defaultQuery())
+	if !lb.opts.keepQuery {
+		lb.own.Set(lb.defaultQuery())
+	}
 	lb.open, lb.pointer, lb.known, lb.reveal = true, nil, false, -1
 	lb.a11y.Set(-1)
 	lb.ahead.clear()
@@ -463,8 +511,10 @@ func (lb *listbox) opened(initial func(s *listShown, items []SelectItem) int) {
 
 // closed leaves the query at its default.
 func (lb *listbox) closed() {
-	lb.open = false
-	lb.own.Set(lb.defaultQuery())
+	lb.open, lb.drag = false, listDrag{}
+	if !lb.opts.keepQuery {
+		lb.own.Set(lb.defaultQuery())
+	}
 	lb.a11y.Set(-1)
 	lb.ahead.clear()
 }
@@ -476,7 +526,36 @@ func (lb *listbox) edited(query string) {
 		return
 	}
 	lb.own.Set(query)
-	lb.highlightFirst()
+	lb.queried()
+}
+
+// setQuery makes query the list's own, as the user left it, highlighting
+// nothing new.
+func (lb *listbox) setQuery(query string) {
+	if lb.query.controlled == nil || lb.query.controlled() == nil {
+		lb.own.Set(query)
+	}
+}
+
+// queried follows a new query: the first match is highlighted, and screen
+// readers hear how many items match.
+func (lb *listbox) queried() {
+	if lb.opts.noFirst {
+		lb.setHighlight(-1, false)
+	} else {
+		lb.highlightFirst()
+	}
+	if !lb.opts.announce || !core.Untracked(lb.cx, lb.cx.Env().ScreenReader) {
+		return
+	}
+	lb.announced++
+	at := lb.announced
+	// Said once typing pauses, of what the last edit shows.
+	lb.cx.AfterFunc(listAnnounceDelay, func() {
+		if at == lb.announced && lb.open {
+			lb.cx.Announce(locales.ListResults(lb.cx, len(lb.shown.GetUntracked().items)))
+		}
+	})
 }
 
 func (lb *listbox) highlightFirst() {
@@ -549,6 +628,30 @@ func (lb *listbox) hovered(item int, at core.Point) {
 	}
 }
 
+// dragged is a drag from the trigger moving over item's row, to at: it is
+// highlighted, and a release chooses it.
+func (lb *listbox) dragged(item int, at core.Point) {
+	lb.pointer = nil
+	lb.hovered(item, at)
+	lb.drag.over = -1
+	if lb.highlight.GetUntracked() == item {
+		lb.drag.over = item
+	}
+}
+
+// startDrag follows a press on the trigger that opened the list.
+func (lb *listbox) startDrag() { lb.drag = listDrag{active: true, over: -1} }
+
+// released ends a drag from the trigger at at: the row it is over is
+// chosen, none keeping the list open.
+func (lb *listbox) released(at core.Point, choose func(int, SelectChange)) {
+	d := lb.drag
+	lb.drag = listDrag{}
+	if d.active && d.over >= 0 {
+		choose(d.over, SelectChange{Reason: SelectChangeItemPress, Press: core.PressEvent{PagePosition: at}})
+	}
+}
+
 // typeAhead jumps the highlight to the item r, with what was typed before
 // it, leads to.
 func (lb *listbox) typeAhead(r rune) {
@@ -561,7 +664,8 @@ func (lb *listbox) typeAhead(r rune) {
 // the highlight around the ends, Home and End to the first and last, Page
 // Up and Down by a page, Return chooses and, without a search field, Space.
 // With a search field they fire while it edits, Home and End staying its.
-func (lb *listbox) keys(open func() bool, choose func(int)) core.Node {
+// Return with nothing highlighted runs none, when set.
+func (lb *listbox) keys(open func() bool, choose func(int, SelectChange), none func()) core.Node {
 	return core.Show{When: open, Then: func(*core.Scope) core.Node {
 		return core.Dynamic(func(cx *core.Scope) core.Node {
 			searchable := lb.searchable()
@@ -584,7 +688,9 @@ func (lb *listbox) keys(open func() bool, choose func(int)) core.Node {
 			move("pagedown", when, func() listMove { return listMove{movePageDown, lb.page()} })
 			accept := func() {
 				if item := lb.highlight.GetUntracked(); item >= 0 {
-					choose(item)
+					choose(item, SelectChange{Reason: SelectChangeKey, Press: core.PressEvent{Keyboard: true}})
+				} else if none != nil {
+					none()
 				}
 			}
 			bind("enter", when, false, accept)
@@ -612,6 +718,7 @@ type listSearch struct {
 	class, placeholder, label  string
 	placeholderFunc, labelFunc func() string
 	style                      core.Style
+	styleFunc                  func() core.Style
 	// field draws the input, the input itself when nil.
 	field func(core.Input) core.Node
 }
@@ -635,43 +742,73 @@ type listParts struct {
 	renderGroup func(SelectGroup) core.Node
 	empty       core.Node
 	// listLabel names the rows' list for screen readers, and keyboardTaps is what a tap on them does to the software keyboard.
-	listLabel    string
-	keyboardTaps core.KeyboardTaps
+	listLabel     string
+	listLabelFunc func() string
+	keyboardTaps  core.KeyboardTaps
+	// itemNode and groupNode make a row, a SelectOption and a
+	// SelectGroupLabel when nil, and onLoadMore hears the rows' end come
+	// near.
+	itemNode   func(item func() SelectItemState) core.Node
+	groupNode  func(group func() SelectGroup) core.Node
+	onLoadMore func()
 }
 
 // listHooks are what the list asks of its component.
 type listHooks struct {
 	open     func() bool
 	selected func(value string) bool
-	choose   func(item int)
+	choose   func(item int, c SelectChange)
 	// queryChanged hears the user typing in the search field.
 	queryChanged func(string)
 	dismiss      func(Reason)
 	shown        func(bool)
 }
 
-// present is the list while it is open.
-func (lb *listbox) present(cx *core.Scope, anchor *core.Ref, width *core.Signal[core.Points], onContent bool, p listParts, h listHooks) core.Node {
-	return dropdown{anchor: anchor, onContent: onContent, width: width, cover: p.cover, frame: p.frame, open: h.open, dismiss: h.dismiss, shown: h.shown,
-		content: func(onSheet bool) []core.Node { return lb.content(onSheet, p, h) }}.node(cx)
+// present is the list while it is open, in d, which says where.
+func (lb *listbox) present(cx *core.Scope, d dropdown, p listParts, h listHooks) core.Node {
+	d.cover, d.frame, d.open, d.dismiss, d.shown = p.cover, p.frame, h.open, h.dismiss, h.shown
+	d.content = func(onSheet bool) []core.Node { return lb.content(onSheet, p, h) }
+	return d.node(cx)
 }
 
 func (lb *listbox) content(onSheet bool, p listParts, h listHooks) []core.Node {
 	var nodes []core.Node
 	if f := p.search; f != nil {
 		nodes = append(nodes, core.Show{When: lb.searchable, Then: func(*core.Scope) core.Node {
-			return drawnField(f.field, core.Input{Value: lb.queryNow, Placeholder: f.placeholder, PlaceholderFunc: f.placeholderFunc, Label: f.label, LabelFunc: f.labelFunc, Class: f.class, Style: f.style,
-				// Desktops type into it at once; a touch screen's keyboard
-				// comes when the user asks.
-				AutoFocus: !onSheet,
-				OnChange: func(text string) {
-					lb.edited(text)
-					if h.queryChanged != nil {
-						h.queryChanged(text)
-					}
-				}})
+			return drawnField(f.field, lb.searchInput(onSheet, f, h))
 		}})
 	}
+	nodes = append(nodes, lb.rows(p, h, p.list, nil))
+	if p.empty != nil {
+		nodes = append(nodes, core.Show{When: lb.empty, Then: func(*core.Scope) core.Node { return p.empty }})
+	}
+	if f := p.footer; f != nil && f.content != nil {
+		nodes = append(nodes, core.View{Class: f.class, Style: f.style, Children: []core.Node{f.content}})
+	}
+	return nodes
+}
+
+// empty reports whether no row shows, tracked.
+func (lb *listbox) empty() bool { return len(lb.shown.Get().rows) == 0 }
+
+// searchInput is the search field.
+func (lb *listbox) searchInput(onSheet bool, f *listSearch, h listHooks) core.Input {
+	return core.Input{Value: lb.queryNow, Placeholder: f.placeholder, PlaceholderFunc: f.placeholderFunc, Label: f.label, LabelFunc: f.labelFunc,
+		Class: f.class, Style: f.style, StyleFunc: f.styleFunc,
+		// Desktops type into it at once; a touch screen's keyboard comes
+		// when the user asks.
+		AutoFocus: !onSheet,
+		OnChange: func(text string) {
+			lb.edited(text)
+			if h.queryChanged != nil {
+				h.queryChanged(text)
+			}
+		}}
+}
+
+// rows are the rows in a scroll view of the look of list, with around
+// the view an app's SelectList places, when set.
+func (lb *listbox) rows(p listParts, h listHooks, list part, around func(core.Node) core.Node) core.Node {
 	rows := core.List{Ref: lb.list, Viewport: core.ListViewportParent, EstimatedSize: 32,
 		Count: func() int { return len(lb.shown.Get().rows) },
 		Key: func(i int) any {
@@ -680,24 +817,20 @@ func (lb *listbox) content(onSheet bool, p listParts, h listHooks) []core.Node {
 			}
 			return i
 		},
-		Row:                   func(cx *core.Scope, r core.ListRow) core.Node { return lb.row(cx, r, p, h) },
+		Row:                   func(cx *core.Scope, r core.ListRow) core.Node { return lb.row(cx, r, &p, h) },
 		ViewabilityConfig:     core.ViewabilityConfig{ItemVisiblePercentThreshold: listInView},
-		OnViewableItemsChange: lb.viewable}
-	listStyle := core.Style{FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)}.Merge(p.list.Style)
-	nodes = append(nodes, core.Scroll{Role: core.RoleListbox, Label: p.listLabel, Behavior: core.ScrollBehavior{KeyboardShouldPersistTaps: p.keyboardTaps},
-		Class: p.list.Class, Style: listStyle, StyleFunc: p.list.Fn, Children: []core.Node{rows}})
-	if p.empty != nil {
-		nodes = append(nodes, core.Show{When: func() bool { return len(lb.shown.Get().rows) == 0 },
-			Then: func(*core.Scope) core.Node { return p.empty }})
+		OnViewableItemsChange: lb.viewable, OnLoadMore: p.onLoadMore}
+	listStyle := core.Style{FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)}.Merge(list.Style)
+	scroll := core.Scroll{Role: core.RoleListbox, Label: p.listLabel, LabelFunc: p.listLabelFunc, Behavior: core.ScrollBehavior{KeyboardShouldPersistTaps: p.keyboardTaps},
+		Class: list.Class, Style: listStyle, StyleFunc: list.Fn, Children: []core.Node{rows}}
+	if around != nil {
+		return around(scroll)
 	}
-	if f := p.footer; f != nil && f.content != nil {
-		nodes = append(nodes, core.View{Class: f.class, Style: f.style, Children: []core.Node{f.content}})
-	}
-	return nodes
+	return scroll
 }
 
 // row is the row at r: a section's header or an item.
-func (lb *listbox) row(cx *core.Scope, r core.ListRow, p listParts, h listHooks) core.Node {
+func (lb *listbox) row(cx *core.Scope, r core.ListRow, p *listParts, h listHooks) core.Node {
 	entry := core.NewMemo(cx, func() listRow {
 		if rows := lb.shown.Get().rows; r.Index() < len(rows) {
 			return rows[r.Index()]
@@ -705,41 +838,77 @@ func (lb *listbox) row(cx *core.Scope, r core.ListRow, p listParts, h listHooks)
 		return listRow{item: -1}
 	})
 	return core.Show{When: func() bool { return entry.Get().header },
-		Then: func(cx *core.Scope) core.Node { return lb.headerRow(entry, p) },
+		Then: func(cx *core.Scope) core.Node { return lb.headerRow(cx, entry, p) },
 		Else: func(cx *core.Scope) core.Node { return lb.itemRow(cx, entry, p, h) }}
 }
 
-func (lb *listbox) headerRow(entry *core.Memo[listRow], p listParts) core.Node {
-	content := core.Node(core.Text{ContentFunc: func() string { return entry.Get().title }})
-	if p.renderGroup != nil {
-		content = core.Dynamic(func(*core.Scope) core.Node {
-			e := entry.Get()
-			if !e.header {
-				return nil
-			}
-			return p.renderGroup(SelectGroup{Title: e.title})
-		})
-	}
-	return core.View{Role: core.RoleHeader, NoFocus: true, Class: p.group.Class, Style: p.group.Style, StyleFunc: p.group.Fn,
-		Children: []core.Node{content}}
+// selectGroupRow is a section's header, which its SelectGroupLabel shows.
+type selectGroupRow struct {
+	p     *listParts
+	group *core.Memo[SelectGroup]
 }
 
-func (lb *listbox) itemRow(cx *core.Scope, row *core.Memo[listRow], p listParts, h listHooks) core.Node {
-	index := func() int { return row.Get().item }
-	item := core.NewMemo(cx, func() SelectEntry {
-		i := index()
+var selectGroupKey = core.NewKey[*selectGroupRow]("base.selectGroup", nil)
+
+func (lb *listbox) headerRow(cx *core.Scope, entry *core.Memo[listRow], p *listParts) core.Node {
+	g := &selectGroupRow{p: p, group: core.NewMemo(cx, func() SelectGroup { return SelectGroup{Title: entry.Get().title} })}
+	selectGroupKey.Provide(cx, g)
+	if p.groupNode != nil {
+		return p.groupNode(g.group.Get)
+	}
+	return SelectGroupLabel{}
+}
+
+// selectRow is an item's row, which its SelectOption shows.
+type selectRow struct {
+	lb    *listbox
+	p     *listParts
+	h     listHooks
+	row   *core.Memo[listRow]
+	item  *core.Memo[SelectEntry]
+	state *core.Memo[SelectItemState]
+}
+
+var selectRowKey = core.NewKey[*selectRow]("base.selectRow", nil)
+
+func (lb *listbox) itemRow(cx *core.Scope, row *core.Memo[listRow], p *listParts, h listHooks) core.Node {
+	r := &selectRow{lb: lb, p: p, h: h, row: row}
+	r.item = core.NewMemo(cx, func() SelectEntry {
+		i := row.Get().item
 		if items := lb.index.Get().items; i >= 0 && i < len(items) {
 			it := items[i]
 			return SelectEntry{Value: it.Value, Title: it.Title, Disabled: it.Disabled, Group: it.Group, Index: i}
 		}
 		return SelectEntry{Index: -1}
 	})
-	disabled := func() bool { return item.Get().Disabled }
-	highlighted := core.NewMemo(cx, func() bool { i := index(); return i >= 0 && lb.isHighlighted(i) })
-	selected := core.NewMemo(cx, func() bool { e := item.Get(); return e.Index >= 0 && h.selected(e.Value) })
-	me := new(core.Ref)
+	highlighted := core.NewMemo(cx, func() bool { i := row.Get().item; return i >= 0 && lb.isHighlighted(i) })
+	selected := core.NewMemo(cx, func() bool { e := r.item.Get(); return e.Index >= 0 && h.selected(e.Value) })
+	r.state = core.NewMemoFunc(cx, func() SelectItemState {
+		e := r.item.Get()
+		s := SelectItemState{Value: e.Value, Title: e.Title, Group: e.Group, Index: e.Index, Disabled: e.Disabled,
+			Highlighted: highlighted.Get(), Selected: selected.Get()}
+		if lb.searchable() {
+			s.Matches = lb.opts.filter.ranges(e.Title, strings.ToLower(lb.queryNow()))
+		}
+		return s
+	}, func(a, b SelectItemState) bool {
+		return a.Value == b.Value && a.Title == b.Title && a.Group == b.Group && a.Index == b.Index && a.Disabled == b.Disabled &&
+			a.Highlighted == b.Highlighted && a.Selected == b.Selected && slices.Equal(a.Matches, b.Matches)
+	})
+	selectRowKey.Provide(cx, r)
+	if p.itemNode != nil {
+		return p.itemNode(r.state.Get)
+	}
+	return SelectOption{}
+}
+
+// view is the row's view: the option assistive technology hears, which
+// the pointer highlights and a press chooses.
+func (r *selectRow) view(cx *core.Scope, a SelectOption) core.View {
+	lb, p, h := r.lb, r.p, r.h
+	me := refOr(a.Ref)
 	cx.Effect(func() {
-		if i := index(); i >= 0 && lb.a11y.Get() == i {
+		if i := r.row.Get().item; i >= 0 && lb.a11y.Get() == i {
 			cx.Untrack(func() {
 				me.SetAccessibilityFocus()
 				lb.a11y.Set(-1)
@@ -748,55 +917,90 @@ func (lb *listbox) itemRow(cx *core.Scope, row *core.Memo[listRow], p listParts,
 	})
 	desktop := core.Untracked(cx, cx.Env().Desktop)
 	downed := false
-	choose := func() {
+	choose := func(ev core.PressEvent) {
 		if !core.Untracked(cx, h.open) {
 			return
 		}
-		if e := item.GetUntracked(); e.Index >= 0 && !e.Disabled {
-			h.choose(e.Index)
+		if e := r.item.GetUntracked(); e.Index >= 0 && !e.Disabled {
+			h.choose(e.Index, SelectChange{Reason: SelectChangeItemPress, Press: ev})
 		}
 	}
-	content := core.Node(core.Text{ContentFunc: func() string { return item.Get().Title }})
-	if p.renderItem != nil {
-		content = core.Dynamic(func(*core.Scope) core.Node {
-			e := item.Get()
-			if e.Index < 0 {
-				return nil
-			}
-			return p.renderItem(e)
-		})
+	children := a.Children
+	if len(children) == 0 {
+		content := core.Node(core.Text{ContentFunc: func() string { return r.item.Get().Title }})
+		if p.renderItem != nil {
+			content = core.Dynamic(func(*core.Scope) core.Node {
+				e := r.item.Get()
+				if e.Index < 0 {
+					return nil
+				}
+				return p.renderItem(e)
+			})
+		}
+		children = []core.Node{content}
 	}
-	children := []core.Node{content}
 	if c := p.cover; c != nil {
-		children = append(children, core.Show{When: selected.Get, Then: func(*core.Scope) core.Node {
+		children = append(slices.Clip(children), core.Show{When: func() bool { return r.state.Get().Selected }, Then: func(*core.Scope) core.Node {
 			return core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)},
 				NoFocus: true, PointerEvents: core.PointerEventsNone, Ref: c.view,
 				OnLayout: func(core.Bounds) { c.shown.Set(true) }}
 		}})
 	}
-	return core.View{Ref: me, Role: core.RoleOption, NoFocus: true, Disabled: disabled, Selected: selected.Get,
-		LabelFunc:  func() string { return item.Get().Title },
-		PartStates: func() core.PartStates { return core.PartStates{Focused: highlighted.Get()} },
-		Class:      p.item.Class, Style: p.item.Style, StyleFunc: p.item.Fn,
-		// The pointer highlights a row, as long as no button is down.
+	look := parts.Part{Class: parts.JoinClasses(p.item.Class, a.Class), Style: p.item.Style.Merge(a.Style), Fn: p.item.Fn}
+	if a.StyleFunc != nil {
+		own := look.Fn
+		look.Fn = func() core.Style {
+			var s core.Style
+			if own != nil {
+				s = own()
+			}
+			return s.Merge(a.StyleFunc())
+		}
+	}
+	item := func() int { return r.row.GetUntracked().item }
+	return core.View{Ref: me, Role: core.RoleOption, NoFocus: true, TestID: a.TestID,
+		Disabled: func() bool { return r.state.Get().Disabled }, Selected: func() bool { return r.state.Get().Selected },
+		LabelFunc: func() string { return r.item.Get().Title },
+		PartStates: func() core.PartStates {
+			s := r.state.Get()
+			return core.PartStates{Focused: s.Highlighted, Selected: s.Selected, Disabled: s.Disabled}
+		},
+		Class: look.Class, Style: look.Style, StyleFunc: look.Fn,
+		// The pointer highlights a row as long as no button is down, or
+		// while a press on the trigger drags over the rows.
 		OnMouseMove: func(e core.MouseEvent) {
-			if e.PressedButton == core.MouseButtonNone {
-				if i := row.GetUntracked().item; i >= 0 {
-					lb.hovered(i, e.PagePosition)
-				}
+			i := item()
+			switch {
+			case i < 0:
+			case e.PressedButton == core.MouseButtonNone:
+				lb.hovered(i, e.PagePosition)
+			case lb.drag.active:
+				lb.dragged(i, e.PagePosition)
+			}
+		},
+		OnMouseLeave: func(core.MouseEvent) {
+			if lb.drag.active && lb.drag.over == item() {
+				lb.drag.over = -1
+			}
+		},
+		// A platform that reports the release where it is, rather than
+		// to the trigger the press began on.
+		OnMouseUp: func(e core.MouseButtonEvent) {
+			if lb.drag.active {
+				lb.released(e.PagePosition, h.choose)
 			}
 		},
 		// Desktops choose as the button goes down, so a search field keeps
 		// the keyboard focus; the press that ends it chooses nothing more.
-		OnPressDown: func(core.PressEvent) {
+		OnPressDown: func(e core.PressEvent) {
 			if desktop {
 				downed = true
-				choose()
+				choose(e)
 			}
 		},
-		OnPress: func(core.PressEvent) {
+		OnPress: func(e core.PressEvent) {
 			if !downed {
-				choose()
+				choose(e)
 			}
 			downed = false
 		},

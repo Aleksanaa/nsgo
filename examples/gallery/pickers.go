@@ -214,12 +214,12 @@ func baseSelectForm(cx *core.Scope, value *core.Signal[string], searchable, clea
 			Label: tr.LibFruit(), Offset: 4, Margin: 8, Style: bareBox.Merge(core.Style{Width: core.Pt(200)}), StyleFunc: bareInk(cx),
 			PopupStyle: barePanel, PopupStyleFunc: barePopup(cx), ItemClass: bareRows, BackdropStyle: bareBackdrop,
 			Trigger: bareTextf(cx, picked), ClearButton: bareText(cx, "×"), ClearButtonLabel: tr.LibFruit(),
-			OnChange: func(v *string) {
-				if v == nil {
+			OnChange: func(c base.SelectChange) {
+				if c.Value == nil {
 					value.Set("")
 					return
 				}
-				value.Set(*v)
+				value.Set(*c.Value)
 			}}
 	}}
 }
@@ -232,7 +232,7 @@ func baseComboboxForm(cx *core.Scope, value *core.Signal[[]string], multiple *co
 				Style: bareBox, StyleFunc: bareField(cx), InputStyle: core.Style{FlexGrow: 1},
 				PopupStyle: barePanel, PopupStyleFunc: barePopup(cx), ItemClass: bareRows, BackdropStyle: bareBackdrop,
 				Empty:    bareText(cx, tr.PickerNothingFound()),
-				OnChange: value.Set}
+				OnChange: func(c base.SelectChange) { value.Set(c.Values) }}
 		})
 	}}
 }

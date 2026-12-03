@@ -147,7 +147,7 @@ base.Select{
 		return []base.SelectItem{{Value: "s", Title: "小"}, {Value: "m", Title: "中"}}
 	},
 	Value:      choice.Get,
-	OnChange:   choice.Set,
+	OnChange:   func(c base.SelectChange) { choice.Set(c.Value) },
 	Label:      "尺寸",
 	Style:      core.Style{Height: core.Pt(28), Padding: core.Symmetric(4, 10), BorderWidth: 1, CornerRadius: 6},
 	PopupStyle: core.Style{Padding: core.All(4), CornerRadius: 8},
@@ -155,7 +155,11 @@ base.Select{
 }
 ```
 
-相邻的同 `Group` 项共用一个表头，typeahead 按项的标题匹配，`SearchField` 绘制你自己的搜索框，`Cleanable` 显示清除按钮。`OnCancel` 收到 Escape、返回和点击外部。
+相邻的同 `Group` 项共用一个表头，typeahead 按项的标题匹配，`SearchField` 绘制你自己的搜索框，`Cleanable` 显示清除按钮。`OnChange` 收到 `base.SelectChange`：值、它的 `Reason`（点按某行、Return、typeahead、清除按钮或全选）以及造成它的 `Press`，其 `Keyboard` 表示由按键造成。`OnCancel` 收到 Escape、返回和点击外部，并带上原因。在桌面上，触发器在按键按下时打开列表，拖到某行上松开即选中该行。`Multiple` 在 `Values` 里保存多个值，每次选择切换一项并保持列表打开。`Loading`、`Error` 和 `OnLoadMore` 跟随列表接近末尾时加载的项，`ValueTitle` 给出项尚未到来的值的标题。
+
+设置 `Parts: true` 后，由应用放置内含 `SelectValue` 的 `SelectTrigger`、`SelectClear`，以及装着 `SelectSearch`、`SelectList`、`SelectEmpty`、`SelectStatus`、`SelectSeparator` 和（`Multiple` 时）`SelectAll` 的 `SelectContent`。`SelectList.Item` 生成每一行 `SelectOption`，行内内容通过 `base.SelectItemStateOf(cx)` 读取它的值、标题、高亮、选中状态以及查询匹配到的标题片段。每个部件都接受 `Ref` 和 `Hooks`；行的高亮、选中和禁用状态以及触发器的 `data-placeholder` 都是部件状态。`KeepMounted`、`PopupRef` 和报告弹层实际方向、对齐与尺寸的 `OnPosition` 设置弹层，`NoItemAlign` 让弹层按 `Placement` 和 `Align` 放置，而不是把选中行对齐到触发器上。
+
+`base.Combobox` 是同一列表上方的输入框，除 `ComboboxInput`、`ComboboxTrigger` 和 `ComboboxClear` 外使用同样的弹层部件。`Filter` 决定输入如何匹配标题（包含、词首、前缀、模糊或不过滤），`Match` 是应用自己的匹配方式。设置 `Autocomplete` 后，输入的文本就是值：`InlineComplete` 在输入框里补全第一个匹配项的标题，按 End 或 Right 接受；`SubmitOnSelect` 把选择报告给 `OnSubmit`；`OpenOnFocus` 在输入框获得焦点时打开列表。输入停顿后，读屏软件会播报匹配项的数量。
 
 ## Tabs
 

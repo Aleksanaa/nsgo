@@ -79,6 +79,12 @@ listNothingFound:
 listSearch:
   message: "Search"
   description: What a styled picker says for this part.
+listResults:
+  message: "{n, plural, =0 {No results} one {# result} other {# results}}"
+  description: What screen readers hear of how many items of a select or a combobox match what was typed.
+listSelectAll:
+  message: "Select all"
+  description: What screen readers say of the checkbox that chooses every item of a select of several values.
 commandSearch:
   message: "Search commands"
   description: What screen readers say of a command palette's search field.

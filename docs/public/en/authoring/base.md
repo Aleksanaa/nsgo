@@ -149,7 +149,7 @@ base.Select{
 		return []base.SelectItem{{Value: "s", Title: "Small"}, {Value: "m", Title: "Medium"}}
 	},
 	Value:      choice.Get,
-	OnChange:   choice.Set,
+	OnChange:   func(c base.SelectChange) { choice.Set(c.Value) },
 	Label:      "Size",
 	Style:      core.Style{Height: core.Pt(28), Padding: core.Symmetric(4, 10), BorderWidth: 1, CornerRadius: 6},
 	PopupStyle: core.Style{Padding: core.All(4), CornerRadius: 8},
@@ -157,7 +157,11 @@ base.Select{
 }
 ```
 
-Adjacent items with the same `Group` share a header, typeahead matches the items' titles, `SearchField` draws a search field of your own, and `Cleanable` shows a clear button. `OnCancel` hears Escape, back and a press outside.
+Adjacent items with the same `Group` share a header, typeahead matches the items' titles, `SearchField` draws a search field of your own, and `Cleanable` shows a clear button. `OnChange` hears a `base.SelectChange`: the value, its `Reason` (a row's press, Return, typeahead, the clear button or select all) and the `Press` that made it, whose `Keyboard` says a key did. `OnCancel` hears Escape, back and a press outside, with the reason. On desktops the trigger opens the list as the button goes down, and a drag onto a row chooses it where the button comes up. `Multiple` holds several values in `Values`, which a choice toggles, leaving the list open. `Loading`, `Error` and `OnLoadMore` follow items that load as the list nears its end, and `ValueTitle` names a value whose item has not come yet.
+
+With `Parts: true` the app places a `SelectTrigger` with a `SelectValue` inside, a `SelectClear` and a `SelectContent` holding a `SelectSearch`, a `SelectList`, a `SelectEmpty`, a `SelectStatus`, `SelectSeparator`s and, with `Multiple`, a `SelectAll`. `SelectList.Item` makes each row, a `SelectOption`, whose content reads its value, title, highlight, selection and the parts of its title the query matched through `base.SelectItemStateOf(cx)`. Each part takes a `Ref` and `Hooks`; a row's highlighted, selected and disabled states and the trigger's `data-placeholder` are part states. `KeepMounted`, `PopupRef` and `OnPosition`, which reports the side, the alignment and the sizes the popup took, set the popup, and `NoItemAlign` places it by `Placement` and `Align` rather than over the selected row.
+
+`base.Combobox` is a field over the same list, with the same popup parts beside `ComboboxInput`, `ComboboxTrigger` and `ComboboxClear`. `Filter` is how typing matches the titles (contains, word start, prefix, fuzzy or none), and `Match` the app's own way. With `Autocomplete` the typed text is the value: `InlineComplete` completes the first match's title in the field, End or Right taking it, `SubmitOnSelect` reports a choice to `OnSubmit`, and `OpenOnFocus` opens the list as the field takes the focus. Screen readers hear how many items match once typing pauses.
 
 ## Tabs
 

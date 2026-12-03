@@ -137,7 +137,8 @@ func (s Select[T]) Render(cx *core.Scope) core.Node {
 			}
 			return nil
 		},
-		OnChange: func(v *string) {
+		OnChange: func(c base.SelectChange) {
+			v := c.Value
 			if v == nil {
 				if s.OnClear != nil {
 					s.OnClear()

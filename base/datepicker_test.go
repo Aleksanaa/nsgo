@@ -125,3 +125,26 @@ func TestDatePickerClosesOnSelect(t *testing.T) {
 		t.Fatalf("picked %+v, still open %v", got, app.Exists(day))
 	}
 }
+
+// A picker kept mounted makes its popup's content once.
+func TestDatePickerKeepsItsContentMounted(t *testing.T) {
+	makes := 0
+	app := nsgotest.Start(t, func(*core.Scope) core.Node {
+		return DatePicker{Parts: true, KeepMounted: true, Children: []core.Node{
+			DatePickerTrigger{TestID: "trigger", Children: []core.Node{core.Text{Content: "Open"}}},
+			DatePickerContent{Children: []core.Node{core.Func(func(*core.Scope) core.Node {
+				makes++
+				return core.Text{Content: "Inside"}
+			})}},
+		}}
+	}, nsgotest.Environment(core.Environment{Idiom: core.IdiomDesktop, OS: core.OSMacOS}))
+	app.Press("id:trigger")
+	if !app.Exists("text:Inside") {
+		t.Fatal("the content did not show")
+	}
+	app.Key("escape")
+	app.Press("id:trigger")
+	if makes != 1 || !app.Exists("text:Inside") {
+		t.Fatalf("the content was made %d times", makes)
+	}
+}

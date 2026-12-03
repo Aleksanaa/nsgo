@@ -249,7 +249,7 @@ base.CommandItem.Label base.CommandItem.Description base.DateField.Label base.Da
 base.DatePickerInput.Label base.DatePickerInput.Placeholder base.DatePickerPreset.Label base.DatePickerTrigger.Label base.DatePreset.Label
 base.Link.Label base.Link.Hint base.List.Label
 base.Pagination.Label base.PaginationControl.Label base.CalendarControl.Label base.ResizableHandle.Label base.RadioGroup.Label base.ResizeHandle.Label
-base.Scrollbar.Label base.ScrollbarLook.Label base.SelectEntry.Title base.SelectGroup.Title
+base.Scrollbar.Label base.ScrollbarLook.Label base.SelectEntry.Title base.SelectGroup.Title base.SelectItemState.Title
 base.SelectItem.Title base.Submenu.Label base.SuggestItem.Label base.SuggestList.Label base.Switch.Hint
 base.Table.Label base.TimeField.Label base.TimeFieldSegmentEntry.Label base.Toggle.Label base.Toggle.Hint
 base.ToggleGroup.Label base.Toolbar.Label base.ToolbarGroup.Label base.Tree.Label base.TreeEntry.Label
