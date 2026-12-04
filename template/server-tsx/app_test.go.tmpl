@@ -1,0 +1,26 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"testing"
+
+	"github.com/nsgo-dev/nsgo/nsgotest"
+
+	"{{.Module}}/server/servertest"
+)
+
+// TestMain answers the app's requests with the real API, in the test's process on SQLite in memory, for the tests in app.test.tsx, and gives the platform the main thread under nsgo test -target.
+func TestMain(m *testing.M) {
+	nsgotest.MainFunc(func() int {
+		h, closeDB, err := servertest.Open()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		defer closeDB()
+		client = servertest.Client(h)
+		serverURL = "http://server.test"
+		return m.Run()
+	})
+}

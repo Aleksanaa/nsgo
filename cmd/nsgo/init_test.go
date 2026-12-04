@@ -12,16 +12,16 @@ import (
 	"text/template"
 )
 
-// TestInitTemplates writes each template's app, the built-in ones and the TSX module templates of this checkout, which the TSX plugin runs, and runs its tests against this checkout of NSGo.
+// TestInitTemplates writes each template's app, the built-in ones and the module templates of this checkout, the TSX ones run by the TSX plugin, and runs its tests against this checkout of NSGo.
 func TestInitTemplates(t *testing.T) {
 	if testing.Short() {
-		t.Skip("builds three apps")
+		t.Skip("builds an app of each template")
 	}
 	root, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)
 	}
-	kinds := append(slices.Clone(templates), tsxTemplates...)
+	kinds := slices.Concat(templates, tsxTemplates, goModuleTemplates)
 	for _, kind := range kinds {
 		t.Run(kind, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "app")
@@ -47,9 +47,13 @@ func TestInitTemplates(t *testing.T) {
 				if err := writeModuleTemplate(dir, src, files); err != nil {
 					t.Fatal(err)
 				}
+				var want []string
+				if slices.Contains(tsxTemplates, kind) {
+					want = []string{"github.com/nsgo-dev/nsgo/tsx/cmd/nsgo-tsx"}
+				}
 				tools, err := initPluginTools(dir)
-				if err != nil || !slices.Equal(tools, []string{"github.com/nsgo-dev/nsgo/tsx/cmd/nsgo-tsx"}) {
-					t.Fatalf("the template enables the plugins %q, %v; want TSX's", tools, err)
+				if err != nil || !slices.Equal(tools, want) {
+					t.Fatalf("the template enables the plugins %q, %v; want %q", tools, err, want)
 				}
 			}
 			run := func(args ...string) {
@@ -57,13 +61,14 @@ func TestInitTemplates(t *testing.T) {
 				cmd := exec.Command("go", args...)
 				cmd.Dir = dir
 				// Out of any workspace, and with the module proxy on: a fresh runner's cache lacks go.mod files that tidy reads for modules the build never compiles, such as the old golang.org/x/sys esbuild requires.
-				cmd.Env = append(os.Environ(), "GOFLAGS=-mod=mod", "GOWORK=off")
+				// GOEXPERIMENT is the app's own, not the nojsonv2 nsgo test gives this package: the server templates' SQLite uses json/v2.
+				cmd.Env = append(os.Environ(), "GOFLAGS=-mod=mod", "GOWORK=off", "GOEXPERIMENT=")
 				if out, err := cmd.CombinedOutput(); err != nil {
 					t.Fatalf("go %v: %v\n%s", args, err, out)
 				}
 			}
 			run("mod", "edit", "-require=github.com/nsgo-dev/nsgo@v0.0.0", "-replace=github.com/nsgo-dev/nsgo="+root)
-			if kind != "go" {
+			if slices.Contains(tsxTemplates, kind) {
 				run("mod", "edit", "-tool=github.com/nsgo-dev/nsgo/tsx/cmd/nsgo-tsx")
 			}
 			run("mod", "tidy")
@@ -71,7 +76,9 @@ func TestInitTemplates(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if kind != "go" {
+			// The packages besides the app's, such as a server, build and test as Go does.
+			run("vet", "./...")
+			if slices.Contains(tsxTemplates, kind) {
 				t.Setenv("GOFLAGS", "-mod=mod")
 				t.Setenv("GOWORK", "off")
 				ov, err := p.testOverlay(t.Context())
@@ -79,15 +86,45 @@ func TestInitTemplates(t *testing.T) {
 					t.Fatalf("no TSX test: %q, %v", ov, err)
 				}
 				run(append(append([]string{"test"}, ov...), "-run", "TestTSX", ".")...)
+				if _, err := os.Stat(filepath.Join(dir, "server")); err == nil {
+					run("test", "./server/...")
+				}
 				return
 			}
-			run("test", ".")
+			run("test", "./...")
 		})
 	}
 }
 
 // tsxTemplates are the TSX module templates this checkout holds, which nsgo init -template github.com/nsgo-dev/nsgo#<name> writes.
-var tsxTemplates = []string{"tsx", "tsx-mixed"}
+var tsxTemplates = []string{"tsx", "tsx-mixed", "server-tsx"}
+
+// goModuleTemplates are the module templates this checkout holds whose app is Go's.
+var goModuleTemplates = []string{"server"}
+
+// serverTemplates hold the same server and client, copied as module zips keep no links: the files of the first are the others' too.
+var serverTemplates = []string{"server", "server-tsx"}
+
+// The files a server template shares with the others, which TestServerTemplatesShareTheirServer keeps the same.
+var serverTemplateFiles = []string{".gitignore", "api/api.go.tmpl", "client.go.tmpl", "cmd/server/main.go.tmpl", "compose.yaml", "server/server.go.tmpl", "server/server_test.go.tmpl", "server/servertest/servertest.go.tmpl"}
+
+func TestServerTemplatesShareTheirServer(t *testing.T) {
+	for _, name := range serverTemplateFiles {
+		want, err := os.ReadFile(filepath.Join("..", "..", "template", serverTemplates[0], name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, other := range serverTemplates[1:] {
+			got, err := os.ReadFile(filepath.Join("..", "..", "template", other, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != string(want) {
+				t.Errorf("template/%s/%s differs from template/%s/%s: change both", other, name, serverTemplates[0], name)
+			}
+		}
+	}
+}
 
 // TestInitTestsAssumeNoStartingCount keeps the scaffolding tests from
 // asserting a count a press changes, which a person using the app in a

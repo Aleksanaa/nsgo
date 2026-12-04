@@ -1,0 +1,64 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+
+	"{{.Module}}/api"
+)
+
+// serverURL is where the app reaches cmd/server. localhost serves the desktop, the web and the iOS simulator; an Android emulator reaches its computer at http://10.0.2.2:8080, and a phone needs the server's address, over HTTPS in a release.
+var serverURL = "http://localhost:8080"
+
+// client sends the app's requests; tests answer them in their own process.
+var client = http.DefaultClient
+
+func listNotes(ctx context.Context) ([]api.Note, error) {
+	var notes []api.Note
+	return notes, call(ctx, http.MethodGet, api.NotesPath, nil, &notes)
+}
+
+func addNote(ctx context.Context, text string) (api.Note, error) {
+	var n api.Note
+	return n, call(ctx, http.MethodPost, api.NotesPath, api.NewNote{Text: text}, &n)
+}
+
+func deleteNote(ctx context.Context, id uint) error {
+	return call(ctx, http.MethodDelete, api.NotesPath+"/"+strconv.FormatUint(uint64(id), 10), nil, nil)
+}
+
+// call sends body, when not nil, as JSON, and decodes the answer into out, when not nil.
+func call(ctx context.Context, method, path string, body, out any) error {
+	var r io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		r = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, serverURL+path, r)
+	if err != nil {
+		return err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return fmt.Errorf("%s %s: %s", method, path, resp.Status)
+	}
+	if out == nil {
+		return nil
+	}
+	return json.NewDecoder(resp.Body).Decode(out)
+}

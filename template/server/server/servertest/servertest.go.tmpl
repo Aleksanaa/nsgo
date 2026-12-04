@@ -1,0 +1,67 @@
+// Package servertest runs the server inside a test on SQLite in memory, for the server's tests and the app's. Only tests import it, so SQLite stays out of the app and the server.
+package servertest
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+
+	"github.com/gin-gonic/gin"
+	"github.com/ncruces/go-sqlite3/gormlite"
+	_ "github.com/ncruces/go-sqlite3/vfs/memdb"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+
+	"{{.Module}}/server"
+)
+
+func init() {
+	// Keeps gin's request log and debug notes out of test output.
+	gin.SetMode(gin.TestMode)
+	gin.DefaultWriter = io.Discard
+}
+
+var databases atomic.Int64
+
+// New returns the API over an empty database of its own, which goes when the test ends.
+func New(t testing.TB) http.Handler {
+	t.Helper()
+	h, closeDB, err := Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(closeDB)
+	return h
+}
+
+// Open returns the API over an empty database of its own and the function that closes it, for a TestMain, which has no test to end with.
+func Open() (http.Handler, func(), error) {
+	name := fmt.Sprintf("file:/test%d.db?vfs=memdb", databases.Add(1))
+	db, err := gorm.Open(gormlite.Open(name), &gorm.Config{Logger: logger.Discard})
+	if err != nil {
+		return nil, nil, err
+	}
+	conn, err := db.DB()
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := server.Migrate(db); err != nil {
+		conn.Close()
+		return nil, nil, err
+	}
+	return server.New(db, "*"), func() { conn.Close() }, nil
+}
+
+// Client returns an HTTP client whose requests h answers in the test's process, so a test needs no socket, which the web target cannot open.
+func Client(h http.Handler) *http.Client { return &http.Client{Transport: transport{h}} }
+
+type transport struct{ h http.Handler }
+
+func (t transport) RoundTrip(r *http.Request) (*http.Response, error) {
+	w := httptest.NewRecorder()
+	t.h.ServeHTTP(w, r)
+	return w.Result(), nil
+}

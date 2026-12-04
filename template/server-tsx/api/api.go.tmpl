@@ -1,0 +1,16 @@
+// Package api holds what the app and the server send each other, so both compile against the same types.
+package api
+
+// NotesPath is the path of the server's notes.
+const NotesPath = "/notes"
+
+// Note is a note as the server returns it.
+type Note struct {
+	ID   uint   `json:"id"`
+	Text string `json:"text"`
+}
+
+// NewNote is the body of a request that adds a note.
+type NewNote struct {
+	Text string `json:"text"`
+}
