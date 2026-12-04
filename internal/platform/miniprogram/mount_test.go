@@ -345,10 +345,12 @@ func TestPixelImagesSendFramesOutsideTheTree(t *testing.T) {
 	}
 }
 
-// TestCanvasesDrawOnTheirCanvasNode checks that where the host has canvas nodes a canvas is first shown as a picture and, once its drawing changes, mounts a canvas node and draws each change on it, sending no more pictures: first once its component hands the node over, which takes the picture away, then as its drawing changes, its box resizes and an image it waited for loads, until it has no drawing.
+// TestCanvasesDrawOnTheirCanvasNode checks that where the host has canvas nodes a canvas is first shown as a picture and, once its drawing is redrawn liveCanvasRedraws times within liveCanvasWindow, mounts a canvas node and draws each change on it, sending no more pictures: first once its component hands the node over, which takes the picture away, then as its drawing changes, its box resizes and an image it waited for loads, until it has no drawing.
 func TestCanvasesDrawOnTheirCanvasNode(t *testing.T) {
 	h := &fakeHost{canvasNodes: true, nodes: map[driver.NodeID]bool{}}
 	m := newMounter(h)
+	now := time.Unix(0, 0)
+	m.wallNow = func() time.Time { return now }
 	drawing := &driver.Drawing{Ops: []driver.DrawOp{{Kind: driver.DrawBeginPath}, {Kind: driver.DrawFill}}}
 	m.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
 		{Kind: driver.ItemCreate, ID: 1, View: driver.KindCanvas},
@@ -359,11 +361,18 @@ func TestCanvasesDrawOnTheirCanvasNode(t *testing.T) {
 	if len(h.ops("cn")) != 0 || len(h.paints) != 1 || len(h.ops("cv")) != 1 {
 		t.Fatalf("first drawing: cn %v, cv %v, paints %v; want one picture", h.ops("cn"), h.ops("cv"), h.paints)
 	}
+	for range liveCanvasRedraws - 1 {
+		m.mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemCanvas, ID: 1, Drawing: &driver.Drawing{Ops: drawing.Ops}}}})
+	}
+	pictures := liveCanvasRedraws
+	if len(h.ops("cn")) != 0 || len(h.paints) != pictures || len(h.ops("cv")) != pictures {
+		t.Fatalf("redrawn %d times: cn %v, cv %v, paints %d; want pictures", liveCanvasRedraws-1, h.ops("cn"), h.ops("cv"), len(h.paints))
+	}
 	m.mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemCanvas, ID: 1, Drawing: &driver.Drawing{Ops: drawing.Ops}}}})
 	if got := h.ops("cn"); !slices.Equal(got, []string{"[1,true]"}) {
-		t.Fatalf("canvas node operations = %v, want one mounting it once the drawing changed", got)
+		t.Fatalf("canvas node operations = %v, want one mounting it once the drawing was redrawn again and again", got)
 	}
-	if len(h.nodeDraws) != 0 || !m.repaint[1] || len(h.ops("cv")) != 1 {
+	if len(h.nodeDraws) != 0 || !m.repaint[1] || len(h.ops("cv")) != pictures {
 		t.Fatalf("drew %v before the node arrived, waiting %v, cv %v; want the picture kept", h.nodeDraws, m.repaint[1], h.ops("cv"))
 	}
 	h.nodes[1] = true
@@ -371,7 +380,7 @@ func TestCanvasesDrawOnTheirCanvasNode(t *testing.T) {
 	if len(h.nodeDraws) != 1 || h.nodeDraws[0].size != (driver.Size{Width: 96, Height: 46}) || h.nodeDraws[0].ops != 2 || m.repaint[1] {
 		t.Fatalf("node draws = %+v, waiting %v; want the drawing inside the border", h.nodeDraws, m.repaint[1])
 	}
-	if cv := h.ops("cv"); len(cv) != 2 || cv[1] != `[1,""]` {
+	if cv := h.ops("cv"); len(cv) != pictures+1 || cv[pictures] != `[1,""]` {
 		t.Fatalf("cv %v, want the picture taken away once the node drew", cv)
 	}
 	m.mount(&driver.MountBatch{Items: []driver.MountItem{frame(1, 0, 0, 200, 100)}})
@@ -389,7 +398,7 @@ func TestCanvasesDrawOnTheirCanvasNode(t *testing.T) {
 	if len(h.nodeDraws) != before+1 || h.nodeDraws[before].ops != 1 || m.repaint[1] {
 		t.Fatalf("loaded image drew %v, waiting %v", h.nodeDraws[before:], m.repaint[1])
 	}
-	if len(h.paints) != 1 || len(h.ops("cv")) != 2 {
+	if len(h.paints) != pictures || len(h.ops("cv")) != pictures+1 {
 		t.Fatalf("a canvas on a node sent pictures: %v, %v", h.paints, h.ops("cv"))
 	}
 	m.mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemCanvas, ID: 1}}})
@@ -408,26 +417,37 @@ func TestCanvasesDrawOnTheirCanvasNode(t *testing.T) {
 	}
 }
 
-// TestStillCanvasesStayPictures checks that a canvas drawn once, as an icon is, stays a picture where the host has canvas nodes, even as its box resizes, and that one whose drawing animates from the start goes on a node.
+// TestStillCanvasesStayPictures checks that a canvas drawn once, as an icon is, stays a picture where the host has canvas nodes, even as core redraws it now and then as its box resizes or its color changes, and that one whose drawing animates from the start goes on a node.
 func TestStillCanvasesStayPictures(t *testing.T) {
 	h := &fakeHost{canvasNodes: true, nodes: map[driver.NodeID]bool{2: true}}
 	m := newMounter(h)
+	now := time.Unix(0, 0)
+	m.wallNow = func() time.Time { return now }
 	m.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
 		{Kind: driver.ItemCreate, ID: 1, View: driver.KindCanvas},
 		frame(1, 0, 0, 24, 24),
 		{Kind: driver.ItemCanvas, ID: 1, Drawing: &driver.Drawing{Ops: []driver.DrawOp{{Kind: driver.DrawFill}}}},
 	}})
-	m.mount(&driver.MountBatch{Items: []driver.MountItem{frame(1, 0, 0, 32, 32)}})
-	if len(h.ops("cn")) != 0 || len(h.nodeDraws) != 0 || len(h.paints) != 2 {
-		t.Fatalf("a still canvas: cn %v, node draws %v, paints %v; want pictures alone", h.ops("cn"), h.nodeDraws, h.paints)
+	// Core redraws an icon as its box resizes or its color changes, as when it is pressed and released, over and over but never many times a second.
+	for i := range 3 * liveCanvasRedraws {
+		now = now.Add(liveCanvasWindow / 3)
+		items := []driver.MountItem{{Kind: driver.ItemCanvas, ID: 1, Drawing: &driver.Drawing{Ops: []driver.DrawOp{{Kind: driver.DrawFill}}}}}
+		if i%2 == 0 {
+			items = append([]driver.MountItem{frame(1, 0, 0, 24+driver.Points(i), 24+driver.Points(i))}, items...)
+		}
+		m.mount(&driver.MountBatch{Items: items})
 	}
+	if len(h.ops("cn")) != 0 || len(h.nodeDraws) != 0 || len(h.paints) < 1+3*liveCanvasRedraws {
+		t.Fatalf("a still canvas: cn %v, node draws %v, paints %d; want pictures alone", h.ops("cn"), h.nodeDraws, len(h.paints))
+	}
+	paints := len(h.paints)
 	m.mount(&driver.MountBatch{Items: []driver.MountItem{
 		{Kind: driver.ItemCreate, ID: 2, View: driver.KindCanvas},
 		{Kind: driver.ItemInsert, ID: 2, Parent: 1},
 		frame(2, 0, 0, 10, 10),
 		{Kind: driver.ItemCanvas, ID: 2, Drawing: &driver.Drawing{Ops: []driver.DrawOp{{Kind: driver.DrawFill}}, Slots: []driver.DrawSlot{{}}}},
 	}})
-	if got := h.ops("cn"); !slices.Equal(got, []string{"[2,true]"}) || len(h.nodeDraws) == 0 || len(h.paints) != 2 {
+	if got := h.ops("cn"); !slices.Equal(got, []string{"[2,true]"}) || len(h.nodeDraws) == 0 || len(h.paints) != paints {
 		t.Fatalf("an animated canvas: cn %v, node draws %v, paints %v; want it on a node", got, h.nodeDraws, h.paints)
 	}
 }

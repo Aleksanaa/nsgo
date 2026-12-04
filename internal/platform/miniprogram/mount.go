@@ -49,7 +49,7 @@ const (
 //	fo id focused            focus or blur a text field
 //	sel id start end         a text field's selection, in UTF-16 units
 //	cv id url                what a canvas drew, as an image
-//	cn id on                 whether a canvas mounts a canvas node its drawing goes on, once it changes or animates, over its last cv
+//	cn id on                 whether a canvas mounts a canvas node its drawing goes on, once it animates or is redrawn again and again, over its last cv
 //	ax id props              its accessibility attributes (null: none)
 //	bk id on                 whether back goes through the app (id 0)
 //
@@ -90,7 +90,7 @@ type host interface {
 	// picture as a URL; "" while an image it draws loads, which paints it
 	// again (repaint).
 	paint(id driver.NodeID, d *driver.Drawing, ops []driver.DrawOp, size driver.Size, scale float64, smooth bool) string
-	// supportsCanvasNodes reports whether a canvas view whose drawing changes or animates mounts a canvas node (op cn) that drawCanvas draws on, in place of paint's pictures.
+	// supportsCanvasNodes reports whether a canvas view whose drawing animates or is redrawn again and again mounts a canvas node (op cn) that drawCanvas draws on, in place of paint's pictures.
 	supportsCanvasNodes() bool
 	// drawCanvas draws a canvas's ops on its canvas node as paint would, and reports whether it drew them all: false while its component has not handed the node over (canvasNodeReady) or an image they draw loads, which draws them again (repaint).
 	drawCanvas(id driver.NodeID, d *driver.Drawing, ops []driver.DrawOp, size driver.Size, scale float64, smooth bool) bool
@@ -140,9 +140,11 @@ type view struct {
 	inputReadonly bool
 	maxLength     int
 	selectedAll   bool
-	// A canvas's drawing; whether it changed or animated after it was first drawn (live), whether it mounted a canvas node and whether it shows a picture (cv); an image's state, a video's state.
+	// A canvas's drawing; whether it animates or is redrawn again and again (live), how many times it was redrawn since redrawsSince, whether it mounted a canvas node and whether it shows a picture (cv); an image's state, a video's state.
 	drawing      *driver.Drawing
 	liveCanvas   bool
+	redraws      int
+	redrawsSince time.Time
 	canvasNode   bool
 	picture      bool
 	image        *driver.ImageConfig
@@ -207,6 +209,8 @@ type mounter struct {
 	scrollChanged func(v *view)
 	// clock, when set, is the monotonic time now, which animations and modal entrances mounted between frames start at: a mini game's screen painter runs them, and the last frame's time may be long past.
 	clock func() time.Duration
+	// wallNow is the wall clock, which tells a canvas redrawn again and again from one redrawn now and then (liveCanvasRedraws).
+	wallNow func() time.Time
 	// gl, when set, takes the shader and GPU items a mini game draws through WebGL, and is told of each view deleted; it reports whether it took the item (minigame_gl.go).
 	gl func(v *view, it *driver.MountItem) bool
 }
@@ -218,8 +222,14 @@ type modalPresent struct {
 	end     time.Duration
 }
 
+// A canvas whose drawing is replaced liveCanvasRedraws times within liveCanvasWindow, about eight frames a second, is redrawn often enough to go on a canvas node where the host has them: below that rate, such as an icon recolored as it is pressed or resized as its layout settles, a picture costs less than a canvas node.
+const (
+	liveCanvasRedraws = 8
+	liveCanvasWindow  = time.Second
+)
+
 func newMounter(h host) *mounter {
-	m := &mounter{h: h, alerts: map[uint32]*driver.AlertConfig{}, repaint: map[driver.NodeID]bool{}, presenting: map[driver.NodeID]modalPresent{}}
+	m := &mounter{h: h, wallNow: time.Now, alerts: map[uint32]*driver.AlertConfig{}, repaint: map[driver.NodeID]bool{}, presenting: map[driver.NodeID]modalPresent{}}
 	m.animator = driver.NewAnimator(h.dispatch)
 	return m
 }
@@ -618,9 +628,16 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 	case driver.ItemVideoSeek:
 		m.seekVideo(v, it.Time)
 	case driver.ItemCanvas:
-		// A drawing that replaces one, or animates, is drawn again and again: where the host has canvas nodes it goes on one from now on (paint).
-		if it.Drawing != nil && (v.drawing != nil || len(it.Drawing.Slots) > 0) {
+		// A drawing that animates, or that replaces one liveCanvasRedraws times within liveCanvasWindow, is drawn again and again: where the host has canvas nodes it goes on one from now on (paint). One redrawn now and then, as an icon is when its color or size changes, stays a picture.
+		if it.Drawing != nil && len(it.Drawing.Slots) > 0 {
 			v.liveCanvas = true
+		} else if it.Drawing != nil && v.drawing != nil && !v.liveCanvas {
+			now := m.wallNow()
+			if v.redraws == 0 || now.Sub(v.redrawsSince) > liveCanvasWindow {
+				v.redraws, v.redrawsSince = 0, now
+			}
+			v.redraws++
+			v.liveCanvas = v.redraws >= liveCanvasRedraws
 		}
 		v.drawing = it.Drawing
 		var slots []driver.DrawSlot
@@ -1084,7 +1101,7 @@ func ms(d time.Duration) string { return string(appendNum(nil, float64(d.Millise
 
 func formatPercent(f float32) string { return string(appendNum(nil, float64(f)*100)) + "%" }
 
-// paint draws a canvas's drawing, with its animated arguments, inside its border. A canvas drawn once, such as an icon, is shown as a picture; one whose drawing changes or animates mounts a canvas node where the host has them and draws each change on it, keeping its last picture under the node until the node has drawn, so a page of icons mounts no canvas nodes and a redrawn canvas sends no pictures.
+// paint draws a canvas's drawing, with its animated arguments, inside its border. A canvas drawn once or redrawn now and then, such as an icon, is shown as a picture; one whose drawing animates or is redrawn again and again (liveCanvasRedraws) mounts a canvas node where the host has them and draws each change on it, keeping its last picture under the node until the node has drawn, so a page of icons mounts no canvas nodes and a redrawn canvas sends no pictures.
 func (m *mounter) paint(v *view) {
 	if v.drawing == nil || !v.framed {
 		if v.drawing == nil {
