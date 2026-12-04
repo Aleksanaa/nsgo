@@ -182,7 +182,7 @@ func TestDelegationOfANewerCommand(t *testing.T) {
 		t.Fatalf("exit %d, output %s; want %q and exit 1", code, out, want)
 	}
 	out, code = runNsgo(t, pinnedModule(t, "v0.4.0", ""), path, env, "fetch", "-target", "linux_x64")
-	if want := "nsgo fetch needs NSGo v0.4.1 or later; this module pins v0.4.0: go get github.com/nsgo-dev/nsgo@v0.4.1\n"; code != 1 || !strings.Contains(out, want) || strings.Contains(out, "fake nsgo") {
+	if want := "nsgo fetch needs NSGo v0.5.0 or later; this module pins v0.4.0: go get github.com/nsgo-dev/nsgo@v0.5.0\n"; code != 1 || !strings.Contains(out, want) || strings.Contains(out, "fake nsgo") {
 		t.Fatalf("fetch on v0.4.0: exit %d, output %s; want %q and exit 1", code, out, want)
 	}
 
