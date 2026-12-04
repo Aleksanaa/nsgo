@@ -251,12 +251,36 @@ func TestDevServiceReadyCommandFails(t *testing.T) {
 	}
 }
 
+func TestReloadDevServices(t *testing.T) {
+	t.Setenv("NSGO_DEV_SERVICE_HELPER", "1")
+	dir := t.TempDir()
+	oldPort, newPort := freePort(t), freePort(t)
+	cur := servicesProject(dir, devServiceConfig{Name: "db", Run: helperRun("listen", oldPort, "0", "-", "-"), Ready: "127.0.0.1:" + oldPort})
+	ds, err := startDevServices(t.Context(), cur)
+	if err != nil {
+		t.Fatal(err)
+	}
+	same := servicesProject(dir, cur.Dev.Services...)
+	if got := reloadDevServices(t.Context(), ds, cur, same); got != ds || !listening(oldPort) {
+		ds.stop()
+		t.Fatal("reloading the same dev.services restarted them")
+	}
+	next := servicesProject(dir, devServiceConfig{Name: "db", Run: helperRun("listen", newPort, "0", "-", "-"), Ready: "127.0.0.1:" + newPort})
+	got := reloadDevServices(t.Context(), ds, cur, next)
+	defer got.stop()
+	if got == ds || listening(oldPort) || !listening(newPort) {
+		t.Fatalf("after changing dev.services, the old one listens %v and the new one %v", listening(oldPort), listening(newPort))
+	}
+}
+
 func TestDevServiceEnv(t *testing.T) {
 	got := devServiceEnv(map[string]string{"SERVER_URL": "http://localhost:8080", "A": "1"})
 	if want := []string{"A=1", "SERVER_URL=http://localhost:8080"}; strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("devServiceEnv = %v, want %v", got, want)
 	}
-	opts := devOptions{server: &devServer{addr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8081}, token: "t"}, env: got}
+	srv := &devServer{addr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8081}, token: "t"}
+	srv.setAppEnv(got)
+	opts := devOptions{server: srv}
 	env := strings.Join(devEnv(opts), "\n")
 	if !strings.Contains(env, "SERVER_URL=http://localhost:8080") {
 		t.Errorf("devEnv lacks dev.env: %s", env)

@@ -76,6 +76,24 @@ func startDevServices(ctx context.Context, p *project) (*devServices, error) {
 	return ds, nil
 }
 
+// reloadDevServices restarts the services when nsgo.yaml's dev.services changed from cur's to next's, and returns those running then: next's, none when they fail to start, which it reports, or ds unchanged.
+func reloadDevServices(ctx context.Context, ds *devServices, cur, next *project) *devServices {
+	if slices.EqualFunc(cur.Dev.Services, next.Dev.Services, func(a, b devServiceConfig) bool {
+		return a.Name == b.Name && a.Run == b.Run && a.Ready == b.Ready && slices.Equal(a.Watch, b.Watch)
+	}) {
+		return ds
+	}
+	ds.stop()
+	started, err := startDevServices(ctx, next)
+	if err != nil {
+		if ctx.Err() == nil {
+			fail("%v", err)
+		}
+		return nil
+	}
+	return started
+}
+
 // stop ends every service, the last started first, and waits for their process groups to exit. It does nothing for nil.
 func (ds *devServices) stop() {
 	if ds == nil {

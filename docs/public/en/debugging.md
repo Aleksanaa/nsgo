@@ -50,6 +50,7 @@ dev:
 
 - `ready` is told apart by its form: a command line has a space (run each second for up to 10 seconds, output dropped), a URL `://`, and a host:port neither.
 - `watch` restarts a service when its files change.
+- Saving `nsgo.yaml` with changed `dev.services` restarts them before the next build, and updated `dev.env` reaches the rebuilt app.
 - `dev.env` is added to the app's environment on this machine.
 - `-services=false` skips them.
 

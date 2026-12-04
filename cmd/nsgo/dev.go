@@ -73,9 +73,8 @@ type devOptions struct {
 	lang       string // the locale to run the app in: --nsgo-lang
 	clip       string // the URL the App Clip opens from, run in the app's place
 	server     *devServer
-	nativeDir  string   // the native desktop session's window state and Windows build directories
-	services   bool     // whether to run nsgo.yaml's dev.services, -services
-	env        []string // dev.env, which devEnv adds; empty under -services=false
+	nativeDir  string // the native desktop session's window state and Windows build directories
+	services   bool   // whether to run nsgo.yaml's dev.services and give the apps dev.env, -services
 	preview    *previewSession
 }
 
@@ -119,16 +118,15 @@ func dev(ctx context.Context, p *project, opts devOptions) error {
 	}
 	p.prepareDev(opts)
 	// The services start before the dev server, so a server of the app's on the dev server's port takes it and the dev server the next free one.
+	var services *devServices
+	defer func() { services.stop() }()
 	if opts.services {
-		services, err := startDevServices(ctx, p)
-		if err != nil {
+		if services, err = startDevServices(ctx, p); err != nil {
 			if ctx.Err() != nil {
 				return nil
 			}
 			return err
 		}
-		defer services.stop()
-		opts.env = devServiceEnv(p.Dev.Env)
 	}
 	if p.Dev.Target == "native" {
 		captureFrame := !opts.release && (runtime.GOOS == "darwin" || runtime.GOOS == "windows" || runtime.GOOS == "linux")
@@ -151,6 +149,9 @@ func dev(ctx context.Context, p *project, opts devOptions) error {
 	defer srv.close()
 	srv.dir = appProject.Dir
 	opts.server = srv
+	if opts.services {
+		srv.setAppEnv(devServiceEnv(p.Dev.Env))
+	}
 	if profile.kind != "" {
 		srv.mu.Lock()
 		srv.profile = &devProfile{opts: profile}
@@ -390,6 +391,10 @@ func dev(ctx context.Context, p *project, opts devOptions) error {
 				warn("%v", err)
 			} else {
 				next.prepareDev(opts)
+				if opts.services {
+					services = reloadDevServices(ctx, services, p, next)
+					srv.setAppEnv(devServiceEnv(next.Dev.Env))
+				}
 				*p = *next
 			}
 		} else {
@@ -547,6 +552,22 @@ type devServer struct {
 	readyID  string
 	// opened are the files open wrote, which close removes.
 	opened []string
+	// appEnv is dev.env as NAME=value, which the apps dev starts on this machine get; it changes with nsgo.yaml.
+	appEnv []string
+}
+
+// setAppEnv sets the dev.env the next app started gets.
+func (s *devServer) setAppEnv(env []string) {
+	s.mu.Lock()
+	s.appEnv = env
+	s.mu.Unlock()
+}
+
+// appEnvironment is the dev.env the next app started gets.
+func (s *devServer) appEnvironment() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.appEnv)
 }
 
 // setPluginFiles keeps the files a plugin's latest reload gave, which /_nsgo/plugin/<name>/ serves.
@@ -1341,9 +1362,9 @@ func (g *devGraphSnapshot) refreshStats(dirs []string, p *project, s session) {
 	g.listedKey = p.devListedKey
 }
 
-// devEnv is the environment of a dev app this machine starts: where its dev server is, the run's token for it, and dev.env while dev.services run.
+// devEnv is the environment of a dev app this machine starts: where its dev server is, the run's token for it, and nsgo.yaml's dev.env unless -services=false.
 func devEnv(opts devOptions) []string {
-	env := append([]string{"NSGO_DEV_SERVER=" + opts.server.url(), "NSGO_DEV_TOKEN=" + opts.server.token}, opts.env...)
+	env := append([]string{"NSGO_DEV_SERVER=" + opts.server.url(), "NSGO_DEV_TOKEN=" + opts.server.token}, opts.server.appEnvironment()...)
 	if opts.nativeDir != "" && !opts.release {
 		env = append(env, "NSGO_DEV_WINDOW_FRAME_FILE="+filepath.Join(opts.nativeDir, "frame"))
 	}
