@@ -2,7 +2,7 @@
 title: Copying components
 description: Copy declared Go components such as chat and file-picker into your app with nsgo add, rewrite imports, inspect changes with nsgo diff, and keep their license notices and source records.
 group: Components
-order: 35
+order: 55
 ---
 
 When an app needs to change a component rather than only configure it, `nsgo add` copies a package that its module declares under `components:` in `nsgo-module.yaml` directly into the app. NSGo declares `ui`'s eight subpackages (`chat`, `code-editor`, `commit-graph`, `diff-view`, `file-picker`, `flow-diagram`, `rich-editor` and `terminal`) as copyable components and lists them in its built-in index:

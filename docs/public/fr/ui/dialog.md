@@ -2,7 +2,7 @@
 title: Boîte de dialogue
 description: Une surface modale, une feuille et une alerte.
 group: Composants
-order: 41
+order: 61
 ---
 
 `ui.Dialog` est une surface modale par-dessus une application assombrie, et une feuille surgissant du bas sur les écrans tactiles. `ui.Sheet` est un panneau issu du bas, et `ui.AlertDialog` demande confirmation à l’utilisateur.

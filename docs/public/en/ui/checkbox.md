@@ -2,7 +2,7 @@
 title: Checkbox
 description: A check box, checked, unchecked or indeterminate.
 group: Components
-order: 34
+order: 54
 ---
 
 `ui.Checkbox` is a check box in `ui`'s look, with a label beside it. It holds no value: the app says whether it is checked and updates that in `OnChange`.

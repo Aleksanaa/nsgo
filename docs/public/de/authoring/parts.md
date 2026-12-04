@@ -2,7 +2,7 @@
 title: Teile und Zustände
 description: "Keinen Zustand halten, der der App gehört, jeden Teil stylen und assistiven Technologien mitteilen, was die Komponente ist."
 group: Komponenten schreiben
-order: 71
+order: 101
 ---
 
 Eine ungestylte Komponente legt fest, wie sich ein Steuerelement verhält, und überlässt das Aussehen der aufrufenden Seite. Diese Seite baut `Toggle` – eine Pille, die ein- oder ausgeschaltet ist – genau so, wie `base` seine Steuerelemente aufbaut.

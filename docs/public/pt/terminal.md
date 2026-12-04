@@ -2,7 +2,7 @@
 title: Terminal
 description: Execute um programa ou exiba uma sessão remota em uma grade de terminal.
 group: Conceitos principais
-order: 63
+order: 93
 ---
 
 `base/terminal` fornece uma sessão (`Terminal`) e sua `View`. Desktops executam programas locais; iOS e navegadores usam `Options.Conn`, um `io.ReadWriteCloser` conectado a um programa remoto. O app é dono da sessão e a fecha ao terminar.

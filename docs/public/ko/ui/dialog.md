@@ -2,7 +2,7 @@
 title: 다이얼로그
 description: 모달 서피스, 시트 및 알림창.
 group: 컴포넌트
-order: 41
+order: 61
 ---
 
 `ui.Dialog`는 어두워진 앱 위에 표시되는 모달 서피스이며, 터치 스크린에서는 아래에서 올라오는 시트로 표시됩니다. `ui.Sheet`는 아래에서 올라오는 패널이고, `ui.AlertDialog`는 사용자에게 확인을 요청합니다.

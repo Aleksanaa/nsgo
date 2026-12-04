@@ -2,7 +2,7 @@
 title: Partes e estados
 description: Não mantenha estados que pertencem ao aplicativo, estilize cada parte e informe à tecnologia assistiva o que o componente é.
 group: Escrevendo componentes
-order: 71
+order: 101
 ---
 
 Um componente sem estilo decide como um controle se comporta e deixa a aparência para quem o usa. Esta página constrói `Toggle`, uma pílula que fica ligada ou desligada, da mesma maneira que `base` constrói seus controles.

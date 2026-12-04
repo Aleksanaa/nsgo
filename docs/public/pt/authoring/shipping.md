@@ -2,7 +2,7 @@
 title: Textos, testes e publicação
 description: Traduza o que um componente diz, teste-o como um usuário faria e ofereça-o para outros aplicativos.
 group: Escrevendo componentes
-order: 74
+order: 104
 ---
 
 ## Textos

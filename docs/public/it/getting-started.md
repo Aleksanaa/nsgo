@@ -37,7 +37,7 @@ go tool nsgo init
 
 Due argomenti sono il modello e la directory: `nsgo init platformer2d hello` equivale a `nsgo init -template platformer2d hello`. Un nome di modello che non è integrato né un percorso di modulo, come `platformer2d`, è il modello con quel nome di [NSGo Game](https://github.com/nsgo-dev/game), il modulo `github.com/nsgo-dev/game/template/<name>`, con un `@version` facoltativo: `nsgo init platformer2d mygame`.
 
-Aggiungi le librerie con `nsgo add <modulo>` invece di `go get`: mostra cosa riceverebbero `go.mod` e `go.sum` prima di scriverli e non sposta mai l'NSGo del progetto fuori dalle sue release ([Aggiungere librerie](building.md#aggiungere-librerie)).
+Aggiungi le librerie con `nsgo add <modulo>` invece di `go get`: mostra cosa riceverebbero `go.mod` e `go.sum` prima di scriverli e non sposta mai l'NSGo del progetto fuori dalle sue release ([Aggiungere librerie](libraries.md#aggiungere-librerie)).
 
 ### Template da moduli Go
 

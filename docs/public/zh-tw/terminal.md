@@ -2,7 +2,7 @@
 title: 終端機
 description: 在終端機網格中執行程式或顯示遠端工作階段。
 group: 核心概念
-order: 63
+order: 93
 ---
 
 `base/terminal` 提供終端機工作階段（`Terminal`）與其 `View`。桌面平台執行本機程式；iOS 與瀏覽器則使用 `Options.Conn`，即連線至遠端程式的 `io.ReadWriteCloser`。應用程式擁有該工作階段，並在結束時將其關閉。

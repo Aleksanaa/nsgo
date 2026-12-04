@@ -2,7 +2,7 @@
 title: 实时活动
 description: 在锁屏和灵动岛里、以及作为 Android 的 Live Update，跟随正在发生的事。
 group: 平台功能
-order: 48
+order: 77
 ---
 
 ## 开启
@@ -81,4 +81,4 @@ state, err := widget.ActivityState(content)  // 推送的 content-state
 
 - [小组件](widgets.md)：由同一个扩展绘制的主屏幕和锁屏时间线。
 - [通知](notifications.md)：Android 会先请求的权限。
-- [构建与发布](building.md)：扩展和它需要的权限。
+- [构建与发布](building/index.md)：扩展和它需要的权限。

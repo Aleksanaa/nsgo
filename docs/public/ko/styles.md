@@ -2,7 +2,7 @@
 title: 스타일과 테마
 description: 타입이 지정된 스타일, Tailwind 클래스, 상태 스타일 및 라이트/다크 테마.
 group: 핵심 개념
-order: 52
+order: 82
 ---
 
 ## 스타일

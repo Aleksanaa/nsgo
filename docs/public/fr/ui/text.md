@@ -2,7 +2,7 @@
 title: Texte
 description: Paragraphes, segments, liens, polices et documents.
 group: Composants
-order: 32
+order: 52
 ---
 
 `core.Text` est un paragraphe composé par le moteur de texte de la plateforme. `ui.Text` et `ui.Textf` sont des fonctions d’aide pour une ligne dans la typographie d’`ui` ; l’élément reste un `core.Text`, il accepte donc aussi `Style` et `Spans`.

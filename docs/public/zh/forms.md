@@ -2,7 +2,7 @@
 title: 表单
 description: 文本框、焦点、软件键盘、开关、选择器和校验。
 group: 核心概念
-order: 57
+order: 87
 ---
 
 ## 文本框

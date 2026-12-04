@@ -2,7 +2,7 @@
 title: Hình ảnh và biểu tượng
 description: Hiển thị hình ảnh từ URL, tài nguyên của ứng dụng, dữ liệu byte hoặc điểm ảnh do ứng dụng vẽ, và vẽ biểu tượng Lucide cùng SVG.
 group: Khái niệm cốt lõi
-order: 54
+order: 84
 ---
 
 ## Một hình ảnh

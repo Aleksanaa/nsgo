@@ -2,7 +2,7 @@
 title: 菜单
 description: 从触发器打开的菜单、上下文菜单及其条目。
 group: 组件
-order: 42
+order: 62
 ---
 
 `ui.Menu` 从一个按钮打开 `ui.MenuItem`：显示在按钮旁边，或在设置 `Presentation: base.PresentSheet` 时从底部显示为 sheet，与设备无关。`ui.ContextMenu` 在指针处打开同样的条目。

@@ -200,7 +200,7 @@ go tool nsgo test
 go tool nsgo build
 ```
 
-`build` は `nsgo.yaml` に記載された各ターゲット向けのリリース用パッケージを `dist/<name>-<version>-<target>` に出力します（`.app`、`.ipa`、`.apk`、Windows や Linux のディレクトリ、Web サイトなど）。配布に必要なもの一式も `dist/releases` にまとめられます。ディスクイメージ、セットアッププログラム、Debian および Arch パッケージ、IPA、APK、Web サイト、ミニプログラム、GitHub リリースからアプリをインストールするスクリプトなどが含まれます。[ビルドと配信](../building.md)では、インストーラー、署名と公証、公開、アイコン、ウィジェット、App Clip、App Store について解説しています。
+`build` は `nsgo.yaml` に記載された各ターゲット向けのリリース用パッケージを `dist/<name>-<version>-<target>` に出力します（`.app`、`.ipa`、`.apk`、Windows や Linux のディレクトリ、Web サイトなど）。配布に必要なもの一式も `dist/releases` にまとめられます。ディスクイメージ、セットアッププログラム、Debian および Arch パッケージ、IPA、APK、Web サイト、ミニプログラム、GitHub リリースからアプリをインストールするスクリプトなどが含まれます。[ビルドと配信](../building/index.md)では、インストーラー、署名と公証、公開、アイコン、ウィジェット、App Clip、App Store について解説しています。
 
 ## 次のステップ
 

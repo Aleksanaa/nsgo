@@ -2,12 +2,12 @@
 title: Permissions
 description: Check and ask for the system's permissions, open their settings, and guide the user to System Settings on macOS.
 group: Platform features
-order: 49
+order: 78
 ---
 
 ## Checking and asking
 
-The system keeps some of what an app may do for the user to give: the microphone, the camera, contacts, calendars, reminders, photos, Bluetooth, the media library, the local network, location and notifications on phones and Macs, motion and location in the background on phones, and on macOS also Accessibility, Screen Recording, Input Monitoring, Full Disk Access, App Management, Developer Tools and Automation of another app ([location and motion](services.md#location-and-motion), [notifications](notifications.md)). `core.Permissions()` lists them as `core.Permission` keys. `cx.PermissionStatus` answers whether the app has one without asking, and `cx.RequestPermission` asks with the system's prompt where it has one and has not asked yet. Ask as the user does something that needs the permission. Face ID and Touch ID are not among them: `cx.BiometricAvailability` tells them and `cx.AuthenticateBiometric` asks with their own prompt ([biometrics](services.md#biometrics)).
+The system keeps some of what an app may do for the user to give: the microphone, the camera, contacts, calendars, reminders, photos, Bluetooth, the media library, the local network, location and notifications on phones and Macs, motion and location in the background on phones, and on macOS also Accessibility, Screen Recording, Input Monitoring, Full Disk Access, App Management, Developer Tools and Automation of another app ([location and motion](location.md), [notifications](notifications.md)). `core.Permissions()` lists them as `core.Permission` keys. `cx.PermissionStatus` answers whether the app has one without asking, and `cx.RequestPermission` asks with the system's prompt where it has one and has not asked yet. Ask as the user does something that needs the permission. Face ID and Touch ID are not among them: `cx.BiometricAvailability` tells them and `cx.AuthenticateBiometric` asks with their own prompt ([biometrics](accounts.md#biometrics)).
 
 ```go
 cx.RequestPermission(core.PermissionCamera, func(s core.PermissionStatus) {
@@ -109,7 +109,7 @@ The app held out is its bundle, else its executable; `GuideOptions.App` names an
 | Apple Watch | The microphone, calendars, reminders, Bluetooth, notifications, location and motion; contacts and the local network are unknown; the camera, photos, media library and Mac-only permissions are unavailable |
 | Mini programs | The microphone, the camera and Bluetooth through `getSetting`, `authorize` (where the host provides it) and `openSetting` on WeChat, QQ, Douyin and Alipay; the rest is unavailable |
 
-Location and motion permissions follow each [platform's sensors](services.md#location-and-motion), and `PermissionNotifications` follows [notifications](notifications.md). Fitness uses `PermissionActivityRecognition` (`ACTIVITY_RECOGNITION` on Android, `NSMotionUsageDescription` on Apple), including Apple pressure; raw Android motion remains separate. On mobile Safari, ask for `PermissionMotion` from a press handler.
+Location and motion permissions follow each [platform's sensors](location.md), and `PermissionNotifications` follows [notifications](notifications.md). Fitness uses `PermissionActivityRecognition` (`ACTIVITY_RECOGNITION` on Android, `NSMotionUsageDescription` on Apple), including Apple pressure; raw Android motion remains separate. On mobile Safari, ask for `PermissionMotion` from a press handler.
 
 ## Testing
 
@@ -126,4 +126,4 @@ Under `nsgo test -target` the platform answers, with its prompt where it has one
 ## Next
 
 - [Notifications](notifications.md): their own permission, badges and presses.
-- [Building and shipping](building.md): the entitlements and capabilities a package declares.
+- [nsgo.yaml](building/configuration.md): the entitlements and capabilities a package declares.

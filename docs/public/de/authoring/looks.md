@@ -2,7 +2,7 @@
 title: Aussehen und Themes
 description: "Farben aus dem aktiven Theme beziehen und einer Komponente Varianten und Größen verleihen."
 group: Komponenten schreiben
-order: 72
+order: 102
 ---
 
 Eine gestylte Komponente wählt ausschließlich Styles aus und sonst nichts: Sie umhüllt eine ungestylte Komponente – in einem eigenen Paket wie `chipsui` – und belässt deren Verhalten dort. Ihre Farben stammen aus dem Theme, sodass sie dem Theme der App, dem eigenen Theme eines Panels sowie dem hellen oder dunklen Erscheinungsbild folgt, ohne neu gebaut werden zu müssen.

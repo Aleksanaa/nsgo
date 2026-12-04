@@ -2,7 +2,7 @@
 title: 変更を加える
 description: 全バックエンドへの同一変更からテスト、ドキュメント、changelog の1行まで、NSGo へのプルリクエストに必要なこと。
 group: コントリビュート
-order: 82
+order: 112
 ---
 
 ## 始める前に

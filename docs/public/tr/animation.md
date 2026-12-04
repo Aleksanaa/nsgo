@@ -2,7 +2,7 @@
 title: Animasyon
 description: Platformun kare saatinde çalışan geçişler, animasyonlu değerler, yerleşim animasyonları ve hareket ön ayarları.
 group: Temel kavramlar
-order: 58
+order: 88
 ---
 
 ## Animasyonlu değerler

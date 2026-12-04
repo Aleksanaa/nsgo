@@ -2,7 +2,7 @@
 title: 代码结构
 description: NSGo 的各部分在哪里，以及解释原因的文档。
 group: 参与项目
-order: 81
+order: 111
 ---
 
 NSGo 是一个 Go module。应用从上层导入它的包；各平台的后端位于最底层，接收变化的部分，据此创建、更新和移除原生视图。

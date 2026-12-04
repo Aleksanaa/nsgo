@@ -2,7 +2,7 @@
 title: Scrivere componenti
 description: Crea componenti che altri inseriscono nelle proprie app, proprio come sono fatti base e ui di NSGo.
 group: Scrivere componenti
-order: 70
+order: 100
 ---
 
 Queste pagine sono pensate per gli autori di componenti: una libreria di controlli, un design system o una singola vista complessa che le app importano come pacchetto Go. Presuppongono la conoscenza di [Componenti e stato](../components.md) e [Stili e temi](../styles.md).

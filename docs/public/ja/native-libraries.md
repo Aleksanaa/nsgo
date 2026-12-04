@@ -49,7 +49,7 @@ libraries:
 - `name`: インストールされるファイル名。macOS では `.dylib`、Windows では `.dll`、Linux では `.so` またはバージョン付きの `.so.*` で終わる必要があります。iOS と tvOS ではフレームワーク名 `<Name>.framework` で、`Name` は ASCII 英字、数字、`.`、`-` からなり、英字または数字で始まり英字または数字で終わる必要があります。
 - このパッケージディレクトリからの相対パスである `path`、またはライブラリ自体を指す HTTP(S) URL である `url` のどちらか一方のみを指定します。バージョン 2 では https の URL のみを受け付け、リダイレクトが https を離れるとダウンロードは失敗します。アーカイブの URL ではなく、展開済みのライブラリを公開してください。フレームワークの場合はそのバイナリのみを公開します。URL にはユーザー名やパスワードを埋め込まないでください。
 - `sha256`: 元のファイルの SHA-256 ハッシュ値。どちらのソースを指定する場合も必須です。たとえば macOS では `shasum -a 256 lib/macos-arm64/libexample.dylib` で出力できます。
-- `licenses`: このパッケージディレクトリからの相対パスで指定する、元のライセンスおよび通知ファイルの空でないパス一覧。これらのテキストは `THIRD_PARTY_NOTICES.txt` に同梱され、リリースビルドの `core.ThirdPartyNotices()` で取得できるようになります。アプリの既存の[ライセンスポリシー](building.md#ライセンス表記)（完全一致によるモジュール例外を含む）は、ネイティブライセンスにも独立して適用されます。
+- `licenses`: このパッケージディレクトリからの相対パスで指定する、元のライセンスおよび通知ファイルの空でないパス一覧。これらのテキストは `THIRD_PARTY_NOTICES.txt` に同梱され、リリースビルドの `core.ThirdPartyNotices()` で取得できるようになります。アプリの既存の[ライセンスポリシー](building/index.md#ライセンス表記)（完全一致によるモジュール例外を含む）は、ネイティブライセンスにも独立して適用されます。
 
 ローカルパスおよびシンボリックリンクは宣言元パッケージの内部に留まる必要があります。NSGo は未知のフィールド、チェックサムの不一致、別の OS やアーキテクチャ向けのファイル、およびインストール名の競合を拒否します。2 つのパッケージが同じチェックサムを持つ同名ファイルを共有することは可能です。1 ファイルあたりのサイズ上限は 1 GiB です。
 
@@ -74,7 +74,7 @@ NSGo はキャッシュされたダウンロードを再利用する前に再度
 NSGo は各フレームワークのバイナリを検査し、以下の条件を満たさない場合は理由を示してビルドを停止します。
 
 - `LC_BUILD_VERSION` が示すとおり、ターゲットのプラットフォーム（実機またはシミュレーター）向けにビルドされた arm64 の Mach-O 動的ライブラリであること。ユニバーサルファイルの場合は arm64 スライスが使われます。arm64e は拒否されます。
-- 最小 OS がアプリのもの、つまり `apple.info.MinimumOSVersion`、未設定なら iOS 15.0 および tvOS 17.0 より新しくないこと（[ビルドと配信](building.md#nsgoyaml)）。
+- 最小 OS がアプリのもの、つまり `apple.info.MinimumOSVersion`、未設定なら iOS 15.0 および tvOS 17.0 より新しくないこと（[ビルドと配信](building/configuration.md)）。
 - インストール名が `@rpath/<Name>.framework/<Name>` であること。
 - `@rpath` 経由で読み込むフレームワークが、アプリのパッケージが同じターゲットに宣言したものだけであること。
 
@@ -105,7 +105,7 @@ linux:
 ```
 
 - `linux` は省略可能です。キーは `linux_x64` と `linux_arm64` なので、一方のアーキテクチャではライブラリを同梱し、もう一方ではシステムのものを読み込むパッケージも、それぞれに必要なものを指定できます。
-- `depends` と `recommends` はそれぞれ `deb` と `arch` のリストを取り、[nsgo.yaml](building.md#nsgoyaml) にあるアプリの `linux.depends` と `linux.recommends` と同じ形です。`deb` の各エントリは `libsoup-3.0-0 | libsoup3` や `libavcodec61 (>= 7:7.1)` のように dpkg の書き方で、`arch` の各エントリは `ffmpeg>=7` や `libpulse: audio output` のように pacman の書き方で記述します。
+- `depends` と `recommends` はそれぞれ `deb` と `arch` のリストを取り、[nsgo.yaml](building/configuration.md) にあるアプリの `linux.depends` と `linux.recommends` と同じ形です。`deb` の各エントリは `libsoup-3.0-0 | libsoup3` や `libavcodec61 (>= 7:7.1)` のように dpkg の書き方で、`arch` の各エントリは `ffmpeg>=7` や `libpulse: audio output` のように pacman の書き方で記述します。
 - `.deb` の `Depends` と `Recommends`、Arch パッケージの `depend` 行と `optdepend` 行には、NSGo 自身のパッケージ、アプリのもの、ビルドがリンクする各 Go パッケージのものの順に並びます。Go パッケージ同士は Go が列挙する順序に従い、すでに含まれているエントリと、`depends` のエントリがすでに挙げている Go パッケージの推奨は省かれます。ターゲットやビルドタグによって除外された Go パッケージは何も追加しません。
 - 空のエントリや改行を含むエントリがあると、その Go パッケージ名を示してビルドが停止します。バージョン 1 のファイルにある `linux` や、これら 2 つ以外のキーも同様です。
 - AppImage とストアビルドの Flatpak は `linux` から何も取り込みません。

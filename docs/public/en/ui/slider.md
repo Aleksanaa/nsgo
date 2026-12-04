@@ -2,7 +2,7 @@
 title: Slider
 description: One value, or a range, along a track with the keyboard and the pointer.
 group: Components
-order: 37
+order: 57
 ---
 
 `ui.Slider` picks a value along a track, with the drag, the step and the keyboard. One value is a single knob; `High` makes a range of two.

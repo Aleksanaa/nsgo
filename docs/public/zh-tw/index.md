@@ -46,7 +46,8 @@ NSGo 仍處於早期階段：0.1.0 是其首個發行版本，API 尚未穩定�
 每一頁都回答一個問題。除非頁面另有說明，否則程式碼範例都是元件的一部分片段：`cx` 是元件接收到的 `*core.Scope`。應用程式使用 `ui` 的元件，它們帶有預設外觀；`base` 則包含相同但無外觀的控制項，供元件作者使用。
 
 - **快速開始**：[環境設定](getting-started.md)，接著是逐步建構的範例應用程式：[待辦事項應用程式](tutorials/todo.md)、[筆記應用程式](tutorials/notes.md)與[熱門 GitHub 儲存庫](tutorials/repos.md)。
-- **工具鏈**：[執行與除錯](debugging.md)、[測試](testing.md)、[建置與發佈](building.md)與[嵌入](embedding.md)。
+- **工具鏈**：[執行與除錯](debugging.md)、[測試](testing.md)、[程式庫](libraries.md)與[擴充命令與外掛](extensions.md)。
+- **建置與發佈**：[建置](building/index.md)、[nsgo.yaml](building/configuration.md)、[安裝程式](building/installers.md)、[簽署與公證](building/signing.md)、[應用程式商店](building/stores.md)、[發佈與更新](building/publishing.md)、[在網頁上發佈](web.md)與[嵌入](embedding.md)。
 - **元件**：[最常用的元件](ui.md)，包含其變體、狀態與無障礙支援。
 - **核心概念**：[元件與狀態](components.md)、[版面配置](layout.md)、[樣式](styles.md)、[文字](text.md)、[清單](lists.md)、[導覽](navigation.md)、[表單](forms.md)、[在地化](localization.md) 以及其他主題。
 - **平台功能**：[平台服務](services.md)、[通知](notifications.md)、[觸覺回饋](haptics.md)、[小工具](widgets.md)、[即時動態（Live Activities）](live-activities.md)與[權限](permissions.md)。

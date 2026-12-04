@@ -2,7 +2,7 @@
 title: Cuộn
 description: Scroll view của nền tảng, với phân trang, bám điểm dừng, thu phóng và làm mới.
 group: Thành phần
-order: 39
+order: 59
 ---
 
 `core.Scroll` là scroll view của chính nền tảng. Các phần tử con của nó được xếp thành một cột, hoặc một hàng với `Horizontal`, và nó lấp đầy vùng chứa trong khi nội dung cuộn.

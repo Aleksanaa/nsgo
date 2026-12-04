@@ -2,7 +2,7 @@
 title: Komponen tanpa gaya
 description: "Kontrol milik NSGo sendiri tanpa tampilan, untuk diberi gaya bagian demi bagian atau dijadikan dasar pustaka bergaya."
 group: Menulis komponen
-order: 73
+order: 103
 ---
 
 `base` menyimpan semua kontrol yang dimiliki `ui`, lengkap dengan perilaku, status, dan aksesibilitasnya, tetapi tanpa tampilan. Setiap bagian menerima `Class`, `Style`, dan `StyleFunc` ([Bagian dan status](parts.md)), sehingga pustaka atau aplikasi dengan desainnya sendiri dapat menggunakannya alih-alih `ui`, atau membungkusnya seperti yang dilakukan `ui` ([Tampilan dan tema](looks.md)). Halaman ini membahas kontrol-kontrol dalam [referensi komponen](../ui.md); galeri menampilkan masing-masing berdampingan dengan bentuk `ui`-nya.

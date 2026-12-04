@@ -2,7 +2,7 @@
 title: Slider
 description: Um valor, ou um intervalo, ao longo de uma trilha, com o teclado e o ponteiro.
 group: Componentes
-order: 37
+order: 57
 ---
 
 `ui.Slider` escolhe um valor ao longo de uma trilha, com o arrasto, o passo e o teclado. Um valor é um único botão deslizante; `High` cria um intervalo de dois.

@@ -2,7 +2,7 @@
 title: Notifications
 description: Demander l’autorisation d’afficher des notifications, les afficher, les planifier et les fermer, les compter, afficher la progression d’une tâche sur l’icône de l’application et écouter les appuis.
 group: Fonctionnalités plateforme
-order: 45
+order: 73
 ---
 
 ## Autorisation
@@ -83,4 +83,4 @@ cx.SetTaskProgress(core.TaskProgress{}) // terminé
 - [Retours haptiques](haptics.md) : le retour tactile émis par l’appareil sous le doigt de l’utilisateur.
 - [Services plateforme](services.md) : alertes, presse-papiers, fichiers, stockage et réseau.
 - [Activités en direct](live-activities.md) : ce que suit l’application, sur l’écran verrouillé et dans Dynamic Island.
-- [Compilation et distribution](building.md) : les autorisations dont un paquet a besoin.
+- [Compilation et distribution](building/index.md) : les autorisations dont un paquet a besoin.

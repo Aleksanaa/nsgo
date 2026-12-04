@@ -2,7 +2,7 @@
 title: "Kata, pengujian, dan publikasi"
 description: "Menerjemahkan apa yang diucapkan komponen, mengujinya seperti pengguna, dan menawarkannya ke aplikasi lain."
 group: Menulis komponen
-order: 74
+order: 104
 ---
 
 ## Kata-kata

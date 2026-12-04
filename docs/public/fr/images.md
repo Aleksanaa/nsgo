@@ -2,7 +2,7 @@
 title: Images et icônes
 description: Afficher une image depuis une URL, les ressources de l’application, des octets ou des pixels dessinés par l’application, et dessiner des icônes Lucide et des SVG.
 group: Concepts clés
-order: 54
+order: 84
 ---
 
 ## Une image

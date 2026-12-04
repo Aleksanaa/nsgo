@@ -2,7 +2,7 @@
 title: Input
 description: Il campo di testo della piattaforma, controllato o meno, con il focus e la tastiera software.
 group: Componenti
-order: 33
+order: 53
 ---
 
 `ui.Input` è il campo di testo della piattaforma con l'aspetto di `ui`, su una sola riga a meno che non sia `Multiline`. Ha i campi di `base.Input`, come ogni campo con stile; `ui.Field` è lo stesso campo senza una dimensione propria, in un bordo che non segue il puntatore né il focus; `core.Transparent` nel suo `Background` e `core.Zero` nel suo `BorderWidth` eliminano il riquadro, per un testo che si legge come testo semplice ma si può modificare.

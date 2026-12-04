@@ -2,7 +2,7 @@
 title: Button
 description: Nút nhấn, các biến thể và kích thước của nó, và nút biểu tượng.
 group: Thành phần
-order: 31
+order: 51
 ---
 
 `ui.Button` là một nút nhấn mang giao diện của `ui`, với các biến thể và kích thước mà một cửa sổ cần. `OnPress` chạy khi một lần nhấn hoàn tất.

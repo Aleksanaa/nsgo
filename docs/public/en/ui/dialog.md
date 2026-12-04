@@ -2,7 +2,7 @@
 title: Dialog
 description: A modal surface, a sheet and an alert.
 group: Components
-order: 41
+order: 61
 ---
 
 `ui.Dialog` is a modal surface over a dimmed app, a sheet from the bottom on touch screens. `ui.Sheet` is a panel from the bottom, and `ui.AlertDialog` asks the user to confirm.

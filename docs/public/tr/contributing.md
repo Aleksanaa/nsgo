@@ -2,7 +2,7 @@
 title: Geliştirme kurulumu
 description: "NSGo'yu kaynaktan derleyin, galeriyi çalıştırın ve bir değişikliği test edin."
 group: Katkıda bulunma
-order: 80
+order: 110
 ---
 
 ## Gereksinimler
@@ -47,7 +47,7 @@ Depo kökünde veya `internal/dev` içinde çalıştırıldığında, başsız k
 
 `check -target all`, herhangi bir ana bilgisayarda macOS, Windows, Linux, Android arm64 ve web hedeflerini denetler. Xcode SDK'ları mevcut olduğunda iOS, tvOS ve watchOS'u da denetler ve atladıklarını listeler. `check -target ios` gibi açıkça adlandırılmış bir hedef, `all` ile birleştirildiğinde bile araçları mevcut değilse başarısız olur. Başarısız olan bir hedef kalan hedeflerin denetlenmesini engellemez ve gerekli herhangi bir denetleme başarısız olursa komut başarısız olur. `build -target all` hâlâ Xcode'lu macOS gerektirir. NSGo'nun kendi deposunda adlandırılan her hedef platform test barındırıcılarını `nsgotest` ile de denetler; CI, `all` dışında olduğu için önizleme `harmonyos` hedefini açıkça adlandırır.
 
-Linux CI işi, HarmonyOS Go arka ucunun `js/wasm` testlerini Node.js ve Go'nun Wasm başlatıcısı ile çalıştırır. Galeri testini yerel olarak `hdc` üzerinden bağlı bir HarmonyOS emülatörü ile çalıştırın. [HarmonyOS barındırıcı şablonlarını](building.md#harmonyos) derlemek OpenHarmony SDK API 26 gerektirir.
+Linux CI işi, HarmonyOS Go arka ucunun `js/wasm` testlerini Node.js ve Go'nun Wasm başlatıcısı ile çalıştırır. Galeri testini yerel olarak `hdc` üzerinden bağlı bir HarmonyOS emülatörü ile çalıştırın. [HarmonyOS barındırıcı şablonlarını](building/harmonyos.md) derlemek OpenHarmony SDK API 26 gerektirir.
 
 ```sh
 go tool nsgo test -env GOOS=js -env GOARCH=wasm ./internal/platform/harmonyos \

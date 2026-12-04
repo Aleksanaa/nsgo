@@ -2,7 +2,7 @@
 title: Tata letak
 description: Flexbox, grid, ukuran, dan penentuan posisi, dengan safe area dan papan ketik di dalam tata letak.
 group: Konsep inti
-order: 51
+order: 81
 ---
 
 ## Kotak

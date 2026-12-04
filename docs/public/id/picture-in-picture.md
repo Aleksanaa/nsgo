@@ -2,7 +2,7 @@
 title: Picture in Picture
 description: Putar video dalam Picture in Picture di iOS, tvOS, macOS, Android, dan browser, atau tampilkan pohon kustom di iOS.
 group: Fitur platform
-order: 45
+order: 74
 ---
 
 Di iOS, deklarasikan pemutaran latar belakang sebelum memakai Picture in Picture; macOS tidak memerlukan mode latar belakang:

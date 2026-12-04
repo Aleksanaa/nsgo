@@ -2,7 +2,7 @@
 title: Imagen en imagen
 description: Reproduce video en Picture in Picture en iOS, tvOS, macOS, Android y navegadores, o muestra un árbol personalizado en iOS.
 group: Funciones de plataforma
-order: 45
+order: 74
 ---
 
 En iOS, declara la reproducción en segundo plano antes de usar Picture in Picture; macOS no necesita modo en segundo plano:

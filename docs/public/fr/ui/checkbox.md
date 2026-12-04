@@ -2,7 +2,7 @@
 title: Case à cocher
 description: Une case à cocher, cochée, décochée ou indéterminée.
 group: Composants
-order: 34
+order: 54
 ---
 
 `ui.Checkbox` est une case à cocher avec l’apparence de `ui`, accompagnée d’un libellé à côté. Elle ne conserve aucune valeur : l’application indique si elle est cochée et met cet état à jour dans `OnChange`.

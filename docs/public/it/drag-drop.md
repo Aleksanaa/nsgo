@@ -2,7 +2,7 @@
 title: Drag and drop
 description: Trasferire valori applicativi tra viste all'interno di una finestra.
 group: Concetti chiave
-order: 57
+order: 87
 ---
 
 `base/dragdrop` collega una sorgente e una destinazione nella stessa `Area`, all'interno di una finestra. L'app mantiene le proprie viste, stili, selezione e l'azione che gestisce il valore. Per impostazione predefinita una sorgente si avvia dopo quattro punti di movimento, lasciando intatto un clic o tocco ordinario.

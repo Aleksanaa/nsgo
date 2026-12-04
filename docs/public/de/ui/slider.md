@@ -2,7 +2,7 @@
 title: Slider
 description: Ein Wert oder ein Bereich entlang einer Spur, mit der Tastatur und dem Zeiger.
 group: Komponenten
-order: 37
+order: 57
 ---
 
 `ui.Slider` wählt einen Wert entlang einer Spur, per Ziehen, in Schritten und mit der Tastatur. Ein einzelner Wert ist ein einzelner Regler; `High` macht daraus einen Bereich mit zwei Reglern.

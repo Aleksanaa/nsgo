@@ -2,7 +2,7 @@
 title: Slider
 description: Un valore, o un intervallo, lungo una traccia, con la tastiera e il puntatore.
 group: Componenti
-order: 37
+order: 57
 ---
 
 `ui.Slider` sceglie un valore lungo una traccia, con il trascinamento, il passo e la tastiera. Un singolo valore è un solo cursore; `High` crea un intervallo di due.

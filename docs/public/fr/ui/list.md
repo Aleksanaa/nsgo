@@ -2,7 +2,7 @@
 title: Liste
 description: Un nombre quelconque de lignes, construites uniquement à l’écran, avec sélection et activation.
 group: Composants
-order: 38
+order: 58
 ---
 
 `ui.List` affiche des lignes dans une vue défilante native et ne construit que les lignes proches de l’écran, avec prise en charge de la sélection, de l’activation et du clavier.

@@ -2,7 +2,7 @@
 title: 選單
 description: 由觸發器開啟的選單、情境選單及其項目。
 group: 元件
-order: 42
+order: 62
 ---
 
 `ui.Menu` 會從按鈕開啟 `ui.MenuItem`：無論在任何裝置上，皆可顯示在按鈕旁，或透過 `Presentation: base.PresentSheet` 以從底部滑出的工作表形式呈現。`ui.ContextMenu` 則會在指標位置開啟相同的選單項目。

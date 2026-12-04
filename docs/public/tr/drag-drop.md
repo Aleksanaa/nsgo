@@ -2,7 +2,7 @@
 title: Sürükle ve bırak
 description: Uygulama değerlerini tek bir pencerede görünümler arasında aktarın.
 group: Temel kavramlar
-order: 57
+order: 87
 ---
 
 `base/dragdrop`, tek bir pencerede aynı `Area` içindeki bir kaynağı ve bir hedefi birbirine bağlar. Uygulama görünümlerini, stillerini, seçimini ve değeri işleyen eylemi korur. Bir kaynak varsayılan olarak dört nokta hareketten sonra başlar ve sıradan bir basışı bozmadan bırakır.

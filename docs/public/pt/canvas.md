@@ -2,7 +2,7 @@
 title: Canvas e shaders
 description: Desenhe gráficos 2D na engine e preencha uma visualização com um shader de fragmento na GPU.
 group: Conceitos principais
-order: 59
+order: 89
 ---
 
 ## Um canvas

@@ -2,7 +2,7 @@
 title: Retour haptique
 description: Déclencher un retour haptique prédéfini ou une séquence temporisée d’impulsions.
 group: Fonctionnalités plateforme
-order: 46
+order: 75
 ---
 
 ## Déclencher un retour

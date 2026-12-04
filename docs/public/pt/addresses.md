@@ -2,7 +2,7 @@
 title: Endereços da aplicação
 description: Leia e atualize o endereço de um aplicativo web através do histórico do navegador.
 group: Conceitos principais
-order: 59
+order: 89
 ---
 
 `cx.AppURL()` lê o endereço da aplicação como um valor rastreado. Na web, a URL inicial da página fica disponível antes da renderização da raiz, para que um recarregamento ou link compartilhado possa escolher a mesma visualização. O aplicativo decide como a URL mapeia para suas visualizações.

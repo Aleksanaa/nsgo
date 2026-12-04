@@ -2,7 +2,7 @@
 title: Terminal
 description: Bir terminal ızgarasında bir program çalıştırın veya uzak bir oturum gösterin.
 group: Temel kavramlar
-order: 63
+order: 93
 ---
 
 `base/terminal` bir oturum (`Terminal`) ve onun `View`'ını sağlar. Masaüstleri yerel programlar çalıştırır; iOS ve tarayıcılar, uzak bir programa bağlı bir `io.ReadWriteCloser` olan `Options.Conn`'u kullanır. Oturumun sahibi uygulamadır ve iş bittiğinde onu kapatır.

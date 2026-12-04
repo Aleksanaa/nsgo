@@ -30,8 +30,8 @@ UI フレームワークの中での NSGo の立ち位置は、3つの選択か�
 - **最小のパッケージと最速の起動。** [ベンチマーク](https://nsgo.dev/benchmarks/)では、同じカウンターアプリが macOS、Windows、Linux で約 8 MB にパックされ、MyGo、GPUI、NSH（NSH は 33〜45 MB）より小さくなります。起動も最速で、MyGo や GPUI のような GPU 描画フレームワークより少ないメモリで動作します。
 - **Go のみ。** エンジン、レイアウト、バックエンドはすべて Go で書かれており、Go アプリには C も cgo も JavaScript エンジンも不要です。
 - **1台の Mac から全プラットフォームへ。** Go と Xcode を入れた Mac が1台あれば、すべてのターゲットをクロスコンパイルできます。NDK、Android SDK、JDK、GTK、Windows ツールチェーンは不要です。
-- **1コマンドで全リリースファイルを生成。** `nsgo build` は、署名・公証済みの macOS ディスクイメージ、署名済み Windows インストーラ、deb / Arch パッケージと AppImage、Mac App Store / Microsoft Store / Google Play / Flathub 向けパッケージ、さらに GitHub Releases からインストールするスクリプトを生成します（[ビルドと配布](building.md)）。
-- **各プラットフォーム固有のアップデート。** macOS では Sparkle、Windows では WinSparkle が次バージョンをダウンロード・検証・インストールします。Linux と Android ではアプリが更新を検出してリリースページを開き、iOS では App Store が更新します。ストア経由でインストールされたアプリは、そのストアに更新を任せます（[アップデート](building.md#アップデート)）。
+- **1コマンドで全リリースファイルを生成。** `nsgo build` は、署名・公証済みの macOS ディスクイメージ、署名済み Windows インストーラ、deb / Arch パッケージと AppImage、Mac App Store / Microsoft Store / Google Play / Flathub 向けパッケージ、さらに GitHub Releases からインストールするスクリプトを生成します（[ビルドと配布](building/index.md)）。
+- **各プラットフォーム固有のアップデート。** macOS では Sparkle、Windows では WinSparkle が次バージョンをダウンロード・検証・インストールします。Linux と Android ではアプリが更新を検出してリリースページを開き、iOS では App Store が更新します。ストア経由でインストールされたアプリは、そのストアに更新を任せます（[アップデート](building/publishing.md#アップデート)）。
 - **あらゆるプラットフォームに対応。** スマートフォン、タブレット、TV、ウォッチ、デスクトップ、Web が1つのエンジンと1つの API を共有し、さらに iOS App Clips、iPhone / Mac ウィジェット、そして実験的に WeChat、QQ、Alipay、Douyin のミニプログラムにも対応します。
 - **組み込み。** NSGo アプリを既存の iOS、Android、Go デスクトップ、Web アプリ内のビューとして配置し、1画面ずつ段階的に移行できます（[組み込み](embedding.md)）。
 - **高速な開発ループ。** Go ファイルを保存するとアプリがリビルド・再起動されます。ビルドエラーや描画中のパニックはアプリ上にオーバーレイ表示されます（[実行とデバッグ](debugging.md)）。

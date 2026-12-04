@@ -2,7 +2,7 @@
 title: Drag and drop
 description: Transfer application values between views in one window, and drag files out of the app.
 group: Core concepts
-order: 57
+order: 87
 ---
 
 `base/dragdrop` connects a source and a target in the same `Area`, in one window. The app keeps its views, styles, selection and the action that handles the value. A source starts after four points of movement by default, leaving an ordinary press intact.

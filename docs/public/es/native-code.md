@@ -12,7 +12,7 @@ NSGo no tiene un formato de plugins propio. Antes de escribir código de platafo
 | macOS, iOS, tvOS | purego y su paquete `objc` | Una dylib o un framework en [`nsgo-natives.yaml`](native-libraries.md) | Un `NSView` o `UIView` |
 | Windows | `syscall`, COM | Una DLL en `nsgo-natives.yaml` | Una ventana hija |
 | Linux | purego | Un `.so` en `nsgo-natives.yaml` | Un `GtkWidget` |
-| Android | A través de una clase Java | Java en [`android.classes`](building.md#clases-nativas-de-android) | Una clase `View` |
+| Android | A través de una clase Java | Java en [`android.classes`](building/configuration.md#clases-nativas-de-android) | Una clase `View` |
 | Web | `syscall/js`; el módulo host de la página | JavaScript que importa el módulo host | Un elemento del DOM |
 | HarmonyOS, watchOS, miniprogramas, terminal | Solo Go puro | — | — |
 

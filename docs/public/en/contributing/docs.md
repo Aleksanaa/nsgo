@@ -2,7 +2,7 @@
 title: Docs and the website
 description: Write a page of these docs, translate it, run the website and keep the agents' skill current.
 group: Contributing
-order: 83
+order: 113
 ---
 
 ## A page
@@ -18,7 +18,7 @@ order: 21
 ---
 ```
 
-- `group` is the page's group in the sidebar, in the page's language, and `order` places it. The groups follow a reader's way in: tutorials, the toolchain, components, core concepts, then writing components and contributing. A page without a group, such as the introduction, comes before them.
+- `group` is the page's group in the sidebar, in the page's language, and `order` places it. The groups follow a reader's way in: tutorials, the toolchain, building and releasing, components, platform features, core concepts, then writing components and contributing. A page without a group, such as the introduction, comes before them.
 - The layout shows the title and the description, so the body starts at `##`.
 
 Link between pages with relative `.md` links (`[Testing](testing.md#run-on-a-platform)`); the site turns them into its URLs. Each page answers one question; how NSGo works inside stays in `docs/architecture/`.

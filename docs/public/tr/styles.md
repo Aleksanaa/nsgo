@@ -2,7 +2,7 @@
 title: Stiller ve temalar
 description: Tipli stiller, Tailwind sınıfları, durum stilleri ve açık ile koyu temalar.
 group: Temel kavramlar
-order: 52
+order: 82
 ---
 
 ## Bir stil

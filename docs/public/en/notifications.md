@@ -2,7 +2,7 @@
 title: Notifications
 description: Ask to show notifications, show, schedule and close them, give them buttons and replies, count them and show a task's progress on the app's icon and hear presses.
 group: Platform features
-order: 45
+order: 73
 ---
 
 ## Permission
@@ -130,4 +130,4 @@ cx.SetTaskProgress(core.TaskProgress{}) // done
 - [Haptics](haptics.md): the feedback the device plays under the user's finger.
 - [Platform services](services.md): alerts, the clipboard, files, storage and networking.
 - [Live Activities](live-activities.md): what the app follows, on the Lock Screen and in the Dynamic Island.
-- [Building and shipping](building.md): the permissions a package needs.
+- [nsgo.yaml](building/configuration.md): the permissions a package needs.

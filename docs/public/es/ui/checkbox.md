@@ -2,7 +2,7 @@
 title: Casilla de verificación
 description: Una casilla de verificación, marcada, desmarcada o indeterminada.
 group: Componentes
-order: 34
+order: 54
 ---
 
 `ui.Checkbox` es una casilla de verificación con el aspecto de `ui` y una etiqueta a su lado. No guarda ningún valor: la aplicación indica si está marcada y lo actualiza en `OnChange`.

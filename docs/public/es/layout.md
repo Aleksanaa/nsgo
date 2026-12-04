@@ -2,7 +2,7 @@
 title: Disposición
 description: Flexbox, cuadrícula, tamaños y posicionamiento, con el área segura y el teclado integrados en la disposición.
 group: Conceptos básicos
-order: 51
+order: 81
 ---
 
 ## Cuadros

@@ -2,7 +2,7 @@
 title: Bản địa hóa
 description: Dịch các thông điệp của ứng dụng và bám theo ngôn ngữ mà ứng dụng hiển thị.
 group: Khái niệm cốt lõi
-order: 62
+order: 92
 ---
 
 ## Thông điệp

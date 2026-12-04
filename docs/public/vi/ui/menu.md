@@ -2,7 +2,7 @@
 title: Menu
 description: Một menu mở từ nút kích hoạt, một menu ngữ cảnh và các mục của chúng.
 group: Thành phần
-order: 42
+order: 62
 ---
 
 `ui.Menu` mở các `ui.MenuItem` từ một nút: bên cạnh nút, hoặc dưới dạng một sheet trượt lên từ dưới với `Presentation: base.PresentSheet`, bất kể thiết bị nào. `ui.ContextMenu` mở cùng các mục đó tại vị trí con trỏ.

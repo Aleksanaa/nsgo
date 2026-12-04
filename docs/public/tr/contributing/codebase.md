@@ -2,7 +2,7 @@
 title: Kod tabanı
 description: "NSGo'nun her bir parçasının nerede yaşadığı ve nedenini açıklayan belgeler."
 group: Katkıda bulunma
-order: 81
+order: 111
 ---
 
 NSGo tek bir Go modülüdür. Uygulamalar paketlerini yukarıdan içe aktarır; her platformun arka ucu en altta yer alır ve değişenleri oluşturulacak, güncellenecek ve kaldırılacak yerel görünümler olarak alır.

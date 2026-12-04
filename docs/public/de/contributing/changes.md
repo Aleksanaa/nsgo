@@ -2,7 +2,7 @@
 title: Eine Änderung vornehmen
 description: Was ein Pull Request für NSGo braucht – von derselben Änderung in jedem Backend bis zu Tests, Dokumentation und einem Changelog-Eintrag.
 group: Mitwirken
-order: 82
+order: 112
 ---
 
 ## Bevor Sie beginnen

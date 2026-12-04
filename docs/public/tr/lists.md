@@ -2,7 +2,7 @@
 title: Listeler ve kaydırma
 description: Yerel hareketlere sahip kaydırma görünümleri ve istenen sayıda öğe için satırları yeniden kullanan listeler.
 group: Temel kavramlar
-order: 55
+order: 85
 ---
 
 ## Bir kaydırma görünümü

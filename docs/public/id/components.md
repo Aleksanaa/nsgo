@@ -2,7 +2,7 @@
 title: Komponen dan state
 description: Elemen, komponen, signal, dan gaya.
 group: Konsep inti
-order: 50
+order: 80
 ---
 
 ## Elemen

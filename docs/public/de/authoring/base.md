@@ -2,7 +2,7 @@
 title: Komponenten ohne Design
 description: "NSGos eigene Steuerelemente ohne eigenes Aussehen – zum teilweisen Stylen oder als Grundlage für eigene Komponentenbibliotheken."
 group: Komponenten schreiben
-order: 73
+order: 103
 ---
 
 `base` enthält jedes Steuerelement, das auch `ui` besitzt – mit seinem Verhalten, seinem Zustand und seiner Barrierefreiheit, aber ohne Aussehen. Jeder Teil akzeptiert `Class`, `Style` und `StyleFunc` ([Teile und Zustände](parts.md)), sodass eine Bibliothek oder eine App mit eigenem Design diese statt `ui` verwendet oder sie wie `ui` umhüllt ([Aussehen und Themes](looks.md)). Diese Seite behandelt die Steuerelemente der [Komponentenreferenz](../ui.md); die Galerie zeigt jedes davon neben seiner `ui`-Variante.

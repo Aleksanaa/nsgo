@@ -2,7 +2,7 @@
 title: Listes et défilement
 description: Vues défilantes avec gestes natifs et listes recyclant les lignes pour n’importe quel nombre d’éléments.
 group: Concepts clés
-order: 55
+order: 85
 ---
 
 ## Une vue défilante

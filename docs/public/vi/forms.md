@@ -2,7 +2,7 @@
 title: Biểu mẫu
 description: Trường nhập văn bản, tiêu điểm, bàn phím ảo, công tắc, bộ chọn và kiểm tra hợp lệ.
 group: Khái niệm cốt lõi
-order: 57
+order: 87
 ---
 
 ## Trường nhập văn bản

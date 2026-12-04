@@ -37,7 +37,7 @@ go tool nsgo init
 
 Два аргумента — это шаблон и каталог: `nsgo init platformer2d hello` то же, что `nsgo init -template platformer2d hello`. Имя шаблона, которое не является ни встроенным, ни путём модуля, например `platformer2d`, означает одноимённый шаблон [NSGo Game](https://github.com/nsgo-dev/game), модуль `github.com/nsgo-dev/game/template/<name>`, с необязательной `@version`: `nsgo init platformer2d mygame`.
 
-Добавляйте библиотеки командой `nsgo add <модуль>` вместо `go get`: она показывает, что получат `go.mod` и `go.sum`, прежде чем их записать, и никогда не уводит NSGo проекта с его релизов ([Добавление библиотек](building.md#добавление-библиотек)).
+Добавляйте библиотеки командой `nsgo add <модуль>` вместо `go get`: она показывает, что получат `go.mod` и `go.sum`, прежде чем их записать, и никогда не уводит NSGo проекта с его релизов ([Добавление библиотек](libraries.md#добавление-библиотек)).
 
 ### Шаблоны из модулей Go
 

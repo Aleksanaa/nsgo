@@ -2,7 +2,7 @@
 title: Pestañas
 description: Una lista de pestañas, un control segmentado y la barra de pestañas del sistema.
 group: Componentes
-order: 40
+order: 60
 ---
 
 `ui.Tabs[T]` elige uno de unos pocos valores, como un control segmentado o una lista de pestañas; la aplicación muestra junto a él el contenido del valor elegido. Una lista de pestañas es una sola parada de Tab: las flechas se desplazan por las pestañas.

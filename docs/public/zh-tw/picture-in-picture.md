@@ -2,7 +2,7 @@
 title: 子母畫面
 description: 在 iOS、tvOS、macOS、Android 與瀏覽器中以子母畫面播放影片，或在 iOS 上顯示自訂元件樹。
 group: 平台功能
-order: 45
+order: 74
 ---
 
 在 iOS 上，使用子母畫面之前必須先宣告背景播放；macOS 則不需要背景模式：

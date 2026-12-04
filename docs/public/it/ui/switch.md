@@ -2,7 +2,7 @@
 title: Switch
 description: Un'impostazione attiva o disattiva, in tre dimensioni.
 group: Componenti
-order: 35
+order: 55
 ---
 
 `ui.Switch` è un'impostazione che ha effetto immediato. Non contiene alcun valore: il valore appartiene all'app, che lo aggiorna in `OnChange`.

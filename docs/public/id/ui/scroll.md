@@ -2,7 +2,7 @@
 title: Scroll
 description: Tampilan gulir milik platform, dengan paging, snapping, zoom, dan penyegaran.
 group: Komponen
-order: 39
+order: 59
 ---
 
 `core.Scroll` adalah tampilan gulir milik platform sendiri. Anak-anaknya disusun dalam kolom, atau baris dengan `Horizontal`, dan tampilan ini mengisi wadahnya sementara kontennya digulir.

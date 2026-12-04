@@ -2,7 +2,7 @@
 title: Khả năng truy cập
 description: Nhãn, vai trò, giá trị, hành động và tiêu điểm cho trình đọc màn hình và bàn phím.
 group: Khái niệm cốt lõi
-order: 61
+order: 91
 ---
 
 ## Nội dung trình đọc màn hình đọc

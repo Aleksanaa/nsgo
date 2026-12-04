@@ -2,7 +2,7 @@
 title: Barrierefreiheit
 description: "Labels, Rollen, Werte, Aktionen und Fokus für Screenreader und Tastaturen."
 group: Kernkonzepte
-order: 61
+order: 91
 ---
 
 ## Was ein Screenreader vorliest

@@ -2,7 +2,7 @@
 title: Animation
 description: Transitions, valeurs animées, animations de mise en page et préréglages de mouvement exécutés sur l'horloge d'affichage de la plateforme.
 group: Concepts clés
-order: 58
+order: 88
 ---
 
 ## Valeurs animées

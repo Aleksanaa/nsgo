@@ -2,7 +2,7 @@
 title: Componentes sem estilo
 description: Os controles próprios do NSGo sem visual definido, para estilizar parte por parte ou servir de base para uma biblioteca estilizada.
 group: Escrevendo componentes
-order: 73
+order: 103
 ---
 
 `base` contém todos os controles que `ui` possui, com seu comportamento, estado e acessibilidade, mas sem visual. Cada parte aceita um `Class`, um `Style` e um `StyleFunc` ([Partes e estados](parts.md)), de modo que uma biblioteca ou um aplicativo com design próprio os utiliza no lugar de `ui`, ou os envolve como `ui` faz ([Visuais e temas](looks.md)). Esta página aborda os controles da [referência de componentes](../ui.md); a galeria mostra cada um ao lado de sua forma em `ui`.

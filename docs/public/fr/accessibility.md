@@ -2,7 +2,7 @@
 title: Accessibilité
 description: Libellés, rôles, valeurs, actions et focus pour les lecteurs d'écran et les claviers.
 group: Concepts clés
-order: 61
+order: 91
 ---
 
 ## Ce que lit un lecteur d'écran

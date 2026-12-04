@@ -2,7 +2,7 @@
 title: Tabs
 description: Eine Tab-Liste, ein segmentiertes Steuerelement und die Tab-Leiste des Systems.
 group: Komponenten
-order: 40
+order: 60
 ---
 
 `ui.Tabs[T]` wählt einen aus wenigen Werten, als segmentiertes Steuerelement oder als Tab-Liste; die App zeigt den Inhalt des gewählten Werts daneben an. Eine Tab-Liste ist ein einziger Tab-Stopp: Die Pfeiltasten bewegen sich durch die Tabs.

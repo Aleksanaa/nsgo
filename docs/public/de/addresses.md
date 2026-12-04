@@ -2,7 +2,7 @@
 title: Anwendungsadressen
 description: Die Adresse einer Web-App über den Browserverlauf auslesen und aktualisieren.
 group: Kernkonzepte
-order: 59
+order: 89
 ---
 
 `cx.AppURL()` liest die Adresse der Anwendung als verfolgten Wert (`tracked value`). Im Web steht die anfängliche Seiten-URL bereits vor dem Rendern des Wurzelelements zur Verfügung, sodass ein Neuladen oder ein geteilter Link dieselbe Ansicht auswählen kann. Die App entscheidet selbst, wie sie die URL auf ihre Ansichten abbildet.

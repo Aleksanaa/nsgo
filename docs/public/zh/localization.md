@@ -2,7 +2,7 @@
 title: 本地化
 description: 翻译应用的文案，并跟随应用显示的语言。
 group: 核心概念
-order: 62
+order: 92
 ---
 
 ## 文案

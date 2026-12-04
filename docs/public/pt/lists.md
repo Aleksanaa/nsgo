@@ -2,7 +2,7 @@
 title: Listas e rolagem
 description: Views de rolagem com gestos nativos e listas que reciclam linhas para qualquer quantidade de itens.
 group: Conceitos principais
-order: 55
+order: 85
 ---
 
 ## Uma view de rolagem

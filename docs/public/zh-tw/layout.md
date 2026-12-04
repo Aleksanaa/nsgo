@@ -2,7 +2,7 @@
 title: 版面配置
 description: Flexbox、網格、尺寸與定位，以及在版面配置中處理安全區域與鍵盤。
 group: 核心概念
-order: 51
+order: 81
 ---
 
 ## 方盒

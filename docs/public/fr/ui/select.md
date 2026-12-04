@@ -2,7 +2,7 @@
 title: Sélecteur
 description: Une valeur issue d’une liste, sous forme de fenêtre contextuelle ou de feuille.
 group: Composants
-order: 36
+order: 56
 ---
 
 `ui.Select[T]` choisit une valeur parmi une liste de valeurs de tout type comparable. La liste s’ouvre sous le déclencheur sur chaque appareil ; `Presentation: base.PresentSheet` l’ouvre plutôt sous forme de feuille depuis le bas, comme le souhaiterait une application mobile.

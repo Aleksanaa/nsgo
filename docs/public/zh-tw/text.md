@@ -2,7 +2,7 @@
 title: 文字
 description: 使用文字片段、字型、裝飾、選取與文件顯示文字。
 group: 核心概念
-order: 53
+order: 83
 ---
 
 ## 文字

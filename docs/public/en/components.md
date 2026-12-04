@@ -2,7 +2,7 @@
 title: Components and state
 description: Elements, components, signals and styles.
 group: Core concepts
-order: 50
+order: 80
 ---
 
 ## Elements

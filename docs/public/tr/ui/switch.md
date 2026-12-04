@@ -2,7 +2,7 @@
 title: Anahtar
 description: Üç boyutta, açık veya kapalı olan bir ayar.
 group: Bileşenler
-order: 35
+order: 55
 ---
 
 `ui.Switch` hemen etkili olan bir ayardır. Kendi değerini tutmaz: değer uygulamaya aittir ve uygulama onu `OnChange` içinde günceller.

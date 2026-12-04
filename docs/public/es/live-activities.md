@@ -2,7 +2,7 @@
 title: Actividades en vivo
 description: Sigue algo en tiempo real en la pantalla de bloqueo y en la Dynamic Island, y como Live Updates en Android.
 group: Funciones de plataforma
-order: 48
+order: 77
 ---
 
 ## Activarlas
@@ -81,4 +81,4 @@ El sistema finaliza una actividad después de ocho horas. `widget.DismissDefault
 
 - [Widgets](widgets.md): las líneas temporales de la pantalla de inicio y la pantalla de bloqueo, dibujadas por la misma extensión.
 - [Notificaciones](notifications.md): el permiso que Android solicita primero.
-- [Compilación y distribución](building.md): la extensión y los entitlements que necesita.
+- [Compilación y distribución](building/index.md): la extensión y los entitlements que necesita.

@@ -1,8 +1,8 @@
 ---
 title: Einbetten
 description: Eine NSGo-App in eine eigene iOS-, Android-, Desktop- oder Web-App einbinden.
-group: Toolchain
-order: 23
+group: Erstellen und veröffentlichen
+order: 38
 ---
 
 ## Eine einbettbare App bauen
@@ -208,5 +208,5 @@ Eine interne Panic auf der Engine-Goroutine eines Views stoppt diese Engine, zer
 ## Nächste Schritte
 
 - [Plattformdienste](services.md): Was die App von der Plattform anfordert.
-- [Bauen und Ausliefern](building.md): Welche Pakete `-embed` erzeugt und wie man sie signiert.
+- [Bauen und Ausliefern](building/index.md): Welche Pakete `-embed` erzeugt und wie man sie signiert.
 - [Beispiel: Eine Todo-App](tutorials/todo.md): Die App, die ein Host einbettet.

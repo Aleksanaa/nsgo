@@ -2,7 +2,7 @@
 title: Live Activities
 description: Ikuti sesuatu saat sedang berlangsung di Lock Screen dan di Dynamic Island, serta sebagai Live Updates di Android.
 group: Fitur platform
-order: 48
+order: 77
 ---
 
 ## Mengaktifkannya
@@ -81,4 +81,4 @@ Sistem mengakhiri sebuah activity setelah delapan jam. `widget.DismissDefault` m
 
 - [Widget](widgets.md): timeline Home Screen dan Lock Screen, digambar oleh ekstensi yang sama.
 - [Notifikasi](notifications.md): izin yang diminta Android terlebih dahulu.
-- [Membangun dan merilis](building.md): ekstensi dan entitlement yang dibutuhkannya.
+- [Membangun dan merilis](building/index.md): ekstensi dan entitlement yang dibutuhkannya.

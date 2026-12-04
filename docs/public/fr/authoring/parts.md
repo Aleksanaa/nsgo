@@ -2,7 +2,7 @@
 title: Parties et états
 description: Ne conserver aucun état appartenant à l'application, styliser chaque partie et indiquer aux technologies d'assistance ce qu'est le composant.
 group: Écrire des composants
-order: 71
+order: 101
 ---
 
 Un composant sans style décide du comportement d'un contrôle et laisse son apparence à celui qui l'utilise. Cette page construit `Toggle`, une pilule activée ou désactivée, de la même manière que `base` construit ses contrôles.

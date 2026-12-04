@@ -2,7 +2,7 @@
 title: Hoạt ảnh
 description: Chuyển tiếp, giá trị hoạt ảnh, hoạt ảnh bố cục và các mẫu chuyển động chạy trên đồng hồ khung hình của nền tảng.
 group: Khái niệm cốt lõi
-order: 58
+order: 88
 ---
 
 ## Giá trị hoạt ảnh

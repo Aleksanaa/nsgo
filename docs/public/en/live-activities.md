@@ -2,7 +2,7 @@
 title: Live Activities
 description: Follow something as it happens on the Lock Screen and in the Dynamic Island, and as Live Updates on Android.
 group: Platform features
-order: 48
+order: 77
 ---
 
 ## Turn them on
@@ -81,4 +81,4 @@ The system ends an activity after eight hours. `widget.DismissDefault` leaves an
 
 - [Widgets](widgets.md): the Home Screen and the Lock Screen's timelines, drawn by the same extension.
 - [Notifications](notifications.md): the permission Android asks for first.
-- [Building and shipping](building.md): the extension and the entitlements it needs.
+- [System integration](building/integration.md#widgets-and-live-activities): the extension and the entitlements it needs.

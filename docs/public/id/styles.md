@@ -2,7 +2,7 @@
 title: Gaya dan tema
 description: Gaya bertipe, kelas Tailwind, gaya status, serta tema terang dan gelap.
 group: Konsep inti
-order: 52
+order: 82
 ---
 
 ## Sebuah gaya

@@ -2,7 +2,7 @@
 title: Menú
 description: Un menú desde un disparador, un menú contextual y sus elementos.
 group: Componentes
-order: 42
+order: 62
 ---
 
 `ui.Menu` abre elementos `ui.MenuItem` desde un botón: junto a él, o como una hoja desde la parte inferior con `Presentation: base.PresentSheet`, sea cual sea el dispositivo. `ui.ContextMenu` abre los mismos elementos en el puntero.

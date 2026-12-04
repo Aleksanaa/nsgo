@@ -2,7 +2,7 @@
 title: 햅틱
 description: 사전 설정된 햅틱 피드백이나 시간 지정 펄스 시퀀스를 재생합니다.
 group: 플랫폼 기능
-order: 46
+order: 75
 ---
 
 ## 하나 재생하기

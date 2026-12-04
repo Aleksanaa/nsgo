@@ -37,7 +37,7 @@ go tool nsgo init
 
 Zwei Argumente sind die Vorlage und das Verzeichnis: `nsgo init platformer2d hello` entspricht `nsgo init -template platformer2d hello`. Ein Vorlagenname, der weder eingebaut noch ein Modulpfad ist, etwa `platformer2d`, ist die gleichnamige Vorlage von [NSGo Game](https://github.com/nsgo-dev/game), das Modul `github.com/nsgo-dev/game/template/<name>`, mit optionaler `@version`: `nsgo init platformer2d mygame`.
 
-Fügen Sie Bibliotheken mit `nsgo add <modul>` statt mit `go get` hinzu: Es zeigt vor dem Schreiben, was `go.mod` und `go.sum` erhalten würden, und verschiebt das NSGo des Projekts nie weg von seinen Releases ([Bibliotheken hinzufügen](building.md#bibliotheken-hinzufügen)).
+Fügen Sie Bibliotheken mit `nsgo add <modul>` statt mit `go get` hinzu: Es zeigt vor dem Schreiben, was `go.mod` und `go.sum` erhalten würden, und verschiebt das NSGo des Projekts nie weg von seinen Releases ([Bibliotheken hinzufügen](libraries.md#bibliotheken-hinzufügen)).
 
 ### Vorlagen aus Go-Modulen
 

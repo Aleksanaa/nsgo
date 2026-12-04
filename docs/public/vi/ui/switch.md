@@ -2,7 +2,7 @@
 title: Công tắc
 description: Một thiết lập bật hoặc tắt, với ba kích thước.
 group: Thành phần
-order: 35
+order: 55
 ---
 
 `ui.Switch` là một thiết lập có hiệu lực ngay lập tức. Nó không giữ giá trị: ứng dụng sở hữu giá trị đó và cập nhật nó trong `OnChange`.

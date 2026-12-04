@@ -2,7 +2,7 @@
 title: 開關
 description: 開啟或關閉的設定控制項，提供三種尺寸。
 group: 元件
-order: 35
+order: 55
 ---
 
 `ui.Switch` 用於立即生效的設定。它本身不保存數值：由應用程式持有該數值並在 `OnChange` 中更新。

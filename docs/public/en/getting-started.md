@@ -62,13 +62,13 @@ Two arguments are the template and the directory: `nsgo init platformer2d hello`
 
 ### The project's NSGo
 
-The `tool` line in `go.mod` pins the project to the version of NSGo it requires; `go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo` writes it into a module that lacks it. Inside the project, an installed `nsgo` at another version runs the pinned one, `go tool nsgo`, with the same arguments, so everyone builds the project with the same NSGo whatever they installed; `nsgo version` says which ran ([The module's nsgo](building.md#the-modules-nsgo)). `go tool nsgo` also works on its own, without installing anything, as in CI and for teammates who have not installed `nsgo`:
+The `tool` line in `go.mod` pins the project to the version of NSGo it requires; `go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo` writes it into a module that lacks it. Inside the project, an installed `nsgo` at another version runs the pinned one, `go tool nsgo`, with the same arguments, so everyone builds the project with the same NSGo whatever they installed; `nsgo version` says which ran ([The module's nsgo](extensions.md#the-modules-nsgo)). `go tool nsgo` also works on its own, without installing anything, as in CI and for teammates who have not installed `nsgo`:
 
 ```sh
 go tool nsgo test
 ```
 
-Add libraries with `nsgo add <module>` rather than `go get`: it shows what `go.mod` and `go.sum` would get before writing them, and never moves the project's NSGo off its releases ([Adding libraries](building.md#adding-libraries)).
+Add libraries with `nsgo add <module>` rather than `go get`: it shows what `go.mod` and `go.sum` would get before writing them, and never moves the project's NSGo off its releases ([Adding libraries](libraries.md#adding-libraries)).
 
 ### Templates from Go modules
 

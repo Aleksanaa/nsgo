@@ -2,7 +2,7 @@
 title: メニュー
 description: トリガーから開くメニュー、コンテキストメニュー、およびそのメニュー項目。
 group: コンポーネント
-order: 42
+order: 62
 ---
 
 `ui.Menu` はボタンから `ui.MenuItem` を開きます。デバイスを問わず、ボタンの横に開くことも、`Presentation: base.PresentSheet` を指定して下からのシートとして開くこともできます。`ui.ContextMenu` は同じ項目をポインターの位置に開きます。

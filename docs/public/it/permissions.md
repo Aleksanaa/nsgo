@@ -2,12 +2,12 @@
 title: Permessi
 description: Controlla e richiedi i permessi di sistema, apri le relative impostazioni e guida l'utente in Impostazioni di Sistema su macOS.
 group: Funzionalità di piattaforma
-order: 49
+order: 78
 ---
 
 ## Controllare e chiedere
 
-Il sistema lascia all'utente la concessione di alcune delle cose che un'app può fare: il microfono, la fotocamera, i contatti, i calendari, i promemoria, le foto, il Bluetooth, la libreria multimediale, la posizione e le notifiche su telefoni e Mac, il movimento e la posizione in background sui telefoni e, su macOS, anche Accessibilità, Registrazione schermo, Monitoraggio input, Accesso completo al disco, Gestione app, Strumenti per sviluppatori e Automazione di un'altra app ([posizione e movimento](services.md#posizione-e-movimento), [notifiche](notifications.md)). `core.Permissions()` li elenca come chiavi `core.Permission`. `cx.PermissionStatus` indica se l'app ne dispone senza chiedere, e `cx.RequestPermission` chiede con la richiesta di sistema, dove ne esiste una e non è ancora stata mostrata. Chiedi nel momento in cui l'utente fa qualcosa che richiede il permesso. Face ID e Touch ID non sono tra questi: `cx.BiometricAvailability` ne indica la disponibilità e `cx.AuthenticateBiometric` chiede con una propria richiesta ([biometria](services.md#biometria)).
+Il sistema lascia all'utente la concessione di alcune delle cose che un'app può fare: il microfono, la fotocamera, i contatti, i calendari, i promemoria, le foto, il Bluetooth, la libreria multimediale, la posizione e le notifiche su telefoni e Mac, il movimento e la posizione in background sui telefoni e, su macOS, anche Accessibilità, Registrazione schermo, Monitoraggio input, Accesso completo al disco, Gestione app, Strumenti per sviluppatori e Automazione di un'altra app ([posizione e movimento](location.md), [notifiche](notifications.md)). `core.Permissions()` li elenca come chiavi `core.Permission`. `cx.PermissionStatus` indica se l'app ne dispone senza chiedere, e `cx.RequestPermission` chiede con la richiesta di sistema, dove ne esiste una e non è ancora stata mostrata. Chiedi nel momento in cui l'utente fa qualcosa che richiede il permesso. Face ID e Touch ID non sono tra questi: `cx.BiometricAvailability` ne indica la disponibilità e `cx.AuthenticateBiometric` chiede con una propria richiesta ([biometria](accounts.md#biometria)).
 
 ```go
 cx.RequestPermission(core.PermissionCamera, func(s core.PermissionStatus) {
@@ -91,7 +91,7 @@ L'app mostrata è il suo bundle, altrimenti il suo eseguibile; `GuideOptions.App
 | Android | Il microfono, la fotocamera, i calendari, il Bluetooth e la libreria multimediale, dove `android.permissions` li dichiara |
 | Apple Watch, mini programmi | Notifiche, posizione e movimento tramite i rispettivi servizi; il resto controllato dal sistema è per ora sconosciuto |
 
-I permessi di posizione e movimento seguono i [sensori di ciascuna piattaforma](services.md#posizione-e-movimento), e `PermissionNotifications` segue le [notifiche](notifications.md). Il fitness usa `PermissionActivityRecognition` (`ACTIVITY_RECOGNITION` su Android, `NSMotionUsageDescription` su Apple), inclusa la pressione su Apple; il movimento grezzo di Android resta separato. Su Safari mobile, chiedi `PermissionMotion` da un gestore di pressione.
+I permessi di posizione e movimento seguono i [sensori di ciascuna piattaforma](location.md), e `PermissionNotifications` segue le [notifiche](notifications.md). Il fitness usa `PermissionActivityRecognition` (`ACTIVITY_RECOGNITION` su Android, `NSMotionUsageDescription` su Apple), inclusa la pressione su Apple; il movimento grezzo di Android resta separato. Su Safari mobile, chiedi `PermissionMotion` da un gestore di pressione.
 
 ## Test
 
@@ -106,4 +106,4 @@ app.Find("text:The microphone is off")
 ## Prossimi passi
 
 - [Notifiche](notifications.md): il loro permesso, i badge e le pressioni.
-- [Compilazione e distribuzione](building.md): gli entitlement e le capability che un pacchetto dichiara.
+- [Compilazione e distribuzione](building/index.md): gli entitlement e le capability che un pacchetto dichiara.

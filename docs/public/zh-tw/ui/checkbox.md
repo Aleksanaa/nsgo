@@ -2,7 +2,7 @@
 title: 核取方塊
 description: 支援勾選、未勾選或半選狀態的核取方塊。
 group: 元件
-order: 34
+order: 54
 ---
 
 `ui.Checkbox` 是具備 `ui` 外觀的核取方塊，旁側附有標籤。它本身不保存數值：由應用程式決定其是否處於勾選狀態，並在 `OnChange` 中更新該狀態。

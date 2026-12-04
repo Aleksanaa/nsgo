@@ -2,7 +2,7 @@
 title: Imagens e ícones
 description: Exiba uma imagem a partir de uma URL, dos recursos do app, de bytes ou de pixels desenhados pelo app, além de ícones Lucide e SVGs.
 group: Conceitos principais
-order: 54
+order: 84
 ---
 
 ## Uma imagem

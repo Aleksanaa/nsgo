@@ -2,7 +2,7 @@
 title: Liste
 description: Yalnızca görünürken oluşturulan, seçim ve etkinleştirme içeren, herhangi sayıda satır.
 group: Bileşenler
-order: 38
+order: 58
 ---
 
 `ui.List`, satırları yerel bir kaydırma görünümü üzerinde işler ve seçim, etkinleştirme ve klavye desteğiyle yalnızca ekrana yakın satırları oluşturur.

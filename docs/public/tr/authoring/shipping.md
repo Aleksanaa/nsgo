@@ -2,7 +2,7 @@
 title: Sözcükler, testler ve yayınlama
 description: Bir bileşenin söylediklerini çevirin, bir kullanıcı gibi test edin ve başka uygulamalara sunun.
 group: Bileşen yazma
-order: 74
+order: 104
 ---
 
 ## Sözcükler

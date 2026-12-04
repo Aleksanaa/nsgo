@@ -2,7 +2,7 @@
 title: 复制组件
 description: 使用 nsgo add 将 chat、file-picker 等声明的 Go 组件复制到应用中，重写导入路径，使用 nsgo diff 查看修改，并记录其来源模块、版本与许可证声明。
 group: 组件
-order: 35
+order: 55
 ---
 
 当应用需要直接修改某个组件而不是只配置它时，`nsgo add` 可以把模块在 `nsgo-module.yaml` 的 `components:` 中声明的包复制到应用中。NSGo 已将 `ui` 下的八个子包（`chat`、`code-editor`、`commit-graph`、`diff-view`、`file-picker`、`flow-diagram`、`rich-editor` 和 `terminal`）声明为可复制组件，并收录在内置索引中：

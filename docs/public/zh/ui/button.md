@@ -2,7 +2,7 @@
 title: 按钮
 description: 普通按钮、变体与尺寸，以及图标按钮。
 group: 组件
-order: 31
+order: 51
 ---
 
 `ui.Button` 是 `ui` 外观的按钮，带窗口需要的各种变体和尺寸。`OnPress` 在完整的按压后运行。

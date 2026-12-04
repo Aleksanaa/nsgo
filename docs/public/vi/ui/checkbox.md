@@ -2,7 +2,7 @@
 title: Hộp kiểm
 description: Một hộp kiểm, ở trạng thái được chọn, không được chọn hoặc không xác định.
 group: Thành phần
-order: 34
+order: 54
 ---
 
 `ui.Checkbox` là một hộp kiểm theo giao diện của `ui`, kèm một nhãn bên cạnh. Nó không giữ giá trị: ứng dụng cho biết hộp có được chọn hay không và cập nhật giá trị đó trong `OnChange`.

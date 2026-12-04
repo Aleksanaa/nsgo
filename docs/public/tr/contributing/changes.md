@@ -2,7 +2,7 @@
 title: Değişiklik yapma
 description: "Bir NSGo çekme isteğinin gerektirdikleri; her arka uçta aynı değişiklikten testlere, belgelere ve değişiklik günlüğü satırına kadar."
 group: Katkıda bulunma
-order: 82
+order: 112
 ---
 
 ## Başlamadan önce

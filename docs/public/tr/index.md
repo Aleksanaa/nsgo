@@ -46,7 +46,8 @@ NSGo erken aşamadadır: 0.1.0 ilk sürümüdür, API'si henüz kararlı değild
 Her sayfa tek bir soruyu yanıtlar. Sayfa aksini belirtmedikçe bir kod örneği bir bileşenin parçasıdır: `cx`, bir bileşenin aldığı `*core.Scope` değeridir. Uygulamalar, bir görünümü olan `ui` bileşenlerini kullanır; `base` ise aynı denetimleri görünümsüz olarak bileşen yazarları için tutar.
 
 - **Başlarken**: [kurulum](getting-started.md), ardından adım adım oluşturulan örnek uygulamalar: [bir yapılacaklar uygulaması](tutorials/todo.md), [bir not uygulaması](tutorials/notes.md) ve [popüler GitHub depoları](tutorials/repos.md).
-- **Araç zinciri**: [çalıştırma ve hata ayıklama](debugging.md), [test etme](testing.md), [derleme ve dağıtım](building.md) ve [gömme](embedding.md).
+- **Araç zinciri**: [çalıştırma ve hata ayıklama](debugging.md), [test etme](testing.md), [kütüphaneler](libraries.md) ve [uzantılar ve eklentiler](extensions.md).
+- **Derleme ve yayınlama**: [derleme](building/index.md), [nsgo.yaml](building/configuration.md), [yükleyiciler](building/installers.md), [imzalama ve noter onayı](building/signing.md), [uygulama mağazaları](building/stores.md), [yayınlama ve güncellemeler](building/publishing.md), [web'de yayınlama](web.md) ve [gömme](embedding.md).
 - **Bileşenler**: [en çok kullanılan bileşenler](ui.md), varyantları, durumları ve erişilebilirlikleri.
 - **Temel kavramlar**: [bileşenler ve durum](components.md), [yerleşim](layout.md), [stiller](styles.md), [metin](text.md), [listeler](lists.md), [gezinme](navigation.md), [formlar](forms.md), [yerelleştirme](localization.md) ve diğerleri.
 - **Platform özellikleri**: [platform hizmetleri](services.md), [bildirimler](notifications.md), [dokunsal geri bildirim](haptics.md), [widget'lar](widgets.md), [Live Activities](live-activities.md) ve [izinler](permissions.md).

@@ -37,7 +37,7 @@ go tool nsgo init
 
 İki argüman şablon ve dizindir: `nsgo init platformer2d hello`, `nsgo init -template platformer2d hello` ile aynıdır. Ne yerleşik ne de modül yolu olan bir şablon adı, örneğin `platformer2d`, [NSGo Game](https://github.com/nsgo-dev/game) içindeki aynı adlı şablondur, yani `github.com/nsgo-dev/game/template/<name>` modülü; isteğe bağlı `@version` alır: `nsgo init platformer2d mygame`.
 
-Kütüphaneleri `go get` yerine `nsgo add <modül>` ile ekleyin: yazmadan önce `go.mod` ve `go.sum`'ın ne alacağını gösterir ve projenin NSGo'sunu hiçbir zaman sürümlerinin dışına taşımaz ([Kütüphane ekleme](building.md#kütüphane-ekleme)).
+Kütüphaneleri `go get` yerine `nsgo add <modül>` ile ekleyin: yazmadan önce `go.mod` ve `go.sum`'ın ne alacağını gösterir ve projenin NSGo'sunu hiçbir zaman sürümlerinin dışına taşımaz ([Kütüphane ekleme](libraries.md#kütüphane-ekleme)).
 
 ### Go modüllerinden şablonlar
 

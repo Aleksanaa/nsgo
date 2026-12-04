@@ -2,7 +2,7 @@
 title: Aksesibilitas
 description: "Label, peran, nilai, aksi, dan fokus untuk pembaca layar dan papan ketik."
 group: Konsep inti
-order: 61
+order: 91
 ---
 
 ## Apa yang dibaca pembaca layar

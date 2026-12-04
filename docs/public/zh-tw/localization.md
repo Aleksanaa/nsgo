@@ -2,7 +2,7 @@
 title: 在地化
 description: 翻譯應用程式的訊息字串，並跟隨應用程式所顯示的語言。
 group: 核心概念
-order: 62
+order: 92
 ---
 
 ## 訊息

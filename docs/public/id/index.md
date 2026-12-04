@@ -46,7 +46,8 @@ NSGo masih pada tahap awal: 0.1.0 adalah rilis pertamanya, API-nya belum stabil,
 Setiap halaman menjawab satu pertanyaan. Contoh kode merupakan potongan komponen kecuali halaman menyatakan lain: `cx` adalah `*core.Scope` yang diterima oleh sebuah komponen. Aplikasi menggunakan komponen milik `ui`, yang sudah memiliki tampilan; `base` berisi kontrol yang sama tanpa tampilan, bagi pembuat komponen.
 
 - **Mulai**: [penyiapan](getting-started.md), lalu contoh aplikasi yang dibangun langkah demi langkah, [aplikasi todo](tutorials/todo.md), [aplikasi catatan](tutorials/notes.md), dan [repositori GitHub populer](tutorials/repos.md).
-- **Perangkat bantu**: [menjalankan dan men-debug](debugging.md), [pengujian](testing.md), [membangun dan mendistribusikan](building.md), dan [penyematan](embedding.md).
+- **Perangkat bantu**: [menjalankan dan men-debug](debugging.md), [pengujian](testing.md), [library](libraries.md), dan [ekstensi dan plugin](extensions.md).
+- **Build dan rilis**: [build](building/index.md), [nsgo.yaml](building/configuration.md), [penginstal](building/installers.md), [penandatanganan dan notarisasi](building/signing.md), [toko aplikasi](building/stores.md), [penerbitan dan pembaruan](building/publishing.md), [menerbitkan di web](web.md), dan [penyematan](embedding.md).
 - **Komponen**: [komponen yang paling sering digunakan](ui.md), varian, status, dan aksesibilitasnya.
 - **Konsep inti**: [komponen dan state](components.md), [tata letak](layout.md), [gaya](styles.md), [teks](text.md), [daftar](lists.md), [navigasi](navigation.md), [formulir](forms.md), [pelokalan](localization.md), dan lainnya.
 - **Fitur platform**: [layanan platform](services.md), [notifikasi](notifications.md), [haptik](haptics.md), [widget](widgets.md), [Live Activities](live-activities.md), dan [izin](permissions.md).

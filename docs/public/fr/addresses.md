@@ -2,7 +2,7 @@
 title: Adresses d'application
 description: Lire et mettre à jour l'adresse d'une application web via l'historique du navigateur.
 group: Concepts clés
-order: 59
+order: 89
 ---
 
 `cx.AppURL()` lit l'adresse de l'application comme une valeur suivie (*tracked value*). Sur le web, l'URL initiale de la page est disponible avant le rendu de la racine, ce qui permet à un rechargement ou à un lien partagé de choisir la même vue. L'application décide de la manière dont l'URL correspond à ses vues.

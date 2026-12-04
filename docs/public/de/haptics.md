@@ -2,7 +2,7 @@
 title: Haptik
 description: Vordefiniertes haptisches Feedback oder eine zeitgesteuerte Abfolge von Impulsen abspielen.
 group: Plattformfunktionen
-order: 46
+order: 75
 ---
 
 ## Einzeln abspielen

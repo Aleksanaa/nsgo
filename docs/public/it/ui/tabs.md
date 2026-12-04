@@ -2,7 +2,7 @@
 title: Schede
 description: Un elenco di schede, un controllo segmentato e la barra delle schede di sistema.
 group: Componenti
-order: 40
+order: 60
 ---
 
 `ui.Tabs[T]` sceglie uno tra pochi valori, come controllo segmentato o come elenco di schede; l'app mostra accanto il contenuto del valore scelto. Un elenco di schede è un'unica fermata del tasto Tab: le frecce si spostano tra le schede.

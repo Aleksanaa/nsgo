@@ -2,7 +2,7 @@
 title: Teks
 description: Menampilkan teks dengan span, font, dekorasi, seleksi, dan dokumen.
 group: Konsep inti
-order: 53
+order: 83
 ---
 
 ## Sebuah teks

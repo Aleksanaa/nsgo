@@ -2,7 +2,7 @@
 title: Notifiche
 description: Chiedi il permesso di mostrare notifiche, mostrale, pianificale e chiudile, contale, mostra l'avanzamento di un'attività sull'icona dell'app e ascolta le pressioni.
 group: Funzionalità di piattaforma
-order: 45
+order: 73
 ---
 
 ## Permesso
@@ -83,4 +83,4 @@ cx.SetTaskProgress(core.TaskProgress{}) // done
 - [Feedback aptico](haptics.md): il feedback che il dispositivo riproduce sotto il dito dell'utente.
 - [Servizi di piattaforma](services.md): avvisi, appunti, file, archiviazione e rete.
 - [Live Activities](live-activities.md): ciò che l'app segue, nella schermata di blocco e nella Dynamic Island.
-- [Compilazione e distribuzione](building.md): i permessi di cui un pacchetto ha bisogno.
+- [Compilazione e distribuzione](building/index.md): i permessi di cui un pacchetto ha bisogno.

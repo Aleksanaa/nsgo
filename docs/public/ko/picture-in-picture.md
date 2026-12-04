@@ -2,7 +2,7 @@
 title: 화면 속 화면
 description: iOS, tvOS, macOS, Android 및 브라우저의 화면 속 화면(Picture in Picture)에서 비디오를 재생하거나 iOS에서 커스텀 트리를 표시합니다.
 group: 플랫폼 기능
-order: 45
+order: 74
 ---
 
 iOS에서는 화면 속 화면(Picture in Picture)을 사용하기 전에 백그라운드 재생을 선언해야 하며, macOS에서는 백그라운드 모드가 필요하지 않습니다:

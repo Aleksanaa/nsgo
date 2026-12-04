@@ -2,7 +2,7 @@
 title: Switch
 description: A setting that is on or off, in three sizes.
 group: Components
-order: 35
+order: 55
 ---
 
 `ui.Switch` is a setting that takes effect at once. It holds no value: the app owns it and updates it in `OnChange`.

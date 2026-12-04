@@ -2,7 +2,7 @@
 title: 小工具
 description: 在 iPhone 與 iPad 的主畫面和鎖定畫面，以及 Mac 的桌面上顯示應用程式的視圖。
 group: 平台功能
-order: 47
+order: 76
 ---
 
 ## 小工具類型
@@ -18,9 +18,9 @@ widgets:
 # apple: { app_group: group.dev.example.hello }  # the shared App Group, group.<id> by default
 ```
 
-在 Apple 平台上，小工具由擴充功能負責繪製，並由 `build` 與 `dev` 透過 Xcode 的 Swift 編譯器進行編譯（[建置與發佈](building.md#小工具與即時動態)）。在 Android 上，預先建置的 Java 執行階段會將相同的時間軸繪製為 App Widgets。兩者在應用程式停止後仍會繼續顯示已發佈的內容。
+在 Apple 平台上，小工具由擴充功能負責繪製，並由 `build` 與 `dev` 透過 Xcode 的 Swift 編譯器進行編譯（[建置與發佈](building/integration.md#小工具與即時動態)）。在 Android 上，預先建置的 Java 執行階段會將相同的時間軸繪製為 App Widgets。兩者在應用程式停止後仍會繼續顯示已發佈的內容。
 
-針對沙盒化的 Mac App Store 建置，請設定 `apple.app_group`，並透過 `sign.macos_profile` 與 `sign.widgets_profile` 提供 macOS 的佈建描述檔（provisioning profile）。主應用程式與 `<id>.widgets` 皆須屬於同一團隊，並具備該群組的授權（entitlement）。時間軸與圖片會存放在該共用容器中；直接發佈與開發用的 macOS 建置則維持原有的家目錄位置。[商店簽署](building.md#商店封裝檔)說明了相關建置選項。
+針對沙盒化的 Mac App Store 建置，請設定 `apple.app_group`，並透過 `sign.macos_profile` 與 `sign.widgets_profile` 提供 macOS 的佈建描述檔（provisioning profile）。主應用程式與 `<id>.widgets` 皆須屬於同一團隊，並具備該群組的授權（entitlement）。時間軸與圖片會存放在該共用容器中；直接發佈與開發用的 macOS 建置則維持原有的家目錄位置。[商店簽署](building/stores.md)說明了相關建置選項。
 
 `name` 與 `description` 可以指定應用程式語系目錄（catalog）中的訊息鍵值。如此設定時，小工具庫與預覽佔位畫面會使用使用者的語言，並在缺少翻譯時退回使用來源目錄的文字。若值不是目錄鍵值，則會按原樣顯示。
 
@@ -81,4 +81,4 @@ widget.Button{Action: "refresh", Children: []widget.View{
 
 - [即時動態](live-activities.md)：即時追蹤應用程式正在發生的事件。
 - [通知](notifications.md)：小工具之外的通知與圖示標記。
-- [建置與發佈](building.md)：擴充功能所共用的 App Group 設定。
+- [建置與發佈](building/index.md)：擴充功能所共用的 App Group 設定。

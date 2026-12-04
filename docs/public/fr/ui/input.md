@@ -2,7 +2,7 @@
 title: Champ texte
 description: Le champ texte de la plateforme, contrôlé ou non, avec le focus et le clavier virtuel.
 group: Composants
-order: 33
+order: 53
 ---
 
 `ui.Input` est le champ texte de la plateforme dans l’apparence de `ui`, sur une ligne sauf si `Multiline` est défini. Il possède les champs de `base.Input`, comme tout champ stylisé ; `ui.Field` est le même champ sans taille propre, dans un contour qui ne suit ni le pointeur ni le focus ; `core.Transparent` dans son `Background` et `core.Zero` dans son `BorderWidth` désactivent le cadre, pour un texte qui se lit comme du texte brut mais reste éditable.

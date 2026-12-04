@@ -2,7 +2,7 @@
 title: 開發環境設定
 description: 從原始碼建置 NSGo、執行元件展覽館（gallery）並測試變更。
 group: 參與貢獻
-order: 80
+order: 110
 ---
 
 ## 環境需求
@@ -47,7 +47,7 @@ go tool nsgo test -bench . ./core  # core's benchmarks
 
 `check -target all` 會在任何主機上檢查 macOS、Windows、Linux、Android arm64 與網頁目標平台。當 Xcode SDK 可用時，它也會檢查 iOS、tvOS 與 watchOS，並列出略過的目標。明確指定的目標平台（例如 `check -target ios`）若缺少對應工具將會失敗，即使與 `all` 並用亦然。單一目標失敗不會阻止其餘目標的檢查，而只要有任何必要檢查失敗，指令就會回傳失敗。`build -target all` 仍需要安裝 Xcode 的 macOS。在 NSGo 自身的儲存庫中，每個指定的目標平台也會連同 `nsgotest` 一併檢查其平台測試宿主；CI 會明確指定預覽版的 `harmonyos` 目標，因為它不包含在 `all` 之中。
 
-Linux CI 工作會使用 Node.js 與 Go 的 Wasm 啟動器執行 HarmonyOS Go 後端的 `js/wasm` 測試。透過 `hdc` 連接 HarmonyOS 模擬器即可於本地執行展覽館測試。編譯 [HarmonyOS 宿主範本](building.md#harmonyos)需要 OpenHarmony SDK API 26。
+Linux CI 工作會使用 Node.js 與 Go 的 Wasm 啟動器執行 HarmonyOS Go 後端的 `js/wasm` 測試。透過 `hdc` 連接 HarmonyOS 模擬器即可於本地執行展覽館測試。編譯 [HarmonyOS 宿主範本](building/harmonyos.md)需要 OpenHarmony SDK API 26。
 
 ```sh
 go tool nsgo test -env GOOS=js -env GOARCH=wasm ./internal/platform/harmonyos \

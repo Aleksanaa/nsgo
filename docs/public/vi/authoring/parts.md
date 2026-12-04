@@ -2,7 +2,7 @@
 title: Các phần và trạng thái
 description: Không giữ trạng thái thuộc sở hữu của ứng dụng, tạo kiểu cho từng phần và cho công nghệ hỗ trợ biết bản chất của thành phần.
 group: Viết thành phần
-order: 71
+order: 101
 ---
 
 Một thành phần không kiểu dáng quyết định cách điều khiển hoạt động và giao lại toàn quyền hiển thị cho người sử dụng. Trang này xây dựng `Toggle`, một nút hình viên thuốc có trạng thái bật hoặc tắt, theo đúng cách `base` xây dựng các điều khiển của mình.

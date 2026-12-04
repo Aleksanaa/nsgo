@@ -2,12 +2,12 @@
 title: Berechtigungen
 description: "Die Berechtigungen des Systems prüfen und anfordern, ihre Einstellungen öffnen und den Nutzer unter macOS zu den Systemeinstellungen führen."
 group: Plattformfunktionen
-order: 49
+order: 78
 ---
 
 ## Prüfen und anfordern
 
-Das System überlässt es dem Nutzer, einiges von dem zu gewähren, was eine App tun darf: das Mikrofon, die Kamera, Kontakte, Kalender, Erinnerungen, Fotos, Bluetooth, die Mediathek, den Standort und Benachrichtigungen auf Telefonen und Macs, Bewegung und Standort im Hintergrund auf Telefonen sowie unter macOS zusätzlich Bedienungshilfen, Bildschirmaufnahme, Eingabeüberwachung, Festplattenvollzugriff, App-Verwaltung, Entwicklertools und die Automation einer anderen App ([Standort und Bewegung](services.md#standort-und-bewegung), [Benachrichtigungen](notifications.md)). `core.Permissions()` listet sie als `core.Permission`-Schlüssel auf. `cx.PermissionStatus` gibt an, ob die App eine davon hat, ohne zu fragen, und `cx.RequestPermission` fragt mit der Abfrage des Systems, wo es eine gibt und noch nicht gefragt wurde. Fragen Sie, während der Nutzer etwas tut, das die Berechtigung benötigt. Face ID und Touch ID gehören nicht dazu: `cx.BiometricAvailability` gibt über sie Auskunft und `cx.AuthenticateBiometric` fragt mit ihrer eigenen Abfrage ([Biometrie](services.md#biometrie)).
+Das System überlässt es dem Nutzer, einiges von dem zu gewähren, was eine App tun darf: das Mikrofon, die Kamera, Kontakte, Kalender, Erinnerungen, Fotos, Bluetooth, die Mediathek, den Standort und Benachrichtigungen auf Telefonen und Macs, Bewegung und Standort im Hintergrund auf Telefonen sowie unter macOS zusätzlich Bedienungshilfen, Bildschirmaufnahme, Eingabeüberwachung, Festplattenvollzugriff, App-Verwaltung, Entwicklertools und die Automation einer anderen App ([Standort und Bewegung](location.md), [Benachrichtigungen](notifications.md)). `core.Permissions()` listet sie als `core.Permission`-Schlüssel auf. `cx.PermissionStatus` gibt an, ob die App eine davon hat, ohne zu fragen, und `cx.RequestPermission` fragt mit der Abfrage des Systems, wo es eine gibt und noch nicht gefragt wurde. Fragen Sie, während der Nutzer etwas tut, das die Berechtigung benötigt. Face ID und Touch ID gehören nicht dazu: `cx.BiometricAvailability` gibt über sie Auskunft und `cx.AuthenticateBiometric` fragt mit ihrer eigenen Abfrage ([Biometrie](accounts.md#biometrie)).
 
 ```go
 cx.RequestPermission(core.PermissionCamera, func(s core.PermissionStatus) {
@@ -91,7 +91,7 @@ Die bereitgehaltene App ist ihr Bundle, sonst ihre ausführbare Datei; `GuideOpt
 | Android | Das Mikrofon, die Kamera, Kalender, Bluetooth und die Mediathek, sofern `android.permissions` sie deklariert |
 | Apple Watch, Mini-Programme | Benachrichtigungen, Standort und Bewegung über ihre Dienste; der Rest, den das System schützt, ist vorerst unbekannt |
 
-Standort- und Bewegungsberechtigungen folgen den [Sensoren der jeweiligen Plattform](services.md#standort-und-bewegung), und `PermissionNotifications` folgt den [Benachrichtigungen](notifications.md). Fitness verwendet `PermissionActivityRecognition` (`ACTIVITY_RECOGNITION` unter Android, `NSMotionUsageDescription` bei Apple), einschließlich des Luftdrucks bei Apple; rohe Bewegungsdaten unter Android bleiben davon getrennt. In mobilem Safari fordern Sie `PermissionMotion` aus einem Druck-Handler heraus an.
+Standort- und Bewegungsberechtigungen folgen den [Sensoren der jeweiligen Plattform](location.md), und `PermissionNotifications` folgt den [Benachrichtigungen](notifications.md). Fitness verwendet `PermissionActivityRecognition` (`ACTIVITY_RECOGNITION` unter Android, `NSMotionUsageDescription` bei Apple), einschließlich des Luftdrucks bei Apple; rohe Bewegungsdaten unter Android bleiben davon getrennt. In mobilem Safari fordern Sie `PermissionMotion` aus einem Druck-Handler heraus an.
 
 ## Testen
 
@@ -106,4 +106,4 @@ app.Find("text:The microphone is off")
 ## Weiter
 
 - [Benachrichtigungen](notifications.md): ihre eigene Berechtigung, Badges und Drücke.
-- [Bauen und ausliefern](building.md): die Entitlements und Capabilities, die ein Paket deklariert.
+- [Bauen und ausliefern](building/index.md): die Entitlements und Capabilities, die ein Paket deklariert.

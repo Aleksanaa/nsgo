@@ -2,7 +2,7 @@
 title: Configurazione dell'ambiente di sviluppo
 description: Compilare NSGo dai sorgenti, eseguire la galleria e testare una modifica.
 group: Contribuire
-order: 80
+order: 110
 ---
 
 ## Requisiti
@@ -47,7 +47,7 @@ Eseguito dalla radice del repository o in `internal/dev`, il comando headless te
 
 `check -target all` verifica i target macOS, Windows, Linux, Android arm64 e web su qualsiasi host. Verifica anche iOS, tvOS e watchOS quando i rispettivi SDK Xcode sono disponibili, elencando quelli saltati. Un target indicato esplicitamente, come `check -target ios`, fallisce se i suoi strumenti non sono disponibili, anche quando è combinato con `all`. Il fallimento di un target non impedisce la verifica dei target rimanenti, e il comando fallisce se una qualsiasi verifica richiesta fallisce. `build -target all` richiede comunque macOS con Xcode. Nel repository di NSGo, ogni target nominato verifica anche i propri host di test di piattaforma con `nsgotest`; la CI nomina esplicitamente il target in anteprima `harmonyos`, poiché è escluso da `all`.
 
-Il job Linux della CI esegue i test `js/wasm` del backend Go per HarmonyOS con Node.js e il launcher Wasm di Go. Esegui il test della galleria in locale con un emulatore HarmonyOS collegato tramite `hdc`. La compilazione dei [template host HarmonyOS](building.md#harmonyos) richiede OpenHarmony SDK API 26.
+Il job Linux della CI esegue i test `js/wasm` del backend Go per HarmonyOS con Node.js e il launcher Wasm di Go. Esegui il test della galleria in locale con un emulatore HarmonyOS collegato tramite `hdc`. La compilazione dei [template host HarmonyOS](building/harmonyos.md) richiede OpenHarmony SDK API 26.
 
 ```sh
 go tool nsgo test -env GOOS=js -env GOARCH=wasm ./internal/platform/harmonyos \

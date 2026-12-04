@@ -49,7 +49,7 @@ Her kütüphanede şunlar bulunur:
 - `name`: kurulu dosya adı; macOS'ta `.dylib`, Windows'ta `.dll`, Linux'ta ise `.so` veya sürümlü bir `.so.*` ile biter. iOS ve tvOS'ta bir framework'ün adıdır, `<Name>.framework`; burada `Name` ASCII harflerinden, rakamlardan, `.` ve `-` karakterlerinden oluşur, bir harf veya rakamla başlayıp biter.
 - `path` (bu paket dizinine göreli bir dosya) veya `url` (kütüphanenin kendisi için bir HTTP(S) URL'si) alanlarından tam olarak biri. Sürüm 2 yalnızca https URL'lerini kabul eder ve bir yönlendirme https'ten ayrıldığında indirme başarısız olur. Arşiv URL'leri yerine çıkarılmış kütüphaneleri, bir framework için ise yalnızca ikili dosyasını yayımlayın. URL'ler gömülü kullanıcı adları ve parolalar içermez.
 - `sha256`: özgün dosyanın SHA-256 değeri; her iki kaynak için de zorunludur. Örneğin macOS'ta `shasum -a 256 lib/macos-arm64/libexample.dylib` bunu yazdırır.
-- `licenses`: bu paket dizinine göreli olarak, özgün lisans ve bildirim dosyalarına giden boş olmayan yollar. Bu metinler `THIRD_PARTY_NOTICES.txt` içinde dağıtılır ve sürüm derlemelerinde `core.ThirdPartyNotices()`'a ulaşır. Uygulamanın mevcut [lisans politikası](building.md#lisans-bildirimleri), tam modül istisnaları da dahil olmak üzere, yerel lisanslara bağımsız olarak uygulanır.
+- `licenses`: bu paket dizinine göreli olarak, özgün lisans ve bildirim dosyalarına giden boş olmayan yollar. Bu metinler `THIRD_PARTY_NOTICES.txt` içinde dağıtılır ve sürüm derlemelerinde `core.ThirdPartyNotices()`'a ulaşır. Uygulamanın mevcut [lisans politikası](building/index.md#lisans-bildirimleri), tam modül istisnaları da dahil olmak üzere, yerel lisanslara bağımsız olarak uygulanır.
 
 Yerel yollar ve sembolik bağlantılar bildiren paketin içinde kalır. NSGo bilinmeyen alanları, sağlama toplamı uyuşmazlıklarını, başka bir işletim sistemi veya mimariye ait dosyaları ve çakışan kurulu adları reddeder. İki paket, aynı sağlama toplamına sahip aynı adlı bir dosyayı paylaşabilir. Bir dosya 1 GiB ile sınırlıdır.
 
@@ -74,7 +74,7 @@ Geliştirme, `-run` ve hedef testleri, masaüstlerinde olduğu gibi iOS ve tvOS'
 NSGo her framework'ün ikili dosyasını denetler ve aşağıdakileri sağlamıyorsa nedenini belirterek derlemeyi durdurur:
 
 - `LC_BUILD_VERSION`'ının belirttiği gibi hedefin platformu, cihazlar veya simülatör, için derlenmiş bir arm64 Mach-O dinamik kütüphanesi olmalıdır; evrensel bir dosyada arm64 dilimi kullanılır; arm64e reddedilir;
-- en düşük işletim sistemi sürümü uygulamanınkinden, yani `apple.info.MinimumOSVersion` ya da bu yoksa iOS 15.0 ve tvOS 17.0 sürümünden yeni olmamalıdır ([Derleme ve dağıtım](building.md#nsgoyaml));
+- en düşük işletim sistemi sürümü uygulamanınkinden, yani `apple.info.MinimumOSVersion` ya da bu yoksa iOS 15.0 ve tvOS 17.0 sürümünden yeni olmamalıdır ([Derleme ve dağıtım](building/configuration.md));
 - kurulum adı `@rpath/<Name>.framework/<Name>` olmalıdır;
 - `@rpath` üzerinden yalnızca uygulamanın paketlerinin aynı hedef için bildirdiği framework'leri yüklemelidir.
 
@@ -105,7 +105,7 @@ linux:
 ```
 
 - `linux` isteğe bağlıdır. Anahtarları `linux_x64` ve `linux_arm64`'tür; böylece bir mimaride kütüphaneyi kendisi paketleyip diğerinde sistemin kütüphanesini yükleyen bir paket, her birinin neye ihtiyaç duyduğunu belirtir.
-- `depends` ve `recommends`, uygulamanın [nsgo.yaml](building.md#nsgoyaml) içindeki `linux.depends` ve `linux.recommends` alanları gibi, her biri `deb` ve `arch` listeleri alır: her `deb` girdisi dpkg'nin yazdığı biçimdedir, örneğin `libsoup-3.0-0 | libsoup3` veya `libavcodec61 (>= 7:7.1)`; her `arch` girdisi pacman'ın yazdığı biçimdedir, örneğin `ffmpeg>=7` veya `libpulse: audio output`.
+- `depends` ve `recommends`, uygulamanın [nsgo.yaml](building/configuration.md) içindeki `linux.depends` ve `linux.recommends` alanları gibi, her biri `deb` ve `arch` listeleri alır: her `deb` girdisi dpkg'nin yazdığı biçimdedir, örneğin `libsoup-3.0-0 | libsoup3` veya `libavcodec61 (>= 7:7.1)`; her `arch` girdisi pacman'ın yazdığı biçimdedir, örneğin `ffmpeg>=7` veya `libpulse: audio output`.
 - `.deb` dosyasının `Depends` ve `Recommends` alanları ile Arch paketinin `depend` ve `optdepend` satırları önce NSGo'nun kendi paketlerini, ardından uygulamanınkileri, ardından derlemenin bağladığı her Go paketininkileri Go'nun listelediği sırayla sıralar; zaten listelenmiş girdiler ve bir `depends` girdisinin zaten adlandırdığı bir Go paketi önerisi atlanır. Hedefin veya derleme etiketlerinin dışarıda bıraktığı bir Go paketi hiçbir şey eklemez.
 - Boş bir girdi veya satır sonu içeren bir girdi, Go paketini adlandırarak derlemeyi durdurur; sürüm 1 dosyasındaki `linux` veya bu ikisinden başka bir anahtar da öyle.
 - AppImage ve bir mağaza derlemesinin Flatpak'i `linux` içinden hiçbir şey almaz.

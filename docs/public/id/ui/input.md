@@ -2,7 +2,7 @@
 title: Input
 description: Kolom teks milik platform, terkontrol atau tidak, dengan fokus dan papan ketik perangkat lunak.
 group: Komponen
-order: 33
+order: 53
 ---
 
 `ui.Input` adalah kolom teks milik platform dengan tampilan `ui`, satu baris kecuali `Multiline`. Komponen ini memiliki field `base.Input`, sebagaimana setiap kolom bergaya; `ui.Field` adalah kolom yang sama tanpa ukuran sendiri, dalam tepi yang tidak mengikuti penunjuk maupun fokus; `core.Transparent` di `Background` dan `core.Zero` di `BorderWidth` menghilangkan kotaknya, untuk teks yang terbaca sebagai teks biasa tetapi dapat diedit.

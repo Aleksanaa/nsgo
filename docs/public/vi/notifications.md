@@ -2,7 +2,7 @@
 title: Thông báo
 description: Xin quyền hiển thị thông báo, hiển thị, lên lịch và đóng chúng, đếm chúng và hiển thị tiến độ của một tác vụ trên biểu tượng của ứng dụng, đồng thời nhận các lần nhấn.
 group: Tính năng nền tảng
-order: 45
+order: 73
 ---
 
 ## Quyền
@@ -83,4 +83,4 @@ cx.SetTaskProgress(core.TaskProgress{}) // done
 - [Phản hồi xúc giác](haptics.md): phản hồi mà thiết bị phát ra dưới ngón tay người dùng.
 - [Dịch vụ nền tảng](services.md): cảnh báo, bảng nhớ tạm, tệp, lưu trữ và mạng.
 - [Live Activities](live-activities.md): những gì ứng dụng theo dõi, trên Màn hình khóa và trong Dynamic Island.
-- [Build và phát hành](building.md): các quyền mà một gói cần.
+- [Build và phát hành](building/index.md): các quyền mà một gói cần.

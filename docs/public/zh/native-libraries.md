@@ -49,7 +49,7 @@ libraries:
 - `name`：安装后的文件名，在 macOS 上以 `.dylib` 结尾，在 Windows 上以 `.dll` 结尾，在 Linux 上以 `.so` 或带版本号的 `.so.*` 结尾。在 iOS 和 tvOS 上则是框架名 `<Name>.framework`，其中 `Name` 由 ASCII 字母、数字、`.` 和 `-` 组成，且以字母或数字开头和结尾。
 - 必须且仅能指定 `path` 或 `url` 中的一个：`path` 为相对于当前包目录的文件路径，`url` 为指向库文件本身的 HTTP(S) URL。版本 2 只接受 https URL，重定向离开 https 时下载失败。请直接发布解压后的库文件，而不要提供归档压缩包的 URL；框架只发布其二进制文件。URL 中不得嵌入用户名和密码。
 - `sha256`：原始文件的 SHA-256 校验和，无论使用哪种来源都必须填写。例如，在 macOS 上可以通过 `shasum -a 256 lib/macos-arm64/libexample.dylib` 打印该值。
-- `licenses`：非空的路径列表，指向相对于当前包目录的原始许可证和声明文件。这些文本会打包进 `THIRD_PARTY_NOTICES.txt`，并在发布构建中通过 `core.ThirdPartyNotices()` 提供。应用现有的[许可证策略](building.md#许可证声明)（包括精确模块例外规则）同样独立适用于原生库许可证。
+- `licenses`：非空的路径列表，指向相对于当前包目录的原始许可证和声明文件。这些文本会打包进 `THIRD_PARTY_NOTICES.txt`，并在发布构建中通过 `core.ThirdPartyNotices()` 提供。应用现有的[许可证策略](building/index.md#许可证声明)（包括精确模块例外规则）同样独立适用于原生库许可证。
 
 本地路径和符号链接必须保持在声明该库的包目录内部。NSGo 会拒绝未知字段、校验和不匹配的文件、属于其他操作系统或架构的文件，以及存在冲突的安装文件名。两个包可以共用具有相同校验和的同名文件。单个文件大小上限为 1 GiB。
 
@@ -74,7 +74,7 @@ macOS 通用包（universal package）要求两种架构使用相同的库文件
 NSGo 会检查每个框架的二进制文件，不满足以下条件时停止构建并说明原因：
 
 - 是为目标平台（真机或模拟器）构建的 arm64 Mach-O 动态库，以其 `LC_BUILD_VERSION` 为准；通用文件取其 arm64 切片；arm64e 会被拒绝；
-- 最低系统版本不高于应用的最低版本，即 `apple.info.MinimumOSVersion`，未设置时为 iOS 15.0 和 tvOS 17.0（[构建](building.md#nsgoyaml)）；
+- 最低系统版本不高于应用的最低版本，即 `apple.info.MinimumOSVersion`，未设置时为 iOS 15.0 和 tvOS 17.0（[构建](building/configuration.md)）；
 - 安装名为 `@rpath/<Name>.framework/<Name>`；
 - 通过 `@rpath` 加载的框架，都是应用的包为同一目标声明的框架。
 
@@ -105,7 +105,7 @@ linux:
 ```
 
 - `linux` 为可选项。其键为 `linux_x64` 和 `linux_arm64`，因此在一种架构上捆绑库、在另一种架构上加载系统库的包，可以分别列出各自所需的软件包。
-- `depends` 和 `recommends` 各自接受 `deb` 和 `arch` 列表，与应用在 [nsgo.yaml](building.md#nsgoyaml) 中的 `linux.depends` 和 `linux.recommends` 相同：`deb` 的条目按 dpkg 的写法填写，例如 `libsoup-3.0-0 | libsoup3` 或 `libavcodec61 (>= 7:7.1)`；`arch` 的条目按 pacman 的写法填写，例如 `ffmpeg>=7` 或 `libpulse: audio output`。
+- `depends` 和 `recommends` 各自接受 `deb` 和 `arch` 列表，与应用在 [nsgo.yaml](building/configuration.md) 中的 `linux.depends` 和 `linux.recommends` 相同：`deb` 的条目按 dpkg 的写法填写，例如 `libsoup-3.0-0 | libsoup3` 或 `libavcodec61 (>= 7:7.1)`；`arch` 的条目按 pacman 的写法填写，例如 `ffmpeg>=7` 或 `libpulse: audio output`。
 - `.deb` 的 `Depends` 和 `Recommends` 字段以及 Arch 软件包的 `depend` 和 `optdepend` 行，依次列出 NSGo 自身的软件包、应用的软件包，以及构建所链接的每个 Go 包的条目，后者按 Go 列出包的顺序排列，已列出的条目不再重复，Go 包推荐的软件包若已由 `depends` 的条目列出也会省去。被目标平台或构建标签排除的 Go 包不会添加任何内容。
 - 条目为空或含有换行符时，构建会停止并指出该 Go 包；版本 1 文件中出现 `linux`，或使用这两个以外的键，同样如此。
 - AppImage 和商店构建的 Flatpak 不使用 `linux` 中的任何内容。

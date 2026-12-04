@@ -2,7 +2,7 @@
 title: Hộp thoại
 description: Một bề mặt modal, một sheet và một hộp cảnh báo.
 group: Thành phần
-order: 41
+order: 61
 ---
 
 `ui.Dialog` là một bề mặt modal nằm trên ứng dụng bị làm mờ, và là một sheet trượt lên từ dưới trên màn hình cảm ứng. `ui.Sheet` là một bảng trượt lên từ dưới, còn `ui.AlertDialog` yêu cầu người dùng xác nhận.

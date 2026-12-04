@@ -46,7 +46,8 @@ NSGo steht am Anfang: 0.1.0 ist die erste Version, die API ist noch nicht stabil
 Jede Seite beantwortet eine Frage. Ein Codebeispiel ist ein Fragment einer Komponente, sofern die Seite nichts anderes sagt: `cx` ist der `*core.Scope`, den eine Komponente erhält. Apps verwenden die Komponenten aus `ui`, die ein Erscheinungsbild haben; `base` enthält dieselben Steuerelemente ohne Erscheinungsbild, für Komponentenautoren.
 
 - **Erste Schritte**: [Einrichtung](getting-started.md), dann Schritt für Schritt aufgebaute Beispiel-Apps: [eine Todo-App](tutorials/todo.md), [eine Notizen-App](tutorials/notes.md) und [beliebte GitHub-Repositories](tutorials/repos.md).
-- **Toolchain**: [Ausführen und Debuggen](debugging.md), [Testen](testing.md), [Bauen und Ausliefern](building.md) und [Einbetten](embedding.md).
+- **Toolchain**: [Ausführen und Debuggen](debugging.md), [Testen](testing.md), [Bibliotheken](libraries.md) und [Erweiterungen und Plugins](extensions.md).
+- **Erstellen und veröffentlichen**: [Bauen](building/index.md), [nsgo.yaml](building/configuration.md), [Installer](building/installers.md), [Signieren und Notarisieren](building/signing.md), [App-Stores](building/stores.md), [Veröffentlichen und Aktualisieren](building/publishing.md), [Im Web veröffentlichen](web.md) und [Einbetten](embedding.md).
 - **Komponenten**: [die meistgenutzten Komponenten](ui.md), ihre Varianten, Zustände und Barrierefreiheit.
 - **Kernkonzepte**: [Komponenten und Zustand](components.md), [Layout](layout.md), [Styles](styles.md), [Text](text.md), [Listen](lists.md), [Navigation](navigation.md), [Formulare](forms.md), [Lokalisierung](localization.md) und der Rest.
 - **Plattformfunktionen**: [Plattformdienste](services.md), [Benachrichtigungen](notifications.md), [Haptik](haptics.md), [Widgets](widgets.md), [Live-Aktivitäten](live-activities.md) und [Berechtigungen](permissions.md).

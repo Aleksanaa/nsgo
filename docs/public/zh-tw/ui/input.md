@@ -2,7 +2,7 @@
 title: 輸入框
 description: 平台原生的文字欄位，支援受控或非受控模式、焦點與螢幕鍵盤。
 group: 元件
-order: 33
+order: 53
 ---
 
 `ui.Input` 是具備 `ui` 外觀的平台文字欄位，除非設定了 `Multiline`，否則預設為單行。與所有套用樣式的欄位一樣，它具備 `base.Input` 的所有欄位；`ui.Field` 則是相同但沒有預設尺寸的欄位，其外框不會隨指標懸停或焦點而改變；將 `Background` 設為 `core.Transparent` 並將 `BorderWidth` 設為 `core.Zero` 可隱藏外框，呈現出外觀如同純文字但可編輯的效果。

@@ -2,7 +2,7 @@
 title: Görüntüler ve simgeler
 description: Bir URL'den, uygulamanın kaynaklarından, baytlardan veya uygulamanın çizdiği piksellerden bir resim gösterin; Lucide simgeleri ve SVG'ler çizin.
 group: Temel kavramlar
-order: 54
+order: 84
 ---
 
 ## Bir resim

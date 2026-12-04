@@ -2,7 +2,7 @@
 title: Bileşen başvurusu
 description: En çok kullanılan bileşenler, varyantları, durumları ve erişilebilirlikleri.
 group: Bileşenler
-order: 30
+order: 50
 ---
 
 Bunlar `ui`'ın bileşenleridir; NSGo'nun görünümündedir ve temayı izler. Bu başvuru, bir uygulamanın ilk başvurduğu bileşenlerle başlar; her sayfa en kısa örnekle başlar, ardından bileşenin parçalarını, durumlarını ve erişilebilirliğini ele alır. Galeri, burada henüz sayfası olmayanlar dahil her bileşeni kapsar.

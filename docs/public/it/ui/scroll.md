@@ -2,7 +2,7 @@
 title: Scroll
 description: La vista di scorrimento della piattaforma, con paginazione, aggancio, zoom e aggiornamento.
 group: Componenti
-order: 39
+order: 59
 ---
 
 `core.Scroll` è la vista di scorrimento propria della piattaforma. I suoi figli vengono disposti in una colonna, o in una riga con `Horizontal`, e la vista riempie il proprio contenitore mentre il contenuto scorre.

@@ -1,8 +1,8 @@
 ---
 title: 在網頁上發佈
 description: 以文件語意、頁面中繼資料與 CDN 資源發佈 NSGo 應用程式。
-group: 工具鏈
-order: 24
+group: 建置與發佈
+order: 37
 ---
 
 ## 建置應用程式
@@ -46,3 +46,14 @@ await mount(null, url.href, { config });
 ```
 
 請透過 CORS 允許頁面的來源擷取 CDN 上的檔案，並以 `application/wasm` 提供 WebAssembly。針對應用程式使用的任何深層路由（deep route），請提供應用程式入口 HTML。[嵌入](embedding.md#網頁)說明了如何改為掛載至特定元素中。
+
+## 離線網頁封裝
+
+在 `nsgo.yaml` 中設定 `web.offline: true`，即可讓網頁發佈版本在首次線上啟動時進行快取。
+
+```yaml
+web:
+  offline: true
+```
+
+透過 HTTPS 提供發佈目錄，或使用 `go tool nsgo build -target web -run` 在本機 localhost 測試。Service Worker 會快取網頁、WebAssembly、腳本與打包資源。線上造訪會載入已發佈的最新版本。當安裝成功且先前版本的所有分頁都關閉後，最新版本即可從快取離線啟動。若要存取應用程式的線上服務，仍需網路連線。

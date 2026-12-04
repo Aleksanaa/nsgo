@@ -2,7 +2,7 @@
 title: 组件与状态
 description: 元素、组件、signal 与样式。
 group: 核心概念
-order: 50
+order: 80
 ---
 
 ## 元素

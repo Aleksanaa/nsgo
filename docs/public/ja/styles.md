@@ -2,7 +2,7 @@
 title: スタイルとテーマ
 description: 型付きスタイル、Tailwind クラス、状態スタイル、そしてライトテーマとダークテーマ。
 group: コアコンセプト
-order: 52
+order: 82
 ---
 
 ## スタイル

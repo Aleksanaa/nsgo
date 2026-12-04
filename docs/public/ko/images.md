@@ -2,7 +2,7 @@
 title: 이미지와 아이콘
 description: URL, 앱 리소스, 바이트 또는 앱이 직접 그린 픽셀로 이미지를 표시하고 Lucide 아이콘과 SVG를 그립니다.
 group: 핵심 개념
-order: 54
+order: 84
 ---
 
 ## 이미지

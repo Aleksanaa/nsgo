@@ -2,7 +2,7 @@
 title: Terminal
 description: Ein Programm ausführen oder eine entfernte Sitzung in einem Terminal-Raster anzeigen.
 group: Kernkonzepte
-order: 63
+order: 93
 ---
 
 `base/terminal` stellt eine Sitzung (`Terminal`) und ihre `View` bereit. Desktops führen lokale Programme aus; iOS und Browser verwenden `Options.Conn`, einen `io.ReadWriteCloser`, der mit einem entfernten Programm verbunden ist. Die App besitzt die Sitzung und schließt sie, wenn sie fertig ist.

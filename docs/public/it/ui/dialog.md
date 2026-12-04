@@ -2,7 +2,7 @@
 title: Dialog
 description: Una superficie modale, un pannello inferiore e un avviso.
 group: Componenti
-order: 41
+order: 61
 ---
 
 `ui.Dialog` è una superficie modale sopra l'app oscurata, un pannello dal basso sui touch screen. `ui.Sheet` è un pannello dal basso e `ui.AlertDialog` chiede all'utente di confermare.

@@ -2,7 +2,7 @@
 title: Canlı Etkinlikler
 description: Bir şeyi olurken Kilit Ekranı'nda ve Dynamic Island'da, Android'de ise Canlı Güncellemeler olarak izleyin.
 group: Platform özellikleri
-order: 48
+order: 77
 ---
 
 ## Açın
@@ -81,4 +81,4 @@ Sistem bir etkinliği sekiz saat sonra sonlandırır. `widget.DismissDefault` so
 
 - [Widget'lar](widgets.md): aynı uzantı tarafından çizilen Ana Ekran ve Kilit Ekranı zaman çizelgeleri.
 - [Bildirimler](notifications.md): Android'in önce istediği izin.
-- [Derleme ve yayınlama](building.md): uzantı ve ihtiyaç duyduğu yetkiler.
+- [Derleme ve yayınlama](building/index.md): uzantı ve ihtiyaç duyduğu yetkiler.

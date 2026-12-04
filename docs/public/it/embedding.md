@@ -1,8 +1,8 @@
 ---
 title: Integrazione
 description: Inserire un'app NSGo all'interno di una propria app iOS, Android, desktop o web.
-group: Strumenti
-order: 23
+group: Compilazione e rilascio
+order: 38
 ---
 
 ## Compilare un'app integrabile
@@ -208,5 +208,5 @@ Un panic interno sulla goroutine del motore di una vista arresta quel motore, di
 ## Prossimi passi
 
 - [Servizi della piattaforma](services.md): cosa chiede l'app alla piattaforma.
-- [Compilazione e distribuzione](building.md): i pacchetti prodotti da `-embed` e la loro firma.
+- [Compilazione e distribuzione](building/index.md): i pacchetti prodotti da `-embed` e la loro firma.
 - [Esempio: un'app todo](tutorials/todo.md): l'app che viene integrata da un host.

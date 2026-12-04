@@ -2,7 +2,7 @@
 title: Văn bản
 description: Hiển thị văn bản với span, phông chữ, trang trí, vùng chọn và tài liệu.
 group: Khái niệm cốt lõi
-order: 53
+order: 83
 ---
 
 ## Một đoạn văn bản

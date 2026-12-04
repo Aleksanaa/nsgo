@@ -2,12 +2,12 @@
 title: 系统权限
 description: 检查和请求系统权限，打开对应的设置页面，并在 macOS 上引导用户到系统设置中授权。
 group: 平台功能
-order: 49
+order: 78
 ---
 
 ## 检查和请求
 
-系统替用户保管着应用的一些能力，由用户授予：手机和 Mac 上的麦克风、相机、通讯录、日历、提醒事项、照片、蓝牙、媒体资料库、本地网络、定位和通知，手机上的运动与后台定位，以及 macOS 上的辅助功能、录屏、输入监控、完全磁盘访问权限、App 管理、开发者工具和控制其他应用的自动化权限（[定位与运动](services.md#定位与运动)、[通知](notifications.md)）。`core.Permissions()` 以 `core.Permission` 键列出它们。`cx.PermissionStatus` 不打扰用户地回答应用是否已有某项权限，`cx.RequestPermission` 在系统有弹窗且尚未询问过时用系统弹窗请求。请在用户做需要该权限的操作时再请求。面容 ID 和触控 ID 不在其中：`cx.BiometricAvailability` 回答它们是否可用，`cx.AuthenticateBiometric` 用它们自己的弹窗请求。
+系统替用户保管着应用的一些能力，由用户授予：手机和 Mac 上的麦克风、相机、通讯录、日历、提醒事项、照片、蓝牙、媒体资料库、本地网络、定位和通知，手机上的运动与后台定位，以及 macOS 上的辅助功能、录屏、输入监控、完全磁盘访问权限、App 管理、开发者工具和控制其他应用的自动化权限（[定位与运动](location.md)、[通知](notifications.md)）。`core.Permissions()` 以 `core.Permission` 键列出它们。`cx.PermissionStatus` 不打扰用户地回答应用是否已有某项权限，`cx.RequestPermission` 在系统有弹窗且尚未询问过时用系统弹窗请求。请在用户做需要该权限的操作时再请求。面容 ID 和触控 ID 不在其中：`cx.BiometricAvailability` 回答它们是否可用，`cx.AuthenticateBiometric` 用它们自己的弹窗请求。
 
 ```go
 cx.RequestPermission(core.PermissionCamera, func(s core.PermissionStatus) {
@@ -126,6 +126,6 @@ app.Find("text:The microphone is off")
 ## 下一步
 
 - [通知](notifications.md)：通知自己的权限、角标和点按。
-- [构建与发布](building.md)：安装包声明的授权和能力。
+- [构建与发布](building/index.md)：安装包声明的授权和能力。
 
 健身服务使用 `PermissionActivityRecognition`（Android 的 `ACTIVITY_RECOGNITION`，Apple 的 `NSMotionUsageDescription`），Apple 气压也需这一授权；Android 原始运动传感器权限保持独立。

@@ -2,7 +2,7 @@
 title: Yerelleştirme
 description: Bir uygulamanın iletilerini çevirin ve gösterdiği dili izleyin.
 group: Temel kavramlar
-order: 62
+order: 92
 ---
 
 ## İletiler

@@ -2,7 +2,7 @@
 title: 컴포넌트와 상태
 description: 엘리먼트, 컴포넌트, 시그널 및 스타일.
 group: 핵심 개념
-order: 50
+order: 80
 ---
 
 ## 엘리먼트

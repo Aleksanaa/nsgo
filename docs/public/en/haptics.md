@@ -2,7 +2,7 @@
 title: Haptics
 description: Play preset haptic feedback or a timed sequence of pulses.
 group: Platform features
-order: 46
+order: 75
 ---
 
 ## Playing one

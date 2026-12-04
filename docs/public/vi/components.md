@@ -2,7 +2,7 @@
 title: Thành phần và trạng thái
 description: Phần tử, thành phần, signal và kiểu dáng.
 group: Khái niệm cốt lõi
-order: 50
+order: 80
 ---
 
 ## Phần tử

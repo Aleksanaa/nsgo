@@ -2,7 +2,7 @@
 title: Terminal
 description: Jalankan program atau tampilkan sesi jarak jauh dalam grid terminal.
 group: Konsep inti
-order: 63
+order: 93
 ---
 
 `base/terminal` menyediakan sebuah sesi (`Terminal`) dan `View`-nya. Desktop menjalankan program lokal; iOS dan browser menggunakan `Options.Conn`, sebuah `io.ReadWriteCloser` yang terhubung ke program jarak jauh. Aplikasi memiliki sesi tersebut dan menutupnya setelah selesai.

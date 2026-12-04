@@ -2,7 +2,7 @@
 title: 通知
 description: 通知の許可リクエスト、通知の表示・スケジュール・削除、件数のカウント、アプリアイコン上のタスク進捗表示、および押下の検知を行います。
 group: プラットフォーム機能
-order: 45
+order: 73
 ---
 
 ## 許可
@@ -83,4 +83,4 @@ cx.SetTaskProgress(core.TaskProgress{}) // done
 - [触覚フィードバック](haptics.md): ユーザーの指先へデバイスが返すフィードバック。
 - [プラットフォームサービス](services.md): アラート、クリップボード、ファイル、ストレージ、ネットワーキング。
 - [ライブアクティビティ](live-activities.md): ロック画面や Dynamic Island でアプリが追跡する情報。
-- [ビルドと配信](building.md): パッケージが必要とする権限。
+- [ビルドと配信](building/index.md): パッケージが必要とする権限。

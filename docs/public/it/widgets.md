@@ -2,7 +2,7 @@
 title: Widget
 description: Mostra le viste dell'app nella schermata Home e nella schermata di blocco di iPhone e iPad, e sulla scrivania del Mac.
 group: Funzionalità di piattaforma
-order: 47
+order: 76
 ---
 
 ## Un tipo di widget
@@ -18,9 +18,9 @@ widgets:
 # apple: { app_group: group.dev.example.hello }  # the shared App Group, group.<id> by default
 ```
 
-Sulle piattaforme Apple lo disegna un'estensione per widget, che `build` e `dev` compilano con il compilatore Swift di Xcode ([Compilazione e distribuzione](building.md#widget-e-attività-in-tempo-reale)). Su Android, il runtime Java precompilato disegna la stessa timeline come App Widget. Entrambi continuano a mostrare il contenuto pubblicato quando l'app si ferma.
+Sulle piattaforme Apple lo disegna un'estensione per widget, che `build` e `dev` compilano con il compilatore Swift di Xcode ([Compilazione e distribuzione](building/integration.md#widget-e-attività-in-tempo-reale)). Su Android, il runtime Java precompilato disegna la stessa timeline come App Widget. Entrambi continuano a mostrare il contenuto pubblicato quando l'app si ferma.
 
-Per una build sandbox per il Mac App Store, imposta `apple.app_group` e fornisci i profili di provisioning macOS tramite `sign.macos_profile` e `sign.widgets_profile`. Sia l'app sia `<id>.widgets` devono appartenere allo stesso team e avere l'entitlement per quel gruppo. Timeline e immagini vanno nel suo contenitore condiviso; le build macOS dirette e di sviluppo mantengono la posizione esistente nella directory home. [Firma per gli store](building.md#pacchetti-per-gli-store) descrive le opzioni di build.
+Per una build sandbox per il Mac App Store, imposta `apple.app_group` e fornisci i profili di provisioning macOS tramite `sign.macos_profile` e `sign.widgets_profile`. Sia l'app sia `<id>.widgets` devono appartenere allo stesso team e avere l'entitlement per quel gruppo. Timeline e immagini vanno nel suo contenitore condiviso; le build macOS dirette e di sviluppo mantengono la posizione esistente nella directory home. [Firma per gli store](building/stores.md) descrive le opzioni di build.
 
 `name` e `description` possono indicare messaggi nei cataloghi dell'app. In tal caso, la galleria dei widget e il segnaposto usano la lingua dell'utente, ricorrendo al testo del catalogo sorgente quando manca una traduzione. Un valore che non è una chiave di catalogo viene mostrato alla lettera.
 
@@ -81,4 +81,4 @@ La stessa estensione disegna le Live Activities dell'app sulla schermata di bloc
 
 - [Live Activities](live-activities.md): ciò che l'app segue mentre accade.
 - [Notifiche](notifications.md): le notifiche e i badge accanto a un widget.
-- [Compilazione e distribuzione](building.md): l'app group condiviso dall'estensione.
+- [Compilazione e distribuzione](building/index.md): l'app group condiviso dall'estensione.

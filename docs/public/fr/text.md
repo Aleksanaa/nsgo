@@ -2,7 +2,7 @@
 title: Texte
 description: Afficher du texte avec des spans, polices, décorations, sélection et documents.
 group: Concepts clés
-order: 53
+order: 83
 ---
 
 ## Un texte

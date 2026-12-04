@@ -1,8 +1,8 @@
 ---
 title: 发布 Web 应用
 description: 使用文档语义、页面元数据和 CDN 资源发布 NSGo 应用。
-group: 工具链
-order: 24
+group: 构建与发布
+order: 37
 ---
 
 ## 构建应用
@@ -33,3 +33,14 @@ await mount(null, url.href, { config });
 ```
 
 CDN 应通过 CORS 允许页面源读取文件，并以 `application/wasm` 提供 WebAssembly。应用使用深层路由时，由服务器为相应路径提供入口 HTML。[嵌入](embedding.md#web)介绍如何挂载到页面中的一个元素。
+
+## Web 存储
+
+浏览器默认使用 `localStorage`，应用配额仍为 5 MiB。在 `nsgo.yaml` 中将 `web.storage` 设为 `indexeddb` 可将应用配额提高到 64 MiB，但仍受浏览器自身配额和存储策略限制。此配置对独立页面及通过 Web 加载器嵌入的应用均生效。
+
+```yaml
+web:
+  storage: indexeddb
+```
+
+数据与页面的来源和应用 ID 绑定。切换后端不会迁移数据，旧后端仍保留原条目。如何处理读写错误，参见[存储](files.md#存储)。

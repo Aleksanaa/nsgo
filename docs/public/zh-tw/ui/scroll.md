@@ -2,7 +2,7 @@
 title: 捲動
 description: 平台原生的捲動檢視，支援分頁、吸附對齊、縮放與重新整理。
 group: 元件
-order: 39
+order: 59
 ---
 
 `core.Scroll` 是平台原生的捲動檢視。其子項目預設以直欄排列，或加上 `Horizontal` 後改為橫列排列，並會在內容捲動時填滿其容器。

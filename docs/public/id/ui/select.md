@@ -2,7 +2,7 @@
 title: Select
 description: Satu nilai dari sebuah daftar, sebagai popup atau sheet.
 group: Komponen
-order: 36
+order: 56
 ---
 
 `ui.Select[T]` memilih satu dari daftar nilai dengan tipe comparable apa pun. Daftar terbuka di bawah pemicu di setiap perangkat; `Presentation: base.PresentSheet` justru membukanya sebagai sheet dari bawah, sebagaimana mungkin diinginkan aplikasi ponsel.

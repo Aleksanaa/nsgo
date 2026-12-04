@@ -2,7 +2,7 @@
 title: Schalter
 description: Eine Einstellung, die an oder aus ist, in drei Größen.
 group: Komponenten
-order: 35
+order: 55
 ---
 
 `ui.Switch` ist eine Einstellung, die sofort wirkt. Er hält keinen Wert: Die App besitzt ihn und aktualisiert ihn in `OnChange`.

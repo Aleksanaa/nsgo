@@ -2,7 +2,7 @@
 title: Tham khảo thành phần
 description: Các thành phần dùng nhiều nhất, biến thể, trạng thái và khả năng truy cập của chúng.
 group: Thành phần
-order: 30
+order: 50
 ---
 
 Đây là các thành phần của `ui`, mang giao diện của NSGo và tuân theo chủ đề. Phần tham khảo này bắt đầu với những thành phần mà một ứng dụng dùng đến đầu tiên; mỗi trang bắt đầu bằng ví dụ ngắn nhất, sau đó trình bày các bộ phận, trạng thái và khả năng truy cập của thành phần. Bộ sưu tập (gallery) bao gồm mọi thành phần, kể cả những thành phần chưa có trang ở đây.

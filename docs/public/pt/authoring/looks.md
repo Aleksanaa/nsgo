@@ -2,7 +2,7 @@
 title: Visuais e temas
 description: Obtenha cores do tema em vigor e forneça variantes e tamanhos para um componente.
 group: Escrevendo componentes
-order: 72
+order: 102
 ---
 
 Um componente estilizado escolhe estilos e nada mais: ele envolve um componente sem estilo, em um pacote próprio como `chipsui`, e mantém seu comportamento lá. Suas cores vêm do tema, para que acompanhe o tema do aplicativo, o tema próprio de um painel e a aparência clara ou escura sem precisar ser reconstruído.

@@ -2,7 +2,7 @@
 title: Direcciones de la aplicación
 description: Lee y actualiza la dirección de una aplicación web a través del historial del navegador.
 group: Conceptos básicos
-order: 59
+order: 89
 ---
 
 `cx.AppURL()` lee la dirección de la aplicación como un valor rastreado. En la web, la URL inicial de la página está disponible antes de que se renderice la raíz, de modo que una recarga o un enlace compartido puedan elegir la misma vista. La aplicación decide cómo se asigna la URL a sus vistas.

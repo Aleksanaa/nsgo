@@ -2,7 +2,7 @@
 title: Componentes e estado
 description: Elementos, componentes, signals e estilos.
 group: Conceitos principais
-order: 50
+order: 80
 ---
 
 ## Elementos

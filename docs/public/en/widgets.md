@@ -2,7 +2,7 @@
 title: Widgets
 description: Show the app's views on the Home Screen and the Lock Screen of iPhones and iPads, and on the Mac's desktop.
 group: Platform features
-order: 47
+order: 76
 ---
 
 ## A kind of widget
@@ -18,9 +18,9 @@ widgets:
 # apple: { app_group: group.dev.example.hello }  # the shared App Group, group.<id> by default
 ```
 
-On Apple platforms, a widget extension draws it, which `build` and `dev` compile with Xcode's Swift compiler ([Building and shipping](building.md#widgets-and-live-activities)). On Android, the prebuilt Java runtime draws the same timeline as App Widgets. Both keep showing the published content when the app stops.
+On Apple platforms, a widget extension draws it, which `build` and `dev` compile with Xcode's Swift compiler ([System integration](building/integration.md#widgets-and-live-activities)). On Android, the prebuilt Java runtime draws the same timeline as App Widgets. Both keep showing the published content when the app stops.
 
-For a sandboxed Mac App Store build, set `apple.app_group` and supply macOS provisioning profiles through `sign.macos_profile` and `sign.widgets_profile`. Both the app and `<id>.widgets` must belong to the same team and be entitled to that group. Timelines and images go in its shared container; direct and development macOS builds keep their existing home-directory location. [Store signing](building.md#store-packages) describes the build options.
+For a sandboxed Mac App Store build, set `apple.app_group` and supply macOS provisioning profiles through `sign.macos_profile` and `sign.widgets_profile`. Both the app and `<id>.widgets` must belong to the same team and be entitled to that group. Timelines and images go in its shared container; direct and development macOS builds keep their existing home-directory location. [Store signing](building/stores.md) describes the build options.
 
 `name` and `description` may name messages in the app's catalogs. When they do, the widget gallery and the placeholder use the user's language, falling back to the source catalog's text when a translation is missing. A value that is not a catalog key is shown verbatim.
 
@@ -81,4 +81,4 @@ The same extension draws the app's Live Activities on the Lock Screen and in the
 
 - [Live Activities](live-activities.md): what the app follows as it happens.
 - [Notifications](notifications.md): the notifications and badges beside a widget.
-- [Building and shipping](building.md): the app group the extension shares.
+- [System integration](building/integration.md#widgets-and-live-activities): the app group the extension shares.

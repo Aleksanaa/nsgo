@@ -49,7 +49,7 @@ Each library has:
 - `name`: its installed file name, ending in `.dylib` on macOS, `.dll` on Windows, or `.so` or a versioned `.so.*` on Linux. On iOS and tvOS it is a framework's, `<Name>.framework`, where `Name` is ASCII letters, digits, `.` and `-`, beginning and ending with a letter or digit.
 - Exactly one of `path`, a file relative to this package directory, or `url`, an HTTP(S) URL for the library itself. Version 2 takes only https URLs, and a download fails when a redirect leaves https. Publish extracted libraries rather than archive URLs, and for a framework its binary alone. URLs omit embedded usernames and passwords.
 - `sha256`: the SHA-256 of the original file, required for either source. For example, `shasum -a 256 lib/macos-arm64/libexample.dylib` prints it on macOS.
-- `licenses`: nonempty paths to the original license and notice files, relative to this package directory. These texts ship in `THIRD_PARTY_NOTICES.txt` and reach `core.ThirdPartyNotices()` in release builds. The app's existing [license policy](building.md#license-notices), including exact module exceptions, applies independently to native licenses.
+- `licenses`: nonempty paths to the original license and notice files, relative to this package directory. These texts ship in `THIRD_PARTY_NOTICES.txt` and reach `core.ThirdPartyNotices()` in release builds. The app's existing [license policy](building/index.md#license-notices), including exact module exceptions, applies independently to native licenses.
 
 Local paths and symbolic links stay inside the declaring package. NSGo rejects unknown fields, checksum mismatches, files for another operating system or architecture, and conflicting installed names. Two packages can share an identically named file with the same checksum. A file is limited to 1 GiB.
 
@@ -74,7 +74,7 @@ Development, `-run` and target tests use the same package selection and copy ste
 NSGo checks each framework's binary and stops the build, naming the reason, unless it is:
 
 - an arm64 Mach-O dynamic library built for the target's platform, devices or the simulator, as its `LC_BUILD_VERSION` says; a universal file gives its arm64 slice; arm64e is refused;
-- for a minimum OS no newer than the app's, `apple.info.MinimumOSVersion` or else iOS 15.0 and tvOS 17.0 ([Building](building.md#nsgoyaml));
+- for a minimum OS no newer than the app's, `apple.info.MinimumOSVersion` or else iOS 15.0 and tvOS 17.0 ([Building](building/configuration.md));
 - named `@rpath/<Name>.framework/<Name>` by its install name;
 - loading through `@rpath` only frameworks that the app's packages declare for the same target.
 
@@ -105,7 +105,7 @@ linux:
 ```
 
 - `linux` is optional. Its keys are `linux_x64` and `linux_arm64`, so a package that bundles a library on one architecture and loads the system's on the other names what each needs.
-- `depends` and `recommends` each take `deb` and `arch` lists, as the app's `linux.depends` and `linux.recommends` in [nsgo.yaml](building.md#nsgoyaml) do: each `deb` entry as dpkg writes it, such as `libsoup-3.0-0 | libsoup3` or `libavcodec61 (>= 7:7.1)`, and each `arch` entry as pacman writes it, such as `ffmpeg>=7` or `libpulse: audio output`.
+- `depends` and `recommends` each take `deb` and `arch` lists, as the app's `linux.depends` and `linux.recommends` in [nsgo.yaml](building/configuration.md) do: each `deb` entry as dpkg writes it, such as `libsoup-3.0-0 | libsoup3` or `libavcodec61 (>= 7:7.1)`, and each `arch` entry as pacman writes it, such as `ffmpeg>=7` or `libpulse: audio output`.
 - The `.deb`'s `Depends` and `Recommends` and the Arch package's `depend` and `optdepend` lines list NSGo's own packages, then the app's, then those of each Go package the build links, in the order Go lists them, leaving out entries already listed and a Go package's recommendation that a `depends` entry already names. A Go package that the target or build tags leave out adds nothing.
 - An empty entry or one holding a line break stops the build, naming the Go package, as does `linux` in a version 1 file or a key other than these two.
 - The AppImage and a store build's Flatpak take nothing from `linux`.

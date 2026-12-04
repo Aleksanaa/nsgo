@@ -2,7 +2,7 @@
 title: Dialog
 description: Eine modale Oberfläche, ein Sheet und eine Warnmeldung.
 group: Komponenten
-order: 41
+order: 61
 ---
 
 `ui.Dialog` ist eine modale Oberfläche über einer abgedunkelten App, auf Touchscreens ein Sheet von unten. `ui.Sheet` ist ein Panel von unten, und `ui.AlertDialog` bittet die Nutzerin oder den Nutzer um eine Bestätigung.

@@ -2,7 +2,7 @@
 title: Switch
 description: Pengaturan yang aktif atau nonaktif, dalam tiga ukuran.
 group: Komponen
-order: 35
+order: 55
 ---
 
 `ui.Switch` adalah pengaturan yang langsung berlaku. Ia tidak menyimpan nilai: aplikasi yang memilikinya dan memperbaruinya di `OnChange`.

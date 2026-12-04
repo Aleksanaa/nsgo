@@ -2,7 +2,7 @@
 title: Haptik
 description: Putar umpan balik haptik bawaan atau rangkaian pulsa berwaktu.
 group: Fitur platform
-order: 46
+order: 75
 ---
 
 ## Memutar satu umpan balik

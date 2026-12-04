@@ -2,12 +2,12 @@
 title: Autorisations
 description: Vérifier et demander les autorisations du système, ouvrir leurs réglages et guider l’utilisateur vers Réglages Système sur macOS.
 group: Fonctionnalités plateforme
-order: 49
+order: 78
 ---
 
 ## Vérifier et demander
 
-Le système réserve certaines capacités à l’accord explicite de l’utilisateur : le microphone, la caméra, les contacts, les calendriers, les rappels, les photos, le Bluetooth, la bibliothèque multimédia, la localisation et les notifications sur téléphones et Mac, les mouvements et la localisation en arrière-plan sur téléphones, ainsi que sur macOS l’Accessibilité, l’Enregistrement de l’écran, la Surveillance de l’entrée, l’Accès complet au disque, la Gestion des apps, les Outils de développement et l’Automatisation d’une autre application ([localisation et mouvements](services.md#localisation-et-mouvement), [notifications](notifications.md)). `core.Permissions()` les énumère sous forme de clés `core.Permission`. `cx.PermissionStatus` indique si l’application dispose d’une autorisation sans la demander, et `cx.RequestPermission` affiche l’invite du système lorsqu’elle existe et que la demande n’a pas encore été faite. Effectuez la demande lorsque l’utilisateur réalise une action qui nécessite l’autorisation. Face ID et Touch ID n’en font pas partie : `cx.BiometricAvailability` indique leur disponibilité et `cx.AuthenticateBiometric` les sollicite avec leur propre invite ([biométrie](services.md#biométrie)).
+Le système réserve certaines capacités à l’accord explicite de l’utilisateur : le microphone, la caméra, les contacts, les calendriers, les rappels, les photos, le Bluetooth, la bibliothèque multimédia, la localisation et les notifications sur téléphones et Mac, les mouvements et la localisation en arrière-plan sur téléphones, ainsi que sur macOS l’Accessibilité, l’Enregistrement de l’écran, la Surveillance de l’entrée, l’Accès complet au disque, la Gestion des apps, les Outils de développement et l’Automatisation d’une autre application ([localisation et mouvements](location.md), [notifications](notifications.md)). `core.Permissions()` les énumère sous forme de clés `core.Permission`. `cx.PermissionStatus` indique si l’application dispose d’une autorisation sans la demander, et `cx.RequestPermission` affiche l’invite du système lorsqu’elle existe et que la demande n’a pas encore été faite. Effectuez la demande lorsque l’utilisateur réalise une action qui nécessite l’autorisation. Face ID et Touch ID n’en font pas partie : `cx.BiometricAvailability` indique leur disponibilité et `cx.AuthenticateBiometric` les sollicite avec leur propre invite ([biométrie](accounts.md#biométrie)).
 
 ```go
 cx.RequestPermission(core.PermissionCamera, func(s core.PermissionStatus) {
@@ -91,7 +91,7 @@ L’application présentée est son bundle, ou à défaut son exécutable ; `Gui
 | Android | Le microphone, la caméra, les calendriers, le Bluetooth et la bibliothèque multimédia, dès lors que `android.permissions` les déclare |
 | Apple Watch, mini-programmes | Les notifications, la localisation et les mouvements via leurs services ; le reste réservé par le système est inconnu pour l’instant |
 
-Les autorisations de localisation et de mouvement suivent les [capteurs de chaque plateforme](services.md#localisation-et-mouvement), et `PermissionNotifications` suit les [notifications](notifications.md). Le suivi d’activité physique utilise `PermissionActivityRecognition` (`ACTIVITY_RECOGNITION` sur Android, `NSMotionUsageDescription` sur Apple), y compris la pression barométrique Apple ; les capteurs de mouvement bruts sur Android restent distincts. Sur Safari mobile, demandez `PermissionMotion` depuis un gestionnaire d’appui.
+Les autorisations de localisation et de mouvement suivent les [capteurs de chaque plateforme](location.md), et `PermissionNotifications` suit les [notifications](notifications.md). Le suivi d’activité physique utilise `PermissionActivityRecognition` (`ACTIVITY_RECOGNITION` sur Android, `NSMotionUsageDescription` sur Apple), y compris la pression barométrique Apple ; les capteurs de mouvement bruts sur Android restent distincts. Sur Safari mobile, demandez `PermissionMotion` depuis un gestionnaire d’appui.
 
 ## Tests
 
@@ -106,4 +106,4 @@ app.Find("text:The microphone is off")
 ## Suite
 
 - [Notifications](notifications.md) : leur autorisation propre, les badges et les appuis.
-- [Compilation et distribution](building.md) : les droits (*entitlements*) et capacités déclarés par un paquet.
+- [Compilation et distribution](building/index.md) : les droits (*entitlements*) et capacités déclarés par un paquet.

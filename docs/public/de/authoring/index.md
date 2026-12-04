@@ -2,7 +2,7 @@
 title: Komponenten schreiben
 description: "Komponenten entwickeln, die andere in ihre Apps einbauen – genau wie NSGos eigene Pakete base und ui."
 group: Komponenten schreiben
-order: 70
+order: 100
 ---
 
 Diese Seiten richten sich an Autorinnen und Autoren von Komponenten: eine Bibliothek aus Steuerelementen, ein Design-System oder eine komplexe View, die Apps als Go-Paket importieren. Sie setzen [Komponenten und Zustand](../components.md) sowie [Styles und Themes](../styles.md) voraus.

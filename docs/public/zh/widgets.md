@@ -2,7 +2,7 @@
 title: 小组件
 description: 在 iPhone 和 iPad 的主屏幕与锁屏、Mac 的桌面上显示应用的视图。
 group: 平台功能
-order: 47
+order: 76
 ---
 
 ## 一种小组件
@@ -18,9 +18,9 @@ widgets:
 # apple: { app_group: group.dev.example.hello }  # 共享 App Group，默认为 group.<id>
 ```
 
-Apple 平台的小组件由扩展绘制，`build` 和 `dev` 用 Xcode 的 Swift 编译器把它编进应用（[构建与发布](building.md#小组件与实时活动)）。Android 由预编译的 Java 运行时将同一时间线绘制为 App Widget。应用停止后，两者仍显示已发布的内容。
+Apple 平台的小组件由扩展绘制，`build` 和 `dev` 用 Xcode 的 Swift 编译器把它编进应用（[构建与发布](building/integration.md#小组件与实时活动)）。Android 由预编译的 Java 运行时将同一时间线绘制为 App Widget。应用停止后，两者仍显示已发布的内容。
 
-Mac App Store 的沙盒构建使用 `apple.app_group`，并通过 `sign.macos_profile` 和 `sign.widgets_profile` 提供 macOS 描述文件。应用和 `<id>.widgets` 必须属于同一团队，并获准使用该组。时间线与图片写入共享容器；直接分发和开发构建继续使用原有主目录路径。[商店签名](building.md#商店包)介绍构建选项。
+Mac App Store 的沙盒构建使用 `apple.app_group`，并通过 `sign.macos_profile` 和 `sign.widgets_profile` 提供 macOS 描述文件。应用和 `<id>.widgets` 必须属于同一团队，并获准使用该组。时间线与图片写入共享容器；直接分发和开发构建继续使用原有主目录路径。[商店签名](building/stores.md)介绍构建选项。
 
 `name` 和 `description` 可以使用应用目录中的消息键。这样小组件库和占位内容会使用用户的语言，缺少翻译时回退到源语言目录中的文本。不是消息键的值会按原文显示。
 
@@ -83,4 +83,4 @@ Android 启动器中的 App Widget 使用与 Apple 相同的时间线，由预�
 
 - [实时活动](live-activities.md)：应用在事情发生过程中跟随的内容。
 - [通知](notifications.md)：与小组件并用的通知和图标角标。
-- [构建与发布](building.md)：扩展共享的 App Group。
+- [构建与发布](building/index.md)：扩展共享的 App Group。

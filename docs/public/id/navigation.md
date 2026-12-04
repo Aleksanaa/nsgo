@@ -2,7 +2,7 @@
 title: Navigasi
 description: Stack navigasi native, header sistem, modal, menu, dan bilah tab.
 group: Konsep inti
-order: 56
+order: 86
 ---
 
 ## Stack

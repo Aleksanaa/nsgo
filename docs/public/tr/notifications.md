@@ -2,7 +2,7 @@
 title: Bildirimler
 description: Bildirim gösterme izni isteyin; bildirimleri gösterin, zamanlayın ve kapatın; sayılarını ve bir görevin ilerlemesini uygulamanın simgesinde gösterin ve basışları dinleyin.
 group: Platform özellikleri
-order: 45
+order: 73
 ---
 
 ## İzin
@@ -83,4 +83,4 @@ cx.SetTaskProgress(core.TaskProgress{}) // done
 - [Dokunsal geri bildirim](haptics.md): cihazın kullanıcının parmağı altında oynattığı geri bildirim.
 - [Platform servisleri](services.md): uyarılar, pano, dosyalar, depolama ve ağ.
 - [Canlı Etkinlikler](live-activities.md): uygulamanın Kilit Ekranı'nda ve Dynamic Island'da takip ettikleri.
-- [Derleme ve dağıtım](building.md): bir paketin ihtiyaç duyduğu izinler.
+- [Derleme ve dağıtım](building/index.md): bir paketin ihtiyaç duyduğu izinler.

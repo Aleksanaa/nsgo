@@ -2,7 +2,7 @@
 title: Activités en direct
 description: Suivre un événement en temps réel sur l’écran verrouillé et dans la Dynamic Island, et sous forme de Live Updates sur Android.
 group: Fonctionnalités plateforme
-order: 48
+order: 77
 ---
 
 ## Activation
@@ -81,4 +81,4 @@ Le système met fin à une activité au bout de huit heures. `widget.DismissDefa
 
 - [Widgets](widgets.md) : les chronologies de l’écran d’accueil et de l’écran verrouillé, dessinées par la même extension.
 - [Notifications](notifications.md) : l’autorisation qu’Android demande en premier.
-- [Compilation et distribution](building.md) : l’extension et les habilitations dont elle a besoin.
+- [Compilation et distribution](building/index.md) : l’extension et les habilitations dont elle a besoin.

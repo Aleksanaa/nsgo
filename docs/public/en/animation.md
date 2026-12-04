@@ -2,7 +2,7 @@
 title: Animation
 description: Transitions, animated values, layout animation and motion presets that run on the platform's frame clock.
 group: Core concepts
-order: 58
+order: 88
 ---
 
 ## Animated values

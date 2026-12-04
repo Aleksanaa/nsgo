@@ -2,7 +2,7 @@
 title: Componenti e stato
 description: Elementi, componenti, signal e stili.
 group: Concetti chiave
-order: 50
+order: 80
 ---
 
 ## Elementi

@@ -2,7 +2,7 @@
 title: La base de código
 description: Dónde vive cada parte de NSGo y los documentos que explican por qué.
 group: Contribuir
-order: 81
+order: 111
 ---
 
 NSGo es un solo módulo de Go. Las aplicaciones importan sus paquetes desde arriba; el backend de cada plataforma se sitúa en la base y recibe lo que cambió como vistas nativas para crear, actualizar y eliminar.

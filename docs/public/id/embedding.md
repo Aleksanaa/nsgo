@@ -1,8 +1,8 @@
 ---
 title: Penyematan
 description: Tempatkan aplikasi NSGo di dalam aplikasi iOS, Android, desktop, atau web milik Anda sendiri.
-group: Perangkat bantu
-order: 23
+group: Build dan rilis
+order: 38
 ---
 
 ## Membangun aplikasi yang dapat disematkan
@@ -208,5 +208,5 @@ Panic internal pada goroutine engine suatu view menghentikan engine tersebut, me
 ## Berikutnya
 
 - [Layanan platform](services.md): apa yang diminta aplikasi dari platform.
-- [Membangun dan mendistribusikan](building.md): paket yang dibuat `-embed`, dan penandatanganannya.
+- [Membangun dan mendistribusikan](building/index.md): paket yang dibuat `-embed`, dan penandatanganannya.
 - [Contoh: Aplikasi todo](tutorials/todo.md): aplikasi yang disematkan oleh host.

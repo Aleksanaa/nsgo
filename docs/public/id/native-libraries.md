@@ -49,7 +49,7 @@ Setiap pustaka memiliki:
 - `name`: nama file terpasangnya, berakhiran `.dylib` di macOS, `.dll` di Windows, atau `.so` maupun `.so.*` berversi di Linux. Di iOS dan tvOS, nama ini adalah nama framework, `<Name>.framework`, dengan `Name` terdiri dari huruf ASCII, angka, `.`, dan `-`, serta diawali dan diakhiri huruf atau angka.
 - Tepat satu dari `path`, sebuah file relatif terhadap direktori paket ini, atau `url`, sebuah URL HTTP(S) untuk pustaka itu sendiri. Versi 2 hanya menerima URL https, dan unduhan gagal bila sebuah pengalihan meninggalkan https. Terbitkan pustaka yang sudah diekstrak, bukan URL arsip, dan untuk framework hanya biner-nya. URL tidak boleh menyematkan nama pengguna dan kata sandi.
 - `sha256`: SHA-256 dari file asli, wajib untuk kedua sumber. Misalnya, `shasum -a 256 lib/macos-arm64/libexample.dylib` mencetaknya di macOS.
-- `licenses`: path yang tidak kosong ke file lisensi dan notice asli, relatif terhadap direktori paket ini. Teks-teks ini dikirim dalam `THIRD_PARTY_NOTICES.txt` dan mencapai `core.ThirdPartyNotices()` pada build rilis. [Kebijakan lisensi](building.md#pemberitahuan-lisensi) aplikasi yang sudah ada, termasuk pengecualian modul yang persis, berlaku secara terpisah untuk lisensi native.
+- `licenses`: path yang tidak kosong ke file lisensi dan notice asli, relatif terhadap direktori paket ini. Teks-teks ini dikirim dalam `THIRD_PARTY_NOTICES.txt` dan mencapai `core.ThirdPartyNotices()` pada build rilis. [Kebijakan lisensi](building/index.md#pemberitahuan-lisensi) aplikasi yang sudah ada, termasuk pengecualian modul yang persis, berlaku secara terpisah untuk lisensi native.
 
 Path lokal dan tautan simbolik tetap berada di dalam paket yang mendeklarasikannya. NSGo menolak field yang tidak dikenal, ketidakcocokan checksum, file untuk sistem operasi atau arsitektur lain, dan nama terpasang yang bertentangan. Dua paket dapat berbagi file bernama identik dengan checksum yang sama. Sebuah file dibatasi hingga 1 GiB.
 
@@ -74,7 +74,7 @@ Pengembangan, `-run`, dan pengujian target menggunakan langkah pemilihan paket d
 NSGo memeriksa biner setiap framework dan menghentikan build dengan menyebutkan alasannya, kecuali biner tersebut:
 
 - adalah pustaka dinamis Mach-O arm64 yang dibangun untuk platform target, perangkat atau simulator, sebagaimana dinyatakan `LC_BUILD_VERSION`-nya; file universal menyumbangkan slice arm64-nya; arm64e ditolak;
-- membutuhkan OS minimum yang tidak lebih baru daripada milik aplikasi, yaitu `apple.info.MinimumOSVersion` atau jika tidak ada, iOS 15.0 dan tvOS 17.0 ([Membangun dan mendistribusikan](building.md#nsgoyaml));
+- membutuhkan OS minimum yang tidak lebih baru daripada milik aplikasi, yaitu `apple.info.MinimumOSVersion` atau jika tidak ada, iOS 15.0 dan tvOS 17.0 ([Membangun dan mendistribusikan](building/configuration.md));
 - memiliki nama instalasi `@rpath/<Name>.framework/<Name>`;
 - hanya memuat melalui `@rpath` framework yang dideklarasikan paket-paket aplikasi untuk target yang sama.
 
@@ -105,7 +105,7 @@ linux:
 ```
 
 - `linux` bersifat opsional. Kuncinya adalah `linux_x64` dan `linux_arm64`, sehingga paket yang membundel pustaka di satu arsitektur dan memuat pustaka milik sistem di arsitektur lainnya dapat menyebutkan kebutuhan masing-masing.
-- `depends` dan `recommends` masing-masing menerima daftar `deb` dan `arch`, seperti `linux.depends` dan `linux.recommends` milik aplikasi di [nsgo.yaml](building.md#nsgoyaml): setiap entri `deb` ditulis sebagaimana dpkg menuliskannya, misalnya `libsoup-3.0-0 | libsoup3` atau `libavcodec61 (>= 7:7.1)`, dan setiap entri `arch` sebagaimana pacman menuliskannya, misalnya `ffmpeg>=7` atau `libpulse: audio output`.
+- `depends` dan `recommends` masing-masing menerima daftar `deb` dan `arch`, seperti `linux.depends` dan `linux.recommends` milik aplikasi di [nsgo.yaml](building/configuration.md): setiap entri `deb` ditulis sebagaimana dpkg menuliskannya, misalnya `libsoup-3.0-0 | libsoup3` atau `libavcodec61 (>= 7:7.1)`, dan setiap entri `arch` sebagaimana pacman menuliskannya, misalnya `ffmpeg>=7` atau `libpulse: audio output`.
 - Kolom `Depends` dan `Recommends` pada `.deb` serta baris `depend` dan `optdepend` pada paket Arch mencantumkan paket milik NSGo sendiri, lalu milik aplikasi, lalu milik setiap paket Go yang ditautkan build, sesuai urutan Go mencantumkannya, tanpa entri yang sudah tercantum dan tanpa rekomendasi paket Go yang sudah disebut oleh entri `depends`. Paket Go yang dikecualikan oleh target atau build tag tidak menambahkan apa pun.
 - Entri kosong atau entri yang berisi jeda baris menghentikan build dengan menyebutkan paket Go-nya, demikian pula `linux` di file versi 1 atau kunci selain keduanya.
 - AppImage dan Flatpak dari build toko aplikasi tidak mengambil apa pun dari `linux`.

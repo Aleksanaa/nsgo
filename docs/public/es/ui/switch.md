@@ -2,7 +2,7 @@
 title: Interruptor
 description: Un ajuste activado o desactivado, en tres tamaños.
 group: Componentes
-order: 35
+order: 55
 ---
 
 `ui.Switch` es un ajuste que surte efecto de inmediato. No almacena ningún valor: la aplicación es su propietaria y lo actualiza en `OnChange`.

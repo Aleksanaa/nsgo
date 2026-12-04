@@ -2,7 +2,7 @@
 title: İletişim kutusu
 description: Kalıcı (modal) bir yüzey, bir alt sayfa ve bir uyarı.
 group: Bileşenler
-order: 41
+order: 61
 ---
 
 `ui.Dialog`, karartılmış uygulamanın üzerinde duran kalıcı (modal) bir yüzeydir; dokunmatik ekranlarda alttan açılan bir sayfadır. `ui.Sheet` alttan açılan bir paneldir, `ui.AlertDialog` ise kullanıcıdan onay ister.

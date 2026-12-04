@@ -37,7 +37,7 @@ go tool nsgo init
 
 Dos argumentos son la plantilla y el directorio: `nsgo init platformer2d hello` equivale a `nsgo init -template platformer2d hello`. Un nombre de plantilla que no es integrado ni una ruta de módulo, como `platformer2d`, es la plantilla de ese nombre de [NSGo Game](https://github.com/nsgo-dev/game), el módulo `github.com/nsgo-dev/game/template/<name>`, con un `@version` opcional: `nsgo init platformer2d mygame`.
 
-Añade bibliotecas con `nsgo add <módulo>` en lugar de `go get`: muestra lo que recibirían `go.mod` y `go.sum` antes de escribirlos y nunca saca el NSGo del proyecto de sus versiones publicadas ([Añadir bibliotecas](building.md#añadir-bibliotecas)).
+Añade bibliotecas con `nsgo add <módulo>` en lugar de `go get`: muestra lo que recibirían `go.mod` y `go.sum` antes de escribirlos y nunca saca el NSGo del proyecto de sus versiones publicadas ([Añadir bibliotecas](libraries.md#añadir-bibliotecas)).
 
 ### Plantillas desde módulos de Go
 

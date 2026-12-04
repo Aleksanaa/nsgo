@@ -2,7 +2,7 @@
 title: Button
 description: Um botão de ação, suas variantes e tamanhos, e o botão de ícone.
 group: Componentes
-order: 31
+order: 51
 ---
 
 `ui.Button` é um botão de ação com a aparência do `ui`, com as variantes e os tamanhos de que uma janela precisa. `OnPress` é executado ao fim de um pressionamento completo.

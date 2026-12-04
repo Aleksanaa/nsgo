@@ -2,7 +2,7 @@
 title: Écrire des composants
 description: Créer des composants que d'autres personnes intègrent à leurs applications, à l'image de base et ui dans NSGo.
 group: Écrire des composants
-order: 70
+order: 100
 ---
 
 Ces pages s'adressent aux auteurs de composants : une bibliothèque de contrôles, un système de design ou une vue complexe que les applications importent en tant que paquet Go. Elles supposent la connaissance de [Composants et état](../components.md) et [Styles et thèmes](../styles.md).

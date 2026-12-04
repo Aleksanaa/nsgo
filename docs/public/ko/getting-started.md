@@ -37,7 +37,7 @@ go tool nsgo init
 
 인수가 두 개이면 템플릿과 디렉터리입니다. `nsgo init platformer2d hello`는 `nsgo init -template platformer2d hello`와 같습니다. 내장 템플릿도 모듈 경로도 아닌 템플릿 이름(예: `platformer2d`)은 [NSGo Game](https://github.com/nsgo-dev/game)의 같은 이름 템플릿, 즉 모듈 `github.com/nsgo-dev/game/template/<name>`을 가리키며 `@version`을 붙일 수 있습니다: `nsgo init platformer2d mygame`.
 
-라이브러리는 `go get` 대신 `nsgo add <모듈>`로 추가하세요. 쓰기 전에 `go.mod`와 `go.sum`에 무엇이 들어갈지 보여 주며, 프로젝트의 NSGo를 릴리스가 아닌 버전으로 옮기지 않습니다([라이브러리 추가](building.md#라이브러리-추가)).
+라이브러리는 `go get` 대신 `nsgo add <모듈>`로 추가하세요. 쓰기 전에 `go.mod`와 `go.sum`에 무엇이 들어갈지 보여 주며, 프로젝트의 NSGo를 릴리스가 아닌 버전으로 옮기지 않습니다([라이브러리 추가](libraries.md#라이브러리-추가)).
 
 ### Go 모듈의 템플릿
 

@@ -49,7 +49,7 @@ libraries:
 - `name`：安裝後的檔案名稱，在 macOS 上以 `.dylib` 結尾，在 Windows 上以 `.dll` 結尾，在 Linux 上則以 `.so` 或含版本號的 `.so.*` 結尾。在 iOS 與 tvOS 上則是框架名稱 `<Name>.framework`，其中 `Name` 由 ASCII 字母、數字、`.` 與 `-` 組成，且以字母或數字開頭與結尾。
 - `path` 或 `url` 兩者擇一設定：`path` 為相對於此套件目錄的檔案路徑，`url` 則為函式庫檔案本身的 HTTP(S) 網址。版本 2 只接受 https 網址，重新導向離開 https 時下載便會失敗。請發佈解壓縮後的函式庫檔案，而非壓縮封存檔網址；框架則只發佈其二進位檔。網址中不得內嵌使用者名稱與密碼。
 - `sha256`：原始檔案的 SHA-256 雜湊值，無論採用哪一種來源皆為必填。例如在 macOS 上可透過 `shasum -a 256 lib/macos-arm64/libexample.dylib` 印出此值。
-- `licenses`：指向原始授權條款與聲明檔案的非空路徑清單，相對於此套件目錄。這些文字內容會隨附於 `THIRD_PARTY_NOTICES.txt`，並在發佈建置中透過 `core.ThirdPartyNotices()` 取得。應用程式現有的[授權政策](building.md#授權聲明)（包含精確模組例外規則）亦會獨立套用至原生授權條款。
+- `licenses`：指向原始授權條款與聲明檔案的非空路徑清單，相對於此套件目錄。這些文字內容會隨附於 `THIRD_PARTY_NOTICES.txt`，並在發佈建置中透過 `core.ThirdPartyNotices()` 取得。應用程式現有的[授權政策](building/index.md#授權聲明)（包含精確模組例外規則）亦會獨立套用至原生授權條款。
 
 本機路徑與符號連結必須位於進行宣告的套件目錄之內。NSGo 會拒絕未知欄位、檢查碼不符、屬於其他作業系統或架構的檔案，以及互相衝突的安裝檔名。兩個套件可以共用名稱與檢查碼皆相同的檔案。單一檔案大小上限為 1 GiB。
 
@@ -74,7 +74,7 @@ NSGo 在重複使用快取的下載檔案前會再次檢查其完整性，並透
 NSGo 會檢查每個框架的二進位檔，不符合以下條件時便停止建置並說明原因：
 
 - 是為目標平台（實機或模擬器）建置的 arm64 Mach-O 動態函式庫，以其 `LC_BUILD_VERSION` 為準；通用檔案取其 arm64 切片；arm64e 會被拒絕；
-- 最低系統版本不高於應用程式的最低版本，即 `apple.info.MinimumOSVersion`，未設定時為 iOS 15.0 與 tvOS 17.0（[建置與發佈](building.md#nsgoyaml)）；
+- 最低系統版本不高於應用程式的最低版本，即 `apple.info.MinimumOSVersion`，未設定時為 iOS 15.0 與 tvOS 17.0（[建置與發佈](building/configuration.md)）；
 - 安裝名稱為 `@rpath/<Name>.framework/<Name>`；
 - 透過 `@rpath` 載入的框架，皆為應用程式的套件為同一目標平台宣告的框架。
 
@@ -105,7 +105,7 @@ linux:
 ```
 
 - `linux` 為選用項目。其鍵值為 `linux_x64` 與 `linux_arm64`，因此在一種架構上隨附函式庫、在另一種架構上載入系統函式庫的套件，可以分別列出各自所需的套件。
-- `depends` 與 `recommends` 各自接受 `deb` 與 `arch` 清單，與應用程式在 [nsgo.yaml](building.md#nsgoyaml) 中的 `linux.depends` 與 `linux.recommends` 相同：`deb` 的項目依 dpkg 的寫法填寫，例如 `libsoup-3.0-0 | libsoup3` 或 `libavcodec61 (>= 7:7.1)`；`arch` 的項目依 pacman 的寫法填寫，例如 `ffmpeg>=7` 或 `libpulse: audio output`。
+- `depends` 與 `recommends` 各自接受 `deb` 與 `arch` 清單，與應用程式在 [nsgo.yaml](building/configuration.md) 中的 `linux.depends` 與 `linux.recommends` 相同：`deb` 的項目依 dpkg 的寫法填寫，例如 `libsoup-3.0-0 | libsoup3` 或 `libavcodec61 (>= 7:7.1)`；`arch` 的項目依 pacman 的寫法填寫，例如 `ffmpeg>=7` 或 `libpulse: audio output`。
 - `.deb` 的 `Depends` 與 `Recommends` 欄位，以及 Arch 套件的 `depend` 與 `optdepend` 行，依序列出 NSGo 本身的套件、應用程式的套件，以及建置所連結的每個 Go 套件的項目，後者依 Go 列出套件的順序排列，已列出的項目不會重複，Go 套件推薦的套件若已由 `depends` 的項目列出也會省去。被目標平台或建置標籤排除的 Go 套件不會新增任何內容。
 - 項目為空或含有換行字元時，建置會停止並指出該 Go 套件；版本 1 檔案中出現 `linux`，或使用這兩者以外的鍵值，亦同。
 - AppImage 與商店建置的 Flatpak 不會採用 `linux` 中的任何內容。

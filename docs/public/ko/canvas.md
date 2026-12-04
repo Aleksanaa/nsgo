@@ -2,7 +2,7 @@
 title: 캔버스와 셰이더
 description: 엔진에서 2D 그래픽을 그리고 GPU 프래그먼트 셰이더로 뷰를 채웁니다.
 group: 핵심 개념
-order: 59
+order: 89
 ---
 
 ## 캔버스

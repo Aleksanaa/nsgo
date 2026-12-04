@@ -2,7 +2,7 @@
 title: Onglets
 description: Une liste d’onglets, un contrôle segmenté et la barre d’onglets système.
 group: Composants
-order: 40
+order: 60
 ---
 
 `ui.Tabs[T]` permet de choisir une valeur parmi quelques-unes, sous forme de contrôle segmenté ou de liste d’onglets ; l’application affiche à côté le contenu correspondant à la valeur choisie. Une liste d’onglets constitue un seul arrêt de tabulation : les flèches déplacent la sélection d’un onglet à l’autre.

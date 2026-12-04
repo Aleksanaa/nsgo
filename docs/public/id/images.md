@@ -2,7 +2,7 @@
 title: Gambar dan ikon
 description: Tampilkan gambar dari URL, resource aplikasi, byte atau piksel yang digambar aplikasi, serta gambar ikon Lucide dan SVG.
 group: Konsep inti
-order: 54
+order: 84
 ---
 
 ## Sebuah gambar

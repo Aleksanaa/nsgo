@@ -2,7 +2,7 @@
 title: 對話框
 description: 強制回應表面、工作表與提示框。
 group: 元件
-order: 41
+order: 61
 ---
 
 `ui.Dialog` 是顯示於調暗的應用程式畫面之上的強制回應表面，在觸控螢幕上則會呈現為從底部滑出的工作表。`ui.Sheet` 是從底部滑出的面板，而 `ui.AlertDialog` 則用於請使用者確認操作。

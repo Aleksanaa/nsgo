@@ -2,7 +2,7 @@
 title: Making a change
 description: What a pull request to NSGo needs, from the same change on every backend to tests, docs and a changelog line.
 group: Contributing
-order: 82
+order: 112
 ---
 
 ## Before you start

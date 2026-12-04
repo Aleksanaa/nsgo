@@ -2,7 +2,7 @@
 title: Alamat aplikasi
 description: Membaca dan memperbarui alamat aplikasi web melalui riwayat peramban.
 group: Konsep inti
-order: 59
+order: 89
 ---
 
 `cx.AppURL()` membaca alamat aplikasi sebagai nilai yang dilacak. Di web, URL halaman awal tersedia sebelum root dirender, sehingga muat ulang atau tautan yang dibagikan dapat memilih tampilan yang sama. Aplikasi menentukan bagaimana URL dipetakan ke tampilannya.

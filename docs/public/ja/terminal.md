@@ -2,7 +2,7 @@
 title: ターミナル
 description: ターミナルグリッド上でプログラムを実行したり、リモートセッションを表示したりします。
 group: コアコンセプト
-order: 63
+order: 93
 ---
 
 `base/terminal` はセッション（`Terminal`）とその `View` を提供します。デスクトップではローカルプログラムを実行し、iOS やブラウザではリモートプログラムに接続された `io.ReadWriteCloser` である `Options.Conn` を使用します。アプリがセッションの所有権を持ち、終了時にクローズします。

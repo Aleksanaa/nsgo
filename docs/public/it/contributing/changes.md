@@ -2,7 +2,7 @@
 title: Apportare una modifica
 description: Cosa serve in una pull request per NSGo, dalla stessa modifica su ogni backend fino a test, documentazione e changelog.
 group: Contribuire
-order: 82
+order: 112
 ---
 
 ## Prima di iniziare

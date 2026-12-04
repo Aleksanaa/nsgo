@@ -2,7 +2,7 @@
 title: Escribir componentes
 description: Crea componentes que otras personas integren en sus aplicaciones, tal como están hechos base y ui en NSGo.
 group: Escribir componentes
-order: 70
+order: 100
 ---
 
 Estas páginas están dirigidas a autores de componentes: una biblioteca de controles, un sistema de diseño o una vista compleja que las aplicaciones importan como paquete Go. Dan por conocidos [Componentes y estado](../components.md) y [Estilos y temas](../styles.md).

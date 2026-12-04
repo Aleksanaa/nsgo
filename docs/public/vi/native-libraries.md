@@ -49,7 +49,7 @@ Mỗi thư viện có:
 - `name`: tên tệp khi được cài đặt, kết thúc bằng `.dylib` trên macOS, `.dll` trên Windows, hoặc `.so` hay một `.so.*` có số phiên bản trên Linux. Trên iOS và tvOS, đây là tên của một framework, `<Name>.framework`, trong đó `Name` gồm chữ cái ASCII, chữ số, `.` và `-`, bắt đầu và kết thúc bằng một chữ cái hoặc chữ số.
 - Đúng một trong hai: `path`, một tệp tương đối với thư mục package này, hoặc `url`, một URL HTTP(S) trỏ tới chính thư viện. Phiên bản 2 chỉ chấp nhận URL https, và việc tải xuống thất bại khi một lần chuyển hướng rời khỏi https. Hãy phát hành các thư viện đã giải nén thay vì URL của tệp nén, và với một framework thì chỉ phát hành tệp nhị phân của nó. URL không được chứa tên người dùng và mật khẩu nhúng.
 - `sha256`: SHA-256 của tệp gốc, bắt buộc với cả hai nguồn. Ví dụ, `shasum -a 256 lib/macos-arm64/libexample.dylib` in ra giá trị này trên macOS.
-- `licenses`: danh sách đường dẫn không rỗng tới các tệp giấy phép và thông báo gốc, tương đối với thư mục package này. Các văn bản này được phát hành trong `THIRD_PARTY_NOTICES.txt` và có trong `core.ThirdPartyNotices()` ở các bản build release. [Chính sách giấy phép](building.md#thông-báo-giấy-phép) hiện có của ứng dụng, bao gồm các ngoại lệ chính xác theo module, áp dụng độc lập cho giấy phép của thư viện gốc.
+- `licenses`: danh sách đường dẫn không rỗng tới các tệp giấy phép và thông báo gốc, tương đối với thư mục package này. Các văn bản này được phát hành trong `THIRD_PARTY_NOTICES.txt` và có trong `core.ThirdPartyNotices()` ở các bản build release. [Chính sách giấy phép](building/index.md#thông-báo-giấy-phép) hiện có của ứng dụng, bao gồm các ngoại lệ chính xác theo module, áp dụng độc lập cho giấy phép của thư viện gốc.
 
 Đường dẫn cục bộ và liên kết tượng trưng (symbolic link) phải nằm bên trong package khai báo. NSGo từ chối các trường không xác định, checksum không khớp, tệp dành cho hệ điều hành hoặc kiến trúc khác, và các tên cài đặt bị trùng nhau. Hai package có thể dùng chung một tệp cùng tên với cùng checksum. Mỗi tệp giới hạn ở 1 GiB.
 
@@ -74,7 +74,7 @@ Môi trường phát triển, `-run` và các bài kiểm thử trên target dù
 NSGo kiểm tra tệp nhị phân của từng framework và dừng bản build kèm lý do, trừ khi nó:
 
 - là một thư viện động Mach-O arm64 được build cho nền tảng của target, thiết bị thật hoặc trình giả lập, như `LC_BUILD_VERSION` của nó cho biết; một tệp universal đóng góp lát arm64 của nó; arm64e bị từ chối;
-- yêu cầu hệ điều hành tối thiểu không mới hơn của ứng dụng, tức `apple.info.MinimumOSVersion`, hoặc nếu không có thì iOS 15.0 và tvOS 17.0 ([Xây dựng và đóng gói phát hành](building.md#nsgoyaml));
+- yêu cầu hệ điều hành tối thiểu không mới hơn của ứng dụng, tức `apple.info.MinimumOSVersion`, hoặc nếu không có thì iOS 15.0 và tvOS 17.0 ([Xây dựng và đóng gói phát hành](building/configuration.md));
 - có tên cài đặt `@rpath/<Name>.framework/<Name>`;
 - chỉ nạp qua `@rpath` những framework mà các package của ứng dụng khai báo cho cùng target.
 
@@ -105,7 +105,7 @@ linux:
 ```
 
 - `linux` là tùy chọn. Các khóa của nó là `linux_x64` và `linux_arm64`, nên một package đóng gói kèm thư viện trên một kiến trúc và nạp thư viện của hệ thống trên kiến trúc kia có thể nêu những gì mỗi kiến trúc cần.
-- `depends` và `recommends` đều nhận các danh sách `deb` và `arch`, giống `linux.depends` và `linux.recommends` của ứng dụng trong [nsgo.yaml](building.md#nsgoyaml): mỗi mục `deb` được viết theo cách dpkg viết, chẳng hạn `libsoup-3.0-0 | libsoup3` hay `libavcodec61 (>= 7:7.1)`, và mỗi mục `arch` theo cách pacman viết, chẳng hạn `ffmpeg>=7` hay `libpulse: audio output`.
+- `depends` và `recommends` đều nhận các danh sách `deb` và `arch`, giống `linux.depends` và `linux.recommends` của ứng dụng trong [nsgo.yaml](building/configuration.md): mỗi mục `deb` được viết theo cách dpkg viết, chẳng hạn `libsoup-3.0-0 | libsoup3` hay `libavcodec61 (>= 7:7.1)`, và mỗi mục `arch` theo cách pacman viết, chẳng hạn `ffmpeg>=7` hay `libpulse: audio output`.
 - Các trường `Depends` và `Recommends` của `.deb` cùng các dòng `depend` và `optdepend` của gói Arch liệt kê các gói của chính NSGo, rồi của ứng dụng, rồi của từng Go package mà bản build liên kết, theo thứ tự Go liệt kê chúng, bỏ qua các mục đã có và khuyến nghị của một Go package mà một mục `depends` đã nêu. Một Go package bị target hoặc build tag loại ra không thêm gì.
 - Một mục rỗng hoặc chứa ký tự xuống dòng sẽ dừng bản build và nêu tên Go package đó, tương tự `linux` trong tệp phiên bản 1 hoặc một khóa khác hai khóa này.
 - AppImage và Flatpak của bản build kho ứng dụng không lấy gì từ `linux`.

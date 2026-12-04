@@ -2,7 +2,7 @@
 title: Danh sách và cuộn
 description: Các scroll view với cử chỉ gốc, và danh sách tái sử dụng hàng cho bất kỳ số lượng mục nào.
 group: Khái niệm cốt lõi
-order: 55
+order: 85
 ---
 
 ## Một scroll view

@@ -1,8 +1,8 @@
 ---
 title: Publicación en la web
 description: Publica una aplicación de NSGo con semántica de documento, metadatos de página y recursos desde una CDN.
-group: Herramientas
-order: 24
+group: Compilación y publicación
+order: 37
 ---
 
 ## Compilar la aplicación
@@ -46,3 +46,14 @@ await mount(null, url.href, { config });
 ```
 
 Permite que el origen de la página obtenga los archivos de la CDN mediante CORS y sirve WebAssembly como `application/wasm`. Sirve el HTML de entrada de la aplicación para cualquier ruta profunda que utilice tu aplicación. [Incrustación](embedding.md#web) muestra cómo montarla dentro de un elemento en su lugar.
+
+## Paquetes web sin conexión
+
+Establece `web.offline: true` en `nsgo.yaml` para almacenar en caché una versión web en su primer inicio con conexión.
+
+```yaml
+web:
+  offline: true
+```
+
+Sirve el directorio publicado a través de HTTPS o usa `go tool nsgo build -target web -run` en localhost. El service worker almacena en caché la página, WebAssembly, los scripts y los recursos empaquetados. Las visitas con conexión cargan la versión publicada. Una vez completada la instalación y cerradas las pestañas de la versión anterior, la última versión puede iniciarse desde su caché. Las peticiones a los servicios en línea de una aplicación siguen necesitando conexión.

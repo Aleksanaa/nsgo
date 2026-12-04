@@ -2,7 +2,7 @@
 title: 滑块
 description: 沿轨道选择一个值或一个范围，支持键盘和指针。
 group: 组件
-order: 37
+order: 57
 ---
 
 `ui.Slider` 是 `ui` 外观的滑块，沿轨道选值，并负责拖动、步进和键盘。单个值是单个旋钮；`High` 让它成为一个范围。

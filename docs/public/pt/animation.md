@@ -2,7 +2,7 @@
 title: Animação
 description: Transições, valores animados, animação de layout e predefinições de movimento que rodam no relógio de quadros da plataforma.
 group: Conceitos principais
-order: 58
+order: 88
 ---
 
 ## Valores animados

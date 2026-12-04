@@ -2,7 +2,7 @@
 title: Seçim kutusu
 description: Bir listeden, açılır pencere veya alt sayfa olarak tek bir değer.
 group: Bileşenler
-order: 36
+order: 56
 ---
 
 `ui.Select[T]`, karşılaştırılabilir herhangi bir türdeki değerlerin listesinden birini seçer. Liste her cihazda tetikleyicinin altında açılır; `Presentation: base.PresentSheet` ise bir telefon uygulamasının isteyebileceği gibi onu bunun yerine alttan açılan bir sayfa olarak açar.

@@ -2,7 +2,7 @@
 title: Kiểu dáng và chủ đề
 description: Kiểu dáng có kiểu, lớp Tailwind, kiểu dáng theo trạng thái, cùng chủ đề sáng và tối.
 group: Khái niệm cốt lõi
-order: 52
+order: 82
 ---
 
 ## Một kiểu dáng

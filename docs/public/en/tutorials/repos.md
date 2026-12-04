@@ -184,6 +184,6 @@ nsgo test
 
 ## Next
 
-- [Platform services](../services.md#networking): more on networking, storage and files.
+- [Platform services](../networking.md): more on networking, storage and files.
 - [Lists and scrolling](../lists.md): pull to refresh, snapping and long lists.
 - [Running and debugging](../debugging.md): watch each update with `-trace`.

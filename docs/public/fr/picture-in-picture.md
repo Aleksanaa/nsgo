@@ -2,7 +2,7 @@
 title: Image dans l’image (Picture in Picture)
 description: Lire une vidéo en mode Image dans l’image (Picture in Picture) sur iOS, tvOS, macOS, Android et navigateur, ou afficher une arborescence personnalisée sur iOS.
 group: Fonctionnalités plateforme
-order: 45
+order: 74
 ---
 
 Sur iOS, déclarez la lecture en arrière-plan avant d’utiliser le mode Image dans l’image (Picture in Picture, PiP) ; macOS ne nécessite aucun mode d’arrière-plan :

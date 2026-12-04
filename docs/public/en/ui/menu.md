@@ -2,7 +2,7 @@
 title: Menu
 description: A menu from a trigger, a context menu and their items.
 group: Components
-order: 42
+order: 62
 ---
 
 `ui.Menu` opens `ui.MenuItem`s from a button: beside it, or as a sheet from the bottom with `Presentation: base.PresentSheet`, whatever the device. `ui.ContextMenu` opens the same items at the pointer.

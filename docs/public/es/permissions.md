@@ -2,12 +2,12 @@
 title: Permisos
 description: Comprueba y solicita los permisos del sistema, abre sus ajustes y guía al usuario hasta Ajustes del Sistema en macOS.
 group: Funciones de plataforma
-order: 49
+order: 78
 ---
 
 ## Comprobar y solicitar
 
-El sistema reserva al consentimiento del usuario parte de lo que una aplicación puede hacer: el micrófono, la cámara, los contactos, los calendarios, los recordatorios, las fotos, Bluetooth, la biblioteca multimedia, la ubicación y las notificaciones en teléfonos y Mac, el movimiento y la ubicación en segundo plano en teléfonos, y en macOS también Accesibilidad, Grabación de pantalla, Monitorización de entrada, Acceso total al disco, Gestión de aplicaciones, Herramientas de desarrollador y Automatización de otra aplicación ([ubicación y movimiento](services.md#ubicación-y-movimiento), [notificaciones](notifications.md)). `core.Permissions()` los enumera como claves `core.Permission`. `cx.PermissionStatus` responde si la aplicación dispone de uno sin preguntar, y `cx.RequestPermission` lo solicita con el aviso del sistema cuando existe y aún no se ha preguntado. Solicítalo cuando el usuario realice algo que necesite el permiso. Face ID y Touch ID no se encuentran entre ellos: `cx.BiometricAvailability` indica su disponibilidad y `cx.AuthenticateBiometric` solicita autenticación con su propio aviso ([biometría](services.md#biometría)).
+El sistema reserva al consentimiento del usuario parte de lo que una aplicación puede hacer: el micrófono, la cámara, los contactos, los calendarios, los recordatorios, las fotos, Bluetooth, la biblioteca multimedia, la ubicación y las notificaciones en teléfonos y Mac, el movimiento y la ubicación en segundo plano en teléfonos, y en macOS también Accesibilidad, Grabación de pantalla, Monitorización de entrada, Acceso total al disco, Gestión de aplicaciones, Herramientas de desarrollador y Automatización de otra aplicación ([ubicación y movimiento](location.md), [notificaciones](notifications.md)). `core.Permissions()` los enumera como claves `core.Permission`. `cx.PermissionStatus` responde si la aplicación dispone de uno sin preguntar, y `cx.RequestPermission` lo solicita con el aviso del sistema cuando existe y aún no se ha preguntado. Solicítalo cuando el usuario realice algo que necesite el permiso. Face ID y Touch ID no se encuentran entre ellos: `cx.BiometricAvailability` indica su disponibilidad y `cx.AuthenticateBiometric` solicita autenticación con su propio aviso ([biometría](accounts.md#biometría)).
 
 ```go
 cx.RequestPermission(core.PermissionCamera, func(s core.PermissionStatus) {
@@ -91,7 +91,7 @@ La aplicación ofrecida es su paquete o, en su defecto, su ejecutable; `GuideOpt
 | Android | El micrófono, la cámara, los calendarios, Bluetooth y la biblioteca multimedia, cuando `android.permissions` los declara |
 | Apple Watch, miniprogramas | Notificaciones, ubicación y movimiento a través de sus servicios; el resto protegido por el sistema es desconocido por ahora |
 
-Los permisos de ubicación y movimiento siguen a los [sensores de cada plataforma](services.md#ubicación-y-movimiento), y `PermissionNotifications` sigue a las [notificaciones](notifications.md). La actividad física utiliza `PermissionActivityRecognition` (`ACTIVITY_RECOGNITION` en Android, `NSMotionUsageDescription` en Apple), incluida la presión en Apple; el movimiento sin procesar en Android sigue separado. En Safari móvil, solicita `PermissionMotion` desde un controlador de pulsación.
+Los permisos de ubicación y movimiento siguen a los [sensores de cada plataforma](location.md), y `PermissionNotifications` sigue a las [notificaciones](notifications.md). La actividad física utiliza `PermissionActivityRecognition` (`ACTIVITY_RECOGNITION` en Android, `NSMotionUsageDescription` en Apple), incluida la presión en Apple; el movimiento sin procesar en Android sigue separado. En Safari móvil, solicita `PermissionMotion` desde un controlador de pulsación.
 
 ## Pruebas
 
@@ -106,4 +106,4 @@ app.Find("text:The microphone is off")
 ## Siguiente
 
 - [Notificaciones](notifications.md): su propio permiso, insignias y pulsaciones.
-- [Compilación y distribución](building.md): los derechos y capacidades que declara un paquete.
+- [Compilación y distribución](building/index.md): los derechos y capacidades que declara un paquete.

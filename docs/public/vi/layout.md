@@ -2,7 +2,7 @@
 title: Bố cục
 description: Flexbox, grid, kích thước và định vị, với vùng an toàn và bàn phím được tính vào bố cục.
 group: Khái niệm cốt lõi
-order: 51
+order: 81
 ---
 
 ## Khung

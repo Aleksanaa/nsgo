@@ -2,7 +2,7 @@
 title: Widgets
 description: Afficher les vues de l’application sur l’écran d’accueil et l’écran verrouillé des iPhone et iPad, ainsi que sur le bureau du Mac.
 group: Fonctionnalités plateforme
-order: 47
+order: 76
 ---
 
 ## Un type de widget
@@ -18,9 +18,9 @@ widgets:
 # apple: { app_group: group.dev.example.hello }  # l’App Group partagé, group.<id> par défaut
 ```
 
-Sur les plateformes Apple, une extension de widget le dessine, que `build` et `dev` compilent avec le compilateur Swift de Xcode ([Compilation et distribution](building.md#widgets-et-activités-en-direct)). Sur Android, le runtime Java précompilé dessine la même chronologie sous forme d’App Widgets. Les deux continuent d’afficher le contenu publié lorsque l’application s’arrête.
+Sur les plateformes Apple, une extension de widget le dessine, que `build` et `dev` compilent avec le compilateur Swift de Xcode ([Compilation et distribution](building/integration.md#widgets-et-activités-en-direct)). Sur Android, le runtime Java précompilé dessine la même chronologie sous forme d’App Widgets. Les deux continuent d’afficher le contenu publié lorsque l’application s’arrête.
 
-Pour une compilation Mac App Store en bac à sable (*sandbox*), définissez `apple.app_group` et fournissez les profils d’approvisionnement macOS via `sign.macos_profile` et `sign.widgets_profile`. L’application et `<id>.widgets` doivent toutes deux appartenir à la même équipe et disposer de l’habilitation pour ce groupe. Les chronologies et les images sont placées dans son conteneur partagé ; les compilations macOS directes et de développement conservent leur emplacement actuel dans le répertoire personnel. [Signature pour les boutiques](building.md#paquets-de-boutique) décrit les options de compilation.
+Pour une compilation Mac App Store en bac à sable (*sandbox*), définissez `apple.app_group` et fournissez les profils d’approvisionnement macOS via `sign.macos_profile` et `sign.widgets_profile`. L’application et `<id>.widgets` doivent toutes deux appartenir à la même équipe et disposer de l’habilitation pour ce groupe. Les chronologies et les images sont placées dans son conteneur partagé ; les compilations macOS directes et de développement conservent leur emplacement actuel dans le répertoire personnel. [Signature pour les boutiques](building/stores.md) décrit les options de compilation.
 
 `name` et `description` peuvent désigner des messages dans les catalogues de l’application. Dans ce cas, la galerie de widgets et l’espace réservé utilisent la langue de l’utilisateur, en se rabattant sur le texte du catalogue source lorsqu’une traduction manque. Une valeur qui n’est pas une clé de catalogue est affichée telle quelle.
 
@@ -81,4 +81,4 @@ La même extension dessine les activités en direct de l’application sur l’�
 
 - [Activités en direct](live-activities.md) : ce que l’application suit en temps réel.
 - [Notifications](notifications.md) : les notifications et les badges à côté d’un widget.
-- [Compilation et distribution](building.md) : le groupe d’applications que l’extension partage.
+- [Compilation et distribution](building/index.md) : le groupe d’applications que l’extension partage.

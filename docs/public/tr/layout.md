@@ -2,7 +2,7 @@
 title: Yerleşim
 description: Güvenli alan ve klavye yerleşime dahil edilmiş halde flexbox, grid, boyutlar ve konumlandırma.
 group: Temel kavramlar
-order: 51
+order: 81
 ---
 
 ## Kutular

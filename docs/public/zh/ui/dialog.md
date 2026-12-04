@@ -2,7 +2,7 @@
 title: 对话框
 description: 模态表面、sheet 和警告框。
 group: 组件
-order: 41
+order: 61
 ---
 
 `ui.Dialog` 是覆盖在变暗的应用上的模态表面，在触摸屏上是从底部弹出的 sheet。`ui.Sheet` 是从底部弹出的面板，`ui.AlertDialog` 请用户确认。

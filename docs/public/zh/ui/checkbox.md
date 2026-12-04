@@ -2,7 +2,7 @@
 title: 复选框
 description: 选中、未选中或不确定的复选控件。
 group: 组件
-order: 34
+order: 54
 ---
 
 `ui.Checkbox` 是 `ui` 外观的复选框，旁边带标签。它不保存值：应用说明它是否选中，并在 `OnChange` 中更新。

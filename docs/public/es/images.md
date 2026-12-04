@@ -2,7 +2,7 @@
 title: Imágenes e iconos
 description: Muestra una imagen desde una URL, los recursos de la aplicación, bytes o píxeles que dibuja la aplicación, y dibuja iconos de Lucide y SVG.
 group: Conceptos básicos
-order: 54
+order: 84
 ---
 
 ## Una imagen

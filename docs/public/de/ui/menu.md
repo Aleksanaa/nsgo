@@ -2,7 +2,7 @@
 title: Menu
 description: Ein Menü über einen Auslöser, ein Kontextmenü und ihre Einträge.
 group: Komponenten
-order: 42
+order: 62
 ---
 
 `ui.Menu` öffnet `ui.MenuItem`s über einen Button: daneben oder, mit `Presentation: base.PresentSheet`, als Sheet von unten – unabhängig vom Gerät. `ui.ContextMenu` öffnet dieselben Einträge am Zeiger.

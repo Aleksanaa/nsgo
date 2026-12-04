@@ -2,7 +2,7 @@
 title: Picture in Picture
 description: Reproduza vídeo no Picture in Picture do iOS, tvOS, macOS, Android e do navegador, ou mostre uma árvore personalizada no iOS.
 group: Recursos de plataforma
-order: 45
+order: 74
 ---
 
 No iOS, declare a reprodução em segundo plano antes de usar o Picture in Picture; o macOS não precisa de modo de segundo plano:

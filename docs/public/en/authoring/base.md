@@ -2,7 +2,7 @@
 title: Unstyled components
 description: NSGo's own controls without a look, to style part by part or to build a styled library on.
 group: Writing components
-order: 73
+order: 103
 ---
 
 `base` holds every control `ui` has, with its behavior, state and accessibility but no look. Each part takes a `Class`, a `Style` and a `StyleFunc` ([Parts and states](parts.md)), so a library or an app with a design of its own uses them instead of `ui`, or wraps them as `ui` does ([Looks and themes](looks.md)). This page covers the controls of the [component reference](../ui.md); the gallery shows every one beside its `ui` form.

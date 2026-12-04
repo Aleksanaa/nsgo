@@ -1,8 +1,8 @@
 ---
 title: 임베딩
 description: 기존 iOS, Android, 데스크톱 또는 웹 앱 안에 NSGo 앱을 넣습니다.
-group: 툴체인
-order: 23
+group: 빌드와 배포
+order: 38
 ---
 
 ## 임베딩 가능한 앱 빌드
@@ -207,5 +207,5 @@ core.Native{
 ## 다음 단계
 
 - [플랫폼 서비스](services.md): 앱이 플랫폼에 요청하는 기능.
-- [빌드 및 배포](building.md): `-embed`가 생성하는 패키지와 서명.
+- [빌드 및 배포](building/index.md): `-embed`가 생성하는 패키지와 서명.
 - [예제: 할 일 앱](tutorials/todo.md): 호스트가 임베딩하는 앱.

@@ -2,7 +2,7 @@
 title: Membuat perubahan
 description: Apa yang dibutuhkan pull request ke NSGo, mulai dari perubahan yang sama di setiap backend hingga pengujian, dokumentasi, dan baris changelog.
 group: Berkontribusi
-order: 82
+order: 112
 ---
 
 ## Sebelum Anda mulai

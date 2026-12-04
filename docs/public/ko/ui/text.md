@@ -2,7 +2,7 @@
 title: 텍스트
 description: 단락, 스팬, 링크, 글꼴 및 문서.
 group: 컴포넌트
-order: 32
+order: 52
 ---
 
 `core.Text`는 플랫폼의 텍스트 엔진으로 조판되는 하나의 단락입니다. `ui.Text`와 `ui.Textf`는 `ui` 타이포그래피로 한 줄을 표시하기 위한 헬퍼이지만, 반환되는 요소는 여전히 `core.Text`이므로 `Style`과 `Spans`도 받을 수 있습니다.

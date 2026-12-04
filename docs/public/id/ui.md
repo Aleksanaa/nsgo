@@ -2,7 +2,7 @@
 title: Referensi komponen
 description: Komponen yang paling sering digunakan, beserta varian, state, dan aksesibilitasnya.
 group: Komponen
-order: 30
+order: 50
 ---
 
 Inilah komponen-komponen `ui`, dengan tampilan NSGo dan mengikuti tema. Referensi ini dimulai dengan komponen yang pertama kali dibutuhkan aplikasi; setiap halaman dimulai dengan contoh terpendek, lalu membahas bagian-bagian, state, dan aksesibilitasnya. Galeri mencakup setiap komponen, termasuk yang belum memiliki halaman di sini.

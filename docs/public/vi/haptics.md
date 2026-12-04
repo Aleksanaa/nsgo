@@ -2,7 +2,7 @@
 title: Phản hồi xúc giác
 description: Phát phản hồi xúc giác định sẵn hoặc một chuỗi xung theo thời gian.
 group: Tính năng nền tảng
-order: 46
+order: 75
 ---
 
 ## Phát một phản hồi

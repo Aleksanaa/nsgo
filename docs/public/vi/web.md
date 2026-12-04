@@ -1,8 +1,8 @@
 ---
 title: Xuất bản trên web
 description: Xuất bản một ứng dụng NSGo với ngữ nghĩa tài liệu, siêu dữ liệu trang và tài nguyên qua CDN.
-group: Bộ công cụ
-order: 24
+group: Xây dựng và phát hành
+order: 37
 ---
 
 ## Build ứng dụng
@@ -46,3 +46,14 @@ await mount(null, url.href, { config });
 ```
 
 Cho phép origin của trang tải các tệp của CDN bằng CORS, và phục vụ WebAssembly với kiểu `application/wasm`. Phục vụ HTML điểm vào của ứng dụng cho mọi route sâu mà ứng dụng của bạn dùng. [Nhúng ứng dụng](embedding.md#web) cho thấy cách gắn vào một phần tử thay vì vậy.
+
+## Gói web ngoại tuyến
+
+Đặt `web.offline: true` trong `nsgo.yaml` để lưu đệm bản phát hành web ngay trong lần khởi chạy trực tuyến đầu tiên.
+
+```yaml
+web:
+  offline: true
+```
+
+Hãy phục vụ thư mục đã xuất bản qua HTTPS, hoặc dùng `go tool nsgo build -target web -run` trên localhost. Service worker sẽ lưu đệm trang web, WebAssembly, tập lệnh và các tài nguyên đóng gói kèm. Khi truy cập trực tuyến, trình duyệt tải phiên bản đã xuất bản. Sau khi cài đặt thành công và đóng các tab của bản phát hành trước đó, bản phát hành mới nhất có thể khởi chạy từ bộ đệm. Các yêu cầu tới dịch vụ trực tuyến của ứng dụng vẫn cần có kết nối mạng.

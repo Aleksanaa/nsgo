@@ -2,7 +2,7 @@
 title: Switch
 description: Uma configuração que está ligada ou desligada, em três tamanhos.
 group: Componentes
-order: 35
+order: 55
 ---
 
 `ui.Switch` é uma configuração que entra em vigor imediatamente. Ele não guarda nenhum valor: o aplicativo é dono do valor e o atualiza em `OnChange`.

@@ -2,7 +2,7 @@
 title: Terminal
 description: Chạy một chương trình hoặc hiển thị một phiên từ xa trong lưới terminal.
 group: Khái niệm cốt lõi
-order: 63
+order: 93
 ---
 
 `base/terminal` cung cấp một phiên (`Terminal`) và `View` của nó. Máy tính để bàn chạy các chương trình cục bộ; iOS và trình duyệt dùng `Options.Conn`, một `io.ReadWriteCloser` được kết nối với một chương trình từ xa. Ứng dụng sở hữu phiên và đóng nó khi hoàn tất.

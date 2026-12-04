@@ -2,7 +2,7 @@
 title: Stilsiz bileşenler
 description: Parça parça stillendirilebilen veya üzerine stilli bir kütüphane kurulabilen, görünümü olmayan NSGo denetimleri.
 group: Bileşen yazma
-order: 73
+order: 103
 ---
 
 `base`, `ui` paketinin sahip olduğu her denetimi davranışı, durumu ve erişilebilirliğiyle ancak bir görünümü olmadan tutar. Her parça bir `Class`, bir `Style` ve bir `StyleFunc` alır ([Parçalar ve durumlar](parts.md)); bu nedenle kendi tasarımına sahip bir kütüphane veya uygulama `ui` yerine bunları kullanır ya da `ui`'nin yaptığı gibi bunları sarmalar ([Görünümler ve temalar](looks.md)). Bu sayfa [bileşen başvurusundaki](../ui.md) denetimleri kapsar; galeri her birini `ui` biçiminin yanında gösterir.

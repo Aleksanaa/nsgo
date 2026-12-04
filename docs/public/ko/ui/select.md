@@ -2,7 +2,7 @@
 title: 셀렉트
 description: 팝업이나 시트로 목록에서 값 하나를 선택하는 컨트롤.
 group: 컴포넌트
-order: 36
+order: 56
 ---
 
 `ui.Select[T]`는 비교 가능한 모든 타입의 값 목록에서 하나를 선택합니다. 목록은 모든 기기에서 트리거 아래에 열리며, 휴대폰 앱에서 자주 쓰는 방식처럼 `Presentation: base.PresentSheet`를 지정하면 대신 아래에서 올라오는 시트로 열립니다.

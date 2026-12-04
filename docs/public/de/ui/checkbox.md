@@ -2,7 +2,7 @@
 title: Checkbox
 description: Ein Kontrollkästchen – aktiviert, deaktiviert oder unbestimmt.
 group: Komponenten
-order: 34
+order: 54
 ---
 
 `ui.Checkbox` ist ein Kontrollkästchen im Erscheinungsbild von `ui`, mit einer Beschriftung daneben. Es hält keinen eigenen Wert: Die App gibt an, ob es aktiviert ist, und aktualisiert dies in `OnChange`.

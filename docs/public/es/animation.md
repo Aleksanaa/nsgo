@@ -2,7 +2,7 @@
 title: Animación
 description: Transiciones, valores animados, animación de disposición y preajustes de movimiento que se ejecutan con el reloj de fotogramas de la plataforma.
 group: Conceptos básicos
-order: 58
+order: 88
 ---
 
 ## Valores animados

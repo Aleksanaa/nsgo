@@ -2,7 +2,7 @@
 title: Localização
 description: Traduza as mensagens de um app e acompanhe o idioma exibido por ele.
 group: Conceitos principais
-order: 62
+order: 92
 ---
 
 ## Mensagens

@@ -2,7 +2,7 @@
 title: 选择器
 description: 从列表中选一个值，以弹出列表或 sheet 显示。
 group: 组件
-order: 36
+order: 56
 ---
 
 `ui.Select[T]` 从一组任意可比较类型的值中选一个。列表在任何设备上都在触发器下方打开；`Presentation: base.PresentSheet` 改为从底部打开 sheet，手机应用可以这样选择。

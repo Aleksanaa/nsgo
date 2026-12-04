@@ -2,7 +2,7 @@
 title: Estilos y temas
 description: Estilos tipados, clases de Tailwind, estilos de estado y temas claro y oscuro.
 group: Conceptos básicos
-order: 52
+order: 82
 ---
 
 ## Un estilo

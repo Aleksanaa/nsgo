@@ -2,7 +2,7 @@
 title: Live Activities
 description: Отслеживайте происходящее в реальном времени на экране блокировки и в Dynamic Island, а также в виде Live Updates на Android.
 group: Возможности платформ
-order: 48
+order: 77
 ---
 
 ## Включение
@@ -81,4 +81,4 @@ state, err := widget.ActivityState(content)  // the push's content-state
 
 - [Виджеты](widgets.md): временные шкалы экрана «Домой» и экрана блокировки, отрисовываемые тем же расширением.
 - [Уведомления](notifications.md): разрешение, которое Android запрашивает первым.
-- [Сборка и распространение](building.md): расширение и необходимые ему права.
+- [Сборка и распространение](building/index.md): расширение и необходимые ему права.

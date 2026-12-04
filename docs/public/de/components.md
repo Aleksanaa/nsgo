@@ -2,7 +2,7 @@
 title: Komponenten und Zustand
 description: Elemente, Komponenten, Signals und Styles.
 group: Kernkonzepte
-order: 50
+order: 80
 ---
 
 ## Elemente

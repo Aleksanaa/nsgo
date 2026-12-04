@@ -2,7 +2,7 @@
 title: Canvas và shader
 description: Vẽ đồ họa 2D trên engine và tô phủ một view bằng fragment shader trên GPU.
 group: Khái niệm cốt lõi
-order: 59
+order: 89
 ---
 
 ## Một canvas

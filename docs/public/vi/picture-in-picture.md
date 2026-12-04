@@ -2,7 +2,7 @@
 title: Hình trong hình
 description: Phát video ở chế độ Picture in Picture của iOS, tvOS, macOS, Android và trình duyệt, hoặc hiển thị một cây tùy chỉnh trên iOS.
 group: Tính năng nền tảng
-order: 45
+order: 74
 ---
 
 Trên iOS, hãy khai báo phát nền trước khi dùng Picture in Picture; macOS không cần chế độ nền:

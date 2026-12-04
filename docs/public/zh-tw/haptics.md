@@ -2,7 +2,7 @@
 title: 觸覺回饋
 description: 播放預設的觸覺回饋或定時的脈衝序列。
 group: 平台功能
-order: 46
+order: 75
 ---
 
 ## 播放單次觸覺回饋

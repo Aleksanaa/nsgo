@@ -2,7 +2,7 @@
 title: 스위치
 description: 세 가지 크기로 제공되는 켜기/끄기 설정.
 group: 컴포넌트
-order: 35
+order: 55
 ---
 
 `ui.Switch`는 즉시 적용되는 설정 컨트롤입니다. 자체적으로 값을 보관하지 않으며, 앱이 값을 소유하고 `OnChange`에서 갱신합니다.

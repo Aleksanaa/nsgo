@@ -37,7 +37,7 @@ go tool nsgo init
 
 Hai đối số là template và thư mục: `nsgo init platformer2d hello` tương đương `nsgo init -template platformer2d hello`. Tên template không phải template dựng sẵn cũng không phải đường dẫn module, như `platformer2d`, là template cùng tên của [NSGo Game](https://github.com/nsgo-dev/game), tức module `github.com/nsgo-dev/game/template/<name>`, có thể thêm `@version`: `nsgo init platformer2d mygame`.
 
-Thêm thư viện bằng `nsgo add <module>` thay cho `go get`: nó cho thấy `go.mod` và `go.sum` sẽ nhận gì trước khi ghi, và không bao giờ đưa NSGo của dự án ra khỏi các bản phát hành ([Thêm thư viện](building.md#thêm-thư-viện)).
+Thêm thư viện bằng `nsgo add <module>` thay cho `go get`: nó cho thấy `go.mod` và `go.sum` sẽ nhận gì trước khi ghi, và không bao giờ đưa NSGo của dự án ra khỏi các bản phát hành ([Thêm thư viện](libraries.md#thêm-thư-viện)).
 
 ### Mẫu từ module Go
 

@@ -2,7 +2,7 @@
 title: Bileşenler ve durum
 description: Öğeler, bileşenler, sinyaller ve stiller.
 group: Temel kavramlar
-order: 50
+order: 80
 ---
 
 ## Öğeler

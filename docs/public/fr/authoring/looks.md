@@ -2,7 +2,7 @@
 title: Apparences et thèmes
 description: Tirer les couleurs du thème actif et doter un composant de variantes et de tailles.
 group: Écrire des composants
-order: 72
+order: 102
 ---
 
 Un composant stylisé choisit des styles et rien d'autre : il encapsule un composant sans style, dans un paquet dédié tel que `chipsui`, et y laisse son comportement. Ses couleurs proviennent du thème, de sorte qu'il suive le thème de l'application, le thème propre d'un panneau et l'apparence claire ou sombre sans être reconstruit.

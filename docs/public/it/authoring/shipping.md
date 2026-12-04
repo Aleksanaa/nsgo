@@ -2,7 +2,7 @@
 title: Parole, test e pubblicazione
 description: Traduci ciò che dice un componente, testalo come farebbe un utente e offrilo ad altre app.
 group: Scrivere componenti
-order: 74
+order: 104
 ---
 
 ## Parole

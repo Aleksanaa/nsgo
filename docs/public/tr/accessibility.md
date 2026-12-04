@@ -2,7 +2,7 @@
 title: Erişilebilirlik
 description: Ekran okuyucular ve klavyeler için etiketler, roller, değerler, eylemler ve odak.
 group: Temel kavramlar
-order: 61
+order: 91
 ---
 
 ## Ekran okuyucunun okudukları

@@ -12,7 +12,7 @@ NSGo không có định dạng plugin riêng. Trước khi viết mã nền tả
 | macOS, iOS, tvOS | purego và gói `objc` của nó | Một dylib hoặc framework trong [`nsgo-natives.yaml`](native-libraries.md) | Một `NSView` hoặc `UIView` |
 | Windows | `syscall`, COM | Một DLL trong `nsgo-natives.yaml` | Một cửa sổ con |
 | Linux | purego | Một `.so` trong `nsgo-natives.yaml` | Một `GtkWidget` |
-| Android | Qua một lớp Java | Java trong [`android.classes`](building.md#lớp-gốc-android) | Một lớp `View` |
+| Android | Qua một lớp Java | Java trong [`android.classes`](building/configuration.md#lớp-gốc-android) | Một lớp `View` |
 | Web | `syscall/js`; module host của trang | JavaScript mà module host import | Một phần tử DOM |
 | HarmonyOS, watchOS, mini program, terminal | Chỉ Go thuần | — | — |
 

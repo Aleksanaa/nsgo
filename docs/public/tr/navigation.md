@@ -2,7 +2,7 @@
 title: Gezinme
 description: Yerel gezinme yığınları, sistem başlıkları, modallar, menüler ve sekme çubukları.
 group: Temel kavramlar
-order: 56
+order: 86
 ---
 
 ## Bir yığın

@@ -2,7 +2,7 @@
 title: Menu
 description: Um menu a partir de um gatilho, um menu de contexto e seus itens.
 group: Componentes
-order: 42
+order: 62
 ---
 
 `ui.Menu` abre `ui.MenuItem`s a partir de um botão: ao lado dele, ou como uma sheet vinda de baixo com `Presentation: base.PresentSheet`, qualquer que seja o dispositivo. `ui.ContextMenu` abre os mesmos itens no ponteiro.

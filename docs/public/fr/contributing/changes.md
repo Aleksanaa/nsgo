@@ -2,7 +2,7 @@
 title: Apporter une modification
 description: Ce que requiert une pull request sur NSGo, de la cohérence entre tous les backends aux tests, à la documentation et à l'entrée du changelog.
 group: Contribuer
-order: 82
+order: 112
 ---
 
 ## Avant de commencer

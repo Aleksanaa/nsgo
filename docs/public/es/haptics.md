@@ -2,7 +2,7 @@
 title: Respuesta háptica
 description: Reproduce respuesta háptica preestablecida o una secuencia temporizada de pulsos.
 group: Funciones de plataforma
-order: 46
+order: 75
 ---
 
 ## Reproducir una respuesta

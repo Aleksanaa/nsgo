@@ -2,7 +2,7 @@
 title: Basis kode
 description: Di mana setiap bagian NSGo berada, dan dokumen yang menjelaskan alasannya.
 group: Berkontribusi
-order: 81
+order: 111
 ---
 
 NSGo adalah satu modul Go. Aplikasi mengimpor paket-paketnya dari atas; backend setiap platform berada di bagian bawah dan menerima apa yang berubah sebagai view native untuk dibuat, diperbarui, dan dihapus.

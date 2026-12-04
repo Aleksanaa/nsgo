@@ -2,7 +2,7 @@
 title: Canevas et shaders
 description: Dessiner des graphismes 2D sur le moteur et remplir une vue avec un shader de fragment GPU.
 group: Concepts clés
-order: 59
+order: 89
 ---
 
 ## Un canevas

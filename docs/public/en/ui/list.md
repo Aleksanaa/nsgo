@@ -2,7 +2,7 @@
 title: List
 description: Rows of any number, built only in view, with selection and activation.
 group: Components
-order: 38
+order: 58
 ---
 
 `ui.List` renders rows on a native scroll view and builds only the rows near the screen, with selection, activation and the keyboard.

@@ -2,7 +2,7 @@
 title: Texto
 description: Parágrafos, spans, links, fontes e documentos.
 group: Componentes
-order: 32
+order: 52
 ---
 
 `core.Text` é um parágrafo composto pelo mecanismo de texto da plataforma. `ui.Text` e `ui.Textf` são auxiliares para uma linha na tipografia de `ui`; o elemento continua sendo um `core.Text`, então também aceita `Style` e `Spans`.

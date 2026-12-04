@@ -2,7 +2,7 @@
 title: 元件與狀態
 description: 元素、元件、訊號與樣式。
 group: 核心概念
-order: 50
+order: 80
 ---
 
 ## 元素

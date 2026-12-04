@@ -2,7 +2,7 @@
 title: Styles und Themes
 description: Typisierte Styles, Tailwind-Klassen, Zustands-Styles sowie helle und dunkle Themes.
 group: Kernkonzepte
-order: 52
+order: 82
 ---
 
 ## Ein Style

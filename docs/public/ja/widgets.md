@@ -2,7 +2,7 @@
 title: ウィジェット
 description: iPhone や iPad のホーム画面およびロック画面、また Mac のデスクトップ上にアプリのビューを表示します。
 group: プラットフォーム機能
-order: 47
+order: 76
 ---
 
 ## ウィジェットの種類
@@ -18,9 +18,9 @@ widgets:
 # apple: { app_group: group.dev.example.hello }  # 共有 App Group（デフォルトは group.<id>）
 ```
 
-Apple プラットフォームではウィジェットエクステンションが描画を行い、`build` および `dev` が Xcode の Swift コンパイラでコンパイルします（[ビルドと配信](building.md#ウィジェットとライブアクティビティ)）。Android ではビルド済みの Java ランタイムが同じタイムラインを App Widgets として描画します。どちらもアプリが停止した後も公開済みのコンテンツを表示し続けます。
+Apple プラットフォームではウィジェットエクステンションが描画を行い、`build` および `dev` が Xcode の Swift コンパイラでコンパイルします（[ビルドと配信](building/integration.md#ウィジェットとライブアクティビティ)）。Android ではビルド済みの Java ランタイムが同じタイムラインを App Widgets として描画します。どちらもアプリが停止した後も公開済みのコンテンツを表示し続けます。
 
-サンドボックス化された Mac App Store ビルドでは、`apple.app_group` を設定し、`sign.macos_profile` と `sign.widgets_profile` を通じて macOS プロビジョニングプロファイルを指定してください。アプリ本体と `<id>.widgets` の両方が同じチームに属し、そのグループのエンタイトルメントを持つ必要があります。タイムラインと画像はその共有コンテナに保存されます。直接配布および開発用の macOS ビルドでは、引き続き従来のホームディレクトリ内の場所が使用されます。ビルドオプションについては[ストア署名](building.md#ストアパッケージ)を参照してください。
+サンドボックス化された Mac App Store ビルドでは、`apple.app_group` を設定し、`sign.macos_profile` と `sign.widgets_profile` を通じて macOS プロビジョニングプロファイルを指定してください。アプリ本体と `<id>.widgets` の両方が同じチームに属し、そのグループのエンタイトルメントを持つ必要があります。タイムラインと画像はその共有コンテナに保存されます。直接配布および開発用の macOS ビルドでは、引き続き従来のホームディレクトリ内の場所が使用されます。ビルドオプションについては[ストア署名](building/stores.md)を参照してください。
 
 `name` と `description` にはアプリのカタログ内のメッセージ名を指定することもできます。その場合、ウィジェットギャラリーとプレースホルダーはユーザーの言語を使用し、翻訳が見つからない場合はソースカタログのテキストにフォールバックします。カタログキーではない値はそのまま表示されます。
 
@@ -81,4 +81,4 @@ widget.Button{Action: "refresh", Children: []widget.View{
 
 - [ライブアクティビティ](live-activities.md): アプリがリアルタイムの状況を追従する仕組み。
 - [通知](notifications.md): ウィジェットの隣に表示される通知とバッジ。
-- [ビルドと配信](building.md): エクステンションが共有する App Group。
+- [ビルドと配信](building/index.md): エクステンションが共有する App Group。

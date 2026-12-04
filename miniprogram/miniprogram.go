@@ -2,7 +2,7 @@
 //
 // Current tells whether the app runs as a mini program or a mini game, and in which platform's app, on every target.
 //
-// Each call answers ErrUnsupported, without asking the host, where cx.Env().HasMiniProgramAPI is false for its API: on every other target, on QQ and Alipay, and where the platform does not document the API for a mini program or a mini game (docs/public/en/miniprogram-host.md lists which). Answers run on cx's engine goroutine through core.Scope.Post, and none runs once cx is disposed.
+// Each call answers ErrUnsupported, without asking the host, where cx.Env().HasMiniProgramAPI is false for its API: on every other target, on QQ and Alipay, and where the platform does not document the API for a mini program or a mini game (docs/public/en/building/mini-programs.md lists which). Answers run on cx's engine goroutine through core.Scope.Post, and none runs once cx is disposed.
 package miniprogram
 
 import (

@@ -2,7 +2,7 @@
 title: Checkbox
 description: Uma caixa de seleção, marcada, desmarcada ou indeterminada.
 group: Componentes
-order: 34
+order: 54
 ---
 
 `ui.Checkbox` é uma caixa de seleção com a aparência de `ui`, com um rótulo ao lado. Ela não guarda nenhum valor: o aplicativo diz se ela está marcada e atualiza isso em `OnChange`.

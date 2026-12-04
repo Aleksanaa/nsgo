@@ -2,7 +2,7 @@
 title: Tabs
 description: Daftar tab, kontrol tersegmentasi, dan bilah tab sistem.
 group: Komponen
-order: 40
+order: 60
 ---
 
 `ui.Tabs[T]` memilih satu dari beberapa nilai, sebagai kontrol tersegmentasi atau daftar tab; aplikasi menampilkan konten nilai yang dipilih di sampingnya. Daftar tab adalah satu perhentian Tab: tombol panah berpindah di antara tab-tabnya.

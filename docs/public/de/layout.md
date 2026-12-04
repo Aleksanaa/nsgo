@@ -2,7 +2,7 @@
 title: Layout
 description: Flexbox, Grid, Größen und Positionierung, mit der Safe Area und der Tastatur im Layout.
 group: Kernkonzepte
-order: 51
+order: 81
 ---
 
 ## Boxen

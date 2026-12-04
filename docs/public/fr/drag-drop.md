@@ -2,7 +2,7 @@
 title: Glisser-déposer
 description: Transférer des valeurs applicatives entre des vues dans une même fenêtre.
 group: Concepts clés
-order: 57
+order: 87
 ---
 
 `base/dragdrop` relie une source et une cible dans une même `Area`, au sein d'une fenêtre. L'application conserve ses vues, ses styles, sa sélection et l'action qui traite la valeur. Une source démarre après quatre points de déplacement par défaut, ce qui laisse intact un appui ordinaire.

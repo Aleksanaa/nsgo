@@ -2,7 +2,7 @@
 title: Select
 description: Ein Wert aus einer Liste, als Popup oder Sheet.
 group: Komponenten
-order: 36
+order: 56
 ---
 
 `ui.Select[T]` wählt einen Wert aus einer Liste von Werten eines beliebigen vergleichbaren Typs. Die Liste öffnet sich auf jedem Gerät unter dem Auslöser; `Presentation: base.PresentSheet` öffnet sie stattdessen als Sheet von unten, wie es eine Smartphone-App wünschen mag.

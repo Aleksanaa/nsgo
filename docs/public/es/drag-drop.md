@@ -2,7 +2,7 @@
 title: Arrastrar y soltar
 description: Transfiera valores de la aplicación entre vistas dentro de una misma ventana.
 group: Conceptos básicos
-order: 57
+order: 87
 ---
 
 `base/dragdrop` conecta un origen y un destino en la misma `Area`, dentro de una ventana. La aplicación conserva sus vistas, estilos, selección y la acción que gestiona el valor. Un origen se inicia tras cuatro puntos de movimiento de forma predeterminada, dejando intacta una pulsación ordinaria.

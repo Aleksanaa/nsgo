@@ -2,7 +2,7 @@
 title: 라이브 액티비티
 description: 잠금 화면과 Dynamic Island, 그리고 Android의 라이브 업데이트로 진행 상황을 실시간으로 추적합니다.
 group: 플랫폼 기능
-order: 48
+order: 77
 ---
 
 ## 활성화하기
@@ -81,4 +81,4 @@ state, err := widget.ActivityState(content)  // the push's content-state
 
 - [위젯](widgets.md): 같은 익스텐션이 그리는 홈 화면과 잠금 화면의 타임라인.
 - [알림](notifications.md): Android에서 먼저 요청해야 하는 권한.
-- [빌드 및 배포](building.md): 익스텐션과 필요한 entitlement 설정.
+- [빌드 및 배포](building/index.md): 익스텐션과 필요한 entitlement 설정.

@@ -2,7 +2,7 @@
 title: テキスト
 description: 段落、スパン、リンク、フォント、ドキュメント。
 group: コンポーネント
-order: 32
+order: 52
 ---
 
 `core.Text` はプラットフォームのテキストエンジンによって組版される 1 つの段落です。`ui.Text` と `ui.Textf` は `ui` の書体で 1 行を表示するためのヘルパーですが、要素自体は依然として `core.Text` であるため `Style` や `Spans` も受け取ります。

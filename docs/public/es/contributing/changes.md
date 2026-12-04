@@ -2,7 +2,7 @@
 title: Realizar un cambio
 description: Lo que necesita una pull request a NSGo, desde el mismo cambio en cada backend hasta pruebas, documentación y una línea en el registro de cambios.
 group: Contribuir
-order: 82
+order: 112
 ---
 
 ## Antes de empezar

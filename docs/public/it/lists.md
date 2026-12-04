@@ -2,7 +2,7 @@
 title: Liste e scorrimento
 description: Viste di scorrimento con gesti nativi e liste che riciclano le righe per qualsiasi numero di elementi.
 group: Concetti chiave
-order: 55
+order: 85
 ---
 
 ## Una vista di scorrimento

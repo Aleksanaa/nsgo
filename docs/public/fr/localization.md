@@ -2,7 +2,7 @@
 title: Localisation
 description: Traduire les messages d’une application et suivre la langue qu’elle affiche.
 group: Concepts clés
-order: 62
+order: 92
 ---
 
 ## Messages

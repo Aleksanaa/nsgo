@@ -2,7 +2,7 @@
 title: Tuval ve gölgelendiriciler
 description: Motor üzerinde 2B grafikler çizin ve bir görünümü GPU parça gölgelendiricisiyle doldurun.
 group: Temel kavramlar
-order: 59
+order: 89
 ---
 
 ## Bir tuval (Canvas)

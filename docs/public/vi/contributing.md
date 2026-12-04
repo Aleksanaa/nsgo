@@ -2,7 +2,7 @@
 title: Thiết lập môi trường phát triển
 description: Build NSGo từ mã nguồn, chạy gallery và kiểm thử thay đổi.
 group: Đóng góp
-order: 80
+order: 110
 ---
 
 ## Yêu cầu
@@ -47,7 +47,7 @@ Khi chạy ở thư mục gốc của kho mã nguồn hoặc trong `internal/dev
 
 `check -target all` kiểm tra các nền tảng đích macOS, Windows, Linux, Android arm64 và web trên bất kỳ máy chủ nào. Lệnh này cũng kiểm tra iOS, tvOS và watchOS khi có sẵn các Xcode SDK tương ứng, và liệt kê những nền tảng bị bỏ qua. Nếu một nền tảng đích được nêu tên tường minh, chẳng hạn `check -target ios`, mà thiếu công cụ thì lệnh sẽ báo lỗi, kể cả khi dùng chung với `all`. Một nền tảng bị lỗi không làm gián đoạn việc kiểm tra các nền tảng còn lại, và lệnh sẽ thất bại nếu bất kỳ bước kiểm tra bắt buộc nào thất bại. `build -target all` vẫn yêu cầu macOS có Xcode. Trong chính kho mã nguồn của NSGo, mỗi nền tảng đích được chỉ định cũng kiểm tra các máy chủ kiểm thử nền tảng của nó với `nsgotest`; CI chỉ định tường minh nền tảng thử nghiệm `harmonyos`, vì nó nằm ngoài `all`.
 
-Tác vụ CI trên Linux chạy các bài kiểm thử `js/wasm` cho backend Go của HarmonyOS bằng Node.js và trình chạy Wasm của Go. Bạn có thể chạy bài kiểm thử gallery cục bộ với trình giả lập HarmonyOS kết nối qua `hdc`. Việc biên dịch các [mẫu máy chủ HarmonyOS](building.md#harmonyos) yêu cầu OpenHarmony SDK API 26.
+Tác vụ CI trên Linux chạy các bài kiểm thử `js/wasm` cho backend Go của HarmonyOS bằng Node.js và trình chạy Wasm của Go. Bạn có thể chạy bài kiểm thử gallery cục bộ với trình giả lập HarmonyOS kết nối qua `hdc`. Việc biên dịch các [mẫu máy chủ HarmonyOS](building/harmonyos.md) yêu cầu OpenHarmony SDK API 26.
 
 ```sh
 go tool nsgo test -env GOOS=js -env GOARCH=wasm ./internal/platform/harmonyos \

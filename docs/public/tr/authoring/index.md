@@ -2,7 +2,7 @@
 title: Bileşen yazma
 description: Başkalarının uygulamalarında kullanabileceği bileşenleri, NSGo'nun kendi base ve ui paketlerinin yapıldığı gibi oluşturun.
 group: Bileşen yazma
-order: 70
+order: 100
 ---
 
 Bu sayfalar bileşen yazarları içindir: bir denetim kütüphanesi, bir tasarım sistemi veya uygulamaların bir Go paketi olarak içe aktardığı karmaşık bir görünüm. [Bileşenler ve durum](../components.md) ile [Stiller ve temalar](../styles.md) konularının bilindiği varsayılır.

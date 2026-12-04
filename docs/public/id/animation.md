@@ -2,7 +2,7 @@
 title: Animasi
 description: "Transisi, nilai teranimasi, animasi tata letak, dan preset gerak yang berjalan pada jam frame platform."
 group: Konsep inti
-order: 58
+order: 88
 ---
 
 ## Nilai teranimasi

@@ -2,7 +2,7 @@
 title: Mots, tests et publication
 description: Traduire ce qu'un composant énonce, le tester comme un utilisateur et le proposer à d'autres applications.
 group: Écrire des composants
-order: 74
+order: 104
 ---
 
 ## Mots

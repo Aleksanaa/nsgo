@@ -2,7 +2,7 @@
 title: Giao diện và chủ đề
 description: Lấy màu sắc từ chủ đề đang áp dụng, và bổ sung các biến thể cùng kích thước cho thành phần.
 group: Viết thành phần
-order: 72
+order: 102
 ---
 
 Một thành phần có kiểu dáng chỉ chọn kiểu dáng chứ không làm gì khác: nó bọc lấy một thành phần không kiểu dáng trong một gói riêng như `chipsui`, và giữ phần hành vi nằm tại gói gốc đó. Màu sắc của nó lấy từ chủ đề, nhờ vậy thành phần tự thích ứng theo chủ đề của ứng dụng, chủ đề riêng của một bảng điều khiển và giao diện sáng hoặc tối mà không cần xây dựng lại.

@@ -2,7 +2,7 @@
 title: Thẻ
 description: Danh sách thẻ, điều khiển phân đoạn và thanh thẻ của hệ thống.
 group: Thành phần
-order: 40
+order: 60
 ---
 
 `ui.Tabs[T]` chọn một trong vài giá trị, dưới dạng điều khiển phân đoạn hoặc danh sách thẻ; ứng dụng hiển thị nội dung của giá trị được chọn bên cạnh nó. Một danh sách thẻ là một điểm dừng Tab: các phím mũi tên di chuyển qua các thẻ.

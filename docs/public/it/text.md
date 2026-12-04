@@ -2,7 +2,7 @@
 title: Testo
 description: Mostrare testo con span, font, decorazioni, selezione e documenti.
 group: Concetti chiave
-order: 53
+order: 83
 ---
 
 ## Un testo

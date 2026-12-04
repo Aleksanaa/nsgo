@@ -2,7 +2,7 @@
 title: Metin
 description: Paragraflar, parçalar, bağlantılar, yazı tipleri ve belgeler.
 group: Bileşenler
-order: 32
+order: 52
 ---
 
 `core.Text`, platformun metin motoruyla dizilen tek bir paragraftır. `ui.Text` ve `ui.Textf`, `ui`'ın yazı stilinde bir satır için yardımcılardır; öğe yine bir `core.Text`'tir, bu yüzden `Style` ve `Spans` alanlarını da kabul eder.

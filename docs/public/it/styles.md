@@ -2,7 +2,7 @@
 title: Stili e temi
 description: Stili tipizzati, classi Tailwind, stili per stato e temi chiaro e scuro.
 group: Concetti chiave
-order: 52
+order: 82
 ---
 
 ## Uno stile

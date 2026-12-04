@@ -2,7 +2,7 @@
 title: Words, tests and publishing
 description: Translate what a component says, test it as a user would, and offer it to other apps.
 group: Writing components
-order: 74
+order: 104
 ---
 
 ## Words
@@ -57,7 +57,7 @@ Libraries listed in NSGo's built-in index ([`cmd/nsgo/registry.yaml`](https://gi
 - a resolved dependency graph that keeps apps on a released NSGo;
 - an SPDX license expression.
 
-Teams can also publish their own `version: 1` YAML registry index and configure it under `registries:` in `nsgo.yaml` so apps install with `nsgo add @team/name` and browse with `nsgo add -list` ([Custom registries](../building.md#custom-registries)).
+Teams can also publish their own `version: 1` YAML registry index and configure it under `registries:` in `nsgo.yaml` so apps install with `nsgo add @team/name` and browse with `nsgo add -list` ([Custom registries](../libraries.md#custom-registries)).
 
 ### Registry checks
 

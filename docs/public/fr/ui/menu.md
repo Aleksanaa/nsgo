@@ -2,7 +2,7 @@
 title: Menu
 description: Un menu depuis un déclencheur, un menu contextuel et leurs éléments.
 group: Composants
-order: 42
+order: 62
 ---
 
 `ui.Menu` ouvre des `ui.MenuItem` depuis un bouton : à côté de celui-ci, ou sous forme de feuille depuis le bas avec `Presentation: base.PresentSheet`, quel que soit l’appareil. `ui.ContextMenu` ouvre les mêmes éléments à la position du pointeur.

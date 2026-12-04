@@ -1,8 +1,8 @@
 ---
 title: 組み込み
 description: 独自の iOS、Android、デスクトップ、または Web アプリの中に NSGo アプリを組み込む。
-group: ツールチェーン
-order: 23
+group: ビルドとリリース
+order: 38
 ---
 
 ## 組み込み可能なアプリのビルド
@@ -208,5 +208,5 @@ core.Native{
 ## 次のステップ
 
 - [プラットフォームサービス](services.md)：アプリがプラットフォームに要求できる機能。
-- [ビルドと配布](building.md)：`-embed` が作るパッケージとその署名。
+- [ビルドと配布](building/index.md)：`-embed` が作るパッケージとその署名。
 - [例：Todo アプリ](tutorials/todo.md)：ホストが組み込む対象となるアプリ。

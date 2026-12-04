@@ -2,7 +2,7 @@
 title: Feedback aptico
 description: Riproduci un feedback aptico predefinito o una sequenza temporizzata di impulsi.
 group: Funzionalità di piattaforma
-order: 46
+order: 75
 ---
 
 ## Riprodurne uno

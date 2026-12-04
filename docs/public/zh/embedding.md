@@ -1,8 +1,8 @@
 ---
 title: 嵌入
 description: 把 NSGo 应用放进你自己的 iOS、tvOS、Android、桌面或网页应用。
-group: 工具链
-order: 23
+group: 构建与发布
+order: 38
 ---
 
 ## 构建可嵌入的应用
@@ -163,7 +163,7 @@ player.hostEvent("message", { text: "来自页面的问候" });
 
 没有 `host` 选项时，加载器导入 `nsgo.yaml` 中 `web.host` 指定的模块。如果模块导出了 `createHost(player)`，加载器会等待它返回。元素或框架中的应用把浏览器的历史记录和标题交给页面管理。
 
-嵌入式应用采用打包时的 [`web.storage`](building.md#web-存储) 配置，并将数据保存在运行页面的来源下，而不是提供 WebAssembly 的来源。若沙盒 iframe 无法访问浏览器存储，`cx.Storage().Err()` 会报告错误。
+嵌入式应用采用打包时的 [`web.storage`](web.md#web-存储) 配置，并将数据保存在运行页面的来源下，而不是提供 WebAssembly 的来源。若沙盒 iframe 无法访问浏览器存储，`cx.Storage().Err()` 会报告错误。
 
 `appearance`（`"light"`、`"dark"` 或 `"system"`）、`locale` 和 `fontScale` 代替浏览器的设置，与原生宿主的设置相同；之后可以用 player 的 `setAppearance`、`setLocale` 和 `setFontScale` 修改。`module` 是编译好的 `WebAssembly.Module` 或它的 promise，让多次挂载同一应用的页面只下载和编译一次。
 
@@ -212,5 +212,5 @@ core.Native{
 ## 下一步
 
 - [平台服务](services.md)：应用向平台请求什么。
-- [构建与发布](building.md)：`-embed` 生成什么包，以及如何签名。
+- [构建与发布](building/index.md)：`-embed` 生成什么包，以及如何签名。
 - [示例：待办应用](tutorials/todo.md)：宿主嵌入的应用。

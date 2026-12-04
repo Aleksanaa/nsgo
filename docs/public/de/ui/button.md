@@ -2,7 +2,7 @@
 title: Button
 description: Ein Druckknopf, seine Varianten und Größen sowie der Icon-Button.
 group: Komponenten
-order: 31
+order: 51
 ---
 
 `ui.Button` ist ein Druckknopf im Aussehen von `ui`, mit den Varianten und Größen, die ein Fenster braucht. `OnPress` wird bei einem vollständigen Druck ausgeführt.

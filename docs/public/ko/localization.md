@@ -2,7 +2,7 @@
 title: 로컬라이제이션
 description: 앱의 메시지를 번역하고 현재 표시 중인 언어를 따릅니다.
 group: 핵심 개념
-order: 62
+order: 92
 ---
 
 ## 메시지

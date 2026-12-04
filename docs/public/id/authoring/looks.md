@@ -2,7 +2,7 @@
 title: Tampilan dan tema
 description: "Mengambil warna dari tema yang berlaku, serta memberi komponen varian dan ukuran."
 group: Menulis komponen
-order: 72
+order: 102
 ---
 
 Komponen bergaya memilih gaya dan tidak melakukan hal lain: ia membungkus komponen tanpa gaya, di dalam paket tersendiri seperti `chipsui`, dan mempertahankan perilakunya di sana. Warnanya berasal dari tema, sehingga ia mengikuti tema aplikasi, tema panel itu sendiri, dan tampilan terang maupun gelap tanpa perlu dibuat ulang.

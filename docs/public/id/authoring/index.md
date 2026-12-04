@@ -2,7 +2,7 @@
 title: Menulis komponen
 description: "Membuat komponen yang dapat dipasang orang lain di aplikasi mereka, seperti cara base dan ui milik NSGo dibuat."
 group: Menulis komponen
-order: 70
+order: 100
 ---
 
 Halaman-halaman ini ditujukan bagi pembuat komponen: pustaka kontrol, sistem desain, atau satu tampilan kompleks yang diimpor aplikasi sebagai paket Go. Halaman ini mengasumsikan pemahaman terhadap [Komponen dan status](../components.md) serta [Gaya dan tema](../styles.md).

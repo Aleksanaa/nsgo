@@ -2,7 +2,7 @@
 title: Picture in Picture
 description: Riproduci video in Picture in Picture su iOS, tvOS, macOS, Android e nel browser, oppure mostra un albero personalizzato su iOS.
 group: Funzionalità di piattaforma
-order: 45
+order: 74
 ---
 
 Su iOS, dichiara la riproduzione in background prima di usare Picture in Picture; macOS non richiede alcuna modalità in background:

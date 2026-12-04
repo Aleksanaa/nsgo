@@ -2,7 +2,7 @@
 title: 動畫
 description: 在平台畫面時脈上執行的轉場、動畫數值、版面配置動畫與動態預設效果。
 group: 核心概念
-order: 58
+order: 88
 ---
 
 ## 動畫數值

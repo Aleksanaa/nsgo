@@ -2,7 +2,7 @@
 title: Select
 description: Un valore da un elenco, come popup o come pannello inferiore.
 group: Componenti
-order: 36
+order: 56
 ---
 
 `ui.Select[T]` sceglie uno tra un elenco di valori di qualsiasi tipo confrontabile. L'elenco si apre sotto il trigger su ogni dispositivo; `Presentation: base.PresentSheet` lo apre invece come pannello dal basso, come potrebbe desiderare un'app per telefono.

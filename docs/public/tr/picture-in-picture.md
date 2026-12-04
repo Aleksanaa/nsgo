@@ -2,7 +2,7 @@
 title: Resim İçinde Resim
 description: Videoyu iOS, tvOS, macOS, Android ve tarayıcıdaki Resim İçinde Resim'de oynatın ya da iOS'ta özel bir ağaç gösterin.
 group: Platform özellikleri
-order: 45
+order: 74
 ---
 
 iOS'ta Resim İçinde Resim'i kullanmadan önce arka planda oynatmayı bildirin; macOS bir arka plan modu gerektirmez:

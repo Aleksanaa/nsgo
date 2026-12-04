@@ -1,8 +1,8 @@
 ---
 title: 嵌入
 description: 將 NSGo 應用程式嵌入你自己的 iOS、Android、桌面或網頁應用程式中。
-group: 工具鏈
-order: 23
+group: 建置與發佈
+order: 38
 ---
 
 ## 建置可嵌入的應用程式
@@ -207,5 +207,5 @@ core.Native{
 ## 下一步
 
 - [平台服務](services.md)：應用程式可向平台請求的功能。
-- [建置與發佈](building.md)：`-embed` 產生的套件與簽署方式。
+- [建置與發佈](building/index.md)：`-embed` 產生的套件與簽署方式。
 - [範例：待辦事項應用程式](tutorials/todo.md)：供宿主嵌入的範例應用程式。

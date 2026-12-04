@@ -2,7 +2,7 @@
 title: 選擇器
 description: 從清單中選取單一值，可呈現為彈出選單或工作表。
 group: 元件
-order: 36
+order: 56
 ---
 
 `ui.Select[T]` 可從任意可比較型別的值清單中選取其中一項。在所有裝置上清單預設都會在觸發器下方開啟；設定 `Presentation: base.PresentSheet` 則可改為從底部滑出的工作表形式開啟，符合手機應用程式的常見需求。

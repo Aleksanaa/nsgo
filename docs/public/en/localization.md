@@ -2,7 +2,7 @@
 title: Localization
 description: Translate an app's messages and follow the language it shows.
 group: Core concepts
-order: 62
+order: 92
 ---
 
 ## Messages

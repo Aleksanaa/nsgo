@@ -2,7 +2,7 @@
 title: Acessibilidade
 description: Rótulos, papéis, valores, ações e foco para leitores de tela e teclados.
 group: Conceitos principais
-order: 61
+order: 91
 ---
 
 ## O que um leitor de tela lê

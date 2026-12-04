@@ -2,7 +2,7 @@
 title: Scroll
 description: A view de rolagem da plataforma, com paginação, encaixe, zoom e atualização.
 group: Componentes
-order: 39
+order: 59
 ---
 
 `core.Scroll` é a própria view de rolagem da plataforma. Seus filhos são dispostos em uma coluna, ou em uma linha com `Horizontal`, e ela preenche seu contêiner enquanto o conteúdo rola.

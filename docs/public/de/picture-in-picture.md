@@ -2,7 +2,7 @@
 title: Bild-in-Bild
 description: "Video in Bild-in-Bild auf iOS, tvOS, macOS, Android und im Browser abspielen oder auf iOS einen eigenen Baum anzeigen."
 group: Plattformfunktionen
-order: 45
+order: 74
 ---
 
 Deklarieren Sie auf iOS die Hintergrundwiedergabe, bevor Sie Bild-in-Bild verwenden; macOS benötigt keinen Hintergrundmodus:

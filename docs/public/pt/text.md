@@ -2,7 +2,7 @@
 title: Texto
 description: Exiba texto com spans, fontes, decorações, seleção e documentos.
 group: Conceitos principais
-order: 53
+order: 83
 ---
 
 ## Um texto

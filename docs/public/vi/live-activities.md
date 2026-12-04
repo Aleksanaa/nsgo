@@ -2,7 +2,7 @@
 title: Live Activities
 description: Theo dõi một sự việc khi nó đang diễn ra trên Màn hình khóa và trong Dynamic Island, và dưới dạng Live Updates trên Android.
 group: Tính năng nền tảng
-order: 48
+order: 77
 ---
 
 ## Bật tính năng
@@ -81,4 +81,4 @@ Hệ thống kết thúc một activity sau tám giờ. `widget.DismissDefault` 
 
 - [Widget](widgets.md): các dòng thời gian của Màn hình chính và Màn hình khóa, được vẽ bởi cùng một extension.
 - [Thông báo](notifications.md): quyền mà Android yêu cầu trước.
-- [Build và phát hành](building.md): extension và các entitlement mà nó cần.
+- [Build và phát hành](building/index.md): extension và các entitlement mà nó cần.

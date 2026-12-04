@@ -2,7 +2,7 @@
 title: Button
 description: Tombol tekan, varian dan ukurannya, serta tombol ikon.
 group: Komponen
-order: 31
+order: 51
 ---
 
 `ui.Button` adalah tombol tekan dengan tampilan `ui`, dengan varian dan ukuran yang dibutuhkan sebuah jendela. `OnPress` berjalan saat sebuah tekanan selesai.

@@ -1,8 +1,8 @@
 ---
 title: 웹에 게시하기
 description: 문서 시맨틱, 페이지 메타데이터 및 CDN 에셋과 함께 NSGo 앱을 게시합니다.
-group: 툴체인
-order: 24
+group: 빌드와 배포
+order: 37
 ---
 
 ## 앱 빌드하기
@@ -46,3 +46,14 @@ await mount(null, url.href, { config });
 ```
 
 CORS를 통해 페이지의 출처가 CDN의 파일을 가져올 수 있도록 허용하고, WebAssembly 파일은 `application/wasm`으로 제공하세요. 앱이 사용하는 모든 딥 라우트(deep route)에 대해서는 앱 진입점 HTML을 제공해야 합니다. 특정 요소 안에 마운트하는 방법은 [임베딩](embedding.md#웹)에서 다룹니다.
+
+## 오프라인 웹 패키지
+
+`nsgo.yaml`에 `web.offline: true`를 설정하면 웹 릴리스를 첫 온라인 실행 시 캐싱합니다.
+
+```yaml
+web:
+  offline: true
+```
+
+HTTPS로 게시된 디렉터리를 서빙하거나 로컬호스트에서 `go tool nsgo build -target web -run`을 사용하세요. 서비스 워커가 페이지, WebAssembly, 스크립트, 패키징된 리소스를 캐싱합니다. 온라인 방문 시에는 게시된 버전을 불러오며, 설치가 성공하고 이전 릴리스의 탭이 닫히면 최신 릴리스가 캐시에서 실행될 수 있습니다. 앱의 온라인 서비스 요청에는 여전히 네트워크 연결이 필요합니다.

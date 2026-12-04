@@ -2,7 +2,7 @@
 title: Text
 description: Show text with spans, fonts, decorations, selection and documents.
 group: Core concepts
-order: 53
+order: 83
 ---
 
 ## A text

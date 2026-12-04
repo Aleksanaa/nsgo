@@ -2,7 +2,7 @@
 title: Component reference
 description: The most-used components, their variants, states and accessibility.
 group: Components
-order: 30
+order: 50
 ---
 
 These are `ui`'s components, in NSGo's look and following the theme. This reference starts with the components an app reaches for first; each page starts with the shortest example, then covers its parts, states and accessibility. The gallery covers every component, including those without a page here yet.

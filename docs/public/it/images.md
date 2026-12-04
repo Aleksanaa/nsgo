@@ -2,7 +2,7 @@
 title: Immagini e icone
 description: Mostra un'immagine da un URL, dalle risorse dell'app, da byte o da pixel disegnati dall'app, e disegna icone Lucide e SVG.
 group: Concetti chiave
-order: 54
+order: 84
 ---
 
 ## Un'immagine

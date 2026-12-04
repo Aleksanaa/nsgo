@@ -2,7 +2,7 @@
 title: Resposta tátil
 description: Reproduza feedbacks táteis predefinidos ou uma sequência temporizada de pulsos.
 group: Recursos de plataforma
-order: 46
+order: 75
 ---
 
 ## Reproduzindo um feedback

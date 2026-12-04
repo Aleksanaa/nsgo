@@ -2,7 +2,7 @@
 title: Partes y estados
 description: No almacenes estado que pertenezca a la aplicación, da estilo a cada parte e indica a la tecnología de asistencia qué es el componente.
 group: Escribir componentes
-order: 71
+order: 101
 ---
 
 Un componente sin estilos decide cómo se comporta un control y deja su aspecto en manos de quien lo utiliza. Esta página construye `Toggle`, una píldora que está activada o desactivada, tal como `base` construye sus controles.

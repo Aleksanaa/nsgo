@@ -2,7 +2,7 @@
 title: 버튼
 description: 푸시 버튼, 변형(variant)과 크기, 그리고 아이콘 버튼.
 group: 컴포넌트
-order: 31
+order: 51
 ---
 
 `ui.Button`은 `ui` 외관의 푸시 버튼으로, 창에 필요한 변형과 크기를 제공합니다. `OnPress`는 누르기가 완료되었을 때 실행됩니다.

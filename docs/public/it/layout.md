@@ -2,7 +2,7 @@
 title: Layout
 description: Flexbox, grid, dimensioni e posizionamento, con l'area sicura e la tastiera nel layout.
 group: Concetti chiave
-order: 51
+order: 81
 ---
 
 ## Riquadri

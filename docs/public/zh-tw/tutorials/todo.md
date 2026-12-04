@@ -200,7 +200,7 @@ go tool nsgo test
 go tool nsgo build
 ```
 
-`build` 會針對 `nsgo.yaml` 中列出的每個目標平台，將發佈套件寫入 `dist/<name>-<version>-<target>`：包含 `.app`、`.ipa`、`.apk`、Windows 與 Linux 的目錄，或是網站。所有供分發的檔案也會輸出至 `dist/releases`：磁碟映像檔、安裝程式、Debian 與 Arch 套件、IPA、APK、網站、小程式，以及從 GitHub Releases 安裝應用程式的腳本。[建置與發佈](../building.md)涵蓋了安裝程式、簽署與公證、發佈、圖示、小工具（widget）、App Clips 與 App Store。
+`build` 會針對 `nsgo.yaml` 中列出的每個目標平台，將發佈套件寫入 `dist/<name>-<version>-<target>`：包含 `.app`、`.ipa`、`.apk`、Windows 與 Linux 的目錄，或是網站。所有供分發的檔案也會輸出至 `dist/releases`：磁碟映像檔、安裝程式、Debian 與 Arch 套件、IPA、APK、網站、小程式，以及從 GitHub Releases 安裝應用程式的腳本。[建置與發佈](../building/index.md)涵蓋了安裝程式、簽署與公證、發佈、圖示、小工具（widget）、App Clips 與 App Store。
 
 ## 下一步
 

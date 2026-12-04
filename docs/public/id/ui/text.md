@@ -2,7 +2,7 @@
 title: Teks
 description: Paragraf, span, tautan, font, dan dokumen.
 group: Komponen
-order: 32
+order: 52
 ---
 
 `core.Text` adalah satu paragraf yang disusun oleh mesin teks milik platform. `ui.Text` dan `ui.Textf` adalah helper untuk satu baris dengan tipografi `ui`; elemennya tetap sebuah `core.Text`, sehingga ia juga menerima `Style` dan `Spans`.

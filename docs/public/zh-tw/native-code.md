@@ -12,7 +12,7 @@ NSGo 沒有自己的外掛格式。撰寫平台程式碼之前，先在 NSGo 的
 | macOS、iOS、tvOS | purego 及其 `objc` 套件 | 在 [`nsgo-natives.yaml`](native-libraries.md) 中宣告的 dylib 或框架 | `NSView` 或 `UIView` |
 | Windows | `syscall`、COM | 在 `nsgo-natives.yaml` 中宣告的 DLL | 子視窗 |
 | Linux | purego | 在 `nsgo-natives.yaml` 中宣告的 `.so` | `GtkWidget` |
-| Android | 經由 Java 類別 | [`android.classes`](building.md#android-原生類別) 中的 Java | `View` 類別 |
+| Android | 經由 Java 類別 | [`android.classes`](building/configuration.md#android-原生類別) 中的 Java | `View` 類別 |
 | 網頁 | `syscall/js`；頁面的宿主模組 | 宿主模組匯入的 JavaScript | DOM 元素 |
 | HarmonyOS、watchOS、小程式、終端機 | 只有純 Go | — | — |
 

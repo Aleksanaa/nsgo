@@ -12,7 +12,7 @@ order: 23
 | macOS, iOS, tvOS | purego и его пакет `objc` | dylib или фреймворк в [`nsgo-natives.yaml`](native-libraries.md) | `NSView` или `UIView` |
 | Windows | `syscall`, COM | DLL в `nsgo-natives.yaml` | Дочернее окно |
 | Linux | purego | `.so` в `nsgo-natives.yaml` | `GtkWidget` |
-| Android | Через класс Java | Java в [`android.classes`](building.md#нативные-классы-android) | Класс `View` |
+| Android | Через класс Java | Java в [`android.classes`](building/configuration.md#нативные-классы-android) | Класс `View` |
 | Веб | `syscall/js`; хост-модуль страницы | JavaScript, который импортирует хост-модуль | Элемент DOM |
 | HarmonyOS, watchOS, мини-программы, терминал | Только чистый Go | — | — |
 

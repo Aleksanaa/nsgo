@@ -2,7 +2,7 @@
 title: Checkbox
 description: Kotak centang, tercentang, tidak tercentang, atau tak tentu.
 group: Komponen
-order: 34
+order: 54
 ---
 
 `ui.Checkbox` adalah kotak centang dengan tampilan `ui`, dengan label di sampingnya. Komponen ini tidak menyimpan nilai: aplikasi menentukan apakah kotak tercentang dan memperbaruinya di `OnChange`.

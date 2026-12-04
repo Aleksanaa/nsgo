@@ -2,7 +2,7 @@
 title: Trường nhập
 description: Trường văn bản của nền tảng, có kiểm soát hoặc không, với tiêu điểm và bàn phím ảo.
 group: Thành phần
-order: 33
+order: 53
 ---
 
 `ui.Input` là trường văn bản của nền tảng theo giao diện của `ui`, một dòng trừ khi có `Multiline`. Nó có các trường của `base.Input`, như mọi trường đã định kiểu khác; `ui.Field` là cùng trường đó nhưng không có kích thước riêng, nằm trong một viền không thay đổi theo con trỏ hay tiêu điểm; `core.Transparent` trong `Background` và `core.Zero` trong `BorderWidth` của nó sẽ tắt khung hộp, dành cho văn bản trông như văn bản thường nhưng vẫn chỉnh sửa được.

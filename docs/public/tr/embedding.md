@@ -1,8 +1,8 @@
 ---
 title: Gömme
 description: Bir NSGo uygulamasını kendi iOS, Android, masaüstü veya web uygulamanızın içine yerleştirin.
-group: Araç zinciri
-order: 23
+group: Derleme ve yayınlama
+order: 38
 ---
 
 ## Gömülebilir uygulama derleme
@@ -208,5 +208,5 @@ Bir görünümün motor goroutine'indeki dahili bir panik o motoru durdurur, ba�
 ## Sonraki adımlar
 
 - [Platform servisleri](services.md): uygulamanın platformdan istedikleri.
-- [Derleme ve yayınlama](building.md): `-embed` seçeneğinin oluşturduğu paketler ve bunları imzalama.
+- [Derleme ve yayınlama](building/index.md): `-embed` seçeneğinin oluşturduğu paketler ve bunları imzalama.
 - [Örnek: Yapılacaklar uygulaması](tutorials/todo.md): bir barındırıcının gömdüğü uygulama.

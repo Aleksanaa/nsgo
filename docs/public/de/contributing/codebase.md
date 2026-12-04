@@ -2,7 +2,7 @@
 title: Die Codebasis
 description: Wo jeder Teil von NSGo liegt und welche Dokumente das Warum erklären.
 group: Mitwirken
-order: 81
+order: 111
 ---
 
 NSGo ist ein einzelnes Go-Modul. Apps importieren dessen Pakete von oben; das Backend jeder Plattform liegt ganz unten und erhält, was sich geändert hat, als native Views zum Erstellen, Aktualisieren und Entfernen.

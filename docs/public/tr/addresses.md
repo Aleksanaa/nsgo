@@ -2,7 +2,7 @@
 title: Uygulama adresleri
 description: Tarayıcı geçmişi üzerinden bir web uygulamasının adresini okuma ve güncelleme.
 group: Temel kavramlar
-order: 59
+order: 89
 ---
 
 `cx.AppURL()` uygulamanın adresini izlenen (tracked) bir değer olarak okur. Web'de ilk sayfa URL'si kök işlenmeden önce kullanılabilir durumdadır; bu nedenle bir yeniden yükleme veya paylaşılan bir bağlantı aynı görünümü seçebilir. Uygulama, URL'nin görünümlerine nasıl eşleneceğine kendisi karar verir.

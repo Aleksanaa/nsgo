@@ -2,7 +2,7 @@
 title: Curseur
 description: Une valeur, ou une plage, le long d’une piste au clavier et au pointeur.
 group: Composants
-order: 37
+order: 57
 ---
 
 `ui.Slider` choisit une valeur le long d’une piste, par glisser, par palier et au clavier. Une valeur correspond à un seul bouton ; `High` forme une plage à deux.

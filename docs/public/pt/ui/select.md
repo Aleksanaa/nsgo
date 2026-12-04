@@ -2,7 +2,7 @@
 title: Select
 description: Um valor de uma lista, como um popup ou uma sheet.
 group: Componentes
-order: 36
+order: 56
 ---
 
 `ui.Select[T]` escolhe um entre uma lista de valores de qualquer tipo comparável. A lista abre sob o gatilho em todos os dispositivos; `Presentation: base.PresentSheet` a abre como uma sheet vinda de baixo, como um aplicativo de celular pode querer.

@@ -1,8 +1,8 @@
 ---
 title: Web'de yayınlama
 description: Bir NSGo uygulamasını belge anlamlarıyla, sayfa meta verileriyle ve CDN varlıklarıyla yayınlayın.
-group: Araç zinciri
-order: 24
+group: Derleme ve yayınlama
+order: 37
 ---
 
 ## Uygulamayı derleyin
@@ -46,3 +46,14 @@ await mount(null, url.href, { config });
 ```
 
 Sayfanın kaynağının CDN'in dosyalarını CORS ile almasına izin verin ve WebAssembly'yi `application/wasm` olarak sunun. Uygulamanızın kullandığı tüm derin yollar için uygulamanın giriş HTML'sini sunun. [Gömme](embedding.md#web) bunun yerine bir öğeye nasıl bağlanacağını gösterir.
+
+## Çevrimdışı web paketleri
+
+Bir web sürümünü ilk çevrimiçi başlatışında önbelleğe almak için `nsgo.yaml` içinde `web.offline: true` ayarlayın.
+
+```yaml
+web:
+  offline: true
+```
+
+Yayınlanan dizini HTTPS üzerinden sunun veya localhost üzerinde `go tool nsgo build -target web -run` kullanın. Hizmet çalışanı (service worker) sayfayı, WebAssembly'yi, betikleri ve paketlenmiş kaynakları önbelleğe alır. Çevrimiçi ziyaretler yayınlanan sürümü yükler. Kurulum başarılı olduktan ve önceki sürümün sekmeleri kapandıktan sonra en son sürüm önbelleğinden başlatılabilir. Uygulamanın çevrimiçi hizmetlerine yönelik istekler yine bir bağlantı gerektirir.

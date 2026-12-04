@@ -2,7 +2,7 @@
 title: Indirizzi dell'applicazione
 description: Leggere e aggiornare l'indirizzo di un'app web tramite la cronologia del browser.
 group: Concetti chiave
-order: 59
+order: 89
 ---
 
 `cx.AppURL()` legge l'indirizzo dell'applicazione come valore tracciato. Sul web l'URL iniziale della pagina è disponibile prima del rendering della radice, così un ricaricamento o un link condiviso possono scegliere la stessa vista. È l'app a decidere come l'URL mappa alle proprie viste.

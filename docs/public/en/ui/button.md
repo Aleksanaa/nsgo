@@ -2,7 +2,7 @@
 title: Button
 description: A push button, its variants and sizes, and the icon button.
 group: Components
-order: 31
+order: 51
 ---
 
 `ui.Button` is a push button in `ui`'s look, with the variants and sizes a window needs. `OnPress` runs on a completed press.

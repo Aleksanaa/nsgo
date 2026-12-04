@@ -49,7 +49,7 @@ Cada biblioteca tiene:
 - `name`: su nombre de archivo instalado, terminado en `.dylib` en macOS, `.dll` en Windows, o `.so` o `.so.*` con versión en Linux. En iOS y tvOS es el de un framework, `<Name>.framework`, donde `Name` consta de letras ASCII, dígitos, `.` y `-`, y empieza y termina con una letra o un dígito.
 - Exactamente uno de `path`, un archivo relativo a este directorio del paquete, o `url`, una URL HTTP(S) para la propia biblioteca. La versión 2 solo admite URL https, y una descarga falla cuando una redirección abandona https. Publica bibliotecas extraídas en lugar de URL de archivos comprimidos y, para un framework, solo su binario. Las URL omiten nombres de usuario y contraseñas incrustados.
 - `sha256`: el SHA-256 del archivo original, obligatorio para cualquiera de las dos fuentes. Por ejemplo, `shasum -a 256 lib/macos-arm64/libexample.dylib` lo imprime en macOS.
-- `licenses`: rutas no vacías a los archivos originales de licencia y avisos, relativas a este directorio del paquete. Estos textos se incluyen en `THIRD_PARTY_NOTICES.txt` y llegan a `core.ThirdPartyNotices()` en compilaciones de lanzamiento (`release`). La [política de licencias](building.md#avisos-de-licencia) existente de la aplicación, incluidas las excepciones exactas de módulos, se aplica de forma independiente a las licencias nativas.
+- `licenses`: rutas no vacías a los archivos originales de licencia y avisos, relativas a este directorio del paquete. Estos textos se incluyen en `THIRD_PARTY_NOTICES.txt` y llegan a `core.ThirdPartyNotices()` en compilaciones de lanzamiento (`release`). La [política de licencias](building/index.md#avisos-de-licencia) existente de la aplicación, incluidas las excepciones exactas de módulos, se aplica de forma independiente a las licencias nativas.
 
 Las rutas locales y los enlaces simbólicos permanecen dentro del paquete que los declara. NSGo rechaza campos desconocidos, discrepancias de suma de verificación, archivos para otro sistema operativo o arquitectura y nombres instalados en conflicto. Dos paquetes pueden compartir un archivo con el mismo nombre si tienen la misma suma de verificación. Cada archivo está limitado a 1 GiB.
 
@@ -74,7 +74,7 @@ El desarrollo, `-run` y las pruebas en destinos usan los mismos pasos de selecci
 NSGo comprueba el binario de cada framework y detiene la compilación indicando el motivo, salvo que sea:
 
 - una biblioteca dinámica Mach-O arm64 compilada para la plataforma del destino, dispositivos o simulador, según indica su `LC_BUILD_VERSION`; un archivo universal aporta su porción arm64; se rechaza arm64e;
-- para un sistema operativo mínimo no más reciente que el de la aplicación, `apple.info.MinimumOSVersion` o, en su defecto, iOS 15.0 y tvOS 17.0 ([Compilación y distribución](building.md#nsgoyaml));
+- para un sistema operativo mínimo no más reciente que el de la aplicación, `apple.info.MinimumOSVersion` o, en su defecto, iOS 15.0 y tvOS 17.0 ([Compilación y distribución](building/configuration.md));
 - con el nombre de instalación `@rpath/<Name>.framework/<Name>`;
 - y que cargue mediante `@rpath` solo frameworks que los paquetes de la aplicación declaran para el mismo destino.
 
@@ -105,7 +105,7 @@ linux:
 ```
 
 - `linux` es opcional. Sus claves son `linux_x64` y `linux_arm64`, de modo que un paquete que incluye una biblioteca en una arquitectura y carga la del sistema en la otra nombra lo que necesita cada una.
-- `depends` y `recommends` aceptan cada uno las listas `deb` y `arch`, como `linux.depends` y `linux.recommends` de la aplicación en [nsgo.yaml](building.md#nsgoyaml): cada entrada de `deb` tal como la escribe dpkg, por ejemplo `libsoup-3.0-0 | libsoup3` o `libavcodec61 (>= 7:7.1)`, y cada entrada de `arch` tal como la escribe pacman, por ejemplo `ffmpeg>=7` o `libpulse: audio output`.
+- `depends` y `recommends` aceptan cada uno las listas `deb` y `arch`, como `linux.depends` y `linux.recommends` de la aplicación en [nsgo.yaml](building/configuration.md): cada entrada de `deb` tal como la escribe dpkg, por ejemplo `libsoup-3.0-0 | libsoup3` o `libavcodec61 (>= 7:7.1)`, y cada entrada de `arch` tal como la escribe pacman, por ejemplo `ffmpeg>=7` o `libpulse: audio output`.
 - Los campos `Depends` y `Recommends` del `.deb` y las líneas `depend` y `optdepend` del paquete de Arch enumeran los paquetes propios de NSGo, luego los de la aplicación y luego los de cada paquete de Go que enlaza la compilación, en el orden en que Go los lista, omitiendo las entradas ya enumeradas y la recomendación de un paquete de Go que una entrada de `depends` ya nombra. Un paquete de Go que el destino o las etiquetas de compilación dejan fuera no añade nada.
 - Una entrada vacía o que contiene un salto de línea detiene la compilación, nombrando el paquete de Go, al igual que `linux` en un archivo de la versión 1 o una clave distinta de estas dos.
 - La AppImage y el Flatpak de una compilación para tienda no toman nada de `linux`.

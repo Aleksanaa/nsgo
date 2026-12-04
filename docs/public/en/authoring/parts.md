@@ -2,7 +2,7 @@
 title: Parts and states
 description: Hold no state the app owns, style every part, and tell assistive technology what the component is.
 group: Writing components
-order: 71
+order: 101
 ---
 
 An unstyled component decides how a control behaves and leaves how it looks to whoever uses it. This page builds `Toggle`, a pill that is on or off, the way `base` builds its controls.

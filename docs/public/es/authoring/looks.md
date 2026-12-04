@@ -2,7 +2,7 @@
 title: Apariencia y temas
 description: Toma colores del tema activo y dota a un componente de variantes y tamaños.
 group: Escribir componentes
-order: 72
+order: 102
 ---
 
 Un componente con estilos elige estilos y nada más: envuelve a uno sin estilos en un paquete propio como `chipsui` y mantiene allí su comportamiento. Sus colores proceden del tema, de modo que sigue el tema de la aplicación, el tema propio de un panel y la apariencia clara u oscura sin volver a construirse.

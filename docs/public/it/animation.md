@@ -2,7 +2,7 @@
 title: Animazioni
 description: Transizioni, valori animati, animazioni di layout e preset di movimento eseguiti sul clock dei fotogrammi della piattaforma.
 group: Concetti chiave
-order: 58
+order: 88
 ---
 
 ## Valori animati

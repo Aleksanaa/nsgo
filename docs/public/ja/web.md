@@ -1,8 +1,8 @@
 ---
 title: Web での公開
 description: ドキュメントのセマンティクス、ページメタデータ、CDN アセットを備えて NSGo アプリを公開します。
-group: ツールチェーン
-order: 24
+group: ビルドとリリース
+order: 37
 ---
 
 ## アプリのビルド
@@ -46,3 +46,14 @@ await mount(null, url.href, { config });
 ```
 
 ページのオリジンが CORS 経由で CDN のファイルを取得できるように許可し、WebAssembly を `application/wasm` として配信してください。アプリが使用する任意のディープルートに対してアプリのエントリ HTML を配信します。代わりに要素内へマウントする方法については、[組み込み](embedding.md#web)を参照してください。
+
+## オフライン Web パッケージ
+
+`nsgo.yaml` で `web.offline: true` を設定すると、初回のオンライン起動時に Web リリースをキャッシュします。
+
+```yaml
+web:
+  offline: true
+```
+
+公開ディレクトリを HTTPS で配信するか、localhost で `go tool nsgo build -target web -run` を使用してください。Service Worker がページ、WebAssembly、スクリプト、およびパッケージ化されたリソースをキャッシュします。オンラインアクセス時は公開バージョンが読み込まれます。インストールが成功し、前のリリースのタブがすべて閉じられると、最新リリースをキャッシュから起動できるようになります。アプリが利用するオンラインサービスへのリクエストには引き続きネットワーク接続が必要です。

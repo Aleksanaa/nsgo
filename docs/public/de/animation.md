@@ -2,7 +2,7 @@
 title: Animationen
 description: "Übergänge, animierte Werte, Layout-Animationen und Motion-Presets auf dem Frame-Takt der Plattform."
 group: Kernkonzepte
-order: 58
+order: 88
 ---
 
 ## Animierte Werte

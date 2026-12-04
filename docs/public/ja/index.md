@@ -46,7 +46,8 @@ NSGo はまだ初期段階にあります。0.1.0 が最初のリリースであ
 各ページは 1 つの疑問に答える構成になっています。特に断りがない限り、コード例はコンポーネントの一部です。`cx` はコンポーネントが受け取る `*core.Scope` を指します。アプリでは見た目の付いた `ui` のコンポーネントを使用します。`base` には同じコントロールが見た目のない状態で用意されており、コンポーネントの作者向けです。
 
 - **はじめに**: まず[セットアップ](getting-started.md)を行い、次に段階的に構築するサンプルアプリ（[Todo アプリ](tutorials/todo.md)、[メモアプリ](tutorials/notes.md)、[人気の GitHub リポジトリ](tutorials/repos.md)）へ進みます。
-- **ツールチェーン**: [実行とデバッグ](debugging.md)、[テスト](testing.md)、[ビルドとリリース](building.md)、[埋め込み](embedding.md)。
+- **ツールチェーン**: [実行とデバッグ](debugging.md)、[テスト](testing.md)、[ライブラリ](libraries.md)、[拡張機能とプラグイン](extensions.md)。
+- **ビルドとリリース**: [ビルド](building/index.md)、[nsgo.yaml](building/configuration.md)、[インストーラー](building/installers.md)、[署名と公証](building/signing.md)、[アプリストア](building/stores.md)、[公開とアップデート](building/publishing.md)、[Web での公開](web.md)、[埋め込み](embedding.md)。
 - **コンポーネント**: [よく使われるコンポーネント](ui.md)、そのバリアント、状態、アクセシビリティ。
 - **コアコンセプト**: [コンポーネントと状態](components.md)、[レイアウト](layout.md)、[スタイル](styles.md)、[テキスト](text.md)、[リスト](lists.md)、[ナビゲーション](navigation.md)、[フォーム](forms.md)、[ローカライズ](localization.md) など。
 - **プラットフォーム機能**: [プラットフォームサービス](services.md)、[通知](notifications.md)、[ハプティクス](haptics.md)、[ウィジェット](widgets.md)、[ライブアクティビティ](live-activities.md)、[権限](permissions.md)。

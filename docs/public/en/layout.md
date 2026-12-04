@@ -2,7 +2,7 @@
 title: Layout
 description: Flexbox, grid, sizes and positioning, with the safe area and the keyboard in the layout.
 group: Core concepts
-order: 51
+order: 81
 ---
 
 ## Boxes

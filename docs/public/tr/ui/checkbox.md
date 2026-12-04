@@ -2,7 +2,7 @@
 title: Onay kutusu
 description: İşaretli, işaretsiz veya belirsiz bir onay kutusu.
 group: Bileşenler
-order: 34
+order: 54
 ---
 
 `ui.Checkbox`, `ui`'nin görünümünde, yanında bir etiket bulunan bir onay kutusudur. Hiçbir değer tutmaz: işaretli olup olmadığını uygulama söyler ve bunu `OnChange` içinde günceller.

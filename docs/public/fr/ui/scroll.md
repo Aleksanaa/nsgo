@@ -2,7 +2,7 @@
 title: Défilement
 description: La vue défilante propre à la plateforme, avec pagination, aimantation, zoom et actualisation.
 group: Composants
-order: 39
+order: 59
 ---
 
 `core.Scroll` est la vue défilante propre à la plateforme. Ses enfants sont disposés en colonne, ou en ligne avec `Horizontal`, et elle remplit son conteneur tandis que le contenu défile.

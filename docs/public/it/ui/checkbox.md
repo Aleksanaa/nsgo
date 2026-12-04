@@ -2,7 +2,7 @@
 title: Checkbox
 description: Una casella di controllo, selezionata, non selezionata o indeterminata.
 group: Componenti
-order: 34
+order: 54
 ---
 
 `ui.Checkbox` è una casella di controllo con l'aspetto di `ui`, affiancata da un'etichetta. Non contiene alcun valore: è l'app a stabilire se è selezionata e ad aggiornarlo in `OnChange`.

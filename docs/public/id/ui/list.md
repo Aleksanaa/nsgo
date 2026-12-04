@@ -2,7 +2,7 @@
 title: List
 description: Baris dalam jumlah berapa pun, dibangun hanya saat terlihat, dengan pemilihan dan aktivasi.
 group: Komponen
-order: 38
+order: 58
 ---
 
 `ui.List` merender baris di atas tampilan gulir native dan hanya membangun baris yang dekat dengan layar, dengan pemilihan, aktivasi, dan papan ketik.

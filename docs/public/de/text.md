@@ -2,7 +2,7 @@
 title: Text
 description: Text mit Spans, Schriften, Dekorationen, Auswahl und Dokumenten anzeigen.
 group: Kernkonzepte
-order: 53
+order: 83
 ---
 
 ## Ein Text

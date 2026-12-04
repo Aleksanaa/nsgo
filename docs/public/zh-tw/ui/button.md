@@ -2,7 +2,7 @@
 title: 按鈕（Button）
 description: 按鈕、其變體與尺寸，以及圖示按鈕。
 group: 元件
-order: 31
+order: 51
 ---
 
 `ui.Button` 是採用 `ui` 外觀的按鈕，具備視窗所需的各種變體與尺寸。`OnPress` 會在完成按下動作時執行。

@@ -2,7 +2,7 @@
 title: Tabs
 description: A tab list, a segmented control and the system tab bar.
 group: Components
-order: 40
+order: 60
 ---
 
 `ui.Tabs[T]` chooses one of a few values, as a segmented control or a tab list; the app shows the chosen value's content beside it. A tab list is one Tab stop: the arrows move through the tabs.

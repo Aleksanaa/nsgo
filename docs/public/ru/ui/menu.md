@@ -2,7 +2,7 @@
 title: Меню
 description: Меню от триггера, контекстное меню и их пункты.
 group: Компоненты
-order: 42
+order: 62
 ---
 
 `ui.Menu` открывает пункты `ui.MenuItem` от кнопки: рядом с ней или, с `Presentation: base.PresentSheet`, в виде панели снизу — на любом устройстве. `ui.ContextMenu` открывает те же пункты у указателя.

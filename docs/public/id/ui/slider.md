@@ -2,7 +2,7 @@
 title: Slider
 description: Satu nilai, atau sebuah rentang, di sepanjang trek dengan papan ketik dan pointer.
 group: Komponen
-order: 37
+order: 57
 ---
 
 `ui.Slider` memilih sebuah nilai di sepanjang trek, dengan seretan, langkah, dan papan ketik. Satu nilai berarti satu kenop; `High` membuat rentang dengan dua kenop.

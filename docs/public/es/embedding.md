@@ -1,8 +1,8 @@
 ---
 title: Incrustación
 description: Coloque una aplicación de NSGo dentro de una aplicación propia de iOS, Android, escritorio o web.
-group: Herramientas
-order: 23
+group: Compilación y publicación
+order: 38
 ---
 
 ## Compilar una aplicación incrustable
@@ -208,5 +208,5 @@ Un pánico interno en la goroutine del motor de una vista detiene ese motor, des
 ## Siguiente
 
 - [Servicios de plataforma](services.md): qué solicita la aplicación a la plataforma.
-- [Compilación y distribución](building.md): los paquetes que genera `-embed` y cómo firmarlos.
+- [Compilación y distribución](building/index.md): los paquetes que genera `-embed` y cómo firmarlos.
 - [Ejemplo: Una aplicación de tareas](tutorials/todo.md): la aplicación que incrusta un host.

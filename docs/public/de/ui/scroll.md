@@ -2,7 +2,7 @@
 title: Scroll
 description: Die Scroll-View der Plattform, mit Paging, Einrasten, Zoom und Aktualisieren.
 group: Komponenten
-order: 39
+order: 59
 ---
 
 `core.Scroll` ist die plattformeigene Scroll-View. Ihre Kinder werden in einer Spalte angeordnet – oder mit `Horizontal` in einer Zeile –, und sie füllt ihren Container aus, während der Inhalt scrollt.

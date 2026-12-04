@@ -2,7 +2,7 @@
 title: 메뉴
 description: 트리거에서 열리는 메뉴, 컨텍스트 메뉴 및 메뉴 항목.
 group: 컴포넌트
-order: 42
+order: 62
 ---
 
 `ui.Menu`는 버튼에서 `ui.MenuItem` 목록을 엽니다. 기기에 관계없이 버튼 옆에 열거나, `Presentation: base.PresentSheet`를 설정해 아래에서 올라오는 시트로 엽니다. `ui.ContextMenu`는 포인터 위치에서 동일한 항목들을 엽니다.

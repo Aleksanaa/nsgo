@@ -2,7 +2,7 @@
 title: Botón
 description: Un botón pulsador, sus variantes y tamaños, y el botón de ícono.
 group: Componentes
-order: 31
+order: 51
 ---
 
 `ui.Button` es un botón pulsador con el aspecto de `ui`, con las variantes y tamaños que necesita una ventana. `OnPress` se ejecuta al completarse una pulsación.

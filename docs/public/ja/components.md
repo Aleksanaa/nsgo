@@ -2,7 +2,7 @@
 title: コンポーネントと状態
 description: 要素、コンポーネント、シグナル、スタイル。
 group: コアコンセプト
-order: 50
+order: 80
 ---
 
 ## 要素

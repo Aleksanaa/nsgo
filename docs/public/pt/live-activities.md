@@ -2,7 +2,7 @@
 title: Live Activities
 description: Acompanhe algo enquanto acontece na Tela Bloqueada e na Dynamic Island, e como Live Updates no Android.
 group: Recursos de plataforma
-order: 48
+order: 77
 ---
 
 ## Ativando
@@ -81,4 +81,4 @@ O sistema encerra uma atividade após oito horas. `widget.DismissDefault` manté
 
 - [Widgets](widgets.md): a Tela Inicial e as linhas do tempo da Tela Bloqueada, desenhadas pela mesma extensão.
 - [Notificações](notifications.md): a permissão que o Android pede primeiro.
-- [Compilação e distribuição](building.md): a extensão e os entitlements necessários.
+- [Compilação e distribuição](building/index.md): a extensão e os entitlements necessários.

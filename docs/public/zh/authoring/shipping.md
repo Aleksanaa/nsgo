@@ -2,7 +2,7 @@
 title: 文案、测试与发布
 description: 翻译组件说的话，像用户一样测试它，并提供给其他应用。
 group: 编写组件
-order: 74
+order: 104
 ---
 
 ## 文案
@@ -57,7 +57,7 @@ func TestToggle(t *testing.T) {
 - 解析后的依赖图使应用停留在已发布的 NSGo 版本上；
 - 使用合法的 SPDX 许可证表达式。
 
-团队也可以发布自己的 `version: 1` YAML 注册表索引，并在 `nsgo.yaml` 的 `registries:` 中配置，让应用通过 `nsgo add @team/name` 添加并用 `nsgo add -list` 浏览（[自定义注册表](../building.md#自定义注册表)）。
+团队也可以发布自己的 `version: 1` YAML 注册表索引，并在 `nsgo.yaml` 的 `registries:` 中配置，让应用通过 `nsgo add @team/name` 添加并用 `nsgo add -list` 浏览（[自定义注册表](../libraries.md#自定义注册表)）。
 
 ### 索引检查
 

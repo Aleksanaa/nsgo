@@ -2,7 +2,7 @@
 title: Images and icons
 description: Show a picture from a URL, the app's resources, bytes or pixels the app draws, and draw Lucide icons and SVGs.
 group: Core concepts
-order: 54
+order: 84
 ---
 
 ## A picture

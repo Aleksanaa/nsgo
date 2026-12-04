@@ -2,7 +2,7 @@
 title: List
 description: Linhas em qualquer quantidade, construídas apenas quando visíveis, com seleção e ativação.
 group: Componentes
-order: 38
+order: 58
 ---
 
 `ui.List` renderiza linhas em uma view de rolagem nativa e constrói apenas as linhas próximas da tela, com seleção, ativação e o teclado.

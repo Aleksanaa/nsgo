@@ -1,8 +1,8 @@
 ---
 title: Publier sur le web
 description: Publier une application NSGo avec une sémantique de document, des métadonnées de page et des ressources sur CDN.
-group: Chaîne d’outils
-order: 24
+group: Compilation et publication
+order: 37
 ---
 
 ## Compiler l’application
@@ -46,3 +46,14 @@ await mount(null, url.href, { config });
 ```
 
 Autorisez l’origine de la page à récupérer les fichiers du CDN avec CORS, et servez WebAssembly avec le type `application/wasm`. Servez le HTML d’entrée de l’application pour toutes les routes profondes utilisées par votre application. [Intégration](embedding.md#web) montre comment effectuer le montage dans un élément à la place.
+
+## Paquets web hors ligne
+
+Définissez `web.offline: true` dans `nsgo.yaml` pour mettre en cache une version web dès son premier lancement en ligne.
+
+```yaml
+web:
+  offline: true
+```
+
+Servez le répertoire publié en HTTPS, ou utilisez `go tool nsgo build -target web -run` sur `localhost`. Le *service worker* met en cache la page, WebAssembly, les scripts et les ressources empaquetées. Les visites en ligne chargent la version publiée. Une fois l'installation réussie et les onglets de la version précédente fermés, la dernière version peut démarrer depuis son cache. Les requêtes vers les services en ligne d'une application nécessitent toujours une connexion.

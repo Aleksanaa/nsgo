@@ -2,7 +2,7 @@
 title: Entwicklungsumgebung einrichten
 description: NSGo aus dem Quellcode bauen, die Gallery ausführen und eine Änderung testen.
 group: Mitwirken
-order: 80
+order: 110
 ---
 
 ## Voraussetzungen
@@ -47,7 +47,7 @@ Wenn Sie den Befehl im Stammverzeichnis des Repositories oder in `internal/dev` 
 
 `check -target all` prüft die Zielplattformen macOS, Windows, Linux, Android arm64 und Web auf jedem Host. Es prüft außerdem iOS, tvOS und watchOS, sofern deren Xcode-SDKs verfügbar sind, und listet die übersprungenen auf. Eine ausdrücklich genannte Zielplattform wie `check -target ios` schlägt fehl, wenn ihre Werkzeuge fehlen – auch in Kombination mit `all`. Eine fehlgeschlagene Zielplattform verhindert nicht die Prüfung der übrigen, und der Befehl schlägt fehl, falls eine erforderliche Prüfung fehlschlägt. `build -target all` benötigt weiterhin macOS mit Xcode. Im eigenen Repository von NSGo prüft jede genannte Zielplattform außerdem ihre Plattform-Test-Hosts mit `nsgotest`; die CI nennt das Preview-Target `harmonyos` ausdrücklich, da es außerhalb von `all` liegt.
 
-Der Linux-CI-Job führt die `js/wasm`-Tests des HarmonyOS-Go-Backends mit Node.js und dem Wasm-Launcher von Go aus. Führen Sie den Gallery-Test lokal mit einem über `hdc` verbundenen HarmonyOS-Emulator aus. Das Kompilieren der [HarmonyOS-Host-Vorlagen](building.md#harmonyos) erfordert das OpenHarmony SDK API 26.
+Der Linux-CI-Job führt die `js/wasm`-Tests des HarmonyOS-Go-Backends mit Node.js und dem Wasm-Launcher von Go aus. Führen Sie den Gallery-Test lokal mit einem über `hdc` verbundenen HarmonyOS-Emulator aus. Das Kompilieren der [HarmonyOS-Host-Vorlagen](building/harmonyos.md) erfordert das OpenHarmony SDK API 26.
 
 ```sh
 go tool nsgo test -env GOOS=js -env GOARCH=wasm ./internal/platform/harmonyos \

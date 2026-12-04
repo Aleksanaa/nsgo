@@ -46,7 +46,8 @@ NSGo는 아직 초기 단계입니다. 0.1.0이 첫 번째 릴리스이며 API�
 각 페이지는 하나의 질문에 답합니다. 별도의 설명이 없는 한 코드 예제는 컴포넌트의 일부이며, `cx`는 컴포넌트가 전달받는 `*core.Scope`입니다. 앱에서는 외관이 적용된 `ui`의 컴포넌트를 사용하며, `base`에는 컴포넌트 작성자를 위해 외관이 없는 동일한 컨트롤들이 들어 있습니다.
 
 - **시작하기**: [설정](getting-started.md), 그리고 단계별로 만들어 보는 예제 앱인 [할 일 앱](tutorials/todo.md), [메모 앱](tutorials/notes.md), [인기 GitHub 저장소](tutorials/repos.md).
-- **툴체인**: [실행 및 디버깅](debugging.md), [테스트](testing.md), [빌드 및 배포](building.md), [임베딩](embedding.md).
+- **툴체인**: [실행 및 디버깅](debugging.md), [테스트](testing.md), [라이브러리](libraries.md), [확장과 플러그인](extensions.md).
+- **빌드와 배포**: [빌드](building/index.md), [nsgo.yaml](building/configuration.md), [설치 프로그램](building/installers.md), [서명과 공증](building/signing.md), [앱 스토어](building/stores.md), [게시와 업데이트](building/publishing.md), [웹에 게시하기](web.md), [임베딩](embedding.md).
 - **컴포넌트**: [자주 사용하는 컴포넌트](ui.md), 변형(variants), 상태 및 접근성.
 - **핵심 개념**: [컴포넌트와 상태](components.md), [레이아웃](layout.md), [스타일](styles.md), [텍스트](text.md), [목록](lists.md), [내비게이션](navigation.md), [폼](forms.md), [현지화](localization.md) 등.
 - **플랫폼 기능**: [플랫폼 서비스](services.md), [알림](notifications.md), [햅틱](haptics.md), [위젯](widgets.md), [Live Activities](live-activities.md), [권한](permissions.md).

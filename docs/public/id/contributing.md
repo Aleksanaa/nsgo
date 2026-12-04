@@ -2,7 +2,7 @@
 title: Pengaturan pengembangan
 description: Bangun NSGo dari sumber, jalankan galeri, dan uji perubahan.
 group: Berkontribusi
-order: 80
+order: 110
 ---
 
 ## Persyaratan
@@ -47,7 +47,7 @@ Dijalankan dari root repositori, atau di `internal/dev`, perintah headless mengu
 
 `check -target all` memeriksa target macOS, Windows, Linux, Android arm64, dan web di host mana saja. Perintah ini juga memeriksa iOS, tvOS, dan watchOS ketika SDK Xcode-nya tersedia, dan mencantumkan yang dilewati. Target yang disebutkan secara eksplisit, seperti `check -target ios`, akan gagal jika alatnya tidak tersedia, termasuk ketika digabung dengan `all`. Target yang gagal tidak menghentikan pemeriksaan target tersisa, dan perintah gagal jika ada pemeriksaan wajib yang gagal. `build -target all` tetap membutuhkan macOS dengan Xcode. Di repositori NSGo sendiri, setiap target yang disebutkan juga memeriksa host pengujian platformnya dengan `nsgotest`; CI menyebutkan target pratinjau `harmonyos` secara eksplisit, karena berada di luar `all`.
 
-Pekerjaan CI Linux menjalankan pengujian `js/wasm` backend Go HarmonyOS dengan Node.js dan peluncur Wasm Go. Jalankan pengujian galeri secara lokal dengan emulator HarmonyOS yang terhubung melalui `hdc`. Mengompilasi [templat host HarmonyOS](building.md#harmonyos) membutuhkan OpenHarmony SDK API 26.
+Pekerjaan CI Linux menjalankan pengujian `js/wasm` backend Go HarmonyOS dengan Node.js dan peluncur Wasm Go. Jalankan pengujian galeri secara lokal dengan emulator HarmonyOS yang terhubung melalui `hdc`. Mengompilasi [templat host HarmonyOS](building/harmonyos.md) membutuhkan OpenHarmony SDK API 26.
 
 ```sh
 go tool nsgo test -env GOOS=js -env GOARCH=wasm ./internal/platform/harmonyos \

@@ -2,7 +2,7 @@
 title: Menü
 description: Bir tetikleyiciden açılan menü, bağlam menüsü ve bunların öğeleri.
 group: Bileşenler
-order: 42
+order: 62
 ---
 
 `ui.Menu`, `ui.MenuItem` öğelerini bir düğmeden açar: cihaz ne olursa olsun düğmenin yanında veya `Presentation: base.PresentSheet` ile alttan açılan bir sayfa olarak. `ui.ContextMenu` aynı öğeleri işaretçinin bulunduğu yerde açar.

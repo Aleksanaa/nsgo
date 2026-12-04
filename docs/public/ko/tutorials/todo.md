@@ -200,7 +200,7 @@ go tool nsgo test
 go tool nsgo build
 ```
 
-`build`는 `nsgo.yaml`에 나열된 각 대상 플랫폼에 대한 릴리스 패키지를 `dist/<name>-<version>-<target>`에 생성합니다(`.app`, `.ipa`, `.apk`, Windows 및 Linux 디렉터리, 또는 웹 사이트). 배포용 산출물 일체는 `dist/releases`에도 저장되며, 여기에는 디스크 이미지, 설치 프로그램, Debian 및 Arch 패키지, IPA, APK, 웹 사이트, 미니 프로그램, 그리고 GitHub 릴리스에서 앱을 설치하는 스크립트가 포함됩니다. 설치 프로그램, 서명 및 공증(notarization), 게시, 아이콘, 위젯, App Clips, App Store에 대한 내용은 [빌드 및 배포](../building.md)에서 다룹니다.
+`build`는 `nsgo.yaml`에 나열된 각 대상 플랫폼에 대한 릴리스 패키지를 `dist/<name>-<version>-<target>`에 생성합니다(`.app`, `.ipa`, `.apk`, Windows 및 Linux 디렉터리, 또는 웹 사이트). 배포용 산출물 일체는 `dist/releases`에도 저장되며, 여기에는 디스크 이미지, 설치 프로그램, Debian 및 Arch 패키지, IPA, APK, 웹 사이트, 미니 프로그램, 그리고 GitHub 릴리스에서 앱을 설치하는 스크립트가 포함됩니다. 설치 프로그램, 서명 및 공증(notarization), 게시, 아이콘, 위젯, App Clips, App Store에 대한 내용은 [빌드 및 배포](../building/index.md)에서 다룹니다.
 
 ## 다음 단계
 

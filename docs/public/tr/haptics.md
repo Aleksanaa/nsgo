@@ -2,7 +2,7 @@
 title: Dokunsal geri bildirim
 description: Hazır dokunsal geri bildirim veya zamanlanmış bir darbe dizisi çalın.
 group: Platform özellikleri
-order: 46
+order: 75
 ---
 
 ## Tek bir geri bildirim çalmak

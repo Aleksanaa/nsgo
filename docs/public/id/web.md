@@ -1,8 +1,8 @@
 ---
 title: Menerbitkan di web
 description: Terbitkan aplikasi NSGo dengan semantik dokumen, metadata halaman, dan aset dari CDN.
-group: Perangkat bantu
-order: 24
+group: Build dan rilis
+order: 37
 ---
 
 ## Membangun aplikasi
@@ -46,3 +46,14 @@ await mount(null, url.href, { config });
 ```
 
 Izinkan origin halaman mengambil file CDN dengan CORS, dan sajikan WebAssembly sebagai `application/wasm`. Sajikan HTML entri aplikasi untuk setiap rute dalam yang digunakan aplikasi Anda. [Penyematan](embedding.md#web) menunjukkan cara memasangnya ke dalam sebuah elemen sebagai gantinya.
+
+## Paket web luring
+
+Tetapkan `web.offline: true` di `nsgo.yaml` untuk menyimpan cache rilis web pada peluncuran daring pertamanya.
+
+```yaml
+web:
+  offline: true
+```
+
+Sajikan direktori yang dipublikasikan melalui HTTPS, atau gunakan `go tool nsgo build -target web -run` di localhost. Service worker menyimpan cache halaman, WebAssembly, skrip, dan sumber daya yang dipaketkan. Kunjungan daring akan memuat versi yang dipublikasikan. Setelah instalasi berhasil dan tab dari rilis sebelumnya ditutup, rilis terbaru dapat diluncurkan dari cache-nya. Permintaan ke layanan daring aplikasi tetap memerlukan koneksi.

@@ -2,7 +2,7 @@
 title: 텍스트
 description: 스팬, 글꼴, 장식, 선택 및 문서와 함께 텍스트를 표시합니다.
 group: 핵심 개념
-order: 53
+order: 83
 ---
 
 ## 텍스트

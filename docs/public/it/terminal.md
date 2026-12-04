@@ -2,7 +2,7 @@
 title: Terminale
 description: Esegui un programma o mostra una sessione remota in una griglia di terminale.
 group: Concetti chiave
-order: 63
+order: 93
 ---
 
 `base/terminal` fornisce una sessione (`Terminal`) e la sua `View`. I desktop eseguono programmi locali; iOS e i browser usano `Options.Conn`, un `io.ReadWriteCloser` collegato a un programma remoto. La sessione appartiene all'app, che la chiude al termine.

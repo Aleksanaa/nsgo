@@ -2,7 +2,7 @@
 title: Lokalisasi
 description: Terjemahkan pesan aplikasi dan ikuti bahasa yang ditampilkannya.
 group: Konsep inti
-order: 62
+order: 92
 ---
 
 ## Pesan

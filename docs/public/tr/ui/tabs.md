@@ -2,7 +2,7 @@
 title: Sekmeler
 description: Bir sekme listesi, bir bölümlü denetim ve sistem sekme çubuğu.
 group: Bileşenler
-order: 40
+order: 60
 ---
 
 `ui.Tabs[T]` birkaç değerden birini bir bölümlü denetim (segmented control) veya bir sekme listesi olarak seçer; uygulama seçilen değerin içeriğini yanında gösterir. Bir sekme listesi tek bir Tab durağıdır: oklar sekmeler arasında dolaşır.

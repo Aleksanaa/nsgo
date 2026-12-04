@@ -200,7 +200,7 @@ go tool nsgo test
 go tool nsgo build
 ```
 
-`build` escribe un paquete de lanzamiento para cada destino que enumera `nsgo.yaml`, dentro de `dist/<name>-<version>-<target>`: un `.app`, un `.ipa`, un `.apk`, los directorios de Windows y Linux, o un sitio web. Todo lo que se va a distribuir también queda en `dist/releases`: la imagen de disco, el programa de instalación, los paquetes de Debian y Arch, los IPA, los APK, el sitio, los miniprogramas y los scripts que instalan la aplicación desde tus lanzamientos de GitHub. [Compilación y distribución](../building.md) cubre instaladores, firma y notarización, publicación, íconos, widgets, App Clips y la App Store.
+`build` escribe un paquete de lanzamiento para cada destino que enumera `nsgo.yaml`, dentro de `dist/<name>-<version>-<target>`: un `.app`, un `.ipa`, un `.apk`, los directorios de Windows y Linux, o un sitio web. Todo lo que se va a distribuir también queda en `dist/releases`: la imagen de disco, el programa de instalación, los paquetes de Debian y Arch, los IPA, los APK, el sitio, los miniprogramas y los scripts que instalan la aplicación desde tus lanzamientos de GitHub. [Compilación y distribución](../building/index.md) cubre instaladores, firma y notarización, publicación, íconos, widgets, App Clips y la App Store.
 
 ## Siguiente
 

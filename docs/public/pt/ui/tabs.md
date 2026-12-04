@@ -2,7 +2,7 @@
 title: Abas
 description: Uma lista de abas, um controle segmentado e a barra de abas do sistema.
 group: Componentes
-order: 40
+order: 60
 ---
 
 `ui.Tabs[T]` escolhe um entre alguns valores, como um controle segmentado ou uma lista de abas; o aplicativo mostra o conteúdo do valor escolhido ao lado. Uma lista de abas é uma única parada de Tab: as setas percorrem as abas.

@@ -2,7 +2,7 @@
 title: Live Activities
 description: Segui qualcosa mentre accade sulla schermata di blocco e nella Dynamic Island, e come Live Update su Android.
 group: Funzionalità di piattaforma
-order: 48
+order: 77
 ---
 
 ## Attivarle
@@ -81,4 +81,4 @@ Il sistema termina un'attività dopo otto ore. `widget.DismissDefault` lascia un
 
 - [Widget](widgets.md): le timeline della schermata Home e della schermata di blocco, disegnate dalla stessa estensione.
 - [Notifiche](notifications.md): il permesso che Android richiede per primo.
-- [Compilazione e distribuzione](building.md): l'estensione e gli entitlement di cui ha bisogno.
+- [Compilazione e distribuzione](building/index.md): l'estensione e gli entitlement di cui ha bisogno.

@@ -2,7 +2,7 @@
 title: 提交變更
 description: 向 NSGo 提交 pull request 的規範，從各後端同步修改到測試、文件與更新日誌項目。
 group: 參與貢獻
-order: 82
+order: 112
 ---
 
 ## 開始之前

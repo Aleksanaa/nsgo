@@ -2,7 +2,7 @@
 title: Notificações
 description: Peça para mostrar notificações, mostre, agende e feche-as, conte-as, mostre o progresso de uma tarefa no ícone do aplicativo e ouça os toques.
 group: Recursos de plataforma
-order: 45
+order: 73
 ---
 
 ## Permissão
@@ -83,4 +83,4 @@ cx.SetTaskProgress(core.TaskProgress{}) // done
 - [Resposta tátil](haptics.md): o feedback que o dispositivo reproduz sob o dedo do usuário.
 - [Serviços da plataforma](services.md): alertas, a área de transferência, arquivos, armazenamento e rede.
 - [Live Activities](live-activities.md): o que o aplicativo acompanha, na Tela Bloqueada e na Dynamic Island.
-- [Compilação e distribuição](building.md): as permissões de que um pacote precisa.
+- [Compilação e distribuição](building/index.md): as permissões de que um pacote precisa.

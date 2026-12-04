@@ -2,7 +2,7 @@
 title: Parçalar ve durumlar
 description: Uygulamanın sahip olduğu hiçbir durumu tutmayın, her parçayı stillendirin ve yardımcı teknolojilere bileşenin ne olduğunu bildirin.
 group: Bileşen yazma
-order: 71
+order: 101
 ---
 
 Stilsiz bir bileşen bir denetimin nasıl davrandığına karar verir ve nasıl görüneceğini onu kullanana bırakır. Bu sayfada, `base`'in kendi denetimlerini oluşturduğu şekilde, açık veya kapalı olabilen bir hap düğmesi olan `Toggle` oluşturulmaktadır.

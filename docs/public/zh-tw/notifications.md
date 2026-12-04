@@ -2,7 +2,7 @@
 title: 通知
 description: 請求顯示通知的權限、顯示、排程與關閉通知、計算數量與在應用程式圖示上顯示任務進度，以及接收點擊事件。
 group: 平台功能
-order: 45
+order: 73
 ---
 
 ## 權限
@@ -83,4 +83,4 @@ cx.SetTaskProgress(core.TaskProgress{}) // done
 - [觸覺回饋](haptics.md)：裝置在使用者指尖下播放的觸覺回饋。
 - [平台服務](services.md)：警告對話框、剪貼簿、檔案、儲存空間與網路連線。
 - [即時動態](live-activities.md)：應用程式在鎖定畫面與動態島上持續追蹤的動態資訊。
-- [建置與發佈](building.md)：封裝檔所需的各項權限設定。
+- [建置與發佈](building/index.md)：封裝檔所需的各項權限設定。

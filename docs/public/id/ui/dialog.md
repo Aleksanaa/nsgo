@@ -2,7 +2,7 @@
 title: Dialog
 description: Permukaan modal, sheet, dan peringatan.
 group: Komponen
-order: 41
+order: 61
 ---
 
 `ui.Dialog` adalah permukaan modal di atas aplikasi yang diredupkan, berupa sheet dari bawah di layar sentuh. `ui.Sheet` adalah panel dari bawah, dan `ui.AlertDialog` meminta pengguna untuk mengonfirmasi.

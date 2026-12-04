@@ -2,7 +2,7 @@
 title: Writing components
 description: Make components other people put in their apps, as NSGo's own base and ui are made.
 group: Writing components
-order: 70
+order: 100
 ---
 
 These pages are for authors of components: a library of controls, a design system or one complex view that apps import as a Go package. They assume [Components and state](../components.md) and [Styles and themes](../styles.md).

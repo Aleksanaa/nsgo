@@ -2,7 +2,7 @@
 title: Terminal
 description: Run a program or show a remote session in a terminal grid.
 group: Core concepts
-order: 63
+order: 93
 ---
 
 `base/terminal` provides a session (`Terminal`) and its unstyled `View`; `ui/terminal` wraps `View` in `ui`'s look for the default context menu and touch key bar. Desktops run local programs; iOS, tvOS, Android arm64 (Android 10 / API 29 and later) and browsers use `Options.Conn`, an `io.ReadWriteCloser` connected to a remote program (Android x86_64 is not supported). The app owns the session and closes it when finished.

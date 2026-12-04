@@ -2,7 +2,7 @@
 title: 文本
 description: 用 span、字体、装饰、选择和文档展示文本。
 group: 核心概念
-order: 53
+order: 83
 ---
 
 ## 一段文本

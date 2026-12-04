@@ -2,7 +2,7 @@
 title: Styles et thèmes
 description: Styles typés, classes Tailwind, styles d’état et thèmes clair et sombre.
 group: Concepts clés
-order: 52
+order: 82
 ---
 
 ## Un style

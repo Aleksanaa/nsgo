@@ -37,4 +37,4 @@ go tool nsgo test ./examples/minigame
 
 `app_test.go` plays a round on a manual clock: three taps score 3, the round ends after 20 seconds, and the best score is shown and stored.
 
-[Mini games](../../docs/public/en/building.md#mini-games) in the building guide cover the rest: subpackages, audio, networking and what is not drawn yet.
+[Mini games](../../docs/public/en/building/mini-programs.md#mini-games) in the building guide cover the rest: subpackages, audio, networking and what is not drawn yet.

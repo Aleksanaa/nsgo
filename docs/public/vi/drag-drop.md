@@ -2,7 +2,7 @@
 title: Kéo và thả
 description: Truyền giá trị ứng dụng giữa các view trong cùng một cửa sổ.
 group: Khái niệm cốt lõi
-order: 57
+order: 87
 ---
 
 `base/dragdrop` kết nối một nguồn (source) và một đích (target) trong cùng một `Area`, nằm trong một cửa sổ. Ứng dụng giữ nguyên các view, kiểu dáng, vùng chọn và hành động xử lý giá trị của mình. Theo mặc định, một nguồn bắt đầu kéo sau 4 điểm dịch chuyển, giữ nguyên thao tác nhấn thông thường.

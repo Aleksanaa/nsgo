@@ -12,7 +12,7 @@ NSGo에는 자체 플러그인 형식이 없습니다. 플랫폼 코드를 작�
 | macOS, iOS, tvOS | purego와 그 `objc` 패키지 | [`nsgo-natives.yaml`](native-libraries.md)에 선언한 dylib 또는 프레임워크 | `NSView` 또는 `UIView` |
 | Windows | `syscall`, COM | `nsgo-natives.yaml`에 선언한 DLL | 자식 창 |
 | Linux | purego | `nsgo-natives.yaml`에 선언한 `.so` | `GtkWidget` |
-| Android | Java 클래스를 통해 | [`android.classes`](building.md#android-네이티브-클래스)의 Java | `View` 클래스 |
+| Android | Java 클래스를 통해 | [`android.classes`](building/configuration.md#android-네이티브-클래스)의 Java | `View` 클래스 |
 | 웹 | `syscall/js`, 페이지의 호스트 모듈 | 호스트 모듈이 가져오는 JavaScript | DOM 요소 |
 | HarmonyOS, watchOS, 미니 프로그램, 터미널 | 순수 Go만 | — | — |
 

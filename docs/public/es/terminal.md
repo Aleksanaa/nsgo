@@ -2,7 +2,7 @@
 title: Terminal
 description: Ejecuta un programa o muestra una sesión remota en una cuadrícula de terminal.
 group: Conceptos básicos
-order: 63
+order: 93
 ---
 
 `base/terminal` proporciona una sesión (`Terminal`) y su `View`. Los equipos de escritorio ejecutan programas locales; iOS y los navegadores usan `Options.Conn`, un `io.ReadWriteCloser` conectado a un programa remoto. La aplicación es propietaria de la sesión y la cierra al finalizar.

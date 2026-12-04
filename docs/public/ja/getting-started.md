@@ -37,7 +37,7 @@ go tool nsgo init
 
 引数が 2 つのときは、テンプレートとディレクトリです。`nsgo init platformer2d hello` は `nsgo init -template platformer2d hello` と同じです。組み込みでもモジュールパスでもないテンプレート名（`platformer2d` など）は、[NSGo Game](https://github.com/nsgo-dev/game) の同名のテンプレート、つまりモジュール `github.com/nsgo-dev/game/template/<name>` を指し、`@version` を付けられます：`nsgo init platformer2d mygame`。
 
-ライブラリは `go get` ではなく `nsgo add <モジュール>` で追加します。書き込む前に `go.mod` と `go.sum` がどう変わるかを示し、プロジェクトの NSGo をリリース以外のバージョンに移すことはありません（[ライブラリの追加](building.md#ライブラリの追加)）。
+ライブラリは `go get` ではなく `nsgo add <モジュール>` で追加します。書き込む前に `go.mod` と `go.sum` がどう変わるかを示し、プロジェクトの NSGo をリリース以外のバージョンに移すことはありません（[ライブラリの追加](libraries.md#ライブラリの追加)）。
 
 ### Go モジュールからのテンプレート
 

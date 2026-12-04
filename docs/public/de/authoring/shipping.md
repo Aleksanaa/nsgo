@@ -2,7 +2,7 @@
 title: "Texte, Tests und Veröffentlichung"
 description: "Texte einer Komponente übersetzen, sie wie Nutzende testen und für andere Apps bereitstellen."
 group: Komponenten schreiben
-order: 74
+order: 104
 ---
 
 ## Texte

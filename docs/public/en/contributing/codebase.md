@@ -2,7 +2,7 @@
 title: The codebase
 description: Where each part of NSGo lives, and the documents that explain why.
 group: Contributing
-order: 81
+order: 111
 ---
 
 NSGo is one Go module. Apps import its packages from the top; each platform's backend sits at the bottom and receives what changed as native views to create, update and remove.

@@ -12,7 +12,7 @@ NSGo には独自のプラグイン形式はありません。プラットフォ
 | macOS、iOS、tvOS | purego とその `objc` パッケージ | [`nsgo-natives.yaml`](native-libraries.md) に宣言した dylib またはフレームワーク | `NSView` または `UIView` |
 | Windows | `syscall`、COM | `nsgo-natives.yaml` に宣言した DLL | 子ウィンドウ |
 | Linux | purego | `nsgo-natives.yaml` に宣言した `.so` | `GtkWidget` |
-| Android | Java クラス経由 | [`android.classes`](building.md#android-ネイティブクラス) の Java | `View` クラス |
+| Android | Java クラス経由 | [`android.classes`](building/configuration.md#android-ネイティブクラス) の Java | `View` クラス |
 | Web | `syscall/js`、ページのホストモジュール | ホストモジュールが読み込む JavaScript | DOM 要素 |
 | HarmonyOS、watchOS、ミニプログラム、ターミナル | 純粋な Go のみ | — | — |
 

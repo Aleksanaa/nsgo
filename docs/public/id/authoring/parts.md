@@ -2,7 +2,7 @@
 title: Bagian dan status
 description: "Tidak menyimpan status milik aplikasi, memberi gaya setiap bagian, dan memberi tahu teknologi asistif apa komponen tersebut."
 group: Menulis komponen
-order: 71
+order: 101
 ---
 
 Komponen tanpa gaya menentukan cara sebuah kontrol berperilaku dan menyerahkan tampilannya kepada siapa pun yang menggunakannya. Halaman ini membangun `Toggle`, sebuah pil yang berada dalam kondisi nyala atau mati, dengan cara yang sama seperti `base` membangun kontrol-kontrolnya.

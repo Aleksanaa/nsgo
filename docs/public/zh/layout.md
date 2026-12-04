@@ -2,7 +2,7 @@
 title: 布局
 description: Flexbox、grid、尺寸与定位，以及安全区域和键盘如何参与布局。
 group: 核心概念
-order: 51
+order: 81
 ---
 
 ## 盒子

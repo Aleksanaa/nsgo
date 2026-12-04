@@ -1,8 +1,8 @@
 ---
 title: Publishing on the web
 description: Publish an NSGo app with document semantics, page metadata and CDN assets.
-group: Toolchain
-order: 24
+group: Build and release
+order: 37
 ---
 
 ## Build the app
@@ -48,3 +48,25 @@ await mount(null, url.href, { config });
 ```
 
 Allow the page's origin to fetch the CDN's files with CORS, and serve WebAssembly as `application/wasm`. Serve app entry HTML for any deep routes your app uses. [Embedding](embedding.md#web) shows how to mount into an element instead.
+
+## Web storage
+
+The default browser backend is `localStorage`, with the existing 5 MiB app quota. Set `web.storage` to `indexeddb` in `nsgo.yaml` to raise the app quota to 64 MiB, subject to the browser's own quota and storage policy. The setting applies to the standalone page and the web loader's embedded mounts.
+
+```yaml
+web:
+  storage: indexeddb
+```
+
+Data is tied to the page's origin and app ID. Switching backends does not migrate data; the former backend still holds its entries. See [Storage](files.md#storage) for handling read and write errors.
+
+## Offline web packages
+
+Set `web.offline: true` in `nsgo.yaml` to cache a web release on its first online launch.
+
+```yaml
+web:
+  offline: true
+```
+
+Serve the published directory over HTTPS, or use `nsgo build -target web -run` on localhost. The service worker caches the page, WebAssembly, scripts and packaged resources. Online visits load the published version. After the installation succeeds and the previous release's tabs close, the latest release can launch from its cache. Requests for an app's online services still need a connection.

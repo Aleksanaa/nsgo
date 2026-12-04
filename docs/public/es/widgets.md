@@ -2,7 +2,7 @@
 title: Widgets
 description: Muestra las vistas de la aplicación en la pantalla de inicio y en la pantalla de bloqueo del iPhone y el iPad, y en el escritorio del Mac.
 group: Funciones de plataforma
-order: 47
+order: 76
 ---
 
 ## Un tipo de widget
@@ -18,9 +18,9 @@ widgets:
 # apple: { app_group: group.dev.example.hello }  # the shared App Group, group.<id> by default
 ```
 
-En las plataformas de Apple, una extensión de widget lo dibuja, y `build` y `dev` la compilan con el compilador Swift de Xcode ([Compilación y distribución](building.md#widgets-y-live-activities)). En Android, el entorno de ejecución Java precompilado dibuja la misma línea temporal como App Widgets. Ambos siguen mostrando el contenido publicado cuando la aplicación se detiene.
+En las plataformas de Apple, una extensión de widget lo dibuja, y `build` y `dev` la compilan con el compilador Swift de Xcode ([Compilación y distribución](building/integration.md#widgets-y-live-activities)). En Android, el entorno de ejecución Java precompilado dibuja la misma línea temporal como App Widgets. Ambos siguen mostrando el contenido publicado cuando la aplicación se detiene.
 
-Para una compilación en zona aislada del Mac App Store, configura `apple.app_group` y proporciona los perfiles de aprovisionamiento de macOS mediante `sign.macos_profile` y `sign.widgets_profile`. Tanto la aplicación como `<id>.widgets` deben pertenecer al mismo equipo y tener derechos (`entitlements`) sobre ese grupo. Las líneas temporales y las imágenes se guardan en su contenedor compartido; las compilaciones directas y de desarrollo para macOS conservan su ubicación existente en el directorio personal. [Firma para tiendas](building.md#paquetes-de-tienda) describe las opciones de compilación.
+Para una compilación en zona aislada del Mac App Store, configura `apple.app_group` y proporciona los perfiles de aprovisionamiento de macOS mediante `sign.macos_profile` y `sign.widgets_profile`. Tanto la aplicación como `<id>.widgets` deben pertenecer al mismo equipo y tener derechos (`entitlements`) sobre ese grupo. Las líneas temporales y las imágenes se guardan en su contenedor compartido; las compilaciones directas y de desarrollo para macOS conservan su ubicación existente en el directorio personal. [Firma para tiendas](building/stores.md) describe las opciones de compilación.
 
 `name` y `description` pueden referenciar mensajes de los catálogos de la aplicación. Cuando lo hacen, la galería de widgets y el marcador de posición usan el idioma del usuario, recurriendo al texto del catálogo de origen si falta una traducción. Un valor que no sea una clave de catálogo se muestra literalmente.
 
@@ -81,4 +81,4 @@ La misma extensión dibuja las Actividades en vivo de la aplicación en la panta
 
 - [Actividades en vivo](live-activities.md): lo que sigue la aplicación mientras sucede.
 - [Notificaciones](notifications.md): las notificaciones e insignias junto a un widget.
-- [Compilación y distribución](building.md): el grupo de aplicaciones que comparte la extensión.
+- [Compilación y distribución](building/index.md): el grupo de aplicaciones que comparte la extensión.

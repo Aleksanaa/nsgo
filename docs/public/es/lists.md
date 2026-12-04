@@ -2,7 +2,7 @@
 title: Listas y desplazamiento
 description: Vistas desplazables con gestos nativos y listas que reciclan filas para cualquier número de elementos.
 group: Conceptos básicos
-order: 55
+order: 85
 ---
 
 ## Una vista desplazable

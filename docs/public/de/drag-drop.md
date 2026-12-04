@@ -2,7 +2,7 @@
 title: Drag and Drop
 description: Anwendungswerte zwischen Views innerhalb eines Fensters übertragen.
 group: Kernkonzepte
-order: 57
+order: 87
 ---
 
 `base/dragdrop` verbindet eine Quelle und ein Ziel in derselben `Area` innerhalb eines Fensters. Die App behält ihre Views, Styles, Auswahl und die Aktion, die den Wert verarbeitet. Eine Quelle startet standardmäßig nach vier Punkten Bewegung, sodass ein normaler Druck erhalten bleibt.

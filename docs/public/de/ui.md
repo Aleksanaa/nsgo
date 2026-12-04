@@ -2,7 +2,7 @@
 title: Komponentenreferenz
 description: Die meistgenutzten Komponenten, ihre Varianten, Zustände und Barrierefreiheit.
 group: Komponenten
-order: 30
+order: 50
 ---
 
 Dies sind die Komponenten von `ui`, im Aussehen von NSGo und dem Theme folgend. Diese Referenz beginnt mit den Komponenten, zu denen eine App zuerst greift; jede Seite beginnt mit dem kürzesten Beispiel und behandelt dann ihre Teile, Zustände und Barrierefreiheit. Die Galerie umfasst jede Komponente, auch solche, die hier noch keine eigene Seite haben.

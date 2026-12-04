@@ -2,7 +2,7 @@
 title: Widget'lar
 description: Uygulamanın görünümlerini iPhone ve iPad'lerin Ana Ekranı'nda ve Kilit Ekranı'nda ve Mac'in masaüstünde gösterin.
 group: Platform özellikleri
-order: 47
+order: 76
 ---
 
 ## Bir widget türü
@@ -18,9 +18,9 @@ widgets:
 # apple: { app_group: group.dev.example.hello }  # the shared App Group, group.<id> by default
 ```
 
-Apple platformlarında onu bir widget uzantısı çizer; `build` ve `dev` bu uzantıyı Xcode'un Swift derleyicisiyle derler ([Derleme ve dağıtım](building.md#araç-takımları-ve-canlı-etkinlikler)). Android'de önceden derlenmiş Java çalışma zamanı aynı zaman çizelgesini App Widgets olarak çizer. İkisi de uygulama durduğunda yayınlanan içeriği göstermeye devam eder.
+Apple platformlarında onu bir widget uzantısı çizer; `build` ve `dev` bu uzantıyı Xcode'un Swift derleyicisiyle derler ([Derleme ve dağıtım](building/integration.md#araç-takımları-ve-canlı-etkinlikler)). Android'de önceden derlenmiş Java çalışma zamanı aynı zaman çizelgesini App Widgets olarak çizer. İkisi de uygulama durduğunda yayınlanan içeriği göstermeye devam eder.
 
-Korumalı alanda çalışan (sandboxed) bir Mac App Store derlemesi için `apple.app_group` ayarlayın ve macOS hazırlama profillerini `sign.macos_profile` ve `sign.widgets_profile` üzerinden sağlayın. Hem uygulama hem de `<id>.widgets` aynı ekibe ait olmalı ve o gruba yetkili olmalıdır. Zaman çizelgeleri ve görüntüler grubun paylaşılan kapsayıcısına gider; doğrudan ve geliştirme macOS derlemeleri mevcut ana dizin konumlarını korur. [Mağaza imzalama](building.md#mağaza-paketleri) derleme seçeneklerini açıklar.
+Korumalı alanda çalışan (sandboxed) bir Mac App Store derlemesi için `apple.app_group` ayarlayın ve macOS hazırlama profillerini `sign.macos_profile` ve `sign.widgets_profile` üzerinden sağlayın. Hem uygulama hem de `<id>.widgets` aynı ekibe ait olmalı ve o gruba yetkili olmalıdır. Zaman çizelgeleri ve görüntüler grubun paylaşılan kapsayıcısına gider; doğrudan ve geliştirme macOS derlemeleri mevcut ana dizin konumlarını korur. [Mağaza imzalama](building/stores.md) derleme seçeneklerini açıklar.
 
 `name` ve `description` uygulamanın kataloglarındaki iletileri adlandırabilir. Bunu yaptıklarında widget galerisi ve yer tutucu kullanıcının dilini kullanır; bir çeviri eksikse kaynak kataloğun metnine geri döner. Katalog anahtarı olmayan bir değer olduğu gibi gösterilir.
 
@@ -81,4 +81,4 @@ Aynı uzantı, uygulamanın Canlı Etkinliklerini Kilit Ekranı'nda ve Dynamic I
 
 - [Canlı Etkinlikler](live-activities.md): uygulamanın olurken izlediği şeyler.
 - [Bildirimler](notifications.md): bir widget'ın yanındaki bildirimler ve rozetler.
-- [Derleme ve dağıtım](building.md): uzantının paylaştığı uygulama grubu.
+- [Derleme ve dağıtım](building/index.md): uzantının paylaştığı uygulama grubu.

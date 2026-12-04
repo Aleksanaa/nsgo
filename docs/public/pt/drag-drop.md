@@ -2,7 +2,7 @@
 title: Arrastar e soltar
 description: Transfira valores da aplicação entre views em uma mesma janela.
 group: Conceitos principais
-order: 57
+order: 87
 ---
 
 `base/dragdrop` conecta uma origem e um destino na mesma `Area`, em uma única janela. O aplicativo mantém suas views, estilos, seleção e a ação que trata o valor. Uma origem começa após quatro pontos de movimento por padrão, deixando um toque comum intacto.

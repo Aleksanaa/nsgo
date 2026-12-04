@@ -200,7 +200,7 @@ go tool nsgo test
 go tool nsgo build
 ```
 
-`build` ghi một gói phát hành cho mỗi nền tảng đích mà `nsgo.yaml` liệt kê, vào `dist/<name>-<version>-<target>`: một `.app`, một `.ipa`, một `.apk`, các thư mục của Windows và Linux, hoặc một trang web. Mọi thứ để phân phối cũng được đặt vào `dist/releases`: ảnh đĩa, chương trình cài đặt, các gói Debian và Arch, IPA, APK, trang web, mini program, và các script cài ứng dụng từ các bản phát hành GitHub của bạn. [Xây dựng và đóng gói phát hành](../building.md) trình bày về trình cài đặt, ký và công chứng (notarization), xuất bản, biểu tượng, widget, App Clip và App Store.
+`build` ghi một gói phát hành cho mỗi nền tảng đích mà `nsgo.yaml` liệt kê, vào `dist/<name>-<version>-<target>`: một `.app`, một `.ipa`, một `.apk`, các thư mục của Windows và Linux, hoặc một trang web. Mọi thứ để phân phối cũng được đặt vào `dist/releases`: ảnh đĩa, chương trình cài đặt, các gói Debian và Arch, IPA, APK, trang web, mini program, và các script cài ứng dụng từ các bản phát hành GitHub của bạn. [Xây dựng và đóng gói phát hành](../building/index.md) trình bày về trình cài đặt, ký và công chứng (notarization), xuất bản, biểu tượng, widget, App Clip và App Store.
 
 ## Tiếp theo
 

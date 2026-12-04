@@ -2,7 +2,7 @@
 title: Styles and themes
 description: Typed styles, Tailwind classes, state styles, and light and dark themes.
 group: Core concepts
-order: 52
+order: 82
 ---
 
 ## A style

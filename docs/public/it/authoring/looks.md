@@ -2,7 +2,7 @@
 title: Aspetto e temi
 description: Prendi i colori dal tema in vigore e dota un componente di varianti e dimensioni.
 group: Scrivere componenti
-order: 72
+order: 102
 ---
 
 Un componente con stile sceglie gli stili e nient'altro: avvolge un componente senza stile, in un pacchetto dedicato come `chipsui`, e mantiene lì il comportamento. I suoi colori provengono dal tema, così segue il tema dell'app, il tema proprio di un pannello e l'aspetto chiaro o scuro senza dover essere ricostruito.

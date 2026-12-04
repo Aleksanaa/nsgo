@@ -2,7 +2,7 @@
 title: Daftar dan pengguliran
 description: Tampilan gulir dengan gestur native, dan daftar yang mendaur ulang baris untuk berapa pun jumlah item.
 group: Konsep inti
-order: 55
+order: 85
 ---
 
 ## Tampilan gulir

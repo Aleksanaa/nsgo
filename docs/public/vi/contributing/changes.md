@@ -2,7 +2,7 @@
 title: Thực hiện thay đổi
 description: "Những gì một pull request gửi lên NSGo cần có: từ việc cập nhật đồng bộ trên mọi backend đến kiểm thử, tài liệu và một dòng trong changelog."
 group: Đóng góp
-order: 82
+order: 112
 ---
 
 ## Trước khi bắt đầu

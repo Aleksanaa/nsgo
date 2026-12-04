@@ -2,7 +2,7 @@
 title: Địa chỉ ứng dụng
 description: Đọc và cập nhật địa chỉ của ứng dụng web thông qua lịch sử trình duyệt.
 group: Khái niệm cốt lõi
-order: 59
+order: 89
 ---
 
 `cx.AppURL()` đọc địa chỉ của ứng dụng dưới dạng một giá trị được theo dõi. Trên web, URL trang ban đầu đã sẵn sàng trước khi thành phần gốc kết xuất, nhờ đó việc tải lại trang hoặc mở liên kết chia sẻ có thể chọn đúng view tương ứng. Ứng dụng tự quyết định cách ánh xạ URL sang các view của mình.

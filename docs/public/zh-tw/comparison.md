@@ -30,8 +30,8 @@ NSGo 在眾多 UI 框架中的定位來自三項選擇：應用程式以 Go（�
 - **最小封裝體積與最快啟動速度。** 在[基準測試](https://nsgo.dev/benchmarks/)中，相同的計數器應用程式在 macOS、Windows 與 Linux 上打包後僅約 8 MB，小於 MyGo、GPUI 與 NSH（NSH 為 33 至 45 MB）；其啟動速度也最快，記憶體佔用亦低於 MyGo 與 GPUI 等直接於 GPU 上繪製的框架。
 - **純 Go 實作。** 引擎、版面配置與各平台後端皆以 Go 撰寫，Go 應用程式無須 C、cgo 或 JavaScript 引擎。
 - **一台 Mac 建置所有平台。** 只要有一台安裝 Go 與 Xcode 的 Mac，即可交叉編譯所有目標平台：無須 NDK、Android SDK、JDK、GTK 或 Windows 工具鏈。
-- **一道指令產出所有發佈檔案。** `nsgo build` 可產出經簽署與公證的 macOS 磁碟映像檔、經簽署的 Windows 安裝程式、deb 與 Arch 套件及 AppImage、Mac App Store、Microsoft Store、Google Play 與 Flathub 套件，以及從 GitHub releases 安裝的腳本（參閱[建置與發佈](building.md)）。
-- **使用各平台自身的更新機制。** 在 macOS 上由 Sparkle、在 Windows 上由 WinSparkle 下載、驗證並安裝下一版本；在 Linux 與 Android 上應用程式會偵測新版並開啟其發佈頁面；在 iOS 上則由 App Store 處理。透過商店安裝的應用程式會交由該商店管理更新（參閱[更新](building.md#更新)）。
+- **一道指令產出所有發佈檔案。** `nsgo build` 可產出經簽署與公證的 macOS 磁碟映像檔、經簽署的 Windows 安裝程式、deb 與 Arch 套件及 AppImage、Mac App Store、Microsoft Store、Google Play 與 Flathub 套件，以及從 GitHub releases 安裝的腳本（參閱[建置與發佈](building/index.md)）。
+- **使用各平台自身的更新機制。** 在 macOS 上由 Sparkle、在 Windows 上由 WinSparkle 下載、驗證並安裝下一版本；在 Linux 與 Android 上應用程式會偵測新版並開啟其發佈頁面；在 iOS 上則由 App Store 處理。透過商店安裝的應用程式會交由該商店管理更新（參閱[更新](building/publishing.md#更新)）。
 - **涵蓋所有平台。** 手機、平板、電視、手錶、桌面與網頁共用同一套引擎與 API，並支援 iOS App Clips、iPhone 與 Mac 小工具，以及實驗性支援微信、QQ、支付寶與抖音小程式。
 - **可嵌入既有應用。** NSGo 應用程式可以作為一個檢視嵌入現有的 iOS、Android、Go 桌面或網頁應用程式中，方便以逐個畫面的方式漸進遷移（參閱[嵌入](embedding.md)）。
 - **快速的開發迴圈。** 儲存 Go 檔案即可重新建置並重啟應用程式；建置錯誤與轉譯期間的 panic 會直接顯示在應用程式畫面上（參閱[執行與除錯](debugging.md)）。

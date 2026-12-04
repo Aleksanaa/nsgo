@@ -2,7 +2,7 @@
 title: Menu
 description: Menu dari pemicu, menu konteks, dan item-itemnya.
 group: Komponen
-order: 42
+order: 62
 ---
 
 `ui.Menu` membuka `ui.MenuItem` dari sebuah tombol: di sampingnya, atau sebagai sheet dari bawah dengan `Presentation: base.PresentSheet`, apa pun perangkatnya. `ui.ContextMenu` membuka item yang sama di posisi penunjuk.

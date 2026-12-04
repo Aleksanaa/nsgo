@@ -2,7 +2,7 @@
 title: Hộp chọn
 description: Một giá trị từ một danh sách, dưới dạng popup hoặc sheet.
 group: Thành phần
-order: 36
+order: 56
 ---
 
 `ui.Select[T]` chọn một trong danh sách các giá trị thuộc bất kỳ kiểu so sánh được nào. Danh sách mở ra bên dưới nút kích hoạt trên mọi thiết bị; `Presentation: base.PresentSheet` thay vào đó mở nó dưới dạng một sheet trượt lên từ dưới, như một ứng dụng điện thoại có thể muốn.

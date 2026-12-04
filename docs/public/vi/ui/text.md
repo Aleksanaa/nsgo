@@ -2,7 +2,7 @@
 title: Văn bản
 description: Đoạn văn, span, liên kết, phông chữ và tài liệu.
 group: Thành phần
-order: 32
+order: 52
 ---
 
 `core.Text` là một đoạn văn được dàn trang bởi bộ máy văn bản của nền tảng. `ui.Text` và `ui.Textf` là các hàm hỗ trợ cho một dòng theo kiểu chữ của `ui`; phần tử vẫn là một `core.Text`, nên nó cũng nhận `Style` và `Spans`.

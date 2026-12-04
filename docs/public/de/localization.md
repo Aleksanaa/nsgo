@@ -2,7 +2,7 @@
 title: Lokalisierung
 description: Die Meldungen einer App übersetzen und der Sprache folgen, die sie anzeigt.
 group: Kernkonzepte
-order: 62
+order: 92
 ---
 
 ## Meldungen

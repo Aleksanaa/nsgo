@@ -2,7 +2,7 @@
 title: Picture in Picture
 description: Play video in iOS, tvOS, macOS, Android and browser Picture in Picture, or show a custom tree on iOS.
 group: Platform features
-order: 45
+order: 74
 ---
 
 On iOS, declare background playback before using Picture in Picture; macOS needs no background mode:

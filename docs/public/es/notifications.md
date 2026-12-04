@@ -2,7 +2,7 @@
 title: Notificaciones
 description: Solicita permiso para mostrar notificaciones, muéstralas, prográmalas y ciérralas, cuéntalas, muestra el progreso de una tarea en el icono de la aplicación y escucha las pulsaciones.
 group: Funciones de plataforma
-order: 45
+order: 73
 ---
 
 ## Permiso
@@ -83,4 +83,4 @@ cx.SetTaskProgress(core.TaskProgress{}) // done
 - [Respuesta háptica](haptics.md): la respuesta que el dispositivo reproduce bajo el dedo del usuario.
 - [Servicios de plataforma](services.md): alertas, portapapeles, archivos, almacenamiento y redes.
 - [Actividades en vivo](live-activities.md): lo que sigue la aplicación, en la pantalla de bloqueo y en la Dynamic Island.
-- [Compilación y distribución](building.md): los permisos que necesita un paquete.
+- [Compilación y distribución](building/index.md): los permisos que necesita un paquete.

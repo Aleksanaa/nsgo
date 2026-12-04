@@ -2,7 +2,7 @@
 title: Thành phần không kiểu dáng
 description: Các điều khiển riêng của NSGo chưa gắn giao diện, dùng để tạo kiểu từng phần hoặc làm nền xây dựng thư viện có kiểu dáng.
 group: Viết thành phần
-order: 73
+order: 103
 ---
 
 `base` chứa mọi điều khiển mà `ui` có, với đầy đủ hành vi, trạng thái và khả năng truy cập nhưng không có giao diện. Mỗi phần đều nhận `Class`, `Style` và `StyleFunc` ([Các phần và trạng thái](parts.md)), nhờ vậy một thư viện hoặc ứng dụng có thiết kế riêng có thể dùng trực tiếp chúng thay cho `ui`, hoặc bọc chúng lại như cách `ui` làm ([Giao diện và chủ đề](looks.md)). Trang này đề cập đến các điều khiển trong [tài liệu tham khảo thành phần](../ui.md); trang trưng bày (gallery) hiển thị từng điều khiển bên cạnh phiên bản `ui` của nó.

@@ -2,7 +2,7 @@
 title: 提交改动
 description: 向 NSGo 提交 pull request 需要什么：每个后端的同样改动、测试、文档和一行更新日志。
 group: 参与项目
-order: 82
+order: 112
 ---
 
 ## 开始之前

@@ -1,8 +1,8 @@
 ---
 title: Embedding
 description: Put an NSGo app inside an iOS, tvOS, Android, desktop or web app of your own.
-group: Toolchain
-order: 23
+group: Build and release
+order: 38
 ---
 
 ## Build an embeddable app
@@ -166,11 +166,11 @@ player.hostEvent("message", { text: "Hello from the page" });
 
 Without a `host` option the loader imports the module `nsgo.yaml`'s `web.host` names and awaits its `createHost(player)` if the module exports it. An app in an element or a frame leaves the browser's history and title to the page.
 
-An embedded mount uses the app's packaged [`web.storage`](building.md#web-storage) setting and stores data under the origin of the page it runs in, not the origin serving its WebAssembly. A sandboxed frame that cannot access browser storage reports that through `cx.Storage().Err()`.
+An embedded mount uses the app's packaged [`web.storage`](web.md#web-storage) setting and stores data under the origin of the page it runs in, not the origin serving its WebAssembly. A sandboxed frame that cannot access browser storage reports that through `cx.Storage().Err()`.
 
 `appearance` (`"light"`, `"dark"` or `"system"`), `locale` and `fontScale` stand in for the browser's, as a native host's settings do, and the player's `setAppearance`, `setLocale` and `setFontScale` change them later. `module`, a compiled `WebAssembly.Module` or a promise of one, lets a page that mounts the app many times download and compile it once.
 
-The loader shows a `progress.nsgo-load-progress` element before the app starts. Style it with CSS, pass `onProgress` in the mount options, or export `onProgress` from `web.host` for the app's own page, where it also takes away the [launch screen](building.md#launch-screen) and leaves its background. The callback replaces the bar and receives `{ loaded, total }` in decoded bytes, with `total` set to `null` when the size is unknown. The loader calls it with `null` when startup ends so it can clear its UI. A compiled `module` skips download progress.
+The loader shows a `progress.nsgo-load-progress` element before the app starts. Style it with CSS, pass `onProgress` in the mount options, or export `onProgress` from `web.host` for the app's own page, where it also takes away the [launch screen](building/configuration.md#launch-screen) and leaves its background. The callback replaces the bar and receives `{ loaded, total }` in decoded bytes, with `total` set to `null` when the size is unknown. The loader calls it with `null` when startup ends so it can clear its UI. A compiled `module` skips download progress.
 
 ```yaml
 web:
@@ -215,5 +215,5 @@ An internal panic on a view's engine goroutine stops that engine, destroys its a
 ## Next
 
 - [Platform services](services.md): what the app asks the platform for.
-- [Building and shipping](building.md): the packages `-embed` makes, and signing them.
+- [Signing and notarizing](building/signing.md): signing the packages `-embed` makes.
 - [Example: A todo app](tutorials/todo.md): the app a host embeds.

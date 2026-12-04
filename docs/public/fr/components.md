@@ -2,7 +2,7 @@
 title: Composants et état
 description: Éléments, composants, signaux et styles.
 group: Concepts clés
-order: 50
+order: 80
 ---
 
 ## Éléments

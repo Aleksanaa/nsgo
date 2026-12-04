@@ -2,7 +2,7 @@
 title: Input
 description: Das Textfeld der Plattform, kontrolliert oder unkontrolliert, mit Fokus und Bildschirmtastatur.
 group: Komponenten
-order: 33
+order: 53
 ---
 
 `ui.Input` ist das Textfeld der Plattform im Erscheinungsbild von `ui`, einzeilig, sofern nicht `Multiline` gesetzt ist. Es besitzt die Felder von `base.Input`, wie jedes gestaltete Feld; `ui.Field` ist dasselbe Feld ohne eigene Größe, in einem Rahmen, der weder dem Zeiger noch dem Fokus folgt; `core.Transparent` in seinem `Background` und `core.Zero` in seiner `BorderWidth` schalten den Kasten ab – für Text, der wie gewöhnlicher Text wirkt, sich aber bearbeiten lässt.

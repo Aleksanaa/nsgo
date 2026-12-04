@@ -2,7 +2,7 @@
 title: Referencia de componentes
 description: Los componentes más usados, sus variantes, estados y accesibilidad.
 group: Componentes
-order: 30
+order: 50
 ---
 
 Estos son los componentes de `ui`, con el aspecto propio de NSGo y siguiendo el tema. Esta referencia comienza con los componentes a los que una aplicación recurre primero; cada página empieza con el ejemplo más breve y luego cubre sus partes, estados y accesibilidad. La galería cubre todos los componentes, incluidos aquellos que aún no tienen una página aquí.

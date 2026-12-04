@@ -12,7 +12,7 @@ NSGo 没有自己的插件格式。写平台代码之前，先在 NSGo 的 API �
 | macOS、iOS、tvOS | purego 及其 `objc` 包 | 在 [`nsgo-natives.yaml`](native-libraries.md) 中声明的 dylib 或框架 | `NSView` 或 `UIView` |
 | Windows | `syscall`、COM | 在 `nsgo-natives.yaml` 中声明的 DLL | 子窗口 |
 | Linux | purego | 在 `nsgo-natives.yaml` 中声明的 `.so` | `GtkWidget` |
-| Android | 经由 Java 类 | [`android.classes`](building.md#android-原生类) 中的 Java | `View` 类 |
+| Android | 经由 Java 类 | [`android.classes`](building/configuration.md#android-原生类) 中的 Java | `View` 类 |
 | Web | `syscall/js`；页面的宿主模块 | 宿主模块导入的 JavaScript | DOM 元素 |
 | HarmonyOS、watchOS、小程序、终端 | 只有纯 Go | — | — |
 

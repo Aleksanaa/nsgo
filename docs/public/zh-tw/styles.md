@@ -2,7 +2,7 @@
 title: 樣式與主題
 description: 型別化樣式、Tailwind 類別、狀態樣式，以及淺色與深色主題。
 group: 核心概念
-order: 52
+order: 82
 ---
 
 ## 樣式

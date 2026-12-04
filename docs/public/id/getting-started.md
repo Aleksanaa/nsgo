@@ -37,7 +37,7 @@ go tool nsgo init
 
 Dua argumen adalah template dan direktori: `nsgo init platformer2d hello` sama dengan `nsgo init -template platformer2d hello`. Nama template yang bukan bawaan maupun path modul, seperti `platformer2d`, adalah template bernama sama dari [NSGo Game](https://github.com/nsgo-dev/game), yaitu modul `github.com/nsgo-dev/game/template/<name>`, dengan `@version` opsional: `nsgo init platformer2d mygame`.
 
-Tambahkan pustaka dengan `nsgo add <modul>` alih-alih `go get`: perintah ini menampilkan apa yang akan diterima `go.mod` dan `go.sum` sebelum menulisnya, dan tidak pernah memindahkan NSGo proyek keluar dari rilisnya ([Menambahkan pustaka](building.md#menambahkan-pustaka)).
+Tambahkan pustaka dengan `nsgo add <modul>` alih-alih `go get`: perintah ini menampilkan apa yang akan diterima `go.mod` dan `go.sum` sebelum menulisnya, dan tidak pernah memindahkan NSGo proyek keluar dari rilisnya ([Menambahkan pustaka](libraries.md#menambahkan-pustaka)).
 
 ### Templat dari modul Go
 

@@ -2,7 +2,7 @@
 title: セレクト
 description: リストから 1 つの値を、ポップアップまたはシートとして選択するコンポーネント。
 group: コンポーネント
-order: 36
+order: 56
 ---
 
 `ui.Select[T]` は、任意の比較可能な型（comparable type）の値のリストから 1 つを選択します。リストはすべてのデバイスでトリガーの下に開きますが、`Presentation: base.PresentSheet` を指定すると、スマートフォンアプリでよく使われるような下からのシートとして代わりに開きます。

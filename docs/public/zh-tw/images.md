@@ -2,7 +2,7 @@
 title: 圖片與圖示
 description: 顯示來自 URL、應用程式資源、位元組或應用程式繪製像素的圖片，並繪製 Lucide 圖示與 SVG。
 group: 核心概念
-order: 54
+order: 84
 ---
 
 ## 顯示圖片

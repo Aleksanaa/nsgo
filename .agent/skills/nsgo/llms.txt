@@ -1,6 +1,6 @@
 # NSGo
 
-> A cross-platform native UI engine with a Go backend: app logic, the reactive graph and layout run in Go, and each platform draws with its own native views, on iOS, Android, macOS, Windows, Linux, the web, tvOS, watchOS and mini programs.
+> A cross-platform native UI engine with a Go backend: app logic, the reactive graph and layout run in Go, and each platform draws with its own native views, on iOS, Android, macOS, Windows, Linux, the web, tvOS, watchOS, HarmonyOS as a preview and mini programs.
 
 NSGo is early, with no stable API: use the latest version (`go get github.com/nsgo-dev/nsgo@latest`) and read its source, `go list -m -f '{{.Dir}}' github.com/nsgo-dev/nsgo`, before relying on a signature. Each page below is Markdown; https://nsgo.dev/llms-full.txt holds them all.
 
@@ -22,8 +22,24 @@ Coding agents can install NSGo's skill, which keeps an app on NSGo's conventions
 
 - [Running and debugging](https://nsgo.dev/docs/debugging.md): Run an app on any target with hot reload, and see its errors, updates, layout, speed and other languages.
 - [Testing](https://nsgo.dev/docs/testing.md): Test an app the way a user uses it, headless or in a native window.
-- [Building and shipping](https://nsgo.dev/docs/building.md): Package an app for every platform, make installers, sign and notarize it, publish it on GitHub and embed it in other apps.
-- [Embedding](https://nsgo.dev/docs/embedding.md): Put an NSGo app inside an iOS, Android, desktop or web app of your own.
+- [Libraries](https://nsgo.dev/docs/libraries.md): Add and remove Go libraries with nsgo add and nsgo remove, use custom registries, and ship libraries’ native code.
+- [Native code](https://nsgo.dev/docs/native-code.md): Call system APIs, ship libraries and show views of your own on each platform, from pure Go to Objective-C, Win32, GTK, Java and the DOM, or put the app in a native project of your own.
+- [Native libraries](https://nsgo.dev/docs/native-libraries.md): Ship prebuilt shared libraries and Apple frameworks with a Go package through NSGo's normal packaging, license and signing steps, and name the Linux packages they need.
+- [Extensions and plugins](https://nsgo.dev/docs/extensions.md): Add commands to nsgo, join its builds with plugins, and run the nsgo a module pins.
+
+## Build and release
+
+- [Building](https://nsgo.dev/docs/building.md): Build an app’s release packages for every target and find what to hand out.
+- [nsgo.yaml](https://nsgo.dev/docs/building/configuration.md): The project file every build reads: targets, build flags and tags, minimum system versions, icons and the launch screen.
+- [System integration](https://nsgo.dev/docs/building/integration.md): Launch at login, open documents and links, receive shares, preview files in QuickLook and ship App Clips.
+- [Installers](https://nsgo.dev/docs/building/installers.md): Disk images, Windows setups and Linux packages for the desktop, and the command-line programs they ship beside the app.
+- [Signing and notarizing](https://nsgo.dev/docs/building/signing.md): Sign packages for every platform, sign Windows downloads with Authenticode and notarize Mac apps.
+- [App stores](https://nsgo.dev/docs/building/stores.md): Build store packages, publish to Google Play and App Store Connect, write store listings, and ship asset packs and Steam depots.
+- [Publishing and updates](https://nsgo.dev/docs/building/publishing.md): Publish on GitHub and itch.io, and let apps update themselves through release channels and phased rollouts.
+- [Publishing on the web](https://nsgo.dev/docs/web.md): Publish an NSGo app with document semantics, page metadata and CDN assets.
+- [Embedding](https://nsgo.dev/docs/embedding.md): Put an NSGo app inside an iOS, tvOS, Android, desktop or web app of your own.
+- [Mini programs and mini games](https://nsgo.dev/docs/building/mini-programs.md): Build Go apps as WeChat, QQ, Alipay and Douyin mini programs and mini games, preview and upload them, and reach their hosts’ APIs.
+- [HarmonyOS](https://nsgo.dev/docs/building/harmonyos.md): Build a HarmonyOS preview of a Go app and sign its HAP.
 
 ## Components
 
@@ -32,6 +48,7 @@ Coding agents can install NSGo's skill, which keeps an app on NSGo's conventions
 - [Text](https://nsgo.dev/docs/ui/text.md): Paragraphs, spans, links, fonts and documents.
 - [Input](https://nsgo.dev/docs/ui/input.md): The platform's text field, controlled or not, with focus and the software keyboard.
 - [Checkbox](https://nsgo.dev/docs/ui/checkbox.md): A check box, checked, unchecked or indeterminate.
+- [Copying components](https://nsgo.dev/docs/copying-components.md): Copy declared Go components such as chat and file-picker into your app with nsgo add, rewrite imports, inspect changes with nsgo diff, and keep their license notices and source records.
 - [Switch](https://nsgo.dev/docs/ui/switch.md): A setting that is on or off, in three sizes.
 - [Select](https://nsgo.dev/docs/ui/select.md): One value from a list, as a popup or a sheet.
 - [Slider](https://nsgo.dev/docs/ui/slider.md): One value, or a range, along a track with the keyboard and the pointer.
@@ -43,9 +60,18 @@ Coding agents can install NSGo's skill, which keeps an app on NSGo's conventions
 
 ## Platform features
 
-- [Platform services](https://nsgo.dev/docs/services.md): Alerts, the clipboard, files, photos, sharing, storage, speech, networking and the app's lifecycle.
-- [Notifications](https://nsgo.dev/docs/notifications.md): Ask to show notifications, show and close them, count them and show a task's progress on the app's icon and hear presses.
-- [Haptics](https://nsgo.dev/docs/haptics.md): Play feedback under the user's finger as a value changes, elements collide or a task ends.
+- [Platform services](https://nsgo.dev/docs/services.md): Alerts, the clipboard, opening links and files, menu icons, the app’s lifecycle, the battery, orientation and system gestures.
+- [Windows and panels](https://nsgo.dev/docs/windows.md): Size, place and layer desktop windows, open panels and tray icons, bind global shortcuts, and read the pointer, displays and full screen.
+- [Keyboard and pointer](https://nsgo.dev/docs/keyboard.md): Keyboard shortcuts and their recorders, polling keys, mouse buttons and pointer lock.
+- [Files and storage](https://nsgo.dev/docs/files.md): Pick and save photos and files, read bundled assets, store settings and data, sync through the cloud and keep secrets.
+- [Networking](https://nsgo.dev/docs/networking.md): Follow the network’s state, load data off the main goroutine, discover local services and download in the background.
+- [Audio and speech](https://nsgo.dev/docs/media.md): Play and loop sounds and streams, render PCM, record from a chosen microphone, show what is playing, recognize speech and speak text.
+- [Location and motion](https://nsgo.dev/docs/location.md): Read location and motion, count steps, watch regions and record motion in the background.
+- [Sign-in and purchases](https://nsgo.dev/docs/accounts.md): Biometrics, OAuth and Sign in with Apple, in-app purchases and store reviews.
+- [Games](https://nsgo.dev/docs/games.md): Mark an app as a game, read gamepads and use Game Center and Play Games services.
+- [Notifications](https://nsgo.dev/docs/notifications.md): Ask to show notifications, show, schedule and close them, give them buttons and replies, count them and show a task's progress on the app's icon and hear presses.
+- [Picture in Picture](https://nsgo.dev/docs/picture-in-picture.md): Play video in iOS, tvOS, macOS, Android and browser Picture in Picture, or show a custom tree on iOS.
+- [Haptics](https://nsgo.dev/docs/haptics.md): Play preset haptic feedback or a timed sequence of pulses.
 - [Widgets](https://nsgo.dev/docs/widgets.md): Show the app's views on the Home Screen and the Lock Screen of iPhones and iPads, and on the Mac's desktop.
 - [Live Activities](https://nsgo.dev/docs/live-activities.md): Follow something as it happens on the Lock Screen and in the Dynamic Island, and as Live Updates on Android.
 - [Permissions](https://nsgo.dev/docs/permissions.md): Check and ask for the system's permissions, open their settings, and guide the user to System Settings on macOS.
@@ -56,14 +82,17 @@ Coding agents can install NSGo's skill, which keeps an app on NSGo's conventions
 - [Layout](https://nsgo.dev/docs/layout.md): Flexbox, grid, sizes and positioning, with the safe area and the keyboard in the layout.
 - [Styles and themes](https://nsgo.dev/docs/styles.md): Typed styles, Tailwind classes, state styles, and light and dark themes.
 - [Text](https://nsgo.dev/docs/text.md): Show text with spans, fonts, decorations, selection and documents.
-- [Images and icons](https://nsgo.dev/docs/images.md): Show a picture from a URL, the app's resources or bytes, and draw Lucide icons and SVGs.
+- [Images and icons](https://nsgo.dev/docs/images.md): Show a picture from a URL, the app's resources, bytes or pixels the app draws, and draw Lucide icons and SVGs.
 - [Lists and scrolling](https://nsgo.dev/docs/lists.md): Scroll views with native gestures, and lists that recycle rows for any number of items.
 - [Navigation](https://nsgo.dev/docs/navigation.md): Native navigation stacks, system headers, modals, menus and tab bars.
+- [Drag and drop](https://nsgo.dev/docs/drag-drop.md): Transfer application values between views in one window, and drag files out of the app.
 - [Forms](https://nsgo.dev/docs/forms.md): Text fields, focus, the software keyboard, switches, pickers and validation.
 - [Animation](https://nsgo.dev/docs/animation.md): Transitions, animated values, layout animation and motion presets that run on the platform's frame clock.
+- [Application addresses](https://nsgo.dev/docs/addresses.md): Read and update a web app's address through browser history.
 - [Canvas and shaders](https://nsgo.dev/docs/canvas.md): Draw 2D graphics on the engine, and fill a view with a GPU fragment shader.
 - [Accessibility](https://nsgo.dev/docs/accessibility.md): Labels, roles, values, actions and focus for screen readers and keyboards.
 - [Localization](https://nsgo.dev/docs/localization.md): Translate an app's messages and follow the language it shows.
+- [Terminal](https://nsgo.dev/docs/terminal.md): Run a program or show a remote session in a terminal grid.
 
 ## Writing components
 

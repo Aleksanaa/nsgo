@@ -2,7 +2,7 @@
 title: Görünümler ve temalar
 description: Yürürlükteki temadan renkler alın ve bir bileşene varyantlar ile boyutlar verin.
 group: Bileşen yazma
-order: 72
+order: 102
 ---
 
 Stilli bir bileşen yalnızca stilleri seçer ve başka hiçbir şey yapmaz: `chipsui` gibi kendi paketinde stilsiz bir bileşeni sarmalar ve davranışını orada tutar. Renkleri temadan gelir; böylece uygulamanın temasını, bir panelin kendi temasını ve açık ya da koyu görünümü yeniden oluşturulmaya gerek kalmadan izler.

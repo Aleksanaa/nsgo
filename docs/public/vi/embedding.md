@@ -1,8 +1,8 @@
 ---
 title: Nhúng ứng dụng
 description: Đặt một ứng dụng NSGo vào bên trong ứng dụng iOS, Android, máy tính để bàn hoặc web của riêng bạn.
-group: Bộ công cụ
-order: 23
+group: Xây dựng và phát hành
+order: 38
 ---
 
 ## Build một ứng dụng có thể nhúng
@@ -208,5 +208,5 @@ Một lỗi panic nội bộ trên goroutine của engine của một view sẽ 
 ## Tiếp theo
 
 - [Dịch vụ nền tảng](services.md): những gì ứng dụng yêu cầu từ nền tảng.
-- [Đóng gói và phát hành](building.md): các gói mà `-embed` tạo ra, và cách ký chúng.
+- [Đóng gói và phát hành](building/index.md): các gói mà `-embed` tạo ra, và cách ký chúng.
 - [Ví dụ: Ứng dụng việc cần làm](tutorials/todo.md): ứng dụng mà các ứng dụng chủ ở trên nhúng vào.

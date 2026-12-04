@@ -2,7 +2,7 @@
 title: Notifikasi
 description: Minta izin menampilkan notifikasi, tampilkan, jadwalkan, dan tutup notifikasi, beri angka dan tampilkan progres tugas pada ikon aplikasi, serta tangkap ketukan.
 group: Fitur platform
-order: 45
+order: 73
 ---
 
 ## Izin
@@ -83,4 +83,4 @@ cx.SetTaskProgress(core.TaskProgress{}) // done
 - [Haptik](haptics.md): umpan balik yang diputar perangkat di bawah jari pengguna.
 - [Layanan platform](services.md): peringatan, clipboard, file, penyimpanan, dan jaringan.
 - [Live Activities](live-activities.md): apa yang diikuti aplikasi, di Layar Terkunci dan di Dynamic Island.
-- [Membangun dan mendistribusikan](building.md): izin yang dibutuhkan sebuah paket.
+- [Membangun dan mendistribusikan](building/index.md): izin yang dibutuhkan sebuah paket.

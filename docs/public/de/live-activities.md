@@ -2,7 +2,7 @@
 title: Live-Aktivitäten
 description: Etwas, während es geschieht, auf dem Sperrbildschirm und in der Dynamic Island verfolgen sowie als Live Updates unter Android.
 group: Plattformfunktionen
-order: 48
+order: 77
 ---
 
 ## Aktivieren
@@ -81,4 +81,4 @@ Das System beendet eine Aktivität nach acht Stunden. `widget.DismissDefault` be
 
 - [Widgets](widgets.md): die Timelines des Home-Bildschirms und des Sperrbildschirms, gezeichnet von derselben Erweiterung.
 - [Benachrichtigungen](notifications.md): die Berechtigung, die Android zuerst anfragt.
-- [Bauen und Ausliefern](building.md): die Erweiterung und die Entitlements, die sie benötigt.
+- [Bauen und Ausliefern](building/index.md): die Erweiterung und die Entitlements, die sie benötigt.

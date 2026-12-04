@@ -2,7 +2,7 @@
 title: Danh sách
 description: Số hàng bất kỳ, chỉ dựng những hàng đang hiển thị, với lựa chọn và kích hoạt.
 group: Thành phần
-order: 38
+order: 58
 ---
 
 `ui.List` hiển thị các hàng trên một scroll view gốc và chỉ dựng những hàng gần màn hình, với lựa chọn, kích hoạt và bàn phím.

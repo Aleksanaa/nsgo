@@ -2,7 +2,7 @@
 title: Từ ngữ, kiểm thử và xuất bản
 description: Dịch nội dung hiển thị của thành phần, kiểm thử như người dùng thực thụ, và cung cấp cho các ứng dụng khác.
 group: Viết thành phần
-order: 74
+order: 104
 ---
 
 ## Từ ngữ

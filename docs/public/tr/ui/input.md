@@ -2,7 +2,7 @@
 title: Giriş alanı
 description: Platformun metin alanı; denetimli veya denetimsiz, odak ve yazılım klavyesiyle.
 group: Bileşenler
-order: 33
+order: 53
 ---
 
 `ui.Input`, `ui`'nin görünümünde platformun metin alanıdır; `Multiline` olmadıkça tek satırdır. Her stilli alan gibi `base.Input`'un alanlarına sahiptir; `ui.Field` kendine ait bir boyutu olmayan, işaretçiyi veya odağı izlemeyen bir kenar içindeki aynı alandır; `Background` içinde `core.Transparent` ve `BorderWidth` içinde `core.Zero`, düz metin gibi okunan ama düzenlenebilen bir metin için kutuyu kapatır.

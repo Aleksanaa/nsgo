@@ -2,7 +2,7 @@
 title: Canvas und Shader
 description: "2D-Grafiken in der Engine zeichnen und eine View mit einem GPU-Fragment-Shader füllen."
 group: Kernkonzepte
-order: 59
+order: 89
 ---
 
 ## Ein Canvas

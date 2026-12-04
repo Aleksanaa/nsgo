@@ -2,7 +2,7 @@
 title: Thanh trượt
 description: Một giá trị hoặc một khoảng giá trị dọc theo rãnh trượt, điều khiển bằng bàn phím và con trỏ.
 group: Thành phần
-order: 37
+order: 57
 ---
 
 `ui.Slider` chọn một giá trị dọc theo rãnh trượt, bằng thao tác kéo, theo bước và bằng bàn phím. Một giá trị là một núm trượt duy nhất; `High` tạo thành một khoảng gồm hai núm.

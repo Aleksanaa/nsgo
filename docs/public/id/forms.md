@@ -2,7 +2,7 @@
 title: Formulir
 description: Kolom teks, fokus, keyboard perangkat lunak, switch, pemilih, dan validasi.
 group: Konsep inti
-order: 57
+order: 87
 ---
 
 ## Kolom teks

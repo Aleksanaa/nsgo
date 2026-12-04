@@ -2,7 +2,7 @@
 title: Mise en page
 description: Flexbox, grille, dimensions et positionnement, avec la zone de sécurité et le clavier dans la mise en page.
 group: Concepts clés
-order: 51
+order: 81
 ---
 
 ## Boîtes

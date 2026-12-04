@@ -2,7 +2,7 @@
 title: 입력 필드
 description: 포커스와 소프트웨어 키보드를 지원하는 제어 또는 비제어 방식의 플랫폼 텍스트 필드.
 group: 컴포넌트
-order: 33
+order: 53
 ---
 
 `ui.Input`은 `ui` 외관을 따르는 플랫폼 텍스트 필드로, `Multiline`을 지정하지 않는 한 한 줄로 표시됩니다. 스타일이 적용된 모든 필드와 마찬가지로 `base.Input`의 필드를 가집니다. `ui.Field`는 자체 크기가 없고 포인터나 포커스를 따라 변하지 않는 테두리 안에 들어 있는 동일한 필드입니다. `Background`에 `core.Transparent`를, `BorderWidth`에 `core.Zero`를 지정하면 박스가 사라져 일반 텍스트처럼 보이지만 편집할 수 있는 필드가 됩니다.

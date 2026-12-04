@@ -15,7 +15,7 @@ These are the rules NSGo's own `base` and `ui` follow, for components other apps
 
 - A component is a type with a `Render` method whose fields' zero values are the usual case. Callbacks are optional: a nil `OnChange` shows a value without changing it.
 - Controlled values come in as functions and leave through callbacks (`On func() bool`, `OnChange func(bool)`), read where they are shown so only that part updates.
-- Ask for `core.PermissionMotion` from a press handler on mobile Safari before starting `WatchMotion`. See [Location and motion](https://nsgo.dev/docs/services.md#location-and-motion).
+- Ask for `core.PermissionMotion` from a press handler on mobile Safari before starting `WatchMotion`. See [Location and motion](https://nsgo.dev/docs/location.md).
 - Relational classes style native element trees on every target: `has-[>svg]:px-3` tests direct icon children, `[&_svg]:size-4 [&_svg]:shrink-0` styles descendant `core.Icon`/`SVGView` nodes, and conditional regions are transparent. `hover:[&_svg]` reads ancestor hover; `[&_svg]:hover` reads each icon. Inline styles win unless the class is important. Use the [styles reference](https://nsgo.dev/docs/styles.md) for the supported selector subset.
 - Each part takes a `Class`, a `Style` and a `StyleFunc` named after it (`DotClass`, `DotStyle`, `DotStyleFunc`). Parts take the control's state through `PartStates`, so `checked:` classes apply while screen readers see one control.
 - For sibling parts that follow a control, mark its view with `peer` and use `peer-checked:`, `peer-disabled:` or `peer-data-invalid:` on later siblings. Use `peer/field` with `peer-checked/field:` for named sources. A peer styles only the siblings after it under the same parent, never earlier siblings or the views inside it. A marker is not made a Tab stop, so `peer-active:` follows only a marker that takes presses. Likewise `active:`, `Style.Active`, `group` and `group-active:` never make a plain view pressable or a Tab stop: give the view or its group a press handler for an active look. Spans and `Screen.HeaderClass` have no siblings: put a span's peer variant on its `Text`.
@@ -36,12 +36,12 @@ These are the rules NSGo's own `base` and `ui` follow, for components other apps
 
 ## Files and packages
 
-- Ship data files under `resources/` and read them with `cx.ReadAsset` from Go. The callback runs on the engine when the bytes are ready. See [Bundled assets](https://nsgo.dev/docs/services.md#bundled-assets).
+- Ship data files under `resources/` and read them with `cx.ReadAsset` from Go. The callback runs on the engine when the bytes are ready. See [Bundled assets](https://nsgo.dev/docs/files.md#bundled-assets).
 - One component to a file, named after it (`iconbutton.go`), with the types only it uses; what several share gets a file of its own.
 - A complex component gets a package of its own whose API drops its name (`dock.Area`, not `dock.DockArea`).
 - Keep unstyled and styled forms in separate packages when both exist, so apps with their own look import no styles.
 
-On HarmonyOS, use Go’s standard file APIs under `cx.DataDir()`, `cx.CacheDir()` or the system’s temporary directory. See [Services](https://nsgo.dev/docs/services.md#storage).
+On HarmonyOS, use Go’s standard file APIs under `cx.DataDir()`, `cx.CacheDir()` or the system’s temporary directory. See [Services](https://nsgo.dev/docs/files.md#storage).
 
 ## Words and tests
 

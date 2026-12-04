@@ -1,8 +1,8 @@
 ---
 title: Incorporação
 description: Coloque um aplicativo NSGo dentro do seu próprio aplicativo iOS, Android, desktop ou web.
-group: Ferramentas
-order: 23
+group: Compilação e publicação
+order: 38
 ---
 
 ## Compile um aplicativo incorporável
@@ -208,5 +208,5 @@ Um panic interno na goroutine do motor de uma view interrompe aquele motor, dest
 ## Próximos passos
 
 - [Serviços de plataforma](services.md): o que o aplicativo solicita à plataforma.
-- [Compilação e distribuição](building.md): os pacotes que `-embed` cria e como assiná-los.
+- [Compilação e distribuição](building/index.md): os pacotes que `-embed` cria e como assiná-los.
 - [Exemplo: Um aplicativo de tarefas](tutorials/todo.md): o aplicativo que um host incorpora.

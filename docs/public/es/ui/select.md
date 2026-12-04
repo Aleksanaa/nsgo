@@ -2,7 +2,7 @@
 title: Selector
 description: Un valor de una lista, como ventana emergente o como hoja.
 group: Componentes
-order: 36
+order: 56
 ---
 
 `ui.Select[T]` elige uno de una lista de valores de cualquier tipo comparable. La lista se abre debajo del disparador en cada dispositivo; `Presentation: base.PresentSheet` la abre en su lugar como una hoja desde la parte inferior, como puede querer una aplicación móvil.

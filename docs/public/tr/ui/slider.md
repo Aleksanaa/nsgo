@@ -2,7 +2,7 @@
 title: Kaydırıcı
 description: Bir iz boyunca klavye ve işaretçiyle seçilen tek bir değer veya bir aralık.
 group: Bileşenler
-order: 37
+order: 57
 ---
 
 `ui.Slider` bir iz boyunca sürükleme, adım ve klavyeyle bir değer seçer. Tek bir değer tek bir tutamaçtır; `High` ise iki tutamaçlı bir aralık oluşturur.

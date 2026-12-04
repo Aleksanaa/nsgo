@@ -2,7 +2,7 @@
 title: Kaydırma
 description: Sayfalama, yaslama, yakınlaştırma ve yenileme ile platformun kaydırma görünümü.
 group: Bileşenler
-order: 39
+order: 59
 ---
 
 `core.Scroll`, platformun kendi kaydırma görünümüdür. Alt öğeleri bir sütunda ya da `Horizontal` ile bir satırda dizilir ve içerik kayarken kabını doldurur.

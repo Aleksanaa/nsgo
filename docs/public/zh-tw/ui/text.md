@@ -2,7 +2,7 @@
 title: 文字
 description: 段落、文字片段、連結、字型與文件。
 group: 元件
-order: 32
+order: 52
 ---
 
 `core.Text` 是由平台文字引擎排版的單一段落。`ui.Text` 與 `ui.Textf` 是使用 `ui` 字體樣式建立單行文字的輔助函式；其元素本質上仍是 `core.Text`，因此同樣接受 `Style` 與 `Spans`。

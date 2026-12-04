@@ -2,7 +2,7 @@
 title: Application addresses
 description: Read and update a web app's address through browser history.
 group: Core concepts
-order: 59
+order: 89
 ---
 
 `cx.AppURL()` reads the application's address as a tracked value. On the web the initial page URL is available before the root renders, so a reload or shared link can choose the same view. An app decides how the URL maps to its views.

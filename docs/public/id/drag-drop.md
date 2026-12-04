@@ -2,7 +2,7 @@
 title: Seret dan lepas
 description: Pindahkan nilai aplikasi antar view dalam satu jendela.
 group: Konsep inti
-order: 57
+order: 87
 ---
 
 `base/dragdrop` menghubungkan sumber dan target di dalam `Area` yang sama, dalam satu jendela. Aplikasi tetap mempertahankan view, gaya, seleksi, dan aksi yang menangani nilai tersebut. Sumber mulai menyeret setelah empat poin perpindahan secara bawaan, sehingga penekanan biasa tetap utuh.

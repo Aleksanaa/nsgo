@@ -2,7 +2,7 @@
 title: Terminal
 description: Exécuter un programme ou afficher une session distante dans une grille de terminal.
 group: Concepts clés
-order: 63
+order: 93
 ---
 
 `base/terminal` fournit une session (`Terminal`) et sa `View`. Les ordinateurs de bureau exécutent des programmes locaux ; iOS et les navigateurs utilisent `Options.Conn`, un `io.ReadWriteCloser` connecté à un programme distant. L’application possède la session et la ferme une fois terminée.

@@ -1,8 +1,8 @@
 ---
 title: Intégration
 description: Intégrer une application NSGo dans votre propre application iOS, Android, desktop ou web.
-group: Chaîne d’outils
-order: 23
+group: Compilation et publication
+order: 38
 ---
 
 ## Compiler une application intégrable
@@ -208,5 +208,5 @@ Un panic interne sur la goroutine moteur d'une vue arrête ce moteur, détruit s
 ## Suite
 
 - [Services plateforme](services.md) : ce que l'application demande à la plateforme.
-- [Compilation et distribution](building.md) : les paquets générés par `-embed`, et comment les signer.
+- [Compilation et distribution](building/index.md) : les paquets générés par `-embed`, et comment les signer.
 - [Exemple : Une application de tâches](tutorials/todo.md) : l'application qu'un hôte intègre.

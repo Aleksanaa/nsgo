@@ -2,7 +2,7 @@
 title: Parti e stati
 description: Non conservare stato posseduto dall'app, stilizza ogni parte e comunica alla tecnologia assistiva cos'è il componente.
 group: Scrivere componenti
-order: 71
+order: 101
 ---
 
 Un componente senza stile decide come si comporta un controllo e lascia a chi lo usa la scelta di come appare. Questa pagina costruisce `Toggle`, una pillola accesa o spenta, nello stesso modo in cui `base` costruisce i propri controlli.

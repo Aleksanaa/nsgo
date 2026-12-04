@@ -49,7 +49,7 @@ Ogni libreria ha:
 - `name`: il nome del file installato, che termina in `.dylib` su macOS, `.dll` su Windows, oppure `.so` o un `.so.*` con versione su Linux. Su iOS e tvOS è quello di un framework, `<Name>.framework`, dove `Name` è composto da lettere ASCII, cifre, `.` e `-`, e inizia e finisce con una lettera o una cifra.
 - Esattamente uno tra `path`, un file relativo a questa directory del pacchetto, e `url`, un URL HTTP(S) della libreria stessa. La versione 2 accetta solo URL https, e un download fallisce quando un reindirizzamento abbandona https. Pubblica le librerie già estratte anziché URL di archivi e, per un framework, solo il suo binario. Gli URL non contengono nomi utente e password incorporati.
 - `sha256`: lo SHA-256 del file originale, obbligatorio per entrambe le sorgenti. Per esempio, `shasum -a 256 lib/macos-arm64/libexample.dylib` lo stampa su macOS.
-- `licenses`: percorsi non vuoti ai file originali di licenza e di avviso, relativi a questa directory del pacchetto. Questi testi vengono distribuiti in `THIRD_PARTY_NOTICES.txt` e arrivano a `core.ThirdPartyNotices()` nelle build di release. La [policy sulle licenze](building.md#note-sulle-licenze) già esistente dell'app, comprese le eccezioni per moduli specifici, si applica in modo indipendente alle licenze native.
+- `licenses`: percorsi non vuoti ai file originali di licenza e di avviso, relativi a questa directory del pacchetto. Questi testi vengono distribuiti in `THIRD_PARTY_NOTICES.txt` e arrivano a `core.ThirdPartyNotices()` nelle build di release. La [policy sulle licenze](building/index.md#note-sulle-licenze) già esistente dell'app, comprese le eccezioni per moduli specifici, si applica in modo indipendente alle licenze native.
 
 I percorsi locali e i link simbolici restano all'interno del pacchetto che li dichiara. NSGo rifiuta campi sconosciuti, checksum non corrispondenti, file per un altro sistema operativo o un'altra architettura e nomi di installazione in conflitto. Due pacchetti possono condividere un file con lo stesso nome e lo stesso checksum. Un file è limitato a 1 GiB.
 
@@ -74,7 +74,7 @@ Lo sviluppo, `-run` e i test sui target usano gli stessi passaggi di selezione d
 NSGo controlla il binario di ogni framework e interrompe la build indicandone il motivo, a meno che non sia:
 
 - una libreria dinamica Mach-O arm64 compilata per la piattaforma del target, dispositivi o simulatore, come indica il suo `LC_BUILD_VERSION`; un file universale fornisce la propria slice arm64; arm64e viene rifiutato;
-- per un sistema operativo minimo non più recente di quello dell'app, `apple.info.MinimumOSVersion` oppure iOS 15.0 e tvOS 17.0 ([Compilazione e distribuzione](building.md#nsgoyaml));
+- per un sistema operativo minimo non più recente di quello dell'app, `apple.info.MinimumOSVersion` oppure iOS 15.0 e tvOS 17.0 ([Compilazione e distribuzione](building/configuration.md));
 - con il nome di installazione `@rpath/<Name>.framework/<Name>`;
 - e che carichi tramite `@rpath` solo framework che i pacchetti dell'app dichiarano per lo stesso target.
 
@@ -105,7 +105,7 @@ linux:
 ```
 
 - `linux` è facoltativo. Le sue chiavi sono `linux_x64` e `linux_arm64`, così un pacchetto che include una libreria su un'architettura e carica quella di sistema sull'altra indica ciò di cui ha bisogno ciascuna.
-- `depends` e `recommends` accettano ciascuno le liste `deb` e `arch`, come `linux.depends` e `linux.recommends` dell'app in [nsgo.yaml](building.md#nsgoyaml): ogni voce di `deb` come la scrive dpkg, ad esempio `libsoup-3.0-0 | libsoup3` o `libavcodec61 (>= 7:7.1)`, e ogni voce di `arch` come la scrive pacman, ad esempio `ffmpeg>=7` o `libpulse: audio output`.
+- `depends` e `recommends` accettano ciascuno le liste `deb` e `arch`, come `linux.depends` e `linux.recommends` dell'app in [nsgo.yaml](building/configuration.md): ogni voce di `deb` come la scrive dpkg, ad esempio `libsoup-3.0-0 | libsoup3` o `libavcodec61 (>= 7:7.1)`, e ogni voce di `arch` come la scrive pacman, ad esempio `ffmpeg>=7` o `libpulse: audio output`.
 - I campi `Depends` e `Recommends` del `.deb` e le righe `depend` e `optdepend` del pacchetto Arch elencano i pacchetti propri di NSGo, poi quelli dell'app, poi quelli di ogni pacchetto Go che la build collega, nell'ordine in cui Go li elenca, omettendo le voci già elencate e la raccomandazione di un pacchetto Go che una voce di `depends` nomina già. Un pacchetto Go che il target o i build tag escludono non aggiunge nulla.
 - Una voce vuota o che contiene un a capo ferma la build indicando il pacchetto Go, così come `linux` in un file della versione 1 o una chiave diversa da queste due.
 - L'AppImage e il Flatpak di una build per gli store non prendono nulla da `linux`.

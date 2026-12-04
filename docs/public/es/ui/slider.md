@@ -2,7 +2,7 @@
 title: Control deslizante
 description: Un valor, o un rango, a lo largo de una pista con el teclado y el puntero.
 group: Componentes
-order: 37
+order: 57
 ---
 
 `ui.Slider` selecciona un valor a lo largo de una pista, mediante arrastre, pasos y el teclado. Un valor corresponde a una sola perilla; `High` crea un rango de dos.

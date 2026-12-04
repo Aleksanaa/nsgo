@@ -2,7 +2,7 @@
 title: Button
 description: Bir basma düğmesi, varyantları ve boyutları ve simge düğmesi.
 group: Bileşenler
-order: 31
+order: 51
 ---
 
 `ui.Button`, `ui`'ın görünümünde, bir pencerenin ihtiyaç duyduğu varyant ve boyutlara sahip bir basma düğmesidir. `OnPress` tamamlanmış bir basışta çalışır.

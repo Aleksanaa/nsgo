@@ -2,7 +2,7 @@
 title: Menu
 description: Un menu da un trigger, un menu contestuale e le loro voci.
 group: Componenti
-order: 42
+order: 62
 ---
 
 `ui.Menu` apre delle `ui.MenuItem` da un pulsante: accanto a esso, oppure come pannello dal basso con `Presentation: base.PresentSheet`, qualunque sia il dispositivo. `ui.ContextMenu` apre le stesse voci in corrispondenza del puntatore.

@@ -200,7 +200,7 @@ go tool nsgo test
 go tool nsgo build
 ```
 
-`build` menulis paket rilis untuk setiap target yang tercantum di `nsgo.yaml`, ke dalam `dist/<name>-<version>-<target>`: sebuah `.app`, sebuah `.ipa`, sebuah `.apk`, direktori Windows dan Linux, atau sebuah situs web. Semua yang akan dibagikan juga ditempatkan di `dist/releases`: image disk, program setup, paket Debian dan Arch, IPA, APK, situs, mini program, dan skrip yang memasang aplikasi dari rilis GitHub Anda. [Membangun dan mendistribusikan](../building.md) membahas installer, penandatanganan dan notarisasi, publikasi, ikon, widget, App Clip, dan App Store.
+`build` menulis paket rilis untuk setiap target yang tercantum di `nsgo.yaml`, ke dalam `dist/<name>-<version>-<target>`: sebuah `.app`, sebuah `.ipa`, sebuah `.apk`, direktori Windows dan Linux, atau sebuah situs web. Semua yang akan dibagikan juga ditempatkan di `dist/releases`: image disk, program setup, paket Debian dan Arch, IPA, APK, situs, mini program, dan skrip yang memasang aplikasi dari rilis GitHub Anda. [Membangun dan mendistribusikan](../building/index.md) membahas installer, penandatanganan dan notarisasi, publikasi, ikon, widget, App Clip, dan App Store.
 
 ## Selanjutnya
 

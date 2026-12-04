@@ -2,7 +2,7 @@
 title: Looks and themes
 description: Take colors from the theme in effect, and give a component variants and sizes.
 group: Writing components
-order: 72
+order: 102
 ---
 
 A styled component chooses styles and nothing else: it wraps an unstyled one, in a package of its own such as `chipsui`, and keeps its behavior there. Its colors come from the theme, so it follows the app's theme, a panel's own theme and the light or dark appearance without being built again.

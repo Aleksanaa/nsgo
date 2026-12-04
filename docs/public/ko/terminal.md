@@ -2,7 +2,7 @@
 title: 터미널
 description: 터미널 그리드에서 프로그램을 실행하거나 원격 세션을 표시합니다.
 group: 핵심 개념
-order: 63
+order: 93
 ---
 
 `base/terminal`은 세션(`Terminal`)과 해당 `View`를 제공합니다. 데스크톱에서는 로컬 프로그램을 실행하며, iOS와 브라우저에서는 원격 프로그램에 연결된 `io.ReadWriteCloser`인 `Options.Conn`을 사용합니다. 앱이 세션을 소유하며, 사용이 끝나면 닫아야 합니다.

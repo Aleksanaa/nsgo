@@ -2,7 +2,7 @@
 title: 输入框
 description: 平台的文本框，受控或非受控，带焦点和软件键盘。
 group: 组件
-order: 33
+order: 53
 ---
 
 `ui.Input` 是 `ui` 外观的平台文本框，除非设置 `Multiline`，否则只有一行。它的字段与 `base.Input` 相同，所有带样式的输入框都是如此；`ui.Field` 是同一种输入框，没有自己的尺寸，边框不随指针和焦点变化；在它的 `Background` 设置 `core.Transparent`、在 `BorderWidth` 设置 `core.Zero` 可关掉外框，用于看起来是纯文本、却可以编辑的文字。

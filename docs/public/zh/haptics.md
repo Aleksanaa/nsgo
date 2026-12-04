@@ -2,7 +2,7 @@
 title: 触感反馈
 description: 播放预设触感反馈或定时的脉冲序列。
 group: 平台功能
-order: 46
+order: 75
 ---
 
 ## 播放

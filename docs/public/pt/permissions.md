@@ -2,12 +2,12 @@
 title: Permissões
 description: Verifique e peça as permissões do sistema, abra suas configurações e guie o usuário até os Ajustes do Sistema no macOS.
 group: Recursos de plataforma
-order: 49
+order: 78
 ---
 
 ## Verificando e pedindo
 
-O sistema deixa para o usuário conceder parte do que um aplicativo pode fazer: o microfone, a câmera, os contatos, os calendários, os lembretes, as fotos, o Bluetooth, a biblioteca de mídia, a localização e as notificações em telefones e Macs, o movimento e a localização em segundo plano em telefones e, no macOS, também Acessibilidade, Gravação de Tela, Monitoramento de Entrada, Acesso Total ao Disco, Gerenciamento de Apps, Ferramentas de Desenvolvedor e Automação de outro aplicativo ([localização e movimento](services.md#localização-e-movimento), [notificações](notifications.md)). `core.Permissions()` os lista como chaves `core.Permission`. `cx.PermissionStatus` responde se o aplicativo tem uma sem perguntar, e `cx.RequestPermission` pergunta com o aviso do sistema onde houver um e ainda não tiver sido perguntado. Peça quando o usuário fizer algo que precise da permissão. Face ID e Touch ID não estão entre elas: `cx.BiometricAvailability` informa sobre eles e `cx.AuthenticateBiometric` pergunta com seu próprio aviso ([biometria](services.md#biometria)).
+O sistema deixa para o usuário conceder parte do que um aplicativo pode fazer: o microfone, a câmera, os contatos, os calendários, os lembretes, as fotos, o Bluetooth, a biblioteca de mídia, a localização e as notificações em telefones e Macs, o movimento e a localização em segundo plano em telefones e, no macOS, também Acessibilidade, Gravação de Tela, Monitoramento de Entrada, Acesso Total ao Disco, Gerenciamento de Apps, Ferramentas de Desenvolvedor e Automação de outro aplicativo ([localização e movimento](location.md), [notificações](notifications.md)). `core.Permissions()` os lista como chaves `core.Permission`. `cx.PermissionStatus` responde se o aplicativo tem uma sem perguntar, e `cx.RequestPermission` pergunta com o aviso do sistema onde houver um e ainda não tiver sido perguntado. Peça quando o usuário fizer algo que precise da permissão. Face ID e Touch ID não estão entre elas: `cx.BiometricAvailability` informa sobre eles e `cx.AuthenticateBiometric` pergunta com seu próprio aviso ([biometria](accounts.md#biometria)).
 
 ```go
 cx.RequestPermission(core.PermissionCamera, func(s core.PermissionStatus) {
@@ -91,7 +91,7 @@ O aplicativo oferecido é o seu bundle, senão o seu executável; `GuideOptions.
 | Android | O microfone, a câmera, os calendários, o Bluetooth e a biblioteca de mídia, onde `android.permissions` os declara |
 | Apple Watch, mini programas | Notificações, localização e movimento por meio de seus serviços; o restante controlado pelo sistema é desconhecido por enquanto |
 
-As permissões de localização e movimento seguem os [sensores de cada plataforma](services.md#localização-e-movimento), e `PermissionNotifications` segue as [notificações](notifications.md). Atividade física usa `PermissionActivityRecognition` (`ACTIVITY_RECOGNITION` no Android, `NSMotionUsageDescription` na Apple), incluindo a pressão da Apple; o movimento bruto do Android continua separado. No Safari móvel, peça `PermissionMotion` a partir de um handler de toque.
+As permissões de localização e movimento seguem os [sensores de cada plataforma](location.md), e `PermissionNotifications` segue as [notificações](notifications.md). Atividade física usa `PermissionActivityRecognition` (`ACTIVITY_RECOGNITION` no Android, `NSMotionUsageDescription` na Apple), incluindo a pressão da Apple; o movimento bruto do Android continua separado. No Safari móvel, peça `PermissionMotion` a partir de um handler de toque.
 
 ## Testes
 
@@ -106,4 +106,4 @@ app.Find("text:The microphone is off")
 ## Próximos passos
 
 - [Notificações](notifications.md): sua própria permissão, badges e toques.
-- [Compilação e distribuição](building.md): os entitlements e as capabilities que um pacote declara.
+- [Compilação e distribuição](building/index.md): os entitlements e as capabilities que um pacote declara.

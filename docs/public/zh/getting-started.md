@@ -62,13 +62,13 @@ cd hello
 
 ### 项目的 NSGo
 
-`go.mod` 里的 `tool` 行把项目固定在它依赖的 NSGo 版本上；缺少这一行的模块可以用 `go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo` 写入。在项目里，版本不同的已安装 `nsgo` 会用同样的参数运行固定的那个，即 `go tool nsgo`，所以无论各人安装的是哪个版本，项目都用同一个 NSGo 构建；`nsgo version` 会说明运行的是哪一个（[模块的 nsgo](building.md#模块的-nsgo)）。`go tool nsgo` 也能单独使用，无需安装任何东西，比如在 CI 里，或者给没有安装 `nsgo` 的队友：
+`go.mod` 里的 `tool` 行把项目固定在它依赖的 NSGo 版本上；缺少这一行的模块可以用 `go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo` 写入。在项目里，版本不同的已安装 `nsgo` 会用同样的参数运行固定的那个，即 `go tool nsgo`，所以无论各人安装的是哪个版本，项目都用同一个 NSGo 构建；`nsgo version` 会说明运行的是哪一个（[模块的 nsgo](extensions.md#模块的-nsgo)）。`go tool nsgo` 也能单独使用，无需安装任何东西，比如在 CI 里，或者给没有安装 `nsgo` 的队友：
 
 ```sh
 go tool nsgo test
 ```
 
-添加库时用 `nsgo add <模块>` 代替 `go get`：它在写入之前先列出 `go.mod` 和 `go.sum` 将发生的变化，并且绝不会把项目的 NSGo 移到正式版本之外（[添加库](building.md#添加库)）。
+添加库时用 `nsgo add <模块>` 代替 `go get`：它在写入之前先列出 `go.mod` 和 `go.sum` 将发生的变化，并且绝不会把项目的 NSGo 移到正式版本之外（[添加库](libraries.md#添加库)）。
 
 ### 来自 Go 模块的模板
 

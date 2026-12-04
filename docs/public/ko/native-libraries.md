@@ -49,7 +49,7 @@ libraries:
 - `name`: 설치될 파일 이름입니다. macOS에서는 `.dylib`, Windows에서는 `.dll`, Linux에서는 `.so` 또는 버전이 붙은 `.so.*`로 끝나야 합니다. iOS와 tvOS에서는 프레임워크 이름 `<Name>.framework`이며, `Name`은 ASCII 문자, 숫자, `.`, `-`로 이루어지고 문자나 숫자로 시작하고 끝나야 합니다.
 - 이 패키지 디렉터리를 기준으로 한 상대 파일 경로인 `path` 또는 라이브러리 자체를 가리키는 HTTP(S) URL인 `url` 중 정확히 하나를 지정합니다. 버전 2는 https URL만 받으며, 리디렉션이 https를 벗어나면 다운로드가 실패합니다. 아카이브 URL이 아니라 압축이 풀린 라이브러리를 게시하고, 프레임워크는 바이너리만 게시하세요. URL에는 사용자 이름이나 비밀번호를 포함하지 마세요.
 - `sha256`: 원본 파일의 SHA-256 해시값으로, 두 소스 방식 모두에서 필수입니다. 예를 들어 macOS에서는 `shasum -a 256 lib/macos-arm64/libexample.dylib` 명령으로 출력할 수 있습니다.
-- `licenses`: 이 패키지 디렉터리를 기준으로 한 원본 라이선스 및 고지 파일의 비어 있지 않은 경로 목록입니다. 이 텍스트는 `THIRD_PARTY_NOTICES.txt`에 포함되어 배포되며, 릴리스 빌드에서 `core.ThirdPartyNotices()`를 통해 확인할 수 있습니다. 정확한 모듈 예외(exact module exception)를 포함한 앱의 기존 [라이선스 정책](building.md#라이선스-고지)은 네이티브 라이선스에도 독립적으로 적용됩니다.
+- `licenses`: 이 패키지 디렉터리를 기준으로 한 원본 라이선스 및 고지 파일의 비어 있지 않은 경로 목록입니다. 이 텍스트는 `THIRD_PARTY_NOTICES.txt`에 포함되어 배포되며, 릴리스 빌드에서 `core.ThirdPartyNotices()`를 통해 확인할 수 있습니다. 정확한 모듈 예외(exact module exception)를 포함한 앱의 기존 [라이선스 정책](building/index.md#라이선스-고지)은 네이티브 라이선스에도 독립적으로 적용됩니다.
 
 로컬 경로와 심볼릭 링크는 선언하는 패키지 내부에 머물러야 합니다. NSGo는 알 수 없는 필드, 체크섬 불일치, 다른 운영체제 또는 아키텍처용 파일, 그리고 충돌하는 설치 파일 이름을 거부합니다. 두 패키지가 체크섬이 동일한 같은 이름의 파일을 공유할 수는 있습니다. 파일 크기는 1 GiB로 제한됩니다.
 
@@ -74,7 +74,7 @@ NSGo는 캐시된 다운로드를 재사용하기 전에 다시 검증하며, �
 NSGo는 각 프레임워크의 바이너리를 검사하며, 다음 조건을 만족하지 않으면 이유를 밝히고 빌드를 중단합니다:
 
 - `LC_BUILD_VERSION`이 나타내는 대로 타겟의 플랫폼(기기 또는 시뮬레이터)용으로 빌드된 arm64 Mach-O 동적 라이브러리여야 합니다. 유니버설 파일은 arm64 슬라이스가 사용됩니다. arm64e는 거부됩니다.
-- 최소 OS가 앱의 최소 버전, 즉 `apple.info.MinimumOSVersion`, 설정하지 않았다면 iOS 15.0 및 tvOS 17.0보다 새롭지 않아야 합니다([빌드 및 배포](building.md#nsgoyaml)).
+- 최소 OS가 앱의 최소 버전, 즉 `apple.info.MinimumOSVersion`, 설정하지 않았다면 iOS 15.0 및 tvOS 17.0보다 새롭지 않아야 합니다([빌드 및 배포](building/configuration.md)).
 - 설치 이름이 `@rpath/<Name>.framework/<Name>`이어야 합니다.
 - `@rpath`를 통해 로드하는 프레임워크는 앱의 패키지가 같은 타겟에 선언한 것뿐이어야 합니다.
 
@@ -105,7 +105,7 @@ linux:
 ```
 
 - `linux`는 선택 사항입니다. 키는 `linux_x64`와 `linux_arm64`이므로, 한 아키텍처에서는 라이브러리를 번들하고 다른 아키텍처에서는 시스템의 라이브러리를 로드하는 패키지도 각각에 필요한 것을 지정할 수 있습니다.
-- `depends`와 `recommends`는 각각 `deb`와 `arch` 목록을 받으며, [nsgo.yaml](building.md#nsgoyaml)에 있는 앱의 `linux.depends` 및 `linux.recommends`와 형식이 같습니다. `deb` 항목은 `libsoup-3.0-0 | libsoup3`, `libavcodec61 (>= 7:7.1)`처럼 dpkg가 쓰는 형식으로, `arch` 항목은 `ffmpeg>=7`, `libpulse: audio output`처럼 pacman이 쓰는 형식으로 적습니다.
+- `depends`와 `recommends`는 각각 `deb`와 `arch` 목록을 받으며, [nsgo.yaml](building/configuration.md)에 있는 앱의 `linux.depends` 및 `linux.recommends`와 형식이 같습니다. `deb` 항목은 `libsoup-3.0-0 | libsoup3`, `libavcodec61 (>= 7:7.1)`처럼 dpkg가 쓰는 형식으로, `arch` 항목은 `ffmpeg>=7`, `libpulse: audio output`처럼 pacman이 쓰는 형식으로 적습니다.
 - `.deb`의 `Depends`와 `Recommends`, Arch 패키지의 `depend` 및 `optdepend` 줄에는 NSGo 자체의 패키지, 앱의 패키지, 빌드가 링크하는 각 Go 패키지의 항목이 차례로 들어가며, Go 패키지의 항목은 Go가 나열하는 순서를 따르고 이미 나열된 항목과 `depends` 항목이 이미 지정한 Go 패키지의 권장 항목은 제외됩니다. 타겟이나 빌드 태그로 제외된 Go 패키지는 아무것도 추가하지 않습니다.
 - 빈 항목이나 줄바꿈이 포함된 항목이 있으면 해당 Go 패키지 이름을 알리며 빌드가 중단됩니다. 버전 1 파일의 `linux`나 이 두 키 이외의 키도 마찬가지입니다.
 - AppImage와 스토어 빌드의 Flatpak은 `linux`에서 아무것도 가져오지 않습니다.

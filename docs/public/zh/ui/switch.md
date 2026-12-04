@@ -2,7 +2,7 @@
 title: 开关
 description: 打开或关闭的设置，有三种尺寸。
 group: 组件
-order: 35
+order: 55
 ---
 
 `ui.Switch` 是立即生效的设置。它不保存值：应用保存它，并在 `OnChange` 中更新。

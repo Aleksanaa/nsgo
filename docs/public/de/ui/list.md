@@ -2,7 +2,7 @@
 title: List
 description: Beliebig viele Zeilen, nur im sichtbaren Bereich aufgebaut, mit Auswahl und Aktivierung.
 group: Komponenten
-order: 38
+order: 58
 ---
 
 `ui.List` stellt Zeilen in einer nativen Scroll-View dar und baut nur die Zeilen in der Nähe des Bildschirms auf – mit Auswahl, Aktivierung und Tastatur.

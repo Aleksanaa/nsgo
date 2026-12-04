@@ -2,7 +2,7 @@
 title: Forms
 description: Text fields, focus, the software keyboard, switches, pickers and validation.
 group: Core concepts
-order: 57
+order: 87
 ---
 
 ## Text fields

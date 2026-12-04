@@ -2,7 +2,7 @@
 title: ライブアクティビティ
 description: ロック画面や Dynamic Island、また Android では Live Updates としてリアルタイムの状況を追従します。
 group: プラットフォーム機能
-order: 48
+order: 77
 ---
 
 ## 有効にする
@@ -81,4 +81,4 @@ state, err := widget.ActivityState(content)  // プッシュの content-state
 
 - [ウィジェット](widgets.md): 同じエクステンションによって描画される、ホーム画面とロック画面のタイムライン。
 - [通知](notifications.md): Android が最初に求めるパーミッション。
-- [ビルドと配信](building.md): エクステンションと、それに必要なエンタイトルメント。
+- [ビルドと配信](building/index.md): エクステンションと、それに必要なエンタイトルメント。

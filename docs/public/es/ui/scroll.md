@@ -2,7 +2,7 @@
 title: Desplazamiento
 description: La vista desplazable de la plataforma, con paginación, ajuste a puntos, zoom y actualización.
 group: Componentes
-order: 39
+order: 59
 ---
 
 `core.Scroll` es la vista desplazable propia de la plataforma. Sus hijos se disponen en columna, o en fila con `Horizontal`, y llena su contenedor mientras el contenido se desplaza.

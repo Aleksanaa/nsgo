@@ -2,7 +2,7 @@
 title: 编写组件
 description: 编写给别人放进应用里的组件，方式与 NSGo 自己的 base 和 ui 相同。
 group: 编写组件
-order: 70
+order: 100
 ---
 
 这些页面写给组件作者：一套控件库、一个设计系统，或者一个由应用以 Go 包引入的复杂视图。阅读前请先了解[组件与状态](../components.md)和[样式与主题](../styles.md)。

@@ -2,7 +2,7 @@
 title: Metin
 description: Metni parçalar, yazı tipleri, süslemeler, seçim ve belgelerle gösterin.
 group: Temel kavramlar
-order: 53
+order: 83
 ---
 
 ## Bir metin

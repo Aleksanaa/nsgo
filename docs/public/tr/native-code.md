@@ -12,7 +12,7 @@ NSGo'nun kendine ait bir eklenti biçimi yoktur. Platform kodu yazmadan önce hi
 | macOS, iOS, tvOS | purego ve `objc` paketi | [`nsgo-natives.yaml`](native-libraries.md) içinde bir dylib ya da framework | Bir `NSView` ya da `UIView` |
 | Windows | `syscall`, COM | `nsgo-natives.yaml` içinde bir DLL | Bir alt pencere |
 | Linux | purego | `nsgo-natives.yaml` içinde bir `.so` | Bir `GtkWidget` |
-| Android | Bir Java sınıfı üzerinden | [`android.classes`](building.md#android-yerel-sınıfları) içinde Java | Bir `View` sınıfı |
+| Android | Bir Java sınıfı üzerinden | [`android.classes`](building/configuration.md#android-yerel-sınıfları) içinde Java | Bir `View` sınıfı |
 | Web | `syscall/js`; sayfanın barındırıcı modülü | Barındırıcı modülün içe aktardığı JavaScript | Bir DOM öğesi |
 | HarmonyOS, watchOS, mini programlar, terminal | Yalnızca saf Go | — | — |
 

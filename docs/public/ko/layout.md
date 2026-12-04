@@ -2,7 +2,7 @@
 title: 레이아웃
 description: 안전 영역과 키보드를 레이아웃에 포함한 Flexbox, 그리드, 크기 및 위치 지정.
 group: 핵심 개념
-order: 51
+order: 81
 ---
 
 ## 박스

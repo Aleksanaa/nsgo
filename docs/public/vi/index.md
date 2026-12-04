@@ -46,7 +46,8 @@ NSGo còn ở giai đoạn đầu: 0.1.0 là bản phát hành đầu tiên, API
 Mỗi trang trả lời một câu hỏi. Một ví dụ mã là một đoạn của một thành phần, trừ khi trang nói khác: `cx` là `*core.Scope` mà thành phần nhận được. Ứng dụng dùng các thành phần của `ui`, vốn có giao diện sẵn; `base` chứa cùng các điều khiển đó nhưng không có giao diện, dành cho tác giả viết thành phần.
 
 - **Bắt đầu**: [cài đặt](getting-started.md), sau đó là các ứng dụng ví dụ được xây dựng từng bước, [ứng dụng việc cần làm](tutorials/todo.md), [ứng dụng ghi chú](tutorials/notes.md) và [các kho GitHub phổ biến](tutorials/repos.md).
-- **Bộ công cụ**: [chạy và gỡ lỗi](debugging.md), [kiểm thử](testing.md), [build và phát hành](building.md) và [nhúng](embedding.md).
+- **Bộ công cụ**: [chạy và gỡ lỗi](debugging.md), [kiểm thử](testing.md), [thư viện](libraries.md) và [tiện ích mở rộng và plugin](extensions.md).
+- **Xây dựng và phát hành**: [xây dựng](building/index.md), [nsgo.yaml](building/configuration.md), [trình cài đặt](building/installers.md), [ký và công chứng](building/signing.md), [cửa hàng ứng dụng](building/stores.md), [phát hành và cập nhật](building/publishing.md), [xuất bản trên web](web.md) và [nhúng](embedding.md).
 - **Thành phần**: [các thành phần dùng nhiều nhất](ui.md), cùng biến thể, trạng thái và khả năng truy cập của chúng.
 - **Khái niệm cốt lõi**: [thành phần và trạng thái](components.md), [bố cục](layout.md), [kiểu dáng](styles.md), [văn bản](text.md), [danh sách](lists.md), [điều hướng](navigation.md), [biểu mẫu](forms.md), [bản địa hóa](localization.md) và các mục khác.
 - **Tính năng nền tảng**: [dịch vụ nền tảng](services.md), [thông báo](notifications.md), [phản hồi xúc giác](haptics.md), [widget](widgets.md), [Live Activities](live-activities.md) và [quyền truy cập](permissions.md).

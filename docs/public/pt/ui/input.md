@@ -2,7 +2,7 @@
 title: Input
 description: O campo de texto da plataforma, controlado ou não, com foco e o teclado virtual.
 group: Componentes
-order: 33
+order: 53
 ---
 
 `ui.Input` é o campo de texto da plataforma com a aparência de `ui`, de uma linha a menos que seja `Multiline`. Ele tem os campos de `base.Input`, como todo campo estilizado; `ui.Field` é o mesmo campo sem tamanho próprio, em uma borda que não segue o ponteiro nem o foco; `core.Transparent` em seu `Background` e `core.Zero` em seu `BorderWidth` desligam a caixa, para um texto que se lê como texto simples mas é editável.

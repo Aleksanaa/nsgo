@@ -2,7 +2,7 @@
 title: Benachrichtigungen
 description: "Um Erlaubnis für Benachrichtigungen bitten, sie anzeigen, planen und schließen, sie zählen, den Fortschritt einer Aufgabe auf dem App-Icon anzeigen und auf Drücke reagieren."
 group: Plattformfunktionen
-order: 45
+order: 73
 ---
 
 ## Berechtigung
@@ -83,4 +83,4 @@ cx.SetTaskProgress(core.TaskProgress{}) // done
 - [Haptik](haptics.md): das Feedback, das das Gerät unter dem Finger des Nutzers abspielt.
 - [Plattformdienste](services.md): Alerts, die Zwischenablage, Dateien, Speicher und Netzwerk.
 - [Live-Aktivitäten](live-activities.md): was die App verfolgt, auf dem Sperrbildschirm und in der Dynamic Island.
-- [Bauen und ausliefern](building.md): die Berechtigungen, die ein Paket braucht.
+- [Bauen und ausliefern](building/index.md): die Berechtigungen, die ein Paket braucht.

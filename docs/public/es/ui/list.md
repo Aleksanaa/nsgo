@@ -2,7 +2,7 @@
 title: Lista
 description: Filas de cualquier cantidad, construidas solo cuando están a la vista, con selección y activación.
 group: Componentes
-order: 38
+order: 58
 ---
 
 `ui.List` renderiza filas en una vista desplazable nativa y construye solo las filas cercanas a la pantalla, con selección, activación y teclado.

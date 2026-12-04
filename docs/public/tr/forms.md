@@ -2,7 +2,7 @@
 title: Formlar
 description: Metin alanları, odak, yazılım klavyesi, anahtarlar, seçiciler ve doğrulama.
 group: Temel kavramlar
-order: 57
+order: 87
 ---
 
 ## Metin alanları

@@ -2,7 +2,7 @@
 title: Kanvas dan shader
 description: "Menggambar grafik 2D di mesin, dan mengisi tampilan dengan fragment shader GPU."
 group: Konsep inti
-order: 59
+order: 89
 ---
 
 ## Sebuah kanvas

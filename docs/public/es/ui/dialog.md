@@ -2,7 +2,7 @@
 title: Cuadro de diálogo
 description: Una superficie modal, una hoja y una alerta.
 group: Componentes
-order: 41
+order: 61
 ---
 
 `ui.Dialog` es una superficie modal sobre la aplicación atenuada, y una hoja desde la parte inferior en pantallas táctiles. `ui.Sheet` es un panel desde la parte inferior, y `ui.AlertDialog` pide confirmación al usuario.

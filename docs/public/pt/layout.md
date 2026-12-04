@@ -2,7 +2,7 @@
 title: Layout
 description: Flexbox, grid, tamanhos e posicionamento, com a área segura e o teclado integrados ao layout.
 group: Conceitos principais
-order: 51
+order: 81
 ---
 
 ## Caixas

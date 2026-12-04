@@ -2,7 +2,7 @@
 title: Button
 description: Un bouton-poussoir, ses variantes et tailles, ainsi que le bouton icône.
 group: Composants
-order: 31
+order: 51
 ---
 
 `ui.Button` est un bouton-poussoir dans l’apparence d’`ui`, doté des variantes et des tailles dont une fenêtre a besoin. `OnPress` s’exécute lors d’un appui complet.

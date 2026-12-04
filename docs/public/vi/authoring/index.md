@@ -2,7 +2,7 @@
 title: Viết thành phần
 description: Xây dựng các thành phần để người khác đưa vào ứng dụng của họ, giống như cách base và ui của NSGo được tạo ra.
 group: Viết thành phần
-order: 70
+order: 100
 ---
 
 Loạt trang này dành cho tác giả của các thành phần: thư viện điều khiển, hệ thống thiết kế hoặc một view phức tạp mà các ứng dụng nhập về dưới dạng gói Go. Tài liệu giả định bạn đã nắm [Thành phần và trạng thái](../components.md) và [Kiểu dáng và giao diện](../styles.md).

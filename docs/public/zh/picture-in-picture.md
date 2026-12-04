@@ -2,7 +2,7 @@
 title: 画中画
 description: 在 iOS、tvOS、macOS、Android 和浏览器画中画中播放视频，或在 iOS 中显示自定义元素树。
 group: 平台功能
-order: 45
+order: 74
 ---
 
 在 iOS 上使用画中画前，先声明后台播放模式；macOS 不需要后台模式：

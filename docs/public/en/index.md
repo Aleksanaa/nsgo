@@ -52,7 +52,8 @@ NSGo is early: 0.1.0 is its first release, its API is not stable yet, and what i
 Every page answers one question. A code example is a fragment of a component unless the page says otherwise: `cx` is the `*core.Scope` a component receives. Apps use `ui`'s components, which have a look; `base` holds the same controls without a look, for authors of components.
 
 - **Get started**: [setup](getting-started.md), then example apps built step by step, [a todo app](tutorials/todo.md), [a notes app](tutorials/notes.md) and [popular GitHub repositories](tutorials/repos.md).
-- **Toolchain**: [running and debugging](debugging.md), [testing](testing.md), [building and shipping](building.md) and [embedding](embedding.md).
+- **Toolchain**: [running and debugging](debugging.md), [testing](testing.md), [libraries](libraries.md) and [extensions and plugins](extensions.md).
+- **Build and release**: [building](building/index.md), [nsgo.yaml](building/configuration.md), [installers](building/installers.md), [signing and notarizing](building/signing.md), [app stores](building/stores.md), [publishing and updates](building/publishing.md), [publishing on the web](web.md) and [embedding](embedding.md).
 - **Components**: [the most-used components](ui.md), their variants, states and accessibility.
 - **Core concepts**: [components and state](components.md), [layout](layout.md), [styles](styles.md), [text](text.md), [lists](lists.md), [navigation](navigation.md), [forms](forms.md), [localization](localization.md) and the rest.
 - **Platform features**: [platform services](services.md), [notifications](notifications.md), [haptics](haptics.md), [widgets](widgets.md), [Live Activities](live-activities.md) and [permissions](permissions.md).

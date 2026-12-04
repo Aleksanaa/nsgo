@@ -2,7 +2,7 @@
 title: Input
 description: The platform's text field, controlled or not, with focus and the software keyboard.
 group: Components
-order: 33
+order: 53
 ---
 
 `ui.Input` is the platform's text field in `ui`'s look, one line unless `Multiline`. It has `base.Input`'s fields, as every styled field does; `ui.Field` is the same field with no size of its own, in a rim that does not follow the pointer or the focus; `core.Transparent` in its `Background` and `core.Zero` in its `BorderWidth` turn the box off, for text that reads as plain text but edits.

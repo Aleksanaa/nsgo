@@ -2,7 +2,7 @@
 title: Texto
 description: Muestra texto con fragmentos, fuentes, decoraciones, selección y documentos.
 group: Conceptos básicos
-order: 53
+order: 83
 ---
 
 ## Un texto

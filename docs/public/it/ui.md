@@ -2,7 +2,7 @@
 title: Riferimento dei componenti
 description: I componenti più usati, le loro varianti, i loro stati e la loro accessibilità.
 group: Componenti
-order: 30
+order: 50
 ---
 
 Questi sono i componenti di `ui`, con l'aspetto di NSGo e conformi al tema. Questo riferimento parte dai componenti a cui un'app ricorre per primi; ogni pagina inizia con l'esempio più breve, poi ne descrive le parti, gli stati e l'accessibilità. La galleria copre ogni componente, compresi quelli che qui non hanno ancora una pagina.

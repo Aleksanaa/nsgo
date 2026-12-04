@@ -2,7 +2,7 @@
 title: 即時動態
 description: 在鎖定畫面與動態島上即時追蹤進行中的事件，並於 Android 上以 Live Updates 顯示。
 group: 平台功能
-order: 48
+order: 77
 ---
 
 ## 啟用設定
@@ -81,4 +81,4 @@ state, err := widget.ActivityState(content)  // the push's content-state
 
 - [小工具](widgets.md)：由同一個擴充功能繪製的主畫面與鎖定畫面時間軸小工具。
 - [通知](notifications.md)：Android 必須先向使用者請求的通知權限。
-- [建置與發佈](building.md)：小工具擴充功能與所需的簽署授權設定。
+- [建置與發佈](building/index.md)：小工具擴充功能與所需的簽署授權設定。

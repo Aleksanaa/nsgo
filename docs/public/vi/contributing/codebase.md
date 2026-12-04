@@ -2,7 +2,7 @@
 title: Cấu trúc mã nguồn
 description: Nơi từng phần của NSGo được đặt và các tài liệu giải thích lý do.
 group: Đóng góp
-order: 81
+order: 111
 ---
 
 NSGo là một Go module duy nhất. Ứng dụng nhập các gói của nó từ tầng trên; backend của từng nền tảng nằm ở tầng dưới và tiếp nhận các thay đổi dưới dạng các view gốc để tạo mới, cập nhật và gỡ bỏ.

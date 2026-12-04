@@ -2,7 +2,7 @@
 title: Accessibilità
 description: Etichette, ruoli, valori, azioni e focus per screen reader e tastiere.
 group: Concetti chiave
-order: 61
+order: 91
 ---
 
 ## Cosa legge uno screen reader

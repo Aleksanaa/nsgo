@@ -2,7 +2,7 @@
 title: 通知
 description: 请求显示通知的权限，显示、定时和关闭通知，为通知加上按钮和回复，在应用图标上显示数字和任务进度并接收点按。
 group: 平台功能
-order: 45
+order: 73
 ---
 
 ## 权限
@@ -130,4 +130,4 @@ cx.SetTaskProgress(core.TaskProgress{}) // 完成
 - [触感反馈](haptics.md)：设备在用户手指下播放的反馈。
 - [平台服务](services.md)：警告框、剪贴板、文件、存储和网络。
 - [实时活动](live-activities.md)：应用跟随的事，显示在锁屏和灵动岛里。
-- [构建与发布](building.md)：应用包需要的权限。
+- [构建与发布](building/index.md)：应用包需要的权限。

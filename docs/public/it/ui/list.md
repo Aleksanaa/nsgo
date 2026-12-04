@@ -2,7 +2,7 @@
 title: List
 description: Righe in qualsiasi numero, costruite solo quando sono visibili, con selezione e attivazione.
 group: Componenti
-order: 38
+order: 58
 ---
 
 `ui.List` mostra le righe su una vista di scorrimento nativa e costruisce solo quelle vicine allo schermo, con selezione, attivazione e tastiera.

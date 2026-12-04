@@ -200,7 +200,7 @@ go tool nsgo test
 go tool nsgo build
 ```
 
-`build`, `nsgo.yaml`'ın listelediği her hedef için `dist/<name>-<version>-<target>` içine bir sürüm paketi yazar: bir `.app`, bir `.ipa`, bir `.apk`, Windows'un ve Linux'un dizinleri ya da bir web sitesi. Dağıtılacak her şey ayrıca `dist/releases` içine de düşer: disk görüntüsü, kurulum programı, Debian ve Arch paketleri, IPA'lar, APK'lar, site, mini programlar ve uygulamayı GitHub sürümlerinizden kuran betikler. [Derleme ve dağıtım](../building.md) yükleyicileri, imzalama ve noterlemeyi, yayınlamayı, simgeleri, widget'ları, App Clip'leri ve App Store'u kapsar.
+`build`, `nsgo.yaml`'ın listelediği her hedef için `dist/<name>-<version>-<target>` içine bir sürüm paketi yazar: bir `.app`, bir `.ipa`, bir `.apk`, Windows'un ve Linux'un dizinleri ya da bir web sitesi. Dağıtılacak her şey ayrıca `dist/releases` içine de düşer: disk görüntüsü, kurulum programı, Debian ve Arch paketleri, IPA'lar, APK'lar, site, mini programlar ve uygulamayı GitHub sürümlerinizden kuran betikler. [Derleme ve dağıtım](../building/index.md) yükleyicileri, imzalama ve noterlemeyi, yayınlamayı, simgeleri, widget'ları, App Clip'leri ve App Store'u kapsar.
 
 ## Sonraki adımlar
 

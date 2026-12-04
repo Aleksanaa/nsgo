@@ -2,7 +2,7 @@
 title: 알림
 description: 알림 표시 권한 요청, 알림 표시·예약·닫기, 배지 카운트 및 앱 아이콘의 작업 진행률 표시, 알림 누름 감지를 다룹니다.
 group: 플랫폼 기능
-order: 45
+order: 73
 ---
 
 ## 권한
@@ -83,4 +83,4 @@ cx.SetTaskProgress(core.TaskProgress{}) // done
 - [햅틱](haptics.md): 사용자의 손가락 아래에서 기기가 재생하는 촉각 피드백.
 - [플랫폼 서비스](services.md): 알림창, 클립보드, 파일, 저장소 및 네트워킹.
 - [Live Activities](live-activities.md): 앱이 잠금 화면과 Dynamic Island에서 추적하는 항목.
-- [빌드 및 배포](building.md): 패키지에 필요한 권한.
+- [빌드 및 배포](building/index.md): 패키지에 필요한 권한.

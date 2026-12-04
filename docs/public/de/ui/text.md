@@ -2,7 +2,7 @@
 title: Text
 description: Absätze, Spans, Links, Schriften und Dokumente.
 group: Komponenten
-order: 32
+order: 52
 ---
 
 `core.Text` ist ein Absatz, den die Text-Engine der Plattform setzt. `ui.Text` und `ui.Textf` sind Hilfsfunktionen für eine Zeile in der Typografie von `ui`; das Element bleibt ein `core.Text` und akzeptiert daher auch `Style` und `Spans`.
