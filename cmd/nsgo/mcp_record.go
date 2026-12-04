@@ -315,8 +315,11 @@ func exportTest(dir string, p automation.ExportParams, steps []recordedStep, win
 		imports = append(imports, `"github.com/nsgo-dev/nsgo/core"`)
 	}
 	imports = append(imports, `"github.com/nsgo-dev/nsgo/nsgotest"`)
-	if root.imp != "" {
-		imports = append(imports, root.imp)
+	// The root's own imports may name core or time, which the scan of fn above has already imported, as fn holds the root: Go refuses a name imported twice.
+	for spec := range strings.SplitSeq(root.imp, "\n") {
+		if spec != "" && !slices.Contains(imports, spec) {
+			imports = append(imports, spec)
+		}
 	}
 	var src bytes.Buffer
 	fmt.Fprintf(&src, "package %s\n\nimport (\n%s\n)\n\n", pkg.name, strings.Join(imports, "\n"))

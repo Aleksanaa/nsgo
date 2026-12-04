@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"go/parser"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -381,6 +383,40 @@ func main() { nsgo.Run(ui.Root, widgets.Option, other.X, yaml.Y) }
 		src, err := exportTest(dir, automation.ExportParams{Root: root}, steps, automation.Window{})
 		if err != nil || imp != "" && !strings.Contains(string(src), "\t"+imp+"\n") {
 			t.Errorf("root %s: %s, %v; want the import %s", root, src, err, imp)
+		}
+	}
+	// A root that names core or time, which the test imports itself, imports each once.
+	writeFiles(t, dir, map[string]string{"main.go": `package main
+
+import (
+	"time"
+
+	"github.com/nsgo-dev/nsgo"
+	"github.com/nsgo-dev/nsgo/core"
+)
+
+func main() { nsgo.Run(App) }
+
+func App(cx *core.Scope) { _ = time.Second }
+`})
+	for _, root := range []string{"func(cx *core.Scope) { App(cx) }", "func(cx *core.Scope) { _ = time.Second; App(cx) }"} {
+		src, err := exportTest(dir, automation.ExportParams{Root: root}, []recordedStep{{line: `app.PressAt("id:a", core.Point{X: 1, Y: 2})`}}, automation.Window{})
+		if err != nil {
+			t.Fatalf("root %s: %v", root, err)
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), "", src, parser.ImportsOnly)
+		if err != nil {
+			t.Fatalf("root %s: %v\n%s", root, err, src)
+		}
+		seen := map[string]bool{}
+		for _, imp := range f.Imports {
+			if seen[imp.Path.Value] {
+				t.Errorf("root %s imports %s twice:\n%s", root, imp.Path.Value, src)
+			}
+			seen[imp.Path.Value] = true
+		}
+		if !seen[`"github.com/nsgo-dev/nsgo/core"`] {
+			t.Errorf("root %s does not import core:\n%s", root, src)
 		}
 	}
 	for _, root := range []string{"v2.Root", "missing.Root", "ui.New(missing.X)"} {
