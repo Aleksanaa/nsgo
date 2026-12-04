@@ -17,8 +17,7 @@ import (
 	projectcfg "github.com/nsgo-dev/nsgo/project"
 )
 
-// templates are the apps nsgo init writes of its own: a Go app. Others are
-// module templates, such as NSGo Game's and TSX's (init_module.go).
+// templates are the apps nsgo init writes of its own: a Go app. Others are module templates, such as NSGo's own (nsgoTemplates) and NSGo Game's (init_module.go).
 var templates = []string{"go"}
 
 type initData struct{ Name, ID, Module, Slug string }

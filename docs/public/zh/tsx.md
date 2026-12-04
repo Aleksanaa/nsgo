@@ -33,7 +33,7 @@ function App() {
 mount(App);
 ```
 
-`nsgo init -template github.com/nsgo-dev/nsgo#tsx` 会写出这样一个应用，`examples/tsx` 也是一个例子。启用 TSX 插件后，`nsgo dev` 和 `nsgo build` 会提前编译 TSX，所以发布的包里不带编译器；`go run` 和 `go test` 则在应用启动时编译。两种方式都不需要 Node。
+`nsgo init -template tsx` 会写出这样一个应用，`examples/tsx` 也是一个例子。启用 TSX 插件后，`nsgo dev` 和 `nsgo build` 会提前编译 TSX，所以发布的包里不带编译器；`go run` 和 `go test` 则在应用启动时编译。两种方式都不需要 Node。
 
 ## TSX 插件
 

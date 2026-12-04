@@ -56,7 +56,7 @@ cd hello
 | `go.mod` | 模块，名称取自 `-module`，未指定时取目录名；依赖运行 `init` 的那个 NSGo，并把它作为工具运行 |
 | `go.sum` | 应用所需依赖的校验和，由 `init` 用 `go mod tidy` 填好 |
 
-在已有的模块里，不带 `-module` 的 `nsgo init` 把应用写进当前目录；`go.mod` 缺少 NSGo 的 `require` 和 `tool` 行时会补上，其余内容不变。`nsgo` 的开发构建没有可依赖的版本，写出的 `go.mod` 不含这两行，并打印补上它们的 `go get` 命令。`nsgo init -template github.com/nsgo-dev/nsgo#tsx` 会生成 TSX 应用，`#tsx-mixed` 则生成一个入口用 TSX、内部使用 Go 组件的应用：它们是 NSGo 的模块模板，`init` 会把它们启用的 [TSX 插件](tsx.md#tsx-插件)加入 `go.mod`。
+在已有的模块里，不带 `-module` 的 `nsgo init` 把应用写进当前目录；`go.mod` 缺少 NSGo 的 `require` 和 `tool` 行时会补上，其余内容不变。`nsgo` 的开发构建没有可依赖的版本，写出的 `go.mod` 不含这两行，并打印补上它们的 `go get` 命令。`nsgo init -template tsx` 会生成 TSX 应用，`tsx-mixed` 则生成一个入口用 TSX、内部使用 Go 组件的应用：它们是 NSGo 的模块模板，`init` 从 `github.com/nsgo-dev/nsgo` 中取与自身相同版本的模板（开发构建取 `main`；`-template tsx@v0.6.0` 可指定其他版本），并把它们启用的 [TSX 插件](tsx.md#tsx-插件)加入 `go.mod`。
 
 给两个参数时，分别是模板和目录：`nsgo init platformer2d hello` 等同于 `nsgo init -template platformer2d hello`。既不是内置模板也不是模块路径的模板名（例如 `platformer2d`）指 [NSGo Game](https://github.com/nsgo-dev/game) 中同名的模板，即模块 `github.com/nsgo-dev/game/template/<name>`，可以加 `@version`：`nsgo init platformer2d mygame`。
 

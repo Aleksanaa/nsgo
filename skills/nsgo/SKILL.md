@@ -22,13 +22,13 @@ Bind translated control words with their `…Func` fields to keep focus and inpu
 ## Create and run
 
 ```sh
-nsgo init -module example.com/hello hello   # app.go, app_test.go, nsgo.yaml, .gitignore, go.mod pinning this nsgo; -template github.com/nsgo-dev/nsgo#tsx, #tsx-mixed, or #server-todolist / #server-tsx-todolist for a to-do list with a gin + GORM + Postgres server deployed apart
+nsgo init -module example.com/hello hello   # app.go, app_test.go, nsgo.yaml, .gitignore, go.mod pinning this nsgo; -template tsx, tsx-mixed, or server-todolist / server-tsx-todolist for a to-do list with a gin + GORM + Postgres server deployed apart, NSGo's module templates at this nsgo's version
 cd hello
 nsgo dev           # hot reload; -target web, ios_simulator, android, tvos_simulator, watchos_simulator
 nsgo doctor        # which targets this machine builds and runs, and what it lacks
 ```
 
-Commands are written `nsgo X`, the installed command (`brew install nsgo-dev/tap/nsgo`, `curl -fsSL https://nsgo.dev/install.sh | sh` or `go install github.com/nsgo-dev/nsgo/cmd/nsgo@latest`). Where `nsgo` is not on `PATH`, as in CI, run `go tool nsgo X` in the module instead, at the version its `tool` line, which `nsgo init` writes, pins. In an existing module, `nsgo init` adds only the `require` and `tool` lines `go.mod` lacks. `nsgo init <template> <dir>` takes the template first, as `-template` does; a name that is neither built in nor a module path, such as `platformer2d`, is NSGo Game's template `github.com/nsgo-dev/game/template/<name>`.
+Commands are written `nsgo X`, the installed command (`brew install nsgo-dev/tap/nsgo`, `curl -fsSL https://nsgo.dev/install.sh | sh` or `go install github.com/nsgo-dev/nsgo/cmd/nsgo@latest`). Where `nsgo` is not on `PATH`, as in CI, run `go tool nsgo X` in the module instead, at the version its `tool` line, which `nsgo init` writes, pins. In an existing module, `nsgo init` adds only the `require` and `tool` lines `go.mod` lacks. `nsgo init <template> <dir>` takes the template first, as `-template` does; a name that is neither built in, one of NSGo's module templates, nor a module path, such as `platformer2d`, is NSGo Game's template `github.com/nsgo-dev/game/template/<name>`.
 
 Any command `X` that `nsgo` does not build in runs an extension: the module's `go.mod` tool named `X` or `nsgo-X` with `go tool`, else `nsgo-X` on `PATH`; built-ins win. A plugin, a `go.mod` tool `nsgo.yaml`'s `plugins` enables by package path, joins `build`, `dev`, `check` and `test`; `-plugin name.setting=value` sets one of its settings for a run. [Plugins](https://nsgo.dev/docs/building.md#plugins) An `nsgo` on `PATH` runs the module's pinned `go tool nsgo` first when the versions differ (`NSGO_NO_DELEGATE=1` turns it off); `nsgo version` says which ran. [Extensions](https://nsgo.dev/docs/building.md#extensions)
 

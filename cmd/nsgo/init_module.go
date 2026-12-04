@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,26 @@ import (
 	"strings"
 	"text/template"
 )
+
+// nsgoTemplates are the module templates in NSGo's own module, nsgoModule, which init takes by name, such as nsgo init tsx myapp, at nsgoTemplateVersion.
+var nsgoTemplates = []string{"tsx", "tsx-mixed", "server-todolist", "server-tsx-todolist"}
+
+// nsgoTemplateVersion is the version of NSGo's module whose templates an nsgo of version tool writes: its own, so that a template matches the tool and the go.mod init pins, or main's for a development build, which has no version the module proxy serves.
+func nsgoTemplateVersion(tool string) string {
+	if tool == "" || strings.Contains(tool, "+") {
+		return "main"
+	}
+	return tool
+}
+
+// expandTemplate turns a template name, with an optional @version, into the module template it names: one of nsgoTemplates is NSGo's own, at this nsgo's version unless given, and another that is neither built in nor a module path is NSGo Game's, which game reports.
+func expandTemplate(kind string) (expanded string, game bool) {
+	name, version, hasVersion := strings.Cut(kind, "@")
+	if slices.Contains(nsgoTemplates, name) && (!hasVersion || version != "" && !strings.ContainsAny(version, "@#/")) {
+		return nsgoModule + "@" + cmp.Or(version, nsgoTemplateVersion(toolVersion())) + "#" + name, false
+	}
+	return expandGameTemplate(kind)
+}
 
 // gameTemplates is the module path that, followed by a template's name, is one of NSGo Game's templates, so that nsgo init platformer2d mygame needs no module path.
 const gameTemplates = "github.com/nsgo-dev/game/template/"
@@ -33,7 +54,7 @@ func expandGameTemplate(kind string) (string, bool) {
 }
 
 func noTemplateError(kind string) error {
-	return fmt.Errorf("init: no template %q; use %s, an NSGo Game template such as platformer2d (%s), or a module path with optional @version and #name", kind, strings.Join(templates, ", "), gameTemplateList)
+	return fmt.Errorf("init: no template %q; use %s, an NSGo Game template such as platformer2d (%s), or a module path with optional @version and #name", kind, strings.Join(slices.Concat(templates, nsgoTemplates), ", "), gameTemplateList)
 }
 
 func parseModuleTemplate(kind string) (module, version, name string, ok bool) {
@@ -50,7 +71,11 @@ func parseModuleTemplate(kind string) (module, version, name string, ok bool) {
 		}
 		name = localName
 	}
-	if !hasVersion {
+	switch {
+	case hasVersion:
+	case module == nsgoModule:
+		version = nsgoTemplateVersion(toolVersion())
+	default:
 		version = "latest"
 	}
 	return module, version, name, true
@@ -75,7 +100,7 @@ func openModuleTemplateRoot(moduleDir, module, name string) (*os.Root, error) {
 // initModuleTemplate writes the template kind names into dir. Its go.mod.tmpl, or else the go.mod init writes as for a built-in template outside any module or with -module, makes dir a new module, which completeModule completes as it does a built-in template's, keeping the template's own lines; otherwise the module enclosing dir, at enclosing, gets the lines it lacks.
 func initModuleTemplate(ctx context.Context, dir, kind string, data initData, enclosing string) error {
 	given := kind
-	kind, game := expandGameTemplate(kind)
+	kind, game := expandTemplate(kind)
 	module, version, name, ok := parseModuleTemplate(kind)
 	if !ok {
 		return noTemplateError(given)
@@ -87,7 +112,7 @@ func initModuleTemplate(ctx context.Context, dir, kind string, data initData, en
 		}
 		return err
 	}
-	src, err := openModuleTemplateRoot(moduleDir, module, name)
+	src, err := openModuleTemplateRoot(moduleDir, module+"@"+version, name)
 	if err != nil {
 		return err
 	}
@@ -111,7 +136,7 @@ func initModuleTemplate(ctx context.Context, dir, kind string, data initData, en
 
 func listInitTemplates(ctx context.Context, w io.Writer, kind string) error {
 	if slices.Contains(templates, kind) {
-		for _, name := range templates {
+		for _, name := range slices.Concat(templates, nsgoTemplates) {
 			if _, err := fmt.Fprintln(w, name); err != nil {
 				return err
 			}
@@ -119,7 +144,7 @@ func listInitTemplates(ctx context.Context, w io.Writer, kind string) error {
 		return nil
 	}
 	given := kind
-	kind, _ = expandGameTemplate(kind)
+	kind, _ = expandTemplate(kind)
 	module, version, name, ok := parseModuleTemplate(kind)
 	if !ok {
 		return noTemplateError(given)
@@ -131,7 +156,7 @@ func listInitTemplates(ctx context.Context, w io.Writer, kind string) error {
 	if err != nil {
 		return err
 	}
-	root, err := openModuleTemplateRoot(moduleDir, module, "")
+	root, err := openModuleTemplateRoot(moduleDir, module+"@"+version, "")
 	if err != nil {
 		return err
 	}

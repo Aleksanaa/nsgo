@@ -96,7 +96,7 @@ func TestInitTemplates(t *testing.T) {
 	}
 }
 
-// tsxTemplates are the TSX module templates this checkout holds, which nsgo init -template github.com/nsgo-dev/nsgo#<name> writes.
+// tsxTemplates are the TSX module templates this checkout holds, which nsgo init -template <name> writes.
 var tsxTemplates = []string{"tsx", "tsx-mixed", "server-tsx-todolist"}
 
 // goModuleTemplates are the module templates this checkout holds whose app is Go's.

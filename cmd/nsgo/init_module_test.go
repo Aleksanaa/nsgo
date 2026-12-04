@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -240,7 +241,7 @@ func TestInitModuleNamedTemplates(t *testing.T) {
 	if err := listInitTemplates(t.Context(), &buf, "go"); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := buf.String(), "go\n"; got != want {
+	if got, want := buf.String(), "go\ntsx\ntsx-mixed\nserver-todolist\nserver-tsx-todolist\n"; got != want {
 		t.Errorf("builtin list = %q, want %q", got, want)
 	}
 
@@ -328,6 +329,74 @@ func TestInitGameTemplateName(t *testing.T) {
 	err := initApp(t.Context(), filepath.Join(t.TempDir(), "mygame"), "", "example.com/mygame", "nosuch")
 	if err == nil || !strings.Contains(err.Error(), `no template "nosuch"`) || !strings.Contains(err.Error(), gameTemplateList) {
 		t.Errorf("initApp(nosuch) = %v, want a refusal naming the template and NSGo Game's list", err)
+	}
+}
+
+func TestExpandTemplate(t *testing.T) {
+	for kind, want := range map[string]string{
+		"tsx":                        nsgoModule + "@main#tsx",
+		"server-todolist":            nsgoModule + "@main#server-todolist",
+		"server-tsx-todolist@v0.6.0": nsgoModule + "@v0.6.0#server-tsx-todolist",
+		"tsx@":                       "tsx@",
+		"platformer2d":               gameTemplates + "platformer2d",
+		"go":                         "go",
+		nsgoModule + "#tsx":          nsgoModule + "#tsx",
+	} {
+		if got, _ := expandTemplate(kind); got != want {
+			t.Errorf("expandTemplate(%q) = %q, want %q", kind, got, want)
+		}
+	}
+	if _, version, name, _ := parseModuleTemplate(nsgoModule + "#tsx"); version != "main" || name != "tsx" {
+		t.Errorf("NSGo's module without a version is at %q, %q; want this development build's main", version, name)
+	}
+	for tool, want := range map[string]string{"v0.6.0": "v0.6.0", "v0.6.1-0.20261204135856-ff27dd89d257": "v0.6.1-0.20261204135856-ff27dd89d257", "v0.6.1-0.20261204135856-ff27dd89d257+dirty": "main", "": "main"} {
+		if got := nsgoTemplateVersion(tool); got != want {
+			t.Errorf("nsgoTemplateVersion(%q) = %q, want %q", tool, got, want)
+		}
+	}
+}
+
+// TestNSGoTemplatesAreTheModules keeps the names init takes in step with NSGo's template directory.
+func TestNSGoTemplatesAreTheModules(t *testing.T) {
+	names, _, err := moduleTemplateNames(os.DirFS(filepath.Join("..", "..", "template")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := slices.Sorted(slices.Values(names)), slices.Sorted(slices.Values(nsgoTemplates)); !slices.Equal(got, want) {
+		t.Errorf("template/ holds %q; nsgoTemplates names %q", got, want)
+	}
+}
+
+// TestInitNSGoTemplateName writes NSGo's template by name at this nsgo's version, main's for a development build, not the latest release.
+func TestInitNSGoTemplateName(t *testing.T) {
+	proxy := t.TempDir()
+	for _, version := range []string{"v1.0.0", "v1.1.0"} {
+		addTemplateVersion(t, proxy, nsgoModule, version, map[string][]byte{
+			"tsx/nsgo.yaml": []byte("name: {{printf \"%q\" .Name}}\nid: {{.ID}}\nversion: 0.1.0\n"),
+			"tsx/main.go":   []byte("package main\nfunc main() { println(\"" + version + "\") }\n"),
+		})
+	}
+	// main resolves to v1.0.0, older than the latest release, as main's tip does to a pseudo-version.
+	dir := filepath.Join(proxy, filepath.FromSlash(nsgoModule), "@v")
+	if err := os.WriteFile(filepath.Join(dir, "main.info"), []byte(`{"Version":"v1.0.0","Time":"2026-11-19T00:00:00Z"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.FileServer(http.Dir(proxy)))
+	t.Cleanup(server.Close)
+	t.Setenv("GOFLAGS", "-modcacherw")
+	t.Setenv("GOPROXY", server.URL+",direct")
+	t.Setenv("GOSUMDB", "off")
+	t.Setenv("GONOPROXY", "*")
+	t.Setenv("GOMODCACHE", t.TempDir())
+
+	for kind, want := range map[string]string{"tsx": "v1.0.0", "tsx@v1.1.0": "v1.1.0", nsgoModule + "#tsx": "v1.0.0", nsgoModule + "@latest#tsx": "v1.1.0"} {
+		dir := filepath.Join(t.TempDir(), "myapp")
+		if err := initApp(t.Context(), dir, "", "example.com/myapp", kind); err != nil {
+			t.Fatalf("initApp(%q): %v", kind, err)
+		}
+		if got, err := os.ReadFile(filepath.Join(dir, "main.go")); err != nil || !strings.Contains(string(got), want) {
+			t.Errorf("initApp(%q) main.go = %q, %v; want %s", kind, got, err, want)
+		}
 	}
 }
 

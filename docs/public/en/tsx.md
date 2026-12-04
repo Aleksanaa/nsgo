@@ -33,7 +33,7 @@ function App() {
 mount(App);
 ```
 
-`nsgo init -template github.com/nsgo-dev/nsgo#tsx` writes one, and `examples/tsx` is another. With the TSX plugin, `nsgo dev` and `nsgo build` compile the TSX ahead of time, so packages ship no compiler; `go run` and `go test` compile it as the app starts. No Node is needed either way.
+`nsgo init -template tsx` writes one, and `examples/tsx` is another. With the TSX plugin, `nsgo dev` and `nsgo build` compile the TSX ahead of time, so packages ship no compiler; `go run` and `go test` compile it as the app starts. No Node is needed either way.
 
 ## The TSX plugin
 
