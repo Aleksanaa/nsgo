@@ -79,7 +79,7 @@ go tool nsgo dev -preview ./components
 go tool nsgo dev -target web -preview ./components
 ```
 
-Birlikte görüntülemek istediğiniz test düzeneklerini (fixtures) işaretleyin ve bir yerel ayar, tema, açık veya koyu görünüm, görünüm alanı boyutu ve yerleşim yönü seçin. Önizleme en yakın uygulamanın `nsgo.yaml` dosyasını, çeviri kataloglarını, yapılandırılmış `theme` değerini ve kaynaklarını alır. Aynı modülde farklı bir yapılandırma seçmek için bayraklardan sonra bir uygulama dizini geçirin. Bu durumda önizleme yolu uygulama dizinine görelidir.
+Birlikte görüntülemek istediğiniz test düzeneklerini (fixtures) işaretleyin ve bir yerel ayar, açık veya koyu görünüm, görünüm alanı boyutu ve yerleşim yönü seçin. Önizleme en yakın uygulamanın `nsgo.yaml` dosyasını, çeviri kataloglarını ve kaynaklarını alır. Aynı modülde farklı bir yapılandırma seçmek için bayraklardan sonra bir uygulama dizini geçirin. Bu durumda önizleme yolu uygulama dizinine görelidir.
 
 Bir dosyayı kaydetmek önizlemeyi yeniden derler ve seçiminizi ile görüntüleme ayarlarınızı korur. `nsgopreview` etiketi test düzeneklerini olağan yayın derlemelerinin dışında tutar. Yerel bir ekran görüntüsü almak için aynı düzeneği etiketli bir `_test.go` dosyasında `nsgotest.Start(t, PreviewEmpty)` ile kullanın ve `GOFLAGS=-tags=nsgopreview go tool nsgo test -target macos ./components` komutuyla çalıştırın.
 

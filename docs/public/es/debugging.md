@@ -79,7 +79,7 @@ go tool nsgo dev -preview ./components
 go tool nsgo dev -target web -preview ./components
 ```
 
-Marque los casos de ejemplo que desee mostrar juntos y elija una configuración regional, tema, aspecto claro u oscuro, tamaño del área de visualización y dirección de diseño. La vista previa toma el `nsgo.yaml` de la aplicación más cercana, sus catálogos de traducción, el `theme` configurado y los recursos. Pase un directorio de aplicación después de las banderas para seleccionar una configuración distinta en el mismo módulo. En ese caso, la ruta de vista previa es relativa al directorio de la aplicación.
+Marque los casos de ejemplo que desee mostrar juntos y elija una configuración regional, aspecto claro u oscuro, tamaño del área de visualización y dirección de diseño. La vista previa toma el `nsgo.yaml` de la aplicación más cercana, sus catálogos de traducción y los recursos. Pase un directorio de aplicación después de las banderas para seleccionar una configuración distinta en el mismo módulo. En ese caso, la ruta de vista previa es relativa al directorio de la aplicación.
 
 Al guardar un archivo se recompila la vista previa y se conservan su selección y ajustes de visualización. La etiqueta `nsgopreview` excluye estos ejemplos de las compilaciones de lanzamiento normales. Use el mismo ejemplo en un archivo `_test.go` etiquetado con `nsgotest.Start(t, PreviewEmpty)` y ejecútelo con `GOFLAGS=-tags=nsgopreview go tool nsgo test -target macos ./components` para tomar una captura de pantalla nativa.
 

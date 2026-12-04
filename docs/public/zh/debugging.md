@@ -81,7 +81,7 @@ nsgo dev -preview ./components
 nsgo dev -target web -preview ./components
 ```
 
-勾选要同时查看的预览，然后选择语言区域、主题、浅色或深色外观、视口尺寸和布局方向。预览使用最近的应用的 `nsgo.yaml`、翻译目录、配置的 `theme` 和资源。也可在参数后指定同一个 Go module 内的应用目录。这时预览路径相对于该目录。
+勾选要同时查看的预览，然后选择语言区域、浅色或深色外观、视口尺寸和布局方向。预览使用最近的应用的 `nsgo.yaml`、翻译目录和资源。也可在参数后指定同一个 Go module 内的应用目录。这时预览路径相对于该目录。
 
 保存文件会重新构建预览，保留已选的组件和显示设置。`nsgopreview` 标签将预览排除在普通发布构建之外。在使用同一标签的 `_test.go` 文件中用 `nsgotest.Start(t, PreviewEmpty)` 复用预览，然后用 `GOFLAGS=-tags=nsgopreview nsgo test -target macos ./components` 运行测试以生成原生截图。
 

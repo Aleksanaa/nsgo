@@ -79,7 +79,7 @@ go tool nsgo dev -preview ./components
 go tool nsgo dev -target web -preview ./components
 ```
 
-勾選想同時顯示的測試範例（fixture），並選擇語系、主題、淺色或深色外觀、視埠大小與版面方向。預覽會採用距離最近的應用程式的 `nsgo.yaml`、翻譯語系目錄、設定的 `theme` 與資源。在旗標後方傳入應用程式目錄，即可選取同一模組中的其他設定；在此情況下，預覽路徑會相對於該應用程式目錄解析。
+勾選想同時顯示的測試範例（fixture），並選擇語系、淺色或深色外觀、視埠大小與版面方向。預覽會採用距離最近的應用程式的 `nsgo.yaml`、翻譯語系目錄與資源。在旗標後方傳入應用程式目錄，即可選取同一模組中的其他設定；在此情況下，預覽路徑會相對於該應用程式目錄解析。
 
 儲存檔案會重新建置預覽並保留你的選取項目與顯示設定。`nsgopreview` 標籤會讓這些測試範例被排除於一般發佈建置之外。在帶有該標籤的 `_test.go` 檔案中以 `nsgotest.Start(t, PreviewEmpty)` 使用同一個測試範例，並透過 `GOFLAGS=-tags=nsgopreview go tool nsgo test -target macos ./components` 執行，即可取得原生螢幕截圖。
 

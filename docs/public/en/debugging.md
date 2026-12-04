@@ -103,7 +103,7 @@ nsgo dev -preview ./components
 nsgo dev -target web -preview ./components
 ```
 
-Check the fixtures you want to display together and choose a locale, theme, light or dark appearance, viewport size and layout direction. The preview takes the closest app's `nsgo.yaml`, its translation catalogs, configured `theme` and resources. Pass an app directory after the flags to select a different configuration in the same module. In that case, the preview path is relative to the app directory.
+Check the fixtures you want to display together and choose a locale, light or dark appearance, viewport size and layout direction. The preview takes the closest app's `nsgo.yaml`, its translation catalogs and resources. Pass an app directory after the flags to select a different configuration in the same module. In that case, the preview path is relative to the app directory.
 
 Saving a file rebuilds the preview and keeps your selection and display settings. The `nsgopreview` tag excludes the fixtures from ordinary release builds. Use the same fixture in a tagged `_test.go` file with `nsgotest.Start(t, PreviewEmpty)` and run it with `GOFLAGS=-tags=nsgopreview nsgo test -target macos ./components` to take a native screenshot.
 

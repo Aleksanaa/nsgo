@@ -24,31 +24,19 @@ var previews = []fixture{
 
 var languages = []string{ /*%range .Languages%*//*%printf "%q" .%*/,/*%end%*/ }
 
-const themeSource = /*%printf "%q" .Theme%*/
 const initialLocale = /*%printf "%q" .InitialLocale%*/
 
 type settings struct {
-	Selected                        []string
-	Locale, Theme, Mode, Size, Flow string
+	Selected                 []string
+	Locale, Mode, Size, Flow string
 }
 
 func main() {
-	var theme *core.Theme
-	if themeSource != "" {
-		var err error
-		theme, err = core.ParseTheme([]byte(themeSource))
-		if err != nil {
-			log.Printf("preview theme: %v", err)
-		}
-	}
-	nsgo.Run(func(cx *core.Scope) core.Node { return root(cx, theme) }, nsgo.WindowSize(960, 720))
+	nsgo.Run(root, nsgo.WindowSize(960, 720))
 }
 
-func root(cx *core.Scope, theme *core.Theme) core.Node {
+func root(cx *core.Scope) core.Node {
 	defaults := settings{Selected: []string{previews[0].name}, Locale: initialLocale, Size: "medium"}
-	if theme != nil {
-		defaults.Theme = "app"
-	}
 	prefs := core.NewPersisted(cx, "component-previews", defaults, core.PersistOptions{})
 	cx.Untrack(func() {
 		saved := prefs.Get().Selected
@@ -74,10 +62,6 @@ func root(cx *core.Scope, theme *core.Theme) core.Node {
 	if initialLocale != "" && !slices.Contains(languages, initialLocale) {
 		locale = append(locale, ui.Option[string]{Value: initialLocale, Label: initialLocale})
 	}
-	themes := []ui.Option[string]{{Value: "", Label: "Default"}}
-	if theme != nil {
-		themes = append(themes, ui.Option[string]{Value: "app", Label: "App theme"})
-	}
 	picker := func(label string, entries []ui.Option[string], get func(settings) string, set func(*settings, string)) core.Node {
 		return core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
 			core.Text{Content: label},
@@ -88,7 +72,6 @@ func root(cx *core.Scope, theme *core.Theme) core.Node {
 	}
 	controls := []core.Node{
 		picker("Locale", locale, func(s settings) string { return s.Locale }, func(s *settings, v string) { s.Locale = v }),
-		picker("Theme", themes, func(s settings) string { return s.Theme }, func(s *settings, v string) { s.Theme = v }),
 		picker("Appearance", []ui.Option[string]{{Value: "", Label: "System"}, {Value: "light", Label: "Light"}, {Value: "dark", Label: "Dark"}},
 			func(s settings) string { return s.Mode }, func(s *settings, v string) { s.Mode = v }),
 		picker("Size", []ui.Option[string]{{Value: "small", Label: "320 × 240"}, {Value: "medium", Label: "480 × 320"}, {Value: "large", Label: "680 × 420"}},
@@ -123,14 +106,14 @@ func root(cx *core.Scope, theme *core.Theme) core.Node {
 				core.View{Style: core.Style{Padding: core.All(16), Gap: 12}, Children: []core.Node{
 					core.View{Style: row, Children: controls},
 					core.View{Style: row, Children: toggles},
-					core.Dynamic(func(cx *core.Scope) core.Node { return stages(cx, prefs.Get(), theme) }),
+					core.Dynamic(func(cx *core.Scope) core.Node { return stages(cx, prefs.Get()) }),
 				}},
 			}},
 		},
 	}
 }
 
-func stages(cx *core.Scope, s settings, theme *core.Theme) core.Node {
+func stages(cx *core.Scope, s settings) core.Node {
 	cx.SetLocale(s.Locale)
 	switch s.Mode {
 	case "light":
@@ -139,11 +122,6 @@ func stages(cx *core.Scope, s settings, theme *core.Theme) core.Node {
 		cx.SetSubtreeAppearance(core.AppearanceDark)
 	default:
 		cx.SetSubtreeAppearance(core.AppearanceSystem)
-	}
-	if s.Theme == "app" {
-		cx.SetTheme(theme)
-	} else {
-		cx.SetTheme(nil)
 	}
 	style := core.Style{Width: core.Pt(480), Height: core.Pt(320), MaxWidth: core.Pct(100), Overflow: core.Hidden}
 	switch s.Size {

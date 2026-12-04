@@ -79,7 +79,7 @@ go tool nsgo dev -preview ./components
 go tool nsgo dev -target web -preview ./components
 ```
 
-Cochez les fixtures que vous souhaitez afficher ensemble et choisissez une locale, un thème, une apparence claire ou sombre, une taille de zone d'affichage et un sens de mise en page. L'aperçu utilise le fichier `nsgo.yaml` de l'application la plus proche, ses catalogues de traduction, son `theme` configuré et ses ressources. Passez un répertoire d'application après les drapeaux pour sélectionner une autre configuration dans le même module. Dans ce cas, le chemin de l'aperçu est relatif au répertoire de l'application.
+Cochez les fixtures que vous souhaitez afficher ensemble et choisissez une locale, une apparence claire ou sombre, une taille de zone d'affichage et un sens de mise en page. L'aperçu utilise le fichier `nsgo.yaml` de l'application la plus proche, ses catalogues de traduction et ses ressources. Passez un répertoire d'application après les drapeaux pour sélectionner une autre configuration dans le même module. Dans ce cas, le chemin de l'aperçu est relatif au répertoire de l'application.
 
 L'enregistrement d'un fichier recompile l'aperçu tout en conservant votre sélection et vos réglages d'affichage. Le tag `nsgopreview` exclut les fixtures des compilations release ordinaires. Utilisez la même fixture dans un fichier `_test.go` tagué avec `nsgotest.Start(t, PreviewEmpty)` et exécutez-le avec `GOFLAGS=-tags=nsgopreview go tool nsgo test -target macos ./components` pour prendre une capture d'écran native.
 

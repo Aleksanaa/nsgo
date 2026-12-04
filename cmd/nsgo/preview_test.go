@@ -18,8 +18,7 @@ func TestPreviewHostOnlyUsesTaggedFixtures(t *testing.T) {
 	}
 	for name, data := range map[string]string{
 		"go.mod":                 "module example.test/app\n\ngo 1.27\n",
-		"nsgo.yaml":              "name: Demo\ntheme: palette.yml\n",
-		"palette.yml":            "light:\n  accent: '#336699'\n",
+		"nsgo.yaml":              "name: Demo\n",
 		"components/ordinary.go": "package components\nfunc PreviewOrdinary() {}\n",
 		"components/fixture.go":  "//go:build nsgopreview\n\npackage components\nfunc PreviewTwo() {}\nfunc PreviewOne() {}\n",
 	} {
@@ -35,8 +34,8 @@ func TestPreviewHostOnlyUsesTaggedFixtures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Dir != host || p.resourceRoot() != filepath.Join(app, "resources") || p.Theme != filepath.Join(app, "palette.yml") {
-		t.Fatalf("host sources = %q, resource root = %q, theme = %q", p.Dir, p.resourceRoot(), p.Theme)
+	if p.Dir != host || p.resourceRoot() != filepath.Join(app, "resources") {
+		t.Fatalf("host sources = %q, resource root = %q", p.Dir, p.resourceRoot())
 	}
 	if !slices.Equal(p.Build.Tags, []string{previewTag}) {
 		t.Fatalf("preview tags = %v", p.Build.Tags)
@@ -50,7 +49,7 @@ func TestPreviewHostOnlyUsesTaggedFixtures(t *testing.T) {
 		t.Fatal(err)
 	}
 	code := string(generated)
-	for _, literal := range []string{"components.PreviewOne", "components.PreviewTwo", "\"example.test/app/components\"", "#336699", `initialLocale = "zh-Hans"`} {
+	for _, literal := range []string{"components.PreviewOne", "components.PreviewTwo", "\"example.test/app/components\"", `initialLocale = "zh-Hans"`} {
 		if !strings.Contains(code, literal) {
 			t.Errorf("generated host omitted %q", literal)
 		}

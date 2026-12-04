@@ -79,7 +79,7 @@ go tool nsgo dev -preview ./components
 go tool nsgo dev -target web -preview ./components
 ```
 
-Đánh dấu các mẫu thử (fixture) bạn muốn hiển thị cùng nhau rồi chọn ngôn ngữ (locale), chủ đề (theme), giao diện sáng hoặc tối, kích thước khung nhìn và hướng bố cục. Trình xem trước lấy tệp `nsgo.yaml` của ứng dụng gần nhất cùng các danh mục bản dịch, `theme` đã cấu hình và tài nguyên của nó. Truyền đường dẫn thư mục ứng dụng sau các cờ để chọn một cấu hình khác trong cùng module; khi đó đường dẫn xem trước được tính tương đối theo thư mục ứng dụng.
+Đánh dấu các mẫu thử (fixture) bạn muốn hiển thị cùng nhau rồi chọn ngôn ngữ (locale), giao diện sáng hoặc tối, kích thước khung nhìn và hướng bố cục. Trình xem trước lấy tệp `nsgo.yaml` của ứng dụng gần nhất cùng các danh mục bản dịch và tài nguyên của nó. Truyền đường dẫn thư mục ứng dụng sau các cờ để chọn một cấu hình khác trong cùng module; khi đó đường dẫn xem trước được tính tương đối theo thư mục ứng dụng.
 
 Mỗi lần lưu tệp sẽ build lại bản xem trước mà vẫn giữ nguyên lựa chọn và thiết lập hiển thị của bạn. Thẻ `nsgopreview` loại bỏ các mẫu thử khỏi các bản build phát hành thông thường. Dùng chính mẫu thử đó trong một tệp `_test.go` có gắn thẻ với `nsgotest.Start(t, PreviewEmpty)` và chạy bằng `GOFLAGS=-tags=nsgopreview go tool nsgo test -target macos ./components` để chụp ảnh màn hình gốc.
 

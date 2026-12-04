@@ -79,7 +79,7 @@ go tool nsgo dev -preview ./components
 go tool nsgo dev -target web -preview ./components
 ```
 
-함께 표시할 픽스처를 체크하고 로캘, 테마, 라이트/다크 모양, 뷰포트 크기, 레이아웃 방향을 선택하세요. 프리뷰는 가장 가까운 앱의 `nsgo.yaml`, 번역 카탈로그, 설정된 `theme` 및 리소스를 사용합니다. 같은 모듈 내의 다른 설정을 선택하려면 플래그 뒤에 앱 디렉터리를 전달하세요. 이 경우 프리뷰 경로는 앱 디렉터리를 기준으로 합니다.
+함께 표시할 픽스처를 체크하고 로캘, 라이트/다크 모양, 뷰포트 크기, 레이아웃 방향을 선택하세요. 프리뷰는 가장 가까운 앱의 `nsgo.yaml`, 번역 카탈로그 및 리소스를 사용합니다. 같은 모듈 내의 다른 설정을 선택하려면 플래그 뒤에 앱 디렉터리를 전달하세요. 이 경우 프리뷰 경로는 앱 디렉터리를 기준으로 합니다.
 
 파일을 저장하면 선택한 항목과 표시 설정을 유지한 채 프리뷰가 다시 빌드됩니다. `nsgopreview` 태그는 일반 릴리스 빌드에서 픽스처를 제외합니다. 태그가 붙은 `_test.go` 파일에서 동일한 픽스처를 `nsgotest.Start(t, PreviewEmpty)`로 사용하고 `GOFLAGS=-tags=nsgopreview go tool nsgo test -target macos ./components`로 실행하면 네이티브 스크린샷을 찍을 수 있습니다.
 

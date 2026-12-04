@@ -79,7 +79,7 @@ go tool nsgo dev -preview ./components
 go tool nsgo dev -target web -preview ./components
 ```
 
-Centang fixture yang ingin ditampilkan bersama dan pilih locale, tema, tampilan terang atau gelap, ukuran viewport, dan arah tata letak. Pratinjau mengambil `nsgo.yaml` aplikasi terdekat, katalog terjemahannya, `theme` yang dikonfigurasi, serta sumber dayanya. Berikan direktori aplikasi setelah flag untuk memilih konfigurasi berbeda dalam modul yang sama. Dalam hal tersebut, jalur pratinjau bersifat relatif terhadap direktori aplikasi.
+Centang fixture yang ingin ditampilkan bersama dan pilih locale, tampilan terang atau gelap, ukuran viewport, dan arah tata letak. Pratinjau mengambil `nsgo.yaml` aplikasi terdekat, katalog terjemahannya, serta sumber dayanya. Berikan direktori aplikasi setelah flag untuk memilih konfigurasi berbeda dalam modul yang sama. Dalam hal tersebut, jalur pratinjau bersifat relatif terhadap direktori aplikasi.
 
 Menyimpan file akan membangun ulang pratinjau dan mempertahankan pilihan serta pengaturan tampilan Anda. Tag `nsgopreview` mengecualikan fixture dari build rilis biasa. Gunakan fixture yang sama di file `_test.go` bertag dengan `nsgotest.Start(t, PreviewEmpty)` dan jalankan dengan `GOFLAGS=-tags=nsgopreview go tool nsgo test -target macos ./components` untuk mengambil tangkapan layar native.
 

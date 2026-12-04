@@ -228,9 +228,6 @@ func dev(ctx context.Context, p *project, opts devOptions) error {
 		}
 		if opts.preview != nil {
 			dirs = append(dirs, opts.preview.source, opts.preview.projectDir, moduleRootOf(opts.preview.source))
-			if p.Theme != "" {
-				dirs = append(dirs, p.Theme)
-			}
 		}
 		if p.Web.Host != "" {
 			dirs = append(dirs, p.resolve(p.Web.Host))

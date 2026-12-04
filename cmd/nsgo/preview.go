@@ -107,9 +107,6 @@ func (ps *previewSession) project() (*project, error) {
 	p.Build.Tags = append(slices.Clone(config.Build.Tags), previewTag)
 	p.Build.AllowResources = config.Build.AllowResources
 	p.Mobile = config.Mobile
-	if config.Theme != "" {
-		p.Theme = config.resolve(config.Theme)
-	}
 	return p, nil
 }
 
@@ -202,8 +199,8 @@ func (ps *previewSession) writeHost(ctx context.Context, p *project, initialLoca
 	}
 
 	data := struct {
-		ImportPath, AppCatalog, Theme, InitialLocale string
-		Names, Languages                             []string
+		ImportPath, AppCatalog, InitialLocale string
+		Names, Languages                      []string
 	}{ImportPath: selected.ImportPath, Names: names, InitialLocale: initialLocale}
 	if p.I18n.Dir != "" && hasCatalogs(p.I18n.Dir) {
 		// A generated host imports the app's catalog to use all its locales
@@ -222,13 +219,6 @@ func (ps *previewSession) writeHost(ctx context.Context, p *project, initialLoca
 		if data.AppCatalog == data.ImportPath {
 			data.AppCatalog = ""
 		}
-	}
-	if p.Theme != "" {
-		theme, err := os.ReadFile(p.Theme)
-		if err != nil {
-			return fmt.Errorf("preview theme: %w", err)
-		}
-		data.Theme = string(theme)
 	}
 	host, err := template.New("preview host").Delims("/*%", "%*/").Parse(previewHostSource)
 	if err != nil {

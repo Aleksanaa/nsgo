@@ -79,7 +79,7 @@ go tool nsgo dev -preview ./components
 go tool nsgo dev -target web -preview ./components
 ```
 
-Haken Sie die Fixtures an, die gemeinsam angezeigt werden sollen, und wählen Sie Locale, Theme, helles oder dunkles Erscheinungsbild, Viewport-Größe sowie Layoutrichtung. Die Vorschau übernimmt die `nsgo.yaml`, die Übersetzungskataloge, das konfigurierte `theme` und die Ressourcen der nächstgelegenen App. Übergeben Sie hinter den Flags ein App-Verzeichnis, um eine andere Konfiguration im selben Modul auszuwählen; in diesem Fall ist der Preview-Pfad relativ zum App-Verzeichnis.
+Haken Sie die Fixtures an, die gemeinsam angezeigt werden sollen, und wählen Sie Locale, helles oder dunkles Erscheinungsbild, Viewport-Größe sowie Layoutrichtung. Die Vorschau übernimmt die `nsgo.yaml`, die Übersetzungskataloge und die Ressourcen der nächstgelegenen App. Übergeben Sie hinter den Flags ein App-Verzeichnis, um eine andere Konfiguration im selben Modul auszuwählen; in diesem Fall ist der Preview-Pfad relativ zum App-Verzeichnis.
 
 Das Speichern einer Datei baut die Vorschau neu und behält Ihre Auswahl und Anzeigeeinstellungen bei. Das Tag `nsgopreview` schließt die Fixtures von normalen Release-Builds aus. Verwenden Sie dasselbe Fixture in einer mit dem Tag versehenen `_test.go`-Datei mit `nsgotest.Start(t, PreviewEmpty)` und führen Sie sie mit `GOFLAGS=-tags=nsgopreview go tool nsgo test -target macos ./components` aus, um einen nativen Screenshot aufzunehmen.
 

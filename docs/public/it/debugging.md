@@ -79,7 +79,7 @@ go tool nsgo dev -preview ./components
 go tool nsgo dev -target web -preview ./components
 ```
 
-Seleziona le fixture da visualizzare insieme e scegli lingua, tema, aspetto chiaro o scuro, dimensioni del viewport e direzione del layout. L'anteprima utilizza il file `nsgo.yaml` dell'app più vicina, i suoi cataloghi di traduzione, il `theme` configurato e le risorse. Passa la directory di un'app dopo i flag per selezionare una configurazione diversa nello stesso modulo. In tal caso, il percorso dell'anteprima è relativo alla directory dell'app.
+Seleziona le fixture da visualizzare insieme e scegli lingua, aspetto chiaro o scuro, dimensioni del viewport e direzione del layout. L'anteprima utilizza il file `nsgo.yaml` dell'app più vicina, i suoi cataloghi di traduzione e le risorse. Passa la directory di un'app dopo i flag per selezionare una configurazione diversa nello stesso modulo. In tal caso, il percorso dell'anteprima è relativo alla directory dell'app.
 
 Il salvataggio di un file ricompila l'anteprima e mantiene la selezione e le impostazioni di visualizzazione. Il tag `nsgopreview` esclude le fixture dalle normali build di rilascio. Usa la stessa fixture in un file `_test.go` con tag utilizzando `nsgotest.Start(t, PreviewEmpty)` ed eseguilo con `GOFLAGS=-tags=nsgopreview go tool nsgo test -target macos ./components` per acquisire uno screenshot nativo.
 
