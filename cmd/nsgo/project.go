@@ -55,6 +55,8 @@ type project struct {
 	idDefault bool
 	// devURL is the dev server's address for targets that pass the app no environment, and devToken the run's token for it, which the build gives the app in a file it adds (devTokenFile).
 	devURL, devToken string
+	// devEnv is dev.env as a URL query, built into the dev builds of the targets nsgo dev starts without an environment (devEnvQuery).
+	devEnv string
 	// devDebug retains DWARF and disables optimization for Delve.
 	devDebug bool
 	// devClient builds the dev client in, which connects to nsgo dev's server:
@@ -259,6 +261,9 @@ func (p *project) ldflags(extra ...string) string {
 	}
 	if p.devURL != "" {
 		flags += fmt.Sprintf(" -X '%s.devServer=%s'", devPkg, p.devURL)
+	}
+	if p.devClient && p.devEnv != "" {
+		flags += fmt.Sprintf(" -X '%s.devEnv=%s'", devPkg, p.devEnv)
 	}
 	if p.devClient && p.devTrace {
 		flags += fmt.Sprintf(" -X %s.devTrace=1", devPkg)

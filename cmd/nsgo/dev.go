@@ -563,8 +563,11 @@ func (s *devServer) setAppEnv(env []string) {
 	s.mu.Unlock()
 }
 
-// appEnvironment is the dev.env the next app started gets.
+// appEnvironment is the dev.env the next app started gets, none without a dev server.
 func (s *devServer) appEnvironment() []string {
+	if s == nil {
+		return nil
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return slices.Clone(s.appEnv)
@@ -1483,6 +1486,8 @@ func webSession(opts devOptions) session {
 	var once sync.Once
 	return session{
 		build: func(ctx context.Context, p *project) error {
+			// The browser runs on this machine, so dev.env's addresses serve as they are.
+			p.devEnv = devEnvQuery(opts.server.appEnvironment(), "")
 			return buildWeb(ctx, p, p.cache("dev", "web"), true)
 		},
 		start: func(ctx context.Context, p *project) (app, error) {
@@ -1531,6 +1536,7 @@ func webAutomationSession(opts devOptions) session {
 	}
 	return session{
 		build: func(ctx context.Context, p *project) error {
+			p.devEnv = devEnvQuery(opts.server.appEnvironment(), "")
 			return buildWeb(ctx, p, p.cache("dev", "web"), true)
 		},
 		start: func(ctx context.Context, p *project) (app, error) {

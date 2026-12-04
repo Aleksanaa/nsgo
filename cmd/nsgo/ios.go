@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	neturl "net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -483,9 +484,14 @@ func configureAppleDeviceDev(p *project, sys *appleOS, opts devOptions) error {
 	if opts.server == nil {
 		return nil
 	}
-	// The device reaches the dev server over the LAN.
+	// The device reaches the dev server over the LAN, and dev.env's addresses on this machine at the same address.
 	if lan := opts.server.lanURLs(); len(lan) > 0 {
 		p.devURL, p.devToken = lan[0], opts.server.token
+		host := ""
+		if u, err := neturl.Parse(lan[0]); err == nil {
+			host = u.Hostname()
+		}
+		p.devEnv = devEnvQuery(opts.server.appEnvironment(), host)
 		return nil
 	}
 	if opts.automation {

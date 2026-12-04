@@ -30,7 +30,7 @@ dev:
       run: go run ./cmd/server
       ready: http://127.0.0.1:8080/healthz
       watch: [api, server, cmd/server]
-  # What the apps nsgo dev starts on this computer get in their environment: the desktop app and the simulators call cmd/server here. A phone and the web get none, and run the API in the app's own process.
+  # What the app gets in its environment under nsgo dev, on every target but mini programs: it calls cmd/server here, a phone at this computer's address.
   env:
     SERVER_URL: http://localhost:8080
 

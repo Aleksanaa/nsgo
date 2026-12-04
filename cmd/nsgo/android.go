@@ -570,8 +570,9 @@ func androidReverseSpec(port int) string {
 func androidSession(opts devOptions) session {
 	return session{
 		build: func(ctx context.Context, p *project) error {
-			// The app connects to the device's loopback, regardless of the host's bind address.
+			// The app connects to the device's loopback, regardless of the host's bind address, and so do dev.env's addresses on this machine's, which start reverses too.
 			p.devURL, p.devToken = opts.server.urlAt("127.0.0.1"), opts.server.token
+			p.devEnv = devEnvQuery(opts.server.appEnvironment(), "")
 			d, err := adbDevice(ctx, opts.device)
 			if err != nil {
 				return err
@@ -603,9 +604,23 @@ func androidSession(opts devOptions) session {
 			if err := d.run(ctx, "reverse", port, destination); err != nil {
 				return app{}, err
 			}
+			reversed := []string{port}
 			removeReverse := func() {
-				// Only this run's rule: another app's dev server may use another port.
-				d.run(context.Background(), "reverse", "--remove", port)
+				// Only this run's rules: another app's dev server may use another port.
+				for _, spec := range reversed {
+					d.run(context.Background(), "reverse", "--remove", spec)
+				}
+			}
+			for _, envPort := range devEnvLoopbackPorts(opts.server.appEnvironment()) {
+				spec := androidReverseSpec(envPort)
+				if spec == port {
+					continue
+				}
+				if err := d.run(ctx, "reverse", spec, spec); err != nil {
+					removeReverse()
+					return app{}, err
+				}
+				reversed = append(reversed, spec)
 			}
 			path := filepath.Join(p.cache("dev", "android"), p.Name+".apk")
 			event("install on %s", d.serial)

@@ -7,9 +7,11 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	neturl "net/url"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -353,6 +355,51 @@ func (w *prefixWriter) flush() {
 		appConsole.Write([]byte(w.prefix + string(w.buf) + "\n"))
 		w.buf = nil
 	}
+}
+
+// devEnvQuery is env, NAME=value entries, as the URL query internal/dev's devEnv takes, built into the apps nsgo dev starts without an environment. With host, the URLs among the values that name this machine's loopback name host instead, the address a phone reaches this machine at.
+func devEnvQuery(env []string, host string) string {
+	values := neturl.Values{}
+	for _, e := range env {
+		name, value, _ := strings.Cut(e, "=")
+		if u, err := neturl.Parse(value); host != "" && err == nil && u.Host != "" && isLoopbackHost(u.Hostname()) {
+			if port := u.Port(); port != "" {
+				u.Host = net.JoinHostPort(host, port)
+			} else {
+				u.Host = host
+			}
+			value = u.String()
+		}
+		values.Set(name, value)
+	}
+	return values.Encode()
+}
+
+// devEnvLoopbackPorts are the ports of the URLs among env's values that name this machine's loopback, which an Android device reaches through adb reverse.
+func devEnvLoopbackPorts(env []string) []int {
+	var ports []int
+	for _, e := range env {
+		_, value, _ := strings.Cut(e, "=")
+		u, err := neturl.Parse(value)
+		if err != nil || u.Host == "" || !isLoopbackHost(u.Hostname()) {
+			continue
+		}
+		port, err := strconv.Atoi(u.Port())
+		if err != nil {
+			switch u.Scheme {
+			case "http":
+				port = 80
+			case "https":
+				port = 443
+			default:
+				continue
+			}
+		}
+		if !slices.Contains(ports, port) {
+			ports = append(ports, port)
+		}
+	}
+	return ports
 }
 
 // devServiceEnv is dev.env as NAME=value entries, sorted by name.

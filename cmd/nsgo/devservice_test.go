@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -284,5 +286,42 @@ func TestDevServiceEnv(t *testing.T) {
 	env := strings.Join(devEnv(opts), "\n")
 	if !strings.Contains(env, "SERVER_URL=http://localhost:8080") {
 		t.Errorf("devEnv lacks dev.env: %s", env)
+	}
+}
+
+func TestDevEnvQuery(t *testing.T) {
+	env := []string{"SERVER_URL=http://localhost:8080/api", "DB=postgres://127.0.0.1:5432/app", "PLAIN=localhost", "OTHER=https://example.com"}
+	got, err := neturl.ParseQuery(devEnvQuery(env, "192.168.1.42"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{
+		"SERVER_URL": "http://192.168.1.42:8080/api",
+		"DB":         "postgres://192.168.1.42:5432/app",
+		"PLAIN":      "localhost",
+		"OTHER":      "https://example.com",
+	} {
+		if got.Get(name) != want {
+			t.Errorf("%s = %q, want %q", name, got.Get(name), want)
+		}
+	}
+	// Without a host, as for the web and Android, the values stay as they are.
+	if same, _ := neturl.ParseQuery(devEnvQuery(env, "")); same.Get("SERVER_URL") != "http://localhost:8080/api" {
+		t.Errorf("SERVER_URL = %q without a host", same.Get("SERVER_URL"))
+	}
+}
+
+func TestDevEnvLoopbackPorts(t *testing.T) {
+	got := devEnvLoopbackPorts([]string{"A=http://localhost:8080", "B=http://127.0.0.1:8080/x", "C=postgres://[::1]:5432/db", "D=http://localhost", "E=https://example.com:9000", "F=plain"})
+	if want := []int{8080, 5432, 80}; !slices.Equal(got, want) {
+		t.Errorf("devEnvLoopbackPorts = %v, want %v", got, want)
+	}
+}
+
+func TestDevEnvLdflag(t *testing.T) {
+	p := &project{devClient: true, devEnv: devEnvQuery([]string{"SERVER_URL=http://localhost:8080"}, "")}
+	p.Name, p.ID, p.Version = "App", "com.example.app", "1.0.0"
+	if want := " -X 'github.com/nsgo-dev/nsgo/internal/dev.devEnv=SERVER_URL=http%3A%2F%2Flocalhost%3A8080'"; !strings.Contains(p.ldflags(), want) {
+		t.Errorf("ldflags = %s\nwant %s", p.ldflags(), want)
 	}
 }
