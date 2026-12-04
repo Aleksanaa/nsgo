@@ -184,6 +184,8 @@ type targetUpdate struct {
 	main    bool
 	closed  bool
 	event   driver.Event
+	// shown counts the alerts a live model's batch shows as the surface reported it (App.reported).
+	shown []uint64
 }
 
 // observe queues the next batch of a surface, including the app's own
@@ -196,6 +198,13 @@ func (t *target) observe(surface uint32, b *driver.MountBatch) {
 	}
 	driver.RetainBatchDrawings(b)
 	u := targetUpdate{surface: surface, batch: b, aside: t.windowed && surface == 0}
+	if t.live {
+		for _, it := range b.Items {
+			if it.Kind == driver.ItemAlert {
+				u.shown = append(u.shown, alertCount.Add(1))
+			}
+		}
+	}
 	if u.aside {
 		for _, it := range b.Items {
 			if it.Kind == driver.ItemOpenSurface && it.Surface != nil && it.Surface.Main {
@@ -457,6 +466,7 @@ func (t *target) drain() bool {
 			case u.aside:
 				t.applyOwn(b)
 			case t.live:
+				t.a.reported = u.shown
 				t.applyLive(b)
 			default:
 				t.applySurface(u)

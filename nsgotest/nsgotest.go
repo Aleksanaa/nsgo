@@ -584,9 +584,11 @@ type App struct {
 	alerts     []driver.AlertConfig
 	// alertsShown are when each alert showed, alongside them: alertCount's count then, which orders the alerts of separate apps, as an agent following several windows lists them.
 	alertsShown []uint64
-	rootID      driver.NodeID
-	edits       map[driver.NodeID]uint32
-	env         *driver.Environment
+	// reported are the counts a live model's next batch gives the alerts it shows, taken as the surface reported the batch (target.observe) rather than as the model applies it, which the agent does surface by surface in no set order.
+	reported []uint64
+	rootID   driver.NodeID
+	edits    map[driver.NodeID]uint32
+	env      *driver.Environment
 	// idiom is the Idiom option's, which a headless start applies over env.
 	idiom *driver.Idiom
 	// verticalBarEdge is the VerticalBarEdge option's, applied over env.

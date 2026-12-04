@@ -1367,7 +1367,13 @@ func (a *App) apply(b *driver.MountBatch) {
 			a.speak(it.Count, *it.Speak)
 		case driver.ItemAlert:
 			a.alerts = append(a.alerts, *it.Alert)
-			a.alertsShown = append(a.alertsShown, alertCount.Add(1))
+			var shown uint64
+			if len(a.reported) > 0 {
+				shown, a.reported = a.reported[0], a.reported[1:]
+			} else {
+				shown = alertCount.Add(1)
+			}
+			a.alertsShown = append(a.alertsShown, shown)
 			if a.target == nil {
 				a.alertTrees = append(a.alertTrees, a.responseTree)
 			}

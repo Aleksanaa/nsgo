@@ -609,6 +609,21 @@ func TestAgentTellsSurfacesApart(t *testing.T) {
 	}
 }
 
+// The agent drains its surfaces in no set order, so a live model's alerts are ordered by when the surface reported them, not when the model applied them.
+func TestLiveAlertsShowInTheOrderReported(t *testing.T) {
+	first, second := newLiveApp(t), newLiveApp(t)
+	alert := func() *driver.MountBatch {
+		return &driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemAlert, Alert: &driver.AlertConfig{ID: 1, Title: "Sure?"}}}}
+	}
+	first.target.observe(0, alert())
+	second.target.observe(0, alert())
+	second.target.drain()
+	first.target.drain()
+	if len(first.alertsShown) != 1 || len(second.alertsShown) != 1 || first.alertsShown[0] >= second.alertsShown[0] {
+		t.Fatalf("shown %v then %v", first.alertsShown, second.alertsShown)
+	}
+}
+
 func TestAgentLosesAModelRatherThanTheApp(t *testing.T) {
 	g := newAgent()
 	t.Cleanup(g.close)
