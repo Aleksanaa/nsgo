@@ -11,7 +11,7 @@ order: 22
 nsgo build
 ```
 
-`build` 为 `nsgo.yaml` 列出的每个目标写出精简的发布包，放在 `dist/<name>-<version>-<target>`：`.app`、`.ipa`、`.apk`、Windows 和 Linux 的目录，或一个网站，网站页面会在 `import()` 执行时才获取它指定的 TSX 模块。`-target` 替换目标列表，`all` 表示所有只需 Go 和 Xcode 的目标；安装 Android NDK 后可再加上 `android_x64`；`miniprogram` 构建全部[小程序](#小程序)，也可单独指定 `miniprogram_wechat`、`miniprogram_qq`、`miniprogram_alipay` 或 `miniprogram_douyin`；`minigame` 构建全部[小游戏](#小游戏)，也可单独指定 `minigame_wechat` 或 `minigame_douyin`；`harmonyos` 构建[鸿蒙](#鸿蒙)预览版。`-run` 启动为本机构建的包，或把它安装到 `-device` 选中的 iPhone、模拟器或 Android 设备上。
+`build` 为 `nsgo.yaml` 列出的每个目标写出精简的发布包，放在 `dist/<name>-<version>-<target>`：`.app`、`.ipa`、`.apk`、Windows 和 Linux 的目录，或一个网站。`-target` 替换目标列表，`all` 表示所有只需 Go 和 Xcode 的目标；安装 Android NDK 后可再加上 `android_x64`；`miniprogram` 构建全部[小程序](#小程序)，也可单独指定 `miniprogram_wechat`、`miniprogram_qq`、`miniprogram_alipay` 或 `miniprogram_douyin`；`minigame` 构建全部[小游戏](#小游戏)，也可单独指定 `minigame_wechat` 或 `minigame_douyin`；`harmonyos` 构建[鸿蒙](#鸿蒙)预览版。`-run` 启动为本机构建的包，或把它安装到 `-device` 选中的 iPhone、模拟器或 Android 设备上。
 
 所有要交付出去的东西都在 `dist/releases`，只需看这一个目录：
 
@@ -66,7 +66,7 @@ version: 0.1.0
 build_number: 1         # CFBundleVersion 和 Android 的 versionCode；省略时由 version 推出
 # copyright: © 2026 Example  # Windows 可执行文件的详细信息和安装程序，以及 macOS 的“关于”面板
 # appearance: dark      # 无论系统设置如何，都使用 light 或 dark
-# theme: theme.json     # TSX 应用的主题：NSGo 的主题或 shadcn/ui 主题
+# theme: theme.json     # NSGo TSX 应用的主题：NSGo 的主题或 shadcn/ui 主题
 # i18n: { dir: locales, source: en, coverage: warn }  # coverage: off 关闭依赖文案的翻译覆盖率警告
 icon:
   apple: assets/AppIcon.icon  # macOS、iOS 和 watchOS，或仅用于 macOS 的 .icns
@@ -116,7 +116,7 @@ build:
 # updates: { key: <公钥> }  # 应用按平台和渠道更新的方式，见“自动更新”
 # store: { dir: store }     # 商店列表目录（按语言存放的 YAML 和 Markdown）
 # registries: { "@acme": https://nsgo.acme.example/registry.yaml, "@team": tools/registry.yaml }  # 供 nsgo add @名称/条目 使用的自定义注册表
-# plugins: { github.com/nsgo-dev/nsgo/tsx/cmd/nsgo-tsx: { limits: default } }  # go.mod 声明的、加入 build、dev、check 和 test 的工具及其设置：见“插件”
+# plugins: { github.com/nsgo-dev/nsgo-tsx/cmd/nsgo-tsx: { limits: default } }  # go.mod 声明的、加入 build、dev、check 和 test 的工具及其设置：见“插件”
 # miniprogram: { appid: { wechat: wx0123456789abcdef, alipay: "2021000000000000" }, custom_navigation: false }  # 小程序的设置
 # minigame: { appid: { wechat: wx0123456789abcdef }, orientation: landscape, ios_high_performance: false, webgl: false, subpackages: [{ name: levels, resources: [levels], preload: false }] }  # 小游戏的设置
 ```
@@ -131,7 +131,7 @@ build:
 
 `build.release_tags` 在 `nsgo build -release`（也可同时使用 `-embed`）以及 `store` 或 `steam` 渠道构建时追加到 `build.tags`；渠道可通过 `-channel` 或 `updates.channel` 指定。不使用这些渠道的普通构建、`nsgo dev`（即使指定 `-release`）和 `nsgo test` 都不会追加这些标签。`nsgo check` 会针对本机或每个指定目标分别运行两次 `go vet`，一次使用额外标签，一次不使用。两个列表都要求每项只写一个 Go 构建标签。
 
-发布 Go 应用产物时不会重新构建。直接分发请先运行 `nsgo build -release`；商店分发请先使用相应渠道构建。`nsgo publish` 生成签名 TSX 包时不编译 Go。
+发布 Go 应用产物时不会重新构建。直接分发请先运行 `nsgo build -release`；商店分发请先使用相应渠道构建。
 
 `apple.info.LSMinimumSystemVersion` 提高 macOS 包的最低系统版本，`apple.info.MinimumOSVersion` 则提高所选 iOS、tvOS 或 watchOS 包的最低版本。用带引号的版本字符串，如 `"14.2"`、`"18.0"`，包含一到三个数字部分。运行时最低要求是 macOS 13.0（Go 1.27）、iOS 15.0、tvOS 17.0、watchOS 26.0；低于要求或格式错误会报错。移动平台共用的键必须满足每个所选目标，轻 App 仍用自己的 `app_clip.minimum`。这些值用于包元数据、图标编译、签名项目和应用链接；嵌入式 iOS 框架也采用它们，Mac Catalyst 至少为 16.0，以满足 Go 的 macOS 13 要求。
 
@@ -310,15 +310,15 @@ Apply these changes? [y/N]
 
 ## 插件
 
-插件是加入 `nsgo build`、`nsgo dev`、`nsgo check` 和 `nsgo test` 的 Go 工具；扩展只能添加命令，插件则能往应用的 Go 构建和网站里加文件、在 `nsgo dev` 中重载自己的文件、检查自己负责的内容并添加测试。[TSX 插件](tsx.md#tsx-插件)就是一个插件。应用把它加入自己的模块，由模块像钉住 `nsgo` 一样钉住它的版本，并在 `nsgo.yaml` 中按包路径启用它，值是它读取的设置：
+插件是加入 `nsgo build`、`nsgo dev`、`nsgo check` 和 `nsgo test` 的 Go 工具；扩展只能添加命令，插件则能往应用的 Go 构建和网站里加文件、在 `nsgo dev` 中重载自己的文件、检查自己负责的内容并添加测试。[NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx) 的插件就是一个。应用把它加入自己的模块，由模块像钉住 `nsgo` 一样钉住它的版本，并在 `nsgo.yaml` 中按包路径启用它，值是它读取的设置：
 
 ```sh
-go get -tool github.com/nsgo-dev/nsgo/tsx/cmd/nsgo-tsx
+go get -tool github.com/nsgo-dev/nsgo-tsx/cmd/nsgo-tsx
 ```
 
 ```yaml
 plugins:
-  github.com/nsgo-dev/nsgo/tsx/cmd/nsgo-tsx:
+  github.com/nsgo-dev/nsgo-tsx/cmd/nsgo-tsx:
     limits: default
 ```
 
@@ -607,8 +607,6 @@ updates:
 
 在绑定中读取 `updater.Status(cx)`，即可跟踪 `Capability`、`AutomaticChecks`、`AutomaticDownloads`、`Channel`、`Available`、`Notes` 和 `LastCheck`，在 Linux 和 Android 上还能跟踪更新的 `Phase`、`Loaded` 和 `Total`（进度条可用 `Fraction()`）。`updater.SetAutomaticChecks(cx, on)` 保存用户的选择，并在运行时改变每日检查；Sparkle 和 WinSparkle 使用各自的设置，Linux、Android 和 iOS 使用私有存储分区。`updater.SetAutomaticDownloads(cx, on)` 仅支持 macOS，初始值来自 `updates.automatic_downloads`；其他平台报告 false 并忽略该设置。不支持更新或由外部分发渠道管理的版本将两个设置都报告为 false。`updater.SetChannel(cx, "beta")` 让用户加入某个[发布渠道](#发布渠道与分阶段推送)，传 `""` 则回到默认渠道；渠道名的规则与 `-release-channel` 相同，其他名称会被记录到日志并忽略。Sparkle 保存在应用的 user defaults 中，WinSparkle 保存在其注册表键中，Linux 和 Android 保存在私有分区中；商店、开发、已禁用更新的构建以及 Apple App Store 构建忽略该设置并报告 `""`。WinSparkle 在发现更新的回调后读取 appcast，取得状态所需的版本说明，安装仍由 WinSparkle 决定。Linux 在启动时确认 Debian 或 Arch 软件包是否拥有可执行文件，以及应用是否运行于 AppImage；这些副本报告 `ManagedSelf`，其他未受支持的软件包或解压副本在首次检查之前就会报告 `ManagedPage`。
 
-TSX 应用从 `nsgo/updater` 导入对应接口：`checkForUpdate`、`checkInBackground`、`checkDaily`、`capability`、响应式的 `status`、`setAutomaticChecks`、`setAutomaticDownloads` 与 `setChannel`，在相同的平台更新器上运行。沙箱中的插件默认不可导入 `nsgo/updater`，除非宿主在 `Sandbox.Modules` 中明确授予。
-
 ## 登录时启动
 
 `desktop.SetLaunchAtLogin(cx, on)` 通过平台的登录机制登记应用，`desktop.LaunchAtLogin(cx, done)` 读取状态。当前工具构建的 MSIX 会自动声明一个默认禁用的启动任务；启用时遵循用户在“启动应用”中的开关和管理员策略。普通 Windows 和 Linux 安装仍使用 Run 注册表项和 XDG 自启动文件，macOS 使用应用包的原生登录服务。
@@ -730,7 +728,7 @@ nsgo dev -target miniprogram_alipay
 
 `miniprogram.appid` 按平台（`wechat`、`qq`、`alipay`、`douyin`）设置小程序的 AppID；没有时微信开发者工具以测试号预览，其他工具会要求填写。微信的 `-run` 和 `dev` 每次重新构建都会通过 CLI 关闭并自动打开项目，因此开发者工具会编译最新文件。此流程已用 2.01.2510290 版开发者工具检查。平台的导航栏显示应用的标题；开启 `custom_navigation` 后应用占满页面，安全区让它避开右上角的胶囊按钮。在微信公众平台启用官方「微信同声传译」插件（`wx069ba97219f66d99`）后，可将 `miniprogram.wechat_speech_plugin` 设为插件版本（例如 `"0.3.5"`），在微信的 `app.json` 中声明该插件以启用 `Speak`。应用读到的是手机的操作系统，`Env.Simulated` 为 true，与网页的 `--nsgo-os` 相同：导航栈的页面显示自己的 `Header`，没有系统标题栏代替它。`crypto/rand` 在应用启动前从平台的安全随机源（`wx.getRandomValues`、`tt.getRandomValues`）取种子。平台没有安全随机源时应用照常启动，但 `crypto/rand` 改由弱熵（时间和 `Math.random`）取种子，`Env.HasSecureRandom()` 返回 false：支付宝没有这样的接口，抖音的沙盒和 2.87.0 以下的抖音基础库也是如此。生成密钥、令牌等机密的应用应检查它，为 false 时改在服务器上生成，或关闭相应功能。QQ、支付宝和抖音尚未在各自的工具中试过；支付宝暂不支持由应用处理返回、关键帧动画和键盘高度。
 
-小程序为试验性支持。小程序只运行 Go 应用：`build` 会拒绝链接了 `tsx` 的应用（在 `nsgominiprogram` 构建中 `tsx` 入口也会返回 `tsx.ErrUnsupported`），且各平台把应用压缩后的模块限制在 2 MB 以内：基于 `base` 的几个页面的应用放得下，`examples/gallery-miniprogram` 就是一例，用 `ui` 控件的应用暂时放不下，放不下时 `build` 会说明。网页视图（`<web-view>` 必须占满整个页面）、自定义原生组件和着色器（`nsgo_noshader`）在小程序中不可用，会报告 `errors.ErrUnsupported`（`core.CodeUnavailable`）；应用编译着色器或链接 `gpu` 时 `build` 和 `check` 会给出警告，因为这时 `MustCompileWGSL` 和 `MustCompileShader` 会在启动时 panic；应用自带字体文件（`loadFontFace`）、`TintColor` 着色图片、偏离基线的行内视图、文本选区与 `<video>` 视频播放已接入四个平台的模板，但尚未在各平台开发者工具中实测。
+小程序为试验性支持。小程序只运行 Go 应用，且各平台把应用压缩后的模块限制在 2 MB 以内：基于 `base` 的几个页面的应用放得下，`examples/gallery-miniprogram` 就是一例，用 `ui` 控件的应用暂时放不下，放不下时 `build` 会说明。网页视图（`<web-view>` 必须占满整个页面）、自定义原生组件和着色器（`nsgo_noshader`）在小程序中不可用，会报告 `errors.ErrUnsupported`（`core.CodeUnavailable`）；应用编译着色器或链接 `gpu` 时 `build` 和 `check` 会给出警告，因为这时 `MustCompileWGSL` 和 `MustCompileShader` 会在启动时 panic；应用自带字体文件（`loadFontFace`）、`TintColor` 着色图片、偏离基线的行内视图、文本选区与 `<video>` 视频播放已接入四个平台的模板，但尚未在各平台开发者工具中实测。
 
 在微信上，带动画或每秒重绘多次的画布（`core.Canvas`）每次变化都直接画在页面里属于它自己的画布上；只画一次或偶尔重绘的画布（如图标）仍显示为图片。QQ、支付宝和抖音则把它显示为图片：每次变化都编码成 PNG 发给页面，全屏画布每帧要传几 MB，所以每帧重绘的画布在这些平台上像幻灯片一样一张张播放；`game: true` 的应用以它们为目标时，`build` 和 `dev` 会给出警告。实时游戏请构建为[小游戏](#小游戏)，或构建 `miniprogram_wechat`。
 

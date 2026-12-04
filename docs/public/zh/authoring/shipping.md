@@ -1,6 +1,6 @@
 ---
 title: 文案、测试与发布
-description: 翻译组件说的话，像用户一样测试它，并提供给 Go 和 TSX 应用。
+description: 翻译组件说的话，像用户一样测试它，并提供给其他应用。
 group: 编写组件
 order: 74
 ---
@@ -70,16 +70,6 @@ NSGo 的[索引检查工作流](https://github.com/nsgo-dev/nsgo/blob/main/.gith
 - 对于库，在临时包中导入其声明的 `import` 包时 `go tool nsgo check -target linux_x64` 通过（只编译和 vet，不运行或测试第三方代码）；
 - 对于组件，模块在 `@upgrade` 处的 `nsgo-module.yaml` 仍声明该组件，且（除 NSGo 自身外，其组件由 `check.yml` 就地检查）复制到依赖 NSGo 最新正式版本的临时应用后通过 `go tool nsgo check -target linux_x64`。
 
-TSX 应用在 Go 组件注册后就能使用它们，注册写在 `init` 函数中：
-
-```go
-func init() {
-	tsx.Register("example.com/chips", map[string]core.Node{"Toggle": Toggle{}})
-}
-```
-
-之后 `import { Toggle } from "example.com/chips"` 即可把字段作为 props 使用（[TSX 应用](../tsx.md#在-tsx-中使用-go)）。
-
 ### 模块清单
 
 组件库可以在模块根目录的 `go.mod` 旁放一个可选的 `nsgo-module.yaml`，向 `nsgo add` 和 `nsgo check` 说明应用需要知道的信息：
@@ -111,7 +101,7 @@ components:
 - **路径**：每段路径只能包含 ASCII 字母、数字、`-`、`_` 和 `.`，不能以 `.` 或 `_` 开头；不能存在仅大小写不同的路径；除 `locales/` 外任何子目录都不能包含 `.go` 文件。
 - **限额**：单个组件最多 256 个文件，单文件不超过 1 MiB，总大小不超过 4 MiB。
 - **文本**：文本文件必须是不带 BOM 的合法 UTF-8。
-- **Go 规则**：每个 `.go` 文件（不论构建标签）都必须能正常解析并声明对应包名；禁止 `import "C"`；禁止导入外部副本无法访问的 `internal` 包；禁止在 `_test.go` 之外导入 `github.com/nsgo-dev/nsgo/tsx`；禁止 `//go:build ignore`（及 `+build ignore`）；除 `locales/` 中的 `//go:generate go tool nsgo i18n`（可带 `-source <tag>`）外禁止其他 `//go:generate`；禁止 `//go:embed` 模式匹配 `nsgo-copy.yaml`、逃出包目录或匹配被拒绝的文件。
+- **Go 规则**：每个 `.go` 文件（不论构建标签）都必须能正常解析并声明对应包名；禁止 `import "C"`；禁止导入外部副本无法访问的 `internal` 包；禁止 `//go:build ignore`（及 `+build ignore`）；除 `locales/` 中的 `//go:generate go tool nsgo i18n`（可带 `-source <tag>`）外禁止其他 `//go:generate`；禁止 `//go:embed` 模式匹配 `nsgo-copy.yaml`、逃出包目录或匹配被拒绝的文件。
 - **警示项**（发出警告并说明 `nsgo add -y` 会拒绝复制）：文本文件中的控制字符与格式字符（除制表符、LF 和 CRLF 外的 `Cc`、`Cf`、`U+2028`、`U+2029`，其中 `locales/` 下从右到左语言目录消息内容里的 `U+200E`、`U+200F`、`U+061C` 与 `U+2066`–`U+2069` 例外）；含非 ASCII 字符的 Go 标识符；导入 `unsafe`、`syscall`、`golang.org/x/sys/...`、`github.com/ebitengine/purego`、`os/exec` 或 `plugin`；以及 `//go:linkname`、`//go:wasmimport`、`//go:wasmexport`、`//go:cgo_*` 和 `//go:debug` 指令。
 
 `nsgo check` 还会注明组件导入的、属于同一模块但本身不是组件的包，因为复制该组件的应用会因此依赖本模块。未声明 `components` 的模块检查行为保持不变。

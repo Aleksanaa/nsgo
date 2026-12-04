@@ -11,7 +11,7 @@ order: 20
 go tool nsgo dev
 ```
 
-`dev` compila o aplicativo para esta máquina e o abre, ou para o alvo que `dev.target` do `nsgo.yaml` indicar. A cada salvamento de um arquivo Go, ele recompila e reinicia o aplicativo, executando `go mod tidy` antes quando o aplicativo importa um pacote cujo módulo falta em `go.mod` ou `go.sum`; uma alteração apenas em TSX atualiza o aplicativo em execução no local, preservando seu estado. A execução termina junto com o aplicativo.
+`dev` compila o aplicativo para esta máquina e o abre, ou para o alvo que `dev.target` do `nsgo.yaml` indicar. A cada salvamento de um arquivo Go, ele recompila e reinicia o aplicativo, executando `go mod tidy` antes quando o aplicativo importa um pacote cujo módulo falta em `go.mod` ou `go.sum`. A execução termina junto com o aplicativo.
 
 No macOS e Windows, uma recompilação nativa de desenvolvimento reabre a janela da view principal na sua última posição e tamanho normais dentro da sessão atual. O Windows também restaura a tela cheia. No Linux, o GTK restaura o tamanho normal e solicita seu último modo de tela cheia. O gerenciador de janelas escolhe a posição.
 
@@ -54,7 +54,7 @@ Copie a porta da linha `API server listening at` do Delve. No VS Code com a exte
 }
 ```
 
-No GoLand, adicione uma configuração de execução **Go Remote** com host `127.0.0.1` e a mesma porta. Defina um breakpoint no código Go do seu aplicativo, conecte o depurador e execute a ação que chega até ele. Após uma recompilação Go bem-sucedida, reconecte o depurador no mesmo endereço para que ele envie os breakpoints ao novo processo. Alterações em TSX continuam usando hot reload.
+No GoLand, adicione uma configuração de execução **Go Remote** com host `127.0.0.1` e a mesma porta. Defina um breakpoint no código Go do seu aplicativo, conecte o depurador e execute a ação que chega até ele. Após uma recompilação Go bem-sucedida, reconecte o depurador no mesmo endereço para que ele envie os breakpoints ao novo processo.
 
 `-debug` funciona no macOS, Windows e Linux com `-target native`. Use uma compilação de desenvolvimento para depurar e reserve `-release` para medir uma compilação de lançamento.
 
@@ -91,11 +91,11 @@ Use `go tool nsgo dev -target android -android-host` para trabalhar na interface
 
 Uma falha de compilação aparece sobre o aplicativo em execução, com botões para copiar o erro e compilar novamente; corrija o arquivo e o próximo salvamento o substitui. Um componente que entra em panic enquanto renderiza aparece da mesma forma. Command+R no aplicativo, ou Control+R fora das plataformas Apple, compila e o inicia novamente a qualquer momento, inclusive sobre o erro, a menos que o aplicativo vincule a própria tecla, com `cx.OnKey` ou como um item habilitado do menu do aplicativo; no navegador, a tecla recarrega a página normalmente. A saída do próprio aplicativo, como `log.Print`, aparece no terminal abaixo das linhas da ferramenta.
 
-Antes de executar, `go tool nsgo check` verifica o aplicativo e faz checagem de tipos no TSX; `-target all` o verifica para todos os alvos, de modo que código atrás de build tags de outra plataforma também é verificado a partir de um Mac.
+Antes de executar, `go tool nsgo check` verifica o aplicativo e executa as verificações dos seus plugins; `-target all` o verifica para todos os alvos, de modo que código atrás de build tags de outra plataforma também é verificado a partir de um Mac.
 
 ### Logs de aplicativos Apple empacotados
 
-No macOS, iOS, tvOS e watchOS, o logger padrão do Go grava no log unificado da Apple, incluindo `log.Print`, diagnósticos do NSGo e saída de console do TSX. No Console, filtre pelo identificador de pacote (bundle identifier) do aplicativo em execução como subsistema e `nsgo` como categoria. No macOS você também pode consultar o histórico:
+No macOS, iOS, tvOS e watchOS, o logger padrão do Go grava no log unificado da Apple, incluindo `log.Print` e diagnósticos do NSGo. No Console, filtre pelo identificador de pacote (bundle identifier) do aplicativo em execução como subsistema e `nsgo` como categoria. No macOS você também pode consultar o histórico:
 
 ```sh
 log show --last 10m --predicate 'subsystem == "dev.example.hello"'
@@ -125,8 +125,6 @@ go tool nsgo dev -devtools
 - **Recorder**: o que você pressiona, digita, limpa e rola no aplicativo, escrito como um arquivo de teste `nsgotest` para copiar em um arquivo `_test.go`. Em Elements, **Assert shown** e **Assert text** adicionam uma verificação da view selecionada. Uma verificação de texto guarda o texto no idioma em que o aplicativo o exibiu, portanto grave no idioma em que seus testes rodam.
 - **Highlight updates** contorna cada view que um commit altera, como faz `-highlight`.
 - **Layout** exibe e oculta a [auditoria de layout](#layout) no dispositivo, como `-layout` a inicia.
-
-O estado, as computações e as escritas de um aplicativo TSX são nomeados por suas linhas TSX, por meio dos source maps dos pacotes, e apontam diretamente para os arquivos do seu aplicativo.
 
 O DevTools lê o aplicativo através do servidor do `nsgo dev`, que escuta na sua rede para que os celulares o alcancem. Cada execução gera um token, que os endereços impressos e abertos pelo `nsgo dev` para o DevTools e para o alvo web carregam após `#`, e o servidor responde apenas a requisições que o carregam, então abra o DevTools e o alvo web a partir desses endereços. Qualquer pessoa a quem você der um desses endereços pode alterar o estado do aplicativo enquanto ele roda e adicionar etapas ao teste que o Recorder escreve, portanto leia um teste gravado antes de executá-lo. Outras pessoas na sua rede e páginas web de outros sites que você visita não alcançam nada disso.
 

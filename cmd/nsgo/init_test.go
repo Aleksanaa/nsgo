@@ -10,10 +10,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"text/template"
 )
 
-// TestInitTemplates writes each template's app, the built-in ones and the module templates of this checkout, the TSX ones run by the TSX plugin, and runs its tests against this checkout of NSGo.
+// TestInitTemplates writes each template's app, the built-in ones and the module templates of this checkout, and runs its tests against this checkout of NSGo.
 func TestInitTemplates(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds an app of each template")
@@ -22,7 +21,7 @@ func TestInitTemplates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	kinds := slices.Concat(templates, tsxTemplates, goModuleTemplates)
+	kinds := slices.Concat(templates, goModuleTemplates)
 	for _, kind := range kinds {
 		t.Run(kind, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "app")
@@ -48,20 +47,15 @@ func TestInitTemplates(t *testing.T) {
 				if err := writeModuleTemplate(dir, src, files); err != nil {
 					t.Fatal(err)
 				}
-				var want []string
-				if slices.Contains(tsxTemplates, kind) {
-					want = []string{"github.com/nsgo-dev/nsgo/tsx/cmd/nsgo-tsx"}
-				}
-				tools, err := initPluginTools(dir)
-				if err != nil || !slices.Equal(tools, want) {
-					t.Fatalf("the template enables the plugins %q, %v; want %q", tools, err, want)
+				if tools, err := initPluginTools(dir); err != nil || len(tools) != 0 {
+					t.Fatalf("the template enables the plugins %q, %v; want none", tools, err)
 				}
 			}
 			run := func(args ...string) {
 				t.Helper()
 				cmd := exec.Command("go", args...)
 				cmd.Dir = dir
-				// Out of any workspace, and with the module proxy on: a fresh runner's cache lacks go.mod files that tidy reads for modules the build never compiles, such as the old golang.org/x/sys esbuild requires.
+				// Out of any workspace, and with the module proxy on: a fresh runner's cache lacks go.mod files that tidy reads for modules the build never compiles.
 				// GOEXPERIMENT is the app's own, not the nojsonv2 nsgo test gives this package: the server templates' SQLite uses json/v2.
 				cmd.Env = append(os.Environ(), "GOFLAGS=-mod=mod", "GOWORK=off", "GOEXPERIMENT=")
 				if out, err := cmd.CombinedOutput(); err != nil {
@@ -69,16 +63,13 @@ func TestInitTemplates(t *testing.T) {
 				}
 			}
 			run("mod", "edit", "-require=github.com/nsgo-dev/nsgo@v0.0.0", "-replace=github.com/nsgo-dev/nsgo="+root)
-			if slices.Contains(tsxTemplates, kind) {
-				run("mod", "edit", "-tool=github.com/nsgo-dev/nsgo/tsx/cmd/nsgo-tsx")
-			}
 			run("mod", "tidy")
 			p, err := load(dir)
 			if err != nil {
 				t.Fatal(err)
 			}
 			// nsgo dev starts Postgres and cmd/server, and the app calls that server.
-			if slices.Contains(serverTemplates, kind) {
+			if kind == "server-todolist" {
 				var names []string
 				for _, s := range p.Dev.Services {
 					names = append(names, s.Name)
@@ -93,74 +84,24 @@ func TestInitTemplates(t *testing.T) {
 			if _, err := os.Stat(filepath.Join(dir, "devserver.go")); err == nil {
 				run("vet", "-tags", "nsgodev", ".")
 			}
-			if slices.Contains(tsxTemplates, kind) {
-				t.Setenv("GOFLAGS", "-mod=mod")
-				t.Setenv("GOWORK", "off")
-				ov, err := p.testOverlay(t.Context())
-				if err != nil || len(ov) == 0 {
-					t.Fatalf("no TSX test: %q, %v", ov, err)
-				}
-				run(append(append([]string{"test"}, ov...), "-run", "TestTSX", ".")...)
-				if _, err := os.Stat(filepath.Join(dir, "server")); err == nil {
-					run("test", "./server/...")
-				}
-				return
-			}
 			run("test", "./...")
 		})
 	}
 }
 
-// tsxTemplates are the TSX module templates this checkout holds, which nsgo init -template <name> writes.
-var tsxTemplates = []string{"tsx", "tsx-mixed", "server-tsx-todolist"}
-
-// goModuleTemplates are the module templates this checkout holds whose app is Go's.
+// goModuleTemplates are the module templates this checkout holds, whose app is Go's.
 var goModuleTemplates = []string{"server-todolist"}
-
-// serverTemplates hold the same server and client, copied as module zips keep no links: the files of the first are the others' too.
-var serverTemplates = []string{"server-todolist", "server-tsx-todolist"}
-
-// The files a server template shares with the others, which TestServerTemplatesShareTheirServer keeps the same.
-var serverTemplateFiles = []string{".dockerignore", ".gitignore", "Dockerfile", "api/api.go.tmpl", "client.go.tmpl", "cmd/server/main.go.tmpl", "compose.yaml", "server/server.go.tmpl", "server/server_test.go.tmpl", "server/local/local.go.tmpl", "devserver.go.tmpl"}
-
-func TestServerTemplatesShareTheirServer(t *testing.T) {
-	for _, name := range serverTemplateFiles {
-		want, err := os.ReadFile(filepath.Join("..", "..", "template", serverTemplates[0], name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, other := range serverTemplates[1:] {
-			got, err := os.ReadFile(filepath.Join("..", "..", "template", other, name))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if string(got) != string(want) {
-				t.Errorf("template/%s/%s differs from template/%s/%s: change both", other, name, serverTemplates[0], name)
-			}
-		}
-	}
-}
 
 // TestInitTestsAssumeNoStartingCount keeps the scaffolding tests from
 // asserting a count a press changes, which a person using the app in a
 // target window makes wrong.
 func TestInitTestsAssumeNoStartingCount(t *testing.T) {
-	tests := map[string]*template.Template{"go": initTest}
-	for _, name := range tsxTemplates {
-		data, err := os.ReadFile(filepath.Join("..", "..", "template", name, "app.test.tsx"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		tests[name] = template.Must(template.New(name).Parse(string(data)))
+	var b strings.Builder
+	if err := initTest.Execute(&b, initData{Name: "My App"}); err != nil {
+		t.Fatal(err)
 	}
-	for name, tmpl := range tests {
-		var b strings.Builder
-		if err := tmpl.Execute(&b, initData{Name: "My App"}); err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		if regexp.MustCompile(`Pressed \d`).MatchString(b.String()) {
-			t.Errorf("%s test assumes a starting count:\n%s", name, b.String())
-		}
+	if regexp.MustCompile(`Pressed \d`).MatchString(b.String()) {
+		t.Errorf("the test assumes a starting count:\n%s", b.String())
 	}
 }
 
@@ -246,8 +187,6 @@ var stubNSGo = map[string][]byte{
 	"base/base.go":         []byte("package base\n"),
 	"core/core.go":         []byte("package core\n"),
 	"nsgotest/nsgotest.go": []byte("package nsgotest\n"),
-	"tsx/compiler/c.go":    []byte("package compiler\n"),
-	"tsx/tsx.go":           []byte("package tsx\n"),
 	"cmd/nsgo/main.go":     []byte("package main\n\nfunc main() {}\n"),
 }
 
@@ -447,17 +386,18 @@ func TestInitModuleTemplateCompletesItsModule(t *testing.T) {
 
 // An NSGo template at a version the user names requires NSGo at that version, not this nsgo's, so the module runs the nsgo that reads its nsgo.yaml, and the plugins that nsgo.yaml enables become tools even with fields this nsgo does not know.
 func TestInitNSGoTemplateAtAVersionRequiresIt(t *testing.T) {
+	const plugin = "github.com/nsgo-dev/nsgo/cmd/nsgo-fake"
 	files := maps.Clone(stubNSGo)
-	files["tsx/cmd/nsgo-tsx/main.go"] = []byte("package main\n\nfunc main() {}\n")
-	files["template/tsx/nsgo.yaml.tmpl"] = []byte("name: {{.Name}}\nid: {{.ID}}\nversion: 0.1.0\ndev:\n  services: [{name: db, run: x}]\nplugins:\n  github.com/nsgo-dev/nsgo/tsx/cmd/nsgo-tsx:\n")
-	files["template/tsx/main.go.tmpl"] = []byte("package main\n\nimport _ \"github.com/nsgo-dev/nsgo/core\"\n\nfunc main() {}\n")
-	files["template/tsx/go.mod.tmpl"] = []byte("module {{.Module}}\n\ngo 1.27.4\n")
+	files["cmd/nsgo-fake/main.go"] = []byte("package main\n\nfunc main() {}\n")
+	files["template/server-todolist/nsgo.yaml.tmpl"] = []byte("name: {{.Name}}\nid: {{.ID}}\nversion: 0.1.0\ndev:\n  services: [{name: db, run: x}]\nplugins:\n  " + plugin + ":\n")
+	files["template/server-todolist/main.go.tmpl"] = []byte("package main\n\nimport _ \"github.com/nsgo-dev/nsgo/core\"\n\nfunc main() {}\n")
+	files["template/server-todolist/go.mod.tmpl"] = []byte("module {{.Module}}\n\ngo 1.27.4\n")
 	proxy := t.TempDir()
 	addNSGoVersion(t, proxy, "v0.98.0", stubNSGoMod, files)
 	offlineInit(t, "v0.99.0", "file://"+filepath.ToSlash(proxy))
 	dir := filepath.Join(t.TempDir(), "app")
 	var err error
-	out := captureStderr(t, func() { err = initApp(t.Context(), dir, "App", "", "tsx@v0.98.0") })
+	out := captureStderr(t, func() { err = initApp(t.Context(), dir, "App", "", "server-todolist@v0.98.0") })
 	if err != nil {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
@@ -465,13 +405,45 @@ func TestInitNSGoTemplateAtAVersionRequiresIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"require github.com/nsgo-dev/nsgo v0.98.0\n", "tool (\n\tgithub.com/nsgo-dev/nsgo/cmd/nsgo\n\tgithub.com/nsgo-dev/nsgo/tsx/cmd/nsgo-tsx\n)\n"} {
+	for _, want := range []string{"require github.com/nsgo-dev/nsgo v0.98.0\n", "tool (\n\tgithub.com/nsgo-dev/nsgo/cmd/nsgo\n\t" + plugin + "\n)\n"} {
 		if !strings.Contains(string(mod), want) {
 			t.Errorf("go.mod lacks %q:\n%s", want, mod)
 		}
 	}
 	if strings.Contains(out, "warn") {
 		t.Errorf("init warned about an nsgo.yaml the required NSGo reads:\n%s", out)
+	}
+}
+
+// A module template's nsgo.yaml that enables a plugin gives go.mod the plugin's tool line, which go mod tidy resolves.
+func TestInitModuleTemplateAddsItsPlugins(t *testing.T) {
+	const module, plugin = "example.com/templates", "example.com/fakeplugin"
+	proxy := t.TempDir()
+	addTemplateVersion(t, proxy, module, "v1.0.0", map[string][]byte{
+		"nsgo.yaml":   []byte("name: {{.Name}}\nid: {{.ID}}\nversion: 0.1.0\nplugins:\n  " + plugin + "/cmd/nsgo-fake:\n"),
+		"main.go":     []byte("package main\n\nimport _ \"github.com/nsgo-dev/nsgo/core\"\n\nfunc main() {}\n"),
+		"go.mod.tmpl": []byte("module {{.Module}}\n\ngo 1.27.4\n\nrequire github.com/nsgo-dev/nsgo v0.98.0\n"),
+	})
+	addTemplateVersion(t, proxy, plugin, "v1.0.0", map[string][]byte{
+		"../cmd/nsgo-fake/main.go": []byte("package main\n\nfunc main() {}\n"),
+	})
+	addNSGoVersion(t, proxy, "v0.98.0", stubNSGoMod, stubNSGo)
+	offlineInit(t, "v0.99.0", "file://"+filepath.ToSlash(proxy))
+	dir := filepath.Join(t.TempDir(), "app")
+	if err := initApp(t.Context(), dir, "App", "", module+"@v1.0.0"); err != nil {
+		t.Fatal(err)
+	}
+	if tools, err := initPluginTools(dir); err != nil || !slices.Equal(tools, []string{plugin + "/cmd/nsgo-fake"}) {
+		t.Errorf("initPluginTools = %q, %v; want the fake plugin", tools, err)
+	}
+	mod, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{plugin + " v1.0.0", "\t" + plugin + "/cmd/nsgo-fake\n", "\tgithub.com/nsgo-dev/nsgo/cmd/nsgo\n"} {
+		if !strings.Contains(string(mod), want) {
+			t.Errorf("go.mod lacks %q:\n%s", want, mod)
+		}
 	}
 }
 

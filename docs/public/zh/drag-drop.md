@@ -40,7 +40,7 @@ dragdrop.Area{Children: []core.Node{
 
 `OnStart` 和 `OnEnd` 描述拖动源的会话过程。`OnEnd` 会收到 `Result{Data, Dropped, Target}`。按下 Escape、原生触摸被取消、禁用或移除拖动源，或者在可接收的目标之外释放指针，都会结束拖动而不触发放置。目标位置判定使用的是上一次提交的几何信息；两次提交之间的原生动画不会被采样。该机制用于在窗口内部传递值；从其他应用拖入的文件通过 `OnFileDrop` 接收，拖出到应用外的文件见下文的 `Desktop.DragFiles`。
 
-请保留能够执行相同操作的菜单项、键盘命令或无障碍操作。拖动只是该操作的快捷方式。测试可使用 `app.DragTo("id:poster", "id:playlist")`，或所选界面的 `DragTo`；TSX 测试使用 `await app.dragTo("id:poster", "id:playlist")`。这两个视图都必须已完整位于可见窗口内；该步骤会通过响应器发送触摸序列，而不会直接合成放置事件或在拖动期间滚动。请参阅[测试](testing.md)。
+请保留能够执行相同操作的菜单项、键盘命令或无障碍操作。拖动只是该操作的快捷方式。测试可使用 `app.DragTo("id:poster", "id:playlist")`，或所选界面的 `DragTo`。这两个视图都必须已完整位于可见窗口内；该步骤会通过响应器发送触摸序列，而不会直接合成放置事件或在拖动期间滚动。请参阅[测试](testing.md)。
 
 ## 把文件拖出应用
 

@@ -18,7 +18,7 @@ core.View{
 }
 ```
 
-`core.WebView` 显示网页内容；空的 `WebSource` 会加载 `about:blank`，并报告通常的加载和导航事件。让 `SourceFunc` 返回空来源，或调用 `Ref.Load(core.WebSource{})`，即可清空之前的页面。若页面自身脚本之前的注入脚本跟随 signal，请设置 `InjectedJavaScriptBeforeContentFunc`：脚本变化时，web view 会带着新脚本重新加载它的来源，替换当前显示的页面，即使那是用户或 `Ref.Load` 导航到的页面。设置 `UserAgentSuffix`（TSX 中为 `userAgentSuffix`）可在平台自己的 user agent 之后（设置了 `UserAgent` 时则在它之后）追加一段标识，例如 `Version/26.0 Safari/605.1.15`；在 macOS 和 iOS 上，追加到平台自己的 user agent 只在 web view 首次创建时生效，Web 保持各自的 user agent。给它绑定一个 `core.Ref` 即可调用 `Reload`、`GoBack` 和 `GoForward`。在原生目标上，这些命令让应用自己的 HTML 和 data 来源继续不受 `core.AccessWebSchemes` 限制；页面自己发起的新导航仍遵循访问策略。
+`core.WebView` 显示网页内容；空的 `WebSource` 会加载 `about:blank`，并报告通常的加载和导航事件。让 `SourceFunc` 返回空来源，或调用 `Ref.Load(core.WebSource{})`，即可清空之前的页面。若页面自身脚本之前的注入脚本跟随 signal，请设置 `InjectedJavaScriptBeforeContentFunc`：脚本变化时，web view 会带着新脚本重新加载它的来源，替换当前显示的页面，即使那是用户或 `Ref.Load` 导航到的页面。设置 `UserAgentSuffix`可在平台自己的 user agent 之后（设置了 `UserAgent` 时则在它之后）追加一段标识，例如 `Version/26.0 Safari/605.1.15`；在 macOS 和 iOS 上，追加到平台自己的 user agent 只在 web view 首次创建时生效，Web 保持各自的 user agent。给它绑定一个 `core.Ref` 即可调用 `Reload`、`GoBack` 和 `GoForward`。在原生目标上，这些命令让应用自己的 HTML 和 data 来源继续不受 `core.AccessWebSchemes` 限制；页面自己发起的新导航仍遵循访问策略。
 
 在 tvOS 和小程序上，`cx.Env().HasWebView()` 为 false。挂载 `WebView` 会通过 `OnError` 报告 `*core.WebError`（在小程序中同时包装 `errors.ErrUnsupported`，因为 `<web-view>` 只能占满独立页面，且 `Ref.Evaluate` 也会返回 `errors.ErrUnsupported`），不会加载宿主 WebView；请为这些目标提供应用自己的内容。在小程序中，`core.Native` 和 `core.Shader` 也会通过 `OnError` 报告 `errors.ErrUnsupported`，`core.CompileShader` 和 `core.CompileWGSL` 同样返回 `errors.ErrUnsupported`。
 
@@ -28,11 +28,11 @@ core.View{
 
 将 `WebView.Subresources` 设为 `core.WebSubresources`，页面只能加载它允许的子资源，适合显示应用未编写的 HTML：`&core.WebSubresources{Schemes: []string{"data"}}` 让页面无法加载任何远程脚本、样式表、图片、字体、媒体、`fetch`、WebSocket 或框架，`data:` 图片仍然显示；`Hosts` 按 `Access.WebHosts` 的写法给出允许的 http、https、ws 和 wss 主机。顶层页面不受其约束。它在视图创建时读取，在 macOS 和 iOS（WebKit 内容规则）、Linux（WebKitGTK 内容过滤器）、Windows 和 Android 上生效，其中 Windows 和 Android 总会加载 `data:` 与 `blob:` URL，Android 还会放行 WebSocket。在 Web 上，它通过 Content-Security-Policy 约束 HTML 来源，URL 来源则报告错误且不加载任何内容；HarmonyOS 上设置了它的视图同样不加载。[子资源](https://github.com/nsgo-dev/nsgo/blob/main/docs/architecture/native-views.md#subresources)
 
-在 Windows、Linux 和 HarmonyOS 上，`WebView.Muted` 和 `MutedFunc`（TSX 中为 `muted`）会将整个网页静音，包括 Web Audio 和内嵌框架。macOS 12 和 iOS 15 或更新版本会在静音期间暂停媒体播放。其他宿主保持原有播放行为。设置立即应用到当前页面，并在导航后继续生效。
+在 Windows、Linux 和 HarmonyOS 上，`WebView.Muted` 和 `MutedFunc`会将整个网页静音，包括 Web Audio 和内嵌框架。macOS 12 和 iOS 15 或更新版本会在静音期间暂停媒体播放。其他宿主保持原有播放行为。设置立即应用到当前页面，并在导航后继续生效。
 
-在 TSX 中，`injectedJavaScriptBeforeContentLoaded` 变化时，同一个 web view 会像 `InjectedJavaScriptBeforeContentFunc` 那样带着新脚本重新加载来源；`injectedJavaScript` 变化时，则会像 `userAgent`、`userAgentSuffix` 或 `mobile` 变化时一样，换成一个新的 web view，重新加载来源。在 HarmonyOS 上，修改任一种注入脚本都会换成新的 web view，并重新开始记录原生浏览历史。在 Windows 和 HarmonyOS 上，每段注入脚本都在主框架的一个代码块里运行，所以其顶层的 `let`、`const` 和 `class` 声明只在脚本内部可见；页面需要看到的全局变量请赋值给 `window`。
+在 HarmonyOS 上，修改任一种注入脚本都会换成新的 web view，并重新开始记录原生浏览历史。在 Windows 和 HarmonyOS 上，每段注入脚本都在主框架的一个代码块里运行，所以其顶层的 `let`、`const` 和 `class` 声明只在脚本内部可见；页面需要看到的全局变量请赋值给 `window`。
 
-设置 `Mobile`（TSX 中为 `mobile`）后，Windows、macOS 和 Linux 上的页面按手机所见的样子显示，适合 YouTube Shorts 这类只在手机上用上下滑动切换视频的网站：页面得到手机的 user agent（设置了 `UserAgent` 时以它为准）和没有悬停的触摸屏，鼠标拖动、以及在不可滚动处的滚轮或触控板滚动，都会作为手指滑动送达页面。Windows 像 Chrome 的设备模式那样模拟手机。macOS 和 Linux 用脚本实现，因此页面的样式表仍看到鼠标，触摸事件也不是可信事件，页面可能忽略它们。iOS、Android、HarmonyOS、Web 和小程序按原样显示页面。
+设置 `Mobile`后，Windows、macOS 和 Linux 上的页面按手机所见的样子显示，适合 YouTube Shorts 这类只在手机上用上下滑动切换视频的网站：页面得到手机的 user agent（设置了 `UserAgent` 时以它为准）和没有悬停的触摸屏，鼠标拖动、以及在不可滚动处的滚轮或触控板滚动，都会作为手指滑动送达页面。Windows 像 Chrome 的设备模式那样模拟手机。macOS 和 Linux 用脚本实现，因此页面的样式表仍看到鼠标，触摸事件也不是可信事件，页面可能忽略它们。iOS、Android、HarmonyOS、Web 和小程序按原样显示页面。
 
 在 macOS、iOS、Windows 和 Linux 上，`OnOpenWindow` 接收网页的新窗口请求（在 Web 上也接收受限 HTML 页面的新窗口请求）。WebView 不会弹出窗口。应用可根据请求的 `URL` 和 `UserInitiated` 决定通过 `Ref.Load` 在同一视图导航、在其他位置打开 URL，或者忽略请求。受限 WebView 会通过 `OnError` 报告被拒绝的请求，并在 Web 上对初始来源、`Ref.Load`、`HTML` 和 `data:text/html` 页面强制执行 `webview` 主机与协议授权，同时通过 iframe sandbox 阻止弹窗、下载与顶层窗口跳转（跨域 `http(s)` 页面加载后的帧内导航受浏览器同源策略隐藏）。
 
@@ -86,7 +86,7 @@ func (b Badge) Render(*core.Scope) core.Node {
 
 `Toaster.Limit` 让 toast 排成队列：先显示最早的，错误和直到被关闭才消失的 toast 默认排在前面（除非 `ToastContent.Priority` 显式设为 `PriorityNormal`；设为 `PriorityHigh` 可让任意 toast 排在等待中的普通 toast 前面），超出上限的在原位等待，其超时从显示时才开始；`Toaster.Waiting` 给出等待的数量，供堆栈自己的计数使用。应用在后台时，toast 的超时同样暂停。`Toasts.Polite` 把它们读作礼貌的状态区域而不是提醒，错误仍保持提醒；`Toasts.Motion` 设置进出动效，字段为零时取 Sonner 的，`ReduceMotion` 下没有动效。
 
-`ui.Toasts.Style` 和 `StyleFunc` 可设置每条 toast 的表面样式，包括背景、边框、圆角和内边距。堆栈样式覆盖主题，随后合并单条 `ToastContent.Style` 和 `StyleFunc`。每一级的 `StyleFunc` 都在对应的 `Style` 之后合并，并随它读取的 signal 更新。样式中的 `Color` 会用于标题，并以较低不透明度用于描述，使文字在深色或彩色表面上保持清晰。进入、退出和滑动阶段继续应用各自的动效样式。在 TSX 中，通过 `Toasts` 的 `style` 属性设置堆栈样式，调用 `show` 时可用 `style` 或 `styleFunc` 设置单条 toast。
+`ui.Toasts.Style` 和 `StyleFunc` 可设置每条 toast 的表面样式，包括背景、边框、圆角和内边距。堆栈样式覆盖主题，随后合并单条 `ToastContent.Style` 和 `StyleFunc`。每一级的 `StyleFunc` 都在对应的 `Style` 之后合并，并随它读取的 signal 更新。样式中的 `Color` 会用于标题，并以较低不透明度用于描述，使文字在深色或彩色表面上保持清晰。进入、退出和滑动阶段继续应用各自的动效样式。
 
 ## Signal
 

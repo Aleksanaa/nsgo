@@ -35,7 +35,6 @@ func TestMain(m *testing.M) {
 
 `Main(m)` は `MainFunc(m.Run)` の 1 行形式です。ターゲットでは各テストが独自のプロセスで実行されるため、このセットアップとティアダウンはテストプロセスごとに 1 回実行されます。
 
-
 関数で起動するアプリ `nsgo.Run(func(app *core.Scope) {...})` は、`nsgotest.StartApp(t, fn)` でテストします。これは `Run` と同様にアプリ自身のスコープ内でその関数を 1 度実行するため、アプリケーションメニューや終了ハンドラがそのまま維持されます。デスクトップの `nsgotest.Environment` を指定すると、`nsgo.Run` がウィンドウを開く場所（macOS、およびアプリの関数に対する Windows と Linux）においてアプリのメインビューがメインウィンドウに表示されます。そこでは `desktop.CurrentWindow` と `OnClosing` が動作します。`app.CloseWindow()` はウィンドウの閉じるボタンのリクエストを送信してウィンドウが閉じたかどうかを返し、ハンドラ単体はハンドラを呼び出して `WindowClosing.Canceled()`（または `OnQuitRequest` に対して `QuitRequest.Canceled()`）を読むことでテストします。`app.RequestQuit(false)` はユーザーによる終了を送信し、`app.RequestQuit(true)` はログアウトなどの強制終了を送信します。どちらもヘッドレスおよび macOS、Windows、Linux で動作し、承認されたリクエストを `app.Quits` にカウントします。`app` 上のステップはメインウィンドウに対して実行されます。`app.Opened` はアプリが開いたウィンドウ、パネル、トレイビューを要求された通りに列挙し（`Transparent` や `SkipTaskbar` も含まれます）、`app.Window` はメインウィンドウのリクエストを `nsgotest.WindowRequest` 値として保持します。サイズ制限を確認するには `nsgotest.WindowSetConstraints` とリクエストの `Constraints` を使用します。ヘッドレスでは、`app.Shares` が共有リクエストをファイル、テキスト、アンカー付きの `nsgotest.Share` 値として記録します。`app.DropFiles` はドロップゾーン内の任意の要素を指定でき、それを囲む最も近い `OnFileDrop` を持つビューがファイルを受け取ります。`app.OpenLinks("myapp://settings")` はヘッドレステストおよび iOS と Android ターゲット上で、アプリ独自のリンクを `desktop.OnOpenLinks` または `mobile.OnOpenLinks` に配信します。`app.ReceiveShare(mobile.SharedItem{Text: "https://example.com", MIME: "text/plain"})` はヘッドレステストおよび iOS と Android ターゲット上で、`mobile.OnShared` に共有データを配信します。ビューの `Bounds()` は `Ref.Bounds` が報告するのと同様に、ウィンドウのポイント単位でのフレームを返します。画像ビューの `Image.Source` はそのビューが表示しているソースであるため、`app.Find("id:video").Image.Source.Version` とその `Pixels.Rect` によって、どのピクセルフレームがどのサイズで到達したかを確認できます。ヘッドレスでは、`app.Press` はターゲット上と同様にシステムスイッチ（`ui.SwitchSystem`）を切り替え、`app.Emit("id:switch", "change", true)` は値を直接報告します。`app.Navigate` と `app.PostMessage` は、マウント済みだが非表示状態の Web ビューが読み込みを続けている間でもそのビューに到達します。`View.Web` は Web ビューのソース、設定、ナビゲーションポリシーの `nsgotest.WebConfig` スナップショットを保持します。`View.WebCommands` はアプリが Web ビューに送信したコマンドを記録します。その `Command` を `nsgotest.WebLoad` や `nsgotest.WebSendInput` などの値と照合して確認できます。
 
 マウントされた画像、入力、モーダル、画面、スクロール、動画、ピクチャ・イン・ピクチャの各設定には `nsgotest` の設定レコードが使われます。`View.Sticky` は `nsgotest.StickyCell` 値を保持します。画像バリアントマップとスクロールリストは、モデルがバッチを受け取った際にコピーされます。
@@ -52,7 +51,7 @@ macOS、Windows、Linux ターゲットでは、`app.Surface("id:palette").Windo
 
 `app.ClickTray("index:0", core.MouseButtonLeft)` や `app.ClickTray("title:Tools", core.MouseButtonRight)` は、ヘッドレスデスクトップテストにおいて稼働中のトレイアイコン上のクリックを報告します。`ClickTrayIndex` と `ClickTrayTitle` は簡易形式です。プラットフォームが報告するアイコン矩形をモデル化する必要がある場合は、ボタン引数の後ろに `core.Bounds` を 1 つ渡してください。指定しない場合、`Tray.ClickBounds` は利用できません。その後、トレイメニューは `ChoosePopup` で操作できるようになります。
 
-`Drag` は、ポインタが押下位置から 8 ポイントを超えて移動した時点でその下のプレスをキャンセルします。同じルールは Web にも適用されるため、元のビューに戻るドラッグでは `OnPress` は発火しません。`app.DragTo("id:source", "id:target")` は通常のタッチレスポンダーを通じてビューの中央間をドラッグします。選択したサーフェスにも `DragTo` があり、TSX テストでは `await app.dragTo("id:source", "id:target")` を使用します。どちらのビューも表示状態に保ってください。このステップはドラッグ中にスクロールしたりドロップハンドラを直接呼び出したりしません。[ドラッグ＆ドロップ](drag-drop.md)を参照してください。
+`Drag` は、ポインタが押下位置から 8 ポイントを超えて移動した時点でその下のプレスをキャンセルします。同じルールは Web にも適用されるため、元のビューに戻るドラッグでは `OnPress` は発火しません。`app.DragTo("id:source", "id:target")` は通常のタッチレスポンダーを通じてビューの中央間をドラッグします。選択したサーフェスにも `DragTo` があり。どちらのビューも表示状態に保ってください。このステップはドラッグ中にスクロールしたりドロップハンドラを直接呼び出したりしません。[ドラッグ＆ドロップ](drag-drop.md)を参照してください。
 
 `app.KeyCommands()` は、現在のフォーカスと表示されているビューで発火可能なタイトル付きキーボードショートカットを一覧表示します。ヘッドレスおよびターゲット上でキー、タイトル、グループを報告します。
 
@@ -191,17 +190,3 @@ NSGo のフラグはディレクトリの後ろではなく前に置いてくだ
 `app.Play(selector, core.VideoInfo{Duration: time.Second, RateChangeable: true})` は、再生時間、本来のサイズ、再生速度変更の可否を伴う動画の読み込みを報告します。速度コントロールが利用できないプレイヤーをテストするには `RateChangeable` を false に設定してください。
 
 `tui` では、テストに対話型ターミナル、リンクされた NSGo バックエンド、および `nsgotest.Main` を呼び出す `TestMain` が必要です。各プロセスが 1 つのアプリケーションを開き、そのステップによってターミナルの編集、フォーカス、マウスおよびキールーティングを検証します。テスト出力はターミナルが復元されるまでバッファリングされます。PNG キャプチャはポータブルな固定書体でセルをレンダリングします。[ターミナルターゲット](building.md#ターミナル)
-
-## TSX テスト
-
-`nsgo/test` で書かれた TSX アプリの `*.test.tsx` ファイルは、Go のテストと一緒に実行されます。
-
-`open("App.tsx", { clock: {} })` はマニュアルクロック上でアプリを実行し、`app.clock` で時間を進めます。`app.clock.runFor(ms)` は `app.wait(ms)` と同様に `Advance` のように 1 フレームずつ時間を進め、`app.clock.fastForward(ms)` は `FastForward` のように一気に先へ進みます。`clock: { time }` は `Date.now()` と `new Date()` が返す時刻を `time`（`Date` または 1970 年からのミリ秒）から開始し、`app.clock.setSystemTime(time)` は後からそれを設定します。どちらもタイマーは進めません。`clock` を指定しない場合でも、ヘッドレスのアプリでは `waitFor` と `waitUntil` の待機中に実機と同様に 1 フレームずつ時間が経過します。
-
-`open("App.tsx", { camera: true })` はテスト環境にカメラを提供するため、`Picker.canTakePhoto()` が `true` に解決され、`Picker.takePhoto` が `app.picks()` に（`camera: true` 付きで）記録されて `app.onPick` で応答できるようになります。撮影した写真として `PickFile` または `PickFile[]` を返すか、キャンセルとして `null` または `[]` を返すか、`Picker.takePhoto` を拒否（reject）させるためにエラーをスローしてください。`camera: true` がない場合、`Picker.canTakePhoto()` は `false` になり、`Picker.takePhoto()` は拒否されます。
-
-テストファイルなしで TSX アプリをスクリプト実行するには、エントリーポイントと、`app` をそのアプリとして `*.test.tsx` のテスト本体のように書いたステップを標準入力から渡します：
-
-```sh
-go tool nsgo test App.tsx < steps.ts
-```

@@ -17,7 +17,7 @@ Servez le répertoire généré en HTTP. Les ressources de publication comporten
 
 Un `core.View` ou un `core.Text` avec `Role: core.RoleHeader` devient une balise `h1` à `h6`, sélectionnée par `AccessibilityLevel` ; sans niveau défini, c’est `h2`. Les titres Markdown issus de `base/textview` conservent leur niveau. Les marges et les polices par défaut du navigateur pour les titres ne modifient pas le style de l’application.
 
-`base.Link` et `ui.Link` publient leur `Href` sous forme de lien d’ancrage. Un clic ordinaire exécute `OnOpen` et `OnPress` de l’application ; un clic du milieu ou un clic avec une touche de modification utilise l’action de lien du navigateur. Le navigateur fournit son menu contextuel de lien, sauf si l’application gère `OnContextMenu`. Un lien désactivé n’a pas d’adresse active. Pour une vue personnalisée ayant le rôle de lien, définissez `core.View.Web` sur `core.WebViewProps{Href: "/notes"}` ou liez `HrefFunc`. En TSX, utilisez `web={{href: "/notes"}}` ; pour les titres, utilisez `accessibilityLevel={1}`. Les schémas d’URL exécutables non sûrs sont refusés. Le contenu confiné garde la navigation dans ses gestionnaires d’appui à portée restreinte et n’annonce aucune adresse au navigateur.
+`base.Link` et `ui.Link` publient leur `Href` sous forme de lien d’ancrage. Un clic ordinaire exécute `OnOpen` et `OnPress` de l’application ; un clic du milieu ou un clic avec une touche de modification utilise l’action de lien du navigateur. Le navigateur fournit son menu contextuel de lien, sauf si l’application gère `OnContextMenu`. Un lien désactivé n’a pas d’adresse active. Pour une vue personnalisée ayant le rôle de lien, définissez `core.View.Web` sur `core.WebViewProps{Href: "/notes"}` ou liez `HrefFunc`. Les schémas d’URL exécutables non sûrs sont refusés. Le contenu confiné garde la navigation dans ses gestionnaires d’appui à portée restreinte et n’annonce aucune adresse au navigateur.
 
 ## Métadonnées de page
 
@@ -32,7 +32,7 @@ core.Group{
 
 `TitleFunc` et `DescriptionFunc` suivent les signaux. Les éléments d’en-tête visibles ultérieurs remplacent les champs qu’ils définissent et héritent des autres. Masquer ou supprimer une page rétablit les en-têtes précédents ; supprimer tous les en-têtes rétablit le document d’origine. Un champ statique vide hérite ; une fonction qui renvoie une chaîne vide efface le champ. Un en-tête n’ajoute aucun nœud de mise en page. Les cibles natives, les applications intégrées et le contenu confiné ne modifient pas le document de leur hôte.
 
-En TSX, importez `Head` depuis `nsgo/web` et écrivez `<Head title={title()} description="Your saved notes" />`. Pour les aperçus HTML statiques, pré-rendez chaque URL lors du déploiement du site ; `Head` met à jour le document en cours d’exécution.
+Pour les aperçus HTML statiques, pré-rendez chaque URL lors du déploiement du site ; `Head` met à jour le document en cours d’exécution.
 
 ## Servir les ressources depuis un CDN
 

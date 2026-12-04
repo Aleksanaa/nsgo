@@ -44,7 +44,7 @@ return core.View{Children: []core.Node{
 
 `LabelledBy: []*core.Ref{label, requirement}` bir denetimi verilen sırayla birden çok görünür öğeden, `Label`'dan önce adlandırır; basmaları iletmez. Aksi takdirde `Label`, sırası ağacı izleyen örtük `LabelFor` adlarına üstün gelir. Metin güncellemeleri, taşımalar, gizleme, kaldırma ve yeniden bağlama bu ilişkiyi günceller. Eksik, tekrarlanan, döngüsel ve gizli başvurular yoksayılır; ilişkilendirmeler tek bir yüzey ve sınırlama kapsamı içinde kalır. Bir etiket, bir modalın arkasındaki denetimi etkinleştiremez.
 
-`base` ve `ui` düğmeleri, onay kutuları, radyo düğmeleri, anahtarları, seçim kutuları ve sayı girişleri `Ref` ve `LabelledBy` değerlerini kendi denetimlerine iletir; kaydırıcılar `ThumbRef` ve `StartThumbRef` sunar. TSX'te `ref={node => field.set(node)}` ile doldurulan düğüm sinyalleriyle `labelFor={field()}` ve `labelledBy={[label()]}` kullanın; böylece alanından önce gelen bir etiket, o alan bağlandığında güncellenir.
+`base` ve `ui` düğmeleri, onay kutuları, radyo düğmeleri, anahtarları, seçim kutuları ve sayı girişleri `Ref` ve `LabelledBy` değerlerini kendi denetimlerine iletir; kaydırıcılar `ThumbRef` ve `StartThumbRef` sunar.
 
 ## Eylemler
 

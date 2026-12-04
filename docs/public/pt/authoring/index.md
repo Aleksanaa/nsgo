@@ -52,4 +52,4 @@ Um componente sem comportamento que valha a pena compartilhar, como um badge, po
 - [Partes e estados](parts.md): valores controlados, partes estilizadas e acessibilidade.
 - [Visuais e temas](looks.md): cores do tema, variantes e tamanhos.
 - [Componentes sem estilo](base.md): os controles próprios do NSGo sem visual, para estilizar ou usar como base.
-- [Textos, testes e publicação](shipping.md): traduções, testes e TSX.
+- [Textos, testes e publicação](shipping.md): traduções, testes e publicação.

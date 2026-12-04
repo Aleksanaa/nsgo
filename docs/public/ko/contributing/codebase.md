@@ -16,7 +16,6 @@ NSGo는 하나의 Go 모듈입니다. 앱은 상위 패키지들을 임포트하
 | `base` | 스타일이 없는 컴포넌트(기능별 파일 하나씩)와 복잡한 컴포넌트 패키지(`base/dock`, `base/editor`) |
 | `ui` | 스타일이 적용된 `base` 컴포넌트들과 `ui/chat` 같은 패키지 |
 | `mobile`, `desktop` | 휴대폰 전용 또는 데스크톱 전용 기능 |
-| `tsx` | TSX 앱, 번들러와 컴파일러, TSX에서 임포트하는 모듈 |
 | `i18n`, `*/locales` | 메시지 카탈로그 및 이로부터 생성된 코드 |
 | `nsgotest` | 헤드리스 또는 플랫폼 위에서 사용자처럼 동작하는 테스트 |
 | `internal/engine`, `internal/driver`, `internal/layout` | 엔진 고루틴, 마운트 프로토콜 및 레이아웃 |

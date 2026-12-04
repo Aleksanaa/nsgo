@@ -31,9 +31,9 @@ iOS と Android では、ページのタイトルとヘッダーのボタンか�
 
 Android では Material 3 のトップアプリバーを使用します。通常のバーは高さ 64 dp、タイトル 22 sp です。`HeaderLargeTitle` を指定すると高さ 152 dp、タイトル 28 sp のラージバーになり、ページ先頭のスクロールビューがコンテンツをその下へスクロールすると通常のバーへと折りたたまれ、コンテンツが先頭に戻ると展開されます。
 
-iOS と Android でネイティブの通常（コンパクト）タイトルおよび展開タイトルのフォントをスタイリングするには、`HeaderTitleStyle` と `HeaderLargeTitleStyle`（`FontSize`、`FontWeight`、`FontFamily`、`FontStyle`）を設定します。未設定のフィールドは各プラットフォームのデフォルト値を維持し、`HeaderTitleStyleFunc` と `HeaderLargeTitleStyleFunc` は変更に追従します。背景色、タイトル色、ボタンのティントカラーは引き続き `HeaderStyle` が提供します。TSX ではこれらは `headerTitleStyle` および `headerLargeTitleStyle` のスタイルオブジェクトまたは配列になります。
+iOS と Android でネイティブの通常（コンパクト）タイトルおよび展開タイトルのフォントをスタイリングするには、`HeaderTitleStyle` と `HeaderLargeTitleStyle`（`FontSize`、`FontWeight`、`FontFamily`、`FontStyle`）を設定します。未設定のフィールドは各プラットフォームのデフォルト値を維持し、`HeaderTitleStyleFunc` と `HeaderLargeTitleStyleFunc` は変更に追従します。背景色、タイトル色、ボタンのティントカラーは引き続き `HeaderStyle` が提供します。
 
-Android でカスタムの `HeaderTitle` を指定するとコンパクト時のタイトルのみが置き換わり、展開時のラージタイトルには引き続き `Title` が使われます。`Android: core.AndroidScreenProps{HeaderRightWithLargeTitle: true}` を設定すると、そのラージタイトルの横に `HeaderRight` を配置できます。タイトルが折りたたまれると、そのコントロールは固定ツールバーへ移動し、折りたたみの前後を通じて押下可能な状態を保ちます。TSX では `android={{ headerRightWithLargeTitle: true }}` を使用します。フォントにさらにスペースが必要な場合、ラージ領域の高さは自動的に広がります。スタンドアロン Android ビルドではネイティブ RTL レイアウトが有効になりますが、組み込みホストではネイティブヘッダーがアプリの向きに従うように、アプリケーション側で `android:supportsRtl="true"` を設定する必要があります。
+Android でカスタムの `HeaderTitle` を指定するとコンパクト時のタイトルのみが置き換わり、展開時のラージタイトルには引き続き `Title` が使われます。`Android: core.AndroidScreenProps{HeaderRightWithLargeTitle: true}` を設定すると、そのラージタイトルの横に `HeaderRight` を配置できます。タイトルが折りたたまれると、そのコントロールは固定ツールバーへ移動し、折りたたみの前後を通じて押下可能な状態を保ちます。フォントにさらにスペースが必要な場合、ラージ領域の高さは自動的に広がります。スタンドアロン Android ビルドではネイティブ RTL レイアウトが有効になりますが、組み込みホストではネイティブヘッダーがアプリの向きに従うように、アプリケーション側で `android:supportsRtl="true"` を設定する必要があります。
 
 ページに独自の `Header` を指定すると `ui.NavHeader` が置き換わります。iOS と Android では、`HeaderTitle` の代わりにシステムヘッダーのタイトルビューとなり、ページの `HeaderLeft`、`HeaderRight`、戻るボタンの横に配置されます。検索フィールドのように内部のビューが伸長するかパーセンテージ幅を取る場合は両端の間のスペースを埋め、それ以外の場合はコンテンツのサイズに合わせられます。その他のプラットフォームではコンテンツの上部に描画されます。`ui.NavHeader.Scroll` は引き続き iOS または Android ページのスクロールとヘッダーのぼかし効果を連動させます。
 
@@ -41,7 +41,7 @@ Android でカスタムの `HeaderTitle` を指定するとコンパクト時の
 
 ## イマーシブ全画面表示
 
-`mobile.Immersive(cx, true)` を呼び出すとウィンドウの全画面表示を要求し、`mobile.Immersive(cx, false)` で通常のシステムバー設定に戻ります。ページまたはダイアログでは、`StatusBar: core.StatusBarSetting{Immersive: core.ToggleOn}` を指定するとそのレイヤーが表示されている間だけ全画面表示を要求します。TSX ではページやダイアログに `statusBar={{ immersive: true }}` を、ウィンドウのデフォルト設定には `nsgo.yaml` で `status_bar: { immersive: true }` を使用します。
+`mobile.Immersive(cx, true)` を呼び出すとウィンドウの全画面表示を要求し、`mobile.Immersive(cx, false)` で通常のシステムバー設定に戻ります。ページまたはダイアログでは、`StatusBar: core.StatusBarSetting{Immersive: core.ToggleOn}` を指定するとそのレイヤーが表示されている間だけ全画面表示を要求します。
 
 Android では、画面端からのスワイプでステータスバーとナビゲーションバーが一時的に表示されます。HarmonyOS では、ウィンドウがシステムに対してステータスバー、3 ボタンナビゲーションバー、およびナビゲーションインジケーターを非表示にするよう要求します。iOS ではステータスバーが非表示になり、ホームインジケーターをいつ隠すか表示するかは UIKit が決定します。`cx.Env().SafeArea()` はディスプレイの切り欠き（カットアウト）を含め、システムが提供するインセットを引き続き報告します。横画面で 3 ボタンナビゲーションを使用している HarmonyOS では、システムがボタンを画面側面に描画している間もボタン領域を下辺に沿って報告するため、ボタンが側面を覆っている一方でセーフエリアは下部に余白を残すことがあります。
 
@@ -83,7 +83,7 @@ ui.Menu{Trigger: ui.Button{Text: "Actions", Variant: ui.ButtonSecondary}, Childr
 
 `mobile.TabBar` は iOS と Android におけるシステム標準のタブバーで、Liquid Glass または Material の外観を持ちます。`mobile.TabBarItem{Title, Icon, SVG}` の `Items`、選択中のインデックス、`OnChange`、および省略可能な `Edge`（`mobile.TabBarBottom`、`mobile.TabBarLeading`、`mobile.TabBarTrailing`、または iOS 27.1 では `cx.Env().VerticalBarEdge()` に追従し他の環境では下辺にフォールバックする `mobile.TabBarAutomatic`）またはリアクティブな `EdgeFunc` を受け取ります。Android のパレットロール `tabBarBackground`、`tabBarIdle`、`tabBarSelected`、`tabBarIndicator` は、それぞれバーの背景、非選択時のアイコンとラベル、選択時のアイコンとラベル、選択時のピルを設定します。カスタムパレットではそれぞれ `Surface`、`TextMuted`、`Accent`、`accentContainer` にフォールバックし、`accentContainer` が未設定の場合は 12% 不透明度のアクセントカラーのピルが使われます。デフォルトパレットでは Material の背景色と非選択時の色を維持し、選択されたタブのみアクセントカラーで着色します。その他のプラットフォームでは領域を占有しないため、アプリでは代わりに `ui.Tabs` を表示します。バーが表示されるかどうかは `mobile.IsAvailable(cx)` で判定できます。`Icon` はプラットフォームアイコンの名前を指定します。`lucide.House()` などの `SVG` は、iOS と Android で `Icon` が SF Symbol や drawable を指していない場合に表示され、システムアイコンと同様にバーによって着色されます。
 
-`TabBarItem.Badge` にテキストを表示する場合は `mobile.TabBadge{Text: "3"}`、ドットを表示する場合は `mobile.TabBadge{Dot: true}` を設定します。更新は `ItemsFunc` を通じて行い、ゼロ値を返すとバッジを消去できます。`ui.ShellTab.Badge` はシステムバーと独自描画バーのどちらに対しても `func() mobile.TabBadge` を受け取ります。両方のフィールドが設定されている場合はテキストが優先されます。UIKit ではドットに対して空白のネイティブバッジが表示されます。支援技術はバッジのテキスト、または新着コンテンツを示すローカライズされた語句を読み上げます。TSX ではネイティブアイテムに `badge: { text: "3" }` または `badge: { dot: true }` を、`TabShell` アイテムにはその値を返す関数を渡します。
+`TabBarItem.Badge` にテキストを表示する場合は `mobile.TabBadge{Text: "3"}`、ドットを表示する場合は `mobile.TabBadge{Dot: true}` を設定します。更新は `ItemsFunc` を通じて行い、ゼロ値を返すとバッジを消去できます。`ui.ShellTab.Badge` はシステムバーと独自描画バーのどちらに対しても `func() mobile.TabBadge` を受け取ります。両方のフィールドが設定されている場合はテキストが優先されます。UIKit ではドットに対して空白のネイティブバッジが表示されます。支援技術はバッジのテキスト、または新着コンテンツを示すローカライズされた語句を読み上げます。
 
 ```go
 mobile.TabBar{

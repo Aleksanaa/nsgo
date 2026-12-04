@@ -12,13 +12,13 @@ Each part a component styles takes Tailwind classes beside its style, as NSH's `
 
 `Invalid func() bool` on buttons, choices, value controls and their groups follows the app's validation through `core.View.Invalid`: `aria-invalid:` classes and `Style.AriaInvalid` update without remounting or disabling the control. Composite fields pass it to their native input, sliders to their adjustable thumbs, and decorative parts through `PartStates.Invalid`. `ColorPicker` shares it with its fields, areas, sliders and eyedropper; a part may also mark itself invalid.
 
-`Checkbox.OnChangeEvent` takes the requested value and its `core.PressEvent`, so an app can implement Shift-press range selection without reaching into the rendered view. When set, it replaces `OnChange`; the app still owns the value. `ui.Checkbox` forwards it, and TSX receives `{ checked, press }`.
+`Checkbox.OnChangeEvent` takes the requested value and its `core.PressEvent`, so an app can implement Shift-press range selection without reaching into the rendered view. When set, it replaces `OnChange`; the app still owns the value. `ui.Checkbox` forwards it.
 
 `Tabs` and `RadioGroup` are one Tab stop (`base/roving.go`, as NSH's `roving.rs`): the item the focus is on, else the selected tab or checked radio, else the first enabled one is `Focusable`. Their arrows, bound in the keymap only while an item has the focus, focus the item they reach and activate it, swapped right to left, and `Tabs` adds Home and End. An `Accordion`'s triggers form a group whose items keep their own Tab stops, as WAI-ARIA's accordion pattern has it: Up, Down, Home and End only move the focus. The items sort in tree order (`Ref.Before`), since an `Each` may mount one between others. `HitSlop` goes to the view of `Button`, `Checkbox`, `Radio` and `Switch`; `Toggle` and `Link` also take `HitSlopFunc`, which follows what it reads.
 
 `Toolbar` and `ToggleGroup` are bars (`barItem`): groups of the same roving focus whose `Button`s, `Toggle`s and `Link`s join them, in a `ToolbarGroup` or a `ToggleGroup` inside a toolbar too, disabled with the bar. An arrow key only moves the focus, along a toolbar's `Axis`, and a toolbar's Tab comes back to the item it left where a toggle group's enters at the first pressed toggle. A `Menu`'s or `Popover`'s trigger is one of a bar's items, with what the app puts in it no item of its own, and with one of a toolbar's menus open the pointer over another's trigger moves there, as a menu bar does.
 
-`Slider` and `NumberInput` share `numeric.go`, NSH's rules of a number in a range with a step and of one typed as text. A controlled slider's thumb follows `Value` during a drag too, so a value the app holds back or rewrites shows at once, and assistive technology hears the drag at its end unless a screen reader runs, so a drag sends no props item per move unless the slider's range changes. `base.Slider` reads `Min`, `Max` and `Step` reactively; `ui.Slider` exposes their `…Func` twins beside static fields and rebuilds only its marks when they change, keeping focus and an active drag in place. Slider thumbs bind `LabelFunc` and their range-specific label functions without changing the focus or drag state. Number and code inputs bind `LabelFunc` on their original field. A number input follows the signals its `Format` reads outside editing, deferring that text update during a focused draft. A slider's `Value` is `SliderValue`, one number or a range, and a number input's `*float64`, nil for an empty field, the shapes TSX's `number | [number, number]` and `number | null` read as. NSH lets go of a drag's value once a TSX app has answered, a turn later; handlers run synchronously here, so the release does.
+`Slider` and `NumberInput` share `numeric.go`, NSH's rules of a number in a range with a step and of one typed as text. A controlled slider's thumb follows `Value` during a drag too, so a value the app holds back or rewrites shows at once, and assistive technology hears the drag at its end unless a screen reader runs, so a drag sends no props item per move unless the slider's range changes. `base.Slider` reads `Min`, `Max` and `Step` reactively; `ui.Slider` exposes their `…Func` twins beside static fields and rebuilds only its marks when they change, keeping focus and an active drag in place. Slider thumbs bind `LabelFunc` and their range-specific label functions without changing the focus or drag state. Number and code inputs bind `LabelFunc` on their original field. A number input follows the signals its `Format` reads outside editing, deferring that text update during a focused draft. A slider's `Value` is `SliderValue`, one number or a range, and a number input's `*float64`, nil for an empty field. NSH lets go of a drag's value once its script has answered, a turn later; handlers run synchronously here, so the release does.
 
 `OtpInput` is one transparent native field over cells that only show the code, which keeps typing, input methods, paste and the system's code autofill the platform's. Edits are read from what the field reports and apply to the code as typed, so a controlled `Value` a few keys behind is no conflict (`otpEchoes`).
 
@@ -104,9 +104,9 @@ Popups are placed against what their trigger holds (`Overlay.AnchorContent`), th
 | `value` as `null` or absent, `Date` an enum | `Value func() *string`, `DateValue` with `Range` and zero times unset | Go's zero values |
 | `searchable`, `filterable`, `separator` | `Command.NoSearch`, `NoFilter`, `NoSeparator` | Go's zero value is the default |
 | Menus and dropdowns as sheets on touch screens, a dock compact below 600 points | `Presentation` and `dock.Area.Compact`, a popup and docked panels unless the app asks | `base` changes nothing by device ([principles](../../AGENTS.md#principles)) |
-| A `DateMatcher` of days, bounds or a function | `DisabledMatcher func(time.Time) bool`, made by `DaysOfWeek`, `DatesOutside` and `DatesBetween` | A Go function says all of them; TSX's forms read as NSH's |
+| A `DateMatcher` of days, bounds or a function | `DisabledMatcher func(time.Time) bool`, made by `DaysOfWeek`, `DatesOutside` and `DatesBetween` | A Go function says all of them |
 | A JS matcher asked in the next turn | Asked as a day is read, once per date | Handlers run synchronously here |
-| `HoverCard` delays of 0 and `Infinity` | Zero is the default, negative at once, `HoverNever` for good | Go's zero value is the default; TSX's read as NSH's |
+| `HoverCard` delays of 0 and `Infinity` | Zero is the default, negative at once, `HoverNever` for good | Go's zero value is the default |
 
 ## Toasts
 
@@ -135,14 +135,14 @@ Popups are placed against what their trigger holds (`Overlay.AnchorContent`), th
 | NSH | NSGo | Why |
 | --- | --- | --- |
 | Rows of objects and accessors by key or function | `Y`, `X`, a mark's `Value` as functions returning `[]float64`, NaN skipping a row, and `Color`, `Label` as `[]string`; `Count` where no column says how many rows | Go reads fields with code, so the app gives the column |
-| `PlotAxis`, `PlotLabel`, `PlotAppearScope` | `Axis`, `Label`, `AppearScope` | The package names them; TSX keeps NSH's |
+| `PlotAxis`, `PlotLabel`, `PlotAppearScope` | `Axis`, `Label`, `AppearScope` | The package names them |
 | `Scale` objects with `reverse` | `PointScale()`, `LinearScale(domain...)`, `BandScale(Band)`, `.Reversed()` | Each kind has its own constructor |
 | `base` and `y0` as a number or an accessor | `Base` and `Bases`, `Y0` and `Lows` | A field has one type |
 | `scale="y2"`, `stack`, `curve` as props | Plain fields of the mark | A mark's axis does not change as it lives |
 | `interactive`, `alignTicks` | `NoHover`, `NoAlignTicks` | Go's zero value is the default |
 | `inactiveOpacity` | `HoverDim`, as a pie's: what they lose | Go's zero value dims nothing |
 | `hoverDotClass` replaces `dotClass`, the styles each their own | `HoverDotStyle` merges over `DotStyle`, and `HoverDotClass` follows `DotClass` | The plot's shape and the mark's color combine |
-| `data-dark:` classes on labels | `DarkLabelStyle` and `DarkLabelClass` | A text takes no part states; TSX keeps Go's |
+| `data-dark:` classes on labels | `DarkLabelStyle` and `DarkLabelClass` | A text takes no part states |
 | `curve` natural by default, linear on a radial line | `CurveDefault`, each mark's own | Go's zero value is one constant |
 | Classes as a string or a function of the row | `SliceClass` for every slice, `SliceClassOf` and `SliceStyleOf` per row | A field has one type, and the app reads its own rows by index |
 
@@ -201,7 +201,7 @@ Popups are placed against what their trigger holds (`Overlay.AnchorContent`), th
 - Nodes and their interactive content take pointer input where the camera draws them, as well as keyboard and assistive technology's presses.
 - It reads no theme: a `Look`'s zero colors, the selection ring and the empty text take the text color the view has. The edges' canvas paints them from its view (`FillFromView`, `StrokeFromView` with `PaintCurrentColor`, faded by the drawing's alpha), since a color recorded into a drawing cannot be `CurrentColor`, and a label with no background erases the edges under it (`CompositeDestinationOut`), so it reads on whatever is behind.
 
-`ui/flow.Diagram` is `View` in the theme's colors, the accent's selection ring and focus ring, and `Card`, a node's default face, its border a `CardVariant`. `ui/flow.View` puts a `Diagram` on a camera of its own with an overlay in its corner, the chart TSX registers as `Flow`.
+`ui/flow.Diagram` is `View` in the theme's colors, the accent's selection ring and focus ring, and `Card`, a node's default face, its border a `CardVariant`. `ui/flow.View` puts a `Diagram` on a camera of its own with an overlay in its corner.
 
 | Common approach | NSGo | Why |
 | --- | --- | --- |

@@ -151,7 +151,7 @@ func buildMiniProgram(ctx context.Context, p *project, mp miniProgramPlatform, d
 		// nsgo dev -automation links its agent, which the developer tool's simulator may still load past the limit; builds without it leave it out.
 		if !p.devAutomation || p.Release {
 			return fmt.Errorf("the module is %s compressed, past the %s a mini program's package holds; "+
-				"leave out what the app does not show on phones, such as the editor, the terminal or TSX",
+				"leave out what the app does not show on phones, such as the editor or the terminal",
 				formatSize(int64(len(module))), formatSize(packageLimit))
 		}
 		warnIn(ctx, "the module with -automation's agent is %s compressed, past the %s %s's package holds; builds without -automation leave the agent out",

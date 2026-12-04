@@ -44,7 +44,7 @@ return core.View{Children: []core.Node{
 
 `LabelledBy: []*core.Ref{label, requirement}` 會依指定順序以多個可見元素為控制項命名，其優先權高於 `Label`；它不會轉發點擊事件。在其他情況下，`Label` 優先於隱含的 `LabelFor` 名稱，而多個 `LabelFor` 的順序則依元件樹順序排列。文字更新、移動、隱藏、移除與重新掛載都會更新此關聯。遺失、重複、循環及隱藏的參照會被忽略；關聯範圍僅限於同一介面與限制範圍（confinement scope）內。標籤無法啟用位於強制回應視窗背後的控制項。
 
-`base` 與 `ui` 的按鈕、核取方塊、單選按鈕、開關、下拉選單與數字輸入框會將 `Ref` 與 `LabelledBy` 傳遞給其實際控制項；滑桿則公開了 `ThumbRef` 與 `StartThumbRef`。在 TSX 中，請搭配透過 `ref={node => field.set(node)}` 填入的節點訊號，使用 `labelFor={field()}` 與 `labelledBy={[label()]}`，如此一來，位於欄位前方的標籤就能在該欄位掛載時更新。
+`base` 與 `ui` 的按鈕、核取方塊、單選按鈕、開關、下拉選單與數字輸入框會將 `Ref` 與 `LabelledBy` 傳遞給其實際控制項；滑桿則公開了 `ThumbRef` 與 `StartThumbRef`。
 
 ## 動作
 

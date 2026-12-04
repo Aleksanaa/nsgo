@@ -64,7 +64,6 @@ Coding agents can install NSGo's skill, which keeps an app on NSGo's conventions
 - [Canvas and shaders](https://nsgo.dev/docs/canvas.md): Draw 2D graphics on the engine, and fill a view with a GPU fragment shader.
 - [Accessibility](https://nsgo.dev/docs/accessibility.md): Labels, roles, values, actions and focus for screen readers and keyboards.
 - [Localization](https://nsgo.dev/docs/localization.md): Translate an app's messages and follow the language it shows.
-- [TSX apps](https://nsgo.dev/docs/tsx.md): Write an app in TSX with Tailwind classes, compiled ahead with no Node.
 
 ## Writing components
 
@@ -72,7 +71,7 @@ Coding agents can install NSGo's skill, which keeps an app on NSGo's conventions
 - [Parts and states](https://nsgo.dev/docs/authoring/parts.md): Hold no state the app owns, style every part, and tell assistive technology what the component is.
 - [Looks and themes](https://nsgo.dev/docs/authoring/looks.md): Take colors from the theme in effect, and give a component variants and sizes.
 - [Unstyled components](https://nsgo.dev/docs/authoring/base.md): NSGo's own controls without a look, to style part by part or to build a styled library on.
-- [Words, tests and publishing](https://nsgo.dev/docs/authoring/shipping.md): Translate what a component says, test it as a user would, and offer it to Go and TSX apps.
+- [Words, tests and publishing](https://nsgo.dev/docs/authoring/shipping.md): Translate what a component says, test it as a user would, and offer it to other apps.
 
 ## Contributing
 

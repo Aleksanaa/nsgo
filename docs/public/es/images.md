@@ -19,11 +19,11 @@ core.Image{
 
 `core.Cover` rellena el cuadro y recorta lo que sobresale; `core.Contain` ajusta toda la imagen dentro, `core.Center` mantiene su tamaño natural y `core.ScaleDown` lo mantiene salvo que sea más grande que el cuadro. `BlurRadius` difumina la imagen en puntos, `TintColor` vuelve a colorear sus píxeles opacos y `ObjectPosition` la ubica dentro del cuadro.
 
-Los mapas de bits escalados usan muestreo suave de forma predeterminada. Establece `Sampling: core.ImageSamplingNearest` en Go o `sampling="nearest"` en TSX para conservar los bordes nítidos del pixel art y de los búferes de píxeles. Las plataformas de Apple, Windows, Linux, Android y la web admiten esta configuración; HarmonyOS y los miniprogramas también la aplican, aunque su salida aún no se ha verificado en dispositivos. Para lograr bordes de píxel exactos en un navegador usando `pixelated` de CSS, escala a un número entero de píxeles de dispositivo por píxel de origen.
+Los mapas de bits escalados usan muestreo suave de forma predeterminada. Establece `Sampling: core.ImageSamplingNearest` para conservar los bordes nítidos del pixel art y de los búferes de píxeles. Las plataformas de Apple, Windows, Linux, Android y la web admiten esta configuración; HarmonyOS y los miniprogramas también la aplican, aunque su salida aún no se ha verificado en dispositivos. Para lograr bordes de píxel exactos en un navegador usando `pixelated` de CSS, escala a un número entero de píxeles de dispositivo por píxel de origen.
 
 `Source` declara el tamaño que usa la disposición: una dimensión deriva la otra, y una imagen sin tamaño mide 0 por 0 hasta que su estilo le dé dimensiones. `core.ImageSource{Data: data, Size: core.Size{Width: 24, Height: 24}}` muestra bytes incrustados con `go:embed`, y `Size` da a un SVG su tamaño intrínseco.
 
-Con [`desktop.WindowPointerPainted`](services.md), `HitTestAlpha: 0.5` deja pasar el puntero a través de píxeles con menos de la mitad de opacidad en macOS y Windows. TSX define el mismo umbral con `hitTestAlpha`.
+Con [`desktop.WindowPointerPainted`](services.md), `HitTestAlpha: 0.5` deja pasar el puntero a través de píxeles con menos de la mitad de opacidad en macOS y Windows.
 
 ## Cuadros que dibuja la aplicación
 

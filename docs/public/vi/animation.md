@@ -40,8 +40,7 @@ angle := core.Interpolate(scroll, core.Interpolation{
 
 Thiết lập tốc độ gọi lại của cửa sổ bằng `cx.SetPreferredFrameRate(core.FrameRateRange{Preferred: 30})`. Truyền `Minimum` và `Maximum` để cấp một dải tần cho liên kết hiển thị, chẳng hạn `{Minimum: 80, Maximum: 120, Preferred: 120}` trên màn hình ProMotion. Hãy gọi hàm này từ chính scope của cửa sổ. Thiết lập áp dụng cho `RequestAnimationFrame` và `Animate` cho đến khi thay đổi lại. Truyền một dải giá trị bằng 0 để khôi phục nhịp mặc định của màn hình. Thời gian truyền vào callback vẫn là thời gian hiển thị thực tế. Màn hình và hệ điều hành sẽ chọn tần số quét khả dụng, và NSGo có thể bỏ qua một số khung hình hiển thị để điều tiết nhịp callback.
 
-
-`Scope.Tween` tăng giảm một con số theo từng bước trên đồng hồ đó cho những thứ mà giá trị hoạt ảnh không chạm tới được, chẳng hạn như con số đếm tăng dần trong văn bản: nó gọi một hàm với từng giá trị từ đầu đến cuối giống như cách `Timing` dịch chuyển một giá trị, và gọi thêm một lần với giá trị cuối. Một bước `nsgotest` khởi chạy nó sẽ đợi đến giá trị cuối giống như với hoạt ảnh, và khi bật chế độ giảm chuyển động, nó trả về giá trị cuối ngay lập tức. `Animated.tween` của TSX cũng hoạt động tương tự.
+`Scope.Tween` tăng giảm một con số theo từng bước trên đồng hồ đó cho những thứ mà giá trị hoạt ảnh không chạm tới được, chẳng hạn như con số đếm tăng dần trong văn bản: nó gọi một hàm với từng giá trị từ đầu đến cuối giống như cách `Timing` dịch chuyển một giá trị, và gọi thêm một lần với giá trị cuối. Một bước `nsgotest` khởi chạy nó sẽ đợi đến giá trị cuối giống như với hoạt ảnh, và khi bật chế độ giảm chuyển động, nó trả về giá trị cuối ngay lập tức.
 
 ```go
 freed := core.NewSignal(cx, 0.0)

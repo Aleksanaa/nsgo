@@ -4,7 +4,7 @@ description: NSGo'nun ne olduğu, neyin üzerinde çalıştığı ve nasıl çal
 order: 1
 ---
 
-NSGo, Go ile yazılmış, platformlar arası yerel bir UI çatısıdır. Bir uygulamayı Go veya TSX ile bir kez yazarsınız ve uygulama iOS ve onun App Clip'leri, tvOS, watchOS, Android, macOS, Windows, Linux ve web üzerinde, her platformun kendi görünümleriyle çizilerek çalışır. Go uygulamaları deneysel olarak WeChat, QQ, Alipay ve Douyin mini programlarında da çalışır: bu platformlar bir uygulamayı 2 MB ile sınırlar ve daha büyük uygulamalar bu sınırı aşar. HarmonyOS, Go uygulamalarını ArkUI ile çizerek önizleme olarak çalıştırır.
+NSGo, Go ile yazılmış, platformlar arası yerel bir UI çatısıdır. Bir uygulamayı Go ile bir kez yazarsınız ve uygulama iOS ve onun App Clip'leri, tvOS, watchOS, Android, macOS, Windows, Linux ve web üzerinde, her platformun kendi görünümleriyle çizilerek çalışır. Go uygulamaları deneysel olarak WeChat, QQ, Alipay ve Douyin mini programlarında da çalışır: bu platformlar bir uygulamayı 2 MB ile sınırlar ve daha büyük uygulamalar bu sınırı aşar. HarmonyOS, Go uygulamalarını ArkUI ile çizerek önizleme olarak çalıştırır.
 
 ## Ne yazarsınız
 
@@ -20,7 +20,7 @@ func Root(cx *core.Scope) core.Node {
 }
 ```
 
-Aynı uygulama TSX ile yazılıp Tailwind sınıflarıyla stillendirilebilir ([TSX uygulamaları](tsx.md)).
+Aynı uygulama TSX ile yazılıp Tailwind sınıflarıyla stillendirilebilir ([TSX uygulamaları](https://github.com/nsgo-dev/nsgo-tsx)).
 
 ## Nasıl çalışır
 
@@ -48,7 +48,7 @@ Her sayfa tek bir soruyu yanıtlar. Sayfa aksini belirtmedikçe bir kod örneği
 - **Başlarken**: [kurulum](getting-started.md), ardından adım adım oluşturulan örnek uygulamalar: [bir yapılacaklar uygulaması](tutorials/todo.md), [bir not uygulaması](tutorials/notes.md) ve [popüler GitHub depoları](tutorials/repos.md).
 - **Araç zinciri**: [çalıştırma ve hata ayıklama](debugging.md), [test etme](testing.md), [derleme ve dağıtım](building.md) ve [gömme](embedding.md).
 - **Bileşenler**: [en çok kullanılan bileşenler](ui.md), varyantları, durumları ve erişilebilirlikleri.
-- **Temel kavramlar**: [bileşenler ve durum](components.md), [yerleşim](layout.md), [stiller](styles.md), [metin](text.md), [listeler](lists.md), [gezinme](navigation.md), [formlar](forms.md), [yerelleştirme](localization.md), [TSX](tsx.md) ve diğerleri.
+- **Temel kavramlar**: [bileşenler ve durum](components.md), [yerleşim](layout.md), [stiller](styles.md), [metin](text.md), [listeler](lists.md), [gezinme](navigation.md), [formlar](forms.md), [yerelleştirme](localization.md) ve diğerleri.
 - **Platform özellikleri**: [platform hizmetleri](services.md), [bildirimler](notifications.md), [dokunsal geri bildirim](haptics.md), [widget'lar](widgets.md), [Live Activities](live-activities.md) ve [izinler](permissions.md).
 - **Bileşen yazma**: [başkalarının uygulamaları için bileşenler](authoring/index.md), stilsiz ve stilli.
 - **Katkıda bulunma**: [NSGo'yu kaynaktan derleyin](contributing.md), içinde yolunuzu bulun ve bir değişiklik gönderin.

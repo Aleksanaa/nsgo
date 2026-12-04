@@ -43,7 +43,7 @@ ui.Checkbox{Checked: done.Get, Text: "Remember me", OnChangeEvent: func(next boo
 }}
 ```
 
-이 콜백을 설정하면 `OnChange`를 대체하며, 값 갱신은 여전히 앱이 담당합니다. 데스크톱과 웹에서의 키보드 활성화는 앱 단축키 이후에도 보조 키 상태를 유지합니다. Windows에서는 Alt와 함께 Space 또는 Return을 누르면 창 메뉴로 이동합니다. TSX의 `onChangeEvent`는 `{ checked, press }`를 전달받습니다.
+이 콜백을 설정하면 `OnChange`를 대체하며, 값 갱신은 여전히 앱이 담당합니다. 데스크톱과 웹에서의 키보드 활성화는 앱 단축키 이후에도 보조 키 상태를 유지합니다. Windows에서는 Alt와 함께 Space 또는 Return을 누르면 창 메뉴로 이동합니다.
 
 ## 접근성
 

@@ -34,8 +34,6 @@ return terminal.View{
 | `PaddingExtend` | Latar belakang sel terdekat; pada layar utama, perluasan atas/bawah ditahan di samping baris prompt, baris Powerline, atau baris yang berisi sel berlatar belakang bawaan |
 | `PaddingExtendAlways` | Memperluas setiap tepi tanpa pengecualian tersebut |
 
-Aplikasi TSX mengimpor `tsx/terminal` demi efek sampingnya untuk mendaftarkan `Terminal` di `nsgo/base`. Prop-nya adalah `cursorBlink`, `minimumContrast`, dan `paddingColor`; yang terakhir menerima `background`, `extend`, dan `extend-always`. Prop tampilan dapat berubah selama sesi berlanjut.
-
 ## Di browser
 
 Aplikasi menyematkan modul WebAssembly libghostty-vt yang versinya dipatok dan menjalankan view terminal serta jalur input yang sama. Membangun aplikasi tidak memerlukan Zig, instalasi pustaka native, atau unduhan saat runtime.
@@ -69,13 +67,9 @@ Klik sekunder membuka `base.ContextMenu` tanpa gaya dengan item Copy, Paste, Sel
 
 Atur `RightClickAction` ke `RightClickPaste`, `RightClickCopy`, `RightClickCopyOrPaste` (salin seleksi, jika tidak ada maka tempel), atau `RightClickIgnore`. Ignore membiarkan event untuk menu aplikasi di sekelilingnya; gunakan saat menyediakan `ui.ContextMenu` bergaya yang memanggil aksi milik ref.
 
-Impor `tsx/terminal` untuk mendaftarkan `<Terminal>` di `nsgo/base`. Prop reaktif `keybinds` dan `rightClickAction`-nya memperbarui view sambil mempertahankan sesi. Nilai aksi menggunakan nama Ghostty seperti `increase_font_size` dan `copy_to_clipboard`; nilai klik kanan adalah `context-menu`, `paste`, `copy`, `copy-or-paste`, dan `ignore`. Prop gaya menu menggunakan nama Go dalam lower camel case.
-
 ## Laporan mouse
 
 Program yang mengaktifkan pelacakan mouse menerima tekanan, pelepasan, seretan, dan hover yang diminta, dikodekan oleh libghostty-vt dalam protokol yang dipilihnya. Shift melewati penangkapan klik dan seret untuk seleksi. `View.MouseReporting` adalah `func() bool` reaktif opsional, bernilai true jika nil; kembalikan false untuk mempertahankan seleksi mouse dan pengguliran scrollback native bahkan saat program meminta penangkapan. Klik kanan milik program diprioritaskan di atas menu konteks di sekelilingnya selama pelaporan diaktifkan.
 
 Pada layar alternatif, dengan mode gulir alternatif diaktifkan dan tanpa permintaan pelacakan mouse, input roda vertikal menjadi tombol kursor, mengikuti mode tombol kursor normal atau aplikasi. `MouseScrollMultiplier{Precision: 1, Discrete: 3}` mengatur jumlah laporan bawaan untuk touchpad dan roda; nol menggunakan nilai bawaan tersebut, dan nilai positif dibatasi pada 0,01–10.000. Input pecahan diakumulasi sampai satu langkah lengkap tersedia. Scrollback normal mempertahankan pengguliran dan inersia native milik platform.
-
-Impor `tsx/terminal` untuk mendaftarkan `<Terminal>` di `nsgo/base`. Prop `mouseReporting`-nya bernilai bawaan true; `mouseScrollPrecision` dan `mouseScrollDiscrete` mengatur pengalinya.
 

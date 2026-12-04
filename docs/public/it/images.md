@@ -19,11 +19,11 @@ core.Image{
 
 `core.Cover` riempie il riquadro e ritaglia ciò che sborda; `core.Contain` fa stare l'intera immagine, `core.Center` ne mantiene le dimensioni naturali e `core.ScaleDown` le mantiene a meno che l'immagine non sia più grande del riquadro. `BlurRadius` sfoca l'immagine in punti, `TintColor` ricolora i suoi pixel opachi e `ObjectPosition` la posiziona nel riquadro.
 
-Le bitmap ridimensionate usano per impostazione predefinita un campionamento morbido. Imposta `Sampling: core.ImageSamplingNearest` in Go o `sampling="nearest"` in TSX per mantenere i bordi netti della pixel art e dei buffer di pixel. Le piattaforme Apple, Windows, Linux, Android e il web supportano questa impostazione; anche HarmonyOS e i mini program la applicano, sebbene il loro risultato non sia ancora verificato sui dispositivi. Per bordi di pixel esatti in un browser che usa il CSS `pixelated`, ridimensiona a un numero intero di pixel del dispositivo per pixel sorgente.
+Le bitmap ridimensionate usano per impostazione predefinita un campionamento morbido. Imposta `Sampling: core.ImageSamplingNearest` per mantenere i bordi netti della pixel art e dei buffer di pixel. Le piattaforme Apple, Windows, Linux, Android e il web supportano questa impostazione; anche HarmonyOS e i mini program la applicano, sebbene il loro risultato non sia ancora verificato sui dispositivi. Per bordi di pixel esatti in un browser che usa il CSS `pixelated`, ridimensiona a un numero intero di pixel del dispositivo per pixel sorgente.
 
 `Source` dichiara le dimensioni usate dal layout: una dimensione ricava l'altra, e un'immagine che non ne ha è di 0 per 0 finché il suo stile non la dimensiona. `core.ImageSource{Data: data, Size: core.Size{Width: 24, Height: 24}}` mostra byte incorporati con `go:embed`, e `Size` assegna a un SVG le sue dimensioni intrinseche.
 
-Con [`desktop.WindowPointerPainted`](services.md), `HitTestAlpha: 0.5` lascia passare il puntatore attraverso i pixel opachi per meno della metà su macOS e Windows. TSX imposta la stessa soglia con `hitTestAlpha`.
+Con [`desktop.WindowPointerPainted`](services.md), `HitTestAlpha: 0.5` lascia passare il puntatore attraverso i pixel opachi per meno della metà su macOS e Windows.
 
 ## Frame disegnati dall'app
 

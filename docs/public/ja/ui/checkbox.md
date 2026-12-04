@@ -43,7 +43,7 @@ ui.Checkbox{Checked: done.Get, Text: "Remember me", OnChangeEvent: func(next boo
 }}
 ```
 
-このコールバックが設定されている場合、`OnChange` の代わりに実行されます。値の更新は引き続きアプリ側で行います。デスクトップおよび Web でのキーボード操作によるアクティベーションでは、アプリのショートカットで消費されなかった修飾キーが保持されます。Windows では、Alt と Space または Return の組み合わせはウィンドウメニューへ送られます。TSX の `onChangeEvent` は `{ checked, press }` を受け取ります。
+このコールバックが設定されている場合、`OnChange` の代わりに実行されます。値の更新は引き続きアプリ側で行います。デスクトップおよび Web でのキーボード操作によるアクティベーションでは、アプリのショートカットで消費されなかった修飾キーが保持されます。Windows では、Alt と Space または Return の組み合わせはウィンドウメニューへ送られます。
 
 ## アクセシビリティ
 

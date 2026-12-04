@@ -11,7 +11,7 @@ order: 22
 go tool nsgo build
 ```
 
-Команда `build` создаёт очищенный от отладочной информации релизный пакет для каждой целевой платформы из списка в `nsgo.yaml` в каталоге `dist/<name>-<version>-<target>`: `.app`, `.ipa`, `.apk`, каталоги для Windows и Linux или веб-сайт, страница которого подгружает каждый TSX-модуль из `import()` в момент выполнения импорта. Флаг `-target` переопределяет список, причём `all` означает все целевые платформы, для которых достаточно Go и Xcode; добавьте `android_x64`, если установлен Android NDK, и `miniprogram` (или отдельно `miniprogram_wechat`, `miniprogram_qq`, `miniprogram_alipay`, `miniprogram_douyin`) для [мини-приложений](#мини-приложения), а также `harmonyos` для предварительной версии [HarmonyOS](#harmonyos). Флаг `-run` запускает пакет, собранный для текущей машины, либо устанавливает его на iPhone, симулятор или Android-устройство, выбранное через `-device`.
+Команда `build` создаёт очищенный от отладочной информации релизный пакет для каждой целевой платформы из списка в `nsgo.yaml` в каталоге `dist/<name>-<version>-<target>`: `.app`, `.ipa`, `.apk`, каталоги для Windows и Linux или веб-сайт. Флаг `-target` переопределяет список, причём `all` означает все целевые платформы, для которых достаточно Go и Xcode; добавьте `android_x64`, если установлен Android NDK, и `miniprogram` (или отдельно `miniprogram_wechat`, `miniprogram_qq`, `miniprogram_alipay`, `miniprogram_douyin`) для [мини-приложений](#мини-приложения), а также `harmonyos` для предварительной версии [HarmonyOS](#harmonyos). Флаг `-run` запускает пакет, собранный для текущей машины, либо устанавливает его на iPhone, симулятор или Android-устройство, выбранное через `-device`.
 
 Всё готовое к распространению попадает в `dist/releases` — это единственный каталог, куда нужно заглядывать:
 
@@ -61,7 +61,7 @@ version: 0.1.0
 build_number: 1         # CFBundleVersion and Android's versionCode; else from version
 # copyright: © 2026 Example  # the Windows executable's details and installer, and the macOS About panel
 # appearance: dark      # light or dark whatever the system's
-# theme: theme.json     # a TSX app's theme: NSGo's or a shadcn/ui one
+# theme: theme.json     # an NSGo TSX app's theme: NSGo's or a shadcn/ui one
 # i18n: { dir: locales, source: en }  # the app's catalogs and the language they are written in
 icon:
   apple: assets/AppIcon.icon  # macOS, iOS and watchOS, or an .icns for macOS
@@ -637,7 +637,7 @@ go tool nsgo dev -target miniprogram_alipay
 
 `miniprogram.appid` задаёт AppID мини-приложения для каждой платформы (`wechat`, `qq`, `alipay`, `douyin`); без него WeChat DevTools открывает предпросмотр с гостевым AppID, а остальные инструменты запрашивают его. В WeChat `-run` и каждая пересборка `dev` закрывают и заново открывают проект через CLI, чтобы DevTools скомпилировал свежие файлы. Это поведение проверено на DevTools 2.01.2510290. Навигационная панель платформы показывает заголовок приложения; с `custom_navigation` приложение занимает всю страницу, а его безопасная область удерживает интерфейс в стороне от кнопки меню. Приложение считывает ОС телефона с `Env.Simulated == true`, как и в вебе с `--nsgo-os`: страницы стека отображают собственный `Header`, так как системный заголовок их не заменяет. QQ, Alipay и Douyin пока не проверялись в своих инструментах, а Alipay ещё не передаёт приложению действие «Назад», ключевые кадры и высоту клавиатуры.
 
-Мини-приложения находятся в экспериментальной стадии. Мини-приложение запускает только Go-приложения, но не TSX, а платформы ограничивают размер сжатого модуля приложения 2 МБ: приложение из нескольких экранов на `base` укладывается в лимит (как `examples/gallery-miniprogram`), а приложение с элементами управления `ui` — пока нет, и `build` сообщает о превышении. Шейдеры там ничего не рисуют, а веб-представления, видео, нативные компоненты и файлы шрифтов приложения пока не поддерживаются.
+Мини-приложения находятся в экспериментальной стадии. Мини-приложение запускает только Go-приложения, а платформы ограничивают размер сжатого модуля приложения 2 МБ: приложение из нескольких экранов на `base` укладывается в лимит (как `examples/gallery-miniprogram`), а приложение с элементами управления `ui` — пока нет, и `build` сообщает о превышении. Шейдеры там ничего не рисуют, а веб-представления, видео, нативные компоненты и файлы шрифтов приложения пока не поддерживаются.
 
 ## HarmonyOS
 

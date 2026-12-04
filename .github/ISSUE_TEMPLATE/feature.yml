@@ -26,16 +26,6 @@ body:
         - Mini programs / 小程序
     validations:
       required: true
-  - type: dropdown
-    id: language
-    attributes:
-      label: App language / 应用语言
-      options:
-        - Go
-        - TSX
-        - Both / 两者
-    validations:
-      required: true
   - type: checkboxes
     id: latest
     attributes:

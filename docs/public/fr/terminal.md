@@ -34,8 +34,6 @@ return terminal.View{
 | `PaddingExtend` | Arrière-plan de la cellule la plus proche ; sur l’écran principal, supprime l’extension en haut et en bas à côté des lignes d’invite, des lignes Powerline ou des lignes contenant une cellule avec l’arrière-plan par défaut |
 | `PaddingExtendAlways` | Étend chaque bord sans ces exceptions |
 
-Les applications TSX importent `tsx/terminal` pour son effet d’enregistrement de `Terminal` dans `nsgo/base`. Les props sont `cursorBlink`, `minimumContrast` et `paddingColor` ; cette dernière accepte `background`, `extend` et `extend-always`. Les props d’apparence peuvent changer pendant que la session se poursuit.
-
 ## Dans un navigateur
 
 L’application intègre le module WebAssembly libghostty-vt épinglé et exécute la même vue de terminal et le même chemin de saisie. La compilation de l’application ne nécessite ni Zig, ni installation de bibliothèque native, ni téléchargement à l’exécution.
@@ -69,12 +67,9 @@ Un clic secondaire ouvre un `base.ContextMenu` sans style doté des éléments l
 
 Définissez `RightClickAction` sur `RightClickPaste`, `RightClickCopy`, `RightClickCopyOrPaste` (copie la sélection, sinon colle) ou `RightClickIgnore`. L’option ignorer laisse l’événement à un menu englobant de l’application ; utilisez-la lorsque vous fournissez un `ui.ContextMenu` stylisé qui appelle les actions de la référence.
 
-Importez `tsx/terminal` pour enregistrer `<Terminal>` dans `nsgo/base`. Ses props réactives `keybinds` et `rightClickAction` mettent à jour la vue tout en conservant la session. Les valeurs d’action utilisent les noms Ghostty tels que `increase_font_size` et `copy_to_clipboard` ; les valeurs de clic droit sont `context-menu`, `paste`, `copy`, `copy-or-paste` et `ignore`. Les props de style du menu reprennent les noms Go en *lower camel case*.
-
 ## Rapports souris
 
 Les programmes qui activent le suivi de la souris reçoivent les appuis, relâchements, glissements et survols demandés, encodés par libghostty-vt dans le protocole qu’ils ont sélectionné. La touche Maj contourne la capture des clics et glissements pour permettre la sélection. `View.MouseReporting` est un `func() bool` réactif optionnel, vrai lorsqu’il vaut nil ; renvoyez faux pour conserver la sélection à la souris et le défilement natif de l’historique même lorsqu’un programme demande la capture. Le clic droit d’un programme a priorité sur un menu contextuel englobant tant que le rapport est activé.
 
 Sur l’écran alternatif, avec le mode de défilement alternatif activé et sans suivi de souris demandé, le défilement vertical à la molette est converti en touches fléchées, selon le mode normal ou applicatif des touches de curseur. `MouseScrollMultiplier{Precision: 1, Discrete: 3}` définit le nombre de rapports par défaut pour les pavés tactiles et les molettes ; zéro utilise ces valeurs par défaut, et les valeurs positives sont bornées entre 0,01 et 10 000. Les entrées fractionnaires s’accumulent jusqu’à ce qu’un pas complet soit disponible. L’historique normal conserve le défilement natif et l’inertie de la plateforme.
 
-Importez `tsx/terminal` pour enregistrer `<Terminal>` dans `nsgo/base`. Sa prop `mouseReporting` vaut vrai par défaut ; `mouseScrollPrecision` et `mouseScrollDiscrete` définissent les multiplicateurs.

@@ -15,6 +15,7 @@ import (
 
 	"github.com/andybalholm/brotli"
 	"github.com/nsgo-dev/nsgo/cmd/nsgo/internal/jsvm"
+	"github.com/nsgo-dev/nsgo/toolplugin"
 )
 
 func TestOpenMiniProgramRefreshesWeChatProject(t *testing.T) {
@@ -802,31 +803,23 @@ func TestMiniProgramGameCanvasWarning(t *testing.T) {
 	}
 }
 
-func TestMiniProgramBuildRefusesTSX(t *testing.T) {
-	repoRoot, err := filepath.Abs("../..")
+// A plugin that refuses a mini program, as one whose code mini programs cannot run does, ends the build with its refusal.
+func TestMiniProgramBuildStopsAtAPluginRefusal(t *testing.T) {
+	ctx, _ := fakePlugins(t, func(req toolplugin.Request) (toolplugin.Response, string) {
+		if req.Hook == toolplugin.Build && slices.Contains(req.Tags, "nsgominiprogram") {
+			return toolplugin.Response{}, "mini programs run Go apps alone"
+		}
+		return toolplugin.Response{}, ""
+	})
+	p, err := load(pluginApp(t, "", nil))
 	if err != nil {
 		t.Fatal(err)
 	}
+	p.Release = true
 	wechat, _ := miniProgramPlatformOf("miniprogram_wechat")
-	for _, tc := range []struct {
-		name string
-		dir  string
-	}{
-		{"tsx/compiler", filepath.Join(repoRoot, "examples", "tsx")},
-		{"tsx", filepath.Join(repoRoot, "examples", "plugins")},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			// The TSX plugin the app enables refuses it.
-			p, err := load(tc.dir)
-			if err != nil {
-				t.Fatal(err)
-			}
-			p.Release = true
-			err = buildMiniProgram(t.Context(), p, wechat, t.TempDir())
-			if err == nil || !strings.Contains(err.Error(), "plugin tsx: mini programs run Go apps alone: this app links package tsx") {
-				t.Fatalf("buildMiniProgram err = %v, want the TSX plugin's refusal", err)
-			}
-		})
+	err = buildMiniProgram(ctx, p, wechat, t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), "plugin fake: mini programs run Go apps alone") {
+		t.Fatalf("buildMiniProgram err = %v, want the plugin's refusal", err)
 	}
 }
 
@@ -840,7 +833,6 @@ func TestMiniProgramBuildTagUnsupportedChecks(t *testing.T) {
 		args []string
 	}{
 		{"shaders_nsgo_noshader", []string{"test", "-tags=nsgo_noshader", "-run", "^TestShadersReportErrUnsupported$", "./core"}},
-		{"tsx_nsgominiprogram", []string{"test", "-tags=nsgominiprogram", "-run", "^TestMiniProgramTSXUnsupported$", "./tsx"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cmd := exec.CommandContext(t.Context(), "go", tc.args...)

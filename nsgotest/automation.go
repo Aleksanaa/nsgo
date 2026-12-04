@@ -1125,7 +1125,7 @@ func (noSurface) Resize(driver.Size) error                                  { re
 func (noSurface) SetEnvironment(driver.Environment) error                   { return errNoWindow }
 func (noSurface) Sync()                                                     {}
 
-// liveTB is the testing.TB the agent's models run steps with: what fails a step panics with a liveFailure, which try turns into the request's error, as tsxtest's appTB does for a TSX test's steps.
+// liveTB is the testing.TB the agent's models run steps with: what fails a step panics with a liveFailure, which try turns into the request's error, as nsgo-tsx's tsxtest appTB does for a TSX test's steps.
 type liveTB struct{ testing.TB }
 
 // liveFailure is why a step could not be taken.

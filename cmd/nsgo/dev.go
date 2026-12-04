@@ -743,7 +743,7 @@ func outboundIP() net.IP {
 // send tells every client kind: "error" with a failed build's output,
 // "ok" once a build succeeds, "reload" for web pages to load it,
 // "devtools" with a DevTools page's command for the app, and a plugin's
-// name with one of its events, such as TSX's with an entry whose new
+// name with one of its events, such as nsgo-tsx's with an entry whose new
 // bundle /_nsgo/plugin/tsx/<entry> serves.
 func (s *devServer) send(kind, text string) {
 	msg := kind

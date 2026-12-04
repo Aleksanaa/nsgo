@@ -45,7 +45,7 @@ base.Checkbox{
 
 인디케이터는 `PartStates`를 통해 박스로부터 상태를 전달받으므로, 별도의 Tab 정지점을 만들지 않고도 `checked:` 클래스로 스타일링할 수 있습니다.
 
-보조 키(modifier)가 필요하면 `OnChangeEvent func(checked bool, press core.PressEvent)`를 설정하세요. 이 콜백은 `OnChange`를 대체하고 값의 관리는 앱에 맡기며, `press.Modifiers.Shift`를 사용해 리스트에서 범위 선택을 구현할 수 있습니다. 데스크톱, 웹, Android, iOS/tvOS에서 Space/Return으로 활성화할 때는 앱 단축키가 먼저 키를 처리하지 않는 한 보조 키 상태가 유지됩니다. Windows에서는 Alt와 함께 Space나 Return을 누르면 창 메뉴로 이동합니다. TSX에서는 `onChangeEvent`가 `{ checked, press }`를 받습니다.
+보조 키(modifier)가 필요하면 `OnChangeEvent func(checked bool, press core.PressEvent)`를 설정하세요. 이 콜백은 `OnChange`를 대체하고 값의 관리는 앱에 맡기며, `press.Modifiers.Shift`를 사용해 리스트에서 범위 선택을 구현할 수 있습니다. 데스크톱, 웹, Android, iOS/tvOS에서 Space/Return으로 활성화할 때는 앱 단축키가 먼저 키를 처리하지 않는 한 보조 키 상태가 유지됩니다. Windows에서는 Alt와 함께 Space나 Return을 누르면 창 메뉴로 이동합니다.
 
 ## Switch
 

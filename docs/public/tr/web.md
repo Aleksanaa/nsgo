@@ -17,7 +17,7 @@ Oluşturulan dizini HTTP üzerinden sunun. Sürüm varlıklarının adlarında i
 
 `Role: core.RoleHeader` içeren bir `core.View` veya `core.Text`, `AccessibilityLevel` ile seçilen `h1` ile `h6` arasında bir öğe olur; düzey yoksa `h2` olur. `base/textview`'dan gelen Markdown başlıkları kendi düzeylerini taşır. Tarayıcının başlık kenar boşlukları ve yazı tipleri uygulamanın stilini değiştirmez.
 
-`base.Link` ve `ui.Link`, `Href` değerlerini bir bağlantı (anchor) olarak yayınlar. Sıradan bir tıklama uygulamanın `OnOpen` ve `OnPress` işleyicilerini çalıştırır; orta tıklama veya bir değiştirici tuşla yapılan tıklama tarayıcının bağlantı eylemini kullanır. Uygulama `OnContextMenu`'yu işlemedikçe tarayıcı kendi bağlantı bağlam menüsünü sağlar. Devre dışı bir bağlantının etkin bir adresi yoktur. Özel bir bağlantı rollü görünüm için `core.View.Web` değerini `core.WebViewProps{Href: "/notes"}` olarak ayarlayın veya `HrefFunc` bağlayın. TSX `web={{href: "/notes"}}` kullanır; başlıklar `accessibilityLevel={1}` kullanır. Güvensiz yürütülebilir URL şemaları reddedilir. Sınırlandırılmış içerik gezinmeyi kapsamlı basma işleyicilerinde tutar ve hiçbir tarayıcı adresi duyurmaz.
+`base.Link` ve `ui.Link`, `Href` değerlerini bir bağlantı (anchor) olarak yayınlar. Sıradan bir tıklama uygulamanın `OnOpen` ve `OnPress` işleyicilerini çalıştırır; orta tıklama veya bir değiştirici tuşla yapılan tıklama tarayıcının bağlantı eylemini kullanır. Uygulama `OnContextMenu`'yu işlemedikçe tarayıcı kendi bağlantı bağlam menüsünü sağlar. Devre dışı bir bağlantının etkin bir adresi yoktur. Özel bir bağlantı rollü görünüm için `core.View.Web` değerini `core.WebViewProps{Href: "/notes"}` olarak ayarlayın veya `HrefFunc` bağlayın. Güvensiz yürütülebilir URL şemaları reddedilir. Sınırlandırılmış içerik gezinmeyi kapsamlı basma işleyicilerinde tutar ve hiçbir tarayıcı adresi duyurmaz.
 
 ## Sayfa meta verileri
 
@@ -32,7 +32,7 @@ core.Group{
 
 `TitleFunc` ve `DescriptionFunc` sinyalleri izler. Sonraki görünür başlık öğeleri (head) ayarladıkları alanları geçersiz kılar, diğerlerini devralır. Bir sayfayı gizlemek veya kaldırmak önceki başlık öğelerini geri getirir; tüm başlık öğelerini kaldırmak özgün belgeyi geri getirir. Boş bir statik alan devralır; boş dize döndüren bir işlev ise alanı temizler. Bir başlık öğesi yerleşim düğümü eklemez. Yerel hedefler, gömülü uygulamalar ve sınırlandırılmış içerik barındırıcılarının belgesine dokunmaz.
 
-TSX'te `Head`'i `nsgo/web`'den içe aktarın ve `<Head title={title()} description="Your saved notes" />` yazın. Statik HTML önizlemeleri için her URL'yi sitenin dağıtımının bir parçası olarak önceden işleyin; `Head` çalışan belgeyi günceller.
+Statik HTML önizlemeleri için her URL'yi sitenin dağıtımının bir parçası olarak önceden işleyin; `Head` çalışan belgeyi günceller.
 
 ## Varlıkları bir CDN'den sunun
 

@@ -42,8 +42,6 @@ Dùng `MinFunc`, `MaxFunc` và `StepFunc` khi khoảng giá trị hoặc bước
 ui.Slider{Value: position.Get, OnChange: position.Set, MaxFunc: duration.Get, Label: "Position"}
 ```
 
-Trong TSX, `min={minimum()}`, `max={duration()}` và `step={step()}` bám theo signal của chúng ngay tại chỗ; `max={0}` thu gọn khoảng giá trị, giống như một `MaxFunc` trả về 0.
-
 ## Hướng
 
 `Axis: base.Vertical` dựng đứng thanh trượt, với giá trị nhỏ nhất ở dưới cùng; hãy cho nó một chiều cao trong `Style`. `Inverted` đặt giá trị nhỏ nhất ở đầu kia: phía trên của thanh trượt dọc, phía cuối của thanh trượt ngang. Các phím mũi tên dọc theo rãnh trượt tuân theo hướng này. `ui.Progress` nhận cùng `Axis` và `Inverted`.

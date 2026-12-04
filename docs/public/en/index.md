@@ -4,7 +4,7 @@ description: What NSGo is, what it runs on and how it works.
 order: 1
 ---
 
-NSGo is a cross-platform native UI framework written in Go. You write an app once, in Go or in TSX, and it runs on iOS and its App Clips, tvOS, watchOS, Android, macOS, Windows, Linux and the web, drawn by each platform's own views. Go apps also run in WeChat, QQ, Alipay and Douyin mini programs, experimentally: the platforms hold an app to 2 MB, which larger apps exceed. HarmonyOS runs Go apps as a preview, drawn by ArkUI.
+NSGo is a cross-platform native UI framework written in Go. You write an app once, in Go, and it runs on iOS and its App Clips, tvOS, watchOS, Android, macOS, Windows, Linux and the web, drawn by each platform's own views. Go apps also run in WeChat, QQ, Alipay and Douyin mini programs, experimentally: the platforms hold an app to 2 MB, which larger apps exceed. HarmonyOS runs Go apps as a preview, drawn by ArkUI.
 
 ## What you write
 
@@ -26,7 +26,7 @@ func Root(cx *core.Scope) core.Node {
 }
 ```
 
-The same app can be written in TSX and styled with Tailwind classes ([TSX apps](tsx.md)).
+The same app can be written in TSX and styled with Tailwind classes with [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx).
 
 ## How it works
 
@@ -54,7 +54,7 @@ Every page answers one question. A code example is a fragment of a component unl
 - **Get started**: [setup](getting-started.md), then example apps built step by step, [a todo app](tutorials/todo.md), [a notes app](tutorials/notes.md) and [popular GitHub repositories](tutorials/repos.md).
 - **Toolchain**: [running and debugging](debugging.md), [testing](testing.md), [building and shipping](building.md) and [embedding](embedding.md).
 - **Components**: [the most-used components](ui.md), their variants, states and accessibility.
-- **Core concepts**: [components and state](components.md), [layout](layout.md), [styles](styles.md), [text](text.md), [lists](lists.md), [navigation](navigation.md), [forms](forms.md), [localization](localization.md), [TSX](tsx.md) and the rest.
+- **Core concepts**: [components and state](components.md), [layout](layout.md), [styles](styles.md), [text](text.md), [lists](lists.md), [navigation](navigation.md), [forms](forms.md), [localization](localization.md) and the rest.
 - **Platform features**: [platform services](services.md), [notifications](notifications.md), [haptics](haptics.md), [widgets](widgets.md), [Live Activities](live-activities.md) and [permissions](permissions.md).
 - **Writing components**: [components for other people's apps](authoring/index.md), unstyled and styled.
 - **Contributing**: [build NSGo from source](contributing.md), find your way around it and send a change.

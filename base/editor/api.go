@@ -532,7 +532,7 @@ type Editor struct {
 	// OnInlineCompletionRequest asks: 300 ms when 0.
 	InlineCompletionDelay time.Duration
 	// Classes go under Styles, and Class under Style. Under goes under
-	// both, part by part: a look passed whole, as TSX's NSH look.
+	// both, part by part: a look passed whole, as nsgo-tsx's NSH look.
 	Classes    Classes
 	Styles     Styles
 	StylesFunc func() Styles

@@ -4,7 +4,7 @@ description: Apa itu NSGo, di mana ia berjalan, dan bagaimana cara kerjanya.
 order: 1
 ---
 
-NSGo adalah framework UI native lintas platform yang ditulis dalam bahasa Go. Anda menulis aplikasi satu kali, dalam Go atau TSX, dan aplikasi berjalan di iOS beserta App Clips-nya, tvOS, watchOS, Android, macOS, Windows, Linux, dan web, digambar menggunakan view asli dari masing-masing platform. Aplikasi Go juga dapat berjalan di mini program WeChat, QQ, Alipay, dan Douyin secara eksperimental: platform-platform tersebut membatasi ukuran aplikasi hingga 2 MB, yang sering terlampaui oleh aplikasi yang lebih besar. HarmonyOS menjalankan aplikasi Go sebagai pratinjau (*preview*), digambar menggunakan ArkUI.
+NSGo adalah framework UI native lintas platform yang ditulis dalam bahasa Go. Anda menulis aplikasi satu kali, dalam Go, dan aplikasi berjalan di iOS beserta App Clips-nya, tvOS, watchOS, Android, macOS, Windows, Linux, dan web, digambar menggunakan view asli dari masing-masing platform. Aplikasi Go juga dapat berjalan di mini program WeChat, QQ, Alipay, dan Douyin secara eksperimental: platform-platform tersebut membatasi ukuran aplikasi hingga 2 MB, yang sering terlampaui oleh aplikasi yang lebih besar. HarmonyOS menjalankan aplikasi Go sebagai pratinjau (*preview*), digambar menggunakan ArkUI.
 
 ## Apa yang Anda tulis
 
@@ -20,7 +20,7 @@ func Root(cx *core.Scope) core.Node {
 }
 ```
 
-Aplikasi yang sama dapat ditulis dalam TSX dan diberi gaya dengan kelas Tailwind ([Aplikasi TSX](tsx.md)).
+Aplikasi yang sama dapat ditulis dalam TSX dan diberi gaya dengan kelas Tailwind ([Aplikasi TSX](https://github.com/nsgo-dev/nsgo-tsx)).
 
 ## Cara kerjanya
 
@@ -48,7 +48,7 @@ Setiap halaman menjawab satu pertanyaan. Contoh kode merupakan potongan komponen
 - **Mulai**: [penyiapan](getting-started.md), lalu contoh aplikasi yang dibangun langkah demi langkah, [aplikasi todo](tutorials/todo.md), [aplikasi catatan](tutorials/notes.md), dan [repositori GitHub populer](tutorials/repos.md).
 - **Perangkat bantu**: [menjalankan dan men-debug](debugging.md), [pengujian](testing.md), [membangun dan mendistribusikan](building.md), dan [penyematan](embedding.md).
 - **Komponen**: [komponen yang paling sering digunakan](ui.md), varian, status, dan aksesibilitasnya.
-- **Konsep inti**: [komponen dan state](components.md), [tata letak](layout.md), [gaya](styles.md), [teks](text.md), [daftar](lists.md), [navigasi](navigation.md), [formulir](forms.md), [pelokalan](localization.md), [TSX](tsx.md), dan lainnya.
+- **Konsep inti**: [komponen dan state](components.md), [tata letak](layout.md), [gaya](styles.md), [teks](text.md), [daftar](lists.md), [navigasi](navigation.md), [formulir](forms.md), [pelokalan](localization.md), dan lainnya.
 - **Fitur platform**: [layanan platform](services.md), [notifikasi](notifications.md), [haptik](haptics.md), [widget](widgets.md), [Live Activities](live-activities.md), dan [izin](permissions.md).
 - **Menulis komponen**: [komponen untuk aplikasi orang lain](authoring/index.md), tanpa gaya dan bergaya.
 - **Berkontribusi**: [bangun NSGo dari kode sumber](contributing.md), pahami strukturnya, dan kirimkan perubahan.

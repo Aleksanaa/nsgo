@@ -45,7 +45,7 @@ base.Checkbox{
 
 Der Indikator übernimmt seinen Zustand vom Kästchen über `PartStates`, sodass `checked:`-Klassen ihn stylen, ohne ihn zu einem zweiten Tab-Stopp zu machen.
 
-Für Modifikatortasten setzen Sie `OnChangeEvent func(checked bool, press core.PressEvent)`. Es ersetzt `OnChange` und belässt den Wert bei der App; `press.Modifiers.Shift` ermöglicht es einer Liste, einen Bereich auszuwählen. Die Aktivierung per Leertaste/Eingabetaste auf Desktop-Systemen, im Web, auf Android sowie iOS/tvOS erhält Modifikatortasten, sofern nicht ein App-Tastaturkürzel die Taste zuerst abfängt; unter Windows öffnet Alt mit Leertaste oder Eingabetaste stattdessen das Fenstermenü. In TSX empfängt `onChangeEvent` `{ checked, press }`.
+Für Modifikatortasten setzen Sie `OnChangeEvent func(checked bool, press core.PressEvent)`. Es ersetzt `OnChange` und belässt den Wert bei der App; `press.Modifiers.Shift` ermöglicht es einer Liste, einen Bereich auszuwählen. Die Aktivierung per Leertaste/Eingabetaste auf Desktop-Systemen, im Web, auf Android sowie iOS/tvOS erhält Modifikatortasten, sofern nicht ein App-Tastaturkürzel die Taste zuerst abfängt; unter Windows öffnet Alt mit Leertaste oder Eingabetaste stattdessen das Fenstermenü.
 
 ## Switch
 

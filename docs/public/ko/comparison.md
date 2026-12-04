@@ -4,13 +4,13 @@ description: NSH, MyGo 및 다른 UI 프레임워크와 비교한 NSGo의 위치
 order: 2
 ---
 
-UI 프레임워크 가운데 NSGo가 자리한 위치는 세 가지 선택에서 비롯됩니다. 앱은 Go(또는 그 위의 TSX)로 작성하고, 각 플랫폼은 자체 네이티브 뷰로 그리며, 하나의 코드베이스로 휴대폰, 데스크톱, 웹을 모두 다룹니다. 다른 프레임워크는 다른 선택을 하며, 모든 선택에는 그에 따른 대가가 따릅니다.
+UI 프레임워크 가운데 NSGo가 자리한 위치는 세 가지 선택에서 비롯됩니다. 앱은 Go(또는 그 위의 [TSX](https://github.com/nsgo-dev/nsgo-tsx))로 작성하고, 각 플랫폼은 자체 네이티브 뷰로 그리며, 하나의 코드베이스로 휴대폰, 데스크톱, 웹을 모두 다룹니다. 다른 프레임워크는 다른 선택을 하며, 모든 선택에는 그에 따른 대가가 따릅니다.
 
 ## 한눈에 보기
 
 | 프레임워크 | 언어 | 렌더링 방식 | 대상 플랫폼 |
 | --- | --- | --- | --- |
-| NSGo | Go, TSX | 각 플랫폼의 네이티브 뷰 | iOS, App Clips, tvOS, watchOS, Android, macOS, Windows, Linux, 웹; 미니 프로그램(실험적) |
+| NSGo | Go; TSX ([NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx)) | 각 플랫폼의 네이티브 뷰 | iOS, App Clips, tvOS, watchOS, Android, macOS, Windows, Linux, 웹; 미니 프로그램(실험적) |
 | [NSH](https://nsh.dev) | Rust, TSX | 각 플랫폼의 네이티브 뷰 | iOS, Android, macOS, Windows, Linux, 웹, GPUI 앱, 터미널; 커뮤니티 플랫폼을 통한 HarmonyOS 및 위챗 미니 프로그램 |
 | [MyGo](https://github.com/egoist/mygo) | Go, 웹 페이지 | 자체 GPU 렌더러 또는 시스템 웹뷰 | macOS, Windows, Linux, 웹 |
 | [Fyne](https://fyne.io), [Gio](https://gioui.org) | Go | 자체 렌더러 | 데스크톱, 휴대폰, 웹 |
@@ -34,19 +34,19 @@ UI 프레임워크 가운데 NSGo가 자리한 위치는 세 가지 선택에서
 - **각 플랫폼 고유의 업데이트 방식.** macOS에서는 Sparkle이, Windows에서는 WinSparkle이 다음 버전을 다운로드, 검증, 설치합니다. Linux와 Android에서는 앱이 새 버전을 찾아 릴리스 페이지를 열고, iOS에서는 App Store가 처리합니다. 스토어를 통해 설치된 앱은 해당 스토어가 업데이트를 담당합니다([업데이트](building.md#업데이트)).
 - **모든 플랫폼 지원.** 휴대폰, 태블릿, TV, 워치, 데스크톱, 웹이 하나의 엔진과 하나의 API를 공유하며, iOS App Clips, iPhone 및 Mac 위젯, 그리고 실험적으로 위챗, QQ, 알리페이, 도우인 미니 프로그램도 지원합니다.
 - **임베딩.** 기존 iOS, Android, Go 데스크톱 또는 웹 앱 안에 NSGo 앱을 하나의 뷰로 배치해 화면 단위로 점진적인 전환이 가능합니다([임베딩](embedding.md)).
-- **빠른 개발 루프.** Go 파일을 저장하면 앱이 다시 빌드되어 재시작되며, TSX를 변경하면 실행 중인 앱이 상태를 유지한 채 제자리에서 업데이트됩니다. 빌드 오류와 렌더링 중 발생한 패닉은 앱 위에 바로 표시됩니다([실행 및 디버깅](debugging.md)).
+- **빠른 개발 루프.** Go 파일을 저장하면 앱이 다시 빌드되어 재시작됩니다. 빌드 오류와 렌더링 중 발생한 패닉은 앱 위에 바로 표시됩니다([실행 및 디버깅](debugging.md)).
 - **어디서나 동일한 테스트.** 테스트는 실제 사용자처럼 텍스트나 역할로 컨트롤을 찾아 조작합니다. 창 없이 빠르게 실행하거나, 각 플랫폼의 실제 창에서 변경 없이 그대로 플랫폼 자체의 입력으로 실행하며 스크린샷을 저장할 수 있습니다([테스트](testing.md)).
 - **내장된 지역화.** 앱과 컴포넌트의 문구는 카탈로그에 저장되며, 의사 로캘(pseudo-locale)을 통해 번역되지 않았거나 잘리거나 오른쪽에서 왼쪽으로 쓰기(RTL)에 대비되지 않은 부분을 찾을 수 있습니다([지역화](localization.md)).
 - **Go로 작성하는 셰이더.** `core.Shader`는 Go 문법 또는 WGSL로 작성한 GPU 셰이더를 모든 플랫폼에서 실행합니다([캔버스](canvas.md#셰이더)).
-- **원할 때는 TSX 사용.** Go 컴포넌트와 동일한 엔진 위에서 Tailwind 클래스를 적용한 TSX로 화면을 작성할 수 있습니다.
+- **원할 때는 TSX 사용.** Go 컴포넌트와 동일한 엔진 위에서 Tailwind 클래스를 적용한 [TSX](https://github.com/nsgo-dev/nsgo-tsx)로 화면을 작성할 수 있습니다.
 
 ## 약점
 
-- **초기 단계.** 0.1.0이 첫 릴리스이며 API가 아직 안정화되지 않았습니다. 런타임에 전달되는 TSX의 힙 제한 등 부족한 기능은 [로드맵](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md)에 정리되어 있습니다.
+- **초기 단계.** 0.1.0이 첫 릴리스이며 API가 아직 안정화되지 않았습니다. 부족한 기능은 [로드맵](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md)에 정리되어 있습니다.
 - **작은 생태계.** Flutter, React Native, Qt에 비해 서드파티 컴포넌트, 예제, 온라인 자료가 적습니다.
 - **플랫폼 간 차이.** 네이티브 뷰를 사용하므로 플랫폼 간에 작은 차이가 있어 각 플랫폼에서 확인해야 합니다. 직접 그리는 프레임워크는 어디서나 똑같이 보입니다.
 - **자체 브리지 구조.** Android에서는 Go 프로그램이 Java 런타임 옆에서 실행되며 파이프로 통신하고, Linux에서는 사용자가 GTK 4.14 이상을 설치해야 합니다.
-- **인터프리터 기반 TSX.** TSX는 Go로 작성된 JavaScript 인터프리터인 moejs에서 실행되므로 React Native나 Electron이 사용하는 엔진보다 느립니다.
+- **인터프리터 기반 TSX.** [TSX](https://github.com/nsgo-dev/nsgo-tsx)는 Go로 작성된 JavaScript 인터프리터인 moejs에서 실행되므로 React Native나 Electron이 사용하는 엔진보다 느립니다.
 
 ## NSH
 

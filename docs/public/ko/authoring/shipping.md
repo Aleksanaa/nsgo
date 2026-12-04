@@ -1,6 +1,6 @@
 ---
 title: 단어, 테스트 및 배포
-description: 컴포넌트의 문구를 번역하고, 사용자처럼 테스트하며, Go 및 TSX 앱에 제공합니다.
+description: 컴포넌트의 문구를 번역하고, 사용자처럼 테스트하며, 다른 앱에 제공합니다.
 group: 컴포넌트 작성
 order: 74
 ---
@@ -52,12 +52,3 @@ func TestToggle(t *testing.T) {
 
 사이트의 [컴포넌트](https://nsgo.dev/components/) 페이지는 다른 개발자들이 사용할 수 있는 라이브러리를 소개합니다. 여러분의 라이브러리를 올리려면 `docs/public/components/`에 문서와 스크린샷을 추가하세요.
 
-TSX 앱은 `init` 함수에서 등록된 Go 컴포넌트를 사용할 수 있습니다:
-
-```go
-func init() {
-	tsx.Register("example.com/chips", map[string]core.Node{"Toggle": Toggle{}})
-}
-```
-
-이후 `import { Toggle } from "example.com/chips"`로 불러오면 구조체 필드를 props로 전달할 수 있습니다([TSX 앱](../tsx.md#tsx에서-go-호출하기)).

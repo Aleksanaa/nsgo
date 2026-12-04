@@ -43,7 +43,7 @@ ui.Checkbox{Checked: done.Get, Text: "Remember me", OnChangeEvent: func(next boo
 }}
 ```
 
-Jika diatur, callback ini menggantikan `OnChange`; aplikasi tetap memperbarui nilainya. Aktivasi dengan papan ketik di desktop dan web mempertahankan modifier setelah pintasan aplikasi; di Windows, Alt dengan Space atau Return justru menuju menu jendela. `onChangeEvent` di TSX menerima `{ checked, press }`.
+Jika diatur, callback ini menggantikan `OnChange`; aplikasi tetap memperbarui nilainya. Aktivasi dengan papan ketik di desktop dan web mempertahankan modifier setelah pintasan aplikasi; di Windows, Alt dengan Space atau Return justru menuju menu jendela.
 
 ## Aksesibilitas
 

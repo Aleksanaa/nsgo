@@ -43,14 +43,3 @@ web:
 
 다른 타겟에서는 `AppURL`이 앱으로 열린 마지막 링크 또는 `SetAppURL`이 저장한 값을 유지합니다. 값을 설정해도 네이티브 창이나 시스템 브라우저는 바뀌지 않습니다. 미니 프로그램 역시 호스트의 라우트를 바꾸지 않고 이 값을 유지합니다.
 
-TSX에서도 동일한 상태를 사용합니다:
-
-```tsx
-import { UrlScheme } from "nsgo";
-
-UrlScheme.url();
-UrlScheme.setUrl("/films/42", { history: "push" });
-const stop = UrlScheme.on("change", ({ url, reason }) => {
-  // Update the app's route from the browser's choice.
-});
-```

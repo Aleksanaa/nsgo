@@ -16,7 +16,6 @@ NSGo ist ein einzelnes Go-Modul. Apps importieren dessen Pakete von oben; das Ba
 | `base` | Ungestylte Komponenten, je eine Datei pro Komponente, sowie komplexe Komponenten als Pakete (`base/dock`, `base/editor`) |
 | `ui` | Die Komponenten aus `base` mit einem Erscheinungsbild sowie Pakete wie `ui/chat` |
 | `mobile`, `desktop` | Funktionen, die nur Smartphones oder nur Desktops haben |
-| `tsx` | TSX-Apps, ihr Bundler und Compiler sowie die Module, die sie importieren |
 | `i18n`, `*/locales` | Nachrichten-Kataloge und der daraus generierte Code |
 | `nsgotest` | Tests, die wie eine Nutzerin oder ein Nutzer agieren – headless oder auf einer Plattform |
 | `internal/engine`, `internal/driver`, `internal/layout` | Die Engine-Goroutine, das Mount-Protokoll und das Layout |

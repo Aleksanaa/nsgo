@@ -35,8 +35,6 @@ go tool nsgo init
 | `nsgo.yaml` | アプリの名前、ID、バージョン、ターゲット |
 | `.gitignore` | `nsgo` が書き込む `.nsgo/` と `dist/` を無視する。ディレクトリにすでにある `.gitignore` はそのまま残る |
 
-代わりに `go tool nsgo init -template github.com/nsgo-dev/nsgo#tsx` とすると TSX アプリが生成され、`-template github.com/nsgo-dev/nsgo#tsx-mixed` とすると、TSX エントリから独自の Go コンポーネントを利用する Go アプリが生成されます。
-
 引数が 2 つのときは、テンプレートとディレクトリです。`nsgo init platformer2d hello` は `nsgo init -template platformer2d hello` と同じです。組み込みでもモジュールパスでもないテンプレート名（`platformer2d` など）は、[NSGo Game](https://github.com/nsgo-dev/game) の同名のテンプレート、つまりモジュール `github.com/nsgo-dev/game/template/<name>` を指し、`@version` を付けられます：`nsgo init platformer2d mygame`。
 
 ライブラリは `go get` ではなく `nsgo add <モジュール>` で追加します。書き込む前に `go.mod` と `go.sum` がどう変わるかを示し、プロジェクトの NSGo をリリース以外のバージョンに移すことはありません（[ライブラリの追加](building.md#ライブラリの追加)）。
@@ -59,7 +57,7 @@ go tool nsgo init -template example.com/my-template@v1.2.0 -module example.com/h
 go tool nsgo dev
 ```
 
-`dev` はこのマシン向けにアプリをビルドして開きます。ファイルを保存するたびにリビルドしてアプリを再起動し、TSX のみの変更では実行中のアプリをその場で更新します。ビルドに失敗するとアプリの上にエラーが表示され、エラーをコピーするボタンと再ビルドするボタンが用意されます。
+`dev` はこのマシン向けにアプリをビルドして開きます。ファイルを保存するたびにリビルドしてアプリを再起動し。ビルドに失敗するとアプリの上にエラーが表示され、エラーをコピーするボタンと再ビルドするボタンが用意されます。
 
 `-target` を使って別の環境で実行することもできます：
 

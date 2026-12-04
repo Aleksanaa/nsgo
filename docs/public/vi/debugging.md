@@ -11,7 +11,7 @@ order: 20
 go tool nsgo dev
 ```
 
-`dev` build ứng dụng cho máy hiện tại và mở nó, hoặc cho nền tảng đích được chỉ định trong `dev.target` của `nsgo.yaml`. Mỗi lần lưu một tệp Go, lệnh sẽ build lại và khởi động lại ứng dụng, tự động chạy `go mod tidy` trước nếu ứng dụng nhập một gói mà `go.mod` hoặc `go.sum` chưa có; nếu chỉ sửa TSX, ứng dụng đang chạy sẽ tự cập nhật tại chỗ và giữ nguyên trạng thái. Quá trình chạy kết thúc khi ứng dụng đóng.
+`dev` build ứng dụng cho máy hiện tại và mở nó, hoặc cho nền tảng đích được chỉ định trong `dev.target` của `nsgo.yaml`. Mỗi lần lưu một tệp Go, lệnh sẽ build lại và khởi động lại ứng dụng, tự động chạy `go mod tidy` trước nếu ứng dụng nhập một gói mà `go.mod` hoặc `go.sum` chưa có. Quá trình chạy kết thúc khi ứng dụng đóng.
 
 Trên macOS và Windows, một lượt build lại trong chế độ dev gốc sẽ mở lại cửa sổ của view chính ở đúng vị trí và kích thước thông thường trước đó trong phiên hiện tại. Windows còn khôi phục cả trạng thái toàn màn hình. Trên Linux, GTK khôi phục kích thước thông thường và yêu cầu chế độ toàn màn hình gần nhất; vị trí cửa sổ do trình quản lý cửa sổ quyết định.
 
@@ -54,7 +54,7 @@ Sao chép số cổng từ dòng `API server listening at` của Delve. Trong VS
 }
 ```
 
-Trong GoLand, hãy thêm cấu hình chạy **Go Remote** với host `127.0.0.1` và cùng số cổng đó. Đặt breakpoint trong mã Go của ứng dụng, gắn trình gỡ lỗi vào và thực hiện thao tác đi tới đoạn mã đó. Sau khi Go build lại thành công, hãy kết nối lại trình gỡ lỗi vào cùng địa chỉ đó để gửi các breakpoint sang tiến trình mới. Các thay đổi TSX vẫn dùng hot reload bình thường.
+Trong GoLand, hãy thêm cấu hình chạy **Go Remote** với host `127.0.0.1` và cùng số cổng đó. Đặt breakpoint trong mã Go của ứng dụng, gắn trình gỡ lỗi vào và thực hiện thao tác đi tới đoạn mã đó. Sau khi Go build lại thành công, hãy kết nối lại trình gỡ lỗi vào cùng địa chỉ đó để gửi các breakpoint sang tiến trình mới.
 
 `-debug` chạy trên macOS, Windows và Linux với `-target native`. Hãy dùng bản build dev để gỡ lỗi và chỉ dùng `-release` khi đo hiệu năng bản phát hành.
 
@@ -91,11 +91,11 @@ Dùng `go tool nsgo dev -target android -android-host` khi làm giao diện Andr
 
 Lỗi build sẽ hiển thị đè lên trên ứng dụng đang chạy, kèm nút sao chép lỗi và nút build lại; hãy sửa tệp và lần lưu tiếp theo sẽ thay thế thông báo lỗi đó. Một thành phần bị panic trong lúc kết xuất cũng hiển thị theo cách tương tự. Tổ hợp `Command+R` trong ứng dụng (hoặc `Control+R` ngoài các nền tảng Apple) cho phép build và khởi động lại bất kỳ lúc nào, kể cả khi đang hiện lỗi, trừ phi ứng dụng tự gán phím đó bằng `cx.OnKey` hoặc dùng làm một mục đang bật trong trình đơn ứng dụng; trên trình duyệt, phím này tải lại trang như thông thường. Đầu ra chuẩn của ứng dụng, như `log.Print`, xuất hiện trong terminal bên dưới các dòng của công cụ CLI.
 
-Trước khi chạy, `go tool nsgo check` kiểm tra (`vet`) ứng dụng và kiểm tra kiểu cho TSX; `-target all` kiểm tra cho mọi nền tảng đích, nên mã nằm sau build tag của nền tảng khác cũng được kiểm tra ngay từ máy Mac.
+Trước khi chạy, `go tool nsgo check` kiểm tra (`vet`) ứng dụng và chạy các bước kiểm tra của plugin; `-target all` kiểm tra cho mọi nền tảng đích, nên mã nằm sau build tag của nền tảng khác cũng được kiểm tra ngay từ máy Mac.
 
 ### Nhật ký của ứng dụng Apple đóng gói
 
-Trên macOS, iOS, tvOS và watchOS, bộ ghi nhật ký mặc định của Go ghi vào hệ thống nhật ký hợp nhất (unified log) của Apple, bao gồm `log.Print`, chẩn đoán của NSGo và đầu ra console của TSX. Trong ứng dụng Console, hãy lọc theo bundle identifier của ứng dụng đang chạy làm `subsystem` và `nsgo` làm `category`. Trên macOS bạn cũng có thể truy vấn kho nhật ký:
+Trên macOS, iOS, tvOS và watchOS, bộ ghi nhật ký mặc định của Go ghi vào hệ thống nhật ký hợp nhất (unified log) của Apple, bao gồm `log.Print` và chẩn đoán của NSGo. Trong ứng dụng Console, hãy lọc theo bundle identifier của ứng dụng đang chạy làm `subsystem` và `nsgo` làm `category`. Trên macOS bạn cũng có thể truy vấn kho nhật ký:
 
 ```sh
 log show --last 10m --predicate 'subsystem == "dev.example.hello"'
@@ -125,8 +125,6 @@ go tool nsgo dev -devtools
 - **Recorder**: ghi lại thao tác nhấn, gõ, xóa và cuộn của bạn trong ứng dụng, xuất thành một tệp kiểm thử `nsgotest` để sao chép vào tệp `_test.go`. Trong mục Elements, **Assert shown** và **Assert text** thêm bước kiểm tra view đang chọn. Kiểm tra văn bản lưu lại chữ theo đúng ngôn ngữ ứng dụng đang hiển thị, vì vậy hãy ghi thao tác bằng đúng ngôn ngữ mà bài kiểm thử của bạn chạy.
 - **Highlight updates**: vẽ viền quanh từng view bị thay đổi bởi một commit, tương tự cờ `-highlight`.
 - **Layout**: bật và tắt [kiểm tra bố cục](#bố-cục) trên thiết bị, tương tự cách cờ `-layout` khởi chạy.
-
-Trạng thái, computation và lệnh ghi của một ứng dụng TSX được đặt tên theo dòng mã TSX của chúng thông qua source map của bundle, và liên kết thẳng tới các tệp trong ứng dụng của bạn.
 
 DevTools đọc dữ liệu từ ứng dụng thông qua máy chủ của `nsgo dev`, vốn lắng nghe trên mạng để điện thoại có thể kết nối tới. Mỗi lần chạy tạo ra một token mà các địa chỉ `nsgo dev` in ra và mở cho DevTools cũng như nền tảng đích web đều mang theo sau dấu `#`; máy chủ chỉ trả lời các yêu cầu có mang token đó, vì vậy hãy mở DevTools và trang web từ đúng các địa chỉ này. Bất kỳ ai được bạn chia sẻ địa chỉ đều có thể thay đổi trạng thái của ứng dụng khi đang chạy và thêm bước vào bài kiểm thử mà Recorder ghi lại, nên hãy đọc kỹ bài kiểm thử đã ghi trước khi chạy. Người khác trên cùng mạng và các trang web khác bạn truy cập đều không thể tiếp cận được bất kỳ dữ liệu nào trong đó.
 

@@ -34,8 +34,6 @@ return terminal.View{
 | `PaddingExtend` | Fondo de la celda más cercana; en la pantalla principal, suprime la extensión superior/inferior junto a filas de prompt, filas Powerline o filas que contengan una celda con fondo predeterminado |
 | `PaddingExtendAlways` | Extiende cada borde sin esas excepciones |
 
-Las aplicaciones TSX importan `tsx/terminal` para que su efecto registre `Terminal` en `nsgo/base`. Las props son `cursorBlink`, `minimumContrast` y `paddingColor`; esta última acepta `background`, `extend` y `extend-always`. Las props de apariencia pueden cambiar mientras la sesión continúa.
-
 ## En un navegador
 
 La aplicación incrusta el módulo WebAssembly fijado de libghostty-vt y ejecuta la misma vista de terminal y ruta de entrada. Compilar la aplicación no requiere Zig, ni instalación de bibliotecas nativas ni descargas en tiempo de ejecución.
@@ -69,12 +67,9 @@ Un clic secundario abre un `base.ContextMenu` sin estilos con los elementos loca
 
 Establece `RightClickAction` en `RightClickPaste`, `RightClickCopy`, `RightClickCopyOrPaste` (copia una selección; de lo contrario, pega) o `RightClickIgnore`. Ignore deja pasar el evento para un menú de aplicación envolvente; úsalo cuando proporciones un `ui.ContextMenu` con estilos que llame a las acciones de la referencia.
 
-Importa `tsx/terminal` para registrar `<Terminal>` en `nsgo/base`. Sus props reactivas `keybinds` y `rightClickAction` actualizan la vista manteniendo la sesión. Los valores de acción usan nombres de Ghostty como `increase_font_size` y `copy_to_clipboard`; los valores para clic derecho son `context-menu`, `paste`, `copy`, `copy-or-paste` e `ignore`. Las props de estilo del menú usan los nombres de Go en lower camel case.
-
 ## Informes del ratón
 
 Los programas que habilitan el seguimiento del ratón reciben las pulsaciones, liberaciones, arrastres y movimientos sobre el área solicitados, codificados por libghostty-vt en el protocolo seleccionado. Shift omite la captura de clics y arrastres para permitir la selección. `View.MouseReporting` es una función reactiva opcional `func() bool`, verdadera cuando es nil; devuelve false para mantener la selección con el ratón y el desplazamiento nativo del historial incluso cuando un programa solicita la captura. El clic derecho de un programa tiene prioridad sobre un menú contextual envolvente mientras los informes están habilitados.
 
 En la pantalla alternativa, con el modo de desplazamiento alternativo habilitado y sin seguimiento del ratón solicitado, la entrada vertical de la rueda se convierte en teclas de cursor, siguiendo el modo de teclas de cursor normal o de aplicación. `MouseScrollMultiplier{Precision: 1, Discrete: 3}` establece los recuentos de informes predeterminados para paneles táctiles y ruedas; el cero usa esos valores predeterminados, y los valores positivos se limitan al rango de 0.01 a 10 000. La entrada fraccionaria se acumula hasta que haya un paso completo disponible. El historial de desplazamiento normal conserva el desplazamiento nativo y la inercia de la plataforma.
 
-Importa `tsx/terminal` para registrar `<Terminal>` en `nsgo/base`. Su prop `mouseReporting` es true de forma predeterminada; `mouseScrollPrecision` y `mouseScrollDiscrete` establecen los multiplicadores.

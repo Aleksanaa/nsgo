@@ -42,8 +42,6 @@ Gunakan `MinFunc`, `MaxFunc`, dan `StepFunc` ketika rentang atau langkah berubah
 ui.Slider{Value: position.Get, OnChange: position.Set, MaxFunc: duration.Get, Label: "Position"}
 ```
 
-Di TSX, `min={minimum()}`, `max={duration()}`, dan `step={step()}` mengikuti signal-nya di tempat; `max={0}` menyusutkan rentang, sebagaimana `MaxFunc` yang mengembalikan 0.
-
 ## Arah
 
 `Axis: base.Vertical` menegakkan slider, dengan nilai minimumnya di bawah; beri tinggi di `Style`. `Inverted` menempatkan nilai minimum di ujung yang lain: di atas pada slider vertikal, di akhir pada slider horizontal. Tombol panah di sepanjang trek mengikuti arahnya. `ui.Progress` menerima `Axis` dan `Inverted` yang sama.

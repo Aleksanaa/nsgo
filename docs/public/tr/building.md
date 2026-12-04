@@ -11,7 +11,7 @@ order: 22
 go tool nsgo build
 ```
 
-`build`, `nsgo.yaml` dosyasının listelediği her hedef için soyulmuş (stripped) bir sürüm paketini `dist/<name>-<version>-<target>` içine yazar: bir `.app`, `.ipa`, `.apk`, Windows ve Linux dizinleri ya da sayfası bir `import()` çağrısının adlandırdığı her TSX modülünü içe aktarma çalıştığında getiren bir web sitesi. `-target` listeyi değiştirir ve `all` yalnızca Go ve Xcode gerektiren her hedef anlamına gelir; Android NDK kuruluysa `android_x64`, [mini programlar](#mini-programlar) için `miniprogram` (ya da tek başına `miniprogram_wechat`, `miniprogram_qq`, `miniprogram_alipay` veya `miniprogram_douyin`) ve bir [HarmonyOS](#harmonyos) önizlemesi için `harmonyos` ekleyin. `-run` bu makine için derlenen paketi başlatır ya da `-device` ile seçilen iPhone, simülatör veya Android cihaza yükler.
+`build`, `nsgo.yaml` dosyasının listelediği her hedef için soyulmuş (stripped) bir sürüm paketini `dist/<name>-<version>-<target>` içine yazar: bir `.app`, `.ipa`, `.apk`, Windows ve Linux dizinleri ya da bir web sitesi. `-target` listeyi değiştirir ve `all` yalnızca Go ve Xcode gerektiren her hedef anlamına gelir; Android NDK kuruluysa `android_x64`, [mini programlar](#mini-programlar) için `miniprogram` (ya da tek başına `miniprogram_wechat`, `miniprogram_qq`, `miniprogram_alipay` veya `miniprogram_douyin`) ve bir [HarmonyOS](#harmonyos) önizlemesi için `harmonyos` ekleyin. `-run` bu makine için derlenen paketi başlatır ya da `-device` ile seçilen iPhone, simülatör veya Android cihaza yükler.
 
 Dağıtılacak her şey bakılacak tek dizin olan `dist/releases` içine düşer:
 
@@ -61,7 +61,7 @@ version: 0.1.0
 build_number: 1         # CFBundleVersion and Android's versionCode; else from version
 # copyright: © 2026 Example  # the Windows executable's details and installer, and the macOS About panel
 # appearance: dark      # light or dark whatever the system's
-# theme: theme.json     # a TSX app's theme: NSGo's or a shadcn/ui one
+# theme: theme.json     # an NSGo TSX app's theme: NSGo's or a shadcn/ui one
 # i18n: { dir: locales, source: en }  # the app's catalogs and the language they are written in
 icon:
   apple: assets/AppIcon.icon  # macOS, iOS and watchOS, or an .icns for macOS
@@ -637,7 +637,7 @@ Her hedef `dist/releases/miniprogram/<platform>` içinde kendi platformunun geli
 
 `miniprogram.appid` her platformda (`wechat`, `qq`, `alipay`, `douyin`) mini programın AppID'sini verir; onsuz WeChat DevTools bunu turist AppID'siyle önizler ve diğer araçlar bir AppID ister. WeChat'te `-run` ve her `dev` yeniden derlemesi CLI üzerinden projeyi kapatıp otomatik açar; böylece DevTools taze dosyaları derler. Bu davranış DevTools 2.01.2510290 ile doğrulanmıştır. Platformun gezinme çubuğu uygulamanın başlığını gösterir; `custom_navigation` ile uygulama sayfayı doldurur ve güvenli alanı onu menü düğmesinden uzak tutar. Uygulama `Env.Simulated` true olarak telefonun işletim sistemini okur, tıpkı web'de `--nsgo-os` ile olduğu gibi: sistem başlığı yerini almadığı için bir yığının sayfaları kendi `Header` bileşenlerini gösterir. QQ, Alipay ve Douyin henüz kendi araçlarında denenmemiştir ve Alipay henüz uygulama üzerinden geriyi, anahtar kareleri veya klavye yüksekliğini almamaktadır.
 
-Mini programlar deneyseldir. Bir mini program TSX değil, yalnızca Go uygulamalarını çalıştırır ve platformlar uygulamanın sıkıştırılmış modülünü 2 MB ile sınırlar: `base` üzerinde birkaç ekranlık bir uygulama tıpkı `examples/gallery-miniprogram` gibi sığar, `ui` denetimlerinden oluşan bir uygulama ise henüz sığmaz ve sığmadığında `build` bunu bildirir. Gölgelendiriciler orada hiçbir şey çizmez; web görünümleri, videolar, yerel bileşenler ve uygulamanın yazı tipi dosyaları henüz gösterilmez.
+Mini programlar deneyseldir. Bir mini program yalnızca Go uygulamalarını çalıştırır ve platformlar uygulamanın sıkıştırılmış modülünü 2 MB ile sınırlar: `base` üzerinde birkaç ekranlık bir uygulama tıpkı `examples/gallery-miniprogram` gibi sığar, `ui` denetimlerinden oluşan bir uygulama ise henüz sığmaz ve sığmadığında `build` bunu bildirir. Gölgelendiriciler orada hiçbir şey çizmez; web görünümleri, videolar, yerel bileşenler ve uygulamanın yazı tipi dosyaları henüz gösterilmez.
 
 ## HarmonyOS
 

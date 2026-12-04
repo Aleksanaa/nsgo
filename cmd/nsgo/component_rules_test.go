@@ -259,18 +259,6 @@ var _ = 1
 			wantParts: []string{"ui/chip/chip.go:3:", `import "C"`},
 		},
 		{
-			name: "tsx import outside tests",
-			files: map[string]string{
-				"ui/chip/chip.go": `package chip
-
-import _ "github.com/nsgo-dev/nsgo/tsx"
-
-var _ = 1
-`,
-			},
-			wantParts: []string{"ui/chip/chip.go:3:", "github.com/nsgo-dev/nsgo/tsx"},
-		},
-		{
 			name: "foreign go:generate at root",
 			files: map[string]string{
 				"ui/chip/chip.go": `package chip
@@ -501,16 +489,6 @@ func TestComponentRulesCaseCollisionAndLimits(t *testing.T) {
 		}
 		if !found {
 			t.Fatalf("expected total-size limit error, got %+v", res.Errors)
-		}
-	})
-
-	t.Run("tsx import allowed in _test.go", func(t *testing.T) {
-		res := checkComponentRules([]componentFile{
-			memFile("chip.go", []byte("package chip\n")),
-			memFile("chip_test.go", []byte("package chip\n\nimport _ \"github.com/nsgo-dev/nsgo/tsx\"\n")),
-		}, componentCheckOptions{ModulePath: "example.com/kit", ComponentDir: "ui/chip"})
-		if len(res.Errors) != 0 {
-			t.Fatalf("expected tsx import in _test.go to be allowed, got %+v", res.Errors)
 		}
 	})
 }

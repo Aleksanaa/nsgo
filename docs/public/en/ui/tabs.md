@@ -23,7 +23,7 @@ ui.Tabs[string]{
 
 ## Variants and sizes
 
-`Variant` is `TabsSegmented` (the default, a raised thumb in a recessed track) or `TabsUnderline` (an accent line under the selected tab). An underline can set `IndicatorColor` and use `IndicatorFit: TabsIndicatorContent` to follow its label and icon rather than the whole tab; in TSX they are `indicatorColor` and `indicatorFit="content"`. `Size` is `SizeDefault`, `SizeSmall` or `SizeLarge`, and `Equal` gives every tab the same width instead of fitting its label.
+`Variant` is `TabsSegmented` (the default, a raised thumb in a recessed track) or `TabsUnderline` (an accent line under the selected tab). An underline can set `IndicatorColor` and use `IndicatorFit: TabsIndicatorContent` to follow its label and icon rather than the whole tab. `Size` is `SizeDefault`, `SizeSmall` or `SizeLarge`, and `Equal` gives every tab the same width instead of fitting its label.
 
 ```go preview=tabs/underline
 ui.Tabs[string]{Variant: ui.TabsUnderline, Equal: true, Size: ui.SizeSmall, Options: tabs, Value: section.Get, OnChange: section.Set}
@@ -41,7 +41,7 @@ Changing `Selected` keeps the old section built and preserves its content, but t
 
 Set `ShellTab.TextFunc` for tab titles that follow locale or application state and `TabShell.LabelFunc` for the bar's accessible name. Changing a title preserves the selected section and the existing tab as long as its icon stays the same.
 
-`mobile.TabBar` is the system's tab bar on iOS and Android, with `Items`, `Selected`, `OnChange`, and optional `Edge` (`mobile.TabBarBottom`, `mobile.TabBarLeading`, `mobile.TabBarTrailing`, or `mobile.TabBarAutomatic`) / `EdgeFunc`. Each `mobile.TabBarItem` takes a `Title` and a platform icon name in `Icon`; `SVG: lucide.House()` shows wherever `Icon` names no SF Symbol on iOS or drawable on Android, fitted into 24 points and tinted for selection. In TSX, `svg` takes an SVG document and `edge` takes `"bottom"`, `"leading"`, `"trailing"`, or `"automatic"`. Elsewhere `mobile.TabBar` takes no room, so show `ui.Tabs` there.
+`mobile.TabBar` is the system's tab bar on iOS and Android, with `Items`, `Selected`, `OnChange`, and optional `Edge` (`mobile.TabBarBottom`, `mobile.TabBarLeading`, `mobile.TabBarTrailing`, or `mobile.TabBarAutomatic`) / `EdgeFunc`. Each `mobile.TabBarItem` takes a `Title` and a platform icon name in `Icon`; `SVG: lucide.House()` shows wherever `Icon` names no SF Symbol on iOS or drawable on Android, fitted into 24 points and tinted for selection. Elsewhere `mobile.TabBar` takes no room, so show `ui.Tabs` there.
 
 `ui.SidebarShell` keeps what its sidebar, footer, headers, content and right panel hold clear of the left and right safe area itself, their backgrounds running to the window's edges, so `core.EnvSafeArea` on those sides is 0 inside them, and `ui.NavHeader` adds the side safe area to its padding. A `ui.NavPage`'s or a `TabShell` section's content keeps clear of the safe area itself, with `PaddingEnv`, so what should run to the edges, such as a full-bleed image, can.
 

@@ -9,17 +9,17 @@ import (
 )
 
 func TestServeAnswersTheRequest(t *testing.T) {
-	in := strings.NewReader(`{"hook":"build","protocol":1,"name":"tsx","dir":"/app","settings":{"limits":"default"}}`)
+	in := strings.NewReader(`{"hook":"build","protocol":1,"name":"fake","dir":"/app","settings":{"limits":"default"}}`)
 	var out bytes.Buffer
 	err := serve(in, &out, func(req *Request) (*Response, error) {
 		var s struct{ Limits string }
 		if err := req.Decode(&s); err != nil {
 			return nil, err
 		}
-		if req.Hook != Build || req.Name != "tsx" || s.Limits != "default" {
+		if req.Hook != Build || req.Name != "fake" || s.Limits != "default" {
 			t.Errorf("the request %+v, settings %+v", req, s)
 		}
-		return &Response{Tags: []string{"nsgo_bundled"}}, nil
+		return &Response{Tags: []string{"fake_bundled"}}, nil
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -41,7 +41,7 @@ func TestServeAnswersTheRequest(t *testing.T) {
 
 func TestDecodeRefusesUnknownSettings(t *testing.T) {
 	var s struct{ Limits string }
-	if err := (&Request{Name: "tsx", Settings: json.RawMessage(`{"limit":"x"}`)}).Decode(&s); err == nil || !strings.Contains(err.Error(), "plugins: tsx") {
+	if err := (&Request{Name: "fake", Settings: json.RawMessage(`{"limit":"x"}`)}).Decode(&s); err == nil || !strings.Contains(err.Error(), "plugins: fake") {
 		t.Errorf("Decode = %v", err)
 	}
 	if err := (&Request{Settings: json.RawMessage(`null`)}).Decode(&s); err != nil {

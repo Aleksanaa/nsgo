@@ -52,4 +52,4 @@ A component with no behavior worth sharing, such as a badge, can be styled alone
 - [Parts and states](parts.md): controlled values, styled parts and accessibility.
 - [Looks and themes](looks.md): colors from the theme, variants and sizes.
 - [Unstyled components](base.md): NSGo's own controls without a look, to style or build on.
-- [Words, tests and publishing](shipping.md): translations, tests and TSX.
+- [Words, tests and publishing](shipping.md): translations, tests and publishing.

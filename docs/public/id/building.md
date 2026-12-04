@@ -11,7 +11,7 @@ order: 22
 go tool nsgo build
 ```
 
-`build` menulis paket rilis yang telah di-strip untuk setiap target yang tercantum di `nsgo.yaml`, ke dalam `dist/<name>-<version>-<target>`: berupa `.app`, `.ipa`, `.apk`, direktori Windows dan Linux, atau situs web yang halamannya mengambil setiap modul TSX yang disebutkan `import()` saat impor berjalan. `-target` menggantikan daftar tersebut, dan `all` berarti semua target yang hanya memerlukan Go dan Xcode; tambahkan `android_x64` apabila Android NDK terpasang, dan `miniprogram`, atau `miniprogram_wechat`, `miniprogram_qq`, `miniprogram_alipay`, maupun `miniprogram_douyin` saja untuk [program mini](#program-mini), serta `harmonyos` untuk pratinjau [HarmonyOS](#harmonyos). `-run` menjalankan paket yang dibangun untuk mesin ini, atau memasangnya di iPhone, simulator, atau perangkat Android yang dipilih `-device`.
+`build` menulis paket rilis yang telah di-strip untuk setiap target yang tercantum di `nsgo.yaml`, ke dalam `dist/<name>-<version>-<target>`: berupa `.app`, `.ipa`, `.apk`, direktori Windows dan Linux, atau situs web. `-target` menggantikan daftar tersebut, dan `all` berarti semua target yang hanya memerlukan Go dan Xcode; tambahkan `android_x64` apabila Android NDK terpasang, dan `miniprogram`, atau `miniprogram_wechat`, `miniprogram_qq`, `miniprogram_alipay`, maupun `miniprogram_douyin` saja untuk [program mini](#program-mini), serta `harmonyos` untuk pratinjau [HarmonyOS](#harmonyos). `-run` menjalankan paket yang dibangun untuk mesin ini, atau memasangnya di iPhone, simulator, atau perangkat Android yang dipilih `-device`.
 
 Semua hasil yang siap didistribusikan berakhir di `dist/releases`, satu-satunya direktori yang perlu Anda periksa:
 
@@ -61,7 +61,7 @@ version: 0.1.0
 build_number: 1         # CFBundleVersion and Android's versionCode; else from version
 # copyright: © 2026 Example  # the Windows executable's details and installer, and the macOS About panel
 # appearance: dark      # light or dark whatever the system's
-# theme: theme.json     # a TSX app's theme: NSGo's or a shadcn/ui one
+# theme: theme.json     # an NSGo TSX app's theme: NSGo's or a shadcn/ui one
 # i18n: { dir: locales, source: en }  # the app's catalogs and the language they are written in
 icon:
   apple: assets/AppIcon.icon  # macOS, iOS and watchOS, or an .icns for macOS
@@ -638,7 +638,7 @@ Setiap target menulis proyek untuk alat pengembang platformnya, juga di `dist/re
 
 `miniprogram.appid` memberikan AppID program mini di setiap platform (`wechat`, `qq`, `alipay`, `douyin`); tanpanya, WeChat DevTools mempratinjaunya dengan tourist AppID dan alat lain akan memintanya. Di WeChat, `-run` dan setiap build ulang `dev` menutup lalu membuka ulang proyek secara otomatis melalui CLI, sehingga DevTools mengompilasi file-file baru. Ini telah diuji dengan DevTools 2.01.2510290. Bilah navigasi platform menampilkan judul aplikasi; dengan `custom_navigation`, aplikasi mengisi seluruh halaman dan safe area-nya menjaganya tetap bersih dari tombol menu. Aplikasi membaca OS ponsel dengan `Env.Simulated` bernilai true, seperti di web dengan `--nsgo-os`: halaman-halaman tumpukan (*stack*) menampilkan `Header`-nya sendiri, karena tidak ada tajuk sistem yang menggantikannya. QQ, Alipay, dan Douyin belum dicoba di alat masing-masing, dan Alipay belum mendukung tombol kembali melalui aplikasi, keyframe, atau tinggi papan ketik.
 
-Program mini masih bersifat eksperimental. Program mini hanya menjalankan aplikasi Go, bukan TSX, dan platform membatasi modul terkompresi aplikasi hingga 2 MB: aplikasi beberapa layar di atas `base` muat, seperti `examples/gallery-miniprogram`, sedangkan kontrol `ui` belum muat, dan `build` akan memberi tahu jika melebihi batas. Shader tidak menggambar apa pun di sana, dan tampilan web, video, komponen native, serta file font aplikasi belum ditampilkan.
+Program mini masih bersifat eksperimental. Program mini hanya menjalankan aplikasi Go, dan platform membatasi modul terkompresi aplikasi hingga 2 MB: aplikasi beberapa layar di atas `base` muat, seperti `examples/gallery-miniprogram`, sedangkan kontrol `ui` belum muat, dan `build` akan memberi tahu jika melebihi batas. Shader tidak menggambar apa pun di sana, dan tampilan web, video, komponen native, serta file font aplikasi belum ditampilkan.
 
 ## HarmonyOS
 

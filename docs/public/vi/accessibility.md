@@ -44,7 +44,7 @@ return core.View{Children: []core.Node{
 
 `LabelledBy: []*core.Ref{label, requirement}` đặt tên cho một điều khiển từ nhiều phần tử hiển thị theo đúng thứ tự truyền vào, ưu tiên trước `Label`; thuộc tính này không chuyển tiếp sự kiện nhấn. Trong trường hợp khác, `Label` được ưu tiên hơn tên ngầm định từ `LabelFor` (vốn có thứ tự theo cấu trúc cây). Các thay đổi về văn bản, vị trí, trạng thái ẩn, việc gỡ bỏ và gắn lại đều tự động cập nhật mối liên kết này. Các tham chiếu bị thiếu, trùng lặp, vòng lặp hoặc đang bị ẩn sẽ bị bỏ qua; các liên kết chỉ có hiệu lực trong cùng một bề mặt và phạm vi giới hạn (confinement scope). Một nhãn không thể kích hoạt điều khiển nằm phía sau hộp thoại modal.
 
-Các nút bấm, hộp kiểm, nút chọn đơn, công tắc, hộp chọn và trường nhập số trong `base` và `ui` đều truyền `Ref` và `LabelledBy` xuống điều khiển gốc; thanh trượt cung cấp `ThumbRef` và `StartThumbRef`. Trong TSX, hãy dùng `labelFor={field()}` và `labelledBy={[label()]}` với các signal nút được gán qua `ref={node => field.set(node)}`, để nhãn đứng trước trường nhập liệu tự cập nhật khi trường đó được gắn vào cây.
+Các nút bấm, hộp kiểm, nút chọn đơn, công tắc, hộp chọn và trường nhập số trong `base` và `ui` đều truyền `Ref` và `LabelledBy` xuống điều khiển gốc; thanh trượt cung cấp `ThumbRef` và `StartThumbRef`.
 
 ## Hành động
 

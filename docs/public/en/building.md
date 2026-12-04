@@ -11,7 +11,7 @@ order: 22
 nsgo build
 ```
 
-`build` writes a stripped release package for each target `nsgo.yaml` lists, into `dist/<name>-<version>-<target>`: an `.app`, an `.ipa`, an `.apk`, Windows' and Linux's directories, or a web site, whose page fetches each TSX module an `import()` names when the import runs. `-target` replaces the list, and `all` means every target that needs only Go and Xcode; add `android_x64` when an Android NDK is installed, and `miniprogram`, or `miniprogram_wechat`, `miniprogram_qq`, `miniprogram_alipay` or `miniprogram_douyin` alone, for [mini programs](#mini-programs), `minigame`, or `minigame_wechat` or `minigame_douyin` alone, for [mini games](#mini-games), and `harmonyos` for a [HarmonyOS](#harmonyos) preview. `-run` starts the package built for this machine, or installs it on the iPhone, simulator or Android device `-device` picks.
+`build` writes a stripped release package for each target `nsgo.yaml` lists, into `dist/<name>-<version>-<target>`: an `.app`, an `.ipa`, an `.apk`, Windows' and Linux's directories, or a web site. `-target` replaces the list, and `all` means every target that needs only Go and Xcode; add `android_x64` when an Android NDK is installed, and `miniprogram`, or `miniprogram_wechat`, `miniprogram_qq`, `miniprogram_alipay` or `miniprogram_douyin` alone, for [mini programs](#mini-programs), `minigame`, or `minigame_wechat` or `minigame_douyin` alone, for [mini games](#mini-games), and `harmonyos` for a [HarmonyOS](#harmonyos) preview. `-run` starts the package built for this machine, or installs it on the iPhone, simulator or Android device `-device` picks.
 
 Everything to hand out lands in `dist/releases`, the only directory to look in:
 
@@ -83,7 +83,7 @@ version: 0.1.0
 build_number: 1         # CFBundleVersion and Android's versionCode; else from version
 # copyright: © 2026 Example  # the Windows executable's details and installer, and the macOS About panel
 # appearance: dark      # light or dark whatever the system's
-# theme: theme.json     # a TSX app's theme: NSGo's or a shadcn/ui one
+# theme: theme.json     # an NSGo TSX app's theme: NSGo's or a shadcn/ui one
 # i18n: { dir: locales, source: en, coverage: warn }  # coverage: off allows dependency translations to fall back without a warning
 icon:
   apple: assets/AppIcon.icon  # macOS, iOS and watchOS, or an .icns for macOS
@@ -140,7 +140,7 @@ build:
 # updates: { key: <public key> }  # how the app updates, by platform and channel: see Updates
 # store: { dir: store }           # store listings directory (YAML and Markdown per language)
 # registries: { "@acme": https://nsgo.acme.example/registry.yaml, "@team": tools/registry.yaml }  # custom registries for nsgo add @name/item
-# plugins: { github.com/nsgo-dev/nsgo/tsx/cmd/nsgo-tsx: { limits: default } }  # tools go.mod declares that join build, dev, check and test, with their settings: see Plugins
+# plugins: { github.com/nsgo-dev/nsgo-tsx/cmd/nsgo-tsx: { limits: default } }  # tools go.mod declares that join build, dev, check and test, with their settings: see Plugins
 # miniprogram: { appid: { wechat: wx0123456789abcdef, alipay: "2021000000000000" }, custom_navigation: false }  # the mini programs'
 # minigame: { appid: { wechat: wx0123456789abcdef }, orientation: landscape, ios_high_performance: false, webgl: false, subpackages: [{ name: levels, resources: [levels], preload: false }] }  # the mini games'
 ```
@@ -157,7 +157,7 @@ Every go command the tool runs for the app takes `build.tags`, in `dev` and its 
 
 `build.release_tags` adds tags to `build.tags` for `nsgo build -release` (including with `-embed`) and builds using the `store` or `steam` channel, whether chosen by `-channel` or `updates.channel`. Plain builds without either channel, `nsgo dev` (even with `-release`) and `nsgo test` do not add them. `nsgo check` runs `go vet` with and without the extra tags for the host or each requested target. Both lists take one Go build tag per item.
 
-Publishing Go app artifacts does not rebuild them. Build first with `nsgo build -release` for direct distribution, or with the appropriate store channel. Signed TSX packages built by `nsgo publish` do not compile Go.
+Publishing Go app artifacts does not rebuild them. Build first with `nsgo build -release` for direct distribution, or with the appropriate store channel.
 
 `apple.info.LSMinimumSystemVersion` raises the macOS package's minimum, and `apple.info.MinimumOSVersion` raises the selected iOS, tvOS or watchOS package's. Write quoted version strings, such as `"14.2"` or `"18.0"`, with one to three numeric parts. The runtime floors are macOS 13.0 (Go 1.27), iOS 15.0, tvOS 17.0 and watchOS 26.0; lower or malformed values fail. The mobile key must meet every selected mobile target's floor. App Clips keep their own `app_clip.minimum`. The values reach package metadata, asset compilation, signing projects and the app's linker; embedded iOS frameworks use them too, with Mac Catalyst at least 16.0 for Go's macOS 13 runtime.
 
@@ -380,19 +380,19 @@ A library ships one as a Go main package whose directory is the command's name, 
 
 ## Plugins
 
-A plugin is a Go tool that joins `nsgo build`, `nsgo dev`, `nsgo check` and `nsgo test`, where an extension only adds a command: it adds files to the app's Go builds and its web site, reloads files of its own in `nsgo dev`, checks what it owns and adds tests. The [TSX plugin](tsx.md#the-tsx-plugin) is one. An app adds it to its module, which pins its version as it pins `nsgo`'s, and enables it in `nsgo.yaml` by its package path, with the settings it reads:
+A plugin is a Go tool that joins `nsgo build`, `nsgo dev`, `nsgo check` and `nsgo test`, where an extension only adds a command: it adds files to the app's Go builds and its web site, reloads files of its own in `nsgo dev`, checks what it owns and adds tests. [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx)'s is one. An app adds it to its module, which pins its version as it pins `nsgo`'s, and enables it in `nsgo.yaml` by its package path, with the settings it reads:
 
 ```sh
-go get -tool github.com/nsgo-dev/nsgo/tsx/cmd/nsgo-tsx
+go get -tool github.com/nsgo-dev/nsgo-tsx/cmd/nsgo-tsx
 ```
 
 ```yaml
 plugins:
-  github.com/nsgo-dev/nsgo/tsx/cmd/nsgo-tsx:
+  github.com/nsgo-dev/nsgo-tsx/cmd/nsgo-tsx:
     limits: default
 ```
 
-A plugin's name is its command name without a leading `nsgo-`, such as `tsx`, which names it in `nsgo`'s output. `-plugin name.setting=value` on `nsgo build` and `nsgo dev` sets one of its settings for a run, as `-plugin tsx.limits=default`, and its tool also runs as the extension `nsgo <name>`, as the TSX plugin's signing commands run as `nsgo tsx publish` and the rest ([signed packages](tsx.md#signed-packages)).
+A plugin's name is its command name without a leading `nsgo-`, such as `tsx`, which names it in `nsgo`'s output. `-plugin name.setting=value` on `nsgo build` and `nsgo dev` sets one of its settings for a run, as `-plugin tsx.limits=default`, and its tool also runs as the extension `nsgo <name>`, as NSGo TSX's signing commands run as `nsgo tsx publish` and the rest.
 
 `nsgo` runs the plugin at each point with `NSGO_PLUGIN` naming it, a JSON request on standard input and a JSON response on standard output, the contract package `github.com/nsgo-dev/nsgo/toolplugin` defines; `toolplugin.Handle` answers it in a plugin's `main`, which runs the plugin's own commands otherwise. A plugin fails a step by exiting with a non-zero status, and `nsgo` shows what it wrote to standard error.
 
@@ -709,8 +709,6 @@ Stores reject apps that update themselves, so upload a `store` build, never a di
 
 Read `updater.Status(cx)` inside a binding to follow `Capability`, `AutomaticChecks`, `AutomaticDownloads`, `Channel`, `Available`, `Notes` and `LastCheck`, and on Linux and Android an update's `Phase`, `Loaded` and `Total` (`Fraction()` for a progress bar). `updater.SetAutomaticChecks(cx, on)` persists the user's choice and changes the daily scheduler at runtime. Sparkle and WinSparkle own their preferences; Linux, Android and iOS keep the choice in a private storage partition. `updater.SetAutomaticDownloads(cx, on)` is supported only on macOS, defaulting to `updates.automatic_downloads`; other platforms report false and ignore the setter. Unsupported and externally managed builds report both settings false. `updater.SetChannel(cx, "beta")` opts the user into a [release channel](#release-channels-and-phased-rollouts), and `""` back to the default stream; it takes the same names as `-release-channel` and logs and ignores any other. Sparkle keeps it in the app's user defaults, WinSparkle in its registry key, and Linux and Android in the private partition; store, development, disabled and Apple App Store builds ignore it and report `""`. WinSparkle reports found-update metadata by reading the appcast after its found callback; it still controls installation. Linux resolves Debian or Arch package ownership and AppImage identity at launch; those copies report `ManagedSelf`, while other unpackaged copies report `ManagedPage` before any check.
 
-TSX apps import the same capabilities from `nsgo/updater`: `checkForUpdate`, `checkInBackground`, `checkDaily`, `capability`, reactive `status`, `setAutomaticChecks`, `setAutomaticDownloads` and `setChannel`, running on the same platform updaters. Sandboxed plugins cannot import `nsgo/updater` unless the host names it in `Sandbox.Modules`.
-
 ## Launch at login
 
 `desktop.SetLaunchAtLogin(cx, on)` registers the app with the platform's login mechanism, and `desktop.LaunchAtLogin(cx, done)` reads it. An MSIX built by the current tool includes a disabled startup task automatically; enabling it respects the user's Startup apps switch and administrator policy. Ordinary Windows and Linux installs keep their Run value and XDG autostart entry. macOS uses the bundled app's native login service.
@@ -834,7 +832,7 @@ Each target writes a project for its platform's developer tool, also in `dist/re
 
 `miniprogram.appid` gives the mini program's AppID on each platform (`wechat`, `qq`, `alipay`, `douyin`); without one, WeChat DevTools previews it with its tourist AppID and the other tools ask for one. On WeChat, `-run` and each `dev` rebuild close and auto-open the project through the CLI, so DevTools compiles the fresh files. This was checked with DevTools 2.01.2510290. The platform's navigation bar shows the app's title; with `custom_navigation`, the app fills the page and its safe area keeps it clear of the menu button. Set `miniprogram.wechat_speech_plugin` to a plugin version (such as `"0.3.5"`) to declare WeChat's official `WechatSI` text-to-speech plugin (`wx069ba97219f66d99`) in WeChat's `app.json` after enabling it in the WeChat MP console. The app reads the phone's OS with `Env.Simulated` true, as on the web with `--nsgo-os`: a stack's pages show their own `Header`, as no system header replaces it. `crypto/rand` is seeded from the platform's secure random source (`wx.getRandomValues`, `tt.getRandomValues`) before the app starts. Where the host has none, the app still starts, but `crypto/rand` is seeded from weak entropy (the time and `Math.random`) and `Env.HasSecureRandom()` is false: on Alipay, which has no such source, in Douyin's sandbox and on a Douyin base library before 2.87.0. An app that makes keys, tokens or other secrets should check it and make them on its server, or turn the feature off, when it is false. QQ, Alipay and Douyin have not been tried in their tools yet, and Alipay does not yet take back through the app, keyframes or the keyboard's height.
 
-Mini programs are experimental. A mini program runs Go apps alone: `build` refuses apps that link `tsx` (and `tsx` entry points built with `nsgominiprogram` fail with `tsx.ErrUnsupported`), and the platforms hold the app's compressed module to 2 MB — an app of a few screens on `base` fits, as `examples/gallery-miniprogram` does, one of `ui`'s controls does not yet, and `build` says when one does not. Web views (`<web-view>` fills a page of its own), custom native components and shaders (`nsgo_noshader`) are unavailable and report `errors.ErrUnsupported` (`core.CodeUnavailable`), and `build` and `check` warn when the app compiles a shader or links `gpu`, as `MustCompileWGSL` and `MustCompileShader` then panic as it starts; app font files (`loadFontFace`), tinted images, off-baseline inline attachments, selection areas and `<video>` playback are wired across all four platforms' templates though still unchecked in vendor DevTools.
+Mini programs are experimental. A mini program runs Go apps alone, and the platforms hold the app's compressed module to 2 MB — an app of a few screens on `base` fits, as `examples/gallery-miniprogram` does, one of `ui`'s controls does not yet, and `build` says when one does not. Web views (`<web-view>` fills a page of its own), custom native components and shaders (`nsgo_noshader`) are unavailable and report `errors.ErrUnsupported` (`core.CodeUnavailable`), and `build` and `check` warn when the app compiles a shader or links `gpu`, as `MustCompileWGSL` and `MustCompileShader` then panic as it starts; app font files (`loadFontFace`), tinted images, off-baseline inline attachments, selection areas and `<video>` playback are wired across all four platforms' templates though still unchecked in vendor DevTools.
 
 On WeChat a canvas (`core.Canvas`) that animates or is redrawn several times a second draws straight onto a canvas of its own in the page each time it changes; one drawn once or now and then, such as an icon, stays a picture. QQ, Alipay and Douyin show it as a picture instead: each change is encoded as a PNG and sent to the page, which for a full-screen canvas costs a few megabytes a frame, so a canvas redrawn every frame plays as a slideshow there, and `build` and `dev` warn when a `game: true` app targets them. Build a real-time game as a [mini game](#mini-games), or for `miniprogram_wechat`.
 

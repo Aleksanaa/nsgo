@@ -4,13 +4,13 @@ description: NSGo 与 NSH、MyGo 及其他 UI 框架相比处在什么位置，�
 order: 2
 ---
 
-NSGo 在 UI 框架中的位置来自三个选择：应用用 Go 编写（也可以在其上用 TSX），每个平台用自己的视图绘制，一套代码覆盖手机、桌面和 Web。其他框架做了不同的选择，每种选择都有代价。
+NSGo 在 UI 框架中的位置来自三个选择：应用用 Go 编写（也可以用 [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx) 以 TSX 编写），每个平台用自己的视图绘制，一套代码覆盖手机、桌面和 Web。其他框架做了不同的选择，每种选择都有代价。
 
 ## 一览
 
 | 框架 | 语言 | 绘制方式 | 目标平台 |
 | --- | --- | --- | --- |
-| NSGo | Go、TSX | 各平台自己的视图 | iOS、轻 App、tvOS、watchOS、Android、macOS、Windows、Linux、Web；小程序（试验性） |
+| NSGo | Go；TSX 用 NSGo TSX | 各平台自己的视图 | iOS、轻 App、tvOS、watchOS、Android、macOS、Windows、Linux、Web；小程序（试验性） |
 | [NSH](https://nsh.dev) | Rust、TSX | 各平台自己的视图 | iOS、Android、macOS、Windows、Linux、Web、GPUI 应用、终端；鸿蒙和微信小程序靠社区实现 |
 | [MyGo](https://github.com/egoist/mygo) | Go、网页 | 自己的 GPU 渲染器，或系统 WebView | macOS、Windows、Linux、Web |
 | [Fyne](https://fyne.io)、[Gio](https://gioui.org) | Go | 自己的渲染器 | 桌面、手机、Web |
@@ -34,19 +34,19 @@ NSGo 在 UI 框架中的位置来自三个选择：应用用 Go 编写（也可�
 - **每个平台原生的更新。** macOS 用 Sparkle、Windows 用 WinSparkle 下载、校验签名并安装新版本；Linux 和 Android 检查到新版本后打开它的发布页；iOS 交给 App Store。从商店安装的应用由商店更新（[自动更新](building.md#自动更新)）。
 - **覆盖所有平台。** 手机、平板、电视、手表、桌面和 Web 共用一个引擎和一套 API，还能做 iOS 轻 App、iPhone 和 Mac 的小组件，以及试验性的微信、QQ、支付宝和抖音小程序。
 - **嵌入已有应用。** NSGo 应用可以作为一个视图放进已有的 iOS、Android、Go 桌面和 Web 应用，逐步迁移（[嵌入](embedding.md)）。
-- **快速的开发循环。** 保存 Go 文件后应用自动重新构建并重启；只改 TSX 时在运行中的应用里原地更新，状态保留；构建错误和渲染时的 panic 直接显示在应用上方（[运行与调试](debugging.md)）。
+- **快速的开发循环。** 保存 Go 文件后应用自动重新构建并重启；构建错误和渲染时的 panic 直接显示在应用上方（[运行与调试](debugging.md)）。
 - **一套测试，到处运行。** 测试像用户一样按文本或角色操作控件，可以无窗口快速运行，也可以原样在每个目标的真实窗口里、用平台自己的输入运行，并保存截图（[测试](testing.md)）。
 - **开箱即用的本地化。** 应用和组件的文案放在文案目录中，伪语言区域能找出未翻译、被截断和不支持从右到左的地方（[本地化](localization.md)）。
 - **用 Go 写着色器。** `core.Shader` 运行用 Go 语法或 WGSL 写的 GPU 着色器，在每个平台上都能用（[画布](canvas.md#着色器)）。
-- **可选 TSX。** 界面可以用 TSX 和 Tailwind 类名编写，与 Go 组件运行在同一个引擎上。
+- **可选 TSX。** 借助 [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx)，界面可以用 TSX 和 Tailwind 类名编写，与 Go 组件运行在同一个引擎上。
 
 ## 劣势
 
-- **还很早期。** 0.1.0 是首个版本，API 尚未稳定；[路线图](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md)列出了缺少的部分，例如运行时下发的 TSX 的堆限制。
+- **还很早期。** 0.1.0 是首个版本，API 尚未稳定；[路线图](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md)列出了缺少的部分。
 - **生态很小。** 与 Flutter、React Native 或 Qt 相比，第三方组件、示例和网上的答案都很少。
 - **平台之间有差异。** 原生视图意味着各平台之间存在细微差别，应用需要在每个平台上检查。自绘框架在哪里看起来都一样。
 - **自己的桥接方式。** 在 Android 上，Go 程序运行在 Java 运行时旁边，通过管道与它通信；Linux 用户需要 GTK 4.14 或更新版本。
-- **TSX 是解释执行的。** TSX 运行在 moejs 中，这是一个用 Go 写的 JavaScript 解释器，比 React Native 或 Electron 使用的引擎慢。
+- **TSX 是解释执行的。** NSGo TSX 把 TSX 运行在 moejs 中，这是一个用 Go 写的 JavaScript 解释器，比 React Native 或 Electron 使用的引擎慢。
 
 ## NSH
 

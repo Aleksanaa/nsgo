@@ -35,7 +35,6 @@ func TestMain(m *testing.M) {
 
 `Main(m)`은 `MainFunc(m.Run)`의 한 줄 축약 형태입니다. 타겟은 각 테스트를 자체 프로세스에서 실행하므로 이 설정과 정리는 테스트 프로세스당 한 번씩 실행됩니다.
 
-
 함수 형태로 실행되는 앱 `nsgo.Run(func(app *core.Scope) {...})`은 `nsgotest.StartApp(t, fn)`으로 테스트하며, 이 함수는 `Run`과 마찬가지로 앱 자체 스코프에서 한 번 실행되어 애플리케이션 메뉴와 종료 핸들러가 유지됩니다. 데스크톱 `nsgotest.Environment`를 사용하면 `nsgo.Run`이 메인 창을 여는 환경(macOS, 그리고 앱 함수의 경우 Windows와 Linux)에서 앱의 메인 뷰가 메인 창에 표시됩니다. 여기서는 `desktop.CurrentWindow`와 `OnClosing`이 동작합니다. `app.CloseWindow()`는 창의 닫기 버튼 요청을 보내고 창이 닫혔는지 여부를 보고하며, 핸들러 단독 테스트는 핸들러를 직접 호출한 뒤 `WindowClosing.Canceled()` 또는 `OnQuitRequest`용 `QuitRequest.Canceled()`를 읽어 수행합니다. `app.RequestQuit(false)`는 사용자 종료 요청을, `app.RequestQuit(true)`는 로그아웃 같은 강제 종료 요청을 보냅니다. 두 요청 모두 헤드리스 환경과 macOS, Windows, Linux에서 동작하며, 승인된 요청은 `app.Quits`에 집계됩니다. `app`에 대한 스텝은 메인 창에서 동작합니다. `app.Opened`는 앱이 연 창, 패널, 트레이 뷰를 요청한 그대로 나열하며 여기에는 `Transparent`와 `SkipTaskbar`도 포함되고, `app.Window`는 메인 창의 요청을 `nsgotest.WindowRequest` 값으로 기록합니다. 크기 제한을 확인하려면 `nsgotest.WindowSetConstraints`와 요청의 `Constraints`를 사용하세요. 헤드리스 환경에서는 `app.Shares`가 공유 요청을 파일, 텍스트, 앵커가 담긴 `nsgotest.Share` 값으로 기록합니다. `app.DropFiles`는 드롭 존 내부의 어떤 요소든 지정할 수 있으며, 주변에서 가장 가까운 `OnFileDrop`이 설정된 뷰가 파일을 받습니다. `app.OpenLinks("myapp://settings")`는 헤드리스 테스트와 iOS, Android 타겟에서 앱 자체 링크를 `desktop.OnOpenLinks` 또는 `mobile.OnOpenLinks`로 전달합니다. `app.ReceiveShare(mobile.SharedItem{Text: "https://example.com", MIME: "text/plain"})`는 헤드리스 테스트와 iOS, Android 타겟에서 공유 항목을 `mobile.OnShared`로 전달합니다. 뷰의 `Bounds()`는 `Ref.Bounds`가 보고하는 것과 같은 창 포인트 기준 프레임입니다. 이미지 뷰의 `Image.Source`는 뷰가 표시하는 소스이므로 `app.Find("id:video").Image.Source.Version`과 `Pixels.Rect`를 통해 어떤 픽셀 프레임이 어떤 크기로 도달했는지 확인할 수 있습니다. 헤드리스 환경에서 `app.Press`는 타겟에서와 마찬가지로 시스템 스위치(`ui.SwitchSystem`)를 전환하며, `app.Emit("id:switch", "change", true)`는 값을 직접 보고합니다. `app.Navigate`와 `app.PostMessage`는 마운트되었지만 숨겨진 채 계속 로드 중인 웹 뷰에도 도달합니다. `View.Web`은 웹 뷰의 소스, 설정, 내비게이션 정책에 대한 `nsgotest.WebConfig` 스냅샷을 보유합니다. `View.WebCommands`는 앱이 웹 뷰로 보낸 명령을 기록합니다. `Command`를 `nsgotest.WebLoad`나 `nsgotest.WebSendInput` 같은 값과 대조해 확인하세요.
 
 마운트된 이미지, 입력, 모달, 화면, 스크롤, 비디오 및 Picture in Picture 설정에는 `nsgotest` 구성 레코드가 사용됩니다. `View.Sticky`는 `nsgotest.StickyCell` 값을 보유합니다. 이미지 변형 맵과 스크롤 목록은 모델이 배치를 수신할 때 복사됩니다.
@@ -52,7 +51,7 @@ macOS, Windows, Linux 타겟에서는 `app.Surface("id:palette").WindowState()`�
 
 `app.ClickTray("index:0", core.MouseButtonLeft)` 또는 `app.ClickTray("title:Tools", core.MouseButtonRight)`는 헤드리스 데스크톱 테스트에서 활성 트레이 아이콘 클릭을 보고합니다. `ClickTrayIndex`와 `ClickTrayTitle`은 편의용 함수입니다. 플랫폼이 보고하는 아이콘 사각형을 모델링해야 하는 테스트라면 버튼 뒤에 `core.Bounds` 하나를 전달하세요. 이를 전달하지 않으면 `Tray.ClickBounds`를 사용할 수 없습니다. 이후 `ChoosePopup`으로 트레이 메뉴를 선택할 수 있습니다.
 
-`Drag`는 포인터가 눌린 위치에서 8포인트 이상 이동하면 눌림 상태를 취소합니다. 웹에도 동일한 규칙이 적용되므로 시작 뷰로 되돌아오는 드래그는 `OnPress`를 발생시키지 않습니다. `app.DragTo("id:source", "id:target")`는 일반 터치 리스폰더를 통해 두 뷰의 중심 사이를 드래그합니다. 선택한 표면에도 `DragTo`가 있으며, TSX 테스트에서는 `await app.dragTo("id:source", "id:target")`를 사용합니다. 두 뷰 모두 보이도록 유지하세요. 이 스텝은 드래그 중에 스크롤하거나 드롭 핸들러를 직접 호출하지 않습니다. [드래그 앤 드롭](drag-drop.md)을 참고하세요.
+`Drag`는 포인터가 눌린 위치에서 8포인트 이상 이동하면 눌림 상태를 취소합니다. 웹에도 동일한 규칙이 적용되므로 시작 뷰로 되돌아오는 드래그는 `OnPress`를 발생시키지 않습니다. `app.DragTo("id:source", "id:target")`는 일반 터치 리스폰더를 통해 두 뷰의 중심 사이를 드래그합니다. 선택한 표면에도 `DragTo`가 있으며. 두 뷰 모두 보이도록 유지하세요. 이 스텝은 드래그 중에 스크롤하거나 드롭 핸들러를 직접 호출하지 않습니다. [드래그 앤 드롭](drag-drop.md)을 참고하세요.
 
 `app.KeyCommands()`는 현재 포커스와 보이는 뷰 상태에서 실행할 수 있는 제목 있는 키보드 단축키 목록을 반환합니다. 헤드리스 환경과 타겟 모두에서 키, 제목, 그룹을 보고합니다.
 
@@ -191,17 +190,3 @@ NSGo 플래그는 디렉터리 뒤에 두지 말고 `go tool nsgo test -target w
 `app.Play(selector, core.VideoInfo{Duration: time.Second, RateChangeable: true})`는 재생 길이, 원본 크기 및 재생 속도 변경 가능 여부와 함께 비디오 로드를 보고합니다. 속도 제어 기능을 사용할 수 없는 플레이어를 테스트하려면 `RateChangeable`을 false로 설정하세요.
 
 `tui`에서 테스트를 실행하려면 대화형 터미널, 링크된 NSGo 백엔드, 그리고 `nsgotest.Main`을 호출하는 `TestMain`이 필요합니다. 각 프로세스는 하나의 애플리케이션을 열며, 스텝은 터미널 편집, 포커스, 마우스 및 키 라우팅을 테스트합니다. 테스트 출력은 터미널이 복원될 때까지 버퍼링됩니다. PNG 캡처는 포터블 고정 글꼴로 셀을 렌더링합니다. [터미널 타겟](building.md#터미널)
-
-## TSX 테스트
-
-`nsgo/test`로 작성된 TSX 앱의 `*.test.tsx` 파일은 Go 테스트와 함께 실행됩니다.
-
-`open("App.tsx", { clock: {} })`는 수동 시계에서 앱을 실행하며 `app.clock`으로 이를 움직입니다. `app.clock.runFor(ms)`는 `app.wait(ms)`처럼 `Advance`와 같이 한 프레임씩 진행시키고, `app.clock.fastForward(ms)`는 `FastForward`처럼 앞으로 건너뜁니다. `clock: { time }`은 `Date.now()`와 `new Date()`가 읽는 시작 시각을 `Date` 또는 1970년 이후 밀리초인 `time`으로 설정하고, `app.clock.setSystemTime(time)`은 이후에 이를 설정하며, 둘 다 타이머를 진행시키지는 않습니다. `clock`을 지정하지 않으면 헤드리스 앱의 시간은 기기에서처럼 `waitFor`와 `waitUntil`이 기다리는 동안 한 프레임씩 흐릅니다.
-
-`open("App.tsx", { camera: true })`는 테스트 환경에 카메라를 제공해 `Picker.canTakePhoto()`가 `true`로 resolve되도록 하고 `Picker.takePhoto` 호출이 `app.picks()`에(`camera: true`와 함께) 기록되며 `app.onPick`으로 응답할 수 있게 합니다. 촬영된 사진으로 `PickFile` 또는 `PickFile[]`를 반환하거나, 취소하려면 `null` 또는 `[]`를 반환하고, `Picker.takePhoto`를 거부(reject)하려면 오류를 throw하세요. `camera: true`가 없으면 `Picker.canTakePhoto()`는 `false`이고 `Picker.takePhoto()`는 거부됩니다.
-
-테스트 파일 없이 TSX 앱을 스크립팅하려면 엔트리 파일을 전달하고 표준 입력으로 `*.test.tsx` 테스트 본문 형식으로 작성된 스텝(`app`이 앱 인스턴스)을 넘기세요:
-
-```sh
-go tool nsgo test App.tsx < steps.ts
-```

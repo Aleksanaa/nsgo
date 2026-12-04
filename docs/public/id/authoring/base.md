@@ -45,7 +45,7 @@ base.Checkbox{
 
 Indikator mengambil statusnya dari kotak melalui `PartStates`, sehingga kelas `checked:` memberi gaya padanya tanpa menjadikannya hentian fokus kedua.
 
-Untuk tombol pengubah (*modifiers*), atur `OnChangeEvent func(checked bool, press core.PressEvent)`. Ini menggantikan `OnChange` dan menyerahkan nilainya kepada aplikasi; `press.Modifiers.Shift` memungkinkan daftar memilih suatu rentang. Aktivasi dengan Space/Return di desktop, web, Android, dan iOS/tvOS tetap mempertahankan tombol pengubah kecuali pintasan aplikasi menangani tombol tersebut lebih dulu; di Windows, Alt bersama Space atau Return akan membuka menu jendela. Di TSX, `onChangeEvent` menerima `{ checked, press }`.
+Untuk tombol pengubah (*modifiers*), atur `OnChangeEvent func(checked bool, press core.PressEvent)`. Ini menggantikan `OnChange` dan menyerahkan nilainya kepada aplikasi; `press.Modifiers.Shift` memungkinkan daftar memilih suatu rentang. Aktivasi dengan Space/Return di desktop, web, Android, dan iOS/tvOS tetap mempertahankan tombol pengubah kecuali pintasan aplikasi menangani tombol tersebut lebih dulu; di Windows, Alt bersama Space atau Return akan membuka menu jendela.
 
 ## Switch
 

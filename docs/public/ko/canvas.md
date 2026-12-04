@@ -46,11 +46,11 @@ badge := core.MustParseSVG([]byte(`<svg viewBox="0 0 120 40">
 d.DrawSVGIn(badge, 12, 12, 180, 60)
 ```
 
-크기가 조절된 비트맵은 기본적으로 부드러운 샘플링(보간)을 사용합니다. 픽셀 아트를 그리려면 `DrawImage`, `DrawImageFrom` 또는 `DrawAtlas` 전에 `d.SetImageSmoothing(false)`를 호출하거나 TSX에서 `ctx.imageSmoothingEnabled = false`를 설정하세요. `Save`와 `Restore`는 나머지 드로잉 상태와 함께 이 설정도 보존합니다. 최근접 이웃(nearest-neighbor) 샘플링은 Apple 플랫폼, Windows, Linux, Android, 웹에서 사용할 수 있으며 HarmonyOS와 미니 프로그램에서도 적용되지만 아직 기기에서 출력이 검증되지는 않았습니다.
+크기가 조절된 비트맵은 기본적으로 부드러운 샘플링(보간)을 사용합니다. 픽셀 아트를 그리려면 `DrawImage`, `DrawImageFrom` 또는 `DrawAtlas` 전에 `d.SetImageSmoothing(false)`를 호출하세요. `Save`와 `Restore`는 나머지 드로잉 상태와 함께 이 설정도 보존합니다. 최근접 이웃(nearest-neighbor) 샘플링은 Apple 플랫폼, Windows, Linux, Android, 웹에서 사용할 수 있으며 HarmonyOS와 미니 프로그램에서도 적용되지만 아직 기기에서 출력이 검증되지는 않았습니다.
 
 `d.DrawVertices(image, vertices)`는 텍스처가 입혀진 메시를 그립니다. 연속된 3개의 `core.CanvasVertex` 값이 하나의 삼각형을 이룹니다. `DrawImageFrom`과 마찬가지로 `Position`은 캔버스 포인트로, `TexCoord`는 이미지 포인트로 설정하세요. 각 정점의 `Color`는 텍스처와 곱해져 삼각형 전체에 보간되며, 제로 값은 텍스처를 변경하지 않습니다. 정점을 업데이트하고 드로잉을 다시 기록하면 메시를 변형할 수 있습니다. 이미지는 픽셀 버퍼나 `OffscreenImage`의 `Source()`를 포함해 어떤 `ImageSource`든 될 수 있으나, Android의 캔버스와 미니 프로그램은 아직 오프스크린 이미지를 그리지 못합니다. `SetImageSmoothing(false)`는 메시에도 적용됩니다. 웹에서 임의의 메시를 그리려면 인라인 이미지나 동일 출처 이미지가 필요합니다. 미니 프로그램은 웹 플레이어로 메시를 그리며 WeChat DevTools나 기기에서는 아직 검증되지 않았습니다. HarmonyOS는 각 삼각형을 클리핑하고 아핀 변환으로 이미지를 그리며, `DrawImage`와 마찬가지로 인코딩된 이미지와 픽셀 버퍼는 그리지만 오프스크린 이미지는 그리지 못하고 각 삼각형의 평균 정점 알파는 반영하나 색상 틴트는 적용하지 않습니다. 또한 불투명 삼각형 사이의 이음매만 가려 주며 아직 기기에서 검증되지 않았습니다.
 
-`DrawTintedImage`, `DrawTintedImageIn`, `DrawTintedImageFrom`은 합성하기 전에 이미지의 sRGB 및 알파 채널에 색상을 곱합니다. 기본 source-over 모드에서는 투명한 픽셀 뒤로 배경이 그대로 보입니다. TSX에서는 `drawImage`와 동일한 좌표 형식으로 `drawTintedImage(image, tint, ...args)`를 사용하세요. 웹에서 교차 출처(cross-origin) 소스의 픽셀에 틴트를 입히려면 익명 CORS 요청이 허용되어야 합니다. HarmonyOS는 바이트, 앱 리소스, 픽셀 버퍼에서 온 이미지에 틴트를 적용하지만 아직 기기에서 검증되지 않았으며 오프스크린 이미지는 아직 그려지지 않습니다.
+`DrawTintedImage`, `DrawTintedImageIn`, `DrawTintedImageFrom`은 합성하기 전에 이미지의 sRGB 및 알파 채널에 색상을 곱합니다. 기본 source-over 모드에서는 투명한 픽셀 뒤로 배경이 그대로 보입니다. 웹에서 교차 출처(cross-origin) 소스의 픽셀에 틴트를 입히려면 익명 CORS 요청이 허용되어야 합니다. HarmonyOS는 바이트, 앱 리소스, 픽셀 버퍼에서 온 이미지에 틴트를 적용하지만 아직 기기에서 검증되지 않았으며 오프스크린 이미지는 아직 그려지지 않습니다.
 
 한 이미지에서 여러 스프라이트를 순서대로 그리려면 `d.DrawAtlas(source, rects, xforms, alphas)`를 사용하세요. 각 `core.Bounds`는 이미지 자체 포인트 좌표계에서 타일을 선택합니다. 대응하는 `core.RSXform`은 타일의 왼쪽 상단 모서리를 `TX, TY`로 매핑하며, `SCos`와 `SSin`에는 크기 배율에 회전 각도의 코사인과 사인을 곱한 값을 설정합니다. 예를 들어 `core.RSXform{SCos: 0.5, TX: 40, TY: 20}`은 32포인트 타일을 절반 크기로 (40, 20) 위치에 그립니다. 완전한 불투명도로 그리려면 `nil`을 전달하고, 그렇지 않으면 현재 드로잉 알파에 곱할 계수들을 전달하세요.
 

@@ -42,8 +42,6 @@ ui.Slider{Value: speed.Get, OnChange: speed.Set, Min: 0.5, Max: 2, Step: 0.25, L
 ui.Slider{Value: position.Get, OnChange: position.Set, MaxFunc: duration.Get, Label: "Position"}
 ```
 
-TSX에서는 `min={minimum()}`, `max={duration()}`, `step={step()}`가 시그널을 그 자리에서 따르며, `max={0}`은 0을 반환하는 `MaxFunc`와 마찬가지로 범위를 축소합니다.
-
 ## 방향
 
 `Axis: base.Vertical`은 최솟값이 아래쪽에 오도록 슬라이더를 세로로 세웁니다. 이때 `Style`에 높이를 지정하세요. `Inverted`는 최솟값을 반대쪽 끝(세로 슬라이더의 위쪽, 가로 슬라이더의 끝쪽)에 둡니다. 트랙을 따라 이동하는 방향키도 이 방향을 따릅니다. `ui.Progress` 역시 동일한 `Axis`와 `Inverted`를 받습니다.

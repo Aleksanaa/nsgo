@@ -23,7 +23,7 @@ ui.Tabs[string]{
 
 ## 變體與尺寸
 
-`Variant` 可設為 `TabsSegmented`（預設值，在凹陷軌道中顯示浮起的滑塊）或 `TabsUnderline`（在已選取分頁下方顯示強調線）。底線變體可設定 `IndicatorColor`，並使用 `IndicatorFit: TabsIndicatorContent` 讓指示器貼齊標籤與圖示寬度，而非佔滿整個分頁；在 TSX 中對應的屬性為 `indicatorColor` 與 `indicatorFit="content"`。`Size` 可設為 `SizeDefault`、`SizeSmall` 或 `SizeLarge`，而 `Equal` 會讓每個分頁維持相同寬度，而非依各自標籤調整大小。
+`Variant` 可設為 `TabsSegmented`（預設值，在凹陷軌道中顯示浮起的滑塊）或 `TabsUnderline`（在已選取分頁下方顯示強調線）。底線變體可設定 `IndicatorColor`，並使用 `IndicatorFit: TabsIndicatorContent` 讓指示器貼齊標籤與圖示寬度，而非佔滿整個分頁。`Size` 可設為 `SizeDefault`、`SizeSmall` 或 `SizeLarge`，而 `Equal` 會讓每個分頁維持相同寬度，而非依各自標籤調整大小。
 
 ```go preview=tabs/underline
 ui.Tabs[string]{Variant: ui.TabsUnderline, Equal: true, Size: ui.SizeSmall, Options: tabs, Value: section.Get, OnChange: section.Set}
@@ -39,7 +39,7 @@ ui.Tabs[string]{Variant: ui.TabsUnderline, Equal: true, Size: ui.SizeSmall, Opti
 
 設定 `ShellTab.TextFunc` 可讓分頁標題跟隨語系或應用程式狀態變化，設定 `TabShell.LabelFunc` 則可為分頁列提供動態無障礙名稱。變更標題時，只要圖示維持不變，便會保留已選取的區段與現有的分頁。
 
-`mobile.TabBar` 是 iOS 與 Android 上的系統分頁列，接受 `Items`、`Selected`、`OnChange`，以及選填的 `Edge`（`mobile.TabBarBottom`、`mobile.TabBarLeading`、`mobile.TabBarTrailing` 或 `mobile.TabBarAutomatic`）與 `EdgeFunc`。每個 `mobile.TabBarItem` 接收一個 `Title` 與置於 `Icon` 中的平台圖示名稱；每當 `Icon` 未在 iOS 上指定 SF Symbol 或在 Android 上指定 drawable 時，便會顯示 `SVG: lucide.House()`，大小調整為 24 點並依選取狀態著色。在 TSX 中，`svg` 接收 SVG 文件，而 `edge` 接收 `"bottom"`、`"leading"`、`"trailing"` 或 `"automatic"`。在其他平台上 `mobile.TabBar` 不佔用任何空間，因此請在該處改為顯示 `ui.Tabs`。
+`mobile.TabBar` 是 iOS 與 Android 上的系統分頁列，接受 `Items`、`Selected`、`OnChange`，以及選填的 `Edge`（`mobile.TabBarBottom`、`mobile.TabBarLeading`、`mobile.TabBarTrailing` 或 `mobile.TabBarAutomatic`）與 `EdgeFunc`。每個 `mobile.TabBarItem` 接收一個 `Title` 與置於 `Icon` 中的平台圖示名稱；每當 `Icon` 未在 iOS 上指定 SF Symbol 或在 Android 上指定 drawable 時，便會顯示 `SVG: lucide.House()`，大小調整為 24 點並依選取狀態著色。在其他平台上 `mobile.TabBar` 不佔用任何空間，因此請在該處改為顯示 `ui.Tabs`。
 
 `ui.SidebarShell` 會自行讓其側邊欄、頁尾、標頭、內容與右側面板所容納的內容避開左右兩側的安全區域，同時讓背景延伸至視窗邊緣，因此其內部的左右側 `core.EnvSafeArea` 為 0，且 `ui.NavHeader` 會將側邊安全區域加入其內距中。`ui.NavPage` 或 `TabShell` 區段的內容則會透過 `PaddingEnv` 自行避開安全區域，讓需要延伸至邊緣的內容（例如滿版圖片）能夠做到這一點。
 

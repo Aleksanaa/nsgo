@@ -34,8 +34,6 @@ return terminal.View{
 | `PaddingExtend` | Fundo da célula mais próxima; na tela principal, suprime a extensão superior/inferior ao lado de linhas de prompt, linhas Powerline ou linhas que contenham uma célula com o fundo padrão |
 | `PaddingExtendAlways` | Estende todas as bordas sem essas exceções |
 
-Apps TSX importam `tsx/terminal` pelo seu efeito de registrar `Terminal` em `nsgo/base`. As props são `cursorBlink`, `minimumContrast` e `paddingColor`; esta última aceita `background`, `extend` e `extend-always`. As props de aparência podem mudar enquanto a sessão continua.
-
 ## Em um navegador
 
 O app incorpora o módulo WebAssembly fixado do libghostty-vt e executa a mesma visualização de terminal e o mesmo caminho de entrada. Compilar o app não exige Zig, instalação de biblioteca nativa nem download em tempo de execução.
@@ -69,12 +67,9 @@ Um clique secundário abre um `base.ContextMenu` sem estilo com os itens localiz
 
 Defina `RightClickAction` como `RightClickPaste`, `RightClickCopy`, `RightClickCopyOrPaste` (copia uma seleção, senão cola) ou `RightClickIgnore`. Ignore deixa o evento para um menu do app que o envolva; use-o ao fornecer um `ui.ContextMenu` estilizado que chama as ações da ref.
 
-Importe `tsx/terminal` para registrar `<Terminal>` em `nsgo/base`. Suas props reativas `keybinds` e `rightClickAction` atualizam a visualização mantendo a sessão. Os valores de ação usam nomes do Ghostty, como `increase_font_size` e `copy_to_clipboard`; os valores de clique direito são `context-menu`, `paste`, `copy`, `copy-or-paste` e `ignore`. As props de estilo do menu usam os nomes Go em lower camel case.
-
 ## Relatórios de mouse
 
 Programas que ativam o rastreamento do mouse recebem os toques, liberações, arrastos e hover solicitados, codificados pelo libghostty-vt no protocolo que selecionaram. Shift ignora a captura de cliques e arrastos para permitir a seleção. `View.MouseReporting` é um `func() bool` reativo opcional, verdadeiro quando nil; retorne false para manter a seleção com o mouse e a rolagem nativa do histórico mesmo enquanto um programa solicita a captura. O clique direito de um programa tem prioridade sobre um menu de contexto envolvente enquanto os relatórios estão ativados.
 
 Na tela alternativa, com o modo de rolagem alternativa ativado e nenhum rastreamento de mouse solicitado, a entrada vertical da roda vira teclas de cursor, seguindo o modo de teclas de cursor normal ou de aplicação. `MouseScrollMultiplier{Precision: 1, Discrete: 3}` define as contagens de relatório padrão para touchpads e rodas; zero usa esses padrões, e valores positivos são limitados a 0,01–10.000. A entrada fracionária se acumula até que um passo completo esteja disponível. O histórico normal mantém a rolagem nativa e a inércia da plataforma.
 
-Importe `tsx/terminal` para registrar `<Terminal>` em `nsgo/base`. Sua prop `mouseReporting` tem padrão true; `mouseScrollPrecision` e `mouseScrollDiscrete` definem os multiplicadores.

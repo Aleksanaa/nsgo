@@ -52,4 +52,4 @@ Một thành phần không có hành vi nào đáng chia sẻ, chẳng hạn nh�
 - [Các phần và trạng thái](parts.md): giá trị được kiểm soát, các phần tạo kiểu và khả năng truy cập.
 - [Giao diện và chủ đề](looks.md): màu sắc từ chủ đề, các biến thể và kích thước.
 - [Thành phần không kiểu dáng](base.md): các điều khiển riêng của NSGo chưa gắn giao diện để bạn tạo kiểu hoặc xây dựng tiếp.
-- [Từ ngữ, kiểm thử và xuất bản](shipping.md): bản dịch, kiểm thử và TSX.
+- [Từ ngữ, kiểm thử và xuất bản](shipping.md): bản dịch, kiểm thử và xuất bản.

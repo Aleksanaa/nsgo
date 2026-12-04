@@ -43,7 +43,7 @@ ui.Checkbox{Checked: done.Get, Text: "Remember me", OnChangeEvent: func(next boo
 }}
 ```
 
-設定此回呼後會取代 `OnChange`；應用程式仍需負責更新數值。在桌面平台與網頁上，透過鍵盤啟用時會在應用程式快捷鍵之後保留修飾鍵資訊；而在 Windows 上，Alt 搭配 Space 或 Return 則會開啟視窗選單。TSX 的 `onChangeEvent` 會接收 `{ checked, press }`。
+設定此回呼後會取代 `OnChange`；應用程式仍需負責更新數值。在桌面平台與網頁上，透過鍵盤啟用時會在應用程式快捷鍵之後保留修飾鍵資訊；而在 Windows 上，Alt 搭配 Space 或 Return 則會開啟視窗選單。
 
 ## 無障礙設計
 

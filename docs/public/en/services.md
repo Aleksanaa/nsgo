@@ -312,7 +312,7 @@ s.Accessible = core.SecretAfterFirstUnlockThisDeviceOnly
 err := s.Set("refresh-token", token)
 ```
 
-`nsgotest` keeps an app's secrets in memory, in `App.Secrets`, and `nsgotest.Secrets` starts a test with some, so a test never touches the machine's keychain. A TSX package reaches the store with the `secrets` capability, under a service of its own.
+`nsgotest` keeps an app's secrets in memory, in `App.Secrets`, and `nsgotest.Secrets` starts a test with some, so a test never touches the machine's keychain.
 
 ## Networking
 
@@ -541,9 +541,9 @@ Set `desktop.WindowOptions.Parent` to an open window of the app to close both wh
 desktop.OpenPanel(cx, desktop.PanelOptions{Width: 600, Height: 400, PointerEvents: desktop.WindowPointerPainted}, Pet)
 ```
 
-On macOS and Windows, an image in a painted window can set `Image.HitTestAlpha` (TSX `hitTestAlpha`) to a value above 0 and at most 1. For example, 0.5 takes the pointer on picture pixels that are at least half opaque. The threshold also applies to the image's `OnPress`. A view background or border still counts as painted. Zero uses the whole image view, as do images on Linux.
+On macOS and Windows, an image in a painted window can set `Image.HitTestAlpha` to a value above 0 and at most 1. For example, 0.5 takes the pointer on picture pixels that are at least half opaque. The threshold also applies to the image's `OnPress`. A view background or border still counts as painted. Zero uses the whole image view, as do images on Linux.
 
-In a painted macOS window, `Video.HitTestAlpha` (TSX `hitTestAlpha`) applies the same threshold to decoded video frames. It works with `Controls` off and an untransformed video track, such as HEVC with alpha for a desktop pet. Zero, an unavailable frame, and the other desktop hosts use the video view's bounds.
+In a painted macOS window, `Video.HitTestAlpha` applies the same threshold to decoded video frames. It works with `Controls` off and an untransformed video track, such as HEVC with alpha for a desktop pet. Zero, an unavailable frame, and the other desktop hosts use the video view's bounds.
 
 `desktop.NewTray` can draw a live icon with `TrayOptions.View` on macOS, Windows and Linux. Windows fits the view's transparent rendering to the notification area's icon size, and Linux draws it at the icon sizes of StatusNotifierItem hosts such as KDE Plasma and GNOME's AppIndicator extension; both update it when the view changes or an image finishes loading. Use `TrayOptions.OnClick`, `Panel` and `Menu` for its actions.
 
@@ -656,7 +656,7 @@ Call the returned function to release the lock. `ref.PointerLocked()` reports th
 
 ## Sound limits
 
-Use `audio.SetSoundLimits(cx, audio.SoundLimits{MaxSounds: 200, MaxDuration: 20 * time.Second})` before loading sounds to change the engine's limits. `MaxEncodedBytes`, `MaxDecodedBytes` and `MaxPlaybacks` can also be set. Zero fields use the defaults of 8 MiB encoded and 5 seconds per sound, 64 sources, 16 MiB decoded across sounds, and 32 overlapping playbacks per output. Existing sounds stay loaded and count toward the new limits. Restricted scopes keep the default limits within the engine's budget: a signed TSX package's `nsgo/audio` sounds hit them whatever the Go app set, while the app's own TSX takes the Go app's limits. Android's SoundPool plays at most 32 sounds at once and decodes at most 1 MiB of each, whatever the limits.
+Use `audio.SetSoundLimits(cx, audio.SoundLimits{MaxSounds: 200, MaxDuration: 20 * time.Second})` before loading sounds to change the engine's limits. `MaxEncodedBytes`, `MaxDecodedBytes` and `MaxPlaybacks` can also be set. Zero fields use the defaults of 8 MiB encoded and 5 seconds per sound, 64 sources, 16 MiB decoded across sounds, and 32 overlapping playbacks per output. Existing sounds stay loaded and count toward the new limits. Restricted scopes keep the default limits within the engine's budget, whatever the app set. Android's SoundPool plays at most 32 sounds at once and decodes at most 1 MiB of each, whatever the limits.
 
 ## Full screen
 
@@ -676,7 +676,7 @@ cx.Speak("Guten Morgen", core.Voice{Lang: "de-DE", Rate: 0.8}, func(stopped bool
 })
 ```
 
-`Rate` and `Pitch` run from 0.5 to 2, 1 being the voice's own. `cx.Voices("ja", ...)` lists the voices installed for a language, so the app can ask the user to install one it lacks or let them pick one, whose `ID` goes in `core.Voice`. Browsers speak only after the user has pressed something on the page, and fail with `core.SpeakNotAllowed` before. A TSX package's Go components speak only with the `text_to_speech` capability.
+`Rate` and `Pitch` run from 0.5 to 2, 1 being the voice's own. `cx.Voices("ja", ...)` lists the voices installed for a language, so the app can ask the user to install one it lacks or let them pick one, whose `ID` goes in `core.Voice`. Browsers speak only after the user has pressed something on the page, and fail with `core.SpeakNotAllowed` before.
 
 On mini programs, core WeChat (`wx`), QQ (`qq`), consumer Alipay (`my`) and Douyin (`tt`) provide no built-in client text-to-speech API, so `cx.Env().CanSpeak()` is false by default. On WeChat, an app that enables WeChat's official `WechatSI` plugin (`wx069ba97219f66d99`) in the WeChat MP console and sets `miniprogram.wechat_speech_plugin` (such as `"0.3.5"`) in `nsgo.yaml` gets `zh-CN` and `en-US` speech through `WechatSI` and `InnerAudioContext` (`Rate` from 0.5 to 2; `Pitch` is ignored); `CanSpeak()` becomes true only when the plugin is loaded at runtime.
 
@@ -729,7 +729,7 @@ cx.AuthSession(func(redirect string) string {
 })
 ```
 
-The redirect is `com.example.app:/oauth2redirect` where a scheme is set (Windows, Linux and Android need it in `nsgo.yaml`'s `url_schemes` so the OS hands the callback to the running app; macOS's, iOS's and watchOS's system session catches it without that declaration), and `http://127.0.0.1:<port>/oauth2redirect` on the desktops' loopback, so register both with the provider, often as clients of their own. Leave `Scheme` empty for loopback alone, or set it to `https` with `Host` for the app's associated domain, which iOS 17.4, macOS 14.4 and watchOS 10.4 catch. watchOS requires a scheme or associated HTTPS domain; it has no loopback fallback, and NSGo's existing watchOS 26 minimum still applies. A closed browser tab tells a loopback session nothing, so give it a `Timeout` or a cancel button. `Ephemeral` asks macOS, iOS and watchOS not to share the browser's cookies, and requests a private Custom Tab on Android where the browser supports one; do not assume cookie isolation on Android. tvOS and mini programs answer `core.AuthUnavailable` for now. In TSX, `AuthSession.start(url, options)` needs the `auth_session` capability and gives a session whose `result` resolves with the callback, or null once cancelled.
+The redirect is `com.example.app:/oauth2redirect` where a scheme is set (Windows, Linux and Android need it in `nsgo.yaml`'s `url_schemes` so the OS hands the callback to the running app; macOS's, iOS's and watchOS's system session catches it without that declaration), and `http://127.0.0.1:<port>/oauth2redirect` on the desktops' loopback, so register both with the provider, often as clients of their own. Leave `Scheme` empty for loopback alone, or set it to `https` with `Host` for the app's associated domain, which iOS 17.4, macOS 14.4 and watchOS 10.4 catch. watchOS requires a scheme or associated HTTPS domain; it has no loopback fallback, and NSGo's existing watchOS 26 minimum still applies. A closed browser tab tells a loopback session nothing, so give it a `Timeout` or a cancel button. `Ephemeral` asks macOS, iOS and watchOS not to share the browser's cookies, and requests a private Custom Tab on Android where the browser supports one; do not assume cookie isolation on Android. tvOS and mini programs answer `core.AuthUnavailable` for now.
 
 Android consumes a matching callback before ordinary `OnOpenLinks`, and returning without a callback ends the session cancelled. Its callback must use an app-owned private scheme; an empty scheme, HTTPS callback or undeclared scheme returns `core.AuthUnavailable`, as does an Android runtime built before sign-in sessions.
 
@@ -739,7 +739,7 @@ Use the exact redirect passed to the authorization URL function. Web and desktop
 
 Mini programs use `cx.SignInMiniProgram(core.MiniProgramSignInOptions{}, done)` instead. The callback receives a `core.MiniProgramCredential` with its `Platform` (`MiniProgramWeChat`, `MiniProgramQQ`, `MiniProgramDouyin` or `MiniProgramAlipay`) and a nonempty, short-lived `Code`. Send it to your server for the host's code exchange; keep the app secret there. This is `wx.login`/`qq.login`/`tt.login`, or Alipay's basic `auth_base` authorization, without requesting profile information. It does not open a URL or run an OAuth URL builder.
 
-`cx.Env().CanSignInMiniProgram()` reports the host API's availability. Other targets answer `core.MiniProgramSignInUnavailable`; code without `core.AccessMiniProgramSignIn` gets `AccessDenied`. Douyin asks silently by default: an unsigned host returns `MiniProgramSignInNotSignedIn`, and `MiniProgramSignInOptions{Prompt: true}` permits its host-account login window. Closing that window returns `MiniProgramSignInCancelled`. An anonymous device code never counts as a signed-in user. Tests set `nsgotest.Environment(core.Environment{MiniProgramSignIn: true})` and `app.MiniProgramSignIn`; `app.MiniProgramSignIns` records requests. TSX does not run in mini programs.
+`cx.Env().CanSignInMiniProgram()` reports the host API's availability. Other targets answer `core.MiniProgramSignInUnavailable`; code without `core.AccessMiniProgramSignIn` gets `AccessDenied`. Douyin asks silently by default: an unsigned host returns `MiniProgramSignInNotSignedIn`, and `MiniProgramSignInOptions{Prompt: true}` permits its host-account login window. Closing that window returns `MiniProgramSignInCancelled`. An anonymous device code never counts as a signed-in user. Tests set `nsgotest.Environment(core.Environment{MiniProgramSignIn: true})` and `app.MiniProgramSignIn`; `app.MiniProgramSignIns` records requests.
 
 An app whose web views should be signed in as the user already is elsewhere, such as in their own browser, writes the cookies of that sign-in with `cx.SetWebCookies`, HttpOnly ones included, which page scripts cannot set, then loads the pages: done runs once the store holds them. The store is the persistent one every web view of the app shares, so cookies with an `Expires` outlive the app; Incognito views do not see them, except on Android, which keeps one store per app. On Linux, libsoup refuses cookies whose domain is on the Public Suffix List (including its private section), failing the call before any cookie is written. The web, tvOS and watchOS answer `Unavailable`.
 
@@ -831,7 +831,7 @@ cx.Purchase("com.example.pro.monthly", core.PurchaseOptions{AccountToken: userUU
 
 `FinishTransaction` returns `PurchaseNotFound` for an already finished transaction, including one returned by `CurrentEntitlements`; a finished non-consumable remains owned.
 
-Register `OnPurchaseUpdate` as the app starts: updates that come before any handler wait for the first. `cx.CurrentEntitlements` answers what the user owns now, to unlock it at launch, and a Restore Purchases button calls `cx.SyncPurchases`, which may ask the user to sign in. `AccountToken` is a UUID of the app's own that the transaction and the App Store's server notifications carry. macOS sells only in a Mac App Store build, and an App Clip sells nothing; Android, watchOS, Windows, Linux, the web and mini programs answer `PurchasesUnavailable` for now. Test purchases with `nsgotest`, whose `Products`, `PurchaseAnswer`, `ManageSubscriptionsError`, `RefundStatus`, `RefundError`, `UpdatePurchase` and `UnfinishedTransactions` stand in for the store. `app.PurchaseRequests` records store operations as `nsgotest.PurchaseRequest` values. In TSX, the `Purchases` module needs the `purchases` capability: `purchase` resolves with `{ status: "purchased", transaction }`, `"pending"` or `"cancelled"`, `manageSubscriptions()` opens subscription management, `requestRefund(transactionId)` resolves with `"success"` or `"cancelled"`, and `on("update", listener)` hears updates.
+Register `OnPurchaseUpdate` as the app starts: updates that come before any handler wait for the first. `cx.CurrentEntitlements` answers what the user owns now, to unlock it at launch, and a Restore Purchases button calls `cx.SyncPurchases`, which may ask the user to sign in. `AccountToken` is a UUID of the app's own that the transaction and the App Store's server notifications carry. macOS sells only in a Mac App Store build, and an App Clip sells nothing; Android, watchOS, Windows, Linux, the web and mini programs answer `PurchasesUnavailable` for now. Test purchases with `nsgotest`, whose `Products`, `PurchaseAnswer`, `ManageSubscriptionsError`, `RefundStatus`, `RefundError`, `UpdatePurchase` and `UnfinishedTransactions` stand in for the store. `app.PurchaseRequests` records store operations as `nsgotest.PurchaseRequest` values.
 
 ## Interface orientation
 
@@ -921,7 +921,7 @@ android:
   permissions: [ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION, FOREGROUND_SERVICE, FOREGROUND_SERVICE_LOCATION]
 ```
 
-iOS and watchOS give location and motion, macOS location, tvOS one fix at a time and Android both through the framework's own providers. Linux gets fixes and streams from GeoClue 2 on the system bus, whose agent asks the user as the app's first request starts; since GeoClue cannot be asked without prompting, the permission reads as not asked until the app has asked in that run, and background location is unavailable. Windows gets them from WinRT's `Geolocator`; the permission reads as denied while location is off for the app, as granted once the app has asked in that run and been allowed, and otherwise as not asked, and background location is unavailable there too. A secure browser supplies geolocation fixes and, on mobile, accelerometer, gyroscope and fused motion readings. Call `cx.RequestPermission(core.PermissionMotion, done)` from a press handler on Safari. The browser reports location unavailable without `navigator.geolocation`, motion unavailable on desktops and for magnetometer streams. In TSX, `Sensors` has `permission`, `requestPermission`, `locate`, `watchLocation` and `watchMotion`, under the package capabilities `location`, `backgroundLocation` and `motion`, in milliseconds.
+iOS and watchOS give location and motion, macOS location, tvOS one fix at a time and Android both through the framework's own providers. Linux gets fixes and streams from GeoClue 2 on the system bus, whose agent asks the user as the app's first request starts; since GeoClue cannot be asked without prompting, the permission reads as not asked until the app has asked in that run, and background location is unavailable. Windows gets them from WinRT's `Geolocator`; the permission reads as denied while location is off for the app, as granted once the app has asked in that run and been allowed, and otherwise as not asked, and background location is unavailable there too. A secure browser supplies geolocation fixes and, on mobile, accelerometer, gyroscope and fused motion readings. Call `cx.RequestPermission(core.PermissionMotion, done)` from a press handler on Safari. The browser reports location unavailable without `navigator.geolocation`, motion unavailable on desktops and for magnetometer streams.
 
 ## Audio
 
@@ -947,8 +947,6 @@ On iOS, an audio engine of a library's own that plays outside `audio` and `Video
 
 Use `audio.Voice{Muted: true}` to start an effect silently and `playback.SetVolume(0)` to silence an active effect. For long audio, `audio.NewPlayer` streams a source and `player.SetMuted(true)` silences the output while playback continues. Unmuting restores the player's configured volume. `Voice.Volume` and `Player.SetVolume` use zero for default full volume.
 
-In TSX, `nsgo/audio` exposes `supported()` and `loadSound(uri)`, gated by the `audio` package capability. `loadSound` resolves with a sound whose `play({ volume, rate, pan, loop, muted })` returns a playback with `setVolume`, `setRate`, `setPan`, `stop` and a reactive `ended`; there, a volume of 0 is silence. A refused load rejects with an `Error` whose `reason` is the audio error's name, such as `quota-exceeded`, and whose `code` is `ERR_ACCESS_DENIED` without the capability, `ERR_NSH_QUOTA_EXCEEDED` past a limit and `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` where nothing plays audio. A sound is released only by `close()` or when its view goes; in a sandbox each load counts against `Limits.Sounds` (256 by default) until it fails or its sound closes.
-
 ## Gamepads
 
 Package `gamepad` reads connected game controllers in the W3C Standard Gamepad layout (`ButtonSouth`/`ButtonA` through `ButtonHome`, `AxisLeftX`/`AxisLeftY`/`AxisRightX`/`AxisRightY`). `cx.Env().SupportsGamepads()` reports whether the target supports controllers (macOS, iOS, Windows, Linux, Android and browsers with the Gamepad API).
@@ -971,7 +969,7 @@ loop = func(time.Time) {
 cx.RequestAnimationFrame(loop)
 ```
 
-Call `gamepad.EnableFocusNavigation(cx)` to opt into navigating native focus stops with a controller (D-pad and left stick move focus, `ButtonSouth` activates the focused control and `ButtonEast` triggers back). Active gameplay views call `gamepad.CaptureInput(cx)` to pause focus navigation while they are mounted. In TSX, `nsgo/gamepad` exposes `supported()`, `pads()`, `state(id)`, `Button` and `Axis`, gated by the `gamepad` package capability.
+Call `gamepad.EnableFocusNavigation(cx)` to opt into navigating native focus stops with a controller (D-pad and left stick move focus, `ButtonSouth` activates the focused control and `ButtonEast` triggers back). Active gameplay views call `gamepad.CaptureInput(cx)` to pause focus navigation while they are mounted.
 
 ## Audio timing
 
@@ -1076,6 +1074,6 @@ Mini programs have no open data context, so they rank friends only through their
 
 `cx.RequestPreciseLocation("route", done)` explicitly asks for precise authorization and answers a boolean, never a position. In `apple.info`, declare `NSLocationTemporaryUsageDescriptionDictionary: {route: Explains why this feature needs precision.}`. Android needs both coarse and fine permissions. A false answer may leave approximate location authorized.
 
-`cx.WatchBackgroundMotion(core.BackgroundMotionOptions{Motion: core.MotionOptions{}, Duration: 20 * time.Second, NotificationTitle: "Recording motion"}, sample, failed)` requests a finite live stream. It needs `AccessMotion` and `AccessBackgroundMotion`; TSX packages declare `motion` and `backgroundMotion`. iOS may expire its execution lease sooner. Android apps set `android.background_motion: true` and declare `FOREGROUND_SERVICE`; the nonsticky service stops within three minutes even if the requested duration is longer. Duration or OS expiry reports `SensorTimedOut`. Stop/disposal ends the provider and lease; nothing records after termination. Other targets report unavailable.
+`cx.WatchBackgroundMotion(core.BackgroundMotionOptions{Motion: core.MotionOptions{}, Duration: 20 * time.Second, NotificationTitle: "Recording motion"}, sample, failed)` requests a finite live stream. It needs `AccessMotion` and `AccessBackgroundMotion`. iOS may expire its execution lease sooner. Android apps set `android.background_motion: true` and declare `FOREGROUND_SERVICE`; the nonsticky service stops within three minutes even if the requested duration is longer. Duration or OS expiry reports `SensorTimedOut`. Stop/disposal ends the provider and lease; nothing records after termination. Other targets report unavailable.
 
-TSX `Sensors` mirrors these six methods and uses milliseconds. Headless tests feed `FeedSteps`, `FeedActivity`, `FeedPressure` and `FeedGeofence`, and set `PreciseLocationAnswer` for accuracy requests. Physical fitness, region wake-up and suspended-background behavior still need device acceptance.
+Headless tests feed `FeedSteps`, `FeedActivity`, `FeedPressure` and `FeedGeofence`, and set `PreciseLocationAnswer` for accuracy requests. Physical fitness, region wake-up and suspended-background behavior still need device acceptance.

@@ -60,7 +60,6 @@
 - **Komponen.** `base` menyediakan komponen tanpa gaya, dari tombol hingga `DataTable` sejuta baris, grafik, diagram alir, editor kode, editor teks kaya, dan terminal, sementara `ui` memberinya tampilan NSGo.
 - **Layanan platform.** Navigasi, notifikasi, izin, pemilih, berbagi, haptik, pembelian dalam aplikasi, widget, dan Live Activities, serta di desktop: jendela, panel, menu, ikon tray, dan pintasan global.
 - **Terlokalisasi.** Katalog pesan YAML dengan bentuk jamak, angka, dan tanggal CLDR, serta tata letak kanan-ke-kiri.
-- **Aplikasi TSX.** Tulis aplikasi dengan TSX seperti NSH, dengan pembaruan langsung yang mempertahankan state, lalu kirimkan sebagai paket bertanda tangan dan ber-sandbox yang dijalankan oleh aplikasi Go.
 - **Pengujian yang bertindak seperti pengguna.** `nsgotest` menekan, mengetik, dan membaca apa yang ada di layar, secara headless atau di setiap platform dengan input native dan tangkapan layar.
 - **Tool `nsgo`.** Buat aplikasi, jalankan dengan hot reload dan DevTools, lalu kemas untuk toko aplikasi, Flathub, dan unduhan langsung dengan pembaruan.
 - **Kecil dan cepat.** Aplikasi penghitung berukuran sekitar 8 MB di desktop dan mulai lebih cepat daripada NSH, MyGo, dan GPUI dalam tolok ukur NSGo.
@@ -89,7 +88,7 @@ Dengan [Go](https://go.dev/dl/) 1.27.4 atau lebih baru, serta Xcode untuk iOS, t
 ```sh
 brew install nsgo-dev/tap/nsgo
 curl -fsSL https://nsgo.dev/install.sh | sh # atau, tanpa Homebrew, di macOS dan Linux
-nsgo init -module example.com/hello hello   # -template github.com/nsgo-dev/nsgo#tsx untuk aplikasi TSX
+nsgo init -module example.com/hello hello
 cd hello
 nsgo dev    # -target web, ios_simulator, tvos_simulator, watchos_simulator, android, atau miniprogram_wechat untuk menjalankan di tempat lain
 nsgo doctor # target mana yang dapat dibangun dan dijalankan mesin ini, dan apa yang kurang untuk yang lain
@@ -137,7 +136,7 @@ NSGo masih tahap awal, dan API-nya belum stabil. [Rilis](https://github.com/nsgo
 
 ## Dokumentasi
 
-[Dokumentasi](https://nsgo.dev/id/docs/) mencakup komponen dan state, tata letak, gaya, navigasi, referensi komponen, aplikasi TSX, lokalisasi, pengujian, penyematan, build, dan distribusi; [demo langsung](https://nsgo.dev/gallery/) menjalankan gallery di browser.
+[Dokumentasi](https://nsgo.dev/id/docs/) mencakup komponen dan state, tata letak, gaya, navigasi, referensi komponen, lokalisasi, pengujian, penyematan, build, dan distribusi; [demo langsung](https://nsgo.dev/gallery/) menjalankan gallery di browser.
 
 Agen pemrograman mempelajari NSGo dari skill-nya, `bunx skills add nsgo-dev/nsgo`, dan membaca dokumentasi dalam format Markdown dari [llms.txt](https://nsgo.dev/llms.txt).
 
@@ -145,6 +144,12 @@ Untuk game, [NSGo Game](https://github.com/nsgo-dev/game) membangun game 2D dan 
 
 ```sh
 nsgo init platformer2d mygame
+```
+
+Untuk aplikasi TSX, [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx) menulisnya seperti NSH, dengan pembaruan langsung yang mempertahankan state, lalu mengirimkannya sebagai paket bertanda tangan dan ber-sandbox yang dijalankan oleh aplikasi Go. Mulailah dari templatenya:
+
+```sh
+nsgo init -template github.com/nsgo-dev/nsgo-tsx#tsx myapp
 ```
 
 ## Pengembangan

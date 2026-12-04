@@ -23,7 +23,7 @@ ui.Tabs[string]{
 
 ## Variantes et tailles
 
-`Variant` vaut `TabsSegmented` (par défaut, un curseur surélevé dans une piste en retrait) ou `TabsUnderline` (un trait d’accentuation sous l’onglet sélectionné). Une variante soulignée peut définir `IndicatorColor` et utiliser `IndicatorFit: TabsIndicatorContent` pour suivre son libellé et son icône plutôt que l’onglet entier ; en TSX, il s’agit de `indicatorColor` et `indicatorFit="content"`. `Size` vaut `SizeDefault`, `SizeSmall` ou `SizeLarge`, et `Equal` donne la même largeur à chaque onglet au lieu de l’adapter à son libellé.
+`Variant` vaut `TabsSegmented` (par défaut, un curseur surélevé dans une piste en retrait) ou `TabsUnderline` (un trait d’accentuation sous l’onglet sélectionné). Une variante soulignée peut définir `IndicatorColor` et utiliser `IndicatorFit: TabsIndicatorContent` pour suivre son libellé et son icône plutôt que l’onglet entier . `Size` vaut `SizeDefault`, `SizeSmall` ou `SizeLarge`, et `Equal` donne la même largeur à chaque onglet au lieu de l’adapter à son libellé.
 
 ```go preview=tabs/underline
 ui.Tabs[string]{Variant: ui.TabsUnderline, Equal: true, Size: ui.SizeSmall, Options: tabs, Value: section.Get, OnChange: section.Set}
@@ -39,7 +39,7 @@ Utilisez `OptionsFunc` lorsque les onglets suivent un signal. NSGo met à jour l
 
 Définissez `ShellTab.TextFunc` pour des titres d’onglets qui suivent la locale ou l’état de l’application, et `TabShell.LabelFunc` pour le nom accessible de la barre. Changer un titre préserve la section sélectionnée et l’onglet existant tant que son icône reste identique.
 
-`mobile.TabBar` est la barre d’onglets système sur iOS et Android, avec `Items`, `Selected`, `OnChange`, et en option `Edge` (`mobile.TabBarBottom`, `mobile.TabBarLeading`, `mobile.TabBarTrailing` ou `mobile.TabBarAutomatic`) / `EdgeFunc`. Chaque `mobile.TabBarItem` prend un `Title` et un nom d’icône de plateforme dans `Icon` ; `SVG: lucide.House()` s’affiche partout où `Icon` ne désigne aucun SF Symbol sur iOS ni aucun drawable sur Android, ajusté dans 24 points et teinté pour la sélection. En TSX, `svg` prend un document SVG et `edge` prend `"bottom"`, `"leading"`, `"trailing"` ou `"automatic"`. Ailleurs, `mobile.TabBar` n’occupe aucun espace, affichez donc `ui.Tabs` à la place.
+`mobile.TabBar` est la barre d’onglets système sur iOS et Android, avec `Items`, `Selected`, `OnChange`, et en option `Edge` (`mobile.TabBarBottom`, `mobile.TabBarLeading`, `mobile.TabBarTrailing` ou `mobile.TabBarAutomatic`) / `EdgeFunc`. Chaque `mobile.TabBarItem` prend un `Title` et un nom d’icône de plateforme dans `Icon` ; `SVG: lucide.House()` s’affiche partout où `Icon` ne désigne aucun SF Symbol sur iOS ni aucun drawable sur Android, ajusté dans 24 points et teinté pour la sélection. Ailleurs, `mobile.TabBar` n’occupe aucun espace, affichez donc `ui.Tabs` à la place.
 
 `ui.SidebarShell` maintient d’elle-même le contenu de sa barre latérale, de son pied de page, de ses en-têtes, de son contenu et de son panneau droit à l’écart des zones de sécurité gauche et droite, leurs arrière-plans s’étendant jusqu’aux bords de la fenêtre, de sorte que `core.EnvSafeArea` sur ces côtés vaut 0 à l’intérieur, et `ui.NavHeader` ajoute la zone de sécurité latérale à sa marge interne. Le contenu d’une `ui.NavPage` ou d’une section de `TabShell` se tient lui-même à l’écart de la zone de sécurité, avec `PaddingEnv`, afin que ce qui doit s’étendre jusqu’aux bords, comme une image pleine largeur, puisse le faire.
 

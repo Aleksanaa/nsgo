@@ -11,7 +11,7 @@ order: 20
 go tool nsgo dev
 ```
 
-`dev` baut die App für diesen Rechner und öffnet sie – oder für die Zielplattform, die `dev.target` in `nsgo.yaml` angibt. Bei jedem Speichern einer Go-Datei wird die App neu gebaut und neu gestartet, wobei zuerst `go mod tidy` läuft, wenn die App ein Paket importiert, dessen Modul in `go.mod` oder `go.sum` fehlt; eine reine TSX-Änderung aktualisiert die laufende App direkt an Ort und Stelle und behält ihren Zustand. Der Lauf endet zusammen mit der App.
+`dev` baut die App für diesen Rechner und öffnet sie – oder für die Zielplattform, die `dev.target` in `nsgo.yaml` angibt. Bei jedem Speichern einer Go-Datei wird die App neu gebaut und neu gestartet, wobei zuerst `go mod tidy` läuft, wenn die App ein Paket importiert, dessen Modul in `go.mod` oder `go.sum` fehlt. Der Lauf endet zusammen mit der App.
 
 Unter macOS und Windows öffnet ein nativer Dev-Rebuild das Fenster des Haupt-Views wieder an seiner letzten regulären Position und Größe innerhalb der laufenden Sitzung. Windows stellt auch den Vollbildmodus wieder her. Unter Linux stellt GTK die reguläre Größe wieder her und fordert den letzten Vollbildmodus an; die Position bestimmt der Fenstermanager.
 
@@ -54,7 +54,7 @@ Kopieren Sie den Port aus der Zeile `API server listening at` von Delve. Fügen 
 }
 ```
 
-Legen Sie in GoLand eine Run-Konfiguration vom Typ **Go Remote** mit Host `127.0.0.1` und demselben Port an. Setzen Sie einen Breakpoint im Go-Code Ihrer App, verbinden Sie den Debugger und führen Sie die Aktion aus, die ihn erreicht. Nach einem erfolgreichen Go-Rebuild verbinden Sie den Debugger erneut unter derselben Adresse, damit er die Breakpoints an den neuen Prozess sendet. TSX-Änderungen nutzen weiterhin Hot-Reload.
+Legen Sie in GoLand eine Run-Konfiguration vom Typ **Go Remote** mit Host `127.0.0.1` und demselben Port an. Setzen Sie einen Breakpoint im Go-Code Ihrer App, verbinden Sie den Debugger und führen Sie die Aktion aus, die ihn erreicht. Nach einem erfolgreichen Go-Rebuild verbinden Sie den Debugger erneut unter derselben Adresse, damit er die Breakpoints an den neuen Prozess sendet.
 
 `-debug` läuft unter macOS, Windows und Linux mit `-target native`. Nutzen Sie zum Debuggen einen Dev-Build und heben Sie `-release` für Messungen an einem Release-Build auf.
 
@@ -91,11 +91,11 @@ Nutzen Sie `go tool nsgo dev -target android -android-host` für Android-UI-Arbe
 
 Ein fehlgeschlagener Build wird über der laufenden App angezeigt, mit Schaltflächen zum Kopieren des Fehlers und zum erneuten Bauen; beheben Sie die Datei, und das nächste Speichern ersetzt die Meldung. Eine Komponente, die beim Rendern in eine Panic läuft, wird genauso angezeigt. Befehl+R in der App – bzw. Strg+R außerhalb von Apple-Plattformen – baut sie jederzeit neu und startet sie neu, auch über der Fehlermeldung, sofern die App die Taste nicht selbst über `cx.OnKey` oder als aktivierten Eintrag in ihrem Anwendungsmenü belegt; im Browser lädt die Taste die Seite wie gewohnt neu. Die eigenen Ausgaben der App, etwa `log.Print`, erscheinen im Terminal unter den Zeilen des Werkzeugs.
 
-Vor dem Ausführen prüft `go tool nsgo check` die App mit `vet` und prüft die Typen ihres TSX; `-target all` prüft sie für jede Zielplattform, sodass auch Code hinter Build-Tags anderer Plattformen vom Mac aus geprüft wird.
+Vor dem Ausführen prüft `go tool nsgo check` die App mit `vet` und führt die Prüfungen ihrer Plugins aus; `-target all` prüft sie für jede Zielplattform, sodass auch Code hinter Build-Tags anderer Plattformen vom Mac aus geprüft wird.
 
 ### Protokolle gepackter Apple-Apps
 
-Unter macOS, iOS, tvOS und watchOS schreibt der Standard-Go-Logger in Apples Unified Log, einschließlich `log.Print`, NSGo-Diagnosemeldungen und TSX-Konsolenausgaben. Filtern Sie in der Konsole nach der Bundle-ID der laufenden App als Subsystem und `nsgo` als Kategorie. Unter macOS können Sie den Log-Store auch direkt abfragen:
+Unter macOS, iOS, tvOS und watchOS schreibt der Standard-Go-Logger in Apples Unified Log, einschließlich `log.Print` und NSGo-Diagnosemeldungen. Filtern Sie in der Konsole nach der Bundle-ID der laufenden App als Subsystem und `nsgo` als Kategorie. Unter macOS können Sie den Log-Store auch direkt abfragen:
 
 ```sh
 log show --last 10m --predicate 'subsystem == "dev.example.hello"'
@@ -125,8 +125,6 @@ go tool nsgo dev -devtools
 - **Recorder**: was Sie in der App drücken, tippen, löschen und scrollen, ausgegeben als `nsgotest`-Testdatei zum Kopieren in eine `_test.go`-Datei. In Elements fügen **Assert shown** und **Assert text** eine Prüfung des ausgewählten Views hinzu. Eine Textprüfung hält den Text in der Sprache fest, in der die App ihn angezeigt hat; zeichnen Sie also in der Sprache auf, in der Ihre Tests laufen.
 - **Highlight updates** umrandet jeden View, den ein Commit ändert, genau wie `-highlight`.
 - **Layout** blendet das [Layout-Audit](#layout) auf dem Gerät ein und aus, genau wie `-layout` es startet.
-
-Zustand, Computations und Schreibzugriffe einer TSX-App werden über die Source-Maps der Bundles mit ihren TSX-Zeilen benannt und verlinken direkt auf die Dateien in Ihrer App.
 
 Die DevTools lesen die App über den Server von `nsgo dev`, der im Netzwerk lauscht, damit Smartphones ihn erreichen. Jeder Lauf erzeugt ein Token, das die von `nsgo dev` ausgegebenen und für DevTools sowie das Web-Target geöffneten Adressen hinter `#` mitführen, und der Server beantwortet nur Anfragen mit diesem Token – öffnen Sie DevTools und das Web-Target also über genau diese Adressen. Jede Person, der Sie eine solche Adresse geben, kann den Zustand der App zur Laufzeit ändern und Schritte zu dem vom Recorder geschriebenen Test hinzufügen; lesen Sie einen aufgezeichneten Test daher, bevor Sie ihn ausführen. Andere in Ihrem Netzwerk sowie Webseiten anderer besuchter Sites erreichen nichts davon.
 

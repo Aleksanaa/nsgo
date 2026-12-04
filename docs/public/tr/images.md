@@ -19,11 +19,11 @@ core.Image{
 
 `core.Cover` kutuyu doldurur ve taşan kısmı kırpar; `core.Contain` resmin tamamını sığdırır, `core.Center` doğal boyutunu korur, `core.ScaleDown` ise kutudan büyük olmadıkça boyutunu korur. `BlurRadius` resmi nokta cinsinden bulanıklaştırır, `TintColor` opak piksellerini yeniden renklendirir ve `ObjectPosition` onu kutu içinde konumlandırır.
 
-Ölçeklenen bitmap'ler varsayılan olarak yumuşak örnekleme kullanır. Piksel sanatının ve piksel arabelleklerinin keskin kenarlarını korumak için Go'da `Sampling: core.ImageSamplingNearest` veya TSX'te `sampling="nearest"` ayarlayın. Apple platformları, Windows, Linux, Android ve web bu ayarı destekler; HarmonyOS ve mini programlar da uygular, ancak çıktıları henüz cihazlarda doğrulanmamıştır. CSS `pixelated` kullanan bir tarayıcıda tam piksel kenarları için, kaynak pikseli başına tam sayıda cihaz pikseline ölçekleyin.
+Ölçeklenen bitmap'ler varsayılan olarak yumuşak örnekleme kullanır. Piksel sanatının ve piksel arabelleklerinin keskin kenarlarını korumak için `Sampling: core.ImageSamplingNearest` ayarlayın. Apple platformları, Windows, Linux, Android ve web bu ayarı destekler; HarmonyOS ve mini programlar da uygular, ancak çıktıları henüz cihazlarda doğrulanmamıştır. CSS `pixelated` kullanan bir tarayıcıda tam piksel kenarları için, kaynak pikseli başına tam sayıda cihaz pikseline ölçekleyin.
 
 `Source`, yerleşimin kullandığı boyutu bildirir: bir boyut diğerini türetir ve boyutu olmayan bir görüntü, stili onu boyutlandırana kadar 0'a 0'dır. `core.ImageSource{Data: data, Size: core.Size{Width: 24, Height: 24}}`, `go:embed` ile gömülmüş baytları gösterir ve `Size` bir SVG'ye içsel boyutunu verir.
 
-[`desktop.WindowPointerPainted`](services.md) ile `HitTestAlpha: 0.5`, macOS ve Windows'ta yarıdan az opak olan piksellerde işaretçinin geçmesine izin verir. TSX aynı eşiği `hitTestAlpha` ile ayarlar.
+[`desktop.WindowPointerPainted`](services.md) ile `HitTestAlpha: 0.5`, macOS ve Windows'ta yarıdan az opak olan piksellerde işaretçinin geçmesine izin verir.
 
 ## Uygulamanın çizdiği kareler
 

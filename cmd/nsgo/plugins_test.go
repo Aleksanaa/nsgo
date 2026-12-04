@@ -157,7 +157,7 @@ func TestPluginBuildAddsFilesTagsAndLinkerFlags(t *testing.T) {
 		want    string
 	}{
 		{toolplugin.Response{Files: []toolplugin.File{{Name: "../main.go"}}}, "", `"../main.go" is not a Go file's name`},
-		{toolplugin.Response{}, "no entry App.tsx", "plugin fake: no entry App.tsx"},
+		{toolplugin.Response{}, "no entry App.fake", "plugin fake: no entry App.fake"},
 	} {
 		ctx, _ := fakePlugins(t, func(toolplugin.Request) (toolplugin.Response, string) { return c.resp, c.failure })
 		p.pluginsResolved = false

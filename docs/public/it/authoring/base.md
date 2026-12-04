@@ -45,7 +45,7 @@ base.Checkbox{
 
 L'indicatore eredita il proprio stato dal riquadro tramite `PartStates`, così le classi `checked:` lo stilizzano senza renderlo un secondo punto di tabulazione.
 
-Per i modificatori, imposta `OnChangeEvent func(checked bool, press core.PressEvent)`. Sostituisce `OnChange` e lascia il valore all'app; `press.Modifiers.Shift` consente a un elenco di selezionare un intervallo. L'attivazione tramite Spazio o Invio su desktop, web, Android e iOS/tvOS preserva i modificatori a meno che una scorciatoia dell'app non gestisca prima il tasto; su Windows, Alt con Spazio o Invio apre invece il menu della finestra. In TSX, `onChangeEvent` riceve `{ checked, press }`.
+Per i modificatori, imposta `OnChangeEvent func(checked bool, press core.PressEvent)`. Sostituisce `OnChange` e lascia il valore all'app; `press.Modifiers.Shift` consente a un elenco di selezionare un intervallo. L'attivazione tramite Spazio o Invio su desktop, web, Android e iOS/tvOS preserva i modificatori a meno che una scorciatoia dell'app non gestisca prima il tasto; su Windows, Alt con Spazio o Invio apre invece il menu della finestra.
 
 ## Switch
 

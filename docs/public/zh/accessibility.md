@@ -44,7 +44,7 @@ return core.View{Children: []core.Node{
 
 `LabelledBy: []*core.Ref{label, requirement}` 按给定顺序组合多个可见元素的名称，优先于 `Label`，但不转发点击。未设置它时，`Label` 优先于按树顺序排列的 `LabelFor` 名称。文本更新、移动、隐藏、卸载及重新挂载都会更新关联。缺失、重复、循环和隐藏的引用会被忽略；关联仅限同一表面、同一隔离范围。标签不能激活模态层后面的控件。
 
-`base` 和 `ui` 的按钮、复选框、单选框、开关、选择框及数字输入框会把 `Ref`、`LabelledBy` 传给实际控件；滑块提供 `ThumbRef` 和 `StartThumbRef`。TSX 使用 `labelFor={field()}` 和 `labelledBy={[label()]}`，通过 `ref={node => field.set(node)}` 把节点写入信号，因此放在输入框前面的标签也能在输入框挂载后建立关联。
+`base` 和 `ui` 的按钮、复选框、单选框、开关、选择框及数字输入框会把 `Ref`、`LabelledBy` 传给实际控件；滑块提供 `ThumbRef` 和 `StartThumbRef`。
 
 ## 操作
 

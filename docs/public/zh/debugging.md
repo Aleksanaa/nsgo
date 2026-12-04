@@ -11,7 +11,7 @@ order: 20
 nsgo dev
 ```
 
-`dev` 为本机或 `nsgo.yaml` 中 `dev.target` 指定的目标构建并打开应用。热重载默认开启；保存 Go 文件，或保存纯 Go 应用中嵌入的文件时，应用会重新构建并重启。如果导入的包需要 `go.mod` 或 `go.sum` 中没有的模块，`dev` 会先执行 `go mod tidy`。仅修改 TSX bundle 的源文件时，应用会原地更新并保留状态。应用退出时运行结束。
+`dev` 为本机或 `nsgo.yaml` 中 `dev.target` 指定的目标构建并打开应用。热重载默认开启；保存 Go 文件，或保存纯 Go 应用中嵌入的文件时，应用会重新构建并重启。如果导入的包需要 `go.mod` 或 `go.sum` 中没有的模块，`dev` 会先执行 `go mod tidy`。应用退出时运行结束。
 
 在 macOS 和 Windows 上，同一次 `dev` 会话中的原生开发构建会按主视图窗口上次的普通位置和大小重新打开该窗口。Windows 还会恢复全屏状态。在 Linux 上，GTK 会恢复窗口的普通大小，并请求恢复上次的全屏状态。窗口的位置由窗口管理器决定。在 macOS 上，仅修改 Go 代码时会原地替换 `.app` 内的可执行文件，并保留旧窗口直到新进程绘制第一帧；修改 `nsgo.yaml`、资源、图标、翻译目录、附属命令或链接的原生库时会完整重建应用包。
 
@@ -56,7 +56,7 @@ nsgo dev -target native -debug
 }
 ```
 
-在 GoLand 中添加 **Go Remote** 运行配置，主机填 `127.0.0.1`，端口填同一个值。在应用的 Go 代码中设置断点，连接调试器，再执行会运行到该断点的操作。Go 重编译成功后，连接同一地址，让调试器把断点发给新进程。TSX 改动仍走热重载。
+在 GoLand 中添加 **Go Remote** 运行配置，主机填 `127.0.0.1`，端口填同一个值。在应用的 Go 代码中设置断点，连接调试器，再执行会运行到该断点的操作。Go 重编译成功后，连接同一地址，让调试器把断点发给新进程。
 
 macOS、Windows 和 Linux 可用 `-target native -debug`。用开发构建调试，用 `-release` 测量发布构建。
 
@@ -93,11 +93,11 @@ nsgo dev -target web -preview ./components
 
 构建失败时，错误显示在运行中的应用上方，带有复制错误和重新构建的按钮；修好文件后，下一次保存就会替换它。组件渲染时 panic 也以同样方式显示。在应用里按 Command+R（非 Apple 平台为 Control+R）随时可以重新构建并重启应用，错误显示时也可以，除非应用自己绑定了这个键，无论是用 `cx.OnKey` 还是作为应用菜单里一个启用的菜单项；在浏览器里这个键照常刷新页面。应用自己的输出（比如 `log.Print`）出现在终端里工具输出的下方。
 
-运行前，`nsgo check` 会检查应用并对它的 TSX 做类型检查；加上 `-target all` 则改为为每个目标检查，这样在 Mac 上也能检查到其他平台构建标签下的代码。
+运行前，`nsgo check` 会检查应用并运行其插件的检查；加上 `-target all` 则改为为每个目标检查，这样在 Mac 上也能检查到其他平台构建标签下的代码。
 
 ### Apple 应用包的日志
 
-在 macOS、iOS、tvOS 和 watchOS 上，默认 Go 日志器会写入 Apple 统一日志，包括 `log.Print`、NSGo 诊断和 TSX 控制台输出。在 Console 中，以运行应用的包标识符筛选 subsystem，以 `nsgo` 筛选 category。macOS 也可以查询日志存储：
+在 macOS、iOS、tvOS 和 watchOS 上，默认 Go 日志器会写入 Apple 统一日志，包括 `log.Print` 和 NSGo 诊断。在 Console 中，以运行应用的包标识符筛选 subsystem，以 `nsgo` 筛选 category。macOS 也可以查询日志存储：
 
 ```sh
 log show --last 10m --predicate 'subsystem == "dev.example.hello"'
@@ -128,8 +128,6 @@ nsgo dev -devtools
 - **Recorder**：把你在应用里的按压、输入、清空和滚动记录成一个 `nsgotest` 测试文件，复制到 `_test.go` 文件即可使用。在 Elements 中，**Assert shown** 和 **Assert text** 会为选中的视图添加检查。文字检查记录的是应用当时显示的语言下的文字，因此录制时请使用测试运行时的语言。
 - **Highlight updates** 会像 `-highlight` 一样框出每次提交改动的视图。
 - **Layout** 在设备上显示或隐藏[布局审计](#布局)，与 `-layout` 启动时显示的相同。
-
-TSX 应用的状态、计算和写入会通过打包产物的 source map 以 TSX 代码行命名，并链接到应用中的文件。
 
 DevTools 通过 `nsgo dev` 的服务器读取应用，这个服务器监听你所在的网络，以便手机连接。每次运行都会生成一个令牌，`nsgo dev` 为 DevTools 和 web 目标打印并打开的地址在 `#` 之后带着它，服务器只回答带着令牌的请求，所以请从这些地址打开 DevTools 和 web 目标。拿到地址的人都能在应用运行时修改它的状态，还能往 Recorder 生成的测试里添加步骤，所以运行录制的测试前请先读一遍。同一网络中的其他人和你浏览的其他网站的网页都做不到这些。
 

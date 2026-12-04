@@ -60,7 +60,6 @@
 - **Bileşenler.** `base` düğmelerden milyon satırlı `DataTable` bileşenine, grafiklere, akış diyagramlarına, kod düzenleyiciye, zengin metin düzenleyiciye ve terminale kadar stilsiz bileşenler sunar; `ui` ise bunlara NSGo görünümünü verir.
 - **Platform servisleri.** Gezinme, bildirimler, izinler, seçiciler, paylaşım, dokunsal geri bildirim, uygulama içi satın alımlar, araç takımları ve Canlı Etkinlikler; masaüstünde pencereler, paneller, menüler, sistem tepsisi simgeleri ve genel kısayollar.
 - **Yerelleştirme.** CLDR çoğulları, sayılar, tarihler ve sağdan sola (RTL) yerleşimle YAML mesaj katalogları.
-- **TSX uygulamaları.** NSH'de olduğu gibi durumu koruyan sıcak güncellemelerle TSX uygulamaları yazın ve bunları bir Go uygulamasının çalıştırdığı imzalı, korumalı paketler olarak dağıtın.
 - **Kullanıcı gibi davranan testler.** `nsgotest` ekrandakine basar, yazar ve okur — başsız olarak veya her platformda yerel girdi ve ekran görüntüleriyle.
 - **`nsgo` aracı.** Uygulamalar oluşturun, sıcak yeniden yükleme ve DevTools ile çalıştırın ve uygulama mağazaları, Flathub ve güncellemeli doğrudan indirmeler için paketleyin.
 - **Küçük ve hızlı.** Bir sayaç uygulaması masaüstünde yaklaşık 8 MB tutar ve NSGo kıyaslamalarında NSH, MyGo ve GPUI'den daha hızlı başlar.
@@ -89,7 +88,7 @@ Uygulamalar ayrıca mevcut iOS, Android, Go masaüstü ve web uygulamalarının 
 ```sh
 brew install nsgo-dev/tap/nsgo
 curl -fsSL https://nsgo.dev/install.sh | sh # ya da Homebrew olmadan, macOS ve Linux'ta
-nsgo init -module example.com/hello hello   # TSX uygulaması için -template github.com/nsgo-dev/nsgo#tsx
+nsgo init -module example.com/hello hello
 cd hello
 nsgo dev    # başka yerde çalıştırmak için -target web, ios_simulator, tvos_simulator, watchos_simulator, android veya miniprogram_wechat
 nsgo doctor # bu makinenin hangi hedefleri derleyip çalıştırdığını ve diğerlerinin neye ihtiyacı olduğunu gösterir
@@ -137,7 +136,7 @@ NSGo henüz erken aşamadadır ve API'si henüz kararlı değildir. [Releases](h
 
 ## Belgeler
 
-[Belgeler](https://nsgo.dev/tr/docs/) bileşenler ve durum, yerleşim, stiller, gezinme, bileşen referansı, TSX uygulamaları, yerelleştirme, test, gömme, derleme ve dağıtımı kapsar; [canlı demo](https://nsgo.dev/gallery/) galeriyi tarayıcıda çalıştırır.
+[Belgeler](https://nsgo.dev/tr/docs/) bileşenler ve durum, yerleşim, stiller, gezinme, bileşen referansı, yerelleştirme, test, gömme, derleme ve dağıtımı kapsar; [canlı demo](https://nsgo.dev/gallery/) galeriyi tarayıcıda çalıştırır.
 
 Kodlama ajanları NSGo'yu `bunx skills add nsgo-dev/nsgo` becerisinden öğrenir ve belgeleri [llms.txt](https://nsgo.dev/llms.txt) üzerinden Markdown olarak okur.
 
@@ -145,6 +144,12 @@ Oyunlar için [NSGo Game](https://github.com/nsgo-dev/game), NSGo üzerinde Go i
 
 ```sh
 nsgo init platformer2d mygame
+```
+
+TSX uygulamaları için [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx), NSH'de olduğu gibi durumu koruyan sıcak güncellemelerle TSX uygulamaları yazar ve bunları bir Go uygulamasının çalıştırdığı imzalı, korumalı paketler olarak dağıtır. Şablonuyla başlayın:
+
+```sh
+nsgo init -template github.com/nsgo-dev/nsgo-tsx#tsx myapp
 ```
 
 ## Geliştirme

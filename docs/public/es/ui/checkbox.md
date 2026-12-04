@@ -43,7 +43,7 @@ ui.Checkbox{Checked: done.Get, Text: "Remember me", OnChangeEvent: func(next boo
 }}
 ```
 
-Cuando está definida, esta devolución de llamada sustituye a `OnChange`; la aplicación sigue actualizando el valor. La activación por teclado en escritorio y en la web conserva los modificadores después de los atajos de la aplicación; en Windows, Alt con Espacio o Intro abre en su lugar el menú de la ventana. `onChangeEvent` de TSX recibe `{ checked, press }`.
+Cuando está definida, esta devolución de llamada sustituye a `OnChange`; la aplicación sigue actualizando el valor. La activación por teclado en escritorio y en la web conserva los modificadores después de los atajos de la aplicación; en Windows, Alt con Espacio o Intro abre en su lugar el menú de la ventana.
 
 ## Accesibilidad
 

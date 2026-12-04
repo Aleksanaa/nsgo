@@ -52,4 +52,4 @@ Un componente sin comportamiento reutilizable, como una insignia, puede tener es
 - [Partes y estados](parts.md): valores controlados, partes con estilo y accesibilidad.
 - [Apariencia y temas](looks.md): colores del tema, variantes y tamaños.
 - [Componentes sin estilos](base.md): los controles propios de NSGo sin apariencia, para estilizar o ampliar.
-- [Textos, pruebas y publicación](shipping.md): traducciones, pruebas y TSX.
+- [Textos, pruebas y publicación](shipping.md): traducciones, pruebas y publicación.

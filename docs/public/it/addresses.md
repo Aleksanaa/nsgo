@@ -43,14 +43,3 @@ Un'app incorporata in un'altra pagina mantiene il proprio indirizzo internamente
 
 Sugli altri target, `AppURL` conserva l'ultimo link aperto con l'app o il valore memorizzato da `SetAppURL`; impostarlo non modifica alcuna finestra nativa né il browser di sistema. Anche i mini program mantengono questo valore, senza cambiare le rotte del proprio host.
 
-TSX utilizza lo stesso stato:
-
-```tsx
-import { UrlScheme } from "nsgo";
-
-UrlScheme.url();
-UrlScheme.setUrl("/films/42", { history: "push" });
-const stop = UrlScheme.on("change", ({ url, reason }) => {
-  // Update the app's route from the browser's choice.
-});
-```

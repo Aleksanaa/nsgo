@@ -44,7 +44,7 @@ return core.View{Children: []core.Node{
 
 `LabelledBy: []*core.Ref{label, requirement}` names a control from several visible elements in the given order, ahead of `Label`; it does not forward presses. Otherwise `Label` wins over implicit `LabelFor` names, whose order follows the tree. Text updates, moves, hiding, removal and remounting update the relation. Missing, repeated, cyclic and hidden references are ignored; associations stay inside one surface and confinement scope. A label cannot activate a control behind a modal.
 
-`base` and `ui` buttons, checkboxes, radios, switches, selects and number inputs pass `Ref` and `LabelledBy` to their control; sliders expose `ThumbRef` and `StartThumbRef`. In TSX, use `labelFor={field()}` and `labelledBy={[label()]}` with node signals populated by `ref={node => field.set(node)}`, so a label before its field updates when that field mounts.
+`base` and `ui` buttons, checkboxes, radios, switches, selects and number inputs pass `Ref` and `LabelledBy` to their control; sliders expose `ThumbRef` and `StartThumbRef`.
 
 ## Actions
 

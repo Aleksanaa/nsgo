@@ -19,11 +19,11 @@ core.Image{
 
 `core.Cover` remplit la boîte et rogne ce qui dépasse ; `core.Contain` ajuste l’image entière, `core.Center` conserve sa taille naturelle, et `core.ScaleDown` la conserve sauf si elle est plus grande que la boîte. `BlurRadius` floute l’image en points, `TintColor` recolore ses pixels opaques, et `ObjectPosition` la positionne dans la boîte.
 
-Les images matricielles mises à l’échelle utilisent par défaut un échantillonnage lissé. Définissez `Sampling: core.ImageSamplingNearest` en Go ou `sampling="nearest"` en TSX pour conserver les bords nets du pixel art et des tampons de pixels. Les plateformes Apple, Windows, Linux, Android et le web prennent en charge ce réglage ; HarmonyOS et les mini-programmes l’appliquent également, bien que leur rendu n’ait pas encore été vérifié sur appareil. Pour obtenir des bords de pixels exacts dans un navigateur utilisant la règle CSS `pixelated`, mettez à l’échelle selon un nombre entier de pixels d’appareil par pixel source.
+Les images matricielles mises à l’échelle utilisent par défaut un échantillonnage lissé. Définissez `Sampling: core.ImageSamplingNearest` pour conserver les bords nets du pixel art et des tampons de pixels. Les plateformes Apple, Windows, Linux, Android et le web prennent en charge ce réglage ; HarmonyOS et les mini-programmes l’appliquent également, bien que leur rendu n’ait pas encore été vérifié sur appareil. Pour obtenir des bords de pixels exacts dans un navigateur utilisant la règle CSS `pixelated`, mettez à l’échelle selon un nombre entier de pixels d’appareil par pixel source.
 
 `Source` déclare la taille utilisée par la mise en page : une dimension permet de déduire l’autre, et une image qui n’en possède pas mesure 0 sur 0 tant que son style ne la dimensionne pas. `core.ImageSource{Data: data, Size: core.Size{Width: 24, Height: 24}}` affiche des octets embarqués avec `go:embed`, et `Size` donne à un SVG sa taille intrinsèque.
 
-Avec [`desktop.WindowPointerPainted`](services.md), `HitTestAlpha: 0.5` laisse passer le pointeur à travers les pixels dont l’opacité est inférieure à la moitié sur macOS et Windows. TSX définit le même seuil avec `hitTestAlpha`.
+Avec [`desktop.WindowPointerPainted`](services.md), `HitTestAlpha: 0.5` laisse passer le pointeur à travers les pixels dont l’opacité est inférieure à la moitié sur macOS et Windows.
 
 ## Images dessinées par l’application
 

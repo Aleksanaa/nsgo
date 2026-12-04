@@ -45,7 +45,7 @@ base.Checkbox{
 
 Gösterge kendi durumunu kutudan `PartStates` aracılığıyla alır; böylece `checked:` sınıfları onu ikinci bir durak haline getirmeden stillendirir.
 
-Değiştirici tuşlar için `OnChangeEvent func(checked bool, press core.PressEvent)` ayarlayın. `OnChange`'in yerini alır ve değeri uygulamada bırakır; `press.Modifiers.Shift` bir listenin aralık seçmesine olanak tanır. Masaüstlerinde, web'de, Android ve iOS/tvOS'ta Space/Return etkinleştirmesi bir uygulama kısayolu tuşu önce işlemediği sürece değiştirici tuşları korur; Windows'ta Space veya Return ile Alt bunun yerine pencere menüsüne gider. TSX'te `onChangeEvent` `{ checked, press }` alır.
+Değiştirici tuşlar için `OnChangeEvent func(checked bool, press core.PressEvent)` ayarlayın. `OnChange`'in yerini alır ve değeri uygulamada bırakır; `press.Modifiers.Shift` bir listenin aralık seçmesine olanak tanır. Masaüstlerinde, web'de, Android ve iOS/tvOS'ta Space/Return etkinleştirmesi bir uygulama kısayolu tuşu önce işlemediği sürece değiştirici tuşları korur; Windows'ta Space veya Return ile Alt bunun yerine pencere menüsüne gider.
 
 ## Switch
 

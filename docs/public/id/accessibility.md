@@ -44,7 +44,7 @@ return core.View{Children: []core.Node{
 
 `LabelledBy: []*core.Ref{label, requirement}` memberi nama kontrol dari beberapa elemen yang terlihat sesuai urutan yang diberikan, mendahului `Label`; ini tidak meneruskan penekanan. Selain itu, `Label` lebih diutamakan daripada nama implisit dari `LabelFor`, yang urutannya mengikuti pohon tampilan. Pembaruan teks, pemindahan, penyembunyian, penghapusan, dan pemasangan ulang akan memperbarui relasi tersebut. Referensi yang hilang, berulang, siklik, dan tersembunyi diabaikan; asosiasi tetap berada di dalam satu permukaan (*surface*) dan cakupan pembatasan (*confinement scope*). Label tidak dapat mengaktifkan kontrol di balik modal.
 
-Tombol, kotak centang, radio, sakelar, select, dan input angka pada `base` serta `ui` meneruskan `Ref` dan `LabelledBy` ke kontrolnya; slider mengekspos `ThumbRef` dan `StartThumbRef`. Di TSX, gunakan `labelFor={field()}` dan `labelledBy={[label()]}` dengan sinyal node yang diisi melalui `ref={node => field.set(node)}`, sehingga label yang berada sebelum kolomnya tetap diperbarui ketika kolom tersebut dipasang.
+Tombol, kotak centang, radio, sakelar, select, dan input angka pada `base` serta `ui` meneruskan `Ref` dan `LabelledBy` ke kontrolnya; slider mengekspos `ThumbRef` dan `StartThumbRef`.
 
 ## Aksi
 

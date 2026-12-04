@@ -1,6 +1,6 @@
 ---
 title: Textos, testes e publicação
-description: Traduza o que um componente diz, teste-o como um usuário faria e ofereça-o para aplicativos Go e TSX.
+description: Traduza o que um componente diz, teste-o como um usuário faria e ofereça-o para outros aplicativos.
 group: Escrevendo componentes
 order: 74
 ---
@@ -52,12 +52,3 @@ Uma biblioteca de componentes é um módulo Go: os aplicativos usam `go get` e i
 
 A página [Componentes](https://nsgo.dev/components/) do site lista bibliotecas que outras pessoas podem usar; adicione um documento e uma captura de tela em `docs/public/components/` para disponibilizar a sua.
 
-Aplicativos TSX acessam componentes Go depois que eles são registrados, em uma função `init`:
-
-```go
-func init() {
-	tsx.Register("example.com/chips", map[string]core.Node{"Toggle": Toggle{}})
-}
-```
-
-`import { Toggle } from "example.com/chips"` passa então a aceitar os campos como props ([Aplicativos TSX](../tsx.md#go-a-partir-do-tsx)).

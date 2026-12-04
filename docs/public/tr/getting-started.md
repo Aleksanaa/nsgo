@@ -35,8 +35,6 @@ go tool nsgo init
 | `nsgo.yaml` | Uygulamanın adı, kimliği, sürümü ve hedefleri |
 | `.gitignore` | `nsgo`'nun yazdığı `.nsgo/` ve `dist/` dizinlerini yok sayar; dizinde zaten bulunan bir `.gitignore` korunur |
 
-`go tool nsgo init -template github.com/nsgo-dev/nsgo#tsx` bunun yerine bir TSX uygulaması yazar; `-template github.com/nsgo-dev/nsgo#tsx-mixed` ise TSX girişi kendi Go bileşenlerini kullanan bir Go uygulaması yazar.
-
 İki argüman şablon ve dizindir: `nsgo init platformer2d hello`, `nsgo init -template platformer2d hello` ile aynıdır. Ne yerleşik ne de modül yolu olan bir şablon adı, örneğin `platformer2d`, [NSGo Game](https://github.com/nsgo-dev/game) içindeki aynı adlı şablondur, yani `github.com/nsgo-dev/game/template/<name>` modülü; isteğe bağlı `@version` alır: `nsgo init platformer2d mygame`.
 
 Kütüphaneleri `go get` yerine `nsgo add <modül>` ile ekleyin: yazmadan önce `go.mod` ve `go.sum`'ın ne alacağını gösterir ve projenin NSGo'sunu hiçbir zaman sürümlerinin dışına taşımaz ([Kütüphane ekleme](building.md#kütüphane-ekleme)).
@@ -59,7 +57,7 @@ Başlangıç şablonunu modülün `template/` dizininde yayımlayın. `nsgo.yaml
 go tool nsgo dev
 ```
 
-`dev` uygulamayı bu makine için derler ve açar. Her kaydetmede uygulamayı yeniden derleyip yeniden başlatır; yalnızca TSX'teki bir değişiklik ise çalışan uygulamayı yerinde günceller. Başarısız bir derleme, hatayı kopyalamak ve yeniden derlemek için düğmelerle birlikte uygulamanın üzerinde gösterilir.
+`dev` uygulamayı bu makine için derler ve açar. Her kaydetmede uygulamayı yeniden derleyip yeniden başlatır. Başarısız bir derleme, hatayı kopyalamak ve yeniden derlemek için düğmelerle birlikte uygulamanın üzerinde gösterilir.
 
 `-target` ile başka bir yerde çalıştırın:
 

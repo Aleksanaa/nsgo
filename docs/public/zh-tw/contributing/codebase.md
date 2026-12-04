@@ -16,7 +16,6 @@ NSGo 是一個單一的 Go 模組。應用程式從上層匯入其套件；各�
 | `base` | 無樣式元件，每個元件一個檔案；較複雜者獨立為套件（`base/dock`、`base/editor`） |
 | `ui` | 具備外觀樣式的 `base` 元件，以及如 `ui/chat` 等複合套件 |
 | `mobile`、`desktop` | 僅限手機或僅限桌面的功能 |
-| `tsx` | TSX 應用程式、其打包器與編譯器，以及供匯入的模組 |
 | `i18n`、`*/locales` | 訊息語系目錄與由其產生的程式碼 |
 | `nsgotest` | 模擬使用者操作的測試工具，可於無頭模式或真實平台上執行 |
 | `internal/engine`、`internal/driver`、`internal/layout` | 引擎 goroutine、掛載協定與版面配置引擎 |

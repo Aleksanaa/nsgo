@@ -4,7 +4,7 @@ description: NSGo가 무엇인지, 어디에서 실행되며 어떻게 동작하
 order: 1
 ---
 
-NSGo는 Go로 작성된 크로스 플랫폼 네이티브 UI 프레임워크입니다. Go나 TSX로 앱을 한 번 작성하면 iOS와 App Clips, tvOS, watchOS, Android, macOS, Windows, Linux 및 웹에서 실행되며 각 플랫폼 고유의 뷰로 그려집니다. Go 앱은 WeChat, QQ, Alipay 및 Douyin 미니 프로그램에서도 실험적으로 실행할 수 있지만, 해당 플랫폼들이 앱 크기를 2 MB로 제한하므로 더 큰 앱은 이를 초과합니다. HarmonyOS에서는 ArkUI로 그려지는 프리뷰 형태로 Go 앱이 실행됩니다.
+NSGo는 Go로 작성된 크로스 플랫폼 네이티브 UI 프레임워크입니다. Go로 앱을 한 번 작성하면 iOS와 App Clips, tvOS, watchOS, Android, macOS, Windows, Linux 및 웹에서 실행되며 각 플랫폼 고유의 뷰로 그려집니다. Go 앱은 WeChat, QQ, Alipay 및 Douyin 미니 프로그램에서도 실험적으로 실행할 수 있지만, 해당 플랫폼들이 앱 크기를 2 MB로 제한하므로 더 큰 앱은 이를 초과합니다. HarmonyOS에서는 ArkUI로 그려지는 프리뷰 형태로 Go 앱이 실행됩니다.
 
 ## 작성하는 코드
 
@@ -20,7 +20,7 @@ func Root(cx *core.Scope) core.Node {
 }
 ```
 
-동일한 앱을 TSX로 작성하고 Tailwind 클래스로 스타일을 지정할 수도 있습니다([TSX 앱](tsx.md)).
+동일한 앱을 TSX로 작성하고 Tailwind 클래스로 스타일을 지정할 수도 있습니다([TSX 앱](https://github.com/nsgo-dev/nsgo-tsx)).
 
 ## 동작 방식
 
@@ -48,7 +48,7 @@ NSGo는 아직 초기 단계입니다. 0.1.0이 첫 번째 릴리스이며 API�
 - **시작하기**: [설정](getting-started.md), 그리고 단계별로 만들어 보는 예제 앱인 [할 일 앱](tutorials/todo.md), [메모 앱](tutorials/notes.md), [인기 GitHub 저장소](tutorials/repos.md).
 - **툴체인**: [실행 및 디버깅](debugging.md), [테스트](testing.md), [빌드 및 배포](building.md), [임베딩](embedding.md).
 - **컴포넌트**: [자주 사용하는 컴포넌트](ui.md), 변형(variants), 상태 및 접근성.
-- **핵심 개념**: [컴포넌트와 상태](components.md), [레이아웃](layout.md), [스타일](styles.md), [텍스트](text.md), [목록](lists.md), [내비게이션](navigation.md), [폼](forms.md), [현지화](localization.md), [TSX](tsx.md) 등.
+- **핵심 개념**: [컴포넌트와 상태](components.md), [레이아웃](layout.md), [스타일](styles.md), [텍스트](text.md), [목록](lists.md), [내비게이션](navigation.md), [폼](forms.md), [현지화](localization.md) 등.
 - **플랫폼 기능**: [플랫폼 서비스](services.md), [알림](notifications.md), [햅틱](haptics.md), [위젯](widgets.md), [Live Activities](live-activities.md), [권한](permissions.md).
 - **컴포넌트 작성**: [다른 사람의 앱을 위한 컴포넌트](authoring/index.md) — 스타일 미적용 및 스타일 적용 컴포넌트.
 - **기여하기**: [소스에서 NSGo 빌드하기](contributing.md), 코드 구조 파악 및 변경 사항 보내기.

@@ -23,7 +23,7 @@ ui.Tabs[string]{
 
 ## Varyantlar ve boyutlar
 
-`Variant`, `TabsSegmented` (varsayılan; çukur bir iz içinde kabarık bir başparmak) veya `TabsUnderline` (seçili sekmenin altında bir vurgu çizgisi) olur. Alt çizgi `IndicatorColor` ayarlayabilir ve `IndicatorFit: TabsIndicatorContent` ile sekmenin tamamı yerine etiketini ve simgesini izleyebilir; TSX'te bunlar `indicatorColor` ve `indicatorFit="content"`'tir. `Size`, `SizeDefault`, `SizeSmall` veya `SizeLarge` olur; `Equal` ise her sekmeye etiketine uydurmak yerine aynı genişliği verir.
+`Variant`, `TabsSegmented` (varsayılan; çukur bir iz içinde kabarık bir başparmak) veya `TabsUnderline` (seçili sekmenin altında bir vurgu çizgisi) olur. Alt çizgi `IndicatorColor` ayarlayabilir ve `IndicatorFit: TabsIndicatorContent` ile sekmenin tamamı yerine etiketini ve simgesini izleyebilir. `Size`, `SizeDefault`, `SizeSmall` veya `SizeLarge` olur; `Equal` ise her sekmeye etiketine uydurmak yerine aynı genişliği verir.
 
 ```go preview=tabs/underline
 ui.Tabs[string]{Variant: ui.TabsUnderline, Equal: true, Size: ui.SizeSmall, Options: tabs, Value: section.Get, OnChange: section.Set}
@@ -39,7 +39,7 @@ Sekmeler bir sinyali izlediğinde `OptionsFunc` kullanın. NSGo satırları değ
 
 Yerel ayarı veya uygulama durumunu izleyen sekme başlıkları için `ShellTab.TextFunc`, çubuğun erişilebilir adı için `TabShell.LabelFunc` ayarlayın. Bir başlığı değiştirmek, simgesi aynı kaldığı sürece seçili bölümü ve mevcut sekmeyi korur.
 
-`mobile.TabBar`, iOS ve Android'de sistemin sekme çubuğudur; `Items`, `Selected`, `OnChange` ve isteğe bağlı `Edge` (`mobile.TabBarBottom`, `mobile.TabBarLeading`, `mobile.TabBarTrailing` veya `mobile.TabBarAutomatic`) / `EdgeFunc` alanlarını alır. Her `mobile.TabBarItem` bir `Title` ve `Icon` içinde bir platform simge adı alır; `SVG: lucide.House()`, `Icon` iOS'ta bir SF Symbol'ü veya Android'de bir drawable'ı adlandırmadığı her yerde gösterilir; 24 noktaya sığdırılır ve seçime göre renklendirilir. TSX'te `svg` bir SVG belgesi, `edge` ise `"bottom"`, `"leading"`, `"trailing"` veya `"automatic"` alır. Diğer yerlerde `mobile.TabBar` yer kaplamaz, bu yüzden orada `ui.Tabs` gösterin.
+`mobile.TabBar`, iOS ve Android'de sistemin sekme çubuğudur; `Items`, `Selected`, `OnChange` ve isteğe bağlı `Edge` (`mobile.TabBarBottom`, `mobile.TabBarLeading`, `mobile.TabBarTrailing` veya `mobile.TabBarAutomatic`) / `EdgeFunc` alanlarını alır. Her `mobile.TabBarItem` bir `Title` ve `Icon` içinde bir platform simge adı alır; `SVG: lucide.House()`, `Icon` iOS'ta bir SF Symbol'ü veya Android'de bir drawable'ı adlandırmadığı her yerde gösterilir; 24 noktaya sığdırılır ve seçime göre renklendirilir. Diğer yerlerde `mobile.TabBar` yer kaplamaz, bu yüzden orada `ui.Tabs` gösterin.
 
 `ui.SidebarShell`, kenar çubuğunun, alt bilgisinin, başlıklarının, içeriğinin ve sağ panelinin tuttuklarını sol ve sağ güvenli alandan kendisi uzak tutar, arka planları ise pencerenin kenarlarına kadar uzanır; bu yüzden onların içinde o kenarlardaki `core.EnvSafeArea` değeri 0'dır ve `ui.NavHeader` yan güvenli alanı dolgusuna ekler. Bir `ui.NavPage`'in veya bir `TabShell` bölümünün içeriği `PaddingEnv` ile güvenli alandan kendisi uzak durur; böylece tam taşan bir görüntü gibi kenarlara kadar uzanması gerekenler uzanabilir.
 

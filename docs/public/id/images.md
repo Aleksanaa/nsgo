@@ -19,11 +19,11 @@ core.Image{
 
 `core.Cover` mengisi kotak dan memotong bagian yang meluap; `core.Contain` memuat seluruh gambar agar pas, `core.Center` mempertahankan ukuran alaminya, dan `core.ScaleDown` mempertahankannya kecuali jika lebih besar daripada kotak. `BlurRadius` memburamkan gambar dalam satuan poin, `TintColor` mewarnai ulang pikselnya yang tidak transparan, dan `ObjectPosition` menempatkannya di dalam kotak.
 
-Bitmap yang diskalakan menggunakan sampling halus secara default. Atur `Sampling: core.ImageSamplingNearest` di Go atau `sampling="nearest"` di TSX untuk mempertahankan tepi tajam dari pixel art dan buffer piksel. Platform Apple, Windows, Linux, Android, dan web mendukung pengaturan ini; HarmonyOS dan mini program juga menerapkannya, meskipun hasilnya belum diuji di perangkat fisik. Untuk tepi piksel yang tepat di browser menggunakan CSS `pixelated`, skalakan ke bilangan bulat piksel perangkat per piksel sumber.
+Bitmap yang diskalakan menggunakan sampling halus secara default. Atur `Sampling: core.ImageSamplingNearest` untuk mempertahankan tepi tajam dari pixel art dan buffer piksel. Platform Apple, Windows, Linux, Android, dan web mendukung pengaturan ini; HarmonyOS dan mini program juga menerapkannya, meskipun hasilnya belum diuji di perangkat fisik. Untuk tepi piksel yang tepat di browser menggunakan CSS `pixelated`, skalakan ke bilangan bulat piksel perangkat per piksel sumber.
 
 `Source` mendeklarasikan ukuran yang digunakan tata letak: satu dimensi menurunkan dimensi lainnya, dan gambar tanpa ukuran bernilai 0 kali 0 hingga gaya memberinya ukuran. `core.ImageSource{Data: data, Size: core.Size{Width: 24, Height: 24}}` menampilkan byte yang disematkan dengan `go:embed`, dan `Size` memberi SVG ukuran intrinsiknya.
 
-Dengan [`desktop.WindowPointerPainted`](services.md), `HitTestAlpha: 0.5` membiarkan pointer menembus piksel yang tingkat opasitasnya kurang dari setengah pada macOS dan Windows. TSX mengatur ambang batas yang sama dengan `hitTestAlpha`.
+Dengan [`desktop.WindowPointerPainted`](services.md), `HitTestAlpha: 0.5` membiarkan pointer menembus piksel yang tingkat opasitasnya kurang dari setengah pada macOS dan Windows.
 
 ## Frame yang digambar aplikasi
 

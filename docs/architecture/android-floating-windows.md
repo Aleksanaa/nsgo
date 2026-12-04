@@ -50,7 +50,7 @@ The default window level is the platform overlay level. The API does not offer a
 
 ## Security and data
 
-Overlay content is a high-risk capability because it can obscure other apps or capture touches, so it is a capability of its own, `AccessOverlay`, which a host's `Access` may withhold and which TSX packages cannot declare. The runtime records no screenshots, keystrokes or other apps' content. An overlay receives only its own touch events and the app's declared host messages; what its content asks of an activity, such as a picker, answers as with no activity, and its alerts show over other apps.
+Overlay content is a high-risk capability because it can obscure other apps or capture touches, so it is a capability of its own, `AccessOverlay`, which a host's `Access` may withhold and nsgo-tsx's packages cannot declare. The runtime records no screenshots, keystrokes or other apps' content. An overlay receives only its own touch events and the app's declared host messages; what its content asks of an activity, such as a picker, answers as with no activity, and its alerts show over other apps.
 
 ## Other targets and tests
 
@@ -75,6 +75,6 @@ The user confirmed these on 2026-11-15, taking the answer the design proposes fo
 1. The first release has one overlay surface per app: `OpenOverlay` returns nil while one is open.
 2. The service is a `specialUse` foreground service with an ongoing, low-importance notification titled with the app's name, which runs without the notification permission on Android 13 and later; the design proposed no type, and this is the most conservative one that fits an overlay, which no other type describes.
 3. Process death does not restore the overlay: the app opens it again.
-4. System overlay is a separate `AccessOverlay` capability, and sandboxed TSX packages cannot use it; the design proposed no answer, and this is the most conservative one.
+4. System overlay is a separate `AccessOverlay` capability, and nsgo-tsx's sandboxed packages cannot use it; the design proposed no answer, and this is the most conservative one.
 5. Beyond the default, passive, focusable and screen-reader-visible overlays ship first, as options of their own.
 6. iOS and the desktops answer unavailable, pointing nowhere: Picture in Picture and Live Activities keep their own APIs, and desktops keep `desktop.OpenPanel` rather than share this one.

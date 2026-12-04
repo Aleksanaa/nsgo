@@ -17,7 +17,7 @@ Stellen Sie das erzeugte Verzeichnis über HTTP bereit. Release-Assets tragen In
 
 Eine `core.View` oder ein `core.Text` mit `Role: core.RoleHeader` wird zu `h1` bis `h6`, ausgewählt über `AccessibilityLevel`; ohne Ebene wird daraus `h2`. Markdown-Überschriften aus `base/textview` tragen ihre Ebenen mit. Die Überschriftenabstände und Schriften des Browsers ändern das Styling der App nicht.
 
-`base.Link` und `ui.Link` veröffentlichen ihr `Href` als Anker. Ein gewöhnlicher Klick führt `OnOpen` und `OnPress` der App aus; ein Mittelklick oder ein Klick mit Modifikatortaste verwendet die Link-Aktion des Browsers. Der Browser stellt sein Link-Kontextmenü bereit, sofern die App `OnContextMenu` nicht behandelt. Ein deaktivierter Link hat keine aktive Adresse. Für eine eigene View mit Link-Rolle setzen Sie `core.View.Web` auf `core.WebViewProps{Href: "/notes"}` oder binden `HrefFunc`. TSX verwendet `web={{href: "/notes"}}`; Überschriften verwenden `accessibilityLevel={1}`. Unsichere ausführbare URL-Schemata werden abgelehnt. Eingegrenzte Inhalte halten die Navigation in ihren eigenen Press-Handlern und geben keine Browser-Adresse bekannt.
+`base.Link` und `ui.Link` veröffentlichen ihr `Href` als Anker. Ein gewöhnlicher Klick führt `OnOpen` und `OnPress` der App aus; ein Mittelklick oder ein Klick mit Modifikatortaste verwendet die Link-Aktion des Browsers. Der Browser stellt sein Link-Kontextmenü bereit, sofern die App `OnContextMenu` nicht behandelt. Ein deaktivierter Link hat keine aktive Adresse. Für eine eigene View mit Link-Rolle setzen Sie `core.View.Web` auf `core.WebViewProps{Href: "/notes"}` oder binden `HrefFunc`. Unsichere ausführbare URL-Schemata werden abgelehnt. Eingegrenzte Inhalte halten die Navigation in ihren eigenen Press-Handlern und geben keine Browser-Adresse bekannt.
 
 ## Seitenmetadaten
 
@@ -32,7 +32,7 @@ core.Group{
 
 `TitleFunc` und `DescriptionFunc` folgen Signals. Später sichtbare Heads überschreiben die Felder, die sie setzen, und erben die übrigen. Das Ausblenden oder Entfernen einer Seite stellt frühere Heads wieder her; das Entfernen aller Heads stellt das ursprüngliche Dokument wieder her. Ein leeres statisches Feld erbt; eine Funktion, die einen leeren String zurückgibt, leert es. Ein Head fügt keinen Layout-Knoten hinzu. Native Zielplattformen, eingebettete Apps und eingegrenzte Inhalte lassen das Dokument ihres Hosts unverändert.
 
-Importieren Sie in TSX `Head` aus `nsgo/web` und schreiben Sie `<Head title={title()} description="Your saved notes" />`. Für statische HTML-Vorschauen rendern Sie jede URL im Rahmen des Deployments der Website vorab; `Head` aktualisiert das laufende Dokument.
+Für statische HTML-Vorschauen rendern Sie jede URL im Rahmen des Deployments der Website vorab; `Head` aktualisiert das laufende Dokument.
 
 ## Assets von einem CDN ausliefern
 

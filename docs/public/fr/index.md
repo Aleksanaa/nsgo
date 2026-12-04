@@ -4,7 +4,7 @@ description: Ce qu’est NSGo, sur quoi il s’exécute et comment il fonctionne
 order: 1
 ---
 
-NSGo est un framework d’interface utilisateur native multiplateforme écrit en Go. Vous écrivez une application une seule fois, en Go ou en TSX, et elle s’exécute sur iOS et ses App Clips, tvOS, watchOS, Android, macOS, Windows, Linux et le web, dessinée par les propres vues de chaque plateforme. Les applications Go s’exécutent aussi dans les mini-programmes WeChat, QQ, Alipay et Douyin, à titre expérimental : ces plateformes limitent une application à 2 Mo, ce que les applications plus volumineuses dépassent. HarmonyOS exécute les applications Go en aperçu, dessinées par ArkUI.
+NSGo est un framework d’interface utilisateur native multiplateforme écrit en Go. Vous écrivez une application une seule fois, en Go, et elle s’exécute sur iOS et ses App Clips, tvOS, watchOS, Android, macOS, Windows, Linux et le web, dessinée par les propres vues de chaque plateforme. Les applications Go s’exécutent aussi dans les mini-programmes WeChat, QQ, Alipay et Douyin, à titre expérimental : ces plateformes limitent une application à 2 Mo, ce que les applications plus volumineuses dépassent. HarmonyOS exécute les applications Go en aperçu, dessinées par ArkUI.
 
 ## Ce que vous écrivez
 
@@ -20,7 +20,7 @@ func Root(cx *core.Scope) core.Node {
 }
 ```
 
-La même application peut être écrite en TSX et stylisée avec des classes Tailwind ([Applications TSX](tsx.md)).
+La même application peut être écrite en TSX et stylisée avec des classes Tailwind ([Applications TSX](https://github.com/nsgo-dev/nsgo-tsx)).
 
 ## Comment cela fonctionne
 
@@ -48,7 +48,7 @@ Chaque page répond à une question. Un exemple de code est un fragment de compo
 - **Démarrer** : [installation](getting-started.md), puis des exemples d’applications construites étape par étape, [une application de tâches](tutorials/todo.md), [une application de notes](tutorials/notes.md) et [les dépôts GitHub populaires](tutorials/repos.md).
 - **Chaîne d’outils** : [exécution et débogage](debugging.md), [tests](testing.md), [compilation et distribution](building.md) et [intégration](embedding.md).
 - **Composants** : [les composants les plus utilisés](ui.md), leurs variantes, leurs états et leur accessibilité.
-- **Concepts clés** : [composants et état](components.md), [mise en page](layout.md), [styles](styles.md), [texte](text.md), [listes](lists.md), [navigation](navigation.md), [formulaires](forms.md), [localisation](localization.md), [TSX](tsx.md) et le reste.
+- **Concepts clés** : [composants et état](components.md), [mise en page](layout.md), [styles](styles.md), [texte](text.md), [listes](lists.md), [navigation](navigation.md), [formulaires](forms.md), [localisation](localization.md) et le reste.
 - **Fonctionnalités plateforme** : [services de la plateforme](services.md), [notifications](notifications.md), [retour haptique](haptics.md), [widgets](widgets.md), [Live Activities](live-activities.md) et [autorisations](permissions.md).
 - **Écrire des composants** : [composants pour les applications d’autres personnes](authoring/index.md), sans style et stylisés.
 - **Contribuer** : [compiler NSGo depuis les sources](contributing.md), s’y retrouver dans le dépôt et proposer une modification.

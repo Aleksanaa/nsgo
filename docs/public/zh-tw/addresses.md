@@ -43,14 +43,3 @@ web:
 
 在其他目標平台上，`AppURL` 會保存開啟該應用程式的最後一個連結或 `SetAppURL` 所儲存的值；設定該值不會變更原生視窗或系統瀏覽器。小程式同樣會保存此值，而不會變更其宿主平台的路由。
 
-TSX 使用相同的狀態介面：
-
-```tsx
-import { UrlScheme } from "nsgo";
-
-UrlScheme.url();
-UrlScheme.setUrl("/films/42", { history: "push" });
-const stop = UrlScheme.on("change", ({ url, reason }) => {
-  // Update the app's route from the browser's choice.
-});
-```

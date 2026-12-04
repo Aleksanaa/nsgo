@@ -4,13 +4,13 @@ description: "NSGo'nun NSH, MyGo ve diğer UI çerçevelerinin yanındaki yeri v
 order: 2
 ---
 
-NSGo'nun UI çerçeveleri arasındaki yeri üç tercihe dayanır: uygulamalar Go ile (veya onun üzerinde TSX ile) yazılır, her platform kendi görünümleriyle çizer ve tek bir kod tabanı telefonları, masaüstlerini ve web'i kapsar. Diğer çerçeveler başka tercihler yapar ve her tercihin bir bedeli vardır.
+NSGo'nun UI çerçeveleri arasındaki yeri üç tercihe dayanır: uygulamalar Go ile (veya onun üzerinde [TSX](https://github.com/nsgo-dev/nsgo-tsx) ile) yazılır, her platform kendi görünümleriyle çizer ve tek bir kod tabanı telefonları, masaüstlerini ve web'i kapsar. Diğer çerçeveler başka tercihler yapar ve her tercihin bir bedeli vardır.
 
 ## Bir bakışta
 
 | Çerçeve | Dil | Çizim yöntemi | Hedefler |
 | --- | --- | --- | --- |
-| NSGo | Go, TSX | Her platformun kendi görünümleri | iOS, App Clips, tvOS, watchOS, Android, macOS, Windows, Linux, web; deneysel olarak mini programlar |
+| NSGo | Go; TSX ([NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx)) | Her platformun kendi görünümleri | iOS, App Clips, tvOS, watchOS, Android, macOS, Windows, Linux, web; deneysel olarak mini programlar |
 | [NSH](https://nsh.dev) | Rust, TSX | Her platformun kendi görünümleri | iOS, Android, macOS, Windows, Linux, web, GPUI uygulamaları, terminaller; topluluk platformları üzerinden HarmonyOS ve WeChat mini programları |
 | [MyGo](https://github.com/egoist/mygo) | Go, web sayfaları | Kendi GPU işleyicisi veya sistem web görünümü | macOS, Windows, Linux, web |
 | [Fyne](https://fyne.io), [Gio](https://gioui.org) | Go | Kendi işleyicileri | Masaüstleri, telefonlar, web |
@@ -34,19 +34,19 @@ NSGo'nun UI çerçeveleri arasındaki yeri üç tercihe dayanır: uygulamalar Go
 - **Her platformun kendi güncellemeleri.** macOS'ta Sparkle, Windows'ta WinSparkle bir sonraki sürümü indirir, doğrular ve kurar; Linux ve Android'de uygulama yeni sürümü bulup sürüm sayfasını açar; iOS'ta ise App Store günceller. Bir mağazadan kurulan uygulama o mağazaya bırakılır ([güncellemeler](building.md#güncellemeler)).
 - **Her platform.** Telefonlar, tabletler, TV'ler, saatler, masaüstleri ve web; iOS App Clips, iPhone ve Mac widget'ları ve deneysel olarak WeChat, QQ, Alipay ve Douyin mini programlarıyla birlikte tek bir motoru ve tek bir API'yi paylaşır.
 - **Gömme.** Bir NSGo uygulaması mevcut bir iOS, Android, Go masaüstü veya web uygulamasının içinde bir görünüm olarak yer alabilir ve uygulamanın ekran ekran taşınmasını sağlar ([gömme](embedding.md)).
-- **Hızlı geliştirme döngüsü.** Bir Go dosyasını kaydetmek uygulamayı yeniden derler ve başlatır; bir TSX değişikliği çalışan uygulamayı yerinde günceller ve durumunu korur; derleme hataları ve işleme sırasındaki panikler uygulamanın üzerinde gösterilir ([çalıştırma ve hata ayıklama](debugging.md)).
+- **Hızlı geliştirme döngüsü.** Bir Go dosyasını kaydetmek uygulamayı yeniden derler ve başlatır; derleme hataları ve işleme sırasındaki panikler uygulamanın üzerinde gösterilir ([çalıştırma ve hata ayıklama](debugging.md)).
 - **Her yerde tek bir test kümesi.** Testler denetimleri kullanıcılar gibi metin veya role göre bulup kullanır; penceresiz olarak hızla çalışabileceği gibi, her hedefte gerçek pencerelerde platformun kendi girdisiyle değişiklik yapmadan çalışıp ekran görüntüsü de alabilir ([test etme](testing.md)).
 - **Yerleşik yerelleştirme.** Bir uygulamanın ve bileşenlerinin sözcükleri kataloglarda tutulur; sahte yerel ayarlar çevrilmemiş, kesilmiş veya sağdan sola yazıma hazır olmayan yerleri bulur ([yerelleştirme](localization.md)).
 - **Go ile gölgelendiriciler.** `core.Shader` her platformda Go sözdizimiyle veya WGSL ile yazılmış GPU gölgelendiricilerini çalıştırır ([tuval](canvas.md#gölgelendiriciler-shaders)).
-- **İstendiğinde TSX.** Ekranlar, Go bileşenleriyle aynı motor üzerinde Tailwind sınıflarıyla TSX olarak yazılabilir.
+- **İstendiğinde TSX.** Ekranlar, Go bileşenleriyle aynı motor üzerinde Tailwind sınıflarıyla [TSX](https://github.com/nsgo-dev/nsgo-tsx) olarak yazılabilir.
 
 ## Zayıf yönler
 
-- **Erken aşama.** 0.1.0 ilk sürümdür ve API henüz kararlı değildir; [yol haritası](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md), çalışma zamanında dağıtılan TSX için yığın sınırı gibi eksik olanları listeler.
+- **Erken aşama.** 0.1.0 ilk sürümdür ve API henüz kararlı değildir; [yol haritası](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md), eksik olanları listeler.
 - **Küçük bir ekosistem.** Flutter, React Native veya Qt'nin yanında çevrimiçi ortamda az sayıda üçüncü taraf bileşen, örnek veya yanıt bulunur.
 - **Platformlar farklıdır.** Yerel görünümler platformlar arasında küçük farklar anlamına gelir; bu yüzden bir uygulamanın her birinde kontrol edilmesi gerekir. Kendi çizimini yapan bir çerçeve her yerde aynı görünür.
 - **Kendi köprüleri.** Android'de Go programı Java çalışma zamanının yanında çalışır ve onunla borular (pipes) üzerinden haberleşir; Linux'ta ise kullanıcıların GTK 4.14 veya daha yenisine ihtiyacı vardır.
-- **TSX yorumlanır.** TSX, Go ile yazılmış bir JavaScript yorumlayıcısı olan moejs içinde çalışır; bu da React Native veya Electron'un kullandığı motorlardan daha yavaştır.
+- **TSX yorumlanır.** [TSX](https://github.com/nsgo-dev/nsgo-tsx), Go ile yazılmış bir JavaScript yorumlayıcısı olan moejs içinde çalışır; bu da React Native veya Electron'un kullandığı motorlardan daha yavaştır.
 
 ## NSH
 

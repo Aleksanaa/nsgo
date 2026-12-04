@@ -42,7 +42,7 @@ gallery 覆盖其余组件：表格、图表、代码编辑器、富文本、终
 
 `base/terminal.View` 支持 Command+单击（Windows 和 Linux 上为 Control+单击）打开已有本地路径，与 URL 链接一样。相对路径按 shell 通过 OSC 7 报告的工作目录解析；本地 shell 尚未报告时使用 `terminal.Options.Dir`，未设置则使用主目录。含空格的文件名需加引号。远程目录主机和未报告本地目录的连接不会映射到本地文件。文件及文件夹通过 `Scope.OpenFile` 打开；URL 仍通过 `Scope.OpenURL` 和嵌入宿主的 URL 处理器。
 
-`base/terminal.View` 默认拒绝程序读取或写入剪贴板。应用允许后，再设置 `AllowClipboardRead` 和 `AllowClipboardWrite`；仍需通过请求视图的 `AccessClipboard` 权限检查。TSX 的 `Terminal` 也有同名属性，修改它们不会重启会话。授权界面由应用提供。用户主动粘贴时，可独立向使用 Kitty 剪贴板协议（模式 5522）的程序提供文本/PNG 快照；一次性密码只能读取这份快照。未启用该模式的程序仍收到普通括号粘贴文本。剪贴板图像能力取决于平台服务；不提供 X11 主选择区。
+`base/terminal.View` 默认拒绝程序读取或写入剪贴板。应用允许后，再设置 `AllowClipboardRead` 和 `AllowClipboardWrite`；仍需通过请求视图的 `AccessClipboard` 权限检查。授权界面由应用提供。用户主动粘贴时，可独立向使用 Kitty 剪贴板协议（模式 5522）的程序提供文本/PNG 快照；一次性密码只能读取这份快照。未启用该模式的程序仍收到普通括号粘贴文本。剪贴板图像能力取决于平台服务；不提供 X11 主选择区。
 
 ## 可复制组件
 

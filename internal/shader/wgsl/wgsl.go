@@ -1,4 +1,4 @@
-// Package wgsl compiles the shaders TSX apps write in WGSL, as NSH's are,
+// Package wgsl compiles shaders written in WGSL, as NSH's are,
 // into package shaderir's programs, which every backend draws as it draws
 // a Kage program (package shader).
 //

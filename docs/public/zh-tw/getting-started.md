@@ -35,8 +35,6 @@ go tool nsgo init
 | `nsgo.yaml` | 應用程式的名稱、ID、版本與目標平台 |
 | `.gitignore` | 忽略 `nsgo` 寫入的 `.nsgo/` 和 `dist/`；目錄中已有的 `.gitignore` 保持不變 |
 
-改用 `go tool nsgo init -template github.com/nsgo-dev/nsgo#tsx` 則會產生 TSX 應用程式，而 `-template github.com/nsgo-dev/nsgo#tsx-mixed` 會產生一個以 TSX 為進入點並使用自有 Go 元件的 Go 應用程式。
-
 給兩個參數時，分別是範本和目錄：`nsgo init platformer2d hello` 等同於 `nsgo init -template platformer2d hello`。既不是內建範本也不是模組路徑的範本名稱（例如 `platformer2d`）指 [NSGo Game](https://github.com/nsgo-dev/game) 中同名的範本，即模組 `github.com/nsgo-dev/game/template/<name>`，可以加上 `@version`：`nsgo init platformer2d mygame`。
 
 新增函式庫時，請用 `nsgo add <模組>` 取代 `go get`：它會在寫入前先列出 `go.mod` 與 `go.sum` 將有的變化，而且絕不會把專案的 NSGo 移到正式版本之外（[新增函式庫](building.md#新增函式庫)）。
@@ -59,7 +57,7 @@ go tool nsgo init -template example.com/my-template@v1.2.0 -module example.com/h
 go tool nsgo dev
 ```
 
-`dev` 會為目前這台機器建置並開啟應用程式。每次儲存時都會重新建置並重啟應用程式；若僅修改 TSX，則會直接在執行中的應用程式內就地更新。若建置失敗，畫面頂層會顯示錯誤訊息，並附帶複製錯誤與重新建置的按鈕。
+`dev` 會為目前這台機器建置並開啟應用程式。每次儲存時都會重新建置並重啟應用程式。若建置失敗，畫面頂層會顯示錯誤訊息，並附帶複製錯誤與重新建置的按鈕。
 
 使用 `-target` 在其他平台上執行：
 

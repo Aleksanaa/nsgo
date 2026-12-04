@@ -44,7 +44,7 @@ return core.View{Children: []core.Node{
 
 `LabelledBy: []*core.Ref{label, requirement}` nomeia um controle a partir de vários elementos visíveis na ordem fornecida, com prioridade sobre `Label`; ele não encaminha pressionamentos. Caso contrário, `Label` prevalece sobre nomes implícitos de `LabelFor`, cuja ordem segue a árvore. Atualizações de texto, movimentações, ocultação, remoção e remontagem atualizam a relação. Referências ausentes, repetidas, cíclicas e ocultas são ignoradas; associações permanecem dentro de uma mesma superfície e escopo de confinamento. Um rótulo não pode ativar um controle atrás de um modal.
 
-Botões, caixas de seleção, botões de opção, interruptores, selects e entradas numéricas de `base` e `ui` repassam `Ref` e `LabelledBy` ao seu controle; controles deslizantes expõem `ThumbRef` e `StartThumbRef`. Em TSX, use `labelFor={field()}` e `labelledBy={[label()]}` com sinais de nó preenchidos por `ref={node => field.set(node)}`, para que um rótulo antes de seu campo seja atualizado quando esse campo for montado.
+Botões, caixas de seleção, botões de opção, interruptores, selects e entradas numéricas de `base` e `ui` repassam `Ref` e `LabelledBy` ao seu controle; controles deslizantes expõem `ThumbRef` e `StartThumbRef`.
 
 ## Ações
 

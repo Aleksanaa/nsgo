@@ -16,7 +16,6 @@ NSGo 是一个 Go module。应用从上层导入它的包；各平台的后端�
 | `base` | 无样式组件，每个一个文件，复杂组件各自成包（`base/dock`、`base/editor`） |
 | `ui` | 带外观的 `base` 组件，以及 `ui/chat` 等包 |
 | `mobile`、`desktop` | 只有手机或只有桌面才有的功能 |
-| `tsx` | TSX 应用、它的打包器和编译器，以及它导入的模块 |
 | `i18n`、`*/locales` | 消息目录和由它生成的代码 |
 | `nsgotest` | 像用户一样操作的测试，无头或在平台上运行 |
 | `internal/engine`、`internal/driver`、`internal/layout` | 引擎 goroutine、挂载协议和布局 |

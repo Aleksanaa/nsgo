@@ -49,15 +49,6 @@ Markdown uses an `inlineImage` leaf when the schema defines it and an image shar
 - A handle the app places carries blocks through the session: `DragBlock` selects the block at a position, a defining parent standing for its first child (a list item for its paragraph), or takes the siblings a selection covers; `DragTo` moves a drop cursor before or after the innermost block at the pointer's height whose parent takes them, else beside the nearest, and `EndDrag` moves them with `MoveBlocks`, one undo step. The three take surface points, as `PageCoordsAtPos` and `PosAtPageCoords` answer. A selection dragged with Mod held across blocks covers them whole on release.
 - The gap cursor is a line on the block after the gap, or under the one before; a press above, between or below the blocks of a container offers the plugins the gap's position.
 
-## TSX
-
-`tsx/richeditor` gives TSX sessions in `nsgo/base`, and `tsx/ui/richeditor` `nsgo/ui`'s styled `RichEditor`:
-
-- `createRichEditor({ extensions, markdown | html | json, plugins, editable, openLink })` makes a `RichEditorSession`, of `StarterKit` and `TableKit` when it lists none. Its methods run and check commands, read the document in each format, the selection, attributes and suggestions, answer the geometry queries, drive a handle's drag and `on(event, f)` hears `revision`, `update`, `selectionUpdate`, `transaction`, `focus`, `blur` and `destroy`. `<RichEditor editor={editor} />` shows it.
-- Commands are `RichCommand`s, data resolved in the editor that runs them: `command(name, args)` names one of its extensions', and `chain`, `first`, `toggleMark`, `setBlockType`, `wrapIn`, `insertText`, `insertContent`, `setTextSelection`, `setNodeSelection`, `moveBlocks`, `selectAll`, `undo` and others are the kernel's. A name or type the editor lacks throws a `TypeError`, a position outside the document a `RangeError`.
-- `StarterKit`, `TableKit`, `Mention` and `CharacterCount` make the built-in extensions from Tiptap's options, `false` leaving a part out, and `configure` merges options deeply. `defineExtension` declares the app's: a node or mark named after it, and `addOptions`, `addGlobalAttributes`, `addKeyboardShortcuts`, `addCommands`, `addInputRules` and `addProseMirrorPlugins`, functions of its options run once as an editor is made. Bindings to names or types the schema lacks make `createRichEditor` throw.
-- A plugin is an object of the app's hooks, called with the editor: `keys`, `handleKeyDown`, `handleTextInput`, `handleClick`, `handlePaste`, `decorations` (widgets are JSX), `filterTransaction`, and `appendTransaction`, whose command runs on the state the transactions left.
-
 ## Where NSGo departs from NSH
 
 | NSH | NSGo | Why |
@@ -68,5 +59,5 @@ Markdown uses an `inlineImage` leaf when the schema defines it and an image shar
 | Paste rules | Pasted text with Markdown's syntax reads as Markdown | One parser for the same marks |
 | Keymaps resolve `Mod` | The view does, through `core`'s `mod` | The kernel stays free of the platform, and the web's platform is the page's |
 | `ProseMirror` plugins after the keymap | Extensions' plugins before it | A suggestion's list and a cell selection take Enter and Backspace before they edit |
-| JS hooks called only in the app's own calls, input posted to JS | Hooks called in place, on the engine goroutine | moejs runs there anyway; posting would split one key's handling across turns |
+| JS hooks called only in the app's own calls, input posted to JS | Hooks called in place, on the engine goroutine | Posting would split one key's handling across turns |
 | `StarterKit.configure(...)` on classes | `StarterKit(options)` and `configure` on what it returns | Go registers functions and classes, not classes standing for values |

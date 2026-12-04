@@ -4,13 +4,13 @@ description: Vị trí của NSGo bên cạnh NSH, MyGo và các UI framework kh
 order: 2
 ---
 
-Vị trí của NSGo giữa các UI framework bắt nguồn từ ba lựa chọn: ứng dụng được viết bằng Go (hoặc TSX ở tầng trên), mỗi nền tảng vẽ giao diện bằng các view gốc của chính nó, và một codebase duy nhất bao phủ điện thoại, máy tính để bàn và web. Các framework khác đưa ra những lựa chọn khác nhau, và mỗi lựa chọn đều có cái giá của nó.
+Vị trí của NSGo giữa các UI framework bắt nguồn từ ba lựa chọn: ứng dụng được viết bằng Go (hoặc [TSX](https://github.com/nsgo-dev/nsgo-tsx) ở tầng trên), mỗi nền tảng vẽ giao diện bằng các view gốc của chính nó, và một codebase duy nhất bao phủ điện thoại, máy tính để bàn và web. Các framework khác đưa ra những lựa chọn khác nhau, và mỗi lựa chọn đều có cái giá của nó.
 
 ## Tổng quan
 
 | Framework | Ngôn ngữ | Vẽ bằng | Nền tảng đích |
 | --- | --- | --- | --- |
-| NSGo | Go, TSX | View gốc của từng nền tảng | iOS, App Clips, tvOS, watchOS, Android, macOS, Windows, Linux, web; mini program ở mức thử nghiệm |
+| NSGo | Go; TSX ([NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx)) | View gốc của từng nền tảng | iOS, App Clips, tvOS, watchOS, Android, macOS, Windows, Linux, web; mini program ở mức thử nghiệm |
 | [NSH](https://nsh.dev) | Rust, TSX | View gốc của từng nền tảng | iOS, Android, macOS, Windows, Linux, web, ứng dụng GPUI, terminal; HarmonyOS và WeChat mini program thông qua các nền tảng cộng đồng |
 | [MyGo](https://github.com/egoist/mygo) | Go, trang web | Trình kết xuất GPU riêng hoặc webview hệ thống | macOS, Windows, Linux, web |
 | [Fyne](https://fyne.io), [Gio](https://gioui.org) | Go | Trình kết xuất riêng | Máy tính để bàn, điện thoại, web |
@@ -34,19 +34,19 @@ Vị trí của NSGo giữa các UI framework bắt nguồn từ ba lựa chọn
 - **Cơ chế cập nhật riêng của từng nền tảng.** Trên macOS có Sparkle và trên Windows có WinSparkle để tải về, xác minh và cài đặt phiên bản tiếp theo; trên Linux và Android ứng dụng tìm thấy bản mới và mở trang phát hành; trên iOS thì App Store đảm nhận. Ứng dụng được cài từ kho ứng dụng sẽ do chính kho đó cập nhật ([cập nhật](building.md#cập-nhật)).
 - **Mọi nền tảng.** Điện thoại, máy tính bảng, TV, đồng hồ, máy tính để bàn và web dùng chung một engine và một API, cùng với iOS App Clips, widget trên iPhone và Mac, và ở mức thử nghiệm là các mini program WeChat, QQ, Alipay và Douyin.
 - **Nhúng vào ứng dụng có sẵn.** Một ứng dụng NSGo có thể đặt như một view trong ứng dụng iOS, Android, Go desktop hoặc web hiện có, giúp chuyển đổi dần từng màn hình một ([nhúng ứng dụng](embedding.md)).
-- **Vòng lặp phát triển nhanh.** Lưu một tệp Go sẽ tự động build lại và khởi động lại ứng dụng; thay đổi TSX cập nhật ngay vào ứng dụng đang chạy mà vẫn giữ nguyên trạng thái; lỗi build và panic khi kết xuất hiển thị trực tiếp lên trên ứng dụng ([chạy và gỡ lỗi](debugging.md)).
+- **Vòng lặp phát triển nhanh.** Lưu một tệp Go sẽ tự động build lại và khởi động lại ứng dụng; lỗi build và panic khi kết xuất hiển thị trực tiếp lên trên ứng dụng ([chạy và gỡ lỗi](debugging.md)).
 - **Một bộ kiểm thử dùng cho mọi nơi.** Các bài kiểm thử tìm và thao tác với điều khiển theo văn bản hoặc vai trò như người dùng thật, chạy nhanh không cần cửa sổ, hoặc giữ nguyên không đổi để chạy trong cửa sổ thật trên từng nền tảng đích với đầu vào gốc của nền tảng đó và lưu ảnh chụp màn hình ([kiểm thử](testing.md)).
 - **Hỗ trợ bản địa hóa tích hợp sẵn.** Từ ngữ của ứng dụng và các thành phần nằm trong các danh mục (catalog), và các ngôn ngữ giả (pseudo-locale) giúp phát hiện nội dung chưa dịch, bị cắt chữ hoặc chưa sẵn sàng cho bố cục phải-sang-trái ([bản địa hóa](localization.md)).
 - **Viết shader bằng Go.** `core.Shader` chạy các GPU shader được viết bằng cú pháp Go hoặc WGSL trên mọi nền tảng ([canvas](canvas.md#shader)).
-- **Dùng TSX khi muốn.** Các màn hình có thể viết bằng TSX cùng các lớp Tailwind, chạy trên cùng một engine với các thành phần Go.
+- **Dùng TSX khi muốn.** Các màn hình có thể viết bằng [TSX](https://github.com/nsgo-dev/nsgo-tsx) cùng các lớp Tailwind, chạy trên cùng một engine với các thành phần Go.
 
 ## Điểm yếu
 
-- **Còn non trẻ.** 0.1.0 là bản phát hành đầu tiên và API chưa ổn định; [lộ trình phát triển](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md) liệt kê những gì còn thiếu, chẳng hạn như giới hạn heap cho TSX được tải lúc chạy.
+- **Còn non trẻ.** 0.1.0 là bản phát hành đầu tiên và API chưa ổn định; [lộ trình phát triển](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md) liệt kê những gì còn thiếu.
 - **Hệ sinh thái nhỏ.** Chưa có nhiều thành phần bên thứ ba, ví dụ hay câu trả lời trên mạng so với Flutter, React Native hay Qt.
 - **Khác biệt giữa các nền tảng.** Dùng view gốc đồng nghĩa với việc có những khác biệt nhỏ giữa các nền tảng, nên ứng dụng cần được kiểm tra trên từng nền tảng. Một framework tự vẽ giao diện sẽ trông giống hệt nhau ở mọi nơi.
 - **Cầu nối riêng.** Trên Android, chương trình Go chạy song song với Java runtime và giao tiếp qua pipe, còn trên Linux người dùng cần GTK 4.14 trở lên.
-- **TSX chạy qua trình thông dịch.** TSX chạy trong moejs — một trình thông dịch JavaScript viết bằng Go — nên chậm hơn các engine mà React Native hay Electron sử dụng.
+- **TSX chạy qua trình thông dịch.** [TSX](https://github.com/nsgo-dev/nsgo-tsx) chạy trong moejs — một trình thông dịch JavaScript viết bằng Go — nên chậm hơn các engine mà React Native hay Electron sử dụng.
 
 ## NSH
 

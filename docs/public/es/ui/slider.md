@@ -42,8 +42,6 @@ Usa `MinFunc`, `MaxFunc` y `StepFunc` cuando el rango o el paso cambian, como cu
 ui.Slider{Value: position.Get, OnChange: position.Set, MaxFunc: duration.Get, Label: "Position"}
 ```
 
-En TSX, `min={minimum()}`, `max={duration()}` y `step={step()}` siguen a sus señales en su lugar; `max={0}` colapsa el rango, tal como hace un `MaxFunc` que devuelve 0.
-
 ## Dirección
 
 `Axis: base.Vertical` coloca el control deslizante en vertical, con su mínimo en la parte inferior; dale una altura en `Style`. `Inverted` coloca el mínimo en el extremo opuesto: la parte superior de un control deslizante vertical, el extremo final de uno horizontal. Las teclas de flecha a lo largo de la pista siguen la dirección. `ui.Progress` acepta los mismos `Axis` e `Inverted`.

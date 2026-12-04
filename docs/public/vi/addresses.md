@@ -43,14 +43,3 @@ Một ứng dụng nhúng bên trong trang khác sẽ lưu giữ địa chỉ c�
 
 Trên các nền tảng đích khác, `AppURL` lưu giữ liên kết cuối cùng được mở bằng ứng dụng hoặc giá trị do `SetAppURL` lưu lại; việc thiết lập giá trị này không làm thay đổi cửa sổ gốc hay trình duyệt hệ thống. Các mini program cũng lưu giữ giá trị này mà không làm thay đổi tuyến đường của ứng dụng chủ.
 
-TSX cũng dùng chung trạng thái này:
-
-```tsx
-import { UrlScheme } from "nsgo";
-
-UrlScheme.url();
-UrlScheme.setUrl("/films/42", { history: "push" });
-const stop = UrlScheme.on("change", ({ url, reason }) => {
-  // Update the app's route from the browser's choice.
-});
-```

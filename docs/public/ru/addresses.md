@@ -43,14 +43,3 @@ web:
 
 На остальных целевых платформах `AppURL` хранит последнюю ссылку, которой было открыто приложение, либо значение, сохранённое через `SetAppURL`; изменение адреса не влияет на нативное окно или системный браузер. Мини-приложения также хранят это значение, не изменяя маршруты своего хоста.
 
-В TSX используется то же состояние:
-
-```tsx
-import { UrlScheme } from "nsgo";
-
-UrlScheme.url();
-UrlScheme.setUrl("/films/42", { history: "push" });
-const stop = UrlScheme.on("change", ({ url, reason }) => {
-  // Update the app's route from the browser's choice.
-});
-```

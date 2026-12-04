@@ -1,6 +1,6 @@
 # Shaders
 
-`core.Shader` fills its box with a fragment shader the GPU runs for each pixel; `ShaderEffect`, `ShaderTransition`, `ScreenEffect`, `ScreenTransition` and a page's or a dialog's `TransitionShader` draw views through one, from pictures the platform takes of them. Go apps write shaders in Ebitengine's Kage or in WGSL, TSX apps in WGSL, as NSH's. What animates runs on the platform's frame clock. Read this before changing `core/shader.go`, `core/shadereffect.go`, `internal/shader`, `internal/shaderir` or a backend's shader view or effects.
+`core.Shader` fills its box with a fragment shader the GPU runs for each pixel; `ShaderEffect`, `ShaderTransition`, `ScreenEffect`, `ScreenTransition` and a page's or a dialog's `TransitionShader` draw views through one, from pictures the platform takes of them. Apps write shaders in Ebitengine's Kage or in WGSL, as NSH's. What animates runs on the platform's frame clock. Read this before changing `core/shader.go`, `core/shadereffect.go`, `internal/shader`, `internal/shaderir` or a backend's shader view or effects.
 
 ## Languages
 

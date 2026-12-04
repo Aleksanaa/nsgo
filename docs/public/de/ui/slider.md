@@ -42,8 +42,6 @@ Verwenden Sie `MinFunc`, `MaxFunc` und `StepFunc`, wenn sich der Bereich oder de
 ui.Slider{Value: position.Get, OnChange: position.Set, MaxFunc: duration.Get, Label: "Position"}
 ```
 
-In TSX folgen `min={minimum()}`, `max={duration()}` und `step={step()}` ihren Signals an Ort und Stelle; `max={0}` lässt den Bereich zusammenfallen, wie es ein `MaxFunc` tut, das 0 zurückgibt.
-
 ## Richtung
 
 `Axis: base.Vertical` stellt den Slider auf, mit seinem Minimum unten; geben Sie ihm in `Style` eine Höhe. `Inverted` legt das Minimum an das andere Ende: nach oben bei einem vertikalen Slider, ans Ende bei einem horizontalen. Die Pfeiltasten entlang der Spur folgen der Richtung. `ui.Progress` akzeptiert dieselben Felder `Axis` und `Inverted`.

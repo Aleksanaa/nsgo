@@ -37,7 +37,7 @@ core.Text{Style: core.Style{FontSize: 15}, Spans: []core.Span{
 
 `SpansFunc` 會在所讀取的資料變更時重新傳回片段，並僅重新準備有差異的部分，因此程式碼編輯器的各列可在語法突顯抵達時重新上色。片段的 `Background` 與 `CornerRadius` 會在每一行的字元後方繪製背景方塊，而其 `Cursor` 會優先於文字本身的設定來指定指標懸停時的外觀。`Visibility: core.VisibilityHidden` 會原地隱藏片段：其中的字詞仍保留原有空間，因此顯示時各行位置不會移動，且複製與螢幕閱讀器會略過該片段，適合用於逐字淡入的效果。
 
-在帶有 `Background` 的片段上設定 `BackgroundInsetTop: core.Pct(62)`，即可突顯每一行中該方塊下半部 38% 的區域。`BackgroundInsetBottom` 則會修剪下緣。這兩個內縮值皆可接受點數，或以從字型上緣（ascent）到下緣（descent）的方塊高度百分比表示，且不會改變文字版面配置。在 TSX 中，請於巢狀 `<Text>` 的樣式裡設定 `backgroundInsetTop: "62%"` 與 `backgroundInsetBottom`。圓角背景與垂直內縮也會在 HarmonyOS 及四個小程式目標平台上繪製。
+在帶有 `Background` 的片段上設定 `BackgroundInsetTop: core.Pct(62)`，即可突顯每一行中該方塊下半部 38% 的區域。`BackgroundInsetBottom` 則會修剪下緣。這兩個內縮值皆可接受點數，或以從字型上緣（ascent）到下緣（descent）的方塊高度百分比表示，且不會改變文字版面配置。圓角背景與垂直內縮也會在 HarmonyOS 及四個小程式目標平台上繪製。
 
 `Attachment` 可將檢視放入文字中，取代該片段的內容。它會依自身大小進行版面配置、隨周圍文字一同換行並接收自身的點擊事件，因此圖示、圖片或小型按鈕皆可嵌入行內。進行選取時會以該片段的 `Content` 取代其位置進行複製，若為空則略過。預設情況下，其第一行文字會使用實際字型的度量指標與周圍的基線對齊。`Em` 畫布會提供自身的基線，而沒有基線的檢視則會以其底邊對齊。設定 `Style.VerticalAlign` 可選擇其他對齊方式。
 

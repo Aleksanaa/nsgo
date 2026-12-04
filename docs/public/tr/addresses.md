@@ -43,14 +43,3 @@ Başka bir sayfaya gömülü bir uygulama adresini dahili olarak tutar ve kapsay
 
 Diğer hedeflerde `AppURL` uygulama ile açılan son bağlantıyı veya `SetAppURL`'in sakladığı değeri tutar; bu değeri ayarlamak yerel bir pencereyi veya sistem tarayıcısını değiştirmez. Mini programlar da konaklarının rotalarını değiştirmeden bu değeri korur.
 
-TSX aynı durumu kullanır:
-
-```tsx
-import { UrlScheme } from "nsgo";
-
-UrlScheme.url();
-UrlScheme.setUrl("/films/42", { history: "push" });
-const stop = UrlScheme.on("change", ({ url, reason }) => {
-  // Update the app's route from the browser's choice.
-});
-```

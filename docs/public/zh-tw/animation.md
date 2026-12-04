@@ -40,7 +40,7 @@ angle := core.Interpolate(scroll, core.Interpolation{
 
 使用 `cx.SetPreferredFrameRate(core.FrameRateRange{Preferred: 30})` 設定視窗的回呼頻率。傳入 `Minimum` 與 `Maximum` 可為顯示連結（display link）指定更新率範圍，例如在 ProMotion 螢幕上設定 `{Minimum: 80, Maximum: 120, Preferred: 120}`。請從視窗自身的作用域呼叫此方法。該偏好設定會套用於 `RequestAnimationFrame` 與 `Animate`，直到再次變更為止。傳入零值範圍可恢復顯示器的正常步調。回呼傳入的時間仍維持為實際的顯示時間。可用的更新率由顯示器與作業系統決定，NSGo 亦可能會跳過部分顯示影格以配合回呼步調。
 
-`Scope.Tween` 會在該時脈上針對動畫數值無法直接觸及的對象（例如文字中遞增計數的數字）進行數值步進：它會從起點到終點依序以每個中間數值呼叫函式（如同 `Timing` 移動數值一般），並在最後再次以終點值呼叫一次。在 `nsgotest` 中，啟動此動畫的測試步驟會等待其完成至最後一個值（與一般動畫相同）；而在減少動態效果模式下，則會立即給出最終數值。TSX 的 `Animated.tween` 行為相同。
+`Scope.Tween` 會在該時脈上針對動畫數值無法直接觸及的對象（例如文字中遞增計數的數字）進行數值步進：它會從起點到終點依序以每個中間數值呼叫函式（如同 `Timing` 移動數值一般），並在最後再次以終點值呼叫一次。在 `nsgotest` 中，啟動此動畫的測試步驟會等待其完成至最後一個值（與一般動畫相同）；而在減少動態效果模式下，則會立即給出最終數值。
 
 ```go
 freed := core.NewSignal(cx, 0.0)

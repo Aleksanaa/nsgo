@@ -11,7 +11,7 @@ order: 22
 go tool nsgo build
 ```
 
-`build`는 `nsgo.yaml`에 나열된 각 타겟에 대해 디버그 심볼을 제거한 릴리스 패키지를 `dist/<name>-<version>-<target>`에 생성합니다. 결과물은 `.app`, `.ipa`, `.apk`, Windows 및 Linux 디렉터리, 또는 `import()`가 호출될 때 해당 TSX 모듈을 가져오는 웹 사이트입니다. `-target`을 지정하면 타겟 목록을 대체하며, `all`은 Go와 Xcode만으로 빌드할 수 있는 모든 타겟을 뜻합니다. Android NDK가 설치되어 있으면 `android_x64`를 추가할 수 있고, [미니 프로그램](#미니-프로그램)용으로는 `miniprogram` 또는 `miniprogram_wechat`, `miniprogram_qq`, `miniprogram_alipay`, `miniprogram_douyin` 중 하나를, [HarmonyOS](#harmonyos) 프리뷰용으로는 `harmonyos`를 추가합니다. `-run`은 현재 머신용으로 빌드된 패키지를 실행하거나, `-device`로 지정한 iPhone, 시뮬레이터, Android 기기에 설치합니다.
+`build`는 `nsgo.yaml`에 나열된 각 타겟에 대해 디버그 심볼을 제거한 릴리스 패키지를 `dist/<name>-<version>-<target>`에 생성합니다. 결과물은 `.app`, `.ipa`, `.apk`, Windows 및 Linux 디렉터리, 또는 웹 사이트입니다. `-target`을 지정하면 타겟 목록을 대체하며, `all`은 Go와 Xcode만으로 빌드할 수 있는 모든 타겟을 뜻합니다. Android NDK가 설치되어 있으면 `android_x64`를 추가할 수 있고, [미니 프로그램](#미니-프로그램)용으로는 `miniprogram` 또는 `miniprogram_wechat`, `miniprogram_qq`, `miniprogram_alipay`, `miniprogram_douyin` 중 하나를, [HarmonyOS](#harmonyos) 프리뷰용으로는 `harmonyos`를 추가합니다. `-run`은 현재 머신용으로 빌드된 패키지를 실행하거나, `-device`로 지정한 iPhone, 시뮬레이터, Android 기기에 설치합니다.
 
 배포할 모든 파일은 `dist/releases`에 모이므로 이 디렉터리만 확인하면 됩니다:
 
@@ -61,7 +61,7 @@ version: 0.1.0
 build_number: 1         # CFBundleVersion and Android's versionCode; else from version
 # copyright: © 2026 Example  # the Windows executable's details and installer, and the macOS About panel
 # appearance: dark      # light or dark whatever the system's
-# theme: theme.json     # a TSX app's theme: NSGo's or a shadcn/ui one
+# theme: theme.json     # an NSGo TSX app's theme: NSGo's or a shadcn/ui one
 # i18n: { dir: locales, source: en }  # the app's catalogs and the language they are written in
 icon:
   apple: assets/AppIcon.icon  # macOS, iOS and watchOS, or an .icns for macOS
@@ -638,7 +638,7 @@ go tool nsgo dev -target miniprogram_alipay
 
 `miniprogram.appid`는 각 플랫폼(`wechat`, `qq`, `alipay`, `douyin`)에서의 미니 프로그램 AppID를 지정합니다. 지정하지 않으면 WeChat DevTools는 테스트용(tourist) AppID로 미리보기를 열고 다른 도구들은 AppID를 묻습니다. WeChat에서는 `-run`과 매 `dev` 리빌드가 CLI를 통해 프로젝트를 닫고 자동으로 다시 열어 DevTools가 새 파일을 컴파일하도록 합니다. 이는 DevTools 2.01.2510290에서 확인되었습니다. 플랫폼 내비게이션 바는 앱의 제목을 표시하며, `custom_navigation`을 켜면 앱이 페이지를 가득 채우고 안전 영역(safe area)이 메뉴 버튼을 피하도록 해 줍니다. 앱은 웹의 `--nsgo-os`처럼 `Env.Simulated`가 true인 상태로 폰의 OS를 읽으며, 시스템 헤더가 대체하지 않으므로 스택 페이지들은 자체 `Header`를 표시합니다. QQ, Alipay, Douyin은 아직 해당 도구에서 테스트되지 않았으며, Alipay는 아직 앱을 통한 뒤로 가기, 키프레임, 키보드 높이를 지원하지 않습니다.
 
-미니 프로그램은 실험적 기능입니다. 미니 프로그램은 TSX가 아닌 Go 앱만 실행하며, 플랫폼들은 압축된 앱 모듈 크기를 2 MB로 제한합니다. `base`를 사용한 몇 개 화면짜리 앱은 `examples/gallery-miniprogram`처럼 들어가지만 `ui` 컨트롤을 쓴 앱은 아직 용량에 맞지 않으며, 초과 시 `build`가 안내합니다. 셰이더는 아무것도 그리지 않으며 웹 뷰, 비디오, 네이티브 컴포넌트, 앱 폰트 파일은 아직 표시되지 않습니다.
+미니 프로그램은 실험적 기능입니다. 미니 프로그램은 Go 앱만 실행하며, 플랫폼들은 압축된 앱 모듈 크기를 2 MB로 제한합니다. `base`를 사용한 몇 개 화면짜리 앱은 `examples/gallery-miniprogram`처럼 들어가지만 `ui` 컨트롤을 쓴 앱은 아직 용량에 맞지 않으며, 초과 시 `build`가 안내합니다. 셰이더는 아무것도 그리지 않으며 웹 뷰, 비디오, 네이티브 컴포넌트, 앱 폰트 파일은 아직 표시되지 않습니다.
 
 ## HarmonyOS
 

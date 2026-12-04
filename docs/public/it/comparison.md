@@ -4,13 +4,13 @@ description: Come si colloca NSGo rispetto a NSH, MyGo e ad altri framework UI, 
 order: 2
 ---
 
-La collocazione di NSGo tra i framework UI deriva da tre scelte: le app si scrivono in Go (o in TSX al di sopra), ogni piattaforma disegna con le proprie viste e un'unica codebase copre telefoni, desktop e web. Altri framework fanno scelte diverse, e ogni scelta ha un costo.
+La collocazione di NSGo tra i framework UI deriva da tre scelte: le app si scrivono in Go (o in [TSX](https://github.com/nsgo-dev/nsgo-tsx) al di sopra), ogni piattaforma disegna con le proprie viste e un'unica codebase copre telefoni, desktop e web. Altri framework fanno scelte diverse, e ogni scelta ha un costo.
 
 ## A colpo d'occhio
 
 | Framework | Linguaggio | Disegna con | Target |
 | --- | --- | --- | --- |
-| NSGo | Go, TSX | Le viste di ciascuna piattaforma | iOS, App Clips, tvOS, watchOS, Android, macOS, Windows, Linux, web; mini program, in via sperimentale |
+| NSGo | Go; TSX ([NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx)) | Le viste di ciascuna piattaforma | iOS, App Clips, tvOS, watchOS, Android, macOS, Windows, Linux, web; mini program, in via sperimentale |
 | [NSH](https://nsh.dev) | Rust, TSX | Le viste di ciascuna piattaforma | iOS, Android, macOS, Windows, Linux, web, app GPUI, terminali; HarmonyOS e mini program WeChat tramite piattaforme della community |
 | [MyGo](https://github.com/egoist/mygo) | Go, pagine web | Il proprio renderer GPU o la webview di sistema | macOS, Windows, Linux, web |
 | [Fyne](https://fyne.io), [Gio](https://gioui.org) | Go | Il proprio renderer | Desktop, telefoni, web |
@@ -34,19 +34,19 @@ La collocazione di NSGo tra i framework UI deriva da tre scelte: le app si scriv
 - **Aggiornamenti nativi di ciascuna piattaforma.** Su macOS Sparkle e su Windows WinSparkle scaricano, verificano e installano la versione successiva; su Linux e Android l'app la individua e apre la relativa pagina di rilascio; su iOS provvede l'App Store. Un'app installata tramite uno store rimane gestita da quello store ([aggiornamenti](building.md#aggiornamenti)).
 - **Ogni piattaforma.** Telefoni, tablet, TV, orologi, desktop e web condividono un unico motore e un'unica API, insieme ad App Clips su iOS, widget per iPhone e Mac e, in via sperimentale, mini program per WeChat, QQ, Alipay e Douyin.
 - **Integrazione.** Un'app NSGo può essere inserita come vista in un'app iOS, Android, desktop Go o web esistente, per migrare una schermata alla volta ([integrazione](embedding.md)).
-- **Un ciclo di sviluppo rapido.** Salvare un file Go ricompila e riavvia l'app; una modifica a un file TSX aggiorna l'app in esecuzione sul posto mantenendone lo stato; gli errori di compilazione e i panic durante il rendering vengono mostrati sopra l'app ([esecuzione e debug](debugging.md)).
+- **Un ciclo di sviluppo rapido.** Salvare un file Go ricompila e riavvia l'app; gli errori di compilazione e i panic durante il rendering vengono mostrati sopra l'app ([esecuzione e debug](debugging.md)).
 - **Un'unica suite di test ovunque.** I test individuano e utilizzano i controlli tramite testo o ruolo proprio come fanno gli utenti, rapidamente senza finestra oppure invariati in finestre reali su ciascun target con l'input della piattaforma stessa, salvando screenshot ([test](testing.md)).
 - **Localizzazione integrata.** I testi dell'app e dei suoi componenti risiedono in cataloghi dedicati, e le pseudo-locale individuano testi non tradotti, troncati o non pronti per la scrittura da destra a sinistra ([localizzazione](localization.md)).
 - **Shader in Go.** `core.Shader` esegue shader GPU scritti con sintassi Go o in WGSL, su ogni piattaforma ([canvas](canvas.md#shader)).
-- **TSX quando serve.** Le schermate possono essere scritte in TSX con classi Tailwind, sullo stesso motore dei componenti Go.
+- **TSX quando serve.** Le schermate possono essere scritte in [TSX](https://github.com/nsgo-dev/nsgo-tsx) con classi Tailwind, sullo stesso motore dei componenti Go.
 
 ## Punti deboli
 
-- **Progetto giovane.** La 0.1.0 è la prima release e l'API non è ancora stabile; la [roadmap](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md) elenca ciò che manca, come un limite di heap per il codice TSX caricato a runtime.
+- **Progetto giovane.** La 0.1.0 è la prima release e l'API non è ancora stabile; la [roadmap](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md) elenca ciò che manca.
 - **Ecosistema ridotto.** Pochi componenti di terze parti, esempi o risposte online rispetto a Flutter, React Native o Qt.
 - **Differenze tra piattaforme.** L'uso di viste native comporta piccole differenze tra piattaforme, quindi un'app va verificata su ciascuna di esse. Un framework che disegna autonomamente ha lo stesso aspetto ovunque.
 - **Bridge dedicati.** Su Android il programma Go gira accanto al runtime Java e comunica tramite pipe, e su Linux gli utenti devono avere GTK 4.14 o successivo.
-- **TSX è interpretato.** TSX viene eseguito in moejs, un interprete JavaScript scritto in Go, più lento rispetto ai motori usati da React Native o Electron.
+- **TSX è interpretato.** [TSX](https://github.com/nsgo-dev/nsgo-tsx) viene eseguito in moejs, un interprete JavaScript scritto in Go, più lento rispetto ai motori usati da React Native o Electron.
 
 ## NSH
 

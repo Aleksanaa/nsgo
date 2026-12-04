@@ -46,7 +46,7 @@ The tool writes `catalog_gen.go` into the directory (`cmd/nsgo/i18n_gen.go`). A 
 - `Key(cx, args...)`, the message in the language the app shows under `cx`, which a binding (`ContentFunc`, `LabelFunc`) follows as the language changes;
 - `Messages.Key(args...)`, from `In(locale)` or `For(cx)`, for a language of the caller's choice;
 - an entry in `Translation`, which another package's code fills through `Supply(lang, t)` as it initializes: a message without arguments under its key in `Texts`, one with them as a field of its own, a function, which for a message with a date or time takes the user's hour cycle first (`CalendarMonth func(hc string, d time.Time) string`) and writes its times through the supplying package's own `Messages`;
-- its parameters' names in `Parameters`, for code that calls the messages by name, such as TSX's binding ([in TSX](#in-tsx)).
+- its parameters' names in `Parameters`, for code that calls the messages by name, such as nsgo-tsx's binding.
 
 A method looks a language up in what was supplied, then the catalog's own, then along `i18n.Parent`'s CLDR parents (`en-AU`, `en-001`, `en`), then in the source. `Source` and `Catalog` name the languages; the app's catalogs call `i18n.SetApp(Catalog)`.
 
@@ -84,15 +84,6 @@ The user's regional preferences, apart from the language, are `core.Env.LocaleSe
 ### Pseudo locales
 
 `en-XA` and `ar-XB` test layouts before any translation exists, as Android's do. Every catalog matches them (`i18n.IsPseudo`), and says its source's messages transformed: `en-XA` accents their letters, lengthens them by a third and brackets them, `[Śóŕť ƀý Name ~~~]`, so text that stays plain is not in a catalog, cut text has too little room, and several brackets in a sentence are pieces a translation cannot reorder; `ar-XB` shows each word right to left and lays the app out so, so what does not mirror shows. What arguments write stays as written: the generated code marks it in the source's message (`i18n.Arg`) and `i18n.Pseudo` transforms the rest. `nsgo dev -lang en-XA` runs an app in one, as any other locale.
-
-## In TSX
-
-`tsx.RegisterMessages(module, locales.In, locales.Parameters)` makes a package of catalogs importable from TSX: `messages`, whose methods say each message in the language the app shows and follow it as it changes, `messagesIn(locale)` and `language()`. `.nsgo/types` declares them as an interface `Messages` with each message's parameters named and typed (`Date` for a `DateTime`):
-
-```ts
-import { messages } from "app/locales";
-<Text>{messages.filesSelected(count())}</Text>
-```
 
 ## The tool
 

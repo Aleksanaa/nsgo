@@ -17,7 +17,7 @@ Sajikan direktori yang dihasilkan melalui HTTP. Aset rilis memiliki hash konten 
 
 `core.View` atau `core.Text` dengan `Role: core.RoleHeader` menjadi `h1` hingga `h6`, dipilih oleh `AccessibilityLevel`; tanpa level ia menjadi `h2`. Judul Markdown dari `base/textview` membawa levelnya. Margin dan font judul milik browser tidak mengubah gaya aplikasi.
 
-`base.Link` dan `ui.Link` menerbitkan `Href`-nya sebagai anchor. Klik biasa menjalankan `OnOpen` dan `OnPress` milik aplikasi; klik tengah atau klik dengan tombol pengubah menggunakan aksi tautan milik browser. Browser menyediakan menu konteks tautannya kecuali aplikasi menangani `OnContextMenu`. Tautan yang dinonaktifkan tidak memiliki alamat aktif. Untuk view kustom dengan peran tautan, atur `core.View.Web` ke `core.WebViewProps{Href: "/notes"}` atau ikat `HrefFunc`. TSX menggunakan `web={{href: "/notes"}}`; judul menggunakan `accessibilityLevel={1}`. Skema URL yang dapat dieksekusi dan tidak aman ditolak. Konten yang dibatasi menjaga navigasi di dalam handler tekanan yang tercakup dan tidak mengumumkan alamat browser.
+`base.Link` dan `ui.Link` menerbitkan `Href`-nya sebagai anchor. Klik biasa menjalankan `OnOpen` dan `OnPress` milik aplikasi; klik tengah atau klik dengan tombol pengubah menggunakan aksi tautan milik browser. Browser menyediakan menu konteks tautannya kecuali aplikasi menangani `OnContextMenu`. Tautan yang dinonaktifkan tidak memiliki alamat aktif. Untuk view kustom dengan peran tautan, atur `core.View.Web` ke `core.WebViewProps{Href: "/notes"}` atau ikat `HrefFunc`. Skema URL yang dapat dieksekusi dan tidak aman ditolak. Konten yang dibatasi menjaga navigasi di dalam handler tekanan yang tercakup dan tidak mengumumkan alamat browser.
 
 ## Metadata halaman
 
@@ -32,7 +32,7 @@ core.Group{
 
 `TitleFunc` dan `DescriptionFunc` mengikuti signal. Head yang terlihat kemudian menimpa field yang diaturnya dan mewarisi yang lain. Menyembunyikan atau menghapus sebuah halaman memulihkan head sebelumnya; menghapus semua head memulihkan dokumen aslinya. Field statis yang kosong akan mewarisi; fungsi yang mengembalikan string kosong akan mengosongkannya. Head tidak menambahkan node tata letak. Target native, aplikasi tertanam, dan konten yang dibatasi membiarkan dokumen host-nya apa adanya.
 
-Di TSX, impor `Head` dari `nsgo/web` dan tulis `<Head title={title()} description="Your saved notes" />`. Untuk pratinjau HTML statis, pra-render setiap URL sebagai bagian dari deployment situs; `Head` memperbarui dokumen yang sedang berjalan.
+Untuk pratinjau HTML statis, pra-render setiap URL sebagai bagian dari deployment situs; `Head` memperbarui dokumen yang sedang berjalan.
 
 ## Menyajikan aset dari CDN
 

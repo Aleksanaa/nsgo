@@ -8,7 +8,6 @@
 - `Locate(options, done)` waits for a new fix unless `MaxAge` explicitly allows a cached one, then stops. Its foreground timeout defaults to 30 seconds. `Stop` cancels silently.
 - `WatchLocation(options, sample, failed)` and `WatchMotion(options, sample, failed)` return streams owned by their requesting scope. Disposal stops providers and suppresses pending callbacks, including permission answers. The explicitly passed scope owns them even when called inside another scope’s handler.
 - Callbacks run on the engine goroutine. Failures are stable `SensorError` codes: `not-allowed`, `unavailable`, `not-configured`, `timeout` or `failed`; none contains coordinates.
-- TSX's `Sensors` exposes `permission` and `requestPermission`, which resolve with the permission's status name, `locate`, `watchLocation` and `watchMotion`; subscriptions return a stop function. TSX durations and timestamps use milliseconds.
 
 Foreground streams keep running while inactive and pause in background. A paused one-shot waits with its remaining timeout. Resuming increments its generation, rejects queued samples from before the pause and marks the next delivered sample `Gap`. Explicit background location and bounded background motion keep running until stopped or expired. No service restores a killed process.
 
@@ -49,7 +48,7 @@ A `driver.SensorPacket` holds the latest copied sample per stream/sensor under a
 
 ## Permissions and packaging
 
-`AccessLocation`, `AccessBackgroundLocation` and `AccessMotion` are separate capabilities, mirrored by TSX package grants `location`, `backgroundLocation` and `motion`; they hold the sensors' permissions too, in place of `AccessPermissions`, so a package granted location may read and ask for it. Background sampling also needs foreground location access. Starting a stream never requests a grant implicitly: one without the permission fails with `not-allowed`.
+`AccessLocation`, `AccessBackgroundLocation` and `AccessMotion` are separate capabilities; they hold the sensors' permissions too, in place of `AccessPermissions`, so a package granted location may read and ask for it. Background sampling also needs foreground location access. Starting a stream never requests a grant implicitly: one without the permission fails with `not-allowed`.
 
 On Safari call `RequestPermission(PermissionMotion, done)` from a press handler. Other mobile browsers apply their motion site setting. The web reports unavailable on desktops and for magnetometer streams.
 
@@ -61,7 +60,7 @@ Android declares `ACCESS_COARSE_LOCATION`, optional `ACCESS_FINE_LOCATION`, and 
 
 ## Verification and remaining acceptance
 
-Core tests cover separate grants, scope cancellation, one-shot completion, inactive/background transitions, generation rejection, resume gaps, timeout pause and rate validation. Driver tests exercise concurrent latest-value delivery and drop accounting; Android tests cover wire values, per-sensor coalescing and JVM provider/cache/rate fixtures. Apple tests use constructed CLLocation fixtures, never live positions, and check struct returns, cache rejection, missing values, acceleration units and frame conversion. TSX and the gallery keep the permissions in `nsgotest`'s `Permissions` and `PermissionAnswers`, as every permission's, with `LocationCache`, `FeedLocation` and `FeedMotion`.
+Core tests cover separate grants, scope cancellation, one-shot completion, inactive/background transitions, generation rejection, resume gaps, timeout pause and rate validation. Driver tests exercise concurrent latest-value delivery and drop accounting; Android tests cover wire values, per-sensor coalescing and JVM provider/cache/rate fixtures. Apple tests use constructed CLLocation fixtures, never live positions, and check struct returns, cache rejection, missing values, acceleration units and frame conversion. The gallery keeps the permissions in `nsgotest`'s `Permissions` and `PermissionAnswers`, as every permission's, with `LocationCache`, `FeedLocation` and `FeedMotion`.
 
 Sensor settings navigation (2026-11-23) ran through `OpenPermissionSettings` for all three sensor keys: on macOS, scoped accessibility inspection confirmed Location Services for foreground/background location and Motion & Fitness for motion; on an isolated Android API 35 emulator, the resumed Settings activity named the owned test package and its App info page showed that app with no permissions requested. The Android runtime was rebuilt from the Java under test. `internal/testhost/testdata/sensorsettings` keeps the opt-in fixture and observation steps. No permission was requested or changed.
 
@@ -71,7 +70,7 @@ Device acceptance remains necessary for native authorization changes, reduced ac
 
 ## Scoped fitness and region services
 
-`WatchSteps`, `WatchActivity` and `WatchPressure` belong to `AccessMotion`. Steps and activity use `PermissionActivityRecognition` (`activity-recognition` in the driver, `activityRecognition` in TSX); raw `PermissionMotion` remains separate on Android. Apple pressure also requires the fitness grant. Starting any stream never asks for permission. Explicit `RequestPermission(PermissionActivityRecognition, ...)` starts Apple's pedometer authorization operation or requests Android's declared `ACTIVITY_RECOGNITION`.
+`WatchSteps`, `WatchActivity` and `WatchPressure` belong to `AccessMotion`. Steps and activity use `PermissionActivityRecognition` (`activity-recognition` in the driver); raw `PermissionMotion` remains separate on Android. Apple pressure also requires the fitness grant. Starting any stream never asks for permission. Explicit `RequestPermission(PermissionActivityRecognition, ...)` starts Apple's pedometer authorization operation or requests Android's declared `ACTIVITY_RECOGNITION`.
 
 | Service | Apple phones | Android framework | Other targets |
 | --- | --- | --- | --- |
@@ -90,4 +89,4 @@ Device acceptance remains necessary for native authorization changes, reduced ac
 
 `WatchBackgroundMotion` requires both `AccessMotion` and `AccessBackgroundMotion`, a positive duration and the usual motion grant. Duration or early OS expiration reports `SensorTimedOut`. iOS uses `beginBackgroundTaskWithName:expirationHandler:`; this is an expiring live stream, not `CMSensorRecorder`, whose recording cannot be cancelled by disposing a scope. Android apps explicitly set `android.background_motion: true`, declare `FOREGROUND_SERVICE` and supply a notification title. The nonsticky short service has an independent three-minute cap that additional watches cannot extend. No stream records after process termination. Apple Watch has no UIKit lease; unsupported providers report unavailable.
 
-TSX mirrors all six methods, using milliseconds and a separate signed-package `backgroundMotion` capability. `nsgotest` adds `FeedSteps`, `FeedActivity`, `FeedPressure`, `FeedGeofence` and `PreciseLocationAnswer`. Android advertises `CAP_EXTENDED_SENSORS` in the environment's fourth capability byte, written after the opened URL; Go rejects advanced requests locally against an older runtime, preventing fitness authorization from being mistaken for location authorization. The old wire layout stays unchanged.
+`nsgotest` adds `FeedSteps`, `FeedActivity`, `FeedPressure`, `FeedGeofence` and `PreciseLocationAnswer`. Android advertises `CAP_EXTENDED_SENSORS` in the environment's fourth capability byte, written after the opened URL; Go rejects advanced requests locally against an older runtime, preventing fitness authorization from being mistaken for location authorization. The old wire layout stays unchanged.

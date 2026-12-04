@@ -1,6 +1,6 @@
 ---
 title: Parole, test e pubblicazione
-description: Traduci ciò che dice un componente, testalo come farebbe un utente e offrilo alle app Go e TSX.
+description: Traduci ciò che dice un componente, testalo come farebbe un utente e offrilo ad altre app.
 group: Scrivere componenti
 order: 74
 ---
@@ -52,12 +52,3 @@ Una libreria di componenti è un modulo Go: le app la scaricano con `go get` e i
 
 La pagina [Componenti](https://nsgo.dev/components/) del sito elenca le librerie che altri possono usare; aggiungi un documento e uno screenshot in `docs/public/components/` per proporre la tua.
 
-Le app TSX raggiungono i componenti Go una volta registrati, in una funzione `init`:
-
-```go
-func init() {
-	tsx.Register("example.com/chips", map[string]core.Node{"Toggle": Toggle{}})
-}
-```
-
-`import { Toggle } from "example.com/chips"` accetta quindi i campi come prop ([App TSX](../tsx.md#go-da-tsx)).

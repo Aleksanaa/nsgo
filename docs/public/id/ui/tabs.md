@@ -23,7 +23,7 @@ ui.Tabs[string]{
 
 ## Varian dan ukuran
 
-`Variant` bernilai `TabsSegmented` (bawaan, sebuah thumb yang terangkat di dalam trek yang menjorok) atau `TabsUnderline` (garis aksen di bawah tab yang dipilih). Garis bawah dapat mengatur `IndicatorColor` dan menggunakan `IndicatorFit: TabsIndicatorContent` agar mengikuti label dan ikonnya, alih-alih seluruh tab; di TSX keduanya adalah `indicatorColor` dan `indicatorFit="content"`. `Size` bernilai `SizeDefault`, `SizeSmall`, atau `SizeLarge`, dan `Equal` memberi setiap tab lebar yang sama alih-alih menyesuaikan dengan labelnya.
+`Variant` bernilai `TabsSegmented` (bawaan, sebuah thumb yang terangkat di dalam trek yang menjorok) atau `TabsUnderline` (garis aksen di bawah tab yang dipilih). Garis bawah dapat mengatur `IndicatorColor` dan menggunakan `IndicatorFit: TabsIndicatorContent` agar mengikuti label dan ikonnya, alih-alih seluruh tab. `Size` bernilai `SizeDefault`, `SizeSmall`, atau `SizeLarge`, dan `Equal` memberi setiap tab lebar yang sama alih-alih menyesuaikan dengan labelnya.
 
 ```go preview=tabs/underline
 ui.Tabs[string]{Variant: ui.TabsUnderline, Equal: true, Size: ui.SizeSmall, Options: tabs, Value: section.Get, OnChange: section.Set}
@@ -39,7 +39,7 @@ Gunakan `OptionsFunc` ketika tab mengikuti sebuah signal. NSGo memperbarui baris
 
 Atur `ShellTab.TextFunc` untuk judul tab yang mengikuti locale atau state aplikasi dan `TabShell.LabelFunc` untuk nama aksesibel bilah. Mengubah judul tetap mempertahankan bagian yang dipilih dan tab yang ada selama ikonnya tetap sama.
 
-`mobile.TabBar` adalah bilah tab milik sistem di iOS dan Android, dengan `Items`, `Selected`, `OnChange`, serta `Edge` opsional (`mobile.TabBarBottom`, `mobile.TabBarLeading`, `mobile.TabBarTrailing`, atau `mobile.TabBarAutomatic`) / `EdgeFunc`. Setiap `mobile.TabBarItem` menerima `Title` dan nama ikon platform di `Icon`; `SVG: lucide.House()` ditampilkan di mana pun `Icon` tidak menamai SF Symbol di iOS atau drawable di Android, disesuaikan ke dalam 24 poin dan diwarnai sesuai pilihan. Di TSX, `svg` menerima dokumen SVG dan `edge` menerima `"bottom"`, `"leading"`, `"trailing"`, atau `"automatic"`. Di tempat lain `mobile.TabBar` tidak mengambil ruang, jadi tampilkan `ui.Tabs` di sana.
+`mobile.TabBar` adalah bilah tab milik sistem di iOS dan Android, dengan `Items`, `Selected`, `OnChange`, serta `Edge` opsional (`mobile.TabBarBottom`, `mobile.TabBarLeading`, `mobile.TabBarTrailing`, atau `mobile.TabBarAutomatic`) / `EdgeFunc`. Setiap `mobile.TabBarItem` menerima `Title` dan nama ikon platform di `Icon`; `SVG: lucide.House()` ditampilkan di mana pun `Icon` tidak menamai SF Symbol di iOS atau drawable di Android, disesuaikan ke dalam 24 poin dan diwarnai sesuai pilihan. Di tempat lain `mobile.TabBar` tidak mengambil ruang, jadi tampilkan `ui.Tabs` di sana.
 
 `ui.SidebarShell` menjaga isi sidebar, footer, header, konten, dan panel kanannya tetap bebas dari safe area kiri dan kanan sendiri, dengan latar belakangnya terbentang hingga tepi jendela, sehingga `core.EnvSafeArea` di sisi-sisi tersebut bernilai 0 di dalamnya, dan `ui.NavHeader` menambahkan safe area samping ke padding-nya. Konten `ui.NavPage` atau bagian `TabShell` menjaga jarak dari safe area sendiri, dengan `PaddingEnv`, sehingga apa yang seharusnya terbentang hingga tepi, seperti gambar full-bleed, dapat melakukannya.
 

@@ -1,6 +1,6 @@
 ---
 title: 文字、測試與發佈
-description: 翻譯元件顯示的文字，以使用者的操作方式測試元件，並提供給 Go 與 TSX 應用程式使用。
+description: 翻譯元件顯示的文字，以使用者的操作方式測試元件，並提供給其他應用程式使用。
 group: 撰寫元件
 order: 74
 ---
@@ -52,12 +52,3 @@ func TestToggle(t *testing.T) {
 
 網站的[元件](https://nsgo.dev/components/)頁面收錄了可供他人使用的函式庫；只要在 `docs/public/components/` 中新增說明文件與螢幕截圖即可登錄你的函式庫。
 
-只要在 `init` 函式中註冊元件，TSX 應用程式也能使用 Go 元件：
-
-```go
-func init() {
-	tsx.Register("example.com/chips", map[string]core.Node{"Toggle": Toggle{}})
-}
-```
-
-之後透過 `import { Toggle } from "example.com/chips"` 即可將元件欄位作為 props 使用（[TSX 應用程式](../tsx.md#在-tsx-中使用-go)）。

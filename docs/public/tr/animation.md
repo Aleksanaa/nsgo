@@ -40,8 +40,7 @@ angle := core.Interpolate(scroll, core.Interpolation{
 
 `cx.SetPreferredFrameRate(core.FrameRateRange{Preferred: 30})` ile bir pencerenin geri çağrı hızını ayarlayın. Bir ProMotion ekranında `{Minimum: 80, Maximum: 120, Preferred: 120}` gibi ekran bağlantısına bir aralık vermek için `Minimum` ve `Maximum` geçirin. Bunu pencerenin kendi kapsamından çağırın. Tercih değişene kadar `RequestAnimationFrame` ve `Animate` için geçerli olur. Sıfır aralığı ekranın normal hızını geri yükler. Geri çağrı zamanı gerçek ekran zamanı olarak kalır. Ekran ve işletim sistemi kullanılabilir yenileme hızını seçer ve NSGo geri çağrıları hızlandırmak/ayarlamak için ekran karelerini atlayabilir.
 
-
-`Scope.Tween` bir animasyonlu değerin ulaşamadığı şeyler (örneğin bir metinde yukarı sayan bir rakam) için o saatte bir sayıyı adımlar: tıpkı `Timing`'in bir değeri hareket ettirmesi gibi bir işlevi bir sayıdan diğerine her sayı ile ve son değerle bir kez daha çağırır. Bunu başlatan bir `nsgotest` adımı bir animasyonda olduğu gibi son değeri bekler ve azaltılmış hareket altında doğrudan son değeri verir. TSX'teki `Animated.tween` aynıdır.
+`Scope.Tween` bir animasyonlu değerin ulaşamadığı şeyler (örneğin bir metinde yukarı sayan bir rakam) için o saatte bir sayıyı adımlar: tıpkı `Timing`'in bir değeri hareket ettirmesi gibi bir işlevi bir sayıdan diğerine her sayı ile ve son değerle bir kez daha çağırır. Bunu başlatan bir `nsgotest` adımı bir animasyonda olduğu gibi son değeri bekler ve azaltılmış hareket altında doğrudan son değeri verir.
 
 ```go
 freed := core.NewSignal(cx, 0.0)

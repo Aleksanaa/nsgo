@@ -259,7 +259,7 @@ s.Accessible = core.SecretAfterFirstUnlockThisDeviceOnly
 err := s.Set("refresh-token", token)
 ```
 
-`nsgotest` 會將應用程式的機密資料保存在記憶體中的 `App.Secrets`，而 `nsgotest.Secrets` 可讓測試一開始就帶有一些機密資料，因此測試絕不會碰到機器的鑰匙圈。TSX 套件透過 `secrets` 能力存取存放區，並使用其專屬的服務。
+`nsgotest` 會將應用程式的機密資料保存在記憶體中的 `App.Secrets`，而 `nsgotest.Secrets` 可讓測試一開始就帶有一些機密資料，因此測試絕不會碰到機器的鑰匙圈。
 
 ## 網路連線
 
@@ -450,9 +450,9 @@ warning := core.Text{ContentFunc: func() string {
 desktop.OpenPanel(cx, desktop.PanelOptions{Width: 600, Height: 400, PointerEvents: desktop.WindowPointerPainted}, Pet)
 ```
 
-在 macOS 與 Windows 上，繪製視窗中的圖片可將 `Image.HitTestAlpha`（TSX 為 `hitTestAlpha`）設為大於 0 且不超過 1 的值。例如，0.5 會讓至少半不透明的圖片像素接收指標。此門檻值也適用於圖片的 `OnPress`。檢視的背景或邊框仍算作已繪製。零表示使用整個圖片檢視，Linux 上的圖片也是如此。
+在 macOS 與 Windows 上，繪製視窗中的圖片可將 `Image.HitTestAlpha`設為大於 0 且不超過 1 的值。例如，0.5 會讓至少半不透明的圖片像素接收指標。此門檻值也適用於圖片的 `OnPress`。檢視的背景或邊框仍算作已繪製。零表示使用整個圖片檢視，Linux 上的圖片也是如此。
 
-在 macOS 的繪製視窗中，`Video.HitTestAlpha`（TSX 為 `hitTestAlpha`）會對解碼後的影片影格套用相同的門檻值。它在 `Controls` 關閉且影片軌未經變形時有效，例如作為桌面寵物、帶有 alpha 的 HEVC。零、無法取得影格的情況以及其他桌面主機，則使用影片檢視的邊界。
+在 macOS 的繪製視窗中，`Video.HitTestAlpha`會對解碼後的影片影格套用相同的門檻值。它在 `Controls` 關閉且影片軌未經變形時有效，例如作為桌面寵物、帶有 alpha 的 HEVC。零、無法取得影格的情況以及其他桌面主機，則使用影片檢視的邊界。
 
 `desktop.NewTray` 在 macOS、Windows 與 Linux 上可透過 `TrayOptions.View` 繪製即時圖示。Windows 會將檢視的透明呈現結果調整為通知區域的圖示大小，Linux 則以 KDE Plasma、GNOME 的 AppIndicator 擴充功能等 StatusNotifierItem 主機使用的圖示尺寸繪製；兩者都會在檢視變更或圖片載入完成時更新。其動作請使用 `TrayOptions.OnClick`、`Panel` 與 `Menu`。
 
@@ -528,7 +528,7 @@ cx.RequestAnimationFrame(loop)
 
 ## 音效限制
 
-在載入音效前使用 `audio.SetSoundLimits(cx, audio.SoundLimits{MaxSounds: 200, MaxDuration: 20 * time.Second})` 變更引擎的限制。也可以設定 `MaxEncodedBytes`、`MaxDecodedBytes` 與 `MaxPlaybacks`。零值欄位會使用預設值：每個音效編碼後 8 MiB 與 5 秒、64 個來源、所有音效合計解碼後 16 MiB，以及每個輸出 32 個重疊播放。既有的音效會保持載入，並計入新的限制。受限的作用域會在引擎預算內保留預設限制：已簽署 TSX 套件的 `nsgo/audio` 音效無論 Go 應用程式設定為何都會受此限制，而應用程式自己的 TSX 則採用 Go 應用程式的限制。無論限制為何，Android 的 SoundPool 最多同時播放 32 個音效，且每個音效最多只解碼 1 MiB。
+在載入音效前使用 `audio.SetSoundLimits(cx, audio.SoundLimits{MaxSounds: 200, MaxDuration: 20 * time.Second})` 變更引擎的限制。也可以設定 `MaxEncodedBytes`、`MaxDecodedBytes` 與 `MaxPlaybacks`。零值欄位會使用預設值：每個音效編碼後 8 MiB 與 5 秒、64 個來源、所有音效合計解碼後 16 MiB，以及每個輸出 32 個重疊播放。既有的音效會保持載入，並計入新的限制。受限的作用域會在引擎預算內保留預設限制，無論應用程式設定為何。無論限制為何，Android 的 SoundPool 最多同時播放 32 個音效，且每個音效最多只解碼 1 MiB。
 
 ## 全螢幕
 
@@ -548,7 +548,7 @@ cx.Speak("Guten Morgen", core.Voice{Lang: "de-DE", Rate: 0.8}, func(stopped bool
 })
 ```
 
-`Rate` 與 `Pitch` 的範圍為 0.5 到 2，1 為該語音本身的值。`cx.Voices("ja", ...)` 會列出為某種語言安裝的語音，讓應用程式能請使用者安裝缺少的語音，或讓他們挑選一個，並將其 `ID` 放入 `core.Voice`。瀏覽器只有在使用者於頁面上按過某個東西後才會朗讀，在此之前會以 `core.SpeakNotAllowed` 失敗。TSX 套件的 Go 元件只有在具備 `text_to_speech` 能力時才能朗讀。
+`Rate` 與 `Pitch` 的範圍為 0.5 到 2，1 為該語音本身的值。`cx.Voices("ja", ...)` 會列出為某種語言安裝的語音，讓應用程式能請使用者安裝缺少的語音，或讓他們挑選一個，並將其 `ID` 放入 `core.Voice`。瀏覽器只有在使用者於頁面上按過某個東西後才會朗讀，在此之前會以 `core.SpeakNotAllowed` 失敗。
 
 ## 循環播放音訊
 
@@ -599,7 +599,7 @@ cx.AuthSession(func(redirect string) string {
 })
 ```
 
-設定了 scheme 時，重新導向為 `com.example.app:/oauth2redirect`（Windows、Linux 與 Android 需要在 `nsgo.yaml` 的 `url_schemes` 中加入它，作業系統才會將回呼交給執行中的應用程式；macOS、iOS 與 watchOS 的系統工作階段無需該宣告即可攔截），而在桌面平台的迴路位址上則為 `http://127.0.0.1:<port>/oauth2redirect`，因此請向提供者註冊兩者，通常是各自作為獨立的用戶端。若只使用迴路位址，請將 `Scheme` 留空；或將其設為 `https` 並搭配 `Host` 使用應用程式的關聯網域，iOS 17.4、macOS 14.4 與 watchOS 10.4 可攔截此類回呼。watchOS 需要 scheme 或關聯的 HTTPS 網域；它沒有迴路位址後備方案，且 NSGo 既有的 watchOS 26 最低版本要求仍然適用。關閉的瀏覽器分頁不會通知迴路位址工作階段，因此請為它設定 `Timeout` 或提供取消按鈕。`Ephemeral` 會要求 macOS、iOS 與 watchOS 不共用瀏覽器的 cookie，並在 Android 上於瀏覽器支援時請求私密的 Custom Tab；請勿假設 Android 上的 cookie 是隔離的。tvOS 與小程式目前會回應 `core.AuthUnavailable`。在 TSX 中，`AuthSession.start(url, options)` 需要 `auth_session` 能力，並提供一個工作階段，其 `result` 會以回呼解析，取消後則為 null。
+設定了 scheme 時，重新導向為 `com.example.app:/oauth2redirect`（Windows、Linux 與 Android 需要在 `nsgo.yaml` 的 `url_schemes` 中加入它，作業系統才會將回呼交給執行中的應用程式；macOS、iOS 與 watchOS 的系統工作階段無需該宣告即可攔截），而在桌面平台的迴路位址上則為 `http://127.0.0.1:<port>/oauth2redirect`，因此請向提供者註冊兩者，通常是各自作為獨立的用戶端。若只使用迴路位址，請將 `Scheme` 留空；或將其設為 `https` 並搭配 `Host` 使用應用程式的關聯網域，iOS 17.4、macOS 14.4 與 watchOS 10.4 可攔截此類回呼。watchOS 需要 scheme 或關聯的 HTTPS 網域；它沒有迴路位址後備方案，且 NSGo 既有的 watchOS 26 最低版本要求仍然適用。關閉的瀏覽器分頁不會通知迴路位址工作階段，因此請為它設定 `Timeout` 或提供取消按鈕。`Ephemeral` 會要求 macOS、iOS 與 watchOS 不共用瀏覽器的 cookie，並在 Android 上於瀏覽器支援時請求私密的 Custom Tab；請勿假設 Android 上的 cookie 是隔離的。tvOS 與小程式目前會回應 `core.AuthUnavailable`。
 
 Android 會在一般的 `OnOpenLinks` 之前取用相符的回呼，而在沒有回呼的情況下返回會讓工作階段以取消結束。其回呼必須使用應用程式擁有的私有 scheme；空的 scheme、HTTPS 回呼或未宣告的 scheme 會回傳 `core.AuthUnavailable`，在登入工作階段功能推出前建置的 Android 執行階段也是如此。
 
@@ -609,7 +609,7 @@ Android 會在一般的 `OnOpenLinks` 之前取用相符的回呼，而在沒有
 
 小程式則改用 `cx.SignInMiniProgram(core.MiniProgramSignInOptions{}, done)`。回呼函式會收到一個 `core.MiniProgramCredential`，其中包含 `Platform`（`MiniProgramWeChat`、`MiniProgramQQ`、`MiniProgramDouyin` 或 `MiniProgramAlipay`）以及一個非空、短效的 `Code`。請將它傳送到你的伺服器，以進行宿主平台的授權碼交換；應用程式密鑰請保存在伺服器上。這對應 `wx.login`／`qq.login`／`tt.login`，或支付寶的基本 `auth_base` 授權，不會請求個人資料。它不會開啟 URL，也不會執行 OAuth URL 建構函式。
 
-`cx.Env().CanSignInMiniProgram()` 會回報宿主 API 是否可用。其他目標會回應 `core.MiniProgramSignInUnavailable`；沒有 `core.AccessMiniProgramSignIn` 的程式碼會得到 `AccessDenied`。抖音預設會以靜默方式請求：未登入的宿主會回傳 `MiniProgramSignInNotSignedIn`，而 `MiniProgramSignInOptions{Prompt: true}` 允許顯示其宿主帳號登入視窗。關閉該視窗會回傳 `MiniProgramSignInCancelled`。匿名的裝置代碼絕不算作已登入的使用者。測試可設定 `nsgotest.Environment(core.Environment{MiniProgramSignIn: true})` 與 `app.MiniProgramSignIn`；`app.MiniProgramSignIns` 會記錄請求。TSX 不會在小程式中執行。
+`cx.Env().CanSignInMiniProgram()` 會回報宿主 API 是否可用。其他目標會回應 `core.MiniProgramSignInUnavailable`；沒有 `core.AccessMiniProgramSignIn` 的程式碼會得到 `AccessDenied`。抖音預設會以靜默方式請求：未登入的宿主會回傳 `MiniProgramSignInNotSignedIn`，而 `MiniProgramSignInOptions{Prompt: true}` 允許顯示其宿主帳號登入視窗。關閉該視窗會回傳 `MiniProgramSignInCancelled`。匿名的裝置代碼絕不算作已登入的使用者。測試可設定 `nsgotest.Environment(core.Environment{MiniProgramSignIn: true})` 與 `app.MiniProgramSignIn`；`app.MiniProgramSignIns` 會記錄請求。
 
 若應用程式的網頁檢視應以使用者在其他地方（例如在他們自己的瀏覽器中）已登入的身分登入，可以使用 `cx.SetWebCookies` 寫入該登入的 cookie，包括頁面腳本無法設定的 HttpOnly cookie，然後再載入頁面：done 會在存放區保存這些 cookie 後執行一次。該存放區是應用程式所有網頁檢視共用的永久存放區，因此帶有 `Expires` 的 cookie 會比應用程式存續得更久；無痕檢視看不到它們，但 Android 除外，因為它為每個應用程式只保留一個存放區。HarmonyOS、網頁、tvOS 與 watchOS 會回應 `Unavailable`。
 
@@ -701,7 +701,7 @@ cx.Purchase("com.example.pro.monthly", core.PurchaseOptions{AccountToken: userUU
 
 對於已完成的交易，包括 `CurrentEntitlements` 回傳的交易，`FinishTransaction` 會回傳 `PurchaseNotFound`；已完成的非消耗性項目仍歸使用者所有。
 
-請在應用程式啟動時註冊 `OnPurchaseUpdate`：在任何處理常式出現之前抵達的更新會等待第一個處理常式。`cx.CurrentEntitlements` 會回應使用者目前擁有的項目，以便在啟動時解鎖它們，而「回復購買」按鈕會呼叫 `cx.SyncPurchases`，這可能會要求使用者登入。`AccountToken` 是應用程式自己的 UUID，會由交易與 App Store 的伺服器通知攜帶。macOS 只在 Mac App Store 建置中進行銷售，App Clip 則不銷售任何東西；Android、watchOS、Windows、Linux、網頁與小程式目前會回應 `PurchasesUnavailable`。請以 `nsgotest` 測試購買，其 `Products`、`PurchaseAnswer`、`UpdatePurchase` 與 `UnfinishedTransactions` 會代替商店。`app.PurchaseRequests` 會將商店操作記錄為 `nsgotest.PurchaseRequest` 值。在 TSX 中，`Purchases` 模組需要 `purchases` 能力：`purchase` 會以 `{ status: "purchased", transaction }`、`"pending"` 或 `"cancelled"` 解析，而 `on("update", listener)` 會接收更新。
+請在應用程式啟動時註冊 `OnPurchaseUpdate`：在任何處理常式出現之前抵達的更新會等待第一個處理常式。`cx.CurrentEntitlements` 會回應使用者目前擁有的項目，以便在啟動時解鎖它們，而「回復購買」按鈕會呼叫 `cx.SyncPurchases`，這可能會要求使用者登入。`AccountToken` 是應用程式自己的 UUID，會由交易與 App Store 的伺服器通知攜帶。macOS 只在 Mac App Store 建置中進行銷售，App Clip 則不銷售任何東西；Android、watchOS、Windows、Linux、網頁與小程式目前會回應 `PurchasesUnavailable`。請以 `nsgotest` 測試購買，其 `Products`、`PurchaseAnswer`、`UpdatePurchase` 與 `UnfinishedTransactions` 會代替商店。`app.PurchaseRequests` 會將商店操作記錄為 `nsgotest.PurchaseRequest` 值。
 
 ## 介面方向
 
@@ -791,7 +791,7 @@ android:
   permissions: [ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION, FOREGROUND_SERVICE, FOREGROUND_SERVICE_LOCATION]
 ```
 
-iOS 與 watchOS 提供定位與動作，macOS 提供定位，tvOS 一次提供一個定位結果，而 Android 則透過框架本身的提供者提供兩者。Linux 從系統匯流排上的 GeoClue 2 取得定位結果與串流，其代理程式會在應用程式的第一個請求開始時詢問使用者；由於無法在不提示的情況下查詢 GeoClue，在應用程式於該次執行中詢問之前，權限會讀為尚未詢問，且背景定位無法使用。Windows 從 WinRT 的 `Geolocator` 取得它們；當應用程式的定位功能關閉時，權限讀為已拒絕；當應用程式在該次執行中詢問並獲准後，讀為已授予；否則讀為尚未詢問，而背景定位在那裡同樣無法使用。安全環境下的瀏覽器會提供地理定位結果，在行動裝置上還會提供加速度計、陀螺儀與融合動作讀數。在 Safari 上，請從按壓處理常式呼叫 `cx.RequestPermission(core.PermissionMotion, done)`。沒有 `navigator.geolocation` 時，瀏覽器會回報定位無法使用；在桌面平台上以及對於磁力計串流，則回報動作無法使用。在 TSX 中，`Sensors` 提供 `permission`、`requestPermission`、`locate`、`watchLocation` 與 `watchMotion`，受套件能力 `location`、`backgroundLocation` 與 `motion` 管控，時間以毫秒為單位。
+iOS 與 watchOS 提供定位與動作，macOS 提供定位，tvOS 一次提供一個定位結果，而 Android 則透過框架本身的提供者提供兩者。Linux 從系統匯流排上的 GeoClue 2 取得定位結果與串流，其代理程式會在應用程式的第一個請求開始時詢問使用者；由於無法在不提示的情況下查詢 GeoClue，在應用程式於該次執行中詢問之前，權限會讀為尚未詢問，且背景定位無法使用。Windows 從 WinRT 的 `Geolocator` 取得它們；當應用程式的定位功能關閉時，權限讀為已拒絕；當應用程式在該次執行中詢問並獲准後，讀為已授予；否則讀為尚未詢問，而背景定位在那裡同樣無法使用。安全環境下的瀏覽器會提供地理定位結果，在行動裝置上還會提供加速度計、陀螺儀與融合動作讀數。在 Safari 上，請從按壓處理常式呼叫 `cx.RequestPermission(core.PermissionMotion, done)`。沒有 `navigator.geolocation` 時，瀏覽器會回報定位無法使用；在桌面平台上以及對於磁力計串流，則回報動作無法使用。
 
 ## 音訊
 
@@ -817,8 +817,6 @@ audio.LoadSound(cx, audio.Source{URI: "asset:sounds/click.wav"}, func(click *aud
 
 使用 `audio.Voice{Muted: true}` 以靜音方式開始一個音效，使用 `playback.SetVolume(0)` 讓進行中的音效靜音。對於長音訊，`audio.NewPlayer` 會串流一個來源，而 `player.SetMuted(true)` 會在播放繼續的同時讓輸出靜音。取消靜音會還原播放器設定的音量。`Voice.Volume` 與 `Player.SetVolume` 以零表示預設的最大音量。
 
-在 TSX 中，`nsgo/audio` 提供 `supported()` 與 `loadSound(uri)`，受 `audio` 套件能力管控。`loadSound` 會以一個音效解析，其 `play({ volume, rate, pan, loop, muted })` 會回傳一個具有 `setVolume`、`setRate`、`stop` 與反應式 `ended` 的播放；在那裡，音量 0 即為靜音。被拒絕的載入會以一個 `Error` 拒絕，其 `reason` 為音訊錯誤的名稱（例如 `quota-exceeded`），而其 `code` 在缺少能力時為 `ERR_ACCESS_DENIED`，超過限制時為 `ERR_NSH_QUOTA_EXCEEDED`，在無法播放音訊的地方則為 `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`。音效只有在 `close()` 或其檢視消失時才會被釋放；在沙盒中，每次載入都會計入 `Limits.Sounds`（預設 256），直到載入失敗或其音效被關閉為止。
-
 ## 遊戲控制器
 
 `gamepad` 套件會以 W3C Standard Gamepad 配置（`ButtonSouth`／`ButtonA` 至 `ButtonHome`，`AxisLeftX`／`AxisLeftY`／`AxisRightX`／`AxisRightY`）讀取已連接的遊戲控制器。`cx.Env().SupportsGamepads()` 會回報目標是否支援控制器（macOS、iOS、Windows、Linux、Android，以及具備 Gamepad API 的瀏覽器）。
@@ -841,7 +839,7 @@ loop = func(time.Time) {
 cx.RequestAnimationFrame(loop)
 ```
 
-呼叫 `gamepad.EnableFocusNavigation(cx)` 即可選擇使用控制器在原生焦點停駐點之間導覽（方向鍵與左搖桿移動焦點，`ButtonSouth` 啟用具有焦點的控制項，`ButtonEast` 觸發返回）。進行中的遊戲畫面檢視會呼叫 `gamepad.CaptureInput(cx)`，在其掛載期間暫停焦點導覽。在 TSX 中，`nsgo/gamepad` 提供 `supported()`、`pads()`、`state(id)`、`Button` 與 `Axis`，受 `gamepad` 套件能力管控。
+呼叫 `gamepad.EnableFocusNavigation(cx)` 即可選擇使用控制器在原生焦點停駐點之間導覽（方向鍵與左搖桿移動焦點，`ButtonSouth` 啟用具有焦點的控制項，`ButtonEast` 觸發返回）。進行中的遊戲畫面檢視會呼叫 `gamepad.CaptureInput(cx)`，在其掛載期間暫停焦點導覽。
 
 ## 音訊時序
 
@@ -882,6 +880,6 @@ if cx.Env().CanUseGameServices() {
 
 `cx.RequestPreciseLocation("route", done)` 會明確請求精確位置授權，並回應一個布林值，絕不回應位置。請在 `apple.info` 中宣告 `NSLocationTemporaryUsageDescriptionDictionary: {route: Explains why this feature needs precision.}`。Android 需要大略與精確兩種權限。回應 false 時，大略位置仍可能維持授權。
 
-`cx.WatchBackgroundMotion(core.BackgroundMotionOptions{Motion: core.MotionOptions{}, Duration: 20 * time.Second, NotificationTitle: "Recording motion"}, sample, failed)` 會請求一個有限時長的即時串流。它需要 `AccessMotion` 與 `AccessBackgroundMotion`；TSX 套件需宣告 `motion` 與 `backgroundMotion`。iOS 可能會提早使其執行租約到期。Android 應用程式需設定 `android.background_motion: true` 並宣告 `FOREGROUND_SERVICE`；即使請求的時長更長，非黏性服務也會在三分鐘內停止。時長到期或作業系統使其到期時會回報 `SensorTimedOut`。停止／釋放會結束提供者與租約；終止後不會再記錄任何資料。其他目標會回報無法使用。
+`cx.WatchBackgroundMotion(core.BackgroundMotionOptions{Motion: core.MotionOptions{}, Duration: 20 * time.Second, NotificationTitle: "Recording motion"}, sample, failed)` 會請求一個有限時長的即時串流。它需要 `AccessMotion` 與 `AccessBackgroundMotion`。iOS 可能會提早使其執行租約到期。Android 應用程式需設定 `android.background_motion: true` 並宣告 `FOREGROUND_SERVICE`；即使請求的時長更長，非黏性服務也會在三分鐘內停止。時長到期或作業系統使其到期時會回報 `SensorTimedOut`。停止／釋放會結束提供者與租約；終止後不會再記錄任何資料。其他目標會回報無法使用。
 
-TSX 的 `Sensors` 對應這六個方法，並以毫秒為單位。無頭測試可透過 `FeedSteps`、`FeedActivity`、`FeedPressure` 與 `FeedGeofence` 提供資料，並設定 `PreciseLocationAnswer` 以回應精確度請求。實體的體適能、區域喚醒與背景暫停行為仍需在裝置上驗收。
+無頭測試可透過 `FeedSteps`、`FeedActivity`、`FeedPressure` 與 `FeedGeofence` 提供資料，並設定 `PreciseLocationAnswer` 以回應精確度請求。實體的體適能、區域喚醒與背景暫停行為仍需在裝置上驗收。

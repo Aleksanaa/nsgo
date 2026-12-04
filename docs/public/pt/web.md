@@ -17,7 +17,7 @@ Sirva o diretório gerado por HTTP. Os assets de release têm hashes de conteúd
 
 Uma `core.View` ou um `core.Text` com `Role: core.RoleHeader` se torna `h1` a `h6`, selecionado por `AccessibilityLevel`; sem um nível, é `h2`. Os títulos Markdown de `base/textview` levam seus níveis. As margens e fontes de título do navegador não alteram o estilo do aplicativo.
 
-`base.Link` e `ui.Link` publicam seu `Href` como uma âncora. Um clique comum executa `OnOpen` e `OnPress` do aplicativo; um clique do meio ou um clique com um modificador usa a ação de link do navegador. O navegador fornece seu menu de contexto de link, a menos que o aplicativo trate `OnContextMenu`. Um link desabilitado não tem endereço ativo. Para uma view personalizada com papel de link, defina `core.View.Web` como `core.WebViewProps{Href: "/notes"}` ou vincule `HrefFunc`. TSX usa `web={{href: "/notes"}}`; títulos usam `accessibilityLevel={1}`. Esquemas de URL executáveis inseguros são recusados. Conteúdo confinado mantém a navegação nos seus manipuladores de toque com escopo e não anuncia nenhum endereço ao navegador.
+`base.Link` e `ui.Link` publicam seu `Href` como uma âncora. Um clique comum executa `OnOpen` e `OnPress` do aplicativo; um clique do meio ou um clique com um modificador usa a ação de link do navegador. O navegador fornece seu menu de contexto de link, a menos que o aplicativo trate `OnContextMenu`. Um link desabilitado não tem endereço ativo. Para uma view personalizada com papel de link, defina `core.View.Web` como `core.WebViewProps{Href: "/notes"}` ou vincule `HrefFunc`. Esquemas de URL executáveis inseguros são recusados. Conteúdo confinado mantém a navegação nos seus manipuladores de toque com escopo e não anuncia nenhum endereço ao navegador.
 
 ## Metadados de página
 
@@ -32,7 +32,7 @@ core.Group{
 
 `TitleFunc` e `DescriptionFunc` seguem signals. Heads visíveis posteriores substituem os campos que definem e herdam os demais. Ocultar ou remover uma página restaura os heads anteriores; remover todos os heads restaura o documento original. Um campo estático vazio é herdado; uma função que retorna uma string vazia o limpa. Um head não adiciona nenhum nó de layout. Alvos nativos, aplicativos incorporados e conteúdo confinado não alteram o documento do seu host.
 
-Em TSX, importe `Head` de `nsgo/web` e escreva `<Head title={title()} description="Your saved notes" />`. Para pré-visualizações em HTML estático, pré-renderize cada URL como parte da implantação do site; `Head` atualiza o documento em execução.
+Para pré-visualizações em HTML estático, pré-renderize cada URL como parte da implantação do site; `Head` atualiza o documento em execução.
 
 ## Sirva assets de uma CDN
 

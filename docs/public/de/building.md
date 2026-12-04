@@ -11,7 +11,7 @@ order: 22
 go tool nsgo build
 ```
 
-`build` schreibt für jedes in `nsgo.yaml` aufgeführte Ziel ein gestripptes Release-Paket nach `dist/<name>-<version>-<target>`: eine `.app`, eine `.ipa`, eine `.apk`, Verzeichnisse für Windows und Linux oder eine Website, deren Seite jedes in einem `import()` benannte TSX-Modul lädt, sobald der Import ausgeführt wird. `-target` ersetzt diese Liste, und `all` steht für alle Ziele, die nur Go und Xcode benötigen; ergänzen Sie `android_x64`, wenn ein Android NDK installiert ist, sowie `miniprogram` (oder einzeln `miniprogram_wechat`, `miniprogram_qq`, `miniprogram_alipay` bzw. `miniprogram_douyin`) für [Mini-Programme](#mini-programme) und `harmonyos` für eine [HarmonyOS](#harmonyos)-Vorschau. `-run` startet das für diesen Rechner gebaute Paket oder installiert es auf dem iPhone, Simulator oder Android-Gerät, das `-device` auswählt.
+`build` schreibt für jedes in `nsgo.yaml` aufgeführte Ziel ein gestripptes Release-Paket nach `dist/<name>-<version>-<target>`: eine `.app`, eine `.ipa`, eine `.apk`, Verzeichnisse für Windows und Linux oder eine Website. `-target` ersetzt diese Liste, und `all` steht für alle Ziele, die nur Go und Xcode benötigen; ergänzen Sie `android_x64`, wenn ein Android NDK installiert ist, sowie `miniprogram` (oder einzeln `miniprogram_wechat`, `miniprogram_qq`, `miniprogram_alipay` bzw. `miniprogram_douyin`) für [Mini-Programme](#mini-programme) und `harmonyos` für eine [HarmonyOS](#harmonyos)-Vorschau. `-run` startet das für diesen Rechner gebaute Paket oder installiert es auf dem iPhone, Simulator oder Android-Gerät, das `-device` auswählt.
 
 Alles zur Auslieferung landet in `dist/releases` – dem einzigen Verzeichnis, in das Sie schauen müssen:
 
@@ -61,7 +61,7 @@ version: 0.1.0
 build_number: 1         # CFBundleVersion and Android's versionCode; else from version
 # copyright: © 2026 Example  # the Windows executable's details and installer, and the macOS About panel
 # appearance: dark      # light or dark whatever the system's
-# theme: theme.json     # a TSX app's theme: NSGo's or a shadcn/ui one
+# theme: theme.json     # an NSGo TSX app's theme: NSGo's or a shadcn/ui one
 # i18n: { dir: locales, source: en }  # the app's catalogs and the language they are written in
 icon:
   apple: assets/AppIcon.icon  # macOS, iOS and watchOS, or an .icns for macOS
@@ -638,7 +638,7 @@ Jedes Ziel schreibt ein Projekt für das Entwicklerwerkzeug seiner Plattform –
 
 `miniprogram.appid` gibt die AppID des Mini-Programms auf jeder Plattform an (`wechat`, `qq`, `alipay`, `douyin`); ohne eine solche öffnet WeChat DevTools die Vorschau mit seiner Tourist-AppID, und die anderen Werkzeuge fragen danach. Bei WeChat schließen und öffnen `-run` sowie jeder `dev`-Rebuild das Projekt automatisch über die CLI, sodass DevTools die frischen Dateien kompiliert. Dies wurde mit DevTools 2.01.2510290 geprüft. Die Navigationsleiste der Plattform zeigt den Titel der App; mit `custom_navigation` füllt die App die Seite, und ihre Safe Area hält sie vom Menü-Button frei. Die App liest das Betriebssystem des Telefons mit `Env.Simulated` auf `true`, wie im Web mit `--nsgo-os`: Die Seiten eines Stacks zeigen ihren eigenen `Header`, da kein System-Header ihn ersetzt. QQ, Alipay und Douyin wurden in ihren Werkzeugen noch nicht erprobt, und Alipay unterstützt bislang weder Zurück durch die App noch Keyframes oder die Tastaturhöhe.
 
-Mini-Programme sind experimentell. Ein Mini-Programm führt ausschließlich Go-Apps aus, kein TSX, und die Plattformen begrenzen das komprimierte Modul der App auf 2 MB: Eine App mit wenigen Bildschirmen auf `base` passt hinein – wie `examples/gallery-miniprogram` –, eine mit Steuerelementen aus `ui` noch nicht, und `build` meldet, wenn eine App das Limit überschreitet. Shader zeichnen dort nichts, und Web-Views, Videos, native Komponenten sowie eigene Schriftdateien der App werden noch nicht dargestellt.
+Mini-Programme sind experimentell. Ein Mini-Programm führt ausschließlich Go-Apps aus, und die Plattformen begrenzen das komprimierte Modul der App auf 2 MB: Eine App mit wenigen Bildschirmen auf `base` passt hinein – wie `examples/gallery-miniprogram` –, eine mit Steuerelementen aus `ui` noch nicht, und `build` meldet, wenn eine App das Limit überschreitet. Shader zeichnen dort nichts, und Web-Views, Videos, native Komponenten sowie eigene Schriftdateien der App werden noch nicht dargestellt.
 
 ## HarmonyOS
 

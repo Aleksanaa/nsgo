@@ -1,7 +1,0 @@
-name: Search
-id: dev.oneo.nsgo.plugins.search
-version: 1.0.0
-build_number: 1
-
-plugins:
-  github.com/nsgo-dev/nsgo/tsx/cmd/nsgo-tsx:

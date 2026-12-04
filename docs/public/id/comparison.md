@@ -4,13 +4,13 @@ description: Posisi NSGo di samping NSH, MyGo, dan framework UI lainnya, serta a
 order: 2
 ---
 
-Posisi NSGo di antara framework UI berasal dari tiga pilihan: aplikasi ditulis dalam Go (atau TSX di atasnya), setiap platform menggambar dengan view-nya sendiri, dan satu basis kode mencakup ponsel, desktop, serta web. Framework lain membuat pilihan berbeda, dan setiap pilihan memiliki konsekuensi.
+Posisi NSGo di antara framework UI berasal dari tiga pilihan: aplikasi ditulis dalam Go (atau [TSX](https://github.com/nsgo-dev/nsgo-tsx) di atasnya), setiap platform menggambar dengan view-nya sendiri, dan satu basis kode mencakup ponsel, desktop, serta web. Framework lain membuat pilihan berbeda, dan setiap pilihan memiliki konsekuensi.
 
 ## Sekilas
 
 | Framework | Bahasa | Menggambar dengan | Target |
 | --- | --- | --- | --- |
-| NSGo | Go, TSX | View milik masing-masing platform | iOS, App Clips, tvOS, watchOS, Android, macOS, Windows, Linux, web; mini program, secara eksperimental |
+| NSGo | Go; TSX ([NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx)) | View milik masing-masing platform | iOS, App Clips, tvOS, watchOS, Android, macOS, Windows, Linux, web; mini program, secara eksperimental |
 | [NSH](https://nsh.dev) | Rust, TSX | View milik masing-masing platform | iOS, Android, macOS, Windows, Linux, web, aplikasi GPUI, terminal; HarmonyOS dan mini program WeChat melalui platform komunitas |
 | [MyGo](https://github.com/egoist/mygo) | Go, halaman web | Renderer GPU sendiri, atau webview sistem | macOS, Windows, Linux, web |
 | [Fyne](https://fyne.io), [Gio](https://gioui.org) | Go | Renderer sendiri | Desktop, ponsel, web |
@@ -34,19 +34,19 @@ Posisi NSGo di antara framework UI berasal dari tiga pilihan: aplikasi ditulis d
 - **Pembaruan bawaan masing-masing platform.** Di macOS Sparkle, dan di Windows WinSparkle, mengunduh, memverifikasi, dan memasang versi berikutnya; di Linux dan Android aplikasi menemukannya dan membuka halaman rilisnya; di iOS App Store yang menanganinya. Aplikasi yang dipasang melalui toko aplikasi diserahkan kepada toko tersebut ([pembaruan](building.md#pembaruan)).
 - **Setiap platform.** Ponsel, tablet, TV, jam tangan pintar, desktop, dan web berbagi satu engine dan satu API, bersama dengan iOS App Clips, widget iPhone dan Mac, serta—secara eksperimental—mini program WeChat, QQ, Alipay, dan Douyin.
 - **Penyematan.** Aplikasi NSGo dapat ditempatkan sebagai sebuah view di dalam aplikasi iOS, Android, desktop Go, atau web yang sudah ada, sehingga Anda bisa bermigrasi layar demi layar ([penyematan](embedding.md)).
-- **Siklus pengembangan cepat.** Menyimpan file Go akan membangun ulang dan memulai ulang aplikasi; perubahan TSX memperbarui aplikasi yang sedang berjalan di tempat dan mempertahankan state-nya; error build dan panic saat merender ditampilkan di atas aplikasi ([menjalankan dan debugging](debugging.md)).
+- **Siklus pengembangan cepat.** Menyimpan file Go akan membangun ulang dan memulai ulang aplikasi; error build dan panic saat merender ditampilkan di atas aplikasi ([menjalankan dan debugging](debugging.md)).
 - **Satu set pengujian di mana saja.** Pengujian menemukan dan menggunakan kontrol berdasarkan teks atau peran seperti yang dilakukan pengguna, secara cepat tanpa jendela, atau tanpa perubahan apa pun di dalam jendela nyata pada setiap target dengan input milik platform tersebut, sambil menyimpan tangkapan layar ([pengujian](testing.md)).
 - **Pelokalan bawaan.** Kata-kata aplikasi dan komponennya tersimpan di dalam katalog, dan pseudo-locale menemukan teks yang belum diterjemahkan, terpotong, atau belum siap untuk arah kanan-ke-kiri ([pelokalan](localization.md)).
 - **Shader dalam Go.** `core.Shader` menjalankan shader GPU yang ditulis dalam sintaks Go atau WGSL, di setiap platform ([kanvas](canvas.md#shader)).
-- **TSX bila diinginkan.** Layar dapat ditulis dalam TSX dengan kelas Tailwind, di atas engine yang sama dengan komponen Go.
+- **TSX bila diinginkan.** Layar dapat ditulis dalam [TSX](https://github.com/nsgo-dev/nsgo-tsx) dengan kelas Tailwind, di atas engine yang sama dengan komponen Go.
 
 ## Kelemahan
 
-- **Masih awal.** 0.1.0 adalah rilis pertama, dan API-nya belum stabil; [peta jalan](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md) mencantumkan hal-hal yang belum ada, seperti batas heap untuk TSX yang dikirim saat runtime.
+- **Masih awal.** 0.1.0 adalah rilis pertama, dan API-nya belum stabil; [peta jalan](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md) mencantumkan hal-hal yang belum ada.
 - **Ekosistem kecil.** Masih sedikit komponen pihak ketiga, contoh, atau jawaban daring dibandingkan Flutter, React Native, atau Qt.
 - **Platform tetap berbeda.** View native berarti terdapat perbedaan kecil antar platform, sehingga aplikasi tetap perlu diperiksa di masing-masing platform. Framework yang menggambar sendiri tampak sama di mana saja.
 - **Bridge tersendiri.** Di Android program Go berjalan berdampingan dengan runtime Java dan berkomunikasi melaluinya lewat pipe, dan di Linux pengguna membutuhkan GTK 4.14 atau yang lebih baru.
-- **TSX diinterpretasikan.** TSX berjalan di moejs, sebuah interpreter JavaScript yang ditulis dalam Go, yang lebih lambat daripada engine yang dipakai React Native atau Electron.
+- **TSX diinterpretasikan.** [TSX](https://github.com/nsgo-dev/nsgo-tsx) berjalan di moejs, sebuah interpreter JavaScript yang ditulis dalam Go, yang lebih lambat daripada engine yang dipakai React Native atau Electron.
 
 ## NSH
 

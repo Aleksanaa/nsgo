@@ -40,7 +40,7 @@ angle := core.Interpolate(scroll, core.Interpolation{
 
 창의 콜백 주기를 설정하려면 `cx.SetPreferredFrameRate(core.FrameRateRange{Preferred: 30})`를 사용하세요. ProMotion 화면에서 `{Minimum: 80, Maximum: 120, Preferred: 120}`처럼 `Minimum`과 `Maximum`을 함께 전달하여 디스플레이 링크에 범위를 지정할 수도 있습니다. 이 함수는 창 자신의 스코프에서 호출하세요. 설정은 변경될 때까지 `RequestAnimationFrame`과 `Animate`에 적용되며, 제로 값을 전달하면 디스플레이의 기본 주기로 복원됩니다. 콜백에 전달되는 시각은 여전히 실제 디스플레이 시각입니다. 사용 가능한 주사율은 디스플레이와 OS가 결정하며, NSGo는 콜백 주기를 맞추기 위해 디스플레이 프레임을 건너뛸 수 있습니다.
 
-`Scope.Tween`은 텍스트 안에서 올라가는 숫자처럼 애니메이션 값이 닿을 수 없는 대상에 대해 해당 클록으로 숫자를 단계적으로 변경합니다. `Timing`이 값을 움직이는 방식대로 시작 값부터 끝 값까지 각 숫자로 함수를 호출하고, 마지막으로 최종 값으로 한 번 더 호출합니다. 이를 시작하는 `nsgotest` 스텝은 일반 애니메이션과 마찬가지로 마지막 호출까지 대기하며, 동작 줄이기(reduced motion) 설정이 켜져 있으면 즉시 마지막 값을 전달합니다. TSX의 `Animated.tween`도 동일하게 동작합니다.
+`Scope.Tween`은 텍스트 안에서 올라가는 숫자처럼 애니메이션 값이 닿을 수 없는 대상에 대해 해당 클록으로 숫자를 단계적으로 변경합니다. `Timing`이 값을 움직이는 방식대로 시작 값부터 끝 값까지 각 숫자로 함수를 호출하고, 마지막으로 최종 값으로 한 번 더 호출합니다. 이를 시작하는 `nsgotest` 스텝은 일반 애니메이션과 마찬가지로 마지막 호출까지 대기하며, 동작 줄이기(reduced motion) 설정이 켜져 있으면 즉시 마지막 값을 전달합니다.
 
 ```go
 freed := core.NewSignal(cx, 0.0)

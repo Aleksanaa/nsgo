@@ -42,7 +42,7 @@ NSGo의 외관을 갖추고 테마를 따르는 `ui` 컴포넌트들입니다. �
 
 `base/terminal.View`는 URL을 열 때와 마찬가지로 Command+클릭(Windows 및 Linux에서는 Control+클릭)으로 기존 로컬 경로를 엽니다. 상대 경로는 셸의 OSC 7 작업 디렉터리를 사용하며, 이를 보고하지 않은 로컬 셸은 `terminal.Options.Dir`을 사용하거나 설정되지 않은 경우 홈 디렉터리를 사용합니다. 공백이 포함된 파일 이름은 따옴표로 감싸세요. 원격 디렉터리 권한(authority)이나 로컬 디렉터리 보고가 없는 연결은 로컬 파일로 해석되지 않습니다. 파일과 폴더는 `Scope.OpenFile`을 사용하고, URL 링크는 기존처럼 `Scope.OpenURL`과 임베딩 호스트의 URL 핸들러를 통해 열립니다.
 
-`base/terminal.View`는 기본적으로 프로그램의 클립보드 읽기 및 쓰기를 거부합니다. 앱에서 허용하는 경우에만 `AllowClipboardRead`와 `AllowClipboardWrite`를 설정하세요. 요청 뷰의 `AccessClipboard`는 여전히 적용됩니다. 동일한 props를 TSX의 `Terminal`에서도 사용할 수 있으며 세션을 다시 시작하지 않고 변경할 수 있습니다. 동의 UI는 앱이 제공합니다. 사용자의 명시적인 붙여넣기 동작은 이와 별개로 Kitty 클립보드 프로토콜(mode 5522)을 사용하는 프로그램에 텍스트/PNG 스냅샷을 제공하며, 일회용 비밀번호로는 해당 스냅샷만 읽을 수 있습니다. 이 모드를 사용하지 않는 프로그램에는 일반 브래킷 붙여넣기(bracketed) 텍스트가 전달됩니다. 클립보드 이미지 사용 가능 여부는 플랫폼의 클립보드 서비스를 따르며, X11 primary selection은 노출되지 않습니다.
+`base/terminal.View`는 기본적으로 프로그램의 클립보드 읽기 및 쓰기를 거부합니다. 앱에서 허용하는 경우에만 `AllowClipboardRead`와 `AllowClipboardWrite`를 설정하세요. 요청 뷰의 `AccessClipboard`는 여전히 적용됩니다. 동의 UI는 앱이 제공합니다. 사용자의 명시적인 붙여넣기 동작은 이와 별개로 Kitty 클립보드 프로토콜(mode 5522)을 사용하는 프로그램에 텍스트/PNG 스냅샷을 제공하며, 일회용 비밀번호로는 해당 스냅샷만 읽을 수 있습니다. 이 모드를 사용하지 않는 프로그램에는 일반 브래킷 붙여넣기(bracketed) 텍스트가 전달됩니다. 클립보드 이미지 사용 가능 여부는 플랫폼의 클립보드 서비스를 따르며, X11 primary selection은 노출되지 않습니다.
 
 ## 다음 단계
 

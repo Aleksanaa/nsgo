@@ -922,7 +922,7 @@ func checkComponentGoFile(relPath string, data []byte, gctx goFileCheckContext) 
 		}
 	}
 
-	// Imports: C, internal, tsx outside tests, flagged imports, same-module imports.
+	// Imports: C, internal, flagged imports, same-module imports.
 	for _, imp := range file.Imports {
 		impPath, err := strconv.Unquote(imp.Path.Value)
 		if err != nil {
@@ -941,12 +941,6 @@ func checkComponentGoFile(relPath string, data []byte, gctx goFileCheckContext) 
 				File:    relPath,
 				Line:    pos.Line,
 				Message: fmt.Sprintf("imports internal package %q, which a copy outside the module cannot reach", impPath),
-			})
-		case !isTest && impPath == nsgoModule+"/tsx":
-			errs = append(errs, componentFinding{
-				File:    relPath,
-				Line:    pos.Line,
-				Message: fmt.Sprintf("imports %q outside tests; apps register copied components for TSX themselves", impPath),
 			})
 		default:
 			if isFlaggedImport(impPath) {

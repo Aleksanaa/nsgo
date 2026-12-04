@@ -3,6 +3,9 @@ contact_links:
   - name: Security vulnerability / 安全漏洞
     url: https://github.com/nsgo-dev/nsgo/security/advisories/new
     about: Report it privately, never in a public issue. / 请私下报告，不要公开提交 issue。
+  - name: TSX apps / TSX 应用
+    url: https://github.com/nsgo-dev/nsgo-tsx/issues
+    about: TSX lives in nsgo-tsx; report its bugs and ideas there. / TSX 在 nsgo-tsx 仓库，请在那里报告问题和建议。
   - name: Documentation / 文档
     url: https://nsgo.dev/docs/
     about: Tutorials, components and how NSGo works. / 教程、组件与 NSGo 的工作原理。

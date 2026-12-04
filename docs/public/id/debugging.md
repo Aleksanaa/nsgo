@@ -11,7 +11,7 @@ order: 20
 go tool nsgo dev
 ```
 
-`dev` membangun aplikasi untuk mesin ini dan membukanya, atau untuk target yang disebutkan `dev.target` pada `nsgo.yaml`. Setiap kali file Go disimpan, perintah ini membangun ulang dan memulai ulang aplikasi, menjalankan `go mod tidy` terlebih dahulu jika aplikasi mengimpor paket yang modulnya belum ada di `go.mod` atau `go.sum`; perubahan TSX saja memperbarui aplikasi yang sedang berjalan di tempat, sambil mempertahankan state-nya. Eksekusi berakhir bersama aplikasi.
+`dev` membangun aplikasi untuk mesin ini dan membukanya, atau untuk target yang disebutkan `dev.target` pada `nsgo.yaml`. Setiap kali file Go disimpan, perintah ini membangun ulang dan memulai ulang aplikasi, menjalankan `go mod tidy` terlebih dahulu jika aplikasi mengimpor paket yang modulnya belum ada di `go.mod` atau `go.sum`. Eksekusi berakhir bersama aplikasi.
 
 Di macOS dan Windows, build ulang dev native membuka kembali jendela view utama pada posisi dan ukuran reguler terakhirnya dalam sesi saat ini. Windows juga memulihkan mode layar penuh. Di Linux, GTK memulihkan ukuran regulernya dan meminta mode layar penuh terakhirnya. Window manager menentukan posisinya.
 
@@ -54,7 +54,7 @@ Salin port dari baris `API server listening at` milik Delve. Di VS Code dengan e
 }
 ```
 
-Di GoLand, tambahkan konfigurasi run **Go Remote** dengan host `127.0.0.1` dan port yang sama. Pasang breakpoint pada kode Go aplikasi Anda, attach, lalu jalankan aksi yang mencapainya. Setelah build ulang Go berhasil, hubungkan kembali debugger ke alamat yang sama agar breakpoint dikirim ke proses baru. Perubahan TSX tetap menggunakan hot reload.
+Di GoLand, tambahkan konfigurasi run **Go Remote** dengan host `127.0.0.1` dan port yang sama. Pasang breakpoint pada kode Go aplikasi Anda, attach, lalu jalankan aksi yang mencapainya. Setelah build ulang Go berhasil, hubungkan kembali debugger ke alamat yang sama agar breakpoint dikirim ke proses baru.
 
 `-debug` berjalan di macOS, Windows, dan Linux dengan `-target native`. Gunakan build dev untuk debugging dan cadangkan `-release` untuk mengukur build rilis.
 
@@ -91,11 +91,11 @@ Gunakan `go tool nsgo dev -target android -android-host` untuk pekerjaan UI Andr
 
 Build yang gagal ditampilkan di atas aplikasi yang sedang berjalan, dengan tombol untuk menyalin error dan membangun lagi; perbaiki filenya dan penyimpanan berikutnya akan menggantikannya. Komponen yang mengalami panic saat merender juga ditampilkan dengan cara yang sama. Command+R di aplikasi, Control+R di luar platform Apple, membangun dan memulainya lagi kapan saja, termasuk di atas tampilan error, kecuali aplikasi mengikat tombol itu sendiri dengan `cx.OnKey` atau sebagai item menu aplikasi yang aktif; di browser tombol itu memuat ulang halaman seperti biasa. Output aplikasi sendiri, seperti `log.Print`, muncul di terminal di bawah baris output alat.
 
-Sebelum menjalankan, `go tool nsgo check` memeriksa aplikasi dan melakukan type-check pada TSX-nya; `-target all` memeriksanya untuk setiap target, sehingga kode di balik build tag platform lain juga diperiksa dari Mac.
+Sebelum menjalankan, `go tool nsgo check` memeriksa aplikasi dan menjalankan pemeriksaan plugin-nya; `-target all` memeriksanya untuk setiap target, sehingga kode di balik build tag platform lain juga diperiksa dari Mac.
 
 ### Log aplikasi Apple yang dikemas
 
-Di macOS, iOS, tvOS, dan watchOS, logger Go bawaan menulis ke unified log Apple, termasuk `log.Print`, diagnostik NSGo, dan output konsol TSX. Di Console, filter berdasarkan bundle identifier aplikasi yang berjalan sebagai subsystem dan `nsgo` sebagai category. Di macOS Anda juga dapat melakukan kueri ke store:
+Di macOS, iOS, tvOS, dan watchOS, logger Go bawaan menulis ke unified log Apple, termasuk `log.Print` dan diagnostik NSGo. Di Console, filter berdasarkan bundle identifier aplikasi yang berjalan sebagai subsystem dan `nsgo` sebagai category. Di macOS Anda juga dapat melakukan kueri ke store:
 
 ```sh
 log show --last 10m --predicate 'subsystem == "dev.example.hello"'
@@ -125,8 +125,6 @@ go tool nsgo dev -devtools
 - **Recorder**: apa yang Anda tekan, ketik, hapus, dan gulir di aplikasi, ditulis sebagai file pengujian `nsgotest` untuk disalin ke file `_test.go`. Di Elements, **Assert shown** dan **Assert text** menambahkan pemeriksaan untuk view yang dipilih. Pemeriksaan teks menyimpan teks dalam bahasa yang ditampilkan aplikasi, jadi rekam dengan bahasa tempat pengujian Anda berjalan.
 - **Highlight updates** memberi garis luar pada setiap view yang diubah oleh commit, seperti `-highlight`.
 - **Layout** menampilkan dan menyembunyikan [audit tata letak](#tata-letak) di perangkat, seperti yang dimulai oleh `-layout`.
-
-State, komputasi, dan penulisan pada aplikasi TSX dinamai berdasarkan baris TSX-nya, melalui source map bundel, dan tertaut ke file di aplikasi Anda.
 
 DevTools membaca aplikasi melalui server `nsgo dev`, yang mendengarkan di jaringan Anda agar ponsel dapat menjangkaunya. Setiap eksekusi membuat sebuah token, yang dibawa oleh alamat yang dicetak dan dibuka `nsgo dev` untuk DevTools serta target web setelah `#`, dan server hanya menjawab permintaan yang membawanya, jadi bukalah DevTools dan target web dari alamat tersebut. Siapa pun yang Anda beri alamat itu dapat mengubah state aplikasi saat berjalan dan menambahkan langkah ke pengujian yang ditulis Recorder, jadi bacalah pengujian yang direkam sebelum menjalankannya. Pihak lain di jaringan Anda dan halaman web dari situs lain yang Anda kunjungi tidak dapat menjangkaunya.
 

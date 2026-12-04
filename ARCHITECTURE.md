@@ -28,14 +28,6 @@ Apps import the public packages; `internal/` holds the implementation, which onl
 | `base/editor`, `base/diff` | `nsh-base`'s `editor`, `diff` | `Editor`, a code editor, and `DiffView`, the changes between texts or of a patch ([editor](docs/architecture/editor.md)) |
 | `base/richeditor`, `ui/richeditor` | `nsh-base`'s `rich_editor` | `RichEditor`, a ProseMirror-style document with Tiptap's extensions, and its styled form ([rich editor](docs/architecture/richeditor.md)) |
 | `base/internal/*` | `nsh-base`'s `syntax`, `window` | What `base`'s packages share: highlighting, the rows a virtualized view makes, part styles and sheets |
-| `tsx`, `tsx/textview`, `tsx/editor`, `tsx/diff`, `tsx/richeditor`, `tsx/terminal`, `tsx/ui`, `tsx/ui/chat`, `tsx/ui/richeditor` | `nsh-js` | TSX apps on moejs, or the page's engine on the web, with NSH's modules, named `nsgo`, and Go components; the subpackages register `base`'s own, the rich editor's sessions and the terminal, and `ui`'s as `nsgo/ui` and `nsgo/ui/chat` ([TSX](docs/architecture/tsx.md)) |
-| `tsx/internal/js` | `nsh-platform-web`'s `browser` | The shared JavaScript API with adapters for moejs and the page's engine over `syscall/js` ([engines](docs/architecture/tsx.md#the-engines)) |
-| `tsx/websrc` | | The scripts a TSX app's realm runs on the web, which a release's page ships as files of its own ([engines](docs/architecture/tsx.md#the-engines)) |
-| `tsx/bundler` | `nsh-bundler` | TSX to one script with esbuild and a port of NSH's JSX compiler; hot and split bundles |
-| `tsx/compiler` | | `compiler.App`: runs an app's bundle compiled ahead, loading a split one's chunks on the web, or compiles it as it starts |
-| `tsx/tsxtest` | `nsh-testing`'s `nsh/test` | Runs `*.test.tsx` files as Go tests on `nsgotest` |
-| `tsx/cmd/nsgo-tsx`, `template/tsx`, `template/tsx-mixed` | `nsh-cli`'s TSX steps | The tool's TSX plugin, which compiles an app's TSX into its builds, reloads it in `nsgo dev`, type-checks it and runs its tests, and the TSX apps `nsgo init` writes as module templates ([TSX plugin](docs/architecture/tool.md#the-tsx-plugin)) |
-| `tsx/pkg` | `nsh-package` | Signed packages of TSX apps: keys, certificates, revocation lists and the `Trust` that verifies them for `tsx.View` ([signed packages](docs/architecture/tsx.md#signed-packages)) |
 | `i18n`, `*/locales`, `internal/cldr` | — | The language the app shows, and what the code `nsgo` writes from a package's catalogs runs on, formatting by CLDR's data; `base`'s own catalogs ([languages](docs/architecture/languages.md)) |
 | `icons/lucide`, `tools/lucidegen` | — (NSH loads SVG as images) | The bundled Lucide pack, an accessor per icon, and its generator ([icons](docs/architecture/icons.md)) |
 | `audio` | `nsh`'s `Sound` and `AudioPlayer` | Overlapping, panned short sounds and streaming players on macOS, iOS, Windows, Linux, Android and the web, with shared state in `core` ([audio playback](docs/architecture/audio.md)) |
@@ -66,11 +58,8 @@ Apps import the public packages; `internal/` holds the implementation, which onl
 | `examples/gallery` | `examples/gallery` | NSH's gallery in Go, with headless tests; the website runs its web build |
 | `examples/previews` | | The docs' component examples, one demo per marked code block, in one web build the website mounts per block |
 | `examples/embedded`, `examples/embed-*` | `examples/embed-*` | An app to embed, and desktop, iOS and Android apps and a web page embedding it |
-| `examples/tsx` | — | An app written in TSX and styled with Tailwind classes, with tests |
-| `examples/gallery-tsx` | — | The gallery's Components in TSX, its apps among them, on `nsgo/ui`, `nsgo/ui/chat` and `nsgo/base`, with tests |
 | `examples/gallery-miniprogram` | — | The gallery for mini programs: the components they show, on `base` in `ui`'s look, small enough for their 2 MB package, with tests |
 | `examples/minigame` | — | Catch the Star, the smallest mini game: a star to tap for 20 seconds, the best score in storage and no network, built for WeChat and Douyin, with tests |
-| `examples/plugins` | — | A Go app installing signed TSX packages once the user grants their capabilities, running one in `tsx.View` and calling another's functions, with tests refusing tampered, revoked and older ones |
 | `examples/orbit` | — | Six live native views on a ring in perspective, one animated angle turning the cards, a floor dial shader and the header, with tests |
 | `examples/widgets` | — | A counter whose macOS and iOS widgets show its count in each family, and whose Live Activity changes it, with tests |
 | `examples/appclip` | — | A café whose iOS App Clip, a package of its own, orders at the table its link names, with tests |
@@ -80,7 +69,7 @@ Apps import the public packages; `internal/` holds the implementation, which onl
 | `project` | — | `nsgo.yaml`'s typed configuration (`Config`), strict loader (`Load`) with validation and defaults without network or Git calls, and effective channel resolution (`Channel`), shared by `cmd/nsgo` and external tools |
 | `cmd/nsgo` | `nsh-cli` | The `nsgo` tool, run on an app's `nsgo.yaml` ([tool](docs/architecture/tool.md)), with `nsgo mcp` serving agents MCP; `apk` signs Android packages in Go, `authenticode` signs Windows images and MSIX packages in Go, and `install` holds the scripts installing a release from GitHub |
 
-[nsgo-dev/game](https://github.com/nsgo-dev/game) is the companion repository for Go games built on NSGo's public API. The [games roadmap](docs/roadmap.md#games) tracks its 2D and 3D goals and the NSGo primitives they need.
+[nsgo-dev/game](https://github.com/nsgo-dev/game) is the companion repository for Go games built on NSGo's public API. The [games roadmap](docs/roadmap.md#games) tracks its 2D and 3D goals and the NSGo primitives they need. [nsgo-dev/nsgo-tsx](https://github.com/nsgo-dev/nsgo-tsx) is the one for apps written in TSX, with their signed packages and sandbox, joining the tool as a [plugin](docs/architecture/tool.md#plugins).
 
 ## Platforms
 
@@ -111,8 +100,8 @@ Packages import only downward, which `internal/moduletest/layering_test.go` chec
 - What animates runs on the platform's frame clock, which stops when idle: the engine sends transitions and animated values once, never a commit per frame ([animation](docs/architecture/animation.md)).
 - The reactive graph belongs to the engine goroutine and never locks; other goroutines reach it through `Scope.Post`.
 - Text is prepared and laid out on the engine side through a platform `TextEngine`; the main thread only draws the result.
-- One engine is one app with no global state, so a host app embeds several; its windows are surfaces of that engine, a tree each. `tsx.Register` configures the process before apps start.
-- Go code, an app's and its components', is trusted native code; only TSX is signed, sandboxed and held to capabilities (decided by the user, 2026-11-08).
+- One engine is one app with no global state, so a host app embeds several; its windows are surfaces of that engine, a tree each.
+- Go code, an app's and its components', is trusted native code; only TSX, now nsgo-tsx's, is signed, sandboxed and held to capabilities (decided by the user, 2026-11-08).
 - Layout (`internal/layout`) ports Taffy 0.15's algorithms step by step and passes every Taffy fixture that applies to NSH's features.
 
 ## Tool
@@ -120,7 +109,7 @@ Packages import only downward, which `internal/moduletest/layering_test.go` chec
 `nsgo` is the only build entry point; it shells out to `go` and Xcode's tools ([tool](docs/architecture/tool.md)).
 
 - Targets name an OS and an architecture (`macos_arm64`, `windows_x64`). Universal macOS apps and dual-ABI Android App Bundles combine their architecture builds in one package.
-- Plugins, Go tools the app's module pins and its `nsgo.yaml` enables, join `build`, `dev`, `check` and `test` ([plugins](docs/architecture/tool.md#plugins)); TSX's compiles an app's bundles ahead into its package, so packages ship no compiler, and the tool links none of it.
+- Plugins, Go tools the app's module pins and its `nsgo.yaml` enables, join `build`, `dev`, `check` and `test` ([plugins](docs/architecture/tool.md#plugins)), such as nsgo-tsx's, which compiles an app's TSX ahead into its package, so the tool links none of it.
 - A package's catalogs compile to Go committed beside them, so apps parse no catalog and `go build` needs no tool.
 - Desktop installers are written in Go: Linux packages, the native Windows setup and uninstaller, and disk images' layouts, with `hdiutil` for the image ([installers](docs/architecture/tool.md#installers)).
 
@@ -196,5 +185,5 @@ Record a design question here, and confirm the answer with the user before choos
 | [HarmonyOS](docs/architecture/harmonyos.md) | The ArkTS host, the render layer or the `harmonyos` target |
 | [Testing](docs/architecture/testing.md) | `nsgotest`, its steps or a backend's test host |
 | [Tool](docs/architecture/tool.md) | `nsgo`: the dev server, tests on targets, packages or signing |
-| [TSX and dynamic delivery](docs/architecture/tsx.md) | TSX, signed packages or the sandbox |
+| [TSX](docs/architecture/tsx.md) | TSX, signed packages or the sandbox, which nsgo-tsx holds |
 | [NSGo and NSH](docs/architecture/nsh.md) | Porting NSH's work, departing from it or moving to its next release |

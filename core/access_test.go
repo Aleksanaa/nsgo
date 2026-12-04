@@ -123,7 +123,7 @@ func TestAccessRefusesServices(t *testing.T) {
 	}
 }
 
-// A screen's or modal's status bar function that returns no setting, as TSX's Dialog and Screen pass without a statusBar prop, asks Access nothing, so it neither logs a refusal nor uses up the runtime's one statusBar refusal line, which a real setting and SetStatusBar still get (#218).
+// A screen's or modal's status bar function that returns no setting, as nsgo-tsx's Dialog and Screen pass without a statusBar prop, asks Access nothing, so it neither logs a refusal nor uses up the runtime's one statusBar refusal line, which a real setting and SetStatusBar still get (#218).
 func TestStatusBarAsksAccessOnlyForASetting(t *testing.T) {
 	var output bytes.Buffer
 	previous := log.Writer()

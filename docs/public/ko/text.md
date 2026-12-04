@@ -37,7 +37,7 @@ core.Text{Style: core.Style{FontSize: 15}, Spans: []core.Span{
 
 `SpansFunc`는 읽고 있는 값이 바뀔 때 스팬을 다시 반환하며 달라진 부분만 다시 준비하므로, 구문 강조가 도착함에 따라 코드 에디터의 줄 색상이 갱신됩니다. 스팬의 `Background`와 `CornerRadius`는 모든 줄의 문자 뒤에 상자를 그리며, `Cursor`는 텍스트의 설정보다 우선해 그 위의 포인터 모양을 지정합니다. `Visibility: core.VisibilityHidden`은 스팬을 그 자리에서 숨깁니다. 단어가 차지하는 공간은 유지되므로 다시 표시될 때 줄 위치가 움직이지 않고 복사 및 스크린 리더에서는 제외되어, 단어가 하나씩 서서히 나타나는 효과에 쓸 수 있습니다.
 
-`Background`가 있는 스팬에 `BackgroundInsetTop: core.Pct(62)`를 설정하면 각 줄에서 상자 아래쪽 38%를 강조 표시할 수 있습니다. `BackgroundInsetBottom`은 아래쪽 가장자리를 줄입니다. 두 인셋 모두 글꼴의 어센트(ascent)에서 디센트(descent)까지인 상자 높이에 대해 포인트 단위나 백분율을 받으며, 텍스트 레이아웃은 변경하지 않습니다. TSX에서는 중첩된 `<Text>`의 스타일에 `backgroundInsetTop: "62%"`와 `backgroundInsetBottom`을 설정하세요. 둥근 모서리 배경과 세로 인셋은 HarmonyOS 및 네 가지 미니 프로그램 타겟에서도 렌더링됩니다.
+`Background`가 있는 스팬에 `BackgroundInsetTop: core.Pct(62)`를 설정하면 각 줄에서 상자 아래쪽 38%를 강조 표시할 수 있습니다. `BackgroundInsetBottom`은 아래쪽 가장자리를 줄입니다. 두 인셋 모두 글꼴의 어센트(ascent)에서 디센트(descent)까지인 상자 높이에 대해 포인트 단위나 백분율을 받으며, 텍스트 레이아웃은 변경하지 않습니다. 둥근 모서리 배경과 세로 인셋은 HarmonyOS 및 네 가지 미니 프로그램 타겟에서도 렌더링됩니다.
 
 `Attachment`는 스팬의 콘텐츠 대신 텍스트 안에 뷰를 넣습니다. 자체 크기로 레이아웃되고 주변 단어들과 함께 줄바꿈되며 자체 누르기 이벤트를 받으므로 아이콘, 이미지 또는 작은 버튼을 줄 안에 배치할 수 있습니다. 선택 시 해당 위치에는 스팬의 `Content`가 복사되며, 비어 있으면 생략됩니다. 기본적으로 첫 번째 텍스트 줄은 실제 글꼴의 메트릭을 사용해 주변 기준선(baseline)에 맞춰 정렬됩니다. `Em` 캔버스는 자체 기준선을 제공하며, 기준선이 없는 뷰는 아래쪽 가장자리에 맞춰 놓입니다. 다른 정렬 방식을 선택하려면 `Style.VerticalAlign`을 설정하세요.
 

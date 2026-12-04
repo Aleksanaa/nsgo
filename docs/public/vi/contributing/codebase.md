@@ -16,7 +16,6 @@ NSGo là một Go module duy nhất. Ứng dụng nhập các gói của nó t�
 | `base` | Các thành phần chưa tạo kiểu, mỗi thành phần một tệp, và các thành phần phức tạp dạng gói (`base/dock`, `base/editor`) |
 | `ui` | Các thành phần của `base` đã được tạo kiểu, cùng các gói như `ui/chat` |
 | `mobile`, `desktop` | Những tính năng chỉ điện thoại hoặc chỉ máy tính để bàn mới có |
-| `tsx` | Ứng dụng TSX, trình đóng gói và trình biên dịch của chúng, cùng các module mà chúng nhập |
 | `i18n`, `*/locales` | Các danh mục thông điệp và mã nguồn được sinh ra từ chúng |
 | `nsgotest` | Các bài kiểm thử mô phỏng thao tác như người dùng, ở chế độ headless hoặc trên nền tảng thật |
 | `internal/engine`, `internal/driver`, `internal/layout` | Goroutine của engine, giao thức gắn kết (mount protocol) và bố cục |

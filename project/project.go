@@ -63,22 +63,23 @@ type Config struct {
 	// Icon names the app's icons; Load fills in the defaults under assets.
 	Icon Icons     `yaml:"icon"`
 	Dev  DevConfig `yaml:"dev"`
-	// Theme is a TSX app's theme file, relative to nsgo.yaml: a theme
-	// core.ParseTheme reads, NSGo's or a shadcn/ui one, which the compiler gives
-	// the app before it mounts.
+	// Theme is the theme file of an app nsgo-tsx (github.com/nsgo-dev/nsgo-tsx)
+	// compiles, relative to nsgo.yaml: a theme core.ParseTheme reads, NSGo's or
+	// a shadcn/ui one, which its compiler gives the app before it mounts.
 	Theme string `yaml:"theme"`
-	// Tailwind extends Tailwind's default theme for a TSX app's classes, as
-	// core.ParseTailwind reads it; the compiler checks it.
+	// Tailwind extends Tailwind's default theme for the classes of an app
+	// nsgo-tsx compiles, as core.ParseTailwind reads it; its compiler checks it.
 	Tailwind yaml.Node `yaml:"tailwind"`
-	// Capabilities is no longer nsgo.yaml's: the TSX plugin's settings hold it.
+	// Capabilities is no longer nsgo.yaml's: nsgo-tsx's plugin settings hold it.
 	Capabilities any `yaml:"capabilities"`
 	// Registries maps @name prefixes to custom registry YAML URLs or paths
 	// relative to nsgo.yaml.
 	Registries yaml.Node `yaml:"registries"`
 	// Plugins enables tool plugins, the Go tools go.mod declares that nsgo runs at points of build, dev, check and test, by package path, each with the settings it reads (ParsePlugins).
 	Plugins map[string]yaml.Node `yaml:"plugins"`
-	// StatusBar is a TSX app's default status bar on iOS and Android, under its
-	// pages' and dialogs': foreground (auto, light or dark) and hidden.
+	// StatusBar is the default status bar of an app nsgo-tsx compiles on iOS and
+	// Android, under its pages' and dialogs': foreground (auto, light or dark)
+	// and hidden.
 	StatusBar yaml.Node `yaml:"status_bar"`
 	// I18n is the app's catalogs: Dir, relative to nsgo.yaml, holds a YAML file
 	// per language, Source's with every message. Their languages are the ones the
@@ -715,7 +716,7 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("nsgo.yaml: name %q has both a single and a double quote, which go build cannot pass to the app; use one kind", c.Name)
 	}
 	if c.Capabilities != nil {
-		return errors.New("nsgo.yaml: capabilities is the TSX plugin's setting now: move it under plugins' github.com/nsgo-dev/nsgo/tsx/cmd/nsgo-tsx")
+		return errors.New("nsgo.yaml: capabilities is nsgo-tsx's plugin setting now: move it under plugins' github.com/nsgo-dev/nsgo-tsx/cmd/nsgo-tsx")
 	}
 	if _, err := c.ParseRegistries(); err != nil {
 		return err

@@ -44,7 +44,7 @@ return core.View{Children: []core.Node{
 
 `LabelledBy: []*core.Ref{label, requirement}` assegna il nome a un controllo a partire da più elementi visibili nell'ordine indicato, con precedenza su `Label`; non inoltra invece le pressioni. Negli altri casi `Label` prevale sui nomi impliciti di `LabelFor`, il cui ordine segue quello dell'albero. Aggiornamenti del testo, spostamenti, occultamenti, rimozioni e rimontaggi aggiornano la relazione. I riferimenti mancanti, ripetuti, ciclici o nascosti vengono ignorati; le associazioni restano confinate all'interno di una stessa superficie e dello stesso ambito di confinamento. Un'etichetta non può attivare un controllo dietro una finestra modale.
 
-Pulsanti, checkbox, pulsanti radio, switch, select e campi numerici di `base` e `ui` passano `Ref` e `LabelledBy` al proprio controllo; gli slider espongono `ThumbRef` e `StartThumbRef`. In TSX, usa `labelFor={field()}` e `labelledBy={[label()]}` con segnali di nodo popolati tramite `ref={node => field.set(node)}`, così un'etichetta posizionata prima del relativo campo si aggiorna quando quel campo viene montato.
+Pulsanti, checkbox, pulsanti radio, switch, select e campi numerici di `base` e `ui` passano `Ref` e `LabelledBy` al proprio controllo; gli slider espongono `ThumbRef` e `StartThumbRef`.
 
 ## Azioni
 

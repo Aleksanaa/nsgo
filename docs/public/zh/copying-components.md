@@ -44,7 +44,7 @@ components:
 ## 复制流程
 
 1. **校验归档。** `nsgo add` 在隔离目录中使用与 `add` 相同的仅代理、`GOTOOLCHAIN=local` 环境下载模块 zip，通过 `zip.CheckZip` 校验归档结构，并校验 `dirhash.HashZip` 是否同时匹配下载返回的 `Sum` 以及 `go.sum` 中的记录，随后直接从 zip 中读取文件。
-2. **检查规则与标记项。** 所有文件都会经过组件复制规则检查：文件白名单、路径限制、数量与体积上限（最多 256 个文件、单文件 1 MiB、总计 4 MiB）、无 BOM 的 UTF-8 以及 Go AST 规则（拒绝 `import "C"`、`internal` 导入、测试外的 `tsx` 导入、`//go:build ignore`、非 `nsgo i18n` 的 `//go:generate` 与违规 `//go:embed`）。控制/格式字符、非 ASCII 标识符、敏感导入（`unsafe`、`syscall`、`golang.org/x/sys/...`、`purego`、`os/exec`、`plugin`）、敏感编译指令（`//go:linkname`、`//go:wasm*`、`//go:cgo_*`、`//go:debug`）及 `go vet` 失败会附带位置显示并在 `-y` 下被拒绝。
+2. **检查规则与标记项。** 所有文件都会经过组件复制规则检查：文件白名单、路径限制、数量与体积上限（最多 256 个文件、单文件 1 MiB、总计 4 MiB）、无 BOM 的 UTF-8 以及 Go AST 规则（拒绝 `import "C"`、`internal` 导入、`//go:build ignore`、非 `nsgo i18n` 的 `//go:generate` 与违规 `//go:embed`）。控制/格式字符、非 ASCII 标识符、敏感导入（`unsafe`、`syscall`、`golang.org/x/sys/...`、`purego`、`os/exec`、`plugin`）、敏感编译指令（`//go:linkname`、`//go:wasm*`、`//go:cgo_*`、`//go:debug`）及 `go vet` 失败会附带位置显示并在 `-y` 下被拒绝。
 3. **重写导入与注释。** 组件自身、其 `locales/` 包（如 `ui/chat/locales`）以及同模块内被导入的其他组件（会按需一并复制）的导入路径都会重写为副本的新导入路径，并保留原有导入别名；注释中完整出现的旧路径也会同步重写，字符串字面量中出现的旧路径会在计划中列出但保持不变，最后以 `go/format` 格式化。
 4. **生成多语言目录。** 若组件包含 `locales/*.yaml`（例如 `chat`），`nsgo add` 会以副本的最终导入路径在内存中用当前 `nsgo` 生成 `locales/catalog_gen.go`，使 `nsgo check` 立即通过。若应用自身目录为原 `locales` 路径提供了翻译，计划会提示导入副本后应改为新路径。
 5. **规划依赖并执行 vet。** 外部模块以及同模块的非组件包导入会作为直接依赖加入 `go.mod`（不低于源模块所需版本，也绝不降低应用已有版本）。规划阶段会在临时环境中对 `build.targets`（无 `nsgo.yaml` 时为宿主机）以 `go vet -mod=readonly` 校验副本；宿主机缺少工具链的目标列在 `not vetted` 中且不阻断 `-y`。

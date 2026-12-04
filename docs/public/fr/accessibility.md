@@ -44,7 +44,7 @@ return core.View{Children: []core.Node{
 
 `LabelledBy: []*core.Ref{label, requirement}` nomme un contrôle à partir de plusieurs éléments visibles dans l'ordre donné, avant `Label` ; il ne transmet pas les appuis. Sinon, `Label` prévaut sur les noms implicites issus de `LabelFor`, dont l'ordre suit l'arbre. Les mises à jour de texte, déplacements, masquages, suppressions et remontages actualisent la relation. Les références manquantes, répétées, cycliques et masquées sont ignorées ; les associations restent à l'intérieur d'une même surface et d'une même portée de confinement. Un libellé ne peut pas activer un contrôle situé derrière une fenêtre modale.
 
-Les boutons, cases à cocher, boutons radio, interrupteurs, listes de sélection et champs numériques de `base` et `ui` transmettent `Ref` et `LabelledBy` à leur contrôle ; les curseurs exposent `ThumbRef` et `StartThumbRef`. En TSX, utilisez `labelFor={field()}` et `labelledBy={[label()]}` avec des signaux de nœud renseignés par `ref={node => field.set(node)}`, afin qu'un libellé placé avant son champ se mette à jour lors du montage de ce champ.
+Les boutons, cases à cocher, boutons radio, interrupteurs, listes de sélection et champs numériques de `base` et `ui` transmettent `Ref` et `LabelledBy` à leur contrôle ; les curseurs exposent `ThumbRef` et `StartThumbRef`.
 
 ## Actions
 

@@ -547,7 +547,7 @@ jobs:
       matrix:
         include:
           - name: app
-            packages: ". ./cmd/... ./examples/... ./ui/... ./tsx/... ./web/... ./automation/... ./microphone/..."
+            packages: ". ./cmd/... ./examples/... ./ui/... ./web/... ./automation/... ./microphone/..."
           - name: core
             packages: "./internal/... ./apple/... ./base/... ./core/... ./gpu/... ./nsgotest/... ./tools/... ./cloud/... ./audio/... ./desktop/... ./gamepad/... ./i18n/... ./icons/... ./widget/... ./mobile/... ./project/... ./targets/... ./toolplugin/... ./updater/... ./gameservices/... ./miniprogram/..."
     steps:
@@ -640,10 +640,6 @@ jobs:
         run: go tool nsgo test -target web ./internal/platform/web
       - name: Test browser raised sound limits
         run: go tool nsgo test -target web ./internal/testhost/testdata/soundlimits
-      - name: Test the shared JavaScript API in Chromium
-        run: go tool nsgo test -target web ./tsx/internal/js
-      - name: Test the TSX runtime in Chromium
-        run: go tool nsgo test -target web ./tsx
       - name: Test canvas image tint in Chromium
         run: go tool nsgo test -target web -run '^TestCanvasImageTint$' ./internal/testhost/testdata/capture
       - name: Test browser radio and tab focus
@@ -652,8 +648,6 @@ jobs:
         run: go tool nsgo test -target web -timeout 1m ./internal/testhost/testdata/frameclock
       - name: Test browser DevTools presentation bounds
         run: go tool nsgo test -target web -timeout 1m ./testdata/devtools-geometry
-      - name: Test browser package trust persistence
-        run: go tool nsgo test -target web ./tsx/pkg
       - name: Test web MCP automation end to end
         run: go tool nsgo test -run '^TestWeb(Automation|MCP)EndToEnd$' ./cmd/nsgo -- -count=1
 

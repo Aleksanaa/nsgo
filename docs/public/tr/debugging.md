@@ -11,7 +11,7 @@ order: 20
 go tool nsgo dev
 ```
 
-`dev` uygulamayı bu makine için veya `nsgo.yaml` içindeki `dev.target` alanının adlandırdığı hedef için derler ve açar. Bir Go dosyası her kaydedildiğinde uygulamayı yeniden derler ve yeniden başlatır; uygulama `go.mod` veya `go.sum` dosyalarının eksik olduğu bir modülün paketini içe aktardığında önce `go mod tidy` çalıştırır; yalnızca TSX değiştiğinde ise çalışan uygulamayı durumunu koruyarak yerinde günceller. Çalıştırma uygulamayla birlikte sonlanır.
+`dev` uygulamayı bu makine için veya `nsgo.yaml` içindeki `dev.target` alanının adlandırdığı hedef için derler ve açar. Bir Go dosyası her kaydedildiğinde uygulamayı yeniden derler ve yeniden başlatır; uygulama `go.mod` veya `go.sum` dosyalarının eksik olduğu bir modülün paketini içe aktardığında önce `go mod tidy` çalıştırır. Çalıştırma uygulamayla birlikte sonlanır.
 
 macOS ve Windows'ta yerel bir dev yeniden derlemesi, ana görünümün penceresini geçerli oturumdaki son normal konumunda ve boyutunda yeniden açar. Windows tam ekranı da geri yükler. Linux'ta GTK normal boyutunu geri yükler ve son tam ekran modunu ister. Konumu pencere yöneticisi seçer.
 
@@ -54,7 +54,7 @@ Delve'nin `API server listening at` satırındaki bağlantı noktasını kopyala
 }
 ```
 
-GoLand'da `127.0.0.1` ana bilgisayarı ve aynı bağlantı noktasıyla bir **Go Remote** çalıştırma yapılandırması ekleyin. Uygulamanızın Go kodunda bir kesme noktası koyun, bağlanın ve ona ulaşan eylemi çalıştırın. Başarılı bir Go yeniden derlemesinin ardından yeni sürece kesme noktalarını göndermesi için hata ayıklayıcıyı aynı adresten yeniden bağlayın. TSX değişiklikleri hâlâ sıcak yeniden yüklemeyi kullanır.
+GoLand'da `127.0.0.1` ana bilgisayarı ve aynı bağlantı noktasıyla bir **Go Remote** çalıştırma yapılandırması ekleyin. Uygulamanızın Go kodunda bir kesme noktası koyun, bağlanın ve ona ulaşan eylemi çalıştırın. Başarılı bir Go yeniden derlemesinin ardından yeni sürece kesme noktalarını göndermesi için hata ayıklayıcıyı aynı adresten yeniden bağlayın.
 
 `-debug`, `-target native` ile macOS, Windows ve Linux'ta çalışır. Hata ayıklama için bir dev derlemesi kullanın ve `-release` seçeneğini bir yayın derlemesini ölçmek için saklayın.
 
@@ -91,11 +91,11 @@ Daha kısa bir Go yeniden derleme döngüsüyle Android UI çalışması için `
 
 Başarısız bir derleme, çalışan uygulamanın üzerinde hatayı kopyalama ve yeniden derleme düğmeleriyle gösterilir; dosyayı düzeltin, bir sonraki kaydetme onun yerini alır. İşlenirken panik yapan bir bileşen de aynı şekilde gösterilir. Uygulama `cx.OnKey` ile veya uygulama menüsünün etkin bir öğesi olarak tuşu kendisi bağlamadığı sürece uygulamadaki Command+R (Apple platformları dışında Control+R) hata ekranının üzerinde bile her zaman yeniden derleyip başlatır; tarayıcıda bu tuş her zamanki gibi sayfayı yeniler. Uygulamanın `log.Print` gibi kendi çıktıları terminalde aracın satırlarının altında görünür.
 
-Çalıştırmadan önce `go tool nsgo check` uygulamayı denetler (`go vet`) ve TSX'ini tür denetiminden geçirir; `-target all` her hedef için denetler, böylece başka bir platformun derleme etiketleri arkasındaki kodlar da bir Mac'ten denetlenir.
+Çalıştırmadan önce `go tool nsgo check` uygulamayı denetler (`go vet`) ve eklentilerinin denetimlerini çalıştırır; `-target all` her hedef için denetler, böylece başka bir platformun derleme etiketleri arkasındaki kodlar da bir Mac'ten denetlenir.
 
 ### Paketlenmiş Apple uygulamalarının günlükleri
 
-macOS, iOS, tvOS ve watchOS'ta varsayılan Go günlükçüsü `log.Print`, NSGo tanılamaları ve TSX konsol çıktısı dahil Apple'ın birleşik günlüğüne yazar. Console uygulamasında alt sistem (subsystem) olarak çalışan uygulamanın paket tanımlayıcısına, kategori olarak `nsgo` değerine göre filtreleyin. macOS'ta depoyu da sorgulayabilirsiniz:
+macOS, iOS, tvOS ve watchOS'ta varsayılan Go günlükçüsü `log.Print` ve NSGo tanılamaları dahil Apple'ın birleşik günlüğüne yazar. Console uygulamasında alt sistem (subsystem) olarak çalışan uygulamanın paket tanımlayıcısına, kategori olarak `nsgo` değerine göre filtreleyin. macOS'ta depoyu da sorgulayabilirsiniz:
 
 ```sh
 log show --last 10m --predicate 'subsystem == "dev.example.hello"'
@@ -125,8 +125,6 @@ go tool nsgo dev -devtools
 - **Recorder**: uygulamada bastığınız, yazdığınız, temizlediğiniz ve kaydırdığınız her şey; bir `_test.go` dosyasına kopyalanacak bir `nsgotest` test dosyası olarak yazılır. Elements içinde **Assert shown** ve **Assert text** seçili görünüm için bir denetim ekler. Bir metin denetimi metni uygulamanın gösterdiği dilde tutar, bu nedenle testlerinizin çalıştığı dilde kayıt yapın.
 - **Highlight updates** tıpkı `-highlight` gibi bir işlemenin değiştirdiği her görünümün dış çizgisini çizer.
 - **Layout** `-layout` bayrağının başlattığı gibi cihazdaki [yerleşim denetimini](#yerleşim) gösterir ve gizler.
-
-Bir TSX uygulamasının durumu, hesaplamaları ve yazmaları paketlerin kaynak haritaları aracılığıyla TSX satırlarıyla adlandırılır ve uygulamanızdaki dosyalara bağlanır.
 
 DevTools uygulamayı, telefonların ulaşabilmesi için ağınızda dinleyen `nsgo dev` sunucusu üzerinden okur. Her çalıştırma bir belirteç (token) oluşturur; `nsgo dev`'in DevTools ve web hedefi için yazdırıp açtığı adresler bunu `#` sonrasında taşır ve sunucu yalnızca bunu taşıyan isteklere yanıt verir, bu nedenle DevTools'u ve web hedefini bu adreslerden açın. Bunlardan birini verdiğiniz herkes uygulama çalışırken durumunu değiştirebilir ve Recorder'ın yazdığı teste adımlar ekleyebilir; bu yüzden kaydedilen bir testi çalıştırmadan önce okuyun. Ağınızdaki diğer kişiler ve ziyaret ettiğiniz diğer sitelerin web sayfaları bunların hiçbirine erişemez.
 

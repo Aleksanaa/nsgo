@@ -1,6 +1,6 @@
 ---
 title: "Texte, Tests und Veröffentlichung"
-description: "Texte einer Komponente übersetzen, sie wie Nutzende testen und für Go- sowie TSX-Apps bereitstellen."
+description: "Texte einer Komponente übersetzen, sie wie Nutzende testen und für andere Apps bereitstellen."
 group: Komponenten schreiben
 order: 74
 ---
@@ -52,12 +52,3 @@ Eine Komponentenbibliothek ist ein Go-Modul: Apps laden es per `go get` und impo
 
 Die Seite [Komponenten](https://nsgo.dev/components/) der Website listet Bibliotheken auf, die andere verwenden können; fügen Sie ein Dokument und einen Screenshot unter `docs/public/components/` hinzu, um Ihre anzubieten.
 
-TSX-Apps greifen auf Go-Komponenten zu, sobald diese in einer `init`-Funktion registriert sind:
-
-```go
-func init() {
-	tsx.Register("example.com/chips", map[string]core.Node{"Toggle": Toggle{}})
-}
-```
-
-`import { Toggle } from "example.com/chips"` übernimmt dann die Felder als Props ([TSX-Apps](../tsx.md#go-aus-tsx)).

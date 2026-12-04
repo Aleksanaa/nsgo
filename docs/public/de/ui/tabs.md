@@ -23,7 +23,7 @@ ui.Tabs[string]{
 
 ## Varianten und Größen
 
-`Variant` ist `TabsSegmented` (der Standard, ein erhabener Daumen in einer vertieften Spur) oder `TabsUnderline` (eine Akzentlinie unter dem ausgewählten Tab). Eine Unterstreichung kann `IndicatorColor` setzen und mit `IndicatorFit: TabsIndicatorContent` ihrem Label und Icon folgen statt dem ganzen Tab; in TSX heißen sie `indicatorColor` und `indicatorFit="content"`. `Size` ist `SizeDefault`, `SizeSmall` oder `SizeLarge`, und `Equal` gibt jedem Tab dieselbe Breite, statt ihn an sein Label anzupassen.
+`Variant` ist `TabsSegmented` (der Standard, ein erhabener Daumen in einer vertieften Spur) oder `TabsUnderline` (eine Akzentlinie unter dem ausgewählten Tab). Eine Unterstreichung kann `IndicatorColor` setzen und mit `IndicatorFit: TabsIndicatorContent` ihrem Label und Icon folgen statt dem ganzen Tab. `Size` ist `SizeDefault`, `SizeSmall` oder `SizeLarge`, und `Equal` gibt jedem Tab dieselbe Breite, statt ihn an sein Label anzupassen.
 
 ```go preview=tabs/underline
 ui.Tabs[string]{Variant: ui.TabsUnderline, Equal: true, Size: ui.SizeSmall, Options: tabs, Value: section.Get, OnChange: section.Set}
@@ -39,7 +39,7 @@ Verwenden Sie `OptionsFunc`, wenn die Tabs einem Signal folgen. NSGo aktualisier
 
 Setzen Sie `ShellTab.TextFunc` für Tab-Titel, die der Sprache oder dem Anwendungszustand folgen, und `TabShell.LabelFunc` für den barrierefreien Namen der Leiste. Das Ändern eines Titels behält den ausgewählten Abschnitt und den bestehenden Tab bei, solange sein Icon gleich bleibt.
 
-`mobile.TabBar` ist die Tab-Leiste des Systems unter iOS und Android, mit `Items`, `Selected`, `OnChange` und optional `Edge` (`mobile.TabBarBottom`, `mobile.TabBarLeading`, `mobile.TabBarTrailing` oder `mobile.TabBarAutomatic`) / `EdgeFunc`. Jedes `mobile.TabBarItem` akzeptiert einen `Title` und einen Icon-Namen der Plattform in `Icon`; `SVG: lucide.House()` wird überall dort angezeigt, wo `Icon` unter iOS kein SF Symbol oder unter Android kein Drawable benennt, eingepasst in 24 Punkte und für die Auswahl eingefärbt. In TSX akzeptiert `svg` ein SVG-Dokument und `edge` die Werte `"bottom"`, `"leading"`, `"trailing"` oder `"automatic"`. Anderswo nimmt `mobile.TabBar` keinen Platz ein, zeigen Sie dort also `ui.Tabs` an.
+`mobile.TabBar` ist die Tab-Leiste des Systems unter iOS und Android, mit `Items`, `Selected`, `OnChange` und optional `Edge` (`mobile.TabBarBottom`, `mobile.TabBarLeading`, `mobile.TabBarTrailing` oder `mobile.TabBarAutomatic`) / `EdgeFunc`. Jedes `mobile.TabBarItem` akzeptiert einen `Title` und einen Icon-Namen der Plattform in `Icon`; `SVG: lucide.House()` wird überall dort angezeigt, wo `Icon` unter iOS kein SF Symbol oder unter Android kein Drawable benennt, eingepasst in 24 Punkte und für die Auswahl eingefärbt. Anderswo nimmt `mobile.TabBar` keinen Platz ein, zeigen Sie dort also `ui.Tabs` an.
 
 `ui.SidebarShell` hält das, was Seitenleiste, Fußzeile, Kopfzeilen, Inhalt und rechtes Panel enthalten, selbst vom linken und rechten Safe Area frei, wobei ihre Hintergründe bis an die Fensterränder reichen, sodass `core.EnvSafeArea` an diesen Seiten in ihnen 0 ist, und `ui.NavHeader` fügt den seitlichen Safe Area zu seinem Padding hinzu. Der Inhalt einer `ui.NavPage` oder eines `TabShell`-Abschnitts hält mit `PaddingEnv` selbst Abstand zum Safe Area, sodass das, was bis an die Ränder reichen soll, etwa ein randloses Bild, dies auch kann.
 

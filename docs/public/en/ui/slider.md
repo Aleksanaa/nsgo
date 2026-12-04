@@ -42,8 +42,6 @@ Use `MinFunc`, `MaxFunc` and `StepFunc` when the range or step changes, such as 
 ui.Slider{Value: position.Get, OnChange: position.Set, MaxFunc: duration.Get, Label: "Position"}
 ```
 
-In TSX, `min={minimum()}`, `max={duration()}` and `step={step()}` follow their signals in place; `max={0}` collapses the range, as a `MaxFunc` returning 0 does.
-
 ## Direction
 
 `Axis: base.Vertical` stands the slider up, with its minimum at the bottom; give it a height in `Style`. `Inverted` puts the minimum at the other end: the top of a vertical slider, the end of a horizontal one. The arrow keys along the track follow the direction. `ui.Progress` takes the same `Axis` and `Inverted`.

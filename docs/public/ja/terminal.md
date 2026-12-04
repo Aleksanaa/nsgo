@@ -34,8 +34,6 @@ return terminal.View{
 | `PaddingExtend` | 最も近いセルの背景色。プライマリ画面では、プロンプト行、Powerline 行、またはデフォルト背景のセルを含む行の隣で上下の拡張を抑制する |
 | `PaddingExtendAlways` | それらの例外なくすべての端を拡張する |
 
-TSX アプリでは、`nsgo/base` に `Terminal` を登録する副作用のために `tsx/terminal` をインポートします。props には `cursorBlink`、`minimumContrast`、`paddingColor` があり、後者は `background`、`extend`、`extend-always` を受け取ります。外観に関する props はセッションの継続中でも変更できます。
-
 ## ブラウザでの動作
 
 アプリには固定バージョンの libghostty-vt WebAssembly モジュールが組み込まれており、同じターミナルビューと入力パスを実行します。アプリのビルドには Zig、ネイティブライブラリのインストール、ランタイムのダウンロードはいずれも不要です。
@@ -69,12 +67,9 @@ view := terminal.View{
 
 `RightClickAction` には `RightClickPaste`、`RightClickCopy`、`RightClickCopyOrPaste`（選択範囲があればコピー、それ以外はペースト）、または `RightClickIgnore` を設定できます。Ignore は外側のアプリメニュー用にイベントを残すため、ref のアクションを呼び出すスタイル設定済みの `ui.ContextMenu` を提供する場合に使用します。
 
-`nsgo/base` に `<Terminal>` を登録するには `tsx/terminal` をインポートします。リアクティブな `keybinds` および `rightClickAction` props は、セッションを維持したままビューを更新します。アクション値には `increase_font_size` や `copy_to_clipboard` のような Ghostty 名を使用し、右クリック値には `context-menu`、`paste`、`copy`、`copy-or-paste`、`ignore` を使用します。メニューのスタイル設定用 props には、Go のフィールド名をローワーキャメルケースにした名前を使用します。
-
 ## マウスレポート
 
 マウストラッキングを有効にしているプログラムは、選択されたプロトコルで libghostty-vt によってエンコードされた、要求済みのプレス、リリース、ドラッグ、ホバーイベントを受け取ります。Shift キーを押すと、選択操作のためにクリックおよびドラッグのキャプチャをバイパスします。`View.MouseReporting` は省略可能なリアクティブな `func() bool` で、nil の場合は true になります。プログラムがキャプチャを要求している間でもマウス選択やネイティブのスクロールバックスクロールを維持したい場合は false を返してください。レポートが有効な間は、プログラムの右クリックが外側のコンテキストメニューよりも優先されます。
 
 代替画面上で代替スクロールモード（alternate scroll mode）が有効であり、かつマウストラッキングが要求されていない場合、垂直方向のホイール入力は通常モードまたはアプリケーションカーソルキーモードに従ってカーソルキー入力になります。`MouseScrollMultiplier{Precision: 1, Discrete: 3}` はタッチパッドとホイールのデフォルトのレポート回数を設定します。ゼロの場合はこれらのデフォルト値が使われ、正の値は 0.01–10,000 の範囲にクランプされます。端数の入力は 1 ステップ分に達するまで蓄積されます。通常のスクロールバックでは、プラットフォームネイティブのスクロールと慣性が維持されます。
 
-`nsgo/base` に `<Terminal>` を登録するには `tsx/terminal` をインポートします。`mouseReporting` prop のデフォルトは true で、`mouseScrollPrecision` と `mouseScrollDiscrete` で乗数を設定します。

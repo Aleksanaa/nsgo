@@ -1,6 +1,6 @@
 ---
 title: 文言・テスト・公開
-description: コンポーネントが発する文言を翻訳し、ユーザーと同じようにテストし、Go および TSX アプリ向けに公開する。
+description: コンポーネントが発する文言を翻訳し、ユーザーと同じようにテストし、ほかのアプリ向けに公開する。
 group: コンポーネントを書く
 order: 74
 ---
@@ -52,12 +52,3 @@ func TestToggle(t *testing.T) {
 
 サイトの [Components](https://nsgo.dev/components/) ページでは他の開発者が利用できるライブラリを一覧紹介しています。自分のライブラリを掲載するには、`docs/public/components/` にドキュメントとスクリーンショットを追加してください。
 
-`init` 関数内で登録すると、TSX アプリからも Go コンポーネントを利用できるようになります。
-
-```go
-func init() {
-	tsx.Register("example.com/chips", map[string]core.Node{"Toggle": Toggle{}})
-}
-```
-
-これにより、`import { Toggle } from "example.com/chips"` と記述し、フィールドを props として渡せるようになります（[TSX アプリ](../tsx.md#tsx-から-go-を利用する)）。

@@ -18,7 +18,7 @@ core.View{
 }
 ```
 
-`core.WebView` は Web コンテンツを表示します。空の `WebSource` を渡すと `about:blank` を読み込み、通常の読み込みイベントやナビゲーションイベントを報告します。前のページをクリアするには、`SourceFunc` に空のソースを設定するか `Ref.Load(core.WebSource{})` を呼び出します。ページ自身のスクリプトより前に実行するスクリプトがシグナルに追従する場合は、`InjectedJavaScriptBeforeContentFunc` を設定してください。値が変化すると、ユーザーや `Ref.Load` で遷移したページであっても、現在表示中のページの代わりに新しいスクリプトで元のソースを再読み込みします。プラットフォーム自身のユーザーエージェント（または `UserAgent` が設定されている場合はその後ろ）に `Version/26.0 Safari/605.1.15` のようなトークンを追加するには、`UserAgentSuffix`（TSX では `userAgentSuffix`）を設定します。macOS と iOS では、プラットフォーム標準へのサフィックス追加はビューの初回作成時のみ有効で、HarmonyOS と Web ではそれぞれのユーザーエージェントが使われます。`Reload`、`GoBack`、`GoForward` を呼び出すには `core.Ref` を取り付けます。ネイティブターゲットでは、これらのコマンドはアプリ自身の HTML やデータソースに対する `core.AccessWebSchemes` の制限を免除したままにしますが、新しいナビゲーションを発生させるページは引き続きアクセスポリシーに従います。
+`core.WebView` は Web コンテンツを表示します。空の `WebSource` を渡すと `about:blank` を読み込み、通常の読み込みイベントやナビゲーションイベントを報告します。前のページをクリアするには、`SourceFunc` に空のソースを設定するか `Ref.Load(core.WebSource{})` を呼び出します。ページ自身のスクリプトより前に実行するスクリプトがシグナルに追従する場合は、`InjectedJavaScriptBeforeContentFunc` を設定してください。値が変化すると、ユーザーや `Ref.Load` で遷移したページであっても、現在表示中のページの代わりに新しいスクリプトで元のソースを再読み込みします。プラットフォーム自身のユーザーエージェント（または `UserAgent` が設定されている場合はその後ろ）に `Version/26.0 Safari/605.1.15` のようなトークンを追加するには、`UserAgentSuffix`を設定します。macOS と iOS では、プラットフォーム標準へのサフィックス追加はビューの初回作成時のみ有効で、HarmonyOS と Web ではそれぞれのユーザーエージェントが使われます。`Reload`、`GoBack`、`GoForward` を呼び出すには `core.Ref` を取り付けます。ネイティブターゲットでは、これらのコマンドはアプリ自身の HTML やデータソースに対する `core.AccessWebSchemes` の制限を免除したままにしますが、新しいナビゲーションを発生させるページは引き続きアクセスポリシーに従います。
 
 tvOS では `cx.Env().HasWebView()` が false になります。`WebView` をマウントすると、WebKit を読み込まずに `OnError` 経由で `*core.WebError` が報告されるため、そのターゲット向けのアプリコンテンツを用意してください。
 
@@ -26,11 +26,11 @@ macOS、iOS、Windows、Linux では、`OnNavigationStateChange` は同一ドキ
 
 ページの `getUserMedia` リクエストを許可するには、`WebView.Media` に `core.WebMicrophone`、`core.WebCamera`、またはその両方を設定します。`apple.info` に使用目的の説明を、また `android.permissions` に `RECORD_AUDIO` または `CAMERA` を宣言してください。実行時には引き続きシステムがユーザーに許可を求めます。Android では、システムプロンプトが開いている間にアプリが要求デバイスの一部を削除したり、ページを離れたり、ビューを閉じたりすると、保留中のリクエストは拒否されます。そのような変更の後は、ページが再度アクセスを要求する必要があります。
 
-`WebView.Muted` と `MutedFunc`（TSX では `muted`）は、Windows と Linux で Web Audio や埋め込みフレームを含むページ内のすべての音声を消音します。macOS 12 および iOS 15 以降では、消音中はメディア再生が一時停止されます。その他のホストでは通常通り再生されます。この更新は現在のページに適用され、ナビゲーションをまたいでも引き継がれます。
+`WebView.Muted` と `MutedFunc`は、Windows と Linux で Web Audio や埋め込みフレームを含むページ内のすべての音声を消音します。macOS 12 および iOS 15 以降では、消音中はメディア再生が一時停止されます。その他のホストでは通常通り再生されます。この更新は現在のページに適用され、ナビゲーションをまたいでも引き継がれます。
 
-TSX では、`injectedJavaScriptBeforeContentLoaded` を変更すると、`InjectedJavaScriptBeforeContentFunc` と同様に同じ WebView 内で新しいスクリプトを使ってソースを再読み込みします。一方、`injectedJavaScript` を変更すると新しい WebView が作成されてソースを最初から読み込みます（`userAgent`、`userAgentSuffix`、`mobile` の変更も同様です）。HarmonyOS では、どちらの注入スクリプトを変更しても新しい WebView が作成され、新しいネイティブ履歴が始まります。Windows と HarmonyOS では、各注入スクリプトがメインフレーム内のブロックで実行されるため、トップレベルの `let`、`const`、`class` 宣言はそのスクリプト内にローカルに留まります。ページから参照できるグローバル変数を定義したい場合は `window` に代入してください。
+HarmonyOS では、どちらの注入スクリプトを変更しても新しい WebView が作成され、新しいネイティブ履歴が始まります。Windows と HarmonyOS では、各注入スクリプトがメインフレーム内のブロックで実行されるため、トップレベルの `let`、`const`、`class` 宣言はそのスクリプト内にローカルに留まります。ページから参照できるグローバル変数を定義したい場合は `window` に代入してください。
 
-Windows、macOS、Linux で、YouTube Shorts のようにスマートフォンでのみ縦スワイプで動画を切り替えるようなサイトをスマートフォン向け表示にするには、`Mobile`（TSX では `mobile`）を設定します。ページには（`UserAgent` が設定されていなければ）スマートフォンのユーザーエージェントとホバーなしのタッチスクリーン情報が渡され、マウスでのドラッグやスクロールしない領域上でのホイール・トラックパッドのスクロールが指のスワイプとして届きます。Windows は Chrome のデバイスモードと同様にスマートフォンをエミュレートします。macOS と Linux はスクリプトでこれを実現しているため、ページのスタイルシートからは依然としてマウスが見え、タッチイベントは非信頼（untrusted）となるためページ側で無視される場合があります。iOS、Android、HarmonyOS、Web、ミニプログラムではページがそのまま表示されます。
+Windows、macOS、Linux で、YouTube Shorts のようにスマートフォンでのみ縦スワイプで動画を切り替えるようなサイトをスマートフォン向け表示にするには、`Mobile`を設定します。ページには（`UserAgent` が設定されていなければ）スマートフォンのユーザーエージェントとホバーなしのタッチスクリーン情報が渡され、マウスでのドラッグやスクロールしない領域上でのホイール・トラックパッドのスクロールが指のスワイプとして届きます。Windows は Chrome のデバイスモードと同様にスマートフォンをエミュレートします。macOS と Linux はスクリプトでこれを実現しているため、ページのスタイルシートからは依然としてマウスが見え、タッチイベントは非信頼（untrusted）となるためページ側で無視される場合があります。iOS、Android、HarmonyOS、Web、ミニプログラムではページがそのまま表示されます。
 
 macOS、iOS、Windows、Linux では、Web ページからの新規ウィンドウ要求は `OnOpenWindow` が受け取ります。ビューはポップアップを作成しません。リクエストの `URL` と `UserInitiated` を使って、`Ref.Load` で同じビューを遷移させるか、別の場所で URL を開くか、無視するかを判断してください。制限付きビューでは、拒否されたリクエストは `OnError` に送られます。
 
@@ -79,7 +79,7 @@ func (b Badge) Render(*core.Scope) core.Node {
 
 `ui.ToastContent` は `NoClose` で閉じるボタンを省略したり、`Trailing` ノードを追加したり、`OnPress` でトーストを閉じたりできます。`Toasts.NoClose` はスタック全体の閉じるボタンを非表示にします。
 
-`ui.Toasts.Style` と `StyleFunc` は、背景、ボーダー、角丸、パディングを含むすべてのトーストのサーフェスをカスタマイズします。スタックのスタイルがテーマの上にマージされ、続いて各 `ToastContent.Style` と `StyleFunc` が適用されます。各 `StyleFunc` は対応する `Style` の後に実行され、参照しているシグナルが変化すると更新されます。これらのスタイルで `Color` を指定するとタイトルにその色が使われ、説明文には不透明度を下げた色が使われるため、暗い背景や色のついたサーフェス上でも文字が読みやすくなります。登場、退場、スワイプの各フェーズには引き続きモーションスタイルが適用されます。TSX では、`Toasts` の `style` prop を設定し、1つのトーストに対しては `show` に `style` または `styleFunc` を渡します。
+`ui.Toasts.Style` と `StyleFunc` は、背景、ボーダー、角丸、パディングを含むすべてのトーストのサーフェスをカスタマイズします。スタックのスタイルがテーマの上にマージされ、続いて各 `ToastContent.Style` と `StyleFunc` が適用されます。各 `StyleFunc` は対応する `Style` の後に実行され、参照しているシグナルが変化すると更新されます。これらのスタイルで `Color` を指定するとタイトルにその色が使われ、説明文には不透明度を下げた色が使われるため、暗い背景や色のついたサーフェス上でも文字が読みやすくなります。登場、退場、スワイプの各フェーズには引き続きモーションスタイルが適用されます。
 
 ## シグナル
 

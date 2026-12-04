@@ -40,8 +40,7 @@ angle := core.Interpolate(scroll, core.Interpolation{
 
 Establece la tasa de llamadas de retorno de una ventana con `cx.SetPreferredFrameRate(core.FrameRateRange{Preferred: 30})`. Pasa `Minimum` y `Maximum` para indicar un rango al enlace de pantalla, como `{Minimum: 80, Maximum: 120, Preferred: 120}` en una pantalla ProMotion. Llámalo desde el propio ámbito de la ventana. La preferencia se aplica a `RequestAnimationFrame` y `Animate` hasta que cambie. Un rango en cero restaura el ritmo normal de la pantalla. La marca de tiempo de la llamada de retorno sigue siendo la hora real de la pantalla. La pantalla y el sistema operativo eligen la frecuencia de actualización disponible, y NSGo puede omitir fotogramas de pantalla para espaciar las llamadas de retorno.
 
-
-`Scope.Tween` hace avanzar un número sobre ese reloj para aquello que un valor animado no puede alcanzar, como una cifra que sube en un texto: llama a una función con cada número desde un valor hasta otro, igual que `Timing` movería un valor, y una vez más con el último. Un paso de `nsgotest` que lo inicia espera hasta el último valor, igual que con una animación, y con movimiento reducido entrega el último de inmediato. `Animated.tween` en TSX funciona igual.
+`Scope.Tween` hace avanzar un número sobre ese reloj para aquello que un valor animado no puede alcanzar, como una cifra que sube en un texto: llama a una función con cada número desde un valor hasta otro, igual que `Timing` movería un valor, y una vez más con el último. Un paso de `nsgotest` que lo inicia espera hasta el último valor, igual que con una animación, y con movimiento reducido entrega el último de inmediato.
 
 ```go
 freed := core.NewSignal(cx, 0.0)

@@ -34,8 +34,6 @@ return terminal.View{
 | `PaddingExtend` | Hintergrund der nächstgelegenen Zelle; auf dem primären Bildschirm wird die Erweiterung oben/unten neben Prompt-Zeilen, Powerline-Zeilen oder Zeilen mit einer Zelle im Standardhintergrund unterdrückt |
 | `PaddingExtendAlways` | Jeden Rand ohne diese Ausnahmen erweitern |
 
-TSX-Apps importieren `tsx/terminal` wegen seines Nebeneffekts, `Terminal` in `nsgo/base` zu registrieren. Die Props sind `cursorBlink`, `minimumContrast` und `paddingColor`; letzteres akzeptiert `background`, `extend` und `extend-always`. Props für das Erscheinungsbild können sich ändern, während die Sitzung weiterläuft.
-
 ## In einem Browser
 
 Die App bettet das festgelegte WebAssembly-Modul libghostty-vt ein und durchläuft dieselbe Terminal-View und denselben Eingabepfad. Zum Bauen der App sind weder Zig noch die Installation einer nativen Bibliothek noch ein Download zur Laufzeit nötig.
@@ -69,12 +67,9 @@ Ein sekundärer Klick öffnet ein ungestyltes `base.ContextMenu` mit lokalisiert
 
 Setzen Sie `RightClickAction` auf `RightClickPaste`, `RightClickCopy`, `RightClickCopyOrPaste` (eine Auswahl kopieren, sonst einfügen) oder `RightClickIgnore`. Ignore überlässt das Ereignis einem umgebenden App-Menü; verwenden Sie es, wenn Sie ein gestyltes `ui.ContextMenu` bereitstellen, das die Aktionen der Ref aufruft.
 
-Importieren Sie `tsx/terminal`, um `<Terminal>` in `nsgo/base` zu registrieren. Seine reaktiven Props `keybinds` und `rightClickAction` aktualisieren die View, während die Sitzung erhalten bleibt. Aktionswerte verwenden Ghostty-Namen wie `increase_font_size` und `copy_to_clipboard`; Werte für den Rechtsklick sind `context-menu`, `paste`, `copy`, `copy-or-paste` und `ignore`. Die Props für das Menü-Styling verwenden die Go-Namen in lowerCamelCase.
-
 ## Mausberichte
 
 Programme, die Maus-Tracking aktivieren, erhalten die angeforderten Drücke, Loslassen, Ziehvorgänge und Hover, von libghostty-vt in ihrem gewählten Protokoll kodiert. Shift umgeht die Erfassung von Klicks und Ziehvorgängen zugunsten der Auswahl. `View.MouseReporting` ist ein optionales reaktives `func() bool`, true bei nil; geben Sie false zurück, um Mausauswahl und natives Scrollen im Scrollback beizubehalten, selbst wenn ein Programm die Erfassung anfordert. Der Rechtsklick eines Programms hat Vorrang vor einem umgebenden Kontextmenü, solange die Berichterstattung aktiviert ist.
 
 Auf dem alternativen Bildschirm wird bei aktiviertem Alternate-Scroll-Modus und ohne angefordertes Maus-Tracking vertikale Mausradeingabe zu Cursortasten, gemäß dem normalen oder dem Anwendungs-Cursortastenmodus. `MouseScrollMultiplier{Precision: 1, Discrete: 3}` legt die Standardanzahl der Berichte für Touchpads und Mausräder fest; null verwendet diese Standardwerte, und positive Werte werden auf 0,01–10.000 begrenzt. Bruchteile von Eingaben sammeln sich an, bis ein vollständiger Schritt verfügbar ist. Der normale Scrollback behält das native Scrollen und die Trägheit der Plattform bei.
 
-Importieren Sie `tsx/terminal`, um `<Terminal>` in `nsgo/base` zu registrieren. Sein Prop `mouseReporting` ist standardmäßig true; `mouseScrollPrecision` und `mouseScrollDiscrete` legen die Multiplikatoren fest.

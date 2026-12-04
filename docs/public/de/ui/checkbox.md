@@ -43,7 +43,7 @@ ui.Checkbox{Checked: done.Get, Text: "Remember me", OnChangeEvent: func(next boo
 }}
 ```
 
-Ist dieser Callback gesetzt, ersetzt er `OnChange`; die App aktualisiert den Wert weiterhin selbst. Die Aktivierung per Tastatur auf Desktop und im Web behält die Modifikatoren nach den Tastenkürzeln der App bei; unter Windows gehen Alt mit Leertaste oder Eingabetaste stattdessen an das Fenstermenü. `onChangeEvent` in TSX erhält `{ checked, press }`.
+Ist dieser Callback gesetzt, ersetzt er `OnChange`; die App aktualisiert den Wert weiterhin selbst. Die Aktivierung per Tastatur auf Desktop und im Web behält die Modifikatoren nach den Tastenkürzeln der App bei; unter Windows gehen Alt mit Leertaste oder Eingabetaste stattdessen an das Fenstermenü.
 
 ## Barrierefreiheit
 

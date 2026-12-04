@@ -46,11 +46,11 @@ badge := core.MustParseSVG([]byte(`<svg viewBox="0 0 120 40">
 d.DrawSVGIn(badge, 12, 12, 180, 60)
 ```
 
-拡大・縮小されるビットマップにはデフォルトでスムースサンプリングが使われます。ドット絵などのピクセルアートでは、`DrawImage`、`DrawImageFrom`、`DrawAtlas` の前に `d.SetImageSmoothing(false)` を呼ぶか、TSX では `ctx.imageSmoothingEnabled = false` を設定してください。`Save` と `Restore` は他の描画状態とともにこの設定も保存・復元します。最近傍補間（Nearest-neighbor）サンプリングは Apple プラットフォーム、Windows、Linux、Android、Web で利用でき、HarmonyOS とミニプログラムでも適用されますが出力は実機で未検証です。
+拡大・縮小されるビットマップにはデフォルトでスムースサンプリングが使われます。ドット絵などのピクセルアートでは、`DrawImage`、`DrawImageFrom`、`DrawAtlas` の前に `d.SetImageSmoothing(false)` を呼んでください。`Save` と `Restore` は他の描画状態とともにこの設定も保存・復元します。最近傍補間（Nearest-neighbor）サンプリングは Apple プラットフォーム、Windows、Linux、Android、Web で利用でき、HarmonyOS とミニプログラムでも適用されますが出力は実機で未検証です。
 
 `d.DrawVertices(image, vertices)` はテクスチャ付きメッシュを描画します。連続する 3 つの `core.CanvasVertex` 値が 1 つの三角形を構成します。`DrawImageFrom` と同様に、`Position` はキャンバスポイント単位、`TexCoord` は画像ポイント単位で指定します。各頂点の `Color` はテクスチャに乗算され、三角形全体で補間されます。ゼロ値の場合はテクスチャがそのまま使われます。ポイントを更新して描画を再記録することでメッシュを変形できます。画像にはピクセルバッファや `OffscreenImage` の `Source()` を含む任意の `ImageSource` を指定できます（Android のキャンバスとミニプログラムではまだオフスクリーン画像を描画できません）。メッシュにも `SetImageSmoothing(false)` が適用されます。Web で任意のメッシュを描画するにはインライン画像または同一オリジンの画像が必要です。ミニプログラムでは Web プレイヤーでメッシュを描画しますが、WeChat DevTools および実機では未検証です。HarmonyOS は各三角形をクリップしてアフィン変換で画像を描画します。`DrawImage` と同様にエンコード済み画像とピクセルバッファは描画できますがオフスクリーン画像は描画できず、色ティントは使えず各三角形の平均頂点アルファのみが適用されます。不透明な三角形同士の継ぎ目のみ隠蔽でき、実機では未検証です。
 
-`DrawTintedImage`、`DrawTintedImageIn`、`DrawTintedImageFrom` は、合成前に画像の sRGB チャンネルとアルファチャンネルへ色を乗算します。デフォルトの source-over モードでは、透明ピクセルは背後の映像をそのまま透過させます。TSX では `drawImage` と同じ座標形式で `drawTintedImage(image, tint, ...args)` を使用します。Web 上のクロスオリジンソースは、ピクセルを着色するために匿名 CORS リクエストを許可している必要があります。HarmonyOS はバイト列、アプリのリソース、ピクセルバッファからの画像を着色できますが実機では未検証であり、オフスクリーン画像はまだ描画されません。
+`DrawTintedImage`、`DrawTintedImageIn`、`DrawTintedImageFrom` は、合成前に画像の sRGB チャンネルとアルファチャンネルへ色を乗算します。デフォルトの source-over モードでは、透明ピクセルは背後の映像をそのまま透過させます。Web 上のクロスオリジンソースは、ピクセルを着色するために匿名 CORS リクエストを許可している必要があります。HarmonyOS はバイト列、アプリのリソース、ピクセルバッファからの画像を着色できますが実機では未検証であり、オフスクリーン画像はまだ描画されません。
 
 1 枚の画像から複数のスプライトを順番に描画するには `d.DrawAtlas(source, rects, xforms, alphas)` を使用します。各 `core.Bounds` は画像自身のポイント単位でタイル領域を選択します。対応する `core.RSXform` はタイルの左上角を `TX, TY` へマッピングし、`SCos` と `SSin` にはスケールに回転角のコサインとサインを掛けた値を設定します。たとえば `core.RSXform{SCos: 0.5, TX: 40, TY: 20}` は 32 ポイントのタイルを半分のサイズで `(40, 20)` に描画します。不透明度をそのままにする場合は `nil` を渡し、現在の描画アルファに乗算する係数配列を渡すこともできます。
 

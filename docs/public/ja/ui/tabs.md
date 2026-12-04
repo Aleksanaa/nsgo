@@ -23,7 +23,7 @@ ui.Tabs[string]{
 
 ## バリアントとサイズ
 
-`Variant` には `TabsSegmented`（デフォルト。くぼんだトラック内の立体的なサム）または `TabsUnderline`（選択されたタブの下のアクセント線）を指定できます。アンダーライン形式では `IndicatorColor` を設定したり、`IndicatorFit: TabsIndicatorContent` を使ってタブ全体ではなくラベルとアイコンの幅に合わせたりすることができます（TSX では `indicatorColor` と `indicatorFit="content"` です）。`Size` は `SizeDefault`、`SizeSmall`、または `SizeLarge` を指定でき、`Equal` を有効にするとラベル幅に合わせる代わりにすべてのタブを同じ幅にします。
+`Variant` には `TabsSegmented`（デフォルト。くぼんだトラック内の立体的なサム）または `TabsUnderline`（選択されたタブの下のアクセント線）を指定できます。アンダーライン形式では `IndicatorColor` を設定したり、`IndicatorFit: TabsIndicatorContent` を使ってタブ全体ではなくラベルとアイコンの幅に合わせたりすることができます。`Size` は `SizeDefault`、`SizeSmall`、または `SizeLarge` を指定でき、`Equal` を有効にするとラベル幅に合わせる代わりにすべてのタブを同じ幅にします。
 
 ```go preview=tabs/underline
 ui.Tabs[string]{Variant: ui.TabsUnderline, Equal: true, Size: ui.SizeSmall, Options: tabs, Value: section.Get, OnChange: section.Set}
@@ -39,7 +39,7 @@ ui.Tabs[string]{Variant: ui.TabsUnderline, Equal: true, Size: ui.SizeSmall, Opti
 
 ロケールやアプリの状態に追従するタブタイトルには `ShellTab.TextFunc` を、バーのアクセシブルな名前には `TabShell.LabelFunc` を設定します。アイコンが同じである限り、タイトルを変更しても選択中のセクションと既存のタブは保持されます。
 
-`mobile.TabBar` は iOS および Android 上のシステムタブバーであり、`Items`、`Selected`、`OnChange` と、オプションで `Edge`（`mobile.TabBarBottom`、`mobile.TabBarLeading`、`mobile.TabBarTrailing`、または `mobile.TabBarAutomatic`）／`EdgeFunc` を受け取ります。各 `mobile.TabBarItem` は `Title` と `Icon` によるプラットフォームアイコン名を受け取ります。`Icon` が iOS の SF Symbol や Android の drawable を指していない場所では `SVG: lucide.House()` が表示され、24 ポイントに収まって選択状態に応じたティント色が適用されます。TSX では、`svg` が SVG ドキュメントを受け取り、`edge` が `"bottom"`、`"leading"`、`"trailing"`、または `"automatic"` を受け取ります。それ以外のプラットフォームでは `mobile.TabBar` は領域を占有しないため、代わりに `ui.Tabs` を表示してください。
+`mobile.TabBar` は iOS および Android 上のシステムタブバーであり、`Items`、`Selected`、`OnChange` と、オプションで `Edge`（`mobile.TabBarBottom`、`mobile.TabBarLeading`、`mobile.TabBarTrailing`、または `mobile.TabBarAutomatic`）／`EdgeFunc` を受け取ります。各 `mobile.TabBarItem` は `Title` と `Icon` によるプラットフォームアイコン名を受け取ります。`Icon` が iOS の SF Symbol や Android の drawable を指していない場所では `SVG: lucide.House()` が表示され、24 ポイントに収まって選択状態に応じたティント色が適用されます。それ以外のプラットフォームでは `mobile.TabBar` は領域を占有しないため、代わりに `ui.Tabs` を表示してください。
 
 `ui.SidebarShell` はサイドバー、フッター、ヘッダー、コンテンツ、右パネルが保持する内容を自身で左右のセーフエリアから避けつつ、それぞれの背景はウィンドウの端まで広げるため、それらの内部では左右の `core.EnvSafeArea` が 0 になり、`ui.NavHeader` は横方向のセーフエリアを自身のパディングに加えます。`ui.NavPage` や `TabShell` セクションのコンテンツは `PaddingEnv` によって自身でセーフエリアを避けるため、全面表示の画像のように端まで広げるべき要素は端まで描画できます。
 

@@ -4,4 +4,4 @@
 
 ### Changed
 
-- Have `nsgo dev` start Postgres and `cmd/server` beside the `server-todolist` and `server-tsx-todolist` apps, which call that server on the desktop and the simulators (#3206 by @houko).
+- Have `nsgo dev` start Postgres and `cmd/server` beside the `server-todolist` app, which calls that server on the desktop and the simulators (#3206 by @houko).

@@ -194,79 +194,7 @@ func TestWebHostChannel(t *testing.T) {
 const strictPolicy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; " +
 	"style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'"
 
-// TestWebStrictCSP runs examples/tsx in a headless browser under
-// strictPolicy: the app runs from the files buildWeb wrote, the realm's
-// scripts and its bundle among them, so nothing is compiled from a string
-// (docs/architecture/tsx.md).
-func TestWebStrictCSP(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds an app for the web")
-	}
-	if _, err := findBrowser(); err != nil {
-		t.Skip(err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
-	t.Cleanup(cancel)
-	p, err := load("../../examples/tsx")
-	if err != nil {
-		t.Fatal(err)
-	}
-	p.Release = true
-	dir := t.TempDir()
-	if err := buildWeb(ctx, p, dir, false); err != nil {
-		t.Fatal(err)
-	}
-	var app webApp
-	data, err := os.ReadFile(filepath.Join(dir, "nsgo.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(data, &app); err != nil || len(app.Scripts) < 2 {
-		t.Fatalf("nsgo.json = %s", data)
-	}
-	files := http.FileServer(http.Dir(dir))
-	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Security-Policy", strictPolicy)
-		files.ServeHTTP(w, r)
-	})}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer srv.Close()
-	go srv.Serve(ln)
-	b, err := startBrowser(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(b.close)
-	pg := openStrictCSPPage(t, b, fmt.Sprintf("http://%s/index.html", ln.Addr()))
-	// The app's heading, and the card of the chunk its import() names.
-	for _, text := range []string{"Today", "A 25 minute session"} {
-		waitStrictCSP(t, pg, fmt.Sprintf("document.body?.innerText.includes(%q) === true", text))
-	}
-	// The policy is the page's: a script the page makes inline does not run,
-	// as does nothing the runtime would compile from a string.
-	inline := `(() => { const s = document.createElement("script"); s.textContent = "globalThis.__inline = 1"; document.body.append(s); return globalThis.__inline === 1 })()`
-	if evalStrictCSP(t, pg, inline) != false {
-		t.Fatalf("the page ran an inline script under %s", strictPolicy)
-	}
-	// The realm is the loader's, and it holds what the page shipped: the
-	// runtime ran those rather than their sources.
-	programs := `Array.from(Object.keys(document.querySelector("iframe").contentWindow.__nsgoPrograms ?? {})).sort().join()`
-	if got := evalStrictCSP(t, pg, programs); got != "harden.js,helpers,merge.js,split.js,time.js,web.js" {
-		t.Fatalf("the realm's programs = %v", got)
-	}
-	// The app's bundle, and the chunk its import() names, each a file the
-	// loader added to the realm: the chunk's script element ran it.
-	scripts := `Array.from(Object.keys(document.querySelector("iframe").contentWindow.__nsgoScripts ?? {})).sort().join()`
-	if got := evalStrictCSP(t, pg, scripts); got != "App.tsx,focus.tsx" {
-		t.Fatalf("the realm's scripts = %v", got)
-	}
-	checkNoCSPEval(t, pg)
-}
-
-// TestWebDevClientKeepsItsToken runs examples/tsx built by nsgo dev -devtools for the web in a headless browser, opened at the address nsgo dev prints: the page takes the run's token out of its address, and the app's Go, which starts after, still answers DevTools, as it does after a reload, whose address has no token at all.
+// TestWebDevClientKeepsItsToken runs examples/hello built by nsgo dev -devtools for the web in a headless browser, opened at the address nsgo dev prints: the page takes the run's token out of its address, and the app's Go, which starts after, still answers DevTools, as it does after a reload, whose address has no token at all.
 func TestWebDevClientKeepsItsToken(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds an app for the web")
@@ -276,7 +204,7 @@ func TestWebDevClientKeepsItsToken(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
-	p, err := load("../../examples/tsx")
+	p, err := load("../../examples/hello")
 	if err != nil {
 		t.Fatal(err)
 	}

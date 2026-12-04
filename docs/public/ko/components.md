@@ -18,7 +18,7 @@ core.View{
 }
 ```
 
-`core.WebView`는 웹 콘텐츠를 표시합니다. 빈 `WebSource`는 `about:blank`를 로드하고 일반적인 로드 및 탐색 이벤트를 보고합니다. 이전 페이지를 지우려면 `SourceFunc`를 빈 소스로 설정하거나 `Ref.Load(core.WebSource{})`를 호출하세요. 페이지 자체 스크립트보다 먼저 실행되는 스크립트가 시그널을 따라가도록 하려면 `InjectedJavaScriptBeforeContentFunc`를 설정하세요. 값이 변경되면 사용자나 `Ref.Load`가 이동한 페이지를 포함해 현재 표시 중인 페이지 대신 새 스크립트와 함께 소스를 다시 로드합니다. `UserAgentSuffix`(TSX에서는 `userAgentSuffix`)를 설정하면 플랫폼의 기본 사용자 에이전트 뒤나 `UserAgent`가 설정된 경우 그 뒤에 `Version/26.0 Safari/605.1.15` 같은 토큰을 추가합니다. macOS와 iOS에서는 플랫폼 기본값에 붙이는 접미사가 뷰가 처음 생성될 때만 적용되며, HarmonyOS와 웹은 자체 사용자 에이전트를 유지합니다. `Reload`, `GoBack`, `GoForward`를 호출하려면 `core.Ref`를 연결하세요. 네이티브 대상에서 이 명령들은 앱 자체의 HTML 및 데이터 소스를 `core.AccessWebSchemes` 제한에서 면제된 상태로 유지하지만, 새 탐색을 생성하는 페이지는 여전히 접근 정책을 따릅니다.
+`core.WebView`는 웹 콘텐츠를 표시합니다. 빈 `WebSource`는 `about:blank`를 로드하고 일반적인 로드 및 탐색 이벤트를 보고합니다. 이전 페이지를 지우려면 `SourceFunc`를 빈 소스로 설정하거나 `Ref.Load(core.WebSource{})`를 호출하세요. 페이지 자체 스크립트보다 먼저 실행되는 스크립트가 시그널을 따라가도록 하려면 `InjectedJavaScriptBeforeContentFunc`를 설정하세요. 값이 변경되면 사용자나 `Ref.Load`가 이동한 페이지를 포함해 현재 표시 중인 페이지 대신 새 스크립트와 함께 소스를 다시 로드합니다. `UserAgentSuffix`를 설정하면 플랫폼의 기본 사용자 에이전트 뒤나 `UserAgent`가 설정된 경우 그 뒤에 `Version/26.0 Safari/605.1.15` 같은 토큰을 추가합니다. macOS와 iOS에서는 플랫폼 기본값에 붙이는 접미사가 뷰가 처음 생성될 때만 적용되며, HarmonyOS와 웹은 자체 사용자 에이전트를 유지합니다. `Reload`, `GoBack`, `GoForward`를 호출하려면 `core.Ref`를 연결하세요. 네이티브 대상에서 이 명령들은 앱 자체의 HTML 및 데이터 소스를 `core.AccessWebSchemes` 제한에서 면제된 상태로 유지하지만, 새 탐색을 생성하는 페이지는 여전히 접근 정책을 따릅니다.
 
 tvOS에서는 `cx.Env().HasWebView()`가 false입니다. `WebView`를 마운트하면 WebKit을 로드하지 않고 `OnError`를 통해 `*core.WebError`를 보고하므로, 해당 대상에 맞는 앱 콘텐츠를 제공하세요.
 
@@ -26,11 +26,11 @@ macOS, iOS, Windows, Linux에서는 `OnNavigationStateChange`가 동일 문서 �
 
 페이지의 `getUserMedia` 요청을 허용하려면 `WebView.Media`를 `core.WebMicrophone`, `core.WebCamera` 또는 둘 다로 설정하세요. `apple.info`에 사용 설명을 선언하고 `android.permissions`에 `RECORD_AUDIO` 또는 `CAMERA`를 선언해야 하며, 시스템은 여전히 사용자에게 권한을 요청합니다. Android에서 시스템 프롬프트가 열려 있는 동안 앱이 요청된 장치 중 하나를 제거하거나 페이지가 이탈하거나 뷰가 닫히면 대기 중인 요청이 거부됩니다. 이러한 변경 이후에는 페이지가 접근 권한을 다시 요청해야 합니다.
 
-`WebView.Muted`와 `MutedFunc`(TSX에서는 `muted`)는 Windows와 Linux에서 Web Audio와 임베디드 프레임을 포함한 모든 페이지 오디오를 음소거합니다. macOS 12 및 iOS 15 이상은 음소거 상태 동안 미디어 재생을 일시 중단합니다. 다른 호스트는 평소 재생 상태를 유지합니다. 업데이트는 현재 페이지에 즉시 적용되며 탐색 후에도 유지됩니다.
+`WebView.Muted`와 `MutedFunc`는 Windows와 Linux에서 Web Audio와 임베디드 프레임을 포함한 모든 페이지 오디오를 음소거합니다. macOS 12 및 iOS 15 이상은 음소거 상태 동안 미디어 재생을 일시 중단합니다. 다른 호스트는 평소 재생 상태를 유지합니다. 업데이트는 현재 페이지에 즉시 적용되며 탐색 후에도 유지됩니다.
 
-TSX에서 `injectedJavaScriptBeforeContentLoaded`가 변경되면 `InjectedJavaScriptBeforeContentFunc`와 마찬가지로 동일한 웹 뷰에서 새 스크립트와 함께 소스를 다시 로드합니다. `injectedJavaScript`가 변경되면 새 웹 뷰를 만들어 소스를 새로 로드하며, `userAgent`, `userAgentSuffix`, `mobile`이 변경될 때도 마찬가지입니다. HarmonyOS에서는 두 주입 스크립트 중 어느 것이든 변경되면 새 웹 뷰를 만들고 새 네이티브 히스토리를 시작합니다. Windows와 HarmonyOS에서는 각 주입 스크립트가 메인 프레임의 블록 안에서 실행되므로 최상위 `let`, `const`, `class` 선언은 해당 스크립트에 지역으로 남습니다. 페이지가 볼 수 있는 전역을 만들려면 `window`에 할당하세요.
+HarmonyOS에서는 두 주입 스크립트 중 어느 것이든 변경되면 새 웹 뷰를 만들고 새 네이티브 히스토리를 시작합니다. Windows와 HarmonyOS에서는 각 주입 스크립트가 메인 프레임의 블록 안에서 실행되므로 최상위 `let`, `const`, `class` 선언은 해당 스크립트에 지역으로 남습니다. 페이지가 볼 수 있는 전역을 만들려면 `window`에 할당하세요.
 
-YouTube Shorts처럼 휴대폰에서만 세로 스와이프로 동영상을 전환하는 사이트를 위해 Windows, macOS, Linux에서 페이지를 휴대폰 화면처럼 보이게 하려면 `Mobile`(TSX에서는 `mobile`)을 설정하세요. `UserAgent`가 설정되어 있지 않다면 페이지에 휴대폰 사용자 에이전트와 호버 없는 터치스크린이 제공되며, 마우스 드래그나 스크롤되지 않는 영역에서의 휠/트랙패드 스크롤이 손가락 스와이프로 전달됩니다. Windows는 Chrome의 기기 모드처럼 휴대폰을 에뮬레이션합니다. macOS와 Linux는 스크립트로 처리하므로 페이지의 스타일시트에는 여전히 마우스로 보이고 터치 이벤트가 신뢰할 수 없는(untrusted) 이벤트로 간주되어 페이지가 무시할 수도 있습니다. iOS, Android, HarmonyOS, 웹, 미니 프로그램은 페이지를 원래 모습 그대로 표시합니다.
+YouTube Shorts처럼 휴대폰에서만 세로 스와이프로 동영상을 전환하는 사이트를 위해 Windows, macOS, Linux에서 페이지를 휴대폰 화면처럼 보이게 하려면 `Mobile`을 설정하세요. `UserAgent`가 설정되어 있지 않다면 페이지에 휴대폰 사용자 에이전트와 호버 없는 터치스크린이 제공되며, 마우스 드래그나 스크롤되지 않는 영역에서의 휠/트랙패드 스크롤이 손가락 스와이프로 전달됩니다. Windows는 Chrome의 기기 모드처럼 휴대폰을 에뮬레이션합니다. macOS와 Linux는 스크립트로 처리하므로 페이지의 스타일시트에는 여전히 마우스로 보이고 터치 이벤트가 신뢰할 수 없는(untrusted) 이벤트로 간주되어 페이지가 무시할 수도 있습니다. iOS, Android, HarmonyOS, 웹, 미니 프로그램은 페이지를 원래 모습 그대로 표시합니다.
 
 macOS, iOS, Windows, Linux에서는 `OnOpenWindow`가 웹 페이지의 새 창 요청을 수신합니다. 뷰는 팝업을 생성하지 않습니다. 요청의 `URL`과 `UserInitiated`를 확인해 `Ref.Load`로 같은 뷰에서 이동할지, URL을 다른 곳에서 열지, 무시할지 결정하세요. 제한된 뷰는 거부된 요청을 `OnError`로 보냅니다.
 
@@ -79,7 +79,7 @@ func (b Badge) Render(*core.Scope) core.Node {
 
 `ui.ToastContent`는 `NoClose`로 닫기 버튼을 생략하고, `Trailing` 노드를 추가하며, `OnPress`를 통해 토스트를 닫을 수 있습니다. `Toasts.NoClose`는 스택 전체의 닫기 버튼을 숨깁니다.
 
-`ui.Toasts.Style`과 `StyleFunc`는 배경, 테두리, 모서리, 패딩을 포함한 모든 토스트 표면을 커스터마이즈합니다. 스택의 스타일이 테마 위에 병합되고, 그다음 각 `ToastContent.Style`과 `StyleFunc`가 적용됩니다. 각 `StyleFunc`는 해당하는 `Style` 뒤에 실행되며 읽는 시그널이 변경될 때 업데이트됩니다. 이 스타일들의 `Color`는 제목 색상을 지정하고 설명에는 투명도를 낮춰 적용하므로, 어둡거나 색상이 있는 표면에서도 텍스트 가독성이 유지됩니다. 진입, 퇴장, 스와이프 단계에서는 여전히 모션 스타일이 적용됩니다. TSX에서는 `Toasts`의 `style` prop을 설정하고 단일 토스트에 대해서는 `show`에 `style` 또는 `styleFunc`를 전달하세요.
+`ui.Toasts.Style`과 `StyleFunc`는 배경, 테두리, 모서리, 패딩을 포함한 모든 토스트 표면을 커스터마이즈합니다. 스택의 스타일이 테마 위에 병합되고, 그다음 각 `ToastContent.Style`과 `StyleFunc`가 적용됩니다. 각 `StyleFunc`는 해당하는 `Style` 뒤에 실행되며 읽는 시그널이 변경될 때 업데이트됩니다. 이 스타일들의 `Color`는 제목 색상을 지정하고 설명에는 투명도를 낮춰 적용하므로, 어둡거나 색상이 있는 표면에서도 텍스트 가독성이 유지됩니다. 진입, 퇴장, 스와이프 단계에서는 여전히 모션 스타일이 적용됩니다.
 
 ## 시그널
 

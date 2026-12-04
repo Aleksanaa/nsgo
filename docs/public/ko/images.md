@@ -19,11 +19,11 @@ core.Image{
 
 `core.Cover`는 상자를 채우고 넘치는 부분을 자릅니다. `core.Contain`은 이미지 전체를 상자 안에 맞추고, `core.Center`는 원래 크기를 유지하며, `core.ScaleDown`은 이미지가 상자보다 크지 않은 한 원래 크기를 유지합니다. `BlurRadius`는 포인트 단위로 이미지를 흐리게 만들고, `TintColor`는 불투명한 픽셀의 색상을 다시 칠하며, `ObjectPosition`은 상자 안에서 이미지의 위치를 정합니다.
 
-크기가 조정된 비트맵은 기본적으로 부드러운 샘플링을 사용합니다. 픽셀 아트와 픽셀 버퍼의 날카로운 경계를 유지하려면 Go에서는 `Sampling: core.ImageSamplingNearest`를, TSX에서는 `sampling="nearest"`를 설정하세요. Apple 플랫폼, Windows, Linux, Android, 웹이 이 설정을 지원합니다. HarmonyOS와 미니 프로그램도 이를 적용하지만 실제 기기에서의 출력은 아직 검증되지 않았습니다. CSS `pixelated`를 사용하는 브라우저에서 정확한 픽셀 경계를 얻으려면 원본 픽셀당 정수 배의 장치 픽셀 크기로 스케일링하세요.
+크기가 조정된 비트맵은 기본적으로 부드러운 샘플링을 사용합니다. 픽셀 아트와 픽셀 버퍼의 날카로운 경계를 유지하려면 `Sampling: core.ImageSamplingNearest`를 설정하세요. Apple 플랫폼, Windows, Linux, Android, 웹이 이 설정을 지원합니다. HarmonyOS와 미니 프로그램도 이를 적용하지만 실제 기기에서의 출력은 아직 검증되지 않았습니다. CSS `pixelated`를 사용하는 브라우저에서 정확한 픽셀 경계를 얻으려면 원본 픽셀당 정수 배의 장치 픽셀 크기로 스케일링하세요.
 
 `Source`는 레이아웃이 사용하는 크기를 선언합니다. 한쪽 치수가 있으면 다른 쪽 치수가 파생되며, 크기가 없는 이미지는 스타일로 크기를 지정하기 전까지 0×0 크기입니다. `core.ImageSource{Data: data, Size: core.Size{Width: 24, Height: 24}}`는 `go:embed`로 임베드한 바이트를 표시하며, `Size`는 SVG에 고유 크기를 부여합니다.
 
-[`desktop.WindowPointerPainted`](services.md)와 함께 사용하면 `HitTestAlpha: 0.5`가 macOS와 Windows에서 불투명도가 절반 미만인 픽셀을 포인터가 통과하도록 합니다. TSX에서는 `hitTestAlpha`로 동일한 임계값을 설정합니다.
+[`desktop.WindowPointerPainted`](services.md)와 함께 사용하면 `HitTestAlpha: 0.5`가 macOS와 Windows에서 불투명도가 절반 미만인 픽셀을 포인터가 통과하도록 합니다.
 
 ## 앱이 직접 그리는 프레임
 

@@ -15,7 +15,7 @@ import (
 )
 
 // nsgo check: the catalogs and their code, go vet, then the checks of the app's plugins, such as
-// TSX's type-checking. A directory without nsgo.yaml has no plugins; one with nsgo.yaml but no Go,
+// nsgo-tsx's type-checking. A directory without nsgo.yaml has no plugins; one with nsgo.yaml but no Go,
 // as a package's TSX app that a host runs, has nothing to vet, and runs its plugins' checks alone.
 
 // check checks p: its catalogs, go vet and its plugins' checks. Without targets go vet runs for the host, and in NSGo's repository for the dev client too; with targets it runs for them alone, up to jobs at once (checkTargets). jobs above 0 also bounds each go vet's compile workers (-p); 0 vets one target at a time with go's own default. Checks of one module wait for each other (lockCheck).

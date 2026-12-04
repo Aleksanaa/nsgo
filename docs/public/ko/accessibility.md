@@ -44,7 +44,7 @@ return core.View{Children: []core.Node{
 
 `LabelledBy: []*core.Ref{label, requirement}`는 여러 표시 요소를 지정된 순서대로 연결해 컨트롤의 이름으로 삼으며 `Label`보다 우선합니다. 다만 누르기 동작은 전달하지 않습니다. 그 외의 경우에는 `Label`이 트리의 순서를 따르는 암묵적 `LabelFor` 이름보다 우선합니다. 텍스트 변경, 이동, 숨김, 제거, 재마운트가 발생하면 관계도 함께 갱신됩니다. 누락되었거나 중복되었거나 순환하거나 숨겨진 참조는 무시되며, 연결은 하나의 서피스 및 격리 범위(confinement scope) 안에서만 유효합니다. 레이블은 모달 뒤에 있는 컨트롤을 활성화할 수 없습니다.
 
-`base` 및 `ui`의 버튼, 체크박스, 라디오, 스위치, 셀렉트, 숫자 입력은 `Ref`와 `LabelledBy`를 내부 컨트롤로 전달하며, 슬라이더는 `ThumbRef`와 `StartThumbRef`를 노출합니다. TSX에서는 `ref={node => field.set(node)}`로 채운 노드 시그널과 함께 `labelFor={field()}` 및 `labelledBy={[label()]}`를 사용하여 필드보다 앞에 나온 레이블도 필드가 마운트될 때 갱신되도록 합니다.
+`base` 및 `ui`의 버튼, 체크박스, 라디오, 스위치, 셀렉트, 숫자 입력은 `Ref`와 `LabelledBy`를 내부 컨트롤로 전달하며, 슬라이더는 `ThumbRef`와 `StartThumbRef`를 노출합니다.
 
 ## 동작
 

@@ -43,7 +43,7 @@ ui.Checkbox{Checked: done.Get, Text: "Remember me", OnChangeEvent: func(next boo
 }}
 ```
 
-Lorsqu’il est défini, ce callback remplace `OnChange` ; l’application continue de mettre à jour la valeur. L’activation au clavier sur ordinateur et sur le web préserve les modificateurs après les raccourcis de l’application ; sous Windows, Alt combiné à Espace ou Entrée ouvre plutôt le menu de la fenêtre. En TSX, `onChangeEvent` reçoit `{ checked, press }`.
+Lorsqu’il est défini, ce callback remplace `OnChange` ; l’application continue de mettre à jour la valeur. L’activation au clavier sur ordinateur et sur le web préserve les modificateurs après les raccourcis de l’application ; sous Windows, Alt combiné à Espace ou Entrée ouvre plutôt le menu de la fenêtre.
 
 ## Accessibilité
 

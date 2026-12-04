@@ -23,7 +23,7 @@ ui.Tabs[string]{
 
 ## Biến thể và kích thước
 
-`Variant` là `TabsSegmented` (mặc định, một núm nổi trong một rãnh lõm) hoặc `TabsUnderline` (một đường nhấn màu dưới thẻ được chọn). Kiểu gạch chân có thể đặt `IndicatorColor` và dùng `IndicatorFit: TabsIndicatorContent` để bám theo nhãn và biểu tượng thay vì toàn bộ thẻ; trong TSX chúng là `indicatorColor` và `indicatorFit="content"`. `Size` là `SizeDefault`, `SizeSmall` hoặc `SizeLarge`, còn `Equal` cho mọi thẻ cùng một độ rộng thay vì vừa với nhãn của nó.
+`Variant` là `TabsSegmented` (mặc định, một núm nổi trong một rãnh lõm) hoặc `TabsUnderline` (một đường nhấn màu dưới thẻ được chọn). Kiểu gạch chân có thể đặt `IndicatorColor` và dùng `IndicatorFit: TabsIndicatorContent` để bám theo nhãn và biểu tượng thay vì toàn bộ thẻ. `Size` là `SizeDefault`, `SizeSmall` hoặc `SizeLarge`, còn `Equal` cho mọi thẻ cùng một độ rộng thay vì vừa với nhãn của nó.
 
 ```go preview=tabs/underline
 ui.Tabs[string]{Variant: ui.TabsUnderline, Equal: true, Size: ui.SizeSmall, Options: tabs, Value: section.Get, OnChange: section.Set}
@@ -39,7 +39,7 @@ Dùng `OptionsFunc` khi các thẻ bám theo một signal. NSGo cập nhật cá
 
 Đặt `ShellTab.TextFunc` cho tiêu đề thẻ bám theo ngôn ngữ hoặc trạng thái ứng dụng và `TabShell.LabelFunc` cho tên truy cập của thanh. Việc thay đổi tiêu đề giữ nguyên phần được chọn và thẻ hiện có miễn là biểu tượng của nó vẫn giữ nguyên.
 
-`mobile.TabBar` là thanh thẻ của hệ thống trên iOS và Android, với `Items`, `Selected`, `OnChange`, và tùy chọn `Edge` (`mobile.TabBarBottom`, `mobile.TabBarLeading`, `mobile.TabBarTrailing` hoặc `mobile.TabBarAutomatic`) / `EdgeFunc`. Mỗi `mobile.TabBarItem` nhận một `Title` và tên biểu tượng của nền tảng trong `Icon`; `SVG: lucide.House()` được hiển thị ở bất kỳ đâu mà `Icon` không đặt tên cho SF Symbol trên iOS hoặc drawable trên Android, được thu vừa vào 24 point và tô màu theo trạng thái chọn. Trong TSX, `svg` nhận một tài liệu SVG và `edge` nhận `"bottom"`, `"leading"`, `"trailing"` hoặc `"automatic"`. Ở những nơi khác `mobile.TabBar` không chiếm chỗ, vì vậy hãy hiển thị `ui.Tabs` ở đó.
+`mobile.TabBar` là thanh thẻ của hệ thống trên iOS và Android, với `Items`, `Selected`, `OnChange`, và tùy chọn `Edge` (`mobile.TabBarBottom`, `mobile.TabBarLeading`, `mobile.TabBarTrailing` hoặc `mobile.TabBarAutomatic`) / `EdgeFunc`. Mỗi `mobile.TabBarItem` nhận một `Title` và tên biểu tượng của nền tảng trong `Icon`; `SVG: lucide.House()` được hiển thị ở bất kỳ đâu mà `Icon` không đặt tên cho SF Symbol trên iOS hoặc drawable trên Android, được thu vừa vào 24 point và tô màu theo trạng thái chọn. Ở những nơi khác `mobile.TabBar` không chiếm chỗ, vì vậy hãy hiển thị `ui.Tabs` ở đó.
 
 `ui.SidebarShell` tự giữ những gì thanh bên, chân trang, tiêu đề, nội dung và bảng bên phải của nó chứa tránh khỏi vùng an toàn bên trái và bên phải, với nền của chúng trải tới tận các cạnh cửa sổ, nên `core.EnvSafeArea` ở các phía đó bằng 0 bên trong chúng, và `ui.NavHeader` cộng vùng an toàn bên cạnh vào phần đệm của nó. Nội dung của một `ui.NavPage` hoặc của một phần trong `TabShell` tự tránh vùng an toàn bằng `PaddingEnv`, để những gì cần trải tới tận cạnh, chẳng hạn một hình ảnh tràn viền, có thể làm vậy.
 

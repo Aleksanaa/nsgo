@@ -52,4 +52,4 @@ Komponen tanpa perilaku yang perlu dibagikan, seperti lencana (*badge*), dapat d
 - [Bagian dan status](parts.md): nilai terkontrol, bagian yang diberi gaya, dan aksesibilitas.
 - [Tampilan dan tema](looks.md): warna dari tema, varian, dan ukuran.
 - [Komponen tanpa gaya](base.md): kontrol milik NSGo sendiri tanpa tampilan, untuk diberi gaya atau dijadikan dasar.
-- [Kata, pengujian, dan publikasi](shipping.md): terjemahan, pengujian, dan TSX.
+- [Kata, pengujian, dan publikasi](shipping.md): terjemahan, pengujian, dan publikasi.

@@ -19,11 +19,11 @@ core.Image{
 
 `core.Cover` lấp đầy khung và cắt phần tràn ra; `core.Contain` thu toàn bộ ảnh vào khung, `core.Center` giữ kích thước tự nhiên của ảnh, còn `core.ScaleDown` giữ kích thước đó trừ khi ảnh lớn hơn khung. `BlurRadius` làm mờ ảnh theo đơn vị điểm, `TintColor` tô lại màu các điểm ảnh không trong suốt, và `ObjectPosition` đặt vị trí ảnh trong khung.
 
-Ảnh bitmap khi co giãn mặc định dùng lấy mẫu mượt. Đặt `Sampling: core.ImageSamplingNearest` trong Go hoặc `sampling="nearest"` trong TSX để giữ cạnh sắc nét của pixel art và bộ đệm điểm ảnh. Các nền tảng Apple, Windows, Linux, Android và web hỗ trợ thiết lập này; HarmonyOS và mini program cũng áp dụng nó, dù kết quả trên thiết bị của chúng chưa được kiểm tra. Để có cạnh điểm ảnh chính xác trong trình duyệt dùng CSS `pixelated`, hãy co giãn theo một số nguyên điểm ảnh thiết bị cho mỗi điểm ảnh nguồn.
+Ảnh bitmap khi co giãn mặc định dùng lấy mẫu mượt. Đặt `Sampling: core.ImageSamplingNearest` để giữ cạnh sắc nét của pixel art và bộ đệm điểm ảnh. Các nền tảng Apple, Windows, Linux, Android và web hỗ trợ thiết lập này; HarmonyOS và mini program cũng áp dụng nó, dù kết quả trên thiết bị của chúng chưa được kiểm tra. Để có cạnh điểm ảnh chính xác trong trình duyệt dùng CSS `pixelated`, hãy co giãn theo một số nguyên điểm ảnh thiết bị cho mỗi điểm ảnh nguồn.
 
 `Source` khai báo kích thước mà bố cục sử dụng: một chiều sẽ suy ra chiều còn lại, và ảnh không có kích thước sẽ là 0 x 0 cho đến khi style của nó đặt kích thước. `core.ImageSource{Data: data, Size: core.Size{Width: 24, Height: 24}}` hiển thị dữ liệu byte được nhúng bằng `go:embed`, và `Size` cung cấp kích thước nội tại cho một SVG.
 
-Với [`desktop.WindowPointerPainted`](services.md), `HitTestAlpha: 0.5` cho phép con trỏ xuyên qua các điểm ảnh có độ mờ đục dưới một nửa trên macOS và Windows. TSX đặt cùng ngưỡng này bằng `hitTestAlpha`.
+Với [`desktop.WindowPointerPainted`](services.md), `HitTestAlpha: 0.5` cho phép con trỏ xuyên qua các điểm ảnh có độ mờ đục dưới một nửa trên macOS và Windows.
 
 ## Khung hình do ứng dụng vẽ
 

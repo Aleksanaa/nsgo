@@ -34,8 +34,6 @@ return terminal.View{
 | `PaddingExtend` | 가장 가까운 셀의 배경; 기본 화면에서는 프롬프트 행, Powerline 행 또는 기본 배경 셀을 포함하는 행 옆의 위/아래 확장을 억제합니다 |
 | `PaddingExtendAlways` | 이러한 예외 없이 모든 가장자리로 확장합니다 |
 
-TSX 앱은 `nsgo/base`에 `Terminal`을 등록하는 부수 효과를 위해 `tsx/terminal`을 임포트합니다. prop은 `cursorBlink`, `minimumContrast`, `paddingColor`이며, `paddingColor`는 `background`, `extend`, `extend-always` 값을 받습니다. 외관 관련 prop은 세션이 계속 진행되는 동안에도 변경할 수 있습니다.
-
 ## 브라우저에서
 
 앱은 고정된 버전의 libghostty-vt WebAssembly 모듈을 내장하고 동일한 터미널 뷰와 입력 경로를 실행합니다. 앱을 빌드할 때 Zig, 네이티브 라이브러리 설치 또는 런타임 다운로드가 필요하지 않습니다.
@@ -69,12 +67,9 @@ view := terminal.View{
 
 `RightClickAction`을 `RightClickPaste`, `RightClickCopy`, `RightClickCopyOrPaste`(선택 영역이 있으면 복사, 그렇지 않으면 붙여넣기) 또는 `RightClickIgnore`로 설정하세요. Ignore는 이벤트를 감싸고 있는 앱 메뉴에 넘기므로, ref의 동작을 호출하는 스타일이 적용된 `ui.ContextMenu`를 제공할 때 사용하세요.
 
-`nsgo/base`에 `<Terminal>`을 등록하려면 `tsx/terminal`을 임포트하세요. 반응형 prop인 `keybinds`와 `rightClickAction`은 세션을 유지한 채 뷰를 업데이트합니다. 동작 값은 `increase_font_size`, `copy_to_clipboard` 같은 Ghostty 이름을 사용하며, 우클릭 값은 `context-menu`, `paste`, `copy`, `copy-or-paste`, `ignore`입니다. 메뉴 스타일링 prop은 Go 이름을 lower camelCase로 변환해 사용합니다.
-
 ## 마우스 리포트
 
 마우스 추적을 활성화한 프로그램은 선택한 프로토콜로 libghostty-vt가 인코딩한 누르기, 떼기, 드래그, 호버 이벤트를 요청한 대로 전달받습니다. Shift 키를 누르면 선택을 위해 클릭과 드래그 캡처를 우회합니다. `View.MouseReporting`은 선택적인 반응형 `func() bool`이며 nil일 때는 true로 간주됩니다. 프로그램이 캡처를 요청하더라도 마우스 선택과 네이티브 스크롤백 스크롤을 유지하려면 false를 반환하세요. 리포트가 활성화된 동안에는 프로그램의 우클릭이 감싸고 있는 컨텍스트 메뉴보다 우선합니다.
 
 대체 화면에서 대체 스크롤 모드가 활성화되어 있고 마우스 추적이 요청되지 않은 경우, 세로 휠 입력은 일반 또는 애플리케이션 커서 키 모드를 따라 커서 키 입력으로 변환됩니다. `MouseScrollMultiplier{Precision: 1, Discrete: 3}`은 터치패드와 휠의 기본 리포트 횟수를 설정하며, 0은 이 기본값을 사용하고 양수 값은 0.01–10,000으로 제한됩니다. 소수점 단위의 입력은 온전한 한 단계가 될 때까지 누적됩니다. 일반 스크롤백은 플랫폼의 네이티브 스크롤과 관성을 유지합니다.
 
-`nsgo/base`에 `<Terminal>`을 등록하려면 `tsx/terminal`을 임포트하세요. `mouseReporting` prop의 기본값은 true이며, `mouseScrollPrecision`과 `mouseScrollDiscrete`로 배율을 설정합니다.

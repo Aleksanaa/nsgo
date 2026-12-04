@@ -17,7 +17,7 @@ Sirve el directorio generado mediante HTTP. Los recursos de lanzamiento tienen h
 
 Un `core.View` o `core.Text` con `Role: core.RoleHeader` se convierte en `h1` hasta `h6`, seleccionado según `AccessibilityLevel`; sin nivel es `h2`. Los encabezados Markdown de `base/textview` conservan sus niveles. Los márgenes y las fuentes de encabezado del navegador no modifican los estilos de la aplicación.
 
-`base.Link` y `ui.Link` publican su `Href` como un enlace de ancla (`anchor`). Un clic normal ejecuta `OnOpen` y `OnPress` de la aplicación; un clic central o un clic con una tecla modificadora usa la acción de enlace del navegador. El navegador proporciona su menú contextual de enlace salvo que la aplicación gestione `OnContextMenu`. Un enlace deshabilitado no tiene dirección activa. Para una vista personalizada con rol de enlace, asigna `core.WebViewProps{Href: "/notes"}` a `core.View.Web` o vincula `HrefFunc`. TSX usa `web={{href: "/notes"}}`; los encabezados usan `accessibilityLevel={1}`. Se rechazan los esquemas de URL ejecutables inseguros. El contenido confinado mantiene la navegación en sus manejadores de pulsación con ámbito restringido y no expone ninguna dirección del navegador.
+`base.Link` y `ui.Link` publican su `Href` como un enlace de ancla (`anchor`). Un clic normal ejecuta `OnOpen` y `OnPress` de la aplicación; un clic central o un clic con una tecla modificadora usa la acción de enlace del navegador. El navegador proporciona su menú contextual de enlace salvo que la aplicación gestione `OnContextMenu`. Un enlace deshabilitado no tiene dirección activa. Para una vista personalizada con rol de enlace, asigna `core.WebViewProps{Href: "/notes"}` a `core.View.Web` o vincula `HrefFunc`. Se rechazan los esquemas de URL ejecutables inseguros. El contenido confinado mantiene la navegación en sus manejadores de pulsación con ámbito restringido y no expone ninguna dirección del navegador.
 
 ## Metadatos de la página
 
@@ -32,7 +32,7 @@ core.Group{
 
 `TitleFunc` y `DescriptionFunc` siguen señales. Los `Head` visibles posteriores sobrescriben los campos que establecen y heredan los demás. Ocultar o eliminar una página restaura los `Head` anteriores; eliminar todos los `Head` restaura el documento original. Un campo estático vacío hereda el valor; una función que devuelve una cadena vacía lo borra. Un `Head` no añade ningún nodo de disposición. Los destinos nativos, las aplicaciones incrustadas y el contenido confinado dejan intacto el documento de su host.
 
-En TSX, importa `Head` desde `nsgo/web` y escribe `<Head title={title()} description="Your saved notes" />`. Para vistas previas en HTML estático, prerrenderiza cada URL como parte del despliegue del sitio; `Head` actualiza el documento en ejecución.
+Para vistas previas en HTML estático, prerrenderiza cada URL como parte del despliegue del sitio; `Head` actualiza el documento en ejecución.
 
 ## Servir recursos desde una CDN
 

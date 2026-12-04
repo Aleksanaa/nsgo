@@ -42,8 +42,6 @@ ui.Slider{Value: speed.Get, OnChange: speed.Set, Min: 0.5, Max: 2, Step: 0.25, L
 ui.Slider{Value: position.Get, OnChange: position.Set, MaxFunc: duration.Get, Label: "Position"}
 ```
 
-在 TSX 中，`min={minimum()}`、`max={duration()}` 與 `step={step()}` 會原地追蹤其訊號；`max={0}` 會將範圍收合，如同傳回 0 的 `MaxFunc` 一樣。
-
 ## 方向
 
 `Axis: base.Vertical` 會將滑桿直立放置，最小值位於底部；請在 `Style` 中為其指定高度。`Inverted` 會將最小值移至另一端：垂直滑桿的頂端，或水平滑桿的末端。沿著軌道移動的方向鍵也會跟隨此方向。`ui.Progress` 接受相同的 `Axis` 與 `Inverted`。

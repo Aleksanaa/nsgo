@@ -43,14 +43,3 @@ An app embedded in another page keeps its address internally and leaves the cont
 
 On other targets, `AppURL` keeps the last link opened with the app or the value `SetAppURL` stored; setting it changes no native window or system browser. Mini programs keep this value too, without changing their host's routes.
 
-TSX uses the same state:
-
-```tsx
-import { UrlScheme } from "nsgo";
-
-UrlScheme.url();
-UrlScheme.setUrl("/films/42", { history: "push" });
-const stop = UrlScheme.on("change", ({ url, reason }) => {
-  // Update the app's route from the browser's choice.
-});
-```

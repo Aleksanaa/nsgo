@@ -42,7 +42,7 @@ order: 30
 
 `base/terminal.View` 可透過 Command+點擊（Windows 與 Linux 上為 Control+點擊）開啟既有的本機路徑，就如同開啟 URL 一樣。相對路徑會使用 shell 的 OSC 7 工作目錄；尚未回報工作目錄的本機 shell 則會使用 `terminal.Options.Dir`，若未設定則使用家目錄（home directory）。包含空白的檔名請加上引號。遠端目錄權限（authority）以及未回報本機目錄的連線不會解析為本機檔案。檔案與資料夾會透過 `Scope.OpenFile` 開啟；URL 連結則繼續透過 `Scope.OpenURL` 與嵌入宿主的 URL 處理常式開啟。
 
-`base/terminal.View` 預設會拒絕程式對剪貼簿的讀取與寫入。僅在應用程式允許時才設定 `AllowClipboardRead` 與 `AllowClipboardWrite`；請求該檢視的 `AccessClipboard` 權限仍會繼續套用。TSX 的 `Terminal` 也提供相同的屬性，且可在不重新啟動工作階段的情況下變更。應用程式需自行提供同意介面。使用者明確執行的貼上動作，會獨立向使用 Kitty 剪貼簿協定（mode 5522）的程式提供文字／PNG 快照；其一次性密碼僅能讀取該次快照。未使用該模式的程式會收到一般的括號貼上（bracketed）文字。剪貼簿圖片的可用性取決於平台的剪貼簿服務；不會公開 X11 的 primary selection。
+`base/terminal.View` 預設會拒絕程式對剪貼簿的讀取與寫入。僅在應用程式允許時才設定 `AllowClipboardRead` 與 `AllowClipboardWrite`；請求該檢視的 `AccessClipboard` 權限仍會繼續套用。應用程式需自行提供同意介面。使用者明確執行的貼上動作，會獨立向使用 Kitty 剪貼簿協定（mode 5522）的程式提供文字／PNG 快照；其一次性密碼僅能讀取該次快照。未使用該模式的程式會收到一般的括號貼上（bracketed）文字。剪貼簿圖片的可用性取決於平台的剪貼簿服務；不會公開 X11 的 primary selection。
 
 ## 下一步
 

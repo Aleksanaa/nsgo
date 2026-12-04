@@ -18,7 +18,7 @@ core.View{
 }
 ```
 
-`core.WebView` 用於顯示網頁內容；空的 `WebSource` 會載入 `about:blank` 並回報常見的載入與導覽事件。將 `SourceFunc` 設為空來源或呼叫 `Ref.Load(core.WebSource{})` 可清除先前的頁面。當頁面自身腳本執行前的腳本需跟隨訊號變化時，請設定 `InjectedJavaScriptBeforeContentFunc`：當它改變時，檢視會以新腳本重新載入其來源，取代目前顯示的頁面——即使該頁面是由使用者或 `Ref.Load` 導覽而來亦然。設定 `UserAgentSuffix`（TSX 中為 `userAgentSuffix`）可在平台預設 User-Agent 或自訂 `UserAgent` 之後附加標記，例如 `Version/26.0 Safari/605.1.15`；在 macOS 與 iOS 上，附加於平台預設 User-Agent 之後的後綴僅在檢視首次建立時生效，而 HarmonyOS 與網頁則維持各自的 User-Agent。掛上 `core.Ref` 即可呼叫 `Reload`、`GoBack` 與 `GoForward`。在原生目標平台上，這些指令會讓應用程式自身的 HTML 與資料來源免受 `core.AccessWebSchemes` 限制；建立新導覽的頁面仍須遵守存取政策。
+`core.WebView` 用於顯示網頁內容；空的 `WebSource` 會載入 `about:blank` 並回報常見的載入與導覽事件。將 `SourceFunc` 設為空來源或呼叫 `Ref.Load(core.WebSource{})` 可清除先前的頁面。當頁面自身腳本執行前的腳本需跟隨訊號變化時，請設定 `InjectedJavaScriptBeforeContentFunc`：當它改變時，檢視會以新腳本重新載入其來源，取代目前顯示的頁面——即使該頁面是由使用者或 `Ref.Load` 導覽而來亦然。設定 `UserAgentSuffix`可在平台預設 User-Agent 或自訂 `UserAgent` 之後附加標記，例如 `Version/26.0 Safari/605.1.15`；在 macOS 與 iOS 上，附加於平台預設 User-Agent 之後的後綴僅在檢視首次建立時生效，而 HarmonyOS 與網頁則維持各自的 User-Agent。掛上 `core.Ref` 即可呼叫 `Reload`、`GoBack` 與 `GoForward`。在原生目標平台上，這些指令會讓應用程式自身的 HTML 與資料來源免受 `core.AccessWebSchemes` 限制；建立新導覽的頁面仍須遵守存取政策。
 
 在 tvOS 上，`cx.Env().HasWebView()` 為 false。掛載 `WebView` 時會直接透過 `OnError` 回報 `*core.WebError`，而不會載入 WebKit；請為該目標平台提供對應的應用程式內容。
 
@@ -26,11 +26,11 @@ core.View{
 
 將 `WebView.Media` 設為 `core.WebMicrophone`、`core.WebCamera` 或兩者，即可允許頁面發起 `getUserMedia` 請求。請在 `apple.info` 中宣告使用說明，並在 `android.permissions` 中宣告 `RECORD_AUDIO` 或 `CAMERA`；系統仍會向使用者詢問授權。在 Android 上，若系統權限提示開啟期間應用程式移除了某個請求的裝置、離開頁面或關閉檢視，待決的請求將會被拒絕。發生此變更後，頁面必須重新請求存取權限。
 
-`WebView.Muted` 與 `MutedFunc`（TSX 中為 `muted`）在 Windows 與 Linux 上會將頁面所有音訊靜音，包含 Web Audio 與內嵌框架。macOS 12 與 iOS 15 及以上版本則會在靜音期間暫停媒體播放。其他宿主維持平常的播放行為。更新會立即套用至目前頁面並延續至後續導覽。
+`WebView.Muted` 與 `MutedFunc`在 Windows 與 Linux 上會將頁面所有音訊靜音，包含 Web Audio 與內嵌框架。macOS 12 與 iOS 15 及以上版本則會在靜音期間暫停媒體播放。其他宿主維持平常的播放行為。更新會立即套用至目前頁面並延續至後續導覽。
 
-在 TSX 中，變更 `injectedJavaScriptBeforeContentLoaded` 會如同 `InjectedJavaScriptBeforeContentFunc` 一般在同一個 web view 內以新腳本重新載入來源；變更 `injectedJavaScript` 則會建立新的 web view 並重新載入來源，正如變更 `userAgent`、`userAgentSuffix` 或 `mobile` 時一樣。在 HarmonyOS 上，變更任一注入腳本都會建立新的 web view 並開啟新的原生瀏覽歷程。在 Windows 與 HarmonyOS 上，每個注入腳本皆於主框架的區塊（block）內執行，因此其頂層 `let`、`const` 與 `class` 宣告會維持在該區塊區域內；若要讓頁面看到全域變數，請指派至 `window`。
+在 HarmonyOS 上，變更任一注入腳本都會建立新的 web view 並開啟新的原生瀏覽歷程。在 Windows 與 HarmonyOS 上，每個注入腳本皆於主框架的區塊（block）內執行，因此其頂層 `let`、`const` 與 `class` 宣告會維持在該區塊區域內；若要讓頁面看到全域變數，請指派至 `window`。
 
-設定 `Mobile`（TSX 中為 `mobile`）可在 Windows、macOS 與 Linux 上以手機版視角顯示頁面，適用於像 YouTube Shorts 這類僅在手機上支援垂直滑動切換影片的網站：除非已設定 `UserAgent`，否則頁面會取得手機的 User-Agent 與無懸停（hover）的觸控螢幕環境，且滑鼠拖曳或在不可捲動區域上的滾輪／觸控板捲動會以手指滑動的形式傳達給頁面。Windows 會像 Chrome 的裝置模式一樣模擬手機；macOS 與 Linux 則透過腳本模擬，因此頁面樣式表仍會偵測到滑鼠，且觸控事件屬於不受信任（untrusted）事件，頁面可能會予以忽略。iOS、Android、HarmonyOS、網頁與小程式則依原本樣貌顯示頁面。
+設定 `Mobile`可在 Windows、macOS 與 Linux 上以手機版視角顯示頁面，適用於像 YouTube Shorts 這類僅在手機上支援垂直滑動切換影片的網站：除非已設定 `UserAgent`，否則頁面會取得手機的 User-Agent 與無懸停（hover）的觸控螢幕環境，且滑鼠拖曳或在不可捲動區域上的滾輪／觸控板捲動會以手指滑動的形式傳達給頁面。Windows 會像 Chrome 的裝置模式一樣模擬手機；macOS 與 Linux 則透過腳本模擬，因此頁面樣式表仍會偵測到滑鼠，且觸控事件屬於不受信任（untrusted）事件，頁面可能會予以忽略。iOS、Android、HarmonyOS、網頁與小程式則依原本樣貌顯示頁面。
 
 在 macOS、iOS、Windows 與 Linux 上，`OnOpenWindow` 會接收網頁發出的開新視窗請求。該檢視不會建立彈出視窗，請根據請求的 `URL` 與 `UserInitiated` 決定是要在同一個檢視中透過 `Ref.Load` 導覽、改於他處開啟 URL，或是忽略該請求。受限制的檢視會將遭拒絕的請求送往 `OnError`。
 
@@ -79,7 +79,7 @@ func (b Badge) Render(*core.Scope) core.Node {
 
 `ui.ToastContent` 可透過 `NoClose` 省略關閉按鈕、新增 `Trailing` 節點，並透過 `OnPress` 關閉快訊通知（toast）。`Toasts.NoClose` 則會隱藏整個堆疊中的所有關閉按鈕。
 
-`ui.Toasts.Style` 與 `StyleFunc` 可自訂每個快訊通知的表面樣式，包含背景、邊框、圓角與內距。堆疊的樣式會合併覆蓋於主題之上，接著依序套用每個 `ToastContent.Style` 與 `StyleFunc`。每個 `StyleFunc` 會在對應的 `Style` 之後執行，並於其讀取的訊號變更時更新。這些樣式中的 `Color` 會為標題著色，並以降低的不透明度為描述文字著色，確保文字在深色或彩色表面上依然清晰可讀。進場、退場與滑動階段仍會套用其各自的動態樣式。在 TSX 中，請設定 `Toasts` 的 `style` 屬性，並在呼叫 `show` 顯示單一快訊通知時傳入 `style` 或 `styleFunc`。
+`ui.Toasts.Style` 與 `StyleFunc` 可自訂每個快訊通知的表面樣式，包含背景、邊框、圓角與內距。堆疊的樣式會合併覆蓋於主題之上，接著依序套用每個 `ToastContent.Style` 與 `StyleFunc`。每個 `StyleFunc` 會在對應的 `Style` 之後執行，並於其讀取的訊號變更時更新。這些樣式中的 `Color` 會為標題著色，並以降低的不透明度為描述文字著色，確保文字在深色或彩色表面上依然清晰可讀。進場、退場與滑動階段仍會套用其各自的動態樣式。
 
 ## 訊號
 

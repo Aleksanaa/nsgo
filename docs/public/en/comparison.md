@@ -4,13 +4,13 @@ description: Where NSGo fits beside NSH, MyGo and other UI frameworks, and what 
 order: 2
 ---
 
-NSGo's place among UI frameworks comes from three choices: apps are written in Go (or TSX on top of it), each platform draws with its own views, and one codebase covers phones, desktops and the web. Other frameworks make other choices, and each choice costs something.
+NSGo's place among UI frameworks comes from three choices: apps are written in Go (or in TSX with [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx)), each platform draws with its own views, and one codebase covers phones, desktops and the web. Other frameworks make other choices, and each choice costs something.
 
 ## At a glance
 
 | Framework | Language | Draws with | Targets |
 | --- | --- | --- | --- |
-| NSGo | Go, TSX | Each platform's views | iOS, App Clips, tvOS, watchOS, Android, macOS, Windows, Linux, web; mini programs, experimentally |
+| NSGo | Go; TSX with NSGo TSX | Each platform's views | iOS, App Clips, tvOS, watchOS, Android, macOS, Windows, Linux, web; mini programs, experimentally |
 | [NSH](https://nsh.dev) | Rust, TSX | Each platform's views | iOS, Android, macOS, Windows, Linux, web, GPUI apps, terminals; HarmonyOS and WeChat mini programs through community platforms |
 | [MyGo](https://github.com/egoist/mygo) | Go, web pages | Its own GPU renderer, or the system webview | macOS, Windows, Linux, web |
 | [Fyne](https://fyne.io), [Gio](https://gioui.org) | Go | Their own renderer | Desktops, phones, web |
@@ -34,19 +34,19 @@ NSGo's place among UI frameworks comes from three choices: apps are written in G
 - **Each platform's own updates.** On macOS Sparkle, and on Windows WinSparkle, download, verify and install the next version; on Linux and Android the app finds it and opens its release page; on iOS the App Store does. An app a store installed is left to that store ([updates](building.md#updates)).
 - **Every platform.** Phones, tablets, TVs, watches, desktops and the web share one engine and one API, along with iOS App Clips, iPhone and Mac widgets, and, experimentally, WeChat, QQ, Alipay and Douyin mini programs.
 - **Embedding.** An NSGo app can sit as a view in an existing iOS, Android, Go desktop or web app, to move over a screen at a time ([embedding](embedding.md)).
-- **A fast dev loop.** Saving a Go file rebuilds and restarts the app; a TSX change updates the running app in place and keeps its state; build errors and panics while rendering show over the app ([running and debugging](debugging.md)).
+- **A fast dev loop.** Saving a Go file rebuilds and restarts the app; build errors and panics while rendering show over the app ([running and debugging](debugging.md)).
 - **One set of tests everywhere.** Tests find and use controls by text or role as users do, quickly with no window, or unchanged in real windows on each target with the platform's own input, saving screenshots ([testing](testing.md)).
 - **Localization built in.** An app's and its components' words live in catalogs, and pseudo-locales find what is untranslated, cut off or not ready for right-to-left ([localization](localization.md)).
 - **Shaders in Go.** `core.Shader` runs GPU shaders written in Go syntax or WGSL, on every platform ([canvas](canvas.md#shaders)).
-- **TSX when wanted.** Screens can be written in TSX with Tailwind classes, on the same engine as Go components.
+- **TSX when wanted.** With [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx), screens can be written in TSX with Tailwind classes, on the same engine as Go components.
 
 ## Weaknesses
 
-- **Early.** 0.1.0 is the first release, and the API is not stable yet; the [roadmap](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md) lists what is missing, such as a heap limit for TSX delivered at run time.
+- **Early.** 0.1.0 is the first release, and the API is not stable yet; the [roadmap](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md) lists what is missing.
 - **A small ecosystem.** Few third-party components, examples or answers online, next to Flutter, React Native or Qt.
 - **Platforms differ.** Native views mean small differences between platforms, so an app needs checking on each. A framework that draws itself looks the same everywhere.
 - **Its own bridges.** On Android the Go program runs beside the Java runtime and talks to it over pipes, and on Linux users need GTK 4.14 or newer.
-- **TSX is interpreted.** TSX runs in moejs, a JavaScript interpreter written in Go, slower than the engines React Native or Electron use.
+- **TSX is interpreted.** NSGo TSX runs TSX in moejs, a JavaScript interpreter written in Go, slower than the engines React Native or Electron use.
 
 ## NSH
 

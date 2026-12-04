@@ -12,7 +12,6 @@ require (
 	github.com/ebitengine/purego v0.11.3
 	github.com/evanw/esbuild v0.28.2
 	github.com/gdamore/tcell/v3 v3.6.0
-	github.com/go-sourcemap/sourcemap v2.1.4+incompatible
 	github.com/google/licenseclassifier/v2 v2.0.0
 	github.com/makiuchi-d/gozxing v0.1.1
 	github.com/modelcontextprotocol/go-sdk v1.9.0
@@ -45,7 +44,4 @@ require (
 	golang.org/x/xerrors v0.0.0-20240903120638-7835f813f4da // indirect
 )
 
-tool (
-	github.com/nsgo-dev/nsgo/cmd/nsgo
-	github.com/nsgo-dev/nsgo/tsx/cmd/nsgo-tsx
-)
+tool github.com/nsgo-dev/nsgo/cmd/nsgo

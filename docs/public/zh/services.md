@@ -246,7 +246,7 @@ s.Accessible = core.SecretAfterFirstUnlockThisDeviceOnly
 err := s.Set("refresh-token", token)
 ```
 
-`nsgotest` 把应用的机密保存在内存中（`App.Secrets`），`nsgotest.Secrets` 让测试带着一些机密启动，所以测试不会碰到本机的钥匙串。TSX 包凭 `secrets` 能力访问安全存储，使用它自己的服务。
+`nsgotest` 把应用的机密保存在内存中（`App.Secrets`），`nsgotest.Secrets` 让测试带着一些机密启动，所以测试不会碰到本机的钥匙串。
 
 ## 网络
 
@@ -472,9 +472,9 @@ macOS、Windows 和 Linux 上调整桌面窗口大小时，绘制前最多等待
 desktop.OpenPanel(cx, desktop.PanelOptions{Width: 600, Height: 400, PointerEvents: desktop.WindowPointerPainted}, Pet)
 ```
 
-在 macOS 和 Windows 上，绘制区域接收指针的窗口可为图片设置 `Image.HitTestAlpha`（TSX 中为 `hitTestAlpha`），取值大于 0 且不超过 1。例如，0.5 表示图片像素的不透明度至少为一半时才接收指针。这个阈值也适用于图片的 `OnPress`，而视图的背景或边框仍算作绘制区域。设为 0 时使用整个图片视图，Linux 上的图片也按整个视图判断。
+在 macOS 和 Windows 上，绘制区域接收指针的窗口可为图片设置 `Image.HitTestAlpha`，取值大于 0 且不超过 1。例如，0.5 表示图片像素的不透明度至少为一半时才接收指针。这个阈值也适用于图片的 `OnPress`，而视图的背景或边框仍算作绘制区域。设为 0 时使用整个图片视图，Linux 上的图片也按整个视图判断。
 
-在 macOS 上，绘制区域接收指针的窗口可以用 `Video.HitTestAlpha`（TSX 中为 `hitTestAlpha`）为视频帧设置同样的阈值。此功能适用于关闭 `Controls` 且视频轨道没有变换的视频，例如用于桌面宠物的带 alpha 的 HEVC。阈值为 0、没有可用帧或使用其他桌面平台时，按整个视频视图判断。
+在 macOS 上，绘制区域接收指针的窗口可以用 `Video.HitTestAlpha`为视频帧设置同样的阈值。此功能适用于关闭 `Controls` 且视频轨道没有变换的视频，例如用于桌面宠物的带 alpha 的 HEVC。阈值为 0、没有可用帧或使用其他桌面平台时，按整个视频视图判断。
 
 在 macOS、Windows 和 Linux 上，`desktop.NewTray` 可通过 `TrayOptions.View` 绘制实时图标。Windows 将视图的透明绘制结果缩放到通知区域的图标大小，Linux 按 KDE Plasma、GNOME 的 AppIndicator 扩展等 StatusNotifierItem 宿主使用的图标尺寸绘制；两者都在视图变化或图片加载完成后更新。用 `TrayOptions.OnClick`、`Panel` 和 `Menu` 处理图标的操作。
 
@@ -610,7 +610,7 @@ cx.AuthSession(func(redirect string) string {
 })
 ```
 
-系统会话能捕获 scheme 的平台上，重定向地址是 `com.example.app:/oauth2redirect`，macOS、iOS 和 watchOS 的系统会话不需要声明这个 scheme，Windows 和 Linux 需要在 `nsgo.yaml` 的 `url_schemes` 中声明，由系统把回调交给运行中的应用；桌面的回环地址上是 `http://127.0.0.1:<端口>/oauth2redirect`，所以两者都要在服务方登记，通常各是一个客户端。`Scheme` 留空则只用回环地址；设为 `https` 并给出 `Host` 则用应用的关联域名，iOS 17.4、macOS 14.4 和 watchOS 10.4 起能捕获。watchOS 必须设置 scheme 或关联 HTTPS 域名，不提供回环回退；NSGo 原有的 watchOS 26 最低要求不变。浏览器标签页被关闭时回环会话无从得知，所以要给它 `Timeout` 或一个取消按钮。`Ephemeral` 让 macOS、iOS 和 watchOS 不共享浏览器的 Cookie。Android、tvOS 和小程序目前回答 `core.AuthUnavailable`。在 TSX 中，`AuthSession.start(url, options)` 需要 `auth_session` 能力，返回的会话的 `result` 解析为回调地址，取消时为 null。
+系统会话能捕获 scheme 的平台上，重定向地址是 `com.example.app:/oauth2redirect`，macOS、iOS 和 watchOS 的系统会话不需要声明这个 scheme，Windows 和 Linux 需要在 `nsgo.yaml` 的 `url_schemes` 中声明，由系统把回调交给运行中的应用；桌面的回环地址上是 `http://127.0.0.1:<端口>/oauth2redirect`，所以两者都要在服务方登记，通常各是一个客户端。`Scheme` 留空则只用回环地址；设为 `https` 并给出 `Host` 则用应用的关联域名，iOS 17.4、macOS 14.4 和 watchOS 10.4 起能捕获。watchOS 必须设置 scheme 或关联 HTTPS 域名，不提供回环回退；NSGo 原有的 watchOS 26 最低要求不变。浏览器标签页被关闭时回环会话无从得知，所以要给它 `Timeout` 或一个取消按钮。`Ephemeral` 让 macOS、iOS 和 watchOS 不共享浏览器的 Cookie。Android、tvOS 和小程序目前回答 `core.AuthUnavailable`。
 
 浏览器会话只消费与自己匹配的回调链接，其他链接和迟到的回调仍交给 `OnOpenLinks`。使用相同回调 URI 启动新会话会取消之前的会话，不同 URI 可以在不同窗口中同时等待。
 
@@ -708,7 +708,7 @@ cx.Purchase("com.example.pro.monthly", core.PurchaseOptions{AccountToken: userUU
 
 `FinishTransaction` 对已完成的交易返回 `PurchaseNotFound`，即使它仍由 `CurrentEntitlements` 返回；已完成的非消耗型商品仍归用户所有。
 
-在应用启动时注册 `OnPurchaseUpdate`：在任何处理函数之前到达的更新会留给第一个注册的。`cx.CurrentEntitlements` 回答用户当前拥有的内容，供启动时解锁；「恢复购买」按钮调用 `cx.SyncPurchases`，它可能要求用户登录。`AccountToken` 是应用自己的 UUID，交易和 App Store 发给服务器的通知都会带上它。macOS 只有 Mac App Store 构建能销售，App Clip 不销售任何东西；Android、watchOS、Windows、Linux、Web 和小程序目前回答 `PurchasesUnavailable`。用 `nsgotest` 测试购买，它的 `Products`、`PurchaseAnswer`、`ManageSubscriptionsError`、`RefundStatus`、`RefundError`、`UpdatePurchase` 和 `UnfinishedTransactions` 代替商店。`app.PurchaseRequests` 以 `nsgotest.PurchaseRequest` 记录商店操作。在 TSX 中，`Purchases` 模块需要 `purchases` 能力：`purchase` 解析为 `{ status: "purchased", transaction }`、`"pending"` 或 `"cancelled"`，`manageSubscriptions()` 打开订阅管理，`requestRefund(transactionId)` 解析为 `"success"` 或 `"cancelled"`，`on("update", listener)` 接收更新。
+在应用启动时注册 `OnPurchaseUpdate`：在任何处理函数之前到达的更新会留给第一个注册的。`cx.CurrentEntitlements` 回答用户当前拥有的内容，供启动时解锁；「恢复购买」按钮调用 `cx.SyncPurchases`，它可能要求用户登录。`AccountToken` 是应用自己的 UUID，交易和 App Store 发给服务器的通知都会带上它。macOS 只有 Mac App Store 构建能销售，App Clip 不销售任何东西；Android、watchOS、Windows、Linux、Web 和小程序目前回答 `PurchasesUnavailable`。用 `nsgotest` 测试购买，它的 `Products`、`PurchaseAnswer`、`ManageSubscriptionsError`、`RefundStatus`、`RefundError`、`UpdatePurchase` 和 `UnfinishedTransactions` 代替商店。`app.PurchaseRequests` 以 `nsgotest.PurchaseRequest` 记录商店操作。
 
 ## 指针锁定
 
@@ -726,7 +726,7 @@ cx.Purchase("com.example.pro.monthly", core.PurchaseOptions{AccountToken: userUU
 
 ## 音效限制
 
-加载音效前，可以调用 `audio.SetSoundLimits(cx, audio.SoundLimits{MaxSounds: 200, MaxDuration: 20 * time.Second})` 调整引擎的限制。也可以设置 `MaxEncodedBytes`、`MaxDecodedBytes` 和 `MaxPlaybacks`。零值使用默认限制：单个音效编码后最多 8 MiB、时长最多 5 秒，引擎最多 64 个音源、解码后总计最多 16 MiB，每个输出最多同时播放 32 路。已加载的音效会继续计入新的限制。受限作用域在引擎预算内继续使用默认限制：无论 Go 应用如何设置，签名 TSX 包通过 `nsgo/audio` 加载的音效都受默认限制约束，而应用自带的 TSX 使用 Go 应用设置的限制。无论限制如何设置，Android 的 SoundPool 最多同时播放 32 路，每个音效解码后最多 1 MiB。
+加载音效前，可以调用 `audio.SetSoundLimits(cx, audio.SoundLimits{MaxSounds: 200, MaxDuration: 20 * time.Second})` 调整引擎的限制。也可以设置 `MaxEncodedBytes`、`MaxDecodedBytes` 和 `MaxPlaybacks`。零值使用默认限制：单个音效编码后最多 8 MiB、时长最多 5 秒，引擎最多 64 个音源、解码后总计最多 16 MiB，每个输出最多同时播放 32 路。已加载的音效会继续计入新的限制。受限作用域在引擎预算内继续使用默认限制，无论应用如何设置。无论限制如何设置，Android 的 SoundPool 最多同时播放 32 路，每个音效解码后最多 1 MiB。
 
 ## 朗读文本
 
@@ -738,7 +738,7 @@ cx.Speak("おはようございます", core.Voice{Lang: "ja-JP", Rate: 0.8}, fu
 })
 ```
 
-`Rate` 和 `Pitch` 的范围是 0.5 到 2，1 为语音本身的语速和音高。`cx.Voices("ja", ...)` 列出某种语言已安装的语音，应用可以提示用户安装缺少的语音，或让用户挑选，把选中语音的 `ID` 填进 `core.Voice`。浏览器要等用户在页面上按过某个控件后才会朗读，在此之前返回 `core.SpeakNotAllowed`。TSX 包里的 Go 组件需要 `text_to_speech` 能力才能朗读。
+`Rate` 和 `Pitch` 的范围是 0.5 到 2，1 为语音本身的语速和音高。`cx.Voices("ja", ...)` 列出某种语言已安装的语音，应用可以提示用户安装缺少的语音，或让用户挑选，把选中语音的 `ID` 填进 `core.Voice`。浏览器要等用户在页面上按过某个控件后才会朗读，在此之前返回 `core.SpeakNotAllowed`。
 
 在小程序中，微信基础库（`wx`）、QQ（`qq`）、手机端支付宝（`my`）和抖音（`tt`）均未内置客户端文本转语音接口，因此 `cx.Env().CanSpeak()` 默认返回 false。在微信上，如果在微信公众平台后台添加了官方「微信同声传译」（`WechatSI`，`wx069ba97219f66d99`）插件，并在 `nsgo.yaml` 中设置 `miniprogram.wechat_speech_plugin`（例如 `"0.3.5"`），则可通过该插件与 `InnerAudioContext` 朗读 `zh-CN` 和 `en-US` 文本（支持 0.5 至 2 倍 `Rate`，忽略 `Pitch`）；仅当运行时成功加载插件时 `CanSpeak()` 才为 true。
 
@@ -811,8 +811,6 @@ mobile.RequestOverlayPermission(cx, func(p core.OverlayPermission) {
 短音效用 `audio.LoadSound` 加载，可多次重叠播放。需要暂停、跳转、调速或循环的流式音频用 `audio.NewPlayer`。`cx.Env().CanPlayAudio()` 报告平台是否支持。macOS、iOS、Windows、Linux、Android 和 Web 已能播放音频：Apple、Windows 和浏览器后端支持 WAV、AAC 和 MP3，Linux 使用 GStreamer 解码。Android 会在视图离开屏幕时暂停播放器，每个音效解码后最多 1 MiB。tvOS、watchOS、HarmonyOS 和小程序仍将 `CanPlayAudio` 报告为 false。
 
 浏览器需要用户操作才能播放有声内容。可提前加载短音效，在点击、轻触或按键后调用 `Sound.Play`。用户操作之前播放的音效无声。如果浏览器拒绝播放，播放器的 `Play` 回调会收到 `audio.NotAllowed`。可在下一次用户操作中重试。
-
-在 TSX 中，`nsgo/audio` 提供 `supported()` 和 `loadSound(uri)`，签名包需声明 `audio` 权限。`loadSound` 解析为一个音效，其 `play({ volume, rate, pan, loop, muted })` 返回的播放句柄有 `setVolume`、`setRate`、`stop` 和响应式的 `ended`；在 TSX 中音量为 0 即静音。加载失败时，Promise 以 `Error` 拒绝：`reason` 是音频错误名，如 `quota-exceeded`；缺少权限时 `code` 为 `ERR_ACCESS_DENIED`，超出限制时为 `ERR_NSH_QUOTA_EXCEEDED`，平台不能播放音频时为 `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`。音效只有调用 `close()` 或所在视图移除时才会释放；在沙盒中，每次加载都计入 `Limits.Sounds`（默认 256），直到加载失败或音效关闭。
 
 ## 音频时序
 
@@ -917,6 +915,6 @@ if miniprogram.Current().Kind == miniprogram.None {
 
 `cx.RequestPreciseLocation("route", done)` 明确请求精确定位授权，只返回布尔值，不返回位置。Apple 在 `apple.info` 声明 `NSLocationTemporaryUsageDescriptionDictionary: {route: 此功能需要精确定位的原因。}`，Android 同时声明粗略和精确权限；false 仍可能保留粗略授权。
 
-`cx.WatchBackgroundMotion` 接收 `core.BackgroundMotionOptions`，必须指定正数 `Duration`，另需 `AccessMotion` 和 `AccessBackgroundMotion`（TSX 包的 `motion` 和 `backgroundMotion`）。iOS 执行租约可提前到期；Android 设置 `android.background_motion: true`、声明 `FOREGROUND_SERVICE` 并提供通知标题，非粘性短服务最多运行三分钟。时限或系统租约到期报告 `SensorTimedOut`；停止、销毁或进程结束后不再采样。其他平台明确返回不可用。
+`cx.WatchBackgroundMotion` 接收 `core.BackgroundMotionOptions`，必须指定正数 `Duration`，另需 `AccessMotion` 和 `AccessBackgroundMotion`。iOS 执行租约可提前到期；Android 设置 `android.background_motion: true`、声明 `FOREGROUND_SERVICE` 并提供通知标题，非粘性短服务最多运行三分钟。时限或系统租约到期报告 `SensorTimedOut`；停止、销毁或进程结束后不再采样。其他平台明确返回不可用。
 
-TSX `Sensors` 对应这六个接口，时间单位为毫秒。无界面测试用 `FeedSteps`、`FeedActivity`、`FeedPressure`、`FeedGeofence` 和 `PreciseLocationAnswer` 注入数据。真实健身传感器、区域唤醒及挂起后的后台行为仍需设备验收。
+无界面测试用 `FeedSteps`、`FeedActivity`、`FeedPressure`、`FeedGeofence` 和 `PreciseLocationAnswer` 注入数据。真实健身传感器、区域唤醒及挂起后的后台行为仍需设备验收。

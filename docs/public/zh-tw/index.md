@@ -4,7 +4,7 @@ description: 什麼是 NSGo、它可在哪些平台執行，以及它的運作�
 order: 1
 ---
 
-NSGo 是一個以 Go 撰寫的跨平台原生 UI 框架。你只需使用 Go 或 TSX 撰寫一次應用程式，就能在 iOS 與其 App Clips、tvOS、watchOS、Android、macOS、Windows、Linux 與 Web 上執行，並由各平台自身的視圖繪製。Go 應用程式也能以實驗性質在微信、QQ、支付寶與抖音小程式中執行：這些平台將單一應用程式限制在 2 MB 以內，較大的應用程式會超過此限制。HarmonyOS 則以預覽形式執行 Go 應用程式，並由 ArkUI 繪製。
+NSGo 是一個以 Go 撰寫的跨平台原生 UI 框架。你只需使用 Go 撰寫一次應用程式，就能在 iOS 與其 App Clips、tvOS、watchOS、Android、macOS、Windows、Linux 與 Web 上執行，並由各平台自身的視圖繪製。Go 應用程式也能以實驗性質在微信、QQ、支付寶與抖音小程式中執行：這些平台將單一應用程式限制在 2 MB 以內，較大的應用程式會超過此限制。HarmonyOS 則以預覽形式執行 Go 應用程式，並由 ArkUI 繪製。
 
 ## 你撰寫的內容
 
@@ -20,7 +20,7 @@ func Root(cx *core.Scope) core.Node {
 }
 ```
 
-相同的應用程式也可以使用 TSX 撰寫，並以 Tailwind 類別設定樣式（[TSX 應用程式](tsx.md)）。
+相同的應用程式也可以藉助 [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx) 使用 TSX 撰寫，並以 Tailwind 類別設定樣式。
 
 ## 運作方式
 
@@ -48,7 +48,7 @@ NSGo 仍處於早期階段：0.1.0 是其首個發行版本，API 尚未穩定�
 - **快速開始**：[環境設定](getting-started.md)，接著是逐步建構的範例應用程式：[待辦事項應用程式](tutorials/todo.md)、[筆記應用程式](tutorials/notes.md)與[熱門 GitHub 儲存庫](tutorials/repos.md)。
 - **工具鏈**：[執行與除錯](debugging.md)、[測試](testing.md)、[建置與發佈](building.md)與[嵌入](embedding.md)。
 - **元件**：[最常用的元件](ui.md)，包含其變體、狀態與無障礙支援。
-- **核心概念**：[元件與狀態](components.md)、[版面配置](layout.md)、[樣式](styles.md)、[文字](text.md)、[清單](lists.md)、[導覽](navigation.md)、[表單](forms.md)、[在地化](localization.md)、[TSX](tsx.md) 以及其他主題。
+- **核心概念**：[元件與狀態](components.md)、[版面配置](layout.md)、[樣式](styles.md)、[文字](text.md)、[清單](lists.md)、[導覽](navigation.md)、[表單](forms.md)、[在地化](localization.md) 以及其他主題。
 - **平台功能**：[平台服務](services.md)、[通知](notifications.md)、[觸覺回饋](haptics.md)、[小工具](widgets.md)、[即時動態（Live Activities）](live-activities.md)與[權限](permissions.md)。
 - **撰寫元件**：[供他人應用程式使用的元件](authoring/index.md)，包含無樣式與帶樣式的元件。
 - **參與貢獻**：[從原始碼建置 NSGo](contributing.md)、熟悉專案結構並提交變更。

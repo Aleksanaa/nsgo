@@ -19,11 +19,11 @@ core.Image{
 
 `core.Cover` はボックス全体を満たしてはみ出た部分を切り抜きます。`core.Contain` は画像全体を収め、`core.Center` は本来のサイズを保ち、`core.ScaleDown` はボックスより大きい場合を除いて本来のサイズを保ちます。`BlurRadius` はポイント単位で画像をぼかし、`TintColor` は不透明なピクセルを別の色で着色し、`ObjectPosition` はボックス内の配置位置を指定します。
 
-スケーリングされたビットマップはデフォルトで滑らかなサンプリングを使用します。ピクセルアートやピクセルバッファのくっきりした輪郭を保つには、Go では `Sampling: core.ImageSamplingNearest` を、TSX では `sampling="nearest"` を設定します。Apple プラットフォーム、Windows、Linux、Android、Web はこの設定に対応しています。HarmonyOS とミニプログラムでも適用されますが、実機での出力確認はまだ行われていません。CSS の `pixelated` を使うブラウザで正確なピクセルエッジを得るには、元画像の 1 ピクセルが整数倍のデバイスピクセルになるように拡大してください。
+スケーリングされたビットマップはデフォルトで滑らかなサンプリングを使用します。ピクセルアートやピクセルバッファのくっきりした輪郭を保つには、`Sampling: core.ImageSamplingNearest` を設定します。Apple プラットフォーム、Windows、Linux、Android、Web はこの設定に対応しています。HarmonyOS とミニプログラムでも適用されますが、実機での出力確認はまだ行われていません。CSS の `pixelated` を使うブラウザで正確なピクセルエッジを得るには、元画像の 1 ピクセルが整数倍のデバイスピクセルになるように拡大してください。
 
 `Source` はレイアウトが使用するサイズを宣言します。片方の辺を指定するともう一方の辺が導出され、サイズを持たない画像はスタイルでサイズ指定されるまで 0×0 になります。`core.ImageSource{Data: data, Size: core.Size{Width: 24, Height: 24}}` は `go:embed` で埋め込んだバイト列を表示し、`Size` は SVG に固有のサイズを与えます。
 
-[`desktop.WindowPointerPainted`](services.md) を使用している場合、`HitTestAlpha: 0.5` を指定すると macOS と Windows で不透明度が半分未満のピクセルをポインタが透過するようになります。TSX では `hitTestAlpha` で同じしきい値を設定します。
+[`desktop.WindowPointerPainted`](services.md) を使用している場合、`HitTestAlpha: 0.5` を指定すると macOS と Windows で不透明度が半分未満のピクセルをポインタが透過するようになります。
 
 ## アプリが描画するフレーム
 

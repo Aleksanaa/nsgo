@@ -1,6 +1,6 @@
 ---
 title: Sözcükler, testler ve yayınlama
-description: Bir bileşenin söylediklerini çevirin, bir kullanıcı gibi test edin ve Go ile TSX uygulamalarına sunun.
+description: Bir bileşenin söylediklerini çevirin, bir kullanıcı gibi test edin ve başka uygulamalara sunun.
 group: Bileşen yazma
 order: 74
 ---
@@ -52,12 +52,3 @@ Bir bileşen kütüphanesi bir Go modülüdür: uygulamalar onu `go get` ile ind
 
 Sitenin [Bileşenler](https://nsgo.dev/components/) sayfası başkalarının kullanabileceği kütüphaneleri listeler; sizinkini sunmak için `docs/public/components/` altına bir belge ve bir ekran görüntüsü ekleyin.
 
-TSX uygulamaları, bir `init` işlevinde kaydedildikten sonra Go bileşenlerine ulaşır:
-
-```go
-func init() {
-	tsx.Register("example.com/chips", map[string]core.Node{"Toggle": Toggle{}})
-}
-```
-
-`import { Toggle } from "example.com/chips"` ardından alanları prop olarak alır ([TSX uygulamaları](../tsx.md#tsxten-go)).

@@ -45,7 +45,7 @@ base.Checkbox{
 
 インジケーターは `PartStates` を通じてボックスから状態を受け取るため、2 つ目のフォーカス停止点を作ることなく `checked:` クラスでスタイル設定できます。
 
-修飾キーを扱う場合は `OnChangeEvent func(checked bool, press core.PressEvent)` を設定します。これは `OnChange` を置き換え、値の管理をアプリに委ねます。`press.Modifiers.Shift` を使えばリストで範囲選択を行えます。デスクトップ、Web、Android、iOS/tvOS での Space/Return によるアクティベーションでは、アプリのショートカットが先にキーを処理しない限り修飾キーの状態が保持されます。Windows では Alt と Space または Return の組み合わせはウィンドウメニューへ送られます。TSX では `onChangeEvent` が `{ checked, press }` を受け取ります。
+修飾キーを扱う場合は `OnChangeEvent func(checked bool, press core.PressEvent)` を設定します。これは `OnChange` を置き換え、値の管理をアプリに委ねます。`press.Modifiers.Shift` を使えばリストで範囲選択を行えます。デスクトップ、Web、Android、iOS/tvOS での Space/Return によるアクティベーションでは、アプリのショートカットが先にキーを処理しない限り修飾キーの状態が保持されます。Windows では Alt と Space または Return の組み合わせはウィンドウメニューへ送られます。
 
 ## Switch
 

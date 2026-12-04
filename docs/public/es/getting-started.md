@@ -35,8 +35,6 @@ go tool nsgo init
 | `nsgo.yaml` | El nombre, id, versión y destinos de la aplicación |
 | `.gitignore` | Ignora `.nsgo/` y `dist/`, que escribe `nsgo`; un `.gitignore` que ya esté en el directorio se conserva |
 
-`go tool nsgo init -template github.com/nsgo-dev/nsgo#tsx` escribe en su lugar una aplicación en TSX, y `-template github.com/nsgo-dev/nsgo#tsx-mixed` una aplicación en Go cuya entrada TSX utiliza sus propios componentes de Go.
-
 Dos argumentos son la plantilla y el directorio: `nsgo init platformer2d hello` equivale a `nsgo init -template platformer2d hello`. Un nombre de plantilla que no es integrado ni una ruta de módulo, como `platformer2d`, es la plantilla de ese nombre de [NSGo Game](https://github.com/nsgo-dev/game), el módulo `github.com/nsgo-dev/game/template/<name>`, con un `@version` opcional: `nsgo init platformer2d mygame`.
 
 Añade bibliotecas con `nsgo add <módulo>` en lugar de `go get`: muestra lo que recibirían `go.mod` y `go.sum` antes de escribirlos y nunca saca el NSGo del proyecto de sus versiones publicadas ([Añadir bibliotecas](building.md#añadir-bibliotecas)).
@@ -59,7 +57,7 @@ Las plantillas reciben `.Name` (el nombre visible de la aplicación), `.ID` (el 
 go tool nsgo dev
 ```
 
-`dev` compila la aplicación para esta máquina y la abre. En cada guardado vuelve a compilar y reinicia la aplicación, y un cambio solo en TSX actualiza la aplicación en ejecución en el acto. Si una compilación falla, se muestra sobre la aplicación con botones para copiar el error y volver a compilar.
+`dev` compila la aplicación para esta máquina y la abre. En cada guardado vuelve a compilar y reinicia la aplicación. Si una compilación falla, se muestra sobre la aplicación con botones para copiar el error y volver a compilar.
 
 Ejecútala en otro destino con `-target`:
 

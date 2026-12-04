@@ -6,7 +6,7 @@
 
 <!-- Tick what this changes. A change one backend needs usually belongs in the others: make it there, or record the gap in docs/roadmap.md. -->
 
-- [ ] Shared code (`core`, `base`, `ui`, `tsx`, the `nsgo` tool)
+- [ ] Shared code (`core`, `base`, `ui`, the `nsgo` tool)
 - [ ] macOS
 - [ ] iOS
 - [ ] tvOS

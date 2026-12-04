@@ -16,7 +16,6 @@ NSGo tek bir Go modülüdür. Uygulamalar paketlerini yukarıdan içe aktarır; 
 | `base` | Stilsiz bileşenler, her biri birer dosya, ve karmaşık olanlar paket olarak (`base/dock`, `base/editor`) |
 | `ui` | Görünüme sahip `base` bileşenleri ve `ui/chat` gibi paketler |
 | `mobile`, `desktop` | Yalnızca telefonlarda veya yalnızca masaüstlerinde bulunanlar |
-| `tsx` | TSX uygulamaları, paketleyicisi ve derleyicisi ve içe aktardıkları modüller |
 | `i18n`, `*/locales` | İleti katalogları ve bunlardan üretilen kodlar |
 | `nsgotest` | Başsız olarak veya bir platform üzerinde kullanıcı gibi davranan testler |
 | `internal/engine`, `internal/driver`, `internal/layout` | Motor goroutine'i, bağlama protokolü ve yerleşim |

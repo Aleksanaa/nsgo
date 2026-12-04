@@ -161,7 +161,7 @@ func TestDevServerTakesItsTokenOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.close()
-	s.setPluginFiles("tsx", map[string]string{"src/App.tsx": "export default 1"})
+	s.setPluginFiles("fake", map[string]string{"src/App.fake": "export default 1"})
 	// Another token of the same length, differing in its first digit.
 	other := "1" + s.token[1:]
 	if s.token[0] == '1' {
@@ -173,7 +173,7 @@ func TestDevServerTakesItsTokenOnly(t *testing.T) {
 		stream                          bool
 	}{
 		{"GET", "/_nsgo/events", "", "", http.StatusOK, true},
-		{"GET", "/_nsgo/plugin/tsx/src%2FApp.tsx", "", "", http.StatusOK, false},
+		{"GET", "/_nsgo/plugin/fake/src%2FApp.fake", "", "", http.StatusOK, false},
 		{"POST", "/_nsgo/reload", "", "", http.StatusOK, false},
 		{"POST", "/_nsgo/trace", "text/plain", "", http.StatusOK, false},
 		{"GET", "/_nsgo/devtools/stream", "", "", http.StatusOK, true},

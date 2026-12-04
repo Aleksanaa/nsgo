@@ -45,7 +45,7 @@ base.Checkbox{
 
 指示器透過 `PartStates` 從核取方塊取得狀態，因此可以使用 `checked:` 類別為其設定樣式，同時避免讓指示器成為第二個焦點停駐點。
 
-若需要取得修飾鍵資訊，請設定 `OnChangeEvent func(checked bool, press core.PressEvent)`。它會取代 `OnChange` 並由應用程式自行管理數值；`press.Modifiers.Shift` 可讓清單實作範圍選取。在桌面平台、網頁、Android 與 iOS/tvOS 上，透過 Space 或 Return 啟用會保留修飾鍵狀態，除非應用程式快捷鍵先攔截了該按鍵；在 Windows 上，Alt 搭配 Space 或 Return 則會開啟視窗選單。在 TSX 中，`onChangeEvent` 會接收 `{ checked, press }`。
+若需要取得修飾鍵資訊，請設定 `OnChangeEvent func(checked bool, press core.PressEvent)`。它會取代 `OnChange` 並由應用程式自行管理數值；`press.Modifiers.Shift` 可讓清單實作範圍選取。在桌面平台、網頁、Android 與 iOS/tvOS 上，透過 Space 或 Return 啟用會保留修飾鍵狀態，除非應用程式快捷鍵先攔截了該按鍵；在 Windows 上，Alt 搭配 Space 或 Return 則會開啟視窗選單。
 
 ## Switch
 

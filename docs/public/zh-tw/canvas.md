@@ -46,11 +46,11 @@ badge := core.MustParseSVG([]byte(`<svg viewBox="0 0 120 40">
 d.DrawSVGIn(badge, 12, 12, 180, 60)
 ```
 
-縮放後的點陣圖預設使用平滑取樣（smooth sampling）。若要繪製像素藝術，請在 `DrawImage`、`DrawImageFrom` 或 `DrawAtlas` 之前呼叫 `d.SetImageSmoothing(false)`，或在 TSX 中設定 `ctx.imageSmoothingEnabled = false`。`Save` 與 `Restore` 會連同其餘繪圖狀態一併保存此設定。Apple 平台、Windows、Linux、Android 與網頁皆支援最近鄰取樣（nearest-neighbor sampling）；HarmonyOS 與小程式也會套用此設定，但尚未在實機上驗證其輸出。
+縮放後的點陣圖預設使用平滑取樣（smooth sampling）。若要繪製像素藝術，請在 `DrawImage`、`DrawImageFrom` 或 `DrawAtlas` 之前呼叫 `d.SetImageSmoothing(false)`。`Save` 與 `Restore` 會連同其餘繪圖狀態一併保存此設定。Apple 平台、Windows、Linux、Android 與網頁皆支援最近鄰取樣（nearest-neighbor sampling）；HarmonyOS 與小程式也會套用此設定，但尚未在實機上驗證其輸出。
 
 `d.DrawVertices(image, vertices)` 用於繪製帶紋理的網格。每連續三個 `core.CanvasVertex` 構成一個三角形。`Position` 以畫布點為單位，`TexCoord` 則以圖片點為單位（與 `DrawImageFrom` 相同）。每個頂點的 `Color` 會與紋理相乘並在三角形上內插漸變，其零值表示維持紋理原色。更新頂點並重新記錄繪圖即可使網格產生變形。圖片可以是任意 `ImageSource`，包含像素緩衝區或 `OffscreenImage` 的 `Source()`；Android 畫布與小程式目前尚未支援繪製離屏圖片。`SetImageSmoothing(false)` 同樣適用於網格。在網頁上，任意網格需要使用行內（inline）或同源圖片。小程式透過網頁播放器繪製網格，但尚未在微信開發者工具或實機上驗證。HarmonyOS 會裁剪每個三角形並透過仿射變換繪製圖片；與 `DrawImage` 相同，它支援編碼圖片與像素緩衝區但不支援離屏圖片，且只會套用每個三角形的平均頂點透明度而不套用顏色著色。它僅在不透明三角形之間隱藏接縫，且尚未在實機上驗證。
 
-`DrawTintedImage`、`DrawTintedImageIn` 與 `DrawTintedImageFrom` 會在合成前將圖片的 sRGB 與 Alpha 通道乘上指定顏色。在預設的 source-over 混合模式下，透明像素會保持背景可見。在 TSX 中請使用 `drawTintedImage(image, tint, ...args)`，座標參數格式與 `drawImage` 相同。網頁上的跨來源圖片必須允許匿名 CORS 請求，才能對其像素進行著色。HarmonyOS 支援對位元組、應用程式資源與像素緩衝區的圖片著色，但尚未在實機上驗證；且當地目前尚未支援離屏圖片。
+`DrawTintedImage`、`DrawTintedImageIn` 與 `DrawTintedImageFrom` 會在合成前將圖片的 sRGB 與 Alpha 通道乘上指定顏色。在預設的 source-over 混合模式下，透明像素會保持背景可見。網頁上的跨來源圖片必須允許匿名 CORS 請求，才能對其像素進行著色。HarmonyOS 支援對位元組、應用程式資源與像素緩衝區的圖片著色，但尚未在實機上驗證；且當地目前尚未支援離屏圖片。
 
 使用 `d.DrawAtlas(source, rects, xforms, alphas)` 依序從單一圖片繪製多個精靈圖。每個 `core.Bounds` 在圖片自身點座標系中選取一個圖塊。對應的 `core.RSXform` 將圖塊左上角映射至 `TX, TY`，其中 `SCos` 與 `SSin` 分別為縮放比例乘上旋轉角的餘弦與正弦值。例如，`core.RSXform{SCos: 0.5, TX: 40, TY: 20}` 會在 (40, 20) 處以一半大小繪製一個 32 點的圖塊。傳入 `nil` 表示使用完整不透明度，或傳入會與目前繪圖不透明度相乘的係數陣列。
 

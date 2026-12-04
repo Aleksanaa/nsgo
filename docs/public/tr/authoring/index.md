@@ -52,4 +52,4 @@ Rozet (badge) gibi paylaşmaya değer bir davranışı olmayan bir bileşen tek 
 - [Parçalar ve durumlar](parts.md): denetlenen değerler, stilli parçalar ve erişilebilirlik.
 - [Görünümler ve temalar](looks.md): temadan gelen renkler, varyantlar ve boyutlar.
 - [Stilsiz bileşenler](base.md): stillendirmek veya üzerine inşa etmek için NSGo'nun kendi görünümsüz denetimleri.
-- [Sözcükler, testler ve yayınlama](shipping.md): çeviriler, testler ve TSX.
+- [Sözcükler, testler ve yayınlama](shipping.md): çeviriler, testler ve yayınlama.

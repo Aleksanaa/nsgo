@@ -11,7 +11,7 @@ order: 22
 go tool nsgo build
 ```
 
-`build` tạo gói phát hành đã lược bỏ thông tin gỡ lỗi (stripped) cho từng nền tảng đích được liệt kê trong `nsgo.yaml`, đặt vào `dist/<name>-<version>-<target>`: tệp `.app`, `.ipa`, `.apk`, thư mục cho Windows và Linux, hoặc một trang web mà trang HTML của nó sẽ tải từng module TSX được `import()` chỉ định khi lệnh import chạy. `-target` thay thế danh sách đích, và `all` có nghĩa là mọi nền tảng chỉ cần Go và Xcode; hãy thêm `android_x64` khi đã cài Android NDK, và `miniprogram`, hoặc riêng `miniprogram_wechat`, `miniprogram_qq`, `miniprogram_alipay` hay `miniprogram_douyin`, cho [mini program](#mini-program), cũng như `harmonyos` cho bản xem trước [HarmonyOS](#harmonyos). `-run` khởi chạy gói đã xây dựng cho máy hiện tại, hoặc cài đặt lên iPhone, trình giả lập hay thiết bị Android được chỉ định bởi `-device`.
+`build` tạo gói phát hành đã lược bỏ thông tin gỡ lỗi (stripped) cho từng nền tảng đích được liệt kê trong `nsgo.yaml`, đặt vào `dist/<name>-<version>-<target>`: tệp `.app`, `.ipa`, `.apk`, thư mục cho Windows và Linux, hoặc một trang web. `-target` thay thế danh sách đích, và `all` có nghĩa là mọi nền tảng chỉ cần Go và Xcode; hãy thêm `android_x64` khi đã cài Android NDK, và `miniprogram`, hoặc riêng `miniprogram_wechat`, `miniprogram_qq`, `miniprogram_alipay` hay `miniprogram_douyin`, cho [mini program](#mini-program), cũng như `harmonyos` cho bản xem trước [HarmonyOS](#harmonyos). `-run` khởi chạy gói đã xây dựng cho máy hiện tại, hoặc cài đặt lên iPhone, trình giả lập hay thiết bị Android được chỉ định bởi `-device`.
 
 Mọi tệp dùng để phân phối đều nằm trong `dist/releases`, thư mục duy nhất bạn cần quan tâm:
 
@@ -61,7 +61,7 @@ version: 0.1.0
 build_number: 1         # CFBundleVersion and Android's versionCode; else from version
 # copyright: © 2026 Example  # the Windows executable's details and installer, and the macOS About panel
 # appearance: dark      # light or dark whatever the system's
-# theme: theme.json     # a TSX app's theme: NSGo's or a shadcn/ui one
+# theme: theme.json     # an NSGo TSX app's theme: NSGo's or a shadcn/ui one
 # i18n: { dir: locales, source: en }  # the app's catalogs and the language they are written in
 icon:
   apple: assets/AppIcon.icon  # macOS, iOS and watchOS, or an .icns for macOS
@@ -638,7 +638,7 @@ Mỗi nền tảng đích xuất ra một dự án cho công cụ phát triển 
 
 `miniprogram.appid` cung cấp AppID của mini program trên từng nền tảng (`wechat`, `qq`, `alipay`, `douyin`); nếu không khai báo, WeChat DevTools xem trước bằng AppID khách (tourist AppID) còn các công cụ khác sẽ hỏi nhập AppID. Trên WeChat, `-run` và mỗi lần build lại của `dev` sẽ đóng và tự động mở lại dự án qua CLI, nhờ đó DevTools biên dịch các tệp mới nhất. Hành vi này đã được kiểm tra với DevTools 2.01.2510290. Thanh điều hướng của nền tảng hiển thị tiêu đề ứng dụng; khi bật `custom_navigation`, ứng dụng phủ kín trang và vùng an toàn (safe area) giúp giữ nội dung tránh khỏi nút menu. Ứng dụng đọc hệ điều hành của điện thoại với `Env.Simulated` bằng true, giống như trên web với `--nsgo-os`: các trang trong ngăn xếp tự hiển thị `Header` riêng vì không có tiêu đề hệ thống nào thay thế. QQ, Alipay và Douyin chưa được thử nghiệm trong các công cụ của chúng, và Alipay hiện chưa chuyển nút quay lại qua ứng dụng, chưa hỗ trợ keyframes hoặc đọc chiều cao bàn phím.
 
-Mini program đang ở giai đoạn thử nghiệm. Mini program chỉ chạy các ứng dụng Go thuần túy chứ không chạy TSX, và các nền tảng giới hạn dung lượng module nén của ứng dụng ở mức 2 MB: một ứng dụng vài màn hình dùng `base` vẫn lọt ngưỡng này (như `examples/gallery-miniprogram`), còn ứng dụng dùng các điều khiển của `ui` hiện chưa vừa, và `build` sẽ báo rõ khi vượt ngưỡng. Shader không vẽ gì trên đó, còn web view, video, thành phần gốc và các tệp phông chữ của ứng dụng hiện chưa được hiển thị.
+Mini program đang ở giai đoạn thử nghiệm. Mini program chỉ chạy các ứng dụng Go thuần túy, và các nền tảng giới hạn dung lượng module nén của ứng dụng ở mức 2 MB: một ứng dụng vài màn hình dùng `base` vẫn lọt ngưỡng này (như `examples/gallery-miniprogram`), còn ứng dụng dùng các điều khiển của `ui` hiện chưa vừa, và `build` sẽ báo rõ khi vượt ngưỡng. Shader không vẽ gì trên đó, còn web view, video, thành phần gốc và các tệp phông chữ của ứng dụng hiện chưa được hiển thị.
 
 ## HarmonyOS
 

@@ -43,14 +43,3 @@ Aplikasi yang disematkan di dalam halaman lain menyimpan alamatnya secara intern
 
 Pada target lain, `AppURL` menyimpan tautan terakhir yang dibuka bersama aplikasi atau nilai yang disimpan `SetAppURL`; mengaturnya tidak mengubah jendela native maupun peramban sistem. Program mini juga menyimpan nilai ini tanpa mengubah rute host-nya.
 
-TSX menggunakan status yang sama:
-
-```tsx
-import { UrlScheme } from "nsgo";
-
-UrlScheme.url();
-UrlScheme.setUrl("/films/42", { history: "push" });
-const stop = UrlScheme.on("change", ({ url, reason }) => {
-  // Update the app's route from the browser's choice.
-});
-```

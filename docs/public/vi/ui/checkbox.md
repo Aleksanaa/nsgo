@@ -43,7 +43,7 @@ ui.Checkbox{Checked: done.Get, Text: "Remember me", OnChangeEvent: func(next boo
 }}
 ```
 
-Khi được đặt, callback này thay thế `OnChange`; ứng dụng vẫn tự cập nhật giá trị. Kích hoạt bằng bàn phím trên máy tính để bàn và web giữ lại các phím bổ trợ sau các phím tắt của ứng dụng; trên Windows, Alt cùng Space hoặc Return sẽ đi tới menu cửa sổ. `onChangeEvent` của TSX nhận `{ checked, press }`.
+Khi được đặt, callback này thay thế `OnChange`; ứng dụng vẫn tự cập nhật giá trị. Kích hoạt bằng bàn phím trên máy tính để bàn và web giữ lại các phím bổ trợ sau các phím tắt của ứng dụng; trên Windows, Alt cùng Space hoặc Return sẽ đi tới menu cửa sổ.
 
 ## Khả năng truy cập
 

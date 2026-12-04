@@ -45,7 +45,7 @@ base.Checkbox{
 
 L'indicateur reçoit son état de la case via `PartStates`, de sorte que les classes `checked:` le stylisent sans en faire un second arrêt.
 
-Pour les touches modificatrices, définissez `OnChangeEvent func(checked bool, press core.PressEvent)`. Elle remplace `OnChange` et laisse la valeur à l'application ; `press.Modifiers.Shift` permet à une liste de sélectionner une plage. L'activation par Espace/Entrée sur ordinateur, le web, Android et iOS/tvOS préserve les modificateurs, sauf si un raccourci de l'application intercepte la touche d'abord ; sous Windows, Alt avec Espace ou Entrée ouvre plutôt le menu de la fenêtre. En TSX, `onChangeEvent` reçoit `{ checked, press }`.
+Pour les touches modificatrices, définissez `OnChangeEvent func(checked bool, press core.PressEvent)`. Elle remplace `OnChange` et laisse la valeur à l'application ; `press.Modifiers.Shift` permet à une liste de sélectionner une plage. L'activation par Espace/Entrée sur ordinateur, le web, Android et iOS/tvOS préserve les modificateurs, sauf si un raccourci de l'application intercepte la touche d'abord ; sous Windows, Alt avec Espace ou Entrée ouvre plutôt le menu de la fenêtre.
 
 ## Switch
 

@@ -60,7 +60,6 @@
 - **组件。** `base` 提供无样式组件，从按钮到百万行的 `DataTable`、图表、流程图、代码编辑器、富文本编辑器和终端；`ui` 为它们加上 NSGo 的外观。
 - **平台服务。** 导航、通知、权限、选择器、分享、触感反馈、应用内购买、小组件和实时活动；桌面上还有窗口、面板、菜单、托盘图标和全局快捷键。
 - **本地化。** YAML 消息目录，支持 CLDR 复数规则、数字和日期格式，以及从右到左布局。
-- **TSX 应用。** 像 NSH 一样用 TSX 写应用，热更新保留状态，并打包成由 Go 应用运行的、签名且沙盒化的包。
 - **像用户一样操作的测试。** `nsgotest` 点按、输入并读取屏幕上的内容，可无界面运行，也可在各平台上以原生输入运行并截图。
 - **`nsgo` 工具。** 创建应用，以热重载和 DevTools 运行，并打包发布到应用商店、Flathub，或带自动更新的直接下载。
 - **小而快。** 一个计数器应用在桌面上打包后约 8 MB，在 NSGo 的基准测试中启动比 NSH、MyGo 和 GPUI 更快。
@@ -89,7 +88,7 @@
 ```sh
 brew install nsgo-dev/tap/nsgo
 curl -fsSL https://nsgo.dev/install.sh | sh # 不用 Homebrew 时（macOS 和 Linux）
-nsgo init -module example.com/hello hello   # 加 -template tsx 创建 TSX 应用
+nsgo init -module example.com/hello hello
 cd hello
 nsgo dev    # 加 -target web、ios_simulator、tvos_simulator、watchos_simulator、android 或 miniprogram_wechat 在别处运行
 nsgo doctor # 列出本机能构建、运行哪些目标，以及其余目标缺什么
@@ -146,7 +145,7 @@ NSGo 处于早期阶段，API 尚未稳定。每个版本的变更见 [Releases]
 
 ## 文档
 
-[文档](https://nsgo.dev/zh/docs/)介绍组件与状态、布局、样式、导航、组件参考、TSX 应用、本地化、测试、嵌入以及构建与发布；[在线体验](https://nsgo.dev/gallery/)可在浏览器中运行 gallery。
+[文档](https://nsgo.dev/zh/docs/)介绍组件与状态、布局、样式、导航、组件参考、本地化、测试、嵌入以及构建与发布；[在线体验](https://nsgo.dev/gallery/)可在浏览器中运行 gallery。
 
 编程智能体可以通过 NSGo 的技能学习它（`bunx skills add nsgo-dev/nsgo`），并从 [llms.txt](https://nsgo.dev/llms.txt) 以 Markdown 阅读文档。
 
@@ -154,6 +153,12 @@ NSGo 处于早期阶段，API 尚未稳定。每个版本的变更见 [Releases]
 
 ```sh
 nsgo init platformer2d mygame
+```
+
+用 TSX 写应用可以用 [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx)，像 NSH 一样写，热更新保留状态，并打包成由 Go 应用运行的、签名且沙盒化的包。可以从它的模板开始：
+
+```sh
+nsgo init -template github.com/nsgo-dev/nsgo-tsx#tsx myapp
 ```
 
 ## 开发

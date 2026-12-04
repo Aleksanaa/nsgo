@@ -52,4 +52,4 @@ Un componente privo di comportamento condivisibile, come un badge, può essere c
 - [Parti e stati](parts.md): valori controllati, parti stilizzate e accessibilità.
 - [Aspetto e temi](looks.md): colori dal tema, varianti e dimensioni.
 - [Componenti senza stile](base.md): i controlli di NSGo privi di aspetto grafico, da stilizzare o su cui costruire.
-- [Parole, test e pubblicazione](shipping.md): traduzioni, test e TSX.
+- [Parole, test e pubblicazione](shipping.md): traduzioni, test e pubblicazione.

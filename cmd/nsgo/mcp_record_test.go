@@ -180,7 +180,7 @@ func TestMainRoot(t *testing.T) {
 		name, src string
 		want      testRoot
 	}{
-		{"tsx", "package main\n\nimport (\n\t\"embed\"\n\n\t\"github.com/nsgo-dev/nsgo\"\n\t\"github.com/nsgo-dev/nsgo/tsx/compiler\"\n)\n\nvar src embed.FS\n\nvar Root = compiler.App(src, \"App.tsx\")\n\nfunc main() { nsgo.Run(Root) }\n", testRoot{expr: "Root"}},
+		{"var view", "package main\n\nimport (\n\t\"github.com/nsgo-dev/nsgo\"\n\t\"example.com/app/screens\"\n)\n\nvar Root = screens.Home(\"en\")\n\nfunc main() { nsgo.Run(Root) }\n", testRoot{expr: "Root"}},
 		{"var func", "package main\n\nimport (\n\tn \"github.com/nsgo-dev/nsgo\"\n\t\"github.com/nsgo-dev/nsgo/core\"\n)\n\nvar App = func(app *core.Scope) {}\n\nfunc main() { n.Run(App, n.WindowSize(1, 2)) }\n", testRoot{expr: "App", app: true}},
 	} {
 		dir := t.TempDir()

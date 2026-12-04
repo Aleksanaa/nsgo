@@ -60,7 +60,6 @@
 - **컴포넌트.** `base`는 버튼부터 백만 행짜리 `DataTable`, 차트, 플로 다이어그램, 코드 편집기, 서식 있는 텍스트 편집기, 터미널까지 스타일 없는 컴포넌트를 제공하고, `ui`는 여기에 NSGo의 디자인을 입힙니다.
 - **플랫폼 서비스.** 내비게이션, 알림, 권한, 선택기, 공유, 햅틱, 인앱 결제, 위젯, 실시간 현황(Live Activities)을 제공하며, 데스크톱에서는 창, 패널, 메뉴, 트레이 아이콘, 전역 단축키도 지원합니다.
 - **현지화.** CLDR 복수형, 숫자, 날짜를 지원하는 YAML 메시지 카탈로그와 오른쪽에서 왼쪽으로 흐르는 레이아웃.
-- **TSX 앱.** NSH처럼 TSX로 앱을 작성하고, 상태를 유지하는 핫 업데이트를 쓰며, Go 앱이 실행하는 서명된 샌드박스 패키지로 배포할 수 있습니다.
 - **사용자처럼 동작하는 테스트.** `nsgotest`는 화면의 요소를 누르고, 입력하고, 읽습니다. 헤드리스로 실행하거나 각 플랫폼에서 네이티브 입력과 스크린샷으로 실행할 수 있습니다.
 - **`nsgo` 도구.** 앱을 생성하고, 핫 리로드와 DevTools로 실행하고, 앱 스토어, Flathub, 업데이트를 지원하는 직접 다운로드용으로 패키징합니다.
 - **작고 빠름.** 카운터 앱은 데스크톱에서 약 8 MB로 패키징되며, NSGo의 벤치마크에서 NSH, MyGo, GPUI보다 빠르게 시작합니다.
@@ -89,7 +88,7 @@
 ```sh
 brew install nsgo-dev/tap/nsgo
 curl -fsSL https://nsgo.dev/install.sh | sh # Homebrew 없이 설치할 때(macOS와 Linux)
-nsgo init -module example.com/hello hello   # TSX 앱은 -template github.com/nsgo-dev/nsgo#tsx
+nsgo init -module example.com/hello hello
 cd hello
 nsgo dev    # 다른 곳에서 실행하려면 -target web, ios_simulator, tvos_simulator, watchos_simulator, android 또는 miniprogram_wechat
 nsgo doctor # 이 기기에서 빌드하고 실행할 수 있는 대상과, 나머지 대상에 부족한 것
@@ -137,7 +136,7 @@ NSGo는 초기 단계이며 API는 아직 안정적이지 않습니다. 각 릴�
 
 ## 문서
 
-[문서](https://nsgo.dev/ko/docs/)는 컴포넌트와 상태, 레이아웃, 스타일, 내비게이션, 컴포넌트 레퍼런스, TSX 앱, 현지화, 테스트, 임베딩, 빌드와 배포를 다룹니다. [라이브 데모](https://nsgo.dev/gallery/)에서는 브라우저에서 갤러리를 실행해 볼 수 있습니다.
+[문서](https://nsgo.dev/ko/docs/)는 컴포넌트와 상태, 레이아웃, 스타일, 내비게이션, 컴포넌트 레퍼런스, 현지화, 테스트, 임베딩, 빌드와 배포를 다룹니다. [라이브 데모](https://nsgo.dev/gallery/)에서는 브라우저에서 갤러리를 실행해 볼 수 있습니다.
 
 코딩 에이전트는 NSGo의 스킬(`bunx skills add nsgo-dev/nsgo`)로 NSGo를 익히고, [llms.txt](https://nsgo.dev/llms.txt)에서 문서를 Markdown으로 읽을 수 있습니다.
 
@@ -145,6 +144,12 @@ NSGo는 초기 단계이며 API는 아직 안정적이지 않습니다. 각 릴�
 
 ```sh
 nsgo init platformer2d mygame
+```
+
+TSX 앱에는 [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx)로 NSH처럼 TSX로 앱을 작성하고, 상태를 유지하는 핫 업데이트를 쓰며, Go 앱이 실행하는 서명된 샌드박스 패키지로 배포할 수 있습니다. 템플릿에서 시작하세요:
+
+```sh
+nsgo init -template github.com/nsgo-dev/nsgo-tsx#tsx myapp
 ```
 
 ## 개발

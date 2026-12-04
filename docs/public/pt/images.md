@@ -19,11 +19,11 @@ core.Image{
 
 `core.Cover` preenche a caixa e recorta o que transborda; `core.Contain` encaixa a imagem inteira, `core.Center` mantém seu tamanho natural e `core.ScaleDown` a mantém no tamanho natural, a menos que seja maior que a caixa. `BlurRadius` desfoca a imagem em pontos, `TintColor` recolore seus pixels opacos e `ObjectPosition` a posiciona dentro da caixa.
 
-Bitmaps redimensionados usam amostragem suave por padrão. Defina `Sampling: core.ImageSamplingNearest` em Go ou `sampling="nearest"` em TSX para manter as bordas nítidas de pixel art e buffers de pixels. Plataformas Apple, Windows, Linux, Android e web suportam essa configuração; HarmonyOS e miniprogramas também a aplicam, embora o resultado ainda não tenha sido verificado em dispositivos físicos. Para bordas exatas de pixel em um navegador usando CSS `pixelated`, escale para um número inteiro de pixels do dispositivo por pixel de origem.
+Bitmaps redimensionados usam amostragem suave por padrão. Defina `Sampling: core.ImageSamplingNearest` para manter as bordas nítidas de pixel art e buffers de pixels. Plataformas Apple, Windows, Linux, Android e web suportam essa configuração; HarmonyOS e miniprogramas também a aplicam, embora o resultado ainda não tenha sido verificado em dispositivos físicos. Para bordas exatas de pixel em um navegador usando CSS `pixelated`, escale para um número inteiro de pixels do dispositivo por pixel de origem.
 
 `Source` declara o tamanho usado pelo layout: uma dimensão deriva a outra, e uma imagem sem dimensões definidas fica com 0 por 0 até que seu estilo defina um tamanho. `core.ImageSource{Data: data, Size: core.Size{Width: 24, Height: 24}}` exibe bytes incorporados com `go:embed`, e `Size` dá a um SVG seu tamanho intrínseco.
 
-Com [`desktop.WindowPointerPainted`](services.md), `HitTestAlpha: 0.5` permite que o ponteiro atravesse pixels com menos de metade de opacidade no macOS e no Windows. Em TSX, o mesmo limiar é definido com `hitTestAlpha`.
+Com [`desktop.WindowPointerPainted`](services.md), `HitTestAlpha: 0.5` permite que o ponteiro atravesse pixels com menos de metade de opacidade no macOS e no Windows.
 
 ## Quadros desenhados pelo app
 

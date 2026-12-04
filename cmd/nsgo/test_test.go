@@ -155,17 +155,17 @@ func TestSelectedSubtestCounts(t *testing.T) {
 
 func TestTreeOf(t *testing.T) {
 	for in, want := range map[string]string{
-		"":              "",
-		".":             ".",
-		"...":           ".",
-		"./...":         ".",
-		"./core/...":    filepath.FromSlash("./core"),
-		"examples/tsx":  "examples/tsx",
-		"/abs/pkg/...":  filepath.FromSlash("/abs/pkg"),
-		"/...":          "/",
-		"App.tsx":       "App.tsx",
-		"core/x...y":    "core/x...y",
-		"core/...extra": "core/...extra",
+		"":               "",
+		".":              ".",
+		"...":            ".",
+		"./...":          ".",
+		"./core/...":     filepath.FromSlash("./core"),
+		"examples/hello": "examples/hello",
+		"/abs/pkg/...":   filepath.FromSlash("/abs/pkg"),
+		"/...":           "/",
+		"App.fake":       "App.fake",
+		"core/x...y":     "core/x...y",
+		"core/...extra":  "core/...extra",
 	} {
 		if got := treeOf(in); got != want {
 			t.Errorf("treeOf(%q) = %q, want %q", in, got, want)
@@ -584,7 +584,7 @@ func TestForwardedTestFlagsDoNotNameADirectory(t *testing.T) {
 		{[]string{".", "--", "-timeout=20m"}, []string{"."}, []string{"-timeout=20m"}},
 		{[]string{"./core"}, []string{"./core"}, nil},
 		{[]string{".", "./cmd/...", "./ui/...", "--", "-short"}, []string{".", "./cmd/...", "./ui/..."}, []string{"-short"}},
-		{[]string{"App.tsx", "--", "-count=1"}, []string{"App.tsx"}, []string{"-count=1"}},
+		{[]string{"App.fake", "--", "-count=1"}, []string{"App.fake"}, []string{"-count=1"}},
 	} {
 		fs := flag.NewFlagSet("test", flag.ContinueOnError)
 		if err := fs.Parse(tc.in); err != nil {

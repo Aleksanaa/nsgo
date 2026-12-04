@@ -17,7 +17,7 @@ Servi la directory generata tramite HTTP. Gli asset di release hanno hash del co
 
 Una `core.View` o un `core.Text` con `Role: core.RoleHeader` diventa un elemento da `h1` a `h6`, scelto da `AccessibilityLevel`; senza un livello è `h2`. Le intestazioni Markdown di `base/textview` conservano i propri livelli. I margini e i font delle intestazioni del browser non modificano lo stile dell'app.
 
-`base.Link` e `ui.Link` pubblicano il proprio `Href` come ancora. Un clic normale esegue `OnOpen` e `OnPress` dell'app; un clic centrale o un clic con un tasto modificatore usa l'azione del browser per i link. Il browser fornisce il proprio menu contestuale per i link, a meno che l'app non gestisca `OnContextMenu`. Un link disabilitato non ha un indirizzo attivo. Per una vista personalizzata con ruolo di link, imposta `core.View.Web` su `core.WebViewProps{Href: "/notes"}` oppure collega `HrefFunc`. TSX usa `web={{href: "/notes"}}`; le intestazioni usano `accessibilityLevel={1}`. Gli schemi URL eseguibili non sicuri vengono rifiutati. Il contenuto con restrizioni mantiene la navigazione nei propri gestori di pressione circoscritti e non espone alcun indirizzo al browser.
+`base.Link` e `ui.Link` pubblicano il proprio `Href` come ancora. Un clic normale esegue `OnOpen` e `OnPress` dell'app; un clic centrale o un clic con un tasto modificatore usa l'azione del browser per i link. Il browser fornisce il proprio menu contestuale per i link, a meno che l'app non gestisca `OnContextMenu`. Un link disabilitato non ha un indirizzo attivo. Per una vista personalizzata con ruolo di link, imposta `core.View.Web` su `core.WebViewProps{Href: "/notes"}` oppure collega `HrefFunc`. Gli schemi URL eseguibili non sicuri vengono rifiutati. Il contenuto con restrizioni mantiene la navigazione nei propri gestori di pressione circoscritti e non espone alcun indirizzo al browser.
 
 ## Metadati di pagina
 
@@ -32,7 +32,7 @@ core.Group{
 
 `TitleFunc` e `DescriptionFunc` seguono i signal. Gli head visibili successivi hanno la precedenza sui campi che impostano ed ereditano gli altri. Nascondere o rimuovere una pagina ripristina gli head precedenti; rimuovere tutti gli head ripristina il documento originale. Un campo statico vuoto eredita; una funzione che restituisce una stringa vuota lo azzera. Un head non aggiunge alcun nodo di layout. I target nativi, le app integrate e il contenuto con restrizioni lasciano invariato il documento del proprio host.
 
-In TSX, importa `Head` da `nsgo/web` e scrivi `<Head title={title()} description="Your saved notes" />`. Per le anteprime HTML statiche, esegui il prerendering di ogni URL come parte del deployment del sito; `Head` aggiorna il documento in esecuzione.
+Per le anteprime HTML statiche, esegui il prerendering di ogni URL come parte del deployment del sito; `Head` aggiorna il documento in esecuzione.
 
 ## Servire gli asset da una CDN
 

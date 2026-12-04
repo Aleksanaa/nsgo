@@ -38,7 +38,6 @@ func TestMain(m *testing.M) {
 
 `Main(m)` 是 `MainFunc(m.Run)` 的简写。目标测试中的每个测试都在独立进程运行，因此这组初始化和清理会在每个测试进程中执行一次。
 
-
 用应用函数运行的应用（`nsgo.Run(func(app *core.Scope) {...})`）用 `nsgotest.StartApp(t, fn)` 测试：它像 `Run` 一样在应用自己的作用域中运行该函数一次，因此应用菜单和退出处理器都会保留。使用桌面环境的 `nsgotest.Environment` 时，凡是 `nsgo.Run` 会打开窗口的地方（macOS，以及 Windows 和 Linux 上的应用函数），应用的主视图都显示在主窗口中。此时 `desktop.CurrentWindow` 和 `OnClosing` 都能工作；`app.CloseWindow()` 发出窗口关闭按钮的请求，并返回窗口是否关闭。单独测试一个处理器时，直接调用它并读取 `WindowClosing.Canceled()`，`OnQuitRequest` 的处理器则读取 `QuitRequest.Canceled()`。`app.RequestQuit(false)` 模拟用户发起的退出，`app.RequestQuit(true)` 模拟注销等强制退出。 `app.FrameAt(at)` 用 `at` 作为时间戳运行应用等待的那一帧，且不移动时钟，用来测试会按显示时刻给帧打时间戳的显示；`at` 为零时用时钟当前时间。两者均可用于无头测试和 macOS、Windows、Linux 目标，获准的请求计入 `app.Quits`。`app` 上的步骤作用于主窗口。`app.Opened` 按请求的样子列出应用打开的窗口、面板和托盘视图（包括 `Transparent` 和 `SkipTaskbar`），`app.Window` 列出发给主窗口的命令。`app.DropFiles` 可以指定放置区域中的任意视图：外层最近的带 `OnFileDrop` 的视图接收文件。`app.DragFilesOut(selector, core.DragCopied)` 从匹配视图或其外层最近的带 `Desktop.DragFiles` 的视图把文件拖出应用，返回这些路径，并以给定的操作结束拖动，`OnDragFilesEnd` 会收到该操作。`app.OpenLinks("myapp://settings")` 在无头测试以及 iOS、Android 目标测试中，将应用自己的链接交给 `desktop.OnOpenLinks` 或 `mobile.OnOpenLinks`。`app.ReceiveShare(mobile.SharedItem{Text: "https://example.com", MIME: "text/plain"})` 在无头测试以及 iOS、Android 目标测试中将分享交给 `mobile.OnShared`。视图的 `Bounds()` 是它在窗口坐标（点）中的框，与 `Ref.Bounds` 报告的一致。图片视图的 `Image.Source` 是它正在显示的来源，因此 `app.Find("id:video").Image.Source.Version` 和它的 `Pixels.Rect` 能说明哪一帧像素以什么尺寸到达了视图。着色器视图的 `Shader.Images` 按顺序列出程序读取的图片，因此 `app.Find("id:shader").Shader.Images[0].Version` 能说明哪一份像素副本到达了视图；`core.ShaderProgram.UniformLanes` 可按名称给出某个 uniform 在 `Shader.Lanes` 中的位置。无头运行时，`app.Press` 会像在目标上一样切换系统开关（`ui.SwitchSystem`），`app.Emit("id:switch", "change", true)` 则直接报告一个值。`app.Navigate` 和 `app.PostMessage` 能到达已挂载但隐藏的 Web 视图，因为它仍会继续加载。`View.Web` 以 `nsgotest.WebConfig` 快照记录 Web 视图的来源、设置和导航策略。`View.WebCommands` 记录应用发送给 Web 视图的命令。可将 `Command` 与 `nsgotest.WebLoad` 或 `nsgotest.WebSendInput` 等值比较。
 
 `app.Menu`、`app.DockMenu` 和 `app.PopupMenu` 提供 `nsgotest.MenuItem` 快照，其中包含标签、角色、勾选状态和子菜单项。调用对应的选择步骤并传入标签路径，即可选择菜单项。
@@ -139,7 +138,7 @@ nsgo test
 
 `test` 每个测试输出一行。`-run` 像 `go test` 一样筛选测试。在目标上，`-timeout` 设置每个测试的截止时间（默认三分钟，`0` 表示不限制），到达时结果会注明。在模拟器或手机上，`TestMain` 调用 `nsgotest.Main` 的测试从测试宿主启动时开始计时，应用启动得慢不计入其中；启动另有五分钟的上限，超过时测试以启动超时失败。子测试全部跳过的测试计为跳过。`-junit report.xml` 写出保留每个跳过原因的 JUnit 报告，`-trace` 打印每一步的挂载项和提交耗时（`nsgotest.Trace(w)` 在单个测试里把它们写到 `w`），`-bench` 改为运行基准测试，每个结果输出一行，`-count` 的每一次重复都算一行；`-json` 把 `go test` 自己的事件流原样写到 stdout，可供 `benchstat` 之类的工具读取。`--` 之后的参数交给 `go test`。编译错误会显示在控制台和 JUnit 报告中，无头运行使用 `-- -c` 只编译测试时也一样。
 
-`test` 以当前工作目录为起点接受 Go 的包模式，与 `go test` 相同：目录只表示它自己的包，`/...` 表示其下的所有包，因此 `nsgo test . ./cmd/...` 测试当前包和 `cmd/` 下的一切。不传包时，它测试当前工作目录下的所有包。单个应用目录（含有 `nsgo.yaml`）、另一 Go 模块中的目录或 TSX 入口按整体处理：前者测试其整棵树，后者读取其中的步骤。目标平台运行只接受一个目录或入口。`nsgo check` 只接受一个目录（可带或不带 `/...`），并检查其下的所有包。
+`test` 以当前工作目录为起点接受 Go 的包模式，与 `go test` 相同：目录只表示它自己的包，`/...` 表示其下的所有包，因此 `nsgo test . ./cmd/...` 测试当前包和 `cmd/` 下的一切。不传包时，它测试当前工作目录下的所有包。单个应用目录（含有 `nsgo.yaml`）、另一 Go 模块中的目录或插件的入口（如 NSGo TSX 应用的 `App.tsx`）按整体处理：前者测试其整棵树，后者读取其中的步骤。目标平台运行只接受一个目录或入口。`nsgo check` 只接受一个目录（可带或不带 `/...`），并检查其下的所有包。
 
 要无头运行模糊测试，在目录之后传入 `-fuzz`（或 `-test.fuzz`）：`nsgo test ./pkg -fuzz FuzzX -fuzztime 3s`。Go 每次只能对一个包进行模糊测试，因此该命令只选取目录自身的包，不包含子包。
 
@@ -216,14 +215,4 @@ NSGo 的参数要写在目录之前：`nsgo test -target web ./app`，而不是�
 
 ## TSX 测试
 
-TSX 应用启用 [TSX 插件](tsx.md#tsx-插件)后，其中用 `nsgo/test` 编写的 `*.test.tsx` 文件会随 Go 测试一起运行。
-
-`open("App.tsx", { clock: {} })` 让应用运行在手动时钟上，由 `app.clock` 推进：`app.clock.runFor(ms)` 和 `app.wait(ms)` 一样逐帧推进，如同 `Advance`；`app.clock.fastForward(ms)` 一次跳到前面，如同 `FastForward`。`clock: { time }` 让 `Date.now()` 和 `new Date()` 从 `time`（一个 `Date` 或自 1970 年起的毫秒数）开始，之后用 `app.clock.setSystemTime(time)` 修改；两者都不移动计时器。不传 `clock` 时，无头应用的时间还会在 `waitFor` 和 `waitUntil` 等待期间逐帧流逝，和在设备上一样。
-
-`open("App.tsx", { camera: true })` 为测试环境提供相机，使 `Picker.canTakePhoto()` 返回 `true`，并让 `Picker.takePhoto` 记录到 `app.picks()`（带有 `camera: true`）并由 `app.onPick` 回答：返回单个 `PickFile` 或 `PickFile[]` 作为拍下的照片，返回 `null` 或 `[]` 表示取消，抛出错误则让 `Picker.takePhoto` 拒绝。不传 `camera: true` 时，`Picker.canTakePhoto()` 为 `false`，`Picker.takePhoto()` 会拒绝。
-
-不写测试文件也能驱动 TSX 应用：传入它的入口，并从标准输入提供步骤，写法与 `*.test.tsx` 测试的函数体相同，`app` 即该应用：
-
-```sh
-nsgo test App.tsx < steps.ts
-```
+NSGo TSX 应用启用 [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx) 的插件后，其中的 `*.test.tsx` 文件会随 Go 测试一起运行，写法见它的文档。

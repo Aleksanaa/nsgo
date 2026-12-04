@@ -23,7 +23,7 @@ ui.Tabs[string]{
 
 ## 변형과 크기
 
-`Variant`는 `TabsSegmented`(기본값으로, 들어간 트랙 위에 올라온 썸 형태) 또는 `TabsUnderline`(선택된 탭 아래의 강조선)입니다. 밑줄 변형에서는 `IndicatorColor`를 설정하고 `IndicatorFit: TabsIndicatorContent`를 사용하여 전체 탭이 아닌 레이블과 아이콘 너비를 따르게 할 수 있습니다. TSX에서는 각각 `indicatorColor`와 `indicatorFit="content"`입니다. `Size`는 `SizeDefault`, `SizeSmall` 또는 `SizeLarge`이며, `Equal`을 설정하면 레이블 너비에 맞추지 않고 모든 탭에 동일한 너비를 부여합니다.
+`Variant`는 `TabsSegmented`(기본값으로, 들어간 트랙 위에 올라온 썸 형태) 또는 `TabsUnderline`(선택된 탭 아래의 강조선)입니다. 밑줄 변형에서는 `IndicatorColor`를 설정하고 `IndicatorFit: TabsIndicatorContent`를 사용하여 전체 탭이 아닌 레이블과 아이콘 너비를 따르게 할 수 있습니다. `Size`는 `SizeDefault`, `SizeSmall` 또는 `SizeLarge`이며, `Equal`을 설정하면 레이블 너비에 맞추지 않고 모든 탭에 동일한 너비를 부여합니다.
 
 ```go preview=tabs/underline
 ui.Tabs[string]{Variant: ui.TabsUnderline, Equal: true, Size: ui.SizeSmall, Options: tabs, Value: section.Get, OnChange: section.Set}
@@ -39,7 +39,7 @@ ui.Tabs[string]{Variant: ui.TabsUnderline, Equal: true, Size: ui.SizeSmall, Opti
 
 로케일이나 애플리케이션 상태를 따르는 탭 제목에는 `ShellTab.TextFunc`를, 탭 바의 접근성 이름에는 `TabShell.LabelFunc`를 설정하세요. 아이콘이 동일하게 유지되는 한 제목을 변경해도 선택된 섹션과 기존 탭이 유지됩니다.
 
-`mobile.TabBar`는 iOS와 Android의 시스템 탭 바로, `Items`, `Selected`, `OnChange`와 선택적 `Edge`(`mobile.TabBarBottom`, `mobile.TabBarLeading`, `mobile.TabBarTrailing` 또는 `mobile.TabBarAutomatic`) / `EdgeFunc`를 받습니다. 각 `mobile.TabBarItem`은 `Title`과 `Icon`에 플랫폼 아이콘 이름을 받으며, `Icon`이 iOS의 SF Symbol이나 Android의 drawable을 지정하지 않은 곳에서는 `SVG: lucide.House()`가 24포인트 크기에 맞춰지고 선택 상태에 따라 틴트가 적용되어 표시됩니다. TSX에서는 `svg`가 SVG 문서를 받고 `edge`가 `"bottom"`, `"leading"`, `"trailing"` 또는 `"automatic"`을 받습니다. 다른 플랫폼에서는 `mobile.TabBar`가 공간을 차지하지 않으므로 대신 `ui.Tabs`를 표시하세요.
+`mobile.TabBar`는 iOS와 Android의 시스템 탭 바로, `Items`, `Selected`, `OnChange`와 선택적 `Edge`(`mobile.TabBarBottom`, `mobile.TabBarLeading`, `mobile.TabBarTrailing` 또는 `mobile.TabBarAutomatic`) / `EdgeFunc`를 받습니다. 각 `mobile.TabBarItem`은 `Title`과 `Icon`에 플랫폼 아이콘 이름을 받으며, `Icon`이 iOS의 SF Symbol이나 Android의 drawable을 지정하지 않은 곳에서는 `SVG: lucide.House()`가 24포인트 크기에 맞춰지고 선택 상태에 따라 틴트가 적용되어 표시됩니다. 다른 플랫폼에서는 `mobile.TabBar`가 공간을 차지하지 않으므로 대신 `ui.Tabs`를 표시하세요.
 
 `ui.SidebarShell`은 사이드바, 푸터, 헤더, 콘텐츠 및 오른쪽 패널의 내용을 좌우 안전 영역에서 스스로 비켜 서게 하고 배경은 창 가장자리까지 이어지도록 하므로, 그 내부에서 해당 측면의 `core.EnvSafeArea`는 0이 되며 `ui.NavHeader`는 패딩에 좌우 안전 영역을 더합니다. `ui.NavPage`나 `TabShell` 섹션의 콘텐츠는 `PaddingEnv`를 사용해 스스로 안전 영역을 피하므로, 전체 너비(full-bleed) 이미지처럼 가장자리까지 채워야 하는 요소는 그대로 끝까지 확장할 수 있습니다.
 

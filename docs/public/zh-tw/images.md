@@ -19,11 +19,11 @@ core.Image{
 
 `core.Cover` 會填滿方框並裁切超出部分；`core.Contain` 會完整容納整張圖片；`core.Center` 維持圖片原始大小；而 `core.ScaleDown` 除非圖片大於方框，否則維持原始大小。`BlurRadius` 以點（point）為單位對圖片套用模糊，`TintColor` 會替不透明像素重新上色，而 `ObjectPosition` 則決定圖片在方框內的位置。
 
-縮放後的點陣圖預設使用平滑取樣。在 Go 中設定 `Sampling: core.ImageSamplingNearest`，或在 TSX 中設定 `sampling="nearest"`，即可保留像素藝術與像素緩衝區的銳利邊緣。Apple 平台、Windows、Linux、Android 與網頁皆支援此設定；HarmonyOS 與小程式也會套用該設定，但其輸出結果尚未於實體裝置上驗證。若要在瀏覽器中使用 CSS `pixelated` 獲得精確的像素邊緣，請將每個來源像素縮放為整數倍的裝置像素。
+縮放後的點陣圖預設使用平滑取樣。設定 `Sampling: core.ImageSamplingNearest` 即可保留像素藝術與像素緩衝區的銳利邊緣。Apple 平台、Windows、Linux、Android 與網頁皆支援此設定；HarmonyOS 與小程式也會套用該設定，但其輸出結果尚未於實體裝置上驗證。若要在瀏覽器中使用 CSS `pixelated` 獲得精確的像素邊緣，請將每個來源像素縮放為整數倍的裝置像素。
 
 `Source` 會宣告版面配置所使用的尺寸：指定其中一個維度即可推導另一個維度，而未設定尺寸的圖片在樣式指定其大小之前皆為 0 × 0。`core.ImageSource{Data: data, Size: core.Size{Width: 24, Height: 24}}` 可顯示透過 `go:embed` 嵌入的位元組資料，而 `Size` 則為 SVG 指定其固有尺寸（intrinsic size）。
 
-搭配 [`desktop.WindowPointerPainted`](services.md) 使用時，在 macOS 與 Windows 上設定 `HitTestAlpha: 0.5` 可讓指標穿透不透明度低於一半的像素。TSX 可透過 `hitTestAlpha` 設定相同的門檻值。
+搭配 [`desktop.WindowPointerPainted`](services.md) 使用時，在 macOS 與 Windows 上設定 `HitTestAlpha: 0.5` 可讓指標穿透不透明度低於一半的像素。
 
 ## 應用程式繪製的畫格
 

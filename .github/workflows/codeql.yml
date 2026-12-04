@@ -1,6 +1,6 @@
 name: CodeQL
 
-# Static analysis of the Go code, the website's and the TSX runtime's JavaScript and TypeScript, and the workflows themselves. Whether its results block a merge is a ruleset's decision, not this file's.
+# Static analysis of the Go code, the JavaScript and TypeScript of the website and the tool's pages, and the workflows themselves. Whether its results block a merge is a ruleset's decision, not this file's.
 # A scan reads the whole checkout, so a language whose files the change does not touch only repeats its last result. Each language names the paths it reads and skips a change that matches none; Go, which most changes touch, always scans.
 on:
   push:

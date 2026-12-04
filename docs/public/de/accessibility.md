@@ -44,7 +44,7 @@ return core.View{Children: []core.Node{
 
 `LabelledBy: []*core.Ref{label, requirement}` benennt ein Steuerelement anhand mehrerer sichtbarer Elemente in der angegebenen Reihenfolge – mit Vorrang vor `Label`; Drücke werden dabei nicht weitergeleitet. Andernfalls hat `Label` Vorrang vor impliziten `LabelFor`-Namen, deren Reihenfolge dem Baum folgt. Textaktualisierungen, Verschiebungen, Ausblenden, Entfernen und erneutes Einbinden aktualisieren die Zuordnung. Fehlende, wiederholte, zyklische und ausgeblendete Referenzen werden ignoriert; Zuordnungen bleiben innerhalb einer Oberfläche und eines Eingrenzungsbereichs (`confinement scope`). Ein Label kann kein Steuerelement hinter einem modalen Dialog aktivieren.
 
-Buttons, Checkboxen, Radiobuttons, Schalter, Selects und Zahleneingaben aus `base` und `ui` reichen `Ref` und `LabelledBy` an ihr Steuerelement durch; Schieberegler stellen `ThumbRef` und `StartThumbRef` bereit. Verwenden Sie in TSX `labelFor={field()}` und `labelledBy={[label()]}` mit Node-Signals, die über `ref={node => field.set(node)}` befüllt werden, damit ein Label vor seinem Feld aktualisiert wird, sobald dieses eingehängt wird.
+Buttons, Checkboxen, Radiobuttons, Schalter, Selects und Zahleneingaben aus `base` und `ui` reichen `Ref` und `LabelledBy` an ihr Steuerelement durch; Schieberegler stellen `ThumbRef` und `StartThumbRef` bereit.
 
 ## Aktionen
 

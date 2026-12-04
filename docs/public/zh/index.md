@@ -4,7 +4,7 @@ description: NSGo 是什么、运行在哪些平台上，以及它如何工作�
 order: 1
 ---
 
-NSGo 是一个用 Go 编写的跨平台原生 UI 框架。用 Go 或 TSX 写一次应用，它就能运行在 iOS 及其轻 App（App Clip）、tvOS、watchOS、Android、macOS、Windows、Linux 和 Web 上，由每个平台自己的视图绘制。Go 应用还能试验性地运行在微信、QQ、支付宝和抖音小程序中：各平台把应用限制在 2 MB 以内，较大的应用会超出。鸿蒙以预览形式运行 Go 应用，由 ArkUI 绘制。
+NSGo 是一个用 Go 编写的跨平台原生 UI 框架。用 Go 写一次应用，它就能运行在 iOS 及其轻 App（App Clip）、tvOS、watchOS、Android、macOS、Windows、Linux 和 Web 上，由每个平台自己的视图绘制。Go 应用还能试验性地运行在微信、QQ、支付宝和抖音小程序中：各平台把应用限制在 2 MB 以内，较大的应用会超出。鸿蒙以预览形式运行 Go 应用，由 ArkUI 绘制。
 
 ## 你要写什么
 
@@ -26,7 +26,7 @@ func Root(cx *core.Scope) core.Node {
 }
 ```
 
-同一个应用也可以用 TSX 编写，并用 Tailwind 类名设置样式（[TSX 应用](tsx.md)）。
+同一个应用也可以借助 [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx) 用 TSX 编写，并用 Tailwind 类名设置样式。
 
 ## 工作原理
 
@@ -54,7 +54,7 @@ NSGo 还处于早期：0.1.0 是它的首个版本，API 尚未稳定，缺少�
 - **入门**：先完成[环境准备](getting-started.md)，再一步一步做示例应用：[待办应用](tutorials/todo.md)、[笔记应用](tutorials/notes.md)和[GitHub 热门仓库](tutorials/repos.md)。
 - **工具链**：[运行与调试](debugging.md)、[测试](testing.md)、[构建与发布](building.md)和[嵌入](embedding.md)。
 - **组件**：[最常用的组件](ui.md)，以及它们的变体、状态和无障碍。
-- **核心概念**：[组件与状态](components.md)、[布局](layout.md)、[样式](styles.md)、[文本](text.md)、[列表](lists.md)、[导航](navigation.md)、[表单](forms.md)、[本地化](localization.md)、[TSX](tsx.md) 等。
+- **核心概念**：[组件与状态](components.md)、[布局](layout.md)、[样式](styles.md)、[文本](text.md)、[列表](lists.md)、[导航](navigation.md)、[表单](forms.md)、[本地化](localization.md) 等。
 - **平台功能**：[平台服务](services.md)、[通知](notifications.md)、[触感反馈](haptics.md)、[小组件](widgets.md)、[实时活动](live-activities.md)和[系统权限](permissions.md)。
 - **编写组件**：[给别人的应用用的组件](authoring/index.md)，无样式和带样式两种形式。
 - **参与项目**：[从源码构建 NSGo](contributing.md)、了解代码结构并提交改动。

@@ -34,8 +34,6 @@ return terminal.View{
 | `PaddingExtend` | 最鄰近的儲存格背景色；在主畫面（primary screen）上，若相鄰提示字元列、Powerline 列或包含預設背景儲存格的列，則抑制上下邊緣的延伸 |
 | `PaddingExtendAlways` | 延伸所有邊緣，不套用上述例外 |
 
-TSX 應用程式會匯入 `tsx/terminal`，透過其副作用將 `Terminal` 註冊至 `nsgo/base`。其 props 包含 `cursorBlink`、`minimumContrast` 與 `paddingColor`；其中 `paddingColor` 接受 `background`、`extend` 與 `extend-always`。外觀相關的 props 可在工作階段持續執行期間動態變更。
-
 ## 在瀏覽器中
 
 應用程式會內嵌鎖定版本的 libghostty-vt WebAssembly 模組，並執行相同的終端機檢視與輸入路徑。建置應用程式不需要安裝 Zig、原生函式庫，也不需在執行期間額外下載。
@@ -69,12 +67,9 @@ view := terminal.View{
 
 將 `RightClickAction` 設為 `RightClickPaste`、`RightClickCopy`、`RightClickCopyOrPaste`（有選取文字時複製，否則貼上）或 `RightClickIgnore`。設為忽略時會將事件留給外層應用程式選單處理；當你提供呼叫 ref 動作的樣式化 `ui.ContextMenu` 時，請使用此選項。
 
-匯入 `tsx/terminal` 即可將 `<Terminal>` 註冊至 `nsgo/base`。其響應式 props `keybinds` 與 `rightClickAction` 會在保留工作階段的情況下更新檢視。動作值使用 Ghostty 的命名，例如 `increase_font_size` 與 `copy_to_clipboard`；右鍵動作值則為 `context-menu`、`paste`、`copy`、`copy-or-paste` 與 `ignore`。選單樣式 props 使用 Go 欄位名稱的小駝峰命名法（lower camel case）。
-
 ## 滑鼠回報
 
 啟用滑鼠追蹤的程式會收到其所請求的按下、放開、拖曳與懸停事件，並由 libghostty-vt 依程式選定的協定進行編碼。按住 Shift 可繞過點擊與拖曳擷取以進行文字選取。`View.MouseReporting` 是選用的響應式 `func() bool`，為 nil 時預設為 true；回傳 false 可在程式請求滑鼠擷取時仍保留滑鼠選取與原生捲回捲動行為。在啟用滑鼠回報期間，程式對右鍵點擊的處理優先於外層的情境選單。
 
 在替代畫面上，若啟用替代捲動模式（alternate scroll mode）且程式未請求滑鼠追蹤，垂直滾輪輸入會依一般或應用程式游標鍵模式轉換為方向鍵。`MouseScrollMultiplier{Precision: 1, Discrete: 3}` 設定觸控板與滾輪的預設回報次數；零值會採用上述預設值，正數則會限制在 0.01–10,000 之間。未滿一步的小數輸入會持續累積，直到足夠構成完整的一步為止。一般捲回緩衝區則保留平台的原生捲動與慣性效果。
 
-匯入 `tsx/terminal` 即可將 `<Terminal>` 註冊至 `nsgo/base`。其 `mouseReporting` prop 預設為 true；`mouseScrollPrecision` 與 `mouseScrollDiscrete` 用於設定捲動倍率。

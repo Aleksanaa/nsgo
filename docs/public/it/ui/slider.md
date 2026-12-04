@@ -42,8 +42,6 @@ Usa `MinFunc`, `MaxFunc` e `StepFunc` quando l'intervallo o il passo cambiano, a
 ui.Slider{Value: position.Get, OnChange: position.Set, MaxFunc: duration.Get, Label: "Position"}
 ```
 
-In TSX, `min={minimum()}`, `max={duration()}` e `step={step()}` seguono i rispettivi signal sul posto; `max={0}` collassa l'intervallo, come fa una `MaxFunc` che restituisce 0.
-
 ## Direzione
 
 `Axis: base.Vertical` mette lo slider in verticale, con il minimo in basso; assegnagli un'altezza in `Style`. `Inverted` porta il minimo all'estremità opposta: in alto in uno slider verticale, alla fine in uno orizzontale. I tasti freccia lungo la traccia seguono la direzione. `ui.Progress` accetta gli stessi `Axis` e `Inverted`.

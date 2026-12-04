@@ -34,8 +34,6 @@ return terminal.View{
 | `PaddingExtend` | Sfondo della cella più vicina; sullo schermo primario, sopprime l'estensione superiore/inferiore accanto alle righe del prompt, alle righe Powerline o alle righe che contengono una cella con lo sfondo predefinito |
 | `PaddingExtendAlways` | Estende ogni bordo senza quelle eccezioni |
 
-Le app TSX importano `tsx/terminal` per il suo effetto collaterale, che registra `Terminal` in `nsgo/base`. Le prop sono `cursorBlink`, `minimumContrast` e `paddingColor`; quest'ultima accetta `background`, `extend` ed `extend-always`. Le prop dell'aspetto possono cambiare mentre la sessione prosegue.
-
 ## In un browser
 
 L'app incorpora il modulo WebAssembly libghostty-vt in versione fissata ed esegue la stessa vista di terminale e lo stesso percorso di input. Per compilare l'app non servono Zig, l'installazione di librerie native né download a runtime.
@@ -69,13 +67,9 @@ Un clic secondario apre un `base.ContextMenu` senza stile, con le voci localizza
 
 Imposta `RightClickAction` su `RightClickPaste`, `RightClickCopy`, `RightClickCopyOrPaste` (copia una selezione, altrimenti incolla) o `RightClickIgnore`. Ignore lascia l'evento a un menu dell'app che racchiude il terminale; usalo quando fornisci un `ui.ContextMenu` con stile che chiama le azioni del ref.
 
-Importa `tsx/terminal` per registrare `<Terminal>` in `nsgo/base`. Le sue prop reattive `keybinds` e `rightClickAction` aggiornano la vista mantenendo la sessione. I valori delle azioni usano i nomi di Ghostty, come `increase_font_size` e `copy_to_clipboard`; i valori del clic destro sono `context-menu`, `paste`, `copy`, `copy-or-paste` e `ignore`. Le prop di stile del menu usano i nomi Go in lower camel case.
-
 ## Segnalazioni del mouse
 
 I programmi che abilitano il tracciamento del mouse ricevono le pressioni, i rilasci, i trascinamenti e l'hover richiesti, codificati da libghostty-vt nel protocollo che hanno selezionato. Shift aggira la cattura di clic e trascinamenti per consentire la selezione. `View.MouseReporting` è una `func() bool` reattiva facoltativa, vera quando nil; restituisci false per mantenere la selezione con il mouse e lo scorrimento nativo dello scrollback anche mentre un programma richiede la cattura. Il clic destro di un programma ha la precedenza su un menu contestuale che lo racchiude finché le segnalazioni sono abilitate.
 
 Sullo schermo alternativo, con la modalità di scorrimento alternativa abilitata e nessun tracciamento del mouse richiesto, l'input verticale della rotellina diventa tasti cursore, seguendo la modalità dei tasti cursore normale o applicativa. `MouseScrollMultiplier{Precision: 1, Discrete: 3}` imposta il numero predefinito di segnalazioni per touchpad e rotelline; zero usa quei valori predefiniti, e i valori positivi sono limitati a 0,01–10.000. L'input frazionario si accumula finché non è disponibile un passo completo. Lo scrollback normale mantiene lo scorrimento nativo e l'inerzia della piattaforma.
-
-Importa `tsx/terminal` per registrare `<Terminal>` in `nsgo/base`. La sua prop `mouseReporting` è vera per impostazione predefinita; `mouseScrollPrecision` e `mouseScrollDiscrete` impostano i moltiplicatori.
 

@@ -40,4 +40,4 @@ dragdrop.Area{Children: []core.Node{
 
 `OnStart` 與 `OnEnd` 描述來源的拖曳工作階段。`OnEnd` 會收到 `Result{Data, Dropped, Target}`。按下 Escape、原生觸控取消、停用或移除來源，或是在可接受的目標之外放開，皆會在未完成放置的情況下結束。目標位置採用最後一次提交的幾何資訊；兩次提交之間的原生動畫不會被取樣。此機制用於在視窗內傳遞應用程式數值；系統檔案拖放仍使用 `OnFileDrop`。
 
-請務必同時提供選單、鍵盤指令或無障礙動作來執行相同的操作，拖曳只是該動作的快捷方式。測試中可使用 `app.DragTo("id:poster", "id:playlist")`，或特定選定表面的 `DragTo`；TSX 測試則使用 `await app.dragTo("id:poster", "id:playlist")`。兩個檢視都必須已經位於可見視窗範圍內；該步驟會直接透過回應器（responder）傳送觸控序列，而不會合成假放置事件或在拖曳過程中捲動畫面。詳見[測試](testing.md)。
+請務必同時提供選單、鍵盤指令或無障礙動作來執行相同的操作，拖曳只是該動作的快捷方式。測試中可使用 `app.DragTo("id:poster", "id:playlist")`，或特定選定表面的 `DragTo`。兩個檢視都必須已經位於可見視窗範圍內；該步驟會直接透過回應器（responder）傳送觸控序列，而不會合成假放置事件或在拖曳過程中捲動畫面。詳見[測試](testing.md)。

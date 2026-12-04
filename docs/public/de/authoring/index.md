@@ -52,4 +52,4 @@ Eine Komponente ohne nennenswertes gemeinsames Verhalten, wie etwa ein Badge, ka
 - [Teile und Zustände](parts.md): kontrollierte Werte, gestylte Teile und Barrierefreiheit.
 - [Aussehen und Themes](looks.md): Farben aus dem Theme, Varianten und Größen.
 - [Komponenten ohne Design](base.md): NSGos eigene Steuerelemente ohne Aussehen, zum Stylen oder Weiterbauen.
-- [Texte, Tests und Veröffentlichung](shipping.md): Übersetzungen, Tests und TSX.
+- [Texte, Tests und Veröffentlichung](shipping.md): Übersetzungen, Tests und Veröffentlichung.

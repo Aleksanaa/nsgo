@@ -19,11 +19,11 @@ core.Image{
 
 `core.Cover` füllt die Box aus und schneidet ab, was übersteht; `core.Contain` passt das gesamte Bild ein, `core.Center` behält seine natürliche Größe bei und `core.ScaleDown` behält sie bei, sofern es nicht größer als die Box ist. `BlurRadius` zeichnet das Bild in Punkten weich, `TintColor` färbt seine undurchsichtigen Pixel neu ein und `ObjectPosition` platziert es in der Box.
 
-Skalierte Bitmaps verwenden standardmäßig weiches Sampling. Setzen Sie `Sampling: core.ImageSamplingNearest` in Go oder `sampling="nearest"` in TSX, um die harten Kanten von Pixel-Art und Pixelpuffern zu erhalten. Apple-Plattformen, Windows, Linux, Android und das Web unterstützen diese Einstellung; HarmonyOS und Mini-Programme wenden sie ebenfalls an, allerdings wurde ihre Ausgabe noch nicht auf Geräten geprüft. Für exakte Pixelkanten in einem Browser mit CSS `pixelated` skalieren Sie auf ein ganzzahliges Vielfaches von Gerätepixeln pro Quellpixel.
+Skalierte Bitmaps verwenden standardmäßig weiches Sampling. Setzen Sie `Sampling: core.ImageSamplingNearest`, um die harten Kanten von Pixel-Art und Pixelpuffern zu erhalten. Apple-Plattformen, Windows, Linux, Android und das Web unterstützen diese Einstellung; HarmonyOS und Mini-Programme wenden sie ebenfalls an, allerdings wurde ihre Ausgabe noch nicht auf Geräten geprüft. Für exakte Pixelkanten in einem Browser mit CSS `pixelated` skalieren Sie auf ein ganzzahliges Vielfaches von Gerätepixeln pro Quellpixel.
 
 `Source` deklariert die Größe, die das Layout verwendet: eine Dimension leitet die andere ab, und ein Bild ohne Größenangabe ist 0 mal 0, bis sein Style es bemisst. `core.ImageSource{Data: data, Size: core.Size{Width: 24, Height: 24}}` zeigt mit `go:embed` eingebettete Bytes an, und `Size` gibt einem SVG seine intrinsische Größe.
 
-Mit [`desktop.WindowPointerPainted`](services.md) lässt `HitTestAlpha: 0.5` den Zeiger unter macOS und Windows durch Pixel hindurch, die weniger als halb deckend sind. TSX setzt denselben Schwellenwert mit `hitTestAlpha`.
+Mit [`desktop.WindowPointerPainted`](services.md) lässt `HitTestAlpha: 0.5` den Zeiger unter macOS und Windows durch Pixel hindurch, die weniger als halb deckend sind.
 
 ## Frames, die die App zeichnet
 

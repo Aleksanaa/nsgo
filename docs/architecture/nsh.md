@@ -19,8 +19,7 @@ Each subject records the departures of its own area ([by subject](#departures-by
 
 | NSH | NSGo | Why |
 | --- | --- | --- |
-| A Rust core; apps in TSX, Rust components optional | A Go core; apps in Go, TSX on top of it | Go apps are native code compiled with the engine |
-| QuickJS, a C library, runs every native app | moejs, written in Go, runs TSX apps only, and the page's engine on the web as NSH's | No C and no cgo on any target |
+| A Rust core; apps in TSX, Rust components optional | A Go core; apps in Go, TSX in [nsgo-tsx](https://github.com/nsgo-dev/nsgo-tsx) on top of it | Go apps are native code compiled with the engine |
 | The `taffy` crate | A Go port of Taffy 0.15's algorithms | Go has no Taffy; its fixtures prove the port |
 
 ### Go's API shape
@@ -84,15 +83,14 @@ NSGo departs from NSH and from MyGo in the same direction.
 
 ## What NSGo leaves out
 
-- The standard modules (`fs/promises`, `process`, `net`, `buffer`, ...) and WebSockets. Go apps use Go's libraries with `Scope.Post`, and TSX modules reach the host app instead.
+- The standard modules (`fs/promises`, `process`, `net`, `buffer`, ...) and WebSockets. Go apps use Go's libraries with `Scope.Post`.
 - `EngineContext`, since a host gives each engine's app function its values directly.
-- QuickJS's bytecode in packages: bundles carry source ([TSX](tsx.md#the-engines)).
 - The GPUI backend and the LayerFS trial.
 - 32-bit Android (`armeabi-v7a`), since Go links android/arm only with cgo and an NDK.
 
 ## Reading NSH's releases
 
-NSGo has grown from NSH and now goes its own way (decided by the user, 2026-11-08): TSX above all may depart from it, and no test runs NSH's apps, its compat cases or anything else from its checkout. Its releases stay a source of designs to port when they suit NSGo. NSH's checkout (`../nsh`, [contributing](../public/en/contributing.md#nsh)) is at the latest release tag, 0.5.0, and the [roadmap](../roadmap.md) lists what NSGo may still take from that release. The gallery goes its own way too: its index has Primitives and Components as groups of their own and no search (decided by the user, 2026-11-03), related components share a demo named after the first, such as `Button` with the toggles and `Checkbox` with `Radio` and `Switch` (2026-11-08), and it lists only the components NSGo has. To read a new release:
+NSGo has grown from NSH and now goes its own way (decided by the user, 2026-11-08): no test runs NSH's apps, its compat cases or anything else from its checkout. Its releases stay a source of designs to port when they suit NSGo. NSH's checkout (`../nsh`, [contributing](../public/en/contributing.md#nsh)) is at the latest release tag, 0.5.0, and the [roadmap](../roadmap.md) lists what NSGo may still take from that release. The gallery goes its own way too: its index has Primitives and Components as groups of their own and no search (decided by the user, 2026-11-03), related components share a demo named after the first, such as `Button` with the toggles and `Checkbox` with `Radio` and `Switch` (2026-11-08), and it lists only the components NSGo has. To read a new release:
 
 1. In NSH's checkout, run `git fetch --tags --force` and check out the release's tag.
 2. Read `git log <old tag>..<new tag>` there and the pages of `nsh/docs/dev/` it changed.
@@ -117,4 +115,3 @@ NSGo has grown from NSH and now goes its own way (decided by the user, 2026-11-0
 | Performance | [Where Go departs from NSH](performance.md#where-go-departs-from-nsh) |
 | Embedding | [Departures from NSH](embedding.md#departures-from-nsh) |
 | Testing | [The model](testing.md#the-model) |
-| TSX | [Where this departs from NSH](tsx.md#where-this-departs-from-nsh) |

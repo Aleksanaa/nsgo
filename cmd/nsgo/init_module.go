@@ -18,8 +18,8 @@ import (
 	"text/template"
 )
 
-// nsgoTemplates are the module templates in NSGo's own module, nsgoModule, which init takes by name, such as nsgo init tsx myapp, at nsgoTemplateVersion.
-var nsgoTemplates = []string{"tsx", "tsx-mixed", "server-todolist", "server-tsx-todolist"}
+// nsgoTemplates are the module templates in NSGo's own module, nsgoModule, which init takes by name, such as nsgo init server-todolist myapp, at nsgoTemplateVersion.
+var nsgoTemplates = []string{"server-todolist"}
 
 // nsgoTemplateVersion is the version of NSGo's module whose templates an nsgo of version tool writes: its own, so that a template matches the tool and the go.mod init pins, or main's for a development build, which has no version the module proxy serves.
 func nsgoTemplateVersion(tool string) string {

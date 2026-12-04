@@ -21,7 +21,7 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// Tool plugins are Go tools the app's module pins in go.mod and nsgo.yaml enables under plugins, which nsgo runs at points of build, dev, check and test, speaking package toolplugin's protocol: TSX's, tsx/cmd/nsgo-tsx, compiles an app's TSX into its builds that way, so the tool links none of it (docs/architecture/tool.md#plugins).
+// Tool plugins are Go tools the app's module pins in go.mod and nsgo.yaml enables under plugins, which nsgo runs at points of build, dev, check and test, speaking package toolplugin's protocol: nsgo-tsx's (github.com/nsgo-dev/nsgo-tsx/cmd/nsgo-tsx) compiles an app's TSX into its builds that way, so the tool links none of it (docs/architecture/tool.md#plugins).
 
 // plugin is one of the app's tool plugins.
 type plugin struct {

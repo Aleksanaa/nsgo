@@ -1,6 +1,6 @@
 ---
 title: "Kata, pengujian, dan publikasi"
-description: "Menerjemahkan apa yang diucapkan komponen, mengujinya seperti pengguna, dan menawarkannya ke aplikasi Go serta TSX."
+description: "Menerjemahkan apa yang diucapkan komponen, mengujinya seperti pengguna, dan menawarkannya ke aplikasi lain."
 group: Menulis komponen
 order: 74
 ---
@@ -52,12 +52,3 @@ Pustaka komponen adalah sebuah modul Go: aplikasi melakukan `go get` dan mengimp
 
 Halaman [Komponen](https://nsgo.dev/components/) di situs ini mencantumkan pustaka yang dapat digunakan orang lain; tambahkan dokumen dan tangkapan layar ke `docs/public/components/` untuk menawarkan pustaka Anda.
 
-Aplikasi TSX dapat mengakses komponen Go setelah didaftarkan, di dalam fungsi `init`:
-
-```go
-func init() {
-	tsx.Register("example.com/chips", map[string]core.Node{"Toggle": Toggle{}})
-}
-```
-
-`import { Toggle } from "example.com/chips"` kemudian menerima field-fieldnya sebagai props ([Aplikasi TSX](../tsx.md#go-dari-tsx)).

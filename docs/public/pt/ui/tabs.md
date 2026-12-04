@@ -23,7 +23,7 @@ ui.Tabs[string]{
 
 ## Variantes e tamanhos
 
-`Variant` é `TabsSegmented` (o padrão, um indicador elevado em uma trilha rebaixada) ou `TabsUnderline` (uma linha de destaque sob a aba selecionada). Um sublinhado pode definir `IndicatorColor` e usar `IndicatorFit: TabsIndicatorContent` para acompanhar seu rótulo e ícone em vez da aba inteira; em TSX, eles são `indicatorColor` e `indicatorFit="content"`. `Size` é `SizeDefault`, `SizeSmall` ou `SizeLarge`, e `Equal` dá a todas as abas a mesma largura em vez de ajustá-las ao rótulo.
+`Variant` é `TabsSegmented` (o padrão, um indicador elevado em uma trilha rebaixada) ou `TabsUnderline` (uma linha de destaque sob a aba selecionada). Um sublinhado pode definir `IndicatorColor` e usar `IndicatorFit: TabsIndicatorContent` para acompanhar seu rótulo e ícone em vez da aba inteira. `Size` é `SizeDefault`, `SizeSmall` ou `SizeLarge`, e `Equal` dá a todas as abas a mesma largura em vez de ajustá-las ao rótulo.
 
 ```go preview=tabs/underline
 ui.Tabs[string]{Variant: ui.TabsUnderline, Equal: true, Size: ui.SizeSmall, Options: tabs, Value: section.Get, OnChange: section.Set}
@@ -39,7 +39,7 @@ Use `OptionsFunc` quando as abas seguirem um signal. O NSGo atualiza as linhas n
 
 Defina `ShellTab.TextFunc` para títulos de abas que seguem o idioma ou o estado do aplicativo e `TabShell.LabelFunc` para o nome acessível da barra. Mudar um título preserva a seção selecionada e a aba existente, desde que seu ícone continue o mesmo.
 
-`mobile.TabBar` é a barra de abas do sistema no iOS e no Android, com `Items`, `Selected`, `OnChange` e, opcionalmente, `Edge` (`mobile.TabBarBottom`, `mobile.TabBarLeading`, `mobile.TabBarTrailing` ou `mobile.TabBarAutomatic`) / `EdgeFunc`. Cada `mobile.TabBarItem` aceita um `Title` e um nome de ícone da plataforma em `Icon`; `SVG: lucide.House()` é exibido sempre que `Icon` não nomeia um SF Symbol no iOS ou um drawable no Android, ajustado a 24 pontos e colorido conforme a seleção. Em TSX, `svg` aceita um documento SVG e `edge` aceita `"bottom"`, `"leading"`, `"trailing"` ou `"automatic"`. Em outros lugares, `mobile.TabBar` não ocupa espaço, então mostre `ui.Tabs` ali.
+`mobile.TabBar` é a barra de abas do sistema no iOS e no Android, com `Items`, `Selected`, `OnChange` e, opcionalmente, `Edge` (`mobile.TabBarBottom`, `mobile.TabBarLeading`, `mobile.TabBarTrailing` ou `mobile.TabBarAutomatic`) / `EdgeFunc`. Cada `mobile.TabBarItem` aceita um `Title` e um nome de ícone da plataforma em `Icon`; `SVG: lucide.House()` é exibido sempre que `Icon` não nomeia um SF Symbol no iOS ou um drawable no Android, ajustado a 24 pontos e colorido conforme a seleção. Em outros lugares, `mobile.TabBar` não ocupa espaço, então mostre `ui.Tabs` ali.
 
 `ui.SidebarShell` mantém o que sua barra lateral, rodapé, cabeçalhos, conteúdo e painel direito contêm afastado das áreas seguras esquerda e direita por conta própria, com seus fundos se estendendo até as bordas da janela, então `core.EnvSafeArea` nesses lados é 0 dentro deles, e `ui.NavHeader` adiciona a área segura lateral ao seu padding. O conteúdo de uma `ui.NavPage` ou de uma seção de `TabShell` se mantém afastado da área segura por conta própria, com `PaddingEnv`, para que o que deve ir até as bordas, como uma imagem de sangria total, possa ir.
 

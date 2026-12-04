@@ -42,8 +42,6 @@ Aralık veya adım değiştiğinde, örneğin bir video süresini bildirdiğinde
 ui.Slider{Value: position.Get, OnChange: position.Set, MaxFunc: duration.Get, Label: "Position"}
 ```
 
-TSX'te `min={minimum()}`, `max={duration()}` ve `step={step()}` sinyallerini yerinde izler; `max={0}`, 0 döndüren bir `MaxFunc` gibi aralığı daraltır.
-
 ## Yön
 
 `Axis: base.Vertical` kaydırıcıyı dikey hale getirir ve en küçük değeri alta koyar; ona `Style` içinde bir yükseklik verin. `Inverted` en küçük değeri öbür uca koyar: dikey bir kaydırıcının üstüne, yatay bir kaydırıcının sonuna. İz boyunca ok tuşları bu yönü izler. `ui.Progress` aynı `Axis` ve `Inverted` alanlarını kabul eder.

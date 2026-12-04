@@ -259,7 +259,7 @@ s.Accessible = core.SecretAfterFirstUnlockThisDeviceOnly
 err := s.Set("refresh-token", token)
 ```
 
-`nsgotest`는 앱의 비밀 정보를 메모리의 `App.Secrets`에 보관하고, `nsgotest.Secrets`로 일부 비밀 정보를 가진 채 테스트를 시작할 수 있으므로 테스트가 컴퓨터의 키체인에 손대는 일은 없습니다. TSX 패키지는 `secrets` 기능(capability)으로 자체 서비스 아래의 저장소에 접근합니다.
+`nsgotest`는 앱의 비밀 정보를 메모리의 `App.Secrets`에 보관하고, `nsgotest.Secrets`로 일부 비밀 정보를 가진 채 테스트를 시작할 수 있으므로 테스트가 컴퓨터의 키체인에 손대는 일은 없습니다.
 
 ## 네트워킹
 
@@ -450,9 +450,9 @@ macOS와 Windows에서 `WindowFrame{Animated: true}`는 보이는 패널을 새 
 desktop.OpenPanel(cx, desktop.PanelOptions{Width: 600, Height: 400, PointerEvents: desktop.WindowPointerPainted}, Pet)
 ```
 
-macOS와 Windows에서 painted 창 안의 이미지는 `Image.HitTestAlpha`(TSX `hitTestAlpha`)를 0보다 크고 1 이하인 값으로 설정할 수 있습니다. 예를 들어 0.5는 불투명도가 절반 이상인 그림 픽셀에서 포인터를 받습니다. 이 임계값은 이미지의 `OnPress`에도 적용됩니다. 뷰의 배경이나 테두리는 여전히 그려진 것으로 간주됩니다. 0은 이미지 뷰 전체를 사용하며, Linux의 이미지도 마찬가지입니다.
+macOS와 Windows에서 painted 창 안의 이미지는 `Image.HitTestAlpha`를 0보다 크고 1 이하인 값으로 설정할 수 있습니다. 예를 들어 0.5는 불투명도가 절반 이상인 그림 픽셀에서 포인터를 받습니다. 이 임계값은 이미지의 `OnPress`에도 적용됩니다. 뷰의 배경이나 테두리는 여전히 그려진 것으로 간주됩니다. 0은 이미지 뷰 전체를 사용하며, Linux의 이미지도 마찬가지입니다.
 
-painted macOS 창에서 `Video.HitTestAlpha`(TSX `hitTestAlpha`)는 디코딩된 비디오 프레임에 같은 임계값을 적용합니다. `Controls`가 꺼져 있고 변환되지 않은 비디오 트랙, 예를 들어 데스크톱 펫을 위한 알파 채널이 있는 HEVC에서 동작합니다. 0, 사용할 수 없는 프레임, 그리고 다른 데스크톱 호스트에서는 비디오 뷰의 경계를 사용합니다.
+painted macOS 창에서 `Video.HitTestAlpha`는 디코딩된 비디오 프레임에 같은 임계값을 적용합니다. `Controls`가 꺼져 있고 변환되지 않은 비디오 트랙, 예를 들어 데스크톱 펫을 위한 알파 채널이 있는 HEVC에서 동작합니다. 0, 사용할 수 없는 프레임, 그리고 다른 데스크톱 호스트에서는 비디오 뷰의 경계를 사용합니다.
 
 `desktop.NewTray`는 macOS, Windows, Linux에서 `TrayOptions.View`로 실시간 아이콘을 그릴 수 있습니다. Windows는 뷰의 투명 렌더링을 알림 영역의 아이콘 크기에 맞추고, Linux는 KDE Plasma나 GNOME의 AppIndicator 확장 같은 StatusNotifierItem 호스트가 쓰는 아이콘 크기로 그립니다. 둘 다 뷰가 바뀌거나 이미지 로드가 끝나면 갱신합니다. 동작에는 `TrayOptions.OnClick`, `Panel`, `Menu`를 사용하세요.
 
@@ -528,7 +528,7 @@ cx.RequestAnimationFrame(loop)
 
 ## 사운드 제한
 
-엔진의 제한을 변경하려면 사운드를 로드하기 전에 `audio.SetSoundLimits(cx, audio.SoundLimits{MaxSounds: 200, MaxDuration: 20 * time.Second})`를 사용하세요. `MaxEncodedBytes`, `MaxDecodedBytes`, `MaxPlaybacks`도 설정할 수 있습니다. 0인 필드는 기본값을 사용합니다. 기본값은 사운드당 인코딩 8 MiB와 5초, 소스 64개, 전체 사운드 합계 디코딩 16 MiB, 출력당 겹쳐 재생 32개입니다. 기존 사운드는 로드된 상태로 남으며 새 제한에 포함됩니다. 제한된 스코프는 엔진 예산 내에서 기본 제한을 유지합니다. 서명된 TSX 패키지의 `nsgo/audio` 사운드는 Go 앱이 무엇을 설정했든 기본 제한에 걸리는 반면, 앱 자체의 TSX는 Go 앱의 제한을 따릅니다. Android의 SoundPool은 제한과 관계없이 한 번에 최대 32개의 사운드를 재생하며 각 사운드에서 최대 1 MiB를 디코딩합니다.
+엔진의 제한을 변경하려면 사운드를 로드하기 전에 `audio.SetSoundLimits(cx, audio.SoundLimits{MaxSounds: 200, MaxDuration: 20 * time.Second})`를 사용하세요. `MaxEncodedBytes`, `MaxDecodedBytes`, `MaxPlaybacks`도 설정할 수 있습니다. 0인 필드는 기본값을 사용합니다. 기본값은 사운드당 인코딩 8 MiB와 5초, 소스 64개, 전체 사운드 합계 디코딩 16 MiB, 출력당 겹쳐 재생 32개입니다. 기존 사운드는 로드된 상태로 남으며 새 제한에 포함됩니다. 제한된 스코프는 엔진 예산 내에서 기본 제한을 유지합니다. Android의 SoundPool은 제한과 관계없이 한 번에 최대 32개의 사운드를 재생하며 각 사운드에서 최대 1 MiB를 디코딩합니다.
 
 ## 전체 화면
 
@@ -548,7 +548,7 @@ cx.Speak("Guten Morgen", core.Voice{Lang: "de-DE", Rate: 0.8}, func(stopped bool
 })
 ```
 
-`Rate`와 `Pitch`는 0.5부터 2까지이며, 1은 음성 고유의 값입니다. `cx.Voices("ja", ...)`는 언어에 대해 설치된 음성을 나열하므로, 앱은 사용자에게 없는 음성을 설치하도록 요청하거나 음성을 고르게 할 수 있으며, 고른 음성의 `ID`를 `core.Voice`에 넣습니다. 브라우저는 사용자가 페이지에서 무언가를 누른 뒤에만 말하며, 그 전에는 `core.SpeakNotAllowed`로 실패합니다. TSX 패키지의 Go 컴포넌트는 `text_to_speech` 기능(capability)이 있어야만 말합니다.
+`Rate`와 `Pitch`는 0.5부터 2까지이며, 1은 음성 고유의 값입니다. `cx.Voices("ja", ...)`는 언어에 대해 설치된 음성을 나열하므로, 앱은 사용자에게 없는 음성을 설치하도록 요청하거나 음성을 고르게 할 수 있으며, 고른 음성의 `ID`를 `core.Voice`에 넣습니다. 브라우저는 사용자가 페이지에서 무언가를 누른 뒤에만 말하며, 그 전에는 `core.SpeakNotAllowed`로 실패합니다.
 
 ## 오디오 반복 재생
 
@@ -599,7 +599,7 @@ cx.AuthSession(func(redirect string) string {
 })
 ```
 
-리디렉션은 스킴이 설정된 경우 `com.example.app:/oauth2redirect`이고(Windows, Linux, Android에서는 OS가 콜백을 실행 중인 앱에 전달하도록 `nsgo.yaml`의 `url_schemes`에 스킴이 있어야 합니다. macOS, iOS, watchOS의 시스템 세션은 그 선언 없이도 콜백을 받습니다), 데스크톱의 루프백에서는 `http://127.0.0.1:<port>/oauth2redirect`이므로, 둘 다 제공자에 등록하세요. 종종 각각 별도의 클라이언트로 등록합니다. 루프백만 사용하려면 `Scheme`을 비워 두고, 앱의 연결된 도메인(associated domain)을 사용하려면 `Host`와 함께 `https`로 설정하세요. 이는 iOS 17.4, macOS 14.4, watchOS 10.4가 받습니다. watchOS는 스킴이나 연결된 HTTPS 도메인이 필요합니다. 루프백 대체 수단이 없으며, NSGo의 기존 watchOS 26 최소 버전이 여전히 적용됩니다. 닫힌 브라우저 탭은 루프백 세션에 아무것도 알려 주지 않으므로 `Timeout`이나 취소 버튼을 제공하세요. `Ephemeral`은 macOS, iOS, watchOS에 브라우저의 쿠키를 공유하지 말도록 요청하고, Android에서는 브라우저가 지원하는 경우 비공개 Custom Tab을 요청합니다. Android에서 쿠키 격리를 가정하지 마세요. tvOS와 미니 프로그램은 현재 `core.AuthUnavailable`로 응답합니다. TSX에서 `AuthSession.start(url, options)`는 `auth_session` 기능(capability)이 필요하며, `result`가 콜백으로 resolve되거나 취소되면 null로 resolve되는 세션을 제공합니다.
+리디렉션은 스킴이 설정된 경우 `com.example.app:/oauth2redirect`이고(Windows, Linux, Android에서는 OS가 콜백을 실행 중인 앱에 전달하도록 `nsgo.yaml`의 `url_schemes`에 스킴이 있어야 합니다. macOS, iOS, watchOS의 시스템 세션은 그 선언 없이도 콜백을 받습니다), 데스크톱의 루프백에서는 `http://127.0.0.1:<port>/oauth2redirect`이므로, 둘 다 제공자에 등록하세요. 종종 각각 별도의 클라이언트로 등록합니다. 루프백만 사용하려면 `Scheme`을 비워 두고, 앱의 연결된 도메인(associated domain)을 사용하려면 `Host`와 함께 `https`로 설정하세요. 이는 iOS 17.4, macOS 14.4, watchOS 10.4가 받습니다. watchOS는 스킴이나 연결된 HTTPS 도메인이 필요합니다. 루프백 대체 수단이 없으며, NSGo의 기존 watchOS 26 최소 버전이 여전히 적용됩니다. 닫힌 브라우저 탭은 루프백 세션에 아무것도 알려 주지 않으므로 `Timeout`이나 취소 버튼을 제공하세요. `Ephemeral`은 macOS, iOS, watchOS에 브라우저의 쿠키를 공유하지 말도록 요청하고, Android에서는 브라우저가 지원하는 경우 비공개 Custom Tab을 요청합니다. Android에서 쿠키 격리를 가정하지 마세요. tvOS와 미니 프로그램은 현재 `core.AuthUnavailable`로 응답합니다.
 
 Android는 일치하는 콜백을 일반 `OnOpenLinks`보다 먼저 소비하며, 콜백 없이 돌아오면 세션이 취소로 끝납니다. 콜백은 앱이 소유한 비공개 스킴을 사용해야 합니다. 빈 스킴, HTTPS 콜백 또는 선언되지 않은 스킴은 `core.AuthUnavailable`을 반환하며, 로그인 세션 이전에 빌드된 Android 런타임도 마찬가지입니다.
 
@@ -609,7 +609,7 @@ Android는 일치하는 콜백을 일반 `OnOpenLinks`보다 먼저 소비하며
 
 미니 프로그램은 대신 `cx.SignInMiniProgram(core.MiniProgramSignInOptions{}, done)`을 사용합니다. 콜백은 `Platform`(`MiniProgramWeChat`, `MiniProgramQQ`, `MiniProgramDouyin` 또는 `MiniProgramAlipay`)과 비어 있지 않고 수명이 짧은 `Code`를 가진 `core.MiniProgramCredential`을 받습니다. 호스트의 코드 교환을 위해 이를 서버로 보내고, 앱 시크릿은 서버에 보관하세요. 이는 프로필 정보를 요청하지 않는 `wx.login`/`qq.login`/`tt.login`, 또는 Alipay의 기본 `auth_base` 인증입니다. URL을 열거나 OAuth URL 빌더를 실행하지 않습니다.
 
-`cx.Env().CanSignInMiniProgram()`은 호스트 API의 사용 가능 여부를 보고합니다. 다른 타깃은 `core.MiniProgramSignInUnavailable`로 응답하고, `core.AccessMiniProgramSignIn`이 없는 코드는 `AccessDenied`를 받습니다. Douyin은 기본적으로 조용히 요청합니다. 로그인하지 않은 호스트는 `MiniProgramSignInNotSignedIn`을 반환하며, `MiniProgramSignInOptions{Prompt: true}`는 호스트 계정 로그인 창을 허용합니다. 그 창을 닫으면 `MiniProgramSignInCancelled`가 반환됩니다. 익명 기기 코드는 절대 로그인한 사용자로 간주되지 않습니다. 테스트는 `nsgotest.Environment(core.Environment{MiniProgramSignIn: true})`와 `app.MiniProgramSignIn`을 설정하며, `app.MiniProgramSignIns`가 요청을 기록합니다. TSX는 미니 프로그램에서 실행되지 않습니다.
+`cx.Env().CanSignInMiniProgram()`은 호스트 API의 사용 가능 여부를 보고합니다. 다른 타깃은 `core.MiniProgramSignInUnavailable`로 응답하고, `core.AccessMiniProgramSignIn`이 없는 코드는 `AccessDenied`를 받습니다. Douyin은 기본적으로 조용히 요청합니다. 로그인하지 않은 호스트는 `MiniProgramSignInNotSignedIn`을 반환하며, `MiniProgramSignInOptions{Prompt: true}`는 호스트 계정 로그인 창을 허용합니다. 그 창을 닫으면 `MiniProgramSignInCancelled`가 반환됩니다. 익명 기기 코드는 절대 로그인한 사용자로 간주되지 않습니다. 테스트는 `nsgotest.Environment(core.Environment{MiniProgramSignIn: true})`와 `app.MiniProgramSignIn`을 설정하며, `app.MiniProgramSignIns`가 요청을 기록합니다.
 
 사용자가 이미 다른 곳(예: 자신의 브라우저)에서 로그인한 상태로 웹 뷰를 로그인시켜야 하는 앱은 `cx.SetWebCookies`로 그 로그인의 쿠키를 쓴 다음 페이지를 로드합니다. 여기에는 페이지 스크립트가 설정할 수 없는 HttpOnly 쿠키도 포함되며, done은 저장소가 쿠키를 보유하게 되면 실행됩니다. 저장소는 앱의 모든 웹 뷰가 공유하는 영구 저장소이므로 `Expires`가 있는 쿠키는 앱보다 오래 남습니다. 시크릿(Incognito) 뷰는 이 쿠키를 보지 못하지만, 앱마다 저장소를 하나만 유지하는 Android는 예외입니다. HarmonyOS, 웹, tvOS, watchOS는 `Unavailable`로 응답합니다.
 
@@ -701,7 +701,7 @@ cx.Purchase("com.example.pro.monthly", core.PurchaseOptions{AccountToken: userUU
 
 `FinishTransaction`은 이미 완료된 트랜잭션에 대해 `PurchaseNotFound`를 반환하며, `CurrentEntitlements`가 반환한 트랜잭션도 마찬가지입니다. 완료된 비소모성 항목은 계속 소유한 상태로 남습니다.
 
-앱이 시작될 때 `OnPurchaseUpdate`를 등록하세요. 핸들러가 등록되기 전에 온 업데이트는 첫 번째 핸들러를 기다립니다. `cx.CurrentEntitlements`는 실행 시 잠금을 해제할 수 있도록 사용자가 현재 소유한 것을 응답하며, 구매 복원 버튼은 `cx.SyncPurchases`를 호출하고, 이 호출은 사용자에게 로그인을 요청할 수 있습니다. `AccountToken`은 트랜잭션과 App Store의 서버 알림이 전달하는 앱 자체의 UUID입니다. macOS는 Mac App Store 빌드에서만 판매하며, App Clip은 아무것도 판매하지 않습니다. Android, watchOS, Windows, Linux, 웹, 미니 프로그램은 현재 `PurchasesUnavailable`로 응답합니다. 구매는 `nsgotest`로 테스트하세요. `Products`, `PurchaseAnswer`, `UpdatePurchase`, `UnfinishedTransactions`가 스토어를 대신합니다. `app.PurchaseRequests`는 스토어 작업을 `nsgotest.PurchaseRequest` 값으로 기록합니다. TSX에서 `Purchases` 모듈은 `purchases` 기능(capability)이 필요합니다. `purchase`는 `{ status: "purchased", transaction }`, `"pending"` 또는 `"cancelled"`로 resolve되며, `on("update", listener)`가 업데이트를 받습니다.
+앱이 시작될 때 `OnPurchaseUpdate`를 등록하세요. 핸들러가 등록되기 전에 온 업데이트는 첫 번째 핸들러를 기다립니다. `cx.CurrentEntitlements`는 실행 시 잠금을 해제할 수 있도록 사용자가 현재 소유한 것을 응답하며, 구매 복원 버튼은 `cx.SyncPurchases`를 호출하고, 이 호출은 사용자에게 로그인을 요청할 수 있습니다. `AccountToken`은 트랜잭션과 App Store의 서버 알림이 전달하는 앱 자체의 UUID입니다. macOS는 Mac App Store 빌드에서만 판매하며, App Clip은 아무것도 판매하지 않습니다. Android, watchOS, Windows, Linux, 웹, 미니 프로그램은 현재 `PurchasesUnavailable`로 응답합니다. 구매는 `nsgotest`로 테스트하세요. `Products`, `PurchaseAnswer`, `UpdatePurchase`, `UnfinishedTransactions`가 스토어를 대신합니다. `app.PurchaseRequests`는 스토어 작업을 `nsgotest.PurchaseRequest` 값으로 기록합니다. `purchase`는 `{ status: "purchased", transaction }`, `"pending"` 또는 `"cancelled"`로 resolve되며, `on("update", listener)`가 업데이트를 받습니다.
 
 ## 화면 방향
 
@@ -791,7 +791,7 @@ android:
   permissions: [ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION, FOREGROUND_SERVICE, FOREGROUND_SERVICE_LOCATION]
 ```
 
-iOS와 watchOS는 위치와 모션을, macOS는 위치를, tvOS는 한 번에 하나의 위치를, Android는 프레임워크 자체 제공자를 통해 둘 다 제공합니다. Linux는 시스템 버스의 GeoClue 2에서 위치와 스트림을 가져오며, 그 에이전트는 앱의 첫 요청이 시작될 때 사용자에게 묻습니다. GeoClue는 요청 창 없이는 물어볼 수 없으므로, 그 실행에서 앱이 요청하기 전까지 권한은 아직 묻지 않은 상태로 읽히며, 백그라운드 위치는 사용할 수 없습니다. Windows는 WinRT의 `Geolocator`에서 가져옵니다. 앱에 대해 위치가 꺼져 있는 동안 권한은 거부로 읽히고, 그 실행에서 앱이 요청해 허용되면 허용으로, 그 밖에는 아직 묻지 않은 상태로 읽히며, 그곳에서도 백그라운드 위치는 사용할 수 없습니다. 보안 브라우저는 지오로케이션 위치와, 모바일에서는 가속도계, 자이로스코프, 융합 모션 측정값을 제공합니다. Safari에서는 누르기 핸들러에서 `cx.RequestPermission(core.PermissionMotion, done)`을 호출하세요. 브라우저는 `navigator.geolocation`이 없으면 위치를, 데스크톱에서와 자력계 스트림에 대해서는 모션을 사용할 수 없다고 보고합니다. TSX에서 `Sensors`는 패키지 기능 `location`, `backgroundLocation`, `motion` 하에서 `permission`, `requestPermission`, `locate`, `watchLocation`, `watchMotion`을 가지며, 밀리초 단위를 사용합니다.
+iOS와 watchOS는 위치와 모션을, macOS는 위치를, tvOS는 한 번에 하나의 위치를, Android는 프레임워크 자체 제공자를 통해 둘 다 제공합니다. Linux는 시스템 버스의 GeoClue 2에서 위치와 스트림을 가져오며, 그 에이전트는 앱의 첫 요청이 시작될 때 사용자에게 묻습니다. GeoClue는 요청 창 없이는 물어볼 수 없으므로, 그 실행에서 앱이 요청하기 전까지 권한은 아직 묻지 않은 상태로 읽히며, 백그라운드 위치는 사용할 수 없습니다. Windows는 WinRT의 `Geolocator`에서 가져옵니다. 앱에 대해 위치가 꺼져 있는 동안 권한은 거부로 읽히고, 그 실행에서 앱이 요청해 허용되면 허용으로, 그 밖에는 아직 묻지 않은 상태로 읽히며, 그곳에서도 백그라운드 위치는 사용할 수 없습니다. 보안 브라우저는 지오로케이션 위치와, 모바일에서는 가속도계, 자이로스코프, 융합 모션 측정값을 제공합니다. Safari에서는 누르기 핸들러에서 `cx.RequestPermission(core.PermissionMotion, done)`을 호출하세요. 브라우저는 `navigator.geolocation`이 없으면 위치를, 데스크톱에서와 자력계 스트림에 대해서는 모션을 사용할 수 없다고 보고합니다.
 
 ## 오디오
 
@@ -817,8 +817,6 @@ iOS에서 `AudioQueue`처럼 `audio`와 `Video` 밖에서 재생하는 라이브
 
 효과음을 소리 없이 시작하려면 `audio.Voice{Muted: true}`를, 재생 중인 효과음을 무음으로 만들려면 `playback.SetVolume(0)`을 사용하세요. 긴 오디오의 경우 `audio.NewPlayer`가 소스를 스트리밍하고, `player.SetMuted(true)`는 재생을 계속하면서 출력을 무음으로 만듭니다. 음소거를 해제하면 플레이어에 설정된 볼륨이 복원됩니다. `Voice.Volume`과 `Player.SetVolume`에서 0은 기본 최대 볼륨을 뜻합니다.
 
-TSX에서 `nsgo/audio`는 `audio` 패키지 기능으로 제한되는 `supported()`와 `loadSound(uri)`를 제공합니다. `loadSound`는 사운드로 resolve되며, 그 `play({ volume, rate, pan, loop, muted })`는 `setVolume`, `setRate`, `stop`과 반응형 `ended`를 가진 재생을 반환합니다. 그곳에서는 볼륨 0이 무음입니다. 거부된 로드는 `Error`로 reject되며, 그 `reason`은 `quota-exceeded` 같은 오디오 오류의 이름이고, `code`는 기능이 없으면 `ERR_ACCESS_DENIED`, 제한을 넘으면 `ERR_NSH_QUOTA_EXCEEDED`, 오디오를 재생할 수 없는 곳에서는 `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`입니다. 사운드는 `close()`로 또는 그 뷰가 사라질 때만 해제됩니다. 샌드박스에서는 각 로드가 실패하거나 그 사운드가 닫힐 때까지 `Limits.Sounds`(기본값 256)에 포함됩니다.
-
 ## 게임패드
 
 `gamepad` 패키지는 W3C Standard Gamepad 레이아웃(`ButtonSouth`/`ButtonA`부터 `ButtonHome`까지, `AxisLeftX`/`AxisLeftY`/`AxisRightX`/`AxisRightY`)으로 연결된 게임 컨트롤러를 읽습니다. `cx.Env().SupportsGamepads()`는 타깃이 컨트롤러를 지원하는지 보고합니다(macOS, iOS, Windows, Linux, Android, 그리고 Gamepad API가 있는 브라우저).
@@ -841,7 +839,7 @@ loop = func(time.Time) {
 cx.RequestAnimationFrame(loop)
 ```
 
-컨트롤러로 네이티브 포커스 정지 지점을 탐색하도록 하려면 `gamepad.EnableFocusNavigation(cx)`를 호출하세요(D-패드와 왼쪽 스틱이 포커스를 이동하고, `ButtonSouth`는 포커스된 컨트롤을 활성화하며, `ButtonEast`는 뒤로 가기를 실행합니다). 게임 플레이 중인 뷰는 마운트되어 있는 동안 포커스 탐색을 일시 정지하도록 `gamepad.CaptureInput(cx)`를 호출합니다. TSX에서 `nsgo/gamepad`는 `gamepad` 패키지 기능으로 제한되는 `supported()`, `pads()`, `state(id)`, `Button`, `Axis`를 제공합니다.
+컨트롤러로 네이티브 포커스 정지 지점을 탐색하도록 하려면 `gamepad.EnableFocusNavigation(cx)`를 호출하세요(D-패드와 왼쪽 스틱이 포커스를 이동하고, `ButtonSouth`는 포커스된 컨트롤을 활성화하며, `ButtonEast`는 뒤로 가기를 실행합니다). 게임 플레이 중인 뷰는 마운트되어 있는 동안 포커스 탐색을 일시 정지하도록 `gamepad.CaptureInput(cx)`를 호출합니다.
 
 ## 오디오 타이밍
 
@@ -882,6 +880,6 @@ if cx.Env().CanUseGameServices() {
 
 `cx.RequestPreciseLocation("route", done)`은 정확한 위치 권한을 명시적으로 요청하고 위치가 아닌 boolean으로 응답합니다. `apple.info`에 `NSLocationTemporaryUsageDescriptionDictionary: {route: Explains why this feature needs precision.}`를 선언하세요. Android에는 coarse와 fine 권한이 모두 필요합니다. false 응답이어도 대략적인 위치 권한은 허용된 상태로 남을 수 있습니다.
 
-`cx.WatchBackgroundMotion(core.BackgroundMotionOptions{Motion: core.MotionOptions{}, Duration: 20 * time.Second, NotificationTitle: "Recording motion"}, sample, failed)`은 기간이 한정된 실시간 스트림을 요청합니다. `AccessMotion`과 `AccessBackgroundMotion`이 필요하며, TSX 패키지는 `motion`과 `backgroundMotion`을 선언합니다. iOS는 실행 임대(lease)를 더 일찍 만료시킬 수 있습니다. Android 앱은 `android.background_motion: true`를 설정하고 `FOREGROUND_SERVICE`를 선언합니다. 비고정(nonsticky) 서비스는 요청한 기간이 더 길더라도 3분 안에 중지됩니다. 기간 만료나 OS에 의한 만료는 `SensorTimedOut`을 보고합니다. 중지/해제는 제공자와 임대를 종료하며, 종료 후에는 아무것도 기록하지 않습니다. 다른 타깃은 사용할 수 없다고 보고합니다.
+`cx.WatchBackgroundMotion(core.BackgroundMotionOptions{Motion: core.MotionOptions{}, Duration: 20 * time.Second, NotificationTitle: "Recording motion"}, sample, failed)`은 기간이 한정된 실시간 스트림을 요청합니다. `AccessMotion`과 `AccessBackgroundMotion`이 필요합니다. iOS는 실행 임대(lease)를 더 일찍 만료시킬 수 있습니다. Android 앱은 `android.background_motion: true`를 설정하고 `FOREGROUND_SERVICE`를 선언합니다. 비고정(nonsticky) 서비스는 요청한 기간이 더 길더라도 3분 안에 중지됩니다. 기간 만료나 OS에 의한 만료는 `SensorTimedOut`을 보고합니다. 중지/해제는 제공자와 임대를 종료하며, 종료 후에는 아무것도 기록하지 않습니다. 다른 타깃은 사용할 수 없다고 보고합니다.
 
-TSX `Sensors`는 이 여섯 메서드를 그대로 제공하며 밀리초 단위를 사용합니다. 헤드리스 테스트는 `FeedSteps`, `FeedActivity`, `FeedPressure`, `FeedGeofence`로 데이터를 공급하고, 정확도 요청에 대해 `PreciseLocationAnswer`를 설정합니다. 실제 피트니스, 지역 기반 깨우기, 일시 중단된 백그라운드 동작은 여전히 기기에서의 검수가 필요합니다.
+헤드리스 테스트는 `FeedSteps`, `FeedActivity`, `FeedPressure`, `FeedGeofence`로 데이터를 공급하고, 정확도 요청에 대해 `PreciseLocationAnswer`를 설정합니다. 실제 피트니스, 지역 기반 깨우기, 일시 중단된 백그라운드 동작은 여전히 기기에서의 검수가 필요합니다.

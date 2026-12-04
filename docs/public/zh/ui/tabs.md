@@ -23,7 +23,7 @@ ui.Tabs[string]{
 
 ## 变体与尺寸
 
-`Variant` 是 `TabsSegmented`（默认，凸起的指示块在凹陷轨道中）或 `TabsUnderline`（选中标签下方的强调线）。下划线标签可以设置 `IndicatorColor`，并用 `IndicatorFit: TabsIndicatorContent` 让指示器跟随标签文字和图标，而不是整个标签；TSX 中对应 `indicatorColor` 和 `indicatorFit="content"`。`Size` 是 `SizeDefault`、`SizeSmall` 或 `SizeLarge`，`Equal` 让每个标签等宽，而不是按标签文字适应。
+`Variant` 是 `TabsSegmented`（默认，凸起的指示块在凹陷轨道中）或 `TabsUnderline`（选中标签下方的强调线）。下划线标签可以设置 `IndicatorColor`，并用 `IndicatorFit: TabsIndicatorContent` 让指示器跟随标签文字和图标，而不是整个标签。`Size` 是 `SizeDefault`、`SizeSmall` 或 `SizeLarge`，`Equal` 让每个标签等宽，而不是按标签文字适应。
 
 ```go preview=tabs/underline
 ui.Tabs[string]{Variant: ui.TabsUnderline, Equal: true, Size: ui.SizeSmall, Options: tabs, Value: section.Get, OnChange: section.Set}
@@ -39,7 +39,7 @@ ui.Tabs[string]{Variant: ui.TabsUnderline, Equal: true, Size: ui.SizeSmall, Opti
 
 使用 `ShellTab.TextFunc` 让标签页标题随语言或应用状态更新，并用 `TabShell.LabelFunc` 更新标签栏的无障碍名称。在图标保持原样时，更新标题会保留当前选中的分区和现有标签。
 
-`mobile.TabBar` 是 iOS 和 Android 的系统标签栏，接收 `Items`、`Selected`、`OnChange` 以及可选的 `Edge`（`mobile.TabBarBottom`、`mobile.TabBarLeading`、`mobile.TabBarTrailing` 或 `mobile.TabBarAutomatic`）/ `EdgeFunc`。每个 `mobile.TabBarItem` 带 `Title` 和平台图标名 `Icon`；在 iOS 上 `Icon` 找不到对应 SF Symbol、或在 Android 上找不到对应 drawable 时，显示 `SVG: lucide.House()`，适配到 24 点并按选中状态着色。TSX 的 `svg` 接收 SVG 文档，`edge` 接收 `"bottom"`、`"leading"`、`"trailing"` 或 `"automatic"`。其他平台上 `mobile.TabBar` 不占空间，因此在那里显示 `ui.Tabs`。
+`mobile.TabBar` 是 iOS 和 Android 的系统标签栏，接收 `Items`、`Selected`、`OnChange` 以及可选的 `Edge`（`mobile.TabBarBottom`、`mobile.TabBarLeading`、`mobile.TabBarTrailing` 或 `mobile.TabBarAutomatic`）/ `EdgeFunc`。每个 `mobile.TabBarItem` 带 `Title` 和平台图标名 `Icon`；在 iOS 上 `Icon` 找不到对应 SF Symbol、或在 Android 上找不到对应 drawable 时，显示 `SVG: lucide.House()`，适配到 24 点并按选中状态着色。其他平台上 `mobile.TabBar` 不占空间，因此在那里显示 `ui.Tabs`。
 
 `ui.SidebarShell` 自己让侧栏、页脚、标题栏、内容和右侧面板中的内容避开左右两侧的安全区域，背景仍铺到窗口边缘，因此其中左右两侧的 `core.EnvSafeArea` 为 0；`ui.NavHeader` 会在内边距上加上两侧的安全区域。`ui.NavPage` 的内容和 `TabShell` 分区的内容用 `PaddingEnv` 自行避开安全区域，这样需要铺满到边缘的内容（例如全出血图片）仍然可以铺满。
 

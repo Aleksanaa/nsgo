@@ -45,7 +45,7 @@ base.Checkbox{
 
 O indicador assume seu estado a partir da caixa por meio de `PartStates`, portanto classes `checked:` o estilizam sem torná-lo uma segunda parada.
 
-Para modificadores, defina `OnChangeEvent func(checked bool, press core.PressEvent)`. Ele substitui `OnChange` e deixa o valor com o aplicativo; `press.Modifiers.Shift` permite que uma lista selecione um intervalo. A ativação por Space/Return em desktops, na web, no Android e no iOS/tvOS preserva os modificadores, a menos que um atalho do aplicativo trate a tecla primeiro; no Windows, Alt com Space ou Return vai para o menu da janela. Em TSX, `onChangeEvent` recebe `{ checked, press }`.
+Para modificadores, defina `OnChangeEvent func(checked bool, press core.PressEvent)`. Ele substitui `OnChange` e deixa o valor com o aplicativo; `press.Modifiers.Shift` permite que uma lista selecione um intervalo. A ativação por Space/Return em desktops, na web, no Android e no iOS/tvOS preserva os modificadores, a menos que um atalho do aplicativo trate a tecla primeiro; no Windows, Alt com Space ou Return vai para o menu da janela.
 
 ## Interruptor
 

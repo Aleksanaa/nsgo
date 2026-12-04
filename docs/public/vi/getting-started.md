@@ -35,8 +35,6 @@ go tool nsgo init
 | `nsgo.yaml` | Tên, id, phiên bản và các nền tảng đích của ứng dụng |
 | `.gitignore` | Bỏ qua `.nsgo/` và `dist/` mà `nsgo` ghi ra; `.gitignore` đã có sẵn trong thư mục được giữ nguyên |
 
-`go tool nsgo init -template github.com/nsgo-dev/nsgo#tsx` tạo một ứng dụng TSX thay thế, còn `-template github.com/nsgo-dev/nsgo#tsx-mixed` tạo một ứng dụng Go mà điểm vào TSX của nó dùng các thành phần Go của chính ứng dụng.
-
 Hai đối số là template và thư mục: `nsgo init platformer2d hello` tương đương `nsgo init -template platformer2d hello`. Tên template không phải template dựng sẵn cũng không phải đường dẫn module, như `platformer2d`, là template cùng tên của [NSGo Game](https://github.com/nsgo-dev/game), tức module `github.com/nsgo-dev/game/template/<name>`, có thể thêm `@version`: `nsgo init platformer2d mygame`.
 
 Thêm thư viện bằng `nsgo add <module>` thay cho `go get`: nó cho thấy `go.mod` và `go.sum` sẽ nhận gì trước khi ghi, và không bao giờ đưa NSGo của dự án ra khỏi các bản phát hành ([Thêm thư viện](building.md#thêm-thư-viện)).
@@ -59,7 +57,7 @@ Mẫu nhận `.Name` (tên hiển thị của ứng dụng), `.ID` (ID ứng d�
 go tool nsgo dev
 ```
 
-`dev` build ứng dụng cho máy này và mở nó. Mỗi lần lưu, nó build lại và khởi động lại ứng dụng, còn thay đổi chỉ ở TSX sẽ cập nhật ứng dụng đang chạy tại chỗ. Một lần build thất bại sẽ hiển thị đè lên ứng dụng, kèm các nút để sao chép lỗi và build lại.
+`dev` build ứng dụng cho máy này và mở nó. Mỗi lần lưu, nó build lại và khởi động lại ứng dụng. Một lần build thất bại sẽ hiển thị đè lên ứng dụng, kèm các nút để sao chép lỗi và build lại.
 
 Chạy ở nơi khác bằng `-target`:
 

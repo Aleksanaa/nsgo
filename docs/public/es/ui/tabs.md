@@ -23,7 +23,7 @@ ui.Tabs[string]{
 
 ## Variantes y tamaños
 
-`Variant` es `TabsSegmented` (el valor predeterminado, un control elevado en una pista hundida) o `TabsUnderline` (una línea de acento bajo la pestaña seleccionada). Un subrayado puede establecer `IndicatorColor` y usar `IndicatorFit: TabsIndicatorContent` para seguir a su etiqueta e icono en lugar de toda la pestaña; en TSX son `indicatorColor` e `indicatorFit="content"`. `Size` es `SizeDefault`, `SizeSmall` o `SizeLarge`, y `Equal` da a cada pestaña el mismo ancho en lugar de ajustarse a su etiqueta.
+`Variant` es `TabsSegmented` (el valor predeterminado, un control elevado en una pista hundida) o `TabsUnderline` (una línea de acento bajo la pestaña seleccionada). Un subrayado puede establecer `IndicatorColor` y usar `IndicatorFit: TabsIndicatorContent` para seguir a su etiqueta e icono en lugar de toda la pestaña. `Size` es `SizeDefault`, `SizeSmall` o `SizeLarge`, y `Equal` da a cada pestaña el mismo ancho en lugar de ajustarse a su etiqueta.
 
 ```go preview=tabs/underline
 ui.Tabs[string]{Variant: ui.TabsUnderline, Equal: true, Size: ui.SizeSmall, Options: tabs, Value: section.Get, OnChange: section.Set}
@@ -39,7 +39,7 @@ Usa `OptionsFunc` cuando las pestañas sigan una señal. NSGo actualiza las fila
 
 Establece `ShellTab.TextFunc` para títulos de pestañas que sigan la configuración regional o el estado de la aplicación y `TabShell.LabelFunc` para el nombre accesible de la barra. Cambiar un título conserva la sección seleccionada y la pestaña existente siempre que su icono siga siendo el mismo.
 
-`mobile.TabBar` es la barra de pestañas del sistema en iOS y Android, con `Items`, `Selected`, `OnChange` y el parámetro opcional `Edge` (`mobile.TabBarBottom`, `mobile.TabBarLeading`, `mobile.TabBarTrailing` o `mobile.TabBarAutomatic`) / `EdgeFunc`. Cada `mobile.TabBarItem` acepta un `Title` y un nombre de icono de plataforma en `Icon`; `SVG: lucide.House()` se muestra siempre que `Icon` no nombre ningún SF Symbol en iOS ni ningún recurso drawable en Android, ajustado en 24 puntos y teñido para la selección. En TSX, `svg` acepta un documento SVG y `edge` acepta `"bottom"`, `"leading"`, `"trailing"` o `"automatic"`. En otros destinos `mobile.TabBar` no ocupa espacio, así que muestra `ui.Tabs` allí.
+`mobile.TabBar` es la barra de pestañas del sistema en iOS y Android, con `Items`, `Selected`, `OnChange` y el parámetro opcional `Edge` (`mobile.TabBarBottom`, `mobile.TabBarLeading`, `mobile.TabBarTrailing` o `mobile.TabBarAutomatic`) / `EdgeFunc`. Cada `mobile.TabBarItem` acepta un `Title` y un nombre de icono de plataforma en `Icon`; `SVG: lucide.House()` se muestra siempre que `Icon` no nombre ningún SF Symbol en iOS ni ningún recurso drawable en Android, ajustado en 24 puntos y teñido para la selección. En otros destinos `mobile.TabBar` no ocupa espacio, así que muestra `ui.Tabs` allí.
 
 `ui.SidebarShell` mantiene lo que albergan su barra lateral, pie de página, encabezados, contenido y panel derecho fuera del área segura izquierda y derecha por sí mismo, con sus fondos extendiéndose hasta los bordes de la ventana, de modo que `core.EnvSafeArea` en esos lados es 0 en su interior, y `ui.NavHeader` añade el área segura lateral a su relleno. El contenido de una `ui.NavPage` o de una sección de `TabShell` se mantiene fuera del área segura por sí mismo, con `PaddingEnv`, de modo que lo que deba llegar hasta los bordes, como una imagen a sangre completa, pueda hacerlo.
 

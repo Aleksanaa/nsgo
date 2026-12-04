@@ -16,7 +16,6 @@ NSGo è un unico modulo Go. Le app importano i suoi pacchetti dall'alto; il back
 | `base` | Componenti privi di stile, un file ciascuno, e quelli complessi come pacchetti (`base/dock`, `base/editor`) |
 | `ui` | I componenti di `base` dotati di stile e pacchetti come `ui/chat` |
 | `mobile`, `desktop` | Ciò che riguarda solo i telefoni o solo i desktop |
-| `tsx` | App TSX, il relativo bundler e compilatore e i moduli che importano |
 | `i18n`, `*/locales` | Cataloghi dei messaggi e codice generato a partire da essi |
 | `nsgotest` | Test che agiscono come un utente, in modalità headless o su una piattaforma |
 | `internal/engine`, `internal/driver`, `internal/layout` | La goroutine del motore, il protocollo di montaggio e il layout |

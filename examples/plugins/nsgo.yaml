@@ -1,6 +1,0 @@
-name: Plugins
-id: dev.oneo.nsgo.plugins
-version: 0.1.0
-
-plugins:
-  github.com/nsgo-dev/nsgo/tsx/cmd/nsgo-tsx:

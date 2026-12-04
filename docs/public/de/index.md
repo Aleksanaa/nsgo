@@ -4,7 +4,7 @@ description: Was NSGo ist, worauf es läuft und wie es funktioniert.
 order: 1
 ---
 
-NSGo ist ein plattformübergreifendes natives UI-Framework, geschrieben in Go. Sie schreiben eine App einmal, in Go oder in TSX, und sie läuft auf iOS und dessen App Clips, tvOS, watchOS, Android, macOS, Windows, Linux und im Web, gezeichnet von den eigenen Views der jeweiligen Plattform. Go-Apps laufen experimentell auch in Mini-Programmen von WeChat, QQ, Alipay und Douyin: Die Plattformen begrenzen eine App auf 2 MB, was größere Apps überschreiten. HarmonyOS führt Go-Apps als Vorschau aus, gezeichnet von ArkUI.
+NSGo ist ein plattformübergreifendes natives UI-Framework, geschrieben in Go. Sie schreiben eine App einmal, in Go, und sie läuft auf iOS und dessen App Clips, tvOS, watchOS, Android, macOS, Windows, Linux und im Web, gezeichnet von den eigenen Views der jeweiligen Plattform. Go-Apps laufen experimentell auch in Mini-Programmen von WeChat, QQ, Alipay und Douyin: Die Plattformen begrenzen eine App auf 2 MB, was größere Apps überschreiten. HarmonyOS führt Go-Apps als Vorschau aus, gezeichnet von ArkUI.
 
 ## Was Sie schreiben
 
@@ -20,7 +20,7 @@ func Root(cx *core.Scope) core.Node {
 }
 ```
 
-Dieselbe App lässt sich in TSX schreiben und mit Tailwind-Klassen gestalten ([TSX-Apps](tsx.md)).
+Dieselbe App lässt sich in TSX schreiben und mit Tailwind-Klassen gestalten ([TSX-Apps](https://github.com/nsgo-dev/nsgo-tsx)).
 
 ## Wie es funktioniert
 
@@ -48,7 +48,7 @@ Jede Seite beantwortet eine Frage. Ein Codebeispiel ist ein Fragment einer Kompo
 - **Erste Schritte**: [Einrichtung](getting-started.md), dann Schritt für Schritt aufgebaute Beispiel-Apps: [eine Todo-App](tutorials/todo.md), [eine Notizen-App](tutorials/notes.md) und [beliebte GitHub-Repositories](tutorials/repos.md).
 - **Toolchain**: [Ausführen und Debuggen](debugging.md), [Testen](testing.md), [Bauen und Ausliefern](building.md) und [Einbetten](embedding.md).
 - **Komponenten**: [die meistgenutzten Komponenten](ui.md), ihre Varianten, Zustände und Barrierefreiheit.
-- **Kernkonzepte**: [Komponenten und Zustand](components.md), [Layout](layout.md), [Styles](styles.md), [Text](text.md), [Listen](lists.md), [Navigation](navigation.md), [Formulare](forms.md), [Lokalisierung](localization.md), [TSX](tsx.md) und der Rest.
+- **Kernkonzepte**: [Komponenten und Zustand](components.md), [Layout](layout.md), [Styles](styles.md), [Text](text.md), [Listen](lists.md), [Navigation](navigation.md), [Formulare](forms.md), [Lokalisierung](localization.md) und der Rest.
 - **Plattformfunktionen**: [Plattformdienste](services.md), [Benachrichtigungen](notifications.md), [Haptik](haptics.md), [Widgets](widgets.md), [Live-Aktivitäten](live-activities.md) und [Berechtigungen](permissions.md).
 - **Komponenten schreiben**: [Komponenten für die Apps anderer](authoring/index.md), ungestylt und gestylt.
 - **Mitwirken**: [NSGo aus dem Quellcode bauen](contributing.md), sich darin zurechtfinden und eine Änderung einreichen.

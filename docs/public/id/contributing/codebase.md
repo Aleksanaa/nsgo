@@ -16,7 +16,6 @@ NSGo adalah satu modul Go. Aplikasi mengimpor paket-paketnya dari atas; backend 
 | `base` | Komponen tanpa gaya, masing-masing satu file, dan komponen kompleks sebagai paket (`base/dock`, `base/editor`) |
 | `ui` | Komponen `base` dengan tampilan, dan paket seperti `ui/chat` |
 | `mobile`, `desktop` | Fitur yang hanya dimiliki ponsel atau hanya desktop |
-| `tsx` | Aplikasi TSX, bundler dan compiler-nya, serta modul yang diimpornya |
 | `i18n`, `*/locales` | Katalog pesan dan kode yang dihasilkan darinya |
 | `nsgotest` | Pengujian yang bertindak seperti pengguna, secara headless atau di suatu platform |
 | `internal/engine`, `internal/driver`, `internal/layout` | Goroutine engine, protokol mount, dan tata letak |

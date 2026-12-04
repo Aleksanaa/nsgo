@@ -1,6 +1,6 @@
 ---
 title: Từ ngữ, kiểm thử và xuất bản
-description: Dịch nội dung hiển thị của thành phần, kiểm thử như người dùng thực thụ, và cung cấp cho ứng dụng Go lẫn TSX.
+description: Dịch nội dung hiển thị của thành phần, kiểm thử như người dùng thực thụ, và cung cấp cho các ứng dụng khác.
 group: Viết thành phần
 order: 74
 ---
@@ -52,12 +52,3 @@ Một thư viện thành phần là một Go module: các ứng dụng `go get` 
 
 Trang [Thành phần](https://nsgo.dev/components/) trên website liệt kê các thư viện để mọi người cùng dùng; hãy thêm một tài liệu và ảnh chụp màn hình vào `docs/public/components/` để giới thiệu thư viện của bạn.
 
-Ứng dụng TSX có thể gọi tới các thành phần Go sau khi chúng được đăng ký trong hàm `init`:
-
-```go
-func init() {
-	tsx.Register("example.com/chips", map[string]core.Node{"Toggle": Toggle{}})
-}
-```
-
-Khi đó `import { Toggle } from "example.com/chips"` sẽ nhận các trường cấu trúc dưới dạng props ([Ứng dụng TSX](../tsx.md#go-từ-tsx)).

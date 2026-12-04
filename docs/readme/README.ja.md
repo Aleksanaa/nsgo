@@ -60,7 +60,6 @@
 - **コンポーネント。** `base` はボタンから 100 万行の `DataTable`、チャート、フロー図、コードエディタ、リッチテキストエディタ、ターミナルまで、スタイルなしのコンポーネントを提供し、`ui` がそれらに NSGo の見た目を与えます。
 - **プラットフォームサービス。** ナビゲーション、通知、権限、ピッカー、共有、触覚フィードバック、App 内課金、ウィジェット、ライブアクティビティ。デスクトップではさらにウインドウ、パネル、メニュー、トレイアイコン、グローバルショートカットも使えます。
 - **ローカライズ。** CLDR の複数形・数値・日付に対応した YAML のメッセージカタログと、右から左へのレイアウト。
-- **TSX アプリ。** NSH と同じように TSX でアプリを書け、状態を保ったままホットアップデートでき、Go アプリが実行する署名済み・サンドボックス化されたパッケージとして配布できます。
 - **ユーザーと同じように操作するテスト。** `nsgotest` は画面上の要素を押し、入力し、読み取ります。ヘッドレスでも、各プラットフォーム上でネイティブ入力とスクリーンショットを使っても実行できます。
 - **`nsgo` ツール。** アプリを作成し、ホットリロードと DevTools 付きで実行し、アプリストア、Flathub、アップデート付きの直接ダウンロード向けにパッケージングします。
 - **小さく速い。** カウンターアプリはデスクトップでおよそ 8 MB に収まり、NSGo のベンチマークでは NSH、MyGo、GPUI より速く起動します。
@@ -89,7 +88,7 @@
 ```sh
 brew install nsgo-dev/tap/nsgo
 curl -fsSL https://nsgo.dev/install.sh | sh # Homebrew を使わない場合（macOS と Linux）
-nsgo init -module example.com/hello hello   # TSX アプリなら -template github.com/nsgo-dev/nsgo#tsx
+nsgo init -module example.com/hello hello
 cd hello
 nsgo dev    # ほかで実行するなら -target web、ios_simulator、tvos_simulator、watchos_simulator、android、miniprogram_wechat
 nsgo doctor # このマシンでビルド・実行できるターゲットと、ほかのターゲットに足りないもの
@@ -137,7 +136,7 @@ NSGo は開発の初期段階にあり、API はまだ安定していません�
 
 ## ドキュメント
 
-[ドキュメント](https://nsgo.dev/ja/docs/)では、コンポーネントと状態、レイアウト、スタイル、ナビゲーション、コンポーネントリファレンス、TSX アプリ、ローカライズ、テスト、埋め込み、ビルドと配布を扱います。[ライブデモ](https://nsgo.dev/gallery/)ではギャラリーをブラウザで動かせます。
+[ドキュメント](https://nsgo.dev/ja/docs/)では、コンポーネントと状態、レイアウト、スタイル、ナビゲーション、コンポーネントリファレンス、ローカライズ、テスト、埋め込み、ビルドと配布を扱います。[ライブデモ](https://nsgo.dev/gallery/)ではギャラリーをブラウザで動かせます。
 
 コーディングエージェントは NSGo のスキル（`bunx skills add nsgo-dev/nsgo`）で NSGo を学び、[llms.txt](https://nsgo.dev/llms.txt) からドキュメントを Markdown で読めます。
 
@@ -145,6 +144,12 @@ NSGo は開発の初期段階にあり、API はまだ安定していません�
 
 ```sh
 nsgo init platformer2d mygame
+```
+
+TSX のアプリには [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx) があり、NSH と同じように TSX で書け、状態を保ったままホットアップデートでき、Go アプリが実行する署名済み・サンドボックス化されたパッケージとして配布できます。テンプレートから始められます：
+
+```sh
+nsgo init -template github.com/nsgo-dev/nsgo-tsx#tsx myapp
 ```
 
 ## 開発

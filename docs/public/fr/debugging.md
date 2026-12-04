@@ -11,7 +11,7 @@ order: 20
 go tool nsgo dev
 ```
 
-`dev` compile l'application pour cette machine et l'ouvre, ou pour la cible nommée par `dev.target` dans `nsgo.yaml`. À chaque enregistrement d'un fichier Go, il recompile et redémarre l'application, en exécutant d'abord `go mod tidy` lorsque l'application importe un paquet dont le module est absent de `go.mod` ou `go.sum` ; une modification du TSX seul met à jour l'application en cours d'exécution sur place tout en conservant son état. L'exécution se termine lorsque l'application se ferme.
+`dev` compile l'application pour cette machine et l'ouvre, ou pour la cible nommée par `dev.target` dans `nsgo.yaml`. À chaque enregistrement d'un fichier Go, il recompile et redémarre l'application, en exécutant d'abord `go mod tidy` lorsque l'application importe un paquet dont le module est absent de `go.mod` ou `go.sum`. L'exécution se termine lorsque l'application se ferme.
 
 Sur macOS et Windows, une recompilation native en mode dev rouvre la fenêtre de la vue principale à sa dernière position et taille normales au sein de la session courante. Windows restaure également le plein écran. Sur Linux, GTK restaure sa taille normale et demande son dernier mode plein écran. Le gestionnaire de fenêtres choisit la position.
 
@@ -54,7 +54,7 @@ Copiez le port depuis la ligne `API server listening at` de Delve. Dans VS Code 
 }
 ```
 
-Dans GoLand, ajoutez une configuration d'exécution **Go Remote** avec l'hôte `127.0.0.1` et le même port. Posez un point d'arrêt dans le code Go de votre application, attachez le débogueur et déclenchez l'action qui l'atteint. Après une recompilation Go réussie, reconnectez le débogueur à la même adresse afin qu'il envoie les points d'arrêt au nouveau processus. Les modifications TSX utilisent toujours le rechargement à chaud.
+Dans GoLand, ajoutez une configuration d'exécution **Go Remote** avec l'hôte `127.0.0.1` et le même port. Posez un point d'arrêt dans le code Go de votre application, attachez le débogueur et déclenchez l'action qui l'atteint. Après une recompilation Go réussie, reconnectez le débogueur à la même adresse afin qu'il envoie les points d'arrêt au nouveau processus.
 
 `-debug` fonctionne sur macOS, Windows et Linux avec `-target native`. Utilisez une compilation dev pour déboguer et réservez `-release` pour mesurer une compilation de production.
 
@@ -91,11 +91,11 @@ Utilisez `go tool nsgo dev -target android -android-host` pour travailler sur l'
 
 Une compilation échouée s'affiche par-dessus l'application en cours d'exécution, avec des boutons pour copier l'erreur et relancer la compilation ; corrigez le fichier et l'enregistrement suivant le remplace. Un composant qui provoque un panic lors du rendu s'affiche de la même façon. Command+R dans l'application, Control+R hors des plateformes Apple, la recompile et la redémarre à tout moment, même par-dessus l'erreur, sauf si l'application lie cette touche elle-même avec `cx.OnKey` ou via un élément actif de son menu d'application ; dans le navigateur, la touche recharge la page comme d'habitude. La propre sortie de l'application, telle que `log.Print`, apparaît dans le terminal sous les lignes de l'outil.
 
-Avant l'exécution, `go tool nsgo check` vérifie l'application et contrôle les types de son TSX ; `-target all` la vérifie pour chaque cible, de sorte que le code situé derrière les tags de compilation d'une autre plateforme est également vérifié depuis un Mac.
+Avant l'exécution, `go tool nsgo check` vérifie l'application et exécute les contrôles de ses plugins ; `-target all` la vérifie pour chaque cible, de sorte que le code situé derrière les tags de compilation d'une autre plateforme est également vérifié depuis un Mac.
 
 ### Journaux des applications Apple empaquetées
 
-Sur macOS, iOS, tvOS et watchOS, le logger Go par défaut écrit dans le journal unifié d'Apple, y compris `log.Print`, les diagnostics NSGo et la sortie console TSX. Dans Console, filtrez par l'identifiant de bundle de l'application en cours d'exécution comme sous-système (`subsystem`) et `nsgo` comme catégorie. Sur macOS, vous pouvez également interroger le magasin de journaux :
+Sur macOS, iOS, tvOS et watchOS, le logger Go par défaut écrit dans le journal unifié d'Apple, y compris `log.Print` et les diagnostics NSGo. Dans Console, filtrez par l'identifiant de bundle de l'application en cours d'exécution comme sous-système (`subsystem`) et `nsgo` comme catégorie. Sur macOS, vous pouvez également interroger le magasin de journaux :
 
 ```sh
 log show --last 10m --predicate 'subsystem == "dev.example.hello"'
@@ -125,8 +125,6 @@ go tool nsgo dev -devtools
 - **Recorder** : ce que vous appuyez, saisissez, effacez et faites défiler dans l'application, généré sous forme de fichier de test `nsgotest` prêt à copier dans un fichier `_test.go`. Dans Elements, **Assert shown** et **Assert text** ajoutent une vérification de la vue sélectionnée. Une vérification de texte conserve le texte dans la langue affichée par l'application : enregistrez donc dans la langue utilisée par vos tests.
 - **Highlight updates** encadre chaque vue modifiée par un commit, comme le fait `-highlight`.
 - **Layout** affiche et masque l'[audit de mise en page](#mise-en-page) sur l'appareil, comme le lance `-layout`.
-
-L'état, les calculs et les écritures d'une application TSX sont nommés d'après leurs lignes TSX, grâce aux source maps des bundles, et renvoient directement aux fichiers de votre application.
 
 Les DevTools lisent l'application via le serveur de `nsgo dev`, qui écoute sur votre réseau afin que les téléphones puissent le joindre. Chaque exécution génère un jeton que les adresses affichées et ouvertes par `nsgo dev` pour les DevTools et la cible web portent après `#`, et le serveur ne répond qu'aux requêtes qui le contiennent : ouvrez donc les DevTools et la cible web depuis ces adresses. Toute personne à qui vous communiquez l'une de ces adresses peut modifier l'état de l'application pendant son exécution et ajouter des étapes au test généré par Recorder ; relisez donc un test enregistré avant de l'exécuter. Les autres personnes sur votre réseau et les pages web d'autres sites que vous visitez n'ont accès à rien de tout cela.
 

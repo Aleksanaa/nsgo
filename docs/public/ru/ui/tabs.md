@@ -23,7 +23,7 @@ ui.Tabs[string]{
 
 ## Варианты и размеры
 
-`Variant` — это `TabsSegmented` (по умолчанию: приподнятый бегунок в утопленной дорожке) или `TabsUnderline` (акцентная линия под выбранной вкладкой). Для подчёркивания можно задать `IndicatorColor` и использовать `IndicatorFit: TabsIndicatorContent`, чтобы линия следовала за меткой и значком, а не за всей вкладкой; в TSX это `indicatorColor` и `indicatorFit="content"`. `Size` — это `SizeDefault`, `SizeSmall` или `SizeLarge`, а `Equal` задаёт всем вкладкам одинаковую ширину вместо подгонки под метку.
+`Variant` — это `TabsSegmented` (по умолчанию: приподнятый бегунок в утопленной дорожке) или `TabsUnderline` (акцентная линия под выбранной вкладкой). Для подчёркивания можно задать `IndicatorColor` и использовать `IndicatorFit: TabsIndicatorContent`, чтобы линия следовала за меткой и значком, а не за всей вкладкой. `Size` — это `SizeDefault`, `SizeSmall` или `SizeLarge`, а `Equal` задаёт всем вкладкам одинаковую ширину вместо подгонки под метку.
 
 ```go preview=tabs/underline
 ui.Tabs[string]{Variant: ui.TabsUnderline, Equal: true, Size: ui.SizeSmall, Options: tabs, Value: section.Get, OnChange: section.Set}
@@ -39,7 +39,7 @@ ui.Tabs[string]{Variant: ui.TabsUnderline, Equal: true, Size: ui.SizeSmall, Opti
 
 Задайте `ShellTab.TextFunc` для заголовков вкладок, которые следуют за локалью или состоянием приложения, и `TabShell.LabelFunc` для доступного имени панели. Изменение заголовка сохраняет выбранный раздел и существующую вкладку, пока её значок остаётся прежним.
 
-`mobile.TabBar` — системная панель вкладок на iOS и Android с `Items`, `Selected`, `OnChange` и необязательными `Edge` (`mobile.TabBarBottom`, `mobile.TabBarLeading`, `mobile.TabBarTrailing` или `mobile.TabBarAutomatic`) / `EdgeFunc`. Каждый `mobile.TabBarItem` принимает `Title` и имя платформенного значка в `Icon`; `SVG: lucide.House()` показывается там, где `Icon` не называет SF Symbol на iOS или drawable на Android, — вписанным в 24 пункта и окрашенным в зависимости от выбора. В TSX `svg` принимает SVG-документ, а `edge` — `"bottom"`, `"leading"`, `"trailing"` или `"automatic"`. На других платформах `mobile.TabBar` не занимает места, поэтому показывайте там `ui.Tabs`.
+`mobile.TabBar` — системная панель вкладок на iOS и Android с `Items`, `Selected`, `OnChange` и необязательными `Edge` (`mobile.TabBarBottom`, `mobile.TabBarLeading`, `mobile.TabBarTrailing` или `mobile.TabBarAutomatic`) / `EdgeFunc`. Каждый `mobile.TabBarItem` принимает `Title` и имя платформенного значка в `Icon`; `SVG: lucide.House()` показывается там, где `Icon` не называет SF Symbol на iOS или drawable на Android, — вписанным в 24 пункта и окрашенным в зависимости от выбора. На других платформах `mobile.TabBar` не занимает места, поэтому показывайте там `ui.Tabs`.
 
 `ui.SidebarShell` сам отодвигает содержимое боковой панели, подвала, заголовков, основной области и правой панели от левой и правой безопасной области, а их фоны доходят до краёв окна, поэтому `core.EnvSafeArea` с этих сторон внутри них равен 0, а `ui.NavHeader` добавляет боковую безопасную область к своим отступам. Содержимое `ui.NavPage` или раздела `TabShell` само отступает от безопасной области с помощью `PaddingEnv`, поэтому то, что должно доходить до краёв, например полноэкранное изображение, может это делать.
 

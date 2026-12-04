@@ -40,8 +40,7 @@ angle := core.Interpolate(scroll, core.Interpolation{
 
 Atur laju pemanggilan balik (*callback*) jendela dengan `cx.SetPreferredFrameRate(core.FrameRateRange{Preferred: 30})`. Berikan `Minimum` dan `Maximum` untuk memberi rentang pada display link, seperti `{Minimum: 80, Maximum: 120, Preferred: 120}` pada layar ProMotion. Panggil dari cakupan milik jendela itu sendiri. Preferensi ini berlaku untuk `RequestAnimationFrame` dan `Animate` hingga diubah lagi. Rentang nol mengembalikan laju normal tampilan. Waktu pemanggilan balik tetap berupa waktu tampilan aktual. Tampilan dan OS menentukan laju penyegaran yang tersedia, dan NSGo dapat melewati frame tampilan untuk mengatur ritme pemanggilan balik.
 
-
-`Scope.Tween` melangkahkan angka pada jam tersebut untuk hal-hal yang tidak dapat dijangkau nilai teranimasi, seperti angka yang menghitung naik dalam teks: fungsi dipanggil dengan setiap angka dari nilai awal ke akhir sebagaimana `Timing` menggerakkan nilai, dan sekali lagi dengan nilai terakhir. Langkah `nsgotest` yang memulainya akan menunggu hingga nilai terakhir, seperti halnya animasi, dan saat pengurangan gerak aktif fungsi langsung memberikan nilai terakhir. `Animated.tween` di TSX bekerja dengan cara yang sama.
+`Scope.Tween` melangkahkan angka pada jam tersebut untuk hal-hal yang tidak dapat dijangkau nilai teranimasi, seperti angka yang menghitung naik dalam teks: fungsi dipanggil dengan setiap angka dari nilai awal ke akhir sebagaimana `Timing` menggerakkan nilai, dan sekali lagi dengan nilai terakhir. Langkah `nsgotest` yang memulainya akan menunggu hingga nilai terakhir, seperti halnya animasi, dan saat pengurangan gerak aktif fungsi langsung memberikan nilai terakhir.
 
 ```go
 freed := core.NewSignal(cx, 0.0)

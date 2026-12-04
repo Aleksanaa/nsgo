@@ -60,7 +60,6 @@
 - **Komponenten.** `base` bietet ungestylte Komponenten von Buttons bis zu einer `DataTable` mit einer Million Zeilen, Diagramme, Flussdiagramme, einen Code-Editor, einen Rich-Text-Editor und ein Terminal, und `ui` gibt ihnen den Look von NSGo.
 - **Plattformdienste.** Navigation, Benachrichtigungen, Berechtigungen, Auswahldialoge, Teilen, Haptik, In-App-Käufe, Widgets und Live Activities, auf dem Desktop außerdem Fenster, Panels, Menüs, Tray-Icons und globale Tastenkürzel.
 - **Lokalisiert.** YAML-Nachrichtenkataloge mit CLDR-Pluralformen, -Zahlen und -Datumsangaben sowie Layout von rechts nach links.
-- **TSX-Apps.** Schreiben Sie Apps in TSX wie mit NSH, mit Hot Updates, die den Zustand erhalten, und liefern Sie sie als signierte, gesandboxte Pakete aus, die eine Go-App ausführt.
 - **Tests, die wie Nutzer handeln.** `nsgotest` drückt, tippt und liest, was auf dem Bildschirm steht – headless oder auf jeder Plattform mit nativer Eingabe und Screenshots.
 - **Das Tool `nsgo`.** Erstellen Sie Apps, führen Sie sie mit Hot Reload und DevTools aus und paketieren Sie sie für App Stores, Flathub und direkte Downloads mit Updates.
 - **Klein und schnell.** Eine Zähler-App ist auf dem Desktop etwa 8 MB groß und startet in den Benchmarks von NSGo schneller als NSH, MyGo und GPUI.
@@ -89,7 +88,7 @@ Installieren Sie mit [Go](https://go.dev/dl/) 1.27.4 oder neuer, und Xcode für 
 ```sh
 brew install nsgo-dev/tap/nsgo
 curl -fsSL https://nsgo.dev/install.sh | sh # oder ohne Homebrew, auf macOS und Linux
-nsgo init -module example.com/hello hello   # -template github.com/nsgo-dev/nsgo#tsx für eine TSX-App
+nsgo init -module example.com/hello hello
 cd hello
 nsgo dev    # -target web, ios_simulator, tvos_simulator, watchos_simulator, android oder miniprogram_wechat, um sie anderswo auszuführen
 nsgo doctor # welche Zielplattformen dieser Rechner baut und ausführt, und was den anderen fehlt
@@ -137,7 +136,7 @@ NSGo ist noch früh in der Entwicklung, und seine API ist noch nicht stabil. Die
 
 ## Dokumentation
 
-Die [Dokumentation](https://nsgo.dev/de/docs/) behandelt Komponenten und Zustand, Layout, Styles, Navigation, eine Komponentenreferenz, TSX-Apps, Lokalisierung, Tests, Einbettung, Bauen und Ausliefern; die [Live-Demo](https://nsgo.dev/gallery/) führt die Galerie im Browser aus.
+Die [Dokumentation](https://nsgo.dev/de/docs/) behandelt Komponenten und Zustand, Layout, Styles, Navigation, eine Komponentenreferenz, Lokalisierung, Tests, Einbettung, Bauen und Ausliefern; die [Live-Demo](https://nsgo.dev/gallery/) führt die Galerie im Browser aus.
 
 Coding-Agents lernen NSGo über seinen Skill, `bunx skills add nsgo-dev/nsgo`, und lesen die Dokumentation als Markdown über [llms.txt](https://nsgo.dev/llms.txt).
 
@@ -145,6 +144,12 @@ Für Spiele erstellt [NSGo Game](https://github.com/nsgo-dev/game) 2D- und 3D-Sp
 
 ```sh
 nsgo init platformer2d mygame
+```
+
+Für Apps in TSX schreibt [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx) sie wie mit NSH, mit Hot Updates, die den Zustand erhalten, und liefert sie als signierte, gesandboxte Pakete aus, die eine Go-App ausführt. Beginne mit seiner Vorlage:
+
+```sh
+nsgo init -template github.com/nsgo-dev/nsgo-tsx#tsx myapp
 ```
 
 ## Entwicklung

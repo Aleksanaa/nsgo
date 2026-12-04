@@ -40,7 +40,7 @@ Targets need `OnDrop` to accept a value. The innermost target gets the first cha
 
 `OnStart` and `OnEnd` describe the source's session. `OnEnd` receives `Result{Data, Dropped, Target}`. Escape, native touch cancellation, disabling or removing the source, or releasing outside an accepting target ends without dropping. Target placement uses the last committed geometry; native animations between commits are not sampled. This transfers values within the window; files from other apps arrive through `OnFileDrop`, and files leave through `Desktop.DragFiles` below.
 
-Keep a menu, keyboard command or accessible action that performs the same operation. Dragging is a shortcut to that action. Tests use `app.DragTo("id:poster", "id:playlist")`, or a selected surface's `DragTo`; TSX tests use `await app.dragTo("id:poster", "id:playlist")`. Both views must already fit in the visible window; the step sends a touch sequence through the responder without synthesizing a drop or scrolling during the drag. See [Testing](testing.md).
+Keep a menu, keyboard command or accessible action that performs the same operation. Dragging is a shortcut to that action. Tests use `app.DragTo("id:poster", "id:playlist")`, or a selected surface's `DragTo`. Both views must already fit in the visible window; the step sends a touch sequence through the responder without synthesizing a drop or scrolling during the drag. See [Testing](testing.md).
 
 ## Files out of the app
 

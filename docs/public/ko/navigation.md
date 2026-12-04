@@ -31,9 +31,9 @@ iOS와 Android에서는 플랫폼이 페이지의 제목과 헤더의 버튼들�
 
 Android는 Material 3 상단 앱 바(top app bar)를 사용합니다. 일반 바는 64 dp 높이에 22 sp 제목을 가집니다. `HeaderLargeTitle`은 28 sp 제목을 가진 152 dp 크기의 큰 바를 제공하며, 페이지 상단의 스크롤 뷰가 콘텐츠를 그 아래로 스크롤함에 따라 일반 바로 축소되고, 콘텐츠가 맨 위로 돌아오면 다시 확장됩니다.
 
-iOS와 Android에서 네이티브 축소 및 확장 제목 폰트의 스타일을 지정하려면 `HeaderTitleStyle`과 `HeaderLargeTitleStyle`에 `FontSize`, `FontWeight`, `FontFamily`, `FontStyle`을 설정하세요. 설정하지 않은 필드는 각 플랫폼의 기본값을 유지하며, `HeaderTitleStyleFunc`와 `HeaderLargeTitleStyleFunc`는 변경 사항을 추적합니다. `HeaderStyle`은 계속해서 배경, 제목 색상, 버튼 틴트를 제공합니다. TSX에서는 `headerTitleStyle`과 `headerLargeTitleStyle` 스타일 객체 또는 배열을 사용합니다.
+iOS와 Android에서 네이티브 축소 및 확장 제목 폰트의 스타일을 지정하려면 `HeaderTitleStyle`과 `HeaderLargeTitleStyle`에 `FontSize`, `FontWeight`, `FontFamily`, `FontStyle`을 설정하세요. 설정하지 않은 필드는 각 플랫폼의 기본값을 유지하며, `HeaderTitleStyleFunc`와 `HeaderLargeTitleStyleFunc`는 변경 사항을 추적합니다. `HeaderStyle`은 계속해서 배경, 제목 색상, 버튼 틴트를 제공합니다.
 
-커스텀 `HeaderTitle`은 Android에서 축소된 제목만 대체하며, `Title`은 확장된 큰 제목으로 유지됩니다. 큰 제목 옆에 `HeaderRight`를 배치하려면 `Android: core.AndroidScreenProps{HeaderRightWithLargeTitle: true}`를 설정하세요. 해당 컨트롤들은 제목이 축소될 때 고정된 툴바로 이동하며 그 과정 내내 누를 수 있습니다. TSX에서는 `android={{ headerRightWithLargeTitle: true }}`를 사용합니다. 폰트에 더 많은 공간이 필요하면 큰 제목 영역이 늘어납니다. 독립 실행형 Android 빌드는 네이티브 RTL 레이아웃을 활성화하며, 임베드 호스트에서는 네이티브 헤더가 앱의 방향을 따르도록 application에 `android:supportsRtl="true"`를 설정해야 합니다.
+커스텀 `HeaderTitle`은 Android에서 축소된 제목만 대체하며, `Title`은 확장된 큰 제목으로 유지됩니다. 큰 제목 옆에 `HeaderRight`를 배치하려면 `Android: core.AndroidScreenProps{HeaderRightWithLargeTitle: true}`를 설정하세요. 해당 컨트롤들은 제목이 축소될 때 고정된 툴바로 이동하며 그 과정 내내 누를 수 있습니다. 폰트에 더 많은 공간이 필요하면 큰 제목 영역이 늘어납니다. 독립 실행형 Android 빌드는 네이티브 RTL 레이아웃을 활성화하며, 임베드 호스트에서는 네이티브 헤더가 앱의 방향을 따르도록 application에 `android:supportsRtl="true"`를 설정해야 합니다.
 
 페이지에 자체 `Header`를 지정하면 `ui.NavHeader`를 대체합니다. iOS와 Android에서는 페이지의 `HeaderLeft`, `HeaderRight`, 뒤로 가기 버튼 옆에서 `HeaderTitle` 대신 시스템 헤더의 타이틀 뷰가 되며, 검색 필드처럼 내부 뷰가 늘어나거나 백분율 너비를 사용할 때는 양쪽 끝 사이의 공간을 채우고 그렇지 않으면 콘텐츠 크기를 따릅니다. 그 외 플랫폼에서는 콘텐츠 위에 그려집니다. `ui.NavHeader.Scroll`은 여전히 iOS 또는 Android 페이지의 스크롤을 헤더의 블러 효과와 연결합니다.
 
@@ -41,7 +41,7 @@ iOS와 Android에서 네이티브 축소 및 확장 제목 폰트의 스타일�
 
 ## 몰입형 전체 화면
 
-`mobile.Immersive(cx, true)`를 호출하면 창에 전체 화면을 요청하고, `mobile.Immersive(cx, false)`를 호출하면 일반 시스템 바 설정으로 돌아갑니다. 페이지나 다이얼로그에서는 해당 레이어가 표시되는 동안 전체 화면을 요청하기 위해 `StatusBar: core.StatusBarSetting{Immersive: core.ToggleOn}`을 사용하세요. TSX에서는 페이지나 다이얼로그에 `statusBar={{ immersive: true }}`를 사용하거나, 창 기본값으로 `nsgo.yaml`에 `status_bar: { immersive: true }`를 설정합니다.
+`mobile.Immersive(cx, true)`를 호출하면 창에 전체 화면을 요청하고, `mobile.Immersive(cx, false)`를 호출하면 일반 시스템 바 설정으로 돌아갑니다. 페이지나 다이얼로그에서는 해당 레이어가 표시되는 동안 전체 화면을 요청하기 위해 `StatusBar: core.StatusBarSetting{Immersive: core.ToggleOn}`을 사용하세요.
 
 Android에서는 가장자리를 스와이프하면 상태 표시줄과 내비게이션 바가 잠시 나타납니다. HarmonyOS에서는 창이 시스템에 상태 표시줄, 3버튼 내비게이션 바, 내비게이션 인디케이터를 숨기도록 요청합니다. iOS에서는 상태 표시줄이 숨겨지고 UIKit이 홈 인디케이터를 언제 숨기거나 표시할지 결정합니다. `cx.Env().SafeArea()`는 디스플레이 컷아웃을 포함해 시스템이 제공하는 인셋을 계속 보고합니다. 가로 모드의 3버튼 내비게이션을 사용하는 HarmonyOS에서는 시스템이 버튼을 측면에 그리면서도 버튼 영역을 아래쪽 가장자리에 보고하므로, 안전 영역이 아래쪽에 공간을 남기고 버튼은 측면을 가릴 수 있습니다.
 
@@ -83,7 +83,7 @@ ui.Menu{Trigger: ui.Button{Text: "Actions", Variant: ui.ButtonSecondary}, Childr
 
 `mobile.TabBar`는 Liquid Glass 또는 Material 외관을 갖춘 iOS 및 Android의 시스템 탭 바입니다. `mobile.TabBarItem{Title, Icon, SVG}`로 구성된 `Items`, 선택된 인덱스, `OnChange`, 그리고 선택적 `Edge`(`mobile.TabBarBottom`, `mobile.TabBarLeading`, `mobile.TabBarTrailing`, 또는 iOS 27.1에서는 `cx.Env().VerticalBarEdge()`를 따르고 그 외에서는 하단 가장자리로 폴백하는 `mobile.TabBarAutomatic`) 또는 반응형 `EdgeFunc`를 받습니다. Android의 팔레트 역할인 `tabBarBackground`, `tabBarIdle`, `tabBarSelected`, `tabBarIndicator`는 각각 바의 배경, 비선택 아이콘과 레이블, 선택된 아이콘과 레이블, 선택된 알약 모양(pill) 배경을 설정합니다. 커스텀 팔레트는 각각 `Surface`, `TextMuted`, `Accent`, `accentContainer`로 폴백하며, `accentContainer`가 설정되지 않은 경우 12% 투명도의 강조(accent) 알약 배경을 사용합니다. 기본 팔레트는 Material의 배경과 비선택 색상을 유지하면서 선택된 탭만 강조 색상으로 틴트합니다. 다른 플랫폼에서는 공간을 차지하지 않으므로 해당 환경에서는 `ui.Tabs`를 표시하면 됩니다. `mobile.IsAvailable(cx)`는 바가 표시되는지 여부를 반환합니다. `Icon`은 플랫폼 아이콘 이름을 지정하며, `lucide.House()` 같은 `SVG`는 iOS와 Android에서 `Icon`이 SF Symbol이나 drawable을 가리키지 않는 경우 시스템 아이콘과 동일하게 바의 틴트가 적용되어 표시됩니다.
 
-텍스트 배지를 표시하려면 `TabBarItem.Badge`를 `mobile.TabBadge{Text: "3"}`으로, 점(dot) 배지를 표시하려면 `mobile.TabBadge{Dot: true}`로 설정하세요. `ItemsFunc`를 통해 업데이트하고, 제로 값을 반환해 배지를 지울 수 있습니다. `ui.ShellTab.Badge`는 시스템 바와 직접 그린 바 모두에 대해 `func() mobile.TabBadge`를 받습니다. 두 필드가 모두 설정된 경우 텍스트가 우선합니다. UIKit은 점 배지에 대해 빈 네이티브 배지를 표시합니다. 보조 기술은 배지 텍스트나 새 콘텐츠를 뜻하는 현지화된 단어를 읽습니다. TSX에서는 네이티브 항목에 `badge: { text: "3" }` 또는 `badge: { dot: true }`를 사용하고, `TabShell` 항목에는 해당 값을 반환하는 함수를 전달합니다.
+텍스트 배지를 표시하려면 `TabBarItem.Badge`를 `mobile.TabBadge{Text: "3"}`으로, 점(dot) 배지를 표시하려면 `mobile.TabBadge{Dot: true}`로 설정하세요. `ItemsFunc`를 통해 업데이트하고, 제로 값을 반환해 배지를 지울 수 있습니다. `ui.ShellTab.Badge`는 시스템 바와 직접 그린 바 모두에 대해 `func() mobile.TabBadge`를 받습니다. 두 필드가 모두 설정된 경우 텍스트가 우선합니다. UIKit은 점 배지에 대해 빈 네이티브 배지를 표시합니다. 보조 기술은 배지 텍스트나 새 콘텐츠를 뜻하는 현지화된 단어를 읽습니다.
 
 ```go
 mobile.TabBar{

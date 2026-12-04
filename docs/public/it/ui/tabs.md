@@ -23,7 +23,7 @@ ui.Tabs[string]{
 
 ## Varianti e dimensioni
 
-`Variant` è `TabsSegmented` (il valore predefinito, un indicatore in rilievo in una traccia incassata) oppure `TabsUnderline` (una linea di accento sotto la scheda selezionata). Una sottolineatura può impostare `IndicatorColor` e usare `IndicatorFit: TabsIndicatorContent` per seguire la propria etichetta e la propria icona anziché l'intera scheda; in TSX sono `indicatorColor` e `indicatorFit="content"`. `Size` è `SizeDefault`, `SizeSmall` o `SizeLarge`, e `Equal` assegna a ogni scheda la stessa larghezza invece di adattarla alla sua etichetta.
+`Variant` è `TabsSegmented` (il valore predefinito, un indicatore in rilievo in una traccia incassata) oppure `TabsUnderline` (una linea di accento sotto la scheda selezionata). Una sottolineatura può impostare `IndicatorColor` e usare `IndicatorFit: TabsIndicatorContent` per seguire la propria etichetta e la propria icona anziché l'intera scheda. `Size` è `SizeDefault`, `SizeSmall` o `SizeLarge`, e `Equal` assegna a ogni scheda la stessa larghezza invece di adattarla alla sua etichetta.
 
 ```go preview=tabs/underline
 ui.Tabs[string]{Variant: ui.TabsUnderline, Equal: true, Size: ui.SizeSmall, Options: tabs, Value: section.Get, OnChange: section.Set}
@@ -39,7 +39,7 @@ Usa `OptionsFunc` quando le schede seguono un signal. NSGo aggiorna le righe sul
 
 Imposta `ShellTab.TextFunc` per titoli delle schede che seguono la lingua o lo stato dell'applicazione e `TabShell.LabelFunc` per il nome accessibile della barra. La modifica di un titolo preserva la sezione selezionata e la scheda esistente, purché la sua icona resti la stessa.
 
-`mobile.TabBar` è la barra delle schede di sistema su iOS e Android, con `Items`, `Selected`, `OnChange` e, facoltativamente, `Edge` (`mobile.TabBarBottom`, `mobile.TabBarLeading`, `mobile.TabBarTrailing` o `mobile.TabBarAutomatic`) / `EdgeFunc`. Ogni `mobile.TabBarItem` accetta un `Title` e il nome di un'icona della piattaforma in `Icon`; `SVG: lucide.House()` viene mostrato ovunque `Icon` non indichi un SF Symbol su iOS o un drawable su Android, adattato a 24 punti e colorato in base alla selezione. In TSX, `svg` accetta un documento SVG ed `edge` accetta `"bottom"`, `"leading"`, `"trailing"` o `"automatic"`. Altrove `mobile.TabBar` non occupa spazio, quindi lì mostra `ui.Tabs`.
+`mobile.TabBar` è la barra delle schede di sistema su iOS e Android, con `Items`, `Selected`, `OnChange` e, facoltativamente, `Edge` (`mobile.TabBarBottom`, `mobile.TabBarLeading`, `mobile.TabBarTrailing` o `mobile.TabBarAutomatic`) / `EdgeFunc`. Ogni `mobile.TabBarItem` accetta un `Title` e il nome di un'icona della piattaforma in `Icon`; `SVG: lucide.House()` viene mostrato ovunque `Icon` non indichi un SF Symbol su iOS o un drawable su Android, adattato a 24 punti e colorato in base alla selezione. Altrove `mobile.TabBar` non occupa spazio, quindi lì mostra `ui.Tabs`.
 
 `ui.SidebarShell` tiene da sola lontano dall'area sicura sinistra e destra ciò che contengono la barra laterale, il piè di pagina, le intestazioni, il contenuto e il pannello destro, con gli sfondi che arrivano fino ai bordi della finestra, perciò al loro interno `core.EnvSafeArea` su quei lati vale 0, e `ui.NavHeader` aggiunge l'area sicura laterale al proprio padding. Il contenuto di una `ui.NavPage` o di una sezione di `TabShell` si tiene da solo lontano dall'area sicura, con `PaddingEnv`, così ciò che deve arrivare fino ai bordi, come un'immagine a tutta pagina, può farlo.
 

@@ -42,8 +42,6 @@ Utilisez `MinFunc`, `MaxFunc` et `StepFunc` lorsque la plage ou le palier change
 ui.Slider{Value: position.Get, OnChange: position.Set, MaxFunc: duration.Get, Label: "Position"}
 ```
 
-En TSX, `min={minimum()}`, `max={duration()}` et `step={step()}` suivent leurs signaux sur place ; `max={0}` réduit la plage, comme le fait un `MaxFunc` renvoyant 0.
-
 ## Orientation
 
 `Axis: base.Vertical` redresse le curseur verticalement, avec son minimum en bas ; donnez-lui une hauteur dans `Style`. `Inverted` place le minimum à l’autre extrémité : en haut pour un curseur vertical, à la fin pour un curseur horizontal. Les touches fléchées le long de la piste suivent cette orientation. `ui.Progress` accepte les mêmes `Axis` et `Inverted`.

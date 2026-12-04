@@ -55,7 +55,7 @@
 // module, a plugin's entry, or a -target run takes that directory or entry.
 // Flags replace the nsgo.yaml values they name; -h lists them.
 //
-// The tools nsgo.yaml's plugins enables, which go.mod declares, join build, dev, check and test (package toolplugin), as TSX's does.
+// The tools nsgo.yaml's plugins enables, which go.mod declares, join build, dev, check and test (package toolplugin), as nsgo-tsx's does.
 //
 // Put flags before the path or package patterns. Headless, test forwards go test flags after them, -run, -timeout, -bench, -failfast and -trace there included; a target run accepts only -short, -count, -cpu, -parallel, -failfast and -fullpath there.
 package main
@@ -120,7 +120,7 @@ func main() {
 		fs := flag.NewFlagSet("init", flag.ExitOnError)
 		name := fs.String("name", "", "the app's name (default: the directory's)")
 		module := fs.String("module", "", "write a go.mod for this module path (default outside a module: the app's slug)")
-		kind := fs.String("template", "go", "the app to write: go; tsx, tsx-mixed, server-todolist or server-tsx-todolist, NSGo's module templates at this nsgo's version; an NSGo Game template such as platformer2d; or a module path with optional @version and #name; also the first of two arguments")
+		kind := fs.String("template", "go", "the app to write: go; server-todolist, NSGo's module template at this nsgo's version; an NSGo Game template such as platformer2d; or a module path with optional @version and #name, such as github.com/nsgo-dev/nsgo-tsx#tsx for a TSX app; also the first of two arguments")
 		list := fs.Bool("list", false, "list available templates")
 		if err = parseCommand(fs, args, 2); err != nil {
 			break
@@ -374,7 +374,7 @@ func main() {
 			os.Exit(code)
 		}
 		if err == nil && slices.Contains(tsxCommands, cmd) {
-			err = fmt.Errorf("%s is the TSX plugin's command now: run nsgo tsx %s in a module whose go.mod declares github.com/nsgo-dev/nsgo/tsx/cmd/nsgo-tsx as a tool", cmd, cmd)
+			err = fmt.Errorf("%s is nsgo-tsx's command now: run nsgo tsx %s in a module whose go.mod declares github.com/nsgo-dev/nsgo-tsx/cmd/nsgo-tsx as a tool", cmd, cmd)
 		}
 		if err == nil {
 			usage()
@@ -386,7 +386,7 @@ func main() {
 	}
 }
 
-// tsxCommands are the commands nsgo once ran for signed TSX packages, which the TSX plugin runs as nsgo tsx's.
+// tsxCommands are the commands nsgo once ran for signed TSX packages, which nsgo-tsx's plugin runs as nsgo tsx's.
 var tsxCommands = []string{"certify", "verify", "revoke"}
 
 func usage() {

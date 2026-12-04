@@ -40,8 +40,7 @@ angle := core.Interpolate(scroll, core.Interpolation{
 
 Legen Sie die Callback-Rate eines Fensters mit `cx.SetPreferredFrameRate(core.FrameRateRange{Preferred: 30})` fest. Übergeben Sie `Minimum` und `Maximum`, um dem Display-Link einen Bereich vorzugeben, etwa `{Minimum: 80, Maximum: 120, Preferred: 120}` auf einem ProMotion-Bildschirm. Rufen Sie dies aus dem eigenen Scope des Fensters auf. Die Vorgabe gilt für `RequestAnimationFrame` und `Animate`, bis sie geändert wird. Ein Null-Bereich stellt das normale Tempo des Displays wieder her. Die Callback-Zeit bleibt weiterhin die tatsächliche Display-Zeit. Display und Betriebssystem wählen die verfügbare Bildwiederholrate, und NSGo kann Display-Frames überspringen, um Callbacks zu takten.
 
-
-`Scope.Tween` schreitet eine Zahl auf diesem Takt für Werte ab, die ein animierter Wert nicht direkt erreichen kann, etwa eine hochzählende Zahl in einem Text: Es ruft eine Funktion mit jeder Zahl von einem Wert zum anderen auf – so wie `Timing` einen Wert bewegen würde – und ein letztes Mal mit dem Endwert. Ein `nsgotest`-Schritt, der es startet, wartet wie bei einer Animation auf den Endwert, und bei reduzierter Bewegung wird sofort der Endwert geliefert. `Animated.tween` in TSX verhält sich genauso.
+`Scope.Tween` schreitet eine Zahl auf diesem Takt für Werte ab, die ein animierter Wert nicht direkt erreichen kann, etwa eine hochzählende Zahl in einem Text: Es ruft eine Funktion mit jeder Zahl von einem Wert zum anderen auf – so wie `Timing` einen Wert bewegen würde – und ein letztes Mal mit dem Endwert. Ein `nsgotest`-Schritt, der es startet, wartet wie bei einer Animation auf den Endwert, und bei reduzierter Bewegung wird sofort der Endwert geliefert.
 
 ```go
 freed := core.NewSignal(cx, 0.0)

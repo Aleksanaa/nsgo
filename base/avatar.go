@@ -43,7 +43,7 @@ type Avatar struct {
 	// FallbackDelay is how long the fallback waits while the image loads,
 	// so one that loads within it shows without the fallback flashing
 	// first; math.Inf(1) is no fallback while it loads. In milliseconds,
-	// as TSX's fallbackDelay.
+	// as nsgo-tsx's fallbackDelay.
 	FallbackDelay float64
 	// OnStatusChange hears the image's status change.
 	OnStatusChange func(status AvatarStatus)

@@ -43,7 +43,7 @@ ui.Checkbox{Checked: done.Get, Text: "Remember me", OnChangeEvent: func(next boo
 }}
 ```
 
-Ayarlandığında bu geri çağırma `OnChange`'in yerini alır; değeri yine uygulama günceller. Masaüstünde ve web'de klavyeyle etkinleştirme, uygulama kısayollarından sonra değiştiricileri korur; Windows'ta Space veya Return ile birlikte Alt bunun yerine pencere menüsüne gider. TSX'in `onChangeEvent` işlevi `{ checked, press }` alır.
+Ayarlandığında bu geri çağırma `OnChange`'in yerini alır; değeri yine uygulama günceller. Masaüstünde ve web'de klavyeyle etkinleştirme, uygulama kısayollarından sonra değiştiricileri korur; Windows'ta Space veya Return ile birlikte Alt bunun yerine pencere menüsüne gider.
 
 ## Erişilebilirlik
 

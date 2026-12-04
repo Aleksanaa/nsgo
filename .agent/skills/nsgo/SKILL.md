@@ -30,8 +30,8 @@ git grep -n 'func Name' core/     # in this checkout
 go list -m -f '{{.Dir}}' github.com/nsgo-dev/nsgo   # an installed module
 ```
 
-`examples/gallery` demonstrates every component, `examples/hello` is the
-smallest app and `examples/tsx` a TSX one. Copy their structure rather than
+`examples/gallery` demonstrates every component and `examples/hello` is the
+smallest app. Copy their structure rather than
 inventing one. `docs/roadmap.md` says what is missing, by target: check it
 before assuming a feature exists everywhere.
 

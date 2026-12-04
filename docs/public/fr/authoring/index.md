@@ -52,4 +52,4 @@ Un composant sans comportement à partager, comme un badge, peut être uniquemen
 - [Parties et états](parts.md) : valeurs contrôlées, parties stylisées et accessibilité.
 - [Apparences et thèmes](looks.md) : couleurs issues du thème, variantes et tailles.
 - [Composants sans style](base.md) : les contrôles propres à NSGo sans apparence, à styliser ou sur lesquels bâtir.
-- [Mots, tests et publication](shipping.md) : traductions, tests et TSX.
+- [Mots, tests et publication](shipping.md) : traductions, tests et publication.

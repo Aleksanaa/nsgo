@@ -42,8 +42,6 @@ ui.Slider{Value: speed.Get, OnChange: speed.Set, Min: 0.5, Max: 2, Step: 0.25, L
 ui.Slider{Value: position.Get, OnChange: position.Set, MaxFunc: duration.Get, Label: "Position"}
 ```
 
-TSX では、`min={minimum()}`、`max={duration()}`、`step={step()}` がそのままシグナルに追従します。`max={0}` は `MaxFunc` が 0 を返す場合と同様に範囲を折りたたみます。
-
 ## 方向
 
 `Axis: base.Vertical` を指定するとスライダーが縦向きになり、下端が最小値になります。この場合は `Style` で高さを指定してください。`Inverted` を指定すると最小値が反対側の端（縦向きスライダーでは上端、横向きスライダーでは終端）に配置されます。トラックに沿った矢印キーの操作もこの方向に追従します。`ui.Progress` も同じ `Axis` と `Inverted` を受け取ります。

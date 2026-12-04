@@ -45,7 +45,7 @@ base.Checkbox{
 
 Bộ chỉ báo lấy trạng thái từ ô vuông thông qua `PartStates`, nên các lớp `checked:` tạo kiểu được cho nó mà không biến nó thành một điểm dừng thứ hai.
 
-Để nhận các phím bổ trợ, hãy thiết lập `OnChangeEvent func(checked bool, press core.PressEvent)`. Nó thay thế `OnChange` và giao quyền quyết định giá trị cho ứng dụng; `press.Modifiers.Shift` giúp một danh sách chọn theo dải. Thao tác kích hoạt bằng Space/Return trên máy tính để bàn, web, Android và iOS/tvOS vẫn giữ nguyên các phím bổ trợ trừ khi có phím tắt của ứng dụng xử lý phím đó trước; trên Windows, tổ hợp Alt cùng Space hoặc Return sẽ mở menu cửa sổ thay thế. Trong TSX, `onChangeEvent` nhận `{ checked, press }`.
+Để nhận các phím bổ trợ, hãy thiết lập `OnChangeEvent func(checked bool, press core.PressEvent)`. Nó thay thế `OnChange` và giao quyền quyết định giá trị cho ứng dụng; `press.Modifiers.Shift` giúp một danh sách chọn theo dải. Thao tác kích hoạt bằng Space/Return trên máy tính để bàn, web, Android và iOS/tvOS vẫn giữ nguyên các phím bổ trợ trừ khi có phím tắt của ứng dụng xử lý phím đó trước; trên Windows, tổ hợp Alt cùng Space hoặc Return sẽ mở menu cửa sổ thay thế.
 
 ## Switch
 

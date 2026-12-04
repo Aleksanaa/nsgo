@@ -44,7 +44,7 @@ return core.View{Children: []core.Node{
 
 `LabelledBy: []*core.Ref{label, requirement}` da nombre a un control a partir de varios elementos visibles en el orden indicado, con prioridad sobre `Label`; no reenvía pulsaciones. En caso contrario, `Label` prevalece sobre los nombres implícitos de `LabelFor`, cuyo orden sigue el del árbol. Las actualizaciones de texto, los desplazamientos, el ocultamiento, la eliminación y el remontaje actualizan la relación. Las referencias ausentes, repetidas, cíclicas u ocultas se ignoran; las asociaciones permanecen dentro de una misma superficie y ámbito de confinamiento. Una etiqueta no puede activar un control situado detrás de un modal.
 
-Los botones, casillas de verificación, botones de radio, interruptores, selectores y entradas numéricas de `base` y `ui` pasan `Ref` y `LabelledBy` a su control; los controles deslizantes exponen `ThumbRef` y `StartThumbRef`. En TSX, usa `labelFor={field()}` y `labelledBy={[label()]}` con señales de nodo rellenadas mediante `ref={node => field.set(node)}`, de modo que una etiqueta colocada antes de su campo se actualice cuando dicho campo se monte.
+Los botones, casillas de verificación, botones de radio, interruptores, selectores y entradas numéricas de `base` y `ui` pasan `Ref` y `LabelledBy` a su control; los controles deslizantes exponen `ThumbRef` y `StartThumbRef`.
 
 ## Acciones
 

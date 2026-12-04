@@ -35,8 +35,6 @@ go tool nsgo init
 | `nsgo.yaml` | O nome, id, versão e alvos do app |
 | `.gitignore` | Ignora `.nsgo/` e `dist/`, que o `nsgo` escreve; um `.gitignore` que já esteja no diretório é mantido |
 
-`go tool nsgo init -template github.com/nsgo-dev/nsgo#tsx` cria um app em TSX, e `-template github.com/nsgo-dev/nsgo#tsx-mixed` cria um app em Go cuja entrada em TSX utiliza componentes próprios escritos em Go.
-
 Dois argumentos são o modelo e o diretório: `nsgo init platformer2d hello` equivale a `nsgo init -template platformer2d hello`. Um nome de modelo que não é embutido nem um caminho de módulo, como `platformer2d`, é o modelo com esse nome do [NSGo Game](https://github.com/nsgo-dev/game), o módulo `github.com/nsgo-dev/game/template/<name>`, com um `@version` opcional: `nsgo init platformer2d mygame`.
 
 Adicione bibliotecas com `nsgo add <módulo>` em vez de `go get`: ele mostra o que `go.mod` e `go.sum` receberiam antes de gravá-los e nunca tira o NSGo do projeto de suas versões publicadas ([Adicionar bibliotecas](building.md#adicionar-bibliotecas)).
@@ -59,7 +57,7 @@ Os modelos recebem `.Name` (o nome de exibição do app), `.ID` (o ID gerado par
 go tool nsgo dev
 ```
 
-`dev` compila o app para esta máquina e o abre. A cada salvamento, ele recompila e reinicia o app; uma alteração apenas em TSX atualiza o app em execução no próprio lugar. Se a compilação falhar, o erro é exibido sobre o app com botões para copiar a mensagem e compilar novamente.
+`dev` compila o app para esta máquina e o abre. A cada salvamento, ele recompila e reinicia o app. Se a compilação falhar, o erro é exibido sobre o app com botões para copiar a mensagem e compilar novamente.
 
 Execute em outro alvo com `-target`:
 

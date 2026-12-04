@@ -37,7 +37,7 @@ Android 使用 Material 3 顶部应用栏。普通应用栏高 64 dp，标题为
 
 ## 沉浸式全屏
 
-调用 `mobile.Immersive(cx, true)` 为窗口请求全屏，调用 `mobile.Immersive(cx, false)` 恢复窗口原有的系统栏设置。页面或对话框可设置 `StatusBar: core.StatusBarSetting{Immersive: core.ToggleOn}`，在显示期间请求全屏。TSX 页面或对话框使用 `statusBar={{ immersive: true }}`，窗口的默认值可在 `nsgo.yaml` 中设置为 `status_bar: { immersive: true }`。
+调用 `mobile.Immersive(cx, true)` 为窗口请求全屏，调用 `mobile.Immersive(cx, false)` 恢复窗口原有的系统栏设置。页面或对话框可设置 `StatusBar: core.StatusBarSetting{Immersive: core.ToggleOn}`，在显示期间请求全屏。
 
 在 Android 上，从屏幕边缘滑动可短暂显示状态栏和导航栏。在 HarmonyOS 上，窗口请求系统隐藏状态栏、三键导航栏和底部导航条。在 iOS 上，状态栏隐藏，底部主屏幕指示条的隐藏和显示由 UIKit 决定。`cx.Env().SafeArea()` 继续报告系统提供的边距，包括屏幕开孔占用的区域。在 HarmonyOS 上使用三键导航且横屏时，系统把按钮占用的区域报告在底边，按钮却画在侧边，因此安全区可能在底部留出空间，而按钮盖住侧边的内容。
 
@@ -90,7 +90,7 @@ ui.Popover{Trigger: ui.Button{Text: "发布", Disabled: nothingToShip}, OnPress:
 
 `mobile.TabBar` 是 iOS 和 Android 的系统标签栏，带 Liquid Glass 或 Material 外观；它接收 `mobile.TabBarItem{Title, Icon, SVG}` 组成的 `Items`、选中索引、`OnChange`，以及可选的 `Edge`（`mobile.TabBarBottom`、`mobile.TabBarLeading`、`mobile.TabBarTrailing` 或在 iOS 27.1 上跟随 `cx.Env().VerticalBarEdge()` 并在其他平台回退到底部的 `mobile.TabBarAutomatic`）或响应式 `EdgeFunc`。Android 的 `tabBarBackground`、`tabBarIdle`、`tabBarSelected` 和 `tabBarIndicator` 分别设置标签栏背景、未选中项的图标和文字、选中项的图标和文字，以及选中项的胶囊背景。自定义调色板分别回退到 `Surface`、`TextMuted`、`Accent` 和 `accentContainer`，未设 `accentContainer` 时使用 12% 不透明度的强调色。默认调色板保留 Material 的背景和未选中项颜色，选中项使用强调色。其他平台上它不占空间，因此应用在那里显示 `ui.Tabs`。`mobile.IsAvailable(cx)` 说明标签栏是否显示。`Icon` 是平台图标名；在 iOS 和 Android 上，`Icon` 找不到对应 SF Symbol 或 drawable 时显示 `SVG`（例如 `lucide.House()`），并像系统图标一样由标签栏着色。
 
-`TabBarItem.Badge` 可设为 `mobile.TabBadge{Text: "3"}` 显示文字，或设为 `mobile.TabBadge{Dot: true}` 显示圆点。通过 `ItemsFunc` 更新，返回零值即可清除。`ui.ShellTab.Badge` 接收 `func() mobile.TabBadge`，适用于系统栏和自行绘制的栏。两项同时设置时优先显示文字。UIKit 用没有可见文字的原生徽标呈现圆点。辅助技术会读出徽标文字，或用本地化的提示说明有新内容。TSX 原生标签栏的项可用 `badge: { text: "3" }` 或 `badge: { dot: true }`，`TabShell` 的项使用返回同样对象的函数。
+`TabBarItem.Badge` 可设为 `mobile.TabBadge{Text: "3"}` 显示文字，或设为 `mobile.TabBadge{Dot: true}` 显示圆点。通过 `ItemsFunc` 更新，返回零值即可清除。`ui.ShellTab.Badge` 接收 `func() mobile.TabBadge`，适用于系统栏和自行绘制的栏。两项同时设置时优先显示文字。UIKit 用没有可见文字的原生徽标呈现圆点。辅助技术会读出徽标文字，或用本地化的提示说明有新内容。
 
 ```go
 mobile.TabBar{

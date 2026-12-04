@@ -11,7 +11,7 @@ order: 22
 go tool nsgo build
 ```
 
-`build` 會為 `nsgo.yaml` 列出的每個目標平台產生經過裁剪（stripped）的發佈封裝檔，輸出至 `dist/<name>-<version>-<target>`：包含 `.app`、`.ipa`、`.apk`、Windows 與 Linux 的目錄，或是網站檔案（其頁面會在 `import()` 執行時才擷取對應的 TSX 模組）。`-target` 會取代該列表，其中 `all` 代表所有僅需 Go 與 Xcode 即可建置的目標；若系統已安裝 Android NDK，可加上 `android_x64`；[小程式](#小程式)可指定 `miniprogram`，或單獨指定 `miniprogram_wechat`、`miniprogram_qq`、`miniprogram_alipay` 或 `miniprogram_douyin`；[HarmonyOS](#harmonyos) 預覽則可使用 `harmonyos`。`-run` 會啟動為本機建置的封裝檔，或將其安裝至由 `-device` 選定的 iPhone、模擬器或 Android 裝置上。
+`build` 會為 `nsgo.yaml` 列出的每個目標平台產生經過裁剪（stripped）的發佈封裝檔，輸出至 `dist/<name>-<version>-<target>`：包含 `.app`、`.ipa`、`.apk`、Windows 與 Linux 的目錄，或是網站檔案。`-target` 會取代該列表，其中 `all` 代表所有僅需 Go 與 Xcode 即可建置的目標；若系統已安裝 Android NDK，可加上 `android_x64`；[小程式](#小程式)可指定 `miniprogram`，或單獨指定 `miniprogram_wechat`、`miniprogram_qq`、`miniprogram_alipay` 或 `miniprogram_douyin`；[HarmonyOS](#harmonyos) 預覽則可使用 `harmonyos`。`-run` 會啟動為本機建置的封裝檔，或將其安裝至由 `-device` 選定的 iPhone、模擬器或 Android 裝置上。
 
 所有用於發佈的檔案皆會彙整於 `dist/releases`，這是唯一需要檢視的目錄：
 
@@ -61,7 +61,7 @@ version: 0.1.0
 build_number: 1         # CFBundleVersion and Android's versionCode; else from version
 # copyright: © 2026 Example  # the Windows executable's details and installer, and the macOS About panel
 # appearance: dark      # light or dark whatever the system's
-# theme: theme.json     # a TSX app's theme: NSGo's or a shadcn/ui one
+# theme: theme.json     # an NSGo TSX app's theme: NSGo's or a shadcn/ui one
 # i18n: { dir: locales, source: en }  # the app's catalogs and the language they are written in
 icon:
   apple: assets/AppIcon.icon  # macOS, iOS and watchOS, or an .icns for macOS
@@ -638,7 +638,7 @@ go tool nsgo dev -target miniprogram_alipay
 
 `miniprogram.appid` 設定應用程式在各平台（`wechat`、`qq`、`alipay`、`douyin`）的小程式 AppID；若未設定，微信開發者工具會使用遊客 AppID 預覽，而其他工具則會提示輸入 AppID。在微信上，`-run` 與每次 `dev` 重建會透過 CLI 關閉並自動開啟專案，使開發者工具編譯最新檔案。此行為已於 DevTools 2.01.2510290 上驗證。平台的導覽列會顯示應用程式標題；啟用 `custom_navigation` 後，應用程式會填滿整個頁面，並透過安全區域避開膠囊選單按鈕。應用程式會將手機系統讀取為 `Env.Simulated` 為 true（與在網頁上使用 `--nsgo-os` 時相同）：堆疊中的頁面會顯示各自獨立的 `Header`，因為沒有系統標題列取代它。QQ、支付寶與抖音尚未在各自工具中實測，且支付寶目前尚未支援由應用程式接管返回鍵、關鍵影格與鍵盤高度。
 
-小程式目前仍屬於實驗性功能。小程式僅能執行 Go 應用程式而無法執行 TSX，且各平台將應用程式壓縮後的模組大小限制在 2 MB 以內：使用 `base` 建置的幾個畫面（如 `examples/gallery-miniprogram`）可符合限制，使用 `ui` 控制項的應用程式目前則尚無法符合，超出時 `build` 會給出提示。著色器在小程式中不會繪製任何內容，且網頁檢視、影片、原生元件與應用程式的自訂字型檔案目前尚未顯示。
+小程式目前仍屬於實驗性功能。小程式僅能執行 Go 應用程式，且各平台將應用程式壓縮後的模組大小限制在 2 MB 以內：使用 `base` 建置的幾個畫面（如 `examples/gallery-miniprogram`）可符合限制，使用 `ui` 控制項的應用程式目前則尚無法符合，超出時 `build` 會給出提示。著色器在小程式中不會繪製任何內容，且網頁檢視、影片、原生元件與應用程式的自訂字型檔案目前尚未顯示。
 
 ## HarmonyOS
 

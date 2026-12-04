@@ -42,8 +42,6 @@ ui.Slider{Value: speed.Get, OnChange: speed.Set, Min: 0.5, Max: 2, Step: 0.25, L
 ui.Slider{Value: position.Get, OnChange: position.Set, MaxFunc: duration.Get, Label: "Position"}
 ```
 
-В TSX `min={minimum()}`, `max={duration()}` и `step={step()}` следуют за своими сигналами на месте; `max={0}` схлопывает диапазон так же, как `MaxFunc`, возвращающий 0.
-
 ## Направление
 
 `Axis: base.Vertical` ставит ползунок вертикально, с минимумом внизу; задайте ему высоту в `Style`. `Inverted` переносит минимум на другой конец: наверх у вертикального ползунка и в конец у горизонтального. Клавиши со стрелками вдоль дорожки следуют направлению. `ui.Progress` принимает те же `Axis` и `Inverted`.

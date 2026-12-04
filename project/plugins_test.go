@@ -15,7 +15,7 @@ func TestParsePlugins(t *testing.T) {
 		}
 		return Load(dir)
 	}
-	cfg, err := load("  github.com/nsgo-dev/nsgo/tsx/cmd/nsgo-tsx:\n    limits: default\n  example.com/lint/v2:\n")
+	cfg, err := load("  example.com/plugins/cmd/nsgo-fake:\n    limits: default\n  example.com/lint/v2:\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -23,10 +23,10 @@ func TestParsePlugins(t *testing.T) {
 	if err != nil || len(plugins) != 2 {
 		t.Fatalf("plugins %+v, %v", plugins, err)
 	}
-	if p := plugins[0]; p.Name != "lint" || p.Tool != "example.com/lint/v2" || p.Settings != nil {
+	if p := plugins[0]; p.Name != "fake" || p.Settings.(map[string]any)["limits"] != "default" {
 		t.Errorf("first %+v", p)
 	}
-	if p := plugins[1]; p.Name != "tsx" || p.Settings.(map[string]any)["limits"] != "default" {
+	if p := plugins[1]; p.Name != "lint" || p.Tool != "example.com/lint/v2" || p.Settings != nil {
 		t.Errorf("second %+v", p)
 	}
 	for plugins, want := range map[string]string{

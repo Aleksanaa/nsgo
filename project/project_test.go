@@ -437,7 +437,7 @@ func TestLoadValidationErrors(t *testing.T) {
 		{"removed window", "name: App\nwindow: {width: 400}\n", "window is set in Go"},
 		{"removed dev fps", "name: App\ndev: {fps: true}\n", "fps is gone"},
 		{"removed build fps", "name: App\nbuild: {fps: true}\n", "fps is gone"},
-		{"moved capabilities", "name: App\ncapabilities: {clipboard: true}\n", "the TSX plugin's setting"},
+		{"moved capabilities", "name: App\ncapabilities: {clipboard: true}\n", "nsgo-tsx's plugin setting"},
 		{"bad github repo", "name: App\nrelease: {github: not-a-repo}\n", "not owner/name"},
 		{"bad skip installers", "name: App\nbuild: {skip_installers: [ios]}\n", "unknown desktop system"},
 		{"bad build tag", "name: App\nbuild: {tags: ['bad tag']}\n", "build.tags"},

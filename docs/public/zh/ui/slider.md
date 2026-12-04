@@ -42,8 +42,6 @@ ui.Slider{Value: speed.Get, OnChange: speed.Set, Min: 0.5, Max: 2, Step: 0.25, L
 ui.Slider{Value: position.Get, OnChange: position.Set, MaxFunc: duration.Get, Label: "位置"}
 ```
 
-在 TSX 中，`min={minimum()}`、`max={duration()}` 和 `step={step()}` 就地跟随它们的信号；`max={0}` 会让范围收拢，和 `MaxFunc` 返回 0 一样。
-
 ## 方向
 
 `Axis: base.Vertical` 让滑块竖起来，最小值在底部；用 `Style` 给它一个高度。`Inverted` 把最小值放到另一端：垂直滑块的顶部，水平滑块的末端。沿轨道的方向键跟着方向走。`ui.Progress` 也接受同样的 `Axis` 和 `Inverted`。

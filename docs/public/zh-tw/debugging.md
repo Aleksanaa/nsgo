@@ -11,7 +11,7 @@ order: 20
 go tool nsgo dev
 ```
 
-`dev` 會為目前這台機器建置並開啟應用程式，或建置 `nsgo.yaml` 中 `dev.target` 所指定的目標平台。每次儲存 Go 檔案時，它會重新建置並重啟應用程式，若應用程式匯入了 `go.mod` 或 `go.sum` 尚缺少的模組套件，會先執行 `go mod tidy`；若僅修改 TSX，則會在原地更新執行中的應用程式並保留其狀態。當應用程式關閉時，執行也隨之結束。
+`dev` 會為目前這台機器建置並開啟應用程式，或建置 `nsgo.yaml` 中 `dev.target` 所指定的目標平台。每次儲存 Go 檔案時，它會重新建置並重啟應用程式，若應用程式匯入了 `go.mod` 或 `go.sum` 尚缺少的模組套件，會先執行 `go mod tidy`。當應用程式關閉時，執行也隨之結束。
 
 在 macOS 與 Windows 上，原生開發模式重建後會在目前工作階段內，以上次一般視窗的位置與大小重新開啟主檢視視窗。Windows 也會還原全螢幕狀態。在 Linux 上，GTK 會還原其一般大小並請求上次的全螢幕模式，視窗位置則由視窗管理員決定。
 
@@ -54,7 +54,7 @@ go tool nsgo dev -target native -debug
 }
 ```
 
-在 GoLand 中，新增一個 **Go Remote** 執行設定，主機填入 `127.0.0.1` 並使用相同連接埠。在應用程式的 Go 程式碼中設定中斷點、附加除錯器，並執行會觸及該處的操作。Go 成功重新建置後，請於相同位址重新連線除錯器，使其將中斷點傳送至新程序。TSX 的修改仍會使用熱重載。
+在 GoLand 中，新增一個 **Go Remote** 執行設定，主機填入 `127.0.0.1` 並使用相同連接埠。在應用程式的 Go 程式碼中設定中斷點、附加除錯器，並執行會觸及該處的操作。Go 成功重新建置後，請於相同位址重新連線除錯器，使其將中斷點傳送至新程序。
 
 `-debug` 可在 macOS、Windows 與 Linux 上搭配 `-target native` 執行。請將開發建置用於除錯，並把 `-release` 留作測量發佈建置效能之用。
 
@@ -91,11 +91,11 @@ go tool nsgo dev -target web -preview ./components
 
 建置失敗的訊息會直接顯示於執行中的應用程式畫面上，並附帶複製錯誤與重新建置按鈕；修正檔案後，下次儲存就會取代該錯誤畫面。元件在轉譯過程中發生 panic 也會以同樣方式顯示。在應用程式中按下 Command+R（非 Apple 平台為 Control+R），隨時都能重新建置並啟動應用程式——即使正顯示錯誤畫面亦然，除非應用程式自行透過 `cx.OnKey` 或啟用的應用程式選單項目繫結了該按鍵；在瀏覽器中該按鍵則維持原本的重新整理頁面功能。應用程式自身的輸出（例如 `log.Print`）會顯示於終端機中工具輸出行的下方。
 
-執行前，`go tool nsgo check` 會檢查應用程式並對 TSX 執行型別檢查；`-target all` 則會針對所有目標平台進行檢查，因此位於其他平台建置標籤後的程式碼也能在 Mac 上完成驗證。
+執行前，`go tool nsgo check` 會檢查應用程式並執行其外掛的檢查；`-target all` 則會針對所有目標平台進行檢查，因此位於其他平台建置標籤後的程式碼也能在 Mac 上完成驗證。
 
 ### 打包後 Apple 應用程式的日誌
 
-在 macOS、iOS、tvOS 與 watchOS 上，預設的 Go logger 會寫入 Apple 的統合日誌（unified log），包括 `log.Print`、NSGo 診斷訊息與 TSX 主控台輸出。在「系統監視程式 / 主控台（Console）」中，以執行中應用程式的 Bundle Identifier 篩選子系統（subsystem），並將分類（category）設為 `nsgo`。在 macOS 上你也可以直接查詢日誌存放區：
+在 macOS、iOS、tvOS 與 watchOS 上，預設的 Go logger 會寫入 Apple 的統合日誌（unified log），包括 `log.Print` 與 NSGo 診斷訊息。在「系統監視程式 / 主控台（Console）」中，以執行中應用程式的 Bundle Identifier 篩選子系統（subsystem），並將分類（category）設為 `nsgo`。在 macOS 上你也可以直接查詢日誌存放區：
 
 ```sh
 log show --last 10m --predicate 'subsystem == "dev.example.hello"'
@@ -125,8 +125,6 @@ go tool nsgo dev -devtools
 - **Recorder**：記錄你在應用程式中的點擊、輸入、清除與捲動操作，並寫成一段可直接複製進 `_test.go` 檔案的 `nsgotest` 測試程式碼。在 Elements 面板中，**Assert shown** 與 **Assert text** 可為選取的檢視加入斷言檢查。文字檢查會以應用程式當時顯示的語言記錄文字，因此請在測試執行所使用的語言下進行錄製。
 - **Highlight updates** 會框出每次提交所變更的檢視，效果與 `-highlight` 相同。
 - **Layout** 會在裝置上顯示或隱藏[版面配置稽核](#版面配置)，功能與啟動時加上 `-layout` 相同。
-
-TSX 應用程式的狀態、計算與寫入位置會透過套件的 source map 以 TSX 檔案與行號命名，並連結至應用程式中的原始檔案。
 
 DevTools 透過 `nsgo dev` 的伺服器讀取應用程式資訊，該伺服器會監聽你的網路以便手機連線。每次執行都會產生一組權杖（token），`nsgo dev` 印出並開啟的 DevTools 與網頁目標網址在 `#` 後方皆帶有此權杖，且伺服器僅回應攜帶該權杖的請求，因此請務必透過這些網址開啟 DevTools 與網頁目標。任何取得該網址的人都能在執行期間修改應用程式狀態，並在 Recorder 產生的測試中加入步驟，因此執行錄製好的測試前請先檢視其內容。區域網路中的其他人與你造訪的其他網站網頁皆無法存取上述任何資訊。
 

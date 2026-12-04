@@ -34,8 +34,6 @@ return terminal.View{
 | `PaddingExtend` | En yakın hücrenin arka planı; birincil ekranda, istem (prompt) satırlarının, Powerline satırlarının veya varsayılan arka planlı bir hücre içeren satırların yanında üst/alt genişletmeyi bastırır |
 | `PaddingExtendAlways` | Bu istisnalar olmadan her kenarı genişletir |
 
-TSX uygulamaları, `Terminal`'i `nsgo/base` içinde kaydetme etkisi için `tsx/terminal`'i içe aktarır. Özellikler (prop) `cursorBlink`, `minimumContrast` ve `paddingColor`'dır; sonuncusu `background`, `extend` ve `extend-always` değerlerini kabul eder. Görünüm özellikleri oturum devam ederken değişebilir.
-
 ## Tarayıcıda
 
 Uygulama, sabitlenmiş libghostty-vt WebAssembly modülünü gömer ve aynı terminal görünümünü ve giriş yolunu çalıştırır. Uygulamayı derlemek için Zig, yerel kütüphane kurulumu veya çalışma zamanında indirme gerekmez.
@@ -69,12 +67,9 @@ view := terminal.View{
 
 `RightClickAction`'ı `RightClickPaste`, `RightClickCopy`, `RightClickCopyOrPaste` (bir seçimi kopyala, aksi halde yapıştır) veya `RightClickIgnore` olarak ayarlayın. Ignore olayı çevreleyen bir uygulama menüsüne bırakır; ref'in eylemlerini çağıran stillendirilmiş bir `ui.ContextMenu` sağlarken bunu kullanın.
 
-`<Terminal>`'i `nsgo/base` içinde kaydetmek için `tsx/terminal`'i içe aktarın. Reaktif `keybinds` ve `rightClickAction` özellikleri oturumu korurken görünümü günceller. Eylem değerleri `increase_font_size` ve `copy_to_clipboard` gibi Ghostty adlarını kullanır; sağ tıklama değerleri `context-menu`, `paste`, `copy`, `copy-or-paste` ve `ignore`'dur. Menü stillendirme özellikleri, Go adlarını lower camel case biçiminde kullanır.
-
 ## Fare raporları
 
 Fare izlemeyi etkinleştiren programlar, istenen basmaları, bırakmaları, sürüklemeleri ve üzerine gelmeleri, libghostty-vt tarafından seçtikleri protokolde kodlanmış olarak alır. Shift, seçim için tıklama ve sürükleme yakalamasını atlar. `View.MouseReporting` isteğe bağlı reaktif bir `func() bool`'dur ve nil olduğunda true'dur; bir program yakalama istese bile fare seçimini ve yerel geri kaydırma (scrollback) kaydırmasını korumak için false döndürün. Raporlama etkinken, bir programın sağ tıklaması çevreleyen bir bağlam menüsüne göre önceliklidir.
 
 Alternatif ekranda, alternatif kaydırma modu etkin ve fare izlemesi istenmemişken, dikey tekerlek girişi normal veya uygulama imleç tuşu modunu izleyerek imleç tuşlarına dönüşür. `MouseScrollMultiplier{Precision: 1, Discrete: 3}`, dokunmatik yüzeyler ve tekerlekler için varsayılan rapor sayılarını ayarlar; sıfır bu varsayılanları kullanır ve pozitif değerler 0.01–10,000 aralığına sıkıştırılır. Kesirli giriş, tam bir adım kullanılabilir olana kadar birikir. Normal geri kaydırma, platformun yerel kaydırmasını ve eylemsizliğini korur.
 
-`<Terminal>`'i `nsgo/base` içinde kaydetmek için `tsx/terminal`'i içe aktarın. `mouseReporting` özelliği varsayılan olarak true'dur; `mouseScrollPrecision` ve `mouseScrollDiscrete` çarpanları ayarlar.

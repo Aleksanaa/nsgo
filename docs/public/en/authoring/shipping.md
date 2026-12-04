@@ -1,6 +1,6 @@
 ---
 title: Words, tests and publishing
-description: Translate what a component says, test it as a user would, and offer it to Go and TSX apps.
+description: Translate what a component says, test it as a user would, and offer it to other apps.
 group: Writing components
 order: 74
 ---
@@ -70,16 +70,6 @@ NSGo's [registry workflow](https://github.com/nsgo-dev/nsgo/blob/main/.github/wo
 - for a library, `go tool nsgo check -target linux_x64` passes for a scratch package importing its declared `import` packages (compiling without running or testing third-party code);
 - for a component, the module's `nsgo-module.yaml` at `@upgrade` declares it, and (for modules other than NSGo itself, whose `check.yml` vets components in place) copying it into a scratch app requiring NSGo's latest release passes `go tool nsgo check -target linux_x64`.
 
-TSX apps reach Go components once they are registered, in an `init` function:
-
-```go
-func init() {
-	tsx.Register("example.com/chips", map[string]core.Node{"Toggle": Toggle{}})
-}
-```
-
-`import { Toggle } from "example.com/chips"` then takes the fields as props ([TSX apps](../tsx.md#go-from-tsx)).
-
 ### Module manifest
 
 An optional `nsgo-module.yaml` beside `go.mod` at the module root tells `nsgo add` and `nsgo check` what apps should know about the library:
@@ -111,7 +101,7 @@ When a module's root `nsgo-module.yaml` declares `components`, `nsgo check` hold
 - **Paths**: path elements may contain only ASCII letters, digits, `-`, `_` and `.`, must not start with `.` or `_`, must not collide case-insensitively, and no subdirectory other than `locales/` may contain Go files.
 - **Limits**: at most 256 files, 1 MiB per file, and 4 MiB in total.
 - **Text**: text files must be valid UTF-8 without a byte order mark (BOM).
-- **Go**: every `.go` file (regardless of build constraints) must parse and declare the package; no `import "C"`; no `internal` package import that an external copy could not reach; no `github.com/nsgo-dev/nsgo/tsx` outside `_test.go` files; no `//go:build ignore` (or `+build ignore`); no `//go:generate` except `//go:generate go tool nsgo i18n` (with optional `-source <tag>`) in `locales/`; and no `//go:embed` pattern matching `nsgo-copy.yaml`, escaping the package directory, or matching a refused file.
+- **Go**: every `.go` file (regardless of build constraints) must parse and declare the package; no `import "C"`; no `internal` package import that an external copy could not reach; no `//go:build ignore` (or `+build ignore`); no `//go:generate` except `//go:generate go tool nsgo i18n` (with optional `-source <tag>`) in `locales/`; and no `//go:embed` pattern matching `nsgo-copy.yaml`, escaping the package directory, or matching a refused file.
 - **Flags** (warnings saying `nsgo add -y` will refuse the copy): control and format characters (`Cc` other than tab, LF and CRLF, `Cf`, `U+2028`, `U+2029`) in text files, with `U+200E`, `U+200F`, `U+061C` and `U+2066`–`U+2069` exempted inside messages of right-to-left catalogs in `locales/`; Go identifiers with non-ASCII characters; imports of `unsafe`, `syscall`, `golang.org/x/sys/...`, `github.com/ebitengine/purego`, `os/exec` and `plugin`; and `//go:linkname`, `//go:wasmimport`, `//go:wasmexport`, `//go:cgo_*` and `//go:debug` directives.
 
 `nsgo check` also notes each package of the same module that a component imports and that is not itself a declared component, since apps that copy the component will require the module for it. Modules without `components` are checked as before.

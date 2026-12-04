@@ -75,11 +75,6 @@ ui:
       - any-glob-to-any-file:
           - ui/**
 
-tsx:
-  - changed-files:
-      - any-glob-to-any-file:
-          - tsx/**
-
 cli:
   - changed-files:
       - any-glob-to-any-file:

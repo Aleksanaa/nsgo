@@ -11,7 +11,7 @@ order: 22
 go tool nsgo build
 ```
 
-`build` は、`nsgo.yaml` に記載された各ターゲット向けにシンボルを strip したリリース用パッケージを `dist/<name>-<version>-<target>` に書き出します。出力物は `.app`、`.ipa`、`.apk`、Windows や Linux 向けのディレクトリ、または Web サイト（`import()` で指定された各 TSX モジュールをインポート実行時に読み込むページ）になります。`-target` フラグでターゲット一覧を上書きでき、`all` を指定すると Go と Xcode だけでビルドできるすべてのターゲットが対象になります。Android NDK がインストールされている場合は `android_x64` を、[ミニプログラム](#ミニプログラム)向けには `miniprogram` または `miniprogram_wechat`・`miniprogram_qq`・`miniprogram_alipay`・`miniprogram_douyin` を個別に、[HarmonyOS](#harmonyos) プレビュー向けには `harmonyos` を指定してください。`-run` を付けると、現在のマシン向けにビルドされたパッケージを起動するか、`-device` で選んだ iPhone、シミュレーター、または Android デバイスにインストールします。
+`build` は、`nsgo.yaml` に記載された各ターゲット向けにシンボルを strip したリリース用パッケージを `dist/<name>-<version>-<target>` に書き出します。出力物は `.app`、`.ipa`、`.apk`、Windows や Linux 向けのディレクトリ、または Web サイトになります。`-target` フラグでターゲット一覧を上書きでき、`all` を指定すると Go と Xcode だけでビルドできるすべてのターゲットが対象になります。Android NDK がインストールされている場合は `android_x64` を、[ミニプログラム](#ミニプログラム)向けには `miniprogram` または `miniprogram_wechat`・`miniprogram_qq`・`miniprogram_alipay`・`miniprogram_douyin` を個別に、[HarmonyOS](#harmonyos) プレビュー向けには `harmonyos` を指定してください。`-run` を付けると、現在のマシン向けにビルドされたパッケージを起動するか、`-device` で選んだ iPhone、シミュレーター、または Android デバイスにインストールします。
 
 配布用の成果物はすべて `dist/releases` にまとめられます。確認すべきディレクトリはここだけです。
 
@@ -61,7 +61,7 @@ version: 0.1.0
 build_number: 1         # CFBundleVersion and Android's versionCode; else from version
 # copyright: © 2026 Example  # the Windows executable's details and installer, and the macOS About panel
 # appearance: dark      # light or dark whatever the system's
-# theme: theme.json     # a TSX app's theme: NSGo's or a shadcn/ui one
+# theme: theme.json     # an NSGo TSX app's theme: NSGo's or a shadcn/ui one
 # i18n: { dir: locales, source: en }  # the app's catalogs and the language they are written in
 icon:
   apple: assets/AppIcon.icon  # macOS, iOS and watchOS, or an .icns for macOS
@@ -638,7 +638,7 @@ go tool nsgo dev -target miniprogram_alipay
 
 `miniprogram.appid` には各プラットフォーム（`wechat`、`qq`、`alipay`、`douyin`）のミニプログラム AppID を設定します。設定しない場合、WeChat DevTools ではゲスト AppID でプレビューされ、他のツールでは AppID の入力を求められます。WeChat では `-run` および `dev` の各再ビルド時に CLI 経由でプロジェクトを閉じて自動的に開き直すため、DevTools が新しいファイルをコンパイルします。この動作は DevTools 2.01.2510290 で確認されています。プラットフォームのナビゲーションバーにはアプリのタイトルが表示され、`custom_navigation` を有効にするとアプリがページ全体を満たし、セーフエリアによってメニューボタンとの重なりが回避されます。アプリは `Env.Simulated` が true の状態でスマートフォンの OS を読み取ります（`--nsgo-os` を指定した Web と同様）。システムヘッダーが置き換わらないため、スタックの各ページには独自の `Header` が表示されます。QQ、Alipay、Douyin はそれぞれのツール上での実機／ツール検証がまだ済んでおらず、Alipay はまだアプリ経由の戻る操作、キーフレーム、キーボードの高さに対応していません。
 
-ミニプログラムは実験的機能です。ミニプログラムでは Go アプリのみが動作し TSX は動作しません。また各プラットフォームが圧縮済みモジュールサイズを 2 MB に制限しているため、`examples/gallery-miniprogram` のように `base` を使った数画面のアプリは収まりますが、`ui` のコントロールを使ったアプリはまだ収まらず、収まらない場合は `build` がその旨を通知します。シェーダーは描画されず、WebView、動画、ネイティブコンポーネント、アプリのフォントファイルもまだ表示されません。
+ミニプログラムは実験的機能です。ミニプログラムでは Go アプリのみが動作します。また各プラットフォームが圧縮済みモジュールサイズを 2 MB に制限しているため、`examples/gallery-miniprogram` のように `base` を使った数画面のアプリは収まりますが、`ui` のコントロールを使ったアプリはまだ収まらず、収まらない場合は `build` がその旨を通知します。シェーダーは描画されず、WebView、動画、ネイティブコンポーネント、アプリのフォントファイルもまだ表示されません。
 
 ## HarmonyOS
 

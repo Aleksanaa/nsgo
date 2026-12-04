@@ -51,7 +51,7 @@ func TestMain(m *testing.M) {
 
 `app.ClickTray("index:0", core.MouseButtonLeft)` 或 `app.ClickTray("title:Tools", core.MouseButtonRight)` 會在無頭桌面測試中回報對啟用中系統列圖示的點擊。`ClickTrayIndex` 與 `ClickTrayTitle` 為便利形式。當測試需要模擬平台回報的圖示矩形範圍時，請在按鈕參數後傳入一個 `core.Bounds`。若未提供，則無法使用 `Tray.ClickBounds`。系統列選單隨後即可供 `ChoosePopup` 使用。
 
-一旦指標從按下的位置移動超過 8 個點，`Drag` 便會取消指標底下的按壓狀態。網頁端亦套用相同規則，因此回到起始檢視的拖曳動作不會觸發 `OnPress`。`app.DragTo("id:source", "id:target")` 會透過一般的觸控回應器在兩個檢視的中心點之間執行拖曳；選取的表面同樣具備 `DragTo`，而 TSX 測試則使用 `await app.dragTo("id:source", "id:target")`。請確保兩個檢視皆為可見：該步驟在拖曳過程中不會捲動畫面，也不會直接呼叫放置處理常式。詳見[拖放操作](drag-drop.md)。
+一旦指標從按下的位置移動超過 8 個點，`Drag` 便會取消指標底下的按壓狀態。網頁端亦套用相同規則，因此回到起始檢視的拖曳動作不會觸發 `OnPress`。`app.DragTo("id:source", "id:target")` 會透過一般的觸控回應器在兩個檢視的中心點之間執行拖曳；選取的表面同樣具備 `DragTo`。請確保兩個檢視皆為可見：該步驟在拖曳過程中不會捲動畫面，也不會直接呼叫放置處理常式。詳見[拖放操作](drag-drop.md)。
 
 `app.KeyCommands()` 會列出在目前焦點與可見檢視狀態下可觸發的具標題鍵盤快捷鍵。無論在無頭模式或目標平台上，它都會回報按鍵、標題與群組。
 
@@ -190,17 +190,3 @@ go tool nsgo test -target macos
 `app.Play(selector, core.VideoInfo{Duration: time.Second, RateChangeable: true})` 會回報視訊載入完成，並附上其時長、原始尺寸與播放速率調整能力。將 `RateChangeable` 設為 false 可測試不提供倍速控制項的播放器。
 
 在 `tui` 上，測試需要互動式終端機、已連結的 NSGo 後端與呼叫 `nsgotest.Main` 的 `TestMain`。每個行程開啟一個應用程式；其步驟會測試終端機編輯、焦點、滑鼠與按鍵路由。測試輸出會先暫存，直到終端機還原後才輸出。PNG 擷取會使用固定的可攜式字型將儲存格光柵化。[終端機目標](building.md#終端機模式)
-
-## TSX 測試
-
-TSX 應用程式中以 `nsgo/test` 撰寫的 `*.test.tsx` 檔案會隨著其 Go 測試一同執行。
-
-`open("App.tsx", { clock: {} })` 會讓應用程式運行在手動時鐘上，並由 `app.clock` 推動它：`app.clock.runFor(ms)` 與 `app.wait(ms)` 類似，如同 `Advance` 般一次一影格推進，而 `app.clock.fastForward(ms)` 則如同 `FastForward` 般向前快轉。`clock: { time }` 會將 `Date.now()` 與 `new Date()` 讀取的時間起始於 `time`（可為 `Date` 或自 1970 年起的毫秒數），而 `app.clock.setSystemTime(time)` 可於稍後設定它；兩者皆不會推動計時器。未設定 `clock` 時，無頭模式應用程式的時間在 `waitFor` 與 `waitUntil` 等待期間仍會一次一影格地流逝，如同在裝置上一樣。
-
-`open("App.tsx", { camera: true })` 會為測試環境提供相機，使 `Picker.canTakePhoto()` 解析為 `true`，並將 `Picker.takePhoto` 記錄於 `app.picks()` 中（帶有 `camera: true`），且由 `app.onPick` 回應：回傳 `PickFile` 或 `PickFile[]` 代表拍攝的照片，回傳 `null` 或 `[]` 代表取消，或拋出錯誤使 `Picker.takePhoto` 拒絕。未設定 `camera: true` 時，`Picker.canTakePhoto()` 為 `false` 且 `Picker.takePhoto()` 會拒絕。
-
-若要在沒有測試檔案的情況下以腳本執行 TSX 應用程式，請將其進入點與以 `*.test.tsx` 測試主體格式撰寫的步驟（其中 `app` 代表該應用程式）從標準輸入傳入：
-
-```sh
-go tool nsgo test App.tsx < steps.ts
-```

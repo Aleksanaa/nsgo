@@ -60,7 +60,6 @@
 - **Components.** `base` offers unstyled components from buttons to a million-row `DataTable`, charts, flow diagrams, a code editor, a rich-text editor and a terminal, and `ui` gives them NSGo's look.
 - **Platform services.** Navigation, notifications, permissions, pickers, sharing, haptics, in-app purchases, widgets and Live Activities, and on desktops windows, panels, menus, tray icons and global shortcuts.
 - **Localized.** YAML message catalogs with CLDR plurals, numbers and dates, and right-to-left layout.
-- **TSX apps.** Write apps in TSX as NSH does, with hot updates that keep state, and ship them as signed, sandboxed packages a Go app runs.
 - **Tests that act as users do.** `nsgotest` presses, types and reads what is on screen, headless or on each platform with native input and screenshots.
 - **The `nsgo` tool.** Create apps, run them with hot reload and DevTools, and package them for app stores, Flathub and direct downloads with updates.
 - **Small and fast.** A counter app packs to about 8 MB on the desktops and starts faster than NSH, MyGo and GPUI in NSGo's benchmarks.
@@ -89,7 +88,7 @@ With [Go](https://go.dev/dl/) 1.27.4 or later, and Xcode for iOS, tvOS and watch
 ```sh
 brew install nsgo-dev/tap/nsgo
 curl -fsSL https://nsgo.dev/install.sh | sh # or, without Homebrew, on macOS and Linux
-nsgo init -module example.com/hello hello   # -template tsx for a TSX app
+nsgo init -module example.com/hello hello
 cd hello
 nsgo dev    # -target web, ios_simulator, tvos_simulator, watchos_simulator, android or miniprogram_wechat to run elsewhere
 nsgo doctor # which targets this machine builds and runs, and what the others lack
@@ -146,7 +145,7 @@ NSGo is early, and its API is not stable yet. [Releases](https://github.com/nsgo
 
 ## Documentation
 
-The [docs](https://nsgo.dev/docs/) cover components and state, layout, styles, navigation, a component reference, TSX apps, localization, testing, embedding, building and shipping; the [live demo](https://nsgo.dev/gallery/) runs the gallery in the browser.
+The [docs](https://nsgo.dev/docs/) cover components and state, layout, styles, navigation, a component reference, localization, testing, embedding, building and shipping; the [live demo](https://nsgo.dev/gallery/) runs the gallery in the browser.
 
 Coding agents learn NSGo from its skill, `bunx skills add nsgo-dev/nsgo`, and read the docs as Markdown from [llms.txt](https://nsgo.dev/llms.txt).
 
@@ -154,6 +153,12 @@ For games, [NSGo Game](https://github.com/nsgo-dev/game) builds 2D and 3D games 
 
 ```sh
 nsgo init platformer2d mygame
+```
+
+For apps in TSX, [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx) writes them as NSH does, with hot updates that keep state, and ships them as signed, sandboxed packages a Go app runs. Start from its template:
+
+```sh
+nsgo init -template github.com/nsgo-dev/nsgo-tsx#tsx myapp
 ```
 
 ## Development

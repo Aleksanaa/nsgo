@@ -191,7 +191,7 @@ func TestGateRules(t *testing.T) {
 			t.Errorf("%s has no rule in services", name)
 		}
 	}
-	// docs/architecture/tsx.md: the clipboard, the picker and speech are checked in the runtime's modules only.
+	// The clipboard, the picker and speech are checked in a runtime's modules only, as nsgo-tsx's are.
 	for _, kind := range []service{serviceClipboard, servicePicker, serviceSpeech} {
 		if !services[kind].runtimeOnly {
 			t.Errorf("service %q is checked in core", kind)

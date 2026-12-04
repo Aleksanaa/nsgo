@@ -34,8 +34,6 @@ return terminal.View{
 | `PaddingExtend` | Nền của ô gần nhất; trên màn hình chính, không mở rộng ở cạnh trên/dưới bên cạnh các hàng dấu nhắc, hàng Powerline hoặc hàng chứa một ô có nền mặc định |
 | `PaddingExtendAlways` | Mở rộng mọi cạnh, không có các ngoại lệ trên |
 
-Ứng dụng TSX import `tsx/terminal` để nhận tác dụng phụ đăng ký `Terminal` trong `nsgo/base`. Các prop là `cursorBlink`, `minimumContrast` và `paddingColor`; prop cuối nhận `background`, `extend` và `extend-always`. Các prop về giao diện có thể thay đổi trong khi phiên vẫn tiếp tục.
-
 ## Trong trình duyệt
 
 Ứng dụng nhúng mô-đun WebAssembly libghostty-vt đã ghim phiên bản và chạy cùng view terminal và luồng nhập liệu. Việc build ứng dụng không cần Zig, không cần cài thư viện gốc hay tải xuống lúc chạy.
@@ -69,13 +67,9 @@ Một cú nhấp phụ mở một `base.ContextMenu` chưa có kiểu dáng vớ
 
 Đặt `RightClickAction` thành `RightClickPaste`, `RightClickCopy`, `RightClickCopyOrPaste` (sao chép vùng chọn, nếu không thì dán), hoặc `RightClickIgnore`. Ignore để lại sự kiện cho một menu ứng dụng bao quanh; hãy dùng nó khi cung cấp một `ui.ContextMenu` có kiểu dáng gọi các hành động của ref.
 
-Import `tsx/terminal` để đăng ký `<Terminal>` trong `nsgo/base`. Các prop phản ứng `keybinds` và `rightClickAction` của nó cập nhật view trong khi vẫn giữ phiên. Giá trị hành động dùng tên của Ghostty như `increase_font_size` và `copy_to_clipboard`; các giá trị nhấp chuột phải là `context-menu`, `paste`, `copy`, `copy-or-paste` và `ignore`. Các prop tạo kiểu cho menu dùng tên Go ở dạng lower camel case.
-
 ## Báo cáo chuột
 
 Các chương trình bật theo dõi chuột sẽ nhận các thao tác nhấn, nhả, kéo và di chuột được yêu cầu, do libghostty-vt mã hóa theo giao thức mà chúng đã chọn. Shift bỏ qua việc bắt nhấp và kéo để dùng cho vùng chọn. `View.MouseReporting` là một `func() bool` phản ứng tùy chọn, mặc định là true khi nil; trả về false để giữ việc chọn bằng chuột và cuộn lịch sử gốc của nền tảng ngay cả khi một chương trình yêu cầu bắt chuột. Cú nhấp chuột phải của chương trình được ưu tiên hơn một menu ngữ cảnh bao quanh khi báo cáo đang được bật.
 
 Trên màn hình thay thế, khi chế độ cuộn thay thế được bật và không có yêu cầu theo dõi chuột, thao tác cuộn bánh xe theo chiều dọc trở thành phím con trỏ, theo chế độ phím con trỏ thường hoặc chế độ ứng dụng. `MouseScrollMultiplier{Precision: 1, Discrete: 3}` đặt số lần báo cáo mặc định cho bàn di chuột và bánh xe cuộn; giá trị không dùng các mặc định đó, còn giá trị dương được giới hạn trong 0.01–10,000. Đầu vào lẻ được cộng dồn cho đến khi đủ một bước hoàn chỉnh. Lịch sử cuộn thông thường giữ cách cuộn và quán tính gốc của nền tảng.
-
-Import `tsx/terminal` để đăng ký `<Terminal>` trong `nsgo/base`. Prop `mouseReporting` của nó mặc định là true; `mouseScrollPrecision` và `mouseScrollDiscrete` đặt các hệ số nhân.
 

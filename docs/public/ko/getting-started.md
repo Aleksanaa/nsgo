@@ -35,8 +35,6 @@ go tool nsgo init
 | `nsgo.yaml` | 앱의 이름, ID, 버전 및 대상 |
 | `.gitignore` | `nsgo`가 쓰는 `.nsgo/`와 `dist/`를 무시합니다. 디렉터리에 이미 있는 `.gitignore`는 그대로 둡니다 |
 
-`go tool nsgo init -template github.com/nsgo-dev/nsgo#tsx`는 대신 TSX 앱을 생성하며, `-template github.com/nsgo-dev/nsgo#tsx-mixed`는 TSX 진입점이 자체 Go 컴포넌트를 사용하는 Go 앱을 생성합니다.
-
 인수가 두 개이면 템플릿과 디렉터리입니다. `nsgo init platformer2d hello`는 `nsgo init -template platformer2d hello`와 같습니다. 내장 템플릿도 모듈 경로도 아닌 템플릿 이름(예: `platformer2d`)은 [NSGo Game](https://github.com/nsgo-dev/game)의 같은 이름 템플릿, 즉 모듈 `github.com/nsgo-dev/game/template/<name>`을 가리키며 `@version`을 붙일 수 있습니다: `nsgo init platformer2d mygame`.
 
 라이브러리는 `go get` 대신 `nsgo add <모듈>`로 추가하세요. 쓰기 전에 `go.mod`와 `go.sum`에 무엇이 들어갈지 보여 주며, 프로젝트의 NSGo를 릴리스가 아닌 버전으로 옮기지 않습니다([라이브러리 추가](building.md#라이브러리-추가)).
@@ -59,7 +57,7 @@ go tool nsgo init -template example.com/my-template@v1.2.0 -module example.com/h
 go tool nsgo dev
 ```
 
-`dev`는 현재 머신용으로 앱을 빌드하고 실행합니다. 저장할 때마다 앱을 다시 빌드하고 재시작하며, TSX만 변경된 경우에는 실행 중인 앱을 제자리에서(in place) 업데이트합니다. 빌드에 실패하면 앱 위에 오류가 표시되며, 오류를 복사하거나 다시 빌드하는 버튼이 제공됩니다.
+`dev`는 현재 머신용으로 앱을 빌드하고 실행합니다. 저장할 때마다 앱을 다시 빌드하고 재시작하며. 빌드에 실패하면 앱 위에 오류가 표시되며, 오류를 복사하거나 다시 빌드하는 버튼이 제공됩니다.
 
 `-target`으로 다른 환경에서 실행할 수 있습니다:
 

@@ -43,14 +43,3 @@ web:
 
 他のターゲットでは、`AppURL` はアプリで開かれた最後のリンクまたは `SetAppURL` で保存された値を保持します。設定してもネイティブウィンドウやシステムブラウザーは変更されません。ミニプログラムでもホストのルートを変更せずにこの値を保持します。
 
-TSX でも同じ状態管理を使用できます。
-
-```tsx
-import { UrlScheme } from "nsgo";
-
-UrlScheme.url();
-UrlScheme.setUrl("/films/42", { history: "push" });
-const stop = UrlScheme.on("change", ({ url, reason }) => {
-  // Update the app's route from the browser's choice.
-});
-```

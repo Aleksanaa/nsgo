@@ -4,7 +4,7 @@ description: NSGo là gì, chạy trên những nền tảng nào và hoạt đ�
 order: 1
 ---
 
-NSGo là một framework giao diện gốc đa nền tảng được viết bằng Go. Bạn viết ứng dụng một lần, bằng Go hoặc TSX, và nó chạy trên iOS cùng App Clip của nó, tvOS, watchOS, Android, macOS, Windows, Linux và web, được vẽ bằng chính các view của từng nền tảng. Ứng dụng Go cũng chạy được trong mini program của WeChat, QQ, Alipay và Douyin ở mức thử nghiệm: các nền tảng này giới hạn ứng dụng ở 2 MB, và các ứng dụng lớn hơn sẽ vượt quá. HarmonyOS chạy ứng dụng Go dưới dạng bản xem trước, được vẽ bằng ArkUI.
+NSGo là một framework giao diện gốc đa nền tảng được viết bằng Go. Bạn viết ứng dụng một lần, bằng Go, và nó chạy trên iOS cùng App Clip của nó, tvOS, watchOS, Android, macOS, Windows, Linux và web, được vẽ bằng chính các view của từng nền tảng. Ứng dụng Go cũng chạy được trong mini program của WeChat, QQ, Alipay và Douyin ở mức thử nghiệm: các nền tảng này giới hạn ứng dụng ở 2 MB, và các ứng dụng lớn hơn sẽ vượt quá. HarmonyOS chạy ứng dụng Go dưới dạng bản xem trước, được vẽ bằng ArkUI.
 
 ## Những gì bạn viết
 
@@ -20,7 +20,7 @@ func Root(cx *core.Scope) core.Node {
 }
 ```
 
-Cùng một ứng dụng có thể được viết bằng TSX và tạo kiểu bằng các class Tailwind ([Ứng dụng TSX](tsx.md)).
+Cùng một ứng dụng có thể được viết bằng TSX và tạo kiểu bằng các class Tailwind ([Ứng dụng TSX](https://github.com/nsgo-dev/nsgo-tsx)).
 
 ## Cách hoạt động
 
@@ -48,7 +48,7 @@ Mỗi trang trả lời một câu hỏi. Một ví dụ mã là một đoạn c
 - **Bắt đầu**: [cài đặt](getting-started.md), sau đó là các ứng dụng ví dụ được xây dựng từng bước, [ứng dụng việc cần làm](tutorials/todo.md), [ứng dụng ghi chú](tutorials/notes.md) và [các kho GitHub phổ biến](tutorials/repos.md).
 - **Bộ công cụ**: [chạy và gỡ lỗi](debugging.md), [kiểm thử](testing.md), [build và phát hành](building.md) và [nhúng](embedding.md).
 - **Thành phần**: [các thành phần dùng nhiều nhất](ui.md), cùng biến thể, trạng thái và khả năng truy cập của chúng.
-- **Khái niệm cốt lõi**: [thành phần và trạng thái](components.md), [bố cục](layout.md), [kiểu dáng](styles.md), [văn bản](text.md), [danh sách](lists.md), [điều hướng](navigation.md), [biểu mẫu](forms.md), [bản địa hóa](localization.md), [TSX](tsx.md) và các mục khác.
+- **Khái niệm cốt lõi**: [thành phần và trạng thái](components.md), [bố cục](layout.md), [kiểu dáng](styles.md), [văn bản](text.md), [danh sách](lists.md), [điều hướng](navigation.md), [biểu mẫu](forms.md), [bản địa hóa](localization.md) và các mục khác.
 - **Tính năng nền tảng**: [dịch vụ nền tảng](services.md), [thông báo](notifications.md), [phản hồi xúc giác](haptics.md), [widget](widgets.md), [Live Activities](live-activities.md) và [quyền truy cập](permissions.md).
 - **Viết thành phần**: [thành phần cho ứng dụng của người khác](authoring/index.md), không có kiểu dáng và có kiểu dáng.
 - **Đóng góp**: [build NSGo từ mã nguồn](contributing.md), tìm hiểu cấu trúc của nó và gửi một thay đổi.

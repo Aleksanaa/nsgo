@@ -41,8 +41,6 @@ var layers = []struct {
 	{"internal/processstart", nil},
 	// The contract between the nsgo tool and its plugins is the standard library's JSON alone.
 	{"toolplugin", nil},
-	// The TSX plugin compiles an app's TSX for the nsgo tool, which links none of it, and signs it into packages.
-	{"tsx/cmd/", []string{"project", "toolplugin", "tsx/bundler", "tsx/pkg", "tsx/websrc"}},
 	{"internal/cldr/", nil},
 	{"internal/cldr", nil},
 	{"internal/driver", []string{"internal/mimeinfo", "internal/shaderir"}},
@@ -133,35 +131,16 @@ var layers = []struct {
 	{"icons/", []string{"core"}},
 	{"ui/chat/locales", []string{"core", "i18n"}},
 	{"ui/", []string{"core", "base/", "ui/", "mobile", "mobile/locales", "desktop", "icons/"}},
-	// The TSX test runner drives apps through nsgotest, and runs its VM's work on the test goroutine (App.PostTest).
-	{"tsx/tsxtest", []string{"core", "nsgotest", "tsx", "tsx/"}},
-	// The nsgo tool links the bundler, so it reaches no runtime.
-	{"tsx/bundler", []string{"core", "tsx/internal/woff"}},
-	{"tsx/internal/woff", nil},
-	// The JS engines' API reaches moejs or the page, nothing of NSGo's.
-	{"tsx/internal/js", []string{"tsx/websrc"}},
-	// Packages are signed and verified with the standard library alone,
-	// so the TSX plugin links them.
-	{"tsx/pkg", nil},
-	// nsgo/ui gives TSX ui's components, for the apps that import it.
-	{"tsx/ui", []string{"core", "base/", "ui/", "tsx", "tsx/"}},
-	{"tsx/ui/", []string{"core", "base/", "ui/", "tsx", "tsx/"}},
-	// The scripts the page ships, which the tool writes as the page's files.
-	{"tsx/websrc", nil},
-	{"tsx/", []string{"core", "base/", "mobile", "desktop", "gamepad", "web", "updater", "tsx", "tsx/bundler", "tsx/internal/js", "tsx/pkg", "tsx/websrc"}},
 	// Apps use the public packages only, and the hosts that embed an
 	// example app its package.
-	{"examples/", []string{"", "audio", "cloud", "automation", "core", "base/", "ui/", "gpu", "mobile", "desktop", "desktop/locales", "web", "gamepad", "gameservices", "i18n", "icons/", "nsgotest", "tsx/", "updater", "widget", "examples/"}},
+	{"examples/", []string{"", "audio", "cloud", "automation", "core", "base/", "ui/", "gpu", "mobile", "desktop", "desktop/locales", "web", "gamepad", "gameservices", "i18n", "icons/", "nsgotest", "updater", "widget", "examples/"}},
 	{"project", []string{"targets", "updater/updatekey"}},
 	{"targets", nil},
-	// The nsgo tool links no component or runtime, so changing them does not build it again; its plugins, such as TSX's, do what needs them. It links mobile/locales' generated messages, which it writes into the iOS share extension's bundle, as a vendored module has their code but not their YAML.
+	// The nsgo tool links no component or runtime, so changing them does not build it again; its plugins, such as nsgo-tsx's, do what needs them. It links mobile/locales' generated messages, which it writes into the iOS share extension's bundle, as a vendored module has their code but not their YAML.
 	{"cmd/nsgo/shareextension", []string{"internal/platform/objcblock", "internal/platform/shareinbox"}},
 	{"cmd/", []string{"core", "cmd/", "i18n", "project", "targets", "toolplugin", "internal/automation", "internal/appstartup", "internal/mimeinfo", "internal/platform/android/runtime", "mobile/locales", "updater/updatekey"}},
 	{"tools/", []string{"core"}},
 }
-
-// standalone lists the packages that import no internal package of NSGo's, in their tests either, but their own, as a module of its own could not.
-var standalone = []string{"tsx", "tsx/"}
 
 // platformShared is the code several backends share, with the shader
 // writers but not the compiler, which only the core links.
@@ -181,7 +160,7 @@ var owned = map[string][]string{
 // portable lists the packages that build unchanged for every target: no
 // purego, syscall or unsafe.
 var portable = []string{"core", "internal/automation", "internal/appstartup", "internal/dev/locales", "internal/driver", "internal/mimeinfo", "internal/layout", "internal/shader", "internal/shader/wgsl", "internal/shaderir/", "internal/engine",
-	"internal/testhost", "internal/cldr", "project", "targets", "base/", "ui/", "i18n", "mobile", "web", "audio", "gpu", "desktop", "desktop/locales", "icons/", "nsgotest", "tsx", "tsx/websrc", "updater", "updater/locales", "updater/updatekey"}
+	"internal/testhost", "internal/cldr", "project", "targets", "base/", "ui/", "i18n", "mobile", "web", "audio", "gpu", "desktop", "desktop/locales", "icons/", "nsgotest", "updater", "updater/locales", "updater/updatekey"}
 
 // unportable are the packages among portable's that reach the system: the
 // terminal loads libghostty-vt and runs programs, on macOS, Linux and
@@ -309,14 +288,6 @@ func checkLayer(t *testing.T, p listedPackage, tags string) {
 			allowed = append(slices.Clip(allowed), devImports[pkg]...)
 		case "nsgoautomation":
 			allowed = append(slices.Clip(allowed), automationImports[pkg]...)
-		}
-	}
-	// TSX builds on NSGo's public API alone, its tests too, so it can move to a module of its own (#3158).
-	if matchesAny(pkg, standalone) {
-		for _, imp := range slices.Concat(p.Imports, p.TestImports, p.XTestImports) {
-			if dep, ok := inModule(imp); ok && matches(dep, "internal/") {
-				t.Errorf("%s imports %s; it builds on NSGo's public API alone", p.ImportPath, imp)
-			}
 		}
 	}
 	isPortable := matchesAny(pkg, portable) && !matchesAny(pkg, unportable)
