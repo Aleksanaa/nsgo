@@ -128,6 +128,10 @@ func TestMiniGameProject(t *testing.T) {
 			if _, from := mg.appID(p, dir); from != appIDMiniProgram {
 				t.Fatalf("the mini program's AppID, kept by the last build, came from %d", from)
 			}
+			// Without any AppID, WeChat's project takes touristappid, which its developer tool refuses for a game, so build says how to get one.
+			if w := mg.touristWarning(); (w != "") != (mg.name == "wechat") || (w != "" && (!strings.Contains(w, "minigame.appid.wechat") || !strings.Contains(w, "developers.weixin.qq.com/sandbox"))) {
+				t.Fatalf("tourist warning on %s: %q", mg.name, w)
+			}
 			// The AppID a developer tool wrote into the project wins over the mini program's, which a game never opens with.
 			kept := strings.Replace(string(data), `"mp-id"`, `"dev-id"`, 1)
 			if err := os.WriteFile(filepath.Join(dir, mg.project), []byte(kept), 0o644); err != nil {

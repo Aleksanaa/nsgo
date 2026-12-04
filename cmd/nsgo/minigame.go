@@ -123,8 +123,13 @@ func buildMiniGame(ctx context.Context, p *project, mg miniGamePlatform, dir str
 	if err != nil {
 		return err
 	}
-	if _, from := mg.appID(p, dir); from == appIDMiniProgram {
+	switch _, from := mg.appID(p, dir); from {
+	case appIDMiniProgram:
 		mg.warnMiniProgramAppID(ctx)
+	case appIDTourist:
+		if w := mg.touristWarning(); w != "" {
+			warnIn(ctx, "%s", w)
+		}
 	}
 	if mg.checkSizes(measureMiniGame(dir)) != nil {
 		stage(ctx, "compiling Go without inlining")
@@ -403,6 +408,14 @@ func (mg miniGamePlatform) appID(p *project, dir string) (string, int) {
 // warnMiniProgramAppID warns that appID took nsgo.yaml's miniprogram.appid for mg, as build and publish do.
 func (mg miniGamePlatform) warnMiniProgramAppID(ctx context.Context) {
 	warnIn(ctx, "the %s mini game takes miniprogram.appid.%s, a mini program's AppID, which a game project does not open with: set minigame.appid.%s to the game's own", mg.title, mg.name, mg.name)
+}
+
+// touristWarning is what build tells a game that has no AppID on mg, empty when nothing: WeChat's developer tool opens a mini program with touristappid but refuses a mini game with it ("不存在此 AppID", WeChat DevTools 2.02.2609250 on 2026-12-04), so a game needs its own AppID or a test account's from the sandbox.
+func (mg miniGamePlatform) touristWarning() string {
+	if mg.tourist == "" {
+		return ""
+	}
+	return fmt.Sprintf("the %s mini game has no AppID, so its project takes %s, which %s's developer tool does not open a game with: set minigame.appid.%s to the game's AppID, or to a test account's from https://developers.weixin.qq.com/sandbox", mg.title, mg.tourist, mg.title, mg.name)
 }
 
 // projectFile is the project file mg's developer tool reads, a game's.
