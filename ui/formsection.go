@@ -2,7 +2,7 @@ package ui
 
 import "github.com/nsgo-dev/nsgo/core"
 
-// FormSection is related rows on a rounded card, divided by hairlines from the start of the titles above them, as an inset grouped list of iOS Settings: Title above the card and Footer below it, in the muted color. Its rows are FormRow and FormField, or the app's own nodes, which pad themselves; a core.Each among them gives each of its rows a hairline of its own.
+// FormSection is related rows on a rounded card, divided by hairlines from the start of the titles above them, as an inset grouped list of iOS Settings: Title above the card and Footer below it, in the muted color. Its rows are FormRow and FormField, or the app's own nodes, which pad themselves; the rows a core.Each, core.Show, core.Dynamic or core.Group among them renders each get a hairline of their own, and one that renders nothing gets none.
 type FormSection struct {
 	Title, Footer string
 	// TitleFunc and FooterFunc update the optional text around the card.
@@ -13,21 +13,16 @@ type FormSection struct {
 	// CardStyle styles the rows' surface. CardStyleFunc merges over it and follows the signals it reads.
 	CardStyle     core.Style
 	CardStyleFunc func() core.Style
-	// DividerInset overrides a row's hairline inset when it returns true. Zero is full width; false keeps the title alignment or 12-point default. It receives the actual row for each child of a core.Each.
+	// DividerInset overrides a row's hairline inset when it returns true. Zero is full width; false keeps the title alignment or 12-point default. It receives the actual row for each row a core.Each, core.Show, core.Dynamic or core.Group renders.
 	DividerInset func(row core.Node) (inset core.Points, override bool)
 }
 
 // Render implements core.Node.
 func (s FormSection) Render(cx *core.Scope) core.Node {
 	colors := ColorsOf(cx)
-	// Each row has its hairline below it, so a row from core.Each takes and keeps its own as rows come, go and move; the card's last view hides its hairline.
-	var rows []core.Node
-	for _, child := range s.Children {
-		if each, ok := core.AfterEachRow(child, func(_ *core.Scope, row core.Node) core.Node { return s.formDivider(colors, row) }); ok {
-			rows = append(rows, each)
-			continue
-		}
-		rows = append(rows, child, s.formDivider(colors, child))
+	rows := make([]core.Node, len(s.Children))
+	for i, child := range s.Children {
+		rows[i] = s.divided(colors, child)
 	}
 	var nodes []core.Node
 	if s.Title != "" || s.TitleFunc != nil {
@@ -58,6 +53,37 @@ func (s FormSection) Render(cx *core.Scope) core.Node {
 	}
 
 	return core.View{TestID: s.TestID, Style: core.Style{Gap: 6}.Merge(s.Style), Children: nodes}
+}
+
+// divided is node with a hairline below each row it renders, so a row takes and keeps its own as it comes, goes and moves: a row from core.Each, each node of a core.Group, and the rows a core.Show or core.Dynamic builds, under the branch's scope, so a branch that renders nothing leaves no hairline. The card's last view hides its hairline.
+func (s FormSection) divided(colors Colors, node core.Node) core.Node {
+	switch n := node.(type) {
+	case nil:
+		return nil
+	case core.Group:
+		out := make(core.Group, len(n))
+		for i, child := range n {
+			out[i] = s.divided(colors, child)
+		}
+		return out
+	case core.Show:
+		n.Then, n.Else = s.dividedBranch(colors, n.Then), s.dividedBranch(colors, n.Else)
+		return n
+	case core.Dynamic:
+		return core.Dynamic(s.dividedBranch(colors, n))
+	}
+	if each, ok := core.AfterEachRow(node, func(_ *core.Scope, row core.Node) core.Node { return s.formDivider(colors, row) }); ok {
+		return each
+	}
+	return core.Group{node, s.formDivider(colors, node)}
+}
+
+// dividedBranch is build with a hairline below each row it renders.
+func (s FormSection) dividedBranch(colors Colors, build func(cx *core.Scope) core.Node) func(cx *core.Scope) core.Node {
+	if build == nil {
+		return nil
+	}
+	return func(cx *core.Scope) core.Node { return s.divided(colors, build(cx)) }
 }
 
 // formDivider is the hairline below row, which hides as the card's last view.

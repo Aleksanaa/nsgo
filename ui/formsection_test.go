@@ -218,3 +218,56 @@ func TestFormSectionOverridesActualChildDividerInsets(t *testing.T) {
 		t.Fatalf("empty Each left %q", got)
 	}
 }
+
+// TestFormSectionDividesRowsOfRegions gives each row a core.Show or core.Dynamic renders a hairline of its own, from where its title starts, and none for a branch that renders nothing, as When toggles, wherever the region sits among the rows.
+func TestFormSectionDividesRowsOfRegions(t *testing.T) {
+	headless(t)
+	var on *core.Signal[bool]
+	app, _ := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+		on = core.NewSignal(cx, false)
+		advanced := func() core.Node {
+			return core.Show{When: on.Get, Then: func(*core.Scope) core.Node {
+				return core.Group{FormRow{Title: "Interval"}, FormRow{Icon: lucide.Bell, Title: "Retry limit"}}
+			}}
+		}
+		dynamic := core.Dynamic(func(*core.Scope) core.Node {
+			if on.Get() {
+				return FormRow{Title: "Shown"}
+			}
+			return nil
+		})
+		return core.View{Children: []core.Node{
+			FormSection{TestID: "middle", Children: []core.Node{FormRow{Title: "Enabled"}, advanced(), FormRow{Title: "Account"}}},
+			FormSection{TestID: "last", Children: []core.Node{FormRow{Title: "Enabled"}, advanced()}},
+			FormSection{TestID: "first", Children: []core.Node{advanced(), FormRow{Title: "Account"}}},
+			FormSection{TestID: "dynamic", Children: []core.Node{FormRow{Title: "Enabled"}, dynamic, FormRow{Title: "Account"}}},
+			FormSection{TestID: "else", Children: []core.Node{core.Show{When: on.Get, Then: func(*core.Scope) core.Node { return nil },
+				Else: func(*core.Scope) core.Node {
+					return core.Group{FormRow{Title: "Sign in"}, FormRow{Title: "Create account"}}
+				}}}},
+		}}
+	})
+	card := func(id string) *nsgotest.View { return app.FindMounted("id:" + id).Children[0] }
+	check := func(step string, want map[string]string) {
+		t.Helper()
+		app.Settle()
+		for id, w := range want {
+			if got := cardRows(card(id)); got != w {
+				t.Errorf("%s: %s card holds %q, want %q", step, id, got, w)
+			}
+		}
+	}
+	hidden := map[string]string{"middle": "r|r", "last": "r", "first": "r", "dynamic": "r|r", "else": "r|r"}
+	shown := map[string]string{"middle": "r|r|r|r", "last": "r|r|r", "first": "r|r|r", "dynamic": "r|r|r", "else": ""}
+	check("hidden", hidden)
+	app.Post(func() { on.Set(true) })
+	check("shown", shown)
+	if x, want := card("middle").Children[3].Frame.Origin.X, formRowPad; x != want {
+		t.Errorf("hairline below the branch's first row starts at %v, want %v", x, want)
+	}
+	if x, want := card("middle").Children[5].Frame.Origin.X, formRowPad+formIconTile+formRowGap; x != want {
+		t.Errorf("hairline below the branch's row with an icon starts at %v, want %v", x, want)
+	}
+	app.Post(func() { on.Set(false) })
+	check("hidden again", hidden)
+}

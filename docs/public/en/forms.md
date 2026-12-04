@@ -92,7 +92,7 @@ ui.NumberInput{Value: gravity.Get, OnChange: gravity.Set, Min: 0, Max: 100, Step
 
 ## Grouped rows
 
-`ui.FormSection` puts its rows on a card, with the title above and footer below. Set `CardStyle` for the card’s background, border or corners. `CardStyleFunc` merges over it and follows the signals it reads. `DividerInset` receives each child row, including rows made by `core.Each`: return an inset and `true` to override its divider, or `false` to keep automatic title alignment (12 points for other nodes). An inset of zero makes a full-width divider.
+`ui.FormSection` puts its rows on a card, with the title above and footer below. Set `CardStyle` for the card’s background, border or corners. `CardStyleFunc` merges over it and follows the signals it reads. Each row gets a hairline below it, including each row a `core.Each`, `core.Show` or `core.Dynamic` renders, and a branch that renders nothing gets none. `DividerInset` receives each of those rows: return an inset and `true` to override its divider, or `false` to keep automatic title alignment (12 points for other nodes). An inset of zero makes a full-width divider.
 
 `ui.FormRow` places `Leading` or an icon tile before the title. Set `LeadingWidth` to reserve space for your node and align the divider below it with the title. The slot defaults to 24 points. Set `TileSize` to scale the icon tile, glyph and corners together. `TitleStyle` and `DetailStyle` override the title and detail typography. `TitleMaxLines` caps the title (zero is unlimited), `MinHeight` overrides the row’s minimum height in points, and `Below` places a node after the title and detail in their text column. Zero `MinHeight` keeps the default: 40 points, or 48 on touch devices.
 
