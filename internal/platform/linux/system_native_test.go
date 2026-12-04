@@ -37,6 +37,11 @@ var (
 	gtkFileChooserSetFile   func(chooser, file, err uintptr) int32
 	gtkDialogResponse       func(dialog uintptr, response int32)
 	gtkFileChooserGetAction func(chooser uintptr) int32
+
+	gtkFileChooserGetCurrentFolder func(chooser uintptr) uintptr
+	gtkWidgetGetCSSName            func(widget uintptr) uintptr
+	gtkToggleButtonGetActive       func(button uintptr) int32
+	gtkLabelGetText                func(label uintptr) uintptr
 )
 
 func init() {
@@ -46,6 +51,10 @@ func init() {
 		purego.RegisterLibFunc(&gtkFileChooserSetFile, gtkLib, "gtk_file_chooser_set_file")
 		purego.RegisterLibFunc(&gtkDialogResponse, gtkLib, "gtk_dialog_response")
 		purego.RegisterLibFunc(&gtkFileChooserGetAction, gtkLib, "gtk_file_chooser_get_action")
+		purego.RegisterLibFunc(&gtkFileChooserGetCurrentFolder, gtkLib, "gtk_file_chooser_get_current_folder")
+		purego.RegisterLibFunc(&gtkWidgetGetCSSName, gtkLib, "gtk_widget_get_css_name")
+		purego.RegisterLibFunc(&gtkToggleButtonGetActive, gtkLib, "gtk_toggle_button_get_active")
+		purego.RegisterLibFunc(&gtkLabelGetText, gtkLib, "gtk_label_get_text")
 	}
 }
 
@@ -62,6 +71,42 @@ func chooserDialog() uintptr {
 		}
 	}
 	return found
+}
+
+// chooserSettled reports whether the path bar of the file chooser dialog has finished walking up to the folder the dialog shows, so the dialog may close. GTK 4.14's path bar queries each ancestor asynchronously and adds its buttons to its box only when the walk ends, the shown folder's one active; a dialog closed mid-walk frees that box, and the cancelled walk then removes its buttons from it (gtk_path_bar_set_file_finish in gtkpathbar.c), which takes SIGSEGV inside the main loop (#2818). Without a current folder the dialog shows recent files, whose one button has no folder to name.
+func chooserSettled(dialog uintptr) bool {
+	want := ""
+	if folder := gtkFileChooserGetCurrentFolder(dialog); folder != 0 {
+		want = filepath.Base(filePath(folder))
+		gObjectUnref(folder)
+	}
+	var settled func(widget uintptr, inPathBar bool) bool
+	settled = func(widget uintptr, inPathBar bool) bool {
+		inPathBar = inPathBar || goString(gtkWidgetGetCSSName(widget)) == "pathbar"
+		if inPathBar && goString(gTypeNameFromInstance(widget)) == "GtkToggleButton" && gtkToggleButtonGetActive(widget) != 0 {
+			return want == "" || buttonLabel(widget) == want
+		}
+		for child := gtkWidgetGetFirstChild(widget); child != 0; child = gtkWidgetGetNextSibling(child) {
+			if settled(child, inPathBar) {
+				return true
+			}
+		}
+		return false
+	}
+	return settled(dialog, false)
+}
+
+// buttonLabel returns the text of the first label inside widget.
+func buttonLabel(widget uintptr) string {
+	if goString(gTypeNameFromInstance(widget)) == "GtkLabel" {
+		return goString(gtkLabelGetText(widget))
+	}
+	for child := gtkWidgetGetFirstChild(widget); child != 0; child = gtkWidgetGetNextSibling(child) {
+		if s := buttonLabel(child); s != "" {
+			return s
+		}
+	}
+	return ""
 }
 
 // TestServicesReachGTK puts an image on the clipboard and reads it back,
@@ -271,26 +316,32 @@ func TestServicesReachGTK(t *testing.T) {
 	}
 }
 
-// TestFileDialogsReachGTK picks a file as it is through GtkFileDialog,
-// saves a copy of it, and saves nothing when the dialog is cancelled. The
-// dialogs show in the process only without the desktop's portal, which
-// GTK reads from its environment as it starts, so the test runs in a
-// process of its own started with GDK_DEBUG=no-portals. That process adds
-// gl-disable: where EGL has no DRI3 device, GTK warns and then takes
-// SIGSEGV inside its main loop, and a dialog needs no GL context.
+// TestFileDialogsReachGTK picks a file as it is through GtkFileDialog, saves a copy of it, and saves nothing when the dialog is cancelled. The dialogs show in the process only without the desktop's portal, which GTK reads from its environment as it starts, so the test runs in a process of its own started with GDK_DEBUG=no-portals. That process adds gl-disable: where EGL has no DRI3 device, GTK warns and then takes SIGSEGV inside its main loop, and a dialog needs no GL context.
+//
+// With NSGO_GTK_GDB=1 the process runs under gdb, which stops at a fault before Go's handler does and prints every thread's C frames (#2818).
 func TestFileDialogsReachGTK(t *testing.T) {
 	if !strings.Contains(os.Getenv("GDK_DEBUG"), "no-portals") {
-		cmd := exec.Command(os.Args[0], "-test.run=^TestFileDialogsReachGTK$", "-test.v")
+		args := []string{os.Args[0], "-test.run=^TestFileDialogsReachGTK$", "-test.v"}
+		underGDB := os.Getenv("NSGO_GTK_GDB") == "1"
+		if underGDB {
+			gdb, err := exec.LookPath("gdb")
+			if err != nil {
+				t.Fatalf("NSGO_GTK_GDB=1 runs the dialogs under gdb: %v", err)
+			}
+			// Go preempts goroutines with SIGURG and may see SIGPIPE, neither of which is the fault.
+			args = append([]string{gdb, "--batch", "-return-child-result", "-ex", "handle SIGURG SIGPIPE nostop noprint pass", "-ex", "run", "-ex", "thread apply all bt full", "--args"}, args...)
+		}
+		cmd := exec.Command(args[0], args[1:]...)
 		cmd.Env = append(os.Environ(), "GDK_DEBUG=no-portals,gl-disable")
 		out, err := cmd.CombinedOutput()
-		if err != nil {
+		// gdb kills the process it stopped at a signal and may still exit 0.
+		if err != nil || underGDB && bytes.Contains(out, []byte("received signal")) {
 			t.Fatalf("%v\n%s", err, out)
 		}
 		return
 	}
-	// Create the temp directories before startTestWindow so t.Cleanup (LIFO)
-	// closes the GTK window and stops its main loop before removing folders
-	// that GTK's file chooser monitors may still be watching.
+	bindSavePreflight() // saveDialogDestination reads every dialog's choice
+	// Create the temp directories before startTestWindow so t.Cleanup (LIFO) closes the GTK window and stops its main loop before removing folders that GTK's file chooser monitors may still be watching.
 	dir := t.TempDir()
 	exportDir := t.TempDir()
 	scopes := make(chan *core.Scope, 1)
@@ -334,10 +385,7 @@ func TestFileDialogsReachGTK(t *testing.T) {
 		wait("a file dialog", func() bool { dlg = chooserDialog(); return dlg != 0 })
 		const accept, cancel = -3, -6 // GTK_RESPONSE_*
 		if path == "" {
-			// GTK 4.14's path bar walks the folder up asynchronously and,
-			// when the dialog closes mid-walk, removes its buttons from the
-			// box it already freed, so the chooser loads before closing.
-			time.Sleep(time.Second)
+			wait("the file dialog settling", func() bool { return chooserSettled(dlg) })
 			w.onLoop(t, func() { gtkDialogResponse(dlg, cancel) })
 		} else {
 			w.onLoop(t, func() {
@@ -352,7 +400,12 @@ func TestFileDialogsReachGTK(t *testing.T) {
 					gtkFileChooserSetCurrentName(dlg, cstr(filepath.Base(path)))
 				}
 			})
-			time.Sleep(time.Second) // the chooser loads the folder, then selects the file
+			// The chooser loads the folder, then selects the file.
+			wait("the file dialog choosing "+path, func() bool {
+				got := saveDialogDestination(dlg)
+				return got == path || !filepath.IsAbs(path) && filepath.Base(got) == path
+			})
+			wait("the file dialog settling", func() bool { return chooserSettled(dlg) })
 			w.onLoop(t, func() { gtkDialogResponse(dlg, accept) })
 		}
 		wait("the file dialog closing", func() bool { return chooserDialog() == 0 })

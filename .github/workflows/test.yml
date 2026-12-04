@@ -562,7 +562,17 @@ jobs:
       - name: Install native test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y apparmor at-spi2-core libgtk-4-dev libgtk-4-media-gstreamer libwebkitgtk-6.0-4 libsoup-3.0-0 xvfb x11-xkb-utils openbox pulseaudio gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-pulseaudio gstreamer1.0-libav desktop-file-utils shared-mime-info libglib2.0-bin libdbusmenu-glib4 avahi-daemon dbus openbox gnome-sushi sway
+          sudo apt-get install -y apparmor at-spi2-core libgtk-4-dev libgtk-4-media-gstreamer libwebkitgtk-6.0-4 libsoup-3.0-0 xvfb x11-xkb-utils openbox pulseaudio gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-pulseaudio gstreamer1.0-libav desktop-file-utils shared-mime-info libglib2.0-bin libdbusmenu-glib4 avahi-daemon dbus openbox gnome-sushi sway gdb
+      - name: Describe the machine
+        # Crashes that land only on some runners (#2818) can then be matched to an image, a kernel or a library version.
+        env:
+          RUNNER: ${{ runner.name }}
+        run: |
+          echo "runner: $RUNNER"
+          uname -a
+          ldd --version | sed -n 1p
+          echo "cpus: $(nproc)"
+          dpkg-query -W -f '${Package} ${Version}\n' 'libgtk-4-1' 'libc6' 'libglib2.0-0*'
       - name: Allow WebKit's sandbox on the runner
         run: |
           # Ubuntu restricts unprivileged user namespaces. Grant bubblewrap that permission so WebKit can keep its sandbox enabled.
@@ -587,6 +597,8 @@ jobs:
           PULSE_SINK: nsgo_test
           NSGO_FILE_ASSOCIATIONS: '1'
           NSGO_REQUIRE_JDK: '1'
+          # TestFileDialogsReachGTK runs its dialogs under gdb, which prints GTK's C frames if they fault (#2818).
+          NSGO_GTK_GDB: '1'
         # The shard's patterns are one run, so each package is built once and reported once.
         # examples/gallery runs its tests in sequence for about nine minutes on a hosted runner, beside the other packages, so go test's default ten-minute limit cuts it off.
         # -failfast ends the tests still running once one fails, so a red run reports the failure instead of the end of the shard.
