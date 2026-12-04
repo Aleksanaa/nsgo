@@ -196,6 +196,12 @@ func bindWebKit(webkit, jsc, soup uintptr) {
 	reg(&webkitDownloadCancel, "webkit_download_cancel")
 	reg(&webkitCookieManagerSetPersistent, "webkit_cookie_manager_set_persistent_storage")
 	reg(&webkitWebViewGetUserContentManager, "webkit_web_view_get_user_content_manager")
+	reg(&webkitFilterStoreNew, "webkit_user_content_filter_store_new")
+	reg(&webkitFilterStoreSave, "webkit_user_content_filter_store_save")
+	reg(&webkitFilterStoreSaveFinish, "webkit_user_content_filter_store_save_finish")
+	reg(&webkitFilterStoreRemove, "webkit_user_content_filter_store_remove")
+	reg(&webkitContentAddFilter, "webkit_user_content_manager_add_filter")
+	reg(&webkitFilterUnref, "webkit_user_content_filter_unref")
 	reg(&webkitWebViewGetSettings, "webkit_web_view_get_settings")
 	reg(&webkitWebViewSetBackgroundColor, "webkit_web_view_set_background_color")
 	reg(&webkitWebViewSetIsMuted, "webkit_web_view_set_is_muted")
@@ -327,6 +333,7 @@ type web struct {
 	background    [4]float32                   // WebKit's own, for views without an opaque one
 	pointer       driver.Point                 // where the pointer is in the page
 	scroll        uintptr                      // capture scroll controller for NoScroll pages
+	ruling        bool                         // WebKit compiles WebConfig.Subresources' filter, which loads wait for
 
 	lastNavigation   driver.WebNavigation
 	navigationQueued bool
@@ -532,6 +539,9 @@ func (w *window) makeWeb(v *view) {
 	w.connect(v, wv.widget, "create", cbWebCreate)
 	w.connect(v, wv.widget, "permission-request", cbWebPermission)
 	w.connect(v, wv.widget, "map", cbWebMap)
+	if p := wv.config.Subresources; p != nil {
+		w.restrictSubresources(v, p)
+	}
 	w.connect(v, wv.content, "script-message-received::"+webHandler, cbWebMessage)
 	// Focus can belong to a widget inside WebKit's page, so follow the whole subtree rather than only the WebView's has-focus property.
 	focus := gtkEventControllerFocusNew()
@@ -839,7 +849,7 @@ func webFolders(id string) (data, cache string) {
 // after mapping too.
 func (w *window) loadWeb(v *view) {
 	wv := v.web
-	if gtkWidgetGetMapped(wv.widget) == 0 {
+	if gtkWidgetGetMapped(wv.widget) == 0 || wv.ruling {
 		wv.pending = true
 		return
 	}

@@ -21,3 +21,28 @@ func filterCaptures(capable bool, b *driver.MountBatch, dispatch func(driver.Eve
 	out.Items = slices.DeleteFunc(slices.Clone(b.Items), capture)
 	return &out
 }
+
+// filterWebSubresources keeps a web view's subresource policy from a runtime that does not set capWebSubresources, which would misread the rest of the batch: such a view gets its config without the policy and with an empty source, so it loads nothing it might not, and an EventError says why. It copies b and the configs it changes rather than change them, since a test's observer may hold the batch.
+func filterWebSubresources(capable bool, b *driver.MountBatch, dispatch func(driver.Event)) *driver.MountBatch {
+	restricted := func(it driver.MountItem) bool {
+		return it.Kind == driver.ItemWeb && it.Web != nil && it.Web.Subresources != nil
+	}
+	if capable || !slices.ContainsFunc(b.Items, restricted) {
+		return b
+	}
+	out := *b
+	out.Items = slices.Clone(b.Items)
+	for i, it := range out.Items {
+		if !restricted(it) {
+			continue
+		}
+		c := *it.Web
+		c.Subresources, c.Source = nil, driver.WebSource{Src: "about:blank"}
+		out.Items[i].Web = &c
+		dispatch(driver.Event{Kind: driver.EventError, ID: it.ID, Text: noWebSubresources})
+	}
+	return &out
+}
+
+// noWebSubresources is the error of a web view whose subresource policy the Android runtime cannot hold.
+const noWebSubresources = "nsgo: this Android runtime cannot restrict a web view's subresources, so the view loads nothing"

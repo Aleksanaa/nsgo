@@ -34,6 +34,8 @@ type WebConfig struct {
 	// allowed by a restricted view.
 	Hosts, Schemes string
 	Media          core.WebMedia
+	// Subresources is the view's WebView.Subresources, nil for none.
+	Subresources *core.WebSubresources
 }
 
 func webConfig(c driver.WebConfig) WebConfig {
@@ -57,6 +59,7 @@ func webConfig(c driver.WebConfig) WebConfig {
 		Hosts:                           c.Hosts,
 		Schemes:                         c.Schemes,
 		Media:                           c.Media,
+		Subresources:                    c.Subresources,
 	}
 }
 

@@ -249,6 +249,8 @@ final class Protocol {
     static final int CAP_FETCH_NO_REDIRECT = 64;
     /** The fourth capability byte's bit for a runtime that reads EXT_DATA_SYNC and runs DataSyncService (capDataSync in protocol.go); Go sends EXT_DATA_SYNC only to a runtime that sets it. */
     static final int CAP_DATA_SYNC = 128;
+    /** The fifth capability byte's bit for a runtime that reads a web view's subresource policy after its headers and refuses what it does not allow (capWebSubresources in protocol.go); Go sends a policy only to a runtime that sets it. */
+    static final int CAP_WEB_SUBRESOURCES = 2;
     /** A full native tree follows: surface ID and its attachment generation (ViewAttachment). */
     static final int EXT_SURFACE_RESET = 11;
     /** Answers a PHYSICAL_KEY down that asked: surface, request and whether the focused view consumed it (HardwareKeys). */

@@ -70,6 +70,8 @@ var webBridge = driver.WebBridge("function (d) { window.chrome.webview.postMessa
 
 // webView is a web view's portal and, once made, its WebView2 objects.
 type webView struct {
+	// topURL is the URL the top level last started navigating to, whose document request Subresources do not hold.
+	topURL string
 	w      *window
 	v      *view
 	portal *portal // nil once closed, or when the window cannot compose
@@ -304,6 +306,8 @@ func (wv *webView) controllerReady(comp *comObject) {
 	wv.listen()
 	wv.listenDownloads()
 	wv.serveSchemes()
+	// After serveSchemes, so a refusal is the last response put on a request for a scheme the app serves.
+	wv.restrictSubresources()
 	wv.listenInput()
 	wv.executed = newHandler(&iidExecuteScriptCompleted, nil)
 	wv.spoken = newHandler(&iidExecuteScriptCompleted, wv.selectionRead)
@@ -456,6 +460,7 @@ func (wv *webView) listen() {
 		a := (*comObject)(args)
 		nav := wv.navigation(true)
 		nav.URL = a.getString(navigationStartingGetUri)
+		wv.topURL = nav.URL
 		// A restricted view's page goes only where its config allows; NavigationStarting is the top level's.
 		allowed := wv.config.Navigable
 		own := wv.ownNavigation

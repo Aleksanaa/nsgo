@@ -26,6 +26,8 @@ core.View{
 
 将 `WebView.Media` 设为 `core.WebMicrophone`、`core.WebCamera` 或两者，允许页面通过 `getUserMedia` 请求相应设备。在 `apple.info` 中声明用途说明，在 `android.permissions` 中声明 `RECORD_AUDIO` 或 `CAMERA`，在 `harmonyos.permissions` 中声明 `microphone` 或 `camera`；系统仍会征求用户同意。在 Android 和 HarmonyOS 上，若系统权限提示显示期间应用移除了请求中的某个设备、页面离开或视图关闭，等待中的请求会被拒绝。变化后的页面需要重新请求访问。
 
+将 `WebView.Subresources` 设为 `core.WebSubresources`，页面只能加载它允许的子资源，适合显示应用未编写的 HTML：`&core.WebSubresources{Schemes: []string{"data"}}` 让页面无法加载任何远程脚本、样式表、图片、字体、媒体、`fetch`、WebSocket 或框架，`data:` 图片仍然显示；`Hosts` 按 `Access.WebHosts` 的写法给出允许的 http、https、ws 和 wss 主机。顶层页面不受其约束。它在视图创建时读取，在 macOS 和 iOS（WebKit 内容规则）、Linux（WebKitGTK 内容过滤器）、Windows 和 Android 上生效，其中 Windows 和 Android 总会加载 `data:` 与 `blob:` URL，Android 还会放行 WebSocket。在 Web 上，它通过 Content-Security-Policy 约束 HTML 来源，URL 来源则报告错误且不加载任何内容；HarmonyOS 上设置了它的视图同样不加载。[子资源](https://github.com/nsgo-dev/nsgo/blob/main/docs/architecture/native-views.md#subresources)
+
 在 Windows、Linux 和 HarmonyOS 上，`WebView.Muted` 和 `MutedFunc`（TSX 中为 `muted`）会将整个网页静音，包括 Web Audio 和内嵌框架。macOS 12 和 iOS 15 或更新版本会在静音期间暂停媒体播放。其他宿主保持原有播放行为。设置立即应用到当前页面，并在导航后继续生效。
 
 在 TSX 中，`injectedJavaScriptBeforeContentLoaded` 变化时，同一个 web view 会像 `InjectedJavaScriptBeforeContentFunc` 那样带着新脚本重新加载来源；`injectedJavaScript` 变化时，则会像 `userAgent`、`userAgentSuffix` 或 `mobile` 变化时一样，换成一个新的 web view，重新加载来源。在 HarmonyOS 上，修改任一种注入脚本都会换成新的 web view，并重新开始记录原生浏览历史。在 Windows 和 HarmonyOS 上，每段注入脚本都在主框架的一个代码块里运行，所以其顶层的 `let`、`const` 和 `class` 声明只在脚本内部可见；页面需要看到的全局变量请赋值给 `window`。

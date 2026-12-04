@@ -198,6 +198,20 @@ func (s *surface) loadFrame(v *view, src driver.WebSource) {
 		js.Global().Call("queueMicrotask", report)
 		return
 	}
+	if _, decodable := decodeRestrictedDataHTML(src.Src); c.Subresources != nil && src.HTML == "" && src.Src != "" && !(c.Restricted && decodable) {
+		// The browser lets the app's page set no policy on a URL's page, which is another document of its own.
+		refusedURL := src.Src
+		var report js.Func
+		report = js.FuncOf(func(js.Value, []js.Value) any {
+			report.Release()
+			if s.view(v.id) == v {
+				s.send(v, driver.Event{Kind: driver.EventError, Text: noURLSubresources, Navigation: &driver.WebNavigation{URL: refusedURL}})
+			}
+			return nil
+		})
+		js.Global().Call("queueMicrotask", report)
+		return
+	}
 	w.source = src
 	srcdocHTML, isSrcdoc := src.HTML, src.HTML != ""
 	exposeBridge := src.HTML != "" && !c.NoJavaScript
@@ -236,6 +250,7 @@ func (s *surface) loadFrame(v *view, src driver.WebSource) {
 		if c.Restricted {
 			var doc string
 			doc, w.title, refusedMeta = buildRestrictedSrcdoc(srcdocHTML, src.BaseURL, w.token, exposeBridge, c)
+			doc = withSubresourcePolicy(doc, c.Subresources)
 			w.lastSrcdoc = doc
 			if src.HTML != "" {
 				w.url = cmp.Or(src.BaseURL, "about:srcdoc")
@@ -247,6 +262,7 @@ func (s *surface) loadFrame(v *view, src driver.WebSource) {
 			w.frame.Set("srcdoc", doc)
 		} else {
 			var head strings.Builder
+			head.WriteString(subresourcePolicyMeta(c.Subresources))
 			if src.BaseURL != "" {
 				head.WriteString(`<base href="` + strings.ReplaceAll(src.BaseURL, `"`, "&quot;") + `">`)
 			}

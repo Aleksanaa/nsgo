@@ -24,6 +24,10 @@ public class WebViewClient {
         return false;
     }
 
+    public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+        return null;
+    }
+
     public void onPageStarted(WebView view, String url, Bitmap favicon) {}
 
     public void onPageFinished(WebView view, String url) {}

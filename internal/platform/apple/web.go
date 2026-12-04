@@ -46,6 +46,9 @@ type Web struct {
 	htmlAnchor    objc.ID           // retained first native entry after that HTML
 	htmlShown     bool              // initial HTML is shown in place of its anchor
 	made          bool
+	// ruling is set while WebKit compiles the content rules of WebConfig.Subresources, and deferred the source a load asked for meanwhile, which waits for them.
+	ruling   bool
+	deferred *driver.WebSource
 }
 
 var (
@@ -524,6 +527,9 @@ func (w *Web) make() {
 	}
 	w.holder.Send(sel("addSubview:"), w.web)
 	w.made = true
+	if p := w.config.Subresources; p != nil {
+		w.restrictSubresources(p)
+	}
 }
 
 // mobile reports whether the page is presented as a phone's (WebConfig.Mobile), which only macOS does: iOS shows pages as they are.
@@ -555,6 +561,10 @@ func (w *Web) addScripts() {
 }
 
 func (w *Web) load(src driver.WebSource) {
+	if w.ruling {
+		w.deferred = &src
+		return
+	}
 	w.pageSource = src
 	w.ownNavigation, w.ownStep = false, ""
 	w.fileDir = ""

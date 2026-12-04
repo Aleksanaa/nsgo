@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -224,6 +225,107 @@ type WebConfig struct {
 	// Media is what the pages may capture through getUserMedia; the
 	// platform refuses the rest as the page asks.
 	Media WebMedia
+	// Subresources, when set, are the only subresources the pages may load; the platform refuses the rest as they start. Platforms read it when the native view is first made.
+	Subresources *WebSubresources
+}
+
+// WebSubresources says what a web view's pages may load besides the top-level page: scripts, stylesheets, images, fonts, media, fetch and XMLHttpRequest, WebSockets and frames.
+type WebSubresources struct {
+	// Hosts are the hosts of the http, https, ws and wss URLs allowed: "*", "*.example.com", which leaves out example.com itself, or a host.
+	Hosts []string
+	// Schemes are the other schemes allowed, such as "data" and "blob", in any case.
+	Schemes []string
+}
+
+// Allows reports whether a page may load rawURL as a subresource; a nil p allows everything.
+func (p *WebSubresources) Allows(rawURL string) bool {
+	if p == nil {
+		return true
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Scheme == "" {
+		return false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if webHostSchemes[scheme] {
+		return AllowsHost(p.Hosts, u.Hostname())
+	}
+	return slices.ContainsFunc(p.Schemes, func(s string) bool { return strings.EqualFold(s, scheme) })
+}
+
+// Equal reports whether p and q allow the same.
+func (p *WebSubresources) Equal(q *WebSubresources) bool {
+	if p == nil || q == nil {
+		return p == q
+	}
+	return slices.Equal(p.Hosts, q.Hosts) && slices.Equal(p.Schemes, q.Schemes)
+}
+
+// webHostSchemes are the schemes WebSubresources.Hosts govern.
+var webHostSchemes = map[string]bool{"http": true, "https": true, "ws": true, "wss": true}
+
+// ContentRules is p as a WebKit content rule list (WKContentRuleList, WebKitUserContentFilter): block every load, then let the top frame's document, the allowed hosts and the allowed schemes through. WebKit's url-filter has no alternation, so each scheme and host takes a rule of its own.
+func (p *WebSubresources) ContentRules() string {
+	type trigger struct {
+		URLFilter    string   `json:"url-filter"`
+		ResourceType []string `json:"resource-type,omitempty"`
+		LoadContext  []string `json:"load-context,omitempty"`
+	}
+	type action struct {
+		Type string `json:"type"`
+	}
+	type rule struct {
+		Trigger trigger `json:"trigger"`
+		Action  action  `json:"action"`
+	}
+	allow := func(filter string) rule { return rule{trigger{URLFilter: filter}, action{"ignore-previous-rules"}} }
+	rules := []rule{
+		{trigger{URLFilter: ".*"}, action{"block"}},
+		{trigger{URLFilter: ".*", ResourceType: []string{"document"}, LoadContext: []string{"top-frame"}}, action{"ignore-previous-rules"}},
+	}
+	for _, host := range p.Hosts {
+		host = strings.ToLower(strings.TrimSuffix(host, "."))
+		var re string
+		switch suffix, sub := strings.CutPrefix(host, "*."); {
+		case host == "*":
+			re = ""
+		case sub:
+			re = `([^/@]*@)?[^/:@]*\.` + regexp.QuoteMeta(suffix) + "[:/]"
+		default:
+			re = `([^/@]*@)?` + regexp.QuoteMeta(host) + "[:/]"
+		}
+		for _, scheme := range []string{"https?", "wss?"} {
+			rules = append(rules, allow("^"+scheme+"://"+re))
+		}
+	}
+	for _, scheme := range p.Schemes {
+		rules = append(rules, allow("^"+regexp.QuoteMeta(strings.ToLower(scheme))+":"))
+	}
+	data, _ := json.Marshal(rules)
+	return string(data)
+}
+
+// ContentSecurityPolicy is p as a Content-Security-Policy for a document the platform writes itself: every fetch directive allows only p's sources, while the page's inline scripts and styles, which are no subresources, keep running.
+func (p *WebSubresources) ContentSecurityPolicy() string {
+	var sources []string
+	for _, host := range p.Hosts {
+		host = strings.ToLower(strings.TrimSuffix(host, "."))
+		if host == "*" {
+			sources = append(sources, "http:", "https:", "ws:", "wss:")
+			continue
+		}
+		for _, scheme := range []string{"http", "https", "ws", "wss"} {
+			sources = append(sources, scheme+"://"+host)
+		}
+	}
+	for _, scheme := range p.Schemes {
+		sources = append(sources, strings.ToLower(scheme)+":")
+	}
+	list := strings.Join(sources, " ")
+	if list == "" {
+		list = "'none'"
+	}
+	return "default-src " + list + "; script-src " + strings.TrimPrefix(list+" ", "'none' ") + "'unsafe-inline' 'unsafe-eval'; style-src " + strings.TrimPrefix(list+" ", "'none' ") + "'unsafe-inline'"
 }
 
 // WebUserAgent appends suffix to base with one separating space.

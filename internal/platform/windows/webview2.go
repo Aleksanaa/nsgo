@@ -70,6 +70,7 @@ var (
 	iidWeb2                           = parseGUID("9e8f0cf8-e670-4b5e-b2bc-73e061e3184c")
 	iidWeb4                           = parseGUID("20d02d59-6df2-42dc-bd06-f98a694b1302")
 	iidWeb8                           = parseGUID("e9632730-6e1e-43ab-b7b8-7b2c9e62e094")
+	iidWeb22                          = parseGUID("db75dfc7-a857-4632-a398-6969dde26c0a")
 	iidDownloadStarting               = parseGUID("efedc989-c396-41ca-83f7-07f845a55724")
 	iidDownloadStateChanged           = parseGUID("81336594-7ede-4ba9-bf71-acf0a95b58dd")
 	iidCursorChanged                  = parseGUID("9da43ccc-26e1-4dad-b56c-d8961c94c571")
@@ -155,6 +156,8 @@ const (
 	// ICoreWebView2_8, after ICoreWebView2_7's methods.
 	web8GetIsMuted = 83
 	web8PutIsMuted = 84
+	// ICoreWebView2_22, after ICoreWebView2_21's methods.
+	web22AddWebResourceRequestedFilterWithRequestSourceKinds = 123
 
 	// ICoreWebView2DownloadStartingEventArgs.
 	downloadArgsGetOperation  = 3
@@ -220,6 +223,7 @@ const (
 	// ICoreWebView2WebResourceRequestedEventArgs, ICoreWebView2WebResourceRequest
 	resourceArgsGetRequest  = 3
 	resourceArgsPutResponse = 5
+	resourceArgsGetContext  = 7
 	requestGetUri           = 3
 	requestGetMethod        = 5 // after put_Uri
 

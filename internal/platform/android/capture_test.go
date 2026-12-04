@@ -44,3 +44,73 @@ func TestCaptureCapabilityGate(t *testing.T) {
 		t.Fatalf("Protocol.java's CAP_CAPTURE is %q, protocol.go's capCapture %d", m, capCapture)
 	}
 }
+
+// TestWebSubresourcesCapabilityGate keeps a web view's subresource policy from a runtime built before WebNode read it, which would misread the rest of the batch, loading nothing in the view instead and saying why, passes it to a runtime that sets capWebSubresources, writes it after the headers behind the flags' eighth bit, and holds Protocol.java and NsgoView.java to Go.
+func TestWebSubresourcesCapabilityGate(t *testing.T) {
+	policy := &driver.WebSubresources{Hosts: []string{"cdn.example.com", "*.img.example"}, Schemes: []string{"data"}}
+	held := driver.WebConfig{Source: driver.WebSource{HTML: "<img src=https://tracker.example/p>"}, Subresources: policy}
+	batch := &driver.MountBatch{Items: []driver.MountItem{
+		{Kind: driver.ItemWeb, ID: 4, Web: &held},
+		{Kind: driver.ItemWeb, ID: 5, Web: &driver.WebConfig{Source: driver.WebSource{HTML: "<p>hi</p>"}}},
+	}}
+	var answers []driver.Event
+	out := filterWebSubresources(false, batch, func(ev driver.Event) { answers = append(answers, ev) })
+	if c := out.Items[0].Web; c.Subresources != nil || c.Source.Src != "about:blank" || c.Source.HTML != "" {
+		t.Fatalf("an older runtime got %+v", c)
+	}
+	if batch.Items[0].Web.Subresources != policy || out.Items[1].Web != batch.Items[1].Web {
+		t.Fatal("the original batch changed, or a view without a policy did")
+	}
+	if len(answers) != 1 || answers[0].Kind != driver.EventError || answers[0].ID != 4 {
+		t.Fatalf("answers %+v, want one EventError for view 4", answers)
+	}
+	if filterWebSubresources(true, batch, func(driver.Event) { t.Fatal("a capable runtime's view was refused") }) != batch {
+		t.Fatal("a capable runtime's batch was copied")
+	}
+
+	var w writer
+	writeWebConfig(&w, &held)
+	r := reader{w.buf}
+	for range 7 {
+		r.str() // the source, scripts and user agents
+	}
+	flags := r.byte()
+	r.str()
+	r.str()
+	r.str()
+	if n := r.u32(); n != 0 {
+		t.Fatalf("%d headers, want none", n)
+	}
+	if hosts, schemes := r.str(), r.str(); flags&(1<<7) == 0 || hosts != "cdn.example.com *.img.example" || schemes != "data" || len(r.buf) != 0 {
+		t.Fatalf("flags %08b, hosts %q, schemes %q, %d bytes left", flags, hosts, schemes, len(r.buf))
+	}
+	w = writer{}
+	writeWebConfig(&w, &driver.WebConfig{})
+	if r := (reader{w.buf[len(w.buf)-4-3*4-1:]}); r.byte()&(1<<7) != 0 {
+		t.Error("a view without a policy set the flags' eighth bit")
+	}
+
+	for _, c := range []struct {
+		tail []byte
+		want byte
+	}{{nil, 0}, {[]byte{capWebSubresources}, capWebSubresources}} {
+		r := reader{c.tail}
+		if got := readFifthCapabilities(&r); got != c.want || len(r.buf) != 0 {
+			t.Errorf("fifth byte %v: read %d, want %d", c.tail, got, c.want)
+		}
+	}
+	protocol, err := os.ReadFile("java/dev/oneo/nsgo/Protocol.java")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := regexp.MustCompile(`static final int CAP_WEB_SUBRESOURCES = (\d+);`).FindSubmatch(protocol); m == nil || string(m[1]) != strconv.Itoa(capWebSubresources) {
+		t.Errorf("Protocol.java's CAP_WEB_SUBRESOURCES is %q, protocol.go's capWebSubresources %d", m, capWebSubresources)
+	}
+	view, err := os.ReadFile("java/dev/oneo/nsgo/NsgoView.java")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`d\.writeByte\(Protocol\.CAP_WEB_SUBRESOURCES\);`).Match(view) {
+		t.Error("NsgoView.environment does not write the fifth capability byte")
+	}
+}

@@ -57,6 +57,8 @@ type WebView struct {
 	// CAMERA in android.permissions. It applies to the pages' next
 	// requests, and on the web to the next page loaded.
 	Media WebMedia
+	// Subresources, when set, are the only subresources the pages may load, refused by the platform as they start: scripts, stylesheets, images, fonts, media, fetch and XMLHttpRequest, WebSockets and frames, whatever page the view shows. The top-level page is not one; Access holds where it goes. An empty WebSubresources lets a page load nothing; nil keeps the platform's own behavior. It is read when the native view is first made, as Incognito is. Platforms differ in what they hold to it (docs/architecture/native-views.md#subresources).
+	Subresources *WebSubresources
 	// Class is Tailwind CSS classes, as View's.
 	Class     string
 	Style     Style
@@ -152,6 +154,14 @@ type webNode struct {
 	held MouseButton
 }
 
+// cloneSubresources copies p, so the app changing its slices later changes nothing the platform holds.
+func cloneSubresources(p *WebSubresources) *WebSubresources {
+	if p == nil {
+		return nil
+	}
+	return &WebSubresources{Hosts: slices.Clone(p.Hosts), Schemes: slices.Clone(p.Schemes)}
+}
+
 func cloneWebHeaders(headers map[string]string) map[string]string {
 	if len(headers) == 0 {
 		return nil
@@ -178,7 +188,7 @@ func (t *Tree) mountWebView(cx *Scope, parent *node, w WebView) {
 			SchemeHandlers: webSchemesOf(cx),
 			NoScroll:       w.NoScroll, NoJavaScript: w.NoJavaScript, PinchZoom: w.PinchZoom, BackForwardGestures: w.BackForwardGestures,
 			Mobile: w.Mobile,
-			Media:  w.Media, Muted: w.Muted},
+			Media:  w.Media, Muted: w.Muted, Subresources: cloneSubresources(w.Subresources)},
 		loadStart: w.OnLoadStart, load: w.OnLoad, navigation: w.OnNavigationStateChange,
 		loadError: w.OnError, openWindow: w.OnOpenWindow, message: w.OnMessage, messageFrom: w.OnMessageFrom, download: w.OnDownload,
 		origins: messageOrigins(w.MessageOrigins),

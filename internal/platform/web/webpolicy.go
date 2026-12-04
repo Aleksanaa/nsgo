@@ -876,3 +876,29 @@ func parseMetaRefresh(content string) (delayMS int, dest string, ok bool) {
 	s = strings.TrimSpace(s)
 	return delayMS, s, s != ""
 }
+
+// noURLSubresources is the error of a web view with a subresource policy whose source is a URL, which the web cannot hold to one.
+const noURLSubresources = "nsgo: on the web, a web view with Subresources shows only HTML"
+
+// subresourcePolicyMeta is the meta element that holds a srcdoc page to p, or "" for no policy. It must come before anything the page loads, as a meta Content-Security-Policy guards only what follows it.
+func subresourcePolicyMeta(p *driver.WebSubresources) string {
+	if p == nil {
+		return ""
+	}
+	return `<meta http-equiv="Content-Security-Policy" content="` + html.EscapeString(p.ContentSecurityPolicy()) + `">`
+}
+
+// withSubresourcePolicy puts subresourcePolicyMeta first in doc, after its doctype, which must stay first.
+func withSubresourcePolicy(doc string, p *driver.WebSubresources) string {
+	meta := subresourcePolicyMeta(p)
+	if meta == "" {
+		return doc
+	}
+	trimmed := strings.TrimLeft(doc, " \t\r\n")
+	if len(trimmed) > 9 && strings.EqualFold(trimmed[:9], "<!doctype") {
+		if end := strings.IndexByte(trimmed, '>'); end >= 0 {
+			return trimmed[:end+1] + meta + trimmed[end+1:]
+		}
+	}
+	return meta + doc
+}

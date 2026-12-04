@@ -603,6 +603,13 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem) {
 		m.o.op("vseek", it.ID).num(it.Time.Seconds())
 	case driver.ItemWeb:
 		if c := it.Web; c != nil {
+			if c.Subresources != nil {
+				// ArkWeb's onInterceptRequest is not bridged yet: a view with a policy loads nothing rather than everything.
+				held := *c
+				held.Subresources, held.Source = nil, driver.WebSource{Src: "about:blank"}
+				c = &held
+				m.s.dispatch(driver.Event{Kind: driver.EventError, ID: it.ID, Text: "nsgo: HarmonyOS cannot restrict a web view's subresources yet, so the view loads nothing"})
+			}
 			if v := m.views[it.ID]; v != nil {
 				v.web = cloneWebConfig(c)
 			}

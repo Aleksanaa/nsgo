@@ -620,6 +620,17 @@ const capVideoPiP = 4
 // capCapture is the fourth capability byte's bit for a runtime that reads ItemCapture and answers it with msgCaptureReply (Protocol.CAP_CAPTURE): mount items carry no length, so one built before SurfaceCapture.java would misread the rest of the batch, and Go answers its captures unavailable instead.
 const capCapture = 8
 
+// capWebSubresources is the fifth capability byte's bit for a runtime that reads WebConfig.Subresources after a web view's headers and refuses the requests it does not allow (Protocol.CAP_WEB_SUBRESOURCES): one built before it would misread the rest of the batch, so Go sends it no policy and the view no page (filterWebSubresources).
+const capWebSubresources = 2
+
+// readFifthCapabilities reads the fifth capability byte, which ends the environment after the fourth, whose bits are all taken; a runtime built before it, which ends at the fourth, reads as having none of its bits. Its bits: capWebSubresources.
+func readFifthCapabilities(r *reader) byte {
+	if len(r.buf) > 0 {
+		return r.byte()
+	}
+	return 0
+}
+
 // capFolderHandles is the fourth capability byte's bit for a runtime that keeps opened document descriptors across folder reads (Protocol.CAP_FOLDER_HANDLES): an older runtime treats every folder op other than folderList as a stateless folderRead, so Go opens handles only when this bit is set.
 const capFolderHandles = 16
 
@@ -1028,7 +1039,7 @@ func writeWebConfig(w *writer, c *driver.WebConfig) {
 	w.str(c.UserAgent)
 	w.str(c.UserAgentSuffix)
 	// Android has no back and forward swipes.
-	w.flags(c.NoScroll, c.NoJavaScript, c.Restricted, c.Incognito, c.Media&driver.WebMicrophone != 0, c.Media&driver.WebCamera != 0, c.PinchZoom)
+	w.flags(c.NoScroll, c.NoJavaScript, c.Restricted, c.Incognito, c.Media&driver.WebMicrophone != 0, c.Media&driver.WebCamera != 0, c.PinchZoom, c.Subresources != nil)
 	w.str(c.Hosts)
 	w.str(c.Schemes)
 	w.str(c.DownloadDir)
@@ -1036,6 +1047,11 @@ func writeWebConfig(w *writer, c *driver.WebConfig) {
 	for name, value := range c.Headers {
 		w.str(name)
 		w.str(value)
+	}
+	// Only a runtime that sets capWebSubresources reads the policy, which the flags' eighth bit says follows (filterWebSubresources).
+	if p := c.Subresources; p != nil {
+		w.str(strings.Join(p.Hosts, " "))
+		w.str(strings.Join(p.Schemes, " "))
 	}
 }
 

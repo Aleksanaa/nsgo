@@ -71,6 +71,19 @@ On Windows, WebView2's `SourceChanged`, `HistoryChanged` and `DocumentTitleChang
 | HarmonyOS | `WebCookieManager.configCookieSync(url, setCookie, false, true)` for each cookie, then `saveCookieAsync` | `WebCookieManager.fetchAllCookies(false)` (API 23+), every field filtered in Go; older APIs fall back to `fetchCookieSync(url, false)` (names and values for URL filters, `driver.NoWebCookieDomains` for domain or zero filters) | `WebCookieManager.clearAllCookiesSync(false)`, `WebStorage.deleteAllData(false)`, `WebviewController.removeAllCache(true)` and `saveCookieAsync` |
 | Web, tvOS, watchOS, mini programs | Unavailable (`driver.NoWebCookieStore`) | Unavailable | Unavailable |
 
+### Subresources
+
+`WebView.Subresources` becomes `WebConfig.Subresources`, a `driver.WebSubresources` that the host reads as it makes the native view; `Allows` is the policy every host follows, `ContentRules` its WebKit content rule list and `ContentSecurityPolicy` its CSP. The top frame's document is never held to it, being a navigation `Access` governs.
+
+| Target | How | Left out |
+| --- | --- | --- |
+| macOS, iOS | `WKContentRuleListStore` compiles `ContentRules` (block everything, then `ignore-previous-rules` for the top frame's document, each allowed host and scheme) and the content controller adds it; the first load waits for the compile, and one that fails loads nothing and reports `OnError` | |
+| Linux | `webkit_user_content_filter_store_save` compiles the same rules into a `WebKitUserContentFilter`, added to the page's content manager, with the same wait and failure | |
+| Windows | `WebResourceRequested` with a `*` filter for every context, through `ICoreWebView2_22`'s source kinds where the runtime has it so frames and workers are held too, answers a refused request with a 403; the top level's document, the URL `NavigationStarting` last named, passes | `data:` and `blob:` URLs, which raise no event |
+| Android | `WebViewClient.shouldInterceptRequest` answers a refused request with a 403. The runtime reads the policy behind the config flags' eighth bit; Go sends it only to a runtime that sets `capWebSubresources`, the environment's fifth capability byte, and otherwise loads `about:blank` and reports `OnError` | `data:` and `blob:` URLs and WebSockets, which WebView does not intercept |
+| Web | HTML sources, and a restricted view's `data:text/html`, get a `Content-Security-Policy` meta element first in the `srcdoc`, allowing inline scripts and styles; a page the frame navigates to is not held. A URL source reports `OnError` and loads nothing, as the app's page can set no policy on another document | Pages the frame goes to |
+| HarmonyOS | ArkWeb's `onInterceptRequest` is not bridged yet: the view loads `about:blank` and reports `OnError` | Everything |
+
 ## Videos
 
 - A source is a URL, a file path or an `asset:` path resolved against the app's resources.
