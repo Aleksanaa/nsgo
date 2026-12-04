@@ -1,6 +1,7 @@
 package nsgotest
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -8,10 +9,10 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
-// MainFunc runs its function to the end, deferred calls included, before the process ends with the function's code. The test runs itself again as a process that calls MainFunc, as a TestMain would, and reads what that process wrote.
-func TestMainFuncEndsAfterItsTeardown(t *testing.T) {
+func TestMain(m *testing.M) {
 	if mark := os.Getenv("NSGO_MAINFUNC_MARK"); mark != "" {
 		write := func(s string) {
 			f, err := os.OpenFile(mark, os.O_APPEND|os.O_WRONLY, 0)
@@ -28,8 +29,18 @@ func TestMainFuncEndsAfterItsTeardown(t *testing.T) {
 			write("tests")
 			return 17
 		})
-		t.Fatal("MainFunc returned")
+		panic("MainFunc returned")
 	}
+	if !onTarget() {
+		Main(m)
+	}
+	os.Exit(m.Run())
+}
+
+// MainFunc runs its function to the end, deferred calls included, before the
+// process ends with the function's code. The test runs itself again with
+// TestMain calling MainFunc, then reads the process's exit code and marks.
+func TestMainFuncEndsAfterItsTeardown(t *testing.T) {
 	switch runtime.GOOS {
 	case "js", "wasip1", "android", "ios":
 		t.Skip("the platform cannot start the test binary again")
@@ -38,7 +49,9 @@ func TestMainFuncEndsAfterItsTeardown(t *testing.T) {
 	if err := os.WriteFile(mark, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(os.Args[0], "-test.run=^TestMainFuncEndsAfterItsTeardown$")
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestMainFuncEndsAfterItsTeardown$")
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "NSGO_TEST_TARGET=") {
 			cmd.Env = append(cmd.Env, kv)

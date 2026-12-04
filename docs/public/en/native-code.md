@@ -85,7 +85,7 @@ func newLabel(cx *core.NativeContext) core.NativeComponent {
 NSGo's `apple` package gives such code what its own backends use, in files built for Apple's targets:
 
 - `apple.NewBlock` and `apple.NewBlockWithCleanup` make the Objective-C blocks that completion handlers and enumerations take. Use them, not purego's `objc.NewBlock`, whose block can point into a Go stack that has since moved. Release the returned block once the API it was passed to has copied it.
-- `apple.OnMain` runs a function on the main thread without waiting, for what only the main thread may call, such as presenting a system picker; the app's own code runs on the engine's goroutine. The functions run while the main thread's run loop does: in a running app and in `nsgo test -target macos` or another Apple target, never in a headless test.
+- `apple.OnMain` runs a function on the main thread without waiting, for what only the main thread may call, such as presenting a system picker; the app's own code runs on the engine's goroutine. The functions run while the main thread's run loop does: in a running app, in tests on an Apple target, and in headless macOS tests that call `nsgotest.Main` or `nsgotest.MainFunc` from `TestMain`. [Testing](testing.md#a-test)
 - `apple.WithAutoreleasePool` runs a function in an autorelease pool on one OS thread, for Objective-C calls a goroutine makes, such as appending each frame a capture stream delivers.
 
 ```go

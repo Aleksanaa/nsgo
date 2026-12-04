@@ -48,14 +48,21 @@ func Main(m *testing.M) {
 //		})
 //	}
 //
-// Headless it is os.Exit(run()). Under `nsgo test -target` it gives the main thread to the platform, as macOS, iOS and Windows need their windows' loop there, and runs run beside it; the process ends only once run has returned, so its teardown completes first. A target runs each test in a process of its own, so there run, and its setup and teardown, run once per test.
+// On headless macOS, the main thread runs a windowless run loop so apple.OnMain
+// works during setup, tests and teardown. Under nsgo test -target, the test host
+// uses the main thread as needed; a target runs each test in its own process,
+// so run, including its setup and teardown, runs once per test. The process
+// ends with run's exit code only after run returns.
 func MainFunc(run func() int) {
-	if h := testhost.Current(); onTarget() && h != nil {
-		mainRan = true
-		h.Main(run)
-		return
+	if onTarget() {
+		if h := testhost.Current(); h != nil {
+			mainRan = true
+			h.Main(run)
+			return
+		}
+		os.Exit(run())
 	}
-	os.Exit(run())
+	mainHeadless(run)
 }
 
 func init() { testhost.PostToTest = func(app any, fn func()) { app.(*App).postTest(fn) } }

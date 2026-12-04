@@ -22,12 +22,8 @@ var (
 	objcDestroyWeak      func(location *objc.ID)
 )
 
-// init keeps the main goroutine on the main thread, whose run loop TestMain runs.
-func init() { runtime.LockOSThread() }
-
 func class(name string) objc.ID { return objc.ID(objc.GetClass(name)) }
 
-// TestMain runs the main thread's run loop, as an app does, while the tests run on other goroutines: OnMain's functions run there.
 func TestMain(m *testing.M) {
 	if _, err := purego.Dlopen("/System/Library/Frameworks/Foundation.framework/Foundation", purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
 		panic(err)
@@ -39,12 +35,7 @@ func TestMain(m *testing.M) {
 	purego.RegisterLibFunc(&objcInitWeak, runtimeLib, "objc_initWeak")
 	purego.RegisterLibFunc(&objcLoadWeakRetained, runtimeLib, "objc_loadWeakRetained")
 	purego.RegisterLibFunc(&objcDestroyWeak, runtimeLib, "objc_destroyWeak")
-	go func() { os.Exit(m.Run()) }()
-	loop := class("NSRunLoop").Send(sel("mainRunLoop"))
-	mode := class("NSString").Send(sel("stringWithUTF8String:"), "kCFRunLoopDefaultMode")
-	// A run loop with no port to wait on returns at once.
-	loop.Send(sel("addPort:forMode:"), class("NSMachPort").Send(sel("port")), mode)
-	loop.Send(sel("run"))
+	os.Exit(m.Run())
 }
 
 func isMainThread() bool { return byte(class("NSThread").Send(sel("isMainThread"))) != 0 }
@@ -148,30 +139,6 @@ func TestNewBlockReceivesItsArgumentsFromFoundation(t *testing.T) {
 	for i, got := range seen {
 		if want := int64(i*3) + 1000; got != want {
 			t.Fatalf("element %d: the block saw %d, want %d", i, got, want)
-		}
-	}
-}
-
-func TestOnMainRunsOnTheMainThreadInOrder(t *testing.T) {
-	const n = 32
-	type run struct {
-		index int
-		main  bool
-	}
-	runs := make(chan run, n)
-	go func() {
-		for i := range n {
-			apple.OnMain(func() { runs <- run{i, isMainThread()} })
-		}
-	}()
-	for want := range n {
-		select {
-		case got := <-runs:
-			if got.index != want || !got.main {
-				t.Fatalf("run %d: got function %d, on the main thread %v", want, got.index, got.main)
-			}
-		case <-time.After(10 * time.Second):
-			t.Fatalf("function %d did not run on the main thread", want)
 		}
 	}
 }

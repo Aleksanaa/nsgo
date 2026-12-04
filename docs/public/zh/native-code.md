@@ -85,7 +85,7 @@ func newLabel(cx *core.NativeContext) core.NativeComponent {
 NSGo 的 `apple` 包把它自己的后端所用的能力提供给这类代码，写在为 Apple 目标构建的文件里：
 
 - `apple.NewBlock` 和 `apple.NewBlockWithCleanup` 创建 completion handler 和枚举所接收的 Objective-C block。请用它们，不要用 purego 的 `objc.NewBlock`，后者的 block 可能指向已经移动过的 Go 栈。接收它的 API 复制了 block 之后，释放返回的 block。
-- `apple.OnMain` 在主线程上运行一个函数且不等待，用于只有主线程才能调用的接口，例如弹出系统选择器；应用自身的代码运行在引擎的 goroutine 上。这些函数只在主线程的 run loop 运行时执行：在运行中的应用里，以及 `nsgo test -target macos` 或其他 Apple 目标上，无头测试中永远不会执行。
+- `apple.OnMain` 在主线程上运行一个函数且不等待，用于只有主线程才能调用的接口，例如弹出系统选择器；应用自身的代码运行在引擎的 goroutine 上。这些函数只在主线程的 run loop 运行时执行：在运行中的应用里、在 Apple 目标上的测试里，以及在 `TestMain` 中调用 `nsgotest.Main` 或 `nsgotest.MainFunc` 的 macOS 无头测试里。[测试](testing.md)
 - `apple.WithAutoreleasePool` 在一个 OS 线程上、在 autorelease pool 内运行一个函数，用于 goroutine 发起的 Objective-C 调用，例如追加捕获流送来的每一帧。
 
 ```go

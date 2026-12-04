@@ -77,6 +77,8 @@ Headless waits check the condition after settling and advance one frame between 
 
 Headless `nsgo test` adds `nsgocheck` to the effective build tags, preserving `GOFLAGS` and explicit `-- -tags` values. In such a build, each graph created with `RootOptions.CheckCommits` (every `nsgotest` app outside `Measure`, and the core's test graphs) records its creating goroutine and rejects access from another, while the graph is idle, with a `Scope.Post` diagnostic ([core](core.md)); an engine passes `engine.Options.CheckCommits` to its root. Target tests include the same diagnostics under `nsgotest`. Native `nsgodev` builds enable them; release builds contain no goroutine lookup or ownership branch; WebAssembly omits this goroutine-ID assertion in development and test builds because browser callbacks may resume on a different managed goroutine; commit-consistency checks still run. On native hosts, test graphs and their cleanup must run on the same goroutine.
 
+On headless macOS, `TestMain` can call `nsgotest.Main` or `MainFunc` to keep the original OS thread in Foundation's run loop without starting the AppKit host. A Mach port keeps the loop asleep when idle and the loop services the real dispatch main queue, so `apple.OnMain` works during setup, tests and teardown. The test goroutine exits the process with the function's result after deferred teardown. Plain Go tests without that `TestMain`, non-macOS headless runs and native target hosts keep their own startup paths.
+
 ## On a platform
 
 CI runs the full Go gallery on macOS and the web in independent jobs, retaining JUnit results with skip reasons and screenshots. Tests that require iOS navigation, native context menus or local shell processes skip explicitly where those capabilities are absent.

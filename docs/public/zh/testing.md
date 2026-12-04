@@ -22,7 +22,7 @@ func TestPress(t *testing.T) {
 }
 ```
 
-当测试在某个目标上运行时，`TestMain` 会把主线程交给平台。
+从 `TestMain` 调用 `nsgotest.Main` 或 `nsgotest.MainFunc`，在目标平台上会把主线程交给测试宿主；在 macOS 上无头运行时，则会运行主线程的 run loop 而不打开窗口，因此测试可以等待 `apple.OnMain` 的回调。普通 Go 测试不会自动启动这个循环。
 
 需要进程级初始化和清理时，把它们放在 `MainFunc` 中 `m.Run` 的前后；测试进程退出前会执行延迟清理：
 
