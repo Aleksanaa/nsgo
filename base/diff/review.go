@@ -121,16 +121,17 @@ func (v *dv) public(r LineRange) LineRange {
 	return LineRange{File: file, Side: r.Side, Start: start, End: end}
 }
 
-// fileLines are side's shown lines of file: the index of the first, and the file's line of each (nil when they are its lines from 0 to n); ok is false for no such file.
+// fileLines are side's shown lines of file: the index of the first, and the file's line of each (nil when they are its lines from 0 to n); ok is false when no file of that path has lines on side.
 func (v *dv) fileLines(file string, side Side) (start, n int, lines []int, ok bool) {
 	for _, s := range v.segs {
-		if s.file.Path != file {
-			continue
-		}
+		start, n, nums := s.newAt, s.newLen, s.newNums
 		if side == Old {
-			return s.oldAt, s.oldLen, s.oldNums, true
+			start, n, nums = s.oldAt, s.oldLen, s.oldNums
 		}
-		return s.newAt, s.newLen, s.newNums, true
+		// A patch may list a path twice, as git does a type change: a deleted entry, then an added one. Each has lines on one side only, so the one with lines on side is the file.
+		if s.file.Path == file && n > 0 {
+			return start, n, nums, true
+		}
 	}
 	return 0, 0, nil, false
 }
@@ -340,6 +341,7 @@ func (v *dv) addControls() core.Node {
 	}
 	return core.Each(func() []LineRange {
 		v.selRev.Get()
+		v.rev.Get()
 		h := v.hovered.Get()
 		var out []LineRange
 		if v.sel != nil {
@@ -349,7 +351,10 @@ func (v *dv) addControls() core.Node {
 			out = append(out, h)
 		}
 		return out
-	}, func(r LineRange) LineRange { return r }, func(cx *core.Scope, at func() LineRange, _ func() int) core.Node {
+	}, func(r LineRange) [2]LineRange {
+		// Keyed by what the app is given too: once the rows are built again (v.rev), the same index may be another file's line, and its control must be built anew.
+		return [2]LineRange{r, v.public(r)}
+	}, func(cx *core.Scope, at func() LineRange, _ func() int) core.Node {
 		place := core.Untracked(cx, at)
 		rng := place
 		if v.sel != nil && v.sel.Side == place.Side && v.sel.Start <= place.Start && place.Start <= v.sel.End {

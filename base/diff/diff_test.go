@@ -279,6 +279,13 @@ func TestDiffViewAnnotatesAPatchByFile(t *testing.T) {
 		t.Fatal("lines the view does not show selected")
 	}
 
+	// The control on the hovered line names that line's file, before and after the text moves another file's line under it.
+	app.Post(func() { ref.v.hover(New, 2) })
+	app.Settle()
+	if got := adds[len(adds)-1]; got != (LineRange{File: "b.go", Side: New, Start: 0, End: 0}) {
+		t.Fatalf("hovered control %+v", got)
+	}
+
 	// a.go gains a hunk before the note's file.
 	app.Post(func() {
 		text.Set("diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1,1 +1,1 @@\n-m\n+n\n@@ -10,2 +10,2 @@\n x\n-y\n+z\n" +
@@ -286,6 +293,9 @@ func TestDiffViewAnnotatesAPatchByFile(t *testing.T) {
 	})
 	app.Settle()
 	under(3)
+	if got := adds[len(adds)-1]; got != (LineRange{File: "a.go", Side: New, Start: 10, End: 10}) {
+		t.Fatalf("hovered control after the patch changed %+v", got)
+	}
 
 	ref.CollapseFile("b.go")
 	app.Settle()
@@ -297,6 +307,31 @@ func TestDiffViewAnnotatesAPatchByFile(t *testing.T) {
 	under(3)
 	if _, ok := ref.v.annotationTop(0); !ok {
 		t.Fatal("the note did not come back")
+	}
+}
+
+// Git lists a type change as a deleted entry and an added one of the same path; each side's lines are the entry's that has them.
+func TestDiffViewAddressesAPathListedTwice(t *testing.T) {
+	ref := &Ref{}
+	patch := "diff --git a/x b/x\ndeleted file mode 120000\n--- a/x\n+++ /dev/null\n@@ -1 +0,0 @@\n-t\n" +
+		"diff --git a/x b/x\nnew file mode 100644\n--- /dev/null\n+++ b/x\n@@ -0,0 +1,2 @@\n+u\n+v\n"
+	note := Annotation{ID: "c1", File: "x", Side: New, Line: 1}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return DiffView{
+			Ref: ref, Patch: func() string { return patch },
+			Annotations:      func() []Annotation { return []Annotation{note} },
+			RenderAnnotation: func(cx *core.Scope, a Annotation) core.Node { return core.Text{Content: "comment " + a.ID} },
+			Style:            core.Style{Width: core.Pt(800), Height: core.Pt(400)},
+		}
+	})
+	app.Find("text:comment c1")
+	ref.SetSelectedLines(&LineRange{File: "x", Side: New, Start: 0, End: 1})
+	if got, ok := ref.SelectedLines(); !ok || got != (LineRange{File: "x", Side: New, Start: 0, End: 1}) {
+		t.Fatalf("new side %+v %v", got, ok)
+	}
+	ref.SetSelectedLines(&LineRange{File: "x", Side: Old, Start: 0, End: 0})
+	if got, ok := ref.SelectedLines(); !ok || got != (LineRange{File: "x", Side: Old, Start: 0, End: 0}) {
+		t.Fatalf("old side %+v %v", got, ok)
 	}
 }
 
