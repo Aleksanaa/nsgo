@@ -37,7 +37,7 @@ type IconButton struct {
 	IconSize core.Points
 	Tint     func() core.Color
 	// Fill colors the face of IconButtonFilled; the theme's inset color when nil.
-	Fill     func() core.Color
+	Fill func() core.Color
 	// Selected reports the state to assistive technology, and fills IconButtonGhost while it holds; the circles show no selected look.
 	Selected func() bool
 	Disabled func() bool
