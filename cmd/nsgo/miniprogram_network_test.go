@@ -82,7 +82,15 @@ check(JSON.stringify(host.network.state) === '{"online":true,"expensive":true}',
 handlers.onNetworkStatusChange({ networkType: 'unknown' })
 check(sent.join('|') === 'device,0|device,0', 'sent ' + sent.join('|'))
 unfollow()
-check(offed === handlers.onNetworkStatusChange, 'stopping did not unsubscribe')`)
+check(offed === handlers.onNetworkStatusChange, 'stopping did not unsubscribe')
+
+// A change that arrives before getNetworkType answers keeps its newer state.
+var answer = null, late = {}
+var slow = { api: { getNetworkType(o) { answer = o.success } }, on(name, f) { late[name] = f } }
+module.exports.followNetwork(slow, function () {})
+late.onNetworkStatusChange({ isConnected: false, networkType: 'none' })
+answer({ networkType: 'wifi' })
+check(JSON.stringify(slow.network.state) === '{"online":false,"expensive":false}', 'a late answer replaced ' + JSON.stringify(slow.network.state))`)
 }
 
 // TestMiniGameRuntimeFollowsNetwork checks that a mini game's snapshot carries the host's network status and that a change reaches Go as a device event.

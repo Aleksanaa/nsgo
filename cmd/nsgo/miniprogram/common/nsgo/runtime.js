@@ -197,15 +197,18 @@ function networkOf(e) {
 /** Follows the host's network status into host.network.state, from getNetworkType at start and onNetworkStatusChange after, sending 'device' on each report so Go reads the next snapshot; returns the function that stops following. Shared by mini programs and mini games (minigame.js). */
 function followNetwork(host, send) {
   const network = host.network || (host.network = { state: undefined })
+  let changed = false
   const apply = (e) => {
     // Alipay wraps some events in detail, as it does the keyboard's.
     const state = networkOf(e && e.detail ? e.detail : e)
     if (state === undefined) return
+    changed = true
     network.state = state
     send('device', 0)
   }
   host.on('onNetworkStatusChange', apply)
-  if (host.api && typeof host.api.getNetworkType === 'function') host.api.getNetworkType({ success: apply })
+  // A change that arrives before getNetworkType answers is newer than its answer.
+  if (host.api && typeof host.api.getNetworkType === 'function') host.api.getNetworkType({ success: (e) => { if (!changed) apply(e) } })
   return () => {
     if (host.api && typeof host.api.offNetworkStatusChange === 'function') host.api.offNetworkStatusChange(apply)
   }
