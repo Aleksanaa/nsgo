@@ -8,7 +8,9 @@ import (
 
 // deviceInfo is the plain-Go snapshot read from the mini program runtime's device bridge and API surface.
 type deviceInfo struct {
-	SafeArea     driver.Edges
+	SafeArea driver.Edges
+	// MenuButton is the frame of the host's menu and close buttons over a mini game's screen, zero where the runtime reports none (a mini program's, or a host without getMenuButtonBoundingClientRect).
+	MenuButton   driver.Bounds
 	Dark         bool
 	PixelRatio   float32
 	FontScale    float32
@@ -39,6 +41,7 @@ func deviceOS(env *driver.Environment, os string) {
 // buildEnvironment updates prev from the mini program runtime's device snapshot.
 func buildEnvironment(env driver.Environment, d deviceInfo) driver.Environment {
 	env.SafeArea = d.SafeArea
+	env.MenuButton = d.MenuButton
 	env.Dark = d.Dark
 	env.PixelRatio = d.PixelRatio
 	env.FontScale = d.FontScale

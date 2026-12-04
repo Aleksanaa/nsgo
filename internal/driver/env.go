@@ -27,6 +27,8 @@ type Environment struct {
 	// TitleBar is what a hidden desktop title bar still covers: its
 	// height on top, its buttons on the left or right.
 	TitleBar Edges
+	// MenuButton is the frame of the menu and close buttons a mini game's host keeps over the screen (WeChat's and Douyin's capsule), in the surface's points; the zero Bounds where the host draws none, as on every other target. SafeArea leaves it out.
+	MenuButton Bounds
 	// WindowMaterial is the material behind the window's content; None
 	// when the window is opaque.
 	WindowMaterial WindowMaterial

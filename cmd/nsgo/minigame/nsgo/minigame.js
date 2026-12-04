@@ -286,6 +286,9 @@ function gameDevice(api, network) {
     audio: typeof api.createInnerAudioContext === 'function',
     webAudio: typeof api.createWebAudioContext === 'function',
   }
+  // The host's capsule, its menu and close buttons over the screen's top right, which the safe area leaves out (wx and tt both have getMenuButtonBoundingClientRect); a host without it, or one that reports an empty frame, leaves it out.
+  const menu = typeof api.getMenuButtonBoundingClientRect === 'function' ? api.getMenuButtonBoundingClientRect() : null
+  if (menu && menu.width > 0 && menu.height > 0) snapshot.menuButton = { x: menu.left, y: menu.top, width: menu.width, height: menu.height }
   // A host that has not reported leaves the state out, so Go keeps its fallback.
   if (network) snapshot.network = network
   return snapshot

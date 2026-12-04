@@ -163,6 +163,13 @@ func answer(cx *core.Scope, done func(error)) func(error) {
 	}
 }
 
+// MenuButton returns the frame of the menu and close buttons the host keeps over a mini game's screen (WeChat's and Douyin's capsule), in the surface's points, read tracked so a binding follows it as the screen resizes or turns; the zero Bounds where the host draws none, as in a mini program and on every other target. The touches on it go to the host, and core.Env.SafeArea leaves it out so a game's background can still reach under it: keep what is tapped or read clear of it, as in
+//
+//	if m := miniprogram.MenuButton(cx); m.Size.Width > 0 {
+//		top = max(top, m.Origin.Y+m.Size.Height+8) // below the capsule
+//	}
+func MenuButton(cx *core.Scope) core.Bounds { return cx.Env().MenuButton() }
+
 // LaunchOptions answers what the app launched with: the scene, the query of the share card or link that opened it, a WeChat group's share ticket and the referrer. Each return to the foreground goes to OnShow.
 func LaunchOptions(cx *core.Scope) (Launch, error) {
 	h := bridge(cx, core.MiniProgramLaunch)

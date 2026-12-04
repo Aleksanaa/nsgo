@@ -17,6 +17,7 @@ type Env struct {
 	deviceName, deviceModel *Signal[string]
 	window                  *Signal[Size]
 	safe, titleBar          *Signal[Edges]
+	menuButton              *Signal[Bounds]
 	maximized               *Signal[bool]
 	fullScreen              *Signal[bool]
 	minimized               *Signal[bool]
@@ -124,6 +125,7 @@ func newEnv(cx *Scope, app *Env) *Env {
 		verticalBar:         NewSignal(cx, VerticalBarUnspecified),
 		safe:                NewSignal(cx, Edges{}),
 		titleBar:            NewSignal(cx, Edges{}),
+		menuButton:          NewSignal(cx, Bounds{}),
 		maximized:           NewSignal(cx, false),
 		fullScreen:          NewSignal(cx, false),
 		minimized:           NewSignal(cx, false),
@@ -277,6 +279,7 @@ func (e *Env) set(v Environment) {
 	e.deviceName.Set(v.DeviceName)
 	e.deviceModel.Set(v.DeviceModel)
 	e.titleBar.Set(v.TitleBar)
+	e.menuButton.Set(v.MenuButton)
 	e.maximized.Set(v.Maximized)
 	e.fullScreen.Set(v.FullScreen)
 	e.minimized.Set(v.Minimized)
@@ -420,6 +423,9 @@ func (e *Env) KeyboardHeight() Points { return e.keyboard.Get() }
 // TitleBar returns what a hidden desktop title bar covers: the core's
 // part of desktop.TitleBar, which apps use.
 func (e *Env) TitleBar() Edges { return e.titleBar.Get() }
+
+// MenuButton returns the frame of the buttons a mini game's host keeps over the screen, in the surface's points, or the zero Bounds where there are none: the core's part of miniprogram.MenuButton, which apps use.
+func (e *Env) MenuButton() Bounds { return e.menuButton.Get() }
 
 // Maximized reports whether the window is maximized or zoomed: the
 // core's part of desktop.Maximized, which apps use.

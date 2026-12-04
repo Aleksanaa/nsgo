@@ -490,3 +490,21 @@ h = glHost('WebGL 2.0', true)
 s = minigame.screenContext(h, false)
 check(s.webgl2 === undefined && !s.gl && h.probe === null && h.asked.join() === '2d', 'a game without shaders tried WebGL')`)
 }
+
+// TestMiniGameDeviceReportsTheMenuButton checks that gameDevice reports the host's capsule from getMenuButtonBoundingClientRect, in the screen's points, and leaves it out where the host has no such function or reports an empty frame; the safe area stays the system's either way.
+func TestMiniGameDeviceReportsTheMenuButton(t *testing.T) {
+	vm := runRandomModule(t)
+	loadMiniGameRuntime(t, vm)
+	runJS(t, vm, `var info = { windowWidth: 812, windowHeight: 375, screenWidth: 812, screenHeight: 375, pixelRatio: 3, safeArea: { top: 0, left: 44, right: 768, bottom: 354 } }
+function api(menu) {
+  var a = { getWindowInfo: () => info, getAppBaseInfo: () => info, getDeviceInfo: () => info }
+  if (menu !== undefined) a.getMenuButtonBoundingClientRect = () => menu
+  return a
+}
+var d = minigame.gameDevice(api({ left: 717, top: 8, right: 804, bottom: 40, width: 87, height: 32 }))
+check(JSON.stringify(d.menuButton) === JSON.stringify({ x: 717, y: 8, width: 87, height: 32 }), 'menuButton ' + JSON.stringify(d.menuButton))
+check(d.safeTop === 0 && d.safeRight === 44 && d.safeLeft === 44 && d.safeBottom === 21, 'the safe area took the capsule in: ' + JSON.stringify([d.safeTop, d.safeRight, d.safeBottom, d.safeLeft]))
+check(!('menuButton' in minigame.gameDevice(api())), 'a host without getMenuButtonBoundingClientRect reported a capsule')
+check(!('menuButton' in minigame.gameDevice(api({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }))), 'an empty frame was reported as a capsule')
+check(!('menuButton' in minigame.gameDevice(api(null))), 'a null frame was reported as a capsule')`)
+}

@@ -299,3 +299,18 @@ func TestSubscribeAndGameClub(t *testing.T) {
 		t.Fatalf("game club: taps %d, %+v", taps, h.club)
 	}
 }
+
+// MenuButton reads the environment's capsule tracked: a binding that reads it runs again when the host reports another frame, as after the screen turns, and none is the zero Bounds.
+func TestMenuButtonFollowsTheEnvironment(t *testing.T) {
+	var seen []core.Bounds
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		cx.Effect(func() { seen = append(seen, MenuButton(cx)) })
+		return core.View{}
+	}, nsgotest.Environment(core.Environment{PixelRatio: 2}))
+	capsule := core.Bounds{Origin: core.Point{X: 281, Y: 48}, Size: core.Size{Width: 87, Height: 32}}
+	app.SetEnvironment(core.Environment{PixelRatio: 2, MenuButton: capsule})
+	app.Settle()
+	if want := []core.Bounds{{}, capsule}; len(seen) != 2 || seen[0] != want[0] || seen[1] != want[1] {
+		t.Fatalf("MenuButton read %+v, want %+v", seen, want)
+	}
+}

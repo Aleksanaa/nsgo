@@ -184,9 +184,18 @@ func (s *surface) environment() driver.Environment {
 	if p := d.Get("pointer"); p.Type() == js.TypeString {
 		pointer = p.String()
 	}
+	// A mini game's runtime reports the host's capsule as {x, y, width, height}; a mini program's, and a host without one, leave it out.
+	var menu driver.Bounds
+	if m := d.Get("menuButton"); m.Type() == js.TypeObject {
+		menu = driver.Bounds{
+			Origin: driver.Point{X: driver.Points(m.Get("x").Float()), Y: driver.Points(m.Get("y").Float())},
+			Size:   driver.Size{Width: driver.Points(m.Get("width").Float()), Height: driver.Points(m.Get("height").Float())},
+		}
+	}
 	return buildEnvironment(env, deviceInfo{
 		Pointer:      pointer,
 		SafeArea:     driver.Edges{Top: num("safeTop"), Right: num("safeRight"), Bottom: num("safeBottom"), Left: num("safeLeft")},
+		MenuButton:   menu,
 		Dark:         d.Get("dark").Truthy(),
 		PixelRatio:   float32(d.Get("pixelRatio").Float()),
 		FontScale:    float32(d.Get("fontScale").Float()),
