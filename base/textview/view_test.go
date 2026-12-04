@@ -93,6 +93,21 @@ func TestTextViewStreamsWithACaret(t *testing.T) {
 	}
 }
 
+// A custom inline image keeps the size its source declares; the huge content-size space a text attachment is measured in is not its size.
+func TestRenderedInlineImageKeepsItsNaturalSize(t *testing.T) {
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.View{Style: core.Style{Width: core.Pt(320)}, Children: []core.Node{
+			textview.TextView{Markdown: "before ![x](https://x/y.png) after", RenderImage: func(cx *core.Scope, im textview.Image) core.Node {
+				return core.Image{TestID: "inline-image", Source: core.ImageSource{Size: core.Size{Width: 160, Height: 80}}}
+			}},
+		}}
+	})
+	app.Settle()
+	if got, want := app.Find("id:inline-image").Frame.Size, (core.Size{Width: 160, Height: 80}); got != want {
+		t.Fatalf("inline image size = %v, want %v", got, want)
+	}
+}
+
 // A block growing as a reply streams in follows its text in place: its inline images, formulas and the caret keep their views as chunks arrive, those that arrive among them included, in a search too.
 func TestTextViewStreamKeepsAttachments(t *testing.T) {
 	for _, c := range []struct {
