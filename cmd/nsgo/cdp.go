@@ -13,7 +13,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"golang.org/x/net/websocket"
@@ -28,11 +27,11 @@ type cdp struct {
 	pending map[int64]chan cdpMessage
 	// on receives each event, on the reading goroutine.
 	on func(cdpMessage)
-	// browser is the browser's process; done closes once Wait finishes and exitErr holds its error.
-	browser   *exec.Cmd
+	// done closes once the browser has been waited for and exitErr holds its error.
 	done      chan struct{}
 	exitErr   error
 	stop      context.CancelFunc
+	kill      func()
 	profile   string
 	closeOnce sync.Once
 }
@@ -103,6 +102,9 @@ func startBrowser(ctx context.Context) (*cdp, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	profile, err := os.MkdirTemp("", "nsgo-browser-")
 	if err != nil {
 		return nil, err
@@ -113,31 +115,33 @@ func startBrowser(ctx context.Context) (*cdp, error) {
 		os.RemoveAll(profile)
 		return nil, err
 	}
-	browserCtx, stop := context.WithCancel(ctx)
-	cmd := exec.CommandContext(browserCtx, path, browserArgs(runtime.GOOS, profile)...)
-	var connected atomic.Pointer[cdp]
-	cmd.Cancel = func() error {
-		if browser := connected.Load(); browser != nil && browser.requestClose() == nil {
-			return nil
-		}
-		if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
-			return cmd.Process.Signal(syscall.SIGTERM)
-		}
-		return cmd.Process.Kill()
-	}
-	cmd.WaitDelay = browserShutdownDelay
-	cmd.Stderr = log
-	if err := cmd.Start(); err != nil {
-		stop()
-		log.Close()
+	proc, err := startBrowserProcess(path, browserArgs(runtime.GOOS, profile), log)
+	log.Close()
+	if err != nil {
 		os.RemoveAll(profile)
 		return nil, err
 	}
-	log.Close()
-	c := &cdp{pending: map[int64]chan cdpMessage{}, browser: cmd, done: make(chan struct{}), stop: stop, profile: profile}
+	browserCtx, stop := context.WithCancel(ctx)
+	var connected atomic.Pointer[cdp]
+	c := &cdp{pending: map[int64]chan cdpMessage{}, done: make(chan struct{}), stop: stop, kill: proc.kill, profile: profile}
 	go func() {
-		c.exitErr = cmd.Wait()
+		c.exitErr = proc.wait()
 		close(c.done)
+	}()
+	go func() {
+		select {
+		case <-c.done:
+			return
+		case <-browserCtx.Done():
+		}
+		if browser := connected.Load(); browser == nil || browser.requestClose() != nil {
+			proc.terminate()
+		}
+		select {
+		case <-c.done:
+		case <-time.After(browserShutdownDelay):
+			proc.kill()
+		}
 	}()
 	failed := func(err error) (*cdp, error) {
 		stop()
@@ -292,9 +296,7 @@ func (c *cdp) close() {
 			select {
 			case <-c.done:
 			case <-time.After(3 * time.Second):
-				if c.browser != nil && c.browser.Process != nil {
-					c.browser.Process.Kill()
-				}
+				c.kill()
 				<-c.done
 			}
 		}

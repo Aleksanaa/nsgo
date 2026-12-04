@@ -125,8 +125,8 @@ while [ ! -e "$profile/closed" ]; do sleep 0.05; done
 	if elapsed := time.Since(start); elapsed > 2*time.Second {
 		t.Errorf("closing took %s; the browser was killed rather than closed", elapsed)
 	}
-	if b.browser.ProcessState == nil {
-		t.Error("the browser was not waited for")
+	if b.exitErr != nil {
+		t.Errorf("the browser did not exit cleanly: %v", b.exitErr)
 	}
 	checkBrowserProfileRemoved(t)
 }

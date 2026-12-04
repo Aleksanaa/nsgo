@@ -145,7 +145,7 @@ DevTools' Recorder (`nsgo dev -devtools`) writes what you do in the running app 
 
 With `-target web`, libraries that do not link the backend run headless inside the browser. Storage stays in memory; `DataDir`, `CacheDir` and `LogsDir` are empty, and the file-backed `nsgotest.MicrophoneInput` fake skips.
 
-`NSGO_BROWSER` names the browser `-target web` runs. macOS discovery prefers an installed Chrome for Testing. Startup waits up to 30 seconds and reports the browser's error output on failure.
+`NSGO_BROWSER` names the browser `-target web` runs. macOS discovery prefers an installed Chrome for Testing. Startup waits up to 30 seconds and reports the browser's error output on failure; the dedicated browser stops even if the test runner is killed.
 
 Use `app.Surface("id:palette").WindowState()` on macOS, Windows or Linux to assert the real window’s `Frame`, `Visible` and `Focused`. Check `Frame.Move` before asserting position. This step skips headless tests and unsupported targets; compare both windows’ states to verify a `NoActivate` panel kept native focus in the original window.
 
