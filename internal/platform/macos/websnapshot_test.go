@@ -71,16 +71,28 @@ func TestWebSnapshotRendersThePage(t *testing.T) {
 	if len(shots) != 3 {
 		t.Fatalf("%d snapshots answered, want 3", len(shots))
 	}
+	// The viewport shot is the view's whole width, so it gives the backing scale. A full-page shot is the document's width, which is narrower by the vertical scroll bar when the system shows legacy scroll bars, as it does on a Mac without a trackpad.
+	scale := 0.0
+	for _, s := range shots {
+		if s.name == "inside, viewport" && s.err == nil {
+			scale = float64(s.img.Bounds().Dx()) / 200
+		}
+	}
+	if scale == 0 {
+		t.Fatal("the viewport snapshot gave no image")
+	}
 	for _, s := range shots {
 		if s.err != nil {
 			t.Errorf("%s: %v", s.name, s.err)
 			continue
 		}
 		b := s.img.Bounds()
-		scale := float64(b.Dx()) / 200
 		wantHeight := 150 * scale
 		if s.name != "inside, viewport" {
 			wantHeight = 4000 * scale
+			if w := float64(b.Dx()); w > 200*scale+2 || w < 180*scale-2 {
+				t.Errorf("%s: %dx%d pixels, want a width between %g and %g", s.name, b.Dx(), b.Dy(), 180*scale, 200*scale)
+			}
 		}
 		if diff := float64(b.Dy()) - wantHeight; diff < -2 || diff > 2 {
 			t.Errorf("%s: %dx%d pixels, want a height of %g", s.name, b.Dx(), b.Dy(), wantHeight)
