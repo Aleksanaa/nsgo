@@ -324,10 +324,12 @@ type App struct {
 	// UpdateChecks are the checks for a newer version the app asked the
 	// platform's updater for (updater.Check), oldest first, true for one
 	// in the background. Update answers each with what the updater found;
-	// with none the app is the newest.
-	updater      core.UpdaterState
-	UpdateChecks []bool
-	Update       func(background bool) core.UpdateCheck
+	// with none the app is the newest. UpdateRequests are the same checks'
+	// release channel and rollout ID, which Background repeats.
+	updater        core.UpdaterState
+	UpdateChecks   []bool
+	UpdateRequests []core.UpdateRequest
+	Update         func(background bool) core.UpdateCheck
 	// Picks are the photo picks the app asked for, oldest first. PickImages answers each with the files the user picks; with none the user cancels. It answers headless and under `nsgo test -target` macos, windows and linux, in place of the system's picker; on the other targets the system's picker shows and PickImages is not asked.
 	Picks      []ImagePick
 	PickImages func(r ImagePick) []core.PickedFile
@@ -1604,12 +1606,21 @@ func (a *App) checkForUpdates(it *driver.MountItem) {
 		if p.AutomaticDownloads != nil {
 			a.updater.AutomaticDownloads = *p.AutomaticDownloads
 		}
+		if p.Channel != nil {
+			a.updater.Channel = *p.Channel
+		}
 		state := driver.UpdaterState{Managed: driver.UpdateManaged(a.updater.Managed), Store: a.updater.Store, NativePreferences: a.updater.NativePreferences,
-			AutomaticChecks: a.updater.AutomaticChecks, AutomaticDownloads: a.updater.AutomaticDownloads, Available: a.updater.Available, Notes: a.updater.Notes, LastCheck: a.updater.LastCheck}
+			AutomaticChecks: a.updater.AutomaticChecks, AutomaticDownloads: a.updater.AutomaticDownloads, Channel: a.updater.Channel,
+			Available: a.updater.Available, Notes: a.updater.Notes, LastCheck: a.updater.LastCheck, CheckInterval: a.updater.CheckInterval}
 		a.post(driver.Event{Kind: driver.EventUpdate, Data: &state})
 		return
 	}
 	a.UpdateChecks = append(a.UpdateChecks, it.On)
+	r := core.UpdateRequest{Background: it.On}
+	if it.Update != nil {
+		r.Channel, r.RolloutID = it.Update.Channel, it.Update.RolloutID
+	}
+	a.UpdateRequests = append(a.UpdateRequests, r)
 	var c core.UpdateCheck
 	if a.Update != nil {
 		c = a.Update(it.On)

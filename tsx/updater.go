@@ -18,6 +18,7 @@ func init() {
 		fn("status", (*runtime).updaterStatus),
 		fn("setAutomaticChecks", (*runtime).updaterSetAutomaticChecks),
 		fn("setAutomaticDownloads", (*runtime).updaterSetAutomaticDownloads),
+		fn("setChannel", (*runtime).updaterSetChannel),
 	}
 }
 
@@ -61,6 +62,7 @@ func (r *runtime) updaterStatus(_ js.FunctionCall) js.Value {
 	_ = o.Set("capability", r.updaterCapabilityValue(st.Capability))
 	_ = o.Set("automaticChecks", st.AutomaticChecks)
 	_ = o.Set("automaticDownloads", st.AutomaticDownloads)
+	_ = o.Set("channel", r.nullableString(st.Channel))
 	_ = o.Set("available", r.nullableString(st.Available))
 	_ = o.Set("notes", r.nullableString(st.Notes))
 	if st.LastCheck.IsZero() {
@@ -86,6 +88,15 @@ func (r *runtime) updaterSetAutomaticChecks(call js.FunctionCall) js.Value {
 
 func (r *runtime) updaterSetAutomaticDownloads(call js.FunctionCall) js.Value {
 	updater.SetAutomaticDownloads(r.cx, arg(call, 0).ToBoolean())
+	return js.Undefined()
+}
+
+func (r *runtime) updaterSetChannel(call js.FunctionCall) js.Value {
+	name := ""
+	if v := arg(call, 0); !js.IsUndefined(v) && !js.IsNull(v) {
+		name = v.String()
+	}
+	updater.SetChannel(r.cx, name)
 	return js.Undefined()
 }
 

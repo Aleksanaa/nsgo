@@ -24,6 +24,8 @@ export interface UpdaterState {
   capability: UpdaterCapability;
   automaticChecks: boolean;
   automaticDownloads: boolean;
+  /** The release channel the user opted into, such as `"beta"`, or null for the default stream. */
+  channel: string | null;
   /** The newer version reported by the platform updater, or null when none is known. */
   available: string | null;
   /** Release notes for `available`, or null when none were reported. */
@@ -51,7 +53,7 @@ export declare function checkForUpdate(): void;
 export declare function checkInBackground(): void;
 
 /**
- * Checks in the background at most once a day when `status().automaticChecks`
+ * Checks in the background at most once a day, or `nsgo.yaml`'s `updates.interval`, when `status().automaticChecks`
  * is true (retrying failed checks after an hour), as Go's `updater.CheckDaily`
  * does. Does nothing in Steam builds.
  */
@@ -82,3 +84,10 @@ export declare function setAutomaticChecks(on: boolean): void;
  * `updater.SetAutomaticDownloads` does. Does nothing on other platforms.
  */
 export declare function setAutomaticDownloads(on: boolean): void;
+
+/**
+ * Persists the release channel the user opts into, such as `"beta"`, or null
+ * for the default stream, as Go's `updater.SetChannel` does: checks then also
+ * offer the appcast's items of that `sparkle:channel`.
+ */
+export declare function setChannel(name: string | null): void;

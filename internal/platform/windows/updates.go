@@ -4,6 +4,7 @@ package windows
 
 import (
 	"context"
+	"errors"
 	"log"
 	"os"
 	"path/filepath"
@@ -12,6 +13,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"golang.org/x/sys/windows/registry"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/updates"
@@ -31,6 +34,14 @@ var winUpdateFailure string
 var winUpdateOwner atomic.Pointer[window]
 var winUpdateFound, winUpdateNotes string
 var winUpdateGeneration uint64
+
+// winUpdateChannel is the release channel the user chose, which WinSparkle's registry key keeps under channelValue. WinSparkle reads no sparkle:channel and takes its feed only before it starts, so prepareWinSparkle points it at the channel's own appcast (updates.ChannelFeed), and a channel chosen later takes effect from the next launch.
+var winUpdateChannel string
+
+// winFeedChannel is the channel whose appcast WinSparkle reads in this run.
+var winFeedChannel string
+
+const channelValue = "NSGoReleaseChannel"
 
 var updateFoundCallback = syscall.NewCallbackCDecl(func() uintptr { notifyWinSparkle(true); return 0 })
 var updateNotFoundCallback = syscall.NewCallbackCDecl(func() uintptr { notifyWinSparkle(false); return 0 })
@@ -96,8 +107,11 @@ func prepareWinSparkle(c updates.Config, hwnd uintptr) {
 		r, _, _ := p.Call(args...)
 		return r
 	}
-	registry := `Software\` + c.ID + `\WinSparkle`
-	call("win_sparkle_set_appcast_url", cstr(c.Feed))
+	registryPath := winSparkleRegistry(c)
+	winUpdateChannel = readChannel(registryPath)
+	winFeedChannel = winUpdateChannel
+	winUpdateConfig.Feed = updates.ChannelFeed(c.Feed, winFeedChannel)
+	call("win_sparkle_set_appcast_url", cstr(winUpdateConfig.Feed))
 	if call("win_sparkle_set_eddsa_public_key", cstr(c.Key)) == 0 {
 		log.Printf("nsgo: WinSparkle refuses updates.key's public key: it installs no update")
 	}
@@ -106,10 +120,13 @@ func prepareWinSparkle(c updates.Config, hwnd uintptr) {
 		call("win_sparkle_set_app_build_version", wstr(c.Build))
 	}
 	// Unset, WinSparkle follows the Windows UI language; set to one it lacks, it would say English instead.
-	call("win_sparkle_set_registry_path", cstr(registry))
+	call("win_sparkle_set_registry_path", cstr(registryPath))
+	if c.Interval > 0 {
+		call("win_sparkle_set_update_check_interval", uintptr(c.Interval/time.Second))
+	}
 	// nsgo.yaml's choice is the default; the user's, in WinSparkle's
 	// settings, stays.
-	if !registryValue(registry, "CheckForUpdates") {
+	if !registryValue(registryPath, "CheckForUpdates") {
 		automatic := uintptr(0)
 		if c.Automatic {
 			automatic = 1
@@ -141,6 +158,39 @@ func stopWinSparkle() {
 	}
 	winSparkle = nil
 	winUpdateOwner.Store(nil)
+}
+
+// winSparkleRegistry is the current user's key WinSparkle keeps c's settings under.
+func winSparkleRegistry(c updates.Config) string { return `Software\` + c.ID + `\WinSparkle` }
+
+// readChannel reads the release channel kept under path, "" for the default stream.
+func readChannel(path string) string {
+	key, err := registry.OpenKey(registry.CURRENT_USER, path, registry.QUERY_VALUE)
+	if err != nil {
+		return ""
+	}
+	defer key.Close()
+	name, _, err := key.GetStringValue(channelValue)
+	if err != nil {
+		return ""
+	}
+	return name
+}
+
+// writeChannel keeps the release channel name under path, removing it for the default stream.
+func writeChannel(path, name string) error {
+	key, _, err := registry.CreateKey(registry.CURRENT_USER, path, registry.SET_VALUE)
+	if err != nil {
+		return err
+	}
+	defer key.Close()
+	if name == "" {
+		if err := key.DeleteValue(channelValue); err != nil && !errors.Is(err, registry.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	return key.SetStringValue(channelValue, name)
 }
 
 // registryValue reports whether the current user's key path holds a value
@@ -190,6 +240,7 @@ func winSparkleStatus() driver.UpdaterState {
 	if winSparkle == nil {
 		return state
 	}
+	state.Channel = winUpdateChannel
 	state.AutomaticChecks = winUpdateCall("win_sparkle_get_automatic_check_for_updates") != 0
 	if seconds := int64(winUpdateCall("win_sparkle_get_last_check_time")); seconds > 0 {
 		state.LastCheck = time.Unix(seconds, 0)
@@ -223,7 +274,7 @@ func notifyWinSparkle(found bool) {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
-			update := updates.Find(ctx, config)
+			update := updates.Find(ctx, config, driver.UpdateRequest{Channel: winFeedChannel})
 			w.post(func() {
 				if winUpdateOwner.Load() != w || generation != winUpdateGeneration {
 					return
@@ -244,6 +295,13 @@ func (w *window) setUpdatePreference(p *driver.UpdatePreference) {
 			on = 1
 		}
 		winUpdateCall("win_sparkle_set_automatic_check_for_updates", on)
+	}
+	if p.Channel != nil && winSparkle != nil {
+		if err := writeChannel(winSparkleRegistry(winUpdateConfig), *p.Channel); err != nil {
+			log.Printf("nsgo: updates: %v", err)
+		} else {
+			winUpdateChannel = *p.Channel
+		}
 	}
 	reportWinSparkle()
 }

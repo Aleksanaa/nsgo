@@ -36,12 +36,13 @@ func Check(cx *core.Scope) { check(cx, false, nil) }
 // newer version, as the platforms' scheduled checks do.
 func CheckInBackground(cx *core.Scope) { check(cx, true, nil) }
 
-// CheckDaily's schedule: interval is how long it leaves between its
-// checks, a day, as Sparkle and WinSparkle leave between theirs, and
-// retry how long after a check that failed.
+// CheckDaily's schedule: day is how long it leaves between its checks
+// unless nsgo.yaml's updates.interval says otherwise, as Sparkle and
+// WinSparkle leave between theirs, and retry how long after a check that
+// failed.
 const (
-	interval = 24 * time.Hour
-	retry    = time.Hour
+	day   = 24 * time.Hour
+	retry = time.Hour
 )
 
 // CheckDaily keeps the time of its last check, in seconds since 1970, in
@@ -49,15 +50,20 @@ const (
 // lists nor clears.
 
 // CheckDaily checks in the background, as CheckInBackground does, unless
-// it has within the last day, so a newer version is offered once a day
-// rather than at every start. Sparkle and WinSparkle keep such a schedule
-// of their own; on Linux, direct Android and Apple App Store builds nsgo.Run calls CheckDaily as
+// it has within the last day, or nsgo.yaml's updates.interval, so a newer
+// version is offered once a day rather than at every start. Sparkle and
+// WinSparkle keep such a schedule of their own, which updates.interval sets
+// too; on Linux, direct Android and Apple App Store builds nsgo.Run calls CheckDaily as
 // the app starts and as the user comes back to it when nsgo.yaml's
 // updates.automatic is on. A check that failed, as one offline does, is
 // tried again an hour later.
 func CheckDaily(cx *core.Scope) {
 	if !Status(cx).AutomaticChecks {
 		return
+	}
+	interval := core.UpdaterStatus(cx).CheckInterval
+	if interval <= 0 {
+		interval = day
 	}
 	now := cx.WallTime()
 	var kept core.Storage
@@ -101,7 +107,11 @@ func CheckDaily(cx *core.Scope) {
 // check asks the platform's updater and shows what it answers, which
 // answered, if any, hears first.
 func check(cx *core.Scope, background bool, answered func(core.UpdateCheck)) {
-	cx.CheckForUpdates(background, func(c core.UpdateCheck) {
+	r := core.UpdateRequest{Background: background, Channel: Status(cx).Channel}
+	if s := core.UpdaterStatus(cx); background && !s.NativePreferences && (s.Managed == ManagedSelf || s.Managed == ManagedPage) {
+		r.RolloutID = rolloutID(cx)
+	}
+	cx.CheckForUpdates(r, func(c core.UpdateCheck) {
 		if answered != nil {
 			answered(c)
 		}

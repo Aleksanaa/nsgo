@@ -24,14 +24,16 @@ const (
 	UpdaterStore UpdaterManaged = UpdaterManaged(driver.UpdateManagedStore)
 )
 
-// UpdaterState is the core's part of updater.State. NativePreferences identifies a platform updater that owns its preferences and schedule. Phase, Loaded and Total follow an in-app update's download and install on Linux and Android (InstallUpdateInBackground), which the core tracks itself.
+// UpdaterState is the core's part of updater.State. NativePreferences identifies a platform updater that owns its preferences and schedule, and Channel is the release channel it keeps. CheckInterval is how long updater.CheckDaily leaves between its checks, nsgo.yaml's updates.interval, 0 for a day. Phase, Loaded and Total follow an in-app update's download and install on Linux and Android (InstallUpdateInBackground), which the core tracks itself.
 type UpdaterState struct {
 	Managed                             UpdaterManaged
 	Store                               string
 	NativePreferences                   bool
 	AutomaticChecks, AutomaticDownloads bool
+	Channel                             string
 	Available, Notes                    string
 	LastCheck                           time.Time
+	CheckInterval                       time.Duration
 	Phase                               UpdatePhase
 	Loaded, Total                       int64
 }
@@ -52,7 +54,8 @@ func UpdaterStatus(cx *Scope) UpdaterState { return cx.rt.updater.Get() }
 
 func updaterState(s driver.UpdaterState) UpdaterState {
 	return UpdaterState{Managed: UpdaterManaged(s.Managed), Store: s.Store, NativePreferences: s.NativePreferences,
-		AutomaticChecks: s.AutomaticChecks, AutomaticDownloads: s.AutomaticDownloads, Available: s.Available, Notes: s.Notes, LastCheck: s.LastCheck}
+		AutomaticChecks: s.AutomaticChecks, AutomaticDownloads: s.AutomaticDownloads, Channel: s.Channel, Available: s.Available, Notes: s.Notes,
+		LastCheck: s.LastCheck, CheckInterval: s.CheckInterval}
 }
 
 // SetUpdaterAutomaticChecks is the core's part of updater.SetAutomaticChecks.
@@ -63,6 +66,11 @@ func SetUpdaterAutomaticChecks(cx *Scope, on bool) {
 // SetUpdaterAutomaticDownloads is the core's part of updater.SetAutomaticDownloads.
 func SetUpdaterAutomaticDownloads(cx *Scope, on bool) {
 	setUpdaterPreference(cx, &driver.UpdatePreference{AutomaticDownloads: &on})
+}
+
+// SetUpdaterChannel is the core's part of updater.SetChannel where the platform's updater keeps the channel.
+func SetUpdaterChannel(cx *Scope, name string) {
+	setUpdaterPreference(cx, &driver.UpdatePreference{Channel: &name})
 }
 
 func setUpdaterPreference(cx *Scope, preference *driver.UpdatePreference) {

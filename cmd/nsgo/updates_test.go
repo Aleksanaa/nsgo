@@ -9,7 +9,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/updates"
 	"github.com/nsgo-dev/nsgo/tsx/pkg"
 )
@@ -42,6 +44,9 @@ func TestUpdatesConfig(t *testing.T) {
 		{"updates: {automatic: false}", "key holds no public key"},
 		{"updates: {key: updates.pub}", "updates: key"},
 		{"updates: {channel: brew}", "is not direct, store, steam or none"},
+		{"updates: {interval: 30m, channel: store}", "at least an hour"},
+		{"updates: {interval: daily, channel: store}", "at least an hour"},
+		{"updates: {interval: 6h}", "key holds no public key"},
 	} {
 		dir := t.TempDir()
 		writeFiles(t, dir, map[string]string{"nsgo.yaml": "name: app\nid: dev.example.app\n" + c.yaml + "\n"})
@@ -302,7 +307,7 @@ func TestWriteLinuxAppcastListsAllPackages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	items, err := updates.ParseAppcastItems(data)
+	items, err := updates.ParseAppcastItems(data, driver.UpdateRequest{}, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}

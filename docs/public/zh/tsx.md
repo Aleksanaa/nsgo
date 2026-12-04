@@ -54,7 +54,7 @@ plugins:
 
 ## 组件与模块
 
-TSX 从 `nsgo` 导入基本元素，从 `nsgo/base` 导入 `base` 的组件，从 `nsgo/gamepad` 读取游戏手柄（签名包需声明 `gamepad` 权限），从 `nsgo/audio` 加载音效（需声明 `audio` 权限），从 `nsgo/updater` 检查与管理应用更新（`checkForUpdate`、`checkInBackground`、`checkDaily`、`capability`、`status`、`setAutomaticChecks` 与 `setAutomaticDownloads`，沙箱默认不可导入，需通过 `Sandbox.Modules` 放行）；应用导入 `tsx/ui` 后，还能从 `nsgo/ui` 导入 `ui` 的组件；`examples/gallery-tsx` 展示了这些组件。
+TSX 从 `nsgo` 导入基本元素，从 `nsgo/base` 导入 `base` 的组件，从 `nsgo/gamepad` 读取游戏手柄（签名包需声明 `gamepad` 权限），从 `nsgo/audio` 加载音效（需声明 `audio` 权限），从 `nsgo/updater` 检查与管理应用更新（`checkForUpdate`、`checkInBackground`、`checkDaily`、`capability`、`status`、`setAutomaticChecks`、`setAutomaticDownloads` 与 `setChannel`，沙箱默认不可导入，需通过 `Sandbox.Modules` 放行）；应用导入 `tsx/ui` 后，还能从 `nsgo/ui` 导入 `ui` 的组件；`examples/gallery-tsx` 展示了这些组件。
 
 要使用 Mermaid 图表，在 Go 宿主中副作用导入 `github.com/nsgo-dev/nsgo-diagram/tsx`，它会把 `Diagram` 加到模块 `nsgo-diagram`；[NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) 说明了如何在 TextView 的 `plugins` 中使用它。
 

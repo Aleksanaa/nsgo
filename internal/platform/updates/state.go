@@ -21,7 +21,8 @@ func (c Config) State(appStore bool) driver.UpdaterState {
 	case c.PageOnly:
 		managed = driver.UpdateManagedPage
 	}
-	return driver.UpdaterState{Managed: managed, Store: c.Store, AutomaticChecks: c.Automatic && (managed == driver.UpdateManagedSelf || managed == driver.UpdateManagedPage)}
+	return driver.UpdaterState{Managed: managed, Store: c.Store, AutomaticChecks: c.Automatic && (managed == driver.UpdateManagedSelf || managed == driver.UpdateManagedPage),
+		CheckInterval: c.Interval}
 }
 
 func (c Config) answer(appStore bool) driver.Update {

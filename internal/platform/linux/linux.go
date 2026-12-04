@@ -1303,7 +1303,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemCheckForUpdates:
-			w.checkForUpdates(it.Count)
+			w.checkForUpdates(it.Count, updates.RequestOf(it))
 			continue
 		case driver.ItemInstallPackage:
 			w.installPackage(it.Count, it.Open.Path)

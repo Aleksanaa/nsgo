@@ -725,7 +725,9 @@ type MountItem struct {
 	Tray    *TrayConfig
 	// UpdatePreference changes updater settings instead of checking its feed.
 	UpdatePreference *UpdatePreference
-	On               bool
+	// Update narrows the releases ItemCheckForUpdates may offer; nil offers the default stream's, ignoring phased rollouts.
+	Update *UpdateRequest
+	On     bool
 	// OffscreenID is the resource ID of an ItemReleaseOffscreen.
 	OffscreenID uint64
 	// Bytes is ItemImageCacheLimit's memory budget in bytes.

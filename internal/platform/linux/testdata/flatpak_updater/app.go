@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 	"github.com/nsgo-dev/nsgo/internal/platform/updates"
 	"github.com/nsgo-dev/nsgo/updater"
@@ -27,7 +28,7 @@ func main() {
 		requests.Add(1)
 		return nil, errors.New("fixture observes every attempted network fetch")
 	}
-	control := updates.Find(context.Background(), updates.Config{Channel: "direct", Feed: "https://fixture.invalid/appcast.xml"})
+	control := updates.Find(context.Background(), updates.Config{Channel: "direct", Feed: "https://fixture.invalid/appcast.xml"}, driver.UpdateRequest{})
 	if requests.Swap(0) != 1 || control.Err == "" {
 		fmt.Fprintln(os.Stderr, "transport positive control failed")
 		os.Exit(2)
@@ -56,7 +57,7 @@ func root(cx *core.Scope) core.Node {
 	remaining := 3
 	var failure error
 	for range remaining {
-		cx.CheckForUpdates(false, func(answer core.UpdateCheck) {
+		cx.CheckForUpdates(core.UpdateRequest{}, func(answer core.UpdateCheck) {
 			if answer.Managed != core.UpdaterStore || answer.Store != "Flatpak" || answer.Err != nil || answer.Version != "" {
 				failure = fmt.Errorf("explicit check = %+v", answer)
 			}

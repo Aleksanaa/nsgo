@@ -1,0 +1,107 @@
+//go:build !nsgo_steam
+
+package updater_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/nsgo-dev/nsgo/updater"
+)
+
+func channelApp(t *testing.T, state core.UpdaterState, opts ...nsgotest.Option) (*nsgotest.App, *updater.State) {
+	seen := new(updater.State)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		cx.Effect(func() { *seen = updater.Status(cx) })
+		return core.View{Children: []core.Node{
+			base.Button{OnPress: func(core.PressEvent) { updater.SetChannel(cx, "beta") }, Children: []core.Node{core.Text{Content: "beta"}}},
+			base.Button{OnPress: func(core.PressEvent) { updater.SetChannel(cx, "") }, Children: []core.Node{core.Text{Content: "default"}}},
+			base.Button{OnPress: func(core.PressEvent) { updater.Check(cx) }, Children: []core.Node{core.Text{Content: "check"}}},
+			base.Button{OnPress: func(core.PressEvent) { updater.CheckDaily(cx) }, Children: []core.Node{core.Text{Content: "daily"}}},
+		}}
+	}, append([]nsgotest.Option{nsgotest.UpdaterState(state)}, opts...)...)
+	app.Update = func(bool) core.UpdateCheck { return core.UpdateCheck{App: "Hello", Current: "1.0"} }
+	return app, seen
+}
+
+func TestChannelPersistsAndReachesChecks(t *testing.T) {
+	app, seen := channelApp(t, core.UpdaterState{Managed: core.UpdaterSelf, AutomaticChecks: true})
+	app.Press("text:beta")
+	if seen.Channel != "beta" {
+		t.Fatalf("Status().Channel = %q, want beta", seen.Channel)
+	}
+	if v, ok := app.Storage().GetItem("\x00nsgo.updater\x00channel"); !ok || v != "beta" {
+		t.Fatalf("kept channel %q, %v", v, ok)
+	}
+	app.Press("text:check")
+	app.Press("text:daily")
+	if len(app.UpdateRequests) != 2 {
+		t.Fatalf("requests %+v, want two", app.UpdateRequests)
+	}
+	manual, background := app.UpdateRequests[0], app.UpdateRequests[1]
+	if manual.Background || manual.Channel != "beta" || manual.RolloutID != 0 {
+		t.Errorf("manual check asked %+v, want beta without a rollout ID", manual)
+	}
+	if !background.Background || background.Channel != "beta" {
+		t.Errorf("daily check asked %+v, want beta in the background", background)
+	}
+	// The rollout ID is the installation's, the same at every check.
+	app.Press("text:default")
+	later(app, 25*time.Hour)
+	app.Press("text:daily")
+	if r := app.UpdateRequests[2]; r.Channel != "" || r.RolloutID != background.RolloutID {
+		t.Errorf("next daily check asked %+v, want the default stream and rollout ID %d", r, background.RolloutID)
+	}
+	if seen.Channel != "" {
+		t.Errorf("Status().Channel = %q after leaving beta", seen.Channel)
+	}
+}
+
+func TestChannelSurvivesRestart(t *testing.T) {
+	_, seen := channelApp(t, core.UpdaterState{Managed: core.UpdaterSelf},
+		nsgotest.Storage(map[string]string{"\x00nsgo.updater\x00channel": "beta", "\x00nsgo.updater\x00rollout-id": "10"}))
+	if seen.Channel != "beta" {
+		t.Fatalf("restored channel %q", seen.Channel)
+	}
+}
+
+func TestChannelWithNativePreferencesUsesTheBackend(t *testing.T) {
+	app, seen := channelApp(t, core.UpdaterState{Managed: core.UpdaterSelf, NativePreferences: true}, nsgotest.Environment(core.Environment{OS: core.OSMacOS}))
+	app.Press("text:beta")
+	if seen.Channel != "beta" {
+		t.Fatalf("Status().Channel = %q, want the backend's beta", seen.Channel)
+	}
+	if _, ok := app.Storage().GetItem("\x00nsgo.updater\x00channel"); ok {
+		t.Error("a native updater's channel went into the partition")
+	}
+	app.Press("text:check")
+	if r := app.UpdateRequests[0]; r.RolloutID != 0 {
+		t.Errorf("Sparkle's check carried rollout ID %d, which Sparkle keeps itself", r.RolloutID)
+	}
+}
+
+func TestChannelIgnoredWhereOthersUpdate(t *testing.T) {
+	app, seen := channelApp(t, core.UpdaterState{Managed: core.UpdaterStore, Store: "Flatpak"})
+	app.Press("text:beta")
+	if seen.Channel != "" {
+		t.Fatalf("a store install reports channel %q", seen.Channel)
+	}
+}
+
+func TestDailyChecksFollowTheConfiguredInterval(t *testing.T) {
+	app, _ := channelApp(t, core.UpdaterState{Managed: core.UpdaterSelf, AutomaticChecks: true, CheckInterval: 6 * time.Hour})
+	app.Press("text:daily")
+	later(app, 5*time.Hour)
+	app.Press("text:daily")
+	if len(app.UpdateChecks) != 1 {
+		t.Fatalf("checks %v within the interval, want one", app.UpdateChecks)
+	}
+	later(app, time.Hour)
+	app.Press("text:daily")
+	if len(app.UpdateChecks) != 2 {
+		t.Fatalf("checks %v after six hours, want two", app.UpdateChecks)
+	}
+}

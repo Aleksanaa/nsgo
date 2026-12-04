@@ -9,7 +9,7 @@ import (
 
 func configureUpdates(c updates.Config) updates.Config { return c }
 
-func (w *window) checkForUpdates(id uint32) {
+func (w *window) checkForUpdates(id uint32, _ driver.UpdateRequest) {
 	w.engine.Dispatch(driver.Event{Kind: driver.EventUpdate, Count: id,
 		Data: &driver.Update{Err: "updates: Steam updates the app"}})
 }

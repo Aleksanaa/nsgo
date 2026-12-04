@@ -1,0 +1,130 @@
+package updates
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+)
+
+// mixedFeed lists a beta on a channel of its own beside the default stream's releases, as the issue's reproduction does.
+const mixedFeed = `<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <item>
+      <sparkle:version>200</sparkle:version>
+      <sparkle:shortVersionString>2.0.0-beta.1</sparkle:shortVersionString>
+      <sparkle:channel>beta</sparkle:channel>
+      <enclosure url="https://example.com/app-2.0.0-beta.1.deb" sparkle:edSignature="sig-beta" sparkle:sha256="sha-beta"/>
+    </item>
+    <item>
+      <sparkle:version>150</sparkle:version>
+      <sparkle:shortVersionString>1.5.0</sparkle:shortVersionString>
+      <enclosure url="https://example.com/app-1.5.0.deb" sparkle:edSignature="sig-stable" sparkle:sha256="sha-stable"/>
+    </item>
+  </channel>
+</rss>`
+
+func TestParseAppcastItemsSkipsChannelsNotOptedInto(t *testing.T) {
+	for _, c := range []struct {
+		channel, want string
+	}{
+		{"", "150"},
+		{"nightly", "150"},
+		{"beta", "200"},
+	} {
+		items, err := ParseAppcastItems([]byte(mixedFeed), driver.UpdateRequest{Channel: c.channel}, time.Now())
+		if err != nil || items[0].Build != c.want {
+			t.Errorf("channel %q: items %+v, %v; want build %s", c.channel, items, err, c.want)
+		}
+	}
+	onlyBeta := `<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel><item>
+<sparkle:version>2</sparkle:version><sparkle:channel>beta</sparkle:channel><link>https://example.com/2</link></item></channel></rss>`
+	if _, err := ParseAppcastItems([]byte(onlyBeta), driver.UpdateRequest{}, time.Now()); err == nil {
+		t.Error("a feed of only beta releases offered one to the default stream")
+	}
+}
+
+func TestFindOffersChannelReleasesToOptedIn(t *testing.T) {
+	serve(t, 200, mixedFeed)
+	c := Config{App: "App", Version: "1.0.0", Build: "100", Feed: "https://example.com/appcast-linux_x64.xml", Key: "a2V5"}
+	if got := Find(context.Background(), c, driver.UpdateRequest{}); got.Version != "1.5.0" || got.Download != "https://example.com/app-1.5.0.deb" {
+		t.Errorf("default stream = %+v, want 1.5.0", got)
+	}
+	if got := Find(context.Background(), c, driver.UpdateRequest{Channel: "beta"}); got.Version != "2.0.0-beta.1" || got.Signature != "sig-beta" {
+		t.Errorf("beta channel = %+v, want 2.0.0-beta.1", got)
+	}
+}
+
+// phasedFeed rolls 1.1 out a day per group from its pubDate, over 1.0 on no rollout.
+const phasedFeed = `<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <item>
+      <pubDate>Tue, 01 Dec 2026 12:00:00 +0000</pubDate>
+      <sparkle:version>11</sparkle:version>
+      <sparkle:phasedRolloutInterval>86400</sparkle:phasedRolloutInterval>
+      <link>https://example.com/1.1</link>
+    </item>
+    <item>
+      <pubDate>Sun, 01 Nov 2026 12:00:00 +0000</pubDate>
+      <sparkle:version>10</sparkle:version>
+      <link>https://example.com/1.0</link>
+    </item>
+  </channel>
+</rss>`
+
+func TestParseAppcastItemsPhasedRollout(t *testing.T) {
+	released := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		id     uint32
+		after  time.Duration
+		phased bool
+		want   string
+	}{
+		{0, 0, true, "11"},
+		{3, 0, true, "10"},
+		{3, 3*24*time.Hour - time.Second, true, "10"},
+		{3, 3 * 24 * time.Hour, true, "11"},
+		// The group is the ID modulo RolloutGroups.
+		{RolloutGroups + 1, 24 * time.Hour, true, "11"},
+		{RolloutGroups*2 + 6, 5 * 24 * time.Hour, true, "10"},
+		// A manual check takes the release at once.
+		{6, 0, false, "11"},
+	} {
+		r := driver.UpdateRequest{Phased: c.phased, RolloutID: c.id}
+		items, err := ParseAppcastItems([]byte(phasedFeed), r, released.Add(c.after))
+		if err != nil || items[0].Build != c.want {
+			t.Errorf("id %d, %v after, phased %v: items %+v, %v; want build %s", c.id, c.after, c.phased, items, err, c.want)
+		}
+	}
+	// No date or a bad interval releases to every group, as Sparkle does.
+	undated := `<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel><item>
+<sparkle:version>2</sparkle:version><sparkle:phasedRolloutInterval>86400</sparkle:phasedRolloutInterval><link>https://example.com/2</link></item></channel></rss>`
+	if _, err := ParseAppcastItems([]byte(undated), driver.UpdateRequest{Phased: true, RolloutID: 6}, released); err != nil {
+		t.Errorf("an undated phased item was held back: %v", err)
+	}
+}
+
+func TestChannelFeed(t *testing.T) {
+	for _, c := range []struct{ feed, channel, want string }{
+		{"https://example.com/appcast-windows_x64.xml", "", "https://example.com/appcast-windows_x64.xml"},
+		{"https://example.com/appcast-windows_x64.xml", "beta", "https://example.com/appcast-windows_x64-beta.xml"},
+		{"https://example.com/releases/latest/download/appcast-windows_arm64.xml?x=1", "rc", "https://example.com/releases/latest/download/appcast-windows_arm64-rc.xml?x=1"},
+	} {
+		if got := ChannelFeed(c.feed, c.channel); got != c.want {
+			t.Errorf("ChannelFeed(%q, %q) = %q, want %q", c.feed, c.channel, got, c.want)
+		}
+	}
+}
+
+func TestRequestOf(t *testing.T) {
+	if got := RequestOf(&driver.MountItem{}); got != (driver.UpdateRequest{}) {
+		t.Errorf("RequestOf without Update = %+v", got)
+	}
+	r := driver.UpdateRequest{Channel: "beta", Phased: true, RolloutID: 9}
+	if got := RequestOf(&driver.MountItem{Update: &r}); got != r {
+		t.Errorf("RequestOf = %+v, want %+v", got, r)
+	}
+}

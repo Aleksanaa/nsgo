@@ -27,7 +27,9 @@ func TestPlayUpdatesNativeSDKFailure(t *testing.T) {
 	t.Cleanup(func() { updateConfig = old })
 	answers := make(chan core.UpdateCheck, 1)
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return base.Button{TestID: "check", OnPress: func(core.PressEvent) { cx.CheckForUpdates(false, func(answer core.UpdateCheck) { answers <- answer }) }, Children: []core.Node{core.Text{Content: "Check"}}}
+		return base.Button{TestID: "check", OnPress: func(core.PressEvent) {
+			cx.CheckForUpdates(core.UpdateRequest{}, func(answer core.UpdateCheck) { answers <- answer })
+		}, Children: []core.Node{core.Text{Content: "Check"}}}
 	})
 	app.Press("id:check")
 	select {

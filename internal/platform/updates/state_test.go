@@ -48,7 +48,7 @@ func TestUpdateCapabilityNeedsNoNetwork(t *testing.T) {
 			if test.appStore {
 				answer = FindInAppStore(t.Context(), test.config, "")
 			} else {
-				answer = Find(t.Context(), test.config)
+				answer = Find(t.Context(), test.config, driver.UpdateRequest{})
 			}
 			if answer.Err != "" || answer.Managed != test.want || answer.Store != test.config.Store {
 				t.Fatalf("disabled answer=%+v", answer)

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	projectcfg "github.com/nsgo-dev/nsgo/project"
 	"github.com/nsgo-dev/nsgo/toolplugin"
@@ -88,6 +89,9 @@ type project struct {
 	// Markdown as HTML for the appcasts.
 	updatesNotes     string
 	updatesNotesHTML string
+	// releaseChannel is build's -release-channel, "" for the default stream, and phasedRollout its -phased-rollout, 0 for none.
+	releaseChannel string
+	phasedRollout  time.Duration
 	// testBinary builds the package's tests with the nsgotest tag in
 	// place of the app, for nsgo test -target.
 	testBinary bool

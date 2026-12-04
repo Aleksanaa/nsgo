@@ -564,11 +564,18 @@ updates:
   # feed: https://example.com/hello/  # appcast 和安装程序所在的地址；默认为 GitHub 上最新的 Release
   # automatic: false                  # 只在要求时检查；默认为 true
   # automatic_downloads: true          # 仅 macOS 的 Sparkle 自动下载；默认为 false
+  # interval: 6h                      # 自动检查的间隔，至少一小时；默认为一天
 ```
 
 `nsgo keygen` 打印一对密钥，不写任何文件：把公钥填进 `updates.key` 并提交；私钥不要放进仓库，存进密码管理器，并在构建发布的地方设为 `NSGO_UPDATES_KEY`，例如 GitHub Actions 的 secret。每次 direct 构建都用私钥签名安装程序，并在旁边写出 `appcast-<目标>.xml`：一个 [Sparkle](https://sparkle-project.org) 格式的更新源，应用从 `feed` 下读取它，把 appcast 和安装程序一起上传即可。没有私钥时，`build` 不写 macOS 和 Windows 的 appcast，因为它们只安装签过名的安装程序；Linux 和 Android 应用读到未签名的 appcast 时，打开该 Release 的页面，不安装其中的软件包。
 
 `-release-notes notes.md` 把一份 Markdown 格式的更新说明（例如 changelog 中该版本的一节）写进每个 appcast，渲染为 HTML，文件里原有的 HTML 不保留。Sparkle 和 WinSparkle 在更新对话框中显示它，Linux 和 Android 的更新提示把它作为文本显示在版本号下方，最多 1,500 个字符；应用通过 `core.UpdateCheck.Notes` 读取。
+
+### 发布渠道与分阶段推送
+
+`-release-channel beta` 在该版本的 appcast 条目上写入 `sparkle:channel`，只有通过 `updater.SetChannel` 选择加入 `beta` 的用户才会收到它；其他用户照常收到没有渠道的版本，与 Sparkle 的做法一致。Windows 的 WinSparkle 不读取渠道，因此改用该渠道自己的 appcast，即 `appcast-<target>.xml` 旁边的 `appcast-<target>-beta.xml`，用户选择加入后从下次启动起读取。构建只写出本次发布的 appcast，所以使用渠道需要一个自己维护的 `feed`：macOS、Linux 和 Android 把渠道的条目合并进该目标的 appcast；Windows 渠道的 appcast 也要保留默认渠道的版本，这样 beta 用户仍能收到更新的稳定版。
+
+`-phased-rollout 24h` 把该版本分七组推送给安装副本，从条目的 `pubDate` 起每过一个间隔多放开一组，与 Sparkle 的 `sparkle:phasedRolloutInterval` 相同：macOS、Linux 和 Android 的自动检查等到所在的组，手动 `updater.Check` 则立即收到。WinSparkle 不支持分阶段推送，所以 Windows 会推送给所有人。
 
 | 目标 | direct 构建的更新方式 |
 | --- | --- |
@@ -594,13 +601,13 @@ updates:
 
 ### 在应用中检查
 
-`updater.Check(cx)` 如同“检查更新…”菜单项，检查并显示结果；`updater.CheckInBackground(cx)` 只在有新版本时提示，`updater.CheckDaily(cx)` 也是如此，但每天至多检查一次。`updater.Status(cx)` 在 Linux 和 Android 上读取实时下载与安装进度。`automatic` 开启时，Linux、direct Android 构建及 Apple App Store 构建在启动时和用户回到应用时这样检查；检查失败（例如离线）时，一小时后再试。开发构建从不更新。 在 Steam 构建中，这三个函数不会触发更新检查。
+`updater.Check(cx)` 如同“检查更新…”菜单项，检查并显示结果；`updater.CheckInBackground(cx)` 只在有新版本时提示，`updater.CheckDaily(cx)` 也是如此，但每天至多检查一次，或按 `updates.interval` 的间隔，该间隔也用于 Sparkle 和 WinSparkle。`updater.Status(cx)` 在 Linux 和 Android 上读取实时下载与安装进度。`automatic` 开启时，Linux、direct Android 构建及 Apple App Store 构建在启动时和用户回到应用时这样检查；检查失败（例如离线）时，一小时后再试。开发构建从不更新。 在 Steam 构建中，这三个函数不会触发更新检查。
 
 `updater.CapabilityOf(cx)` 无需网络请求即可说明此副本由谁更新：`ManagedSelf`、`ManagedPage`、`ManagedDevelopment`、`ManagedChannel`、`ManagedStore`（`Store` 给出商店名称），或 `ManagedUnavailable`。开发版本、禁用的渠道和商店安装会显示各自的原因；只有更新源错误、已打包的更新组件加载失败等实际故障才设置 `core.UpdateCheck.Err`。
 
-在绑定中读取 `updater.Status(cx)`，即可跟踪 `Capability`、`AutomaticChecks`、`AutomaticDownloads`、`Available`、`Notes` 和 `LastCheck`，在 Linux 和 Android 上还能跟踪更新的 `Phase`、`Loaded` 和 `Total`（进度条可用 `Fraction()`）。`updater.SetAutomaticChecks(cx, on)` 保存用户的选择，并在运行时改变每日检查；Sparkle 和 WinSparkle 使用各自的设置，Linux、Android 和 iOS 使用私有存储分区。`updater.SetAutomaticDownloads(cx, on)` 仅支持 macOS，初始值来自 `updates.automatic_downloads`；其他平台报告 false 并忽略该设置。不支持更新或由外部分发渠道管理的版本将两个设置都报告为 false。WinSparkle 在发现更新的回调后读取 appcast，取得状态所需的版本说明，安装仍由 WinSparkle 决定。Linux 在启动时确认 Debian 或 Arch 软件包是否拥有可执行文件，以及应用是否运行于 AppImage；这些副本报告 `ManagedSelf`，其他未受支持的软件包或解压副本在首次检查之前就会报告 `ManagedPage`。
+在绑定中读取 `updater.Status(cx)`，即可跟踪 `Capability`、`AutomaticChecks`、`AutomaticDownloads`、`Channel`、`Available`、`Notes` 和 `LastCheck`，在 Linux 和 Android 上还能跟踪更新的 `Phase`、`Loaded` 和 `Total`（进度条可用 `Fraction()`）。`updater.SetAutomaticChecks(cx, on)` 保存用户的选择，并在运行时改变每日检查；Sparkle 和 WinSparkle 使用各自的设置，Linux、Android 和 iOS 使用私有存储分区。`updater.SetAutomaticDownloads(cx, on)` 仅支持 macOS，初始值来自 `updates.automatic_downloads`；其他平台报告 false 并忽略该设置。不支持更新或由外部分发渠道管理的版本将两个设置都报告为 false。`updater.SetChannel(cx, "beta")` 让用户加入某个[发布渠道](#发布渠道与分阶段推送)，传 `""` 则回到默认渠道：Sparkle 保存在应用的 user defaults 中，WinSparkle 保存在其注册表键中，Linux 和 Android 保存在私有分区中；商店、开发和已禁用更新的构建忽略该设置并报告 `""`。WinSparkle 在发现更新的回调后读取 appcast，取得状态所需的版本说明，安装仍由 WinSparkle 决定。Linux 在启动时确认 Debian 或 Arch 软件包是否拥有可执行文件，以及应用是否运行于 AppImage；这些副本报告 `ManagedSelf`，其他未受支持的软件包或解压副本在首次检查之前就会报告 `ManagedPage`。
 
-TSX 应用从 `nsgo/updater` 导入对应接口：`checkForUpdate`、`checkInBackground`、`checkDaily`、`capability`、响应式的 `status`、`setAutomaticChecks` 与 `setAutomaticDownloads`，在相同的平台更新器上运行。沙箱中的插件默认不可导入 `nsgo/updater`，除非宿主在 `Sandbox.Modules` 中明确授予。
+TSX 应用从 `nsgo/updater` 导入对应接口：`checkForUpdate`、`checkInBackground`、`checkDaily`、`capability`、响应式的 `status`、`setAutomaticChecks`、`setAutomaticDownloads` 与 `setChannel`，在相同的平台更新器上运行。沙箱中的插件默认不可导入 `nsgo/updater`，除非宿主在 `Sandbox.Modules` 中明确授予。
 
 ## 登录时启动
 

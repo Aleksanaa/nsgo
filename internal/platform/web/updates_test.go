@@ -43,7 +43,7 @@ func TestWebReleaseChecksAndPreparedReload(t *testing.T) {
 			results := make(chan core.UpdateCheck, 3)
 			s := open(func(cx *core.Scope) core.Node {
 				for range 3 {
-					cx.CheckForUpdates(false, func(found core.UpdateCheck) { results <- found })
+					cx.CheckForUpdates(core.UpdateRequest{}, func(found core.UpdateCheck) { results <- found })
 				}
 				return core.View{}
 			}, Options{UpdateConfig: current}, nil)
@@ -92,7 +92,7 @@ func TestEmbeddedWebUpdatesAnswerUnavailable(t *testing.T) {
 	defer mount.Call("remove")
 	result := make(chan core.UpdateCheck, 1)
 	s := open(func(cx *core.Scope) core.Node {
-		cx.CheckForUpdates(false, func(found core.UpdateCheck) { result <- found })
+		cx.CheckForUpdates(core.UpdateRequest{}, func(found core.UpdateCheck) { result <- found })
 		return core.View{}
 	}, Options{Mount: "#nsgo-embedded-update", UpdateConfig: `{"release":true,"wasm":"old.wasm"}`}, nil)
 	defer s.engine.Close()
@@ -112,7 +112,7 @@ func TestWebUpdateChannelNoneRemainsDisabled(t *testing.T) {
 	}
 	result := make(chan core.UpdateCheck, 1)
 	s := open(func(cx *core.Scope) core.Node {
-		cx.CheckForUpdates(false, func(found core.UpdateCheck) { result <- found })
+		cx.CheckForUpdates(core.UpdateRequest{}, func(found core.UpdateCheck) { result <- found })
 		return core.View{}
 	}, Options{UpdateConfig: `{"release":true,"wasm":"old.wasm","updateChannel":"none"}`}, nil)
 	defer s.engine.Close()

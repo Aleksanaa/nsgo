@@ -601,7 +601,8 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 		Tray:         opts.Tray,
 		Updater: core.UpdaterState{Managed: core.UpdaterManaged(opts.Updater.Managed), Store: opts.Updater.Store,
 			NativePreferences: opts.Updater.NativePreferences, AutomaticChecks: opts.Updater.AutomaticChecks,
-			AutomaticDownloads: opts.Updater.AutomaticDownloads, Available: opts.Updater.Available, Notes: opts.Updater.Notes, LastCheck: opts.Updater.LastCheck},
+			AutomaticDownloads: opts.Updater.AutomaticDownloads, Channel: opts.Updater.Channel, Available: opts.Updater.Available, Notes: opts.Updater.Notes,
+			LastCheck: opts.Updater.LastCheck, CheckInterval: opts.Updater.CheckInterval},
 		NetworkWatcher: opts.NetworkWatcher,
 	})
 	tree := core.NewTree(root, p)

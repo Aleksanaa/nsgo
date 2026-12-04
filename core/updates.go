@@ -179,17 +179,25 @@ func InstallUpdateInBackground(cx *Scope, update UpdateCheck, dir string, done f
 	}()
 }
 
+// UpdateRequest is what CheckForUpdates asks the platform's updater: Background checks quietly and applies the appcast's phased rollouts to the installation RolloutID identifies; Channel is the release channel the user opted into, "" for the default stream only. Sparkle and WinSparkle keep their own channel and rollout group, so only Background reaches them.
+type UpdateRequest struct {
+	Background bool
+	Channel    string
+	RolloutID  uint32
+}
+
 // CheckForUpdates is the core's part of updater.Check and
 // updater.CheckInBackground, which apps use: it asks the platform's
-// updater for a newer version of the app, quietly when background, and
-// done hears its answer. A platform with no updater, such as the web,
-// never answers.
-func (cx *Scope) CheckForUpdates(background bool, done func(UpdateCheck)) {
+// updater for a newer version of the app as r says, and done hears its
+// answer. A platform with no updater, such as the web, never answers.
+func (cx *Scope) CheckForUpdates(r UpdateRequest, done func(UpdateCheck)) {
 	t := cx.tree()
 	if t == nil {
 		return
 	}
-	t.request(cx, driver.MountItem{Kind: driver.ItemCheckForUpdates, On: background}, func(ev driver.Event) {
+	item := driver.MountItem{Kind: driver.ItemCheckForUpdates, On: r.Background,
+		Update: &driver.UpdateRequest{Channel: r.Channel, Phased: r.Background, RolloutID: r.RolloutID}}
+	t.request(cx, item, func(ev driver.Event) {
 		c := UpdateCheck{Shown: ev.Finished}
 		if u, ok := ev.Data.(*driver.Update); ok && u != nil {
 			c.Restart = u.Restart

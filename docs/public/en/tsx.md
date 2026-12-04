@@ -54,7 +54,7 @@ With it, `nsgo build` and `nsgo dev` compile the app's TSX ahead, `nsgo dev` rel
 
 ## Components and modules
 
-TSX imports the primitives from `nsgo`, `base`'s components from `nsgo/base`, game controllers from `nsgo/gamepad` (under the `gamepad` capability in signed packages), sounds from `nsgo/audio` (under `audio`), app updates from `nsgo/updater` (`checkForUpdate`, `checkInBackground`, `checkDaily`, `capability`, `status`, `setAutomaticChecks` and `setAutomaticDownloads`, withheld from sandboxes unless `Sandbox.Modules` names it) and `ui`'s from `nsgo/ui`, once the app imports `tsx/ui`; `examples/gallery-tsx` shows them.
+TSX imports the primitives from `nsgo`, `base`'s components from `nsgo/base`, game controllers from `nsgo/gamepad` (under the `gamepad` capability in signed packages), sounds from `nsgo/audio` (under `audio`), app updates from `nsgo/updater` (`checkForUpdate`, `checkInBackground`, `checkDaily`, `capability`, `status`, `setAutomaticChecks`, `setAutomaticDownloads` and `setChannel`, withheld from sandboxes unless `Sandbox.Modules` names it) and `ui`'s from `nsgo/ui`, once the app imports `tsx/ui`; `examples/gallery-tsx` shows them.
 
 For Mermaid diagrams, import `github.com/nsgo-dev/nsgo-diagram/tsx` for its effect in the Go host, which adds `Diagram` to the module `nsgo-diagram`; [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) shows it in a TextView's `plugins`.
 

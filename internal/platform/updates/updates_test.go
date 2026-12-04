@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
@@ -86,31 +87,31 @@ func serve(t *testing.T, status int, body string) *[]string {
 func TestFind(t *testing.T) {
 	serve(t, 200, feed)
 	c := Config{App: "Hello", Version: "1.1", Build: "11", Feed: "https://example.com/appcast-linux_x64.xml"}
-	got := Find(context.Background(), c)
+	got := Find(context.Background(), c, driver.UpdateRequest{})
 	// An unsigned appcast offers the release's page alone, whether or not the app has a key.
 	want := driver.Update{App: "Hello", Current: "1.1", Version: "1.2", URL: "https://example.com/hello-1.2.deb", Managed: driver.UpdateManagedSelf}
 	if got != want {
 		t.Errorf("Find = %+v, want %+v", got, want)
 	}
 	c.Key = "a2V5"
-	if got := Find(context.Background(), c); got != want {
+	if got := Find(context.Background(), c, driver.UpdateRequest{}); got != want {
 		t.Errorf("Find of an unsigned appcast with a key = %+v, want %+v", got, want)
 	}
 	c.Key = ""
 	c.Build = "12"
-	if got := Find(context.Background(), c); got.Version != "" || got.Err != "" {
+	if got := Find(context.Background(), c, driver.UpdateRequest{}); got.Version != "" || got.Err != "" {
 		t.Errorf("Find of the newest build = %+v, want none newer", got)
 	}
 	// Without a build number the version is compared.
 	c.Build, c.Version = "", "13"
-	if got := Find(context.Background(), c); got.Version != "" {
+	if got := Find(context.Background(), c, driver.UpdateRequest{}); got.Version != "" {
 		t.Errorf("Find of version 13 = %+v, want none newer", got)
 	}
-	if got := Find(context.Background(), Config{}); got.Err != "" || got.Managed != driver.UpdateManagedChannel {
+	if got := Find(context.Background(), Config{}, driver.UpdateRequest{}); got.Err != "" || got.Managed != driver.UpdateManagedChannel {
 		t.Error("Find without a feed did not report its disabled capability")
 	}
 	serve(t, 404, "")
-	if got := Find(context.Background(), c); !strings.Contains(got.Err, "404") {
+	if got := Find(context.Background(), c, driver.UpdateRequest{}); !strings.Contains(got.Err, "404") {
 		t.Errorf("Find of a missing appcast = %+v, want its status", got)
 	}
 }
@@ -119,7 +120,7 @@ func TestFindOffersOnlySignedPackages(t *testing.T) {
 	signed := strings.Replace(feed, `sparkle:version="12"`, `sparkle:version="12" sparkle:edSignature="c2ln" sparkle:sha256="abc"`, 1)
 	serve(t, 200, signed)
 	c := Config{App: "Hello", Version: "1.1", Build: "11", Feed: "https://example.com/appcast-linux_x64.xml", Key: "a2V5"}
-	got := Find(context.Background(), c)
+	got := Find(context.Background(), c, driver.UpdateRequest{})
 	want := driver.Update{App: "Hello", Current: "1.1", Version: "1.2", URL: "https://example.com/hello-1.2.deb",
 		Download: "https://example.com/hello-1.2.deb", Signature: "c2ln", SHA256: "abc", Key: "a2V5", Size: 10, Managed: driver.UpdateManagedSelf}
 	if got != want {
@@ -127,7 +128,7 @@ func TestFindOffersOnlySignedPackages(t *testing.T) {
 	}
 	// Without a key to check it against, a signature is worth nothing.
 	c.Key = ""
-	if got := Find(context.Background(), c); got.Download != "" || got.Version != "1.2" {
+	if got := Find(context.Background(), c, driver.UpdateRequest{}); got.Download != "" || got.Version != "1.2" {
 		t.Errorf("Find without a key = %+v, want the page alone", got)
 	}
 }
@@ -191,7 +192,7 @@ func TestStoreInstalls(t *testing.T) {
 	if c.Checks(false) || c.Checks(true) {
 		t.Error("an app a store installed checks")
 	}
-	for _, got := range []driver.Update{Find(context.Background(), c), FindInAppStore(context.Background(), c, "")} {
+	for _, got := range []driver.Update{Find(context.Background(), c, driver.UpdateRequest{}), FindInAppStore(context.Background(), c, "")} {
 		if got.Version != "" || got.Err != "" || got.Managed != driver.UpdateManagedStore || got.Store != "com.android.vending" {
 			t.Errorf("a check of an app a store installed = %+v", got)
 		}
@@ -251,7 +252,7 @@ func TestParseAppcastItemsAndFindMatching(t *testing.T) {
     </item>
   </channel>
 </rss>`
-	items, err := ParseAppcastItems([]byte(multiFeed))
+	items, err := ParseAppcastItems([]byte(multiFeed), driver.UpdateRequest{}, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,21 +265,21 @@ func TestParseAppcastItemsAndFindMatching(t *testing.T) {
 	serve(t, 200, multiFeed)
 	cfg := Config{App: "Hello", Version: "1.1", Build: "11", Feed: "https://example.com/appcast-linux_x64.xml", Key: "a2V5"}
 
-	arch := FindMatching(context.Background(), cfg, func(it Item) bool {
+	arch := FindMatching(context.Background(), cfg, driver.UpdateRequest{}, func(it Item) bool {
 		return LinuxPackageFormat(it.Download) == LinuxPackageArch
 	})
 	if arch.Download != "https://example.com/hello-1.2-linux-x64.pkg.tar.gz" || arch.Signature != "sig-arch" || arch.SHA256 != "sha-arch" || arch.Size != 200 {
 		t.Fatalf("arch match = %+v", arch)
 	}
 
-	appImg := FindMatching(context.Background(), cfg, func(it Item) bool {
+	appImg := FindMatching(context.Background(), cfg, driver.UpdateRequest{}, func(it Item) bool {
 		return LinuxPackageFormat(it.Download) == LinuxPackageAppImage
 	})
 	if appImg.Download != "https://example.com/hello-1.2-linux-x64.AppImage" || appImg.Signature != "sig-appimage" || appImg.Size != 300 {
 		t.Fatalf("appimage match = %+v", appImg)
 	}
 
-	unmanaged := FindMatching(context.Background(), cfg, func(Item) bool { return false })
+	unmanaged := FindMatching(context.Background(), cfg, driver.UpdateRequest{}, func(Item) bool { return false })
 	if unmanaged.Version != "1.2" || unmanaged.URL != "https://example.com/releases/1.2" || unmanaged.Download != "" {
 		t.Fatalf("unmanaged match = %+v, want release page without download", unmanaged)
 	}

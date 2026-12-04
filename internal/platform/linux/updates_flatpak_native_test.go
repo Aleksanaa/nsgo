@@ -35,7 +35,7 @@ func TestInstalledFlatpakNeverFetchesItsAppcast(t *testing.T) {
 	t.Cleanup(func() { imageload.HTTP = was })
 	c := updates.Config{App: "Flatpak fixture", Version: "1.0", Channel: "direct", Feed: "https://fixture.invalid/appcast.xml", Automatic: true}
 	// Show that the transport interception observes an ordinary direct check.
-	if answer := updates.Find(context.Background(), c); calls != 1 || answer.Err == "" {
+	if answer := updates.Find(context.Background(), c, driver.UpdateRequest{}); calls != 1 || answer.Err == "" {
 		t.Fatalf("transport control: calls=%d, answer=%+v", calls, answer)
 	}
 	calls = 0
@@ -62,7 +62,7 @@ func TestInstalledFlatpakNeverFetchesItsAppcast(t *testing.T) {
 		t.Fatalf("Flatpak policy = %+v", state)
 	}
 	for range 3 {
-		answer := updates.Find(context.Background(), c)
+		answer := updates.Find(context.Background(), c, driver.UpdateRequest{})
 		if answer.Managed != driver.UpdateManagedStore || answer.Store != "Flatpak" || answer.Err != "" || answer.Version != "" {
 			t.Fatalf("managed check = %+v", answer)
 		}

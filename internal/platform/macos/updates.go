@@ -20,6 +20,15 @@ var sparkleFailure string
 var sparkleDelegate objc.ID
 var sparkleFound, sparkleNotes string
 
+// channelDefault is the user defaults key that keeps the release channel the user chose, which Sparkle's delegate allows besides the default stream.
+const channelDefault = "NSGoReleaseChannel"
+
+// sparkleChannel reads the release channel the user chose, "" for the default stream.
+func sparkleChannel() string {
+	defaults := objc.ID(apple.Class("NSUserDefaults")).Send(sel("standardUserDefaults"))
+	return apple.GoString(defaults.Send(sel("stringForKey:"), apple.NSString(channelDefault)))
+}
+
 // startSparkle starts the platform updater before the engine's first view.
 func startSparkle(c updates.Config) {
 	sparkleConfig = c
@@ -49,6 +58,13 @@ func startSparkle(c updates.Config) {
 		{Cmd: sel("updaterDidNotFindUpdate:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID) { sparkleFound, sparkleNotes = "", ""; reportSparkle() }},
 		{Cmd: sel("updater:didAbortWithError:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID, _ objc.ID) { apple.OnMain(reportSparkle) }},
 		{Cmd: sel("updaterSettingsChanged:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID) { apple.OnMain(reportSparkle) }},
+		{Cmd: sel("allowedChannelsForUpdater:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID) objc.ID {
+			set := objc.ID(apple.Class("NSSet"))
+			if channel := sparkleChannel(); channel != "" {
+				return set.Send(sel("setWithObject:"), apple.NSString(channel))
+			}
+			return set.Send(sel("set"))
+		}},
 	})
 	sparkleDelegate = objc.ID(cls).Send(selAlloc).Send(sel("init"))
 	sparkle = objc.ID(controller).Send(selAlloc).Send(sel("initWithStartingUpdater:updaterDelegate:userDriverDelegate:"), true, sparkleDelegate, objc.ID(0))
@@ -72,6 +88,7 @@ func sparkleStatus() driver.UpdaterState {
 	updater := sparkle.Send(sel("updater"))
 	state.AutomaticChecks = objc.Send[bool](updater, sel("automaticallyChecksForUpdates"))
 	state.AutomaticDownloads = objc.Send[bool](updater, sel("automaticallyDownloadsUpdates"))
+	state.Channel = sparkleChannel()
 	if date := updater.Send(sel("lastUpdateCheckDate")); date != 0 {
 		state.LastCheck = time.UnixMilli(int64(objc.Send[float64](date, sel("timeIntervalSince1970")) * 1000))
 	}
@@ -98,6 +115,14 @@ func (s *surface) setUpdatePreference(p *driver.UpdatePreference) {
 	}
 	if p.AutomaticDownloads != nil {
 		updater.Send(sel("setAutomaticallyDownloadsUpdates:"), *p.AutomaticDownloads)
+	}
+	if p.Channel != nil {
+		defaults := objc.ID(apple.Class("NSUserDefaults")).Send(sel("standardUserDefaults"))
+		if *p.Channel == "" {
+			defaults.Send(sel("removeObjectForKey:"), apple.NSString(channelDefault))
+		} else {
+			defaults.Send(sel("setObject:forKey:"), apple.NSString(*p.Channel), apple.NSString(channelDefault))
+		}
 	}
 	reportSparkle()
 }

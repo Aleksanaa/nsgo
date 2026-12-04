@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/nsgo-dev/nsgo/tsx/pkg"
@@ -688,8 +689,14 @@ func (c *Config) validateUpdates() error {
 	if err := ValidateChannel(u.Channel); err != nil {
 		return err
 	}
+	if u.Interval != "" {
+		d, err := time.ParseDuration(u.Interval)
+		if err != nil || d < MinUpdatesInterval {
+			return fmt.Errorf("updates: interval %q is not a duration of at least an hour, such as 6h", u.Interval)
+		}
+	}
 	if u.Key == "" {
-		if u.Channel == "" && (u.Feed != "" || u.Automatic != nil || u.AutomaticDownloads) {
+		if u.Channel == "" && (u.Feed != "" || u.Automatic != nil || u.AutomaticDownloads || u.Interval != "") {
 			return errors.New("updates: key holds no public key; make one with nsgo keygen, or set channel to store")
 		}
 		return nil

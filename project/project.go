@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/targets"
 	"github.com/nsgo-dev/nsgo/tsx/pkg"
@@ -560,7 +561,12 @@ type UpdatesConfig struct {
 	Automatic          *bool  `yaml:"automatic"`
 	AutomaticDownloads bool   `yaml:"automatic_downloads"`
 	Channel            string `yaml:"channel"`
+	// Interval is how long automatic checks leave between them, a Go duration such as 6h of at least MinUpdatesInterval; "" for a day.
+	Interval string `yaml:"interval"`
 }
+
+// MinUpdatesInterval is the shortest updates.interval, as Sparkle and WinSparkle check at most hourly.
+const MinUpdatesInterval = time.Hour
 
 // SteamConfig is nsgo.yaml's steam section.
 type SteamConfig struct {
@@ -908,6 +914,14 @@ func (c *Config) HotReload() bool { return c.Dev.HotReload == nil || *c.Dev.HotR
 // UpdatesAutomatic reports whether the app checks for updates on its own (true by default).
 func (c *Config) UpdatesAutomatic() bool {
 	return c.Updates.Automatic == nil || *c.Updates.Automatic
+}
+
+// UpdatesInterval is how long automatic update checks leave between them: updates.interval, else a day.
+func (c *Config) UpdatesInterval() time.Duration {
+	if d, err := time.ParseDuration(c.Updates.Interval); err == nil && c.Updates.Interval != "" {
+		return d
+	}
+	return 24 * time.Hour
 }
 
 // TagPrefix is what a release's tag adds before the version, "v" by default.

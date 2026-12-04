@@ -2,7 +2,9 @@ package updater
 
 import (
 	"log"
+	"math/rand/v2"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -26,10 +28,11 @@ type Capability struct {
 	Store   string
 }
 
-// State is the updater's latest knowledge. Reading Status in a binding tracks changes. AutomaticDownloads is supported only by Sparkle on macOS. Phase, Loaded and Total follow an in-app update that downloads and installs on Linux and Android.
+// State is the updater's latest knowledge. Reading Status in a binding tracks changes. AutomaticDownloads is supported only by Sparkle on macOS. Channel is the release channel the user opted into (SetChannel), "" for the default stream. Phase, Loaded and Total follow an in-app update that downloads and installs on Linux and Android.
 type State struct {
 	Capability                          Capability
 	AutomaticChecks, AutomaticDownloads bool
+	Channel                             string
 	Available, Notes                    string
 	LastCheck                           time.Time
 	Phase                               Phase
@@ -51,18 +54,21 @@ const schedulePartition = "nsgo.updater"
 const checkedKey = "checked"
 const automaticKey = "automatic"
 const lastCheckKey = "last-check"
+const channelKey = "channel"
+const rolloutKey = "rollout-id"
 
 // Status returns tracked state and preferences, without checking for updates.
 func Status(cx *core.Scope) State {
 	s := core.UpdaterStatus(cx)
 	result := State{Capability: Capability{s.Managed, s.Store}, AutomaticChecks: s.AutomaticChecks,
-		AutomaticDownloads: s.AutomaticDownloads, Available: s.Available, Notes: s.Notes, LastCheck: s.LastCheck,
+		AutomaticDownloads: s.AutomaticDownloads, Channel: s.Channel, Available: s.Available, Notes: s.Notes, LastCheck: s.LastCheck,
 		Phase: s.Phase, Loaded: s.Loaded, Total: s.Total}
 	if !s.NativePreferences {
 		storage := scheduleStorage(cx)
 		if value, ok := storage.GetItem(automaticKey); ok {
 			result.AutomaticChecks = value == "true"
 		}
+		result.Channel, _ = storage.GetItem(channelKey)
 		if value, ok := storage.GetItem(lastCheckKey); ok {
 			if seconds, err := strconv.ParseInt(value, 10, 64); err == nil {
 				result.LastCheck = time.Unix(seconds, 0)
@@ -77,6 +83,7 @@ func Status(cx *core.Scope) State {
 	if s.Managed != ManagedSelf && s.Managed != ManagedPage {
 		result.AutomaticChecks = false
 		result.AutomaticDownloads = false
+		result.Channel = ""
 	}
 	return result
 }
@@ -94,6 +101,45 @@ func SetAutomaticChecks(cx *core.Scope, on bool) {
 	if err := scheduleStorage(cx).SetItem(automaticKey, strconv.FormatBool(on)); err != nil {
 		log.Printf("updater: %v", err)
 	}
+}
+
+// SetChannel persists the release channel the user opts into, such as "beta", or "" for the default stream. Checks then offer the appcast's items whose sparkle:channel is name besides those with none, as Sparkle does. Sparkle keeps it in the app's user defaults and allows it through its delegate, from its next check; WinSparkle, which reads no sparkle:channel, reads the channel's own appcast (appcast-<target>-<name>.xml beside the default one) from the next launch; Linux and Android keep it in the updater's private partition. Store, development and disabled builds, and platforms without an appcast, have no release channels and ignore it.
+func SetChannel(cx *core.Scope, name string) {
+	name = strings.TrimSpace(name)
+	s := core.UpdaterStatus(cx)
+	if s.Managed != ManagedSelf && s.Managed != ManagedPage {
+		return
+	}
+	if s.NativePreferences {
+		core.SetUpdaterChannel(cx, name)
+		return
+	}
+	storage := scheduleStorage(cx)
+	var err error
+	if name == "" {
+		storage.RemoveItem(channelKey)
+		err = storage.Err()
+	} else {
+		err = storage.SetItem(channelKey, name)
+	}
+	if err != nil {
+		log.Printf("updater: %v", err)
+	}
+}
+
+// rolloutID is the installation's random identifier, kept in the updater's partition, whose group decides when a phased rollout reaches it.
+func rolloutID(cx *core.Scope) uint32 {
+	storage := scheduleStorage(cx)
+	if value, ok := storage.GetItem(rolloutKey); ok {
+		if id, err := strconv.ParseUint(value, 10, 32); err == nil {
+			return uint32(id)
+		}
+	}
+	id := rand.Uint32()
+	if err := storage.SetItem(rolloutKey, strconv.FormatUint(uint64(id), 10)); err != nil {
+		log.Printf("updater: %v", err)
+	}
+	return id
 }
 
 // SetAutomaticDownloads changes Sparkle's persisted choice on macOS. It is a no-op on platforms with no automatic-download setting.
