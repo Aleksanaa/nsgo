@@ -508,7 +508,6 @@ func (e *ed) typeText(text string) {
 	if e.p.ReadOnly || text == "" {
 		return
 	}
-	before := e.st.primary().head
 	e.changed(e.st.insert(text, true), true)
 	e.reveal(e.st.primary().head, false)
 	e.touchSel = nil
@@ -527,7 +526,6 @@ func (e *ed) typeText(text string) {
 	case e.comp.id != 0 && !e.st.lang.wordChar(r):
 		e.endCompletion()
 	default:
-		_ = before
 		e.checkCompletion()
 	}
 }
@@ -1411,9 +1409,7 @@ func (e *ed) checkCompletion() {
 		}
 	}
 	if e.comp.partial {
-		id := e.comp.id
 		e.requestCompletion(CompletionTyping, "")
-		_ = id
 		return
 	}
 	e.compSel = 0

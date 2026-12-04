@@ -136,7 +136,7 @@ func ParseWith(markdown string, o Options, extensions ...Extension) Document {
 		slugs:      slugs{},
 	}
 	lines := splitLines(markdown)
-	rawBlocks := p.parseBlockLines(lines, true)
+	rawBlocks := p.parseBlockLines(lines)
 
 	var doc Document
 	doc.Blocks = p.renderBlocks(rawBlocks)
@@ -145,7 +145,7 @@ func ParseWith(markdown string, o Options, extensions ...Extension) Document {
 	for i := 0; i < len(p.fnOrder); i++ {
 		label := p.fnOrder[i]
 		fnLines := p.fnDefs[label]
-		fnBlocks := p.parseBlockLines(fnLines, false)
+		fnBlocks := p.parseBlockLines(fnLines)
 		doc.Footnotes = append(doc.Footnotes, Footnote{
 			Label:    label,
 			Index:    i + 1,
@@ -304,7 +304,7 @@ func isBlankLine(line string) bool {
 
 // --- Block parser ---
 
-func (p *mdParser) parseBlockLines(lines []string, topLevel bool) []mdBlock {
+func (p *mdParser) parseBlockLines(lines []string) []mdBlock {
 	var out []mdBlock
 	i := 0
 	for i < len(lines) {
@@ -344,9 +344,8 @@ func (p *mdParser) parseBlockLines(lines []string, topLevel bool) []mdBlock {
 			var inner []string
 			depth := 0
 			for i < len(lines) {
-				if _, _, subColons, subOK := parseContainerOpen(lines[i], p.containers); subOK {
+				if _, _, _, subOK := parseContainerOpen(lines[i], p.containers); subOK {
 					depth++
-					_ = subColons
 					inner = append(inner, lines[i])
 					i++
 					continue
@@ -367,7 +366,7 @@ func (p *mdParser) parseBlockLines(lines []string, topLevel bool) []mdBlock {
 				kind:     mdKindContainer,
 				name:     name,
 				attrs:    attrs,
-				children: p.parseBlockLines(inner, false),
+				children: p.parseBlockLines(inner),
 			})
 			continue
 		}
@@ -500,7 +499,7 @@ func (p *mdParser) parseBlockLines(lines []string, topLevel bool) []mdBlock {
 				}
 				break
 			}
-			out = append(out, mdBlock{kind: mdKindBlockquote, children: p.parseBlockLines(qLines, false)})
+			out = append(out, mdBlock{kind: mdKindBlockquote, children: p.parseBlockLines(qLines)})
 			continue
 		}
 
@@ -595,7 +594,6 @@ func (p *mdParser) parseBlockLines(lines []string, topLevel bool) []mdBlock {
 			out = append(out, mdBlock{kind: mdKindParagraph, lines: para})
 		}
 	}
-	_ = topLevel
 	return out
 }
 
@@ -891,7 +889,7 @@ func (p *mdParser) parseList(lines []string, i int, first listMarker) (mdBlock, 
 			}
 			break
 		}
-		children := p.parseBlockLines(itemLines, false)
+		children := p.parseBlockLines(itemLines)
 		if itemHadBlank && len(children) > 1 {
 			blk.loose = true
 		}

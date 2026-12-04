@@ -124,9 +124,8 @@ func selectionToInsertionEnd(tr *Transaction, start, bias int) {
 	if last < start {
 		return
 	}
-	switch step := tr.Steps[last].(type) {
+	switch tr.Steps[last].(type) {
 	case *ReplaceStep, *ReplaceAroundStep:
-		_ = step
 	default:
 		return
 	}
