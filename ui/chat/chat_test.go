@@ -1008,6 +1008,8 @@ type historyStage struct {
 	reply *core.Signal[core.Points]
 	refs  map[int]*core.Ref
 	loads int
+	// onLoad, when set, runs in the start callback after counting it.
+	onLoad func()
 }
 
 func startHistory(t *testing.T) *historyStage {
@@ -1027,7 +1029,12 @@ func startHistory(t *testing.T) *historyStage {
 		})
 		reply := core.View{TestID: "reply", StyleFunc: func() core.Style { return core.Style{Height: core.Pt(h.reply.Get())} }}
 		return core.View{Style: core.Style{Height: core.Pt(600)}, Children: []core.Node{Conversation{State: h.state, JumpLabel: "Latest", TestID: "transcript",
-			OnLoadMoreAtStart: func() { h.loads++ }, Children: []core.Node{turns, reply}}}}
+			OnLoadMoreAtStart: func() {
+				h.loads++
+				if h.onLoad != nil {
+					h.onLoad()
+				}
+			}, Children: []core.Node{turns, reply}}}}
 	})
 	return h
 }
@@ -1060,6 +1067,79 @@ func TestConversationLoadsMoreAtStartOncePerApproach(t *testing.T) {
 	h.app.Scroll("id:transcript", -1150)
 	if h.loads != 2 {
 		t.Fatalf("%d loads after leaving the zone and coming back, want 2", h.loads)
+	}
+}
+
+// prependTurns puts n turns before the first.
+func (h *historyStage) prependTurns(n int) {
+	h.turns.Update(func(turns []int) []int {
+		older := make([]int, 0, n+len(turns))
+		for i := n; i > 0; i-- {
+			older = append(older, turns[0]-i)
+		}
+		return append(older, turns...)
+	})
+}
+
+// Scrolled to the top, the start callback runs, and the older turns it puts before the others leave the turn read in place, past the transcript's padding.
+func TestConversationLoadsOlderTurnsAtTheTopInPlace(t *testing.T) {
+	h := startHistory(t)
+	h.onLoad = func() {
+		if h.loads == 1 {
+			h.prependTurns(5)
+		}
+	}
+	h.app.Post(func() { h.state.Scroll().ScrollTo(core.Point{}, false) })
+	h.app.Settle()
+	if h.loads != 1 {
+		t.Fatalf("%d loads at the top, want 1", h.loads)
+	}
+	if !h.app.Exists("id:turn-95") {
+		t.Fatal("the older turns did not arrive")
+	}
+	viewport, turn := h.scroll().WindowFrame(), h.app.Find("id:turn-100").WindowFrame()
+	if math.Abs(float64(turn.Origin.Y-(viewport.Origin.Y+22))) > 1 {
+		t.Fatalf("turn 100 at %v, want where it was read, 22 points into the viewport at %v", turn.Origin.Y, viewport.Origin.Y)
+	}
+}
+
+// A page of older turns too short to leave the start's zone asks for the next, as the transcript's height changed while it stayed there.
+func TestConversationLoadsAgainAfterAShortPage(t *testing.T) {
+	h := startHistory(t)
+	h.onLoad = func() { h.prependTurns(1) }
+	// The user lands at the top in one move and stays there.
+	h.app.Post(func() { h.state.Scroll().ScrollTo(core.Point{}, false) })
+	h.app.Settle()
+	// Each page of one turn and its gap moves the anchored transcript 208 points down, so the fourth leaves the 600-point zone.
+	if h.loads != 3 {
+		t.Fatalf("%d loads, want 3: one at the top and one per page that left the transcript within a viewport of its start", h.loads)
+	}
+	if got := h.scroll().Offset.Y; got <= 600 {
+		t.Fatalf("offset %v, want past the zone once the loads stopped", got)
+	}
+}
+
+// A transcript that still fits asks for older turns again as each page arrives, though it does not scroll.
+func TestConversationLoadsAgainWhileItFits(t *testing.T) {
+	loads := 0
+	var turns *core.Signal[[]int]
+	app := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+		state := NewConversationState(cx)
+		turns = core.NewSignalFunc(cx, []int{100}, nil)
+		each := core.Each(turns.Get, func(n int) int { return n }, func(cx *core.Scope, n func() int, _ func() int) core.Node {
+			return core.View{TestID: "turn-" + strconv.Itoa(n()), Style: core.Style{Height: core.Pt(60)}}
+		})
+		return core.View{Style: core.Style{Height: core.Pt(600)}, Children: []core.Node{Conversation{State: state, JumpLabel: "Latest", TestID: "transcript",
+			OnLoadMoreAtStart: func() {
+				loads++
+				if loads < 3 {
+					turns.Update(func(t []int) []int { return append([]int{t[0] - 1}, t...) })
+				}
+			}, Children: []core.Node{each}}}}
+	})
+	app.Settle()
+	if loads != 3 || !app.Exists("id:turn-98") {
+		t.Fatalf("%d loads with %v, want 3: one as it opened fitting and one per page that left it fitting", loads, turns.GetUntracked())
 	}
 }
 

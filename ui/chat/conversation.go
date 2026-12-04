@@ -8,21 +8,14 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
-// The composer card's height with one line of draft and no attachments,
-// until a glass composer measures it, how far the edge's progressive blur
-// fades out beyond its bars, and how far a floating composer stays off the
-// bottom edge.
+// The composer card's height with one line of draft and no attachments, until a glass composer measures it, how far the edge's progressive blur fades out beyond its bars, and how far a floating composer stays off the bottom edge.
 const (
 	chatRestingCard core.Points = 96
 	chatEdgeFade    core.Points = 24
 	chatFloatMargin core.Points = 8
 )
 
-// ConversationState is a transcript's scrolling and its composer's
-// measurements. Keep one per transcript, and share it with the turns and
-// the glass composer in it. The transcript scrolls without virtualizing,
-// which keeps selection across turns, so the app bounds its history and
-// loads older turns with OnLoadMoreAtStart.
+// ConversationState is a transcript's scrolling and its composer's measurements. Keep one per transcript, and share it with the turns and the glass composer in it. The transcript scrolls without virtualizing, which keeps selection across turns, so the app bounds its history and loads older turns with OnLoadMoreAtStart.
 type ConversationState struct {
 	scroll                 *core.Ref
 	following              *core.Signal[bool]
@@ -34,14 +27,14 @@ type ConversationState struct {
 	// cx is the scope that renders the conversation once it shows, whose window may not be the one of the scope that made the state.
 	cx    *core.Scope
 	lastY core.Points
-	// nearStart is set once OnLoadMoreAtStart ran, until the transcript leaves its threshold.
-	nearStart bool
+	// viewport is the scroll view's height as it last reported a scroll, content the transcript's as last laid out, and loadedAt the transcript's as OnLoadMoreAtStart last ran, -1 once the transcript left its threshold.
+	viewport, content, loadedAt core.Points
 }
 
 // NewConversationState makes a state at the latest turn.
 func NewConversationState(cx *core.Scope) *ConversationState {
 	s := &ConversationState{scroll: &core.Ref{}, following: core.NewSignal(cx, true), composer: core.NewSignal(cx, core.Points(140)),
-		card: core.NewSignal(cx, chatRestingCard), footer: core.NewSignal(cx, core.Points(0)), composers: core.NewSignal(cx, 0), search: textview.NewSearch(cx), bar: &core.Ref{}, cx: cx}
+		card: core.NewSignal(cx, chatRestingCard), footer: core.NewSignal(cx, core.Points(0)), composers: core.NewSignal(cx, 0), search: textview.NewSearch(cx), bar: &core.Ref{}, cx: cx, loadedAt: -1}
 	// A search closed through Search().Close keeps no focus to give back, which a later Escape would take.
 	cx.Effect(func() {
 		if !s.search.IsOpen() {
@@ -70,8 +63,7 @@ func (s *ConversationState) StopFollowing() {
 // Scroll is the transcript's scroll view, for a bar over it (View.EdgeBar).
 func (s *ConversationState) Scroll() *core.Ref { return s.scroll }
 
-// ComposerHeight is the room the floating composer takes at the bottom,
-// for what the app overlays on an empty conversation.
+// ComposerHeight is the room the floating composer takes at the bottom, for what the app overlays on an empty conversation.
 func (s *ConversationState) ComposerHeight() core.Points { return s.composer.Get() }
 
 // Search returns the transcript's search, which Conversation and FloatingConversation provide to every TextView in their children and open with Mod+F in a find bar. An app opens and closes the bar with OpenSearch and CloseSearch, which give the focus back as Mod+F and Escape do; Search().Open and Close do not.
@@ -101,8 +93,7 @@ func (s *ConversationState) CloseSearch() {
 	s.search.Close()
 }
 
-// scrolled follows the user: moving up leaves the end, and reaching it
-// follows again. The content growing under a following view does not count.
+// scrolled follows the user: moving up leaves the end, and reaching it follows again. The content growing under a following view does not count.
 func (s *ConversationState) scrolled(e core.ScrollEvent) {
 	end := e.Offset.Y+e.Size.Height >= e.ContentSize.Height-2
 	switch {
@@ -114,21 +105,27 @@ func (s *ConversationState) scrolled(e core.ScrollEvent) {
 	s.lastY = e.Offset.Y
 }
 
-// scrolledNearStart runs load once each time the transcript comes within threshold viewports of its start (1 when 0) while the user has left the end, or while it all fits: not as it opens, before it reaches its end. Reports from before a scroll the transcript asked for applied do not count.
+// scrolledNearStart asks for older turns as the user scrolls (loadNearStart). Reports from before a scroll the transcript asked for applied do not count.
 func (s *ConversationState) scrolledNearStart(e core.ScrollEvent, threshold float32, load func()) {
 	if load == nil || e.Stale {
 		return
 	}
+	s.viewport = e.Size.Height
+	s.loadNearStart(e.Offset.Y, threshold, load)
+}
+
+// loadNearStart runs load as the transcript, scrolled to offset, is within threshold viewports of its start (1 when 0) while the user has left the end, or while it all fits: not as it opens, before it reaches its end. It runs once per approach, and again when the content's height changed while the transcript stayed there, as List's runs again when its count changed, so a page of older turns too short to leave the zone, or one that still fits, asks for the next.
+func (s *ConversationState) loadNearStart(offset core.Points, threshold float32, load func()) {
 	if threshold <= 0 {
 		threshold = 1
 	}
-	if e.Offset.Y > e.Size.Height*core.Points(threshold) {
-		s.nearStart = false
+	if offset > s.viewport*core.Points(threshold) {
+		s.loadedAt = -1
 		return
 	}
-	fits := e.ContentSize.Height <= e.Size.Height
-	if !s.nearStart && (fits || !s.following.GetUntracked()) {
-		s.nearStart = true
+	fits := s.content <= s.viewport
+	if s.content != s.loadedAt && (fits || !s.following.GetUntracked()) {
+		s.loadedAt = s.content
 		load()
 	}
 }
@@ -141,20 +138,22 @@ func (s *ConversationState) onScroll(threshold float32, load func()) func(core.S
 	}
 }
 
-// grown keeps a following transcript at its end.
-func (s *ConversationState) grown(core.Bounds) {
-	if s.following.GetUntracked() {
-		s.scroll.ScrollToEnd(false)
+// laidOut is the transcript's OnLayout: it keeps a following transcript at its end, notes its height, and asks for older turns again as a transcript that still fits changes height, which does not scroll it and so reports no scroll.
+func (s *ConversationState) laidOut(threshold float32, load func()) func(core.Bounds) {
+	return func(b core.Bounds) {
+		s.content = b.Size.Height
+		if s.following.GetUntracked() {
+			s.scroll.ScrollToEnd(false)
+		}
+		if load != nil && s.viewport > 0 && s.content <= s.viewport {
+			s.loadNearStart(0, threshold, load)
+		}
 	}
 }
 
-// Conversation is a bounded scroll viewport with a jump button, which
-// floats over it so showing it never changes the viewport's height. Give
-// its parent a bounded height. Label its button with JumpLabel. It follows
-// the end, and yields as the user scrolls up. ContentWidth caps the
-// transcript's reading width, centered; zero fills the conversation.
+// Conversation is a bounded scroll viewport with a jump button, which floats over it so showing it never changes the viewport's height. Give its parent a bounded height. Label its button with JumpLabel. It follows the end, and yields as the user scrolls up. ContentWidth caps the transcript's reading width, centered; zero fills the conversation.
 //
-// OnLoadMoreAtStart asks for older turns, as List's does: it runs once each time the user scrolls within LoadMoreAtStartThreshold viewports (1 when 0) of the start, and again only after leaving that zone. Turns the app then puts before the others, in an Each keyed by turn, keep the turn the user reads in place (Scroll.AnchorContent).
+// OnLoadMoreAtStart asks for older turns, as List's does: it runs once each time the user scrolls within LoadMoreAtStartThreshold viewports (1 when 0) of the start, again after leaving that zone and coming back, and again when the transcript's height changed while it stayed there, such as when a page of older turns arrived that left it there. Turns the app then puts before the others, in an Each keyed by turn, keep the turn the user reads in place (Scroll.AnchorContent).
 type Conversation struct {
 	State                    *ConversationState
 	JumpLabel                string
@@ -171,7 +170,7 @@ func (v Conversation) Render(cx *core.Scope) core.Node {
 	setupSearch(cx, s)
 	return core.View{TestID: v.TestID, Style: ui.FillRest, Children: []core.Node{
 		core.Scroll{Ref: s.scroll, OnScroll: s.onScroll(v.LoadMoreAtStartThreshold, v.OnLoadMoreAtStart), AnchorContent: true, Style: ui.FillRest, Children: []core.Node{
-			chatTranscript(s, v.ContentWidth, core.Edges{Top: 22, Right: 20, Bottom: 22, Left: 20}, v.Children, nil),
+			chatTranscript(s.laidOut(v.LoadMoreAtStartThreshold, v.OnLoadMoreAtStart), v.ContentWidth, core.Edges{Top: 22, Right: 20, Bottom: 22, Left: 20}, v.Children, nil),
 		}},
 		core.Show{When: func() bool { return !s.AtLatest() }, Then: func(cx *core.Scope) core.Node {
 			return chatJumpButton(cx, s, v.JumpLabel, func() core.Points { return ui.ButtonHeight/2 - 6 }, false)
@@ -181,16 +180,15 @@ func (v Conversation) Render(cx *core.Scope) core.Node {
 }
 
 // chatTranscript centers the turns in the reading width, 48 pt apart.
-func chatTranscript(s *ConversationState, width core.Points, pad core.Edges, children []core.Node, clearance func() core.Style) core.Node {
+func chatTranscript(laidOut func(core.Bounds), width core.Points, pad core.Edges, children []core.Node, clearance func() core.Style) core.Node {
 	column := []core.Node{core.View{Style: chatColumn(width).Merge(core.Style{Gap: 48}), Children: children}}
 	if clearance != nil {
 		column = append(column, core.View{Style: core.Style{FlexShrink: core.NoShrink}, StyleFunc: clearance})
 	}
-	return core.View{OnLayout: s.grown, Style: core.Style{MinWidth: core.Pt(0), FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, Padding: pad}, Children: column}
+	return core.View{OnLayout: laidOut, Style: core.Style{MinWidth: core.Pt(0), FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, Padding: pad}, Children: column}
 }
 
-// chatColumn is a reading column's style: the full width, capped at width
-// when it is positive.
+// chatColumn is a reading column's style: the full width, capped at width when it is positive.
 func chatColumn(width core.Points) core.Style {
 	st := core.Style{Width: core.Pct(100), MinWidth: core.Pt(0)}
 	if width > 0 {
@@ -199,8 +197,7 @@ func chatColumn(width core.Points) core.Style {
 	return st
 }
 
-// chatJumpButton is the jump to the latest turn: a 32-point circle, on
-// glass over a floating conversation, bottom points up.
+// chatJumpButton is the jump to the latest turn: a 32-point circle, on glass over a floating conversation, bottom points up.
 func chatJumpButton(cx *core.Scope, s *ConversationState, label string, bottom func() core.Points, glass bool) core.Node {
 	colors := tonesOf(cx)
 	button := base.Button{Label: label, OnPress: func(core.PressEvent) { s.JumpToLatest() },
@@ -226,8 +223,7 @@ func chatJumpButton(cx *core.Scope, s *ConversationState, label string, bottom f
 		Children:  []core.Node{ui.Tooltip{Text: label, Trigger: button}}}
 }
 
-// chatGlass is the composer's surface: Liquid Glass where the system has
-// it, else a blur of what is behind it, under tint.
+// chatGlass is the composer's surface: Liquid Glass where the system has it, else a blur of what is behind it, under tint.
 func chatGlass(tint core.Color) core.Style {
 	return core.Style{Background: tint, BackdropFilters: []core.Filter{core.Blur(24)}, GlassEffect: core.GlassRegular}
 }
@@ -243,17 +239,7 @@ func chatGlassEdge(cx *core.Scope, rim core.Color) core.Color {
 	return rim
 }
 
-// FloatingConversation lets the transcript scroll behind the composer,
-// leaving trailing room so the latest turn stays clear of it. The
-// transcript blurs progressively from the bottom edge up to the middle of
-// the composer card at rest, or the whole card on iOS, where nothing else
-// covers the transcript behind it, without following the card as it grows. Give
-// its parent a bounded height; Composer typically builds a Composer
-// with Glass set. It manages no title bar: TopInset clears a bar the host
-// overlays, which the transcript scrolls under. ContentWidth caps the
-// reading width of the transcript and the composer, centered; zero fills
-// the conversation. OnLoadMoreAtStart and LoadMoreAtStartThreshold are
-// Conversation's.
+// FloatingConversation lets the transcript scroll behind the composer, leaving trailing room so the latest turn stays clear of it. The transcript blurs progressively from the bottom edge up to the middle of the composer card at rest, or the whole card on iOS, where nothing else covers the transcript behind it, without following the card as it grows. Give its parent a bounded height; Composer typically builds a Composer with Glass set. It manages no title bar: TopInset clears a bar the host overlays, which the transcript scrolls under. ContentWidth caps the reading width of the transcript and the composer, centered; zero fills the conversation. OnLoadMoreAtStart and LoadMoreAtStartThreshold are Conversation's.
 type FloatingConversation struct {
 	State                    *ConversationState
 	JumpLabel                string
@@ -272,21 +258,17 @@ func (v FloatingConversation) Render(cx *core.Scope) core.Node {
 	setupSearch(cx, s)
 	inset := max(0, v.TopInset)
 	transparent := core.Style{Background: core.Transparent}
-	// Only the scroll view clips: the composer's glass and shadow reach past
-	// its margins.
+	// Only the scroll view clips: the composer's glass and shadow reach past its margins.
 	return core.View{TestID: v.TestID, Style: ui.FillRest, Children: []core.Node{
-		// A transparent background keeps the edge a bare blur: its usual tint
-		// would wash out the transcript.
+		// A transparent background keeps the edge a bare blur: its usual tint would wash out the transcript.
 		core.Scroll{Ref: s.scroll, OnScroll: s.onScroll(v.LoadMoreAtStartThreshold, v.OnLoadMoreAtStart), AnchorContent: true, EdgeEffects: core.EdgeEffects{Top: core.EdgeEffectSoft, Bottom: core.EdgeEffectSoft}, TestID: "chat-transcript",
 			Behavior: core.ScrollBehavior{KeyboardDismissMode: core.KeyboardDismissInteractive},
 			Style:    ui.FillRest.Merge(transparent), Children: []core.Node{
-				chatTranscript(s, v.ContentWidth, core.Edges{Top: 22 + inset, Right: 20, Left: 20}, v.Children, func() core.Style {
+				chatTranscript(s.laidOut(v.LoadMoreAtStartThreshold, v.OnLoadMoreAtStart), v.ContentWidth, core.Edges{Top: 22 + inset, Right: 20, Left: 20}, v.Children, func() core.Style {
 					return core.Style{Height: core.Pt(s.composer.Get() + 22)}
 				}),
 			}},
-		// The transcript blurs behind the footer and the card's lower half
-		// only while a composer stands there, so with none, such as once a
-		// conversation ends, its last lines stay sharp at the end.
+		// The transcript blurs behind the footer and the card's lower half only while a composer stands there, so with none, such as once a conversation ends, its last lines stay sharp at the end.
 		core.Show{When: func() bool { return s.composers.Get() > 0 }, Then: func(cx *core.Scope) core.Node {
 			return core.View{EdgeBar: core.EdgeBar{Scroll: s.scroll, Side: core.SideBottom}, PointerEvents: core.PointerEventsNone, TestID: "chat-edge",
 				Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)},
@@ -322,9 +304,7 @@ func setupSearch(cx *core.Scope, s *ConversationState) {
 	})
 }
 
-// FloatingMargin keeps a floating composer off the bottom edge: its footer,
-// footer points tall, may stand in the safe area, which holds nothing but
-// the home indicator, while the software keyboard hides it.
+// FloatingMargin keeps a floating composer off the bottom edge: its footer, footer points tall, may stand in the safe area, which holds nothing but the home indicator, while the software keyboard hides it.
 func FloatingMargin(cx *core.Scope, footer core.Points) core.Points {
 	env := cx.Env()
 	if env.KeyboardHeight() > 0 {
@@ -346,8 +326,7 @@ func floatingEdge(cx *core.Scope, footer, card core.Points) core.Points {
 	return max(0, reach+card/2-chatEdgeFade)
 }
 
-// FloatingEdgeBar blurs scroll, a view that scrolls under a resting floating
-// composer with a footer, as FloatingConversation blurs its transcript.
+// FloatingEdgeBar blurs scroll, a view that scrolls under a resting floating composer with a footer, as FloatingConversation blurs its transcript.
 func FloatingEdgeBar(cx *core.Scope, scroll *core.Ref) core.Node {
 	return core.View{EdgeBar: core.EdgeBar{Scroll: scroll, Side: core.SideBottom}, PointerEvents: core.PointerEventsNone,
 		Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)},
@@ -356,10 +335,7 @@ func FloatingEdgeBar(cx *core.Scope, scroll *core.Ref) core.Node {
 		}}
 }
 
-// GlassPanel is a compact card on the composer's glass, for status the
-// host floats over a conversation, such as command output or errors. Its
-// height follows its content. Flush lays the children edge to edge, clipped
-// to its inner corners, and StyleFunc merges over the surface's.
+// GlassPanel is a compact card on the composer's glass, for status the host floats over a conversation, such as command output or errors. Its height follows its content. Flush lays the children edge to edge, clipped to its inner corners, and StyleFunc merges over the surface's.
 type GlassPanel struct {
 	Children  []core.Node
 	Flush     bool

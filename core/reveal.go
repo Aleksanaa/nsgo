@@ -111,6 +111,9 @@ func (t *Tree) revealNode(n *node, box Bounds, opts RevealOptions) {
 		if to != sc.offset {
 			t.scrollTo(p, to, opts.Animated)
 		}
+		if len(t.scrollAnchors) > 0 {
+			t.revealedIn(p)
+		}
 		box.Origin.X -= to.X
 		box.Origin.Y -= to.Y
 	}
