@@ -246,7 +246,7 @@ func (p *player) atlasScratch(op *driver.DrawOp, imgSrc *driver.ImageSource, spr
 	cgContextConcatCTM(p.ctx, ctm.invert())
 	cgContextSetAlpha(p.ctx, 1)
 	setImageSampling(p.ctx, driver.ImageSamplingNearest)
-	p.draw(func() { cgContextDrawImage(p.ctx, Rect(float64(dxMin), float64(dyMin), float64(bw), float64(bh)), img) })
+	p.draw(p.shares(paintShaded), func() { cgContextDrawImage(p.ctx, Rect(float64(dxMin), float64(dyMin), float64(bw), float64(bh)), img) })
 	cgContextRestoreGState(p.ctx)
 	return true
 }

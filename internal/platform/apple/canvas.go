@@ -54,6 +54,8 @@ var (
 	cgContextSetTextMatrix       func(ctx uintptr, m affine)
 	cgContextSetTextDrawingMode  func(ctx uintptr, mode int32)
 	cgContextBeginTransparency   func(ctx, aux uintptr)
+	cgContextBeginTransparencyIn func(ctx uintptr, r CGRect, aux uintptr)
+	cgContextGetPathBoundingBox  func(ctx uintptr) CGRect
 	cgContextEndTransparency     func(ctx uintptr)
 	cgContextDrawImage           func(ctx uintptr, r CGRect, image uintptr)
 	cgContextClipToMask          func(ctx uintptr, r CGRect, mask uintptr)
@@ -134,6 +136,8 @@ func loadCanvas(cg uintptr) {
 	registerSyscall(&cgContextSetAllowsFontSubpixelQuantization, cg, "CGContextSetAllowsFontSubpixelQuantization")
 	registerSyscall(&cgContextSetShouldSubpixelQuantizeFonts, cg, "CGContextSetShouldSubpixelQuantizeFonts")
 	registerSyscall(&cgContextBeginTransparency, cg, "CGContextBeginTransparencyLayer")
+	reg(&cgContextBeginTransparencyIn, cg, "CGContextBeginTransparencyLayerWithRect")
+	reg(&cgContextGetPathBoundingBox, cg, "CGContextGetPathBoundingBox")
 	registerSyscall(&cgContextEndTransparency, cg, "CGContextEndTransparencyLayer")
 	addLines, addRects := symbol(cg, "CGContextAddLines"), symbol(cg, "CGContextAddRects")
 	cgContextAddLines = func(ctx uintptr, points []CGPoint) {
@@ -548,7 +552,7 @@ func (p *player) play(at int) {
 		cgContextSetShadowWithColor(ctx, shadowOffset(f(op.X), f(op.Y), p.host.BaseUp), f(op.R), p.cgColor(op.Color))
 		p.st().shadow = op.Color&0xff != 0
 	case driver.DrawClear:
-		p.draw(func() { cgContextClearRect(ctx, Rect(f(op.X), f(op.Y), f(op.W), f(op.H))) })
+		cgContextClearRect(ctx, Rect(f(op.X), f(op.Y), f(op.W), f(op.H)))
 	case driver.DrawFillText, driver.DrawStrokeText:
 		p.text(op)
 	case driver.DrawImage:
@@ -584,48 +588,109 @@ func (p *player) setDash(lengths []float64, phase float64) {
 	cgContextSetLineDash(p.ctx, st.phase, &st.dash[0], uintptr(len(st.dash)))
 }
 
-// drawing lets one canvas draw at a time across threads. Core Graphics
-// shares something between contexts while it draws, so draws in other
-// contexts on other threads at the same time take wrong shadow colors,
-// clips and stray marks (#3030), and without any shadow, a translucent
-// stroke followed by a translucent fill comes out dashed and in other
-// draws' colors (#3036). Recording, image decoding and pixel copies stay
-// parallel.
+// drawing lets one canvas at a time draw what takes state Core Graphics
+// shares across contexts, which draws in other contexts on other threads
+// at the same time corrupt: a solid color blended into partly covered
+// pixels, unless it is opaque and drawn plainly, takes their colors along
+// antialiased edges, as shapes, strokes and glyphs in a translucent color
+// or under alpha do (#3036); a shadow loses rows or takes their colors
+// (#3030), a transparency layer's as it ends too; and so may other
+// operators than source-over. Gradients, images, opaque fills, strokes and
+// text, and what a transparency layer holds, draw in parallel (#3182).
 var drawing sync.Mutex
 
+// A paint is what a draw paints, for whether it takes Core Graphics'
+// shared state.
+type paint uint8
+
+const (
+	// paintShaded is a gradient or an image.
+	paintShaded paint = iota
+	// paintOpaque is an opaque solid color.
+	paintOpaque
+	// paintShared always takes the shared state, as a translucent solid
+	// color does.
+	paintShared
+)
+
+// solid returns the paint of a draw in c.
+func solid(c driver.Color) paint {
+	if c&0xff != 0xff {
+		return paintShared
+	}
+	return paintOpaque
+}
+
+// shares reports whether a draw of pt takes Core Graphics' shared state.
+func (p *player) shares(pt paint) bool {
+	st := p.st()
+	return pt == paintShared || st.shadow || st.composite != driver.CompositeSourceOver ||
+		pt == paintOpaque && st.alpha < 1
+}
+
 // draw runs fn, which draws into the player's context, alone across
-// threads. It never nests.
-func (p *player) draw(fn func()) {
-	drawing.Lock()
-	defer drawing.Unlock()
+// threads when shared. It never nests.
+func (p *player) draw(shared bool, fn func()) {
+	if shared {
+		drawing.Lock()
+		defer drawing.Unlock()
+	}
 	fn()
 }
 
-// layered runs draw in a transparency layer when what it draws must be
-// composited as a whole: under an operator that clears outside the
-// shape, or a gradient under a shadow. The layer takes the shadow, alpha
-// and operator; inside, drawing is plain.
-func (p *player) layered(gradient bool, draw func()) {
+// layered runs draw, which paints pt, in a transparency layer when what
+// it draws must be composited as a whole: under an operator that clears
+// outside the shape, or a gradient under a shadow. The layer takes the
+// shadow, alpha and operator; inside, drawing is plain. When draw paints
+// only inside the current path, a gradient's layer under a shadow covers
+// only the path's bounds rather than the whole canvas, which gives the
+// same pixels.
+func (p *player) layered(gradient bool, pt paint, inPath bool, draw func()) {
 	st := p.st()
-	if !st.composite.Unbounded() && !(gradient && st.shadow) {
-		p.draw(draw)
+	unbounded := st.composite.Unbounded()
+	if !unbounded && !(gradient && st.shadow) {
+		p.draw(p.shares(pt), draw)
 		return
 	}
-	p.draw(func() {
-		cgContextBeginTransparency(p.ctx, 0)
+	var box CGRect
+	inPath = inPath && !unbounded
+	if inPath {
+		box = cgContextGetPathBoundingBox(p.ctx)
+	}
+	// Inside, the draw is plain and shares only what it paints; ending the
+	// layer composites it under the shadow and operator.
+	p.draw(pt == paintShared, func() {
+		if inPath {
+			cgContextBeginTransparencyIn(p.ctx, box, 0)
+		} else {
+			cgContextBeginTransparency(p.ctx, 0)
+		}
 		cgContextSaveGState(p.ctx)
 		cgContextSetBlendMode(p.ctx, 0)
 		cgContextSetAlpha(p.ctx, 1)
 		cgContextSetShadowWithColor(p.ctx, CGSize{}, 0, 0)
 		draw()
 		cgContextRestoreGState(p.ctx)
-		cgContextEndTransparency(p.ctx)
 	})
+	p.draw(st.shadow || st.composite != driver.CompositeSourceOver, func() { cgContextEndTransparency(p.ctx) })
+}
+
+// fillPaint returns the paint of a fill or stroke in color or g.
+func fillPaint(color driver.Color, g *driver.CanvasGradient) paint {
+	switch {
+	case g == nil:
+		return solid(color)
+	case g.Conic && cgContextDrawConicGradient == nil:
+		// conicWedges fills each wedge in a color of its own.
+		return paintShared
+	}
+	return paintShaded
 }
 
 func (p *player) fillPath(evenOdd bool) {
-	g := p.st().fillGrad
-	p.layered(g != nil, func() {
+	st := p.st()
+	g := st.fillGrad
+	p.layered(g != nil, fillPaint(st.fill, g), true, func() {
 		if g == nil {
 			if evenOdd {
 				cgContextEOFillPath(p.ctx)
@@ -646,8 +711,9 @@ func (p *player) fillPath(evenOdd bool) {
 }
 
 func (p *player) strokePath() {
-	g := p.st().strokeGrad
-	p.layered(g != nil, func() {
+	st := p.st()
+	g := st.strokeGrad
+	p.layered(g != nil, fillPaint(st.stroke, g), false, func() {
 		if g == nil {
 			cgContextStrokePath(p.ctx)
 			return
@@ -797,7 +863,13 @@ func (p *player) text(op *driver.DrawOp) {
 		}
 		cgContextSetTextDrawingMode(p.ctx, textFill)
 	}
-	p.layered(grad != nil, func() {
+	// Glyphs under a gradient draw in the color, then the gradient blends
+	// over them source-in.
+	pt := paintShared
+	if grad == nil {
+		pt = solid(color)
+	}
+	p.layered(grad != nil, pt, false, func() {
 		if grad == nil {
 			show()
 			return
@@ -891,7 +963,7 @@ func (p *player) image(op *driver.DrawOp) {
 }
 
 func (p *player) drawImage(src uintptr, x, y, w, h float64, sampling driver.ImageSampling) {
-	p.layered(false, func() {
+	p.layered(false, paintShaded, false, func() {
 		cgContextSaveGState(p.ctx)
 		// Images draw bottom up: flip them into the top-down space.
 		cgContextTranslateCTM(p.ctx, x, y+h)

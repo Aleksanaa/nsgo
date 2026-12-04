@@ -538,3 +538,126 @@ func TestWindowlessConcurrentPlainRenders(t *testing.T) {
 		}
 	}
 }
+
+// stageFrame is a 1080 by 1512 video frame of the kind NSGo Stage
+// rasterizes, moved by i: a gradient backdrop with two large radial glows, a
+// gradient card under a shadow, translucent shapes, a halo and rays, and
+// text (#3182).
+func stageFrame(i int) *core.Drawing {
+	const w, h = 1080, 1512
+	at := float32(i)
+	d := core.NewDrawing(PlatformTextEngine())
+	d.SetFillGradient(core.CanvasLinear(0, 0, w, h, core.GradientStop{Color: core.RGB(0x0b1020)}, core.GradientStop{Offset: 1, Color: core.RGB(0x302050)})).FillRect(0, 0, w, h)
+	d.SetFillGradient(core.CanvasRadial(300+at, 400, 0, 300+at, 400, 600, core.GradientStop{Color: core.RGBA(0x40a0ff, 0.6)}, core.GradientStop{Offset: 1, Color: core.RGBA(0x40a0ff, 0)})).FillRect(0, 0, w, h)
+	d.SetFillGradient(core.CanvasRadial(800, 1100-at, 0, 800, 1100-at, 700, core.GradientStop{Color: core.RGBA(0xff6080, 0.5)}, core.GradientStop{Offset: 1, Color: core.RGBA(0xff6080, 0)})).FillRect(0, 0, w, h)
+	d.Save().SetShadow(core.RGBA(0x000000, 0.45), 0, 16, 40)
+	d.SetFillGradient(core.CanvasLinear(140, 300, 940, 900, core.GradientStop{Color: core.RGB(0xf0f4ff)}, core.GradientStop{Offset: 1, Color: core.RGB(0xc8d4f0)}))
+	d.BeginPath().RoundRect(140, 300+at, 800, 600, 48).Fill().Restore()
+	d.Save().SetShadow(core.RGBA(0x102040, 0.3), 0, 8, 24).SetFillColor(core.RGBA(0x3080e0, 0.7))
+	for k := range 3 {
+		d.BeginPath().RoundRect(180+float32(k*250), 980+at, 220, 160, 28).Fill()
+	}
+	d.Restore()
+	cx, cy := float32(w/2), float32(600)+at
+	for k := range 4 {
+		d.Save().SetAlpha(0.2 + float32(k)*0.1).SetStrokeColor(core.RGB(0x80d0ff)).SetLineWidth(4)
+		d.BeginPath().Ellipse(cx, cy, 200+float32(k*24), 200+float32(k*24)).Stroke().Restore()
+	}
+	d.SetLineCap(core.CapRound).SetLineWidth(6).SetStrokeColor(core.RGB(0xffd070))
+	for k := range 36 {
+		sin, cos := math.Sincos(float64(k)*2*math.Pi/36 + float64(at)/100)
+		d.BeginPath().MoveTo(cx+float32(cos*320), cy+float32(sin*320)).LineTo(cx+float32(cos*380), cy+float32(sin*380)).Stroke()
+	}
+	d.SetFillColor(core.RGB(0x1a2040)).FillText("NSGo Stage", 200, 420+at, core.Font{Size: 96, Weight: 700})
+	d.SetFillColor(core.RGBA(0xffffff, 0.8)).FillText("Rendered in parallel", 220, 1300, core.Font{Size: 56})
+	return d
+}
+
+// BenchmarkWindowlessStageFrames renders stageFrame one at a time and from
+// every core at once, reporting frames a second.
+func BenchmarkWindowlessStageFrames(b *testing.B) {
+	if PlatformTextEngine() == nil {
+		b.Skip("no windowless text/canvas engine available on this host")
+	}
+	size := core.Size{Width: 1080, Height: 1512}
+	b.Run("serial", func(b *testing.B) {
+		d := stageFrame(0)
+		for b.Loop() {
+			if _, err := Render(d, size, 1); err != nil {
+				b.Fatal(err)
+			}
+		}
+		b.ReportMetric(float64(b.N)/b.Elapsed().Seconds(), "frames/s")
+	})
+	b.Run("parallel", func(b *testing.B) {
+		b.RunParallel(func(pb *testing.PB) {
+			d := stageFrame(0)
+			for pb.Next() {
+				if _, err := Render(d, size, 1); err != nil {
+					b.Error(err)
+					return
+				}
+			}
+		})
+		b.ReportMetric(float64(b.N)/b.Elapsed().Seconds(), "frames/s")
+	})
+}
+
+// Stage's frames, with shadows of their own colors on opaque shapes, an
+// opaque fill under multiply and an image under alpha, rendered at once
+// match their renders one at a time (#3182).
+func TestWindowlessConcurrentStageFrames(t *testing.T) {
+	requireWindowlessHost(t)
+	if testing.Short() {
+		t.Skip("renders large drawings many times")
+	}
+	const n = 10
+	pixels := image.NewRGBA(image.Rect(0, 0, 64, 48))
+	for y := range 48 {
+		for x := range 64 {
+			a := uint8((x + y) % 7 * 255 / 6)
+			pixels.SetRGBA(x, y, color.RGBA{R: uint8(x * 4 * int(a) / 255), G: uint8(y * 5 * int(a) / 255), B: a / 2, A: a})
+		}
+	}
+	drawings := make([]*core.Drawing, n)
+	for i := range drawings {
+		d := stageFrame(i)
+		d.Save().SetShadow(core.RGBA(uint32(i*0x0b3a71)&0xffffff, 0.6), 4, 6, 12).SetFillColor(core.RGB(0x20c080))
+		for k := range 4 {
+			d.BeginPath().RoundRect(100+float32(k*220), 160, 160, 90, 20).Fill()
+		}
+		d.Restore()
+		d.Save().SetComposite(core.CompositeMultiply).SetFillColor(core.RGB(uint32(0x80ff40 + i*0x0f0f)))
+		d.BeginPath().Ellipse(540, 1200, 300, 120).Fill().Restore()
+		d.Save().SetAlpha(0.5 + float32(i)*0.04)
+		d.DrawImageIn(core.ImageSource{Pixels: pixels}, 60.5+float32(i), 1380.25, 133.3, 97.7)
+		d.Restore()
+		drawings[i] = d
+	}
+	size := core.Size{Width: 1080, Height: 1512}
+	want := make([][]byte, n)
+	for i, d := range drawings {
+		img, err := Render(d, size, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want[i] = img.Pix
+	}
+	for round := range 4 {
+		got := make([][]byte, n)
+		var jobs sync.WaitGroup
+		for i, d := range drawings {
+			jobs.Go(func() {
+				if img, err := Render(d, size, 1); err == nil {
+					got[i] = img.Pix
+				}
+			})
+		}
+		jobs.Wait()
+		for i := range got {
+			if !bytes.Equal(got[i], want[i]) {
+				t.Errorf("round %d: drawing %d differs from its serial render", round, i)
+			}
+		}
+	}
+}

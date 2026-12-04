@@ -137,7 +137,7 @@ func (p *player) atlasCG(op *driver.DrawOp, sprites driver.AtlasSprites, im *loa
 		cgContextScaleCTM(ctx, 1, -1)
 		setImageSampling(ctx, op.Sampling)
 		alpha := st.alpha
-		p.draw(func() {
+		p.draw(p.shares(paintShaded), func() {
 			for _, sprite := range sprites {
 				tile, temporary := im.crop(sprite.Rect, untinted)
 				if tile == 0 {
@@ -168,7 +168,7 @@ func (p *player) atlasCG(op *driver.DrawOp, sprites driver.AtlasSprites, im *loa
 		c, s := float64(t.SCos), float64(t.SSin)
 		cgContextSaveGState(ctx)
 		cgContextSetAlpha(ctx, st.alpha*float64(sprite.Alpha))
-		p.layered(false, func() {
+		p.layered(false, paintShaded, false, func() {
 			setImageSampling(ctx, op.Sampling)
 			// Local sprite transform followed by the image's vertical flip.
 			cgContextConcatCTM(ctx, affine{A: c, B: s, C: s, D: -c, X: float64(t.TX) - s*h, Y: float64(t.TY) + c*h})
