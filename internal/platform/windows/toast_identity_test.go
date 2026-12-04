@@ -9,11 +9,27 @@ import (
 func TestToastActivationPreservesCompleteIDs(t *testing.T) {
 	for _, id := range []string{"chat:42", " chat:42 \t\n", "\u3000", "a;b&n=2;id=c", "日本語 🦊 ", strings.Repeat("long-id:", 40)} {
 		for _, launch := range []string{toastLaunch(id), "id=" + id} {
-			got, press := parseToastActivationArgs(launch)
-			if got != id || press != launch {
-				t.Errorf("parse %q = (%q, %q), want (%q, %q)", launch, got, press, id, launch)
+			got, action, press := parseToastActivationArgs(launch)
+			if got != id || action != "" || press != launch {
+				t.Errorf("parse %q = (%q, %q, %q), want (%q, \"\", %q)", launch, got, action, press, id, launch)
 			}
 		}
+	}
+}
+
+func TestToastActionLaunchCarriesTheActionAndTheID(t *testing.T) {
+	for _, id := range []string{"chat:42", "a;b&n=2;id=c", "日本語 🦊 "} {
+		launch := toastLaunch(id)
+		for _, action := range []string{"allow", "a;id=x", "100% ✓", " "} {
+			args := toastActionLaunch(launch, action)
+			got, gotAction, press := parseToastActivationArgs(args)
+			if got != id || gotAction != action || press != args || press == launch {
+				t.Errorf("parse %q = (%q, %q, %q), want (%q, %q, %q)", args, got, gotAction, press, id, action, args)
+			}
+		}
+	}
+	if id, action, _ := parseToastActivationArgs("n=1;a=%zz;id=x"); id != "" || action != "" {
+		t.Errorf("a malformed action parsed as (%q, %q)", id, action)
 	}
 }
 

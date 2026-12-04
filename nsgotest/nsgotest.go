@@ -547,7 +547,7 @@ type App struct {
 	// responseTree is the surface whose batch is being applied, which the platform's answers to what it asked go back to; guideAnswer answers the permission guide shown, to the surface that asked for it (answerer).
 	responseTree *core.Tree
 	guideAnswer  func(driver.Event)
-	// granted are the permissions GrantPermission turned on, which on a target the test answers from then on (target.syncAnswers); notificationPress is how PressNotification reaches the app there, set once the test showed a notification in the platform's place.
+	// granted are the permissions GrantPermission turned on, which on a target the test answers from then on (target.syncAnswers); notificationPress is how PressNotification and ChooseNotificationAction reach the app there, set once the test showed a notification in the platform's place.
 	granted           map[core.Permission]bool
 	notificationPress func(driver.Event)
 	// menus are the application menus the surfaces set, by tree, nil under a target; menuBar is the surface that sent one last, menuTree the one Menu came from, dockTree the one that set DockMenu and popupTree the one that shows PopupMenu, where choosing their items goes.

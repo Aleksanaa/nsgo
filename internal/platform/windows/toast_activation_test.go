@@ -39,7 +39,7 @@ func TestParseToastActivationArgs(t *testing.T) {
 		{"action=invoice-42", "", ""},
 		{"n=1a;action=invoice-42", "", ""},
 	} {
-		if id, press := parseToastActivationArgs(test.args); id != test.id || press != test.press {
+		if id, action, press := parseToastActivationArgs(test.args); id != test.id || action != "" || press != test.press {
 			t.Errorf("parseToastActivationArgs(%q) = %q, %q, want %q, %q", test.args, id, press, test.id, test.press)
 		}
 	}
@@ -52,7 +52,7 @@ func TestToastLaunch(t *testing.T) {
 		t.Fatalf("two toasts of one ID launch alike: %q", a)
 	}
 	for _, launch := range []string{a, b} {
-		if id, press := parseToastActivationArgs(launch); id != "chat:42" || press != launch {
+		if id, action, press := parseToastActivationArgs(launch); id != "chat:42" || action != "" || press != launch {
 			t.Errorf("parseToastActivationArgs(%q) = %q, %q, want %q, %q", launch, id, press, "chat:42", launch)
 		}
 	}

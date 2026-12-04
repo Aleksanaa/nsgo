@@ -959,6 +959,9 @@ func (a *App) apply(b *driver.MountBatch) {
 			if shown {
 				d := it.Notification
 				n := core.Notification{ID: d.ID, Title: d.Title, Body: d.Body, Silent: d.Silent, At: d.At, Repeat: core.NotificationRepeat(d.Repeat)}
+				for _, a := range d.Actions {
+					n.Actions = append(n.Actions, core.NotificationAction(a))
+				}
 				a.PendingNotifications = slices.DeleteFunc(a.PendingNotifications, func(o core.Notification) bool { return o.ID == n.ID })
 				if n.At.IsZero() {
 					a.showNotification(n)
@@ -1880,6 +1883,33 @@ func (a *App) PressNotification(id string) {
 		}
 	} else {
 		a.post(driver.Event{Kind: driver.EventNotificationPress, Text: id})
+	}
+	a.Settle()
+}
+
+// ChooseNotificationAction has the user choose the action called action of the notification called id, typing text into it when it is a reply action, which closes the notification, and settles.
+func (a *App) ChooseNotificationAction(id, action, text string) {
+	a.t.Helper()
+	i := slices.IndexFunc(a.Notifications, func(n core.Notification) bool { return n.ID == id })
+	if i < 0 {
+		a.t.Fatalf("nsgotest: no notification %q shows", id)
+	}
+	j := slices.IndexFunc(a.Notifications[i].Actions, func(o core.NotificationAction) bool { return o.ID == action })
+	if j < 0 {
+		a.t.Fatalf("nsgotest: notification %q has no action %q", id, action)
+	}
+	if text != "" && !a.Notifications[i].Actions[j].Reply {
+		a.t.Fatalf("nsgotest: action %q of notification %q takes no reply", action, id)
+	}
+	a.Notifications = slices.Delete(a.Notifications, i, i+1)
+	ev := driver.Event{Kind: driver.EventNotificationPress, Text: id, Data: &driver.NotificationResponse{ActionID: action, Text: text}}
+	if a.target != nil {
+		// The platform shows no notification the test showed in its place, nor one to act on.
+		if a.notificationPress != nil {
+			a.notificationPress(ev)
+		}
+	} else {
+		a.post(ev)
 	}
 	a.Settle()
 }

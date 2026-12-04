@@ -249,9 +249,26 @@ func toastActivationCallbackRelease(c *toastActivationCallback) uintptr {
 	}
 	return uintptr(n)
 }
-func toastActivationCallbackActivate(_ *toastActivationCallback, _ *uint16, args *uint16, _ uintptr, _ uint32) uintptr {
-	if id, press := parseToastActivationArgs(wideString(args)); id != "" && toastPresses.first(press, time.Now()) {
-		dispatchToastActivation(id)
+
+// toastInputData is a NOTIFICATION_USER_INPUT_DATA: the ID of an input of the toast and what the user typed into it.
+type toastInputData struct {
+	key, value *uint16
+}
+
+func toastActivationCallbackActivate(_ *toastActivationCallback, _ *uint16, args *uint16, data *toastInputData, count uint32) uintptr {
+	if id, action, press := parseToastActivationArgs(wideString(args)); id != "" && toastPresses.first(press, time.Now()) {
+		var inputs []toastInputData
+		if data != nil && count > 0 {
+			inputs = unsafe.Slice(data, count)
+		}
+		dispatchToastActivation(toastActivationEvent(id, action, func(key string) string {
+			for _, in := range inputs {
+				if wideString(in.key) == key {
+					return wideString(in.value)
+				}
+			}
+			return ""
+		}))
 	}
 	return sOK
 }
@@ -291,7 +308,7 @@ var toastActivation struct {
 	sync.Mutex
 	window  *window
 	engine  *engine.Engine
-	pending []string
+	pending []driver.Event
 	clsid   guid
 	cookie  uint32
 	factory *toastClassFactory
@@ -306,11 +323,11 @@ func beginToastActivation(w *window) {
 func attachToastActivation(w *window, e *engine.Engine) {
 	toastActivation.Lock()
 	toastActivation.window, toastActivation.engine = w, e
-	pending := append([]string(nil), toastActivation.pending...)
+	pending := append([]driver.Event(nil), toastActivation.pending...)
 	toastActivation.pending = nil
 	toastActivation.Unlock()
-	for _, id := range pending {
-		dispatchToastActivation(id)
+	for _, ev := range pending {
+		dispatchToastActivation(ev)
 	}
 }
 
@@ -322,17 +339,18 @@ func endToastActivation(w *window) {
 	toastActivation.Unlock()
 }
 
-func dispatchToastActivation(id string) {
+// dispatchToastActivation hands ev, a press of a toast or of one of its buttons, to the engine, or keeps it until one runs, and brings the window to the front for a press of the toast.
+func dispatchToastActivation(ev driver.Event) {
 	toastActivation.Lock()
 	e, w := toastActivation.engine, toastActivation.window
 	if e == nil {
-		toastActivation.pending = append(toastActivation.pending, id)
+		toastActivation.pending = append(toastActivation.pending, ev)
 	}
 	toastActivation.Unlock()
 	if e != nil {
-		e.Dispatch(driver.Event{Kind: driver.EventNotificationPress, Text: id})
+		e.Dispatch(ev)
 	}
-	if w != nil {
+	if w != nil && ev.Data == nil {
 		w.post(func() {
 			showWindow.Call(w.hwnd, swRestore)
 			setForegroundWindow.Call(w.hwnd)

@@ -118,6 +118,9 @@ type Environment struct {
 	CanUseGameServices bool
 	// ScheduledNotifications says ItemShowNotification schedules a notification for a later At, natively where the platform offers a schedule or while the app runs elsewhere.
 	ScheduledNotifications bool
+	// NotificationActions says a Notification's Actions show as its buttons, and NotificationReply that a reply action takes typed text.
+	NotificationActions bool
+	NotificationReply   bool
 	// CanMakeWindowsTransparent says SurfaceConfig.Transparent and WindowSetTransparent show what is behind the surface's window wherever the app draws nothing, and CanSkipTaskbar that SurfaceConfig.SkipTaskbar and WindowSetSkipTaskbar keep it off the taskbar; both false without a desktop window of the surface's own (an embedded view, the app's own hidden surface, a panel, a tray icon), and where the platform or session has no way (see desktop.CanMakeWindowsTransparent and desktop.CanSkipTaskbar).
 	CanMakeWindowsTransparent bool
 	CanSkipTaskbar            bool

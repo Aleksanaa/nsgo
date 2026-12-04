@@ -536,6 +536,20 @@ type Notification struct {
 	Silent          bool
 	At              time.Time
 	Repeat          NotificationRepeat
+	Actions         []NotificationAction
+}
+
+// NotificationAction is a notification's button, as core's.
+type NotificationAction struct {
+	ID, Title        string
+	Destructive      bool
+	Reply            bool
+	ReplyPlaceholder string
+}
+
+// NotificationResponse is EventNotificationPress's Data when the user chose one of the notification's actions: its ID, and the text typed into a reply action.
+type NotificationResponse struct {
+	ActionID, Text string
 }
 
 // NotificationRepeat is how a scheduled notification shows again, as core's.

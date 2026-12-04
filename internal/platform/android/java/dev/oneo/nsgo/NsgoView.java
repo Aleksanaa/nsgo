@@ -3602,6 +3602,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             mounted = true;
             notificationPressed(pressedEarly);
             pressedEarly = null;
+            Notifications.listen(getContext(), this);
             for (String link : linksEarly) openLink(link);
             linksEarly.clear();
             for (String share : sharesEarly) receiveShare(share);
@@ -4220,8 +4221,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 boolean silent = in.readUnsignedByte() != 0;
                 long at = in.readLong();
                 int repeat = in.readUnsignedByte();
-                boolean shown = at == 0 ? Notifications.showNow(getContext(), activity(), nid, title, body, silent)
-                        : Notifications.schedule(getContext(), nid, title, body, silent, at, repeat);
+                String actions = Protocol.readString(in);
+                boolean shown = at == 0 ? Notifications.showNow(getContext(), activity(), nid, title, body, silent, actions)
+                        : Notifications.schedule(getContext(), nid, title, body, silent, actions, at, repeat);
                 event(Protocol.EVENT_NOTIFICATION, 0, count, 0, 0, "", 0, 0, 0, 0, 0, 0, 0, null, 0, 0, false, "", shown);
                 break;
             }
@@ -5909,6 +5911,21 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             return;
         }
         event(Protocol.EVENT_NOTIFICATION_PRESS, 0, 0, 0, 0, id);
+    }
+
+    /**
+     * Reports the user's choice of the action called action of the notification called id, with the reply typed into it, and whether the engine runs to hear it.
+     */
+    boolean notificationAction(String id, String action, String text) {
+        if (!mounted || engine == null || !engine.isAlive()) return false;
+        String data;
+        try {
+            data = new JSONObject().put("action", action).put("text", text).toString();
+        } catch (JSONException e) {
+            return false;
+        }
+        event(Protocol.EVENT_NOTIFICATION_PRESS, 0, 0, 0, 0, id, 0, 0, 0, 0, 0, 0, 0, null, 0, 0, false, data, false);
+        return true;
     }
 
     /** The last accepted invocation, available even before the first mount. */

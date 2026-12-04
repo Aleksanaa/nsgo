@@ -1109,7 +1109,13 @@ func (t *Tree) surfaceEvent(ev driver.Event) bool {
 			t.within(t.root, func() { rt.purchaseUpdated(*tr) })
 		}
 	case driver.EventNotificationPress:
-		t.within(t.root, func() { rt.notificationPressed(ev.Text) })
+		if r, ok := ev.Data.(*driver.NotificationResponse); ok && r.ActionID != "" {
+			t.within(t.root, func() {
+				rt.notificationActed(NotificationResponse{NotificationID: ev.Text, ActionID: r.ActionID, Text: r.Text})
+			})
+		} else {
+			t.within(t.root, func() { rt.notificationPressed(ev.Text) })
+		}
 	case driver.EventQuitRequest:
 		t.within(t.root, func() { rt.quitRequest(ev.Count, ev.Forced) })
 	default:

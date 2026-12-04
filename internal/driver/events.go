@@ -235,9 +235,7 @@ const (
 	// EventNotification answers ItemNotificationPermission and
 	// ItemShowNotification Count.
 	EventNotification
-	// EventNotificationPress reports that the user pressed the
-	// notification whose ID is Text, the one that started the app
-	// included.
+	// EventNotificationPress reports that the user pressed the notification whose ID is Text, the one that started the app included, or chose one of its actions: then Data is a *NotificationResponse.
 	EventNotificationPress
 	// EventBiometric answers an ItemBiometricAvailability or
 	// ItemBiometricAuthenticate request: Index is a kind or result.

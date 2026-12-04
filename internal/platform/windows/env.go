@@ -137,6 +137,9 @@ func (w *window) environment() driver.Environment {
 
 		// The toast notifier's schedule, with daily and weekly repeats chained while the app runs and rearmed on launch.
 		ScheduledNotifications: true,
+		// A toast's buttons and text inputs.
+		NotificationActions: true,
+		NotificationReply:   true,
 
 		// An embedding host owns its window, and the app's own surface and a tray icon's show in none, as on macOS.
 		CanQuickLook:      w.showsOwnWindow(),

@@ -647,7 +647,10 @@ func readEnvironmentCapabilities(r *reader) (driver.Environment, byte, byte) {
 
 		// The runtime's alarms show them, its receiver setting them again after a reboot.
 		ScheduledNotifications: true,
-		Gamepads:               true,
+		// Its notifications' actions, a reply's text through RemoteInput.
+		NotificationActions: true,
+		NotificationReply:   true,
+		Gamepads:            true,
 	}
 	flags := r.byte()
 	env.Dark = flags&1 != 0
@@ -838,11 +841,39 @@ func readEvent(r *reader) (uint32, driver.Event, string) {
 		// A web view's platform failure carries its domain in data and its code in index.
 		ev.Data, ev.Index, data = &driver.WebFailure{Domain: data, Code: ev.Index}, 0, ""
 	}
+	if ev.Kind == driver.EventNotificationPress && data != "" {
+		// The choice of one of the notification's actions carries the action and the reply typed in data.
+		var r struct{ Action, Text string }
+		if json.Unmarshal([]byte(data), &r) == nil && r.Action != "" {
+			ev.Data = &driver.NotificationResponse{ActionID: r.Action, Text: r.Text}
+		}
+		data = ""
+	}
 	if ev.Kind == driver.EventAccessibilityAction && data != "" {
 		// A canvas node action carries its node ID in data and optional progress flag in finished.
 		ev.CanvasNode, ev.HasValue, ev.Finished, data = data, ev.Finished, false, ""
 	}
 	return from, ev, data
+}
+
+// notificationActionsJSON is a notification's actions as Notifications.show reads and a scheduled one keeps them, "" for none.
+func notificationActionsJSON(actions []driver.NotificationAction) string {
+	if len(actions) == 0 {
+		return ""
+	}
+	type action struct {
+		ID          string `json:"id"`
+		Title       string `json:"title"`
+		Destructive bool   `json:"destructive,omitempty"`
+		Reply       bool   `json:"reply,omitempty"`
+		Placeholder string `json:"placeholder,omitempty"`
+	}
+	list := make([]action, len(actions))
+	for i, a := range actions {
+		list[i] = action{a.ID, a.Title, a.Destructive, a.Reply, a.ReplyPlaceholder}
+	}
+	b, _ := json.Marshal(list)
+	return string(b)
 }
 
 // decodeWheelEvent unpacks EventWheel's Android wire layout: Delta travels in

@@ -101,6 +101,7 @@ var (
 
 	cbNotificationAction    uintptr
 	cbNotificationClosed    uintptr
+	cbNotificationReplied   uintptr
 	cbGlobalHotKeyResponse  uintptr
 	cbGlobalHotKeyActivated uintptr
 	cbColorPickResponse     uintptr
@@ -183,6 +184,7 @@ func init() {
 	cbWaylandExported = newCallback(waylandExportedCallback)
 	cbNotificationAction = newCallback(notificationActionCallback)
 	cbNotificationClosed = newCallback(notificationClosedCallback)
+	cbNotificationReplied = newCallback(notificationRepliedCallback)
 	cbGlobalHotKeyResponse = newCallback(globalHotKeyResponse)
 	cbGlobalHotKeyActivated = newCallback(globalHotKeyActivated)
 	cbColorPickResponse = newCallback(colorPickResponse)

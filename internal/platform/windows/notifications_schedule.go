@@ -25,28 +25,30 @@ type toastScheduleFile struct {
 }
 
 type persistedToast struct {
-	ID      string                    `json:"id"`
-	Title   string                    `json:"title"`
-	Body    string                    `json:"body,omitempty"`
-	Silent  bool                      `json:"silent,omitempty"`
-	At      time.Time                 `json:"at"`
-	Repeat  driver.NotificationRepeat `json:"repeat"`
-	Hour    int                       `json:"hour"`
-	Minute  int                       `json:"minute"`
-	Second  int                       `json:"second"`
-	Weekday time.Weekday              `json:"weekday"`
+	ID      string                      `json:"id"`
+	Title   string                      `json:"title"`
+	Body    string                      `json:"body,omitempty"`
+	Silent  bool                        `json:"silent,omitempty"`
+	At      time.Time                   `json:"at"`
+	Repeat  driver.NotificationRepeat   `json:"repeat"`
+	Hour    int                         `json:"hour"`
+	Minute  int                         `json:"minute"`
+	Second  int                         `json:"second"`
+	Weekday time.Weekday                `json:"weekday"`
+	Actions []driver.NotificationAction `json:"actions,omitempty"`
 
 	seq uint64
 }
 
 func (p persistedToast) notification() driver.Notification {
 	return driver.Notification{
-		ID:     p.ID,
-		Title:  p.Title,
-		Body:   p.Body,
-		Silent: p.Silent,
-		At:     p.At,
-		Repeat: p.Repeat,
+		ID:      p.ID,
+		Title:   p.Title,
+		Body:    p.Body,
+		Silent:  p.Silent,
+		At:      p.At,
+		Repeat:  p.Repeat,
+		Actions: p.Actions,
 	}
 }
 
@@ -131,6 +133,7 @@ func (m *toastRepeatManager) Schedule(n driver.Notification) bool {
 		Minute:  min,
 		Second:  sec,
 		Weekday: wd,
+		Actions: n.Actions,
 	}
 	seq, armed := m.sched.Schedule(driver.Notification{
 		ID:     n.ID,

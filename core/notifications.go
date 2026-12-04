@@ -52,6 +52,27 @@ type Notification struct {
 	At time.Time
 	// Repeat shows it again and again, at At's time of day, its clock reading in At's location, which the device keeps to in its own time zone, and for NotificationWeekly on At's weekday: first at the next such time after now, whatever At's date. It needs At.
 	Repeat NotificationRepeat
+	// Actions are the buttons it shows, in order, where Env.CanNotificationActions says the platform does; elsewhere it shows without them. Choosing one calls OnNotificationAction's handlers and closes the notification, without bringing the app to the front.
+	Actions []NotificationAction
+}
+
+// NotificationAction is a button of a notification (Notification.Actions).
+type NotificationAction struct {
+	// ID is the app's name for it, which NotificationResponse.ActionID reports, and Title its label.
+	ID, Title string
+	// Destructive marks it as one that deletes or refuses, which macOS, iOS and watchOS show in red and Windows 11 as a critical button.
+	Destructive bool
+	// Reply lets the user type a reply, which NotificationResponse.Text reports, where Env.CanNotificationReply says the platform does; elsewhere it is a plain button. ReplyPlaceholder is the hint the empty field shows.
+	Reply            bool
+	ReplyPlaceholder string
+}
+
+// NotificationResponse is the user's choice of a notification's action (OnNotificationAction).
+type NotificationResponse struct {
+	// NotificationID is the notification's ID and ActionID the action's.
+	NotificationID, ActionID string
+	// Text is what the user typed into a reply action, "" for another.
+	Text string
 }
 
 // NotificationRepeat is how often a scheduled notification shows (Notification.Repeat).
@@ -66,8 +87,8 @@ const (
 	NotificationWeekly
 )
 
-// ErrNotification is ShowNotification's error for a notification without an ID or a title, or with a Repeat it does not know or no At to repeat.
-var ErrNotification = errors.New("nsgo: a notification needs an ID and a title, and a repeated one a time")
+// ErrNotification is ShowNotification's error for a notification without an ID or a title, with a Repeat it does not know or no At to repeat, or with an action without an ID or a title or with another's ID.
+var ErrNotification = errors.New("nsgo: a notification needs an ID and a title, a repeated one a time, and each action an ID of its own and a title")
 
 // NotificationPermission answers done with whether the app may show notifications, without asking the user. On macOS checking uses the notification center as asking does, so from then on the app's Dock badge shows only while the user allows its badges.
 func (cx *Scope) NotificationPermission(done func(NotificationPermission)) {
@@ -106,10 +127,17 @@ func (cx *Scope) notificationPermission(ask bool, done func(NotificationPermissi
 	})
 }
 
-// ShowNotification shows n, also while the app is in front, or schedules it for its At or Repeat, and answers done, when not nil, with whether the system took it: false without the permission, and for a scheduled one where Env.CanScheduleNotifications is false. It returns ErrNotification, calling no done, for n without an ID or a title, or with a Repeat but no At.
+// ShowNotification shows n, also while the app is in front, or schedules it for its At or Repeat, and answers done, when not nil, with whether the system took it: false without the permission, and for a scheduled one where Env.CanScheduleNotifications is false. It returns ErrNotification, calling no done, for n without an ID or a title, with a Repeat but no At, or with an action without an ID or a title or with another's ID.
 func (cx *Scope) ShowNotification(n Notification, done func(shown bool)) error {
 	if n.ID == "" || n.Title == "" || n.Repeat > NotificationWeekly || n.Repeat != NotificationOnce && n.At.IsZero() {
 		return ErrNotification
+	}
+	actions := make([]driver.NotificationAction, len(n.Actions))
+	for i, a := range n.Actions {
+		if a.ID == "" || a.Title == "" || slices.ContainsFunc(n.Actions[:i], func(o NotificationAction) bool { return o.ID == a.ID }) {
+			return ErrNotification
+		}
+		actions[i] = driver.NotificationAction(a)
 	}
 	answer := func(shown bool) {
 		if done != nil {
@@ -122,6 +150,9 @@ func (cx *Scope) ShowNotification(n Notification, done func(shown bool)) error {
 		return nil
 	}
 	dn := driver.Notification{ID: n.ID, Title: n.Title, Body: n.Body, Silent: n.Silent, Repeat: driver.NotificationRepeat(n.Repeat)}
+	if len(actions) > 0 {
+		dn.Actions = actions
+	}
 	if now := cx.WallTime(); n.Repeat != NotificationOnce {
 		dn.At = nextRepeat(n.At, n.Repeat, now)
 	} else if n.At.After(now) {
@@ -173,10 +204,7 @@ type notificationPressHandler struct {
 	fn    func(id string)
 }
 
-// OnNotificationPress runs fn, while the current owner lives, with the ID
-// of a notification the user pressed, which brings the app to the front.
-// Presses that came before any handler, as the one that started the app,
-// go to the first one registered.
+// OnNotificationPress runs fn, while the current owner lives, with the ID of a notification the user pressed, which brings the app to the front. Presses that came before any handler, as the one that started the app, go to the first one registered. The choice of one of its actions goes to OnNotificationAction instead.
 func (cx *Scope) OnNotificationPress(fn func(id string)) {
 	if cx.denied(serviceNotifications, "") {
 		return
@@ -208,5 +236,43 @@ func (rt *runtime) notificationPressed(id string) {
 	}
 	for _, h := range slices.Clone(rt.notificationPresses) {
 		rt.tree.within(h.owner, func() { h.fn(id) })
+	}
+}
+
+type notificationActionHandler struct {
+	owner *Scope
+	fn    func(NotificationResponse)
+}
+
+// OnNotificationAction runs fn, while the current owner lives, with the action of a notification (Notification.Actions) the user chose, and the reply typed into a reply action. Choices that came before any handler, as one that started the app, go to the first one registered. On Android a choice made while the app does not run reaches it as it next starts.
+func (cx *Scope) OnNotificationAction(fn func(NotificationResponse)) {
+	if cx.denied(serviceNotifications, "") {
+		return
+	}
+	rt := cx.rt
+	h := &notificationActionHandler{owner: cx.current(), fn: fn}
+	rt.notificationActions = append(rt.notificationActions, h)
+	h.owner.addCleanup(func() {
+		rt.notificationActions = slices.DeleteFunc(rt.notificationActions, func(o *notificationActionHandler) bool { return o == h })
+	})
+	if rs := rt.actionsPending; len(rs) > 0 {
+		rt.actionsPending = nil
+		// Not while the caller builds its view: the handler may well change what it shows.
+		h.owner.Post(func() {
+			for _, r := range rs {
+				h.fn(r)
+			}
+		})
+	}
+}
+
+// notificationActed hands the choice of a notification's action to the handlers, or keeps it for the first one.
+func (rt *runtime) notificationActed(r NotificationResponse) {
+	if len(rt.notificationActions) == 0 {
+		rt.actionsPending = append(rt.actionsPending, r)
+		return
+	}
+	for _, h := range slices.Clone(rt.notificationActions) {
+		rt.tree.within(h.owner, func() { h.fn(r) })
 	}
 }

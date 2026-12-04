@@ -1,6 +1,6 @@
 ---
 title: 通知
-description: 请求显示通知的权限，显示、定时和关闭通知，在应用图标上显示数字和任务进度并接收点按。
+description: 请求显示通知的权限，显示、定时和关闭通知，为通知加上按钮和回复，在应用图标上显示数字和任务进度并接收点按。
 group: 平台功能
 order: 45
 ---
@@ -58,6 +58,36 @@ cx.OnNotificationPress(func(id string) { openChat(strings.TrimPrefix(id, "chat:"
 ```
 
 从 Android 13 起请求权限的 Android 应用要在 `nsgo.yaml` 的 `android.permissions` 中列出 `android.permission.POST_NOTIFICATIONS`。
+
+## 按钮和回复
+
+`Actions` 为通知加上按钮，让用户不打开应用就能在通知上作答。选择其中一个会关闭通知，并以 `core.NotificationResponse` 调用 `cx.OnNotificationAction` 的函数：通知的 `ID`、按钮的 `ID`，以及 `Reply` 按钮里输入的 `Text`。它让应用留在原处，无论在后台还是未运行：macOS 和 iOS 会为此在后台启动应用，Windows 上由安装程序放进开始菜单的快捷方式启动；在任何处理函数注册之前的选择，包括启动应用的那一次，会交给第一个注册的处理函数。在 Android 上，应用未运行时做出的选择会在它下次启动时送达。点按通知本身仍交给 `OnNotificationPress`。`Destructive` 在 Apple 平台上把按钮显示为红色，在 Windows 11 上显示为警示按钮。
+
+```go
+cx.OnNotificationAction(func(r core.NotificationResponse) {
+	switch r.ActionID {
+	case "allow", "deny":
+		answerTool(r.NotificationID, r.ActionID == "allow")
+	case "reply":
+		sendMessage(r.NotificationID, r.Text)
+	}
+})
+cx.ShowNotification(core.Notification{ID: "tool:42", Title: "运行 `make test`？", Actions: []core.NotificationAction{
+	{ID: "allow", Title: "允许一次"},
+	{ID: "deny", Title: "拒绝", Destructive: true},
+	{ID: "reply", Title: "回复", Reply: true, ReplyPlaceholder: "告诉智能体"},
+}}, nil)
+```
+
+| 平台 | 按钮 | 回复 |
+| --- | --- | --- |
+| macOS、iOS、watchOS（在应用包中） | 支持 | 支持 |
+| Android | 支持 | 支持 |
+| Windows | 最多五个 | 支持 |
+| Linux | 通知服务器列出 `actions` 时 | 第一个回复按钮，在服务器列出 `inline-reply` 时，如 KDE Plasma |
+| tvOS、Web、小程序 | 不支持 | 不支持 |
+
+`cx.Env().CanNotificationActions()` 和 `cx.Env().CanNotificationReply()` 说明当前平台支持哪些；不显示按钮的地方，通知不带按钮显示；不支持回复的地方，回复按钮是普通按钮，`Text` 为空，所以要在应用里也提供同样的选择。Web 页面的通知没有按钮，浏览器只为 service worker 的通知显示按钮。对于没有 ID 或标题、或与其他按钮 ID 重复的按钮，`ShowNotification` 返回 `core.ErrNotification`。测试用 `app.ChooseNotificationAction(id, action, text)` 选择 `app.Notifications` 中某条通知的按钮，就像 `app.PressNotification` 点按通知一样。
 
 ## 图标角标
 

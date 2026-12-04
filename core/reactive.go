@@ -253,6 +253,9 @@ type runtime struct {
 	// keeps those pressed before any did.
 	notificationPresses []*notificationPressHandler
 	pressesPending      []string
+	// notificationActions hear notifications' actions chosen, and actionsPending keeps those chosen before any did.
+	notificationActions []*notificationActionHandler
+	actionsPending      []NotificationResponse
 	// purchaseUpdates hear transactions the store updates, and updatesPending keeps those updated before any did.
 	purchaseUpdates []*purchaseUpdateHandler
 	updatesPending  []Transaction

@@ -134,6 +134,8 @@ func (w *window) environment() driver.Environment {
 
 		// org.freedesktop.Notifications has no schedule, so scheduled notifications are kept while the app runs.
 		ScheduledNotifications: true,
+		NotificationActions:    notifyCapabilities()["actions"],
+		NotificationReply:      notifyCapabilities()["actions"] && notifyCapabilities()["inline-reply"],
 
 		// X11 positions windows and asks its window manager for stacking; a Wayland compositor chooses both for an ordinary toplevel.
 		CanPlaceWindows:        w.canPlace(),

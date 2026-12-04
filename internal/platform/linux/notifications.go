@@ -3,6 +3,7 @@
 package linux
 
 import (
+	"strings"
 	"sync"
 
 	"github.com/ebitengine/purego"
@@ -10,7 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-// System notifications through the desktop's notification server, org.freedesktop.Notifications on the session bus, which GNOME, KDE and the other desktops run: a notification of an app's ID replaces the server's one of that ID, and its default action is its press. The server needs no permission, so the app may show them where one runs. The badge goes to launchers that follow Unity's LauncherEntry API; others show none.
+// System notifications through the desktop's notification server, org.freedesktop.Notifications on the session bus, which GNOME, KDE and the other desktops run: a notification of an app's ID replaces the server's one of that ID, its default action is its press, and its actions are the others, keyed "a:" and their ID, where the server lists "actions" in its capabilities. The first reply action is the server's inline reply where it lists "inline-reply", as KDE Plasma does, whose NotificationReplied signal brings the text. The server needs no permission, so the app may show them where one runs. The badge goes to launchers that follow Unity's LauncherEntry API; others show none.
 
 var (
 	gVariantNewUint32              func(v uint32) uintptr
@@ -47,17 +48,40 @@ const (
 	notifyIface = "org.freedesktop.Notifications"
 )
 
-// notices maps the app's notification IDs to the server's and back, and
-// keeps the window whose engine hears the presses: the first that showed
-// one. The server's calls run off the main thread, its signals on it.
+// notices maps the app's notification IDs to the server's and back, the server's to the ID of their inline reply action, and keeps the window whose engine hears the presses: the first that showed one. The server's calls run off the main thread, its signals on it.
 var notices struct {
 	mu         sync.Mutex
 	server     map[string]uint32
 	app        map[uint32]string
+	reply      map[uint32]string
 	window     *window
 	subscribed bool
 	scheduler  *linuxNotificationScheduler
 }
+
+// notifyActionKey prefixes an action's ID in the key the server reports it by, apart from its "default" and "inline-reply".
+const notifyActionKey = "a:"
+
+// notifyCapabilities are the capabilities the notification server lists, read once: none where no server runs.
+var notifyCapabilities = sync.OnceValue(func() map[string]bool {
+	bindNotifications()
+	caps := map[string]bool{}
+	bus := sessionBus()
+	if bus == 0 {
+		return caps
+	}
+	reply := dbusCall(bus, notifyName, notifyPath, notifyIface, "GetCapabilities")
+	if reply == 0 {
+		return caps
+	}
+	defer gVariantUnref(reply)
+	list := gVariantGetChildValue(reply, 0)
+	defer gVariantUnref(list)
+	for _, c := range variantStringArray(list) {
+		caps[c] = true
+	}
+	return caps
+})
 
 func noticeScheduler() *linuxNotificationScheduler {
 	notices.mu.Lock()
@@ -144,10 +168,12 @@ func (w *window) notify(it *driver.MountItem) {
 	}
 	if !notices.subscribed {
 		notices.subscribed = true
-		notices.server, notices.app = map[string]uint32{}, map[uint32]string{}
+		notices.server, notices.app, notices.reply = map[string]uint32{}, map[uint32]string{}, map[uint32]string{}
 		if bus := sessionBus(); bus != 0 {
 			gDBusConnectionSignalSubscribe(bus, cstr(notifyName), cstr(notifyIface), cstr("ActionInvoked"),
 				cstr(notifyPath), nil, 0, cbNotificationAction, 0, 0)
+			gDBusConnectionSignalSubscribe(bus, cstr(notifyName), cstr(notifyIface), cstr("NotificationReplied"),
+				cstr(notifyPath), nil, 0, cbNotificationReplied, 0, 0)
 			gDBusConnectionSignalSubscribe(bus, cstr(notifyName), cstr(notifyIface), cstr("NotificationClosed"),
 				cstr(notifyPath), nil, 0, cbNotificationClosed, 0, 0)
 		}
@@ -277,6 +303,22 @@ func showNotice(bus uintptr, appID string, n driver.Notification) bool {
 	if n.Silent {
 		hints = append(hints, gVariantNewDictEntry(str("suppress-sound"), gVariantNewVariant(gVariantNewBoolean(1))))
 	}
+	caps := notifyCapabilities()
+	var replyAction string
+	for _, a := range n.Actions {
+		if !caps["actions"] {
+			break
+		}
+		if a.Reply && replyAction == "" && caps["inline-reply"] {
+			replyAction = a.ID
+			actions = append(actions, str("inline-reply"), str(a.Title))
+			if a.ReplyPlaceholder != "" {
+				hints = append(hints, gVariantNewDictEntry(str("x-kde-reply-placeholder-text"), gVariantNewVariant(str(a.ReplyPlaceholder))))
+			}
+			continue
+		}
+		actions = append(actions, str(notifyActionKey+a.ID), str(a.Title))
+	}
 	reply := dbusCall(bus, notifyName, notifyPath, notifyIface, "Notify",
 		str(appID), gVariantNewUint32(replaces), str(appID), str(n.Title), str(n.Body),
 		gVariantNewArray(0, &actions[0], uintptr(len(actions))),
@@ -291,7 +333,11 @@ func showNotice(bus uintptr, appID string, n driver.Notification) bool {
 	gVariantUnref(reply)
 	notices.mu.Lock()
 	delete(notices.app, replaces)
+	delete(notices.reply, replaces)
 	notices.server[n.ID], notices.app[id] = id, n.ID
+	if replyAction != "" {
+		notices.reply[id] = replyAction
+	}
 	notices.mu.Unlock()
 	return true
 }
@@ -307,23 +353,51 @@ func noticeOf(params uintptr) (uint32, string) {
 	return id, notices.app[id]
 }
 
-// notificationActionCallback hears ActionInvoked: the default action is
-// a press, which brings the window to the front.
+// notificationActionCallback hears ActionInvoked: the default action is a press, which brings the window to the front, and another the choice of one of the notification's actions, which leaves it where it is.
 func notificationActionCallback(conn, sender, path, iface, signal, params, data uintptr) {
-	id, appID := noticeOf(params)
-	if appID == "" || variantString(params, 1) != "default" {
+	key := variantString(params, 1)
+	if key == "default" {
+		if w, appID := takeNotice(params); w != nil {
+			gtkWindowPresent(w.win)
+			w.engine.Dispatch(driver.Event{Kind: driver.EventNotificationPress, Text: appID})
+		}
+	} else if action, ok := strings.CutPrefix(key, notifyActionKey); ok {
+		if w, appID := takeNotice(params); w != nil {
+			w.engine.Dispatch(driver.Event{Kind: driver.EventNotificationPress, Text: appID, Data: &driver.NotificationResponse{ActionID: action}})
+		}
+	}
+}
+
+// notificationRepliedCallback hears NotificationReplied, the text the user sent from the notification's inline reply.
+func notificationRepliedCallback(conn, sender, path, iface, signal, params, data uintptr) {
+	id, _ := noticeOf(params)
+	notices.mu.Lock()
+	action := notices.reply[id]
+	notices.mu.Unlock()
+	if action == "" {
 		return
+	}
+	if w, appID := takeNotice(params); w != nil {
+		w.engine.Dispatch(driver.Event{Kind: driver.EventNotificationPress, Text: appID, Data: &driver.NotificationResponse{ActionID: action, Text: variantString(params, 1)}})
+	}
+}
+
+// takeNotice forgets the app's notification a signal's parameters name first, which the user acted on, and returns the window whose engine hears it, nil when the app did not show it or no window listens.
+func takeNotice(params uintptr) (*window, string) {
+	id, appID := noticeOf(params)
+	if appID == "" {
+		return nil, ""
 	}
 	notices.mu.Lock()
 	w := notices.window
 	delete(notices.server, appID)
 	delete(notices.app, id)
+	delete(notices.reply, id)
 	notices.mu.Unlock()
 	if w == nil || w.closing || w.engine == nil {
-		return
+		return nil, ""
 	}
-	gtkWindowPresent(w.win)
-	w.engine.Dispatch(driver.Event{Kind: driver.EventNotificationPress, Text: appID})
+	return w, appID
 }
 
 // notificationClosedCallback hears NotificationClosed and forgets the
@@ -338,5 +412,6 @@ func notificationClosedCallback(conn, sender, path, iface, signal, params, data 
 		delete(notices.server, appID)
 	}
 	delete(notices.app, id)
+	delete(notices.reply, id)
 	notices.mu.Unlock()
 }

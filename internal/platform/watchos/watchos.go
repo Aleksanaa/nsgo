@@ -251,6 +251,8 @@ func (s *surface) environment(scale float64, safe driver.Edges, flags uint32) dr
 	env.Battery = apple.ProcessBattery()
 	// watchOS's notification center schedules once, daily and weekly notifications natively.
 	env.ScheduledNotifications = apple.NotificationsAvailable()
+	env.NotificationActions = apple.NotificationsAvailable()
+	env.NotificationReply = apple.NotificationsAvailable()
 	env.Speak = apple.SpeakAvailable()
 	env.CanRenderDrawings = true
 	return env

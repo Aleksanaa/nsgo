@@ -6,15 +6,20 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.app.RemoteInput;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
 import android.service.notification.StatusBarNotification;
+import java.lang.ref.WeakReference;
 import java.util.Calendar;
 import java.util.Map;
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -26,6 +31,8 @@ import org.json.JSONObject;
  * with the notification's ID. Android has no badge count of its own:
  * launchers mark an app with notifications showing, and the count goes
  * with those shown after it is set.
+ *
+ * A notification's actions are its buttons, whose presses are broadcasts to NotificationReceiver, a reply's with a RemoteInput: they reach the running Go process without bringing the app's activity back, and while the app does not run they wait in its preferences until it next starts.
  *
  * A notification scheduled for later is kept in the app's preferences and shown by an AlarmManager alarm, which NotificationReceiver hears without starting the app's Go: inexact by default, as setAndAllowWhileIdle may defer it within Doze's windows, and exact where the app's manifest asks for SCHEDULE_EXACT_ALARM or USE_EXACT_ALARM and the system lets it. A repeated one sets its next alarm as it shows. Android forgets alarms on a reboot and a force stop, so the receiver sets them again after a boot and the runtime as the app starts.
  */
@@ -41,6 +48,13 @@ final class Notifications {
     /** The preferences the scheduled notifications are kept in, by ID, and the action of their alarms' broadcasts. */
     private static final String PENDING = "nsgo.notifications.pending";
     static final String ALARM = "dev.oneo.nsgo.NOTIFICATION_ALARM";
+    /** The broadcast of an action's press, the extra naming the action and the key of a reply's text. */
+    static final String ACTION = "dev.oneo.nsgo.NOTIFICATION_ACTION";
+    private static final String EXTRA_ACTION = "dev.oneo.nsgo.notification.action", REPLY = "dev.oneo.nsgo.notification.reply";
+    /** The preferences the actions chosen while the app did not run wait in. */
+    private static final String RESPONSES = "nsgo.notifications.responses", KEPT = "kept";
+    /** The view whose engine hears the actions chosen: the activity's, once it mounts. */
+    static WeakReference<NsgoView> listener;
     /** How a scheduled notification repeats, as the driver's NotificationRepeat. */
     private static final int ONCE = 0, DAILY = 1, WEEKLY = 2;
 
@@ -97,13 +111,13 @@ final class Notifications {
     }
 
     /** Shows a notification now, replacing one of its ID, shown or scheduled; whether the system took it. */
-    static boolean showNow(Context context, Activity activity, String id, String title, String body, boolean silent) {
+    static boolean showNow(Context context, Activity activity, String id, String title, String body, boolean silent, String actions) {
         unschedule(context, id);
-        return show(context, activity, id, title, body, silent);
+        return show(context, activity, id, title, body, silent, actions);
     }
 
     /** Shows a notification, replacing one of its ID; whether the system took it. */
-    static boolean show(Context context, Activity activity, String id, String title, String body, boolean silent) {
+    static boolean show(Context context, Activity activity, String id, String title, String body, boolean silent, String actions) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null || permission(context) != Protocol.NOTIFICATIONS_GRANTED) return false;
         String channel = silent ? SILENT : CHANNEL;
@@ -120,6 +134,7 @@ final class Notifications {
                 .setContentIntent(pressIntent(context, activity, id));
         if (!body.isEmpty()) b.setContentText(body);
         if (badge > 0) b.setNumber(badge);
+        addActions(context, b, id, actions, icon != 0 ? icon : android.R.drawable.ic_dialog_info);
         try {
             manager.notify(id, 0, b.build());
         } catch (RuntimeException e) {
@@ -152,11 +167,11 @@ final class Notifications {
     /**
      * Schedules a notification to show at at, in Unix milliseconds, and again each day or week after as repeat says, replacing a scheduled one of its ID; whether the system took it, which needs the permission now.
      */
-    static boolean schedule(Context context, String id, String title, String body, boolean silent, long at, int repeat) {
+    static boolean schedule(Context context, String id, String title, String body, boolean silent, String actions, long at, int repeat) {
         if (permission(context) != Protocol.NOTIFICATIONS_GRANTED) return false;
         JSONObject n = new JSONObject();
         try {
-            n.put("title", title).put("body", body).put("silent", silent).put("at", at).put("repeat", repeat);
+            n.put("title", title).put("body", body).put("silent", silent).put("actions", actions).put("at", at).put("repeat", repeat);
         } catch (JSONException e) {
             return false;
         }
@@ -182,7 +197,7 @@ final class Notifications {
     static void fire(Context context, String id) {
         JSONObject n = scheduled(context, id);
         if (n == null) return;
-        show(context, null, id, n.optString("title"), n.optString("body"), n.optBoolean("silent"));
+        show(context, null, id, n.optString("title"), n.optString("body"), n.optBoolean("silent"), n.optString("actions"));
         next(context, id, n, System.currentTimeMillis());
     }
 
@@ -268,6 +283,83 @@ final class Notifications {
             return new JSONObject(kept);
         } catch (JSONException e) {
             return null;
+        }
+    }
+
+    /**
+     * Adds a notification's actions, the JSON array the engine sends, as its buttons: each a broadcast to NotificationReceiver with the notification's ID and its own, whose data keeps every pair's intent apart, and a reply's with a RemoteInput, whose intent the system must be able to fill in.
+     */
+    private static void addActions(Context context, Notification.Builder b, String id, String actions, int icon) {
+        if (actions == null || actions.isEmpty()) return;
+        JSONArray list;
+        try {
+            list = new JSONArray(actions);
+        } catch (JSONException e) {
+            return;
+        }
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject a = list.optJSONObject(i);
+            if (a == null) continue;
+            String action = a.optString("id"), title = a.optString("title");
+            boolean reply = a.optBoolean("reply");
+            Intent intent = new Intent(ACTION, new Uri.Builder().scheme("nsgo-notification-action").appendPath(id).appendPath(action).build(),
+                    context, NotificationReceiver.class);
+            intent.putExtra(EXTRA, id).putExtra(EXTRA_ACTION, action);
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (!reply) {
+                flags |= PendingIntent.FLAG_IMMUTABLE;
+            } else if (Build.VERSION.SDK_INT >= 31) {
+                flags |= PendingIntent.FLAG_MUTABLE;
+            }
+            Notification.Action.Builder ab = new Notification.Action.Builder(Icon.createWithResource(context, icon), title,
+                    PendingIntent.getBroadcast(context, 0, intent, flags));
+            if (reply) {
+                String hint = a.optString("placeholder");
+                ab.addRemoteInput(new RemoteInput.Builder(REPLY).setLabel(hint.isEmpty() ? title : hint).build());
+            }
+            b.addAction(ab.build());
+        }
+    }
+
+    /**
+     * Hears the press of a notification's action, NotificationReceiver's broadcast: takes the notification away, as the press answered it, and hands the action and the reply typed to the activity's view while its engine runs, or keeps them for the next start.
+     */
+    static void acted(Context context, Intent intent) {
+        String id = intent.getStringExtra(EXTRA), action = intent.getStringExtra(EXTRA_ACTION);
+        if (id == null || action == null) return;
+        String text = "";
+        Bundle input = RemoteInput.getResultsFromIntent(intent);
+        CharSequence typed = input == null ? null : input.getCharSequence(REPLY);
+        if (typed != null) text = typed.toString();
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        if (manager != null) manager.cancel(id, 0);
+        NsgoView view = listener == null ? null : listener.get();
+        if (view != null && view.notificationAction(id, action, text)) return;
+        SharedPreferences prefs = context.getSharedPreferences(RESPONSES, Context.MODE_PRIVATE);
+        try {
+            JSONArray kept = new JSONArray(prefs.getString(KEPT, "[]"));
+            kept.put(new JSONObject().put("id", id).put("action", action).put("text", text));
+            prefs.edit().putString(KEPT, kept.toString()).commit();
+        } catch (JSONException e) {
+            // A response that cannot be kept is lost, as one of a stopped app would be.
+        }
+    }
+
+    /** Makes view the one that hears actions chosen, handing it those chosen while the app did not run. */
+    static void listen(Context context, NsgoView view) {
+        listener = new WeakReference<>(view);
+        SharedPreferences prefs = context.getSharedPreferences(RESPONSES, Context.MODE_PRIVATE);
+        String kept = prefs.getString(KEPT, null);
+        if (kept == null) return;
+        prefs.edit().remove(KEPT).commit();
+        try {
+            JSONArray list = new JSONArray(kept);
+            for (int i = 0; i < list.length(); i++) {
+                JSONObject r = list.getJSONObject(i);
+                view.notificationAction(r.optString("id"), r.optString("action"), r.optString("text"));
+            }
+        } catch (JSONException e) {
+            // Unreadable responses are dropped.
         }
     }
 

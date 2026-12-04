@@ -1367,6 +1367,8 @@ func (s *surface) environment() driver.Environment {
 
 		// The center serves only an app in a bundle.
 		ScheduledNotifications: apple.NotificationsAvailable(),
+		NotificationActions:    apple.NotificationsAvailable(),
+		NotificationReply:      apple.NotificationsAvailable(),
 
 		// An embedding host owns its window.
 		CanSetWindowLevel: !s.embedded && s.window != 0,

@@ -1,6 +1,6 @@
 ---
 title: Notifications
-description: Ask to show notifications, show, schedule and close them, count them and show a task's progress on the app's icon and hear presses.
+description: Ask to show notifications, show, schedule and close them, give them buttons and replies, count them and show a task's progress on the app's icon and hear presses.
 group: Platform features
 order: 45
 ---
@@ -58,6 +58,36 @@ cx.OnNotificationPress(func(id string) { openChat(strings.TrimPrefix(id, "chat:"
 ```
 
 An Android app asking from Android 13 lists `android.permission.POST_NOTIFICATIONS` in `nsgo.yaml`'s `android.permissions`.
+
+## Actions and replies
+
+`Actions` gives a notification buttons, so the user answers from the notification without opening the app. Choosing one closes the notification and runs `cx.OnNotificationAction`'s function with a `core.NotificationResponse`: the notification's `ID`, the action's `ID`, and for a `Reply` action the `Text` typed into it. It leaves the app where it is, in the background or not running: macOS and iOS start the app in the background for it, and on Windows the installer's Start menu shortcut does; choices that come before any handler, the one that started the app included, reach the first one registered. On Android a choice made while the app does not run reaches it as it next starts. A press of the notification itself still goes to `OnNotificationPress`. `Destructive` shows a button in red on Apple platforms and as a critical button on Windows 11.
+
+```go
+cx.OnNotificationAction(func(r core.NotificationResponse) {
+	switch r.ActionID {
+	case "allow", "deny":
+		answerTool(r.NotificationID, r.ActionID == "allow")
+	case "reply":
+		sendMessage(r.NotificationID, r.Text)
+	}
+})
+cx.ShowNotification(core.Notification{ID: "tool:42", Title: "Run `make test`?", Actions: []core.NotificationAction{
+	{ID: "allow", Title: "Allow once"},
+	{ID: "deny", Title: "Deny", Destructive: true},
+	{ID: "reply", Title: "Reply", Reply: true, ReplyPlaceholder: "Tell the agent"},
+}}, nil)
+```
+
+| Platform | Buttons | Replies |
+| --- | --- | --- |
+| macOS, iOS, watchOS (in an app bundle) | yes | yes |
+| Android | yes | yes |
+| Windows | up to five | yes |
+| Linux | where the notification server lists `actions` | the first reply action, where the server lists `inline-reply`, as KDE Plasma's does |
+| tvOS, the web, mini programs | no | no |
+
+`cx.Env().CanNotificationActions()` and `cx.Env().CanNotificationReply()` say which this platform does; where buttons do not show, the notification shows without them, and where replies do not, a reply action is a plain button whose `Text` is empty, so offer the same choices in the app. The web's page notifications have no buttons, which browsers show only for a service worker's. `ShowNotification` returns `core.ErrNotification` for an action without an ID or a title, or with another's ID. A test chooses an action of a notification in `app.Notifications` with `app.ChooseNotificationAction(id, action, text)`, as `app.PressNotification` presses one.
 
 ## Badge
 
