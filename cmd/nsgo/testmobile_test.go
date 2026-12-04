@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -275,5 +276,88 @@ func TestSimulatorCloseUninstallsTheTestBuild(t *testing.T) {
 	want := "simctl terminate simulator dev.example.app.nsgotest\nsimctl terminate simulator dev.example.app.nsgotest\nsimctl uninstall simulator dev.example.app.nsgotest\n"
 	if string(data) != want {
 		t.Fatalf("xcrun calls:\n%s\nwant:\n%s", data, want)
+	}
+}
+
+// The device's log can hand a test's result line to its exit mark after the
+// stream ended, as a test that skipped on Android does: the run must report
+// the skip the log kept instead of failing with an exit code of 0.
+func TestReadAndroidMarkedRunRestoresTheResultTheStreamMissed(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX shell stub for adb")
+	}
+	dump := strings.Join([]string{
+		"launch noise",
+		"nsgo-test-start t1",
+		"=== RUN   TestFast",
+		"scroll_test.go:13: checks a desktop mouse and touchpad, unavailable on android",
+		"--- SKIP: TestFast (0.00s)",
+		"PASS",
+		"nsgo-test-exit t1 0",
+	}, "\n") + "\n"
+	adb := filepath.Join(t.TempDir(), "adb")
+	script := "#!/bin/sh\ncat <<'EOF'\n" + dump + "EOF\n"
+	if err := os.WriteFile(adb, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		stream string
+	}{
+		{"start mark seen", "nsgo-test-start t1\n=== RUN   TestFast\nnsgo-test-exit t1 0\n"},
+		{"start mark lost", "=== RUN   TestFast\nnsgo-test-exit t1 0\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out strings.Builder
+			code, err := readAndroidMarkedRun(context.Background(), strings.NewReader(tc.stream), "t1", &out,
+				device{adb: adb, serial: "emu"}, func() error { return errors.New("ended") }, nil, func() {
+					t.Error("stopped the stream")
+				})
+			if err != nil || code != 0 {
+				t.Fatalf("code %d, err %v", code, err)
+			}
+			if got := parseTestOutput("TestFast", 0, out.String(), code, nil); got.Status != "skip" {
+				t.Fatalf("status %q, out %q", got.Status, out.String())
+			}
+		})
+	}
+}
+
+func TestAndroidLogRest(t *testing.T) {
+	withStart := strings.Join([]string{
+		"launch noise",
+		"nsgo-test-start t1",
+		"=== RUN   TestFast",
+		"--- SKIP: TestFast (0.00s)",
+		"nsgo-test-exit t1 0",
+	}, "\n") + "\n"
+	// A run whose start mark the log lost keeps its launch noise.
+	withoutStart := strings.Join([]string{
+		"launch noise",
+		"=== RUN   TestFast",
+		"--- SKIP: TestFast (0.00s)",
+		"nsgo-test-exit t1 0",
+	}, "\n") + "\n"
+	// A log that never held this run's marks is another run's.
+	otherRun := strings.Join([]string{
+		"launch noise",
+		"=== RUN   TestFast",
+		"--- SKIP: TestFast (0.00s)",
+		"nsgo-test-exit old 0",
+	}, "\n") + "\n"
+	for _, tc := range []struct {
+		name, dump, streamed, want string
+	}{
+		{"after the start mark", withStart, "=== RUN   TestFast\n", "--- SKIP: TestFast (0.00s)\n"},
+		{"before the start mark", withoutStart, "launch noise\n=== RUN   TestFast\n", "--- SKIP: TestFast (0.00s)\n"},
+		{"nothing streamed", withStart, "", "=== RUN   TestFast\n--- SKIP: TestFast (0.00s)\n"},
+		{"a stream the log disagrees with", withStart, "other output\n", ""},
+		{"another run's log", otherRun, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := androidLogRest("t1", tc.streamed, tc.dump); got != tc.want {
+				t.Fatalf("rest %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

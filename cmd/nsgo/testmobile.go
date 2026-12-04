@@ -73,6 +73,11 @@ type markedRunResult struct {
 // fresh logcat dump. The stream can miss a completed run's exit mark while the
 // device still retains it in logcat.
 func readAndroidMarkedRun(ctx context.Context, lines io.Reader, token string, out io.Writer, d device, ended func() error, onStart func(), stop func()) (int, error) {
+	// The stream can end before it delivers the result line of a run that
+	// skipped: the device's log keeps that line, and what the stream wrote
+	// says where the log resumes.
+	var streamed bytes.Buffer
+	out = io.MultiWriter(out, &streamed)
 	result := make(chan markedRunResult, 1)
 	go func() {
 		code, err := readMarkedRun(lines, token, out, ended, onStart)
@@ -83,6 +88,9 @@ func readAndroidMarkedRun(ctx context.Context, lines io.Reader, token string, ou
 	for {
 		select {
 		case r := <-result:
+			if !hasTestResult(streamed.String()) {
+				supplementAndroidLog(token, streamed.String(), androidLogDump(ctx, d), out)
+			}
 			return r.code, r.err
 		case <-ctx.Done():
 			return -1, ctx.Err()
@@ -93,10 +101,67 @@ func readAndroidMarkedRun(ctx context.Context, lines io.Reader, token string, ou
 			if code, err, ok := readAndroidDumpMark(dump, token); ok {
 				stop()
 				<-result
+				supplementAndroidLog(token, streamed.String(), dump, out)
 				return code, err
 			}
 		}
 	}
+}
+
+// androidLogDump reads the device's log, which keeps a run's lines after the
+// stream ended without them.
+func androidLogDump(ctx context.Context, d device) string {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+	defer cancel()
+	dump, _ := d.output(ctx, "logcat", "-d", "-v", "raw", "-s", "nsgo:I")
+	return dump
+}
+
+// supplementAndroidLog writes to out the run's lines the stream did not
+// deliver: the device's log hands a test's result line over after the exit
+// mark that ended the stream.
+func supplementAndroidLog(token, streamed, dump string, out io.Writer) {
+	if hasTestResult(streamed) {
+		return
+	}
+	io.WriteString(out, androidLogRest(token, streamed, dump))
+}
+
+// androidLogRest returns the lines of dump after those already streamed, in
+// the form readMarkedRun writes: from the run's start mark, and without marks.
+func androidLogRest(token, streamed, dump string) string {
+	if !strings.Contains(dump, "nsgo-test-start "+token) && !strings.Contains(dump, "nsgo-test-exit "+token) {
+		return ""
+	}
+	if i := strings.Index(dump, "nsgo-test-start "+token+"\n"); i >= 0 {
+		dump = dump[i+len("nsgo-test-start "+token+"\n"):]
+	}
+	var lines strings.Builder
+	for line := range strings.SplitSeq(strings.TrimSuffix(dump, "\n"), "\n") {
+		line = strings.TrimRight(line, "\r")
+		if strings.HasPrefix(line, "nsgo-test-start ") ||
+			strings.HasPrefix(line, "nsgo-test-exit ") ||
+			strings.HasPrefix(line, "nsgo-test-error ") {
+			continue
+		}
+		lines.WriteString(line)
+		lines.WriteByte('\n')
+	}
+	_, after, ok := strings.Cut(lines.String(), streamed)
+	if !ok {
+		return ""
+	}
+	return after
+}
+
+// hasTestResult reports whether out holds a result line that parseTestOutput reads.
+func hasTestResult(out string) bool {
+	for line := range strings.SplitSeq(out, "\n") {
+		if testLine.MatchString(strings.TrimLeft(line, " \t")) {
+			return true
+		}
+	}
+	return false
 }
 
 func deviceLaunchError(ctx context.Context, what string, err error) error {
