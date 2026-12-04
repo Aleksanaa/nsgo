@@ -49,7 +49,7 @@ const (
 //	fo id focused            focus or blur a text field
 //	sel id start end         a text field's selection, in UTF-16 units
 //	cv id url                what a canvas drew, as an image
-//	cn id on                 whether a canvas mounts a canvas node its drawing goes on, in place of cv
+//	cn id on                 whether a canvas mounts a canvas node its drawing goes on, once it changes or animates, over its last cv
 //	ax id props              its accessibility attributes (null: none)
 //	bk id on                 whether back goes through the app (id 0)
 //
@@ -90,7 +90,7 @@ type host interface {
 	// picture as a URL; "" while an image it draws loads, which paints it
 	// again (repaint).
 	paint(id driver.NodeID, d *driver.Drawing, ops []driver.DrawOp, size driver.Size, scale float64, smooth bool) string
-	// supportsCanvasNodes reports whether a canvas view mounts a canvas node (op cn) that drawCanvas draws on, in place of paint's pictures.
+	// supportsCanvasNodes reports whether a canvas view whose drawing changes or animates mounts a canvas node (op cn) that drawCanvas draws on, in place of paint's pictures.
 	supportsCanvasNodes() bool
 	// drawCanvas draws a canvas's ops on its canvas node as paint would, and reports whether it drew them all: false while its component has not handed the node over (canvasNodeReady) or an image they draw loads, which draws them again (repaint).
 	drawCanvas(id driver.NodeID, d *driver.Drawing, ops []driver.DrawOp, size driver.Size, scale float64, smooth bool) bool
@@ -140,9 +140,11 @@ type view struct {
 	inputReadonly bool
 	maxLength     int
 	selectedAll   bool
-	// A canvas's drawing and whether it mounted a canvas node, an image's state, a video's state.
+	// A canvas's drawing; whether it changed or animated after it was first drawn (live), whether it mounted a canvas node and whether it shows a picture (cv); an image's state, a video's state.
 	drawing      *driver.Drawing
+	liveCanvas   bool
 	canvasNode   bool
+	picture      bool
 	image        *driver.ImageConfig
 	imageNatural driver.Size
 	pixelImage   *driver.ImageConfig
@@ -616,6 +618,10 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 	case driver.ItemVideoSeek:
 		m.seekVideo(v, it.Time)
 	case driver.ItemCanvas:
+		// A drawing that replaces one, or animates, is drawn again and again: where the host has canvas nodes it goes on one from now on (paint).
+		if it.Drawing != nil && (v.drawing != nil || len(it.Drawing.Slots) > 0) {
+			v.liveCanvas = true
+		}
 		v.drawing = it.Drawing
 		var slots []driver.DrawSlot
 		if it.Drawing != nil {
@@ -1078,14 +1084,16 @@ func ms(d time.Duration) string { return string(appendNum(nil, float64(d.Millise
 
 func formatPercent(f float32) string { return string(appendNum(nil, float64(f)*100)) + "%" }
 
-// paint draws a canvas's drawing, with its animated arguments, inside its border: on its canvas node where the host has them, else as a picture.
+// paint draws a canvas's drawing, with its animated arguments, inside its border. A canvas drawn once, such as an icon, is shown as a picture; one whose drawing changes or animates mounts a canvas node where the host has them and draws each change on it, keeping its last picture under the node until the node has drawn, so a page of icons mounts no canvas nodes and a redrawn canvas sends no pictures.
 func (m *mounter) paint(v *view) {
 	if v.drawing == nil || !v.framed {
 		if v.drawing == nil {
 			if v.canvasNode {
 				v.canvasNode = false
 				m.o.op("cn", v.id).boolean(false)
-			} else if !m.h.supportsCanvasNodes() {
+			}
+			if v.picture || !m.h.supportsCanvasNodes() {
+				v.picture = false
 				m.o.op("cv", v.id).str("")
 			}
 		}
@@ -1096,7 +1104,7 @@ func (m *mounter) paint(v *view) {
 	if size.Width <= 0 || size.Height <= 0 {
 		return
 	}
-	if m.h.supportsCanvasNodes() {
+	if v.canvasNode || v.liveCanvas && m.h.supportsCanvasNodes() {
 		if !v.canvasNode {
 			v.canvasNode = true
 			m.o.op("cn", v.id).boolean(true)
@@ -1106,6 +1114,10 @@ func (m *mounter) paint(v *view) {
 			return
 		}
 		delete(m.repaint, v.id)
+		if v.picture {
+			v.picture = false
+			m.o.op("cv", v.id).str("")
+		}
 		return
 	}
 	url := m.h.paint(v.id, v.drawing, m.animator.CanvasOps(v.id, v.drawing), size, v.drawing.ResolutionScale(), v.drawing.Smooth())
@@ -1114,6 +1126,7 @@ func (m *mounter) paint(v *view) {
 		return
 	}
 	delete(m.repaint, v.id)
+	v.picture = true
 	m.o.op("cv", v.id).str(url)
 }
 
@@ -1157,6 +1170,7 @@ func (m *mounter) applyAnimated() {
 	})
 	m.animator.ChangedCanvases(func(id driver.NodeID) {
 		if v := m.view(id); v != nil && v.kind == driver.KindCanvas {
+			v.liveCanvas = true
 			m.paint(v)
 		}
 	})
