@@ -23,9 +23,7 @@ func NewBlockWithCleanup(fn any, cleanup func()) objc.Block {
 //
 // The app's code runs on the engine's goroutine, not the main thread: call an API that only the main thread may call, such as AppKit's and UIKit's, through OnMain.
 //
-// The functions run only while the main thread's run loop runs, as it does in
-// an app or in a test on an Apple target. A headless macOS test can run it
-// without a window by calling nsgotest.Main or nsgotest.MainFunc from TestMain.
+// The functions run only while the main thread's run loop runs, as it does in an app or in a test on an Apple target. A headless macOS test can run it without a window by calling nsgotest.Main or nsgotest.MainFunc from TestMain.
 func OnMain(fn func()) { platform.OnMain(fn) }
 
 // WithAutoreleasePool runs fn on one OS thread inside an autorelease pool, which releases the objects autoreleased in fn when fn returns. Wrap Objective-C calls a goroutine makes with it, such as a loop that appends a frame each pass: only the main thread's run loop drains a pool on each pass, and a goroutine's OS thread may have none, so what those calls autorelease would otherwise pile up.

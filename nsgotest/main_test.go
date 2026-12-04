@@ -37,9 +37,7 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// MainFunc runs its function to the end, deferred calls included, before the
-// process ends with the function's code. The test runs itself again with
-// TestMain calling MainFunc, then reads the process's exit code and marks.
+// MainFunc runs its function to the end, deferred calls included, before the process ends with the function's code. The test runs itself again with TestMain calling MainFunc, then reads the process's exit code and marks.
 func TestMainFuncEndsAfterItsTeardown(t *testing.T) {
 	switch runtime.GOOS {
 	case "js", "wasip1", "android", "ios":

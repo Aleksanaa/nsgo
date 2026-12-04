@@ -4,8 +4,7 @@ package apple
 
 import "github.com/ebitengine/purego/objc"
 
-// RunMainLoop services the main dispatch queue without starting AppKit.
-// The caller must be on the process's original thread.
+// RunMainLoop services the main dispatch queue without starting AppKit. The caller must be on the process's original thread.
 func RunMainLoop() {
 	foundation := load("/System/Library/Frameworks/Foundation.framework/Foundation")
 	loop := objc.ID(Class("NSRunLoop")).Send(sel("mainRunLoop"))

@@ -48,11 +48,7 @@ func Main(m *testing.M) {
 //		})
 //	}
 //
-// On headless macOS, the main thread runs a windowless run loop so apple.OnMain
-// works during setup, tests and teardown. Under nsgo test -target, the test host
-// uses the main thread as needed; a target runs each test in its own process,
-// so run, including its setup and teardown, runs once per test. The process
-// ends with run's exit code only after run returns.
+// On headless macOS, the main thread runs a windowless run loop so apple.OnMain works during setup, tests and teardown. Under nsgo test -target, the test host uses the main thread as needed; a target runs each test in its own process, so run, including its setup and teardown, runs once per test. The process ends with run's exit code only after run returns.
 func MainFunc(run func() int) {
 	if onTarget() {
 		if h := testhost.Current(); h != nil {
