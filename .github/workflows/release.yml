@@ -278,9 +278,16 @@ jobs:
           case "$VERSION" in *-*) prerelease=(--prerelease) ;; esac
           # With assets, gh creates the release as a draft, uploads them and only then publishes it; a failed upload deletes the draft and fails the step, so no release is ever public without its archives.
           gh release create "$TAG" --verify-tag --title "NSGo $VERSION" --notes-file notes.md "${prerelease[@]}" assets/*
+      # setup-go reads the toolchain from go.mod, so the job checks out that file alone, without credentials, into src, which leaves the downloaded notes and assets alone.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: go.mod
+          sparse-checkout-cone-mode: false
+          path: src
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go.mod
+          go-version-file: src/go.mod
           cache: false
       - name: Announce the version to the Go module proxy
         run: |
