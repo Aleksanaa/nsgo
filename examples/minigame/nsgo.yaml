@@ -1,0 +1,14 @@
+name: Catch the Star
+id: dev.oneo.nsgo.minigame
+version: 0.1.0
+
+dev:
+  target: minigame_wechat
+
+build:
+  output: dist
+  targets: [minigame]
+
+# The games' own AppIDs from the MP console. Without one, WeChat's developer tool refuses to open a mini game, so set yours before -run:
+# minigame:
+#   appid: { wechat: wx0123456789abcdef, douyin: tt0123456789abcdef }
