@@ -81,7 +81,7 @@ func Run(root engine.App, app func(*core.Scope), o Options) {
 		if restart.Looping() {
 			log.Printf("nsgo: not restarting: the app restarted again within %v of its restart", restart.LoopWindow)
 		} else if err := restart.Start(launchArgs); err != nil {
-			log.Printf("nsgo: restarting: %v", err)
+			log.Printf("nsgo: cannot restart: %v", err)
 		}
 	}
 	// A panic unwinding Run still needs the output file when the runtime prints it.
