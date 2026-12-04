@@ -14,9 +14,6 @@ const colorMaxSegments = 12
 // app styles the track and the thumb. An alpha track shows CheckerboardColor
 // squares under it.
 type ColorSlider struct {
-	// Ref is its root view's, as a core.View's.
-	Ref *core.Ref
-	Hooks
 	// Invalid is core.View.Invalid, for accessibility and aria-invalid styles.
 	Invalid    func() bool
 	ColorSpace ColorSpace
@@ -222,7 +219,7 @@ func (c ColorSlider) Render(cx *core.Scope) core.Node {
 				dragging.Set(true)
 			},
 			OnMove: dragTo, OnRelease: release, OnTerminate: release}}
-	return c.apply(c.Ref, core.View{Class: c.Class, Style: c.Style, Disabled: disabled, Invalid: invalid, NoFocus: true, TestID: c.TestID, OnLayout: c.OnLayout, Tooltip: c.Tooltip,
+	return core.View{Class: c.Class, Style: c.Style, Disabled: disabled, Invalid: invalid, NoFocus: true, TestID: c.TestID, OnLayout: c.OnLayout, Tooltip: c.Tooltip,
 		Responder: &core.Responder{Keep: true, Claims: claim,
 			OnGrant: func(e core.ResponderEvent) {
 				at := along(e.Position)
@@ -231,7 +228,7 @@ func (c ColorSlider) Render(cx *core.Scope) core.Node {
 				setAt(at)
 			},
 			OnMove: dragTo, OnRelease: release, OnTerminate: release},
-		Children: []core.Node{track, thumb, colorKeys(focused.Get, mirrored, sliderKeys, nudge)}})
+		Children: []core.Node{track, thumb, colorKeys(focused.Get, mirrored, sliderKeys, nudge)}}
 }
 
 // cmpPoints is p, or def when 0.

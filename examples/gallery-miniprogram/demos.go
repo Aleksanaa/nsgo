@@ -130,8 +130,8 @@ func sliderDemo(cx *core.Scope, _ *gallery) []core.Node {
 	return []core.Node{
 		card(cx, "Slider", "Drag the thumb, or tap along the track",
 			base.Slider{Label: "Level", TestID: "slider", Step: func() float64 { return 1 },
-				Value:    func() base.SliderValue { return base.SliderValue{level.Get()} },
-				OnChange: func(v base.SliderValue) { level.Set(v[0]) },
+				Value:    func() base.SliderValue { return base.SingleValue(level.Get()) },
+				OnChange: func(v base.SliderValue) { level.Set(v.Start) },
 				Style:    core.Style{Height: core.Pt(28)}, TrackStyle: core.Style{Height: core.Pt(28)},
 				IndicatorStyle: core.Style{Height: core.Pt(4), CornerRadius: 2, Margin: core.Edges{Top: 12}}, IndicatorStyleFunc: func() core.Style { return core.Style{Background: c.track()} },
 				RangeStyle: core.Style{CornerRadius: 2}, RangeStyleFunc: func() core.Style { return core.Style{Background: c.accentFill()} },
@@ -202,7 +202,7 @@ func listDemo(cx *core.Scope, _ *gallery) []core.Node {
 		card(cx, "List", "200 rows, made as they scroll in; a tap selects one",
 			base.List{Label: "Rows", Selection: selection, TapSelects: true, TestID: "list", EstimatedSize: 40,
 				Count: func() int { return 200 }, Key: func(i int) any { return i }, RowLabel: label,
-				OnSelectionChange: func(s *base.Selection, _ base.ListChange) {
+				OnSelectionChange: func(s *base.Selection) {
 					if k, ok := s.Cursor().(int); ok {
 						picked.Set(k)
 					}

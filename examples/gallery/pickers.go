@@ -160,7 +160,7 @@ func timeFieldPlayground(cx *core.Scope) core.Node {
 			if twelve.Get() {
 				cycle = base.HourCycle12
 			}
-			return ui.TimeField{HourCycle: cycle, Label: tr.PickerTime(), DefaultValue: &base.TimeOfDay{Hour: 9, Minute: 30}}
+			return ui.TimeField{HourCycle: cycle, Label: tr.PickerTime(), DefaultValue: base.TimeOfDay{Hour: 9, Minute: 30}}
 		})
 	}, BaseKnobs: []core.Node{boolKnob("HourCycle12", twelve)}}
 }
@@ -214,12 +214,12 @@ func baseSelectForm(cx *core.Scope, value *core.Signal[string], searchable, clea
 			Label: tr.LibFruit(), Offset: 4, Margin: 8, Style: bareBox.Merge(core.Style{Width: core.Pt(200)}), StyleFunc: bareInk(cx),
 			PopupStyle: barePanel, PopupStyleFunc: barePopup(cx), ItemClass: bareRows, BackdropStyle: bareBackdrop,
 			Trigger: bareTextf(cx, picked), ClearButton: bareText(cx, "×"), ClearButtonLabel: tr.LibFruit(),
-			OnChange: func(c base.SelectChange) {
-				if c.Value == nil {
+			OnChange: func(v *string) {
+				if v == nil {
 					value.Set("")
 					return
 				}
-				value.Set(*c.Value)
+				value.Set(*v)
 			}}
 	}}
 }
@@ -232,7 +232,7 @@ func baseComboboxForm(cx *core.Scope, value *core.Signal[[]string], multiple *co
 				Style: bareBox, StyleFunc: bareField(cx), InputStyle: core.Style{FlexGrow: 1},
 				PopupStyle: barePanel, PopupStyleFunc: barePopup(cx), ItemClass: bareRows, BackdropStyle: bareBackdrop,
 				Empty:    bareText(cx, tr.PickerNothingFound()),
-				OnChange: func(c base.SelectChange) { value.Set(c.Values) }}
+				OnChange: value.Set}
 		})
 	}}
 }
@@ -293,7 +293,7 @@ func baseTimeFieldForm(cx *core.Scope, twelve *core.Signal[bool]) Form {
 			if twelve.Get() {
 				cycle = base.HourCycle12
 			}
-			return base.TimeField{HourCycle: cycle, Label: tr.PickerTime(), DefaultValue: &base.TimeOfDay{Hour: 9, Minute: 30},
+			return base.TimeField{HourCycle: cycle, Label: tr.PickerTime(), DefaultValue: base.TimeOfDay{Hour: 9, Minute: 30},
 				Style: bareBox, StyleFunc: bareField(cx), SegmentClass: "px-1 rounded focus:bg-blue-500 focus:text-white"}
 		})
 	}}

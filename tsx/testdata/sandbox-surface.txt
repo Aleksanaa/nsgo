@@ -259,8 +259,6 @@ nsgo/base.CarouselPaginationItem
 nsgo/base.CarouselPrevious
 nsgo/base.Checkbox
 nsgo/base.Collapsible
-nsgo/base.CollapsiblePanel
-nsgo/base.CollapsibleTrigger
 nsgo/base.ColorArea
 nsgo/base.ColorEyeDropper
 nsgo/base.ColorField
@@ -271,7 +269,6 @@ nsgo/base.Combobox
 nsgo/base.Command
 nsgo/base.ContextMenu
 nsgo/base.DataTable
-nsgo/base.DateField
 nsgo/base.DatePicker
 nsgo/base.Dialog
 nsgo/base.DiffView
@@ -315,7 +312,6 @@ nsgo/base.TableFooter
 nsgo/base.TableHead
 nsgo/base.TableHeader
 nsgo/base.TableRow
-nsgo/base.TableRowHeader
 nsgo/base.Tabs
 nsgo/base.TextView
 nsgo/base.TextView.parse

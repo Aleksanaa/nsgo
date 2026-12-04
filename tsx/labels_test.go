@@ -20,7 +20,7 @@ function App() {
     <Checkbox testID="check" ref={n => check.set(n)} disabled={off()} invalid={bad()}
       checked={on()} onChange={e => on.set(e.checked)} />
     <Text ref={n => heading.set(n)}>Volume</Text>
-    <Slider testID="slider" thumbs={[{ testID: "thumb" }]} labelledBy={[heading()]} style={{height: 32}} thumbStyle={{width: 12, height: 12}} />
+    <Slider testID="slider" thumbTestID="thumb" labelledBy={[heading()]} style={{height: 32}} thumbStyle={{width: 12, height: 12}} />
     <View testID="change" style={{height: 24}} onPress={() => { name.set("Address"); off.set(!off()); bad.set(!bad()); }} />
     <Text testID="state">{String(on())}</Text>
   </View>;
@@ -68,7 +68,7 @@ function App() {
     <Text labelFor={list()}>Files</Text>
     <Tree ref={n => { if (n.measure) list.set(n); }} items={[{ id: "a", label: "A" }]} style={{ width: 120, height: 60 }} />
     <Text labelFor={thumb()}>Volume</Text>
-    <Slider thumbs={[{ testID: "thumb" }]} ref={n => thumb.set(n)} style={{ height: 32 }} thumbStyle={{ width: 12, height: 12 }} />
+    <Slider thumbTestID="thumb" ref={n => thumb.set(n)} style={{ height: 32 }} thumbStyle={{ width: 12, height: 12 }} />
   </View>;
 }
 mount(App);`)

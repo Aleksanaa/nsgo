@@ -371,7 +371,7 @@ func (w *surface) reportKey(name string, mods driver.Modifiers, down, repeat boo
 		return false
 	}
 	v := w.tree.focus
-	if v != nil && v.kind == driver.KindInput && !v.events.Has(driver.EventKeyDown) {
+	if v != nil && v.kind == driver.KindInput {
 		return false
 	}
 	var id driver.NodeID

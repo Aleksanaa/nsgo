@@ -148,15 +148,11 @@ func (s *surface) fieldOf(el js.Value) *view {
 	return nil
 }
 
-// focusKeyDown offers a key going down to the focused view or field that hears keys (View.OnKeyDown, Input.OnKeyDown), before the keymap and the view's own keys, and reports whether it consumed the key, which then goes no further in the page. A modifier alone is reported but never consumed, as no binding takes one. Where no such view has the focus and the app asked for every key held (MountItem.HeldKeys), it reports the down with ID 0 and consumes nothing. Either way it records the physical key with the view and the name, which focusKeyUp reports when the key comes up, also for a down the browser calls a repeat, as a key held before the page heard it. It leaves out keys typed while an input method composes, or while a text input other than a field that hears keys has the focus.
+// focusKeyDown offers a key going down to the focused view that hears keys (View.OnKeyDown), before the keymap and the view's own keys, and reports whether it consumed the key, which then goes no further in the page. A modifier alone is reported but never consumed, as no binding takes one. Where no such view has the focus and the app asked for every key held (MountItem.HeldKeys), it reports the down with ID 0 and consumes nothing. Either way it records the physical key with the view and the name, which focusKeyUp reports when the key comes up, also for a down the browser calls a repeat, as a key held before the page heard it. It leaves out keys typed while a text input has the focus or an input method composes.
 func (s *surface) focusKeyDown(e js.Value) bool {
 	el := s.doc.Get("activeElement")
 	v := s.viewOf(el)
-	if v == nil {
-		v = s.fieldOf(el)
-	}
-	field := v != nil && v.kind == driver.KindInput
-	if e.Get("isComposing").Bool() || editing(el) && !field || field && !v.events.Has(driver.EventKeyDown) {
+	if e.Get("isComposing").Bool() || editing(el) || v != nil && v.kind == driver.KindInput {
 		return false
 	}
 	hears := v != nil && v.events.Has(driver.EventKeyDown)

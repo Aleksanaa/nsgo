@@ -1351,7 +1351,7 @@ type heldKey struct {
 	reported   bool
 }
 
-// keyDown offers key k, normalized, to the focused view or field that hears keys go down (View.OnKeyDown, Input.OnKeyDown), as the platforms do before the keymap, and reports whether it consumed the key. A modifier alone ("shift", "mod") is reported with its own modifier held and never consumed. A field an input method composes in (Compose) hears no keys, which go to the input method. With no such view, the surface that asks for every key hears it with no view, unless a field or web view has the focus. A key not held yet is held from here, with where its up goes; repeat is whether it was held already, which neither changes.
+// keyDown offers key k, normalized, to the focused view that hears keys go down (View.OnKeyDown), as the platforms do before the keymap, and reports whether it consumed the key. A modifier alone ("shift", "mod") is reported with its own modifier held and never consumed. With no such view, the surface that asks for every key hears it with no view, unless a field or web view has the focus. A key not held yet is held from here, with where its up goes; repeat is whether it was held already, which neither changes.
 func (a *App) keyDown(k, name, code, identity string, repeat bool) bool {
 	var focused *View
 	editing := false
@@ -1359,12 +1359,9 @@ func (a *App) keyDown(k, name, code, identity string, repeat bool) bool {
 		if !v.Focused {
 			continue
 		}
-		switch {
-		case v.Kind == KindInput && v.Composing == "" && v.Events.Has(driver.EventKeyDown):
-			focused = v
-		case v.Kind == KindInput || v.Kind == KindWeb:
+		if v.Kind == KindInput || v.Kind == KindWeb {
 			editing = true
-		case v.Events.Has(driver.EventKeyDown) && focused == nil:
+		} else if v.Events.Has(driver.EventKeyDown) && focused == nil {
 			focused = v
 		}
 	}

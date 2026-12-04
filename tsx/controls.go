@@ -2,7 +2,6 @@ package tsx
 
 import (
 	"reflect"
-	"slices"
 
 	"github.com/nsgo-dev/nsgo/tsx/internal/js"
 
@@ -24,7 +23,7 @@ var controlEnums = []Option{
 	Enum(map[string]base.ScrollbarMode{"scrolling": base.ScrollbarScrolling, "hover": base.ScrollbarHover,
 		"always": base.ScrollbarAlways}),
 	Enum(map[string]base.ScrollbarEntrance{"fade": base.ScrollbarFade, "slideAndFade": base.ScrollbarSlideAndFade}),
-	Rename("PreviousLabel", "previousAccessibilityLabel"),
+	Rename("StartLabel", "startAccessibilityLabel"), Rename("PreviousLabel", "previousAccessibilityLabel"),
 	Rename("NextLabel", "nextAccessibilityLabel"), Rename("OverflowLabel", "overflowAccessibilityLabel"),
 }
 
@@ -37,25 +36,22 @@ func init() {
 	Fields[base.ScrollbarLook](map[string]string{"Label": "accessibilityLabel"})
 	Optional[base.ScrollbarTheme]("Mode", "Motion", "MinThumbLength", "Vertical", "Horizontal")
 	Fields[base.PaginationItem](map[string]string{})
-	Fields[base.SliderThumb](map[string]string{"Label": "accessibilityLabel"})
 	options := func(extra ...Option) []Option {
-		return slices.Concat([]Option{SandboxSafe()}, controlEnums, rovingEnums, extra)
+		return append(append([]Option{SandboxSafe()}, controlEnums...), extra...)
 	}
-	Register("nsgo/base", map[string]core.Node{"Toggle": base.Toggle{}}, options(Event("OnChange", "pressed"), Event("OnChangeEvent", "pressed", "press", "reason"))...)
+	Register("nsgo/base", map[string]core.Node{"Toggle": base.Toggle{}}, options(Event("OnChange", "pressed"))...)
 	Register("nsgo/base", map[string]core.Node{
-		"ToggleGroup":        base.ToggleGroup{},
-		"Toolbar":            base.Toolbar{},
-		"ToolbarGroup":       base.ToolbarGroup{},
-		"ToolbarSeparator":   base.ToolbarSeparator{},
-		"Link":               base.Link{},
-		"AccordionItem":      base.AccordionItem{},
-		"AccordionHeader":    base.AccordionHeader{},
-		"AccordionTrigger":   base.AccordionTrigger{},
-		"AccordionPanel":     base.AccordionPanel{},
-		"CollapsibleTrigger": base.CollapsibleTrigger{},
-		"CollapsiblePanel":   base.CollapsiblePanel{},
+		"ToggleGroup":      base.ToggleGroup{},
+		"Toolbar":          base.Toolbar{},
+		"ToolbarGroup":     base.ToolbarGroup{},
+		"ToolbarSeparator": base.ToolbarSeparator{},
+		"Link":             base.Link{},
+		"AccordionItem":    base.AccordionItem{},
+		"AccordionHeader":  base.AccordionHeader{},
+		"AccordionTrigger": base.AccordionTrigger{},
+		"AccordionPanel":   base.AccordionPanel{},
 	}, options(Event("OnOpen", "href"))...)
-	Register("nsgo/base", map[string]core.Node{"Accordion": base.Accordion{}}, options(Event("OnChange", "value", "press"))...)
+	Register("nsgo/base", map[string]core.Node{"Accordion": base.Accordion{}}, options(Event("OnChange", "value"))...)
 	Register("nsgo/base", map[string]core.Node{"Avatar": base.Avatar{}}, options(Event("OnStatusChange", "status"),
 		custom("SrcFunc", func(p *props, v reflect.Value) {
 			if p.has("src") {
@@ -85,12 +81,7 @@ func init() {
 			v.Set(reflect.ValueOf(sliderValue(p.r, p.get("defaultValue"))))
 		}, "defaultValue?: SliderValue"),
 		custom("OnChange", sliderEvent("onChange"), "onChange?: (e: { value: SliderValue }) => void"),
-		custom("OnChangeEnd", sliderEvent("onChangeEnd"), "onChangeEnd?: (e: { value: SliderValue }) => void"),
-		custom("Thumbs", sliderThumbs, "thumbs?: readonly { ref?: ViewRef | null; accessibilityLabel?: string; testID?: string }[]"),
-		custom("TrackRef", refProp("trackRef"), "trackRef?: ViewRef | null"),
-		custom("IndicatorRef", refProp("indicatorRef"), "indicatorRef?: ViewRef | null"),
-		custom("RangeRef", refProp("rangeRef"), "rangeRef?: ViewRef | null"),
-		Omit("TrackHooks", "IndicatorHooks", "RangeHooks"))...)
+		custom("OnChangeEnd", sliderEvent("onChangeEnd"), "onChangeEnd?: (e: { value: SliderValue }) => void"))...)
 	Register("nsgo/base", map[string]core.Node{"Rating": base.Rating{}}, options(Event("OnChange", "value"),
 		custom("Star", ratingStar, "star?: (index: number, fill: () => number) => JSX.Element"))...)
 	Register("nsgo/base", map[string]core.Node{"NumberInput": base.NumberInput{}}, options(Event("OnChange", "value"), Event("OnSubmit", "value"))...)
@@ -118,47 +109,7 @@ func init() {
 		}, "scroll?: ViewRef | null"))...)
 	// A theme restyles the whole window's scroll bars, not a sandbox's alone.
 	RegisterStatics("nsgo/base", "Scrollbar", map[string]any{"setTheme": base.SetScrollbarTheme})
-	Shape("SliderValue", `export type SliderValue = number | readonly number[];`, func(base.SliderValue) map[string]any { return nil }, nil)
-}
-
-// sliderValue reads a number or an array of them, a thumb each.
-func sliderValue(r *runtime, v js.Value) base.SliderValue {
-	if !defined(v) {
-		return nil
-	}
-	if items := r.arrayItems(v); items != nil {
-		out := make(base.SliderValue, len(items))
-		for i, x := range items {
-			out[i] = x.ToFloat()
-		}
-		return out
-	}
-	return base.SliderValue{v.ToFloat()}
-}
-
-// sliderEvent gives prop's handler { value }, a number for one thumb, else
-// an array of them.
-func sliderEvent(prop string) func(p *props, v reflect.Value) {
-	return func(p *props, v reflect.Value) {
-		h := p.handler(prop)
-		if h == nil {
-			return
-		}
-		r := p.r
-		v.Set(reflect.ValueOf(func(value base.SliderValue) {
-			o := r.vm.NewObject()
-			if len(value) == 1 {
-				_ = o.Set("value", value[0])
-			} else {
-				items := make([]any, len(value))
-				for i, x := range value {
-					items[i] = x
-				}
-				_ = o.Set("value", r.vm.NewArray(items...))
-			}
-			h(o)
-		}))
-	}
+	Shape("SliderValue", `export type SliderValue = number | [number, number];`, func(base.SliderValue) map[string]any { return nil }, nil)
 }
 
 // ratingStar draws each star with the star prop, which reads its fill
@@ -175,30 +126,35 @@ func ratingStar(p *props, v reflect.Value) {
 	}))
 }
 
-// refProp reads prop's ref alone, for a part's ref beside the one the
-// node's ref reaches.
-func refProp(prop string) func(p *props, v reflect.Value) {
-	return func(p *props, v reflect.Value) {
-		if x := p.get(prop); defined(x) {
-			v.Set(p.r.decode(x, v.Type()))
-		}
+// sliderValue reads a number or [start, end].
+func sliderValue(r *runtime, v js.Value) base.SliderValue {
+	if items := r.arrayItems(v); len(items) == 2 {
+		return base.RangeValue(items[0].ToFloat(), items[1].ToFloat())
 	}
+	if !defined(v) {
+		return base.SingleValue(0)
+	}
+	return base.SingleValue(v.ToFloat())
 }
 
-// sliderThumbs reads thumbs, each's ref, label and test ID; the node's ref
-// reaches the first thumb unless it has its own.
-func sliderThumbs(p *props, v reflect.Value) {
-	var thumbs []base.SliderThumb
-	if x := p.get("thumbs"); defined(x) {
-		thumbs = p.r.decode(x, v.Type()).Interface().([]base.SliderThumb)
+// sliderEvent gives prop's handler { value }, a number or [start, end].
+func sliderEvent(prop string) func(p *props, v reflect.Value) {
+	return func(p *props, v reflect.Value) {
+		h := p.handler(prop)
+		if h == nil {
+			return
+		}
+		r := p.r
+		v.Set(reflect.ValueOf(func(value base.SliderValue) {
+			o := r.vm.NewObject()
+			if value.Range {
+				_ = o.Set("value", r.vm.NewArray(value.Start, value.End))
+			} else {
+				_ = o.Set("value", value.End)
+			}
+			h(o)
+		}))
 	}
-	if len(thumbs) == 0 {
-		thumbs = []base.SliderThumb{{}}
-	}
-	if thumbs[0].Ref == nil {
-		thumbs[0].Ref = p.n.ref
-	}
-	v.Set(reflect.ValueOf(thumbs))
 }
 
 // scrollbarTheme is the ScrollbarTheme a view's scrollbar prop gives, nil

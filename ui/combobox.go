@@ -55,12 +55,12 @@ func (c Combobox[T]) Render(cx *core.Scope) core.Node {
 		empty = locales.ListNothingFound(cx)
 	}
 	return base.Combobox{Items: optionItems(c.Options), Multiple: c.Multiple, Value: indexes.Get, Disabled: c.Disabled, Presentation: c.Presentation, Placeholder: c.Placeholder,
-		OnChange: func(change base.SelectChange) {
+		OnChange: func(v []string) {
 			if c.OnChange == nil {
 				return
 			}
-			out := make([]T, 0, len(change.Values))
-			for _, s := range change.Values {
+			out := make([]T, 0, len(v))
+			for _, s := range v {
 				if i, err := strconv.Atoi(s); err == nil {
 					out = append(out, c.Options[i].Value)
 				}

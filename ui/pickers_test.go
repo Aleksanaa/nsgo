@@ -290,8 +290,9 @@ func TestCommandDialogFitsTheFieldUntilASearch(t *testing.T) {
 
 // october is the selector of a day of October 2026 by its label.
 func october(cx *core.Scope) func(int) string {
-	tr := locales.For(cx)
-	return func(d int) string { return "label:" + tr.CalendarDay(base.NewDate(2026, 10, d, base.TimeOfDay{})) }
+	return func(d int) string {
+		return "label:" + locales.CalendarDay(cx, base.NewDate(2026, 10, d, base.TimeOfDay{}))
+	}
 }
 
 func TestCalendarPicksADay(t *testing.T) {
@@ -381,23 +382,15 @@ func TestDatePickerShowsWhatItPicked(t *testing.T) {
 	})
 }
 
-// A desktop's keys go to the segment pressed; a phone's keyboard types
-// into the field over the segments.
 func TestTimeFieldEdits(t *testing.T) {
+	var got base.TimeOfDay
 	each(t, func(t *testing.T, e core.Environment) {
-		var got *base.TimeOfDay
 		app, _ := start(t, e, func(*core.Scope) core.Node {
-			return TimeField{Label: "Time", HourCycle: base.HourCycle23, DefaultValue: &base.TimeOfDay{Hour: 9, Minute: 30},
-				OnChange: func(v *base.TimeOfDay) { got = v }}
+			return TimeField{Label: "Time", DefaultValue: base.TimeOfDay{Hour: 9, Minute: 30}, OnChange: func(v base.TimeOfDay) { got = v }}
 		})
-		app.Press("role:spinbutton Hour")
-		if e.Idiom == core.IdiomDesktop {
-			app.Key("2")
-		} else {
-			app.Type("role:textbox Time", "2")
-		}
-		if got == nil || got.Hour != 2 {
-			t.Fatalf("got %+v\n%s", got, app.Dump())
+		app.Type("label:Time", "2")
+		if got.Hour != 2 {
+			t.Fatalf("got %+v", got)
 		}
 	})
 }

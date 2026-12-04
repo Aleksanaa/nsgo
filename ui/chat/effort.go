@@ -189,9 +189,9 @@ func (p EffortPicker) panel(cx *core.Scope, motion *chatEffortMotion, selected f
 	full := core.Style{Width: core.Pct(100), Height: core.Pct(100)}
 	// The bar is the panel's shader: of the slider it takes the behavior,
 	// over the whole of the bar and the names, and the names as a mark.
-	slider := base.Slider{TestID: p.testID("-bar"), Thumbs: []base.SliderThumb{{Ref: focus}}, Label: p.Label, Min: number(0), Max: number(float64(n - 1)), Step: number(1),
-		Value:     func() base.SliderValue { return base.SliderValue{float64(selected())} },
-		OnChange:  func(v base.SliderValue) { choose(int(v[0])) },
+	slider := base.Slider{TestID: p.testID("-bar"), ThumbRef: focus, Label: p.Label, Min: number(0), Max: number(float64(n - 1)), Step: number(1),
+		Value:     func() base.SliderValue { return base.SingleValue(float64(selected())) },
+		OnChange:  func(v base.SliderValue) { choose(int(v.End)) },
 		ValueText: func(v float64) string { return p.Levels[int(v)].Label },
 		Style:     full, TrackStyle: full, IndicatorStyle: full,
 		ThumbStyle: core.Style{Width: core.Pt(1), Height: core.Pt(chatEffortBar)},

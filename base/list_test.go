@@ -119,7 +119,7 @@ func TestListSelectionChange(t *testing.T) {
 	app := startDesktop(t, func(cx *core.Scope) core.Node {
 		sel = base.NewSelection(cx, false)
 		l := rowsOf(sel, nil)
-		l.OnSelectionChange = func(s *base.Selection, _ base.ListChange) { changes = append(changes, s.Keys()) }
+		l.OnSelectionChange = func(s *base.Selection) { changes = append(changes, s.Keys()) }
 		return l
 	})
 	step := selectionSteps(t, &sel, &changes)
@@ -142,7 +142,7 @@ func TestListMultipleSelectionChange(t *testing.T) {
 	app := startDesktop(t, func(cx *core.Scope) core.Node {
 		sel = base.NewSelection(cx, true)
 		l := rowsOf(sel, nil)
-		l.OnSelectionChange = func(s *base.Selection, _ base.ListChange) { changes = append(changes, s.Keys()) }
+		l.OnSelectionChange = func(s *base.Selection) { changes = append(changes, s.Keys()) }
 		return l
 	})
 	press := func(label string, mods core.Modifiers) func() {
@@ -305,5 +305,27 @@ func TestListInUnplacedContentLeavesTheKeys(t *testing.T) {
 	app.Key("down")
 	if got := sel.Cursor(); got != "Banana" || page != 2 {
 		t.Fatalf("placed again, the list's cursor is on %v and the page heard %d keys, want Banana and 2", got, page)
+	}
+}
+
+// TestListKeysLoadMoreAtTheLastRow runs OnLoadMore once as the keys reach
+// the last row, which a list that shows every row never scrolls near.
+func TestListKeysLoadMoreAtTheLastRow(t *testing.T) {
+	loads := 0
+	app := startDesktop(t, func(cx *core.Scope) core.Node {
+		l := rowsOf(base.NewSelection(cx, false), nil)
+		l.OnLoadMore = func() { loads++ }
+		return l
+	})
+	loads = 0
+	app.Press("label:Apple")
+	app.Key("down")
+	if loads != 0 {
+		t.Fatalf("a row before the last loaded %d times", loads)
+	}
+	app.Key("end")
+	app.Key("end")
+	if loads != 1 {
+		t.Errorf("reaching the last row loaded %d times, want once", loads)
 	}
 }

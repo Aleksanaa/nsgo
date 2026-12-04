@@ -6,15 +6,14 @@ import (
 )
 
 // TimeField is a time of day in a field 28 pt tall, edited a segment at a
-// time: digits, the arrows, and a press on a segment. Its value is nil
-// until every segment is filled.
+// time: digits, the arrows, and a press on a segment.
 type TimeField struct {
-	Value        func() *base.TimeOfDay
-	DefaultValue *base.TimeOfDay
+	Value        func() base.TimeOfDay
+	DefaultValue base.TimeOfDay
 	Precision    base.TimePrecision
 	HourCycle    base.HourCycle
 	Disabled     func() bool
-	OnChange     func(value *base.TimeOfDay)
+	OnChange     func(value base.TimeOfDay)
 	// Label names it for assistive technology.
 	Label  string
 	TestID string

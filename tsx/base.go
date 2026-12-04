@@ -26,7 +26,6 @@ var enumOptions = []Option{
 		"right": core.PlaceRight}),
 	Enum(map[string]core.Align{"start": core.AlignStart, "center": core.AlignCenter, "end": core.AlignEnd}),
 	Enum(map[string]base.Axis{"horizontal": base.Horizontal, "vertical": base.Vertical}),
-	Enum(map[string]base.TableMode{"static": base.TableStatic, "grid": base.TableGrid, "treeGrid": base.TableTreeGrid}),
 	Enum(map[string]toast.Anchor{"topLeft": toast.AnchorTopLeft, "topCenter": toast.AnchorTopCenter,
 		"topRight": toast.AnchorTopRight, "bottomLeft": toast.AnchorBottomLeft,
 		"bottomCenter": toast.AnchorBottomCenter, "bottomRight": toast.AnchorBottomRight,
@@ -47,22 +46,10 @@ var enumOptions = []Option{
 	Enum(map[string]base.Reason{"cancel": base.ReasonCancel, "backdropPress": base.ReasonBackdropPress,
 		"swipe": base.ReasonSwipe, "pressOutside": base.ReasonPressOutside, "triggerPress": base.ReasonTriggerPress,
 		"hover": base.ReasonHover, "select": base.ReasonSelect, "contextMenu": base.ReasonContextMenu,
-		"longPress": base.ReasonLongPress, "focus": base.ReasonFocus, "inputChange": base.ReasonInputChange,
-		"anchorHidden": base.ReasonAnchorHidden}),
-	Enum(map[string]base.SelectFilter{"contains": base.FilterContains, "wordStart": base.FilterWordStart,
-		"prefix": base.FilterPrefix, "fuzzy": base.FilterFuzzy, "none": base.FilterNone}),
+		"longPress": base.ReasonLongPress}),
 	Enum(map[string]base.AlertPresentation{"alert": base.AlertPresentAlert,
 		"actionSheet": base.AlertPresentActionSheet}),
-	rovingEnums[0], rovingEnums[1],
 	Enum(roles),
-}
-
-// rovingEnums are the roving groups' enums, which Tabs, RadioGroup and
-// the toolbars share.
-var rovingEnums = []Option{
-	Enum(map[string]base.Orientation{"both": base.OrientationBoth, "horizontal": base.OrientationHorizontal,
-		"vertical": base.OrientationVertical}),
-	Enum(map[string]base.ActivationReason{"press": base.ActivationPress, "navigation": base.ActivationNavigation}),
 }
 
 func init() {
@@ -129,8 +116,10 @@ export interface DataTableSort { key: string; direction?: DataTableSortDirection
 	Register("nsgo/base", map[string]core.Node{
 		"Button":              base.Button{},
 		"Checkbox":            base.Checkbox{},
+		"Collapsible":         base.Collapsible{},
 		"MenuSeparator":       base.MenuSeparator{},
 		"Progress":            base.Progress{},
+		"Radio":               base.Radio{},
 		"RadioGroup":          base.RadioGroup{},
 		"ResizablePanelGroup": base.ResizablePanelGroup{},
 		"Sheet":               base.Sheet{},
@@ -144,15 +133,12 @@ export interface DataTableSort { key: string; direction?: DataTableSortDirection
 		"TableFooter":         base.TableFooter{},
 		"TableRow":            base.TableRow{},
 		"TableHead":           base.TableHead{},
-		"TableRowHeader":      base.TableRowHeader{},
 		"TableCell":           base.TableCell{},
 		"TableCaption":        base.TableCaption{},
 		"Tooltip":             base.Tooltip{},
 	}, slices.Concat(enumOptions, baseRenames, []Option{SandboxSafe()})...)
 	Register("nsgo/base", map[string]core.Node{"DataTable": datatable.DataTable{}}, slices.Concat(enumOptions, baseRenames, []Option{TypePrefix("DataTable"), SandboxSafe()})...)
 	Register("nsgo/base", map[string]core.Node{"Toast": toast.Toast{}}, slices.Concat(enumOptions, baseRenames, []Option{TypePrefix("Toast"), SandboxSafe()})...)
-	Register("nsgo/base", map[string]core.Node{"Radio": base.Radio{}}, slices.Concat(enumOptions, baseRenames, []Option{Event("OnChangeEvent", "checked", "press", "reason"), SandboxSafe()})...)
-	Register("nsgo/base", map[string]core.Node{"Collapsible": base.Collapsible{}}, slices.Concat(enumOptions, baseRenames, []Option{Event("OnOpenChange", "open", "press"), SandboxSafe()})...)
 	Register("nsgo/base", map[string]core.Node{"DockArea": dock.Area{}}, slices.Concat(enumOptions, baseRenames, dockOptions, []Option{TypePrefix("Dock"), SandboxSafe()})...)
 }
 
@@ -163,10 +149,9 @@ var baseRenames = []Option{
 	Rename("CellSelect", "cellSelectable"), Rename("NoResizeColumns", "resizableColumns"),
 	Rename("NoMoveColumns", "movableColumns"), Rename("NoBounce", "bounces"), Rename("Status", "transitionStatus"),
 	Event("OnChange", "checked"), Event("OnOpenChange", "open", "reason"), Event("OnResize", "sizes"),
-	Event("OnChangeEvent", "checked", "press"), Event("OnActivate", "press", "reason"),
+	Event("OnChangeEvent", "checked", "press"),
 	Event("OnColumnResize", "key", "width"), Event("OnSelectionChange", "selection"), Event("OnSelectedRowsChange", "rows"), Event("OnSortChange", "sort"),
-	Omit("Data", "DataStart", "IndicatorHooks", "TrackHooks", "ThumbHooks"),
-	Rename("NoIndicator", "indicatorBox"),
+	Omit("Data", "DataStart"),
 	custom("Text", tableText, "data?: readonly unknown[]", "dataStart?: number"),
 	custom("RowCount", tableRowCount, "rowCount?: number"),
 	custom("RowClass", tableRowClass, "rowClasses?: readonly string[]"),

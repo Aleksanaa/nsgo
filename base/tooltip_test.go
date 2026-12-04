@@ -168,7 +168,7 @@ func TestTooltipWaitsInItsStartingStyleWhileHidden(t *testing.T) {
 // A disabled tooltip never shows, so it gives its trigger no description either.
 func TestDisabledTooltipDescribesNothing(t *testing.T) {
 	app := startDesktop(t, func(*core.Scope) core.Node {
-		return base.Tooltip{Disabled: func() bool { return true }, Trigger: base.Button{Label: "Save", TestID: "save", Style: core.Style{Height: core.Pt(30)}, OnPress: func(core.PressEvent) {}},
+		return base.Tooltip{Disabled: true, Trigger: base.Button{Label: "Save", TestID: "save", Style: core.Style{Height: core.Pt(30)}, OnPress: func(core.PressEvent) {}},
 			Children: []core.Node{core.Text{Content: "Writes the document", TestID: "tip"}}}
 	})
 	if got := app.Find("id:save").Props.Description; got != "" {

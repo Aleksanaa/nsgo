@@ -4,7 +4,6 @@ package watchos_test
 
 import (
 	"fmt"
-	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -29,19 +28,20 @@ func TestCrownAdjustsSliderAndPansView(t *testing.T) {
 		panRef      core.Ref
 	)
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		val := core.NewSignalFunc(cx, base.SliderValue{50}, slices.Equal[base.SliderValue])
+		val := core.NewSignal(cx, base.SingleValue(50))
 		return core.View{Style: core.Style{FlexGrow: 1, Padding: core.All(8), Gap: 8}, Children: []core.Node{
 			base.Slider{
-				TestID: "level",
-				Thumbs: []base.SliderThumb{{TestID: "level-thumb", Ref: &sliderThumb}},
-				Value:  val.Get,
-				Min:    func() float64 { return 0 },
-				Max:    func() float64 { return 100 },
-				Step:   func() float64 { return 5 },
+				TestID:      "level",
+				ThumbTestID: "level-thumb",
+				ThumbRef:    &sliderThumb,
+				Value:       val.Get,
+				Min:         func() float64 { return 0 },
+				Max:         func() float64 { return 100 },
+				Step:        func() float64 { return 5 },
 				OnChange: func(v base.SliderValue) {
 					val.Set(v)
 					mu.Lock()
-					sliderVal = v[0]
+					sliderVal = v.End
 					mu.Unlock()
 				},
 				Style:          core.Style{Height: core.Pt(32)},

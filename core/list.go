@@ -182,17 +182,6 @@ func (r *Ref) ListPosition() (ListPosition, bool) {
 	return ListPosition{Index: i, Offset: off}, ok
 }
 
-// ListShownRows reads the first and last rows the element, a List, shows
-// whole in its viewport after the last commit, whatever its
-// ViewabilityConfig, as base.List's keys scroll to and page by; false
-// before it lays out, with no row shown whole, or for no list.
-func (r *Ref) ListShownRows() (first, last int, ok bool) {
-	if r == nil || r.n == nil || r.n.deleted || r.n.list == nil {
-		return 0, 0, false
-	}
-	return r.n.list.st.viewableBy(ViewabilityConfig{ItemVisiblePercentThreshold: 100})
-}
-
 // ViewabilityConfig is when a row counts as viewable. Without a
 // threshold any visible point counts.
 type ViewabilityConfig struct {

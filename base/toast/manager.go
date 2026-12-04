@@ -123,7 +123,6 @@ type managedToast[K comparable, V any] struct {
 	elapsed   time.Duration // in the transition
 	lastCheck time.Time
 	visible   bool
-	paused    bool // by Pause
 }
 
 // Manager keeps toasts in order with their lifecycle, as gpui-base's:
@@ -179,29 +178,6 @@ func (m *Manager[K, V]) PushPriority(id K, value V, timeout time.Duration, prior
 		timeout: timeout, timed: timeout > 0, lastCheck: now})
 	m.syncShown(now)
 	return replaced, ok
-}
-
-// Pause holds the timeout of the toast with id while paused, as while
-// the pointer is on it or it is focused, without holding the others, and
-// reports whether it has the toast. Advance's paused holds every one.
-func (m *Manager[K, V]) Pause(id K, paused bool) bool {
-	for i := range m.entries {
-		if e := &m.entries[i]; e.ID == id {
-			e.paused = paused
-			return true
-		}
-	}
-	return false
-}
-
-// Paused reports whether Pause holds the toast with id.
-func (m *Manager[K, V]) Paused(id K) bool {
-	for _, e := range m.entries {
-		if e.ID == id {
-			return e.paused
-		}
-	}
-	return false
 }
 
 // Dismiss begins a shown toast's exit, or removes a waiting toast directly
@@ -306,7 +282,7 @@ func (m *Manager[K, V]) Advance(now time.Time, paused bool) Advance[K, V] {
 				a.Changed = true
 			}
 		case Present:
-			if !paused && !e.paused && e.timed {
+			if !paused && e.timed {
 				if e.timeout -= delta; e.timeout <= 0 {
 					e.end(now)
 					a.Ending = append(a.Ending, e.ID)

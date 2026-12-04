@@ -28,7 +28,7 @@ func TestListSelects(t *testing.T) {
 			sel = NewSelection(cx, false)
 			return List{TestID: "list", Label: "Fruits", Count: func() int { return len(rows) }, Key: func(i int) any { return rows[i] },
 				RowLabel: func(i int) string { return rows[i] }, Selection: sel, OnActivate: func(i int) { activated = i },
-				OnSelectionChange: func(s *Selection, _ ListChange) { changes = append(changes, s.Keys()...) },
+				OnSelectionChange: func(s *Selection) { changes = append(changes, s.Keys()...) },
 				Row: func(cx *core.Scope, r core.ListRow) core.Node {
 					return core.Text{ContentFunc: func() string { return rows[r.Index()] }}
 				}, Style: core.Style{Height: core.Pt(300)}}

@@ -331,8 +331,6 @@ type Text struct {
 	ContentFunc func() string
 	Style       Style
 	StyleFunc   func() Style
-	// PartStates styles the text in the states it returns, as View's.
-	PartStates func() PartStates
 	// MaxLines limits the lines shown, cutting the rest as EllipsizeMode
 	// says: an ellipsis at the last line's end by default.
 	MaxLines      int
@@ -415,14 +413,8 @@ type Span struct {
 // Its style's PlaceholderColor colors the placeholder and SelectionColor
 // the caret and the selection.
 type Input struct {
-	// Class is Tailwind CSS classes, as View's, and ClassFunc classes after
-	// them that follow what they read.
-	Class     string
-	ClassFunc func() string
-	// PartStates styles the field in the states it returns without
-	// reporting them, as View's: a library's data-* states and data-slot
-	// on the field itself.
-	PartStates   func() PartStates
+	// Class is Tailwind CSS classes, as View's.
+	Class        string
 	Value        func() string
 	DefaultValue string
 	Placeholder  string
@@ -485,8 +477,6 @@ type Input struct {
 	// OnFocus and OnBlur follow the focus to and from the field; a focused field that leaves the tree hears OnBlur once, after the commit that removed it, or before the next view's OnFocus when the platform reports that first.
 	OnFocus func()
 	OnBlur  func()
-	// OnKeyDown hears each key going down on a hardware keyboard while the field has the keyboard focus, as View's, before the keymap's bindings and the field's own editing, Return and Escape; returning true consumes the key, so none of them sees it, as a field clears itself on Escape before the dialog around it closes. Keys an input method takes while it composes go to it instead. It reports on macOS, Windows, Linux, the web, Android, iPhone, iPad and tvOS.
-	OnKeyDown func(KeyEvent) bool
 	// OnSelectionChange receives the selection, or the caret, as the user
 	// moves it.
 	OnSelectionChange func(TextRange)
@@ -552,13 +542,8 @@ func (i Input) mountIn(t *Tree, cx *Scope, parent *node) { t.mountInput(cx, pare
 
 // Scroll scrolls its children, laid out as a column (or a row when Horizontal) as long as they need. Along its scroll axis, it and auto-sized wrappers around it shrink to fit their container unless their style sets FlexShrink: NoShrink; NoShrink is a shorthand for that on Scroll.
 type Scroll struct {
-	// Class is Tailwind CSS classes, as View's, and ClassFunc classes after
-	// them that follow what they read.
-	Class     string
-	ClassFunc func() string
-	// PartStates styles the scroll view in the states it returns, as
-	// View's.
-	PartStates func() PartStates
+	// Class is Tailwind CSS classes, as View's.
+	Class      string
 	Horizontal bool
 	// NoShrink keeps the scroll view from shrinking below its requested size.
 	NoShrink      bool
@@ -896,8 +881,6 @@ type Image struct {
 	HitTestAlpha float32
 	Style        Style
 	StyleFunc    func() Style
-	// PartStates styles the image in the states it returns, as View's.
-	PartStates func() PartStates
 
 	OnLoadStart func()
 	// OnProgress receives bytes loaded and the total, 0 when unknown.
@@ -980,12 +963,11 @@ type Overlay struct {
 	OnCancel func()
 	// OnMouseEnter and OnMouseLeave are View's.
 	OnMouseEnter, OnMouseLeave func(MouseEvent)
-	// Focusable, OnFocus, OnBlur, OnFocusIn, OnFocusOut, OnKeyDown and PartStates are View's, for a popup that takes the focus itself.
+	// Focusable, OnFocus, OnBlur, OnFocusIn, OnFocusOut and OnKeyDown are View's, for a popup that takes the focus itself.
 	Focusable             func() bool
 	OnFocus, OnBlur       func()
 	OnFocusIn, OnFocusOut func()
 	OnKeyDown             func(KeyEvent) bool
-	PartStates            func() PartStates
 	// OnPosition reports where an anchored overlay went, again when it
 	// moves or its room changes.
 	OnPosition func(OverlayPosition)
@@ -1003,8 +985,8 @@ type Overlay struct {
 	Role      Role
 	Label     string
 	LabelFunc func() string
-	// LabelledBy, DescribedBy, AccessibilityDescription and AccessibilityElementsHidden are View's.
-	LabelledBy, DescribedBy      []*Ref
+	// DescribedBy, AccessibilityDescription and AccessibilityElementsHidden are View's.
+	DescribedBy                  []*Ref
 	AccessibilityDescription     string
 	AccessibilityDescriptionFunc func() string
 	AccessibilityElementsHidden  func() bool

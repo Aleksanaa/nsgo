@@ -8,6 +8,8 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
+var ratingDesktop = nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop})
+
 // rating is a Rating of 20-point stars that records each star's fill.
 func rating(r base.Rating, fills *[5]func() float64) base.Rating {
 	r.TestID, r.Label = "rating", "Rating"
@@ -30,7 +32,7 @@ func TestRatingHalfStars(t *testing.T) {
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		value = core.NewSignal(cx, 0.0)
 		return rating(base.Rating{Half: true, Value: value.Get, OnChange: value.Set}, &fills)
-	}, sliderDesktop)
+	}, ratingDesktop)
 	app.PressAt("id:rating-3", core.Point{X: 5, Y: 10})
 	if value.Get() != 2.5 {
 		t.Fatalf("a press on the third star's near half gave %v, want 2.5", value.Get())
@@ -62,7 +64,7 @@ func TestRatingPreview(t *testing.T) {
 	var fills [5]func() float64
 	app := nsgotest.Start(t, func(*core.Scope) core.Node {
 		return rating(base.Rating{DefaultValue: 1}, &fills)
-	}, sliderDesktop)
+	}, ratingDesktop)
 	app.HoverAt("id:rating-4", core.Point{X: 15, Y: 10})
 	if fills[3]() != 1 || fills[4]() != 0 {
 		t.Fatalf("hovering the fourth star fills %v and %v, want it full and the fifth empty", fills[3](), fills[4]())

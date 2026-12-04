@@ -4,9 +4,6 @@ import "github.com/nsgo-dev/nsgo/core"
 
 // ColorSwatch shows a color: Color, or the picker's around it without one.
 type ColorSwatch struct {
-	// Ref is its root view's, as a core.View's.
-	Ref *core.Ref
-	Hooks
 	Color func() core.Color
 	// CheckerboardColor shows squares CheckerboardSize wide, 4 when 0.
 	CheckerboardColor core.Color
@@ -43,6 +40,6 @@ func (s ColorSwatch) Render(cx *core.Scope) core.Node {
 	children := append([]core.Node{Checkerboard(s.CheckerboardColor, cmpPoints(s.CheckerboardSize, 4)),
 		core.View{Style: colorFill.Merge(core.Style{PointerEvents: core.PointerEventsNone}), NoFocus: true,
 			StyleFunc: func() core.Style { return core.Style{Background: core.SetColor(shown())} }}}, s.Children...)
-	return s.apply(s.Ref, core.View{Class: s.Class, Style: core.Style{OverflowX: core.Hidden, OverflowY: core.Hidden}.Merge(s.Style), StyleFunc: s.StyleFunc,
-		Accessible: true, Role: core.RoleImage, LabelFunc: label, TestID: s.TestID, OnLayout: s.OnLayout, Tooltip: s.Tooltip, Children: children})
+	return core.View{Class: s.Class, Style: core.Style{OverflowX: core.Hidden, OverflowY: core.Hidden}.Merge(s.Style), StyleFunc: s.StyleFunc,
+		Accessible: true, Role: core.RoleImage, LabelFunc: label, TestID: s.TestID, OnLayout: s.OnLayout, Tooltip: s.Tooltip, Children: children}
 }

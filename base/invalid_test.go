@@ -71,8 +71,8 @@ func TestInvalidPartsStyleWithoutReportingValidation(t *testing.T) {
 				Indicator: core.View{TestID: "mark", Class: "group-aria-invalid:bg-[#00ff00]"}},
 			base.Switch{TestID: "switch", Invalid: bad.Get,
 				TrackClass: "aria-invalid:bg-[#ff0000]", ThumbClass: "aria-invalid:bg-[#ff0000]"},
-			base.Slider{TestID: "slider", Invalid: bad.Get, Thumbs: []base.SliderThumb{{TestID: "start"}, {TestID: "thumb"}},
-				DefaultValue: base.SliderValue{10, 30}, TrackClass: "bg-[#001122] aria-invalid:bg-[#ff0000]",
+			base.Slider{TestID: "slider", Invalid: bad.Get, ThumbTestID: "thumb", StartThumbTestID: "start",
+				DefaultValue: base.RangeValue(10, 30), TrackClass: "bg-[#001122] aria-invalid:bg-[#ff0000]",
 				Style: core.Style{Width: core.Pt(160), Height: core.Pt(40)}},
 			base.NumberInput{TestID: "number", Invalid: bad.Get, InputClass: "bg-[#001122] aria-invalid:bg-[#ff0000]"},
 			base.OtpInput{TestID: "code", Length: 4, Invalid: bad.Get, CellClass: "bg-[#001122] aria-invalid:bg-[#ff0000]", GroupClass: "bg-[#001122] aria-invalid:bg-[#ff0000]"},
@@ -120,8 +120,7 @@ func TestInvalidPartsStyleWithoutReportingValidation(t *testing.T) {
 					if v.Style.Background != partColor {
 						t.Errorf("%s part background=%x, want %x", id, v.Style.Background, partColor)
 					}
-					// A time's segments are spin buttons, which say they are invalid.
-					if id != "number" && v.Props.Invalid && v.Props.Role != core.RoleSpinButton {
+					if id != "number" && v.Props.Invalid {
 						t.Errorf("%s decorative part reports invalid", id)
 					}
 				}

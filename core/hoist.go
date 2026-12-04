@@ -356,7 +356,6 @@ func (t *Tree) mountOverlay(cx *Scope, parent *node, o Overlay) {
 		mouseEnter: o.OnMouseEnter, mouseLeave: o.OnMouseLeave, focus: o.OnFocus, blur: o.OnBlur,
 		focusIn: o.OnFocusIn, focusOut: o.OnFocusOut, keyDown: o.OnKeyDown})
 	n.setProps(driver.ViewProps{Role: o.Role, Label: o.Label, Description: o.AccessibilityDescription, TestID: o.TestID, PointerEvents: o.PointerEvents})
-	t.setLabels(n, nil, o.LabelledBy)
 	t.setDescribedBy(n, o.DescribedBy)
 	t.bindAccessibility(cx, n, a11y{labelFunc: o.LabelFunc, descriptionFunc: o.AccessibilityDescriptionFunc, hidden: o.AccessibilityElementsHidden})
 	if focusable := o.Focusable; focusable != nil {
@@ -367,7 +366,6 @@ func (t *Tree) mountOverlay(cx *Scope, parent *node, o Overlay) {
 			t.restyle(n)
 		})
 	}
-	t.bindPartStates(cx, n, o.PartStates)
 	n.ownPointer = o.PointerEvents
 	for _, c := range o.Children {
 		t.mount(cx, n, c)

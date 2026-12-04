@@ -18,7 +18,6 @@ type Rating struct {
 	// Ref and LabelledBy are its root view's, as a core.View's.
 	Ref        *core.Ref
 	LabelledBy []*core.Ref
-	Hooks
 	// Value makes it controlled; without it the rating keeps its own,
 	// from DefaultValue.
 	Value        func() float64
@@ -174,7 +173,7 @@ func (r Rating) Render(cx *core.Scope) core.Node {
 		// An image whose name is its score, as a picture of stars reads.
 		view.Role, view.LabelFunc = core.RoleImage, text
 		view.Children = stars
-		return r.apply(r.Ref, view)
+		return view
 	}
 	focused := core.NewSignal(cx, false)
 	keys := bindWhile(focused.Get, core.KeyNotEditing, true,
@@ -199,5 +198,5 @@ func (r Rating) Render(cx *core.Scope) core.Node {
 	view.OnFocus = func() { focused.Set(true) }
 	view.OnBlur = func() { focused.Set(false) }
 	view.Children = append(stars, keys)
-	return r.apply(r.Ref, view)
+	return view
 }

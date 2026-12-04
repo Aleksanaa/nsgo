@@ -284,9 +284,6 @@ func (l *treeFollow) is(n int) bool              { return l.of(n).Get() == n }
 // and letters select by typeahead. It looks like nothing: the app sizes it
 // and styles the rows (ItemClass) or draws them (RenderItem).
 type Tree struct {
-	// ViewRef is its root view's, as a core.View's Ref; Ref is its handle.
-	ViewRef *core.Ref
-	Hooks
 	// Invalid is core.View.Invalid, for accessibility and aria-invalid styles.
 	Invalid func() bool
 	Items   func() []TreeItem
@@ -412,7 +409,7 @@ func (t Tree) Render(cx *core.Scope) core.Node {
 	})
 	cursor := core.NewMemo(cx, func() int { return treeCursor(flat.Get(), shown.Get(), current.Get()) })
 	litSelected, litCursor := newTreeFollow(cx, current.Get), newTreeFollow(cx, cursor.Get)
-	root, list := refOr(t.ViewRef), t.ListRef
+	root, list := new(core.Ref), t.ListRef
 	if list == nil {
 		list = new(core.Ref)
 	}
@@ -746,7 +743,7 @@ func (t Tree) Render(cx *core.Scope) core.Node {
 			}
 		}}
 	listStyle := core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)}.Merge(t.ListStyle)
-	return t.apply(root, core.View{Ref: root, Class: t.Class, Style: t.Style, StyleFunc: t.StyleFunc, Role: core.RoleTree, Label: t.Label, TestID: t.TestID, OnLayout: t.OnLayout, Tooltip: t.Tooltip,
+	return core.View{Ref: root, Class: t.Class, Style: t.Style, StyleFunc: t.StyleFunc, Role: core.RoleTree, Label: t.Label, TestID: t.TestID, OnLayout: t.OnLayout, Tooltip: t.Tooltip,
 		Disabled: t.Disabled, Invalid: t.Invalid,
 		Focusable: func() bool { return !is(t.Disabled) },
 		OnFocus: func() {
@@ -765,5 +762,5 @@ func (t Tree) Render(cx *core.Scope) core.Node {
 			focused.Set(false)
 			held.Set(0)
 		},
-		Children: []core.Node{core.Scroll{Class: t.ListClass, Style: listStyle, StyleFunc: t.ListStyleFunc, Children: []core.Node{rows}}, keys, typed}})
+		Children: []core.Node{core.Scroll{Class: t.ListClass, Style: listStyle, StyleFunc: t.ListStyleFunc, Children: []core.Node{rows}}, keys, typed}}
 }

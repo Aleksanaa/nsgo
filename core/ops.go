@@ -220,7 +220,11 @@ func (t *Tree) setView(n *node, v View) {
 		}
 	}
 	n.setProps(p)
-	t.setPartStates(n, v.PartStates)
+	var part PartStates
+	if v.PartStates != nil {
+		part = v.PartStates()
+	}
+	t.partStates(n, part)
 	t.restyled(n)
 	t.restyleGroup(n)
 }
@@ -235,7 +239,6 @@ func (t *Tree) setText(cx *Scope, n *node, v Text) {
 	}
 	n.setBase(t, &base)
 	t.setClasses(n, v.Class)
-	t.setPartStates(n, v.PartStates)
 	n.setHandlers(handlers{press: v.OnPress, longPress: v.OnLongPress, layout: v.OnLayout})
 	p := driver.ViewProps{Role: v.Role, Label: readText(v.Label, v.LabelFunc), Hint: readText(v.Hint, v.HintFunc), LiveRegion: liveRegion(v.Role, v.LiveRegion), TestID: v.TestID,
 		Selectable: v.Selectable, PointerEvents: v.PointerEvents}
@@ -326,12 +329,7 @@ func (t *Tree) setScroll(n *node, v Scroll) {
 		base = base.Merge(v.StyleFunc())
 	}
 	n.setBase(t, &base)
-	class := v.Class
-	if v.ClassFunc != nil {
-		class = joinClasses(class, v.ClassFunc())
-	}
-	t.setClasses(n, class)
-	t.setPartStates(n, v.PartStates)
+	t.setClasses(n, v.Class)
 	h := handlers{layout: v.OnLayout}
 	if on := v.OnScroll; on != nil {
 		h.scroll = func(p Point) { on(n.scrollEvent(p)) }
@@ -380,13 +378,9 @@ func (t *Tree) setInput(n *node, v Input) {
 		base = base.Merge(v.StyleFunc())
 	}
 	n.setBase(t, &base)
-	class := v.Class
-	if v.ClassFunc != nil {
-		class = joinClasses(class, v.ClassFunc())
-	}
-	t.setClasses(n, class)
+	t.setClasses(n, v.Class)
 	focus, blur := t.inputSourced(v)
-	n.setHandlers(handlers{change: v.OnChange, submit: v.OnSubmit, layout: v.OnLayout, action: v.OnAccessibilityAction, focus: focus, blur: blur, keyDown: v.OnKeyDown})
+	n.setHandlers(handlers{change: v.OnChange, submit: v.OnSubmit, layout: v.OnLayout, action: v.OnAccessibilityAction, focus: focus, blur: blur})
 	p := driver.ViewProps{Role: cmpOr(v.Role, RoleTextField), Label: v.Label, Description: v.AccessibilityDescription,
 		TestID: v.TestID, Invalid: read(v.Invalid)}
 	if v.LabelFunc != nil {
@@ -465,7 +459,6 @@ func (t *Tree) setInput(n *node, v Input) {
 	if in.suggest != nil {
 		in.suggest.sync(in.value)
 	}
-	t.setPartStates(n, v.PartStates)
 	t.markResolve(n) // a multiline field measures its value
 	t.restyled(n)
 }
@@ -478,7 +471,6 @@ func (t *Tree) setImage(n *node, v Image) {
 	}
 	n.setBase(t, &base)
 	t.setClasses(n, v.Class)
-	t.setPartStates(n, v.PartStates)
 	t.setRef(n, v.Ref)
 	n.setHandlers(handlers{press: v.OnPress, layout: v.OnLayout, loadStart: v.OnLoadStart, loadEnd: v.OnLoadEnd,
 		progress: v.OnProgress, load: v.OnLoad, loadError: v.OnError})

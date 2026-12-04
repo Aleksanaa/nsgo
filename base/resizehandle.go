@@ -13,9 +13,6 @@ type handleBandSpec struct {
 	// edge places the band hugging its container's edge from inside;
 	// zero centers it on a zero-length slot between two panels.
 	edge HandleEdge
-	// room lays a centered band out at its thickness, between what it
-	// resizes, rather than over their boundary.
-	room bool
 	// thickness is the band's width across its axis.
 	thickness   core.Points
 	line, thumb part
@@ -49,11 +46,11 @@ const (
 
 // handleBandNode is a handle: a band, h.thickness across, with the resize
 // cursor, its line in the middle, or on the edge of the container it
-// hugs from inside. Between two panels it takes no room unless h.room:
-// negative margins give back its thickness, so the band lies over the
-// boundary within its parent's bounds, where the platforms give it its
-// cursor and track the pointer over it.
-func handleBandNode(h handleBandSpec) core.View {
+// hugs from inside. Between two panels it takes no room: negative
+// margins give back its thickness, so the band lies over the boundary
+// within its parent's bounds, where the platforms give it its cursor and
+// track the pointer over it.
+func handleBandNode(h handleBandSpec) core.Node {
 	zero := core.Pt(0)
 	band := core.Style{Group: handleGroup, ZIndex: 1, FlexShrink: core.NoShrink,
 		AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}
@@ -88,9 +85,7 @@ func handleBandNode(h handleBandSpec) core.View {
 			band.Top, band.Bottom, band.Right = zero, zero, zero
 			over.Right = zero
 		default:
-			if !h.room {
-				band.Margin = core.Edges{Left: -before, Right: -after}
-			}
+			band.Margin = core.Edges{Left: -before, Right: -after}
 			over.Left = core.Pt(before)
 		}
 		line.Width, line.Height = core.Pt(1), core.Pct(100)
@@ -106,9 +101,7 @@ func handleBandNode(h handleBandSpec) core.View {
 			band.Left, band.Right, band.Bottom = zero, zero, zero
 			over.Bottom = zero
 		default:
-			if !h.room {
-				band.Margin = core.Edges{Top: -before, Bottom: -after}
-			}
+			band.Margin = core.Edges{Top: -before, Bottom: -after}
 			over.Top = core.Pt(before)
 		}
 		line.Height, line.Width = core.Pt(1), core.Pct(100)
@@ -202,15 +195,9 @@ var handleActions = []core.AccessibilityAction{{Name: core.ActionIncrement}, {Na
 // points. OnDoublePress hears a double click or tap, which apps take to
 // restore what it edges to its default size.
 type ResizeHandle struct {
-	// Ref is its root view's, as a core.View's.
-	Ref *core.Ref
-	Hooks
 	// Axis is the axis it moves along.
 	Axis Axis
 	Edge HandleEdge
-	// TakesRoom lays a centered band out at its thickness, between what
-	// it resizes, rather than over their boundary taking none.
-	TakesRoom bool
 	// Thickness is the band's width across Axis, which takes the drag:
 	// 3 points when 0.
 	Thickness core.Points
@@ -305,9 +292,9 @@ func (r ResizeHandle) Render(cx *core.Scope) core.Node {
 	if thickness <= 0 {
 		thickness = parts.HandleBand
 	}
-	return r.apply(r.Ref, handleBandNode(handleBandSpec{horizontal: horizontal, edge: r.Edge, room: r.TakesRoom, thickness: thickness, line: parts.Of(r.Class, r.Style, r.StyleFunc),
+	return handleBandNode(handleBandSpec{horizontal: horizontal, edge: r.Edge, thickness: thickness, line: parts.Of(r.Class, r.Style, r.StyleFunc),
 		thumb: parts.Of(r.ThumbClass, r.ThumbStyle, r.ThumbStyleFunc), label: r.Label, testID: r.TestID, disabled: r.Disabled, onPan: pan, onStep: step,
-		onDoublePress: r.OnDoublePress, value: r.Value, touch: !core.Untracked(cx, cx.Env().Desktop), state: state, content: r.content()}))
+		onDoublePress: r.OnDoublePress, value: r.Value, touch: !core.Untracked(cx, cx.Env().Desktop), state: state, content: r.content()})
 }
 
 func (r ResizeHandle) content() core.Node {

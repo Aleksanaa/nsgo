@@ -48,20 +48,17 @@ func (c Collapsible) Render(cx *core.Scope) core.Node {
 		children = append([]core.Node{turn}, title...)
 		indent = 22
 	}
-	return base.Collapsible{Open: func() bool { return is(c.Open) }, Disabled: c.Disabled, Style: c.Style, TestID: c.TestID,
-		OnOpenChange: func(open bool, _ core.PressEvent) {
-			if c.OnOpenChange != nil {
-				c.OnOpenChange(open)
-			}
-		},
-		Children: []core.Node{
-			base.CollapsibleTrigger{Label: c.Text,
-				Style: core.Style{Direction: core.Row, AlignSelf: core.AlignStart, AlignItems: core.AlignCenter, Gap: 4,
-					Padding: core.Edges{Top: 4, Right: 8, Bottom: 4, Left: 2}, CornerRadius: RadiusControl, Disabled: Dimmed()},
-				StyleFunc: func() core.Style { return core.Style{Color: colors.Text(), FocusVisible: FocusRing(cx, 2)} }, Children: children},
-			base.CollapsiblePanel{Reveal: true,
-				Children: []core.Node{core.View{Style: core.Style{Padding: core.Edges{Top: 4, Bottom: 4, Left: indent}, Gap: 8}, Children: []core.Node{c.Content}}}},
-		}}
+	return base.Collapsible{Open: c.Open, Reveal: func() bool { return true }, Style: c.Style, TestID: c.TestID,
+		Content: core.View{Style: core.Style{Padding: core.Edges{Top: 4, Bottom: 4, Left: indent}, Gap: 8}, Children: []core.Node{c.Content}},
+		Children: []core.Node{base.Button{Expanded: func() bool { return is(c.Open) }, Disabled: c.Disabled, Label: c.Text,
+			OnPress: func(core.PressEvent) {
+				if c.OnOpenChange != nil {
+					c.OnOpenChange(!core.Untracked(cx, func() bool { return is(c.Open) }))
+				}
+			},
+			Style: core.Style{Direction: core.Row, AlignSelf: core.AlignStart, AlignItems: core.AlignCenter, Gap: 4,
+				Padding: core.Edges{Top: 4, Right: 8, Bottom: 4, Left: 2}, CornerRadius: RadiusControl, Disabled: Dimmed()},
+			StyleFunc: func() core.Style { return core.Style{Color: colors.Text(), FocusVisible: FocusRing(cx, 2)} }, Children: children}}}
 }
 
 // disclosureArrow is the arrow of what open says is open: it points along

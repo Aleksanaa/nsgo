@@ -53,17 +53,8 @@ const defaultThumbLength = 48
 // the thumb or pressing the track, which scrolls the target, and when it
 // shows; it has no look of its own. Escape during a drag of the thumb
 // ends it where it started. Hidden, it takes no presses. Turn the
-// target's own indicator off with HideIndicator. With Parts the app
-// places the thumb itself, as a ScrollbarThumb among its children.
-//
-// Its root shows data states for the app's styles: overflowing while the
-// content does not fit, scrolling while it shows from a scroll, hovering
-// while the pointer is over it or the area, and dragging while its thumb
-// is dragged.
+// target's own indicator off with HideIndicator.
 type Scrollbar struct {
-	// Ref is its root view's, as a core.View's.
-	Ref *core.Ref
-	Hooks
 	// Scroll is the view it follows and moves, read in every commit.
 	Scroll func() *core.Ref
 	// Horizontal says the target scrolls sideways; read as it is made.
@@ -72,28 +63,11 @@ type Scrollbar struct {
 	Motion     func() ScrollbarMotion
 	// MinThumbLength is the shortest the thumb gets, 48 when 0.
 	MinThumbLength func() core.Points
-	// AreaHovered is the pointer over the scroll area the bar belongs to:
-	// the bar shows while it is, and Idle after, in every mode.
-	AreaHovered func() bool
-	// ForceMount shows it whatever Mode says and whether the content fits,
-	// taking presses, with no fade of its own: the app shows and hides it
-	// from its data states. Its thumb is as long as the rail while the
-	// content fits.
-	ForceMount bool
-	// Parts leaves the thumb out: the app places a ScrollbarThumb among
-	// Children.
-	Parts bool
-	// PageOnTrackPress makes a press on the track scroll a viewport toward
-	// it, animated unless the system reduces motion, rather than put the
-	// thumb there to be dragged on.
-	PageOnTrackPress bool
-	// Children go in its rail, after the thumb.
-	Children   []core.Node
-	Class      string
-	Style      core.Style
-	StyleFunc  func() core.Style
-	ThumbClass string
-	ThumbStyle core.Style
+	Class          string
+	Style          core.Style
+	StyleFunc      func() core.Style
+	ThumbClass     string
+	ThumbStyle     core.Style
 	// ThumbStyleFunc is the thumb's style following what it reads.
 	ThumbStyleFunc func() core.Style
 	Label          string
@@ -112,10 +86,7 @@ type scrollbarCtl struct {
 	overTrack  *core.Signal[bool]
 	overThumb  *core.Signal[bool]
 	dragging   *core.Signal[bool]
-	// scrolled is the target scrolled since the bar last hid.
-	scrolled *core.Signal[bool]
-	inner    func() core.PointerEvents
-	from     float32
+	from       float32
 	// start is where the target was as the drag began, which Escape
 	// returns it to.
 	start    float32
@@ -220,12 +191,6 @@ func (c *scrollbarCtl) offsetAt(position float32) float32 {
 // scrollTo scrolls the target along the axis. The thumb moves in the same
 // batch as the command, not when the platform reports the scroll.
 func (c *scrollbarCtl) scrollTo(offset float32) {
-	c.scrollToAnimated(offset, false)
-}
-
-// scrollToAnimated scrolls the target along the axis, animated or at
-// once; an animated scroll's thumb follows the platform's reports.
-func (c *scrollbarCtl) scrollToAnimated(offset float32, animated bool) {
 	r := core.Untracked(c.cx, c.s.Scroll)
 	if r == nil || !c.measured.GetUntracked() {
 		return
@@ -236,10 +201,8 @@ func (c *scrollbarCtl) scrollToAnimated(offset float32, animated bool) {
 	} else {
 		m.Offset.Y = core.Points(offset)
 	}
-	r.ScrollTo(m.Offset, animated)
-	if !animated {
-		c.metrics.Set(m)
-	}
+	r.ScrollTo(m.Offset, false)
+	c.metrics.Set(m)
 }
 
 func (c *scrollbarCtl) motion() ScrollbarMotion {
@@ -284,39 +247,15 @@ func (c *scrollbarCtl) hideAfter(delay time.Duration) {
 			return
 		}
 		c.deadline = time.Time{}
-		c.cx.Batch(func() {
-			c.active.Set(false)
-			c.scrolled.Set(false)
-		})
+		c.active.Set(false)
 	})
 }
 
 func (c *scrollbarCtl) shown() bool {
-	if c.s.ForceMount {
-		return true
-	}
 	if c.scrollRange() <= 1 {
 		return false
 	}
-	return c.mode() == ScrollbarAlways || c.dragging.Get() || c.overTrack.Get() || c.active.Get() || is(c.s.AreaHovered)
-}
-
-// states are the bar's data states.
-func (c *scrollbarCtl) states() core.PartStates {
-	var data []string
-	if c.scrollRange() > 1 {
-		data = append(data, "overflowing")
-	}
-	if c.scrolled.Get() && c.active.Get() {
-		data = append(data, "scrolling")
-	}
-	if c.overTrack.Get() || is(c.s.AreaHovered) {
-		data = append(data, "hovering")
-	}
-	if c.dragging.Get() {
-		data = append(data, "dragging")
-	}
-	return core.PartStates{Data: data}
+	return c.mode() == ScrollbarAlways || c.dragging.Get() || c.overTrack.Get() || c.active.Get()
 }
 
 // fadeTo fades the bar toward visible, from where its fade is.
@@ -334,7 +273,7 @@ func (c *scrollbarCtl) fadeTo(visible, first bool) {
 	if visible {
 		full = float32(motion.Enter)
 	}
-	if first || mode == ScrollbarAlways || c.s.ForceMount || core.Untracked(c.cx, c.cx.Env().ReduceMotion) {
+	if first || mode == ScrollbarAlways || core.Untracked(c.cx, c.cx.Env().ReduceMotion) {
 		full = 0
 	}
 	now := c.cx.Now()
@@ -375,55 +314,36 @@ func (c *scrollbarCtl) hoverTrack(over bool) {
 }
 
 // pressTrack puts the thumb's middle at the press, and a drag goes on from
-// there; with PageOnTrackPress it scrolls a page toward the press.
+// there.
 func (c *scrollbarCtl) pressTrack(e core.ResponderEvent) {
 	along := c.main(e.Position) - c.main(c.railOrigin)
-	if c.s.PageOnTrackPress {
-		c.pageToward(along)
-		return
-	}
 	thumb := core.Untracked(c.cx, c.thumb)
-	c.start = c.current()
 	offset := c.offsetAt(along - thumb/2)
+	c.start = c.offset()
 	c.from = offset
 	c.dragging.Set(true)
 	c.scrollTo(offset)
 }
 
-// pageToward scrolls a viewport toward along, a place on the rail before
-// or after the thumb.
-func (c *scrollbarCtl) pageToward(along float32) {
-	var view, offset, r, at, thumb float32
+func (c *scrollbarCtl) pressThumb(core.ResponderEvent) {
+	var offset, r float32
 	c.cx.Untrack(func() {
-		view, _, offset, _ = c.along()
-		r, at, thumb = c.scrollRange(), c.thumbAt(), c.thumb()
+		_, _, offset, _ = c.along()
+		r = c.scrollRange()
 	})
-	switch {
-	case along < at:
-		offset -= view
-	case along > at+thumb:
-		offset += view
-	default:
-		return
-	}
-	c.scrollToAnimated(min(max(offset, 0), r), !core.Untracked(c.cx, c.cx.Env().ReduceMotion))
-	c.touch()
+	c.from = min(max(offset, 0), r)
+	c.start = c.from
+	c.dragging.Set(true)
 }
 
-// current is the target's offset, held to the content.
-func (c *scrollbarCtl) current() float32 {
+// offset is the target's offset now, within its range.
+func (c *scrollbarCtl) offset() float32 {
 	var offset, r float32
 	c.cx.Untrack(func() {
 		_, _, offset, _ = c.along()
 		r = c.scrollRange()
 	})
 	return min(max(offset, 0), r)
-}
-
-func (c *scrollbarCtl) pressThumb(core.ResponderEvent) {
-	c.from = c.current()
-	c.start = c.from
-	c.dragging.Set(true)
 }
 
 // cancelDrag ends a drag of the thumb where it started.
@@ -460,13 +380,11 @@ func (c *scrollbarCtl) responder(grant func(core.ResponderEvent)) *core.Responde
 	return &core.Responder{Keep: true, Claims: []core.TouchClaim{{}}, OnGrant: grant, OnMove: c.dragBy, OnRelease: c.release, OnTerminate: c.release}
 }
 
-var scrollbarKey = core.NewKey[*scrollbarCtl]("base.scrollbar", nil)
-
 // Render implements core.Node.
 func (s Scrollbar) Render(cx *core.Scope) core.Node {
 	c := &scrollbarCtl{s: s, cx: cx, metrics: core.NewSignal(cx, core.ScrollEvent{}), measured: core.NewSignal(cx, false),
 		rail: core.NewSignal[float32](cx, 0), active: core.NewSignal(cx, false), overTrack: core.NewSignal(cx, false),
-		overThumb: core.NewSignal(cx, false), dragging: core.NewSignal(cx, false), scrolled: core.NewSignal(cx, false),
+		overThumb: core.NewSignal(cx, false), dragging: core.NewSignal(cx, false),
 		opacity: core.NewAnimatedValue(cx, 0), position: core.NewAnimatedValue(cx, 0), fade: scrollbarFade{start: cx.Now()}}
 	target := func() *core.Ref {
 		if s.Scroll != nil {
@@ -491,20 +409,9 @@ func (s Scrollbar) Render(cx *core.Scope) core.Node {
 			c.measured.Set(true)
 		})
 		if !first && before.Offset != e.Offset {
-			c.scrolled.Set(true)
 			c.touch()
 		}
 	})
-	if s.AreaHovered != nil {
-		// Leaving the area hides the bar Idle after, as a scroll's end does.
-		was := false
-		cx.Effect(func() {
-			if now := s.AreaHovered(); now != was {
-				was = now
-				cx.Untrack(c.touch)
-			}
-		})
-	}
 	shown := core.NewMemo(cx, c.shown)
 	first := true
 	cx.Effect(func() {
@@ -517,20 +424,33 @@ func (s Scrollbar) Render(cx *core.Scope) core.Node {
 	env := cx.Env()
 	hoverReveals := func() bool { return c.mode() == ScrollbarHover && env.Desktop() }
 	takes := func() bool { return shown.Get() || hoverReveals() }
-	c.inner = func() core.PointerEvents {
+	inner := func() core.PointerEvents {
 		if takes() {
 			return core.PointerEventsBoxNone
 		}
 		return core.PointerEventsNone
 	}
-	scrollbarKey.Provide(cx, c)
 	horizontal := s.Horizontal
 	thickness := core.NewAnimatedValue(cx, 0)
-	var inRail []core.Node
-	if !s.Parts {
-		inRail = append(inRail, ScrollbarThumb{Class: s.ThumbClass, Style: s.ThumbStyle, StyleFunc: s.ThumbStyleFunc})
-	}
-	inRail = append(inRail, s.Children...)
+	thumb := core.View{NoFocus: true, Class: s.ThumbClass, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0)}.Merge(s.ThumbStyle), StyleFunc: s.ThumbStyleFunc,
+		OnMouseEnter: func(core.MouseEvent) { c.overThumb.Set(true) },
+		OnMouseLeave: func(core.MouseEvent) { c.overThumb.Set(false) },
+		Responder:    c.responder(c.pressThumb)}
+	// The thumb's place and length, on a view of the bar's own, which the
+	// app's transitions on the thumb never reach.
+	holder := core.View{Style: core.Style{FlexShrink: core.NoShrink},
+		StyleFunc: func() core.Style {
+			out := core.Style{PointerEvents: inner()}
+			if horizontal {
+				out.Direction, out.Width = core.Row, core.Pt(core.Points(c.thumb()))
+				out.Transform.TranslateX = core.Points(c.thumbAt())
+			} else {
+				out.Height = core.Pt(core.Points(c.thumb()))
+				out.Transform.TranslateY = core.Points(c.thumbAt())
+			}
+			return out
+		},
+		Children: []core.Node{thumb}}
 	// Off its edge by the track's thickness until the slide brings it in.
 	slide := core.Mul(core.Sub(core.Constant(1), c.position), thickness)
 	railAnimated := &core.AnimatedStyle{TranslateX: slide}
@@ -539,7 +459,7 @@ func (s Scrollbar) Render(cx *core.Scope) core.Node {
 	}
 	rail := core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), Animated: railAnimated},
 		StyleFunc: func() core.Style {
-			out := core.Style{PointerEvents: c.inner()}
+			out := core.Style{PointerEvents: inner()}
 			if horizontal {
 				out.Direction = core.Row
 			}
@@ -549,12 +469,12 @@ func (s Scrollbar) Render(cx *core.Scope) core.Node {
 			c.railOrigin = b.Origin
 			c.rail.Set(c.size(b.Size))
 		},
-		Children: inRail}
+		Children: []core.Node{holder}}
 	base := core.Style{Group: "scrollbar", Overflow: core.Hidden, Animated: &core.AnimatedStyle{Opacity: c.opacity}}
 	if horizontal {
 		base.Direction = core.Row
 	}
-	return s.apply(s.Ref, core.View{Class: s.Class, Style: base.Merge(s.Style), Label: s.Label, TestID: s.TestID, NoFocus: true, PartStates: c.states,
+	return core.View{Class: s.Class, Style: base.Merge(s.Style), Label: s.Label, TestID: s.TestID, NoFocus: true,
 		StyleFunc: func() core.Style {
 			out := core.Style{PointerEvents: core.PointerEventsNone}
 			if takes() {
@@ -576,56 +496,7 @@ func (s Scrollbar) Render(cx *core.Scope) core.Node {
 		OnMouseLeave: func(core.MouseEvent) { c.hoverTrack(false) },
 		Responder:    c.responder(c.pressTrack),
 		Children: []core.Node{rail, bindWhile(c.dragging.Get, core.KeyAlways, false,
-			controlKey{"escape", false, c.cancelDrag})}})
-}
-
-// ScrollbarThumb is the thumb of the Scrollbar around it, which the app
-// places with Parts: as long as the viewport's share of the content and
-// where the offset puts it along the rail, dragged to scroll. Its place
-// and length are on a view of the bar's own around it, which the app's
-// transitions on the thumb never reach.
-type ScrollbarThumb struct {
-	// Ref is its root view's, as a core.View's.
-	Ref *core.Ref
-	Hooks
-	Class     string
-	Style     core.Style
-	StyleFunc func() core.Style
-	Children  []core.Node
-	TestID    string
-}
-
-// Render implements core.Node.
-func (t ScrollbarThumb) Render(cx *core.Scope) core.Node {
-	c := scrollbarKey.Use(cx)
-	if c == nil {
-		return nil
-	}
-	horizontal := c.s.Horizontal
-	thumb := t.apply(t.Ref, core.View{NoFocus: true, Class: t.Class, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0)}.Merge(t.Style), StyleFunc: t.StyleFunc, TestID: t.TestID,
-		PartStates: func() core.PartStates {
-			if c.dragging.Get() {
-				return core.PartStates{Data: []string{"dragging"}}
-			}
-			return core.PartStates{}
-		},
-		OnMouseEnter: func(core.MouseEvent) { c.overThumb.Set(true) },
-		OnMouseLeave: func(core.MouseEvent) { c.overThumb.Set(false) },
-		Responder:    c.responder(c.pressThumb),
-		Children:     t.Children})
-	return core.View{Style: core.Style{FlexShrink: core.NoShrink},
-		StyleFunc: func() core.Style {
-			out := core.Style{PointerEvents: c.inner()}
-			if horizontal {
-				out.Direction, out.Width = core.Row, core.Pt(core.Points(c.thumb()))
-				out.Transform.TranslateX = core.Points(c.thumbAt())
-			} else {
-				out.Height = core.Pt(core.Points(c.thumb()))
-				out.Transform.TranslateY = core.Points(c.thumbAt())
-			}
-			return out
-		},
-		Children: []core.Node{thumb}}
+			controlKey{"escape", false, c.cancelDrag})}}
 }
 
 // ScrollbarLook is the look of the built-in bars of one axis, placed in the

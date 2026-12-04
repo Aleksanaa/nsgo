@@ -70,7 +70,7 @@ func TestPopupsReportChangesAndEveryCancel(t *testing.T) {
 			base.Popover{TestID: "pop", Trigger: core.Text{Content: "Pop"}, DefaultOpen: true,
 				NoCloseOnEscape: true, NoCloseOnPressOutside: true,
 				OnOpenChange: func(open bool, r base.Reason) { log = append(log, "change "+r.String()) },
-				OnCancel:     func(base.Reason) { log = append(log, "cancel") },
+				OnCancel:     func() { log = append(log, "cancel") },
 				PopupStyle:   core.Style{Width: core.Pt(20), Height: core.Pt(20)},
 				Children:     []core.Node{core.Text{Content: "inside"}}},
 			base.Tooltip{TestID: "tip", Trigger: core.Text{Content: "Tip"},

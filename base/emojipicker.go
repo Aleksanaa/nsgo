@@ -286,9 +286,6 @@ func (r *EmojiPickerRef) MatchedCount() int {
 // labels come from base/locales. Emoji data is loaded lazily on first render
 // so apps that never use EmojiPicker link none of it.
 type EmojiPicker struct {
-	// ViewRef is its root view's, as a core.View's Ref; Ref is its handle.
-	ViewRef *core.Ref
-	Hooks
 	// Query makes the search query controlled, nil for internal state seeded
 	// from DefaultQuery.
 	Query         func() *string
@@ -893,7 +890,7 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 		}
 	}
 
-	root, field := refOr(p.ViewRef), new(core.Ref)
+	root, field := new(core.Ref), new(core.Ref)
 	fieldFocused := core.NewSignal(cx, false)
 	rootFocused := core.NewSignal(cx, false)
 	composing := core.NewSignal(cx, false)
@@ -1210,18 +1207,18 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 					StyleFunc: p.SkinToneStyleFunc,
 					OnPress:   func(core.PressEvent) { check() },
 					Children:  []core.Node{content},
-				}, RovingItem{Current: checked, Activate: check})
+				}, checked, check)
 			})
 		}
 		footerBar = append(footerBar, core.Func(func(cx *core.Scope) core.Node {
-			group := NewRovingGroup(cx, RovingOptions{})
+			group := newRoving(cx, false)
 			return core.View{
 				Role:      core.RoleRadioGroup,
 				LabelFunc: func() string { return locales.EmojiSkinTone(cx) },
 				Class:     p.SkinToneBarClass,
 				Style:     core.Style{Direction: core.Row}.Merge(p.SkinToneBarStyle),
 				StyleFunc: p.SkinToneBarStyleFunc,
-				Children:  append(swatches, group.Keys()),
+				Children:  append(swatches, group.keys()),
 			}
 		}))
 	}
@@ -1239,7 +1236,7 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 	}
 	children = append(children, keys, emptyFieldNav)
 
-	return p.apply(root, core.View{
+	return core.View{
 		Ref:  root,
 		Role: core.RoleGrid,
 		LabelFunc: func() string {
@@ -1263,7 +1260,7 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 		OnLayout:  p.OnLayout,
 		Tooltip:   p.Tooltip,
 		Children:  children,
-	})
+	}
 }
 
 var skinToneHandSamples = []string{"✋🏻", "✋🏼", "✋🏽", "✋🏾", "✋🏿"}

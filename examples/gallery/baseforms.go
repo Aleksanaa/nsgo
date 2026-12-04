@@ -254,23 +254,17 @@ func baseSliderForm(cx *core.Scope, start, end, step *core.Signal[float64], rang
 				rail = core.Style{Width: core.Pt(4), Margin: core.Edges{Left: 8}}
 			}
 			rail.CornerRadius = 2
-			return base.Slider{Label: tr.LibVolume(), Thumbs: []base.SliderThumb{{LabelFunc: func() string {
-				// A range's start; a lone thumb takes the slider's label.
-				if ranged.Get() {
-					return tr.LibMinimum()
-				}
-				return ""
-			}}}, Step: step.Get, Disabled: disabled.Get, Axis: axis.Get(), Inverted: inverted.Get(),
+			return base.Slider{Label: tr.LibVolume(), StartLabel: tr.LibMinimum(), Step: step.Get, Disabled: disabled.Get, Axis: axis.Get(), Inverted: inverted.Get(),
 				Value: func() base.SliderValue {
 					if ranged.Get() {
-						return base.SliderValue{start.Get(), end.Get()}
+						return base.RangeValue(start.Get(), end.Get())
 					}
-					return base.SliderValue{start.Get()}
+					return base.SingleValue(start.Get())
 				},
 				OnChange: func(v base.SliderValue) {
-					start.Set(v[0])
-					if len(v) > 1 {
-						end.Set(v[1])
+					start.Set(v.Start)
+					if v.Range {
+						end.Set(v.End)
 					}
 				},
 				Style:          box.Merge(style).Merge(core.Style{Disabled: &core.Style{Opacity: core.Alpha(0.4)}}),
@@ -554,7 +548,7 @@ func baseAccordionForm(cx *core.Scope, multiple, disabled *core.Signal[bool]) Fo
 		}}
 	}
 	return Form{Name: "base.Accordion", Fill: true, Stage: func() core.Node {
-		return base.Accordion{Value: open.Get, Multiple: multiple.Get, Disabled: disabled.Get, OnChange: func(v []string, _ core.PressEvent) { open.Set(v) }, Style: core.Style{Gap: 4}, Children: []core.Node{
+		return base.Accordion{Value: open.Get, Multiple: multiple.Get, Disabled: disabled.Get, OnChange: open.Set, Style: core.Style{Gap: 4}, Children: []core.Node{
 			item("overview", tr.ControlsOverview(), tr.ControlsDeployedToProduction()),
 			item("activity", tr.ControlsActivity(), tr.ControlsInvoicePaid()),
 		}}
@@ -564,10 +558,8 @@ func baseAccordionForm(cx *core.Scope, multiple, disabled *core.Signal[bool]) Fo
 func baseCollapsibleForm(cx *core.Scope, open, disabled *core.Signal[bool]) Form {
 	tr := locales.For(cx)
 	return Form{Name: "base.Collapsible", Fill: true, Stage: func() core.Node {
-		return base.Collapsible{Open: open.Get, OnOpenChange: func(o bool, _ core.PressEvent) { open.Set(o) }, Disabled: disabled.Get, Style: core.Style{Gap: 4},
-			Children: []core.Node{
-				base.CollapsibleTrigger{Label: tr.ControlsActivity(), Style: bareBox, StyleFunc: bareInk(cx), Children: []core.Node{bareText(cx, tr.ControlsActivity())}},
-				base.CollapsiblePanel{Style: core.Style{Padding: core.Symmetric(4, 12)}, Children: []core.Node{bareText(cx, tr.ControlsDeployedToProduction())}},
-			}}
+		return base.Collapsible{Open: open.Get, Style: core.Style{Gap: 4}, Content: core.View{Style: core.Style{Padding: core.Symmetric(4, 12)}, Children: []core.Node{bareText(cx, tr.ControlsDeployedToProduction())}},
+			Children: []core.Node{base.Button{Label: tr.ControlsActivity(), Expanded: open.Get, Disabled: disabled.Get, OnPress: func(core.PressEvent) { toggled(open) }, Style: bareBox, StyleFunc: bareInk(cx),
+				Children: []core.Node{bareText(cx, tr.ControlsActivity())}}}}
 	}}
 }

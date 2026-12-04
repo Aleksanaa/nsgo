@@ -226,7 +226,7 @@ func TestPublicAPINamesNoInternalType(t *testing.T) {
 
 // twinned lists part styles that follow layout (#294) and range labels
 // (#145). Text with a general-purpose prop name is checked separately.
-var twinned = []string{"base.List.ListStyle", "base.Tree.ListStyle", "ui.Slider.HighLabel", "ui.Slider.LowLabel"}
+var twinned = []string{"base.List.ListStyle", "base.Slider.StartLabel", "base.Tree.ListStyle", "ui.Slider.HighLabel", "ui.Slider.LowLabel"}
 
 // textFuncExceptions records one-shot options, data snapshots and existing
 // component props still awaiting bindings. Remove a field when adding its
@@ -238,18 +238,16 @@ core.SelectionBlock.Label core.SelectionBlock.Title core.SelectionInline.Label c
 core.TextSelection.Text core.TrayOptions.Title core.WindowOptions.Title
 
 base.Accordion.Label base.AccordionPanel.Label base.AccordionTrigger.Label base.AccordionTrigger.Hint
-base.CollapsibleTrigger.Label base.CollapsibleTrigger.Hint
-base.AlertDialog.Title base.AlertDialog.Description base.AvatarGroup.Label
+base.AlertDialog.Title base.AlertDialog.Description base.Avatar.Label base.AvatarGroup.Label
 base.Carousel.Label base.CarouselItem.Label base.CarouselNext.Label base.CarouselPagination.Label
 base.CarouselPaginationItem.Label base.CarouselPrevious.Label base.ColorArea.Label base.ColorChoice.Text
 base.ColorEyeDropper.Label base.ColorField.Label base.ColorField.Placeholder base.ColorMenuParts.Label
 base.ColorSlider.Label base.ColorSwatch.Label base.Combobox.Label base.Combobox.Placeholder
 base.Command.Label base.Command.Placeholder base.CommandEntry.Label base.CommandEntry.Description
-base.CommandItem.Label base.CommandItem.Description base.DateField.Label base.DatePicker.Label base.DatePickerClear.Label
-base.DatePickerInput.Label base.DatePickerInput.Placeholder base.DatePickerPreset.Label base.DatePickerTrigger.Label base.DatePreset.Label
+base.CommandItem.Label base.CommandItem.Description base.DatePicker.Label base.DatePreset.Label
 base.Link.Label base.Link.Hint base.List.Label
-base.Pagination.Label base.PaginationControl.Label base.CalendarControl.Label base.ResizableHandle.Label base.RadioGroup.Label base.ResizeHandle.Label
-base.Scrollbar.Label base.ScrollbarLook.Label base.SelectEntry.Title base.SelectGroup.Title base.SelectItemState.Title
+base.Pagination.Label base.RadioGroup.Label base.ResizeHandle.Label
+base.Scrollbar.Label base.ScrollbarLook.Label base.SelectEntry.Title base.SelectGroup.Title
 base.SelectItem.Title base.Submenu.Label base.SuggestItem.Label base.Switch.Hint
 base.Table.Label base.TimeField.Label base.TimeFieldSegmentEntry.Label base.Toggle.Label base.Toggle.Hint
 base.ToggleGroup.Label base.Toolbar.Label base.ToolbarGroup.Label base.Tree.Label base.TreeEntry.Label
@@ -276,7 +274,7 @@ base.AvatarGroup.OverflowLabel base.CalendarConfig.NextLabel base.CalendarConfig
 base.Combobox.ClearButtonLabel base.Command.SearchLabel base.CommandEntry.ShortcutLabel
 base.DatePicker.ClearButtonLabel base.DatePicker.TimeFieldLabel
 base.NumberInput.IncrementLabel base.NumberInput.DecrementLabel
-base.Pagination.NextLabel base.Pagination.PreviousLabel base.Pagination.FirstLabel base.Pagination.LastLabel base.ResizablePanelGroup.HandleLabel
+base.Pagination.NextLabel base.Pagination.PreviousLabel base.ResizablePanelGroup.HandleLabel
 base.Select.ClearButtonLabel base.SuggestItem.Detail
 ui.Carousel.PreviousLabel ui.Carousel.NextLabel ui.Combobox.Empty ui.Command.SearchLabel
 ui.Command.EmptyText ui.Command.LoadingText ui.DatePicker.TimeLabel ui.DockArea.HandleLabel ui.DockTabLabel.CloseLabel
@@ -323,9 +321,7 @@ func TestFuncFieldsBindTheirValue(t *testing.T) {
 				continue
 			}
 			st, ok := tn.Type().Underlying().(*types.Struct)
-			// base.Hooks' ClassFunc joins the Class of the component
-			// that embeds it.
-			if !ok || rel == "base" && name == "Hooks" {
+			if !ok {
 				continue
 			}
 			fields := map[string]types.Type{}

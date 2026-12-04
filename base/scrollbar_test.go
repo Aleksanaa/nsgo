@@ -115,41 +115,19 @@ func TestScrollbarThemeReplacesPhoneHandle(t *testing.T) {
 	}
 }
 
-func TestScrollbarPagesOnTrackPressAndEscapeCancelsADrag(t *testing.T) {
-	var paged, dragged *core.Ref
+func TestScrollbarEscapeCancelsADrag(t *testing.T) {
+	var dragged *core.Ref
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		paged, dragged = &core.Ref{}, &core.Ref{}
+		dragged = &core.Ref{}
 		bar := core.Style{Position: core.Absolute, Top: core.Pt(0), Bottom: core.Pt(0), Right: core.Pt(0), Width: core.Pt(24)}
-		always := func() base.ScrollbarMode { return base.ScrollbarAlways }
-		area := func(ref *core.Ref, id string, bar base.Scrollbar) core.Node {
-			bar.Scroll = func() *core.Ref { return ref }
-			return core.View{Style: core.Style{Width: core.Pt(390), Height: core.Pt(200)}, Children: []core.Node{
-				core.Scroll{Ref: ref, TestID: id, HideIndicator: true, Style: core.Style{FlexGrow: 1},
-					Children: []core.Node{core.View{Style: core.Style{Height: core.Pt(1000)}}}},
-				bar,
-			}}
-		}
-		return core.View{Children: []core.Node{
-			area(paged, "paged", base.Scrollbar{TestID: "pbar", Mode: always, Style: bar, PageOnTrackPress: true}),
-			area(dragged, "dragged", base.Scrollbar{TestID: "dbar", Mode: always, Style: bar}),
+		return core.View{Style: core.Style{Width: core.Pt(390), Height: core.Pt(200)}, Children: []core.Node{
+			core.Scroll{Ref: dragged, TestID: "dragged", HideIndicator: true, Style: core.Style{FlexGrow: 1},
+				Children: []core.Node{core.View{Style: core.Style{Height: core.Pt(1000)}}}},
+			base.Scrollbar{TestID: "dbar", Mode: func() base.ScrollbarMode { return base.ScrollbarAlways }, Style: bar,
+				Scroll: func() *core.Ref { return dragged }},
 		}}
 	}, nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}), nsgotest.Size(390, 400))
-
-	// The thumb is 48 long at the top: a press at 150 is past it.
-	f := app.Touch("pbar", core.Point{X: 12, Y: 150})
-	f.Lift()
-	app.Settle()
-	if got := app.Find("paged").Offset.Y; got != 200 {
-		t.Fatalf("a press past the thumb scrolled to %v, want a page on at 200", got)
-	}
-	f = app.Touch("pbar", core.Point{X: 12, Y: 5})
-	f.Lift()
-	app.Settle()
-	if got := app.Find("paged").Offset.Y; got != 0 {
-		t.Fatalf("a press before the thumb scrolled to %v, want back at 0", got)
-	}
-
-	f = app.Touch("dbar", core.Point{X: 12, Y: 10})
+	f := app.Touch("dbar", core.Point{X: 12, Y: 10})
 	f.Move(core.Point{X: 12, Y: 110})
 	if got := app.Find("dragged").Offset.Y; got <= 400 {
 		t.Fatalf("the drag scrolled to %v, want past 400", got)

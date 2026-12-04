@@ -1,48 +1,51 @@
 package base
 
 import (
-	"slices"
-
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-// SliderValue is a slider's values, a thumb each, in order: one value,
-// two for a range, or more.
-type SliderValue []float64
+// SliderValue is a slider's value: one number, or a range of two with a
+// thumb each, whose start is never past its end.
+type SliderValue struct {
+	// Start is a range's start, End a range's end or a single value.
+	Start, End float64
+	Range      bool
+}
 
-// held is v as a slider shows it: each value in r, in order, and one at
-// min when v has none.
+// SingleValue is one value, one thumb.
+func SingleValue(v float64) SliderValue { return SliderValue{Start: v, End: v} }
+
+// RangeValue is a range of two values, a thumb each.
+func RangeValue(start, end float64) SliderValue {
+	return SliderValue{Start: start, End: end, Range: true}
+}
+
+// held is v as a slider shows it: in r, a range's ends in order.
 func (v SliderValue) held(r numberRange) SliderValue {
-	if len(v) == 0 {
-		return SliderValue{r.min}
+	if !v.Range {
+		return SingleValue(r.clamp(v.End))
 	}
-	out := make(SliderValue, len(v))
-	for i, x := range v {
-		out[i] = r.clamp(x)
-	}
-	slices.Sort(out)
-	return out
+	a, b := r.clamp(v.Start), r.clamp(v.End)
+	return RangeValue(min(a, b), max(a, b))
 }
 
-// bounds are where thumb i may go: gap or more from the thumbs beside it,
-// in r. A thumb the app put nearer than gap may stay where it is.
-func (v SliderValue) bounds(i int, r numberRange, gap float64) (lo, hi float64) {
-	lo, hi = r.min, r.max
-	if i > 0 {
-		lo = max(v[i-1]+gap, lo)
+// of is the value of a thumb.
+func (v SliderValue) of(start bool) float64 {
+	if start {
+		return v.Start
 	}
-	if i < len(v)-1 {
-		hi = min(v[i+1]-gap, hi)
-	}
-	return min(lo, v[i]), max(hi, v[i])
+	return v.End
 }
 
-// with is v with thumb i at x, held between the thumbs beside it.
-func (v SliderValue) with(i int, x float64, r numberRange, gap float64) SliderValue {
-	lo, hi := v.bounds(i, r, gap)
-	out := slices.Clone(v)
-	out[i] = min(max(x, lo), hi)
-	return out
+// with is v with a thumb at x; a range's thumbs never cross.
+func (v SliderValue) with(start bool, x float64) SliderValue {
+	switch {
+	case !v.Range:
+		return SingleValue(x)
+	case start:
+		return RangeValue(min(x, v.End), v.End)
+	}
+	return RangeValue(v.Start, max(x, v.Start))
 }
 
 // SliderScale is how values spread along a slider's track.
@@ -56,35 +59,23 @@ const (
 	SliderLogarithmic
 )
 
-// Slider picks a value, or several, along a track, a thumb each: two pick
-// a range. It owns the presses and drags, WAI-ARIA's slider keys on each
-// thumb, the step and the scale, and each thumb's role, label and value for
-// assistive technology, and has no look. Its parts are a track, the
-// indicator inside it whose length the values map onto, the range and the
-// thumbs on it, then its children. Each part takes a ref and hooks, a
-// thumb its own in Thumbs; NoTrack and NoRange leave those parts out.
+// Slider picks a value, or a range of two, along a track. It owns the
+// presses and drags, WAI-ARIA's slider keys on each thumb, the step and
+// the scale, and each thumb's role, label and value for assistive
+// technology, and has no look. Its parts are a track, the indicator inside
+// it whose length the values map onto, the range and the thumbs on it,
+// then its children.
 type Slider struct {
-	// ViewRef is its root view's, as a core.View's Ref; each thumb's, which
-	// assistive technology hears, is in Thumbs.
-	ViewRef *core.Ref
-	Hooks
 	// Invalid is core.View.Invalid, for accessibility and aria-invalid styles.
 	Invalid func() bool
-	// Value makes it controlled, its thumbs following it even during a
-	// drag; without it the slider keeps its own, from DefaultValue. Either
-	// shows one thumb at min when empty.
+	// Value makes it controlled; without it the slider keeps its own, from
+	// DefaultValue.
 	Value        func() SliderValue
 	DefaultValue SliderValue
 	// Min, Max and Step follow the bounds and step as they change, defaulting to 0, 100 and 1. A step of 0 takes any value.
 	Min, Max func() float64
 	Step     func() float64
-	// LargeStep is how far Page Up, Page Down and Shift with an arrow move
-	// a thumb; when nil or not above 0, a tenth of the range on its scale,
-	// by at least a step.
-	LargeStep func() float64
-	// MinStepsBetweenThumbs is how many steps apart its thumbs stay.
-	MinStepsBetweenThumbs int
-	Scale                 func() SliderScale
+	Scale    func() SliderScale
 	// Axis is the direction of the track, min at the start, or at the
 	// bottom of a vertical one; Inverted puts min at the other end, the
 	// end of a horizontal track or the top of a vertical one, and the
@@ -92,14 +83,14 @@ type Slider struct {
 	Axis     Axis
 	Inverted bool
 	Disabled func() bool
-	// LabelledBy applies to every thumb, as a core.View's.
+	// LabelledBy applies to both thumbs, as a core.View's.
 	LabelledBy []*core.Ref
-	// Label is what assistive technology says for a thumb without a label
-	// of its own in Thumbs.
-	Label     string
-	LabelFunc func() string
-	// Thumbs are each thumb's ref, hooks, label and test ID, in order.
-	Thumbs []SliderThumb
+	// Label is what assistive technology says for the thumb, on a range the
+	// end's; StartLabel for a range's start, Label by default.
+	Label          string
+	LabelFunc      func() string
+	StartLabel     string
+	StartLabelFunc func() string
 	// OnChange receives the value asked for, as many times as it changes
 	// during a drag; OnChangeEnd the value it ended at, once.
 	OnChange       func(value SliderValue)
@@ -109,18 +100,10 @@ type Slider struct {
 	StyleFunc      func() core.Style
 	TrackClass     string
 	TrackStyle     core.Style
-	TrackRef       *core.Ref
-	TrackHooks     Hooks
-	NoTrack        bool
 	IndicatorClass string
 	IndicatorStyle core.Style
-	IndicatorRef   *core.Ref
-	IndicatorHooks Hooks
 	RangeClass     string
 	RangeStyle     core.Style
-	RangeRef       *core.Ref
-	RangeHooks     Hooks
-	NoRange        bool
 	ThumbClass     string
 	ThumbStyle     core.Style
 	// IndicatorStyleFunc, RangeStyleFunc and ThumbStyleFunc are the parts'
@@ -136,44 +119,35 @@ type Slider struct {
 	Marks    []core.Node
 	Children []core.Node
 	TestID   string
+	// ThumbRef is the thumb's, on a range the end's.
+	ThumbRef *core.Ref
+	// StartThumbRef is a range's start thumb.
+	StartThumbRef *core.Ref
+	// ThumbTestID and StartThumbTestID name the thumb, on a range the
+	// end's, and a range's start.
+	ThumbTestID, StartThumbTestID string
 	// OnLayout and Tooltip are its view's, as a core.View's.
 	OnLayout func(core.Bounds)
 	Tooltip  core.Node
 }
 
-// SliderThumb is what an app gives one of a Slider's thumbs.
-type SliderThumb struct {
-	// Ref is the thumb's, as a core.View's.
-	Ref *core.Ref
-	Hooks
-	// Label is what assistive technology says for it, the Slider's when
-	// empty.
-	Label     string
-	LabelFunc func() string
-	TestID    string
-}
-
 // sliderDrag is a pointer's drag, from the grant to the release.
 type sliderDrag struct {
-	thumb int
+	start bool
 	// from is where it started along the indicator, in points from the
 	// min end.
-	from float64
-	// at is the value the thumb started at, and last the value last asked
-	// for.
-	at    float64
-	last  SliderValue
-	moved bool
-	// first and end are the thumbs at the pressed value, one of which the
-	// drag takes by its direction when they are several.
-	first, end int
+	from      float64
+	value     SliderValue
+	moved     bool
+	undecided bool
 }
 
 // sliderCtl is what the slider's parts and listeners share.
 type sliderCtl struct {
-	s        Slider
-	cx       *core.Scope
-	own      *core.Signal[SliderValue]
+	s   Slider
+	cx  *core.Scope
+	own *core.Signal[SliderValue]
+	// dragging holds while a pointer drags a thumb.
 	dragging *core.Signal[bool]
 	// backward holds when max lies toward the indicator's top or left.
 	backward func() bool
@@ -199,12 +173,8 @@ func (c *sliderCtl) rng() numberRange {
 	return newNumberRange(lo, hi, step, scale)
 }
 
-// gap is how far apart the thumbs stay.
-func (c *sliderCtl) gap(r numberRange) float64 {
-	return float64(max(c.s.MinStepsBetweenThumbs, 0)) * r.step
-}
-
-// shown is the value shown: the app's, else its own.
+// shown is the value shown: the app's, else its own, during a drag too,
+// so a value the app holds back or rewrites shows at once.
 func (c *sliderCtl) shown() SliderValue {
 	v := c.own.Get()
 	if c.s.Value != nil {
@@ -215,14 +185,7 @@ func (c *sliderCtl) shown() SliderValue {
 
 func (c *sliderCtl) current() SliderValue { return core.Untracked(c.cx, c.shown) }
 
-// fraction is where thumb i sits along the indicator, 0 when it has gone.
-func (c *sliderCtl) fraction(i int) float64 {
-	v := c.shown()
-	if i >= len(v) {
-		return 0
-	}
-	return c.rng().fraction(v[i])
-}
+func (c *sliderCtl) fraction(start bool) float64 { return c.rng().fraction(c.shown().of(start)) }
 
 func (c *sliderCtl) request(v SliderValue) {
 	if c.s.Value == nil {
@@ -240,35 +203,16 @@ func (c *sliderCtl) end(v SliderValue) {
 }
 
 // nudge moves a thumb from a key or a screen reader: a whole change.
-func (c *sliderCtl) nudge(i int, move func(numberRange, float64) float64) {
+func (c *sliderCtl) nudge(start bool, move func(numberRange, float64) float64) {
 	if core.Untracked(c.cx, func() bool { return is(c.s.Disabled) }) {
 		return
 	}
 	r := core.Untracked(c.cx, c.rng)
 	now := c.current()
-	if i >= len(now) {
-		return
-	}
-	if next := now.with(i, move(r, now[i]), r, c.gap(r)); !slices.Equal(next, now) {
+	if next := now.with(start, move(r, now.of(start))); next != now {
 		c.request(next)
 		c.end(next)
 	}
-}
-
-// large is v moved by the large step toward direction.
-func (c *sliderCtl) large(r numberRange, v, direction float64) float64 {
-	by := 0.0
-	if c.s.LargeStep != nil {
-		by = core.Untracked(c.cx, c.s.LargeStep)
-	}
-	if !(by > 0) || !isFinite(by) {
-		return r.page(v, direction)
-	}
-	from := r.clamp(v)
-	if next := r.snap(from + direction*by); next != r.snap(from) {
-		return next
-	}
-	return r.stepBy(from, direction)
 }
 
 func (c *sliderCtl) length() float64 {
@@ -278,23 +222,18 @@ func (c *sliderCtl) length() float64 {
 	return float64(c.rail.Size.Width)
 }
 
-// along is points from the indicator's min end of p, a point in the
-// view that took the press: the track, or the indicator without one.
+// along is points from the indicator's min end of p, a point in the track.
 func (c *sliderCtl) along(p core.Point) float64 {
-	origin := c.rail.Origin
-	if c.s.NoTrack {
-		origin = core.Point{}
-	}
 	vertical, back := c.s.Axis == Vertical, core.Untracked(c.cx, c.backward)
 	switch {
 	case vertical && back:
-		return float64(origin.Y + c.rail.Size.Height - p.Y)
+		return float64(c.rail.Origin.Y + c.rail.Size.Height - p.Y)
 	case vertical:
-		return float64(p.Y - origin.Y)
+		return float64(p.Y - c.rail.Origin.Y)
 	case back:
-		return float64(origin.X + c.rail.Size.Width - p.X)
+		return float64(c.rail.Origin.X + c.rail.Size.Width - p.X)
 	}
-	return float64(p.X - origin.X)
+	return float64(p.X - c.rail.Origin.X)
 }
 
 // offset is how far a drag went toward max.
@@ -309,62 +248,31 @@ func (c *sliderCtl) offset(e core.ResponderEvent) float64 {
 	return float64(d)
 }
 
-// ties are the thumbs at thumb i's value: first to end, inclusive.
-func ties(v SliderValue, i int) (first, end int) {
-	first, end = i, i
-	for first > 0 && v[first-1] == v[i] {
-		first--
-	}
-	for end < len(v)-1 && v[end+1] == v[i] {
-		end++
-	}
-	return first, end
-}
-
-// pressTrack has the nearest thumb jump to the value under the pointer,
-// and a drag go on from there: of thumbs at one value, the first when the
-// pointer is below it, else the last.
+// pressTrack has the nearer thumb jump to the value under the pointer,
+// and a drag go on from there.
 func (c *sliderCtl) pressTrack(e core.ResponderEvent) {
-	now, r := c.current(), core.Untracked(c.cx, c.rng)
-	at, length := c.along(e.Position), c.length()
-	nearest, best := 0, -1.0
-	for i, x := range now {
-		if d := abs(r.fraction(x)*length - at); best < 0 || d < best {
-			nearest, best = i, d
-		}
+	now := c.current()
+	at := c.along(e.Position)
+	start := false
+	if now.Range {
+		s, t := core.Untracked(c.cx, func() float64 { return c.fraction(true) }), core.Untracked(c.cx, func() float64 { return c.fraction(false) })
+		start = at < (s+t)/2*c.length()
 	}
-	first, end := ties(now, nearest)
-	thumb := end
-	if at < r.fraction(now[nearest])*length {
-		thumb = first
-	}
-	c.drag = &sliderDrag{thumb: thumb, from: at, at: now[thumb], last: now, first: thumb, end: thumb}
+	c.drag = &sliderDrag{start: start, from: at, value: now}
 	c.dragging.Set(true)
 	c.dragTo(0)
 }
 
-func abs(x float64) float64 {
-	if x < 0 {
-		return -x
-	}
-	return x
-}
-
 // pressThumb starts a drag that moves a thumb by the pointer's offset, so
 // it does not jump under it.
-func (c *sliderCtl) pressThumb(i int) {
+func (c *sliderCtl) pressThumb(start bool) {
 	now := c.current()
-	if i >= len(now) {
-		return
-	}
-	first, end := ties(now, i)
-	from := core.Untracked(c.cx, c.rng).fraction(now[i]) * c.length()
-	c.drag = &sliderDrag{thumb: i, from: from, at: now[i], last: now, first: first, end: end}
+	from := core.Untracked(c.cx, func() float64 { return c.fraction(start) }) * c.length()
+	c.drag = &sliderDrag{start: start, from: from, value: now, undecided: now.Range && now.Start == now.End}
 	c.dragging.Set(true)
 }
 
-// dragTo moves the drag offset points toward max since it started, from
-// the value shown, so it follows what the app makes of each change.
+// dragTo moves the drag offset points toward max since it started.
 func (c *sliderCtl) dragTo(offset float64) {
 	d := c.drag
 	if d == nil || c.length() <= 0 {
@@ -372,33 +280,26 @@ func (c *sliderCtl) dragTo(offset float64) {
 	}
 	r := core.Untracked(c.cx, c.rng)
 	v := r.snap(r.valueAt((d.from + offset) / c.length()))
-	// Pressed on thumbs at one value: the one that can go the pointer's
-	// way, which the drag then keeps.
-	if d.first != d.end && v != d.at {
-		d.thumb = d.end
-		if v < d.at {
-			d.thumb = d.first
-		}
-		d.first, d.end = d.thumb, d.thumb
+	// Pressed on two thumbs at one value: the one that can go the
+	// pointer's way, which the drag then keeps.
+	if d.undecided && d.value.Range && v != d.value.Start {
+		d.start, d.undecided = v < d.value.Start, false
 	}
 	d.moved = true
-	now := c.current()
-	if d.thumb >= len(now) {
-		return
-	}
-	next := now.with(d.thumb, v, r, c.gap(r))
-	if !slices.Equal(next, now) && !slices.Equal(next, d.last) {
-		d.last = next
+	next := d.value.with(d.start, v)
+	changed := next != d.value
+	d.value = next
+	if changed {
 		c.request(next)
 	}
 }
 
-// release ends the drag with the value last asked for.
+// release ends the drag.
 func (c *sliderCtl) release(core.ResponderEvent) {
 	d := c.drag
 	c.drag = nil
 	if d != nil && d.moved {
-		c.end(d.last)
+		c.end(d.value)
 	}
 	c.dragging.Set(false)
 }
@@ -411,42 +312,44 @@ func (c *sliderCtl) responder(grant func(core.ResponderEvent)) *core.Responder {
 		OnRelease: c.release, OnTerminate: c.release}
 }
 
-// a11yValue is what assistive technology gets of thumb i: its value
+// a11yValue is what assistive technology gets of a thumb: its value
 // between what it can take.
-func (c *sliderCtl) a11yValue(i int) core.AccessibilityValue {
+func (c *sliderCtl) a11yValue(start bool) core.AccessibilityValue {
 	r, v := c.rng(), c.shown()
-	if i >= len(v) {
-		return core.AccessibilityValue{Min: float32(r.min), Max: float32(r.max), Now: float32(r.min)}
+	lo, hi := r.min, r.max
+	if v.Range && start {
+		hi = v.End
+	} else if v.Range {
+		lo = v.Start
 	}
-	lo, hi := v.bounds(i, r, c.gap(r))
-	text := r.format(v[i])
+	now := v.of(start)
+	text := r.format(now)
 	if c.s.ValueText != nil {
-		text = c.s.ValueText(v[i])
+		text = c.s.ValueText(now)
 	}
-	return core.AccessibilityValue{Min: float32(lo), Max: float32(hi), Now: float32(v[i]), Text: text}
+	return core.AccessibilityValue{Min: float32(lo), Max: float32(hi), Now: float32(now), Text: text}
 }
 
-// thumb is thumb i, centered on its value on the indicator.
-func (c *sliderCtl) thumb(i int, focused *core.Signal[int]) core.Node {
+// thumb is a thumb, centered on its value on the indicator.
+func (c *sliderCtl) thumb(start bool, focused *core.Signal[int]) core.Node {
 	s := c.s
-	var own SliderThumb
-	if i < len(s.Thumbs) {
-		own = s.Thumbs[i]
-	}
-	label, labelFunc := s.Label, s.LabelFunc
-	switch {
-	case own.LabelFunc != nil:
-		label, labelFunc = "", func() string {
-			if name := own.LabelFunc(); name != "" {
-				return name
+	label, labelFunc, id, ref := s.Label, s.LabelFunc, s.ThumbTestID, s.ThumbRef
+	if start {
+		id, ref = s.StartThumbTestID, s.StartThumbRef
+		switch {
+		case s.StartLabelFunc != nil:
+			label, labelFunc = "", func() string {
+				if name := s.StartLabelFunc(); name != "" {
+					return name
+				}
+				if s.LabelFunc != nil {
+					return s.LabelFunc()
+				}
+				return s.Label
 			}
-			if s.LabelFunc != nil {
-				return s.LabelFunc()
-			}
-			return s.Label
+		case s.StartLabel != "":
+			label, labelFunc = s.StartLabel, nil
 		}
-	case own.Label != "":
-		label, labelFunc = own.Label, nil
 	}
 	base := core.Style{Position: core.Absolute, Transform: core.Transform{TranslateXPercent: -50, TranslateYPercent: -50}}
 	if s.Axis == Horizontal {
@@ -454,19 +357,25 @@ func (c *sliderCtl) thumb(i int, focused *core.Signal[int]) core.Node {
 	} else {
 		base.Left = core.Pct(50)
 	}
+	which := 1
+	if start {
+		which = 2
+	}
 	env := c.cx.Env()
 	var said *core.AccessibilityValue
 	var saidRange numberRange
-	step := func(by float64) {
-		c.nudge(i, func(r numberRange, v float64) float64 { return r.stepBy(v, by) })
+	step := func(by float64) func() {
+		return func() {
+			c.nudge(start, func(r numberRange, v float64) float64 { return r.stepBy(v, by) })
+		}
 	}
-	return own.apply(own.Ref, core.View{Class: s.ThumbClass, Style: base.Merge(s.ThumbStyle), Disabled: s.Disabled, Invalid: s.Invalid, Role: core.RoleAdjustable, Label: label, LabelFunc: labelFunc, LabelledBy: s.LabelledBy, TestID: own.TestID, Accessible: true,
+	return core.View{Class: s.ThumbClass, Style: base.Merge(s.ThumbStyle), Disabled: s.Disabled, Invalid: s.Invalid, Role: core.RoleAdjustable, Label: label, LabelFunc: labelFunc, LabelledBy: s.LabelledBy, TestID: id, Ref: ref, Accessible: true,
 		StyleFunc: func() core.Style {
 			var look core.Style
 			if s.ThumbStyleFunc != nil {
 				look = s.ThumbStyleFunc()
 			}
-			f := float32(c.fraction(i))
+			f := float32(c.fraction(start))
 			if c.backward() {
 				f = 1 - f
 			}
@@ -477,10 +386,10 @@ func (c *sliderCtl) thumb(i int, focused *core.Signal[int]) core.Node {
 			}
 			return look
 		},
-		// While a drag runs and no screen reader does, the value waits for the drag's end unless the slider's own range has changed; the other thumbs take their bounds from the one that moves, so they wait too.
+		// While a drag moves it and no screen reader runs, the value waits for the drag's end unless the slider's own range has changed; a range's other thumb bounds this one and moves with the drag, so it does not count.
 		AccessibilityValue: func() core.AccessibilityValue {
 			r := c.rng()
-			v := c.a11yValue(i)
+			v := c.a11yValue(start)
 			if c.dragging.Get() && !env.ScreenReader() && said != nil && r.min == saidRange.min && r.max == saidRange.max {
 				return *said
 			}
@@ -491,26 +400,26 @@ func (c *sliderCtl) thumb(i int, focused *core.Signal[int]) core.Node {
 		OnAccessibilityAction: func(name string) {
 			switch name {
 			case core.ActionIncrement:
-				step(1)
+				step(1)()
 			case core.ActionDecrement:
-				step(-1)
+				step(-1)()
 			}
 		},
 		// A press makes it a Tab stop; the drag is the responder's.
 		OnPress: func(core.PressEvent) {},
-		OnFocus: func() { focused.Set(i + 1) },
+		OnFocus: func() { focused.Set(which) },
 		OnBlur: func() {
-			if focused.GetUntracked() == i+1 {
+			if focused.GetUntracked() == which {
 				focused.Set(0)
 			}
 		},
-		Responder: c.responder(func(core.ResponderEvent) { c.pressThumb(i) })})
+		Responder: c.responder(func(core.ResponderEvent) { c.pressThumb(start) })}
 }
 
 // Render implements core.Node.
 func (s Slider) Render(cx *core.Scope) core.Node {
 	env := cx.Env()
-	c := &sliderCtl{s: s, cx: cx, own: core.NewSignalFunc(cx, s.DefaultValue, slices.Equal[SliderValue]), dragging: core.NewSignal(cx, false),
+	c := &sliderCtl{s: s, cx: cx, own: core.NewSignal(cx, s.DefaultValue), dragging: core.NewSignal(cx, false),
 		backward: func() bool {
 			if s.Axis == Vertical {
 				return !s.Inverted
@@ -521,16 +430,14 @@ func (s Slider) Render(cx *core.Scope) core.Node {
 	nudge := func(move func(numberRange, float64) float64) func() {
 		return func() {
 			if f := focused.GetUntracked(); f != 0 {
-				c.nudge(f-1, move)
+				c.nudge(f == 2, move)
 			}
 		}
 	}
 	by := func(steps float64) func() {
 		return nudge(func(r numberRange, v float64) float64 { return r.stepBy(v, steps) })
 	}
-	page := func(d float64) func() {
-		return nudge(func(r numberRange, v float64) float64 { return c.large(r, v, d) })
-	}
+	page := func(d float64) func() { return nudge(func(r numberRange, v float64) float64 { return r.page(v, d) }) }
 	// An inverted track's arrows along it trade places, so each moves the
 	// thumb its way.
 	right, up := 1.0, 1.0
@@ -553,20 +460,17 @@ func (s Slider) Render(cx *core.Scope) core.Node {
 	} else {
 		rangeBase.Left, rangeBase.Right = core.Pt(0), core.Pt(0)
 	}
-	// The range runs from min to a lone thumb, else from the first thumb
-	// to the last.
-	rangeView := optionalPart(s.NoRange, s.RangeHooks, s.RangeRef, core.View{Class: s.RangeClass, Style: rangeBase.Merge(s.RangeStyle), PointerEvents: core.PointerEventsNone, PartStates: part,
+	rangeView := core.View{Class: s.RangeClass, Style: rangeBase.Merge(s.RangeStyle), PointerEvents: core.PointerEventsNone, PartStates: part,
 		StyleFunc: func() core.Style {
 			var look core.Style
 			if s.RangeStyleFunc != nil {
 				look = s.RangeStyleFunc()
 			}
-			v, r := c.shown(), c.rng()
 			start := float32(0)
-			if len(v) > 1 {
-				start = float32(r.fraction(v[0]))
+			if c.shown().Range {
+				start = float32(c.fraction(true))
 			}
-			end := float32(r.fraction(v[len(v)-1]))
+			end := float32(c.fraction(false))
 			// near is the edge toward the track's origin, far the other.
 			near, far := core.Pct(start*100), core.Pct((1-end)*100)
 			if c.backward() {
@@ -578,31 +482,15 @@ func (s Slider) Render(cx *core.Scope) core.Node {
 				look.Left, look.Right = near, far
 			}
 			return look
-		}})
-	thumbs := core.Each(func() []int {
-		n := len(c.shown())
-		indices := make([]int, n)
-		for i := range indices {
-			indices[i] = i
-		}
-		return indices
-	}, func(i int) int { return i }, func(_ *core.Scope, item func() int, _ func() int) core.Node {
-		return c.thumb(core.Untracked(cx, item), focused)
-	})
-	parts := slices.Concat(s.Marks, rangeView, []core.Node{thumbs})
+		}}
+	parts := append(append([]core.Node(nil), s.Marks...), rangeView,
+		core.Show{When: func() bool { return c.shown().Range }, Then: func(*core.Scope) core.Node { return c.thumb(true, focused) }},
+		c.thumb(false, focused))
 	indicator := core.View{Class: s.IndicatorClass, Style: s.IndicatorStyle, StyleFunc: s.IndicatorStyleFunc, PointerEvents: core.PointerEventsBoxNone, PartStates: part,
 		OnLayout: func(b core.Bounds) { c.rail = b },
 		Children: parts}
-	var track core.Node
-	if s.NoTrack {
-		// The indicator takes the presses itself.
-		indicator.PointerEvents, indicator.NoFocus, indicator.Responder = core.PointerEventsAuto, true, c.responder(c.pressTrack)
-		track = s.IndicatorHooks.apply(s.IndicatorRef, indicator)
-	} else {
-		indicator = s.IndicatorHooks.apply(s.IndicatorRef, indicator)
-		track = s.TrackHooks.apply(s.TrackRef, core.View{Class: s.TrackClass, Style: core.Style{Group: "slider-track"}.Merge(s.TrackStyle), PartStates: part, NoFocus: true,
-			Responder: c.responder(c.pressTrack), Children: []core.Node{indicator}})
-	}
-	return s.apply(s.ViewRef, core.View{Class: s.Class, Style: s.Style, StyleFunc: s.StyleFunc, Disabled: s.Disabled, Invalid: s.Invalid, TestID: s.TestID, OnLayout: s.OnLayout, Tooltip: s.Tooltip,
-		Children: append([]core.Node{track, keys}, s.Children...)})
+	track := core.View{Class: s.TrackClass, Style: core.Style{Group: "slider-track"}.Merge(s.TrackStyle), PartStates: part, NoFocus: true,
+		Responder: c.responder(c.pressTrack), Children: []core.Node{indicator}}
+	return core.View{Class: s.Class, Style: s.Style, StyleFunc: s.StyleFunc, Disabled: s.Disabled, Invalid: s.Invalid, TestID: s.TestID, OnLayout: s.OnLayout, Tooltip: s.Tooltip,
+		Children: append([]core.Node{track, keys}, s.Children...)}
 }

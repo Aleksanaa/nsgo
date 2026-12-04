@@ -17,9 +17,6 @@ const (
 // Link is content that goes somewhere when pressed, with the link role and
 // no look of its own. In a Toolbar it is one of its items.
 type Link struct {
-	// Ref is its root view's, as a core.View's.
-	Ref *core.Ref
-	Hooks
 	// Invalid is core.View.Invalid, for accessibility and aria-invalid styles.
 	Invalid func() bool
 	// Href is where it goes, a URL or a path of the app's, never shown.
@@ -71,5 +68,5 @@ func (l Link) Render(cx *core.Scope) core.Node {
 				l.OnPress(e)
 			}
 		}}
-	return barItem(cx, l.apply(l.Ref, v), nil, nil)
+	return barItem(cx, v, nil)
 }

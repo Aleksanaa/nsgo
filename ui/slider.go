@@ -93,20 +93,19 @@ func (s Slider) Render(cx *core.Scope) core.Node {
 	}
 	value := func() base.SliderValue {
 		if ranged {
-			return base.SliderValue{read(s.Value), read(s.High)}
+			return base.RangeValue(read(s.Value), read(s.High))
 		}
-		return base.SliderValue{read(s.Value)}
+		return base.SingleValue(read(s.Value))
 	}
 	change := func(v base.SliderValue) {
 		now := core.Untracked(cx, value)
 		switch {
-		case len(v) != len(now):
 		case !ranged && s.OnChange != nil:
-			s.OnChange(v[0])
-		case ranged && v[0] != now[0] && s.OnChange != nil:
-			s.OnChange(v[0])
-		case ranged && v[1] != now[1] && s.OnHighChange != nil:
-			s.OnHighChange(v[1])
+			s.OnChange(v.End)
+		case ranged && v.Start != now.Start && s.OnChange != nil:
+			s.OnChange(v.Start)
+		case ranged && v.End != now.End && s.OnHighChange != nil:
+			s.OnHighChange(v.End)
 		}
 	}
 	const height = sliderKnobH + 4
@@ -152,17 +151,17 @@ func (s Slider) Render(cx *core.Scope) core.Node {
 	if labelFunc != nil {
 		label = ""
 	}
-	thumbs := []base.SliderThumb{{Ref: s.ThumbRef}}
+	var startLabel string
+	var startLabelFunc func() string
+	thumb, startThumb := "", ""
 	if ranged {
-		low, high := base.SliderThumb{Ref: s.StartThumbRef}, base.SliderThumb{Ref: s.ThumbRef}
-		low.Label, low.LabelFunc = sliderThumbLabel(s.Label, s.LabelFunc, s.LowLabel, s.LowLabelFunc)
-		high.Label, high.LabelFunc = sliderThumbLabel(s.Label, s.LabelFunc, s.HighLabel, s.HighLabelFunc)
-		thumbs = []base.SliderThumb{low, high}
+		label, labelFunc = sliderThumbLabel(s.Label, s.LabelFunc, s.HighLabel, s.HighLabelFunc)
+		startLabel, startLabelFunc = sliderThumbLabel(s.Label, s.LabelFunc, s.LowLabel, s.LowLabelFunc)
 	}
 	if s.TestID != "" {
-		thumbs[0].TestID = s.TestID + "-thumb"
+		thumb = s.TestID + "-thumb"
 		if ranged {
-			thumbs[0].TestID, thumbs[1].TestID = s.TestID+"-low", s.TestID+"-high"
+			thumb, startThumb = s.TestID+"-high", s.TestID+"-low"
 		}
 	}
 	valueText := s.ValueText
@@ -183,7 +182,7 @@ func (s Slider) Render(cx *core.Scope) core.Node {
 	rail.CornerRadius = sliderTrack / 2
 	return base.Slider{Value: value, OnChange: change, Axis: s.Axis, Inverted: s.Inverted,
 		Min: func() float64 { lo, _ := s.bounds(); return lo }, Max: func() float64 { _, hi := s.bounds(); return hi }, Step: s.step, Disabled: s.Disabled,
-		Thumbs: thumbs, LabelledBy: s.LabelledBy, Invalid: s.Invalid, Label: label, LabelFunc: labelFunc, ValueText: valueText, TestID: s.TestID, Marks: []core.Node{marks},
+		ThumbRef: s.ThumbRef, StartThumbRef: s.StartThumbRef, LabelledBy: s.LabelledBy, Invalid: s.Invalid, Label: label, LabelFunc: labelFunc, StartLabel: startLabel, StartLabelFunc: startLabelFunc, ValueText: valueText, TestID: s.TestID, ThumbTestID: thumb, StartThumbTestID: startThumb, Marks: []core.Node{marks},
 		Style:              box.Merge(core.Style{Disabled: Dimmed()}).Merge(s.Style),
 		StyleFunc:          sizeStyle,
 		TrackStyle:         track,

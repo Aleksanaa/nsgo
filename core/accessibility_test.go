@@ -568,3 +568,27 @@ func TestStatusAndSearchRoles(t *testing.T) {
 		t.Errorf("search selector name = %q", got)
 	}
 }
+
+// DescribedBy describes a view by its sources' text, and an overlay's too.
+func TestDescribedByDescribesViewsAndOverlays(t *testing.T) {
+	var note Ref
+	h := newHost(t, Size{Width: 200, Height: 100}, func(cx *Scope) Node {
+		return View{Children: []Node{
+			Text{Ref: &note, Content: "Deletes every file"},
+			View{TestID: "button", Role: RoleButton, Label: "Delete", DescribedBy: []*Ref{&note}},
+			Overlay{TestID: "popup", Role: RoleDialog, DescribedBy: []*Ref{&note}, Style: Style{Width: Pt(20), Height: Pt(20)}},
+		}}
+	})
+	h.commit()
+	b := h.commit()
+	props := propsOf(b)
+	for _, id := range []string{"button", "popup"} {
+		p, ok := props[h.find(id).id]
+		if !ok {
+			p = h.find(id).sentProps()
+		}
+		if p.Description != "Deletes every file" {
+			t.Errorf("%s's description is %q", id, p.Description)
+		}
+	}
+}

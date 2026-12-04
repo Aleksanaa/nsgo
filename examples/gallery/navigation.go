@@ -413,7 +413,7 @@ func navigationDemo(cx *core.Scope) core.Node {
 				}, closeModal)}}
 		}),
 		base.Dialog{Open: isShown("kept"), Presentation: core.ModalPageSheet, NoCloseOnEscape: true, NoCloseOnBackdropPress: true, NoCloseOnSwipe: true,
-			OnCancel: func(base.Reason) { cancels.Update(func(n int) int { return n + 1 }) }, Label: tr.NavKeptOpen(),
+			OnCancel: func() { cancels.Update(func(n int) int { return n + 1 }) }, Label: tr.NavKeptOpen(),
 			PopupStyle: core.Style{FlexGrow: 1, AlignSelf: core.AlignStretch},
 			Children: []core.Node{modalBody(cx, label(tr.NavKeptOpen()), label("NoCloseOn…"), func() string {
 				return tr.NavOnlyCallOnCancel(Hint(cx, tr.NavSwipingItDownIosAnd(), tr.NavEscapeAndClicksOutside()), cancels.Get())

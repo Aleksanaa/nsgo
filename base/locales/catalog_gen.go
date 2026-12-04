@@ -42,7 +42,6 @@ func For(cx *core.Scope) Messages {
 var Parameters = map[string][]string{
 	"SortBy":              {"column"},
 	"DiffUnchangedLines":  {"n"},
-	"ListResults":         {"n"},
 	"CalendarMonth":       {"d"},
 	"CalendarMonthName":   {"d"},
 	"CalendarWeekday":     {"d"},
@@ -50,6 +49,7 @@ var Parameters = map[string][]string{
 	"CalendarDay":         {"d"},
 	"FlowLabel":           {"nodes", "edges"},
 	"RatingValue":         {"value", "max_"},
+	"ListResults":         {"n"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -60,7 +60,6 @@ type Translation struct {
 	Texts               map[string]string
 	SortBy              func(column string) string
 	DiffUnchangedLines  func(n int) string
-	ListResults         func(n int) string
 	CalendarMonth       func(hc string, d time.Time) string
 	CalendarMonthName   func(hc string, d time.Time) string
 	CalendarWeekday     func(hc string, d time.Time) string
@@ -68,6 +67,7 @@ type Translation struct {
 	CalendarDay         func(hc string, d time.Time) string
 	FlowLabel           func(nodes int, edges int) string
 	RatingValue         func(value string, max_ int) string
+	ListResults         func(n int) string
 }
 
 var supplied = map[string]Translation{}
@@ -99,7 +99,6 @@ const (
 	textListClear
 	textListNothingFound
 	textListSearch
-	textListSelectAll
 	textCommandSearch
 	textCommandSearchPlaceholder
 	textCommandNoMatches
@@ -128,15 +127,6 @@ const (
 	textEmojiCategoryObjects
 	textEmojiCategorySymbols
 	textEmojiCategoryFlags
-	textSegmentYear
-	textSegmentMonth
-	textSegmentDay
-	textSegmentHour
-	textSegmentMinute
-	textSegmentSecond
-	textSegmentPeriod
-	textSegmentEmpty
-	textDatePickerShow
 	numTexts
 )
 
@@ -168,7 +158,6 @@ var keyOfText = [numTexts]string{
 	"listClear",
 	"listNothingFound",
 	"listSearch",
-	"listSelectAll",
 	"commandSearch",
 	"commandSearchPlaceholder",
 	"commandNoMatches",
@@ -197,15 +186,6 @@ var keyOfText = [numTexts]string{
 	"emojiCategoryObjects",
 	"emojiCategorySymbols",
 	"emojiCategoryFlags",
-	"segmentYear",
-	"segmentMonth",
-	"segmentDay",
-	"segmentHour",
-	"segmentMinute",
-	"segmentSecond",
-	"segmentPeriod",
-	"segmentEmpty",
-	"datePickerShow",
 }
 
 // textsEn are the messages without arguments in en.
@@ -235,7 +215,6 @@ var textsEn = i18n.NewTexts(""+
 	"Clear"+
 	"Nothing found"+
 	"Search"+
-	"Select all"+
 	"Search commands"+
 	"Search commands…"+
 	"No matching commands"+
@@ -263,16 +242,7 @@ var textsEn = i18n.NewTexts(""+
 	"Activities"+
 	"Objects"+
 	"Symbols"+
-	"Flags"+
-	"Year"+
-	"Month"+
-	"Day"+
-	"Hour"+
-	"Minute"+
-	"Second"+
-	"AM/PM"+
-	"Empty"+
-	"Show calendar",
+	"Flags",
 	[]uint16{
 		10,
 		5,
@@ -299,7 +269,6 @@ var textsEn = i18n.NewTexts(""+
 		5,
 		13,
 		6,
-		10,
 		15,
 		18,
 		20,
@@ -328,15 +297,6 @@ var textsEn = i18n.NewTexts(""+
 		7,
 		7,
 		5,
-		4,
-		5,
-		3,
-		4,
-		6,
-		6,
-		5,
-		5,
-		13,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -366,7 +326,6 @@ var textsZhHans = i18n.NewTexts(""+
 	"清除"+
 	"未找到结果"+
 	"搜索"+
-	"全选"+
 	"搜索命令"+
 	"搜索命令…"+
 	"没有匹配的命令"+
@@ -394,16 +353,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"活动"+
 	"物品"+
 	"符号"+
-	"旗帜"+
-	"年"+
-	"月"+
-	"日"+
-	"时"+
-	"分"+
-	"秒"+
-	"上午/下午"+
-	"空"+
-	"显示日历",
+	"旗帜",
 	[]uint16{
 		12,
 		6,
@@ -430,7 +380,6 @@ var textsZhHans = i18n.NewTexts(""+
 		6,
 		15,
 		6,
-		6,
 		12,
 		15,
 		21,
@@ -459,15 +408,6 @@ var textsZhHans = i18n.NewTexts(""+
 		6,
 		6,
 		6,
-		3,
-		3,
-		3,
-		3,
-		3,
-		3,
-		13,
-		3,
-		12,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -530,9 +470,6 @@ func Supply(lang string, t Translation) {
 	if t.DiffUnchangedLines != nil {
 		s.DiffUnchangedLines = t.DiffUnchangedLines
 	}
-	if t.ListResults != nil {
-		s.ListResults = t.ListResults
-	}
 	if t.CalendarMonth != nil {
 		s.CalendarMonth = t.CalendarMonth
 	}
@@ -553,6 +490,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.RatingValue != nil {
 		s.RatingValue = t.RatingValue
+	}
+	if t.ListResults != nil {
+		s.ListResults = t.ListResults
 	}
 	supplied[lang] = s
 	Catalog.Add(lang)
@@ -850,64 +790,6 @@ func ListSearch(cx *core.Scope) string { return For(cx).ListSearch() }
 
 // ListSearch is the package's ListSearch in the language of msgs.
 func (msgs Messages) ListSearch() string { return msgs.text(textListSearch) }
-
-// ListResults says "{n, plural, =0 {No results} one {# result} other {# results}}"
-// in the language the app shows under cx.
-//
-// What screen readers hear of how many items of a select or a combobox match what was typed.
-func ListResults(cx *core.Scope, n int) string { return For(cx).ListResults(n) }
-
-// ListResults is the package's ListResults in the language of msgs.
-func (msgs Messages) ListResults(n int) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ListResults(n))
-	}
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ListResults; f != nil {
-			return f(n)
-		}
-		switch lang {
-		case "", "en":
-			var b strings.Builder
-			switch {
-			case n == 0:
-				b.WriteString("No results")
-			default:
-				switch i18n.Cardinal("en", float64(n)) {
-				case i18n.One:
-					b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(n))))
-					b.WriteString(" result")
-				default:
-					b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(n))))
-					b.WriteString(" results")
-				}
-			}
-			return b.String()
-		case "zh-Hans":
-			var b strings.Builder
-			switch {
-			case n == 0:
-				b.WriteString("无结果")
-			default:
-				switch i18n.Cardinal("zh-Hans", float64(n)) {
-				default:
-					b.WriteString(i18n.FormatNumber("zh-Hans", float64(n)))
-					b.WriteString(" 个结果")
-				}
-			}
-			return b.String()
-		}
-	}
-}
-
-// ListSelectAll says "Select all"
-// in the language the app shows under cx.
-//
-// What screen readers say of the checkbox that chooses every item of a select of several values.
-func ListSelectAll(cx *core.Scope) string { return For(cx).ListSelectAll() }
-
-// ListSelectAll is the package's ListSelectAll in the language of msgs.
-func (msgs Messages) ListSelectAll() string { return msgs.text(textListSelectAll) }
 
 // CommandSearch says "Search commands"
 // in the language the app shows under cx.
@@ -1353,86 +1235,54 @@ func (msgs Messages) RatingValue(value string, max_ int) string {
 	}
 }
 
-// SegmentYear says "Year"
+// ListResults says "{n, plural, =0 {No results} one {# result} other {# results}}"
 // in the language the app shows under cx.
 //
-// What screen readers say of a date field's year.
-func SegmentYear(cx *core.Scope) string { return For(cx).SegmentYear() }
+// What screen readers hear of how many items of a combobox match what was typed.
+func ListResults(cx *core.Scope, n int) string { return For(cx).ListResults(n) }
 
-// SegmentYear is the package's SegmentYear in the language of msgs.
-func (msgs Messages) SegmentYear() string { return msgs.text(textSegmentYear) }
-
-// SegmentMonth says "Month"
-// in the language the app shows under cx.
-//
-// What screen readers say of a date field's month.
-func SegmentMonth(cx *core.Scope) string { return For(cx).SegmentMonth() }
-
-// SegmentMonth is the package's SegmentMonth in the language of msgs.
-func (msgs Messages) SegmentMonth() string { return msgs.text(textSegmentMonth) }
-
-// SegmentDay says "Day"
-// in the language the app shows under cx.
-//
-// What screen readers say of a date field's day.
-func SegmentDay(cx *core.Scope) string { return For(cx).SegmentDay() }
-
-// SegmentDay is the package's SegmentDay in the language of msgs.
-func (msgs Messages) SegmentDay() string { return msgs.text(textSegmentDay) }
-
-// SegmentHour says "Hour"
-// in the language the app shows under cx.
-//
-// What screen readers say of a time field's hour.
-func SegmentHour(cx *core.Scope) string { return For(cx).SegmentHour() }
-
-// SegmentHour is the package's SegmentHour in the language of msgs.
-func (msgs Messages) SegmentHour() string { return msgs.text(textSegmentHour) }
-
-// SegmentMinute says "Minute"
-// in the language the app shows under cx.
-//
-// What screen readers say of a time field's minute.
-func SegmentMinute(cx *core.Scope) string { return For(cx).SegmentMinute() }
-
-// SegmentMinute is the package's SegmentMinute in the language of msgs.
-func (msgs Messages) SegmentMinute() string { return msgs.text(textSegmentMinute) }
-
-// SegmentSecond says "Second"
-// in the language the app shows under cx.
-//
-// What screen readers say of a time field's second.
-func SegmentSecond(cx *core.Scope) string { return For(cx).SegmentSecond() }
-
-// SegmentSecond is the package's SegmentSecond in the language of msgs.
-func (msgs Messages) SegmentSecond() string { return msgs.text(textSegmentSecond) }
-
-// SegmentPeriod says "AM/PM"
-// in the language the app shows under cx.
-//
-// What screen readers say of a time field's AM or PM.
-func SegmentPeriod(cx *core.Scope) string { return For(cx).SegmentPeriod() }
-
-// SegmentPeriod is the package's SegmentPeriod in the language of msgs.
-func (msgs Messages) SegmentPeriod() string { return msgs.text(textSegmentPeriod) }
-
-// SegmentEmpty says "Empty"
-// in the language the app shows under cx.
-//
-// What screen readers say of a date or time field's segment nothing is typed in.
-func SegmentEmpty(cx *core.Scope) string { return For(cx).SegmentEmpty() }
-
-// SegmentEmpty is the package's SegmentEmpty in the language of msgs.
-func (msgs Messages) SegmentEmpty() string { return msgs.text(textSegmentEmpty) }
-
-// DatePickerShow says "Show calendar"
-// in the language the app shows under cx.
-//
-// What screen readers say of the button that opens a date picker's calendar.
-func DatePickerShow(cx *core.Scope) string { return For(cx).DatePickerShow() }
-
-// DatePickerShow is the package's DatePickerShow in the language of msgs.
-func (msgs Messages) DatePickerShow() string { return msgs.text(textDatePickerShow) }
+// ListResults is the package's ListResults in the language of msgs.
+func (msgs Messages) ListResults(n int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ListResults(n))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ListResults; f != nil {
+			return f(n)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch {
+			case n == 0:
+				b.WriteString("No results")
+			default:
+				switch i18n.Cardinal("en", float64(n)) {
+				case i18n.One:
+					b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(n))))
+					b.WriteString(" result")
+				default:
+					b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(n))))
+					b.WriteString(" results")
+				}
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch {
+			case n == 0:
+				b.WriteString("无结果")
+			default:
+				switch i18n.Cardinal("zh-Hans", float64(n)) {
+				default:
+					b.WriteString(i18n.FormatNumber("zh-Hans", float64(n)))
+					b.WriteString(" 个结果")
+				}
+			}
+			return b.String()
+		}
+	}
+}
 
 // dated is lang with the hour cycle the user set, which times take.
 func (msgs Messages) dated(lang string) string {

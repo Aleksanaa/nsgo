@@ -9,7 +9,6 @@ import "github.com/nsgo-dev/nsgo/core"
 // Button is a pressable container with the button role. Its look is the
 // style and children the app gives it, its states included.
 type Button struct {
-	Hooks
 	// Invalid is core.View.Invalid, for accessibility and aria-invalid styles.
 	Invalid    func() bool
 	Ref        *core.Ref
@@ -80,7 +79,7 @@ func (b Button) Render(cx *core.Scope) core.Node {
 	if ref == nil && b.AutoFocus && !b.NoFocus {
 		ref = &core.Ref{}
 	}
-	view := barItem(cx, b.apply(ref, core.View{
+	view := barItem(cx, core.View{
 		Ref:                         ref,
 		Class:                       b.Class,
 		Style:                       b.Style,
@@ -107,7 +106,7 @@ func (b Button) Render(cx *core.Scope) core.Node {
 		NoFocus:                     b.NoFocus,
 		AccessibilityElementsHidden: b.AccessibilityElementsHidden,
 		TestID:                      b.TestID, OnLayout: b.OnLayout,
-	}), nil, nil)
+	}, nil)
 	if b.AutoFocus && !b.NoFocus && ref != nil {
 		cx.Post(func() {
 			if view.Disabled == nil || !view.Disabled() {

@@ -650,3 +650,83 @@ func TestScenesOpenNoWindowsOnDesktops(t *testing.T) {
 		t.Fatal("a scene opened a window where the app opens its own")
 	}
 }
+
+// An overlay with no anchor and Centered sits in the middle of its host,
+// along each axis its insets leave open.
+func TestOverlayCentered(t *testing.T) {
+	h := newHost(t, Size{Width: 400, Height: 300}, func(cx *Scope) Node {
+		return View{Children: []Node{
+			Overlay{Centered: true, TestID: "middle", Style: Style{Width: Pt(100), Height: Pt(50)}},
+			Overlay{Centered: true, TestID: "top", Style: Style{Top: Pt(10), Width: Pt(100), Height: Pt(50)}},
+		}}
+	})
+	h.commit()
+	if got := h.find("middle").frame.Origin; got != (Point{X: 150, Y: 125}) {
+		t.Errorf("a centered overlay is at %v, want 150,125", got)
+	}
+	if got := h.find("top").frame.Origin; got != (Point{X: 150, Y: 10}) {
+		t.Errorf("one with a top inset is at %v, want 150,10", got)
+	}
+}
+
+// AnchorFunc moves an overlay to the anchor it returns, and an anchor
+// gone leaves it in place reporting AnchorHidden.
+func TestOverlayAnchorFuncAndHiddenAnchor(t *testing.T) {
+	var a, b Ref
+	var which *Signal[*Ref]
+	var shown *Signal[bool]
+	var positions []OverlayPosition
+	h := newHost(t, Size{Width: 400, Height: 300}, func(cx *Scope) Node {
+		which, shown = NewSignal(cx, &a), NewSignal(cx, true)
+		return View{Children: []Node{
+			View{Ref: &a, Style: Style{Position: Absolute, Left: Pt(10), Top: Pt(10), Width: Pt(40), Height: Pt(20)}},
+			Show{When: shown.Get, Then: func(*Scope) Node {
+				return View{Ref: &b, Style: Style{Position: Absolute, Left: Pt(200), Top: Pt(100), Width: Pt(40), Height: Pt(20)}}
+			}},
+			Overlay{AnchorFunc: which.Get, Placement: PlaceBottom, Align: AlignStart, AlignOffset: 5, TestID: "popup",
+				Style:      Style{Width: Pt(60), Height: Pt(30)},
+				OnPosition: func(p OverlayPosition) { positions = append(positions, p) }},
+		}}
+	})
+	h.commit()
+	h.drain()
+	if got := h.find("popup").frame.Origin; got != (Point{X: 15, Y: 30}) {
+		t.Fatalf("against a, the popup is at %v, want 15,30 with its AlignOffset", got)
+	}
+	which.Set(&b)
+	h.commit()
+	h.drain()
+	if got := h.find("popup").frame.Origin; got != (Point{X: 205, Y: 120}) {
+		t.Fatalf("against b, the popup is at %v, want 205,120", got)
+	}
+	shown.Set(false)
+	h.commit()
+	h.drain()
+	if got := h.find("popup").frame.Origin; got != (Point{X: 205, Y: 120}) {
+		t.Errorf("with b gone the popup moved to %v", got)
+	}
+	if n := len(positions); n == 0 || !positions[n-1].AnchorHidden {
+		t.Errorf("positions %+v, want the last to report its anchor hidden", positions)
+	}
+}
+
+// A focusable overlay is a focus stop that hears keys, as a view is.
+func TestOverlayTakesTheFocusAndKeys(t *testing.T) {
+	var focused int
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		return Overlay{TestID: "popup", Focusable: func() bool { return true }, Style: Style{Width: Pt(40), Height: Pt(40)},
+			OnFocus: func() { focused++ }, OnKeyDown: func(KeyEvent) bool { return true }}
+	})
+	h.commit()
+	popup := h.find("popup")
+	if !popup.props.Focusable || !isNodeFocusStop(popup) {
+		t.Fatal("a focusable overlay is no focus stop")
+	}
+	if !popup.events().Has(driver.EventKeyDown) {
+		t.Fatal("an overlay with OnKeyDown does not hear keys")
+	}
+	h.tree.Dispatch(driver.Event{Kind: driver.EventFocus, ID: popup.id})
+	if focused != 1 {
+		t.Errorf("OnFocus ran %d times, want once", focused)
+	}
+}

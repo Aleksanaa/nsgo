@@ -1,13 +1,15 @@
 package base
 
 import (
+	"cmp"
 	"fmt"
-	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/base/locales"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/i18n"
 )
 
 const (
@@ -61,52 +63,17 @@ func (d DateValue) shaped(isRange bool) DateValue {
 	return d
 }
 
-// half reports whether it is a range with a start and no end yet.
-func (d DateValue) half() bool { return d.Range && d.IsSet() && d.End.IsZero() }
-
-// rangeRules are what a pick may make.
-type rangeRules struct {
-	// minDays and maxDays bound a range's days, its ends included, 0 for
-	// no bound.
-	minDays, maxDays int
-	// blocked are the days a range cannot span, nil for none.
-	blocked func(day time.Time) bool
-	// deselectable clears a date, or a range, pressed again.
-	deselectable bool
-}
-
-// ends reports whether a range from start may end at day, before or
-// after it.
-func (r rangeRules) ends(start, day time.Time) bool {
-	a, b := earlier(start, day), later(start, day)
-	n := int(b.Sub(a).Hours()/24) + 1
-	if r.minDays > 0 && n < r.minDays || r.maxDays > 0 && n > r.maxDays {
-		return false
-	}
-	if r.blocked != nil {
-		for d := a; !d.After(b); d = d.AddDate(0, 0, 1) {
-			if r.blocked(d) {
-				return false
-			}
-		}
-	}
-	return true
-}
-
-// picked is d after day was pressed: the date, or a range's end from its
-// start, the ends swapping when day is before it, else a new range's
-// start; with deselectable, the date or a range's end again clears it.
-func (d DateValue) picked(day time.Time, r rangeRules) DateValue {
+// picked is d after day was pressed: the date, or a range's other end
+// from its start, the ends swapped when day comes first, else a new
+// range's start.
+func (d DateValue) picked(day time.Time) DateValue {
 	switch {
 	case !d.Range:
-		if r.deselectable && d.Start == day {
-			return DateValue{}
-		}
 		d.Start = day
-	case d.half() && r.ends(d.Start, day):
-		d.Start, d.End = earlier(d.Start, day), later(d.Start, day)
-	case r.deselectable && d.Complete() && (day == d.Start || day == d.End):
-		return DateValue{Range: true}
+	case !d.Start.IsZero() && d.End.IsZero() && day.Before(d.Start):
+		d.Start, d.End = day, d.Start
+	case !d.Start.IsZero() && d.End.IsZero():
+		d.End = day
 	default:
 		d.Start, d.End = day, time.Time{}
 	}
@@ -231,8 +198,7 @@ const (
 
 // CalendarEntry is what RenderItem draws: what an item is, never its
 // state, which is the item's Selected and Disabled styles and its
-// range-start, range-end, range-middle, today, outside, unavailable and
-// preview data styles.
+// range-start, range-end, range-middle, today and outside data styles.
 type CalendarEntry struct {
 	Kind CalendarItemKind
 	// Value is a day's number, a month's, a year or a weekday, Sunday 0.
@@ -243,59 +209,6 @@ type CalendarEntry struct {
 	Today, Outside bool
 }
 
-// CalendarPageBy is how far a calendar's Previous and Next turn the months.
-type CalendarPageBy uint8
-
-const (
-	// CalendarPageBySingle turns them by one.
-	CalendarPageBySingle CalendarPageBy = iota
-	// CalendarPageByVisible turns them by as many as it shows.
-	CalendarPageByVisible
-)
-
-// CalendarReason is why a calendar's value or months changed.
-type CalendarReason uint8
-
-const (
-	// CalendarReasonPress is a press on a day, on Previous or on Next.
-	CalendarReasonPress CalendarReason = iota + 1
-	// CalendarReasonKeyboard is Enter or Space on a day, or the keys
-	// moving it past the months shown.
-	CalendarReasonKeyboard
-	// CalendarReasonSelect is a month or a year picked from the header's.
-	CalendarReasonSelect
-	// CalendarReasonValue is the app's value moving to a month not shown.
-	CalendarReasonValue
-)
-
-func (r CalendarReason) String() string {
-	return [...]string{"", "press", "keyboard", "select", "value"}[r]
-}
-
-// CalendarChange is a change of a calendar's value.
-type CalendarChange struct {
-	// Value is the date or the range, unset when Deselectable cleared it.
-	Value DateValue
-	// Dates are Multiple's, in order.
-	Dates  []time.Time
-	Reason CalendarReason
-}
-
-// CalendarDayState is a day as a CalendarGrid's Cell shows it.
-type CalendarDayState struct {
-	Date time.Time
-	// Outside is a day of the month before or after the grid's.
-	Selected, Today, Outside bool
-	// RangeStart, RangeMiddle and RangeEnd are a complete range's days.
-	RangeStart, RangeMiddle, RangeEnd bool
-	// Disabled takes no focus and no press; Unavailable takes the focus
-	// and no press.
-	Disabled, Unavailable bool
-	// Preview is a day of the range half a range would make with the day
-	// hovered or focused.
-	Preview bool
-}
-
 // CalendarConfig is what a Calendar and a DatePicker's calendar take.
 type CalendarConfig struct {
 	// NumberOfMonths shown side by side, one when 0.
@@ -304,36 +217,13 @@ type CalendarConfig struct {
 	// ISO 8601 numbers them, or the user's when 0, the day they set, else
 	// their region's (i18n.Regional).
 	FirstDayOfWeek int
-	// DisabledMatcher says which days take no focus and no press,
-	// following what it reads.
+	// DisabledMatcher says which days take no press, following what it
+	// reads.
 	DisabledMatcher func(day time.Time) bool
-	// UnavailableMatcher says which days take the focus but no press,
-	// following what it reads: a range spans none of them unless
-	// AllowUnavailable.
-	UnavailableMatcher func(day time.Time) bool
-	// Min and Max are the first and the last day, zero for no bound: the
-	// days past them are disabled, and the keyboard and the months stop
-	// at them.
-	Min, Max time.Time
-	// MinDays and MaxDays bound a range's days, its ends included, 0 for
-	// no bound: a day that would end it outside them starts a new range.
-	MinDays, MaxDays int
-	AllowUnavailable bool
-	PageBy           CalendarPageBy
-	// FitWeeks shows only the weeks a month spans, rather than six for
-	// every month.
-	FitWeeks bool
-	// HideOutsideDays leaves the days of the months around a month blank.
-	HideOutsideDays bool
-	// Today is the day marked today, else the wall time's day in
-	// TimeZone, its own when nil.
-	Today    time.Time
-	TimeZone *time.Location
 	// YearRange is the years to pick from, the end excluded, 50 years
 	// each way from today when zero.
 	YearRange [2]int
-	// PreviousLabel and NextLabel name the buttons that turn the months,
-	// and are their content without RenderItem, else ‹ and ›.
+	// PreviousLabel and NextLabel name the buttons that turn the months.
 	PreviousLabel, NextLabel string
 
 	HeaderClass string
@@ -352,53 +242,603 @@ type CalendarConfig struct {
 	RenderItem  func(CalendarEntry) core.Node
 }
 
-// Calendar is months of days to pick a date, a range or with Multiple
-// several dates from, as React Aria's. Value makes the value controlled,
-// with its own from DefaultValue otherwise; a range reports once both
-// ends are picked, and Escape drops half a one, whose days up to the one
-// hovered or focused show as a preview. The toggles turn the header into
-// months and years to jump to, and the days are one Tab stop, a selected
-// day, else today, else the first that can be picked, whose arrows, Home,
-// End and Page keys move the cursor, turning the months; the screen
-// reader says the months they turn to. It has no look: the app styles each
-// part or draws the items. With Parts the app lays it out itself, placing
-// CalendarControls, CalendarHeadings and CalendarGrids among Children.
+type calendarMode uint8
+
+const (
+	calendarDays calendarMode = iota
+	calendarMonths
+	calendarYears
+)
+
+// calendarGrid is a calendar's state: the shown page, the view and where
+// the keyboard is. Its days are one Tab stop, the cursor's.
+type calendarGrid struct {
+	cx       *core.Scope
+	config   CalendarConfig
+	shown    *core.Signal[DateValue]
+	view     *core.Signal[calendarMode]
+	page     *core.Signal[time.Time]
+	yearPage *core.Signal[int]
+	today    time.Time
+	// cursor is the day the keyboard is on, focusTo where it goes next.
+	cursor, focusTo *core.Signal[time.Time]
+	lit             [calendarLit]*core.Signal[time.Time]
+	daysFocused     *core.Signal[bool]
+	// focusedCell is the cell with the focus, -1 none, and moving says
+	// the keyboard goes from one to another.
+	focusedCell int
+	moving      bool
+}
+
+func monthOf(t time.Time) time.Time {
+	y, m, _ := t.Date()
+	return time.Date(y, m, 1, 0, 0, 0, 0, time.UTC)
+}
+
+// addMonths is t n months on, at the end of a month too short for its day.
+func addMonths(t time.Time, n int) time.Time {
+	first := monthOf(t).AddDate(0, n, 0)
+	last := first.AddDate(0, 1, -1).Day()
+	return first.AddDate(0, 0, min(t.Day(), last)-1)
+}
+
+func newCalendarGrid(cx *core.Scope, config CalendarConfig, value func() DateValue) *calendarGrid {
+	if config.FirstDayOfWeek == 0 {
+		config.FirstDayOfWeek = core.Untracked(cx, func() int { return i18n.Regional(cx).FirstDayOfWeek })
+	}
+	y, m, d := cx.WallTime().Date()
+	today := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+	start := core.Untracked(cx, value)
+	page := today
+	if start.IsSet() {
+		page = start.Start
+	}
+	g := &calendarGrid{cx: cx, config: config, shown: core.NewSignal(cx, start), view: core.NewSignal(cx, calendarDays),
+		page: core.NewSignal(cx, monthOf(page)), yearPage: core.NewSignal(cx, 0), today: today,
+		cursor: core.NewSignal(cx, time.Time{}), focusTo: core.NewSignal(cx, time.Time{}), daysFocused: core.NewSignal(cx, false),
+		focusedCell: -1}
+	for i := range g.lit {
+		g.lit[i] = core.NewSignal(cx, time.Time{})
+	}
+	first := true
+	cx.Effect(func() {
+		date := value()
+		if first {
+			first = false
+			return
+		}
+		cx.Untrack(func() { g.show(date) })
+	})
+	// The stop's two days wake, however many are shown.
+	var was time.Time
+	cx.Effect(func() {
+		stop := g.stop()
+		if stop == was {
+			return
+		}
+		old := was
+		was = stop
+		cx.Untrack(func() {
+			cx.Batch(func() {
+				if !old.IsZero() {
+					g.litOf(old).Set(time.Time{})
+				}
+				g.litOf(stop).Set(stop)
+			})
+		})
+	})
+	return g
+}
+
+func (g *calendarGrid) litOf(day time.Time) *core.Signal[time.Time] {
+	return g.lit[int(day.Unix()/86400%calendarLit+calendarLit)%calendarLit]
+}
+
+func (g *calendarGrid) show(date DateValue) {
+	g.shown.Set(date)
+	if date.IsSet() {
+		g.page.Set(monthOf(date.Start))
+	}
+}
+
+func (g *calendarGrid) months() int { return max(g.config.NumberOfMonths, 1) }
+
+func (g *calendarGrid) years() [2]int {
+	if r := g.config.YearRange; r != [2]int{} {
+		return r
+	}
+	return [2]int{g.today.Year() - 50, g.today.Year() + 50}
+}
+
+func (g *calendarGrid) disabled(day time.Time) bool {
+	return g.config.DisabledMatcher != nil && g.config.DisabledMatcher(day)
+}
+
+func (g *calendarGrid) pick(day time.Time, changed func(DateValue)) {
+	if core.Untracked(g.cx, func() bool { return g.disabled(day) }) {
+		return
+	}
+	next := g.shown.GetUntracked().picked(day)
+	g.show(next)
+	if next.Complete() {
+		changed(next)
+	}
+}
+
+func (g *calendarGrid) shows(day time.Time) bool {
+	first := g.page.GetUntracked()
+	return !day.Before(first) && day.Before(first.AddDate(0, g.months(), 0))
+}
+
+// stop is the day Tab reaches: the cursor's, else the selected one shown,
+// else today, else the first shown that can be picked, else the page's
+// first.
+func (g *calendarGrid) stop() time.Time {
+	if day := g.cursor.Get(); !day.IsZero() {
+		return day
+	}
+	page := g.page.Get()
+	last := page.AddDate(0, g.months(), 0)
+	shown := func(d time.Time) bool { return !d.IsZero() && !d.Before(page) && d.Before(last) }
+	switch start := g.shown.Get().Start; {
+	case shown(start):
+		return start
+	case shown(g.today):
+		return g.today
+	}
+	for d := page; d.Before(last); d = d.AddDate(0, 0, 1) {
+		if !g.disabled(d) {
+			return d
+		}
+	}
+	return page
+}
+
+func (g *calendarGrid) focusDays() { g.focusTo.Set(core.Untracked(g.cx, g.stop)) }
+
+func (g *calendarGrid) moveTo(day time.Time) {
+	g.cx.Batch(func() {
+		if !g.shows(day) {
+			month := monthOf(day)
+			if day.Before(g.page.GetUntracked()) {
+				g.page.Set(month)
+			} else {
+				g.page.Set(month.AddDate(0, 1-g.months(), 0))
+			}
+		}
+		g.cursor.Set(day)
+		g.focusTo.Set(day)
+	})
+}
+
+// keys binds the days' keys while one has the focus: the arrows, Home and
+// End along the week, Page keys by a month, with Shift by a year, turning
+// the months past the shown ones.
+func (g *calendarGrid) keys(changed func(DateValue)) core.Node {
+	back := func(d time.Time) int { return (int(d.Weekday()) + 7 - g.config.FirstDayOfWeek%7) % 7 }
+	step := func(by func(time.Time) time.Time) func() {
+		return func() { g.moveTo(by(core.Untracked(g.cx, g.stop))) }
+	}
+	days := func(n int) func() { return step(func(d time.Time) time.Time { return d.AddDate(0, 0, n) }) }
+	months := func(n int) func() { return step(func(d time.Time) time.Time { return addMonths(d, n) }) }
+	pick := func() { g.pick(core.Untracked(g.cx, g.stop), changed) }
+	return core.Group{
+		bindWhile(g.daysFocused.Get, core.KeyNotEditing, true,
+			controlKey{"left", true, days(-1)}, controlKey{"right", true, days(1)}),
+		bindWhile(g.daysFocused.Get, core.KeyNotEditing, false,
+			controlKey{"up", true, days(-7)}, controlKey{"down", true, days(7)},
+			controlKey{"home", true, step(func(d time.Time) time.Time { return d.AddDate(0, 0, -back(d)) })},
+			controlKey{"end", true, step(func(d time.Time) time.Time { return d.AddDate(0, 0, 6-back(d)) })},
+			controlKey{"pageup", true, months(-1)}, controlKey{"pagedown", true, months(1)},
+			controlKey{"shift+pageup", true, months(-12)}, controlKey{"shift+pagedown", true, months(12)},
+			controlKey{"enter", false, pick}, controlKey{"space", false, pick}),
+	}
+}
+
+// grow shares a row equally.
+var calendarGrow = core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0)}
+
+var calendarRow = core.Style{Direction: core.Row}
+
+// calendarPickerRow is a row of months or years, which share a body's height.
+var calendarPickerRow = calendarRow.Merge(calendarGrow)
+
+// nodes are the header, the body and the keys.
+func (g *calendarGrid) nodes(changed func(DateValue)) []core.Node {
+	cfg := g.config
+	// Leaving the days forgets where the keyboard was.
+	g.cx.Effect(func() {
+		if !g.daysFocused.Get() {
+			g.cx.Untrack(func() { g.cursor.Set(time.Time{}) })
+		}
+	})
+	header := []core.Node{g.nav(CalendarPrevious)}
+	if g.months() == 1 {
+		header = append(header, g.toggle(CalendarMonthToggle), g.toggle(CalendarYearToggle))
+	} else {
+		for m := range g.months() {
+			header = append(header, g.title(m))
+		}
+	}
+	header = append(header, g.nav(CalendarNext))
+	mode := core.NewMemo(g.cx, g.view.Get)
+	body := core.Dynamic(func(*core.Scope) core.Node {
+		switch mode.Get() {
+		case calendarMonths:
+			items := make([]core.Node, 12)
+			for m := range items {
+				items[m] = g.pickerItem(CalendarMonth, m+1)
+			}
+			return g.rows(items, monthsPerRow)
+		case calendarYears:
+			return g.yearView()
+		}
+		months := make([]core.Node, g.months())
+		for m := range months {
+			months[m] = core.Func(func(cx *core.Scope) core.Node { return g.month(cx, m, changed) })
+		}
+		return core.View{Class: cfg.BodyClass, Style: calendarRow.Merge(cfg.BodyStyle), Children: months}
+	})
+	return []core.Node{
+		core.View{Class: cfg.HeaderClass, Children: header,
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween}.Merge(cfg.HeaderStyle)},
+		body, g.keys(changed),
+	}
+}
+
+func (g *calendarGrid) rows(items []core.Node, perRow int) core.Node {
+	cfg := g.config
+	var rows []core.Node
+	for len(items) > 0 {
+		n := min(perRow, len(items))
+		row := append([]core.Node(nil), items[:n]...)
+		items = items[n:]
+		// A short last row keeps the columns of the others.
+		for len(row) < perRow {
+			row = append(row, core.View{Style: calendarGrow})
+		}
+		rows = append(rows, core.View{Class: cfg.RowClass, Style: calendarPickerRow.Merge(cfg.RowStyle), Children: row})
+	}
+	return core.View{Class: cfg.BodyClass, Style: cfg.BodyStyle, Children: rows}
+}
+
+func (g *calendarGrid) yearView() core.Node {
+	cfg := g.config
+	holds := func(at int) bool { return g.yearPage.Get()+at < g.years()[1] }
+	row := func(r int) core.Node {
+		cells := make([]core.Node, yearsPerRow)
+		for i := range cells {
+			at := r*yearsPerRow + i
+			cells[i] = core.Show{When: func() bool { return holds(at) },
+				Then: func(*core.Scope) core.Node { return g.pickerItem(CalendarYear, at) },
+				Else: func(*core.Scope) core.Node { return core.View{Style: calendarGrow} }}
+		}
+		return core.View{Class: cfg.RowClass, Style: calendarPickerRow.Merge(cfg.RowStyle), Children: cells}
+	}
+	// A short page keeps its empty rows, so that its years stay the same size.
+	rows := make([]core.Node, yearsPerPage/yearsPerRow)
+	for r := range rows {
+		rows[r] = row(r)
+	}
+	return core.View{Class: cfg.BodyClass, Style: cfg.BodyStyle, Children: rows}
+}
+
+// calendarItem is an item of a calendar.
+type calendarItem struct {
+	entry    func() CalendarEntry
+	selected func() bool
+	disabled func() bool
+	label    func() string
+	// content is the text it shows without RenderItem, label when nil.
+	content func() string
+	style   core.Style
+	press   func()
+}
+
+func (g *calendarGrid) item(i calendarItem) core.View {
+	cfg := g.config
+	content := i.content
+	if content == nil {
+		content = i.label
+	}
+	var child core.Node = core.Text{ContentFunc: content}
+	if cfg.RenderItem != nil {
+		child = core.Dynamic(func(*core.Scope) core.Node { return cfg.RenderItem(i.entry()) })
+	}
+	v := core.View{Role: core.RoleButton, Disabled: i.disabled, Selected: i.selected, LabelFunc: i.label,
+		Class: cfg.ItemClass, Style: i.style.Merge(cfg.ItemStyle), Children: []core.Node{child}}
+	if cfg.ItemStyleOf != nil {
+		v.StyleFunc = func() core.Style { return cfg.ItemStyleOf(i.entry().Kind) }
+	}
+	if i.press != nil {
+		v.OnPress = func(core.PressEvent) { i.press() }
+	}
+	return v
+}
+
+func (g *calendarGrid) nav(kind CalendarItemKind) core.Node {
+	previous := kind == CalendarPrevious
+	disabled := core.NewMemo(g.cx, func() bool {
+		switch g.view.Get() {
+		case calendarMonths:
+			return true
+		case calendarYears:
+			if previous {
+				return g.yearPage.Get() <= g.years()[0]
+			}
+			return g.yearPage.Get()+yearsPerPage >= g.years()[1]
+		}
+		return false
+	})
+	label := g.config.NextLabel
+	fallback := "›"
+	if previous {
+		label, fallback = g.config.PreviousLabel, "‹"
+	}
+	label = cmp.Or(label, fallback)
+	return g.item(calendarItem{entry: func() CalendarEntry { return CalendarEntry{Kind: kind} }, disabled: disabled.Get,
+		label: func() string { return label },
+		press: func() {
+			if disabled.GetUntracked() {
+				return
+			}
+			forward := 1
+			if previous {
+				forward = -1
+			}
+			if g.view.GetUntracked() == calendarDays {
+				g.page.Set(g.page.GetUntracked().AddDate(0, forward, 0))
+			} else {
+				g.yearPage.Set(g.yearPage.GetUntracked() + forward*yearsPerPage)
+			}
+		}})
+}
+
+func (g *calendarGrid) toggle(kind CalendarItemKind) core.Node {
+	month := kind == CalendarMonthToggle
+	opens := calendarYears
+	if month {
+		opens = calendarMonths
+	}
+	entry := core.NewMemo(g.cx, func() CalendarEntry {
+		page := g.page.Get()
+		e := CalendarEntry{Kind: kind, Value: page.Year(), Year: page.Year()}
+		if month {
+			e.Value, e.Month = int(page.Month()), int(page.Month())
+		}
+		return e
+	})
+	return g.item(calendarItem{entry: entry.Get, selected: func() bool { return g.view.Get() == opens },
+		label: func() string {
+			e := entry.Get()
+			if month {
+				return locales.CalendarMonthName(g.cx, time.Date(e.Year, time.Month(e.Month), 1, 0, 0, 0, 0, time.UTC))
+			}
+			return strconv.Itoa(e.Value)
+		},
+		content: func() string { return strconv.Itoa(entry.Get().Value) },
+		press: func() {
+			next := opens
+			if g.view.GetUntracked() == opens {
+				next = calendarDays
+			}
+			if next == calendarYears {
+				// The page of years with the shown one.
+				years := core.Untracked(g.cx, g.years)
+				year := min(max(g.page.GetUntracked().Year(), years[0]), years[1]-1)
+				g.yearPage.Set(years[0] + (year-years[0])/yearsPerPage*yearsPerPage)
+			}
+			g.view.Set(next)
+		}})
+}
+
+func (g *calendarGrid) title(offset int) core.Node {
+	entry := core.NewMemo(g.cx, func() CalendarEntry {
+		page := g.page.Get().AddDate(0, offset, 0)
+		return CalendarEntry{Kind: CalendarMonthToggle, Value: int(page.Month()), Year: page.Year(), Month: int(page.Month())}
+	})
+	return g.item(calendarItem{entry: entry.Get, disabled: func() bool { return true },
+		label: func() string {
+			e := entry.Get()
+			return locales.CalendarMonth(g.cx, time.Date(e.Year, time.Month(e.Month), 1, 0, 0, 0, 0, time.UTC))
+		},
+		content: func() string { e := entry.Get(); return fmt.Sprintf("%d %d", e.Month, e.Year) }})
+}
+
+func (g *calendarGrid) pickerItem(kind CalendarItemKind, at int) core.Node {
+	isMonth := kind == CalendarMonth
+	value := func() int {
+		if isMonth {
+			return at
+		}
+		return g.yearPage.Get() + at
+	}
+	entry := func() CalendarEntry {
+		v := value()
+		if isMonth {
+			return CalendarEntry{Kind: kind, Value: v, Year: g.page.Get().Year(), Month: v}
+		}
+		return CalendarEntry{Kind: kind, Value: v, Year: v}
+	}
+	return g.item(calendarItem{entry: entry, style: calendarGrow,
+		selected: func() bool {
+			if isMonth {
+				return int(g.page.Get().Month()) == value()
+			}
+			return g.page.Get().Year() == value()
+		},
+		label: func() string {
+			if isMonth {
+				return locales.CalendarMonthName(g.cx, time.Date(g.page.Get().Year(), time.Month(value()), 1, 0, 0, 0, 0, time.UTC))
+			}
+			return strconv.Itoa(value())
+		},
+		content: func() string { return strconv.Itoa(value()) },
+		press: func() {
+			v, p := core.Untracked(g.cx, value), g.page.GetUntracked()
+			if isMonth {
+				g.page.Set(time.Date(p.Year(), time.Month(v), 1, 0, 0, 0, 0, time.UTC))
+			} else {
+				g.page.Set(time.Date(v, p.Month(), 1, 0, 0, 0, 0, time.UTC))
+			}
+			g.view.Set(calendarDays)
+		}})
+}
+
+// firstShown is the first day month's weeks show.
+func firstShown(month time.Time, firstDay int) time.Time {
+	return month.AddDate(0, 0, -((int(month.Weekday()) + 7 - firstDay%7) % 7))
+}
+
+// month is the weekdays and the weeks of a month: 42 days made once, a turn
+// of the months changing what they show.
+func (g *calendarGrid) month(cx *core.Scope, offset int, changed func(DateValue)) core.Node {
+	cfg := g.config
+	first := cfg.FirstDayOfWeek
+	page := core.NewMemo(cx, func() time.Time { return g.page.Get().AddDate(0, offset, 0) })
+	start := core.NewMemo(cx, func() time.Time { return firstShown(page.Get(), first) })
+	row := func(children []core.Node) core.Node {
+		return core.View{Class: cfg.RowClass, Style: calendarRow.Merge(cfg.RowStyle), Children: children}
+	}
+	weekdays := make([]core.Node, 7)
+	for at := range weekdays {
+		day := (first + at) % 7
+		weekdays[at] = g.item(calendarItem{entry: func() CalendarEntry { return CalendarEntry{Kind: CalendarWeekday, Value: day} },
+			disabled: func() bool { return true }, style: calendarGrow,
+			// 2023 began on a Sunday.
+			label:   func() string { return locales.CalendarWeekdayName(cx, time.Date(2023, 1, 1+day, 0, 0, 0, 0, time.UTC)) },
+			content: func() string { return strconv.Itoa(day) }})
+	}
+	nodes := []core.Node{row(weekdays)}
+	for w := range calendarWeeks {
+		days := make([]core.Node, 7)
+		for d := range days {
+			at := w*7 + d
+			days[d] = core.Func(func(cx *core.Scope) core.Node {
+				return g.day(cx, dayCell{page: page, start: start, at: at, id: offset*42 + at}, changed)
+			})
+		}
+		nodes = append(nodes, row(days))
+	}
+	return core.View{Class: cfg.MonthClass, Style: calendarGrow.Merge(cfg.MonthStyle), Children: nodes}
+}
+
+// dayMarks is what the value makes of a day.
+type dayMarks struct{ selected, start, end, middle bool }
+
+func marksOf(v DateValue, day time.Time) dayMarks {
+	if !v.Range {
+		return dayMarks{selected: v.Start == day}
+	}
+	if v.Start.IsZero() || v.End.IsZero() {
+		// Half a range: its start is selected, and no range shows.
+		return dayMarks{selected: v.Start == day}
+	}
+	inside := !day.Before(v.Start) && !day.After(v.End)
+	start, end := day == v.Start, day == v.End
+	return dayMarks{selected: inside, start: start, end: end, middle: inside && !start && !end}
+}
+
+type dayCell struct {
+	page, start *core.Memo[time.Time]
+	at, id      int
+}
+
+func (g *calendarGrid) day(cx *core.Scope, c dayCell, changed func(DateValue)) core.Node {
+	date := core.NewMemo(cx, func() time.Time { return c.start.Get().AddDate(0, 0, c.at) })
+	// Not a day of the month around it, which that month shows as its own.
+	own := core.NewMemo(cx, func() bool { return date.Get().Month() == c.page.Get().Month() })
+	label := func() string { return locales.CalendarDay(cx, date.Get()) }
+	disabled := core.NewMemo(cx, func() bool { return g.disabled(date.Get()) })
+	isStop := core.NewMemo(cx, func() bool { d := date.Get(); return own.Get() && g.litOf(d).Get() == d })
+	// A pick checks every day and changes those it changed only.
+	marks := core.NewMemo(cx, func() dayMarks { return marksOf(g.shown.Get(), date.Get()) })
+	entry := core.NewMemo(cx, func() CalendarEntry {
+		d, p := date.Get(), c.page.Get()
+		return CalendarEntry{Kind: CalendarDay, Value: d.Day(), Date: ISODate(d), Year: p.Year(), Month: int(p.Month()),
+			Today: d == g.today, Outside: !own.Get()}
+	})
+	me := new(core.Ref)
+	laidOut := core.NewSignal(cx, false)
+	// The keyboard comes here once the day is laid out.
+	cx.Effect(func() {
+		if !laidOut.Get() || !isStop.Get() || g.focusTo.Get() != date.GetUntracked() {
+			return
+		}
+		cx.Untrack(func() {
+			g.focusTo.Set(time.Time{})
+			held := g.focusedCell
+			if held == c.id {
+				// The months turned under the cell with the focus.
+				return
+			}
+			if held >= 0 && !disabled.GetUntracked() {
+				g.moving = true
+			}
+			me.Focus()
+		})
+	})
+	v := g.item(calendarItem{entry: entry.Get, selected: func() bool { return marks.Get().selected }, disabled: disabled.Get,
+		label: label, content: func() string { return strconv.Itoa(date.Get().Day()) }, style: calendarGrow,
+		press: func() { g.pick(date.GetUntracked(), changed) }})
+	v.Ref = me
+	v.PartStates = func() core.PartStates {
+		m, e := marks.Get(), entry.Get()
+		var data []string
+		for _, d := range []struct {
+			on   bool
+			name string
+		}{{m.start, "range-start"}, {m.end, "range-end"}, {m.middle, "range-middle"}, {e.Today, "today"}, {e.Outside, "outside"}} {
+			if d.on {
+				data = append(data, d.name)
+			}
+		}
+		return core.PartStates{Data: data}
+	}
+	v.OnLayout = func(core.Bounds) {
+		if !laidOut.GetUntracked() {
+			laidOut.Set(true)
+		}
+	}
+	v.Focusable = func() bool { return isStop.Get() && !disabled.Get() }
+	v.OnFocus = func() {
+		g.moving = false
+		g.focusedCell = c.id
+		g.cx.Batch(func() {
+			g.daysFocused.Set(true)
+			g.cursor.Set(date.GetUntracked())
+		})
+	}
+	v.OnBlur = func() {
+		if g.focusedCell != c.id && g.focusedCell >= 0 {
+			return // another day has the focus already
+		}
+		g.focusedCell = -1
+		// The keyboard moves to another day: the keys stay bound.
+		if g.moving {
+			g.moving = false
+			return
+		}
+		g.daysFocused.Set(false)
+	}
+	return v
+}
+
+// Calendar is months of days to pick a date or a range from, as React
+// Aria's. Value makes the value controlled, with its own from DefaultValue
+// otherwise; a range reports once both ends are picked. The toggles turn
+// the header into months and years to jump to, and the days are one Tab
+// stop whose arrows, Home, End and Page keys move the cursor, turning the
+// months. It has no look: the app styles each part or draws the items.
 type Calendar struct {
-	// Ref is its root view's, as a core.View's.
-	Ref *core.Ref
-	Hooks
 	// Invalid is core.View.Invalid, for accessibility and aria-invalid styles.
 	Invalid      func() bool
 	Value        func() DateValue
 	DefaultValue DateValue
 	// Range picks a start and an end.
 	Range bool
-	// Multiple picks any dates, Dates' or DefaultDates', a press adding
-	// or taking out one, and reports them with OnValueChange only.
-	Multiple     bool
-	Dates        func() []time.Time
-	DefaultDates []time.Time
-	// Deselectable clears the date, or the range, when it, or an end of
-	// it, is pressed again.
-	Deselectable bool
-	// ReadOnly keeps the value as it is, its days still taking the focus.
-	ReadOnly func() bool
-	// Month is the first month shown, controlled with OnMonthChange;
-	// DefaultMonth starts it otherwise, else the value's, else today's.
-	Month         func() time.Time
-	DefaultMonth  time.Time
-	OnMonthChange func(month time.Time, reason CalendarReason)
 	CalendarConfig
 	OnChange func(value DateValue)
-	// OnValueChange hears each change with its reason, Multiple's too.
-	OnValueChange func(change CalendarChange)
-	// OnRangeStart hears a range's first pick, which the value takes only
-	// with its end.
-	OnRangeStart func(start time.Time)
-	// Parts leaves the header and the months out: the app places parts
-	// among Children.
-	Parts    bool
-	Children []core.Node
 	Class    string
 	Style    core.Style
 	TestID   string
@@ -407,237 +847,23 @@ type Calendar struct {
 	Tooltip  core.Node
 }
 
-// calendarCtl is what a Calendar's parts find of it.
-type calendarCtl struct {
-	g       *calendarGrid
-	changed func(CalendarChange)
-}
-
-var calendarKey = core.NewKey[*calendarCtl]("base.calendar", nil)
-
 // Render implements core.Node.
 func (c Calendar) Render(cx *core.Scope) core.Node {
-	// In a DatePicker's content, it picks the picker's value.
-	if p := datePickerKey.Use(cx); p != nil && c.Value == nil && !c.Multiple {
-		onSheet, own, start := onSheetKey.Use(cx), c.OnChange, c.OnRangeStart
-		c.Range, c.Value = p.d.Range, p.date.Get
-		c.OnChange = func(v DateValue) {
-			p.picked(v, onSheet)
-			if own != nil {
-				own(v)
-			}
-		}
-		c.OnRangeStart = func(t time.Time) {
-			if p.d.OnRangeStart != nil {
-				p.d.OnRangeStart(t)
-			}
-			if start != nil {
-				start(t)
-			}
-		}
-	}
 	own := core.NewSignal(cx, c.DefaultValue.shaped(c.Range))
-	ownDates := core.NewSignalFunc(cx, sortedDays(c.DefaultDates), sameDays)
 	value := func() DateValue {
 		if c.Value != nil {
 			return c.Value().shaped(c.Range)
 		}
 		return own.Get()
 	}
-	dates := core.NewMemoFunc(cx, func() []time.Time {
-		if c.Dates != nil {
-			return sortedDays(c.Dates())
+	g := newCalendarGrid(cx, c.CalendarConfig, value)
+	changed := func(d DateValue) {
+		if c.Value == nil {
+			own.Set(d)
 		}
-		return ownDates.Get()
-	}, sameDays)
-	g := newCalendarGrid(cx, c.CalendarConfig, value, calendarOptions{multiple: c.Multiple, dates: dates.Get, deselectable: c.Deselectable,
-		readOnly: c.ReadOnly, month: c.Month, defaultMonth: c.DefaultMonth, onMonth: c.OnMonthChange, onRangeStart: c.OnRangeStart})
-	changed := func(ch CalendarChange) {
-		switch {
-		case c.Multiple:
-			if c.Dates == nil {
-				ownDates.Set(ch.Dates)
-			}
-		default:
-			if c.Value == nil {
-				own.Set(ch.Value)
-			}
-			if c.OnChange != nil {
-				c.OnChange(ch.Value)
-			}
-		}
-		if c.OnValueChange != nil {
-			c.OnValueChange(ch)
+		if c.OnChange != nil {
+			c.OnChange(d)
 		}
 	}
-	var children []core.Node
-	if c.Parts {
-		calendarKey.Provide(cx, &calendarCtl{g: g, changed: changed})
-		children = append(slices.Clip(c.Children), g.keys(changed))
-	} else {
-		children = g.nodes(changed)
-	}
-	return c.apply(c.Ref, core.View{Class: c.Class, Style: c.Style, TestID: c.TestID, Invalid: c.Invalid, OnLayout: c.OnLayout, Tooltip: c.Tooltip,
-		MultiSelectable: c.Multiple, Children: children})
-}
-
-// CalendarControl is Previous or Next of the Calendar around it, which
-// the app places with Parts: it turns the months as PageBy says, and is
-// disabled where Min or Max stops them. Its children are its content, ‹
-// or › when none, and Label what assistive technology says, the
-// calendar's PreviousLabel or NextLabel when "", else base's own words.
-type CalendarControl struct {
-	// Ref is its root view's, as a core.View's.
-	Ref *core.Ref
-	Hooks
-	// Kind is CalendarPrevious or CalendarNext.
-	Kind      CalendarItemKind
-	Label     string
-	Class     string
-	Style     core.Style
-	StyleFunc func() core.Style
-	Children  []core.Node
-	TestID    string
-}
-
-// Render implements core.Node.
-func (a CalendarControl) Render(cx *core.Scope) core.Node {
-	c := calendarKey.Use(cx)
-	if c == nil || a.Kind != CalendarPrevious && a.Kind != CalendarNext {
-		return nil
-	}
-	v := c.g.nav(a.Kind, calendarLook{class: a.Class, style: a.Style, styleFunc: a.StyleFunc, children: a.Children, label: a.Label, testID: a.TestID})
-	v.Ref = a.Ref
-	return a.apply(a.Ref, v)
-}
-
-// CalendarHeading names the month at Offset from the first one the
-// Calendar around it shows, which the app places with Parts, in the
-// user's language: "November 2026".
-type CalendarHeading struct {
-	// Ref is its root view's, as a core.View's.
-	Ref *core.Ref
-	Hooks
-	Offset    int
-	Class     string
-	Style     core.Style
-	StyleFunc func() core.Style
-	TestID    string
-}
-
-// Render implements core.Node.
-func (a CalendarHeading) Render(cx *core.Scope) core.Node {
-	c := calendarKey.Use(cx)
-	if c == nil {
-		return nil
-	}
-	g := c.g
-	text := func() string { return locales.CalendarMonth(g.cx, g.monthAt(a.Offset)) }
-	return a.apply(a.Ref, core.View{Role: core.RoleHeader, LabelFunc: text, Class: a.Class, Style: a.Style, StyleFunc: a.StyleFunc, TestID: a.TestID,
-		Children: []core.Node{core.Text{ContentFunc: text}}})
-}
-
-// CalendarGrid is the month at Offset from the first one the Calendar
-// around it shows, which the app places with Parts: a row of
-// HeaderCell's, CalendarHeaderCells by default, and six weeks of Cell's,
-// CalendarCells by default, made once, a turn of the months changing the
-// days they show. FitWeeks hides the weeks past the month's.
-type CalendarGrid struct {
-	// Ref is its root view's, as a core.View's.
-	Ref *core.Ref
-	Hooks
-	Offset int
-	// HeaderCell is the heading of a weekday's column, and Cell a day,
-	// whose state follows the months and the value.
-	HeaderCell func(weekday time.Weekday) core.Node
-	Cell       func(day func() CalendarDayState) core.Node
-	Class      string
-	Style      core.Style
-	StyleFunc  func() core.Style
-	// RowClass and RowStyle are the weekdays' row's and each week's.
-	RowClass string
-	RowStyle core.Style
-	TestID   string
-}
-
-// Render implements core.Node.
-func (a CalendarGrid) Render(cx *core.Scope) core.Node {
-	c := calendarKey.Use(cx)
-	if c == nil {
-		return nil
-	}
-	look := calendarGridLook{class: a.Class, style: a.Style, styleFunc: a.StyleFunc, rowClass: a.RowClass, rowStyle: a.RowStyle, testID: a.TestID,
-		headerCell: a.HeaderCell, cell: a.Cell}
-	if look.headerCell == nil {
-		look.headerCell = func(time.Weekday) core.Node { return CalendarHeaderCell{} }
-	}
-	if look.cell == nil {
-		look.cell = func(func() CalendarDayState) core.Node { return CalendarCell{} }
-	}
-	return a.apply(a.Ref, c.g.grid(cx, a.Offset, look, c.changed))
-}
-
-// CalendarHeaderCell heads a weekday's column of the CalendarGrid around
-// it: its children, else the weekday's narrow name, with its full name
-// for assistive technology.
-type CalendarHeaderCell struct {
-	// Ref is its root view's, as a core.View's.
-	Ref *core.Ref
-	Hooks
-	Class     string
-	Style     core.Style
-	StyleFunc func() core.Style
-	Children  []core.Node
-	TestID    string
-	// configured takes the look of the calendar's config, for a Calendar
-	// without parts.
-	configured bool
-}
-
-// Render implements core.Node.
-func (a CalendarHeaderCell) Render(cx *core.Scope) core.Node {
-	w := calendarWeekdayKey.Use(cx)
-	if w == nil {
-		return nil
-	}
-	l := calendarLook{class: a.Class, style: a.Style, styleFunc: a.StyleFunc, children: a.Children, testID: a.TestID}
-	if a.configured {
-		l = w.g.configLook(CalendarWeekday, func() CalendarEntry { return CalendarEntry{Kind: CalendarWeekday, Value: int(w.weekday)} })
-	}
-	v := w.g.weekdayView(w.weekday, l)
-	v.Ref = a.Ref
-	return a.apply(a.Ref, v)
-}
-
-// CalendarCell is a day of the CalendarGrid around it, a button that
-// picks it: its children, else the day's number, with its date for
-// assistive technology. It is selected and disabled as its day is, and
-// shows its states in the data styles range-start, range-middle,
-// range-end, today, outside, unavailable and preview. The day the
-// keyboard is on is its grid's Tab stop.
-type CalendarCell struct {
-	// Ref is its root view's, as a core.View's.
-	Ref *core.Ref
-	Hooks
-	Class     string
-	Style     core.Style
-	StyleFunc func() core.Style
-	Children  []core.Node
-	TestID    string
-	// configured takes the look of the calendar's config, for a Calendar
-	// without parts.
-	configured bool
-}
-
-// Render implements core.Node.
-func (a CalendarCell) Render(cx *core.Scope) core.Node {
-	d := calendarDayKey.Use(cx)
-	if d == nil {
-		return nil
-	}
-	l := calendarLook{class: a.Class, style: a.Style, styleFunc: a.StyleFunc, children: a.Children, testID: a.TestID}
-	if a.configured {
-		l = d.g.configLook(CalendarDay, d.entry.Get)
-	}
-	return a.apply(a.Ref, d.view(cx, l, refOr(a.Ref)))
+	return core.View{Class: c.Class, Style: c.Style, TestID: c.TestID, Invalid: c.Invalid, OnLayout: c.OnLayout, Tooltip: c.Tooltip, Children: g.nodes(changed)}
 }

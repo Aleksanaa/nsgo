@@ -12,9 +12,6 @@ type Selection = base.Selection
 // of any number.
 func NewSelection(cx *core.Scope, multiple bool) *Selection { return base.NewSelection(cx, multiple) }
 
-// ListChange is base.ListChange, what changed a List's selection.
-type ListChange = base.ListChange
-
 // List is base.List in ui's look: rounded rows, the chosen ones on a
 // faint fill of the text's color as a Sidebar's and the keyboard's cursor
 // ringed. Give it a height, or let it fill what the app sizes.
@@ -24,7 +21,7 @@ type List struct {
 	Key               func(i int) any
 	Row               func(cx *core.Scope, row core.ListRow) core.Node
 	Selection         *Selection
-	OnSelectionChange func(s *Selection, c ListChange)
+	OnSelectionChange func(s *Selection)
 	OnActivate        func(i int)
 	TapSelects        bool
 	RowLabel          func(i int) string

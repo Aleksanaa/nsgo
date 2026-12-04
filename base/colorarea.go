@@ -10,9 +10,6 @@ import (
 // thumb, over the hue's color. It has no size or look of its own: the app
 // styles the panel and the thumb, and FillThumb fills it with the color.
 type ColorArea struct {
-	// Ref is its root view's, as a core.View's.
-	Ref *core.Ref
-	Hooks
 	// Invalid is core.View.Invalid, for accessibility and aria-invalid styles.
 	Invalid    func() bool
 	Disabled   func() bool
@@ -142,7 +139,7 @@ func (a ColorArea) Render(cx *core.Scope) core.Node {
 		// area's.
 		OnPress: func(core.PressEvent) {},
 		OnFocus: func() { focused.Set(true) }, OnBlur: func() { focused.Set(false) }}
-	return a.apply(a.Ref, core.View{Class: a.Class, Style: a.Style, TestID: a.TestID, Tooltip: a.Tooltip, Disabled: disabled, Invalid: invalid, NoFocus: true,
+	return core.View{Class: a.Class, Style: a.Style, TestID: a.TestID, Tooltip: a.Tooltip, Disabled: disabled, Invalid: invalid, NoFocus: true,
 		OnLayout: func(b core.Bounds) {
 			size = b.Size
 			if a.OnLayout != nil {
@@ -164,5 +161,5 @@ func (a ColorArea) Render(cx *core.Scope) core.Node {
 				}
 			},
 			OnRelease: release, OnTerminate: release},
-		Children: []core.Node{panel, thumb, colorKeys(focused.Get, env.RTL, areaKeys, nudge)}})
+		Children: []core.Node{panel, thumb, colorKeys(focused.Get, env.RTL, areaKeys, nudge)}}
 }

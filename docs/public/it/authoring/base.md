@@ -96,7 +96,7 @@ base.Select{
 		return []base.SelectItem{{Value: "s", Title: "Small"}, {Value: "m", Title: "Medium"}}
 	},
 	Value:      choice.Get,
-	OnChange:   func(c base.SelectChange) { choice.Set(c.Value) },
+	OnChange:   choice.Set,
 	Label:      "Size",
 	Style:      core.Style{Height: core.Pt(28), Padding: core.Symmetric(4, 10), BorderWidth: 1, CornerRadius: 6},
 	PopupStyle: core.Style{Padding: core.All(4), CornerRadius: 8},

@@ -43,14 +43,14 @@ func TestCalendarsAndTimesFollowTheUser(t *testing.T) {
 			base.Calendar{TestID: "user", DefaultValue: base.DateValue{Start: base.NewDate(2026, 11, 12, base.TimeOfDay{})}},
 			base.Calendar{TestID: "sunday", FirstDayOfWeek: 7,
 				DefaultValue: base.DateValue{Start: base.NewDate(2026, 11, 12, base.TimeOfDay{})}},
-			base.TimeField{Label: "Time", DefaultValue: &base.TimeOfDay{Hour: 13, Minute: 5}},
+			base.TimeField{Label: "Time", DefaultValue: base.TimeOfDay{Hour: 13, Minute: 5}},
 		}}
 	}, nsgotest.Environment(env))
-	// The first weekday's narrow name.
+	// The first weekday's label: its number, Sunday 0.
 	first := func(id string) string {
 		return app.Find("id:" + id).Children[1].Children[0].Children[0].Children[0].Children[0].Text
 	}
-	if u, s := first("user"), first("sunday"); u != "M" || s != "S" {
+	if u, s := first("user"), first("sunday"); u != "1" || s != "0" {
 		t.Errorf("weeks start on %q for the user, %q set to Sunday\n%s", u, s, app.Dump())
 	}
 	if app.Exists("text:PM") {

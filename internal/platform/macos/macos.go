@@ -1766,14 +1766,10 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 	return event
 }
 
-// keyFocus returns the view of the surface's that has the keyboard focus itself and hears its keys go down (View.OnKeyDown, Input.OnKeyDown), or nil: a field's view when the field, or the window's field editor editing it, is the first responder, unless an input method composes in it.
+// keyFocus returns the view of the surface's that has the keyboard focus itself and hears its keys go down (View.OnKeyDown), or nil.
 func (s *surface) keyFocus() *view {
-	first := s.window.Send(sel("firstResponder"))
-	if objc.Send[bool](first, sel("isKindOfClass:"), apple.Class("NSTextView")) && objc.Send[bool](first, sel("isFieldEditor")) {
-		first = first.Send(sel("delegate"))
-	}
-	v := views[first]
-	if v == nil || v.surface != s || !v.events.Has(driver.EventKeyDown) || v.input != nil && s.composing() {
+	v := views[s.window.Send(sel("firstResponder"))]
+	if v == nil || v.surface != s || !v.events.Has(driver.EventKeyDown) {
 		return nil
 	}
 	return v
@@ -1785,7 +1781,7 @@ type heldKey struct {
 	name string
 }
 
-// keyDown offers a key going down, code its AppKit key code, to the focused view or field that hears keys, before the keymap and AppKit, and reports whether it consumed the key. Where no such view has the focus and the surface asked for held keys, it reports the down with ID 0 and consumes nothing, unless a text field or a web page has the keys or an input method composes. A key whose down it reports is recorded, a repeat's too when its first down came before the window was key, so its up reaches the same view.
+// keyDown offers a key going down, code its AppKit key code, to the focused view that hears keys, before the keymap and AppKit, and reports whether it consumed the key. Where no such view has the focus and the surface asked for held keys, it reports the down with ID 0 and consumes nothing, unless a text field or a web page has the keys or an input method composes. A key whose down it reports is recorded, a repeat's too when its first down came before the window was key, so its up reaches the same view.
 func (s *surface) keyDown(code uint16, name string, event objc.ID, repeat bool) bool {
 	v := s.keyFocus()
 	if v == nil && (!s.heldKeys || s.editing() || s.composing()) {

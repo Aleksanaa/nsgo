@@ -461,81 +461,19 @@ func TestRefFocusPlacesTheNativeCaret(t *testing.T) {
 	}
 }
 
-// TestFocusedFieldHearsKeysBeforeTheKeymap holds a field's OnKeyDown, single line or multiline, to hear a hardware key before the keymap and the field's own editing: Escape it consumes reaches no KeyAlways binding, and Backspace it leaves still edits the field (#2992).
-func TestFocusedFieldHearsKeysBeforeTheKeymap(t *testing.T) {
-	if nsgotest.Target() == "watchos_simulator" {
-		t.Skip("a watch has no hardware keyboard")
-	}
-	for _, multiline := range []bool{false, true} {
-		name := "single line"
-		if multiline {
-			name = "multiline"
-		}
-		t.Run(name, func(t *testing.T) {
-			var bindings atomic.Int32
-			var mu sync.Mutex
-			var downs []string
-			var text atomic.Value
-			text.Store("")
-			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-				value := core.NewSignal(cx, "")
-				cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, func() { bindings.Add(1) })
-				return core.Input{
-					TestID: "field", AutoFocus: true, Multiline: multiline, Value: value.Get, AutoCapitalize: core.AutoCapitalizeNone,
-					Style:    core.Style{Width: core.Pt(240), Height: core.Pt(40)},
-					OnChange: func(s string) { text.Store(s); value.Set(s) },
-					OnKeyDown: func(e core.KeyEvent) bool {
-						mu.Lock()
-						downs = append(downs, e.Key)
-						mu.Unlock()
-						return e.Key == "escape"
-					},
-				}
-			}, nsgotest.Size(300, 120))
-			app.WaitUntil(5*time.Second, func() bool { return app.Find("id:field").Focused })
-			app.Type("id:field", "ab")
-			// Typing goes through the keyboard on some targets, whose keys the field hears too.
-			app.WaitUntil(5*time.Second, func() bool { return text.Load() == "ab" })
-			mu.Lock()
-			downs = nil
-			mu.Unlock()
-			app.Key("escape")
-			app.Key("backspace")
-			mu.Lock()
-			got := slices.Clone(downs)
-			mu.Unlock()
-			if !slices.Equal(got, []string{"escape", "backspace"}) || bindings.Load() != 0 {
-				t.Fatalf("the field heard %v and %d bindings fired; want [escape backspace] and none", got, bindings.Load())
-			}
-			if s := text.Load(); s != "a" || !app.Find("id:field").Focused {
-				t.Fatalf("the field holds %q, focused %v; want the Backspace it left to delete", s, app.Find("id:field").Focused)
-			}
-		})
-	}
-}
-
-// TestEscapeInAFieldGoesBack holds Escape typed in a focused field that nothing takes to go back, as a window's Escape does, so one Escape closes the modal the field is in, and a field that takes Escape itself, through its OnKeyDown or a KeyAlways binding as a completion list does, to keep it (#3120).
+// TestEscapeInAFieldGoesBack holds Escape typed in a focused field that nothing takes to go back, as a window's Escape does, so one Escape closes the modal the field is in, and a field that takes Escape itself, through a KeyAlways binding as a completion list does, to keep it (#3120).
 func TestEscapeInAFieldGoesBack(t *testing.T) {
 	if nsgotest.Target() == "watchos_simulator" {
 		t.Skip("a watch has no hardware keyboard")
 	}
-	for _, takes := range []string{"nothing", "key down", "binding"} {
+	for _, takes := range []string{"nothing", "binding"} {
 		t.Run(takes, func(t *testing.T) {
 			var closes, taken atomic.Int32
 			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 				open := core.NewSignal(cx, true)
 				return core.Show{When: open.Get, Then: func(cx *core.Scope) core.Node {
 					field := core.Input{TestID: "field", AutoFocus: true, Style: core.Style{Width: core.Pt(240), Height: core.Pt(40)}}
-					switch takes {
-					case "key down":
-						field.OnKeyDown = func(e core.KeyEvent) bool {
-							if e.Key != "escape" {
-								return false
-							}
-							taken.Add(1)
-							return true
-						}
-					case "binding":
+					if takes == "binding" {
 						cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, func() { taken.Add(1) })
 					}
 					return core.Modal{TestID: "modal", Children: []core.Node{field},

@@ -5,7 +5,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/base/internal/parts"
 	"github.com/nsgo-dev/nsgo/core"
 )
@@ -66,73 +65,31 @@ func (s SwipeDirection) to(distance core.Points) (x, y float64) {
 
 func (s SwipeDirection) horizontal() bool { return s == SwipeRight || s == SwipeLeft }
 
-// String is the direction's name, as the data state of a toast swiped
-// that way shows it: swipe-right.
-func (s SwipeDirection) String() string {
-	switch s {
-	case SwipeRight:
-		return "right"
-	case SwipeLeft:
-		return "left"
-	case SwipeUp:
-		return "up"
-	case SwipeDown:
-		return "down"
-	}
-	return "off"
-}
-
 // Toast is an unstyled toast's root, as gpui-base's: the alert role
 // around the app's content. Its look follows Status, a Manager's,
 // through StartingStyle in its first frame while starting (so a
 // Transition in its style animates its entry from it), EndingStyle while
 // ending, and SwipingStyle while a pointer swipes it; they merge over
-// Style and StyleFunc, and their classes are important, over both. A
-// finger or the mouse dragged toward SwipeDirection, or any of
-// SwipeDirections, moves it once it moved 10 points, so its buttons stay
+// Style and StyleFunc, and their classes are important, over both. A finger or the mouse dragged toward
+// SwipeDirection moves it once it moved 10 points, so its buttons stay
 // buttons; let go past SwipeThreshold (50 when 0) or flicked, it moves on
 // out and asks to be dismissed with OnDismissRequest, and short of it
 // goes back. While ending it takes no presses. The screen reader reads
-// Label as it shows, unless NoAnnounce. A Stack lays toasts out.
+// Label as it shows. A Stack lays toasts out.
 //
-// While swiped its root shows the data states swiping and the
-// direction's, such as swipe-right.
-//
-// The swipe moves a view around the root so its animated translation composes with StartingStyle, EndingStyle and the app's own Transform; with SwipeOnRoot it moves the root itself.
+// The swipe moves a view around the root so its animated translation composes with StartingStyle, EndingStyle and the app's own Transform.
 type Toast struct {
-	// Ref is its root view's, as a core.View's.
-	Ref *core.Ref
-	base.Hooks
 	// Status is its phase, Starting when nil.
 	Status         func() Status
 	SwipeDirection SwipeDirection
-	// SwipeDirections are the directions it is swiped away in, over
-	// SwipeDirection: the first a drag moves toward takes it.
-	// SwipeDirectionsFunc, over both, is the directions following what it
-	// reads as each swipe starts, such as none while the toast cannot be
-	// dismissed.
-	SwipeDirections     []SwipeDirection
-	SwipeDirectionsFunc func() []SwipeDirection
-	SwipeThreshold      core.Points
-	// SwipeOnRoot puts the swipe's translation on the root, with no view
-	// around it: along the axes of its directions, over the translation
-	// its styles give it there, which they then leave alone.
-	SwipeOnRoot bool
-	// OnSwipeStart hears a swipe start, toward dir; OnSwipeEnd hears it
-	// end, dismissed when it went far or fast enough to ask to be
-	// dismissed.
-	OnSwipeStart func(dir SwipeDirection)
-	OnSwipeEnd   func(dismissed bool)
-	// SwipeValues, when set, are the swipe's translation, which the toast
-	// moves by and the app reads, as for a style that follows the swipe.
-	SwipeValues   core.AnimatedXY
-	StartingClass string
-	StartingStyle core.Style
-	EndingClass   string
-	EndingStyle   core.Style
-	SwipingClass  string
-	SwipingStyle  core.Style
-	Label         string
+	SwipeThreshold core.Points
+	StartingClass  string
+	StartingStyle  core.Style
+	EndingClass    string
+	EndingStyle    core.Style
+	SwipingClass   string
+	SwipingStyle   core.Style
+	Label          string
 	// LabelFunc is a label that changes while the toast shows, as when a toast replaces it; it wins over Label, and the screen reader reads each new one.
 	LabelFunc func() string
 	// OnPress makes the toast itself a button. Child controls such as action buttons keep their own presses.
@@ -144,9 +101,6 @@ type Toast struct {
 	// PoliteFunc is Polite when it changes while the toast shows, as when
 	// a toast replaces it; it wins over Polite.
 	PoliteFunc func() bool
-	// NoAnnounce keeps it from announcing Label itself, for an app that
-	// announces its toasts its own way; its role and label stay.
-	NoAnnounce bool
 	// OnDismissRequest: the user swiped it away; dismiss it. It stays
 	// where the swipe took it.
 	OnDismissRequest func()
@@ -180,11 +134,11 @@ func (t Toast) Render(cx *core.Scope) core.Node {
 		label = core.Untracked(cx, t.LabelFunc)
 	}
 	said := ""
-	if label != "" && !t.NoAnnounce && !core.Untracked(cx, statusRegion) {
+	if label != "" && !core.Untracked(cx, statusRegion) {
 		cx.Announce(label)
 		said = label
 	}
-	if !t.NoAnnounce && (t.LabelFunc != nil || t.PoliteFunc != nil) {
+	if t.LabelFunc != nil || t.PoliteFunc != nil {
 		cx.Effect(func() {
 			l := t.Label
 			if t.LabelFunc != nil {
@@ -206,22 +160,7 @@ func (t Toast) Render(cx *core.Scope) core.Node {
 	if threshold == 0 {
 		threshold = 50
 	}
-	directions := func() []SwipeDirection {
-		dirs := t.SwipeDirections
-		if t.SwipeDirectionsFunc != nil {
-			dirs = t.SwipeDirectionsFunc()
-		}
-		if len(dirs) == 0 && t.SwipeDirectionsFunc == nil && t.SwipeDirection != SwipeOff {
-			dirs = []SwipeDirection{t.SwipeDirection}
-		}
-		return slices.DeleteFunc(slices.Clone(dirs), func(d SwipeDirection) bool { return d == SwipeOff })
-	}
-	// dir is the direction of the swipe under way, the first while none
-	// is.
-	dir := SwipeOff
-	if dirs := core.Untracked(cx, directions); len(dirs) > 0 {
-		dir = dirs[0]
-	}
+	dir := t.SwipeDirection
 	if report := leavingKey.Use(cx); report != nil {
 		cx.Effect(func() { report(status() == Ending) })
 	}
@@ -235,15 +174,8 @@ func (t Toast) Render(cx *core.Scope) core.Node {
 		cx.AfterFunc(parts.FirstFrame, enter)
 	}
 
-	x, y := t.SwipeValues.X, t.SwipeValues.Y
-	if x == nil {
-		x = core.NewAnimatedValue(cx, 0)
-	}
-	if y == nil {
-		y = core.NewAnimatedValue(cx, 0)
-	}
+	x, y := core.NewAnimatedValue(cx, 0), core.NewAnimatedValue(cx, 0)
 	swiping := core.NewSignal(cx, false)
-	swipedTo := core.NewSignal(cx, dir)
 	var size core.Size
 	var down core.Point
 	moved := func(e core.ResponderEvent) core.Point {
@@ -253,13 +185,8 @@ func (t Toast) Render(cx *core.Scope) core.Node {
 		c := core.TimingConfig{Duration: toastSettle, Easing: core.BezierEasing(core.EaseOut)}
 		cx.StartAnimation(core.Parallel(core.Timing(x, tx, c), core.Timing(y, ty, c)), nil)
 	}
-	ended := func(dismissed bool) {
-		swiping.Set(false)
-		if t.OnSwipeEnd != nil {
-			t.OnSwipeEnd(dismissed)
-		}
-	}
 	release := func(e core.ResponderEvent) {
+		swiping.Set(false)
 		distance := dir.along(moved(e))
 		if distance >= threshold || dir.along(e.Gesture.Velocity) >= toastFlick {
 			far := size.Height
@@ -267,41 +194,12 @@ func (t Toast) Render(cx *core.Scope) core.Node {
 				far = size.Width
 			}
 			settle(dir.to(max(far, distance) + 16))
-			ended(true)
 			if t.OnDismissRequest != nil {
 				t.OnDismissRequest()
 			}
 			return
 		}
 		settle(0, 0)
-		ended(false)
-	}
-	// axes are the axes the root's own translation follows the swipe on,
-	// with SwipeOnRoot.
-	axes := core.NewMemo(cx, func() (a [2]bool) {
-		for _, d := range directions() {
-			a[0] = a[0] || d.horizontal()
-			a[1] = a[1] || !d.horizontal()
-		}
-		return a
-	})
-	onRoot := func(s core.Style) core.Style {
-		if !t.SwipeOnRoot {
-			return s
-		}
-		var bound core.AnimatedStyle
-		if s.Animated != nil {
-			bound = *s.Animated
-		}
-		a := axes.Get()
-		if a[0] {
-			bound.TranslateX = x
-		}
-		if a[1] {
-			bound.TranslateY = y
-		}
-		s.Animated = &bound
-		return s
 	}
 
 	startingClass, endingClass, swipingClass := parts.Important(t.StartingClass), parts.Important(t.EndingClass), parts.Important(t.SwipingClass)
@@ -321,13 +219,7 @@ func (t Toast) Render(cx *core.Scope) core.Node {
 		if t.OnPress != nil {
 			role = core.RoleButton
 		}
-		return parts.Apply(parts.Hooks(t.Hooks), t.Ref, core.View{Role: role, Label: rootLabel, LabelFunc: t.LabelFunc, TestID: t.TestID, Tooltip: t.Tooltip, Class: t.Class, OnPress: onPress,
-			PartStates: func() core.PartStates {
-				if !swiping.Get() {
-					return core.PartStates{}
-				}
-				return core.PartStates{Data: []string{"swiping", "swipe-" + swipedTo.Get().String()}}
-			},
+		return core.View{Role: role, Label: rootLabel, LabelFunc: t.LabelFunc, TestID: t.TestID, Tooltip: t.Tooltip, Class: t.Class, OnPress: onPress,
 			// The state's classes win over Class and Style, as its styles do
 			// and as CSS's state selectors do by their specificity.
 			ClassFunc: func() string {
@@ -355,7 +247,7 @@ func (t Toast) Render(cx *core.Scope) core.Node {
 				case st == Starting && !entered.Get():
 					s = s.Merge(t.StartingStyle)
 				}
-				return onRoot(s)
+				return s
 			},
 			OnLayout: func(b core.Bounds) {
 				size = b.Size
@@ -370,32 +262,18 @@ func (t Toast) Render(cx *core.Scope) core.Node {
 			},
 			Responder: &core.Responder{
 				Claims: []core.TouchClaim{{OnMove: true, Ask: func(e core.ResponderEvent) bool {
-					if core.Untracked(cx, status) == Ending {
+					if dir == SwipeOff || core.Untracked(cx, status) == Ending {
 						return false
 					}
 					d := e.Gesture.Delta
-					for _, to := range core.Untracked(cx, directions) {
-						main, cross := d.Y, d.X
-						if to.horizontal() {
-							main, cross = d.X, d.Y
-						}
-						if to.along(d) >= toastSwipeSlop && abs(main) > abs(cross) {
-							dir = to
-							return true
-						}
+					main, cross := d.Y, d.X
+					if dir.horizontal() {
+						main, cross = d.X, d.Y
 					}
-					return false
+					return dir.along(d) >= toastSwipeSlop && abs(main) > abs(cross)
 				}}},
-				Keep: true,
-				OnGrant: func(core.ResponderEvent) {
-					cx.Batch(func() {
-						swipedTo.Set(dir)
-						swiping.Set(true)
-					})
-					if t.OnSwipeStart != nil {
-						t.OnSwipeStart(dir)
-					}
-				},
+				Keep:    true,
+				OnGrant: func(core.ResponderEvent) { swiping.Set(true) },
 				OnMove: func(e core.ResponderEvent) {
 					// Toward the direction only.
 					tx, ty := dir.to(max(dir.along(moved(e)), 0))
@@ -403,22 +281,19 @@ func (t Toast) Render(cx *core.Scope) core.Node {
 					y.Set(ty)
 				},
 				OnRelease:   release,
-				OnTerminate: func(core.ResponderEvent) { settle(0, 0); ended(false) },
+				OnTerminate: func(core.ResponderEvent) { swiping.Set(false); settle(0, 0) },
 			},
 			// What is going takes no more presses.
 			Children: append(slices.Clip(t.Children), core.Show{When: func() bool { return status() == Ending }, Then: func(*core.Scope) core.Node {
 				return core.View{Style: parts.Fill, OnPress: func(core.PressEvent) {}, NoFocus: true}
 			}}),
-		})
+		}
 	}
 	var child core.Node
 	if t.PoliteFunc != nil {
 		child = core.Dynamic(func(*core.Scope) core.Node { return makeRoot(polite.Get()) })
 	} else {
 		child = makeRoot(t.Polite)
-	}
-	if t.SwipeOnRoot {
-		return child
 	}
 	return core.View{Style: core.Style{Animated: &core.AnimatedStyle{TranslateX: x, TranslateY: y}}, Children: []core.Node{child}}
 }

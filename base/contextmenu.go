@@ -10,14 +10,11 @@ import (
 // touch screens a finger resting 400 ms on the trigger, while the
 // trigger's own presses and the scroll views around it go on.
 type ContextMenu struct {
-	// Ref is its root view's, as a core.View's.
-	Ref *core.Ref
-	Hooks
 	Open         func() bool
 	OnOpenChange func(open bool, reason Reason)
 	OnOpen       func()
 	OnClose      func()
-	OnCancel     func(Reason)
+	OnCancel     func()
 	// OnPosition reports where the popup went, as Popover's.
 	OnPosition func(core.OverlayPosition)
 	Disabled   bool
@@ -69,7 +66,7 @@ func (m ContextMenu) Render(cx *core.Scope) core.Node {
 		}
 	}
 	return core.Group{
-		m.apply(m.Ref, core.View{Class: m.Class, Style: m.Style, StyleFunc: m.StyleFunc, TestID: m.TestID, OnLayout: m.OnLayout, Tooltip: m.Tooltip,
+		core.View{Class: m.Class, Style: m.Style, StyleFunc: m.StyleFunc, TestID: m.TestID, OnLayout: m.OnLayout, Tooltip: m.Tooltip,
 			OnContextMenu: func(e core.ContextMenuEvent) { open(e.PagePosition, ReasonContextMenu) },
 			// Observed, never claimed: the trigger's presses go on.
 			OnTouch: func(e core.TouchEvent) {
@@ -96,7 +93,7 @@ func (m ContextMenu) Render(cx *core.Scope) core.Node {
 					endHold()
 				}
 			},
-			Children: []core.Node{m.Trigger}}),
+			Children: []core.Node{m.Trigger}},
 		menuSurface(cx, st, nil, point, menuParts{placement: core.PlaceBottom, align: core.AlignStart, onPosition: m.OnPosition,
 			presentation: m.Presentation,
 			offset:       m.Offset, margin: m.Margin, popup: parts.Of(m.PopupClass, m.PopupStyle, m.PopupStyleFunc),

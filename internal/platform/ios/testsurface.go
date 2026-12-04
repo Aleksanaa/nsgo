@@ -1121,12 +1121,7 @@ func (t *testSurface) Key(key string) error {
 		return t.keyDevice(w, key)
 	}
 	name := strings.ToLower(key)
-	edit := name
-	if t.fieldHearsKeys() {
-		// The field hears the hardware key itself (fieldKeys), so it goes through UIKit rather than the software keyboard.
-		edit = ""
-	}
-	switch edit {
+	switch name {
 	case "mod+a":
 		_, _, flags, _ := parseDeviceKey(name)
 		if t.softwareKeyBinding("a", flags) {
@@ -1187,50 +1182,10 @@ func (t *testSurface) Key(key string) error {
 	return nil
 }
 
-// fieldHearsKeys reports whether the focused field hears keys (Input.OnKeyDown) with no input method composing in it.
-func (t *testSurface) fieldHearsKeys() bool {
-	hears := false
-	scriptedMainSync(func() {
-		for _, v := range t.s.views {
-			if v != nil && v.input != nil && v.input.focused {
-				_, composing := v.input.markedText()
-				hears = v.events.Has(driver.EventKeyDown) && !composing
-				return
-			}
-		}
-	})
-	return hears
-}
-
 // keyDevice delivers a key press or chord on a physical iPhone or Apple TV
 // through public UITextInput methods, tvOS focus activation and engine dispatch.
-// A focused field that hears keys (Input.OnKeyDown) has the key first, as it has a hardware key's.
 func (t *testSurface) keyDevice(w objc.ID, key string) error {
 	name := strings.ToLower(key)
-	if t.fieldHearsKeys() {
-		parsed, mods, flags, ok := parseDeviceKey(key)
-		if !ok {
-			return fmt.Errorf("unknown key %q", key)
-		}
-		consumed := false
-		scriptedMainSync(func() {
-			for _, v := range t.s.views {
-				if v != nil && v.input != nil && v.input.focused {
-					t.s.engine.InputModality(driver.ModalityKeyboard)
-					consumed = t.s.engine.DispatchKeyDown(driver.Event{Kind: driver.EventKeyDown, ID: v.id, Text: parsed, Modifiers: mods})
-					upMods, _ := applyDeviceModifier(mods, flags, parsed, false)
-					t.s.engine.Dispatch(driver.Event{Kind: driver.EventKeyUp, ID: v.id, Text: parsed, Modifiers: upMods})
-					if consumed {
-						t.s.keyMatcher.Reset()
-					}
-					return
-				}
-			}
-		})
-		if consumed {
-			return nil
-		}
-	}
 	switch name {
 	case "mod+a":
 		_, _, flags, _ := parseDeviceKey(name)
