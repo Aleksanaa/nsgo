@@ -1,3 +1,3 @@
 ### Added
 
-- `Env.Network` follows connectivity on HarmonyOS through the ArkWeb page's `navigator.onLine` and its online and offline events, and in mini programs through the host's network status, which also reports metered cellular types.
+- `Env.Network` follows connectivity on HarmonyOS, in mini programs and in mini games, where cellular types report as expensive (#3033 by @Laotree).

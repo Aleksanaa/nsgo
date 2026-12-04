@@ -6,8 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/cmd/nsgo/internal/jsvm"
 )
 
-// TestMiniProgramNetworkStatus exercises the runtime's mapping of the host's
-// network status and the snapshot Go reads.
+// TestMiniProgramNetworkStatus exercises the runtime's mapping of the host's network status and the snapshot Go reads.
 func TestMiniProgramNetworkStatus(t *testing.T) {
 	vm := jsvm.New()
 	vm.Set("module", vm.NewObject())
@@ -28,6 +27,12 @@ func TestMiniProgramNetworkStatus(t *testing.T) {
 		{`{networkType: 'none'}`, `{"online":false,"expensive":false}`},
 		{`{networkType: 'unknown'}`, `undefined`},
 		{`{isConnected: true, networkType: 'unknown'}`, `{"online":true,"expensive":false}`},
+		// Alipay's getNetworkType.
+		{`{networkAvailable: false, networkType: 'NOTREACHABLE'}`, `{"online":false,"expensive":false}`},
+		{`{networkType: 'NOTREACHABLE'}`, `{"online":false,"expensive":false}`},
+		{`{networkAvailable: true, networkType: 'WIFI'}`, `{"online":true,"expensive":false}`},
+		{`{networkAvailable: true, networkType: 'WWAN'}`, `{"online":true,"expensive":true}`},
+		{`{networkAvailable: true, networkType: 'UNKNOWN'}`, `{"online":true,"expensive":false}`},
 		{`null`, `undefined`},
 	} {
 		got, err := vm.RunString(`String(JSON.stringify(module.exports.networkOf(` + tc.event + `)))`)
@@ -59,4 +64,58 @@ func TestMiniProgramNetworkStatus(t *testing.T) {
 	if got.ToBoolean() {
 		t.Error("a snapshot without a network report carries one")
 	}
+
+	// followNetwork reads the state at start, follows changes with a device event each, and stops following.
+	runJS(t, vm, `function check(condition, message) { if (!condition) throw new Error(message) }
+var handlers = {}, sent = [], offed = null
+var host = {
+  api: {
+    getNetworkType(o) { o.success({ networkAvailable: false, networkType: 'NOTREACHABLE' }) },
+    offNetworkStatusChange(f) { offed = f },
+  },
+  on(name, f) { handlers[name] = f },
+}
+var unfollow = module.exports.followNetwork(host, function () { sent.push(Array.prototype.slice.call(arguments).join()) })
+check(JSON.stringify(host.network.state) === '{"online":false,"expensive":false}', 'start state ' + JSON.stringify(host.network.state))
+handlers.onNetworkStatusChange({ isConnected: true, networkType: '5g' })
+check(JSON.stringify(host.network.state) === '{"online":true,"expensive":true}', 'changed state ' + JSON.stringify(host.network.state))
+handlers.onNetworkStatusChange({ networkType: 'unknown' })
+check(sent.join('|') === 'device,0|device,0', 'sent ' + sent.join('|'))
+unfollow()
+check(offed === handlers.onNetworkStatusChange, 'stopping did not unsubscribe')`)
+}
+
+// TestMiniGameRuntimeFollowsNetwork checks that a mini game's snapshot carries the host's network status and that a change reaches Go as a device event.
+func TestMiniGameRuntimeFollowsNetwork(t *testing.T) {
+	vm := runRandomModule(t)
+	loadMiniGameRuntime(t, vm)
+	runJS(t, vm, `check(!('network' in minigame.gameDevice({ getSystemInfoSync: () => ({ windowWidth: 300, windowHeight: 500 }) })), 'a game snapshot without a report carries one')
+check(JSON.stringify(minigame.gameDevice({ getSystemInfoSync: () => ({ windowWidth: 300, windowHeight: 500 }) }, { online: false, expensive: false }).network) === '{"online":false,"expensive":false}', 'the game snapshot drops the network')
+var handlers = {}, events = [], offed = null
+var host = {
+  api: {
+    getNetworkType(o) { o.success({ isConnected: true, networkType: 'wifi' }) },
+    offNetworkStatusChange(f) { offed = f },
+  },
+  screen: { width: 0, height: 0, getContext() { return { save() {}, restore() {}, fillRect() {} } } },
+  loadSubpackage() { return Promise.resolve() },
+  instantiate() { return Promise.resolve({ instance: {} }) },
+  device() { return { width: 375, height: 812, pixelRatio: 3 } },
+  measure() { return 0 }, measureMetrics() { return null },
+  random: random.hostSource({ getRandomValues(o) { o.success({ randomValues: new Uint8Array(o.length).fill(7).buffer }) } }),
+  setTimeout() { return 1 }, clearTimeout() {},
+  requestFrame() { return 1 }, cancelFrame() {},
+  on(name, f) { handlers[name] = f },
+}
+var game = null, failed = null
+minigame.start(host).then(function (gm) { game = gm }, function (e) { failed = e })`)
+	runJS(t, vm, `if (failed) throw failed
+check(game, 'the game did not start')
+check(JSON.stringify(host.network.state) === '{"online":true,"expensive":false}', 'start state ' + JSON.stringify(host.network.state))
+window.g.nsgoMP.event = function () { events.push(Array.prototype.slice.call(arguments).join()) }
+handlers.onNetworkStatusChange({ isConnected: false, networkType: 'none' })
+check(JSON.stringify(host.network.state) === '{"online":false,"expensive":false}', 'changed state ' + JSON.stringify(host.network.state))
+check(events.join('|') === 'device,0', 'events ' + events.join('|'))
+game.stop()
+check(offed === handlers.onNetworkStatusChange, 'stopping did not unsubscribe')`)
 }

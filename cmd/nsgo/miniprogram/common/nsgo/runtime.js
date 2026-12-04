@@ -181,17 +181,34 @@ function instantiate(loaders, path, imports) {
   return next()
 }
 
-/** networkOf maps a host's network status to the environment's: online
- * says the host reports a route, and expensive says the type is metered.
- * undefined leaves the state unknown. */
+/** networkOf maps a host's network status to the environment's: online says the host reports a route, and expensive says the type is metered. undefined leaves the state unknown. Alipay's getNetworkType answers networkAvailable instead of isConnected, and NOTREACHABLE instead of none. */
 function networkOf(e) {
   if (!e) return undefined
-  const type = String(e.networkType || '').toLowerCase()
+  let type = String(e.networkType || '').toLowerCase()
+  if (type === 'notreachable') type = 'none'
+  const connected = typeof e.isConnected === 'boolean' ? e.isConnected : typeof e.networkAvailable === 'boolean' ? e.networkAvailable : undefined
   const known = type !== '' && type !== 'unknown'
-  if (!known && typeof e.isConnected !== 'boolean') return undefined
-  const online = typeof e.isConnected === 'boolean' ? e.isConnected : type !== 'none'
+  if (!known && connected === undefined) return undefined
+  const online = connected !== undefined ? connected : type !== 'none'
   const metered = known && type !== 'none' && type !== 'wifi' && type !== 'ethernet'
   return { online, expensive: online && metered }
+}
+
+/** Follows the host's network status into host.network.state, from getNetworkType at start and onNetworkStatusChange after, sending 'device' on each report so Go reads the next snapshot; returns the function that stops following. Shared by mini programs and mini games (minigame.js). */
+function followNetwork(host, send) {
+  const network = host.network || (host.network = { state: undefined })
+  const apply = (e) => {
+    // Alipay wraps some events in detail, as it does the keyboard's.
+    const state = networkOf(e && e.detail ? e.detail : e)
+    if (state === undefined) return
+    network.state = state
+    send('device', 0)
+  }
+  host.on('onNetworkStatusChange', apply)
+  if (host.api && typeof host.api.getNetworkType === 'function') host.api.getNetworkType({ success: apply })
+  return () => {
+    if (host.api && typeof host.api.offNetworkStatusChange === 'function') host.api.offNetworkStatusChange(apply)
+  }
 }
 
 /** What Go reads of the page and the device (miniprogram.go's
@@ -388,18 +405,7 @@ function start(page, host = mpHost()) {
       host.on('onWindowResize', () => send('device', 0))
       host.on('onAppShow', () => send('lifecycle', 0, true))
       host.on('onAppHide', () => send('lifecycle', 0, false))
-      const network = host.network || (host.network = { state: undefined })
-      const applyNetwork = (e) => {
-        // Alipay wraps some events in detail, as it does the keyboard's.
-        const state = networkOf(e && e.detail ? e.detail : e)
-        if (state === undefined) return
-        network.state = state
-        send('device', 0)
-      }
-      host.on('onNetworkStatusChange', applyNetwork)
-      if (host.api && typeof host.api.getNetworkType === 'function') {
-        host.api.getNetworkType({ success: applyNetwork })
-      }
+      const unfollowNetwork = followNetwork(host, send)
       if (config.platform === 'alipay') {
         host.on('onKeyboardHeightChange', (e) => {
           const h = e && (e.height != null ? e.height : e.detail && e.detail.height)
@@ -420,7 +426,7 @@ function start(page, host = mpHost()) {
         stop() {
           speaker.close()
           if (typeof bridge.closeUpdates === 'function') bridge.closeUpdates()
-          if (host.api && typeof host.api.offNetworkStatusChange === 'function') host.api.offNetworkStatusChange(applyNetwork)
+          unfollowNetwork()
           stopped = true
           if (seeding) seeding.stop()
           pixels.clear()
@@ -435,4 +441,4 @@ function pageShares() {
   return hostAPIs.pageShares(config.platform)
 }
 
-module.exports = { start, pageShares, device, deviceModelOf, networkOf, osOf, instantiate, utf8Encode, utf8Decode, goGlobal, TextEncoder, TextDecoder }
+module.exports = { start, pageShares, device, deviceModelOf, networkOf, followNetwork, osOf, instantiate, utf8Encode, utf8Decode, goGlobal, TextEncoder, TextDecoder }

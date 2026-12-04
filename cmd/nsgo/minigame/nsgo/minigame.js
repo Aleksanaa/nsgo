@@ -9,7 +9,7 @@
 const goExec = require('./wasm_exec.js')
 const config = require('./config.js')
 const { globalOf, apiOf } = require('./api.js')
-const { instantiate, osOf, deviceModelOf, goGlobal, TextEncoder, TextDecoder } = require('./runtime.js')
+const { instantiate, osOf, deviceModelOf, followNetwork, goGlobal, TextEncoder, TextDecoder } = require('./runtime.js')
 const signin = require('./signin.js')
 const hostAPIs = require('./host.js')
 const { updateManager } = require('./updates.js')
@@ -55,9 +55,12 @@ function gameHost(platform = config.platform || 'wechat') {
   /* global requestAnimationFrame, cancelAnimationFrame */
   const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (f) => setTimeout(() => f(Date.now()), 16)
   const caf = typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame : (t) => clearTimeout(t)
+  // network is the last state the host reported (runtime.js's followNetwork); an event sets it before the next snapshot reads it.
+  const network = { state: undefined }
   return {
     api,
     screen,
+    network,
     instantiate: (path, imports) => instantiate(LOADERS[platform] || LOADERS.wechat, path, imports),
     /** Loads subpackage name, calling onProgress with the task's progress events ({ progress } in percent, totalBytesWritten, totalBytesExpectedToWrite). */
     loadSubpackage: (name, onProgress) =>
@@ -81,7 +84,7 @@ function gameHost(platform = config.platform || 'wechat') {
       if (!(asc > 0) || !(desc >= 0)) return null
       return [asc, desc, (small && small.actualBoundingBoxAscent) || 0, (cap && cap.actualBoundingBoxAscent) || 0]
     },
-    device: () => gameDevice(api),
+    device: () => gameDevice(api, network.state),
     random: random.hostSource(api, globalCrypto()),
     now: () => Date.now(),
     setTimeout: (f, ms) => setTimeout(f, ms),
@@ -257,14 +260,14 @@ function paintLoader(surface, screen, device, colors, fraction) {
 }
 
 /** What Go reads of the screen and the device (miniprogram.go's environment): the screen's size, the safe area within it, the appearance and the system. A mini game fills the screen, so the safe area is the screen's. */
-function gameDevice(api) {
+function gameDevice(api, network) {
   const win = api.getWindowInfo ? api.getWindowInfo() : api.getSystemInfoSync()
   const base = api.getAppBaseInfo ? api.getAppBaseInfo() : api.getSystemInfoSync()
   const dev = api.getDeviceInfo ? api.getDeviceInfo() : api.getSystemInfoSync()
   const width = win.windowWidth || win.screenWidth
   const height = win.windowHeight || win.screenHeight
   const safe = win.safeArea || { top: 0, left: 0, right: width, bottom: height }
-  return {
+  const snapshot = {
     width,
     height,
     pixelRatio: win.pixelRatio || 2,
@@ -283,6 +286,9 @@ function gameDevice(api) {
     audio: typeof api.createInnerAudioContext === 'function',
     webAudio: typeof api.createWebAudioContext === 'function',
   }
+  // A host that has not reported leaves the state out, so Go keeps its fallback.
+  if (network) snapshot.network = network
+  return snapshot
 }
 
 /** A touch event's fingers as Go reads them: [id, x, y] each, in screen points. */
@@ -429,8 +435,10 @@ function start(host = gameHost()) {
       })
       host.on('onShow', () => send('lifecycle', 0, true))
       host.on('onHide', () => send('lifecycle', 0, false))
+      const unfollowNetwork = followNetwork(host, send)
       return {
         stop() {
+          unfollowNetwork()
           stopped = true
           if (typeof bridge.closeUpdates === 'function') bridge.closeUpdates()
           if (seeding) seeding.stop()
