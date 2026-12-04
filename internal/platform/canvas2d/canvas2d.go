@@ -375,7 +375,7 @@ func (p *Player) tintedImage(img js.Value, w, h int, tint driver.Color) (canvas 
 	}
 	ctx.Call("drawImage", img, 0, 0, w, h)
 	data := ctx.Call("getImageData", 0, 0, w, h)
-	buf := data.Get("data")
+	buf := pixelBytes(data.Get("data"))
 	pixels := make([]byte, buf.Length())
 	js.CopyBytesToGo(pixels, buf)
 	driver.TintImagePixels(pixels, pixels, tint, false, false)

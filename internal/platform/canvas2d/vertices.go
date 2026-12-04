@@ -70,7 +70,7 @@ func ReadTexture(canvas, img js.Value, density float64) (tex canvasmesh.Texture)
 	canvas.Set("height", h)
 	ctx := canvas.Call("getContext", "2d")
 	ctx.Call("drawImage", img, 0, 0, w, h)
-	raw := ctx.Call("getImageData", 0, 0, w, h).Get("data")
+	raw := pixelBytes(ctx.Call("getImageData", 0, 0, w, h).Get("data"))
 	data := make([]byte, w*h*4)
 	js.CopyBytesToGo(data, raw)
 	for i := 0; i < len(data); i += 4 {
@@ -106,7 +106,12 @@ func WritePixels(canvas js.Value, pix *image.RGBA) bool {
 		}
 	}
 	data := ctx.Call("createImageData", w, h)
-	js.CopyBytesToJS(data.Get("data"), straight)
+	js.CopyBytesToJS(pixelBytes(data.Get("data")), straight)
 	ctx.Call("putImageData", data, 0, 0)
 	return true
+}
+
+// pixelBytes returns a Uint8Array of this realm over the same memory as data, an ImageData's data. syscall/js copies only to and from this realm's Uint8Array or Uint8ClampedArray, and WeChat DevTools' mini game simulator makes its ImageData in another realm, where that check fails and the copy panics. The view shares data's buffer, so bytes copied into it reach the ImageData.
+func pixelBytes(data js.Value) js.Value {
+	return js.Global().Get("Uint8Array").New(data.Get("buffer"), data.Get("byteOffset"), data.Get("byteLength"))
 }

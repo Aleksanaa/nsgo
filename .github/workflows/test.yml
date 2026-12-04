@@ -211,6 +211,7 @@ jobs:
         run: go tool nsgo test -env GOOS=js -env GOARCH=wasm ./internal/platform/harmonyos -- -count=1
       - name: Test mini program and mini game Wasm backends under Node.js
         run: |
+          go tool nsgo test -env GOOS=js -env GOARCH=wasm ./internal/platform/canvas2d -- -count=1
           go tool nsgo test -env GOOS=js -env GOARCH=wasm ./internal/platform/miniprogram -- -count=1
           go tool nsgo test -env GOOS=js -env GOARCH=wasm ./internal/platform/miniprogram -- -tags=nsgominigame -count=1
       - name: Test package miniprogram in mini program and mini game builds under Node.js
