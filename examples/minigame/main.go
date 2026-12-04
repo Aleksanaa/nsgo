@@ -37,7 +37,7 @@ type spot struct{ x, y float32 }
 // randomSpot picks a spot that keeps the star inside the field.
 func randomSpot() spot { return spot{x: rand.Float32() * 75, y: rand.Float32() * 80} }
 
-// Root is the game: the field with the star, the score bar under it, and the start panel over both between rounds. The bar is at the bottom, inside the safe area, because WeChat keeps its capsule button over the screen's top right corner.
+// Root is the game: the field with the star, the score bar under it, and the start panel over both between rounds. The bar is at the bottom, inside the safe area, because WeChat keeps its capsule button over the screen's top right corner, which the safe area does not include (https://github.com/nsgo-dev/nsgo/issues/3116).
 func Root(cx *core.Scope) core.Node {
 	store := cx.Storage()
 	best := core.NewSignal(cx, 0)
