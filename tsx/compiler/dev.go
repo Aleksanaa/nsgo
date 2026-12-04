@@ -22,7 +22,7 @@ import (
 // it, and on the web the page's origin is it.
 var devServer = ""
 
-// devLimits, set by nsgo dev -limits, has the app run sandboxed within
+// devLimits, set by the TSX plugin's limits under nsgo dev, has the app run sandboxed within
 // them (tsx.ParseLimits), held to devCapabilities, nsgo.yaml's as
 // base64url JSON, when it declares any.
 var devLimits, devCapabilities string
@@ -58,7 +58,7 @@ func run(cx *core.Scope, entry, code string) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node { return tsx.App(entry, current.Get())(cx) })
 }
 
-// devSandbox is the sandbox nsgo dev -limits runs the app in: what a
+// devSandbox is the sandbox the TSX plugin's limits run the app in: what a
 // host's View would give a package of it, but for every module.
 func devSandbox() tsx.Sandbox {
 	limits, err := tsx.ParseLimits(devLimits)
@@ -94,10 +94,11 @@ func followBundles(server, entry string, update func(string)) {
 			sc.Buffer(make([]byte, 1<<16), 16<<20)
 			for sc.Scan() {
 				data, ok := strings.CutPrefix(sc.Text(), "data: ")
-				if !ok || data != "bundle "+entry {
+				// The TSX plugin's event and file (tsx/cmd/nsgo-tsx).
+				if !ok || data != "tsx "+entry {
 					continue
 				}
-				if status, b, err := core.DevFetch(http.MethodGet, server+"/_nsgo/bundle?entry="+url.QueryEscape(entry), "", nil); err == nil {
+				if status, b, err := core.DevFetch(http.MethodGet, server+"/_nsgo/plugin/tsx/"+url.PathEscape(entry), "", nil); err == nil {
 					code, err := io.ReadAll(b)
 					b.Close()
 					if err == nil && status == http.StatusOK {

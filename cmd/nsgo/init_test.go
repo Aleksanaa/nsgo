@@ -12,8 +12,7 @@ import (
 	"text/template"
 )
 
-// TestInitTemplates writes each template's app and runs its tests, Go's
-// and TSX's, against this checkout of NSGo.
+// TestInitTemplates writes each template's app, the built-in ones and the TSX module templates of this checkout, which the TSX plugin runs, and runs its tests against this checkout of NSGo.
 func TestInitTemplates(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds three apps")
@@ -22,14 +21,36 @@ func TestInitTemplates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, kind := range templates {
+	kinds := append(slices.Clone(templates), tsxTemplates...)
+	for _, kind := range kinds {
 		t.Run(kind, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "app")
-			if err := initApp(t.Context(), dir, "My App", "example.com/myapp", kind); err != nil {
-				t.Fatal(err)
-			}
-			if err := initApp(t.Context(), dir, "My App", "", kind); err == nil {
-				t.Error("init wrote over the app")
+			data := initData{"My App", "dev.nsgo.myapp", "example.com/myapp", "my-app"}
+			if slices.Contains(templates, kind) {
+				if err := initApp(t.Context(), dir, "My App", "example.com/myapp", kind); err != nil {
+					t.Fatal(err)
+				}
+				if err := initApp(t.Context(), dir, "My App", "", kind); err == nil {
+					t.Error("init wrote over the app")
+				}
+			} else {
+				// What init does with the module template once downloaded.
+				src, err := os.OpenRoot(filepath.Join(root, "template", kind))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer src.Close()
+				files, err := moduleTemplateFiles(src.FS(), data, true)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := writeModuleTemplate(dir, src, files); err != nil {
+					t.Fatal(err)
+				}
+				tools, err := initPluginTools(dir)
+				if err != nil || !slices.Equal(tools, []string{"github.com/nsgo-dev/nsgo/tsx/cmd/nsgo-tsx"}) {
+					t.Fatalf("the template enables the plugins %q, %v; want TSX's", tools, err)
+				}
 			}
 			run := func(args ...string) {
 				t.Helper()
@@ -42,21 +63,22 @@ func TestInitTemplates(t *testing.T) {
 				}
 			}
 			run("mod", "edit", "-require=github.com/nsgo-dev/nsgo@v0.0.0", "-replace=github.com/nsgo-dev/nsgo="+root)
+			if kind != "go" {
+				run("mod", "edit", "-tool=github.com/nsgo-dev/nsgo/tsx/cmd/nsgo-tsx")
+			}
 			run("mod", "tidy")
 			p, err := load(dir)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if kind != "go" {
-				tsxTest, err := p.tsxTestFile()
-				if err != nil || tsxTest == "" {
-					t.Fatalf("no TSX test: %v", err)
+				t.Setenv("GOFLAGS", "-mod=mod")
+				t.Setenv("GOWORK", "off")
+				ov, err := p.testOverlay(t.Context())
+				if err != nil || len(ov) == 0 {
+					t.Fatalf("no TSX test: %q, %v", ov, err)
 				}
-				ov, err := p.overlay(map[string]string{"zz_nsgo_tsx_test.go": tsxTest})
-				if err != nil {
-					t.Fatal(err)
-				}
-				run("test", "-overlay", ov, "-run", "TestTSX", ".")
+				run(append(append([]string{"test"}, ov...), "-run", "TestTSX", ".")...)
 				return
 			}
 			run("test", ".")
@@ -64,11 +86,22 @@ func TestInitTemplates(t *testing.T) {
 	}
 }
 
+// tsxTemplates are the TSX module templates this checkout holds, which nsgo init -template github.com/nsgo-dev/nsgo#<name> writes.
+var tsxTemplates = []string{"tsx", "tsx-mixed"}
+
 // TestInitTestsAssumeNoStartingCount keeps the scaffolding tests from
 // asserting a count a press changes, which a person using the app in a
 // target window makes wrong.
 func TestInitTestsAssumeNoStartingCount(t *testing.T) {
-	for name, tmpl := range map[string]*template.Template{"go": initTest, "tsx": initTSXTest} {
+	tests := map[string]*template.Template{"go": initTest}
+	for _, name := range tsxTemplates {
+		data, err := os.ReadFile(filepath.Join("..", "..", "template", name, "app.test.tsx"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		tests[name] = template.Must(template.New(name).Parse(string(data)))
+	}
+	for name, tmpl := range tests {
 		var b strings.Builder
 		if err := tmpl.Execute(&b, initData{Name: "My App"}); err != nil {
 			t.Fatalf("%s: %v", name, err)
@@ -192,7 +225,7 @@ func TestInitWritesACompleteModule(t *testing.T) {
 	for _, c := range []struct{ dir, module, kind, want string }{
 		{"hello", "", "go", "module hello\n"},
 		{"named", "example.com/named", "go", "module example.com/named\n"},
-		{"time", "", "tsx", "module example.com/time\n"},
+		{"time", "", "go", "module example.com/time\n"},
 	} {
 		var err error
 		out := captureStderr(t, func() { err = initApp(t.Context(), c.dir, "", c.module, c.kind) })

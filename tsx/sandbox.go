@@ -56,7 +56,7 @@ var ErrBudget = errors.New("tsx: the script ran past its time budget")
 // supplying its own error.
 var ErrInterrupted = errors.New("tsx: the plugin was interrupted")
 
-// ParseLimits reads limits as nsgo dev -limits writes them: DefaultLimits with the fields spec names set, as "nodes=1000,call=500ms". Its keys are load, call, call-total, stack, nodes, timers, requests, sounds, body, storage and memory; "default" or "" is DefaultLimits.
+// ParseLimits reads limits as the TSX plugin's limits setting writes them: DefaultLimits with the fields spec names set, as "nodes=1000,call=500ms". Its keys are load, call, call-total, stack, nodes, timers, requests, sounds, body, storage and memory; "default" or "" is DefaultLimits.
 func ParseLimits(spec string) (Limits, error) {
 	l := DefaultLimits
 	if spec == "" || spec == "default" {

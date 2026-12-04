@@ -13,6 +13,7 @@ import (
 	"go/token"
 	"hash/crc32"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -65,8 +66,10 @@ func runTargetTests(ctx context.Context, p *project, opts testOptions) error {
 	if err != nil {
 		return err
 	}
-	if p.steps != nil {
-		names = []string{stepsTest}
+	if p.testEntry != nil {
+		if _, names, err = p.pluginTests(ctx); err != nil {
+			return err
+		}
 	}
 	if len(names) == 0 {
 		plain("no tests match")
@@ -300,16 +303,12 @@ func listTests(ctx context.Context, p *project, target, run string, extra ...str
 	}
 	args := append([]string{"test", "-list", top}, tagsArgs(tags)...)
 	args = append(args, extra...)
-	// The TSX tests are in a file the tool adds.
-	if tsxTest, err := p.tsxTestFile(); err != nil {
+	// The plugins' tests are in files they add.
+	overlay, err := p.testOverlay(ctx)
+	if err != nil {
 		return nil, err
-	} else if tsxTest != "" {
-		ov, err := p.overlay(map[string]string{"zz_nsgo_tsx_test.go": tsxTest})
-		if err != nil {
-			return nil, err
-		}
-		args = append(args, "-overlay", ov)
 	}
+	args = append(args, overlay...)
 	var stderr bytes.Buffer
 	out, err := execute(ctx, processCommand{
 		name: "go", args: append(args, "."), dir: p.Dir, stderr: &stderr,
@@ -424,19 +423,19 @@ func listTestSources(ctx context.Context, p *project, target, run string) ([]str
 	return names, nil
 }
 
-// testFuncs lists the functions the package's test files declare for target, methods and examples without output aside, which go test compiles but does not run, with the file of TSX tests the tool adds to every target's test build.
+// testFuncs lists the functions the package's test files declare for target, methods and examples without output aside, which go test compiles but does not run, with the files of tests the plugins add to every target's test build.
 func testFuncs(ctx context.Context, p *project, target string) ([]string, error) {
 	out, err := goListFor(ctx, p, target, "-f", "{{range .TestGoFiles}}{{$.Dir}}/{{.}}\n{{end}}{{range .XTestGoFiles}}{{$.Dir}}/{{.}}\n{{end}}")
 	if err != nil {
 		return nil, err
 	}
 	paths := strings.Split(strings.TrimSpace(string(out)), "\n")
-	tsxTest, err := p.tsxTestFile()
+	tests, _, err := p.pluginTests(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if tsxTest != "" {
-		paths = append(paths, tsxTest)
+	for _, name := range slices.Sorted(maps.Keys(tests)) {
+		paths = append(paths, tests[name])
 	}
 	var names []string
 	fset := token.NewFileSet()

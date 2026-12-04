@@ -1,18 +1,18 @@
 // Command nsgo develops and builds NSGo apps.
 //
-//	nsgo init  [-template go|tsx|mixed|module[@version][#name]] [-name N] [-module M] [-list] [dir]
+//	nsgo init  [-template go|module[@version][#name]] [-name N] [-module M] [-list] [dir]
 //	                                                      write a new app
-//	nsgo dev   [-target T] [-hot-reload=false] [-trace] [-automation] [-limits[=L]] [-preview PKG] [flags] [dir]
+//	nsgo dev   [-target T] [-hot-reload=false] [-trace] [-automation] [-plugin P.S=V] [-preview PKG] [flags] [dir]
 //	                                                      run the app and rebuild it on changes
 //	nsgo mcp   [dev flags] [dir]                         serve MCP on standard input and output to drive the
 //	                                                      app nsgo dev -automation runs, started if none does
 //	nsgo build [-target all|T,...] [flags] [dir]         build packages for nsgo.yaml's targets or all platforms
 //	nsgo fetch -target T,...                            list pinned packaging downloads for the targets
 //	nsgo test  [-run R] [-bench R] [-failfast] [-junit F] [-trace] [-target T [-fps]] [packages... | dir | entry] [-- go test flags]
-//	                                                      run the packages' or app's tests or benchmarks, or an
-//	                                                      entry with the steps of standard input, headless or
-//	                                                      on a platform
-//	nsgo check [-target T] [-jobs N] [dir]               vet the app and type-check its TSX
+//	                                                      run the packages' or app's tests or benchmarks, or a
+//	                                                      plugin's entry with the steps of standard input,
+//	                                                      headless or on a platform
+//	nsgo check [-target T] [-jobs N] [dir]               vet the app and run its plugins' checks
 //	nsgo i18n  [-source L] [dir]                         check catalogs and write their Go code
 //	nsgo add    [-dry-run] [-y] [-diff] [-dir D] [-tests=false] name|@registry/name|module[@version][#component] ...
 //	                                                      go get libraries or copy declared components once
@@ -59,8 +59,10 @@
 // test takes Go package patterns relative to the working directory (a
 // directory names its own package, /... its tree, none tests ./...); a
 // single app directory (with nsgo.yaml), a directory in another Go
-// module, a TSX entry, or a -target run takes that directory or entry.
+// module, a plugin's entry, or a -target run takes that directory or entry.
 // Flags replace the nsgo.yaml values they name; -h lists them.
+//
+// The tools nsgo.yaml's plugins enables, which go.mod declares, join build, dev, check and test (package toolplugin), as TSX's does.
 //
 // Put flags before the path or package patterns. Headless, test forwards go test flags after them, -run, -timeout, -bench, -failfast and -trace there included; a target run accepts only -short, -count, -cpu, -parallel, -failfast and -fullpath there.
 package main
@@ -124,7 +126,7 @@ func main() {
 		fs := flag.NewFlagSet("init", flag.ExitOnError)
 		name := fs.String("name", "", "the app's name (default: the directory's)")
 		module := fs.String("module", "", "write a go.mod for this module path (default outside a module: the app's slug)")
-		kind := fs.String("template", "go", "the app to write: go, tsx, mixed, an NSGo Game template such as platformer2d, or a module path with optional @version and #name; also the first of two arguments")
+		kind := fs.String("template", "go", "the app to write: go, an NSGo Game template such as platformer2d, or a module path with optional @version and #name, such as github.com/nsgo-dev/nsgo#tsx for a TSX app; also the first of two arguments")
 		list := fs.Bool("list", false, "list available templates")
 		if err = parseCommand(fs, args, 2); err != nil {
 			break
@@ -179,12 +181,12 @@ func main() {
 		o.args = forwarded
 		// A headless run takes Go package patterns relative to cwd, so a shard
 		// of the suite names exactly the packages it tests; a -target run, an
-		// app directory, another Go module's directory, or a TSX entry loads
-		// that directory or entry whole.
+		// app directory, another Go module's directory, or a plugin's entry,
+		// such as a TSX app's App.tsx, loads that directory or entry whole.
 		dir := ""
 		switch {
 		case len(paths) == 0:
-		case len(paths) == 1 && (o.target != "" || testEntry(paths[0])):
+		case len(paths) == 1 && (o.target != "" || testsOwnDir(paths[0])):
 			dir = paths[0]
 		default:
 			o.patterns = paths
@@ -429,12 +431,12 @@ func main() {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, `usage:
-  nsgo init  [-template go|tsx|mixed|module[@version][#name]] [-name N] [-module M] [-list] [dir]
+  nsgo init  [-template go|module[@version][#name]] [-name N] [-module M] [-list] [dir]
   nsgo dev   [-target native|web|ios|ios_simulator|tvos|tvos_simulator|android] [-android-host] [-hot-reload=false] [-release] [-trace] [-profile cpu|heap|trace] [-automation] [-fps] [-lang L] [-device D] [-port N] [-open=false] [dir]
   nsgo mcp   [dev flags] [dir]
   nsgo build [-target all|macos_arm64,windows_x64,linux_x64,ios,web,...] [-output DIR] [-open] [-fps] [-run [-device D]] [dir]
   nsgo fetch -target all|T,...
-  nsgo test  [-run REGEXP] [-bench REGEXP] [-failfast] [-junit FILE] [-trace] [-target macos|windows|linux|web|ios_simulator|tvos_simulator|android [-fps]] [packages... | dir | App.tsx < steps] [-- go test flags]
+  nsgo test  [-run REGEXP] [-bench REGEXP] [-failfast] [-junit FILE] [-trace] [-target macos|windows|linux|web|ios_simulator|tvos_simulator|android [-fps]] [packages... | dir | entry < steps] [-- go test flags]
   nsgo check [-target all|macos_arm64,windows_x64,linux_x64,ios,web,...] [dir]
   nsgo i18n  [-source L] [dir]
   nsgo add    [-dry-run] [-y] [-diff] [-dir D] [-tests=false] name|@registry/name|module[@version][#component] ...
@@ -457,7 +459,8 @@ func usage() {
   nsgo revoke  -sequence N [-days N] [-keys IDs] [-packages H,...] -out F
 
 dev and build take -name, -id and -version, which replace nsgo.yaml's
-values, and -h lists every flag. Put NSGo flags before the path or
+values, and -plugin name.setting=value, which sets a plugin's, and -h
+lists every flag. Put NSGo flags before the path or
 package patterns. After --, headless tests accept go test flags; target
 tests accept -short, -count, -cpu, -parallel, -failfast and -fullpath.
 

@@ -4,3 +4,6 @@ version: 0.1.0
 
 dev:
   target: native
+
+plugins:
+  github.com/nsgo-dev/nsgo/tsx/cmd/nsgo-tsx:

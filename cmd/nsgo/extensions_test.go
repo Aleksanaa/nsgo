@@ -126,7 +126,9 @@ func TestExtensionModuleTool(t *testing.T) {
 	}
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
-		"go.mod": "module example.com/demo\n\ngo 1.26\n\ntool (\n\texample.com/demo/cmd/demo\n\texample.com/demo/cmd/vet\n)\n",
+		"go.mod": "module example.com/demo\n\ngo 1.26\n\ntool (\n\texample.com/demo/cmd/demo\n\texample.com/demo/cmd/nsgo-maps\n\texample.com/demo/cmd/vet\n)\n",
+		// A plugin's tool, nsgo-maps, gives nsgo maps.
+		"cmd/nsgo-maps/main.go": "package main\n\nimport \"fmt\"\n\nfunc main() { fmt.Println(\"module maps\") }\n",
 		"cmd/demo/main.go": `package main
 
 import ("fmt"; "os")
@@ -149,8 +151,11 @@ func main() {
 	if out, code := runNsgo(t, dir, path, nil, "vet"); code != 0 || !strings.Contains(out, "module vet") {
 		t.Fatalf("exit %d, output %s; want the module's vet", code, out)
 	}
+	if out, code := runNsgo(t, dir, path, nil, "maps"); code != 0 || !strings.Contains(out, "module maps") {
+		t.Fatalf("exit %d, output %s; want the module's nsgo-maps", code, out)
+	}
 	out, _ = runNsgo(t, dir, path, nil, "help")
-	if !strings.Contains(out, "  nsgo demo  go tool example.com/demo/cmd/demo\n") {
+	if !strings.Contains(out, "  nsgo demo  go tool example.com/demo/cmd/demo\n") || !strings.Contains(out, "go tool example.com/demo/cmd/nsgo-maps\n") {
 		t.Fatalf("the usage lists no module tool:\n%s", out)
 	}
 }

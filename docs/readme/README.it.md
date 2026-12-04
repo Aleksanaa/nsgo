@@ -89,7 +89,7 @@ Con [Go](https://go.dev/dl/) 1.27.4 o successivo, e Xcode per iOS, tvOS e watchO
 ```sh
 brew install nsgo-dev/tap/nsgo
 curl -fsSL https://nsgo.dev/install.sh | sh # oppure, senza Homebrew, su macOS e Linux
-nsgo init -module example.com/hello hello   # -template tsx per un'app TSX
+nsgo init -module example.com/hello hello   # -template github.com/nsgo-dev/nsgo#tsx per un'app TSX
 cd hello
 nsgo dev    # -target web, ios_simulator, tvos_simulator, watchos_simulator, android o miniprogram_wechat per eseguirla altrove
 nsgo doctor # quali target questa macchina compila ed esegue, e cosa manca agli altri

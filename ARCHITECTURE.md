@@ -34,6 +34,7 @@ Apps import the public packages; `internal/` holds the implementation, which onl
 | `tsx/bundler` | `nsh-bundler` | TSX to one script with esbuild and a port of NSH's JSX compiler; hot and split bundles |
 | `tsx/compiler` | | `compiler.App`: runs an app's bundle compiled ahead, loading a split one's chunks on the web, or compiles it as it starts |
 | `tsx/tsxtest` | `nsh-testing`'s `nsh/test` | Runs `*.test.tsx` files as Go tests on `nsgotest` |
+| `tsx/cmd/nsgo-tsx`, `template/tsx`, `template/tsx-mixed` | `nsh-cli`'s TSX steps | The tool's TSX plugin, which compiles an app's TSX into its builds, reloads it in `nsgo dev`, type-checks it and runs its tests, and the TSX apps `nsgo init` writes as module templates ([TSX plugin](docs/architecture/tool.md#the-tsx-plugin)) |
 | `tsx/pkg` | `nsh-package` | Signed packages of TSX apps: keys, certificates, revocation lists and the `Trust` that verifies them for `tsx.View` ([signed packages](docs/architecture/tsx.md#signed-packages)) |
 | `i18n`, `*/locales`, `internal/cldr` | — | The language the app shows, and what the code `nsgo` writes from a package's catalogs runs on, formatting by CLDR's data; `base`'s own catalogs ([languages](docs/architecture/languages.md)) |
 | `icons/lucide`, `tools/lucidegen` | — (NSH loads SVG as images) | The bundled Lucide pack, an accessor per icon, and its generator ([icons](docs/architecture/icons.md)) |
@@ -75,6 +76,7 @@ Apps import the public packages; `internal/` holds the implementation, which onl
 | `examples/appclip` | — | A café whose iOS App Clip, a package of its own, orders at the table its link names, with tests |
 | `examples/hello` | — | A greeting in English and Chinese, built for every target but mini programs, whose 2 MB it is past, and an App Clip greeting the name its link gives, to try the packages and installers, with tests |
 | `targets` | — | The build target names `nsgo` accepts and their group expansion (`all`, `tui`, `miniprogram`, bare OS names), shared with external tools |
+| `toolplugin` | — | The contract of the tool's plugins, the Go tools an app's `go.mod` pins that join `build`, `dev`, `check` and `test` ([plugins](docs/architecture/tool.md#plugins)) |
 | `project` | — | `nsgo.yaml`'s typed configuration (`Config`), strict loader (`Load`) with validation and defaults without network or Git calls, and effective channel resolution (`Channel`), shared by `cmd/nsgo` and external tools |
 | `cmd/nsgo` | `nsh-cli` | The `nsgo` tool, run on an app's `nsgo.yaml` ([tool](docs/architecture/tool.md)), with `nsgo mcp` serving agents MCP; `apk` signs Android packages in Go, `authenticode` signs Windows images and MSIX packages in Go, and `install` holds the scripts installing a release from GitHub |
 
@@ -118,7 +120,7 @@ Packages import only downward, which `internal/moduletest/layering_test.go` chec
 `nsgo` is the only build entry point; it shells out to `go` and Xcode's tools ([tool](docs/architecture/tool.md)).
 
 - Targets name an OS and an architecture (`macos_arm64`, `windows_x64`). Universal macOS apps and dual-ABI Android App Bundles combine their architecture builds in one package.
-- A TSX app's bundles are compiled ahead into its package, so packages ship no compiler.
+- Plugins, Go tools the app's module pins and its `nsgo.yaml` enables, join `build`, `dev`, `check` and `test` ([plugins](docs/architecture/tool.md#plugins)); TSX's compiles an app's bundles ahead into its package, so packages ship no compiler, and the tool links none of it.
 - A package's catalogs compile to Go committed beside them, so apps parse no catalog and `go build` needs no tool.
 - Desktop installers are written in Go: Linux packages, the native Windows setup and uninstaller, and disk images' layouts, with `hdiutil` for the image ([installers](docs/architecture/tool.md#installers)).
 

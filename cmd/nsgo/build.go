@@ -24,7 +24,6 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/cmd/nsgo/harmony"
-	"github.com/nsgo-dev/nsgo/tsx/websrc"
 )
 
 // buildAll writes one directory per target: <output>/<name>-<version>-<target>.
@@ -709,9 +708,8 @@ type buildExtra struct {
 	target string
 }
 
-// goBuildWith is goBuild with extra's flags, tags and files. A TSX app's
-// bundles, compiled ahead, go in through the overlay too, and it builds
-// without the compiler.
+// goBuildWith is goBuild with extra's flags, tags and files, and what the
+// app's plugins add (pluginBuild).
 func goBuildWith(ctx context.Context, p *project, out string, env []string, extra buildExtra, ldflags ...string) error {
 	cmd, done, err := goBuildCommand(ctx, p, out, env, extra, ldflags...)
 	if err != nil {
@@ -738,6 +736,26 @@ func goBuildWith(ctx context.Context, p *project, out string, env []string, extr
 // goBuildCommand is the go command goBuildWith runs, and done removes the files it needs no longer than that.
 func goBuildCommand(ctx context.Context, p *project, out string, env []string, extra buildExtra, ldflags ...string) (cmd *exec.Cmd, done func(), err error) {
 	done = func() {}
+	tags, err := goTags(ctx, p, env, extra.tags...)
+	if err != nil {
+		return nil, nil, err
+	}
+	if p.testBinary {
+		tags = append(tags, "nsgotest")
+	}
+	stage(ctx, "preparing Go overlay")
+	// The plugins' files, tags and linker flags, such as a TSX app's
+	// bundles compiled ahead; a test binary's carry its plugins' tests too.
+	files, pluginTags, pluginLdflags, err := p.pluginBuild(ctx, env, tags, extra.flags)
+	if err != nil {
+		return nil, nil, err
+	}
+	if files == nil {
+		files = map[string]string{}
+	}
+	maps.Copy(files, extra.files)
+	tags = append(tags, pluginTags...)
+	ldflags = append(append([]string(nil), ldflags...), pluginLdflags...)
 	args := append([]string{"build"}, extra.flags...)
 	if p.devDebug {
 		args = append(args, "-gcflags=all=-N -l")
@@ -746,47 +764,17 @@ func goBuildCommand(ctx context.Context, p *project, out string, env []string, e
 	if p.buildParallel > 0 {
 		args = append(args, "-p", strconv.Itoa(p.buildParallel))
 	}
-	ldflags = append(append([]string(nil), ldflags...), p.privacyLdflags(env)...)
+	ldflags = append(ldflags, p.privacyLdflags(env)...)
 	args = append(args, "-ldflags", p.ldflags(append(append([]string(nil), ldflags...), p.updateLdflags(env)...)...), "-o", out)
-	tags, err := goTags(ctx, p, env, extra.tags...)
-	if err != nil {
-		return nil, nil, err
-	}
-	files := map[string]string{}
-	maps.Copy(files, extra.files)
-	stage(ctx, "preparing Go overlay")
 	if p.testBinary {
 		// nsgo test -target: the package's tests, with the backend's test
 		// host, in place of the app.
 		args = []string{"test", "-c", "-ldflags", p.ldflags(ldflags...), "-o", out}
-		tags = append(tags, "nsgotest")
-		tsxTest, err := p.tsxTestFile()
+		tests, _, err := p.pluginTests(ctx)
 		if err != nil {
 			return nil, nil, err
 		}
-		if tsxTest != "" {
-			files["zz_nsgo_tsx_test.go"] = tsxTest
-		}
-		// The app starts from bundles compiled ahead, as its packages do,
-		// rather than compiling as it starts, which a phone or a page
-		// takes seconds for; the tests still link the compiler for their
-		// own files.
-		bundle, err := p.bundleFile(ctx, env, tags, extra.flags)
-		if err != nil {
-			return nil, nil, err
-		}
-		if bundle != "" {
-			files["zz_nsgo_bundle.go"] = bundle
-		}
-	} else {
-		bundle, err := p.bundleFile(ctx, env, tags, extra.flags)
-		if err != nil {
-			return nil, nil, err
-		}
-		if bundle != "" {
-			files["zz_nsgo_bundle.go"] = bundle
-			tags = append(tags, "nsgo_bundled")
-		}
+		maps.Copy(files, tests)
 	}
 	if p.Release {
 		args = append(args, "-trimpath", "-buildvcs=false")
@@ -1432,40 +1420,10 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 		}
 	}
 	if !dev {
-		// A release's TSX is split: the page fetches each module an
-		// import() names when the import runs. Its files hold the scripts
-		// the page's realm runs, wrapped so the runtime finds them by name.
-		stage(ctx, "compiling TSX")
-		var tags []string
-		if len(p.Build.ReleaseTags) > 0 {
-			tags, err = goTags(ctx, p, env)
-			if err != nil {
-				return err
-			}
-		}
-		entries, err := p.buildTSXEntries(ctx, env, tags, nil)
-		if err != nil {
-			return err
-		}
-		split, err := compileSplit(p.Dir, entries, func(file, name string, data []byte) (string, error) {
-			data = []byte(websrc.Bundle(name, string(data)))
-			file = hashedName(file, data)
-			publish(file)
-			if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(file)), 0o755); err != nil {
-				return "", err
-			}
-			return file, os.WriteFile(filepath.Join(dir, file), data, 0o644)
-		})
-		if err != nil {
-			return err
-		}
-		// The app links none of them.
-		split.shipped = map[string]bool{}
-		for e := range split.main {
-			split.shipped[e] = true
-		}
-		p.split = split
-		defer func() { p.split = nil }()
+		// A release's plugins give its site files of their own, such as a
+		// TSX app's scripts, which its realm runs (pluginBuild).
+		p.site, p.pluginWeb = true, nil
+		defer func() { p.site, p.pluginWeb = false, nil }()
 	}
 	if err := goBuild(ctx, p, wasm, env); err != nil {
 		return err
@@ -1506,27 +1464,28 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 	if app.Worker, err = write("nsgo-worker.js", workerJS); err != nil {
 		return err
 	}
-	if p.split != nil {
-		// The realm's programs and the app's bundles are the page's files,
-		// so a Content-Security-Policy needs no 'unsafe-eval'
-		// (docs/architecture/tsx.md).
-		if len(p.split.main) > 0 {
-			if app.Runtime, err = write("nsgo-runtime.js", []byte(websrc.Runtime())); err != nil {
+	// The plugins' files are named as the site serves them; the realm's
+	// scripts are the page's files, so a Content-Security-Policy needs no
+	// 'unsafe-eval' (docs/architecture/tool.md#plugins).
+	for _, web := range p.pluginWeb {
+		for _, f := range web.Files {
+			name, err := filepath.Localize(f.Name)
+			if err != nil || name == "index.html" || name == "nsgo.json" {
+				return fmt.Errorf("a plugin gave the site the file %q, which it cannot hold", f.Name)
+			}
+			if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(name)), 0o755); err != nil {
 				return err
 			}
-			if offline {
-				if app.Realm, err = write("realm.html", []byte("<!doctype html>\n<meta charset=\"utf-8\">\n")); err != nil {
-					return err
-				}
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(f.Content), 0o644); err != nil {
+				return err
 			}
+			publish(f.Name)
 		}
-		for _, e := range slices.Sorted(maps.Keys(p.split.main)) {
-			file := strings.TrimSuffix(filepath.Base(e), filepath.Ext(e)) + ".js"
-			name, err := write(file, []byte(websrc.Bundle(e, p.split.main[e])))
-			if err != nil {
-				return err
-			}
-			app.Scripts = append(app.Scripts, name)
+		app.Scripts = append(app.Scripts, web.Realm...)
+	}
+	if len(app.Scripts) > 0 && offline {
+		if app.Realm, err = write("realm.html", []byte("<!doctype html>\n<meta charset=\"utf-8\">\n")); err != nil {
+			return err
 		}
 	}
 	if page["Loader"], err = write("nsgo.js", loaderJS); err != nil {
@@ -1654,11 +1613,10 @@ type webApp struct {
 	Loader        string `json:"loader"`
 	Host          string `json:"host,omitempty"`
 	Storage       string `json:"storage,omitempty"`
-	// Runtime is the script that gives the page's realm the runtime's
-	// programs, and Scripts the app's bundles: the loader runs them in the
-	// realm before the app starts, so a Content-Security-Policy needs no
-	// 'unsafe-eval' (docs/architecture/tsx.md).
-	Runtime string   `json:"runtime,omitempty"`
+	// Scripts are the scripts the plugins have the page's realm run, in
+	// order: the loader runs them in the realm before the app starts, so a
+	// Content-Security-Policy needs no 'unsafe-eval'
+	// (docs/architecture/tool.md#plugins).
 	Scripts []string `json:"scripts,omitempty"`
 	// Realm is the empty page an offline release's realm frame shows, so its service worker serves the realm's scripts and lazy chunks.
 	Realm string `json:"realm,omitempty"`

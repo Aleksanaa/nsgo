@@ -13,11 +13,13 @@ import (
 	"strings"
 	"sync"
 	"text/template"
+
+	projectcfg "github.com/nsgo-dev/nsgo/project"
 )
 
-// templates are what nsgo init writes: a Go app, a TSX app, or a Go app
-// with a TSX entry importing Go of its own (NSH's ts, rust and mixed).
-var templates = []string{"go", "tsx", "mixed"}
+// templates are the apps nsgo init writes of its own: a Go app. Others are
+// module templates, such as NSGo Game's and TSX's (init_module.go).
+var templates = []string{"go"}
 
 type initData struct{ Name, ID, Module, Slug string }
 
@@ -40,7 +42,7 @@ func moduleCollidesWithStd(path string) bool {
 	return false
 }
 
-// initApp writes a new app of template kind into dir: nsgo.yaml, a main package, tests and a .gitignore for what the tool writes; a TSX app's entry, its tests and tsconfig.json. Outside any module, or with -module, it writes the app's go.mod too, and completeModule then makes the module build. A .gitignore already in dir, such as a repository's own, is kept, with a warning naming the entries it lacks.
+// initApp writes a new app of template kind into dir: nsgo.yaml, a main package, tests and a .gitignore for what the tool writes. Outside any module, or with -module, it writes the app's go.mod too, and completeModule then makes the module build. A .gitignore already in dir, such as a repository's own, is kept, with a warning naming the entries it lacks.
 func initApp(ctx context.Context, dir, name, module, kind string) error {
 	if name == "" {
 		var err error
@@ -76,13 +78,6 @@ func initApp(ctx context.Context, dir, name, module, kind string) error {
 		return err
 	}
 	files := map[string]*template.Template{"nsgo.yaml": initYAML, "app.go": initApp_, "app_test.go": initTest, ".gitignore": initIgnore}
-	if kind != "go" {
-		files = map[string]*template.Template{"nsgo.yaml": initYAML, "main.go": initTSXMain, "App.tsx": initTSX,
-			"app.test.tsx": initTSXTest, "tsconfig.json": initTSConfig, ".gitignore": initIgnore}
-	}
-	if kind == "mixed" {
-		files["App.tsx"], files["native.go"] = initMixedTSX, initNative
-	}
 	if newModule {
 		files["go.mod"] = initMod
 	}
@@ -119,13 +114,7 @@ func initApp(ctx context.Context, dir, name, module, kind string) error {
 			warn("%s is kept and does not ignore %s, which nsgo writes", rel(ignore), strings.Join(lacks, " or "))
 		}
 	}
-	if err := completeModule(ctx, dir, enclosing, newModule); err != nil {
-		return err
-	}
-	if kind != "go" {
-		detail("nsgo dev and nsgo check write the TSX's types to .nsgo/types for editors; check also type-checks it")
-	}
-	return nil
+	return completeModule(ctx, dir, enclosing, newModule)
 }
 
 // defaultModule is the module path of an app init names after its slug, which takes a domain of its own when it names a standard library package.
@@ -171,19 +160,27 @@ func completeModule(ctx context.Context, dir, enclosing string, newModule bool) 
 		gomod = filepath.Join(dir, "go.mod")
 	}
 	version := initNSGoVersion()
+	tools, err := initPluginTools(dir)
+	if err != nil {
+		return err
+	}
 	if !requirableVersion(version) {
-		edits, err := nsgoModuleEdits(ctx, gomod, "")
+		edits, err := nsgoModuleEdits(ctx, gomod, "", tools)
 		if err != nil {
 			return err
 		}
 		if len(edits) > 0 {
-			detail("next: cd %s && go get %s && go get -tool %s && %s dev", rel(dir), nsgoModule, nsgoTool, nsgoCommand())
+			var gets strings.Builder
+			for _, t := range tools {
+				gets.WriteString(" && go get -tool " + t)
+			}
+			detail("next: cd %s && go get %s && go get -tool %s%s && %s dev", rel(dir), nsgoModule, nsgoTool, gets.String(), nsgoCommand())
 			return nil
 		}
 		detail("next: %s dev %s", nsgoCommand(), rel(dir))
 		return nil
 	}
-	edits, err := nsgoModuleEdits(ctx, gomod, version)
+	edits, err := nsgoModuleEdits(ctx, gomod, version, tools)
 	if err != nil {
 		return err
 	}
@@ -209,23 +206,45 @@ func completeModule(ctx context.Context, dir, enclosing string, newModule bool) 
 	return nil
 }
 
-// nsgoModuleEdits are the go mod edit flags that give gomod the lines it lacks of a require of NSGo at version and NSGo's tool. NSGo's own module needs neither.
-func nsgoModuleEdits(ctx context.Context, gomod, version string) ([]string, error) {
+// nsgoModuleEdits are the go mod edit flags that give gomod the lines it lacks of a require of NSGo at version and the tools of NSGo and of the plugins the app enables (initPluginTools). NSGo's own module needs neither of NSGo's.
+func nsgoModuleEdits(ctx context.Context, gomod, version string, plugins []string) ([]string, error) {
 	mod, err := readGoMod(ctx, gomod)
 	if err != nil {
 		return nil, fmt.Errorf("init: %w", err)
 	}
-	if mod.Module.Path == nsgoModule {
-		return nil, nil
-	}
 	var edits []string
-	if !slices.ContainsFunc(mod.Require, func(r struct{ Path, Version string }) bool { return r.Path == nsgoModule }) {
-		edits = append(edits, "-require="+nsgoModule+"@"+version)
+	if mod.Module.Path != nsgoModule {
+		if !slices.ContainsFunc(mod.Require, func(r struct{ Path, Version string }) bool { return r.Path == nsgoModule }) {
+			edits = append(edits, "-require="+nsgoModule+"@"+version)
+		}
+		if !slices.ContainsFunc(mod.Tool, func(t struct{ Path string }) bool { return t.Path == nsgoTool }) {
+			edits = append(edits, "-tool="+nsgoTool)
+		}
 	}
-	if !slices.ContainsFunc(mod.Tool, func(t struct{ Path string }) bool { return t.Path == nsgoTool }) {
-		edits = append(edits, "-tool="+nsgoTool)
+	for _, tool := range plugins {
+		if !slices.ContainsFunc(mod.Tool, func(t struct{ Path string }) bool { return t.Path == tool }) {
+			edits = append(edits, "-tool="+tool)
+		}
 	}
 	return edits, nil
+}
+
+// initPluginTools are the tools of the plugins the nsgo.yaml init wrote into dir enables, such as a TSX template's. An nsgo.yaml this nsgo cannot read, as a template newer than it may write, enables none here, and nsgo dev then says what is wrong with it.
+func initPluginTools(dir string) ([]string, error) {
+	cfg, err := projectcfg.Load(dir)
+	if err != nil {
+		warn("init: %v", err)
+		return nil, nil
+	}
+	plugins, err := cfg.ParsePlugins()
+	if err != nil {
+		return nil, fmt.Errorf("init: %w", err)
+	}
+	tools := make([]string, len(plugins))
+	for i, pl := range plugins {
+		tools[i] = pl.Tool
+	}
+	return tools, nil
 }
 
 // executable is os.Executable, which tests replace.
@@ -354,131 +373,6 @@ func TestPress(t *testing.T) {
 	if after := app.Find("id:presses").Text; after == before {
 		t.Fatalf("a press left the count at %q", after)
 	}
-}
-`))
-
-var initTSXMain = template.Must(template.New("main").Parse(`// Command {{.Name}} is an NSGo app written in TSX: App.tsx is its entry.
-// nsgo dev and nsgo build compile it ahead; go run and go test compile it
-// as it starts.
-package main
-
-import (
-	"embed"
-
-	"github.com/nsgo-dev/nsgo"
-	"github.com/nsgo-dev/nsgo/tsx/compiler"
-)
-
-//go:embed *.tsx nsgo.yaml
-var src embed.FS
-
-// Root is the app: what App.tsx mounts.
-var Root = compiler.App(src, "App.tsx")
-
-func main() { nsgo.Run(Root) }
-`))
-
-var initTSX = template.Must(template.New("tsx").Parse(`import { mount, signal, Text, View } from "nsgo";
-
-function App() {
-  const count = signal(0);
-  return (
-    <View class="flex-1 gap-4 p-6">
-      <Text class="text-3xl font-bold">{{.Name}}</Text>
-      <Text testID="presses">Pressed {count()} {count() === 1 ? "time" : "times"}</Text>
-      <View
-        role="button"
-        accessibilityLabel="Press me"
-        onPress={() => count.set(count() + 1)}
-        class="self-start rounded-lg bg-blue-600 px-4 py-2 active:opacity-80"
-      >
-        <Text class="text-white">Press me</Text>
-      </View>
-    </View>
-  );
-}
-
-mount(App);
-`))
-
-var initMixedTSX = template.Must(template.New("mixed").Parse(`import { mount, signal, Text, View } from "nsgo";
-// What native.go registers: a component, a function and a class in Go.
-import { Badge, greet, Tally } from "{{.Slug}}/native";
-
-function App() {
-  const tally = new Tally();
-  const count = signal(tally.count);
-  return (
-    <View class="flex-1 gap-4 p-6">
-      <Text class="text-3xl font-bold">{greet("{{.Name}}")}</Text>
-      <Badge testID="presses" text={` + "`" + `Pressed ${count()} ${count() === 1 ? "time" : "times"}` + "`" + `} />
-      <View
-        role="button"
-        accessibilityLabel="Press me"
-        onPress={() => count.set(tally.add(1))}
-        class="self-start rounded-lg bg-blue-600 px-4 py-2 active:opacity-80"
-      >
-        <Text class="text-white">Press me</Text>
-      </View>
-    </View>
-  );
-}
-
-mount(App);
-`))
-
-var initNative = template.Must(template.New("native").Parse(`package main
-
-import (
-	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/tsx"
-)
-
-// Badge is a Go component App.tsx renders: its fields are its props, in
-// lower camel case (Text is text).
-type Badge struct {
-	Text   string
-	TestID string
-}
-
-func (b Badge) Render(*core.Scope) core.Node {
-	return core.Text{Content: b.Text, TestID: b.TestID, Class: "self-start rounded-full bg-zinc-100 px-3 py-1 text-sm"}
-}
-
-// Tally is a Go class App.tsx makes with new: its methods are the
-// class's, and Count, a getter, its count property.
-type Tally struct{ count int }
-
-func (t *Tally) Add(by int) int { t.count += by; return t.count }
-func (t *Tally) Count() int     { return t.count }
-
-func init() {
-	tsx.Register("{{.Slug}}/native", map[string]core.Node{"Badge": Badge{}})
-	tsx.RegisterFunctions("{{.Slug}}/native", map[string]any{
-		"greet": func(name string) string { return "Hello from Go, " + name },
-	})
-	tsx.RegisterClass("{{.Slug}}/native", "Tally", tsx.Class[Tally]{
-		New:     func() *Tally { return &Tally{} },
-		Getters: []string{"Count"},
-	})
-}
-`))
-
-var initTSXTest = template.Must(template.New("tsxtest").Parse(`// The app's TSX tests: nsgo test runs them headless, or on a platform
-// with -target.
-import { expect, open, test } from "nsgo/test";
-
-test("counts presses", async () => {
-  const app = await open("App.tsx");
-  const before = app.value("id:presses");
-  await app.press("role:button[Press me]");
-  expect(app.value("id:presses")).not.toBe(before);
-});
-`))
-
-var initTSConfig = template.Must(template.New("tsconfig").Parse(`{
-  "extends": "./.nsgo/tsconfig.json",
-  "include": ["**/*.ts", "**/*.tsx"]
 }
 `))
 

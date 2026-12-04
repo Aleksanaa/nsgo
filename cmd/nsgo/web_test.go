@@ -221,7 +221,7 @@ func TestWebStrictCSP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := json.Unmarshal(data, &app); err != nil || app.Runtime == "" || len(app.Scripts) == 0 {
+	if err := json.Unmarshal(data, &app); err != nil || len(app.Scripts) < 2 {
 		t.Fatalf("nsgo.json = %s", data)
 	}
 	files := http.FileServer(http.Dir(dir))

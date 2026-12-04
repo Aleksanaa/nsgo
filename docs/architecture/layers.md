@@ -109,8 +109,10 @@ nsgo
 │
 └── Build time, outside the layers
     ├── project                          nsgo.yaml's schema, strict loader and non-network validators
+    ├── toolplugin                       The contract between the nsgo tool and its plugins
     ├── targets                          Build target names and group expansion
     ├── cmd/nsgo                         The nsgo tool
+    ├── tsx/cmd/nsgo-tsx                 The tool's TSX plugin
     ├── tools/changelog                  Folds changelog.d into CHANGELOG.md for a release
     ├── tools/lucidegen                  Generates icons/lucide
     └── tools/libghostty                 Builds libghostty-vt and its themes

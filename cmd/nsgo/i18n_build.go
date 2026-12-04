@@ -108,32 +108,13 @@ func (p *project) appPackages(ctx context.Context, patterns ...string) ([]goPack
 // nsgoModule is NSGo's module path.
 const nsgoModule = "github.com/nsgo-dev/nsgo"
 
-// tidy runs go mod tidy in the app's module, then requires what tsx needs,
-// which the types nsgo check and dev write import through an overlay that
-// go mod tidy cannot see, at the NSGo version the app requires.
+// tidy runs go mod tidy in the app's module.
 func (p *project) tidy(ctx context.Context) error {
 	stage(ctx, "running go mod tidy")
-	gocmd := func(args ...string) error {
-		cmd := exec.CommandContext(ctx, "go", args...)
-		cmd.Dir = p.Dir
-		if out, err := cmd.CombinedOutput(); err != nil {
-			return fmt.Errorf("go %s failed\n%s", strings.Join(args, " "), strings.TrimSpace(string(out)))
-		}
-		return nil
-	}
-	if err := gocmd("mod", "tidy"); err != nil {
-		return err
-	}
-	// NSGo's own module, and one it replaces with a directory, has no
-	// version to require tsx at; tidy keeps all its packages' needs.
-	cmd := exec.CommandContext(ctx, "go", "list", "-m", "-f", "{{if not .Main}}{{if not .Replace}}{{.Version}}{{end}}{{end}}", nsgoModule)
+	cmd := exec.CommandContext(ctx, "go", "mod", "tidy")
 	cmd.Dir = p.Dir
-	if out, err := cmd.Output(); err == nil {
-		if v := strings.TrimSpace(string(out)); v != "" {
-			if err := gocmd("get", nsgoModule+"/tsx@"+v); err != nil {
-				return err
-			}
-		}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("go mod tidy failed\n%s", strings.TrimSpace(string(out)))
 	}
 	detailIn(ctx, "ran go mod tidy for the modules the app's imports need")
 	return nil

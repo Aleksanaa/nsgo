@@ -35,9 +35,9 @@ go tool nsgo init
 | `nsgo.yaml` | Tên, id, phiên bản và các nền tảng đích của ứng dụng |
 | `.gitignore` | Bỏ qua `.nsgo/` và `dist/` mà `nsgo` ghi ra; `.gitignore` đã có sẵn trong thư mục được giữ nguyên |
 
-`go tool nsgo init -template tsx` tạo một ứng dụng TSX thay thế, còn `-template mixed` tạo một ứng dụng Go mà điểm vào TSX của nó dùng các thành phần Go của chính ứng dụng.
+`go tool nsgo init -template github.com/nsgo-dev/nsgo#tsx` tạo một ứng dụng TSX thay thế, còn `-template github.com/nsgo-dev/nsgo#tsx-mixed` tạo một ứng dụng Go mà điểm vào TSX của nó dùng các thành phần Go của chính ứng dụng.
 
-Hai đối số là template và thư mục: `nsgo init tsx hello` tương đương `nsgo init -template tsx hello`. Tên template không phải template dựng sẵn cũng không phải đường dẫn module, như `platformer2d`, là template cùng tên của [NSGo Game](https://github.com/nsgo-dev/game), tức module `github.com/nsgo-dev/game/template/<name>`, có thể thêm `@version`: `nsgo init platformer2d mygame`.
+Hai đối số là template và thư mục: `nsgo init platformer2d hello` tương đương `nsgo init -template platformer2d hello`. Tên template không phải template dựng sẵn cũng không phải đường dẫn module, như `platformer2d`, là template cùng tên của [NSGo Game](https://github.com/nsgo-dev/game), tức module `github.com/nsgo-dev/game/template/<name>`, có thể thêm `@version`: `nsgo init platformer2d mygame`.
 
 Thêm thư viện bằng `nsgo add <module>` thay cho `go get`: nó cho thấy `go.mod` và `go.sum` sẽ nhận gì trước khi ghi, và không bao giờ đưa NSGo của dự án ra khỏi các bản phát hành ([Thêm thư viện](building.md#thêm-thư-viện)).
 

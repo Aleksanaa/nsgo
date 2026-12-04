@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/toolplugin"
 )
 
 func TestSplitTestRun(t *testing.T) {
@@ -817,23 +819,6 @@ func TestSlow(t *testing.T) { <-make(chan struct{}) }
 	}
 }
 
-func TestTSXTestsSkipOwnTrees(t *testing.T) {
-	dir := t.TempDir()
-	for _, f := range []string{"app/nsgo.yaml", "app/app.test.tsx", "lib/go.mod", "lib/lib.test.tsx", "testdata/x.test.tsx"} {
-		path := filepath.Join(dir, filepath.FromSlash(f))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, nil, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	p := &project{Dir: dir, bare: true}
-	if file, err := p.tsxTestFile(); err != nil || file != "" {
-		t.Fatalf("tsxTestFile = %q, %v, want none", file, err)
-	}
-}
-
 func TestIsTestName(t *testing.T) {
 	for name, want := range map[string]bool{
 		"Test": true, "TestFeel": true, "Test_x": true, "Test2": true,
@@ -1084,20 +1069,27 @@ func TestListTestsUsesTargetBuildTags(t *testing.T) {
 		"ios_test.go":     "//go:build ios && nsgotest\n\npackage lib\nimport \"testing\"\nfunc TestIOS(t *testing.T) {}\n",
 		"android_test.go": "//go:build android && nsgotest\n\npackage lib\nimport \"testing\"\nfunc TestAndroid(t *testing.T) {}\n",
 		"desktop_test.go": "//go:build darwin && !ios\n\npackage lib\nimport \"testing\"\nfunc TestDesktop(t *testing.T) {}\n",
-		// The tool adds the TSX tests' file to every target's test build.
-		"app.test.tsx": "",
+		// The tool adds its plugins' test files to every target's test build.
+		"nsgo.yaml": "name: Lib\nplugins:\n  " + fakeTool + ":\n",
+	})
+	writeFiles(t, dir, map[string]string{"go.mod": "module example.com/lib\n\ngo 1.26\n\ntool " + fakeTool + "\n"})
+	ctx, _ := fakePlugins(t, func(req toolplugin.Request) (toolplugin.Response, string) {
+		if req.Hook != toolplugin.Test {
+			return toolplugin.Response{}, ""
+		}
+		return toolplugin.Response{Files: []toolplugin.File{{Name: "plugin_test.go", Content: "package lib\nimport \"testing\"\nfunc TestPlugin(t *testing.T) {}\n"}}}, ""
 	})
 	p, err := loadForTest(dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for target, want := range map[string][]string{
-		"ios_simulator": {"ExampleShown", "TestIOS", "TestPortable", "TestTSX"},
-		"android":       {"ExampleShown", "TestAndroid", "TestPortable", "TestTSX"},
-		"macos_arm64":   {"ExampleShown", "TestDesktop", "TestPortable", "TestTSX"},
-		"web":           {"ExampleShown", "TestPortable", "TestTSX"},
+		"ios_simulator": {"ExampleShown", "TestIOS", "TestPlugin", "TestPortable"},
+		"android":       {"ExampleShown", "TestAndroid", "TestPlugin", "TestPortable"},
+		"macos_arm64":   {"ExampleShown", "TestDesktop", "TestPlugin", "TestPortable"},
+		"web":           {"ExampleShown", "TestPlugin", "TestPortable"},
 	} {
-		names, err := listTests(t.Context(), p, target, ".")
+		names, err := listTests(ctx, p, target, ".")
 		slices.Sort(names)
 		if err != nil || !slices.Equal(names, want) {
 			t.Errorf("listTests(%q) = %q, %v; want %q", target, names, err, want)

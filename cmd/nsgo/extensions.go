@@ -19,7 +19,7 @@ import (
 	"syscall"
 )
 
-// Extensions are commands nsgo does not know itself, as git, kubectl and cargo run theirs: nsgo X runs the tool X the working directory's module declares in go.mod, with go tool, so the module pins its version, else the program nsgo-X on PATH, which also works outside a module. Built-in commands always win, and a name that is not a command's name runs nothing.
+// Extensions are commands nsgo does not know itself, as git, kubectl and cargo run theirs: nsgo X runs the tool X, or nsgo-X, the working directory's module declares in go.mod, with go tool, so the module pins its version, else the program nsgo-X on PATH, which also works outside a module. Built-in commands always win, and a name that is not a command's name runs nothing.
 
 // builtinCommands are the commands main's switch runs, and help, which prints the usage; an extension never takes their names.
 var builtinCommands = []string{"dev", "mcp", "init", "build", "fetch", "test", "check", "i18n", "add", "diff", "remove", "doctor", "keygen", "certify", "publish", "verify", "revoke", "version", "help"}
@@ -109,7 +109,7 @@ func findExtension(ctx context.Context, name string) (extension, bool, error) {
 	}
 	var matches []string
 	for _, tool := range tools {
-		if tool == name || toolCommandName(tool) == name {
+		if tool == name || extensionName(tool) == name {
 			matches = append(matches, tool)
 		}
 	}
@@ -132,7 +132,7 @@ func listExtensions(ctx context.Context) []extension {
 	named := map[string]bool{}
 	tools, _ := moduleTools(ctx, ".")
 	for _, tool := range tools {
-		name := toolCommandName(tool)
+		name := extensionName(tool)
 		if !validCommandName(name) || slices.Contains(builtinCommands, name) {
 			continue
 		}
@@ -255,6 +255,11 @@ func toolCommandName(p string) string {
 		_, elem = path.Split(path.Dir(p))
 	}
 	return elem
+}
+
+// extensionName is the extension the tool at path runs as: its command name, without a leading nsgo-, so a plugin's tool, such as nsgo-tsx, also gives the commands nsgo tsx runs.
+func extensionName(p string) string {
+	return strings.TrimPrefix(toolCommandName(p), "nsgo-")
 }
 
 // isMajorVersion reports whether elem is a module path's major version suffix from v2 on, as v2 or v17.

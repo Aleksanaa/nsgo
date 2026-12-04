@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -15,16 +14,11 @@ import (
 	"time"
 )
 
-// nsgo check: the catalogs and their code, go vet, then TypeScript's checker on the app's TSX against
-// the declarations its packages give (.nsgo/types). A directory without nsgo.yaml has no app's TSX
-// to check; one with nsgo.yaml but no Go, as a package's TSX app that a host runs, has nothing to
-// vet, and its TSX is checked against every module NSGo gives.
+// nsgo check: the catalogs and their code, go vet, then the checks of the app's plugins, such as
+// TSX's type-checking. A directory without nsgo.yaml has no plugins; one with nsgo.yaml but no Go,
+// as a package's TSX app that a host runs, has nothing to vet, and runs its plugins' checks alone.
 
-// tsgo is TypeScript 7's compiler, built from its Go sources and cached
-// by Go, so checking needs only Go.
-const tsgo = "github.com/microsoft/typescript-go/cmd/tsgo@v0.0.0-20260820064610-89d5d5b2849a"
-
-// check checks p: its catalogs, go vet and its TSX. Without targets go vet runs for the host, and in NSGo's repository for the dev client too; with targets it runs for them alone, up to jobs at once (checkTargets). jobs above 0 also bounds each go vet's compile workers (-p); 0 vets one target at a time with go's own default. Checks of one module wait for each other (lockCheck).
+// check checks p: its catalogs, go vet and its plugins' checks. Without targets go vet runs for the host, and in NSGo's repository for the dev client too; with targets it runs for them alone, up to jobs at once (checkTargets). jobs above 0 also bounds each go vet's compile workers (-p); 0 vets one target at a time with go's own default. Checks of one module wait for each other (lockCheck).
 func check(ctx context.Context, p *project, target string, jobs int) error {
 	if jobs < 0 {
 		return fmt.Errorf("-jobs is %d; use 1 or more, or 0 for one target at a time", jobs)
@@ -47,7 +41,7 @@ func check(ctx context.Context, p *project, target string, jobs int) error {
 		return err
 	}
 	if !p.bare && !hasGo(p.Dir) {
-		return checkTSX(ctx, p)
+		return p.checkPlugins(ctx)
 	}
 	if target == "" {
 		if err := checkHost(ctx, p, jobs); err != nil {
@@ -59,7 +53,7 @@ func check(ctx context.Context, p *project, target string, jobs int) error {
 	if p.bare {
 		return nil
 	}
-	return checkTSX(ctx, p)
+	return p.checkPlugins(ctx)
 }
 
 // checkHost vets p for the host and, in NSGo's own repository, the dev client.
@@ -338,26 +332,6 @@ func checkTargets(ctx context.Context, p *project, target string, jobs int) erro
 	return errors.Join(failures...)
 }
 
-// checkTSX writes the app's types and type-checks its TSX. An app
-// without a tsconfig.json has no TSX, so no types are written.
-func checkTSX(ctx context.Context, p *project) error {
-	if !p.hasTSConfig() {
-		note("no tsconfig.json: nothing to type-check (a TSX app's extends .nsgo/tsconfig.json)")
-		return nil
-	}
-	if err := writeTypes(ctx, p); err != nil {
-		return err
-	}
-	config := filepath.Join(p.Dir, "tsconfig.json")
-	s := begin("type-checking")
-	if err := goTool(ctx, p.Dir, nil, "run", tsgo, "-p", config, "--pretty", "false"); err != nil {
-		s.fail()
-		return err
-	}
-	s.done("type-checked", "")
-	return nil
-}
-
 // lockCheck waits until no other nsgo check runs in dir's module, saying once which process it waits for, and returns what ends its own turn. The lock is the operating system's on .nsgo/check.lock at the module's root, so a check that crashed or was killed holds it no longer; the file stays, as removing it would let a check that opened it before take a lock no later one sees.
 func lockCheck(ctx context.Context, dir string) (unlock func(), err error) {
 	root := moduleRootOf(dir)
@@ -471,174 +445,10 @@ func vetEnv(ctx context.Context, target string) ([]string, error) {
 	return nil, fmt.Errorf("unknown target %q", target)
 }
 
-// typesInit is the file the tool adds to the app's main package, through
-// go's -overlay, to write the declarations of the modules its TSX
-// imports: run last of the package's init functions, after every
-// tsx.Register, it writes them, with the names token() reads from the
-// app's theme file (nsgo.yaml's theme) over the default theme's, and ends
-// the program before main, so the tool links no tsx.
-const typesInit = `package main
-
-import (
-	"fmt"
-	"os"
-	"path/filepath"
-
-	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/tsx"
-)
-
-func init() {
-	dir := os.Getenv("NSGO_TYPES")
-	if dir == "" {
-		return
-	}
-	write := func() error {
-		if err := tsx.WriteDeclarations(dir); err != nil {
-			return err
-		}
-		file := os.Getenv("NSGO_THEME")
-		if file == "" {
-			return nil
-		}
-		data, err := os.ReadFile(file)
-		if err != nil {
-			return fmt.Errorf("nsgo.yaml: theme: %w", err)
-		}
-		theme, err := core.ParseTheme(data)
-		if err != nil {
-			return fmt.Errorf("nsgo.yaml: theme: %w", err)
-		}
-		return os.WriteFile(filepath.Join(dir, "types", "nsgo", "tokens.d.ts"), []byte(tsx.TokenDeclarations(theme)), 0o644)
-	}
-	if err := write(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	os.Exit(0)
-}
-`
-
-// tsxModules are the packages registering every TSX module NSGo gives,
-// which a directory of TSX alone is checked against: a host decides
-// which its packages may import.
-var tsxModules = []string{"diff", "editor", "richeditor", "terminal", "textview", "ui", "ui/chat", "ui/richeditor"}
-
 // hasGo reports whether dir holds Go files.
 func hasGo(dir string) bool {
 	files, _ := filepath.Glob(filepath.Join(dir, "*.go"))
 	return len(files) > 0
-}
-
-// hasTSConfig reports whether the app has a tsconfig.json, as a TSX
-// app's does, extending .nsgo/tsconfig.json.
-func (p *project) hasTSConfig() bool {
-	_, err := os.Stat(filepath.Join(p.Dir, "tsconfig.json"))
-	return err == nil
-}
-
-// writeTypes writes the declarations of the modules the app's TSX can
-// import to .nsgo/types, running its main package with typesInit. It
-// first checks that go sees typesInit in the package, so the app itself
-// never runs.
-func writeTypes(ctx context.Context, p *project) error {
-	s := begin("writing types")
-	if err := generateTypes(ctx, p); err != nil {
-		s.fail()
-		return err
-	}
-	s.done("wrote types", "→ "+filepath.Join(".nsgo", "types"))
-	return nil
-}
-
-func generateTypes(ctx context.Context, p *project) error {
-	dir := p.cache()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	if !hasGo(p.Dir) {
-		return generateModuleTypes(ctx, p)
-	}
-	file, err := p.cacheFile("types", ".go", typesInit)
-	if err != nil {
-		return err
-	}
-	ov, err := p.overlay(map[string]string{"zz_nsgo_types.go": file})
-	if err != nil {
-		return err
-	}
-	listTypes := func() ([]byte, error) {
-		tags, err := goTags(ctx, p, nil)
-		if err != nil {
-			return nil, err
-		}
-		args := append([]string{"list", "-overlay", ov}, tagsArgs(tags)...)
-		list := exec.CommandContext(ctx, "go", append(args, "-f", "{{.Name}} {{.GoFiles}}", ".")...)
-		list.Dir = p.Dir
-		return list.CombinedOutput()
-	}
-	out, err := listTypes()
-	// The types import tsx, which go mod tidy, not seeing them, may have
-	// left out what it needs.
-	if err != nil && lacksModule(string(out)) {
-		if err := p.tidy(ctx); err != nil {
-			return err
-		}
-		out, err = listTypes()
-	}
-	if err != nil {
-		return fmt.Errorf("go list failed\n%s", strings.TrimSpace(string(out)))
-	}
-	if name, files, _ := strings.Cut(strings.TrimSpace(string(out)), " "); name != "main" ||
-		!strings.Contains(files, "zz_nsgo_types.go") {
-		return fmt.Errorf("cannot write types: %s is not a main package go adds zz_nsgo_types.go to (%s)", p.Dir, out)
-	}
-	return runTypes(ctx, p, "-overlay", ov, ".")
-}
-
-// generateModuleTypes writes the types of every module NSGo gives, for a
-// directory of TSX alone, from a main package of typesInit the tool makes
-// in its cache.
-func generateModuleTypes(ctx context.Context, p *project) error {
-	var imports strings.Builder
-	for _, m := range tsxModules {
-		imports.WriteString("\t_ \"github.com/nsgo-dev/nsgo/tsx/" + m + "\"\n")
-	}
-	src := strings.Replace(typesInit, "import (\n", "import (\n"+imports.String(), 1) + "\nfunc main() {}\n"
-	pkgDir := p.cache("typesmain")
-	if err := os.MkdirAll(pkgDir, 0o755); err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(pkgDir, "main.go"), []byte(src), 0o644); err != nil {
-		return err
-	}
-	return runTypes(ctx, p, "./"+filepath.ToSlash(filepath.Join(".nsgo", "typesmain")))
-}
-
-// runTypes builds the package of buildArgs with typesInit and runs it.
-func runTypes(ctx context.Context, p *project, buildArgs ...string) error {
-	dir := p.cache()
-	bin := filepath.Join(dir, "nsgo-types")
-	if runtime.GOOS == "windows" {
-		bin += ".exe"
-	}
-	if err := goToolWithTags(ctx, p, nil, nil, append([]string{"build", "-o", bin}, buildArgs...)...); err != nil {
-		return err
-	}
-	// typesInit ends the program before main; the timeout guards the
-	// machine should it not.
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, bin)
-	cmd.Dir = p.Dir
-	cmd.Env = append(os.Environ(), "NSGO_TYPES="+dir)
-	if p.Theme != "" {
-		cmd.Env = append(cmd.Env, "NSGO_THEME="+filepath.Join(p.Dir, p.Theme))
-	}
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("writing types failed: %w\n%s", err, strings.TrimSpace(string(out)))
-	}
-	return nil
 }
 
 // goToolWithTags is goTool in p's directory with goTags' tags, extra the tool's, after args[0], the go command's subcommand; GOFLAGS's other flags still apply.

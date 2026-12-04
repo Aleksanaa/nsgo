@@ -79,6 +79,8 @@ func boolFlag(fs *flag.FlagSet, name, usage string) *boolOverride {
 type overrides struct {
 	name, id, version *override[string]
 	buildNumber       *override[int]
+	// plugins are -plugin's flags, a plugin's setting each (parsePluginFlags).
+	plugins *[]string
 }
 
 func bindOverrides(fs *flag.FlagSet) *overrides {
@@ -87,6 +89,7 @@ func bindOverrides(fs *flag.FlagSet) *overrides {
 		id:          stringFlag(fs, "id", "the bundle `id` (default: nsgo.yaml's id)"),
 		version:     stringFlag(fs, "version", "the app `version` (default: nsgo.yaml's version)"),
 		buildNumber: intFlag(fs, "build-number", "the build's `number`, CFBundleVersion and Android's versionCode (default: nsgo.yaml's build_number)"),
+		plugins:     stringListFlag(fs, "plugin", "set a plugin's `name.setting=value` over nsgo.yaml's plugins, as -plugin tsx.limits=default; repeatable"),
 	}
 }
 
@@ -99,6 +102,8 @@ func (o *overrides) apply(p *project) {
 	o.id.replace(&p.ID)
 	o.version.replace(&p.Version)
 	o.buildNumber.replace(&p.BuildNumber)
+	p.pluginFlags = slices.Clone(*o.plugins)
+	p.pluginsResolved = false
 }
 
 // devFlags are nsgo dev's flags; those that name an nsgo.yaml value replace
@@ -123,7 +128,6 @@ type devFlags struct {
 	auto        bool
 	lang        string
 	clip        string
-	limits      limitsFlag
 	layout      layoutFlag
 }
 
@@ -161,30 +165,6 @@ func (l *layoutFlag) Set(v string) error {
 	return nil
 }
 
-// limitsFlag is -limits: alone the sandbox's default limits, or limits
-// as tsx.ParseLimits reads them (-limits=nodes=1000,call=500ms).
-type limitsFlag string
-
-func (l *limitsFlag) String() string   { return string(*l) }
-func (l *limitsFlag) IsBoolFlag() bool { return true }
-
-func (l *limitsFlag) Set(v string) error {
-	switch v {
-	case "true":
-		v = "default"
-	case "false":
-		v = ""
-	}
-	for kv := range strings.SplitSeq(v, ",") {
-		if k, _, _ := strings.Cut(kv, "="); v != "" && v != "default" &&
-			!slices.Contains([]string{"load", "call", "call-total", "nodes", "timers", "requests", "sounds", "body", "storage", "memory"}, k) {
-			return fmt.Errorf("no limit %q: load, call, call-total, nodes, timers, requests, sounds, body, storage or memory", k)
-		}
-	}
-	*l = limitsFlag(v)
-	return nil
-}
-
 func bindDevFlags(fs *flag.FlagSet) *devFlags {
 	f := &devFlags{overrides: bindOverrides(fs)}
 	f.target = stringFlag(fs, "target", "`target` to use: native, tui, web, ios, ios_simulator, tvos, tvos_simulator, watchos, watchos_simulator, android (a device or emulator), miniprogram_wechat, miniprogram_qq, miniprogram_alipay, miniprogram_douyin, minigame_wechat or minigame_douyin (default: nsgo.yaml's dev.target)")
@@ -208,7 +188,6 @@ func bindDevFlags(fs *flag.FlagSet) *devFlags {
 	fs.StringVar(&f.lang, "lang", "", "start the app with --nsgo-lang, in this `locale`, as de or zh-Hant, or a pseudo locale: en-XA accents and lengthens its messages, ar-XB mirrors them")
 	fs.StringVar(&f.team, "team", "", "the Apple developer `team` the iOS target signs with (default: the team Xcode last used)")
 	fs.StringVar(&f.clip, "clip", "", "with -target ios or ios_simulator, run nsgo.yaml's App Clip alone, opened from this `url`, in place of the app")
-	fs.Var(&f.limits, "limits", "run a TSX app sandboxed, as tsx.View runs a package: within the default limits, or those given (`load=10s,call=2s,call-total=0,nodes=200000,timers=10000,requests=32,sounds=256,body=67108864,storage=1048576`), and nsgo.yaml's capabilities")
 	return f
 }
 
@@ -221,7 +200,6 @@ func (f *devFlags) options() devOptions {
 
 func (f *devFlags) apply(p *project) {
 	f.overrides.apply(p)
-	p.devLimits = string(f.limits)
 	f.target.replace(&p.Dev.Target)
 	if f.hotReload.set {
 		p.Dev.HotReload = &f.hotReload.value

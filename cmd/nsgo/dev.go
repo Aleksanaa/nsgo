@@ -15,7 +15,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -79,7 +78,7 @@ func automationSupported(target, hostOS string) bool {
 	return automationTargetError(target, hostOS, false) == nil
 }
 
-// dev builds and runs the app, with a dev server its builds connect to: a failed build shows over the app, and Command or Control+R in the app, outside the browser, builds and starts it again unless the app binds the key itself, with OnKey or an enabled item of its application menu (internal/dev's Wrap). It exits once the app does. With nsgo.yaml's hot reload it watches Go sources, embedded files, go.mod, nsgo.yaml and catalogs, and keeps the running app when a build fails. After each Go build of an app with a tsconfig.json it writes the TSX's types to .nsgo/types, for editors.
+// dev builds and runs the app, with a dev server its builds connect to: a failed build shows over the app, and Command or Control+R in the app, outside the browser, builds and starts it again unless the app binds the key itself, with OnKey or an enabled item of its application menu (internal/dev's Wrap). It exits once the app does. With nsgo.yaml's hot reload it watches Go sources, embedded files, go.mod, nsgo.yaml and catalogs, and keeps the running app when a build fails; the files a plugin reloads itself, such as a TSX app's, it hands to the plugin without a Go build. After each Go build it runs the plugins' Built hook, for what editors read.
 func dev(ctx context.Context, p *project, opts devOptions) error {
 	if opts.debug {
 		if err := checkDevDebug(p, opts); err != nil {
@@ -225,7 +224,7 @@ func dev(ctx context.Context, p *project, opts devOptions) error {
 		if hasCatalogs(p.I18n.Dir) {
 			dirs = append(dirs, p.I18n.Dir)
 		}
-		dirs, sources := splitSources(p.Dir, dirs)
+		dirs, watched := p.pluginWatches(ctx, dirs)
 		scanBuild := func() string {
 			files := scan(dirs) + embedMatches(globs)
 			if s.watch != nil {
@@ -323,16 +322,12 @@ func dev(ctx context.Context, p *project, opts devOptions) error {
 			if reloadNow {
 				srv.send("reload", "")
 			}
-			// Editors read the TSX's types from .nsgo/types; a Go build
-			// may have registered new ones.
-			if p.hasTSConfig() {
-				if err := writeTypes(ctx, p); err != nil && ctx.Err() == nil {
-					warn("%v", err)
-				}
-			}
+			// What editors read, such as a TSX app's types, which a Go
+			// build may have registered more of.
+			p.pluginsBuilt(ctx)
 		}
 		first = false
-		if reason := waitForChange(ctx, p, srv, scanBuild, sources, fingerprint, exited); reason != nil {
+		if reason := waitForChange(ctx, p, srv, scanBuild, watched, fingerprint, exited); reason != nil {
 			return *reason
 		}
 		// The flags and the rest of nsgo.yaml may have changed too.
@@ -419,12 +414,15 @@ func (o devOptions) appFlags() []string {
 // for, or with hot reload a watched file changed. It returns the error
 // dev ends with when the run is over: ctx done, or the app exited.
 //
-// A change of the app's TSX alone builds no Go: its bundles are compiled
-// again and the running apps load them (compiler.App under nsgodev).
-func waitForChange(ctx context.Context, p *project, srv *devServer, scanBuild func() string, sources []string, fingerprint string, exited chan error) *error {
+// A change of the files a plugin reloads alone builds no Go: the plugin
+// gives the running apps what changed (reloadPlugin).
+func waitForChange(ctx context.Context, p *project, srv *devServer, scanBuild func() string, watched []*watchedPlugin, fingerprint string, exited chan error) *error {
 	tick := time.NewTicker(300 * time.Millisecond)
 	defer tick.Stop()
-	tsx := scan(sources)
+	last := make([]string, len(watched))
+	for i, w := range watched {
+		last[i] = scan(w.files)
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -443,9 +441,13 @@ func waitForChange(ctx context.Context, p *project, srv *devServer, scanBuild fu
 				time.Sleep(100 * time.Millisecond)
 				return nil
 			}
-			if now := scan(sources); now != tsx {
-				tsx = settled(sources, now)
-				reloadBundles(p, srv)
+			for i, w := range watched {
+				if now := scan(w.files); now != last[i] {
+					last[i] = settled(w.files, now)
+					if changed := w.changed(); len(changed) > 0 {
+						p.reloadPlugin(ctx, srv, w, changed)
+					}
+				}
 			}
 		}
 	}
@@ -465,65 +467,6 @@ func settled(files []string, last string) string {
 	return last
 }
 
-// unreadable matches a compile's failure to open a source, which on
-// Windows a file still held by what writes it gives.
-var unreadable = regexp.MustCompile(`: open [^:\n]+: `)
-
-// reloadBundles compiles the app's TSX again and sends the running apps
-// the bundles, or the failure to show over them. A source that cannot be
-// opened yet is read again a few times first.
-func reloadBundles(p *project, srv *devServer) {
-	progress := begin("compiling TSX")
-	bundles, err := compileBundles(p.Dir, true)
-	for try := 0; err != nil && try < 5 && unreadable.MatchString(err.Error()); try++ {
-		time.Sleep(200 * time.Millisecond)
-		bundles, err = compileBundles(p.Dir, true)
-	}
-	if err != nil {
-		progress.fail()
-		srv.send("error", strings.TrimSpace(err.Error()))
-		report(err)
-		return
-	}
-	srv.setBundles(bundles)
-	progress.done("reloaded TSX", "")
-	srv.send("ok", "")
-	for entry := range bundles {
-		srv.send("bundle", entry)
-	}
-}
-
-// bundleSource reports whether a file is one a TSX bundle compiles from.
-func bundleSource(name string) bool {
-	switch filepath.Ext(name) {
-	case ".tsx", ".ts", ".jsx", ".js", ".mjs", ".json":
-		info, err := os.Stat(name)
-		return err == nil && !info.IsDir()
-	}
-	return false
-}
-
-// splitSources takes bundle inputs out of dirs in place, but only if
-// the app has TSX entries to reload. Otherwise every file stays a Go
-// build input regardless of its extension.
-func splitSources(dir string, dirs []string) (rest, sources []string) {
-	rest = dirs[:0]
-	for _, d := range dirs {
-		if !bundleSource(d) {
-			rest = append(rest, d)
-			continue
-		}
-		if len(sources) == 0 {
-			entries, _ := tsxEntries(dir)
-			if len(entries) == 0 {
-				return dirs, nil
-			}
-		}
-		sources = append(sources, d)
-	}
-	return rest, sources
-}
-
 // devServer is what dev's builds connect to: it streams build results to the apps and pages it started, takes their reload requests and the commits -trace prints, and serves the web target. It answers only requests that name it by an address or this machine's name (ownHost), and, but for the pages' files, carry the run's token (handle).
 type devServer struct {
 	addr    *net.TCPAddr
@@ -536,11 +479,12 @@ type devServer struct {
 	mu      sync.Mutex
 	clients map[chan string]bool
 	// pages are the DevTools pages following the app's messages, and dir the app's directory, which their relative sites (a TSX file's) are in.
-	pages   map[chan string]bool
-	dir     string
-	last    string // the last error event, for apps that connect later
-	files   string
-	bundles map[string]string // the latest TSX bundles, by entry
+	pages map[chan string]bool
+	dir   string
+	last  string // the last error event, for apps that connect later
+	files string
+	// plugins are the files each plugin's last reload has the server serve, by plugin and name.
+	plugins map[string]map[string]string
 	// profile is the active runtime capture, set before the app starts.
 	profile *devProfile
 	// hub relays nsgo dev -automation's requests over the app's DevTools stream, nil without -automation.
@@ -556,10 +500,13 @@ type devServer struct {
 	opened []string
 }
 
-// setBundles keeps the latest TSX bundles, which /_nsgo/bundle serves.
-func (s *devServer) setBundles(b map[string]string) {
+// setPluginFiles keeps the files a plugin's latest reload gave, which /_nsgo/plugin/<name>/ serves.
+func (s *devServer) setPluginFiles(name string, files map[string]string) {
 	s.mu.Lock()
-	s.bundles = b
+	if s.plugins == nil {
+		s.plugins = map[string]map[string]string{}
+	}
+	s.plugins[name] = files
 	s.mu.Unlock()
 }
 
@@ -593,17 +540,7 @@ func startDevServer(host string, port int) (*devServer, error) {
 	s.handle("/_nsgo/handoff", s.serveHandoff)
 	s.handle("/_nsgo/ready", s.serveReady)
 	s.serveDevTools()
-	s.handle("/_nsgo/bundle", func(w http.ResponseWriter, r *http.Request) {
-		s.mu.Lock()
-		code, ok := s.bundles[r.URL.Query().Get("entry")]
-		s.mu.Unlock()
-		if !ok {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-		io.WriteString(w, code)
-	})
+	s.handle("/_nsgo/plugin/", s.servePluginFile)
 	s.handle("/_nsgo/reload", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "POST to reload", http.StatusMethodNotAllowed)
@@ -791,14 +728,15 @@ func outboundIP() net.IP {
 
 // send tells every client kind: "error" with a failed build's output,
 // "ok" once a build succeeds, "reload" for web pages to load it,
-// "bundle" with a TSX entry whose new bundle /_nsgo/bundle serves, and
-// "devtools" with a DevTools page's command for the app.
+// "devtools" with a DevTools page's command for the app, and a plugin's
+// name with one of its events, such as TSX's with an entry whose new
+// bundle /_nsgo/plugin/tsx/<entry> serves.
 func (s *devServer) send(kind, text string) {
 	msg := kind
-	switch kind {
-	case "error":
+	switch {
+	case kind == "error":
 		msg += " " + strconv.Quote(text)
-	case "bundle", "devtools", "handoff":
+	case text != "":
 		msg += " " + text
 	}
 	s.mu.Lock()
@@ -815,6 +753,19 @@ func (s *devServer) send(kind, text string) {
 		default:
 		}
 	}
+}
+
+// servePluginFile serves /_nsgo/plugin/<name>/<file>: a file the plugin's latest reload gave.
+func (s *devServer) servePluginFile(w http.ResponseWriter, r *http.Request) {
+	name, file, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/_nsgo/plugin/"), "/")
+	s.mu.Lock()
+	content, ok := s.plugins[name][file]
+	s.mu.Unlock()
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	io.WriteString(w, content)
 }
 
 // serveState keeps dev-only serializable values (core.DevKeep and base.NewNav)

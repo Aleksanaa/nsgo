@@ -35,9 +35,9 @@ go tool nsgo init
 | `nsgo.yaml` | Nama, id, versi, dan target aplikasi |
 | `.gitignore` | Mengabaikan `.nsgo/` dan `dist/`, yang ditulis `nsgo`; `.gitignore` yang sudah ada di direktori dipertahankan |
 
-`go tool nsgo init -template tsx` membuat aplikasi TSX, dan `-template mixed` membuat aplikasi Go yang entry TSX-nya menggunakan komponen Go miliknya sendiri.
+`go tool nsgo init -template github.com/nsgo-dev/nsgo#tsx` membuat aplikasi TSX, dan `-template github.com/nsgo-dev/nsgo#tsx-mixed` membuat aplikasi Go yang entry TSX-nya menggunakan komponen Go miliknya sendiri.
 
-Dua argumen adalah template dan direktori: `nsgo init tsx hello` sama dengan `nsgo init -template tsx hello`. Nama template yang bukan bawaan maupun path modul, seperti `platformer2d`, adalah template bernama sama dari [NSGo Game](https://github.com/nsgo-dev/game), yaitu modul `github.com/nsgo-dev/game/template/<name>`, dengan `@version` opsional: `nsgo init platformer2d mygame`.
+Dua argumen adalah template dan direktori: `nsgo init platformer2d hello` sama dengan `nsgo init -template platformer2d hello`. Nama template yang bukan bawaan maupun path modul, seperti `platformer2d`, adalah template bernama sama dari [NSGo Game](https://github.com/nsgo-dev/game), yaitu modul `github.com/nsgo-dev/game/template/<name>`, dengan `@version` opsional: `nsgo init platformer2d mygame`.
 
 Tambahkan pustaka dengan `nsgo add <modul>` alih-alih `go get`: perintah ini menampilkan apa yang akan diterima `go.mod` dan `go.sum` sebelum menulisnya, dan tidak pernah memindahkan NSGo proyek keluar dari rilisnya ([Menambahkan pustaka](building.md#menambahkan-pustaka)).
 

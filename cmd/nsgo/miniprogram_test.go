@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"io/fs"
 	"os"
@@ -817,10 +816,15 @@ func TestMiniProgramBuildRefusesTSX(t *testing.T) {
 		{"tsx", filepath.Join(repoRoot, "examples", "plugins")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p := &project{Dir: tc.dir, Name: "TSX Probe", ID: "dev.nsgo.mptsx", Version: "0.1.0", Release: true}
-			err := buildMiniProgram(t.Context(), p, wechat, t.TempDir())
-			if err == nil || !errors.Is(err, errors.ErrUnsupported) || !strings.Contains(err.Error(), "links package tsx") {
-				t.Fatalf("buildMiniProgram err = %v, want refusal mentioning package tsx and matching errors.ErrUnsupported", err)
+			// The TSX plugin the app enables refuses it.
+			p, err := load(tc.dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.Release = true
+			err = buildMiniProgram(t.Context(), p, wechat, t.TempDir())
+			if err == nil || !strings.Contains(err.Error(), "plugin tsx: mini programs run Go apps alone: this app links package tsx") {
+				t.Fatalf("buildMiniProgram err = %v, want the TSX plugin's refusal", err)
 			}
 		})
 	}

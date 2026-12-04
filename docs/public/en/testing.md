@@ -231,7 +231,7 @@ On `tui`, tests require an interactive terminal, a linked NSGo backend and `Test
 
 ## TSX tests
 
-A TSX app's `*.test.tsx` files, written with `nsgo/test`, run with its Go tests.
+A TSX app's `*.test.tsx` files, written with `nsgo/test`, run with its Go tests once it enables the [TSX plugin](tsx.md#the-tsx-plugin).
 
 `open("App.tsx", { clock: {} })` runs the app on the manual clock, and `app.clock` moves it: `app.clock.runFor(ms)`, like `app.wait(ms)`, moves it a frame at a time, as `Advance` does, and `app.clock.fastForward(ms)` jumps ahead, as `FastForward` does. `clock: { time }` starts what `Date.now()` and `new Date()` read at `time`, a `Date` or milliseconds since 1970, and `app.clock.setSystemTime(time)` sets it later; neither moves a timer. Without `clock`, a headless app's time also passes while `waitFor` and `waitUntil` wait, a frame at a time, as it would on a device.
 

@@ -56,9 +56,9 @@ cd hello
 | `go.mod` | The module, named by `-module` or else after the directory, requiring the NSGo that ran `init` and running it as a tool |
 | `go.sum` | The checksums of what the app needs, which `init` fills with `go mod tidy` |
 
-In a module of your own, `nsgo init` without `-module` writes the app into the current directory, and adds NSGo's `require` and `tool` lines to `go.mod` when it lacks them, changing nothing else. A development build of `nsgo`, with no version to require, writes `go.mod` without them and prints the `go get` commands that add them. `nsgo init -template tsx` writes a TSX app instead, and `-template mixed` a Go app whose TSX entry uses Go components of its own.
+In a module of your own, `nsgo init` without `-module` writes the app into the current directory, and adds NSGo's `require` and `tool` lines to `go.mod` when it lacks them, changing nothing else. A development build of `nsgo`, with no version to require, writes `go.mod` without them and prints the `go get` commands that add them. `nsgo init -template github.com/nsgo-dev/nsgo#tsx` writes a TSX app instead, and `#tsx-mixed` a Go app whose TSX entry uses Go components of its own: they are NSGo's module templates, and `init` adds the [TSX plugin](tsx.md#the-tsx-plugin) they enable to `go.mod`.
 
-Two arguments are the template and the directory: `nsgo init tsx hello` is `nsgo init -template tsx hello`. A template name that is neither built in nor a module path, such as `platformer2d`, is the [NSGo Game](https://github.com/nsgo-dev/game) template of that name, the module `github.com/nsgo-dev/game/template/<name>`, with an optional `@version`: `nsgo init platformer2d mygame`.
+Two arguments are the template and the directory: `nsgo init platformer2d hello` is `nsgo init -template platformer2d hello`. A template name that is neither built in nor a module path, such as `platformer2d`, is the [NSGo Game](https://github.com/nsgo-dev/game) template of that name, the module `github.com/nsgo-dev/game/template/<name>`, with an optional `@version`: `nsgo init platformer2d mygame`.
 
 ### The project's NSGo
 

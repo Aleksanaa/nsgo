@@ -89,7 +89,7 @@
 ```sh
 brew install nsgo-dev/tap/nsgo
 curl -fsSL https://nsgo.dev/install.sh | sh # Homebrew 없이 설치할 때(macOS와 Linux)
-nsgo init -module example.com/hello hello   # TSX 앱은 -template tsx
+nsgo init -module example.com/hello hello   # TSX 앱은 -template github.com/nsgo-dev/nsgo#tsx
 cd hello
 nsgo dev    # 다른 곳에서 실행하려면 -target web, ios_simulator, tvos_simulator, watchos_simulator, android 또는 miniprogram_wechat
 nsgo doctor # 이 기기에서 빌드하고 실행할 수 있는 대상과, 나머지 대상에 부족한 것

@@ -39,6 +39,10 @@ var layers = []struct {
 	{"internal/mimeinfo", nil},
 	{"internal/appstartup", nil},
 	{"internal/processstart", nil},
+	// The contract between the nsgo tool and its plugins is the standard library's JSON alone.
+	{"toolplugin", nil},
+	// The TSX plugin compiles an app's TSX for the nsgo tool, which links none of it.
+	{"tsx/cmd/", []string{"project", "toolplugin", "tsx/bundler", "tsx/websrc"}},
 	{"internal/cldr/", nil},
 	{"internal/cldr", nil},
 	{"internal/driver", []string{"internal/mimeinfo", "internal/shaderir"}},
@@ -148,9 +152,9 @@ var layers = []struct {
 	{"examples/", []string{"", "audio", "cloud", "automation", "core", "base/", "ui/", "gpu", "mobile", "desktop", "desktop/locales", "web", "gamepad", "gameservices", "i18n", "icons/", "nsgotest", "tsx/", "updater", "widget", "examples/"}},
 	{"project", []string{"targets", "tsx/pkg"}},
 	{"targets", nil},
-	// The nsgo tool links no component or runtime, so changing them does not build it again; it writes TSX declarations by running the app. It links mobile/locales' generated messages, which it writes into the iOS share extension's bundle, as a vendored module has their code but not their YAML.
+	// The nsgo tool links no component or runtime, so changing them does not build it again; its plugins, such as TSX's, do what needs them. It links mobile/locales' generated messages, which it writes into the iOS share extension's bundle, as a vendored module has their code but not their YAML.
 	{"cmd/nsgo/shareextension", []string{"internal/platform/objcblock", "internal/platform/shareinbox"}},
-	{"cmd/", []string{"core", "cmd/", "i18n", "project", "targets", "internal/automation", "internal/appstartup", "internal/mimeinfo", "internal/platform/android/runtime", "mobile/locales", "tsx/bundler", "tsx/pkg", "tsx/websrc"}},
+	{"cmd/", []string{"core", "cmd/", "i18n", "project", "targets", "toolplugin", "internal/automation", "internal/appstartup", "internal/mimeinfo", "internal/platform/android/runtime", "mobile/locales", "tsx/bundler", "tsx/pkg"}},
 	{"tools/", []string{"core"}},
 }
 

@@ -71,11 +71,13 @@ type Config struct {
 	// core.ParseTailwind reads it; the compiler checks it.
 	Tailwind yaml.Node `yaml:"tailwind"`
 	// Capabilities are what a TSX app's code may reach once signed into a
-	// package (nsgo publish), and under nsgo dev -limits.
+	// package (nsgo publish), and under nsgo dev with the TSX plugin's limits.
 	Capabilities yaml.Node `yaml:"capabilities"`
 	// Registries maps @name prefixes to custom registry YAML URLs or paths
 	// relative to nsgo.yaml.
 	Registries yaml.Node `yaml:"registries"`
+	// Plugins enables tool plugins, the Go tools go.mod declares that nsgo runs at points of build, dev, check and test, by package path, each with the settings it reads (ParsePlugins).
+	Plugins map[string]yaml.Node `yaml:"plugins"`
 	// StatusBar is a TSX app's default status bar on iOS and Android, under its
 	// pages' and dialogs': foreground (auto, light or dark) and hidden.
 	StatusBar yaml.Node `yaml:"status_bar"`
@@ -682,6 +684,9 @@ func (c *Config) Validate() error {
 		return err
 	}
 	if _, err := c.ParseRegistries(); err != nil {
+		return err
+	}
+	if _, err := c.ParsePlugins(); err != nil {
 		return err
 	}
 	if err := c.validateLicenses(); err != nil {

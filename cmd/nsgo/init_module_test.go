@@ -240,7 +240,7 @@ func TestInitModuleNamedTemplates(t *testing.T) {
 	if err := listInitTemplates(t.Context(), &buf, "go"); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := buf.String(), "go\ntsx\nmixed\n"; got != want {
+	if got, want := buf.String(), "go\n"; got != want {
 		t.Errorf("builtin list = %q, want %q", got, want)
 	}
 
@@ -334,7 +334,7 @@ func TestInitGameTemplateName(t *testing.T) {
 func TestExpandGameTemplate(t *testing.T) {
 	for kind, want := range map[string]string{
 		"go":                    "go",
-		"tsx":                   "tsx",
+		"tsx":                   gameTemplates + "tsx",
 		"platformer2d":          gameTemplates + "platformer2d",
 		"fps3d@v0.3.1":          gameTemplates + "fps3d@v0.3.1",
 		"example.com/templates": "example.com/templates",

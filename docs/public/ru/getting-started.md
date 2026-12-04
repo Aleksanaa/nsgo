@@ -35,9 +35,9 @@ go tool nsgo init
 | `nsgo.yaml` | Имя, идентификатор, версия и целевые платформы приложения |
 | `.gitignore` | Игнорирует `.nsgo/` и `dist/`, которые пишет `nsgo`; уже существующий в каталоге `.gitignore` сохраняется |
 
-`go tool nsgo init -template tsx` вместо этого создаёт приложение на TSX, а `-template mixed` — приложение на Go, точка входа TSX которого использует собственные компоненты на Go.
+`go tool nsgo init -template github.com/nsgo-dev/nsgo#tsx` вместо этого создаёт приложение на TSX, а `-template github.com/nsgo-dev/nsgo#tsx-mixed` — приложение на Go, точка входа TSX которого использует собственные компоненты на Go.
 
-Два аргумента — это шаблон и каталог: `nsgo init tsx hello` то же, что `nsgo init -template tsx hello`. Имя шаблона, которое не является ни встроенным, ни путём модуля, например `platformer2d`, означает одноимённый шаблон [NSGo Game](https://github.com/nsgo-dev/game), модуль `github.com/nsgo-dev/game/template/<name>`, с необязательной `@version`: `nsgo init platformer2d mygame`.
+Два аргумента — это шаблон и каталог: `nsgo init platformer2d hello` то же, что `nsgo init -template platformer2d hello`. Имя шаблона, которое не является ни встроенным, ни путём модуля, например `platformer2d`, означает одноимённый шаблон [NSGo Game](https://github.com/nsgo-dev/game), модуль `github.com/nsgo-dev/game/template/<name>`, с необязательной `@version`: `nsgo init platformer2d mygame`.
 
 Добавляйте библиотеки командой `nsgo add <модуль>` вместо `go get`: она показывает, что получат `go.mod` и `go.sum`, прежде чем их записать, и никогда не уводит NSGo проекта с его релизов ([Добавление библиотек](building.md#добавление-библиотек)).
 

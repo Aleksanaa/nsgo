@@ -1,0 +1,24 @@
+import { mount, signal, Text, View } from "nsgo";
+// What native.go registers: a component, a function and a class in Go.
+import { Badge, greet, Tally } from "{{.Slug}}/native";
+
+function App() {
+  const tally = new Tally();
+  const count = signal(tally.count);
+  return (
+    <View class="flex-1 gap-4 p-6">
+      <Text class="text-3xl font-bold">{greet("{{.Name}}")}</Text>
+      <Badge testID="presses" text={`Pressed ${count()} ${count() === 1 ? "time" : "times"}`} />
+      <View
+        role="button"
+        accessibilityLabel="Press me"
+        onPress={() => count.set(tally.add(1))}
+        class="self-start rounded-lg bg-blue-600 px-4 py-2 active:opacity-80"
+      >
+        <Text class="text-white">Press me</Text>
+      </View>
+    </View>
+  );
+}
+
+mount(App);

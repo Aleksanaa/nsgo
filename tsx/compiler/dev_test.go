@@ -35,7 +35,7 @@ mount(() => <Text>Second</Text>);`)}}, "App.tsx")
 		case <-r.Context().Done():
 		}
 	})
-	mux.HandleFunc("/_nsgo/bundle", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, next) })
+	mux.HandleFunc("/_nsgo/plugin/tsx/App.tsx", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, next) })
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 	defer srv.CloseClientConnections()
@@ -44,6 +44,6 @@ mount(() => <Text>Second</Text>);`)}}, "App.tsx")
 	app := nsgotest.Start(t, App(fstest.MapFS{"App.tsx": {Data: []byte(`import { mount, Text } from "nsgo";
 mount(() => <Text>First</Text>);`)}}, "App.tsx"))
 	app.WaitFor("text:First", time.Second)
-	send <- "bundle App.tsx"
+	send <- "tsx App.tsx"
 	app.WaitFor("text:Second", 2*time.Second)
 }

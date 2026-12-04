@@ -35,9 +35,9 @@ go tool nsgo init
 | `nsgo.yaml` | アプリの名前、ID、バージョン、ターゲット |
 | `.gitignore` | `nsgo` が書き込む `.nsgo/` と `dist/` を無視する。ディレクトリにすでにある `.gitignore` はそのまま残る |
 
-代わりに `go tool nsgo init -template tsx` とすると TSX アプリが生成され、`-template mixed` とすると、TSX エントリから独自の Go コンポーネントを利用する Go アプリが生成されます。
+代わりに `go tool nsgo init -template github.com/nsgo-dev/nsgo#tsx` とすると TSX アプリが生成され、`-template github.com/nsgo-dev/nsgo#tsx-mixed` とすると、TSX エントリから独自の Go コンポーネントを利用する Go アプリが生成されます。
 
-引数が 2 つのときは、テンプレートとディレクトリです。`nsgo init tsx hello` は `nsgo init -template tsx hello` と同じです。組み込みでもモジュールパスでもないテンプレート名（`platformer2d` など）は、[NSGo Game](https://github.com/nsgo-dev/game) の同名のテンプレート、つまりモジュール `github.com/nsgo-dev/game/template/<name>` を指し、`@version` を付けられます：`nsgo init platformer2d mygame`。
+引数が 2 つのときは、テンプレートとディレクトリです。`nsgo init platformer2d hello` は `nsgo init -template platformer2d hello` と同じです。組み込みでもモジュールパスでもないテンプレート名（`platformer2d` など）は、[NSGo Game](https://github.com/nsgo-dev/game) の同名のテンプレート、つまりモジュール `github.com/nsgo-dev/game/template/<name>` を指し、`@version` を付けられます：`nsgo init platformer2d mygame`。
 
 ライブラリは `go get` ではなく `nsgo add <モジュール>` で追加します。書き込む前に `go.mod` と `go.sum` がどう変わるかを示し、プロジェクトの NSGo をリリース以外のバージョンに移すことはありません（[ライブラリの追加](building.md#ライブラリの追加)）。
 

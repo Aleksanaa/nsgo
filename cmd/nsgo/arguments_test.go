@@ -154,7 +154,7 @@ func TestTestTakesPackagePatterns(t *testing.T) {
 	}
 }
 
-// testEntry takes an app's directory, a TSX entry, or another Go module's directory whole, and leaves the current module's packages to their patterns.
+// testsOwnDir takes an app's directory, a plugin's entry, or another Go module's directory whole, and leaves the current module's packages to their patterns.
 func TestTestEntryTakesAnAppButNotAModule(t *testing.T) {
 	dir := t.TempDir()
 	outside := t.TempDir()
@@ -162,6 +162,8 @@ func TestTestEntryTakesAnAppButNotAModule(t *testing.T) {
 		"go.mod":            "module rootmod\n\ngo 1.26\n",
 		"pkg/pkg.go":        "package pkg\n",
 		"app/nsgo.yaml":     "name: App\n",
+		"app/App.tsx":       "",
+		"pkg/pkg_test.go":   "package pkg\n",
 		"nested/go.mod":     "module nestedmod\n\ngo 1.26\n",
 		"nested/sub/sub.go": "package sub\n",
 	})
@@ -180,12 +182,14 @@ func TestTestEntryTakesAnAppButNotAModule(t *testing.T) {
 		{"./app", true},
 		{"./app/...", true},
 		{"./app/App.tsx", true},
+		{"./app/Missing.tsx", false},
+		{"./pkg/pkg_test.go", false},
 		{"./nested", true},
 		{"./nested/sub", true},
 		{outside, true},
 	} {
-		if got := testEntry(tc.path); got != tc.want {
-			t.Errorf("testEntry(%q) = %v, want %v", tc.path, got, tc.want)
+		if got := testsOwnDir(tc.path); got != tc.want {
+			t.Errorf("testsOwnDir(%q) = %v, want %v", tc.path, got, tc.want)
 		}
 	}
 }

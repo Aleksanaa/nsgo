@@ -32,11 +32,12 @@
 //
 // The app's own page, nsgo build's index.html, opens on its launch screen, a .nsgo-launch element holding the bar: mount fills the bar and fades the screen out once the app draws its first frame. An onProgress takes the screen away at once, leaving the page's background, so the page draws its own.
 //
-// A release's nsgo.json names the scripts of the app's realm: mount loads
-// them into an iframe of the page's own before the app starts, so a
+// A release's nsgo.json names the scripts of the app's realm, which its
+// plugins give, such as TSX's runtime and bundles: mount loads them into an
+// iframe of the page's own before the app starts, so a
 // Content-Security-Policy that allows no 'unsafe-eval' runs the app
-// (docs/architecture/tsx.md). The iframe is the page's global named
-// NSGO_REALM, which the runtime adopts.
+// (docs/architecture/tool.md#plugins). The iframe is the page's global
+// named NSGO_REALM, which the runtime adopts.
 
 let apps = 0;
 
@@ -238,7 +239,7 @@ async function runApp(element, at, config, options, hostModule, report, shown) {
           instance: await WebAssembly.instantiate(module, go.importObject),
         }))
       : instantiateWasm(at(config.wasm), config.wasmSize, go.importObject, report),
-    config.runtime && openRealm([config.runtime, ...(config.scripts ?? [])].map(at), config.realm && at(config.realm)),
+    config.scripts?.length && openRealm(config.scripts.map(at), config.realm && at(config.realm)),
   ]);
   // The realm's scripts load before instantiation, but the global is set
   // after, as the app reads it from its first instruction.

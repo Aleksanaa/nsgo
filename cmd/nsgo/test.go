@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -232,7 +233,7 @@ func runTests(ctx context.Context, p *project, opts testOptions) error {
 	if opts.fps && !slices.Contains([]string{"macos", "windows", "linux", "ios_simulator", "web", "android"}, opts.target) {
 		return errors.New("test: -fps goes with -target macos, windows, linux, ios_simulator, web or android, whose monitors it reads")
 	}
-	if opts.bench != "" && (opts.target != "" || p.steps != nil) {
+	if opts.bench != "" && (opts.target != "" || p.testEntry != nil) {
 		return errors.New("test: -bench runs headless, on the package's tests")
 	}
 	if filepath.IsAbs(opts.screenshots) {
@@ -253,8 +254,12 @@ func runTests(ctx context.Context, p *project, opts testOptions) error {
 		return err
 	}
 	defer os.RemoveAll(workDir)
-	if p.steps != nil {
-		opts.run = "^" + stepsTest + "$"
+	if p.testEntry != nil {
+		_, tests, err := p.pluginTests(ctx)
+		if err != nil {
+			return err
+		}
+		opts.run = testsPattern(tests)
 	}
 	args := []string{"test", "-json"}
 	// The run's own variables, which js/wasm test binaries keep as nsgo runs them (wasmexec.go).
@@ -288,19 +293,12 @@ func runTests(ctx context.Context, p *project, opts testOptions) error {
 		// Traces print as the tests run; -v keeps go test from hiding them.
 		args = append(args, "-v", "-count=1")
 	}
-	tsxTest, err := p.tsxTestFile()
+	// The plugins' tests, such as a TSX app's *.test.tsx, are files they add.
+	overlayFlags, err := p.testOverlay(ctx)
 	if err != nil {
 		return err
 	}
-	var overlayFlags []string
-	if tsxTest != "" {
-		ov, err := p.overlay(map[string]string{"zz_nsgo_tsx_test.go": tsxTest})
-		if err != nil {
-			return err
-		}
-		overlayFlags = []string{"-overlay", ov}
-		args = append(args, overlayFlags...)
-	}
+	args = append(args, overlayFlags...)
 	// Keep core's graph ownership checks even when the command line replaces the app's tags.
 	runTags, flags, listFlags, profile := testTagArgs(p.Dir, tags, opts.args)
 	command := func(patterns []string, tags, testFlags []string) (*exec.Cmd, error) {
@@ -345,7 +343,7 @@ func runTests(ctx context.Context, p *project, opts testOptions) error {
 	}
 	// As check does, NSGo's own repository also tests the dev client, whose files build only with nsgodev, unless the run's tags already include it; there are no automation-only dev tests. Its coverage profile goes to a file of its own, appended to the run's once both have ended, since go test would overwrite the first run's.
 	var cover, devCover string
-	if dev, ok := devClientPattern(p.Dir); ok && p.steps == nil && !slices.Contains(runTags, "nsgodev") && runCovers(ctx, p.Dir, opts.patterns, nsgoModule+"/internal/dev") {
+	if dev, ok := devClientPattern(p.Dir); ok && p.testEntry == nil && !slices.Contains(runTags, "nsgodev") && runCovers(ctx, p.Dir, opts.patterns, nsgoModule+"/internal/dev") {
 		if profile != "" {
 			f, err := os.CreateTemp("", "nsgo-dev-*.cover")
 			if err != nil {
@@ -550,16 +548,17 @@ func splitTestArgs(rest []string) (patterns []string, args []string) {
 	return patterns, rest
 }
 
-// testEntry reports whether path names a project a run loads as its own
-// directory rather than as a Go package pattern in the current module: a TSX
-// entry, an app directory holding nsgo.yaml, or an existing directory in a
-// different Go module (or outside the current module, such as ./benchmark).
-func testEntry(path string) bool {
-	return testEntryIn(".", path)
+// testsOwnDir reports whether path names a project a run loads as its own
+// directory rather than as a Go package pattern in the current module: a
+// plugin's entry, a file other than Go's, an app directory holding nsgo.yaml,
+// or an existing directory in a different Go module (or outside the current
+// module, such as ./benchmark).
+func testsOwnDir(path string) bool {
+	return testsOwnDirIn(".", path)
 }
 
-func testEntryIn(cwd, path string) bool {
-	if ext := filepath.Ext(path); ext == ".tsx" || ext == ".ts" {
+func testsOwnDirIn(cwd, path string) bool {
+	if entryFile(cwd, path) {
 		return true
 	}
 	dir := treeOf(path)
@@ -607,32 +606,54 @@ func realPath(dir string) string {
 	return abs
 }
 
+// entryFile reports whether path, from cwd, is a file a plugin may run as an entry (nsgo test <file>): one of the app's files other than Go's.
+func entryFile(cwd, path string) bool {
+	if filepath.Ext(path) == ".go" || strings.HasSuffix(path, "...") {
+		return false
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(cwd, path)
+	}
+	fi, err := os.Stat(path)
+	return err == nil && fi.Mode().IsRegular()
+}
+
+// testEntry is what nsgo test <file> runs: a file of the app, relative to its directory, which a plugin runs with the steps standard input held.
+type testEntry struct{ entry, steps string }
+
 // loadForTest reads the app's nsgo.yaml; a directory without one still
 // has tests to run headless. dir may end in /..., as go's patterns do,
-// which names the same tree. Given an app's TSX entry, it reads its
-// directory's, and the steps standard input holds, none from a terminal.
+// which names the same tree. Given a file of an app, which a plugin runs as
+// an entry, it reads its directory's, and the steps standard input holds,
+// none from a terminal.
 func loadForTest(dir string, stdin *os.File) (*project, error) {
 	dir = treeOf(dir)
-	if ext := filepath.Ext(dir); (ext == ".tsx" || ext == ".ts") && !strings.HasSuffix(dir, ".test"+ext) {
-		if fi, err := os.Stat(dir); err != nil || fi.IsDir() {
-			return nil, fmt.Errorf("test: no entry %s", dir)
-		}
+	if entryFile(".", dir) {
 		p, err := loadForTest(filepath.Dir(dir), nil)
 		if err != nil {
 			return nil, err
 		}
-		s := &steps{entry: filepath.ToSlash(filepath.Base(dir))}
+		e := &testEntry{entry: filepath.ToSlash(filepath.Base(dir))}
 		if fi, err := stdin.Stat(); err == nil && fi.Mode()&os.ModeCharDevice == 0 {
 			b, err := io.ReadAll(stdin)
 			if err != nil {
 				return nil, fmt.Errorf("test: the steps of standard input: %w", err)
 			}
-			s.src = string(b)
+			e.steps = string(b)
 		}
-		p.steps = s
+		p.testEntry = e
 		return p, nil
 	}
 	return loadOrDir(dir)
+}
+
+// testsPattern is the -run pattern running tests alone.
+func testsPattern(tests []string) string {
+	quoted := make([]string, len(tests))
+	for i, t := range tests {
+		quoted[i] = regexp.QuoteMeta(t)
+	}
+	return "^(" + strings.Join(quoted, "|") + ")$"
 }
 
 // treeOf is the directory a go pattern ending in /... names, or dir.

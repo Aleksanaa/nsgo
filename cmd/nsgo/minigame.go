@@ -91,13 +91,6 @@ func buildMiniGame(ctx context.Context, p *project, mg miniGamePlatform, dir str
 	if err != nil {
 		return err
 	}
-	tsx, err := linkedDir(ctx, p, env, "github.com/nsgo-dev/nsgo/tsx", minigameTags...)
-	if err != nil {
-		return err
-	}
-	if tsx != "" {
-		return fmt.Errorf("mini games run Go apps alone: this app links package tsx: %w", errors.ErrUnsupported)
-	}
 	use := ""
 	if w := p.MiniGame.WebGL; w == nil || !*w {
 		if use, err = shaderUse(ctx, p, env, minigameTags...); err != nil {

@@ -5,7 +5,6 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -129,15 +128,6 @@ func buildMiniProgram(ctx context.Context, p *project, mp miniProgramPlatform, d
 	env, err := miniProgramJSONEnv(ctx, p.Dir, []string{"GOOS=js", "GOARCH=wasm"})
 	if err != nil {
 		return err
-	}
-	// A mini program runs no code it did not ship, which the page's
-	// engine would, and moejs does not fit in its package.
-	tsx, err := linkedDir(ctx, p, env, "github.com/nsgo-dev/nsgo/tsx", miniprogramTags...)
-	if err != nil {
-		return err
-	}
-	if tsx != "" {
-		return fmt.Errorf("mini programs run Go apps alone: this app links package tsx: %w", errors.ErrUnsupported)
 	}
 	if use, err := shaderUse(ctx, p, env, miniprogramTags...); err != nil {
 		return err

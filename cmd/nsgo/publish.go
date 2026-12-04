@@ -8,9 +8,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -217,6 +222,66 @@ func publishEntry(dir, entry string) (string, error) {
 		return entries[0], nil
 	}
 	return "", fmt.Errorf("publish: the app runs %s; name one with -entry", strings.Join(entries, ", "))
+}
+
+// The TSX entries the main package names, which publish compiles one of: compiler.App(src, "App.tsx").
+
+const compilerPath = "github.com/nsgo-dev/nsgo/tsx/compiler"
+
+// tsxEntries are the entries the main package in dir passes to
+// compiler.App as string literals, relative to dir.
+func tsxEntries(dir string) ([]string, error) {
+	matches, _ := filepath.Glob(filepath.Join(dir, "*.go"))
+	return tsxEntriesIn(matches)
+}
+
+func tsxEntriesIn(matches []string) ([]string, error) {
+	fset := token.NewFileSet()
+	seen := map[string]bool{}
+	var out []string
+	for _, file := range matches {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, file, nil, parser.SkipObjectResolution)
+		if err != nil {
+			return nil, err
+		}
+		name := ""
+		for _, imp := range f.Imports {
+			if p, _ := strconv.Unquote(imp.Path.Value); p == compilerPath {
+				name = "compiler"
+				if imp.Name != nil {
+					name = imp.Name.Name
+				}
+			}
+		}
+		if name == "" || name == "_" {
+			continue
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok || len(call.Args) != 2 {
+				return true
+			}
+			sel, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok || sel.Sel.Name != "App" {
+				return true
+			}
+			if id, ok := sel.X.(*ast.Ident); !ok || id.Name != name {
+				return true
+			}
+			if lit, ok := call.Args[1].(*ast.BasicLit); ok && lit.Kind == token.STRING {
+				if entry, err := strconv.Unquote(lit.Value); err == nil && !seen[entry] {
+					seen[entry] = true
+					out = append(out, entry)
+				}
+			}
+			return true
+		})
+	}
+	sort.Strings(out)
+	return out, nil
 }
 
 func writePackage(out string, data []byte, what string) error {

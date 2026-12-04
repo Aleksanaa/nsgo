@@ -89,7 +89,7 @@
 ```sh
 brew install nsgo-dev/tap/nsgo
 curl -fsSL https://nsgo.dev/install.sh | sh # Homebrew を使わない場合（macOS と Linux）
-nsgo init -module example.com/hello hello   # TSX アプリなら -template tsx
+nsgo init -module example.com/hello hello   # TSX アプリなら -template github.com/nsgo-dev/nsgo#tsx
 cd hello
 nsgo dev    # ほかで実行するなら -target web、ios_simulator、tvos_simulator、watchos_simulator、android、miniprogram_wechat
 nsgo doctor # このマシンでビルド・実行できるターゲットと、ほかのターゲットに足りないもの

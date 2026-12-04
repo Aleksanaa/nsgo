@@ -304,28 +304,3 @@ func TestReleaseTagsVetBothVariants(t *testing.T) {
 		t.Fatalf("default variant: %v", err)
 	}
 }
-
-func TestReleaseTagsSelectTSXEntries(t *testing.T) {
-	t.Setenv("GOFLAGS", "")
-	dir := t.TempDir()
-	writeFiles(t, dir, map[string]string{
-		"go.mod":      "module releasefixture\n\ngo 1.26\n",
-		"local.go":    "//go:build !release\n\npackage main\ninvalid syntax that a release build should never parse\n",
-		"release.go":  "//go:build release\n\npackage main\nimport \"" + compilerPath + "\"\nvar _ = compiler.App(src, \"Release.tsx\")\n",
-		"Release.tsx": "import { mount, Text } from 'nsgo'; mount(() => <Text>Release</Text>);\n",
-	})
-	p := &project{Dir: dir, buildReleaseTags: true, buildEmbed: true}
-	p.Build.ReleaseTags = []string{"release"}
-	tags, err := goTags(t.Context(), p, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	bundle, err := p.bundleFile(t.Context(), nil, tags, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	source, err := os.ReadFile(bundle)
-	if err != nil || !strings.Contains(string(source), `compiler.Bundled("Release.tsx", `) {
-		t.Fatalf("generated bundle = %s, %v", source, err)
-	}
-}

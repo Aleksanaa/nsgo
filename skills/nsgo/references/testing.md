@@ -151,4 +151,4 @@ Use `app.Surface("id:palette").WindowState()` on macOS, Windows or Linux to asse
 
 ## TSX
 
-A TSX app's `*.test.tsx` files, written with `nsgo/test`, run with its Go tests under `nsgo test`.
+A TSX app's `*.test.tsx` files, written with `nsgo/test`, run with its Go tests under `nsgo test` once the app enables the [TSX plugin](https://nsgo.dev/docs/tsx.md#the-tsx-plugin), as does `nsgo test App.tsx < steps.ts`.

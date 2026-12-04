@@ -3,8 +3,6 @@ package main
 import (
 	"context"
 	"crypto/ed25519"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -13,6 +11,7 @@ import (
 	"strings"
 
 	projectcfg "github.com/nsgo-dev/nsgo/project"
+	"github.com/nsgo-dev/nsgo/toolplugin"
 )
 
 // Type aliases for nsgo.yaml's nested config types, which live in package project.
@@ -71,9 +70,6 @@ type project struct {
 	devLayout string
 	// devAutomation links the agent nsgo dev -automation drives the app through (package nsgotest), with the nsgoautomation tag.
 	devAutomation bool
-	// devLimits runs a TSX app sandboxed, as tsx.View would, within these limits
-	// (tsx.ParseLimits) and its capabilities: nsgo dev -limits sets it.
-	devLimits string
 	// buildRun starts the package built for this machine afterwards (-run),
 	// on buildDevice (-device), an iPhone signed for buildTeam (-team);
 	// buildEmbed packages the app for host apps of their own (-embed).
@@ -99,11 +95,21 @@ type project struct {
 	// module's root, that nsgo test and nsgo check take as a tree of
 	// packages.
 	bare bool
-	// steps, when set, are what nsgo test <entry> runs in place of the
-	// package's tests: the steps of standard input on the app at entry.
-	steps *steps
-	// split, set while a web release builds, holds its split bundles.
-	split *splitBundles
+	// testEntry, when set, is what nsgo test <file> runs in place of the
+	// package's tests: a plugin's entry, with the steps of standard input.
+	testEntry *testEntry
+	// pluginFlags are -plugin's name.setting=value flags, and pluginList the
+	// plugins nsgo.yaml enables, once pluginsResolved (plugins).
+	pluginFlags     []string
+	pluginList      []*plugin
+	pluginsResolved bool
+	// pluginTestCache holds the plugins' test files for a test build and a
+	// headless run (pluginTests).
+	pluginTestCache map[bool]pluginTestFiles
+	// site is set while a web release builds, and pluginWeb then holds the
+	// files its plugins give its site.
+	site      bool
+	pluginWeb []toolplugin.Web
 	// clipParent is the app's ID when this is its App Clip's project
 	// (clipProject), and parentClip the app's app_clip.
 	clipParent string
@@ -240,7 +246,7 @@ func (p *project) ldflags(extra ...string) string {
 		flags += fmt.Sprintf(" -X %s.appearance=%s", pkg, p.Appearance)
 	}
 	if p.devURL != "" {
-		flags += fmt.Sprintf(" -X '%s.devServer=%s' -X '%s.devServer=%s'", devPkg, p.devURL, compilerPath, p.devURL)
+		flags += fmt.Sprintf(" -X '%s.devServer=%s'", devPkg, p.devURL)
 	}
 	if p.devClient && p.devTrace {
 		flags += fmt.Sprintf(" -X %s.devTrace=1", devPkg)
@@ -256,13 +262,6 @@ func (p *project) ldflags(extra ...string) string {
 	}
 	if p.devClient && p.devLayout != "" {
 		flags += fmt.Sprintf(" -X %s.devLayout=%s", devPkg, p.devLayout)
-	}
-	if p.devClient && p.devLimits != "" {
-		flags += fmt.Sprintf(" -X '%s.devLimits=%s'", compilerPath, p.devLimits)
-		if caps, _ := p.capabilities(); caps != nil {
-			data, _ := json.Marshal(caps)
-			flags += fmt.Sprintf(" -X %s.devCapabilities=%s", compilerPath, base64.RawURLEncoding.EncodeToString(data))
-		}
 	}
 	if p.Release {
 		flags += fmt.Sprintf(" -X %s.appRelease=1 -s -w", corePath)

@@ -57,8 +57,8 @@ func TestSuiteShardsCoverEveryPackage(t *testing.T) {
 			t.Errorf("the %q shard lists no packages", shard.Name)
 			continue
 		}
-		if len(list) == 1 && testEntryIn("../..", list[0]) {
-			t.Errorf("the %q shard (%q) is a single testEntry path and would not be expanded as a package pattern", shard.Name, list[0])
+		if len(list) == 1 && testsOwnDirIn("../..", list[0]) {
+			t.Errorf("the %q shard (%q) is a single path testsOwnDir takes and would not be expanded as a package pattern", shard.Name, list[0])
 		}
 		packages := goList(t, list...)
 		if slices.Contains(packages, dev) {

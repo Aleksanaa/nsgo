@@ -35,9 +35,9 @@ go tool nsgo init
 | `nsgo.yaml` | O nome, id, versão e alvos do app |
 | `.gitignore` | Ignora `.nsgo/` e `dist/`, que o `nsgo` escreve; um `.gitignore` que já esteja no diretório é mantido |
 
-`go tool nsgo init -template tsx` cria um app em TSX, e `-template mixed` cria um app em Go cuja entrada em TSX utiliza componentes próprios escritos em Go.
+`go tool nsgo init -template github.com/nsgo-dev/nsgo#tsx` cria um app em TSX, e `-template github.com/nsgo-dev/nsgo#tsx-mixed` cria um app em Go cuja entrada em TSX utiliza componentes próprios escritos em Go.
 
-Dois argumentos são o modelo e o diretório: `nsgo init tsx hello` equivale a `nsgo init -template tsx hello`. Um nome de modelo que não é embutido nem um caminho de módulo, como `platformer2d`, é o modelo com esse nome do [NSGo Game](https://github.com/nsgo-dev/game), o módulo `github.com/nsgo-dev/game/template/<name>`, com um `@version` opcional: `nsgo init platformer2d mygame`.
+Dois argumentos são o modelo e o diretório: `nsgo init platformer2d hello` equivale a `nsgo init -template platformer2d hello`. Um nome de modelo que não é embutido nem um caminho de módulo, como `platformer2d`, é o modelo com esse nome do [NSGo Game](https://github.com/nsgo-dev/game), o módulo `github.com/nsgo-dev/game/template/<name>`, com um `@version` opcional: `nsgo init platformer2d mygame`.
 
 Adicione bibliotecas com `nsgo add <módulo>` em vez de `go get`: ele mostra o que `go.mod` e `go.sum` receberiam antes de gravá-los e nunca tira o NSGo do projeto de suas versões publicadas ([Adicionar bibliotecas](building.md#adicionar-bibliotecas)).
 

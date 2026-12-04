@@ -33,7 +33,24 @@ function App() {
 mount(App);
 ```
 
-`nsgo init -template tsx` 会写出这样一个应用，`examples/tsx` 也是一个例子。`nsgo dev` 和 `nsgo build` 会提前编译 TSX，所以发布的包里不带编译器；`go run` 和 `go test` 则在应用启动时编译。两种方式都不需要 Node。
+`nsgo init -template github.com/nsgo-dev/nsgo#tsx` 会写出这样一个应用，`examples/tsx` 也是一个例子。启用 TSX 插件后，`nsgo dev` 和 `nsgo build` 会提前编译 TSX，所以发布的包里不带编译器；`go run` 和 `go test` 则在应用启动时编译。两种方式都不需要 Node。
+
+## TSX 插件
+
+`nsgo` 工具通过 TSX 插件构建、运行、检查和测试应用的 TSX。插件是一个 Go 工具，应用的模块像钉住 `nsgo` 一样钉住它（[插件](building.md#插件)）。模板已经启用了它；其他应用把它加入 `go.mod`：
+
+```sh
+go get -tool github.com/nsgo-dev/nsgo/tsx/cmd/nsgo-tsx
+```
+
+并在 `nsgo.yaml` 中启用：
+
+```yaml
+plugins:
+  github.com/nsgo-dev/nsgo/tsx/cmd/nsgo-tsx:
+```
+
+启用后，`nsgo build` 和 `nsgo dev` 提前编译应用的 TSX，`nsgo dev` 保存 TSX 时不构建 Go 就重新加载，`nsgo check` 对它做类型检查，`nsgo test` 运行它的 `*.test.tsx` 文件。它的 `limits` 设置让应用在 `nsgo dev` 下像 `tsx.View` 运行包那样运行：使用默认限制（`limits: default`）或给定的限制（`limits: nodes=1000,call=500ms`），并受 `nsgo.yaml` 声明的能力约束；`nsgo dev -plugin tsx.limits=default` 只为一次运行设置它。小程序和小游戏拒绝链接了 `tsx` 的应用。
 
 ## 组件与模块
 
@@ -101,7 +118,7 @@ core.Catch{Try: view.Render, Fallback: failed}
 trust.Accept(p) // 运行之后，更旧的构建会被拒绝
 ```
 
-`Sandbox.Grant` 让它得到比声明更少的权限，`Sandbox.Limits` 设置其他时间预算和配额，`Sandbox.Modules` 给它 NSGo 自带之外的 Go 函数和组件。它的快捷键、返回处理器和导航栈只在键盘焦点位于它的视图内时生效；它自己移动焦点（`focus()`、`autoFocus`、`Keyboard.dismiss`、`setAccessibilityFocus`）也只在焦点已在其中、或响应用户在其中的按压时才生效。它显示在自己的视图中，这个视图占满且不超出父视图给它的空间，并裁剪它的内容，菜单、弹出框和提示也在其中；放在滚动视图中时，用一个视图包住它，它才会按内容的高度显示。它的对话框、警告框、上下文菜单和读屏播报也只按同样的规则显示；即使它不移除自己的对话框，返回也会关闭它。`View.Export` 指定包的入口模块导出的一个组件，显示它而不是入口挂载的根，此时入口的 `mount` 既不渲染也不运行它的组件，并把 `View.Props` 作为它的 props；`View.Props` 是可以 JSON 编码的 map，每个视图各得一份副本。这样一个包能提供多个视图，各有自己的状态，权限和限额都相同；导出不存在时以 `tsx.ErrNoViewExport` panic，导出的不是函数时以 `tsx.ErrViewExportNotComponent` panic。入口导出函数的包是函数型插件：`tsx.Load(cx, p, tsx.Sandbox{})` 在调用方的 goroutine 上同步运行它而不显示，要求 `cx` 属于一个视图树，否则返回 `tsx.ErrNoTree`；入口模块加载时抛出错误则返回这个错误，`Plugin.Call` 调用这些函数。`nsgo dev -limits` 像这样的视图一样运行应用，`nsgo revoke` 签署吊销发布密钥和包的列表，供 `Trust.UpdateRevocations` 使用。`examples/plugins` 会请用户授予包声明的权限，再安装并运行它。`Limits.Memory`（默认 64 MiB）在原生平台上限制包的 JavaScript 在运行时启动时已占用的内存之外所保留的内存，对象、闭包、字符串、数组和缓冲区一视同仁。`-limits` 中的 `memory=<bytes>` 可调整预算，`memory=0` 关闭限制。超出预算时，引擎会从包的全局对象和宿主持有的值出发测量仍可达的内存，保留过多的包会以 `ERR_NSH_QUOTA_EXCEEDED`、资源 `memory` 停止。事先知道分配大小的内置函数（如 `new ArrayBuffer`、类型化数组或 `repeat`）则改为抛出可捕获的 `RangeError`，内置函数分配的内存在其返回后才计入。浏览器使用自己的堆。自己用 `pkg.Build` 签名包的应用，或用 `nsgo publish -extra <文件>` 放入该文件内容的应用，可以把自己的元数据放进 `pkg.Contents.Extra`，例如插件要加到菜单里的项：它和包一起签名，`Verify` 原样以 `p.Extra` 返回，由应用自己解析，因此应用无需运行包的代码就能读到它。
+`Sandbox.Grant` 让它得到比声明更少的权限，`Sandbox.Limits` 设置其他时间预算和配额，`Sandbox.Modules` 给它 NSGo 自带之外的 Go 函数和组件。它的快捷键、返回处理器和导航栈只在键盘焦点位于它的视图内时生效；它自己移动焦点（`focus()`、`autoFocus`、`Keyboard.dismiss`、`setAccessibilityFocus`）也只在焦点已在其中、或响应用户在其中的按压时才生效。它显示在自己的视图中，这个视图占满且不超出父视图给它的空间，并裁剪它的内容，菜单、弹出框和提示也在其中；放在滚动视图中时，用一个视图包住它，它才会按内容的高度显示。它的对话框、警告框、上下文菜单和读屏播报也只按同样的规则显示；即使它不移除自己的对话框，返回也会关闭它。`View.Export` 指定包的入口模块导出的一个组件，显示它而不是入口挂载的根，此时入口的 `mount` 既不渲染也不运行它的组件，并把 `View.Props` 作为它的 props；`View.Props` 是可以 JSON 编码的 map，每个视图各得一份副本。这样一个包能提供多个视图，各有自己的状态，权限和限额都相同；导出不存在时以 `tsx.ErrNoViewExport` panic，导出的不是函数时以 `tsx.ErrViewExportNotComponent` panic。入口导出函数的包是函数型插件：`tsx.Load(cx, p, tsx.Sandbox{})` 在调用方的 goroutine 上同步运行它而不显示，要求 `cx` 属于一个视图树，否则返回 `tsx.ErrNoTree`；入口模块加载时抛出错误则返回这个错误，`Plugin.Call` 调用这些函数。`nsgo dev -plugin tsx.limits=default` 像这样的视图一样运行应用（[TSX 插件](#tsx-插件)），`nsgo revoke` 签署吊销发布密钥和包的列表，供 `Trust.UpdateRevocations` 使用。`examples/plugins` 会请用户授予包声明的权限，再安装并运行它。`Limits.Memory`（默认 64 MiB）在原生平台上限制包的 JavaScript 在运行时启动时已占用的内存之外所保留的内存，对象、闭包、字符串、数组和缓冲区一视同仁。插件 `limits` 中的 `memory=<bytes>` 可调整预算，`memory=0` 关闭限制。超出预算时，引擎会从包的全局对象和宿主持有的值出发测量仍可达的内存，保留过多的包会以 `ERR_NSH_QUOTA_EXCEEDED`、资源 `memory` 停止。事先知道分配大小的内置函数（如 `new ArrayBuffer`、类型化数组或 `repeat`）则改为抛出可捕获的 `RangeError`，内置函数分配的内存在其返回后才计入。浏览器使用自己的堆。自己用 `pkg.Build` 签名包的应用，或用 `nsgo publish -extra <文件>` 放入该文件内容的应用，可以把自己的元数据放进 `pkg.Contents.Extra`，例如插件要加到菜单里的项：它和包一起签名，`Verify` 原样以 `p.Extra` 返回，由应用自己解析，因此应用无需运行包的代码就能读到它。
 
 将 `Sandbox.DisableStorage` 设为 `true` 可禁止通过 `nsgo` 的 `Storage` 读取或写入数据。每个方法都会抛出消息为 `tsx: Storage is disabled for this sandbox` 的 `Error`，已有数据保持不变。`Limits.Storage` 为零仍表示不限制存储字节数。
 
@@ -128,4 +145,4 @@ trust.Accept(p) // 运行之后，更旧的构建会被拒绝
 
 ## 编辑器与测试
 
-继承 `.nsgo/tsconfig.json` 的 `tsconfig.json` 为编辑器提供 TSX 的类型，这些类型由 `nsgo dev` 和 `nsgo check` 写出。应用旁边用 `nsgo/test` 编写的 `*.test.tsx` 文件会随 Go 测试一起运行（[测试](testing.md)）。
+继承 `.nsgo/tsconfig.json` 的 `tsconfig.json` 为编辑器提供 TSX 的类型，这些类型由 TSX 插件在 `nsgo dev` 和 `nsgo check` 中写出。应用旁边用 `nsgo/test` 编写的 `*.test.tsx` 文件会随 Go 测试一起运行（[测试](testing.md)）。
