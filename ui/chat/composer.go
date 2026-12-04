@@ -46,14 +46,21 @@ type Composer struct {
 	PasteBehavior core.PasteBehavior
 	// AutoFocus focuses the editor as the composer mounts, as core.Input's.
 	AutoFocus bool
+	// Ref is the editor's, so Ref.Focus focuses it and core.FocusedRef returns it while it has the focus.
+	Ref *core.Ref
+	// OnFocus, OnBlur, OnSelectionChange and OnCaretMove are the editor's, as core.Input's; the card's border still follows the focus.
+	OnFocus, OnBlur   func()
+	OnSelectionChange func(core.TextRange)
+	OnCaretMove       func(core.CaretEvent)
 	// SendDisabled holds Send while attachments are prepared, and
 	// StopDisabled keeps Stop shown but inactive. Editing stays on.
 	SendDisabled, StopDisabled func() bool
 	// Glass puts the card on glass, for a FloatingConversation; its
 	// State measures it, for the edge's blur. The footer stays off the glass
 	// so the card stays light.
-	Glass  bool
-	State  *ConversationState
+	Glass bool
+	State *ConversationState
+	// TestID names the composer; its editor is TestID+"-input" and its suggestions TestID+"-suggestions", or "composer" and "composer-suggestions" when TestID is empty.
 	TestID string
 }
 
@@ -128,12 +135,29 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 	if cx.Env().Desktop() {
 		submit = core.SubmitBehaviorSubmit
 	}
-	editor := base.Input{Value: draft, OnChange: m.OnDraftChange, Multiline: true, SubmitBehavior: submit, Label: m.Label, Placeholder: m.Placeholder, PlaceholderFunc: m.PlaceholderFunc, TestID: "composer", Suggest: suggest, AutoFocus: m.AutoFocus,
-		OnSubmit:            func(string) { send() },
-		OnPaste:             m.OnPaste,
-		PasteBehavior:       m.PasteBehavior,
-		OnFocus:             func() { focused.Set(true) },
-		OnBlur:              func() { focused.Set(false) },
+	// Parts are named after the composer's TestID, so two composers' editors differ.
+	editorID, suggestionsID := "composer", "composer-suggestions"
+	if m.TestID != "" {
+		editorID, suggestionsID = m.TestID+"-input", m.TestID+"-suggestions"
+	}
+	editor := base.Input{Value: draft, OnChange: m.OnDraftChange, Multiline: true, SubmitBehavior: submit, Label: m.Label, Placeholder: m.Placeholder, PlaceholderFunc: m.PlaceholderFunc, TestID: editorID, Suggest: suggest, AutoFocus: m.AutoFocus, Ref: m.Ref,
+		OnSubmit:      func(string) { send() },
+		OnPaste:       m.OnPaste,
+		PasteBehavior: m.PasteBehavior,
+		OnFocus: func() {
+			focused.Set(true)
+			if m.OnFocus != nil {
+				m.OnFocus()
+			}
+		},
+		OnBlur: func() {
+			focused.Set(false)
+			if m.OnBlur != nil {
+				m.OnBlur()
+			}
+		},
+		OnSelectionChange:   m.OnSelectionChange,
+		OnCaretMove:         m.OnCaretMove,
 		OnContentSizeChange: func(s core.Size) { height.Set(min(10*chatEditorLine, max(chatEditorLine, s.Height))) },
 		Style:               core.Style{Padding: core.Edges{Top: 2, Right: 14, Left: 14}, MinHeight: core.Pt(40), FontSize: 13.5, LineHeight: chatEditorLine, TextAlignVertical: core.TextAlignVerticalTop},
 		StyleFunc: func() core.Style {
@@ -187,7 +211,7 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 	body = append(body, editor)
 	if suggest != nil {
 		// With no rows nothing shows, and Return sends. A phone's keyboard sends no arrow keys, so there a row is chosen by tapping it, which leaves the keyboard up and the field focused.
-		body = append(body, ui.SuggestList{Suggest: suggest, Placement: core.PlaceTop, LabelFunc: func() string { return opened().Label }, TestID: "composer-suggestions",
+		body = append(body, ui.SuggestList{Suggest: suggest, Placement: core.PlaceTop, LabelFunc: func() string { return opened().Label }, TestID: suggestionsID,
 			Items: func(query string) []base.SuggestItem {
 				shown = nil
 				if t := opened(); t.Suggest != nil {

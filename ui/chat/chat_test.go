@@ -363,6 +363,86 @@ func TestComposerAutoFocus(t *testing.T) {
 	}
 }
 
+// TestComposerEditorHooks gives each of two composers' editors an id of its own, puts Ref on it and reports its focus and selection.
+func TestComposerEditorHooks(t *testing.T) {
+	refs := map[string]*core.Ref{"a": new(core.Ref), "b": new(core.Ref)}
+	drafts := map[string]*core.Signal[string]{}
+	var heard []string
+	app := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+		var composers []core.Node
+		for _, id := range []string{"a", "b"} {
+			drafts[id] = core.NewSignal(cx, "")
+			composers = append(composers, Composer{Draft: drafts[id].Get, OnDraftChange: drafts[id].Set, Label: "Message " + id, SendLabel: "Send", StopLabel: "Stop", TestID: id, Ref: refs[id],
+				OnFocus: func() { heard = append(heard, id+" focus") },
+				OnBlur:  func() { heard = append(heard, id+" blur") },
+				OnSelectionChange: func(r core.TextRange) {
+					heard = append(heard, id+" select "+strconv.Itoa(r.Start)+"-"+strconv.Itoa(r.End))
+				}})
+		}
+		return core.View{Children: composers}
+	})
+	app.Type("id:a-input", "hi")
+	app.Type("id:b-input", "yo")
+	if a, b := drafts["a"].GetUntracked(), drafts["b"].GetUntracked(); a != "hi" || b != "yo" {
+		t.Fatalf("drafts %q and %q", a, b)
+	}
+	if refs["a"].HoldsFocus() || !refs["b"].HoldsFocus() {
+		t.Fatalf("a holds the focus %v, b %v", refs["a"].HoldsFocus(), refs["b"].HoldsFocus())
+	}
+	refs["a"].Focus()
+	app.Settle()
+	if !app.Find("id:a-input").Focused || !refs["a"].HoldsFocus() {
+		t.Fatal("Ref.Focus left the editor unfocused")
+	}
+	heard = nil
+	app.Select("id:a-input", 0, 1)
+	if !slices.Contains(heard, "a select 0-1") {
+		t.Fatalf("heard %q", heard)
+	}
+	app.Focus("id:b-input")
+	if !slices.Contains(heard, "a blur") || !slices.Contains(heard, "b focus") {
+		t.Fatalf("heard %q", heard)
+	}
+}
+
+// TestComposerRecallsHistory recalls the last message sent with Up, through a binding shown while the editor has the focus, when the caret starts the draft.
+func TestComposerRecallsHistory(t *testing.T) {
+	var draft *core.Signal[string]
+	history := []string{"first", "second"}
+	app := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+		draft = core.NewSignal(cx, "")
+		focused, caret := core.NewSignal(cx, false), core.NewSignal(cx, 0)
+		recall := func() {
+			if caret.GetUntracked() == 0 {
+				draft.Set(history[len(history)-1])
+			}
+		}
+		composer := Composer{Draft: draft.Get, OnDraftChange: draft.Set, Label: "Message", SendLabel: "Send", StopLabel: "Stop", TestID: "main",
+			OnFocus: func() { focused.Set(true) }, OnBlur: func() { focused.Set(false) },
+			OnSelectionChange: func(r core.TextRange) { caret.Set(r.Start) }}
+		return core.View{Children: []core.Node{composer, core.Input{TestID: "other", Label: "Other"}, core.Show{When: focused.Get, Then: func(cx *core.Scope) core.Node {
+			cx.OnKeyWith("up", core.KeyOptions{When: core.KeyAlways}, recall)
+			return nil
+		}}}}
+	})
+	app.Type("id:main-input", "hi")
+	app.Key("up")
+	if got := draft.GetUntracked(); got != "hi" {
+		t.Fatalf("Up past the start recalled %q", got)
+	}
+	app.Select("id:main-input", 0, 0)
+	app.Key("up")
+	if got := draft.GetUntracked(); got != "second" {
+		t.Fatalf("draft %q, want second", got)
+	}
+	draft.Set("")
+	app.Focus("id:other")
+	app.Key("up")
+	if got := draft.GetUntracked(); got != "" {
+		t.Fatalf("Up in another field recalled %q", got)
+	}
+}
+
 // TestComposerPasteBehavior inserts a paste into the draft by default and, with PasteReport, only reports it to OnPaste.
 func TestComposerPasteBehavior(t *testing.T) {
 	for _, tc := range []struct {
