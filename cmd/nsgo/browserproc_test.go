@@ -93,7 +93,7 @@ func TestBrowserStopsWhenOwnerIsKilled(t *testing.T) {
 		if err != nil {
 			t.Fatalf("finding processes using this browser's log: %v", err)
 		}
-		for _, word := range strings.Fields(string(out)) {
+		for word := range strings.FieldsSeq(string(out)) {
 			pid, err := strconv.Atoi(word)
 			if err != nil || pid <= 0 {
 				t.Fatalf("invalid PID in log owners: %q", word)
@@ -208,8 +208,7 @@ func (owner *browserTestOwner) kill(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-owner.done
-	var exit *exec.ExitError
-	if !errors.As(owner.waitErr, &exit) {
+	if _, ok := errors.AsType[*exec.ExitError](owner.waitErr); !ok {
 		t.Fatalf("killed browser owner exited with %v, want a process failure", owner.waitErr)
 	}
 }
