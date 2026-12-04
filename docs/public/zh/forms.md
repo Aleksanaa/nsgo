@@ -23,7 +23,7 @@ ui.Input{
 
 `Masked` 隐藏字符，`Readonly` 阻止编辑但文本仍可选中和复制（在小程序中仅限微信的单行字段：微信的多行字段和支付宝的字段会像 `Disabled` 一样停用，因为这些宿主无法撤销编辑），`Disabled` 停用字段，`Multiline` 让文本换行并随之增长，除非样式指定了尺寸。多行字段的各行及其占位文字都按样式的 `LineHeight` 排布，字体在每行中居中，与 `core.Text` 一致；单行字段的那一行在其高度内居中。`KeyboardType` 选择软件键盘（`core.KeyboardEmail`、`core.KeyboardNumber`、`core.KeyboardURL` 等），`AutoComplete` 告诉系统字段内容以便自动填充，`MaxLength` 限制用户输入的 UTF-16 单元数。`AutoCapitalize` 和 `NoAutoCorrect` 调整键盘行为。
 
-`OnSelectionChange` 和 `OnCaretMove` 报告选区和光标位置，用于在光标处打开菜单。`Suggest`（一个 `core.Suggest`）跟随 `@` 这类触发字符之后的查询，字段旁的 `ui.SuggestList` 在光标处为它列出候选行，可用上下方向键、回车或点按选择，`chat.Composer` 的 `Suggest` 就这样补全提及。`OnKeyPress` 听到每个按键，`OnPaste` 听到粘贴内容，`OnCompositionChange` 跟随输入法组合。`OnKeyDown` 像视图的一样，先于应用的绑定以及文本框自身的编辑、回车和 Esc 听到硬件按键，返回 true 就不再交给它们，例如对话框关闭之前文本框先在 Esc 时清空自己；输入法组合时拿走的按键仍归输入法。`ClassFunc` 添加跟随信号的类名，`PartStates` 添加 `data-*` 这类状态，与视图上的相同。
+`OnSelectionChange` 和 `OnCaretMove` 报告选区和光标位置，用于在光标处打开菜单。`Suggest`（一个 `core.Suggest`）跟随它的任一 `Triggers`（默认 `@`）之后的查询，字段旁的 `ui.SuggestList` 在光标处为它列出候选行，可用上下方向键、回车或点按选择；列表的 `OnAccept` 返回选中行要插入的文字，返回 `""` 则不插入，例如改为附加一个条目。`chat.Composer` 用 `Suggest` 补全提及，用 `Triggers` 支持其他触发字符，例如仅在草稿开头生效的 `/` 命令。`OnKeyPress` 听到每个按键，`OnPaste` 听到粘贴内容，`OnCompositionChange` 跟随输入法组合。`OnKeyDown` 像视图的一样，先于应用的绑定以及文本框自身的编辑、回车和 Esc 听到硬件按键，返回 true 就不再交给它们，例如对话框关闭之前文本框先在 Esc 时清空自己；输入法组合时拿走的按键仍归输入法。`ClassFunc` 添加跟随信号的类名，`PartStates` 添加 `data-*` 这类状态，与视图上的相同。
 
 在 iOS 和 Android 上，`cx.OnKeyWith("enter", core.KeyOptions{When: core.KeyAlways}, handler)` 会先于文本框的提交、失焦或换行处理软件键盘的 Return。`KeyAuto` 和 `KeyNotEditing` 将它留给 `SubmitBehavior`；iOS 输入法用来确认组词的 Return 仍由输入法处理。
 

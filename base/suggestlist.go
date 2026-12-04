@@ -15,11 +15,21 @@ type SuggestItem struct {
 	Disabled bool
 }
 
+// Text is what accepting the row inserts unless the list's OnAccept says otherwise: Insert, or Label when Insert is empty.
+func (it SuggestItem) Text() string {
+	if it.Insert != "" {
+		return it.Insert
+	}
+	return it.Label
+}
+
 // SuggestList shows the rows Items returns for a core.Suggest's query in an overlay at the caret, beside the field the Suggest follows, while the query is open and has rows, on the list Select and Combobox open. While it shows and no input method composes in the field, Up and Down move the highlight over the enabled rows and around the ends, Page Up and Page Down by a page, stopping at the ends, Return and Tab accept the highlighted row and Escape closes the query; the field keeps its own keys otherwise. A press accepts a row, on a desktop as the button goes down. The rows take no focus and a tap on them keeps the software keyboard up, so the field keeps the focus, and a highlight the keys move is announced while a screen reader runs. Give the field the combobox role, with Expanded following OnOpen and OnClose. It has no look.
 type SuggestList struct {
 	Suggest *core.Suggest
-	// Items returns the rows for a query. It runs untracked on the engine goroutine, once per query while the query is open; an app may memoize it.
+	// Items returns the rows for a query. It runs untracked on the engine goroutine, once per query and trigger while the query is open; an app may memoize it, and reads which trigger opened the query with Suggest.Trigger.
 	Items func(query string) []SuggestItem
+	// OnAccept hears an enabled row accepted, by a key or a press, and returns the text that replaces the trigger and the query, "" to remove them, such as for a row that attaches an item or runs a command instead; item.Text() is what is inserted when OnAccept is nil.
+	OnAccept func(item SuggestItem, index int) string
 
 	// Placement, Align, Offset and Margin place the overlay beside the caret, as core.Overlay's.
 	Placement      core.Placement
@@ -40,9 +50,10 @@ type SuggestList struct {
 
 	// OnOpen and OnClose hear the rows show and go.
 	OnOpen, OnClose func()
-	// Label names the rows' list for screen readers, apart from the field.
-	Label  string
-	TestID string
+	// Label names the rows' list for screen readers, apart from the field; LabelFunc replaces it and may change, such as with the trigger.
+	Label     string
+	LabelFunc func() string
+	TestID    string
 }
 
 // Render implements core.Node.
@@ -52,6 +63,7 @@ func (l SuggestList) Render(cx *core.Scope) core.Node {
 		if !s.Open() || l.Items == nil {
 			return nil
 		}
+		s.Trigger()
 		q := s.Query()
 		return core.Untracked(cx, func() []SuggestItem { return l.Items(q) })
 	}, nil)
@@ -95,9 +107,9 @@ func (l SuggestList) Render(cx *core.Scope) core.Node {
 		if item < 0 || item >= len(r) || r[item].Disabled {
 			return
 		}
-		text := r[item].Insert
-		if text == "" {
-			text = r[item].Label
+		text := r[item].Text()
+		if l.OnAccept != nil {
+			text = l.OnAccept(r[item], item)
 		}
 		s.Accept(text)
 	}
@@ -121,7 +133,7 @@ func (l SuggestList) Render(cx *core.Scope) core.Node {
 		}}
 	}}
 	list := listParts{list: part{Class: l.ListClass, Style: l.ListStyle}, item: parts.Of(l.ItemClass, l.ItemStyle, l.ItemStyleFunc),
-		listLabel: l.Label, keyboardTaps: core.KeyboardTapsHandled}
+		listLabel: l.Label, listLabelFunc: l.LabelFunc, keyboardTaps: core.KeyboardTapsHandled}
 	if l.RenderItem != nil {
 		list.renderItem = func(e SelectEntry) core.Node {
 			if r := rows.Get(); e.Index < len(r) {

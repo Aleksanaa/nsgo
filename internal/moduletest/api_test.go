@@ -233,7 +233,7 @@ var twinned = []string{"base.List.ListStyle", "base.Tree.ListStyle", "ui.Slider.
 // twin.
 var textFuncExceptions = strings.Fields(`
 core.AutomationTool.Description core.Composition.Text core.DataSyncNotification.Title core.HeaderSymbol.Label core.MenuItem.Label core.Notification.Title
-core.PickDirectoriesOptions.Title core.PickFilesOptions.Title core.ShareOptions.Text core.TabBarItem.Title
+core.PickDirectoriesOptions.Title core.PickFilesOptions.Title core.ShareOptions.Text core.SuggestTrigger.Text core.TabBarItem.Title
 core.SelectionBlock.Label core.SelectionBlock.Title core.SelectionInline.Label core.SelectionInline.Text core.SelectionInline.Title
 core.TextSelection.Text core.TrayOptions.Title core.WindowOptions.Title
 
@@ -250,7 +250,7 @@ base.DatePickerInput.Label base.DatePickerInput.Placeholder base.DatePickerPrese
 base.Link.Label base.Link.Hint base.List.Label
 base.Pagination.Label base.PaginationControl.Label base.CalendarControl.Label base.ResizableHandle.Label base.RadioGroup.Label base.ResizeHandle.Label
 base.Scrollbar.Label base.ScrollbarLook.Label base.SelectEntry.Title base.SelectGroup.Title base.SelectItemState.Title
-base.SelectItem.Title base.Submenu.Label base.SuggestItem.Label base.SuggestList.Label base.Switch.Hint
+base.SelectItem.Title base.Submenu.Label base.SuggestItem.Label base.Switch.Hint
 base.Table.Label base.TimeField.Label base.TimeFieldSegmentEntry.Label base.Toggle.Label base.Toggle.Hint
 base.ToggleGroup.Label base.Toolbar.Label base.ToolbarGroup.Label base.Tree.Label base.TreeEntry.Label
 base.TreeItem.Label
@@ -266,7 +266,7 @@ ui.Scrollbar.Label ui.Settings.Title ui.SettingsCategory.Title
 ui.SettingsCategory.Description ui.SettingsDialog.Label ui.SettingsGroup.Title ui.SettingsItem.Title
 ui.SettingsItem.Description ui.SidebarButton.Text ui.SidebarItem.Text
 ui.SidebarSection.Title ui.Skeleton.Label ui.Stepper.Label ui.StepperStep.Label
-ui.StepperStep.Description ui.Submenu.Text ui.SuggestList.Label ui.TagInput.Label
+ui.StepperStep.Description ui.Submenu.Text ui.TagInput.Label
 ui.TagInput.Placeholder ui.TimeField.Label ui.ToastContent.Title ui.ToastContent.Description
 ui.ToggleButton.Label ui.ToggleButton.Text ui.ToggleGroup.Label ui.Toolbar.Label ui.ToolbarGroup.Label
 ui.Tree.Label

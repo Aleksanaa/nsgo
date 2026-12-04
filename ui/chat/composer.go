@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"cmp"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -23,10 +24,12 @@ type Composer struct {
 	PlaceholderFunc func() string
 	Running         func() bool
 	OnSend, OnStop  func()
-	// Suggest offers rows for the query typed after "@" at the caret. Choosing a row replaces the "@" and the query with its Insert, or its Label when Insert is empty.
+	// Suggest offers rows for the query typed after "@" at the caret, as a Trigger of "@" that SuggestLabel names. Choosing a row replaces the "@" and the query with its Insert, or its Label when Insert is empty.
 	Suggest func(query string) []Suggestion
 	// SuggestLabel names Suggest's list for screen readers, such as "Mentions", apart from the editor's Label.
 	SuggestLabel string
+	// Triggers open lists of their own after Suggest's "@", such as commands after "/" at the draft's start, skills after "$" or issues after "#"; their texts are distinct, Suggest's among them. With no rows for a query nothing shows, and Return sends the draft, a command's included.
+	Triggers []Trigger
 	// Accessory holds controls in the card's bottom row, such as chips, and
 	// shrinks; Trailing compact ones just before Send or Stop, which do not.
 	Accessory, Trailing View
@@ -60,6 +63,20 @@ type Suggestion struct {
 	Icon func() *core.SVG
 }
 
+// Trigger is a text that opens a Composer's list of suggestions of its own.
+type Trigger struct {
+	// Text starts the query, such as "/", "@" when empty.
+	Text string
+	// AtStart opens the list only on the Text that starts the draft, as for commands.
+	AtStart bool
+	// Label names the list for screen readers, such as "Commands", apart from the editor's Label.
+	Label string
+	// Suggest offers rows for the query typed after Text at the caret.
+	Suggest func(query string) []Suggestion
+	// OnAccept hears a row chosen and returns the text that replaces Text and the query: row.Text() inserts the row as when OnAccept is nil, and "" removes them, for a row that attaches an item or runs a command instead.
+	OnAccept func(row Suggestion, index int) string
+}
+
 // Render implements core.Node.
 func (m Composer) Render(cx *core.Scope) core.Node {
 	colors := tonesOf(cx)
@@ -79,12 +96,33 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 	}
 	focused, dragging := core.NewSignal(cx, false), core.NewSignal(cx, false)
 	height := core.NewSignal(cx, core.Points(chatEditorLine))
-	// listed follows the rows showing, for the editor's Expanded, and shown is what Suggest last returned.
+	// Suggest is the first trigger, "@".
+	var triggers []Trigger
+	if m.Suggest != nil {
+		triggers = append(triggers, Trigger{Text: "@", Label: m.SuggestLabel, Suggest: m.Suggest})
+	}
+	triggers = append(triggers, m.Triggers...)
+	// listed follows the rows showing, for the editor's Expanded, and shown is what the open trigger's Suggest last returned.
 	var suggest *core.Suggest
 	var listed *core.Signal[bool]
 	var shown []Suggestion
-	if m.Suggest != nil {
-		suggest, listed = core.NewSuggest(cx, core.SuggestOptions{}), core.NewSignal(cx, false)
+	if len(triggers) > 0 {
+		opts := make([]core.SuggestTrigger, len(triggers))
+		for i, t := range triggers {
+			triggers[i].Text = cmp.Or(t.Text, "@")
+			opts[i] = core.SuggestTrigger{Text: triggers[i].Text, AtStart: t.AtStart}
+		}
+		suggest, listed = core.NewSuggest(cx, core.SuggestOptions{Triggers: opts}), core.NewSignal(cx, false)
+	}
+	// opened is the trigger the open query follows.
+	opened := func() Trigger {
+		text := suggest.Trigger()
+		for _, t := range triggers {
+			if t.Text == text {
+				return t
+			}
+		}
+		return Trigger{}
 	}
 	submit := core.SubmitBehaviorNewline
 	if cx.Env().Desktop() {
@@ -149,9 +187,12 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 	body = append(body, editor)
 	if suggest != nil {
 		// With no rows nothing shows, and Return sends. A phone's keyboard sends no arrow keys, so there a row is chosen by tapping it, which leaves the keyboard up and the field focused.
-		body = append(body, ui.SuggestList{Suggest: suggest, Placement: core.PlaceTop, Label: m.SuggestLabel, TestID: "composer-suggestions",
+		body = append(body, ui.SuggestList{Suggest: suggest, Placement: core.PlaceTop, LabelFunc: func() string { return opened().Label }, TestID: "composer-suggestions",
 			Items: func(query string) []base.SuggestItem {
-				shown = m.Suggest(query)
+				shown = nil
+				if t := opened(); t.Suggest != nil {
+					shown = t.Suggest(query)
+				}
 				out := make([]base.SuggestItem, len(shown))
 				for i, row := range shown {
 					out[i] = row.SuggestItem
@@ -163,6 +204,12 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 					return ui.IconOf(shown[i].Icon, 15, colors.Muted)
 				}
 				return nil
+			},
+			OnAccept: func(_ base.SuggestItem, i int) string {
+				if t := opened(); t.OnAccept != nil {
+					return t.OnAccept(shown[i], i)
+				}
+				return shown[i].Text()
 			},
 			OnOpen: func() { listed.Set(true) }, OnClose: func() { listed.Set(false) }})
 	}

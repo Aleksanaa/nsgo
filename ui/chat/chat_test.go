@@ -3,12 +3,14 @@ package chat
 import (
 	"os"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -565,6 +567,123 @@ func TestComposerSuggestionsFollowTheDraft(t *testing.T) {
 	app.Key("enter")
 	if draft := s.draft.GetUntracked(); draft != "" {
 		t.Fatalf("draft %q", draft)
+	}
+}
+
+// triggerStage is a composer with Suggest's files after "@" and Triggers for commands after "/" at the draft's start, skills after "$" and issues after "#", whose rows attach the issue instead of inserting it.
+type triggerStage struct {
+	// attached is the issues attached, joined by commas.
+	draft, attached *core.Signal[string]
+	accepted        []string
+	changes         int
+	sent            []string
+}
+
+func startTriggers(t *testing.T) (*nsgotest.App, *triggerStage) {
+	t.Helper()
+	s := &triggerStage{}
+	matching := func(rows ...Suggestion) func(string) []Suggestion {
+		return func(query string) []Suggestion {
+			var out []Suggestion
+			for _, row := range rows {
+				if strings.HasPrefix(row.Label, query) {
+					out = append(out, row)
+				}
+			}
+			return out
+		}
+	}
+	app := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+		s.draft, s.attached = core.NewSignal(cx, ""), core.NewSignal(cx, "")
+		return Composer{Draft: s.draft.Get, OnDraftChange: func(v string) { s.changes++; s.draft.Set(v) }, Label: "Message", SendLabel: "Send", SuggestLabel: "Files",
+			OnSend:         func() { s.sent = append(s.sent, s.draft.GetUntracked()); s.draft.Set("") },
+			Suggest:        matching(file("readme", "README.md")),
+			Attachments:    func(*core.Scope) core.Node { return core.Text{ContentFunc: s.attached.Get} },
+			HasAttachments: func() bool { return s.attached.Get() != "" },
+			Triggers: []Trigger{
+				{Text: "/", AtStart: true, Label: "Commands", Suggest: matching(Suggestion{SuggestItem: base.SuggestItem{ID: "review", Label: "review", Insert: "/review "}})},
+				{Text: "$", Label: "Skills", Suggest: matching(Suggestion{SuggestItem: base.SuggestItem{ID: "deploy", Label: "deploy"}})},
+				{Text: "#", Label: "Issues", Suggest: matching(Suggestion{SuggestItem: base.SuggestItem{ID: "issue-12", Label: "12 Crash"}}, Suggestion{SuggestItem: base.SuggestItem{ID: "issue-13", Label: "13 Leak"}}),
+					OnAccept: func(row Suggestion, index int) string {
+						s.accepted = append(s.accepted, row.ID+"@"+strconv.Itoa(index))
+						s.attached.Update(func(ids string) string { return strings.TrimPrefix(ids+","+row.ID, ",") })
+						return ""
+					}},
+			}}
+	})
+	return app, s
+}
+
+// TestComposerTriggers opens each trigger's own list under its label, a command's only at the draft's start, and inserts the chosen row.
+func TestComposerTriggers(t *testing.T) {
+	app, s := startTriggers(t)
+	for _, tc := range []struct{ typed, list, row string }{{"/re", "Commands", "review"}, {"@RE", "Files", "README.md"}, {"$de", "Skills", "deploy"}, {"#1", "Issues", "12 Crash"}} {
+		app.Clear("id:composer")
+		app.Type("id:composer", tc.typed)
+		app.Find("role:listbox " + tc.list)
+		app.Find("role:option " + tc.row)
+		if !app.Find("role:combobox Message").Props.Expanded {
+			t.Fatalf("%s: the editor is not expanded", tc.typed)
+		}
+	}
+	app.Clear("id:composer")
+	app.Type("id:composer", "see /re")
+	if app.Exists("id:composer-suggestions") {
+		t.Fatal("a command's list opened after the draft's start")
+	}
+	app.Clear("id:composer")
+	app.Type("id:composer", "/re")
+	app.Key("enter")
+	if draft := s.draft.GetUntracked(); draft != "/review " || len(s.sent) != 0 || app.Exists("id:composer-suggestions") {
+		t.Fatalf("draft %q, sent %q, list shown %v", draft, s.sent, app.Exists("id:composer-suggestions"))
+	}
+	app.Type("id:composer", "$de")
+	app.Key("tab")
+	if draft := s.draft.GetUntracked(); draft != "/review deploy" {
+		t.Fatalf("draft %q", draft)
+	}
+}
+
+// TestComposerTriggerSendsACommand sends a command with Return when no rows show for it, as with a query no row matches or an argument after it.
+func TestComposerTriggerSendsACommand(t *testing.T) {
+	app, s := startTriggers(t)
+	app.Type("id:composer", "/clear")
+	if app.Exists("id:composer-suggestions") {
+		t.Fatal("an empty list shows")
+	}
+	app.Key("enter")
+	app.Type("id:composer", "/review main")
+	app.Key("enter")
+	if want := []string{"/clear", "/review main"}; !slices.Equal(s.sent, want) {
+		t.Fatalf("sent %q, want %q", s.sent, want)
+	}
+}
+
+// TestComposerTriggerOnAccept attaches the chosen issue instead of inserting it: OnAccept hears the row once, and its "" leaves the draft without the trigger and the query, the editor collapsed and nothing sent.
+func TestComposerTriggerOnAccept(t *testing.T) {
+	app, s := startTriggers(t)
+	app.Type("id:composer", "fix #1 now")
+	app.Select("id:composer", 6, 6)
+	changes := s.changes
+	app.Key("down")
+	app.Key("enter")
+	if draft := s.draft.GetUntracked(); draft != "fix  now" || s.changes != changes+1 || len(s.sent) != 0 || app.Exists("id:composer-suggestions") {
+		t.Fatalf("draft %q, %d changes, sent %q, list shown %v", draft, s.changes-changes, s.sent, app.Exists("id:composer-suggestions"))
+	}
+	if r := app.Find("id:composer").Selection; r.Start != 4 || r.End != 4 {
+		t.Fatalf("selection %v", r)
+	}
+	if app.Find("role:combobox Message").Props.Expanded {
+		t.Fatal("the editor stayed expanded")
+	}
+	if want := []string{"issue-13@1"}; !slices.Equal(s.accepted, want) || s.attached.GetUntracked() != "issue-13" {
+		t.Fatalf("accepted %q, attached %q", s.accepted, s.attached.GetUntracked())
+	}
+	app.Find("text:issue-13")
+	app.Type("id:composer", " #")
+	app.Press("role:option 12 Crash")
+	if want := []string{"issue-13@1", "issue-12@0"}; !slices.Equal(s.accepted, want) || s.draft.GetUntracked() != "fix  now " {
+		t.Fatalf("accepted %q, draft %q", s.accepted, s.draft.GetUntracked())
 	}
 }
 

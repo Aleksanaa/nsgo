@@ -226,3 +226,59 @@ func TestSuggestListAtTheCaret(t *testing.T) {
 		t.Fatalf("overlay at %v, caret %v", o.Origin, caret)
 	}
 }
+
+// TestSuggestListTriggers shows each trigger's rows under its label, refreshing them as the caret moves to another trigger with the same query, and OnAccept hears each accepted row once and says what it inserts.
+func TestSuggestListTriggers(t *testing.T) {
+	type accepted struct {
+		trigger, id string
+		index       int
+	}
+	var s *core.Suggest
+	var got []accepted
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = core.NewSuggest(cx, core.SuggestOptions{Triggers: []core.SuggestTrigger{{Text: "@"}, {Text: "#"}}})
+		return core.View{Children: []core.Node{
+			core.Input{TestID: "f", Label: "To", Suggest: s},
+			base.SuggestList{Suggest: s, TestID: "rows", PopupStyle: core.Style{Width: core.Pt(200)}, ItemStyle: core.Style{Height: core.Pt(30)},
+				LabelFunc: func() string {
+					if s.Trigger() == "#" {
+						return "Issues"
+					}
+					return "People"
+				},
+				Items: func(query string) []base.SuggestItem {
+					if s.Trigger() == "#" {
+						return []base.SuggestItem{{ID: "i1", Label: "#1 " + query}, {ID: "i2", Label: "#2 " + query}}
+					}
+					return []base.SuggestItem{{ID: "al", Label: "alice", Insert: "@alice"}}
+				},
+				OnAccept: func(item base.SuggestItem, index int) string {
+					got = append(got, accepted{s.Trigger(), item.ID, index})
+					if s.Trigger() == "#" {
+						return ""
+					}
+					return item.Text()
+				}},
+		}}
+	})
+	app.Type("id:f", "@x #x")
+	app.Find("role:listbox Issues")
+	app.Find("role:option #1 x")
+	app.Select("id:f", 2, 2)
+	app.Find("role:listbox People")
+	app.Find("role:option alice")
+	app.Select("id:f", 5, 5)
+	app.Key("down")
+	app.Key("enter")
+	if v := app.Find("id:f"); v.Text != "@x " || v.Selection.Start != 3 || app.Exists("id:rows") {
+		t.Fatalf("text %q, selection %v, list shown %v", v.Text, v.Selection, app.Exists("id:rows"))
+	}
+	app.Select("id:f", 2, 2)
+	app.Press("role:option alice")
+	if v := app.Find("id:f"); v.Text != "@alice " {
+		t.Fatalf("text %q", v.Text)
+	}
+	if want := []accepted{{"#", "i2", 1}, {"@", "al", 0}}; !slices.Equal(got, want) {
+		t.Fatalf("accepted %v, want %v", got, want)
+	}
+}

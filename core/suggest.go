@@ -1,32 +1,42 @@
 package core
 
 import (
+	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-// SuggestOptions tune a Suggest.
-type SuggestOptions struct {
-	// Trigger starts a query, "@" when empty.
-	Trigger string
+// SuggestTrigger is a text that starts a query, such as "@" for mentions or "/" for commands.
+type SuggestTrigger struct {
+	// Text starts the query, "@" when empty.
+	Text string
 	// AllowSpaces lets a query contain spaces.
 	AllowSpaces bool
-	// AllowedPrefixes are what may precede Trigger besides a line's start, a space when nil.
+	// AllowedPrefixes are what may precede Text besides a line's start, a space when nil.
 	AllowedPrefixes []string
+	// AtStart opens a query only on the trigger that starts the field's text, such as a command's "/", which may then come again in the query; AllowedPrefixes and later lines' starts do not count.
+	AtStart bool
+}
+
+// SuggestOptions tune a Suggest.
+type SuggestOptions struct {
+	// Triggers start queries, "@" alone when empty. Their texts are distinct; where several could open at the caret, the one nearest it does.
+	Triggers []SuggestTrigger
 	// OnOpen and OnClose hear a query start and end.
 	OnOpen, OnClose func()
 }
 
-// Suggest follows a trigger query in a text field, such as a mention after "@", and replaces it with the text a list beside the field accepts. It holds no rows: base.SuggestList shows them. Pass it to the field's Input.Suggest. It is created in the field's owner scope and is safe on that scope's engine goroutine, like signals and the rest of the reactive graph.
+// Suggest follows a trigger query in a text field, such as a mention after "@" or a command after "/", and replaces it with the text a list beside the field accepts. It holds no rows: base.SuggestList shows them. Pass it to the field's Input.Suggest. It is created in the field's owner scope and is safe on that scope's engine goroutine, like signals and the rest of the reactive graph.
 type Suggest struct {
 	cx   *Scope
 	opts SuggestOptions
 
-	open   *Signal[bool]
-	query  *Signal[string]
-	anchor *Signal[Bounds]
+	open    *Signal[bool]
+	trigger *Signal[string]
+	query   *Signal[string]
+	anchor  *Signal[Bounds]
 	// focused and composing follow the field's keyboard focus and an input method's composition in it: a query is open only while the field has the focus, and a list takes no keys while something composes.
 	focused, composing *Signal[bool]
 
@@ -42,15 +52,16 @@ type Suggest struct {
 
 // NewSuggest creates a suggestion state for a field in cx's scope.
 func NewSuggest(cx *Scope, o SuggestOptions) *Suggest {
-	if o.Trigger == "" {
-		o.Trigger = "@"
-	}
-	return &Suggest{cx: cx, opts: o, open: NewSignal(cx, false), query: NewSignal(cx, ""), anchor: NewSignal(cx, Bounds{}),
+	o.Triggers = suggestTriggers(o.Triggers)
+	return &Suggest{cx: cx, opts: o, open: NewSignal(cx, false), trigger: NewSignal(cx, ""), query: NewSignal(cx, ""), anchor: NewSignal(cx, Bounds{}),
 		focused: NewSignal(cx, false), composing: NewSignal(cx, false), dismissed: -1}
 }
 
 // Open reports whether a query is active: the field has the focus, and its caret, with no selection, follows a trigger with nothing between them that ends the query.
 func (s *Suggest) Open() bool { return s != nil && s.open.Get() }
+
+// Trigger is the Text of the trigger the open query follows, or of the last one that opened.
+func (s *Suggest) Trigger() string { return s.trigger.Get() }
 
 // Query is the text after the trigger and before the caret.
 func (s *Suggest) Query() string { return s.query.Get() }
@@ -201,7 +212,7 @@ func (s *Suggest) update() {
 		s.close()
 		return
 	}
-	from, to, query, ok := suggestionRange(s.value, s.selection.End, s.opts)
+	from, to, query, trigger, ok := suggestionRange(s.value, s.selection.End, s.opts.Triggers)
 	if !ok {
 		s.dismissed = -1
 		s.close()
@@ -213,7 +224,11 @@ func (s *Suggest) update() {
 	}
 	s.dismissed = -1
 	s.from, s.to = from, to
-	s.query.Set(query)
+	// One batch, so what reads the trigger and the query sees them change together.
+	s.cx.Batch(func() {
+		s.trigger.Set(trigger)
+		s.query.Set(query)
+	})
 	if !s.open.GetUntracked() {
 		s.open.Set(true)
 		if s.opts.OnOpen != nil {
@@ -222,25 +237,59 @@ func (s *Suggest) update() {
 	}
 }
 
-func suggestionRange(value string, caret int, o SuggestOptions) (from, to int, query string, ok bool) {
-	if o.Trigger == "" {
-		o.Trigger = "@"
+// suggestTriggers is triggers with their defaults: "@" alone when empty, and "@" for an empty Text.
+func suggestTriggers(triggers []SuggestTrigger) []SuggestTrigger {
+	if len(triggers) == 0 {
+		return []SuggestTrigger{{Text: "@"}}
 	}
+	out := slices.Clone(triggers)
+	for i := range out {
+		if out[i].Text == "" {
+			out[i].Text = "@"
+		}
+	}
+	return out
+}
+
+// suggestionRange finds the query at caret in value: of the triggers that could open there, the one nearest the caret, the first listed when two start at the same place.
+func suggestionRange(value string, caret int, triggers []SuggestTrigger) (from, to int, query, trigger string, ok bool) {
 	if caret < 0 || caret > UTF16Len(value) {
 		return
 	}
 	before := value[:UTF16Offset(value, caret)]
-	at := strings.LastIndex(before, o.Trigger)
+	at := -1
+	for _, t := range suggestTriggers(triggers) {
+		i, q, found := triggerQuery(before, t)
+		if found && i > at {
+			at, query, trigger = i, q, t.Text
+		}
+	}
+	if at < 0 {
+		return 0, 0, "", "", false
+	}
+	return UTF16Len(before[:at]), caret, query, trigger, true
+}
+
+// triggerQuery finds t's query that ends text, the byte offset of its trigger and the query, as a Suggest with t alone would.
+func triggerQuery(text string, t SuggestTrigger) (at int, query string, ok bool) {
+	at = strings.LastIndex(text, t.Text)
+	if t.AtStart {
+		// The text's own start, however often the trigger comes again in the query.
+		at = -1
+		if strings.HasPrefix(text, t.Text) {
+			at = 0
+		}
+	}
 	if at < 0 {
 		return
 	}
-	prefix := before[:at]
+	prefix := text[:at]
 	// A line's start always is, as base/richeditor's Suggestion takes a text block's.
 	allowed := prefix == "" || strings.HasSuffix(prefix, "\n")
-	if o.AllowedPrefixes == nil {
+	if t.AllowedPrefixes == nil {
 		allowed = allowed || strings.HasSuffix(prefix, " ")
 	}
-	for _, p := range o.AllowedPrefixes {
+	for _, p := range t.AllowedPrefixes {
 		if strings.HasSuffix(prefix, p) {
 			allowed = true
 			break
@@ -249,10 +298,9 @@ func suggestionRange(value string, caret int, o SuggestOptions) (from, to int, q
 	if !allowed {
 		return
 	}
-	query = before[at+len(o.Trigger):]
-	if !o.AllowSpaces && strings.ContainsAny(query, " \n\t") {
-		query = ""
-		return
+	query = text[at+len(t.Text):]
+	if !t.AllowSpaces && strings.ContainsAny(query, " \n\t") {
+		return at, "", false
 	}
-	return UTF16Len(before[:at]), caret, query, true
+	return at, query, true
 }
