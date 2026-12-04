@@ -77,6 +77,17 @@ ui.Menu{Trigger: ui.Button{Text: "Actions", Variant: ui.ButtonSecondary}, Childr
 }}
 ```
 
+A `ui.Popover`'s trigger keeps its `Disabled`, its tooltip still showing, and the popover's `OnPress` hears a press that would open it first: returning false keeps it closed, for an action that asks first only in some states.
+
+```go
+ui.Popover{Trigger: ui.Button{Text: "Ship", Disabled: nothingToShip}, OnPress: func() bool {
+	if !protected() {
+		ship()
+	}
+	return protected()
+}, Children: []core.Node{confirmShip}}
+```
+
 ## Tabs
 
 `ui.Tabs[T]` is a segmented control or a tab list, with an indicator that slides to the chosen option; `TabStyle` merges over each tab's style, its `Selected` over the chosen tab's, and `IndicatorStyle` over the indicator's. Underline tabs can set `IndicatorColor` and fit the line to their content with `IndicatorFit: TabsIndicatorContent`. `ui.Sidebar` holds sections and rows for a desktop sidebar, and `ui.TabShell` keeps top-level sections beside a tab bar (bottom by default, or vertical on the leading or trailing edge with `Edge` / `EdgeFunc`, including `mobile.TabBarAutomatic` to follow `cx.Env().VerticalBarEdge()`) at every window width. It uses the system's bar when every tab has a `SystemIcon` or an SVG `Icon`, on any edge on iOS and on the bottom edge on Android, showing the SVG wherever `SystemIcon` names no SF Symbol on iOS or drawable on Android; otherwise it draws the bar with the SVG icons. Set `BarHidden` while a pushed detail page is visible to hide either bar and restore the section's safe area; `TabBarInset` becomes 0 while it is hidden or placed vertically.

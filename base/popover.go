@@ -25,6 +25,15 @@ type Popover struct {
 	// MayClose, when set, is asked before Escape or a press outside closes
 	// it; false keeps it open.
 	MayClose func(Reason) bool
+	// Disabled stops the trigger's presses, and the pointer resting on it
+	// with OpenOnHover, and is reported to assistive technology, as a
+	// Button's; its Tooltip still shows, and the app can still open it.
+	Disabled func() bool
+	// OnPress, when set, hears a press on the trigger that would open the
+	// popover, before it opens, and keeps it closed by returning false: a
+	// trigger that runs its action at once in some states and asks first
+	// in others.
+	OnPress func() bool
 	// State, when set, follows the popover (PopupState).
 	State *PopupState
 	// KeepMounted makes the content on first opening and keeps it, with
@@ -158,8 +167,11 @@ func (p Popover) Render(cx *core.Scope) core.Node {
 		return popover
 	}
 	view := core.View{Ref: trigger, Class: p.Class, Style: p.Style, StyleFunc: p.StyleFunc, Label: p.Label, LabelFunc: p.LabelFunc, TestID: p.TestID, OnLayout: p.OnLayout, Tooltip: p.Tooltip, Role: core.RoleButton,
-		Expanded: st.open, ShowsExpanded: true,
+		Expanded: st.open, ShowsExpanded: true, Disabled: p.Disabled,
 		OnPress: func(core.PressEvent) {
+			if p.OnPress != nil && !core.Untracked(cx, st.open) && !p.OnPress() {
+				return
+			}
 			if intent != nil {
 				intent.press()
 				return
@@ -168,7 +180,11 @@ func (p Popover) Render(cx *core.Scope) core.Node {
 		},
 		Children: []core.Node{p.Trigger}}
 	if intent != nil {
-		view.OnMouseEnter = func(core.MouseEvent) { intent.enterTrigger() }
+		view.OnMouseEnter = func(core.MouseEvent) {
+			if p.Disabled == nil || !p.Disabled() {
+				intent.enterTrigger()
+			}
+		}
 		view.OnMouseLeave = func(core.MouseEvent) { intent.leaveTrigger() }
 	}
 	return core.Group{barTrigger(cx, around, p.apply(trigger, view)), popover}

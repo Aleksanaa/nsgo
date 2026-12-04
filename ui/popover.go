@@ -16,9 +16,13 @@ import (
 type Popover struct {
 	Open         func() bool
 	OnOpenChange func(open bool, reason base.Reason)
-	// Trigger is the trigger's look and content; its OnPress and Disabled
-	// go unused.
-	Trigger   Button
+	// Trigger is the trigger's look and content, and its Disabled the
+	// trigger's, as base.Popover's; its OnPress goes unused for Popover's.
+	Trigger Button
+	// OnPress, when set, hears a press on the trigger that would open the
+	// popover, before it opens, and keeps it closed by returning false, as
+	// base.Popover's.
+	OnPress   func() bool
 	Placement core.Placement
 	Align     core.Align
 	Children  []core.Node
@@ -34,7 +38,8 @@ type Popover struct {
 func (p Popover) Render(cx *core.Scope) core.Node {
 	style, focus, face := p.Trigger.parts(cx)
 	label, labelFunc := triggerLabel(p.Label, p.LabelFunc, p.Trigger)
-	return base.Popover{Open: p.Open, OnOpenChange: p.OnOpenChange, Placement: p.Placement, Align: p.Align, Offset: 4, Margin: 8,
+	return base.Popover{Open: p.Open, OnOpenChange: p.OnOpenChange, Disabled: p.Trigger.Disabled, OnPress: p.OnPress,
+		Placement: p.Placement, Align: p.Align, Offset: 4, Margin: 8,
 		Style: style, StyleFunc: focus, Trigger: face,
 		PopupStyle: core.Style{Padding: core.All(12), Gap: 8, MinWidth: core.Pt(200), MaxWidth: core.Pt(360)},
 		PopupStyleFunc: func() core.Style {

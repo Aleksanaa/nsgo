@@ -73,6 +73,17 @@ ui.Menu{Trigger: ui.Button{Text: "操作", Variant: ui.ButtonSecondary}, Childre
 }}
 ```
 
+`ui.Popover` 的触发器保留它的 `Disabled`，提示仍会显示；弹出框的 `OnPress` 会在一次将要打开它的按下时先被调用，返回 false 则保持关闭，适合只在某些状态下先确认的操作。
+
+```go
+ui.Popover{Trigger: ui.Button{Text: "发布", Disabled: nothingToShip}, OnPress: func() bool {
+	if !protected() {
+		ship()
+	}
+	return protected()
+}, Children: []core.Node{confirmShip}}
+```
+
 ## 标签页
 
 `ui.Tabs[T]` 是分段控件或标签列表，指示器会滑到选中的选项；`TabStyle` 合并到每个标签的样式上，其中的 `Selected` 合并到选中标签的样式上，`IndicatorStyle` 合并到指示器的样式上。下划线标签可以设置 `IndicatorColor`，并用 `IndicatorFit: TabsIndicatorContent` 让线条适配标签内容。`ui.Sidebar` 为桌面侧边栏保存分组和行，`ui.TabShell` 在所有窗口宽度下都将顶层分区放在标签栏旁（默认在底部，可通过 `Edge` / `EdgeFunc` 设为前侧或后侧纵向排列，或用 `mobile.TabBarAutomatic` 跟随 `cx.Env().VerticalBarEdge()`）。每个标签有 `SystemIcon` 或 SVG `Icon` 时使用系统标签栏（iOS 上任意一侧，Android 上仅在底部），`SystemIcon` 找不到对应的 iOS SF Symbol 或 Android drawable 时显示 SVG；其他情况由 shell 用 SVG 图标绘制标签栏。推入详情页时可让 `BarHidden` 返回 true，隐藏系统或绘制的标签栏并恢复分区的安全区域；隐藏期间或标签栏纵向排列时 `TabBarInset` 为 0。

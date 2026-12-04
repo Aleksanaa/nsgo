@@ -320,6 +320,27 @@ func TestPopoverOpensOnHover(t *testing.T) {
 	}
 }
 
+// A disabled popover's trigger opens it neither on a press nor as the pointer rests, and still shows its tooltip.
+func TestDisabledPopoverStaysClosed(t *testing.T) {
+	var st *base.PopupState
+	app := startDesktop(t, func(cx *core.Scope) core.Node {
+		st = base.NewPopupState(cx)
+		return core.View{Style: core.Style{FlexGrow: 1, AlignItems: core.AlignStart, Padding: core.All(40)}, Children: []core.Node{
+			base.Popover{TestID: "pop", Trigger: core.Text{Content: "Pop"}, State: st, OpenOnHover: true, Disabled: func() bool { return true },
+				Tooltip: core.Text{Content: "Not yet"}, PopupStyle: box20, Children: []core.Node{core.Text{Content: "inside"}}},
+		}}
+	})
+	if app.Enabled("id:pop") {
+		t.Fatal("the disabled trigger takes input")
+	}
+	app.Hover("id:pop")
+	app.Advance(700 * time.Millisecond)
+	if st.Open() {
+		t.Fatal("resting on the disabled trigger opened it")
+	}
+	app.Find("text:Not yet")
+}
+
 // Tooltips in a group show one at a time, the next at once.
 func TestTooltipGroupShowsOneAtATime(t *testing.T) {
 	var first, second *base.PopupState
