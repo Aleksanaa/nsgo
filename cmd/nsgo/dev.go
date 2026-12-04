@@ -69,7 +69,9 @@ type devOptions struct {
 	lang       string // the locale to run the app in: --nsgo-lang
 	clip       string // the URL the App Clip opens from, run in the app's place
 	server     *devServer
-	nativeDir  string // the native desktop session's window state and Windows build directories
+	nativeDir  string   // the native desktop session's window state and Windows build directories
+	services   bool     // whether to run nsgo.yaml's dev.services, -services
+	env        []string // dev.env, which devEnv adds; empty under -services=false
 	preview    *previewSession
 }
 
@@ -112,6 +114,18 @@ func dev(ctx context.Context, p *project, opts devOptions) error {
 		return err
 	}
 	p.prepareDev(opts)
+	// The services start before the dev server, so a server of the app's on the dev server's port takes it and the dev server the next free one.
+	if opts.services {
+		services, err := startDevServices(ctx, p)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return err
+		}
+		defer services.stop()
+		opts.env = devServiceEnv(p.Dev.Env)
+	}
 	if p.Dev.Target == "native" {
 		captureFrame := !opts.release && (runtime.GOOS == "darwin" || runtime.GOOS == "windows" || runtime.GOOS == "linux")
 		stageWindows := runtime.GOOS == "windows" && opts.debugger == nil
@@ -1109,9 +1123,9 @@ func scan(dirs []string) string {
 	return b.String()
 }
 
-// devEnv is the environment of a dev app this machine starts: where its dev server is, and the run's token for it.
+// devEnv is the environment of a dev app this machine starts: where its dev server is, the run's token for it, and dev.env while dev.services run.
 func devEnv(opts devOptions) []string {
-	env := []string{"NSGO_DEV_SERVER=" + opts.server.url(), "NSGO_DEV_TOKEN=" + opts.server.token}
+	env := append([]string{"NSGO_DEV_SERVER=" + opts.server.url(), "NSGO_DEV_TOKEN=" + opts.server.token}, opts.env...)
 	if opts.nativeDir != "" && !opts.release {
 		env = append(env, "NSGO_DEV_WINDOW_FRAME_FILE="+filepath.Join(opts.nativeDir, "frame"))
 	}

@@ -39,6 +39,7 @@ type (
 	assetPackConfig  = projectcfg.AssetPack
 	signing          = projectcfg.Signing
 	registryConfig   = projectcfg.Registry
+	devServiceConfig = projectcfg.DevService
 )
 
 // project is an app's nsgo.yaml configuration beside the tool's run-time state.

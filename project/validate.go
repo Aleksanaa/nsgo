@@ -462,6 +462,61 @@ func (c *Config) validateCommands() error {
 	return nil
 }
 
+// validateDevServices checks dev.services and dev.env, and makes each service's watch paths absolute.
+func (c *Config) validateDevServices() error {
+	for i := range c.Dev.Services {
+		s := &c.Dev.Services[i]
+		if !ValidCommandName(s.Name) {
+			return fmt.Errorf("dev.services entry %d: name %q must be letters, digits, '-' and '_', starting with a letter or a digit", i+1, s.Name)
+		}
+		for _, other := range c.Dev.Services[:i] {
+			if other.Name == s.Name {
+				return fmt.Errorf("dev.services: two services are named %s", s.Name)
+			}
+		}
+		if strings.TrimSpace(s.Run) == "" {
+			return fmt.Errorf("dev.services: %s has no run command", s.Name)
+		}
+		if err := validateDevReady(s.Ready); err != nil {
+			return fmt.Errorf("dev.services: %s's ready %q %w", s.Name, s.Ready, err)
+		}
+		for j, w := range s.Watch {
+			if w == "" {
+				return fmt.Errorf("dev.services: %s's watch entry %d is empty", s.Name, j+1)
+			}
+			s.Watch[j] = c.Resolve(w)
+		}
+	}
+	for name := range c.Dev.Env {
+		if name == "" || strings.ContainsAny(name, "=\x00") {
+			return fmt.Errorf("dev.env: %q is not an environment variable's name", name)
+		}
+	}
+	return nil
+}
+
+// validateDevReady checks a dev service's ready: empty, a host:port or an http or https URL.
+func validateDevReady(ready string) error {
+	if ready == "" {
+		return nil
+	}
+	if strings.Contains(ready, "://") {
+		u, err := url.Parse(ready)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return errors.New("must be an http or https URL, or a host:port")
+		}
+		return nil
+	}
+	host, port, err := net.SplitHostPort(ready)
+	if err != nil || host == "" {
+		return errors.New("must be a host:port, such as 127.0.0.1:5432, or an http or https URL")
+	}
+	if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+		return errors.New("has no port from 1 to 65535")
+	}
+	return nil
+}
+
 // ValidCommandName reports whether name is letters, digits, '-' and '_' and
 // starts with a letter or a digit, so it is a safe executable or extension name
 // on every platform.

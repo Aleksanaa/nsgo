@@ -129,6 +129,7 @@ type devFlags struct {
 	lang        string
 	clip        string
 	layout      layoutFlag
+	services    bool
 }
 
 // layoutFlag is -layout: alone bounds, or what DevTools' layout audit starts showing, joined by commas: bounds, grid and grid=N, N from 4 to 1000000 points (-layout=bounds,grid=4). It holds the parts without spaces, as the dev client reads them (the root package's parseDevLayout).
@@ -187,6 +188,7 @@ func bindDevFlags(fs *flag.FlagSet) *devFlags {
 	fs.BoolVar(&f.auto, "automation", false, "let agents drive the running app over nsgo mcp, on macOS, Windows, Linux, the web, mini programs and Apple devices and simulators: windows, snapshots, presses, typing, menus, alerts and screenshots")
 	fs.StringVar(&f.lang, "lang", "", "start the app with --nsgo-lang, in this `locale`, as de or zh-Hant, or a pseudo locale: en-XA accents and lengthens its messages, ar-XB mirrors them")
 	fs.StringVar(&f.team, "team", "", "the Apple developer `team` the iOS target signs with (default: the team Xcode last used)")
+	fs.BoolVar(&f.services, "services", true, "start nsgo.yaml's dev.services before the app and give the apps this machine starts dev.env; -services=false runs the app alone")
 	fs.StringVar(&f.clip, "clip", "", "with -target ios or ios_simulator, run nsgo.yaml's App Clip alone, opened from this `url`, in place of the app")
 	return f
 }
@@ -195,7 +197,7 @@ func bindDevFlags(fs *flag.FlagSet) *devFlags {
 func (f *devFlags) options() devOptions {
 
 	return devOptions{apply: f.apply, port: f.port, host: f.host, open: f.open, device: f.device, androidHost: f.androidHost, team: f.team, release: f.release, debug: f.debug, trace: f.trace,
-		highlight: f.highlight, devtools: f.devtools, layout: string(f.layout), automation: f.auto, fps: f.fps, lang: f.lang, clip: f.clip, profile: f.profile}
+		highlight: f.highlight, devtools: f.devtools, layout: string(f.layout), automation: f.auto, fps: f.fps, lang: f.lang, clip: f.clip, profile: f.profile, services: f.services}
 }
 
 func (f *devFlags) apply(p *project) {

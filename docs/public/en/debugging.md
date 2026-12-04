@@ -34,6 +34,28 @@ The dev server listens on all interfaces by default. Use `-host 127.0.0.1` to ke
 
 `-h` lists every flag.
 
+### Services
+
+`dev.services` in `nsgo.yaml` names processes `dev` runs on this machine beside the app, such as a database and the app's own server. They start in order before the dev server and the first build, each once its `ready` answers, and stop in reverse order when `dev` ends:
+
+```yaml
+dev:
+  services:
+    - name: db
+      run: docker compose up db              # sh -c, or cmd /C on Windows, in the project's directory
+      ready: 127.0.0.1:5432                  # a host:port that accepts TCP, or an http(s) URL answering below 400
+    - name: server
+      run: go run ./cmd/server
+      ready: http://127.0.0.1:8080/healthz
+      watch: [api, server, cmd/server]       # restarts this service alone when their Go or YAML files change
+  env:
+    SERVER_URL: http://localhost:8080
+```
+
+Each service's output shows above `dev`'s lines after its name. A service that exits before its `ready` answers fails `dev`; one that exits later is reported and, with `watch`, starts again on the next change. `dev` stops each service's whole process group, so a program `go run` built stops with it. Changes to `dev.services` apply the next time `dev` starts. A server taking the dev server's port moves the dev server to the next free one.
+
+`dev.env` is added to the environment of the apps `dev` starts on this machine: the desktop, `tui` and the simulators. A phone, an Android emulator and the web get none. `-services=false` runs the app without the services and `dev.env`.
+
 ## Go debugger
 
 Put a [Delve](https://github.com/go-delve/delve/blob/master/Documentation/installation/README.md) version compatible with your Go version on `PATH` as `dlv`. Start a native desktop app with its debugging information and with Go optimization disabled.

@@ -44,6 +44,8 @@ Use `-template <module>[@version][#<name>]` to scaffold from a module's publishe
 
 With hot reload, saving a file embedded in a Go-only app rebuilds and restarts it; saving only TSX bundle inputs updates the running app in place. [Running and debugging](https://nsgo.dev/docs/debugging.md#run)
 
+`nsgo.yaml`'s `dev.services` (`name`, `run`, `ready`, `watch`) are processes `nsgo dev` starts beside the app, such as a database and the app's server, in order once each `ready` host:port or URL answers, and stops when it ends; `dev.env` reaches the apps it starts on this machine (desktop, `tui`, simulators), and `-services=false` skips both. The server templates use them to run Postgres and `cmd/server`. [Services](https://nsgo.dev/docs/debugging.md#services)
+
 Go 1.27.4 or later builds every target from a Mac, with Xcode for Apple's; nothing else (no NDK, Android SDK, JDK or GTK) is needed to build. Never hand-write C or add cgo to reach a platform: use NSGo's services first, then purego or `syscall`. On Apple targets, make Objective-C blocks with `apple.NewBlock`, never purego's `objc.NewBlock`, call main-thread-only APIs through `apple.OnMain`, and wrap a goroutine's Objective-C calls in `apple.WithAutoreleasePool`. Headless macOS tests using `apple.OnMain` must call `nsgotest.Main` or `MainFunc` from `TestMain`. [Native code](https://nsgo.dev/docs/native-code.md#macos-ios-and-tvos)
 
 For a signed HarmonyOS HAP, configure `harmonyos.signing` and use the SDK, Java and environment passwords described in [Building](https://nsgo.dev/docs/building/#harmonyos).

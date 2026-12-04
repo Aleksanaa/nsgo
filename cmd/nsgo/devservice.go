@@ -1,0 +1,315 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io/fs"
+	"net"
+	"net/http"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+// devServices are nsgo.yaml's dev.services that one nsgo dev run keeps running on this machine beside the app: each restarts when its watched files change, and stop ends them all, the last started first.
+type devServices struct {
+	list   []*devService
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+}
+
+// devService is one service and the process that runs it now, nil after it exited.
+type devService struct {
+	cfg devServiceConfig
+	dir string
+	out *prefixWriter
+
+	mu   sync.Mutex
+	proc *serviceProcess
+}
+
+// serviceProcess is one start of a service: its shell's process group, ended together.
+type serviceProcess struct {
+	cmd  *exec.Cmd
+	done chan struct{}
+	err  error // the shell's exit, once done is closed
+}
+
+// devServiceReadyPoll is how often a service's ready probe is tried while it starts.
+const devServiceReadyPoll = 250 * time.Millisecond
+
+// startDevServices starts p's dev.services in order, each once the one before it is ready, and returns them running; on a failure it stops those it started. With none it returns nil.
+func startDevServices(ctx context.Context, p *project) (*devServices, error) {
+	if len(p.Dev.Services) == 0 {
+		return nil, nil
+	}
+	watchCtx, cancel := context.WithCancel(ctx)
+	ds := &devServices{cancel: cancel}
+	for _, cfg := range p.Dev.Services {
+		s := &devService{cfg: cfg, dir: p.Dir, out: &prefixWriter{prefix: cfg.Name + " | "}}
+		ds.list = append(ds.list, s)
+		step := begin("starting %s", cfg.Name)
+		if err := s.start(ctx); err != nil {
+			step.fail()
+			ds.stop()
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, fmt.Errorf("dev.services: %s: %w; -services=false runs the app without dev.services", cfg.Name, err)
+		}
+		step.done("started "+cfg.Name, "")
+	}
+	for _, s := range ds.list {
+		ds.wg.Add(1)
+		go func() {
+			defer ds.wg.Done()
+			s.watch(watchCtx)
+		}()
+	}
+	return ds, nil
+}
+
+// stop ends every service, the last started first, and waits for their process groups to exit. It does nothing for nil.
+func (ds *devServices) stop() {
+	if ds == nil {
+		return
+	}
+	ds.cancel()
+	ds.wg.Wait()
+	for _, s := range slices.Backward(ds.list) {
+		s.mu.Lock()
+		proc := s.proc
+		s.proc = nil
+		s.mu.Unlock()
+		if proc != nil {
+			proc.stop()
+		}
+	}
+}
+
+// start runs the service and waits until its ready probe answers, or for no probe returns once it runs. A service that exits first fails with its exit.
+func (s *devService) start(ctx context.Context) error {
+	proc, err := startServiceProcess(s.cfg.Run, s.dir, s.out)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.proc = proc
+	s.mu.Unlock()
+	if s.cfg.Ready == "" {
+		return nil
+	}
+	tick := time.NewTicker(devServiceReadyPoll)
+	defer tick.Stop()
+	for {
+		if devServiceReady(ctx, s.cfg.Ready) {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-proc.done:
+			s.mu.Lock()
+			if s.proc == proc {
+				s.proc = nil
+			}
+			s.mu.Unlock()
+			if proc.err != nil {
+				return fmt.Errorf("exited before %s answered: %w", s.cfg.Ready, proc.err)
+			}
+			return fmt.Errorf("exited before %s answered", s.cfg.Ready)
+		case <-tick.C:
+		}
+	}
+}
+
+// watch reports the service exiting on its own and restarts it when its watched files change, until ctx ends.
+func (s *devService) watch(ctx context.Context) {
+	tick := time.NewTicker(300 * time.Millisecond)
+	defer tick.Stop()
+	last := scanServiceWatch(s.cfg.Watch)
+	for {
+		s.mu.Lock()
+		proc := s.proc
+		s.mu.Unlock()
+		var exited chan struct{}
+		if proc != nil {
+			exited = proc.done
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-exited:
+			s.mu.Lock()
+			if s.proc == proc {
+				s.proc = nil
+			}
+			s.mu.Unlock()
+			if proc.err != nil {
+				warn("%s exited: %v", s.cfg.Name, proc.err)
+			} else {
+				warn("%s exited", s.cfg.Name)
+			}
+			if len(s.cfg.Watch) > 0 {
+				detail("%s starts again when its watched files change", s.cfg.Name)
+			}
+		case <-tick.C:
+			if len(s.cfg.Watch) == 0 {
+				continue
+			}
+			now := scanServiceWatch(s.cfg.Watch)
+			if now == last {
+				continue
+			}
+			last = settledServiceWatch(s.cfg.Watch, now)
+			s.restart(ctx)
+		}
+	}
+}
+
+// restart stops the service's process, if it runs, and starts it again.
+func (s *devService) restart(ctx context.Context) {
+	s.mu.Lock()
+	proc := s.proc
+	s.proc = nil
+	s.mu.Unlock()
+	if proc != nil {
+		proc.stop()
+	}
+	step := begin("restarting %s", s.cfg.Name)
+	if err := s.start(ctx); err != nil {
+		step.fail()
+		if ctx.Err() == nil {
+			fail("%s: %v", s.cfg.Name, err)
+		}
+		return
+	}
+	step.done("restarted "+s.cfg.Name, "")
+}
+
+// startServiceProcess runs the command line run in dir through the system's shell, in a process group of its own, its output going to out.
+func startServiceProcess(run, dir string, out *prefixWriter) (*serviceProcess, error) {
+	cmd := serviceCommand(run)
+	cmd.Dir = dir
+	cmd.Stdout, cmd.Stderr = out, out
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	proc := &serviceProcess{cmd: cmd, done: make(chan struct{})}
+	go func() {
+		proc.err = cmd.Wait()
+		out.flush()
+		close(proc.done)
+	}()
+	return proc, nil
+}
+
+// stop ends the process group and waits for it.
+func (p *serviceProcess) stop() { stopServiceProcess(p.cmd, p.done) }
+
+// devServiceReady reports whether ready answers: a TCP connection to a host:port, or an http or https URL answering below 400.
+func devServiceReady(ctx context.Context, ready string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if !strings.Contains(ready, "://") {
+		var d net.Dialer
+		conn, err := d.DialContext(ctx, "tcp", ready)
+		if err != nil {
+			return false
+		}
+		conn.Close()
+		return true
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ready, nil)
+	if err != nil {
+		return false
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return false
+	}
+	resp.Body.Close()
+	return resp.StatusCode < 400
+}
+
+// scanServiceWatch fingerprints the Go and YAML files in paths and every directory under them but hidden ones.
+func scanServiceWatch(paths []string) string {
+	var dirs []string
+	for _, root := range paths {
+		filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return nil
+			}
+			if !d.IsDir() {
+				if path == root {
+					dirs = append(dirs, path)
+				}
+				return nil
+			}
+			if path != root && strings.HasPrefix(d.Name(), ".") {
+				return filepath.SkipDir
+			}
+			dirs = append(dirs, path)
+			return nil
+		})
+	}
+	return scan(dirs)
+}
+
+// settledServiceWatch waits until the watched files stop changing and returns their fingerprint then.
+func settledServiceWatch(paths []string, last string) string {
+	for range 20 {
+		time.Sleep(100 * time.Millisecond)
+		now := scanServiceWatch(paths)
+		if now == last {
+			break
+		}
+		last = now
+	}
+	return last
+}
+
+// prefixWriter writes each whole line it is given to the app's console after prefix.
+type prefixWriter struct {
+	prefix string
+	mu     sync.Mutex
+	buf    []byte
+}
+
+func (w *prefixWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.buf = append(w.buf, p...)
+	for {
+		i := bytes.IndexByte(w.buf, '\n')
+		if i < 0 {
+			return len(p), nil
+		}
+		appConsole.Write([]byte(w.prefix + string(w.buf[:i+1])))
+		w.buf = w.buf[i+1:]
+	}
+}
+
+// flush writes what is left of a line the process ended without a newline.
+func (w *prefixWriter) flush() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if len(w.buf) > 0 {
+		appConsole.Write([]byte(w.prefix + string(w.buf) + "\n"))
+		w.buf = nil
+	}
+}
+
+// devServiceEnv is dev.env as NAME=value entries, sorted by name.
+func devServiceEnv(env map[string]string) []string {
+	var out []string
+	for name, value := range env {
+		out = append(out, name+"="+value)
+	}
+	slices.Sort(out)
+	return out
+}

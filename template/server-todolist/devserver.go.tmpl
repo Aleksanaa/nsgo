@@ -10,7 +10,7 @@ import (
 	"{{.Module}}/server/local"
 )
 
-// Under nsgo dev, whose builds take the nsgodev tag, the app runs the server itself, in its own process on SQLite, so nsgo dev needs neither Postgres nor cmd/server. The to-dos stay in a file in the temporary directory across reloads, or in memory where no file opens, as on the web. SERVER_URL=http://localhost:8080 nsgo dev calls a running cmd/server instead. Release builds lack the tag, so they call serverURL and carry no SQLite.
+// Under nsgo dev, whose builds take the nsgodev tag, the app calls the cmd/server that nsgo.yaml's dev.services start on Postgres, at the SERVER_URL dev.env gives it. Where no SERVER_URL comes, under nsgo dev -services=false and on a phone or the web, the app runs the server itself, in its own process on SQLite, needing neither Postgres nor cmd/server: the to-dos stay in a file in the temporary directory across reloads, or in memory where no file opens, as on the web. Release builds lack the tag, so they call serverURL and carry no SQLite.
 func init() {
 	if url := os.Getenv("SERVER_URL"); url != "" {
 		serverURL = url

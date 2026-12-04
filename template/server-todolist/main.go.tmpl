@@ -1,4 +1,4 @@
-// Command {{.Name}} is an NSGo to-do list with a server of its own: it lists, adds, checks and deletes to-dos through the API in server. nsgo dev runs that server in the app's own process on SQLite (devserver.go), so it needs nothing else; cmd/server runs it on Postgres for a release.
+// Command {{.Name}} is an NSGo to-do list with a server of its own: it lists, adds, checks and deletes to-dos through the API in server. cmd/server runs that server on Postgres, which nsgo dev starts with it (nsgo.yaml's dev.services); nsgo dev -services=false runs it in the app's own process on SQLite instead (devserver.go).
 package main
 
 import (

@@ -76,6 +76,16 @@ func TestInitTemplates(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// nsgo dev starts Postgres and cmd/server, and the app calls that server.
+			if slices.Contains(serverTemplates, kind) {
+				var names []string
+				for _, s := range p.Dev.Services {
+					names = append(names, s.Name)
+				}
+				if !slices.Equal(names, []string{"db", "server"}) || p.Dev.Env["SERVER_URL"] != "http://localhost:8080" {
+					t.Errorf("dev.services %q and dev.env %v, want db and server, and SERVER_URL http://localhost:8080", names, p.Dev.Env)
+				}
+			}
 			// The packages besides the app's, such as a server, build and test as Go does.
 			run("vet", "./...")
 			// devserver.go builds only into nsgo dev's builds.

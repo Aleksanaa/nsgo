@@ -20,6 +20,18 @@ dev:
   target: native
   # true, the default, rebuilds and restarts on save; false runs once and exits with the app.
   hot_reload: true
+  # nsgo dev starts these on this computer before the app, each once ready answers, restarts one when its watched files change and stops them when it ends: Postgres in Docker, then cmd/server on it. nsgo dev -services=false skips them, and the app runs the API in its own process on SQLite (devserver.go).
+  services:
+    - name: db
+      run: docker compose up db
+      ready: 127.0.0.1:5432
+    - name: server
+      run: go run ./cmd/server
+      ready: http://127.0.0.1:8080/healthz
+      watch: [api, server, cmd/server]
+  # What the apps nsgo dev starts on this computer get in their environment: the desktop app and the simulators call cmd/server here. A phone and the web get none, and run the API in the app's own process.
+  env:
+    SERVER_URL: http://localhost:8080
 
 build:
   output: dist

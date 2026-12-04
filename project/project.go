@@ -246,11 +246,26 @@ type DevConfig struct {
 	Target string `yaml:"target"`
 	// Icon replaces Icon in nsgo dev's builds, field by field.
 	Icon Icons `yaml:"icon"`
-	// HotReload rebuilds and restarts the app when a watched file changes; it
-	// defaults to true.
+	// HotReload rebuilds and restarts the app when a watched file changes; it defaults to true.
 	HotReload *bool `yaml:"hot_reload"`
 	// FPS is no longer nsgo.yaml's: apps take --nsgo-fps.
 	FPS any `yaml:"fps"`
+	// Services are the processes nsgo dev starts on this machine, in order, before it builds the app, such as a database and the app's own server, and stops when it ends.
+	Services []DevService `yaml:"services"`
+	// Env is added to the environment of the apps nsgo dev starts on this machine, such as the address of a server Services start; -services=false drops it with them.
+	Env map[string]string `yaml:"env"`
+}
+
+// DevService is one of nsgo.yaml's dev.services.
+type DevService struct {
+	// Name prefixes the service's output and names it in nsgo dev's messages.
+	Name string `yaml:"name"`
+	// Run is the command line, run by sh -c, or cmd /C on Windows, in the project's directory.
+	Run string `yaml:"run"`
+	// Ready is what answers once the service is up: a host:port that accepts TCP connections, or an http or https URL that answers below 400. Without it the next service starts at once.
+	Ready string `yaml:"ready"`
+	// Watch are files or directories, relative to the project, whose Go and YAML files restart the service when they change.
+	Watch []string `yaml:"watch"`
 }
 
 // I18nConfig is nsgo.yaml's i18n section.
@@ -803,6 +818,9 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
 	if err := c.validateCommands(); err != nil {
+		return fmt.Errorf("nsgo.yaml: %w", err)
+	}
+	if err := c.validateDevServices(); err != nil {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
 	if err := c.validateAndroidShareTypes(); err != nil {

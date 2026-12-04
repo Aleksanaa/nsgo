@@ -236,6 +236,67 @@ func TestLoadStrictUnknownKeys(t *testing.T) {
 	}
 }
 
+func TestLoadDevServices(t *testing.T) {
+	dir := t.TempDir()
+	writeYAML(t, dir, `name: App
+dev:
+  services:
+    - name: db
+      run: docker compose up db
+      ready: 127.0.0.1:5432
+    - name: server
+      run: go run ./cmd/server
+      ready: http://127.0.0.1:8080/healthz
+      watch: [server, cmd/server]
+  env:
+    SERVER_URL: http://localhost:8080
+`)
+	cfg, err := project.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(cfg.Dev.Services); got != 2 {
+		t.Fatalf("len(Dev.Services) = %d, want 2", got)
+	}
+	server := cfg.Dev.Services[1]
+	if server.Name != "server" || server.Run != "go run ./cmd/server" || server.Ready != "http://127.0.0.1:8080/healthz" {
+		t.Errorf("Dev.Services[1] = %+v", server)
+	}
+	if want := []string{filepath.Join(dir, "server"), filepath.Join(dir, "cmd", "server")}; !slices.Equal(server.Watch, want) {
+		t.Errorf("Dev.Services[1].Watch = %v, want %v", server.Watch, want)
+	}
+	if got := cfg.Dev.Env["SERVER_URL"]; got != "http://localhost:8080" {
+		t.Errorf("Dev.Env[SERVER_URL] = %q", got)
+	}
+}
+
+func TestDevServicesValidation(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		dev  string
+		want string
+	}{
+		{"no name", "  services: [{run: x}]\n", `name ""`},
+		{"bad name", "  services: [{name: my db, run: x}]\n", `name "my db"`},
+		{"same name", "  services: [{name: db, run: x}, {name: db, run: y}]\n", "two services are named db"},
+		{"no run", "  services: [{name: db}]\n", "db has no run command"},
+		{"ready without port", "  services: [{name: db, run: x, ready: localhost}]\n", "must be a host:port"},
+		{"ready port out of range", "  services: [{name: db, run: x, ready: 'localhost:70000'}]\n", "no port from 1 to 65535"},
+		{"ready other scheme", "  services: [{name: db, run: x, ready: 'postgres://localhost:5432'}]\n", "http or https URL"},
+		{"empty watch", "  services: [{name: db, run: x, watch: ['']}]\n", "watch entry 1 is empty"},
+		{"env name with =", "  env: {'A=B': x}\n", `"A=B" is not an environment variable's name`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeYAML(t, dir, "name: App\ndev:\n"+tc.dev)
+			_, err := project.Load(dir)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Load error = %v, want error mentioning %q", err, tc.want)
+			}
+		})
+	}
+}
+
 func TestChannelAndUpdatesValidation(t *testing.T) {
 	pubKey := testPublicKey(t)
 

@@ -13,7 +13,7 @@ import (
 	"{{.Module}}/api"
 )
 
-// serverURL is where the app reaches cmd/server, outside nsgo dev, which answers in the app's own process (devserver.go) unless SERVER_URL names a server. localhost serves the desktop, the web and the iOS simulator; an Android emulator reaches its computer at http://10.0.2.2:8080, and a phone needs the server's address, over HTTPS in a release.
+// serverURL is where the app reaches cmd/server outside nsgo dev, which calls the server at SERVER_URL or answers in the app's own process (devserver.go). localhost serves the desktop, the web and the iOS simulator; an Android emulator reaches its computer at http://10.0.2.2:8080, and a phone needs the server's address, over HTTPS in a release.
 var serverURL = "http://localhost:8080"
 
 // client sends the app's requests; tests and nsgo dev (devserver.go) answer them in the app's own process.
