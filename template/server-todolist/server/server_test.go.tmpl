@@ -9,11 +9,11 @@ import (
 	"testing"
 
 	"{{.Module}}/api"
-	"{{.Module}}/server/servertest"
+	"{{.Module}}/server/local"
 )
 
 func TestTodos(t *testing.T) {
-	h := servertest.New(t)
+	h := local.New(t)
 	call := func(method, path, body string, want int) []byte {
 		t.Helper()
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -75,7 +75,7 @@ func TestTodos(t *testing.T) {
 }
 
 func TestPreflight(t *testing.T) {
-	h := servertest.New(t)
+	h := local.New(t)
 	r := httptest.NewRequest(http.MethodOptions, api.TodosPath+"/1", nil)
 	r.Header.Set("Origin", "http://localhost:5173")
 	r.Header.Set("Access-Control-Request-Method", http.MethodPatch)

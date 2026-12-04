@@ -78,6 +78,10 @@ func TestInitTemplates(t *testing.T) {
 			}
 			// The packages besides the app's, such as a server, build and test as Go does.
 			run("vet", "./...")
+			// devserver.go builds only into nsgo dev's builds.
+			if _, err := os.Stat(filepath.Join(dir, "devserver.go")); err == nil {
+				run("vet", "-tags", "nsgodev", ".")
+			}
 			if slices.Contains(tsxTemplates, kind) {
 				t.Setenv("GOFLAGS", "-mod=mod")
 				t.Setenv("GOWORK", "off")
@@ -106,7 +110,7 @@ var goModuleTemplates = []string{"server-todolist"}
 var serverTemplates = []string{"server-todolist", "server-tsx-todolist"}
 
 // The files a server template shares with the others, which TestServerTemplatesShareTheirServer keeps the same.
-var serverTemplateFiles = []string{".dockerignore", ".gitignore", "Dockerfile", "api/api.go.tmpl", "client.go.tmpl", "cmd/server/main.go.tmpl", "compose.yaml", "server/server.go.tmpl", "server/server_test.go.tmpl", "server/servertest/servertest.go.tmpl"}
+var serverTemplateFiles = []string{".dockerignore", ".gitignore", "Dockerfile", "api/api.go.tmpl", "client.go.tmpl", "cmd/server/main.go.tmpl", "compose.yaml", "server/server.go.tmpl", "server/server_test.go.tmpl", "server/local/local.go.tmpl", "devserver.go.tmpl"}
 
 func TestServerTemplatesShareTheirServer(t *testing.T) {
 	for _, name := range serverTemplateFiles {

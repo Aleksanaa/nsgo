@@ -1,5 +1,5 @@
-// Package servertest runs the server inside a test on SQLite in memory, for the server's tests and the app's. Only tests import it, so SQLite stays out of the app and the server.
-package servertest
+// Package local runs the server inside the app's process on SQLite, answering requests without a socket: the tests open it in memory, and nsgo dev on a file (devserver.go). Release builds of the app and cmd/server never import it, so they carry no SQLite.
+package local
 
 import (
 	"fmt"
@@ -19,17 +19,17 @@ import (
 )
 
 func init() {
-	// Keeps gin's request log and debug notes out of test output.
+	// Keeps gin's request log and debug notes out of the app's and the tests' output.
 	gin.SetMode(gin.TestMode)
 	gin.DefaultWriter = io.Discard
 }
 
 var databases atomic.Int64
 
-// New returns the API over an empty database of its own, which goes when the test ends.
+// New returns the API over an empty database in memory, which goes when the test ends.
 func New(t testing.TB) http.Handler {
 	t.Helper()
-	h, closeDB, err := Open()
+	h, closeDB, err := Open("")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,9 +37,12 @@ func New(t testing.TB) http.Handler {
 	return h
 }
 
-// Open returns the API over an empty database of its own and the function that closes it, for a TestMain, which has no test to end with.
-func Open() (http.Handler, func(), error) {
-	name := fmt.Sprintf("file:/test%d.db?vfs=memdb", databases.Add(1))
+// Open returns the API over the SQLite database at path, created when missing, or over an empty one in memory for "", and the function that closes it.
+func Open(path string) (http.Handler, func(), error) {
+	name := path
+	if name == "" {
+		name = fmt.Sprintf("file:/local%d.db?vfs=memdb", databases.Add(1))
+	}
 	db, err := gorm.Open(gormlite.Open(name), &gorm.Config{Logger: logger.Discard})
 	if err != nil {
 		return nil, nil, err
@@ -55,7 +58,7 @@ func Open() (http.Handler, func(), error) {
 	return server.New(db, "*"), func() { conn.Close() }, nil
 }
 
-// Client returns an HTTP client whose requests h answers in the test's process, so a test needs no socket, which the web target cannot open.
+// Client returns an HTTP client whose requests h answers in this process, needing no socket, which the web target cannot open.
 func Client(h http.Handler) *http.Client { return &http.Client{Transport: transport{h}} }
 
 type transport struct{ h http.Handler }

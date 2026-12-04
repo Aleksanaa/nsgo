@@ -9,7 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/nsgotest"
 
-	"{{.Module}}/server/servertest"
+	"{{.Module}}/server/local"
 )
 
 // TestMain gives the platform the main thread under nsgo test -target.
@@ -24,7 +24,7 @@ func useServer(t *testing.T, c *http.Client) {
 
 // TestTodos runs the app against the real API, answered in the test's process on SQLite in memory.
 func TestTodos(t *testing.T) {
-	useServer(t, servertest.Client(servertest.New(t)))
+	useServer(t, local.Client(local.New(t)))
 	app := nsgotest.Start(t, Root)
 	app.WaitFor("id:empty", 10*time.Second)
 
@@ -56,7 +56,7 @@ func TestRetry(t *testing.T) {
 	app := nsgotest.Start(t, Root)
 	app.WaitFor("id:unreachable", 10*time.Second)
 
-	client = servertest.Client(servertest.New(t))
+	client = local.Client(local.New(t))
 	app.Press("id:retry")
 	app.WaitFor("id:empty", 10*time.Second)
 	app.WaitForGone("id:unreachable", 10*time.Second)

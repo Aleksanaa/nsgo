@@ -1,6 +1,6 @@
 // Command server runs {{.Name}}'s API on Postgres, deployed apart from the app.
 //
-// DATABASE_URL names the database, ADDR the address to listen on (:8080) and ALLOW_ORIGIN the origin of the app's web build, * by default; set it to that origin in production. For development, docker compose up -d db starts the Postgres the defaults name, then go run ./cmd/server; docker compose up -d runs both, and Dockerfile builds the image to deploy. GET /healthz answers 200 while the database answers.
+// DATABASE_URL names the database, ADDR the address to listen on (:8080) and ALLOW_ORIGIN the origin of the app's web build, * by default; set it to that origin in production. nsgo dev needs none of it, running the API in the app's own process. To run this server on this computer, docker compose up -d db starts the Postgres the defaults name, then go run ./cmd/server, and SERVER_URL=http://localhost:8080 nsgo dev calls it; docker compose up -d runs both, and Dockerfile builds the image to deploy. GET /healthz answers 200 while the database answers.
 package main
 
 import (

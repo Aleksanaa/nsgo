@@ -1,0 +1,28 @@
+//go:build nsgodev
+
+package main
+
+import (
+	"log"
+	"os"
+	"path/filepath"
+
+	"{{.Module}}/server/local"
+)
+
+// Under nsgo dev, whose builds take the nsgodev tag, the app runs the server itself, in its own process on SQLite, so nsgo dev needs neither Postgres nor cmd/server. The to-dos stay in a file in the temporary directory across reloads, or in memory where no file opens, as on the web. SERVER_URL=http://localhost:8080 nsgo dev calls a running cmd/server instead. Release builds lack the tag, so they call serverURL and carry no SQLite.
+func init() {
+	if url := os.Getenv("SERVER_URL"); url != "" {
+		serverURL = url
+		return
+	}
+	h, _, err := local.Open(filepath.Join(os.TempDir(), "{{.Slug}}-dev.db"))
+	if err != nil {
+		log.Printf("dev server: %v; keeping the to-dos in memory", err)
+		if h, _, err = local.Open(""); err != nil {
+			log.Printf("dev server: %v; calling %s", err, serverURL)
+			return
+		}
+	}
+	client, serverURL = local.Client(h), "http://dev.local"
+}
