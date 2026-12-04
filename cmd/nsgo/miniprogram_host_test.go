@@ -385,7 +385,7 @@ func TestMiniGameFriendRankingDeclaresTheOpenDataContext(t *testing.T) {
 		dir := t.TempDir()
 		p := &project{Dir: t.TempDir(), Name: "Demo", ID: "dev.demo"}
 		p.MiniGame.FriendRanking = ranking
-		if _, err := writeMiniGame(p, miniGamePlatforms[0], dir, []byte("module")); err != nil {
+		if _, err := writeMiniGame(p, miniGamePlatforms[0], dir, []byte("module"), false); err != nil {
 			t.Fatal(err)
 		}
 		game, _ := os.ReadFile(filepath.Join(dir, "game.json"))
