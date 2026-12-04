@@ -15,7 +15,12 @@ import (
 func channelApp(t *testing.T, state core.UpdaterState, opts ...nsgotest.Option) (*nsgotest.App, *updater.State) {
 	seen := new(updater.State)
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		cx.Effect(func() { *seen = updater.Status(cx) })
+		cx.Effect(func() {
+			*seen = updater.Status(cx)
+			if c := updater.CapabilityOf(cx); c != seen.Capability {
+				t.Errorf("CapabilityOf = %+v, Status().Capability = %+v", c, seen.Capability)
+			}
+		})
 		return core.View{Children: []core.Node{
 			base.Button{OnPress: func(core.PressEvent) { updater.SetChannel(cx, "beta") }, Children: []core.Node{core.Text{Content: "beta"}}},
 			base.Button{OnPress: func(core.PressEvent) { updater.SetChannel(cx, "") }, Children: []core.Node{core.Text{Content: "default"}}},
@@ -29,6 +34,9 @@ func channelApp(t *testing.T, state core.UpdaterState, opts ...nsgotest.Option) 
 
 func TestChannelPersistsAndReachesChecks(t *testing.T) {
 	app, seen := channelApp(t, core.UpdaterState{Managed: core.UpdaterSelf, AutomaticChecks: true})
+	if seen.Capability.Channels != true {
+		t.Errorf("Capability.Channels = %v, want true", seen.Capability.Channels)
+	}
 	app.Press("text:beta")
 	if seen.Channel != "beta" {
 		t.Fatalf("Status().Channel = %q, want beta", seen.Channel)
@@ -70,6 +78,9 @@ func TestChannelSurvivesRestart(t *testing.T) {
 
 func TestChannelWithNativePreferencesUsesTheBackend(t *testing.T) {
 	app, seen := channelApp(t, core.UpdaterState{Managed: core.UpdaterSelf, NativePreferences: true}, nsgotest.Environment(core.Environment{OS: core.OSMacOS}))
+	if seen.Capability.Channels != true {
+		t.Errorf("Capability.Channels = %v, want true", seen.Capability.Channels)
+	}
 	app.Press("text:beta")
 	if seen.Channel != "beta" {
 		t.Fatalf("Status().Channel = %q, want the backend's beta", seen.Channel)
@@ -85,6 +96,9 @@ func TestChannelWithNativePreferencesUsesTheBackend(t *testing.T) {
 
 func TestChannelIgnoredWhereOthersUpdate(t *testing.T) {
 	app, seen := channelApp(t, core.UpdaterState{Managed: core.UpdaterStore, Store: "Flatpak"})
+	if seen.Capability.Channels != false {
+		t.Errorf("Capability.Channels = %v, want false", seen.Capability.Channels)
+	}
 	app.Press("text:beta")
 	if seen.Channel != "" {
 		t.Fatalf("a store install reports channel %q", seen.Channel)
@@ -94,6 +108,9 @@ func TestChannelIgnoredWhereOthersUpdate(t *testing.T) {
 func TestChannelIgnoredInAppStoreBuilds(t *testing.T) {
 	for _, os := range []core.OS{core.OSIOS, core.OSMacOS} {
 		app, seen := channelApp(t, core.UpdaterState{Managed: core.UpdaterPage, AutomaticChecks: true}, nsgotest.Environment(core.Environment{OS: os}))
+		if seen.Capability.Channels {
+			t.Errorf("%s App Store build reports release channels", os)
+		}
 		app.Press("text:beta")
 		if seen.Channel != "" {
 			t.Errorf("%s App Store build reports channel %q", os, seen.Channel)

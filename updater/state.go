@@ -22,10 +22,11 @@ const (
 	ManagedStore       = core.UpdaterStore
 )
 
-// Capability describes how this copy updates. Store names its installer when ManagedStore.
+// Capability describes how this copy updates. Store names its installer when ManagedStore. Channels reports whether SetChannel applies: this copy reads an appcast, where release channels and phased rollouts apply (Sparkle, WinSparkle, and the direct Linux and Android reader), so an app offers a channel choice only then.
 type Capability struct {
-	Managed Managed
-	Store   string
+	Managed  Managed
+	Store    string
+	Channels bool
 }
 
 // State is the updater's latest knowledge. Reading Status in a binding tracks changes. AutomaticDownloads is supported only by Sparkle on macOS. Channel is the release channel the user opted into (SetChannel), "" for the default stream. Phase, Loaded and Total follow an in-app update that downloads and installs on Linux and Android.
@@ -47,7 +48,7 @@ func (s State) Fraction() float64 {
 // CapabilityOf reports how this copy updates, synchronously and without network I/O.
 func CapabilityOf(cx *core.Scope) Capability {
 	s := core.UpdaterStatus(cx)
-	return Capability{Managed: s.Managed, Store: s.Store}
+	return Capability{Managed: s.Managed, Store: s.Store, Channels: releaseChannels(cx, s)}
 }
 
 const schedulePartition = "nsgo.updater"
@@ -60,7 +61,7 @@ const rolloutKey = "rollout-id"
 // Status returns tracked state and preferences, without checking for updates.
 func Status(cx *core.Scope) State {
 	s := core.UpdaterStatus(cx)
-	result := State{Capability: Capability{s.Managed, s.Store}, AutomaticChecks: s.AutomaticChecks,
+	result := State{Capability: Capability{Managed: s.Managed, Store: s.Store, Channels: releaseChannels(cx, s)}, AutomaticChecks: s.AutomaticChecks,
 		AutomaticDownloads: s.AutomaticDownloads, Channel: s.Channel, Available: s.Available, Notes: s.Notes, LastCheck: s.LastCheck,
 		Phase: s.Phase, Loaded: s.Loaded, Total: s.Total}
 	if !s.NativePreferences {
