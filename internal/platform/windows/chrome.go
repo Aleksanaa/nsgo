@@ -14,23 +14,7 @@ import (
 
 // The window's chrome, as NSH's Windows backend has it:
 //
-//   - The hidden title bar: WM_NCCALCSIZE gives the client area the
-//     window's whole height (the side and bottom resize borders stay
-//     non-client), WM_NCUAHDRAWCAPTION and WM_NCUAHDRAWFRAME return 0 so
-//     Windows never paints the system caption buttons (such as during
-//     maximize or title updates). WM_NCPAINT is left to DefWindowProc, which
-//     paints the resize border; swallowing it leaves the Mica backdrop there.
-//     WM_NCHITTEST answers the top
-//     resize border, the maximize button (HTMAXBUTTON, so Windows 11 shows
-//     snap layouts) and the views that drag the window (HTCAPTION: the
-//     system moves the window, maximizes it on a double click and opens its
-//     menu on a right click; with the system's title bar too). Minimize and
-//     close answer HTCLIENT and take client mouse messages before views, so
-//     Windows neither shows classic Win32 tooltips nor draws native button
-//     hover highlights over the custom buttons. The caption buttons are
-//     drawn over the app in Windows 11's style, and their non-client hover
-//     and clicks handled here, never by DefWindowProc, which would draw
-//     Windows 95's.
+//   - The hidden title bar: WM_NCCALCSIZE gives the client area the window's whole height (the side and bottom resize borders stay non-client), WM_NCUAHDRAWCAPTION and WM_NCUAHDRAWFRAME return 0 so Windows never paints the system caption buttons (such as during maximize or title updates). WM_NCPAINT is left to DefWindowProc, which paints the resize border; swallowing it leaves the Mica backdrop there. WM_NCHITTEST answers the top resize border, the maximize button (HTMAXBUTTON, so Windows 11 shows snap layouts) and the views that drag the window (HTCAPTION: the system moves the window, maximizes it on a double click and opens its menu on a right click; with the system's title bar too). Minimize and close answer HTCLIENT and take client mouse messages before views, so Windows neither shows classic Win32 tooltips nor draws native button hover highlights over the custom buttons. The caption buttons are drawn over the app in Windows 11's style, and their non-client hover and clicks handled here, never by DefWindowProc, which would draw Windows 95's.
 //   - Full screen: a borderless window the size of its monitor.
 //   - The menu bar: a Win32 menu (SetMenu), not shown while the title bar
 //     is hidden or in full screen; its shortcuts are matched on key downs
@@ -65,7 +49,6 @@ const (
 	wmGetMinMaxInfo    = 0x0024
 	wmNCCalcSize       = 0x0083
 	wmNCHitTest        = 0x0084
-	wmNCPaint          = 0x0085
 	wmNCActivate       = 0x0086
 	wmNCMouseMove      = 0x00A0
 	wmNCLButtonDown    = 0x00A1
