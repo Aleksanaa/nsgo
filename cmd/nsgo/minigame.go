@@ -353,7 +353,7 @@ func writeMiniGameConfig(p *project, mg miniGamePlatform, dir string, layout min
 type miniGameScreen struct {
 	tags []string
 	gl   bool
-	// detail is said under the build's step, warning in its place where there is one.
+	// detail is said under the build's step, unless warning, which repeats it, is said in its place.
 	detail, warning string
 }
 

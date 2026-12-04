@@ -68,13 +68,13 @@ func TestMiniGameScreen(t *testing.T) {
 		warn   []string
 	}{
 		{name: "nothing compiles", mg: wechat},
-		{name: "a package compiles", mg: wechat, use: use, gl: true, warn: []string{use, "minigame.webgl: false", "minigame.ios_high_performance"}},
+		{name: "a package compiles", mg: wechat, use: use, gl: true, detail: []string{use}, warn: []string{use, "minigame.webgl: false", "minigame.ios_high_performance"}},
 		{name: "high-performance mode", mg: wechat, hp: true, use: use, gl: true, detail: []string{use, "minigame.webgl: false"}},
 		{name: "douyin", mg: douyin, use: use, gl: true, detail: []string{use, "minigame.webgl: false"}},
 		{name: "forced 2D", mg: wechat, webgl: new(false), use: use, detail: []string{"in 2D", use, "ErrUnsupported"}},
 		{name: "forced 2D in high-performance mode", mg: wechat, webgl: new(false), hp: true, use: use, detail: []string{"in 2D"}},
 		{name: "forced 2D with nothing to compile", mg: wechat, webgl: new(false)},
-		{name: "forced WebGL", mg: wechat, webgl: new(true), gl: true, warn: []string{"minigame.webgl is true", "minigame.ios_high_performance"}},
+		{name: "forced WebGL", mg: wechat, webgl: new(true), gl: true, detail: []string{"minigame.webgl is true"}, warn: []string{"minigame.webgl is true", "minigame.ios_high_performance"}},
 		{name: "forced WebGL on douyin", mg: douyin, webgl: new(true), gl: true, detail: []string{"minigame.webgl is true"}},
 	} {
 		p := &project{}
