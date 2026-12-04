@@ -13,7 +13,7 @@ func TestPinFullEnvironment(t *testing.T) {
 		Dark: true, ReduceMotion: true, IncreaseContrast: true,
 		Camera: true, ScanCode: true, CameraPreview: true, HapticPatterns: true,
 		ThermalState: driver.ThermalSerious, LowPowerMode: driver.LowPowerOn,
-		Battery: driver.Battery{Level: 0.9, State: driver.BatteryUnplugged},
+		Battery:         driver.Battery{Level: 0.9, State: driver.BatteryUnplugged},
 		LaunchedAtLogin: true, FrontmostApp: driver.FrontmostAppInfo{ID: "com.apple.Terminal", PID: 7}, CanReadFrontmostApp: true,
 		Locale: "en-US", FontScale: 1, DeviceName: "Ada's Mac", DeviceModel: "Mac15,7",
 	}
@@ -30,7 +30,7 @@ func TestPinFullEnvironment(t *testing.T) {
 		Dark: true, ReduceMotion: true, IncreaseContrast: true,
 		Camera: true, ScanCode: true, CameraPreview: true, HapticPatterns: true,
 		ThermalState: driver.ThermalCritical, LowPowerMode: driver.LowPowerOn,
-		Battery: driver.Battery{Level: 0.2, State: driver.BatteryCharging},
+		Battery:         driver.Battery{Level: 0.2, State: driver.BatteryCharging},
 		LaunchedAtLogin: true, FrontmostApp: driver.FrontmostAppInfo{ID: "editor", FullScreen: true}, CanReadFrontmostApp: true,
 		Locale: "fr-FR", FontScale: 1.5, DeviceName: "Test phone", DeviceModel: "Pixel 8", VerticalBarEdge: driver.VerticalBarTrailing,
 	}
@@ -47,7 +47,7 @@ func TestPinPartialEnvironment(t *testing.T) {
 		OS: driver.OSIOS, Idiom: driver.IdiomTablet, VerticalBarEdge: driver.VerticalBarLeading,
 		Dark: true, ReduceMotion: true, Camera: true, ScanCode: true, CameraPreview: true,
 		ThermalState: driver.ThermalSerious, LowPowerMode: driver.LowPowerOn,
-		Battery: driver.Battery{Level: 0.9, State: driver.BatteryUnplugged},
+		Battery:  driver.Battery{Level: 0.9, State: driver.BatteryUnplugged},
 		Displays: []driver.DisplayInfo{{ID: "iPad", RefreshRate: 120}}, DisplayID: "iPad",
 	}
 	trailing, unspecified := driver.VerticalBarTrailing, driver.VerticalBarUnspecified
