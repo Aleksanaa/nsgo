@@ -11,7 +11,6 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
-	"net/mail"
 	"net/url"
 	"strconv"
 	"strings"
@@ -354,11 +353,25 @@ func rolledOut(date, interval string, id uint32, now time.Time) bool {
 	if err != nil || seconds <= 0 {
 		return true
 	}
-	released, err := mail.ParseDate(strings.TrimSpace(date))
-	if err != nil {
+	released, ok := pubDate(date)
+	if !ok {
 		return true
 	}
 	return now.Sub(released).Seconds() >= float64(id%RolloutGroups)*float64(seconds)
+}
+
+// pubDateLayouts are the RFC 822 forms an appcast's pubDate takes, nsgo build's first. net/mail would parse them too, but it links package net into every app with an updater.
+var pubDateLayouts = []string{time.RFC1123Z, time.RFC1123, "Mon, 2 Jan 2006 15:04:05 -0700", "Mon, 2 Jan 2006 15:04:05 MST", "2 Jan 2006 15:04:05 -0700", "2 Jan 2006 15:04:05 MST"}
+
+// pubDate reads an appcast item's pubDate.
+func pubDate(date string) (time.Time, bool) {
+	date = strings.TrimSpace(date)
+	for _, layout := range pubDateLayouts {
+		if t, err := time.Parse(layout, date); err == nil {
+			return t, true
+		}
+	}
+	return time.Time{}, false
 }
 
 // webURL returns link as a browser or a store opens it when it is an http

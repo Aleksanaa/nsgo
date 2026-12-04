@@ -107,6 +107,18 @@ func TestParseAppcastItemsPhasedRollout(t *testing.T) {
 	}
 }
 
+func TestPubDate(t *testing.T) {
+	want := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	for _, date := range []string{"Tue, 01 Dec 2026 12:00:00 +0000", "Tue, 1 Dec 2026 13:00:00 +0100", " Tue, 01 Dec 2026 12:00:00 GMT ", "1 Dec 2026 12:00:00 +0000"} {
+		if got, ok := pubDate(date); !ok || !got.Equal(want) {
+			t.Errorf("pubDate(%q) = %v, %v; want %v", date, got, ok, want)
+		}
+	}
+	if _, ok := pubDate("yesterday"); ok {
+		t.Error("pubDate read yesterday")
+	}
+}
+
 func TestChannelFeed(t *testing.T) {
 	for _, c := range []struct{ feed, channel, want string }{
 		{"https://example.com/appcast-windows_x64.xml", "", "https://example.com/appcast-windows_x64.xml"},
