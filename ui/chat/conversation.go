@@ -31,8 +31,9 @@ type ConversationState struct {
 	search                 *textview.Search
 	// bar is the find bar's box; focusBack is where the focus was as it opened, in cx's tree.
 	bar, focusBack *core.Ref
-	cx             *core.Scope
-	lastY          core.Points
+	// cx is the scope that renders the conversation once it shows, whose window may not be the one of the scope that made the state.
+	cx    *core.Scope
+	lastY core.Points
 	// nearStart is set once OnLoadMoreAtStart ran, until the transcript leaves its threshold.
 	nearStart bool
 }
@@ -309,6 +310,7 @@ func (v FloatingConversation) Render(cx *core.Scope) core.Node {
 // setupSearch provides the transcript's search to its text views, opens it with Mod+F and stops following the end as a match is revealed, so a streaming reply does not pull the transcript away from it.
 func setupSearch(cx *core.Scope, s *ConversationState) {
 	textview.ProvideSearch(cx, s.search)
+	s.cx = cx
 	cx.OnKeyWith("mod+f", core.KeyOptions{When: core.KeyAlways}, s.OpenSearch)
 	last := 0
 	cx.Effect(func() {
