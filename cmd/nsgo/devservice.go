@@ -27,6 +27,8 @@ type devService struct {
 	cfg devServiceConfig
 	dir string
 	out *prefixWriter
+	// watched is the fingerprint of the watched files the running process started from, taken before it starts so a change while it starts restarts it too.
+	watched string
 
 	mu   sync.Mutex
 	proc *serviceProcess
@@ -50,7 +52,7 @@ func startDevServices(ctx context.Context, p *project) (*devServices, error) {
 	watchCtx, cancel := context.WithCancel(ctx)
 	ds := &devServices{cancel: cancel}
 	for _, cfg := range p.Dev.Services {
-		s := &devService{cfg: cfg, dir: p.Dir, out: &prefixWriter{prefix: cfg.Name + " | "}}
+		s := &devService{cfg: cfg, dir: p.Dir, out: &prefixWriter{prefix: cfg.Name + " | "}, watched: scanServiceWatch(cfg.Watch)}
 		ds.list = append(ds.list, s)
 		step := begin("starting %s", cfg.Name)
 		if err := s.start(ctx); err != nil {
@@ -64,11 +66,7 @@ func startDevServices(ctx context.Context, p *project) (*devServices, error) {
 		step.done("started "+cfg.Name, "")
 	}
 	for _, s := range ds.list {
-		ds.wg.Add(1)
-		go func() {
-			defer ds.wg.Done()
-			s.watch(watchCtx)
-		}()
+		ds.wg.Go(func() { s.watch(watchCtx) })
 	}
 	return ds, nil
 }
@@ -131,7 +129,7 @@ func (s *devService) start(ctx context.Context) error {
 func (s *devService) watch(ctx context.Context) {
 	tick := time.NewTicker(300 * time.Millisecond)
 	defer tick.Stop()
-	last := scanServiceWatch(s.cfg.Watch)
+	last := s.watched
 	for {
 		s.mu.Lock()
 		proc := s.proc
