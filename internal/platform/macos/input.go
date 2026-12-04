@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"slices"
 	"sync"
+	"time"
 	"unsafe"
 
 	"github.com/ebitengine/purego/objc"
@@ -1592,9 +1593,33 @@ func (v *view) scrollInputTo(p driver.Point, animated bool) {
 		in.field.Send(sel("setFrameSize:"), apple.CGSize{Width: docFrame.Size.Width, Height: needH})
 	}
 	y := min(max(float64(p.Y), 0), float64(maxY))
-	clip.Send(sel("scrollToPoint:"), apple.CGPoint{X: 0, Y: y})
+	animated = animated && clipBounds.Origin.Y != y
+	if animated {
+		animateClipScroll(clip, y)
+	} else {
+		clip.Send(sel("scrollToPoint:"), apple.CGPoint{X: 0, Y: y})
+	}
 	in.host.Send(sel("reflectScrolledClipView:"), clip)
-	if in.lastScrollApplied != in.scrollApplied {
+	// An animated scroll's bounds change reports the offset as AppKit eases the
+	// content there; one that moves nothing has no change to wait for.
+	if !animated && in.lastScrollApplied != in.scrollApplied {
 		in.reportScroll(true)
 	}
+}
+
+// inputScrollAnimation is how long a multiline input takes to scroll to an
+// offset the app asks for animated, as the app's scroll views do.
+const inputScrollAnimation = 300 * time.Millisecond
+
+// animateClipScroll moves clip's bounds origin to y over inputScrollAnimation,
+// where scrollToPoint: moves it at once. AppKit eases the content there and
+// reports the bounds change as it goes.
+func animateClipScroll(clip objc.ID, y float64) {
+	context := objc.ID(apple.Class("NSAnimationContext"))
+	context.Send(sel("beginGrouping"))
+	if ctx := context.Send(sel("currentContext")); ctx != 0 {
+		ctx.Send(sel("setDuration:"), inputScrollAnimation.Seconds())
+	}
+	clip.Send(sel("animator")).Send(sel("setBoundsOrigin:"), apple.CGPoint{X: 0, Y: y})
+	context.Send(sel("endGrouping"))
 }

@@ -853,6 +853,15 @@ func TestMultilineInputScrollsAndReportsOffset(t *testing.T) {
 			t.Fatalf("reported applied count = %d, want 1", last.Count)
 		}
 
+		// An animated scroll leaves the report to the bounds change AppKit makes
+		// as it eases the content there, rather than reporting the offset it
+		// left now. The animation itself needs a window session no test has.
+		reported = nil
+		v.scrollInputTo(driver.Point{Y: 30}, true)
+		if len(reported) != 0 {
+			t.Fatalf("animated scrollInputTo reported %+v before the content moved", reported)
+		}
+
 		// User-driven clip scroll triggers NSViewBoundsDidChangeNotification and reports the new offset.
 		reported = nil
 		clip := v.input.host.Send(sel("contentView"))
