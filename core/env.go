@@ -534,7 +534,7 @@ func (e *Env) CanDiscoverServices() bool { return e.discoverServices.Get() }
 // CanSendInput reports whether Ref.SendInput can give a web view's page trusted input here: a primary click, text and a key without modifiers, on macOS, Windows, Linux on X11 with XTest, and iOS. CanSendWebInput says which other input it gives.
 func (e *Env) CanSendInput() bool { return e.canSendInput.Get() }
 
-// CanSendWebInput reports whether Ref.SendInput gives in to a web view's page here. macOS and Windows give every input but the back and forward buttons, as does Linux where CanSendInput holds, turning its wheel in notches; iOS gives modifier keys with a key, and drags as a touch, but not other buttons, double clicks, hovering, the wheel or modifier keys with pointer input.
+// CanSendWebInput reports whether Ref.SendInput gives in to a web view's page here. macOS, Windows and Linux, where CanSendInput holds, give every input but the back and forward buttons, Linux turning the wheel in notches of 40 CSS pixels; iOS gives modifier keys with a key, and drags as a touch, but not other buttons, double clicks, hovering, the wheel or modifier keys with pointer input.
 func (e *Env) CanSendWebInput(in WebInput) bool {
 	return e.canSendInput.Get() && e.webInputFeatures.Get().Gives(in)
 }

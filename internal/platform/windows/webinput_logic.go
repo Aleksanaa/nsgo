@@ -49,7 +49,7 @@ func webCDPModifiers(m driver.Modifiers) int {
 	return bits
 }
 
-// webCDPMouseEvent is the DevTools Input.dispatchMouseEvent payload sent to WebView2 for pointer input a composition controller's SendMouseInput cannot express, such as the Alt and Windows keys, a click count and wheel deltas in CSS pixels.
+// webCDPMouseEvent is the DevTools Input.dispatchMouseEvent payload sent to WebView2 for pointer input holding Alt or the Windows key, which a composition controller's SendMouseInput cannot express.
 type webCDPMouseEvent struct {
 	Type       string  `json:"type"`
 	X          float64 `json:"x"`
@@ -73,9 +73,113 @@ func webCDPButton(b driver.MouseButton) (string, int) {
 	return "left", 1
 }
 
-// webPlainClick reports whether in is a primary click without modifiers, which SendMouseInput delivers as it always has.
-func webPlainClick(in driver.WebInput) bool {
-	return in.Kind == driver.WebInputClick && in.Button <= driver.MouseButtonLeft && in.Clicks <= 1 && in.Modifiers == (driver.Modifiers{})
+// The mouse event kinds of SendMouseInput.
+const (
+	mouseMove              = 512
+	mouseLeftDown          = 513
+	mouseLeftUp            = 514
+	mouseLeftDoubleClick   = 515
+	mouseRightDown         = 516
+	mouseRightUp           = 517
+	mouseRightDoubleClick  = 518
+	mouseMiddleDown        = 519
+	mouseMiddleUp          = 520
+	mouseMiddleDoubleClick = 521
+	mouseWheel             = 522
+	mouseXDown             = 523
+	mouseXUp               = 524
+	mouseXDoubleClick      = 525
+	mouseHorizontalWheel   = 526
+	mouseLeave             = 675
+)
+
+// buttonEvent returns the mouse event of button (0 left, 1 right, 2
+// middle, 3 back, 4 forward) going down, with its click count, or up, and
+// its mouse data.
+func buttonEvent(button int, down bool, clicks int) (kind, data uintptr) {
+	// Windows sends a double click as the second press of a pair.
+	double := down && clicks >= 2 && clicks%2 == 0
+	kinds := [4][3]uintptr{
+		{mouseLeftDown, mouseLeftDoubleClick, mouseLeftUp},
+		{mouseRightDown, mouseRightDoubleClick, mouseRightUp},
+		{mouseMiddleDown, mouseMiddleDoubleClick, mouseMiddleUp},
+		{mouseXDown, mouseXDoubleClick, mouseXUp},
+	}[min(button, 3)]
+	switch {
+	case !down:
+		kind = kinds[2]
+	case double:
+		kind = kinds[1]
+	default:
+		kind = kinds[0]
+	}
+	switch button {
+	case 3:
+		data = 1 // XBUTTON1
+	case 4:
+		data = 2 // XBUTTON2
+	}
+	return kind, data
+}
+
+// webNativeMouse is one ICoreWebView2CompositionController::SendMouseInput call at the input's point: its event kind, virtual keys and mouse data.
+type webNativeMouse struct {
+	kind, keys, data uintptr
+}
+
+// webNativeMouseEvents translates pointer input into SendMouseInput calls, each at the input's point, after a move there: Windows' own mouse input, as the user's hand gives it. It reports false for input holding Alt or the Windows key, which SendMouseInput's virtual keys cannot carry.
+func webNativeMouseEvents(in driver.WebInput) ([]webNativeMouse, bool) {
+	if in.Modifiers.Alt || in.Modifiers.Platform {
+		return nil, false
+	}
+	var keys uintptr
+	if in.Modifiers.Shift {
+		keys |= 0x4 // MK_SHIFT
+	}
+	if in.Modifiers.Control {
+		keys |= 0x8 // MK_CONTROL
+	}
+	// buttonEvent's index of the button, and its MK_ bit.
+	button, bit := 0, uintptr(0x1)
+	switch in.Button {
+	case driver.MouseButtonRight:
+		button, bit = 1, 0x2
+	case driver.MouseButtonMiddle:
+		button, bit = 2, 0x10
+	}
+	press := func(down bool, clicks int) webNativeMouse {
+		kind, data := buttonEvent(button, down, clicks)
+		if down {
+			return webNativeMouse{kind, keys | bit, data}
+		}
+		return webNativeMouse{kind, keys, data}
+	}
+	out := []webNativeMouse{{mouseMove, keys, 0}}
+	switch in.Kind {
+	case driver.WebInputClick:
+		for n := 1; n <= max(in.Clicks, 1); n++ {
+			out = append(out, press(true, n), press(false, n))
+		}
+	case driver.WebInputDown:
+		out = append(out, press(true, 1))
+	case driver.WebInputUp:
+		out = append(out, press(false, 1))
+	case driver.WebInputMove:
+		if in.Button != driver.MouseButtonNone {
+			out[0].keys |= bit
+		}
+	case driver.WebInputWheel:
+		// WHEEL_DELTA (120) a notch, which Chromium scrolls by 100 CSS pixels at Windows' default of three lines a notch; a positive vertical delta scrolls up, a horizontal one right.
+		if dy := math.Round(float64(in.Delta.Y) * -1.2); dy != 0 {
+			out = append(out, webNativeMouse{mouseWheel, keys, uintptr(uint32(int32(dy)))})
+		}
+		if dx := math.Round(float64(in.Delta.X) * 1.2); dx != 0 {
+			out = append(out, webNativeMouse{mouseHorizontalWheel, keys, uintptr(uint32(int32(dx)))})
+		}
+	default:
+		return nil, false
+	}
+	return out, true
 }
 
 // webMouseEventsForInput translates pointer input into the ordered CDP Input.dispatchMouseEvent sequence WebView2 dispatches as trusted input, its points in the viewport's CSS pixels as CDP takes them.

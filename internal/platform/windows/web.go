@@ -1475,56 +1475,11 @@ func (wv *webView) close() {
 	}
 }
 
-// The mouse event kinds of SendMouseInput.
+// WebView2's web resource contexts.
 const (
-	mouseMove                  = 512
-	mouseLeftDown              = 513
-	mouseLeftUp                = 514
-	mouseLeftDoubleClick       = 515
-	mouseRightDown             = 516
-	mouseRightUp               = 517
-	mouseRightDoubleClick      = 518
-	mouseMiddleDown            = 519
-	mouseMiddleUp              = 520
-	mouseMiddleDoubleClick     = 521
-	mouseWheel                 = 522
-	mouseXDown                 = 523
-	mouseXUp                   = 524
-	mouseXDoubleClick          = 525
-	mouseHorizontalWheel       = 526
-	mouseLeave                 = 675
 	webResourceContextDocument = 1
 	webResourceContextAll      = 0
 )
-
-// buttonEvent returns the mouse event of button (0 left, 1 right, 2
-// middle, 3 back, 4 forward) going down, with its click count, or up, and
-// its mouse data.
-func buttonEvent(button int, down bool, clicks int) (kind, data uintptr) {
-	// Windows sends a double click as the second press of a pair.
-	double := down && clicks >= 2 && clicks%2 == 0
-	kinds := [4][3]uintptr{
-		{mouseLeftDown, mouseLeftDoubleClick, mouseLeftUp},
-		{mouseRightDown, mouseRightDoubleClick, mouseRightUp},
-		{mouseMiddleDown, mouseMiddleDoubleClick, mouseMiddleUp},
-		{mouseXDown, mouseXDoubleClick, mouseXUp},
-	}[min(button, 3)]
-	switch {
-	case !down:
-		kind = kinds[2]
-	case double:
-		kind = kinds[1]
-	default:
-		kind = kinds[0]
-	}
-	switch button {
-	case 3:
-		data = 1 // XBUTTON1
-	case 4:
-		data = 2 // XBUTTON2
-	}
-	return kind, data
-}
 
 // mouse forwards a button going down or up, or a move (button < 0), at
 // x, y in the view's pixels.
