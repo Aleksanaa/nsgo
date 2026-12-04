@@ -354,6 +354,7 @@ func (e *ed) textArea() core.Node {
 		}),
 		e.glyphs(),
 		e.replacementLayer(),
+		e.inlayLayer(),
 		e.blockLayer(),
 		e.layer(func() []rect { return e.linkRects() }),
 		e.layer(func() []rect { return e.caretRects() }),
@@ -428,19 +429,29 @@ func (e *ed) rowRects(a, b pos, from, to int, style *core.Style, class string, o
 		}
 		l := r.line(d.line)
 		cw := e.lineCharW(d.line)
-		// Measure on this row: a wrapped row's end is the next row's start.
-		xAt := func(col int) float32 {
-			return pad + float32(e.shownCols(d.line, 0, col)-e.shownCols(d.line, 0, d.start))*cw
+		shapes, inlays := e.shapesIn(d.line), e.inlaysIn(d.line)
+		base := colOf(l, shapes, inlays, e.st.tab, d.start, edgeStart)
+		// Measure on this row: a wrapped row's end is the next row's start,
+		// whose inlays show on the next row. The boxes pass behind the
+		// inlays inside the range and leave out those at its ends.
+		xAt := func(col int, edge colEdge) float32 {
+			return pad + float32(colOf(l, shapes, inlays, e.st.tab, col, edge)-base)*cw
 		}
 		x0 := float32(pad)
 		if a.line == d.line && a.col >= d.start {
-			x0 = xAt(a.col)
+			x0 = xAt(a.col, edgeChar)
 		}
-		x1 := xAt(d.end)
-		if b.line == d.line && b.col <= d.end {
-			x1 = xAt(b.col)
-		} else if d.end == len(l) {
-			x1 += cw / 2
+		var x1 float32
+		switch {
+		case b.line == d.line && b.col <= d.end:
+			x1 = xAt(b.col, edgeStart)
+		case !e.ownsEnd(row):
+			x1 = xAt(d.end, edgeStart)
+		default:
+			x1 = xAt(d.end, edgeChar)
+			if d.end == len(l) {
+				x1 += cw / 2
+			}
 		}
 		if x1 > x0 {
 			out = append(out, rect{x0, y, x1 - x0, h, style, class})
@@ -627,7 +638,7 @@ func (e *ed) rowSpans(row int) []core.Span {
 		if m.from.line > d.line {
 			break
 		}
-		if m.to.line < d.line || m.diag == nil && m.deco.Style.IsZero() && m.deco.Class == "" && m.deco.Token == "" {
+		if m.to.line < d.line || m.diag == nil && (m.deco.Inlay != "" || m.deco.Style.IsZero() && m.deco.Class == "" && m.deco.Token == "") {
 			continue
 		}
 		marks = append(marks, m)
@@ -641,15 +652,35 @@ func (e *ed) rowSpans(row int) []core.Span {
 	for _, s := range shapes {
 		cuts = append(cuts, s.from, s.to)
 	}
+	inlays := e.inlaysIn(d.line)
+	for _, in := range inlays {
+		cuts = append(cuts, in.at)
+	}
 	slices.Sort(cuts)
 	cuts = slices.Compact(cuts)
 	var out []core.Span
-	col := e.shownCols(d.line, 0, d.start)
+	col := colOf(l, shapes, inlays, e.st.tab, d.start, edgeStart)
+	// Each inlay's columns, as spaces its view draws over.
+	ii := 0
+	inlaysAt := func(at int) {
+		for ii < len(inlays) && inlays[ii].at < at {
+			ii++
+		}
+		w := 0
+		for ; ii < len(inlays) && inlays[ii].at == at; ii++ {
+			w += inlays[ii].cols
+		}
+		if w > 0 {
+			out = append(out, core.Span{Content: strings.Repeat(" ", w)})
+			col += w
+		}
+	}
 	for i := 0; i+1 < len(cuts); i++ {
 		a, b := cuts[i], cuts[i+1]
 		if a < d.start || b > d.end || a >= b {
 			continue
 		}
+		inlaysAt(a)
 		if s, ok := shapeAt(shapes, a); ok {
 			if b > s.to {
 				b = s.to
@@ -706,6 +737,9 @@ func (e *ed) rowSpans(row int) []core.Span {
 			col += runeCols(c, col, e.st.tab)
 		}
 		out = append(out, core.Span{Content: text.String(), Class: class, Style: style})
+	}
+	if len(inlays) > 0 && e.ownsEnd(row) {
+		inlaysAt(d.end)
 	}
 	if folded := slices.ContainsFunc(e.st.folded, func(f foldRange) bool { return f.start == d.line && f.end > f.start }) &&
 		d.end == len(l); folded {

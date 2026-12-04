@@ -138,7 +138,7 @@ func TestFoldsByIndentationHideRows(t *testing.T) {
 }
 
 func TestSoftWrapBreaksAfterSpaces(t *testing.T) {
-	rows := wrapLine("aaaa bbbb cccc", 10, 4)
+	rows := wrapLine("aaaa bbbb cccc", 10, 4, nil)
 	if len(rows) != 2 || rows[0] != [2]int{0, 10} || rows[1] != [2]int{10, 14} {
 		t.Fatalf("rows %v", rows)
 	}

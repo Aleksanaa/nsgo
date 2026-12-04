@@ -13,9 +13,9 @@ import (
 // (FontSize and LineHeight replace them), faint line numbers with the
 // active line's in the text's color, the accent for the caret and the
 // selection, amber search matches, wavy diagnostics in the danger, warning,
-// info and muted colors, and the completion list and its documentation on
-// the menu's surface. The app's Styles or StylesFunc merge over ui's, part
-// by part.
+// info and muted colors, inlays in muted text a point smaller on a faint
+// rounded box, and the completion list and its documentation on the menu's
+// surface. The app's Styles or StylesFunc merge over ui's, part by part.
 type Editor editor.Editor
 
 // Render implements core.Node.
@@ -33,7 +33,10 @@ func (e Editor) Render(cx *core.Scope) core.Node {
 		if e.StylesFunc != nil {
 			app = e.StylesFunc()
 		}
-		return merge(Styles(cx), app)
+		look := Styles(cx)
+		// Inlays are a point smaller than the text, whatever its size.
+		look.Inlay.FontSize = out.FontSize - 1
+		return merge(look, app)
 	})
 	return out
 }
@@ -77,8 +80,10 @@ func Styles(cx *core.Scope) editor.Styles {
 			Padding: core.Symmetric(6, 8), Color: c.Text, FontSize: 12}),
 		DefinitionLink:   core.Style{Background: c.Accent},
 		InlineCompletion: core.Style{Color: c.Faint, Background: c.Surface},
-		Whitespace:       core.Style{Color: ui.Alpha(c.Faint, 0.6)},
-		Ruler:            core.Style{Background: c.Line},
+		Inlay: core.Style{Color: c.Muted, Background: ui.Alpha(c.Text, 0.06), CornerRadius: 4, Padding: core.Symmetric(0, 3),
+			FontSize: ui.TypeCode.FontSize - 1},
+		Whitespace: core.Style{Color: ui.Alpha(c.Faint, 0.6)},
+		Ruler:      core.Style{Background: c.Line},
 	}
 }
 
@@ -98,7 +103,7 @@ func merge(s, o editor.Styles) editor.Styles {
 		{&s.CompletionMenu, &o.CompletionMenu}, {&s.CompletionItem, &o.CompletionItem}, {&s.SelectedCompletionItem, &o.SelectedCompletionItem},
 		{&s.CompletionMatch, &o.CompletionMatch}, {&s.CompletionDetail, &o.CompletionDetail}, {&s.CompletionKind, &o.CompletionKind},
 		{&s.CompletionDocumentation, &o.CompletionDocumentation},
-		{&s.DefinitionLink, &o.DefinitionLink}, {&s.InlineCompletion, &o.InlineCompletion},
+		{&s.DefinitionLink, &o.DefinitionLink}, {&s.InlineCompletion, &o.InlineCompletion}, {&s.Inlay, &o.Inlay},
 		{&s.Whitespace, &o.Whitespace}, {&s.Ruler, &o.Ruler}, {&s.OverviewRuler, &o.OverviewRuler},
 	} {
 		*p.s = p.s.Merge(*p.o)

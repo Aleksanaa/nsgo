@@ -110,10 +110,10 @@ func (e *ed) glyphs() core.Node {
 				continue
 			}
 			l := r.line(d.line)
-			shapes := e.shapesIn(d.line)
+			shapes, inlays := e.shapesIn(d.line), e.inlaysIn(d.line)
 			y, rh := e.rowTop(row), e.rowHeight(row)
 			cw, fs := e.lineCharW(d.line), e.lineFontSize(d.line)
-			base := e.shownCols(d.line, 0, d.start)
+			base := colOf(l, shapes, inlays, e.st.tab, d.start, edgeStart)
 			col := base
 			run, runCol := 0, 0
 			flush := func() {
@@ -122,7 +122,16 @@ func (e *ed) glyphs() core.Node {
 					run = 0
 				}
 			}
+			ii := 0
 			for i, c := range l[d.start:min(d.end, len(l))] {
+				// An inlay ends a run of spaces.
+				for ii < len(inlays) && inlays[ii].at < d.start+i {
+					ii++
+				}
+				for ; ii < len(inlays) && inlays[ii].at == d.start+i; ii++ {
+					flush()
+					col += inlays[ii].cols
+				}
 				if sh, ok := shapeAt(shapes, d.start+i); ok {
 					if sh.hidden {
 						continue

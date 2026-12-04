@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -24,16 +25,19 @@ import (
 // the ref, the status line reads the editor's events. On the TypeScript
 // sample a simulated language server (editor_lsp.go) answers what the
 // editor asks (a hover, a definition, code actions, completions) a little
-// later, as a real one does over its connection; the other samples carry
+// later, as a real one does over its connection, and hints the types of
+// variables and the names of parameters; the other samples carry
 // a linter's fixed diagnostics. What the server answers is the app's to
 // show: diagnostics and decorations are data the editor draws, the hover
 // card is an Overlay with a TextView, the code actions a menu at the
 // caret.
 
-// editorSample is a sample file of a language, with a linter's problems.
+// editorSample is a sample file of a language, with a linter's problems
+// and a language server's inlay hints.
 type editorSample struct {
 	label, file, text string
 	diagnostics       []editor.Diagnostic
+	inlays            []editor.Decoration
 }
 
 func at(line, start, end int) editor.Range {
@@ -41,11 +45,17 @@ func at(line, start, end int) editor.Range {
 }
 
 // editorLanguages are the samples in the Language select's order.
-var editorLanguages = []string{"typescript", "rust", "python", "json"}
+var editorLanguages = []string{"typescript", "go", "rust", "python", "json"}
 
 var editorSamples = map[string]editorSample{
 	// The language server's file: its diagnostics are the server's.
 	"typescript": {label: "TypeScript", file: "orders.ts", text: lspSample},
+	"go": {label: "Go", file: "main.go", text: goSample, inlays: []editor.Decoration{
+		goHint(6, "sum", ": float64", false), goHint(7, "i", ": int", false), goHint(7, "p", ": float64", false),
+		goHint(14, "amount", ": float64", false), goHint(14, "[]float64", "prices:", true), goHint(14, "[]int", "quantities:", true),
+		goHint(15, "label", ": string", false), goHint(15, `"%.2f"`, "format:", true), goHint(15, "amount)", "a...:", true),
+		goHint(16, "label)", "a...:", true),
+	}},
 	"rust": {label: "Rust", file: "main.rs", text: `use std::collections::HashMap;
 
 /// Counts the words of a text, most frequent first.
@@ -102,6 +112,55 @@ print(perimeter([Point(0, 0), Point(3, 0), Point(3, 4)]))
 `, diagnostics: []editor.Diagnostic{{Range: at(8, 11, 14), Severity: editor.SeverityError, Message: "Value expected", Source: "json"}}},
 }
 
+// goSample is the Go sample, with gopls's inlay hints.
+const goSample = `package main
+
+import "fmt"
+
+// total is the sum of the prices times their quantities.
+func total(prices []float64, quantities []int) float64 {
+	sum := 0.0
+	for i, p := range prices {
+		sum += p * float64(quantities[i])
+	}
+	return sum
+}
+
+func main() {
+	amount := total([]float64{4.5, 2}, []int{2, 3})
+	label := fmt.Sprintf("%.2f", amount)
+	fmt.Println(label)
+}
+`
+
+// goHint is an inlay hint on line of goSample: a parameter's name before
+// the first word, else a type after the first whole word.
+func goHint(line int, word, label string, param bool) editor.Decoration {
+	l := strings.Split(goSample, "\n")[line]
+	col := strings.Index(l, word)
+	if !param {
+		for col >= 0 && (col > 0 && identByte(l[col-1]) || col+len(word) < len(l) && identByte(l[col+len(word)])) {
+			next := strings.Index(l[col+1:], word)
+			if next < 0 {
+				col = -1
+				break
+			}
+			col += 1 + next
+		}
+		col += len(word)
+	}
+	at := editor.Position{Line: line, Column: col}
+	side := editor.InlayAfter
+	if param {
+		side = editor.InlayBefore
+	}
+	return editor.Decoration{Range: editor.Range{Start: at, End: at}, Inlay: label, InlaySide: side}
+}
+
+func identByte(c byte) bool {
+	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+}
+
 // lspSample is the TypeScript sample, with what the simulated server
 // finds in it: a TODO, a var, a loose ==, an unused variable, a
 // misspelled method and two color literals.
@@ -134,10 +193,12 @@ type quickFixMenu struct {
 	actions []lspAction
 }
 
-// lspAnalysis is the server's diagnostics and colors of one text.
+// lspAnalysis is the server's diagnostics, colors and inlay hints of one
+// text.
 type lspAnalysis struct {
 	problems []lspProblem
 	colors   []lspColor
+	inlays   []lspInlay
 }
 
 // pageTimer runs a function once a while after it is set, under the
@@ -211,7 +272,7 @@ func editorDemo(cx *core.Scope) core.Node {
 		version++
 		asked := version
 		analyzing.Set(true)
-		lspAsk(cx, server, 40*time.Millisecond, func(m *lspModel) lspAnalysis { return lspAnalysis{m.lint(), m.colors()} }, func(a lspAnalysis) {
+		lspAsk(cx, server, 40*time.Millisecond, func(m *lspModel) lspAnalysis { return lspAnalysis{m.lint(), m.colors(), m.inlayHints()} }, func(a lspAnalysis) {
 			// An answer about an older text: a newer one is on its way.
 			if asked != version {
 				return
@@ -258,13 +319,22 @@ func editorDemo(cx *core.Scope) core.Node {
 	}
 	decorations := func() []editor.Decoration {
 		if !typescript() {
-			return nil
+			return editorSamples[language.Get()].inlays
 		}
 		var out []editor.Decoration
 		for _, c := range found.Get().colors {
 			mark := core.Style{Background: c.color}
 			out = append(out, editor.Decoration{Range: c.rng, Style: core.Style{Background: ui.Alpha(c.color, 0.25)},
 				Gutter: &editor.GutterMark{Style: mark}, OverviewRuler: &editor.OverviewRulerMark{Style: mark}})
+		}
+		// The hints the server last gave, which the editor carries through
+		// edits until the next answer.
+		for _, h := range found.Get().inlays {
+			side := editor.InlayAfter
+			if h.param {
+				side = editor.InlayBefore
+			}
+			out = append(out, editor.Decoration{Range: editor.Range{Start: h.at, End: h.at}, Inlay: h.label, InlaySide: side})
 		}
 		if lit := flash.Get(); lit != nil {
 			out = append(out, editor.Decoration{Range: *lit, Style: core.Style{Background: ui.Alpha(colors.Accent(), 0.25)},

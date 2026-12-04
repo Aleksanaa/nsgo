@@ -37,6 +37,8 @@ type state struct {
 	wrap                  int
 	blocks                []blockSpec
 	lineWrap              func(int) int
+	// lineInlays is each line's inlays, which soft wrap gives their columns.
+	lineInlays func(int) []inlay
 	// folded is every folded range, nested ones too; candidates the folds
 	// that can start, computed when asked after an edit.
 	folded     []foldRange
@@ -58,7 +60,7 @@ func (s *state) primary() selection { return s.sels[len(s.sels)-1] }
 
 // relayout lays the text out again.
 func (s *state) relayout() {
-	s.disp = layout(s.r(), outermost(s.folded), s.blocks, s.wrap, s.tab, s.lineWrap)
+	s.disp = layout(s.r(), outermost(s.folded), s.blocks, s.wrap, s.tab, s.lineWrap, s.lineInlays)
 }
 
 // foldCandidates is where folds can start.

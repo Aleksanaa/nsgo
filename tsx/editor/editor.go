@@ -17,6 +17,7 @@ func init() {
 		tsx.Enum(map[string]editor.DiagnosticTag{"unnecessary": editor.TagUnnecessary, "deprecated": editor.TagDeprecated}),
 		tsx.Enum(map[string]editor.GutterPlacement{"lines": editor.GutterLines, "before": editor.GutterBefore}),
 		tsx.Enum(map[string]editor.OverviewRulerLane{"center": editor.LaneCenter, "left": editor.LaneLeft, "right": editor.LaneRight, "full": editor.LaneFull}),
+		tsx.Enum(map[string]editor.InlaySide{"after": editor.InlayAfter, "before": editor.InlayBefore}),
 		// TSX apps edit in NSH's look of diagnostics, under their own
 		// classes and styles; Go's Editor takes the app's.
 		tsx.Preset("Under", look),

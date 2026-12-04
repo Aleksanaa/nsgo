@@ -181,7 +181,38 @@ type Decoration struct {
 	// 0, the block uses one line height until its view lays out and then
 	// sizes to its laid-out height.
 	Height core.Points
+	// Inlay shows text that is not the document's at Range.Start, as a
+	// language server's inlay hints: a type after a name, a parameter's
+	// name before an argument. It takes the columns its width needs, in
+	// Style's font and padding over the Inlay part's, so the text after it
+	// moves right, wraps and scrolls with it; but it is never the text's:
+	// carets step over it, a press on it places the caret at Range.Start,
+	// selections pass behind it and copies leave it out, and offsets and
+	// positions do not count it. Style and Class style it instead of the
+	// range's text; Hidden, Replace, Block and Token do not apply. Its place
+	// moves with the text as it is edited, as a caret's would on its side,
+	// and it goes away when an edit deletes the text around its place; a
+	// folded line's inlays show with its text and those of the lines a fold
+	// hides do not, nor those inside a range a decoration hides or replaces.
+	Inlay string
+	// InlaySide is the side of Range.Start that Inlay shows on. Inlays at
+	// one place show those before it, then those after it, each side in the
+	// order Decorations gives them.
+	InlaySide InlaySide
 }
+
+// InlaySide is the side of its place that a Decoration's Inlay shows on.
+type InlaySide uint8
+
+const (
+	// InlayAfter shows it after its place: a caret there stands before it
+	// and what is typed there goes before it, as a type after a name.
+	InlayAfter InlaySide = iota
+	// InlayBefore shows it before its place: a caret there stands after it
+	// and what is typed there goes after it, as a parameter's name before
+	// an argument.
+	InlayBefore
+)
 
 // TokenKind is a kind of token the highlighting colors: comment,
 // keyword, string, number, title, attr, built or deletion.
@@ -398,6 +429,8 @@ type Styles struct {
 	DefinitionLink core.Style
 	// InlineCompletion is the text of an inline completion at the caret.
 	InlineCompletion core.Style
+	// Inlay is every decoration's Inlay, under its Style.
+	Inlay core.Style
 	// Whitespace is the · of each space and → of each tab with
 	// ShowWhitespaces; Ruler the line at each of Rulers' columns, 1 point
 	// wide unless it gives a width.
@@ -425,7 +458,7 @@ type Classes struct {
 	CompletionMatch, CompletionDetail, CompletionKind                  string
 	CompletionDocumentation                                            string
 	DefinitionLink                                                     string
-	InlineCompletion                                                   string
+	InlineCompletion, Inlay                                            string
 	Whitespace, Ruler                                                  string
 }
 

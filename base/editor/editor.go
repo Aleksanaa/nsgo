@@ -96,9 +96,15 @@ type ed struct {
 	scope     []span
 	marks     []mark
 	// strip says the gutter holds its strip of marks, hasShapes that a
-	// decoration hides or replaces its inline range.
-	strip     bool
-	hasShapes bool
+	// decoration hides or replaces its inline range, hasInlays that one
+	// has an Inlay.
+	strip, hasShapes, hasInlays bool
+	// inlayCache is each line's inlays, inlayText their texts' widths by
+	// font and inlayFixes the widths their views laid out at when their
+	// classes made them other than measured.
+	inlayCache map[int][]inlay
+	inlayText  map[inlayKey]float32
+	inlayFixes map[inlayKey]inlayFix
 	// Variable row geometry: block decorations, per-line font/height metrics,
 	// measured block heights and prefix-sum row tops (nil while uniform).
 	blocks      []blockSpec
@@ -175,6 +181,7 @@ func newEd(cx *core.Scope, p Editor) *ed {
 		e.lh = 20
 	}
 	e.charW = max(cx.MeasureText("0000000000", e.font).Width/10, 1)
+	e.st.lineInlays = e.inlaysIn
 	e.setLanguage(initialLang, false)
 	if p.Ref != nil {
 		p.Ref.e = e
@@ -281,6 +288,15 @@ func (e *ed) follow() {
 			e.cx.Untrack(func() { e.setMarks(diags, decos) })
 		})
 	}
+	// Inlays measure in the parts' styles.
+	e.cx.Effect(func() {
+		e.looks.Get()
+		e.cx.Untrack(func() {
+			if e.hasInlays {
+				e.inlaysChanged()
+			}
+		})
+	})
 	// Soft wrap follows the width.
 	if e.p.SoftWrap {
 		e.cx.Effect(func() {
@@ -356,11 +372,22 @@ func (e *ed) changed(changes []change, report bool) {
 	e.selHist, e.selAt, e.grown = nil, 0, nil
 	e.recordSelections()
 	e.hideInline()
+	e.dropDeletedInlays(changes)
 	for i := 0; i < len(e.marks); i++ {
 		m := &e.marks[i]
-		m.from, m.to = mapThrough(changes, m.from, true), mapThrough(changes, m.to, false)
+		before := true
+		if m.deco != nil && m.deco.Inlay != "" && m.deco.InlaySide == InlayAfter {
+			// What is typed at an inlay after its place goes before it.
+			before = false
+		}
+		m.from, m.to = mapThrough(changes, m.from, before), mapThrough(changes, m.to, false)
 	}
-	e.syncLayout(false)
+	if e.hasInlays {
+		// Inlays after their places moved past marks inserted at them.
+		sort.SliceStable(e.marks, func(i, j int) bool { return e.marks[i].from.less(e.marks[j].from) })
+		e.inlayCache = nil
+	}
+	e.syncLayout(e.hasInlays && e.p.SoftWrap)
 	if len(e.scope) > 0 {
 		for i := range e.scope {
 			e.scope[i] = span{mapThrough(changes, e.scope[i].from, true), mapThrough(changes, e.scope[i].to, false)}
@@ -434,6 +461,9 @@ func (e *ed) measure() {
 	var wpx float32
 	for i := range r.lines() {
 		cols := colAt(r.line(i), len(r.line(i)), e.st.tab)
+		if e.hasInlays {
+			cols += e.inlaySum(i)
+		}
 		w = max(w, cols)
 		if e.lineMetrics != nil {
 			wpx = max(wpx, float32(cols)*e.lineCharW(i))
@@ -455,7 +485,7 @@ func (e *ed) measureChanged(changes []change) {
 	}
 	for _, c := range changes {
 		for l := c.from.line; l <= c.newEnd.line && l < r.lines(); l++ {
-			cols := colAt(r.line(l), len(r.line(l)), e.st.tab)
+			cols := e.lineCols(l)
 			e.widest = max(e.widest, cols)
 			e.widestPx = max(e.widestPx, float32(cols)*e.lineCharW(l))
 		}
@@ -957,7 +987,7 @@ func (e *ed) xOf(p pos) float32 {
 	if d.block != nil {
 		return pad
 	}
-	return pad + float32(e.shownCols(p.line, 0, p.col)-e.shownCols(p.line, 0, d.start))*e.lineCharW(p.line)
+	return pad + float32(e.colAtEdge(p.line, p.col, edgeCaret)-e.colAtEdge(p.line, d.start, edgeStart))*e.lineCharW(p.line)
 }
 
 // posAt is the place at pt in the rows' box.
@@ -988,7 +1018,7 @@ func (e *ed) posAt(pt core.Point) pos {
 		}
 	}
 	cw := e.lineCharW(d.line)
-	col := e.shownCols(d.line, 0, d.start) + int((float32(pt.X)-pad+cw/2)/cw)
+	col := e.colAtEdge(d.line, d.start, edgeStart) + int((float32(pt.X)-pad+cw/2)/cw)
 	return pos{d.line, e.byteAtShownCol(d.line, d.start, end, col)}
 }
 
@@ -1238,20 +1268,30 @@ func (e *ed) setMarks(diags []Diagnostic, decos []Decoration) {
 		}
 		e.marks = append(e.marks, mark{from: from, to: to, diag: &d})
 	}
-	hasShapes := false
+	hasShapes, hasInlays := false, false
 	lines := e.st.r().lines()
+	oldInlays := e.inlayMarks()
 	for i := range decos {
 		d := decos[i]
-		if !d.Block && (d.Hidden || d.Replace != nil) {
+		if d.Inlay != "" {
+			hasInlays = true
+		} else if !d.Block && (d.Hidden || d.Replace != nil) {
 			hasShapes = true
 		}
 		after := d.Range.Start.Column > 0 || d.Range.Start.Line >= lines
 		e.marks = append(e.marks, mark{from: e.pos(d.Range.Start), to: e.pos(d.Range.End), after: after, deco: &d})
 	}
-	e.hasShapes = hasShapes
+	e.hasShapes, e.hasInlays = hasShapes, hasInlays
 	sort.SliceStable(e.marks, func(i, j int) bool { return e.marks[i].from.less(e.marks[j].from) })
 	strip := e.hasGutterMarks()
-	layoutChanged := e.syncLayout(false)
+	inlaysChanged := !slices.Equal(oldInlays, e.inlayMarks())
+	e.inlayCache = nil
+	layoutChanged := e.syncLayout(inlaysChanged && e.p.SoftWrap)
+	if inlaysChanged {
+		e.measure()
+		e.measureInlays()
+		layoutChanged = true
+	}
 	e.cx.Batch(func() {
 		e.marksRev.Update(inc)
 		if strip != e.strip {

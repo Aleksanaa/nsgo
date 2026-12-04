@@ -50,7 +50,7 @@ func (e *ed) shapesIn(line int) []shape {
 			break
 		}
 		d := m.deco
-		if d == nil || d.Block || !d.Hidden && d.Replace == nil {
+		if d == nil || d.Block || d.Inlay != "" || !d.Hidden && d.Replace == nil {
 			continue
 		}
 		if m.to.line < line {
@@ -170,53 +170,63 @@ func shapeAt(shapes []shape, col int) (shape, bool) {
 	return shape{}, false
 }
 
-// shownCols is the columns line shows from byte from to byte to: hidden
-// shapes take none, replaced ones keep the columns their text took, and a
-// tab counts to the next stop in the shown columns.
-func (e *ed) shownCols(line, from, to int) int {
+// colEdge is which column a byte of a line gives when inlays are at it.
+type colEdge uint8
+
+const (
+	// edgeStart is before the inlays at the byte.
+	edgeStart colEdge = iota
+	// edgeCaret is where a caret at the byte stands: after the inlays
+	// before their place, before those after it.
+	edgeCaret
+	// edgeChar is where the byte's character starts, after every inlay.
+	edgeChar
+)
+
+// colAtEdge is the column line shows byte b at, at edge.
+func (e *ed) colAtEdge(line, b int, edge colEdge) int {
 	r := e.st.r()
 	if line < 0 || line >= r.lines() {
 		return 0
 	}
-	return shownColsIn(r.line(line), e.shapesIn(line), e.st.tab, from, to)
+	return colOf(r.line(line), e.shapesIn(line), e.inlaysIn(line), e.st.tab, b, edge)
 }
 
-func shownColsIn(l string, shapes []shape, tab, from, to int) int {
-	from = min(max(from, 0), len(l))
-	to = min(max(to, 0), len(l))
-	if from > to {
-		from, to = to, from
-	}
-	if from == to {
-		return 0
-	}
-	col, fromCol, haveFrom := 0, 0, false
-	i, si := 0, 0
-	for i < to {
+// colOf is the column l shows byte b at, at edge: hidden shapes take no
+// columns, replaced ones keep the columns their text took, inlays take
+// theirs, and a tab counts to the next stop in the shown columns.
+func colOf(l string, shapes []shape, inlays []inlay, tab, b int, edge colEdge) int {
+	b = min(max(b, 0), len(l))
+	col, i, si, ii := 0, 0, 0, 0
+	for {
+		for ii < len(inlays) && inlays[ii].at < i {
+			ii++
+		}
+		for ; ii < len(inlays) && inlays[ii].at == i; ii++ {
+			if i == b && (edge == edgeStart || edge == edgeCaret && !inlays[ii].before) {
+				return col
+			}
+			col += inlays[ii].cols
+		}
+		if i >= b {
+			return col
+		}
 		for si < len(shapes) && shapes[si].to <= i {
 			si++
 		}
 		if si < len(shapes) && shapes[si].from <= i && shapes[si].hidden {
-			i = min(shapes[si].to, to)
+			i = min(shapes[si].to, b)
 			continue
 		}
-		if !haveFrom && i >= from {
-			fromCol = col
-			haveFrom = true
-		}
-		c, n := utf8.DecodeRuneInString(l[i:to])
+		c, n := utf8.DecodeRuneInString(l[i:b])
 		col += runeCols(c, col, tab)
 		i += n
 	}
-	if !haveFrom {
-		return 0
-	}
-	return col - fromCol
 }
 
 // byteAtShownCol is the byte of line from to to nearest shown column
 // target: a hidden range has no column of its own, so a target at or inside
-// it lands after it.
+// it lands after it, and a target on inlays lands at their place.
 func (e *ed) byteAtShownCol(line, from, to, target int) int {
 	r := e.st.r()
 	if line < 0 || line >= r.lines() {
@@ -225,18 +235,27 @@ func (e *ed) byteAtShownCol(line, from, to, target int) int {
 	l := r.line(line)
 	from = min(max(from, 0), len(l))
 	to = min(max(to, from), len(l))
-	shapes := e.shapesIn(line)
-	col := shownColsIn(l, shapes, e.st.tab, 0, from)
-	i, si := from, 0
-	for si < len(shapes) && shapes[si].to <= i {
-		si++
-	}
-	for i < to {
+	shapes, inlays := e.shapesIn(line), e.inlaysIn(line)
+	col := colOf(l, shapes, inlays, e.st.tab, from, edgeStart)
+	i, si, ii := from, 0, 0
+	for {
+		for ii < len(inlays) && inlays[ii].at < i {
+			ii++
+		}
+		for ; ii < len(inlays) && inlays[ii].at == i; ii++ {
+			col += inlays[ii].cols
+		}
+		if i >= to {
+			return to
+		}
+		if target < col {
+			return i
+		}
+		for si < len(shapes) && shapes[si].to <= i {
+			si++
+		}
 		if si < len(shapes) && shapes[si].from <= i && shapes[si].hidden {
 			i = min(shapes[si].to, to)
-			for si < len(shapes) && shapes[si].to <= i {
-				si++
-			}
 			continue
 		}
 		c, n := utf8.DecodeRuneInString(l[i:to])
@@ -246,11 +265,7 @@ func (e *ed) byteAtShownCol(line, from, to, target int) int {
 		}
 		col += w
 		i += n
-		for si < len(shapes) && shapes[si].to <= i {
-			si++
-		}
 	}
-	return to
 }
 
 // replacement is a Decoration.Replace drawn in its range's columns on a row.
@@ -287,6 +302,7 @@ func (e *ed) replacementList() []replacement {
 		if len(shapes) == 0 {
 			continue
 		}
+		inlays := e.inlaysIn(dr.line)
 		base := -1
 		for _, sh := range shapes {
 			if sh.hidden || sh.deco == nil {
@@ -296,14 +312,15 @@ func (e *ed) replacementList() []replacement {
 			if sh.from < dr.start || sh.to > dr.end {
 				continue
 			}
-			cols := shownColsIn(l, shapes, e.st.tab, sh.from, sh.to)
+			left := colOf(l, shapes, inlays, e.st.tab, sh.from, edgeChar)
+			cols := colOf(l, shapes, inlays, e.st.tab, sh.to, edgeStart) - left
 			if cols <= 0 {
 				continue
 			}
 			if base < 0 {
-				base = shownColsIn(l, shapes, e.st.tab, 0, dr.start)
+				base = colOf(l, shapes, inlays, e.st.tab, dr.start, edgeStart)
 			}
-			leftCol := shownColsIn(l, shapes, e.st.tab, 0, sh.from) - base
+			leftCol := left - base
 			out = append(out, replacement{
 				deco:    sh.deco,
 				row:     row,

@@ -830,6 +830,116 @@ func (m *lspModel) colors() []lspColor {
 	return out
 }
 
+// lspInlay is an inlay hint: a type after a variable's name, or a
+// parameter's name before an argument.
+type lspInlay struct {
+	at    editor.Position
+	label string
+	param bool
+}
+
+var callNameRe = regexp.MustCompile(`([A-Za-z_$][\w$]*)\s*\(`)
+
+// inlayHints are the types of variables a call or new gives, and the
+// names of parameters before arguments not already named so, as
+// TypeScript's server hints them.
+func (m *lspModel) inlayHints() []lspInlay {
+	var out []lspInlay
+	for _, s := range m.symbols {
+		if s.kind != "variable" && s.kind != "constant" || s.typ == "" {
+			continue
+		}
+		line := s.rng.Start.Line
+		v := varRe.FindStringSubmatch(m.code[line])
+		if v == nil || v[2] != s.name || v[3] != "" || !callRe.MatchString(v[4]) && !newRe.MatchString(v[4]) {
+			continue
+		}
+		out = append(out, lspInlay{at: s.rng.End, label: ": " + s.typ})
+	}
+	for line, code := range m.code {
+		if m.declarations[line] || functionRe.MatchString(code) {
+			continue
+		}
+		for _, c := range callNameRe.FindAllStringSubmatchIndex(code, -1) {
+			name, open := code[c[2]:c[3]], c[1]-1
+			var fn *lspSymbol
+			if dot := strings.TrimRight(code[:c[2]], " "); strings.HasSuffix(dot, ".") {
+				fn = memberNamed(m.membersOf(m.receiverType(line, len(dot)-1)), name)
+			} else if s := m.lookup(name, line); s != nil && s.kind == "function" {
+				fn = s
+			}
+			if fn == nil || fn.kind != "function" && fn.kind != "method" {
+				continue
+			}
+			params := signatureParams(fn.signature)
+			for i, arg := range arguments(code, open+1) {
+				// The source's argument: a string is blank in code.
+				src := m.lines[line][arg.start:arg.end]
+				text := strings.TrimSpace(src)
+				if i >= len(params) || text == "" || text == params[i] {
+					continue
+				}
+				start := arg.start + len(src) - len(strings.TrimLeft(src, " "))
+				out = append(out, lspInlay{at: m.span(line, start, start).Start, label: params[i] + ":", param: true})
+			}
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i].at, out[j].at
+		return a.Line < b.Line || a.Line == b.Line && a.Column < b.Column
+	})
+	return out
+}
+
+// signatureParams are the names of a signature's parameters, none when one
+// takes a callback or the rest.
+func signatureParams(signature string) []string {
+	open := strings.Index(signature, "(")
+	if strings.HasPrefix(signature, "(") {
+		open = strings.Index(signature[1:], "(") + 1
+	}
+	end := strings.LastIndex(signature, ")")
+	if open < 0 || end <= open {
+		return nil
+	}
+	list := signature[open+1 : end]
+	if strings.ContainsAny(list, "()") || strings.Contains(list, "...") {
+		return nil
+	}
+	var out []string
+	for _, p := range parameters(list) {
+		out = append(out, p.name)
+	}
+	return out
+}
+
+// arguments are the spans of a call's arguments from byte from of code,
+// just past its "(", to its ")".
+func arguments(code string, from int) []lineSpan {
+	var out []lineSpan
+	depth, start := 0, from
+	for i := from; i < len(code); i++ {
+		switch code[i] {
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			if depth == 0 {
+				if i > start || len(out) > 0 {
+					out = append(out, lineSpan{start, i})
+				}
+				return out
+			}
+			depth--
+		case ',':
+			if depth == 0 {
+				out = append(out, lineSpan{start, i})
+				start = i + 1
+			}
+		}
+	}
+	return nil
+}
+
 // symbolAt is the symbol at p, the range of its word, or the global
 // named there.
 func (m *lspModel) symbolAt(p editor.Position) (sym *lspSymbol, global string, rng editor.Range, ok bool) {

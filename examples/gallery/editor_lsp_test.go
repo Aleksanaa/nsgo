@@ -47,6 +47,13 @@ func TestLanguageServerReadsTheSample(t *testing.T) {
 	if c := m.colors(); len(c) != 2 || c[0].color != 0xff8800ff {
 		t.Errorf("colors %+v", c)
 	}
+	var hints []string
+	for _, h := range m.inlayHints() {
+		hints = append(hints, h.label)
+	}
+	if got := strings.Join(hints, " "); got != "separator: : number : string : Receipt text:" {
+		t.Errorf("inlay hints %q", got)
+	}
 	inside := line("  return order.items.reduce")
 	items, _ := m.completion(editor.CompletionRequest{Position: editor.Position{Line: inside, Column: 15}, Character: "."})
 	var names []string
@@ -71,5 +78,26 @@ func TestLanguageServerReadsTheSample(t *testing.T) {
 	}
 	if fixes != 2 {
 		t.Errorf("%d fixes at var, want let and const", fixes)
+	}
+}
+
+// TestGoSampleHintsTheirPlaces checks each of the Go sample's hints is
+// where gopls puts it: a type after a name, a parameter's name before an
+// argument.
+func TestGoSampleHintsTheirPlaces(t *testing.T) {
+	lines := strings.Split(goSample, "\n")
+	for _, d := range editorSamples["go"].inlays {
+		p := d.Range.Start
+		l := lines[p.Line]
+		if p.Column <= 0 || p.Column >= len(l) {
+			t.Fatalf("%q at %+v, outside its line", d.Inlay, p)
+		}
+		before, after := l[p.Column-1], l[p.Column]
+		if d.InlaySide == editor.InlayAfter && (!identByte(before) || identByte(after)) {
+			t.Errorf("%q at %+v is not after a name in %q", d.Inlay, p, l)
+		}
+		if d.InlaySide == editor.InlayBefore && (identByte(before) || before != '(' && before != ' ') {
+			t.Errorf("%q at %+v is not before an argument in %q", d.Inlay, p, l)
+		}
 	}
 }

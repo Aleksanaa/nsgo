@@ -32,8 +32,9 @@ type display struct {
 // hiding their lines, blocks (sorted, non-overlapping replacing/hidden
 // blocks) replacing, hiding or inserting rows between lines, wrapping rows
 // at wrap columns (none when 0; lineWrap overrides wrap per line when
-// non-nil).
-func layout(r *rope, folds []foldRange, blocks []blockSpec, wrap, tab int, lineWrap func(int) int) *display {
+// non-nil) with the columns of each line's inlays, when inlays is
+// non-nil.
+func layout(r *rope, folds []foldRange, blocks []blockSpec, wrap, tab int, lineWrap func(int) int, inlays func(int) []inlay) *display {
 	n := r.lines()
 	if len(folds) == 0 && len(blocks) == 0 && wrap <= 0 {
 		return &display{identity: true, lines: n}
@@ -88,7 +89,11 @@ func layout(r *rope, folds []foldRange, blocks []blockSpec, wrap, tab int, lineW
 		if wcols <= 0 {
 			d.rows = append(d.rows, dispRow{line: line, start: 0, end: len(text)})
 		} else {
-			for _, w := range wrapLine(text, wcols, tab) {
+			var in []inlay
+			if inlays != nil {
+				in = inlays(line)
+			}
+			for _, w := range wrapLine(text, wcols, tab, in) {
 				d.rows = append(d.rows, dispRow{line: line, start: w[0], end: w[1]})
 			}
 		}
@@ -135,27 +140,61 @@ func layout(r *rope, folds []foldRange, blocks []blockSpec, wrap, tab int, lineW
 }
 
 // wrapLine breaks text into rows of at most wrap columns: after white
-// space where a row would overflow, else between characters.
-func wrapLine(text string, wrap, tab int) [][2]int {
+// space where a row would overflow, else between characters. Inlays take
+// their columns, and those at a break start the next row; those at the
+// end take a row of their own when they overflow.
+func wrapLine(text string, wrap, tab int, inlays []inlay) [][2]int {
 	var out [][2]int
-	start, col, lastSpace := 0, 0, -1
+	start, col, lastSpace, ii := 0, 0, -1, 0
+	group := func(i int) int {
+		for ii < len(inlays) && inlays[ii].at < i {
+			ii++
+		}
+		n := 0
+		for k := ii; k < len(inlays) && inlays[k].at == i; k++ {
+			n += inlays[k].cols
+		}
+		return n
+	}
 	for i, r := range text {
-		w := runeCols(r, col, tab)
-		if col+w > wrap && i > start {
+		g := group(i)
+		w := runeCols(r, col+g, tab)
+		if col+g+w > wrap && i > start {
 			cut := i
 			if lastSpace > start {
 				cut = lastSpace
 			}
 			out = append(out, [2]int{start, cut})
 			start, lastSpace = cut, -1
-			col = colAt(text[start:i], len(text[start:i]), tab)
+			col = rowCols(text, start, i, tab, inlays)
+			w = runeCols(r, col+g, tab)
 		}
-		col += w
+		col += g + w
 		if r == ' ' || r == '\t' {
 			lastSpace = i + 1
 		}
 	}
+	if g := group(len(text)); g > 0 && col+g > wrap && len(text) > start {
+		out = append(out, [2]int{start, len(text)})
+		start = len(text)
+	}
 	return append(out, [2]int{start, len(text)})
+}
+
+// rowCols is the columns text takes from byte start to end on a row
+// starting at start, the inlays there included.
+func rowCols(text string, start, end, tab int, inlays []inlay) int {
+	col, ii := 0, 0
+	for i, r := range text[start:end] {
+		for ii < len(inlays) && inlays[ii].at < start+i {
+			ii++
+		}
+		for ; ii < len(inlays) && inlays[ii].at == start+i; ii++ {
+			col += inlays[ii].cols
+		}
+		col += runeCols(r, col, tab)
+	}
+	return col
 }
 
 func (d *display) count() int {

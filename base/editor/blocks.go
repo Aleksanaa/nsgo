@@ -58,7 +58,7 @@ func (e *ed) collectBlocks() []blockSpec {
 	for i := range e.marks {
 		m := &e.marks[i]
 		d := m.deco
-		if d == nil || !d.Block {
+		if d == nil || !d.Block || d.Inlay != "" {
 			continue
 		}
 		if d.Replace == nil && !d.Hidden {
@@ -285,6 +285,7 @@ func (e *ed) blockRowHeight(b *blockSpec) float32 {
 // needed) and row prefix-sum geometry. It returns whether display rows or
 // row geometry changed.
 func (e *ed) syncLayout(forceRelayout bool) bool {
+	e.inlayCache = nil
 	blocks := e.collectBlocks()
 	metrics := e.collectLineMetrics()
 

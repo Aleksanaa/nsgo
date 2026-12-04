@@ -336,7 +336,14 @@ func (e *ed) charAt(pt core.Point) (pos, bool) {
 	}
 	near := e.posAt(pt)
 	shapes := e.shapesIn(d.line)
-	if e.xOf(near) > float32(pt.X) {
+	// A press on inlays is on no character.
+	cw, base := e.lineCharW(d.line), e.colAtEdge(d.line, d.start, edgeStart)
+	xStart := pad + float32(e.colAtEdge(d.line, near.col, edgeStart)-base)*cw
+	xChar := pad + float32(e.colAtEdge(d.line, near.col, edgeChar)-base)*cw
+	if xStart <= float32(pt.X) && float32(pt.X) < xChar {
+		return near, false
+	}
+	if xStart > float32(pt.X) {
 		p := near
 		for p.col > d.start {
 			p = e.st.prevChar(p)
