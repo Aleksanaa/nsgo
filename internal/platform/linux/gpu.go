@@ -6,6 +6,7 @@ import (
 	"log"
 	"math"
 	"runtime"
+	"sync"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -102,7 +103,20 @@ func loadGPU() bool {
 		return gpuGLOK
 	}
 	gpuGLOnce = true
-	if !loadGL() {
+	if !loadGL() || !loadGPUFuncs() {
+		return false
+	}
+	purego.RegisterLibFunc(&gtkGLAreaSetHasDepthBuffer, gtkLib, "gtk_gl_area_set_has_depth_buffer")
+	purego.RegisterLibFunc(&gtkGLAreaSetHasStencilBuffer, gtkLib, "gtk_gl_area_set_has_stencil_buffer")
+	purego.RegisterLibFunc(&gtkGLAreaSetAutoRender, gtkLib, "gtk_gl_area_set_auto_render")
+	purego.RegisterLibFunc(&gtkGLAreaGetContext, gtkLib, "gtk_gl_area_get_context")
+	gpuGLOK = true
+	return true
+}
+
+// loadGPUFuncs binds the OpenGL 3.3 Core / ES 3.0 functions GPU devices draw with, once, from any goroutine, without GTK: a headless GPU device needs them alone.
+var loadGPUFuncs = sync.OnceValue(func() bool {
+	if !loadGLFuncs() {
 		return false
 	}
 	epoxy, err := purego.Dlopen("libepoxy.so.0", purego.RTLD_NOW|purego.RTLD_GLOBAL)
@@ -194,15 +208,8 @@ func loadGPU() bool {
 		log.Printf("nsgo: gpu: libepoxy lacks required OpenGL 3.3 / ES 3.0 functions")
 		return false
 	}
-
-	purego.RegisterLibFunc(&gtkGLAreaSetHasDepthBuffer, gtkLib, "gtk_gl_area_set_has_depth_buffer")
-	purego.RegisterLibFunc(&gtkGLAreaSetHasStencilBuffer, gtkLib, "gtk_gl_area_set_has_stencil_buffer")
-	purego.RegisterLibFunc(&gtkGLAreaSetAutoRender, gtkLib, "gtk_gl_area_set_auto_render")
-	purego.RegisterLibFunc(&gtkGLAreaGetContext, gtkLib, "gtk_gl_area_get_context")
-
-	gpuGLOK = true
 	return true
-}
+})
 
 func slicePtr(b []byte) unsafe.Pointer {
 	if len(b) == 0 {

@@ -5,15 +5,13 @@ package linux
 import (
 	"fmt"
 	"runtime"
+	"sync"
 
 	"github.com/ebitengine/purego"
 )
 
 // EGL entry points for importing DMA-BUFs (gpu_gl_external.go), bound once through libepoxy.
 var (
-	eglImportOnce bool
-	eglImportOK   bool
-
 	eglCreateImageKHR            func(dpy, ctx uintptr, target uint32, buffer uintptr, attribs *int32) uintptr
 	eglDestroyImageKHR           func(dpy, image uintptr) uint32
 	eglGetError                  func() int32
@@ -23,11 +21,8 @@ var (
 	eglGetCurrentDisplay         func() uintptr
 )
 
-func loadEGLImport() bool {
-	if eglImportOnce {
-		return eglImportOK
-	}
-	eglImportOnce = true
+// loadEGLImport binds them once, from any goroutine: GTK's main thread or a headless device's render goroutine.
+var loadEGLImport = sync.OnceValue(func() bool {
 	epoxy, err := purego.Dlopen("libepoxy.so.0", purego.RTLD_NOW|purego.RTLD_GLOBAL)
 	if err != nil {
 		return false
@@ -57,9 +52,8 @@ func loadEGLImport() bool {
 	pointer(&glEGLImageTargetTexture2DOES, "glEGLImageTargetTexture2DOES")
 	function(epoxy, &epoxyHasEGLExtension, "epoxy_has_egl_extension")
 	function(epoxy, &epoxyHasGLExtension, "epoxy_has_gl_extension")
-	eglImportOK = ok
 	return ok
-}
+})
 
 // eglImporter makes EGLImages of DMA-BUFs on the EGL display GTK's GL contexts run on.
 type eglImporter struct {

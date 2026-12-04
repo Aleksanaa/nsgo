@@ -286,16 +286,26 @@ func (p *d3d11PipelineHandle) Release() {
 	releaseAll(&p.bs, &p.dss, &p.rs, &p.inputLayout, &p.ps, &p.vs)
 }
 
-// --- d3d11NativeOps implements d3dNativeOps over mainGfx's ID3D11Device ---
+// --- d3d11NativeOps implements d3dNativeOps over mainGfx's ID3D11Device, or a headless device's own ---
 
 type d3d11NativeOps struct {
 	scaleFn func() float32
+	// own is a headless device's Direct3D device, whose surface no window shows (gpu_headless.go); nil for a view's, which draws on mainGfx's.
+	own *gfx
 	// shared holds each shared texture opened during the current Submit, by NT handle, cleared by EndImportBatch (gpu_external.go).
 	shared map[uintptr]*d3d11SharedTexture
 }
 
+// devices returns the devices n draws with: its own, or the main thread's.
+func (n *d3d11NativeOps) devices() (*gfx, error) {
+	if n.own != nil {
+		return n.own, nil
+	}
+	return devices()
+}
+
 func (n *d3d11NativeOps) getDevices() (*gfx, *comObject, error) {
-	g, err := devices()
+	g, err := n.devices()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -308,10 +318,14 @@ func (n *d3d11NativeOps) getDevices() (*gfx, *comObject, error) {
 }
 
 func (n *d3d11NativeOps) DeviceRemovedReason() uint32 {
-	if mainGfx == nil || mainGfx.d3d == nil {
+	g := mainGfx
+	if n.own != nil {
+		g = n.own
+	}
+	if g == nil || g.d3d == nil {
 		return 0
 	}
-	hr := mainGfx.d3d.call(d3dGetDeviceRemovedReason)
+	hr := g.d3d.call(d3dGetDeviceRemovedReason)
 	if failed(hr) {
 		return uint32(hr)
 	}
@@ -319,11 +333,15 @@ func (n *d3d11NativeOps) DeviceRemovedReason() uint32 {
 }
 
 func (n *d3d11NativeOps) CreateSwapTargets(pw, ph uint32, cfg driver.GPUViewConfig) (d3dReleaser, uint32, error) {
-	g, err := devices()
+	g, err := n.devices()
 	if err != nil {
 		return nil, 0, err
 	}
 	surfFmt, surfCS, dxgiFmt, dxgiCS := d3dResolveSwapFormat(cfg)
+	if n.own != nil {
+		// No window shows a headless surface, so it takes the format asked for rather than what Direct2D composites.
+		surfFmt, surfCS, dxgiFmt = driver.GPUFormatRGBA8Unorm, driver.GPUColorSpaceSRGB, dxgiFmtR8G8B8A8Unorm
+	}
 	var hdrSwap *comObject
 	if surfCS.IsHDR() {
 		if sc, scErr := createHDRCompositionSwapChain(g, pw, ph, dxgiFmt, dxgiCS); scErr == nil {
@@ -406,7 +424,7 @@ func (n *d3d11NativeOps) CreateSwapTargets(pw, ph uint32, cfg driver.GPUViewConf
 			return nil, uint32(hr), hresultError("d3d11: CreateDepthStencilView swapchain", hr)
 		}
 	}
-	if st.hdrSwap == nil {
+	if st.hdrSwap == nil && n.own == nil {
 		scale := float32(1)
 		if n.scaleFn != nil {
 			scale = n.scaleFn()
@@ -417,7 +435,7 @@ func (n *d3d11NativeOps) CreateSwapTargets(pw, ph uint32, cfg driver.GPUViewConf
 }
 
 func (n *d3d11NativeOps) CreateBuffer(mainDesc d3d11BufferDesc, hasCB bool, cbDesc d3d11BufferDesc, initData, cbShadow []byte) (d3dReleaser, uint32, error) {
-	g, err := devices()
+	g, err := n.devices()
 	if err != nil {
 		return nil, 0, err
 	}
@@ -496,7 +514,7 @@ func (n *d3d11NativeOps) WriteBuffer(buf *d3dTrackedBuffer, offset uint64, data 
 }
 
 func (n *d3d11NativeOps) CreateTexture(desc driver.GPUTextureDesc, td d3d11Texture2DDesc, srv d3d11SRVDesc, rtv d3d11RTVDesc, dsv d3d11DSVDesc) (d3dReleaser, uint32, error) {
-	g, err := devices()
+	g, err := n.devices()
 	if err != nil {
 		return nil, 0, err
 	}
@@ -653,7 +671,7 @@ func (n *d3d11NativeOps) WriteTexture(tex *d3dTrackedTexture, dst driver.GPUText
 }
 
 func (n *d3d11NativeOps) CreateSampler(desc d3d11SamplerDesc) (d3dReleaser, uint32, error) {
-	g, err := devices()
+	g, err := n.devices()
 	if err != nil {
 		return nil, 0, err
 	}
@@ -672,7 +690,7 @@ func (n *d3d11NativeOps) CreatePipeline(
 	dss d3d11DepthStencilDesc,
 	bs d3d11BlendDesc,
 ) (d3dReleaser, driver.GPUErrorCode, uint32, error) {
-	g, err := devices()
+	g, err := n.devices()
 	if err != nil {
 		return nil, driver.GPUErrorFailed, 0, err
 	}

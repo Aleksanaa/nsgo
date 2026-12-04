@@ -1,0 +1,333 @@
+//go:build linux && !android
+
+package linux
+
+import (
+	"errors"
+	"fmt"
+	"runtime"
+	"strings"
+	"sync"
+
+	"github.com/ebitengine/purego"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+)
+
+// headlessGPU is an OpenGL device of no view, which gpu.HardwareRenderer draws with: an EGL context of its own, without a window or GTK, current on a render goroutine locked to its thread. Frames run there in order, as a GPU view's do in its GtkGLArea, with a framebuffer of its own standing in for the area's.
+type headlessGPU struct {
+	work  chan func()
+	done  chan struct{}
+	emit  func(*driver.GPUEvent)
+	ready *driver.GPUEvent
+
+	// The rest belongs to the render goroutine.
+	dpy, ctx, pbuffer uintptr
+	gl                *glGPUContext
+	fbo, color, depth uint32
+	width, height     int32
+}
+
+var _ driver.GPUHeadless = (*headlessGPU)(nil)
+
+// init gives gpu.HardwareRenderer the host's device. Only a renderer calls headlessHost's method, so a program without one links none of it.
+func init() { driver.GPUHeadlessHost = headlessHost{} }
+
+type headlessHost struct{}
+
+func (headlessHost) NewGPUHeadless(cfg driver.GPUViewConfig, width, height int, emit func(*driver.GPUEvent)) (driver.GPUHeadless, error) {
+	h, err := newGPUHeadless(cfg, width, height, emit)
+	if err != nil {
+		return nil, err
+	}
+	return h, nil
+}
+
+// EGL's names, as egl.h and its extensions give them.
+const (
+	eglPlatformSurfacelessMesa = 0x31DD
+	eglSurfaceType             = 0x3033
+	eglPbufferBit              = 0x0001
+	eglRenderableType          = 0x3040
+	eglOpenGLBit               = 0x0008
+	eglOpenGLES3Bit            = 0x0040
+	eglOpenGLAPI               = 0x30A2
+	eglOpenGLESAPI             = 0x30A0
+	eglContextMajorVersion     = 0x3098
+	eglContextMinorVersion     = 0x30FB
+	eglContextOpenGLProfile    = 0x30FD
+	eglContextOpenGLCoreBit    = 0x0001
+
+	gpuGLRenderer = 0x1F01
+)
+
+var (
+	eglGetPlatformDisplayEXT func(platform uint32, native uintptr, attribs *int32) uintptr
+	eglGetDisplay            func(native uintptr) uintptr
+	eglInitialize            func(dpy uintptr, major, minor *int32) uint32
+	eglBindAPI               func(api uint32) uint32
+	eglChooseConfig          func(dpy uintptr, attribs *int32, configs *uintptr, size int32, num *int32) uint32
+	eglCreateContext         func(dpy, config, share uintptr, attribs *int32) uintptr
+	eglCreatePbufferSurface  func(dpy, config uintptr, attribs *int32) uintptr
+	eglMakeCurrent           func(dpy, draw, read, ctx uintptr) uint32
+	eglDestroyContext        func(dpy, ctx uintptr) uint32
+	eglDestroySurface        func(dpy, surface uintptr) uint32
+	eglHeadlessError         func() int32
+	glGetString              func(name uint32) uintptr
+	glFinish                 func()
+)
+
+// loadEGLHeadless binds the EGL functions a headless device makes its context with, through libepoxy, once.
+var loadEGLHeadless = sync.OnceValue(func() bool {
+	if !loadGPUFuncs() {
+		return false
+	}
+	epoxy, err := purego.Dlopen("libepoxy.so.0", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+	if err != nil {
+		return false
+	}
+	ok := true
+	// libepoxy's GL and EGL functions are pointer variables it resolves on the first call.
+	pointer := func(out any, name string, required bool) {
+		addr, err := purego.Dlsym(epoxy, "epoxy_"+name)
+		if err != nil || *(*uintptr)(cPointer(addr)) == 0 {
+			ok = ok && !required
+			return
+		}
+		purego.RegisterFunc(out, *(*uintptr)(cPointer(addr)))
+	}
+	pointer(&eglGetPlatformDisplayEXT, "eglGetPlatformDisplayEXT", false)
+	pointer(&eglGetDisplay, "eglGetDisplay", true)
+	pointer(&eglInitialize, "eglInitialize", true)
+	pointer(&eglBindAPI, "eglBindAPI", true)
+	pointer(&eglChooseConfig, "eglChooseConfig", true)
+	pointer(&eglCreateContext, "eglCreateContext", true)
+	pointer(&eglCreatePbufferSurface, "eglCreatePbufferSurface", true)
+	pointer(&eglMakeCurrent, "eglMakeCurrent", true)
+	pointer(&eglDestroyContext, "eglDestroyContext", true)
+	pointer(&eglDestroySurface, "eglDestroySurface", true)
+	pointer(&eglHeadlessError, "eglGetError", true)
+	pointer(&glGetString, "glGetString", true)
+	pointer(&glFinish, "glFinish", true)
+	return ok
+})
+
+// softwareRenderers are what GL_RENDERER names a rasterizer on the CPU by, which is no hardware GPU.
+var softwareRenderers = []string{"llvmpipe", "softpipe", "swrast", "software rasterizer", "swiftshader"}
+
+// newGPUHeadless makes an OpenGL device of no view whose surface is width by height pixels of cfg's depth, from any goroutine: OpenGL 3.3 Core where the driver has it, else OpenGL ES 3.0. emit reports its events from its render goroutine. It fails where EGL makes no context or only a software rasterizer, such as Mesa's llvmpipe, draws.
+func newGPUHeadless(cfg driver.GPUViewConfig, width, height int, emit func(*driver.GPUEvent)) (*headlessGPU, error) {
+	if !loadEGLHeadless() {
+		return nil, errors.New("libepoxy, EGL or OpenGL 3.3 is unavailable")
+	}
+	h := &headlessGPU{work: make(chan func(), 64), done: make(chan struct{}), emit: emit, width: int32(width), height: int32(height)}
+	started := make(chan error, 1)
+	go h.loop(cfg, started)
+	if err := <-started; err != nil {
+		return nil, err
+	}
+	return h, nil
+}
+
+// loop makes the context current on its own thread, reports whether it could on started, and runs the work it is given until Release.
+func (h *headlessGPU) loop(cfg driver.GPUViewConfig, started chan<- error) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	defer close(h.done)
+	if err := h.start(cfg); err != nil {
+		h.stop()
+		started <- err
+		return
+	}
+	started <- nil
+	for f := range h.work {
+		f()
+	}
+	h.stop()
+}
+
+// start makes the EGL context and the surface's framebuffer, on the render goroutine.
+func (h *headlessGPU) start(cfg driver.GPUViewConfig) error {
+	// Mesa's surfaceless platform needs no window system; elsewhere, such as NVIDIA's driver, the default display finds the GPU.
+	if eglGetPlatformDisplayEXT != nil {
+		h.dpy = eglGetPlatformDisplayEXT(eglPlatformSurfacelessMesa, 0, nil)
+	}
+	if h.dpy == 0 || eglInitialize(h.dpy, nil, nil) == 0 {
+		h.dpy = eglGetDisplay(0)
+		if h.dpy == 0 || eglInitialize(h.dpy, nil, nil) == 0 {
+			h.dpy = 0
+			return fmt.Errorf("EGL has no display (error %#x)", eglHeadlessError())
+		}
+	}
+	es := false
+	config, ok := h.chooseConfig(eglOpenGLAPI, eglOpenGLBit)
+	if ok {
+		h.ctx = eglCreateContext(h.dpy, config, 0, &[]int32{eglContextMajorVersion, 3, eglContextMinorVersion, 3, eglContextOpenGLProfile, eglContextOpenGLCoreBit, eglNone}[0])
+	}
+	if h.ctx == 0 {
+		es = true
+		if config, ok = h.chooseConfig(eglOpenGLESAPI, eglOpenGLES3Bit); ok {
+			h.ctx = eglCreateContext(h.dpy, config, 0, &[]int32{eglContextMajorVersion, 3, eglNone}[0])
+		}
+	}
+	if h.ctx == 0 {
+		return fmt.Errorf("EGL makes no OpenGL 3.3 or OpenGL ES 3.0 context (error %#x)", eglHeadlessError())
+	}
+	// EGL_KHR_surfaceless_context needs no surface; a driver without it takes a pixel buffer that nothing draws in.
+	if eglMakeCurrent(h.dpy, 0, 0, h.ctx) == 0 {
+		h.pbuffer = eglCreatePbufferSurface(h.dpy, config, &[]int32{eglWidth, 1, eglHeight, 1, eglNone}[0])
+		if h.pbuffer == 0 || eglMakeCurrent(h.dpy, h.pbuffer, h.pbuffer, h.ctx) == 0 {
+			return fmt.Errorf("EGL could not make its context current (error %#x)", eglHeadlessError())
+		}
+	}
+	renderer := goString(glGetString(gpuGLRenderer))
+	for _, name := range softwareRenderers {
+		if strings.Contains(strings.ToLower(renderer), name) {
+			return fmt.Errorf("only %s, a software rasterizer, draws OpenGL", renderer)
+		}
+	}
+
+	api := epoxyGL{es: es}
+	lim := mergeGPULimits(
+		api.GetIntegerv(gpuGLMaxTextureSize),
+		api.GetIntegerv(gpuGLMaxUniformBlockSize),
+		api.GetIntegerv(gpuGLUniformBufferOffsetAlign),
+		api.GetIntegerv(gpuGLMaxVertexAttribs),
+	)
+	if max3D := api.GetIntegerv(gpuGLMax3DTextureSize); max3D > 0 {
+		lim.MaxTextureDimension3D = uint32(max3D)
+	}
+	feat := driver.GPUFeatures{Depth32Float: true, Texture3D: true}
+	importer := newEGLImporter()
+	feat.ImportDMABuf = importer != nil
+	h.gl = newGLGPUContext(api, es, 1, lim, feat)
+	if importer != nil {
+		h.gl.importer = importer
+	}
+	if err := h.makeSurface(cfg.DepthFormat); err != nil {
+		return err
+	}
+	h.ready = &driver.GPUEvent{
+		Kind:              driver.GPUEventDeviceReady,
+		Generation:        1,
+		Width:             int(h.width),
+		Height:            int(h.height),
+		SurfaceFormat:     driver.GPUFormatRGBA8Unorm,
+		SurfaceColorSpace: driver.GPUColorSpaceSRGB,
+		Limits:            lim,
+		Features:          feat,
+	}
+	return nil
+}
+
+// chooseConfig binds api and returns a config of renderable type renderable.
+func (h *headlessGPU) chooseConfig(api uint32, renderable int32) (uintptr, bool) {
+	if eglBindAPI(api) == 0 {
+		return 0, false
+	}
+	var (
+		config uintptr
+		n      int32
+	)
+	attribs := []int32{eglRenderableType, renderable, eglSurfaceType, eglPbufferBit, eglNone}
+	if eglChooseConfig(h.dpy, &attribs[0], &config, 1, &n) == 0 || n < 1 {
+		return 0, false
+	}
+	return config, true
+}
+
+// makeSurface makes the framebuffer passes that target the surface draw into: an RGBA8 color texture and, with a depth format, a depth texture.
+func (h *headlessGPU) makeSurface(depth driver.GPUTextureFormat) error {
+	gl := h.gl.gl
+	texture := func(format driver.GPUTextureFormat) uint32 {
+		internalFmt, pixelFmt, pixelType, _, _ := glTextureFormatInfo(format)
+		t := gl.GenTexture()
+		gl.BindTexture(gpuGLTexture2D, t)
+		gl.TexImage2D(gpuGLTexture2D, 0, internalFmt, h.width, h.height, 0, pixelFmt, pixelType, nil)
+		gl.TexParameteri(gpuGLTexture2D, gpuGLTextureMinFilter, gpuGLNearest)
+		gl.TexParameteri(gpuGLTexture2D, gpuGLTextureMagFilter, gpuGLNearest)
+		gl.BindTexture(gpuGLTexture2D, 0)
+		return t
+	}
+	h.color = texture(driver.GPUFormatRGBA8Unorm)
+	h.fbo = gl.GenFramebuffer()
+	gl.BindFramebuffer(gpuGLFramebuffer, h.fbo)
+	gl.FramebufferTexture2D(gpuGLFramebuffer, gpuGLColorAttachment0, gpuGLTexture2D, h.color, 0)
+	if depth.IsDepth() {
+		h.depth = texture(depth)
+		attach := uint32(gpuGLDepthAttachment)
+		if depth == driver.GPUFormatDepth24PlusStencil8 {
+			attach = gpuGLDepthStencilAttach
+		}
+		gl.FramebufferTexture2D(gpuGLFramebuffer, attach, gpuGLTexture2D, h.depth, 0)
+	}
+	if status := gl.CheckFramebufferStatus(gpuGLFramebuffer); status != gpuGLFramebufferComplete {
+		return fmt.Errorf("OpenGL could not make the %dx%d surface (framebuffer status %#x)", h.width, h.height, status)
+	}
+	return nil
+}
+
+// stop lets every OpenGL object and the context go, on the render goroutine.
+func (h *headlessGPU) stop() {
+	if h.gl != nil {
+		gl := h.gl.gl
+		h.gl.destroyAll()
+		if h.fbo != 0 {
+			gl.DeleteFramebuffer(h.fbo)
+		}
+		for _, t := range []uint32{h.color, h.depth} {
+			if t != 0 {
+				gl.DeleteTexture(t)
+			}
+		}
+		h.gl = nil
+	}
+	if h.dpy != 0 {
+		eglMakeCurrent(h.dpy, 0, 0, 0)
+		if h.ctx != 0 {
+			eglDestroyContext(h.dpy, h.ctx)
+		}
+		if h.pbuffer != 0 {
+			eglDestroySurface(h.dpy, h.pbuffer)
+		}
+	}
+}
+
+// Ready returns the device's GPUEventDeviceReady.
+func (h *headlessGPU) Ready() *driver.GPUEvent { return h.ready }
+
+// Submit queues frame for the render goroutine.
+func (h *headlessGPU) Submit(frame driver.GPUFrame) {
+	h.work <- func() { h.run(frame) }
+}
+
+// run executes frame and reports its readbacks and errors. OpenGL has copied what the frame holds once its calls return, so its sender may reuse that memory.
+func (h *headlessGPU) run(frame driver.GPUFrame) {
+	defer completeGPUFrames([]driver.GPUFrame{frame})
+	if frame.Generation != 0 && frame.Generation != h.gl.generation {
+		return
+	}
+	readbacks, errs := h.gl.executeFrame(frame, h.fbo, h.width, h.height)
+	for _, e := range errs {
+		h.emit(&driver.GPUEvent{Kind: driver.GPUEventError, Generation: h.gl.generation, ErrorCode: e.code, Message: e.message})
+	}
+	for _, rb := range readbacks {
+		h.emit(&driver.GPUEvent{Kind: driver.GPUEventReadback, Generation: h.gl.generation, ReadbackID: rb.id, Pixels: rb.pixels, Message: rb.errMsg})
+	}
+}
+
+// Wait blocks until the GPU has finished every frame submitted before it.
+func (h *headlessGPU) Wait() {
+	done := make(chan struct{})
+	h.work <- func() {
+		glFinish()
+		close(done)
+	}
+	<-done
+}
+
+// Release runs the frames submitted, then lets the context and every OpenGL object go.
+func (h *headlessGPU) Release() {
+	close(h.work)
+	<-h.done
+}

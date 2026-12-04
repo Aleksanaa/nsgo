@@ -7,6 +7,7 @@ import (
 	"log"
 	"slices"
 	"strconv"
+	"sync"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -143,6 +144,25 @@ func loadGL() bool {
 		return glOK
 	}
 	glOnce = true
+	if !loadGLFuncs() {
+		return false
+	}
+	purego.RegisterLibFunc(&gtkGLAreaNew, gtkLib, "gtk_gl_area_new")
+	purego.RegisterLibFunc(&gtkGLAreaQueueRender, gtkLib, "gtk_gl_area_queue_render")
+	purego.RegisterLibFunc(&gtkGLAreaMakeCurrent, gtkLib, "gtk_gl_area_make_current")
+	purego.RegisterLibFunc(&gtkGLAreaGetError, gtkLib, "gtk_gl_area_get_error")
+	if _, err := purego.Dlsym(gtkLib, "gtk_gl_area_set_allowed_apis"); err == nil {
+		purego.RegisterLibFunc(&gtkGLAreaSetAllowedAPIs, gtkLib, "gtk_gl_area_set_allowed_apis")
+	}
+	purego.RegisterLibFunc(&gdkGLContextGetUseES, gtkLib, "gdk_gl_context_get_use_es")
+	purego.RegisterLibFunc(&gtkWidgetGetScaleFactorG, gtkLib, "gtk_widget_get_scale_factor")
+	glOK = true
+	return true
+}
+
+// loadGLFuncs binds the GL functions through libepoxy, once, from any
+// goroutine, without GTK: a headless GPU device needs them alone.
+var loadGLFuncs = sync.OnceValue(func() bool {
 	epoxy, err := purego.Dlopen("libepoxy.so.0", purego.RTLD_NOW|purego.RTLD_GLOBAL)
 	if err != nil {
 		log.Printf("nsgo: shader: %v", err)
@@ -201,18 +221,8 @@ func loadGL() bool {
 		log.Printf("nsgo: shader: libepoxy lacks GL functions")
 		return false
 	}
-	purego.RegisterLibFunc(&gtkGLAreaNew, gtkLib, "gtk_gl_area_new")
-	purego.RegisterLibFunc(&gtkGLAreaQueueRender, gtkLib, "gtk_gl_area_queue_render")
-	purego.RegisterLibFunc(&gtkGLAreaMakeCurrent, gtkLib, "gtk_gl_area_make_current")
-	purego.RegisterLibFunc(&gtkGLAreaGetError, gtkLib, "gtk_gl_area_get_error")
-	if _, err := purego.Dlsym(gtkLib, "gtk_gl_area_set_allowed_apis"); err == nil {
-		purego.RegisterLibFunc(&gtkGLAreaSetAllowedAPIs, gtkLib, "gtk_gl_area_set_allowed_apis")
-	}
-	purego.RegisterLibFunc(&gdkGLContextGetUseES, gtkLib, "gdk_gl_context_get_use_es")
-	purego.RegisterLibFunc(&gtkWidgetGetScaleFactorG, gtkLib, "gtk_widget_get_scale_factor")
-	glOK = true
 	return true
-}
+})
 
 // glVertexSource is a triangle covering the area.
 const glVertexSource = `

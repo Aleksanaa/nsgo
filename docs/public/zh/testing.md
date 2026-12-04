@@ -109,6 +109,8 @@ func TestMain(m *testing.M) {
 
 软件 GPU（`GPUReadPixels` 在无头模式下读取它，`gpu.NewSoftwareRenderer` 单独承载它）在相同 `GOARCH`（及 `GOAMD64` 级别）和 Go 版本下，相同输入得到逐位相同的结果，但跨架构不保证：Go 在 arm64、`GOAMD64=v3` 及以上的 amd64 和其他带 FMA 指令的目标上会融合乘加，因此三角形边缘附近的少数像素通常会有某个通道相差 1 级。比较在其他架构上录制的基准图时，应允许每个通道有少量容差，或为每种架构各存一份，而不是比较哈希。
 
+`gpu.NewHardwareRenderer(width, height, depthFormat)` 以同样的方式承载机器的硬件 GPU，不需要窗口和引擎：macOS 和 iOS 上是 Metal，Windows 上是 Direct3D 11，Linux 上是 OpenGL，前提是程序链接了 NSGo 的后端，应用和导入 `nsgotest` 的测试都会链接。没有硬件 GPU 时（包括只有 Mesa 的 `llvmpipe` 这类软件光栅器）它返回 `gpu.ErrUnsupported`，这时改用 `gpu.NewSoftwareRenderer`，代码不用改。回读回调在 `WaitIdle` 里、在调用它的 goroutine 上运行，此时 GPU 已完成提交的所有帧。一个渲染器同一时间只在一个 goroutine 上使用；要在多个 goroutine 上同时渲染，就每个 goroutine 各建一个。
+
 要在不打开 GPU 设备的情况下检查着色器的各后端代码生成，可对 `*core.ShaderProgram`（来自 `core.CompileShader` 或 `core.CompileWGSL`）调用 `nsgotest.TranslateShader`，或对 `*gpu.ShaderModule`（来自 `gpu.CompileWGSL` 或 `gpu.CompileKage`）调用 `gpu.TranslateShaderModule`。片段着色器辅助函数返回包含 MSL、HLSL、GLSL 和 GLES 源码的 `nsgotest.ShaderSources`。管线辅助函数返回包含分阶段 MSL、HLSL、GLSL、GLES 和 WGSL 源码以及各后端独立错误的 `gpu.PipelineSources`。两者都会报告翻译错误，包括恢复的 translator panic，并在错误中标明失败的后端。
 
 WGSL 模块可以为同一个 GPU 阶段提供多个函数。用 `gpu.ShaderStage.EntryPoint` 为管线选择顶点、片段或计算函数；留空时使用该阶段声明的第一个函数。`gpu.TranslateShaderModule` 翻译默认入口；要测试其他入口，请创建管线并回读像素或缓冲区输出。

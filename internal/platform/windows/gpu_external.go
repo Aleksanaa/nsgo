@@ -75,7 +75,7 @@ func (n *d3d11NativeOps) openShared(d3d *comObject, handle uintptr) (*d3d11Share
 
 // ImportTexture opens the shared NT handle and makes a view of the plane ext names.
 func (n *d3d11NativeOps) ImportTexture(ext driver.GPUExternalTextureDesc) (d3dReleaser, d3d11Texture2DDesc, uint32, error) {
-	g, err := devices()
+	g, err := n.devices()
 	if err != nil {
 		return nil, d3d11Texture2DDesc{}, 0, err
 	}

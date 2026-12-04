@@ -1338,3 +1338,23 @@ type GPUEvent struct {
 	FrameSlot         int
 	FenceID           uint64
 }
+
+// GPUHeadlessHost is set by the host's backend when the program links it, as NSGo apps and nsgotest do (internal/platform/apple, windows or linux), to a value implementing GPUHeadlessMaker; it stays nil elsewhere. gpu.NewHardwareRenderer type-asserts it and calls the method, so, as with the feature enablers (features.go), a program that never makes a renderer links none of the device's code.
+var GPUHeadlessHost any
+
+// GPUHeadlessMaker makes a hardware GPU device of no view whose surface is width by height pixels of cfg's depth and sample count, reporting its events through emit, from any goroutine.
+type GPUHeadlessMaker interface {
+	NewGPUHeadless(cfg GPUViewConfig, width, height int, emit func(*GPUEvent)) (GPUHeadless, error)
+}
+
+// GPUHeadless is a hardware GPU device of no view, which gpu.HardwareRenderer draws with: Metal on macOS and iOS, Direct3D 11 on Windows, OpenGL on Linux. Its surface is a texture of the size it was made with. It reports what GPUEvent a view would, readbacks and errors among them, through the emit function it was made with, from any goroutine.
+type GPUHeadless interface {
+	// Ready is the device's GPUEventDeviceReady: its generation, surface format, limits and features.
+	Ready() *GPUEvent
+	// Submit queues frame, from one goroutine at a time.
+	Submit(frame GPUFrame)
+	// Wait blocks until the GPU has finished every frame submitted before it and their events have been emitted.
+	Wait()
+	// Release waits for the frames submitted and lets every resource go.
+	Release()
+}

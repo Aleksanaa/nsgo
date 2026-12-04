@@ -121,6 +121,7 @@ const (
 )
 
 var (
+	metalMu    sync.Mutex
 	metalTried bool
 	mtlDevice  objc.ID
 	mtlQueue   objc.ID
@@ -136,6 +137,8 @@ var (
 // loadMetal loads Metal and makes the device and queue every shader view
 // shares, once; it reports whether the machine has a Metal device.
 func loadMetal() bool {
+	metalMu.Lock()
+	defer metalMu.Unlock()
 	if metalTried {
 		return mtlDevice != 0
 	}

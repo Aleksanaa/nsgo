@@ -20,8 +20,8 @@ var (
 )
 
 // Device owns persistent GPU resources and submits recorded command buffers
-// for one mounted gpu.View (or a standalone SoftwareRenderer).
-// All methods are called on the engine goroutine.
+// for one mounted gpu.View, or a standalone SoftwareRenderer or HardwareRenderer.
+// All methods are called on the engine goroutine, or the renderer's goroutine.
 type Device struct {
 	surf       *core.GPUSurface
 	submitFn   func(driver.GPUFrame)
@@ -3339,7 +3339,7 @@ func (d *Device) Submit(cmds ...*CommandBuffer) {
 }
 
 // ReadTexture asynchronously copies region of tex back to CPU RGBA bytes and
-// invokes fn on the engine goroutine.
+// invokes fn on the engine goroutine, or in a HardwareRenderer's WaitIdle.
 func (d *Device) ReadTexture(tex *Texture, region TextureRegion, fn func(rgba []byte, err error)) {
 	if !d.alive() {
 		if fn != nil {
@@ -3380,7 +3380,7 @@ func (d *Device) ReadTexture(tex *Texture, region TextureRegion, fn func(rgba []
 	d.flushOpsOnly()
 }
 
-// ReadBuffer asynchronously copies size bytes from buf starting at offset back to CPU memory and invokes fn on the engine goroutine. If size is 0, it reads from offset to the end of buf. buf must have UsageCopySrc. Buffer readback is part of the compute feature set: it returns ErrUnsupported when SupportsCompute() is false.
+// ReadBuffer asynchronously copies size bytes from buf starting at offset back to CPU memory and invokes fn on the engine goroutine, or in a HardwareRenderer's WaitIdle. If size is 0, it reads from offset to the end of buf. buf must have UsageCopySrc. Buffer readback is part of the compute feature set: it returns ErrUnsupported when SupportsCompute() is false.
 func (d *Device) ReadBuffer(buf *Buffer, offset, size uint64, fn func(data []byte, err error)) {
 	if !d.alive() {
 		if fn != nil {
@@ -3436,7 +3436,8 @@ func (d *Device) ReadBuffer(buf *Buffer, offset, size uint64, fn func(data []byt
 }
 
 // ReadSurface asynchronously copies the view's current swapchain color buffer
-// back to CPU RGBA bytes and invokes fn on the engine goroutine.
+// back to CPU RGBA bytes and invokes fn on the engine goroutine, or in a
+// HardwareRenderer's WaitIdle.
 func (d *Device) ReadSurface(fn func(rgba []byte, err error)) {
 	if !d.alive() {
 		if fn != nil {

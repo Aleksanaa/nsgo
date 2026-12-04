@@ -21,7 +21,7 @@ import (
 
 // A gpu.View on macOS and iOS draws with Metal (docs/architecture/gpu.md). Its GPULayer is a CAMetalLayer whose render goroutine owns every Metal resource the view's frames create: frames arrive from the engine goroutine through Submit, independent of view-tree commits, and run in order on the layer's command queue. Passes that target the view draw into a persistent surface texture, which a presenting frame copies into the layer's next drawable, so a pass that loads the surface sees the last frame and ReadSurface reads what the view shows.
 
-// GPUSupported reports whether the machine has a Metal device for gpu.View. Call it on the main thread.
+// GPUSupported reports whether the machine has a Metal device for gpu.View, from any goroutine.
 func GPUSupported() bool { return loadMetal() }
 
 // gpuGenerations numbers the devices of every GPU layer, so a frame recorded for a released layer's device never runs on a later one's.
@@ -45,9 +45,11 @@ type gpuRender struct {
 	wake         chan struct{}
 	done         chan struct{}
 
-	mu            sync.Mutex
-	pending       []driver.GPUFrame
-	closed        bool
+	mu      sync.Mutex
+	pending []gpuWork
+	closed  bool
+	// inflight counts the command buffers committed whose completion handlers have not run.
+	inflight      sync.WaitGroup
 	width, height int // the surface's pixel size, which the main thread sets
 
 	// The rest belongs to the render goroutine.
@@ -62,6 +64,12 @@ type gpuRender struct {
 	freshColor           bool
 	freshDepth           bool
 	last                 objc.ID // the command buffer committed last
+}
+
+// gpuWork is a frame for the render goroutine, or, with done set, a barrier it closes once the GPU has finished every frame before it.
+type gpuWork struct {
+	frame driver.GPUFrame
+	done  chan struct{}
 }
 
 type gpuTexture struct {
@@ -121,15 +129,20 @@ func NewGPULayer(cfg driver.GPUViewConfig, emit func(*driver.GPUEvent)) *GPULaye
 	if edr && objc.Send[bool](layer, sel("respondsToSelector:"), sel("setWantsExtendedDynamicRangeContent:")) {
 		layer.Send(sel("setWantsExtendedDynamicRangeContent:"), true)
 	}
-	r := &gpuRender{
+	r := newGPURender(layer, queue, cfg, format, colorSpace, emit)
+	go r.loop()
+	return &GPULayer{Layer: layer, render: r}
+}
+
+// newGPURender makes the render of a device drawing on queue, which it owns, and presenting to layer, or to nothing when layer is 0.
+func newGPURender(layer, queue objc.ID, cfg driver.GPUViewConfig, format driver.GPUTextureFormat, colorSpace driver.GPUColorSpace, emit func(*driver.GPUEvent)) *gpuRender {
+	return &gpuRender{
 		layer: layer, queue: queue, cfg: cfg, format: format, colorSpace: colorSpace, generation: gpuGenerations.Add(1), emit: emit,
 		wake: make(chan struct{}, 1), done: make(chan struct{}),
 		buffers: map[driver.GPUID]objc.ID{}, textures: map[driver.GPUID]*gpuTexture{}, samplers: map[driver.GPUID]objc.ID{},
 		layouts: map[driver.GPUID]*driver.GPUBindGroupLayoutDesc{}, groups: map[driver.GPUID]*driver.GPUBindGroupDesc{},
 		pipelines: map[driver.GPUID]*gpuPipeline{},
 	}
-	go r.loop()
-	return &GPULayer{Layer: layer, render: r}
 }
 
 func resolveAppleGPUSurface(cfg driver.GPUViewConfig) (driver.GPUTextureFormat, driver.GPUColorSpace, uintptr, bool) {
@@ -186,51 +199,71 @@ func (l *GPULayer) Resize(w, h, scale float64) {
 	ev := &driver.GPUEvent{Kind: driver.GPUEventResize, Generation: r.generation, Width: width, Height: height}
 	if !l.ready {
 		l.ready = true
-		ev.Kind = driver.GPUEventDeviceReady
-		ev.SurfaceFormat = r.format
-		ev.SurfaceColorSpace = r.colorSpace
-		ev.Limits = driver.DefaultGPULimits()
-		ev.Limits.MaxTextureDimension2D = 8192
-		ev.Limits.MaxTextureDimension3D = 2048
-		ev.Features = driver.GPUFeatures{StorageBuffers: true, MSAA4x: true, Depth32Float: true, Anisotropy: true, Texture3D: true, ImportIOSurface: true}
+		ev = r.readyEvent(width, height)
 	}
 	r.emit(ev)
 }
 
+// readyEvent is the device's GPUEventDeviceReady for a surface of width by height pixels.
+func (r *gpuRender) readyEvent(width, height int) *driver.GPUEvent {
+	ev := &driver.GPUEvent{Kind: driver.GPUEventDeviceReady, Generation: r.generation, Width: width, Height: height, SurfaceFormat: r.format, SurfaceColorSpace: r.colorSpace}
+	ev.Limits = driver.DefaultGPULimits()
+	ev.Limits.MaxTextureDimension2D = 8192
+	ev.Limits.MaxTextureDimension3D = 2048
+	ev.Features = driver.GPUFeatures{StorageBuffers: true, MSAA4x: true, Depth32Float: true, Anisotropy: true, Texture3D: true, ImportIOSurface: true}
+	return ev
+}
+
 // Submit queues frame for the render goroutine, from any goroutine. A frame recorded for another device is dropped.
-func (l *GPULayer) Submit(frame driver.GPUFrame) {
-	r := l.render
+func (l *GPULayer) Submit(frame driver.GPUFrame) { l.render.submit(frame) }
+
+func (r *gpuRender) submit(frame driver.GPUFrame) {
 	if frame.Generation != 0 && frame.Generation != r.generation {
 		completeFrame(frame)
 		return
 	}
+	if !r.enqueue(gpuWork{frame: frame}) {
+		completeFrame(frame)
+	}
+}
+
+// enqueue hands w to the render goroutine, reporting false once the render has closed.
+func (r *gpuRender) enqueue(w gpuWork) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed {
-		completeFrame(frame)
-		return
+		return false
 	}
-	r.pending = append(r.pending, frame)
+	r.pending = append(r.pending, w)
 	select {
 	case r.wake <- struct{}{}:
 	default:
 	}
+	return true
 }
 
 // Release detaches the layer, on the main thread; its render goroutine then lets every Metal resource go.
 func (l *GPULayer) Release() {
 	l.Layer.Send(sel("removeFromSuperlayer"))
-	r := l.render
+	l.render.close()
+}
+
+// close stops the render goroutine, which then lets every Metal resource go; frames not run yet are dropped as done.
+func (r *gpuRender) close() {
 	r.mu.Lock()
-	var dropped []driver.GPUFrame
+	var dropped []gpuWork
 	if !r.closed {
 		r.closed = true
 		dropped, r.pending = r.pending, nil
 		close(r.wake)
 	}
 	r.mu.Unlock()
-	for _, frame := range dropped {
-		completeFrame(frame)
+	for _, w := range dropped {
+		if w.done != nil {
+			close(w.done)
+		} else {
+			completeFrame(w.frame)
+		}
 	}
 }
 
@@ -251,18 +284,31 @@ func (r *gpuRender) loop() {
 	defer runtime.UnlockOSThread()
 	for range r.wake {
 		r.mu.Lock()
-		frames := r.pending
+		work := r.pending
 		r.pending = nil
 		r.mu.Unlock()
-		for _, f := range frames {
+		for i, w := range work {
 			r.mu.Lock()
 			closed := r.closed
 			r.mu.Unlock()
 			if closed {
+				// close found these frames taken already, so they are released here.
+				for _, rest := range work[i:] {
+					if rest.done != nil {
+						close(rest.done)
+					} else {
+						completeFrame(rest.frame)
+					}
+				}
 				break
 			}
+			if w.done != nil {
+				r.inflight.Wait()
+				close(w.done)
+				continue
+			}
 			pool := poolPush()
-			r.run(f)
+			r.run(w.frame)
 			poolPop(pool)
 		}
 	}
@@ -272,6 +318,7 @@ func (r *gpuRender) loop() {
 		r.last.Send(sel("waitUntilCompleted"))
 		r.last.Send(selRelease)
 	}
+	r.inflight.Wait()
 	for _, b := range r.buffers {
 		b.Send(selRelease)
 	}
@@ -296,7 +343,9 @@ func (r *gpuRender) loop() {
 		}
 	}
 	r.surface, r.msaa, r.depth = nil, nil, nil
-	r.layer.Send(selRelease)
+	if r.layer != 0 {
+		r.layer.Send(selRelease)
+	}
 	r.queue.Send(selRelease)
 }
 
@@ -646,7 +695,7 @@ func (r *gpuRender) run(frame driver.GPUFrame) {
 	for i := range frame.Passes {
 		r.pass(f, &frame.Passes[i])
 	}
-	if frame.Present && len(frame.Passes) > 0 && r.surface != nil {
+	if frame.Present && len(frame.Passes) > 0 && r.surface != nil && r.layer != 0 {
 		r.present(f)
 	}
 	ok := true
@@ -1348,7 +1397,9 @@ func (r *gpuRender) present(f *frameRun) {
 func (r *gpuRender) commit(cb objc.ID, done func()) {
 	cb.Send(sel("retain"))
 	gen, emit := r.generation, r.emit
+	r.inflight.Add(1)
 	completed := objcblock.New(func(_ objc.Block, buffer objc.ID) {
+		defer r.inflight.Done()
 		if done != nil {
 			defer done()
 		}
