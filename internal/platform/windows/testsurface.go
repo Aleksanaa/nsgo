@@ -687,15 +687,8 @@ func (t *testSurface) strokeCode(code, name string, down bool) error {
 	return err
 }
 
-// Back is Escape, twice in a field, whose first only leaves it.
-func (t *testSurface) Back() error {
-	var editing bool
-	t.onMain(func() { editing = t.w.focusedField() != nil })
-	if editing {
-		t.Key("escape")
-	}
-	return t.Key("escape")
-}
+// Back is Escape, which goes back from a field too.
+func (t *testSurface) Back() error { return t.Key("escape") }
 
 // Answer clicks the button at index of the alert the window draws, or presses Escape for -1, as a user would.
 func (t *testSurface) Answer(id uint32, index int) error {

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -185,6 +186,24 @@ func TestDialogTextFuncsUpdateInPlace(t *testing.T) {
 			t.Fatalf("the field became %v %q focused %v, was %v %q focused %v", got.ID, got.Text, got.Focused, field.ID, field.Text, field.Focused)
 		}
 	})
+}
+
+// TestDialogClosesOnOneEscapeInItsField closes a dialog on one Escape typed in its focused field, as a cancel, as Escape anywhere else in it does (#3120).
+func TestDialogClosesOnOneEscapeInItsField(t *testing.T) {
+	var reason atomic.Value
+	app, _ := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+		open := core.NewSignal(cx, true)
+		return Dialog{TestID: "dialog", Title: "Rename file", Open: open.Get,
+			OnOpenChange: func(v bool, r base.Reason) { reason.Store(r); open.Set(v) },
+			Children:     []core.Node{Input{TestID: "name", Label: "Name", DefaultValue: "report.pdf"}}}
+	})
+	app.Focus("id:name")
+	app.WaitUntil(5*time.Second, func() bool { return app.Find("id:name").Focused })
+	app.Key("escape")
+	app.WaitForGone("id:dialog", 5*time.Second)
+	if r, _ := reason.Load().(base.Reason); r != base.ReasonCancel {
+		t.Fatalf("the dialog closed with %v, want %v", r, base.ReasonCancel)
+	}
 }
 
 // An alert reports its role and message, focuses its default action, and runs one action however it is answered: Return on the focused default, Return on another action Tab reached, Escape, back or a press. Keys pressed as it goes run nothing more, and it focuses the default again as it opens again.

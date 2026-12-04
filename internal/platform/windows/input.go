@@ -21,7 +21,7 @@ package windows
 // gets it back when the modal goes; Tab moves the focus between the fields
 // within the newest modal. Return submits; the IME takes the keys it uses
 // while it composes (they come as VK_PROCESSKEY), so a return that commits
-// a composition submits nothing. Escape blurs the field.
+// a composition submits nothing. Escape goes back, then blurs the field.
 
 import (
 	"math"

@@ -857,7 +857,9 @@ func (in *input) command(tv objc.ID, cmd objc.SEL) bool {
 		}
 		return true
 	case selCancelOperation:
+		// Escape nothing took before the field goes back, as a window's Escape does, and leaves the field: one Escape closes the dialog the field is in. The field still has the focus as the engine routes the back.
 		in.fs.Key("Escape")
+		in.fs.Dispatch(driver.Event{Kind: driver.EventBack})
 		in.unfocus()
 		return true
 	case selInsertTabIgnore:

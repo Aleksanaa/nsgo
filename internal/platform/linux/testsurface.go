@@ -656,7 +656,7 @@ func (t *testSurface) keyAt(name string, keyval, identity, state uint32, press, 
 	return nil
 }
 
-// Back is Escape, twice in a field, whose first only leaves it.
+// Back is Escape, with the field the test focused left first, so that no key goes to it afterwards.
 func (t *testSurface) Back() error {
 	var editing bool
 	t.onLoop(func() { editing = t.focused() != nil })

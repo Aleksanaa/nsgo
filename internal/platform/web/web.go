@@ -3385,9 +3385,7 @@ func (s *surface) pressOutside(e js.Value) {
 	}
 }
 
-// escape cancels the topmost alert, or clears a text selection, or
-// reports back unless a text field takes Escape. It also gives Select All
-// to text selections.
+// escape cancels the topmost alert, or clears a text selection, or reports back unless an element that edits, other than an input's field, takes Escape: Escape goes back from a field, as on the other platforms. It also gives Select All to text selections.
 func (s *surface) escape(e js.Value) {
 	if !s.owns() {
 		return
@@ -3417,7 +3415,7 @@ func (s *surface) escape(e js.Value) {
 		}
 		return
 	}
-	if !editing(s.doc.Get("activeElement")) {
+	if el := s.doc.Get("activeElement"); !editing(el) || s.fieldOf(el) != nil {
 		s.engine.Dispatch(driver.Event{Kind: driver.EventBack})
 	}
 }

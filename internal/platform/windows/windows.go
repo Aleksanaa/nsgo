@@ -3314,16 +3314,16 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			w.skipChar = true
 			return 0
 		}
-		// The focused field first, then going back (Escape leaves the
-		// field instead), then Tab between the fields.
+		// The focused field first, then going back, then Tab between the fields.
 		if w.controlKey(wParam, lParam) || w.fieldKey(wParam) || w.selectKey(wParam) {
 			return 0
 		}
 		if wParam == vkEscape && !repeated(lParam) {
-			if w.focusedField() != nil {
+			// Escape goes back from a field too, which still has the focus as the engine routes the back, then leaves it: one Escape closes the dialog the field is in.
+			in := w.focusedField()
+			w.back()
+			if in != nil && w.focusedField() == in {
 				w.blurAll()
-			} else {
-				w.back()
 			}
 			return 0
 		}

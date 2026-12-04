@@ -1010,17 +1010,9 @@ func testKeyNamed(name, key string) (testKey, error) {
 	return testKey{code: c, chars: chars}, nil
 }
 
-// Back is Escape, twice in a field, whose first only leaves it.
+// Back is Escape, which goes back from a field too.
 func (t *testSurface) Back() error {
 	t.follow()
-	var editing bool
-	onMainSync(func() {
-		r := t.s.window.Send(sel("firstResponder"))
-		editing = r != 0 && objc.Send[bool](r, sel("isKindOfClass:"), objc.ID(apple.Class("NSText")))
-	})
-	if editing {
-		t.Key("escape")
-	}
 	return t.Key("escape")
 }
 

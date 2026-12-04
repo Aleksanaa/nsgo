@@ -701,10 +701,12 @@ func keyPressedCallback(controller uintptr, keyval, keycode, state uint32, data 
 		return 0 // the page's keys, Escape among them, and the field's
 	}
 	if keyval == gdkEscape {
-		if w.focus != nil {
+		// Escape goes back from a field too, which still has the focus as the engine routes the back, then leaves it.
+		focus := w.focus
+		w.back()
+		if focus != nil && w.focus == focus {
 			w.focusEntry(nil)
 		}
-		w.back()
 		return 1
 	}
 	return 0

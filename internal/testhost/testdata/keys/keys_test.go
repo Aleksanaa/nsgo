@@ -513,3 +513,53 @@ func TestFocusedFieldHearsKeysBeforeTheKeymap(t *testing.T) {
 		})
 	}
 }
+
+// TestEscapeInAFieldGoesBack holds Escape typed in a focused field that nothing takes to go back, as a window's Escape does, so one Escape closes the modal the field is in, and a field that takes Escape itself, through its OnKeyDown or a KeyAlways binding as a completion list does, to keep it (#3120).
+func TestEscapeInAFieldGoesBack(t *testing.T) {
+	if nsgotest.Target() == "watchos_simulator" {
+		t.Skip("a watch has no hardware keyboard")
+	}
+	for _, takes := range []string{"nothing", "key down", "binding"} {
+		t.Run(takes, func(t *testing.T) {
+			var closes, taken atomic.Int32
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				open := core.NewSignal(cx, true)
+				return core.Show{When: open.Get, Then: func(cx *core.Scope) core.Node {
+					field := core.Input{TestID: "field", AutoFocus: true, Style: core.Style{Width: core.Pt(240), Height: core.Pt(40)}}
+					switch takes {
+					case "key down":
+						field.OnKeyDown = func(e core.KeyEvent) bool {
+							if e.Key != "escape" {
+								return false
+							}
+							taken.Add(1)
+							return true
+						}
+					case "binding":
+						cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, func() { taken.Add(1) })
+					}
+					return core.Modal{TestID: "modal", Children: []core.Node{field},
+						OnRequestClose: func(string) {
+							closes.Add(1)
+							open.Set(false)
+						}}
+				}}
+			}, nsgotest.Size(300, 120))
+			app.Focus("id:field")
+			app.WaitUntil(5*time.Second, func() bool { return app.Find("id:field").Focused })
+			app.Key("escape")
+			if takes == "nothing" {
+				app.WaitForGone("id:modal", 5*time.Second)
+				if n := closes.Load(); n != 1 {
+					t.Fatalf("one Escape in the field asked the modal to close %d times, want once", n)
+				}
+				return
+			}
+			app.WaitUntil(5*time.Second, func() bool { return taken.Load() == 1 })
+			app.Settle()
+			if n := closes.Load(); n != 0 || !app.Exists("id:modal") {
+				t.Fatalf("Escape the field took asked the modal to close %d times, shown %v; want it kept", n, app.Exists("id:modal"))
+			}
+		})
+	}
+}

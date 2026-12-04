@@ -2085,8 +2085,7 @@ func (s *surface) binding(event objc.ID) (uint32, bool) {
 		objc.Send[bool](event, sel("isARepeat")), time.Now())
 }
 
-// isBack reports whether a key event is Escape, Cmd-[ or Option-Left.
-// Escape and Option-Left belong to a text field being edited.
+// isBack reports whether a key event is Escape, Cmd-[ or Option-Left. Escape and Option-Left belong to a text field being edited, whose Escape goes back once the field has had it (input.command).
 func (s *surface) isBack(event objc.ID) bool {
 	const shift, control, option, command = 1 << 17, 1 << 18, 1 << 19, 1 << 20
 	const escape, leftArrow = 53, 123
