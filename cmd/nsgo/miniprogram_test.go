@@ -744,6 +744,65 @@ func TestMiniProgramGameWarning(t *testing.T) {
 	}
 }
 
+// TestMiniProgramGameCanvasWarning checks that build and dev print miniProgramGameWarning once for each mini program a game targets that shows canvases as pictures, and never for WeChat, an app that is no game or a mini game.
+func TestMiniProgramGameCanvasWarning(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	for _, tc := range []struct {
+		name, target string
+		game, dev    bool
+		want         int
+	}{
+		{name: "game on all mini programs", target: "miniprogram", game: true, want: len(miniProgramPlatforms) - 1},
+		{name: "ordinary mini program", target: "miniprogram_wechat"},
+		{name: "mini game", target: "minigame_wechat", game: true},
+		{name: "dev game on WeChat", target: "miniprogram_wechat", game: true, dev: true},
+		{name: "dev game on QQ", target: "miniprogram_qq", game: true, dev: true, want: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			config := "name: Canvas Probe\nbuild:\n  targets: [" + tc.target + "]\n"
+			if tc.game {
+				config += "game: true\n"
+			}
+			writeFiles(t, dir, map[string]string{
+				"nsgo.yaml": config,
+				"go.mod":    "module example.com/canvasprobe\n\ngo 1.27.4\n",
+				"main.go":   "package main\nfunc main() {}\n",
+			})
+			p, err := load(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out := captureStderr(t, func() {
+				if tc.dev {
+					mp, _ := miniProgramPlatformOf(tc.target)
+					err = miniprogramSession(mp, devOptions{}).build(t.Context(), p)
+				} else {
+					err = buildAll(t.Context(), p)
+				}
+			})
+			if err != nil {
+				t.Fatalf("build: %v\n%s", err, out)
+			}
+			warnings := 0
+			for line := range strings.Lines(out) {
+				if !strings.Contains(line, "slideshow") {
+					continue
+				}
+				warnings++
+				for _, want := range []string{"warn", "PNG", "minigame_wechat", "minigame_douyin"} {
+					if !strings.Contains(line, want) {
+						t.Errorf("canvas warning %q does not mention %q", strings.TrimSpace(line), want)
+					}
+				}
+			}
+			if warnings != tc.want {
+				t.Errorf("got %d canvas warnings, want %d:\n%s", warnings, tc.want, out)
+			}
+		})
+	}
+}
+
 func TestMiniProgramBuildRefusesTSX(t *testing.T) {
 	repoRoot, err := filepath.Abs("../..")
 	if err != nil {
