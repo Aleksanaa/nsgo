@@ -175,7 +175,7 @@ nsgo test -target macos
 
 清理测试时会关闭仍打开的原生上下文菜单，避免吞掉下一个子测试的第一次点击或按键。在 macOS 上，WindowServer 截图包含测试窗口中打开的原生弹出菜单，裁剪到窗口范围内，不包含其他窗口。
 
-测试原生 `WebView` 页面的可信事件时，先检查 `Env.CanSendInput`，再在应用图上发送输入：`app.Post(func() { page.SendInput(core.WebClick(12, 16)) })`。点击前等待页面确认已就绪，使用 `core.WebText` 输入前等待页面确认焦点。设置 `WebClick` 的 `Button`、`Clicks` 和 `Modifiers` 可发送次键、中键、双击或带修饰键的点击，设置 `WebKey` 的 `Modifiers` 可发送快捷键；`core.WebMove` 悬停，`core.WebDown`、移动和 `core.WebUp` 拖动，`core.WebWheel` 按 CSS 像素滚动。`Env.CanSendWebInput(in)` 说明平台是否支持 `in`：
+测试原生 `WebView` 页面的可信事件时，先检查 `Env.CanSendInput`，再在应用图上发送输入：`app.Post(func() { page.SendInput(core.WebClick(12, 16)) })`。点击前等待页面确认已就绪，使用 `core.WebText` 输入前等待页面确认焦点。设置 `WebClick` 的 `Button`、`Clicks` 和 `Modifiers` 可发送次键、中键、双击或带修饰键的点击，设置 `WebKey` 的 `Modifiers` 可发送快捷键；`core.WebMove` 悬停，`core.WebDown`、移动和 `core.WebUp` 拖动，`core.WebWheel` 按 CSS 像素滚动。`Env.CanSendWebInput(in)` 说明平台是否支持 `in`；不带 `Button` 的移动算作悬停，所以检查拖动中的移动时要带上 `core.WebDown` 按下的按键：
 
 | 输入 | macOS | Windows | Linux | iOS |
 | --- | --- | --- | --- | --- |

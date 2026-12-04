@@ -218,6 +218,9 @@ func (*surface) EnableWebView() {
 		cookies: apple.WebCookies,
 		close: func(v *view) {
 			if v.web != nil {
+				if web := v.web.View(); web != 0 {
+					cancelWebDrag(web)
+				}
 				v.web.Close()
 			}
 		},

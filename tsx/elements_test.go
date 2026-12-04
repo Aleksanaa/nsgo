@@ -175,6 +175,57 @@ mount(App);`)
 	app.WaitFor("text:100@0", time.Second)
 }
 
+// sendInput maps each of its objects to the core.WebInput it names: the type, the button by name with left the default, a click's count with 1 the default, the wheel's deltas and the modifiers object's keys.
+func TestWebViewSendInputMapsItsObjects(t *testing.T) {
+	app := run(t, `import { mount, View, Text, WebView } from "nsgo";
+function App() {
+	let web;
+	return <View style={{ flex: 1 }}>
+		<WebView testID="web" ref={web} src="https://example.com" style={{ height: 50 }} />
+		<Text testID="go" onPress={() => {
+			web.sendInput({ type: "click", x: 1, y: 2 });
+			web.sendInput({ type: "click", x: 3, y: 4, button: "right", clicks: 2, modifiers: { control: true, alt: true, shift: true, platform: true } });
+			web.sendInput({ type: "text", text: "hi" });
+			web.sendInput({ type: "key", key: "a", modifiers: { platform: true } });
+			web.sendInput({ type: "move", x: 5, y: 6 });
+			web.sendInput({ type: "down", x: 7, y: 8, button: "middle" });
+			web.sendInput({ type: "move", x: 9, y: 10 });
+			web.sendInput({ type: "up", x: 11, y: 12, button: "middle" });
+			web.sendInput({ type: "wheel", x: 13, y: 14, deltaX: 15, deltaY: -16, modifiers: { shift: true } });
+			web.sendInput({ type: "unknown", x: 1, y: 1 });
+		}}>Go</Text>
+	</View>;
+}
+mount(App);`, nsgotest.Environment(core.Environment{CanSendInput: true, WebInputFeatures: core.WebInputFeaturesAll}))
+	app.Press("id:go")
+	app.Settle()
+	click := core.WebClick(1, 2)
+	click.Clicks = 1
+	right := core.WebClick(3, 4)
+	right.Button, right.Clicks = core.MouseButtonRight, 2
+	right.Modifiers = core.Modifiers{Control: true, Alt: true, Shift: true, Platform: true}
+	key := core.WebKey("a")
+	key.Modifiers = core.Modifiers{Platform: true}
+	down := core.WebDown(7, 8)
+	down.Button = core.MouseButtonMiddle
+	drag := core.WebMove(9, 10)
+	drag.Button = core.MouseButtonMiddle
+	up := core.WebUp(11, 12)
+	up.Button = core.MouseButtonMiddle
+	wheel := core.WebWheel(13, 14, 15, -16)
+	wheel.Modifiers = core.Modifiers{Shift: true}
+	want := []core.WebInput{click, right, core.WebText("hi"), key, core.WebMove(5, 6), down, drag, up, wheel}
+	var got []core.WebInput
+	for _, c := range app.Find("id:web").WebCommands {
+		if c.Command == nsgotest.WebSendInput {
+			got = append(got, *c.Data.(*core.WebInput))
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("the web view got\n%+v\nwant\n%+v", got, want)
+	}
+}
+
 // A change of injectedJavaScriptBeforeContentLoaded loads the source again with the new script in the same web view, as core's InjectedJavaScriptBeforeContentFunc does, rather than making a new one.
 func TestWebViewBeforeContentScriptFollowsItsProp(t *testing.T) {
 	app := run(t, `import { mount, signal, Text, View, WebView } from "nsgo";

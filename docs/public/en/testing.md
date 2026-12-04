@@ -199,7 +199,7 @@ Test windows take the test's keys without activating the app, so the app you wor
 
 Cleanup closes native context menus left open, so they cannot take the next subtest's first click or key. On macOS a WindowServer capture includes the test window's open native popup, clipped to the window's bounds; other windows are excluded.
 
-For trusted events inside a native `WebView`, check `Env.CanSendInput` and send input on the app's graph: `app.Post(func() { page.SendInput(core.WebClick(12, 16)) })`. Wait for the page to acknowledge readiness before clicking, and focus before typing with `core.WebText`. Set a `WebClick`'s `Button`, `Clicks` and `Modifiers` for a secondary, middle, double or modified click and a `WebKey`'s `Modifiers` for a shortcut; `core.WebMove` hovers, `core.WebDown`, moves and `core.WebUp` drag, and `core.WebWheel` scrolls by CSS pixels. `Env.CanSendWebInput(in)` says whether the platform gives `in`:
+For trusted events inside a native `WebView`, check `Env.CanSendInput` and send input on the app's graph: `app.Post(func() { page.SendInput(core.WebClick(12, 16)) })`. Wait for the page to acknowledge readiness before clicking, and focus before typing with `core.WebText`. Set a `WebClick`'s `Button`, `Clicks` and `Modifiers` for a secondary, middle, double or modified click and a `WebKey`'s `Modifiers` for a shortcut; `core.WebMove` hovers, `core.WebDown`, moves and `core.WebUp` drag, and `core.WebWheel` scrolls by CSS pixels. `Env.CanSendWebInput(in)` says whether the platform gives `in`, a move with no `Button` being a hover, so check a drag's moves with the button `core.WebDown` pressed:
 
 | Input | macOS | Windows | Linux | iOS |
 | --- | --- | --- | --- | --- |

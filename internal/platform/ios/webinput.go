@@ -554,6 +554,23 @@ func moveWebDrag(web objc.ID, pt driver.Point, end bool) {
 	t.move(pt, end)
 }
 
+// cancelWebDrag cancels the touch beginWebDrag put down on web and no WebInputUp lifted, as the web view is closing: the drag's state belongs to the view core is tearing down, so no later input would end it, and the entry would keep the touch and its event alive and point at the freed view and recognizers.
+func cancelWebDrag(web objc.ID) {
+	t := webDrags[web]
+	if t == nil {
+		return
+	}
+	delete(webDrags, web)
+	now := webUptime()
+	webInputMu.Lock()
+	t.st.timestamp, t.ev.timestamp = now, now
+	t.st.phase, t.st.force = touchCancelled, 0
+	webInputMu.Unlock()
+	t.send("touchesCancelled:withEvent:")
+	t.event.Send(selRelease)
+	t.touch.Send(selRelease)
+}
+
 func collectWebTapRecognizers(content, target objc.ID, deliver func(webTapRecognizerInfo) bool) []objc.ID {
 	tapClass := objc.ID(apple.Class("UITapGestureRecognizer"))
 	excludedClasses := []objc.ID{
