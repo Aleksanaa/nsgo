@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -601,9 +600,9 @@ func startTriggers(t *testing.T) (*nsgotest.App, *triggerStage) {
 			Attachments:    func(*core.Scope) core.Node { return core.Text{ContentFunc: s.attached.Get} },
 			HasAttachments: func() bool { return s.attached.Get() != "" },
 			Triggers: []Trigger{
-				{Text: "/", AtStart: true, Label: "Commands", Suggest: matching(Suggestion{SuggestItem: base.SuggestItem{ID: "review", Label: "review", Insert: "/review "}})},
-				{Text: "$", Label: "Skills", Suggest: matching(Suggestion{SuggestItem: base.SuggestItem{ID: "deploy", Label: "deploy"}})},
-				{Text: "#", Label: "Issues", Suggest: matching(Suggestion{SuggestItem: base.SuggestItem{ID: "issue-12", Label: "12 Crash"}}, Suggestion{SuggestItem: base.SuggestItem{ID: "issue-13", Label: "13 Leak"}}),
+				{Text: "/", AtStart: true, Label: "Commands", Suggest: matching(Suggestion{ID: "review", Label: "review", Insert: "/review "})},
+				{Text: "$", Label: "Skills", Suggest: matching(Suggestion{ID: "deploy", Label: "deploy"})},
+				{Text: "#", Label: "Issues", Suggest: matching(Suggestion{ID: "issue-12", Label: "12 Crash"}, Suggestion{ID: "issue-13", Label: "13 Leak"}),
 					OnAccept: func(row Suggestion, index int) string {
 						s.accepted = append(s.accepted, row.ID+"@"+strconv.Itoa(index))
 						s.attached.Update(func(ids string) string { return strings.TrimPrefix(ids+","+row.ID, ",") })
