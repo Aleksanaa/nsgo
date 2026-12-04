@@ -3,7 +3,6 @@
 package tsx_test
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -18,8 +17,6 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/internal/driver"
-	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/tsx"
 	"github.com/nsgo-dev/nsgo/tsx/bundler"
@@ -65,8 +62,8 @@ func TestSandboxedMediaUnderFSReadAndNetworkGrants(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantImgURL := driver.CanonicalFileURL(realImg, win)
-	wantVidURL := driver.CanonicalFileURL(realVid, win)
+	wantImgURL := fileURL(realImg, win)
+	wantVidURL := fileURL(realVid, win)
 
 	var evilHits atomic.Int32
 	evilSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -85,31 +82,6 @@ func TestSandboxedMediaUnderFSReadAndNetworkGrants(t *testing.T) {
 	defer allowedSrv.Close()
 
 	allowedURL, _ := url.Parse(allowedSrv.URL)
-	evilURL, _ := url.Parse(evilSrv.URL)
-
-	// Configure a net/http HTTPNoRedirect for this test so imageload can
-	// verify the redirect check attached by core.
-	savedHTTP, savedNoRedir := imageload.HTTP, imageload.HTTPNoRedirect
-	noRedirClient := &http.Client{
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
-	imageload.HTTPNoRedirect = func(ctx context.Context, raw string, header imageload.Header, progress imageload.Progress) (*imageload.Response, error) {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
-		if err != nil {
-			return nil, err
-		}
-		resp, err := noRedirClient.Do(req)
-		if err != nil {
-			return nil, err
-		}
-		defer resp.Body.Close()
-		body, err := imageload.ReadAll(resp.Body, resp.ContentLength, progress)
-		if err != nil {
-			return nil, err
-		}
-		return &imageload.Response{Status: resp.StatusCode, Header: imageload.Header(resp.Header), Body: body}, nil
-	}
-	t.Cleanup(func() { imageload.HTTP, imageload.HTTPNoRedirect = savedHTTP, savedNoRedir })
 
 	bundle := compileTSX(t, fmt.Sprintf(`
 import { mount, signal, View, Text, Image, Video } from "nsgo";
@@ -193,24 +165,22 @@ mount(() => {
 		t.Errorf("denied menu icons leaked: [1]=%+v [2]=%+v", app.Menu[1].Icon, app.Menu[2].Icon)
 	}
 
-	// Loading the mounted ImageSource through imageload must check the redirect
-	// against the package's network grant and refuse redirecting to evilSrv.
-	redirSrc := app.Find("id:net-redirect").Image.Source
-	if driver.ImageSourceCheck(redirSrc) == nil {
-		t.Fatal("net-redirect ImageSource has no redirect check attached")
-	}
-	if data, err := imageload.Load(context.Background(), redirSrc, nil); err == nil || core.ErrorCode(err) != core.CodeAccessDenied {
-		t.Fatalf("redirect to ungranted host (%s) = %q, %v; want ERR_ACCESS_DENIED", evilURL.Host, data, err)
+	// The redirecting server is granted, so its image mounts; core checks each redirect against the grant as the image loads (internal/platform/imageload's tests).
+	if got := app.Find("id:net-redirect").Image.Source.URI; got != allowedSrv.URL+"/redirect-evil" {
+		t.Errorf("net-redirect URI = %q, want %q", got, allowedSrv.URL+"/redirect-evil")
 	}
 	if evilHits.Load() != 0 {
-		t.Fatalf("evil server was contacted %d times", evilHits.Load())
+		t.Fatalf("the ungranted server was contacted %d times", evilHits.Load())
 	}
+}
 
-	// Loading the mounted local-ok ImageSource through imageload reads the real bytes.
-	localSrc := app.Find("id:local-ok").Image.Source
-	if data, err := imageload.Load(context.Background(), localSrc, nil); err != nil || string(data) != "media-bytes" {
-		t.Fatalf("local-ok imageload.Load = %q, %v; want media-bytes", data, err)
+// fileURL is the canonical file: URL of absolute path p, as core mounts it.
+func fileURL(p string, windows bool) string {
+	slash := filepath.ToSlash(p)
+	if windows && !strings.HasPrefix(slash, "/") {
+		slash = "/" + slash
 	}
+	return (&url.URL{Scheme: "file", Path: slash}).String()
 }
 
 func mustPort(t *testing.T, u *url.URL) int {

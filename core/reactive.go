@@ -651,8 +651,8 @@ func (cx *Scope) Untrack(fn func()) {
 
 // PauseTracking stops subscribing the running computation to what is
 // read until resume is called: for code that runs within a computation
-// without belonging to it, as a promise's continuation the tsx package's
-// VM runs as a JS call returns.
+// without belonging to it, as a promise's continuation a script runtime
+// runs as a call into it returns.
 func (cx *Scope) PauseTracking() (resume func()) {
 	cx.rt.check()
 	rt := cx.rt

@@ -25,6 +25,7 @@ nsgo
 │   │   └── internal/restart             Starts a desktop app again once it exits
 │   ├── tsx                              Runs TSX apps on moejs, or the page's engine
 │   │   ├── internal/js                  The engines' one API
+│   │   ├── internal/woff                WOFF and WOFF2 fonts unpacked, for the bundler
 │   │   ├── bundler, compiler            Compiles and loads their bundles
 │   │   ├── textview, editor, diff, terminal  Register base's optional components
 │   │   └── tsxtest                      Runs *.test.tsx as Go tests
@@ -102,7 +103,6 @@ nsgo
 │   ├── internal/appstartup              Packaged startup identities shared by the tool and runtime
 │   ├── internal/processstart            Process launch timestamp, with no backend dependency
 │   ├── internal/mimeinfo                Fixed extension/MIME table shared by the tool and runtime
-│   ├── internal/woff                    WOFF and WOFF2 fonts unpacked, for the bundler
 │   ├── internal/driver                  Mount items, events, TextEngine, shared values
 │   ├── internal/devtools                What DevTools and the automation's agent read from core's trees
 │   └── internal/shaderir                Shader IR, written as MSL, GLSL or HLSL
@@ -165,7 +165,7 @@ A line means "imports". `internal/moduletest/layering_test.go` checks the graph 
 - `i18n` imports only `core` and `internal/cldr`; `base`'s packages import it for their catalogs, as `mobile/locales` and `ui/chat/locales` do for theirs.
 - `updater` imports only `core` and its catalogs; `internal/backend` imports it, to check as the app starts where the platform's updater keeps no schedule, and `tsx` imports it for `nsgo/updater`.
 - `ui` imports `base`, `core`, `mobile`, `desktop` and the icons; `base` never imports it.
-- `tsx/tsxtest` is the one package that imports both `tsx` and `nsgotest`, and `tsx/ui` with the packages below it the TSX packages that import `ui`. `tsx/internal/js`, the engines' API, imports nothing of NSGo's, and on the web reaches the page through `syscall/js`.
+- `tsx/tsxtest` is the one package that imports both `tsx` and `nsgotest`, and `tsx/ui` with the packages below it the TSX packages that import `ui`. `tsx/internal/js`, the engines' API, imports nothing of NSGo's, and on the web reaches the page through `syscall/js`. No package under `tsx` imports an `internal/` package but its own, in its tests either (`standalone` in `layering_test.go`), so it can move to a module of its own ([#3158](https://github.com/nsgo-dev/nsgo/issues/3158)): what it needs of NSGo is public, such as `core.RegisterScriptSite`, `core.DevFetch` and `nsgotest.App.PostTest`, and nothing outside `tsx` names it.
 - `base/terminal` is the package of `base` that is not portable (`unportable` in `layering_test.go`): `base/terminal` loads native libghostty-vt through purego (using NSGo's cgo-free bionic `internal/purego` subset on Android arm64 until upstream purego ships it) or an embedded browser WebAssembly module, runs programs on desktops and remote sessions there, on iOS, Android arm64 and in the browser, and elsewhere builds to report that it cannot.
 
 ## Why core and backends do not meet
@@ -176,7 +176,7 @@ Backends exchange view and service messages with `core` through the engine, so `
 - `internal/engine` runs `core` and defines `engine.Platform`, which each backend implements.
 - `nsgo` gathers `Run`'s and `NewView`'s options and hands the app to `internal/backend`, which picks the backend by build tags (`run_windows.go`, `view_windows.go`).
 
-`nsgotest` is a backend of its own: headless, without the engine, applying each batch to a model of the native views. On a platform, it drives a backend's test host through `internal/testhost`, whose `PostToTest` hook `tsx/tsxtest` uses to run its VM's work on the test goroutine.
+`nsgotest` is a backend of its own: headless, without the engine, applying each batch to a model of the native views. On a platform, it drives a backend's test host through `internal/testhost`; `App.PostTest` runs work that belongs to the test, such as `tsx/tsxtest`'s VM's, on the test goroutine.
 
 `microphone` stands apart from the layers, as recording has nothing to do with views: it loads the system's audio libraries through purego, holds iOS's audio session while it records through `internal/audiosession`, which imports nothing of the module and which the backends' videos and speech and `audio.HoldSession` hold too, reaches Android's runtime, whose foreground service records, through `internal/driver`'s recording channel, which the backend connects outside any surface, as a recording belongs to the process, and elsewhere builds to report that it cannot. It asks for the microphone through `internal/platform/privacy`, which the Apple backends answer `core`'s permission requests, speech and iOS's camera with, so the permission has one implementation; `privacy` imports `internal/driver` and the block bridge `internal/platform/objcblock`. `widget` stands apart too, as widgets are drawn by an extension the tool compiles rather than by the engine: it imports `core`, for its colors, edges and fonts, writes timelines for the extension and loads the tool's library of Swift through purego ([tool](tool.md#widgets)). On Android its Live Activities reach the runtime through `internal/driver`'s Live Updates, a channel outside any surface, which the backend connects, as an activity outlives the app's views. `gameservices` follows the same boundary ([game services](gameservices.md)): it imports `core`, `internal/driver` and `internal/platform/objcblock`, reaches Apple's GameKit through `purego` on macOS, iOS and tvOS, talks to Android's runtime through `internal/driver`'s game services channel, uses `core.GameServicesOf` for `nsgotest`'s per-app fake, and returns `ErrUnsupported` on other targets. `miniprogram` does too ([mini programs](miniprogram.md#host-apis)): it imports `core` and `internal/driver` only, reaching the mini program runtime's `nsgoMP.host` through `syscall/js` under `nsgominiprogram` and returning `ErrUnsupported` elsewhere, gated by the environment's `MiniProgramAPIs`. `cloud` stands beside them: it imports `core` (for `Scope.Post`, `Scope.Cleanup` and `Scope.CloudStore`), `internal/driver` (for Android's runtime bridge) and `internal/platform/objcblock` (for Apple's notification and metadata-query blocks), reaching iCloud via purego on Darwin and returning `ErrUnavailable` elsewhere ([cloud storage](cloud.md)).
 

@@ -13,7 +13,6 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/internal/testhost"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/tsx/bundler"
 )
@@ -80,7 +79,7 @@ func settle(v js.Value, app *nsgotest.App, done func(js.Value, error)) {
 	}
 	switch p.State() {
 	case js.PromiseStatePending:
-		testhost.PostToTest(app, func() { settle(v, app, done) })
+		app.PostTest(func() { settle(v, app, done) })
 	case js.PromiseStateRejected:
 		done(nil, errors.New(message(p.Result())))
 	default:

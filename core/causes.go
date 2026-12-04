@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/devtools"
@@ -20,7 +22,7 @@ const causeDepth = 12
 
 // causes are what the graph did since a tree last committed, recorded while driver.TraceCauses is set.
 type causes struct {
-	// writes count the writes by site, read as each write is made: a TSX app's line is the JS running then.
+	// writes count the writes by site, read as each write is made: a script's line is the one running then (RegisterScriptSite).
 	writes                  map[string]int
 	memos, renders, effects int
 	layout                  time.Duration
@@ -92,11 +94,9 @@ func appFrame(pcs []uintptr, site func(file string, line int) string) string {
 			break
 		}
 		if !runsApps(f.Function) && !strings.HasPrefix(f.Function, "runtime.") {
-			// tsx's Go runs a TSX app's code: its line is the TSX the JS runs now.
-			if strings.HasPrefix(f.Function, nsgoPackage+"tsx") && devtools.ScriptSite != nil {
-				if file, line, ok := devtools.ScriptSite(); ok {
-					return site(file, line)
-				}
+			// A script runtime's Go runs a script: its line is the script's running now.
+			if file, line, ok := scriptSiteOf(f.Function); ok {
+				return site(file, line)
 			}
 			return site(f.File, f.Line)
 		}
@@ -115,11 +115,50 @@ func appFrame(pcs []uintptr, site func(file string, line int) string) string {
 
 // fileSite is a line of a file as traces and DevTools name it: dir/file.go:line.
 func fileSite(file string, line int) string {
-	// A TSX file's path, through its source map, is relative to the app already.
+	// A script's path, as its runtime names it (RegisterScriptSite), may be relative to the app already.
 	if !filepath.IsAbs(file) {
 		return file + ":" + strconv.Itoa(line)
 	}
 	return filepath.Base(filepath.Dir(file)) + "/" + filepath.Base(file) + ":" + strconv.Itoa(line)
+}
+
+// scriptSite is a runtime that runs scripts in Go: the frames of its package, or of a package under it, are its scripts', at the line site returns.
+type scriptSite struct {
+	pkg  string
+	site func() (file string, line int, ok bool)
+}
+
+var (
+	scriptSitesMu sync.Mutex
+	// scriptSites are the registered runtimes, read without a lock as sites are taken.
+	scriptSites atomic.Pointer[[]scriptSite]
+)
+
+// RegisterScriptSite has DevTools and traces name the line of a script where they would name the Go that runs it: the Go of package pkg, or of a package under it, runs scripts, such as an interpreter's binding, and site returns the file and line of the one running now, ok false while none runs. Registering pkg again replaces its site; site may be called on any graph's goroutine. It reports whether the process records sites, as DevTools and traces do from before any graph starts: only then is site called, so a runtime that pays to follow its scripts' callers need do so only when it returns true.
+func RegisterScriptSite(pkg string, site func() (file string, line int, ok bool)) bool {
+	scriptSitesMu.Lock()
+	defer scriptSitesMu.Unlock()
+	var next []scriptSite
+	if p := scriptSites.Load(); p != nil {
+		next = slices.DeleteFunc(slices.Clone(*p), func(s scriptSite) bool { return s.pkg == pkg })
+	}
+	next = append(next, scriptSite{pkg, site})
+	scriptSites.Store(&next)
+	return devtools.Enabled || driver.TraceCauses
+}
+
+// scriptSiteOf returns the line of the script running now when fn, a frame's function, is a registered script runtime's (RegisterScriptSite).
+func scriptSiteOf(fn string) (file string, line int, ok bool) {
+	p := scriptSites.Load()
+	if p == nil {
+		return "", 0, false
+	}
+	for _, s := range *p {
+		if rest, found := strings.CutPrefix(fn, s.pkg); found && rest != "" && (rest[0] == '.' || rest[0] == '/') {
+			return s.site()
+		}
+	}
+	return "", 0, false
 }
 
 // pathSite is a line of a file as DevTools send it, whole, so the page can open it in an editor.

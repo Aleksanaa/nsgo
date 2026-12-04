@@ -1,45 +1,29 @@
 package tsx_test
 
 import (
+	"strings"
 	"testing"
 
-	"github.com/nsgo-dev/nsgo/internal/devtools"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
-// DevTools name a TSX app's state and computations by their TSX lines, through the bundle's source map, not the Go that runs them.
-func TestDevToolsNameTSXLines(t *testing.T) {
-	devtools.Enabled = true
-	defer func() { devtools.Enabled = false }()
+// Traces, as DevTools, name a TSX app's writes and computations by their TSX lines, through the bundle's source map, not the Go that runs them.
+func TestTracesNameTSXLines(t *testing.T) {
+	var trace strings.Builder
 	app := run(t, `import { mount, signal, computed, Text } from "nsgo";
 function App() {
 	const count = signal(41);
 	const next = computed(() => count() + 1);
-	return <Text testID="t">{next()}</Text>;
+	return <Text testID="t" onPress={() => count.set(count() + 1)}>{next()}</Text>;
 }
-mount(App);`)
-	surfaces := devtools.Surfaces()
-	s := surfaces[len(surfaces)-1]
-	defer devtools.Unregister(s)
-	var owners devtools.Owner
-	app.Post(func() { owners = s.Owners() })
-	app.Settle()
-	sites := map[string]string{}
-	var walk func(o devtools.Owner)
-	walk = func(o devtools.Owner) {
-		for _, v := range o.Values {
-			sites[v.Text] = v.Site
-		}
-		for _, c := range o.Computations {
-			if c.Kind == "memo" {
-				sites["memo "+c.Value] = c.Site
-			}
-		}
-		for _, c := range o.Children {
-			walk(c)
-		}
+mount(App);`, nsgotest.Trace(&trace))
+	trace.Reset()
+	app.Press("id:t")
+	if got := app.Find("id:t").Text; got != "43" {
+		t.Fatalf("text = %q, want 43", got)
 	}
-	walk(owners)
-	if sites["41"] != "App.tsx:3" || sites["memo 42"] != "App.tsx:4" {
-		t.Fatalf("sites = %v, want the signal at App.tsx:3 and the memo at App.tsx:4", sites)
+	out := trace.String()
+	if !strings.Contains(out, "after App.tsx:5") || !strings.Contains(out, "memo App.tsx:4") {
+		t.Fatalf("trace names no TSX lines, want the write at App.tsx:5 and the memo at App.tsx:4:\n%s", out)
 	}
 }

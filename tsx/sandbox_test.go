@@ -20,7 +20,6 @@ import (
 
 	baselocales "github.com/nsgo-dev/nsgo/base/locales"
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/tsx"
 	"github.com/nsgo-dev/nsgo/tsx/bundler"
@@ -691,7 +690,7 @@ mount(() => <View testID="plugin-root" onPress={() => {}} style={{ height: 300 }
 			}}
 		})
 		frame := app.Find("id:plugin-root").Parent
-		app.PressAt("id:host-button", driver.Point{X: 50, Y: 20})
+		app.PressAt("id:host-button", core.Point{X: 50, Y: 20})
 		if sandboxed && (frame.Frame.Size.Height != 60 || !pressed) {
 			t.Errorf("%s: the plugin's view is %v tall and a press on the host's button reached it %v", name, frame.Frame.Size.Height, pressed)
 		}

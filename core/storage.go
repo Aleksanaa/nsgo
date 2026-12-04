@@ -364,7 +364,7 @@ type storageKey struct{}
 // theirs, the app's own Storage neither lists nor clears them, and they
 // hold at most quota bytes, 0 for no quota of their own; they count
 // against the app store's quota too. A host app gives code it did not
-// write a partition of its own this way (tsx.View).
+// write a partition of its own this way, as a sandbox host does.
 func (cx *Scope) ProvideStorage(name string, quota int) {
 	o := cx.current()
 	if o.values == nil {

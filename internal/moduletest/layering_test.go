@@ -36,7 +36,6 @@ var layers = []struct {
 	{"miniprogram", []string{"core", "internal/driver"}},
 	// Cloud storage reaches Apple's Foundation/iCloud APIs through purego and objcblock, Android's Play Games runtime bridge through internal/driver, and nsgotest's isolated in-memory store through core.Scope.CloudStore.
 	{"cloud", []string{"core", "internal/driver", "internal/platform/objcblock"}},
-	{"internal/woff", nil},
 	{"internal/mimeinfo", nil},
 	{"internal/appstartup", nil},
 	{"internal/processstart", nil},
@@ -128,10 +127,11 @@ var layers = []struct {
 	{"icons/", []string{"core"}},
 	{"ui/chat/locales", []string{"core", "i18n"}},
 	{"ui/", []string{"core", "base/", "ui/", "mobile", "mobile/locales", "desktop", "icons/"}},
-	// The TSX test runner drives apps through nsgotest, and runs its VM's work on the test goroutine through nsgotest's hook in internal/testhost (PostToTest), as App.Post runs on the engine's on a target.
-	{"tsx/tsxtest", []string{"core", "internal/driver", "internal/testhost", "nsgotest", "tsx", "tsx/"}},
+	// The TSX test runner drives apps through nsgotest, and runs its VM's work on the test goroutine (App.PostTest).
+	{"tsx/tsxtest", []string{"core", "nsgotest", "tsx", "tsx/"}},
 	// The nsgo tool links the bundler, so it reaches no runtime.
-	{"tsx/bundler", []string{"core", "internal/driver", "internal/woff"}},
+	{"tsx/bundler", []string{"core", "tsx/internal/woff"}},
+	{"tsx/internal/woff", nil},
 	// The JS engines' API reaches moejs or the page, nothing of NSGo's.
 	{"tsx/internal/js", []string{"tsx/websrc"}},
 	// Packages are signed and verified with the standard library alone,
@@ -142,7 +142,7 @@ var layers = []struct {
 	{"tsx/ui/", []string{"core", "base/", "ui/", "tsx", "tsx/"}},
 	// The scripts the page ships, which the tool writes as the page's files.
 	{"tsx/websrc", nil},
-	{"tsx/", []string{"core", "base/", "mobile", "desktop", "gamepad", "web", "updater", "internal/devtools", "tsx", "tsx/bundler", "tsx/internal/js", "tsx/pkg", "tsx/websrc"}},
+	{"tsx/", []string{"core", "base/", "mobile", "desktop", "gamepad", "web", "updater", "tsx", "tsx/bundler", "tsx/internal/js", "tsx/pkg", "tsx/websrc"}},
 	// Apps use the public packages only, and the hosts that embed an
 	// example app its package.
 	{"examples/", []string{"", "audio", "cloud", "automation", "core", "base/", "ui/", "gpu", "mobile", "desktop", "desktop/locales", "web", "gamepad", "gameservices", "i18n", "icons/", "nsgotest", "tsx/", "updater", "widget", "examples/"}},
@@ -153,6 +153,9 @@ var layers = []struct {
 	{"cmd/", []string{"core", "cmd/", "i18n", "project", "targets", "internal/automation", "internal/appstartup", "internal/mimeinfo", "internal/platform/android/runtime", "mobile/locales", "tsx/bundler", "tsx/pkg", "tsx/websrc"}},
 	{"tools/", []string{"core"}},
 }
+
+// standalone lists the packages that import no internal package of NSGo's, in their tests either, but their own, as a module of its own could not.
+var standalone = []string{"tsx", "tsx/"}
 
 // platformShared is the code several backends share, with the shader
 // writers but not the compiler, which only the core links.
@@ -245,15 +248,16 @@ func TestLayering(t *testing.T) {
 }
 
 type listedPackage struct {
-	ImportPath string
-	Imports    []string
-	CgoFiles   []string
-	Error      *struct{ Err string }
+	ImportPath                string
+	Imports                   []string
+	TestImports, XTestImports []string
+	CgoFiles                  []string
+	Error                     *struct{ Err string }
 }
 
 func listPackages(t *testing.T, goos, goarch, tags string) []listedPackage {
 	t.Helper()
-	cmd := exec.Command("go", "list", "-e", "-tags="+tags, "-json=ImportPath,Imports,CgoFiles,Error", "./...")
+	cmd := exec.Command("go", "list", "-e", "-tags="+tags, "-json=ImportPath,Imports,TestImports,XTestImports,CgoFiles,Error", "./...")
 	cmd.Dir = moduleRoot
 	// CGO_ENABLED=1 keeps cgo files in the listing, so a C import shows.
 	cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=1", "GOFLAGS=")
@@ -299,6 +303,14 @@ func checkLayer(t *testing.T, p listedPackage, tags string) {
 			allowed = append(slices.Clip(allowed), devImports[pkg]...)
 		case "nsgoautomation":
 			allowed = append(slices.Clip(allowed), automationImports[pkg]...)
+		}
+	}
+	// TSX builds on NSGo's public API alone, its tests too, so it can move to a module of its own (#3158).
+	if matchesAny(pkg, standalone) {
+		for _, imp := range slices.Concat(p.Imports, p.TestImports, p.XTestImports) {
+			if dep, ok := inModule(imp); ok && matches(dep, "internal/") {
+				t.Errorf("%s imports %s; it builds on NSGo's public API alone", p.ImportPath, imp)
+			}
 		}
 	}
 	isPortable := matchesAny(pkg, portable) && !matchesAny(pkg, unportable)

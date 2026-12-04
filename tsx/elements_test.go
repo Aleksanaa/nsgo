@@ -16,7 +16,6 @@ import (
 	"golang.org/x/image/font/gofont/gomedium"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/tsx"
 	"github.com/nsgo-dev/nsgo/tsx/bundler"
@@ -76,7 +75,7 @@ mount(App);`, nsgotest.Environment(core.Environment{OS: os}))
 				t.Fatalf("%s: TSX tab badge = %v, want 5", os, got)
 			}
 			items := bar.NativeProps["items"].([]any)
-			if d, ok := items[0].(map[string]any)["drawing"].(*driver.Drawing); !ok || len(d.Ops) == 0 {
+			if d, ok := items[0].(map[string]any)["drawing"].(*core.Drawing); !ok || len(d.Ops) == 0 {
 				t.Fatalf("%s: TSX SVG did not reach the native bar", os)
 			}
 			app.Emit("id:bar", "change", float64(1))
@@ -418,7 +417,7 @@ function App() {
 	</View>;
 }
 mount(App);`)
-	app.Drag("id:pad", driver.Point{X: 10, Y: 10}, driver.Point{X: 40, Y: 10}, driver.Point{X: 70, Y: 10})
+	app.Drag("id:pad", core.Point{X: 10, Y: 10}, core.Point{X: 40, Y: 10}, core.Point{X: 70, Y: 10})
 	if !app.Exists("text:grant,release 70") {
 		t.Errorf("the pan logged %q", app.Texts())
 	}
@@ -473,7 +472,7 @@ mount(App);`)
 	count := func() int {
 		n := 0
 		for _, op := range app.Find("id:c").Ops {
-			if op.Kind == driver.DrawRect {
+			if op.Kind == core.DrawRect {
 				n++
 			}
 		}
@@ -508,7 +507,7 @@ mount(() => <Canvas testID="c" style={{ width: 100, height: 50 }} draw={(ctx) =>
 }} />);`)
 	var got []core.ImageSampling
 	for _, op := range app.Find("id:c").Ops {
-		if op.Kind == driver.DrawImage {
+		if op.Kind == core.DrawImage {
 			got = append(got, op.Sampling)
 		}
 	}
@@ -535,7 +534,7 @@ mount(() => <Canvas testID="c" style={{ width: 100, height: 50 }} draw={(ctx) =>
 }} />);`)
 	var got []core.TextRendering
 	for _, op := range app.Find("id:c").Ops {
-		if op.Kind == driver.DrawFillText || op.Kind == driver.DrawStrokeText {
+		if op.Kind == core.DrawFillText || op.Kind == core.DrawStrokeText {
 			got = append(got, op.TextRendering)
 		}
 	}
@@ -559,12 +558,12 @@ mount(() => <Canvas testID="canvas" style={{ width: 100, height: 50 }} draw={cx 
 	}
 	tint := ops[0]
 	img := v.Drawing.Image(&tint)
-	if tint.Kind != driver.DrawImage || img == nil || img.URI != "asset:/sprite.png" ||
+	if tint.Kind != core.DrawImage || img == nil || img.URI != "asset:/sprite.png" ||
 		!tint.Tinted || tint.Color != 0x4080c080 || tint.X1 != 4 || tint.Y1 != 3 || tint.X2 != 2 || tint.Y2 != 1 ||
 		tint.X != 10 || tint.Y != 20 || tint.W != 30 || tint.H != 40 {
 		t.Errorf("tinted image recorded as %+v", tint)
 	}
-	if ops[1].Kind != driver.DrawImage || ops[1].Tinted {
+	if ops[1].Kind != core.DrawImage || ops[1].Tinted {
 		t.Errorf("next image recorded as %+v", ops[1])
 	}
 }
@@ -580,7 +579,7 @@ function App() {
 }
 mount(App);`)
 	v := app.Find("id:canvas")
-	if len(v.Ops) != 1 || v.Ops[0].Kind != driver.DrawMoveTo {
+	if len(v.Ops) != 1 || v.Ops[0].Kind != core.DrawMoveTo {
 		t.Fatalf("ops = %+v, want only DrawMoveTo", v.Ops)
 	}
 	if len(v.Drawing.Slots) != 0 {
@@ -988,7 +987,7 @@ mount(() => <View>
 	</View>
 	<Text testID="log">{log}</Text>
 </View>);`)
-	app.Drag("id:inner", driver.Point{Y: 4})
+	app.Drag("id:inner", core.Point{Y: 4})
 	if got := app.Find("id:log").Text; got != "outer-capture inner-capture inner " {
 		t.Errorf("log %q: capture in, bubble out, stopped at inner", got)
 	}

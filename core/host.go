@@ -277,7 +277,7 @@ type hostKey struct{}
 // of the app's host, until the owner is disposed: CallHost, PostHost,
 // OnHostEvent, HostParams and the URLs OpenURL offers h's handler. nil
 // leaves them with no host. A host app gives each view of code it did
-// not write a channel of its own this way (tsx.View).
+// not write a channel of its own this way, as a sandbox host does.
 func (cx *Scope) ProvideHost(h *Host) {
 	o := cx.current()
 	var a *hostApp

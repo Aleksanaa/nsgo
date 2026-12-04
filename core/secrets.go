@@ -52,7 +52,7 @@ type Secrets struct {
 // secretsKey is where ProvideSecrets keeps an owner's partition.
 type secretsKey struct{}
 
-// ProvideSecrets gives the current owner and what it owns a partition of the app's secrets, name's: their Secrets keep their items under a service of their own, the app's own Service and the partition's name, and cannot name another service or access group. A host app gives code it did not write a partition of its own this way (tsx.View), as ProvideStorage does its storage.
+// ProvideSecrets gives the current owner and what it owns a partition of the app's secrets, name's: their Secrets keep their items under a service of their own, the app's own Service and the partition's name, and cannot name another service or access group. A host app gives code it did not write a partition of its own this way, as ProvideStorage does its storage.
 func (cx *Scope) ProvideSecrets(name string) {
 	o := cx.current()
 	if o.values == nil {

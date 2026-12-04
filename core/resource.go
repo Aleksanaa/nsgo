@@ -21,7 +21,7 @@ const (
 	ResourceErrored
 )
 
-// String returns its name in TSX: "unresolved", "pending", "ready", "refreshing" or "errored".
+// String returns its name: "unresolved", "pending", "ready", "refreshing" or "errored".
 func (s ResourceState) String() string {
 	switch s {
 	case ResourcePending:
@@ -70,7 +70,7 @@ func NewResource[S, T any](cx *Scope, source func() (S, bool), fetch func(ctx co
 	return newResource(cx, resourceValue[T]{}, source, fetch)
 }
 
-// NewResourceWithValue returns a resource as NewResource does that holds value until its first load ends, which is a refresh (TSX's initialValue).
+// NewResourceWithValue returns a resource as NewResource does that holds value until its first load ends, which is a refresh, as an initial value is.
 func NewResourceWithValue[S, T any](cx *Scope, value T, source func() (S, bool), fetch func(ctx context.Context, source S, info ResourceInfo) (T, error)) *Resource[T] {
 	return newResource(cx, resourceValue[T]{v: value, ok: true}, source, fetch)
 }

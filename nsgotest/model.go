@@ -1959,7 +1959,7 @@ func (a *App) postTo(tree *core.Tree, ev driver.Event) {
 		a.owner.postTo(tree, ev)
 		return
 	}
-	a.postTest(func() { tree.Dispatch(ev) })
+	a.PostTest(func() { tree.Dispatch(ev) })
 }
 
 // applyClipboard applies a request to the test's own clipboard.

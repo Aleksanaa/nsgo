@@ -176,6 +176,11 @@ func NoCaretMoves() Option {
 	return func(a *App) { a.noCaretMoves = true }
 }
 
+// Trace writes each batch the app commits to w under the step that made it, as nsgo test -trace prints them: its items, the commit's time and what it followed from, the lines that wrote signals and the computations that ran, which the process records, as DevTools do, until the test ends.
+func Trace(w io.Writer) Option {
+	return func(a *App) { a.trace = w }
+}
+
 // ManualFrames keeps steps and waits from taking display frames so a test can inspect animations and style transitions as it advances the clock.
 func ManualFrames() Option {
 	return func(a *App) { a.manualFrames = true }
@@ -723,9 +728,12 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 	if a.widgets != nil {
 		a.widgets.connect(a)
 	}
-	if os.Getenv("NSGO_TEST_TRACE") != "" {
+	if a.trace != nil && !driver.TraceCauses {
+		// Sites name the computations each step's commit ran, while the test runs.
+		driver.TraceCauses, devtools.Enabled = true, true
+		t.Cleanup(func() { driver.TraceCauses, devtools.Enabled = false, false })
+	} else if os.Getenv("NSGO_TEST_TRACE") != "" {
 		a.trace = os.Stdout
-		// Sites name the computations each step's commit ran.
 		driver.TraceCauses, devtools.Enabled = true, true
 	}
 	a.stepName = "start"
@@ -852,7 +860,7 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 	a.seed()
 	a.start = a.Clock.Now()
 	a.anim = driver.NewAnimator(func(ev driver.Event) {
-		a.postTest(func() { a.tree.Dispatch(ev) })
+		a.PostTest(func() { a.tree.Dispatch(ev) })
 	})
 	var engine driver.TextEngine = core.ApproxTextEngine{}
 	if a.textEngine != nil {
@@ -1067,8 +1075,8 @@ func (a *App) postFromCaller(fn func()) {
 	a.enqueuePost(queuedPost{run: fn, pc: pc[0]})
 }
 
-// postTest queues fn to run on the test goroutine as the next step or wait settles, also on a target.
-func (a *App) postTest(fn func()) {
+// PostTest runs fn on the test goroutine as the next step or wait settles, on a target too, where Post runs on the engine's: for work that belongs to the test rather than the app, such as the VM a test runner calls a script in. It is safe to call from any goroutine, and fn may post more, which the same step settles.
+func (a *App) PostTest(fn func()) {
 	a.enqueuePost(queuedPost{run: fn})
 }
 

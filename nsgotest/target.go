@@ -61,8 +61,6 @@ func MainFunc(run func() int) {
 	mainHeadless(run)
 }
 
-func init() { testhost.PostToTest = func(app any, fn func()) { app.(*App).postTest(fn) } }
-
 // onTarget reports whether `nsgo test -target` runs the tests.
 func onTarget() bool { return os.Getenv("NSGO_TEST_TARGET") != "" }
 
@@ -321,7 +319,7 @@ func (a *App) startTarget(view func(cx *core.Scope) core.Node, fn func(app *core
 	// The test's own graph shares the app's store, as another window
 	// would, for Storage.
 	a.root = core.NewRoot(core.RootOptions{
-		Post:  a.postTest,
+		Post:  a.PostTest,
 		Clock: a.Clock, Storage: a.store, Secrets: a.Secrets,
 	})
 	a.t.Cleanup(func() {
@@ -373,7 +371,7 @@ func (a *App) targetOptions(t *target) testhost.Options {
 	}
 	// The test sets PickImages after Start, so the answer reads it as each pick comes, on the test's goroutine; without one the user cancels, as headless.
 	pickImages := func(r driver.PickRequest, done func([]driver.PickedFile)) {
-		a.postTest(func() {
+		a.PostTest(func() {
 			var files []driver.PickedFile
 			if a.PickImages != nil {
 				files = a.PickImages(imagePick(r))
@@ -383,7 +381,7 @@ func (a *App) targetOptions(t *target) testhost.Options {
 	}
 	// The test sets TakePhoto after Start, so the answer reads it as each request comes, on the test's goroutine; without one the user cancels, as headless.
 	takePhoto := func(r driver.PickRequest, done func(*driver.PickedFile, error)) {
-		a.postTest(func() {
+		a.PostTest(func() {
 			pick := imagePick(r)
 			a.Photos = append(a.Photos, pick)
 			if a.TakePhoto == nil {
@@ -396,7 +394,7 @@ func (a *App) targetOptions(t *target) testhost.Options {
 	}
 	// ScanCode too, as TakePhoto.
 	scanCode := func(r driver.ScanRequest, done func(*driver.ScannedCode, error)) {
-		a.postTest(func() {
+		a.PostTest(func() {
 			var code *driver.ScannedCode
 			var err error
 			if a.ScanCode != nil {

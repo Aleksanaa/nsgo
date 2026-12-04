@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/internal/devtools"
 	"github.com/nsgo-dev/nsgo/tsx"
 	"github.com/nsgo-dev/nsgo/tsx/pkg"
 )
@@ -89,24 +88,24 @@ func hot(code string) bool { return strings.Contains(code[:min(len(code), 64)], 
 // and gives update each new bundle of entry.
 func followBundles(server, entry string, update func(string)) {
 	for {
-		resp, err := devtools.Fetch(http.MethodGet, server+"/_nsgo/events", "", nil)
+		_, events, err := core.DevFetch(http.MethodGet, server+"/_nsgo/events", "", nil)
 		if err == nil {
-			sc := bufio.NewScanner(resp.Body)
+			sc := bufio.NewScanner(events)
 			sc.Buffer(make([]byte, 1<<16), 16<<20)
 			for sc.Scan() {
 				data, ok := strings.CutPrefix(sc.Text(), "data: ")
 				if !ok || data != "bundle "+entry {
 					continue
 				}
-				if b, err := devtools.Fetch(http.MethodGet, server+"/_nsgo/bundle?entry="+url.QueryEscape(entry), "", nil); err == nil {
-					code, err := io.ReadAll(b.Body)
-					b.Body.Close()
-					if err == nil && b.StatusCode == http.StatusOK {
+				if status, b, err := core.DevFetch(http.MethodGet, server+"/_nsgo/bundle?entry="+url.QueryEscape(entry), "", nil); err == nil {
+					code, err := io.ReadAll(b)
+					b.Close()
+					if err == nil && status == http.StatusOK {
 						update(string(code))
 					}
 				}
 			}
-			resp.Body.Close()
+			events.Close()
 		}
 		time.Sleep(time.Second)
 	}

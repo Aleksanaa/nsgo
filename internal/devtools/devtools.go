@@ -17,9 +17,6 @@ var Enabled bool
 // MountOverlay, set by nsgo's dev client in nsgodev builds under -devtools, -highlight or -layout, returns the core.Node (core.UpdateHighlights) to mount on each listed surface s as its tree mounts, an optional mounted callback run right after it mounts, and an optional cleanup run when s's root scope disposes, all on s's graph goroutine. Leaving it nil in release builds keeps DevTools' overlay unlinked from core.
 var MountOverlay func(s Surface) (node any, mounted func(), cleanup func())
 
-// ScriptSite, which tsx sets while Enabled, is the line of TSX its JS runs now, through the bundles' source maps; ok is false while none runs. A site that falls in tsx's Go code takes it, so DevTools name the app's TSX rather than the Go that ran it.
-var ScriptSite func() (file string, line int, ok bool)
-
 // Agent is nsgo dev -automation's agent, package nsgotest's, which keeps a model of each surface as a test keeps one of the app it opened, and answers the automation's requests with them. The builds with the nsgoautomation tag link it.
 type Agent interface {
 	// Registered hears each surface on its graph goroutine before its first batch. listed reports whether it shows views or holds app-level services alone.

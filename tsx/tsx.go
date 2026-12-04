@@ -12,6 +12,7 @@ package tsx
 import (
 	"fmt"
 	"log"
+	"reflect"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -20,7 +21,6 @@ import (
 	"github.com/nsgo-dev/nsgo/tsx/internal/js"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/internal/devtools"
 )
 
 // App returns the app of a bundle, for nsgo.Run and nsgotest.Start: it
@@ -208,7 +208,7 @@ func newRuntime(cx *core.Scope) *runtime {
 	r.installCanvas()
 	r.base = "asset:/"
 	r.installWeb()
-	if devtools.Enabled {
+	if core.RegisterScriptSite(scriptPackage, scripts.site) {
 		js.TrackCallers(r.vm)
 		scripts.add(r)
 		cx.Cleanup(func() { scripts.remove(r) })
@@ -216,8 +216,11 @@ func newRuntime(cx *core.Scope) *runtime {
 	return r
 }
 
-// scripts are the runtimes DevTools ask which TSX line runs now (devtools.ScriptSite).
+// scripts are the runtimes DevTools and traces ask which TSX line runs now (core.RegisterScriptSite).
 var scripts devScripts
+
+// scriptPackage is tsx's import path: its Go, and its packages', runs TSX, whose line DevTools name rather than the Go's.
+var scriptPackage = reflect.TypeFor[runtime]().PkgPath()
 
 type devScripts struct {
 	mu   sync.Mutex
@@ -228,7 +231,6 @@ func (d *devScripts) add(r *runtime) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.runs = append(d.runs, r)
-	devtools.ScriptSite = d.site
 }
 
 func (d *devScripts) remove(r *runtime) {

@@ -71,3 +71,36 @@ func TestCommitsRecordNothingUnlessTraced(t *testing.T) {
 		t.Fatalf("an untraced commit recorded %+v", b.Causes)
 	}
 }
+
+// A script runtime's Go names the line of the script it runs, as the runtime reports it, where writes and computations would name the Go.
+func TestScriptSitesNameTheScriptsLine(t *testing.T) {
+	driver.TraceCauses = true
+	defer func() { driver.TraceCauses = false }()
+	running := false
+	site := func() (string, int, bool) { return "app/main.js", 7, running }
+	if !core.RegisterScriptSite("github.com/nsgo-dev/nsgo/core_test", site) {
+		t.Fatal("RegisterScriptSite reports that traces record no sites")
+	}
+	// A package whose path only starts with another's is not under it.
+	core.RegisterScriptSite("github.com/nsgo-dev/nsgo/core_tes", func() (string, int, bool) { return "wrong.js", 1, true })
+	root := core.NewRoot(core.RootOptions{CheckCommits: true, Post: func(func()) {}, Clock: core.NewManualClock(time.Unix(0, 0))})
+	tree := core.NewTree(root, core.ApproxTextEngine{})
+	tree.Resize(core.Size{Width: 100, Height: 100}, core.Geometry{})
+	var count *core.Signal[int]
+	tree.Mount(func(cx *core.Scope) core.Node {
+		count = core.NewSignal(cx, 0)
+		return core.Text{ContentFunc: func() string { return strconv.Itoa(count.Get()) }}
+	})
+	tree.Commit()
+
+	running = true
+	count.Set(1)
+	running = false
+	_, _, line, _ := runtime.Caller(0)
+	count.Set(2)
+	c := tree.Commit().Causes
+	want := []driver.Write{{Site: "app/main.js:7", Count: 1}, {Site: "core/causes_test.go:" + strconv.Itoa(line+1), Count: 1}}
+	if len(c.Writes) != 2 || c.Writes[0] != want[0] || c.Writes[1] != want[1] {
+		t.Fatalf("writes = %+v, want %+v: the script's line while it runs, the Go's after", c.Writes, want)
+	}
+}

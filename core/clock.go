@@ -51,7 +51,7 @@ func (c *ManualClock) Now() time.Time {
 	return c.now
 }
 
-// SetWallTime sets the wall time the app reads (Scope.WallTime, a TSX app's Date) to t, in t's location, moving no timer: the clock's own time goes on.
+// SetWallTime sets the wall time the app reads (Scope.WallTime, and a script runtime's date built on it) to t, in t's location, moving no timer: the clock's own time goes on.
 func (c *ManualClock) SetWallTime(t time.Time) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

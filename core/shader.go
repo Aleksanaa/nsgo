@@ -37,8 +37,8 @@ import (
 // Each platform translates the program for its GPU once, the first time a
 // view shows it.
 //
-// A program may be written in WGSL instead (CompileWGSL), as TSX apps
-// write theirs and as effects and transitions need.
+// A program may be written in WGSL instead (CompileWGSL), as a portable
+// shader language or effects and transitions need.
 type ShaderProgram struct {
 	p        *driver.ShaderProgram
 	uniforms map[string]uniformSlot

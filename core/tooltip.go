@@ -77,7 +77,7 @@ type tooltipHooks struct {
 	focus      func(on bool)
 }
 
-// inTooltip follows the current shadow ancestry: a TSX renderer may move an already mounted element into or out of a tooltip.
+// inTooltip follows the current shadow ancestry: a renderer building Elements may move an already mounted element into or out of a tooltip.
 func (n *node) inTooltip() bool {
 	for p := n; p != nil; p = p.parent {
 		if p.tooltipOwner != nil {

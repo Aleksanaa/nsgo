@@ -79,7 +79,7 @@ func (cx *Scope) SetStatusBar(patch StatusBarSetting) {
 	}
 }
 
-// bindStatusBar gives n a layer of status bar settings: the static one, or fn's while it changes. Access is asked for only when the layer sets something, so a screen or modal whose function returns no setting, as TSX's Dialog and Screen do without a statusBar prop, logs no refusal and leaves the runtime's one statusBar refusal line to a request that needs it. A refused setting leaves the layer empty.
+// bindStatusBar gives n a layer of status bar settings: the static one, or fn's while it changes. Access is asked for only when the layer sets something, so a screen or modal whose function returns no setting, as a renderer's dialogs and screens do when they set none, logs no refusal and leaves the one refusal line to a request that needs it. A refused setting leaves the layer empty.
 func (t *Tree) bindStatusBar(cx *Scope, n *node, s StatusBarSetting, fn func() StatusBarSetting) {
 	if fn == nil && (s == (StatusBarSetting{}) || cx.denied(serviceStatusBar, "")) {
 		return

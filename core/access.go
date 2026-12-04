@@ -76,7 +76,7 @@ const (
 	AccessSecrets = "secrets"
 	// AccessPermissions is checking, asking for and opening the settings of the system's permissions, by the permission's key (AccessRequest.Resource), and guiding the user to give them.
 	AccessPermissions = "permissions"
-	// AccessOverlay is windows over other apps on Android (OpenOverlay), and desktop windows that let the pointer through to them (SetWindowPointerEvents), which TSX packages cannot declare.
+	// AccessOverlay is windows over other apps on Android (OpenOverlay), and desktop windows that let the pointer through to them (SetWindowPointerEvents), which a sandbox host need not offer the code it runs.
 	AccessOverlay = "overlay"
 	// AccessAudio is the audio package's sounds and players, refused with AudioNotAllowed.
 	AccessAudio = "audio"
@@ -104,7 +104,7 @@ const (
 	AccessIdleTime = "idleTime"
 )
 
-// AccessInput is AccessRequest.Method for a web view's trusted input, AccessMedia for the devices its pages capture, AccessCookies for writing, listing or clearing the store every web view of the app shares, which no TSX capability grants, and AccessRead for reading local media files under AccessFS.
+// AccessInput is AccessRequest.Method for a web view's trusted input, AccessMedia for the devices its pages capture, AccessCookies for writing, listing or clearing the store every web view of the app shares, which a sandbox host grants only on purpose, and AccessRead for reading local media files under AccessFS.
 const (
 	AccessInput   = "input"
 	AccessMedia   = "media"
@@ -133,7 +133,7 @@ func (cx *Scope) ProvideAccess(a Access) {
 	cx.rt.restricted = true
 }
 
-// CheckAccess returns AccessDenied when the current owner's Access refuses req, for the requests core does not make itself, such as a fetch of tsx's. Call it on the graph's goroutine, as it reads the current owner; Scope.Post enters the receiving scope on that goroutine.
+// CheckAccess returns AccessDenied when the current owner's Access refuses req, for the requests core does not make itself, such as a fetch a script runtime makes for its code. Call it on the graph's goroutine, as it reads the current owner; Scope.Post enters the receiving scope on that goroutine.
 func (cx *Scope) CheckAccess(req AccessRequest) error {
 	if !cx.rt.restricted {
 		return nil
@@ -208,7 +208,7 @@ type serviceRule struct {
 	source bool
 	// method is the request's Method, with the request's resource.
 	method string
-	// runtimeOnly says core lets the service through and only TSX's runtime asks Access for it, as a Go component's copy, paste, pickers and microphone act on the user's own input (docs/architecture/tsx.md).
+	// runtimeOnly says core lets the service through and only a sandbox host's runtime asks Access for it, as a Go component's copy, paste, pickers and microphone act on the user's own input.
 	runtimeOnly bool
 }
 

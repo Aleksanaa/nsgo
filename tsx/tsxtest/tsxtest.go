@@ -30,8 +30,6 @@ import (
 	"github.com/nsgo-dev/nsgo/tsx/internal/js"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/internal/driver"
-	"github.com/nsgo-dev/nsgo/internal/testhost"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/tsx"
 	"github.com/nsgo-dev/nsgo/tsx/bundler"
@@ -299,9 +297,9 @@ func (r *runner) open(call js.FunctionCall) js.Value {
 		opts = append(opts, nsgotest.Storage(m))
 	}
 	if w, h := opt("width"), opt("height"); w != nil && h != nil {
-		opts = append(opts, nsgotest.Size(driver.Points(w.ToFloat()), driver.Points(h.ToFloat())))
+		opts = append(opts, nsgotest.Size(core.Points(w.ToFloat()), core.Points(h.ToFloat())))
 	}
-	env := driver.Environment{Locale: "en-US", FontScale: 1, PixelRatio: 2, OS: driver.OSIOS, Idiom: driver.IdiomPhone}
+	env := core.Environment{Locale: "en-US", FontScale: 1, PixelRatio: 2, OS: core.OSIOS, Idiom: core.IdiomPhone}
 	envSet := false
 	if v := opt("colorScheme"); v != nil {
 		env.Dark, envSet = v.String() == "dark", true
@@ -322,16 +320,16 @@ func (r *runner) open(call js.FunctionCall) js.Value {
 		env.Camera, envSet = v.ToBoolean(), true
 	}
 	if v := opt("platform"); v != nil {
-		env.OS, envSet = driver.OS(v.String()), true
-		if env.OS != driver.OSIOS && env.OS != driver.OSAndroid {
-			env.Idiom = driver.IdiomDesktop
+		env.OS, envSet = core.OS(v.String()), true
+		if env.OS != core.OSIOS && env.OS != core.OSAndroid {
+			env.Idiom = core.IdiomDesktop
 		}
 	}
 	if v := opt("safeArea"); v != nil {
 		var e struct{ Top, Right, Bottom, Left float64 }
 		_ = r.vm.ExportTo(v, &e)
-		env.SafeArea = driver.Edges{Top: driver.Points(e.Top), Right: driver.Points(e.Right),
-			Bottom: driver.Points(e.Bottom), Left: driver.Points(e.Left)}
+		env.SafeArea = core.Edges{Top: core.Points(e.Top), Right: core.Points(e.Right),
+			Bottom: core.Points(e.Bottom), Left: core.Points(e.Left)}
 		envSet = true
 	}
 	if envSet {
@@ -376,7 +374,7 @@ func (r *runner) open(call js.FunctionCall) js.Value {
 	}
 	picks := &pickState{}
 	opts = append(opts, func(a *nsgotest.App) {
-		a.PickImages = func(p nsgotest.ImagePick) []driver.PickedFile {
+		a.PickImages = func(p nsgotest.ImagePick) []core.PickedFile {
 			rec := pick(p, false)
 			picks.recorded = append(picks.recorded, rec)
 			picks.images++
@@ -389,7 +387,7 @@ func (r *runner) open(call js.FunctionCall) js.Value {
 			}
 			return r.pickFiles(res)
 		}
-		a.TakePhoto = func(p nsgotest.ImagePick) (*driver.PickedFile, error) {
+		a.TakePhoto = func(p nsgotest.ImagePick) (*core.PickedFile, error) {
 			rec := pick(p, true)
 			picks.recorded = append(picks.recorded, rec)
 			if picks.handler == nil {
@@ -535,7 +533,7 @@ type network struct {
 	requests []map[string]any
 }
 
-// answer is what a route's function returns for rec, which runs on the test's goroutine as a step or wait settles, its VM's, also on a target (testhost.PostToTest): a response, or a promise of one, which the settles after look at until it is settled.
+// answer is what a route's function returns for rec, which runs on the test's goroutine as a step or wait settles, its VM's, also on a target (nsgotest.App.PostTest): a response, or a promise of one, which the settles after look at until it is settled.
 func (n *network) answer(fn js.Callable, rec map[string]any, ctx context.Context) (stubResponse, error) {
 	type result struct {
 		res stubResponse
@@ -546,7 +544,7 @@ func (n *network) answer(fn js.Callable, rec map[string]any, ctx context.Context
 	check = func(p *js.Promise) {
 		switch p.State() {
 		case js.PromiseStatePending:
-			testhost.PostToTest(n.app, func() { check(p) })
+			n.app.PostTest(func() { check(p) })
 		case js.PromiseStateRejected:
 			done <- result{err: fmt.Errorf("nsgo/test: the route failed: %v", p.Result())}
 		default:
@@ -554,7 +552,7 @@ func (n *network) answer(fn js.Callable, rec map[string]any, ctx context.Context
 			done <- result{res, err}
 		}
 	}
-	testhost.PostToTest(n.app, func() {
+	n.app.PostTest(func() {
 		v, err := fn(js.Undefined(), n.r.vm.ToValue(rec))
 		if err != nil {
 			done <- result{err: err}
@@ -649,7 +647,7 @@ func selector(s string) string {
 }
 
 // app is a JS App over an nsgotest app.
-func (r *runner) app(a *nsgotest.App, tb *appTB, env driver.Environment, net *network, th *testHost, picks *pickState, manual bool) *js.Object {
+func (r *runner) app(a *nsgotest.App, tb *appTB, env core.Environment, net *network, th *testHost, picks *pickState, manual bool) *js.Object {
 	o := r.vm.NewObject()
 	// An explicit clock leaves time under the test's control during waits.
 	until := func(timeout time.Duration, cond func() bool) {
@@ -701,11 +699,11 @@ func (r *runner) app(a *nsgotest.App, tb *appTB, env driver.Environment, net *ne
 	act("type", func(c js.FunctionCall) { a.Type(sel(c), c.Argument(1).String()) })
 	act("submit", func(c js.FunctionCall) { a.Submit(sel(c)) })
 	act("clear", func(c js.FunctionCall) { a.Clear(sel(c)) })
-	act("scroll", func(c js.FunctionCall) { a.Scroll(sel(c), driver.Points(c.Argument(1).ToFloat())) })
+	act("scroll", func(c js.FunctionCall) { a.Scroll(sel(c), core.Points(c.Argument(1).ToFloat())) })
 	act("drag", func(c js.FunctionCall) {
 		var by struct{ X, Y float64 }
 		_ = r.vm.ExportTo(c.Argument(1), &by)
-		a.Drag(sel(c), driver.Point{X: driver.Points(by.X), Y: driver.Points(by.Y)})
+		a.Drag(sel(c), core.Point{X: core.Points(by.X), Y: core.Points(by.Y)})
 	})
 	act("dragTo", func(c js.FunctionCall) { a.DragTo(sel(c), selector(c.Argument(1).String())) })
 	act("rightClick", func(c js.FunctionCall) { a.RightClick(sel(c)) })
@@ -720,7 +718,7 @@ func (r *runner) app(a *nsgotest.App, tb *appTB, env driver.Environment, net *ne
 			Uris []string
 		}
 		_ = r.vm.ExportTo(c.Argument(1), &pc)
-		a.Paste(sel(c), driver.PasteEvent{Text: pc.Text, URIs: pc.Uris})
+		a.Paste(sel(c), core.PasteEvent{Text: pc.Text, URIs: pc.Uris})
 	})
 	timeout := func(v js.Value) time.Duration {
 		if o, ok := v.(*js.Object); ok {
@@ -749,7 +747,7 @@ func (r *runner) app(a *nsgotest.App, tb *appTB, env driver.Environment, net *ne
 		})
 	})
 	act("setViewport", func(c js.FunctionCall) {
-		a.Resize(driver.Points(c.Argument(0).ToFloat()), driver.Points(c.Argument(1).ToFloat()))
+		a.Resize(core.Points(c.Argument(0).ToFloat()), core.Points(c.Argument(1).ToFloat()))
 	})
 	act("setColorScheme", func(c js.FunctionCall) {
 		env.Dark = c.Argument(0).String() == "dark"
@@ -860,10 +858,10 @@ func (r *runner) app(a *nsgotest.App, tb *appTB, env driver.Environment, net *ne
 	read("spanStyle", func(c js.FunctionCall) any {
 		sp := a.Span(sel(c))
 		s := sp.Style
-		hex := func(c driver.Color) string { return fmt.Sprintf("#%08x", uint32(c)) }
+		hex := func(c core.Color) string { return fmt.Sprintf("#%08x", uint32(c)) }
 		out := map[string]any{"color": hex(s.Color), "fontSize": float64(s.Font.Size), "fontWeight": float64(s.Font.Weight),
-			"italic": s.Font.Italic, "underline": s.Decoration&driver.TextDecorationUnderline != 0,
-			"lineThrough": s.Decoration&driver.TextDecorationLineThrough != 0, "backgroundColor": nil}
+			"italic": s.Font.Italic, "underline": s.Decoration&core.TextDecorationUnderline != 0,
+			"lineThrough": s.Decoration&core.TextDecorationLineThrough != 0, "backgroundColor": nil}
 		if bg := sp.Background.Color; bg != 0 {
 			out["backgroundColor"] = hex(bg)
 		}
@@ -875,7 +873,7 @@ func (r *runner) app(a *nsgotest.App, tb *appTB, env driver.Environment, net *ne
 			a.OnAlert = nil
 			return nil
 		}
-		a.OnAlert = func(d driver.AlertConfig) int {
+		a.OnAlert = func(d core.AlertConfig) int {
 			res, err := h(js.Undefined(), r.vm.ToValue(dialog(d)))
 			if err != nil {
 				panic(err)
@@ -961,7 +959,7 @@ func exportData(v js.Value) any {
 }
 
 // dialog is a Dialog as a test reads it.
-func dialog(d driver.AlertConfig) map[string]any {
+func dialog(d core.AlertConfig) map[string]any {
 	buttons := []string{}
 	for _, b := range d.Actions {
 		buttons = append(buttons, b.Label)
@@ -979,7 +977,7 @@ func pick(p nsgotest.ImagePick, camera bool) map[string]any {
 	if p.Quality > 0 {
 		o["quality"] = float64(p.Quality)
 	}
-	if p.Format == driver.PickCurrent {
+	if p.Format == core.PickCurrent {
 		o["format"] = "current"
 	}
 	if camera {
@@ -989,14 +987,14 @@ func pick(p nsgotest.ImagePick, camera bool) map[string]any {
 }
 
 // pickFiles reads a PickFile, a PickFile array or null from an onPick handler.
-func (r *runner) pickFiles(res js.Value) []driver.PickedFile {
+func (r *runner) pickFiles(res js.Value) []core.PickedFile {
 	if res == nil || js.IsNull(res) || js.IsUndefined(res) {
 		return nil
 	}
 	obj := r.vm.ToObject(res)
 	if obj.ClassName() == "Array" {
 		n := int(obj.Get("length").ToInteger())
-		files := make([]driver.PickedFile, 0, n)
+		files := make([]core.PickedFile, 0, n)
 		for i := range n {
 			item := obj.Get(strconv.Itoa(i))
 			if item == nil || js.IsNull(item) || js.IsUndefined(item) {
@@ -1006,11 +1004,11 @@ func (r *runner) pickFiles(res js.Value) []driver.PickedFile {
 		}
 		return files
 	}
-	return []driver.PickedFile{r.pickFile(obj)}
+	return []core.PickedFile{r.pickFile(obj)}
 }
 
-func (r *runner) pickFile(f *js.Object) driver.PickedFile {
-	pf := driver.PickedFile{Data: r.bytes(f.Get("data"))}
+func (r *runner) pickFile(f *js.Object) core.PickedFile {
+	pf := core.PickedFile{Data: r.bytes(f.Get("data"))}
 	if n := f.Get("name"); n != nil && !js.IsUndefined(n) && !js.IsNull(n) {
 		pf.Name = n.String()
 	}
@@ -1022,7 +1020,7 @@ func (r *runner) pickFile(f *js.Object) driver.PickedFile {
 	if s := f.Get("size"); s != nil && !js.IsUndefined(s) && !js.IsNull(s) {
 		var sz struct{ Width, Height float64 }
 		_ = r.vm.ExportTo(s, &sz)
-		pf.Size = driver.Size{Width: driver.Points(sz.Width), Height: driver.Points(sz.Height)}
+		pf.Size = core.Size{Width: core.Points(sz.Width), Height: core.Points(sz.Height)}
 	}
 	return pf
 }

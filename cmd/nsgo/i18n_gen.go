@@ -65,8 +65,8 @@ func (c *catalog) generate() ([]byte, error) {
 	g.p("}")
 	g.p("")
 	g.p("// Parameters names the parameters of each message that has some, by")
-	g.p("// its method, for the TSX declarations of the messages")
-	g.p("// (tsx.RegisterMessages).")
+	g.p("// its method, for code that calls the messages by name, such as a")
+	g.p("// binding that declares them to another language.")
 	g.p("var Parameters = map[string][]string{")
 	for _, key := range c.keys {
 		if params := c.params[key]; len(params) > 0 {

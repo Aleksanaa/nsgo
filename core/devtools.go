@@ -185,7 +185,7 @@ func (d *devState) memo(c *computation, value func() string) {
 // computation records c, made by the caller of its constructor. A binding is made by the tree once the component that built its element returned, so it takes that component's site when read (siteOf).
 func (d *devState) computation(c *computation) {
 	dc := &devComp{site: callerSite(3)}
-	// A binding the tree made has only NSGo's code above it: it takes its component's site. A TSX app's bindings are made as its JS runs, which names their line.
+	// A binding the tree made has only NSGo's code above it: it takes its component's site. A script's bindings are made as it runs, which names their line (RegisterScriptSite).
 	if c.kind == renderEffect && !isPath(dc.site) {
 		dc.site = ""
 	}

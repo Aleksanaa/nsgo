@@ -247,9 +247,6 @@ func Register(h Host) { host = h }
 // Current returns the test host, or nil when the backend linked has none.
 func Current() Host { return host }
 
-// PostToTest queues fn on the goroutine of the test running app, an *nsgotest.App, to run as its next step or wait settles, also on a target, where nsgotest.App.Post runs fn on the engine's goroutine: tsx/tsxtest runs its test VM's work there, as the VM is the test's. nsgotest sets it.
-var PostToTest func(app any, fn func())
-
 // EnvironmentPin keeps a full Environment option distinct from options that
 // pin individual fields. The zero value leaves the platform's environment alone.
 type EnvironmentPin struct {

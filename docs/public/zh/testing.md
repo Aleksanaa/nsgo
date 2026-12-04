@@ -135,7 +135,7 @@ WGSL 模块可以为同一个 GPU 阶段提供多个函数。用 `gpu.ShaderStag
 nsgo test
 ```
 
-`test` 每个测试输出一行。`-run` 像 `go test` 一样筛选测试。在目标上，`-timeout` 设置每个测试的截止时间（默认三分钟，`0` 表示不限制），到达时结果会注明。在模拟器或手机上，`TestMain` 调用 `nsgotest.Main` 的测试从测试宿主启动时开始计时，应用启动得慢不计入其中；启动另有五分钟的上限，超过时测试以启动超时失败。子测试全部跳过的测试计为跳过。`-junit report.xml` 写出保留每个跳过原因的 JUnit 报告，`-trace` 打印每一步的挂载项和提交耗时，`-bench` 改为运行基准测试，每个结果输出一行，`-count` 的每一次重复都算一行；`-json` 把 `go test` 自己的事件流原样写到 stdout，可供 `benchstat` 之类的工具读取。`--` 之后的参数交给 `go test`。编译错误会显示在控制台和 JUnit 报告中，无头运行使用 `-- -c` 只编译测试时也一样。
+`test` 每个测试输出一行。`-run` 像 `go test` 一样筛选测试。在目标上，`-timeout` 设置每个测试的截止时间（默认三分钟，`0` 表示不限制），到达时结果会注明。在模拟器或手机上，`TestMain` 调用 `nsgotest.Main` 的测试从测试宿主启动时开始计时，应用启动得慢不计入其中；启动另有五分钟的上限，超过时测试以启动超时失败。子测试全部跳过的测试计为跳过。`-junit report.xml` 写出保留每个跳过原因的 JUnit 报告，`-trace` 打印每一步的挂载项和提交耗时（`nsgotest.Trace(w)` 在单个测试里把它们写到 `w`），`-bench` 改为运行基准测试，每个结果输出一行，`-count` 的每一次重复都算一行；`-json` 把 `go test` 自己的事件流原样写到 stdout，可供 `benchstat` 之类的工具读取。`--` 之后的参数交给 `go test`。编译错误会显示在控制台和 JUnit 报告中，无头运行使用 `-- -c` 只编译测试时也一样。
 
 `test` 以当前工作目录为起点接受 Go 的包模式，与 `go test` 相同：目录只表示它自己的包，`/...` 表示其下的所有包，因此 `nsgo test . ./cmd/...` 测试当前包和 `cmd/` 下的一切。不传包时，它测试当前工作目录下的所有包。单个应用目录（含有 `nsgo.yaml`）、另一 Go 模块中的目录或 TSX 入口按整体处理：前者测试其整棵树，后者读取其中的步骤。目标平台运行只接受一个目录或入口。`nsgo check` 只接受一个目录（可带或不带 `/...`），并检查其下的所有包。
 
@@ -143,7 +143,7 @@ nsgo test
 
 测试会检查响应式图的 goroutine 归属：信号和作用域应在应用的 goroutine 上访问，工作 goroutine 通过 `cx.Post` 调度。在应用空闲时从其他 goroutine 发起的调用会 panic，并提示使用 `Scope.Post`；其余情况由 `-race` 检出。引擎内部 panic 仍会使测试失败；发布的应用则停止受影响的引擎，并把堆栈报告给宿主。开发构建也检查归属，发布构建不包含这项检查；WebAssembly 的开发构建和测试构建不使用 goroutine ID 检查，因为浏览器回调可能在浏览器管理的 goroutine 上恢复；其他测试检查照常进行。
 
-`app.Post(func() { state.Set(value) })` 把工作排到应用的响应式图所在的 goroutine 上，在下一个步骤或等待稳定时运行：无头运行时是测试 goroutine，在目标平台上是引擎 goroutine。可以从测试或桩出来的工作 goroutine 调用它，再用 `app.Settle()` 或等待读取结果视图。函数可以继续投递，同一个步骤会一并运行；它不执行步骤，也不调用 `t.Fatal`，因为在目标平台上它不在测试 goroutine 上运行。
+`app.Post(func() { state.Set(value) })` 把工作排到应用的响应式图所在的 goroutine 上，在下一个步骤或等待稳定时运行：无头运行时是测试 goroutine，在目标平台上是引擎 goroutine。可以从测试或桩出来的工作 goroutine 调用它，再用 `app.Settle()` 或等待读取结果视图。函数可以继续投递，同一个步骤会一并运行；它不执行步骤，也不调用 `t.Fatal`，因为在目标平台上它不在测试 goroutine 上运行。`app.PostTest(fn)` 把属于测试而非应用的工作（如脚本测试运行器的虚拟机）排到测试 goroutine 上，在目标平台上也是如此。
 
 每个步骤随后会逐帧推进时钟，最多 2 秒，直到有限动画结束、每个样式过渡都执行了它的 `OnTransitionEnd`；在目标平台上动画由平台运行，步骤只为样式过渡推进时钟：经 `EndingStyle` 关闭的对话框或弹出框在 `app.Press` 返回时已经消失。要观察中途的状态，用 `nsgotest.ManualFrames()` 启动；这时它们只随 `app.Advance` 推进的时钟移动。
 

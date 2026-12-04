@@ -12,7 +12,6 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
-	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/tsx"
 	"github.com/nsgo-dev/nsgo/tsx/compiler"
@@ -249,7 +248,7 @@ mount(App);`)}}
 			}
 			items := bar.NativeProps["items"].([]any)
 			for _, item := range items {
-				if d, ok := item.(map[string]any)["drawing"].(*driver.Drawing); !ok || len(d.Ops) == 0 {
+				if d, ok := item.(map[string]any)["drawing"].(*core.Drawing); !ok || len(d.Ops) == 0 {
 					t.Fatalf("%s: TSX shell icon did not reach the native bar", os)
 				}
 			}

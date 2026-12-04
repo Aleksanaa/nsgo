@@ -53,7 +53,7 @@ const (
 	AppleCredentialTransferred AppleCredentialState = driver.AppleCredentialTransferred
 )
 
-// String returns the state's name in TSX: "authorized", "revoked", "notFound" or "transferred"; "" for the zero state.
+// String returns the state's name: "authorized", "revoked", "notFound" or "transferred"; "" for the zero state.
 func (s AppleCredentialState) String() string {
 	switch s {
 	case AppleCredentialAuthorized:

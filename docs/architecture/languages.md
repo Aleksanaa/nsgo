@@ -46,7 +46,7 @@ The tool writes `catalog_gen.go` into the directory (`cmd/nsgo/i18n_gen.go`). A 
 - `Key(cx, args...)`, the message in the language the app shows under `cx`, which a binding (`ContentFunc`, `LabelFunc`) follows as the language changes;
 - `Messages.Key(args...)`, from `In(locale)` or `For(cx)`, for a language of the caller's choice;
 - an entry in `Translation`, which another package's code fills through `Supply(lang, t)` as it initializes: a message without arguments under its key in `Texts`, one with them as a field of its own, a function, which for a message with a date or time takes the user's hour cycle first (`CalendarMonth func(hc string, d time.Time) string`) and writes its times through the supplying package's own `Messages`;
-- its parameters' names in `Parameters`, for TSX ([in TSX](#in-tsx)).
+- its parameters' names in `Parameters`, for code that calls the messages by name, such as TSX's binding ([in TSX](#in-tsx)).
 
 A method looks a language up in what was supplied, then the catalog's own, then along `i18n.Parent`'s CLDR parents (`en-AU`, `en-001`, `en`), then in the source. `Source` and `Catalog` name the languages; the app's catalogs call `i18n.SetApp(Catalog)`.
 

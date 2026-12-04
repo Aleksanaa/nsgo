@@ -257,10 +257,8 @@ func causalCallerSite(skipWrappers bool) string {
 			break
 		}
 		if !runsApps(f.Function) && !strings.HasPrefix(f.Function, "runtime.") && (!skipWrappers || !isResourceWrapper(f.Function)) {
-			if strings.HasPrefix(f.Function, nsgoPackage+"tsx") && devtools.ScriptSite != nil {
-				if file, line, ok := devtools.ScriptSite(); ok {
-					return pathSite(file, line)
-				}
+			if file, line, ok := scriptSiteOf(f.Function); ok {
+				return pathSite(file, line)
 			}
 			return pathSite(f.File, f.Line)
 		}

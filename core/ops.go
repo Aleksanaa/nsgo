@@ -8,7 +8,8 @@ import (
 )
 
 // Element is an element built one change at a time, as nsh-core's
-// operations (ops.rs) build what NSH's renderer runs: the tsx package's.
+// operations (ops.rs) build what NSH's renderer runs: for a renderer
+// outside core, such as a script runtime's.
 // It is made detached, shows where it is inserted into another element or
 // mounted as a Node, and is released with the owner it was made under.
 type Element struct {
@@ -20,7 +21,7 @@ type Element struct {
 
 // NewElement returns a detached element whose props are props: a View, a
 // Text, a Scroll, an Input or an Image. Its functions are read when it is made and on each Set, never
-// bound: the tsx runtime binds what changes itself. With nil props it is
+// bound: the renderer binds what changes itself. With nil props it is
 // a region, whose children lay out as its parent's.
 func NewElement(cx *Scope, props Node) *Element {
 	t, owner := cx.tree(), cx.current()
@@ -542,11 +543,11 @@ func readText(value string, fn func() string) string {
 }
 
 // RenderEffect runs fn now and again, before the app's effects, whenever
-// what it read changes, as element bindings do: the tsx package's
+// what it read changes, as element bindings do: an external renderer's
 // bindings (NSH's render effects).
 func (cx *Scope) RenderEffect(fn func()) { cx.renderEffect(fn) }
 
 // Run runs fn untracked with cx owning what it creates, whichever owner
-// runs now, as Solid's runWithOwner: the tsx package's roots and rows
-// (NSH's with_root). A panic goes to the nearest Catch above cx.
+// runs now, as Solid's runWithOwner: an external renderer's roots and
+// rows (NSH's with_root). A panic goes to the nearest Catch above cx.
 func (cx *Scope) Run(fn func()) { cx.rt.run(cx, fn) }

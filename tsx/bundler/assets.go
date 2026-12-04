@@ -19,8 +19,8 @@ import (
 	"golang.org/x/image/font/sfnt"
 	_ "golang.org/x/image/webp"
 
-	"github.com/nsgo-dev/nsgo/internal/driver"
-	"github.com/nsgo-dev/nsgo/internal/woff"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/tsx/internal/woff"
 )
 
 // Assets a module imports (NSH's plugin.rs): an image is an ImageAsset,
@@ -65,7 +65,7 @@ func assetModule(fsys fs.FS, p string, data []byte) (string, error) {
 	}
 	var w, h float64
 	if ext == ".svg" {
-		svg, err := driver.ParseSVG(data)
+		svg, err := core.ParseSVG(data)
 		if err != nil {
 			return "", fmt.Errorf("%s: %w", p, err)
 		}
@@ -93,7 +93,7 @@ func assetModule(fsys fs.FS, p string, data []byte) (string, error) {
 	if ext != ".svg" && !densityRE.MatchString(p) {
 		scales, variants := []float32{1}, map[string]string{}
 		base := strings.TrimSuffix(p, path.Ext(p))
-		for _, s := range driver.ImageScaleValues[1:] {
+		for _, s := range core.ImageScaleValues[1:] {
 			name := base + "@" + strconv.FormatFloat(float64(s), 'g', -1, 32) + "x" + path.Ext(p)
 			if b, err := fs.ReadFile(fsys, name); err == nil {
 				scales = append(scales, s)

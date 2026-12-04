@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/tsx"
 	_ "github.com/nsgo-dev/nsgo/tsx/richeditor"
@@ -127,7 +126,7 @@ mount(App);`)
 	if !app.Exists("text:1 true true 1") {
 		t.Errorf("after the presses %q", app.Texts())
 	}
-	if v := app.Find("id:check"); v.Props.Role != driver.RoleCheckbox {
+	if v := app.Find("id:check"); v.Props.Role != core.RoleCheckbox {
 		t.Errorf("the checkbox's role is %v", v.Props.Role)
 	}
 }
