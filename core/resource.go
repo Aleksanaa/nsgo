@@ -163,7 +163,7 @@ func (r *Resource[T]) State() ResourceState { return r.state.Get() }
 // Loading reports whether a load runs; it subscribes the running computation.
 func (r *Resource[T]) Loading() bool { return r.state.Get().Loading() }
 
-// Refetch loads the resource again from the same source, as a retry or a pull to refresh does, keeping the value meanwhile. A resource whose source is not set stays as it is.
+// Refetch loads the resource again from the same source, as a retry or a pull to refresh does, keeping the value meanwhile. A resource whose source is not set starts no load: it keeps its value and its last error, and State follows the value, ResourceReady when it has one and ResourceUnresolved when not.
 func (r *Resource[T]) Refetch() {
 	r.refetching = true
 	r.trigger.Update(func(n uint64) uint64 { return n + 1 })
