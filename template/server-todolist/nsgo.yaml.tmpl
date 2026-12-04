@@ -24,7 +24,8 @@ dev:
   services:
     - name: db
       run: docker compose up db
-      ready: 127.0.0.1:5432
+      # This project's Postgres answering, not another one on its port.
+      ready: docker compose exec -T db pg_isready -U app -d app
     - name: server
       run: go run ./cmd/server
       ready: http://127.0.0.1:8080/healthz

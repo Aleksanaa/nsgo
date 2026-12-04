@@ -255,7 +255,7 @@ type DevService struct {
 	Name string `yaml:"name"`
 	// Run is the command line, run by sh -c, or cmd /C on Windows, in the project's directory.
 	Run string `yaml:"run"`
-	// Ready is what answers once the service is up: a host:port that accepts TCP connections, or an http or https URL that answers below 400. Without it the next service starts at once.
+	// Ready is what answers once the service is up: a host:port that accepts TCP connections, an http or https URL that answers below 400, or a command line, told apart by its spaces and run as Run is, that exits 0. Without it the next service starts at once.
 	Ready string `yaml:"ready"`
 	// Watch are files or directories, relative to the project, whose Go and YAML files restart the service when they change.
 	Watch []string `yaml:"watch"`

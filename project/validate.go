@@ -495,9 +495,12 @@ func (c *Config) validateDevServices() error {
 	return nil
 }
 
-// validateDevReady checks a dev service's ready: empty, a host:port or an http or https URL.
+// DevReadyCommand reports whether a dev service's ready is a command line, which has a space, rather than a host:port or a URL, which have none.
+func DevReadyCommand(ready string) bool { return strings.ContainsAny(ready, " \t") }
+
+// validateDevReady checks a dev service's ready: empty, a command line, a host:port or an http or https URL.
 func validateDevReady(ready string) error {
-	if ready == "" {
+	if ready == "" || DevReadyCommand(ready) {
 		return nil
 	}
 	if strings.Contains(ready, "://") {
@@ -509,7 +512,7 @@ func validateDevReady(ready string) error {
 	}
 	host, port, err := net.SplitHostPort(ready)
 	if err != nil || host == "" {
-		return errors.New("must be a host:port, such as 127.0.0.1:5432, or an http or https URL")
+		return errors.New("must be a host:port, such as 127.0.0.1:5432, an http or https URL, or a command line with its arguments")
 	}
 	if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
 		return errors.New("has no port from 1 to 65535")

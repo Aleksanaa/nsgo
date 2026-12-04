@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	projectcfg "github.com/nsgo-dev/nsgo/project"
 )
 
 // devServices are nsgo.yaml's dev.services that one nsgo dev run keeps running on this machine beside the app: each restarts when its watched files change, and stop ends them all, the last started first.
@@ -41,8 +43,11 @@ type serviceProcess struct {
 	err  error // the shell's exit, once done is closed
 }
 
-// devServiceReadyPoll is how often a service's ready probe is tried while it starts.
-const devServiceReadyPoll = 250 * time.Millisecond
+// devServiceReadyPoll is how often a service's ready address is tried while it starts, and devServiceReadyRunPoll how often its ready command runs, which costs more, as docker compose exec does.
+const (
+	devServiceReadyPoll    = 250 * time.Millisecond
+	devServiceReadyRunPoll = time.Second
+)
 
 // startDevServices starts p's dev.services in order, each once the one before it is ready, and returns them running; on a failure it stops those it started. With none it returns nil.
 func startDevServices(ctx context.Context, p *project) (*devServices, error) {
@@ -101,10 +106,14 @@ func (s *devService) start(ctx context.Context) error {
 	if s.cfg.Ready == "" {
 		return nil
 	}
-	tick := time.NewTicker(devServiceReadyPoll)
+	poll := devServiceReadyPoll
+	if projectcfg.DevReadyCommand(s.cfg.Ready) {
+		poll = devServiceReadyRunPoll
+	}
+	tick := time.NewTicker(poll)
 	defer tick.Stop()
 	for {
-		if devServiceReady(ctx, s.cfg.Ready) {
+		if devServiceReady(ctx, s.cfg.Ready, s.dir) {
 			return nil
 		}
 		select {
@@ -209,8 +218,11 @@ func startServiceProcess(run, dir string, out *prefixWriter) (*serviceProcess, e
 // stop ends the process group and waits for it.
 func (p *serviceProcess) stop() { stopServiceProcess(p.cmd, p.done) }
 
-// devServiceReady reports whether ready answers: a TCP connection to a host:port, or an http or https URL answering below 400.
-func devServiceReady(ctx context.Context, ready string) bool {
+// devServiceReady reports whether ready answers: a TCP connection to a host:port, an http or https URL answering below 400, or a command line run in dir exiting 0.
+func devServiceReady(ctx context.Context, ready, dir string) bool {
+	if projectcfg.DevReadyCommand(ready) {
+		return devServiceReadyRun(ctx, ready, dir)
+	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	if !strings.Contains(ready, "://") {
@@ -232,6 +244,29 @@ func devServiceReady(ctx context.Context, ready string) bool {
 	}
 	resp.Body.Close()
 	return resp.StatusCode < 400
+}
+
+// devServiceReadyRun runs the ready command line run in dir, in a process group of its own as a service is, and reports whether it exits 0 within 10 seconds; its output is dropped, as it fails until the service is up.
+func devServiceReadyRun(ctx context.Context, run, dir string) bool {
+	cmd := serviceCommand(run)
+	cmd.Dir = dir
+	if err := cmd.Start(); err != nil {
+		return false
+	}
+	done := make(chan struct{})
+	var err error
+	go func() {
+		err = cmd.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return err == nil
+	case <-ctx.Done():
+	case <-time.After(10 * time.Second):
+	}
+	stopServiceProcess(cmd, done)
+	return false
 }
 
 // scanServiceWatch fingerprints the Go and YAML files in paths and every directory under them but hidden ones.

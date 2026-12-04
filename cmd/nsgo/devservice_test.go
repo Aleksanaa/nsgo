@@ -20,6 +20,7 @@ import (
 //
 //	listen PORT [WANT_PORT] [STARTS_FILE] [CHILD_PID_FILE]
 //	exit
+//	exists FILE
 //	sleep
 //
 // listen serves 200 on PORT, after checking that WANT_PORT (0 for none) accepts connections, appending a line to STARTS_FILE, and starting a sleep child that writes its pid to CHILD_PID_FILE (each "-" for none).
@@ -31,6 +32,12 @@ func TestDevServiceHelper(t *testing.T) {
 	switch args[0] {
 	case "exit":
 		os.Exit(3)
+	case "exists":
+		// A ready command: exits 0 once the file named after it exists.
+		if _, err := os.Stat(args[1]); err != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
 	case "sleep":
 		time.Sleep(time.Hour)
 		os.Exit(0)
@@ -209,6 +216,38 @@ func TestDevServiceRestartsOnWatchedChange(t *testing.T) {
 			t.Fatalf("the service did not restart after a watched change; starts: %q", data)
 		}
 		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func TestDevServiceReadyCommand(t *testing.T) {
+	t.Setenv("NSGO_DEV_SERVICE_HELPER", "1")
+	dir := t.TempDir()
+	port, starts := freePort(t), filepath.Join(dir, "starts")
+	// The command answers only once the service has written starts, whatever else listens.
+	p := servicesProject(dir, devServiceConfig{Name: "db", Run: helperRun("listen", port, "0", starts, "-"), Ready: helperRun("exists", starts)})
+	ds, err := startDevServices(t.Context(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ds.stop()
+	if _, err := os.Stat(starts); err != nil {
+		t.Fatalf("startDevServices returned before the ready command could answer: %v", err)
+	}
+}
+
+func TestDevServiceReadyCommandFails(t *testing.T) {
+	t.Setenv("NSGO_DEV_SERVICE_HELPER", "1")
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	missing := filepath.Join(t.TempDir(), "never")
+	if devServiceReady(ctx, helperRun("exists", missing), t.TempDir()) {
+		t.Fatal("a ready command that exits 1 answered")
+	}
+	if err := os.WriteFile(missing, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !devServiceReady(ctx, helperRun("exists", missing), t.TempDir()) {
+		t.Fatal("a ready command that exits 0 did not answer")
 	}
 }
 

@@ -259,7 +259,7 @@ dev:
   services:
     - name: db
       run: docker compose up db
-      ready: 127.0.0.1:5432
+      ready: docker compose exec -T db pg_isready -U app -d app
     - name: server
       run: go run ./cmd/server
       ready: http://127.0.0.1:8080/healthz
@@ -297,6 +297,7 @@ func TestDevServicesValidation(t *testing.T) {
 		{"same name", "  services: [{name: db, run: x}, {name: db, run: y}]\n", "two services are named db"},
 		{"no run", "  services: [{name: db}]\n", "db has no run command"},
 		{"ready without port", "  services: [{name: db, run: x, ready: localhost}]\n", "must be a host:port"},
+		{"ready neither address nor command", "  services: [{name: db, run: x, ready: pg_isready}]\n", "or a command line with its arguments"},
 		{"ready port out of range", "  services: [{name: db, run: x, ready: 'localhost:70000'}]\n", "no port from 1 to 65535"},
 		{"ready other scheme", "  services: [{name: db, run: x, ready: 'postgres://localhost:5432'}]\n", "http or https URL"},
 		{"empty watch", "  services: [{name: db, run: x, watch: ['']}]\n", "watch entry 1 is empty"},

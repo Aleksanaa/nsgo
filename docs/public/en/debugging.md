@@ -39,15 +39,16 @@ dev:
   services:
     - name: db
       run: docker compose up db              # sh -c, or cmd /C on Windows, in the project's directory
-      ready: 127.0.0.1:5432                  # a host:port that accepts TCP, or an http(s) URL answering below 400
+      ready: docker compose exec -T db pg_isready -U app -d app  # a command line exiting 0, run as run is
     - name: server
       run: go run ./cmd/server
-      ready: http://127.0.0.1:8080/healthz
+      ready: http://127.0.0.1:8080/healthz   # or an http(s) URL answering below 400, or a host:port accepting TCP
       watch: [api, server, cmd/server]       # restarts this service alone when their Go or YAML files change
   env:
     SERVER_URL: http://localhost:8080
 ```
 
+- `ready` is told apart by its form: a command line has a space (run each second for up to 10 seconds, output dropped), a URL `://`, and a host:port neither.
 - `watch` restarts a service when its files change.
 - `dev.env` is added to the app's environment on this machine.
 - `-services=false` skips them.
