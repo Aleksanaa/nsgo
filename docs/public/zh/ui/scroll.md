@@ -61,6 +61,8 @@ row.Reveal(core.RevealOptions{Vertical: core.ScrollAlignCenter, Animated: true})
 
 `Horizontal` 横向滚动。`Behavior.ContentInset` 在内容周围留出随内容滚动的空间。要让页面避开安全区域，在内容上使用 `PaddingEnv`，不要放在滚动视图上。
 
+`AnchorContent` 在前面的内容变化时让用户正在读的内容留在原处，如同浏览器的滚动锚定：每次布局后，视图按视口起始处第一个可见视图移动的距离滚动，因此把更早的消息放在其他消息之前（用按消息作键的 `Each`）时，正在读的那条留在原处。同一次提交里的 `ScrollTo` 优先；它不会深入 `List`、另一个滚动视图或缩放后的内容。各后端行为相同。
+
 ## 无障碍
 
 `Label` 命名滚动区域，`Role` 说明它是什么，例如 listbox。平台滚动手势、键盘滚动和屏幕阅读器滚动都会保留；`Busy` 报告仍在加载的视图。

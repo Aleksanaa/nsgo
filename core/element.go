@@ -572,6 +572,8 @@ type Scroll struct {
 	BehaviorFunc func() ScrollBehavior
 	// ContentOffset is where it starts.
 	ContentOffset Point
+	// AnchorContent keeps what shows at the start of the viewport in place as content before it is added, removed or resized, as browsers' scroll anchoring does: after each layout it scrolls by as much as the first view showing moved, unless the app scrolled it to an offset in the same commit. It does not look inside a List or another scroll view, nor zoom.
+	AnchorContent bool
 	// EdgeEffects set the bars over its sides (View.EdgeBar) apart from
 	// the content scrolling under them (EdgeEffect).
 	EdgeEffects EdgeEffects

@@ -308,6 +308,9 @@ func (t *Tree) commitRound() {
 	if t.updateLabels() {
 		t.resolve(t.view, textFields{Language: lang}, false)
 	}
+	if len(t.anchoredScrolls) > 0 {
+		t.anchorScrolls()
+	}
 	t.timeLayout()
 	// Lists fill their windows from the layout, which may need another.
 	for range 4 {
@@ -333,6 +336,9 @@ func (t *Tree) commitRound() {
 	t.markHeaderScrolls()
 	t.markEdgeScrolls()
 	t.revealViews()
+	if len(t.scrollAnchors) > 0 {
+		t.keepAnchors()
+	}
 	if len(t.view.hosted) > 0 {
 		t.placeTabStops(t.view)
 	}

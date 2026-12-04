@@ -241,6 +241,9 @@ type Tree struct {
 	frames []*node
 	// reveals are the Reveals asked for, done at the commit's layout.
 	reveals []reveal
+	// anchoredScrolls are the Scrolls with AnchorContent, and scrollAnchors what each keeps in place through a round's layout (scrollanchor.go).
+	anchoredScrolls []*node
+	scrollAnchors   []scrollAnchor
 	// pointerStyled is set once a style has named PointerEvents, as apps
 	// without one skip their walk; pointersMoved asks the next commit
 	// for it (updatePointerEvents).
@@ -2570,6 +2573,9 @@ func (t *Tree) mountScroll(cx *Scope, parent *node, v Scroll) {
 		minZoom: v.MinZoomScale, maxZoom: v.MaxZoomScale, zoom: v.ZoomScale, zoomFunc: v.ZoomScaleFunc,
 		noBouncesZoom: v.NoBouncesZoom, noPinch: v.NoPinchZoom, centerContent: v.CenterContent})
 	t.rebind(n, boundValues{scroll: v.OffsetValues, pull: v.PullValue})
+	if v.AnchorContent {
+		t.anchoredScrolls = append(t.anchoredScrolls, n)
+	}
 	for _, c := range v.Children {
 		t.mount(cx, n, c)
 	}

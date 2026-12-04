@@ -704,7 +704,7 @@ func (r ResultSummary) Render(cx *core.Scope) core.Node {
 	if len(r.Items) > 3 {
 		children = append(children, base.Button{OnPress: func(core.PressEvent) {
 			expanded.Update(func(v bool) bool { return !v })
-			r.Conversation.pause()
+			r.Conversation.StopFollowing()
 		},
 			Style: core.Style{Height: core.Pt(ui.ButtonHeight), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Borders: core.Edges{Top: 1}},
 			StyleFunc: func() core.Style {

@@ -122,7 +122,7 @@ func (r Reasoning) Render(cx *core.Scope) core.Node {
 		} else {
 			choice.Set(1)
 		}
-		r.Conversation.pause()
+		r.Conversation.StopFollowing()
 	}
 	body := r.Content
 	if body == nil {

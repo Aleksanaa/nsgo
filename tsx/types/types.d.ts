@@ -459,6 +459,8 @@ export interface ScrollHostProps {
   bouncesZoom?: boolean;
   zoomable?: boolean;
   centerContent?: boolean;
+  /** Keeps what shows at the start of the viewport in place as content before it changes, as browsers' scroll anchoring does. */
+  anchorContent?: boolean;
   /** Keeps the scroll view at its requested size when its parent is short, where it otherwise shrinks to fit. */
   noShrink?: boolean;
 }

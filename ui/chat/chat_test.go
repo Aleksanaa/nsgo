@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"math"
 	"os"
 	"runtime"
 	"slices"
@@ -875,5 +876,116 @@ func TestChatGlassEdge(t *testing.T) {
 		if got != tc.want {
 			t.Errorf("%s, idiom %v, simulated %v: edge %v", tc.env.OS, tc.env.Idiom, tc.env.Simulated, got)
 		}
+	}
+}
+
+// historyStage is a Conversation of 160-point turns keyed by number, the last of which grows as a reply streams.
+type historyStage struct {
+	app   *nsgotest.App
+	state *ConversationState
+	turns *core.Signal[[]int]
+	reply *core.Signal[core.Points]
+	refs  map[int]*core.Ref
+	loads int
+}
+
+func startHistory(t *testing.T) *historyStage {
+	t.Helper()
+	h := &historyStage{refs: map[int]*core.Ref{}}
+	h.app = start(t, desktopEnv, func(cx *core.Scope) core.Node {
+		h.state = NewConversationState(cx)
+		recent := make([]int, 20)
+		for i := range recent {
+			recent[i] = 100 + i
+		}
+		h.turns, h.reply = core.NewSignalFunc(cx, recent, nil), core.NewSignal(cx, core.Points(40))
+		turns := core.Each(h.turns.Get, func(n int) int { return n }, func(cx *core.Scope, n func() int, _ func() int) core.Node {
+			ref := &core.Ref{}
+			h.refs[n()] = ref
+			return core.View{Ref: ref, TestID: "turn-" + strconv.Itoa(n()), Style: core.Style{Height: core.Pt(160)}, Children: []core.Node{core.Text{Content: "Turn " + strconv.Itoa(n())}}}
+		})
+		reply := core.View{TestID: "reply", StyleFunc: func() core.Style { return core.Style{Height: core.Pt(h.reply.Get())} }}
+		return core.View{Style: core.Style{Height: core.Pt(600)}, Children: []core.Node{Conversation{State: h.state, JumpLabel: "Latest", TestID: "transcript",
+			OnLoadMoreAtStart: func() { h.loads++ }, Children: []core.Node{turns, reply}}}}
+	})
+	return h
+}
+
+// scroll is the transcript's scroll view.
+func (h *historyStage) scroll() *nsgotest.View {
+	v := h.app.Find("id:turn-119")
+	for v.Kind != nsgotest.KindScroll {
+		v = v.Parent
+	}
+	return v
+}
+
+// The start callback runs once as the user scrolls near the start, and again only after the user left that zone and came back; not as the transcript opens at its end.
+func TestConversationLoadsMoreAtStartOncePerApproach(t *testing.T) {
+	h := startHistory(t)
+	if !h.state.AtLatest() || h.loads != 0 {
+		t.Fatalf("opened following %v with %d loads, want following and none", h.state.AtLatest(), h.loads)
+	}
+	end := h.scroll().Offset.Y
+	h.app.Scroll("id:transcript", -(end - 400))
+	if h.loads != 1 {
+		t.Fatalf("%d loads within a viewport of the start, want 1", h.loads)
+	}
+	h.app.Scroll("id:transcript", -300)
+	if h.loads != 1 {
+		t.Fatalf("%d loads scrolling on within the zone, want 1", h.loads)
+	}
+	h.app.Scroll("id:transcript", 1200)
+	h.app.Scroll("id:transcript", -1150)
+	if h.loads != 2 {
+		t.Fatalf("%d loads after leaving the zone and coming back, want 2", h.loads)
+	}
+}
+
+// Turns prepended while the user reads in the middle leave the turn read in place.
+func TestConversationKeepsTheTurnReadAsOlderTurnsArrive(t *testing.T) {
+	h := startHistory(t)
+	h.app.Scroll("id:transcript", -1000)
+	read := ""
+	viewport := h.scroll().WindowFrame()
+	for n := 100; n < 120; n++ {
+		if b := h.app.Find("id:turn-" + strconv.Itoa(n)).WindowFrame(); b.Origin.Y >= viewport.Origin.Y {
+			read = "id:turn-" + strconv.Itoa(n)
+			break
+		}
+	}
+	before := h.app.Find(read).WindowFrame()
+	h.app.Post(func() {
+		h.turns.Update(func(turns []int) []int { return append([]int{90, 91, 92, 93, 94}, turns...) })
+	})
+	h.app.Settle()
+	if got := h.app.Find(read).WindowFrame(); math.Abs(float64(got.Origin.Y-before.Origin.Y)) > 1 {
+		t.Fatalf("%s moved from %v to %v as older turns arrived", read, before.Origin.Y, got.Origin.Y)
+	}
+}
+
+// After StopFollowing, a turn revealed while a reply streams stays in view as the reply grows, and the jump button shows.
+func TestConversationStopFollowingKeepsARevealedTurn(t *testing.T) {
+	h := startHistory(t)
+	h.app.Post(func() { h.reply.Set(400) })
+	h.app.Settle()
+	if !h.state.AtLatest() {
+		t.Fatal("the transcript stopped following as the reply grew")
+	}
+	h.app.Post(func() {
+		h.state.StopFollowing()
+		h.refs[105].Reveal(core.RevealOptions{Vertical: core.ScrollAlignStart})
+	})
+	h.app.Settle()
+	for _, height := range []core.Points{800, 1600} {
+		h.app.Post(func() { h.reply.Set(height) })
+		h.app.Settle()
+	}
+	viewport, turn := h.scroll().WindowFrame(), h.app.Find("id:turn-105").WindowFrame()
+	if turn.Origin.Y < viewport.Origin.Y-1 || turn.Origin.Y+turn.Size.Height > viewport.Origin.Y+viewport.Size.Height+1 {
+		t.Fatalf("turn 105 at %v left the viewport %v as the reply grew", turn, viewport)
+	}
+	if !h.app.Exists("label:Latest") {
+		t.Fatal("the jump button does not show")
 	}
 }

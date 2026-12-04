@@ -61,6 +61,8 @@ A view the keyboard moves the focus to scrolls into view by itself.
 
 `Horizontal` scrolls across. `Behavior.ContentInset` puts room around the content that scrolls with it. For a page that fills the safe area, use `PaddingEnv` on the content, not on the scroll view.
 
+`AnchorContent` keeps what the user reads in place as content before it changes, as browsers' scroll anchoring does: after each layout the view scrolls by as much as the first view showing at its start moved, so older messages put before the others, in an `Each` keyed by message, leave the one read where it was. A `ScrollTo` in the same commit wins, and it does not look inside a `List`, another scroll view or zoomed content. It works the same on every backend.
+
 ## Accessibility
 
 `Label` names the scroll area and `Role` says what it is, such as a list box. The platform's scroll gestures, keyboard scrolling and screen reader scrolling are kept; `Busy` reports a view that is still loading.

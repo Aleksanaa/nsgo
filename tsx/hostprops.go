@@ -343,6 +343,8 @@ func (r *runtime) scrollProp(p *core.Scroll, name string, v js.Value) bool {
 		p.NoPinchZoom = !v.ToBoolean()
 	case "centerContent":
 		p.CenterContent = v.ToBoolean()
+	case "anchorContent":
+		p.AnchorContent = v.ToBoolean()
 	case "refreshing":
 		p.Refreshing = boolFunc(v.ToBoolean())
 		if p.Refreshing == nil {

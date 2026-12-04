@@ -181,7 +181,7 @@ func (t Turn) Render(cx *core.Scope) core.Node {
 		} else {
 			choice.Set(1)
 		}
-		t.Conversation.pause()
+		t.Conversation.StopFollowing()
 	}
 	children = append(children,
 		core.Show{When: foldable, Then: func(cx *core.Scope) core.Node { return chatFoldRow(cx, t.Summary, open.Get, toggle) }},
@@ -330,7 +330,7 @@ func chatActivityGroup(cx *core.Scope, s func() Step, live func() bool, conversa
 				} else {
 					choice.Set(1)
 				}
-				conversation.pause()
+				conversation.StopFollowing()
 			},
 			Style:     core.Style{Group: "chat-group", Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(26), Gap: 6, MinWidth: core.Pt(0)},
 			StyleFunc: func() core.Style { return core.Style{FocusVisible: ui.FocusRing(cx, 2)} },
@@ -389,7 +389,7 @@ func (r ActivityRow) Render(cx *core.Scope) core.Node {
 			return base.Button{Expanded: open, LabelFunc: func() string { return a().Action + " " + a().Detail },
 				OnPress: func(core.PressEvent) {
 					expanded.Update(func(v bool) bool { return !v })
-					r.Conversation.pause()
+					r.Conversation.StopFollowing()
 				},
 				Style: shape,
 				StyleFunc: func() core.Style {
