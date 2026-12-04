@@ -233,7 +233,7 @@ type WebConfig struct {
 type WebSubresources struct {
 	// Hosts are the hosts of the http, https, ws and wss URLs allowed: "*", "*.example.com", which leaves out example.com itself, or a host.
 	Hosts []string
-	// Schemes are the other schemes allowed, such as "data" and "blob", in any case.
+	// Schemes are the other schemes allowed, such as "data" and "blob", in any case. Windows and Android load data: and blob: URLs whether or not Schemes names them, as WebView2 and Android WebView raise no request for them to refuse.
 	Schemes []string
 }
 
