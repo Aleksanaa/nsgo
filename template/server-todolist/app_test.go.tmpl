@@ -41,6 +41,11 @@ func TestTodos(t *testing.T) {
 
 	app.Press("id:todo-1")
 	app.WaitUntil(10*time.Second, func() bool { return app.Find("id:remaining").Text == "0 left" })
+	// The check shows before the server has it: wait for the server, or the delete may reach it first and the check find no to-do.
+	app.WaitUntil(10*time.Second, func() bool {
+		todos, err := listTodos(t.Context())
+		return err == nil && len(todos) == 1 && todos[0].Done
+	})
 
 	app.Press("id:delete-1")
 	app.WaitForGone("id:todo-1", 10*time.Second)
