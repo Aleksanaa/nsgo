@@ -17,7 +17,7 @@ type ShaderModule struct {
 	vertexEntries   []string
 	fragmentEntries []string
 	computeEntries  []string
-	workgroupSize   [3]uint32
+	selectEntries   func(vertex, fragment, compute string) (*shaderir.Program, error)
 	source          string
 }
 
@@ -64,15 +64,17 @@ func (m *ShaderModule) HasComputeEntry(name string) bool {
 	return slices.Contains(m.computeEntries, name) || m.ir.ComputeEntry == name
 }
 
-// WorkgroupSize returns the @workgroup_size(X, Y, Z) of m's compute entry point, or [0, 0, 0] if m has no compute entry point.
+// WorkgroupSize returns the @workgroup_size(X, Y, Z) of m's first compute
+// entry point, or [0, 0, 0] if m has no compute entry point.
 func (m *ShaderModule) WorkgroupSize() [3]uint32 {
-	if m == nil {
+	if m == nil || m.ir == nil {
 		return [3]uint32{}
 	}
-	return m.workgroupSize
+	return m.ir.ComputeFunc.WorkgroupSize
 }
 
-// CompileShader parses, type-checks, and lowers desc.Source (WGSL) into a ShaderModule, recording desc.Label in nsgodev/nsgotest builds only.
+// CompileShader compiles desc.Source as CompileWGSL does, recording desc.Label
+// in nsgodev/nsgotest builds only.
 func CompileShader(desc ShaderDesc) (*ShaderModule, error) {
 	m, err := CompileWGSL(desc.Source)
 	if err != nil {
@@ -82,7 +84,9 @@ func CompileShader(desc ShaderDesc) (*ShaderModule, error) {
 	return m, nil
 }
 
-// CompileWGSL parses, type-checks, and lowers a WGSL 3D or compute pipeline module into portable shaderir.
+// CompileWGSL parses a WGSL 3D or compute module, type-checking and lowering
+// its default entry points into portable shader IR. Other entry points are
+// lowered when selected by a pipeline.
 func CompileWGSL(src string) (*ShaderModule, error) {
 	p, err := wgsl.CompilePipeline(src)
 	if err != nil {
@@ -93,7 +97,7 @@ func CompileWGSL(src string) (*ShaderModule, error) {
 		vertexEntries:   p.VertexEntries,
 		fragmentEntries: p.FragmentEntries,
 		computeEntries:  p.ComputeEntries,
-		workgroupSize:   p.WorkgroupSize,
+		selectEntries:   p.SelectEntries,
 		source:          src,
 	}, nil
 }

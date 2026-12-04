@@ -360,6 +360,11 @@ func computePipelineCacheKey(desc PipelineDesc, dd driver.GPUPipelineDesc) strin
 		writeStr("")
 	}
 	writeStr(desc.Fragment.EntryPoint)
+	if dd.Vertex.IR != desc.Vertex.Module.ir || desc.Fragment.Module != nil && dd.Fragment.IR != desc.Fragment.Module.ir {
+		// Older caches keyed alternate names separately but stored the first
+		// stages' artifacts there. Keep default-stage keys unchanged.
+		writeStr("selected WGSL entries")
+	}
 
 	// Bind group layout schemas (not runtime GPUIDs).
 	writeU32(uint32(len(desc.Layouts)))

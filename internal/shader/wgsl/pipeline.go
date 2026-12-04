@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/constant"
 	"strconv"
+	"sync"
 
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 )
@@ -14,8 +15,9 @@ type PipelineProgram struct {
 	VertexEntries   []string
 	FragmentEntries []string
 	ComputeEntries  []string
-	WorkgroupSize   [3]uint32
-	Source          string
+	// SelectEntries lowers an alternative combination of entries. Empty names
+	// leave stages out; this is nil when every stage has at most one entry.
+	SelectEntries func(vertex, fragment, compute string) (*shaderir.Program, error)
 }
 
 // CompilePipeline compiles a WGSL 3D pipeline module with @vertex and/or
@@ -35,14 +37,75 @@ func CompilePipeline(src string) (*PipelineProgram, error) {
 		out = compilePipelineModule(m, src)
 	})
 	if err != nil {
-		e := err.(*Error)
-		if e.offset < len(src) {
-			e.Line, e.Column = position(src, e.offset)
-		}
-		return nil, e
+		return nil, pipelineError(src, err)
 	}
-	out.IR.SourceID = shaderir.CalcSourceID([]byte(src))
 	return out, nil
+}
+
+func pipelineError(src string, err error) error {
+	e := err.(*Error)
+	if e.offset < len(src) {
+		e.Line, e.Column = position(src, e.offset)
+	}
+	return e
+}
+
+type pipelineEntryNames struct {
+	vertex, fragment, compute string
+}
+
+type pipelineEntries struct {
+	base      shaderir.Program
+	global    *scope
+	src       string
+	vertices  []*fnDecl
+	fragments []*fnDecl
+	computes  []*fnDecl
+	mu        sync.Mutex
+	programs  map[pipelineEntryNames]*shaderir.Program
+}
+
+func (e *pipelineEntries) selectEntries(vertex, fragment, compute string) (*shaderir.Program, error) {
+	names := pipelineEntryNames{vertex, fragment, compute}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if p := e.programs[names]; p != nil {
+		return p, nil
+	}
+
+	// The new program shares immutable helpers and resource bindings. Lower
+	// the fragment against the selected vertex's varying layout.
+	p := e.base
+	c := checker{user: len(e.src), pipeline: true, prog: &p, global: e.global, scope: e.global}
+	err := catch(func() {
+		if vertex != "" {
+			c.compileVertexEntry(findPipelineEntry(e.vertices, "vertex", vertex))
+		}
+		if fragment != "" {
+			c.compileFragmentEntry(findPipelineEntry(e.fragments, "fragment", fragment))
+		}
+		if compute != "" {
+			c.compileComputeEntry(findPipelineEntry(e.computes, "compute", compute))
+		}
+	})
+	if err != nil {
+		return nil, pipelineError(e.src, err)
+	}
+	if e.programs == nil {
+		e.programs = make(map[pipelineEntryNames]*shaderir.Program)
+	}
+	e.programs[names] = &p
+	return &p, nil
+}
+
+func findPipelineEntry(entries []*fnDecl, stage, name string) *fnDecl {
+	for _, f := range entries {
+		if f.name == name {
+			return f
+		}
+	}
+	fail(0, "pipeline module has no @%s entry point named %s", stage, name)
+	return nil
 }
 
 func compilePipelineModule(m *module, src string) *PipelineProgram {
@@ -220,7 +283,19 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 	c.recursion()
 
 	// 5. Compile @vertex, @fragment, and @compute entry points.
-	res := &PipelineProgram{IR: p, Source: src}
+	res := &PipelineProgram{IR: p}
+	p.SourceID = shaderir.CalcSourceID([]byte(src))
+	if len(vertFns) > 1 || len(fragFns) > 1 || len(compFns) > 1 {
+		entries := &pipelineEntries{
+			base:      *p,
+			global:    c.global,
+			src:       src,
+			vertices:  vertFns,
+			fragments: fragFns,
+			computes:  compFns,
+		}
+		res.SelectEntries = entries.selectEntries
+	}
 	for _, vf := range vertFns {
 		res.VertexEntries = append(res.VertexEntries, vf.name)
 	}
@@ -238,7 +313,6 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 	}
 	if len(compFns) > 0 {
 		c.compileComputeEntry(compFns[0])
-		res.WorkgroupSize = p.ComputeFunc.WorkgroupSize
 	}
 	return res
 }

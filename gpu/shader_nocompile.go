@@ -12,7 +12,7 @@ type ShaderModule struct {
 	vertexEntries   []string
 	fragmentEntries []string
 	computeEntries  []string
-	workgroupSize   [3]uint32
+	selectEntries   func(vertex, fragment, compute string) (*shaderir.Program, error)
 	source          string
 }
 

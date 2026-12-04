@@ -11,6 +11,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/shaderir"
 )
 
 var (
@@ -1638,6 +1639,56 @@ func (d *Device) CreateBindGroupDesc(cx *core.Scope, desc BindGroupDesc) (*BindG
 	return bg, nil
 }
 
+func (m *ShaderModule) isAlternateEntry(name, first string) bool {
+	return m.selectEntries != nil && name != "" && name != first
+}
+
+func (m *ShaderModule) selectShaderIR(vertex, fragment, compute string) (*shaderir.Program, error) {
+	p, err := m.selectEntries(vertex, fragment, compute)
+	if err != nil {
+		return nil, Error{Code: ErrShaderCompile, Message: err.Error(), Cause: err}
+	}
+	return p, nil
+}
+
+func renderPipelineIR(vertex, fragment ShaderStage) (vs, fs *shaderir.Program, err error) {
+	vm, fm := vertex.Module, fragment.Module
+	vs = vm.ir
+	altVertex := vm.isAlternateEntry(vertex.EntryPoint, vs.VertexEntry)
+	altFragment := false
+	if fm != nil {
+		fs = fm.ir
+		altFragment = fm.isAlternateEntry(fragment.EntryPoint, fs.FragmentEntry)
+	}
+	if !altVertex && !altFragment {
+		return vs, fs, nil
+	}
+
+	// For a shared WGSL source the fragment must use the selected vertex's
+	// varying layout, even if the two stages name separately compiled modules.
+	if fm != nil && vm.selectEntries != nil && fm.selectEntries != nil && vm.source == fm.source {
+		v, f := vertex.EntryPoint, fragment.EntryPoint
+		if v == "" {
+			v = vs.VertexEntry
+		}
+		if f == "" {
+			f = fs.FragmentEntry
+		}
+		p, err := vm.selectShaderIR(v, f, "")
+		return p, p, err
+	}
+	if altVertex {
+		vs, err = vm.selectShaderIR(vertex.EntryPoint, "", "")
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	if altFragment {
+		fs, err = fm.selectShaderIR("", fragment.EntryPoint, "")
+	}
+	return vs, fs, err
+}
+
 func (d *Device) preparePipelineDesc(desc PipelineDesc) (driver.GPUPipelineDesc, string, error) {
 	if !d.alive() {
 		return driver.GPUPipelineDesc{}, "", Error{Code: ErrDeviceLost, Message: "device is lost or disposed"}
@@ -1787,11 +1838,15 @@ func (d *Device) preparePipelineDesc(desc PipelineDesc) (driver.GPUPipelineDesc,
 		}
 	}
 
+	vs, fs, err := renderPipelineIR(desc.Vertex, desc.Fragment)
+	if err != nil {
+		return driver.GPUPipelineDesc{}, "", err
+	}
 	fragStage := driver.GPUShaderStage{}
 	if desc.Fragment.Module != nil {
 		fragStage = driver.GPUShaderStage{
 			Label:      debugLabel(desc.Fragment.Module.label),
-			IR:         desc.Fragment.Module.ir,
+			IR:         fs,
 			EntryPoint: desc.Fragment.EntryPoint,
 		}
 	}
@@ -1801,7 +1856,7 @@ func (d *Device) preparePipelineDesc(desc PipelineDesc) (driver.GPUPipelineDesc,
 		Label: lbl,
 		Vertex: driver.GPUShaderStage{
 			Label:      debugLabel(desc.Vertex.Module.label),
-			IR:         desc.Vertex.Module.ir,
+			IR:         vs,
 			EntryPoint: desc.Vertex.EntryPoint,
 		},
 		Fragment:      fragStage,
@@ -2231,7 +2286,16 @@ func (d *Device) CreateComputePipeline(cx *core.Scope, desc ComputePipelineDesc)
 	if desc.Compute.Module == nil || !desc.Compute.Module.HasComputeEntry(desc.Compute.EntryPoint) {
 		return nil, Error{Code: ErrInvalidDescriptor, Message: "compute pipeline requires a valid @compute shader stage"}
 	}
-	ws := desc.Compute.Module.WorkgroupSize()
+	mod := desc.Compute.Module
+	ir := mod.ir
+	if mod.isAlternateEntry(desc.Compute.EntryPoint, ir.ComputeEntry) {
+		var err error
+		ir, err = mod.selectShaderIR("", "", desc.Compute.EntryPoint)
+		if err != nil {
+			return nil, err
+		}
+	}
+	ws := ir.ComputeFunc.WorkgroupSize
 	if d.limits.MaxComputeWorkgroupSizeX > 0 && ws[0] > d.limits.MaxComputeWorkgroupSizeX {
 		return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("workgroup_size.x %d exceeds limit %d", ws[0], d.limits.MaxComputeWorkgroupSizeX)}
 	}
@@ -2254,15 +2318,11 @@ func (d *Device) CreateComputePipeline(cx *core.Scope, desc ComputePipelineDesc)
 		}
 		layoutIDs[i] = l.id
 	}
-	entry := desc.Compute.EntryPoint
-	if entry == "" && desc.Compute.Module.ir != nil {
-		entry = desc.Compute.Module.ir.ComputeEntry
-	}
 	dd := driver.GPUComputePipelineDesc{
 		Label: desc.Label,
 		Compute: driver.GPUShaderStage{
-			IR:         desc.Compute.Module.ir,
-			EntryPoint: entry,
+			IR:         ir,
+			EntryPoint: ir.ComputeEntry,
 		},
 		Layouts: layoutIDs,
 	}

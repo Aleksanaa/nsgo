@@ -111,6 +111,8 @@ func TestMain(m *testing.M) {
 
 要在不打开 GPU 设备的情况下检查着色器的各后端代码生成，可对 `*core.ShaderProgram`（来自 `core.CompileShader` 或 `core.CompileWGSL`）调用 `nsgotest.TranslateShader`，或对 `*gpu.ShaderModule`（来自 `gpu.CompileWGSL` 或 `gpu.CompileKage`）调用 `gpu.TranslateShaderModule`。片段着色器辅助函数返回包含 MSL、HLSL、GLSL 和 GLES 源码的 `nsgotest.ShaderSources`。管线辅助函数返回包含分阶段 MSL、HLSL、GLSL、GLES 和 WGSL 源码以及各后端独立错误的 `gpu.PipelineSources`。两者都会报告翻译错误，包括恢复的 translator panic，并在错误中标明失败的后端。
 
+WGSL 模块可以为同一个 GPU 阶段提供多个函数。用 `gpu.ShaderStage.EntryPoint` 为管线选择顶点、片段或计算函数；留空时使用该阶段声明的第一个函数。`gpu.TranslateShaderModule` 翻译默认入口；要测试其他入口，请创建管线并回读像素或缓冲区输出。
+
 `nsgotest.UpdaterState(core.UpdaterState{...})` 可在第一次渲染前设置更新器的能力和偏好，适用于无窗口测试及原生目标。通过 `app.Update` 提供每次检查的结果；偏好变更由测试模型处理，不访问更新源。
 
 无头测试通过 `app.EditMenu` 和 `app.EditMenuItems()` 检查编辑菜单，用 `app.ChooseEditAction(core.EditCopy)` 选择已提供的操作，用 `app.CloseEditMenu()` 关闭菜单；粘贴使用测试的剪贴板。`app.LongPressAt(selector, point)` 长按指定位置；无头测试中，`app.Touch(selector, point).Hold(duration)` 会在手指抬起之前触发长按，随后可用 `Move` 测试选区扫动。每次调用 `app.Touch(selector, point)` 都会分配递增的唯一 `Finger.ID()`，上报指针输入模态，并在 `Lift`、`LiftAt` 或 `Cancel` 之前与其他按住的手指并存；每次触摸事件都会列出当前所有按住的手指，只对发生变化的那根手指设置 `Changed`。这些菜单记录和操作选择检查模型行为，系统工具栏仍需原生验收。

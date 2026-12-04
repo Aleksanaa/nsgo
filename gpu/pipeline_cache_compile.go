@@ -13,7 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/shaderir/wgsl"
 )
 
-// TranslateShaderModule translates m into GPU shader sources for MSL, HLSL,
+// TranslateShaderModule translates m's default entry points to MSL, HLSL,
 // GLSL 3.30, GLSL ES 3.00, and WGSL without opening a GPU device. Any translator
 // error or recovered panic is recorded on the returned PipelineSources and
 // included in the returned error with the backend name.

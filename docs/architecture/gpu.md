@@ -413,9 +413,9 @@ Extending `internal/shaderir` and `internal/shader/wgsl` for full 3D pipelines k
 
 ### Required IR and front-end additions
 
-1. **Vertex and fragment entry points**:
-   - Accept `@vertex` and `@fragment` entry points in `internal/shader/wgsl` (and optional `Vertex` entry point in Kage `internal/shader`), compiling into `Program.VertexFunc` and `Program.FragmentFunc`. Reserve `@compute` for Stage 2.
-   - Support multiple entry points in one WGSL module so a vertex shader and fragment shader can share structs, constants, and helper functions in a single source string.
+1. **Vertex, fragment, and compute entry points**:
+   - Lower the named `@vertex`, `@fragment`, and `@compute` entries to the corresponding functions in `Program`. With no name, use the first entry of that stage in source order.
+   - The WGSL module shares helpers and resource declarations across entries. Alternative entries lower on first use, and a render pipeline using the same source lowers its selected fragment against its selected vertex outputs.
 2. **Vertex attribute locations and inter-stage varyings**:
    - Add explicit `Location uint32` metadata on `Attributes` and `Varyings` (`@location(N)`), plus interpolation qualifiers (`Perspective`, `Flat`, `Linear`) on varyings so integer attributes (bone indices, material IDs) and flat-shaded normals generate valid `flat` qualifiers in GLSL/MSL/HLSL.
 3. **Stage built-ins**:

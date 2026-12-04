@@ -705,7 +705,9 @@ type ColorTargetState struct {
 
 // ShaderStage names a compiled ShaderModule and its entry point function.
 type ShaderStage struct {
-	Module     *ShaderModule
+	Module *ShaderModule
+	// EntryPoint selects a function of this stage. An empty name selects the
+	// first entry point declared for the stage.
 	EntryPoint string
 }
 
