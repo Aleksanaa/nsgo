@@ -171,18 +171,19 @@ func (p *gamePlayer) preload() bool {
 	return true
 }
 
-// on registers fn for ctx's event method name; fn runs with the lock held, and not once the player released this context or failed.
+// on registers fn for ctx's event method name; fn runs with the lock held, through hostCallback, and not once the player released this context or failed.
 func (p *gamePlayer) on(name string, fn func(js.Value)) {
 	ctx := p.ctx
 	if ctx.Get(name).Type() != js.TypeFunction {
 		return
 	}
 	f := js.FuncOf(func(_ js.Value, args []js.Value) any {
-		p.audio.mu.Lock()
-		defer p.audio.mu.Unlock()
-		if p.ctx.Equal(ctx) && !p.failed {
-			fn(first(args))
-		}
+		arg := first(args)
+		p.audio.hostCallback(func() {
+			if p.ctx.Equal(ctx) && !p.failed {
+				fn(arg)
+			}
+		})
 		return nil
 	})
 	p.handlers[name] = f

@@ -16,7 +16,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-// standInAudioHost is a mini game's API for audio, answering asynchronously as hosts do: WebAudioContexts whose nodes record what was asked of them and whose decodeAudioData takes callbacks (a first byte 0xEE fails to decode; otherwise a byte is a tenth of a second of stereo at 1000 frames a second), InnerAudioContexts whose events tests emit, a FileSystemManager over files, and a request that fails for a URL with "missing" in it.
+// standInAudioHost is a mini game's API for audio, answering asynchronously as most hosts do (with api.synchronous set, InnerAudioContexts call their listeners from within the call that caused the event, as WeChat's developer tools do): WebAudioContexts whose nodes record what was asked of them and whose decodeAudioData takes callbacks (a first byte 0xEE fails to decode; otherwise a byte is a tenth of a second of stereo at 1000 frames a second), InnerAudioContexts whose events tests emit, a FileSystemManager over files, and a request that fails for a URL with "missing" in it.
 const standInAudioHost = `
 const later = (f) => setTimeout(f, 0)
 const api = { contexts: [], inners: [], files: {}, options: [], requests: [], env: { USER_DATA_PATH: 'wxfile://usr' } }
@@ -59,7 +59,7 @@ api.createInnerAudioContext = () => {
     c['on' + n] = (f) => { c.listeners[n] = f }
     c['off' + n] = () => { delete c.listeners[n] }
   }
-  c.emit = (n, arg) => later(() => c.listeners[n] && c.listeners[n](arg))
+  c.emit = (n, arg) => api.synchronous ? c.listeners[n] && c.listeners[n](arg) : later(() => c.listeners[n] && c.listeners[n](arg))
   c.play = () => { c.calls.push('play'); c.emit('Play') }
   c.pause = () => { c.calls.push('pause'); c.emit('Pause') }
   c.seek = (s) => { c.calls.push('seek ' + s); c.currentTime = s }
@@ -356,6 +356,27 @@ func TestMiniGamePlayerOverInnerAudioContext(t *testing.T) {
 	h.do(9, driver.AudioRequest{Command: driver.AudioClose})
 	if !c.Get("destroyed").Truthy() || h.api.Get("files").Get("wxfile://usr/nsgo-audio-1.wav").Truthy() {
 		t.Error("closing did not destroy the context and remove its file")
+	}
+}
+
+// TestMiniGamePlayerOnAHostThatCallsBackSynchronously checks a host whose InnerAudioContext calls onPlay and onPause from within play and pause, which Go calls with the lock held: the player hears of them once the call has returned, in order, instead of deadlocking on the lock.
+func TestMiniGamePlayerOnAHostThatCallsBackSynchronously(t *testing.T) {
+	h := newAudioHarness(t)
+	h.api.Set("synchronous", true)
+	wav := append([]byte("RIFF\x00\x00\x00\x00WAVE"), 1, 2, 3)
+	h.do(4, driver.AudioRequest{Command: driver.AudioOpen, Source: driver.ImageSource{Data: wav}})
+	h.do(4, driver.AudioRequest{Command: driver.AudioResume})
+	c := h.inner(0)
+	c.Set("duration", 3)
+	c.Call("emit", "Canplay")
+	h.wait(4, driver.AudioOpened)
+	h.wait(4, driver.AudioPlaying)
+	h.do(4, driver.AudioRequest{Command: driver.AudioPause})
+	letHostAnswer()
+	h.do(4, driver.AudioRequest{Command: driver.AudioResume})
+	letHostAnswer()
+	if paused, playing := h.count(4, driver.AudioPaused), h.count(4, driver.AudioPlaying); paused != 1 || playing != 2 {
+		t.Errorf("pause and resume reported %d pauses and %d plays, want 1 and 2: %+v", paused, playing, h.events)
 	}
 }
 

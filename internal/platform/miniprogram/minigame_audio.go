@@ -25,7 +25,7 @@ import (
 //
 // Go calls the host's APIs through the bridge (nsgoMP.api) rather than through a Web Audio AudioContext polyfilled on the global object Go runs in: the web backend's audio is DOM-bound and cannot be linked here anyway, and the host's objects already have the Web Audio node API this code uses, so a polyfill would only wrap decodeAudioData in a Promise. A mini game is under no autoplay policy, so audio starts activated, with no gesture gate. When the game goes to the background the sounds' context is suspended, playing players pause and outputs stop pumping; all of them carry on when it shows again, without reporting a pause, as the game's frames stop meanwhile too.
 //
-// Every host callback (decoding, InnerAudioContext events, the progress and pump timers) takes the surface's lock, which Mount, and so every ItemAudio, holds. Hosts answer asynchronously, so no callback runs inside a call made with the lock held.
+// Every host callback (decoding, InnerAudioContext events, the progress and pump timers) takes the surface's lock, which Mount, and so every ItemAudio, holds. Decoding, requests and timers answer asynchronously, and a voice's onended is cleared before it is stopped; an InnerAudioContext's events can come from within the call that caused them, so they reach the player through hostCallback, which never waits for the lock inside a call made with it held.
 
 // gameAudio owns one engine's decoded sounds, their playbacks, its players and its outputs.
 type gameAudio struct {
@@ -54,6 +54,49 @@ type gameAudio struct {
 	outputsMu     sync.Mutex
 	outputs       []*gameOutput
 	outputsHidden bool
+
+	// callbacksMu guards callbacks and draining, the host callbacks waiting for the surface's lock; it is never held while waiting for that lock or across a call to the host.
+	callbacksMu sync.Mutex
+	callbacks   []func()
+	draining    bool
+}
+
+// hostCallback runs fn with the lock held, for a host callback that may come synchronously from within a call Go made with the lock held: WeChat's developer tools call an InnerAudioContext's onPlay from within play. Waiting for the lock there would deadlock. So fn runs at once only when the lock is free and no earlier callback waits; otherwise it joins a queue that a goroutine carries out under the lock once the call has returned, in the order the callbacks came, as an asynchronous host's would.
+func (a *gameAudio) hostCallback(fn func()) {
+	a.callbacksMu.Lock()
+	if !a.draining && a.mu.TryLock() {
+		a.callbacksMu.Unlock()
+		defer a.mu.Unlock()
+		fn()
+		return
+	}
+	a.callbacks = append(a.callbacks, fn)
+	start := !a.draining
+	a.draining = true
+	a.callbacksMu.Unlock()
+	if start {
+		go a.drainCallbacks()
+	}
+}
+
+// drainCallbacks carries out the queued host callbacks with the lock held, including those they queue themselves.
+func (a *gameAudio) drainCallbacks() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for {
+		a.callbacksMu.Lock()
+		queued := a.callbacks
+		a.callbacks = nil
+		if len(queued) == 0 {
+			a.draining = false
+			a.callbacksMu.Unlock()
+			return
+		}
+		a.callbacksMu.Unlock()
+		for _, fn := range queued {
+			fn()
+		}
+	}
 }
 
 type gameSound struct {
