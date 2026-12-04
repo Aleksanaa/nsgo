@@ -767,7 +767,7 @@ func (m *addModule) planCopy(ctx context.Context, o addOptions, reqs []addReques
 			if err != nil {
 				return nil, fmt.Errorf("add: %w", err)
 			}
-			if err := validateCopyDestination(m.dir, destAbs, destRel, r.component, cur.explicit); err != nil {
+			if err := validateCopyDestination(m.dir, destRel, r.component, cur.explicit); err != nil {
 				return nil, fmt.Errorf("add: %w", err)
 			}
 		}
@@ -1266,7 +1266,7 @@ func resolveCopyDestination(modDir, cwd, baseDir, explicitDir, pkgName string, h
 	return destAbs, filepath.ToSlash(relPath), nil
 }
 
-func validateCopyDestination(modDir, destAbs, destRel, compName string, explicit bool) error {
+func validateCopyDestination(modDir, destRel, compName string, explicit bool) error {
 	// Refuse vendor, testdata, and any segment starting with '.' or '_'.
 	for seg := range strings.SplitSeq(destRel, "/") {
 		if seg == "" || seg == "." || seg == ".." {
@@ -2194,7 +2194,7 @@ func (p *copyPlan) vetCopies(ctx context.Context) error {
 
 	baseEnv := slices.Clone(p.m.listEnv)
 	if p.m.workspace != "" {
-		vetWork, err := writeShadowGoWork(vetParent, p.m.workspace, p.m.dir, vetModDir)
+		vetWork, err := writeShadowGoWork(vetParent, p.m.workspace, p.m.dir)
 		if err != nil {
 			return fmt.Errorf("add: %w", err)
 		}
@@ -2287,9 +2287,9 @@ func absolutizeModFileReplaces(raw []byte, modDir string) ([]byte, error) {
 }
 
 // writeShadowGoWork writes a temporary go.work replacing modDir's use entry
-// with vetModDir and resolving all other relative paths against the original
-// go.work's directory.
-func writeShadowGoWork(vetParent, origWork, modDir, vetModDir string) (string, error) {
+// with the parent's ./mod and resolving all other relative paths against the
+// original go.work's directory.
+func writeShadowGoWork(vetParent, origWork, modDir string) (string, error) {
 	raw, err := os.ReadFile(origWork)
 	if err != nil {
 		return "", err
@@ -2825,7 +2825,7 @@ func (p *copyPlan) apply(ctx context.Context) (retErr error) {
 		if c.isUpdate {
 			continue
 		}
-		if err := validateCopyDestination(p.m.dir, c.destAbs, c.destRel, c.compName, c.explicit); err != nil {
+		if err := validateCopyDestination(p.m.dir, c.destRel, c.compName, c.explicit); err != nil {
 			return fmt.Errorf("add: %w", err)
 		}
 		parent := filepath.Dir(c.destAbs)

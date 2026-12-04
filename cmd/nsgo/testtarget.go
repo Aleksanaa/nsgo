@@ -921,7 +921,7 @@ func buildTargetRunner(ctx context.Context, p *project, dir string, opts testOpt
 		}
 		return local(filepath.Join(dir, p.Name)), nil
 	case "web":
-		return webTestRunner(ctx, p, dir, opts)
+		return webTestRunner(ctx, p, dir)
 	case "ios":
 		return iosDeviceTestRunner(ctx, p, iOS, dir, opts)
 	case "ios_simulator":

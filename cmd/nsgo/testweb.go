@@ -60,7 +60,7 @@ WebAssembly.instantiateStreaming(fetch("app.wasm"), go.importObject)
 
 // webTestRunner serves the test build on this machine and runs each test
 // in a page of a headless browser, in a browser context of its own.
-func webTestRunner(ctx context.Context, p *project, dir string, opts testOptions) (targetRunner, error) {
+func webTestRunner(ctx context.Context, p *project, dir string) (targetRunner, error) {
 	if err := buildWeb(ctx, p, dir, true); err != nil {
 		return targetRunner{}, err
 	}
