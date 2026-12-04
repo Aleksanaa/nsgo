@@ -35,7 +35,7 @@ go tool nsgo build -target all examples/gallery     # 在 examples/gallery/dist 
 ```sh
 go tool nsgo check                 # 检查所有包
 go tool nsgo check -target all     # 改为检查所有可用的 Go/Xcode 目标
-go tool nsgo test                  # 运行所有包的测试
+go tool nsgo test -- -timeout=20m  # 运行所有包的测试
 go tool nsgo test -bench . ./core  # core 的基准测试
 (cd benchmark && go run ./runner)  # 与其他框架对比测量
 ```

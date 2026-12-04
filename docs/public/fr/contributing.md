@@ -35,7 +35,7 @@ go tool nsgo build -target all examples/gallery     # every platform's packages 
 ```sh
 go tool nsgo check                 # vet every package
 go tool nsgo check -target all     # vet every available Go/Xcode target instead
-go tool nsgo test                  # every package's tests
+go tool nsgo test -- -timeout=20m  # every package's tests
 go tool nsgo test -bench . ./core  # core's benchmarks
 (cd benchmark && go run ./runner)  # measure against other frameworks
 # capacity curve for NSGo's 600-cell grid, without rebuilding it

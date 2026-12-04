@@ -426,7 +426,8 @@ func linkedPackagesOf(t *testing.T, dir, goos, goarch, tags string) map[string]b
 // linkedPackagesAndSymbolsOf also keeps concrete linker symbols for optional backend methods.
 func linkedPackagesAndSymbolsOf(t *testing.T, dir, goos, goarch, tags string) (map[string]bool, map[string]bool) {
 	t.Helper()
-	cmd := exec.Command("go", "build", "-trimpath", "-tags="+tags, "-ldflags=-dumpdep", "-o", os.DevNull, dir)
+	// GOFLAGS= drops the caller's flags, so the build skips VCS stamping itself: it needs no VCS metadata, which a checkout copied without usable git state cannot give.
+	cmd := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-tags="+tags, "-ldflags=-dumpdep", "-o", os.DevNull, dir)
 	cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0", "GOFLAGS=")
 	var dump bytes.Buffer
 	cmd.Stderr = &dump
