@@ -372,7 +372,8 @@ function start(host = gameHost()) {
   const generator = random.createGenerator()
   let seeding = null
   const g = goGlobal(host, bridge, generator)
-  goExec(g, TextEncoder, TextDecoder, g.performance, g.crypto, { Instance: Object })
+  // wasm_exec.js only checks that run gets an instance. WeChat DevTools' simulator makes WXWebAssembly's instances in another realm, where instanceof Object is false, so any object passes (#3135).
+  goExec(g, TextEncoder, TextDecoder, g.performance, g.crypto, { Instance: { [Symbol.hasInstance]: (v) => v !== null && typeof v === 'object' } })
   const go = new g.Go()
   go.env = Object.assign({}, config.env, { NSGO_WASM: 'nsgoWasm' })
   const send = (...args) => {

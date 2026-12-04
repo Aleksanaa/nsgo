@@ -195,8 +195,12 @@ function require(name) {
     case './pixels.js': m = {}; break
     case './api.js': m = { globalOf() {}, apiOf() {} }; break
     case './atlas.js': m = function () {}; break
-    case './wasm_exec.js': m = function (g) {
-      g.Go = function () { this.importObject = {}; this.run = function () { log.push('run'); g.nsgoMP.ready(); window.g = g; return new Promise(function () {}) } }
+    case './wasm_exec.js': m = function (g, TextEncoder, TextDecoder, performance, crypto, WebAssembly) {
+      g.Go = function () { this.importObject = {}; this.run = function (instance) {
+        // Go's run starts with this check.
+        if (!(instance instanceof WebAssembly.Instance)) return Promise.reject(new Error('Go.run: WebAssembly.Instance expected'))
+        log.push('run'); g.nsgoMP.ready(); window.g = g; return new Promise(function () {})
+      } }
     }; break
     default: throw new Error('require ' + name)
   }
@@ -267,6 +271,29 @@ check(events.join('|') === '["gtouch",0,0,[[4,10,20]],[[4,10,20]]]|["gtouch",0,2
 game.stop()
 bridge.tick()
 check(frames.length === 1, 'a stopped game asked for a frame')`)
+}
+
+// TestMiniGameRunsAnInstanceFromAnotherRealm checks that Go runs an instance whose prototype chain is not this realm's, as WeChat DevTools' simulator gives (#3135); Object.create(null) stands in for it, as instanceof Object is false for both.
+func TestMiniGameRunsAnInstanceFromAnotherRealm(t *testing.T) {
+	vm := runRandomModule(t)
+	runJS(t, vm, `var testConfig = {}`)
+	loadMiniGameRuntime(t, vm)
+	runJS(t, vm, `var host = {
+  api: {}, screen: { width: 0, height: 0, getContext() { return { save() {}, restore() {}, fillRect() {} } } },
+  loadSubpackage() { return Promise.resolve() },
+  instantiate() { return Promise.resolve({ instance: Object.create(null) }) },
+  device() { return { width: 375, height: 812, pixelRatio: 3 } },
+  measure() { return 0 }, measureMetrics() { return null },
+  random: random.hostSource({ getRandomValues(o) { o.success({ randomValues: new Uint8Array(o.length).buffer }) } }),
+  setTimeout() { return 1 }, clearTimeout() {},
+  requestFrame() { return 1 }, cancelFrame() {},
+  on() {},
+}
+var game = null, failed = null
+minigame.start(host).then(function (gm) { game = gm }, function (e) { failed = e })`)
+	runJS(t, vm, `if (failed) throw failed
+check(game, 'the game did not start: ' + log.join())
+check(log.indexOf('run') >= 0, 'Go did not run: ' + log.join())`)
 }
 
 // TestMiniGameRuntimeLoadsSubpackagesLazily checks the bridge's lazy loading with a stand-in host: a subpackage loads once however many readers ask, every waiter hears when it has, and a failed load reaches every waiter as its reason and is tried again on the next read.
