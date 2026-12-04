@@ -2515,3 +2515,91 @@ func TestAfterEachRowFollowsRows(t *testing.T) {
 	check("replace and move", "once", "c c-1 b b-1")
 	check("replace and move", "twice", "c c-1 c-2 b b-1 b-2")
 }
+
+// TestWrapRegionWrapsWhatRegionsBuild builds wrap's node in place of each branch, fallback and row the regions build, under its scope so it goes as they change, chains a second WrapRegion around the first, gives AfterEachRow the row as built, and leaves other nodes as they were.
+func TestWrapRegionWrapsWhatRegionsBuild(t *testing.T) {
+	wrap := func(suffix string) func(*Scope, Node) Node {
+		return func(_ *Scope, built Node) Node {
+			if built == nil {
+				return nil
+			}
+			id := built
+			for {
+				g, ok := id.(Group)
+				if !ok {
+					break
+				}
+				id = g[0]
+			}
+			return Group{built, View{TestID: id.(View).TestID + suffix}}
+		}
+	}
+	for _, n := range []Node{View{}, Group{View{}}} {
+		if got, ok := WrapRegion(n, wrap("+")); ok || got == nil {
+			t.Errorf("WrapRegion took %T as a region", n)
+		}
+	}
+	var on *Signal[bool]
+	var items *Signal[[]string]
+	h := newHost(t, Size{Width: 100, Height: 400}, func(cx *Scope) Node {
+		on = NewSignal(cx, false)
+		items = NewSignalFunc(cx, []string{"a", "b"}, nil)
+		view := func(id string) func(*Scope) Node { return func(*Scope) Node { return View{TestID: id} } }
+		region := func(id string, n Node) Node {
+			wrapped, ok := WrapRegion(n, wrap("+"))
+			if !ok {
+				t.Fatalf("WrapRegion did not take %s", id)
+			}
+			return View{TestID: id, Children: []Node{wrapped}}
+		}
+		rows := Each(items.Get, func(s string) string { return s }, func(_ *Scope, item func() string, _ func() int) Node {
+			return View{TestID: item()}
+		})
+		rows, _ = AfterEachRow(rows, func(_ *Scope, row Node) Node { return View{TestID: row.(View).TestID + "-after"} })
+		twice, _ := WrapRegion(Show{When: on.Get, Then: view("then")}, wrap("+"))
+		twice, _ = WrapRegion(twice, wrap("*"))
+		return View{Children: []Node{
+			region("show", Show{When: on.Get, Then: view("then"), Else: view("else")}),
+			region("dynamic", Dynamic(func(*Scope) Node {
+				if on.Get() {
+					return View{TestID: "dyn"}
+				}
+				return nil
+			})),
+			region("try", Catch{Try: view("try"), Fallback: func(*Scope, error, func()) Node { return View{TestID: "unused"} }}),
+			region("fallback", Catch{Try: func(*Scope) Node { panic("broken") }, Fallback: func(*Scope, error, func()) Node { return View{TestID: "fb"} }}),
+			region("presence", Presence{When: on.Get, Then: view("then"), Else: view("else")}),
+			region("presence-of", PresenceOf[bool]{Key: on.Get, Content: func(_ *Scope, on bool) Node {
+				if on {
+					return View{TestID: "on"}
+				}
+				return View{TestID: "off"}
+			}}),
+			region("suspense", Suspense{Content: view("content"), Fallback: view("waiting")}),
+			region("each", rows),
+			View{TestID: "twice", Children: []Node{twice}},
+		}}
+	})
+	ids := func(id string) string {
+		var out []string
+		for _, n := range h.find(id).flatChildren() {
+			out = append(out, n.props.TestID)
+		}
+		return strings.Join(out, " ")
+	}
+	check := func(step string, want map[string]string) {
+		t.Helper()
+		h.commit()
+		for id, w := range want {
+			if got := ids(id); got != w {
+				t.Errorf("%s: %s holds %q, want %q", step, id, got, w)
+			}
+		}
+	}
+	check("off", map[string]string{"show": "else else+", "dynamic": "", "try": "try try+", "fallback": "fb fb+", "presence": "else else+",
+		"presence-of": "off off+", "suspense": "content content+", "each": "a a+ a-after b b+ b-after", "twice": ""})
+	on.Set(true)
+	items.Set([]string{"c", "a"})
+	check("on", map[string]string{"show": "then then+", "dynamic": "dyn dyn+", "presence": "then then+", "presence-of": "on on+",
+		"each": "c c+ c-after a a+ a-after", "twice": "then then+ then*"})
+}

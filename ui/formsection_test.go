@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -219,7 +220,7 @@ func TestFormSectionOverridesActualChildDividerInsets(t *testing.T) {
 	}
 }
 
-// TestFormSectionDividesRowsOfRegions gives each row a core.Show or core.Dynamic renders a hairline of its own, from where its title starts, and none for a branch that renders nothing, as When toggles, wherever the region sits among the rows.
+// TestFormSectionDividesRowsOfRegions gives each row a core.Show, core.Dynamic, core.Presence, core.PresenceOf, core.Catch, core.Suspense or a core.Each's row renders a hairline of its own, from where its title starts, and none for a branch that renders nothing, as When toggles, wherever the region sits among the rows.
 func TestFormSectionDividesRowsOfRegions(t *testing.T) {
 	headless(t)
 	var on *core.Signal[bool]
@@ -245,6 +246,36 @@ func TestFormSectionDividesRowsOfRegions(t *testing.T) {
 				Else: func(*core.Scope) core.Node {
 					return core.Group{FormRow{Title: "Sign in"}, FormRow{Title: "Create account"}}
 				}}}},
+			FormSection{TestID: "presence", Children: []core.Node{FormRow{Title: "Enabled"}, core.Presence{When: on.Get, Then: func(*core.Scope) core.Node {
+				return core.Group{FormRow{Title: "Interval"}, FormRow{Title: "Retry limit"}}
+			}}, FormRow{Title: "Account"}}},
+			FormSection{TestID: "presence-of", Children: []core.Node{FormRow{Title: "Enabled"}, core.PresenceOf[bool]{Key: on.Get, Content: func(_ *core.Scope, on bool) core.Node {
+				if on {
+					return FormRow{Title: "Shown"}
+				}
+				return nil
+			}}, FormRow{Title: "Account"}}},
+			FormSection{TestID: "try", Children: []core.Node{FormRow{Title: "Enabled"}, core.Catch{Try: func(*core.Scope) core.Node { return advanced() }}, FormRow{Title: "Account"}}},
+			FormSection{TestID: "fallback", Children: []core.Node{FormRow{Title: "Enabled"}, core.Catch{Try: func(*core.Scope) core.Node { panic("broken row") },
+				Fallback: func(*core.Scope, error, func()) core.Node {
+					return core.Group{FormRow{Title: "Retry"}, FormRow{Title: "Report"}}
+				}}, FormRow{Title: "Account"}}},
+			FormSection{TestID: "each", Children: []core.Node{FormRow{Title: "Enabled"}, core.Each(func() []string { return []string{"a", "b"} }, func(s string) string { return s },
+				func(_ *core.Scope, item func() string, _ func() int) core.Node {
+					return core.Show{When: on.Get, Then: func(*core.Scope) core.Node { return FormRow{Title: item()} }}
+				}), FormRow{Title: "Account"}}},
+			// Content reads a resource that never loads, so it stays hidden, its hairlines with it, and only Fallback's rows count.
+			FormSection{TestID: "suspense", Children: []core.Node{FormRow{Title: "Enabled"}, core.Suspense{
+				Content: func(cx *core.Scope) core.Node {
+					r := core.NewResource(cx, nil, func(ctx context.Context, _ struct{}, _ core.ResourceInfo) (string, error) {
+						<-ctx.Done()
+						return "", ctx.Err()
+					})
+					return core.Group{FormRow{Title: "Loaded", Value: func() string { v, _ := r.Get(); return v }}, FormRow{Title: "Loaded too"}}
+				},
+				Fallback: func(*core.Scope) core.Node { return advanced() },
+			}, FormRow{Title: "Account"}}},
+			FormSection{TestID: "content", Children: []core.Node{FormRow{Title: "Enabled"}, core.Suspense{Content: func(*core.Scope) core.Node { return advanced() }}, FormRow{Title: "Account"}}},
 		}}
 	})
 	card := func(id string) *nsgotest.View { return app.FindMounted("id:" + id).Children[0] }
@@ -257,8 +288,10 @@ func TestFormSectionDividesRowsOfRegions(t *testing.T) {
 			}
 		}
 	}
-	hidden := map[string]string{"middle": "r|r", "last": "r", "first": "r", "dynamic": "r|r", "else": "r|r"}
-	shown := map[string]string{"middle": "r|r|r|r", "last": "r|r|r", "first": "r|r|r", "dynamic": "r|r|r", "else": ""}
+	hidden := map[string]string{"middle": "r|r", "last": "r", "first": "r", "dynamic": "r|r", "else": "r|r", "presence": "r|r", "presence-of": "r|r",
+		"try": "r|r", "fallback": "r|r|r|r", "each": "r|r", "suspense": "r|r", "content": "r|r"}
+	shown := map[string]string{"middle": "r|r|r|r", "last": "r|r|r", "first": "r|r|r", "dynamic": "r|r|r", "else": "", "presence": "r|r|r|r", "presence-of": "r|r|r",
+		"try": "r|r|r|r", "fallback": "r|r|r|r", "each": "r|r|r|r", "suspense": "r|r|r|r", "content": "r|r|r|r"}
 	check("hidden", hidden)
 	app.Post(func() { on.Set(true) })
 	check("shown", shown)

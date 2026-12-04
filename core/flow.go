@@ -42,7 +42,7 @@ func Each[T any, K comparable](items func() []T, key func(T) K,
 	return &each[T, K]{items: items, key: key, row: row}
 }
 
-// AfterEachRow returns a copy of node, an Each, that builds after's node after each of its rows, from the node the row built and under the row's scope, so it moves and goes with its row. For any other node it returns node and false. ui.FormSection hangs a hairline below each row of an Each with it.
+// AfterEachRow returns a copy of node, an Each, that builds after's node after each of its rows, from the node the row built and under the row's scope, so it moves and goes with its row. For any other node it returns node and false. WrapRegion builds a node in place of each row instead.
 func AfterEachRow(node Node, after func(cx *Scope, row Node) Node) (Node, bool) {
 	if e, ok := node.(afterRows); ok {
 		return e.withAfter(after), true
@@ -54,12 +54,79 @@ type afterRows interface {
 	withAfter(func(cx *Scope, row Node) Node) Node
 }
 
+// WrapRegion returns a copy of node, a region that builds its nodes as it runs (Show, Dynamic, Catch, Presence, PresenceOf, Suspense or Each), that builds wrap's node in place of each node it builds: a branch, a fallback or a row, under the scope that node is built in, so what wrap adds comes, goes and moves with it. For any other node, Group included, it returns node and false. ui.FormSection hangs a hairline below each row the regions among its children render with it, and none for a branch that renders nothing.
+func WrapRegion(node Node, wrap func(cx *Scope, built Node) Node) (Node, bool) {
+	if r, ok := node.(wrapsBuilt); ok {
+		return r.wrapBuilt(wrap), true
+	}
+	return node, false
+}
+
+type wrapsBuilt interface {
+	wrapBuilt(wrap func(cx *Scope, built Node) Node) Node
+}
+
+// wrapBuild is build with wrap applied to what it builds, nil for nil.
+func wrapBuild(build func(cx *Scope) Node, wrap func(cx *Scope, built Node) Node) func(cx *Scope) Node {
+	if build == nil {
+		return nil
+	}
+	return func(cx *Scope) Node { return wrap(cx, build(cx)) }
+}
+
+func (d Dynamic) wrapBuilt(wrap func(cx *Scope, built Node) Node) Node {
+	return Dynamic(wrapBuild(d, wrap))
+}
+
+func (s Show) wrapBuilt(wrap func(cx *Scope, built Node) Node) Node {
+	s.Then, s.Else = wrapBuild(s.Then, wrap), wrapBuild(s.Else, wrap)
+	return s
+}
+
+func (c Catch) wrapBuilt(wrap func(cx *Scope, built Node) Node) Node {
+	c.Try = wrapBuild(c.Try, wrap)
+	if fallback := c.Fallback; fallback != nil {
+		c.Fallback = func(cx *Scope, err error, reset func()) Node { return wrap(cx, fallback(cx, err, reset)) }
+	}
+	return c
+}
+
+func (p Presence) wrapBuilt(wrap func(cx *Scope, built Node) Node) Node {
+	p.Then, p.Else = wrapBuild(p.Then, wrap), wrapBuild(p.Else, wrap)
+	return p
+}
+
+func (p PresenceOf[K]) wrapBuilt(wrap func(cx *Scope, built Node) Node) Node {
+	if content := p.Content; content != nil {
+		p.Content = func(cx *Scope, key K) Node { return wrap(cx, content(cx, key)) }
+	}
+	return p
+}
+
+func (s Suspense) wrapBuilt(wrap func(cx *Scope, built Node) Node) Node {
+	s.Content, s.Fallback = wrapBuild(s.Content, wrap), wrapBuild(s.Fallback, wrap)
+	return s
+}
+
+// wrapBuilt wraps each row; AfterEachRow's after still receives the node the row built, before wrap.
+func (e *each[T, K]) wrapBuilt(wrap func(cx *Scope, built Node) Node) Node {
+	c := *e
+	if prev := e.wrap; prev != nil {
+		c.wrap = func(cx *Scope, row Node) Node { return wrap(cx, prev(cx, row)) }
+	} else {
+		c.wrap = wrap
+	}
+	return &c
+}
+
 type each[T any, K comparable] struct {
 	items func() []T
 	key   func(T) K
 	row   func(cx *Scope, item func() T, index func() int) Node
 	// after builds what follows each row (AfterEachRow).
 	after func(cx *Scope, row Node) Node
+	// wrap builds what is mounted in place of each row (WrapRegion).
+	wrap func(cx *Scope, row Node) Node
 }
 
 func (e *each[T, K]) withAfter(after func(cx *Scope, row Node) Node) Node {
@@ -113,7 +180,11 @@ func (e *each[T, K]) mount(t *Tree, region *node, owner *Scope) {
 					item, index := r.item.Get, r.index.Get
 					t.within(r.scope, func() {
 						row := e.row(r.scope, item, index)
-						t.mount(r.scope, r.node, row)
+						mounted := row
+						if e.wrap != nil {
+							mounted = e.wrap(r.scope, row)
+						}
+						t.mount(r.scope, r.node, mounted)
 						if e.after != nil {
 							t.mount(r.scope, r.node, e.after(r.scope, row))
 						}
