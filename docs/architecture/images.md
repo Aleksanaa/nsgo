@@ -61,6 +61,22 @@ On a Pixel 3 XL running Android 12, a 960 × 540 image view rewrote 2,073,600 by
 | Android | `PixelCopy` copies the region from the activity window (or via `PixelCopy.Request.Builder.ofWindow(View)` on API 34+ for overlay windows, with a `Canvas` + `TextureView.getBitmap()` fallback on API < 34), including `ShaderEffect` and `GpuView` surfaces. The Java runtime encodes it off the UI thread and returns the PNG over the pipe. |
 | Web | Before painting, WebGPU `gpu.View`s copy their retained last-presented swapchain texture into the canvas's current drawing buffer (WebGL 2 keeps `preserveDrawingBuffer: true`) and the surface redraws its shaders in the same animation callback. The DOM painter paints into a 2D canvas and encodes via asynchronous `toBlob`. Canvas, shader output, GPU views, readable images and ordinary fields render. Embedded frames, unreadable images and CSS effects outside the painter's coverage are omitted. |
 
+A `WebView` captures as what covers its rectangle in the window: a view outside the window or scrolled out of sight has no visible pixels and fails, one under another view captures that view, and one on a hidden window fails on macOS and captures nothing of the page on the web, which omits embedded frames.
+
+### Snapshotting a web view
+
+`Ref.Snapshot` has the web view render its page instead, through `ItemWebCommand` with `WebSnapshotPage` and a `WebSnapshot` in `Data`, answered as `ItemCapture` is (`CaptureResult`), and refused under `Access` or confinement as capture is. `FullPage` renders the whole document, else the viewport, both at the surface's pixel scale.
+
+| Target | Viewport | Whole document | A view outside the window or covered |
+| --- | --- | --- | --- |
+| macOS, iOS | `WKWebView takeSnapshotWithConfiguration:` | `createPDFWithConfiguration:`, one page as tall as the document, drawn with Core Graphics | Renders, in WebKit's web process |
+| Windows | DevTools `Page.captureScreenshot` | The same with `captureBeyondViewport` and a clip of `Page.getLayoutMetrics`'s `cssContentSize` | Covered renders; WebView2 paints only a shown controller, so a view NSGo hides, sized zero or outside the window's visible part fails |
+| Linux | `webkit_web_view_get_snapshot` with `WEBKIT_SNAPSHOT_REGION_VISIBLE` | `WEBKIT_SNAPSHOT_REGION_FULL_DOCUMENT` | Renders, in WebKit's web process |
+| Android | The `WebView` drawn into a bitmap of its size, encoded off the UI thread | `CodeUnavailable`: drawing beyond the viewport needs `WebView.enableSlowWholeDocumentDraw`, which slows every web view of the process and must precede the first | Renders while it has a size |
+| Web, mini programs, HarmonyOS, tvOS, watchOS, terminals | `CodeUnavailable` | `CodeUnavailable` | |
+
+The web cannot read a cross-origin frame's pixels, and HarmonyOS's ArkWeb snapshot is not bridged yet. Android needs a runtime that sets `capWebSnapshot` in the environment's fifth capability byte; Go answers an older runtime's snapshots unavailable. Headless `nsgotest` answers through `App.SnapshotWeb`.
+
 PNG encoding runs on a worker or via the browser's asynchronous `toBlob`. The platform thread still computes geometry and, on some backends, snapshots or copies the frame. Headless `nsgotest` answers `Scope.Capture` through `App.CaptureSurface`, reporting `CodeUnavailable` when nil.
 
 ## Size, prefetch and keeping

@@ -231,11 +231,12 @@ const (
 	WebInjectJavaScript
 	WebSendInput
 	WebLoad
+	WebSnapshot
 )
 
 // WebCommand records what the app asked a web view to do. Value is a
-// message or script. WebLoad's Data is a *core.WebSource and WebSendInput's
-// is a *core.WebInput.
+// message or script. WebLoad's Data is a *core.WebSource, WebSendInput's
+// a *core.WebInput and WebSnapshot's a *core.WebSnapshot.
 type WebCommand struct {
 	Command WebCommandKind
 	Value   string
@@ -251,6 +252,7 @@ var webCommandKinds = map[driver.WebCommand]WebCommandKind{
 	driver.WebInjectJavaScript: WebInjectJavaScript,
 	driver.WebSendInput:        WebSendInput,
 	driver.WebLoad:             WebLoad,
+	driver.WebSnapshotPage:     WebSnapshot,
 }
 
 // animate steps the animator and any running layout motions to the clock and records the values they moved.
@@ -787,6 +789,15 @@ func (a *App) apply(b *driver.MountBatch) {
 			v.Web = webConfig(*it.Web)
 		case driver.ItemWebCommand:
 			v.WebCommands = append(v.WebCommands, WebCommand{Command: webCommandKinds[it.WebCommand], Value: it.Value, Data: it.Data})
+			if it.WebCommand == driver.WebSnapshotPage && a.target == nil {
+				opts, _ := it.Data.(*driver.WebSnapshot)
+				if a.SnapshotWeb != nil && opts != nil {
+					data, err := a.SnapshotWeb(v, *opts)
+					a.post(driver.CaptureResult(it.Count, data, err))
+				} else {
+					a.post(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoWebSnapshot})
+				}
+			}
 		case driver.ItemVideo:
 			enabled := v.Video.PictureInPicture
 			v.Video = videoConfig(*it.Video)

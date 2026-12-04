@@ -54,6 +54,27 @@ final class SurfaceCapture {
         }
     }
 
+    /** Draws view, scrolled as it is, into a bitmap of its size and encodes it away from the UI thread. */
+    static void drawScrolled(View view, BiConsumer<byte[], String> done) {
+        Bitmap bitmap = Bitmap.createBitmap(view.getWidth(), view.getHeight(), Bitmap.Config.ARGB_8888);
+        try {
+            Canvas canvas = new Canvas(bitmap);
+            canvas.translate(-view.getScrollX(), -view.getScrollY());
+            view.draw(canvas);
+        } catch (RuntimeException error) {
+            bitmap.recycle();
+            done.accept(null, "android: drawing the view failed (" + error.getMessage() + ")");
+            return;
+        }
+        worker().post(() -> {
+            try {
+                encode(bitmap, done);
+            } finally {
+                bitmap.recycle();
+            }
+        });
+    }
+
     private static Rect bounds(View view) {
         Matrix matrix = new Matrix();
         view.transformMatrixToGlobal(matrix);

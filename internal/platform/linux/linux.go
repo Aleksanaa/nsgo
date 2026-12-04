@@ -1755,8 +1755,13 @@ func (w *window) apply(b *driver.MountBatch) {
 				wh.configure(w, v, it.Web)
 			}
 		case driver.ItemWebCommand:
+			data := it.Data
+			if it.WebCommand == driver.WebSnapshotPage {
+				opts, _ := it.Data.(*driver.WebSnapshot)
+				data = &webSnapshotRequest{count: it.Count, opts: opts}
+			}
 			if wh := webViews.Load(); wh != nil {
-				wh.command(w, v, it.WebCommand, it.Value, it.Data)
+				wh.command(w, v, it.WebCommand, it.Value, data)
 			}
 		case driver.ItemVideo:
 			if vh := videos.Load(); vh != nil {

@@ -630,6 +630,8 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem) {
 			}
 		case driver.WebSendInput:
 			// Env.CanSendInput is false on HarmonyOS.
+		case driver.WebSnapshotPage:
+			m.s.dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoWebSnapshot})
 		default:
 			m.o.op("wcmd", it.ID).num(float64(it.WebCommand)).str(it.Value)
 		}

@@ -159,6 +159,12 @@ func writeWebCommand(w *writer, it *driver.MountItem) {
 	} else {
 		w.str(it.Value)
 	}
+	if it.WebCommand == driver.WebSnapshotPage {
+		// The request and its flags follow the value, which only a runtime that sets capWebSnapshot reads.
+		opts, _ := it.Data.(*driver.WebSnapshot)
+		w.u32(it.Count)
+		w.flags(opts != nil && opts.FullPage)
+	}
 }
 
 func writeVideo(w *writer, c *driver.VideoConfig) {

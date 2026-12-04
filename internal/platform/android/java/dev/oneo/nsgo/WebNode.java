@@ -31,6 +31,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
@@ -634,6 +635,19 @@ final class WebNode {
                 break;
             default:
         }
+    }
+
+    /** Renders the page's viewport, as the WebView draws it into a bitmap of its own size, whether or not the window shows it, and encodes it away from the UI thread. The whole document needs WebView.enableSlowWholeDocumentDraw, which slows every web view in the process and must come before the first is made, so it answers Protocol.NO_WEB_SNAPSHOT. */
+    void snapshot(boolean full, BiConsumer<byte[], String> done) {
+        if (full) {
+            done.accept(null, Protocol.NO_WEB_SNAPSHOT);
+            return;
+        }
+        if (destroyed || view.getWidth() <= 0 || view.getHeight() <= 0) {
+            done.accept(null, "android: the web view has no size");
+            return;
+        }
+        SurfaceCapture.drawScrolled(view, done);
     }
 
     /** Stops the page and frees the WebView. */

@@ -34,4 +34,12 @@ public class View {
     public void setHorizontalScrollBarEnabled(boolean enabled) {}
 
     public void setOnTouchListener(OnTouchListener l) {}
+
+    public int getWidth() {
+        return 0;
+    }
+
+    public int getHeight() {
+        return 0;
+    }
 }

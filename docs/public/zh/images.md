@@ -56,6 +56,8 @@ Apple 平台、Android、Windows、Linux 和 Web 直接更新像素图片，微�
 
 截图取视图边界内可见的表面像素，包含 `core.Canvas`、`core.ShaderEffect`、原生视图和 `gpu.View` 内容。macOS、iOS、tvOS、Windows、Linux、Android（活动窗口与悬浮窗）和 Web 支持截图。Web 将应用 DOM 绘制到画布中，包含 NSGo 着色器与 GPU 视图的输出，省略嵌入的框架、无法读取的图片和部分 CSS 效果。
 
+截图取窗口显示的内容，所以位于窗口外、滚出视野或被遮挡的 `WebView` 截到的是遮挡它的内容，且只有页面在屏幕上的部分。对网页视图的 `Ref` 调用 `ref.Snapshot(core.WebSnapshot{FullPage: true}, done)` 则由网页视图自己渲染页面：设置 `FullPage` 时为整个文档，否则为视口，按表面像素比例生成，视图被遮挡或位于窗口外时同样可用。macOS、iOS、Windows、Linux 和 Android 支持，其中 Android 只渲染视口；Windows 只渲染在窗口中显示的视图；Web、小程序、HarmonyOS、tvOS 和 watchOS 返回 `core.CodeUnavailable`。受 `Access` 约束的网页视图会被拒绝，与截图相同。[网页视图快照](https://github.com/nsgo-dev/nsgo/blob/main/docs/architecture/images.md#snapshotting-a-web-view)
+
 ## 资源与像素密度
 
 `resources/` 下的文件随应用一起发布。`core.Src("asset:images/cover.png")` 加载其中一个，`Scales: core.ScalesOf(1, 2, 3)` 按屏幕像素比选择 `cover.png`、`cover@2x.png` 或 `cover@3x.png`。`cx.ResolveImage(src)` 返回 core 按当前屏幕像素比实际挂载的来源，便于工具对真正显示的文件做事；`core.PickImageScale(src, ratio)` 是同一规则，供调用方用自己的比例计算。

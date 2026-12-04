@@ -235,6 +235,8 @@ type surface struct {
 	captures atomic.Bool
 	// webSubresources is set once the runtime's environment says it reads a web view's subresource policy (capWebSubresources); until then Go loads no page in a view that has one.
 	webSubresources atomic.Bool
+	// webSnapshots is set once the runtime's environment says it renders a web view's page for a WebSnapshot command (capWebSnapshot); until then Go answers snapshots unavailable.
+	webSnapshots atomic.Bool
 	// videoPiP is set once the runtime's environment says it answers native video PiP commands (capVideoPiP); until then Go reports PiP unsupported.
 	videoPiP atomic.Bool
 	// folderHandles is set once the runtime's environment says it keeps opened document descriptors across folder reads (capFolderHandles).
@@ -579,6 +581,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			env, third, fourth := readEnvironmentCapabilities(&r)
 			fifth := readFifthCapabilities(&r)
 			s.webSubresources.Store(fifth&capWebSubresources != 0)
+			s.webSnapshots.Store(fifth&capWebSnapshot != 0)
 			s.extendedMessages.Store(third&capExtendedMessages != 0)
 			s.fetchToFile.Store(third&capFetchToFile != 0)
 			s.playUpdates.Store(third&capPlayUpdates != 0)
@@ -1251,6 +1254,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) {
 	b = filterAuthSessions(s.authSessions.Load(), b, func(ev driver.Event) { s.dispatchTo(v.id, ev) })
 	b = filterCaptures(s.captures.Load(), b, func(ev driver.Event) { s.dispatchTo(v.id, ev) })
 	b = filterWebSubresources(s.webSubresources.Load(), b, func(ev driver.Event) { s.dispatchTo(v.id, ev) })
+	b = filterWebSnapshots(s.webSnapshots.Load(), b, func(ev driver.Event) { s.dispatchTo(v.id, ev) })
 	b = s.withoutUpdateChecks(v.id, withoutDesktopItems(b))
 	if wh := webViews.Load(); wh != nil {
 		b = wh.withoutCookies(s, v.id, b)

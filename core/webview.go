@@ -571,6 +571,38 @@ func (r *Ref) Evaluate(script string, done func(json string, err error)) {
 	r.webCommand(driver.WebInjectJavaScript, driver.WebEvaluateScript(script, marker))
 }
 
+// Snapshot renders the web view's page to a PNG at the surface's pixel scale, the whole document with opts.FullPage, else its viewport, and calls done on the engine's goroutine. The web view renders the page itself rather than the window's pixels, so it works while the view is covered or outside the window; a hidden or zero-sized view's support differs by target (docs/architecture/images.md). Targets that cannot render a page, the web, mini programs, HarmonyOS, watchOS and terminals among them, answer with CodeUnavailable. A web view held to Access or confined, as Scope.Capture's are, is refused.
+func (r *Ref) Snapshot(opts WebSnapshot, done func(png []byte, err error)) {
+	if done == nil {
+		return
+	}
+	if r.n == nil || r.n.deleted || r.n.web == nil {
+		done(nil, errors.New("nsgo: Snapshot on no web view"))
+		return
+	}
+	owner := r.n.owner
+	if accessOf(owner) != nil || confinement(owner) != nil {
+		owner.Post(func() { done(nil, AccessDenied("capture", "")) })
+		return
+	}
+	item := driver.MountItem{Kind: driver.ItemWebCommand, ID: r.n.id, WebCommand: driver.WebSnapshotPage, Data: &opts}
+	r.t.requestFor(owner, item, func(ev driver.Event) {
+		switch ev.Text {
+		case driver.NoWebSnapshot:
+			done(nil, Unavailable(ev.Text))
+		case "":
+			data, _ := ev.Data.([]byte)
+			if len(data) == 0 {
+				done(nil, errors.New("nsgo: the web view rendered no pixels"))
+				return
+			}
+			done(data, nil)
+		default:
+			done(nil, errors.New(ev.Text))
+		}
+	})
+}
+
 // answerEval hands a page's answer to the Evaluate it is for, and
 // reports whether text was one.
 func (t *Tree) answerEval(n *node, text string) bool {

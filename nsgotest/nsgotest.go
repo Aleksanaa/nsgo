@@ -391,6 +391,8 @@ type App struct {
 	// or an error. target is the captured *View, or nil for the whole surface.
 	// When nil, headless capture answers core.CodeUnavailable.
 	CaptureSurface func(target *View) ([]byte, error)
+	// SnapshotWeb answers headless core.Ref.Snapshot requests of the web view target with PNG bytes or an error. When nil, headless snapshots answer core.CodeUnavailable.
+	SnapshotWeb func(target *View, opts core.WebSnapshot) ([]byte, error)
 	// LookUps are the dictionary panels the app showed (desktop.LookUp), oldest first, where the environment sets CanLookUp.
 	LookUps []LookUp
 	// ReviewRequests counts the in-app store rating prompts the app asked for (core.Scope.RequestReview), where the environment sets CanRequestReview.

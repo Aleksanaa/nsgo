@@ -1762,8 +1762,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             Protocol.writeString(d, first.openedURL);
             // The third capability byte's bits are all taken: a fourth ends the environment, where readEnvironment reads it only if a runtime wrote it. Its bits: Protocol.CAP_EXTENDED_SENSORS, Protocol.CAP_AUTH_SESSION, Protocol.CAP_VIDEO_PIP, Protocol.CAP_CAPTURE, Protocol.CAP_FOLDER_HANDLES, Protocol.CAP_FOLDER_PERSIST, Protocol.CAP_FETCH_NO_REDIRECT and Protocol.CAP_DATA_SYNC.
             d.writeByte(Protocol.CAP_EXTENDED_SENSORS | Protocol.CAP_AUTH_SESSION | Protocol.CAP_VIDEO_PIP | Protocol.CAP_CAPTURE | Protocol.CAP_FOLDER_HANDLES | Protocol.CAP_FOLDER_PERSIST | Protocol.CAP_FETCH_NO_REDIRECT | Protocol.CAP_DATA_SYNC);
-            // The fourth's bits are all taken too: a fifth ends the environment. Its bits: Protocol.CAP_WEB_SUBRESOURCES.
-            d.writeByte(Protocol.CAP_WEB_SUBRESOURCES);
+            // The fourth's bits are all taken too: a fifth ends the environment. Its bits: Protocol.CAP_WEB_SNAPSHOT and Protocol.CAP_WEB_SUBRESOURCES.
+            d.writeByte(Protocol.CAP_WEB_SNAPSHOT | Protocol.CAP_WEB_SUBRESOURCES);
         } catch (IOException impossible) {
             throw new AssertionError(impossible);
         }
@@ -2400,19 +2400,23 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
     private void capture(int count, View target) {
         Activity activity = activity();
-        SurfaceCapture.take(primary == null && activity != null ? activity.getWindow() : null, this, target, (png, error) -> {
-            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-            DataOutputStream out = new DataOutputStream(bytes);
-            try {
-                out.writeInt(surface);
-                out.writeInt(count);
-                Protocol.writeString(out, error);
-                if (png != null) out.write(png);
-                write(Protocol.CAPTURE_REPLY, bytes.toByteArray());
-            } catch (IOException impossible) {
-                throw new AssertionError(impossible);
-            }
-        });
+        SurfaceCapture.take(primary == null && activity != null ? activity.getWindow() : null, this, target,
+                (png, error) -> captureReply(count, png, error));
+    }
+
+    /** Answers ITEM_CAPTURE or WEB_SNAPSHOT count with png, or error when it is not "". */
+    private void captureReply(int count, byte[] png, String error) {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(bytes);
+        try {
+            out.writeInt(surface);
+            out.writeInt(count);
+            Protocol.writeString(out, error);
+            if (png != null) out.write(png);
+            write(Protocol.CAPTURE_REPLY, bytes.toByteArray());
+        } catch (IOException impossible) {
+            throw new AssertionError(impossible);
+        }
     }
 
     void write(int kind, byte[] payload) {
@@ -4487,6 +4491,15 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 String value = Protocol.readString(in);
                 if (command == Protocol.WEB_LOAD) {
                     n.web.command(command, value, Protocol.readString(in), Protocol.readString(in));
+                } else if (command == Protocol.WEB_SNAPSHOT) {
+                    int count = in.readInt();
+                    boolean full = Protocol.flag(in.readUnsignedByte(), 0);
+                    WebNode web = n.web;
+                    if (web == null) {
+                        captureReply(count, null, "android: the view shows no web page");
+                    } else {
+                        web.snapshot(full, (png, error) -> captureReply(count, png, error));
+                    }
                 } else {
                     n.web.command(command, value, null, null);
                 }

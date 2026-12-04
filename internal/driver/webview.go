@@ -477,7 +477,17 @@ const (
 	WebSendInput
 	// WebLoad loads the WebSource in Data, even when it equals the current source. The current WebConfig's request headers still apply.
 	WebLoad
+	// WebSnapshotPage renders the page to a PNG, as Data, a *WebSnapshot, asks, and answers Count with EventFiles (CaptureResult), or with NoWebSnapshot where the platform cannot.
+	WebSnapshotPage
 )
+
+// WebSnapshot is what a WebSnapshot command renders: the page's whole document when FullPage is set, else its viewport, either at the surface's pixel scale.
+type WebSnapshot struct {
+	FullPage bool
+}
+
+// NoWebSnapshot is how a platform that cannot render a web view's page reports it.
+const NoWebSnapshot = "this platform cannot render a web view's page"
 
 // WebInput is input a web view's page takes as the user's hands give it:
 // its events are trusted (isTrusted), which no script it runs can make.

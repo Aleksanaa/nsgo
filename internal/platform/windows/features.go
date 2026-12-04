@@ -3,6 +3,7 @@
 package windows
 
 import (
+	"errors"
 	"sync/atomic"
 	"time"
 
@@ -254,8 +255,17 @@ func (*window) EnableWebView() {
 			v.web.configure(c)
 		},
 		command: func(v *view, it *driver.MountItem) {
+			data := it.Data
+			if it.WebCommand == driver.WebSnapshotPage {
+				opts, _ := it.Data.(*driver.WebSnapshot)
+				if v.web == nil || opts == nil {
+					v.window.engine.Dispatch(driver.CaptureResult(it.Count, nil, errors.New("windows: the view shows no web page")))
+					return
+				}
+				data = &webSnapshotRequest{count: it.Count, opts: *opts}
+			}
 			if v.web != nil {
-				v.web.command(it.WebCommand, it.Value, it.Data)
+				v.web.command(it.WebCommand, it.Value, data)
 			}
 		},
 		restyle: func(v *view) {

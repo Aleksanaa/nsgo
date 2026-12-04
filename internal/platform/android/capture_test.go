@@ -110,7 +110,58 @@ func TestWebSubresourcesCapabilityGate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !regexp.MustCompile(`d\.writeByte\(Protocol\.CAP_WEB_SUBRESOURCES\);`).Match(view) {
+	if !regexp.MustCompile(`d\.writeByte\([^;]*Protocol\.CAP_WEB_SUBRESOURCES[^;]*\);`).Match(view) {
+		t.Error("NsgoView.environment does not write the fifth capability byte")
+	}
+}
+
+// TestWebSnapshotCapabilityGate answers WebSnapshot commands unavailable for a runtime built before WebNode.snapshot, which would read them and never answer, passes them to one that sets capWebSnapshot in the environment's fifth byte, and holds Protocol.java's constants to Go's.
+func TestWebSnapshotCapabilityGate(t *testing.T) {
+	snapshot := driver.MountItem{Kind: driver.ItemWebCommand, ID: 3, WebCommand: driver.WebSnapshotPage, Count: 9, Data: &driver.WebSnapshot{FullPage: true}}
+	batch := &driver.MountBatch{Items: []driver.MountItem{
+		{Kind: driver.ItemWebCommand, ID: 3, WebCommand: driver.WebReload},
+		snapshot,
+	}}
+	var answers []driver.Event
+	out := filterWebSnapshots(false, batch, func(ev driver.Event) { answers = append(answers, ev) })
+	if len(batch.Items) != 2 || len(out.Items) != 1 || out.Items[0].WebCommand != driver.WebReload {
+		t.Fatalf("an older runtime received a snapshot, or the original batch changed: %+v", out.Items)
+	}
+	if len(answers) != 1 || answers[0].Kind != driver.EventFiles || answers[0].Count != 9 || answers[0].Text != driver.NoWebSnapshot {
+		t.Fatalf("answers %+v, want EventFiles 9 with driver.NoWebSnapshot", answers)
+	}
+	if filterWebSnapshots(true, batch, func(driver.Event) { t.Fatal("a capable runtime's snapshot was answered in Go") }) != batch {
+		t.Fatal("a capable runtime's batch was copied")
+	}
+
+	for _, c := range []struct {
+		tail []byte
+		want byte
+	}{{nil, 0}, {[]byte{capWebSnapshot}, capWebSnapshot}} {
+		r := reader{c.tail}
+		if got := readFifthCapabilities(&r); got != c.want || len(r.buf) != 0 {
+			t.Errorf("fifth byte %v: read %d, want %d", c.tail, got, c.want)
+		}
+	}
+
+	protocol, err := os.ReadFile("java/dev/oneo/nsgo/Protocol.java")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{
+		`static final int CAP_WEB_SNAPSHOT = (\d+);`:    strconv.Itoa(capWebSnapshot),
+		`static final int WEB_SNAPSHOT = (\d+);`:        strconv.Itoa(int(driver.WebSnapshotPage)),
+		`static final String NO_WEB_SNAPSHOT = "(.*)";`: driver.NoWebSnapshot,
+	} {
+		if m := regexp.MustCompile(name).FindSubmatch(protocol); m == nil || string(m[1]) != want {
+			t.Errorf("Protocol.java's %s is %q, want %q", name, m, want)
+		}
+	}
+	view, err := os.ReadFile("java/dev/oneo/nsgo/NsgoView.java")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`d\.writeByte\([^;]*Protocol\.CAP_WEB_SNAPSHOT[^;]*\);`).Match(view) {
 		t.Error("NsgoView.environment does not write the fifth capability byte")
 	}
 }

@@ -68,12 +68,17 @@ type wait struct {
 // answers it, under the current owner, or the root's when that owner is
 // gone by then.
 func (t *Tree) request(cx *Scope, item driver.MountItem, done func(driver.Event)) uint32 {
+	return t.requestFor(cx.current(), item, done)
+}
+
+// requestFor is request under owner.
+func (t *Tree) requestFor(owner *Scope, item driver.MountItem, done func(driver.Event)) uint32 {
 	t.alertID++
 	item.Count = t.alertID
 	if t.waits == nil {
 		t.waits = map[uint32]wait{}
 	}
-	t.waits[item.Count] = wait{owner: cx.current(), done: done}
+	t.waits[item.Count] = wait{owner: owner, done: done}
 	t.commands = append(t.commands, item)
 	t.changed = true
 	return item.Count

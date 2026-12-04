@@ -204,6 +204,10 @@ func (*surface) EnableWebView() {
 			}
 		},
 		command: func(v *view, it *driver.MountItem) {
+			if it.WebCommand == driver.WebSnapshotPage {
+				v.snapshotWeb(it)
+				return
+			}
 			if v.web == nil {
 				return
 			}

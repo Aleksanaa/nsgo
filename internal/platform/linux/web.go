@@ -77,6 +77,8 @@ var (
 	webkitWebViewStopLoading                       func(uintptr)
 	webkitWebViewEvaluateJavascript                func(uintptr, *byte, int, *byte, *byte, uintptr, uintptr, uintptr)
 	webkitWebViewEvaluateJavascriptFinish          func(view, result, gerr uintptr) uintptr
+	webkitWebViewGetSnapshot                       func(view uintptr, region, options int32, cancellable, callback, data uintptr)
+	webkitWebViewGetSnapshotFinish                 func(view, result, gerr uintptr) uintptr
 	webkitWebViewExecuteEditingCommand             func(uintptr, *byte)
 	webkitWebViewExecuteEditingCommandWithArgument func(uintptr, *byte, *byte)
 	webkitWebViewGetZoomLevel                      func(uintptr) float64
@@ -215,6 +217,8 @@ func bindWebKit(webkit, jsc, soup uintptr) {
 	reg(&webkitWebViewStopLoading, "webkit_web_view_stop_loading")
 	reg(&webkitWebViewEvaluateJavascript, "webkit_web_view_evaluate_javascript")
 	reg(&webkitWebViewEvaluateJavascriptFinish, "webkit_web_view_evaluate_javascript_finish")
+	reg(&webkitWebViewGetSnapshot, "webkit_web_view_get_snapshot")
+	reg(&webkitWebViewGetSnapshotFinish, "webkit_web_view_get_snapshot_finish")
 	reg(&webkitWebViewExecuteEditingCommand, "webkit_web_view_execute_editing_command")
 	reg(&webkitWebViewExecuteEditingCommandWithArgument, "webkit_web_view_execute_editing_command_with_argument")
 	reg(&webkitWebViewGetZoomLevel, "webkit_web_view_get_zoom_level")
@@ -894,6 +898,10 @@ func (w *window) loadWeb(v *view) {
 
 // webCommand has v's page do c, with value for messages and scripts.
 func (w *window) webCommand(v *view, c driver.WebCommand, value string, data any) {
+	if req, ok := data.(*webSnapshotRequest); ok && c == driver.WebSnapshotPage {
+		w.snapshotWeb(v, req)
+		return
+	}
 	if v.web == nil || v.web.widget == 0 {
 		return // the placeholder has no page
 	}

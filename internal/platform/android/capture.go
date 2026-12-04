@@ -46,3 +46,21 @@ func filterWebSubresources(capable bool, b *driver.MountBatch, dispatch func(dri
 
 // noWebSubresources is the error of a web view whose subresource policy the Android runtime cannot hold.
 const noWebSubresources = "nsgo: this Android runtime cannot restrict a web view's subresources, so the view loads nothing"
+
+// filterWebSnapshots answers each WebSnapshot web command unavailable and drops it when the runtime does not set capWebSnapshot, as one built before WebNode.snapshot would never answer it. It copies b rather than change it, since a test's observer may hold the batch.
+func filterWebSnapshots(capable bool, b *driver.MountBatch, dispatch func(driver.Event)) *driver.MountBatch {
+	snapshot := func(it driver.MountItem) bool {
+		return it.Kind == driver.ItemWebCommand && it.WebCommand == driver.WebSnapshotPage
+	}
+	if capable || !slices.ContainsFunc(b.Items, snapshot) {
+		return b
+	}
+	for _, it := range b.Items {
+		if snapshot(it) {
+			dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoWebSnapshot})
+		}
+	}
+	out := *b
+	out.Items = slices.DeleteFunc(slices.Clone(b.Items), snapshot)
+	return &out
+}

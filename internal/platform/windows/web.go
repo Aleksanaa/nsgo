@@ -50,6 +50,7 @@ package windows
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/url"
 	"os"
@@ -1214,6 +1215,9 @@ func sameDocument(a, b string) bool {
 // command does c, or keeps it until the controller exists.
 func (wv *webView) command(c driver.WebCommand, value string, data any) {
 	if wv.failed || wv.closed {
+		if req, ok := data.(*webSnapshotRequest); ok && c == driver.WebSnapshotPage {
+			wv.answer(driver.CaptureResult(req.count, nil, errors.New("windows: the web view has no page")))
+		}
 		return
 	}
 	if !wv.ready {
@@ -1239,6 +1243,10 @@ func (wv *webView) command(c driver.WebCommand, value string, data any) {
 			wv.source = *src
 			wv.navigatePending = true
 			wv.navigateIfReady()
+		}
+	case driver.WebSnapshotPage:
+		if req, ok := data.(*webSnapshotRequest); ok {
+			wv.snapshot(req)
 		}
 	}
 }

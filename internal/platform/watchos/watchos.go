@@ -512,6 +512,11 @@ func (s *surface) apply(b *driver.MountBatch) {
 		case driver.ItemCapture:
 			s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoCapture})
 			continue
+		case driver.ItemWebCommand:
+			if it.WebCommand == driver.WebSnapshotPage {
+				s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoWebSnapshot})
+			}
+			continue
 		case driver.ItemOpenDirectory, driver.ItemReleaseDirectory:
 			s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoDirectoryPersistence})
 			continue

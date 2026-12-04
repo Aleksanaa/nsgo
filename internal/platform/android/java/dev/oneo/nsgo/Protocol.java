@@ -251,6 +251,8 @@ final class Protocol {
     static final int CAP_DATA_SYNC = 128;
     /** The fifth capability byte's bit for a runtime that reads a web view's subresource policy after its headers and refuses what it does not allow (capWebSubresources in protocol.go); Go sends a policy only to a runtime that sets it. */
     static final int CAP_WEB_SUBRESOURCES = 2;
+    /** The fifth capability byte's bit for a runtime that reads WEB_SNAPSHOT and answers it with CAPTURE_REPLY (capWebSnapshot in protocol.go); Go sends the command only to a runtime that sets it. */
+    static final int CAP_WEB_SNAPSHOT = 1;
     /** A full native tree follows: surface ID and its attachment generation (ViewAttachment). */
     static final int EXT_SURFACE_RESET = 11;
     /** Answers a PHYSICAL_KEY down that asked: surface, request and whether the focused view consumed it (HardwareKeys). */
@@ -750,6 +752,10 @@ final class Protocol {
     static final int WEB_INJECT_JAVASCRIPT = 6;
     // WebSendInput (7) never reaches Android, which has no trusted input.
     static final int WEB_LOAD = 8;
+    /** Renders the page: the value, then the request's count and its flags (bit 0 the whole document), answered with CAPTURE_REPLY. Go sends it only to a runtime that sets CAP_WEB_SNAPSHOT. */
+    static final int WEB_SNAPSHOT = 9;
+    /** How a WEB_SNAPSHOT that Android cannot render answers, as driver.NoWebSnapshot, which Go reports unavailable. */
+    static final String NO_WEB_SNAPSHOT = "this platform cannot render a web view's page";
 
     // Gesture phases, as in core/gesture.go.
     static final int GESTURE_BEGAN = 1;
