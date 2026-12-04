@@ -15,8 +15,8 @@ import (
 // TestHiddenTitleBarNoSystemCaptionButtonsOnMaximize checks that a hidden
 // title bar suppresses WM_NCUAHDRAWCAPTION and WM_NCUAHDRAWFRAME while
 // keeping the framed non-client borders (shadow/backdrop). WM_NCPAINT stays
-// with DefWindowProc so the resize border is the system's gray frame rather
-// than the Mica backdrop. The caption-button pixels are checked directly, so
+// with DefWindowProc while restored so the resize border is the system's gray
+// frame rather than the Mica backdrop, and is suppressed while maximized. The caption-button pixels are checked directly, so
 // Windows never leaves system caption buttons behind NSGo's custom buttons
 // on Mica in either normal (unmaximized) or maximized state.
 func TestHiddenTitleBarNoSystemCaptionButtonsOnMaximize(t *testing.T) {
@@ -183,6 +183,9 @@ func TestHiddenTitleBarNoSystemCaptionButtonsOnMaximize(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	onMain(t, hwnd, func(w *window) {
+		if r, _, _ := sendMessage.Call(w.hwnd, wmNCPaint, 1, 0); r != 0 {
+			t.Errorf("WM_NCPAINT returned %d, want 0 while maximized with the title bar hidden", r)
+		}
 		setWindowTextW.Call(w.hwnd, uintptr(unsafe.Pointer(wide(title+"-updated"))))
 		sendMessage.Call(w.hwnd, wmNCActivate, 0, 0)
 		sendMessage.Call(w.hwnd, wmNCActivate, 1, 0)
