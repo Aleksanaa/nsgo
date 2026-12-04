@@ -3,6 +3,7 @@ package core
 import (
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -181,6 +182,29 @@ func (cx *Scope) CursorPoint(done func(Point, bool)) {
 		}
 	}
 	done(Point{}, false)
+}
+
+// IdleTime is the core's part of desktop.IdleTime, which apps use: it calls done once with the time since the user's last input in any app, false where the platform gives none (CanReadIdleTime) or the current owner's Access refuses AccessIdleTime.
+func (cx *Scope) IdleTime(done func(time.Duration, bool)) {
+	if done == nil {
+		return
+	}
+	t := cx.rt.tree
+	if t != nil && Untracked(cx, cx.Env().canReadIdleTime.Get) && !cx.denied(serviceIdleTime, "") {
+		t.request(cx, driver.MountItem{Kind: driver.ItemIdleTime}, func(ev driver.Event) {
+			done(max(ev.Duration, 0), ev.Finished)
+		})
+		return
+	}
+	done(0, false)
+}
+
+// CanReadIdleTime is the core's part of desktop.CanReadIdleTime, which apps use: whether IdleTime answers, read tracked, false where the platform gives no idle time or the current owner's Access refuses AccessIdleTime. Asking logs no refusal.
+func (cx *Scope) CanReadIdleTime() bool {
+	if cx.gate(serviceIdleTime, "") != nil {
+		return false
+	}
+	return cx.Env().canReadIdleTime.Get()
 }
 
 // FrontmostApp is the core's part of desktop.FrontmostApp, which apps use: the application in front, read tracked, zero where the platform does not follow it (CanReadFrontmostApp) or the current owner's Access refuses AccessFrontmostApp.

@@ -101,6 +101,8 @@ var gated = map[string]service{
 	"ClearWebsiteData":              serviceWebCookies,
 	"FrontmostApp":                  serviceFrontmostApp,
 	"CanReadFrontmostApp":           serviceFrontmostApp,
+	"IdleTime":                      serviceIdleTime,
+	"CanReadIdleTime":               serviceIdleTime,
 	"CursorPoint":                   serviceCursorPoint,
 }
 

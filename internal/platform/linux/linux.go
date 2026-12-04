@@ -1394,6 +1394,9 @@ func (w *window) apply(b *driver.MountBatch) {
 			p, ok := cursorPoint()
 			w.engine.Dispatch(driver.Event{Kind: driver.EventCursorPoint, Count: it.Count, Point: p, Finished: ok})
 			continue
+		case driver.ItemIdleTime:
+			w.idleTimeItem(it.Count)
+			continue
 		case driver.ItemLaunchAtLogin, driver.ItemSetLaunchAtLogin:
 			w.launchAtLoginItem(it)
 			continue

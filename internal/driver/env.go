@@ -170,6 +170,8 @@ type Environment struct {
 	// FrontmostApp is the application in front on the desktop, the app itself included, and CanReadFrontmostApp says the platform follows it: on macOS, Windows, X11 and supported Wayland compositors. FrontmostApp is zero where CanReadFrontmostApp is false.
 	FrontmostApp        FrontmostAppInfo
 	CanReadFrontmostApp bool
+	// CanReadIdleTime says ItemIdleTime can answer the time since the user's last input in any app: on macOS, Windows, and Linux sessions under GNOME, under X11 with the XScreenSaver extension, or serving org.freedesktop.ScreenSaver's GetSessionIdleTime, as KDE Plasma does.
+	CanReadIdleTime bool
 	// CustomCursor says the platform shows image-based custom cursors (Style.CursorImage): true on macOS, Windows, Linux and the web; false on touch platforms.
 	CustomCursor bool
 	// CanRenderDrawings says ItemRenderDrawing plays a drawing into pixels off the screen here.

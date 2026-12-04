@@ -1362,6 +1362,7 @@ func (s *surface) environment() driver.Environment {
 
 		// NSWorkspace says which app is in front to every app.
 		CanReadFrontmostApp: true,
+		CanReadIdleTime:     true,
 		CustomCursor:        true,
 
 		// The center serves only an app in a bundle.
@@ -2579,6 +2580,10 @@ func (s *surface) apply(b *driver.MountBatch) {
 		case driver.ItemCursorPoint:
 			p, ok := cursorPoint()
 			s.engine.Dispatch(driver.Event{Kind: driver.EventCursorPoint, Count: it.Count, Point: p, Finished: ok})
+			continue
+		case driver.ItemIdleTime:
+			d, ok := idleTime()
+			s.engine.Dispatch(driver.Event{Kind: driver.EventIdleTime, Count: it.Count, Duration: d, Finished: ok})
 			continue
 		case driver.ItemLaunchAtLogin:
 			s.engine.Dispatch(driver.Event{Kind: driver.EventLaunchAtLogin, Count: it.Count, Finished: launchesAtLogin()})

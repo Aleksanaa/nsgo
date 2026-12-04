@@ -435,6 +435,8 @@ const (
 	ItemSavePhoto
 	// ItemSetClipboardFiles replaces the clipboard with the local files at Data ([]string, absolute paths), as a file manager's copy does. When Count is nonzero, EventClipboard reports the outcome in a ClipboardResult. Sent only where Environment.ClipboardFiles is set.
 	ItemSetClipboardFiles
+	// ItemIdleTime asks for the time since the user's last input in any app and receives EventIdleTime with the same Count.
+	ItemIdleTime
 )
 
 // EditAction is an editing action of an input's touch edit menu (ItemEditMenu, EventEditAction).

@@ -38,7 +38,7 @@ var unsupportedItems = map[string]string{
 	"desktop only": `ItemDock ItemMenu ItemPopupMenu ItemLaunchAtLogin
 		ItemSetLaunchAtLogin ItemOpenSurface ItemQuit ItemTray ItemTrayMenu
 		ItemWindow ItemHotKeys ItemQuitResponse ItemDockMenu ItemRecentFile
-		ItemQuickLook ItemCursorPoint ItemPointerLock`,
+		ItemQuickLook ItemCursorPoint ItemIdleTime ItemPointerLock`,
 	"Apple only":         `ItemAppleCredentialState ItemSignInWithApple ItemAppClipOverlay`,
 	"Android wire only":  `ItemSaveFilePreflight ItemSavePhoto`,
 	"mini programs only": `ItemMiniProgramSignIn`,
@@ -75,7 +75,7 @@ var unsupportedEvents = map[string]string{
 	"notifications and input modality": `EventNotificationPress EventInputModality
 		EventWindowEnded`,
 	"system and desktop": `EventTray EventTrayVisible EventHotKey EventLaunchAtLogin EventSpeech
-		EventQuitRequest EventDockMenu EventHotKeyState EventWindowPlacementFailed EventCursorPoint`,
+		EventQuitRequest EventDockMenu EventHotKeyState EventWindowPlacementFailed EventCursorPoint EventIdleTime`,
 	"Apple only":         `EventSignInWithApple EventOpenScene`,
 	"mini programs only": `EventMiniProgramSignIn`,
 	// Services main added after this target, which no HarmonyOS kit answers here yet.

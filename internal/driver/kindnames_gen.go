@@ -142,6 +142,7 @@ var itemKindNames = map[ItemKind]string{
 	ItemRenderDrawing:           "ItemRenderDrawing",
 	ItemSavePhoto:               "ItemSavePhoto",
 	ItemSetClipboardFiles:       "ItemSetClipboardFiles",
+	ItemIdleTime:                "ItemIdleTime",
 }
 
 // String returns the kind's name, as a log or an event prints it.
@@ -262,6 +263,7 @@ var eventKindNames = map[EventKind]string{
 	EventMiniProgramSignIn:     "EventMiniProgramSignIn",
 	EventMediaCommand:          "EventMediaCommand",
 	EventTrayVisible:           "EventTrayVisible",
+	EventIdleTime:              "EventIdleTime",
 }
 
 // String returns the kind's name, as a log or an event prints it.

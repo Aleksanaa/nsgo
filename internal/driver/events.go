@@ -306,6 +306,8 @@ const (
 	EventMediaCommand
 	// EventTrayVisible reports whether tray icon Count can be seen (Finished), as the platform finds it changed: an icon the menu bar has no room for, such as one behind a MacBook's notch, cannot. A platform that never sends it leaves every icon it shows visible. It has no EventMask bit.
 	EventTrayVisible
+	// EventIdleTime answers ItemIdleTime Count. Finished reports availability, and Duration is the time since the user's last input in any app. It has no EventMask bit.
+	EventIdleTime
 )
 
 // SharedItem is text or a file copied from an incoming share.

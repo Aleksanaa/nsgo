@@ -143,6 +143,7 @@ var itemNames = map[ItemKind]string{
 	ItemSavePreflightAnswer: "save-preflight-answer", ItemSaveFilePreflight: "save-file-preflight", ItemSavePhoto: "save-photo",
 	ItemSystemGestures:  "system-gestures",
 	ItemCursorPoint:     "cursor-point",
+	ItemIdleTime:        "idle-time",
 	ItemEditMenu:        "edit-menu",
 	ItemImageCacheLimit: "image-cache-limit",
 	ItemAppClipOverlay:  "app-clip-overlay",

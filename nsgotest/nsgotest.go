@@ -632,6 +632,9 @@ type App struct {
 	noCaretMoves bool
 	// hotKeyStates are the headless platform's configured registration answers.
 	hotKeyStates map[string]core.HotKeyState
+	// lastInput is when the user last made an input, which SetIdleTime sets; idleTimeSet says it did.
+	lastInput   time.Time
+	idleTimeSet bool
 	// textEngine measures text; core.ApproxTextEngine when nil.
 	textEngine driver.TextEngine
 	// lastPress and lastPressAt are the view pressed last and when;

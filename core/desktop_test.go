@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -685,5 +686,49 @@ func TestWindowBackgroundSkipsOverlaysAndTransparentSiblings(t *testing.T) {
 	})
 	if got := backgrounds(zero.commit()); len(got) != 0 {
 		t.Fatalf("zero-width root: backgrounds = %v, want none", got)
+	}
+}
+
+func TestIdleTimeAnswersOnceAndReportsUnsupported(t *testing.T) {
+	h := newHost(t, Size{Width: 100, Height: 100}, func(*Scope) Node { return View{} })
+	h.tree.SetEnvironment(Environment{OS: OSMacOS, CanReadIdleTime: true})
+	if !Untracked(h.root, h.root.CanReadIdleTime) {
+		t.Fatal("CanReadIdleTime is false where the platform answers")
+	}
+	var got time.Duration
+	var available bool
+	calls := 0
+	done := func(d time.Duration, ok bool) {
+		got, available = d, ok
+		calls++
+	}
+	h.root.IdleTime(done)
+	var id uint32
+	for _, it := range h.commit().Items {
+		if it.Kind == driver.ItemIdleTime {
+			id = it.Count
+		}
+	}
+	if id == 0 || calls != 0 {
+		t.Fatalf("request id = %d, calls = %d", id, calls)
+	}
+	answer := driver.Event{Kind: driver.EventIdleTime, Count: id, Duration: 90 * time.Second, Finished: true}
+	h.tree.Dispatch(answer)
+	h.tree.Dispatch(answer)
+	if got != 90*time.Second || !available || calls != 1 {
+		t.Fatalf("got %v, available = %v, calls = %d", got, available, calls)
+	}
+	for _, env := range []Environment{{OS: OSLinux}, {OS: OSWindows, CanReadIdleTime: true, Simulated: true}} {
+		before := calls
+		h.tree.SetEnvironment(env)
+		h.root.IdleTime(done)
+		for _, it := range h.commit().Items {
+			if it.Kind == driver.ItemIdleTime {
+				t.Fatalf("environment %+v asked the platform", env)
+			}
+		}
+		if got != 0 || available || calls != before+1 || Untracked(h.root, h.root.CanReadIdleTime) {
+			t.Fatalf("unsupported environment %+v returned %v, available = %v, calls = %d", env, got, available, calls-before)
+		}
 	}
 }

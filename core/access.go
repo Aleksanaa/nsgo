@@ -100,6 +100,8 @@ const (
 	AccessServiceDiscovery = "serviceDiscovery"
 	// AccessCursorPoint is the pointer position outside the app's windows (desktop.CursorPoint).
 	AccessCursorPoint = "cursorPoint"
+	// AccessIdleTime is the time since the user's last input in any app (desktop.IdleTime, desktop.CanReadIdleTime and desktop.WatchIdle), as it says whether the user is at the computer.
+	AccessIdleTime = "idleTime"
 )
 
 // AccessInput is AccessRequest.Method for a web view's trusted input, AccessMedia for the devices its pages capture, AccessCookies for writing, listing or clearing the store every web view of the app shares, which no TSX capability grants, and AccessRead for reading local media files under AccessFS.
@@ -195,6 +197,7 @@ const (
 	serviceFrontmostApp       service = "frontmostApp"
 	serviceDiscovery          service = "serviceDiscovery"
 	serviceCursorPoint        service = "cursorPoint"
+	serviceIdleTime           service = "idleTime"
 )
 
 // serviceRule is how core holds a kind of service to Access.
@@ -237,6 +240,7 @@ var services = map[service]serviceRule{
 	serviceFrontmostApp:       {permission: AccessFrontmostApp},
 	serviceDiscovery:          {permission: AccessServiceDiscovery},
 	serviceCursorPoint:        {permission: AccessCursorPoint},
+	serviceIdleTime:           {permission: AccessIdleTime},
 }
 
 // gate is the refusal of a service of kind for resource by the running owner's Access (and cx's own when they differ), as services holds it; a kind services lacks is refused.

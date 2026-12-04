@@ -80,9 +80,10 @@ type Env struct {
 	appearance     *Signal[Appearance]
 
 	launchedAtLogin *Signal[bool]
-	// frontmost is the application in front, and canReadFrontmost says the platform follows it, which only Scope.FrontmostApp and Scope.CanReadFrontmostApp read, as Access holds them.
+	// frontmost is the application in front, and canReadFrontmost says the platform follows it, which only Scope.FrontmostApp and Scope.CanReadFrontmostApp read, as Access holds them; canReadIdleTime says the platform answers the user's idle time, which only Scope.IdleTime and Scope.CanReadIdleTime read.
 	frontmost         *Signal[FrontmostAppInfo]
 	canReadFrontmost  *Signal[bool]
+	canReadIdleTime   *Signal[bool]
 	customCursor      *Signal[bool]
 	canRenderDrawings *Signal[bool]
 	secureRandom      *Signal[bool]
@@ -187,6 +188,7 @@ func newEnv(cx *Scope, app *Env) *Env {
 		launchedAtLogin:   NewSignal(cx, false),
 		frontmost:         NewSignal(cx, FrontmostAppInfo{}),
 		canReadFrontmost:  NewSignal(cx, false),
+		canReadIdleTime:   NewSignal(cx, false),
 		customCursor:      NewSignal(cx, false),
 		canRenderDrawings: NewSignal(cx, false),
 		secureRandom:      NewSignal(cx, true),
@@ -347,6 +349,7 @@ func (e *Env) set(v Environment) {
 	e.launchedAtLogin.Set(v.LaunchedAtLogin)
 	e.frontmost.Set(v.FrontmostApp)
 	e.canReadFrontmost.Set(v.CanReadFrontmostApp)
+	e.canReadIdleTime.Set(v.CanReadIdleTime && !v.Simulated)
 	e.customCursor.Set(supportsCustomCursor(v))
 	e.canRenderDrawings.Set(v.CanRenderDrawings)
 	e.secureRandom.Set(!v.WeakRandom)

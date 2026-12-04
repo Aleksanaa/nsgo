@@ -434,6 +434,8 @@ cx.OnQuit(func(ctx context.Context) { saveDraft(ctx) })
 
 `desktop.CursorPoint(cx, func(p core.Point, available bool) { ... })` 在 macOS、Windows 和 X11 上可以读取应用窗口外的指针位置，每次调用读取一次。位置与 `desktop.Monitors(cx)` 和 `Window.ShowAt` 使用同一屏幕坐标系。在 Wayland 等不支持的目标上，或作用域缺少 `core.AccessCursorPoint` 权限时，`available` 为 false。
 
+`desktop.IdleTime(cx, func(idle time.Duration, available bool) { ... })` 读取用户在任意应用中最后一次按键、移动或点击指针距今多久，应用据此判断用户是否在电脑前，而不只是自己是否在使用中（`Lifecycle`）：例如聊天客户端在用户在场时显示横幅，用户离开后改为推送到手机。`desktop.WatchIdle(cx, 5*time.Minute, func(idle bool) { ... })` 以较粗的定时器采样，在用户空闲达到该时长时回调一次，回来时再回调一次，并返回它的 `stop`。两者支持 macOS、Windows，以及 GNOME、带 XScreenSaver 扩展的 X11 和 KDE Plasma 下的 Linux。在其他 Wayland 合成器、手机、Web 和小程序上，或作用域缺少 `core.AccessIdleTime` 权限时，`desktop.CanReadIdleTime(cx)` 和 `available` 都为 false。测试中 `app.SetIdleTime(d)` 让用户的最后一次输入发生在 `d` 之前，空闲时间随 `app.Advance` 推进时钟而增长。
+
 `desktop.SetWindowConstraints` 限制内容尺寸，并控制调整大小、最小化和最大化；打开窗口时可设置 `WindowOptions.Constraints`，主窗口可用 `nsgo.WindowConstraints`。Linux 在 X11 下支持非固定的最大尺寸，并在 X11 和 Wayland 下从 GTK 原生标题栏移除被禁止的最小化、最大化按钮。Wayland 目前只有固定尺寸能限制上界。
 
 `desktop.SetWindowLevel` 让窗口浮在其他窗口之上；`desktop.SetWindowWorkspaces(cx, desktop.WindowWorkspacesAll)` 或 `WindowOptions.Workspaces` 让它出现在每个工作区，桌宠、HUD、计时器都是这样：macOS 上出现在每个空间（Space）和其他应用的全屏空间之上，不参与 Cmd-` 切换；Linux 上出现在 X11 窗口管理器的每个虚拟桌面。Windows 和 Wayland 上它留在打开时所在的那个。`desktop.CanSetWindowWorkspaces` 说明它是否生效：macOS 上以及支持 `_NET_WM_DESKTOP` 的 X11 窗口管理器下为 true。主窗口在自己的内容里调用 `desktop.SetWindowWorkspaces` 即可出现在每个工作区。测试中 `nsgotest.App.Window` 列出这些请求，`nsgotest.Environment` 可以设置 `CanSetWindowWorkspaces`。
