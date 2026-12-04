@@ -25,21 +25,7 @@ import (
 // (commitPending): a press, a mouse move, a scroll gesture's start, a
 // selection.
 //
-// A scroll view moves along its main axis only. Trackpads follow the
-// system: a gesture rubber-bands past the edges unless NoBounces and
-// springs back when the fingers lift, and the momentum after it is the
-// system's, shown in step with the display (scrollbar.Resampler), which
-// bounces at the edge it reaches; snapping views snap from the release
-// instead. Mouse wheels move 10
-// points a line, stop at the edges, and snapping views settle once the
-// notches stop. A scroll stays on the view it began in: a gesture and its
-// momentum until they end, wheel notches while they come within 200 ms.
-// Mouse drags never scroll; the mouse drags the indicator as a scroll
-// bar. Pulling a refreshable view past its top refreshes it, and a
-// spinner, or the app's own indicator, keeps room above the content while
-// it refreshes. A view that zooms moves along both axes instead
-// (zoom.go). DecelerationRate shapes only snaps; the keyboard props do
-// nothing on the Mac, as in NSH.
+// A scroll view moves along its main axis only. Trackpads follow the system: a gesture rubber-bands past the edges unless NoBounces and springs back when the fingers lift, and the momentum after it is the system's, shown in step with the display (scrollbar.Resampler), which bounces at the edge it reaches; snapping views snap from the release instead. Mouse wheels move 40 points a line, as Safari and Chrome do, stop at the edges, and snapping views settle once the notches stop. A scroll stays on the view it began in: a gesture and its momentum until they end, wheel notches while they come within 200 ms. Mouse drags never scroll; the mouse drags the indicator as a scroll bar. Pulling a refreshable view past its top refreshes it, and a spinner, or the app's own indicator, keeps room above the content while it refreshes. A view that zooms moves along both axes instead (zoom.go). DecelerationRate shapes only snaps; the keyboard props do nothing on the Mac, as in NSH.
 
 const (
 	// wheelLine is how far a mouse wheel's line scrolls, as in Safari and Chrome on the Mac, and wheelLatch how long its notches stay on the view they began on.
