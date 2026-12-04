@@ -130,7 +130,6 @@ func TestWebTrustedInputKinds(t *testing.T) {
 	send(shifted)
 	wait("click:true:s")
 
-
 	// The clicks above went down and up too: the drag's must be its own.
 	mu.Lock()
 	messages = nil
