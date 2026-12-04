@@ -1422,3 +1422,20 @@ func TestMultiStrokeKeyLabelAndEditsText(t *testing.T) {
 		t.Error("EditsText(g d) = false, want true (first stroke is g)")
 	}
 }
+
+// A text input uses select all, cut, copy, paste, undo, redo and paste and match style, so their chords stay its own; other shifted or alt command chords are the app's and a KeyAuto binding of them fires while the input has the focus (#3196).
+func TestEditsTextLeavesShiftedCommandChordsToTheApp(t *testing.T) {
+	for key, want := range map[string]bool{
+		"mod+a": true, "mod+c": true, "mod+v": true, "mod+x": true, "mod+z": true, "mod+y": true, "ctrl+a": true,
+		"mod+shift+z": true, "mod+shift+v": true, "mod+alt+shift+v": true, "a": true, "shift+a": true,
+		"mod+shift+a": false, "mod+shift+c": false, "mod+shift+x": false, "mod+alt+a": false, "mod+alt+z": false, "mod+k": false,
+	} {
+		if got := EditsText(key); got != want {
+			t.Errorf("EditsText(%q) = %v, want %v", key, got, want)
+		}
+	}
+	keymap := []driver.KeyBinding{{Key: "mod+shift+a", InText: !EditsText("mod+shift+a"), ID: 1}}
+	if id, consumed := driver.FindKey(keymap, []string{"mod+shift+a", "meta+shift+a"}, driver.KeyUseText, false); id != 1 || !consumed {
+		t.Errorf("FindKey(mod+shift+a) in a text input = %d, %v; want 1, true", id, consumed)
+	}
+}

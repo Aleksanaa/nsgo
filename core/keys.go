@@ -724,11 +724,7 @@ func (t *Tree) pressKey(id uint32) {
 	}
 }
 
-// EditsText reports whether a text input with the keyboard focus uses
-// the normalized key itself: keys that type, move the caret or delete,
-// and select all, cut, copy, paste, undo and redo. For a multi-stroke
-// shortcut it inspects the first stroke. A binding of it fires in text
-// inputs only with KeyAlways.
+// EditsText reports whether a text input with the keyboard focus uses the normalized key itself: keys that type, move the caret or delete, and select all, cut, copy, paste, undo, redo and paste and match style. Other command chords with shift or alt, such as mod+shift+a, are the app's. For a multi-stroke shortcut it inspects the first stroke. A binding of it fires in text inputs only with KeyAlways.
 func EditsText(key string) bool {
 	key = driver.KeyFirstStroke(key)
 	parts := strings.Split(key, "+")
@@ -738,7 +734,20 @@ func EditsText(key string) bool {
 	case len(name) > 1 && name[0] == 'f' && name[1] >= '1' && name[1] <= '9':
 		return false
 	case len(name) == 1:
-		return !command || strings.Contains("acvxyz", name)
+		if !command {
+			return true
+		}
+		// Shifted command chords are the app's, except redo (mod+shift+z) and paste and match style (mod+shift+v, mod+alt+shift+v).
+		shift, alt := slices.Contains(mods, "shift"), slices.Contains(mods, "alt")
+		switch {
+		case shift && alt:
+			return name == "v"
+		case shift:
+			return name == "z" || name == "v"
+		case alt:
+			return false
+		}
+		return strings.Contains("acvxyz", name)
 	}
 	return true
 }
