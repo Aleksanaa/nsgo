@@ -10,6 +10,8 @@ on:
       - "**/*.md"
       - docs/**
   pull_request:
+    # A draft starts no job: its skipped checks count as passed, and marking it ready for review starts them. Converting it back to a draft cancels a run in progress.
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches:
       - main
     paths-ignore:
@@ -30,6 +32,7 @@ permissions:
 jobs:
   analyze:
     name: CodeQL / ${{ matrix.language }}
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 45
     permissions:

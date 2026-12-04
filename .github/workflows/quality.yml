@@ -4,6 +4,8 @@ name: Repository quality
 
 on:
   pull_request:
+    # A draft starts no job: its skipped checks count as passed, and marking it ready for review starts them. Converting it back to a draft cancels a run in progress.
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   # The merge queue tests each pull request on top of the ones ahead of it before it lands on main.
   merge_group:
     types: [checks_requested]
@@ -19,6 +21,7 @@ permissions:
 jobs:
   workflows:
     name: Workflow validation
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -39,6 +42,7 @@ jobs:
 
   install-script:
     name: Install script (${{ matrix.os }})
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     strategy:
       fail-fast: false
       matrix:
@@ -58,7 +62,7 @@ jobs:
 
   platform-duplicates:
     name: Shared backend code
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -79,7 +83,7 @@ jobs:
   dependencies:
     name: Dependency review
     # It compares a pull request's base and head; a push has nothing to compare.
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -93,7 +97,7 @@ jobs:
   android-runtime:
     name: Android runtime binaries
     # classes.dex and classes.jar, rebuilt from main, are committed only in a release's chore/release-X.Y.Z pull request, which tools/changelog release fills, or a bot/android-runtime one; one from anywhere else makes every other Android pull request conflict, as Git cannot merge binaries.
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 5
     steps:

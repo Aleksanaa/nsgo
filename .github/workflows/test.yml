@@ -3,6 +3,8 @@ name: Test
 # Tests every package on Linux, Apple's backends on macOS, Android presses on an emulator, and native input regressions across desktops and the web, the browsers in a job of their own. It does not run again on main, which takes the commits the merge queue tested as they are. release.yml calls it with all-jobs before tagging a release. The Apple jobs skip a pull request that cannot affect Apple's targets (apple-changes.yml); apple-stress and apple-simulator skip every pull request unless all-jobs is set, as the depot-macos pool holds about two runners.
 on:
   pull_request:
+    # A draft starts no job: its skipped checks count as passed, and marking it ready for review starts them. Converting it back to a draft cancels a run in progress.
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   # The merge queue tests each pull request on top of the ones ahead of it before it lands on main.
   merge_group:
     types: [checks_requested]
@@ -25,12 +27,13 @@ permissions:
 jobs:
   changes:
     name: Apple changes
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     uses: ./.github/workflows/apple-changes.yml
   gallery:
     name: Gallery (web, shard ${{ matrix.shard }})
     needs: changes
     # The web shards stand behind the required check Gallery (web), so they run even when the changes job fails.
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     # Each shard reports its own success, so the gallery-web job can require both.
     outputs:
       web_shard_1: ${{ steps.passed.outputs.web_shard_1 }}
@@ -79,7 +82,7 @@ jobs:
     name: Gallery (macos, shard ${{ matrix.shard }})
     needs: changes
     # Its two shards take two of the three depot-macos-26 jobs a pull request needs, and that pool holds about two runners, so a shard can wait 17 minutes for one. Never behind the required check, which must report without the mac queue; a release still runs it through all-jobs.
-    if: ${{ !cancelled() && (inputs.all-jobs || needs.changes.outputs.apple != 'false') }}
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (inputs.all-jobs || needs.changes.outputs.apple != 'false') }}
     strategy:
       fail-fast: false
       matrix:
@@ -132,7 +135,7 @@ jobs:
     # The required check: it passes only when every web shard of the gallery passed, so the merge queue keeps gating on the whole gallery on the web. It runs whatever happened before it, as a skipped required check would count as passed, except in a cancelled run, where it ends cancelled with the shards instead of failing. A shard that runs out of time ends cancelled too, but the run goes on, so this job still runs and fails. It does not wait for gallery-apple: the mac queue is the slow part and the required check must report without it.
     name: Gallery (web)
     needs: gallery
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -146,6 +149,7 @@ jobs:
             exit 1
           fi
   test:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 60
     steps:
@@ -428,6 +432,7 @@ jobs:
 
   linux-gstreamer-128:
     name: Linux audio (GStreamer 1.28)
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: depot-ubuntu-24.04-4
     container:
       image: ubuntu:26.04
@@ -513,6 +518,7 @@ jobs:
   # nothing with the suite and runs beside it on a runner of its own instead of
   # ahead of it. The suite then starts 2m38s earlier, its median wait for the vet.
   vet:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 20
     steps:
@@ -533,6 +539,7 @@ jobs:
   # The Test step runs the whole suite and takes about 3m49s, while the test job's other steps take about 6 minutes beside it.
   test-suite:
     name: test-suite (${{ matrix.name }})
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 60
     strategy:
@@ -605,6 +612,7 @@ jobs:
         run: |
           xvfb-run -a go tool nsgo test -failfast ${{ matrix.packages }} -- -timeout=20m
   web:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 30
     steps:
@@ -652,6 +660,7 @@ jobs:
   # The runtime is built once here and both emulator jobs package it, so the APK
   # under test still comes from this commit's Java.
   android-runtime:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -689,6 +698,7 @@ jobs:
     # binary, and the platform and capture suites are the slower ones.
     name: Android emulator (A)
     # The emulator needs KVM or Hypervisor.framework, which GitHub's runners have and Depot's lack.
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     needs: android-runtime
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -733,6 +743,7 @@ jobs:
   android-emulator-b:
     name: Android emulator (B)
     # The emulator needs KVM or Hypervisor.framework, which GitHub's runners have and Depot's lack.
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     needs: android-runtime
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -776,6 +787,7 @@ jobs:
   android-emulator-c:
     name: Android emulator (C)
     # The emulator needs KVM or Hypervisor.framework, which GitHub's runners have and Depot's lack.
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     needs: android-runtime
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -819,7 +831,7 @@ jobs:
   # The required check: it passes only when the runtime build and all three emulators passed.
   android:
     needs: [android-runtime, android-emulator-a, android-emulator-b, android-emulator-c]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -839,7 +851,7 @@ jobs:
   apple:
     needs: changes
     # Skips a pull request that cannot affect Apple's targets (apple-changes.yml) unless all-jobs is set; a failed changes job runs it. The tests that need a live window session run in apple-window instead: some of this pool's instances come up in the first-boot Setup Assistant, which holds activation (#2771).
-    if: ${{ !cancelled() && (inputs.all-jobs || needs.changes.outputs.apple != 'false') }}
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (inputs.all-jobs || needs.changes.outputs.apple != 'false') }}
     runs-on: depot-macos-26
     timeout-minutes: 40
     steps:
@@ -936,7 +948,7 @@ jobs:
   # into apple once the macos-26 image starts without it.
   apple-window:
     needs: changes
-    if: ${{ !cancelled() && (inputs.all-jobs || needs.changes.outputs.apple != 'false') }}
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (inputs.all-jobs || needs.changes.outputs.apple != 'false') }}
     runs-on: depot-macos-15
     timeout-minutes: 30
     steps:
@@ -978,7 +990,7 @@ jobs:
   apple-stress:
     needs: changes
     # Never on a pull request: its two halves take two of the five depot-macos-26 jobs one needs, and the pool holds about two runners. In one run they waited 21 minutes and held that run to 27. Runs in the merge queue, by hand and for a release, and skips a change that cannot affect Apple's targets (apple-changes.yml); a failed changes job runs it.
-    if: ${{ !cancelled() && (inputs.all-jobs || (github.event_name != 'pull_request' && needs.changes.outputs.apple != 'false')) }}
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (inputs.all-jobs || (github.event_name != 'pull_request' && needs.changes.outputs.apple != 'false')) }}
     runs-on: depot-macos-26
     timeout-minutes: 30
     # The 200 fresh processes are independent, so two runners take 100 each and
@@ -1026,7 +1038,7 @@ jobs:
   apple-simulator:
     needs: changes
     # Runs only in the merge queue, by hand and for a release, never on a pull request: the organization has one depot-macos-15 runner, and pull request runs queued ahead of merge groups made every group time out. A skipped job counts as passed, so the pull request still reaches the queue, and an Apple failure there removes it from the batch. In the queue it still skips a change that cannot affect Apple's targets (apple-changes.yml); a failed changes job runs it. all-jobs runs it whatever the event and the change.
-    if: ${{ !cancelled() && (inputs.all-jobs || (github.event_name != 'pull_request' && needs.changes.outputs.apple != 'false')) }}
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (inputs.all-jobs || (github.event_name != 'pull_request' && needs.changes.outputs.apple != 'false')) }}
     runs-on: depot-macos-15
     timeout-minutes: 40
     steps:
@@ -1083,6 +1095,7 @@ jobs:
   # runners finish in about the time of the longer half.
   windows-tests-a:
     name: Windows tests (A)
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: depot-windows-2025-4
     timeout-minutes: 30
     steps:
@@ -1155,6 +1168,7 @@ jobs:
         run: go tool nsgo test ./internal/platform/windows -- -tags=nsgoautomation -run '^TestLiveSurfaceTracking$'
   windows-tests-b:
     name: Windows tests (B)
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: depot-windows-2025-4
     timeout-minutes: 30
     steps:
@@ -1236,7 +1250,7 @@ jobs:
   # The required check: it passes only when both halves passed.
   windows:
     needs: [windows-tests-a, windows-tests-b]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -1253,6 +1267,7 @@ jobs:
           done
   terminal:
     name: Terminal (${{ matrix.os }})
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     strategy:
       fail-fast: false
       matrix:

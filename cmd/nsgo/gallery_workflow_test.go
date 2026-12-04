@@ -112,7 +112,7 @@ func TestGalleryShardsMatchTheWorkflow(t *testing.T) {
 	}
 }
 
-// The required check Gallery (web) waits for the gallery job and reads the success of every web shard, so no shard runs outside what the merge queue gates on. It runs after a failed shard, as a skipped required check counts as passed, but not in a cancelled run, where it would fail a check nobody finished.
+// The required check Gallery (web) waits for the gallery job and reads the success of every web shard, so no shard runs outside what the merge queue gates on. It runs after a failed shard, as a skipped required check counts as passed, but not in a cancelled run, where it would fail a check nobody finished, and not for a draft pull request, whose jobs all skip.
 func TestGalleryWebCheckCoversEveryShard(t *testing.T) {
 	workflow := readGalleryWorkflow(t)
 	gallery := workflow.Jobs["gallery"]
@@ -126,8 +126,8 @@ func TestGalleryWebCheckCoversEveryShard(t *testing.T) {
 	if needs, _ := check.Needs.(string); needs != "gallery" {
 		t.Errorf("the gallery-web job needs %v, want gallery", check.Needs)
 	}
-	if check.If != "${{ !cancelled() }}" {
-		t.Errorf("the gallery-web job runs if %q, want ${{ !cancelled() }}", check.If)
+	if check.If != "${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}" {
+		t.Errorf("the gallery-web job runs if %q, want a run that is neither cancelled nor a draft", check.If)
 	}
 	var env []string
 	for _, step := range check.Steps {

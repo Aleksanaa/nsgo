@@ -3,6 +3,8 @@ name: Check
 # Checks Go formatting and builds and vets every target; test.yml runs the tests. The Apple job skips a pull request that cannot affect Apple's targets (apple-changes.yml).
 on:
   pull_request:
+    # A draft starts no job: its skipped checks count as passed, and marking it ready for review starts them. Converting it back to a draft cancels a run in progress.
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   # The merge queue tests each pull request on top of the ones ahead of it before it lands on main.
   merge_group:
     types: [checks_requested]
@@ -18,10 +20,12 @@ permissions:
 jobs:
   changes:
     name: Apple changes
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     uses: ./.github/workflows/apple-changes.yml
 
   format:
     name: Go formatting
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -48,6 +52,7 @@ jobs:
   # below, named as the required check, passes only when every part did.
   check-targets-a:
     name: Build and vet (targets A)
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 30
     steps:
@@ -71,6 +76,7 @@ jobs:
 
   check-targets-b:
     name: Build and vet (targets B)
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 30
     steps:
@@ -91,6 +97,7 @@ jobs:
   # runner of their own rather than after the other ten targets.
   check-android-host:
     name: Build and vet (Android host)
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 30
     steps:
@@ -115,6 +122,7 @@ jobs:
   # compiles fails.
   older-consumer:
     name: Older consumer
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -176,7 +184,7 @@ jobs:
   check:
     name: Build and vet
     needs: [check-targets-a, check-targets-b, check-android-host, older-consumer]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 5
     steps:
