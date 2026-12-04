@@ -29,8 +29,9 @@ type ConversationState struct {
 	composer, card, footer *core.Signal[core.Points]
 	composers              *core.Signal[int]
 	search                 *textview.Search
-	// bar is the find bar's box; focusBack is where the focus was as it opened.
+	// bar is the find bar's box; focusBack is where the focus was as it opened, in cx's tree.
 	bar, focusBack *core.Ref
+	cx             *core.Scope
 	lastY          core.Points
 	// nearStart is set once OnLoadMoreAtStart ran, until the transcript leaves its threshold.
 	nearStart bool
@@ -38,8 +39,15 @@ type ConversationState struct {
 
 // NewConversationState makes a state at the latest turn.
 func NewConversationState(cx *core.Scope) *ConversationState {
-	return &ConversationState{scroll: &core.Ref{}, following: core.NewSignal(cx, true), composer: core.NewSignal(cx, core.Points(140)),
-		card: core.NewSignal(cx, chatRestingCard), footer: core.NewSignal(cx, core.Points(0)), composers: core.NewSignal(cx, 0), search: textview.NewSearch(cx), bar: &core.Ref{}}
+	s := &ConversationState{scroll: &core.Ref{}, following: core.NewSignal(cx, true), composer: core.NewSignal(cx, core.Points(140)),
+		card: core.NewSignal(cx, chatRestingCard), footer: core.NewSignal(cx, core.Points(0)), composers: core.NewSignal(cx, 0), search: textview.NewSearch(cx), bar: &core.Ref{}, cx: cx}
+	// A search closed through Search().Close keeps no focus to give back, which a later Escape would take.
+	cx.Effect(func() {
+		if !s.search.IsOpen() {
+			s.focusBack = nil
+		}
+	})
+	return s
 }
 
 // AtLatest reports whether the transcript follows its end.
@@ -65,7 +73,7 @@ func (s *ConversationState) Scroll() *core.Ref { return s.scroll }
 // for what the app overlays on an empty conversation.
 func (s *ConversationState) ComposerHeight() core.Points { return s.composer.Get() }
 
-// Search returns the transcript's search, which Conversation and FloatingConversation provide to every TextView in their children and open with Mod+F in a find bar.
+// Search returns the transcript's search, which Conversation and FloatingConversation provide to every TextView in their children and open with Mod+F in a find bar. An app opens and closes the bar with OpenSearch and CloseSearch, which give the focus back as Mod+F and Escape do; Search().Open and Close do not.
 func (s *ConversationState) Search() *textview.Search { return s.search }
 
 // SearchOpen reports whether the transcript's find bar is open.
@@ -74,16 +82,16 @@ func (s *ConversationState) SearchOpen() bool { return s.search.IsOpen() }
 // searching reports whether the find bar is open with a query, which unfolds the turns and reasoning sharing the state so that their text is searched.
 func (s *ConversationState) searching() bool { return s.search.IsOpen() && s.search.Query() != "" }
 
-// openSearch opens the find bar, noting where the focus is to give it back as the bar closes.
-func (s *ConversationState) openSearch(cx *core.Scope) {
+// OpenSearch opens the find bar, as Mod+F does, noting where the focus is to give it back as the bar closes, such as for a Find button.
+func (s *ConversationState) OpenSearch() {
 	if !s.search.IsOpen() {
-		s.focusBack = core.FocusedRef(cx)
+		s.focusBack = core.FocusedRef(s.cx)
 		s.search.Open()
 	}
 }
 
-// closeSearch closes the find bar, giving the focus back to where it was as the bar opened unless it already left the bar.
-func (s *ConversationState) closeSearch() {
+// CloseSearch closes the find bar, as Escape does, giving the focus back to where it was as the bar opened unless it already left the bar.
+func (s *ConversationState) CloseSearch() {
 	back := s.focusBack
 	s.focusBack = nil
 	if back != nil && s.bar.HoldsFocus() {
@@ -301,7 +309,7 @@ func (v FloatingConversation) Render(cx *core.Scope) core.Node {
 // setupSearch provides the transcript's search to its text views, opens it with Mod+F and stops following the end as a match is revealed, so a streaming reply does not pull the transcript away from it.
 func setupSearch(cx *core.Scope, s *ConversationState) {
 	textview.ProvideSearch(cx, s.search)
-	cx.OnKeyWith("mod+f", core.KeyOptions{When: core.KeyAlways}, func() { s.openSearch(cx) })
+	cx.OnKeyWith("mod+f", core.KeyOptions{When: core.KeyAlways}, s.OpenSearch)
 	last := 0
 	cx.Effect(func() {
 		selected := s.search.Selected()

@@ -21,7 +21,7 @@ func findBar(s *ConversationState, inset core.Points, bottom func() core.Points)
 			search.SetRevealMargin(margin)
 		})
 		// Always, or the field, which has the focus, would keep Escape.
-		cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, s.closeSearch)
+		cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, s.CloseSearch)
 		count := func() string {
 			n := search.Count()
 			if n == 0 {
@@ -37,7 +37,7 @@ func findBar(s *ConversationState, inset core.Points, bottom func() core.Points)
 				core.Text{ContentFunc: count, Style: core.Style{MinWidth: core.Pt(78), TextAlign: core.TextAlignCenter, FontSize: 12}, StyleFunc: ui.Colored(colors.Muted)},
 				ui.IconButton{Icon: lucide.ChevronUp, LabelFunc: func() string { return locales.Previous(cx) }, OnPress: search.Previous, TestID: "chat-find-previous"},
 				ui.IconButton{Icon: lucide.ChevronDown, LabelFunc: func() string { return locales.Next(cx) }, OnPress: search.Next, TestID: "chat-find-next"},
-				ui.IconButton{Icon: lucide.X, LabelFunc: func() string { return locales.Close(cx) }, OnPress: s.closeSearch, TestID: "chat-find-close"},
+				ui.IconButton{Icon: lucide.X, LabelFunc: func() string { return locales.Close(cx) }, OnPress: s.CloseSearch, TestID: "chat-find-close"},
 			}},
 		}}
 	}}

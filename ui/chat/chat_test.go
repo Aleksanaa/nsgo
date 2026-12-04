@@ -165,6 +165,47 @@ func TestConversationSearch(t *testing.T) {
 	}
 }
 
+// TestConversationOpenSearch opens and closes the find bar from the app, as a Find button or menu item does, with the focus given back as Mod+F and Escape give it, and keeps no focus to give back from a search closed through Search().Close.
+func TestConversationOpenSearch(t *testing.T) {
+	var state *ConversationState
+	app := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+		state = NewConversationState(cx)
+		draft := core.NewSignal(cx, "")
+		return core.View{Style: core.Style{Height: core.Pt(700)}, Children: []core.Node{
+			core.Input{TestID: "other", Label: "Other"},
+			FloatingConversation{State: state, JumpLabel: "Latest", Children: []core.Node{textview.TextView{Markdown: "a needle"}},
+				Composer: []core.Node{Composer{Draft: draft.Get, OnDraftChange: draft.Set, Label: "Message", SendLabel: "Send", StopLabel: "Stop", Glass: true, State: state}}},
+		}}
+	})
+	app.Focus("id:composer")
+	state.OpenSearch()
+	app.Settle()
+	if !app.Find("id:chat-find-input").Focused {
+		t.Fatal("OpenSearch did not focus the find field")
+	}
+	app.Key("escape")
+	if app.Exists("id:chat-find-input") || !app.Find("id:composer").Focused {
+		t.Fatal("Escape after OpenSearch did not give the focus back to the composer")
+	}
+	app.Key("mod+f")
+	state.CloseSearch()
+	app.Settle()
+	if app.Exists("id:chat-find-input") || !app.Find("id:composer").Focused {
+		t.Fatal("CloseSearch did not give the focus back to the composer")
+	}
+	// Mod+F notes the composer; a search closed and opened again through Search() has nothing to give back.
+	app.Key("mod+f")
+	state.Search().Close()
+	app.Focus("id:other")
+	state.Search().Open()
+	app.Settle()
+	app.Focus("id:chat-find-input")
+	app.Key("escape")
+	if app.Exists("id:chat-find-input") || app.Find("id:composer").Focused {
+		t.Fatal("Escape gave the focus to where an earlier Mod+F found it")
+	}
+}
+
 // TestTurnFolds checks a live group, then the fold a completed turn
 // takes with its final response, and that a choice outlives updates.
 func TestTurnFolds(t *testing.T) {
