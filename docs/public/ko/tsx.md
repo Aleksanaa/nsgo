@@ -71,21 +71,23 @@ Go 컴포넌트와 클래스를 등록하면 앱이 실행될 때 리플렉션�
 앱은 새로 배포된 자체 화면이나 플러그인처럼 다운로드한 TSX를 패키지 검증 후 실행할 수 있습니다. 패키지 코드가 접근할 수 있는 대상을 패키지의 `nsgo.yaml`에 선언하세요. 그 외의 모든 접근은 거부됩니다:
 
 ```yaml
-capabilities:
-  network:
-    hosts: [api.example.com, "*.cdn.example.com"]
-  open_url: true # or { schemes: [https] }
-  host: [search, "player.*"] # the app's handlers it may call
-  # webview: { hosts: [...], input: true, media: [microphone, camera] }, clipboard, picker, speech, text_to_speech, status_bar, notifications, biometrics, sign_in_with_apple, purchases, secrets, audio, gamepad, auth_session
+plugins:
+  github.com/nsgo-dev/nsgo/tsx/cmd/nsgo-tsx:
+    capabilities:
+      network:
+        hosts: [api.example.com, "*.cdn.example.com"]
+      open_url: true # or { schemes: [https] }
+      host: [search, "player.*"] # the app's handlers it may call
+      # webview: { hosts: [...], input: true, media: [microphone, camera] }, clipboard, picker, speech, text_to_speech, status_bar, notifications, biometrics, sign_in_with_apple, purchases, secrets, audio, gamepad, auth_session
 ```
 
-루트 키는 오프라인으로 보관하고 그 키로 릴리스 키를 인증한 뒤, 해당 디렉터리에서 앱에 서명하세요. `go tool nsgo keygen`은 키 쌍을 출력하며 파일을 작성하지 않습니다. 루트 키용으로 한 번, 각 릴리스 키용으로 한 번씩 실행하세요. 공개 키는 플래그와 앱 코드에 넣고, 비밀 키는 저장소 밖에 두며 `NSGO_ROOT_KEY`와 `NSGO_RELEASE_KEY`를 통해서만 도구에 전달합니다:
+루트 키는 오프라인으로 보관하고 그 키로 릴리스 키를 인증한 뒤, 해당 디렉터리에서 앱에 서명하세요. `go tool nsgo tsx keygen`은 키 쌍을 출력하며 파일을 작성하지 않습니다. 루트 키용으로 한 번, 각 릴리스 키용으로 한 번씩 실행하세요. 공개 키는 플래그와 앱 코드에 넣고, 비밀 키는 저장소 밖에 두며 `NSGO_ROOT_KEY`와 `NSGO_RELEASE_KEY`를 통해서만 도구에 전달합니다:
 
 ```sh
-go tool nsgo keygen # once for the root, once for the release key
-NSGO_ROOT_KEY=<root secret> go tool nsgo certify -key <release public> -apps 'com.example.*'
-NSGO_RELEASE_KEY=<release secret> go tool nsgo publish -cert release.cert plugin
-go tool nsgo verify -root <root public> plugin/dist/Plugin-1.0.0.nsgopkg
+go tool nsgo tsx keygen # once for the root, once for the release key
+NSGO_ROOT_KEY=<root secret> go tool nsgo tsx certify -key <release public> -apps 'com.example.*'
+NSGO_RELEASE_KEY=<release secret> go tool nsgo tsx publish -cert release.cert plugin
+go tool nsgo tsx verify -root <root public> plugin/dist/Plugin-1.0.0.nsgopkg
 ```
 
 앱은 코드에 작성된 루트 공개 키를 신뢰하고, 엔진 고루틴 밖에서 패키지를 검증한 뒤, 자체 뷰 옆에 샌드박스된 `tsx.View`로 표시합니다. 패키지는 뷰가 제공하는 호스트 채널을 통해서만 앱과 통신하며, 앱의 저장소와 시크릿 중 자체 할당된 영역만 사용합니다:
@@ -101,9 +103,9 @@ core.Catch{Try: view.Render, Fallback: failed}
 trust.Accept(p) // once it ran, older builds are refused
 ```
 
-`Sandbox.Grant`는 패키지가 선언한 것보다 적은 권한만 부여할 수 있고, `Sandbox.Limits`는 다른 시간 예산과 할당량을 지정하며, `Sandbox.Modules`는 NSGo 기본 제공 외의 Go 함수와 컴포넌트를 제공합니다. 패키지의 키보드 단축키, 뒤로 가기 핸들러, 내비게이션 스택은 키보드 포커스가 해당 뷰 안에 있을 때만 유효하며, 포커스를 직접 이동하는 동작(`focus()`, `autoFocus`, `Keyboard.dismiss`, `setAccessibilityFocus`)도 포커스가 이미 해당 뷰 안에 있거나 사용자가 뷰 안을 누른 것에 응답할 때만 동작합니다. 패키지는 부모가 허용한 공간만큼만 채우는 자체 뷰에 표시되며 그 이상을 넘지 않고 메뉴, 팝오버, 토스트를 포함해 영역 밖을 클리핑합니다. 스크롤 뷰 안에서는 별도의 뷰로 감싸야 콘텐츠 높이를 차지할 수 있습니다. 패키지의 다이얼로그, 알림(alert), 컨텍스트 메뉴 또는 접근성 안내(announcement)도 동일한 방식으로만 표시되며, 뒤로 가기 동작은 패키지 코드가 다이얼로그를 제거하지 않더라도 다이얼로그를 닫습니다. `View.Export`는 패키지의 진입 모듈이 내보내는(export) 컴포넌트 이름을 지정해 진입 모듈이 마운트하는 루트 대신 표시하며, 이때 진입 모듈의 `mount`는 컴포넌트를 렌더링하거나 실행하지 않습니다. 또한 각 뷰마다 복사되는 JSON 인코딩 가능 맵인 `View.Props`를 전달할 수 있어, 하나의 패키지가 동일한 권한과 제한 아래에서 각각 고유한 상태를 가진 여러 뷰를 제공할 수 있습니다. 내보낸 항목이 없으면 `tsx.ErrNoViewExport`로 패닉이 발생하고, 함수가 아니면 `tsx.ErrViewExportNotComponent`로 패닉이 발생합니다. 진입 모듈이 함수를 내보내는 패키지는 함수 플러그인입니다. `tsx.Load(cx, p, tsx.Sandbox{})`는 뷰 트리에 속한 `cx` 아래에서(없으면 `tsx.ErrNoTree`를 반환) 호출자의 고루틴에서 화면 표시 없이 동기적으로 이를 실행하거나 진입 모듈이 로드 중 던진 예외를 반환하며, `Plugin.Call`로 해당 함수들을 호출합니다. `go tool nsgo dev -plugin tsx.limits=default`는 이러한 뷰와 동일한 제한 환경에서 앱을 실행하며, `go tool nsgo revoke`는 `Trust.UpdateRevocations`용 폐기된 릴리스 키 및 패키지 목록에 서명합니다. `examples/plugins`는 사용자에게 패키지의 권한 허용을 요청한 뒤 설치하고 실행합니다. 기본값이 64 MiB인 `Limits.Memory`(기본값 64 MiB)는 네이티브 대상에서 런타임이 시작할 때 이미 유지하는 것 외에 패키지의 JavaScript가 유지하는 메모리를 제한합니다. 객체, 클로저, 문자열, 배열, 버퍼 모두 해당됩니다. `limits`의 `memory=<bytes>`로 예산을 바꾸고 `memory=0`으로 끕니다. 예산을 넘으면 엔진이 패키지의 전역과 호스트가 붙잡고 있는 값에서 아직 도달 가능한 메모리를 측정하고, 너무 많이 유지하는 패키지는 `ERR_NSH_QUOTA_EXCEEDED`와 리소스 `memory`로 중지됩니다. 할당할 크기를 미리 아는 내장 함수(`new ArrayBuffer`, 형식화 배열, `repeat` 등)는 대신 잡을 수 있는 `RangeError`를 던지며, 내장 함수가 할당한 메모리는 그 함수가 반환된 뒤에 계산됩니다. 브라우저는 자체 힙을 사용합니다. `pkg.Build`를 사용하거나 `go tool nsgo publish -extra <file>`로 해당 파일의 바이트를 전달해 패키지를 직접 서명하는 앱은 `pkg.Contents.Extra`에 플러그인이 메뉴에 추가하는 항목 같은 자체 메타데이터를 넣을 수 있습니다. 이 데이터는 패키지와 함께 서명되며 `Verify`가 변경 없이 `p.Extra`로 반환하므로 앱이 패키지 코드를 실행하지 않고도 이를 파싱해 읽을 수 있습니다.
+`Sandbox.Grant`는 패키지가 선언한 것보다 적은 권한만 부여할 수 있고, `Sandbox.Limits`는 다른 시간 예산과 할당량을 지정하며, `Sandbox.Modules`는 NSGo 기본 제공 외의 Go 함수와 컴포넌트를 제공합니다. 패키지의 키보드 단축키, 뒤로 가기 핸들러, 내비게이션 스택은 키보드 포커스가 해당 뷰 안에 있을 때만 유효하며, 포커스를 직접 이동하는 동작(`focus()`, `autoFocus`, `Keyboard.dismiss`, `setAccessibilityFocus`)도 포커스가 이미 해당 뷰 안에 있거나 사용자가 뷰 안을 누른 것에 응답할 때만 동작합니다. 패키지는 부모가 허용한 공간만큼만 채우는 자체 뷰에 표시되며 그 이상을 넘지 않고 메뉴, 팝오버, 토스트를 포함해 영역 밖을 클리핑합니다. 스크롤 뷰 안에서는 별도의 뷰로 감싸야 콘텐츠 높이를 차지할 수 있습니다. 패키지의 다이얼로그, 알림(alert), 컨텍스트 메뉴 또는 접근성 안내(announcement)도 동일한 방식으로만 표시되며, 뒤로 가기 동작은 패키지 코드가 다이얼로그를 제거하지 않더라도 다이얼로그를 닫습니다. `View.Export`는 패키지의 진입 모듈이 내보내는(export) 컴포넌트 이름을 지정해 진입 모듈이 마운트하는 루트 대신 표시하며, 이때 진입 모듈의 `mount`는 컴포넌트를 렌더링하거나 실행하지 않습니다. 또한 각 뷰마다 복사되는 JSON 인코딩 가능 맵인 `View.Props`를 전달할 수 있어, 하나의 패키지가 동일한 권한과 제한 아래에서 각각 고유한 상태를 가진 여러 뷰를 제공할 수 있습니다. 내보낸 항목이 없으면 `tsx.ErrNoViewExport`로 패닉이 발생하고, 함수가 아니면 `tsx.ErrViewExportNotComponent`로 패닉이 발생합니다. 진입 모듈이 함수를 내보내는 패키지는 함수 플러그인입니다. `tsx.Load(cx, p, tsx.Sandbox{})`는 뷰 트리에 속한 `cx` 아래에서(없으면 `tsx.ErrNoTree`를 반환) 호출자의 고루틴에서 화면 표시 없이 동기적으로 이를 실행하거나 진입 모듈이 로드 중 던진 예외를 반환하며, `Plugin.Call`로 해당 함수들을 호출합니다. `go tool nsgo dev -plugin tsx.limits=default`는 이러한 뷰와 동일한 제한 환경에서 앱을 실행하며, `go tool nsgo tsx revoke`는 `Trust.UpdateRevocations`용 폐기된 릴리스 키 및 패키지 목록에 서명합니다. `examples/plugins`는 사용자에게 패키지의 권한 허용을 요청한 뒤 설치하고 실행합니다. 기본값이 64 MiB인 `Limits.Memory`(기본값 64 MiB)는 네이티브 대상에서 런타임이 시작할 때 이미 유지하는 것 외에 패키지의 JavaScript가 유지하는 메모리를 제한합니다. 객체, 클로저, 문자열, 배열, 버퍼 모두 해당됩니다. `limits`의 `memory=<bytes>`로 예산을 바꾸고 `memory=0`으로 끕니다. 예산을 넘으면 엔진이 패키지의 전역과 호스트가 붙잡고 있는 값에서 아직 도달 가능한 메모리를 측정하고, 너무 많이 유지하는 패키지는 `ERR_NSH_QUOTA_EXCEEDED`와 리소스 `memory`로 중지됩니다. 할당할 크기를 미리 아는 내장 함수(`new ArrayBuffer`, 형식화 배열, `repeat` 등)는 대신 잡을 수 있는 `RangeError`를 던지며, 내장 함수가 할당한 메모리는 그 함수가 반환된 뒤에 계산됩니다. 브라우저는 자체 힙을 사용합니다. `pkg.Build`를 사용하거나 `go tool nsgo tsx publish -extra <file>`로 해당 파일의 바이트를 전달해 패키지를 직접 서명하는 앱은 `pkg.Contents.Extra`에 플러그인이 메뉴에 추가하는 항목 같은 자체 메타데이터를 넣을 수 있습니다. 이 데이터는 패키지와 함께 서명되며 `Verify`가 변경 없이 `p.Extra`로 반환하므로 앱이 패키지 코드를 실행하지 않고도 이를 파싱해 읽을 수 있습니다.
 
-앱은 `nsgo keygen`이 출력하는 키를 사용해 `pkg.SignDocument`로 플러그인 카탈로그 같은 자체 JSON 문서에 서명하고 `Signed.Open`으로 검증할 수 있습니다. 각 문서 종류에는 `app:catalog-v1`처럼 버전이 포함된 고유한 `app:` 컨텍스트를 지정하세요. 문서는 다른 종류의 문서나 패키지, 인증서, 폐기 목록으로 통과될 수 없습니다. `Open`은 인증서나 폐기 목록 없이 전달받은 공개 키만 정확히 신뢰하며, 디코딩 대상 타입에 없는 본문 필드는 거부합니다. 봉투(envelope)에는 시간이나 시퀀스가 들어 있지 않으므로 오래된 문서도 최신 문서와 마찬가지로 검증됩니다. 따라서 본문에 버전이나 만료 시각을 넣어 직접 확인하세요.
+앱은 `nsgo tsx keygen`이 출력하는 키를 사용해 `pkg.SignDocument`로 플러그인 카탈로그 같은 자체 JSON 문서에 서명하고 `Signed.Open`으로 검증할 수 있습니다. 각 문서 종류에는 `app:catalog-v1`처럼 버전이 포함된 고유한 `app:` 컨텍스트를 지정하세요. 문서는 다른 종류의 문서나 패키지, 인증서, 폐기 목록으로 통과될 수 없습니다. `Open`은 인증서나 폐기 목록 없이 전달받은 공개 키만 정확히 신뢰하며, 디코딩 대상 타입에 없는 본문 필드는 거부합니다. 봉투(envelope)에는 시간이나 시퀀스가 들어 있지 않으므로 오래된 문서도 최신 문서와 마찬가지로 검증됩니다. 따라서 본문에 버전이나 만료 시각을 넣어 직접 확인하세요.
 
 네이티브 대상에서 10,000단계보다 깊이 중첩된 데이터에 대해 `JSON.stringify`와 `JSON.parse`는 잡을 수 있는 `RangeError`를 던지고, 배열을 따라 내려가는 내장 함수 `Array.prototype.join`, `toString`, `toLocaleString`, `flat`, 그리고 배열의 `String()`은 호출 깊이를 넘으면 `RangeError`를 던집니다. 그러지 않으면 더 깊은 데이터가 호출을 멈추게 하거나 앱을 종료시킵니다. 웹은 브라우저의 내장 함수를 사용합니다.
 

@@ -229,7 +229,7 @@ func writeAndroidPackage(ctx context.Context, p *project, dir, ext string, files
 		URLSchemes:          p.URLSchemes,
 		AppLinks:            p.AppLinks,
 		ShareTypes:          p.Android.ShareTypes,
-		VersionCode:         p.versionCode(),
+		VersionCode:         p.VersionCode(),
 		Icon:                icon,
 		Adaptive:            adaptive,
 		Theme:               androidThemes[p.Appearance],
@@ -411,14 +411,6 @@ func fileSelectsGeometry(f *ast.File, names map[string]string) bool {
 var androidThemes = map[string]string{
 	"light": "@android:style/Theme.DeviceDefault.Light.NoActionBar",
 	"dark":  "@android:style/Theme.DeviceDefault.NoActionBar",
-}
-
-// versionCode is Android's integer version: BuildNumber, else Version's.
-func (p *project) versionCode() int {
-	if p.BuildNumber > 0 {
-		return p.BuildNumber
-	}
-	return apk.VersionCode(p.Version)
 }
 
 // debugKey returns the key the project's builds are signed with, making

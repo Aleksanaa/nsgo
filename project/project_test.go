@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/project"
-	"github.com/nsgo-dev/nsgo/tsx/pkg"
+	"github.com/nsgo-dev/nsgo/updater/updatekey"
 )
 
 func writeYAML(t *testing.T, dir, content string) {
@@ -27,7 +27,7 @@ func testPublicKey(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return pkg.EncodePublicKey(pub)
+	return updatekey.EncodePublic(pub)
 }
 
 func TestLoadMissingFile(t *testing.T) {
@@ -360,6 +360,7 @@ func TestLoadValidationErrors(t *testing.T) {
 		{"removed window", "name: App\nwindow: {width: 400}\n", "window is set in Go"},
 		{"removed dev fps", "name: App\ndev: {fps: true}\n", "fps is gone"},
 		{"removed build fps", "name: App\nbuild: {fps: true}\n", "fps is gone"},
+		{"moved capabilities", "name: App\ncapabilities: {clipboard: true}\n", "the TSX plugin's setting"},
 		{"bad github repo", "name: App\nrelease: {github: not-a-repo}\n", "not owner/name"},
 		{"bad skip installers", "name: App\nbuild: {skip_installers: [ios]}\n", "unknown desktop system"},
 		{"bad build tag", "name: App\nbuild: {tags: ['bad tag']}\n", "build.tags"},
@@ -575,5 +576,25 @@ func TestLoadMiniGameSubpackagesRefused(t *testing.T) {
 				t.Fatalf("Load error = %v, want substring %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestVersionCode(t *testing.T) {
+	for _, test := range []struct {
+		version string
+		want    int
+	}{
+		{"1.2.3", 10203},
+		{"0.1.0", 100},
+		{"0.1", 100},
+		{"2", 20000},
+		{"1.2.3.4", 10203},
+		{"dev", 1},
+		{"0.0.0", 1},
+		{"1.2.-3", 1},
+	} {
+		if got := project.VersionCode(test.version); got != test.want {
+			t.Errorf("VersionCode(%q) = %d, want %d", test.version, got, test.want)
+		}
 	}
 }

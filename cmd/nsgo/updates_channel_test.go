@@ -9,7 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/updates"
-	"github.com/nsgo-dev/nsgo/tsx/pkg"
+	"github.com/nsgo-dev/nsgo/updater/updatekey"
 )
 
 func TestUpdateInterval(t *testing.T) {
@@ -34,7 +34,7 @@ func TestUpdateInterval(t *testing.T) {
 
 func TestReleaseChannelAndPhasedRollout(t *testing.T) {
 	p, key := updatingProject(t, "")
-	t.Setenv("NSGO_UPDATES_KEY", pkg.EncodeSecretKey(key))
+	t.Setenv("NSGO_UPDATES_KEY", updatekey.EncodeSecret(key))
 	for _, bad := range []struct {
 		channel string
 		rollout time.Duration

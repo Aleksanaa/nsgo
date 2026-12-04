@@ -4,6 +4,8 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/xml"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,7 +15,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/updates"
-	"github.com/nsgo-dev/nsgo/tsx/pkg"
+	"github.com/nsgo-dev/nsgo/updater/updatekey"
 )
 
 // updatingProject loads an app whose nsgo.yaml adds yaml to updates with
@@ -21,13 +23,13 @@ import (
 func updatingProject(t *testing.T, yaml string) (*project, ed25519.PrivateKey) {
 	t.Helper()
 	dir := t.TempDir()
-	key, err := pkg.GenerateKey()
+	key, err := updatekey.Generate()
 	if err != nil {
 		t.Fatal(err)
 	}
 	writeFiles(t, dir, map[string]string{
 		"nsgo.yaml": "name: Hello\nid: dev.example.hello\nversion: 1.2.0\nbuild_number: 12\nrelease: {github: example/hello}\nupdates: {key: '" +
-			pkg.EncodePublicKey(key.Public().(ed25519.PublicKey)) + "'" + yaml + "}\n",
+			updatekey.EncodePublic(key.Public().(ed25519.PublicKey)) + "'" + yaml + "}\n",
 	})
 	p, err := load(dir)
 	if err != nil {
@@ -79,7 +81,7 @@ func TestUpdatesConfig(t *testing.T) {
 	}
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
-		"nsgo.yaml": "name: app\nid: dev.example.app\nupdates: {key: '" + pkg.EncodePublicKey(make(ed25519.PublicKey, 32)) + "', feed: 'http://example.com'}\n"})
+		"nsgo.yaml": "name: app\nid: dev.example.app\nupdates: {key: '" + updatekey.EncodePublic(make(ed25519.PublicKey, 32)) + "', feed: 'http://example.com'}\n"})
 	if _, err := load(dir); err == nil || !strings.Contains(err.Error(), "not an https URL") {
 		t.Errorf("an http feed: %v", err)
 	}
@@ -142,7 +144,7 @@ func TestUpdateChannels(t *testing.T) {
 
 func TestUpdateBuildSettings(t *testing.T) {
 	p, key := updatingProject(t, ", automatic: false")
-	pub := pkg.EncodePublicKey(key.Public().(ed25519.PublicKey))
+	pub := updatekey.EncodePublic(key.Public().(ed25519.PublicKey))
 	flags := strings.Join(p.updateLdflags([]string{"GOOS=windows", "GOARCH=amd64"}), " ")
 	for _, want := range []string{"internal/backend.updateFeed=https://github.com/example/hello/releases/latest/download/appcast-windows_x64.xml'", "internal/backend.updateKey=" + pub} {
 		if !strings.Contains(flags, want) {
@@ -184,7 +186,7 @@ func TestWriteAppcast(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(p.releaseDir(), "appcast-windows_x64.xml")); err == nil {
 		t.Fatal("an appcast of an unsigned installer")
 	}
-	t.Setenv("NSGO_UPDATES_KEY", pkg.EncodeSecretKey(key))
+	t.Setenv("NSGO_UPDATES_KEY", updatekey.EncodeSecret(key))
 	if err := p.writeAppcast("windows_x64", filepath.Join(p.releaseDir(), filepath.Base(setup))); err != nil {
 		t.Fatal(err)
 	}
@@ -224,8 +226,8 @@ func TestWriteAppcast(t *testing.T) {
 		t.Errorf("released %v", p.released)
 	}
 	// Another key's secret is refused.
-	other, _ := pkg.GenerateKey()
-	t.Setenv("NSGO_UPDATES_KEY", pkg.EncodeSecretKey(other))
+	other, _ := updatekey.Generate()
+	t.Setenv("NSGO_UPDATES_KEY", updatekey.EncodeSecret(other))
 	if err := p.writeAppcast("windows_x64", filepath.Join(p.releaseDir(), filepath.Base(setup))); err == nil {
 		t.Error("another key signed the installer")
 	}
@@ -233,7 +235,7 @@ func TestWriteAppcast(t *testing.T) {
 
 func TestWriteAppcastReleaseNotes(t *testing.T) {
 	p, key := updatingProject(t, "")
-	t.Setenv("NSGO_UPDATES_KEY", pkg.EncodeSecretKey(key))
+	t.Setenv("NSGO_UPDATES_KEY", updatekey.EncodeSecret(key))
 	if err := p.cleanReleaseDir(); err != nil {
 		t.Fatal(err)
 	}
@@ -283,7 +285,7 @@ func TestUpdateAutomaticDownloadsDefault(t *testing.T) {
 
 func TestWriteLinuxAppcastListsAllPackages(t *testing.T) {
 	p, key := updatingProject(t, "")
-	t.Setenv("NSGO_UPDATES_KEY", pkg.EncodeSecretKey(key))
+	t.Setenv("NSGO_UPDATES_KEY", updatekey.EncodeSecret(key))
 	if err := p.cleanReleaseDir(); err != nil {
 		t.Fatal(err)
 	}
@@ -340,5 +342,39 @@ func TestWriteLinuxAppcastListsAllPackages(t *testing.T) {
 		if err != nil || !ed25519.Verify(pub, []byte(w.body), sig) {
 			t.Errorf("item[%d] signature invalid for %s", i, w.name)
 		}
+	}
+}
+
+// keygen prints a key pair and writes nothing.
+func TestKeygenPrintsAKeyPair(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stdout
+	os.Stdout = w
+	err = keygen()
+	w.Close()
+	os.Stdout = old
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _ := io.ReadAll(r)
+	var public, secret string
+	if _, err := fmt.Sscanf(string(out), "public: %s\nsecret: %s\n", &public, &secret); err != nil {
+		t.Fatalf("keygen printed %q: %v", out, err)
+	}
+	pub, err := updatekey.DecodePublic(public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := updatekey.DecodeSecret(secret)
+	if err != nil || !key.Public().(ed25519.PublicKey).Equal(pub) {
+		t.Fatalf("the secret key %q is not the public one's: %v", secret, err)
+	}
+	if files, _ := os.ReadDir(dir); len(files) != 0 {
+		t.Errorf("keygen wrote %v", files)
 	}
 }

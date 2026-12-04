@@ -272,26 +272,6 @@ func TestEncodeManifestRejectsBadIDs(t *testing.T) {
 	}
 }
 
-func TestVersionCode(t *testing.T) {
-	for _, test := range []struct {
-		version string
-		want    int
-	}{
-		{"1.2.3", 10203},
-		{"0.1.0", 100},
-		{"0.1", 100},
-		{"2", 20000},
-		{"1.2.3.4", 10203},
-		{"dev", 1},
-		{"0.0.0", 1},
-		{"1.2.-3", 1},
-	} {
-		if got := VersionCode(test.version); got != test.want {
-			t.Errorf("VersionCode(%q) = %d, want %d", test.version, got, test.want)
-		}
-	}
-}
-
 // decoded is what the tests read out of the binary XML.
 
 type xmlNode struct {

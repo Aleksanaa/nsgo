@@ -71,21 +71,23 @@ Go のコンポーネントやクラスを登録すると、アプリの実行�
 アプリはダウンロードした TSX（新しく配信された自身の画面やプラグインなど）を、パッケージの検証後に実行できます。パッケージのコードがアクセスできる対象を `nsgo.yaml` で宣言してください。それ以外のアクセスはすべて拒否されます：
 
 ```yaml
-capabilities:
-  network:
-    hosts: [api.example.com, "*.cdn.example.com"]
-  open_url: true # or { schemes: [https] }
-  host: [search, "player.*"] # the app's handlers it may call
-  # webview: { hosts: [...], input: true, media: [microphone, camera] }, clipboard, picker, speech, text_to_speech, status_bar, notifications, biometrics, sign_in_with_apple, purchases, secrets, audio, gamepad, auth_session
+plugins:
+  github.com/nsgo-dev/nsgo/tsx/cmd/nsgo-tsx:
+    capabilities:
+      network:
+        hosts: [api.example.com, "*.cdn.example.com"]
+      open_url: true # or { schemes: [https] }
+      host: [search, "player.*"] # the app's handlers it may call
+      # webview: { hosts: [...], input: true, media: [microphone, camera] }, clipboard, picker, speech, text_to_speech, status_bar, notifications, biometrics, sign_in_with_apple, purchases, secrets, audio, gamepad, auth_session
 ```
 
-ルートキーはオフラインに保管し、それを使ってリリースキーを認証したうえで、そのディレクトリ内のアプリに署名します。`go tool nsgo keygen` は鍵ペアを出力するだけでファイルには書き込みません。ルートキー用と各リリースキー用でそれぞれ 1 回ずつ実行してください。公開鍵はフラグやアプリのコードに記述し、秘密鍵はリポジトリに含めず、`NSGO_ROOT_KEY` と `NSGO_RELEASE_KEY` を通じてのみツールへ渡します：
+ルートキーはオフラインに保管し、それを使ってリリースキーを認証したうえで、そのディレクトリ内のアプリに署名します。`go tool nsgo tsx keygen` は鍵ペアを出力するだけでファイルには書き込みません。ルートキー用と各リリースキー用でそれぞれ 1 回ずつ実行してください。公開鍵はフラグやアプリのコードに記述し、秘密鍵はリポジトリに含めず、`NSGO_ROOT_KEY` と `NSGO_RELEASE_KEY` を通じてのみツールへ渡します：
 
 ```sh
-go tool nsgo keygen # once for the root, once for the release key
-NSGO_ROOT_KEY=<root secret> go tool nsgo certify -key <release public> -apps 'com.example.*'
-NSGO_RELEASE_KEY=<release secret> go tool nsgo publish -cert release.cert plugin
-go tool nsgo verify -root <root public> plugin/dist/Plugin-1.0.0.nsgopkg
+go tool nsgo tsx keygen # once for the root, once for the release key
+NSGO_ROOT_KEY=<root secret> go tool nsgo tsx certify -key <release public> -apps 'com.example.*'
+NSGO_RELEASE_KEY=<release secret> go tool nsgo tsx publish -cert release.cert plugin
+go tool nsgo tsx verify -root <root public> plugin/dist/Plugin-1.0.0.nsgopkg
 ```
 
 アプリはコード内に書かれたルートの公開鍵を信頼し、エンジンのゴルーチン外でパッケージを検証したうえで、自身のビューの隣にサンドボックス化された状態で `tsx.View` に表示します。パッケージはビューから与えられたホストチャネルを通じてのみアプリへアクセスでき、アプリのストレージやシークレットの独自領域を保持します：
@@ -101,9 +103,9 @@ core.Catch{Try: view.Render, Fallback: failed}
 trust.Accept(p) // once it ran, older builds are refused
 ```
 
-`Sandbox.Grant` はパッケージが宣言しているよりも少ない権限を付与でき、`Sandbox.Limits` は別の時間バジェットやクォータを設定し、`Sandbox.Modules` は NSGo 固有のもの以外の Go 関数やコンポーネントを提供します。パッケージのキーボードショートカット、戻るハンドラ、ナビゲーションスタックは、キーボードフォーカスがそのビュー内にある間だけ有効になり、自身でフォーカスを移動する操作（`focus()`、`autoFocus`、`Keyboard.dismiss`、`setAccessibilityFocus`）も、すでにフォーカスがそこにある間、またはその中でのユーザーのプレスに応答する場合にのみ機能します。パッケージは親から与えられた領域いっぱいに（それ以上にはならず）専用のビューとして表示され、メニュー、ポップオーバー、トーストを含めてクリッピングされます。スクロールビュー内でコンテンツの高さに合わせたい場合は、別のビューの中に入れてください。ダイアログ、アラート、コンテキストメニュー、アナウンスメントも同様の方法でのみ表示され、戻る操作はそのダイアログを取り除かなくても閉じます。`View.Export` はパッケージのエントリーモジュールがエクスポートするコンポーネント名を指定し、エントリーがマウントするルートの代わりにそのコンポーネントを表示します（その場合、エントリーの `mount` はそのコンポーネントをレンダリングも実行もしません）。また、ビューごとにコピーされる JSON エンコード可能なマップである `View.Props` を渡せるため、1 つのパッケージから同じケーパビリティと制限のもとでそれぞれ独自のステートを持つ複数のビューを提供できます。指定したエクスポートが見つからない場合は `tsx.ErrNoViewExport` でパニックし、関数でない場合は `tsx.ErrViewExportNotComponent` でパニックします。エントリーが関数をエクスポートするパッケージは関数のプラグインとなります。`tsx.Load(cx, p, tsx.Sandbox{})` は、ビューツリーに属する `cx` のもとで（ビューツリーに属さない場合は `tsx.ErrNoTree` を返します）呼び出し元のゴルーチン上で表示なしに同期的に実行するか、読み込み時にエントリーモジュールがスローした値を返し、`Plugin.Call` でそれらの関数を呼び出します。`go tool nsgo dev -plugin tsx.limits=default` はこのようなビューと同じ制限下でアプリを実行し、`go tool nsgo revoke` は `Trust.UpdateRevocations` 向けに失効したリリースキーとパッケージの一覧に署名します。`examples/plugins` はパッケージのケーパビリティの付与をユーザーに求め、インストールして実行する例です。デフォルトで 64 MiB の `Limits.Memory`（既定値 64 MiB）は、ネイティブターゲットで、ランタイムが起動時に保持している分を超えてパッケージの JavaScript が保持するメモリを制限します。オブジェクト、クロージャ、文字列、配列、バッファのいずれも対象です。`limits` の `memory=<bytes>` で予算を変更でき、`memory=0` で無効になります。予算を超えると、エンジンはパッケージのグローバルとホストが保持する値から到達可能なメモリを計測し、保持しすぎたパッケージは `ERR_NSH_QUOTA_EXCEEDED`（リソース `memory`）で停止します。確保するサイズを事前に知っている組み込み関数（`new ArrayBuffer`、型付き配列、`repeat` など）は代わりにキャッチ可能な `RangeError` をスローし、組み込み関数が確保した分はその関数が戻った時点で計上されます。ブラウザは独自のヒープを使います。`pkg.Build` を使って自らパッケージに署名するアプリや、ファイルのバイト列を添えて `go tool nsgo publish -extra <file>` を実行する場合は、プラグインがメニューに追加する項目など独自のメタデータを `pkg.Contents.Extra` に含めることができます。これはパッケージとともに署名され、`Verify` は変更せずそのまま `p.Extra` として返すため、アプリはパッケージのコードを実行することなく解析して読み取れます。
+`Sandbox.Grant` はパッケージが宣言しているよりも少ない権限を付与でき、`Sandbox.Limits` は別の時間バジェットやクォータを設定し、`Sandbox.Modules` は NSGo 固有のもの以外の Go 関数やコンポーネントを提供します。パッケージのキーボードショートカット、戻るハンドラ、ナビゲーションスタックは、キーボードフォーカスがそのビュー内にある間だけ有効になり、自身でフォーカスを移動する操作（`focus()`、`autoFocus`、`Keyboard.dismiss`、`setAccessibilityFocus`）も、すでにフォーカスがそこにある間、またはその中でのユーザーのプレスに応答する場合にのみ機能します。パッケージは親から与えられた領域いっぱいに（それ以上にはならず）専用のビューとして表示され、メニュー、ポップオーバー、トーストを含めてクリッピングされます。スクロールビュー内でコンテンツの高さに合わせたい場合は、別のビューの中に入れてください。ダイアログ、アラート、コンテキストメニュー、アナウンスメントも同様の方法でのみ表示され、戻る操作はそのダイアログを取り除かなくても閉じます。`View.Export` はパッケージのエントリーモジュールがエクスポートするコンポーネント名を指定し、エントリーがマウントするルートの代わりにそのコンポーネントを表示します（その場合、エントリーの `mount` はそのコンポーネントをレンダリングも実行もしません）。また、ビューごとにコピーされる JSON エンコード可能なマップである `View.Props` を渡せるため、1 つのパッケージから同じケーパビリティと制限のもとでそれぞれ独自のステートを持つ複数のビューを提供できます。指定したエクスポートが見つからない場合は `tsx.ErrNoViewExport` でパニックし、関数でない場合は `tsx.ErrViewExportNotComponent` でパニックします。エントリーが関数をエクスポートするパッケージは関数のプラグインとなります。`tsx.Load(cx, p, tsx.Sandbox{})` は、ビューツリーに属する `cx` のもとで（ビューツリーに属さない場合は `tsx.ErrNoTree` を返します）呼び出し元のゴルーチン上で表示なしに同期的に実行するか、読み込み時にエントリーモジュールがスローした値を返し、`Plugin.Call` でそれらの関数を呼び出します。`go tool nsgo dev -plugin tsx.limits=default` はこのようなビューと同じ制限下でアプリを実行し、`go tool nsgo tsx revoke` は `Trust.UpdateRevocations` 向けに失効したリリースキーとパッケージの一覧に署名します。`examples/plugins` はパッケージのケーパビリティの付与をユーザーに求め、インストールして実行する例です。デフォルトで 64 MiB の `Limits.Memory`（既定値 64 MiB）は、ネイティブターゲットで、ランタイムが起動時に保持している分を超えてパッケージの JavaScript が保持するメモリを制限します。オブジェクト、クロージャ、文字列、配列、バッファのいずれも対象です。`limits` の `memory=<bytes>` で予算を変更でき、`memory=0` で無効になります。予算を超えると、エンジンはパッケージのグローバルとホストが保持する値から到達可能なメモリを計測し、保持しすぎたパッケージは `ERR_NSH_QUOTA_EXCEEDED`（リソース `memory`）で停止します。確保するサイズを事前に知っている組み込み関数（`new ArrayBuffer`、型付き配列、`repeat` など）は代わりにキャッチ可能な `RangeError` をスローし、組み込み関数が確保した分はその関数が戻った時点で計上されます。ブラウザは独自のヒープを使います。`pkg.Build` を使って自らパッケージに署名するアプリや、ファイルのバイト列を添えて `go tool nsgo tsx publish -extra <file>` を実行する場合は、プラグインがメニューに追加する項目など独自のメタデータを `pkg.Contents.Extra` に含めることができます。これはパッケージとともに署名され、`Verify` は変更せずそのまま `p.Extra` として返すため、アプリはパッケージのコードを実行することなく解析して読み取れます。
 
-アプリは `nsgo keygen` が出力する鍵を使って、プラグインのカタログなど独自の JSON ドキュメントに `pkg.SignDocument` で署名し、`Signed.Open` で検証できます。`app:catalog-v1` のように、ドキュメントの種類ごとにバージョン付きの独自の `app:` コンテキストを与えてください。ある種類のドキュメントが別の種類として、あるいはパッケージ、証明書、失効リストとして検証を通ることはありません。`Open` は渡された公開鍵のみを信頼し（証明書や失効リストは使用しません）、デコード先の型に存在しないボディフィールドを拒否します。エンベロープには時刻やシーケンス番号が含まれないため、古いドキュメントも新しいドキュメントと同様に検証を通ります。ボディ内にバージョンや有効期限を含めて確認してください。
+アプリは `nsgo tsx keygen` が出力する鍵を使って、プラグインのカタログなど独自の JSON ドキュメントに `pkg.SignDocument` で署名し、`Signed.Open` で検証できます。`app:catalog-v1` のように、ドキュメントの種類ごとにバージョン付きの独自の `app:` コンテキストを与えてください。ある種類のドキュメントが別の種類として、あるいはパッケージ、証明書、失効リストとして検証を通ることはありません。`Open` は渡された公開鍵のみを信頼し（証明書や失効リストは使用しません）、デコード先の型に存在しないボディフィールドを拒否します。エンベロープには時刻やシーケンス番号が含まれないため、古いドキュメントも新しいドキュメントと同様に検証を通ります。ボディ内にバージョンや有効期限を含めて確認してください。
 ネイティブターゲットでは、10,000 段を超えて入れ子になったデータに対して `JSON.stringify` と `JSON.parse` がキャッチ可能な `RangeError` をスローし、配列をたどる組み込み関数 `Array.prototype.join`、`toString`、`toLocaleString`、`flat`（したがって配列に対する `String()` も）は呼び出しの深さを超えると `RangeError` をスローします。そうしなければ、より深いデータは呼び出しを停止させたりアプリを終了させたりします。Web ではブラウザの組み込み関数が使われます。
 
 ネイティブターゲットでは、JavaScript の呼び出しは最大 4,096 段まで入れ子にでき、それより深い再帰はキャッチ可能な `RangeError` をスローします。Web ではブラウザーのスタック制限が使われます。

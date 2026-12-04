@@ -10,15 +10,15 @@
 // over an asynchronous bridge without needing Sandbox.WebUnisolated.
 //
 // The packages are the apps in plugin/ and search/, signed by a release
-// key of a root whose secret was thrown away. To sign them again, print
-// a root and a release key with go tool nsgo keygen, keep their secret
-// keys out of the repository, set rootKey to the root's public key, then,
-// in this directory:
+// key of a root whose secret was thrown away. To sign them again with the
+// TSX plugin's commands, print a root and a release key with go tool nsgo
+// tsx keygen, keep their secret keys out of the repository, set rootKey to
+// the root's public key, then, in this directory:
 //
-//	NSGO_ROOT_KEY=<root secret> go tool nsgo certify -key <release public> -apps 'dev.oneo.nsgo.plugins.*' -out ~/keys/release.cert
+//	NSGO_ROOT_KEY=<root secret> go tool nsgo tsx certify -key <release public> -apps 'dev.oneo.nsgo.plugins.*' -out ~/keys/release.cert
 //	export NSGO_RELEASE_KEY=<release secret>
-//	go tool nsgo publish -cert ~/keys/release.cert -out greeter.nsgopkg plugin
-//	go tool nsgo publish -cert ~/keys/release.cert -entry App.ts -out search.nsgopkg search
+//	go tool nsgo tsx publish -cert ~/keys/release.cert -out greeter.nsgopkg plugin
+//	go tool nsgo tsx publish -cert ~/keys/release.cert -entry App.ts -out search.nsgopkg search
 package main
 
 import (

@@ -22,7 +22,7 @@ import (
 	"github.com/yuin/goldmark"
 
 	projectcfg "github.com/nsgo-dev/nsgo/project"
-	"github.com/nsgo-dev/nsgo/tsx/pkg"
+	"github.com/nsgo-dev/nsgo/updater/updatekey"
 )
 
 // nsgo.yaml's updates have the app update the way its platform and the
@@ -44,6 +44,20 @@ const (
 	channelSteam  = projectcfg.ChannelSteam
 	channelNone   = projectcfg.ChannelNone
 )
+
+// keygen prints a key pair for updates on standard output and writes
+// nothing: the public key for nsgo.yaml's updates.key, the secret one for
+// the user to keep and set in NSGO_UPDATES_KEY.
+func keygen() error {
+	key, err := updatekey.Generate()
+	if err != nil {
+		return err
+	}
+	pub := key.Public().(ed25519.PublicKey)
+	fmt.Printf("public: %s\nsecret: %s\n", updatekey.EncodePublic(pub), updatekey.EncodeSecret(key))
+	done("made key %s: set updates.key to the public one, and keep the secret one out of the repository, in NSGO_UPDATES_KEY", updatekey.ID(pub))
+	return nil
+}
 
 // readReleaseNotes renders -release-notes' Markdown, if any, into the HTML each appcast's item carries as its description, which Sparkle and WinSparkle show in their update dialogs and the other backends' updater shows as text.
 func (p *project) readReleaseNotes() error {
@@ -69,7 +83,7 @@ func (p *project) resolveUpdatesRuntime(ctx context.Context) error {
 	if p.Updates.Key == "" {
 		return nil
 	}
-	key, err := pkg.DecodePublicKey(p.Updates.Key)
+	key, err := updatekey.DecodePublic(p.Updates.Key)
 	if err != nil {
 		return fmt.Errorf("updates: key: %w; set it to the public key nsgo keygen prints", err)
 	}
@@ -231,7 +245,7 @@ func (p *project) updateLdflags(env []string) []string {
 	}
 	if feed := p.appcastURL(envTarget(env)); feed != "" && p.updates() {
 		flags = append(flags, fmt.Sprintf("-X '%s.updateFeed=%s'", pkgPath, feed),
-			fmt.Sprintf("-X %s.updateKey=%s", pkgPath, pkg.EncodePublicKey(p.updatesPublic)))
+			fmt.Sprintf("-X %s.updateKey=%s", pkgPath, updatekey.EncodePublic(p.updatesPublic)))
 	}
 	if p.updatesAutomatic() {
 		flags = append(flags, fmt.Sprintf("-X %s.updateAutomatic=1", pkgPath))
@@ -258,7 +272,7 @@ func (p *project) sparklePlist(target string) string {
 		downloads = "<true/>"
 	}
 	plist := fmt.Sprintf("\t<key>SUAutomaticallyUpdate</key>%s\n\t<key>SUFeedURL</key><string>%s</string>\n\t<key>SUPublicEDKey</key><string>%s</string>\n\t<key>SUEnableAutomaticChecks</key>%s",
-		downloads, xmlText(p.appcastURL(target)), pkg.EncodePublicKey(p.updatesPublic), automatic)
+		downloads, xmlText(p.appcastURL(target)), updatekey.EncodePublic(p.updatesPublic), automatic)
 	if p.Updates.Interval != "" {
 		plist += fmt.Sprintf("\n\t<key>SUScheduledCheckInterval</key><integer>%d</integer>", int64(p.UpdatesInterval()/time.Second))
 	}
@@ -403,7 +417,7 @@ func (p *project) updatesSecretKey() (ed25519.PrivateKey, error) {
 	if text == "" {
 		return nil, nil
 	}
-	key, err := pkg.DecodeSecretKey(text)
+	key, err := updatekey.DecodeSecret(text)
 	if err != nil {
 		return nil, fmt.Errorf("NSGO_UPDATES_KEY: %w", err)
 	}

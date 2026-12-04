@@ -18,7 +18,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/nsgo-dev/nsgo/tsx/pkg"
+	"github.com/nsgo-dev/nsgo/updater/updatekey"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -701,7 +701,7 @@ func (c *Config) validateUpdates() error {
 		}
 		return nil
 	}
-	if _, err := pkg.DecodePublicKey(u.Key); err != nil {
+	if _, err := updatekey.DecodePublic(u.Key); err != nil {
 		return fmt.Errorf("updates: key: %w; set it to the public key nsgo keygen prints", err)
 	}
 	if u.Feed == "" {

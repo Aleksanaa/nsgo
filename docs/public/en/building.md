@@ -390,7 +390,7 @@ plugins:
     limits: default
 ```
 
-A plugin's name is its command name without a leading `nsgo-`, such as `tsx`, which names it in `nsgo`'s output. `-plugin name.setting=value` on `nsgo build` and `nsgo dev` sets one of its settings for a run, as `-plugin tsx.limits=default`, and its tool also runs as the extension `nsgo <name>`.
+A plugin's name is its command name without a leading `nsgo-`, such as `tsx`, which names it in `nsgo`'s output. `-plugin name.setting=value` on `nsgo build` and `nsgo dev` sets one of its settings for a run, as `-plugin tsx.limits=default`, and its tool also runs as the extension `nsgo <name>`, as the TSX plugin's signing commands run as `nsgo tsx publish` and the rest ([signed packages](tsx.md#signed-packages)).
 
 `nsgo` runs the plugin at each point with `NSGO_PLUGIN` naming it, a JSON request on standard input and a JSON response on standard output, the contract package `github.com/nsgo-dev/nsgo/toolplugin` defines; `toolplugin.Handle` answers it in a plugin's `main`, which runs the plugin's own commands otherwise. A plugin fails a step by exiting with a non-zero status, and `nsgo` shows what it wrote to standard error.
 

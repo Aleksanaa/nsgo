@@ -4,11 +4,7 @@
 // comes prebuilt from platform/android/runtime.
 package apk
 
-import (
-	"io"
-	"strconv"
-	"strings"
-)
+import "io"
 
 // Write writes a signed APK to w: template's manifest with m filled in,
 // then files, and the resource table the system expects, which holds the
@@ -49,31 +45,4 @@ func Write(w io.Writer, template []byte, m Manifest, files []File, key *Key) err
 	}
 	_, err = w.Write(signed)
 	return err
-}
-
-// VersionCode turns a version like 1.2.3 into Android's integer code. A
-// version that is not dotted numbers codes as 1.
-func VersionCode(version string) int {
-	parts := strings.Split(version, ".")
-	if len(parts) > 3 {
-		parts = parts[:3]
-	}
-	code := 0
-	for _, part := range parts {
-		n, err := strconv.Atoi(part)
-		if err != nil || n < 0 {
-			return 1
-		}
-		code = code*100 + n
-	}
-	for i := len(parts); i < 3; i++ {
-		code *= 100
-	}
-	if code > 2100000000 {
-		return 2100000000
-	}
-	if code < 1 {
-		return 1
-	}
-	return code
 }

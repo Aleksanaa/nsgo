@@ -27,14 +27,11 @@
 //	                                                      through a go mod tidy shown and confirmed first
 //	nsgo version                                         print which nsgo runs
 //	nsgo doctor                                          show which targets this machine builds and runs
-//	nsgo keygen                                          print a key pair for updates or signed packages
-//	nsgo certify -key P -apps A [-days N] [-out F]       certify a release key for apps
+//	nsgo keygen                                          print a key pair for updates
 //	nsgo publish itch -target web,macos_arm64 [dir]
 //	                                                      upload built packages to itch.io
 //	nsgo publish miniprogram -target minigame_wechat|minigame_douyin|miniprogram_wechat|miniprogram_douyin [-version V] [-desc D] [-preview qr.png | -check] [dir | built project]
 //	                                                      preview or upload a built mini game or mini program with WeChat's or Douyin's tool
-//	nsgo publish -cert C [-entry E] [-min-runtime V] [-out F] [dir | package]
-//	                                                      compile a TSX app into a signed package, or sign one again
 //	nsgo publish ios|macos <file>
 //	                                                      upload a signed IPA or PKG to App Store Connect
 //	nsgo publish -store appstore|play|all [-listings DIR] [-dry-run] [-platform P] [-version V] [-track T] [-version-code N] [dir]
@@ -43,10 +40,6 @@
 //	                                                      upload an Android App Bundle and commit a Play track release
 //	nsgo publish -target android -track TRACK -rollout-action increase|halt|resume|complete [-rollout FRACTION] [dir]
 //	                                                      change a staged release without uploading
-//	nsgo verify  [-root P,... [-revocations F,...]] package
-//	                                                      check a package and print what it holds
-//	nsgo revoke  -sequence N [-days N] [-keys IDs] [-packages H,...] -out F
-//	                                                      sign a revocation list
 //	nsgo X [args]                                        run an extension: the module's go.mod tool X with
 //	                                                      go tool, else nsgo-X on PATH
 //
@@ -75,6 +68,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"syscall"
 )
@@ -301,17 +295,6 @@ func main() {
 			break
 		}
 		err = keygen()
-	case "certify":
-		fs := flag.NewFlagSet("certify", flag.ExitOnError)
-		var o certifyOptions
-		fs.StringVar(&o.key, "key", "", "the release key's public `key`, as nsgo keygen prints it; the root's secret key is NSGO_ROOT_KEY's")
-		fs.StringVar(&o.apps, "apps", "", "the comma-separated app `IDs` it may sign: *, com.example.* or an ID")
-		fs.IntVar(&o.days, "days", 365, "how many `days` from now it may sign")
-		fs.StringVar(&o.out, "out", "", "the certificate's `file` (default: release.cert)")
-		if err = parseCommand(fs, args, 0); err != nil {
-			break
-		}
-		err = certify(o)
 	case "publish":
 		if len(args) > 0 && args[0] == "itch" {
 			err = publishItch(ctx, args[1:])
@@ -328,11 +311,6 @@ func main() {
 		fs := flag.NewFlagSet("publish", flag.ExitOnError)
 		var o publishOptions
 		target := fs.String("target", "", "publish an Android App Bundle to Google Play with `android`")
-		fs.StringVar(&o.cert, "cert", "", "the release key's certificate `file`; its secret key is NSGO_RELEASE_KEY's")
-		fs.StringVar(&o.entry, "entry", "", "the TSX `entry` to compile (default: the one the main package runs, else App.tsx)")
-		fs.StringVar(&o.minRuntime, "min-runtime", "", "the oldest runtime `version` the package runs on (default: this tool's)")
-		fs.StringVar(&o.extra, "extra", "", "opaque metadata `file` to sign into the package")
-		fs.StringVar(&o.out, "out", "", "the package's `file` (default: build.output's <name>-<version>.nsgopkg)")
 		fs.StringVar(&o.store, "store", "", "upload store listings to comma-separated `stores`: appstore, play or all")
 		fs.StringVar(&o.listings, "listings", "", "the store listings `directory` holding listing.yaml and locale subdirectories (default: nsgo.yaml's store.dir, else store)")
 		fs.BoolVar(&o.dryRun, "dry-run", false, "parse and validate store listings without uploading")
@@ -389,35 +367,14 @@ func main() {
 		default:
 			err = fmt.Errorf("publish: unknown target %q", *target)
 		}
-	case "verify":
-		fs := flag.NewFlagSet("verify", flag.ExitOnError)
-		var o verifyOptions
-		fs.StringVar(&o.roots, "root", "", "the comma-separated public `keys` of the roots to trust (default: check the package against itself)")
-		fs.StringVar(&o.revocations, "revocations", "", "the comma-separated revocation list `files`, a root's newest each, to check it against")
-		if err = parseCommand(fs, args, 1); err != nil {
-			break
-		}
-		if fs.NArg() != 1 {
-			usage()
-		}
-		err = verifyPackage(o, fs.Arg(0))
-	case "revoke":
-		fs := flag.NewFlagSet("revoke", flag.ExitOnError)
-		var o revokeOptions
-		fs.Uint64Var(&o.sequence, "sequence", 0, "the list's `number`, above the root's last one's; the root's secret key is NSGO_ROOT_KEY's")
-		fs.IntVar(&o.days, "days", 0, "how many `days` from now the list lasts, which hosts may require a newer one by (default: it never expires)")
-		fs.StringVar(&o.keys, "keys", "", "the comma-separated `IDs` of the release keys to revoke")
-		fs.StringVar(&o.packages, "packages", "", "the comma-separated packages to revoke, by `SHA-256` or file")
-		fs.StringVar(&o.out, "out", "", "the list's `file`")
-		if err = parseCommand(fs, args, 0); err != nil {
-			break
-		}
-		err = revoke(o)
 	default:
 		var code int
 		var found bool
 		if code, found, err = runExtension(ctx, cmd, args); found && err == nil {
 			os.Exit(code)
+		}
+		if err == nil && slices.Contains(tsxCommands, cmd) {
+			err = fmt.Errorf("%s is the TSX plugin's command now: run nsgo tsx %s in a module whose go.mod declares github.com/nsgo-dev/nsgo/tsx/cmd/nsgo-tsx as a tool", cmd, cmd)
 		}
 		if err == nil {
 			usage()
@@ -428,6 +385,9 @@ func main() {
 		os.Exit(1)
 	}
 }
+
+// tsxCommands are the commands nsgo once ran for signed TSX packages, which the TSX plugin runs as nsgo tsx's.
+var tsxCommands = []string{"certify", "verify", "revoke"}
 
 func usage() {
 	fmt.Fprintln(os.Stderr, `usage:
@@ -446,17 +406,13 @@ func usage() {
   nsgo doctor
   nsgo version
   nsgo keygen
-  nsgo certify -key P -apps A [-days N] [-out F]
   nsgo publish itch -target web,macos_arm64 [dir]
   nsgo publish miniprogram -target minigame_wechat|minigame_douyin|miniprogram_wechat|miniprogram_douyin [-version V] [-desc D] [-preview qr.png | -check] [dir | built project]
-  nsgo publish -cert C [-entry E] [-min-runtime V] [-extra F] [-out F] [dir | package]
   nsgo publish -store appstore|play|all [-listings DIR] [-dry-run] [-platform P] [-version V] [-track T] [-version-code N] [dir]
   nsgo publish ios|macos <file>
   nsgo publish -target android -track TRACK [-rollout FRACTION] [-release-name NAME] [-in-app-update-priority N] [-listings DIR] [dir | bundle.aab]
   nsgo publish -target android -track TRACK -rollout-action increase|halt|resume|complete [-rollout FRACTION] [dir]
   Google Play commits also take -changes-not-sent-for-review.
-  nsgo verify  [-root P,... [-revocations F,...]] package
-  nsgo revoke  -sequence N [-days N] [-keys IDs] [-packages H,...] -out F
 
 dev and build take -name, -id and -version, which replace nsgo.yaml's
 values, and -plugin name.setting=value, which sets a plugin's, and -h

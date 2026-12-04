@@ -71,21 +71,23 @@ tsx.RegisterFunctions("app/native", map[string]any{
 應用程式在驗證套件後，即可執行下載取得的 TSX，例如遠端重新派送的畫面或外掛程式。請在其 `nsgo.yaml` 中宣告套件程式碼可存取的權限範圍；除此之外的一切請求都會遭到拒絕：
 
 ```yaml
-capabilities:
-  network:
-    hosts: [api.example.com, "*.cdn.example.com"]
-  open_url: true # or { schemes: [https] }
-  host: [search, "player.*"] # the app's handlers it may call
-  # webview: { hosts: [...], input: true, media: [microphone, camera] }, clipboard, picker, speech, text_to_speech, status_bar, notifications, biometrics, sign_in_with_apple, purchases, secrets, audio, gamepad, auth_session
+plugins:
+  github.com/nsgo-dev/nsgo/tsx/cmd/nsgo-tsx:
+    capabilities:
+      network:
+        hosts: [api.example.com, "*.cdn.example.com"]
+      open_url: true # or { schemes: [https] }
+      host: [search, "player.*"] # the app's handlers it may call
+      # webview: { hosts: [...], input: true, media: [microphone, camera] }, clipboard, picker, speech, text_to_speech, status_bar, notifications, biometrics, sign_in_with_apple, purchases, secrets, audio, gamepad, auth_session
 ```
 
-請將根金鑰離線保存並用它簽發發行金鑰憑證，然後在該目錄中簽署應用程式。`go tool nsgo keygen` 會印出一組金鑰對且不會寫入任何檔案；請為根金鑰與每個發行金鑰各執行一次。公開金鑰放進旗標與應用程式程式碼中；私密金鑰則不應放入儲存庫，僅透過 `NSGO_ROOT_KEY` 與 `NSGO_RELEASE_KEY` 傳遞給工具：
+請將根金鑰離線保存並用它簽發發行金鑰憑證，然後在該目錄中簽署應用程式。`go tool nsgo tsx keygen` 會印出一組金鑰對且不會寫入任何檔案；請為根金鑰與每個發行金鑰各執行一次。公開金鑰放進旗標與應用程式程式碼中；私密金鑰則不應放入儲存庫，僅透過 `NSGO_ROOT_KEY` 與 `NSGO_RELEASE_KEY` 傳遞給工具：
 
 ```sh
-go tool nsgo keygen # once for the root, once for the release key
-NSGO_ROOT_KEY=<root secret> go tool nsgo certify -key <release public> -apps 'com.example.*'
-NSGO_RELEASE_KEY=<release secret> go tool nsgo publish -cert release.cert plugin
-go tool nsgo verify -root <root public> plugin/dist/Plugin-1.0.0.nsgopkg
+go tool nsgo tsx keygen # once for the root, once for the release key
+NSGO_ROOT_KEY=<root secret> go tool nsgo tsx certify -key <release public> -apps 'com.example.*'
+NSGO_RELEASE_KEY=<release secret> go tool nsgo tsx publish -cert release.cert plugin
+go tool nsgo tsx verify -root <root public> plugin/dist/Plugin-1.0.0.nsgopkg
 ```
 
 應用程式信任寫在程式碼中的根公開金鑰，在引擎的 goroutine 之外驗證套件，並透過 `tsx.View` 在自身檢視旁的沙箱中顯示它。套件只能透過檢視所提供的宿主通道與應用程式互動，並保有應用程式儲存空間與密鑰中的專屬區塊：
@@ -101,9 +103,9 @@ core.Catch{Try: view.Render, Fallback: failed}
 trust.Accept(p) // once it ran, older builds are refused
 ```
 
-`Sandbox.Grant` 可授予比套件宣告更少的權限，`Sandbox.Limits` 可指定其他時間預算與配額，而 `Sandbox.Modules` 則可提供 NSGo 內建項目之外的 Go 函式與元件。其鍵盤快捷鍵、返回處理函式與導覽堆疊僅在鍵盤焦點位於該檢視內時生效，且僅當焦點已於該檢視內或回應使用者於其中的按壓操作時，套件才能自行移動焦點（`focus()`、`autoFocus`、`Keyboard.dismiss`、`setAccessibilityFocus`）。它會在獨立的檢視中顯示，僅填滿父層給予的空間且不超出，並對內容進行裁切（包含選單、彈出視窗與吐司通知）；在捲動檢視中，請將它置於一個檢視內，讓它採用自身內容的高度。其對話框、警示、右鍵選單或無障礙播報也僅以相同方式顯示，且返回鍵即使未移除該對話框也會將其關閉。`View.Export` 指定套件進入模組所匯出的元件名稱，用來取代進入點所掛載的根元件（此時進入點的 `mount` 既不會算繪也不會執行其元件），並傳入為每個檢視複製的可 JSON 編碼 map `View.Props`，讓單一套件能在相同的權限能力與限制下提供多個各自擁有獨立狀態的檢視；若缺少該匯出項目會以 `tsx.ErrNoViewExport` 發生 panic，若該匯出項目不是函式則會以 `tsx.ErrViewExportNotComponent` 發生 panic。進入點匯出函式的套件即為函式外掛程式：`tsx.Load(cx, p, tsx.Sandbox{})` 會在屬於檢視樹的 `cx` 下（若不屬於檢視樹則回傳 `tsx.ErrNoTree`），於呼叫者的 goroutine 上不顯示畫面並同步執行該套件，或回傳其進入模組在載入時拋出的錯誤，而 `Plugin.Call` 則負責呼叫這些函式。`go tool nsgo dev -plugin tsx.limits=default` 會比照此類檢視的方式執行應用程式，而 `go tool nsgo revoke` 則會簽署一份供 `Trust.UpdateRevocations` 使用的已撤銷發行金鑰與套件清單。`examples/plugins` 會詢問使用者是否授予套件的權限能力、進行安裝並執行它。`Limits.Memory`（預設 64 MiB）在原生平台上限制套件的 JavaScript 在執行階段啟動時已占用的記憶體之外所保留的記憶體，物件、閉包、字串、陣列與緩衝區一視同仁。`limits` 中的 `memory=<bytes>` 可調整預算，`memory=0` 關閉限制。超出預算時，引擎會從套件的全域物件與宿主持有的值出發，測量仍可到達的記憶體，保留過多的套件會以 `ERR_NSH_QUOTA_EXCEEDED`、資源 `memory` 停止。事先知道配置大小的內建函式（如 `new ArrayBuffer`、型別化陣列或 `repeat`）則改為擲出可攔截的 `RangeError`，內建函式配置的記憶體在其返回後才計入。瀏覽器使用自己的堆積。透過 `pkg.Build` 自行簽署套件的應用程式，或使用 `go tool nsgo publish -extra <file>` 帶入該檔案位元組的指令，都能將自訂中繼資料放入 `pkg.Contents.Extra`（例如外掛程式加進其選單的項目）：它會隨套件一同簽署，且 `Verify` 會將其原封不動地作為 `p.Extra` 回傳給應用程式剖析，使應用程式無需執行套件程式碼即可讀取該資訊。
+`Sandbox.Grant` 可授予比套件宣告更少的權限，`Sandbox.Limits` 可指定其他時間預算與配額，而 `Sandbox.Modules` 則可提供 NSGo 內建項目之外的 Go 函式與元件。其鍵盤快捷鍵、返回處理函式與導覽堆疊僅在鍵盤焦點位於該檢視內時生效，且僅當焦點已於該檢視內或回應使用者於其中的按壓操作時，套件才能自行移動焦點（`focus()`、`autoFocus`、`Keyboard.dismiss`、`setAccessibilityFocus`）。它會在獨立的檢視中顯示，僅填滿父層給予的空間且不超出，並對內容進行裁切（包含選單、彈出視窗與吐司通知）；在捲動檢視中，請將它置於一個檢視內，讓它採用自身內容的高度。其對話框、警示、右鍵選單或無障礙播報也僅以相同方式顯示，且返回鍵即使未移除該對話框也會將其關閉。`View.Export` 指定套件進入模組所匯出的元件名稱，用來取代進入點所掛載的根元件（此時進入點的 `mount` 既不會算繪也不會執行其元件），並傳入為每個檢視複製的可 JSON 編碼 map `View.Props`，讓單一套件能在相同的權限能力與限制下提供多個各自擁有獨立狀態的檢視；若缺少該匯出項目會以 `tsx.ErrNoViewExport` 發生 panic，若該匯出項目不是函式則會以 `tsx.ErrViewExportNotComponent` 發生 panic。進入點匯出函式的套件即為函式外掛程式：`tsx.Load(cx, p, tsx.Sandbox{})` 會在屬於檢視樹的 `cx` 下（若不屬於檢視樹則回傳 `tsx.ErrNoTree`），於呼叫者的 goroutine 上不顯示畫面並同步執行該套件，或回傳其進入模組在載入時拋出的錯誤，而 `Plugin.Call` 則負責呼叫這些函式。`go tool nsgo dev -plugin tsx.limits=default` 會比照此類檢視的方式執行應用程式，而 `go tool nsgo tsx revoke` 則會簽署一份供 `Trust.UpdateRevocations` 使用的已撤銷發行金鑰與套件清單。`examples/plugins` 會詢問使用者是否授予套件的權限能力、進行安裝並執行它。`Limits.Memory`（預設 64 MiB）在原生平台上限制套件的 JavaScript 在執行階段啟動時已占用的記憶體之外所保留的記憶體，物件、閉包、字串、陣列與緩衝區一視同仁。`limits` 中的 `memory=<bytes>` 可調整預算，`memory=0` 關閉限制。超出預算時，引擎會從套件的全域物件與宿主持有的值出發，測量仍可到達的記憶體，保留過多的套件會以 `ERR_NSH_QUOTA_EXCEEDED`、資源 `memory` 停止。事先知道配置大小的內建函式（如 `new ArrayBuffer`、型別化陣列或 `repeat`）則改為擲出可攔截的 `RangeError`，內建函式配置的記憶體在其返回後才計入。瀏覽器使用自己的堆積。透過 `pkg.Build` 自行簽署套件的應用程式，或使用 `go tool nsgo tsx publish -extra <file>` 帶入該檔案位元組的指令，都能將自訂中繼資料放入 `pkg.Contents.Extra`（例如外掛程式加進其選單的項目）：它會隨套件一同簽署，且 `Verify` 會將其原封不動地作為 `p.Extra` 回傳給應用程式剖析，使應用程式無需執行套件程式碼即可讀取該資訊。
 
-應用程式可使用 `pkg.SignDocument` 與 `nsgo keygen` 所印出的金鑰，自行簽署如外掛程式目錄等 JSON 文件，並以 `Signed.Open` 進行驗證。請為每種文件指定各自帶版本號的 `app:` 上下文（例如 `app:catalog-v1`）：文件絕不會通過其他類型、套件、憑證或撤銷清單的驗證。`Open` 僅完全信任傳入的公開金鑰，不使用憑證或撤銷清單，且會拒絕解碼目標型別所缺少的內容欄位。信封本身不包含時間或序號，因此較舊的文件與較新的文件同樣能通過驗證：請在內容主體中加入版本或到期時間並自行檢查。
+應用程式可使用 `pkg.SignDocument` 與 `nsgo tsx keygen` 所印出的金鑰，自行簽署如外掛程式目錄等 JSON 文件，並以 `Signed.Open` 進行驗證。請為每種文件指定各自帶版本號的 `app:` 上下文（例如 `app:catalog-v1`）：文件絕不會通過其他類型、套件、憑證或撤銷清單的驗證。`Open` 僅完全信任傳入的公開金鑰，不使用憑證或撤銷清單，且會拒絕解碼目標型別所缺少的內容欄位。信封本身不包含時間或序號，因此較舊的文件與較新的文件同樣能通過驗證：請在內容主體中加入版本或到期時間並自行檢查。
 在原生平台上，巢狀超過 10,000 層的資料會讓 `JSON.stringify` 與 `JSON.parse` 擲出可攔截的 `RangeError`；沿陣列向下走訪的內建函式 `Array.prototype.join`、`toString`、`toLocaleString` 與 `flat`，以及陣列的 `String()`，超過呼叫深度時也會擲出 `RangeError`，否則更深的資料會讓呼叫卡住或讓應用程式結束。Web 使用瀏覽器自己的內建函式。
 
 在原生平台上，JavaScript 呼叫最多巢狀 4,096 層，更深的遞迴會擲出可攔截的 `RangeError`。Web 使用瀏覽器的堆疊限制。

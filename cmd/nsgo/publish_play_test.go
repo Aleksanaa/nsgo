@@ -1070,7 +1070,7 @@ func TestPlayPublishCommand(t *testing.T) {
 	}{
 		{[]string{"-target", "android", "--track", "internal", "missing.aab"}, "open the App Bundle"},
 		{[]string{"-target", "android"}, "requires -track"},
-		{[]string{"-target", "android", "-track", "internal", "-cert", "package.cert"}, "-target android takes -track"},
+		{[]string{"-target", "android", "-track", "internal", "-dry-run"}, "-target android takes -track"},
 		{[]string{"-target", "android", "-track", "internal", "-store", "play"}, "-target android takes -track"},
 		{[]string{"-target", "android", "-track", "production", "-rollout", "NaN", "missing.aab"}, "strictly between 0 and 1"},
 		{[]string{"-target", "android", "-track", "production", "-rollout-action", "increase"}, "increase requires -rollout"},
@@ -1081,7 +1081,8 @@ func TestPlayPublishCommand(t *testing.T) {
 		{[]string{"-store", "play", "-version-code", "0"}, "version code must be a positive integer"},
 		{[]string{"-store", "appstore", "-changes-not-sent-for-review"}, "require Google Play"},
 		{[]string{"-target", "ios", "-track", "internal"}, "unknown target"},
-		{nil, "-cert is required"},
+		{nil, "name what to publish"},
+		{[]string{"-cert", "package.cert"}, "flag provided but not defined: -cert"},
 	} {
 		cmd := exec.CommandContext(t.Context(), exe, append([]string{"-test.run=^TestCLIProcess$", "--", "publish"}, tc.args...)...)
 		cmd.Dir = t.TempDir()

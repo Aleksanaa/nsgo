@@ -40,3 +40,14 @@ func listPackagingPins(w io.Writer, targetFlag string) error {
 	}
 	return nil
 }
+
+// splitList splits a comma-separated flag.
+func splitList(s string) []string {
+	var out []string
+	for f := range strings.SplitSeq(s, ",") {
+		if f = strings.TrimSpace(f); f != "" {
+			out = append(out, f)
+		}
+	}
+	return out
+}

@@ -147,8 +147,11 @@ func TestDevLimits(t *testing.T) {
 		}
 	}
 	dir := tsxApp(t)
-	writeFiles(t, dir, map[string]string{"nsgo.yaml": "name: App\ncapabilities:\n  clipboard: true\n"})
-	resp, err := build(t.Context(), &toolplugin.Request{Hook: toolplugin.Build, Dir: dir, Dev: true}, settings{Limits: "default"})
+	var s settings
+	if err := (&toolplugin.Request{Name: "tsx", Settings: json.RawMessage(`{"limits": true, "capabilities": {"clipboard": true}}`)}).Decode(&s); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := build(t.Context(), &toolplugin.Request{Hook: toolplugin.Build, Dir: dir, Dev: true}, s)
 	if err != nil {
 		t.Fatal(err)
 	}

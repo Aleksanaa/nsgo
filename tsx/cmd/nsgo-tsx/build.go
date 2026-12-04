@@ -18,7 +18,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nsgo-dev/nsgo/project"
 	"github.com/nsgo-dev/nsgo/toolplugin"
 	"github.com/nsgo-dev/nsgo/tsx/bundler"
 	"github.com/nsgo-dev/nsgo/tsx/websrc"
@@ -52,13 +51,7 @@ func build(ctx context.Context, req *toolplugin.Request, s settings) (*toolplugi
 	}
 	if req.Dev && s.Limits != "" {
 		resp.LDFlags = append(resp.LDFlags, fmt.Sprintf("-X '%s.devLimits=%s'", compilerPath, s.Limits))
-		cfg, err := project.Load(req.Dir)
-		if err != nil {
-			return nil, err
-		}
-		if caps, err := cfg.ParseCapabilities(); err != nil {
-			return nil, err
-		} else if caps != nil {
+		if caps := s.Capabilities.Capabilities; caps != nil {
 			data, err := json.Marshal(caps)
 			if err != nil {
 				return nil, err

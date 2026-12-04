@@ -192,6 +192,43 @@ type googlePlayLocaleData struct {
 	Icon             string              // absolute file path
 }
 
+// publishOptions are nsgo publish's store listing flags.
+type publishOptions struct {
+	store       string
+	listings    string
+	dryRun      bool
+	platform    string
+	version     string
+	track       string
+	playRelease playListingReleaseOptions
+
+	// Injectable API clients for testing store uploads.
+	appStoreClient   *appStoreClient
+	googlePlayClient *googlePlayClient
+}
+
+// publishWithContext validates and uploads the store listings of the app at path to App Store Connect and Google Play.
+func publishWithContext(ctx context.Context, o publishOptions, path string) error {
+	if o.store == "" && o.listings == "" && !o.dryRun && o.platform == "" && o.version == "" && o.track == "" && o.playRelease == (playListingReleaseOptions{}) {
+		return errors.New("publish: name what to publish: -store, -listings or -dry-run for store listings, -target android for an App Bundle, or ios, macos, itch or miniprogram")
+	}
+	targets, err := parseStoreTargets(o.store)
+	if err != nil {
+		return err
+	}
+	return publishStoreListings(ctx, storePublishOptions{
+		stores:           targets,
+		listingsDir:      o.listings,
+		dryRun:           o.dryRun,
+		platform:         o.platform,
+		version:          o.version,
+		track:            o.track,
+		playRelease:      o.playRelease,
+		appStoreClient:   o.appStoreClient,
+		googlePlayClient: o.googlePlayClient,
+	}, path)
+}
+
 // storePublishOptions configures a store listing publish run.
 type storePublishOptions struct {
 	stores      []string

@@ -50,7 +50,7 @@ plugins:
   github.com/nsgo-dev/nsgo/tsx/cmd/nsgo-tsx:
 ```
 
-With it, `nsgo build` and `nsgo dev` compile the app's TSX ahead, `nsgo dev` reloads a save of its TSX without building Go, `nsgo check` type-checks it, and `nsgo test` runs its `*.test.tsx` files. Its `limits` setting runs the app under `nsgo dev` as `tsx.View` runs a package, within the default limits (`limits: default`) or those given (`limits: nodes=1000,call=500ms`) and the capabilities `nsgo.yaml` declares; `nsgo dev -plugin tsx.limits=default` sets it for one run. Mini programs and mini games refuse an app linking `tsx`.
+With it, `nsgo build` and `nsgo dev` compile the app's TSX ahead, `nsgo dev` reloads a save of its TSX without building Go, `nsgo check` type-checks it, and `nsgo test` runs its `*.test.tsx` files. Its `limits` setting runs the app under `nsgo dev` as `tsx.View` runs a package, within the default limits (`limits: default`) or those given (`limits: nodes=1000,call=500ms`) and its `capabilities` setting ([signed packages](#signed-packages)); `nsgo dev -plugin tsx.limits=default` sets it for one run. Mini programs and mini games refuse an app linking `tsx`.
 
 ## Components and modules
 
@@ -85,26 +85,28 @@ Registering Go components and classes finds their exported fields and methods by
 
 ## Signed packages
 
-An app can run TSX it downloads, such as its own screens delivered anew or plugins, once it verifies the package. Declare what the package's code may reach in its `nsgo.yaml`; it is refused everything else:
+An app can run TSX it downloads, such as its own screens delivered anew or plugins, once it verifies the package. Declare what the package's code may reach in the TSX plugin's `capabilities` setting, in the package's `nsgo.yaml`; it is refused everything else:
 
 ```yaml
-capabilities:
-  network:
-    hosts: [api.example.com, "*.cdn.example.com"]
-  fs:
-    read: ["/path/to/media"] # local directory roots for images, videos, audio and menu icons
-  open_url: true # or { schemes: [https] }
-  host: [search, "player.*"] # the app's handlers it may call
-  # webview: { hosts: [...], input: true, media: [microphone, camera] }, clipboard, picker, speech, text_to_speech, status_bar, notifications, biometrics, sign_in_with_apple, purchases, secrets, audio, gamepad, auth_session
+plugins:
+  github.com/nsgo-dev/nsgo/tsx/cmd/nsgo-tsx:
+    capabilities:
+      network:
+        hosts: [api.example.com, "*.cdn.example.com"]
+      fs:
+        read: ["/path/to/media"] # local directory roots for images, videos, audio and menu icons
+      open_url: true # or { schemes: [https] }
+      host: [search, "player.*"] # the app's handlers it may call
+      # webview: { hosts: [...], input: true, media: [microphone, camera] }, clipboard, picker, speech, text_to_speech, status_bar, notifications, biometrics, sign_in_with_apple, purchases, secrets, audio, gamepad, auth_session
 ```
 
-Keep a root key offline and certify release keys with it, then sign the app in that directory. `nsgo keygen` prints a key pair and writes no file; run it once for the root and once for each release key. Public keys go in flags and the app's code; secret keys stay out of the repository and reach the tool only through `NSGO_ROOT_KEY` and `NSGO_RELEASE_KEY`:
+Keep a root key offline and certify release keys with it, then sign the app in that directory with the TSX plugin's commands, which `nsgo tsx` runs in a module whose `go.mod` declares the plugin. `nsgo tsx keygen` prints a key pair and writes no file; run it once for the root and once for each release key. Public keys go in flags and the app's code; secret keys stay out of the repository and reach the plugin only through `NSGO_ROOT_KEY` and `NSGO_RELEASE_KEY`:
 
 ```sh
-nsgo keygen # once for the root, once for the release key
-NSGO_ROOT_KEY=<root secret> nsgo certify -key <release public> -apps 'com.example.*'
-NSGO_RELEASE_KEY=<release secret> nsgo publish -cert release.cert plugin
-nsgo verify -root <root public> plugin/dist/Plugin-1.0.0.nsgopkg
+nsgo tsx keygen # once for the root, once for the release key
+NSGO_ROOT_KEY=<root secret> nsgo tsx certify -key <release public> -apps 'com.example.*'
+NSGO_RELEASE_KEY=<release secret> nsgo tsx publish -cert release.cert plugin
+nsgo tsx verify -root <root public> plugin/dist/Plugin-1.0.0.nsgopkg
 ```
 
 The app trusts the root's public key, written in its code, verifies the package off the engine's goroutine and shows it in `tsx.View`, sandboxed beside its own views. The package reaches the app only through the host channel the view gives it, and keeps its own part of the app's storage and secrets:
@@ -120,11 +122,11 @@ core.Catch{Try: view.Render, Fallback: failed}
 trust.Accept(p) // once it ran, older builds are refused
 ```
 
-`Sandbox.Grant` gives it less than it declares, `Sandbox.Limits` other time budgets and quotas, and `Sandbox.Modules` Go functions and components beyond NSGo's own. Its keyboard shortcuts, back handlers and navigation stacks take effect only while the keyboard focus is in its view, and it moves the focus itself (`focus()`, `autoFocus`, `Keyboard.dismiss`, `setAccessibilityFocus`) only while the focus is already there or in answer to the user's press in it. It shows in a view of its own that fills the room its parent gives it, no more, and clips it, menus, popovers and toasts included; in a scroll view, put it in a view to let it take its content's height. A dialog, an alert, a context menu or an announcement of its shows only in the same way, and back closes a dialog of its even if it does not remove it. `View.Export` names a component the package's entry module exports, shown in place of the root the entry mounts, whose `mount` then neither renders nor runs its component, and given `View.Props`, a JSON-encodable map copied for each view, so one package provides several views, each with state of its own, under the same capabilities and limits; a missing export panics with `tsx.ErrNoViewExport` and one that is not a function with `tsx.ErrViewExportNotComponent`. A package whose entry exports functions is a plugin of functions: `tsx.Load(cx, p, tsx.Sandbox{})` runs it unseen and synchronously on the caller's goroutine, under a `cx` that belongs to a view tree (without one it returns `tsx.ErrNoTree`), or returns what its entry module threw as it loaded, and `Plugin.Call` calls them. `nsgo dev -plugin tsx.limits=default` runs an app as such a view would ([the TSX plugin](#the-tsx-plugin)), and `nsgo revoke` signs a list of revoked release keys and packages for `Trust.UpdateRevocations`. `examples/plugins` asks the user to grant a package's capabilities, installs it and runs it. `Limits.Memory`, 64 MiB by default, bounds what a package's JavaScript keeps on native targets, beyond what the runtime keeps as it starts: objects, closures, strings, arrays and buffers alike. `memory=<bytes>` in the plugin's `limits` changes the budget, and `memory=0` turns it off. Past the budget the engine measures what is still reachable, from the package's globals and from what the host holds of it, and a package that keeps too much stops with `ERR_NSH_QUOTA_EXCEEDED` and resource `memory`. A built-in that knows the size it would allocate, such as `new ArrayBuffer`, a typed array or `repeat`, throws a catchable `RangeError` instead, and what a built-in allocates counts once it returns. The browser keeps its own heap. An app that signs packages itself with `pkg.Build`, or `nsgo publish -extra <file>` with that file's bytes, can put metadata of its own in `pkg.Contents.Extra`, such as what a plugin adds to its menus: it is signed with the package, and `Verify` returns it unchanged as `p.Extra` for the app to parse, so the app reads it without running the package's code.
+`Sandbox.Grant` gives it less than it declares, `Sandbox.Limits` other time budgets and quotas, and `Sandbox.Modules` Go functions and components beyond NSGo's own. Its keyboard shortcuts, back handlers and navigation stacks take effect only while the keyboard focus is in its view, and it moves the focus itself (`focus()`, `autoFocus`, `Keyboard.dismiss`, `setAccessibilityFocus`) only while the focus is already there or in answer to the user's press in it. It shows in a view of its own that fills the room its parent gives it, no more, and clips it, menus, popovers and toasts included; in a scroll view, put it in a view to let it take its content's height. A dialog, an alert, a context menu or an announcement of its shows only in the same way, and back closes a dialog of its even if it does not remove it. `View.Export` names a component the package's entry module exports, shown in place of the root the entry mounts, whose `mount` then neither renders nor runs its component, and given `View.Props`, a JSON-encodable map copied for each view, so one package provides several views, each with state of its own, under the same capabilities and limits; a missing export panics with `tsx.ErrNoViewExport` and one that is not a function with `tsx.ErrViewExportNotComponent`. A package whose entry exports functions is a plugin of functions: `tsx.Load(cx, p, tsx.Sandbox{})` runs it unseen and synchronously on the caller's goroutine, under a `cx` that belongs to a view tree (without one it returns `tsx.ErrNoTree`), or returns what its entry module threw as it loaded, and `Plugin.Call` calls them. `nsgo dev -plugin tsx.limits=default` runs an app as such a view would ([the TSX plugin](#the-tsx-plugin)), and `nsgo tsx revoke` signs a list of revoked release keys and packages for `Trust.UpdateRevocations`. `examples/plugins` asks the user to grant a package's capabilities, installs it and runs it. `Limits.Memory`, 64 MiB by default, bounds what a package's JavaScript keeps on native targets, beyond what the runtime keeps as it starts: objects, closures, strings, arrays and buffers alike. `memory=<bytes>` in the plugin's `limits` changes the budget, and `memory=0` turns it off. Past the budget the engine measures what is still reachable, from the package's globals and from what the host holds of it, and a package that keeps too much stops with `ERR_NSH_QUOTA_EXCEEDED` and resource `memory`. A built-in that knows the size it would allocate, such as `new ArrayBuffer`, a typed array or `repeat`, throws a catchable `RangeError` instead, and what a built-in allocates counts once it returns. The browser keeps its own heap. An app that signs packages itself with `pkg.Build`, or `nsgo tsx publish -extra <file>` with that file's bytes, can put metadata of its own in `pkg.Contents.Extra`, such as what a plugin adds to its menus: it is signed with the package, and `Verify` returns it unchanged as `p.Extra` for the app to parse, so the app reads it without running the package's code.
 
 Set `Sandbox.DisableStorage` to `true` to deny all reads and writes through `Storage` from `nsgo`. Each method throws an `Error` with the message `tsx: Storage is disabled for this sandbox`; existing data is left alone. A zero `Limits.Storage` still means no byte quota.
 
-An app can sign its own JSON documents, such as a catalog of its plugins, with `pkg.SignDocument` and verify them with `Signed.Open`, with the keys `nsgo keygen` prints. Give each kind of document an `app:` context of its own with a version, as `app:catalog-v1`: a document never passes for another kind, nor for a package, certificate or revocation list. `Open` trusts exactly the public keys it is given, with no certificate or revocation list, and refuses body fields the type it decodes into lacks. The envelope holds no time or sequence, so an older document verifies as well as a newer one: put a version or expiry in the body and check it.
+An app can sign its own JSON documents, such as a catalog of its plugins, with `pkg.SignDocument` and verify them with `Signed.Open`, with the keys `nsgo tsx keygen` prints. Give each kind of document an `app:` context of its own with a version, as `app:catalog-v1`: a document never passes for another kind, nor for a package, certificate or revocation list. `Open` trusts exactly the public keys it is given, with no certificate or revocation list, and refuses body fields the type it decodes into lacks. The envelope holds no time or sequence, so an older document verifies as well as a newer one: put a version or expiry in the body and check it.
 On native targets, `JSON.stringify` and `JSON.parse` throw a catchable `RangeError` for data nested more than 10,000 levels deep, and the built-ins that go down arrays, `Array.prototype.join`, `toString`, `toLocaleString` and `flat`, and so `String()` of an array, throw one past the call depth; deeper data would otherwise hang the call or end the app. The web uses the browser's built-ins.
 
 On native targets, JavaScript calls nest at most 4,096 deep, and a deeper recursion throws a catchable `RangeError`. The web uses the browser's stack limit.

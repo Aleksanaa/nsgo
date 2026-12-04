@@ -950,10 +950,10 @@ func TestStoreListingsDryRunNeedsNoCredentials(t *testing.T) {
 func TestStoreListingsCredentialsAndAPIErrors(t *testing.T) {
 	appDir := writeValidTwoLanguageListings(t, t.TempDir())
 
-	t.Run("flag conflict between cert and store", func(t *testing.T) {
-		err := publishWithContext(t.Context(), publishOptions{cert: "release.cert", store: "appstore"}, appDir)
-		if err == nil || !strings.Contains(err.Error(), "cannot be combined") {
-			t.Fatalf("got %v, want flag conflict error", err)
+	t.Run("nothing to publish", func(t *testing.T) {
+		err := publishWithContext(t.Context(), publishOptions{}, appDir)
+		if err == nil || !strings.Contains(err.Error(), "name what to publish") {
+			t.Fatalf("got %v, want an error naming what publish takes", err)
 		}
 	})
 

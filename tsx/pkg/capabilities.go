@@ -14,7 +14,8 @@ import (
 )
 
 // Capabilities are what a package's code may reach, NSH's capabilities
-// under NSH's keys: nsgo.yaml declares them, the package carries them and
+// under NSH's keys: the TSX plugin's capabilities setting in nsgo.yaml
+// declares them, the package carries them and
 // tsx.View holds the code to them, with what the host grants. What is not
 // declared is refused.
 type Capabilities struct {

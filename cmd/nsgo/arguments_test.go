@@ -52,19 +52,18 @@ func TestCommandsRefuseTrailingArguments(t *testing.T) {
 		{[]string{"init", "-list", "-name", "Name"}, "-list takes only -template"},
 		{[]string{"init", "-list", "-module", "example.com/app"}, "-list takes only -template"},
 		{[]string{"i18n", "missing-app", "-source", "en"}, "directory: nsgo i18n -source"},
-		{[]string{"publish", "missing-app", "-entry", "App.tsx"}, "directory: nsgo publish -entry"},
 		{[]string{"publish", "missing-app", "-store", "all"}, "directory: nsgo publish -store"},
-		{[]string{"verify", "missing-app", "-root", "key"}, "directory: nsgo verify -root"},
 		{[]string{"build", "first", "second"}, "takes one path"},
 		{[]string{"dev", "first", "second"}, "takes one path"},
 		{[]string{"mcp", "first", "second"}, "takes one path"},
 		{[]string{"check", "first", "second"}, "takes one path"},
 		{[]string{"doctor", "extra"}, "takes no positional arguments"},
+		{[]string{"keygen", "extra"}, "takes no positional arguments"},
+		{[]string{"certify", "-key", "k"}, "run nsgo tsx certify"},
+		{[]string{"verify", "app.nsgopkg"}, "run nsgo tsx verify"},
 		{[]string{"fetch", "-target", "linux_x64", "extra"}, "takes no positional arguments"},
 		{[]string{"fetch"}, "fetch: set -target"},
 		{[]string{"fetch", "-target", "linux_x64,unknown"}, `unknown target "unknown"`},
-		{[]string{"certify", "extra"}, "takes no positional arguments"},
-		{[]string{"revoke", "extra"}, "takes no positional arguments"},
 	} {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
 			cmd := exec.Command(exe, append([]string{"-test.run=^TestCLIProcess$", "--"}, tc.args...)...)

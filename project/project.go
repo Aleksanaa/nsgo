@@ -6,7 +6,7 @@ package project
 import (
 	"bytes"
 	"encoding/hex"
-	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/targets"
-	"github.com/nsgo-dev/nsgo/tsx/pkg"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -71,9 +70,8 @@ type Config struct {
 	// Tailwind extends Tailwind's default theme for a TSX app's classes, as
 	// core.ParseTailwind reads it; the compiler checks it.
 	Tailwind yaml.Node `yaml:"tailwind"`
-	// Capabilities are what a TSX app's code may reach once signed into a
-	// package (nsgo publish), and under nsgo dev with the TSX plugin's limits.
-	Capabilities yaml.Node `yaml:"capabilities"`
+	// Capabilities is no longer nsgo.yaml's: the TSX plugin's settings hold it.
+	Capabilities any `yaml:"capabilities"`
 	// Registries maps @name prefixes to custom registry YAML URLs or paths
 	// relative to nsgo.yaml.
 	Registries yaml.Node `yaml:"registries"`
@@ -686,8 +684,8 @@ func (c *Config) Validate() error {
 	if strings.Contains(c.Name, "'") && strings.Contains(c.Name, `"`) {
 		return fmt.Errorf("nsgo.yaml: name %q has both a single and a double quote, which go build cannot pass to the app; use one kind", c.Name)
 	}
-	if _, err := c.ParseCapabilities(); err != nil {
-		return err
+	if c.Capabilities != nil {
+		return errors.New("nsgo.yaml: capabilities is the TSX plugin's setting now: move it under plugins' github.com/nsgo-dev/nsgo/tsx/cmd/nsgo-tsx")
 	}
 	if _, err := c.ParseRegistries(); err != nil {
 		return err
@@ -889,6 +887,41 @@ func (c *Config) BundleVersion() string {
 	return c.Version
 }
 
+// VersionCode numbers the build as Android's versionCode does: BuildNumber, else VersionCode of Version.
+func (c *Config) VersionCode() int {
+	if c.BuildNumber > 0 {
+		return c.BuildNumber
+	}
+	return VersionCode(c.Version)
+}
+
+// VersionCode turns a version like 1.2.3 into Android's integer code, 10203. A
+// version that is not dotted numbers codes as 1.
+func VersionCode(version string) int {
+	parts := strings.Split(version, ".")
+	if len(parts) > 3 {
+		parts = parts[:3]
+	}
+	code := 0
+	for _, part := range parts {
+		n, err := strconv.Atoi(part)
+		if err != nil || n < 0 {
+			return 1
+		}
+		code = code*100 + n
+	}
+	for i := len(parts); i < 3; i++ {
+		code *= 100
+	}
+	if code > 2100000000 {
+		return 2100000000
+	}
+	if code < 1 {
+		return 1
+	}
+	return code
+}
+
 // Resolve makes a path from nsgo.yaml absolute against Dir.
 func (c *Config) Resolve(path string) string {
 	if filepath.IsAbs(path) {
@@ -984,27 +1017,6 @@ func (c *Config) PackageSlug() string {
 	return "app"
 }
 
-// ParseCapabilities reads nsgo.yaml's capabilities strictly, returning nil when
-// it has none. YAML's keys are snake_case, the package's camelCase.
-func (c *Config) ParseCapabilities() (*pkg.Capabilities, error) {
-	if c.Capabilities.IsZero() {
-		return nil, nil
-	}
-	var v any
-	if err := c.Capabilities.Decode(&v); err != nil {
-		return nil, fmt.Errorf("nsgo.yaml: capabilities: %w", err)
-	}
-	data, err := json.Marshal(camelKeys(v))
-	if err != nil {
-		return nil, fmt.Errorf("nsgo.yaml: capabilities: %w", err)
-	}
-	caps, _, err := pkg.ParseCapabilities(data, true)
-	if err != nil {
-		return nil, fmt.Errorf("nsgo.yaml: %w", err)
-	}
-	return &caps, nil
-}
-
 // ParseRegistries reads and validates nsgo.yaml's registries mapping strictly,
 // returning entries sorted by Name, or nil when none are configured.
 func (c *Config) ParseRegistries() ([]Registry, error) {
@@ -1049,26 +1061,4 @@ func goArchName(arch string) string {
 		return "x64"
 	}
 	return arch
-}
-
-func camelKeys(v any) any {
-	switch v := v.(type) {
-	case map[string]any:
-		out := make(map[string]any, len(v))
-		for k, x := range v {
-			parts := strings.Split(k, "_")
-			for i := 1; i < len(parts); i++ {
-				if parts[i] != "" {
-					parts[i] = strings.ToUpper(parts[i][:1]) + parts[i][1:]
-				}
-			}
-			out[strings.Join(parts, "")] = camelKeys(x)
-		}
-		return out
-	case []any:
-		for i, x := range v {
-			v[i] = camelKeys(x)
-		}
-	}
-	return v
 }

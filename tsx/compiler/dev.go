@@ -23,8 +23,8 @@ import (
 var devServer = ""
 
 // devLimits, set by the TSX plugin's limits under nsgo dev, has the app run sandboxed within
-// them (tsx.ParseLimits), held to devCapabilities, nsgo.yaml's as
-// base64url JSON, when it declares any.
+// them (tsx.ParseLimits), held to devCapabilities, the plugin's capabilities
+// setting as base64url JSON, when it declares any.
 var devLimits, devCapabilities string
 
 // run runs bundle code under nsgo dev: each bundle the server compiles
