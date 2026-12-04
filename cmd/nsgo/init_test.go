@@ -1,6 +1,7 @@
 package main
 
 import (
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -441,6 +442,36 @@ func TestInitModuleTemplateCompletesItsModule(t *testing.T) {
 	}
 	if sum, err := os.ReadFile(filepath.Join(dir, "go.sum")); err != nil || !strings.Contains(string(sum), "github.com/nsgo-dev/nsgo v0.98.0 h1:") {
 		t.Errorf("go.sum = %q, %v", sum, err)
+	}
+}
+
+// An NSGo template at a version the user names requires NSGo at that version, not this nsgo's, so the module runs the nsgo that reads its nsgo.yaml, and the plugins that nsgo.yaml enables become tools even with fields this nsgo does not know.
+func TestInitNSGoTemplateAtAVersionRequiresIt(t *testing.T) {
+	files := maps.Clone(stubNSGo)
+	files["tsx/cmd/nsgo-tsx/main.go"] = []byte("package main\n\nfunc main() {}\n")
+	files["template/tsx/nsgo.yaml.tmpl"] = []byte("name: {{.Name}}\nid: {{.ID}}\nversion: 0.1.0\ndev:\n  services: [{name: db, run: x}]\nplugins:\n  github.com/nsgo-dev/nsgo/tsx/cmd/nsgo-tsx:\n")
+	files["template/tsx/main.go.tmpl"] = []byte("package main\n\nimport _ \"github.com/nsgo-dev/nsgo/core\"\n\nfunc main() {}\n")
+	files["template/tsx/go.mod.tmpl"] = []byte("module {{.Module}}\n\ngo 1.27.4\n")
+	proxy := t.TempDir()
+	addNSGoVersion(t, proxy, "v0.98.0", stubNSGoMod, files)
+	offlineInit(t, "v0.99.0", "file://"+filepath.ToSlash(proxy))
+	dir := filepath.Join(t.TempDir(), "app")
+	var err error
+	out := captureStderr(t, func() { err = initApp(t.Context(), dir, "App", "", "tsx@v0.98.0") })
+	if err != nil {
+		t.Fatalf("init: %v\n%s", err, out)
+	}
+	mod, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"require github.com/nsgo-dev/nsgo v0.98.0\n", "tool (\n\tgithub.com/nsgo-dev/nsgo/cmd/nsgo\n\tgithub.com/nsgo-dev/nsgo/tsx/cmd/nsgo-tsx\n)\n"} {
+		if !strings.Contains(string(mod), want) {
+			t.Errorf("go.mod lacks %q:\n%s", want, mod)
+		}
+	}
+	if strings.Contains(out, "warn") {
+		t.Errorf("init warned about an nsgo.yaml the required NSGo reads:\n%s", out)
 	}
 }
 

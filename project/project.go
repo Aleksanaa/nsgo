@@ -681,6 +681,21 @@ func Load(dir string) (*Config, error) {
 	return c, nil
 }
 
+// LoadPlugins reads only the plugins of dir's nsgo.yaml, ignoring fields this version does not know, as a newer NSGo's template writes, and checking nothing else.
+func LoadPlugins(dir string) (*Config, error) {
+	data, err := os.ReadFile(filepath.Join(dir, "nsgo.yaml"))
+	if err != nil {
+		return nil, err
+	}
+	var file struct {
+		Plugins map[string]yaml.Node `yaml:"plugins"`
+	}
+	if err := yaml.Unmarshal(data, &file); err != nil {
+		return nil, fmt.Errorf("nsgo.yaml: %w", err)
+	}
+	return &Config{Dir: dir, Plugins: file.Plugins}, nil
+}
+
 // Validate checks c against nsgo.yaml's rules and fills defaults and resolved
 // paths without making network or Git calls.
 func (c *Config) Validate() error {

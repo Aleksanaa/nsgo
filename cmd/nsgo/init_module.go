@@ -105,7 +105,7 @@ func initModuleTemplate(ctx context.Context, dir, kind string, data initData, en
 	if !ok {
 		return noTemplateError(given)
 	}
-	moduleDir, err := downloadInitModule(ctx, module+"@"+version)
+	moduleDir, resolved, err := downloadInitModule(ctx, module+"@"+version)
 	if err != nil {
 		if game {
 			return fmt.Errorf("%w: %w", noTemplateError(given), err)
@@ -131,7 +131,12 @@ func initModuleTemplate(ctx context.Context, dir, kind string, data initData, en
 		return err
 	}
 	newModule := slices.ContainsFunc(files, func(f moduleTemplateFile) bool { return f.name == "go.mod" })
-	return completeModule(ctx, dir, enclosing, newModule)
+	// An NSGo template at a version the user named requires NSGo at that version, which reads the nsgo.yaml it wrote, rather than this nsgo's, which may not.
+	require := initNSGoVersion()
+	if module == nsgoModule && strings.Contains(given, "@") {
+		require = resolved
+	}
+	return completeModule(ctx, dir, enclosing, newModule, require)
 }
 
 func listInitTemplates(ctx context.Context, w io.Writer, kind string) error {
@@ -152,7 +157,7 @@ func listInitTemplates(ctx context.Context, w io.Writer, kind string) error {
 	if name != "" {
 		return errors.New("init: -list does not take a #template name")
 	}
-	moduleDir, err := downloadInitModule(ctx, module+"@"+version)
+	moduleDir, _, err := downloadInitModule(ctx, module+"@"+version)
 	if err != nil {
 		return err
 	}
@@ -225,45 +230,46 @@ func hasTemplateEntry(src fs.FS, dir, base string) bool {
 
 // Use an isolated directory so a caller's module, workspace and replace
 // directives cannot influence the download or receive its checksums.
-func downloadInitModule(ctx context.Context, query string) (string, error) {
-	dir, err := os.MkdirTemp("", "nsgo-init-")
+// downloadInitModule downloads the module query names and returns its directory and the version query resolved to, such as a commit's pseudo-version.
+func downloadInitModule(ctx context.Context, query string) (dir, version string, err error) {
+	tmp, err := os.MkdirTemp("", "nsgo-init-")
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	defer os.RemoveAll(dir)
+	defer os.RemoveAll(tmp)
 
 	env := append(os.Environ(), "GO111MODULE=on", "GOWORK=off", "GOTOOLCHAIN=local", "GONOPROXY=none")
 	goCommand := func(args ...string) *exec.Cmd {
 		cmd := exec.CommandContext(ctx, "go", args...)
-		cmd.Dir, cmd.Env = dir, env
+		cmd.Dir, cmd.Env = tmp, env
 		return cmd
 	}
 	proxy, err := goCommand("env", "GOPROXY").Output()
 	if err != nil {
-		return "", fmt.Errorf("init: read Go module proxy: %w", err)
+		return "", "", fmt.Errorf("init: read Go module proxy: %w", err)
 	}
 	env = append(env, "GOPROXY="+initModuleProxy(strings.TrimSpace(string(proxy))))
 
 	out, err := goCommand("mod", "download", "-json", query).Output()
-	var result struct{ Dir, Error string }
+	var result struct{ Dir, Version, Error string }
 	decodeErr := json.Unmarshal(out, &result)
 	if err != nil {
 		if result.Error != "" {
-			return "", fmt.Errorf("init: download template %s: %s", query, result.Error)
+			return "", "", fmt.Errorf("init: download template %s: %s", query, result.Error)
 		}
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) && len(exitErr.Stderr) != 0 {
-			return "", fmt.Errorf("init: download template %s: %s", query, strings.TrimSpace(string(exitErr.Stderr)))
+			return "", "", fmt.Errorf("init: download template %s: %s", query, strings.TrimSpace(string(exitErr.Stderr)))
 		}
-		return "", fmt.Errorf("init: download template %s: %w", query, err)
+		return "", "", fmt.Errorf("init: download template %s: %w", query, err)
 	}
 	if decodeErr != nil {
-		return "", fmt.Errorf("init: read download result for %s: %w", query, decodeErr)
+		return "", "", fmt.Errorf("init: read download result for %s: %w", query, decodeErr)
 	}
 	if result.Dir == "" {
-		return "", fmt.Errorf("init: download template %s returned no module directory", query)
+		return "", "", fmt.Errorf("init: download template %s returned no module directory", query)
 	}
-	return result.Dir, nil
+	return result.Dir, result.Version, nil
 }
 
 func initModuleProxy(proxies string) string {

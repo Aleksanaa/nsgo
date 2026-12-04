@@ -84,7 +84,7 @@ func TestInitModuleTemplate(t *testing.T) {
 		t.Errorf("existing main.go = %q, %v; want %q", got, err, existing)
 	}
 	t.Setenv("GOPROXY", "direct")
-	if _, err := downloadInitModule(t.Context(), module+"@v1.2.0"); err == nil || !strings.Contains(err.Error(), "GOPROXY=off") {
+	if _, _, err := downloadInitModule(t.Context(), module+"@v1.2.0"); err == nil || !strings.Contains(err.Error(), "GOPROXY=off") {
 		t.Errorf("proxy disabled: %v", err)
 	}
 }

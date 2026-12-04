@@ -215,6 +215,22 @@ sign:
 	}
 }
 
+func TestLoadPluginsIgnoresUnknownFields(t *testing.T) {
+	dir := t.TempDir()
+	writeYAML(t, dir, "name: App\nfuture: [x]\ndev:\n  later: true\nplugins:\n  example.com/nsgo-gen:\n    mode: fast\n")
+	if _, err := project.Load(dir); err == nil {
+		t.Fatal("Load accepted unknown fields")
+	}
+	cfg, err := project.LoadPlugins(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plugins, err := cfg.ParsePlugins()
+	if err != nil || len(plugins) != 1 || plugins[0].Tool != "example.com/nsgo-gen" {
+		t.Fatalf("ParsePlugins = %+v, %v; want example.com/nsgo-gen", plugins, err)
+	}
+}
+
 func TestLoadStrictUnknownKeys(t *testing.T) {
 	for _, tc := range []struct {
 		name string

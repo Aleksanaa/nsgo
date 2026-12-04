@@ -113,7 +113,7 @@ func initApp(ctx context.Context, dir, name, module, kind string) error {
 			warn("%s is kept and does not ignore %s, which nsgo writes", rel(ignore), strings.Join(lacks, " or "))
 		}
 	}
-	return completeModule(ctx, dir, enclosing, newModule)
+	return completeModule(ctx, dir, enclosing, newModule, initNSGoVersion())
 }
 
 // defaultModule is the module path of an app init names after its slug, which takes a domain of its own when it names a standard library package.
@@ -152,13 +152,12 @@ func requirableVersion(version string) bool {
 	return version != "" && (meta == "" || meta == "incompatible")
 }
 
-// completeModule makes the module of the app init wrote into dir build, so nsgo dev runs next: a module init wrote, at dir's go.mod, requires this nsgo, declares it as a tool and is tidied, which fills go.sum; an enclosing module gets the require and tool lines it lacks and nothing else. A development build, with no version to require, leaves go.mod as it is and prints the go get commands that add them.
-func completeModule(ctx context.Context, dir, enclosing string, newModule bool) error {
+// completeModule makes the module of the app init wrote into dir build, so nsgo dev runs next: a module init wrote, at dir's go.mod, requires NSGo at version, this nsgo's or that of the NSGo template it wrote, declares it as a tool and is tidied, which fills go.sum; an enclosing module gets the require and tool lines it lacks and nothing else. A development build, with no version to require, leaves go.mod as it is and prints the go get commands that add them.
+func completeModule(ctx context.Context, dir, enclosing string, newModule bool, version string) error {
 	gomod := enclosing
 	if newModule {
 		gomod = filepath.Join(dir, "go.mod")
 	}
-	version := initNSGoVersion()
 	tools, err := initPluginTools(dir)
 	if err != nil {
 		return err
@@ -228,12 +227,16 @@ func nsgoModuleEdits(ctx context.Context, gomod, version string, plugins []strin
 	return edits, nil
 }
 
-// initPluginTools are the tools of the plugins the nsgo.yaml init wrote into dir enables, such as a TSX template's. An nsgo.yaml this nsgo cannot read, as a template newer than it may write, enables none here, and nsgo dev then says what is wrong with it.
+// initPluginTools are the tools of the plugins the nsgo.yaml init wrote into dir enables, such as a TSX template's. An nsgo.yaml with fields this nsgo does not know, as a template newer than it writes, gives its plugins all the same; one it cannot read at all enables none, and nsgo dev then says what is wrong with it.
 func initPluginTools(dir string) ([]string, error) {
 	cfg, err := projectcfg.Load(dir)
 	if err != nil {
-		warn("init: %v", err)
-		return nil, nil
+		lenient, lerr := projectcfg.LoadPlugins(dir)
+		if lerr != nil {
+			warn("init: %v", err)
+			return nil, nil
+		}
+		cfg = lenient
 	}
 	plugins, err := cfg.ParsePlugins()
 	if err != nil {
