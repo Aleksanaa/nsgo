@@ -279,7 +279,7 @@ base.NumberInput.IncrementLabel base.NumberInput.DecrementLabel
 base.Pagination.NextLabel base.Pagination.PreviousLabel base.Pagination.FirstLabel base.Pagination.LastLabel base.ResizablePanelGroup.HandleLabel
 base.Select.ClearButtonLabel base.SuggestItem.Detail
 ui.Carousel.PreviousLabel ui.Carousel.NextLabel ui.Combobox.Empty ui.Command.SearchLabel
-ui.Command.Empty ui.Command.LoadingText ui.DatePicker.TimeLabel ui.DockArea.HandleLabel ui.DockTabLabel.CloseLabel
+ui.Command.EmptyText ui.Command.LoadingText ui.DatePicker.TimeLabel ui.DockArea.HandleLabel ui.DockTabLabel.CloseLabel
 ui.HoldToConfirm.ConfirmedText ui.ImageCompare.BeforeLabel ui.ImageCompare.AfterLabel ui.NavHeader.BackLabel
 ui.NumberInput.IncrementLabel ui.NumberInput.LeadingText ui.NumberInput.DecrementLabel
 ui.Pagination.PreviousLabel ui.Pagination.NextLabel ui.ResizablePanelGroup.HandleLabel
