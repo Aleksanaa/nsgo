@@ -91,6 +91,23 @@ func TestChannelIgnoredWhereOthersUpdate(t *testing.T) {
 	}
 }
 
+func TestChannelIgnoredInAppStoreBuilds(t *testing.T) {
+	for _, os := range []core.OS{core.OSIOS, core.OSMacOS} {
+		app, seen := channelApp(t, core.UpdaterState{Managed: core.UpdaterPage, AutomaticChecks: true}, nsgotest.Environment(core.Environment{OS: os}))
+		app.Press("text:beta")
+		if seen.Channel != "" {
+			t.Errorf("%s App Store build reports channel %q", os, seen.Channel)
+		}
+		if _, ok := app.Storage().GetItem("\x00nsgo.updater\x00channel"); ok {
+			t.Errorf("%s App Store build kept a channel", os)
+		}
+		app.Press("text:daily")
+		if len(app.UpdateRequests) != 1 || app.UpdateRequests[0].Channel != "" || app.UpdateRequests[0].RolloutID != 0 {
+			t.Errorf("%s App Store build asked %+v, want the default stream without a rollout ID", os, app.UpdateRequests)
+		}
+	}
+}
+
 func TestDailyChecksFollowTheConfiguredInterval(t *testing.T) {
 	app, _ := channelApp(t, core.UpdaterState{Managed: core.UpdaterSelf, AutomaticChecks: true, CheckInterval: 6 * time.Hour})
 	app.Press("text:daily")

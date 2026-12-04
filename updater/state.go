@@ -68,7 +68,9 @@ func Status(cx *core.Scope) State {
 		if value, ok := storage.GetItem(automaticKey); ok {
 			result.AutomaticChecks = value == "true"
 		}
-		result.Channel, _ = storage.GetItem(channelKey)
+		if releaseChannels(cx, s) {
+			result.Channel, _ = storage.GetItem(channelKey)
+		}
 		if value, ok := storage.GetItem(lastCheckKey); ok {
 			if seconds, err := strconv.ParseInt(value, 10, 64); err == nil {
 				result.LastCheck = time.Unix(seconds, 0)
@@ -103,11 +105,11 @@ func SetAutomaticChecks(cx *core.Scope, on bool) {
 	}
 }
 
-// SetChannel persists the release channel the user opts into, such as "beta", or "" for the default stream. Checks then offer the appcast's items whose sparkle:channel is name besides those with none, as Sparkle does. Sparkle keeps it in the app's user defaults and allows it through its delegate, from its next check; WinSparkle, which reads no sparkle:channel, reads the channel's own appcast (appcast-<target>-<name>.xml beside the default one) from the next launch; Linux and Android keep it in the updater's private partition. Store, development and disabled builds, and platforms without an appcast, have no release channels and ignore it.
+// SetChannel persists the release channel the user opts into, such as "beta", or "" for the default stream. Checks then offer the appcast's items whose sparkle:channel is name besides those with none, as Sparkle does. Sparkle keeps it in the app's user defaults and allows it through its delegate, from its next check; WinSparkle, which reads no sparkle:channel, reads the channel's own appcast (appcast-<target>-<name>.xml beside the default one) from the next launch; Linux and Android keep it in the updater's private partition. Store, development and disabled builds, Apple App Store builds and platforms without an appcast have no release channels: they ignore it and report "".
 func SetChannel(cx *core.Scope, name string) {
 	name = strings.TrimSpace(name)
 	s := core.UpdaterStatus(cx)
-	if s.Managed != ManagedSelf && s.Managed != ManagedPage {
+	if !releaseChannels(cx, s) {
 		return
 	}
 	if s.NativePreferences {
@@ -125,6 +127,18 @@ func SetChannel(cx *core.Scope, name string) {
 	if err != nil {
 		log.Printf("updater: %v", err)
 	}
+}
+
+// releaseChannels reports whether s's updater reads an appcast, where release channels and phased rollouts apply: Sparkle, WinSparkle, and the direct Linux and Android reader. Apple App Store builds, which report ManagedPage and keep their preferences in the partition, look the app up in the store instead.
+func releaseChannels(cx *core.Scope, s core.UpdaterState) bool {
+	if s.Managed != ManagedSelf && s.Managed != ManagedPage {
+		return false
+	}
+	if s.NativePreferences {
+		return true
+	}
+	os := cx.Env().OS()
+	return os != core.OSIOS && os != core.OSMacOS
 }
 
 // rolloutID is the installation's random identifier, kept in the updater's partition, whose group decides when a phased rollout reaches it.

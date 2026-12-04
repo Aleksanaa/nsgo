@@ -30,6 +30,8 @@ func TestUpdaterDeclarationsIncluded(t *testing.T) {
 		"export declare function status(): UpdaterState;",
 		"export declare function setAutomaticChecks(on: boolean): void;",
 		"export declare function setAutomaticDownloads(on: boolean): void;",
+		"export declare function setChannel(name: string | null): void;",
+		"channel: string | null;",
 	} {
 		if !strings.Contains(decl, want) {
 			t.Errorf("types/nsgo/updater.d.ts missing %q", want)
@@ -307,6 +309,46 @@ mount(App);
 			t.Fatalf("windows dl-on = %q", got)
 		}
 	})
+}
+
+func TestUpdaterChannel(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("synthetic updater state runs headless only")
+	}
+	code, err := bundler.Compile(fstest.MapFS{"App.tsx": {Data: []byte(`
+import { mount, View, Text } from "nsgo";
+import { status, setChannel, checkForUpdate } from "nsgo/updater";
+
+function App() {
+  return <View>
+    <Text testID="channel">{() => String(status().channel)}</Text>
+    <View testID="beta" style={{ width: 80, height: 30 }} onPress={() => setChannel("beta")}><Text>Beta</Text></View>
+    <View testID="default" style={{ width: 80, height: 30 }} onPress={() => setChannel(null)}><Text>Default</Text></View>
+    <View testID="check" style={{ width: 80, height: 30 }} onPress={() => checkForUpdate()}><Text>Check</Text></View>
+  </View>;
+}
+mount(App);
+`)}}, "App.tsx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := nsgotest.Start(t, tsx.App("App.tsx", code), nsgotest.UpdaterState(core.UpdaterState{Managed: core.UpdaterSelf}))
+	app.Update = func(bool) core.UpdateCheck { return core.UpdateCheck{Shown: true} }
+	if got := app.Find("id:channel").Text; got != "null" {
+		t.Fatalf("initial channel = %q", got)
+	}
+	app.Press("id:beta")
+	if got := app.Find("id:channel").Text; got != "beta" {
+		t.Fatalf("after setChannel(\"beta\") = %q", got)
+	}
+	app.Press("id:check")
+	if len(app.UpdateRequests) != 1 || app.UpdateRequests[0].Channel != "beta" {
+		t.Fatalf("check asked %+v, want the beta channel", app.UpdateRequests)
+	}
+	app.Press("id:default")
+	if got := app.Find("id:channel").Text; got != "null" {
+		t.Fatalf("after setChannel(null) = %q", got)
+	}
 }
 
 func TestUpdaterSandboxGating(t *testing.T) {

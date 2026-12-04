@@ -108,7 +108,7 @@ func CheckDaily(cx *core.Scope) {
 // answered, if any, hears first.
 func check(cx *core.Scope, background bool, answered func(core.UpdateCheck)) {
 	r := core.UpdateRequest{Background: background, Channel: Status(cx).Channel}
-	if s := core.UpdaterStatus(cx); background && !s.NativePreferences && (s.Managed == ManagedSelf || s.Managed == ManagedPage) {
+	if s := core.UpdaterStatus(cx); background && !s.NativePreferences && releaseChannels(cx, s) {
 		r.RolloutID = rolloutID(cx)
 	}
 	cx.CheckForUpdates(r, func(c core.UpdateCheck) {
