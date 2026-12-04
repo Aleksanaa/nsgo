@@ -29,6 +29,10 @@ func applyCapabilities(env *driver.Environment, idiom driver.Idiom, c capabiliti
 	env.Camera = !tv && c.camera
 	env.ScanCode = !tv && c.camera
 	env.CanSendInput = !tv
+	if !tv {
+		// A touch has no buttons, clicks, hover, wheel or modifier keys of its own.
+		env.WebInputFeatures = driver.WebInputFeatureKeyModifiers | driver.WebInputFeatureDrag
+	}
 	env.HasWebView = !tv
 	env.SignInWithApple = c.signInApple
 	env.Purchases = c.purchases

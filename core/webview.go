@@ -148,6 +148,8 @@ type webNode struct {
 	// driver.WebEvaluateAnswer when err is nil, so encoding/json links
 	// only into apps that call Ref.Evaluate.
 	evals map[string]func(raw string, err error)
+	// held is the button Ref.SendInput's last WebDown pressed and no WebUp has released.
+	held MouseButton
 }
 
 func cloneWebHeaders(headers map[string]string) map[string]string {
@@ -454,10 +456,7 @@ func (r *Ref) PostMessage(data string) { r.webCommand(driver.WebPostMessage, dat
 // InjectJavaScript runs script in the web view's page.
 func (r *Ref) InjectJavaScript(script string) { r.webCommand(driver.WebInjectJavaScript, script) }
 
-// SendInput gives the web view's page input as the user's own, whose
-// events are trusted and carry user activation, which no script the page
-// runs can make: a click, typed text or a key. It takes the keyboard focus
-// first. It does nothing where Env.CanSendInput is false.
+// SendInput gives the web view's page input as the user's own, whose events are trusted and carry user activation, which no script the page runs can make: a click, typed text, a key, a move of the pointer, a press or release of a button, or the wheel. It takes the keyboard focus first. A move between WebDown and WebUp with no Button of its own holds the button pressed, dragging. It does nothing where Env.CanSendInput is false, and logs and drops input Env.CanSendWebInput refuses.
 func (r *Ref) SendInput(in WebInput) {
 	if r.n == nil || r.n.deleted || r.n.web == nil {
 		return
@@ -466,15 +465,29 @@ func (r *Ref) SendInput(in WebInput) {
 		log.Printf("nsgo: a web view's trusted input needs the %q capability's input", AccessWebView)
 		return
 	}
-	if !Untracked(r.n.owner, r.n.owner.Env().CanSendInput) {
+	env := r.n.owner.Env()
+	if !Untracked(r.n.owner, env.CanSendInput) {
 		return
+	}
+	web := r.n.web
+	if in.Kind == WebInputMove && in.Button == MouseButtonNone {
+		in.Button = web.held
+	}
+	if !Untracked(r.n.owner, func() bool { return env.CanSendWebInput(in) }) {
+		log.Printf("nsgo: this platform's web views take no such trusted input: %+v", in)
+		return
+	}
+	switch in.Kind {
+	case WebInputDown:
+		web.held = max(in.Button, MouseButtonLeft)
+	case WebInputUp:
+		web.held = MouseButtonNone
 	}
 	r.t.commands = append(r.t.commands, driver.MountItem{Kind: driver.ItemWebCommand, ID: r.n.id, WebCommand: driver.WebSendInput, Data: &in})
 	r.t.changed = true
 }
 
-// WebClick is a primary click at x, y in CSS pixels from the page's
-// viewport, as getBoundingClientRect reports them.
+// WebClick is a primary click at x, y in CSS pixels from the page's viewport, as getBoundingClientRect reports them. Set its Button for another button's, its Clicks to 2 for a double click and its Modifiers for the keys held.
 func WebClick(x, y Points) WebInput {
 	return WebInput{Kind: driver.WebInputClick, Point: Point{X: x, Y: y}}
 }
@@ -482,9 +495,28 @@ func WebClick(x, y Points) WebInput {
 // WebText types text into what has the page's focus.
 func WebText(text string) WebInput { return WebInput{Kind: driver.WebInputText, Text: text} }
 
-// WebKey presses key, as KeyboardEvent.key names it: Enter, Tab, Escape
-// or Backspace.
+// WebKey presses key, as KeyboardEvent.key names it: a character, or Enter, Tab, Escape, Backspace, Delete, ArrowLeft, ArrowRight, ArrowUp, ArrowDown, Home, End, PageUp, PageDown or F1 to F12. Set its Modifiers for the keys held, such as Platform and "a" to select all.
 func WebKey(key string) WebInput { return WebInput{Kind: driver.WebInputKey, Key: key} }
+
+// WebMove moves the pointer to x, y in the page's CSS pixels, hovering, or dragging between WebDown and WebUp.
+func WebMove(x, y Points) WebInput {
+	return WebInput{Kind: driver.WebInputMove, Point: Point{X: x, Y: y}}
+}
+
+// WebDown presses the primary button at x, y in the page's CSS pixels, starting a drag that WebUp ends; set its Button for another.
+func WebDown(x, y Points) WebInput {
+	return WebInput{Kind: driver.WebInputDown, Point: Point{X: x, Y: y}}
+}
+
+// WebUp releases the primary button at x, y in the page's CSS pixels; set its Button for another.
+func WebUp(x, y Points) WebInput {
+	return WebInput{Kind: driver.WebInputUp, Point: Point{X: x, Y: y}}
+}
+
+// WebWheel turns the wheel at x, y by dx, dy CSS pixels, as WheelEvent.deltaX and deltaY report them: positive scrolls right and down.
+func WebWheel(x, y, dx, dy Points) WebInput {
+	return WebInput{Kind: driver.WebInputWheel, Point: Point{X: x, Y: y}, Delta: Point{X: dx, Y: dy}}
+}
 
 // errWebPageLeft ends an Evaluate whose page left before it answered.
 var errWebPageLeft = errors.New("nsgo: the web view's page left before the script answered")

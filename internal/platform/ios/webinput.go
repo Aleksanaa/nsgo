@@ -3,6 +3,7 @@
 package ios
 
 import (
+	"log"
 	"sync"
 
 	"github.com/ebitengine/purego/objc"
@@ -410,6 +411,12 @@ func sendWebInput(web objc.ID, in driver.WebInput) {
 	switch in.Kind {
 	case driver.WebInputClick:
 		sendWebTap(web, content, window, in.Point)
+	case driver.WebInputDown:
+		beginWebDrag(web, content, window, in.Point)
+	case driver.WebInputMove:
+		moveWebDrag(web, in.Point, false)
+	case driver.WebInputUp:
+		moveWebDrag(web, in.Point, true)
 	case driver.WebInputText:
 		for _, step := range webIOSTextSteps(in.Text) {
 			if step.insertText {
@@ -423,8 +430,10 @@ func sendWebInput(web objc.ID, in driver.WebInput) {
 	case driver.WebInputKey:
 		spec, ok := webIOSKeyLookup(in.Key)
 		if !ok {
+			log.Printf("nsgo: iOS web views have no key %q", in.Key)
 			return
 		}
+		spec = webIOSWithModifiers(spec, in.Modifiers)
 		if spec.insertText {
 			if objc.Send[bool](content, sel("respondsToSelector:"), sel("insertText:")) {
 				content.Send(sel("insertText:"), apple.NSString(spec.chars))
@@ -435,63 +444,117 @@ func sendWebInput(web objc.ID, in driver.WebInput) {
 	}
 }
 
-func sendWebTap(web, content, window objc.ID, pt driver.Point) {
+// webTouch is one finger on a web view, from the touch's beginning to its end.
+type webTouch struct {
+	web, target, touches objc.ID
+	touch, event         objc.ID // retained
+	st                   *webTouchState
+	ev                   *webTouchEventState
+	recognizers          []objc.ID
+}
+
+// webDrags are the touches WebInputDown began and no WebInputUp has ended, by web view, on the main thread.
+var webDrags = map[objc.ID]*webTouch{}
+
+// newWebTouch puts a finger down on web at pt, in CSS pixels, given to the recognizers deliver picks, or the view under it when none does.
+func newWebTouch(web, content, window objc.ID, pt driver.Point, deliver func(webTapRecognizerInfo) bool) *webTouch {
 	if classWebTouch == 0 || classWebTouchEvent == 0 {
-		return
+		return nil
 	}
-	zoom := 1.0
-	if objc.Send[bool](web, sel("respondsToSelector:"), sel("pageZoom")) {
-		zoom = objc.Send[float64](web, sel("pageZoom"))
-	}
-	vx, vy := webClickViewPoint(pt, zoom)
-	webPt := apple.CGPoint{X: vx, Y: vy}
+	webPt := webTouchPoint(web, pt)
 	winPt := objc.Send[apple.CGPoint](web, sel("convertPoint:toView:"), webPt, objc.ID(0))
 	target := web.Send(sel("hitTest:withEvent:"), webPt, objc.ID(0))
 	if target == 0 {
 		target = content
 	}
 	now := webUptime()
-	touch := objc.ID(classWebTouch).Send(selAlloc).Send(sel("init"))
-	st := &webTouchState{window: window, view: target, winPt: winPt, timestamp: now, phase: 0, force: 1}
+	t := &webTouch{web: web, target: target}
+	t.touch = objc.ID(classWebTouch).Send(selAlloc).Send(sel("init"))
+	t.st = &webTouchState{window: window, view: target, winPt: winPt, timestamp: now, phase: 0, force: 1}
 	webInputMu.Lock()
-	webTouches[touch] = st
+	webTouches[t.touch] = t.st
 	webInputMu.Unlock()
-	touchSet := objc.ID(apple.Class("NSSet")).Send(sel("setWithObject:"), touch)
-	event := objc.ID(classWebTouchEvent).Send(selAlloc).Send(sel("init"))
-	evState := &webTouchEventState{touches: touchSet.Send(sel("retain")), timestamp: now}
+	t.touches = objc.ID(apple.Class("NSSet")).Send(sel("setWithObject:"), t.touch)
+	t.event = objc.ID(classWebTouchEvent).Send(selAlloc).Send(sel("init"))
+	t.ev = &webTouchEventState{touches: t.touches.Send(sel("retain")), timestamp: now}
 	webInputMu.Lock()
-	webTouchEvents[event] = evState
+	webTouchEvents[t.event] = t.ev
 	webInputMu.Unlock()
-	defer func() {
-		event.Send(selRelease)
-		touch.Send(selRelease)
-	}()
+	t.recognizers = collectWebTapRecognizers(content, target, deliver)
+	t.send("touchesBegan:withEvent:")
+	return t
+}
 
-	recognizers := collectWebTapRecognizers(content, target)
-	if len(recognizers) > 0 {
-		for _, gr := range recognizers {
-			gr.Send(sel("touchesBegan:withEvent:"), touchSet, event)
-		}
-	} else {
-		target.Send(sel("touchesBegan:withEvent:"), touchSet, event)
+// webTouchPoint is pt, in CSS pixels, in web's points at its page zoom.
+func webTouchPoint(web objc.ID, pt driver.Point) apple.CGPoint {
+	zoom := 1.0
+	if objc.Send[bool](web, sel("respondsToSelector:"), sel("pageZoom")) {
+		zoom = objc.Send[float64](web, sel("pageZoom"))
 	}
-	endTime := webUptime()
-	webInputMu.Lock()
-	st.phase = touchEnded
-	st.force = 0
-	st.timestamp = endTime
-	evState.timestamp = endTime
-	webInputMu.Unlock()
-	if len(recognizers) > 0 {
-		for _, gr := range recognizers {
-			gr.Send(sel("touchesEnded:withEvent:"), touchSet, event)
+	vx, vy := webClickViewPoint(pt, zoom)
+	return apple.CGPoint{X: vx, Y: vy}
+}
+
+func (t *webTouch) send(method string) {
+	if len(t.recognizers) > 0 {
+		for _, gr := range t.recognizers {
+			gr.Send(sel(method), t.touches, t.event)
 		}
-	} else {
-		target.Send(sel("touchesEnded:withEvent:"), touchSet, event)
+		return
+	}
+	t.target.Send(sel(method), t.touches, t.event)
+}
+
+// move moves the finger to pt, in CSS pixels, lifting it when end says so.
+func (t *webTouch) move(pt driver.Point, end bool) {
+	winPt := objc.Send[apple.CGPoint](t.web, sel("convertPoint:toView:"), webTouchPoint(t.web, pt), objc.ID(0))
+	now := webUptime()
+	webInputMu.Lock()
+	t.st.winPt, t.st.timestamp, t.ev.timestamp = winPt, now, now
+	t.st.phase = touchMoved
+	if end {
+		t.st.phase, t.st.force = touchEnded, 0
+	}
+	webInputMu.Unlock()
+	if end {
+		t.send("touchesEnded:withEvent:")
+		t.event.Send(selRelease)
+		t.touch.Send(selRelease)
+		return
+	}
+	t.send("touchesMoved:withEvent:")
+}
+
+func sendWebTap(web, content, window objc.ID, pt driver.Point) {
+	if t := newWebTouch(web, content, window, pt, shouldDeliverWebTap); t != nil {
+		t.move(pt, true)
 	}
 }
 
-func collectWebTapRecognizers(content, target objc.ID) []objc.ID {
+// beginWebDrag puts a finger down on web at pt for moveWebDrag to move and lift, ending a drag it had not.
+func beginWebDrag(web, content, window objc.ID, pt driver.Point) {
+	if old := webDrags[web]; old != nil {
+		old.move(pt, true)
+	}
+	delete(webDrags, web)
+	if t := newWebTouch(web, content, window, pt, shouldDeliverWebDrag); t != nil {
+		webDrags[web] = t
+	}
+}
+
+// moveWebDrag moves the finger beginWebDrag put down on web to pt, lifting it when end says so.
+func moveWebDrag(web objc.ID, pt driver.Point, end bool) {
+	t := webDrags[web]
+	if t == nil {
+		return
+	}
+	if end {
+		delete(webDrags, web)
+	}
+	t.move(pt, end)
+}
+
+func collectWebTapRecognizers(content, target objc.ID, deliver func(webTapRecognizerInfo) bool) []objc.ID {
 	tapClass := objc.ID(apple.Class("UITapGestureRecognizer"))
 	excludedClasses := []objc.ID{
 		objc.ID(apple.Class("UILongPressGestureRecognizer")),
@@ -531,7 +594,7 @@ func collectWebTapRecognizers(content, target objc.ID) []objc.ID {
 					break
 				}
 			}
-			if shouldDeliverWebTap(info) {
+			if deliver(info) {
 				out = append(out, gr)
 			}
 		}

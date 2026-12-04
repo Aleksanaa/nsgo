@@ -97,6 +97,7 @@ func (w *window) environment() driver.Environment {
 		OS:                    driver.OSWindows,
 		HasWebView:            true,
 		CanSendInput:          true,
+		WebInputFeatures:      driver.WebInputFeaturesAll,
 		CanLockPointer:        true,
 		CanRenderDrawings:     true,
 		OSVersion:             osVersion(),

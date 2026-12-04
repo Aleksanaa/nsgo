@@ -300,11 +300,12 @@ type (
 	WebDownload = driver.WebDownload
 	// WebDownloadState is how far a WebDownload got.
 	WebDownloadState = driver.WebDownloadState
-	// WebInput is input a web view's page takes as the user's own
-	// (Ref.SendInput): WebClick, WebText or WebKey.
+	// WebInput is input a web view's page takes as the user's own (Ref.SendInput): WebClick, WebText, WebKey, WebMove, WebDown, WebUp or WebWheel, whose Button, Clicks and Modifiers say more.
 	WebInput = driver.WebInput
 	// WebInputKind is what a WebInput gives.
 	WebInputKind = driver.WebInputKind
+	// WebInputFeatures are the trusted input an Environment's web views take beyond a primary click, text and a key, which Env.CanSendWebInput checks.
+	WebInputFeatures = driver.WebInputFeatures
 	// PasteEvent is what the user pasted into an input, read from the clipboard as they pasted: its HTML when the clipboard holds it, its plain text (empty without any), files with their bytes, such as an image copied in another app, and the file: URLs of local files copied in a file manager, which FileFromURL opens.
 	PasteEvent = driver.PasteEvent
 	// PastedFile is a file the clipboard held: its name when it has one, its
@@ -505,6 +506,21 @@ const (
 	WebInputClick = driver.WebInputClick
 	WebInputText  = driver.WebInputText
 	WebInputKey   = driver.WebInputKey
+	WebInputMove  = driver.WebInputMove
+	WebInputDown  = driver.WebInputDown
+	WebInputUp    = driver.WebInputUp
+	WebInputWheel = driver.WebInputWheel
+)
+
+const (
+	WebInputFeatureButtons          = driver.WebInputFeatureButtons
+	WebInputFeatureMultiClick       = driver.WebInputFeatureMultiClick
+	WebInputFeatureKeyModifiers     = driver.WebInputFeatureKeyModifiers
+	WebInputFeaturePointerModifiers = driver.WebInputFeaturePointerModifiers
+	WebInputFeatureHover            = driver.WebInputFeatureHover
+	WebInputFeatureDrag             = driver.WebInputFeatureDrag
+	WebInputFeatureWheel            = driver.WebInputFeatureWheel
+	WebInputFeaturesAll             = driver.WebInputFeaturesAll
 )
 
 const (

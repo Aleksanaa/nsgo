@@ -11,7 +11,10 @@ import (
 
 // UIKit key modifier and press type constants from UIKeyConstants.h and UIPress.h.
 const (
-	webIOSModifierShift = 1 << 17 // UIKeyModifierShift
+	webIOSModifierShift     = 1 << 17 // UIKeyModifierShift
+	webIOSModifierControl   = 1 << 18 // UIKeyModifierControl
+	webIOSModifierAlternate = 1 << 19 // UIKeyModifierAlternate
+	webIOSModifierCommand   = 1 << 20 // UIKeyModifierCommand
 
 	webIOSPressTypeNone       = -1
 	webIOSPressTypeUpArrow    = 0
@@ -118,6 +121,31 @@ func shouldDeliverWebTap(info webTapRecognizerInfo) bool {
 		return info.tapsRequired == 1 && info.touchesRequired == 1
 	}
 	return true
+}
+
+// shouldDeliverWebDrag reports whether a gesture recognizer on WKContentView should receive a dragging finger: WebKit's touch event recognizers, not taps, which a moving finger never makes, nor the scroll view's pans and the other excluded gestures.
+func shouldDeliverWebDrag(info webTapRecognizerInfo) bool {
+	return info.enabled && !info.excluded && !info.isTap
+}
+
+// webIOSWithModifiers is spec with the keys m holds, Shift typing a letter's capital.
+func webIOSWithModifiers(spec webIOSKeySpec, m driver.Modifiers) webIOSKeySpec {
+	if m.Shift {
+		spec.modifierFlags |= webIOSModifierShift
+		if len(spec.chars) == 1 && spec.chars[0] >= 'a' && spec.chars[0] <= 'z' {
+			spec.chars = strings.ToUpper(spec.chars)
+		}
+	}
+	if m.Control {
+		spec.modifierFlags |= webIOSModifierControl
+	}
+	if m.Alt {
+		spec.modifierFlags |= webIOSModifierAlternate
+	}
+	if m.Platform {
+		spec.modifierFlags |= webIOSModifierCommand
+	}
+	return spec
 }
 
 // webIOSKeyLookup resolves a KeyboardEvent.key name for WebInputKey on iOS.

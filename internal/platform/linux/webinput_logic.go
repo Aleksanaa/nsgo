@@ -12,6 +12,9 @@ import (
 // GDK/X11 keysyms for WebInput translation.
 const (
 	webKeyShiftL    uint32 = 0xffe1
+	webKeyControlL  uint32 = 0xffe3
+	webKeyAltL      uint32 = 0xffe9
+	webKeySuperL    uint32 = 0xffeb
 	webKeyBackSpace uint32 = 0xff08
 	webKeyTab       uint32 = 0xff09
 	webKeyReturn    uint32 = 0xff0d
@@ -163,6 +166,59 @@ func webInputTextSteps(text string) []webLinuxStep {
 			s = "\n"
 		}
 		out = append(out, webLinuxStep{keyval: webKeyvalForRune(r), text: s})
+	}
+	return out
+}
+
+// webModifierKeysyms are the keysyms of the keys m holds, the Windows or Super key for Platform.
+func webModifierKeysyms(m driver.Modifiers) []uint32 {
+	var keysyms []uint32
+	if m.Control {
+		keysyms = append(keysyms, webKeyControlL)
+	}
+	if m.Alt {
+		keysyms = append(keysyms, webKeyAltL)
+	}
+	if m.Shift {
+		keysyms = append(keysyms, webKeyShiftL)
+	}
+	if m.Platform {
+		keysyms = append(keysyms, webKeySuperL)
+	}
+	return keysyms
+}
+
+// webX11Button is X11's number of a mouse button: 1 primary, 2 middle and 3 secondary.
+func webX11Button(b driver.MouseButton) uint32 {
+	switch b {
+	case driver.MouseButtonMiddle:
+		return 2
+	case driver.MouseButtonRight:
+		return 3
+	}
+	return 1
+}
+
+// webWheelStep is the CSS pixels a wheel notch scrolls WebKitGTK by, its Scrollbar::pixelsPerLineStep.
+const webWheelStep = 40
+
+// webWheelButtons are X11's wheel buttons for delta, a notch per webWheelStep CSS pixels and at least one on each axis that moves: 4 and 5 scroll up and down, 6 and 7 left and right.
+func webWheelButtons(delta driver.Point) []uint32 {
+	var out []uint32
+	for _, axis := range []struct {
+		d          float64
+		back, fore uint32
+	}{{float64(delta.Y), 4, 5}, {float64(delta.X), 6, 7}} {
+		if axis.d == 0 || math.IsNaN(axis.d) {
+			continue
+		}
+		button := axis.fore
+		if axis.d < 0 {
+			button = axis.back
+		}
+		for range max(1, int(math.Min(math.Round(math.Abs(axis.d)/webWheelStep), 100))) {
+			out = append(out, button)
+		}
 	}
 	return out
 }

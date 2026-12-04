@@ -107,6 +107,7 @@ func (w *window) environment() driver.Environment {
 		CanRenderDrawings: true,
 		HasWebView:        true,
 		CanSendInput:      w.canSendWebInput(),
+		WebInputFeatures:  driver.WebInputFeaturesAll,
 		OSVersion:         osVersion(),
 		Idiom:             driver.IdiomDesktop,
 		TitleBar:          w.titleBarArea(),

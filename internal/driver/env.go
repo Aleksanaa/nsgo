@@ -85,8 +85,9 @@ type Environment struct {
 	Cameras       []CameraDevice
 	// DiscoverServices says the target can advertise and browse DNS-SD services.
 	DiscoverServices bool
-	// CanSendInput says Ref.SendInput can deliver trusted input to web views.
-	CanSendInput bool
+	// CanSendInput says Ref.SendInput can deliver trusted input to web views: a primary click, text and a key, and WebInputFeatures what more.
+	CanSendInput     bool
+	WebInputFeatures WebInputFeatures
 	// CanLockPointer says ItemPointerLock can capture relative motion.
 	CanLockPointer bool
 	// CanLookUp says ItemLookUp can show the system dictionary panel.

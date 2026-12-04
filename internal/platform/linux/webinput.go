@@ -3,6 +3,7 @@
 package linux
 
 import (
+	"log"
 	"sync"
 	"unsafe"
 
@@ -118,14 +119,14 @@ func (w *window) sendWebInput(v *view, in driver.WebInput) {
 	}
 	gdk := gdkDisplayGetDefault()
 	switch in.Kind {
-	case driver.WebInputClick:
-		w.sendWebClick(v, page, gdk, display, xid, in.Point)
+	case driver.WebInputClick, driver.WebInputMove, driver.WebInputDown, driver.WebInputUp, driver.WebInputWheel:
+		w.sendWebPointer(v, page, gdk, display, xid, in)
 	case driver.WebInputText:
 		w.focusWebX11(gdk, display, xid)
 		shiftCode := uint32(xWebInput.keysymToKeycode(display, uintptr(webKeyShiftL)))
 		for _, step := range webInputTextSteps(in.Text) {
 			if code, shift, ok := mapWebKeyval(gdk, display, step.keyval, false); ok {
-				sendX11Key(gdk, display, code, shift, shiftCode)
+				sendX11Key(gdk, display, code, shift, shiftCode, nil)
 				continue
 			}
 			if step.text != "" {
@@ -135,19 +136,54 @@ func (w *window) sendWebInput(v *view, in driver.WebInput) {
 	case driver.WebInputKey:
 		kv, ok := webKeyvalForName(in.Key)
 		if !ok {
+			log.Printf("nsgo: Linux web views have no key %q", in.Key)
 			return
 		}
 		w.focusWebX11(gdk, display, xid)
 		shiftCode := uint32(xWebInput.keysymToKeycode(display, uintptr(webKeyShiftL)))
 		if code, shift, ok := mapWebKeyval(gdk, display, kv, true); ok {
-			sendX11Key(gdk, display, code, shift, shiftCode)
+			sendX11Key(gdk, display, code, shift && !in.Modifiers.Shift, shiftCode, x11ModifierCodes(display, in.Modifiers))
 		}
 	}
 }
 
-func (w *window) sendWebClick(v *view, page, gdk, display, xid uintptr, pt driver.Point) {
+// x11ModifierCodes are the keycodes of the keys m holds.
+func x11ModifierCodes(display uintptr, m driver.Modifiers) []uint32 {
+	var codes []uint32
+	for _, keysym := range webModifierKeysyms(m) {
+		if code := uint32(xWebInput.keysymToKeycode(display, uintptr(keysym))); code != 0 {
+			codes = append(codes, code)
+		}
+	}
+	return codes
+}
+
+// fakeX11Keys presses or releases codes, releasing in reverse.
+func fakeX11Keys(display uintptr, codes []uint32, press bool) {
+	for i := range codes {
+		code, down := codes[i], int32(1)
+		if !press {
+			code, down = codes[len(codes)-1-i], 0
+		}
+		recordTestWebInput(display)
+		xWebInput.fakeKey(display, code, down, 0)
+	}
+}
+
+// fakeX11Button presses or releases button.
+func fakeX11Button(display uintptr, button uint32, press bool) {
+	var down int32
+	if press {
+		down = 1
+	}
+	recordTestWebInput(display)
+	xWebInput.fakeButton(display, button, down, 0)
+}
+
+// sendWebPointer moves the pointer to in's point over the page, holding its modifier keys, and presses, releases or turns the wheel there as it asks.
+func (w *window) sendWebPointer(v *view, page, gdk, display, xid uintptr, in driver.WebInput) {
 	zoom := webkitWebViewGetZoomLevel(page)
-	cx, cy := webCSSPoint(pt, zoom)
+	cx, cy := webCSSPoint(in.Point, zoom)
 	native := gtkWidgetGetNative(page)
 	if native == 0 {
 		native = w.win
@@ -168,7 +204,10 @@ func (w *window) sendWebClick(v *view, page, gdk, display, xid uintptr, pt drive
 		scale = float64(f)
 	}
 	px, py := webSurfacePixel(float64(out.x), float64(out.y), tx, ty, scale)
+	mods := x11ModifierCodes(display, in.Modifiers)
+	button := webX11Button(in.Button)
 	xWebInput.errorTrapPush(gdk)
+	fakeX11Keys(display, mods, true)
 	var rx, ry int32
 	var child uintptr
 	if root := xWebInput.defaultRoot(display); root != 0 &&
@@ -178,10 +217,24 @@ func (w *window) sendWebClick(v *view, page, gdk, display, xid uintptr, pt drive
 	} else {
 		xWebInput.warpPointer(display, 0, xid, 0, 0, 0, 0, px, py)
 	}
-	recordTestWebInput(display)
-	xWebInput.fakeButton(display, 1, 1, 0)
-	recordTestWebInput(display)
-	xWebInput.fakeButton(display, 1, 0, 0)
+	switch in.Kind {
+	case driver.WebInputClick:
+		// Presses in quick succession, which GTK counts as a double click.
+		for range max(in.Clicks, 1) {
+			fakeX11Button(display, button, true)
+			fakeX11Button(display, button, false)
+		}
+	case driver.WebInputDown:
+		fakeX11Button(display, button, true)
+	case driver.WebInputUp:
+		fakeX11Button(display, button, false)
+	case driver.WebInputWheel:
+		for _, notch := range webWheelButtons(in.Delta) {
+			fakeX11Button(display, notch, true)
+			fakeX11Button(display, notch, false)
+		}
+	}
+	fakeX11Keys(display, mods, false)
 	xWebInput.sync(display, 0)
 	_ = xWebInput.errorTrapPop(gdk)
 }
@@ -219,8 +272,10 @@ func mapWebKeyval(gdk, display uintptr, keyval uint32, allowDirect bool) (keycod
 	return 0, false, false
 }
 
-func sendX11Key(gdk, display uintptr, keycode uint32, shift bool, shiftCode uint32) {
+// sendX11Key presses and releases keycode, with Shift when shift says so, holding the modifier keys mods.
+func sendX11Key(gdk, display uintptr, keycode uint32, shift bool, shiftCode uint32, mods []uint32) {
 	xWebInput.errorTrapPush(gdk)
+	fakeX11Keys(display, mods, true)
 	if shift && shiftCode != 0 {
 		recordTestWebInput(display)
 		xWebInput.fakeKey(display, shiftCode, 1, 0)
@@ -233,6 +288,7 @@ func sendX11Key(gdk, display uintptr, keycode uint32, shift bool, shiftCode uint
 		recordTestWebInput(display)
 		xWebInput.fakeKey(display, shiftCode, 0, 0)
 	}
+	fakeX11Keys(display, mods, false)
 	xWebInput.sync(display, 0)
 	_ = xWebInput.errorTrapPop(gdk)
 }

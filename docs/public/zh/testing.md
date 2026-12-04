@@ -175,7 +175,20 @@ nsgo test -target macos
 
 清理测试时会关闭仍打开的原生上下文菜单，避免吞掉下一个子测试的第一次点击或按键。在 macOS 上，WindowServer 截图包含测试窗口中打开的原生弹出菜单，裁剪到窗口范围内，不包含其他窗口。
 
-测试原生 `WebView` 页面的可信事件时，先检查 `Env.CanSendInput`，再在应用图上发送输入：`app.Post(func() { page.SendInput(core.WebClick(12, 16)) })`。点击前等待页面确认已就绪，使用 `core.WebText` 输入前等待页面确认焦点。Linux 需要 X11 和 XTest；测试宿主接收这些脚本输入，同时继续拒绝物理输入。
+测试原生 `WebView` 页面的可信事件时，先检查 `Env.CanSendInput`，再在应用图上发送输入：`app.Post(func() { page.SendInput(core.WebClick(12, 16)) })`。点击前等待页面确认已就绪，使用 `core.WebText` 输入前等待页面确认焦点。设置 `WebClick` 的 `Button`、`Clicks` 和 `Modifiers` 可发送次键、中键、双击或带修饰键的点击，设置 `WebKey` 的 `Modifiers` 可发送快捷键；`core.WebMove` 悬停，`core.WebDown`、移动和 `core.WebUp` 拖动，`core.WebWheel` 按 CSS 像素滚动。`Env.CanSendWebInput(in)` 说明平台是否支持 `in`：
+
+| 输入 | macOS | Windows | Linux | iOS |
+| --- | --- | --- | --- | --- |
+| 主键点击、文字、按键 | 支持 | 支持 | 支持 | 支持 |
+| 次键和中键 | 支持 | 支持 | 支持 | 不支持 |
+| 双击 | 支持 | 支持 | 支持 | 不支持 |
+| 按键带修饰键 | 支持 | 支持 | 支持 | 支持 |
+| 指针输入带修饰键 | 支持 | 支持 | 支持 | 不支持 |
+| 悬停 | 支持 | 支持 | 支持 | 不支持 |
+| 拖动 | 支持 | 支持 | 支持 | 以触摸方式 |
+| 滚轮 | 支持 | 支持 | 以 40 像素为一格 | 不支持 |
+
+Linux 需要 X11 和 XTest；测试宿主接收这些脚本输入，同时继续拒绝物理输入。
 
 可用的目标有 `macos`、`windows`、`linux`、`web`（在 Chrome、Chromium 或 Edge 中）、`ios`（在连接的 iPhone 上运行，连接多台时用 `-device` 指定，用 Xcode 上次使用的团队或 `-team` 指定的团队签名）、`ios_simulator`、`tvos_simulator`（方向键、作为选择键的 Return 和作为 Menu 键的 Escape 模拟遥控器）、`watchos_simulator` 和 `android`，或 `all`。每个测试在独立的进程中运行。`app.Capture()` 返回当前像素的 `image.Image`，`app.CapturePNG()` 返回 PNG 字节，无头运行时两者都会跳过测试。在 macOS 上，截图是 WindowServer 合成后的窗口，包含 Core Animation 的描边环、阴影、蒙版、滤镜、动画和插入符，并在截取前刷新待提交的图层并短暂等待 WindowServer 完成合成；若仍无法截取窗口（例如窗口已隐藏或最小化），才改由视图通过 AppKit 自行绘制，不含这些效果，在第一次这样做时记录日志，并在 `nsgo test` 输出中于保存的文件名旁标出 `(fallback)`。macOS 上的两种截图路径都会在编码前转换为 sRGB。iOS 和 tvOS 也使用 sRGB 截图，因此这些目标的像素值不会因显示器使用 Display P3 而变化。在 iPhone 上，截图不含视频画面，尽管屏幕上会显示。Android 截取的是实际渲染的窗口，包括着色器内容。`app.Screenshot("en/library")` 会把截图保存为 `.nsgo/test/screenshots/<target>/en/library.png`，在 `macos` 上即 `.nsgo/test/screenshots/macos/en/library.png`；名称可以包含空格，但不能是绝对路径或包含 `..`。`-screenshots dir` 改为保存到 `dir` 下，`dir` 是相对于当前工作目录的路径。设备日志丢失或截断了部分内容的截图会让测试失败且不会写入文件，路径与之前的截图重复也会让该测试失败。`-fps` 会在 `macos`、`windows`、`linux`、`ios_simulator` 和 `web` 上每秒记录一次性能监视器的读数，在 `android` 上只记录引擎的读数。`-env KEY=VALUE` 为测试设置环境变量，手机上的测试只能这样拿到变量。在模拟器或手机上，没有 `nsgo.yaml` 的目录的测试会安装成以该目录命名的应用，ID 是 `dev.nsgo.` 加上目录名中的字母和数字，例如 `base/textview` 的是 `dev.nsgo.textview`。在 `android` 和各模拟器上，测试以应用 ID 加 `.nsgotest` 的标识安装（App Clip 也移到这个 ID 之下），与已安装的应用并存而不覆盖它，运行结束后卸载。在 `ios` 上，测试以应用自己的 ID 安装，因为描述文件只认这个 ID，会替换 iPhone 上已安装的版本及其数据。
 

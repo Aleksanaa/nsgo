@@ -149,6 +149,13 @@ func isTestWebInputEvent(event uintptr) bool {
 		detail = gdkButtonEventGetButton(event)
 	case 4, 5:
 		detail = testWebInput.keycode(event)
+	case 15:
+		// GDK makes a scroll of the press of a wheel button, 4 to 7 for up, down, left and right.
+		dir := gdkScrollEventGetDirection(event)
+		if dir < 0 || dir > 3 {
+			return false
+		}
+		kind, detail = 2, uint32(4+dir)
 	case 1:
 	default:
 		return false

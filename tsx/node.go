@@ -193,8 +193,7 @@ func (n *node) PostMessage(data string) {
 	}
 }
 
-// SendInput gives a WebView's page input as the user's own: { type:
-// "click", x, y }, { type: "text", text } or { type: "key", key }.
+// SendInput gives a WebView's page input as the user's own: { type: "click", x, y, button?, clicks? }, { type: "text", text }, { type: "key", key }, { type: "move", x, y }, { type: "down", x, y, button? }, { type: "up", x, y, button? } or { type: "wheel", x, y, deltaX?, deltaY? }, each with modifiers? as a Modifiers.
 func (n *node) SendInput(input js.Value) {
 	if n.ref == nil {
 		return
@@ -203,14 +202,38 @@ func (n *node) SendInput(input js.Value) {
 	if obj, ok := input.(*js.Object); ok {
 		o = opts{obj}
 	}
+	x, y := core.Points(o.float("x", 0)), core.Points(o.float("y", 0))
+	var in core.WebInput
 	switch o.str("type", "") {
 	case "click":
-		n.ref.SendInput(core.WebClick(core.Points(o.float("x", 0)), core.Points(o.float("y", 0))))
+		in = core.WebClick(x, y)
+		in.Clicks = int(o.float("clicks", 1))
 	case "text":
-		n.ref.SendInput(core.WebText(o.str("text", "")))
+		in = core.WebText(o.str("text", ""))
 	case "key":
-		n.ref.SendInput(core.WebKey(o.str("key", "")))
+		in = core.WebKey(o.str("key", ""))
+	case "move":
+		in = core.WebMove(x, y)
+	case "down":
+		in = core.WebDown(x, y)
+	case "up":
+		in = core.WebUp(x, y)
+	case "wheel":
+		in = core.WebWheel(x, y, core.Points(o.float("deltaX", 0)), core.Points(o.float("deltaY", 0)))
+	default:
+		return
 	}
+	switch o.str("button", "left") {
+	case "right":
+		in.Button = core.MouseButtonRight
+	case "middle":
+		in.Button = core.MouseButtonMiddle
+	}
+	if m, ok := o.get("modifiers").(*js.Object); ok {
+		mods := opts{m}
+		in.Modifiers = core.Modifiers{Control: mods.bool("control", false), Alt: mods.bool("alt", false), Shift: mods.bool("shift", false), Platform: mods.bool("platform", false)}
+	}
+	n.ref.SendInput(in)
 }
 
 // Seek jumps a Video to seconds.

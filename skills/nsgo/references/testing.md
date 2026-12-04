@@ -67,7 +67,7 @@ Headless `Settle` stops after 120 passes if the app stays busy. The test log nam
 
 `PressAt` takes viewport points. Headless it hits the frontmost pointer-accepting view or its pressable ancestor, not a control behind it. Pointer picks, visibility and scroll limits include nested and fractional scroll content zoom; `Bounds()` remains the layout frame before transforms.
 
-For trusted events inside a native `WebView`, check `Env.CanSendInput` and call `app.Post(func() { page.SendInput(core.WebClick(12, 16)) })`. Wait for page readiness, and for acknowledged focus before `core.WebText`; Linux needs X11 and XTest. [Testing](https://nsgo.dev/docs/testing.md)
+For trusted events inside a native `WebView`, check `Env.CanSendInput` and call `app.Post(func() { page.SendInput(core.WebClick(12, 16)) })`. Wait for page readiness, and for acknowledged focus before `core.WebText`; Linux needs X11 and XTest. Other buttons, double clicks and modifiers are a `WebClick`'s or `WebKey`'s `Button`, `Clicks` and `Modifiers`; `core.WebMove`, `core.WebDown`, `core.WebUp` and `core.WebWheel` hover, drag and scroll; check each with `Env.CanSendWebInput(in)`. [Testing](https://nsgo.dev/docs/testing.md)
 
 A press can name a text field directly. Read `app.Find("id:field").Focused` after the step headless or on any target, including when a press handler focuses the field.
 

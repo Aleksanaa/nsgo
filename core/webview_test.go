@@ -346,6 +346,56 @@ func TestSendInputUsesEnvironmentCapability(t *testing.T) {
 	}
 }
 
+func TestSendInputHoldsFeaturesAndDrags(t *testing.T) {
+	var ref Ref
+	h := newHost(t, Size{Width: 100, Height: 100}, func(*Scope) Node {
+		return WebView{Ref: &ref, Source: WebHTML("<button>go</button>", "")}
+	})
+	h.commit()
+	sent := func() []WebInput {
+		var out []WebInput
+		for _, it := range h.commit().Items {
+			if in, ok := it.Data.(*WebInput); ok && it.WebCommand == driver.WebSendInput {
+				out = append(out, *in)
+			}
+		}
+		return out
+	}
+	right := WebClick(5, 5)
+	right.Button = MouseButtonRight
+	command := WebKey("a")
+	command.Modifiers.Platform = true
+	h.tree.SetEnvironment(Environment{CanSendInput: true, WebInputFeatures: driver.WebInputFeatureKeyModifiers | driver.WebInputFeatureDrag})
+	for _, in := range []WebInput{right, WebMove(5, 5), WebWheel(5, 5, 0, 40)} {
+		if h.root.Env().CanSendWebInput(in) {
+			t.Errorf("CanSendWebInput(%+v) = true without its feature", in)
+		}
+		ref.SendInput(in)
+	}
+	if got := sent(); len(got) != 0 {
+		t.Fatalf("refused input sent %v", got)
+	}
+	ref.SendInput(command)
+	ref.SendInput(WebDown(1, 2))
+	ref.SendInput(WebMove(3, 4))
+	ref.SendInput(WebUp(3, 4))
+	got := sent()
+	if len(got) != 4 || !got[0].Modifiers.Platform || got[1].Kind != WebInputDown || got[2].Kind != WebInputMove || got[2].Button != MouseButtonLeft || got[3].Kind != WebInputUp {
+		t.Fatalf("drag sent %+v", got)
+	}
+	// A move after the drag hovers, which this environment refuses.
+	ref.SendInput(WebMove(6, 6))
+	if got := sent(); len(got) != 0 {
+		t.Fatalf("hover after drag sent %+v", got)
+	}
+	h.tree.SetEnvironment(Environment{CanSendInput: true, WebInputFeatures: driver.WebInputFeaturesAll})
+	back := WebClick(5, 5)
+	back.Button = MouseButtonBack
+	if h.root.Env().CanSendWebInput(back) || !h.root.Env().CanSendWebInput(right) || !h.root.Env().CanSendWebInput(WebWheel(1, 1, 0, 1)) {
+		t.Error("CanSendWebInput with every feature: want back refused, secondary and wheel given")
+	}
+}
+
 func TestEnvironmentWebViewCapability(t *testing.T) {
 	h := newHost(t, Size{Width: 100, Height: 100}, func(cx *Scope) Node {
 		if cx.Env().HasWebView() || cx.Env().CanSendInput() {

@@ -720,8 +720,15 @@ export interface YNode {
   stopLoading(): void;
   injectJavaScript(script: string): void;
   postMessage(data: string): void;
-  /** WebView: gives the page input as the user's own, whose events are trusted (isTrusted): a click in CSS pixels of the viewport, text typed into what has the focus, or a key. It takes the keyboard focus; macOS only, elsewhere it does nothing. */
-  sendInput(input: { type: "click"; x: number; y: number } | { type: "text"; text: string } | { type: "key"; key: "Enter" | "Tab" | "Escape" | "Backspace" }): void;
+  /** WebView: gives the page input as the user's own, whose events are trusted (isTrusted), taking the keyboard focus: a click in CSS pixels of the viewport, text typed into what has the focus, a key as KeyboardEvent.key names it, a move of the pointer, a button's down and up, which a move between them drags, or the wheel by CSS pixels. It does nothing with input the platform cannot give. */
+  sendInput(input: (
+    | { type: "click"; x: number; y: number; button?: "left" | "right" | "middle"; clicks?: number }
+    | { type: "text"; text: string }
+    | { type: "key"; key: string }
+    | { type: "move"; x: number; y: number }
+    | { type: "down" | "up"; x: number; y: number; button?: "left" | "right" | "middle" }
+    | { type: "wheel"; x: number; y: number; deltaX?: number; deltaY?: number }
+  ) & { modifiers?: Partial<Modifiers> }): void;
   seek(seconds: number): void;
 }
 

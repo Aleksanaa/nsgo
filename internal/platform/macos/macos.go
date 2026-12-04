@@ -1319,6 +1319,7 @@ func (s *surface) environment() driver.Environment {
 		GPU:                apple.GPUSupported(),
 		AudioSchedule:      apple.AudioAvailable(),
 		CanSendInput:       true,
+		WebInputFeatures:   driver.WebInputFeaturesAll,
 		CanLockPointer:     true,
 		CanRenderDrawings:  true,
 		HasWebView:         true,

@@ -381,13 +381,19 @@ const (
 // its events are trusted (isTrusted), which no script it runs can make.
 type WebInput struct {
 	Kind WebInputKind
-	// Point is a click's, in CSS pixels from the viewport's top left, as
-	// getBoundingClientRect reports.
+	// Point is where pointer input is, in CSS pixels from the viewport's top left, as getBoundingClientRect reports.
 	Point Point
+	// Button is what a click, a down or an up presses, none being the primary (left) button, and what a move holds down: none hovers, another drags.
+	Button MouseButton
+	// Clicks is a click's count: 0 or 1 is a single click, 2 a double click, each press before it sent as the user's would be.
+	Clicks int
+	// Delta is how far a wheel scrolls, in CSS pixels, as WheelEvent.deltaX and deltaY report: positive is right and down.
+	Delta Point
+	// Modifiers are the modifier keys held for a key or pointer input.
+	Modifiers Modifiers
 	// Text is what WebInputText types.
 	Text string
-	// Key is what WebInputKey presses, as KeyboardEvent.key names it:
-	// Enter, Tab, Escape or Backspace.
+	// Key is what WebInputKey presses, as KeyboardEvent.key names it: a character, or Enter, Tab, Escape, Backspace, Delete, ArrowLeft, ArrowRight, ArrowUp, ArrowDown, Home, End, PageUp, PageDown or F1 to F12.
 	Key string
 }
 
@@ -395,13 +401,84 @@ type WebInput struct {
 type WebInputKind uint8
 
 const (
-	// WebInputClick is a primary click at Point.
+	// WebInputClick presses and releases Button at Point, Clicks times.
 	WebInputClick WebInputKind = iota
 	// WebInputText types Text into what has the page's focus.
 	WebInputText
 	// WebInputKey presses and releases Key.
 	WebInputKey
+	// WebInputMove moves the pointer to Point, holding Button.
+	WebInputMove
+	// WebInputDown presses Button at Point, starting a drag.
+	WebInputDown
+	// WebInputUp releases Button at Point, ending a drag.
+	WebInputUp
+	// WebInputWheel turns the wheel by Delta at Point.
+	WebInputWheel
 )
+
+// WebInputFeatures are the trusted input a platform's web views take beyond what Environment.CanSendInput reports: a primary click, text and a key without modifiers.
+type WebInputFeatures uint8
+
+const (
+	// WebInputFeatureButtons is the secondary and middle buttons.
+	WebInputFeatureButtons WebInputFeatures = 1 << iota
+	// WebInputFeatureMultiClick is a click's count above one.
+	WebInputFeatureMultiClick
+	// WebInputFeatureKeyModifiers is modifier keys held for a key.
+	WebInputFeatureKeyModifiers
+	// WebInputFeaturePointerModifiers is modifier keys held for pointer input.
+	WebInputFeaturePointerModifiers
+	// WebInputFeatureHover is a move with no button held.
+	WebInputFeatureHover
+	// WebInputFeatureDrag is a down, an up and a move holding a button.
+	WebInputFeatureDrag
+	// WebInputFeatureWheel is the wheel.
+	WebInputFeatureWheel
+
+	// WebInputFeaturesAll is every feature.
+	WebInputFeaturesAll = WebInputFeatureButtons | WebInputFeatureMultiClick | WebInputFeatureKeyModifiers | WebInputFeaturePointerModifiers | WebInputFeatureHover | WebInputFeatureDrag | WebInputFeatureWheel
+)
+
+// Gives reports whether a platform with f delivers in. The back and forward buttons are never delivered.
+func (f WebInputFeatures) Gives(in WebInput) bool {
+	var need WebInputFeatures
+	switch in.Kind {
+	case WebInputText:
+		return true
+	case WebInputKey:
+		if in.Modifiers != (Modifiers{}) {
+			need = WebInputFeatureKeyModifiers
+		}
+		return f&need == need
+	case WebInputClick:
+		if in.Clicks > 1 {
+			need = WebInputFeatureMultiClick
+		}
+	case WebInputDown, WebInputUp:
+		need = WebInputFeatureDrag
+	case WebInputMove:
+		need = WebInputFeatureHover
+		if in.Button != MouseButtonNone {
+			need = WebInputFeatureDrag
+		}
+	case WebInputWheel:
+		need = WebInputFeatureWheel
+	default:
+		return false
+	}
+	switch in.Button {
+	case MouseButtonNone, MouseButtonLeft:
+	case MouseButtonRight, MouseButtonMiddle:
+		need |= WebInputFeatureButtons
+	default:
+		return false
+	}
+	if in.Modifiers != (Modifiers{}) {
+		need |= WebInputFeaturePointerModifiers
+	}
+	return f&need == need
+}
 
 // WebBridge is the script a platform runs at the start of every page
 // before the app's, given post, the JavaScript expression of a function

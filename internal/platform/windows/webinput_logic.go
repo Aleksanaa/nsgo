@@ -23,7 +23,95 @@ type webCDPKeyEvent struct {
 	Modifiers             int    `json:"modifiers,omitempty"`
 }
 
-const webCDPShift = 8 // CDP Input.dispatchKeyEvent Shift modifier bit
+// CDP Input.dispatchKeyEvent and Input.dispatchMouseEvent modifier bits.
+const (
+	webCDPAlt     = 1
+	webCDPControl = 2
+	webCDPMeta    = 4
+	webCDPShift   = 8
+)
+
+// webCDPModifiers are the CDP modifier bits of m.
+func webCDPModifiers(m driver.Modifiers) int {
+	var bits int
+	if m.Alt {
+		bits |= webCDPAlt
+	}
+	if m.Control {
+		bits |= webCDPControl
+	}
+	if m.Platform {
+		bits |= webCDPMeta
+	}
+	if m.Shift {
+		bits |= webCDPShift
+	}
+	return bits
+}
+
+// webCDPMouseEvent is the DevTools Input.dispatchMouseEvent payload sent to WebView2 for pointer input a composition controller's SendMouseInput cannot express, such as the Alt and Windows keys, a click count and wheel deltas in CSS pixels.
+type webCDPMouseEvent struct {
+	Type       string  `json:"type"`
+	X          float64 `json:"x"`
+	Y          float64 `json:"y"`
+	Modifiers  int     `json:"modifiers,omitempty"`
+	Button     string  `json:"button,omitempty"`
+	Buttons    int     `json:"buttons,omitempty"`
+	ClickCount int     `json:"clickCount,omitempty"`
+	DeltaX     float64 `json:"deltaX,omitempty"`
+	DeltaY     float64 `json:"deltaY,omitempty"`
+}
+
+// webCDPButton is a button's CDP name and its bit in the buttons held.
+func webCDPButton(b driver.MouseButton) (string, int) {
+	switch b {
+	case driver.MouseButtonRight:
+		return "right", 2
+	case driver.MouseButtonMiddle:
+		return "middle", 4
+	}
+	return "left", 1
+}
+
+// webPlainClick reports whether in is a primary click without modifiers, which SendMouseInput delivers as it always has.
+func webPlainClick(in driver.WebInput) bool {
+	return in.Kind == driver.WebInputClick && in.Button <= driver.MouseButtonLeft && in.Clicks <= 1 && in.Modifiers == (driver.Modifiers{})
+}
+
+// webMouseEventsForInput translates pointer input into the ordered CDP Input.dispatchMouseEvent sequence WebView2 dispatches as trusted input, its points in the viewport's CSS pixels as CDP takes them.
+func webMouseEventsForInput(in driver.WebInput) []webCDPMouseEvent {
+	at := webCDPMouseEvent{X: float64(in.Point.X), Y: float64(in.Point.Y), Modifiers: webCDPModifiers(in.Modifiers)}
+	button, held := webCDPButton(in.Button)
+	with := func(kind string, clicks, buttons int) webCDPMouseEvent {
+		ev := at
+		ev.Type, ev.Button, ev.ClickCount, ev.Buttons = kind, button, clicks, buttons
+		return ev
+	}
+	switch in.Kind {
+	case driver.WebInputClick:
+		var out []webCDPMouseEvent
+		for n := 1; n <= max(in.Clicks, 1); n++ {
+			out = append(out, with("mousePressed", n, held), with("mouseReleased", n, 0))
+		}
+		return out
+	case driver.WebInputDown:
+		return []webCDPMouseEvent{with("mousePressed", 1, held)}
+	case driver.WebInputUp:
+		return []webCDPMouseEvent{with("mouseReleased", 1, 0)}
+	case driver.WebInputMove:
+		if in.Button == driver.MouseButtonNone {
+			ev := at
+			ev.Type, ev.Button = "mouseMoved", "none"
+			return []webCDPMouseEvent{ev}
+		}
+		return []webCDPMouseEvent{with("mouseMoved", 0, held)}
+	case driver.WebInputWheel:
+		ev := at
+		ev.Type, ev.DeltaX, ev.DeltaY = "mouseWheel", float64(in.Delta.X), float64(in.Delta.Y)
+		return []webCDPMouseEvent{ev}
+	}
+	return nil
+}
 
 type webKeySpec struct {
 	key        string
@@ -205,6 +293,15 @@ func webKeyEventsForInput(in driver.WebInput) []webCDPKeyEvent {
 		spec, ok := webKeyLookup(in.Key)
 		if !ok {
 			return nil
+		}
+		mods := webCDPModifiers(in.Modifiers)
+		if mods&webCDPShift != 0 && len(spec.key) == 1 && spec.key[0] >= 'a' && spec.key[0] <= 'z' {
+			spec.key, spec.text = strings.ToUpper(spec.key), strings.ToUpper(spec.text)
+		}
+		spec.modifiers |= mods
+		if mods&^webCDPShift != 0 {
+			// A key with Control, Alt or the Windows key held runs a shortcut rather than typing, as Chromium's own keys do.
+			spec.text, spec.unmodified = "", ""
 		}
 		down, up := webKeyEventPair(spec)
 		return []webCDPKeyEvent{down, up}

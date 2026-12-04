@@ -111,3 +111,31 @@ func TestWebIOSTextSteps(t *testing.T) {
 		t.Errorf("empty text steps = %+v", got)
 	}
 }
+
+func TestShouldDeliverWebDrag(t *testing.T) {
+	if !shouldDeliverWebDrag(webTapRecognizerInfo{enabled: true}) {
+		t.Error("touch recognizer should receive a drag")
+	}
+	for _, info := range []webTapRecognizerInfo{
+		{enabled: true, isTap: true, tapsRequired: 1, touchesRequired: 1},
+		{enabled: true, excluded: true},
+		{},
+	} {
+		if shouldDeliverWebDrag(info) {
+			t.Errorf("%+v should not receive a drag", info)
+		}
+	}
+}
+
+func TestWebIOSWithModifiers(t *testing.T) {
+	spec, _ := webIOSKeyLookup("a")
+	got := webIOSWithModifiers(spec, driver.Modifiers{Shift: true, Platform: true})
+	if got.chars != "A" || got.plain != "a" || got.modifierFlags != webIOSModifierShift|webIOSModifierCommand {
+		t.Errorf("Shift+Command+a = %+v", got)
+	}
+	spec, _ = webIOSKeyLookup("ArrowLeft")
+	got = webIOSWithModifiers(spec, driver.Modifiers{Control: true, Alt: true})
+	if got.chars != "" || got.modifierFlags != webIOSModifierControl|webIOSModifierAlternate {
+		t.Errorf("Control+Option+ArrowLeft = %+v", got)
+	}
+}

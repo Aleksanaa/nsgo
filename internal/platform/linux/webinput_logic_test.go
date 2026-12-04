@@ -1,6 +1,7 @@
 package linux
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -116,5 +117,29 @@ func TestWebInputTextSteps(t *testing.T) {
 	}
 	if got := webInputTextSteps(""); len(got) != 0 {
 		t.Errorf("empty text steps = %+v", got)
+	}
+}
+
+func TestWebPointerTranslation(t *testing.T) {
+	if webX11Button(driver.MouseButtonNone) != 1 || webX11Button(driver.MouseButtonMiddle) != 2 || webX11Button(driver.MouseButtonRight) != 3 {
+		t.Error("X11 buttons: want 1 primary, 2 middle, 3 secondary")
+	}
+	for _, tc := range []struct {
+		delta driver.Point
+		want  []uint32
+	}{
+		{driver.Point{}, nil},
+		{driver.Point{Y: 120}, []uint32{5, 5, 5}},
+		{driver.Point{Y: -3}, []uint32{4}},
+		{driver.Point{X: 50, Y: -40}, []uint32{4, 7}},
+		{driver.Point{X: -80}, []uint32{6, 6}},
+	} {
+		if got := webWheelButtons(tc.delta); !slices.Equal(got, tc.want) {
+			t.Errorf("webWheelButtons(%v) = %v, want %v", tc.delta, got, tc.want)
+		}
+	}
+	got := webModifierKeysyms(driver.Modifiers{Control: true, Alt: true, Shift: true, Platform: true})
+	if want := []uint32{webKeyControlL, webKeyAltL, webKeyShiftL, webKeySuperL}; !slices.Equal(got, want) {
+		t.Errorf("modifier keysyms = %#x, want %#x", got, want)
 	}
 }

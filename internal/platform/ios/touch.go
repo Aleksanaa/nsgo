@@ -73,6 +73,7 @@ func failLifted(tracker, event objc.ID) {
 
 // UITouchPhase values.
 const (
+	touchMoved     = 1
 	touchEnded     = 3
 	touchCancelled = 4
 )
