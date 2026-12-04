@@ -140,6 +140,23 @@ core.Text{Content: "Done", Class: "self-start rounded-full bg-zinc-100 px-3 py-1
 
 用 `desktop.WindowOptions{Maximized: true}` 打开的窗口，或用 `nsgo.WindowMaximized()` 打开的主窗口，会直接以最大化（macOS 上为缩放）状态打开，不会先以原尺寸显示；窗口内的 `desktop.Maximized` 从第一帧起就为 true，还原后回到原尺寸。之后可以用 `desktop.SetMaximized` 设置这一状态；在内容挂载时调用它，窗口同样会以该状态打开。`desktop.ToggleMaximize` 则是在当前状态之间切换。
 
+要让主窗口在用户上次离开的位置重新打开，就把它的位置和尺寸保存在应用存储中，并在应用函数里、`nsgo.SetMainView` 之前把它传给 `desktop.SetMainWindowFrame`。这样窗口一开始就出现在那里，而不是先以默认尺寸显示再移动过去。`nsgo.WindowFrame` 作为 `Run` 选项效果相同，但 `Run` 选项读不到存储。窗口变化时保存 `desktop.Frame`。macOS 和 Windows 恢复位置和尺寸，并把任何屏幕都显示不到的窗口放回可及范围；Linux 恢复尺寸，在 X11 下也恢复位置。
+
+```go
+func App(app *core.Scope) {
+	frame := core.NewPersisted(app, "window.frame", core.WindowFrame{}, core.PersistOptions{})
+	desktop.SetMainWindowFrame(app, core.Untracked(app, frame.Get))
+	nsgo.SetMainView(app, func(cx *core.Scope) core.Node {
+		cx.Effect(func() {
+			if f := desktop.Frame(cx); f.Width > 0 {
+				_ = frame.Set(f)
+			}
+		})
+		return Root(cx)
+	})
+}
+```
+
 用 `desktop.WindowOptions{TitleBar: desktop.TitleBarHidden, TitleBarHeight: 40}` 打开的窗口，或用 `nsgo.WindowTitleBar(core.TitleBarHidden, 40)` 打开的主窗口，没有系统标题栏，适合游戏和沉浸式应用，也不会先显示系统标题栏：内容以请求的尺寸铺满到窗口顶边，平台在这一标题栏高度内居中放置窗口控件，高度为 0 时使用平台自己的高度。内容挂载时 `desktop.TitleBar` 读到顶部的标题栏高度；从窗口显示的第一帧起，它还包含控件占用的区域：macOS 的红绿灯在左侧，Windows 的标题按钮在右侧；Linux 不绘制控件，只报告高度。和 `desktop.SetTitleBar` 一样，给标题栏背景加上 `Desktop.WindowDrag`，窗口仍可拖动；之后可以用 `desktop.SetTitleBar` 修改标题栏。`WindowDrag` 是视图的属性：canvas 绘制的内容没有自己的拖动区域，canvas 应用需要在 `desktop.TitleBar` 报告的那条区域上放一个带 `Desktop.WindowDrag` 的视图。全屏时窗口没有标题栏，`desktop.TitleBar` 为零；macOS 会在指针移到屏幕顶部时显示系统标题栏和红绿灯，退出全屏后标题栏再次隐藏。
 
 `desktop.SetWindowLevel` 让窗口保持在其他窗口之上（比如计时器或桌面宠物），或置于其下；`desktop.SetWindowFrame` 移动窗口并调整大小。`desktop.CanSetWindowLevel` 和 `desktop.CanPlaceWindows` 说明它们在窗口的 scope 中是否生效：macOS、Windows 和 Linux 的 X11 下二者都生效；普通 Wayland 顶层窗口的层叠和位置由合成器决定，二者均不支持。

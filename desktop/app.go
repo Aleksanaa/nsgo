@@ -93,6 +93,22 @@ func SetShutdownMode(cx *core.Scope, mode ShutdownMode) { cx.SetShutdownMode(mod
 // window nsgo.SetMainView opens is main.
 func SetMainWindow(cx *core.Scope, w *Window) { cx.SetMainWindow(w) }
 
+// SetMainWindowFrame opens the main window nsgo.SetMainView opens at f, as nsgo.WindowFrame does, so an app restores the frame it keeps in its storage, which Run's options cannot read, without the window showing at WindowSize and then moving. Call it in the app's function before SetMainView:
+//
+//	frame := core.NewPersisted(app, "window.frame", core.WindowFrame{}, core.PersistOptions{})
+//	desktop.SetMainWindowFrame(app, core.Untracked(app, frame.Get))
+//	nsgo.SetMainView(app, func(cx *core.Scope) core.Node {
+//		cx.Effect(func() {
+//			if f := desktop.Frame(cx); f.Width > 0 {
+//				_ = frame.Set(f)
+//			}
+//		})
+//		return view(cx)
+//	})
+//
+// It takes the frame desktop.Frame reports and opens the window there as desktop.WindowOptions.Frame does: macOS and Windows at its position and size, keeping one whose top edge no screen shows in reach, and Linux at its size, placed as it maps under X11, where Frame reports a position, and where the compositor puts it under Wayland. A frame without a size leaves the window at Run's. It also applies when SetMainView opens the main window again after it closed; a window already open moves with SetWindowFrame. On macOS, while nsgo dev runs, the frame the dev tool keeps for the main window wins. Root views, phones and the web ignore it.
+func SetMainWindowFrame(cx *core.Scope, f WindowFrame) { cx.SetMainWindowFrame(f) }
+
 // MainWindow returns the app's main window, including a root view's main window, or nil if none is open.
 func MainWindow(cx *core.Scope) *Window { return cx.MainWindow() }
 

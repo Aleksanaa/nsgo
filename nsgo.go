@@ -126,10 +126,7 @@ func LaunchFiles(parse func(args []string) []string) Option {
 	return func(o *options) { o.platform.LaunchFiles = parse }
 }
 
-// WindowFrame opens the main window with frame f, as desktop.Frame
-// reported it, instead of centered at WindowSize: an app restores its
-// window with it. A window no screen would show, as on a screen that
-// went away, opens centered on the main screen. Linux takes only the size.
+// WindowFrame opens the main window with frame f, as desktop.Frame reported it, instead of centered at WindowSize: an app restores its window with it. A window no screen would show, as on a screen that went away, opens centered on the main screen. Linux takes only the size. A frame the app keeps in its storage, which it reads only once Run has started, goes to desktop.SetMainWindowFrame in the app's function instead.
 func WindowFrame(f core.WindowFrame) Option {
 	return func(o *options) { o.platform.Frame = f }
 }

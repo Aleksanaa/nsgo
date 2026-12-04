@@ -149,6 +149,23 @@ Themes give `ui`'s components their look in light and dark.
 
 A window opened with `desktop.WindowOptions{Maximized: true}`, or the main window with `nsgo.WindowMaximized()`, opens maximized, zoomed on macOS, without showing at its size first, and `desktop.Maximized` reads true in it from its first frame; restoring it gives back its size. `desktop.SetMaximized` sets the state later, and called as the content mounts it opens the window so too, where `desktop.ToggleMaximize` flips whatever the state is.
 
+To reopen the main window where the user left it, keep its frame in the app's storage and pass it to `desktop.SetMainWindowFrame` in the app function before `nsgo.SetMainView`, so the window opens there rather than showing at its default size and then moving. `nsgo.WindowFrame` does the same as a `Run` option, but a `Run` option can't read storage. Save `desktop.Frame` as it changes. macOS and Windows restore the position and size, and keep a window that no screen would show within reach. Linux restores the size, and the position under X11.
+
+```go
+func App(app *core.Scope) {
+	frame := core.NewPersisted(app, "window.frame", core.WindowFrame{}, core.PersistOptions{})
+	desktop.SetMainWindowFrame(app, core.Untracked(app, frame.Get))
+	nsgo.SetMainView(app, func(cx *core.Scope) core.Node {
+		cx.Effect(func() {
+			if f := desktop.Frame(cx); f.Width > 0 {
+				_ = frame.Set(f)
+			}
+		})
+		return Root(cx)
+	})
+}
+```
+
 A window opened with `desktop.WindowOptions{TitleBar: desktop.TitleBarHidden, TitleBarHeight: 40}`, or the main window with `nsgo.WindowTitleBar(core.TitleBarHidden, 40)`, opens without the system's title bar, as a game or an immersive app wants, and never shows it first: the content fills the window up to its top edge at the size asked for, and the platform centers its window controls in the bar's height, 0 being its own. `desktop.TitleBar` reads the bar's height on top as the content mounts, and the area the controls keep, macOS's traffic lights on the left and Windows' caption buttons on the right, from the first frame the window shows; Linux draws no controls and reports the height alone. Mark the bar's background with `Desktop.WindowDrag` so the window still moves, as with `desktop.SetTitleBar`, which changes it later. `WindowDrag` is a view's: what a canvas draws has no drag regions of its own, so a canvas app puts a view with `Desktop.WindowDrag` over the strip `desktop.TitleBar` reports. In full screen the window has no title bar and `desktop.TitleBar` reads zero, macOS showing its own with the traffic lights while the pointer is at the screen's top; leaving full screen hides it again.
 
 `desktop.SetWindowLevel` keeps a window above the others, as a timer or a desktop pet does, or below them, and `desktop.SetWindowFrame` moves and sizes it. `desktop.CanSetWindowLevel` and `desktop.CanPlaceWindows` say whether they take effect in a window's scope: both do on macOS, Windows and Linux under X11, and neither for an ordinary Wayland toplevel, whose compositor stacks and places it.

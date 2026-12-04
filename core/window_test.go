@@ -1588,3 +1588,38 @@ func TestWindowExcludedFromCapture(t *testing.T) {
 		t.Fatalf("CanExcludeWindowsFromCapture = %v", can)
 	}
 }
+
+// The main window SetMainView opens takes the frame the app function read from its storage at creation, its size alone when the frame has no position, and Run's without one; other windows keep Run's size (#2981).
+func TestMainWindowOpensAtTheFrameTheAppFunctionSets(t *testing.T) {
+	saved := WindowFrame{X: 120, Y: 80, Move: true, Width: 900, Height: 700}
+	for _, tc := range []struct {
+		name  string
+		frame WindowFrame
+		size  Size
+		want  WindowFrame
+	}{
+		{"saved", saved, Size{Width: 900, Height: 700}, saved},
+		{"size only", WindowFrame{Width: 900, Height: 700}, Size{Width: 900, Height: 700}, WindowFrame{}},
+		{"none", WindowFrame{X: 120, Y: 80, Move: true}, Size{Width: 400, Height: 300}, WindowFrame{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var other *Window
+			w := newWindows(t, func(app *Scope) {
+				app.SetMainWindowFrame(tc.frame)
+				app.SetMainView(func(cx *Scope) Node { return View{} })
+				other = app.OpenWindow(WindowOptions{}, nil)
+			})
+			opened := w.take(0, driver.ItemOpenSurface)
+			if len(opened) != 2 {
+				t.Fatalf("opened %d surfaces, want the main window and another", len(opened))
+			}
+			main := opened[0].Surface
+			if !main.Main || main.Frame != tc.want || (Size{Width: main.Width, Height: main.Height}) != tc.size {
+				t.Fatalf("the main window opened with frame %+v and size %vx%v, want %+v and %+v", main.Frame, main.Width, main.Height, tc.want, tc.size)
+			}
+			if o := opened[1].Surface; o.ID != other.t.id || o.Width != 400 || o.Height != 300 || o.Frame != (WindowFrame{}) {
+				t.Fatalf("another window opened with %+v, want Run's size", o)
+			}
+		})
+	}
+}

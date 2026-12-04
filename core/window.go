@@ -605,9 +605,16 @@ func (cx *Scope) SetMainView(view func(cx *Scope) Node) {
 	if rt.windows == nil || rt.platformMain || view == nil || rt.ownMain != nil && !rt.ownMain.closed {
 		return
 	}
-	rt.ownMain = rt.root.openWindow(*rt.windows, rt.showMainView, true)
+	opts := *rt.windows
+	if f := rt.mainFrame; f.Width > 0 && f.Height > 0 {
+		opts.Width, opts.Height, opts.Frame = f.Width, f.Height, f
+	}
+	rt.ownMain = rt.root.openWindow(opts, rt.showMainView, true)
 	rt.main = rt.ownMain
 }
+
+// SetMainWindowFrame is the core's part of desktop.SetMainWindowFrame, which apps use: the main window SetMainView opens from then on opens at f, as at nsgo.WindowFrame's, and a frame without a size gives Run's back.
+func (cx *Scope) SetMainWindowFrame(f WindowFrame) { cx.rt.mainFrame = f }
 
 func (rt *runtime) mainViewSignal() *Signal[func(cx *Scope) Node] {
 	if rt.mainView == nil {
