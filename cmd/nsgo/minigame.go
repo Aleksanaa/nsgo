@@ -98,15 +98,18 @@ func buildMiniGame(ctx context.Context, p *project, mg miniGamePlatform, dir str
 	if tsx != "" {
 		return fmt.Errorf("mini games run Go apps alone: this app links package tsx: %w", errors.ErrUnsupported)
 	}
-	tags, gl := minigameTags, false
-	if use, err := shaderUse(ctx, p, env, minigameTags...); err != nil {
-		return err
-	} else if use != "" {
-		tags, gl = minigameGPUTags, true
-		stage(ctx, "drawing with WebGL 2 for %s", use)
-		if w := mg.webGL2Warning(p); w != "" {
-			warnIn(ctx, "%s", w)
+	use := ""
+	if w := p.MiniGame.WebGL; w == nil || !*w {
+		if use, err = shaderUse(ctx, p, env, minigameTags...); err != nil {
+			return err
 		}
+	}
+	s := mg.screen(p, use)
+	tags, gl := s.tags, s.gl
+	if s.warning != "" {
+		warnIn(ctx, "%s", s.warning)
+	} else if s.detail != "" {
+		detailIn(ctx, "%s", s.detail)
 	}
 	// What an earlier build or a packing tool wrote would count against the limits; the project file stays, keeping the AppID a developer tool wrote.
 	for _, name := range []string{"nsgo", miniprogramSubpackage, "resources", "subpackages"} {
@@ -346,12 +349,37 @@ func writeMiniGameConfig(p *project, mg miniGamePlatform, dir string, layout min
 	return writeFile(filepath.Join(dir, "nsgo", "config.js"), fmt.Appendf(nil, "module.exports = %s\n", data))
 }
 
-// webGL2Warning is what a game drawing with WebGL 2 is told on mg, empty when nothing: WeChat on iOS has WebGL 2 only in its high-performance modes (high-performance from iOS 15, high-performance+ from iOS 14), and without one an iPhone shows none of the game's shader views, effects and GPU views.
-func (mg miniGamePlatform) webGL2Warning(p *project) string {
-	if mg.name != "wechat" || p.MiniGame.IOSHighPerformance {
-		return ""
+// miniGameScreen is how a mini game's screen draws: the tags it builds with, whether through WebGL 2, and what the build tells the developer about it.
+type miniGameScreen struct {
+	tags []string
+	gl   bool
+	// detail is said under the build's step, warning in its place where there is one.
+	detail, warning string
+}
+
+// screen decides p's screen on mg from nsgo.yaml's minigame.webgl, else from use, what shaderUse found: WebGL 2 with the shader compilers for a game that links gpu or compiles shaders, the 2D screen with nsgo_noshader otherwise. Every message on WebGL 2 names what put the game there and minigame.webgl, the way out.
+func (mg miniGamePlatform) screen(p *project, use string) miniGameScreen {
+	webgl := p.MiniGame.WebGL
+	if webgl != nil && !*webgl {
+		s := miniGameScreen{tags: minigameTags}
+		if use != "" {
+			s.detail = fmt.Sprintf("drawing in 2D as minigame.webgl is false, though %s draws with shaders: without the shader compilers they report errors.ErrUnsupported, and core's Must compilers panic", use)
+		}
+		return s
 	}
-	return "WeChat on iOS has WebGL 2 only in its high-performance mode (iOS 15 and later), which minigame.ios_high_performance turns on: without it, iPhones show none of this game's shader views, effects and GPU views"
+	why := "as minigame.webgl is true"
+	if webgl == nil {
+		if use == "" {
+			return miniGameScreen{tags: minigameTags}
+		}
+		why = "for " + use + " (minigame.webgl: false keeps the 2D screen)"
+	}
+	s := miniGameScreen{tags: minigameGPUTags, gl: true, detail: "drawing with WebGL 2 " + why}
+	// WeChat on iOS has WebGL 2 only in its high-performance modes (high-performance from iOS 15, high-performance+ from iOS 14), and without one an iPhone shows none of the game's shader views, effects and GPU views.
+	if mg.name == "wechat" && !p.MiniGame.IOSHighPerformance {
+		s.warning = s.detail + "; WeChat on iOS has WebGL 2 only in its high-performance mode (iOS 15 and later), which minigame.ios_high_performance turns on: without it, iPhones show none of this game's shader views, effects and GPU views"
+	}
+	return s
 }
 
 // game is mg's game.json: the orientation, the subpackages (the module's, then nsgo.yaml's, each root a folder ending in a slash) under the key mg reads, the network timeouts, and the friend ranking's open data context when nsgo.yaml asks for it.

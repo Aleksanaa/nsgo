@@ -117,7 +117,7 @@ build:
 # store: { dir: store }     # 商店列表目录（按语言存放的 YAML 和 Markdown）
 # registries: { "@acme": https://nsgo.acme.example/registry.yaml, "@team": tools/registry.yaml }  # 供 nsgo add @名称/条目 使用的自定义注册表
 # miniprogram: { appid: { wechat: wx0123456789abcdef, alipay: "2021000000000000" }, custom_navigation: false }  # 小程序的设置
-# minigame: { appid: { wechat: wx0123456789abcdef }, orientation: landscape, ios_high_performance: false, subpackages: [{ name: levels, resources: [levels], preload: false }] }  # 小游戏的设置
+# minigame: { appid: { wechat: wx0123456789abcdef }, orientation: landscape, ios_high_performance: false, webgl: false, subpackages: [{ name: levels, resources: [levels], preload: false }] }  # 小游戏的设置
 ```
 
 只写操作系统名的目标表示它的全部架构（`windows` 即 `windows_arm64` 和 `windows_x64`；`android` 仅表示 `android_arm64`，因 x86_64 构建需要 NDK），可用于 `targets`、`nsgo build -target` 和 `nsgo check -target`。需要写入或检查 `targets` 的工具可以通过 `github.com/nsgo-dev/nsgo/targets` 共用工具自己的目标表：`targets.Names()` 列出所有可接受的名字，`targets.Expand` 按 `nsgo build` 的方式展开 `all`、`tui`、`miniprogram`、`minigame` 和裸操作系统名。`macos_universal` 不在 `macos` 和 `all` 之内：它构建 macOS 的两种架构并合成一个应用（库和小组件也一并合成）。Steam 渠道使用合成后的应用包。安装器构建会生成一个磁盘映像，直接分发渠道还会生成一份 Sparkle feed。`nsgo test -target` 也接受测试实际运行的那个架构的名字：桌面系统是本机的架构，Android 是 `arm64`。所以在 x64 的 Windows 机器上 `windows_x64` 即 `windows` 目标；目标不在其上运行的架构会被拒绝，并提示应使用的名字。
@@ -737,13 +737,14 @@ nsgo dev -target minigame_douyin
 
 `minigame_wechat` 和 `minigame_douyin`（`minigame` 构建两者）把应用作为微信或抖音小游戏而不是小程序运行，写到 `dist/releases/minigame/<平台>`，用该平台小程序的同一个开发者工具以游戏项目打开。小游戏没有页面：每当有变化，Go 就在那一帧把应用的视图画到游戏的屏幕画布上；点按、长按、按下与抬起，以及带惯性、边缘回弹和分页的滚动，都由 Go 从屏幕的触摸中识别。画布直接画在屏幕上，图片用游戏的 `createImage` 加载。向下拉可刷新的滚动视图越过顶部即可刷新，内容上方会画出指示器。布局、出现和样式的过渡动画暂不播放，变化会立即呈现；遮罩、滤镜和背景滤镜暂不绘制。
 
-编译着色器（`core.CompileWGSL`、`core.CompileShader` 及其 `Must` 形式）或链接 `gpu` 的游戏会带着着色器编译器构建，屏幕通过 WebGL 2 绘制：着色器视图、`ShaderEffect`、画布着色器和 `gpu.View` 画在它们在视图中的位置上，遵循裁剪框和不透明度，`Env.SupportsGPU()` 为 true。`build` 根据游戏链接的包作出判断，两者都不用的游戏仍不带编译器，压缩后小 0.4 到 0.5 MB。微信在 Android 上从微信 8.0.24 起提供 WebGL 2，在 iOS 上只有高性能模式（iOS 15 及以上，由 `ios_high_performance` 开启）或高性能+模式（iOS 14 及以上）才有；微信说明 iOS 高性能模式下的 WebGL 2 仍有不少问题，请在 iPhone 上验证游戏用到的功能。微信游戏用 WebGL 2 绘制却没有开启 `ios_high_performance` 时，`build` 会给出警告。游戏在屏幕取用 WebGL 2 之前先在单独的画布上试用；没有 WebGL 1 回退，因此在它不可用的宿主上屏幕以 2D 绘制：着色器视图为空，效果直接显示其子视图，`Env.SupportsGPU()` 为 false，`gpu.View` 报告 `gpu.ErrUnsupported`。只有 `gpu.View` 或动画着色器变化的帧沿用上一帧视图的 2D 绘制；视图变化的帧会为两个着色器或 GPU 视图之间的每一段视图上传一张屏幕大小的纹理。过渡、屏幕和导航着色器、背景画面、`gpu.View` 的多重采样和圆角都不绘制，WebGL 上下文丢失后也不会恢复。
+编译着色器（`core.CompileWGSL`、`core.CompileShader` 及其 `Must` 形式）或链接 `gpu` 的游戏会带着着色器编译器构建，屏幕通过 WebGL 2 绘制：着色器视图、`ShaderEffect`、画布着色器和 `gpu.View` 画在它们在视图中的位置上，遵循裁剪框和不透明度，`Env.SupportsGPU()` 为 true。`build` 根据游戏链接的包而不是实际调用作出判断，因此一个只含未被调用的 `core.CompileShader` 的包也会让游戏走 WebGL 2；`build` 会指出是哪个包和哪个调用。`minigame.webgl: false` 无论游戏链接了什么都保持 2D 屏幕并去掉编译器，此时着色器报告 `errors.ErrUnsupported`，`Must` 形式的编译函数会 panic；`true` 则让不编译着色器的游戏也走 WebGL 2。两者都不用的游戏仍不带编译器，压缩后小 0.4 到 0.5 MB，屏幕以 2D 绘制，省去 WebGL 2 在视图变化的每一帧上传的屏幕大小的纹理。微信在 Android 上从微信 8.0.24 起提供 WebGL 2，在 iOS 上只有高性能模式（iOS 15 及以上，由 `ios_high_performance` 开启）或高性能+模式（iOS 14 及以上）才有；微信说明 iOS 高性能模式下的 WebGL 2 仍有不少问题，请在 iPhone 上验证游戏用到的功能。微信游戏用 WebGL 2 绘制却没有开启 `ios_high_performance` 时，`build` 会给出警告；需要高性能模式的 JIT 而不需要着色器的游戏，可同时设置 `webgl: false`。游戏在屏幕取用 WebGL 2 之前先在单独的画布上试用；没有 WebGL 1 回退，因此在它不可用的宿主上屏幕以 2D 绘制：着色器视图为空，效果直接显示其子视图，`Env.SupportsGPU()` 为 false，`gpu.View` 报告 `gpu.ErrUnsupported`。只有 `gpu.View` 或动画着色器变化的帧沿用上一帧视图的 2D 绘制；视图变化的帧会为两个着色器或 GPU 视图之间的每一段视图上传一张屏幕大小的纹理。过渡、屏幕和导航着色器、背景画面、`gpu.View` 的多重采样和圆角都不绘制，WebGL 上下文丢失后也不会恢复。
 
 ```yaml
 minigame:
   appid: { wechat: wx0123456789abcdef, douyin: tt0123456789abcdef }  # 游戏自己的 AppID，不是小程序的
   orientation: landscape        # portrait（默认）或 landscape
   ios_high_performance: false   # 微信的 iOS 高性能模式，需先在公众平台为游戏开通
+  webgl: false                  # 始终以 2D 绘制屏幕、不带着色器编译器；不设置时根据游戏链接的包决定
   subpackages:                  # 移出 4 MB 主包的资源
     - name: shared
       resources: [sprites/chars, audio, ui/title.jpg]   # resources/ 下的文件、目录或 path.Match 模式

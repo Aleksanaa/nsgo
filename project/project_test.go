@@ -520,6 +520,35 @@ func TestLoadMiniGameSubpackages(t *testing.T) {
 	}
 }
 
+// TestLoadMiniGameWebGL: minigame.webgl is unset, false or true, and nothing else.
+func TestLoadMiniGameWebGL(t *testing.T) {
+	for _, tc := range []struct {
+		yaml string
+		want *bool
+	}{
+		{"name: App\n", nil},
+		{"name: App\nminigame:\n  webgl: false\n", new(false)},
+		{"name: App\nminigame:\n  webgl: true\n", new(true)},
+	} {
+		dir := t.TempDir()
+		writeYAML(t, dir, tc.yaml)
+		cfg, err := project.Load(dir)
+		if err != nil {
+			t.Fatalf("%q: %v", tc.yaml, err)
+		}
+		if got := cfg.MiniGame.WebGL; (got == nil) != (tc.want == nil) || got != nil && *got != *tc.want {
+			t.Errorf("%q: webgl = %v, want %v", tc.yaml, got, tc.want)
+		}
+	}
+	for _, v := range []string{"auto", "2d", "[false]"} {
+		dir := t.TempDir()
+		writeYAML(t, dir, "name: App\nminigame:\n  webgl: "+v+"\n")
+		if _, err := project.Load(dir); err == nil || !strings.Contains(err.Error(), "nsgo.yaml") {
+			t.Errorf("webgl: %s: Load error = %v, want a refusal", v, err)
+		}
+	}
+}
+
 func TestLoadMiniGameSubpackagesRefused(t *testing.T) {
 	for _, tc := range []struct{ name, subs, want string }{
 		{"bad name", "[{name: 'a b', resources: [x]}]", "name \"a b\""},

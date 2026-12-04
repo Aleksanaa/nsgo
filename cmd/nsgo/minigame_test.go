@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -51,19 +52,54 @@ func TestMiniGameSizeLimits(t *testing.T) {
 	}
 }
 
-func TestMiniGameWarnsOfWebGL2OnIOS(t *testing.T) {
+// TestMiniGameScreen: nsgo.yaml's minigame.webgl decides the screen when set, what shaderUse found otherwise, and a game on WebGL 2 is told what put it there and how to keep the 2D screen.
+func TestMiniGameScreen(t *testing.T) {
 	wechat, _ := miniGamePlatformOf("minigame_wechat")
 	douyin, _ := miniGamePlatformOf("minigame_douyin")
-	p := &project{}
-	if w := wechat.webGL2Warning(p); !strings.Contains(w, "minigame.ios_high_performance") {
-		t.Errorf("WeChat without high-performance mode: %q", w)
-	}
-	if w := douyin.webGL2Warning(p); w != "" {
-		t.Errorf("Douyin: %q", w)
-	}
-	p.MiniGame.IOSHighPerformance = true
-	if w := wechat.webGL2Warning(p); w != "" {
-		t.Errorf("WeChat in high-performance mode: %q", w)
+	const use = "github.com/nsgo-dev/game/pkg/sprite (core.CompileShader)"
+	for _, c := range []struct {
+		name   string
+		mg     miniGamePlatform
+		webgl  *bool
+		hp     bool
+		use    string
+		gl     bool
+		detail []string
+		warn   []string
+	}{
+		{name: "nothing compiles", mg: wechat},
+		{name: "a package compiles", mg: wechat, use: use, gl: true, warn: []string{use, "minigame.webgl: false", "minigame.ios_high_performance"}},
+		{name: "high-performance mode", mg: wechat, hp: true, use: use, gl: true, detail: []string{use, "minigame.webgl: false"}},
+		{name: "douyin", mg: douyin, use: use, gl: true, detail: []string{use, "minigame.webgl: false"}},
+		{name: "forced 2D", mg: wechat, webgl: new(false), use: use, detail: []string{"in 2D", use, "ErrUnsupported"}},
+		{name: "forced 2D in high-performance mode", mg: wechat, webgl: new(false), hp: true, use: use, detail: []string{"in 2D"}},
+		{name: "forced 2D with nothing to compile", mg: wechat, webgl: new(false)},
+		{name: "forced WebGL", mg: wechat, webgl: new(true), gl: true, warn: []string{"minigame.webgl is true", "minigame.ios_high_performance"}},
+		{name: "forced WebGL on douyin", mg: douyin, webgl: new(true), gl: true, detail: []string{"minigame.webgl is true"}},
+	} {
+		p := &project{}
+		p.MiniGame.WebGL, p.MiniGame.IOSHighPerformance = c.webgl, c.hp
+		s := c.mg.screen(p, c.use)
+		want := minigameTags
+		if c.gl {
+			want = minigameGPUTags
+		}
+		if s.gl != c.gl || !slices.Equal(s.tags, want) {
+			t.Errorf("%s: gl %v with %v, want %v with %v", c.name, s.gl, s.tags, c.gl, want)
+		}
+		for _, m := range []struct {
+			what, got string
+			want      []string
+		}{{"detail", s.detail, c.detail}, {"warning", s.warning, c.warn}} {
+			if (m.got == "") != (len(m.want) == 0) {
+				t.Errorf("%s: %s %q, want one with %q", c.name, m.what, m.got, m.want)
+			}
+			for _, part := range m.want {
+				if !strings.Contains(m.got, part) {
+					t.Errorf("%s: %s %q lacks %q", c.name, m.what, m.got, part)
+				}
+			}
+		}
 	}
 }
 

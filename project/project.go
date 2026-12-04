@@ -290,6 +290,8 @@ type MiniGameConfig struct {
 	Orientation string `yaml:"orientation"`
 	// IOSHighPerformance runs a WeChat mini game in WeChat's high-performance mode on iOS, which gives WebAssembly a JIT but holds the game to a lower memory ceiling; the AppID must have the mode enabled on the WeChat MP platform first.
 	IOSHighPerformance bool `yaml:"ios_high_performance"`
+	// WebGL decides whether the game's screen draws through WebGL 2 with the shader compilers built in. Unset, the build decides from the packages the game links: package gpu, or a package outside NSGo's that calls one of core's shader compilers. False keeps the 2D screen and builds with nsgo_noshader whatever the game links; true takes WebGL 2 where the host has it even for a game that compiles no shader.
+	WebGL *bool `yaml:"webgl"`
 	// Subpackages move resources out of the main package, which the platforms hold to 4 MB, into subpackages of their own, each loaded before the game starts or the first time something reads one of its files.
 	Subpackages []MiniGameSubpackage `yaml:"subpackages"`
 	// FriendRanking declares the open data context NSGo's friend ranking draws in (game.json's openDataContext), which package miniprogram's ShowRanking needs. The platforms then forbid toDataURL and toTempFilePath on the game's own canvases, so it is off unless a game shows a ranking.
