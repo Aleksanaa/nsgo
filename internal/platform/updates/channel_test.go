@@ -41,8 +41,33 @@ func TestParseAppcastItemsSkipsChannelsNotOptedInto(t *testing.T) {
 	}
 	onlyBeta := `<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel><item>
 <sparkle:version>2</sparkle:version><sparkle:channel>beta</sparkle:channel><link>https://example.com/2</link></item></channel></rss>`
-	if _, err := ParseAppcastItems([]byte(onlyBeta), driver.UpdateRequest{}, time.Now()); err == nil {
-		t.Error("a feed of only beta releases offered one to the default stream")
+	if items, err := ParseAppcastItems([]byte(onlyBeta), driver.UpdateRequest{}, time.Now()); err != nil || len(items) != 0 {
+		t.Errorf("a feed of only beta releases offered the default stream %+v, %v", items, err)
+	}
+}
+
+// A release the request may not take yet is no newer version rather than a failed check, as Sparkle answers.
+func TestFindAnswersNoneWhenEveryReleaseIsWithheld(t *testing.T) {
+	onlyBeta := `<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel><item>
+<sparkle:version>200</sparkle:version><sparkle:channel>beta</sparkle:channel><link>https://example.com/2</link></item></channel></rss>`
+	phased := `<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel><item>
+<pubDate>` + time.Now().UTC().Format(time.RFC1123Z) + `</pubDate><sparkle:version>200</sparkle:version><sparkle:phasedRolloutInterval>86400</sparkle:phasedRolloutInterval><link>https://example.com/2</link></item></channel></rss>`
+	c := Config{App: "App", Version: "1.0.0", Build: "100", Feed: "https://example.com/appcast-linux_x64.xml"}
+	for _, f := range []struct {
+		name, body string
+		r          driver.UpdateRequest
+	}{
+		{"a beta to the default stream", onlyBeta, driver.UpdateRequest{}},
+		{"a phased release to a later group", phased, driver.UpdateRequest{Phased: true, RolloutID: 3}},
+	} {
+		serve(t, 200, f.body)
+		if got := Find(context.Background(), c, f.r); got.Err != "" || got.Version != "" {
+			t.Errorf("%s: %+v, want no newer version", f.name, got)
+		}
+	}
+	serve(t, 200, `<rss><channel></channel></rss>`)
+	if got := Find(context.Background(), c, driver.UpdateRequest{}); got.Err == "" {
+		t.Errorf("an appcast with no release answered %+v without an error", got)
 	}
 }
 

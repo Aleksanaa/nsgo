@@ -122,18 +122,12 @@ func RequestOf(it *driver.MountItem) driver.UpdateRequest {
 	return *it.Update
 }
 
-// Find reads c's appcast and answers with the newest item r allows when that
-// is newer than the running build.
+// Find reads c's appcast and answers with the newest item r allows when that is newer than the running build.
 func Find(ctx context.Context, c Config, r driver.UpdateRequest) driver.Update {
 	return FindMatching(ctx, c, r, nil)
 }
 
-// FindMatching reads c's appcast and answers with the newest release r allows
-// (ParseAppcastItems) when that is newer than the running build. Among items of
-// that build, it selects the first signed item match accepts (or the first
-// signed item when match is nil) as the downloadable package; when none
-// matches or the appcast is unsigned, Download is left empty so the updater
-// offers the release's page.
+// FindMatching reads c's appcast and answers with the newest release r allows (ParseAppcastItems) when that is newer than the running build; an appcast none of whose releases r allows, such as one whose only release is on another channel or still rolling out to other groups, has none newer, as Sparkle answers. Among items of that build, it selects the first signed item match accepts (or the first signed item when match is nil) as the downloadable package; when none matches or the appcast is unsigned, Download is left empty so the updater offers the release's page.
 func FindMatching(ctx context.Context, c Config, r driver.UpdateRequest, match func(Item) bool) driver.Update {
 	u := c.answer(false)
 	if !c.Checks(false) {
@@ -142,7 +136,7 @@ func FindMatching(ctx context.Context, c Config, r driver.UpdateRequest, match f
 	body, err := get(ctx, c.Feed)
 	if err == nil {
 		var items []Item
-		if items, err = ParseAppcastItems(body, r, time.Now()); err == nil && Newer(items[0].Build, c.build()) {
+		if items, err = ParseAppcastItems(body, r, time.Now()); err == nil && len(items) > 0 && Newer(items[0].Build, c.build()) {
 			chosen := items[0]
 			u.Version, u.URL, u.Notes = chosen.Version, chosen.Link, chosen.Notes
 			// Only a package signed with the app's key is installed; an unsigned appcast, which a release built without NSGO_UPDATES_KEY writes, offers the release's page instead.
@@ -292,12 +286,14 @@ type appcast struct {
 	} `xml:"channel>item"`
 }
 
-// ParseAppcast reads an appcast's newest release on the default stream: its
-// first item of the highest build that names one and a page or download.
+// ParseAppcast reads an appcast's newest release on the default stream: its first item of the highest build that names one and a page or download.
 func ParseAppcast(data []byte) (Item, error) {
 	items, err := ParseAppcastItems(data, driver.UpdateRequest{}, time.Time{})
 	if err != nil {
 		return Item{}, err
+	}
+	if len(items) == 0 {
+		return Item{}, errors.New("updates: the appcast lists no release on the default stream")
 	}
 	return items[0], nil
 }
@@ -305,25 +301,15 @@ func ParseAppcast(data []byte) (Item, error) {
 // RolloutGroups is how many groups phased rollouts split installations into, as Sparkle's: an installation's group is its rollout ID modulo RolloutGroups.
 const RolloutGroups = 7
 
-// ParseAppcastItems reads all items of the newest release r allows at now:
-// every item of the highest build that names a build and a page or download,
-// in feed order. Linux appcasts list one item per package format for the same
-// build. As Sparkle does, an item whose sparkle:channel is not r's is skipped,
-// and, for a phased check, so is one whose sparkle:phasedRolloutInterval has
-// not reached r's group: group g takes it g intervals after its pubDate.
+// ParseAppcastItems reads all items of the newest release r allows at now: every item of the highest build that names a build and a page or download, in feed order. Linux appcasts list one item per package format for the same build. As Sparkle does, an item whose sparkle:channel is not r's is skipped, and, for a phased check, so is one whose sparkle:phasedRolloutInterval has not reached r's group: group g takes it g intervals after its pubDate. It returns no items and no error when it skipped every release for r, and an error when the appcast lists none at all.
 func ParseAppcastItems(data []byte, r driver.UpdateRequest, now time.Time) ([]Item, error) {
 	var feed appcast
 	if err := xml.Unmarshal(data, &feed); err != nil {
 		return nil, fmt.Errorf("updates: the appcast: %w", err)
 	}
 	var newest []Item
+	withheld := false
 	for _, it := range feed.Items {
-		if channel := strings.TrimSpace(it.Channel); channel != "" && channel != r.Channel {
-			continue
-		}
-		if r.Phased && !rolledOut(it.PubDate, it.Rollout, r.RolloutID, now) {
-			continue
-		}
 		item := Item{
 			Build:    first(it.Version, it.Enclosure.Version),
 			Download: webURL(it.Enclosure.URL), Signature: strings.TrimSpace(it.Enclosure.Signature),
@@ -335,13 +321,21 @@ func ParseAppcastItems(data []byte, r driver.UpdateRequest, now time.Time) ([]It
 		if item.Build == "" || item.Link == "" {
 			continue
 		}
+		if channel := strings.TrimSpace(it.Channel); channel != "" && channel != r.Channel {
+			withheld = true
+			continue
+		}
+		if r.Phased && !rolledOut(it.PubDate, it.Rollout, r.RolloutID, now) {
+			withheld = true
+			continue
+		}
 		if len(newest) == 0 || Newer(item.Build, newest[0].Build) {
 			newest = []Item{item}
 		} else if compare(item.Build, newest[0].Build) == 0 {
 			newest = append(newest, item)
 		}
 	}
-	if len(newest) == 0 {
+	if len(newest) == 0 && !withheld {
 		return nil, errors.New("updates: the appcast lists no release")
 	}
 	return newest, nil

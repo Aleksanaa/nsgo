@@ -132,6 +132,10 @@ func (p *project) checkRelease() error {
 	if p.releaseChannel != "" && !releaseChannelName.MatchString(p.releaseChannel) {
 		return fmt.Errorf("-release-channel %q: use letters, digits, periods, hyphens and underscores", p.releaseChannel)
 	}
+	// GitHub's releases/latest/download/ names the latest release alone, so a channel's release published there would replace the default stream's appcasts, and one published as a prerelease would never be read.
+	if p.releaseChannel != "" && p.Updates.Feed == "" {
+		return fmt.Errorf("-release-channel %q: a channel needs a feed you maintain: set updates.feed", p.releaseChannel)
+	}
 	if p.phasedRollout < 0 || (p.phasedRollout > 0 && p.phasedRollout < time.Second) {
 		return fmt.Errorf("-phased-rollout %v: give an interval of at least a second, such as 24h", p.phasedRollout)
 	}

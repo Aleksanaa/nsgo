@@ -121,9 +121,12 @@ func prepareWinSparkle(c updates.Config, hwnd uintptr) {
 	}
 	// Unset, WinSparkle follows the Windows UI language; set to one it lacks, it would say English instead.
 	call("win_sparkle_set_registry_path", cstr(registryPath))
+	// WinSparkle keeps the interval in its registry key, so every build sets its own, a day without updates.interval, lest a former build's stay.
+	interval := 24 * time.Hour
 	if c.Interval > 0 {
-		call("win_sparkle_set_update_check_interval", uintptr(c.Interval/time.Second))
+		interval = c.Interval
 	}
+	call("win_sparkle_set_update_check_interval", uintptr(interval/time.Second))
 	// nsgo.yaml's choice is the default; the user's, in WinSparkle's
 	// settings, stays.
 	if !registryValue(registryPath, "CheckForUpdates") {

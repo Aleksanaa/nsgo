@@ -44,7 +44,12 @@ func TestReleaseChannelAndPhasedRollout(t *testing.T) {
 			t.Errorf("-release-channel %q -phased-rollout %v accepted", bad.channel, bad.rollout)
 		}
 	}
+	// GitHub's latest release holds the default stream's appcasts, so a channel needs a feed of the author's.
 	p.releaseChannel, p.phasedRollout = "beta", 24*time.Hour
+	if err := p.checkUpdateFeed("linux_x64"); err == nil {
+		t.Error("-release-channel accepted with the default GitHub feed")
+	}
+	p.Updates.Feed = "https://example.com/hello/"
 	if err := p.checkUpdateFeed("linux_x64"); err != nil {
 		t.Fatal(err)
 	}
@@ -69,13 +74,13 @@ func TestReleaseChannelAndPhasedRollout(t *testing.T) {
 		}
 	}
 	// The backends' reader offers it to the beta channel alone, and to the last group only six intervals on.
-	if _, err := updates.ParseAppcastItems(linux, driver.UpdateRequest{}, time.Now()); err == nil {
-		t.Error("the default stream was offered a beta")
+	if items, err := updates.ParseAppcastItems(linux, driver.UpdateRequest{}, time.Now()); err != nil || len(items) != 0 {
+		t.Errorf("the default stream was offered %+v, %v", items, err)
 	}
-	if _, err := updates.ParseAppcastItems(linux, driver.UpdateRequest{Channel: "beta", Phased: true, RolloutID: 6}, time.Now()); err == nil {
-		t.Error("the last group was offered the release on its first day")
+	if items, err := updates.ParseAppcastItems(linux, driver.UpdateRequest{Channel: "beta", Phased: true, RolloutID: 6}, time.Now()); err != nil || len(items) != 0 {
+		t.Errorf("the last group was offered %+v, %v on its first day", items, err)
 	}
-	if _, err := updates.ParseAppcastItems(linux, driver.UpdateRequest{Channel: "beta", Phased: true, RolloutID: 6}, time.Now().Add(6*24*time.Hour)); err != nil {
+	if items, err := updates.ParseAppcastItems(linux, driver.UpdateRequest{Channel: "beta", Phased: true, RolloutID: 6}, time.Now().Add(6*24*time.Hour)); err != nil || len(items) == 0 {
 		t.Errorf("the last group was not offered the release six days on: %v", err)
 	}
 	// WinSparkle reads no sparkle:channel, so Windows has the channel's own appcast, which updates.ChannelFeed names.

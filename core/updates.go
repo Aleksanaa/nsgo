@@ -186,10 +186,7 @@ type UpdateRequest struct {
 	RolloutID  uint32
 }
 
-// CheckForUpdates is the core's part of updater.Check and
-// updater.CheckInBackground, which apps use: it asks the platform's
-// updater for a newer version of the app as r says, and done hears its
-// answer. A platform with no updater, such as the web, never answers.
+// CheckForUpdates is the core's part of updater.Check and updater.CheckInBackground, which apps use: it asks the platform's updater for a newer version of the app as r says, and done hears its answer. A platform with no updater, such as the web, never answers.
 func (cx *Scope) CheckForUpdates(r UpdateRequest, done func(UpdateCheck)) {
 	t := cx.tree()
 	if t == nil {
