@@ -35,7 +35,10 @@ func TestVideoControlsReportAndHoldPlayback(t *testing.T) {
 	case <-loads:
 	case err := <-failures:
 		t.Fatal(err)
-	case <-time.After(10 * time.Second):
+	// GStreamer starts the pipeline on its own thread, and a runner building
+	// other packages at the same time can take longer than ten seconds to get
+	// there: wait as long as the other native tests wait for a first event.
+	case <-time.After(30 * time.Second):
 		t.Fatal("video did not load")
 	}
 	var v *view
