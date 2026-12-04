@@ -969,11 +969,10 @@ func envSpacing(prefix, v string, neg bool, set func(s *Style, v Points)) (d cla
 	var probe Style
 	set(&probe, 1)
 	padding := probe.Padding != Edges{}
-	sides, envs := probe.Margin, &probe.MarginEnv
+	sides := probe.Margin
 	if padding {
 		sides = probe.Padding
 	}
-	_ = envs
 	return func(s *Style, _ *classProps, _ *classEnv) {
 		set(s, amount)
 		terms := &s.MarginEnv

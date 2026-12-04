@@ -216,7 +216,7 @@ func (p *yamlParser) parseValue(minIndent int) (any, error) {
 		p.pos -= indent
 		return p.parseBlockMap(indent)
 	}
-	v, err := p.parseInlineValue(indent)
+	v, err := p.parseInlineValue()
 	if err != nil {
 		return nil, err
 	}
@@ -350,7 +350,7 @@ func (p *yamlParser) parseBlockMap(indent int) (map[string]any, error) {
 			}
 			continue
 		}
-		val, err := p.parseInlineValue(indent)
+		val, err := p.parseInlineValue()
 		if err != nil {
 			return nil, err
 		}
@@ -385,7 +385,7 @@ func (p *yamlParser) parseBlockSeq(indent int) ([]any, error) {
 			out = append(out, val)
 			continue
 		}
-		val, err := p.parseInlineValue(indent)
+		val, err := p.parseInlineValue()
 		if err != nil {
 			return nil, err
 		}
@@ -394,7 +394,7 @@ func (p *yamlParser) parseBlockSeq(indent int) ([]any, error) {
 	return out, nil
 }
 
-func (p *yamlParser) parseInlineValue(parentIndent int) (any, error) {
+func (p *yamlParser) parseInlineValue() (any, error) {
 	switch p.peek() {
 	case '{':
 		v, err := p.parseFlowMap()
@@ -433,7 +433,6 @@ func (p *yamlParser) parseInlineValue(parentIndent int) (any, error) {
 		p.skipInlineCommentAndNewline()
 		return s, nil
 	default:
-		_ = parentIndent
 		start := p.pos
 		for p.pos < len(p.src) && p.src[p.pos] != '\n' && p.src[p.pos] != '\r' {
 			if p.src[p.pos] == '#' && p.pos > start && (p.src[p.pos-1] == ' ' || p.src[p.pos-1] == '\t') {

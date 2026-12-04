@@ -295,7 +295,7 @@ func (t *Tree) mountShader(cx *Scope, parent *node, s Shader) {
 	if s.Program == nil {
 		return
 	}
-	clock := t.bindClock(cx, n, s.Program, s.Paused, s.PausedFunc)
+	clock := t.bindClock(cx, s.Program, s.Paused, s.PausedFunc)
 	set := func(u Uniforms, images []ImageSource) {
 		d := s.Program.values(s.Uniforms, u)
 		s.Program.builtins(d, clock, nil, 0)
@@ -382,9 +382,9 @@ type shaderClock struct {
 
 const clockSpan = time.Hour
 
-// bindClock gives n the clock of a program reading nsh.time, running
-// unless paused, or nil for one that does not.
-func (t *Tree) bindClock(cx *Scope, n *node, p *ShaderProgram, paused bool, pausedFunc func() bool) *shaderClock {
+// bindClock gives a program reading nsh.time its clock, running unless
+// paused, or nil for one that does not.
+func (t *Tree) bindClock(cx *Scope, p *ShaderProgram, paused bool, pausedFunc func() bool) *shaderClock {
 	if p == nil || !p.animated {
 		return nil
 	}

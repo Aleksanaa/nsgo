@@ -195,7 +195,7 @@ func (t *Tree) bindFx(cx *Scope, n *node, role driver.ShaderRole, p *ShaderProgr
 	if p == nil {
 		return
 	}
-	fx.clock = t.bindClock(cx, n, p, paused, pausedFunc)
+	fx.clock = t.bindClock(cx, p, paused, pausedFunc)
 	if role.Transitions() {
 		fx.value = NewAnimatedValue(cx, 0)
 	}
