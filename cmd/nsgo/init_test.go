@@ -97,16 +97,16 @@ func TestInitTemplates(t *testing.T) {
 }
 
 // tsxTemplates are the TSX module templates this checkout holds, which nsgo init -template github.com/nsgo-dev/nsgo#<name> writes.
-var tsxTemplates = []string{"tsx", "tsx-mixed", "server-tsx"}
+var tsxTemplates = []string{"tsx", "tsx-mixed", "server-tsx-todolist"}
 
 // goModuleTemplates are the module templates this checkout holds whose app is Go's.
-var goModuleTemplates = []string{"server"}
+var goModuleTemplates = []string{"server-todolist"}
 
 // serverTemplates hold the same server and client, copied as module zips keep no links: the files of the first are the others' too.
-var serverTemplates = []string{"server", "server-tsx"}
+var serverTemplates = []string{"server-todolist", "server-tsx-todolist"}
 
 // The files a server template shares with the others, which TestServerTemplatesShareTheirServer keeps the same.
-var serverTemplateFiles = []string{".gitignore", "api/api.go.tmpl", "client.go.tmpl", "cmd/server/main.go.tmpl", "compose.yaml", "server/server.go.tmpl", "server/server_test.go.tmpl", "server/servertest/servertest.go.tmpl"}
+var serverTemplateFiles = []string{".dockerignore", ".gitignore", "Dockerfile", "api/api.go.tmpl", "client.go.tmpl", "cmd/server/main.go.tmpl", "compose.yaml", "server/server.go.tmpl", "server/server_test.go.tmpl", "server/servertest/servertest.go.tmpl"}
 
 func TestServerTemplatesShareTheirServer(t *testing.T) {
 	for _, name := range serverTemplateFiles {

@@ -1,0 +1,70 @@
+package main
+
+import (
+	"errors"
+	"net/http"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/nsgotest"
+
+	"{{.Module}}/server/servertest"
+)
+
+// TestMain gives the platform the main thread under nsgo test -target.
+func TestMain(m *testing.M) { nsgotest.Main(m) }
+
+// useServer sends the app's requests through c for the rest of the test.
+func useServer(t *testing.T, c *http.Client) {
+	saved, savedURL := client, serverURL
+	t.Cleanup(func() { client, serverURL = saved, savedURL })
+	client, serverURL = c, "http://server.test"
+}
+
+// TestTodos runs the app against the real API, answered in the test's process on SQLite in memory.
+func TestTodos(t *testing.T) {
+	useServer(t, servertest.Client(servertest.New(t)))
+	app := nsgotest.Start(t, Root)
+	app.WaitFor("id:empty", 10*time.Second)
+
+	app.Type("id:draft", "Buy milk")
+	app.Press("id:add")
+	app.WaitFor("id:todo-1", 10*time.Second)
+	if !slices.Contains(app.Texts(), "Buy milk") {
+		t.Fatalf("the app shows %q, want the to-do %q", app.Texts(), "Buy milk")
+	}
+	app.WaitUntil(10*time.Second, func() bool { return app.Find("id:draft").Text == "" })
+	if got := app.Find("id:remaining").Text; got != "1 left" {
+		t.Fatalf("the count reads %q, want %q", got, "1 left")
+	}
+
+	app.Press("id:todo-1")
+	app.WaitUntil(10*time.Second, func() bool { return app.Find("id:remaining").Text == "0 left" })
+
+	app.Press("id:delete-1")
+	app.WaitForGone("id:todo-1", 10*time.Second)
+	app.WaitFor("id:empty", 10*time.Second)
+	if app.Exists("id:problem") {
+		t.Fatalf("the app shows a problem: %q", app.Find("id:problem").Text)
+	}
+}
+
+// TestRetry shows the server unreachable, then loads the to-dos again on Retry.
+func TestRetry(t *testing.T) {
+	useServer(t, &http.Client{Transport: unreachable{}})
+	app := nsgotest.Start(t, Root)
+	app.WaitFor("id:unreachable", 10*time.Second)
+
+	client = servertest.Client(servertest.New(t))
+	app.Press("id:retry")
+	app.WaitFor("id:empty", 10*time.Second)
+	app.WaitForGone("id:unreachable", 10*time.Second)
+}
+
+// unreachable fails every request, as a server that is down does.
+type unreachable struct{}
+
+func (unreachable) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New("connection refused")
+}

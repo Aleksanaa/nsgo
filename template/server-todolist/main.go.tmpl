@@ -1,0 +1,146 @@
+// Command {{.Name}} is an NSGo to-do list with a server of its own: it lists, adds, checks and deletes to-dos through the API in server, which cmd/server runs on Postgres. Start the server (see cmd/server), then nsgo dev.
+package main
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/nsgo-dev/nsgo"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/ui"
+
+	"{{.Module}}/api"
+)
+
+func main() { nsgo.Run(Root) }
+
+// Root is the app's to-do list.
+func Root(cx *core.Scope) core.Node {
+	draft := core.NewSignal(cx, "")
+	failure := core.NewSignal(cx, "")
+	adding := core.NewSignal(cx, false)
+	todos := core.NewResource[struct{}](cx, nil, func(ctx context.Context, _ struct{}, _ core.ResourceInfo) ([]api.Todo, error) {
+		return listTodos(ctx)
+	})
+	colors := ui.ColorsOf(cx)
+	list := func() []api.Todo {
+		l, _ := todos.Get()
+		return l
+	}
+
+	// send runs request off the engine's goroutine, then shows its error or clears it, and loads the to-dos again either way, so the list is the server's.
+	send := func(request func(context.Context) error, done func(error)) {
+		go func() {
+			err := request(context.Background())
+			cx.Post(func() {
+				if err != nil {
+					failure.Set(err.Error())
+				} else {
+					failure.Set("")
+				}
+				if done != nil {
+					done(err)
+				}
+				todos.Refetch()
+			})
+		}()
+	}
+	canAdd := func() bool { return !adding.Get() && strings.TrimSpace(draft.Get()) != "" }
+	add := func() {
+		if !canAdd() {
+			return
+		}
+		title := strings.TrimSpace(draft.Get())
+		adding.Set(true)
+		send(func(ctx context.Context) error {
+			_, err := addTodo(ctx, title)
+			return err
+		}, func(err error) {
+			adding.Set(false)
+			if err == nil {
+				draft.Set("")
+			}
+		})
+	}
+	// check shows the change at once, before the server answers.
+	check := func(id uint, done bool) {
+		changed := append([]api.Todo(nil), list()...)
+		for i := range changed {
+			if changed[i].ID == id {
+				changed[i].Done = done
+			}
+		}
+		todos.Mutate(changed)
+		send(func(ctx context.Context) error {
+			_, err := setDone(ctx, id, done)
+			return err
+		}, nil)
+	}
+	remaining := func() int {
+		n := 0
+		for _, t := range list() {
+			if !t.Done {
+				n++
+			}
+		}
+		return n
+	}
+
+	row := func(cx *core.Scope, t func() api.Todo, _ func() int) core.Node {
+		id := t().ID
+		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(4, 0)}, Children: []core.Node{
+			core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
+				ui.Checkbox{Checked: func() bool { return t().Done }, TextFunc: func() string { return t().Title },
+					OnChange: func(done bool) { check(id, done) }, TestID: fmt.Sprint("todo-", id)},
+			}},
+			ui.Button{Text: "Delete", Variant: ui.ButtonGhost, TestID: fmt.Sprint("delete-", id),
+				OnPress: func() { send(func(ctx context.Context) error { return deleteTodo(ctx, id) }, nil) }},
+		}}
+	}
+	muted := func() core.Style { return core.Style{Color: colors.Muted()} }
+	danger := func() core.Style { return core.Style{Color: colors.Danger()} }
+	return core.View{
+		StyleFunc: func() core.Style {
+			return core.Style{FlexGrow: 1, PaddingEnv: core.EnvAll(core.EnvSafeArea), Background: cx.Palette().Background, Color: colors.Text()}
+		},
+		Children: []core.Node{
+			core.View{Style: core.Style{Padding: core.All(24), Gap: 16}, Children: []core.Node{
+				core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
+					core.Text{Content: "{{.Name}}", Style: ui.TypeHeading.Merge(core.Style{FontSize: 28, LineHeight: 34})},
+					core.Show{When: func() bool { _, ok := todos.Get(); return ok }, Then: func(*core.Scope) core.Node {
+						return core.Text{ContentFunc: func() string { return fmt.Sprintf("%d left", remaining()) }, TestID: "remaining", StyleFunc: muted}
+					}},
+				}},
+				core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: []core.Node{
+					core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
+						ui.Input{Value: draft.Get, OnChange: draft.Set, OnSubmit: func(string) { add() }, Placeholder: "What needs doing?",
+							MaxLength: api.MaxTitleLength, TestID: "draft"},
+					}},
+					ui.Button{Text: "Add", OnPress: add, TestID: "add", Disabled: func() bool { return !canAdd() }},
+				}},
+				core.Show{When: func() bool { return failure.Get() != "" }, Then: func(*core.Scope) core.Node {
+					return core.Text{ContentFunc: failure.Get, TestID: "problem", StyleFunc: danger}
+				}},
+			}},
+			// The list scrolls against the window's edges, its padding inside.
+			core.Scroll{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
+				core.View{Style: core.Style{Padding: core.Edges{Right: 24, Bottom: 24, Left: 24}}, Children: []core.Node{
+					core.Show{When: func() bool { return todos.Err() != nil }, Then: func(*core.Scope) core.Node {
+						return core.View{Style: core.Style{Gap: 8, AlignItems: core.AlignStart}, Children: []core.Node{
+							core.Text{ContentFunc: func() string { return "Cannot reach the server: " + todos.Err().Error() }, TestID: "unreachable", StyleFunc: danger},
+							ui.Button{Text: "Retry", Variant: ui.ButtonOutline, OnPress: todos.Refetch, TestID: "retry"},
+						}}
+					}},
+					core.Show{When: func() bool { _, ok := todos.Get(); return !ok && todos.Loading() }, Then: func(*core.Scope) core.Node {
+						return core.Text{Content: "Loading…", TestID: "loading", StyleFunc: muted}
+					}},
+					core.Show{When: func() bool { l, ok := todos.Get(); return ok && len(l) == 0 && todos.Err() == nil }, Then: func(*core.Scope) core.Node {
+						return core.Text{Content: "Nothing to do.", TestID: "empty", StyleFunc: muted}
+					}},
+					core.Each(list, func(t api.Todo) uint { return t.ID }, row),
+				}},
+			}},
+		},
+	}
+}

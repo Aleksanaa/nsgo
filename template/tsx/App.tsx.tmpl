@@ -1,9 +1,12 @@
-import { mount, signal, Text, View } from "nsgo";
+import { mount, safeAreaInsets, signal, Text, View } from "nsgo";
 
 function App() {
   const count = signal(0);
+  // 24 points of padding, beyond the safe area that keeps clear of a phone's notch and home indicator.
+  const insets = safeAreaInsets();
+  const padding = () => ({ paddingTop: 24 + insets().top, paddingRight: 24 + insets().right, paddingBottom: 24 + insets().bottom, paddingLeft: 24 + insets().left });
   return (
-    <View class="flex-1 gap-4 p-6">
+    <View class="flex-1 gap-4" style={padding()}>
       <Text class="text-3xl font-bold">{{.Name}}</Text>
       <Text testID="presses">Pressed {count()} {count() === 1 ? "time" : "times"}</Text>
       <View

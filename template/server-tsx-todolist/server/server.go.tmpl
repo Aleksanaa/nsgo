@@ -1,0 +1,169 @@
+// Package server is the app's backend: an HTTP API over a GORM database. cmd/server runs it on Postgres, and the tests on SQLite in memory.
+package server
+
+import (
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+
+	"{{.Module}}/api"
+)
+
+// todo is the table behind api.Todo, the server's own type, so the schema can change without changing what the app sees.
+type todo struct {
+	ID    uint
+	Title string `gorm:"not null"`
+	Done  bool   `gorm:"not null;default:false"`
+}
+
+func (t todo) api() api.Todo { return api.Todo{ID: t.ID, Title: t.Title, Done: t.Done} }
+
+// Migrate creates or updates the tables the server uses.
+func Migrate(db *gorm.DB) error { return db.AutoMigrate(&todo{}) }
+
+// New returns the API. allowOrigin is the Access-Control-Allow-Origin it answers with, so that the app's web build, served from another origin, can call it; "" answers none.
+func New(db *gorm.DB, allowOrigin string) http.Handler {
+	r := gin.New()
+	r.Use(gin.Logger(), gin.Recovery())
+	if allowOrigin != "" {
+		r.Use(cors(allowOrigin))
+	}
+	// healthz answers 200 while the database answers, for the platform the server is deployed on to check.
+	r.GET("/healthz", func(c *gin.Context) {
+		conn, err := db.DB()
+		if err == nil {
+			err = conn.PingContext(c)
+		}
+		if err != nil {
+			_ = c.Error(err)
+			c.AbortWithStatus(http.StatusServiceUnavailable)
+			return
+		}
+		c.Status(http.StatusOK)
+	})
+	r.GET(api.TodosPath, func(c *gin.Context) {
+		var rows []todo
+		if err := db.WithContext(c).Order("id").Find(&rows).Error; err != nil {
+			fail(c, err)
+			return
+		}
+		todos := make([]api.Todo, 0, len(rows))
+		for _, t := range rows {
+			todos = append(todos, t.api())
+		}
+		c.JSON(http.StatusOK, todos)
+	})
+	r.POST(api.TodosPath, func(c *gin.Context) {
+		var body api.NewTodo
+		if !bind(c, &body) {
+			return
+		}
+		title := strings.TrimSpace(body.Title)
+		switch {
+		case title == "":
+			refuse(c, "the title is empty")
+			return
+		case utf8.RuneCountInString(title) > api.MaxTitleLength:
+			refuse(c, fmt.Sprintf("the title is longer than %d characters", api.MaxTitleLength))
+			return
+		}
+		row := todo{Title: title}
+		if err := db.WithContext(c).Create(&row).Error; err != nil {
+			fail(c, err)
+			return
+		}
+		c.JSON(http.StatusCreated, row.api())
+	})
+	r.PATCH(api.TodosPath+"/:id", func(c *gin.Context) {
+		id, ok := idParam(c)
+		var body api.TodoChange
+		if !ok || !bind(c, &body) {
+			return
+		}
+		res := db.WithContext(c).Model(&todo{}).Where("id = ?", id).Update("done", body.Done)
+		if res.Error != nil {
+			fail(c, res.Error)
+			return
+		}
+		if res.RowsAffected == 0 {
+			c.AbortWithStatus(http.StatusNotFound)
+			return
+		}
+		var row todo
+		if err := db.WithContext(c).First(&row, id).Error; err != nil {
+			fail(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, row.api())
+	})
+	r.DELETE(api.TodosPath+"/:id", func(c *gin.Context) {
+		id, ok := idParam(c)
+		if !ok {
+			return
+		}
+		res := db.WithContext(c).Delete(&todo{}, id)
+		if res.Error != nil {
+			fail(c, res.Error)
+			return
+		}
+		if res.RowsAffected == 0 {
+			c.AbortWithStatus(http.StatusNotFound)
+			return
+		}
+		c.Status(http.StatusNoContent)
+	})
+	return r
+}
+
+// idParam reads the :id in the path, answering 400 when it is not a to-do's ID.
+func idParam(c *gin.Context) (uint, bool) {
+	id, err := strconv.ParseUint(c.Param("id"), 10, 0)
+	if err != nil {
+		refuse(c, "the ID is not a number")
+		return 0, false
+	}
+	return uint(id), true
+}
+
+// bind decodes the request's JSON body into v, answering 400 when it cannot.
+func bind(c *gin.Context, v any) bool {
+	if err := c.ShouldBindJSON(v); err != nil {
+		refuse(c, err.Error())
+		return false
+	}
+	return true
+}
+
+// refuse answers 400 with why, which the app shows.
+func refuse(c *gin.Context, why string) {
+	c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"error": why})
+}
+
+// fail answers a database error as a 500, logging it rather than sending it to the client.
+func fail(c *gin.Context, err error) {
+	_ = c.Error(err)
+	c.AbortWithStatus(http.StatusInternalServerError)
+}
+
+// cors lets pages from origin call the API, answering their preflight requests itself.
+func cors(origin string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		h := c.Writer.Header()
+		h.Set("Access-Control-Allow-Origin", origin)
+		h.Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE")
+		h.Set("Access-Control-Allow-Headers", "Content-Type")
+		if origin != "*" {
+			h.Add("Vary", "Origin")
+		}
+		if c.Request.Method == http.MethodOptions {
+			c.AbortWithStatus(http.StatusNoContent)
+			return
+		}
+		c.Next()
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -18,19 +19,29 @@ var serverURL = "http://localhost:8080"
 // client sends the app's requests; tests answer them in their own process.
 var client = http.DefaultClient
 
-func listNotes(ctx context.Context) ([]api.Note, error) {
-	var notes []api.Note
-	return notes, call(ctx, http.MethodGet, api.NotesPath, nil, &notes)
+func listTodos(ctx context.Context) ([]api.Todo, error) {
+	var todos []api.Todo
+	err := call(ctx, http.MethodGet, api.TodosPath, nil, &todos)
+	return todos, err
 }
 
-func addNote(ctx context.Context, text string) (api.Note, error) {
-	var n api.Note
-	return n, call(ctx, http.MethodPost, api.NotesPath, api.NewNote{Text: text}, &n)
+func addTodo(ctx context.Context, title string) (api.Todo, error) {
+	var t api.Todo
+	err := call(ctx, http.MethodPost, api.TodosPath, api.NewTodo{Title: title}, &t)
+	return t, err
 }
 
-func deleteNote(ctx context.Context, id uint) error {
-	return call(ctx, http.MethodDelete, api.NotesPath+"/"+strconv.FormatUint(uint64(id), 10), nil, nil)
+func setDone(ctx context.Context, id uint, done bool) (api.Todo, error) {
+	var t api.Todo
+	err := call(ctx, http.MethodPatch, todoPath(id), api.TodoChange{Done: done}, &t)
+	return t, err
 }
+
+func deleteTodo(ctx context.Context, id uint) error {
+	return call(ctx, http.MethodDelete, todoPath(id), nil, nil)
+}
+
+func todoPath(id uint) string { return api.TodosPath + "/" + strconv.FormatUint(uint64(id), 10) }
 
 // call sends body, when not nil, as JSON, and decodes the answer into out, when not nil.
 func call(ctx context.Context, method, path string, body, out any) error {
@@ -55,6 +66,11 @@ func call(ctx context.Context, method, path string, body, out any) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
+		// The server says why in {"error": ...} when it can.
+		var answer struct{ Error string }
+		if json.NewDecoder(resp.Body).Decode(&answer) == nil && answer.Error != "" {
+			return errors.New(answer.Error)
+		}
 		return fmt.Errorf("%s %s: %s", method, path, resp.Status)
 	}
 	if out == nil {
