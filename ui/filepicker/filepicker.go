@@ -130,13 +130,13 @@ func (s *State) Open(path string) { s.load(path, "") }
 // load lists path, selecting reveal once it does; listings of earlier loads
 // are discarded.
 func (s *State) load(path, reveal string) {
+	if s.Load == nil {
+		return
+	}
 	s.generation++
 	generation := s.generation
 	s.loading.Set(true)
 	s.failure.Set("")
-	if s.Load == nil {
-		return
-	}
 	s.Load(path, func(folder Folder, err error) {
 		if generation != s.generation {
 			return

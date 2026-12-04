@@ -74,3 +74,22 @@ func TestSize(t *testing.T) {
 		}
 	}
 }
+
+// TestOpenWithoutALoaderStartsNoLoad holds a picker whose app set no loader
+// to stay as it was, rather than start a load nothing can finish.
+func TestOpenWithoutALoaderStartsNoLoad(t *testing.T) {
+	var state *State
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		state = NewState(cx, List, false, 0)
+		state.Open("")
+		return Dialog{State: state, Open: func() bool { return true }, OnOpen: func(bool) {}, Labels: Labels{Empty: "Empty", Choose: "Choose", Cancel: "Cancel"},
+			Choose: func(string) {}}
+	}, nsgotest.Size(1000, 800))
+	app.Settle()
+	if state.loading.Get() {
+		t.Fatal("a picker with no loader stays loading")
+	}
+	if got := state.failure.Get(); got != "" {
+		t.Fatalf("failure = %q, want none", got)
+	}
+}
