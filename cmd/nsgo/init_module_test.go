@@ -373,6 +373,8 @@ func TestInitNSGoTemplateName(t *testing.T) {
 		addTemplateVersion(t, proxy, nsgoModule, version, map[string][]byte{
 			"server-todolist/nsgo.yaml": []byte("name: {{printf \"%q\" .Name}}\nid: {{.ID}}\nversion: 0.1.0\n"),
 			"server-todolist/main.go":   []byte("package main\nfunc main() { println(\"" + version + "\") }\n"),
+			// The tool line init adds, which go mod tidy resolves at a version the user names.
+			"../cmd/nsgo/main.go": []byte("package main\n\nfunc main() {}\n"),
 		})
 	}
 	// main resolves to v1.0.0, older than the latest release, as main's tip does to a pseudo-version.
