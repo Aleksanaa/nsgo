@@ -249,7 +249,7 @@ type minigameLoader struct {
 const miniGameOpenData = "nsgo-open"
 
 // miniGameShared are the mini programs' runtime files a mini game runs too: runtime.js for its codecs, loaders and Go's global object, and what it requires.
-var miniGameShared = []string{"api.js", "host.js", "pixels.js", "random.js", "runtime.js", "signin.js", "speak.js", "tree.js", "updates.js"}
+var miniGameShared = []string{"api.js", "canvases.js", "host.js", "pixels.js", "random.js", "runtime.js", "signin.js", "speak.js", "tree.js", "updates.js"}
 
 // writeMiniGame writes the runtime, module and project files for mg to dir, with the resources laid out into nsgo.yaml's subpackages, and returns that layout; gl is set for a module built with shaders. A project written before keeps its AppID, as a mini program's does.
 func writeMiniGame(p *project, mg miniGamePlatform, dir string, module []byte, gl bool) (miniGameLayout, error) {

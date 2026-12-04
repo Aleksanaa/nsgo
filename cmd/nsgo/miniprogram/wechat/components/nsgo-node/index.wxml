@@ -192,6 +192,9 @@
     binderror="onVideoError"
   />
   <image wx:if="{{node.cv}}" class="fill" src="{{node.cv}}" mode="scaleToFill" />
+  <view wx:if="{{node.cn}}" class="fill pixel-clip">
+    <canvas id="drawing" class="fill" type="2d" />
+  </view>
   <view wx:for="{{node.t ? node.t.b : []}}" wx:for-item="b" class="span-background" style="{{m.background(node.t, b)}}" />
   <view wx:for="{{node.hl ? node.hl.r : []}}" wx:for-item="h" class="sel-rect" style="{{m.selRect(node.hl, h)}}" />
   <text

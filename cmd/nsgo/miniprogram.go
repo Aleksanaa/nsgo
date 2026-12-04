@@ -52,10 +52,12 @@ type miniProgramPlatform struct {
 	project, tourist string
 	// tool is its developer tool on macOS, download where to get it.
 	tool, download string
+	// canvasNodes is set where a canvas view draws on a canvas node of its own; elsewhere it is shown as a picture, encoded each time it changes.
+	canvasNodes bool
 }
 
 var miniProgramPlatforms = []miniProgramPlatform{
-	{name: "wechat", title: "WeChat", markup: "wxml", style: "wxss", script: "wxs", prefix: "wx:", tag: "wxs",
+	{name: "wechat", title: "WeChat", markup: "wxml", style: "wxss", script: "wxs", prefix: "wx:", tag: "wxs", canvasNodes: true,
 		project: "project.config.json", tourist: "touristappid", tool: "/Applications/wechatwebdevtools.app",
 		download: "https://developers.weixin.qq.com/miniprogram/dev/devtools/download.html"},
 	{name: "qq", title: "QQ", markup: "qml", style: "qss", script: "qs", prefix: "qq:", tag: "qs",
@@ -142,6 +144,9 @@ func buildMiniProgram(ctx context.Context, p *project, mp miniProgramPlatform, d
 	} else if use != "" {
 		warnIn(ctx, "%s", miniProgramShaderWarning(use))
 	}
+	if warning := miniProgramGameWarning(p, mp); warning != "" {
+		warnIn(ctx, "%s", warning)
+	}
 	module, err := buildMiniProgramModule(ctx, p, wasm, env, miniprogramTags, nil)
 	if err != nil {
 		return err
@@ -175,6 +180,24 @@ func buildMiniProgram(ctx context.Context, p *project, mp miniProgramPlatform, d
 // miniProgramShaderWarning says that use, what shaderUse found, draws nothing in a mini program, whose render layer runs no shader: a program compiled with core's Must functions panics as the app starts.
 func miniProgramShaderWarning(use string) string {
 	return fmt.Sprintf("%s draws with shaders, which mini programs cannot run: CompileWGSL and CompileShader return errors.ErrUnsupported, MustCompileWGSL and MustCompileShader panic as the app starts, and gpu.View shows its children alone; build a mini game (minigame_wechat, minigame_douyin) to draw them", use)
+}
+
+// miniProgramGameWarning says, for a game built for a platform whose mini programs show canvases as pictures, that a canvas redrawn every frame is a PNG round trip per frame there; "" otherwise.
+func miniProgramGameWarning(p *project, mp miniProgramPlatform) string {
+	if !p.Game || mp.canvasNodes {
+		return ""
+	}
+	var pictures []string
+	for _, other := range miniProgramPlatforms {
+		if !other.canvasNodes {
+			pictures = append(pictures, other.title)
+		}
+	}
+	if n := len(pictures); n > 1 {
+		pictures = append(pictures[:n-2], pictures[n-2]+" and "+pictures[n-1])
+	}
+	return fmt.Sprintf("game: true, but %s mini programs show a canvas as a picture, encoded as a PNG and sent to the render layer each time it changes, so a canvas redrawn every frame plays as a slideshow on miniprogram_%s; build a mini game (minigame_wechat, minigame_douyin) or miniprogram_wechat, which draws canvases on a canvas node",
+		strings.Join(pictures, ", "), mp.name)
 }
 
 // miniProgramLdflags returns the extra linker flags for a dev mini program module: stripped with -s -w so dev builds fit the 2 MB package cap while keeping full file paths for DevTools and core.App().Development true. Release builds are stripped already.

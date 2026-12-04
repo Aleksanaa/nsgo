@@ -23,6 +23,20 @@ type fakeHost struct {
 	clipboard   []string
 	maskURL     string
 	paints      []fakePaint
+	// canvasNodes has canvases draw on canvas nodes, those in nodes once their component handed them over; loading has an image a drawing draws load.
+	canvasNodes bool
+	nodes       map[driver.NodeID]bool
+	loading     bool
+	nodeDraws   []fakeNodeDraw
+}
+
+// fakeNodeDraw is a drawing drawn on a canvas node.
+type fakeNodeDraw struct {
+	id     driver.NodeID
+	size   driver.Size
+	ops    int
+	scale  float64
+	smooth bool
 }
 
 func (h *fakeHost) submit(ops []byte) {
@@ -56,6 +70,16 @@ func (h *fakeHost) setClipboard(text string) { h.clipboard = append(h.clipboard,
 func (h *fakeHost) paint(_ driver.NodeID, _ *driver.Drawing, _ []driver.DrawOp, _ driver.Size, scale float64, smooth bool) string {
 	h.paints = append(h.paints, fakePaint{scale, smooth})
 	return "data:image/png;base64,"
+}
+
+func (h *fakeHost) supportsCanvasNodes() bool { return h.canvasNodes }
+
+func (h *fakeHost) drawCanvas(id driver.NodeID, _ *driver.Drawing, ops []driver.DrawOp, size driver.Size, scale float64, smooth bool) bool {
+	if !h.nodes[id] {
+		return false
+	}
+	h.nodeDraws = append(h.nodeDraws, fakeNodeDraw{id, size, len(ops), scale, smooth})
+	return !h.loading
 }
 
 // fakePaint is the resolution a canvas was painted at.
@@ -318,6 +342,77 @@ func TestPixelImagesSendFramesOutsideTheTree(t *testing.T) {
 	apply(&driver.ImageConfig{Source: driver.ImageSource{URI: "img.png"}})
 	if got := h.ops("px"); len(got) != 2 || got[1] != `[1,""]` || len(h.pixelFrames) != 3 || h.pixelFrames[2] != nil {
 		t.Fatalf("replaced pixel canvas not released: placements %v, frames %v", got, h.pixelFrames)
+	}
+}
+
+// TestCanvasesDrawOnTheirCanvasNode checks that where the host has canvas nodes a canvas mounts one and draws each change on it, sending no picture: first once its component hands the node over, then as its drawing changes, its box resizes and an image it waited for loads, until it has no drawing.
+func TestCanvasesDrawOnTheirCanvasNode(t *testing.T) {
+	h := &fakeHost{canvasNodes: true, nodes: map[driver.NodeID]bool{}}
+	m := newMounter(h)
+	drawing := &driver.Drawing{Ops: []driver.DrawOp{{Kind: driver.DrawBeginPath}, {Kind: driver.DrawFill}}}
+	m.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+		{Kind: driver.ItemCreate, ID: 1, View: driver.KindCanvas},
+		frame(1, 0, 0, 100, 50),
+		{Kind: driver.ItemViewStyle, ID: 1, ViewStyle: &driver.ViewStyle{BorderWidth: 2}},
+		{Kind: driver.ItemCanvas, ID: 1, Drawing: drawing},
+	}})
+	if got := h.ops("cn"); !slices.Equal(got, []string{"[1,true]"}) {
+		t.Fatalf("canvas node operations = %v, want one mounting it", got)
+	}
+	if len(h.nodeDraws) != 0 || !m.repaint[1] {
+		t.Fatalf("drew %v before the node arrived, waiting %v", h.nodeDraws, m.repaint[1])
+	}
+	h.nodes[1] = true
+	m.canvasNodeReady(1)
+	if len(h.nodeDraws) != 1 || h.nodeDraws[0].size != (driver.Size{Width: 96, Height: 46}) || h.nodeDraws[0].ops != 2 || m.repaint[1] {
+		t.Fatalf("node draws = %+v, waiting %v; want the drawing inside the border", h.nodeDraws, m.repaint[1])
+	}
+	m.mount(&driver.MountBatch{Items: []driver.MountItem{frame(1, 0, 0, 200, 100)}})
+	if last := h.nodeDraws[len(h.nodeDraws)-1]; last.size != (driver.Size{Width: 196, Height: 96}) {
+		t.Fatalf("resized canvas drew at %v", last.size)
+	}
+	h.loading = true
+	m.mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemCanvas, ID: 1, Drawing: &driver.Drawing{Ops: drawing.Ops[:1]}}}})
+	if !m.repaint[1] {
+		t.Fatal("a drawing waiting for an image is not drawn again once it loads")
+	}
+	h.loading = false
+	before := len(h.nodeDraws)
+	m.repaintWaiting()
+	if len(h.nodeDraws) != before+1 || h.nodeDraws[before].ops != 1 || m.repaint[1] {
+		t.Fatalf("loaded image drew %v, waiting %v", h.nodeDraws[before:], m.repaint[1])
+	}
+	if len(h.paints) != 0 || len(h.ops("cv")) != 0 {
+		t.Fatalf("a canvas on a node sent pictures: %v, %v", h.paints, h.ops("cv"))
+	}
+	m.mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemCanvas, ID: 1}}})
+	if got := h.ops("cn"); !slices.Equal(got, []string{"[1,true]", "[1,false]"}) {
+		t.Fatalf("canvas node operations = %v, want it unmounted without a drawing", got)
+	}
+	m.mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemCanvas, ID: 1, Drawing: drawing}}})
+	if got := h.ops("cn"); len(got) != 3 || got[2] != "[1,true]" {
+		t.Fatalf("canvas node operations = %v, want it mounted again", got)
+	}
+	m.mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemDelete, ID: 1}}})
+	before = len(h.nodeDraws)
+	m.canvasNodeReady(1)
+	if len(h.nodeDraws) != before {
+		t.Fatal("a deleted canvas drew on a node")
+	}
+}
+
+// TestCanvasesArePicturesWithoutCanvasNodes checks that a host without canvas nodes keeps showing canvases as pictures.
+func TestCanvasesArePicturesWithoutCanvasNodes(t *testing.T) {
+	h := &fakeHost{}
+	m := newMounter(h)
+	m.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+		{Kind: driver.ItemCreate, ID: 1, View: driver.KindCanvas},
+		frame(1, 0, 0, 10, 10),
+		{Kind: driver.ItemCanvas, ID: 1, Drawing: &driver.Drawing{Ops: []driver.DrawOp{{Kind: driver.DrawFill}}}},
+	}})
+	cv := h.ops("cv")
+	if len(h.ops("cn")) != 0 || len(cv) == 0 || cv[len(cv)-1] != `[1,"data:image/png;base64,"]` || len(h.paints) != 1 {
+		t.Fatalf("cn %v, cv %v, paints %v; want one picture", h.ops("cn"), cv, h.paints)
 	}
 }
 

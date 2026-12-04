@@ -16,6 +16,7 @@
 
 const { Tree } = require('./tree.js')
 const pixels = require('./pixels.js')
+const canvases = require('./canvases.js')
 const signin = require('./signin.js')
 const hostAPIs = require('./host.js')
 const { createSpeaker } = require('./speak.js')
@@ -361,6 +362,9 @@ function start(page, host = mpHost()) {
     showPixels: pixels.show,
     releasePixels: pixels.release,
     pixelCanvas: (bytes, width, height) => pixels.offscreen(host.api, bytes, width, height),
+    // Whether canvas views draw on canvas nodes their components hand over (canvases.js) rather than as pictures.
+    canvasNodes: config.platform === 'wechat' && typeof host.api.createSelectorQuery === 'function',
+    canvasNode: (id) => canvases.node(id),
     ready: () => ready(),
     device: () => host.device(),
     measure: (font, text, lang) => host.measure(font, text, lang),
@@ -382,6 +386,10 @@ function start(page, host = mpHost()) {
       }
     },
   }
+  // Go draws a canvas on its node once the node arrives.
+  canvases.listen((id) => {
+    if (!stopped && bridge.event) bridge.event('cvnode', id)
+  })
   const generator = random.createGenerator()
   let seeding = null
   const g = goGlobal(host, bridge, generator)
@@ -433,6 +441,7 @@ function start(page, host = mpHost()) {
           stopped = true
           if (seeding) seeding.stop()
           pixels.clear()
+          canvases.clear()
           if (frameTimer != null) host.clearTimeout(frameTimer)
         },
       }

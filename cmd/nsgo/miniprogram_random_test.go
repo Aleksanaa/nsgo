@@ -292,6 +292,7 @@ function require(name) {
     case './signin.js': return { available: () => false, signIn() {} }
     case './host.js': return { createHost: () => ({ apis: 0 }) }
     case './pixels.js': return { clear() {} }
+    case './canvases.js': return { listen() {}, clear() {}, node() { return null } }
     case './api.js': return { globalOf() {}, apiOf() {} }
     case './atlas.js': return function () {}
     case './wasm_exec.js': return function (g) {

@@ -5,6 +5,7 @@
 // components' boundaries (composed) to the page's one listener.
 
 const pixels = require('../../nsgo/pixels.js')
+const canvases = require('../../nsgo/canvases.js')
 const video = require('../../nsgo/video.js')
 
 // The phases of a touch event, as Go numbers them.
@@ -27,6 +28,9 @@ Component({
     'node.px': function () {
       if (this.pixelReady) this.bindPixels()
     },
+    'node.cn': function () {
+      if (this.pixelReady) this.bindCanvas()
+    },
     'node.vc': function (vc) {
       if (this.pixelReady) this.videoCommand(vc)
     },
@@ -35,12 +39,14 @@ Component({
     ready() {
       this.pixelReady = true
       this.bindPixels()
+      this.bindCanvas()
       const n = this.data.node
       if (n && n.vc) this.videoCommand(n.vc)
     },
     detached() {
       this.pixelReady = false
       this.unbindPixels()
+      this.unbindCanvas()
       this.running = null
       if (this.scrollTimer) clearTimeout(this.scrollTimer)
     },
@@ -67,6 +73,29 @@ Component({
       const binding = this.pixelBinding
       if (binding && binding.canvas) pixels.detach(binding.id, binding.canvas)
       this.pixelBinding = null
+    },
+    // A canvas view's node goes to the logic layer (canvases.js), and Go draws its drawing on it once the runtime tells it the node is there; a component mounted again, as its view moves, hands over its new node.
+    bindCanvas() {
+      const { id, cn } = this.data.node || {}
+      if (cn && this.canvasBinding && this.canvasBinding.id === id) return
+      this.unbindCanvas()
+      if (!cn || !this.createSelectorQuery) return
+      const binding = { id }
+      this.canvasBinding = binding
+      this.createSelectorQuery()
+        .select('#drawing')
+        .fields({ node: true })
+        .exec(results => {
+          if (this.canvasBinding !== binding) return
+          const canvas = results && results[0] && results[0].node
+          if (canvas && canvases.attach(id, canvas)) binding.canvas = canvas
+          else this.canvasBinding = null
+        })
+    },
+    unbindCanvas() {
+      const binding = this.canvasBinding
+      if (binding && binding.canvas) canvases.detach(binding.id, binding.canvas)
+      this.canvasBinding = null
     },
     send(...detail) {
       this.triggerEvent('nsgo', detail, { bubbles: true, composed: true })

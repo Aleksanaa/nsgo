@@ -229,6 +229,7 @@ function require(name) {
     case './signin.js': m = { available: () => false, signIn() {} }; break
     case './host.js': m = { createHost: () => ({ apis: 0 }) }; break
     case './pixels.js': m = {}; break
+    case './canvases.js': m = {}; break
     case './api.js': m = { globalOf() {}, apiOf() {} }; break
     case './atlas.js': m = function () {}; break
     case './wasm_exec.js': m = function (g, TextEncoder, TextDecoder, performance, crypto, WebAssembly) {

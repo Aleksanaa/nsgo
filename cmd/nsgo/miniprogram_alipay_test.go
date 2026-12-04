@@ -346,6 +346,8 @@ assert(
 			return v
 		case "./pixels.js":
 			return rtVM.ToValue(map[string]any{"clear": func() {}})
+		case "./canvases.js":
+			return rtVM.ToValue(map[string]any{"listen": func() {}, "clear": func() {}, "node": func() any { return nil }})
 		case "./signin.js":
 			return rtVM.ToValue(map[string]any{"available": func() bool { return false }, "signIn": func() {}})
 		case "./host.js":

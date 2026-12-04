@@ -405,6 +405,56 @@ equal(painted[4], "0,255,0,255");
 	}
 }
 
+// TestMiniProgramCanvasNodesReachGo checks that a canvas view's node, handed over by WeChat's component, is what Go draws on: the runtime hears each arrival, a component's old node leaving after its new one arrived stays put, and the template mounts the node only for a canvas that draws on one.
+func TestMiniProgramCanvasNodesReachGo(t *testing.T) {
+	vm := runMiniProgramModule(t, "canvases.js")
+	const script = `
+function equal(got, want) {
+  if (got !== want) throw new Error("got " + got + ", want " + want);
+}
+const canvases = module.exports;
+const heard = [];
+canvases.listen((id) => heard.push(id));
+const first = { getContext() {} };
+const second = { getContext() {} };
+equal(canvases.node(7), null);
+equal(canvases.attach(7, {}), false);
+equal(heard.length, 0);
+equal(canvases.attach(7, first), true);
+equal(canvases.node(7), first);
+equal(canvases.attach(7, second), true);
+canvases.detach(7, first);
+equal(canvases.node(7), second);
+equal(heard.join(), "7,7");
+canvases.detach(7, second);
+equal(canvases.node(7), null);
+canvases.attach(8, first);
+canvases.clear();
+equal(canvases.node(8), null);
+canvases.attach(9, first);
+equal(heard.join(), "7,7,8");
+`
+	if _, err := vm.RunString(script); err != nil {
+		t.Fatal(err)
+	}
+	markup, err := miniprogramRuntime.ReadFile("miniprogram/wechat/components/nsgo-node/index.wxml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(markup), `<view wx:if="{{node.cn}}" class="fill pixel-clip">`) || !strings.Contains(string(markup), `<canvas id="drawing" class="fill" type="2d" />`) {
+		t.Error("WeChat's template does not mount a canvas view's node")
+	}
+	component, err := miniprogramRuntime.ReadFile("miniprogram/wechat/components/nsgo-node/index.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"'node.cn'", "select('#drawing')", "canvases.attach(id, canvas)", "canvases.detach(binding.id, binding.canvas)"} {
+		if !strings.Contains(string(component), want) {
+			t.Errorf("WeChat's component does not hand its canvas node over: missing %s", want)
+		}
+	}
+}
+
 // TestMiniProgramImageTakesItsSampling checks that an image's inline CSS, which carries nearest-neighbour sampling, reaches the node both templates bind to the <image>'s style.
 func TestMiniProgramImageTakesItsSampling(t *testing.T) {
 	apply := runTree(t)
@@ -672,6 +722,26 @@ func TestMiniProgramDevBuildWiring(t *testing.T) {
 			t.Errorf("release build unexpectedly added -overlay: %q", cmd.Args)
 		}
 	})
+}
+
+// TestMiniProgramGameWarning checks that a game built for a mini program that shows canvases as pictures is warned, naming those platforms, and that WeChat's, which draws on canvas nodes, and apps that are no games are not.
+func TestMiniProgramGameWarning(t *testing.T) {
+	game := &project{Game: true}
+	for _, mp := range miniProgramPlatforms {
+		got := miniProgramGameWarning(game, mp)
+		if mp.name == "wechat" {
+			if got != "" {
+				t.Errorf("WeChat warns %q", got)
+			}
+			continue
+		}
+		if !strings.Contains(got, "QQ, Alipay and Douyin mini programs show a canvas as a picture") || !strings.Contains(got, "miniprogram_"+mp.name) {
+			t.Errorf("%s warns %q", mp.name, got)
+		}
+		if w := miniProgramGameWarning(&project{}, mp); w != "" {
+			t.Errorf("%s warns an app that is no game: %q", mp.name, w)
+		}
+	}
 }
 
 func TestMiniProgramBuildRefusesTSX(t *testing.T) {

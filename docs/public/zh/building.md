@@ -706,6 +706,8 @@ nsgo dev -target miniprogram_alipay
 
 小程序为试验性支持。小程序只运行 Go 应用：`build` 会拒绝链接了 `tsx` 的应用（在 `nsgominiprogram` 构建中 `tsx` 入口也会返回 `tsx.ErrUnsupported`），且各平台把应用压缩后的模块限制在 2 MB 以内：基于 `base` 的几个页面的应用放得下，`examples/gallery-miniprogram` 就是一例，用 `ui` 控件的应用暂时放不下，放不下时 `build` 会说明。网页视图（`<web-view>` 必须占满整个页面）、自定义原生组件和着色器（`nsgo_noshader`）在小程序中不可用，会报告 `errors.ErrUnsupported`（`core.CodeUnavailable`）；应用编译着色器或链接 `gpu` 时 `build` 和 `check` 会给出警告，因为这时 `MustCompileWGSL` 和 `MustCompileShader` 会在启动时 panic；应用自带字体文件（`loadFontFace`）、`TintColor` 着色图片、偏离基线的行内视图、文本选区与 `<video>` 视频播放已接入四个平台的模板，但尚未在各平台开发者工具中实测。
 
+在微信上，画布（`core.Canvas`）每次变化都直接画在页面里属于它自己的画布上。QQ、支付宝和抖音则把它显示为图片：每次变化都编码成 PNG 发给页面，全屏画布每帧要传几 MB，所以每帧重绘的画布在这些平台上像幻灯片一样一张张播放；`game: true` 的应用以它们为目标时，`build` 和 `dev` 会给出警告。实时游戏请构建为[小游戏](#小游戏)，或构建 `miniprogram_wechat`。
+
 ### 预览与上传
 
 `nsgo publish miniprogram` 通过平台自己的命令行工具预览或上传微信、抖音的构建：`minigame_wechat`、`minigame_douyin`、`miniprogram_wechat` 或 `miniprogram_douyin`。它使用 `dist/releases/minigame/<平台>` 或 `dist/releases/miniprogram/<平台>` 中的项目，也可以用构建好的项目目录（含 `project.config.json` 的目录）代替应用目录：

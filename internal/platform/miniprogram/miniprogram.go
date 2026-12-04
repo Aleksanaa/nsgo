@@ -1,14 +1,6 @@
 //go:build js && wasm
 
-// Package miniprogram is NSGo's mini program backend, for WeChat, QQ,
-// Alipay and Douyin alike: the engine
-// and the app run in WebAssembly in the mini program's logic layer, each
-// batch becomes operations its runtime applies to a tree of plain objects
-// and hands the render layer with setData, and one recursive component
-// draws each view at its frame. Text is measured on an offscreen canvas
-// and broken into lines here (text.go), canvases are drawn on one and
-// shown as pictures, and taps, touches, scrolls and edits come back as
-// events (mount.go, touch.go).
+// Package miniprogram is NSGo's mini program backend, for WeChat, QQ, Alipay and Douyin alike: the engine and the app run in WebAssembly in the mini program's logic layer, each batch becomes operations its runtime applies to a tree of plain objects and hands the render layer with setData, and one recursive component draws each view at its frame. Text is measured on an offscreen canvas and broken into lines here (text.go), canvases are drawn on a canvas node of their own on WeChat and on an offscreen canvas shown as a picture elsewhere, and taps, touches, scrolls and edits come back as events (mount.go, touch.go).
 //
 // The runtime (cmd/nsgo/miniprogram) starts the module with Go's
 // wasm_exec.js in a global object of its own, nsgoMP being the bridge:
@@ -74,6 +66,8 @@ type surface struct {
 	// shade, set in a mini game with canvas shaders, draws drawing's shaded op on ctx through WebGL (minigame_gl.go). It names no canvas2d type, so a game that draws no canvas leaves that package out.
 	shade       func(ctx js.Value, drawing *driver.Drawing, op *driver.DrawOp) bool
 	pixelImages bool
+	// canvasNodes is set where each canvas view mounts a canvas node its component hands the runtime, which canvases draw on (WeChat); elsewhere they are shown as pictures.
+	canvasNodes bool
 	pixelFrames []canvasPixelFrame
 	pixelCount  int
 	// tinted are the tinted copies of pictures the screen painter drew (screen_js.go).
@@ -283,6 +277,8 @@ func (s *surface) event(args []js.Value) {
 			s.env.KeyboardDuration = d
 			s.engine.SetEnvironment(s.env)
 		}
+	case "cvnode":
+		m.canvasNodeReady(id)
 	case "imgload":
 		m.imageLoaded(id, driver.Points(arg(2).Float()), driver.Points(arg(3).Float()))
 	case "imgerror":
@@ -338,36 +334,72 @@ func fingers(list js.Value) []finger {
 	return out
 }
 
-// canvasPainter holds paintDrawing once core constructs a Canvas or Icon, so mini programs that never draw a canvas drop internal/platform/canvas2d.
-var canvasPainter atomic.Pointer[func(*surface, driver.NodeID, *driver.Drawing, []driver.DrawOp, driver.Size, float64, bool) string]
+// canvasPainters are the surface's two ways of drawing a canvas: as a picture (paintDrawing) and on its canvas node (drawOnNode).
+type canvasPainters struct {
+	picture func(*surface, driver.NodeID, *driver.Drawing, []driver.DrawOp, driver.Size, float64, bool) string
+	node    func(*surface, js.Value, driver.NodeID, *driver.Drawing, []driver.DrawOp, driver.Size, float64, bool) bool
+}
+
+// canvasPainter holds the painters once core constructs a Canvas or Icon, so mini programs that never draw a canvas drop internal/platform/canvas2d.
+var canvasPainter atomic.Pointer[canvasPainters]
 
 func (*surface) EnableCanvas() {
 	if canvasPainter.Load() != nil {
 		return
 	}
-	fn := (*surface).paintDrawing
-	canvasPainter.Store(&fn)
+	canvasPainter.Store(&canvasPainters{picture: (*surface).paintDrawing, node: (*surface).drawOnNode})
 }
 
 // paint draws ops on the offscreen canvas and returns the picture as a
 // data URL, "" while an image they draw loads.
 func (s *surface) paint(id driver.NodeID, d *driver.Drawing, ops []driver.DrawOp, size driver.Size, scale float64, smooth bool) string {
 	if fn := canvasPainter.Load(); fn != nil {
-		return (*fn)(s, id, d, ops, size, scale, smooth)
+		return fn.picture(s, id, d, ops, size, scale, smooth)
 	}
 	return ""
+}
+
+func (s *surface) supportsCanvasNodes() bool { return s.canvasNodes }
+
+// drawCanvas draws ops on view id's canvas node, which its component handed the runtime, and reports whether it drew them all: false while the node has not arrived or an image they draw loads.
+func (s *surface) drawCanvas(id driver.NodeID, d *driver.Drawing, ops []driver.DrawOp, size driver.Size, scale float64, smooth bool) bool {
+	fn := canvasPainter.Load()
+	if fn == nil {
+		return true
+	}
+	node := s.bridge.Call("canvasNode", int(id))
+	if !node.Truthy() {
+		return false
+	}
+	return fn.node(s, node, id, d, ops, size, scale, smooth)
+}
+
+// pixelRatio is the device's pixels per point.
+func (s *surface) pixelRatio() float64 {
+	if r := float64(s.env.PixelRatio); r > 0 {
+		return r
+	}
+	return 2
 }
 
 // paintDrawing draws ops at the pixel ratio times scale, which <image>
 // stretches to the canvas's box smoothly; drawn below the pixel ratio to
 // their nearest, they are stretched to it on a second canvas first.
 func (s *surface) paintDrawing(id driver.NodeID, d *driver.Drawing, ops []driver.DrawOp, size driver.Size, scale float64, smooth bool) string {
-	full := float64(s.env.PixelRatio)
-	if full <= 0 {
-		full = 2
-	}
-	ratio := full * scale
+	full := s.pixelRatio()
 	w, h := float64(size.Width), float64(size.Height)
+	c, waiting := s.playOffscreen(id, d, ops, w, h, full*scale)
+	if waiting {
+		return ""
+	}
+	if !smooth && scale < 1 {
+		c = s.stretch(c, int(w*full+0.999), int(h*full+0.999))
+	}
+	return c.Call("toDataURL", "image/png").String()
+}
+
+// playOffscreen plays ops, of a canvas of w by h points, on the offscreen canvas at ratio pixels per point and returns it, with whether an image they draw loads.
+func (s *surface) playOffscreen(id driver.NodeID, d *driver.Drawing, ops []driver.DrawOp, w, h, ratio float64) (js.Value, bool) {
 	if !s.canvas.Truthy() {
 		s.canvas = s.api.Call("createOffscreenCanvas", map[string]any{"type": "2d", "width": 1, "height": 1})
 	}
@@ -383,13 +415,50 @@ func (s *surface) paintDrawing(id driver.NodeID, d *driver.Drawing, ops []driver
 		p.Play(&ops[i])
 	}
 	s.images.endPass()
-	if waiting {
-		return ""
+	return c, waiting
+}
+
+// drawOnNode draws ops on canvas node, whose backing store it keeps at the pixel ratio times scale over size points; the render layer stretches it to the view's box smoothly. Drawn below the pixel ratio to their nearest, they are played on the offscreen canvas and stretched onto the node at the pixel ratio pixel by pixel. It reports whether it drew them all, false while an image they draw loads, whose load draws them again.
+func (s *surface) drawOnNode(node js.Value, id driver.NodeID, d *driver.Drawing, ops []driver.DrawOp, size driver.Size, scale float64, smooth bool) bool {
+	full := s.pixelRatio()
+	w, h := float64(size.Width), float64(size.Height)
+	ratio := full * scale
+	nearest := !smooth && scale < 1
+	shown := ratio
+	if nearest {
+		shown = full
 	}
-	if !smooth && scale < 1 {
-		c = s.stretch(c, int(w*full+0.999), int(h*full+0.999))
+	pw, ph := int(w*shown+0.999), int(h*shown+0.999)
+	ctx := node.Call("getContext", "2d")
+	if node.Get("width").Int() != pw || node.Get("height").Int() != ph {
+		// Setting the size clears the canvas and resets its context.
+		node.Set("width", pw)
+		node.Set("height", ph)
+	} else {
+		ctx.Call("setTransform", 1, 0, 0, 1, 0, 0)
+		ctx.Call("clearRect", 0, 0, pw, ph)
 	}
-	return c.Call("toDataURL", "image/png").String()
+	if nearest {
+		c, waiting := s.playOffscreen(id, d, ops, w, h, ratio)
+		ctx.Call("save")
+		ctx.Set("imageSmoothingEnabled", false)
+		ctx.Call("drawImage", c, 0, 0, pw, ph)
+		ctx.Call("restore")
+		return !waiting
+	}
+	// The play is bracketed by a save and its restores, so the context is back to its defaults for the next.
+	ctx.Call("save")
+	ctx.Call("setTransform", ratio, 0, 0, ratio, 0, 0)
+	waiting := false
+	p := s.player(ctx, id, d, ratio, math.Hypot(w, h), &waiting)
+	for i := range ops {
+		p.Play(&ops[i])
+	}
+	for range p.Depth() + 1 {
+		ctx.Call("restore")
+	}
+	s.images.endPass()
+	return !waiting
 }
 
 // player returns a player of d into ctx, at ratio pixels per point over a diagonal of size points, loading the images it draws for view id; it sets waiting while one loads.

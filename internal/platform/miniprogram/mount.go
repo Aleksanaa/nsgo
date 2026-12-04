@@ -49,6 +49,7 @@ const (
 //	fo id focused            focus or blur a text field
 //	sel id start end         a text field's selection, in UTF-16 units
 //	cv id url                what a canvas drew, as an image
+//	cn id on                 whether a canvas mounts a canvas node its drawing goes on, in place of cv
 //	ax id props              its accessibility attributes (null: none)
 //	bk id on                 whether back goes through the app (id 0)
 //
@@ -89,6 +90,10 @@ type host interface {
 	// picture as a URL; "" while an image it draws loads, which paints it
 	// again (repaint).
 	paint(id driver.NodeID, d *driver.Drawing, ops []driver.DrawOp, size driver.Size, scale float64, smooth bool) string
+	// supportsCanvasNodes reports whether a canvas view mounts a canvas node (op cn) that drawCanvas draws on, in place of paint's pictures.
+	supportsCanvasNodes() bool
+	// drawCanvas draws a canvas's ops on its canvas node as paint would, and reports whether it drew them all: false while its component has not handed the node over (canvasNodeReady) or an image they draw loads, which draws them again (repaint).
+	drawCanvas(id driver.NodeID, d *driver.Drawing, ops []driver.DrawOp, size driver.Size, scale float64, smooth bool) bool
 	// tick asks for a call of mounter.tick at the next frame.
 	tick()
 }
@@ -135,8 +140,9 @@ type view struct {
 	inputReadonly bool
 	maxLength     int
 	selectedAll   bool
-	// A canvas's drawing, an image's state, a video's state.
+	// A canvas's drawing and whether it mounted a canvas node, an image's state, a video's state.
 	drawing      *driver.Drawing
+	canvasNode   bool
 	image        *driver.ImageConfig
 	imageNatural driver.Size
 	pixelImage   *driver.ImageConfig
@@ -1072,18 +1078,34 @@ func ms(d time.Duration) string { return string(appendNum(nil, float64(d.Millise
 
 func formatPercent(f float32) string { return string(appendNum(nil, float64(f)*100)) + "%" }
 
-// paint draws a canvas's drawing, with its animated arguments, inside
-// its border.
+// paint draws a canvas's drawing, with its animated arguments, inside its border: on its canvas node where the host has them, else as a picture.
 func (m *mounter) paint(v *view) {
 	if v.drawing == nil || !v.framed {
 		if v.drawing == nil {
-			m.o.op("cv", v.id).str("")
+			if v.canvasNode {
+				v.canvasNode = false
+				m.o.op("cn", v.id).boolean(false)
+			} else if !m.h.supportsCanvasNodes() {
+				m.o.op("cv", v.id).str("")
+			}
 		}
 		return
 	}
 	b := v.border()
 	size := driver.Size{Width: max(v.frame.Size.Width-b.Left-b.Right, 0), Height: max(v.frame.Size.Height-b.Top-b.Bottom, 0)}
 	if size.Width <= 0 || size.Height <= 0 {
+		return
+	}
+	if m.h.supportsCanvasNodes() {
+		if !v.canvasNode {
+			v.canvasNode = true
+			m.o.op("cn", v.id).boolean(true)
+		}
+		if !m.h.drawCanvas(v.id, v.drawing, m.animator.CanvasOps(v.id, v.drawing), size, v.drawing.ResolutionScale(), v.drawing.Smooth()) {
+			m.repaint[v.id] = true
+			return
+		}
+		delete(m.repaint, v.id)
 		return
 	}
 	url := m.h.paint(v.id, v.drawing, m.animator.CanvasOps(v.id, v.drawing), size, v.drawing.ResolutionScale(), v.drawing.Smooth())
@@ -1093,6 +1115,14 @@ func (m *mounter) paint(v *view) {
 	}
 	delete(m.repaint, v.id)
 	m.o.op("cv", v.id).str(url)
+}
+
+// canvasNodeReady draws canvas id on the canvas node its component has just handed the runtime, which shows nothing until then; a component mounted again, as its view moves, hands over a new one.
+func (m *mounter) canvasNodeReady(id driver.NodeID) {
+	if v := m.view(id); v != nil && v.kind == driver.KindCanvas && v.canvasNode {
+		m.paint(v)
+		m.flush()
+	}
 }
 
 // repaintCanvases paints the canvases among ids again, as repaintWaiting does, with those that waited for an image: an image they drew failed and may load again.

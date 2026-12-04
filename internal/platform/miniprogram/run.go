@@ -16,7 +16,8 @@ func Run(app engine.App, opts Options) {
 	bridge := g.Get("nsgoMP")
 	s := &surface{bridge: bridge, api: bridge.Get("api"), started: time.Now(),
 		files:       map[string]string{},
-		pixelImages: bridge.Get("pixelImages").Truthy()}
+		pixelImages: bridge.Get("pixelImages").Truthy(),
+		canvasNodes: bridge.Get("canvasNodes").Truthy()}
 	s.images.onEvict = func(im *canvasImage) { im.release() }
 	s.text = NewTextEngine(measurer{s.bridge})
 	s.m = newMounter(s)
