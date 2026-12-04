@@ -30,7 +30,7 @@ type Options struct {
 	// Material is the material behind the main window's content, and Width and Height its size.
 	Material      core.WindowMaterial
 	Width, Height core.Points
-	// Frame is where the main window opens, when it moves.
+	// Frame is where the main window opens, when it moves. Its size replaces Width and Height when it gives both sides.
 	Frame core.WindowFrame
 	// Constraints limit the main window.
 	Constraints core.WindowConstraints
@@ -59,17 +59,14 @@ type Options struct {
 	Parent uintptr
 }
 
-// Run runs root, a root view, or app, the app's function, and the platform's event loop, under the launch flags and nsgo dev's client, then starts the app again if it asked to restart (desktop.Restart).
+// Run runs root, a root view, or app, the app's function, and the platform's event loop.
+// It applies the launch flags and nsgo dev's client.
+// It starts the app again when the app asked to restart (desktop.Restart).
 func Run(root engine.App, app func(*core.Scope), o Options) {
 	restart.Await()
 	stopCrashReports := startCrashReports()
 	launch.apply(&o)
-	o.Constraints = o.Constraints.Normalized()
-	if o.Frame.Width > 0 && o.Frame.Height > 0 {
-		o.Width, o.Height = o.Frame.Width, o.Frame.Height
-	}
-	size := o.Constraints.Clamp(core.Size{Width: o.Width, Height: o.Height})
-	o.Width, o.Height = size.Width, size.Height
+	resolveSize(&o)
 	dev.Start()
 	if app != nil {
 		run(nil, dev.WrapApp(launch.localizedApp(app)), o)
@@ -86,6 +83,17 @@ func Run(root engine.App, app func(*core.Scope), o Options) {
 	}
 	// A panic unwinding Run still needs the output file when the runtime prints it.
 	stopCrashReports()
+}
+
+// resolveSize puts o's starting content size under its constraints.
+// A frame that gives both sides replaces Width and Height, so a platform without frames opens at the saved size.
+func resolveSize(o *Options) {
+	o.Constraints = o.Constraints.Normalized()
+	if o.Frame.Width > 0 && o.Frame.Height > 0 {
+		o.Width, o.Height = o.Frame.Width, o.Frame.Height
+	}
+	size := o.Constraints.Clamp(core.Size{Width: o.Width, Height: o.Height})
+	o.Width, o.Height = size.Width, size.Height
 }
 
 // View is a backend's embedded view, which nsgo.View wraps.
@@ -119,7 +127,7 @@ func rootOf(root engine.App, app func(*core.Scope)) engine.App {
 	return root
 }
 
-// hiddenMain returns what Run runs with o.Hidden on Windows and Linux, which open a hidden main window only from the app's function: root as the app's main view.
+// hiddenMain returns what Run runs with o.Hidden on Windows and Linux. These open a hidden main window only from the app's function, so root becomes the app's main view.
 func hiddenMain(root engine.App, app func(*core.Scope), o Options) (engine.App, func(*core.Scope)) {
 	if o.Hidden && app == nil {
 		return nil, appOf(root, nil)
