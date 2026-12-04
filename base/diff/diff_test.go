@@ -209,6 +209,97 @@ func TestDiffViewSelectsLinesAndAnnotates(t *testing.T) {
 	}
 }
 
+const twoFiles = "diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -10,2 +10,2 @@\n x\n-y\n+z\n" +
+	"diff --git a/b.go b/b.go\n--- a/b.go\n+++ b/b.go\n@@ -1,1 +1,1 @@\n-p\n+q\n"
+
+// With a patch of several files, lines are a file's as its numbers show them, so an annotation stays on its line whatever the other files do.
+func TestDiffViewAnnotatesAPatchByFile(t *testing.T) {
+	var pressed []Line
+	var selections []LineRange
+	var adds []LineRange
+	ref := &Ref{}
+	var text *core.Signal[string]
+	note := Annotation{ID: "c1", File: "b.go", Side: New, Line: 0}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		text = core.NewSignal(cx, twoFiles)
+		return DiffView{
+			Ref: ref, Patch: text.Get,
+			Annotations:       func() []Annotation { return []Annotation{note} },
+			RenderAnnotation:  func(cx *core.Scope, a Annotation) core.Node { return core.Text{Content: "comment " + a.ID} },
+			OnLineNumberPress: func(l Line) { pressed = append(pressed, l) },
+			OnLineSelectionChange: func(r *LineRange) {
+				if r != nil {
+					selections = append(selections, *r)
+				}
+			},
+			RenderAddAnnotation: func(cx *core.Scope, lines LineRange) core.Node {
+				adds = append(adds, lines)
+				return core.Group{}
+			},
+			Style: core.Style{Width: core.Pt(800), Height: core.Pt(400)},
+		}
+	})
+	app.Find("text:comment c1")
+	// q is the new side's third line: after a.go's x and z.
+	under := func(at int) {
+		t.Helper()
+		if row := ref.v.annotationRow(note); row < 0 || row != ref.v.newRow[at] {
+			t.Fatalf("the note under row %d, want %d", row, ref.v.newRow[at])
+		}
+	}
+	under(2)
+
+	app.Press("text:/^1$/ >> nth=1")
+	if len(pressed) != 1 || pressed[0] != (Line{File: "b.go", Side: New, Line: 0}) {
+		t.Fatalf("pressed %+v", pressed)
+	}
+	if len(selections) != 1 || selections[0] != (LineRange{File: "b.go", Side: New, Start: 0, End: 0}) {
+		t.Fatalf("selections %+v", selections)
+	}
+	if len(adds) == 0 || adds[len(adds)-1] != (LineRange{File: "b.go", Side: New, Start: 0, End: 0}) {
+		t.Fatalf("add controls %+v", adds)
+	}
+	app.Press("text:/^10$/ >> nth=0")
+	if l := pressed[len(pressed)-1]; l != (Line{File: "a.go", Side: Old, Line: 9}) {
+		t.Fatalf("pressed %+v", l)
+	}
+
+	// A selection stays in its file.
+	ref.v.selectLine(New, 0, false)
+	ref.v.selectLine(New, 2, true)
+	if got, _ := ref.SelectedLines(); got != (LineRange{File: "a.go", Side: New, Start: 9, End: 10}) {
+		t.Fatalf("extended into the next file: %+v", got)
+	}
+	ref.SetSelectedLines(&LineRange{File: "b.go", Side: New, Start: 0, End: 5})
+	if got, _ := ref.SelectedLines(); got != (LineRange{File: "b.go", Side: New, Start: 0, End: 0}) {
+		t.Fatalf("set %+v", got)
+	}
+	ref.SetSelectedLines(&LineRange{File: "a.go", Side: New, Start: 0, End: 5})
+	if _, ok := ref.SelectedLines(); ok {
+		t.Fatal("lines the view does not show selected")
+	}
+
+	// a.go gains a hunk before the note's file.
+	app.Post(func() {
+		text.Set("diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1,1 +1,1 @@\n-m\n+n\n@@ -10,2 +10,2 @@\n x\n-y\n+z\n" +
+			"diff --git a/b.go b/b.go\n--- a/b.go\n+++ b/b.go\n@@ -1,1 +1,1 @@\n-p\n+q\n")
+	})
+	app.Settle()
+	under(3)
+
+	ref.CollapseFile("b.go")
+	app.Settle()
+	if _, ok := ref.v.annotationTop(0); ok {
+		t.Fatal("the note shows on a collapsed file")
+	}
+	ref.ExpandFile("b.go")
+	app.Settle()
+	under(3)
+	if _, ok := ref.v.annotationTop(0); !ok {
+		t.Fatal("the note did not come back")
+	}
+}
+
 func TestDiffViewWrapsLongLines(t *testing.T) {
 	long := strings.Repeat("word ", 40)
 	ref := &Ref{}

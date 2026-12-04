@@ -1,6 +1,7 @@
 package diff
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -10,20 +11,17 @@ import (
 // What a reviewer does: selecting lines on the numbers, the app's
 // annotations under lines and its control to add one.
 
-// LineRange is lines Start to End (both included, from 0) of a side's
-// text: the lines selected on the numbers, or those an annotation is
-// added to.
+// LineRange is lines Start to End (both included, from 0) of a side's text: the lines selected on the numbers, or those an annotation is added to. With Patch, File is the path of the file they are in (its File.Path) and the lines are that file's, as the numbers show them less one; with OldValue and NewValue, File is empty.
 type LineRange struct {
+	File       string
 	Side       Side
 	Start, End int
 }
 
-// Annotation is the app's content under a line (a review comment, a
-// thread), drawn by RenderAnnotation across its side, as tall as it lays
-// out. ID tells it apart from the others; Line is from 0 of Side's text.
-// It shows while its line does.
+// Annotation is the app's content under a line (a review comment, a thread), drawn by RenderAnnotation across its side, as tall as it lays out. ID tells it apart from the others; File and Line are as a LineRange's, so with Patch it stays on its file's line whatever other files or hunks do. It shows while its line does.
 type Annotation struct {
 	ID   string
+	File string
 	Side Side
 	Line int
 }
@@ -51,6 +49,10 @@ func (v *dv) selectLine(side Side, line int, extend bool) {
 	}
 	if !extend || v.sel == nil || v.sel.Side != side {
 		v.anchor = line
+	} else {
+		// A selection stays in one file: extending past it stops at its edge.
+		lo, hi := v.segLines(side, v.anchor)
+		line = min(max(line, lo), hi-1)
 	}
 	v.rowSel.Set(noRows)
 	v.setSelection(&LineRange{Side: side, Start: min(v.anchor, line), End: max(v.anchor, line)}, true)
@@ -70,8 +72,110 @@ func (v *dv) setSelection(r *LineRange, report bool) {
 	}
 	v.selRev.Update(func(n int) int { return n + 1 })
 	if report && v.p.OnLineSelectionChange != nil {
-		v.p.OnLineSelectionChange(v.sel)
+		if v.sel == nil {
+			v.p.OnLineSelectionChange(nil)
+		} else {
+			r := v.public(*v.sel)
+			v.p.OnLineSelectionChange(&r)
+		}
 	}
+}
+
+// The view holds every file's shown lines in one text per side, so inside it a line is an index into that text, with File empty. What the app gets and gives names the file and the line in it.
+
+// segLines are the indices of the shown lines of side's file that line at is in: lo to hi, hi excluded.
+func (v *dv) segLines(side Side, at int) (lo, hi int) {
+	for _, s := range v.segs {
+		start, n := s.newAt, s.newLen
+		if side == Old {
+			start, n = s.oldAt, s.oldLen
+		}
+		if at >= start && at < start+n {
+			return start, start + n
+		}
+	}
+	return at, at + 1
+}
+
+// fileLine is the file and line as LineRange counts them of index at on side.
+func (v *dv) fileLine(side Side, at int) (string, int) {
+	for _, s := range v.segs {
+		start, n, nums := s.newAt, s.newLen, s.newNums
+		if side == Old {
+			start, n, nums = s.oldAt, s.oldLen, s.oldNums
+		}
+		if at >= start && at < start+n {
+			if nums != nil {
+				return s.file.Path, nums[at-start] - 1
+			}
+			return s.file.Path, at - start
+		}
+	}
+	return "", at
+}
+
+// public is r, held as indices, as the app gets it.
+func (v *dv) public(r LineRange) LineRange {
+	file, start := v.fileLine(r.Side, r.Start)
+	_, end := v.fileLine(r.Side, r.End)
+	return LineRange{File: file, Side: r.Side, Start: start, End: end}
+}
+
+// fileLines are side's shown lines of file: the index of the first, and the file's line of each (nil when they are its lines from 0 to n); ok is false for no such file.
+func (v *dv) fileLines(file string, side Side) (start, n int, lines []int, ok bool) {
+	for _, s := range v.segs {
+		if s.file.Path != file {
+			continue
+		}
+		if side == Old {
+			return s.oldAt, s.oldLen, s.oldNums, true
+		}
+		return s.newAt, s.newLen, s.newNums, true
+	}
+	return 0, 0, nil, false
+}
+
+// lineAt is the index of line of side in file, -1 while the view does not show it.
+func (v *dv) lineAt(file string, side Side, line int) int {
+	start, n, nums, ok := v.fileLines(file, side)
+	if !ok || line < 0 {
+		return -1
+	}
+	if nums == nil {
+		if line >= n {
+			return -1
+		}
+		return start + line
+	}
+	if k, found := slices.BinarySearch(nums, line+1); found {
+		return start + k
+	}
+	return -1
+}
+
+// held is r as indices, held to the file's shown lines: from the first at or after Start to the last at or before End; ok is false when none is.
+func (v *dv) held(r LineRange) (LineRange, bool) {
+	start, n, nums, ok := v.fileLines(r.File, r.Side)
+	if !ok || n == 0 {
+		return LineRange{}, false
+	}
+	var lo, hi int
+	if nums == nil {
+		lo, hi = min(max(r.Start, 0), n-1), min(max(r.End, 0), n-1)
+	} else {
+		lo, _ = slices.BinarySearch(nums, r.Start+1)
+		hi, _ = slices.BinarySearch(nums, r.End+2)
+		hi--
+	}
+	if lo > hi {
+		return LineRange{}, false
+	}
+	return LineRange{Side: r.Side, Start: start + lo, End: start + hi}, true
+}
+
+// annotationRow is the row annotation a shows under, -1 while its line hides.
+func (v *dv) annotationRow(a Annotation) int {
+	return v.rowOfLine(a.Side, v.lineAt(a.File, a.Side, a.Line))
 }
 
 // selected reports whether line on side is selected (tracked).
@@ -133,7 +237,7 @@ func (v *dv) annotationsByRow() map[int]float32 {
 	stacks := map[[2]int]float32{}
 	out := map[int]float32{}
 	for _, a := range v.annotations {
-		row := v.rowOfLine(a.Side, a.Line)
+		row := v.annotationRow(a)
 		if row < 0 {
 			continue
 		}
@@ -163,13 +267,13 @@ func (v *dv) rowOfLine(side Side, line int) int {
 // after those before it in its stack; ok is false while its line hides.
 func (v *dv) annotationTop(i int) (float32, bool) {
 	a := v.annotations[i]
-	row := v.rowOfLine(a.Side, a.Line)
+	row := v.annotationRow(a)
 	if row < 0 || row >= len(v.rows) {
 		return 0, false
 	}
 	y := v.tops[row] + float32(v.lineCount(v.rows[row]))*v.lh
 	for _, b := range v.annotations[:i] {
-		if v.rowOfLine(b.Side, b.Line) == row && (v.unified || b.Side == a.Side) {
+		if v.annotationRow(b) == row && (v.unified || b.Side == a.Side) {
 			y += v.annH[b.ID]
 		}
 	}
@@ -270,7 +374,7 @@ func (v *dv) addControls() core.Node {
 			Class:        v.p.Classes.AddAnnotation,
 			OnMouseEnter: func(core.MouseEvent) { v.hover(place.Side, place.Start) },
 			OnMouseLeave: func(core.MouseEvent) { v.hover(place.Side, -1) },
-			Children:     []core.Node{v.p.RenderAddAnnotation(cx, rng)},
+			Children:     []core.Node{v.p.RenderAddAnnotation(cx, v.public(rng))},
 		}
 	})
 }
@@ -281,21 +385,18 @@ func (r *Ref) SelectedLines() (LineRange, bool) {
 	if r.v == nil || r.v.sel == nil {
 		return LineRange{}, false
 	}
-	return *r.v.sel, true
+	return r.v.public(*r.v.sel), true
 }
 
-// SetSelectedLines selects lines of a side, nil for none, without
-// OnLineSelectionChange.
+// SetSelectedLines selects lines of a side, of a file with Patch, nil for none, without OnLineSelectionChange. They are held to the lines the view shows, as NSH's are to the side's; lines it shows none of select none.
 func (r *Ref) SetSelectedLines(lines *LineRange) {
 	if r.v != nil {
 		if lines != nil {
-			// Held to the side's lines, as NSH's.
-			n := len(r.v.m.new)
-			if lines.Side == Old {
-				n = len(r.v.m.old)
+			l, ok := r.v.held(*lines)
+			if !ok {
+				r.v.setSelection(nil, false)
+				return
 			}
-			l := *lines
-			l.Start, l.End = min(max(l.Start, 0), max(n-1, 0)), min(max(l.End, 0), max(n-1, 0))
 			lines = &l
 			r.v.anchor = lines.Start
 		}
