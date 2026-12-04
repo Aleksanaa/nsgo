@@ -19,6 +19,8 @@ Target scroll reveal avoids native bars covering viewport edges, including neste
 
 An app run with its function, `nsgo.Run(func(app *core.Scope) {...})`, starts with `nsgotest.StartApp(t, fn)`, which runs it once in the app's own scope as `Run` does; never pass `core.AppRoot(fn)` to `Start`, which shows a root view as the main view, so the function's scope would not last.
 
+Under `-target`, `nsgotest.VerticalBarEdge` pins just the edge without changing platform appearance or capabilities. It takes precedence over `nsgotest.Environment`'s edge in either order; `core.VerticalBarUnspecified` keeps the platform's edge. Use `Environment` for a wider [environment override](https://nsgo.dev/docs/testing.md#a-test); the target still supplies its OS and idiom.
+
 ## Selectors
 
 | Selector | Matches |

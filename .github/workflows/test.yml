@@ -883,6 +883,8 @@ jobs:
         run: go tool nsgo test -target macos ./internal/testhost/testdata/press
       - name: Test macOS display frame timestamps
         run: go tool nsgo test -target macos -timeout 1m ./internal/testhost/testdata/frameclock
+      - name: Test environment overrides on macOS
+        run: go tool nsgo test -target macos -timeout 15s -run '^TestMacOSStartupEnvironmentOptions$' ./internal/testhost/testdata/environment
       - name: Test native editing keys and bindings
         run: go tool nsgo test -target macos ./internal/testhost/testdata/keys
       - name: Test native web sources and restricted history

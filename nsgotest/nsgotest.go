@@ -99,7 +99,7 @@ func UserDirs(dirs map[core.StandardDir]string) Option {
 // UpdaterState supplies the updater snapshot before the first render.
 func UpdaterState(state core.UpdaterState) Option { return func(a *App) { a.updater = state } }
 
-// Environment starts the app in env from its first frame, as a platform reports it before the app mounts: screens have the system header where env has HeaderHeight. Under `nsgo test -target` it pins only the appearance, reduced motion, increased contrast, the login launch reason, the application in front and whether the platform follows it, camera, code scanner and camera preview availability, and, when set, the locale, text size, device name, device model, vertical bar edge and cameras; the OS, the idiom, the safe area and the header heights stay the platform's, so a test of another OS's layout runs headless or on that OS's target.
+// Environment starts the app in env from its first frame. Under `nsgo test -target` it pins appearance, reduced motion, increased contrast, camera, code scanner, camera preview and timed haptic support, thermal state, low-power mode, battery, the login launch reason and frontmost app and its availability, even to zero values. It also pins locale, text size, device name and model, vertical bar edge, network, displays (with DisplayID) and cameras when set. Other fields, such as the OS, idiom, safe area and header heights, stay the platform's.
 func Environment(env driver.Environment) Option {
 	env.AudioPlaybackControls = env.Audio
 	return func(a *App) { a.env = &env }
@@ -110,7 +110,7 @@ func Idiom(idiom driver.Idiom) Option {
 	return func(a *App) { a.idiom = &idiom }
 }
 
-// VerticalBarEdge starts the app with the system's preferred vertical bar edge (core.Env.VerticalBarEdge) set to edge, combining with Environment in any order. On a native target, a non-unspecified edge pins it over the platform's.
+// VerticalBarEdge sets the system's preferred vertical bar edge (core.Env.VerticalBarEdge), taking precedence over Environment in either order. On a target it pins only that edge; VerticalBarUnspecified keeps the platform's edge.
 func VerticalBarEdge(edge driver.VerticalBarEdge) Option {
 	return func(a *App) { a.verticalBarEdge = &edge }
 }
@@ -712,7 +712,14 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 		driver.TraceCauses, devtools.Enabled = true, true
 	}
 	a.stepName = "start"
-	if !onTarget() && a.localServices != nil {
+	if onTarget() {
+		if a.manualFrames {
+			t.Skip("nsgotest: ManualFrames steps the clock, which runs headless only")
+		}
+		a.startTarget(view, fn)
+		return a
+	}
+	if a.localServices != nil {
 		var env driver.Environment
 		if a.env != nil {
 			env = *a.env
@@ -727,13 +734,6 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 		}
 		env.VerticalBarEdge = *a.verticalBarEdge
 		a.env = &env
-	}
-	if onTarget() && a.manualFrames {
-		t.Skip("nsgotest: ManualFrames steps the clock, which runs headless only")
-	}
-	if onTarget() {
-		a.startTarget(view, fn)
-		return a
 	}
 	if a.idiom != nil {
 		// On a copy, as one Environment option may start other apps too.

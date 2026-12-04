@@ -12,21 +12,25 @@ import (
 // TestPin is the environment a test pins over the platform's, which it
 // may change while the app runs.
 type TestPin struct {
-	mu  sync.Mutex
-	env *driver.Environment
+	mu    sync.Mutex
+	value testhost.EnvironmentPin
 }
 
-// Set pins env from now on.
+// Set replaces any startup overrides with a full environment pin.
 func (p *TestPin) Set(env *driver.Environment) {
+	p.set(testhost.EnvironmentPin{Full: env})
+}
+
+func (p *TestPin) set(value testhost.EnvironmentPin) {
 	p.mu.Lock()
-	p.env = env
+	p.value = value
 	p.mu.Unlock()
 }
 
 func (p *TestPin) apply(env driver.Environment) driver.Environment {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return testhost.Pin(env, p.env)
+	return testhost.Pin(env, p.value)
 }
 
 // UseTest sets what a test host opens an app with over o: the test's size,
@@ -51,7 +55,7 @@ func (o *Options) UseTest(t testhost.Options, pin *TestPin) {
 		o.Clock = t.Clock
 	}
 	o.TransitionEnds = t.TransitionEnds
-	pin.Set(t.Environment)
+	pin.set(t.Environment)
 	o.Pin = func(env driver.Environment) driver.Environment {
 		env = pin.apply(env)
 		env.ClipboardItems = true

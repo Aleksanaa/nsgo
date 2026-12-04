@@ -18,7 +18,7 @@ func openNativeFramePanel(t *testing.T, dock core.PanelDock, content func(*core.
 	if testing.Short() {
 		t.Skip("opens a native panel")
 	}
-	test := &testOpen{ready: make(chan *window, 1), options: testhost.Options{Environment: &driver.Environment{}}}
+	test := &testOpen{ready: make(chan *window, 1), options: testhost.Options{Environment: testhost.EnvironmentPin{Full: &driver.Environment{}}}}
 	root := startAppWith(t, core.AppRoot(func(cx *core.Scope) {
 		cx.OpenPanel(core.PanelOptions{Width: 160, Height: 100, NoActivate: true, Dock: dock}, content)
 	}), Options{Title: "nsgo-native-" + t.Name(), Width: 300, Height: 200, Hidden: true, test: test})
