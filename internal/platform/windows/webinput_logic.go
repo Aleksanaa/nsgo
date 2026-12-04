@@ -163,6 +163,8 @@ func webNativeMouseEvents(in driver.WebInput) ([]webNativeMouse, bool) {
 	case driver.WebInputDown:
 		out = append(out, press(true, 1))
 	case driver.WebInputUp:
+		// The button is still down as the pointer gets to where it lets go.
+		out[0].keys |= bit
 		out = append(out, press(false, 1))
 	case driver.WebInputMove:
 		if in.Button != driver.MouseButtonNone {

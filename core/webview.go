@@ -456,7 +456,7 @@ func (r *Ref) PostMessage(data string) { r.webCommand(driver.WebPostMessage, dat
 // InjectJavaScript runs script in the web view's page.
 func (r *Ref) InjectJavaScript(script string) { r.webCommand(driver.WebInjectJavaScript, script) }
 
-// SendInput gives the web view's page input as the user's own, whose events are trusted and carry user activation, which no script the page runs can make: a click, typed text, a key, a move of the pointer, a press or release of a button, or the wheel. It takes the keyboard focus first. A move between WebDown and WebUp with no Button of its own holds the button pressed, dragging. It does nothing where Env.CanSendInput is false, and logs and drops input Env.CanSendWebInput refuses.
+// SendInput gives the web view's page input as the user's own, whose events are trusted and carry user activation, which no script the page runs can make: a click, typed text, a key, a move of the pointer, a press or release of a button, or the wheel. It takes the keyboard focus first. A move between WebDown and WebUp with no Button of its own holds the button pressed, dragging, and a WebUp with none releases it. It does nothing where Env.CanSendInput is false, and logs and drops input Env.CanSendWebInput refuses.
 func (r *Ref) SendInput(in WebInput) {
 	if r.n == nil || r.n.deleted || r.n.web == nil {
 		return
@@ -470,7 +470,7 @@ func (r *Ref) SendInput(in WebInput) {
 		return
 	}
 	web := r.n.web
-	if in.Kind == WebInputMove && in.Button == MouseButtonNone {
+	if (in.Kind == WebInputMove || in.Kind == WebInputUp) && in.Button == MouseButtonNone {
 		in.Button = web.held
 	}
 	if !Untracked(r.n.owner, func() bool { return env.CanSendWebInput(in) }) {
@@ -508,7 +508,7 @@ func WebDown(x, y Points) WebInput {
 	return WebInput{Kind: driver.WebInputDown, Point: Point{X: x, Y: y}}
 }
 
-// WebUp releases the primary button at x, y in the page's CSS pixels; set its Button for another.
+// WebUp releases the button WebDown pressed, or the primary one, at x, y in the page's CSS pixels; set its Button for another.
 func WebUp(x, y Points) WebInput {
 	return WebInput{Kind: driver.WebInputUp, Point: Point{X: x, Y: y}}
 }

@@ -174,7 +174,8 @@ func TestWebNativeMouseEvents(t *testing.T) {
 		{driver.WebInput{Kind: driver.WebInputDown, Button: driver.MouseButtonMiddle}, []webNativeMouse{{mouseMove, 0, 0}, {mouseMiddleDown, 0x10, 0}}},
 		{driver.WebInput{Kind: driver.WebInputMove, Button: driver.MouseButtonLeft}, []webNativeMouse{{mouseMove, 0x1, 0}}},
 		{driver.WebInput{Kind: driver.WebInputMove}, []webNativeMouse{{mouseMove, 0, 0}}},
-		{driver.WebInput{Kind: driver.WebInputUp}, []webNativeMouse{{mouseMove, 0, 0}, {mouseLeftUp, 0, 0}}},
+		{driver.WebInput{Kind: driver.WebInputUp}, []webNativeMouse{{mouseMove, 0x1, 0}, {mouseLeftUp, 0, 0}}},
+		{driver.WebInput{Kind: driver.WebInputUp, Button: driver.MouseButtonRight}, []webNativeMouse{{mouseMove, 0x2, 0}, {mouseRightUp, 0, 0}}},
 		{driver.WebInput{Kind: driver.WebInputWheel, Delta: driver.Point{X: 50, Y: 100}}, []webNativeMouse{{mouseMove, 0, 0}, {mouseWheel, 0, uintptr(uint32(up))}, {mouseHorizontalWheel, 0, 60}}},
 	} {
 		got, ok := webNativeMouseEvents(tc.in)

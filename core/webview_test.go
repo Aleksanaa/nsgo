@@ -383,6 +383,16 @@ func TestSendInputHoldsFeaturesAndDrags(t *testing.T) {
 	if len(got) != 4 || !got[0].Modifiers.Platform || got[1].Kind != WebInputDown || got[2].Kind != WebInputMove || got[2].Button != MouseButtonLeft || got[3].Kind != WebInputUp {
 		t.Fatalf("drag sent %+v", got)
 	}
+	// A WebUp with no Button releases the one WebDown pressed.
+	h.tree.SetEnvironment(Environment{CanSendInput: true, WebInputFeatures: driver.WebInputFeatureButtons | driver.WebInputFeatureDrag})
+	secondDown := WebDown(1, 2)
+	secondDown.Button = MouseButtonRight
+	ref.SendInput(secondDown)
+	ref.SendInput(WebUp(1, 2))
+	if got := sent(); len(got) != 2 || got[1].Kind != WebInputUp || got[1].Button != MouseButtonRight {
+		t.Fatalf("secondary drag's release sent %+v", got)
+	}
+	h.tree.SetEnvironment(Environment{CanSendInput: true, WebInputFeatures: driver.WebInputFeatureKeyModifiers | driver.WebInputFeatureDrag})
 	// A move after the drag hovers, which this environment refuses.
 	ref.SendInput(WebMove(6, 6))
 	if got := sent(); len(got) != 0 {
