@@ -105,9 +105,13 @@ func SetAutomaticChecks(cx *core.Scope, on bool) {
 	}
 }
 
-// SetChannel persists the release channel the user opts into, such as "beta", or "" for the default stream. Checks then offer the appcast's items whose sparkle:channel is name besides those with none, as Sparkle does. Sparkle keeps it in the app's user defaults and allows it through its delegate, from its next check; WinSparkle, which reads no sparkle:channel, reads the channel's own appcast (appcast-<target>-<name>.xml beside the default one) from the next launch; Linux and Android keep it in the updater's private partition. Store, development and disabled builds, Apple App Store builds and platforms without an appcast have no release channels: they ignore it and report "".
+// SetChannel persists the release channel the user opts into, such as "beta", or "" for the default stream. Checks then offer the appcast's items whose sparkle:channel is name besides those with none, as Sparkle does. Sparkle keeps it in the app's user defaults and allows it through its delegate, from its next check; WinSparkle, which reads no sparkle:channel, reads the channel's own appcast (appcast-<target>-<name>.xml beside the default one) from the next launch; Linux and Android keep it in the updater's private partition. name takes the letters, digits, periods, hyphens and underscores nsgo build's -release-channel accepts; SetChannel logs and ignores any other name. Store, development and disabled builds, Apple App Store builds and platforms without an appcast have no release channels: they ignore it and report "".
 func SetChannel(cx *core.Scope, name string) {
 	name = strings.TrimSpace(name)
+	if name != "" && !validChannel(name) {
+		log.Printf("updater: release channel %q: use letters, digits, periods, hyphens and underscores", name)
+		return
+	}
 	s := core.UpdaterStatus(cx)
 	if !releaseChannels(cx, s) {
 		return
@@ -127,6 +131,20 @@ func SetChannel(cx *core.Scope, name string) {
 	if err != nil {
 		log.Printf("updater: %v", err)
 	}
+}
+
+// validChannel reports whether name is a channel nsgo build's -release-channel accepts: a letter or digit, then letters, digits, periods, hyphens and underscores, since WinSparkle's channel names its appcast's file. SetChannel refuses other names, which no release could be published on.
+func validChannel(name string) bool {
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		switch {
+		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9':
+		case i > 0 && (c == '.' || c == '-' || c == '_'):
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // releaseChannels reports whether s's updater reads an appcast, where release channels and phased rollouts apply: Sparkle, WinSparkle, and the direct Linux and Android reader. Apple App Store builds, which report ManagedPage and keep their preferences in the partition, look the app up in the store instead.

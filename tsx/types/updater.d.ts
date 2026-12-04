@@ -86,8 +86,6 @@ export declare function setAutomaticChecks(on: boolean): void;
 export declare function setAutomaticDownloads(on: boolean): void;
 
 /**
- * Persists the release channel the user opts into, such as `"beta"`, or null
- * for the default stream, as Go's `updater.SetChannel` does: checks then also
- * offer the appcast's items of that `sparkle:channel`.
+ * Persists the release channel the user opts into, such as `"beta"`, or null for the default stream, as Go's `updater.SetChannel` does: checks then also offer the appcast's items of that `sparkle:channel`. A name other than letters, digits, periods, hyphens and underscores, as `nsgo build`'s `-release-channel` takes, is logged and ignored.
  */
 export declare function setChannel(name: string | null): void;

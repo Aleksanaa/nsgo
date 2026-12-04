@@ -108,6 +108,29 @@ func TestChannelIgnoredInAppStoreBuilds(t *testing.T) {
 	}
 }
 
+func TestChannelRefusesNamesBuildRefuses(t *testing.T) {
+	seen := new(updater.State)
+	names := []string{"beta.1_rc-2", "../beta", "beta/1", "-beta", "beta 1", "bêta"}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		cx.Effect(func() { *seen = updater.Status(cx) })
+		var buttons []core.Node
+		for _, name := range names {
+			buttons = append(buttons, base.Button{OnPress: func(core.PressEvent) { updater.SetChannel(cx, name) }, Children: []core.Node{core.Text{Content: "set " + name}}})
+		}
+		return core.View{Children: buttons}
+	}, nsgotest.UpdaterState(core.UpdaterState{Managed: core.UpdaterSelf}))
+	app.Press("text:set " + names[0])
+	if seen.Channel != names[0] {
+		t.Fatalf("Status().Channel = %q, want %q", seen.Channel, names[0])
+	}
+	for _, name := range names[1:] {
+		app.Press("text:set " + name)
+		if seen.Channel != names[0] {
+			t.Errorf("SetChannel(%q) changed the channel to %q", name, seen.Channel)
+		}
+	}
+}
+
 func TestDailyChecksFollowTheConfiguredInterval(t *testing.T) {
 	app, _ := channelApp(t, core.UpdaterState{Managed: core.UpdaterSelf, AutomaticChecks: true, CheckInterval: 6 * time.Hour})
 	app.Press("text:daily")
