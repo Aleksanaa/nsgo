@@ -269,6 +269,8 @@ jobs:
         run: xvfb-run -a go tool nsgo test -target linux ./internal/testhost/testdata/soundlimits
       - name: Test headless photo pick answers
         run: go tool nsgo test ./internal/testhost/testdata/pick
+      - name: Test headless permission answers
+        run: go tool nsgo test ./internal/testhost/testdata/permissions
       - name: Test headless network state
         run: go tool nsgo test ./internal/testhost/testdata/network
       - name: Test that pull PCM audio is unsupported headless
@@ -278,6 +280,11 @@ jobs:
           GDK_BACKEND: x11
           GSK_RENDERER: cairo
         run: xvfb-run -a go tool nsgo test -target linux ./internal/testhost/testdata/pick
+      - name: Test permission answers on a target
+        env:
+          GDK_BACKEND: x11
+          GSK_RENDERER: cairo
+        run: xvfb-run -a go tool nsgo test -target linux ./internal/testhost/testdata/permissions
       - name: Test native audio playback controls
         env:
           GDK_BACKEND: x11
@@ -884,6 +891,8 @@ jobs:
           go tool nsgo test -target macos ./internal/testhost/testdata/webhistory
       - name: Test native photo pick answers
         run: go tool nsgo test -target macos ./internal/testhost/testdata/pick
+      - name: Test permission answers on a target
+        run: go tool nsgo test -target macos ./internal/testhost/testdata/permissions
       - name: Test native window visibility
         run: go tool nsgo test -target macos -run '^(TestWindowStateReadsNativeVisibility|TestWindowOpensMaximized|TestWindowOpensWithHiddenTitleBar)$' ./internal/testhost/testdata/windowstate
       - name: Test native radio and tab focus
@@ -1089,6 +1098,8 @@ jobs:
           go tool nsgo test -target windows ./internal/testhost/testdata/webhistory
       - name: Test native photo pick answers
         run: go tool nsgo test -target windows ./internal/testhost/testdata/pick
+      - name: Test permission answers on a target
+        run: go tool nsgo test -target windows ./internal/testhost/testdata/permissions
       - name: Test native raised sound limits
         run: go tool nsgo test -target windows ./internal/testhost/testdata/soundlimits
       - name: Test native video controls and retained playback
