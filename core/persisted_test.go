@@ -120,3 +120,24 @@ func TestPersistedSetReportsAFullStorage(t *testing.T) {
 		t.Fatal("an unencodable value stored")
 	}
 }
+
+func TestPersistedGetUntrackedDoesNotSubscribe(t *testing.T) {
+	cx := testRoot(RootOptions{})
+	p := NewPersisted(cx, "view", "list", PersistOptions{})
+	query := NewSignal(cx, "")
+	tracked, untracked := 0, 0
+	var mode string
+	cx.renderEffect(func() { p.Get(); tracked++ })
+	cx.renderEffect(func() { query.Get(); mode = p.GetUntracked(); untracked++ })
+
+	if err := p.Set("grid"); err != nil {
+		t.Fatal(err)
+	}
+	if p.GetUntracked() != "grid" || tracked != 2 || untracked != 1 || mode != "list" {
+		t.Fatalf("after a set: value %q, tracked runs %d, untracked runs %d, mode %q", p.GetUntracked(), tracked, untracked, mode)
+	}
+	query.Set("a")
+	if untracked != 2 || mode != "grid" {
+		t.Fatalf("after the query changed: untracked runs %d, mode %q", untracked, mode)
+	}
+}
