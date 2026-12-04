@@ -9,6 +9,7 @@ import (
 	"image/png"
 	"log"
 	"math"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -470,8 +471,8 @@ func taskbarProgress(p driver.TaskProgress) (state uintptr, completed int) {
 // toastMaxActions is how many buttons, and how many inputs, a toast takes; Windows refuses a toast with more.
 const toastMaxActions = 5
 
-// toastXML is a toast's content: its launch arguments, its title, its body, its actions and, when silent, no sound.
-func toastXML(n driver.Notification, launch string) string {
+// toastXML is a toast's content: its launch arguments, its title, its body, its actions and its sound: none when silent, else its file in an MSIX package, packaged, whose root holds the app's resources, or its ms-winsoundevent name, or the default.
+func toastXML(n driver.Notification, launch string, packaged bool) string {
 	esc := func(s string) string {
 		var b bytes.Buffer
 		_ = xml.EscapeText(&b, []byte(s))
@@ -512,8 +513,17 @@ func toastXML(n driver.Notification, launch string) string {
 		}
 		s.WriteString(`</actions>`)
 	}
-	if n.Silent {
+	switch {
+	case n.Silent:
 		s.WriteString(`<audio silent="true"/>`)
+	case n.Sound.File != "" && packaged:
+		s.WriteString(`<audio src="ms-appx:///` + esc((&url.URL{Path: n.Sound.File}).EscapedPath()) + `"/>`)
+	case n.Sound.Name != "":
+		name := n.Sound.Name
+		if !strings.HasPrefix(name, "ms-winsoundevent:") {
+			name = "ms-winsoundevent:" + name
+		}
+		s.WriteString(`<audio src="` + esc(name) + `"/>`)
 	}
 	return s.String() + `</toast>`
 }
@@ -532,7 +542,7 @@ func toastDocument(n driver.Notification, launch string) *comObject {
 	if io == nil {
 		return nil
 	}
-	content := hstring(toastXML(n, launch))
+	content := hstring(toastXML(n, launch, toasts.packaged))
 	hr = io.call(xmlDocumentIOLoadXML, content)
 	deleteHString(content)
 	io.release()

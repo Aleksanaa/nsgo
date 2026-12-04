@@ -321,7 +321,7 @@ func connect(opts Options) *surface {
 		in:       in,
 		out:      out,
 		started:  make(chan struct{}),
-		env:      driver.Environment{OS: driver.OSAndroid, HasWebView: true, ScheduledNotifications: true, NotificationActions: true, NotificationReply: true, Gamepads: true},
+		env:      driver.Environment{OS: driver.OSAndroid, HasWebView: true, ScheduledNotifications: true, NotificationActions: true, NotificationReply: true, NotificationSound: true, Gamepads: true},
 		main:     treeView{images: map[driver.NodeID]*imageView{}},
 		overlays: map[uint32]*overlay{},
 
@@ -2009,6 +2009,8 @@ func encode(w *writer, b *driver.MountBatch, first bool, requests []uint32, nati
 			w.u64(uint64(at))
 			w.byte(byte(n.Repeat))
 			w.str(notificationActionsJSON(n.Actions))
+			// The sound's file in the APK's assets, "" for the default.
+			w.str(n.Sound.File)
 		case driver.ItemCloseNotification:
 			w.str(it.Value)
 		case driver.ItemPickImages, driver.ItemTakePhoto:

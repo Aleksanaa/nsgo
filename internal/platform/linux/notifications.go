@@ -3,12 +3,14 @@
 package linux
 
 import (
+	"path/filepath"
 	"strings"
 	"sync"
 
 	"github.com/ebitengine/purego"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
 
 // System notifications through the desktop's notification server, org.freedesktop.Notifications on the session bus, which GNOME, KDE and the other desktops run: a notification of an app's ID replaces the server's one of that ID, its default action is its press, and its actions are the others, keyed "a:" and their ID, where the server lists "actions" in its capabilities. The first reply action is the server's inline reply where it lists "inline-reply", as KDE Plasma does, whose NotificationReplied signal brings the text. The server needs no permission, so the app may show them where one runs. The badge goes to launchers that follow Unity's LauncherEntry API; others show none.
@@ -300,8 +302,15 @@ func showNotice(bus uintptr, appID string, n driver.Notification) bool {
 	str := func(s string) uintptr { return gVariantNewString(cstr(s)) }
 	actions := []uintptr{str("default"), str("")}
 	hints := []uintptr{gVariantNewDictEntry(str("desktop-entry"), gVariantNewVariant(str(appID)))}
-	if n.Silent {
+	switch {
+	case n.Silent:
 		hints = append(hints, gVariantNewDictEntry(str("suppress-sound"), gVariantNewVariant(gVariantNewBoolean(1))))
+	case n.Sound.File != "":
+		// The server plays a file by its absolute path; the app's resources are where asset: paths resolve.
+		file := filepath.Join(imageload.ResourceRoot, filepath.FromSlash(n.Sound.File))
+		hints = append(hints, gVariantNewDictEntry(str("sound-file"), gVariantNewVariant(str(file))))
+	case n.Sound.Name != "":
+		hints = append(hints, gVariantNewDictEntry(str("sound-name"), gVariantNewVariant(str(n.Sound.Name))))
 	}
 	caps := notifyCapabilities()
 	var replyAction string

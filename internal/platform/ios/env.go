@@ -36,5 +36,6 @@ func applyCapabilities(env *driver.Environment, idiom driver.Idiom, c capabiliti
 	env.ScheduledNotifications = !tv && c.notifications
 	env.NotificationActions = !tv && c.notifications
 	env.NotificationReply = !tv && c.notifications
+	env.NotificationSound = !tv && c.notifications
 	env.CustomCursor = false
 }

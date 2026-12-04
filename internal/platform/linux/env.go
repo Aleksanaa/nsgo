@@ -136,6 +136,8 @@ func (w *window) environment() driver.Environment {
 		ScheduledNotifications: true,
 		NotificationActions:    notifyCapabilities()["actions"],
 		NotificationReply:      notifyCapabilities()["actions"] && notifyCapabilities()["inline-reply"],
+		// Its sound-file and sound-name hints, which servers that play sounds follow.
+		NotificationSound: true,
 
 		// X11 positions windows and asks its window manager for stacking; a Wayland compositor chooses both for an ordinary toplevel.
 		CanPlaceWindows:        w.canPlace(),

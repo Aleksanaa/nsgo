@@ -46,8 +46,10 @@ type Notification struct {
 	ID string
 	// Title and Body are its text.
 	Title, Body string
-	// Silent shows it without the system's sound or vibration.
+	// Silent shows it without the system's sound or vibration, whatever Sound says.
 	Silent bool
+	// Sound is the sound it plays, the system's default when zero, where Env.CanNotificationSound says the platform plays one of the app's; elsewhere it plays the default.
+	Sound NotificationSound
 	// At, when later than now (Scope.WallTime), schedules it to show then, where Env.CanScheduleNotifications says the platform does (whether the app runs or not on macOS, iOS, watchOS, Android and Windows, and while the app or page runs on Linux and the web); zero or earlier shows it at once.
 	At time.Time
 	// Repeat shows it again and again, at At's time of day, its clock reading in At's location, which the device keeps to in its own time zone, and for NotificationWeekly on At's weekday: first at the next such time after now, whatever At's date. It needs At.
@@ -75,6 +77,14 @@ type NotificationResponse struct {
 	Text string
 }
 
+// NotificationSound is the sound a notification plays (Notification.Sound): File where the platform plays the app's own files, else Name where it names its own sounds, else the system's default.
+type NotificationSound struct {
+	// File is a sound file in the app's resources, its path under resources/ as an asset: URL's ("sounds/approval.caf"): a .caf, .aiff or .wav of 30 seconds or less for macOS, iOS and watchOS, any file Android plays, and on Windows, only in an MSIX package, an .m4a, .mp3, .wav, .wma, .aac or .flac.
+	File string
+	// Name is a sound the platform names: one of Windows' ms-winsoundevent sounds ("Notification.Reminder"), or a name of the freedesktop sound naming specification on Linux ("message-new-instant"). Apple platforms and Android have none.
+	Name string
+}
+
 // NotificationRepeat is how often a scheduled notification shows (Notification.Repeat).
 type NotificationRepeat uint8
 
@@ -87,8 +97,8 @@ const (
 	NotificationWeekly
 )
 
-// ErrNotification is ShowNotification's error for a notification without an ID or a title, with a Repeat it does not know or no At to repeat, or with an action without an ID or a title or with another's ID.
-var ErrNotification = errors.New("nsgo: a notification needs an ID and a title, a repeated one a time, and each action an ID of its own and a title")
+// ErrNotification is ShowNotification's error for a notification without an ID or a title, with a Repeat it does not know or no At to repeat, with an action without an ID or a title or with another's ID, or with a Sound.File that is not a path in the app's resources.
+var ErrNotification = errors.New("nsgo: a notification needs an ID and a title, a repeated one a time, each action an ID of its own and a title, and a sound file a path in the app's resources")
 
 // NotificationPermission answers done with whether the app may show notifications, without asking the user. On macOS checking uses the notification center as asking does, so from then on the app's Dock badge shows only while the user allows its badges.
 func (cx *Scope) NotificationPermission(done func(NotificationPermission)) {
@@ -127,7 +137,7 @@ func (cx *Scope) notificationPermission(ask bool, done func(NotificationPermissi
 	})
 }
 
-// ShowNotification shows n, also while the app is in front, or schedules it for its At or Repeat, and answers done, when not nil, with whether the system took it: false without the permission, and for a scheduled one where Env.CanScheduleNotifications is false. It returns ErrNotification, calling no done, for n without an ID or a title, with a Repeat but no At, or with an action without an ID or a title or with another's ID.
+// ShowNotification shows n, also while the app is in front, or schedules it for its At or Repeat, and answers done, when not nil, with whether the system took it: false without the permission, and for a scheduled one where Env.CanScheduleNotifications is false. It returns ErrNotification, calling no done, for n without an ID or a title, with a Repeat but no At, with an action without an ID or a title or with another's ID, or with a Sound.File that is not a path in the app's resources.
 func (cx *Scope) ShowNotification(n Notification, done func(shown bool)) error {
 	if n.ID == "" || n.Title == "" || n.Repeat > NotificationWeekly || n.Repeat != NotificationOnce && n.At.IsZero() {
 		return ErrNotification
@@ -138,6 +148,11 @@ func (cx *Scope) ShowNotification(n Notification, done func(shown bool)) error {
 			return ErrNotification
 		}
 		actions[i] = driver.NotificationAction(a)
+	}
+	if f := n.Sound.File; f != "" {
+		if p, err := assetPath("asset:" + f); err != nil || p != f {
+			return ErrNotification
+		}
 	}
 	answer := func(shown bool) {
 		if done != nil {
@@ -150,6 +165,9 @@ func (cx *Scope) ShowNotification(n Notification, done func(shown bool)) error {
 		return nil
 	}
 	dn := driver.Notification{ID: n.ID, Title: n.Title, Body: n.Body, Silent: n.Silent, Repeat: driver.NotificationRepeat(n.Repeat)}
+	if !n.Silent {
+		dn.Sound = driver.NotificationSound(n.Sound)
+	}
 	if len(actions) > 0 {
 		dn.Actions = actions
 	}

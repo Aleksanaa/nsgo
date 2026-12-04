@@ -29,6 +29,7 @@ type persistedToast struct {
 	Title   string                      `json:"title"`
 	Body    string                      `json:"body,omitempty"`
 	Silent  bool                        `json:"silent,omitempty"`
+	Sound   driver.NotificationSound    `json:"sound,omitzero"`
 	At      time.Time                   `json:"at"`
 	Repeat  driver.NotificationRepeat   `json:"repeat"`
 	Hour    int                         `json:"hour"`
@@ -46,6 +47,7 @@ func (p persistedToast) notification() driver.Notification {
 		Title:   p.Title,
 		Body:    p.Body,
 		Silent:  p.Silent,
+		Sound:   p.Sound,
 		At:      p.At,
 		Repeat:  p.Repeat,
 		Actions: p.Actions,
@@ -127,6 +129,7 @@ func (m *toastRepeatManager) Schedule(n driver.Notification) bool {
 		Title:   n.Title,
 		Body:    n.Body,
 		Silent:  n.Silent,
+		Sound:   n.Sound,
 		At:      scheduledAt,
 		Repeat:  n.Repeat,
 		Hour:    h,

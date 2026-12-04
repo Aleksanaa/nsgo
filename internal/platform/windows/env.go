@@ -140,6 +140,8 @@ func (w *window) environment() driver.Environment {
 		// A toast's buttons and text inputs.
 		NotificationActions: true,
 		NotificationReply:   true,
+		// A toast's ms-winsoundevent sounds, and in an MSIX package its files.
+		NotificationSound: true,
 
 		// An embedding host owns its window, and the app's own surface and a tray icon's show in none, as on macOS.
 		CanQuickLook:      w.showsOwnWindow(),

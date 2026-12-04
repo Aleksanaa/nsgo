@@ -26,6 +26,23 @@ err := cx.ShowNotification(core.Notification{ID: "sync", Title: "Synced", Body: 
 cx.CloseNotification("sync")
 ```
 
+`Sound` picks what a notification plays instead of the system's default, so the user tells events apart without looking: `File`, a sound file under `resources/`, by its path there (`"sounds/approval.caf"`), or `Name`, a sound the platform names. The system plays it as it shows the notification, also one scheduled with `At` while the app does not run, and leaves it out where Focus or Do Not Disturb keeps the notification quiet; `Silent` wins over it.
+
+```go
+cx.ShowNotification(core.Notification{ID: "approval:42", Title: "Approval needed",
+	Sound: core.NotificationSound{File: "sounds/approval.caf", Name: "Notification.Reminder"}}, nil)
+```
+
+| Platform | `File` | `Name` |
+| --- | --- | --- |
+| macOS, iOS, watchOS (in an app bundle) | `.caf`, `.aiff` or `.wav`, 30 seconds or less | no |
+| Android | any file it plays, as the sound of a channel of the file's own, named after it, which the user can change in the system's settings | no |
+| Windows | in an MSIX package only: `.m4a`, `.mp3`, `.wav`, `.wma`, `.aac` or `.flac` | `ms-winsoundevent` sounds (`Notification.Reminder`, `Notification.SMS`) |
+| Linux | where the notification server plays sounds, through the `sound-file` hint | [freedesktop sound names](https://specifications.freedesktop.org/sound-naming-spec/latest/) (`message-new-instant`), through `sound-name` |
+| tvOS, the web, mini programs | no | no |
+
+A platform without the one given plays its default; set both to cover Windows outside a package. `cx.Env().CanNotificationSound()` says whether `Sound` plays here, and `ShowNotification` returns `core.ErrNotification` for a `File` that is not a path under `resources/`. Tests read the sound asked for in `app.Notifications`.
+
 `cx.CloseNotifications` removes every notification the app showed and cancels those it scheduled. On macOS, iOS, watchOS, Windows and Android that includes those earlier runs left in Notification Center, Action Center or the shade; on Linux and the web it reaches only those this run showed or scheduled. Call it as the app comes to the front when its window shows what they told:
 
 ```go

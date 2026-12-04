@@ -650,7 +650,9 @@ func readEnvironmentCapabilities(r *reader) (driver.Environment, byte, byte) {
 		// Its notifications' actions, a reply's text through RemoteInput.
 		NotificationActions: true,
 		NotificationReply:   true,
-		Gamepads:            true,
+		// A notification channel of each sound file's.
+		NotificationSound: true,
+		Gamepads:          true,
 	}
 	flags := r.byte()
 	env.Dark = flags&1 != 0

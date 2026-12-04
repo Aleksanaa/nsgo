@@ -33,7 +33,7 @@ func TestToastXMLActions(t *testing.T) {
 		{ID: "reply", Title: "Reply", Reply: true, ReplyPlaceholder: "Say \"why\""},
 		{ID: "4", Title: "4"}, {ID: "5", Title: "5"}, {ID: "6", Title: "6"},
 	}}
-	if err := xml.Unmarshal([]byte(toastXML(n, launch)), &toast); err != nil {
+	if err := xml.Unmarshal([]byte(toastXML(n, launch, false)), &toast); err != nil {
 		t.Fatal(err)
 	}
 	if toast.ButtonStyle != "true" || len(toast.Actions) != toastMaxActions || len(toast.Inputs) != 1 {

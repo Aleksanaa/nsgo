@@ -300,3 +300,31 @@ func TestNotificationActionsReachTheirHandlers(t *testing.T) {
 		t.Errorf("responses %+v, presses %v, notifications %+v", got, pressed, app.Notifications)
 	}
 }
+
+func TestNotificationSoundIsRecordedAndSilentWins(t *testing.T) {
+	var scope *core.Scope
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		scope = cx
+		return core.View{}
+	})
+	scope.RequestNotificationPermission(nil)
+	app.Settle()
+	approval := core.NotificationSound{File: "sounds/approval.caf", Name: "Notification.Reminder"}
+	for _, n := range []core.Notification{
+		{ID: "approval", Title: "Approval needed", Sound: approval},
+		{ID: "quiet", Title: "Done", Silent: true, Sound: approval},
+	} {
+		if err := scope.ShowNotification(n, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	app.Settle()
+	if len(app.Notifications) != 2 || app.Notifications[0].Sound != approval || app.Notifications[1].Sound != (core.NotificationSound{}) {
+		t.Errorf("notifications %+v", app.Notifications)
+	}
+	for _, file := range []string{"../approval.caf", "/sounds/a.caf", `sounds\a.caf`, "sounds/a.caf?x", "."} {
+		if err := scope.ShowNotification(core.Notification{ID: "x", Title: "X", Sound: core.NotificationSound{File: file}}, nil); !errors.Is(err, core.ErrNotification) {
+			t.Errorf("sound file %q: %v", file, err)
+		}
+	}
+}

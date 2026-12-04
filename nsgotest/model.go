@@ -958,7 +958,7 @@ func (a *App) apply(b *driver.MountBatch) {
 			shown := a.notificationPermission() == core.NotificationsGranted
 			if shown {
 				d := it.Notification
-				n := core.Notification{ID: d.ID, Title: d.Title, Body: d.Body, Silent: d.Silent, At: d.At, Repeat: core.NotificationRepeat(d.Repeat)}
+				n := core.Notification{ID: d.ID, Title: d.Title, Body: d.Body, Silent: d.Silent, Sound: core.NotificationSound(d.Sound), At: d.At, Repeat: core.NotificationRepeat(d.Repeat)}
 				for _, a := range d.Actions {
 					n.Actions = append(n.Actions, core.NotificationAction(a))
 				}

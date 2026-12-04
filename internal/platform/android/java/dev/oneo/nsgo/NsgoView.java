@@ -4222,8 +4222,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 long at = in.readLong();
                 int repeat = in.readUnsignedByte();
                 String actions = Protocol.readString(in);
-                boolean shown = at == 0 ? Notifications.showNow(getContext(), activity(), nid, title, body, silent, actions)
-                        : Notifications.schedule(getContext(), nid, title, body, silent, actions, at, repeat);
+                String sound = Protocol.readString(in);
+                boolean shown = at == 0 ? Notifications.showNow(getContext(), activity(), nid, title, body, silent, actions, sound)
+                        : Notifications.schedule(getContext(), nid, title, body, silent, actions, sound, at, repeat);
                 event(Protocol.EVENT_NOTIFICATION, 0, count, 0, 0, "", 0, 0, 0, 0, 0, 0, 0, null, 0, 0, false, "", shown);
                 break;
             }

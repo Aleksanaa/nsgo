@@ -57,6 +57,7 @@ type Env struct {
 	scheduled               *Signal[bool]
 	notificationActions     *Signal[bool]
 	notificationReply       *Signal[bool]
+	notificationSound       *Signal[bool]
 	transparent, taskbar    *Signal[bool]
 	excludeCapture          *Signal[bool]
 	fontScale, ratio        *Signal[float32]
@@ -169,6 +170,7 @@ func newEnv(cx *Scope, app *Env) *Env {
 		scheduled:           NewSignal(cx, false),
 		notificationActions: NewSignal(cx, false),
 		notificationReply:   NewSignal(cx, false),
+		notificationSound:   NewSignal(cx, false),
 		transparent:         NewSignal(cx, false),
 		taskbar:             NewSignal(cx, false),
 		excludeCapture:      NewSignal(cx, false),
@@ -324,6 +326,7 @@ func (e *Env) set(v Environment) {
 	e.scheduled.Set(v.ScheduledNotifications)
 	e.notificationActions.Set(v.NotificationActions)
 	e.notificationReply.Set(v.NotificationReply)
+	e.notificationSound.Set(v.NotificationSound)
 	e.transparent.Set(v.CanMakeWindowsTransparent)
 	e.taskbar.Set(v.CanSkipTaskbar)
 	e.excludeCapture.Set(v.CanExcludeFromCapture)
@@ -574,6 +577,9 @@ func (e *Env) CanNotificationActions() bool { return e.notificationActions.Get()
 
 // CanNotificationReply reports whether a reply action (NotificationAction.Reply) takes typed text: on macOS, iOS and watchOS in an app bundle, Android, Windows, and Linux where the notification server lists "inline-reply" in its capabilities, as KDE Plasma's does. Elsewhere a reply action is a plain button, whose Text is "".
 func (e *Env) CanNotificationReply() bool { return e.notificationReply.Get() }
+
+// CanNotificationSound reports whether a Notification's Sound plays: its File on macOS, iOS and watchOS in an app bundle, Android and Linux, and on Windows only in an MSIX package, its Name on Windows and Linux. Elsewhere (tvOS, the web and mini programs) a notification plays the system's default sound, if any.
+func (e *Env) CanNotificationSound() bool { return e.notificationSound.Get() }
 
 // CanMakeWindowsTransparent reports whether the scope's desktop window shows what is behind it while transparent (WindowOptions.Transparent, SetWindowTransparent): the core's part of desktop.CanMakeWindowsTransparent, which apps use.
 func (e *Env) CanMakeWindowsTransparent() bool { return e.transparent.Get() }

@@ -26,6 +26,23 @@ err := cx.ShowNotification(core.Notification{ID: "sync", Title: "已同步", Bod
 cx.CloseNotification("sync")
 ```
 
+`Sound` 选择通知播放的声音，代替系统默认声音，让用户不看屏幕也能分辨事件：`File` 是 `resources/` 下的声音文件，写它在那里的路径（`"sounds/approval.caf"`）；`Name` 是平台自己命名的声音。系统在显示通知时播放它，应用未运行时用 `At` 定时的通知也一样，并在专注模式或勿扰模式让通知静音时不播放；`Silent` 优先于它。
+
+```go
+cx.ShowNotification(core.Notification{ID: "approval:42", Title: "需要批准",
+	Sound: core.NotificationSound{File: "sounds/approval.caf", Name: "Notification.Reminder"}}, nil)
+```
+
+| 平台 | `File` | `Name` |
+| --- | --- | --- |
+| macOS、iOS、watchOS（在应用包中） | `.caf`、`.aiff` 或 `.wav`，不超过 30 秒 | 不支持 |
+| Android | 系统能播放的文件，作为以该文件命名的专属通知渠道的声音，用户可以在系统设置中更改 | 不支持 |
+| Windows | 仅在 MSIX 包中：`.m4a`、`.mp3`、`.wav`、`.wma`、`.aac` 或 `.flac` | `ms-winsoundevent` 声音（`Notification.Reminder`、`Notification.SMS`） |
+| Linux | 通知服务器播放声音时，通过 `sound-file` 提示 | [freedesktop 声音名称](https://specifications.freedesktop.org/sound-naming-spec/latest/)（`message-new-instant`），通过 `sound-name` |
+| tvOS、Web、小程序 | 不支持 | 不支持 |
+
+平台不支持所给的那一项时播放默认声音；两项都设置，可以覆盖未打包的 Windows。`cx.Env().CanNotificationSound()` 说明当前平台是否播放 `Sound`；对于不是 `resources/` 下路径的 `File`，`ShowNotification` 返回 `core.ErrNotification`。测试在 `app.Notifications` 中读取请求的声音。
+
 `cx.CloseNotifications` 移除应用显示过的所有通知，并取消它定时的通知。在 macOS、iOS、watchOS、Windows 和 Android 上，这也包括之前运行留在通知中心、操作中心或通知栏里的通知；在 Linux 和 Web 上，它只能移除或取消本次运行显示和定时的通知。应用的窗口已经显示了通知所说的内容时，在应用回到前台时调用它：
 
 ```go

@@ -534,6 +534,7 @@ func NoBiometric(it *MountItem) Event {
 type Notification struct {
 	ID, Title, Body string
 	Silent          bool
+	Sound           NotificationSound
 	At              time.Time
 	Repeat          NotificationRepeat
 	Actions         []NotificationAction
@@ -550,6 +551,11 @@ type NotificationAction struct {
 // NotificationResponse is EventNotificationPress's Data when the user chose one of the notification's actions: its ID, and the text typed into a reply action.
 type NotificationResponse struct {
 	ActionID, Text string
+}
+
+// NotificationSound is the sound a notification plays, as core's: File, a slash-separated path in the app's resources, or Name, the platform's own sound, both empty for the default.
+type NotificationSound struct {
+	File, Name string
 }
 
 // NotificationRepeat is how a scheduled notification shows again, as core's.

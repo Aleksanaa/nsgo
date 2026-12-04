@@ -12,11 +12,21 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.drawable.Icon;
+import android.media.AudioAttributes;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.service.notification.StatusBarNotification;
+import android.webkit.MimeTypeMap;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.lang.ref.WeakReference;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Calendar;
 import java.util.Map;
 import org.json.JSONArray;
@@ -34,6 +44,8 @@ import org.json.JSONObject;
  *
  * A notification's actions are its buttons, whose presses are broadcasts to NotificationReceiver, a reply's with a RemoteInput: they reach the running Go process without bringing the app's activity back, and while the app does not run they wait in its preferences until it next starts.
  *
+ * A notification with a sound of the app's, a file in its assets, goes to a channel of that sound's, as a channel's sound is the system's to keep: the file is copied out of the APK into the app's files and handed to the system UI, which plays it, through FileProvider.
+ *
  * A notification scheduled for later is kept in the app's preferences and shown by an AlarmManager alarm, which NotificationReceiver hears without starting the app's Go: inexact by default, as setAndAllowWhileIdle may defer it within Doze's windows, and exact where the app's manifest asks for SCHEDULE_EXACT_ALARM or USE_EXACT_ALARM and the system lets it. A repeated one sets its next alarm as it shows. Android forgets alarms on a reboot and a force stop, so the receiver sets them again after a boot and the runtime as the app starts.
  */
 final class Notifications {
@@ -43,7 +55,7 @@ final class Notifications {
     static final int PERMISSION_REQUEST = 0x6e79;
     /** The extra of the intent a press starts the activity with: the notification's ID. */
     static final String EXTRA = "dev.oneo.nsgo.notification";
-    private static final String CHANNEL = "nsgo", SILENT = "nsgo.silent";
+    private static final String CHANNEL = "nsgo", SILENT = "nsgo.silent", SOUND = "nsgo.sound.";
     private static final String PREFS = "nsgo.notifications", ASKED = "asked";
     /** The preferences the scheduled notifications are kept in, by ID, and the action of their alarms' broadcasts. */
     private static final String PENDING = "nsgo.notifications.pending";
@@ -111,16 +123,17 @@ final class Notifications {
     }
 
     /** Shows a notification now, replacing one of its ID, shown or scheduled; whether the system took it. */
-    static boolean showNow(Context context, Activity activity, String id, String title, String body, boolean silent, String actions) {
+    static boolean showNow(Context context, Activity activity, String id, String title, String body, boolean silent, String actions, String sound) {
         unschedule(context, id);
-        return show(context, activity, id, title, body, silent, actions);
+        return show(context, activity, id, title, body, silent, actions, sound);
     }
 
     /** Shows a notification, replacing one of its ID; whether the system took it. */
-    static boolean show(Context context, Activity activity, String id, String title, String body, boolean silent, String actions) {
+    static boolean show(Context context, Activity activity, String id, String title, String body, boolean silent, String actions, String sound) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null || permission(context) != Protocol.NOTIFICATIONS_GRANTED) return false;
-        String channel = silent ? SILENT : CHANNEL;
+        String channel = silent ? SILENT : soundChannel(context, manager, sound);
+        if (channel == null) channel = CHANNEL;
         if (manager.getNotificationChannel(channel) == null) {
             NotificationChannel c = new NotificationChannel(channel, silent ? "Silent notifications" : "Notifications",
                     silent ? NotificationManager.IMPORTANCE_LOW : NotificationManager.IMPORTANCE_DEFAULT);
@@ -160,18 +173,20 @@ final class Notifications {
         }
         for (StatusBarNotification shown : manager.getActiveNotifications()) {
             String channel = shown.getNotification().getChannelId();
-            if (CHANNEL.equals(channel) || SILENT.equals(channel)) manager.cancel(shown.getTag(), shown.getId());
+            if (CHANNEL.equals(channel) || SILENT.equals(channel) || channel != null && channel.startsWith(SOUND)) {
+                manager.cancel(shown.getTag(), shown.getId());
+            }
         }
     }
 
     /**
      * Schedules a notification to show at at, in Unix milliseconds, and again each day or week after as repeat says, replacing a scheduled one of its ID; whether the system took it, which needs the permission now.
      */
-    static boolean schedule(Context context, String id, String title, String body, boolean silent, String actions, long at, int repeat) {
+    static boolean schedule(Context context, String id, String title, String body, boolean silent, String actions, String sound, long at, int repeat) {
         if (permission(context) != Protocol.NOTIFICATIONS_GRANTED) return false;
         JSONObject n = new JSONObject();
         try {
-            n.put("title", title).put("body", body).put("silent", silent).put("actions", actions).put("at", at).put("repeat", repeat);
+            n.put("title", title).put("body", body).put("silent", silent).put("actions", actions).put("sound", sound).put("at", at).put("repeat", repeat);
         } catch (JSONException e) {
             return false;
         }
@@ -197,7 +212,7 @@ final class Notifications {
     static void fire(Context context, String id) {
         JSONObject n = scheduled(context, id);
         if (n == null) return;
-        show(context, null, id, n.optString("title"), n.optString("body"), n.optBoolean("silent"), n.optString("actions"));
+        show(context, null, id, n.optString("title"), n.optString("body"), n.optBoolean("silent"), n.optString("actions"), n.optString("sound"));
         next(context, id, n, System.currentTimeMillis());
     }
 
@@ -361,6 +376,57 @@ final class Notifications {
         } catch (JSONException e) {
             // Unreadable responses are dropped.
         }
+    }
+
+    /**
+     * The channel of the sound file in the app's assets, made the first time with the file's sound and named after the file, or null for no file or one the app does not ship, which plays the default. The system UI plays the file, which FileProvider serves it from a copy in the app's files, written again after the app's updates.
+     */
+    private static String soundChannel(Context context, NotificationManager manager, String sound) {
+        if (sound == null || sound.isEmpty()) return null;
+        String channel;
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(sound.getBytes(StandardCharsets.UTF_8));
+            StringBuilder b = new StringBuilder(SOUND);
+            for (int i = 0; i < 8; i++) b.append(String.format("%02x", hash[i]));
+            channel = b.toString();
+        } catch (NoSuchAlgorithmException e) {
+            return null;
+        }
+        Uri uri;
+        try {
+            uri = soundUri(context, sound);
+        } catch (IOException | PackageManager.NameNotFoundException e) {
+            return null;
+        }
+        if (manager.getNotificationChannel(channel) == null) {
+            String name = sound.substring(sound.lastIndexOf('/') + 1);
+            if (name.lastIndexOf('.') > 0) name = name.substring(0, name.lastIndexOf('.'));
+            NotificationChannel c = new NotificationChannel(channel, name, NotificationManager.IMPORTANCE_DEFAULT);
+            c.setSound(uri, new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+            manager.createNotificationChannel(c);
+        }
+        return channel;
+    }
+
+    /** The URI the system UI reads the sound file path of the app's assets through. */
+    private static Uri soundUri(Context context, String path) throws IOException, PackageManager.NameNotFoundException {
+        File copy = new File(context.getFilesDir(), "nsgo-sounds/" + path);
+        long updated = context.getPackageManager().getPackageInfo(context.getPackageName(), 0).lastUpdateTime;
+        if (!copy.exists() || copy.lastModified() < updated) {
+            copy.getParentFile().mkdirs();
+            File tmp = new File(copy.getPath() + ".tmp");
+            try (InputStream in = context.getAssets().open(path); OutputStream out = new FileOutputStream(tmp)) {
+                byte[] buf = new byte[64 * 1024];
+                for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+            }
+            if (!tmp.renameTo(copy)) throw new IOException("cannot keep " + copy);
+        }
+        String ext = MimeTypeMap.getFileExtensionFromUrl(copy.getName());
+        String mime = ext == null ? null : MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext.toLowerCase(java.util.Locale.ROOT));
+        Uri uri = FileProvider.uri(context, copy, copy.getName(), mime != null ? mime : "audio/*");
+        context.grantUriPermission("com.android.systemui", uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        return uri;
     }
 
     /**

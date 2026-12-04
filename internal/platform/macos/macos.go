@@ -1369,6 +1369,7 @@ func (s *surface) environment() driver.Environment {
 		ScheduledNotifications: apple.NotificationsAvailable(),
 		NotificationActions:    apple.NotificationsAvailable(),
 		NotificationReply:      apple.NotificationsAvailable(),
+		NotificationSound:      apple.NotificationsAvailable(),
 
 		// An embedding host owns its window.
 		CanSetWindowLevel: !s.embedded && s.window != 0,

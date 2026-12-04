@@ -175,7 +175,7 @@ func NotificationPermission(ask bool, answer func(int)) {
 	asked.Release()
 }
 
-// NotificationsAvailable reports whether the process has a notification center, which also shows the notifications it schedules after the process ends, and their actions: Environment.ScheduledNotifications, NotificationActions and NotificationReply. It leaves the center untouched, as the environment is read before the app uses notifications.
+// NotificationsAvailable reports whether the process has a notification center, which also shows the notifications it schedules after the process ends, their actions, and plays their sounds from the bundle: Environment.ScheduledNotifications, NotificationActions, NotificationReply and NotificationSound. It leaves the center untouched, as the environment is read before the app uses notifications.
 func NotificationsAvailable() bool { return hasNotificationCenter() }
 
 // ShowNotification shows n, or schedules it for its At, replacing a notification of its ID, delivered or pending, and answers with whether the center took it: not without the permission. answer runs on any goroutine.
@@ -189,7 +189,7 @@ func ShowNotification(n driver.Notification, answer func(bool)) {
 	content.Send(sel("setTitle:"), NSString(n.Title))
 	content.Send(sel("setBody:"), NSString(n.Body))
 	if !n.Silent {
-		content.Send(sel("setSound:"), objc.ID(Class("UNNotificationSound")).Send(sel("defaultSound")))
+		content.Send(sel("setSound:"), notificationSound(n.Sound))
 	}
 	add := func() {
 		request := objc.ID(Class("UNNotificationRequest")).Send(sel("requestWithIdentifier:content:trigger:"),
@@ -269,6 +269,14 @@ func notificationCategory(id string, actions []driver.NotificationAction) objc.I
 	none := objc.ID(Class("NSArray")).Send(sel("array"))
 	return objc.ID(Class("UNNotificationCategory")).Send(sel("categoryWithIdentifier:actions:intentIdentifiers:options:"),
 		NSString(id), list, none, uint(0)).Send(sel("retain"))
+}
+
+// notificationSound is the sound of a notification that plays one: its file, which the center finds by its path in the bundle's resources, the resource root asset: paths resolve against, else the default. Apple's platforms name no system sounds for notifications.
+func notificationSound(s driver.NotificationSound) objc.ID {
+	if s.File != "" {
+		return objc.ID(Class("UNNotificationSound")).Send(sel("soundNamed:"), NSString(s.File))
+	}
+	return objc.ID(Class("UNNotificationSound")).Send(sel("defaultSound"))
 }
 
 // notificationTrigger is when the center shows n: nil for now, an interval's trigger for one At, and for a repeated one a calendar trigger matching At's time of day, and its weekday for a weekly one, in the device's time zone as it changes.
