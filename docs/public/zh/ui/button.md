@@ -45,6 +45,12 @@ ui.IconButton{Icon: lucide.Trash, Label: "删除", Variant: ui.IconButtonGhost, 
 ui.Button{Text: "正在保存…", Disabled: saving.Get, OnPress: save}
 ```
 
+`Shortcut` 在文字后面按平台的写法显示按下按钮的快捷键（macOS 上是 `⌘↩`，其他平台是 `Ctrl+Enter`），触屏上不显示。设置后文字只占一行，行宽不够时省略的是文字，快捷键始终完整显示。快捷键由应用自己绑定。
+
+```go
+ui.Button{Text: "发送给 " + agent, Shortcut: "mod+enter", Variant: ui.ButtonPrimary, Flex: 1, Style: core.Style{MinWidth: core.Pt(0)}, OnPress: send}
+```
+
 `Disabled` 接受一个函数，所以按钮可以跟随 signal：禁用的按钮既不接受按压也不获得键盘焦点，它的外观是禁用状态，而不是应用挑选的颜色。
 
 `Busy` 用于仍在进行的操作。它返回 true 时，按钮内容上方显示一个按钮文字颜色的旋转指示器，所以在主按钮的强调色上也看得见；按压不起作用，辅助技术会读出它正忙。原有内容默认在指示器下方保留占位，按钮也保持键盘焦点。

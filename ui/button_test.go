@@ -259,3 +259,38 @@ func TestButtonIconFollowsItsFunc(t *testing.T) {
 		}
 	})
 }
+
+// TestButtonShortcutStaysWhileItsTextEllipsizes shows a button's Shortcut after its text on desktops, whole inside the button when the row is too narrow for the label, whose text shrinks and keeps to one line instead, and leaves it out on touch screens (#3197).
+func TestButtonShortcutStaysWhileItsTextEllipsizes(t *testing.T) {
+	label := "Send to the agent that is refactoring the whole settings screen"
+	row := func(width core.Points) func(cx *core.Scope) core.Node {
+		return func(cx *core.Scope) core.Node {
+			return core.View{Style: core.Style{Width: core.Pt(width), Direction: core.Row}, Children: []core.Node{
+				Button{Text: label, Shortcut: "mod+enter", Variant: ButtonPrimary, TestID: "send", Flex: 1, Style: core.Style{MinWidth: core.Pt(0)}},
+			}}
+		}
+	}
+	app, _ := start(t, desktopEnv, row(200))
+	button, hint, text := app.Find("send").Bounds(), app.Find("send-shortcut"), app.Find("text:"+label)
+	if hint.Text == "" {
+		t.Fatal("the shortcut shows no keys")
+	}
+	h := hint.Bounds()
+	if h.Origin.X < button.Origin.X || h.Origin.X+h.Size.Width > button.Origin.X+button.Size.Width {
+		t.Fatalf("shortcut %v is not whole inside the button %v", h, button)
+	}
+	if h.Size.Width <= 0 {
+		t.Fatalf("shortcut = %v wide", h.Size.Width)
+	}
+	tb := text.Bounds()
+	if tb.Origin.X+tb.Size.Width > h.Origin.X || tb.Size.Height > h.Size.Height*1.5 {
+		t.Fatalf("label %v runs into the shortcut %v or wraps", tb, h)
+	}
+	if app.Find("send").Props.Label != label {
+		t.Fatalf("accessible name = %q, want the text alone", app.Find("send").Props.Label)
+	}
+	touch, _ := start(t, phoneEnv, row(200))
+	if touch.Exists("send-shortcut") {
+		t.Fatal("a touch screen shows the shortcut")
+	}
+}

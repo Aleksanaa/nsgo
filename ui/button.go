@@ -55,6 +55,8 @@ type Button struct {
 	// assistive technology. BusyLabelFunc supplies the text when set.
 	BusyLabel     string
 	BusyLabelFunc func() string
+	// Shortcut is the keys that press it, such as "mod+enter", shown after its text as the platform writes them, but on touch screens. The text then keeps to one line and ellipsizes before the shortcut does. The app binds the keys.
+	Shortcut string
 	// AutoFocus moves the keyboard focus here once it mounts, as base.Button's.
 	AutoFocus bool
 	// Flex grows it to share a row with its siblings.
@@ -157,12 +159,23 @@ func (b Button) parts(cx *core.Scope) (core.Style, func() core.Style, core.Node)
 	textStyle := core.Style{FontSize: b.Size.text().FontSize, FontWeight: Regular}.Merge(b.TextStyle)
 	labelStyle := func() core.Style { return core.Style{Color: cmp.Or(b.TextStyle.Color, fg())} }
 	hasText := b.Text != "" || b.TextFunc != nil
+	shortcut := hasText && b.Shortcut != "" && !Touch(cx)
 	if hasText || b.Icon == nil {
 		content := core.Text{Content: b.Text, ContentFunc: b.TextFunc, Style: textStyle, StyleFunc: labelStyle}
 		if content.ContentFunc != nil {
 			content.Content = ""
 		}
+		if shortcut {
+			content.MaxLines = 1
+			content.Style = core.Style{FontSize: b.Size.text().FontSize, FontWeight: Regular, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}.Merge(b.TextStyle)
+		}
 		children = append(children, content)
+	}
+	if shortcut {
+		// The shortcut is the label's color, fainter, so it reads on every variant's fill.
+		children = append(children, core.Text{Content: cx.KeyLabel(b.Shortcut), MaxLines: 1, TestID: shortcutTestID(b.TestID),
+			Style:     core.Style{FontSize: b.Size.text().FontSize, FontWeight: Regular, FlexShrink: core.NoShrink},
+			StyleFunc: func() core.Style { return core.Style{Color: Alpha(labelStyle().Color, 0.6)} }})
 	}
 	withBusyLabel := b.Busy != nil && (b.BusyLabel != "" || b.BusyLabelFunc != nil)
 	if b.Busy != nil {
@@ -182,6 +195,9 @@ func (b Button) parts(cx *core.Scope) (core.Style, func() core.Style, core.Node)
 	// Only the pressable takes the app's layout style: repeating a percentage width, margin or padding on the face would size or space it twice. The face's corners follow the pressable's, so the focus ring and the fill agree.
 	shape.Height, shape.Width = core.Length{}, core.Length{}
 	shape.FlexGrow, shape.FlexShrink, shape.MinHeight = 1, core.Shrink(1), core.Pt(0)
+	if shortcut {
+		shape.MinWidth = core.Pt(0)
+	}
 	face := func() core.Style {
 		rest, hover, pressed := fill()
 		s := core.Style{CornerRadius: style.CornerRadius, BorderCurve: core.BorderCurveContinuous,
@@ -234,4 +250,12 @@ func (b Button) busyContent(children []core.Node, textStyle core.Style, labelSty
 	}}
 	return []core.Node{core.View{Style: core.Style{Display: core.DisplayGrid, GridTemplateColumns: "auto", AlignItems: core.AlignCenter,
 		JustifyItems: core.AlignCenter, FlexShrink: core.Shrink(1)}, Children: []core.Node{content, busy}}}
+}
+
+// shortcutTestID names a button's shortcut hint after the button, so tests can find and measure it.
+func shortcutTestID(button string) string {
+	if button == "" {
+		return ""
+	}
+	return button + "-shortcut"
 }

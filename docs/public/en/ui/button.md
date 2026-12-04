@@ -43,6 +43,12 @@ ui.IconButton{Icon: lucide.Trash, Label: "Delete", Variant: ui.IconButtonGhost, 
 ui.Button{Text: "Saving…", Disabled: saving.Get, OnPress: save}
 ```
 
+`Shortcut` shows the keys that press the button after its text, as the platform writes them (`⌘↩` on macOS, `Ctrl+Enter` elsewhere), and not on touch screens. The text then keeps to one line, so in a narrow row the label ellipsizes and the shortcut stays whole. The app binds the keys itself.
+
+```go
+ui.Button{Text: "Send to " + agent, Shortcut: "mod+enter", Variant: ui.ButtonPrimary, Flex: 1, Style: core.Style{MinWidth: core.Pt(0)}, OnPress: send}
+```
+
 `Disabled` takes a function, so the button follows a signal: a disabled button takes neither presses nor the keyboard focus, and its look is the disabled state, not a color the app picks.
 
 `Busy` is for an action still running. While it returns true, a spinner in the button's text color shows over the content, so it shows on a primary button's accent too, presses do nothing, and assistive technology hears that it is busy. By default the content keeps its room under the spinner. The button keeps keyboard focus. `BusyLabel` or `BusyLabelFunc` shows a message beside the spinner and reports it as the button’s accessible name while it is busy. The button keeps at least its resting width.
