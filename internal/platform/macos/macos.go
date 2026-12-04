@@ -2240,11 +2240,11 @@ func (s *surface) alert(a *driver.AlertConfig) {
 // pasteboardText is NSPasteboardTypeString.
 const pasteboardText = "public.utf8-plain-text"
 
-// Prepare implements core.TextEngine with CoreText.
 // RegisterFont implements driver.FontRegistrar: CoreText registers it for
 // the process.
 func (s *surface) RegisterFont(data []byte) error { return apple.RegisterFont(data) }
 
+// Prepare implements core.TextEngine with CoreText.
 func (s *surface) Prepare(t *driver.AttributedText) driver.PreparedText {
 	return apple.TextEngine{}.Prepare(t)
 }
