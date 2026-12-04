@@ -182,3 +182,49 @@ func drawn(dump string) string {
 	}
 	return b.String()
 }
+
+// TestIconButtonGhostFillsWhileSelected fills a selected ghost button at rest, follows Selected, and keeps hover and press apart from that fill.
+func TestIconButtonGhostFillsWhileSelected(t *testing.T) {
+	var set func(bool)
+	app, p := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+		selected := core.NewSignal(cx, false)
+		set = selected.Set
+		return core.View{Style: core.Style{AlignItems: core.AlignStart}, Children: []core.Node{
+			IconButton{Icon: lucide.Bold, Label: "Bold", Selected: selected.Get, OnPress: func() {}, TestID: "bold"},
+			IconButton{Icon: lucide.Plus, Label: "Add", Variant: IconButtonRaised, Selected: selected.Get, TestID: "add"},
+		}}
+	})
+	background := func() core.Color { app.Settle(); return app.Find("id:bold").Style.Background }
+	raised := app.Find("id:add").Children[0].Style.Background
+	if got := background(); got != 0 {
+		t.Fatalf("an unselected ghost button at rest = %x, want no fill", got)
+	}
+	app.Hover("id:bold")
+	if got := background(); got != Alpha(p.Text, 0.08) {
+		t.Fatalf("an unselected ghost button under the pointer = %x, want %x", got, Alpha(p.Text, 0.08))
+	}
+	app.HoverOut()
+
+	set(true)
+	if got := background(); got != Alpha(p.Text, 0.1) {
+		t.Fatalf("a selected ghost button at rest = %x, want %x", got, Alpha(p.Text, 0.1))
+	}
+	app.Hover("id:bold")
+	if got := background(); got != Alpha(p.Text, 0.14) {
+		t.Fatalf("a selected ghost button under the pointer = %x, want %x", got, Alpha(p.Text, 0.14))
+	}
+	app.PressDown("id:bold")
+	if got := background(); got != Alpha(p.Text, 0.18) {
+		t.Fatalf("a selected ghost button held down = %x, want %x", got, Alpha(p.Text, 0.18))
+	}
+	app.PressUp("id:bold")
+	app.HoverOut()
+	if got := app.Find("id:add").Children[0].Style.Background; got != raised {
+		t.Fatalf("a selected raised circle = %x, want its rest face %x", got, raised)
+	}
+
+	set(false)
+	if got := background(); got != 0 {
+		t.Fatalf("a ghost button no longer selected = %x, want no fill", got)
+	}
+}

@@ -38,6 +38,7 @@ type IconButton struct {
 	Tint     func() core.Color
 	// Fill colors the face of IconButtonFilled; the theme's inset color when nil.
 	Fill     func() core.Color
+	// Selected reports the state to assistive technology, and fills IconButtonGhost while it holds; the circles show no selected look.
 	Selected func() bool
 	Disabled func() bool
 	OnPress  func()
@@ -67,7 +68,13 @@ func (b IconButton) Render(cx *core.Scope) core.Node {
 		Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
 			CornerRadius: 8, Disabled: Dimmed()},
 		StyleFunc: func() core.Style {
-			return core.Style{Hover: &core.Style{Background: Alpha(colors.Text(), 0.08)}, Active: &core.Style{Background: Alpha(colors.Text(), 0.14)}, FocusVisible: FocusRing(cx, -2)}
+			// A selected button's hover and press go a step past its fill, as state styles merge over Selected.
+			var hover, press float32 = 0.08, 0.14
+			if b.Selected != nil && b.Selected() {
+				hover, press = 0.14, 0.18
+			}
+			return core.Style{Selected: &core.Style{Background: Alpha(colors.Text(), 0.1)}, Hover: &core.Style{Background: Alpha(colors.Text(), hover)},
+				Active: &core.Style{Background: Alpha(colors.Text(), press)}, FocusVisible: FocusRing(cx, -2)}
 		},
 		Children: []core.Node{IconOf(b.Icon, b.glyph(size, 0.6), tint)}}
 }
