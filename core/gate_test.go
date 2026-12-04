@@ -22,6 +22,7 @@ var gated = map[string]service{
 	"CloseNotification":             serviceNotifications,
 	"CloseNotifications":            serviceNotifications,
 	"SetBadge":                      serviceNotifications,
+	"OnNotificationAction":          serviceNotifications,
 	"OnNotificationPress":           serviceNotifications,
 	"BiometricAvailability":         serviceBiometrics,
 	"AuthenticateBiometric":         serviceBiometrics,

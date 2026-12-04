@@ -237,7 +237,7 @@ func (s *surface) start(test *testOpen) {
 	imageload.UseDiskCache(opts.CacheDir)
 	s.engine = engine.Start(s, s.app, opts)
 	e := s.engine
-	apple.SetNotificationPress(func(id string) { e.Dispatch(driver.Event{Kind: driver.EventNotificationPress, Text: id}) })
+	apple.SetNotificationPress(e.Dispatch)
 }
 
 // environment is what the host told of the surface, with the system's.

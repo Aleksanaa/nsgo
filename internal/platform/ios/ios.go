@@ -806,7 +806,7 @@ func (s *surface) startEngine(test *testOpen) {
 	}
 	s.engine = engine.Start(s, s.app, opts)
 	e := s.engine
-	apple.SetNotificationPress(func(id string) { e.Dispatch(driver.Event{Kind: driver.EventNotificationPress, Text: id}) })
+	apple.SetNotificationPress(e.Dispatch)
 	apple.SetPurchaseUpdates(e.Dispatch)
 	s.sendLaunchLinks()
 	s.sendLaunchFiles()

@@ -58,7 +58,7 @@ func startOwn(app engine.App, opts Options) *surface {
 	s.engine = engine.Start(s, app, eopts)
 	s.reportFrameWindow(s.env)
 	e := s.engine
-	apple.SetNotificationPress(func(id string) { e.Dispatch(driver.Event{Kind: driver.EventNotificationPress, Text: id}) })
+	apple.SetNotificationPress(e.Dispatch)
 	apple.SetPurchaseUpdates(e.Dispatch)
 	observeApp()
 	return s

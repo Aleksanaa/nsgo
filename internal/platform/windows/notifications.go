@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -477,43 +478,44 @@ func toastXML(n driver.Notification, launch string) string {
 		return b.String()
 	}
 	actions := n.Actions[:min(len(n.Actions), toastMaxActions)]
-	s := `<toast launch="` + esc(launch) + `"`
+	var s strings.Builder
+	s.WriteString(`<toast launch="` + esc(launch) + `"`)
 	if slices.ContainsFunc(actions, func(a driver.NotificationAction) bool { return a.Destructive }) {
 		// Windows 11 styles buttons only in a toast that asks for it.
-		s += ` useButtonStyle="true"`
+		s.WriteString(` useButtonStyle="true"`)
 	}
-	s += `><visual><binding template="ToastGeneric"><text>` + esc(n.Title) + `</text>`
+	s.WriteString(`><visual><binding template="ToastGeneric"><text>` + esc(n.Title) + `</text>`)
 	if n.Body != "" {
-		s += `<text>` + esc(n.Body) + `</text>`
+		s.WriteString(`<text>` + esc(n.Body) + `</text>`)
 	}
-	s += `</binding></visual>`
+	s.WriteString(`</binding></visual>`)
 	if len(actions) > 0 {
-		s += `<actions>`
+		s.WriteString(`<actions>`)
 		for _, a := range actions {
 			if a.Reply {
-				s += `<input id="` + esc(toastReplyInput(a.ID)) + `" type="text"`
+				s.WriteString(`<input id="` + esc(toastReplyInput(a.ID)) + `" type="text"`)
 				if a.ReplyPlaceholder != "" {
-					s += ` placeHolderContent="` + esc(a.ReplyPlaceholder) + `"`
+					s.WriteString(` placeHolderContent="` + esc(a.ReplyPlaceholder) + `"`)
 				}
-				s += `/>`
+				s.WriteString(`/>`)
 			}
 		}
 		for _, a := range actions {
-			s += `<action content="` + esc(a.Title) + `" arguments="` + esc(toastActionLaunch(launch, a.ID)) + `" activationType="background"`
+			s.WriteString(`<action content="` + esc(a.Title) + `" arguments="` + esc(toastActionLaunch(launch, a.ID)) + `" activationType="background"`)
 			if a.Reply {
-				s += ` hint-inputId="` + esc(toastReplyInput(a.ID)) + `"`
+				s.WriteString(` hint-inputId="` + esc(toastReplyInput(a.ID)) + `"`)
 			}
 			if a.Destructive {
-				s += ` hint-buttonStyle="Critical"`
+				s.WriteString(` hint-buttonStyle="Critical"`)
 			}
-			s += `/>`
+			s.WriteString(`/>`)
 		}
-		s += `</actions>`
+		s.WriteString(`</actions>`)
 	}
 	if n.Silent {
-		s += `<audio silent="true"/>`
+		s.WriteString(`<audio silent="true"/>`)
 	}
-	return s + `</toast>`
+	return s.String() + `</toast>`
 }
 
 // toastDocument is n's toast content as an XmlDocument launching with launch, nil where Windows cannot load it.
