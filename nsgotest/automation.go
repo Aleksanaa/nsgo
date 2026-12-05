@@ -1122,7 +1122,7 @@ func (noSurface) ChoosePopup(uint32) error                                  { re
 func (noSurface) Screenshot() ([]byte, error)                               { return nil, errNoWindow }
 func (noSurface) Animating() bool                                           { return false }
 func (noSurface) Resize(driver.Size) error                                  { return errNoWindow }
-func (noSurface) SetEnvironment(driver.Environment) error                   { return errNoWindow }
+func (noSurface) SetEnvironment(testhost.EnvironmentPin) error              { return errNoWindow }
 func (noSurface) Sync()                                                     {}
 
 // liveTB is the testing.TB the agent's models run steps with: what fails a step panics with a liveFailure, which try turns into the request's error, as nsgo-tsx's tsxtest appTB does for a TSX test's steps.

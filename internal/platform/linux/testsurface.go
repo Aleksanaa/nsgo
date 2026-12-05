@@ -826,12 +826,12 @@ func (t *testSurface) Resize(size driver.Size) error {
 	return nil
 }
 
-func (t *testSurface) SetEnvironment(env driver.Environment) error {
+func (t *testSurface) SetEnvironment(pin testhost.EnvironmentPin) error {
 	test := t.w.opts.test
 	if test == nil {
 		return errors.New("a running app uses the system's environment")
 	}
-	test.pin.Set(&env)
+	test.pin.Set(pin)
 	t.w.engine.Repin()
 	return nil
 }

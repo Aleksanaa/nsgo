@@ -35,7 +35,7 @@ func TestLiveSurfaceTracking(t *testing.T) {
 	if !ok || s1.w != child || s1.test != nil {
 		t.Fatalf("WindowSurface(1) = %#v, want child live testSurface", s1)
 	}
-	if err := s0.SetEnvironment(driver.Environment{}); err == nil || !strings.Contains(err.Error(), "system's settings") {
+	if err := s0.SetEnvironment(testhost.EnvironmentPin{Full: &driver.Environment{}}); err == nil || !strings.Contains(err.Error(), "system's settings") {
 		t.Errorf("SetEnvironment on live surface = %v", err)
 	}
 	if err := s0.RequestClose(); err == nil || !strings.Contains(err.Error(), "no window to close") {

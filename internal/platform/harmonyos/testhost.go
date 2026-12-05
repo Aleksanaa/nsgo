@@ -47,14 +47,15 @@ func (host) Open(app func(cx *core.Scope) core.Node, o testhost.Options) (testho
 	}
 	installSnapshots()
 	s := newSurface(Options{})
-	env := testhost.Pin(s.env, o.Environment)
+	t := &testSurface{s: s, epoch: time.Now()}
+	t.pin.Set(o.Environment)
 	if o.Size.Width > 0 && o.Size.Height > 0 {
 		s.size0 = o.Size
 	}
 	engineOpts := engine.Options{
 		ReadAsset:    readAsset,
 		CheckCommits: o.CheckCommits,
-		Size:         s.size0, Environment: env, Clock: o.Clock, Storage: o.Storage,
+		Size:         s.size0, Environment: s.env, Pin: t.pin.Apply, Clock: o.Clock, Storage: o.Storage,
 		Observe: o.Observe, Event: o.Event, TransitionEnds: o.TransitionEnds,
 	}
 	if dir, err := os.MkdirTemp("", "nsgo-test-"); err == nil {
@@ -65,7 +66,7 @@ func (host) Open(app func(cx *core.Scope) core.Node, o testhost.Options) (testho
 	s.engine = engine.Start(s, app, engineOpts)
 	s.install()
 	s.bridge.Call("ready")
-	return &testSurface{s: s, epoch: time.Now()}, nil
+	return t, nil
 }
 
 // testSurface is the app's surface for a test: points are the surface's,
@@ -73,6 +74,7 @@ func (host) Open(app func(cx *core.Scope) core.Node, o testhost.Options) (testho
 type testSurface struct {
 	s     *surface
 	epoch time.Time
+	pin   engine.TestPin
 }
 
 // touch reports one finger at at.
@@ -484,9 +486,9 @@ func (t *testSurface) Resize(size driver.Size) error {
 	return nil
 }
 
-func (t *testSurface) SetEnvironment(env driver.Environment) error {
-	t.s.env = env
-	t.s.engine.SetEnvironment(env)
+func (t *testSurface) SetEnvironment(pin testhost.EnvironmentPin) error {
+	t.pin.Set(pin)
+	t.s.engine.Repin()
 	return nil
 }
 

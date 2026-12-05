@@ -123,13 +123,13 @@ func TestPanelFrameAnimationStepsNativeWindow(t *testing.T) {
 
 		frame(280, true)
 		before := time.Now()
-		host.pin.Set(&driver.Environment{ReduceMotion: true})
+		host.pin.Set(testhost.EnvironmentPin{Full: &driver.Environment{ReduceMotion: true}})
 		panel.stepPanelFrame(before)
 		check(280)
 		frame(230, true)
 		check(230)
 
-		host.pin.Set(&driver.Environment{})
+		host.pin.Set(testhost.EnvironmentPin{Full: &driver.Environment{}})
 		frame(310, true)
 		panel.windowCommand(&driver.WindowCommand{Action: driver.WindowHide})
 		panel.stepPanelFrame(time.Now().Add(time.Second))

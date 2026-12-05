@@ -406,7 +406,7 @@ func (a *App) targetOptions(t *target) testhost.Options {
 	return testhost.Options{
 		CheckCommits: !automationBuild && !a.measure,
 		Updater:      a.updater,
-		Environment:  testhost.EnvironmentPin{Full: a.env, VerticalBarEdge: a.verticalBarEdge, Locale: a.locale},
+		Environment:  a.environmentPin(),
 		Size:         size, Windows: t.windowed, Storage: a.store, Secrets: a.Secrets, Host: a.host, Clock: clock,
 		FPS:        os.Getenv("NSGO_TEST_FPS") != "",
 		Observe:    t.observe,
@@ -888,8 +888,12 @@ func (t *target) advance(d time.Duration, run bool) {
 	t.settle()
 }
 
-func (t *target) setEnvironment(env driver.Environment) {
-	t.check(t.surface.SetEnvironment(env))
+func (a *App) environmentPin() testhost.EnvironmentPin {
+	return testhost.EnvironmentPin{Full: a.env, VerticalBarEdge: a.verticalBarEdge, Locale: a.locale}
+}
+
+func (t *target) setEnvironment() {
+	t.check(t.surface.SetEnvironment(t.a.environmentPin()))
 	t.settle()
 }
 

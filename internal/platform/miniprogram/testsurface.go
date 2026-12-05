@@ -332,7 +332,7 @@ func (t *liveSurface) Animating() bool {
 
 func (t *liveSurface) Resize(driver.Size) error { return nil }
 
-func (t *liveSurface) SetEnvironment(driver.Environment) error {
+func (t *liveSurface) SetEnvironment(testhost.EnvironmentPin) error {
 	return errors.New("a running app follows the system's settings")
 }
 

@@ -600,7 +600,7 @@ type App struct {
 	env      *driver.Environment
 	// idiom is the Idiom option's, which a headless start applies over env.
 	idiom *driver.Idiom
-	// verticalBarEdge is the VerticalBarEdge option's, applied over env.
+	// verticalBarEdge overrides env's edge at startup and on a running target.
 	verticalBarEdge *driver.VerticalBarEdge
 	// locale is the Locale option's, applied over env.
 	locale *string
@@ -1364,7 +1364,8 @@ func (a *App) SetEnvironment(env driver.Environment) {
 	a.t.Helper()
 	a.env = &env
 	if a.target != nil {
-		a.target.setEnvironment(env)
+		a.verticalBarEdge, a.locale = nil, nil
+		a.target.setEnvironment()
 		return
 	}
 	env.AudioPlaybackControls = env.Audio
@@ -1396,9 +1397,14 @@ func (a *App) SetEnvironment(env driver.Environment) {
 	a.Settle()
 }
 
-// SetVerticalBarEdge updates only the system's preferred vertical bar edge on the current environment and settles.
+// SetVerticalBarEdge updates only the system's preferred vertical bar edge on the current environment and settles. On a target, VerticalBarUnspecified restores the platform's edge.
 func (a *App) SetVerticalBarEdge(edge driver.VerticalBarEdge) {
 	a.t.Helper()
+	if a.target != nil {
+		a.verticalBarEdge = &edge
+		a.target.setEnvironment()
+		return
+	}
 	var env driver.Environment
 	if a.env != nil {
 		env = *a.env

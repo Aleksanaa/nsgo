@@ -191,8 +191,8 @@ func (t *testSurface) Resize(size driver.Size) error {
 		t.w.engine.Resize(size, driver.Geometry{})
 	})
 }
-func (t *testSurface) SetEnvironment(env driver.Environment) error {
-	t.host.pin.Set(&env)
+func (t *testSurface) SetEnvironment(pin testhost.EnvironmentPin) error {
+	t.host.pin.Set(pin)
 	t.w.engine.Repin()
 	return nil
 }

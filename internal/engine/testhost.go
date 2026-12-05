@@ -16,18 +16,15 @@ type TestPin struct {
 	value testhost.EnvironmentPin
 }
 
-// Set replaces any startup overrides with a full environment pin.
-func (p *TestPin) Set(env *driver.Environment) {
-	p.set(testhost.EnvironmentPin{Full: env})
-}
-
-func (p *TestPin) set(value testhost.EnvironmentPin) {
+// Set replaces the test's environment overrides.
+func (p *TestPin) Set(value testhost.EnvironmentPin) {
 	p.mu.Lock()
 	p.value = value
 	p.mu.Unlock()
 }
 
-func (p *TestPin) apply(env driver.Environment) driver.Environment {
+// Apply overlays the test's current overrides on the platform's environment.
+func (p *TestPin) Apply(env driver.Environment) driver.Environment {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return testhost.Pin(env, p.value)
@@ -56,9 +53,9 @@ func (o *Options) UseTest(t testhost.Options, pin *TestPin) {
 		o.Clock = t.Clock
 	}
 	o.TransitionEnds = t.TransitionEnds
-	pin.set(t.Environment)
+	pin.Set(t.Environment)
 	o.Pin = func(env driver.Environment) driver.Environment {
-		env = pin.apply(env)
+		env = pin.Apply(env)
 		env.ClipboardItems = true
 		return env
 	}

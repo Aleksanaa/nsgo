@@ -599,11 +599,11 @@ func (t *testSurface) Animating() bool {
 // Resize does nothing: a watch's screen is the size it is.
 func (t *testSurface) Resize(driver.Size) error { return nil }
 
-func (t *testSurface) SetEnvironment(env driver.Environment) error {
+func (t *testSurface) SetEnvironment(pin testhost.EnvironmentPin) error {
 	if t.test == nil {
 		return errors.New("a running app follows the system's settings")
 	}
-	t.test.pin.Set(&env)
+	t.test.pin.Set(pin)
 	s.engine.Repin()
 	return nil
 }

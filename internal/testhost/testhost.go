@@ -124,10 +124,10 @@ type Surface interface {
 	// Animating reports whether the platform is still delivering input, applying
 	// batches or running a finite animation, such as a transition or scroll glide.
 	Animating() bool
-	// Resize resizes the surface; SetEnvironment changes what it reports,
-	// as a system setting does.
+	// Resize resizes the surface.
 	Resize(size driver.Size) error
-	SetEnvironment(env driver.Environment) error
+	// SetEnvironment replaces the test's overrides of the system environment.
+	SetEnvironment(pin EnvironmentPin) error
 	// Sync returns once the app's engine ran what was posted to it before and handed the resulting commits to the platform.
 	Sync()
 }
@@ -247,8 +247,8 @@ func Register(h Host) { host = h }
 // Current returns the test host, or nil when the backend linked has none.
 func Current() Host { return host }
 
-// EnvironmentPin keeps a full Environment option distinct from options that
-// pin individual fields. The zero value leaves the platform's environment alone.
+// EnvironmentPin keeps a whole environment distinct from overrides of
+// individual fields. The zero value leaves the platform's environment alone.
 type EnvironmentPin struct {
 	Full *driver.Environment
 	// VerticalBarEdge takes precedence over Full's edge, including when
