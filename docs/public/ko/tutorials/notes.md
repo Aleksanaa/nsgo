@@ -15,6 +15,8 @@ cd notes
 nsgo dev
 ```
 
+`nsgo init -template notes notes`는 대신 완성된 앱을 만듭니다. 각 메모에 제목과 본문이 있고 `core.NewPersisted`로 저장되며, 이전에 저장한 메모로 앱을 시작하는 테스트도 있습니다. 이 페이지에서는 더 작은 앱을 단계별로 만듭니다.
+
 ## 앱 작성
 
 `app.go`를 다음으로 바꿉니다.

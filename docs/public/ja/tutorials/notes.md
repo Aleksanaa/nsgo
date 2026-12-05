@@ -15,6 +15,8 @@ cd notes
 nsgo dev
 ```
 
+`nsgo init -template notes notes` は代わりに完成したアプリを生成します。各メモはタイトルと本文を持ち、`core.NewPersisted` で保存され、以前に保存したメモでアプリを起動するテストも含みます。このページでは、より小さなものを一歩ずつ作ります。
+
 ## アプリを書く
 
 `app.go` を次の内容に置き換えます。

@@ -15,6 +15,8 @@ cd notes
 nsgo dev
 ```
 
+`nsgo init -template notes notes` menulis aplikasi yang sudah jadi: setiap catatan dengan judul dan isi, disimpan dengan `core.NewPersisted`, serta tes yang memulai aplikasi dengan catatan yang tersimpan sebelumnya. Halaman ini membangun versi yang lebih kecil langkah demi langkah.
+
 ## Menulis aplikasi
 
 Ganti `app.go` dengan:

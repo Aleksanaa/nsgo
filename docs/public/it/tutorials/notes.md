@@ -15,6 +15,8 @@ cd notes
 nsgo dev
 ```
 
+`nsgo init -template notes notes` scrive invece l'app finita: ogni nota con un titolo e un testo, conservata con `core.NewPersisted`, e test che avviano l'app con note salvate in precedenza. Questa pagina ne costruisce una più piccola passo dopo passo.
+
 ## Scrivere l'app
 
 Sostituisci `app.go` con:

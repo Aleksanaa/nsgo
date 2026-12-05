@@ -15,6 +15,8 @@ cd notes
 nsgo dev
 ```
 
+`nsgo init -template notes notes` thay vào đó tạo ứng dụng hoàn chỉnh: mỗi ghi chú có tiêu đề và nội dung, được lưu bằng `core.NewPersisted`, cùng các bài kiểm thử khởi động ứng dụng với ghi chú đã lưu trước đó. Trang này xây dựng từng bước một phiên bản nhỏ hơn.
+
 ## Viết ứng dụng
 
 Thay `app.go` bằng:

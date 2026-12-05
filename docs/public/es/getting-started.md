@@ -99,6 +99,7 @@ El resto de esta página es para cuando el contador no es el punto de partida qu
 ### Otras plantillas
 
 ```sh
+nsgo init -template notes hello                             # notes kept on the device
 nsgo init -template server-todolist hello                   # a to-do list with its own server
 nsgo init platformer2d mygame                               # a game, from NSGo Game
 nsgo init -template github.com/nsgo-dev/nsgo-tsx#tsx hello  # a TSX app

@@ -97,6 +97,7 @@ Agenten, die die Dokumentation selbst lesen, starten bei <https://nsgo.dev/llms.
 ### Andere Vorlagen
 
 ```sh
+nsgo init -template notes hello                             # notes kept on the device
 nsgo init -template server-todolist hello                   # a to-do list with its own server
 nsgo init platformer2d mygame                               # a game, from NSGo Game
 nsgo init -template github.com/nsgo-dev/nsgo-tsx#tsx hello  # a TSX app

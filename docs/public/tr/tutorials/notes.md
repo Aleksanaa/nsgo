@@ -15,6 +15,8 @@ cd notes
 nsgo dev
 ```
 
+`nsgo init -template notes notes` bunun yerine bitmiş uygulamayı yazar: her not bir başlık ve gövdeyle `core.NewPersisted` ile saklanır, testler de uygulamayı önceden kaydedilmiş notlarla başlatır. Bu sayfa daha küçük bir uygulamayı adım adım oluşturur.
+
 ## Uygulamayı yazmak
 
 `app.go` dosyasını şununla değiştirin:

@@ -15,6 +15,8 @@ cd notes
 nsgo dev
 ```
 
+`nsgo init -template notes notes` 則直接產生完成的應用程式：每則筆記有標題和內文，以 `core.NewPersisted` 保存，測試會用先前保存的筆記啟動應用程式。本頁一步步建立一個較小的版本。
+
 ## 編寫應用程式
 
 把 `app.go` 替換為：
