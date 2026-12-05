@@ -3,6 +3,7 @@
 package apple
 
 import (
+	"slices"
 	"structs"
 	"sync"
 
@@ -212,22 +213,40 @@ func (l *Layout) place(decos []decoration, atts []driver.TextAttachment, fonts [
 			if a >= b {
 				continue
 			}
-			x0 := ctLineOffsetForIndex(line, a-bases[i], nil)
-			x1 := ctLineOffsetForIndex(line, b-bases[i], nil)
-			if x1 < x0 {
-				x0, x1 = x1, x0
+			var segs [][2]float64
+			if line == l.truncated && l.ellipsized {
+				segs = truncatedLineSegments(line, a-bases[i], b-bases[i])
+			} else {
+				x0 := ctLineOffsetForIndex(line, a-bases[i], nil)
+				x1 := ctLineOffsetForIndex(line, b-bases[i], nil)
+				if x1 < x0 {
+					x0, x1 = x1, x0
+				}
+				if x1 > x0 {
+					segs = [][2]float64{{x0, x1}}
+				}
 			}
 			o := baselines[i]
-			if d.strike {
-				l.over = append(l.over, box{rect: Rect(o.X+x0, o.Y-d.offset-d.thickness/2, x1-x0, d.thickness),
-					color: d.color, style: d.style})
-				continue
-			}
-			bg := d.background
-			top, bottom := bg.VerticalBounds(driver.Points(d.ascent + d.descent))
-			if h := float64(bottom - top); h > 0 {
-				l.under = append(l.under, box{rect: Rect(o.X+x0, o.Y-d.ascent+float64(top), x1-x0, h),
-					color: bg.Color, radius: max(0, min(float64(bg.Radius), h/2))})
+			for _, seg := range segs {
+				left, right := o.X+seg[0], o.X+seg[1]
+				if line == l.truncated && l.clip > 0 {
+					left, right = max(left, 0), min(right, l.clip)
+				}
+				w := right - left
+				if w <= 0 {
+					continue
+				}
+				if d.strike {
+					l.over = append(l.over, box{rect: Rect(left, o.Y-d.offset-d.thickness/2, w, d.thickness),
+						color: d.color, style: d.style})
+					continue
+				}
+				bg := d.background
+				top, bottom := bg.VerticalBounds(driver.Points(d.ascent + d.descent))
+				if h := float64(bottom - top); h > 0 {
+					l.under = append(l.under, box{rect: Rect(left, o.Y-d.ascent+float64(top), w, h),
+						color: bg.Color, radius: max(0, min(float64(bg.Radius), h/2))})
+				}
 			}
 		}
 	}
@@ -239,11 +258,20 @@ func (l *Layout) place(decos []decoration, atts []driver.TextAttachment, fonts [
 			if idx < r.Location+bases[i] || idx >= r.Location+r.Length+bases[i] {
 				continue
 			}
-			var asc, desc, lead float64
-			width := ctLineGetTypographicBounds(line, &asc, &desc, &lead)
-			x := ctLineOffsetForIndex(line, idx-bases[i], nil)
-			if x+float64(at.Size.Width) > width+0.5 {
-				break // behind the ellipsis
+			var x float64
+			if line == l.truncated && l.ellipsized {
+				segs := truncatedLineSegments(line, idx-bases[i], idx-bases[i]+1)
+				if len(segs) == 0 {
+					break // behind the ellipsis
+				}
+				x = segs[0][0]
+			} else {
+				var asc, desc, lead float64
+				width := ctLineGetTypographicBounds(line, &asc, &desc, &lead)
+				x = ctLineOffsetForIndex(line, idx-bases[i], nil)
+				if x+float64(at.Size.Width) > width+0.5 {
+					break // behind the ellipsis
+				}
 			}
 			o := baselines[i]
 			top := o.Y - float64(at.Ascent(fonts[k]))
@@ -252,6 +280,79 @@ func (l *Layout) place(decos []decoration, atts []driver.TextAttachment, fonts [
 			break
 		}
 	}
+}
+
+// truncatedLineSegments returns sorted, merged horizontal intervals [x0, x1] in
+// line-local coordinates for the visible glyphs of [start, end) in a line built
+// by CTLineCreateTruncatedLine, skipping the ellipsis token and omitted text.
+func truncatedLineSegments(line uintptr, start, end int) [][2]float64 {
+	if start >= end {
+		return nil
+	}
+	runs := ctLineGetGlyphRuns(line)
+	var segs [][2]float64
+	for k := range cfArrayGetCount(runs) {
+		run := cfArrayGetValueAtIndex(runs, k)
+		if cfDictionaryGetValue(ctRunGetAttributes(run), attrTruncToken) != 0 {
+			continue
+		}
+		sr := ctRunGetStringRange(run)
+		runStart, runEnd := sr.Location, sr.Location+sr.Length
+		if runEnd <= start || runStart >= end {
+			continue
+		}
+		n := ctRunGetGlyphCount(run)
+		if n == 0 {
+			continue
+		}
+		indices := make([]int, n)
+		positions := make([]CGPoint, n)
+		advances := make([]CGSize, n)
+		ctRunGetStringIndices(run, cfRange{}, &indices[0])
+		ctRunGetPositions(run, cfRange{}, &positions[0])
+		ctRunGetAdvances(run, cfRange{}, &advances[0])
+		starts := slices.Clone(indices)
+		slices.Sort(starts)
+		starts = slices.Compact(starts)
+		for g := range n {
+			idx := indices[g]
+			pos, _ := slices.BinarySearch(starts, idx)
+			gEnd := runEnd
+			if pos+1 < len(starts) {
+				gEnd = starts[pos+1]
+			}
+			if idx >= end || gEnd <= start {
+				continue
+			}
+			w := advances[g].Width
+			if w <= 0 {
+				continue
+			}
+			segs = append(segs, [2]float64{positions[g].X, positions[g].X + w})
+		}
+	}
+	if len(segs) <= 1 {
+		return segs
+	}
+	slices.SortFunc(segs, func(a, b [2]float64) int {
+		switch {
+		case a[0] < b[0]:
+			return -1
+		case a[0] > b[0]:
+			return 1
+		}
+		return 0
+	})
+	merged := segs[:1]
+	for _, s := range segs[1:] {
+		last := &merged[len(merged)-1]
+		if s[0] <= last[1]+0.5 {
+			last[1] = max(last[1], s[1])
+		} else {
+			merged = append(merged, s)
+		}
+	}
+	return merged
 }
 
 type attachmentBox struct {

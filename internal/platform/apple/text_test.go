@@ -612,3 +612,208 @@ func TestEmptyLineAfterHangingPunctuation(t *testing.T) {
 	l.Release()
 	p.Release()
 }
+
+func TestTruncatedLineDecorations(t *testing.T) {
+	red := driver.RGB(0xff0000)
+	black := driver.RGB(0x000000)
+	base := driver.TextStyle{Font: driver.Font{Size: 11.5}, Color: black}
+	text := "…Forgejo 查看](https://git.nice.do/fwu/workspace/src"
+	niceAt := strings.Index(text, "nice")
+	niceEnd := niceAt + len("nice")
+
+	// Measure where "nice" starts on the untruncated single line so we can verify
+	// that tail truncation never flips a straddling span back onto [0, x0].
+	full := TextEngine{}.Prepare(&driver.AttributedText{Text: text, Style: base})
+	fullLayout := full.Layout(full.Measure(driver.Auto)).(*Layout)
+	niceStartCaret, ok := fullLayout.CaretRect(driver.Caret{Offset: len(utf16.Encode([]rune(text[:niceAt])))})
+	if !ok {
+		t.Fatal("failed to locate 'nice' on untruncated line")
+	}
+	niceEndCaret, ok := fullLayout.CaretRect(driver.Caret{Offset: len(utf16.Encode([]rune(text[:niceEnd])))})
+	if !ok {
+		t.Fatal("failed to locate end of 'nice' on untruncated line")
+	}
+	niceX0 := float64(niceStartCaret.Origin.X)
+	niceX1 := float64(niceEndCaret.Origin.X)
+	fullLayout.Release()
+	full.Release()
+
+	t.Run("tail straddling span highlights only kept prefix", func(t *testing.T) {
+		// Pick a width that keeps "ni" and drops "ce…" right inside "nice".
+		w := driver.Points(niceX0 + 20)
+		at := &driver.AttributedText{
+			Text: text, Style: base, MaxLines: 1, Ellipsize: driver.EllipsizeTail,
+			Spans: []driver.TextSpan{{
+				Start: niceAt, End: niceEnd,
+				Style:      base,
+				Background: driver.TextBackground{Color: red},
+			}},
+		}
+		img, l := render(t, at, driver.Size{Width: w, Height: 20})
+		if len(l.under) != 1 {
+			t.Fatalf("got %d background boxes %+v, want 1", len(l.under), l.under)
+		}
+		box := l.under[0].rect
+		if box.Origin.X < niceX0-1 || box.Origin.X > niceX0+1 {
+			t.Fatalf("straddling background starts at x=%.2f (width=%.2f), want ~%.2f (must not flip to x=0)", box.Origin.X, box.Size.Width, niceX0)
+		}
+		if box.Size.Width <= 0 || box.Origin.X+box.Size.Width >= float64(w) {
+			t.Fatalf("straddling background width=%.2f at x=%.2f exceeds line width %v", box.Size.Width, box.Origin.X, w)
+		}
+		if _, r := inked(img, image.Rect(0, 0, int(niceX0)-2, 20)); r != 0 {
+			t.Errorf("prefix before 'nice' painted %d red pixels, want 0", r)
+		}
+		if _, r := inked(img, image.Rect(int(box.Origin.X), 0, int(box.Origin.X+box.Size.Width), 20)); r < 10 {
+			t.Errorf("visible prefix of 'nice' painted only %d red pixels", r)
+		}
+	})
+
+	t.Run("tail span ending at cutoff keeps its own box", func(t *testing.T) {
+		// Keep all of "nice" while truncating the suffix immediately after it.
+		w := driver.Points(niceX1 + 12)
+		at := &driver.AttributedText{
+			Text: text, Style: base, MaxLines: 1, Ellipsize: driver.EllipsizeTail,
+			Spans: []driver.TextSpan{{
+				Start: niceAt, End: niceEnd,
+				Style:      base,
+				Background: driver.TextBackground{Color: red},
+			}},
+		}
+		img, l := render(t, at, driver.Size{Width: w, Height: 20})
+		if len(l.under) != 1 {
+			t.Fatalf("got %d background boxes %+v, want 1", len(l.under), l.under)
+		}
+		box := l.under[0].rect
+		if box.Origin.X < niceX0-1 || box.Size.Width < (niceX1-niceX0)-2 {
+			t.Fatalf("box = %+v, want [%.2f, %.2f]", box, niceX0, niceX1)
+		}
+		if _, r := inked(img, image.Rect(0, 0, int(niceX0)-2, 20)); r != 0 {
+			t.Errorf("prefix before 'nice' painted %d red pixels, want 0", r)
+		}
+	})
+
+	t.Run("tail span completely truncated draws nothing", func(t *testing.T) {
+		w := driver.Points(niceX0 - 25)
+		strike := base
+		strike.Decoration = driver.TextDecorationLineThrough
+		strike.DecorationColor = red
+		at := &driver.AttributedText{
+			Text: text, Style: base, MaxLines: 1, Ellipsize: driver.EllipsizeTail,
+			Spans: []driver.TextSpan{{
+				Start: niceAt, End: niceEnd,
+				Style:      strike,
+				Background: driver.TextBackground{Color: red},
+			}},
+		}
+		img, l := render(t, at, driver.Size{Width: w, Height: 20})
+		if len(l.under) != 0 || len(l.over) != 0 {
+			t.Fatalf("fully truncated span produced under=%+v over=%+v, want none", l.under, l.over)
+		}
+		if _, r := inked(img, img.Rect); r != 0 {
+			t.Errorf("fully truncated span painted %d red pixels, want 0", r)
+		}
+	})
+
+	t.Run("head truncation skips omitted prefix and ellipsis", func(t *testing.T) {
+		// Span completely inside omitted head must draw nothing.
+		atDropped := &driver.AttributedText{
+			Text: text, Style: base, MaxLines: 1, Ellipsize: driver.EllipsizeHead,
+			Spans: []driver.TextSpan{{
+				Start: 0, End: len("…Forgejo"),
+				Style:      base,
+				Background: driver.TextBackground{Color: red},
+			}},
+		}
+		img, l := render(t, atDropped, driver.Size{Width: 140, Height: 20})
+		if len(l.under) != 0 {
+			t.Fatalf("omitted head span produced under=%+v, want none", l.under)
+		}
+		if _, r := inked(img, img.Rect); r != 0 {
+			t.Errorf("omitted head span painted %d red pixels, want 0", r)
+		}
+		// Span straddling the head cutoff must paint only to the right of the ellipsis token.
+		atStraddle := &driver.AttributedText{
+			Text: text, Style: base, MaxLines: 1, Ellipsize: driver.EllipsizeHead,
+			Spans: []driver.TextSpan{{
+				Start: 0, End: niceEnd,
+				Style:      base,
+				Background: driver.TextBackground{Color: red},
+			}},
+		}
+		_, ls := render(t, atStraddle, driver.Size{Width: 155, Height: 20})
+		if len(ls.under) != 1 || ls.under[0].rect.Origin.X < 4 || ls.under[0].rect.Size.Width <= 0 {
+			t.Fatalf("head-straddling span under=%+v, want one box starting after the ellipsis", ls.under)
+		}
+	})
+
+	t.Run("middle truncation splits straddling span around ellipsis and drops omitted middle", func(t *testing.T) {
+		atOmitted := &driver.AttributedText{
+			Text: text, Style: base, MaxLines: 1, Ellipsize: driver.EllipsizeMiddle,
+			Spans: []driver.TextSpan{{
+				Start: niceAt, End: niceEnd,
+				Style:      base,
+				Background: driver.TextBackground{Color: red},
+			}},
+		}
+		img, lo := render(t, atOmitted, driver.Size{Width: 155, Height: 20})
+		if len(lo.under) != 0 {
+			t.Fatalf("omitted middle span produced under=%+v, want none", lo.under)
+		}
+		if _, r := inked(img, img.Rect); r != 0 {
+			t.Errorf("omitted middle span painted %d red pixels, want 0", r)
+		}
+		atAcross := &driver.AttributedText{
+			Text: text, Style: base, MaxLines: 1, Ellipsize: driver.EllipsizeMiddle,
+			Spans: []driver.TextSpan{{
+				Start: len("…"), End: len(text),
+				Style:      base,
+				Background: driver.TextBackground{Color: red},
+			}},
+		}
+		_, la := render(t, atAcross, driver.Size{Width: 155, Height: 20})
+		if len(la.under) != 2 {
+			t.Fatalf("span spanning middle ellipsis produced %d boxes %+v, want 2 (left and right of ellipsis)", len(la.under), la.under)
+		}
+		gap := la.under[1].rect.Origin.X - (la.under[0].rect.Origin.X + la.under[0].rect.Size.Width)
+		if gap < 4 {
+			t.Fatalf("middle ellipsis gap=%.2f between %+v and %+v, want unhighlighted ellipsis gap", gap, la.under[0].rect, la.under[1].rect)
+		}
+	})
+
+	t.Run("clip mode clamps background to clip width", func(t *testing.T) {
+		w := driver.Points(niceX0 + 8)
+		at := &driver.AttributedText{
+			Text: text, Style: base, MaxLines: 1, Ellipsize: driver.EllipsizeClip,
+			Spans: []driver.TextSpan{{
+				Start: niceAt, End: niceEnd,
+				Style:      base,
+				Background: driver.TextBackground{Color: red},
+			}},
+		}
+		_, lc := render(t, at, driver.Size{Width: w, Height: 20})
+		if len(lc.under) != 1 {
+			t.Fatalf("clipped span produced %d boxes %+v, want 1", len(lc.under), lc.under)
+		}
+		if right := lc.under[0].rect.Origin.X + lc.under[0].rect.Size.Width; right > float64(w)+0.01 {
+			t.Fatalf("clipped box right=%.2f exceeds clip width %v", right, w)
+		}
+	})
+
+	t.Run("multiline truncated last line keeps non-zero base offset", func(t *testing.T) {
+		twoLine := "First line\n" + text
+		secondNice := strings.Index(twoLine, "nice")
+		w := driver.Points(niceX0 + 20)
+		at := &driver.AttributedText{
+			Text: twoLine, Style: base, MaxLines: 2, Ellipsize: driver.EllipsizeTail,
+			Spans: []driver.TextSpan{{
+				Start: secondNice, End: secondNice + len("nice"),
+				Style:      base,
+				Background: driver.TextBackground{Color: red},
+			}},
+		}
+		_, l2 := render(t, at, driver.Size{Width: w, Height: 40})
+		if len(l2.under) != 1 || l2.under[0].rect.Origin.X < niceX0-1 {
+			t.Fatalf("second-line straddling span produced under=%+v, want x>=%.2f", l2.under, niceX0-1)
+		}
+	})
+}

@@ -61,6 +61,7 @@ var (
 	cfAttributedStringSetAttrs  func(str uintptr, loc, length int, attrs uintptr, clear bool)
 	ctLineGetGlyphRuns          func(line uintptr) uintptr
 	ctRunGetGlyphCount          func(run uintptr) int
+	ctRunGetStringRange         func(run uintptr) cfRange
 	ctRunGetStringIndices       func(run uintptr, r cfRange, buffer *int)
 	ctRunGetPositions           func(run uintptr, r cfRange, buffer *CGPoint)
 	ctRunGetAdvances            func(run uintptr, r cfRange, buffer *CGSize)
@@ -68,6 +69,8 @@ var (
 	ctRunGetAttributes          func(run uintptr) uintptr
 	ctRunGetTypographicBounds   func(run uintptr, loc, length int, ascent, descent, leading *float64) float64
 	ctRunDraw                   func(run, ctx uintptr, loc, length int)
+	cfDictionaryCreateMutable   func(alloc uintptr, cap int, dict uintptr) uintptr
+	cfDictionarySetValueText    func(dict, key, val uintptr)
 	ctFontGetCapHeight          func(uintptr) float64
 	cgContextSetShadowWithColor func(ctx uintptr, offset CGSize, blur float64, color uintptr)
 	cgContextClipToRect         func(ctx uintptr, r CGRect)
@@ -77,7 +80,7 @@ var (
 	attrFeatureSettings, attrFeatureTag, attrFeatureValue       uintptr
 	attrVariation                                               uintptr
 	attrCascadeList, attrFamilyName, attrWidth, attrLanguage    uintptr
-	attrHidden, hiddenAttrVal                                   uintptr
+	attrHidden, attrTruncToken, hiddenAttrVal                   uintptr
 
 	ctFontDescriptorCreateWithAttrs func(attrs uintptr) uintptr
 	ctFontDescriptorCopyAttr        func(desc, attr uintptr) uintptr
@@ -135,6 +138,7 @@ func loadText(cf, cg uintptr) {
 	reg(&cfAttributedStringSetAttrs, cf, "CFAttributedStringSetAttributes")
 	registerSyscall(&ctLineGetGlyphRuns, ct, "CTLineGetGlyphRuns")
 	registerSyscall(&ctRunGetGlyphCount, ct, "CTRunGetGlyphCount")
+	reg(&ctRunGetStringRange, ct, "CTRunGetStringRange")
 	reg(&ctRunGetStringIndices, ct, "CTRunGetStringIndices")
 	reg(&ctRunGetPositions, ct, "CTRunGetPositions")
 	reg(&ctRunGetAdvances, ct, "CTRunGetAdvances")
@@ -142,6 +146,8 @@ func loadText(cf, cg uintptr) {
 	registerSyscall(&ctRunGetAttributes, ct, "CTRunGetAttributes")
 	reg(&ctRunGetTypographicBounds, ct, "CTRunGetTypographicBounds")
 	reg(&ctRunDraw, ct, "CTRunDraw")
+	reg(&cfDictionaryCreateMutable, cf, "CFDictionaryCreateMutableCopy")
+	reg(&cfDictionarySetValueText, cf, "CFDictionarySetValue")
 	reg(&ctFontGetCapHeight, ct, "CTFontGetCapHeight")
 	reg(&cgContextSetShadowWithColor, cg, "CGContextSetShadowWithColor")
 	reg(&cgContextClipToRect, cg, "CGContextClipToRect")
@@ -163,6 +169,7 @@ func loadText(cf, cg uintptr) {
 	attrFeatureTag = constant(ct, "kCTFontOpenTypeFeatureTag")
 	attrFeatureValue = constant(ct, "kCTFontOpenTypeFeatureValue")
 	attrHidden = CFString("NSGoHidden")
+	attrTruncToken = CFString("NSGoTruncToken")
 	hiddenAttrVal = int32Number(1)
 	reg(&ctFontDescriptorCreateWithAttrs, ct, "CTFontDescriptorCreateWithAttributes")
 	reg(&ctFontDescriptorCopyAttr, ct, "CTFontDescriptorCopyAttribute")
@@ -1151,6 +1158,7 @@ func (p *prepared) layout(size driver.Size) *Layout {
 		}
 		token := ellipsisToken(rest, p.style, p.hasHidden)
 		l.truncated = ctLineCreateTruncatedLine(line, float64(size.Width), kind, token)
+		l.ellipsized = l.truncated != 0
 		Release(token)
 		Release(line)
 	}
@@ -1187,7 +1195,10 @@ func ellipsisToken(str uintptr, base driver.TextStyle, noUnderline bool) uintptr
 		defer Release(a)
 		attrs = a
 	}
-	ellipsis := cfAttributedStringCreate(0, text, attrs)
+	tagged := cfDictionaryCreateMutable(0, 0, attrs)
+	defer Release(tagged)
+	cfDictionarySetValueText(tagged, attrTruncToken, hiddenAttrVal)
+	ellipsis := cfAttributedStringCreate(0, text, tagged)
 	defer Release(ellipsis)
 	return ctLineCreateWithAttrString(ellipsis)
 }
@@ -1217,12 +1228,13 @@ type Layout struct {
 	strutted     bool
 	// With a line limit: the lines shown before the last, the last one
 	// truncated, and their baselines and effective metrics from the top.
-	lines     []uintptr
-	truncated uintptr
-	origins   []CGPoint
-	metrics   []lineMetrics
-	shown     int
-	restStart int // the truncated line's first UTF-16 offset
+	lines      []uintptr
+	truncated  uintptr
+	ellipsized bool // true when truncated was made by CTLineCreateTruncatedLine
+	origins    []CGPoint
+	metrics    []lineMetrics
+	shown      int
+	restStart  int // the truncated line's first UTF-16 offset
 	// clip is the width a clipped last line is cut at, 0 for none.
 	clip float64
 	// shadow is drawn behind the glyphs and their lines.
@@ -1385,7 +1397,7 @@ func (l *Layout) Release() {
 	l.made.Do(func() {})
 	releaseLater(l.str, l.frame, l.truncated)
 	releaseLater(l.lines...)
-	l.str, l.frame, l.lines, l.truncated, l.origins, l.metrics = 0, 0, nil, 0, nil, nil
+	l.str, l.frame, l.lines, l.truncated, l.ellipsized, l.origins, l.metrics = 0, 0, nil, 0, false, nil, nil
 	l.frameOrigins, l.frameMetrics, l.strutted = nil, nil, false
 	l.under, l.over, l.attachments = nil, nil, nil
 }
