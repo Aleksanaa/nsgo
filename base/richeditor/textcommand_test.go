@@ -110,6 +110,32 @@ func TestViewKillYankAndConsecutiveKillAppend(t *testing.T) {
 	}
 }
 
+func TestViewKillAtParagraphEndPreservesFollowingBlock(t *testing.T) {
+	s := session(t, "alpha\n\n---\n\nbeta\n")
+	app := nsgotest.Start(t, view(s, func(v *richeditor.View) { v.AutoFocus = true }), desktop())
+	app.Press("id:rich-editor-content")
+	s.Dispatch(s.State().Tr().SetSelection(richeditor.TextSelectionAt(s.State().Doc, 6, 6)))
+	doc := s.State().Doc
+	app.Key("ctrl+k")
+	if got := s.State().Doc; !got.Eq(doc) {
+		t.Fatalf("ctrl+k changed the document across a horizontal rule: %s", got)
+	}
+}
+
+func TestViewYankSkipsUnappliedKill(t *testing.T) {
+	s := session(t, "alpha beta\n")
+	app := nsgotest.Start(t, view(s, func(v *richeditor.View) { v.AutoFocus = true }), desktop())
+	app.Press("id:rich-editor-content")
+	s.Dispatch(s.State().Tr().SetSelection(richeditor.TextSelectionAt(s.State().Doc, 6, 6)))
+	s.DispatchTransaction = func(*richeditor.Transaction) {}
+	app.Key("ctrl+k")
+	s.DispatchTransaction = nil
+	app.Key("ctrl+y")
+	if got := s.Text(); got != "alpha beta" {
+		t.Fatalf("ctrl+y after an unapplied kill = %q, want alpha beta", got)
+	}
+}
+
 func TestViewTextCommandsRespectAtomicInlineNodes(t *testing.T) {
 	s := session(t, "hi")
 	mentionType := s.State().Schema.Nodes["mention"]
@@ -161,8 +187,8 @@ func TestViewTextCommandsRespectAtomicInlineNodes(t *testing.T) {
 	// Custom ~/Library/KeyBindings selector (deleteWordBackward:) works via TextCommand.
 	app.Key("ctrl+e")
 	app.TextCommand("role:textbox", "deleteWordBackward:")
-	if got := s.Text(); got == "hi @Alice  ok" {
-		t.Fatalf("deleteWordBackward: did not delete trailing word: %q", got)
+	if got := s.State().Doc.Child(0).TextContent(); got != "hi@Alice  " {
+		t.Fatalf("deleteWordBackward: paragraph = %q, want %q", got, "hi@Alice  ")
 	}
 }
 

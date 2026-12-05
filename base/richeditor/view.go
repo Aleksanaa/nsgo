@@ -244,7 +244,6 @@ type rv struct {
 	blockDrag            *core.Signal[blockDragState]
 	hovered              *core.Signal[string]
 	stop                 func() bool
-	killing              bool
 }
 
 func parseStyles(p View) func() *Styles {
@@ -420,9 +419,6 @@ func (v *rv) sync(st *State) {
 }
 
 func (v *rv) changed(st *State, trs []*Transaction) {
-	if !v.killing {
-		v.s.killAppend = false
-	}
 	v.cx.Batch(func() {
 		v.sync(st)
 		v.rev.Update(func(n int) int { return n + 1 })

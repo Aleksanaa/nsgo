@@ -1,5 +1,7 @@
 package richeditor
 
+import "github.com/nsgo-dev/nsgo/core"
+
 // textCommand executes a platform text-editing command (on macOS, a Cocoa
 // NSResponder action selector forwarded from the hidden input sink via
 // Input.OnTextCommand) against the session.
@@ -74,8 +76,11 @@ func (v *rv) textCommand(cmd string) {
 	case "cancelOperation:":
 		v.s.HandleKey("Escape")
 	case "centerSelectionInVisibleArea:":
-		v.reveal = true
-		v.revealCaret()
+		if r, ok := v.SelectionRect(); ok {
+			if height := float64(v.viewport.GetUntracked().Height); height > 0 {
+				v.vs.ScrollTo(core.Point{Y: core.Points(max(r.Y+(r.Height-height)/2, 0))}, false)
+			}
+		}
 	case "deleteBackward:", "deleteBackwardByDecomposingPreviousCharacter:":
 		if !v.s.Editable() {
 			return
@@ -204,28 +209,26 @@ func (v *rv) deleteChar(dir int) {
 	}
 }
 
+type killPart struct {
+	slice   *Slice
+	prepend bool
+}
+
+const killPartMeta metaKey = "killPart"
+
 func (v *rv) killRange(from, to int, prepend bool) {
 	st := v.s.State()
 	if from >= to {
 		return
 	}
-	killed := st.Doc.Slice(from, to, false)
-	if v.s.killAppend && len(v.s.killParts) > 0 {
-		if prepend {
-			v.s.killParts = append([]*Slice{killed}, v.s.killParts...)
-		} else {
-			v.s.killParts = append(v.s.killParts, killed)
-		}
-	} else {
-		v.s.killParts = []*Slice{killed}
-	}
 	tr := st.Tr().Delete(from, to).ScrollIntoView()
+	if !tr.DocChanged() {
+		return
+	}
+	tr.SetMeta(killPartMeta, killPart{st.Doc.Slice(from, to, false), prepend})
 	tr.Origin = OriginInput
 	CloseHistory(tr)
-	v.killing = true
 	v.s.Dispatch(tr)
-	v.killing = false
-	v.s.killAppend = true
 }
 
 func (v *rv) killToParagraphEnd() {
@@ -237,11 +240,11 @@ func (v *rv) killToParagraphEnd() {
 	}
 	to := toPos.End(toPos.Depth)
 	if from == to {
-		next := SelectionPosNext(toPos, 1)
-		if next <= to {
+		boundary := to + 1
+		if !CanJoin(st.Doc, boundary) || SelectionPosNext(toPos, 1) != boundary+1 {
 			return
 		}
-		to = next
+		to = boundary + 1
 	}
 	v.killRange(from, to, false)
 }

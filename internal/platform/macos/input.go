@@ -934,7 +934,6 @@ func (in *input) command(tv objc.ID, cmd objc.SEL) bool {
 			}
 			return true
 		}
-		return false
 	}
 	switch cmd {
 	case selInsertNewline:
