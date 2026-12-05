@@ -5,12 +5,27 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/base/richeditor"
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
 func TestViewEmacsTextCommands(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		opt  nsgotest.Option
+	}{
+		{name: "macOS", opt: desktop()},
+		{name: "iPadOS", opt: nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomTablet})},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testViewEmacsTextCommands(t, tc.opt)
+		})
+	}
+}
+
+func testViewEmacsTextCommands(t *testing.T, opt nsgotest.Option) {
 	s := session(t, "hello world\n\nsecond line\n")
-	app := nsgotest.Start(t, view(s, func(v *richeditor.View) { v.AutoFocus = true }), desktop())
+	app := nsgotest.Start(t, view(s, func(v *richeditor.View) { v.AutoFocus = true }), opt)
 	app.Press("id:rich-editor-content")
 
 	// Start in middle of first paragraph ("hello |world").

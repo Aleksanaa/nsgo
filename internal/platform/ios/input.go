@@ -96,8 +96,29 @@ func registerInput() {
 			in.fs.Key("Backspace")
 		}
 	}}
-	returnPress := objc.MethodDef{Cmd: sel("pressesBegan:withEvent:"), Fn: func(self objc.ID, cmd objc.SEL, presses, event objc.ID) {
+	editorPress := objc.MethodDef{Cmd: sel("pressesBegan:withEvent:"), Fn: func(self objc.ID, cmd objc.SEL, presses, event objc.ID) {
 		in := inputOf(self)
+		if in != nil {
+			if v := views[self]; v != nil && v.surface != nil && !iosInputAllowed(v.surface.window, event) {
+				return
+			}
+			if in.fs.Config.ReportTextCommands && !in.fs.Config.Disabled {
+				consumed := false
+				apple.ForEach(presses, func(p objc.ID) {
+					if key := p.Send(sel("key")); key != 0 {
+						chars := apple.GoString(key.Send(sel("charactersIgnoringModifiers")))
+						code := objc.Send[int](key, sel("keyCode"))
+						flags := objc.Send[uint](key, sel("modifierFlags"))
+						if in.dispatchTextCommand(chars, code, flags) {
+							consumed = true
+						}
+					}
+				})
+				if consumed {
+					return
+				}
+			}
+		}
 		hardwareReturn := false
 		apple.ForEach(presses, func(p objc.ID) {
 			if key := p.Send(sel("key")); key != 0 {
@@ -120,29 +141,11 @@ func registerInput() {
 	}}
 	returnEnd := objc.MethodDef{Cmd: sel("pressesEnded:withEvent:"), Fn: pressesEnded}
 	returnCancel := objc.MethodDef{Cmd: sel("pressesCancelled:withEvent:"), Fn: pressesEnded}
+	editorKeys := objc.MethodDef{Cmd: sel("keyCommands"), Fn: editorKeyCommands}
+	textCmdAction := objc.MethodDef{Cmd: sel("nsgoTextCommand:"), Fn: invokeEditorTextCommand}
 	classField = register("NsgoField", apple.Class("UITextField"), nil,
-		append(append([]objc.MethodDef{caretRect, deleteBackward, returnPress, returnEnd, returnCancel}, pasteMethods()...), editorAccess()...))
-	classTextView = register("NsgoTextView", apple.Class("UITextView"), nil, append(append(pasteMethods(), editorAccess()...), caretRect, deleteBackward, returnPress, returnEnd, returnCancel,
-		// Shift and Option with Return break the line of a text view whose
-		// Return submits, as chat apps do on hardware keyboards.
-		objc.MethodDef{Cmd: sel("keyCommands"), Fn: func(self objc.ID, cmd objc.SEL) objc.ID {
-			inherited := apple.SendSuper[objc.ID](self, cmd)
-			in := inputOf(self)
-			if in == nil || in.fs.Config.Submit() == driver.SubmitBehaviorNewline {
-				return inherited
-			}
-			commands := objc.ID(apple.Class("NSMutableArray")).Send(sel("array"))
-			if inherited != 0 {
-				commands.Send(sel("addObjectsFromArray:"), inherited)
-			}
-			for _, mods := range []int{1 << 17, 1 << 19} { // Shift, Option
-				c := objc.ID(apple.Class("UIKeyCommand")).Send(sel("keyCommandWithInput:modifierFlags:action:"),
-					apple.NSString("\r"), mods, sel("nsgoInsertLineBreak:"))
-				c.Send(sel("setWantsPriorityOverSystemBehavior:"), true)
-				commands.Send(sel("addObject:"), c)
-			}
-			return commands
-		}},
+		append(append([]objc.MethodDef{caretRect, deleteBackward, editorPress, returnEnd, returnCancel, editorKeys, textCmdAction}, pasteMethods()...), editorAccess()...))
+	classTextView = register("NsgoTextView", apple.Class("UITextView"), nil, append(append(pasteMethods(), editorAccess()...), caretRect, deleteBackward, editorPress, returnEnd, returnCancel, editorKeys, textCmdAction,
 		objc.MethodDef{Cmd: sel("nsgoInsertLineBreak:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) {
 			if in := inputOf(self); in != nil {
 				in.lineBreak = true
@@ -151,6 +154,106 @@ func registerInput() {
 			}
 		}},
 	))
+}
+
+// textCommandUIKeyCommands builds the cached UIKeyCommands that intercept
+// standard Apple/Cocoa Emacs Control chords ahead of UIKit's text input system
+// on editors with InputConfig.ReportTextCommands. Created without a title so
+// they do not appear in the iPadOS Command-hold shortcut HUD.
+var textCommandUIKeyCommands = sync.OnceValue(func() objc.ID {
+	arr := objc.ID(apple.Class("NSMutableArray")).Send(sel("array"))
+	for _, spec := range iosTextCommandSpecs {
+		c := objc.ID(apple.Class("UIKeyCommand")).Send(sel("keyCommandWithInput:modifierFlags:action:"),
+			apple.NSString(spec.input), spec.flags, sel("nsgoTextCommand:"))
+		c.Send(sel("setWantsPriorityOverSystemBehavior:"), true)
+		c.Send(sel("setAllowsAutomaticLocalization:"), false)
+		c.Send(sel("setAllowsAutomaticMirroring:"), false)
+		arr.Send(sel("addObject:"), c)
+	}
+	return arr.Send(sel("copy"))
+})
+
+func editorKeyCommands(self objc.ID, cmd objc.SEL) objc.ID {
+	inherited := apple.SendSuper[objc.ID](self, cmd)
+	in := inputOf(self)
+	if in == nil {
+		return inherited
+	}
+	needTextCmds := !onTV() && in.fs.Config.ReportTextCommands && !in.fs.Config.Disabled
+	needLineBreak := in.multiline && in.fs.Config.Submit() != driver.SubmitBehaviorNewline
+	if !needTextCmds && !needLineBreak {
+		return inherited
+	}
+	commands := objc.ID(apple.Class("NSMutableArray")).Send(sel("array"))
+	if needTextCmds {
+		commands.Send(sel("addObjectsFromArray:"), textCommandUIKeyCommands())
+	}
+	if needLineBreak {
+		// Shift and Option with Return break the line of a text view whose
+		// Return submits, as chat apps do on hardware keyboards.
+		for _, mods := range []int{1 << 17, 1 << 19} { // Shift, Option
+			c := objc.ID(apple.Class("UIKeyCommand")).Send(sel("keyCommandWithInput:modifierFlags:action:"),
+				apple.NSString("\r"), mods, sel("nsgoInsertLineBreak:"))
+			c.Send(sel("setWantsPriorityOverSystemBehavior:"), true)
+			commands.Send(sel("addObject:"), c)
+		}
+	}
+	if inherited != 0 {
+		commands.Send(sel("addObjectsFromArray:"), inherited)
+	}
+	return commands
+}
+
+func invokeEditorTextCommand(self objc.ID, _ objc.SEL, sender objc.ID) {
+	in := inputOf(self)
+	if in == nil || sender == 0 || !objc.Send[bool](sender, sel("isKindOfClass:"), apple.Class("UIKeyCommand")) {
+		return
+	}
+	chars := apple.GoString(sender.Send(sel("input")))
+	flags := objc.Send[uint](sender, sel("modifierFlags"))
+	in.dispatchTextCommand(chars, 0, flags)
+}
+
+func (in *input) canPerformTextCommand(sender objc.ID) bool {
+	if in == nil || !in.fs.Config.ReportTextCommands || in.fs.Config.Disabled {
+		return false
+	}
+	if _, composing := in.markedText(); composing {
+		return false
+	}
+	if sender != 0 && objc.Send[bool](sender, sel("isKindOfClass:"), apple.Class("UIKeyCommand")) {
+		var keys []driver.KeyBinding
+		if v := views[in.field]; v != nil && v.surface != nil {
+			keys = v.surface.keys
+		}
+		chars := apple.GoString(sender.Send(sel("input")))
+		flags := objc.Send[uint](sender, sel("modifierFlags"))
+		return len(resolveIOSTextCommands(in.fs.Config, false, keys, chars, 0, flags)) > 0
+	}
+	return true
+}
+
+func (in *input) dispatchTextCommand(chars string, hidKeyCode int, flags uint) bool {
+	if in == nil || in.fs.Dispatch == nil {
+		return false
+	}
+	v := views[in.field]
+	var keys []driver.KeyBinding
+	if v != nil && v.surface != nil {
+		keys = v.surface.keys
+	}
+	_, composing := in.markedText()
+	cmds := resolveIOSTextCommands(in.fs.Config, composing, keys, chars, hidKeyCode, flags)
+	if len(cmds) == 0 {
+		return false
+	}
+	if v != nil && v.surface != nil && v.surface.engine != nil {
+		v.surface.engine.InputModality(driver.ModalityKeyboard)
+	}
+	for _, cmd := range cmds {
+		in.fs.Dispatch(driver.Event{Kind: driver.EventTextCommand, ID: in.fs.ID, Text: cmd})
+	}
+	return true
 }
 
 // inputOf returns the input an editor belongs to; inputAt the one of an

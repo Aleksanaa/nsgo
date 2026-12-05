@@ -58,6 +58,10 @@ func pasteMethods() []objc.MethodDef {
 			if in := inputOf(self); in != nil && in.editMenu != 0 {
 				return editMenuOffers(in.editMenu, action)
 			}
+			if action == sel("nsgoTextCommand:") {
+				in := inputOf(self)
+				return in != nil && in.canPerformTextCommand(sender)
+			}
 			if in := inputOf(self); in != nil && in.fs.Config.Readonly && readonlyRefuses[action] {
 				return false
 			}

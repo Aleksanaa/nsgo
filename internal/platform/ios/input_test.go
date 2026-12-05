@@ -336,3 +336,53 @@ func TestPastePastMaxLengthAndUndo(t *testing.T) {
 		})
 	}
 }
+
+func TestInputTextCommandKeyCommands(t *testing.T) {
+	const wait = 5 * time.Second
+	const ctrlFlag uint = 1 << 18
+	var (
+		mu   sync.Mutex
+		cmds []string
+	)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
+			core.Input{
+				TestID: "sink",
+				Label:  "Sink",
+				OnTextCommand: func(cmd string) {
+					mu.Lock()
+					cmds = append(cmds, cmd)
+					mu.Unlock()
+				},
+				Style: core.Style{Width: core.Pt(200), Height: core.Pt(44)},
+			},
+			core.Input{
+				TestID: "plain",
+				Label:  "Plain",
+				Style:  core.Style{Width: core.Pt(200), Height: core.Pt(44)},
+			},
+		}}
+	})
+	app.WaitFor("id:sink", wait)
+
+	found, priority, canPerform, ok := ios.InputTextCommandForTest("sink", "a", ctrlFlag, true)
+	if !ok {
+		t.Fatal("sink input did not mount")
+	}
+	if !found || !priority || !canPerform {
+		t.Fatalf("sink ctrl+a keyCommand: found=%v priority=%v canPerform=%v, want all true", found, priority, canPerform)
+	}
+	app.WaitUntil(wait, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(cmds) == 1 && cmds[0] == "moveToBeginningOfParagraph:"
+	})
+
+	plainFound, _, _, plainOK := ios.InputTextCommandForTest("plain", "a", ctrlFlag, false)
+	if !plainOK {
+		t.Fatal("plain input did not mount")
+	}
+	if plainFound {
+		t.Fatal("plain input without OnTextCommand should not expose Emacs UIKeyCommands")
+	}
+}

@@ -149,6 +149,42 @@ func InputUndoForTest(testID string) (text string, canUndo, ok bool) {
 	return text, canUndo, ok
 }
 
+// InputTextCommandForTest inspects keyCommands on the mounted input with testID
+// for the Emacs UIKeyCommand matching (input, flags), checks canPerformAction:withSender:,
+// and invokes nsgoTextCommand: if trigger is true.
+func InputTextCommandForTest(testID, input string, flags uint, trigger bool) (found, priority, canPerform, ok bool) {
+	onMainSync(func() {
+		for _, v := range runner.views {
+			if v == nil || v.input == nil || v.props.TestID != testID {
+				continue
+			}
+			ok = true
+			in := v.input
+			act := sel("nsgoTextCommand:")
+			var matched objc.ID
+			apple.ForEach(in.field.Send(sel("keyCommands")), func(c objc.ID) {
+				if matched != 0 || objc.Send[objc.SEL](c, sel("action")) != act {
+					return
+				}
+				if apple.GoString(c.Send(sel("input"))) == input && objc.Send[uint](c, sel("modifierFlags")) == flags {
+					matched = c
+				}
+			})
+			if matched == 0 {
+				return
+			}
+			found = true
+			priority = objc.Send[bool](matched, sel("wantsPriorityOverSystemBehavior"))
+			canPerform = objc.Send[bool](in.field, sel("canPerformAction:withSender:"), act, matched)
+			if trigger && canPerform {
+				in.field.Send(act, matched)
+			}
+			return
+		}
+	})
+	return found, priority, canPerform, ok
+}
+
 // inkBaselines draws layer's tree on white, w by h points at 3 pixels a point, and returns the bottom of each band of rows with dark ink, in points: where capitals stand.
 func inkBaselines(layer objc.ID, w, h float64) []float64 {
 	pix, pw, ph := inkBitmap(layer, w, h)
