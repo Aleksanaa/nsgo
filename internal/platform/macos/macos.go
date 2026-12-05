@@ -2251,6 +2251,16 @@ func (s *surface) Prepare(t *driver.AttributedText) driver.PreparedText {
 	return apple.TextEngine{}.Prepare(t)
 }
 
+// WordRange implements driver.WordBreaker using Apple's CFStringTokenizer.
+func (s *surface) WordRange(text string, offset int) (int, int) {
+	return apple.WordRange(text, offset)
+}
+
+// NextWord implements driver.WordBreaker using Apple's CFStringTokenizer.
+func (s *surface) NextWord(text string, offset int, dir int) int {
+	return apple.NextWord(text, offset, dir)
+}
+
 // Mount implements engine.Platform.
 func (s *surface) Mount(b *driver.MountBatch) {
 	// AppKit waits for its save delegate on the main thread. Deliver its

@@ -319,8 +319,8 @@ func TestSelectionNeverSplitsSurrogatePairs(t *testing.T) {
 	if got := byteOffset("a😀b", 3); got != 5 {
 		t.Errorf("byteOffset = %d", got)
 	}
-	if s, e := wordRange("a😀b", 2); s != 1 || e != 3 {
-		t.Errorf("wordRange = %d..%d", s, e)
+	if s, e := WordRange("a😀b", 2); s != 1 || e != 3 {
+		t.Errorf("WordRange = %d..%d", s, e)
 	}
 }
 
@@ -335,14 +335,37 @@ func TestSelectionWords(t *testing.T) {
 		// At the end of a line: the word before; on an empty line: nothing.
 		{19, "x"}, {20, ""}, {24, "end"},
 	} {
-		s, e := wordRange(text, c.offset)
+		s, e := WordRange(text, c.offset)
 		if got := text[byteOffset(text, s):byteOffset(text, e)]; got != c.want {
 			t.Errorf("word at %d = %q, want %q", c.offset, got, c.want)
 		}
 	}
-	if s, e := wordRange("", 0); s != 0 || e != 0 {
+	if s, e := WordRange("", 0); s != 0 || e != 0 {
 		t.Errorf("empty text: %d..%d", s, e)
 	}
+}
+
+// charTexts says where fakeTexts' characters are: 8 points each, on one line.
+type charTexts struct{ *fakeTexts }
+
+func (charTexts) RangeRects(_, start, end int, out []Bounds) []Bounds {
+	return append(out, Bounds{Point{Points(start * 8), 0}, Size{Points((end - start) * 8), 20}})
+}
+
+func TestSelectionWordsTakeTheCharacterUnderThePoint(t *testing.T) {
+	texts := charTexts{newFake("Hello world", frame{0, 0, 200, 20})}
+	var m SelectionModel
+	// On the trailing half of "o" the nearest caret stands after it.
+	m.Press(texts, at(38, 5), 2, false)
+	wantText(t, &m, texts, "Hello")
+	m.Press(texts, at(41, 5), 2, false)
+	wantText(t, &m, texts, " ")
+	m.SelectWordAt(texts, at(38, 5))
+	wantText(t, &m, texts, "Hello")
+	// A drag by words from "world" onto that half takes "Hello" too.
+	m.Press(texts, at(50, 5), 2, false)
+	m.Drag(texts, at(38, 5))
+	wantText(t, &m, texts, "Hello world")
 }
 
 func TestSelectionTextsChanged(t *testing.T) {

@@ -3,6 +3,7 @@ package richeditor_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/base/richeditor"
 	"github.com/nsgo-dev/nsgo/core"
@@ -108,6 +109,60 @@ func TestViewPressesAndWords(t *testing.T) {
 	app.Press("text:one two three")
 	if got := selected(s); got == "" || strings.Contains(got, " ") {
 		t.Fatalf("a double press selected %q", got)
+	}
+}
+
+func TestViewWordBoundariesMixedCJKAndCode(t *testing.T) {
+	s := session(t, "调试NSGo输入框 git.demo.io don't 3.14\n")
+	app := nsgotest.Start(t, view(s), desktop())
+	app.Settle()
+
+	// doubleClick double-clicks dx points right of the caret at docPos.
+	doubleClick := func(docPos int, dx float64) string {
+		t.Helper()
+		app.Advance(time.Second)
+		c, ok := s.CoordsAtPos(docPos)
+		if !ok {
+			t.Fatalf("no coords for pos %d", docPos)
+		}
+		pt := core.Point{X: core.Points(c.X + dx), Y: core.Points(c.Y + c.Height/2)}
+		app.PressAt("id:rich-editor-content", pt)
+		app.PressAt("id:rich-editor-content", pt)
+		return selected(s)
+	}
+
+	// Doc pos 1..3 is "调试", 3..7 is "NSGo", 7..10 is "输入框".
+	if got := doubleClick(4, 1); got != "NSGo" {
+		t.Fatalf("double-clicking NSGo in mixed CJK selected %q, want NSGo", got)
+	}
+	// The trailing half of NSGo's "o" puts the nearest caret before "输".
+	if got := doubleClick(7, -1); got != "NSGo" {
+		t.Fatalf("double-clicking the end of NSGo selected %q, want NSGo", got)
+	}
+	// "git.demo.io" starts at pos 11; "demo" starts at pos 15.
+	if got := doubleClick(16, 1); got != "demo" {
+		t.Fatalf("double-clicking domain part selected %q, want demo", got)
+	}
+	// "don't" is 23..28, the space after it 28..29.
+	if got := doubleClick(25, 1); got != "don't" {
+		t.Fatalf("double-clicking contraction selected %q, want don't", got)
+	}
+	if got := doubleClick(28, -1); got != "don't" {
+		t.Fatalf("double-clicking the end of don't selected %q, want don't", got)
+	}
+	if got := doubleClick(28, 1); got != " " {
+		t.Fatalf("double-clicking the space after don't selected %q, want a space", got)
+	}
+	// "3.14" starts at pos 29.
+	if got := doubleClick(30, 1); got != "3.14" {
+		t.Fatalf("double-clicking decimal selected %q, want 3.14", got)
+	}
+
+	// Option/Ctrl+Right steps cleanly across mixed CJK+English without swallowing the whole run.
+	s.Dispatch(s.State().Tr().SetSelection(richeditor.TextSelectionAt(s.State().Doc, 3, 3)))
+	s.MoveWord(1, false)
+	if got := s.State().Selection.Head(); got != 7 {
+		t.Fatalf("MoveWord forward from NSGo start = %d, want 7", got)
 	}
 }
 

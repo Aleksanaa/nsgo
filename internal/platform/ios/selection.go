@@ -73,6 +73,21 @@ func (s *selection) OffsetAt(i int, p driver.Point) int {
 	return v.layout.OffsetAt(at, boxRect(v.box))
 }
 
+// RangeRects implements driver.SelectionCharacters.
+func (s *selection) RangeRects(i, start, end int, out []driver.Bounds) []driver.Bounds {
+	return s.texts[i].layout.RangeRects(start, end, out)
+}
+
+// WordRange implements driver.WordBreaker using Apple's CFStringTokenizer.
+func (*selection) WordRange(text string, offset int) (int, int) {
+	return apple.WordRange(text, offset)
+}
+
+// NextWord implements driver.WordBreaker using Apple's CFStringTokenizer.
+func (*selection) NextWord(text string, offset int, dir int) int {
+	return apple.NextWord(text, offset, dir)
+}
+
 func boxRect(b driver.Bounds) apple.CGRect {
 	return apple.BoundsRect(b)
 }

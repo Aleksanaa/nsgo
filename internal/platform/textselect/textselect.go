@@ -81,6 +81,11 @@ func (s *Selection) OffsetAt(i int, p driver.Point) int {
 	return t.Layout.HitTest(driver.Point{X: p.X - t.Box.Origin.X, Y: p.Y - t.Box.Origin.Y}).Offset
 }
 
+// RangeRects implements driver.SelectionCharacters.
+func (s *Selection) RangeRects(i, start, end int, out []driver.Bounds) []driver.Bounds {
+	return s.Texts[i].Layout.RangeRects(start, end, out)
+}
+
 // Ranges returns what each text, by its ID, has selected.
 func (s *Selection) Ranges() map[driver.NodeID]driver.SelectionRange {
 	out := map[driver.NodeID]driver.SelectionRange{}

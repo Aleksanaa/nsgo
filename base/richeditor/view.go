@@ -278,7 +278,7 @@ func (p View) Render(cx *core.Scope) core.Node {
 	v.sync(s.State())
 	v.lastSel, v.lastDoc = s.State().Selection, s.State().Doc
 	h := &viewHandle{focus: v.sinkRef.Focus, blur: v.sinkRef.Blur, geometry: v, page: v,
-		dragBlock: v.dragBlock, dragTo: v.dragTo, endDrag: v.endDrag}
+		dragBlock: v.dragBlock, dragTo: v.dragTo, endDrag: v.endDrag, nextWord: v.cx.NextWord}
 	s.views = append(s.views, h)
 	stop := s.Subscribe(func(st *State, trs []*Transaction) { v.changed(st, trs) })
 	cx.Cleanup(func() {

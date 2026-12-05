@@ -2,7 +2,6 @@ package richeditor
 
 import (
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -361,26 +360,45 @@ func (v *rv) docEnd(dir int, extend bool) {
 	v.s.setHead(at, extend, dir)
 }
 
-// wordAround is the word at pos in its textblock.
-func wordAround(r *ResolvedPos) (int, int) {
+// wordAt is the word under content point pt in its textblock, pos the caret
+// PosAtCoords put there, by the platform's word breaker (Apple's dictionary
+// tokenizer) or Unicode word boundaries. The nearest caret stands after the
+// character a point is on when the point is on its trailing half, so the word
+// is that character's, as a native double click takes it.
+func (v *rv) wordAt(pt core.Point, pos int) (int, int) {
+	r := v.s.State().Doc.Resolve(pos)
 	parent := r.Parent()
-	text := []rune(parent.TextBetween(0, parent.Content.Size, "", "￼"))
-	at := len([]rune(parent.TextBetween(0, r.ParentOffset, "", "￼")))
-	word := func(c rune) bool { return unicode.IsLetter(c) || unicode.IsDigit(c) || c == '_' }
-	a, z := at, at
-	switch {
-	case at < len(text) && word(text[at]), at > 0 && word(text[at-1]):
-		for a > 0 && word(text[a-1]) {
-			a--
+	text := parent.TextBetween(0, parent.Content.Size, "", "￼")
+	at := r.ParentOffset
+	if at > 0 {
+		prev, _ := utf8.DecodeLastRuneInString(text[:byteAt(text, at)])
+		if n := utf16Len(string(prev)); v.onRange(pt, pos-n, pos) {
+			at -= n
 		}
-		for z < len(text) && word(text[z]) {
-			z++
-		}
-	case at < len(text):
-		z++
 	}
+	a, z := v.cx.WordRange(text, at)
 	start := r.Start(r.Depth)
-	return start + utf16Len(string(text[:a])), start + utf16Len(string(text[:z]))
+	return start + a, start + z
+}
+
+// onRange reports whether content point pt is on the characters from from to
+// to of one textblock.
+func (v *rv) onRange(pt core.Point, from, to int) bool {
+	b := v.textblockAt(to)
+	if b == nil || from <= b.pos {
+		return false
+	}
+	frame, ok := v.boxOf(b)
+	if !ok {
+		return false
+	}
+	p := core.Point{X: pt.X - core.Points(frame.X), Y: pt.Y - core.Points(frame.Y)}
+	for _, box := range b.ref.TextRangeBoxes(b.textOf(from-b.pos-1), b.textOf(to-b.pos-1)) {
+		if box.Contains(p) {
+			return true
+		}
+	}
+	return false
 }
 
 func (v *rv) pressDown(pt core.Point, clicks int, mods core.Modifiers) {
@@ -418,7 +436,7 @@ func (v *rv) pressDown(pt core.Point, clicks int, mods core.Modifiers) {
 		v.press.from, v.press.to = v.press.anchor, v.press.anchor
 		sel = TextSelectionBetween(st.Selection.AnchorPos(), r, 0)
 	case clicks == 2:
-		a, z := wordAround(r)
+		a, z := v.wordAt(pt, pos)
 		v.press.from, v.press.to = a, z
 		sel = TextSelectionAt(st.Doc, a, z)
 	case clicks >= 3:
@@ -444,7 +462,7 @@ func (v *rv) extendTo(pt core.Point) {
 	if v.press.unit > 1 && r.Parent().InlineContent() {
 		a, z := r.Start(r.Depth), r.End(r.Depth)
 		if v.press.unit == 2 {
-			a, z = wordAround(r)
+			a, z = v.wordAt(pt, pos)
 		}
 		if pos < from {
 			anchor, head = to, a

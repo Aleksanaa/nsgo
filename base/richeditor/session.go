@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"slices"
 	"unicode"
+
+	"github.com/nsgo-dev/nsgo/core"
 )
 
 // SessionConfig makes a Session: Extensions make its schema and plugins, or
@@ -46,6 +48,7 @@ type viewHandle struct {
 	dragBlock   func(pos int, x, y float64) bool
 	dragTo      func(x, y float64)
 	endDrag     func() bool
+	nextWord    func(text string, offset, dir int) int
 }
 
 // pageGeometry answers Geometry's questions in surface points.
@@ -505,34 +508,22 @@ func (v *Session) MoveWord(dir int, extend bool) {
 	if !r.Parent().InlineContent() {
 		return
 	}
-	text := []rune(r.Parent().TextBetween(0, r.Parent().Content.Size, "", "￼"))
-	at := len([]rune(r.Parent().TextBetween(0, r.ParentOffset, "", "￼")))
-	word := func(c rune) bool { return unicode.IsLetter(c) || unicode.IsDigit(c) || c == '_' }
-	i := at
-	if dir < 0 {
-		if i == 0 {
-			v.setHead(SelectionPosNext(r, -1), extend, dir)
-			return
-		}
-		for i > 0 && !word(text[i-1]) {
-			i--
-		}
-		for i > 0 && word(text[i-1]) {
-			i--
-		}
-	} else {
-		if i == len(text) {
-			v.setHead(SelectionPosNext(r, 1), extend, dir)
-			return
-		}
-		for i < len(text) && !word(text[i]) {
-			i++
-		}
-		for i < len(text) && word(text[i]) {
-			i++
-		}
+	parent := r.Parent()
+	if dir < 0 && r.ParentOffset == 0 {
+		v.setHead(SelectionPosNext(r, -1), extend, dir)
+		return
 	}
-	v.setHead(r.Start(r.Depth)+utf16Len(string(text[:i])), extend, dir)
+	if dir > 0 && r.ParentOffset == parent.Content.Size {
+		v.setHead(SelectionPosNext(r, 1), extend, dir)
+		return
+	}
+	text := parent.TextBetween(0, parent.Content.Size, "", "￼")
+	nextWord := core.NextWord
+	if h := v.view(); h != nil && h.nextWord != nil {
+		nextWord = h.nextWord
+	}
+	next := nextWord(text, r.ParentOffset, dir)
+	v.setHead(r.Start(r.Depth)+next, extend, dir)
 }
 
 // setHead moves the head to pos.

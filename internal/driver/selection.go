@@ -2,8 +2,8 @@ package driver
 
 import (
 	"strings"
-	"unicode"
 	"unicode/utf16"
+	"unicode/utf8"
 )
 
 // A selection runs across the texts of a selection area (a View with
@@ -29,9 +29,11 @@ import (
 // on a tie). The point is clamped into the chosen text's frame before
 // SelectionTexts.OffsetAt.
 //
-// Words are runs of letters, digits, _ and combining marks, runs of
-// spaces, or single other characters: punctuation, an emoji, each CJK
-// ideograph or kana.
+// Words follow the platform's WordBreaker when SelectionTexts implements
+// it (Apple's CFStringTokenizer dictionary), else Unicode word boundaries
+// (WordRange). A word is the one of the character under the point where
+// SelectionTexts says where its characters are (SelectionCharacters): the
+// caret nearest a point on a character's trailing half stands after it.
 
 // TextPosition is a place in the texts of an area: a text, by its index
 // in document order, and a UTF-16 offset in it.
@@ -178,7 +180,16 @@ func (m *SelectionModel) Focus(texts SelectionTexts) SelectedCaret {
 // instead, by the current granularity.
 func (m *SelectionModel) Press(texts SelectionTexts, p Point, clicks int, extend bool) bool {
 	before := m.bounds()
-	pos, ok := hitText(texts, p)
+	g := ByCharacter
+	switch {
+	case extend && m.set:
+		g = m.unit()
+	case clicks == 2:
+		g = ByWord
+	case clicks >= 3:
+		g = ByParagraph
+	}
+	pos, ok := hitUnit(texts, p, g)
 	if !ok {
 		return m.Clear()
 	}
@@ -186,13 +197,6 @@ func (m *SelectionModel) Press(texts SelectionTexts, p Point, clicks int, extend
 		m.extendTo(texts, pos)
 		m.remember(texts)
 		return m.bounds() != before
-	}
-	g := ByCharacter
-	switch {
-	case clicks == 2:
-		g = ByWord
-	case clicks >= 3:
-		g = ByParagraph
 	}
 	m.selectUnit(texts, pos, g)
 	m.remember(texts)
@@ -205,7 +209,7 @@ func (m *SelectionModel) Drag(texts SelectionTexts, p Point) bool {
 	if !m.set {
 		return false
 	}
-	pos, ok := hitText(texts, p)
+	pos, ok := hitUnit(texts, p, m.unit())
 	if !ok {
 		return false
 	}
@@ -219,7 +223,7 @@ func (m *SelectionModel) Drag(texts SelectionTexts, p Point) bool {
 // does.
 func (m *SelectionModel) SelectWordAt(texts SelectionTexts, p Point) bool {
 	before := m.bounds()
-	pos, ok := hitText(texts, p)
+	pos, ok := hitUnit(texts, p, ByWord)
 	if !ok {
 		return m.Clear()
 	}
@@ -397,6 +401,11 @@ type SelectionSpans interface {
 	Spans(i int) []TextSpan
 }
 
+// SelectionCharacters is what SelectionTexts whose texts know where their characters are also tell: the boxes of text i's characters from UTF-16 offset start to end, relative to its Frame's origin, as TextHitTester.RangeRects gives them.
+type SelectionCharacters interface {
+	RangeRects(i, start, end int, out []Bounds) []Bounds
+}
+
 // Text returns the selected text as a copy gives it (CopiedText): each text's selected part, hidden spans left out and each attachment (U+FFFC) the selection holds whole as its span's Copy, or left out without one, texts on one row (their frames overlap vertically) joined by a tab and the others by a line break.
 func (m *SelectionModel) Text(texts SelectionTexts) string {
 	spans, _ := texts.(SelectionSpans)
@@ -482,6 +491,36 @@ func (m *SelectionModel) extendTo(texts SelectionTexts, pos TextPosition) {
 	}
 }
 
+// unit is the granularity extending the selection goes by.
+func (m *SelectionModel) unit() Granularity {
+	if m.hasUnit {
+		return m.granularity
+	}
+	return ByCharacter
+}
+
+// hitUnit is hitText's position for selecting by g: by words, that of the
+// character under p where texts tell where their characters are.
+func hitUnit(texts SelectionTexts, p Point, g Granularity) (TextPosition, bool) {
+	pos, ok := hitText(texts, p)
+	chars, has := texts.(SelectionCharacters)
+	if !ok || !has || g != ByWord || pos.Offset == 0 {
+		return pos, ok
+	}
+	content := texts.Content(pos.Text)
+	prev, _ := utf8.DecodeLastRuneInString(content[:byteOffset(content, pos.Offset)])
+	before := pos.Offset - utf16.RuneLen(prev)
+	f := texts.Frame(pos.Text)
+	local := Point{X: p.X - f.Origin.X, Y: p.Y - f.Origin.Y}
+	for _, b := range chars.RangeRects(pos.Text, before, pos.Offset, nil) {
+		if b.Contains(local) {
+			pos.Offset = before
+			break
+		}
+	}
+	return pos, true
+}
+
 // hitText returns the position under p by the hit-testing rule above, and
 // false without texts.
 func hitText(texts SelectionTexts, p Point) (TextPosition, bool) {
@@ -558,117 +597,15 @@ func unitAt(texts SelectionTexts, pos TextPosition, g Granularity) (TextPosition
 	start, end := pos.Offset, pos.Offset
 	switch g {
 	case ByWord:
-		start, end = wordRange(content, pos.Offset)
+		if wb, ok := texts.(WordBreaker); ok {
+			start, end = wb.WordRange(content, pos.Offset)
+		} else {
+			start, end = WordRange(content, pos.Offset)
+		}
 	case ByParagraph:
 		start, end = 0, utf16Len(content)
 	}
 	return TextPosition{pos.Text, start}, TextPosition{pos.Text, end}
-}
-
-// charKind is what a character is for word boundaries.
-type charKind uint8
-
-const (
-	// kindWord is letters, digits, _ and combining marks: runs of them
-	// are words.
-	kindWord charKind = iota
-	// kindSpace is spaces and tabs: a run is one unit.
-	kindSpace
-	// kindSingle is a line break, punctuation, an emoji, a CJK ideograph
-	// or kana: each is a unit of its own.
-	kindSingle
-)
-
-func kindOf(r rune) charKind {
-	switch {
-	case r == '\n' || r == '\r' || r == ' ' || r == ' ':
-		return kindSingle
-	case unicode.IsSpace(r):
-		return kindSpace
-	case spaceless(r):
-		return kindSingle
-	case unicode.IsLetter(r) || unicode.IsNumber(r) || r == '_' || combining(r):
-		return kindWord
-	}
-	return kindSingle
-}
-
-// spaceless reports characters of scripts written without spaces between
-// words (CJK ideographs, kana): each one is a word.
-func spaceless(r rune) bool {
-	switch {
-	case r >= 0x3040 && r <= 0x30FF, // Hiragana, Katakana
-		r >= 0x31F0 && r <= 0x31FF,   // Katakana phonetic extensions
-		r >= 0x3400 && r <= 0x4DBF,   // CJK extension A
-		r >= 0x4E00 && r <= 0x9FFF,   // CJK unified ideographs
-		r >= 0xF900 && r <= 0xFAFF,   // CJK compatibility ideographs
-		r >= 0xFF66 && r <= 0xFF9F,   // Half-width Katakana
-		r >= 0x20000 && r <= 0x3FFFF: // CJK extensions B and on
-		return true
-	}
-	return false
-}
-
-// combining reports marks that belong to the word before them.
-func combining(r rune) bool {
-	switch {
-	case r >= 0x0300 && r <= 0x036F,
-		r >= 0x1AB0 && r <= 0x1AFF,
-		r >= 0x1DC0 && r <= 0x1DFF,
-		r >= 0x20D0 && r <= 0x20FF,
-		r >= 0xFE20 && r <= 0xFE2F,
-		r == 0x200D, // zero-width joiner
-		r == 0xFE0F: // emoji presentation
-		return true
-	}
-	return false
-}
-
-// wordRange returns the UTF-16 range of the word at offset of text: the
-// word of the character after the offset, or of the one before at a
-// line's or the text's end. It is empty on an empty line or text.
-func wordRange(text string, offset int) (int, int) {
-	type char struct {
-		start int
-		r     rune
-	}
-	var chars []char
-	at := 0
-	for _, r := range text {
-		chars = append(chars, char{at, r})
-		at += utf16.RuneLen(r)
-	}
-	offset = snap(text, min(offset, at))
-	after := len(chars)
-	for i, c := range chars {
-		if c.start >= offset {
-			after = i
-			break
-		}
-	}
-	isBreak := func(i int) bool {
-		return i >= len(chars) || chars[i].r == '\n' || chars[i].r == '\r'
-	}
-	index := after
-	if isBreak(after) {
-		// At a line's or the text's end: the character before, unless the
-		// line is empty.
-		if after == 0 || isBreak(after-1) {
-			return offset, offset
-		}
-		index = after - 1
-	}
-	kind := kindOf(chars[index].r)
-	first, last := index, index
-	if kind != kindSingle {
-		for first > 0 && kindOf(chars[first-1].r) == kind {
-			first--
-		}
-		for last+1 < len(chars) && kindOf(chars[last+1].r) == kind {
-			last++
-		}
-	}
-	return chars[first].start, chars[last].start + utf16.RuneLen(chars[last].r)
 }
 
 // utf16Len returns text's length in UTF-16 code units.

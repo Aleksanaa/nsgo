@@ -321,7 +321,7 @@ func (v *rv) wordUnder(pt core.Point, pos int) (int, int, bool) {
 	if !r.Parent().InlineContent() {
 		return 0, 0, false
 	}
-	a, z := wordAround(r)
+	a, z := v.wordAt(pt, pos)
 	if a >= z {
 		return 0, 0, false
 	}
@@ -398,7 +398,7 @@ func (v *rv) sweepTo(page core.Point) {
 	r := doc.Resolve(pos)
 	a, z := pos, pos
 	if r.Parent().InlineContent() {
-		wa, wz := wordAround(r)
+		wa, wz := v.wordAt(at, pos)
 		if wa < wz {
 			a, z = wa, wz
 		}
