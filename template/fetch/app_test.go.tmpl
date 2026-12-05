@@ -1,0 +1,112 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/nsgotest"
+)
+
+// TestMain gives the platform the main thread under nsgo test -target.
+func TestMain(m *testing.M) { nsgotest.Main(m) }
+
+// useTransport sends the app's requests to rt for the rest of the test, in place of the network.
+func useTransport(t *testing.T, rt http.RoundTripper) {
+	saved := client.Transport
+	t.Cleanup(func() { client.Transport = saved })
+	client.Transport = rt
+}
+
+// answer is a transport that answers each request in the test's process with what the func returns.
+type answer func(*http.Request) *http.Response
+
+func (f answer) RoundTrip(r *http.Request) (*http.Response, error) { return f(r), nil }
+
+// reply is an answer of status with body as JSON and header's fields.
+func reply(r *http.Request, status int, header http.Header, body string) *http.Response {
+	if header == nil {
+		header = http.Header{}
+	}
+	header.Set("Content-Type", "application/json")
+	return &http.Response{StatusCode: status, Status: fmt.Sprintf("%d %s", status, http.StatusText(status)), Header: header, Body: io.NopCloser(strings.NewReader(body)), Request: r}
+}
+
+// github answers searches as GitHub does: two repositories for language:go, none for anything else.
+var github = answer(func(r *http.Request) *http.Response {
+	if r.URL.Host != "api.github.com" || r.URL.Path != "/search/repositories" || r.URL.Query().Get("sort") != "stars" {
+		return reply(r, http.StatusNotFound, nil, `{"message":"Not Found"}`)
+	}
+	if r.URL.Query().Get("q") != "language:go" {
+		return reply(r, http.StatusOK, nil, `{"total_count":0,"items":[]}`)
+	}
+	return reply(r, http.StatusOK, nil, `{"total_count":2,"items":[
+		{"id":1,"full_name":"golang/go","description":"The Go programming language","stargazers_count":130512},
+		{"id":2,"full_name":"gin-gonic/gin","description":"Gin is a HTTP web framework written in Go","stargazers_count":8460}
+	]}`)
+})
+
+// unreachable fails every request, as a phone with no network does.
+type unreachable struct{}
+
+func (unreachable) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New("network is unreachable")
+}
+
+// TestSearch lists the repositories the first search finds, then says when another finds none.
+func TestSearch(t *testing.T) {
+	useTransport(t, github)
+	app := nsgotest.Start(t, Root)
+	app.WaitFor("id:repo-1", 10*time.Second)
+	app.WaitForGone("id:loading", 10*time.Second)
+	for _, want := range []string{"golang/go", "★ 130k", "gin-gonic/gin", "★ 8.5k"} {
+		if !slices.Contains(app.Texts(), want) {
+			t.Fatalf("the app shows %q, want %q among them", app.Texts(), want)
+		}
+	}
+
+	app.Clear("id:query")
+	app.Type("id:query", "nothing:here")
+	app.Press("id:search")
+	app.WaitFor("id:empty", 10*time.Second)
+	app.WaitForGone("id:repo-1", 10*time.Second)
+	if app.Exists("id:problem") {
+		t.Fatalf("the app shows a problem: %q", app.Find("id:problem").Text)
+	}
+}
+
+// TestRetry shows the network failing, then searches again on Retry.
+func TestRetry(t *testing.T) {
+	useTransport(t, unreachable{})
+	app := nsgotest.Start(t, Root)
+	app.WaitFor("id:problem", 10*time.Second)
+	if got := app.Find("id:problem").Text; !strings.Contains(got, "network is unreachable") {
+		t.Fatalf("the problem reads %q, want the transport's error", got)
+	}
+
+	client.Transport = github
+	app.Press("id:retry")
+	app.WaitFor("id:repo-1", 10*time.Second)
+	app.WaitForGone("id:problem", 10*time.Second)
+}
+
+// TestRateLimit says when GitHub's searches without a token run out, and when more come.
+func TestRateLimit(t *testing.T) {
+	reset := time.Now().Add(time.Minute).Unix()
+	useTransport(t, answer(func(r *http.Request) *http.Response {
+		return reply(r, http.StatusForbidden, http.Header{"X-Ratelimit-Remaining": {"0"}, "X-Ratelimit-Reset": {strconv.FormatInt(reset, 10)}},
+			`{"message":"API rate limit exceeded"}`)
+	}))
+	app := nsgotest.Start(t, Root)
+	app.WaitFor("id:problem", 10*time.Second)
+	if got := app.Find("id:problem").Text; !strings.Contains(got, "rate limit is reached; try again in ") {
+		t.Fatalf("the problem reads %q, want the rate limit and when it lifts", got)
+	}
+	app.Find("id:retry")
+}

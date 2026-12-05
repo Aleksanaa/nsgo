@@ -15,6 +15,8 @@ cd repos
 nsgo dev
 ```
 
+`nsgo init -template fetch -module example.com/repos repos` writes this app finished instead, grown into a search field for any query, with GitHub's rate limit answered and tests that swap the HTTP client's transport for canned answers.
+
 ## Write the app
 
 Replace `app.go` with:

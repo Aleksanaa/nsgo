@@ -101,6 +101,7 @@ nsgo init -template notes hello                             # 存在裝置上的
 nsgo init -template server-todolist hello                   # 自帶伺服器的待辦清單
 nsgo init -template tabs hello                              # 帶分頁列的手機應用
 nsgo init platformer2d mygame                               # NSGo Game 的遊戲模板
+nsgo init -template fetch hello                             # 呼叫網路 API 的搜尋
 nsgo init -template github.com/nsgo-dev/nsgo-tsx#tsx hello  # TSX 應用
 ```
 

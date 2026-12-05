@@ -101,6 +101,7 @@ nsgo init -template notes hello                             # notes kept on the 
 nsgo init -template server-todolist hello                   # a to-do list with its own server
 nsgo init -template tabs hello                              # a phone app with a tab bar
 nsgo init platformer2d mygame                               # a game, from NSGo Game
+nsgo init -template fetch hello                             # a search over a web API
 nsgo init -template github.com/nsgo-dev/nsgo-tsx#tsx hello  # a TSX app
 ```
 

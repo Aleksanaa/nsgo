@@ -335,6 +335,7 @@ func TestInitGameTemplateName(t *testing.T) {
 func TestExpandTemplate(t *testing.T) {
 	for kind, want := range map[string]string{
 		"server-todolist":               nsgoModule + "@main#server-todolist",
+		"fetch":                         nsgoModule + "@main#fetch",
 		"server-todolist@v0.6.0":        nsgoModule + "@v0.6.0#server-todolist",
 		"server-todolist@":              "server-todolist@",
 		"platformer2d":                  gameTemplates + "platformer2d",

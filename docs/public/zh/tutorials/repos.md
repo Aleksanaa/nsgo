@@ -15,6 +15,8 @@ cd repos
 nsgo dev
 ```
 
+`nsgo init -template fetch -module example.com/repos repos` 则直接生成完成后的应用，并扩展为可搜索任意内容的搜索框，处理 GitHub 的频率限制，测试把 HTTP 客户端的传输层换成预先准备的应答。
+
 ## 编写应用
 
 把 `app.go` 替换为：

@@ -1,0 +1,104 @@
+// Command {{.Name}} searches GitHub's public repositories through its JSON API (client.go): it shows a spinner while a search runs, the repositories it finds, a line when it finds none, and what went wrong with a Retry button when a search fails.
+package main
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/nsgo-dev/nsgo"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/ui"
+)
+
+func main() { nsgo.Run(Root) }
+
+// firstQuery is the search the app opens with: GitHub's most-starred Go repositories.
+const firstQuery = "language:go"
+
+// Root is the app's search field and the repositories it finds.
+func Root(cx *core.Scope) core.Node {
+	draft := core.NewSignal(cx, firstQuery)
+	query := core.NewSignal(cx, firstQuery)
+	// The resource runs searchRepos on a goroutine of its own whenever query changes, never on the engine's, and posts its answer back to the engine. Only the latest search counts: a newer one cancels the context of the one running, as leaving the screen does.
+	repos := core.NewResource(cx, func() (string, bool) { return query.Get(), query.Get() != "" }, func(ctx context.Context, q string, _ core.ResourceInfo) ([]Repo, error) {
+		return searchRepos(ctx, q)
+	})
+	list := func() []Repo {
+		l, _ := repos.Get()
+		return l
+	}
+	canSearch := func() bool { return strings.TrimSpace(draft.Get()) != "" }
+	search := func() {
+		if !canSearch() {
+			return
+		}
+		q := strings.TrimSpace(draft.Get())
+		// The same search again loads again, as a refresh does.
+		if q == query.Get() {
+			repos.Refetch()
+			return
+		}
+		query.Set(q)
+	}
+	colors := ui.ColorsOf(cx)
+	muted := func() core.Style { return core.Style{Color: colors.Muted()} }
+
+	row := func(cx *core.Scope, r func() Repo, _ func() int) core.Node {
+		return core.View{TestID: fmt.Sprint("repo-", r().ID), Style: core.Style{Padding: core.Symmetric(10, 0), Gap: 2}, Children: []core.Node{
+			core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween, Gap: 8}, Children: []core.Node{
+				core.Text{ContentFunc: func() string { return r().FullName }, Style: ui.TypeTitle.Merge(core.Style{FlexShrink: core.Shrink(1)}), MaxLines: 1},
+				core.Text{ContentFunc: func() string { return "★ " + compact(r().Stars) }, Style: ui.TypeBody, StyleFunc: muted},
+			}},
+			core.Show{When: func() bool { return r().Description != "" }, Then: func(*core.Scope) core.Node {
+				return core.Text{ContentFunc: func() string { return r().Description }, Style: ui.TypeBody, StyleFunc: muted, MaxLines: 2}
+			}},
+		}}
+	}
+	return core.View{
+		StyleFunc: func() core.Style {
+			return core.Style{FlexGrow: 1, PaddingEnv: core.EnvAll(core.EnvSafeArea), Background: colors.Background(), Color: colors.Text()}
+		},
+		Children: []core.Node{
+			core.View{Style: core.Style{Padding: core.All(24), Gap: 16}, Children: []core.Node{
+				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12}, Children: []core.Node{
+					core.Text{Content: "{{.Name}}", Style: ui.TypeHeading.Merge(core.Style{FontSize: 28, LineHeight: 34})},
+					core.Show{When: repos.Loading, Then: func(*core.Scope) core.Node { return ui.Spinner{Label: "Searching", TestID: "loading"} }},
+				}},
+				core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: []core.Node{
+					core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
+						ui.Input{Value: draft.Get, OnChange: draft.Set, OnSubmit: func(string) { search() }, Placeholder: "Search repositories",
+							ReturnKeyType: core.ReturnKeySearch, AutoCapitalize: core.AutoCapitalizeNone, NoAutoCorrect: true, TestID: "query"},
+					}},
+					ui.Button{Text: "Search", OnPress: search, TestID: "search", Disabled: func() bool { return !canSearch() }},
+				}},
+				core.Show{When: func() bool { return repos.State() == core.ResourceErrored }, Then: func(*core.Scope) core.Node {
+					return core.View{Style: core.Style{Gap: 8, AlignItems: core.AlignStart}, Children: []core.Node{
+						core.Text{ContentFunc: func() string { return repos.Err().Error() }, TestID: "problem", StyleFunc: func() core.Style { return core.Style{Color: colors.Danger()} }},
+						ui.Button{Text: "Retry", Variant: ui.ButtonOutline, OnPress: repos.Refetch, TestID: "retry"},
+					}}
+				}},
+			}},
+			// The list scrolls against the window's edges, its padding inside.
+			core.Scroll{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
+				core.View{Style: core.Style{Padding: core.Edges{Right: 24, Bottom: 24, Left: 24}}, Children: []core.Node{
+					core.Show{When: func() bool { l, ok := repos.Get(); return ok && len(l) == 0 && repos.State() == core.ResourceReady }, Then: func(*core.Scope) core.Node {
+						return core.Text{Content: "No repositories match.", TestID: "empty", StyleFunc: muted}
+					}},
+					core.Each(list, func(r Repo) int64 { return r.ID }, row),
+				}},
+			}},
+		},
+	}
+}
+
+// compact writes a count of stars as GitHub does: 950, 1.2k, 130k.
+func compact(n int) string {
+	switch {
+	case n < 1000:
+		return fmt.Sprint(n)
+	case n < 10000:
+		return strings.TrimSuffix(fmt.Sprintf("%.1f", float64(n)/1000), ".0") + "k"
+	}
+	return fmt.Sprint(n/1000) + "k"
+}
