@@ -32,11 +32,12 @@ type RateLimitError struct {
 	Reset time.Time
 }
 
+// Error names the time more searches come rather than a countdown, which would go stale on a screen that shows it until the next search.
 func (e *RateLimitError) Error() string {
-	if wait := time.Until(e.Reset).Round(time.Second); wait > 0 {
-		return fmt.Sprintf("GitHub's rate limit is reached; try again in %v", wait)
+	if e.Reset.IsZero() {
+		return "GitHub's rate limit is reached; try again in a minute"
 	}
-	return "GitHub's rate limit is reached; try again in a minute"
+	return "GitHub's rate limit is reached; try again after " + e.Reset.Local().Format(time.Kitchen)
 }
 
 // searchRepos returns the 30 most-starred repositories GitHub finds for q, written in GitHub's search syntax, such as "language:go" or "nsgo in:name".

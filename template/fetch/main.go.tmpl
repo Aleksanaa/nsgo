@@ -16,17 +16,28 @@ func main() { nsgo.Run(Root) }
 // firstQuery is the search the app opens with: GitHub's most-starred Go repositories.
 const firstQuery = "language:go"
 
+// found is what a search found, with the query it ran.
+type found struct {
+	query string
+	repos []Repo
+}
+
 // Root is the app's search field and the repositories it finds.
 func Root(cx *core.Scope) core.Node {
 	draft := core.NewSignal(cx, firstQuery)
 	query := core.NewSignal(cx, firstQuery)
 	// The resource runs searchRepos on a goroutine of its own whenever query changes, never on the engine's, and posts its answer back to the engine. Only the latest search counts: a newer one cancels the context of the one running, as leaving the screen does.
-	repos := core.NewResource(cx, func() (string, bool) { return query.Get(), query.Get() != "" }, func(ctx context.Context, q string, _ core.ResourceInfo) ([]Repo, error) {
-		return searchRepos(ctx, q)
+	repos := core.NewResource(cx, func() (string, bool) { return query.Get(), query.Get() != "" }, func(ctx context.Context, q string, _ core.ResourceInfo) (found, error) {
+		l, err := searchRepos(ctx, q)
+		return found{query: q, repos: l}, err
 	})
+	// The resource keeps its last value while another search loads and after one fails, so the list shows only what the current query found: a refresh that fails keeps its results, a new search never shows the last one's.
 	list := func() []Repo {
-		l, _ := repos.Get()
-		return l
+		f, _ := repos.Get()
+		if f.query != query.Get() {
+			return nil
+		}
+		return f.repos
 	}
 	canSearch := func() bool { return strings.TrimSpace(draft.Get()) != "" }
 	search := func() {
@@ -82,7 +93,7 @@ func Root(cx *core.Scope) core.Node {
 			// The list scrolls against the window's edges, its padding inside.
 			core.Scroll{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
 				core.View{Style: core.Style{Padding: core.Edges{Right: 24, Bottom: 24, Left: 24}}, Children: []core.Node{
-					core.Show{When: func() bool { l, ok := repos.Get(); return ok && len(l) == 0 && repos.State() == core.ResourceReady }, Then: func(*core.Scope) core.Node {
+					core.Show{When: func() bool { return repos.State() == core.ResourceReady && len(list()) == 0 }, Then: func(*core.Scope) core.Node {
 						return core.Text{Content: "No repositories match.", TestID: "empty", StyleFunc: muted}
 					}},
 					core.Each(list, func(r Repo) int64 { return r.ID }, row),

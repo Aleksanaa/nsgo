@@ -81,6 +81,40 @@ func TestSearch(t *testing.T) {
 	}
 }
 
+// TestLoading shows the spinner while a search runs, and drops it when the answer comes.
+func TestLoading(t *testing.T) {
+	gate := make(chan struct{})
+	useTransport(t, answer(func(r *http.Request) *http.Response {
+		select {
+		case <-gate:
+		case <-r.Context().Done():
+		}
+		return github(r)
+	}))
+	app := nsgotest.Start(t, Root)
+	app.WaitFor("id:loading", 10*time.Second)
+	if app.Exists("id:repo-1") {
+		t.Fatal("the app lists repositories before GitHub answers")
+	}
+	close(gate)
+	app.WaitFor("id:repo-1", 10*time.Second)
+	app.WaitForGone("id:loading", 10*time.Second)
+}
+
+// TestFailedSearch drops the last search's repositories when a new one fails, rather than list them under a query they do not match.
+func TestFailedSearch(t *testing.T) {
+	useTransport(t, github)
+	app := nsgotest.Start(t, Root)
+	app.WaitFor("id:repo-1", 10*time.Second)
+
+	client.Transport = unreachable{}
+	app.Clear("id:query")
+	app.Type("id:query", "nsgo in:name")
+	app.Press("id:search")
+	app.WaitFor("id:problem", 10*time.Second)
+	app.WaitForGone("id:repo-1", 10*time.Second)
+}
+
 // TestRetry shows the network failing, then searches again on Retry.
 func TestRetry(t *testing.T) {
 	useTransport(t, unreachable{})
@@ -105,7 +139,7 @@ func TestRateLimit(t *testing.T) {
 	}))
 	app := nsgotest.Start(t, Root)
 	app.WaitFor("id:problem", 10*time.Second)
-	if got := app.Find("id:problem").Text; !strings.Contains(got, "rate limit is reached; try again in ") {
+	if got := app.Find("id:problem").Text; !strings.Contains(got, "rate limit is reached; try again after ") {
 		t.Fatalf("the problem reads %q, want the rate limit and when it lifts", got)
 	}
 	app.Find("id:retry")
