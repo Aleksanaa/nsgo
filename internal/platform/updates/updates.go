@@ -50,8 +50,12 @@ type Config struct {
 }
 
 // Checks reports whether the app has anything to check, appStore for iOS,
-// which asks the App Store, and elsewhere its appcast.
+// which asks the App Store, and elsewhere its appcast. It is constant false in a build of the none channel (built), where the callers' updaters and schedules compile away.
 func (c Config) Checks(appStore bool) bool {
+	return built && c.checks(appStore)
+}
+
+func (c Config) checks(appStore bool) bool {
 	managed := c.State(appStore).Managed
 	return managed == driver.UpdateManagedSelf || managed == driver.UpdateManagedPage
 }

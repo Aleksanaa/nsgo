@@ -193,6 +193,7 @@ func (p *ShaderProgram) Paint(u Uniforms, images ...ImageSource) ShaderPaint {
 	d := p.values(nil, u)
 	p.builtins(d, nil, nil, 0)
 	d.Images = slices.Clone(images)
+	shadeCanvases.CompareAndSwap(nil, &enableCanvasShaders)
 	return driver.NewShaderPaint(d)
 }
 

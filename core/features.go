@@ -1,6 +1,10 @@
 package core
 
-import "github.com/nsgo-dev/nsgo/internal/driver"
+import (
+	"sync/atomic"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+)
 
 // unwrapPlatform unwraps platform wrappers (such as engine's observed) without the wrapper referencing any optional feature enabler interface.
 func unwrapPlatform(te driver.TextEngine) any {
@@ -26,9 +30,19 @@ func (t *Tree) enableCanvas() {
 	}
 }
 
-func (t *Tree) enableCanvasShaders() {
+// shadeCanvases holds enableCanvasShaders once an app has made a ShaderPaint, the only way a drawing shades (Drawing.Shaded): until then a shaded drawing cannot be, and the backend's canvas shading stays unlinked.
+var shadeCanvases atomic.Pointer[func(*Tree)]
+
+var enableCanvasShaders = func(t *Tree) {
 	if p, ok := unwrapPlatform(t.text).(driver.CanvasShaderEnabler); ok {
 		p.EnableCanvasShaders()
+	}
+}
+
+// enableCanvasShaders links the backend's canvas shading for a drawing that shades.
+func (t *Tree) enableCanvasShaders() {
+	if enable := shadeCanvases.Load(); enable != nil {
+		(*enable)(t)
 	}
 }
 
@@ -71,5 +85,12 @@ func (t *Tree) connectGPU() {
 	}
 	if s, ok := p.(driver.GPUSubmitter); ok {
 		t.gpuSubmit, t.gpuAuto = s.SubmitGPU, true
+	}
+}
+
+// enableService type-asserts t's platform to the service enabler E and calls enable, which names E's method, so the backend links the service only into apps reaching the call (driver/features.go).
+func enableService[E any](t *Tree, enable func(E)) {
+	if e, ok := unwrapPlatform(t.text).(E); ok {
+		enable(e)
 	}
 }

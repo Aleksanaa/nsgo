@@ -743,6 +743,9 @@ func goBuildCommand(ctx context.Context, p *project, out string, env []string, e
 	if p.testBinary {
 		tags = append(tags, "nsgotest")
 	}
+	if p.noUpdatesBuild() {
+		tags = append(tags, noUpdatesBuildTag)
+	}
 	stage(ctx, "preparing Go overlay")
 	// The plugins' files, tags and linker flags, such as a TSX app's
 	// bundles compiled ahead; a test binary's carry its plugins' tests too.

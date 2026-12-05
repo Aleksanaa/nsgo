@@ -31,6 +31,8 @@ func testIconPNG(t *testing.T, w, h int, c color.NRGBA) []byte {
 }
 
 func TestMenuItemIcons(t *testing.T) {
+	// The core enables menu icons as it sends the first one.
+	(&surface{}).EnableMenuIcons()
 	onMain(func() { menuItemIcons(t) })
 }
 
@@ -44,6 +46,7 @@ func TestMenuIconDrawsInNativePopup(t *testing.T) {
 	if testing.Short() {
 		t.Skip("opens a native menu")
 	}
+	(&surface{}).EnableMenuIcons()
 	onMain(func() {
 		loadAppKit()
 		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)

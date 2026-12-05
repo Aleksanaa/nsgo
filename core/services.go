@@ -144,6 +144,7 @@ func (cx *Scope) SetClipboard(text string) {
 // ReadClipboardImage gives them or an ImageSource holds them.
 func (cx *Scope) SetClipboardImage(data []byte) {
 	if t := cx.tree(); t != nil && len(data) > 0 && !cx.denied(serviceClipboard, "") {
+		enableService(t, driver.ClipboardImageEnabler.EnableClipboardImages)
 		t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemSetClipboardImage, Data: data})
 		t.changed = true
 	}
@@ -472,6 +473,7 @@ func (cx *Scope) TakePhoto(o PhotoOptions, done func(photo *PickedFile, err erro
 		return
 	}
 	r := driver.PickRequest{Limit: 1, MaxDimension: max(o.MaxDimension, 0), Quality: min(max(o.Quality, 0), 1)}
+	enableService(t, driver.CameraEnabler.EnableCamera)
 	t.request(cx, driver.MountItem{Kind: driver.ItemTakePhoto, Pick: &r}, func(ev driver.Event) {
 		if done == nil {
 			return
@@ -1219,17 +1221,28 @@ func (t *Tree) SetAppearance(a Appearance) {
 // not quit themselves, and the web leaves the page open.
 func (cx *Scope) Quit() { cx.rt.quit(false) }
 
-// restarting records that an app asked to restart, for nsgo.Run, which
-// starts the program again once the app has quit.
-var restarting atomic.Bool
+// restarting holds what starts the program again once an app that asked to restart has quit, for nsgo.Run: driver.AppRestarter's method, which only Restart takes, so an app that never restarts links none of it.
+var restarting atomic.Pointer[func(args []string) error]
 
 // Restart is the core's part of desktop.Restart, which apps use: the app
 // quits as Quit ends it, and nsgo.Run starts it again.
 func (cx *Scope) Restart() {
-	restarting.Store(true)
+	start := func([]string) error { return errors.New("core: this platform cannot restart the app") }
+	if r, ok := driver.AppRestarter.(driver.Restarter); ok {
+		start = r.RestartApp
+	}
+	restarting.Store(&start)
 	cx.rt.quit(true)
 }
 
 // Restarting reports whether the app asked to restart before it quit, for
 // nsgo.Run.
-func Restarting() bool { return restarting.Load() }
+func Restarting() bool { return restarting.Load() != nil }
+
+// StartAgain starts the program again with args, for nsgo.Run once an app that asked to restart has quit (Restarting).
+func StartAgain(args []string) error {
+	if start := restarting.Load(); start != nil {
+		return (*start)(args)
+	}
+	return errors.New("core: the app did not ask to restart")
+}

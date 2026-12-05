@@ -78,7 +78,7 @@ type view struct {
 	input *input       // an input's editor
 	inset driver.Bounds
 
-	image          *apple.ImageView
+	image          imageView
 	modal          driver.ModalConfig // a modal's
 	presented      bool               // whether a modal was inserted yet
 	modalDismissed bool               // whether EventModalDismissed was reported
@@ -1278,21 +1278,21 @@ func (s *surface) apply(b *driver.MountBatch) {
 			s.native.Send(sel("endEditing:"), true)
 			continue
 		case driver.ItemSensor:
-			s.sensors.Handle(it, s.engine.Dispatch, !onTV(), !onTV())
+			if handle, ok := sensorRuns.Get(); ok {
+				handle(s, it)
+			}
 			continue
 		case driver.ItemDiscovery:
 			s.discovery.Handle(it, s.engine.Dispatch)
 			continue
 		case driver.ItemSpeech:
-			apple.HandleSpeech(it.Count, *it.Speech, s.engine.Dispatch)
+			if handle, ok := speeches.Get(); ok {
+				handle(s, it)
+			}
 			continue
 		case driver.ItemAuthSession:
-			if onTV() {
-				if ev, ok := driver.NoAuthSession(it); ok {
-					s.engine.Dispatch(ev)
-				}
-			} else if it.Auth != nil {
-				apple.HandleAuthSession(it.Count, *it.Auth, s.uiWindow, s.engine.Dispatch)
+			if handle, ok := authSessions.Get(); ok {
+				handle(s, it)
 			}
 			continue
 		case driver.ItemSpeak:
@@ -1304,10 +1304,9 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemAudio:
-			if s.audio == nil {
-				s.audio = apple.NewAudio(s.engine.Dispatch)
+			if handle, ok := audios.Get(); ok {
+				handle(s, it)
 			}
-			s.audio.Handle(it.Count, it.Audio)
 			continue
 		case driver.ItemSetClipboard:
 			if pasteboard := generalPasteboard(); pasteboard != 0 {
@@ -1321,8 +1320,10 @@ func (s *surface) apply(b *driver.MountBatch) {
 			go apple.DiskSpace(it.Value, it.Count, !onTV(), s.engine.Dispatch)
 			continue
 		case driver.ItemSetClipboardImage:
-			if data, ok := it.Data.([]byte); ok {
-				setClipboardImage(data)
+			if set, ok := clipboardImages.Get(); ok {
+				if data, ok := it.Data.([]byte); ok {
+					set(data)
+				}
 			}
 			continue
 		case driver.ItemOpenURL:
@@ -1357,7 +1358,9 @@ func (s *surface) apply(b *driver.MountBatch) {
 			s.notify(it)
 			continue
 		case driver.ItemPermission:
-			s.permission(it.Count, *it.Permission)
+			if handle, ok := permissions.Get(); ok {
+				handle(s, it.Count, *it.Permission)
+			}
 			continue
 		case driver.ItemSignInWithApple, driver.ItemAppleCredentialState:
 			apple.HandleAppleSignIn(it, s.native.Send(sel("window")), s.engine.Dispatch)
@@ -1379,11 +1382,10 @@ func (s *surface) apply(b *driver.MountBatch) {
 		case driver.ItemPickImages:
 			s.pickImages(*it.Pick, it.Count)
 			continue
-		case driver.ItemTakePhoto:
-			s.takePhoto(*it.Pick, it.Count)
-			continue
-		case driver.ItemScanCode:
-			s.scanCode(*it.Scan, it.Count)
+		case driver.ItemTakePhoto, driver.ItemScanCode:
+			if handle, ok := cameras.Get(); ok {
+				handle(s, it)
+			}
 			continue
 		case driver.ItemPickFiles:
 			s.pickFiles(*it.Files, it.Count)
@@ -1451,7 +1453,9 @@ func (s *surface) apply(b *driver.MountBatch) {
 			// shows phones no native menus.
 			continue
 		case driver.ItemImageInfo:
-			apple.ImageInfo(it, s.engine.Dispatch)
+			if handle, ok := imageSizes.Get(); ok {
+				handle(s, it)
+			}
 			continue
 		case driver.ItemKeepImage:
 			if !s.closed {
@@ -1608,8 +1612,10 @@ func (s *surface) apply(b *driver.MountBatch) {
 				v.image.SetStyle(it.ViewStyle)
 			}
 		case driver.ItemImage:
-			v.image.Configure(it.Image)
-			s.images = append(s.images, v)
+			if v.image != nil {
+				v.image.Configure(it.Image)
+				s.images = append(s.images, v)
+			}
 		case driver.ItemModal:
 			v.modal = *it.Modal
 			if v.modal.Orientations != 0 {
@@ -1904,9 +1910,9 @@ func (s *surface) create(kind driver.ViewKind, id driver.NodeID) *view {
 	case driver.KindText, driver.KindCanvas:
 		v.newContent()
 	case driver.KindImage:
-		v.image = apple.NewImageView(objc.ID(apple.Msg(v.native, selLayer)))
-		v.image.Dispatch = v.report
-		v.image.Changed = s.dirtyPictureInPictures
+		if newImage, ok := images.Get(); ok {
+			v.image = newImage(s, v)
+		}
 	case driver.KindWeb:
 		if wh := webViews.Load(); wh != nil {
 			wh.create(v)

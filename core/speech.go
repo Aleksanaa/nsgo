@@ -72,6 +72,7 @@ func (cx *Scope) StartSpeech(opts SpeechOptions) (*SpeechSession, error) {
 	if t == nil || cx.denied(serviceSpeech, "") {
 		return nil, SpeechUnavailable
 	}
+	enableService(t, driver.SpeechEnabler.EnableSpeech)
 	if rt.speech != nil {
 		rt.speech.Abort()
 	}

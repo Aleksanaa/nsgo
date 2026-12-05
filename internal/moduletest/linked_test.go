@@ -99,6 +99,34 @@ var featureSymbols = map[string][]string{
 	},
 }
 
+// serviceSymbols names, per target ("" for all), what handles the services testdata/services calls, which link only when an app asks for them (driver/features.go's service enablers): testdata/minimal must link none of them, and testdata/services all.
+var serviceSymbols = map[string][]string{
+	"": {
+		// An Access's checks, which ProvideAccess sets.
+		"github.com/nsgo-dev/nsgo/core.gateScopes",
+		// A tray icon's clicks, menus and panels, which NewTray sets.
+		"github.com/nsgo-dev/nsgo/core.(*Tray).clicked",
+	},
+	"darwin": {
+		"github.com/nsgo-dev/nsgo/internal/platform/macos.(*surface).authSession",
+		"github.com/nsgo-dev/nsgo/internal/platform/macos.setClipboardImage",
+		"github.com/nsgo-dev/nsgo/internal/platform/macos.(*surface).permission",
+		"github.com/nsgo-dev/nsgo/internal/platform/macos.(*surface).openCamera",
+		"github.com/nsgo-dev/nsgo/internal/platform/macos.setMenuIcon",
+		"github.com/nsgo-dev/nsgo/internal/platform/apple.NewImageView",
+		"github.com/nsgo-dev/nsgo/internal/platform/apple.ImageInfo",
+		"github.com/nsgo-dev/nsgo/internal/platform/apple.(*Audio).Handle",
+		"github.com/nsgo-dev/nsgo/internal/platform/apple.HandleSpeech",
+		"github.com/nsgo-dev/nsgo/internal/platform/apple.(*Sensors).Handle",
+	},
+}
+
+// restartSymbols start the program again, which an app links only by restarting (Scope.Restart) or, without nsgo_noupdates, through the update checks that may restart it.
+var restartSymbols = map[string][]string{
+	"darwin": {"github.com/nsgo-dev/nsgo/internal/backend.restarter.RestartApp"},
+	"linux":  {"github.com/nsgo-dev/nsgo/internal/backend.restarter.RestartApp"},
+}
+
 // featurePackages names the optional packages testdata/features must link per target.
 var featurePackages = map[string][]string{
 	"darwin":  {"github.com/nsgo-dev/nsgo/internal/shaderir/msl"},
@@ -283,6 +311,31 @@ func TestAutomationAppLinks(t *testing.T) {
 }
 
 // TestFeatureAppLinks verifies that an app constructing a shader, canvas, video, web view, native component and GPU view links each backend's implementation for all of them.
+// TestServiceAppLinks checks that each backend links a service's handling when an app calls it, and not otherwise: an app showing one text links none, and, built as nsgo build builds an app of the none channel (nsgo_noupdates), nothing that restarts it.
+func TestServiceAppLinks(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("needs the go command")
+	}
+	for _, target := range linkTargets {
+		t.Run(target[0]+"_"+target[1], func(t *testing.T) {
+			t.Parallel()
+			want := append(append([]string(nil), serviceSymbols[""]...), serviceSymbols[target[0]]...)
+			_, syms := linkedPackagesAndSymbolsOf(t, moduleRoot+"/testdata/services", target[0], target[1], "")
+			for _, sym := range append(want, restartSymbols[target[0]]...) {
+				if !syms[sym] {
+					t.Errorf("an app calling the services does not link %s", sym)
+				}
+			}
+			_, syms = linkedPackagesAndSymbolsOf(t, moduleRoot+"/testdata/minimal", target[0], target[1], "nsgo_noupdates")
+			for _, sym := range append(want, restartSymbols[target[0]]...) {
+				if syms[sym] {
+					t.Errorf("an app showing one text links %s", sym)
+				}
+			}
+		})
+	}
+}
+
 func TestFeatureAppLinks(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("needs the go command")

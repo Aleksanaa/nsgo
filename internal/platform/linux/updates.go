@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/appimage"
+	"github.com/nsgo-dev/nsgo/internal/platform/updatedownload"
 	"github.com/nsgo-dev/nsgo/internal/platform/updates"
 )
 
@@ -72,7 +73,7 @@ func configureUpdates(c updates.Config) updates.Config {
 func (w *window) checkForUpdates(id uint32, r driver.UpdateRequest) {
 	c := updateConfig
 	if c.Key != "" && !c.PageOnly {
-		updates.EnableDownload()
+		updatedownload.Enable()
 	}
 	updates.Answer(id, func(ctx context.Context) driver.Update {
 		return updates.FindMatching(ctx, c, r, func(it updates.Item) bool {

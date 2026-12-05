@@ -169,6 +169,7 @@ func (cx *Scope) permission(p Permission, command driver.PermissionCommand, answ
 		refused()
 		return
 	}
+	enableService(t, driver.PermissionEnabler.EnablePermissions)
 	t.request(cx, driver.MountItem{Kind: driver.ItemPermission, Permission: &driver.PermissionRequest{Command: command, Name: string(p)}}, answered)
 }
 
@@ -221,6 +222,7 @@ func (cx *Scope) GuidePermission(p Permission, opts PermissionGuideOptions, done
 	if old := rt.guide; old != nil {
 		old.end()
 	}
+	enableService(t, driver.PermissionEnabler.EnablePermissions)
 	g := &permissionGuide{tree: t}
 	t.request(cx, driver.MountItem{Kind: driver.ItemPermission, Permission: &driver.PermissionRequest{
 		Command: driver.PermissionGuide, Name: string(p), App: opts.App, AppName: opts.Name}}, func(ev driver.Event) {

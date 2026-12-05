@@ -1,6 +1,6 @@
 //go:build !unix
 
-package updates
+package updatedownload
 
 import (
 	"crypto/ed25519"

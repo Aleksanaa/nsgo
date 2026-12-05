@@ -74,8 +74,8 @@ func clearMenuIconCache() {
 	clear(menuIconCache.entries)
 }
 
-// applyMenuIcon attaches icon to an NSMenuItem when icon is non-empty and decodes cleanly.
-func applyMenuIcon(it objc.ID, icon driver.MenuIcon) {
+// setMenuIcon attaches icon to an NSMenuItem when icon is non-empty and decodes cleanly.
+func setMenuIcon(it objc.ID, icon driver.MenuIcon) {
 	if img := menuIconNSImage(icon); img != 0 {
 		it.Send(sel("setImage:"), img)
 		// AppKit 27’s automatic policy can hide an assigned image.

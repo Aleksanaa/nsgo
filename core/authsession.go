@@ -68,6 +68,7 @@ func (cx *Scope) AuthSession(url func(redirect string) string, opts AuthSessionO
 		done("", AuthUnavailable)
 		return func() {}
 	}
+	enableService(t, driver.AuthSessionEnabler.EnableAuthSessions)
 	t.alertID++
 	s := &authSession{tree: t, owner: cx.current(), id: t.alertID, url: url, done: done}
 	if t.auths == nil {

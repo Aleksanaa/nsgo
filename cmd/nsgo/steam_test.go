@@ -89,3 +89,24 @@ func TestSteamDevConfigAndDepotResources(t *testing.T) {
 		t.Errorf("depot resource = %q, %v", data, err)
 	}
 }
+
+// A release of the none channel, whose app never checks for updates, builds with nsgo_noupdates; other channels, dev builds and test binaries do not, as their backends may check.
+func TestNoUpdatesBuildTag(t *testing.T) {
+	for _, tc := range []struct {
+		channel          string
+		dev, test, wants bool
+	}{
+		{channel: "none", wants: true},
+		{channel: "none", dev: true},
+		{channel: "none", test: true},
+		{channel: "direct"},
+		{channel: "store"},
+		{channel: "steam"},
+	} {
+		p, _ := updatingProject(t, ", channel: "+tc.channel)
+		p.devClient, p.testBinary = tc.dev, tc.test
+		if got := p.noUpdatesBuild(); got != tc.wants {
+			t.Errorf("channel %s, dev %v, test %v: nsgo_noupdates = %v, want %v", tc.channel, tc.dev, tc.test, got, tc.wants)
+		}
+	}
+}

@@ -6,6 +6,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/dev"
+	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/restart"
 )
@@ -19,6 +20,11 @@ func appName() string {
 	}
 	return "NSGo"
 }
+
+// restarter starts the program again (restart.Start) through driver.AppRestarter, whose method only an app that restarts links (core.Scope.Restart).
+type restarter struct{}
+
+func (restarter) RestartApp(args []string) error { return restart.Start(args) }
 
 // Options are what nsgo.Run's and nsgo.NewView's options set.
 type Options struct {
@@ -64,6 +70,7 @@ type Options struct {
 // It starts the app again when the app asked to restart (desktop.Restart).
 func Run(root engine.App, app func(*core.Scope), o Options) {
 	restart.Await()
+	driver.AppRestarter = restarter{}
 	stopCrashReports := startCrashReports()
 	launch.apply(&o)
 	resolveSize(&o)
@@ -77,7 +84,7 @@ func Run(root engine.App, app func(*core.Scope), o Options) {
 	if core.Restarting() && !dev.Build {
 		if restart.Looping() {
 			log.Printf("nsgo: not restarting: the app restarted again within %v of its restart", restart.LoopWindow)
-		} else if err := restart.Start(launchArgs); err != nil {
+		} else if err := core.StartAgain(launchArgs); err != nil {
 			log.Printf("nsgo: cannot restart: %v", err)
 		}
 	}

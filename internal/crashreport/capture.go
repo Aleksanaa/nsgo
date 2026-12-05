@@ -4,7 +4,6 @@ package crashreport
 
 import (
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -40,7 +39,7 @@ func Capture(logs, version, build string) (stop func(), err error) {
 		return nil, errors.New("crash output file is busy")
 	}
 	info := Header{Platform: runtime.GOOS, Version: version, Build: build, Kind: "go"}
-	if err := json.NewEncoder(file).Encode(info); err != nil {
+	if _, err := file.Write(info.appendLine(nil)); err != nil {
 		return nil, err
 	}
 	start, err := file.Seek(0, io.SeekCurrent)
@@ -74,7 +73,7 @@ func Record(logs string, info Header, trace string) error {
 		return err
 	}
 	defer root.Remove(tmp)
-	err = json.NewEncoder(file).Encode(info)
+	_, err = file.Write(info.appendLine(nil))
 	if err == nil {
 		_, err = io.WriteString(file, trace)
 	}

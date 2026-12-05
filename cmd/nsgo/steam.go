@@ -11,6 +11,8 @@ import (
 const (
 	steamAppIDFile = "steam_appid.txt"
 	steamBuildTag  = "nsgo_steam"
+	// noUpdatesBuildTag tags a build of the none channel, which never checks for updates (updates.Config.Checks), so it links no updater.
+	noUpdatesBuildTag = "nsgo_noupdates"
 )
 
 func (p *project) checkSteamTargets(targets []string) error {
@@ -30,6 +32,11 @@ func (p *project) checkSteamTargets(targets []string) error {
 
 func (p *project) steamDevelopment() bool {
 	return p.devClient && p.Dev.Target == "native" && p.Steam.AppID != 0
+}
+
+// noUpdatesBuild reports whether the build is of the none channel, which the backend reads as nsgo.yaml says (updateLdflags): dev and test builds read no channel.
+func (p *project) noUpdatesBuild() bool {
+	return !p.devClient && !p.testBinary && p.channel() == channelNone
 }
 
 func (p *project) steamBuild(target string) bool {

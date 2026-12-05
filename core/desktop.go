@@ -504,6 +504,9 @@ func (t *Tree) menuEntries(items []MenuItem, owner *Scope, actions map[uint32]me
 	out := make([]driver.MenuEntry, 0, len(items))
 	for _, it := range items {
 		icon := it.Icon.Clone()
+		if !icon.Empty() {
+			enableService(t, driver.MenuIconEnabler.EnableMenuIcons)
+		}
 		if !icon.Source.Empty() {
 			icon.Source = t.pickScale(icon.Source)
 			t.refuseImageOwner(owner, &icon.Source)

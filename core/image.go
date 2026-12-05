@@ -47,6 +47,7 @@ func (f *pixelFrame) of(src ImageSource) *image.RGBA {
 }
 
 func (t *Tree) mountImage(cx *Scope, parent *node, v Image) {
+	enableService(t, driver.ImageEnabler.EnableImages)
 	n := t.newNode(driver.KindImage, parent, cx)
 	t.setClasses(n, v.Class)
 	t.bindStyle(cx, n, v.Style, v.StyleFunc)
@@ -137,6 +138,7 @@ func (cx *Scope) ImageSize(src ImageSource, done func(pixels Size, err error)) {
 			driver.SetImageSourceCheck(&src, imageSourceCheck(a))
 		}
 	}
+	enableService(t, driver.ImageSizeEnabler.EnableImageSizes)
 	t.alertID++
 	if t.imageInfos == nil {
 		t.imageInfos = map[uint32]imageInfoWait{}

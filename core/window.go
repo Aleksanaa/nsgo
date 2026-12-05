@@ -727,6 +727,8 @@ type Tray struct {
 	bounds  Bounds // the rectangle reported by the latest native click
 	visible *Signal[bool]
 	removed bool
+	// click is clicked, which NewTray sets, so an app without a tray icon links none of its menus' and panels' handling.
+	click func(*Tray, driver.Event)
 }
 
 // NewTray is the core's part of desktop.NewTray, which apps use: it adds a tray icon, the macOS menu bar's or the Windows notification area's, which cx keeps. It returns nil once cx is disposed.
@@ -737,7 +739,7 @@ func (cx *Scope) NewTray(opts TrayOptions) *Tray {
 	}
 	owner := cx
 	rt.trayID++
-	tr := &Tray{rt: rt, owner: owner, opts: opts, visible: NewSignal(owner, true), cfg: driver.TrayConfig{ID: rt.trayID, Icon: opts.Icon,
+	tr := &Tray{rt: rt, owner: owner, opts: opts, visible: NewSignal(owner, true), click: (*Tray).clicked, cfg: driver.TrayConfig{ID: rt.trayID, Icon: opts.Icon,
 		Template: opts.Template, Title: opts.Title, Tooltip: opts.Tooltip}}
 	if opts.View != nil {
 		// The view's surface is the next opened.
@@ -1089,7 +1091,7 @@ func (t *Tree) surfaceEvent(ev driver.Event) bool {
 		}
 	case driver.EventTray:
 		if tr := rt.trays[ev.Count]; tr != nil {
-			t.within(tr.owner, func() { tr.clicked(ev) })
+			t.within(tr.owner, func() { tr.click(tr, ev) })
 		}
 	case driver.EventTrayVisible:
 		if tr := rt.trays[ev.Count]; tr != nil {

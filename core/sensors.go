@@ -194,6 +194,7 @@ func (cx *Scope) newSensor(r driver.SensorRequest) (*SensorStream, error) {
 	if t == nil || cx.Disposed() {
 		return nil, SensorNotAvailable
 	}
+	enableService(t, driver.SensorEnabler.EnableSensors)
 	t.alertID++
 	s := &SensorStream{tree: t, owner: cx, id: t.alertID, request: r}
 	if t.sensors == nil {

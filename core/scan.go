@@ -50,6 +50,7 @@ func (cx *Scope) ScanCode(o ScanOptions, done func(code *ScannedCode, err error)
 		return
 	}
 	r := driver.ScanRequest{Kinds: append([]CodeKind(nil), o.Kinds...)}
+	enableService(t, driver.CameraEnabler.EnableCamera)
 	t.request(cx, driver.MountItem{Kind: driver.ItemScanCode, Scan: &r}, func(ev driver.Event) {
 		if done == nil {
 			return

@@ -39,6 +39,7 @@ func NewElement(cx *Scope, props Node) *Element {
 	case Input:
 		n = t.newNode(driver.KindInput, nil, owner)
 	case Image:
+		enableService(t, driver.ImageEnabler.EnableImages)
 		n = t.newNode(driver.KindImage, nil, owner)
 	default:
 		panic(fmt.Sprintf("core: no element of %T", props))

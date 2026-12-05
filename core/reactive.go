@@ -217,8 +217,9 @@ type runtime struct {
 	networkWatcher      driver.NetworkWatcher
 	updater             *Signal[UpdaterState]
 	// restricted says an owner was given an Access (ProvideAccess), so
-	// requests look for one.
+	// requests look for one, and gate checks services against it.
 	restricted bool
+	gate       func(cx *Scope, kind service, resource string) error
 	// storageScoped says an owner was given a partition (ProvideStorage), and secretsScoped one of the secrets (ProvideSecrets).
 	storageScoped bool
 	secretsScoped bool

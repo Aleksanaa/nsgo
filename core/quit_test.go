@@ -74,8 +74,8 @@ func TestQuitRequestRunsNewestFirstAndCanCancel(t *testing.T) {
 }
 
 func TestRequestRestartMarksTheProcessOnlyAfterApproval(t *testing.T) {
-	restarting.Store(false)
-	t.Cleanup(func() { restarting.Store(false) })
+	restarting.Store(nil)
+	t.Cleanup(func() { restarting.Store(nil) })
 	var cx *Scope
 	var answer func(bool)
 	cancel := true

@@ -131,6 +131,7 @@ func (cx *Scope) ProvideAccess(a Access) {
 	}
 	o.values[accessKey{}] = a
 	cx.rt.restricted = true
+	cx.rt.gate = gateScopes
 }
 
 // CheckAccess returns AccessDenied when the current owner's Access refuses req, for the requests core does not make itself, such as a fetch a script runtime makes for its code. Call it on the graph's goroutine, as it reads the current owner; Scope.Post enters the receiving scope on that goroutine.
@@ -245,9 +246,14 @@ var services = map[service]serviceRule{
 
 // gate is the refusal of a service of kind for resource by the running owner's Access (and cx's own when they differ), as services holds it; a kind services lacks is refused.
 func (cx *Scope) gate(kind service, resource string) error {
-	if !cx.rt.restricted {
+	if cx.rt.gate == nil {
 		return nil
 	}
+	return cx.rt.gate(cx, kind, resource)
+}
+
+// gateScopes is gate once an owner holds an Access, which ProvideAccess sets as the runtime's, so an app that never restricts its code links none of the checks.
+func gateScopes(cx *Scope, kind service, resource string) error {
 	o := cx.current()
 	if err := gateScope(o, kind, resource); err != nil {
 		return err

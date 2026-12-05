@@ -225,6 +225,7 @@ func (cx *Scope) AudioOutputLatency(done func(latency time.Duration, known bool)
 		owner.Post(func() { done(0, false) })
 		return
 	}
+	enableService(t, driver.AudioEnabler.EnableAudio)
 	t.request(cx, driver.MountItem{Kind: driver.ItemAudio, Audio: &driver.AudioRequest{Command: driver.AudioReadLatency}}, func(ev driver.Event) {
 		if !owner.Disposed() {
 			if e, _ := ev.Data.(*driver.AudioEvent); e != nil {
@@ -355,6 +356,8 @@ func (cx *Scope) LoadSound(src AudioSource, done func(*Sound, error)) {
 		}
 		audioSrc := driver.ImageSource{URI: src.URI, Data: src.Data}
 		driver.SetImageSourceCheck(&audioSrc, check)
+		// Each sound and player starts by loading or opening, so the backend links its audio from these alone.
+		enableService(t, driver.AudioEnabler.EnableAudio)
 		t.sendAudio(b.id, driver.AudioRequest{Command: driver.AudioLoad, Source: audioSrc,
 			MaxBytes: limits.MaxEncodedBytes, MaxDuration: limits.MaxDuration, MaxDecodedBytes: limits.MaxDecodedBytes})
 	}
@@ -620,6 +623,7 @@ func (p *AudioPlayer) open() {
 	p.rt.audioState().players[p.id] = p
 	audioSrc := driver.ImageSource{URI: p.src.URI, Data: p.src.Data}
 	driver.SetImageSourceCheck(&audioSrc, p.check)
+	enableService(p.tree, driver.AudioEnabler.EnableAudio)
 	p.tree.sendAudio(p.id, driver.AudioRequest{Command: driver.AudioOpen, Source: audioSrc,
 		Volume: p.effectiveVolume(), Rate: p.rate, Loop: p.loop, LoopStart: max(0, p.opts.LoopStart), Session: p.opts.AudioSession, ProgressInterval: p.opts.ProgressInterval,
 		Position: p.position})
