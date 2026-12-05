@@ -145,10 +145,12 @@ func (s SidebarShell) Render(cx *core.Scope) core.Node {
 	}
 
 	inset := s.Variant == SidebarShellInset
-	// reveal is how much of the sidebar shows, from 0 to 1, moved a
-	// display frame at a time with the content's title and, in the inset
-	// variant, the margin and the window controls.
-	shown, reveal := slideFrames(cx, open)
+	// reveal is how much of the sidebar shows, from 0 to 1. The inset
+	// variant moves it a display frame at a time with the content's title,
+	// the margin and the window controls; the plain one sets it at once
+	// and lets the platform slide every frame that changes, so a slide
+	// costs the app one layout however much the content holds.
+	shown, reveal := slideFrames(cx, open, inset)
 	// margin is the inset variant's around the sidebar and the content,
 	// by which the window controls and the toggle move too.
 	margin := func() core.Points {
@@ -369,9 +371,11 @@ func slideShown(cx *core.Scope, open func() bool) *core.Signal[bool] {
 	return shown
 }
 
-// slideFrames is slideShown for a slide the shell moves itself a display
-// frame at a time: whether the sidebar is seen, and how much of it shows.
-func slideFrames(cx *core.Scope, open func() bool) (*core.Signal[bool], func() core.Points) {
+// slideFrames is slideShown for the sidebar: whether it is seen, and how
+// much of it shows. With frames the shell moves it itself a display frame
+// at a time; without, reveal takes its end at once under a layout
+// animation, which the platform plays.
+func slideFrames(cx *core.Scope, open func() bool, frames bool) (*core.Signal[bool], func() core.Points) {
 	env := cx.Env()
 	was := core.Untracked(cx, open)
 	shown := core.NewSignal(cx, was)
@@ -401,6 +405,15 @@ func slideFrames(cx *core.Scope, open func() bool) (*core.Signal[bool], func() c
 			if env.ReduceMotion() {
 				reveal.Set(to)
 				shown.Set(o)
+				return
+			}
+			if !frames {
+				cx.AnimateLayout(core.LayoutAnimation{Update: &core.LayoutTransition{Curve: core.LayoutEaseInEaseOut, Duration: sidebarSlide}})
+				reveal.Set(to)
+				if !o {
+					hide := cx.AfterFunc(sidebarSlide, func() { shown.Set(open()) })
+					stop = func() { hide() }
+				}
 				return
 			}
 			stop = cx.Animate(sidebarSlide, core.EaseInOut, func(p float64) {
