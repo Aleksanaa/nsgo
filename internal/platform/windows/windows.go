@@ -2589,7 +2589,8 @@ func (w *window) pressBar(at driver.Point) bool {
 // dragBar scrolls the dragged bar's view to follow the pointer at at.
 func (w *window) dragBar(at driver.Point) {
 	d := w.barDrag
-	if d.v.deleted {
+	// Taking capture in pressBar can synchronously end the drag.
+	if d == nil || d.v.deleted {
 		w.barDrag = nil
 		return
 	}
