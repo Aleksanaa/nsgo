@@ -56,7 +56,7 @@ cd hello
 | `go.mod` | 模块，名称取自 `-module`，未指定时取目录名；依赖运行 `init` 的那个 NSGo，并把它作为工具运行 |
 | `go.sum` | 应用所需依赖的校验和，由 `init` 用 `go mod tidy` 填好 |
 
-在已有的模块里，不带 `-module` 的 `nsgo init` 把应用写进当前目录；`go.mod` 缺少 NSGo 的 `require` 和 `tool` 行时会补上，其余内容不变。`nsgo` 的开发构建没有可依赖的版本，写出的 `go.mod` 不含这两行，并打印补上它们的 `go get` 命令。`nsgo init -template github.com/nsgo-dev/nsgo-tsx#tsx` 会生成 [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx) 的 TSX 应用，`init` 会把它启用的插件加入 `go.mod`。
+在已有的模块里，不带 `-module` 的 `nsgo init` 把应用写进当前目录；`go.mod` 缺少 NSGo 的 `require` 和 `tool` 行时会补上，并用 `go get` 加入模板导入、但 `go.mod` 尚未依赖的模块（例如 `server-todolist` 的 gin 和 GORM），其余内容不变。`nsgo` 的开发构建没有可依赖的版本，写出的 `go.mod` 不含这两行，并打印补上它们的 `go get` 命令。`nsgo init -template github.com/nsgo-dev/nsgo-tsx#tsx` 会生成 [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx) 的 TSX 应用，`init` 会把它启用的插件加入 `go.mod`。`nsgo init -template server-todolist` 从 `init` 自身版本的 NSGo 模块生成一个用 Go 写的待办清单，带有与应用分开部署的服务器（开发构建使用 `main`；`server-todolist@v0.6.0` 用标签或 commit 指定其他版本，应用随后依赖该版本而不是 `init` 的版本）：`server` 和 `cmd/server` 中是基于 [GORM](https://gorm.io) 和 Postgres 的 [gin](https://gin-gonic.com) API，`api` 中是两端共享的类型和限制，还有服务器的 `Dockerfile`、运行服务器和 Postgres 并由 `nsgo dev` 在应用旁启动的 `compose.yaml`（[服务](debugging.md)），以及让应用对内存中 SQLite 上的真实 API 运行的测试。`nsgo dev` 不需要其中任何一项：在它之下，应用在自己的进程里以 SQLite 文件运行同一套 API（`devserver.go`），而 `SERVER_URL=http://localhost:8080 nsgo dev` 则改为调用运行中的服务器。
 
 给两个参数时，分别是模板和目录：`nsgo init platformer2d hello` 等同于 `nsgo init -template platformer2d hello`。既不是内置模板也不是模块路径的模板名（例如 `platformer2d`）指 [NSGo Game](https://github.com/nsgo-dev/game) 中同名的模板，即模块 `github.com/nsgo-dev/game/template/<name>`，可以加 `@version`：`nsgo init platformer2d mygame`。
 
@@ -82,7 +82,7 @@ nsgo init -template example.com/my-templates -list
 
 发布时二选一：把单个起始项目放在模块的 `template/` 目录里，或者把多个起始项目分别放在 `template/<name>/` 下。`template/` 本身就是起始项目时，工具会把它连同子目录整个复制。用 `#<name>` 选择具名起始项目；有些 shell 会特殊处理 `#`，所以要给参数加引号。`-list` 每行打印一个名字，`template/` 本身是起始项目的模块则打印 `(default)`。每个起始项目里都要有 `nsgo.yaml` 和 `main.go`。工具用 Go 的 `text/template` 渲染这两个文件以及所有以 `.tmpl` 结尾的文件，并去掉输出文件名里的 `.tmpl`；其他文件（包括二进制资源）原样复制。
 
-模板可以使用 `.Name`（应用的显示名称）、`.ID`（生成的应用 id）、`.Slug`（小写、以连字符连接的名称）和 `.Module`（`-module` 的值，未指定时为 slug；若 slug 与标准库包同名，如 `time`，则改用 `example.com/<slug>`）。`-module` 若给出标准库包路径会被拒绝。Go 下载模块时会排除含有 `go.mod` 的子目录，所以要用 `go.mod.tmpl` 声明生成的应用的模块和依赖。没有它时，工具会像内置模板一样写出 `go.mod`。无论哪种情况，工具都会补上 `go.mod` 缺少的 NSGo `require` 和 `tool` 行（保留模板依赖的 NSGo 版本），再运行 `go mod tidy`。
+模板可以使用 `.Name`（应用的显示名称）、`.ID`（生成的应用 id）、`.Slug`（小写、以连字符连接的名称）和 `.Module`（`-module` 的值；没有 `go.mod.tmpl` 的模板不带 `-module` 写进另一个模块时，是该目录在那个模块里的导入路径，模板的各个包用它互相导入；其余情况为 slug，若 slug 与标准库包同名，如 `time`，则改用 `example.com/<slug>`）。`-module` 若给出标准库包路径会被拒绝。Go 下载模块时会排除含有 `go.mod` 的子目录，所以要用 `go.mod.tmpl` 声明生成的应用的模块和依赖。没有它时，工具会像内置模板一样写出 `go.mod`。无论哪种情况，工具都会补上 `go.mod` 缺少的 NSGo `require` 和 `tool` 行（保留模板依赖的 NSGo 版本），再运行 `go mod tidy`。
 
 ## 运行应用
 

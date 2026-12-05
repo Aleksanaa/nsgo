@@ -92,6 +92,102 @@ func TestInitTemplates(t *testing.T) {
 // goModuleTemplates are the module templates this checkout holds, whose app is Go's.
 var goModuleTemplates = []string{"server-todolist"}
 
+// A module template written into a module that already builds NSGo apps imports its packages by their path there, and go get adds the modules it imports, so the app vets with no other command and the rest of the module is left untidied.
+func TestInitServerTemplateIntoAnEnclosingModule(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds an app of the server template")
+	}
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := t.TempDir()
+	writeFiles(t, parent, map[string]string{
+		"go.mod": "module example.com/apps\n\ngo " + strings.TrimPrefix(minGo, "go") + "\n\nrequire github.com/nsgo-dev/nsgo v0.0.0\n\nreplace github.com/nsgo-dev/nsgo => " + root + "\n\ntool github.com/nsgo-dev/nsgo/cmd/nsgo\n",
+		// An app the module already has, whose go.sum covers what NSGo's packages need.
+		"existing/existing.go": "package existing\n\nimport (\n\t_ \"github.com/nsgo-dev/nsgo\"\n\t_ \"github.com/nsgo-dev/nsgo/core\"\n\t_ \"github.com/nsgo-dev/nsgo/nsgotest\"\n\t_ \"github.com/nsgo-dev/nsgo/ui\"\n)\n",
+	})
+	run := func(flags string, args ...string) {
+		t.Helper()
+		cmd := exec.Command("go", args...)
+		cmd.Dir = parent
+		// GOEXPERIMENT is the app's own, not the nojsonv2 nsgo test gives this package: the server template's SQLite uses json/v2.
+		cmd.Env = append(os.Environ(), "GOFLAGS="+flags, "GOWORK=off", "GOEXPERIMENT=")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("go %v: %v\n%s", args, err, out)
+		}
+	}
+	run("-mod=mod", "mod", "tidy")
+	src, err := os.OpenRoot(filepath.Join(root, "template", "server-todolist"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer src.Close()
+	data := initData{"Todo", "dev.nsgo.todo", "", "todo"}
+	var out string
+	out = captureStderr(t, func() {
+		err = writeTemplate(t.Context(), filepath.Join(parent, "todo"), "server-todolist", src, data, filepath.Join(parent, "go.mod"), "v0.0.0")
+	})
+	if err != nil {
+		t.Fatalf("init: %v\n%s", err, out)
+	}
+	for _, module := range []string{"github.com/gin-gonic/gin", "gorm.io/gorm", "gorm.io/driver/postgres", "github.com/ncruces/go-sqlite3"} {
+		if !strings.Contains(out, "require "+module+" ") {
+			t.Errorf("init printed\n%s\nwant it to report requiring %s", out, module)
+		}
+	}
+	// -mod=readonly: the build adds nothing init left out.
+	run("-mod=readonly", "vet", "./...")
+	run("-mod=readonly", "vet", "-tags", "nsgodev", "./todo")
+}
+
+// Inside a module, a template's imports of its own packages take their path there, and an import no module the go.mod requires provides makes init name the go get that adds it when that fails.
+func TestInitModuleTemplateNamesTheImportsItLacks(t *testing.T) {
+	offlineInit(t, "v0.99.0", "off")
+	parent := t.TempDir()
+	writeFiles(t, parent, map[string]string{"go.mod": "module example.com/apps\n\ngo 1.27.4\n\nrequire github.com/nsgo-dev/nsgo v0.99.0\n\ntool github.com/nsgo-dev/nsgo/cmd/nsgo\n"})
+	tmpl := t.TempDir()
+	writeFiles(t, tmpl, map[string]string{
+		"nsgo.yaml":    "name: {{.Name}}\nid: {{.ID}}\nversion: 0.1.0\n",
+		"main.go.tmpl": "package main\n\nimport (\n\t_ \"{{.Module}}/lib\"\n\t_ \"example.com/missing/pkg\"\n)\n\nfunc main() {}\n",
+		"lib/lib.go":   "package lib\n",
+	})
+	src, err := os.OpenRoot(tmpl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer src.Close()
+	dir := filepath.Join(parent, "apps", "app")
+	err = writeTemplate(t.Context(), dir, "x", src, initData{"App", "dev.nsgo.app", "", "app"}, filepath.Join(parent, "go.mod"), "v0.99.0")
+	if err == nil || !strings.Contains(err.Error(), "go get example.com/missing/pkg") {
+		t.Errorf("init = %v, want an error naming go get example.com/missing/pkg", err)
+	}
+	if main, err := os.ReadFile(filepath.Join(dir, "main.go")); err != nil || !strings.Contains(string(main), `"example.com/apps/apps/app/lib"`) {
+		t.Errorf("main.go = %q, %v; want it to import its lib by its path in example.com/apps", main, err)
+	}
+}
+
+// missingImports reads the Go files the go command builds, leaving out what the standard library, the module itself, NSGo and the modules it requires provide.
+func TestMissingImports(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"go.mod":              "module example.com/apps\n\ngo 1.27.4\n\nrequire example.com/other v1.2.3\n",
+		"app/main.go":         "package main\n\nimport (\n\t\"fmt\"\n\t\"example.com/apps/lib\"\n\t\"example.com/other/sub\"\n\t\"github.com/nsgo-dev/nsgo/core\"\n\t\"github.com/a/b\"\n)\n",
+		"app/main_test.go":    "package main\n\nimport \"github.com/a/b/c\"\n",
+		"app/x/x.go":          "package x\n\nimport \"github.com/a/b\"\n",
+		"app/testdata/t.go":   "package t\n\nimport \"github.com/skipped/testdata\"\n",
+		"app/_skip/s.go":      "package s\n\nimport \"github.com/skipped/underscore\"\n",
+		"app/nested/go.mod":   "module example.com/nested\n",
+		"app/nested/n.go":     "package n\n\nimport \"github.com/skipped/nested\"\n",
+		"app/broken.go":       "package main\n\nimport (\n",
+		"app/notes/README.md": "import \"github.com/skipped/markdown\"\n",
+	})
+	got, err := missingImports(t.Context(), filepath.Join(dir, "app"), filepath.Join(dir, "go.mod"))
+	if want := []string{"github.com/a/b", "github.com/a/b/c"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("missingImports = %q, %v; want %q", got, err, want)
+	}
+}
+
 // TestInitTestsAssumeNoStartingCount keeps the scaffolding tests from
 // asserting a count a press changes, which a person using the app in a
 // target window makes wrong.

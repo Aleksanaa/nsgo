@@ -411,9 +411,23 @@ func TestExpandGameTemplate(t *testing.T) {
 		"Platformer":            "Platformer",
 		"rpg2d#town":            "rpg2d#town",
 		"../escape":             "../escape",
+		"my_game":               "my_game",
+		"2048":                  "2048",
+		"2048@v1.0.0":           "2048@v1.0.0",
 	} {
 		if got, _ := expandGameTemplate(kind); got != want {
 			t.Errorf("expandGameTemplate(%q) = %q, want %q", kind, got, want)
+		}
+	}
+}
+
+// A name NSGo Game's registry cannot hold, such as one with an underscore or a leading digit, is refused as no template before any download.
+func TestInitRefusesNamesNoGameTemplateHas(t *testing.T) {
+	t.Setenv("GOPROXY", "off")
+	for _, kind := range []string{"my_game", "2048"} {
+		err := initApp(t.Context(), filepath.Join(t.TempDir(), "app"), "App", "", kind)
+		if err == nil || !strings.Contains(err.Error(), `no template "`+kind+`"`) || strings.Contains(err.Error(), "download") {
+			t.Errorf("initApp(%q) = %v, want a refusal naming the template without a download", kind, err)
 		}
 	}
 }

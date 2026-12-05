@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -43,7 +44,8 @@ const gameTemplates = "github.com/nsgo-dev/game/template/"
 
 const gameTemplateList = "https://github.com/nsgo-dev/game/blob/main/docs/en/templates.md"
 
-var gameTemplateName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*(@[^@#/]+)?$`)
+// gameTemplateName is the name of an NSGo Game template, as its registry allows (github.com/nsgo-dev/game's internal/gamecli/templates_test.go), with an optional @version.
+var gameTemplateName = regexp.MustCompile(`^[a-z][a-z0-9-]*(@[^@#/]+)?$`)
 
 // expandGameTemplate turns a template name that is neither built in nor a module path, with an optional @version, into the module of NSGo Game's template of that name.
 func expandGameTemplate(kind string) (string, bool) {
@@ -128,7 +130,24 @@ func initModuleTemplate(ctx context.Context, dir, kind string, data initData, en
 			return fmt.Errorf("init: module %s has no default template; select one with -template %s#<name> from: %s", module, kind, strings.Join(names, ", "))
 		}
 	}
-	files, err := moduleTemplateFiles(src.FS(), data, data.Module != "" || enclosing == "")
+	// An NSGo template at a version the user named requires NSGo at that version, which reads the nsgo.yaml it wrote, rather than this nsgo's, which may not.
+	require := initNSGoVersion()
+	if module == nsgoModule && strings.Contains(given, "@") {
+		require = resolved
+	}
+	return writeTemplate(ctx, dir, kind, src, data, enclosing, require)
+}
+
+// writeTemplate writes the module template at src, which kind names, into dir and completes its module, requiring NSGo at version. A template with no go.mod of its own written into the module enclosing dir, at enclosing, without -module imports its own packages by their path in that module.
+func writeTemplate(ctx context.Context, dir, kind string, src *os.Root, data initData, enclosing, version string) error {
+	writeModule := data.Module != "" || enclosing == ""
+	if !writeModule && !hasTemplateEntry(src.FS(), ".", "go.mod") {
+		var err error
+		if data.Module, err = enclosingPackagePath(ctx, dir, enclosing); err != nil {
+			return err
+		}
+	}
+	files, err := moduleTemplateFiles(src.FS(), data, writeModule)
 	if err != nil {
 		return fmt.Errorf("init: template %s: %w", kind, err)
 	}
@@ -136,12 +155,24 @@ func initModuleTemplate(ctx context.Context, dir, kind string, data initData, en
 		return err
 	}
 	newModule := slices.ContainsFunc(files, func(f moduleTemplateFile) bool { return f.name == "go.mod" })
-	// An NSGo template at a version the user named requires NSGo at that version, which reads the nsgo.yaml it wrote, rather than this nsgo's, which may not.
-	require := initNSGoVersion()
-	if module == nsgoModule && strings.Contains(given, "@") {
-		require = resolved
+	return completeModule(ctx, dir, enclosing, newModule, version)
+}
+
+// enclosingPackagePath is the import path of dir in the module whose go.mod is enclosing.
+func enclosingPackagePath(ctx context.Context, dir, enclosing string) (string, error) {
+	mod, err := readGoMod(ctx, enclosing)
+	if err != nil {
+		return "", fmt.Errorf("init: %w", err)
 	}
-	return completeModule(ctx, dir, enclosing, newModule, require)
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	sub, err := filepath.Rel(filepath.Dir(enclosing), abs)
+	if err != nil {
+		return "", err
+	}
+	return path.Join(mod.Module.Path, filepath.ToSlash(sub)), nil
 }
 
 func listInitTemplates(ctx context.Context, w io.Writer, kind string) error {

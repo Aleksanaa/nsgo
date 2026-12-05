@@ -4,12 +4,16 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"go/parser"
+	"go/token"
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"text/template"
@@ -154,7 +158,7 @@ func requirableVersion(version string) bool {
 	return version != "" && (meta == "" || meta == "incompatible")
 }
 
-// completeModule makes the module of the app init wrote into dir build, so nsgo dev runs next: a module init wrote, at dir's go.mod, requires NSGo at version, this nsgo's or that of the NSGo template it wrote, declares it as a tool and is tidied, which fills go.sum; an enclosing module gets the require and tool lines it lacks and nothing else. A development build, with no version to require, leaves go.mod as it is and prints the go get commands that add them.
+// completeModule makes the module of the app init wrote into dir build, so nsgo dev runs next: a module init wrote, at dir's go.mod, requires NSGo at version, this nsgo's or that of the NSGo template it wrote, declares it as a tool and is tidied, which fills go.sum; an enclosing module gets the require and tool lines it lacks, and go get adds the modules of what the app imports that it requires nothing for, without tidying the rest of it. A development build, with no version to require, leaves go.mod as it is and prints the go get commands that add them.
 func completeModule(ctx context.Context, dir, enclosing string, newModule bool, version string) error {
 	gomod := enclosing
 	if newModule {
@@ -163,6 +167,12 @@ func completeModule(ctx context.Context, dir, enclosing string, newModule bool, 
 	tools, err := initPluginTools(dir)
 	if err != nil {
 		return err
+	}
+	var missing []string
+	if !newModule {
+		if missing, err = missingImports(ctx, dir, gomod); err != nil {
+			return err
+		}
 	}
 	if !requirableVersion(version) {
 		edits, err := nsgoModuleEdits(ctx, gomod, "", tools)
@@ -174,8 +184,14 @@ func completeModule(ctx context.Context, dir, enclosing string, newModule bool, 
 			for _, t := range tools {
 				gets.WriteString(" && go get -tool " + t)
 			}
+			if len(missing) > 0 {
+				gets.WriteString(" && go get " + strings.Join(missing, " "))
+			}
 			detail("next: cd %s && go get %s && go get -tool %s%s && %s dev", rel(dir), nsgoModule, nsgoTool, gets.String(), nsgoCommand())
 			return nil
+		}
+		if err := requireImports(ctx, dir, gomod, missing); err != nil {
+			return err
 		}
 		detail("next: %s dev %s", nsgoCommand(), rel(dir))
 		return nil
@@ -201,8 +217,93 @@ func completeModule(ctx context.Context, dir, enclosing string, newModule bool, 
 			return fmt.Errorf("init: wrote the app, but go mod tidy in %s failed; run it there again\n%s", rel(dir), strings.TrimSpace(string(out)))
 		}
 		done("require %s %s in %s and run go mod tidy", nsgoModule, version, rel(gomod))
+	} else if err := requireImports(ctx, dir, gomod, missing); err != nil {
+		return err
 	}
 	detail("next: %s dev %s", nsgoCommand(), rel(dir))
+	return nil
+}
+
+// missingImports are the imports of the Go files in dir and the packages under it that no module provides, as gomod requires them: not the standard library's, gomod's own module's or NSGo's, which completeModule requires apart, nor any under a module gomod requires. Like the go command, it skips testdata, directories whose name starts with . or _, and nested modules.
+func missingImports(ctx context.Context, dir, gomod string) ([]string, error) {
+	mod, err := readGoMod(ctx, gomod)
+	if err != nil {
+		return nil, fmt.Errorf("init: %w", err)
+	}
+	provided := []string{mod.Module.Path, nsgoModule}
+	for _, r := range mod.Require {
+		provided = append(provided, r.Path)
+	}
+	var missing []string
+	err = filepath.WalkDir(dir, func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			if name == dir {
+				return nil
+			}
+			if base := entry.Name(); base == "testdata" || strings.HasPrefix(base, ".") || strings.HasPrefix(base, "_") {
+				return filepath.SkipDir
+			}
+			if _, err := os.Stat(filepath.Join(name, "go.mod")); err == nil {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(name, ".go") || !entry.Type().IsRegular() {
+			return nil
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), name, nil, parser.ImportsOnly)
+		if err != nil {
+			// A file of the directory's own that does not parse is the go command's to report, once the app is written.
+			return nil
+		}
+		for _, imp := range f.Imports {
+			p, err := strconv.Unquote(imp.Path.Value)
+			// An import whose first element has no dot is the standard library's, or one no module proxy serves.
+			if err != nil || !strings.Contains(strings.SplitN(p, "/", 2)[0], ".") {
+				continue
+			}
+			if !slices.ContainsFunc(provided, func(m string) bool { return p == m || strings.HasPrefix(p, m+"/") }) && !slices.Contains(missing, p) {
+				missing = append(missing, p)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	slices.Sort(missing)
+	return missing, nil
+}
+
+// requireImports has go get add the modules of the packages missing names to gomod, the go.mod of the module enclosing the app in dir, and reports the modules of those packages it added.
+func requireImports(ctx context.Context, dir, gomod string, missing []string) error {
+	if len(missing) == 0 {
+		return nil
+	}
+	before, err := readGoMod(ctx, gomod)
+	if err != nil {
+		return fmt.Errorf("init: %w", err)
+	}
+	stage(ctx, "running go get for the app's imports")
+	cmd := exec.CommandContext(ctx, "go", append([]string{"get"}, missing...)...)
+	// The module is gomod's alone, whatever go.work encloses it.
+	cmd.Dir, cmd.Env = dir, append(os.Environ(), "GOWORK=off")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("init: wrote the app, but %s lacks modules the app imports and go get failed; run cd %s && go get %s\n%s", rel(gomod), rel(dir), strings.Join(missing, " "), strings.TrimSpace(string(out)))
+	}
+	after, err := readGoMod(ctx, gomod)
+	if err != nil {
+		return fmt.Errorf("init: %w", err)
+	}
+	for _, r := range after.Require {
+		imported := slices.ContainsFunc(missing, func(p string) bool { return p == r.Path || strings.HasPrefix(p, r.Path+"/") })
+		if imported && !slices.ContainsFunc(before.Require, func(b struct{ Path, Version string }) bool { return b.Path == r.Path }) {
+			done("require %s %s in %s", r.Path, r.Version, rel(gomod))
+		}
+	}
 	return nil
 }
 

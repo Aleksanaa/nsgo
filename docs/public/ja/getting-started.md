@@ -35,6 +35,8 @@ go tool nsgo init
 | `nsgo.yaml` | アプリの名前、ID、バージョン、ターゲット |
 | `.gitignore` | `nsgo` が書き込む `.nsgo/` と `dist/` を無視する。ディレクトリにすでにある `.gitignore` はそのまま残る |
 
+`nsgo init -template github.com/nsgo-dev/nsgo-tsx#tsx` は代わりに [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx) の TSX アプリを生成し、`init` はそれが有効にするプラグインを `go.mod` に追加します。`nsgo init -template server-todolist` は、アプリとは別にデプロイする独自のサーバーを持つ Go の ToDo リストを、`init` 自身のバージョンの NSGo モジュールから生成します（開発ビルドでは `main`。`server-todolist@v0.6.0` のようにタグやコミットで別のバージョンを指定すると、アプリは `init` のバージョンの代わりにそれに依存します）。`server` と `cmd/server` には [GORM](https://gorm.io) と Postgres を使う [gin](https://gin-gonic.com) の API、`api` には双方が共有する型と制限、サーバー用の `Dockerfile`、サーバーと Postgres を実行し `nsgo dev` がアプリと並べて起動する `compose.yaml`（[サービス](debugging.md)）、そしてメモリ上の SQLite で動く本物の API に対してアプリを動かすテストが含まれます。`nsgo dev` にはどれも不要です。その下ではアプリが同じ API を自身のプロセス内で SQLite ファイル上に実行し（`devserver.go`）、`SERVER_URL=http://localhost:8080 nsgo dev` なら実行中のサーバーを呼び出します。既存のモジュール内では、テンプレートがインポートしていて `go.mod` がまだ依存していないモジュール（gin や GORM など）を `go get` が追加し、それ以外は変更しません。
+
 引数が 2 つのときは、テンプレートとディレクトリです。`nsgo init platformer2d hello` は `nsgo init -template platformer2d hello` と同じです。組み込みでもモジュールパスでもないテンプレート名（`platformer2d` など）は、[NSGo Game](https://github.com/nsgo-dev/game) の同名のテンプレート、つまりモジュール `github.com/nsgo-dev/game/template/<name>` を指し、`@version` を付けられます：`nsgo init platformer2d mygame`。
 
 ライブラリは `go get` ではなく `nsgo add <モジュール>` で追加します。書き込む前に `go.mod` と `go.sum` がどう変わるかを示し、プロジェクトの NSGo をリリース以外のバージョンに移すことはありません（[ライブラリの追加](libraries.md#ライブラリの追加)）。
