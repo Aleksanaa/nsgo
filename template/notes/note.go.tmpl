@@ -1,0 +1,124 @@
+package main
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/nsgo-dev/nsgo/core"
+)
+
+// Note is one note the device keeps.
+type Note struct {
+	ID    int    `json:"id"`
+	Title string `json:"title"`
+	Body  string `json:"body"`
+}
+
+// Empty reports whether the note holds nothing but spaces.
+func (n Note) Empty() bool {
+	return strings.TrimSpace(n.Title) == "" && strings.TrimSpace(n.Body) == ""
+}
+
+// Heading is what the list and the editor's header call the note: its title, else its body's first line.
+func (n Note) Heading() string {
+	if title := strings.TrimSpace(n.Title); title != "" {
+		return title
+	}
+	if line, _, _ := strings.Cut(strings.TrimSpace(n.Body), "\n"); line != "" {
+		return line
+	}
+	return "New note"
+}
+
+// Preview is the line the list shows under the heading: the body's first line the heading does not show already.
+func (n Note) Preview() string {
+	lines := strings.Split(strings.TrimSpace(n.Body), "\n")
+	if strings.TrimSpace(n.Title) == "" {
+		lines = lines[1:]
+	}
+	for _, line := range lines {
+		if line = strings.TrimSpace(line); line != "" {
+			return line
+		}
+	}
+	return ""
+}
+
+// notesVersion is the form of the notes the app writes. Raise it when Note changes in a way older notes do not decode into, and give PersistOptions a Migrate that turns them into the new form.
+const notesVersion = 1
+
+// Notes are the notes the device keeps in the app's storage, newest first: they survive restarts and need no network.
+type Notes struct {
+	stored  *core.Persisted[[]Note]
+	problem *core.Signal[string]
+}
+
+// NewNotes reads the notes the app saved before.
+func NewNotes(cx *core.Scope) *Notes {
+	return &Notes{
+		stored:  core.NewPersisted(cx, "notes", []Note(nil), core.PersistOptions{Version: notesVersion}),
+		problem: core.NewSignal(cx, ""),
+	}
+}
+
+// All returns the notes, newest first.
+func (n *Notes) All() []Note { return n.stored.Get() }
+
+// Find returns the note id names, and false once it is gone.
+func (n *Notes) Find(id int) (Note, bool) {
+	i := slices.IndexFunc(n.stored.Get(), func(note Note) bool { return note.ID == id })
+	if i < 0 {
+		return Note{}, false
+	}
+	return n.stored.Get()[i], true
+}
+
+// Problem is why the notes cannot be read or saved, or "".
+func (n *Notes) Problem() string {
+	if p := n.problem.Get(); p != "" {
+		return p
+	}
+	if err := n.stored.Err(); err != nil {
+		return "Saved notes could not be read."
+	}
+	return ""
+}
+
+// Add saves an empty note at the top and returns its ID.
+func (n *Notes) Add() int {
+	id := 1
+	for _, note := range n.stored.GetUntracked() {
+		id = max(id, note.ID+1)
+	}
+	n.save(func(list []Note) []Note { return slices.Insert(slices.Clone(list), 0, Note{ID: id}) })
+	return id
+}
+
+// Edit saves the note id names as change leaves it.
+func (n *Notes) Edit(id int, change func(*Note)) {
+	n.save(func(list []Note) []Note {
+		list = slices.Clone(list)
+		for i := range list {
+			if list[i].ID == id {
+				change(&list[i])
+			}
+		}
+		return list
+	})
+}
+
+// Delete removes the note id names.
+func (n *Notes) Delete(id int) {
+	n.save(func(list []Note) []Note {
+		return slices.DeleteFunc(slices.Clone(list), func(note Note) bool { return note.ID == id })
+	})
+}
+
+// save stores what change makes of the notes, and says why when the device has no room for them.
+func (n *Notes) save(change func([]Note) []Note) {
+	if err := n.stored.Update(change); err != nil {
+		n.problem.Set("The notes could not be saved: " + err.Error())
+		return
+	}
+	n.problem.Set("")
+}

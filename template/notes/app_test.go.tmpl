@@ -1,0 +1,101 @@
+package main
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/nsgotest"
+)
+
+// TestMain gives the platform the main thread under nsgo test -target.
+func TestMain(m *testing.M) { nsgotest.Main(m) }
+
+// saved is the storage of an app that kept two notes on an earlier run, in the form NewPersisted writes.
+var saved = nsgotest.Storage(map[string]string{
+	"notes": `{"version":1,"value":[{"id":2,"title":"Groceries","body":"Milk\nEggs"},{"id":1,"title":"","body":"Call the bank\nabout the card"}]}`,
+})
+
+// TestSavedNotes lists the notes kept from an earlier run, edits one and goes back to the list, which shows the edit.
+func TestSavedNotes(t *testing.T) {
+	app := nsgotest.Start(t, Root, saved)
+	if texts := app.Texts(); !containsAll(texts, "Groceries", "Milk", "Call the bank", "about the card") {
+		t.Fatalf("the list shows %q, want both notes", texts)
+	}
+	if app.Exists("id:empty") {
+		t.Fatal("the list says it is empty")
+	}
+
+	app.Press("id:note-2")
+	app.WaitFor("role:header Groceries", time.Second)
+	app.Type("id:title", " for Sunday")
+	app.Type("id:body", "\nBread")
+	app.WaitFor("role:header Groceries for Sunday", time.Second)
+
+	app.Back()
+	app.WaitForGone("id:title", time.Second)
+	app.WaitFor("text:Groceries for Sunday", time.Second)
+	if data, _ := app.Storage().GetItem("notes"); !strings.Contains(data, `Milk\nEggs\nBread`) {
+		t.Fatalf("saved %s, want the edited body", data)
+	}
+}
+
+// TestAddNote writes a note, which is still there when the app starts again with what it saved.
+func TestAddNote(t *testing.T) {
+	app := nsgotest.Start(t, Root)
+	app.Find("id:empty")
+	app.Press("id:new")
+	app.Type("id:title", "Ideas")
+	app.Type("id:body", "A notes app\nthat works offline")
+	app.Back()
+	app.WaitFor("id:note-1", time.Second)
+	if texts := app.Texts(); !containsAll(texts, "Ideas", "A notes app") {
+		t.Fatalf("the list shows %q, want the new note", texts)
+	}
+
+	data, ok := app.Storage().GetItem("notes")
+	if !ok {
+		t.Fatal("the app saved no notes")
+	}
+	again := nsgotest.Start(t, Root, nsgotest.Storage(map[string]string{"notes": data}))
+	again.Press("id:note-1")
+	again.WaitFor("role:header Ideas", time.Second)
+	if got := again.Find("id:body").Text; got != "A notes app\nthat works offline" {
+		t.Fatalf("after a restart the body reads %q", got)
+	}
+}
+
+// TestDiscardEmptyNote keeps no note that was opened and left empty.
+func TestDiscardEmptyNote(t *testing.T) {
+	app := nsgotest.Start(t, Root)
+	app.Press("id:add-first")
+	app.Find("id:title")
+	app.Back()
+	app.WaitFor("id:empty", time.Second)
+	if app.Exists("id:note-1") {
+		t.Fatal("the list kept the empty note")
+	}
+}
+
+// TestDeleteNote deletes the open note and goes back to the list without it.
+func TestDeleteNote(t *testing.T) {
+	app := nsgotest.Start(t, Root, saved)
+	app.Press("id:note-1")
+	app.Press("id:delete")
+	app.WaitForGone("id:note-1", time.Second)
+	app.Find("id:note-2")
+	if data, _ := app.Storage().GetItem("notes"); strings.Contains(data, "Call the bank") {
+		t.Fatalf("saved %s, want the note deleted", data)
+	}
+}
+
+// containsAll reports whether texts holds every one of want.
+func containsAll(texts []string, want ...string) bool {
+	for _, w := range want {
+		if !slices.Contains(texts, w) {
+			return false
+		}
+	}
+	return true
+}
