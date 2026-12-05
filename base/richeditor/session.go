@@ -34,6 +34,8 @@ type Session struct {
 	DispatchTransaction func(tr *Transaction)
 	subs                []*func(*State, []*Transaction)
 	views               []*viewHandle
+	killParts           []*Slice
+	killAppend          bool
 }
 
 // viewHandle is what a mounted view gives its session.
@@ -408,16 +410,18 @@ func (v *Session) Cut() (text, html string) {
 
 // MoveChar moves the head a grapheme by dir, extending with extend.
 func (v *Session) MoveChar(dir int, extend bool) {
-	v.setHead(v.charFrom(v.state.Selection.HeadPos(), dir), extend, dir)
+	v.setHead(v.charFrom(v.state.Selection.HeadPos(), dir, extend), extend, dir)
 }
 
-func (v *Session) charFrom(r *ResolvedPos, dir int) int {
+func (v *Session) charFrom(r *ResolvedPos, dir int, extend bool) int {
 	sel := v.state.Selection
-	if _, ok := sel.(*NodeSelection); ok || !sel.Empty() {
-		if dir < 0 {
-			return sel.From()
+	if !extend {
+		if _, ok := sel.(*NodeSelection); ok || !sel.Empty() {
+			if dir < 0 {
+				return sel.From()
+			}
+			return sel.To()
 		}
-		return sel.To()
 	}
 	if !r.Parent().InlineContent() {
 		return r.Pos

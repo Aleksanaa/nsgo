@@ -1,0 +1,379 @@
+package richeditor
+
+// textCommand executes a platform text-editing command (on macOS, a Cocoa
+// NSResponder action selector forwarded from the hidden input sink via
+// Input.OnTextCommand) against the session.
+func (v *rv) textCommand(cmd string) {
+	if v.composing.GetUntracked() != "" {
+		return
+	}
+	v.clearSink()
+	switch cmd {
+	case "moveForward:", "moveRight:":
+		v.s.MoveChar(1, false)
+	case "moveBackward:", "moveLeft:":
+		v.s.MoveChar(-1, false)
+	case "moveForwardAndModifySelection:", "moveRightAndModifySelection:":
+		v.s.MoveChar(1, true)
+	case "moveBackwardAndModifySelection:", "moveLeftAndModifySelection:":
+		v.s.MoveChar(-1, true)
+	case "moveDown:":
+		if !v.s.HandleKey("ArrowDown") {
+			v.moveLine(1, false)
+		}
+	case "moveUp:":
+		if !v.s.HandleKey("ArrowUp") {
+			v.moveLine(-1, false)
+		}
+	case "moveDownAndModifySelection:":
+		v.moveLine(1, true)
+	case "moveUpAndModifySelection:":
+		v.moveLine(-1, true)
+	case "moveWordForward:", "moveWordRight:":
+		v.s.MoveWord(1, false)
+	case "moveWordBackward:", "moveWordLeft:":
+		v.s.MoveWord(-1, false)
+	case "moveWordForwardAndModifySelection:", "moveWordRightAndModifySelection:":
+		v.s.MoveWord(1, true)
+	case "moveWordBackwardAndModifySelection:", "moveWordLeftAndModifySelection:":
+		v.s.MoveWord(-1, true)
+	case "moveToBeginningOfParagraph:":
+		v.moveParagraphEnd(-1, false)
+	case "moveToEndOfParagraph:":
+		v.moveParagraphEnd(1, false)
+	case "moveToBeginningOfParagraphAndModifySelection:":
+		v.moveParagraphEnd(-1, true)
+	case "moveToEndOfParagraphAndModifySelection:":
+		v.moveParagraphEnd(1, true)
+	case "moveToBeginningOfLine:", "moveToLeftEndOfLine:":
+		v.lineEnd(-1, false)
+	case "moveToEndOfLine:", "moveToRightEndOfLine:":
+		v.lineEnd(1, false)
+	case "moveToBeginningOfLineAndModifySelection:", "moveToLeftEndOfLineAndModifySelection:":
+		v.lineEnd(-1, true)
+	case "moveToEndOfLineAndModifySelection:", "moveToRightEndOfLineAndModifySelection:":
+		v.lineEnd(1, true)
+	case "moveToBeginningOfDocument:":
+		v.docEnd(-1, false)
+	case "moveToEndOfDocument:":
+		v.docEnd(1, false)
+	case "moveToBeginningOfDocumentAndModifySelection:":
+		v.docEnd(-1, true)
+	case "moveToEndOfDocumentAndModifySelection:":
+		v.docEnd(1, true)
+	case "pageUp:", "scrollPageUp:":
+		v.movePage(-1, false)
+	case "pageDown:", "scrollPageDown:":
+		v.movePage(1, false)
+	case "pageUpAndModifySelection:":
+		v.movePage(-1, true)
+	case "pageDownAndModifySelection:":
+		v.movePage(1, true)
+	case "selectAll:":
+		v.s.Run(SelectAll)
+	case "cancelOperation:":
+		v.s.HandleKey("Escape")
+	case "centerSelectionInVisibleArea:":
+		v.reveal = true
+		v.revealCaret()
+	case "deleteBackward:", "deleteBackwardByDecomposingPreviousCharacter:":
+		if !v.s.Editable() {
+			return
+		}
+		if !v.s.HandleKey("Backspace") {
+			v.deleteChar(-1)
+		}
+	case "deleteForward:":
+		if !v.s.Editable() {
+			return
+		}
+		if !v.s.HandleKey("Delete") {
+			v.deleteChar(1)
+		}
+	case "deleteWordBackward:":
+		if v.s.Editable() {
+			v.deleteWord(-1)
+		}
+	case "deleteWordForward:":
+		if v.s.Editable() {
+			v.deleteWord(1)
+		}
+	case "deleteToEndOfParagraph:":
+		if v.s.Editable() {
+			v.killToParagraphEnd()
+		}
+	case "deleteToBeginningOfParagraph:":
+		if v.s.Editable() {
+			v.killToParagraphStart()
+		}
+	case "deleteToEndOfLine:":
+		if v.s.Editable() {
+			v.killToLineEnd()
+		}
+	case "deleteToBeginningOfLine:":
+		if v.s.Editable() {
+			v.killToLineStart()
+		}
+	case "yank:":
+		if v.s.Editable() {
+			v.yank()
+		}
+	case "transpose:":
+		if v.s.Editable() {
+			v.transpose()
+		}
+	case "insertNewlineIgnoringFieldEditor:", "insertLineBreak:":
+		if !v.s.Editable() {
+			return
+		}
+		if !v.s.HandleKey("Shift-Enter") {
+			v.s.Run(SplitBlock)
+		}
+	}
+}
+
+func (v *rv) moveParagraphEnd(dir int, extend bool) {
+	st := v.s.State()
+	sel := st.Selection
+	var r *ResolvedPos
+	switch {
+	case extend:
+		r = sel.HeadPos()
+	case dir < 0:
+		r = sel.FromPos()
+	default:
+		r = sel.ToPos()
+	}
+	if !r.Parent().InlineContent() {
+		return
+	}
+	target := r.Start(r.Depth)
+	if dir > 0 {
+		target = r.End(r.Depth)
+	}
+	v.s.setHead(target, extend, dir)
+}
+
+func (v *rv) deleteChar(dir int) {
+	st := v.s.State()
+	if !st.Selection.Empty() {
+		v.s.Run(DeleteSelection)
+		return
+	}
+	sel, ok := st.Selection.(*TextSelection)
+	if !ok || sel.Cursor() == nil {
+		return
+	}
+	r := sel.Cursor()
+	if dir < 0 {
+		if r.ParentOffset == 0 {
+			v.s.Run(JoinBackward)
+			return
+		}
+		before := r.NodeBefore()
+		if before == nil {
+			return
+		}
+		delSize := before.NodeSize()
+		if before.IsText() {
+			delSize = clusterBefore(before.Text, utf16Len(before.Text))
+		}
+		if delSize > 0 {
+			tr := st.Tr().Delete(r.Pos-delSize, r.Pos).ScrollIntoView()
+			tr.Origin = OriginInput
+			v.s.Dispatch(tr)
+		}
+		return
+	}
+	if r.ParentOffset == r.Parent().Content.Size {
+		v.s.Run(JoinForward)
+		return
+	}
+	after := r.NodeAfter()
+	if after == nil {
+		return
+	}
+	delSize := after.NodeSize()
+	if after.IsText() {
+		delSize = clusterAfter(after.Text)
+	}
+	if delSize > 0 {
+		tr := st.Tr().Delete(r.Pos, r.Pos+delSize).ScrollIntoView()
+		tr.Origin = OriginInput
+		v.s.Dispatch(tr)
+	}
+}
+
+func (v *rv) killRange(from, to int, prepend bool) {
+	st := v.s.State()
+	if from >= to {
+		return
+	}
+	killed := st.Doc.Slice(from, to, false)
+	if v.s.killAppend && len(v.s.killParts) > 0 {
+		if prepend {
+			v.s.killParts = append([]*Slice{killed}, v.s.killParts...)
+		} else {
+			v.s.killParts = append(v.s.killParts, killed)
+		}
+	} else {
+		v.s.killParts = []*Slice{killed}
+	}
+	tr := st.Tr().Delete(from, to).ScrollIntoView()
+	tr.Origin = OriginInput
+	CloseHistory(tr)
+	v.killing = true
+	v.s.Dispatch(tr)
+	v.killing = false
+	v.s.killAppend = true
+}
+
+func (v *rv) killToParagraphEnd() {
+	st := v.s.State()
+	sel := st.Selection
+	from, toPos := sel.From(), sel.ToPos()
+	if !toPos.Parent().InlineContent() {
+		return
+	}
+	to := toPos.End(toPos.Depth)
+	if from == to {
+		next := SelectionPosNext(toPos, 1)
+		if next <= to {
+			return
+		}
+		to = next
+	}
+	v.killRange(from, to, false)
+}
+
+func (v *rv) killToParagraphStart() {
+	st := v.s.State()
+	sel := st.Selection
+	fromPos, to := sel.FromPos(), sel.To()
+	if !fromPos.Parent().InlineContent() {
+		return
+	}
+	from := fromPos.Start(fromPos.Depth)
+	if from < to {
+		v.killRange(from, to, true)
+	}
+}
+
+func (v *rv) killToLineEnd() {
+	st := v.s.State()
+	sel := st.Selection
+	if !sel.Empty() {
+		v.killRange(sel.From(), sel.To(), false)
+		return
+	}
+	head := sel.Head()
+	if pos, ok := v.lineEndPos(1); ok && pos > head {
+		v.killRange(head, pos, false)
+		return
+	}
+	v.killToParagraphEnd()
+}
+
+func (v *rv) killToLineStart() {
+	st := v.s.State()
+	sel := st.Selection
+	if !sel.Empty() {
+		v.killRange(sel.From(), sel.To(), true)
+		return
+	}
+	head := sel.Head()
+	if pos, ok := v.lineEndPos(-1); ok && pos < head {
+		v.killRange(pos, head, true)
+		return
+	}
+	v.killToParagraphStart()
+}
+
+func (v *rv) yank() {
+	if len(v.s.killParts) == 0 {
+		return
+	}
+	st := v.s.State()
+	tr := st.Tr()
+	for _, part := range v.s.killParts {
+		tr.ReplaceSelection(part)
+	}
+	tr.Origin = OriginInput
+	CloseHistory(tr)
+	v.s.Dispatch(tr.ScrollIntoView())
+}
+
+type inlineUnit struct{ from, to int }
+
+func inlineUnits(parent *Node) []inlineUnit {
+	var units []inlineUnit
+	off := 0
+	for _, c := range parent.Content.Content {
+		if !c.IsText() {
+			sz := c.NodeSize()
+			units = append(units, inlineUnit{off, off + sz})
+			off += sz
+			continue
+		}
+		text := c.Text
+		for len(text) > 0 {
+			step := clusterAfter(text)
+			if step <= 0 {
+				break
+			}
+			units = append(units, inlineUnit{off, off + step})
+			off += step
+			text = text[byteAt(text, step):]
+		}
+	}
+	return units
+}
+
+func (v *rv) transpose() {
+	st := v.s.State()
+	sel, ok := st.Selection.(*TextSelection)
+	if !ok || !sel.Empty() || sel.Cursor() == nil {
+		return
+	}
+	r := sel.Cursor()
+	parent := r.Parent()
+	if !parent.IsTextblock() {
+		return
+	}
+	units := inlineUnits(parent)
+	if len(units) < 2 {
+		return
+	}
+	idx := -1
+	for i, u := range units {
+		if u.from == r.ParentOffset {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		if r.ParentOffset == parent.Content.Size {
+			idx = len(units)
+		} else {
+			return
+		}
+	}
+	if idx == 0 {
+		return
+	}
+	first := idx - 1
+	if idx == len(units) {
+		first = len(units) - 2
+	}
+	a, b := units[first], units[first+1]
+	paraStart := r.Start(r.Depth)
+	fragA := parent.Content.Cut(a.from, a.to)
+	fragB := parent.Content.Cut(b.from, b.to)
+	swapped := fragB.Append(fragA)
+	tr := st.Tr().Replace(paraStart+a.from, paraStart+b.to, NewSlice(swapped, 0, 0))
+	endPos := paraStart + b.to
+	tr.SetSelection(TextSelectionAt(tr.Doc, endPos, endPos))
+	tr.Origin = OriginInput
+	CloseHistory(tr)
+	v.s.Dispatch(tr.ScrollIntoView())
+}
