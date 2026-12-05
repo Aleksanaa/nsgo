@@ -21,12 +21,16 @@ const (
 
 // App runs once as the app starts, in the app's own scope: it keeps what every window shares, sets the application menu and shows the main window.
 func App(app *core.Scope) {
+	// The storage keeps the sidebar as the user leaves it for the next launch; the signals hold it while the app runs.
+	openStored := core.NewPersisted(app, "sidebar.open", true, core.PersistOptions{})
+	widthStored := core.NewPersisted(app, "sidebar.width", core.Points(0), core.PersistOptions{})
 	s := &state{
-		app:      app,
-		selected: core.NewSignal(app, items[0].ID),
-		// The storage keeps the sidebar as the user leaves it for the next launch.
-		open:  core.NewPersisted(app, "sidebar.open", true, core.PersistOptions{}),
-		width: core.NewPersisted(app, "sidebar.width", core.Points(0), core.PersistOptions{}),
+		app:         app,
+		selected:    core.NewSignal(app, items[0].ID),
+		open:        core.NewSignal(app, openStored.GetUntracked()),
+		width:       core.NewSignal(app, widthStored.GetUntracked()),
+		openStored:  openStored,
+		widthStored: widthStored,
 	}
 	// The menu follows the sidebar, whose item it checks.
 	app.Effect(func() { desktop.SetApplicationMenu(app, s.menu()) })
@@ -35,16 +39,26 @@ func App(app *core.Scope) {
 
 // state is what the app's windows share.
 type state struct {
-	app      *core.Scope
-	selected *core.Signal[string]
-	open     *core.Persisted[bool]
-	width    *core.Persisted[core.Points]
+	app         *core.Scope
+	selected    *core.Signal[string]
+	open        *core.Signal[bool]
+	width       *core.Signal[core.Points]
+	openStored  *core.Persisted[bool]
+	widthStored *core.Persisted[core.Points]
 }
 
-// The storage refuses only what grows it past its quota, which a flag and a width never do.
-func (s *state) setOpen(open bool)          { _ = s.open.Set(open) }
-func (s *state) setWidth(width core.Points) { _ = s.width.Set(width) }
-func (s *state) toggleSidebar()             { s.setOpen(!s.open.GetUntracked()) }
+// setOpen and setWidth change the sidebar, then save it for the next launch. A save that fails, as where the web's storage is blocked, loses the value only at the next launch, so they leave it be.
+func (s *state) setOpen(open bool) {
+	s.open.Set(open)
+	_ = s.openStored.Set(open)
+}
+
+func (s *state) setWidth(width core.Points) {
+	s.width.Set(width)
+	_ = s.widthStored.Set(width)
+}
+
+func (s *state) toggleSidebar() { s.setOpen(!s.open.GetUntracked()) }
 
 // openSelected opens the selected item in a window of its own, which belongs to the app rather than to what pressed it; opening it again brings that window forward. Where the platform opens no windows of the app's, it does nothing.
 func (s *state) openSelected() {
