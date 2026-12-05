@@ -19,6 +19,14 @@ func selectTab(app *nsgotest.App, index int, name string) {
 	app.SelectTab("id:tab-bar", index)
 }
 
+// savedBadge is the count on the Saved tab: the value of its tab in the bar the app draws, or its badge in the system's.
+func savedBadge(app *nsgotest.App) string {
+	if app.Exists("role:tab Saved") {
+		return app.Find("role:tab Saved").Props.Value.Text
+	}
+	return app.Find("id:tab-bar").TabBadge(1).Text
+}
+
 // TestTabsKeepTheirPages opens an article on Home and on Saved and finds each tab on that page after switching away and back.
 func TestTabsKeepTheirPages(t *testing.T) {
 	app := nsgotest.Start(t, Root)
@@ -48,16 +56,25 @@ func TestTabsKeepTheirPages(t *testing.T) {
 	app.WaitForGone("id:saved >> id:page-tabs", 5*time.Second)
 	app.WaitFor("id:saved >> id:saved-empty", 5*time.Second)
 	selectTab(app, 0, "Home")
-	app.WaitFor("id:home >> text:Save", 5*time.Second)
+	app.WaitFor(`id:home >> text:"Save"`, 5*time.Second)
 }
 
-// TestRemembersTabAndSettings starts the app again on what the first run stored and finds the tab and the setting it left.
+// TestRemembersTabAndSettings shows the saved count on the Saved tab, then starts the app again on what the first run stored and finds the tab, the setting and the count it left.
 func TestRemembersTabAndSettings(t *testing.T) {
 	app := nsgotest.Start(t, Root)
+	app.Press("id:home >> id:article-tabs")
+	app.Press("id:home >> id:save")
+	app.WaitFor("id:home >> text:Remove from Saved", 5*time.Second)
+	if got := savedBadge(app); got != "" {
+		t.Fatalf("the Saved tab shows %q before the setting is on", got)
+	}
 	selectTab(app, 2, "Settings")
 	app.Press("id:settings >> id:saved-count")
 	if !app.Find("id:saved-count").Props.Checked {
 		t.Fatal("the switch is off after a press")
+	}
+	if got := savedBadge(app); got != "1" {
+		t.Fatalf("the Saved tab shows %q, want 1", got)
 	}
 	kept := map[string]string{}
 	storage := app.Storage()
@@ -69,5 +86,8 @@ func TestRemembersTabAndSettings(t *testing.T) {
 	again.WaitFor("id:settings >> id:settings-page", 5*time.Second)
 	if !again.Find("id:saved-count").Props.Checked {
 		t.Fatal("the setting was not kept")
+	}
+	if got := savedBadge(again); got != "1" {
+		t.Fatalf("the Saved tab shows %q after a restart, want 1", got)
 	}
 }

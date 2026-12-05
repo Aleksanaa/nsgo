@@ -17,13 +17,16 @@ func (s *state) savedArticles() []article {
 	return out
 }
 
+// savedRoute is a page of Saved's stack: an article's ID, or "" for the list.
+type savedRoute string
+
 // savedTab is the Saved tab: the articles saved from their pages, each opening its page on the tab's own stack.
 func savedTab(cx *core.Scope, s *state) core.Node {
 	colors := ui.ColorsOf(cx)
-	nav := base.NewNav(cx, "")
-	return nav.Stack(core.Style{FlexGrow: 1}, func(cx *core.Scope, id string, _ func() int) base.NavPage {
+	nav := base.NewNav[savedRoute](cx, "")
+	return nav.Stack(core.Style{FlexGrow: 1}, func(cx *core.Scope, id savedRoute, _ func() int) base.NavPage {
 		if id != "" {
-			return articlePage(cx, s, nav, id)
+			return articlePage(cx, s, string(id), func() { nav.Pop(1) })
 		}
 		return page(cx, "Saved", "saved-page", nil, core.Show{
 			When: func() bool { return len(s.savedArticles()) == 0 },
@@ -35,7 +38,7 @@ func savedTab(cx *core.Scope, s *state) core.Node {
 				return ui.FormSection{Children: []core.Node{
 					core.Each(s.savedArticles, func(a article) string { return a.ID }, func(_ *core.Scope, a func() article, _ func() int) core.Node {
 						id := a().ID
-						return ui.FormRow{Title: a().Title, Detail: a().Summary, OnPress: func() { nav.Push(id) }, TestID: "saved-" + id}
+						return ui.FormRow{Title: a().Title, Detail: a().Summary, OnPress: func() { nav.Push(savedRoute(id)) }, TestID: "saved-" + id}
 					}),
 				}}
 			},

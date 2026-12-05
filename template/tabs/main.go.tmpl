@@ -36,14 +36,22 @@ func Root(cx *core.Scope) core.Node {
 		settings: core.NewPersisted(cx, "settings", settings{}, core.PersistOptions{}),
 	}
 	// Every tab has an icon, so iOS and Android show their own tab bar: SystemIcon names an SF Symbol on iOS, and Icon draws the tab where it names none, as on Android, and in the bar other platforms draw.
-	return ui.TabShell{Label: "Sections", Selected: s.tab.Get, OnChange: func(i int) { store(s.tab, i) }, Tabs: []ui.ShellTab{
+	tabs := []ui.ShellTab{
 		{Text: "Home", SystemIcon: "house", Icon: lucide.House, TestID: "home",
 			Content: func(cx *core.Scope) core.Node { return homeTab(cx, s) }},
 		{Text: "Saved", SystemIcon: "bookmark", Icon: lucide.Bookmark, TestID: "saved", Badge: s.savedBadge,
 			Content: func(cx *core.Scope) core.Node { return savedTab(cx, s) }},
 		{Text: "Settings", SystemIcon: "gearshape", Icon: lucide.Settings, TestID: "settings",
 			Content: func(cx *core.Scope) core.Node { return settingsTab(cx, s) }},
-	}}
+	}
+	// The stored tab opens the app unless it names none of the tabs, as after the app drops one.
+	selected := func() int {
+		if i := s.tab.Get(); i >= 0 && i < len(tabs) {
+			return i
+		}
+		return 0
+	}
+	return ui.TabShell{Label: "Sections", Selected: selected, OnChange: func(i int) { store(s.tab, i) }, Tabs: tabs}
 }
 
 // savedBadge is the number of saved articles on the Saved tab, while the settings show it.

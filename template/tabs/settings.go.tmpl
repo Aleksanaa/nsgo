@@ -6,10 +6,13 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
+// settingsRoute is a page of Settings' stack: "about", or "" for the settings.
+type settingsRoute string
+
 // settingsTab is the Settings tab: the app's choices, kept across launches, and an About page on the tab's own stack.
 func settingsTab(cx *core.Scope, s *state) core.Node {
-	nav := base.NewNav(cx, "")
-	return nav.Stack(core.Style{FlexGrow: 1}, func(cx *core.Scope, route string, _ func() int) base.NavPage {
+	nav := base.NewNav[settingsRoute](cx, "")
+	return nav.Stack(core.Style{FlexGrow: 1}, func(cx *core.Scope, route settingsRoute, _ func() int) base.NavPage {
 		if route == "about" {
 			return page(cx, "About", "about-page", func() { nav.Pop(1) },
 				core.Text{Content: "{{.Name}}", Style: ui.TypeHeading},
