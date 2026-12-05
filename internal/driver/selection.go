@@ -154,6 +154,12 @@ func (m *SelectionModel) IsEmpty() bool {
 	return !b.ok || b.start == b.end
 }
 
+// Reversed reports whether the selection's active focus end precedes its anchor
+// (for example, a right-to-left or bottom-to-top drag).
+func (m *SelectionModel) Reversed() bool {
+	return m.set && m.focus.less(m.anchor)
+}
+
 // Press is a pointer press at p: one click puts the anchor there, with
 // nothing selected until a drag, two select the word, three the whole
 // text. With extend (Shift) it extends the selection from its anchor to p

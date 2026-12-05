@@ -420,6 +420,9 @@ type Event struct {
 	// document order (EventSelectionChange), nil on a platform that
 	// does not report them.
 	Ranges []SelectedRange
+	// SelectionReversed is whether EventSelectionChange's active focus end precedes
+	// its anchor (a right-to-left or bottom-to-top selection).
+	SelectionReversed bool
 	// Repeat is whether EventKeyDown's key is a held key's auto-repeat.
 	Repeat bool
 	// KeyCode is the physical position of an EventKeyDown or EventKeyUp, named as KeyboardEvent.code. It is empty when the position is unknown.

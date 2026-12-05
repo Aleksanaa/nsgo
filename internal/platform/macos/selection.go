@@ -40,11 +40,12 @@ type selection struct {
 	from           apple.CGPoint
 	// at is where the drag is, in the window.
 	at apple.CGPoint
-	// told, toldText and toldRanges are the extent, the text and the
-	// per-text ranges the area last reported.
-	told       driver.Bounds
-	toldText   string
-	toldRanges []driver.SelectedRange
+	// told, toldText, toldRanges and toldReversed are the extent, the text,
+	// the per-text ranges and direction the area last reported.
+	told         driver.Bounds
+	toldText     string
+	toldRanges   []driver.SelectedRange
+	toldReversed bool
 }
 
 const (
@@ -186,13 +187,15 @@ func (s *selection) show(old []*view) {
 func (s *selection) tell(b driver.Bounds) {
 	text := ""
 	var ranges []driver.SelectedRange
+	reversed := false
 	if b.Size.Height > 0 {
 		text = s.model.Text(s)
 		ranges = s.ranges()
+		reversed = s.model.Reversed()
 	}
-	if b != s.told || text != s.toldText || !slices.Equal(ranges, s.toldRanges) {
-		s.told, s.toldText, s.toldRanges = b, text, ranges
-		s.area.report(driver.Event{Kind: driver.EventSelectionChange, Point: b.Origin, Size: b.Size, Text: text, Ranges: ranges})
+	if b != s.told || text != s.toldText || reversed != s.toldReversed || !slices.Equal(ranges, s.toldRanges) {
+		s.told, s.toldText, s.toldRanges, s.toldReversed = b, text, ranges, reversed
+		s.area.report(driver.Event{Kind: driver.EventSelectionChange, Point: b.Origin, Size: b.Size, Text: text, Ranges: ranges, SelectionReversed: reversed})
 	}
 }
 

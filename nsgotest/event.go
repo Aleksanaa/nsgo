@@ -52,7 +52,8 @@ type Event struct {
 	// Ranges are what each text of a selection area has selected, in
 	// document order (EventSelectionChange), nil on a platform that
 	// does not report them.
-	Ranges []SelectedRange
+	Ranges            []SelectedRange
+	SelectionReversed bool
 	// Repeat is whether EventKeyDown's key is a held key's auto-repeat.
 	Repeat bool
 	// Forced is whether EventQuitRequest was issued by the system to end its session.
@@ -129,7 +130,8 @@ func (e Event) driverEvent() driver.Event {
 		RateChangeable: e.RateChangeable,
 		URIs:           slices.Clone(e.URIs),
 		Data:           e.Data,
-		Ranges:         slices.Clone(e.Ranges),
+		Ranges:            slices.Clone(e.Ranges),
+		SelectionReversed: e.SelectionReversed,
 		Repeat:         e.Repeat,
 		Forced:         e.Forced,
 		Finished:       e.Finished,
