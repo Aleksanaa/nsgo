@@ -381,3 +381,25 @@ func TestAppStylesOverrideUIStyles(t *testing.T) {
 		t.Fatalf("item color = %#x, want %#x", got, customItemColor)
 	}
 }
+
+func TestStyledTerminalPassKeysResolveCommandAlias(t *testing.T) {
+	term := newTestTerminal(t, newPipeConn())
+	ref := &baseterminal.Ref{}
+	var ran bool
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		cx.OnKey("mod+shift+=", func() { ran = true })
+		return uiterminal.View{
+			Terminal: term, Ref: ref, AutoFocus: true,
+			Font: core.Font{Size: 13}, PassKeys: []string{"Command+Shift+="},
+			Style: core.Style{Width: core.Pct(100), Height: core.Pct(100)},
+		}
+	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+
+	app.Key("mod+shift+=")
+	var size core.Points
+	app.Post(func() { size = ref.FontSize() })
+	app.Settle()
+	if !ran || size != 13 {
+		t.Fatalf("reserved zoom shortcut: app ran = %v, terminal font = %v; want true, 13", ran, size)
+	}
+}

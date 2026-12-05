@@ -114,9 +114,9 @@ func (v *view) perform(action Action, amount core.Points) bool {
 	return true
 }
 
-func (v *view) bindActions(cx *core.Scope) {
+func (v *view) bindActions(register func(string, func())) {
 	bind := func(key string, action Action, amount core.Points) {
-		cx.OnKeyWith(key, core.KeyOptions{When: core.KeyAlways, Repeat: true}, func() { v.perform(action, amount) })
+		register(key, func() { v.perform(action, amount) })
 	}
 	bind("mod+=", IncreaseFontSize, 1)
 	bind("mod+shift+=", IncreaseFontSize, 1)

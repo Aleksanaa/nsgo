@@ -207,7 +207,9 @@ Declare `url_schemes` for private app URLs and `app_links` for explicit HTTPS DN
 
 ## Terminal
 
-`base/terminal.View` runs a session the app owns and closes, and `ui/terminal` (`terminal.View`) styles its default context menu and touch key bar in `ui`'s look. `Keybinds` overrides focused, noncomposing input defaults with clipboard, selection, clear and zoom actions; `Ref.FontSize` is tracked and `SetFontSize` keeps the session. `RightClickAction` defaults to the localized context menu; use `RightClickIgnore` with an app-owned menu. [Terminal](https://nsgo.dev/docs/terminal.md)
+`base/terminal.View` runs a session the app owns and closes; `ui/terminal.View` styles its menu and touch key bar. The focused terminal's `Keybinds` and default shortcuts beat ordinary app bindings. Set `PassKeys: []string{"ctrl+shift+p"}` on either view and bind the shortcut in the app to reserve it. `Ref.FontSize` is tracked; `SetFontSize` keeps the session. Use `RightClickIgnore` with an app-owned menu. [Terminal](https://nsgo.dev/docs/terminal.md)
+
+Use `core.KeyOptions{FocusWithin: ref}` for a shortcut that takes precedence only while the referenced view or a descendant has keyboard focus. `When` and other eligibility rules still apply; among ordinary bindings the newest eligible match wins. [Keyboard](https://nsgo.dev/docs/keyboard.md)
 
 ## Web documents
 

@@ -387,6 +387,61 @@ func TestAKeyRunsTheBindingThePlatformChose(t *testing.T) {
 	}
 }
 
+func TestFocusWithinBindingsFollowTheFocusedSubtree(t *testing.T) {
+	var ran []string
+	area := &Ref{}
+	h := newHost(t, Size{Width: 200, Height: 100}, func(cx *Scope) Node {
+		record := func(name string) func() { return func() { ran = append(ran, name) } }
+		cx.OnKey("f2", record("old global"))
+		cx.OnKeyWith("f2", KeyOptions{FocusWithin: area}, record("old local"))
+		cx.OnKeyWith("f2", KeyOptions{FocusWithin: area}, record("local"))
+		cx.OnKey("f2", record("global"))
+		cx.OnKeySequenceWith([]string{"f3", "f4"}, KeyOptions{FocusWithin: area}, record("local sequence"))
+		cx.OnKey("f3", record("global f3"))
+		cx.OnKeyWith("enter", KeyOptions{FocusWithin: area}, record("local enter"))
+		cx.OnKeyWith("enter", KeyOptions{When: KeyAlways}, record("global enter"))
+		return View{Children: []Node{
+			View{Ref: area, Children: []Node{Input{TestID: "inside"}}},
+			Input{TestID: "outside"},
+		}}
+	})
+	var matcher driver.KeyMatcher
+	sync := func() {
+		for _, item := range h.commit().Items {
+			if item.Kind == driver.ItemKeymap {
+				matcher.SetKeymap(item.Keys)
+			}
+		}
+	}
+	focus := func(id string) {
+		h.tree.Dispatch(driver.Event{Kind: driver.EventFocus, ID: h.find(id).id})
+		sync()
+	}
+	dispatch := func(id uint32) {
+		h.tree.Dispatch(driver.Event{Kind: driver.EventKey, Count: id})
+	}
+	press := func(key string, use driver.KeyUse) {
+		id, _ := matcher.Match([]string{key}, use, false, time.Time{})
+		dispatch(id)
+	}
+
+	sync()
+	press("f2", 0)
+	focus("inside")
+	press("f2", driver.KeyUseText)
+	press("f3", driver.KeyUseText)
+	press("f4", driver.KeyUseText)
+	press("enter", driver.KeyUseText)
+	stale, _ := matcher.Match([]string{"f2"}, driver.KeyUseText, false, time.Time{})
+	focus("outside")
+	dispatch(stale)
+	press("f2", driver.KeyUseText)
+	press("f3", driver.KeyUseText)
+	if want := []string{"global", "local", "local sequence", "global enter", "global", "global f3"}; !slices.Equal(ran, want) {
+		t.Fatalf("shortcuts ran %q, want %q", ran, want)
+	}
+}
+
 // TestAKeyRunsTheBindingThePlatformMatched holds the engine to run the binding the platform matched in a focused text input, a KeyAlways one, not a newer KeyAuto or KeyNotEditing binding of the key that does not fire there, and the newest one with no field focused (#204).
 func TestAKeyRunsTheBindingThePlatformMatched(t *testing.T) {
 	for _, key := range []string{"down", "escape", "enter"} {

@@ -41,10 +41,14 @@ return terminal.View{
 
 `Keybinds` changes shortcuts. By default `mod+=` and `mod+-` zoom and `mod+0` resets.
 
+While the terminal input has focus, its bindings win over ordinary app shortcuts, even if the app rebinds them later. For example, Control+D still reaches the shell on Linux. To keep a shortcut for the app, bind it in the app and list it in `PassKeys` on either the base or styled terminal. Entries are single strokes, use the same aliases as `OnKey`, and take precedence over `Keybinds`.
+
 ```go
+cx.OnKey("ctrl+shift+p", openPalette)
 ref := &terminal.Ref{}
 view := terminal.View{
 	Terminal: session, Ref: ref,
+	PassKeys: []string{"ctrl+shift+p"},
 	Keybinds: []terminal.Keybind{
 		{Key: "ctrl+shift+k", Action: terminal.ClearScreen},
 		{Key: "mod+=", Action: terminal.IncreaseFontSize, Amount: 2},

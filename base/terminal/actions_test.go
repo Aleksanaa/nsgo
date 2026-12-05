@@ -120,6 +120,58 @@ func TestTerminalKeybindOverridesZoomAndFocus(t *testing.T) {
 	}
 }
 
+func TestFocusedTerminalKeepsControlKeysAfterAppRebinds(t *testing.T) {
+	conn := newRecordingConn()
+	term := newTerminal(t, Options{Conn: conn})
+	var revision *core.Signal[int]
+	var appKeys string
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		revision = core.NewSignal(cx, 0)
+		return core.View{Children: []core.Node{
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				_ = revision.Get()
+				opts := core.KeyOptions{AllSurfaces: true}
+				cx.OnKeyWith("mod+d", opts, func() { appKeys += "d" })
+				cx.OnKeyWith("mod+j", opts, func() { appKeys += "j" })
+				cx.OnKeyWith("ctrl+shift+p", opts, func() { appKeys += "p" })
+				return nil
+			}),
+			View{
+				Terminal: term, Label: "Terminal", Style: core.Style{Width: core.Pt(400), Height: core.Pt(240)},
+				PassKeys: []string{"Shift + MOD + P"},
+				Keybinds: []Keybind{{Key: "Control+Shift+P", Action: Ignore}},
+			},
+			core.Input{TestID: "other"},
+		}}
+	}, nsgotest.Size(640, 400), nsgotest.Environment(core.Environment{OS: core.OSLinux, Idiom: core.IdiomDesktop}))
+	app.Focus("label:Terminal")
+	rebind := func() {
+		app.Post(func() { revision.Update(func(n int) int { return n + 1 }) })
+		app.Settle()
+	}
+	rebind()
+	app.KeyDown("ctrl")
+	app.KeyDown("d")
+	app.KeyDown("d") // Held Ctrl+D sends its auto-repeat to the terminal too.
+	app.KeyUp("d")
+	app.KeyUp("ctrl")
+	rebind()
+	app.Key("ctrl+j")
+	app.Key("ctrl+shift+p")
+	if appKeys != "p" {
+		t.Fatalf("app shortcuts with terminal focused ran %q, want p", appKeys)
+	}
+	actionInput(t, app, term, conn, "\x04\x04\x0a")
+
+	app.Focus("id:other")
+	app.Key("ctrl+d")
+	app.Key("ctrl+j")
+	if appKeys != "pdj" {
+		t.Fatalf("app shortcuts after leaving terminal ran %q, want pdj", appKeys)
+	}
+	actionInput(t, app, term, conn, "")
+}
+
 func TestTerminalDefaultContextMenuActionsAndLanguage(t *testing.T) {
 	i18n.SetApp(i18n.NewCatalog("en", "zh-Hans"))
 	defer i18n.SetApp(nil)

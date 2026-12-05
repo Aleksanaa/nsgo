@@ -62,6 +62,10 @@ type View struct {
 	HideIndicator bool
 	// Keybinds override the terminal's defaults while its input is focused. They use core's key names and Ghostty's actions; later entries win.
 	Keybinds []Keybind
+	// PassKeys lists single shortcuts the terminal leaves to the app. It skips
+	// terminal bindings, including Keybinds, that start with those shortcuts.
+	// Use core's key names; mod is Command on Apple keyboards and Control elsewhere.
+	PassKeys []string
 	// RightClickAction is ContextMenu by default. RightClickIgnore leaves secondary clicks to an enclosing app menu.
 	RightClickAction RightClickAction
 	// MenuClass and MenuStyle style the default context menu's surface; MenuItemClass and MenuItemStyle style its four items; MenuItemLeading supplies an optional leading node per action. A part's StyleFunc merges over its Style and follows the signals it reads.
@@ -968,8 +972,24 @@ func (v *view) focusReport(gained bool) {
 // where Option types characters, Alt's; and copy and paste.
 func (v *view) bindKeys(cx *core.Scope) {
 	apple := core.Untracked(cx, cx.Env().AppleKeys)
+	var pass map[string]bool
+	if len(v.p.PassKeys) != 0 {
+		pass = make(map[string]bool, len(v.p.PassKeys))
+		for _, name := range v.p.PassKeys {
+			if key := core.NormalizeShortcut(name, apple); key != "" && !strings.Contains(key, " ") {
+				pass[key] = true
+			}
+		}
+	}
+	opts := core.KeyOptions{When: core.KeyAlways, Repeat: true, FocusWithin: v.sinkRef}
 	bind := func(name string, fn func()) {
-		cx.OnKeyWith(name, core.KeyOptions{When: core.KeyAlways, Repeat: true}, fn)
+		if len(pass) != 0 {
+			key, _, _ := strings.Cut(core.NormalizeShortcut(name, apple), " ")
+			if pass[key] {
+				return
+			}
+		}
+		cx.OnKeyWith(name, opts, fn)
 	}
 	sendKey := func(name string) { bind(name, func() { v.key(name) }) }
 	for _, k := range namedKeys {
@@ -1018,7 +1038,7 @@ func (v *view) bindKeys(cx *core.Scope) {
 		bind("ctrl+shift+a", v.selectAll)
 		bind("ctrl+shift+v", v.paste)
 	}
-	v.bindActions(cx)
+	v.bindActions(bind)
 }
 
 // copy puts the selection on the clipboard.
