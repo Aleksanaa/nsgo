@@ -90,6 +90,20 @@ func TestDeleteNote(t *testing.T) {
 	}
 }
 
+// TestUnreadableNotes keeps notes a newer version of the app saved, which this one cannot read, rather than writing a new note over them.
+func TestUnreadableNotes(t *testing.T) {
+	const newer = `{"version":2,"value":{"notes":[{"id":1,"title":"Groceries"}]}}`
+	app := nsgotest.Start(t, Root, nsgotest.Storage(map[string]string{"notes": newer}))
+	app.Find("id:problem")
+	app.Press("id:new")
+	if app.Exists("id:title") {
+		t.Fatal("New note opened an editor for a note it could not save")
+	}
+	if data, _ := app.Storage().GetItem("notes"); data != newer {
+		t.Fatalf("saved %s over the notes it could not read", data)
+	}
+}
+
 // containsAll reports whether texts holds every one of want.
 func containsAll(texts []string, want ...string) bool {
 	for _, w := range want {

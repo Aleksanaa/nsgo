@@ -84,14 +84,13 @@ func (n *Notes) Problem() string {
 	return ""
 }
 
-// Add saves an empty note at the top and returns its ID.
-func (n *Notes) Add() int {
+// Add saves an empty note at the top and returns its ID, and false when it could not save it.
+func (n *Notes) Add() (int, bool) {
 	id := 1
 	for _, note := range n.stored.GetUntracked() {
 		id = max(id, note.ID+1)
 	}
-	n.save(func(list []Note) []Note { return slices.Insert(slices.Clone(list), 0, Note{ID: id}) })
-	return id
+	return id, n.save(func(list []Note) []Note { return slices.Insert(slices.Clone(list), 0, Note{ID: id}) })
 }
 
 // Edit saves the note id names as change leaves it.
@@ -114,11 +113,16 @@ func (n *Notes) Delete(id int) {
 	})
 }
 
-// save stores what change makes of the notes, and says why when the device has no room for them.
-func (n *Notes) save(change func([]Note) []Note) {
+// save stores what change makes of the notes and reports whether it did, saying why not through Problem. It writes nothing while the saved notes cannot be read, as what it wrote would replace them all.
+func (n *Notes) save(change func([]Note) []Note) bool {
+	if n.stored.Err() != nil {
+		n.problem.Set("Saved notes could not be read, so nothing was saved.")
+		return false
+	}
 	if err := n.stored.Update(change); err != nil {
 		n.problem.Set("The notes could not be saved: " + err.Error())
-		return
+		return false
 	}
 	n.problem.Set("")
+	return true
 }

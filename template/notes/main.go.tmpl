@@ -30,7 +30,11 @@ func Root(cx *core.Scope) core.Node {
 func listPage(cx *core.Scope, notes *Notes, nav *base.Nav[int]) base.NavPage {
 	colors := ui.ColorsOf(cx)
 	scroll := &core.Ref{}
-	add := func() { nav.Push(notes.Add()) }
+	add := func() {
+		if id, ok := notes.Add(); ok {
+			nav.Push(id)
+		}
+	}
 	row := func(cx *core.Scope, note func() Note, _ func() int) core.Node {
 		id := note().ID
 		return core.View{
@@ -55,9 +59,7 @@ func listPage(cx *core.Scope, notes *Notes, nav *base.Nav[int]) base.NavPage {
 			// The list scrolls against the window's edges, its padding inside; the header insets its top.
 			core.Scroll{Ref: scroll, Style: core.Style{FlexGrow: 1}, Children: []core.Node{
 				core.View{Style: core.Style{PaddingEnv: core.EnvEdges{Right: core.EnvSafeArea, Bottom: core.EnvSafeArea, Left: core.EnvSafeArea}}, Children: []core.Node{
-					core.Show{When: func() bool { return notes.Problem() != "" }, Then: func(*core.Scope) core.Node {
-						return core.Text{ContentFunc: notes.Problem, TestID: "problem", Style: core.Style{Padding: core.Symmetric(12, 16)}, StyleFunc: ui.Colored(colors.Danger)}
-					}},
+					problem(cx, notes, core.Style{Padding: core.Symmetric(12, 16)}),
 					core.Show{When: func() bool { return len(notes.All()) == 0 }, Then: func(*core.Scope) core.Node { return empty }},
 					core.Each(notes.All, func(n Note) int { return n.ID }, row),
 				}},
@@ -86,6 +88,7 @@ func editorPage(cx *core.Scope, notes *Notes, nav *base.Nav[int], id int) base.N
 		Children: []core.Node{
 			// The page keeps clear of the header, the screen's edges and the software keyboard.
 			core.View{Style: core.Style{FlexGrow: 1, Gap: 12, Padding: core.All(16), PaddingEnv: core.EnvAll(core.EnvSafeArea), MarginEnv: core.EnvEdges{Bottom: core.EnvKeyboard}}, Children: []core.Node{
+				problem(cx, notes, core.Style{}),
 				ui.Input{
 					Value:       func() string { return note().Title },
 					OnChange:    func(title string) { notes.Edit(id, func(n *Note) { n.Title = title }) },
@@ -113,4 +116,12 @@ func editorPage(cx *core.Scope, notes *Notes, nav *base.Nav[int], id int) base.N
 				nav.Pop(1)
 			}}},
 	})
+}
+
+// problem says in red why the notes cannot be read or saved, and shows nothing while they can.
+func problem(cx *core.Scope, notes *Notes, style core.Style) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.Show{When: func() bool { return notes.Problem() != "" }, Then: func(*core.Scope) core.Node {
+		return core.Text{ContentFunc: notes.Problem, TestID: "problem", Style: style, StyleFunc: ui.Colored(colors.Danger)}
+	}}
 }
