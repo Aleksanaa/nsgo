@@ -17,7 +17,7 @@ permissions:
 jobs:
   detect:
     name: Detect
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       apple: ${{ steps.detect.outputs.apple }}

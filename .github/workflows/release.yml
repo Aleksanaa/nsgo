@@ -28,7 +28,7 @@ permissions:
 jobs:
   notes:
     name: Check the version and its notes
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -217,7 +217,7 @@ jobs:
   publish:
     name: Tag and publish the release
     needs: [notes, android-runtime, test, assets]
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     # The only job that writes: it creates the tag and the release.
     permissions:
@@ -304,7 +304,7 @@ jobs:
     # A pushed tag is public before any check runs, so a failure after the push leaves a version the proxy may already serve and that cannot be released again.
     needs: [notes, android-runtime, test, assets, publish]
     if: ${{ failure() && github.event_name == 'push' }}
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Say the version is already public

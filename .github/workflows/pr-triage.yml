@@ -28,7 +28,7 @@ jobs:
     name: Path labels
     # An edit of the title or body cannot change which files the pull request touches.
     if: github.event_name == 'pull_request_target' && github.event.action != 'edited'
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
@@ -41,7 +41,7 @@ jobs:
     name: Conventional title
     needs: paths
     if: ${{ !cancelled() }}
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       # The job itself runs on merge_group so the required check reports success there.
@@ -110,7 +110,7 @@ jobs:
     name: Size label
     needs: paths
     if: ${{ !cancelled() && github.event_name == 'pull_request_target' && github.event.action != 'edited' }}
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -148,7 +148,7 @@ jobs:
     concurrency:
       group: pr-triage-local-ci-${{ github.event.pull_request.number }}
       cancel-in-progress: true
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0

@@ -27,7 +27,7 @@ jobs:
   vulnerabilities:
     name: Vulnerabilities
     if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Check out
@@ -49,7 +49,7 @@ jobs:
   canary:
     name: Go canary
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: depot-ubuntu-24.04-4
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - name: Check out
@@ -87,7 +87,7 @@ jobs:
   watch:
     name: Go release watch
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read

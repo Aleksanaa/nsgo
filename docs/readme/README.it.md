@@ -170,17 +170,6 @@ Domande, idee e ciò che costruisci con NSGo sono benvenuti in nsgo-dev-communit
   <a href="https://t.me/nsgo_dev"><img src="../../docs/assets/telegram-qr.png" alt="Il codice QR del gruppo Telegram @nsgo_dev" width="200"></a>
 </p>
 
-## Sponsor
-
-[Depot](https://depot.dev) sponsorizza la CI di NSGo: i suoi runner compilano e testano NSGo su Linux, macOS e Windows.
-
-<p align="center">
-  <a href="https://depot.dev"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/sponsors/depot-dark.svg">
-    <img src="../../website/src/assets/sponsors/depot-light.svg" alt="Depot" height="40">
-  </picture></a>
-</p>
-
 ## Licenza
 
 Distribuito sotto la [Apache License, Version 2.0](../../LICENSE). NSGo è un port di NSH, e [NOTICE](../../NOTICE) riporta l'attribuzione dovuta per questo port.

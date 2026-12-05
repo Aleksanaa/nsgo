@@ -170,17 +170,6 @@ Pertanyaan, ide, dan apa yang Anda bangun dengan NSGo disambut di nsgo-dev-commu
   <a href="https://t.me/nsgo_dev"><img src="../../docs/assets/telegram-qr.png" alt="Kode QR grup Telegram @nsgo_dev" width="200"></a>
 </p>
 
-## Sponsor
-
-[Depot](https://depot.dev) mensponsori CI NSGo: runner-nya membangun dan menguji NSGo di Linux, macOS, dan Windows.
-
-<p align="center">
-  <a href="https://depot.dev"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/sponsors/depot-dark.svg">
-    <img src="../../website/src/assets/sponsors/depot-light.svg" alt="Depot" height="40">
-  </picture></a>
-</p>
-
 ## Lisensi
 
 Dilisensikan di bawah [Apache License, Version 2.0](../../LICENSE). NSGo adalah port dari NSH, dan [NOTICE](../../NOTICE) mencatat atribusi yang menjadi kewajiban port tersebut.

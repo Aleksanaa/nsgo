@@ -170,17 +170,6 @@ go tool nsgo test                   # 모든 패키지의 테스트 실행
   <a href="https://t.me/nsgo_dev"><img src="../../docs/assets/telegram-qr.png" alt="Telegram 그룹 @nsgo_dev의 QR 코드" width="200"></a>
 </p>
 
-## 후원
-
-[Depot](https://depot.dev)이 NSGo의 CI를 후원합니다. Depot의 러너가 Linux, macOS, Windows에서 NSGo를 빌드하고 테스트합니다.
-
-<p align="center">
-  <a href="https://depot.dev"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/sponsors/depot-dark.svg">
-    <img src="../../website/src/assets/sponsors/depot-light.svg" alt="Depot" height="40">
-  </picture></a>
-</p>
-
 ## 라이선스
 
 [Apache License 2.0](../../LICENSE)에 따라 라이선스가 부여됩니다. NSGo는 NSH의 포트이며, 이에 따른 저작자 표시는 [NOTICE](../../NOTICE)에 기록되어 있습니다.

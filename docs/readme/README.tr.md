@@ -170,17 +170,6 @@ Sorularınız, fikirleriniz ve NSGo ile geliştirdikleriniz için `nsgo-dev-comm
   <a href="https://t.me/nsgo_dev"><img src="../../docs/assets/telegram-qr.png" alt="@nsgo_dev Telegram grubu QR kodu" width="200"></a>
 </p>
 
-## Sponsorlar
-
-[Depot](https://depot.dev), NSGo'nun CI altyapısına sponsor olmaktadır: çalıştırıcıları NSGo'yu Linux, macOS ve Windows üzerinde derler ve test eder.
-
-<p align="center">
-  <a href="https://depot.dev"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/sponsors/depot-dark.svg">
-    <img src="../../website/src/assets/sponsors/depot-light.svg" alt="Depot" height="40">
-  </picture></a>
-</p>
-
 ## Lisans
 
 [Apache License, Version 2.0](../../LICENSE) altında lisanslanmıştır. NSGo, NSH'nin bir portudur ve [NOTICE](../../NOTICE) bu portun atıf kayıtlarını içerir.

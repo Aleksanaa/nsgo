@@ -22,7 +22,7 @@ jobs:
   workflows:
     name: Workflow validation
     if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,7 +47,7 @@ jobs:
       fail-fast: false
       matrix:
         # Linux runs it with dash and macOS with its own sh, BSD tar and shasum.
-        os: [depot-ubuntu-24.04, depot-macos-15]
+        os: [ubuntu-24.04, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
@@ -63,7 +63,7 @@ jobs:
   platform-duplicates:
     name: Shared backend code
     if: github.event_name == 'pull_request' && !github.event.pull_request.draft
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -84,7 +84,7 @@ jobs:
     name: Dependency review
     # It compares a pull request's base and head; a push has nothing to compare.
     if: github.event_name == 'pull_request' && !github.event.pull_request.draft
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -98,7 +98,7 @@ jobs:
     name: Android runtime binaries
     # classes.dex and classes.jar, rebuilt from main, are committed only in a release's chore/release-X.Y.Z pull request, which tools/changelog release fills, or a bot/android-runtime one; one from anywhere else makes every other Android pull request conflict, as Git cannot merge binaries.
     if: github.event_name == 'pull_request' && !github.event.pull_request.draft
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

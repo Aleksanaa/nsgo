@@ -1,6 +1,6 @@
 name: Test
 
-# Tests every package on Linux, Apple's backends on macOS, Android presses on an emulator, and native input regressions across desktops and the web, the browsers in a job of their own. It does not run again on main, which takes the commits the merge queue tested as they are. release.yml calls it with all-jobs before tagging a release. The Apple jobs skip a pull request that cannot affect Apple's targets (apple-changes.yml); apple-stress and apple-simulator skip every pull request unless all-jobs is set, as the depot-macos pool holds about two runners.
+# Tests every package on Linux, Apple's backends on macOS, Android presses on an emulator, and native input regressions across desktops and the web, the browsers in a job of their own. It does not run again on main, which takes the commits the merge queue tested as they are. release.yml calls it with all-jobs before tagging a release. The Apple jobs skip a pull request that cannot affect Apple's targets (apple-changes.yml); apple-stress and apple-simulator skip every pull request unless all-jobs is set, as a public repository gets few macOS runners.
 on:
   pull_request:
     # A draft starts no job: its skipped checks count as passed, and marking it ready for review starts them. Converting it back to a draft cancels a run in progress.
@@ -43,7 +43,7 @@ jobs:
       matrix:
         # The gallery's tests run in one long step, so two runners take half the list each: names TestA…TestM and TestN…TestZ.
         shard: [1, 2]
-    runs-on: depot-ubuntu-24.04-4
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - name: Check out
@@ -81,14 +81,14 @@ jobs:
   gallery-apple:
     name: Gallery (macos, shard ${{ matrix.shard }})
     needs: changes
-    # Its two shards take two of the three depot-macos-26 jobs a pull request needs, and that pool holds about two runners, so a shard can wait 17 minutes for one. Never behind the required check, which must report without the mac queue; a release still runs it through all-jobs.
+    # Its two shards take two of the three macos-26 jobs a pull request needs, and a public repository gets few macOS runners, so a shard can wait for one. Never behind the required check, which must report without the mac queue; a release still runs it through all-jobs.
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (inputs.all-jobs || needs.changes.outputs.apple != 'false') }}
     strategy:
       fail-fast: false
       matrix:
         # The gallery's tests run in one long step, so two runners take half the list each: names TestA…TestM and TestN…TestZ.
         shard: [1, 2]
-    runs-on: depot-macos-26
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - name: Check out
@@ -100,8 +100,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Grant the runner the microphone
-        run: .github/scripts/grant-microphone.sh
       - name: Select Xcode with Icon Composer
         run: echo "DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer" >> "$GITHUB_ENV"
       - name: Test gallery on macOS
@@ -136,7 +134,7 @@ jobs:
     name: Gallery (web)
     needs: gallery
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Require every web shard to pass
@@ -150,7 +148,7 @@ jobs:
           fi
   test:
     if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
-    runs-on: depot-ubuntu-24.04-4
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - name: Check out
@@ -433,7 +431,7 @@ jobs:
   linux-gstreamer-128:
     name: Linux audio (GStreamer 1.28)
     if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
-    runs-on: depot-ubuntu-24.04-4
+    runs-on: ubuntu-24.04
     container:
       image: ubuntu:26.04
     timeout-minutes: 15
@@ -442,7 +440,7 @@ jobs:
         run: |
           export DEBIAN_FRONTEND=noninteractive
           # archive.ubuntu.com and security.ubuntu.com intermittently time out on port 80
-          # from the depot runner, and apt-get update exits 0 unless Error-Mode=any is set.
+          # from the runner, and apt-get update exits 0 unless Error-Mode=any is set.
           # Try the default sources first, then fall back across Ubuntu mirrors; apt still
           # verifies every index and package against the Ubuntu archive keyring.
           backup=$(mktemp -d)
@@ -519,7 +517,7 @@ jobs:
   # ahead of it. The suite then starts 2m38s earlier, its median wait for the vet.
   vet:
     if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
-    runs-on: depot-ubuntu-24.04-4
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Check out
@@ -540,7 +538,7 @@ jobs:
   test-suite:
     name: test-suite (${{ matrix.name }})
     if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
-    runs-on: depot-ubuntu-24.04-4
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -613,7 +611,7 @@ jobs:
           xvfb-run -a go tool nsgo test -failfast ${{ matrix.packages }} -- -timeout=20m
   web:
     if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
-    runs-on: depot-ubuntu-24.04-4
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - name: Check out
@@ -691,7 +689,7 @@ jobs:
     # invocation took: the E2E legs, whose first run builds the cmd/nsgo test
     # binary, and the platform and capture suites are the slower ones.
     name: Android emulator (A)
-    # The emulator needs KVM or Hypervisor.framework, which GitHub's runners have and Depot's lack.
+    # The emulator needs KVM or Hypervisor.framework, which GitHub's runners have.
     if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     needs: android-runtime
     runs-on: ubuntu-24.04
@@ -736,7 +734,7 @@ jobs:
             go tool nsgo test -target android -device emulator-5554 -timeout 2m ./internal/testhost/testdata/shaderpixels -- -failfast || { adb logcat -d -v brief -s nsgo:V AndroidRuntime:E libc:F DEBUG:F; exit 1; }
   android-emulator-b:
     name: Android emulator (B)
-    # The emulator needs KVM or Hypervisor.framework, which GitHub's runners have and Depot's lack.
+    # The emulator needs KVM or Hypervisor.framework, which GitHub's runners have.
     if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     needs: android-runtime
     runs-on: ubuntu-24.04
@@ -780,7 +778,7 @@ jobs:
             go tool nsgo test -target android -device emulator-5554 -timeout 2m ./internal/testhost/testdata/webhistory -- -failfast || { adb logcat -d -v brief -s nsgo:V AndroidRuntime:E libc:F DEBUG:F; exit 1; }
   android-emulator-c:
     name: Android emulator (C)
-    # The emulator needs KVM or Hypervisor.framework, which GitHub's runners have and Depot's lack.
+    # The emulator needs KVM or Hypervisor.framework, which GitHub's runners have.
     if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     needs: android-runtime
     runs-on: ubuntu-24.04
@@ -826,7 +824,7 @@ jobs:
   android:
     needs: [android-runtime, android-emulator-a, android-emulator-b, android-emulator-c]
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Require every part to pass
@@ -846,7 +844,7 @@ jobs:
     needs: changes
     # Skips a pull request that cannot affect Apple's targets (apple-changes.yml) unless all-jobs is set; a failed changes job runs it. The tests that need a live window session run in apple-window instead: some of this pool's instances come up in the first-boot Setup Assistant, which holds activation (#2771).
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (inputs.all-jobs || needs.changes.outputs.apple != 'false') }}
-    runs-on: depot-macos-26
+    runs-on: macos-26
     timeout-minutes: 40
     steps:
       - name: Check out
@@ -858,8 +856,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Grant the runner the microphone
-        run: .github/scripts/grant-microphone.sh
       - name: Mark the job's start for crash reports
         run: touch "$RUNNER_TEMP/apple-start"
       - name: Vet
@@ -943,7 +939,7 @@ jobs:
   apple-window:
     needs: changes
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (inputs.all-jobs || needs.changes.outputs.apple != 'false') }}
-    runs-on: depot-macos-15
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - name: Check out
@@ -983,9 +979,9 @@ jobs:
   # The stress loop below starts a fresh process 200 times and takes about 6m41s, while the rest of the apple job takes about 4 minutes beside it.
   apple-stress:
     needs: changes
-    # Never on a pull request: its two halves take two of the five depot-macos-26 jobs one needs, and the pool holds about two runners. In one run they waited 21 minutes and held that run to 27. Runs in the merge queue, by hand and for a release, and skips a change that cannot affect Apple's targets (apple-changes.yml); a failed changes job runs it.
+    # Never on a pull request: its two halves take two of the five macos-26 jobs one needs, and a public repository gets few macOS runners. Runs in the merge queue, by hand and for a release, and skips a change that cannot affect Apple's targets (apple-changes.yml); a failed changes job runs it.
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (inputs.all-jobs || (github.event_name != 'pull_request' && needs.changes.outputs.apple != 'false')) }}
-    runs-on: depot-macos-26
+    runs-on: macos-26
     timeout-minutes: 30
     # The 200 fresh processes are independent, so two runners take 100 each and
     # the job ends in about half the time; each half still reports its crashes.
@@ -1003,8 +999,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Grant the runner the microphone
-        run: .github/scripts/grant-microphone.sh
       - name: Mark the job's start for crash reports
         run: touch "$RUNNER_TEMP/apple-start"
       # Load AuthenticationServices before playback, as in the failed suite (#801).
@@ -1031,9 +1025,9 @@ jobs:
           done
   apple-simulator:
     needs: changes
-    # Runs only in the merge queue, by hand and for a release, never on a pull request: the organization has one depot-macos-15 runner, and pull request runs queued ahead of merge groups made every group time out. A skipped job counts as passed, so the pull request still reaches the queue, and an Apple failure there removes it from the batch. In the queue it still skips a change that cannot affect Apple's targets (apple-changes.yml); a failed changes job runs it. all-jobs runs it whatever the event and the change.
+    # Runs only in the merge queue, by hand and for a release, never on a pull request: a public repository gets few macOS runners, and pull request runs queued ahead of merge groups made every group time out. A skipped job counts as passed, so the pull request still reaches the queue, and an Apple failure there removes it from the batch. In the queue it still skips a change that cannot affect Apple's targets (apple-changes.yml); a failed changes job runs it. all-jobs runs it whatever the event and the change.
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (inputs.all-jobs || (github.event_name != 'pull_request' && needs.changes.outputs.apple != 'false')) }}
-    runs-on: depot-macos-15
+    runs-on: macos-15
     timeout-minutes: 40
     steps:
       - name: Check out
@@ -1090,7 +1084,7 @@ jobs:
   windows-tests-a:
     name: Windows tests (A)
     if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
-    runs-on: depot-windows-2025-4
+    runs-on: windows-2025
     timeout-minutes: 30
     steps:
       - name: Check out
@@ -1163,7 +1157,7 @@ jobs:
   windows-tests-b:
     name: Windows tests (B)
     if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
-    runs-on: depot-windows-2025-4
+    runs-on: windows-2025
     timeout-minutes: 30
     steps:
       - name: Check out
@@ -1245,7 +1239,7 @@ jobs:
   windows:
     needs: [windows-tests-a, windows-tests-b]
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Require both halves to pass
@@ -1266,7 +1260,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [linux, macos]
-    runs-on: ${{ matrix.os == 'macos' && 'macos-15-intel' || 'depot-ubuntu-24.04-4' }}
+    runs-on: ${{ matrix.os == 'macos' && 'macos-15-intel' || 'ubuntu-24.04' }}
     timeout-minutes: 15
     env:
       TERM: xterm-256color

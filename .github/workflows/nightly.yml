@@ -24,7 +24,7 @@ permissions:
 jobs:
   prepare:
     name: Compute the nightly version
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       should_release: ${{ steps.version.outputs.should_release }}
@@ -175,7 +175,7 @@ jobs:
     name: Tag and publish the nightly release
     needs: [prepare, assets]
     if: ${{ needs.prepare.outputs.should_release == 'true' && needs.assets.result == 'success' }}
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     # The only job that writes: it creates the tag and the prerelease.
     permissions:

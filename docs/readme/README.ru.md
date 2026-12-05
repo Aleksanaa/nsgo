@@ -170,17 +170,6 @@ go tool nsgo test                   # тесты каждого пакета
   <a href="https://t.me/nsgo_dev"><img src="../../docs/assets/telegram-qr.png" alt="QR-код группы в Telegram @nsgo_dev" width="200"></a>
 </p>
 
-## Спонсоры
-
-[Depot](https://depot.dev) спонсирует CI NSGo: его раннеры собирают и тестируют NSGo на Linux, macOS и Windows.
-
-<p align="center">
-  <a href="https://depot.dev"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/sponsors/depot-dark.svg">
-    <img src="../../website/src/assets/sponsors/depot-light.svg" alt="Depot" height="40">
-  </picture></a>
-</p>
-
 ## Лицензия
 
 Распространяется по [лицензии Apache версии 2.0](../../LICENSE). NSGo — порт NSH, и в [NOTICE](../../NOTICE) указано авторство, которым этот порт обязан.

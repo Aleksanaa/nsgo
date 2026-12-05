@@ -170,17 +170,6 @@ Câu hỏi, ý tưởng và những gì bạn xây dựng với NSGo đều đư
   <a href="https://t.me/nsgo_dev"><img src="../../docs/assets/telegram-qr.png" alt="Mã QR của nhóm Telegram @nsgo_dev" width="200"></a>
 </p>
 
-## Nhà tài trợ
-
-[Depot](https://depot.dev) tài trợ CI cho NSGo: các runner của Depot build và kiểm thử NSGo trên Linux, macOS và Windows.
-
-<p align="center">
-  <a href="https://depot.dev"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/sponsors/depot-dark.svg">
-    <img src="../../website/src/assets/sponsors/depot-light.svg" alt="Depot" height="40">
-  </picture></a>
-</p>
-
 ## Giấy phép
 
 Phát hành theo [Apache License, Version 2.0](../../LICENSE). NSGo là bản port của NSH, và [NOTICE](../../NOTICE) ghi nhận phần ghi công mà bản port này cần có.
