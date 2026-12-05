@@ -371,6 +371,11 @@ func (n *node) layoutStyle() layout.Style {
 	// minimum size.
 	x, y := s.overflow()
 	l.Overflow = layout.Point[layout.Overflow]{X: x.layout(), Y: y.layout()}
+	if n.input != nil {
+		// Text inputs clip/scroll their own text internally and must not
+		// propagate scrollable overflow into an enclosing scroll view.
+		l.Overflow = layout.Point[layout.Overflow]{X: layout.OverflowClip, Y: layout.OverflowClip}
+	}
 
 	if t := s.GridTemplateColumns; t != "" {
 		if g, err := n.owner.rt.parseTemplate(t); err == nil {
@@ -722,9 +727,17 @@ func (t *Tree) syncContent(n *node) bool {
 			return true
 		}
 	case n.scroll != nil:
-		c := Size{Width: Points(l.Size.Width + l.ScrollWidth()), Height: Points(l.Size.Height + l.ScrollHeight())}
-		if n.scroll.config.Zooms() && n.scroll.config.CenterContent && !n.hidden {
-			c = n.centeredZoomContent(l)
+		var c Size
+		switch {
+		case n.scroll.config.Zooms():
+			c = Size{Width: Points(l.Size.Width + l.ScrollWidth()), Height: Points(l.Size.Height + l.ScrollHeight())}
+			if n.scroll.config.CenterContent && !n.hidden {
+				c = n.centeredZoomContent(l)
+			}
+		case n.scroll.config.Horizontal:
+			c = Size{Width: Points(l.Size.Width + l.ScrollWidth()), Height: Points(l.Size.Height)}
+		default:
+			c = Size{Width: Points(l.Size.Width), Height: Points(l.Size.Height + l.ScrollHeight())}
 		}
 		if end := Points(l.ScrollableOverflow.Bottom); c != n.scroll.content || end != n.scroll.contentEnd {
 			n.scroll.content, n.scroll.contentEnd = c, end

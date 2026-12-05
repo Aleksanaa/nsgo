@@ -404,3 +404,93 @@ func TestSetScrollbarsAppliesToMultilineInputs(t *testing.T) {
 		t.Fatal("SetScrollbars(nil) did not clear bar or restore indicator")
 	}
 }
+
+func TestNarrowInputDoesNotOverflowVerticalScroll(t *testing.T) {
+	h := newHost(t, Size{Width: 375, Height: 600}, func(cx *Scope) Node {
+		return Scroll{
+			TestID: "scroll",
+			Style:  Style{Width: Pct(100), Height: Pt(400)},
+			Children: []Node{
+				View{
+					Style: Style{Width: Pct(100), Padding: Edges{Left: 20, Right: 20}, Gap: 12},
+					Children: []Node{
+						View{
+							Style: Style{Direction: Row, Gap: 12, Width: Pct(100)},
+							Children: []Node{
+								Input{TestID: "title", Style: Style{FlexGrow: 1, Padding: Edges{Left: 12, Right: 12}, Height: Pt(40)}},
+								Input{TestID: "year", Style: Style{Width: Pt(96), Padding: Edges{Left: 12, Right: 12}, Height: Pt(40)}},
+							},
+						},
+						View{Style: Style{Height: Pt(800)}},
+					},
+				},
+			},
+		}
+	})
+	h.commit()
+	sc := h.find("scroll")
+	if sc == nil {
+		t.Fatal("missing scroll")
+	}
+	if sw := sc.lstate.Rounded.ScrollWidth(); sw != 0 {
+		t.Fatalf("narrow input leaked layout ScrollWidth=%v, want 0", sw)
+	}
+	if sc.scroll.content.Width != 375 {
+		t.Fatalf("vertical scroll content width = %v, want 375", sc.scroll.content.Width)
+	}
+	if sc.scroll.content.Height <= 400 {
+		t.Fatalf("vertical scroll content height = %v, want > 400", sc.scroll.content.Height)
+	}
+}
+
+func TestSingleAxisScrollLocksCrossAxisContentSize(t *testing.T) {
+	h := newHost(t, Size{Width: 300, Height: 200}, func(cx *Scope) Node {
+		return View{
+			Style: Style{Width: Pt(300), Height: Pt(200)},
+			Children: []Node{
+				Scroll{
+					TestID:   "vertical",
+					Style:    Style{Width: Pt(300), Height: Pt(100)},
+					Children: []Node{View{Style: Style{Width: Pt(500), Height: Pt(400)}}},
+				},
+				Scroll{
+					TestID:     "horizontal",
+					Horizontal: true,
+					Style:      Style{Width: Pt(300), Height: Pt(100)},
+					Children:   []Node{View{Style: Style{Width: Pt(500), Height: Pt(400)}}},
+				},
+			},
+		}
+	})
+	h.commit()
+	v := h.find("vertical")
+	if v.scroll.content != (Size{Width: 300, Height: 400}) {
+		t.Fatalf("vertical scroll content = %+v, want {300 400}", v.scroll.content)
+	}
+	hz := h.find("horizontal")
+	if hz.scroll.content != (Size{Width: 500, Height: 100}) {
+		t.Fatalf("horizontal scroll content = %+v, want {500 100}", hz.scroll.content)
+	}
+}
+
+func TestFixedHeightMultilineInputDoesNotOverflowParentScroll(t *testing.T) {
+	h := newHost(t, Size{Width: 300, Height: 400}, func(cx *Scope) Node {
+		return Scroll{
+			TestID: "scroll",
+			Style:  Style{Width: Pt(300), Height: Pt(200)},
+			Children: []Node{
+				Input{
+					TestID:       "notes",
+					Multiline:    true,
+					DefaultValue: strings.Repeat("line\n", 30),
+					Style:        Style{Width: Pt(280), Height: Pt(80), Padding: All(8)},
+				},
+			},
+		}
+	})
+	h.commit()
+	sc := h.find("scroll")
+	if sc.scroll.content != (Size{Width: 300, Height: 200}) {
+		t.Fatalf("scroll content = %+v, want {300 200} (multiline input must not overflow parent scroll)", sc.scroll.content)
+	}
+}

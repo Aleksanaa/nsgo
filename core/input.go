@@ -157,15 +157,17 @@ func (t *Tree) prepareInput(n *node) {
 // measure is a field's content size: a line at the default width, or a
 // multiline field's text wrapped at its width.
 func (in *inputNode) measure(known layout.Size[layout.Opt], available layout.Size[layout.AvailableSpace]) Size {
-	m := Size{Width: defaultInputWidth, Height: ceil(in.lineH, in.ratio)}
-	if in.measured.prepared == nil {
-		return m
-	}
 	width := defaultInputWidth
 	if available.Width.Kind == layout.SpaceDefinite {
 		width = Points(available.Width.Value)
 	} else if known.Width.Valid {
 		width = Points(known.Width.Value)
+	}
+	// A field clips its own text horizontally; its intrinsic width never
+	// exceeds a definite width given to it.
+	m := Size{Width: min(defaultInputWidth, max(width, 0)), Height: ceil(in.lineH, in.ratio)}
+	if in.measured.prepared == nil {
+		return m
 	}
 	m.Height = max(m.Height, ceil(in.measured.prepared.Measure(max(width, 0)).Height, in.ratio))
 	return m
