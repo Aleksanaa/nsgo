@@ -241,7 +241,7 @@ func TestInitModuleNamedTemplates(t *testing.T) {
 	if err := listInitTemplates(t.Context(), &buf, "go"); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := buf.String(), "go\nserver-todolist\n"; got != want {
+	if got, want := buf.String(), strings.Join(slices.Concat(templates, nsgoTemplates), "\n")+"\n"; got != want {
 		t.Errorf("builtin list = %q, want %q", got, want)
 	}
 

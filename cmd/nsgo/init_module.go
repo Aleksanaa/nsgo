@@ -53,6 +53,11 @@ func expandGameTemplate(kind string) (string, bool) {
 	return gameTemplates + kind, true
 }
 
+// templateFlagUsage is the help of init's -template flag, which names the templates and nsgoTemplates.
+func templateFlagUsage() string {
+	return "the app to write: " + strings.Join(templates, ", ") + "; one of NSGo's module templates at this nsgo's version: " + strings.Join(nsgoTemplates, ", ") + "; an NSGo Game template such as platformer2d; or a module path with optional @version and #name, such as github.com/nsgo-dev/nsgo-tsx#tsx for a TSX app; also the first of two arguments"
+}
+
 func noTemplateError(kind string) error {
 	return fmt.Errorf("init: no template %q; use %s, an NSGo Game template such as platformer2d (%s), or a module path with optional @version and #name", kind, strings.Join(slices.Concat(templates, nsgoTemplates), ", "), gameTemplateList)
 }

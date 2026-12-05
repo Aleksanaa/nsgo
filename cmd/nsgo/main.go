@@ -120,7 +120,7 @@ func main() {
 		fs := flag.NewFlagSet("init", flag.ExitOnError)
 		name := fs.String("name", "", "the app's name (default: the directory's)")
 		module := fs.String("module", "", "write a go.mod for this module path (default outside a module: the app's slug)")
-		kind := fs.String("template", "go", "the app to write: go; server-todolist, NSGo's module template at this nsgo's version; an NSGo Game template such as platformer2d; or a module path with optional @version and #name, such as github.com/nsgo-dev/nsgo-tsx#tsx for a TSX app; also the first of two arguments")
+		kind := fs.String("template", "go", templateFlagUsage())
 		list := fs.Bool("list", false, "list available templates")
 		if err = parseCommand(fs, args, 2); err != nil {
 			break
