@@ -395,6 +395,62 @@ func TestContextAndPost(t *testing.T) {
 	}
 }
 
+func TestContextLookupOnBundleScope(t *testing.T) {
+	h := newHost(t, Size{Width: 100, Height: 100}, nil)
+	t.Cleanup(h.root.Dispose)
+	sessionKey := NewKey("session", NewSignal(h.root, "no session"))
+	themeKey := NewKey("theme", "light")
+	bundle := h.root.Child()
+	session := NewSignal(bundle, "mod-a")
+	sessionKey.Provide(bundle, session)
+
+	who := func(cx *Scope) string {
+		var session *Signal[string]
+		cx.Run(func() { session = sessionKey.Use(cx) })
+		return session.Get()
+	}
+	describe := func(cx *Scope) string {
+		bundleSession := who(cx)
+		return themeKey.Use(cx) + " / " + sessionKey.Use(cx).Get() + " / " + bundleSession
+	}
+	if got := describe(bundle); got != "light / mod-a / mod-a" {
+		t.Fatalf("outside render = %q, want light / mod-a / mod-a", got)
+	}
+	if got := who(bundle.Child()); got != "mod-a" {
+		t.Fatalf("bundle descendant session = %q, want mod-a", got)
+	}
+	if got := who(h.root); got != "no session" {
+		t.Fatalf("root session = %q, want no session", got)
+	}
+
+	label := func(id string) Text {
+		return Text{TestID: id, ContentFunc: func() string { return describe(bundle) }}
+	}
+	h.tree.Mount(func(cx *Scope) Node {
+		themeKey.Provide(cx, "dark")
+		return View{Children: []Node{
+			label("no-host-session"),
+			Func(func(cx *Scope) Node {
+				sessionKey.Provide(cx, NewSignal(cx, "host"))
+				return label("host-session")
+			}),
+		}}
+	})
+	checkLabels := func(wantBundle string) {
+		t.Helper()
+		h.commit()
+		if got, want := h.find("no-host-session").text.content, "dark / no session / "+wantBundle; got != want {
+			t.Errorf("host render without its own session = %q, want %q", got, want)
+		}
+		if got, want := h.find("host-session").text.content, "dark / host / "+wantBundle; got != want {
+			t.Errorf("host render with its own session = %q, want %q", got, want)
+		}
+	}
+	checkLabels("mod-a")
+	session.Set("mod-a refreshed")
+	checkLabels("mod-a refreshed")
+}
+
 func TestAfterFuncRunsOnClock(t *testing.T) {
 	h := newHost(t, Size{Width: 100, Height: 100}, func(cx *Scope) Node {
 		n := NewSignal(cx, 0)

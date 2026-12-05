@@ -813,7 +813,13 @@ func (k *Key[T]) Provide(cx *Scope, v T) {
 	o.values[k] = v
 }
 
-// Use returns the value the nearest owner provides, or the default.
+// Use looks up the nearest provided value starting at the running owner in
+// cx's graph, or at cx if no owner is running. It returns the default if
+// neither that owner nor an ancestor provides the key.
+//
+// To look up from cx even under another owner, call Use inside [Scope.Run]
+// on cx. Run is untracked; if the key holds a signal, read the signal after
+// Run returns to track it in the caller.
 func (k *Key[T]) Use(cx *Scope) T {
 	for s := cx.current(); s != nil; s = s.parent {
 		if v, ok := s.values[k]; ok {

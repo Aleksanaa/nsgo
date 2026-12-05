@@ -78,6 +78,24 @@ More state built on signals:
 - `core.NewPersisted`: a value saved in the app's storage.
 - `core.From`: a value from outside, such as a subscription on another goroutine.
 
+## Look up a context value
+
+Create a context key with `core.NewKey`. `key.Provide(cx, value)` provides its value to the running owner and its descendants. `key.Use(cx)` starts at the running owner, or at `cx` when none is running, and returns the nearest provided value or the key's default.
+
+A Go host function that receives a plugin bundle's scope can run while a different part of the tree is rendering. To read the bundle's value, switch scopes inside the function:
+
+```go
+var sessionKey = core.NewKey("session", "")
+
+func who(bundle *core.Scope) string {
+	var session string
+	bundle.Run(func() { session = sessionKey.Use(bundle) })
+	return session
+}
+```
+
+`Scope.Run` does not track reads. If the key holds a signal, look it up inside `Run` and call `Get` after `Run` returns so the caller can track the signal.
+
 ## Styles
 
 `core.Style` follows CSS: flexbox and grid, padding, corners, borders, shadows and more. Elements also take Tailwind classes:
