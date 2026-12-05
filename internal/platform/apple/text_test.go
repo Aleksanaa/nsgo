@@ -617,7 +617,7 @@ func TestTruncatedLineDecorations(t *testing.T) {
 	red := driver.RGB(0xff0000)
 	black := driver.RGB(0x000000)
 	base := driver.TextStyle{Font: driver.Font{Size: 11.5}, Color: black}
-	text := "…Forgejo 查看](https://git.nice.do/fwu/workspace/src"
+	text := "…Issue 查看](https://git.example.org/nice/workspace/src"
 	niceAt := strings.Index(text, "nice")
 	niceEnd := niceAt + len("nice")
 
