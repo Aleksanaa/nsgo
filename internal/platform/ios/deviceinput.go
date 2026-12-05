@@ -247,7 +247,7 @@ func normalizeDeviceSingleKey(part string) (string, bool) {
 	}
 	if len(part) == 1 {
 		c := part[0]
-		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') {
+		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '+' {
 			return part, true
 		}
 	}
@@ -291,27 +291,20 @@ func applyDeviceModifier(mods driver.Modifiers, flags uint, name string, held bo
 // parseDeviceKey parses a key or chord such as "enter", "mod+shift+k", or
 // "shift" into its normalized key name, driver.Modifiers and UIKeyModifierFlags.
 func parseDeviceKey(key string) (name string, mods driver.Modifiers, flags uint, ok bool) {
-	parts := strings.Split(strings.ToLower(key), "+")
-	if len(parts) == 0 {
-		return "", driver.Modifiers{}, 0, false
-	}
-	for i, p := range parts {
-		if i < len(parts)-1 {
-			m, isMod := normalizeDeviceModifier(p)
-			if !isMod {
-				return "", driver.Modifiers{}, 0, false
-			}
-			mods, flags = applyDeviceModifier(mods, flags, m, true)
-			continue
-		}
-		k, valid := normalizeDeviceSingleKey(p)
+	modifiers, name := driver.SplitKeyStroke(strings.ToLower(key))
+	for _, p := range modifiers {
+		m, valid := normalizeDeviceModifier(p)
 		if !valid {
 			return "", driver.Modifiers{}, 0, false
 		}
-		name = k
-		if _, isMod := normalizeDeviceModifier(k); isMod {
-			mods, flags = applyDeviceModifier(mods, flags, k, true)
-		}
+		mods, flags = applyDeviceModifier(mods, flags, m, true)
+	}
+	name, ok = normalizeDeviceSingleKey(name)
+	if !ok {
+		return "", driver.Modifiers{}, 0, false
+	}
+	if _, isMod := normalizeDeviceModifier(name); isMod {
+		mods, flags = applyDeviceModifier(mods, flags, name, true)
 	}
 	return name, mods, flags, true
 }

@@ -93,7 +93,8 @@ func KeyHeld(cx *Scope, key string) bool {
 		return false
 	}
 	held := t.keysHeld().Get()
-	for name := range strings.SplitSeq(driver.NormalizeKey(key), "+") {
+	mods, name := driver.SplitKeyStroke(driver.NormalizeKey(key))
+	isHeld := func(name string) bool {
 		switch name {
 		case "mod":
 			name = "ctrl"
@@ -107,11 +108,14 @@ func KeyHeld(cx *Scope, key string) bool {
 		case "cmd", "command", "super", "win":
 			name = "meta"
 		}
-		if !slices.Contains(held, name) {
+		return slices.Contains(held, name)
+	}
+	for _, m := range mods {
+		if !isHeld(m) {
 			return false
 		}
 	}
-	return true
+	return isHeld(name)
 }
 
 // keysHeld is the signal KeysDown reads, made by the first read, which asks the platform for every key going down and up (driver.MountItem.HeldKeys) with the next keymap.
@@ -674,8 +678,7 @@ func (t *Tree) menuHasKey(key string) bool {
 	if env.appleKeys.GetUntracked() {
 		command = "meta"
 	}
-	parts := strings.Split(key, "+")
-	mods, name := parts[:len(parts)-1], parts[len(parts)-1]
+	mods, name := driver.SplitKeyStroke(key)
 	names := []string{key}
 	for _, s := range [][2]string{{"mod", command}, {command, "mod"}} {
 		if i := slices.Index(mods, s[0]); i >= 0 {
@@ -773,9 +776,7 @@ func (t *Tree) pressKey(id uint32) {
 
 // EditsText reports whether a text input with the keyboard focus uses the normalized key itself: keys that type, move the caret or delete, and select all, cut, copy, paste, undo, redo and paste and match style. Other command chords with shift or alt, such as mod+shift+a, are the app's. For a multi-stroke shortcut it inspects the first stroke. A binding of it fires in text inputs only with KeyAlways.
 func EditsText(key string) bool {
-	key = driver.KeyFirstStroke(key)
-	parts := strings.Split(key, "+")
-	name, mods := parts[len(parts)-1], parts[:len(parts)-1]
+	mods, name := driver.SplitKeyStroke(driver.KeyFirstStroke(key))
 	command := slices.Contains(mods, "mod") || slices.Contains(mods, "ctrl") || slices.Contains(mods, "meta")
 	switch {
 	case len(name) > 1 && name[0] == 'f' && name[1] >= '1' && name[1] <= '9':
@@ -815,17 +816,7 @@ func KeyLabel(key string, os OS, apple bool) string {
 }
 
 func keyStrokeLabel(norm string, os OS, apple bool) string {
-	var mods []string
-	var name string
-	if norm == "+" {
-		name = "+"
-	} else if strings.HasSuffix(norm, "++") {
-		mods = strings.Split(norm[:len(norm)-2], "+")
-		name = "+"
-	} else {
-		parts := strings.Split(norm, "+")
-		name, mods = parts[len(parts)-1], parts[:len(parts)-1]
-	}
+	mods, name := driver.SplitKeyStroke(norm)
 	has := func(m string) bool { return slices.Contains(mods, m) }
 	ctrl, cmd := has("ctrl"), has("meta")
 	if has("mod") {

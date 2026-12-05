@@ -3,7 +3,6 @@
 package macos
 
 import (
-	"strings"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -128,9 +127,8 @@ const carbonCmd, carbonShift, carbonOption, carbonControl = 1 << 8, 1 << 9, 1 <<
 // carbonKey returns a normalized key's virtual key code and Carbon
 // modifiers; mod is Command.
 func carbonKey(key string) (code, mods uint32, ok bool) {
-	parts := strings.Split(key, "+")
-	name := parts[len(parts)-1]
-	for _, m := range parts[:len(parts)-1] {
+	modifiers, name := driver.SplitKeyStroke(key)
+	for _, m := range modifiers {
 		switch m {
 		case "mod", "meta":
 			mods |= carbonCmd
@@ -154,6 +152,7 @@ var virtualKeys = map[string]uint16{
 	"=": 24, "plus": 24, "9": 25, "7": 26, "-": 27, "minus": 27, "8": 28, "0": 29, "]": 30, "o": 31,
 	"u": 32, "[": 33, "i": 34, "p": 35, "enter": 36, "l": 37, "j": 38, "'": 39, "k": 40, ";": 41,
 	"\\": 42, ",": 43, "/": 44, "n": 45, "m": 46, ".": 47, "tab": 48, "space": 49, "`": 50,
+	"+":         69, // kVK_ANSI_KeypadPlus
 	"backspace": 51, "escape": 53, "f17": 64, "f18": 79, "f19": 80, "f20": 90, "f5": 96, "f6": 97,
 	"f7": 98, "f3": 99, "f8": 100, "f9": 101, "f11": 103, "f13": 105, "f16": 106, "f14": 107,
 	"f10": 109, "f12": 111, "f15": 113, "home": 115, "pageup": 116, "delete": 117, "f4": 118,

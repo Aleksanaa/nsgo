@@ -1,10 +1,10 @@
 package terminal
 
 import (
-	"strings"
 	"unicode"
 
 	"github.com/nsgo-dev/nsgo/base/terminal/internal/vt"
+	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 // keyInfo is Ghostty's key for a key core names, and the character it
@@ -68,9 +68,9 @@ var textKeys = func() []string {
 // parseKey reads a key core names ("ctrl+shift+left") as Ghostty's key,
 // the character it types without modifiers, and the modifiers.
 func parseKey(name string) (vt.Key, rune, vt.Mods) {
-	parts := strings.Split(name, "+")
+	modifiers, name := driver.SplitKeyStroke(name)
 	var mods vt.Mods
-	for _, m := range parts[:len(parts)-1] {
+	for _, m := range modifiers {
 		switch m {
 		case "shift":
 			mods |= vt.ModShift
@@ -82,7 +82,7 @@ func parseKey(name string) (vt.Key, rune, vt.Mods) {
 			mods |= vt.ModSuper
 		}
 	}
-	k := keys[parts[len(parts)-1]]
+	k := keys[name]
 	return k.key, k.r, mods
 }
 

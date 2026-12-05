@@ -2360,6 +2360,7 @@ var keyNames = map[int]string{
 	82: "up", 81: "down", 80: "left", 79: "right", 74: "home", 77: "end", 75: "pageup", 78: "pagedown",
 	58: "f1", 59: "f2", 60: "f3", 61: "f4", 62: "f5", 63: "f6", 64: "f7", 65: "f8", 66: "f9",
 	67: "f10", 68: "f11", 69: "f12",
+	87: "+", // UIKeyboardHIDUsageKeypadPlus
 }
 
 // pressesBegan takes hardware key presses the keymap binds, as EventKey,

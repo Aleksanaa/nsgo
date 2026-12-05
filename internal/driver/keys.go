@@ -121,24 +121,28 @@ func FocusKeyUse(kind ViewKind, role Role, pressable bool) KeyUse {
 	return use
 }
 
+// SplitKeyStroke separates one stroke's modifiers from its key name, without
+// normalizing their case or aliases. Spaces around "+" are optional. A final
+// literal plus is written "+" on its own or "++" after a modifier.
+func SplitKeyStroke(key string) (mods []string, name string) {
+	key = strings.ReplaceAll(key, " ", "")
+	if key == "+" {
+		return nil, key
+	}
+	if prefix, ok := strings.CutSuffix(key, "++"); ok {
+		return strings.Split(prefix, "+"), "+"
+	}
+	if i := strings.LastIndexByte(key, '+'); i >= 0 {
+		return strings.Split(key[:i], "+"), key[i+1:]
+	}
+	return nil, key
+}
+
 // NormalizeKey returns a single key stroke lowercased with its modifiers in
 // the order mod, ctrl, alt, shift, meta; "cmd" and "command" are meta,
 // "option" is alt, "control" is ctrl and the key "return" is "enter".
 func NormalizeKey(key string) string {
-	s := strings.ToLower(strings.ReplaceAll(key, " ", ""))
-	if s == "+" {
-		return "+"
-	}
-	var parts []string
-	var name string
-	if strings.HasSuffix(s, "++") {
-		parts = strings.Split(s[:len(s)-2], "+")
-		name = "+"
-	} else {
-		split := strings.Split(s, "+")
-		parts = split[:len(split)-1]
-		name = split[len(split)-1]
-	}
+	parts, name := SplitKeyStroke(strings.ToLower(key))
 	if name == "return" {
 		name = "enter"
 	}
@@ -523,8 +527,8 @@ func MenuShortcutKey(e MenuEntry, mac bool) string {
 
 // commandKey reports whether the normalized key is pressed with Control, Alt or a logo key, Shift not counting.
 func commandKey(key string) bool {
-	parts := strings.Split(key, "+")
-	return slices.ContainsFunc(parts[:len(parts)-1], func(m string) bool { return m == "mod" || m == "ctrl" || m == "alt" || m == "meta" })
+	mods, _ := SplitKeyStroke(key)
+	return slices.ContainsFunc(mods, func(m string) bool { return m == "mod" || m == "ctrl" || m == "alt" || m == "meta" })
 }
 
 // menuShortcut is MenuShortcut on a Mac, also reporting whether an item ended the search: AppKit stops at the first key equivalent that matches, a disabled item's or, while editing, a NotInText one's.

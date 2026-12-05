@@ -237,30 +237,39 @@ func releaseWinMenuItem(ops winMenuOps, it *winMenuItem) {
 
 // shortcutLabel shows a normalized shortcut as Windows' menus do, such as "Ctrl+Shift+N".
 func shortcutLabel(key string) string {
-	parts := strings.Split(key, "+")
-	for i, part := range parts {
-		switch part {
-		case "mod", "ctrl":
-			parts[i] = "Ctrl"
-		case "alt":
-			parts[i] = "Alt"
-		case "shift":
-			parts[i] = "Shift"
-		case "meta":
-			parts[i] = "Win"
-		case "pageup":
-			parts[i] = "PgUp"
-		case "pagedown":
-			parts[i] = "PgDn"
-		case "delete":
-			parts[i] = "Del"
-		case "escape":
-			parts[i] = "Esc"
-		default:
-			parts[i] = strings.ToUpper(part[:1]) + part[1:]
-		}
+	mods, name := driver.SplitKeyStroke(key)
+	var label strings.Builder
+	for _, m := range mods {
+		label.WriteString(shortcutPartLabel(m))
+		label.WriteByte('+')
 	}
-	return strings.Join(parts, "+")
+	label.WriteString(shortcutPartLabel(name))
+	return label.String()
+}
+
+func shortcutPartLabel(part string) string {
+	switch part {
+	case "mod", "ctrl":
+		return "Ctrl"
+	case "alt":
+		return "Alt"
+	case "shift":
+		return "Shift"
+	case "meta":
+		return "Win"
+	case "pageup":
+		return "PgUp"
+	case "pagedown":
+		return "PgDn"
+	case "delete":
+		return "Del"
+	case "escape":
+		return "Esc"
+	case "":
+		return ""
+	default:
+		return strings.ToUpper(part[:1]) + part[1:]
+	}
 }
 
 // firstShow tracks a newly opened window waiting for its first mount batch before it shows, as macOS's surface.showFirst does.

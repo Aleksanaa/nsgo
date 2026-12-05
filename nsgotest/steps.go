@@ -994,9 +994,9 @@ func (a *App) Key(key string) {
 		a.done()
 		return
 	}
-	parts := strings.Split(driver.NormalizeKey(key), "+")
+	mods, name := driver.SplitKeyStroke(driver.NormalizeKey(key))
 	a.press(key, "")
-	a.release(a.keyName(parts[len(parts)-1]), a.keyModifiers(parts[:len(parts)-1]))
+	a.release(a.keyName(name), a.keyModifiers(mods))
 	a.done()
 }
 
@@ -1097,7 +1097,7 @@ func (a *App) physicalKeyName(code string) string {
 // oneKey fails the step for a chord, which KeyDown and KeyUp do not take.
 func (a *App) oneKey(key string) {
 	a.t.Helper()
-	if strings.Contains(driver.NormalizeKey(key), "+") {
+	if mods, _ := driver.SplitKeyStroke(key); len(mods) != 0 {
 		a.t.Fatalf("nsgotest: %s: KeyDown and KeyUp take one key, not the chord %q; hold each key", a.stepName, key)
 	}
 }
@@ -1114,14 +1114,14 @@ func (a *App) press(key, code string) {
 		return
 	}
 	names := a.keyNames(k)
-	parts := strings.Split(k, "+")
+	keyMods, keyName := driver.SplitKeyStroke(k)
 	identity := code
 	if identity == "" {
-		name = a.keyName(parts[len(parts)-1])
+		name = a.keyName(keyName)
 		identity = name
 	}
 	_, repeat := a.held[identity]
-	if a.keyDown(k, name, code, identity, repeat) {
+	if a.keyDown(keyMods, name, code, identity, repeat) {
 		a.keyMatcher.Reset()
 		return
 	}
@@ -1138,10 +1138,9 @@ func (a *App) press(key, code string) {
 		}
 	}
 	if a.env != nil && a.env.FocusesViews() {
-		name := parts[len(parts)-1]
 		// The keymap had the key first, including modified activations. Windows sends keys held with Alt as system keys, which go to the window menu rather than the focused view.
-		mods := a.keyModifiers(parts[:len(parts)-1])
-		if (name == "enter" || name == "space") && !(mods.Alt && a.env.OS == driver.OSWindows) {
+		mods := a.keyModifiers(keyMods)
+		if (keyName == "enter" || keyName == "space") && !(mods.Alt && a.env.OS == driver.OSWindows) {
 			// Return or Space press the pressable the keyboard focus is on, sending the down, up and press events it handles and taking the key even when it handles only a long press, as the platforms do.
 			for _, v := range a.shown() {
 				if v.Focused && v.Kind != KindInput && a.canFocus(v) && v.Events.Pressable() {
@@ -1155,10 +1154,7 @@ func (a *App) press(key, code string) {
 	}
 	// The focused field takes the keys that edit it, a character shifted
 	// as the US layout shifts it.
-	name, shift := k, false
-	if rest, ok := strings.CutPrefix(k, "shift+"); ok {
-		name, shift = rest, true
-	}
+	shift := len(keyMods) == 1 && keyMods[0] == "shift"
 	for _, v := range a.views {
 		if !v.Focused || v.Kind != KindInput || v.Input.Readonly || v.Input.Disabled {
 			continue
@@ -1195,16 +1191,17 @@ func (a *App) press(key, code string) {
 			a.editField(v, role)
 			return
 		}
-		if strings.Contains(name, "+") {
+		if len(keyMods) != 0 && !shift {
 			continue
 		}
-		typed := key[len(key)-len(name):]
+		raw := strings.TrimRight(key, " ")
+		typed := raw[len(raw)-len(keyName):]
 		switch {
-		case name == "enter" && !shift:
+		case keyName == "enter" && !shift:
 			typed = "Enter"
-		case name == "backspace" && !shift:
+		case keyName == "backspace" && !shift:
 			typed = "Backspace"
-		case name == "space":
+		case keyName == "space":
 			typed = " "
 		case utf8.RuneCountInString(typed) != 1:
 			continue
@@ -1405,8 +1402,8 @@ type heldKey struct {
 	reported   bool
 }
 
-// keyDown offers key k, normalized, to the focused view that hears keys go down (View.OnKeyDown), as the platforms do before the keymap, and reports whether it consumed the key. A modifier alone ("shift", "mod") is reported with its own modifier held and never consumed. With no such view, the surface that asks for every key hears it with no view, unless a field or web view has the focus. A key not held yet is held from here, with where its up goes; repeat is whether it was held already, which neither changes.
-func (a *App) keyDown(k, name, code, identity string, repeat bool) bool {
+// keyDown offers a key to the focused view that hears keys go down (View.OnKeyDown), as the platforms do before the keymap, and reports whether it consumed the key. A modifier alone ("shift", "mod") is reported with its own modifier held and never consumed. With no such view, the surface that asks for every key hears it with no view, unless a field or web view has the focus. A key not held yet is held from here, with where its up goes; repeat is whether it was held already, which neither changes.
+func (a *App) keyDown(held []string, name, code, identity string, repeat bool) bool {
 	var focused *View
 	editing := false
 	for _, v := range a.shown() {
@@ -1419,8 +1416,6 @@ func (a *App) keyDown(k, name, code, identity string, repeat bool) bool {
 			focused = v
 		}
 	}
-	parts := strings.Split(k, "+")
-	held := parts[:len(parts)-1]
 	modifier := modifierKey(name)
 	if modifier {
 		held = append(held, name)
@@ -1466,8 +1461,8 @@ func (a *App) release(identity string, extra driver.Modifiers) {
 
 // withHeld returns key with the modifiers KeyDown holds before it, its own aside.
 func (a *App) withHeld(key string) string {
-	parts := strings.Split(driver.NormalizeKey(key), "+")
-	own := a.keyName(parts[len(parts)-1])
+	_, name := driver.SplitKeyStroke(driver.NormalizeKey(key))
+	own := a.keyName(name)
 	held := a.heldModifiers()
 	var mods []string
 	for _, m := range []struct {
@@ -1573,8 +1568,7 @@ func (a *App) keyNames(k string) []string {
 	if a.env != nil && (a.env.OS == driver.OSMacOS || a.env.OS == driver.OSIOS) {
 		cmd = "meta"
 	}
-	parts := strings.Split(k, "+")
-	mods, name := parts[:len(parts)-1], parts[len(parts)-1]
+	mods, name := driver.SplitKeyStroke(k)
 	swap := func(from, to string) string {
 		out := []string{}
 		for _, m := range mods {

@@ -78,11 +78,11 @@ func (w *window) unregisterHotKeys() {
 // globalHotKey converts a normalized key binding to RegisterHotKey's
 // modifiers and virtual key code. "mod" is Control on Windows.
 func globalHotKey(key string) (mods uint32, vk uintptr, ok bool) {
-	parts := strings.Split(key, "+")
-	if len(parts) == 0 || parts[len(parts)-1] == "" {
+	modifiers, name := driver.SplitKeyStroke(key)
+	if name == "" {
 		return 0, 0, false
 	}
-	for _, modifier := range parts[:len(parts)-1] {
+	for _, modifier := range modifiers {
 		switch modifier {
 		case "mod", "ctrl":
 			mods |= modControl
@@ -96,7 +96,7 @@ func globalHotKey(key string) (mods uint32, vk uintptr, ok bool) {
 			return 0, 0, false
 		}
 	}
-	vk, ok = globalVirtualKey(parts[len(parts)-1])
+	vk, ok = globalVirtualKey(name)
 	return mods, vk, ok
 }
 
@@ -127,5 +127,5 @@ var globalSpecialKeys = map[string]uintptr{
 	"left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28, "delete": 0x2E,
 	";": 0xBA, "=": 0xBB, ",": 0xBC, "-": 0xBD, ".": 0xBE, "/": 0xBF,
 	"`": 0xC0, "[": 0xDB, "\\": 0xDC, "]": 0xDD, "'": 0xDE,
-	"plus": 0xBB, "minus": 0xBD,
+	"+": vkAdd, "plus": 0xBB, "minus": 0xBD,
 }

@@ -47,6 +47,9 @@ func TestPortalTriggersUseXDGNames(t *testing.T) {
 		{"meta+alt+space", "LOGO+ALT+space", true},
 		{"ctrl+f12", "CTRL+F12", true},
 		{"ctrl+plus", "CTRL+plus", true},
+		{"ctrl++", "CTRL+plus", true},
+		{"shift++", "SHIFT+plus", true},
+		{"ctrl+", "", false},
 		{"pageup", "Page_Up", true},
 		{"unknown+a", "", false},
 		{"shift", "", false},
@@ -55,6 +58,12 @@ func TestPortalTriggersUseXDGNames(t *testing.T) {
 		if got != test.want || ok != test.ok {
 			t.Errorf("portalTrigger(%q) = (%q, %v), want (%q, %v)", test.key, got, ok, test.want, test.ok)
 		}
+	}
+}
+
+func TestX11HotKeyUsesTheKeypadForLiteralPlus(t *testing.T) {
+	if got, ok := hotKeyTrigger("mod++", "KP_Add"); !ok || got != "CTRL+KP_Add" {
+		t.Fatalf("X11 trigger for mod++ = (%q, %v), want CTRL+KP_Add", got, ok)
 	}
 }
 

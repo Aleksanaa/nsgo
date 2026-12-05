@@ -63,6 +63,22 @@ func TestMenuShortcutSkipsUnsupportedRoles(t *testing.T) {
 	}
 }
 
+func TestNormalizeKeyPreservesLiteralPlus(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"+", "+"},
+		{"mod++", "mod++"},
+		{"Mod + +", "mod++"},
+		{"shift++", "shift++"},
+		{"Command + Shift + Control + Option + +", "ctrl+alt+shift+meta++"},
+		{"mod+", "mod+"},
+		{"Cmd + Shift + Return", "shift+meta+enter"},
+	} {
+		if got := NormalizeKey(c.in); got != c.want {
+			t.Errorf("NormalizeKey(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
 func TestNormalizeKeySequence(t *testing.T) {
 	for _, c := range []struct {
 		in   string
@@ -82,6 +98,7 @@ func TestNormalizeKeySequence(t *testing.T) {
 		{"ctrl+k +", []string{"ctrl+k", "+"}},
 		{"ctrl++", []string{"ctrl++"}},
 		{"ctrl + +", []string{"ctrl++"}},
+		{"Mod + + shift++ +", []string{"mod++", "shift++", "+"}},
 		{"", nil},
 		{"   ", nil},
 		{"ctrl+", nil},

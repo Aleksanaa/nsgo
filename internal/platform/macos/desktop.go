@@ -4,7 +4,6 @@ package macos
 
 import (
 	"math"
-	"strings"
 
 	"github.com/ebitengine/purego/objc"
 
@@ -1060,14 +1059,10 @@ func keyEquivalent(shortcut string) (string, uint) {
 	if shortcut == "" {
 		return "", 0
 	}
-	parts := strings.Split(shortcut, "+")
-	name := parts[len(parts)-1]
-	if name == "" && len(parts) > 1 {
-		name = "+" // "mod++"
-	}
+	modifiers, name := driver.SplitKeyStroke(shortcut)
 	const shift, control, option, command = 1 << 17, 1 << 18, 1 << 19, 1 << 20
 	var mods uint
-	for _, m := range parts[:len(parts)-1] {
+	for _, m := range modifiers {
 		switch m {
 		case "mod", "meta":
 			mods |= command

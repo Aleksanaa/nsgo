@@ -422,6 +422,7 @@ var keyvals = map[string]uint32{
 	"pageup": 0xff55, "pagedown": 0xff56, "delete": 0xffff,
 	"shift": 0xffe1, "ctrl": 0xffe3, "control": 0xffe3, "mod": 0xffe3, "alt": 0xffe9, "option": 0xffe9,
 	"meta": 0xffeb, "super": 0xffeb, "cmd": 0xffeb,
+	"+": gdkKPAdd,
 }
 
 // GtkMovementStep's values for moveSteps.
@@ -451,9 +452,8 @@ var moveSteps = map[string]moveStep{
 
 // parseKey reads a key as Key takes it, with modifiers: its name, its GDK keyval and the state bits of the modifiers.
 func parseKey(key string) (name string, keyval, state uint32, err error) {
-	parts := strings.Split(strings.ToLower(key), "+")
-	name = parts[len(parts)-1]
-	for _, m := range parts[:len(parts)-1] {
+	modifiers, name := driver.SplitKeyStroke(strings.ToLower(key))
+	for _, m := range modifiers {
 		switch m {
 		case "mod", "ctrl", "control":
 			state |= 1 << 2
@@ -482,7 +482,7 @@ func parseKey(key string) (name string, keyval, state uint32, err error) {
 
 // parseOneKey reads a key as KeyDown and KeyUp take it: one key, without modifiers.
 func parseOneKey(key string) (name string, keyval uint32, err error) {
-	if strings.Contains(key, "+") {
+	if mods, _ := driver.SplitKeyStroke(key); len(mods) != 0 {
 		return "", 0, fmt.Errorf("%q is not one key", key)
 	}
 	name, keyval, _, err = parseKey(key)

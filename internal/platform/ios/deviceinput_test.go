@@ -251,6 +251,9 @@ func TestParseDeviceKeyAndHeldState(t *testing.T) {
 	if name, _, _, ok := parseDeviceKey("Return"); !ok || name != "enter" {
 		t.Fatalf("parse Return = %q, %v", name, ok)
 	}
+	if name, _, flags, ok := parseDeviceKey("Mod + +"); !ok || name != "+" || flags != deviceModMeta {
+		t.Fatalf("parse Mod + + = %q, %#x, %v", name, flags, ok)
+	}
 	if _, _, _, ok := parseDeviceKey("nonexistent"); ok {
 		t.Fatal("unknown key parsed as valid")
 	}

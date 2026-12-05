@@ -16,6 +16,8 @@ stop := cx.OnKeySequence([]string{"ctrl+k", "ctrl+c"}, commentLine)
 
 - `mod` is Command on Apple platforms and Control elsewhere.
 - Ordinary shortcuts use the most recently bound eligible match. With `core.KeyOptions{FocusWithin: ref}`, a shortcut only takes part while the referenced view or a descendant has focus in its own surface. It wins over ordinary shortcuts even if they were bound later. `When`, menu, visibility and modal rules still apply, and `AllSurfaces` does not extend a focus-local binding to other windows.
+- Write `+` for the plus key alone and `mod++` or `shift++` with modifiers. `Mod + +` is the same shortcut as `mod++`.
+  A literal plus is not shorthand for the US layout's `shift+=`.
 - `cx.OnKeyWith` takes options, such as a `Title` that lists the shortcut in iPad's keyboard menu.
 - `cx.KeyLabel` writes a shortcut the platform's way, such as `⌘K` or `Ctrl+K`.
 - `core.NormalizeShortcut(key, apple)` compares spellings by resolving `mod` and normalizing aliases; pass `cx.Env().AppleKeys()` for the current keyboard.

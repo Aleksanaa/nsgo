@@ -18,6 +18,8 @@ import (
 	"time"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 // webTestPage runs the test binary in the page: its arguments and
@@ -713,9 +715,8 @@ func heldCode(k cdpKey) string {
 
 // parseWebKey returns the key key ("Enter", "mod+a") names, its name without modifiers and the modifiers bitmask of its chord.
 func parseWebKey(key string) (k cdpKey, name string, mods int, err error) {
-	parts := strings.Split(strings.ToLower(key), "+")
-	name = parts[len(parts)-1]
-	for _, m := range parts[:len(parts)-1] {
+	modifiers, name := driver.SplitKeyStroke(strings.ToLower(key))
+	for _, m := range modifiers {
 		switch m {
 		case "mod":
 			if runtime.GOOS == "darwin" {

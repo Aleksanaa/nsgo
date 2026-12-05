@@ -10,7 +10,6 @@ import (
 	"image/draw"
 	"image/png"
 	"os"
-	"strings"
 	"sync"
 	"time"
 
@@ -142,10 +141,9 @@ func (t *testSurface) Type(text string) error {
 func (*testSurface) Compose(string) error { return testhost.ErrNoInputMethod }
 func (*testSurface) Commit(string) error  { return testhost.ErrNoInputMethod }
 func (t *testSurface) Key(key string) error {
-	parts := strings.Split(driver.NormalizeKey(key), "+")
-	name := parts[len(parts)-1]
+	modifiers, name := driver.SplitKeyStroke(driver.NormalizeKey(key))
 	mods := tcell.ModMask(0)
-	for _, m := range parts[:len(parts)-1] {
+	for _, m := range modifiers {
 		switch m {
 		case "ctrl", "mod":
 			mods |= tcell.ModCtrl

@@ -1604,6 +1604,45 @@ func TestTransparentWindowCapabilities(t *testing.T) {
 	app.Find("text:off the taskbar")
 }
 
+func TestLiteralPlusShortcutAndHeldKey(t *testing.T) {
+	if Target() != "" {
+		t.Skip("checks the headless model")
+	}
+	var zooms int
+	app := Start(t, func(cx *core.Scope) core.Node {
+		cx.OnKey("Mod + +", func() { zooms++ })
+		return core.Text{ContentFunc: func() string {
+			switch {
+			case core.KeyHeld(cx, "mod++"):
+				return "zoom chord held"
+			case core.KeyHeld(cx, "+"):
+				return "plus held"
+			default:
+				return "no plus held"
+			}
+		}}
+	}, Environment(core.Environment{OS: core.OSWindows}))
+	app.KeyDown("+")
+	app.Find("text:plus held")
+	app.KeyUp("+")
+	app.Find("text:no plus held")
+	app.KeyDown("ctrl")
+	app.Find("text:no plus held")
+	if zooms != 0 {
+		t.Fatalf("plus and Control pressed separately ran the shortcut %d times", zooms)
+	}
+	app.KeyDown("+")
+	app.Find("text:zoom chord held")
+	app.KeyUp("+")
+	app.Find("text:no plus held")
+	app.KeyUp("ctrl")
+	app.Key("ctrl++")
+	app.Find("text:no plus held")
+	if zooms != 2 {
+		t.Fatalf("two presses of Control+Plus ran the shortcut %d times", zooms)
+	}
+}
+
 func TestMenuShortcutSpellingMatchesDesktop(t *testing.T) {
 	if Target() != "" {
 		t.Skip("checks the headless model")

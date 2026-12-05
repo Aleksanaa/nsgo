@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -133,7 +134,12 @@ func (t *testSurface) Type(text string) error {
 	return t.do(map[string]any{"op": "type", "text": text})
 }
 
-func (t *testSurface) Key(key string) error { return t.do(map[string]any{"op": "key", "key": key}) }
+func (t *testSurface) Key(key string) error {
+	mods, name := driver.SplitKeyStroke(strings.ToLower(key))
+	parts := append(mods, name)
+	// The checked-in Android runtime still reads "key" until it is rebuilt.
+	return t.do(map[string]any{"op": "key", "key": key, "parts": parts})
+}
 
 // KeyDown and KeyUp hold and release one key through the agent's test keyboard, as the hardware keyboard's own events, and wait until Java has run what each one caused.
 func (t *testSurface) KeyDown(key string) error {

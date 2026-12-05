@@ -1045,6 +1045,7 @@ func (t *testSurface) Commit(text string) error {
 var usages = map[string]uint32{
 	"enter": 0x28, "return": 0x28, "escape": 0x29, "backspace": 0x2a, "tab": 0x2b, "space": 0x2c,
 	"right": 0x4f, "left": 0x50, "down": 0x51, "up": 0x52, "delete": 0x4c,
+	"+":     0x57, // keypad plus
 	"shift": 0xe1, "ctrl": 0xe0, "control": 0xe0, "alt": 0xe2, "option": 0xe2, "mod": 0xe3, "cmd": 0xe3, "command": 0xe3, "meta": 0xe3,
 }
 
@@ -1164,9 +1165,9 @@ func (t *testSurface) Key(key string) error {
 			return nil
 		}
 	}
-	parts := strings.Split(name, "+")
+	modifiers, name := driver.SplitKeyStroke(name)
 	var codes []uint32
-	for _, p := range parts {
+	for _, p := range append(modifiers, name) {
 		u, ok := keyUsage(p)
 		if !ok {
 			return fmt.Errorf("unknown key %q in %q", p, key)
@@ -1319,8 +1320,8 @@ func (t *testSurface) KeyUp(key string) error { return t.holdKey(key, false) }
 
 // holdKey sends one key of a hardware keyboard, not a chord, going down or coming up.
 func (t *testSurface) holdKey(key string, isDown bool) error {
-	name := strings.ToLower(key)
-	if strings.Contains(name, "+") {
+	modifiers, name := driver.SplitKeyStroke(strings.ToLower(key))
+	if len(modifiers) != 0 {
 		return fmt.Errorf("%q is a chord: a key goes down or comes up alone", key)
 	}
 	w, err := t.window()

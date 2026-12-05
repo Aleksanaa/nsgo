@@ -565,6 +565,13 @@ func TestKeyLabelsFollowThePlatform(t *testing.T) {
 		{"meta+k", OSLinux, false, "Super+K"},
 		{"f5", OSWeb, false, "F5"},
 		{"mod+enter", OSWeb, true, "⌘↩"},
+		{"mod++", OSMacOS, true, "⌘+"},
+		{"mod++", OSWindows, false, "Ctrl++"},
+		{"Mod + +", OSLinux, false, "Ctrl++"},
+		{"shift++", OSMacOS, true, "⇧+"},
+		{"shift++", OSWindows, false, "Shift++"},
+		{"+", OSLinux, false, "+"},
+		{"mod++ shift++", OSMacOS, true, "⌘+ ⇧+"},
 	} {
 		if got := KeyLabel(c.key, c.os, c.apple); got != c.want {
 			t.Errorf("KeyLabel(%q, %s) = %q, want %q", c.key, c.os, got, c.want)
@@ -1508,6 +1515,7 @@ func TestEditsTextLeavesShiftedCommandChordsToTheApp(t *testing.T) {
 		"mod+a": true, "mod+c": true, "mod+v": true, "mod+x": true, "mod+z": true, "mod+y": true, "ctrl+a": true,
 		"mod+shift+z": true, "mod+shift+v": true, "mod+alt+shift+v": true, "a": true, "shift+a": true,
 		"mod+shift+a": false, "mod+shift+c": false, "mod+shift+x": false, "mod+alt+a": false, "mod+alt+z": false, "mod+k": false,
+		"+": true, "shift++": true, "mod++": false, "ctrl++": false, "mod++ a": false,
 	} {
 		if got := EditsText(key); got != want {
 			t.Errorf("EditsText(%q) = %v, want %v", key, got, want)

@@ -5,7 +5,6 @@ package ios
 import (
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -55,8 +54,8 @@ func (s *surface) availableKeyCommands() []driver.KeyBinding {
 }
 
 func commandParts(key string) (name string, flags uint) {
-	parts := strings.Split(key, "+")
-	for _, mod := range parts[:len(parts)-1] {
+	modifiers, name := driver.SplitKeyStroke(key)
+	for _, mod := range modifiers {
 		switch mod {
 		case "shift":
 			flags |= 1 << 17
@@ -68,7 +67,7 @@ func commandParts(key string) (name string, flags uint) {
 			flags |= 1 << 20
 		}
 	}
-	return parts[len(parts)-1], flags
+	return name, flags
 }
 
 var keyInputNames = map[string]string{

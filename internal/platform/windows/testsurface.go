@@ -479,6 +479,7 @@ var virtualKeys = map[string]uintptr{
 	"pagedown": 0x22, "delete": 0x2E,
 	"shift": vkShift, "ctrl": vkControl, "control": vkControl, "mod": vkControl, "alt": vkMenu, "option": vkMenu,
 	"meta": vkLWin, "super": vkLWin, "win": vkLWin,
+	"+": vkAdd,
 }
 
 // keyStroke is a key a test names: its virtual key and the modifiers its chord holds for it.
@@ -490,9 +491,8 @@ type keyStroke struct {
 // parseKey reads a key a test names, a chord's modifiers before it ("mod+shift+k").
 func parseKey(key string) (keyStroke, error) {
 	var k keyStroke
-	parts := strings.Split(strings.ToLower(key), "+")
-	name := parts[len(parts)-1]
-	for _, m := range parts[:len(parts)-1] {
+	modifiers, name := driver.SplitKeyStroke(strings.ToLower(key))
+	for _, m := range modifiers {
 		switch m {
 		case "mod", "ctrl", "control":
 			k.ctrl = true

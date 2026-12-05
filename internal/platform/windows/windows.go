@@ -206,7 +206,8 @@ const (
 	vkReturn           = 0x0D
 	vkEscape           = 0x1B
 	vkLeft             = 0x25
-	appCommandBack     = 1 // APPCOMMAND_BROWSER_BACKWARD
+	vkAdd              = 0x6B // keypad plus
+	appCommandBack     = 1    // APPCOMMAND_BROWSER_BACKWARD
 
 	defaultFontName = "Segoe UI"
 )

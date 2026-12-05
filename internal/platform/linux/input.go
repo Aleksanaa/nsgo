@@ -18,6 +18,7 @@ const (
 	gdkEscape    = 0xff1b
 	gdkReturn    = 0xff0d
 	gdkKPEnter   = 0xff8d
+	gdkKPAdd     = 0xffab
 	gdkBackspace = 0xff08
 	gdkTab       = 0xff09
 	gdkDelete    = 0xffff
@@ -1556,6 +1557,8 @@ func keyName(keyval uint32, shifted bool) string {
 		return "f" + itoa(int(keyval-gdkF1)+1)
 	case keyval >= gdkKP0 && keyval <= gdkKP9:
 		return itoa(int(keyval - gdkKP0))
+	case keyval == gdkKPAdd:
+		return "+"
 	case keyval >= 0xfe00 && keyval <= 0xffff:
 		// Function and modifier keys, whose keyvals are no characters.
 		return ""

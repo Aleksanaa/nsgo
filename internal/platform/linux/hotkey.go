@@ -174,7 +174,9 @@ func (w *window) applyX11HotKeys(keys []driver.KeyBinding) (grabbed bool, taken 
 	for i, key := range keys {
 		answers[i] = answer{key.ID, driver.HotKeyUnsupported}
 		verdict := &answers[i].state
-		trigger, ok := portalTrigger(key.Key)
+		// An X11 grab names a keycode, not a shifted keysym. Use the keypad
+		// plus rather than grabbing the main row's unshifted equal key.
+		trigger, ok := hotKeyTrigger(key.Key, "KP_Add")
 		if !ok {
 			continue
 		}
@@ -757,12 +759,16 @@ func portalValueText(value uintptr) string {
 // portalTrigger converts a normalized NSGo shortcut into the XDG shortcuts
 // specification used by GlobalShortcuts. "mod" means Control on Linux.
 func portalTrigger(key string) (string, bool) {
-	parts := strings.Split(key, "+")
-	if len(parts) == 0 || parts[len(parts)-1] == "" {
+	return hotKeyTrigger(key, "plus")
+}
+
+func hotKeyTrigger(key, plus string) (string, bool) {
+	modifiers, name := driver.SplitKeyStroke(key)
+	if name == "" {
 		return "", false
 	}
-	mods := make([]string, 0, len(parts)-1)
-	for _, part := range parts[:len(parts)-1] {
+	mods := make([]string, 0, len(modifiers)+1)
+	for _, part := range modifiers {
 		switch part {
 		case "mod", "ctrl":
 			mods = append(mods, "CTRL")
@@ -776,9 +782,14 @@ func portalTrigger(key string) (string, bool) {
 			return "", false
 		}
 	}
-	name, ok := portalKeyName(parts[len(parts)-1])
-	if !ok {
-		return "", false
+	if name == "+" {
+		name = plus
+	} else {
+		var ok bool
+		name, ok = portalKeyName(name)
+		if !ok {
+			return "", false
+		}
 	}
 	return strings.Join(append(mods, name), "+"), true
 }
@@ -807,5 +818,5 @@ var portalSpecialKeys = map[string]string{
 	"left": "Left", "up": "Up", "right": "Right", "down": "Down",
 	";": "semicolon", "=": "equal", ",": "comma", "-": "minus", "minus": "minus", ".": "period", "/": "slash",
 	"`": "grave", "[": "bracketleft", "\\": "backslash", "]": "bracketright", "'": "apostrophe",
-	"+": "plus", "plus": "plus",
+	"plus": "plus",
 }

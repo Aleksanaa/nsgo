@@ -819,10 +819,9 @@ func (t *testSurface) Key(key string) error {
 	if err := t.keyboard(); err != nil {
 		return err
 	}
-	parts := strings.Split(strings.ToLower(key), "+")
-	name := parts[len(parts)-1]
+	modifiers, name := driver.SplitKeyStroke(strings.ToLower(key))
 	var flags uint
-	for _, m := range parts[:len(parts)-1] {
+	for _, m := range modifiers {
 		switch m {
 		case "mod", "cmd", "meta", "command":
 			flags |= flagCommand
@@ -888,8 +887,8 @@ func (t *testSurface) hold(key string, down bool) error {
 	if err := t.keyboard(); err != nil {
 		return err
 	}
-	name := strings.ToLower(key)
-	if strings.Contains(name, "+") {
+	modifiers, name := driver.SplitKeyStroke(strings.ToLower(key))
+	if len(modifiers) != 0 {
 		return fmt.Errorf("%q is a chord: a key goes down or comes up alone", key)
 	}
 	k, err := testKeyNamed(name, key)

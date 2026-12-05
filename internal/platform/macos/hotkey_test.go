@@ -10,6 +10,18 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/engine"
 )
 
+func TestLiteralPlusKeyEquivalentAndHotKey(t *testing.T) {
+	if name, mods := keyEquivalent("mod++"); name != "+" || mods != flagCommand {
+		t.Errorf("mod++ key equivalent = (%q, %#x), want literal Command+Plus", name, mods)
+	}
+	if name, _ := keyEquivalent("mod+"); name != "" {
+		t.Errorf("dangling modifier produced key equivalent %q", name)
+	}
+	if code, mods, ok := carbonKey("mod++"); !ok || code != 69 || mods != carbonCmd {
+		t.Errorf("mod++ hot key = (%d, %#x, %v), want Command and keypad plus", code, mods, ok)
+	}
+}
+
 // TestHotKeyRegistrationAnswers registers global shortcuts with Carbon and checks each one's answer: a combination registers, the same one again is taken, a key without a virtual key code is unsupported, and the combination registers again once the set that held it is gone.
 func TestHotKeyRegistrationAnswers(t *testing.T) { onMain(func() { hotKeyRegistrationAnswers(t) }) }
 

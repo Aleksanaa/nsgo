@@ -117,6 +117,9 @@ func TestGlobalHotKey(t *testing.T) {
 		{"mod+shift+s", modControl | modShift, 'S', true},
 		{"meta+alt+f12", modWin | modAlt, 0x7B, true},
 		{"ctrl+plus", modControl, 0xBB, true},
+		{"ctrl++", modControl, 0x6B, true},
+		{"shift++", modShift, 0x6B, true},
+		{"ctrl+", 0, 0, false},
 		{"pageup", 0, 0x21, true},
 		{"unknown+a", 0, 0, false},
 		{"shift", 0, 0, false},
@@ -137,6 +140,8 @@ func TestShortcutLabelsUseWindowsNames(t *testing.T) {
 		{"escape", "Esc"},
 		{"f5", "F5"},
 		{"a", "A"},
+		{"mod++", "Ctrl++"},
+		{"+", "+"},
 	} {
 		if got := shortcutLabel(c.key); got != c.want {
 			t.Errorf("shortcutLabel(%q) = %q, want %q", c.key, got, c.want)
