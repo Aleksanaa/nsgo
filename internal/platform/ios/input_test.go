@@ -341,10 +341,20 @@ func TestInputTextCommandKeyCommands(t *testing.T) {
 	const wait = 5 * time.Second
 	const ctrlFlag uint = 1 << 18
 	var (
-		mu   sync.Mutex
-		cmds []string
+		mu       sync.Mutex
+		cmds     []string
+		bindings []string
 	)
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		record := func(key string) func() {
+			return func() {
+				mu.Lock()
+				bindings = append(bindings, key)
+				mu.Unlock()
+			}
+		}
+		cx.OnKeyWith("ctrl+e", core.KeyOptions{When: core.KeyAlways}, record("single"))
+		cx.OnKeyWith("ctrl+g ctrl+k", core.KeyOptions{When: core.KeyAlways}, record("sequence"))
 		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
 			core.Input{
 				TestID: "sink",
@@ -365,17 +375,28 @@ func TestInputTextCommandKeyCommands(t *testing.T) {
 	})
 	app.WaitFor("id:sink", wait)
 
-	found, priority, canPerform, ok := ios.InputTextCommandForTest("sink", "a", ctrlFlag, true)
+	found, priority, canPerform, ok := ios.InputTextCommandForTest("sink", "a", ctrlFlag, false)
 	if !ok {
 		t.Fatal("sink input did not mount")
 	}
 	if !found || !priority || !canPerform {
 		t.Fatalf("sink ctrl+a keyCommand: found=%v priority=%v canPerform=%v, want all true", found, priority, canPerform)
 	}
+	app.Focus("id:sink")
+	app.Key("shift")
+	app.Key("ctrl+a")
 	app.WaitUntil(wait, func() bool {
 		mu.Lock()
 		defer mu.Unlock()
 		return len(cmds) == 1 && cmds[0] == "moveToBeginningOfParagraph:"
+	})
+	app.Key("ctrl+e")
+	app.Key("ctrl+g")
+	app.Key("ctrl+k")
+	app.WaitUntil(wait, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(bindings) == 2 && bindings[0] == "single" && bindings[1] == "sequence" && len(cmds) == 1
 	})
 
 	plainFound, _, _, plainOK := ios.InputTextCommandForTest("plain", "a", ctrlFlag, false)

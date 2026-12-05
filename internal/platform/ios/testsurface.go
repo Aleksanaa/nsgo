@@ -1287,7 +1287,7 @@ func (t *testSurface) keyDevice(w objc.ID, key string) error {
 		}
 		if !consumed && t.s.editing() {
 			if f := t.focusedEditor(w); f != 0 {
-				if in := inputOf(f); in != nil && in.dispatchTextCommand(parsed, 0, flags) {
+				if in := inputOf(f); in != nil && in.dispatchTextCommand(parsed, 0, flags, false) {
 					consumed = true
 				}
 			}

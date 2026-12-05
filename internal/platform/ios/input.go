@@ -109,7 +109,7 @@ func registerInput() {
 						chars := apple.GoString(key.Send(sel("charactersIgnoringModifiers")))
 						code := objc.Send[int](key, sel("keyCode"))
 						flags := objc.Send[uint](key, sel("modifierFlags"))
-						if in.dispatchTextCommand(chars, code, flags) {
+						if in.dispatchTextCommand(chars, code, flags, true) {
 							consumed = true
 						}
 					}
@@ -211,7 +211,7 @@ func invokeEditorTextCommand(self objc.ID, _ objc.SEL, sender objc.ID) {
 	}
 	chars := apple.GoString(sender.Send(sel("input")))
 	flags := objc.Send[uint](sender, sel("modifierFlags"))
-	in.dispatchTextCommand(chars, 0, flags)
+	in.dispatchTextCommand(chars, 0, flags, true)
 }
 
 func (in *input) canPerformTextCommand(sender objc.ID) bool {
@@ -233,22 +233,21 @@ func (in *input) canPerformTextCommand(sender objc.ID) bool {
 	return true
 }
 
-func (in *input) dispatchTextCommand(chars string, hidKeyCode int, flags uint) bool {
+func (in *input) dispatchTextCommand(chars string, hidKeyCode int, flags uint, matchKeymap bool) bool {
 	if in == nil || in.fs.Dispatch == nil {
 		return false
 	}
-	v := views[in.field]
-	var keys []driver.KeyBinding
-	if v != nil && v.surface != nil {
-		keys = v.surface.keys
-	}
 	_, composing := in.markedText()
-	cmds := resolveIOSTextCommands(in.fs.Config, composing, keys, chars, hidKeyCode, flags)
+	cmds := resolveIOSTextCommands(in.fs.Config, composing, nil, chars, hidKeyCode, flags)
 	if len(cmds) == 0 {
 		return false
 	}
-	if v != nil && v.surface != nil && v.surface.engine != nil {
-		v.surface.engine.InputModality(driver.ModalityKeyboard)
+	if v := views[in.field]; v != nil && v.surface != nil && v.surface.engine != nil {
+		s := v.surface
+		s.engine.InputModality(driver.ModalityKeyboard)
+		if matchKeymap && s.dispatchKeyChord(apple.KeyNames(normalizeTextCommandKey(chars, hidKeyCode), flags)) {
+			return true
+		}
 	}
 	for _, cmd := range cmds {
 		in.fs.Dispatch(driver.Event{Kind: driver.EventTextCommand, ID: in.fs.ID, Text: cmd})
