@@ -34,9 +34,9 @@ type RateLimitError struct {
 
 func (e *RateLimitError) Error() string {
 	if wait := time.Until(e.Reset).Round(time.Second); wait > 0 {
-		return fmt.Sprintf("GitHub's rate limit is reached; try again in %v.", wait)
+		return fmt.Sprintf("GitHub's rate limit is reached; try again in %v", wait)
 	}
-	return "GitHub's rate limit is reached; try again in a minute."
+	return "GitHub's rate limit is reached; try again in a minute"
 }
 
 // searchRepos returns the 30 most-starred repositories GitHub finds for q, written in GitHub's search syntax, such as "language:go" or "nsgo in:name".
@@ -49,7 +49,11 @@ func searchRepos(ctx context.Context, q string) ([]Repo, error) {
 	req.Header.Set("Accept", "application/vnd.github+json")
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, err
+		// What failed, without the URL the client names it with.
+		if ue, ok := errors.AsType[*url.Error](err); ok {
+			err = ue.Err
+		}
+		return nil, fmt.Errorf("no answer from GitHub: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {

@@ -86,8 +86,8 @@ func TestRetry(t *testing.T) {
 	useTransport(t, unreachable{})
 	app := nsgotest.Start(t, Root)
 	app.WaitFor("id:problem", 10*time.Second)
-	if got := app.Find("id:problem").Text; !strings.Contains(got, "network is unreachable") {
-		t.Fatalf("the problem reads %q, want the transport's error", got)
+	if got := app.Find("id:problem").Text; got != "no answer from GitHub: network is unreachable" {
+		t.Fatalf("the problem reads %q, want the transport's error without the URL", got)
 	}
 
 	client.Transport = github

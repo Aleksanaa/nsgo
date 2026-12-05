@@ -63,9 +63,9 @@ func Root(cx *core.Scope) core.Node {
 			core.View{Style: core.Style{Padding: core.All(24), Gap: 16}, Children: []core.Node{
 				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12}, Children: []core.Node{
 					core.Text{Content: "{{.Name}}", Style: ui.TypeHeading.Merge(core.Style{FontSize: 28, LineHeight: 34})},
-					core.Show{When: repos.Loading, Then: func(*core.Scope) core.Node { return ui.Spinner{Label: "Searching", TestID: "loading"} }},
+					core.Show{When: repos.Loading, Then: func(*core.Scope) core.Node { return ui.Spinner{Size: 20, Label: "Searching", TestID: "loading"} }},
 				}},
-				core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: []core.Node{
+				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
 					core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
 						ui.Input{Value: draft.Get, OnChange: draft.Set, OnSubmit: func(string) { search() }, Placeholder: "Search repositories",
 							ReturnKeyType: core.ReturnKeySearch, AutoCapitalize: core.AutoCapitalizeNone, NoAutoCorrect: true, TestID: "query"},
