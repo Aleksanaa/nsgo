@@ -692,9 +692,11 @@ func sceneDidDisconnect(self objc.ID, _ objc.SEL, scene objc.ID) {
 }
 
 // discardScene follows the system discarding scene session id, as the user closes one of the app's windows: a further scene's tree ends, and runner's waits, windowless, for the next scene that connects, as the engine's own tree outlives the app's windows.
+//
+// UIKit may also discard the session of the scene that still shows, as iPadOS hands an app it killed the session it kept for it and drops that session as the scene connects: the window is the only one the app has, so letting it go would leave the app drawing nothing for good. That scene keeps its window and its tree, and shows on.
 func discardScene(id string) {
 	s := sceneSurface(id)
-	if s == nil {
+	if s == nil || s.window != 0 {
 		return
 	}
 	s.detach()

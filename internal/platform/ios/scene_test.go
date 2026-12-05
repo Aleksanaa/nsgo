@@ -203,6 +203,43 @@ func TestSceneDisconnectsWhileTheOtherRuns(t *testing.T) {
 	}
 }
 
+// TestDiscardingTheLiveSceneKeepsItShowing drops the session of the scene that shows, as iPadOS does with the session an app the user killed left, and checks that the app keeps that window, surface and tree, still taking presses, and that the scene it connects again shows the same tree rather than leaving the app windowless.
+func TestDiscardingTheLiveSceneKeepsItShowing(t *testing.T) {
+	var built, presses atomic.Int32
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		built.Add(1)
+		count := core.NewSignal(cx, 0)
+		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
+			core.View{TestID: "add", Style: core.Style{Width: core.Pt(160), Height: core.Pt(60), Background: core.RGB(0x3366cc)},
+				OnPress: func(core.PressEvent) { count.Update(func(n int) int { return n + 1 }); presses.Store(int32(count.Get())) }},
+			core.Text{TestID: "count", ContentFunc: func() string { return fmt.Sprint(count.Get()) }},
+		}}
+	})
+	app.WaitFor("id:add", sceneWait)
+	scenes := ios.ScenesForTest()
+	if len(scenes) == 0 {
+		t.Fatal("UIKit connected no scene")
+	}
+	first := scenes[0]
+	ios.DiscardSceneSessionForTest(first)
+	kept := first.Refresh()
+	if kept.Window != first.Window || kept.View != first.View || !kept.Surface || kept.Tree != first.Tree || !kept.Attached {
+		t.Fatalf("discarding the showing scene's session left %+v, was %+v", kept, first)
+	}
+	app.Press("id:add")
+	app.WaitUntil(sceneWait, func() bool { return presses.Load() == 1 })
+
+	// The scene connecting again, with the session UIKit gives it now, shows the tree it kept.
+	if keptEngine, shown := ios.SceneReconnectForTest(); !keptEngine || !shown {
+		t.Fatalf("the scene connecting again after its session was discarded kept the engine %v and showed %v", keptEngine, shown)
+	}
+	if n := built.Load(); n != 1 {
+		t.Fatalf("the app's root was built %d times, want once", n)
+	}
+	app.Press("id:add")
+	app.WaitUntil(sceneWait, func() bool { return presses.Load() == 2 })
+}
+
 // TestSceneStatusBarAndOrientationsArePerScene gives each scene's tree its own status bar, and the second a modal that keeps to portrait, and checks that each scene's root view controller answers UIKit with its own.
 func TestSceneStatusBarAndOrientationsArePerScene(t *testing.T) {
 	a := &sceneCounter{look: func(cx *core.Scope, n int32) []core.Node {

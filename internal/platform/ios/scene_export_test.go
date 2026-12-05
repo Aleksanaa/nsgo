@@ -264,6 +264,16 @@ func DisconnectSceneForTest(sc SceneForTest) (reconnect func()) {
 	}
 }
 
+// DiscardSceneSessionForTest tells the app the system discarded sc's session while its scene stays connected, as iPadOS does with the session it restores for an app the user killed.
+func DiscardSceneSessionForTest(sc SceneForTest) {
+	onMainSync(func() {
+		sessions := objc.ID(apple.Class("NSMutableSet")).Send(selNew).Send(sel("addObject:"), sc.Scene.Send(sel("session")))
+		app := objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication"))
+		app.Send(sel("delegate")).Send(sel("application:didDiscardSceneSessions:"), app, sessions)
+		sessions.Send(selRelease)
+	})
+}
+
 // PressInSceneForTest presses the middle of the view with testID in the tree sc shows, through sc's window.
 func PressInSceneForTest(sc SceneForTest, testID string) error {
 	var s *surface
