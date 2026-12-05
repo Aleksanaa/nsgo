@@ -5,6 +5,8 @@ package apple
 import (
 	"testing"
 	"unicode/utf16"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 func sliceUTF16Range(s string, start, end int) string {
@@ -35,6 +37,7 @@ func TestWordRangeAppleTokenizer(t *testing.T) {
 	// nor the whole run; which words it finds is the system's.
 	zh := "双击一个词会选中周围的一个词"
 	s, e := WordRange(zh, 0)
+	firstWordEnd := e
 	if s != 0 || e < 2 || e >= len([]rune(zh)) {
 		t.Errorf("Chinese word at 0 = %q, want a word of several characters", sliceUTF16Range(zh, s, e))
 	}
@@ -63,6 +66,14 @@ func TestWordRangeAppleTokenizer(t *testing.T) {
 		if got := sliceUTF16Range(tc.text, a, b); got != tc.want {
 			t.Errorf("WordRange(%q, %d) = %q, want %q", tc.text, tc.off, got, tc.want)
 		}
+	}
+
+	end := NextWord(zh, 0, 1)
+	if end != firstWordEnd || end <= driver.NextWord(zh, 0, 1) {
+		t.Errorf("native forward Chinese boundary = %d, want first dictionary word ending after the fallback boundary", end)
+	}
+	if got := NextWord(zh, end, -1); got != 0 || got == driver.NextWord(zh, end, -1) {
+		t.Errorf("native backward Chinese boundary = %d, want 0 (distinct from fallback)", got)
 	}
 
 	// NextWord stops where the script changes, whatever the dictionary splits.

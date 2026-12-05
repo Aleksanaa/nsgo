@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 	"unicode"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -517,13 +518,70 @@ func (v *Session) MoveWord(dir int, extend bool) {
 		v.setHead(SelectionPosNext(r, 1), extend, dir)
 		return
 	}
-	text := parent.TextBetween(0, parent.Content.Size, "", "￼")
+	text, atoms := wordText(parent)
 	nextWord := core.NextWord
 	if h := v.view(); h != nil && h.nextWord != nil {
 		nextWord = h.nextWord
 	}
-	next := nextWord(text, r.ParentOffset, dir)
-	v.setHead(r.Start(r.Depth)+next, extend, dir)
+	next := nextWord(text, atoms.textOffset(r.ParentOffset), dir)
+	v.setHead(r.Start(r.Depth)+atoms.docOffset(next), extend, dir)
+}
+
+type wordAtom struct {
+	doc, text, size int
+}
+
+type wordAtoms []wordAtom
+
+// wordText gives every non-text child one word boundary, even when its
+// document node occupies more than one position.
+func wordText(parent *Node) (string, wordAtoms) {
+	if parent.ChildCount() == 1 && parent.FirstChild().IsText() {
+		return parent.FirstChild().Text, nil
+	}
+	var text strings.Builder
+	var atoms wordAtoms
+	doc, offset := 0, 0
+	for _, child := range parent.Content.Content {
+		size := child.NodeSize()
+		if child.IsText() {
+			text.WriteString(child.Text)
+			offset += size
+		} else {
+			if size > 1 {
+				atoms = append(atoms, wordAtom{doc: doc, text: offset, size: size})
+			}
+			text.WriteRune('\ufffc')
+			offset++
+		}
+		doc += size
+	}
+	return text.String(), atoms
+}
+
+func (atoms wordAtoms) textOffset(doc int) int {
+	offset := doc
+	for _, a := range atoms {
+		if doc <= a.doc {
+			break
+		}
+		if doc < a.doc+a.size {
+			return a.text
+		}
+		offset -= a.size - 1
+	}
+	return offset
+}
+
+func (atoms wordAtoms) docOffset(text int) int {
+	offset := text
+	for _, a := range atoms {
+		if text <= a.text {
+			break
+		}
+		offset += a.size - 1
+	}
+	return offset
 }
 
 // setHead moves the head to pos.

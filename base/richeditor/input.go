@@ -367,18 +367,17 @@ func (v *rv) docEnd(dir int, extend bool) {
 // is that character's, as a native double click takes it.
 func (v *rv) wordAt(pt core.Point, pos int) (int, int) {
 	r := v.s.State().Doc.Resolve(pos)
-	parent := r.Parent()
-	text := parent.TextBetween(0, parent.Content.Size, "", "￼")
-	at := r.ParentOffset
+	text, atoms := wordText(r.Parent())
+	at := atoms.textOffset(r.ParentOffset)
+	start := r.Start(r.Depth)
 	if at > 0 {
 		prev, _ := utf8.DecodeLastRuneInString(text[:byteAt(text, at)])
-		if n := utf16Len(string(prev)); v.onRange(pt, pos-n, pos) {
+		if n := utf16Len(string(prev)); v.onRange(pt, start+atoms.docOffset(at-n), pos) {
 			at -= n
 		}
 	}
 	a, z := v.cx.WordRange(text, at)
-	start := r.Start(r.Depth)
-	return start + a, start + z
+	return start + atoms.docOffset(a), start + atoms.docOffset(z)
 }
 
 // onRange reports whether content point pt is on the characters from from to
@@ -464,11 +463,7 @@ func (v *rv) extendTo(pt core.Point) {
 		if v.press.unit == 2 {
 			a, z = v.wordAt(pt, pos)
 		}
-		if pos < from {
-			anchor, head = to, a
-		} else {
-			anchor, head = from, z
-		}
+		anchor, head = sweepSelection(from, to, a, z)
 	}
 	sel := TextSelectionBetween(st.Doc.Resolve(anchor), st.Doc.Resolve(head), 0)
 	if !sel.Eq(st.Selection) {

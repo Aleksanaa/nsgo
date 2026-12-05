@@ -82,7 +82,7 @@ func rectContains(r Rect2, pt core.Point, slop float64) bool {
 	return x >= r.X-slop && x <= r.X+r.Width+slop && y >= r.Y-slop && y <= r.Y+r.Height+slop
 }
 
-// sweepSelection is the selection a long-press sweep makes from the pressed word to the word under the finger: the pressed word and every word up to the finger's.
+// sweepSelection keeps the initial range and extends it to the target range.
 func sweepSelection(wordFrom, wordTo, atFrom, atTo int) (anchor, head int) {
 	switch {
 	case atTo > wordTo:

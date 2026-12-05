@@ -166,6 +166,29 @@ func TestViewWordBoundariesMixedCJKAndCode(t *testing.T) {
 	}
 }
 
+func TestMoveWordSkipsWholeInlineAtom(t *testing.T) {
+	extensions := append(richeditor.StarterKit(richeditor.StarterOptions{}), richeditor.Extension{
+		Name: "inlineAtom", Nodes: []richeditor.NodeSpec{{Name: "inlineAtom", Inline: true, Group: "inline", Atom: true, Content: "text*"}},
+	})
+	s, err := richeditor.NewSession(richeditor.SessionConfig{
+		Extensions: extensions,
+		JSON:       `{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"a"},{"type":"inlineAtom","content":[{"type":"text","text":"inside"}]},{"type":"text","text":" b"}]}]}`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := s.State()
+	s.Dispatch(st.Tr().SetSelection(richeditor.TextSelectionAt(st.Doc, 2, 2)))
+	s.MoveWord(1, false)
+	if got := s.State().Selection.Head(); got != 10 {
+		t.Fatalf("forward over atom = %d, want 10", got)
+	}
+	s.MoveWord(-1, false)
+	if got := s.State().Selection.Head(); got != 2 {
+		t.Fatalf("backward over atom = %d, want 2", got)
+	}
+}
+
 func selected(s *richeditor.Session) string {
 	sel := s.State().Selection
 	return s.State().Doc.TextBetween(sel.From(), sel.To(), "\n", "")

@@ -61,6 +61,15 @@ func TestWordRangeFallbackCases(t *testing.T) {
 }
 
 func TestNextWordFallbackCases(t *testing.T) {
+	t.Run("standalone underscores", func(t *testing.T) {
+		if got := NextWord("a ___ b", 1, 1); got != 5 {
+			t.Fatalf("forward = %d, want 5", got)
+		}
+		if got := NextWord("a ___ b", 6, -1); got != 2 {
+			t.Fatalf("backward = %d, want 2", got)
+		}
+	})
+
 	t.Run("forward skips emoji and space", func(t *testing.T) {
 		if got := NextWord("a😀 word", 1, 1); got != 8 {
 			t.Fatalf("got %d, want 8", got)

@@ -129,7 +129,7 @@ func WordRangeWith(text string, offset int, tokenAt func(segment string, localUT
 
 // NextWordWith returns the UTF-16 offset of the next word boundary from offset
 // going forward (dir > 0) or backward (dir < 0), using eachToken to yield
-// UTF-16 token ranges within each text segment.
+// nonoverlapping UTF-16 token ranges in order within each text segment.
 func NextWordWith(text string, offset int, dir int, eachToken func(segment string, yield func(start, end int) bool) bool) int {
 	total := utf16Len(text)
 	if total == 0 {
@@ -172,11 +172,20 @@ func NextWordWith(text string, offset int, dir int, eachToken func(segment strin
 		chunks = append(chunks, chunk{startB: sb, endB: b, startU: su, endU: u})
 	}
 
-	runTokens := func(segment string, yield func(start, end int) bool) {
-		if eachToken != nil && eachToken(segment, yield) {
+	runTokens := func(segment string, yield func(start int, token string) bool) {
+		b, u := 0, 0
+		visit := func(start, end int) bool {
+			b += byteOffset(segment[b:], start-u)
+			last := b + byteOffset(segment[b:], end-start)
+			token := segment[b:last]
+			b, u = last, end
+			return yield(start, token)
+		}
+		if eachToken != nil && eachToken(segment, visit) {
 			return
 		}
-		uax29EachToken(segment, yield)
+		b, u = 0, 0
+		uax29EachToken(segment, visit)
 	}
 
 	if dir > 0 {
@@ -192,17 +201,7 @@ func NextWordWith(text string, offset int, dir int, eachToken func(segment strin
 			}
 			segment := text[c.startB:c.endB]
 			found := -1
-			runTokens(segment, func(ts, te int) bool {
-				if c.startU+te <= offset {
-					return true
-				}
-				tbStart := byteOffset(segment, ts)
-				tbEnd := byteOffset(segment, te)
-				if tbStart >= tbEnd {
-					return true
-				}
-				tok := segment[tbStart:tbEnd]
-				subU := ts
+			runTokens(segment, func(subU int, tok string) bool {
 				splitCodePunct(tok, func(sb, se int) bool {
 					part := tok[sb:se]
 					partU := utf16Len(part)
@@ -238,17 +237,10 @@ func NextWordWith(text string, offset int, dir int, eachToken func(segment strin
 		}
 		segment := text[c.startB:c.endB]
 		best := -1
-		runTokens(segment, func(ts, te int) bool {
-			if c.startU+ts >= offset {
+		runTokens(segment, func(subU int, tok string) bool {
+			if c.startU+subU >= offset {
 				return false
 			}
-			tbStart := byteOffset(segment, ts)
-			tbEnd := byteOffset(segment, te)
-			if tbStart >= tbEnd {
-				return true
-			}
-			tok := segment[tbStart:tbEnd]
-			subU := ts
 			splitCodePunct(tok, func(sb, se int) bool {
 				startU := c.startU + subU
 				part := tok[sb:se]
@@ -289,7 +281,7 @@ func isHorizontalSpace(r rune) bool {
 
 func isWordToken(s string) bool {
 	for _, r := range s {
-		if r == AttachmentRune || unicode.IsLetter(r) || unicode.IsNumber(r) {
+		if r == AttachmentRune || r == '_' || unicode.IsLetter(r) || unicode.IsNumber(r) {
 			return true
 		}
 	}
