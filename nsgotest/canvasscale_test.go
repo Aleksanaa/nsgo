@@ -41,7 +41,8 @@ func TestCanvasResolutionScaleReplaysWithoutDrawing(t *testing.T) {
 	if v.ResolutionScale != 1 || v.Drawing.Resolution != 0 {
 		t.Fatalf("unset scale = %v (drawing %v), want 1 (0)", v.ResolutionScale, v.Drawing.Resolution)
 	}
-	ops := v.Drawing.Ops
+	before := v.Drawing
+	ops := before.Ops
 
 	app.Post(func() { scale.Set(0.5); sampling.Set(core.ImageSamplingNearest) })
 	app.Settle()
@@ -51,6 +52,9 @@ func TestCanvasResolutionScaleReplaysWithoutDrawing(t *testing.T) {
 	}
 	if v.ResolutionScale != 0.5 || v.CanvasSampling != core.ImageSamplingNearest || &v.Drawing.Ops[0] != &ops[0] {
 		t.Fatalf("scale %v, sampling %v, want 0.5 nearest over the same ops", v.ResolutionScale, v.CanvasSampling)
+	}
+	if before.Resolution != 0 || before.Upscale != core.ImageSamplingSmooth {
+		t.Fatalf("initial drawing now has scale %v and sampling %v", before.Resolution, before.Upscale)
 	}
 	if got := app.CanvasScale("scene"); got != 1.5 {
 		t.Fatalf("CanvasScale = %v, want 3 × 0.5", got)

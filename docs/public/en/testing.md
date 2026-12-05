@@ -114,7 +114,9 @@ Put NSGo's flags before the directory: `nsgo test -target web ./app`.
 
 ## Drawings without a window
 
-`nsgotest.Render` turns a canvas's recorded drawing into an image, without a window, to compare pixels:
+`View.Drawing` is a read-only snapshot of a canvas's recorded drawing. `View.Ops` has the operations with animated arguments applied. Save either field (or `Drawing.Ops`) before a step to compare it with the latest frame afterward; saved values stay valid after redraws or when the canvas unmounts.
+
+`nsgotest.Render` turns a recorded drawing into an image without a window, to compare pixels:
 
 ```go
 img, err := nsgotest.Render(app.Find("id:score").Drawing, core.Size{Width: 600, Height: 800}, 2)

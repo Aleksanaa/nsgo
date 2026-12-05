@@ -83,6 +83,8 @@ Android native key steps wait for asynchronous consume continuations; `OnKeyDown
 
 `View.Style` and `View.Animated` use owned `nsgotest.ViewStyle` and `nsgotest.AnimatedValues` records. Read `app.Animated(selector)` for the style with bound values applied; geometry and animation policy helpers keep their existing behavior.
 
+For a canvas, save `View.Drawing` before a step to keep its read-only recording, or `View.Ops` to keep the operations with animated arguments applied. Saved values stay valid across redraws and unmounting.
+
 Use `app.Window` and `nsgotest.WindowAction` constants such as `nsgotest.WindowSetConstraints` to assert what the app asked of its main window. In headless tests, `app.Shares` records the files, text and anchor of each share request. Use `View.Web` to check a web view’s recorded settings, and `View.WebCommands` with `nsgotest.WebCommandKind` constants to check its requests.
 
 For a headless platform report no step provides, `app.Report` takes an owned `nsgotest.Event`; optional `nsgotest.TouchGeometry` supplies native hit targets and local positions. Reports copy their collections and geometry while retaining `Data` payload identity.

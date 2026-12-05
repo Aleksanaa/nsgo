@@ -859,6 +859,7 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 		a.held = nil
 		a.heldButtons = nil
 		a.root.Dispose()
+		a.releaseSurfaceDrawings()
 		unbindGamepads()
 	})
 	a.seed()

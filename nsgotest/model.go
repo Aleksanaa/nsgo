@@ -90,11 +90,13 @@ type View struct {
 	modalInsets    *driver.Edges
 	presented      bool
 	modalDismissed bool
-	// Drawing is a canvas's last drawing, and Ops its operations as the
-	// platform plays them now, with the values of the animated nodes its
-	// arguments are bound to.
+	// Drawing is a read-only snapshot of a canvas's last recorded drawing.
+	// Ops are its read-only operations as played, with bound animation values
+	// applied. Saved drawings and operation slices remain valid across steps,
+	// redraws and unmounting.
 	Drawing *driver.Drawing
 	Ops     []driver.DrawOp
+	drawing *driver.Drawing // retained source for comparing buffers on the next mount
 	// ResolutionScale is what a canvas's Canvas.ResolutionScale
 	// multiplies the pixels per point it is drawn at by, within (0, 1],
 	// and CanvasSampling how its pixels stretch to its box; CanvasScale
@@ -300,14 +302,18 @@ func (a *App) drawCanvas(v *View, d *driver.Drawing) {
 	if v == nil {
 		return
 	}
-	if v.Drawing != d {
+	if v.drawing != d {
 		d.Retain()
-		v.Drawing.Release()
-		v.Drawing = d
+		v.Drawing = driver.SnapshotDrawing(d, v.drawing, v.Drawing)
+		v.drawing.Release()
+		v.drawing = d
 	}
 	v.ResolutionScale, v.CanvasSampling = float32(d.ResolutionScale()), d.Upscale
-	a.anim.BindCanvas(v.ID, d.Slots)
-	v.Ops = slices.Clone(a.anim.CanvasOps(v.ID, d))
+	a.anim.BindCanvas(v.ID, v.Drawing.Slots)
+	v.Ops = v.Drawing.Ops
+	if len(v.Drawing.Slots) != 0 {
+		v.Ops = slices.Clone(a.anim.CanvasOps(v.ID, v.Drawing))
+	}
 	pass := a.canvasImageUse
 	for i := range d.Ops {
 		if img := d.Image(&d.Ops[i]); img != nil {
@@ -331,8 +337,8 @@ func (a *App) drawCanvas(v *View, d *driver.Drawing) {
 		}
 	}
 	v.Children = kept
-	for i := range d.Nodes {
-		n := &d.Nodes[i]
+	for i := range v.Drawing.Nodes {
+		n := &v.Drawing.Nodes[i]
 		child := &View{Kind: KindView, Parent: v, Frame: n.Bounds, Node: n,
 			Style: ViewStyle{Opacity: 1},
 			Props: viewProps(driver.CanvasNodeViewProps(*n))}
@@ -343,10 +349,23 @@ func (a *App) drawCanvas(v *View, d *driver.Drawing) {
 	}
 }
 
+func (v *View) releaseDrawing() {
+	v.drawing.Release()
+	v.drawing, v.Drawing = nil, nil
+}
+
 func (a *App) releaseDrawings() {
 	for _, v := range a.views {
-		v.Drawing.Release()
-		v.Drawing = nil
+		v.releaseDrawing()
+	}
+}
+
+func (a *App) releaseSurfaceDrawings() {
+	a.releaseDrawings()
+	for _, s := range a.surfaceModels {
+		if s.model != a {
+			s.model.releaseDrawings()
+		}
 	}
 }
 
@@ -613,8 +632,7 @@ func (a *App) apply(b *driver.MountBatch) {
 			created[it.ID] = true
 		case driver.ItemDelete:
 			if v != nil {
-				v.Drawing.Release()
-				v.Drawing = nil
+				v.releaseDrawing()
 				if v.Kind == KindModal {
 					a.cancelModalPresent(it.ID)
 					if !v.modalDismissed {

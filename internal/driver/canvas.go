@@ -101,6 +101,42 @@ func (d *Drawing) InUse() bool {
 	return d != nil && d.lease != nil && d.lease.Load() > 0
 }
 
+// SnapshotDrawing returns a read-only recording that does not keep a pool
+// lease. While d and previous are retained, their shared buffers can reuse
+// the corresponding owned slices of snapshot, the snapshot of previous.
+// Resources referenced by the recording (meshes, pixel frames, etc.) are
+// already immutable after handoff; the pool only reuses the recording slices.
+func SnapshotDrawing(d, previous, snapshot *Drawing) *Drawing {
+	if d == previous {
+		return snapshot
+	}
+	if d.lease == nil {
+		return d
+	}
+	if previous == nil {
+		previous, snapshot = &Drawing{}, &Drawing{}
+	}
+	return &Drawing{
+		Ops:        drawingSnapshotSlice(d.Ops, previous.Ops, snapshot.Ops),
+		Images:     drawingSnapshotSlice(d.Images, previous.Images, snapshot.Images),
+		Sprites:    drawingSnapshotSlice(d.Sprites, previous.Sprites, snapshot.Sprites),
+		Slots:      drawingSnapshotSlice(d.Slots, previous.Slots, snapshot.Slots),
+		Nodes:      drawingSnapshotSlice(d.Nodes, previous.Nodes, snapshot.Nodes),
+		ViewPaints: drawingSnapshotSlice(d.ViewPaints, previous.ViewPaints, snapshot.ViewPaints),
+		Resolution: d.Resolution,
+		Upscale:    d.Upscale,
+		text:       d.text,
+		shaded:     d.shaded,
+	}
+}
+
+func drawingSnapshotSlice[T any](src, previous, snapshot []T) []T {
+	if len(src) > 0 && len(src) == len(previous) && &src[0] == &previous[0] {
+		return snapshot
+	}
+	return slices.Clone(src)
+}
+
 // RetainBatchDrawings retains every canvas drawing carried by b.
 func RetainBatchDrawings(b *MountBatch) {
 	if b == nil {

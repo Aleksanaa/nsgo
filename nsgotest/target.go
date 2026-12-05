@@ -330,7 +330,7 @@ func (a *App) startTarget(view func(cx *core.Scope) core.Node, fn func(app *core
 		t.releaseHeld()
 		a.root.Dispose()
 		t.releaseUpdates()
-		a.releaseDrawings()
+		a.releaseSurfaceDrawings()
 	})
 	a.seed()
 	a.anim = driver.NewAnimator(func(driver.Event) {})
