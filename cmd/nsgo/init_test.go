@@ -21,7 +21,7 @@ func TestInitTemplates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	kinds := slices.Concat(templates, goModuleTemplates)
+	kinds := slices.Concat(templates, nsgoTemplates)
 	for _, kind := range kinds {
 		t.Run(kind, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "app")
@@ -88,9 +88,6 @@ func TestInitTemplates(t *testing.T) {
 		})
 	}
 }
-
-// goModuleTemplates are the module templates this checkout holds, whose app is Go's.
-var goModuleTemplates = []string{"server-todolist"}
 
 // A module template written into a module that already builds NSGo apps imports its packages by their path there, and go get adds the modules it imports, so the app vets with no other command and the rest of the module is left untidied.
 func TestInitServerTemplateIntoAnEnclosingModule(t *testing.T) {
@@ -167,7 +164,7 @@ func TestInitModuleTemplateNamesTheImportsItLacks(t *testing.T) {
 	}
 }
 
-// missingImports reads the Go files the go command builds, leaving out what the standard library, the module itself, NSGo and the modules it requires provide.
+// missingImports reads only the Go files init wrote that the go command builds, leaving out what the standard library, the module itself, NSGo and the modules it requires provide.
 func TestMissingImports(t *testing.T) {
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
@@ -180,12 +177,59 @@ func TestMissingImports(t *testing.T) {
 		"app/nested/go.mod":   "module example.com/nested\n",
 		"app/nested/n.go":     "package n\n\nimport \"github.com/skipped/nested\"\n",
 		"app/broken.go":       "package main\n\nimport (\n",
+		"app/unwritten.go":    "package main\n\nimport \"github.com/skipped/unwritten\"\n",
 		"app/notes/README.md": "import \"github.com/skipped/markdown\"\n",
+		"gen/gen.go":          "//go:build ignore\n\npackage main\n\nimport \"github.com/skipped/elsewhere\"\n",
 	})
-	got, err := missingImports(t.Context(), filepath.Join(dir, "app"), filepath.Join(dir, "go.mod"))
+	written := []string{"main.go", "main_test.go", filepath.Join("x", "x.go"), filepath.Join("testdata", "t.go"), filepath.Join("_skip", "s.go"), filepath.Join("nested", "n.go"), "broken.go"}
+	got, err := missingImports(t.Context(), filepath.Join(dir, "app"), filepath.Join(dir, "go.mod"), written)
 	if want := []string{"github.com/a/b", "github.com/a/b/c"}; err != nil || !slices.Equal(got, want) {
 		t.Errorf("missingImports = %q, %v; want %q", got, err, want)
 	}
+	if got, err := missingImports(t.Context(), filepath.Join(dir, "app"), filepath.Join(dir, "go.mod"), nil); err != nil || got != nil {
+		t.Errorf("missingImports of no files = %q, %v; want nothing", got, err)
+	}
+}
+
+// go get adding a module template's imports to a vendored enclosing module vendors them too, so the app builds from vendor/.
+func TestInitModuleTemplateVendorsWhatItAdds(t *testing.T) {
+	proxy := t.TempDir()
+	addNSGoVersion(t, proxy, "v0.99.0", stubNSGoMod, stubNSGo)
+	addTemplateVersion(t, proxy, "example.com/lib", "v1.0.0", map[string][]byte{"../pkg/pkg.go": []byte("package pkg\n")})
+	offlineInit(t, "v0.99.0", "file://"+filepath.ToSlash(proxy))
+	t.Setenv("GOWORK", "off")
+	parent := t.TempDir()
+	writeFiles(t, parent, map[string]string{
+		"go.mod":   "module example.com/apps\n\ngo 1.27.4\n\nrequire github.com/nsgo-dev/nsgo v0.99.0\n\ntool github.com/nsgo-dev/nsgo/cmd/nsgo\n",
+		"tools.go": "package apps\n\nimport _ \"github.com/nsgo-dev/nsgo/core\"\n",
+	})
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("go", args...)
+		cmd.Dir = parent
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("go %s: %v\n%s", strings.Join(args, " "), err, out)
+		}
+	}
+	run("mod", "tidy")
+	run("mod", "vendor")
+	tmpl := t.TempDir()
+	writeFiles(t, tmpl, map[string]string{
+		"nsgo.yaml": "name: {{.Name}}\nid: {{.ID}}\nversion: 0.1.0\n",
+		"main.go":   "package main\n\nimport _ \"example.com/lib/pkg\"\n\nfunc main() {}\n",
+	})
+	src, err := os.OpenRoot(tmpl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer src.Close()
+	if err := writeTemplate(t.Context(), filepath.Join(parent, "app"), "x", src, initData{"App", "dev.nsgo.app", "", "app"}, filepath.Join(parent, "go.mod"), "v0.99.0"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(parent, "vendor", "example.com", "lib", "pkg", "pkg.go")); err != nil {
+		t.Errorf("vendor/ lacks the module init added: %v", err)
+	}
+	run("vet", "-mod=vendor", "./app")
 }
 
 // TestInitTestsAssumeNoStartingCount keeps the scaffolding tests from

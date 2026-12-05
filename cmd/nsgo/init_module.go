@@ -155,7 +155,13 @@ func writeTemplate(ctx context.Context, dir, kind string, src *os.Root, data ini
 		return err
 	}
 	newModule := slices.ContainsFunc(files, func(f moduleTemplateFile) bool { return f.name == "go.mod" })
-	return completeModule(ctx, dir, enclosing, newModule, version)
+	var goFiles []string
+	for _, f := range files {
+		if !f.dir && strings.HasSuffix(f.name, ".go") {
+			goFiles = append(goFiles, f.name)
+		}
+	}
+	return completeModule(ctx, dir, enclosing, newModule, version, goFiles)
 }
 
 // enclosingPackagePath is the import path of dir in the module whose go.mod is enclosing.
