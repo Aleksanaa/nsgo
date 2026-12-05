@@ -88,12 +88,22 @@ func (t *Tree) mountScreen(cx *Scope, parent *node, s Screen) {
 	n.ownExtra().screen = sn
 	t.setClasses(n, s.Class)
 	t.bindStyle(cx, n, fill.Merge(s.Style), s.StyleFunc)
-	n.setProps(driver.ViewProps{Label: s.Title, TestID: s.TestID})
-	if s.TitleFunc != nil {
+	// The screen is a named container, not a single accessibility element.
+	n.setProps(driver.ViewProps{Role: driver.RoleGroup, Label: s.Title, TestID: s.TestID})
+	if s.TitleFunc != nil || s.HeaderBackTitleFunc != nil {
 		cx.renderEffect(func() {
-			sn.title = s.TitleFunc()
-			n.ownProps().Label = sn.title
+			backTitle := sn.backTitle()
+			if s.TitleFunc != nil {
+				sn.title = s.TitleFunc()
+				n.ownProps().Label = sn.title
+			}
+			if s.HeaderBackTitleFunc != nil {
+				sn.screen.HeaderBackTitle = s.HeaderBackTitleFunc()
+			}
 			t.touch(n)
+			if sn.native && sn.backTitle() != backTitle {
+				t.markNextScreen(n)
+			}
 		})
 	}
 	if s.NoPopOnBackFunc != nil || s.NoPopOnSwipeFunc != nil {
@@ -453,6 +463,25 @@ func (t *Tree) topOverlap(n *node) Points {
 	return max(top-y, 0)
 }
 
+func (s *screenNode) backTitle() string {
+	return cmpOr(s.screen.HeaderBackTitle, s.title)
+}
+
+// markNextScreen updates the screen whose native back button points to n.
+func (t *Tree) markNextScreen(n *node) {
+	if n.screen.stack == nil || n.screen.popped {
+		return
+	}
+	after := false
+	for _, c := range n.screen.stack.flatChildren() {
+		if after && c.screen != nil && !c.screen.popped && !c.deleted {
+			t.mark(c)
+			return
+		}
+		after = after || c == n
+	}
+}
+
 // screenConfig is what screen n tells the platform of its system header.
 func (t *Tree) screenConfig(n *node) driver.ScreenConfig {
 	sn := n.screen
@@ -498,10 +527,7 @@ func (t *Tree) screenConfig(n *node) driver.ScreenConfig {
 		}
 		if below != nil {
 			c.CanGoBack = true
-			c.BackTitle = below.screen.screen.HeaderBackTitle
-			if c.BackTitle == "" {
-				c.BackTitle = below.screen.title
-			}
+			c.BackTitle = below.screen.backTitle()
 		}
 	}
 	return c

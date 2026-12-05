@@ -118,8 +118,10 @@ func (v *view) setLabel(label string) {
 	if label == v.props.Label {
 		return
 	}
+	wasNamed := v.props.Label != ""
 	v.props.Label = label
-	if switchViewOf(v.component) != 0 {
+	// Empty and nonempty labels can change whether a plain view is a leaf.
+	if wasNamed != (label != "") || switchViewOf(v.component) != 0 {
 		v.updateAccessibility()
 	}
 	v.announceLive(label)

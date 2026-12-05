@@ -30,6 +30,7 @@ On iOS and Android, the system draws the header, its back button and its transit
 - A page's own `Header` replaces the title, such as with a search field.
 - `HeaderLargeTitle` shows a large title that collapses as the page scrolls.
 - `HeaderTitleStyle` sets the title's font.
+- Use `TitleFunc` for a title that changes. The next page's system back button uses that title unless you give this page a `HeaderBackTitle` or `HeaderBackTitleFunc`.
 - `cx.OnBackPress` runs before going back, for unsaved changes. `NoPopOnSwipe` turns off iOS's swipe back.
 
 ## Full screen

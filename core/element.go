@@ -1116,11 +1116,13 @@ type Screen struct {
 	HeaderLargeTitle bool
 	// HeaderBackHidden hides the back button.
 	HeaderBackHidden bool
-	// HeaderBackTitle labels the back button leading back to this screen;
-	// its title by default.
-	HeaderBackTitle string
-	HeaderStyle     Style
-	HeaderStyleFunc func() Style
+	// HeaderBackTitle labels the system back button leading back to this
+	// screen; an empty label uses the screen's title. HeaderBackTitleFunc
+	// replaces the static label and follows the state it reads.
+	HeaderBackTitle     string
+	HeaderBackTitleFunc func() string
+	HeaderStyle         Style
+	HeaderStyleFunc     func() Style
 	// HeaderTitleStyle and HeaderLargeTitleStyle set the system header's compact and expanded title fonts: FontFamily, FontSize, FontWeight and FontStyle. Unset fields keep the platform's defaults. The Func forms merge over their static styles as the graph changes.
 	HeaderTitleStyle, HeaderLargeTitleStyle         Style
 	HeaderTitleStyleFunc, HeaderLargeTitleStyleFunc func() Style
