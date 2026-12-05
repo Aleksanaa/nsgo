@@ -76,8 +76,9 @@
 | Windows | Direct2D ve DirectWrite | Çalışıyor |
 | Linux | GTK 4, Pango ve Cairo | Çalışıyor |
 | Web | WebAssembly üzerinden DOM öğeleri | Çalışıyor |
-| HarmonyOS | ArkUI | Önizleme |
+| HarmonyOS | ArkUI | Deneysel |
 | WeChat, QQ, Alipay ve Douyin mini programları | Her platformun kendi görünümleri | Deneysel, 2 MB sınırları içinde |
+| WeChat ve Douyin mini oyunları | Go’nun görünümleri çizdiği bir tuval | Deneysel |
 
 Uygulamalar ayrıca mevcut iOS, Android, Go masaüstü ve web uygulamalarının içine de gömülebilir. [ARCHITECTURE.md](../../ARCHITECTURE.md#platforms) her hedefin sistemine nasıl ulaştığını açıklar.
 

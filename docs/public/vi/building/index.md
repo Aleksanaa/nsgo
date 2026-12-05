@@ -9,7 +9,7 @@ order: 30
 go tool nsgo build
 ```
 
-`build` tạo gói phát hành đã lược bỏ thông tin gỡ lỗi (stripped) cho từng nền tảng đích được liệt kê trong `nsgo.yaml`, đặt vào `dist/<name>-<version>-<target>`: tệp `.app`, `.ipa`, `.apk`, thư mục cho Windows và Linux, hoặc một trang web. `-target` thay thế danh sách đích, và `all` có nghĩa là mọi nền tảng chỉ cần Go và Xcode; hãy thêm `android_x64` khi đã cài Android NDK, và `miniprogram`, hoặc riêng `miniprogram_wechat`, `miniprogram_qq`, `miniprogram_alipay` hay `miniprogram_douyin`, cho [mini program](../localization.md), cũng như `harmonyos` cho bản xem trước [HarmonyOS](../localization.md). `-run` khởi chạy gói đã xây dựng cho máy hiện tại, hoặc cài đặt lên iPhone, trình giả lập hay thiết bị Android được chỉ định bởi `-device`.
+`build` tạo gói phát hành đã lược bỏ thông tin gỡ lỗi (stripped) cho từng nền tảng đích được liệt kê trong `nsgo.yaml`, đặt vào `dist/<name>-<version>-<target>`: tệp `.app`, `.ipa`, `.apk`, thư mục cho Windows và Linux, hoặc một trang web. `-target` thay thế danh sách đích, và `all` có nghĩa là mọi nền tảng chỉ cần Go và Xcode; hãy thêm `android_x64` khi đã cài Android NDK, và `miniprogram`, hoặc riêng `miniprogram_wechat`, `miniprogram_qq`, `miniprogram_alipay` hay `miniprogram_douyin`, cho [mini program](../extensions.md), `minigame`, hoặc riêng `minigame_wechat` hay `minigame_douyin`, cho [mini game](../extensions.md), cũng như `harmonyos` cho [HarmonyOS](../extensions.md), tất cả đều ở mức thử nghiệm. `-run` khởi chạy gói đã xây dựng cho máy hiện tại, hoặc cài đặt lên iPhone, trình giả lập hay thiết bị Android được chỉ định bởi `-device`.
 
 Mọi tệp dùng để phân phối đều nằm trong `dist/releases`, thư mục duy nhất bạn cần quan tâm:
 

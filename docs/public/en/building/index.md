@@ -9,7 +9,7 @@ order: 30
 nsgo build
 ```
 
-`build` writes a stripped release package for each target `nsgo.yaml` lists, into `dist/<name>-<version>-<target>`: an `.app`, an `.ipa`, an `.apk`, Windows' and Linux's directories, or a web site. `-target` replaces the list, and `all` means every target that needs only Go and Xcode; add `android_x64` when an Android NDK is installed, and `miniprogram`, or `miniprogram_wechat`, `miniprogram_qq`, `miniprogram_alipay` or `miniprogram_douyin` alone, for [mini programs](../extensions.md), `minigame`, or `minigame_wechat` or `minigame_douyin` alone, for [mini games](../extensions.md), and `harmonyos` for a [HarmonyOS](../extensions.md) preview. `-run` starts the package built for this machine, or installs it on the iPhone, simulator or Android device `-device` picks.
+`build` writes a stripped release package for each target `nsgo.yaml` lists, into `dist/<name>-<version>-<target>`: an `.app`, an `.ipa`, an `.apk`, Windows' and Linux's directories, or a web site. `-target` replaces the list, and `all` means every target that needs only Go and Xcode; add `android_x64` when an Android NDK is installed, and `miniprogram`, or `miniprogram_wechat`, `miniprogram_qq`, `miniprogram_alipay` or `miniprogram_douyin` alone, for [mini programs](../extensions.md), `minigame`, or `minigame_wechat` or `minigame_douyin` alone, for [mini games](../extensions.md), and `harmonyos` for [HarmonyOS](../extensions.md), all experimental. `-run` starts the package built for this machine, or installs it on the iPhone, simulator or Android device `-device` picks.
 
 Everything to hand out lands in `dist/releases`, the only directory to look in:
 

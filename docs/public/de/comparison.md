@@ -10,7 +10,7 @@ Der Platz von NSGo unter den UI-Frameworks ergibt sich aus drei Entscheidungen: 
 
 | Framework | Sprache | Zeichnet mit | Zielplattformen |
 | --- | --- | --- | --- |
-| NSGo | Go; TSX ([NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx)) | Den Views der jeweiligen Plattform | iOS, App Clips, tvOS, watchOS, Android, macOS, Windows, Linux, Web; Mini-Programme (experimentell) |
+| NSGo | Go; TSX ([NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx)) | Den Views der jeweiligen Plattform | iOS, App Clips, tvOS, watchOS, Android, macOS, Windows, Linux, Web; HarmonyOS, Mini-Programme und Mini-Spiele (experimentell) |
 | [NSH](https://nsh.dev) | Rust, TSX | Den Views der jeweiligen Plattform | iOS, Android, macOS, Windows, Linux, Web, GPUI-Apps, Terminals; HarmonyOS und WeChat-Mini-Programme über Community-Plattformen |
 | [MyGo](https://github.com/egoist/mygo) | Go, Webseiten | Einem eigenen GPU-Renderer oder dem System-WebView | macOS, Windows, Linux, Web |
 | [Fyne](https://fyne.io), [Gio](https://gioui.org) | Go | Einem eigenen Renderer | Desktops, Smartphones, Web |
@@ -32,7 +32,7 @@ Der Platz von NSGo unter den UI-Frameworks ergibt sich aus drei Entscheidungen: 
 - **Jede Plattform von einem Mac aus.** Ein Mac mit Go und Xcode cross-kompiliert für jede Zielplattform: kein NDK, kein Android SDK, kein JDK, kein GTK und keine Windows-Toolchain nötig.
 - **Alle Release-Dateien mit einem Befehl.** `nsgo build` erzeugt ein signiertes, notarisiertes Disk-Image für macOS, einen signierten Windows-Installer, deb- und Arch-Pakete sowie ein AppImage, Pakete für den Mac App Store, den Microsoft Store, Google Play und Flathub sowie Installationsskripte für GitHub-Releases ([Bauen und Ausliefern](building/index.md)).
 - **Plattformeigene Updates.** Unter macOS lädt, verifiziert und installiert Sparkle die nächste Version, unter Windows WinSparkle; unter Linux und Android findet die App das Update und öffnet die zugehörige Release-Seite; unter iOS übernimmt das der App Store. Wurde eine App über einen Store installiert, bleibt das Update diesem Store überlassen ([Updates](building/publishing.md#updates)).
-- **Jede Plattform.** Smartphones, Tablets, Fernseher, Uhren, Desktops und das Web teilen sich eine Engine und eine API – zusammen mit iOS App Clips, iPhone- und Mac-Widgets sowie experimentell Mini-Programmen für WeChat, QQ, Alipay und Douyin.
+- **Jede Plattform.** Smartphones, Tablets, Fernseher, Uhren, Desktops und das Web teilen sich eine Engine und eine API – zusammen mit iOS App Clips, iPhone- und Mac-Widgets sowie experimentell HarmonyOS, Mini-Programmen für WeChat, QQ, Alipay und Douyin und Mini-Spielen für WeChat und Douyin.
 - **Einbetten.** Eine NSGo-App lässt sich als View in eine bestehende iOS-, Android-, Go-Desktop- oder Web-App einbetten, um eine Anwendung Bildschirm für Bildschirm zu migrieren ([Einbetten](embedding.md)).
 - **Schneller Entwicklungszyklus.** Das Speichern einer Go-Datei baut die App neu und startet sie neu; Build-Fehler und Panics beim Rendern werden direkt über der App angezeigt ([Ausführen und Debuggen](debugging.md)).
 - **Ein einziger Testsatz für überall.** Tests finden und bedienen Steuerelemente anhand von Text oder Rolle genau wie Nutzerinnen und Nutzer – blitzschnell ohne Fenster oder unverändert in echten Fenstern auf jeder Zielplattform mit plattformeigener Eingabe und Screenshots ([Tests](testing.md)).

@@ -76,8 +76,9 @@
 | Windows | Direct2D и DirectWrite | Работает |
 | Linux | GTK 4, Pango и Cairo | Работает |
 | Web | Элементы DOM из WebAssembly | Работает |
-| HarmonyOS | ArkUI | Предпросмотр |
+| HarmonyOS | ArkUI | Экспериментально |
 | Мини-программы WeChat, QQ, Alipay и Douyin | Представления каждой платформы | Экспериментально, в пределах их лимита в 2 МБ |
+| Мини-игры WeChat и Douyin | Холст, на котором Go рисует представления | Экспериментально |
 
 Приложения также встраиваются в собственные iOS-, Android-, десктопные Go- и веб-приложения. [ARCHITECTURE.md](../../ARCHITECTURE.md#platforms) описывает, как каждая целевая платформа обращается к своей системе.
 

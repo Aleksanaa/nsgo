@@ -4,7 +4,7 @@ description: What NSGo is, what it runs on and how it works.
 order: 1
 ---
 
-NSGo is a cross-platform native UI framework written in Go. You write an app once, in Go, and it runs on iOS and its App Clips, tvOS, watchOS, Android, macOS, Windows, Linux and the web, drawn by each platform's own views. Go apps also run in WeChat, QQ, Alipay and Douyin mini programs, experimentally: the platforms hold an app to 2 MB, which larger apps exceed. HarmonyOS runs Go apps as a preview, drawn by ArkUI.
+NSGo is a cross-platform native UI framework written in Go. You write an app once, in Go, and it runs on iOS and its App Clips, tvOS, watchOS, Android, macOS, Windows, Linux and the web, drawn by each platform's own views. Go apps also run, experimentally, on HarmonyOS, drawn by ArkUI, in WeChat, QQ, Alipay and Douyin mini programs, which hold an app to 2 MB that larger apps exceed, and as WeChat and Douyin mini games.
 
 ## What you write
 

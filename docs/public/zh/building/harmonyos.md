@@ -1,6 +1,6 @@
 ---
 title: 鸿蒙
-description: 构建 Go 应用的鸿蒙预览版，并为 HAP 签名。
+description: 构建 Go 应用的鸿蒙版本，并为 HAP 签名。
 group: 构建与发布
 order: 40
 ---
@@ -13,7 +13,7 @@ nsgo build -target harmonyos -run
 
 要从模板编译 ArkTS 宿主并用应用的 `id` 作为包名，请将 `hvigorw` 加入 `PATH`，并将 `OHOS_BASE_SDK_HOME` 设为包含 API 26（`26.0.0`）的 OpenHarmony SDK 路径。模板的编译和目标 SDK 版本都是 `26.0.0`。`build.harmonyos_bundles` 可选 `auto`（默认）、需要 SDK 的 `exact`，或无需 SDK 的 `padded`（将 id 填充到预编译宿主的固定长度）。目标测试使用同一设置，并输出打包时使用的宿主来源。`harmonyos.permissions` 列出应用要申请的 `ohos.permission` 名称，如 `MICROPHONE` 和 `CAMERA`；`widget.title` 是桌面卡片显示的标题。
 
-鸿蒙为预览支持。模拟器可安装未签名的 HAP。[架构说明](https://github.com/nsgo-dev/nsgo/blob/main/docs/architecture/harmonyos.md)列出了预览版已支持的 ArkUI 功能。
+鸿蒙为试验性支持。模拟器可安装未签名的 HAP。[架构说明](https://github.com/nsgo-dev/nsgo/blob/main/docs/architecture/harmonyos.md)列出了已支持的 ArkUI 功能。
 
 ## HAP 签名
 

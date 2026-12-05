@@ -4,7 +4,7 @@ description: NSGo là gì, chạy trên những nền tảng nào và hoạt đ�
 order: 1
 ---
 
-NSGo là một framework giao diện gốc đa nền tảng được viết bằng Go. Bạn viết ứng dụng một lần, bằng Go, và nó chạy trên iOS cùng App Clip của nó, tvOS, watchOS, Android, macOS, Windows, Linux và web, được vẽ bằng chính các view của từng nền tảng. Ứng dụng Go cũng chạy được trong mini program của WeChat, QQ, Alipay và Douyin ở mức thử nghiệm: các nền tảng này giới hạn ứng dụng ở 2 MB, và các ứng dụng lớn hơn sẽ vượt quá. HarmonyOS chạy ứng dụng Go dưới dạng bản xem trước, được vẽ bằng ArkUI.
+NSGo là một framework giao diện gốc đa nền tảng được viết bằng Go. Bạn viết ứng dụng một lần, bằng Go, và nó chạy trên iOS cùng App Clip của nó, tvOS, watchOS, Android, macOS, Windows, Linux và web, được vẽ bằng chính các view của từng nền tảng. Ứng dụng Go cũng chạy được ở mức thử nghiệm trên HarmonyOS, được vẽ bằng ArkUI, trong mini program của WeChat, QQ, Alipay và Douyin, vốn giới hạn ứng dụng ở 2 MB mà các ứng dụng lớn hơn sẽ vượt quá, và dưới dạng mini game WeChat và Douyin.
 
 ## Những gì bạn viết
 

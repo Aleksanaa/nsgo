@@ -9,7 +9,7 @@ order: 30
 go tool nsgo build
 ```
 
-`build`는 `nsgo.yaml`에 나열된 각 타겟에 대해 디버그 심볼을 제거한 릴리스 패키지를 `dist/<name>-<version>-<target>`에 생성합니다. 결과물은 `.app`, `.ipa`, `.apk`, Windows 및 Linux 디렉터리, 또는 웹 사이트입니다. `-target`을 지정하면 타겟 목록을 대체하며, `all`은 Go와 Xcode만으로 빌드할 수 있는 모든 타겟을 뜻합니다. Android NDK가 설치되어 있으면 `android_x64`를 추가할 수 있고, [미니 프로그램](../localization.md)용으로는 `miniprogram` 또는 `miniprogram_wechat`, `miniprogram_qq`, `miniprogram_alipay`, `miniprogram_douyin` 중 하나를, [HarmonyOS](../localization.md) 프리뷰용으로는 `harmonyos`를 추가합니다. `-run`은 현재 머신용으로 빌드된 패키지를 실행하거나, `-device`로 지정한 iPhone, 시뮬레이터, Android 기기에 설치합니다.
+`build`는 `nsgo.yaml`에 나열된 각 타겟에 대해 디버그 심볼을 제거한 릴리스 패키지를 `dist/<name>-<version>-<target>`에 생성합니다. 결과물은 `.app`, `.ipa`, `.apk`, Windows 및 Linux 디렉터리, 또는 웹 사이트입니다. `-target`을 지정하면 타겟 목록을 대체하며, `all`은 Go와 Xcode만으로 빌드할 수 있는 모든 타겟을 뜻합니다. Android NDK가 설치되어 있으면 `android_x64`를 추가할 수 있고, [미니 프로그램](../extensions.md)용으로는 `miniprogram` 또는 `miniprogram_wechat`, `miniprogram_qq`, `miniprogram_alipay`, `miniprogram_douyin` 중 하나를, [미니 게임](../extensions.md)용으로는 `minigame` 또는 `minigame_wechat`, `minigame_douyin` 중 하나를, [HarmonyOS](../extensions.md)용으로는 `harmonyos`를 추가합니다(모두 실험적). `-run`은 현재 머신용으로 빌드된 패키지를 실행하거나, `-device`로 지정한 iPhone, 시뮬레이터, Android 기기에 설치합니다.
 
 배포할 모든 파일은 `dist/releases`에 모이므로 이 디렉터리만 확인하면 됩니다:
 

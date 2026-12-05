@@ -1,6 +1,6 @@
 ---
 title: HarmonyOS
-description: Xây dựng bản xem trước HarmonyOS của ứng dụng Go và ký HAP.
+description: Xây dựng ứng dụng Go cho HarmonyOS và ký HAP.
 group: Xây dựng và phát hành
 order: 40
 ---
@@ -13,7 +13,7 @@ go tool nsgo build -target harmonyos -run
 
 Để biên dịch ứng dụng chủ ArkTS từ các mẫu và dùng đúng `id` của ứng dụng làm tên gói, hãy đưa `hvigorw` vào `PATH` và đặt `OHOS_BASE_SDK_HOME` trỏ tới OpenHarmony SDK có API 26 (`26.0.0`), phiên bản SDK biên dịch và mục tiêu của các mẫu. `build.harmonyos_bundles` chọn giữa `auto` (mặc định), `exact` (đòi hỏi phải có SDK), hoặc `padded` (đệm id cho khớp độ dài cố định của ứng dụng chủ đã commit sẵn và không cần SDK). Các bài kiểm thử theo đích dùng chung thiết lập này và in ra ứng dụng chủ nào đã được đóng gói. `harmonyos.permissions` liệt kê các tên quyền `ohos.permission` mà ứng dụng yêu cầu, như `MICROPHONE` và `CAMERA`, còn `widget.title` là tiêu đề hiển thị trên thẻ màn hình chính.
 
-HarmonyOS đang ở bản xem trước (preview). Trình giả lập có thể cài các tệp HAP chưa ký. [Ghi chú kiến trúc](https://github.com/nsgo-dev/nsgo/blob/main/docs/architecture/harmonyos.md) liệt kê các tính năng ArkUI mà bản xem trước hỗ trợ vẽ.
+HarmonyOS đang ở mức thử nghiệm. Trình giả lập có thể cài các tệp HAP chưa ký. [Ghi chú kiến trúc](https://github.com/nsgo-dev/nsgo/blob/main/docs/architecture/harmonyos.md) liệt kê các tính năng ArkUI mà nó hỗ trợ vẽ.
 
 ## HAP đã ký
 

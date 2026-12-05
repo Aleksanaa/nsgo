@@ -76,8 +76,9 @@
 | Windows | Direct2D dan DirectWrite | Berjalan |
 | Linux | GTK 4, Pango, dan Cairo | Berjalan |
 | Web | Elemen DOM, dari WebAssembly | Berjalan |
-| HarmonyOS | ArkUI | Pratinjau |
+| HarmonyOS | ArkUI | Eksperimental |
 | Program mini WeChat, QQ, Alipay, dan Douyin | View masing-masing platform | Eksperimental, dalam batas 2 MB mereka |
+| Game mini WeChat dan Douyin | Kanvas tempat Go melukis view | Eksperimental |
 
 Aplikasi juga dapat disematkan ke dalam aplikasi iOS, Android, desktop Go, dan web yang sudah ada. [ARCHITECTURE.md](../../ARCHITECTURE.md#platforms) menjelaskan bagaimana setiap target menjangkau sistemnya.
 

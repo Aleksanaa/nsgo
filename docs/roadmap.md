@@ -338,7 +338,7 @@ Go apps run in a mini program through a runtime checked in a stand-in host alone
 
 ## HarmonyOS
 
-Go apps run in an ArkTS host under ArkWeb, which draws what the engine mounts with ArkUI ([HarmonyOS](architecture/harmonyos.md)); the preview target still lacks:
+Go apps run in an ArkTS host under ArkWeb, which draws what the engine mounts with ArkUI ([HarmonyOS](architecture/harmonyos.md)); the experimental target still lacks:
 
 | Item | Reference | Done when |
 | --- | --- | --- |

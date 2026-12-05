@@ -76,8 +76,9 @@
 | Windows | Direct2D và DirectWrite | Chạy được |
 | Linux | GTK 4, Pango và Cairo | Chạy được |
 | Web | Phần tử DOM, từ WebAssembly | Chạy được |
-| HarmonyOS | ArkUI | Xem trước |
+| HarmonyOS | ArkUI | Thử nghiệm |
 | Mini program WeChat, QQ, Alipay và Douyin | View của từng nền tảng | Thử nghiệm, trong giới hạn 2 MB của chúng |
+| Mini game WeChat và Douyin | Canvas mà Go vẽ các view lên | Thử nghiệm |
 
 Ứng dụng cũng có thể nhúng vào các ứng dụng iOS, Android, desktop Go và web có sẵn. [ARCHITECTURE.md](../../ARCHITECTURE.md#platforms) mô tả cách mỗi nền tảng đích tiếp cận hệ thống của nó.
 

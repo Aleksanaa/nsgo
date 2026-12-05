@@ -76,8 +76,9 @@
 | Windows | Direct2D と DirectWrite | 動作 |
 | Linux | GTK 4、Pango、Cairo | 動作 |
 | Web | WebAssembly から操作する DOM 要素 | 動作 |
-| HarmonyOS | ArkUI | プレビュー |
+| HarmonyOS | ArkUI | 実験的 |
 | WeChat、QQ、Alipay、Douyin のミニプログラム | 各プラットフォームのビュー | 実験的。2 MB の制限内で動作 |
+| WeChat、Douyin のミニゲーム | Go がビューを描くキャンバス | 実験的 |
 
 アプリは既存の iOS、Android、Go デスクトップ、Web アプリに組み込むこともできます。各ターゲットがどのようにシステムとつながるかは [ARCHITECTURE.md](../../ARCHITECTURE.md#platforms) を参照してください。
 

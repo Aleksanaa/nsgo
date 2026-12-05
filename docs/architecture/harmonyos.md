@@ -1,6 +1,6 @@
 # HarmonyOS
 
-**Status: preview.** `nsgo build -target harmonyos` assembles a HAP in Go, the engine runs in WebAssembly in ArkWeb, and the ArkTS render layer draws what it mounts with ArkUI views: `examples/hello` shows native text, a native text field and a native button. The renderer covers a first vocabulary only, listed under [Approach](#approach). The target stays out of `all`, as it is a preview, and the numbers on this page are from the OpenHarmony 7.0 (API 26) x86_64 emulator, except the frame-rate rows in Measurements, measured again on the HarmonyOS 6.1.1 emulator whose launcher adds cards.
+**Status: experimental.** `nsgo build -target harmonyos` assembles a HAP in Go, the engine runs in WebAssembly in ArkWeb, and the ArkTS render layer draws what it mounts with ArkUI views: `examples/hello` shows native text, a native text field and a native button. The renderer covers a first vocabulary only, listed under [Approach](#approach). The target stays out of `all`, as it is experimental, and the numbers on this page are from the OpenHarmony 7.0 (API 26) x86_64 emulator, except the frame-rate rows in Measurements, measured again on the HarmonyOS 6.1.1 emulator whose launcher adds cards.
 
 NSH's HarmonyOS backend is a community platform outside NSH ([nsh-platform-harmonyos](https://github.com/huacnlee/nsh-platform-harmonyos)); NSH does not ship or test it. NSGo ports the design, not the code ([NSGo and NSH](nsh.md)), as it did with `nsh-platform-miniprogram` ([mini programs](miniprogram.md)).
 

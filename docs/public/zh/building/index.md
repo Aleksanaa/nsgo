@@ -9,7 +9,7 @@ order: 30
 nsgo build
 ```
 
-`build` 为 `nsgo.yaml` 列出的每个目标写出精简的发布包，放在 `dist/<name>-<version>-<target>`：`.app`、`.ipa`、`.apk`、Windows 和 Linux 的目录，或一个网站。`-target` 替换目标列表，`all` 表示所有只需 Go 和 Xcode 的目标；安装 Android NDK 后可再加上 `android_x64`；`miniprogram` 构建全部[小程序](../extensions.md)，也可单独指定 `miniprogram_wechat`、`miniprogram_qq`、`miniprogram_alipay` 或 `miniprogram_douyin`；`minigame` 构建全部[小游戏](../extensions.md)，也可单独指定 `minigame_wechat` 或 `minigame_douyin`；`harmonyos` 构建[鸿蒙](../extensions.md)预览版。`-run` 启动为本机构建的包，或把它安装到 `-device` 选中的 iPhone、模拟器或 Android 设备上。
+`build` 为 `nsgo.yaml` 列出的每个目标写出精简的发布包，放在 `dist/<name>-<version>-<target>`：`.app`、`.ipa`、`.apk`、Windows 和 Linux 的目录，或一个网站。`-target` 替换目标列表，`all` 表示所有只需 Go 和 Xcode 的目标；安装 Android NDK 后可再加上 `android_x64`；`miniprogram` 构建全部[小程序](../extensions.md)，也可单独指定 `miniprogram_wechat`、`miniprogram_qq`、`miniprogram_alipay` 或 `miniprogram_douyin`；`minigame` 构建全部[小游戏](../extensions.md)，也可单独指定 `minigame_wechat` 或 `minigame_douyin`；`harmonyos` 构建[鸿蒙](../extensions.md)版本，三者均为试验性。`-run` 启动为本机构建的包，或把它安装到 `-device` 选中的 iPhone、模拟器或 Android 设备上。
 
 所有要交付出去的东西都在 `dist/releases`，只需看这一个目录：
 

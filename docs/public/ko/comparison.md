@@ -10,7 +10,7 @@ UI 프레임워크 가운데 NSGo가 자리한 위치는 세 가지 선택에서
 
 | 프레임워크 | 언어 | 렌더링 방식 | 대상 플랫폼 |
 | --- | --- | --- | --- |
-| NSGo | Go; TSX ([NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx)) | 각 플랫폼의 네이티브 뷰 | iOS, App Clips, tvOS, watchOS, Android, macOS, Windows, Linux, 웹; 미니 프로그램(실험적) |
+| NSGo | Go; TSX ([NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx)) | 각 플랫폼의 네이티브 뷰 | iOS, App Clips, tvOS, watchOS, Android, macOS, Windows, Linux, 웹; HarmonyOS, 미니 프로그램, 미니 게임(실험적) |
 | [NSH](https://nsh.dev) | Rust, TSX | 각 플랫폼의 네이티브 뷰 | iOS, Android, macOS, Windows, Linux, 웹, GPUI 앱, 터미널; 커뮤니티 플랫폼을 통한 HarmonyOS 및 위챗 미니 프로그램 |
 | [MyGo](https://github.com/egoist/mygo) | Go, 웹 페이지 | 자체 GPU 렌더러 또는 시스템 웹뷰 | macOS, Windows, Linux, 웹 |
 | [Fyne](https://fyne.io), [Gio](https://gioui.org) | Go | 자체 렌더러 | 데스크톱, 휴대폰, 웹 |
@@ -32,7 +32,7 @@ UI 프레임워크 가운데 NSGo가 자리한 위치는 세 가지 선택에서
 - **Mac 한 대로 모든 플랫폼 빌드.** Go와 Xcode가 설치된 Mac 한 대면 NDK, Android SDK, JDK, GTK, Windows 툴체인 없이도 모든 대상을 크로스 컴파일할 수 있습니다.
 - **명령 한 번으로 모든 배포 파일 생성.** `nsgo build`는 서명 및 공증된 macOS 디스크 이미지, 서명된 Windows 설치 프로그램, deb 및 Arch 패키지, AppImage, 그리고 Mac App Store, Microsoft Store, Google Play, Flathub용 패키지와 GitHub 릴리스에서 설치하는 스크립트까지 생성합니다([빌드 및 배포](building/index.md)).
 - **각 플랫폼 고유의 업데이트 방식.** macOS에서는 Sparkle이, Windows에서는 WinSparkle이 다음 버전을 다운로드, 검증, 설치합니다. Linux와 Android에서는 앱이 새 버전을 찾아 릴리스 페이지를 열고, iOS에서는 App Store가 처리합니다. 스토어를 통해 설치된 앱은 해당 스토어가 업데이트를 담당합니다([업데이트](building/publishing.md#업데이트)).
-- **모든 플랫폼 지원.** 휴대폰, 태블릿, TV, 워치, 데스크톱, 웹이 하나의 엔진과 하나의 API를 공유하며, iOS App Clips, iPhone 및 Mac 위젯, 그리고 실험적으로 위챗, QQ, 알리페이, 도우인 미니 프로그램도 지원합니다.
+- **모든 플랫폼 지원.** 휴대폰, 태블릿, TV, 워치, 데스크톱, 웹이 하나의 엔진과 하나의 API를 공유하며, iOS App Clips, iPhone 및 Mac 위젯, 그리고 실험적으로 HarmonyOS, 위챗, QQ, 알리페이, 도우인 미니 프로그램과 위챗, 도우인 미니 게임도 지원합니다.
 - **임베딩.** 기존 iOS, Android, Go 데스크톱 또는 웹 앱 안에 NSGo 앱을 하나의 뷰로 배치해 화면 단위로 점진적인 전환이 가능합니다([임베딩](embedding.md)).
 - **빠른 개발 루프.** Go 파일을 저장하면 앱이 다시 빌드되어 재시작됩니다. 빌드 오류와 렌더링 중 발생한 패닉은 앱 위에 바로 표시됩니다([실행 및 디버깅](debugging.md)).
 - **어디서나 동일한 테스트.** 테스트는 실제 사용자처럼 텍스트나 역할로 컨트롤을 찾아 조작합니다. 창 없이 빠르게 실행하거나, 각 플랫폼의 실제 창에서 변경 없이 그대로 플랫폼 자체의 입력으로 실행하며 스크린샷을 저장할 수 있습니다([테스트](testing.md)).

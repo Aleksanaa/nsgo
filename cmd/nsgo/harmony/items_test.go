@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// This file is the HarmonyOS preview's coverage table: what the driver can
+// This file is the HarmonyOS target's coverage table: what the driver can
 // send and what the renderer answers. A kind with no case in mount.go or no
 // KIND_ constant in Index.ets used to disappear with no error anywhere; it
 // must appear in one of the groups below instead. Adding a case without

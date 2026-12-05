@@ -10,7 +10,7 @@ UI フレームワークの中での NSGo の立ち位置は、3つの選択か�
 
 | フレームワーク | 言語 | 描画方式 | ターゲット |
 | --- | --- | --- | --- |
-| NSGo | Go; TSX ([NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx)) | 各プラットフォームのビュー | iOS, App Clips, tvOS, watchOS, Android, macOS, Windows, Linux, Web; ミニプログラム（実験的） |
+| NSGo | Go; TSX ([NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx)) | 各プラットフォームのビュー | iOS, App Clips, tvOS, watchOS, Android, macOS, Windows, Linux, Web; HarmonyOS、ミニプログラム、ミニゲーム（実験的） |
 | [NSH](https://nsh.dev) | Rust, TSX | 各プラットフォームのビュー | iOS, Android, macOS, Windows, Linux, Web, GPUI アプリ, ターミナル; コミュニティプラットフォーム経由で HarmonyOS と WeChat ミニプログラム |
 | [MyGo](https://github.com/egoist/mygo) | Go, Web ページ | 独自の GPU レンダラ、またはシステム WebView | macOS, Windows, Linux, Web |
 | [Fyne](https://fyne.io), [Gio](https://gioui.org) | Go | 独自のレンダラ | デスクトップ, スマートフォン, Web |
@@ -32,7 +32,7 @@ UI フレームワークの中での NSGo の立ち位置は、3つの選択か�
 - **1台の Mac から全プラットフォームへ。** Go と Xcode を入れた Mac が1台あれば、すべてのターゲットをクロスコンパイルできます。NDK、Android SDK、JDK、GTK、Windows ツールチェーンは不要です。
 - **1コマンドで全リリースファイルを生成。** `nsgo build` は、署名・公証済みの macOS ディスクイメージ、署名済み Windows インストーラ、deb / Arch パッケージと AppImage、Mac App Store / Microsoft Store / Google Play / Flathub 向けパッケージ、さらに GitHub Releases からインストールするスクリプトを生成します（[ビルドと配布](building/index.md)）。
 - **各プラットフォーム固有のアップデート。** macOS では Sparkle、Windows では WinSparkle が次バージョンをダウンロード・検証・インストールします。Linux と Android ではアプリが更新を検出してリリースページを開き、iOS では App Store が更新します。ストア経由でインストールされたアプリは、そのストアに更新を任せます（[アップデート](building/publishing.md#アップデート)）。
-- **あらゆるプラットフォームに対応。** スマートフォン、タブレット、TV、ウォッチ、デスクトップ、Web が1つのエンジンと1つの API を共有し、さらに iOS App Clips、iPhone / Mac ウィジェット、そして実験的に WeChat、QQ、Alipay、Douyin のミニプログラムにも対応します。
+- **あらゆるプラットフォームに対応。** スマートフォン、タブレット、TV、ウォッチ、デスクトップ、Web が1つのエンジンと1つの API を共有し、さらに iOS App Clips、iPhone / Mac ウィジェット、そして実験的に HarmonyOS、WeChat、QQ、Alipay、Douyin のミニプログラム、WeChat と Douyin のミニゲームにも対応します。
 - **組み込み。** NSGo アプリを既存の iOS、Android、Go デスクトップ、Web アプリ内のビューとして配置し、1画面ずつ段階的に移行できます（[組み込み](embedding.md)）。
 - **高速な開発ループ。** Go ファイルを保存するとアプリがリビルド・再起動されます。ビルドエラーや描画中のパニックはアプリ上にオーバーレイ表示されます（[実行とデバッグ](debugging.md)）。
 - **どこでも使える共通テスト。** テストはユーザーと同じようにテキストやロールでコントロールを見つけて操作でき、ウィンドウなしで高速に実行することも、各ターゲットの実際のウィンドウ上でプラットフォーム固有の入力を使いながら変更なしで実行し、スクリーンショットを保存することもできます（[テスト](testing.md)）。

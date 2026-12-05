@@ -76,8 +76,9 @@
 | Windows | Direct2D 與 DirectWrite | 可用 |
 | Linux | GTK 4、Pango 與 Cairo | 可用 |
 | Web | 由 WebAssembly 驅動的 DOM 元素 | 可用 |
-| 鴻蒙 | ArkUI | 預覽 |
+| 鴻蒙 | ArkUI | 實驗性 |
 | 微信、QQ、支付寶與抖音小程式 | 各平台自己的視圖 | 實驗性，受小程式 2 MB 的大小限制 |
+| 微信與抖音小遊戲 | Go 繪製視圖的畫布 | 實驗性 |
 
 應用程式也可以嵌入既有的 iOS、Android、Go 桌面與 Web 應用程式。各目標平台如何對接系統，請參閱 [ARCHITECTURE.md](../../ARCHITECTURE.md#platforms)。
 

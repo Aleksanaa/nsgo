@@ -10,7 +10,7 @@ NSGo'nun UI çerçeveleri arasındaki yeri üç tercihe dayanır: uygulamalar Go
 
 | Çerçeve | Dil | Çizim yöntemi | Hedefler |
 | --- | --- | --- | --- |
-| NSGo | Go; TSX ([NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx)) | Her platformun kendi görünümleri | iOS, App Clips, tvOS, watchOS, Android, macOS, Windows, Linux, web; deneysel olarak mini programlar |
+| NSGo | Go; TSX ([NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx)) | Her platformun kendi görünümleri | iOS, App Clips, tvOS, watchOS, Android, macOS, Windows, Linux, web; deneysel olarak HarmonyOS, mini programlar ve mini oyunlar |
 | [NSH](https://nsh.dev) | Rust, TSX | Her platformun kendi görünümleri | iOS, Android, macOS, Windows, Linux, web, GPUI uygulamaları, terminaller; topluluk platformları üzerinden HarmonyOS ve WeChat mini programları |
 | [MyGo](https://github.com/egoist/mygo) | Go, web sayfaları | Kendi GPU işleyicisi veya sistem web görünümü | macOS, Windows, Linux, web |
 | [Fyne](https://fyne.io), [Gio](https://gioui.org) | Go | Kendi işleyicileri | Masaüstleri, telefonlar, web |
@@ -32,7 +32,7 @@ NSGo'nun UI çerçeveleri arasındaki yeri üç tercihe dayanır: uygulamalar Go
 - **Tek bir Mac'ten her platform.** Go ve Xcode kurulu bir Mac her hedefi çapraz derler: NDK, Android SDK, JDK, GTK veya Windows araç zinciri gerekmez.
 - **Tek komuttan her sürüm dosyası.** `nsgo build`; macOS için imzalanmış ve noter onaylı bir disk görüntüsü, imzalı bir Windows yükleyicisi, deb ve Arch paketleri ile bir AppImage, Mac App Store, Microsoft Store, Google Play ve Flathub paketleri ve GitHub sürümlerinden kurulum yapan betikler üretir ([derleme](building/index.md)).
 - **Her platformun kendi güncellemeleri.** macOS'ta Sparkle, Windows'ta WinSparkle bir sonraki sürümü indirir, doğrular ve kurar; Linux ve Android'de uygulama yeni sürümü bulup sürüm sayfasını açar; iOS'ta ise App Store günceller. Bir mağazadan kurulan uygulama o mağazaya bırakılır ([güncellemeler](building/publishing.md#güncellemeler)).
-- **Her platform.** Telefonlar, tabletler, TV'ler, saatler, masaüstleri ve web; iOS App Clips, iPhone ve Mac widget'ları ve deneysel olarak WeChat, QQ, Alipay ve Douyin mini programlarıyla birlikte tek bir motoru ve tek bir API'yi paylaşır.
+- **Her platform.** Telefonlar, tabletler, TV'ler, saatler, masaüstleri ve web; iOS App Clips, iPhone ve Mac widget'ları ve deneysel olarak HarmonyOS, WeChat, QQ, Alipay ve Douyin mini programları ve WeChat ile Douyin mini oyunlarıyla birlikte tek bir motoru ve tek bir API'yi paylaşır.
 - **Gömme.** Bir NSGo uygulaması mevcut bir iOS, Android, Go masaüstü veya web uygulamasının içinde bir görünüm olarak yer alabilir ve uygulamanın ekran ekran taşınmasını sağlar ([gömme](embedding.md)).
 - **Hızlı geliştirme döngüsü.** Bir Go dosyasını kaydetmek uygulamayı yeniden derler ve başlatır; derleme hataları ve işleme sırasındaki panikler uygulamanın üzerinde gösterilir ([çalıştırma ve hata ayıklama](debugging.md)).
 - **Her yerde tek bir test kümesi.** Testler denetimleri kullanıcılar gibi metin veya role göre bulup kullanır; penceresiz olarak hızla çalışabileceği gibi, her hedefte gerçek pencerelerde platformun kendi girdisiyle değişiklik yapmadan çalışıp ekran görüntüsü de alabilir ([test etme](testing.md)).

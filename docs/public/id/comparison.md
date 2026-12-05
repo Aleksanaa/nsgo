@@ -10,7 +10,7 @@ Posisi NSGo di antara framework UI berasal dari tiga pilihan: aplikasi ditulis d
 
 | Framework | Bahasa | Menggambar dengan | Target |
 | --- | --- | --- | --- |
-| NSGo | Go; TSX ([NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx)) | View milik masing-masing platform | iOS, App Clips, tvOS, watchOS, Android, macOS, Windows, Linux, web; mini program, secara eksperimental |
+| NSGo | Go; TSX ([NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx)) | View milik masing-masing platform | iOS, App Clips, tvOS, watchOS, Android, macOS, Windows, Linux, web; HarmonyOS, mini program, dan game mini, secara eksperimental |
 | [NSH](https://nsh.dev) | Rust, TSX | View milik masing-masing platform | iOS, Android, macOS, Windows, Linux, web, aplikasi GPUI, terminal; HarmonyOS dan mini program WeChat melalui platform komunitas |
 | [MyGo](https://github.com/egoist/mygo) | Go, halaman web | Renderer GPU sendiri, atau webview sistem | macOS, Windows, Linux, web |
 | [Fyne](https://fyne.io), [Gio](https://gioui.org) | Go | Renderer sendiri | Desktop, ponsel, web |
@@ -32,7 +32,7 @@ Posisi NSGo di antara framework UI berasal dari tiga pilihan: aplikasi ditulis d
 - **Semua platform dari satu Mac.** Sebuah Mac dengan Go dan Xcode dapat melakukan cross-compile ke setiap target: tanpa NDK, Android SDK, JDK, GTK, atau toolchain Windows.
 - **Semua file rilis dari satu perintah.** `nsgo build` menghasilkan image disk yang ditandatangani dan dinotarisasi untuk macOS, installer Windows yang ditandatangani, paket deb dan Arch serta AppImage, paket untuk Mac App Store, Microsoft Store, Google Play, dan Flathub, serta skrip yang memasang dari rilis GitHub ([pembangunan](building/index.md)).
 - **Pembaruan bawaan masing-masing platform.** Di macOS Sparkle, dan di Windows WinSparkle, mengunduh, memverifikasi, dan memasang versi berikutnya; di Linux dan Android aplikasi menemukannya dan membuka halaman rilisnya; di iOS App Store yang menanganinya. Aplikasi yang dipasang melalui toko aplikasi diserahkan kepada toko tersebut ([pembaruan](building/publishing.md#pembaruan)).
-- **Setiap platform.** Ponsel, tablet, TV, jam tangan pintar, desktop, dan web berbagi satu engine dan satu API, bersama dengan iOS App Clips, widget iPhone dan Mac, serta—secara eksperimental—mini program WeChat, QQ, Alipay, dan Douyin.
+- **Setiap platform.** Ponsel, tablet, TV, jam tangan pintar, desktop, dan web berbagi satu engine dan satu API, bersama dengan iOS App Clips, widget iPhone dan Mac, serta—secara eksperimental—HarmonyOS, mini program WeChat, QQ, Alipay, dan Douyin, dan game mini WeChat dan Douyin.
 - **Penyematan.** Aplikasi NSGo dapat ditempatkan sebagai sebuah view di dalam aplikasi iOS, Android, desktop Go, atau web yang sudah ada, sehingga Anda bisa bermigrasi layar demi layar ([penyematan](embedding.md)).
 - **Siklus pengembangan cepat.** Menyimpan file Go akan membangun ulang dan memulai ulang aplikasi; error build dan panic saat merender ditampilkan di atas aplikasi ([menjalankan dan debugging](debugging.md)).
 - **Satu set pengujian di mana saja.** Pengujian menemukan dan menggunakan kontrol berdasarkan teks atau peran seperti yang dilakukan pengguna, secara cepat tanpa jendela, atau tanpa perubahan apa pun di dalam jendela nyata pada setiap target dengan input milik platform tersebut, sambil menyimpan tangkapan layar ([pengujian](testing.md)).

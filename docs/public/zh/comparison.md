@@ -10,7 +10,7 @@ NSGo 在 UI 框架中的位置来自三个选择：应用用 Go 编写（也可�
 
 | 框架 | 语言 | 绘制方式 | 目标平台 |
 | --- | --- | --- | --- |
-| NSGo | Go；TSX 用 NSGo TSX | 各平台自己的视图 | iOS、轻 App、tvOS、watchOS、Android、macOS、Windows、Linux、Web；小程序（试验性） |
+| NSGo | Go；TSX 用 NSGo TSX | 各平台自己的视图 | iOS、轻 App、tvOS、watchOS、Android、macOS、Windows、Linux、Web；鸿蒙、小程序和小游戏（试验性） |
 | [NSH](https://nsh.dev) | Rust、TSX | 各平台自己的视图 | iOS、Android、macOS、Windows、Linux、Web、GPUI 应用、终端；鸿蒙和微信小程序靠社区实现 |
 | [MyGo](https://github.com/egoist/mygo) | Go、网页 | 自己的 GPU 渲染器，或系统 WebView | macOS、Windows、Linux、Web |
 | [Fyne](https://fyne.io)、[Gio](https://gioui.org) | Go | 自己的渲染器 | 桌面、手机、Web |
@@ -32,7 +32,7 @@ NSGo 在 UI 框架中的位置来自三个选择：应用用 Go 编写（也可�
 - **在一台 Mac 上构建所有平台。** 装有 Go 和 Xcode 的 Mac 能交叉编译每个目标：不需要 NDK、Android SDK、JDK、GTK 或 Windows 工具链。
 - **一条命令生成全部发布文件。** `nsgo build` 写出 macOS 的签名并公证的磁盘映像、签名的 Windows 安装程序、deb、Arch 软件包和 AppImage，Mac App Store、Microsoft Store、Google Play 和 Flathub 的商店包，以及从 GitHub Releases 安装的脚本（[构建与发布](building/index.md)）。
 - **每个平台原生的更新。** macOS 用 Sparkle、Windows 用 WinSparkle 下载、校验签名并安装新版本；Linux 和 Android 检查到新版本后打开它的发布页；iOS 交给 App Store。从商店安装的应用由商店更新（[自动更新](building/publishing.md#自动更新)）。
-- **覆盖所有平台。** 手机、平板、电视、手表、桌面和 Web 共用一个引擎和一套 API，还能做 iOS 轻 App、iPhone 和 Mac 的小组件，以及试验性的微信、QQ、支付宝和抖音小程序。
+- **覆盖所有平台。** 手机、平板、电视、手表、桌面和 Web 共用一个引擎和一套 API，还能做 iOS 轻 App、iPhone 和 Mac 的小组件，以及试验性的鸿蒙、微信、QQ、支付宝和抖音小程序和微信、抖音小游戏。
 - **嵌入已有应用。** NSGo 应用可以作为一个视图放进已有的 iOS、Android、Go 桌面和 Web 应用，逐步迁移（[嵌入](embedding.md)）。
 - **快速的开发循环。** 保存 Go 文件后应用自动重新构建并重启；构建错误和渲染时的 panic 直接显示在应用上方（[运行与调试](debugging.md)）。
 - **一套测试，到处运行。** 测试像用户一样按文本或角色操作控件，可以无窗口快速运行，也可以原样在每个目标的真实窗口里、用平台自己的输入运行，并保存截图（[测试](testing.md)）。

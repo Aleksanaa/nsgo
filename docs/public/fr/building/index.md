@@ -9,7 +9,7 @@ order: 30
 go tool nsgo build
 ```
 
-`build` écrit un paquet de version allégé (*stripped release package*) pour chaque cible répertoriée dans `nsgo.yaml`, dans `dist/<name>-<version>-<target>` : un `.app`, un `.ipa`, un `.apk`, les répertoires Windows et Linux, ou un site web. `-target` remplace la liste, et `all` désigne chaque cible qui ne nécessite que Go et Xcode ; ajoutez `android_x64` lorsqu'un NDK Android est installé, et `miniprogram`, ou `miniprogram_wechat`, `miniprogram_qq`, `miniprogram_alipay` ou `miniprogram_douyin` seul, pour les [mini-programmes](../localization.md), ainsi que `harmonyos` pour un aperçu [HarmonyOS](../localization.md). `-run` lance le paquet compilé pour cette machine, ou l'installe sur l'iPhone, le simulateur ou l'appareil Android choisi par `-device`.
+`build` écrit un paquet de version allégé (*stripped release package*) pour chaque cible répertoriée dans `nsgo.yaml`, dans `dist/<name>-<version>-<target>` : un `.app`, un `.ipa`, un `.apk`, les répertoires Windows et Linux, ou un site web. `-target` remplace la liste, et `all` désigne chaque cible qui ne nécessite que Go et Xcode ; ajoutez `android_x64` lorsqu'un NDK Android est installé, et `miniprogram`, ou `miniprogram_wechat`, `miniprogram_qq`, `miniprogram_alipay` ou `miniprogram_douyin` seul, pour les [mini-programmes](../extensions.md), `minigame`, ou `minigame_wechat` ou `minigame_douyin` seul, pour les [mini-jeux](../extensions.md), ainsi que `harmonyos` pour [HarmonyOS](../extensions.md), tous expérimentaux. `-run` lance le paquet compilé pour cette machine, ou l'installe sur l'iPhone, le simulateur ou l'appareil Android choisi par `-device`.
 
 Tout ce qui est destiné à être distribué atterrit dans `dist/releases`, le seul répertoire à consulter :
 

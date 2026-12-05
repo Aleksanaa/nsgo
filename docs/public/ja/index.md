@@ -4,7 +4,7 @@ description: NSGo とは何か、どの環境で動作し、どのように機�
 order: 1
 ---
 
-NSGo は Go で書かれたクロスプラットフォームのネイティブ UI フレームワークです。Go でアプリを一度書けば、iOS とその App Clips、tvOS、watchOS、Android、macOS、Windows、Linux、そして Web 上で動作し、各プラットフォーム独自のビューによって描画されます。また、実験的機能として WeChat、QQ、Alipay、Douyin のミニプログラムでも Go アプリが動作します。ただし、これらのプラットフォームではアプリのサイズ上限が 2 MB に制限されているため、規模の大きいアプリはこの上限を超えます。HarmonyOS ではプレビューとして Go アプリが動作し、ArkUI によって描画されます。
+NSGo は Go で書かれたクロスプラットフォームのネイティブ UI フレームワークです。Go でアプリを一度書けば、iOS とその App Clips、tvOS、watchOS、Android、macOS、Windows、Linux、そして Web 上で動作し、各プラットフォーム独自のビューによって描画されます。また、実験的機能として、HarmonyOS（ArkUI で描画）、WeChat、QQ、Alipay、Douyin のミニプログラム、WeChat と Douyin のミニゲームでも Go アプリが動作します。ただし、ミニプログラムではアプリのサイズ上限が 2 MB に制限されているため、規模の大きいアプリはこの上限を超えます。
 
 ## 書くコード
 

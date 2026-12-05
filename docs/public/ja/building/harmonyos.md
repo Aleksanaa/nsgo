@@ -1,6 +1,6 @@
 ---
 title: HarmonyOS
-description: Go アプリの HarmonyOS プレビューをビルドし、HAP に署名する。
+description: Go アプリを HarmonyOS 向けにビルドし、HAP に署名する。
 group: ビルドとリリース
 order: 40
 ---
@@ -13,7 +13,7 @@ go tool nsgo build -target harmonyos -run
 
 テンプレートから ArkTS ホストをコンパイルし、アプリの `id` をバンドル名として使用するには、`PATH` に `hvigorw` を通し、`OHOS_BASE_SDK_HOME` にテンプレートのコンパイルおよびターゲット SDK バージョンである API 26（`26.0.0`）の OpenHarmony SDK を設定してください。`build.harmonyos_bundles` にはデフォルトの `auto`、SDK が必須の `exact`、またはコミット済みホストの固定長に合わせて ID をパディングし SDK 不要でビルドできる `padded` を指定します。ターゲットテストも同じ設定を使用し、どのホストをパッケージ化したかを表示します。`harmonyos.permissions` はアプリが要求する `ohos.permission` 名（`MICROPHONE` や `CAMERA` など）を列挙し、`widget.title` はホーム画面カードに表示するタイトルを指定します。
 
-HarmonyOS はプレビュー機能です。エミュレーターには未署名の HAP をインストールできます。プレビューが描画する ArkUI 機能の一覧は[アーキテクチャノート](https://github.com/nsgo-dev/nsgo/blob/main/docs/architecture/harmonyos.md)に記載されています。
+HarmonyOS は実験的です。エミュレーターには未署名の HAP をインストールできます。描画できる ArkUI 機能の一覧は[アーキテクチャノート](https://github.com/nsgo-dev/nsgo/blob/main/docs/architecture/harmonyos.md)に記載されています。
 
 ## 署名済み HAP
 

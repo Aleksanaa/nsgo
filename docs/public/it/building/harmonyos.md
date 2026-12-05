@@ -1,6 +1,6 @@
 ---
 title: HarmonyOS
-description: Compilare un’anteprima HarmonyOS di un’app Go e firmarne l’HAP.
+description: Compilare un’app Go per HarmonyOS e firmarne l’HAP.
 group: Compilazione e rilascio
 order: 40
 ---
@@ -13,7 +13,7 @@ go tool nsgo build -target harmonyos -run
 
 Per compilare l'host ArkTS dai template e usare l'`id` dell'app come nome del bundle, inserisci `hvigorw` in `PATH` e imposta `OHOS_BASE_SDK_HOME` su un OpenHarmony SDK con API 26 (`26.0.0`), la versione SDK di compilazione e target dei template. `build.harmonyos_bundles` sceglie `auto` (predefinito), `exact` (che richiede l'SDK) oppure `padded` (che riempie l'id fino alla lunghezza fissa dell'host committato e non richiede l'SDK). I test sui target usano la stessa impostazione e stampano quale host hanno impacchettato. `harmonyos.permissions` elenca i nomi `ohos.permission` richiesti dall'app, come `MICROPHONE` e `CAMERA`, e `widget.title` è ciò che mostra la sua scheda nella schermata iniziale.
 
-HarmonyOS è un'anteprima. Gli emulatori possono installare HAP non firmati. [Le note sull'architettura](https://github.com/nsgo-dev/nsgo/blob/main/docs/architecture/harmonyos.md) elencano le funzionalità ArkUI disegnate dall'anteprima.
+HarmonyOS è sperimentale. Gli emulatori possono installare HAP non firmati. [Le note sull'architettura](https://github.com/nsgo-dev/nsgo/blob/main/docs/architecture/harmonyos.md) elencano le funzionalità ArkUI che disegna.
 
 ## HAP firmati
 

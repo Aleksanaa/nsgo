@@ -9,7 +9,7 @@ order: 30
 go tool nsgo build
 ```
 
-`build`, `nsgo.yaml` dosyasının listelediği her hedef için soyulmuş (stripped) bir sürüm paketini `dist/<name>-<version>-<target>` içine yazar: bir `.app`, `.ipa`, `.apk`, Windows ve Linux dizinleri ya da bir web sitesi. `-target` listeyi değiştirir ve `all` yalnızca Go ve Xcode gerektiren her hedef anlamına gelir; Android NDK kuruluysa `android_x64`, [mini programlar](../localization.md) için `miniprogram` (ya da tek başına `miniprogram_wechat`, `miniprogram_qq`, `miniprogram_alipay` veya `miniprogram_douyin`) ve bir [HarmonyOS](../localization.md) önizlemesi için `harmonyos` ekleyin. `-run` bu makine için derlenen paketi başlatır ya da `-device` ile seçilen iPhone, simülatör veya Android cihaza yükler.
+`build`, `nsgo.yaml` dosyasının listelediği her hedef için soyulmuş (stripped) bir sürüm paketini `dist/<name>-<version>-<target>` içine yazar: bir `.app`, `.ipa`, `.apk`, Windows ve Linux dizinleri ya da bir web sitesi. `-target` listeyi değiştirir ve `all` yalnızca Go ve Xcode gerektiren her hedef anlamına gelir; Android NDK kuruluysa `android_x64`, [mini programlar](../extensions.md) için `miniprogram` (ya da tek başına `miniprogram_wechat`, `miniprogram_qq`, `miniprogram_alipay` veya `miniprogram_douyin`), [mini oyunlar](../extensions.md) için `minigame` (ya da tek başına `minigame_wechat` veya `minigame_douyin`) ve [HarmonyOS](../extensions.md) için `harmonyos` ekleyin; hepsi deneyseldir. `-run` bu makine için derlenen paketi başlatır ya da `-device` ile seçilen iPhone, simülatör veya Android cihaza yükler.
 
 Dağıtılacak her şey bakılacak tek dizin olan `dist/releases` içine düşer:
 

@@ -16,96 +16,110 @@ const lang = asSiteLang(Astro.props.lang);
 type PlatformWords = {
   runsOn: string;
   experimental: string;
-  preview: string;
+  miniGame: string;
+  harmonyos: string;
   drawsWith: [string, string];
 };
 
 const allWords: Record<SiteLang, PlatformWords> = {
   en: {
     runsOn: 'Runs on',
-    // The tip of an experimental platform's mark.
+    // The tips of experimental platforms' marks: a mini program host's, one that also runs mini games, and HarmonyOS's.
     experimental: 'Experimental: mini programs hold an app to 2 MB, which larger apps exceed for now.',
-    // The tip of HarmonyOS's mark.
-    preview: 'Preview: ArkUI draws a first set of views, and you sign the package yourself to install it on a phone.',
+    miniGame: 'Experimental: as a mini program, held to 2 MB, which larger apps exceed for now, and as a mini game.',
+    harmonyos: 'Experimental: ArkUI draws a first set of views, and you sign the package yourself to install it on a phone.',
     // A platform's line under the board: Android draws with Android Views.
     drawsWith: [' draws with ', ''],
   },
   zh: {
     runsOn: '运行于',
     experimental: '试验性：小程序限制应用在 2 MB 以内，较大的应用暂时会超出。',
-    preview: '预览：ArkUI 只绘制首批视图，安装包需要自行签名才能装到手机上。',
+    miniGame: '试验性：可做小程序，限制应用在 2 MB 以内，较大的应用暂时会超出；也可做小游戏。',
+    harmonyos: '试验性：ArkUI 只绘制首批视图，安装包需要自行签名才能装到手机上。',
     drawsWith: [' 上由 ', ' 绘制'],
   },
   'zh-tw': {
     runsOn: '執行於',
     experimental: '實驗性：小程式限制應用在 2 MB 以內，較大的應用暫時會超出限制。',
-    preview: '預覽：ArkUI 僅繪製首批視圖，安裝包需自行簽章才能安裝到手機上。',
+    miniGame: '實驗性：可做小程式，限制應用在 2 MB 以內，較大的應用暫時會超出限制；也可做小遊戲。',
+    harmonyos: '實驗性：ArkUI 僅繪製首批視圖，安裝包需自行簽章才能安裝到手機上。',
     drawsWith: [' 上由 ', ' 繪製'],
   },
   ja: {
     runsOn: '対応プラットフォーム',
     experimental: '実験的：ミニプログラムはアプリサイズの上限が 2 MB のため、大規模なアプリは現在超過します。',
-    preview: 'プレビュー：ArkUI が初期ビュー群を描画します。端末へインストールするにはパッケージへの自己署名が必要です。',
+    miniGame: '実験的：ミニプログラム（アプリサイズの上限が 2 MB のため、大規模なアプリは現在超過します）とミニゲームとして動作します。',
+    harmonyos: '実験的：ArkUI が初期ビュー群を描画します。端末へインストールするにはパッケージへの自己署名が必要です。',
     drawsWith: [' は ', ' で描画'],
   },
   ko: {
     runsOn: '지원 플랫폼',
     experimental: '실험적: 미니 프로그램은 앱 크기를 2 MB로 제한하므로 큰 앱은 현재 이를 초과합니다.',
-    preview: '미리보기: ArkUI가 초기 뷰 집합을 그리며, 휴대전화에 설치하려면 패키지에 직접 서명해야 합니다.',
+    miniGame: '실험적: 미니 프로그램(앱 크기를 2 MB로 제한하므로 큰 앱은 현재 이를 초과합니다)과 미니 게임으로 실행됩니다.',
+    harmonyos: '실험적: ArkUI가 초기 뷰 집합을 그리며, 휴대전화에 설치하려면 패키지에 직접 서명해야 합니다.',
     drawsWith: ['에서는 ', ' 사용'],
   },
   es: {
     runsOn: 'Se ejecuta en',
     experimental: 'Experimental: los miniprogramas limitan la app a 2 MB, algo que las apps más grandes superan por ahora.',
-    preview: 'Vista previa: ArkUI dibuja un primer conjunto de vistas y debes firmar el paquete tú mismo para instalarlo en un teléfono.',
+    miniGame: 'Experimental: como miniprograma, limitado a 2 MB, algo que las apps más grandes superan por ahora, y como minijuego.',
+    harmonyos: 'Experimental: ArkUI dibuja un primer conjunto de vistas y debes firmar el paquete tú mismo para instalarlo en un teléfono.',
     drawsWith: [' dibuja con ', ''],
   },
   fr: {
     runsOn: 'Fonctionne sur',
     experimental: 'Expérimental : les mini-programmes limitent une app à 2 Mo, ce que les plus grandes apps dépassent pour l’instant.',
-    preview: 'Aperçu : ArkUI dessine un premier ensemble de vues et vous devez signer vous-même le paquet pour l’installer sur un téléphone.',
+    miniGame: 'Expérimental : en mini-programme, limité à 2 Mo, ce que les plus grandes apps dépassent pour l’instant, et en mini-jeu.',
+    harmonyos: 'Expérimental : ArkUI dessine un premier ensemble de vues et vous devez signer vous-même le paquet pour l’installer sur un téléphone.',
     drawsWith: [' s’affiche avec ', ''],
   },
   de: {
     runsOn: 'Läuft auf',
     experimental: 'Experimentell: Mini-Programme begrenzen Apps auf 2 MB, was größere Apps derzeit überschreiten.',
-    preview: 'Vorschau: ArkUI zeichnet eine erste Auswahl an Views; zum Installieren auf einem Telefon signierst du das Paket selbst.',
+    miniGame: 'Experimentell: als Mini-Programm, auf 2 MB begrenzt, was größere Apps derzeit überschreiten, und als Mini-Spiel.',
+    harmonyos: 'Experimentell: ArkUI zeichnet eine erste Auswahl an Views; zum Installieren auf einem Telefon signierst du das Paket selbst.',
     drawsWith: [' zeichnet mit ', ''],
   },
   pt: {
     runsOn: 'Roda em',
     experimental: 'Experimental: miniprogramas limitam o app a 2 MB, o que apps maiores ultrapassam por enquanto.',
-    preview: 'Prévia: ArkUI desenha um primeiro conjunto de views e você mesmo assina o pacote para instalá-lo no celular.',
+    miniGame: 'Experimental: como miniprograma, limitado a 2 MB, o que apps maiores ultrapassam por enquanto, e como minijogo.',
+    harmonyos: 'Experimental: ArkUI desenha um primeiro conjunto de views e você mesmo assina o pacote para instalá-lo no celular.',
     drawsWith: [' desenha com ', ''],
   },
   ru: {
     runsOn: 'Работает на',
     experimental: 'Экспериментально: мини-программы ограничивают размер приложения до 2 МБ, что крупные приложения пока превышают.',
-    preview: 'Предпросмотр: ArkUI отрисовывает первый набор представлений, а пакет для установки на телефон нужно подписывать самостоятельно.',
+    miniGame: 'Экспериментально: как мини-программа с лимитом 2 МБ, который крупные приложения пока превышают, и как мини-игра.',
+    harmonyos: 'Экспериментально: ArkUI отрисовывает первый набор представлений, а пакет для установки на телефон нужно подписывать самостоятельно.',
     drawsWith: [' рисует через ', ''],
   },
   it: {
     runsOn: 'Funziona su',
     experimental: 'Sperimentale: i mini-programmi limitano le app a 2 MB, soglia che le app più grandi al momento superano.',
-    preview: 'Anteprima: ArkUI disegna un primo insieme di viste e devi firmare tu il pacchetto per installarlo su un telefono.',
+    miniGame: 'Sperimentale: come mini-programma, limitato a 2 MB, soglia che le app più grandi al momento superano, e come mini-gioco.',
+    harmonyos: 'Sperimentale: ArkUI disegna un primo insieme di viste e devi firmare tu il pacchetto per installarlo su un telefono.',
     drawsWith: [' disegna con ', ''],
   },
   vi: {
     runsOn: 'Chạy trên',
     experimental: 'Thử nghiệm: ứng dụng mini giới hạn dung lượng 2 MB, mà các ứng dụng lớn hiện đang vượt quá.',
-    preview: 'Xem trước: ArkUI hiển thị tập giao diện đầu tiên và bạn cần tự ký gói cài đặt để đưa lên điện thoại.',
+    miniGame: 'Thử nghiệm: dưới dạng ứng dụng mini, giới hạn 2 MB mà các ứng dụng lớn hiện đang vượt quá, và dưới dạng mini game.',
+    harmonyos: 'Thử nghiệm: ArkUI hiển thị tập giao diện đầu tiên và bạn cần tự ký gói cài đặt để đưa lên điện thoại.',
     drawsWith: [' vẽ bằng ', ''],
   },
   id: {
     runsOn: 'Berjalan di',
     experimental: 'Eksperimental: program mini membatasi ukuran aplikasi hingga 2 MB, yang saat ini masih terlampaui oleh aplikasi besar.',
-    preview: 'Pratinjau: ArkUI menggambar himpunan tampilan awal, dan Anda perlu menandatangani paketnya sendiri untuk memasangnya di ponsel.',
+    miniGame: 'Eksperimental: sebagai program mini, dibatasi 2 MB yang saat ini masih terlampaui oleh aplikasi besar, dan sebagai game mini.',
+    harmonyos: 'Eksperimental: ArkUI menggambar himpunan tampilan awal, dan Anda perlu menandatangani paketnya sendiri untuk memasangnya di ponsel.',
     drawsWith: [' digambar dengan ', ''],
   },
   tr: {
     runsOn: 'Çalıştığı platformlar',
     experimental: 'Deneysel: mini programlar uygulamaları 2 MB ile sınırlar; daha büyük uygulamalar şimdilik bunu aşar.',
-    preview: 'Önizleme: ArkUI ilk görünüm kümesini çizer; telefona yüklemek için paketi kendiniz imzalarsınız.',
+    miniGame: 'Deneysel: 2 MB ile sınırlı bir mini program olarak (daha büyük uygulamalar şimdilik bunu aşar) ve bir mini oyun olarak.',
+    harmonyos: 'Deneysel: ArkUI ilk görünüm kümesini çizer; telefona yüklemek için paketi kendiniz imzalarsınız.',
     drawsWith: [' ', ' ile çizer'],
   },
 };
@@ -158,7 +172,7 @@ const tiles: Record<string, { shape: Shape; x: number; y: number; w: number; h: 
             <>
               <span class="tile__mark" />
               <span class="tile__tip" role="tooltip" id={`tile-tip-${index}`}>
-                {platform.kind === 'mini' ? words.experimental : words.preview}
+                {platform.kind !== 'mini' ? words.harmonyos : platform.miniGame ? words.miniGame : words.experimental}
               </span>
             </>
           )}

@@ -4,7 +4,7 @@ description: NSGo가 무엇인지, 어디에서 실행되며 어떻게 동작하
 order: 1
 ---
 
-NSGo는 Go로 작성된 크로스 플랫폼 네이티브 UI 프레임워크입니다. Go로 앱을 한 번 작성하면 iOS와 App Clips, tvOS, watchOS, Android, macOS, Windows, Linux 및 웹에서 실행되며 각 플랫폼 고유의 뷰로 그려집니다. Go 앱은 WeChat, QQ, Alipay 및 Douyin 미니 프로그램에서도 실험적으로 실행할 수 있지만, 해당 플랫폼들이 앱 크기를 2 MB로 제한하므로 더 큰 앱은 이를 초과합니다. HarmonyOS에서는 ArkUI로 그려지는 프리뷰 형태로 Go 앱이 실행됩니다.
+NSGo는 Go로 작성된 크로스 플랫폼 네이티브 UI 프레임워크입니다. Go로 앱을 한 번 작성하면 iOS와 App Clips, tvOS, watchOS, Android, macOS, Windows, Linux 및 웹에서 실행되며 각 플랫폼 고유의 뷰로 그려집니다. Go 앱은 실험적으로 ArkUI로 그려지는 HarmonyOS, WeChat, QQ, Alipay 및 Douyin 미니 프로그램, WeChat과 Douyin 미니 게임에서도 실행할 수 있지만, 미니 프로그램은 앱 크기를 2 MB로 제한하므로 더 큰 앱은 이를 초과합니다.
 
 ## 작성하는 코드
 

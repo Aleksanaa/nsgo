@@ -4,7 +4,7 @@ description: Che cos'è NSGo, su cosa gira e come funziona.
 order: 1
 ---
 
-NSGo è un framework di UI nativa multipiattaforma scritto in Go. Scrivi un'app una volta sola, in Go, e questa gira su iOS e sulle sue App Clip, tvOS, watchOS, Android, macOS, Windows, Linux e il web, disegnata con le viste proprie di ciascuna piattaforma. Le app Go girano anche, in via sperimentale, nei mini program di WeChat, QQ, Alipay e Douyin: queste piattaforme limitano un'app a 2 MB, che le app più grandi superano. HarmonyOS esegue le app Go in anteprima, disegnate da ArkUI.
+NSGo è un framework di UI nativa multipiattaforma scritto in Go. Scrivi un'app una volta sola, in Go, e questa gira su iOS e sulle sue App Clip, tvOS, watchOS, Android, macOS, Windows, Linux e il web, disegnata con le viste proprie di ciascuna piattaforma. Le app Go girano anche, in via sperimentale, su HarmonyOS, disegnate da ArkUI, nei mini program di WeChat, QQ, Alipay e Douyin, che limitano un'app a 2 MB, che le app più grandi superano, e come mini-giochi WeChat e Douyin.
 
 ## Cosa scrivi
 

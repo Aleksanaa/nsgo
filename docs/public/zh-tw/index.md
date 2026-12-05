@@ -4,7 +4,7 @@ description: 什麼是 NSGo、它可在哪些平台執行，以及它的運作�
 order: 1
 ---
 
-NSGo 是一個以 Go 撰寫的跨平台原生 UI 框架。你只需使用 Go 撰寫一次應用程式，就能在 iOS 與其 App Clips、tvOS、watchOS、Android、macOS、Windows、Linux 與 Web 上執行，並由各平台自身的視圖繪製。Go 應用程式也能以實驗性質在微信、QQ、支付寶與抖音小程式中執行：這些平台將單一應用程式限制在 2 MB 以內，較大的應用程式會超過此限制。HarmonyOS 則以預覽形式執行 Go 應用程式，並由 ArkUI 繪製。
+NSGo 是一個以 Go 撰寫的跨平台原生 UI 框架。你只需使用 Go 撰寫一次應用程式，就能在 iOS 與其 App Clips、tvOS、watchOS、Android、macOS、Windows、Linux 與 Web 上執行，並由各平台自身的視圖繪製。Go 應用程式也能以實驗性質在鴻蒙（由 ArkUI 繪製）、微信、QQ、支付寶與抖音小程式，以及微信與抖音小遊戲中執行：小程式將單一應用程式限制在 2 MB 以內，較大的應用程式會超過此限制。
 
 ## 你撰寫的內容
 

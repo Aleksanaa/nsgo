@@ -1,6 +1,6 @@
 ---
 title: HarmonyOS
-description: Сборка предварительной версии приложения на Go для HarmonyOS и подпись её HAP.
+description: Сборка приложения на Go для HarmonyOS и подпись его HAP.
 group: Сборка и выпуск
 order: 40
 ---
@@ -13,7 +13,7 @@ go tool nsgo build -target harmonyos -run
 
 Чтобы компилировать хост ArkTS из шаблонов и использовать `id` приложения в качестве имени бандла, добавьте `hvigorw` в `PATH` и задайте в `OHOS_BASE_SDK_HOME` путь к OpenHarmony SDK с API 26 (`26.0.0`) — целевой и сборочной версии SDK для шаблонов. `build.harmonyos_bundles` выбирает режим: `auto` (по умолчанию), `exact` (требует SDK) или `padded` (дополняет идентификатор до фиксированной длины закоммиченного хоста и не требует SDK). Тесты на целевой платформе используют ту же настройку и выводят, какой хост они упаковали. `harmonyos.permissions` перечисляет запрашиваемые приложением имена `ohos.permission`, такие как `MICROPHONE` и `CAMERA`, а `widget.title` задаёт подпись на карточке домашнего экрана.
 
-Поддержка HarmonyOS находится в статусе предварительной версии. Эмуляторы умеют устанавливать неподписанные HAP. В [архитектурных заметках](https://github.com/nsgo-dev/nsgo/blob/main/docs/architecture/harmonyos.md) перечислены возможности ArkUI, которые уже отрисовывает предварительная версия.
+Поддержка HarmonyOS экспериментальная. Эмуляторы умеют устанавливать неподписанные HAP. В [архитектурных заметках](https://github.com/nsgo-dev/nsgo/blob/main/docs/architecture/harmonyos.md) перечислены возможности ArkUI, которые она уже отрисовывает.
 
 ## Подписанные пакеты HAP
 

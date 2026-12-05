@@ -1,6 +1,6 @@
 ---
 title: HarmonyOS
-description: Build pratinjau HarmonyOS dari aplikasi Go dan tandatangani HAP-nya.
+description: Build aplikasi Go untuk HarmonyOS dan tandatangani HAP-nya.
 group: Build dan rilis
 order: 40
 ---
@@ -13,7 +13,7 @@ go tool nsgo build -target harmonyos -run
 
 Untuk mengompilasi host ArkTS dari templat dan menggunakan `id` aplikasi sebagai nama bundel, taruh `hvigorw` di `PATH` dan tetapkan `OHOS_BASE_SDK_HOME` ke OpenHarmony SDK dengan API 26 (`26.0.0`), yaitu versi SDK kompilasi dan target templat. `build.harmonyos_bundles` memilih `auto` (bawaan), `exact` (yang memerlukan SDK), atau `padded` (yang mengisi `id` hingga panjang tetap host yang dikomit dan tidak memerlukan SDK). Pengujian target menggunakan pengaturan yang sama dan mencetak host mana yang dipaketkan. `harmonyos.permissions` mencantumkan nama `ohos.permission` yang diminta aplikasi, seperti `MICROPHONE` dan `CAMERA`, dan `widget.title` adalah yang ditampilkan kartu layar berandanya.
 
-HarmonyOS masih berupa pratinjau. Emulator dapat memasang HAP tanpa tanda tangan. [Catatan arsitektur](https://github.com/nsgo-dev/nsgo/blob/main/docs/architecture/harmonyos.md) mencantumkan fitur ArkUI yang digambar oleh pratinjau ini.
+HarmonyOS masih eksperimental. Emulator dapat memasang HAP tanpa tanda tangan. [Catatan arsitektur](https://github.com/nsgo-dev/nsgo/blob/main/docs/architecture/harmonyos.md) mencantumkan fitur ArkUI yang digambarnya.
 
 ## HAP bertanda tangan
 

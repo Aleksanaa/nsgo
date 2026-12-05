@@ -9,7 +9,7 @@ order: 30
 go tool nsgo build
 ```
 
-`build` は、`nsgo.yaml` に記載された各ターゲット向けにシンボルを strip したリリース用パッケージを `dist/<name>-<version>-<target>` に書き出します。出力物は `.app`、`.ipa`、`.apk`、Windows や Linux 向けのディレクトリ、または Web サイトになります。`-target` フラグでターゲット一覧を上書きでき、`all` を指定すると Go と Xcode だけでビルドできるすべてのターゲットが対象になります。Android NDK がインストールされている場合は `android_x64` を、[ミニプログラム](../localization.md)向けには `miniprogram` または `miniprogram_wechat`・`miniprogram_qq`・`miniprogram_alipay`・`miniprogram_douyin` を個別に、[HarmonyOS](../localization.md) プレビュー向けには `harmonyos` を指定してください。`-run` を付けると、現在のマシン向けにビルドされたパッケージを起動するか、`-device` で選んだ iPhone、シミュレーター、または Android デバイスにインストールします。
+`build` は、`nsgo.yaml` に記載された各ターゲット向けにシンボルを strip したリリース用パッケージを `dist/<name>-<version>-<target>` に書き出します。出力物は `.app`、`.ipa`、`.apk`、Windows や Linux 向けのディレクトリ、または Web サイトになります。`-target` フラグでターゲット一覧を上書きでき、`all` を指定すると Go と Xcode だけでビルドできるすべてのターゲットが対象になります。Android NDK がインストールされている場合は `android_x64` を、[ミニプログラム](../extensions.md)向けには `miniprogram` または `miniprogram_wechat`・`miniprogram_qq`・`miniprogram_alipay`・`miniprogram_douyin` を個別に、[ミニゲーム](../extensions.md)向けには `minigame` または `minigame_wechat`・`minigame_douyin` を個別に、[HarmonyOS](../extensions.md) 向けには `harmonyos` を指定してください（いずれも実験的）。`-run` を付けると、現在のマシン向けにビルドされたパッケージを起動するか、`-device` で選んだ iPhone、シミュレーター、または Android デバイスにインストールします。
 
 配布用の成果物はすべて `dist/releases` にまとめられます。確認すべきディレクトリはここだけです。
 

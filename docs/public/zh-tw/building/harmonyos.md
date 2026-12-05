@@ -1,6 +1,6 @@
 ---
 title: 鴻蒙
-description: 建置 Go 應用的鴻蒙預覽版，並為 HAP 簽署。
+description: 建置 Go 應用的鴻蒙版本，並為 HAP 簽署。
 group: 建置與發佈
 order: 40
 ---
@@ -13,7 +13,7 @@ go tool nsgo build -target harmonyos -run
 
 若要從範本編譯 ArkTS 宿主並使用應用程式自身的 `id` 作為套件名稱，請將 `hvigorw` 加入 `PATH` 並將 `OHOS_BASE_SDK_HOME` 指向包含 API 26（`26.0.0`，即範本的編譯與目標 SDK 版本）的 OpenHarmony SDK。`build.harmonyos_bundles` 可選擇 `auto`（預設值）、`exact`（強制需要 SDK）或 `padded`（將 ID 填充至已提交宿主專案的固定長度，無需 SDK）。目標測試使用相同設定，並會印出實際打包的宿主類型。`harmonyos.permissions` 列出應用程式請求的 `ohos.permission` 權限名稱（例如 `MICROPHONE` 與 `CAMERA`），而 `widget.title` 則決定主畫面卡片顯示的標題。
 
-HarmonyOS 目前屬於預覽功能。模擬器可直接安裝未簽署的 HAP。[架構筆記](https://github.com/nsgo-dev/nsgo/blob/main/docs/architecture/harmonyos.md)列出了預覽版支援繪製的 ArkUI 功能。
+鴻蒙目前屬於實驗性支援。模擬器可直接安裝未簽署的 HAP。[架構筆記](https://github.com/nsgo-dev/nsgo/blob/main/docs/architecture/harmonyos.md)列出了已支援繪製的 ArkUI 功能。
 
 ## 已簽署的 HAP
 

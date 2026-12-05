@@ -45,7 +45,7 @@ go tool nsgo test -bench . ./core  # core's benchmarks
 
 저장소 루트나 `internal/dev`에서 실행하면 헤드리스 명령이 dev 클라이언트 파일에 필요한 `nsgodev` 빌드 태그를 붙여 `internal/dev`를 한 번 더 테스트하므로, 로컬과 CI 모두에서 해당 테스트가 실행됩니다. 두 실행 모두 같은 필터와 플래그를 받으며 하나의 집계 및 JUnit 보고서를 공유하고, 두 번째 실행의 패키지 이름은 `internal/dev [nsgodev]`로 표시됩니다.
 
-`check -target all`은 어떤 호스트에서든 macOS, Windows, Linux, Android arm64 및 웹 대상을 검사합니다. Xcode SDK를 사용할 수 있는 경우 iOS, tvOS, watchOS도 검사하며 건너뛴 대상 목록을 출력합니다. `check -target ios`처럼 명시적으로 지정한 대상은 도구를 사용할 수 없으면 `all`과 함께 지정한 경우라도 실패합니다. 한 대상의 실패가 나머지 대상 검사를 막지는 않으며, 필수 검사 중 하나라도 실패하면 명령이 실패합니다. `build -target all`은 여전히 Xcode가 설치된 macOS가 필요합니다. NSGo 자체 저장소에서는 지정된 각 대상의 플랫폼 테스트 호스트도 `nsgotest`로 함께 검사합니다. CI는 프리뷰 대상인 `harmonyos`가 `all` 밖에 있으므로 이를 명시적으로 지정합니다.
+`check -target all`은 어떤 호스트에서든 macOS, Windows, Linux, Android arm64 및 웹 대상을 검사합니다. Xcode SDK를 사용할 수 있는 경우 iOS, tvOS, watchOS도 검사하며 건너뛴 대상 목록을 출력합니다. `check -target ios`처럼 명시적으로 지정한 대상은 도구를 사용할 수 없으면 `all`과 함께 지정한 경우라도 실패합니다. 한 대상의 실패가 나머지 대상 검사를 막지는 않으며, 필수 검사 중 하나라도 실패하면 명령이 실패합니다. `build -target all`은 여전히 Xcode가 설치된 macOS가 필요합니다. NSGo 자체 저장소에서는 지정된 각 대상의 플랫폼 테스트 호스트도 `nsgotest`로 함께 검사합니다. CI는 실험적 대상인 `harmonyos`가 `all` 밖에 있으므로 이를 명시적으로 지정합니다.
 
 Linux CI 작업은 Node.js와 Go의 Wasm 런처를 사용해 HarmonyOS Go 백엔드의 `js/wasm` 테스트를 실행합니다. 로컬에서는 `hdc`로 연결된 HarmonyOS 에뮬레이터로 갤러리 테스트를 실행하세요. [HarmonyOS 호스트 템플릿](building/harmonyos.md)을 컴파일하려면 OpenHarmony SDK API 26이 필요합니다.
 

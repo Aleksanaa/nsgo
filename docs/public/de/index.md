@@ -4,7 +4,7 @@ description: Was NSGo ist, worauf es läuft und wie es funktioniert.
 order: 1
 ---
 
-NSGo ist ein plattformübergreifendes natives UI-Framework, geschrieben in Go. Sie schreiben eine App einmal, in Go, und sie läuft auf iOS und dessen App Clips, tvOS, watchOS, Android, macOS, Windows, Linux und im Web, gezeichnet von den eigenen Views der jeweiligen Plattform. Go-Apps laufen experimentell auch in Mini-Programmen von WeChat, QQ, Alipay und Douyin: Die Plattformen begrenzen eine App auf 2 MB, was größere Apps überschreiten. HarmonyOS führt Go-Apps als Vorschau aus, gezeichnet von ArkUI.
+NSGo ist ein plattformübergreifendes natives UI-Framework, geschrieben in Go. Sie schreiben eine App einmal, in Go, und sie läuft auf iOS und dessen App Clips, tvOS, watchOS, Android, macOS, Windows, Linux und im Web, gezeichnet von den eigenen Views der jeweiligen Plattform. Go-Apps laufen experimentell auch auf HarmonyOS, gezeichnet von ArkUI, in Mini-Programmen von WeChat, QQ, Alipay und Douyin, die eine App auf 2 MB begrenzen, was größere Apps überschreiten, und als Mini-Spiele für WeChat und Douyin.
 
 ## Was Sie schreiben
 

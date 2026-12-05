@@ -9,7 +9,7 @@ order: 30
 go tool nsgo build
 ```
 
-`build` 會為 `nsgo.yaml` 列出的每個目標平台產生經過裁剪（stripped）的發佈封裝檔，輸出至 `dist/<name>-<version>-<target>`：包含 `.app`、`.ipa`、`.apk`、Windows 與 Linux 的目錄，或是網站檔案。`-target` 會取代該列表，其中 `all` 代表所有僅需 Go 與 Xcode 即可建置的目標；若系統已安裝 Android NDK，可加上 `android_x64`；[小程式](../localization.md)可指定 `miniprogram`，或單獨指定 `miniprogram_wechat`、`miniprogram_qq`、`miniprogram_alipay` 或 `miniprogram_douyin`；[HarmonyOS](../localization.md) 預覽則可使用 `harmonyos`。`-run` 會啟動為本機建置的封裝檔，或將其安裝至由 `-device` 選定的 iPhone、模擬器或 Android 裝置上。
+`build` 會為 `nsgo.yaml` 列出的每個目標平台產生經過裁剪（stripped）的發佈封裝檔，輸出至 `dist/<name>-<version>-<target>`：包含 `.app`、`.ipa`、`.apk`、Windows 與 Linux 的目錄，或是網站檔案。`-target` 會取代該列表，其中 `all` 代表所有僅需 Go 與 Xcode 即可建置的目標；若系統已安裝 Android NDK，可加上 `android_x64`；[小程式](../extensions.md)可指定 `miniprogram`，或單獨指定 `miniprogram_wechat`、`miniprogram_qq`、`miniprogram_alipay` 或 `miniprogram_douyin`；[小遊戲](../extensions.md)可指定 `minigame`，或單獨指定 `minigame_wechat` 或 `minigame_douyin`；[鴻蒙](../extensions.md)則可使用 `harmonyos`，三者皆為實驗性。`-run` 會啟動為本機建置的封裝檔，或將其安裝至由 `-device` 選定的 iPhone、模擬器或 Android 裝置上。
 
 所有用於發佈的檔案皆會彙整於 `dist/releases`，這是唯一需要檢視的目錄：
 

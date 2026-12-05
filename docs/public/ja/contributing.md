@@ -45,7 +45,7 @@ go tool nsgo test -bench . ./core  # core's benchmarks
 
 リポジトリルートまたは `internal/dev` で実行すると、ヘッドレスコマンドは `internal/dev` を開発クライアントのファイルに必要な `nsgodev` ビルドタグ付きでもう一度テストするため、そのテストがローカルでも CI でも実行されます。両方の実行は同じフィルタとフラグを受け取り、1つの集計と JUnit レポートを共有します。2回目の実行のパッケージ名は `internal/dev [nsgodev]` になります。
 
-`check -target all` はどのホスト上でも macOS、Windows、Linux、Android arm64、Web のターゲットを vet します。Xcode SDK が利用可能な場合は iOS、tvOS、watchOS も vet し、スキップしたターゲットを一覧表示します。`check -target ios` のように明示的に指定したターゲットは、ツールが利用できなければ（`all` と組み合わせた場合でも）失敗します。あるターゲットが失敗しても残りのターゲットのチェックは継続され、必要なチェックのいずれかが失敗するとコマンド全体が失敗します。`build -target all` には引き続き Xcode を入れた macOS が必要です。NSGo のリポジトリ内では、指定された各ターゲットについて `nsgotest` のプラットフォーム用テストホストも vet されます。プレビュー版の `harmonyos` ターゲットは `all` に含まれないため、CI で明示的に指定されています。
+`check -target all` はどのホスト上でも macOS、Windows、Linux、Android arm64、Web のターゲットを vet します。Xcode SDK が利用可能な場合は iOS、tvOS、watchOS も vet し、スキップしたターゲットを一覧表示します。`check -target ios` のように明示的に指定したターゲットは、ツールが利用できなければ（`all` と組み合わせた場合でも）失敗します。あるターゲットが失敗しても残りのターゲットのチェックは継続され、必要なチェックのいずれかが失敗するとコマンド全体が失敗します。`build -target all` には引き続き Xcode を入れた macOS が必要です。NSGo のリポジトリ内では、指定された各ターゲットについて `nsgotest` のプラットフォーム用テストホストも vet されます。実験的な `harmonyos` ターゲットは `all` に含まれないため、CI で明示的に指定されています。
 
 Linux の CI ジョブでは、HarmonyOS Go バックエンドの `js/wasm` テストを Node.js と Go の Wasm ランチャーで実行します。ローカルでギャラリーテストを実行するには、`hdc` 経由で HarmonyOS エミュレータを接続してください。[HarmonyOS ホストテンプレート](building/harmonyos.md)のコンパイルには OpenHarmony SDK API 26 が必要です。
 

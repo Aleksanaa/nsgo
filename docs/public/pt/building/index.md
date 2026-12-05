@@ -9,7 +9,7 @@ order: 30
 go tool nsgo build
 ```
 
-`build` grava um pacote de lançamento (release) com símbolos removidos para cada alvo listado em `nsgo.yaml`, em `dist/<name>-<version>-<target>`: um `.app`, um `.ipa`, um `.apk`, os diretórios de Windows e Linux ou um site web. `-target` substitui a lista, e `all` significa todos os alvos que precisam apenas de Go e Xcode; adicione `android_x64` quando um Android NDK estiver instalado, `miniprogram` — ou apenas `miniprogram_wechat`, `miniprogram_qq`, `miniprogram_alipay` ou `miniprogram_douyin` — para [miniprogramas](../localization.md), e `harmonyos` para uma prévia de [HarmonyOS](../localization.md). `-run` inicia o pacote compilado para esta máquina ou o instala no iPhone, simulador ou dispositivo Android escolhido por `-device`.
+`build` grava um pacote de lançamento (release) com símbolos removidos para cada alvo listado em `nsgo.yaml`, em `dist/<name>-<version>-<target>`: um `.app`, um `.ipa`, um `.apk`, os diretórios de Windows e Linux ou um site web. `-target` substitui a lista, e `all` significa todos os alvos que precisam apenas de Go e Xcode; adicione `android_x64` quando um Android NDK estiver instalado, `miniprogram` — ou apenas `miniprogram_wechat`, `miniprogram_qq`, `miniprogram_alipay` ou `miniprogram_douyin` — para [miniprogramas](../extensions.md), `minigame` — ou apenas `minigame_wechat` ou `minigame_douyin` — para [minijogos](../extensions.md), e `harmonyos` para [HarmonyOS](../extensions.md), todos experimentais. `-run` inicia o pacote compilado para esta máquina ou o instala no iPhone, simulador ou dispositivo Android escolhido por `-device`.
 
 Tudo o que deve ser distribuído vai parar em `dist/releases`, o único diretório que você precisa consultar:
 

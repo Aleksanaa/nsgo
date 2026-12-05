@@ -4,7 +4,7 @@ description: Ce qu’est NSGo, sur quoi il s’exécute et comment il fonctionne
 order: 1
 ---
 
-NSGo est un framework d’interface utilisateur native multiplateforme écrit en Go. Vous écrivez une application une seule fois, en Go, et elle s’exécute sur iOS et ses App Clips, tvOS, watchOS, Android, macOS, Windows, Linux et le web, dessinée par les propres vues de chaque plateforme. Les applications Go s’exécutent aussi dans les mini-programmes WeChat, QQ, Alipay et Douyin, à titre expérimental : ces plateformes limitent une application à 2 Mo, ce que les applications plus volumineuses dépassent. HarmonyOS exécute les applications Go en aperçu, dessinées par ArkUI.
+NSGo est un framework d’interface utilisateur native multiplateforme écrit en Go. Vous écrivez une application une seule fois, en Go, et elle s’exécute sur iOS et ses App Clips, tvOS, watchOS, Android, macOS, Windows, Linux et le web, dessinée par les propres vues de chaque plateforme. Les applications Go s’exécutent aussi, à titre expérimental, sur HarmonyOS, dessinées par ArkUI, dans les mini-programmes WeChat, QQ, Alipay et Douyin, qui limitent une application à 2 Mo, ce que les plus volumineuses dépassent, et comme mini-jeux WeChat et Douyin.
 
 ## Ce que vous écrivez
 

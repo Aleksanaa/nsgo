@@ -10,7 +10,7 @@ NSGo 在眾多 UI 框架中的定位來自三項選擇：應用程式以 Go（�
 
 | 框架 | 語言 | 繪製方式 | 目標平台 |
 | --- | --- | --- | --- |
-| NSGo | Go；TSX 用 NSGo TSX | 各平台的原生檢視 | iOS、App Clips、tvOS、watchOS、Android、macOS、Windows、Linux、網頁；實驗性支援小程式 |
+| NSGo | Go；TSX 用 NSGo TSX | 各平台的原生檢視 | iOS、App Clips、tvOS、watchOS、Android、macOS、Windows、Linux、網頁；實驗性支援鴻蒙、小程式與小遊戲 |
 | [NSH](https://nsh.dev) | Rust、TSX | 各平台的原生檢視 | iOS、Android、macOS、Windows、Linux、網頁、GPUI 應用程式、終端機；透過社群平台支援 HarmonyOS 與微信小程式 |
 | [MyGo](https://github.com/egoist/mygo) | Go、網頁 | 自建 GPU 轉譯器或系統 webview | macOS、Windows、Linux、網頁 |
 | [Fyne](https://fyne.io)、[Gio](https://gioui.org) | Go | 自建轉譯器 | 桌面、手機、網頁 |
@@ -32,7 +32,7 @@ NSGo 在眾多 UI 框架中的定位來自三項選擇：應用程式以 Go（�
 - **一台 Mac 建置所有平台。** 只要有一台安裝 Go 與 Xcode 的 Mac，即可交叉編譯所有目標平台：無須 NDK、Android SDK、JDK、GTK 或 Windows 工具鏈。
 - **一道指令產出所有發佈檔案。** `nsgo build` 可產出經簽署與公證的 macOS 磁碟映像檔、經簽署的 Windows 安裝程式、deb 與 Arch 套件及 AppImage、Mac App Store、Microsoft Store、Google Play 與 Flathub 套件，以及從 GitHub releases 安裝的腳本（參閱[建置與發佈](building/index.md)）。
 - **使用各平台自身的更新機制。** 在 macOS 上由 Sparkle、在 Windows 上由 WinSparkle 下載、驗證並安裝下一版本；在 Linux 與 Android 上應用程式會偵測新版並開啟其發佈頁面；在 iOS 上則由 App Store 處理。透過商店安裝的應用程式會交由該商店管理更新（參閱[更新](building/publishing.md#更新)）。
-- **涵蓋所有平台。** 手機、平板、電視、手錶、桌面與網頁共用同一套引擎與 API，並支援 iOS App Clips、iPhone 與 Mac 小工具，以及實驗性支援微信、QQ、支付寶與抖音小程式。
+- **涵蓋所有平台。** 手機、平板、電視、手錶、桌面與網頁共用同一套引擎與 API，並支援 iOS App Clips、iPhone 與 Mac 小工具，以及實驗性支援鴻蒙、微信、QQ、支付寶與抖音小程式和微信與抖音小遊戲。
 - **可嵌入既有應用。** NSGo 應用程式可以作為一個檢視嵌入現有的 iOS、Android、Go 桌面或網頁應用程式中，方便以逐個畫面的方式漸進遷移（參閱[嵌入](embedding.md)）。
 - **快速的開發迴圈。** 儲存 Go 檔案即可重新建置並重啟應用程式；建置錯誤與轉譯期間的 panic 會直接顯示在應用程式畫面上（參閱[執行與除錯](debugging.md)）。
 - **一套測試通用於各處。** 測試能像使用者一樣透過文字或角色尋找並操作控制項，既可在無視窗環境下快速執行，也可無須修改直接執行於各目標平台的真實視窗中、透過平台自身輸入事件運作並儲存螢幕截圖（參閱[測試](testing.md)）。

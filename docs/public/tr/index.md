@@ -4,7 +4,7 @@ description: NSGo'nun ne olduğu, neyin üzerinde çalıştığı ve nasıl çal
 order: 1
 ---
 
-NSGo, Go ile yazılmış, platformlar arası yerel bir UI çatısıdır. Bir uygulamayı Go ile bir kez yazarsınız ve uygulama iOS ve onun App Clip'leri, tvOS, watchOS, Android, macOS, Windows, Linux ve web üzerinde, her platformun kendi görünümleriyle çizilerek çalışır. Go uygulamaları deneysel olarak WeChat, QQ, Alipay ve Douyin mini programlarında da çalışır: bu platformlar bir uygulamayı 2 MB ile sınırlar ve daha büyük uygulamalar bu sınırı aşar. HarmonyOS, Go uygulamalarını ArkUI ile çizerek önizleme olarak çalıştırır.
+NSGo, Go ile yazılmış, platformlar arası yerel bir UI çatısıdır. Bir uygulamayı Go ile bir kez yazarsınız ve uygulama iOS ve onun App Clip'leri, tvOS, watchOS, Android, macOS, Windows, Linux ve web üzerinde, her platformun kendi görünümleriyle çizilerek çalışır. Go uygulamaları deneysel olarak ArkUI ile çizilen HarmonyOS’ta, bir uygulamayı 2 MB ile sınırlayan ve daha büyük uygulamaların bu sınırı aştığı WeChat, QQ, Alipay ve Douyin mini programlarında ve WeChat ile Douyin mini oyunları olarak da çalışır.
 
 ## Ne yazarsınız
 

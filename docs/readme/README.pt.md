@@ -76,8 +76,9 @@
 | Windows | Direct2D e DirectWrite | Funciona |
 | Linux | GTK 4, Pango e Cairo | Funciona |
 | Web | Elementos DOM, a partir de WebAssembly | Funciona |
-| HarmonyOS | ArkUI | Prévia |
+| HarmonyOS | ArkUI | Experimental |
 | Miniprogramas WeChat, QQ, Alipay e Douyin | As views de cada plataforma | Experimental, dentro do limite de 2 MB |
+| Minijogos WeChat e Douyin | Um canvas em que o Go pinta as views | Experimental |
 
 Os apps também podem ser incorporados em apps iOS, Android, desktop em Go e web próprios. O [ARCHITECTURE.md](../../ARCHITECTURE.md#platforms) explica como cada alvo chega ao seu sistema.
 

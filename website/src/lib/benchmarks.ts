@@ -110,7 +110,7 @@ const community: Support = {
   tr: 'Topluluk',
 };
 
-/** Mini programs hold an app to 2 MB, which NSGo's larger apps exceed. */
+/** HarmonyOS, mini programs and mini games are not ready for most apps: mini programs hold an app to 2 MB, which NSGo's larger apps exceed. */
 const experimental: Support = {
   en: 'Experimental',
   zh: '试验性',
@@ -367,7 +367,7 @@ export const features: (LocalizedText & { rows: FeatureRow[] })[] = [
       { ...same('Web'), values: all(true) },
       { ...same('iOS'), values: only('nsgo', 'fyne', 'wails', 'nsh') },
       { ...same('Android'), values: only('nsgo', 'fyne', 'wails', 'nsh') },
-      { ...same('HarmonyOS', { zh: '鸿蒙', 'zh-tw': '鴻蒙' }), values: { ...only(), nsh: community } },
+      { ...same('HarmonyOS', { zh: '鸿蒙', 'zh-tw': '鴻蒙' }), values: { ...only(), nsgo: experimental, nsh: community } },
       { ...same('App Clips', { zh: '轻 App', 'zh-tw': '輕 App' }), values: only('nsgo') },
       { ...same('tvOS'), values: only('nsgo') },
       { ...same('watchOS'), values: only('nsgo') },
@@ -426,6 +426,26 @@ export const features: (LocalizedText & { rows: FeatureRow[] })[] = [
       { ...same('WeChat', { zh: '微信', 'zh-tw': '微信' }), values: { ...only(), nsgo: experimental, nsh: community } },
       { ...same('QQ'), values: { ...only(), nsgo: experimental } },
       { ...same('Alipay', { zh: '支付宝', 'zh-tw': '支付寶' }), values: { ...only(), nsgo: experimental } },
+      { ...same('Douyin', { zh: '抖音', 'zh-tw': '抖音' }), values: { ...only(), nsgo: experimental } },
+    ],
+  },
+  {
+    en: 'Mini games',
+    zh: '小游戏',
+    'zh-tw': '小遊戲',
+    ja: 'ミニゲーム',
+    ko: '미니 게임',
+    es: 'Minijuegos',
+    fr: 'Mini-jeux',
+    de: 'Mini-Spiele',
+    pt: 'Minijogos',
+    ru: 'Мини-игры',
+    it: 'Mini-giochi',
+    vi: 'Mini game',
+    id: 'Game mini',
+    tr: 'Mini oyunlar',
+    rows: [
+      { ...same('WeChat', { zh: '微信', 'zh-tw': '微信' }), values: { ...only(), nsgo: experimental } },
       { ...same('Douyin', { zh: '抖音', 'zh-tw': '抖音' }), values: { ...only(), nsgo: experimental } },
     ],
   },

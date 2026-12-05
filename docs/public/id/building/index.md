@@ -9,7 +9,7 @@ order: 30
 go tool nsgo build
 ```
 
-`build` menulis paket rilis yang telah di-strip untuk setiap target yang tercantum di `nsgo.yaml`, ke dalam `dist/<name>-<version>-<target>`: berupa `.app`, `.ipa`, `.apk`, direktori Windows dan Linux, atau situs web. `-target` menggantikan daftar tersebut, dan `all` berarti semua target yang hanya memerlukan Go dan Xcode; tambahkan `android_x64` apabila Android NDK terpasang, dan `miniprogram`, atau `miniprogram_wechat`, `miniprogram_qq`, `miniprogram_alipay`, maupun `miniprogram_douyin` saja untuk [program mini](../localization.md), serta `harmonyos` untuk pratinjau [HarmonyOS](../localization.md). `-run` menjalankan paket yang dibangun untuk mesin ini, atau memasangnya di iPhone, simulator, atau perangkat Android yang dipilih `-device`.
+`build` menulis paket rilis yang telah di-strip untuk setiap target yang tercantum di `nsgo.yaml`, ke dalam `dist/<name>-<version>-<target>`: berupa `.app`, `.ipa`, `.apk`, direktori Windows dan Linux, atau situs web. `-target` menggantikan daftar tersebut, dan `all` berarti semua target yang hanya memerlukan Go dan Xcode; tambahkan `android_x64` apabila Android NDK terpasang, dan `miniprogram`, atau `miniprogram_wechat`, `miniprogram_qq`, `miniprogram_alipay`, maupun `miniprogram_douyin` saja untuk [program mini](../extensions.md), `minigame`, atau `minigame_wechat` maupun `minigame_douyin` saja untuk [game mini](../extensions.md), serta `harmonyos` untuk [HarmonyOS](../extensions.md), semuanya eksperimental. `-run` menjalankan paket yang dibangun untuk mesin ini, atau memasangnya di iPhone, simulator, atau perangkat Android yang dipilih `-device`.
 
 Semua hasil yang siap didistribusikan berakhir di `dist/releases`, satu-satunya direktori yang perlu Anda periksa:
 

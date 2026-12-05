@@ -76,8 +76,9 @@
 | Windows | Direct2D 和 DirectWrite | 可用 |
 | Linux | GTK 4、Pango 和 Cairo | 可用 |
 | Web | 由 WebAssembly 驱动的 DOM 元素 | 可用 |
-| 鸿蒙 | ArkUI | 预览 |
+| 鸿蒙 | ArkUI | 试验性 |
 | 微信、QQ、支付宝和抖音小程序 | 各平台自己的视图 | 试验性，受小程序 2 MB 包体限制 |
+| 微信和抖音小游戏 | Go 绘制视图的画布 | 试验性 |
 
 应用也可嵌入独立的 iOS、Android、Go 桌面和 Web 应用。各目标如何对接系统见 [ARCHITECTURE.md](../../ARCHITECTURE.md#platforms)。
 

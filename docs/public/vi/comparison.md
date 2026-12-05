@@ -10,7 +10,7 @@ Vị trí của NSGo giữa các UI framework bắt nguồn từ ba lựa chọn
 
 | Framework | Ngôn ngữ | Vẽ bằng | Nền tảng đích |
 | --- | --- | --- | --- |
-| NSGo | Go; TSX ([NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx)) | View gốc của từng nền tảng | iOS, App Clips, tvOS, watchOS, Android, macOS, Windows, Linux, web; mini program ở mức thử nghiệm |
+| NSGo | Go; TSX ([NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx)) | View gốc của từng nền tảng | iOS, App Clips, tvOS, watchOS, Android, macOS, Windows, Linux, web; HarmonyOS, mini program và mini game ở mức thử nghiệm |
 | [NSH](https://nsh.dev) | Rust, TSX | View gốc của từng nền tảng | iOS, Android, macOS, Windows, Linux, web, ứng dụng GPUI, terminal; HarmonyOS và WeChat mini program thông qua các nền tảng cộng đồng |
 | [MyGo](https://github.com/egoist/mygo) | Go, trang web | Trình kết xuất GPU riêng hoặc webview hệ thống | macOS, Windows, Linux, web |
 | [Fyne](https://fyne.io), [Gio](https://gioui.org) | Go | Trình kết xuất riêng | Máy tính để bàn, điện thoại, web |
@@ -32,7 +32,7 @@ Vị trí của NSGo giữa các UI framework bắt nguồn từ ba lựa chọn
 - **Build mọi nền tảng từ một máy Mac.** Một máy Mac có sẵn Go và Xcode có thể biên dịch chéo cho mọi nền tảng đích: không cần NDK, Android SDK, JDK, GTK hay chuỗi công cụ Windows.
 - **Tạo mọi tệp phát hành chỉ với một lệnh.** `nsgo build` xuất ra tệp ảnh đĩa đã ký và công chứng (notarized) cho macOS, trình cài đặt đã ký cho Windows, gói deb, Arch và AppImage, gói cho Mac App Store, Microsoft Store, Google Play và Flathub, cùng các script cài đặt từ bản phát hành GitHub ([đóng gói và phát hành](building/index.md)).
 - **Cơ chế cập nhật riêng của từng nền tảng.** Trên macOS có Sparkle và trên Windows có WinSparkle để tải về, xác minh và cài đặt phiên bản tiếp theo; trên Linux và Android ứng dụng tìm thấy bản mới và mở trang phát hành; trên iOS thì App Store đảm nhận. Ứng dụng được cài từ kho ứng dụng sẽ do chính kho đó cập nhật ([cập nhật](building/publishing.md#cập-nhật)).
-- **Mọi nền tảng.** Điện thoại, máy tính bảng, TV, đồng hồ, máy tính để bàn và web dùng chung một engine và một API, cùng với iOS App Clips, widget trên iPhone và Mac, và ở mức thử nghiệm là các mini program WeChat, QQ, Alipay và Douyin.
+- **Mọi nền tảng.** Điện thoại, máy tính bảng, TV, đồng hồ, máy tính để bàn và web dùng chung một engine và một API, cùng với iOS App Clips, widget trên iPhone và Mac, và ở mức thử nghiệm là HarmonyOS, các mini program WeChat, QQ, Alipay và Douyin và các mini game WeChat và Douyin.
 - **Nhúng vào ứng dụng có sẵn.** Một ứng dụng NSGo có thể đặt như một view trong ứng dụng iOS, Android, Go desktop hoặc web hiện có, giúp chuyển đổi dần từng màn hình một ([nhúng ứng dụng](embedding.md)).
 - **Vòng lặp phát triển nhanh.** Lưu một tệp Go sẽ tự động build lại và khởi động lại ứng dụng; lỗi build và panic khi kết xuất hiển thị trực tiếp lên trên ứng dụng ([chạy và gỡ lỗi](debugging.md)).
 - **Một bộ kiểm thử dùng cho mọi nơi.** Các bài kiểm thử tìm và thao tác với điều khiển theo văn bản hoặc vai trò như người dùng thật, chạy nhanh không cần cửa sổ, hoặc giữ nguyên không đổi để chạy trong cửa sổ thật trên từng nền tảng đích với đầu vào gốc của nền tảng đó và lưu ảnh chụp màn hình ([kiểm thử](testing.md)).

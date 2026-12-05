@@ -10,7 +10,7 @@ El lugar de NSGo entre los frameworks de interfaz de usuario proviene de tres de
 
 | Framework | Lenguaje | Dibuja con | Destinos |
 | --- | --- | --- | --- |
-| NSGo | Go; TSX ([NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx)) | Las vistas de cada plataforma | iOS, App Clips, tvOS, watchOS, Android, macOS, Windows, Linux, web; miniprogramas, de forma experimental |
+| NSGo | Go; TSX ([NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx)) | Las vistas de cada plataforma | iOS, App Clips, tvOS, watchOS, Android, macOS, Windows, Linux, web; HarmonyOS, miniprogramas y minijuegos, de forma experimental |
 | [NSH](https://nsh.dev) | Rust, TSX | Las vistas de cada plataforma | iOS, Android, macOS, Windows, Linux, web, aplicaciones GPUI, terminales; HarmonyOS y miniprogramas de WeChat a través de plataformas de la comunidad |
 | [MyGo](https://github.com/egoist/mygo) | Go, páginas web | Su propio renderizador GPU, o la vista web del sistema | macOS, Windows, Linux, web |
 | [Fyne](https://fyne.io), [Gio](https://gioui.org) | Go | Su propio renderizador | Escritorios, teléfonos, web |
@@ -32,7 +32,7 @@ El lugar de NSGo entre los frameworks de interfaz de usuario proviene de tres de
 - **Todas las plataformas desde un Mac.** Un Mac con Go y Xcode compila de forma cruzada todos los destinos: sin NDK, Android SDK, JDK, GTK ni cadena de herramientas de Windows.
 - **Todos los archivos de lanzamiento con un solo comando.** `nsgo build` genera una imagen de disco firmada y notarizada para macOS, un instalador firmado para Windows, paquetes deb y Arch y una AppImage, paquetes para Mac App Store, Microsoft Store, Google Play y Flathub, y scripts que instalan desde lanzamientos de GitHub ([compilación](building/index.md)).
 - **Las propias actualizaciones de cada plataforma.** En macOS Sparkle, y en Windows WinSparkle, descargan, verifican e instalan la siguiente versión; en Linux y Android la aplicación la encuentra y abre su página de lanzamiento; en iOS lo hace la App Store. Una aplicación instalada desde una tienda se deja a esa tienda ([actualizaciones](building/publishing.md#actualizaciones)).
-- **Todas las plataformas.** Teléfonos, tabletas, televisores, relojes, escritorios y la web comparten un mismo motor y una misma API, junto con iOS App Clips, widgets de iPhone y Mac, y, de forma experimental, miniprogramas de WeChat, QQ, Alipay y Douyin.
+- **Todas las plataformas.** Teléfonos, tabletas, televisores, relojes, escritorios y la web comparten un mismo motor y una misma API, junto con iOS App Clips, widgets de iPhone y Mac, y, de forma experimental, HarmonyOS, miniprogramas de WeChat, QQ, Alipay y Douyin y minijuegos de WeChat y Douyin.
 - **Incrustación.** Una aplicación de NSGo puede integrarse como una vista en una aplicación existente de iOS, Android, escritorio en Go o web, para migrar pantalla a pantalla ([incrustación](embedding.md)).
 - **Un ciclo de desarrollo rápido.** Al guardar un archivo Go se recompila y reinicia la aplicación; los errores de compilación y los pánicos durante el renderizado se muestran sobre la aplicación ([ejecución y depuración](debugging.md)).
 - **Un solo conjunto de pruebas en todas partes.** Las pruebas buscan y usan controles por texto o rol como lo hacen los usuarios, rápidamente sin ventana, o sin cambios en ventanas reales de cada destino con la entrada propia de la plataforma, guardando capturas de pantalla ([pruebas](testing.md)).

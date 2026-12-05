@@ -76,8 +76,9 @@
 | Windows | Direct2D and DirectWrite | Runs |
 | Linux | GTK 4, Pango and Cairo | Runs |
 | Web | DOM elements, from WebAssembly | Runs |
-| HarmonyOS | ArkUI | Preview |
+| HarmonyOS | ArkUI | Experimental |
 | WeChat, QQ, Alipay and Douyin mini programs | Each platform's views | Experimental, within their 2 MB limit |
+| WeChat and Douyin mini games | A canvas Go paints its views onto | Experimental |
 
 Apps also embed in iOS, Android, Go desktop and web apps of their own. [ARCHITECTURE.md](ARCHITECTURE.md#platforms) says how each target reaches its system.
 
