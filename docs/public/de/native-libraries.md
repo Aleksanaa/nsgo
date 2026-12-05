@@ -7,6 +7,8 @@ order: 59
 
 Ein Go-Paket, das eine native Bibliothek über purego lädt, liefert sie mit einer `nsgo-natives.yaml` in seinem Verzeichnis aus. Importiert eine App das Paket, prüft NSGo die Dateien, signiert sie und paketiert sie. Der App-Autor muss nichts weiter tun.
 
+Builds für macOS, Windows, Linux und Android arm64 deaktivieren cgo. `nsgo build` und `nsgo check` lehnen cgo in App-Paketen ab, auch in importierten Paketen des App-Moduls. Sie warnen, wenn eine Abhängigkeit ohne ihre cgo-Dateien gebaut wird, und lehnen bekannte funktionslose Stubs ab. `nsgo add` prüft für diese Ziele die vorgesehenen Pakete und ihre Abhängigkeiten genauso. Für SQLite nutze `github.com/ncruces/go-sqlite3` oder dessen `gormlite`-Dialektor für GORM statt `github.com/mattn/go-sqlite3`.
+
 ## Bibliotheken deklarieren
 
 ```yaml

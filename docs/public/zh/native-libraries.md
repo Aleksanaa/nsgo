@@ -7,6 +7,8 @@ order: 59
 
 通过 purego 加载原生库的 Go 包，在自己的目录里放一个 `nsgo-natives.yaml` 来附带它。应用导入这个包时，NSGo 会校验、签名并打包这些文件，应用作者无需任何额外步骤。
 
+macOS、Windows、Linux 和 Android arm64 的构建会禁用 cgo。`nsgo build` 和 `nsgo check` 不允许应用包使用 cgo，包括从应用模块导入的包。如果依赖包在不使用其 cgo 文件的情况下构建，工具会发出警告；对于已知无法运行的桩实现则会拒绝。`nsgo add` 也会针对这些目标检查计划添加的包及其依赖。SQLite 请用 `github.com/ncruces/go-sqlite3`，GORM 则用它的 `gormlite` 方言，取代 `github.com/mattn/go-sqlite3`。
+
 ## 声明库
 
 ```yaml

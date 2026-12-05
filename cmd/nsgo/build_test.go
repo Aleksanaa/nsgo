@@ -31,20 +31,6 @@ func TestExpandAllTargets(t *testing.T) {
 	}
 }
 
-func TestRejectDesktopCgo(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/cgo\n\ngo 1.27.4\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n\n/* int answer(void) { return 42; } */\nimport \"C\"\n\nfunc main() { _ = C.answer() }\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	err := rejectDesktopCgo(t.Context(), &project{Dir: dir}, []string{"GOOS=darwin", "GOARCH=arm64", "CGO_ENABLED=0"}, nil, nil, "")
-	if err == nil || !strings.Contains(err.Error(), "desktop builds disable cgo") || !strings.Contains(err.Error(), "main.go") {
-		t.Fatalf("rejectDesktopCgo = %v, want a cgo policy error naming main.go", err)
-	}
-}
-
 func TestAndroidTargetNotice(t *testing.T) {
 	for _, c := range []struct {
 		name    string
@@ -485,26 +471,5 @@ func TestPageCSSOverscrollBehavior(t *testing.T) {
 				t.Errorf("pageCSS missing %q:\n%s", tc.wantBg, css)
 			}
 		})
-	}
-}
-
-func TestDirHasCgoImport(t *testing.T) {
-	dir := t.TempDir()
-	writeFiles(t, dir, map[string]string{
-		"main.go":     "package main\n\nimport \"fmt\"\n\nfunc main() { fmt.Println() }\n",
-		"cgo_test.go": "package main\n\nimport \"C\"\n",
-	})
-	if dirHasCgoImport(dir, false, nil) {
-		t.Fatal("non-test scan should ignore cgo_test.go")
-	}
-	if !dirHasCgoImport(dir, true, nil) {
-		t.Fatal("test scan should detect import \"C\" in cgo_test.go")
-	}
-	overlayFile := filepath.Join(t.TempDir(), "overlay.go")
-	if err := os.WriteFile(overlayFile, []byte("package main\nimport \"C\"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if !dirHasCgoImport(dir, false, map[string]string{"zz_overlay.go": overlayFile}) {
-		t.Fatal("overlay scan should detect import \"C\"")
 	}
 }

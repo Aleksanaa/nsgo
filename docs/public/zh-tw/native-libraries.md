@@ -7,6 +7,8 @@ order: 59
 
 透過 purego 載入原生函式庫的 Go 套件，在自己的目錄裡放一個 `nsgo-natives.yaml` 來附帶它。應用程式匯入這個套件時，NSGo 會校驗、簽署並打包這些檔案，應用程式作者無需任何額外步驟。
 
+macOS、Windows、Linux 和 Android arm64 的建置會停用 cgo。`nsgo build` 和 `nsgo check` 不允許應用程式套件使用 cgo，包括從應用程式模組匯入的套件。如果相依套件在不使用其 cgo 檔案的情況下建置，工具會發出警告；對於已知無法運作的樁程式則會拒絕。`nsgo add` 也會針對這些目標檢查預計加入的套件及其相依套件。SQLite 請用 `github.com/ncruces/go-sqlite3`，GORM 則用它的 `gormlite` 方言，取代 `github.com/mattn/go-sqlite3`。
+
 ## 宣告程式庫
 
 ```yaml

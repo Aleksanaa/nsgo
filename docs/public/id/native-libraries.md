@@ -7,6 +7,8 @@ order: 59
 
 Paket Go yang memuat pustaka native lewat purego mengirimkannya bersama `nsgo-natives.yaml` di direktorinya. Saat aplikasi mengimpor paket itu, NSGo memverifikasi file, menandatangani, dan mengemasnya. Penulis aplikasi tidak perlu melakukan apa-apa.
 
+Build untuk macOS, Windows, Linux, dan Android arm64 menonaktifkan cgo. `nsgo build` dan `nsgo check` menolak cgo dalam paket aplikasi, termasuk paket yang diimpor dari modul aplikasi. Keduanya memberi peringatan jika dependensi di-build tanpa file cgo-nya dan menolak stub yang diketahui tidak berfungsi. `nsgo add` menerapkan pemeriksaan yang sama pada paket yang akan ditambahkan beserta dependensinya untuk target ini. Untuk SQLite, gunakan `github.com/ncruces/go-sqlite3` atau dialek `gormlite`-nya untuk GORM, bukan `github.com/mattn/go-sqlite3`.
+
 ## Mendeklarasikan pustaka
 
 ```yaml

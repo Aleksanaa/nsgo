@@ -7,6 +7,8 @@ order: 59
 
 purego でネイティブライブラリを読み込む Go パッケージは、ディレクトリに `nsgo-natives.yaml` を置いてそれを同梱します。アプリがパッケージをインポートすると、NSGo がファイルを検証、署名、パッケージ化します。アプリ作者は何もする必要がありません。
 
+macOS、Windows、Linux、Android arm64 向けのビルドでは cgo が無効です。`nsgo build` と `nsgo check` は、アプリのモジュールからインポートするパッケージも含め、アプリのパッケージでの cgo の使用を拒否します。依存パッケージが cgo ファイルなしでビルドされる場合は警告し、動作しないことがわかっているスタブは拒否します。`nsgo add` もこれらのターゲットで、追加予定のパッケージとその依存パッケージを同様に検査します。SQLite には `github.com/mattn/go-sqlite3` の代わりに `github.com/ncruces/go-sqlite3` を、GORM にはその `gormlite` ダイアレクターを使います。
+
 ## ライブラリの宣言
 
 ```yaml

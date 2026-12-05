@@ -41,6 +41,7 @@ type licensePackage struct {
 	Imports               []string
 	GoFiles               []string
 	EmbedFiles            []string
+	CgoFiles              []string
 	Error                 *struct{ Err string }
 }
 
@@ -213,7 +214,12 @@ func (p *project) collectLicenseNoticesWith(ctx context.Context, target string, 
 
 // listLicensePackages runs go list -deps with goCmd in dir using fullEnv, tags, flags and overlay over pkgs, returning the decoded packages.
 func listLicensePackages(ctx context.Context, goCmd, dir string, fullEnv, tags, flags []string, overlay string, pkgs []string) ([]licensePackage, error) {
-	args := append([]string{"list", "-deps", "-json=ImportPath,Dir,Root,DepOnly,Standard,Module,Imports,GoFiles,EmbedFiles,Error"}, flags...)
+	return listLinkedPackages(ctx, goCmd, dir, fullEnv, tags, flags, overlay, pkgs,
+		"ImportPath,Dir,Root,DepOnly,Standard,Module,Imports,GoFiles,EmbedFiles,Error", "for license notices")
+}
+
+func listLinkedPackages(ctx context.Context, goCmd, dir string, fullEnv, tags, flags []string, overlay string, pkgs []string, fields, purpose string) ([]licensePackage, error) {
+	args := append([]string{"list", "-deps", "-json=" + fields}, flags...)
 	args = append(args, tagsArgs(tags)...)
 	if overlay != "" {
 		args = append(args, "-overlay", overlay)
@@ -225,7 +231,7 @@ func listLicensePackages(ctx context.Context, goCmd, dir string, fullEnv, tags, 
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("list linked packages for license notices: %w\n%s", err, strings.TrimSpace(stderr.String()))
+		return nil, fmt.Errorf("list linked packages %s: %w\n%s", purpose, err, strings.TrimSpace(stderr.String()))
 	}
 	var listed []licensePackage
 	dec := json.NewDecoder(bytes.NewReader(out))
@@ -235,7 +241,7 @@ func listLicensePackages(ctx context.Context, goCmd, dir string, fullEnv, tags, 
 			if errors.Is(err, io.EOF) {
 				return listed, nil
 			}
-			return nil, fmt.Errorf("decode linked packages for license notices: %w", err)
+			return nil, fmt.Errorf("decode linked packages %s: %w", purpose, err)
 		}
 		listed = append(listed, pkg)
 	}

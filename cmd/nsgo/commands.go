@@ -101,6 +101,9 @@ func (p *project) buildCommand(ctx context.Context, c command, target, out strin
 	if err != nil {
 		return err
 	}
+	if err := enforceBuildCgo(ctx, p.Dir, target, env, tags, nil, "", c.Package); err != nil {
+		return fmt.Errorf("commands: %s's package %s: %w", c.Name, c.Package, err)
+	}
 	args := append([]string{"build"}, tagsArgs(tags)...)
 	var ldflags []string
 	if p.Release {

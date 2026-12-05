@@ -8,10 +8,7 @@ import (
 	"errors"
 	"fmt"
 	buildtargets "github.com/nsgo-dev/nsgo/targets"
-	"go/parser"
-	"go/token"
 	"html"
-	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -860,6 +857,11 @@ func goBuildCommand(ctx context.Context, p *project, out string, env []string, e
 			if p.testBinary {
 				listFlags = append(listFlags, "-test")
 			}
+			if checksCgo(env) {
+				// The cgo probe diagnoses app files even if no package can load
+				// without them. Let it see those before Go reports a load error.
+				listFlags = append(listFlags, "-e")
+			}
 			listed, err = listLicensePackages(ctx, "go", p.Dir, append(os.Environ(), env...), tags, listFlags, baseOverlay, []string{"."})
 			if err != nil {
 				done()
@@ -901,10 +903,6 @@ func goBuildCommand(ctx context.Context, p *project, out string, env []string, e
 			cleanOverlay()
 			cleanBuild()
 		}
-	}
-	if err := rejectDesktopCgoWith(ctx, p, env, tags, extra.flags, overlay, files); err != nil {
-		done()
-		return nil, nil, err
 	}
 	if overlay != "" {
 		args = append(args, "-overlay", overlay)
@@ -956,149 +954,6 @@ func listedPackagesUseJSONv2(pkgs []licensePackage) bool {
 	return false
 }
 
-// dirHasCgoImport reports whether any Go source file in dir (or in overlayFiles)
-// imports "C", or fails to parse. When false, the package cannot contain CgoFiles.
-func dirHasCgoImport(dir string, includeTests bool, overlayFiles map[string]string) bool {
-	fset := token.NewFileSet()
-	checkFile := func(path string) bool {
-		f, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
-		if err != nil {
-			return true
-		}
-		for _, imp := range f.Imports {
-			if imp.Path != nil && imp.Path.Value == `"C"` {
-				return true
-			}
-		}
-		return false
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return true
-	}
-	for _, entry := range entries {
-		if entry.IsDir() {
-			continue
-		}
-		name := entry.Name()
-		if !strings.HasSuffix(name, ".go") {
-			continue
-		}
-		if !includeTests && strings.HasSuffix(name, "_test.go") {
-			continue
-		}
-		if checkFile(filepath.Join(dir, name)) {
-			return true
-		}
-	}
-	for name, srcPath := range overlayFiles {
-		if !strings.HasSuffix(name, ".go") {
-			continue
-		}
-		if !includeTests && strings.HasSuffix(name, "_test.go") {
-			continue
-		}
-		if checkFile(srcPath) {
-			return true
-		}
-	}
-	return false
-}
-
-// rejectDesktopCgo keeps desktop builds from silently dropping an app's CgoFiles
-// when the tool deliberately builds with CGO_ENABLED=0.
-func rejectDesktopCgo(ctx context.Context, p *project, env, tags, flags []string, overlay string) error {
-	return rejectDesktopCgoWith(ctx, p, env, tags, flags, overlay, nil)
-}
-
-func rejectDesktopCgoWith(ctx context.Context, p *project, env, tags, flags []string, overlay string, overlayFiles map[string]string) error {
-	goos := ""
-	cgoDisabled := false
-	for _, value := range env {
-		key, value, ok := strings.Cut(value, "=")
-		if !ok {
-			continue
-		}
-		switch key {
-		case "GOOS":
-			goos = value
-		case "CGO_ENABLED":
-			cgoDisabled = value == "0"
-		}
-	}
-	if !cgoDisabled || goos != "darwin" && goos != "linux" && goos != "windows" {
-		return nil
-	}
-	// Fast path: if no Go file in p.Dir (or overlay) imports "C", there can be no CgoFiles.
-	if !dirHasCgoImport(p.Dir, p.testBinary, overlayFiles) {
-		return nil
-	}
-	args := []string{"list"}
-	if p.testBinary {
-		args = append(args, "-test")
-	}
-	args = append(args, tagsArgs(tags)...)
-	if overlay != "" {
-		args = append(args, "-overlay", overlay)
-	}
-	args = append(args, flags...)
-	args = append(args, "-json", ".")
-	cmd := exec.CommandContext(ctx, "go", args...)
-	cmd.Dir = p.Dir
-	listEnv := make([]string, 0, len(env)+1)
-	for _, value := range env {
-		if strings.HasPrefix(value, "CGO_ENABLED=") {
-			continue
-		}
-		listEnv = append(listEnv, value)
-	}
-	listEnv = append(listEnv, "CGO_ENABLED=1")
-	cmd.Env = append(os.Environ(), listEnv...)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	stdout, err := cmd.Output()
-	if err != nil {
-		return fmt.Errorf("go list: %w\n%s", err, stderr.Bytes())
-	}
-	root, err := filepath.EvalSymlinks(p.Dir)
-	if err != nil {
-		return err
-	}
-	dec := json.NewDecoder(bytes.NewReader(stdout))
-	for {
-		var pkg struct {
-			Dir        string
-			ImportPath string
-			CgoFiles   []string
-		}
-		err := dec.Decode(&pkg)
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return fmt.Errorf("go list: %w", err)
-		}
-		pkgDir, err := filepath.EvalSymlinks(pkg.Dir)
-		if err != nil {
-			continue
-		}
-		rel, err := filepath.Rel(root, pkgDir)
-		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			continue
-		}
-		files := pkg.CgoFiles
-		if len(files) == 0 {
-			continue
-		}
-		paths := make([]string, len(files))
-		for i, file := range files {
-			paths[i] = filepath.Join(pkg.Dir, file)
-		}
-		return fmt.Errorf("desktop builds disable cgo, but package %s contains cgo files %s; use purego and nsgo-natives.yaml for native code", pkg.ImportPath, strings.Join(paths, ", "))
-	}
-	return nil
-}
-
 func (p *project) buildOverlay(ctx context.Context, target string, env, tags, flags []string, files map[string]string) (string, func(), error) {
 	var overlay string
 	if len(files) > 0 {
@@ -1112,6 +967,15 @@ func (p *project) buildOverlay(ctx context.Context, target string, env, tags, fl
 }
 
 func (p *project) buildOverlayWith(ctx context.Context, target string, env, tags, flags []string, overlay string, files map[string]string, prelisted []licensePackage) (string, func(), error) {
+	if checksCgo(env) {
+		listFlags := flags
+		if p.testBinary {
+			listFlags = slices.Concat(flags, []string{"-test"})
+		}
+		if err := enforceBuildCgoWith(ctx, p.Dir, target, env, tags, listFlags, overlay, prelisted, "."); err != nil {
+			return "", nil, err
+		}
+	}
 	if !p.packageLicenses || p.testBinary {
 		p.nativeLibraries = map[string][]nativeLibrary{}
 		p.nativeLinuxDeps = map[string][]nativeLinuxDeps{}
@@ -1367,6 +1231,9 @@ func androidDNSTag(ctx context.Context, p *project, env, tags []string) ([]strin
 		return tags, nil
 	}
 	args := []string{"list", "-deps", "-f", "{{.ImportPath}}"}
+	if checksCgo(env) {
+		args = append(args, "-e")
+	}
 	if p.testBinary {
 		args = append(args, "-test")
 	}

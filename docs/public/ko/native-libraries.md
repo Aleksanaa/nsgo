@@ -7,6 +7,8 @@ order: 59
 
 purego로 네이티브 라이브러리를 불러오는 Go 패키지는 디렉터리에 `nsgo-natives.yaml`을 두어 그것을 함께 배포합니다. 앱이 패키지를 임포트하면 NSGo가 파일을 검증, 서명, 패키징합니다. 앱 작성자는 따로 할 일이 없습니다.
 
+macOS, Windows, Linux, Android arm64 빌드에서는 cgo를 비활성화합니다. `nsgo build`와 `nsgo check`는 앱 모듈에서 임포트하는 패키지를 포함해 앱 패키지의 cgo 사용을 거부합니다. 의존성이 cgo 파일 없이 빌드되면 경고하고, 동작하지 않는 것으로 알려진 스텁은 거부합니다. `nsgo add`도 이 타깃에서 추가할 패키지와 그 의존성에 같은 검사를 적용합니다. SQLite에는 `github.com/mattn/go-sqlite3` 대신 `github.com/ncruces/go-sqlite3`을, GORM에는 그 라이브러리의 `gormlite` 방언을 사용합니다.
+
 ## 라이브러리 선언
 
 ```yaml

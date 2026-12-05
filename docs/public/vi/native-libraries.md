@@ -7,6 +7,8 @@ order: 59
 
 Package Go nạp thư viện native qua purego sẽ cung cấp nó kèm `nsgo-natives.yaml` trong thư mục của mình. Khi ứng dụng import package, NSGo kiểm tra các tệp, ký và đóng gói chúng. Tác giả ứng dụng không phải làm gì thêm.
 
+Các bản build cho macOS, Windows, Linux và Android arm64 tắt cgo. `nsgo build` và `nsgo check` từ chối cgo trong các package của ứng dụng, kể cả các package được import từ module của ứng dụng. Hai lệnh này cảnh báo nếu một phụ thuộc được build mà không dùng các tệp cgo của nó và từ chối các stub đã biết là không hoạt động. `nsgo add` kiểm tra tương tự cho những package sắp thêm và các phụ thuộc của chúng trên những đích này. Với SQLite, hãy dùng `github.com/ncruces/go-sqlite3` hoặc dialect `gormlite` của nó cho GORM thay cho `github.com/mattn/go-sqlite3`.
+
 ## Khai báo thư viện
 
 ```yaml

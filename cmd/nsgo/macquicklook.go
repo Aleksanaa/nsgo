@@ -164,6 +164,9 @@ func (p *project) buildQuickLook(ctx context.Context, ext quickLookExtension, ar
 	if err != nil {
 		return err
 	}
+	if err := enforceBuildCgo(ctx, p.Dir, "", env, tags, nil, "", ext.Main); err != nil {
+		return fmt.Errorf("%s: %s: %w", ext.key, ext.Main, err)
+	}
 	args := append([]string{"build"}, tagsArgs(tags)...)
 	var ldflags []string
 	if p.Release {

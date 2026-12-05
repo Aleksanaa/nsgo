@@ -60,6 +60,20 @@ func check(ctx context.Context, p *project, target string, jobs int) error {
 // checkHost vets p for the host and, in NSGo's own repository, the dev client.
 func checkHost(ctx context.Context, p *project, jobs int) error {
 	s := begin("vetting")
+	if target := hostTargetName(); target != "" && !p.bare {
+		env, err := vetEnv(ctx, target)
+		if err == nil {
+			var warnings []string
+			warnings, err = checkTargetCgo(ctx, p, target, env)
+			for _, w := range warnings {
+				warn("%s", w)
+			}
+		}
+		if err != nil {
+			s.fail()
+			return err
+		}
+	}
 	if err := vetVariants(ctx, p, nil, nil, jobs); err != nil {
 		s.fail()
 		return err
@@ -225,6 +239,49 @@ func vetVariants(ctx context.Context, p *project, env, extra []string, jobs int)
 	return errors.Join(base, tagged)
 }
 
+// checkTargetCgo uses the same package patterns and tag variants as vet, but
+// still probes both slices of a universal build even when vet runs only once.
+func checkTargetCgo(ctx context.Context, p *project, target string, env []string) ([]string, error) {
+	if !checksCgo(env) {
+		return nil, nil
+	}
+	envs := [][]string{env}
+	if target == "macos_universal" {
+		envs = append(envs, slices.Concat(env, []string{"GOARCH=amd64"}))
+	}
+	var warnings []string
+	var errs []error
+	extra := targetTags(target)
+	for _, e := range envs {
+		name := cgoTargetName(target, e)
+		seen := map[cgoDiagnostic]bool{}
+		for _, release := range []bool{false, true} {
+			if release && (len(p.Build.ReleaseTags) == 0 || p.buildReleaseTags || ctx.Err() != nil) {
+				break
+			}
+			variant := *p
+			variant.buildReleaseTags = variant.buildReleaseTags || release
+			tags, err := goTags(ctx, &variant, e, extra...)
+			if err != nil {
+				return warnings, err
+			}
+			ds, err := inspectAppCgo(ctx, p.Dir, e, tags, []string{"-test"}, "", "./...")
+			if err != nil {
+				return warnings, err
+			}
+			ds = slices.DeleteFunc(ds, func(d cgoDiagnostic) bool {
+				duplicate := seen[d]
+				seen[d] = true
+				return duplicate
+			})
+			if err := reportCgo(name, ds, func(w string) { warnings = append(warnings, w) }); err != nil {
+				errs = append(errs, err)
+			}
+		}
+	}
+	return warnings, errors.Join(errs...)
+}
+
 const emptyVetReason = "no packages match ./... under the build constraints"
 
 // goTool prefixes Go's diagnostics with the command that failed. Match
@@ -284,6 +341,15 @@ func checkTargets(ctx context.Context, p *project, target string, jobs int) erro
 			}
 			s := begin("vetting for %s", name)
 			if err == nil {
+				warnings, cgoErr := checkTargetCgo(ctx, p, name, env)
+				outcomes[i].warnings = warnings
+				if cgoErr != nil {
+					s.fail()
+					outcomes[i].err = cgoErr
+					return
+				}
+			}
+			if err == nil {
 				err = vetVariants(ctx, p, env, targetTags(name), jobs)
 				if err != nil && ctx.Err() == nil && err.Error() == emptyVetError {
 					s.fail()
@@ -339,7 +405,7 @@ func checkTargets(ctx context.Context, p *project, target string, jobs int) erro
 				outcomes[i].err = fmt.Errorf("%s: %w", name, err)
 				return
 			}
-			outcomes[i].warnings = checkLinkedModuleTargets(ctx, p, name, env, targetTags(name))
+			outcomes[i].warnings = append(outcomes[i].warnings, checkLinkedModuleTargets(ctx, p, name, env, targetTags(name))...)
 			if !repository && strings.HasPrefix(name, "miniprogram_") {
 				if use, err := shaderUse(ctx, p, env, targetTags(name)...); err == nil && use != "" {
 					outcomes[i].warnings = append(outcomes[i].warnings, name+": "+miniProgramShaderWarning(use))
@@ -370,9 +436,9 @@ func checkTargets(ctx context.Context, p *project, target string, jobs int) erro
 			failures = append(failures, o.err)
 		default:
 			vetted = true
-			for _, w := range o.warnings {
-				warn("%s", w)
-			}
+		}
+		for _, w := range o.warnings {
+			warn("%s", w)
 		}
 	}
 	if err := ctx.Err(); err != nil {

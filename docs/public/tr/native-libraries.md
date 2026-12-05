@@ -7,6 +7,8 @@ order: 59
 
 Yerel bir kitaplığı purego ile yükleyen bir Go paketi, onu dizinindeki bir `nsgo-natives.yaml` ile dağıtır. Bir uygulama paketi içe aktardığında NSGo dosyaları doğrular, imzalar ve paketler. Uygulama yazarının başka bir şey yapması gerekmez.
 
+macOS, Windows, Linux ve Android arm64 derlemelerinde cgo kapalıdır. `nsgo build` ve `nsgo check`, uygulamanın modülünden içe aktarılanlar dahil olmak üzere uygulama paketlerinde cgo'yu reddeder. Bir bağımlılık cgo dosyaları olmadan derlenirse uyarır, çalışmadığı bilinen yer tutucu uygulamaları ise reddeder. `nsgo add`, bu hedeflerde eklenecek paketleri ve bağımlılıklarını aynı şekilde denetler. SQLite için `github.com/mattn/go-sqlite3` yerine `github.com/ncruces/go-sqlite3`, GORM için de bu kitaplığın `gormlite` lehçesini kullanın.
+
 ## Kitaplıkları bildirmek
 
 ```yaml
