@@ -1454,7 +1454,7 @@ func (p *ViewProps) HasSelectionAction(id string) bool {
 		return false
 	}
 	for _, a := range *p.SelectionActions {
-		if a.ID == id {
+		if a.ID == id && a.Title != "" {
 			return true
 		}
 	}

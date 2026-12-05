@@ -900,7 +900,7 @@ jobs:
           # The release run timed out after launch in the first test to open a second scene on a freshly booted iPad (#2431).
           # Budget that cold multi-scene test separately; the other iPad tests still get one minute.
           go tool nsgo test -target ios_simulator -device "$ipad" -timeout 2m -run '^TestScenesShowTreesOfTheirOwn$' ./internal/platform/ios
-          go tool nsgo test -target ios_simulator -device "$ipad" -timeout 1m -run '^(TestSceneDisconnectsWhileTheOtherRuns|TestDiscardingTheLiveSceneKeepsItShowing|TestSceneStatusBarAndOrientationsArePerScene|TestSceneKeyboardInsetFollowsFocus|TestTitledKeyCommandsUseUIKit|TestInputTextCommandKeyCommands)$' ./internal/platform/ios
+          go tool nsgo test -target ios_simulator -device "$ipad" -timeout 1m -run '^(TestSceneDisconnectsWhileTheOtherRuns|TestDiscardingTheLiveSceneKeepsItShowing|TestSceneStatusBarAndOrientationsArePerScene|TestSceneKeyboardInsetFollowsFocus|TestTitledKeyCommandsUseUIKit|TestInputTextCommandKeyCommands|TestNativeSelectionMenuDispatchesAction)$' ./internal/platform/ios
           # iPadOS 26's double-tap interaction on every window cancelled a double tap's second touch.
           go tool nsgo test -target ios_simulator -device "$ipad" -timeout 1m -run '^TestPressesCountConsecutiveClicks$' ./internal/testhost/testdata/press
           # Without -device, nsgo test takes a booted simulator, which would be the iPad rather than the iPhone the commands below are for.

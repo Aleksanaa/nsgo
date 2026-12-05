@@ -118,6 +118,7 @@ func TestSelectionActionsReactiveAndDispatch(t *testing.T) {
 	if got := view.Props.SelectionActionList(); len(got) != 2 || got[0].ID != "quote" || got[1].ID != "copy-markdown" {
 		t.Fatalf("SelectionActionList = %+v, want [quote copy-markdown]", got)
 	}
+	app.SelectTextRange("id:area", "text:Selectable message", 0, "text:Selectable message", 10)
 	app.SelectionAction("id:area", "quote")
 	app.SelectionAction("id:area", "copy-markdown")
 	if len(chosen) != 2 || chosen[0] != "quote" || chosen[1] != "copy-markdown" {

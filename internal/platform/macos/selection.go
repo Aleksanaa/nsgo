@@ -496,8 +496,8 @@ func surfaceSelectionAction(self objc.ID, _ objc.SEL, sender objc.ID) {
 		return
 	}
 	s := v.surface
-	if id := s.selectionActionID(sender); id != "" && s.selecting != nil && s.selecting.area != nil {
-		s.selecting.area.report(driver.Event{Kind: driver.EventSelectionAction, Text: id})
+	if id := s.selectionActionID(sender); id != "" {
+		s.engine.Dispatch(driver.Event{Kind: driver.EventSelectionAction, ID: s.selecting.area.id, Text: id})
 	}
 }
 

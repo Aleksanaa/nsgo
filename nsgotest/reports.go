@@ -61,6 +61,9 @@ func (a *App) SelectionAction(selector, id string) {
 	if !v.Props.SelectionArea {
 		a.t.Fatalf("nsgotest: %q is not a selectable view", selector)
 	}
+	if a.selectedArea != v.ID || a.selectedText == "" {
+		a.t.Fatalf("nsgotest: %q has no active text selection", selector)
+	}
 	if !v.Props.HasSelectionAction(id) {
 		a.t.Fatalf("nsgotest: %q offers no selection action %q", selector, id)
 	}
