@@ -461,3 +461,49 @@ func TestDesktopDoesNotOpenTouchHandlesOrEditMenu(t *testing.T) {
 		t.Fatalf("desktop double-click showed touch handles or edit menu: %+v", app.EditMenu)
 	}
 }
+
+func TestTouchTapInsideEditorKeepsFocusWithoutBlur(t *testing.T) {
+	s := session(t, "hello world\n")
+	focuses, blurs := 0, 0
+	app := nsgotest.Start(t, view(s, func(v *richeditor.View) {
+		v.OnFocus = func() { focuses++ }
+		v.OnBlur = func() { blurs++ }
+	}), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomTablet}))
+	app.Clipboard = "paste-me"
+	app.Settle()
+
+	if taps := app.Find("id:rich-editor-scroll").Scroll.Behavior.KeyboardShouldPersistTaps; taps != core.KeyboardTapsAlways {
+		t.Fatalf("rich-editor-scroll KeyboardShouldPersistTaps = %v, want KeyboardTapsAlways", taps)
+	}
+
+	// First tap focuses the editor and places the caret.
+	pt1 := contentPoint(t, app, s, 3)
+	app.PressAt("id:rich-editor-content", pt1)
+	if !app.Find("role:textbox").Focused || focuses != 1 || blurs != 0 {
+		t.Fatalf("after first tap: focused=%v focuses=%d blurs=%d", app.Find("role:textbox").Focused, focuses, blurs)
+	}
+
+	// Tapping elsewhere to move the caret must not blur/re-focus the software keyboard.
+	pt2 := contentPoint(t, app, s, 9)
+	app.Advance(400 * time.Millisecond)
+	app.PressAt("id:rich-editor-content", pt2)
+	if !app.Find("role:textbox").Focused || focuses != 1 || blurs != 0 {
+		t.Fatalf("after caret-move tap: focused=%v focuses=%d blurs=%d", app.Find("role:textbox").Focused, focuses, blurs)
+	}
+	if !s.State().Selection.Empty() || s.State().Selection.Head() != 9 {
+		t.Fatalf("caret = %+v, want 9", s.State().Selection)
+	}
+
+	// Tapping the caret again opens the edit menu without dropping focus.
+	app.Advance(400 * time.Millisecond)
+	app.PressAt("id:rich-editor-content", pt2)
+	if !app.Find("role:textbox").Focused || focuses != 1 || blurs != 0 {
+		t.Fatalf("after edit-menu tap: focused=%v focuses=%d blurs=%d", app.Find("role:textbox").Focused, focuses, blurs)
+	}
+	if app.EditMenu == nil {
+		t.Fatal("tapping caret on iPad did not open edit menu")
+	}
+	if got := app.EditMenuItems(); !slices.Contains(got, "Paste") {
+		t.Fatalf("edit menu items = %v, want Paste", got)
+	}
+}

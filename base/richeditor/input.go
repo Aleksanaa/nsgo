@@ -62,6 +62,7 @@ func (v *rv) sinkView() core.Node {
 		OnBlur: func() {
 			v.focused.Set(false)
 			v.closeEditMenu()
+			v.clearSink()
 			if v.p.OnBlur != nil {
 				v.p.OnBlur()
 			}
@@ -112,7 +113,14 @@ func (v *rv) sinkChanged(text string) {
 
 // flushSink turns what the sink holds beyond what it held into typing: the
 // commit of a composition is one transaction, tagged for the history.
+// Avoid resetting the sink mid-stream: programmatic replacement on a focused
+// native input (e.g. UIKit inputDelegate textWillChange:/replaceRange:) aborts
+// active iOS/iPadOS voice dictation and drops predictive-text revision context.
+// The sink is cleared at explicit boundaries (Enter, navigation keys, clicks,
+// blur, and external document changes).
 func (v *rv) flushSink(composed bool) {
+	v.flushing = true
+	defer func() { v.flushing = false }()
 	text, held := v.sink.GetUntracked(), v.typed
 	common := 0
 	for common < len(held) && common < len(text) && held[common] == text[common] {
@@ -132,10 +140,6 @@ func (v *rv) flushSink(composed bool) {
 		v.s.TypeText(added, comp)
 	}
 	v.typed = text
-	if len(text) > 256 {
-		v.typed = ""
-		v.sink.Set("")
-	}
 }
 
 func (v *rv) clearSink() {

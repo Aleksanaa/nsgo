@@ -356,3 +356,57 @@ func TestViewDragsABlockByAHandle(t *testing.T) {
 		t.Fatalf("a drop is one undo step, took %d", got)
 	}
 }
+
+func TestViewLongContinuousInputKeepsSinkAlive(t *testing.T) {
+	s := session(t, "")
+	var ref richeditor.Ref
+	app := nsgotest.Start(t, view(s, func(v *richeditor.View) {
+		v.Ref = &ref
+		v.AutoFocus = true
+	}), nsgotest.Size(1024, 768), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomTablet}))
+	app.Press("id:rich-editor-content")
+
+	// Stream >256 UTF-8 bytes of Chinese dictation/typing without moving the caret.
+	// Resetting the hidden sink mid-stream would send ItemInputValue("") to UIKit
+	// and abort an active iOS/iPadOS voice dictation session.
+	chunk := "这是一段持续语音输入测试文本内容" // 48 UTF-8 bytes per chunk
+	var want strings.Builder
+	for i := range 8 {
+		app.Type("role:textbox", chunk)
+		want.WriteString(chunk)
+		sink := app.Find("role:textbox")
+		if sink.Text != want.String() {
+			t.Fatalf("chunk %d (%d bytes): sink value was reset to %q (len %d), want %d bytes",
+				i, want.Len(), sink.Text, len(sink.Text), want.Len())
+		}
+	}
+	if len(want.String()) <= 256 {
+		t.Fatalf("test setup error: total bytes = %d, want > 256", want.Len())
+	}
+	if got := s.Text(); got != want.String() {
+		t.Fatalf("doc text len = %d, want %d", len(got), len(want.String()))
+	}
+
+	// An external document reset (e.g. tapping a Send button outside the editor)
+	// clears the sink so stale text does not carry into the next draft.
+	app.Post(func() {
+		doc := s.State().Doc
+		empty := doc.Type.Schema.Nodes["paragraph"].Create(nil, nil, nil)
+		s.Dispatch(s.State().Tr().ReplaceRangeWith(0, doc.Content.Size, empty))
+	})
+	app.Settle()
+	if got := app.Find("role:textbox").Text; got != "" {
+		t.Fatalf("external doc reset left sink value %q, want empty", got)
+	}
+
+	// Blurring also clears the sink once editing ends.
+	app.Type("role:textbox", "下一条消息")
+	if got := app.Find("role:textbox").Text; got != "下一条消息" {
+		t.Fatalf("sink before blur = %q, want 下一条消息", got)
+	}
+	app.Post(func() { ref.Blur() })
+	app.Settle()
+	if got := app.Find("role:textbox").Text; got != "" {
+		t.Fatalf("blur left sink value %q, want empty", got)
+	}
+}

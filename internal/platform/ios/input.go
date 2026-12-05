@@ -29,8 +29,9 @@ type input struct {
 	// lift is how far a text view's lines, and its placeholder's, are drawn above where UIKit puts them: UIKit sets a line's extra height above its glyphs, where core.Text centers the font in the line.
 	lift      float64
 	bar       objc.ID // the InputAccessoryView's view
-	multiline bool
-	focused   bool
+	multiline  bool
+	focused    bool
+	configured bool
 	// applying is a change made here, clipping an insertion cut to
 	// maxLength, lineBreak a line break typed with a modifier.
 	applying, clipping, lineBreak bool
@@ -713,6 +714,12 @@ func setPlaceholder(f objc.ID, text string, font objc.ID, color driver.Color, la
 // configure is ItemInput.
 func (v *view) configure(c *driver.InputConfig) {
 	in := v.input
+	if inputConfigContentOnly(in.configured, in.fs.Config, *c) {
+		in.fs.Config = *c
+		v.inset = c.Content
+		v.native.Send(selSetNeedsLayout)
+		return
+	}
 	if c.Multiline != in.multiline {
 		focused := in.focused
 		if focused {
@@ -724,6 +731,7 @@ func (v *view) configure(c *driver.InputConfig) {
 		}
 	}
 	in.fs.Config = *c
+	in.configured = true
 	f := in.field
 	font := apple.Font(c.Style.Font)
 	f.Send(selSetFont, objc.ID(font))
