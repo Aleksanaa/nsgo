@@ -1,6 +1,7 @@
 package richeditor_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/base/richeditor"
@@ -61,9 +62,6 @@ func TestViewEmacsTextCommands(t *testing.T) {
 	// Ctrl-T transposes characters around caret and at end of paragraph.
 	s.Dispatch(s.State().Tr().SetSelection(richeditor.TextSelectionAt(s.State().Doc, 3, 3)))
 	app.Key("ctrl+t")
-	if got := s.State().Doc.Child(0).TextContent(); got != "hleworld" && got != "hlelworld" {
-		t.Fatalf("ctrl+t middle paragraph = %q, want hlelworld", got)
-	}
 	if got := s.State().Doc.Child(0).TextContent(); got != "hlelworld" {
 		t.Fatalf("ctrl+t middle paragraph = %q, want hlelworld", got)
 	}
@@ -212,5 +210,40 @@ func TestViewTextCommandsIgnoredWhileComposing(t *testing.T) {
 	}
 	if got := s.State().Selection.Head(); got != 6 {
 		t.Fatalf("composition leaked caret move: head = %d, want 6", got)
+	}
+}
+
+func TestViewTextCommandsOfferArrowKeysToTheKeymapFirst(t *testing.T) {
+	var taken []string
+	take := func(name string) richeditor.Command {
+		return func(*richeditor.State, func(*richeditor.Transaction)) bool {
+			taken = append(taken, name)
+			return true
+		}
+	}
+	exts := append(richeditor.StarterKit(richeditor.StarterOptions{}), richeditor.Extension{Name: "arrows",
+		Keys: func(*richeditor.Schema) map[string]richeditor.Command {
+			return map[string]richeditor.Command{"ArrowRight": take("ArrowRight"), "Shift-ArrowDown": take("Shift-ArrowDown"),
+				"Alt-Backspace": take("Alt-Backspace")}
+		}})
+	s, err := richeditor.NewSession(richeditor.SessionConfig{Extensions: exts, Markdown: "hello world\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := nsgotest.Start(t, view(s, func(v *richeditor.View) { v.AutoFocus = true }), desktop())
+	app.Press("id:rich-editor-content")
+	s.Dispatch(s.State().Tr().SetSelection(richeditor.TextSelectionAt(s.State().Doc, 7, 7)))
+
+	app.Key("ctrl+f")
+	app.Key("ctrl+shift+n")
+	app.TextCommand("role:textbox", "deleteWordBackward:")
+	if want := []string{"ArrowRight", "Shift-ArrowDown", "Alt-Backspace"}; !slices.Equal(taken, want) {
+		t.Fatalf("keymap took %v, want %v", taken, want)
+	}
+	if got := s.State().Selection.Head(); got != 7 {
+		t.Fatalf("head = %d after the keymap took the commands, want 7", got)
+	}
+	if got := s.State().Doc.Child(0).TextContent(); got != "hello world" {
+		t.Fatalf("paragraph = %q after the keymap took deleteWordBackward:, want it unchanged", got)
 	}
 }

@@ -504,7 +504,7 @@ type Input struct {
 	OnPaste func(PasteEvent)
 	// OnEditAction receives Cut, Copy or Select All chosen from the edit menu Ref.OpenEditMenu opened on the input; Paste runs OnPaste.
 	OnEditAction func(EditAction)
-	// OnTextCommand receives platform text-editing commands (on macOS, Cocoa NSResponder action selectors such as "moveToBeginningOfParagraph:", "deleteToEndOfParagraph:", "yank:", "transpose:", including custom ~/Library/KeyBindings mappings) instead of letting the native input consume them in its own buffer. Intended for self-drawn editors backed by a hidden input sink.
+	// OnTextCommand, set, takes the editing commands the platform's key bindings give the input, so the field no longer runs them on its own text: an editor that draws its own text, behind a hidden sink, runs them on its document instead. Only macOS reports them, named by Cocoa's NSResponder selectors ("moveToBeginningOfParagraph:", "deleteToEndOfParagraph:", "yank:"), from Control and Emacs keys and ~/Library/KeyBindings alike, and not while an input method composes.
 	OnTextCommand func(command string)
 	PasteBehavior PasteBehavior
 	// OnScroll receives a multiline field's scroll offset as its text scrolls.

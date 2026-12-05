@@ -2,43 +2,46 @@ package richeditor
 
 import "github.com/nsgo-dev/nsgo/core"
 
-// textCommand executes a platform text-editing command (on macOS, a Cocoa
-// NSResponder action selector forwarded from the hidden input sink via
-// Input.OnTextCommand) against the session.
+// textCommand runs a text-editing command the sink's Input.OnTextCommand
+// reports, a Cocoa NSResponder selector, as macOS's key bindings name it.
 func (v *rv) textCommand(cmd string) {
 	if v.composing.GetUntracked() != "" {
 		return
 	}
 	v.clearSink()
+	// A command an arrow or delete key also gives is offered to the keymap
+	// under that key's name first, as keys does, so extensions that take
+	// the key (tables, suggestions) take the command too.
+	key := func(name string, def func()) {
+		if !v.s.HandleKey(name) {
+			def()
+		}
+	}
 	switch cmd {
 	case "moveForward:", "moveRight:":
-		v.s.MoveChar(1, false)
+		key("ArrowRight", func() { v.s.MoveChar(1, false) })
 	case "moveBackward:", "moveLeft:":
-		v.s.MoveChar(-1, false)
+		key("ArrowLeft", func() { v.s.MoveChar(-1, false) })
 	case "moveForwardAndModifySelection:", "moveRightAndModifySelection:":
-		v.s.MoveChar(1, true)
+		key("Shift-ArrowRight", func() { v.s.MoveChar(1, true) })
 	case "moveBackwardAndModifySelection:", "moveLeftAndModifySelection:":
-		v.s.MoveChar(-1, true)
+		key("Shift-ArrowLeft", func() { v.s.MoveChar(-1, true) })
 	case "moveDown:":
-		if !v.s.HandleKey("ArrowDown") {
-			v.moveLine(1, false)
-		}
+		key("ArrowDown", func() { v.moveLine(1, false) })
 	case "moveUp:":
-		if !v.s.HandleKey("ArrowUp") {
-			v.moveLine(-1, false)
-		}
+		key("ArrowUp", func() { v.moveLine(-1, false) })
 	case "moveDownAndModifySelection:":
-		v.moveLine(1, true)
+		key("Shift-ArrowDown", func() { v.moveLine(1, true) })
 	case "moveUpAndModifySelection:":
-		v.moveLine(-1, true)
+		key("Shift-ArrowUp", func() { v.moveLine(-1, true) })
 	case "moveWordForward:", "moveWordRight:":
-		v.s.MoveWord(1, false)
+		key("Alt-ArrowRight", func() { v.s.MoveWord(1, false) })
 	case "moveWordBackward:", "moveWordLeft:":
-		v.s.MoveWord(-1, false)
+		key("Alt-ArrowLeft", func() { v.s.MoveWord(-1, false) })
 	case "moveWordForwardAndModifySelection:", "moveWordRightAndModifySelection:":
-		v.s.MoveWord(1, true)
+		key("Alt-Shift-ArrowRight", func() { v.s.MoveWord(1, true) })
 	case "moveWordBackwardAndModifySelection:", "moveWordLeftAndModifySelection:":
-		v.s.MoveWord(-1, true)
+		key("Alt-Shift-ArrowLeft", func() { v.s.MoveWord(-1, true) })
 	case "moveToBeginningOfParagraph:":
 		v.moveParagraphEnd(-1, false)
 	case "moveToEndOfParagraph:":
@@ -73,8 +76,6 @@ func (v *rv) textCommand(cmd string) {
 		v.movePage(1, true)
 	case "selectAll:":
 		v.s.Run(SelectAll)
-	case "cancelOperation:":
-		v.s.HandleKey("Escape")
 	case "centerSelectionInVisibleArea:":
 		if r, ok := v.SelectionRect(); ok {
 			if height := float64(v.viewport.GetUntracked().Height); height > 0 {
@@ -97,11 +98,11 @@ func (v *rv) textCommand(cmd string) {
 		}
 	case "deleteWordBackward:":
 		if v.s.Editable() {
-			v.deleteWord(-1)
+			key("Alt-Backspace", func() { v.deleteWord(-1) })
 		}
 	case "deleteWordForward:":
 		if v.s.Editable() {
-			v.deleteWord(1)
+			key("Alt-Delete", func() { v.deleteWord(1) })
 		}
 	case "deleteToEndOfParagraph:":
 		if v.s.Editable() {

@@ -886,7 +886,6 @@ var textCommandSelectors = sync.OnceValue(func() map[objc.SEL]string {
 		"insertNewlineIgnoringFieldEditor:",
 		"insertLineBreak:",
 		"selectAll:",
-		"cancelOperation:",
 		"centerSelectionInVisibleArea:",
 	}
 	m := make(map[objc.SEL]string, len(names))
