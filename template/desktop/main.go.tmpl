@@ -1,0 +1,103 @@
+// Command {{.Name}} is a desktop app: a sidebar of items beside the one selected, an application menu with shortcuts, and a command that opens an item in a window of its own.
+package main
+
+import (
+	"github.com/nsgo-dev/nsgo"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/desktop"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+)
+
+func main() {
+	nsgo.Run(App, nsgo.WindowSize(960, 640), nsgo.WindowMaterial(core.WindowMaterialSidebar))
+}
+
+// The shortcuts of the menu's commands: Command on a Mac, Control elsewhere.
+const (
+	openKey    = "mod+o"
+	sidebarKey = "mod+b"
+)
+
+// App runs once as the app starts, in the app's own scope: it keeps what every window shares, sets the application menu and shows the main window.
+func App(app *core.Scope) {
+	s := &state{
+		app:      app,
+		selected: core.NewSignal(app, items[0].ID),
+		// The storage keeps the sidebar as the user leaves it for the next launch.
+		open:  core.NewPersisted(app, "sidebar.open", true, core.PersistOptions{}),
+		width: core.NewPersisted(app, "sidebar.width", core.Points(0), core.PersistOptions{}),
+	}
+	// The menu follows the sidebar, whose item it checks.
+	app.Effect(func() { desktop.SetApplicationMenu(app, s.menu()) })
+	nsgo.SetMainView(app, s.root)
+}
+
+// state is what the app's windows share.
+type state struct {
+	app      *core.Scope
+	selected *core.Signal[string]
+	open     *core.Persisted[bool]
+	width    *core.Persisted[core.Points]
+}
+
+// The storage refuses only what grows it past its quota, which a flag and a width never do.
+func (s *state) setOpen(open bool)          { _ = s.open.Set(open) }
+func (s *state) setWidth(width core.Points) { _ = s.width.Set(width) }
+func (s *state) toggleSidebar()             { s.setOpen(!s.open.GetUntracked()) }
+
+// openSelected opens the selected item in a window of its own, which belongs to the app rather than to what pressed it; opening it again brings that window forward. Where the platform opens no windows of the app's, it does nothing.
+func (s *state) openSelected() {
+	it := itemByID(s.selected.GetUntracked())
+	desktop.OpenWindow(s.app, desktop.WindowOptions{Title: it.Title, Width: 520, Height: 420, Key: "item-" + it.ID}, func(cx *core.Scope) core.Node {
+		colors := ui.ColorsOf(cx)
+		return core.View{TestID: "item-window", Style: core.Style{FlexGrow: 1}, StyleFunc: func() core.Style {
+			return core.Style{Background: colors.Background(), Color: colors.Text()}
+		}, Children: []core.Node{Detail{Item: it}}}
+	})
+}
+
+// menu is the application menu: on a Mac the menu bar's, with the app's menu first, and on Windows and Linux the window's.
+func (s *state) menu() []desktop.MenuItem {
+	return []desktop.MenuItem{
+		{Label: "{{.Name}}", Items: []desktop.MenuItem{
+			{Role: desktop.MenuAbout}, {Separator: true},
+			{Role: desktop.MenuHide}, {Role: desktop.MenuHideOthers}, {Role: desktop.MenuShowAll}, {Separator: true},
+			{Role: desktop.MenuQuit},
+		}},
+		{Label: "File", Items: []desktop.MenuItem{
+			{Label: "Open in New Window", Shortcut: openKey, OnSelect: s.openSelected},
+			{Separator: true},
+			{Role: desktop.MenuClose},
+		}},
+		{Label: "Edit", Items: []desktop.MenuItem{
+			{Role: desktop.MenuUndo}, {Role: desktop.MenuRedo}, {Separator: true},
+			{Role: desktop.MenuCut}, {Role: desktop.MenuCopy}, {Role: desktop.MenuPaste}, {Role: desktop.MenuSelectAll},
+		}},
+		{Label: "View", Items: []desktop.MenuItem{
+			{Label: "Show Sidebar", Shortcut: sidebarKey, Checkable: true, Checked: s.open.Get(), OnSelect: s.toggleSidebar},
+		}},
+		{Label: "Window", Items: []desktop.MenuItem{
+			{Role: desktop.MenuMinimize}, {Role: desktop.MenuZoom}, {Role: desktop.MenuToggleFullScreen},
+		}},
+	}
+}
+
+// root is the main window: the sidebar of items beside the one selected.
+func (s *state) root(cx *core.Scope) core.Node {
+	// The menu takes these keys where it shows; the bindings serve the web, which has none.
+	cx.OnKeyWith(sidebarKey, core.KeyOptions{YieldsToMenu: true}, s.toggleSidebar)
+	var actions []core.Node
+	if desktop.IsAvailable(cx) {
+		cx.OnKeyWith(openKey, core.KeyOptions{YieldsToMenu: true}, s.openSelected)
+		actions = []core.Node{ui.IconButton{Icon: lucide.AppWindow, Label: "Open in New Window", Size: 32, IconSize: 16.25,
+			OnPress: s.openSelected, TestID: "open-window"}}
+	}
+	return ui.SidebarShell{TestID: "shell", Variant: ui.SidebarShellInset,
+		Open: s.open.Get, OnOpenChange: s.setOpen, ToggleLabel: "Toggle Sidebar",
+		Width: s.width.Get, OnWidthChange: s.setWidth, ResizeLabel: "Resize Sidebar",
+		Sidebar: []core.Node{Sidebar(s.selected)},
+		Actions: actions,
+		Content: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node { return Detail{Item: itemByID(s.selected.Get())} })},
+	}
+}

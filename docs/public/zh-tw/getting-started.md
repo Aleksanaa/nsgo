@@ -103,6 +103,7 @@ nsgo init -template tabs hello                              # 帶分頁列的手
 nsgo init platformer2d mygame                               # NSGo Game 的遊戲模板
 nsgo init -template fetch hello                             # 呼叫網路 API 的搜尋
 nsgo init -template github.com/nsgo-dev/nsgo-tsx#tsx hello  # TSX 應用
+nsgo init -template desktop hello                           # 帶側邊欄的桌面應用
 ```
 
 - **`server-todolist`** 帶有基於 [GORM](https://gorm.io) 和 Postgres 的 [gin](https://gin-gonic.com) API，以及由 `nsgo dev` 在應用程式旁邊啟動的 `Dockerfile` 和 `compose.yaml`（[服務](debugging.md#服務)）。不用它們時，`nsgo dev` 在應用程式內部基於 SQLite 執行同一套 API。

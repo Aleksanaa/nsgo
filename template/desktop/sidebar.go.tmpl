@@ -1,0 +1,58 @@
+package main
+
+import (
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+)
+
+// item is one of the sidebar's items, which the detail pane shows.
+type item struct {
+	ID, Title, Section string
+	Icon               func() *core.SVG
+	Body               []string
+}
+
+// items are the sidebar's items in order, under the titles of their sections. Replace them with the app's own.
+var items = []item{
+	{ID: "welcome", Title: "Welcome", Section: "Start", Icon: lucide.House, Body: []string{
+		"{{.Name}} is a desktop app: select an item in the sidebar to show it here.",
+		"Replace the items in sidebar.go with the app's own, and what this pane shows of them in detail.go.",
+	}},
+	{ID: "shortcuts", Title: "Shortcuts", Section: "Start", Icon: lucide.Keyboard, Body: []string{
+		"Command-O on a Mac, Control-O elsewhere, opens the selected item in a window of its own.",
+		"Command-B or Control-B shows and hides the sidebar.",
+		"Up and Down select the item before and after while the sidebar has the keyboard focus.",
+	}},
+	{ID: "windows", Title: "Windows", Section: "Guide", Icon: lucide.AppWindow, Body: []string{
+		"Open in New Window, in the File menu and at the top of this pane, shows the selected item in a window of its own; opening it again brings that window forward.",
+		"The windows share the app's state, which App in main.go keeps.",
+	}},
+	{ID: "sidebar", Title: "Sidebar", Section: "Guide", Icon: lucide.PanelLeft, Body: []string{
+		"Drag the sidebar's edge to resize it, and double-click the edge to give it back its first width.",
+		"The app remembers the sidebar's width and whether it shows for the next launch.",
+	}},
+}
+
+// itemByID is the item with id, or the first when none has it.
+func itemByID(id string) item {
+	for _, it := range items {
+		if it.ID == id {
+			return it
+		}
+	}
+	return items[0]
+}
+
+// Sidebar lists the items by section, the selected one marked.
+func Sidebar(selected *core.Signal[string]) core.Node {
+	var sections []ui.SidebarSection
+	for _, it := range items {
+		if len(sections) == 0 || sections[len(sections)-1].Title != it.Section {
+			sections = append(sections, ui.SidebarSection{Title: it.Section})
+		}
+		last := &sections[len(sections)-1]
+		last.Items = append(last.Items, ui.SidebarItem{ID: it.ID, Text: it.Title, Icon: it.Icon, TestID: "item-" + it.ID})
+	}
+	return ui.Sidebar{TestID: "sidebar", Sections: sections, Selected: selected.Get, OnSelect: selected.Set}
+}

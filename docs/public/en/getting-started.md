@@ -103,6 +103,7 @@ nsgo init -template tabs hello                              # a phone app with a
 nsgo init platformer2d mygame                               # a game, from NSGo Game
 nsgo init -template fetch hello                             # a search over a web API
 nsgo init -template github.com/nsgo-dev/nsgo-tsx#tsx hello  # a TSX app
+nsgo init -template desktop hello                           # a desktop app with a sidebar
 ```
 
 - **`server-todolist`** has a [gin](https://gin-gonic.com) API over [GORM](https://gorm.io) and Postgres, with a `Dockerfile` and a `compose.yaml` that `nsgo dev` starts beside the app ([services](debugging.md#services)). Without them, `nsgo dev` runs the same API inside the app on SQLite.

@@ -1,0 +1,61 @@
+package main
+
+import (
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+)
+
+// TestMain gives the platform the main thread under nsgo test -target.
+func TestMain(m *testing.M) { nsgotest.Main(m) }
+
+// start runs the app as on a desktop, headless as on a Mac, where it opens windows; under nsgo test -target it runs on that desktop.
+func start(t *testing.T) *nsgotest.App {
+	t.Helper()
+	if target := nsgotest.Target(); target != "" && target != "macos" && target != "windows" && target != "linux" {
+		t.Skipf("opens desktop windows, which %s has not", target)
+	}
+	return nsgotest.StartApp(t, App, nsgotest.Size(960, 640),
+		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en-US"}))
+}
+
+// TestSidebar selects an item, then hides the sidebar from the View menu and shows it again with its toggle.
+func TestSidebar(t *testing.T) {
+	app := start(t)
+	app.Press("id:item-shortcuts")
+	if got := app.Find("id:detail-title").Text; got != "Shortcuts" {
+		t.Fatalf("the detail pane shows %q, want %q", got, "Shortcuts")
+	}
+	app.Screenshot("main")
+
+	app.ChooseMenu("View", "Show Sidebar")
+	app.Advance(time.Second)
+	if app.Exists("id:item-shortcuts") {
+		t.Fatal("the sidebar shows once hidden")
+	}
+	app.Press("role:button Toggle Sidebar")
+	app.Advance(time.Second)
+	app.WaitFor("id:item-shortcuts", time.Second)
+	if got := app.Find("id:detail-title").Text; got != "Shortcuts" {
+		t.Fatalf("the detail pane shows %q after the sidebar came back, want %q", got, "Shortcuts")
+	}
+}
+
+// TestOpenInNewWindow opens the selected item in a window of its own, which opening it again brings forward rather than opening another.
+func TestOpenInNewWindow(t *testing.T) {
+	app := start(t)
+	app.Press("id:item-windows")
+	app.Press("id:open-window")
+	window := app.Surface("title:Windows")
+	if got := window.Find("id:detail-title").Text; got != "Windows" {
+		t.Fatalf("the window shows %q, want %q", got, "Windows")
+	}
+	window.Screenshot("window")
+
+	app.ChooseMenu("File", "Open in New Window")
+	if n := len(app.Surfaces()); n != 2 {
+		t.Fatalf("%d windows are open, want the main window and the item's", n)
+	}
+}
