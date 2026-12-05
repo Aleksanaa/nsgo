@@ -14,7 +14,7 @@ type TextSelection struct {
 	Bounds Bounds
 	// SelectionBounds is the tight bounding box of the selected character ranges, in the view, computed from each selected text's RangeRects; zero without laid-out ranges.
 	SelectionBounds Bounds
-	// FocusBounds is the zero-width, line-high caret rectangle at the selection's active focus endpoint (where the drag or gesture ended), in the view; zero without laid-out ranges.
+	// FocusBounds is the zero-width, line-high caret rectangle at the selection's active focus endpoint, in the view; zero when the platform does not report a laid-out endpoint.
 	FocusBounds Bounds
 	// Ranges is what each text of the view has selected, in the view's document order: the UTF-16 offsets of each one's content it holds, with the text's Ref to tell texts of the same content apart. It is nil on a platform that does not report it; Text and Bounds alone then say only what a copy and a menu do.
 	Ranges []SelectedText
@@ -29,12 +29,13 @@ type SelectedText struct {
 	Start, End int
 }
 
-func (t *Tree) selectionRangeBounds(area *node, ranges []driver.SelectedRange, reversed bool) (Bounds, Bounds) {
+func (t *Tree) selectionRangeBounds(area *node, ranges []driver.SelectedRange, end driver.SelectedCaret) (Bounds, Bounds) {
 	if area == nil || len(ranges) == 0 {
 		return Bounds{}, Bounds{}
 	}
 	areaBounds := t.surfaceBounds(area)
-	var out, firstBox, lastBox Bounds
+	var out Bounds
+	var boxes []Bounds
 	hasBox := false
 	for _, r := range ranges {
 		if r.End <= r.Start {
@@ -44,7 +45,7 @@ func (t *Tree) selectionRangeBounds(area *node, ranges []driver.SelectedRange, r
 		if nd == nil || nd.deleted || nd.text == nil || nd.text.layout == nil {
 			continue
 		}
-		boxes := driver.RangeRects(nd.text.layout, r.Start, r.End, nil)
+		boxes = driver.RangeRects(nd.text.layout, r.Start, r.End, boxes[:0])
 		if len(boxes) == 0 {
 			continue
 		}
@@ -61,12 +62,9 @@ func (t *Tree) selectionRangeBounds(area *node, ranges []driver.SelectedRange, r
 			}
 			if !hasBox {
 				out = shifted
-				firstBox = shifted
-				lastBox = shifted
 				hasBox = true
 				continue
 			}
-			lastBox = shifted
 			x0 := min(out.Origin.X, shifted.Origin.X)
 			y0 := min(out.Origin.Y, shifted.Origin.Y)
 			x1 := max(out.Origin.X+out.Size.Width, shifted.Origin.X+shifted.Size.Width)
@@ -74,17 +72,13 @@ func (t *Tree) selectionRangeBounds(area *node, ranges []driver.SelectedRange, r
 			out = Bounds{Origin: Point{X: x0, Y: y0}, Size: Size{Width: x1 - x0, Height: y1 - y0}}
 		}
 	}
-	if !hasBox {
-		return Bounds{}, Bounds{}
-	}
-	focus := Bounds{
-		Origin: Point{X: lastBox.Origin.X + lastBox.Size.Width, Y: lastBox.Origin.Y},
-		Size:   Size{Height: lastBox.Size.Height},
-	}
-	if reversed {
-		focus = Bounds{
-			Origin: Point{X: firstBox.Origin.X, Y: firstBox.Origin.Y},
-			Size:   Size{Height: firstBox.Size.Height},
+	var focus Bounds
+	if nd := t.node(end.ID); end.ID != 0 && nd != nil && !nd.deleted && nd.text != nil && nd.text.layout != nil {
+		if b, ok := driver.CaretRect(nd.text.layout, end.Caret); ok {
+			nb := t.surfaceBounds(nd)
+			b.Origin.X += nb.Origin.X - areaBounds.Origin.X + nd.text.shownBox.Origin.X
+			b.Origin.Y += nb.Origin.Y - areaBounds.Origin.Y + nd.text.shownBox.Origin.Y
+			focus = b
 		}
 	}
 	return out, focus

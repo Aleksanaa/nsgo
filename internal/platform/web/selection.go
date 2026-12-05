@@ -97,6 +97,7 @@ func (s *surface) selectionChanged() {
 	var box driver.Bounds
 	var text string
 	var ranges []driver.SelectedRange
+	var focus driver.SelectedCaret
 	if sel := js.Global().Call("getSelection"); sel.Truthy() && sel.Get("rangeCount").Int() > 0 && !sel.Get("isCollapsed").Bool() {
 		r := sel.Call("getRangeAt", 0)
 		el := r.Get("commonAncestorContainer")
@@ -116,17 +117,45 @@ func (s *surface) selectionChanged() {
 			}
 			text = sel.Call("toString").String()
 			ranges = s.selectionRanges(area, r)
+			focus = s.selectionFocus(area, sel, r)
 		}
 	}
 	if s.selectedArea != nil && s.selectedArea != area {
 		s.send(s.selectedArea, driver.Event{Kind: driver.EventSelectionChange})
-		s.selectedBox, s.selectedText, s.selectedRanges = driver.Bounds{}, "", nil
+		s.selectedBox, s.selectedText, s.selectedRanges, s.selectedFocus = driver.Bounds{}, "", nil, driver.SelectedCaret{}
 	}
 	s.selectedArea = area
-	if area != nil && (box != s.selectedBox || text != s.selectedText || !slices.Equal(ranges, s.selectedRanges)) {
-		s.selectedBox, s.selectedText, s.selectedRanges = box, text, ranges
-		s.send(area, driver.Event{Kind: driver.EventSelectionChange, Point: box.Origin, Size: box.Size, Text: text, Ranges: ranges})
+	if area != nil && (box != s.selectedBox || text != s.selectedText || focus != s.selectedFocus || !slices.Equal(ranges, s.selectedRanges)) {
+		s.selectedBox, s.selectedText, s.selectedRanges, s.selectedFocus = box, text, ranges, focus
+		s.send(area, driver.Event{Kind: driver.EventSelectionChange, Point: box.Origin, Size: box.Size, Text: text, Ranges: ranges, SelectionFocus: focus})
 	}
+}
+
+func (s *surface) selectionFocus(area *view, sel, r js.Value) driver.SelectedCaret {
+	node, offset := sel.Get("focusNode"), sel.Get("focusOffset")
+	el := node
+	if node.Get("nodeType").Int() != 1 {
+		el = node.Get("parentElement")
+	}
+	if !el.Truthy() {
+		return driver.SelectedCaret{}
+	}
+	el = el.Call("closest", ".nsgo-text")
+	if !el.Truthy() || !area.el.Call("contains", el).Bool() {
+		return driver.SelectedCaret{}
+	}
+	v := s.viewOf(el.Get("parentElement"))
+	if v == nil || v.kind != driver.KindText {
+		return driver.SelectedCaret{}
+	}
+	pre := s.doc.Call("createRange")
+	pre.Call("setStart", el, 0)
+	pre.Call("setEnd", node, offset)
+	affinity := driver.Downstream
+	if node.Equal(r.Get("endContainer")) && offset.Int() == r.Get("endOffset").Int() {
+		affinity = driver.Upstream
+	}
+	return driver.SelectedCaret{ID: v.id, Caret: driver.Caret{Offset: jsTextLen(pre.Call("cloneContents").Get("textContent")), Affinity: affinity}}
 }
 
 // selectionRanges returns what each text of area has selected in DOM range r, as UTF-16 offsets of its content, in document order.

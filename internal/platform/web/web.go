@@ -214,6 +214,7 @@ type surface struct {
 	selectedBox    driver.Bounds
 	selectedText   string
 	selectedRanges []driver.SelectedRange
+	selectedFocus  driver.SelectedCaret
 	scrollCSS      bool
 	barCSS         bool
 	stickyCSS      bool
@@ -2097,6 +2098,9 @@ func (s *surface) mount(b *driver.MountBatch) {
 		}
 	}
 	s.dom.flush()
+	if s.selectedArea != nil {
+		s.selectionChanged()
+	}
 	for _, sc := range scrolls {
 		if sc.v.kind == driver.KindInput {
 			s.scrollInputTo(sc.v, sc.to, sc.animated)

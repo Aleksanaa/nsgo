@@ -378,6 +378,10 @@ type EventMask uint64
 // Has reports whether m holds k.
 func (m EventMask) Has(k EventKind) bool { return m&(1<<k) != 0 }
 
+type SelectionGeometry struct {
+	Range, Focus Bounds
+}
+
 // Event is one report from the platform to the engine.
 type Event struct {
 	Kind  EventKind
@@ -420,9 +424,11 @@ type Event struct {
 	// document order (EventSelectionChange), nil on a platform that
 	// does not report them.
 	Ranges []SelectedRange
-	// SelectionReversed is whether EventSelectionChange's active focus end precedes
-	// its anchor (a right-to-left or bottom-to-top selection).
-	SelectionReversed bool
+	// SelectionFocus is the active caret of EventSelectionChange, when known.
+	SelectionFocus SelectedCaret
+	// SelectionGeometry holds the native, area-local range and focus rectangles when supplied by the platform.
+	SelectionGeometry *SelectionGeometry
+
 	// Repeat is whether EventKeyDown's key is a held key's auto-repeat.
 	Repeat bool
 	// KeyCode is the physical position of an EventKeyDown or EventKeyUp, named as KeyboardEvent.code. It is empty when the position is unknown.

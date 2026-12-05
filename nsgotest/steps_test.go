@@ -711,6 +711,9 @@ func TestSelectableAreaSelectionBounds(t *testing.T) {
 					Content: "Prefix words followed by target phrase and trailing words",
 					Style:   core.Style{Width: core.Pt(400)},
 				},
+				core.Text{
+					Content: "Next paragraph",
+				},
 			},
 		}
 	})
@@ -737,6 +740,10 @@ func TestSelectableAreaSelectionBounds(t *testing.T) {
 	app.SelectTextRange("id:area", "text:Prefix words followed by target phrase and trailing words", 38, "text:Prefix words followed by target phrase and trailing words", 25)
 	if sel.FocusBounds.Origin.X != sel.SelectionBounds.Origin.X {
 		t.Errorf("reverse FocusBounds.Origin.X = %v, want selection left edge %v", sel.FocusBounds.Origin.X, sel.SelectionBounds.Origin.X)
+	}
+	app.SelectTextRange("id:area", "text:Prefix words followed by target phrase and trailing words", 25, "text:Next paragraph", 0)
+	if len(sel.Ranges) != 1 || sel.FocusBounds.Origin.Y < sel.SelectionBounds.Origin.Y+sel.SelectionBounds.Size.Height {
+		t.Fatalf("focus at the start of the next text = %+v, selected glyphs = %+v, ranges = %v", sel.FocusBounds, sel.SelectionBounds, sel.Ranges)
 	}
 	app.Key("Escape")
 	if sel.SelectionBounds != (core.Bounds{}) || sel.FocusBounds != (core.Bounds{}) {

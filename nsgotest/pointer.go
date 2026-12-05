@@ -1012,7 +1012,7 @@ func (a *App) SelectTextRange(selector, from string, start int, to string, end i
 	} else if a.selectedArea == v.ID {
 		a.selectedArea, a.selectedText, a.selectedItem = 0, "", nil
 	}
-	a.send(v, driver.Event{Kind: driver.EventSelectionChange, Point: b.Origin, Size: b.Size, Text: text, Ranges: ranges, SelectionReversed: text != "" && m.Reversed()})
+	a.send(v, driver.Event{Kind: driver.EventSelectionChange, Point: b.Origin, Size: b.Size, Text: text, Ranges: ranges, SelectionFocus: m.Focus(texts)})
 	a.done()
 }
 

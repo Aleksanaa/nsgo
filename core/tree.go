@@ -3028,7 +3028,12 @@ func (t *Tree) Dispatch(ev driver.Event) {
 				}
 			}
 			md, htmlOut := t.formatTextSelection(n, ev.Text, ev.Ranges)
-			selBounds, focusBounds := t.selectionRangeBounds(n, ev.Ranges, ev.SelectionReversed)
+			var selBounds, focusBounds Bounds
+			if geometry := ev.SelectionGeometry; geometry != nil {
+				selBounds, focusBounds = geometry.Range, geometry.Focus
+			} else {
+				selBounds, focusBounds = t.selectionRangeBounds(n, ev.Ranges, ev.SelectionFocus)
+			}
 			t.within(n.owner, func() {
 				h.textSelection(TextSelection{
 					Text:            ev.Text,

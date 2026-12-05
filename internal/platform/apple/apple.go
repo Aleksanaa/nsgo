@@ -244,6 +244,40 @@ func BoundsRect(bounds driver.Bounds) CGRect {
 	return Rect(float64(bounds.Origin.X), float64(bounds.Origin.Y), float64(bounds.Size.Width), float64(bounds.Size.Height))
 }
 
+func SelectionGeometry(area objc.ID, ranges []driver.SelectedRange, focus driver.SelectedCaret, text func(driver.NodeID) (objc.ID, *Layout, driver.Bounds)) driver.SelectionGeometry {
+	convert := func(native objc.ID, box, rect driver.Bounds) driver.Bounds {
+		rect.Origin.X += box.Origin.X
+		rect.Origin.Y += box.Origin.Y
+		r := objc.Send[CGRect](area, Sel("convertRect:fromView:"), BoundsRect(rect), native)
+		return driver.Bounds{Origin: driver.Point{X: driver.Points(r.Origin.X), Y: driver.Points(r.Origin.Y)}, Size: driver.Size{Width: driver.Points(r.Size.Width), Height: driver.Points(r.Size.Height)}}
+	}
+	var geometry driver.SelectionGeometry
+	var boxes []driver.Bounds
+	for _, r := range ranges {
+		native, layout, box := text(r.ID)
+		boxes = layout.RangeRects(r.Start, r.End, boxes[:0])
+		for _, rect := range boxes {
+			b := convert(native, box, rect)
+			if geometry.Range == (driver.Bounds{}) {
+				geometry.Range = b
+				continue
+			}
+			a := geometry.Range
+			x, y := min(a.Origin.X, b.Origin.X), min(a.Origin.Y, b.Origin.Y)
+			geometry.Range = driver.Bounds{Origin: driver.Point{X: x, Y: y}, Size: driver.Size{
+				Width: max(a.Origin.X+a.Size.Width, b.Origin.X+b.Size.Width) - x, Height: max(a.Origin.Y+a.Size.Height, b.Origin.Y+b.Size.Height) - y,
+			}}
+		}
+	}
+	if focus.ID != 0 {
+		native, layout, box := text(focus.ID)
+		if rect, ok := layout.CaretRect(focus.Caret); ok {
+			geometry.Focus = convert(native, box, rect)
+		}
+	}
+	return geometry
+}
+
 // OptionalNSString returns a string, or nil for an empty accessibility attribute.
 func OptionalNSString(s string) objc.ID {
 	if s == "" {

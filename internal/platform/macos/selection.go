@@ -39,13 +39,11 @@ type selection struct {
 	press          *view
 	from           apple.CGPoint
 	// at is where the drag is, in the window.
-	at apple.CGPoint
-	// told, toldText, toldRanges and toldReversed are the extent, the text,
-	// the per-text ranges and direction the area last reported.
+	at           apple.CGPoint
 	told         driver.Bounds
 	toldText     string
 	toldRanges   []driver.SelectedRange
-	toldReversed bool
+	toldGeometry driver.SelectionGeometry
 }
 
 const (
@@ -187,15 +185,18 @@ func (s *selection) show(old []*view) {
 func (s *selection) tell(b driver.Bounds) {
 	text := ""
 	var ranges []driver.SelectedRange
-	reversed := false
+	var geometry driver.SelectionGeometry
 	if b.Size.Height > 0 {
 		text = s.model.Text(s)
 		ranges = s.ranges()
-		reversed = s.model.Reversed()
+		geometry = apple.SelectionGeometry(s.area.native, ranges, s.model.Focus(s), func(id driver.NodeID) (objc.ID, *apple.Layout, driver.Bounds) {
+			v := s.area.surface.views[id]
+			return v.native, v.layout, v.box
+		})
 	}
-	if b != s.told || text != s.toldText || reversed != s.toldReversed || !slices.Equal(ranges, s.toldRanges) {
-		s.told, s.toldText, s.toldRanges, s.toldReversed = b, text, ranges, reversed
-		s.area.report(driver.Event{Kind: driver.EventSelectionChange, Point: b.Origin, Size: b.Size, Text: text, Ranges: ranges, SelectionReversed: reversed})
+	if b != s.told || text != s.toldText || geometry != s.toldGeometry || !slices.Equal(ranges, s.toldRanges) {
+		s.told, s.toldText, s.toldRanges, s.toldGeometry = b, text, ranges, geometry
+		s.area.report(driver.Event{Kind: driver.EventSelectionChange, Point: b.Origin, Size: b.Size, Text: text, Ranges: ranges, SelectionGeometry: &geometry})
 	}
 }
 

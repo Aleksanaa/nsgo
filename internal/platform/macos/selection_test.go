@@ -103,6 +103,27 @@ func (h *selectionHarness) rightClickInSurface(p apple.CGPoint) objc.ID {
 		evRightDown, loc, uint(0), 0.0, objc.Send[int](h.window, sel("windowNumber")), objc.ID(0), 0, 1, float32(1))
 }
 
+func TestSelectionGeometryUsesAreaCoordinates(t *testing.T) {
+	onMain(func() {
+		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+		defer pool.Send(sel("drain"))
+		h := newSelectionHarness(t, "hello world")
+		defer h.cleanup()
+		h.selectAll()
+		s := h.surface.selecting
+		s.tell(s.model.Extent(s))
+		before := s.toldGeometry
+		h.textView.native.Send(sel("scaleUnitSquareToSize:"), apple.CGSize{Width: 2, Height: 2})
+		s.list()
+		s.tell(s.model.Extent(s))
+		after := s.toldGeometry
+		if before.Range.Size.Width <= 0 || after.Range.Size.Width != 2*before.Range.Size.Width ||
+			before.Focus.Size.Height <= 0 || after.Focus.Size.Height != 2*before.Focus.Size.Height || after.Focus.Size.Width != 0 {
+			t.Fatalf("selection geometry after scaling: %+v, before: %+v", after, before)
+		}
+	})
+}
+
 func TestSelectionMenuOffersTextServices(t *testing.T) {
 	onMain(func() {
 		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)

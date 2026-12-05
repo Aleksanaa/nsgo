@@ -154,10 +154,22 @@ func (m *SelectionModel) IsEmpty() bool {
 	return !b.ok || b.start == b.end
 }
 
-// Reversed reports whether the selection's active focus end precedes its anchor
-// (for example, a right-to-left or bottom-to-top drag).
-func (m *SelectionModel) Reversed() bool {
-	return m.set && m.focus.less(m.anchor)
+// SelectedCaret identifies a caret in one of an area's text nodes.
+type SelectedCaret struct {
+	ID    NodeID
+	Caret Caret
+}
+
+// Focus returns the active endpoint of a nonempty selection.
+func (m *SelectionModel) Focus(texts SelectionTexts) SelectedCaret {
+	if m.IsEmpty() || m.focus.Text >= texts.Len() {
+		return SelectedCaret{}
+	}
+	affinity := Upstream
+	if m.focus.less(m.anchor) {
+		affinity = Downstream
+	}
+	return SelectedCaret{ID: NodeID(texts.Key(m.focus.Text)), Caret: Caret{Offset: m.focus.Offset, Affinity: affinity}}
 }
 
 // Press is a pointer press at p: one click puts the anchor there, with
