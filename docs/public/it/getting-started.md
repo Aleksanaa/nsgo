@@ -99,6 +99,7 @@ Gli agenti che leggono la documentazione da soli partono da <https://nsgo.dev/ll
 ```sh
 nsgo init -template notes hello                             # notes kept on the device
 nsgo init -template server-todolist hello                   # a to-do list with its own server
+nsgo init -template tabs hello                              # a phone app with a tab bar
 nsgo init platformer2d mygame                               # a game, from NSGo Game
 nsgo init -template github.com/nsgo-dev/nsgo-tsx#tsx hello  # a TSX app
 ```

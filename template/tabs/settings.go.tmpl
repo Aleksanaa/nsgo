@@ -1,0 +1,33 @@
+package main
+
+import (
+	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/ui"
+)
+
+// settingsTab is the Settings tab: the app's choices, kept across launches, and an About page on the tab's own stack.
+func settingsTab(cx *core.Scope, s *state) core.Node {
+	nav := base.NewNav(cx, "")
+	return nav.Stack(core.Style{FlexGrow: 1}, func(cx *core.Scope, route string, _ func() int) base.NavPage {
+		if route == "about" {
+			return page(cx, "About", "about-page", func() { nav.Pop(1) },
+				core.Text{Content: "{{.Name}}", Style: ui.TypeHeading},
+				core.Text{Content: "Made with NSGo.", Style: ui.TypeBody})
+		}
+		return page(cx, "Settings", "settings-page", nil,
+			ui.FormSection{Title: "Saved", Children: []core.Node{
+				ui.FormRow{Title: "Show count on tab", Control: ui.Switch{Label: "Show count on tab", TestID: "saved-count",
+					Checked: func() bool { return s.settings.Get().SavedCount },
+					OnChange: func(on bool) {
+						v := s.settings.GetUntracked()
+						v.SavedCount = on
+						store(s.settings, v)
+					}}},
+			}},
+			ui.FormSection{Children: []core.Node{
+				ui.FormRow{Title: "About", OnPress: func() { nav.Push("about") }, TestID: "about"},
+			}},
+		)
+	})
+}

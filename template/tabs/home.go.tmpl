@@ -1,0 +1,71 @@
+package main
+
+import (
+	"slices"
+
+	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/ui"
+)
+
+// article is a piece Home lists, which its page shows whole and Saved keeps.
+type article struct {
+	ID, Title, Summary, Body string
+}
+
+// articles are what Home lists; replace them with the app's own content.
+var articles = []article{
+	{ID: "tabs", Title: "Tabs", Summary: "A few top-level sections, one tap apart.",
+		Body: "A tab bar holds the app's top-level sections. Each tab keeps its own stack of pages, so switching away and back returns to the page you left."},
+	{ID: "stacks", Title: "Stacks", Summary: "Pages pushed over pages.",
+		Body: "Opening something pushes its page onto the tab's stack, and the back button or a swipe from the edge pops it."},
+	{ID: "storage", Title: "Storage", Summary: "What the app keeps between launches.",
+		Body: "The selected tab, what you save and the settings are kept in the app's storage, so the app opens as you left it."},
+}
+
+func findArticle(id string) (article, bool) {
+	i := slices.IndexFunc(articles, func(a article) bool { return a.ID == id })
+	if i < 0 {
+		return article{}, false
+	}
+	return articles[i], true
+}
+
+// homeTab is the Home tab: the articles, each opening its page on the tab's own stack.
+func homeTab(cx *core.Scope, s *state) core.Node {
+	nav := base.NewNav(cx, "")
+	return nav.Stack(core.Style{FlexGrow: 1}, func(cx *core.Scope, id string, _ func() int) base.NavPage {
+		if id != "" {
+			return articlePage(cx, s, nav, id)
+		}
+		var rows []core.Node
+		for _, a := range articles {
+			rows = append(rows, ui.FormRow{Title: a.Title, Detail: a.Summary, OnPress: func() { nav.Push(a.ID) }, TestID: "article-" + a.ID})
+		}
+		return page(cx, "Home", "home-page", nil, ui.FormSection{Children: rows})
+	})
+}
+
+// articlePage is an article on a tab's stack, nav, with a button that saves it or takes it out of Saved.
+func articlePage(cx *core.Scope, s *state, nav *base.Nav[string], id string) base.NavPage {
+	a, _ := findArticle(id)
+	saved := func() bool { return slices.Contains(s.saved.Get(), id) }
+	toggle := func() {
+		ids := s.saved.GetUntracked()
+		if i := slices.Index(ids, id); i >= 0 {
+			store(s.saved, slices.Delete(slices.Clone(ids), i, i+1))
+		} else {
+			store(s.saved, append(slices.Clone(ids), id))
+		}
+	}
+	return page(cx, a.Title, "page-"+id, func() { nav.Pop(1) },
+		core.Text{Content: a.Body, Style: ui.TypeBody},
+		ui.Button{TestID: "save", OnPress: toggle, Style: core.Style{AlignSelf: core.AlignStart},
+			Variant: ui.ButtonOutline, TextFunc: func() string {
+				if saved() {
+					return "Remove from Saved"
+				}
+				return "Save"
+			}},
+	)
+}

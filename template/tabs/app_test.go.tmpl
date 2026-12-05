@@ -1,0 +1,73 @@
+package main
+
+import (
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/nsgotest"
+)
+
+// TestMain gives the platform the main thread under nsgo test -target.
+func TestMain(m *testing.M) { nsgotest.Main(m) }
+
+// selectTab selects the tab at index, named name: in the tab bar the app draws, or in the system's on iOS and Android.
+func selectTab(app *nsgotest.App, index int, name string) {
+	if app.Exists("role:tab " + name) {
+		app.Press("role:tab " + name)
+		return
+	}
+	app.SelectTab("id:tab-bar", index)
+}
+
+// TestTabsKeepTheirPages opens an article on Home and on Saved and finds each tab on that page after switching away and back.
+func TestTabsKeepTheirPages(t *testing.T) {
+	app := nsgotest.Start(t, Root)
+	app.Press("id:home >> id:article-tabs")
+	app.WaitFor("id:home >> id:page-tabs", 5*time.Second)
+	app.Press("id:home >> id:save")
+	app.WaitFor("id:home >> text:Remove from Saved", 5*time.Second)
+
+	selectTab(app, 1, "Saved")
+	app.Press("id:saved >> id:saved-tabs")
+	app.WaitFor("id:saved >> id:page-tabs", 5*time.Second)
+
+	selectTab(app, 2, "Settings")
+	app.Press("id:settings >> id:about")
+	app.WaitFor("id:settings >> id:about-page", 5*time.Second)
+
+	selectTab(app, 0, "Home")
+	app.WaitFor("id:home >> id:page-tabs", 5*time.Second)
+	selectTab(app, 2, "Settings")
+	app.WaitFor("id:settings >> id:about-page", 5*time.Second)
+	selectTab(app, 1, "Saved")
+	app.WaitFor("id:saved >> id:page-tabs", 5*time.Second)
+
+	// Taking the article out of Saved on its page empties the list below it.
+	app.Press("id:saved >> id:save")
+	app.Back()
+	app.WaitForGone("id:saved >> id:page-tabs", 5*time.Second)
+	app.WaitFor("id:saved >> id:saved-empty", 5*time.Second)
+	selectTab(app, 0, "Home")
+	app.WaitFor("id:home >> text:Save", 5*time.Second)
+}
+
+// TestRemembersTabAndSettings starts the app again on what the first run stored and finds the tab and the setting it left.
+func TestRemembersTabAndSettings(t *testing.T) {
+	app := nsgotest.Start(t, Root)
+	selectTab(app, 2, "Settings")
+	app.Press("id:settings >> id:saved-count")
+	if !app.Find("id:saved-count").Props.Checked {
+		t.Fatal("the switch is off after a press")
+	}
+	kept := map[string]string{}
+	storage := app.Storage()
+	for _, key := range storage.Keys() {
+		kept[key], _ = storage.GetItem(key)
+	}
+
+	again := nsgotest.Start(t, Root, nsgotest.Storage(kept))
+	again.WaitFor("id:settings >> id:settings-page", 5*time.Second)
+	if !again.Find("id:saved-count").Props.Checked {
+		t.Fatal("the setting was not kept")
+	}
+}

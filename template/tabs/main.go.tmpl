@@ -1,0 +1,76 @@
+// Command {{.Name}} is the shape of a phone app: a tab bar with Home, Saved and Settings, each tab keeping its own stack of pages, and the selected tab, the saved articles and the settings kept across launches.
+package main
+
+import (
+	"log"
+	"strconv"
+
+	"github.com/nsgo-dev/nsgo"
+	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/mobile"
+	"github.com/nsgo-dev/nsgo/ui"
+)
+
+func main() { nsgo.Run(Root) }
+
+// state is what the tabs share, kept in the app's storage across launches.
+type state struct {
+	tab      *core.Persisted[int]
+	saved    *core.Persisted[[]string]
+	settings *core.Persisted[settings]
+}
+
+// settings are the choices the Settings tab makes.
+type settings struct {
+	// SavedCount shows on the Saved tab how many articles are saved.
+	SavedCount bool `json:"savedCount"`
+}
+
+// Root is the app's tabs. Each tab's content is built when it is first selected and kept while another shows, its stack of pages included.
+func Root(cx *core.Scope) core.Node {
+	s := &state{
+		tab:      core.NewPersisted(cx, "tab", 0, core.PersistOptions{}),
+		saved:    core.NewPersisted(cx, "saved", []string{}, core.PersistOptions{}),
+		settings: core.NewPersisted(cx, "settings", settings{}, core.PersistOptions{}),
+	}
+	// Every tab has an icon, so iOS and Android show their own tab bar: SystemIcon names an SF Symbol on iOS, and Icon draws the tab where it names none, as on Android, and in the bar other platforms draw.
+	return ui.TabShell{Label: "Sections", Selected: s.tab.Get, OnChange: func(i int) { store(s.tab, i) }, Tabs: []ui.ShellTab{
+		{Text: "Home", SystemIcon: "house", Icon: lucide.House, TestID: "home",
+			Content: func(cx *core.Scope) core.Node { return homeTab(cx, s) }},
+		{Text: "Saved", SystemIcon: "bookmark", Icon: lucide.Bookmark, TestID: "saved", Badge: s.savedBadge,
+			Content: func(cx *core.Scope) core.Node { return savedTab(cx, s) }},
+		{Text: "Settings", SystemIcon: "gearshape", Icon: lucide.Settings, TestID: "settings",
+			Content: func(cx *core.Scope) core.Node { return settingsTab(cx, s) }},
+	}}
+}
+
+// savedBadge is the number of saved articles on the Saved tab, while the settings show it.
+func (s *state) savedBadge() mobile.TabBadge {
+	n := len(s.savedArticles())
+	if !s.settings.Get().SavedCount || n == 0 {
+		return mobile.TabBadge{}
+	}
+	return mobile.TabBadge{Text: strconv.Itoa(n)}
+}
+
+// store keeps v in p, logging why it could not: the app's storage is full.
+func store[T any](p *core.Persisted[T], v T) {
+	if err := p.Set(v); err != nil {
+		log.Print(err)
+	}
+}
+
+// page is a page of a tab's stack, with a back button when back is set. Its content scrolls under the header and keeps clear of iOS's tab bar, which floats over the tab's bottom.
+func page(cx *core.Scope, title, testID string, back func(), children ...core.Node) base.NavPage {
+	var scroll core.Ref
+	return ui.NavPage(cx, base.NavPage{Title: title, TestID: testID, Children: []core.Node{
+		core.Scroll{Ref: &scroll, Style: core.Style{FlexGrow: 1}, Children: []core.Node{
+			core.View{Children: children, StyleFunc: func() core.Style {
+				return core.Style{Gap: 16, Padding: core.Edges{Top: 16, Right: 16, Bottom: 16 + ui.TabBarInset(cx), Left: 16},
+					PaddingEnv: core.EnvEdges{Right: core.EnvSafeArea, Left: core.EnvSafeArea}}
+			}},
+		}},
+	}}, ui.NavHeader{OnBack: back, BackLabel: "Back", Scroll: &scroll})
+}
