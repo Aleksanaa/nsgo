@@ -1,11 +1,11 @@
 ---
 title: Scroll
-description: Tampilan gulir milik platform, dengan paging, snapping, zoom, dan penyegaran.
+description: Scroll view platform, dengan paging, snapping, zoom, dan penyegaran.
 group: Komponen
-order: 59
+order: 49
 ---
 
-`core.Scroll` adalah tampilan gulir milik platform sendiri. Anak-anaknya disusun dalam kolom, atau baris dengan `Horizontal`, dan tampilan ini mengisi wadahnya sementara kontennya digulir.
+`core.Scroll` adalah scroll view milik platform. Ia mengisi wadahnya dan isinya digulir.
 
 ```go preview=scroll/basic height=240
 core.Scroll{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
@@ -13,11 +13,11 @@ core.Scroll{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
 }}
 ```
 
-Padding diletakkan pada konten, bukan pada tampilan gulir, sehingga bilah gulir tetap menempel di tepi. Tampilan gulir menyusut agar muat di dalam induknya kecuali gayanya menyatakan lain. Atur `NoShrink` ketika tampilan gulir harus mempertahankan ukuran yang dimintanya sementara elemen saudaranya menyusut.
+Taruh padding di konten, agar bilah gulir tetap di tepi.
 
 ## Perilaku
 
-`Behavior` memilih cara menggulirnya: `Paging`, `SnapToInterval` atau `SnapToOffsets` dengan `SnapToAlignment`, `DecelerationRate`, `NoBounces`, `ContentInset`, dan aturan papan ketik.
+`Behavior` mengatur paging, snapping, pantulan, dan kapan keyboard disembunyikan:
 
 ```go preview=scroll/paging height=240
 core.Scroll{
@@ -30,11 +30,13 @@ core.Scroll{
 }
 ```
 
-`HideIndicator` menyembunyikan bilah gulir milik platform dan `Bar` menggambar milik aplikasi sendiri. `MinZoomScale` dan `MaxZoomScale` memungkinkan cubitan untuk melakukan zoom; `NoPinchZoom` mengabaikannya. `CenterContent` menempatkan konten yang lebih kecil dari viewport di tengah.
+- `Horizontal` menggulir mendatar.
+- `MinZoomScale` dan `MaxZoomScale` memungkinkan zoom cubit.
+- `HideIndicator` menyembunyikan bilah gulir; `Bar` menggambar milik Anda sendiri.
 
-## Penyegaran dan event
+## Tarik untuk menyegarkan
 
-`OnRefresh` membuat tampilan dapat disegarkan; atur `Refreshing` selama pekerjaan berjalan. `PullValue` mengikuti seberapa jauh konten ditarik, untuk indikator milik aplikasi sendiri, dan `Behavior.RefreshIndicator` mengatur tingginya.
+Atur `OnRefresh`, dan `Refreshing` selama pekerjaan berjalan:
 
 ```go
 refreshing := core.NewSignal(cx, false)
@@ -45,33 +47,18 @@ core.Scroll{
 }
 ```
 
-`OnScroll` melaporkan offset paling banyak sekali per giliran, atau sekali per `ScrollEventThrottle`; `Stale` menandai laporan dari sebelum platform menerapkan guliran dari kode. `OnScrollDragStart`, `OnScrollDragEnd`, `OnMomentumStart`, `OnMomentumEnd`, dan `OnScrollEnd` mengapit gestur pengguna.
+## Menggulir dari kode
 
-`OffsetValues` mengikuti offset di thread utama, untuk header yang menciut tanpa commit di setiap frame. `Ref` menggulir dari kode dengan `ScrollTo`, `ScrollToEnd`, dan `ZoomTo`, dan ref dari tampilan mana pun di dalamnya membawanya ke area tampilan dengan `Reveal`, menggulir setiap tampilan gulir di sekitarnya:
+`Ref` menggulir dengan `ScrollTo` dan `ScrollToEnd`. View di dalamnya menggulir dirinya ke tampilan dengan `Reveal`:
 
 ```go
 row.Reveal(core.RevealOptions{Vertical: core.ScrollAlignCenter, Animated: true})
 ```
 
-`RevealBox` justru membawa sebuah kotak di dalam tampilan ke area tampilan, seperti kotak sebuah kata dari `TextRangeBoxes` milik teks, dan `Margin` menjaga ruang tetap kosong di tepi tampilan gulir terluar untuk bilah yang berada di atasnya.
+`OnScroll` melaporkan offset; `OffsetValues` mengikutinya setiap frame, untuk header yang menciut saat digulir.
 
-Tampilan yang menerima fokus yang dipindahkan oleh papan ketik akan menggulir ke area tampilan dengan sendirinya.
+`AnchorContent` menjaga posisi pembaca saat konten ditambahkan di atas, seperti saat pesan chat lama dimuat.
 
-## Tata letak
+## Tepi
 
-`Horizontal` menggulir secara mendatar. `Behavior.ContentInset` menambahkan ruang di sekitar konten yang ikut menggulir bersamanya. Untuk halaman yang mengisi area aman, gunakan `PaddingEnv` pada konten, bukan pada tampilan gulir.
-
-## Aksesibilitas
-
-`Label` menamai area gulir dan `Role` menyatakan jenisnya, seperti kotak daftar. Gestur gulir platform, pengguliran dengan papan ketik, dan pengguliran oleh pembaca layar dipertahankan; `Busy` melaporkan tampilan yang masih memuat.
-
-## Platform
-
-Setiap backend menggunakan tampilan gulir milik platform, sehingga lemparan (fling), pantulan, bilah gulir, dan pengguliran sentuh bersifat native. Efek tepi berbeda-beda: macOS dan iOS memantul seperti karet, Android meregang, Windows dan Linux berhenti, dan web mengikuti browser. `EdgeEffects` dan `EdgeBar` menambahkan bilah di atas konten di tempat yang diinginkan aplikasi. Di ponsel dan tablet iOS dan Android, tampilan gulir vertikal dan horizontal yang meluap menampilkan pegangan gulir yang dapat diseret dengan sentuhan di sepanjang sumbu aktif, yang menyusuri seluruh rentang konten; tampilan gulir pendek yang muat tanpa meluap, tampilan yang dapat di-zoom, `Behavior.NoScroll`, `HideIndicator`, dan tampilan yang menggunakan `Bar` kustom atau `base.SetScrollbarTheme` menyembunyikannya. Dalam pengujian, `nsgotest.App.ScrollHandle` melaporkan batas viewport-nya dan `DragAt` atau `Touch` menyeretnya secara langsung. Di Windows, indikator overlay muncul untuk roda, sentuhan, seretan bilah, dan momentumnya, bukan untuk `ScrollTo`, `ScrollBy`, reveal, inset, atau animasi milik aplikasi.
-
-## Terkait
-
-- [Daftar dan pengguliran](../lists.md): panduan lengkap tentang pengguliran dan daftar.
-- [List](list.md): baris yang didaur ulang.
-- [Tata letak](../layout.md): padding dan area aman.
-- Halaman Scroll dan Lists di galeri.
+Setiap platform mempertahankan efek tepinya sendiri: karet di macOS dan iOS, regangan di Android, berhenti di Windows dan Linux.

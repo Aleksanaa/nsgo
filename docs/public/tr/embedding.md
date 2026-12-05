@@ -1,27 +1,30 @@
 ---
 title: Gömme
-description: Bir NSGo uygulamasını kendi iOS, Android, masaüstü veya web uygulamanızın içine yerleştirin.
+description: Bir NSGo uygulamasını kendi iOS, tvOS, Android, masaüstü veya web uygulamanızın içine koyun.
 group: Derleme ve yayınlama
-order: 38
+order: 88
 ---
 
-## Gömülebilir uygulama derleme
+Gömme, mevcut bir uygulamanın NSGo'ya ekran ekran geçmesini sağlar. Her görünüm, kendi durumuyla uygulamanın kendi kopyasını çalıştırır.
 
-Gömülebilir bir uygulama, bir `Root` ve bir `main` içeren olağan bir uygulama paketidir ve barındırıcının hedefi için `-embed` ile derlenir. Her görünüm uygulamayı bir kez çalıştırır ve kendi başına bir motordur; böylece bir barındırıcı istediği kadar görünümü her biri kendi durumuna sahip olacak şekilde gösterebilir.
+## Gömülebilir bir uygulama derlemek
+
+Gömülebilir bir uygulama, `-embed` ile derlenmiş normal bir uygulamadır:
 
 ```sh
-go tool nsgo build -embed -target ios examples/embedded
-go tool nsgo build -embed -target android_arm64 examples/embedded
-go tool nsgo build -target web examples/embedded
+nsgo build -embed -target ios examples/embedded
+nsgo build -embed -target tvos examples/embedded
+nsgo build -embed -target android_arm64 examples/embedded
+nsgo build -target web examples/embedded
 ```
 
-iOS derlemesi `<Name>.xcframework` ve `<Name>Resources` oluşturur; Android derlemesi `<Name>.aar` oluşturur; web derlemesi `nsgo.json` ve yükleyiciyi içeren bir dizin oluşturur.
+iOS ve tvOS `<Name>.xcframework` ve `<Name>Resources`, Android bir `<Name>.aar`, web ise `nsgo.json` içeren bir klasör alır. `examples/embed-ios`, `embed-android`, `embed-desktop` ve `embed-web` her ana makineyi gösterir.
 
-## iOS
+## iOS ve tvOS
 
-Uygulama `base/terminal` paketini içe aktardığında, derleme uygulama çerçevesinin yanına `GhosttyVT.xcframework` de yazar. Hem statik hem de `-dynamic` uygulama çerçeveleri için bu eşlikçiyi barındırıcı hedefine **Embed & Sign** ile ekleyin. Cihaz, Intel ve Apple silicon simülatörü ve Mac Catalyst kütüphanelerini içerir; `GhosttyVT.framework` adını koruyun.
-
-Çerçeveyi uygulama hedefine statik bir kütüphane olarak (gömmeyin) ve kaynak klasörünü bir klasör referansı (folder reference) olarak ekleyin, ardından `import <Name>` yazın. Uygulama başlatılırken ilk görünümden önce `NSGoStart()` işlevini bir kez çağırın. Statik kütüphanenin kodu barındırıcı uygulamanın kendisidir; bu nedenle barındırıcının gizlilik bildirimi (privacy manifest) NSGo'nun kullandığı zorunlu gerekçeli API'leri bildirmelidir: kullanıcı varsayılanları (`CA92.1`), dosya zaman damgaları (`C617.1`) ve sistem önyükleme süresi (`35F9.1`); `-dynamic` bir çerçeve bunları kendi `PrivacyInfo.xcprivacy` dosyasında taşır.
+1. Framework'ü statik kitaplık (gömülü değil), kaynak klasörünü klasör başvurusu olarak ekleyin.
+2. Açılışta bir kez `NSGoStart()` çağırın.
+3. Bir `NSGoView` gösterin:
 
 ```swift
 import Embedded
@@ -49,14 +52,13 @@ view.onError = { message in log(message) }
 view.register(component: "host.badge") { context in Badge(context) }
 ```
 
-`NSGoView` bir pencereye girdiğinde uygulamayı başlatır ve bellekten silindiğinde ya da `stop()` gönderildiğinde durdurur. Başlatma değerlerini pencereye girmeden önce ayarlayın; geri kalanı her zaman değişebilir. İşleyiciler, bileşenler ve geri çağrılar ana iş parçacığında çalışır ve bir yanıt daha sonra herhangi bir iş parçacığından gelebilir. Bir görünüm denetleyicisi, sistem çubuğu ayarlarını izlemek için görünümün `preferredStatusBarStyle`, `prefersStatusBarHidden` ve `prefersHomeIndicatorAutoHidden` özelliklerini iletebilir.
-Barındırıcı ayrıca `mobile.DeferSystemGestures` davranışını iletmek için denetleyicisinden görünümün `preferredScreenEdgesDeferringSystemGestures` özelliğini döndürebilir.
+- `params` ve `dataDirectory` gibi başlangıç değerlerini görünüm bir pencereye girmeden önce ayarlayın.
+- Ana makinenin gizlilik manifesti NSGo'nun kullandığı API'leri bildirir: `CA92.1`, `C617.1` ve `35F9.1` (bir `-dynamic` framework kendisininkini taşır).
+- `base/terminal` kullanan bir uygulama ayrıca **Embed & Sign** ile `GhosttyVT.xcframework` gerektirir.
 
 ## Android
 
-`base/terminal` paketini içe aktaran bir arm64 uygulaması için AAR, `libnsgo.so` yanında `jni/arm64-v8a/libghostty-vt.so` dosyasını içerir; barındırıcı yerel kütüphane çıkarmayı etkin tutar. Android ön derlemesi ve terminal yükleyicisi [#1452](https://github.com/nsgo-dev/nsgo/issues/1452) gerektirir; x86_64 terminal kütüphaneleri henüz mevcut değildir.
-
-AAR'ı uygulama modülüne ekleyin ve çalışma zamanının bunları bulabilmesi için yerel kütüphaneleri çıkarılmış olarak paketleyin:
+AAR'ı ekleyin ve yerel kitaplıkları açılmış halde tutun:
 
 ```kotlin
 implementation(files("libs/Embedded.aar"))
@@ -64,7 +66,7 @@ implementation(files("libs/Embedded.aar"))
 android { packaging { jniLibs { useLegacyPackaging = true } } }
 ```
 
-Kodda veya bir yerleşimde `dev.oneo.nsgo.NsgoView` görünümleri oluşturun. Her biri ilk kez bir boyut aldığında uygulamayı kendi sürecinde başlatır ve `stop()` onu sonlandırır. Etkinliğin (activity) sonuçlarını her görünüme iletin ve uygulamaların yeniden başlatılmaması için yapılandırma değişikliklerini etkinlikte ele alın.
+`NsgoView`'ları kodda veya düzenlerde oluşturun. Her biri ilk boyutunu aldığında uygulamayı başlatır; `stop()` onu bitirir.
 
 ```java
 NsgoView app = new NsgoView(context);
@@ -81,6 +83,8 @@ app.setErrorListener(message -> log(message));
 app.registerComponent("host.badge", Badge::new);
 ```
 
+Etkinlik sonuçlarını her görünüme iletin ve uygulamalar yeniden başlamasın diye yapılandırma değişikliklerini etkinlikte işleyin:
+
 ```java
 @Override
 protected void onActivityResult(int request, int result, Intent data) {
@@ -89,7 +93,7 @@ protected void onActivityResult(int request, int result, Intent data) {
 }
 ```
 
-Go uygulamasını canlı tutarken yerel ağacı ayırmak için barındırıcıda bir `NsgoEngine` tutun ve görünümünü açıkça bağlayın:
+- Uygulama çalışmaya devam ederken görünümü ekrandan almak için onu bir `NsgoEngine`'e bağlayın:
 
 ```java
 NsgoEngine engine = new NsgoEngine(context.getApplicationContext());
@@ -102,15 +106,13 @@ app.attachToEngine(engine);
 engine.destroy();
 ```
 
-Ayırma yerel alt öğeleri serbest bırakır; yeniden bağlama, bileşenleri yeniden çalıştırmadan geçerli sinyalleri, girişi, odağı, kaydırma konumunu ve çizimleri geri yükler. Web sayfaları ve oynatıcılar uygulama yapılandırmalarından yeniden oluşturulur. `stop()` yalnızca açıkça sağlanan bir motoru ayırır. Her motor hâlâ ilk görünümünü ve Activity'sini tutar ve başka bir görünümü reddeder; bu nedenle yapılandırma değişikliklerini o Activity içinde ele alın; onu değiştirmek veya tek bir süreçte bağımsız görünümler göstermek henüz desteklenmemektedir.
-
-Google Play güncelleme denetimleri için Android barındırıcısının Gradle bağımlılıklarına `com.google.android.play:app-update:2.1.0` ekleyin. [Çalışma zamanı küçültme kurallarını](https://github.com/nsgo-dev/nsgo/blob/main/internal/platform/android/runtime/play-review.pro) kullanarak NSGo'nun ada göre yüklediği AppUpdateManager, AppUpdateInfo, AppUpdateOptions ve Tasks API'lerini koruyun. Yukarıdaki etkinlik sonucu iletimi güncelleme iptalini de teslim eder.
-
-Gömülü bir barındırıcıdaki Android kimlik doğrulama oturumları için, barındırıcı Activity üzerinde özel geri arama şemasını bildirin ve o Activity'nin kabul ettiği bağlantıları `onNewIntent` içinde (ve yeni bir `onCreate` içinde) `view.openLink(uri.toString())` yöntemine iletin. Eşleşen etkin bir oturum kendi geri aramasını tüketir; diğer bağlantılar `OnOpenLinks` işleyicisine ulaşır. Bağımsız `NsgoActivity` bunları kendisi iletir.
+- `setBackgroundVideoPlaybackEnabled(true)`, kendi `mediaPlayback` servisinizle `core.Video`'nun arka planda oynamasını sürdürür.
+- Google Play güncelleme denetimleri için `com.google.android.play:app-update:2.1.0` ekleyin ve sınıflarını koruyun ([kurallar](https://github.com/nsgo-dev/nsgo/blob/main/internal/platform/android/runtime/play-review.pro)).
+- Oturum açma oturumları için geri çağrı şemasını etkinlikte bildirin ve bağlantılarını `view.openLink`'e iletin.
 
 ## Masaüstü
 
-Bir Go barındırıcısı platformun olay döngüsünü çalıştırır ve her görünümün `Handle` değerini penceresine koyar. `nsgo.NewView`, tutamaç (handle) bir pencereye girdiğinde uygulamayı başlatır, bu yüzden öncesinde yapılan ayarlar ilk karede yer alır.
+Bir Go ana makinesi her görünümün `Handle`'ını kendi penceresine koyar:
 
 ```go
 channel := core.NewHost()
@@ -130,11 +132,9 @@ view.SetAppearance(core.AppearanceDark)
 handle := view.Handle() // an NSView, GtkWidget or child window
 ```
 
-`view.Host()` uygulamaya olay gönderir ve çağrılarını alır, `nsgo.Component` ise barındırıcının platformu için yerel bir bileşen kaydeder.
-
 ## Web
 
-Web derlemesi kendi başına bir sayfadır, ancak bir sayfa onu bir öğenin içine bağlayıp onun barındırıcısı olabilir. `mount(element, url, options)` bir oynatıcı döndürür ve `nsgo.json` yükleyiciyi, wasm dosyasını ve kaynakları kendisine göre adlandırır.
+Bir sayfa uygulamayı bir öğeye bağlar ve onun ana makinesi olur:
 
 ```html
 <div id="app"></div>
@@ -159,32 +159,29 @@ player.hostEvent("message", { text: "Hello from the page" });
 </script>
 ```
 
-Bir `host` seçeneği olmadan yükleyici `nsgo.yaml` içindeki `web.host` alanının adlandırdığı modülü içe aktarır ve modül dışa aktarıyorsa `createHost(player)` işlevini bekler (`await`). Bir öğe veya çerçeve içindeki uygulama, tarayıcının geçmişini ve başlığını sayfaya bırakır.
-
-`appearance` (`"light"`, `"dark"` veya `"system"`), `locale` ve `fontScale`, tıpkı yerel bir barındırıcının ayarları gibi tarayıcınınkilerin yerini alır ve oynatıcının `setAppearance`, `setLocale` ve `setFontScale` yöntemleri bunları daha sonra değiştirir. Derlenmiş bir `WebAssembly.Module` veya bunun sözü (promise) olan `module`, uygulamayı birçok kez bağlayan bir sayfanın onu bir kez indirip derlemesini sağlar.
-
-Yükleyici uygulama başlamadan önce bir `progress.nsgo-load-progress` öğesi gösterir. Bunu CSS ile stillendirin, bağlama seçeneklerinde `onProgress` geçirin veya uygulamanın kendi sayfası için `web.host` içinden `onProgress` dışa aktarın. Geri çağrı çubuğun yerini alır ve boyutu bilinmediğinde `total` değeri `null` olacak şekilde kodu çözülmüş bayt cinsinden `{ loaded, total }` alır. Yükleyici, UI'ını temizleyebilmesi için başlangıç bittiğinde onu `null` ile çağırır. Derlenmiş bir `module` indirme ilerlemesini atlar.
+- `host` seçeneği olmadan yükleyici, `web.host`'un adlandırdığı modülü kullanır:
 
 ```yaml
 web:
   host: host.js
 ```
 
-## Barındırıcı kanalı
+- `appearance`, `locale` ve `fontScale` tarayıcınınkilerin yerine geçer; oynatıcının ayarlayıcıları onları sonra değiştirir.
+- `onProgress` yükleme çubuğunun yerine geçer.
+- Depolama sayfanın kökenine aittir. Uygulama sayfanın geçmişine ve başlığına dokunmaz.
 
-`core.Host`, her barındırıcının uyguladığı tek sözleşmedir: başlatma parametreleri, barındırıcının gönderdiği olaylar ve uygulamanın çağırdığı barındırıcı işlevleri. Değerler JSON gibi geçer, bu nedenle eşlemler `map[string]any`, sayılar `float64` olur ve aynı kod Swift, Java, Go ve JavaScript'te çalışır.
+## Ana makine kanalı
 
-- `HostParams` başlatma parametrelerini başlangıçta bir kez okur.
-- `cx.OnHostEvent`, `Host.Send` ve sayfanın `hostEvent` çağrılarını dinler.
-- `cx.CallHost` adlandırılmış bir işleyiciyi çağırır ve yanıtıyla çözülür; `cx.PostHost` yanıt olmadan bir işleyici çağırır.
-- `Host.HandleOpenURL`, `cx.OpenURL` çağrısını platformdan önce görür ve yanıtı platformun da onu açıp açmayacağına karar verir.
-- `Host.SetParams`, `Send`, `Handle` ve `HandleDefault` herhangi bir goroutine'den güvenle çağrılabilir.
+`core.Host`, her ana makinenin uyguladığı sözleşmedir. Değerler JSON olarak aktarılır.
 
-iOS'ta barındırıcı `params` ayarlar, `handle` ile işleyiciler kurar, `send` ile olay gönderir ve `onOpenURL` ile yanıt verir. Android'de aynısını `setParams`, `handle`, `send` ve `setOpenUrlHandler` ile yapar. Masaüstünde `core.Host` yöntemlerini kullanır ve web'de sayfanın `host` nesnesi yanıt verir.
+- `cx.HostParams()` başlangıç parametrelerini okur.
+- `cx.OnHostEvent` ana makinenin gönderdiği olayları dinler.
+- `cx.CallHost` bir ana makine işleyicisini çağırır ve yanıtını alır; `cx.PostHost` yanıtsız çağırır.
+- `Host.HandleOpenURL`, `cx.OpenURL`'ü önce görür ve sistemin onu açıp açmayacağına karar verir.
 
 ## Yerel bileşenler
 
-`core.Native` barındırıcının oluşturduğu bir görünümü gösterir: `Props` alanı barındırıcı bileşeninin `SetProp` yöntemine ulaşır, bileşenin yaydıkları `OnEvent`'a ulaşır ve değeri canlandırılmış bir düğüm olan bir özellik motor için iş oluşturmadan kare saati üzerinde hareket eder.
+`core.Native`, ana makinenin oluşturduğu bir görünümü gösterir:
 
 ```go
 core.Native{
@@ -195,18 +192,8 @@ core.Native{
 }
 ```
 
-Bileşeni barındırıcıda kaydedin: iOS'ta `app.register(component:)` ve bir `NSGoComponent`, Android'de `registerComponent` ve bir `NsgoComponent`, masaüstünde `nsgo.Component`. Web'in yerel bileşenleri yoktur, bu yüzden bilinmeyen bir ad orada boş bir kutu gösterir.
+Onu iOS'ta `register(component:)`, Android'de `registerComponent` veya masaüstünde `nsgo.Component` ile kaydedin. Web'de yoktur.
 
 ## Ayarlar
 
-`tokens`, uygulamanın temasını her iki görünümde veya birinde rol adına (`accent`, `inset`, `raised`) göre geçersiz kılar; `cx.Palette()` bunları görür. Barındırıcı ayrıca yerel ayarı, metin boyutunu, görünümü ve veri dizinini ayarlar ve uygulamanın hatalarını dinler. `nsgo build -embed` pencere, menü veya tepsi simgesi yazmaz: bunlar barındırıcıya aittir.
-
-Bir görünümün motor goroutine'indeki dahili bir panik o motoru durdurur, bağlı yüzeylerini yok eder ve paniği ile yığını barındırıcının hata dinleyicisine (Go'da `nsgo.OnError`) bildirir. Diğer motorlar çalışmaya devam eder; başarısız olan uygulamayı yeniden başlatmak için yeni bir görünüm oluşturun. Sıradan uygulama geri çağrısı panikleri yine önce en yakın `core.Catch`'e gider.
-
-`examples/embed-ios`, `examples/embed-android`, `examples/embed-desktop` ve `examples/embed-web` her barındırıcı türüyle aynı uygulamadır.
-
-## Sonraki adımlar
-
-- [Platform servisleri](services.md): uygulamanın platformdan istedikleri.
-- [Derleme ve yayınlama](building/index.md): `-embed` seçeneğinin oluşturduğu paketler ve bunları imzalama.
-- [Örnek: Yapılacaklar uygulaması](tutorials/todo.md): bir barındırıcının gömdüğü uygulama.
+`tokens`, tema renklerini `accent` gibi rollere göre değiştirir. Ana makine ayrıca dili, metin boyutunu, görünümü ve veri klasörünü ayarlar, hataları dinler. Bir panic yalnızca o görünümün uygulamasını durdurur; yeniden başlatmak için yeni bir görünüm oluşturun. `-embed` pencere, menü veya tepsi simgesi oluşturmaz: bunlar ana makineye aittir.

@@ -1,13 +1,81 @@
 ---
 title: nsgo.yaml
-description: "The project file every build reads: targets, build flags and tags, minimum system versions, icons and the launch screen."
+description: "The project file every build reads: targets, flags and tags, minimum versions, icons and the launch screen."
 group: Build and release
-order: 31
+order: 81
 ---
 
-`nsgo` refuses unknown keys in this file, including misspellings nested under a section. Free-form maps such as `apple.info` and `macos.entitlements` remain open for platform-specific keys.
+## A minimal file
 
-Tools written in Go can read `nsgo.yaml` with the same schema, validation and defaults as `nsgo build` through `github.com/nsgo-dev/nsgo/project`: `project.Load(dir)` decodes the file strictly into a `*project.Config` and resolves paths such as `Build.Output` (defaulting to `dist`) against `dir` without making network or Git calls, and `(*project.Config).Channel()` returns the effective distribution channel (`updates.channel`, else `direct` when `updates.key` is set, else `none`).
+```yaml
+name: Hello
+id: dev.example.hello
+version: 0.1.0
+icon:
+  png: assets/Icon.png
+build:
+  targets: [macos, windows, linux, ios, android_arm64, web]
+```
+
+`nsgo` refuses unknown keys, so typos fail. Free-form maps such as `apple.info` stay open. Go tools can read the file with `project.Load(dir)` from `github.com/nsgo-dev/nsgo/project`.
+
+## Targets
+
+A bare system name means all its architectures: `windows` is `windows_arm64` and `windows_x64`; `android` is `android_arm64`, as x86_64 needs an NDK. `macos_universal` joins both macOS architectures into one app. `targets.Names()` and `targets.Expand` in package `targets` give tools the same table.
+
+## Flags, tags and linker flags
+
+- `build.tags`: Go build tags for every build, test and check.
+- `build.release_tags`: extra tags for `nsgo build -release` and store builds.
+- `build.ldflags`: your linker flags, such as `-X main.releaseDate=2026-11-17`. `-ldflags` on the command line adds to them.
+
+`-h` lists every command-line flag. Every build also takes NSGo's [runtime flags](../debugging.md#flags-of-every-build).
+
+## Minimum system versions
+
+The floors are macOS 13.0, iOS 15.0, tvOS 17.0 and watchOS 26.0. Raise them with `apple.info.LSMinimumSystemVersion` (macOS) or `apple.info.MinimumOSVersion` (iOS, tvOS, watchOS), as quoted strings such as `"18.0"`.
+
+## Icons
+
+- `icon.png` covers every target without its own.
+- `icon.apple` takes an Icon Composer `.icon` (Xcode 26) or `.icns`.
+- `icon.windows` and `icon.linux` take square PNGs.
+- `icon.tvos` takes a `.brandassets` or a wide image; `icon.watchos` a circle-ready `.icon` or square PNG.
+- `icon.android.foreground` and `background` make an adaptive icon: a 432 px layer with the logo in the center 264 px. `monochrome` is the shape Android 13 tints.
+
+Files named `assets/IconWindows.png`, `assets/AppIconTV.*` and so on are picked up by default. `dev.icon` sets a separate icon for development builds.
+
+## Launch screen
+
+A background, a centered PNG, or both, on iOS, Android 12+ and the web:
+
+```yaml
+launch_screen:
+  background: "#F5F1EA"
+  image: assets/Launch.png
+  progress: "#C2410C"
+  dark:
+    background: "#201C26"
+    image: assets/LaunchDark.png
+    progress: "#F2C14E"
+```
+
+On the web it shows while the app downloads, with a progress bar in `progress`.
+
+## Plain HTTP on Android
+
+`android.uses_cleartext_traffic: true` allows plain HTTP to any host; `android.loopback_cleartext: true` only to `localhost`, such as for video the app serves itself.
+
+## Android native classes
+
+List precompiled classes, built with D8 `--min-api 28`, to use a custom Android View from `core.Native` ([native code](../native-code.md#android)):
+
+```yaml
+android:
+  classes: [java/BadgeView.jar, java/Helpers.dex]
+```
+
+## Every key
 
 ```yaml
 name: Hello
@@ -76,73 +144,3 @@ build:
 # miniprogram: { appid: { wechat: wx0123456789abcdef, alipay: "2021000000000000" }, custom_navigation: false }  # the mini programs'
 # minigame: { appid: { wechat: wx0123456789abcdef }, orientation: landscape, ios_high_performance: false, webgl: false, subpackages: [{ name: levels, resources: [levels], preload: false }] }  # the mini games'
 ```
-
-## Targets
-
-A bare OS name in `targets` — or in `nsgo build -target` and `nsgo check -target` — means its architectures (`windows` is `windows_arm64` and `windows_x64`; `android` is `android_arm64` only, as the x86_64 build needs an NDK). A tool that writes or checks `targets` shares the tool's own table through `github.com/nsgo-dev/nsgo/targets`: `targets.Names()` lists every accepted name, and `targets.Expand` replaces `all`, `tui`, `miniprogram`, `minigame` and a bare OS name as `nsgo build` does.
-
-`macos_universal`, which `macos` and `all` leave out, builds both macOS architectures and joins them into one app, its libraries and widgets included. The Steam channel uses the universal app bundle. Installer builds wrap it in one disk image, with one Sparkle feed on the direct channel. `nsgo test -target` also takes the name of the architecture its tests run for: a desktop OS's on this machine's architecture and Android's on `arm64`, so `windows_x64` runs the `windows` target on an x64 Windows machine, while an architecture the target does not run for is refused with the name to use.
-
-## Flags, tags and linker flags
-
-Flags replace the values they name, such as `-target`, `-version` or `-output`; `-h` lists them all.
-
-`build.ldflags` holds the app's own linker flags, each written as go build's `-ldflags` takes it, such as `-X main.releaseDate=2026-11-17` or `-X 'main.channel=beta builds'`. Every build that links the app takes them: `dev` and its reloads, `build` with `-embed` too and `test` with `-target` too, on every target. `-ldflags` on `build` and `test` adds to them rather than replacing them, repeated for more. They come before the tool's own `-X` flags, and the linker keeps a variable's last, so the name, ID and version in `core.App` stay those of `nsgo.yaml`. The tool passes go its own `-ldflags`, which replaces one in `GOFLAGS`, so linker flags belong here; a headless `test`'s `-ldflags` after the directory is go test's and replaces them all.
-
-Every go command the tool runs for the app takes `build.tags`, in `dev` and its reloads, `build` with `-embed` too, `test` with `-target` too and `check`, on every target. NSGo's own tags, such as `nsgodev` in `dev` or `nsgotest` in target tests, are added to them, as are the tags of `-tags` in `GOFLAGS`, which would otherwise be replaced; the rest of `GOFLAGS` applies as it is.
-
-`build.release_tags` adds tags to `build.tags` for `nsgo build -release` (including with `-embed`) and builds using the `store` or `steam` channel, whether chosen by `-channel` or `updates.channel`. Plain builds without either channel, `nsgo dev` (even with `-release`) and `nsgo test` do not add them. `nsgo check` runs `go vet` with and without the extra tags for the host or each requested target. Both lists take one Go build tag per item.
-
-Publishing Go app artifacts does not rebuild them. Build first with `nsgo build -release` for direct distribution, or with the appropriate store channel.
-
-Every build also takes NSGo's own flags as it starts, such as `--nsgo-fps` ([Running and debugging](../debugging.md#flags-of-every-build)). In `nsgo dev`, Command/Control+R reloads from every open window and remains available after the main view closes when another window keeps an app function running.
-
-## Minimum system versions
-
-`apple.info.LSMinimumSystemVersion` raises the macOS package's minimum, and `apple.info.MinimumOSVersion` raises the selected iOS, tvOS or watchOS package's. Write quoted version strings, such as `"14.2"` or `"18.0"`, with one to three numeric parts. The runtime floors are macOS 13.0 (Go 1.27), iOS 15.0, tvOS 17.0 and watchOS 26.0; lower or malformed values fail. The mobile key must meet every selected mobile target's floor. App Clips keep their own `app_clip.minimum`. The values reach package metadata, asset compilation, signing projects and the app's linker; embedded iOS frameworks use them too, with Mac Catalyst at least 16.0 for Go's macOS 13 runtime.
-
-## Icons
-
-`icon.windows` and `icon.linux` select square PNGs for their app packages, installer art and store logos. They default to `assets/IconWindows.png` and `assets/IconLinux.png`, then fall back to `icon.png`; `dev.icon` accepts the same settings and `-dev` default files. `icon.android.png` selects an Android bitmap independently, including when no adaptive layers are configured. Other targets keep the shared `icon.png` fallback.
-
-On macOS, an Icon Composer `.icon` needs Xcode 26 or later. With older Xcode, NSGo uses a sibling `.icns` if present, then the selected `icon.png` (`Icon-dev.png` when present in dev), and warns that the layered icon is unavailable.
-
-An Apple TV's icon is a layered card, not a square: `tvos` takes Xcode's `.brandassets`, its `App Icon` stacks and top shelf images, or a wide image such as 1280×768, which the tool draws to fit the card over its edge color and centers on the top shelf images. Without either, the PNG sits at three quarters of the card's height. An Apple Watch masks its icon to a circle, so `watchos` takes an `.icon` drawn for watchOS's circles or a square PNG; without it the app uses `apple`, then `png`. Both fall back to `assets/AppIconTV.*` and `assets/AppIconWatch.*`, as `apple` and `png` do.
-
-On Android, `icon.android.foreground` and `background` make the launcher icon adaptive, so launchers mask it to their shape and move it as they like instead of shrinking `png` onto a plate of their own. Each layer is 108 dp square, a PNG scaled to 432 px; the launcher shows the center 72 dp, 288 px, and masks it to a shape that may cut into everything outside the center 66 dp, 264 px, so keep the logo in that circle and let the background fill the whole square. `background` is a PNG or a color such as `"#1F1F1F"`. `monochrome`, a shape whose alpha is all that counts, is what Android 13 and later tint when the user turns on themed icons; without it the icon keeps its colors there. The package keeps `icon.android.png`, else `icon.png`, as the plain bitmap icon, which no launcher of Android 9 or later, the oldest NSGo runs on, picks over the adaptive one; without `png`, the tool draws it from the foreground over the background. Without adaptive layers, the launcher shows the Android bitmap or the shared `png`.
-
-## Launch screen
-
-Set `launch_screen` to show an opaque background, a centered PNG, or both on iOS, Android 12 or later and the web. Image paths are relative to `nsgo.yaml`, and `nsgo check` reports a missing image. The image fits proportionally inside 128 × 128 points or dp. A transparent PNG with a longest side of at least 512 pixels keeps it sharp on high-density screens.
-
-```yaml
-launch_screen:
-  background: "#F5F1EA"
-  image: assets/Launch.png
-  progress: "#C2410C"
-  dark:
-    background: "#201C26"
-    image: assets/LaunchDark.png
-    progress: "#F2C14E"
-```
-
-The system selects the appearance unless `appearance` pins it. Omit any `dark` field to reuse the corresponding value. An omitted background or image keeps the platform's default. Embedded apps get their launch screen from the host.
-
-On the web, the launch screen is the page while the WebAssembly downloads and starts: the background from the first paint, the image or, without one, the app's icon and name, and a download bar in `progress`, which only the web shows, or in black or white, whichever reads on the background. It fades out once the app draws its first frame, at once for readers who ask for reduced motion. A published site names the image by its content and preloads it, like the icon, and an installed web app's splash screen takes the background.
-
-## Plain HTTP on Android
-
-`android.uses_cleartext_traffic: true` opts an APK or App Bundle into plain HTTP to any host, setting both the manifest flag and its network security policy. Without that opt-in, `android.loopback_cleartext: true` allows plain HTTP only from `localhost`, `127.0.0.1` and `::1`, such as video served by the app itself. The loopback-only policy denies cleartext to other hosts; the all-host opt-in takes precedence when both settings are true. For an embedded AAR, configure the host app’s Android network security policy.
-
-## Android native classes
-
-List precompiled Android classes in the app's `nsgo.yaml` to use a custom View from `core.Native`.
-
-```yaml
-android:
-  classes: [java/BadgeView.jar, java/Helpers.dex]
-```
-
-Paths are relative to `nsgo.yaml` unless absolute. Each path names a `.dex` file or a JAR containing D8's root `classes.dex`, `classes2.dex` and later shards. Prepare those files with D8 using `--min-api 28`. On arm64, NSGo builds the APK or App Bundle from these precompiled files with Go alone. Android development sessions rebuild when a listed file changes. For an embedded AAR, the host's Android build supplies its Java dependencies. [D8 documentation](https://developer.android.com/tools/d8)
-
-The [Android native example](https://github.com/nsgo-dev/nsgo/tree/main/examples/android-native) registers a class with a public `Context` constructor and configures it with a Go prop.

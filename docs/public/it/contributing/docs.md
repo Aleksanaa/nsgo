@@ -1,31 +1,42 @@
 ---
-title: Documentazione e sito web
-description: Scrivere una pagina di questa documentazione, tradurla, eseguire il sito web e mantenere aggiornata la skill per gli agenti.
+title: Documentazione e sito
+description: Scrivi una pagina di questa documentazione, traducila, esegui il sito e tieni aggiornata la skill degli agenti.
 group: Contribuire
 order: 113
 ---
 
 ## Una pagina
 
-Questa documentazione è composta dai file Markdown in `docs/public/`, leggibili direttamente su GitHub così come sono. `en/` e `zh/` si rispecchiano percorso per percorso; una pagina mancante in cinese mostra quella in inglese con un avviso. Ogni pagina inizia con il front matter:
+Questa documentazione è il Markdown in `docs/public/`, leggibile così com'è su GitHub. La cartella di ogni lingua rispecchia `en/` percorso per percorso; una pagina che manca in una lingua mostra quella inglese con un avviso. Ogni pagina inizia con un front matter:
 
 ```yaml
 ---
 title: Testing
 description: Test an app the way a user uses it, headless or in a native window.
 group: Toolchain
-order: 21
+order: 56
 ---
 ```
 
-- `group` è il gruppo della pagina nella barra laterale, nella lingua della pagina, e `order` la posiziona. I gruppi seguono il percorso del lettore: tutorial, strumenti, componenti, concetti chiave, poi scrittura dei componenti e contribuzione. Una pagina senza gruppo, come l'introduzione, precede gli altri.
-- Il layout mostra il titolo e la descrizione, quindi il corpo inizia da `##`.
+- `group` è il gruppo della pagina nella barra laterale, nella lingua della pagina, e `order` la posiziona. I gruppi seguono il percorso del lettore: tutorial, concetti chiave, componenti, strumenti, funzionalità di piattaforma, compilazione e rilascio, poi scrivere componenti e contribuire. Una pagina senza gruppo, come l'introduzione, viene prima.
+- Il layout mostra titolo e descrizione, quindi il corpo inizia da `##`.
 
-Collega le pagine tra loro con link `.md` relativi (`[Test](testing.md#run-on-a-platform)`); il sito li converte nei propri URL. Ogni pagina risponde a una singola domanda; i dettagli sul funzionamento interno di NSGo restano in `docs/architecture/`.
+Collega le pagine con link `.md` relativi (`[Test](testing.md#eseguire-su-una-piattaforma)`); il sito li trasforma nei suoi URL. Ogni pagina risponde a una domanda; il funzionamento interno di NSGo resta in `docs/architecture/`.
 
-## Il sito web
+## Scrivere una pagina
 
-Il sito web in `website/` è compilato tramite [nsgo-website](https://github.com/nsgo-dev/nsgo-website), un'integrazione Astro, a partire dalle impostazioni in `website/site.config.ts`. Richiede [Bun](https://bun.com) 1.4 o successivo:
+I lettori cercano il compito che hanno davanti, quindi una pagina inizia da ciò che serve ai più e lascia il resto a dopo:
+
+1. **Prima il caso comune.** Apri con il comando o il codice più breve che funziona, con una o due frasi di contesto; ciò che è sperimentale o obbligatorio lo dice qui.
+2. **Un compito per sezione.** Dai a ogni `##` il nome di ciò che il lettore vuole fare ("Anteprima e caricamento"), con una frase su cosa fa, il suo codice e poi brevi punti elenco.
+3. **Tabelle ed elenchi anziché prosa** per opzioni, piattaforme, limiti e cosa funziona dove. Un paragrafo contiene un'idea, in poche frasi.
+4. **Breve e semplice.** Frasi brevi con parole di tutti i giorni; taglia ciò che al lettore non mancherebbe. Come decide lo strumento, i limiti di tempo e i casi limite rari restano in `docs/architecture/`, nei commenti del codice e nella skill.
+
+Dividi una pagina che copre due cose che il lettore cerca separatamente, come miniprogrammi e minigiochi. Mantieni i titoli a cui puntano altre pagine, la skill o i README.
+
+## Il sito
+
+Il sito in `website/` è costruito da [nsgo-website](https://github.com/nsgo-dev/nsgo-website), un'integrazione Astro, a partire dalle impostazioni in `website/site.config.ts`. Richiede [Bun](https://bun.com) 1.4 o successivo:
 
 ```sh
 cd website
@@ -34,10 +45,10 @@ bun run dev    # at http://localhost:4321/
 bun run build  # type-check and build, as the deployment does
 ```
 
-`website/README.md` spiega come il sito viene compilato e pubblicato.
+`website/README.md` spiega come si costruisce e pubblica il sito.
 
 ## Per gli agenti
 
-Il sito web pubblica anche le pagine in inglese per i modelli linguistici: `/llms.txt` le elenca, `/llms-full.txt` le contiene tutte e `/docs/<page>.md` contiene una singola pagina, con link assoluti e senza i marcatori dei blocchi di codice (`src/lib/llms.ts`). Seguono automaticamente le pagine senza alcun passaggio separato.
+Il sito pubblica anche le pagine inglesi per i modelli linguistici: `/llms.txt` le elenca, `/llms-full.txt` le contiene tutte e `/docs/<page>.md` ne contiene una, con link assoluti e senza i segni dei blocchi di codice (`src/lib/llms.ts`). Seguono le pagine senza un passo proprio.
 
-`skills/nsgo/` è la skill che gli agenti installano con `bunx skills add nsgo-dev/nsgo`: `SKILL.md` contiene le regole seguite da un'app, e `references/` viene letto quando un'attività lo richiede. Aggiornala nello stesso intervento della documentazione quando cambiano ciò che un'app scrive, i comandi dello strumento, i test o il packaging; limitati a ciò che un agente deve seguire e rimanda alla documentazione per il resto. `go tool nsgo test -run TestSkills .` ne verifica il front matter, i link e ogni nome di NSGo menzionato.
+`skills/nsgo/` è la skill che gli agenti installano con `bunx skills add nsgo-dev/nsgo`: `SKILL.md` con le regole che segue un'app, e `references/` lette quando un compito ne ha bisogno. Modificala nella stessa modifica della documentazione quando cambiano ciò che scrive un'app, i comandi dello strumento, i test o l'impacchettamento; limitala a ciò che un agente deve seguire e rimanda alla documentazione per il resto. `go tool nsgo test -run TestSkills .` verifica il suo front matter, i suoi link e ogni nome di NSGo che menziona.

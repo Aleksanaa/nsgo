@@ -1,27 +1,30 @@
 ---
-title: 組み込み
-description: 独自の iOS、Android、デスクトップ、または Web アプリの中に NSGo アプリを組み込む。
+title: 埋め込み
+description: 自分の iOS、tvOS、Android、デスクトップ、Web のアプリに NSGo アプリを入れる。
 group: ビルドとリリース
-order: 38
+order: 88
 ---
 
-## 組み込み可能なアプリのビルド
+埋め込みを使うと、既存のアプリを 1 画面ずつ NSGo に移せます。各ビューはそれぞれ独立したアプリを動かし、状態も別々です。
 
-組み込み可能なアプリとは、`Root` と `main` を持つ通常のアプリパッケージを、ホストのターゲット向けに `-embed` を付けてビルドしたものです。各ビューがアプリを1つずつ実行し、それぞれが独立したエンジンとなるため、ホストはそれぞれ独立した状態を持つビューを好きなだけ表示できます。
+## 埋め込めるアプリをビルドする
+
+埋め込めるアプリは普通のアプリで、`-embed` でビルドします。
 
 ```sh
-go tool nsgo build -embed -target ios examples/embedded
-go tool nsgo build -embed -target android_arm64 examples/embedded
-go tool nsgo build -target web examples/embedded
+nsgo build -embed -target ios examples/embedded
+nsgo build -embed -target tvos examples/embedded
+nsgo build -embed -target android_arm64 examples/embedded
+nsgo build -target web examples/embedded
 ```
 
-iOS ビルドは `<Name>.xcframework` と `<Name>Resources` を生成し、Android ビルドは `<Name>.aar` を生成し、Web ビルドは `nsgo.json` とローダーを含むディレクトリを生成します。
+iOS と tvOS は `<Name>.xcframework` と `<Name>Resources`、Android は `<Name>.aar`、Web は `nsgo.json` のあるフォルダになります。`examples/embed-ios`、`embed-android`、`embed-desktop`、`embed-web` が各ホストの例です。
 
-## iOS
+## iOS と tvOS
 
-アプリが `base/terminal` をインポートしている場合、ビルドはアプリフレームワークの隣に `GhosttyVT.xcframework` も出力します。静的・`-dynamic` のどちらのアプリフレームワークを使う場合も、このコンパニオンを **Embed & Sign** でホストターゲットに追加してください。これには実機用、Intel / Apple Silicon シミュレータ用、Mac Catalyst 用のライブラリが含まれており、`GhosttyVT.framework` という名前はそのまま維持してください。
-
-アプリフレームワークは静的ライブラリとしてアプリターゲットに追加し（埋め込み＝Embed はしない）、リソースフォルダはフォルダ参照（folder reference）として追加した上で `import <Name>` します。最初のビューを作る前、アプリの起動時に一度だけ `NSGoStart()` を呼び出してください。静的ライブラリのコードはホストアプリの一部になるため、ホスト側のプライバシーマニフェストに NSGo が使用する Required Reason API（user defaults `CA92.1`、file timestamps `C617.1`、system boot time `35F9.1`）を宣言する必要があります。`-dynamic` フレームワークの場合は自身の `PrivacyInfo.xcprivacy` に含まれています。
+1. フレームワークを静的ライブラリとして（埋め込まずに）加え、リソースのフォルダをフォルダ参照として加えます。
+2. 起動時に `NSGoStart()` を一度呼びます。
+3. `NSGoView` を表示します。
 
 ```swift
 import Embedded
@@ -49,14 +52,13 @@ view.onError = { message in log(message) }
 view.register(component: "host.badge") { context in Badge(context) }
 ```
 
-`NSGoView` はウィンドウに追加された時点でアプリを起動し、解放されたときまたは `stop()` が呼ばれたときに停止します。起動時パラメータはウィンドウに追加する前に設定し、それ以外の設定はいつでも変更できます。ハンドラ、コンポーネント、コールバックはメインスレッド上で実行され、応答（reply）は後から任意のスレッドで返すことができます。システムバーの設定に追従させるには、ビューコントローラからそのビューの `preferredStatusBarStyle`、`prefersStatusBarHidden`、`prefersHomeIndicatorAutoHidden` を転送してください。
-また、`mobile.DeferSystemGestures` に追従させるには、コントローラからビューの `preferredScreenEdgesDeferringSystemGestures` を返すこともできます。
+- `params` や `dataDirectory` などの起動時の値は、ビューがウィンドウに入る前に設定します。
+- ホストのプライバシーマニフェストに NSGo が使う API `CA92.1`、`C617.1`、`35F9.1` を宣言します（`-dynamic` のフレームワークは自分で持ちます）。
+- `base/terminal` を使うアプリには `GhosttyVT.xcframework` も **Embed & Sign** で必要です。
 
 ## Android
 
-`base/terminal` をインポートする arm64 アプリの場合、AAR には `libnsgo.so` の隣に `jni/arm64-v8a/libghostty-vt.so` が含まれます。ホストではネイティブライブラリの展開（extraction）を有効のままにしておいてください。Android 向け事前ビルドとターミナルローダーには [#1452](https://github.com/nsgo-dev/nsgo/issues/1452) が必要であり、x86_64 用のターミナルライブラリはまだ利用できません。
-
-AAR をアプリモジュールに追加し、ランタイムがネイティブライブラリを見つけられるよう展開設定を有効にします：
+AAR を加え、ネイティブライブラリを展開したままにします。
 
 ```kotlin
 implementation(files("libs/Embedded.aar"))
@@ -64,7 +66,7 @@ implementation(files("libs/Embedded.aar"))
 android { packaging { jniLibs { useLegacyPackaging = true } } }
 ```
 
-コードまたはレイアウト上で `dev.oneo.nsgo.NsgoView` を作成します。各ビューは最初にサイズが決まったときに独自のプロセスでアプリを起動し、`stop()` で終了します。アクティビティの結果をすべてのビューに転送し、設定変更時にアプリが再起動しないようアクティビティ側で設定変更をハンドリングしてください。
+コードかレイアウトで `NsgoView` を作ります。各ビューは最初にサイズを得るとアプリを起動し、`stop()` で終わります。
 
 ```java
 NsgoView app = new NsgoView(context);
@@ -81,6 +83,8 @@ app.setErrorListener(message -> log(message));
 app.registerComponent("host.badge", Badge::new);
 ```
 
+アクティビティの結果をすべてのビューに転送し、アプリが再起動しないようにアクティビティで構成変更を処理します。
+
 ```java
 @Override
 protected void onActivityResult(int request, int result, Intent data) {
@@ -89,7 +93,7 @@ protected void onActivityResult(int request, int result, Intent data) {
 }
 ```
 
-Go アプリを生存させたままネイティブビューツリーを切り離すには、ホスト側で `NsgoEngine` を保持し、ビューを明示的にアタッチします：
+- ビューを画面から外してもアプリを動かし続けるには、`NsgoEngine` につなぎます。
 
 ```java
 NsgoEngine engine = new NsgoEngine(context.getApplicationContext());
@@ -102,15 +106,13 @@ app.attachToEngine(engine);
 engine.destroy();
 ```
 
-デタッチするとネイティブの子ビューが解放され、再アタッチするとコンポーネントを再実行することなく現在のシグナル、入力、フォーカス、スクロール位置、描画内容が復元されます。Web ページとメディアプレーヤーはアプリ設定から再作成されます。明示的に渡されたエンジンに対しては `stop()` はデタッチのみを行います。各エンジンは最初のビューと Activity を保持し、別のビューの割り当ては拒否するため、その Activity 内で設定変更を処理してください。Activity の差し替えや1プロセス内で複数の独立したビューを表示することはまだサポートされていません。
-
-Google Play のアップデートチェックを使うには、Android ホストの Gradle 依存関係に `com.google.android.play:app-update:2.1.0` を追加してください。NSGo が名前で読み込む AppUpdateManager、AppUpdateInfo、AppUpdateOptions、Tasks の各 API を、[ランタイムのシュリンクルール](https://github.com/nsgo-dev/nsgo/blob/main/internal/platform/android/runtime/play-review.pro)を使って保護してください。上記のアクティビティ結果の転送により、アップデートのキャンセルも通知されます。
-
-組み込みホストで Android の認証セッションを使う場合は、ホスト側の Activity にプライベートコールバックスキームを宣言し、`onNewIntent`（および新規 `onCreate`）で受け取ったリンクを `view.openLink(uri.toString())` に転送してください。一致するアクティブなセッションがそのコールバックを消費し、それ以外のリンクは `OnOpenLinks` に届きます。スタンドアロンの `NsgoActivity` はこれらを自動で転送します。
+- `setBackgroundVideoPlaybackEnabled(true)` は、自分の `mediaPlayback` サービスと組み合わせて `core.Video` をバックグラウンドで再生し続けます。
+- Google Play の更新確認には `com.google.android.play:app-update:2.1.0` を加え、そのクラスを残します（[ルール](https://github.com/nsgo-dev/nsgo/blob/main/internal/platform/android/runtime/play-review.pro)）。
+- サインインのセッションには、アクティビティにコールバックのスキームを宣言し、そのリンクを `view.openLink` に転送します。
 
 ## デスクトップ
 
-Go のホストがプラットフォームのイベントループを回し、各ビューの `Handle` をウィンドウに配置します。`nsgo.NewView` はハンドルがウィンドウに入った時点でアプリを起動するため、それ以前に行った設定は最初のフレームから反映されます。
+Go のホストは各ビューの `Handle` を自分のウィンドウに入れます。
 
 ```go
 channel := core.NewHost()
@@ -130,11 +132,9 @@ view.SetAppearance(core.AppearanceDark)
 handle := view.Handle() // an NSView, GtkWidget or child window
 ```
 
-`view.Host()` はアプリへイベントを送り、アプリからの呼び出しを受け取ります。`nsgo.Component` はホストプラットフォーム向けのネイティブコンポーネントを登録します。
-
 ## Web
 
-Web ビルドは単独のページにもなりますが、既存のページ内の要素にマウントしてホストになることもできます。`mount(element, url, options)` はプレーヤーを返し、`nsgo.json` は自身からの相対パスでローダー、wasm、リソースを指定します。
+ページは要素にアプリをマウントし、そのホストになります。
 
 ```html
 <div id="app"></div>
@@ -159,32 +159,29 @@ player.hostEvent("message", { text: "Hello from the page" });
 </script>
 ```
 
-`host` オプションを省略すると、ローダーは `nsgo.yaml` の `web.host` が指定するモジュールをインポートし、そのモジュールが `createHost(player)` をエクスポートしていればそれを await します。要素やフレーム内に組み込まれたアプリは、ブラウザの履歴とタイトルをホストページ側に委ねます。
-
-`appearance`（`"light"`、`"dark"`、または `"system"`）、`locale`、`fontScale` はネイティブホストの設定と同様にブラウザ設定の代わりとして機能し、プレーヤーの `setAppearance`、`setLocale`、`setFontScale` で後から変更できます。`module` にコンパイル済みの `WebAssembly.Module` またはその Promise を渡すと、アプリを何度もマウントするページでダウンロードとコンパイルを1回だけに抑えられます。
-
-ローダーはアプリ起動前に `progress.nsgo-load-progress` 要素を表示します。CSS でスタイルを付けるか、マウントオプションに `onProgress` を渡すか、アプリ単独ページ向けには `web.host` から `onProgress` をエクスポートしてください。このコールバックは標準のプログレスバーを置き換え、デコード済みバイト数としての `{ loaded, total }`（サイズ不明時は `total` が `null`）を受け取ります。起動完了時に UI を片付けられるよう、最後に `null` を渡して呼び出します。コンパイル済みの `module` を渡した場合はダウンロード進捗はスキップされます。
+- `host` オプションがなければ、ローダーは `web.host` で指定したモジュールを使います。
 
 ```yaml
 web:
   host: host.js
 ```
 
+- `appearance`、`locale`、`fontScale` はブラウザの設定の代わりになり、プレーヤーの setter であとから変えられます。
+- `onProgress` は読み込みのバーを置き換えます。
+- ストレージはページのオリジンに属し、アプリはページの履歴とタイトルに触れません。
+
 ## ホストチャネル
 
-`core.Host` はすべてのホストが実装する単一のコントラクトです。起動パラメータ、ホストが送るイベント、アプリが呼び出すホスト関数を定義します。値は JSON と同様にやり取りされるため、マップは `map[string]any`、数値は `float64` となり、同じコードが Swift、Java、Go、JavaScript で動作します。
+`core.Host` はすべてのホストが実装する約束で、値は JSON として渡ります。
 
-- `HostParams` は起動パラメータを起動時に一度だけ読み取ります。
-- `cx.OnHostEvent` は `Host.Send` やページ側の `hostEvent` を受信します。
-- `cx.CallHost` は名前付きハンドラを呼び出して応答を解決し、`cx.PostHost` は応答なしで呼び出します。
-- `Host.HandleOpenURL` はプラットフォームより先に `cx.OpenURL` を受け取り、その返答によってプラットフォーム側でも開くかどうかを決めます。
-- `Host.SetParams`、`Send`、`Handle`、`HandleDefault` はどのゴルーチンからでも安全に呼び出せます。
-
-iOS ではホストが `params` を設定し、`handle` でハンドラを登録し、`send` でイベントを送り、`onOpenURL` で応答します。Android では `setParams`、`handle`、`send`、`setOpenUrlHandler` で同じことを行います。デスクトップでは `core.Host` のメソッドを使い、Web ではページの `host` オブジェクトが応答します。
+- `cx.HostParams()` は起動パラメータを読みます。
+- `cx.OnHostEvent` はホストが送るイベントを受け取ります。
+- `cx.CallHost` はホストのハンドラを呼んで答えを受け取り、`cx.PostHost` は答えなしで呼びます。
+- `Host.HandleOpenURL` は `cx.OpenURL` を先に見て、システムが開くかを決めます。
 
 ## ネイティブコンポーネント
 
-`core.Native` はホストが作成したビューを表示します。その `Props` はホストコンポーネントの `SetProp` に届き、コンポーネントが発火したイベントは `OnEvent` に届き、アニメーションノードを値に持つ prop はエンジンに負荷をかけずにフレームクロック上で滑らかに動きます。
+`core.Native` はホストが作ったビューを表示します。
 
 ```go
 core.Native{
@@ -195,18 +192,8 @@ core.Native{
 }
 ```
 
-ホスト側でコンポーネントを登録します。iOS では `app.register(component:)` と `NSGoComponent`、Android では `registerComponent` と `NsgoComponent`、デスクトップでは `nsgo.Component` を使います。Web にはネイティブコンポーネントがないため、未知の名前は空のボックスとして表示されます。
+iOS では `register(component:)`、Android では `registerComponent`、デスクトップでは `nsgo.Component` で登録します。Web にはありません。
 
 ## 設定
 
-`tokens` はアプリのテーマをロール名（`accent`、`inset`、`raised`）単位で、ライト・ダーク両方または片方について上書きし、`cx.Palette()` から参照されます。ホストはロケール、文字サイズ、外観、データディレクトリも設定でき、アプリの障害通知も受け取ります。`nsgo build -embed` はウィンドウ、メニュー、トレイアイコンを書き出さず、それらはホスト側の管轄になります。
-
-ビューのエンジンゴルーチン上で内部パニックが発生すると、そのエンジンが停止し、アタッチされたサーフェスが破棄され、パニックとスタックトレースがホストのエラーリスナー（Go では `nsgo.OnError`）に報告されます。他のエンジンは動作し続けます。失敗したアプリを再起動するには新しいビューを作成してください。アプリコールバックでの通常のパニックは引き続き最も近い `core.Catch` に渡されます。
-
-`examples/embed-ios`、`examples/embed-android`、`examples/embed-desktop`、`examples/embed-web` は、同じアプリを各種ホストに組み込んだサンプルです。
-
-## 次のステップ
-
-- [プラットフォームサービス](services.md)：アプリがプラットフォームに要求できる機能。
-- [ビルドと配布](building/index.md)：`-embed` が作るパッケージとその署名。
-- [例：Todo アプリ](tutorials/todo.md)：ホストが組み込む対象となるアプリ。
+`tokens` は `accent` などのロールでテーマの色を上書きします。ホストは言語、文字サイズ、外観、データフォルダも設定し、エラーを受け取ります。パニックで止まるのはそのビューのアプリだけで、新しいビューを作れば再起動できます。`-embed` はウィンドウ、メニュー、トレイアイコンを作りません。それらはホストのものです。

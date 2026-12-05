@@ -1,15 +1,15 @@
 ---
 title: 部件与状态
-description: 不持有应用拥有的状态，开放每个部件的样式，并告诉辅助技术组件是什么。
+description: 不保存应用拥有的状态，为每个部件提供样式，并告诉辅助技术组件是什么。
 group: 编写组件
 order: 101
 ---
 
-无样式组件决定控件的行为，把外观留给使用者。本页按 `base` 构建控件的方式写一个 `Toggle`：一个可开可关的胶囊。
+本页按 `base` 构建控件的方式，构建一个开或关的胶囊 `Toggle`。
 
-## 受控值
+## 受控的值
 
-控件不持有应用拥有的值：应用以函数传入，并在回调中设置它。组件在显示它的地方读取，所以值变化时只有那一部分更新。
+控件不保存应用的值：应用以函数传入，并在回调中设置。
 
 ```go
 // Toggle is a pill that is on or off. Its parts are the pill and a dot
@@ -35,9 +35,7 @@ type Toggle struct {
 
 ## 部件
 
-组件绘制的每个部件都有以部件命名的 `Class`、`Style` 和 `StyleFunc`（`DotClass`、`DotStyle`、`DotStyleFunc`）。`Style` 是固定的，`StyleFunc` 跟随它读取的 signal，class 位于两者之下，应用用哪种写法都可以。
-
-部件通过 `PartStates` 取得控件的状态，而不是自己上报，这样 `checked:` class 和 `Checked` 样式会作用于它，而辅助技术看到的仍是一个控件：
+每个部件接受以它命名的 `Class`、`Style` 和 `StyleFunc`（`DotClass`、`DotStyle`、`DotStyleFunc`）。部件通过 `PartStates` 获得控件的状态，所以 `checked:` 类名能作用于它，而屏幕阅读器只看到一个控件：
 
 ```go
 func (t Toggle) Render(*core.Scope) core.Node {
@@ -58,7 +56,7 @@ func (t Toggle) Render(*core.Scope) core.Node {
 }
 ```
 
-应用只用 class 就能给它样式：
+应用可以只用类名设置样式：
 
 ```go
 chips.Toggle{
@@ -69,12 +67,10 @@ chips.Toggle{
 }
 ```
 
-`PartStates.Invalid` 同样会把 `aria-invalid:` class 和 `Style.AriaInvalid` 应用到装饰部件，以及其内部的 `group-aria-invalid:` 样式，而不把部件报告为另一个无效控件。把 `Invalid` 传给实际控件或原生输入框，让辅助技术获得校验状态。
-
 ## 无障碍
 
-控件的根视图说明它是什么：`Role`；文字没有说清时给出 `Label`；激活后会发生什么写在 `Hint`；适用时再加上 `Checked`、`Selected`、`Disabled`、`Invalid` 或 `Expanded`。部件本身不发声。用方向键在条目间移动的控件只占一个 Tab 停靠点，像标签列表那样。角色和操作的列表见[无障碍](../accessibility.md)。
+控件的根说明它是什么：`Role`、`Label`、`Hint`，以及 `Checked`、`Selected`、`Disabled`、`Invalid` 或 `Expanded`。部件保持沉默。用方向键移动的控件是一个 Tab 停靠点。见[无障碍](../accessibility.md)。
 
-## 要透传的字段
+## 透传什么
 
-根视图是自己的视图的组件，要接收并传下该视图的 `OnLayout`、`Tooltip` 和 `TestID`，让应用能像对待任何视图一样测量、提示和测试它。回调是可选的：`OnChange` 为 nil 时，控件只显示值而不改变它。
+把根视图的 `OnLayout`、`Tooltip` 和 `TestID` 透传出去，让应用可以测量、说明和测试它。回调保持可选：`OnChange` 为 nil 时只显示值而不修改。

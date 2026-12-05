@@ -1,26 +1,23 @@
 ---
-title: "Örnek: Bir not uygulaması"
-description: Bir gezinme yığını, çok satırlı bir düzenleyici ve cihazda saklanan notlarla bir not uygulaması oluşturun.
+title: "Örnek: Not uygulaması"
+description: Bir gezinme yığını, bir düzenleyici ve cihazda saklanan notlarla bir not uygulaması oluşturun.
 group: Başlarken
 order: 12
 ---
 
-Bu eğitim bir not uygulaması oluşturur: bir not listesi, bir notu düzenleyen bir sayfa ve uygulama yeniden başladığında hâlâ yerinde duran notlar. [Kurulum](../getting-started.md) adımlarının tamamlandığını varsayar.
+Bir not uygulaması oluşturun: bir liste, notu düzenleyen bir sayfa ve yeniden başlatmadan sonra kalan notlar. Önce [kurulumu](../getting-started.md) yapın.
 
-## Uygulamayı oluşturun
+## Uygulamayı oluşturmak
 
 ```sh
-mkdir notes && cd notes
-go mod init example.com/notes
-go get github.com/nsgo-dev/nsgo
-go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo
-go tool nsgo init
-go tool nsgo dev
+nsgo init -module example.com/notes notes
+cd notes
+nsgo dev
 ```
 
-## Uygulamayı yazın
+## Uygulamayı yazmak
 
-`app.go` dosyasının tamamını şununla değiştirin:
+`app.go` dosyasını şununla değiştirin:
 
 ```go program height=480
 package main
@@ -161,21 +158,18 @@ func listPage(cx *core.Scope, notes func() []note, open func(int), add func()) b
 }
 ```
 
-Bir not eklemek için **+** düğmesine basın ve yazın; notun ilk satırı listedeki başlığı olur. Uygulamadan çıkıp yeniden başlatın: notlar hâlâ oradadır.
+**+**'ya basın ve yazın; ilk satır notun başlığı olur. Uygulamayı yeniden başlatın: notlar hâlâ orada.
 
 ## Nasıl çalışır
 
-**Bir sayfa yığını.** `base.NewNav(cx, 0)` bir rota yığını tutar; burada rotalar not kimlikleridir ve `0` listeyi temsil eder. `nav.Stack` her rota için bir sayfa oluşturur ve alttaki sayfaları bağlı tutar; böylece bir not açıkken liste kaydırma konumunu korur. `Push` bir notu açar, `Pop` ise geri döner.
+- **Sayfa yığını.** `base.NewNav` bir rota yığını tutar: not kimlikleri, liste için `0`. `Push` bir notu açar, `Pop` geri döner ve alttaki liste kaydırma konumunu korur.
+- **Başlıklı sayfalar.** `ui.NavPage`, bir sayfaya başlık, geri düğmesi ve eylemler içeren bir `ui.NavHeader` verir. iOS ve Android başlığı yerel olarak çizer.
+- **Cihazda depolama.** `cx.Storage()` dizeleri anahtara göre saklar. Uygulama notları açılışta okur ve her değişiklikte JSON olarak kaydeder. Dosyalar `cx.DataDir()` içine gider.
+- **Her şey için tek sinyal.** Düzenleyici, başlık ve liste satırı aynı `notes` sinyalini okur; bu yüzden siz yazdıkça güncellenirler.
 
-**Başlıklı sayfalar.** `ui.NavPage` bir sayfaya `ui`'ın arka planını ve başlığı, geri düğmesi ve düğmeleriyle bir `ui.NavHeader` verir. iOS ve Android'de başlığı sistem kendi geri hareketi ve geçişiyle çizer; diğer yerlerde onu `ui` çizer.
+## Test etmek
 
-**Cihazda depolama.** `cx.Storage()` uygulamanın anahtar-değer deposudur. `Root` notları başlarken bir kez okur, `save` ise notlar her değiştiğinde onları JSON olarak yazar. Depolama dizeleri tutar; uygulamanın yazdığı dosyalar `cx.DataDir()` içine gider.
-
-**Tek doğruluk kaynağı.** Her sayfa aynı `notes` sinyalini okur. Düzenleyicinin `Value` alanı notu okur, `OnChange` onu kaydeder; başlığın `TitleFunc`'ı ve listenin satırı da aynı sinyali izler, bu yüzden siz yazdıkça güncellenirler.
-
-## Test edin
-
-`app_test.go` dosyasını değiştirin. `nsgotest.Storage`, uygulamayı daha önce çalışmış gibi önceden yazılmış bir depolamayla başlatır:
+`app_test.go`'yu değiştirin. `nsgotest.Storage`, uygulamayı daha önce çalışmış gibi kayıtlı verilerle başlatır:
 
 ```go
 package main
@@ -212,11 +206,10 @@ func TestSavedNotes(t *testing.T) {
 ```
 
 ```sh
-go tool nsgo test
+nsgo test
 ```
 
 ## Sonraki adımlar
 
-- [Örnek: Popüler GitHub depoları](repos.md): ekranı engellemeden ağdan veri çekin.
-- [Gezinme](../navigation.md): kipli pencereler, menüler ve sekme çubukları.
-- [Platform hizmetleri](../services.md): dosyalar, paylaşım, pano ve daha fazlası.
+- [Popüler GitHub depoları](repos.md): ağdan yükleme.
+- [Gezinme](../navigation.md): modallar, menüler ve sekme çubukları.

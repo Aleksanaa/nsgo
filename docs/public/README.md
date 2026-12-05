@@ -5,9 +5,10 @@ for people building apps with NSGo, then for authors of components and
 people working on NSGo. They read as they are on
 GitHub; `website/` builds them into the site.
 
-- `en/` and `zh/` mirror each other path for path. A page missing in
-  Chinese shows the English one there, with a notice.
-- Front matter gives each page its `title`, an optional `description`, its sidebar `group`, in the page's language, and its `order` in the sidebar. Pages without a group, the introduction and the comparison, come first. The groups follow a reader's way in: Get started (the setup in `getting-started.md`, then the examples in `tutorials/`), Toolchain, Build and release (`building/`, `web.md` and `embedding.md`), Components (`ui/`), Platform features (`services.md`, the pages it was split into, such as `files.md` and `windows.md`, then `notifications.md` to `permissions.md`), Core concepts, Writing components (`authoring/`) and Contributing (`contributing/`). A long page splits into pages of one subject each, as `building/` does, rather than growing past a few hundred lines.
+- Each language's folder mirrors `en/` path for path. A page missing in a
+  language shows the English one there, with a notice.
+- Front matter gives each page its `title`, an optional `description`, its sidebar `group`, in the page's language, and its `order` in the sidebar. Pages without a group, the introduction and the comparison, come first. The groups follow a reader's way in: Get started (the setup in `getting-started.md`, then the examples in `tutorials/`), Core concepts, Components (`ui/`), Toolchain, Platform features (`services.md`, the pages it was split into, such as `files.md` and `windows.md`, then `notifications.md` to `permissions.md`), Build and release (`building/`, `web.md` and `embedding.md`), Writing components (`authoring/`) and Contributing (`contributing/`). A long page splits into pages of one subject each, as `building/` does, rather than growing past a few hundred lines.
+- A page reads from the common case to the rare one, as [Docs and the website](en/contributing/docs.md#writing-a-page) says.
 - `index.md` is the docs' first page. Link between pages with relative
   `.md` links (`[Testing](testing.md#run-on-a-platform)`); the site rewrites
   them.

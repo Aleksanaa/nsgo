@@ -1,11 +1,13 @@
 ---
 title: Terminal
-description: Ejecuta un programa o muestra una sesión remota en una cuadrícula de terminal.
+description: Ejecuta un programa o muestra una sesión remota en una terminal.
 group: Conceptos básicos
-order: 93
+order: 35
 ---
 
-`base/terminal` proporciona una sesión (`Terminal`) y su `View`. Los equipos de escritorio ejecutan programas locales; iOS y los navegadores usan `Options.Conn`, un `io.ReadWriteCloser` conectado a un programa remoto. La aplicación es propietaria de la sesión y la cierra al finalizar.
+## Una sesión
+
+`base/terminal` ejecuta una sesión de terminal y la muestra; `ui/terminal` añade la apariencia de `ui`, un menú contextual y una barra de teclas táctil. La app crea la sesión y la cierra.
 
 ```go
 t, err := terminal.New(terminal.Options{CursorBlink: true})
@@ -20,33 +22,24 @@ return terminal.View{
 }
 ```
 
-`Options.Cursor` elige la forma predeterminada de bloque, barra o subrayado. `CursorBlink` activa su parpadeo predeterminado; el valor cero permanece fijo. Los programas anulan la forma y el parpadeo mediante DECSCUSR o el modo DEC 12. Un cursor sin foco se muestra hueco y fijo; la composición de texto y el movimiento reducido también lo mantienen fijo. El reloj de animación de la plataforma impulsa el parpadeo sin que el motor vuelva a dibujar el texto del terminal.
+- En escritorio ejecuta un programa local; elige cuál con `Command`.
+- Teléfonos y navegadores se conectan a un programa remoto mediante `Options.Conn`, un `io.ReadWriteCloser` como un adaptador de WebSocket.
+- La versión para navegador incluye libghostty-vt como WebAssembly, sin nada que instalar.
 
-`View.Font`, `Theme` y `DarkTheme` establecen la fuente y la paleta. La cuadrícula dibuja por sí misma los caracteres Unicode de dibujo de cajas y de bloque y los separadores Powerline U+E0B0–U+E0B7, alineando las celdas adyacentes a los píxeles del dispositivo. El resto del texto usa las fuentes de la plataforma y sus fuentes de respaldo.
+## Apariencia
 
-`MinimumContrast` aumenta el contraste del texto normal frente al fondo real de su celda, incluidos los colores inversos, el texto tenue y la selección. Los valores de 1 a 21 usan la relación de contraste de las WCAG; el cero conserva los colores. Los gráficos y los emoji mantienen sus colores. Con `Transparent`, el contraste sigue utilizando el fondo configurado del terminal.
+- `Font`, `Theme` y `DarkTheme` fijan la fuente y los colores.
+- `MinimumContrast: 4.5` mantiene el texto legible sobre cualquier fondo.
+- `Padding` y `PaddingColor` fijan el espacio alrededor de la cuadrícula.
+- `Options.Cursor` y `CursorBlink` fijan el cursor.
 
-`Padding` deja espacio fuera de la cuadrícula, en puntos. `PaddingColor` elige su fondo:
+## Búsqueda
 
-| Valor | Comportamiento |
-| --- | --- |
-| `PaddingBackground` | Fondo del terminal, incluidos los cambios de OSC 11 |
-| `PaddingExtend` | Fondo de la celda más cercana; en la pantalla principal, suprime la extensión superior/inferior junto a filas de prompt, filas Powerline o filas que contengan una celda con fondo predeterminado |
-| `PaddingExtendAlways` | Extiende cada borde sin esas excepciones |
+`Search(text)` resalta las coincidencias, `SearchNext` y `SearchPrevious` las recorren, y `EndSearch` las borra.
 
-## En un navegador
+## Teclas y zoom
 
-La aplicación incrusta el módulo WebAssembly fijado de libghostty-vt y ejecuta la misma vista de terminal y ruta de entrada. Compilar la aplicación no requiere Zig, ni instalación de bibliotecas nativas ni descargas en tiempo de ejecución.
-
-Adapta el WebSocket del navegador a `io.ReadWriteCloser`: envía bytes binarios y une o divide los mensajes entrantes como un flujo. La aplicación y su servidor gestionan la autenticación, la reconexión y cualquier mensaje de cambio de tamaño o control; NSGo consume los bytes del terminal. El [fixture de aceptación en navegador](https://github.com/nsgo-dev/nsgo/blob/main/internal/testhost/testdata/terminalweb/socket_js_test.go) muestra un adaptador completo de flujo de bytes con manejo de cierre.
-
-## Acciones y zoom
-
-`View.Keybinds` sobrescribe los valores predeterminados con `Keybind{Key, Action, Amount}`. Las teclas usan los mismos nombres que `Scope.OnKey`, como `mod+=` o `ctrl+shift+c`. Las entradas posteriores tienen prioridad. Los atajos se ejecutan mientras la entrada de este terminal tiene el foco y ningún método de entrada está componiendo texto.
-
-Las acciones son `CopyToClipboard`, `PasteFromClipboard`, `SelectAll`, `ClearScreen`, `IncreaseFontSize`, `DecreaseFontSize`, `ResetFontSize`, `SetFontSize` e `Ignore`. Las acciones de ventana y pestaña pertenecen al mapa de teclas de la aplicación. `Ignore` consume una tecla sin enviarla al programa.
-
-De forma predeterminada, `mod+=` y `mod+shift+=` aumentan la fuente en un punto, `mod+-` la reducen y `mod+0` la restablece a `View.Font.Size` (13 cuando no se ha definido). `Amount` establece el incremento o decremento —uno cuando es cero— o el tamaño para `SetFontSize`. Los tamaños se limitan a entre 1 y 255 puntos; las solicitudes no finitas se ignoran. El zoom conserva la sesión y la vista exterior, actualiza las filas y columnas de la cuadrícula y cambia el tamaño del programa.
+`Keybinds` cambia los atajos. Por defecto `mod+=` y `mod+-` hacen zoom y `mod+0` lo restablece.
 
 ```go
 ref := &terminal.Ref{}
@@ -59,17 +52,15 @@ view := terminal.View{
 }
 ```
 
-`Ref.FontSize()` se rastrea para los controles que lo muestran; `Ref.SetFontSize(size)` y `Ref.Perform(action, amount)` se ejecutan en el motor de la aplicación, al igual que los manejadores de eventos. `Perform` indica si una acción está disponible. Una referencia no montada devuelve un tamaño de cero y rechaza las acciones.
+`Ref.SetFontSize` y `Ref.Perform` ejecutan acciones desde los controles de la app.
 
-## Menú contextual
+## Ratón y menús
 
-Un clic secundario abre un `base.ContextMenu` sin estilos con los elementos localizados Copiar, Pegar, Seleccionar todo y Limpiar. Copiar requiere una selección. Limpiar elimina el contenido situado por encima del prompt y está deshabilitado en la pantalla alternativa. Las pantallas táctiles usan la presentación por pulsación larga del menú contextual. Da estilo a la superficie con `MenuClass`/`MenuStyle` y a los elementos con `MenuItemClass`/`MenuItemStyle`.
+- Los programas que piden el ratón reciben clics y arrastres; Mayús sigue seleccionando. Si `MouseReporting` devuelve false, el ratón se usa para seleccionar.
+- El clic derecho abre Copiar, Pegar, Seleccionar todo y Borrar. `RightClickAction` lo cambia.
+- Los programas pueden mostrar imágenes con el protocolo Kitty; `Options.ImageLimit` limita su memoria.
 
-Establece `RightClickAction` en `RightClickPaste`, `RightClickCopy`, `RightClickCopyOrPaste` (copia una selección; de lo contrario, pega) o `RightClickIgnore`. Ignore deja pasar el evento para un menú de aplicación envolvente; úsalo cuando proporciones un `ui.ContextMenu` con estilos que llame a las acciones de la referencia.
+## Enlaces y portapapeles
 
-## Informes del ratón
-
-Los programas que habilitan el seguimiento del ratón reciben las pulsaciones, liberaciones, arrastres y movimientos sobre el área solicitados, codificados por libghostty-vt en el protocolo seleccionado. Shift omite la captura de clics y arrastres para permitir la selección. `View.MouseReporting` es una función reactiva opcional `func() bool`, verdadera cuando es nil; devuelve false para mantener la selección con el ratón y el desplazamiento nativo del historial incluso cuando un programa solicita la captura. El clic derecho de un programa tiene prioridad sobre un menú contextual envolvente mientras los informes están habilitados.
-
-En la pantalla alternativa, con el modo de desplazamiento alternativo habilitado y sin seguimiento del ratón solicitado, la entrada vertical de la rueda se convierte en teclas de cursor, siguiendo el modo de teclas de cursor normal o de aplicación. `MouseScrollMultiplier{Precision: 1, Discrete: 3}` establece los recuentos de informes predeterminados para paneles táctiles y ruedas; el cero usa esos valores predeterminados, y los valores positivos se limitan al rango de 0.01 a 10 000. La entrada fraccionaria se acumula hasta que haya un paso completo disponible. El historial de desplazamiento normal conserva el desplazamiento nativo y la inercia de la plataforma.
-
+- Comando-clic (Control-clic en Windows y Linux) abre URLs y rutas de archivos locales.
+- Los programas no pueden leer ni escribir el portapapeles salvo que `AllowClipboardRead` y `AllowClipboardWrite` lo permitan.

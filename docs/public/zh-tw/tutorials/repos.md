@@ -1,26 +1,23 @@
 ---
-title: "範例：熱門 GitHub 儲存庫"
-description: 從 GitHub 的 API 列出最多星號的 Go 儲存庫，在 goroutine 中載入並包含載入指示器、錯誤處理與重試功能。
+title: 範例：GitHub 熱門儲存庫
+description: 列出 star 最多的 Go 儲存庫，帶載入、錯誤和重試。
 group: 快速開始
 order: 13
 ---
 
-本教學將建置一個應用程式，列出 GitHub 上最多星號的 Go 儲存庫。內容涵蓋所有與伺服器通訊的應用程式都需要的功能：不阻塞畫面的請求、載入指示器、附帶重試的錯誤處理，以及無須網路即可執行的測試。本教學假設你已完成[環境設定](../getting-started.md)。
+做一個列出 GitHub 上 star 最多的 Go 儲存庫的應用程式。它展示了呼叫伺服器的應用程式都需要的東西：載入時不卡住介面、載入指示、出錯後重試，以及不聯網的測試。先完成[環境設定](../getting-started.md)。
 
 ## 建立應用程式
 
 ```sh
-mkdir repos && cd repos
-go mod init example.com/repos
-go get github.com/nsgo-dev/nsgo
-go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo
-go tool nsgo init
-go tool nsgo dev
+nsgo init -module example.com/repos repos
+cd repos
+nsgo dev
 ```
 
-## 撰寫應用程式
+## 編寫應用程式
 
-將 `app.go` 的全部內容替換為：
+把 `app.go` 替換為：
 
 ```go program height=480
 package main
@@ -125,21 +122,18 @@ func Root(cx *core.Scope) core.Node {
 }
 ```
 
-請求執行期間會顯示載入指示器，隨後清單便會填入資料。
+請求進行時顯示載入指示，然後填入清單。
 
-## 運作原理
+## 原理
 
-**使用 Go 原生的網路功能。** `net/http` 可在每個目標平台上運作，並自動沿用系統的 TLS 與代理伺服器設定，因此 `fetch` 就是標準的 Go 程式碼。
+- **普通的 Go 網路程式庫**：`net/http` 在每個目標上都能用。
+- **不在介面的 goroutine 上載入**：`core.NewResource` 在自己的 goroutine 上執行 `fetch`，再把結果送回來。離開介面會取消請求，**重試**呼叫 `Refetch`。
+- **結果是 訊號**：`repos.Get`、`repos.Err` 和 `repos.Loading` 隨載入過程更新介面。`core.Show` 在載入指示、錯誤和清單之間切換。
+- **長清單很便宜**：`core.List` 只建置螢幕上的行。
 
-**在引擎的 goroutine 之外執行。** 元件與訊號屬於引擎的 goroutine，絕對不能在其中等待網路回應。`core.NewResource` 會在獨立的 goroutine 上執行 `fetch`，並將結果帶回引擎。它的來源（source）為 nil，因此只會載入一次，而點擊 **Try again** 則會呼叫 `Refetch` 重新載入。只有最新一次的載入結果有效：離開畫面時會透過 `ctx` 取消請求，且較晚抵達的回應永遠不會覆蓋較新的結果。
+## 測試
 
-**將狀態視為訊號。** `repos.Get`、`repos.Err`、`repos.State` 與 `repos.Loading` 都是訊號，因此讀取它們的繫結會自動跟隨每次載入更新。`core.Show` 會在載入期間顯示載入指示器，並在結果出現時顯示附帶 **Try again** 按鈕的錯誤訊息或儲存庫清單，且僅在條件變更時重建該部分介面。重試時會保留上一次的清單，直到新資料抵達為止。
-
-**支援任意長度的清單。** `core.List` 只會建構螢幕附近的列，並以儲存庫名稱作為鍵值（key），因此新的載入結果會重複使用相同儲存庫的列。
-
-## 執行測試
-
-請求的 URL 是一個變數，因此測試可以透過 `httptest` 將其指向本機伺服器，進而控制「網路」所回傳的內容：
+URL 是一個變數，所以測試把它指向本地伺服器：
 
 ```go
 package main
@@ -155,7 +149,7 @@ import (
 
 func TestMain(m *testing.M) { nsgotest.Main(m) }
 
-// serve 會以指定的 body 回應應用程式的請求，藉此取代 GitHub。
+// serve answers the app's requests with body instead of GitHub.
 func serve(t *testing.T, status int, body string) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(status)
@@ -180,13 +174,13 @@ func TestRetriesAfterAFailure(t *testing.T) {
 ```
 
 ```sh
-go tool nsgo test
+nsgo test
 ```
 
-`WaitFor` 會等待回應抵達並顯示於畫面上。
+`WaitFor` 一直等到介面顯示出結果。
 
 ## 下一步
 
-- [平台服務](../networking.md)：深入了解網路連線、儲存空間與檔案。
-- [清單與捲動](../lists.md)：下拉重新整理、對齊吸附與長清單。
-- [執行與除錯](../debugging.md)：使用 `-trace` 觀察每一次更新。
+- [網路](../networking.md)
+- [清單與捲動](../lists.md)：下拉重新整理和長清單。
+- [執行與除錯](../debugging.md)

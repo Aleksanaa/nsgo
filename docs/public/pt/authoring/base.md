@@ -1,19 +1,17 @@
 ---
 title: Componentes sem estilo
-description: Os controles próprios do NSGo sem visual definido, para estilizar parte por parte ou servir de base para uma biblioteca estilizada.
+description: Os controles do NSGo sem aparência, para estilizar parte por parte ou construir uma biblioteca estilizada por cima.
 group: Escrevendo componentes
 order: 103
 ---
 
-`base` contém todos os controles que `ui` possui, com seu comportamento, estado e acessibilidade, mas sem visual. Cada parte aceita um `Class`, um `Style` e um `StyleFunc` ([Partes e estados](parts.md)), de modo que uma biblioteca ou um aplicativo com design próprio os utiliza no lugar de `ui`, ou os envolve como `ui` faz ([Visuais e temas](looks.md)). Esta página aborda os controles da [referência de componentes](../ui.md); a galeria mostra cada um ao lado de sua forma em `ui`.
+`base` tem cada controle de `ui`, com comportamento, estado e acessibilidade, mas sem aparência. Cada parte recebe um `Class`, `Style` e `StyleFunc` ([Partes e estados](parts.md)), para você dar seu próprio design, ou envolvê-lo como o `ui` faz ([Aparências e temas](looks.md)). A galeria mostra cada um ao lado da sua forma `ui`.
 
-Controles como `Button`, `Checkbox`, `Select`, `Slider` e `NumberInput` aceitam `Invalid: rejected.Get` para acompanhar um sinal de validação. Estilize esse estado com `Class: "aria-invalid:border-red-500"` ou `Style.AriaInvalid`. Isso atualiza a acessibilidade e os estilos sem desabilitar o controle. Campos compostos repassam o estado para sua entrada real e partes decorativas; `ColorPicker` o compartilha com seus controles.
+Os controles recebem `Invalid` para seguir um sinal de validação, estilizado com `aria-invalid:`.
 
-Para valores da aplicação arrastados entre visualizações, use [`base/dragdrop`](../drag-drop.md): uma área conecta origens e destinos enquanto o aplicativo fornece seu conteúdo, prévia e aparência.
+## Button
 
-## Botão
-
-`base.Button` obtém seu visual a partir de `Style` e seu conteúdo a partir de `Children`. `OnPress` é executado em um pressionamento concluído; `OnPressDown` e `OnPressUp` acompanham o início e o fim de um pressionamento, para feedback próprio.
+`base.Button` pega sua aparência de `Style` e seu conteúdo de `Children`:
 
 ```go
 base.Button{
@@ -25,11 +23,11 @@ base.Button{
 }
 ```
 
-`Disabled`, `Busy`, `Selected` e `Expanded` informam um estado ao aplicativo, ao estilo e à tecnologia assistiva: uma ação ainda em execução usa `Busy` (estilizado com `aria-busy:`), uma alternância ou o item atual de uma lista usa `Selected`, e um painel expansível usa `Expanded`. `NoFocus` remove um botão das paradas de Tab quando uma linha ou lista o alcança de outra forma.
+`Disabled`, `Busy`, `Selected` e `Expanded` informam o estado aos estilos e aos leitores de tela. `OnPressDown` e `OnPressUp` dão retorno ao toque.
 
-## Caixa de seleção
+## Checkbox
 
-`base.Checkbox` recebe um estilo para a caixa, um para o indicador e sua marca dentro dele, exibida a partir do valor que o aplicativo possui.
+Um estilo para a caixa, outro para o indicador, e sua marca:
 
 ```go
 base.Checkbox{
@@ -43,13 +41,11 @@ base.Checkbox{
 }
 ```
 
-O indicador assume seu estado a partir da caixa por meio de `PartStates`, portanto classes `checked:` o estilizam sem torná-lo uma segunda parada.
+As classes `checked:` chegam ao indicador. `OnChangeEvent` também recebe as teclas modificadoras do toque, para seleção de intervalo com Shift.
 
-Para modificadores, defina `OnChangeEvent func(checked bool, press core.PressEvent)`. Ele substitui `OnChange` e deixa o valor com o aplicativo; `press.Modifiers.Shift` permite que uma lista selecione um intervalo. A ativação por Space/Return em desktops, na web, no Android e no iOS/tvOS preserva os modificadores, a menos que um atalho do aplicativo trate a tecla primeiro; no Windows, Alt com Space ou Return vai para o menu da janela.
+## Switch
 
-## Interruptor
-
-`base.Switch` é um trilho, um polegar (thumb) dentro dele e, em seguida, seus filhos como rótulo. Um pressionamento informa o valor solicitado, o oposto de `Checked`.
+Um trilho e um botão, e depois o rótulo:
 
 ```go
 base.Switch{
@@ -62,11 +58,9 @@ base.Switch{
 }
 ```
 
-O trilho e o polegar aceitam seus próprios `StyleFunc`, e seus estilos de estado acompanham `Checked`.
+## Slider
 
-## Controle deslizante
-
-`base.Slider` recebe um `base.SliderValue`: `base.SingleValue(v)` ou `base.RangeValue(low, high)`. Ele estiliza separadamente o trilho, o indicador, o intervalo e os polegares.
+`base.Slider` recebe `base.SingleValue(v)` ou `base.RangeValue(low, high)`, e estiliza separadamente o trilho, o indicador e os botões:
 
 ```go
 level := core.NewSignal(cx, 3.0)
@@ -83,11 +77,29 @@ base.Slider{
 }
 ```
 
-`Min`, `Max` e `Step` são getters reativos: alterar seus sinais atualiza o controle deslizante montado e seu intervalo acessível, inclusive durante um arraste. `Axis` o torna vertical e `Inverted` coloca seu mínimo na extremidade oposta, como ocorre em `base.Progress`; `Marks` posiciona suas próprias marcas no indicador, e `OnChangeEnd` informa o valor assim que o arraste termina.
+`Axis` o deixa vertical, `Marks` adiciona marcas, e `OnChangeEnd` avisa quando um arrasto termina.
+
+## Rating
+
+`base.Rating` desenha cada estrela pelo quanto ela está cheia, de 0 a 1:
+
+```go
+base.Rating{
+	Value:    score.Get,
+	OnChange: score.Set,
+	Half:     true,
+	Label:    "Rating",
+	Star: func(i int, fill func() float64) core.Node {
+		return core.Icon{SVGFunc: func() *core.SVG { return starOf(fill()) }}
+	},
+}
+```
+
+`Half` permite meias estrelas. É uma única parada de Tab ajustável.
 
 ## Select
 
-`base.Select` recebe `base.SelectItem`s e um valor `*string`, de modo que “nenhum” é `nil`. Você estiliza o gatilho, o pop-up, suas linhas e seus grupos.
+`base.Select` recebe itens e um valor `*string`, `nil` para nenhum. Estilize o gatilho, o popup e as linhas:
 
 ```go
 choice := core.NewSignal[*string](cx, nil)
@@ -104,11 +116,11 @@ base.Select{
 }
 ```
 
-Itens adjacentes com o mesmo `Group` compartilham um cabeçalho, a digitação rápida (typeahead) faz correspondência com os títulos dos itens, `SearchField` desenha um campo de busca próprio e `Cleanable` exibe um botão para limpar. `OnCancel` escuta Escape, voltar e um pressionamento fora.
+Itens com o mesmo `Group` compartilham um cabeçalho; `SearchField` adiciona busca; `Cleanable` adiciona um botão de limpar.
 
-## Abas
+## Tabs
 
-`base.Tabs` contém `base.Tab`s e desenha o indicador a partir de `IndicatorStyle`; o aplicativo mantém qual aba está selecionada. `base.Tab.OnPress` é executado em todo pressionamento, inclusive no da aba selecionada.
+`base.Tabs` contém `base.Tab`s e desenha o indicador a partir de `IndicatorStyle`:
 
 ```go
 base.Tabs{Label: "Sections", IndicatorStyle: core.Style{Height: core.Pt(2), Background: core.RGB(0x007aff)}, Children: []core.Node{
@@ -119,11 +131,9 @@ base.Tabs{Label: "Sections", IndicatorStyle: core.Style{Height: core.Pt(2), Back
 }}
 ```
 
-## Diálogo
+## Dialog
 
-`base.Dialog` recebe os estilos de seu fundo (backdrop), camada e pop-up, uma `Animation` ou um `TransitionShader`, e seus filhos. `Open`, `DefaultOpen` e `OnOpenChange` o controlam; `OnOpen`, `OnClose` e `OnCancel` informam o que aconteceu. `OnConfirm` é a ação padrão: Return a executa, a menos que o foco do teclado esteja em um botão ou campo que consome Return ou outro modal cubra o diálogo; então o diálogo fecha com `ReasonSelect`. `Role` e `AccessibilityDescription` são o que os leitores de tela anunciam, usando `RoleAlertDialog` para uma confirmação. `NoCloseOnSwipe` impede que o gesto de deslizar do iOS o feche, `Presentation` escolhe a apresentação no iOS e `StatusBar` altera a barra enquanto ele está aberto.
-
-`base.Sheet` é um painel em qualquer borda, com um fundo e seu conteúdo; com `CloseOnSwipe`, um painel inferior acompanha o arraste para baixo e fecha ao passar de um limite. Ele aceita `OnConfirm`, `Role` e `AccessibilityDescription` como `base.Dialog`. `base.ShowAlertDialog` exibe o alerta ou folha de ações do sistema com botões por papel:
+`base.Dialog` recebe estilos de fundo, camada e popup, uma `Animation` ou um `TransitionShader`, e seus filhos. `OnConfirm` roda com Return. `Presentation` escolhe uma apresentação do iOS. `base.Sheet` desliza de qualquer borda; `base.Popover` se ancora a um gatilho. `base.ShowAlertDialog` mostra o alerta do sistema:
 
 ```go
 base.ShowAlertDialog(cx, base.AlertDialog{
@@ -141,7 +151,7 @@ base.ShowAlertDialog(cx, base.AlertDialog{
 
 ## Menu
 
-`base.Menu` abre `base.MenuItem`s a partir de um gatilho próprio, e `base.ContextMenu` na posição do ponteiro. Um item informa `OnSelect` e fecha o menu, a menos que `NoCloseOnSelect` esteja definido; `Checked` o torna um item marcável, `Indicator` desenha sua marca antes do conteúdo e `Role` define o que a tecnologia assistiva ouve: um item de menu, uma caixa de seleção ou um item de opção. Um `base.Submenu` contém mais itens.
+`base.Menu` abre itens a partir do seu gatilho, e `base.ContextMenu` no ponteiro. `Checked` torna um item marcável, e `Indicator` desenha sua marca:
 
 ```go
 base.Menu{Trigger: core.Text{Content: "Actions"}, Children: []core.Node{
@@ -153,11 +163,9 @@ base.Menu{Trigger: core.Text{Content: "Actions"}, Children: []core.Node{
 }}
 ```
 
-`Placement`, `Align`, `Offset` e `Margin` posicionam o pop-up em desktops, e `PopupStyle` e `BackdropStyle` o estilizam.
+## EmojiPicker
 
-## Seletor de emojis
-
-`base.EmojiPicker` pesquisa todo emoji Unicode por seus nomes CLDR localizados, palavras-chave e códigos curtos nos idiomas do aplicativo (ou `Languages` / `LanguagesFunc` explícitos), com abas de categoria, entradas opcionais de `Recent`, seleção de tom de pele, navegação por teclado e uma grade virtualizada. Todos os rótulos padrão e nomes de categoria vêm de `base/locales`, e o conjunto de dados de emojis só é vinculado aos aplicativos que usam `EmojiPicker` ou seus auxiliares (`base.SearchEmojis`, `base.EmojisInCategory`, `base.EmojiByString`).
+`base.EmojiPicker` busca cada emoji pelos nomes nos idiomas do app, com categorias, recentes e tons de pele:
 
 ```go
 base.EmojiPicker{
@@ -167,6 +175,4 @@ base.EmojiPicker{
 }
 ```
 
-`Category` e `DefaultCategory` escolhem o grupo de navegação. As abas de categoria e as escolhas de tom de pele são, cada uma, uma única parada de Tab com navegação pelas setas. `EmojiPickerRef` fornece `Focus`, `Query`, `SetQuery`, `SetCategory` e `MatchedCount`; o seletor estilizado usa o mesmo estado de busca. `LabelFunc`, `SearchLabelFunc` e `PlaceholderFunc` atualizam palavras no lugar. `Emoji.WithSkinTone` aplica o tom escolhido a ambas as pessoas em um par, e o tom padrão restaura sua forma neutra; buscar por um emoji preserva sua sequência exata.
-
-Use `ui.EmojiPicker` para o seletor estilizado com tema, ícones de categoria Lucide, campo de busca limpável, prévia de emoji em destaque e amostras de tom de pele.
+`ui.EmojiPicker` é a forma com tema.

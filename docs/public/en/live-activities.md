@@ -1,13 +1,13 @@
 ---
 title: Live Activities
-description: Follow something as it happens on the Lock Screen and in the Dynamic Island, and as Live Updates on Android.
+description: Follow something as it happens on the Lock Screen, in the Dynamic Island and as Android's Live Updates.
 group: Platform features
-order: 77
+order: 75
 ---
 
-## Turn them on
+A Live Activity follows something as it happens, such as a delivery or a timer: on the iPhone's Lock Screen and Dynamic Island (iOS 16.1+), and as a Live Update on Android 16, or an ongoing notification on older Androids.
 
-A Live Activity follows something as it happens, a delivery or a timer: on the Lock Screen and in the Dynamic Island of iPhones from iOS 16.1, and as a Live Update on Android 16, at the top of the shade and in a chip of the status bar; earlier Androids show an ongoing notification. Turn them on in `nsgo.yaml`:
+## Turn them on
 
 ```yaml
 live_activities:
@@ -16,8 +16,6 @@ live_activities:
 ```
 
 ## Start, update and end
-
-`widget.StartActivity` starts one of a kind, which names what it follows and is written as the kinds of widgets are, showing a `widget.ActivityContent`. `Activity.Update` replaces what it shows, `Activity.Alert` does too and alerts the user, and `Activity.End` ends it, with final content when not nil, and leaves the Lock Screen as the `Dismissal` says. `widget.Activities` lists the app's running activities, those of earlier runs of the app included, and `widget.ActivitiesEnabled` says whether the user and the platform allow them.
 
 ```go
 a, err := widget.StartActivity("delivery", widget.ActivityContent{
@@ -32,11 +30,15 @@ a.Update(widget.ActivityContent{Title: "Your order", Body: "Arrived", Status: "N
 a.End(nil, widget.DismissAt(time.Now().Add(2*time.Hour)))
 ```
 
-`StartActivity` reports `widget.ErrNoActivities` in an app built without them, `widget.ErrActivitiesUnsupported` elsewhere than iOS 16.1 and Android, and `widget.ErrActivitiesDisabled` when the user turned them off; `Update` and `End` report `widget.ErrActivityEnded` once it ended. An activity's content is at most 4 KB, as ActivityKit and APNs take.
+- `Update` changes what it shows; `Alert` also alerts the user.
+- `End` ends it; `Dismissal` says when it leaves the Lock Screen, within four hours.
+- `widget.Activities` lists running ones; `widget.ActivitiesEnabled` says whether the user allows them.
+- Content is at most 4 KB, and the system ends an activity after eight hours.
+- On Android, ask for notification permission first.
 
 ## What it shows
 
-Both platforms show the title and body, the status or a timer the system ticks, a progress bar, up to three actions and the accent color. iOS draws them with the widget extension, and takes views of `widget`'s in their place for the Lock Screen and each part of the Dynamic Island: `LockScreen`, `Leading`, `Trailing`, `Center` and `Bottom` expanded, `CompactLeading` and `CompactTrailing` in the compact island, and `Minimal` as several activities share it. Android shows the fields alone, with the app's icon, as Live Updates take no views of the app.
+Both platforms show the title, body, status or timer, progress, up to three actions and a tint. On iOS, views of `widget`'s can replace parts of the Lock Screen and the Dynamic Island:
 
 ```go
 widget.ActivityContent{
@@ -46,11 +48,11 @@ widget.ActivityContent{
 }
 ```
 
-`URL` opens with the app when the activity is tapped, `Stale` is when iOS shows the content as out of date, and `Background` fills the activity on the Lock Screen.
+`URL` opens the app on a tap.
 
 ## Presses
 
-`widget.OnAction` runs the handler of an action's or a `widget.Button`'s press, with the activity and the action's ID (`Activity` is nil for a [widget button](widgets.md#buttons)). Set it in `main`, before `nsgo.Run`: on iOS the system starts the app in the background for a press, without its views, and holds the activity until the handler returns, so the handler updates it there; on Android a press reaches the running Go process through the runtime receiver without opening its Activity. Actions need the engine that posted them to remain running; a stale action does nothing after that engine ends. The notification itself still opens the app when tapped. The handler runs on a goroutine of the system's, not the app's views', which it reaches through a `core.Scope`'s `Post`.
+`widget.OnAction` handles action presses without opening the app. Register it in `main`, before `nsgo.Run`, as the system may start the app in the background:
 
 ```go
 func main() {
@@ -63,22 +65,14 @@ func main() {
 }
 ```
 
-A view of the activity's does it too, on iOS 17 and later: `widget.Button{Action: "pause"}` runs the same handler without opening the app, and shows its children alone where a press only opens the app.
+`widget.Button{Action: "pause"}` inside the activity's views does the same on iOS 17 and later.
 
 ## Push updates
 
-An app in the background updates its activities only while it runs, so one that follows what happens elsewhere starts them with `widget.ActivityOptions{Push: true}`, sends the token `widget.OnPushToken` hears to its server, and has it push APNs `liveactivity` updates whose `content-state` is `widget.ActivityState`'s answer for the content: no images go in a push. From iOS 17.2 the app gets a token to start activities by push too, with the attributes type `widget.ActivityAttributesType` and attributes of the kind and id. Pushes need the push notifications entitlement in the app's profile.
+To update from your server, start with `widget.ActivityOptions{Push: true}`, send the token from `widget.OnPushToken` to the server, and push APNs `liveactivity` updates whose `content-state` comes from:
 
 ```go
 state, err := widget.ActivityState(content)  // the push's content-state
 ```
 
-## Limits
-
-The system ends an activity after eight hours. `widget.DismissDefault` leaves an ended one on the Lock Screen for up to four hours on iOS and takes it away at once on Android, `widget.DismissNow` takes it away at once and `widget.DismissAt` at a time within four hours. Android asks for `POST_NOTIFICATIONS` and `POST_PROMOTED_NOTIFICATIONS` itself: ask the user with `cx.RequestNotificationPermission` first ([Notifications](notifications.md)). The gallery's Widgets demo and `examples/widgets` run one.
-
-## Next
-
-- [Widgets](widgets.md): the Home Screen and the Lock Screen's timelines, drawn by the same extension.
-- [Notifications](notifications.md): the permission Android asks for first.
-- [System integration](building/integration.md#widgets-and-live-activities): the extension and the entitlements it needs.
+Pushes need the push notifications entitlement. See `examples/widgets` for a working app.

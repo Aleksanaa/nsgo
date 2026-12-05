@@ -1,9 +1,13 @@
 ---
 title: Signing and notarizing
-description: Sign packages for every platform, sign Windows downloads with Authenticode and notarize Mac apps.
+description: Sign packages for every platform, sign Windows downloads and notarize Mac apps.
 group: Build and release
-order: 34
+order: 84
 ---
+
+## Signing
+
+Name your signing files in `nsgo.yaml`:
 
 ```yaml
 sign:
@@ -19,13 +23,13 @@ sign:
   # quicklook_thumbnail_profile: assets/Thumbnail.provisionprofile  # signs the Mac App Store QuickLook thumbnail extension
 ```
 
-The keystore's passwords come from `NSGO_KEYSTORE_PASSWORD` and `NSGO_KEY_PASSWORD`. `-team` signs the iPhone's package. `-profile`, `-watch-profile`, `-widgets-profile`, `-share-profile`, `-clip-profile`, `-quicklook-profile`, `-quicklook-thumbnail-profile` and `-macos-profile` replace the app's, the watch app's, the widget extension's, the share extension's, the App Clip's, the Mac App Store QuickLook preview and thumbnail extensions' and the Mac App Store's provisioning profiles from the command line. `-installer` replaces the Mac Installer Distribution identity.
-
-For `-target watchos`, `nsgo build` keeps the standalone `<name>.app` for `-run` device installs and writes `<name>.ipa` (copied to `dist/releases` as `<slug>-<version>-watchos.ipa`) containing Xcode's watch-only iOS stub (`ITSWatchOnlyContainer`), the nested watchOS app (`<id>.watchkitapp`) and `WatchKitSupport2/WK`. For App Store Connect, set `sign.profile` for `<id>` and `sign.watch_profile` for `<id>.watchkitapp` from the same team (or a single wildcard `sign.profile` covering both); the build validates both profiles and signs inside-out.
+- Passwords come from the environment: `NSGO_KEYSTORE_PASSWORD`, `NSGO_KEY_PASSWORD` and `NSGO_CERTIFICATE_PASSWORD`.
+- `-team` signs an iPhone build; `-profile`, `-macos-profile` and the other `-…-profile` flags override the profiles.
+- An Apple Watch app builds as a watch-only IPA; give the watch app its own profile with `sign.watch_profile`, or use a wildcard profile.
 
 ## Sign Windows packages
 
-Authenticode identifies a Windows download's publisher; [SmartScreen checks its reputation separately](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation). `sign.certificate`, a `.pfx`, signs the executable, the command companion, the programs and libraries the app's resources bring, the installer with its uninstaller, and the MSIX built for the Store channel; its password comes from `NSGO_CERTIFICATE_PASSWORD`. The signatures are made in Go, as `signtool` makes them, so a Mac signs them without the Windows SDK:
+`sign.certificate`, a `.pfx`, signs the executable, its libraries, the installer and the MSIX. Signing runs in Go, so a Mac signs Windows builds without the Windows SDK:
 
 ```yaml
 sign:
@@ -33,24 +37,24 @@ sign:
   timestamp_url: http://timestamp.digicert.com  # the RFC 3161 server that timestamps them
 ```
 
-`sign.timestamp_url` defaults to DigiCert's, and `none` leaves the signatures untimestamped, which they lose at the certificate's expiration. A certificate on a hardware token or in a cloud service signs through a command of its own instead, in which `%1` is the file to sign and which the build runs for every file above:
+A certificate on a hardware token or cloud service signs through your own command, where `%1` is the file:
 
 ```yaml
 sign:
   sign_command: "signtool sign /fd sha256 /tr http://timestamp.digicert.com /td sha256 /a %1"
 ```
 
-`build` stops if the command succeeds but leaves the app executable, command companion, a PE resource, or the setup executable without an embedded Authenticode signature.
-
-The uninstaller inside the installer is signed before it is embedded, with the same `sign.certificate` or `sign.sign_command` as the app and the setup. `-certificate`, `-sign-command` and `-timestamp-url` set these from the command line.
+Signing proves the publisher; [SmartScreen reputation](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation) builds separately.
 
 ## Notarize
 
-Apps downloaded on a Mac open without Gatekeeper's warning once Apple has notarized them. Sign with a Developer ID and name the credentials notarytool keeps in your keychain:
+Notarized Mac apps open without Gatekeeper's warning. Store your credentials once:
 
 ```sh
 xcrun notarytool store-credentials hello --apple-id you@example.com --team-id ABCDE12345
 ```
+
+Then sign with a Developer ID and name them:
 
 ```yaml
 sign:
@@ -58,4 +62,4 @@ sign:
   notarize: hello   # the keychain profile above; or -notarize hello
 ```
 
-`build` then signs with the hardened runtime, submits the disk image, waits for Apple's verdict, a few minutes, and staples the ticket to the image and the app; a rejection prints Apple's log. In CI, `NSGO_NOTARY_KEY`, `NSGO_NOTARY_KEY_ID` and `NSGO_NOTARY_ISSUER`, an App Store Connect API key's `.p8` file, ID and issuer, take the profile's place. The hardened runtime denies the microphone, the camera, the calendars and location unless the app claims them, which `build` does when `apple.info` has `NSMicrophoneUsageDescription`, `NSCameraUsageDescription`, a calendars or reminders usage description, or a location usage description.
+`build` signs with the hardened runtime, submits the disk image, waits a few minutes and staples the ticket. In CI, set `NSGO_NOTARY_KEY`, `NSGO_NOTARY_KEY_ID` and `NSGO_NOTARY_ISSUER` from an App Store Connect API key instead. Usage descriptions in `apple.info`, such as the microphone's, add the entitlements the hardened runtime needs.

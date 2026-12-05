@@ -1,57 +1,15 @@
 ---
 title: Animasyon
-description: Platformun kare saatinde çalışan geçişler, animasyonlu değerler, yerleşim animasyonları ve hareket ön ayarları.
+description: Geçişler, animasyonlu değerler, yerleşim animasyonu ve hazır hareketler.
 group: Temel kavramlar
-order: 88
+order: 30
 ---
 
-## Animasyonlu değerler
-
-Bir animasyon platformun ana iş parçacığında kendi kare saatiyle adımlanarak çalışır; dolayısıyla kare başına motora hiçbir maliyeti yoktur. `AnimatedValue` platformun hareket ettirdiği bir sayıdır; `Style.Animated` bir görünümün opaklığını, ötelemesini, ölçeğini, döndürmesini, arka planını, kenarlık rengini, gölgesini ve metin rengini buna bağlar.
-
-```go
-fade := core.NewAnimatedValue(cx, 0)
-cx.StartAnimation(core.Timing(fade, 1, core.TimingConfig{
-	Duration: 300 * time.Millisecond,
-	Easing:   core.EaseOut,
-}), nil)
-
-core.View{Style: core.Style{Animated: &core.AnimatedStyle{Opacity: fade}}}
-```
-
-`Timing`, `Spring` ve `Decay` tek bir değeri hareket ettirir; `Sequence`, `Parallel`, `Stagger`, `Delay` ve `Loop` ise bunları birleştirir. `cx.StartAnimation`, `Stop` yöntemi çalıştırmayı bulunduğu yerde durduran ve `Reset` yöntemi değerlerini geri yükleyen bir `AnimationRun` döndürür. Bir çalıştırma değerinin bulunduğu yerden başlar ve bir değerin yeni animasyonu eskiyi sonlandırır.
-
-```go
-scale := core.NewAnimatedValue(cx, 1)
-ui.Spring(cx, scale, 1.1, core.SpringConfig{Stiffness: 220, Damping: 14})
-```
-
-Türetilmiş düğümler bir değeri izler: `core.Interpolate` kendi yumuşatma (easing) ve ekstrapolasyonuyla sayıları veya renkleri eşler; `core.Add`, `Sub`, `Mul`, `Div`, `Mod`, `DiffClamp` ve `SnappingDiffClamp` ise ondan başka değerler hesaplar. `ui.Lerp` kısa bir enterpolasyondur.
-
-```go
-angle := core.Interpolate(scroll, core.Interpolation{
-	Input:  []float64{0, 240},
-	Output: []float64{0, 90},
-	Easing: core.EaseOut,
-})
-```
-
-`Scope.RequestAnimationFrame` bir işlevi bir sonraki ekran karesinde bir kez çalıştırır ve `Scope.Animate` bu saat üzerinde bir süreyi adımlar. Her ikisi de grafiğin goroutine'inde çalışır, bu nedenle sinyal ayarlayabilirler. İşlev, macOS, iOS, Android, web, Linux, Windows, HarmonyOS ve watchOS'ta ekranın kendi kare zamanını alır (HarmonyOS'ta derleme makinesinde OpenHarmony SDK varsa; onsuz paketlenen bir uygulama motorun saatini alır); böylece öğeleri iki kare arasındaki süreye göre hareket ettiren bir döngü ekranın hızını izler; bir `nsgotest` testi test saatinin zamanını verir.
-
-`cx.SetPreferredFrameRate(core.FrameRateRange{Preferred: 30})` ile bir pencerenin geri çağrı hızını ayarlayın. Bir ProMotion ekranında `{Minimum: 80, Maximum: 120, Preferred: 120}` gibi ekran bağlantısına bir aralık vermek için `Minimum` ve `Maximum` geçirin. Bunu pencerenin kendi kapsamından çağırın. Tercih değişene kadar `RequestAnimationFrame` ve `Animate` için geçerli olur. Sıfır aralığı ekranın normal hızını geri yükler. Geri çağrı zamanı gerçek ekran zamanı olarak kalır. Ekran ve işletim sistemi kullanılabilir yenileme hızını seçer ve NSGo geri çağrıları hızlandırmak/ayarlamak için ekran karelerini atlayabilir.
-
-`Scope.Tween` bir animasyonlu değerin ulaşamadığı şeyler (örneğin bir metinde yukarı sayan bir rakam) için o saatte bir sayıyı adımlar: tıpkı `Timing`'in bir değeri hareket ettirmesi gibi bir işlevi bir sayıdan diğerine her sayı ile ve son değerle bir kez daha çağırır. Bunu başlatan bir `nsgotest` adımı bir animasyonda olduğu gibi son değeri bekler ve azaltılmış hareket altında doğrudan son değeri verir.
-
-```go
-freed := core.NewSignal(cx, 0.0)
-cx.Tween(0, 18.7, core.TimingConfig{Duration: 600 * time.Millisecond, Easing: core.BezierEasing(core.EaseOut)}, freed.Set, nil)
-
-core.Text{ContentFunc: func() string { return fmt.Sprintf("%.1f GB can be freed", freed.Get()) }}
-```
+Animasyonlar platformun kendi kare saatinde çalışır, bu yüzden motora kare başına maliyeti yoktur. Sistemin hareketi azaltma ayarı açıkken doğrudan sona atlarlar.
 
 ## Geçişler
 
-`Transition`, bir görünümün stili veya sınıfları değiştiğinde bunları platform üzerinde, motor için kare başına iş yükü olmadan canlandırır. `Properties` neyin hareket edeceğini söyler; 0, çerçeve dışındaki her özellik anlamına gelir.
+En basit animasyon: bir `Transition`, bir görünümün stili değiştiğinde onu canlandırır.
 
 ```go
 core.View{Style: core.Style{
@@ -63,7 +21,11 @@ core.View{Style: core.Style{
 }}
 ```
 
-`TransitionLayout`, kendi stili ona yeni bir çerçeve verdiğinde bir görünümü göründüğü yerden taşır ve yeniden boyutlandırır. Yerleşim animasyonu ise React Native'in `LayoutAnimation`'ı gibi tüm bir işlemeyi (commit) canlandırır: `cx.AnimateLayout(core.LayoutEaseInEaseOutPreset)` bir sonraki toplu işlemin taşımalarını, eklemelerini ve kaldırmalarını canlandırır; ön ayarlar yumuşatma (easing), doğrusal (linear) ve yaylı (spring) seçeneklerini kapsar. Bir `LayoutSpring` geçişi `Response` (yayın sönümsüz doğal periyodu) ve `DampingRatio` (`< 1` az sönümlü, `1` kritik sönümlü, `> 1` aşırı sönümlü) alır, sabit bir süre yerine durulana kadar çalışır ve uçuş ortasında yeniden hedeflendiğinde konumunu ve hızını yeni hedefe taşır.
+`Properties` neyin hareket edeceğini söyler; 0, boyut ve konum dışındaki her şey demektir.
+
+## Yerleşim animasyonu
+
+`cx.AnimateLayout`, sonraki değişikliğin taşımalarını, eklemelerini ve kaldırmalarını React Native'in `LayoutAnimation`'ı gibi canlandırır:
 
 ```go
 cx.AnimateLayout(core.LayoutAnimation{
@@ -76,11 +38,48 @@ cx.AnimateLayout(core.LayoutAnimation{
 open.Set(!open.Get())
 ```
 
-`View.OnTransitionEnd`, bir şey hareket etmiş olsun ya da olmasın, bir değişiklik geçişini tamamladığında çalışır. Azaltılmış hareket (reduced motion) geçişleri ve yerleşim animasyonlarını kapatır; bu nedenle son durumu ulaşılabilir tutarak platformun ayarına saygı gösterin.
+`core.LayoutEaseInEaseOutPreset` ve diğer hazır ayarlar yaygın eğrileri kapsar.
 
-## Hareket (Motion)
+## Animasyonlu değerler
 
-`core.Motion`, uygulamanın kendi `MotionSpec`'inden veya hazır bir `MotionPreset`'ten (girişler, çıkışlar, dikkat çekiciler ve döngüler) bir görünümün opaklığını, ötelemesini, ölçeğini ve döndürmesini anahtar kareler boyunca birlikte hareket ettirir. Stilini bağlamak görünümü durağan hale getirir; `Play` bir belirtimi (spec) çalıştırır ve `Exit` bir görünümün bir `core.Presence` içinde kendi hareketiyle çıkmasını sağlar.
+Bir `AnimatedValue`, platformun hareket ettirdiği bir sayıdır. `Style.Animated` opaklığı, konumu, ölçeği, dönüşü ve renkleri ona bağlar.
+
+```go
+fade := core.NewAnimatedValue(cx, 0)
+cx.StartAnimation(core.Timing(fade, 1, core.TimingConfig{
+	Duration: 300 * time.Millisecond,
+	Easing:   core.EaseOut,
+}), nil)
+
+core.View{Style: core.Style{Animated: &core.AnimatedStyle{Opacity: fade}}}
+```
+
+- `Timing`, `Spring` ve `Decay` bir değeri hareket ettirir; `Sequence`, `Parallel`, `Stagger` ve `Loop` onları birleştirir.
+- `cx.StartAnimation`, `Stop` veya `Reset` yapabileceğiniz bir çalıştırma döndürür.
+- `core.Interpolate` bir değeri başka bir aralığa veya renge eşler:
+
+```go
+angle := core.Interpolate(scroll, core.Interpolation{
+	Input:  []float64{0, 240},
+	Output: []float64{0, 90},
+	Easing: core.EaseOut,
+})
+```
+
+Metindeki bir sayıyı canlandırmak için `cx.Tween` her adımda bir fonksiyon çağırır:
+
+```go
+freed := core.NewSignal(cx, 0.0)
+cx.Tween(0, 18.7, core.TimingConfig{Duration: 600 * time.Millisecond, Easing: core.BezierEasing(core.EaseOut)}, freed.Set, nil)
+
+core.Text{ContentFunc: func() string { return fmt.Sprintf("%.1f GB can be freed", freed.Get()) }}
+```
+
+`cx.RequestAnimationFrame` oyun döngüleri için bir fonksiyonu sonraki karede çalıştırır; `cx.SetPreferredFrameRate` hızı ayarlar.
+
+## Hazır hareketler
+
+`core.Motion`, `core.SlideInUp` ve `core.FadeOut` gibi hazır giriş, çıkış ve dikkat efektlerini oynatır:
 
 ```go
 enter := core.SlideInUp.Spec()
@@ -90,11 +89,11 @@ motion.Exit(core.FadeOut.Spec())
 core.View{Style: core.Style{Animated: motion.Style()}, Children: content}
 ```
 
-`core.Presence{When, Then, Else}` kaydettiği her çıkış bitene kadar bir dalı korur; böylece bir alt sayfa veya bildirim (toast) onu ne kaldırırsa kaldırsın hareketiyle ayrılır. `core.PresenceOf` aynı davranışı karşılaştırılabilir bir anahtar ve içerik işlevine uygular ve `MaxLeaving` bir değer hızla değişirken eski dalları sınırlar. `MotionPresets()` her ön ayarı listeler ve `Kind()` bunun giriş, çıkış, dikkat çekici veya döngü olup olmadığını söyler.
+Bir `core.Presence` içinde, bir görünüm ayrılmadan önce çıkışını oynatır. `core.MotionPresets()` hepsini listeler.
 
-## Anahtar kareler (Keyframes)
+## Anahtar kareler
 
-`KeyframeAnimation` platformda anahtar kareleri tekrarlar: bir süre, gecikme, yumuşatma ve yineleme sayısı ile her ofsette opaklık, ölçek, döndürme ve dikey öteleme. `KeyframesSpin`, `KeyframesPing`, `KeyframesPulse` ve `KeyframesBounce` Tailwind'in anahtar kareleridir.
+`KeyframeAnimation`, Tailwind'in spin, ping, pulse ve bounce gibi anahtar karelerini tekrarlar:
 
 ```go
 core.View{Style: core.Style{Animation: core.KeyframeAnimation{
@@ -104,12 +103,4 @@ core.View{Style: core.Style{Animation: core.KeyframeAnimation{
 }}}
 ```
 
-`ValueKeyframes`, ofsetler, parça başına yumuşatma, gecikme, yinelemeler ve yön ile Web Animations'ın yaptığı gibi bir animasyonlu değeri duraklar boyunca hareket ettirir. Hareketler (gestures) de değerleri sürebilir: `View.PanValues`, `PinchValue` ve `RotationValue` hareketin başladığı yerden itibaren bunları ana iş parçacığında hareket ettirir.
-
-`core.PanEvent`, her kaydırma (pan) aşamasında görünüm içindeki `Position` ve sayfa içindeki `PagePosition` değerlerini içerir; bu nedenle sürükleme araçlarının parmak konumunu kurtarmak için ayrı bir basma olayına ihtiyacı yoktur.
-
-## Sonraki adımlar
-
-- [Stiller ve temalar](styles.md): bir geçişin hareket ettirdiği özellikler.
-- [Listeler ve kaydırma](lists.md): kaydırma görünümünü izleyen değerler.
-- [Yerleşim](layout.md): animasyonlu çerçevelerin ne olduğu.
+Hareketler de değerleri yönetebilir: `View.PanValues`, `PinchValue` ve `RotationValue` onları parmakla birlikte hareket ettirir.

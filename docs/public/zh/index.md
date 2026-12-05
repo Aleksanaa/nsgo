@@ -1,14 +1,10 @@
 ---
 title: 简介
-description: NSGo 是什么、运行在哪些平台上，以及它如何工作。
+description: NSGo 是什么、运行在哪些平台上，以及从哪里开始。
 order: 1
 ---
 
-NSGo 是一个用 Go 编写的跨平台原生 UI 框架。用 Go 写一次应用，它就能运行在 iOS 及其轻 App（App Clip）、tvOS、watchOS、Android、macOS、Windows、Linux 和 Web 上，由每个平台自己的视图绘制。Go 应用还能试验性地运行在鸿蒙（由 ArkUI 绘制）、微信、QQ、支付宝和抖音小程序，以及微信和抖音小游戏中：小程序把应用限制在 2 MB 以内，较大的应用会超出。
-
-## 你要写什么
-
-应用是一个 Go main 包。组件返回元素：视图、文本、图片、输入框，以及 `ui` 中的控件。状态存放在 signal 里，signal 变化时只有读取它的地方会更新。
+NSGo 是一个用 Go 编写的跨平台原生 UI 框架。用 Go 写一次应用，每个平台都用自己的视图来绘制它。
 
 ```go
 func Root(cx *core.Scope) core.Node {
@@ -26,37 +22,44 @@ func Root(cx *core.Scope) core.Node {
 }
 ```
 
-同一个应用也可以借助 [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx) 用 TSX 编写，并用 Tailwind 类名设置样式。
+应用是一个 Go main 包。组件返回元素，比如视图、文本和 `ui` 中的控件。状态存放在 signal 里，signal 变化时只有读取它的地方会更新。同一个应用也可以借助 [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx) 用 TSX 和 Tailwind 类名编写。
 
-## 工作原理
-
-Go 引擎掌管应用：响应式图、样式、flexbox 与 grid 布局，以及文本准备。每次更新产生一批变化，由一层很薄的后端应用到平台的原生视图上。动画运行在平台的帧时钟上，不需要每帧提交。
+## 运行在哪里
 
 | 平台 | 绘制方式 |
 | --- | --- |
-| iOS | UIKit 与 CoreText |
+| iOS 与轻 App（App Clip） | UIKit 与 Core Text |
+| tvOS | UIKit，由遥控器焦点驱动 |
+| watchOS | SwiftUI 与 Core Graphics |
 | Android | Android View |
-| macOS | AppKit 与 CoreText |
+| macOS | AppKit 与 Core Text |
 | Windows | Direct2D 与 DirectWrite |
 | Linux | GTK 4、Pango 与 Cairo |
-| Web | WebAssembly 与 DOM 元素 |
+| Web | 由 WebAssembly 驱动的 DOM 元素 |
+| 鸿蒙，试验性 | ArkUI |
+| [小程序](building/mini-programs.md)，试验性 | 微信、QQ、支付宝和抖音各自的视图 |
+| [小游戏](building/mini-games.md)，试验性 | 由 Go 绘制视图的画布 |
 
-每个目标都能在装有 Go 的 Mac 上构建，iOS 另需 Xcode。`nsgo` 工具负责创建、运行、测试和打包应用。
+每个目标都能在装有 Go 的 Mac 上构建，Apple 平台另需 Xcode。`nsgo` 工具负责创建、运行、测试和打包应用。
+
+Go 引擎掌管应用的状态、样式、布局和文本。每次更新产生一批变化，由一层很薄的后端应用到平台的视图上。
 
 ## 现状
 
-NSGo 还处于早期：0.1.0 是它的首个版本，API 尚未稳定，缺少的部分记录在[路线图](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md)中。它把 [Native Shell](https://github.com/longbridge/nsh) 的设计移植到了 Go。
+NSGo 还处于早期：API 尚未稳定，缺少的部分记录在[路线图](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md)中。它把 [Native Shell](https://github.com/longbridge/nsh) 的设计移植到了 Go。
 
-## 如何阅读这些文档
+## 从哪里开始
 
-每个页面只回答一个问题。除非页面另有说明，代码示例都是组件中的片段：`cx` 是组件收到的 `*core.Scope`。应用使用带外观的 `ui` 组件；`base` 是同一批控件的无外观形式，供组件作者使用。
+按这个顺序读，每一步只需要前面几步的知识。
 
-- **入门**：先完成[环境准备](getting-started.md)，再一步一步做示例应用：[待办应用](tutorials/todo.md)、[笔记应用](tutorials/notes.md)和[GitHub 热门仓库](tutorials/repos.md)。
-- **工具链**：[运行与调试](debugging.md)、[测试](testing.md)、[库](libraries.md)和[扩展命令与插件](extensions.md)。
-- **构建与发布**：[构建](building/index.md)、[nsgo.yaml](building/configuration.md)、[安装程序](building/installers.md)、[签名与公证](building/signing.md)、[应用商店](building/stores.md)、[发布与更新](building/publishing.md)、[发布 Web 应用](web.md)和[嵌入](embedding.md)。
-- **组件**：[最常用的组件](ui.md)，以及它们的变体、状态和无障碍。
-- **核心概念**：[组件与状态](components.md)、[布局](layout.md)、[样式](styles.md)、[文本](text.md)、[列表](lists.md)、[导航](navigation.md)、[表单](forms.md)、[本地化](localization.md) 等。
-- **平台功能**：[平台服务](services.md)、[通知](notifications.md)、[触感反馈](haptics.md)、[小组件](widgets.md)、[实时活动](live-activities.md)和[系统权限](permissions.md)。
-- **编写组件**：[给别人的应用用的组件](authoring/index.md)，无样式和带样式两种形式。
-- **参与项目**：[从源码构建 NSGo](contributing.md)、了解代码结构并提交改动。
-- [在线体验](https://nsgo.dev/gallery/)：在浏览器中查看全部组件。
+1. **[环境准备](getting-started.md)**：安装 `nsgo`，创建并运行一个应用。
+2. **[待办应用](tutorials/todo.md)**：状态、列表和测试，大约十分钟。之后是[笔记应用](tutorials/notes.md)和[从网络加载的列表](tutorials/repos.md)。
+3. **核心概念**：先读[组件与状态](components.md)、[布局](layout.md)和[样式](styles.md)，其余的用到时再看。
+4. **[组件](ui.md)**：`ui` 中的控件，附在线演示。`base` 是同一批控件的无外观形式，供组件作者使用。
+5. **[运行与调试](debugging.md)** 和 **[测试](testing.md)**。
+6. **平台功能**：应用需要时再看，比如[文件](files.md)、[网络](networking.md)和[通知](notifications.md)。
+7. **[构建与发布](building/index.md)**：安装包、签名、应用商店和 Web。
+
+为别人的应用编写组件见[编写组件](authoring/index.md)，参与 NSGo 本身的开发见[参与项目](contributing.md)。[在线体验](https://nsgo.dev/gallery/)可以在浏览器中查看全部组件。
+
+代码示例中，`cx` 是组件收到的 `*core.Scope`；除非页面另有说明，代码块都是组件中的片段。

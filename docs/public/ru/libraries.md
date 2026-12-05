@@ -1,24 +1,31 @@
 ---
 title: Библиотеки
-description: Добавление и удаление библиотек Go командами nsgo add и nsgo remove, собственные реестры и нативный код библиотек.
+description: Добавляйте и удаляйте библиотеки Go через nsgo add и nsgo remove.
 group: Инструменты
-order: 22
+order: 57
 ---
 
 ## Добавление библиотек
 
-Добавьте библиотеку, то есть модуль Go, командой `nsgo add` — это `go get`, который сначала показывает свой план:
+`nsgo add` — это `go get`, который сначала показывает план:
 
 ```sh
-nsgo add github.com/acme/chart           # его новейший релиз, если go.mod его ещё не содержит
-nsgo add github.com/acme/chart@v1.3.0    # эта версия, даже ниже той, что в go.mod
-nsgo add -dry-run github.com/acme/chart  # вывести план и ничего не записывать
+nsgo add -list                           # list libraries and components in NSGo's built-in index
+nsgo add -list icons flags               # filter case-insensitively by words across name, description and tags
+nsgo add media                           # resolve a short name in NSGo's built-in index
+nsgo add github.com/acme/chart           # its newest release, unless go.mod has it already
+nsgo add github.com/acme/chart@v1.3.0    # this version, even one below go.mod's
+nsgo add -dry-run github.com/acme/chart  # print the plan and write nothing
 ```
+
+План показывает версию, владельца и лицензии каждого модуля, его нативные библиотеки и строки, которые получат `go.mod` и `go.sum`:
 
 ```text
 github.com/acme/chart
   module     github.com/acme/chart v1.3.0, published 2026-11-20
   owner      github.com/acme, the first module from it in go.mod
+  licenses   github.com/acme/chart: MIT
+             example.com/units: MIT
   next       import "github.com/acme/chart"
 
 example.com/hello
@@ -30,28 +37,44 @@ example.com/hello
 Apply these changes? [y/N]
 ```
 
-Для каждого модуля план указывает его версию и дату публикации, а также владельца: хост, а на хостингах кода вроде github.com — ещё и учётную запись; отмечается, если в `go.mod` пока нет ни одного модуля этого владельца. Далее, если применимо, идут уведомления об отзыве (retract) и устаревании, версия без тега релиза, `replace` модуля и строка import его корневого пакета. Затем — изменяющиеся строки `go.mod`, включая `go` и `toolchain`, команды `go tool`, которые стали бы запускать другую версию, модули, загружаемые с их собственных хостов, и модули, чьи хеши `go.sum` принимает без проверки базой контрольных сумм. `go get` помечает модуль, который ещё не импортирует ни один пакет, как `// indirect`, а `go mod tidy` снимает пометку, как только какой-нибудь пакет его импортирует.
+- Он спрашивает перед записью; `-y` применяет без вопросов.
+- Короткие имена, такие как `media`, берутся из встроенного индекса NSGo.
+- Он отклоняет библиотеку, чья лицензия нарушает политику `licenses` приложения, библиотеку, которой нужен более новый Go, и уход NSGo с выпущенных версий.
+- При прерывании он ничего не пишет.
 
-В терминале `add` спрашивает перед записью, а `-y` применяет план без вопроса; без терминала и без `-y` он ничего не записывает и завершается с кодом 1. Прерывание, например Ctrl+C, оставляет `go.mod` и `go.sum` как были и завершается с кодом 130. Модуль, который `go.mod` уже требует, остаётся как есть, а его версия выводится, если версия не указана явно.
+### Свои реестры
 
-Планирование не запускает ничего, кроме команды go, и работает с копиями `go.mod` и `go.sum`:
+Назовите библиотеки своей команды в `nsgo.yaml`:
 
-- с тулчейном, который модуль уже использует, и `GOTOOLCHAIN=local`, поэтому никакой другой тулчейн не загружается и не запускается;
-- через прокси модулей, которые `GOPROXY` перечисляет до первого `direct`, а тот становится `off`, поэтому с собственных хостов загружаются только модули, помеченные `GOPRIVATE` или `GONOPROXY`, а `GONOSUMDB` и `GOAUTH` остаются как есть;
-- с `GOWORK=off`, поэтому в рабочем пространстве `go.mod` планируется только для самого модуля, как его записывает `GOWORK=off go get`, и план об этом сообщает.
+```yaml
+registries:
+  "@acme": https://nsgo.acme.example/registry.yaml
+  "@team": tools/registry.yaml
+```
 
-С `-y` или без него `add` отказывается:
+```sh
+nsgo add @acme/chart                 # resolve chart in @acme; bare names never check custom registries
+nsgo add @acme/chart@v1.3.0          # pin a specific version
+nsgo add -list                       # list NSGo's index and every configured registry's items (with their @prefix)
+nsgo add -list @acme charts          # filter one registry by words across name, description and tags
+```
 
-- переводить требование NSGo на псевдоверсию или предварительный выпуск, как сделала бы библиотека, требующая коммит NSGo; `go get github.com/nsgo-dev/nsgo@<версия>` сначала осознанно переводит его туда;
-- добавлять модуль, которому нужен более новый Go, чем тулчейн модуля; `go get go@<версия>` сначала поднимает его у модуля;
-- понижать модуль через запрос вроде `@latest`; явно указанная версия понижает его, и план называет это понижением версии.
+Реестр — это YAML-файл с `items`, у каждого из которых есть `name`, `module`, `description` и `license`. Удалённые реестры кэшируются для работы офлайн.
 
-Он записывает `go.mod` и `go.sum`, только если ни один из них не изменился после планирования, каждый — через временный файл, переименовываемый поверх него, и восстанавливает оба при ошибке или прерывании. Для модуля с каталогом `vendor` план называет следующим шагом `go mod vendor`.
+## Удаление библиотек
 
-`add` появился после NSGo 0.3.4. В модуле, закрепившем 0.3.4 или более ранний релиз, установленный `nsgo` не запускает для этой команды `nsgo` модуля, а выводит `go get github.com/nsgo-dev/nsgo@<версия>`, который приносит `add`; там `go tool nsgo add` запускает закреплённый `nsgo`, который не знает `add`.
+Когда библиотеку больше никто не импортирует, удалите её:
+
+```sh
+nsgo remove media                           # resolve a bare name in NSGo's built-in index
+nsgo remove @acme/chart                     # resolve a name in a configured custom registry
+nsgo remove github.com/acme/chart           # show what go mod tidy drops and ask before writing
+nsgo remove -dry-run github.com/acme/chart  # print the plan and write nothing
+nsgo remove -y github.com/acme/chart        # apply without asking
+```
+
+Он показывает результат `go mod tidy` заранее и отказывается, пока библиотеку ещё импортирует хоть один пакет.
 
 ## Библиотеки из пакетов Go
 
-Приложения, импортирующие `base/terminal`, также поставляются с `libghostty-vt`: пакеты Windows и Linux размещают библиотеку рядом с исполняемым файлом, а пакеты macOS и iOS подписывают её в своих фреймворках. На странице [Встраивание](embedding.md) описан сопутствующий XCFramework для хостов iOS.
-
-Зависимость может объявить готовые динамические библиотеки для настольных платформ в `nsgo-natives.yaml`, а начиная с его версии 2 — и фреймворки для iOS и tvOS. NSGo проверяет их SHA-256, копирует в приложение перед подписью и включает в установщики; автору приложения не нужно выполнять никаких дополнительных шагов. Начиная с версии 2 она может также указать пакеты Linux, от которых `.deb` и пакет Arch затем зависят или которые рекомендуют, после собственных `linux.depends` и `linux.recommends` приложения. На странице [Нативные библиотеки](native-libraries.md) описаны формат файла для автора пакета и пути загрузки.
+Приложения собираются без cgo. Библиотека, которой нужна нативная библиотека, поставляет её собранной через `nsgo-natives.yaml`, а NSGo копирует, подписывает и упаковывает её без лишних шагов для автора приложения ([Нативные библиотеки](native-libraries.md)).

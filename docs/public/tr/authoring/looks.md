@@ -1,15 +1,15 @@
 ---
 title: Görünümler ve temalar
-description: Yürürlükteki temadan renkler alın ve bir bileşene varyantlar ile boyutlar verin.
+description: Renkleri temadan alın ve bir bileşene varyantlar ve boyutlar verin.
 group: Bileşen yazma
 order: 102
 ---
 
-Stilli bir bileşen yalnızca stilleri seçer ve başka hiçbir şey yapmaz: `chipsui` gibi kendi paketinde stilsiz bir bileşeni sarmalar ve davranışını orada tutar. Renkleri temadan gelir; böylece uygulamanın temasını, bir panelin kendi temasını ve açık ya da koyu görünümü yeniden oluşturulmaya gerek kalmadan izler.
+Stilli bir bileşen, `chipsui` gibi kendi paketinde stilsiz bir bileşeni sarar ve yalnızca stil seçer.
 
-## Temadan gelen renkler
+## Temadan renkler
 
-Renkleri bir `StyleFunc` içinde okuyun: okuduğu değer değiştiğinde yeniden çalışır; böylece bir tema veya görünüm değişikliği bileşeni yerinde yeniden stillendirir. `cx.Palette()` bileşenin bulunduğu yerde gösterilen paleti verir ve `ui.ColorsOf(cx)` ise `ui`'nin kullandığı rolleri adlandırır.
+Renkleri, tema veya görünüm değiştiğinde yeniden çalışan bir `StyleFunc` içinde okuyun. Bir rengi asla koda sabitlemeyin: koyu modda bozulur.
 
 ```go
 // Toggle is chips.Toggle in the theme's colors.
@@ -42,11 +42,9 @@ func (t Toggle) Render(cx *core.Scope) core.Node {
 }
 ```
 
-Sabit kodlanmış (hard-coded) renkler koyu modda ve uygulamanın kendi teması altında bozulur; her rengi bir rolden alın.
-
 ## Kendi rolleriniz
 
-Paletin bir rolü olmadığı renk, her iki görünümde de ayarlanarak sizin belirlediğiniz bir ad altında `Palette.Colors` içine konur. Uygulamalar bunu kodda veya tema dosyalarında `light` ve `dark` altında geçersiz kılar:
+Palette olmayan bir renk, iki görünümde de kendi adınızla `Palette.Colors`'a gider. Uygulamalar onu değiştirebilir:
 
 ```go
 theme := core.DefaultTheme()
@@ -55,11 +53,11 @@ theme.Dark.SetColor("chip", core.RGB(0x1b2a3d))
 cx.SetTheme(theme)
 ```
 
-Bir bileşen bunu `cx.Palette().Color("chip")` ile okur; bu yöntem temada rengin bulunup bulunmadığını bildirir, böylece bileşen bulunmadığında başka bir role geri dönebilir. Gradyanlar, gölgeler ve diğer bitiş efektleri renk değildir: bunları `cx.Dark()` ile seçerek kodda tutun.
+Onu, temanın ona sahip olup olmadığını söyleyen `cx.Palette().Color("chip")` ile okuyun; böylece bir role geri dönebilirsiniz.
 
 ## Varyantlar
 
-Birden fazla görünüme sahip bir bileşen, sıfır değeri varsayılan görünüm olan kendine ait bir `Variant` türü alır. Mantıksal alanlar veya paylaşılan bir renk türü yerine, rengi de dahil olmak üzere yalnızca bileşenin çizdiği görünümleri adlandırır:
+Birkaç görünüm, sıfır değeri varsayılan olan, bileşene ait bir tür olan `Variant`'ı alır; asla boolean'lar veya paylaşılan bir renk türü değil:
 
 ```go
 // ToggleVariant is a toggle's look.
@@ -75,4 +73,4 @@ const (
 
 ## Boyutlar
 
-Çoğu bileşen yalnızca tek bir boyuta ihtiyaç duyar; bu da uygulamanın seçim yapmasına gerek kalmadan denetimlerin hizalı kalmasını sağlar. Daha fazlasına ihtiyaç duyan bir bileşen, `ui.Button`'ın 28, 24 ve 32 puntoluk boyutlarıyla eşleşmesi için varsayılan, küçük veya büyük değerlerinden oluşan bir `ui.Size` türündeki `Size`'ı alır; `Size.Height()` diğer denetimlerin hizalanacağı yüksekliği verir. Avatar gibi her ölçekte tek bir biçim olan bir bileşen ise `Size`'ı punto cinsinden alır.
+Çoğu bileşen tek bir boyuta ihtiyaç duyar. Daha fazlasına ihtiyaç duyan, `ui.Button`'a uyan, varsayılan, küçük veya büyük bir `ui.Size` olan `Size`'ı alır; `Size.Height()` yüksekliğini verir. Avatar gibi bir şekil `Size`'ı nokta olarak alır.

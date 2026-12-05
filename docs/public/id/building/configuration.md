@@ -1,9 +1,81 @@
 ---
 title: nsgo.yaml
-description: "Berkas proyek yang dibaca setiap build: target, flag dan tag build, versi sistem minimum, ikon, dan layar peluncuran."
+description: "File proyek yang dibaca setiap build: target, flag dan tag, versi minimum, ikon, dan layar pembuka."
 group: Build dan rilis
-order: 31
+order: 81
 ---
+
+## File minimal
+
+```yaml
+name: Hello
+id: dev.example.hello
+version: 0.1.0
+icon:
+  png: assets/Icon.png
+build:
+  targets: [macos, windows, linux, ios, android_arm64, web]
+```
+
+`nsgo` menolak kunci yang tidak dikenal, sehingga salah ketik akan gagal. Map bebas seperti `apple.info` tetap terbuka. Alat Go bisa membaca file ini dengan `project.Load(dir)` dari `github.com/nsgo-dev/nsgo/project`.
+
+## Target
+
+Nama sistem saja berarti semua arsitekturnya: `windows` adalah `windows_arm64` dan `windows_x64`; `android` adalah `android_arm64`, karena x86_64 butuh NDK. `macos_universal` menggabungkan kedua arsitektur macOS dalam satu aplikasi. `targets.Names()` dan `targets.Expand` di paket `targets` memberi alat tabel yang sama.
+
+## Flag, tag, dan flag linker
+
+- `build.tags`: build tag Go untuk setiap build, tes, dan pemeriksaan.
+- `build.release_tags`: tag tambahan untuk `nsgo build -release` dan build toko.
+- `build.ldflags`: flag linker Anda, seperti `-X main.releaseDate=2026-11-17`. `-ldflags` di baris perintah ditambahkan ke sana.
+
+`-h` mendaftar setiap flag baris perintah. Setiap build juga menerima [flag runtime](../debugging.md#flag-setiap-build) NSGo.
+
+## Versi sistem minimum
+
+Batas bawahnya adalah macOS 13.0, iOS 15.0, tvOS 17.0, dan watchOS 26.0. Naikkan dengan `apple.info.LSMinimumSystemVersion` (macOS) atau `apple.info.MinimumOSVersion` (iOS, tvOS, watchOS), sebagai string berkutip seperti `"18.0"`.
+
+## Ikon
+
+- `icon.png` mencakup setiap target tanpa ikon sendiri.
+- `icon.apple` menerima `.icon` dari Icon Composer (Xcode 26) atau `.icns`.
+- `icon.windows` dan `icon.linux` menerima PNG persegi.
+- `icon.tvos` menerima `.brandassets` atau gambar lebar; `icon.watchos` `.icon` yang siap lingkaran atau PNG persegi.
+- `icon.android.foreground` dan `background` membentuk ikon adaptif: lapisan 432 px dengan logo di 264 px bagian tengah. `monochrome` adalah bentuk yang diwarnai Android 13.
+
+File bernama `assets/IconWindows.png`, `assets/AppIconTV.*`, dan seterusnya dipakai secara bawaan. `dev.icon` mengatur ikon terpisah untuk build pengembangan.
+
+## Layar pembuka
+
+Latar, PNG di tengah, atau keduanya, di iOS, Android 12+, dan web:
+
+```yaml
+launch_screen:
+  background: "#F5F1EA"
+  image: assets/Launch.png
+  progress: "#C2410C"
+  dark:
+    background: "#201C26"
+    image: assets/LaunchDark.png
+    progress: "#F2C14E"
+```
+
+Di web, ia tampil selama aplikasi diunduh, dengan bilah kemajuan di `progress`.
+
+## HTTP biasa di Android
+
+`android.uses_cleartext_traffic: true` mengizinkan HTTP biasa ke host mana pun; `android.loopback_cleartext: true` hanya ke `localhost`, seperti untuk video yang disajikan aplikasi sendiri.
+
+## Kelas native Android
+
+Daftarkan kelas yang sudah dikompilasi, di-build dengan D8 `--min-api 28`, untuk memakai View Android buatan sendiri dari `core.Native` ([kode native](../native-code.md#android)):
+
+```yaml
+android:
+  classes: [java/BadgeView.jar, java/Helpers.dex]
+```
+
+## Semua kunci
 
 ```yaml
 name: Hello
@@ -12,7 +84,7 @@ version: 0.1.0
 build_number: 1         # CFBundleVersion and Android's versionCode; else from version
 # copyright: © 2026 Example  # the Windows executable's details and installer, and the macOS About panel
 # appearance: dark      # light or dark whatever the system's
-# i18n: { dir: locales, source: en }  # the app's catalogs and the language they are written in
+# i18n: { dir: locales, source: en, coverage: warn }  # coverage: off allows dependency translations to fall back without a warning
 icon:
   apple: assets/AppIcon.icon  # macOS, iOS and watchOS, or an .icns for macOS
   windows: assets/IconWindows.png  # optional Windows artwork
@@ -26,15 +98,20 @@ icon:
     background: "#1F1F1F"                 # a color or a square PNG
     monochrome: assets/IconMonochrome.png  # optional: the shape Android 13's themed icons tint
 dev:
-  target: native        # native, web, ios, ios_simulator, tvos, tvos_simulator, watchos, watchos_simulator, android, harmonyos or miniprogram_<platform>
+  target: native        # native, web, ios, ios_simulator, tvos, tvos_simulator, watchos, watchos_simulator, android, harmonyos, miniprogram_<platform> or minigame_<platform>
   hot_reload: true      # false builds once, watching no files
+  # services: [{name: db, run: docker compose up db, ready: 127.0.0.1:5432}]  # processes dev runs beside the app (debugging.md#services)
+  # env: { SERVER_URL: http://localhost:8080 }  # what the apps dev starts on this machine get in their environment
   # icon: { png: assets/Icon-dev.png }  # replaces icon's files in dev's builds; defaults to assets/*-dev.*
 build:
   output: dist
   tags: []              # Go build tags every build, test and check of the app takes, such as timetzdata
+  release_tags: [release]  # additional Go build tags for release builds
+  # allow_resources: [resources/.well-known/]  # exact exceptions to the bundled asset checks
   ldflags: []           # the app's own linker flags, such as -X main.releaseDate=2026-11-17
   open: false           # true opens the output directory after building
   installers: true      # false leaves out the disk image, the Windows installer and the Linux packages
+  # skip_installers: [macos]  # omit installers for the listed desktop systems
   jobs: 0               # how many targets build at once; 0 is half the CPUs, 1 one after another
   targets: [macos_arm64, macos_x64, windows_arm64, windows_x64, linux_arm64, linux_x64, ios, ios_simulator, tvos, tvos_simulator, watchos, watchos_simulator, android_arm64, web]
 # apple: { sign_in_with_apple: true }  # the Sign in with Apple entitlement, for iOS, tvOS and Mac App Store builds
@@ -48,6 +125,7 @@ build:
 # android: { recording: true }  # the microphone service microphone.RecordWAV records in, with RECORD_AUDIO, the foreground-service permissions and POST_NOTIFICATIONS, which RecordWAV asks for so its notification shows from Android 13; a refusal still records
 # android: { uses_cleartext_traffic: true }  # allow plain HTTP to any host in the APK and App Bundle
 # android: { background_downloads: true }  # dataSync foreground service for cx.Download
+# android: { data_sync: true }  # generic dataSync foreground service for mobile.StartDataSync
 # android: { background_motion: true }  # explicit finite motion shortService; streams also need a notification title
 # android: { loopback_cleartext: true }  # allow plain HTTP to loopback in the APK and App Bundle
 # commands: [{ name: hello-cli, package: ./cmd/hello-cli }]  # command-line programs the desktop packages ship beside the app: see Commands
@@ -61,63 +139,8 @@ build:
 # release: { github: me/hello }  # the GitHub repository the install scripts and updates install from, else the Git remote origin's; tag_prefix: v by default
 # updates: { key: <public key> }  # how the app updates, by platform and channel: see Updates
 # store: { dir: store }           # store listings directory (YAML and Markdown per language)
+# registries: { "@acme": https://nsgo.acme.example/registry.yaml, "@team": tools/registry.yaml }  # custom registries for nsgo add @name/item
+# plugins: { github.com/nsgo-dev/nsgo-tsx/cmd/nsgo-tsx: { limits: default } }  # tools go.mod declares that join build, dev, check and test, with their settings: see Plugins
 # miniprogram: { appid: { wechat: wx0123456789abcdef, alipay: "2021000000000000" }, custom_navigation: false }  # the mini programs'
+# minigame: { appid: { wechat: wx0123456789abcdef }, orientation: landscape, ios_high_performance: false, webgl: false, subpackages: [{ name: levels, resources: [levels], preload: false }] }  # the mini games'
 ```
-
-## Target
-
-Nama OS tanpa arsitektur pada `targets` — atau di `nsgo build -target` dan `nsgo check -target` — berarti mencakup semua arsitekturnya (`windows` berarti `windows_arm64` dan `windows_x64`; `android` hanya `android_arm64`, karena build x86_64 membutuhkan NDK). `macos_universal`, yang tidak disertakan oleh `macos` dan `all`, membangun kedua arsitektur macOS lalu menggabungkannya menjadi satu aplikasi, termasuk pustaka dan widget-nya. Saluran Steam menggunakan bundel aplikasi universal tersebut. Build penginstal membungkusnya dalam satu disk image, dengan satu umpan Sparkle pada saluran langsung (*direct*). `nsgo test -target` juga menerima nama arsitektur tempat pengujiannya berjalan: untuk OS desktop pada arsitektur mesin ini dan Android pada `arm64`, sehingga `windows_x64` menjalankan target `windows` di mesin Windows x64, sedangkan arsitektur yang tidak didukung target tersebut akan ditolak dengan pesan berisi nama yang harus digunakan.
-
-## Flag, tag, dan flag linker
-
-Flag menggantikan nilai yang dinamainya, seperti `-target`, `-version`, atau `-output`; `-h` mencantumkan semuanya.
-
-`build.ldflags` menampung flag linker milik aplikasi itu sendiri, masing-masing ditulis seperti yang diterima `-ldflags` milik `go build`, misalnya `-X main.releaseDate=2026-11-17` atau `-X 'main.channel=beta builds'`. Setiap build yang menautkan aplikasi akan menggunakannya: `dev` beserta muat ulangnya, `build` termasuk dengan `-embed`, dan `test` termasuk dengan `-target`, pada semua target. `-ldflags` pada `build` dan `test` menambahkannya alih-alih menggantikannya, dan dapat diulang untuk menambah lebih banyak. Flag ini ditempatkan sebelum flag `-X` milik alat, dan linker menyimpan nilai terakhir suatu variabel, sehingga nama, ID, dan versi di `core.App` tetap mengikuti `nsgo.yaml`. Alat ini meneruskan `-ldflags`-nya sendiri ke `go`, yang menggantikan apa yang ada di `GOFLAGS`, sehingga flag linker milik aplikasi sebaiknya ditaruh di sini; `-ldflags` milik `test` headless setelah direktori merupakan milik `go test` dan menggantikan semuanya.
-
-Setiap perintah `go` yang dijalankan alat untuk aplikasi menggunakan `build.tags`, baik di `dev` dan muat ulangnya, `build` termasuk dengan `-embed`, `test` termasuk dengan `-target`, maupun `check`, pada semua target. Tag milik NSGo sendiri, seperti `nsgodev` di `dev` atau `nsgotest` di pengujian target, ditambahkan ke dalamnya, begitu pula tag dari `-tags` di `GOFLAGS` yang jika tidak demikian akan tergantikan; bagian lain dari `GOFLAGS` berlaku sebagaimana adanya.
-
-Setiap build juga menerima flag milik NSGo sendiri saat dijalankan, seperti `--nsgo-fps` ([Menjalankan dan debugging](../debugging.md#flag-pada-setiap-build)). Di `nsgo dev`, Command/Control+R memuat ulang dari setiap jendela yang terbuka dan tetap tersedia setelah tampilan utama ditutup apabila ada jendela lain yang mempertahankan fungsi aplikasi tetap berjalan.
-
-## Versi sistem minimum
-
-`apple.info.LSMinimumSystemVersion` menaikkan versi minimum paket macOS, dan `apple.info.MinimumOSVersion` menaikkan versi minimum paket iOS, tvOS, atau watchOS yang dipilih. Tulis string versi dalam tanda kutip, seperti `"14.2"` atau `"18.0"`, dengan satu hingga tiga bagian angka. Batas bawah runtime adalah macOS 13.0 (Go 1.27), iOS 15.0, tvOS 17.0, dan watchOS 26.0; nilai yang lebih rendah atau salah format akan gagal. Kunci mobile harus memenuhi batas bawah setiap target mobile yang dipilih. App Clip tetap memakai `app_clip.minimum` masing-masing. Nilai-nilai ini diteruskan ke metadata paket, kompilasi aset, proyek penandatanganan, dan linker aplikasi; kerangka iOS tersemat (*embedded frameworks*) juga menggunakannya, dengan Mac Catalyst minimal 16.0 untuk runtime macOS 13 milik Go.
-
-## Ikon
-
-`icon.windows` dan `icon.linux` memilih PNG persegi untuk paket aplikasi, gambar penginstal, dan logo toko aplikasi masing-masing. Secara bawaan nilainya adalah `assets/IconWindows.png` dan `assets/IconLinux.png`, lalu mundur ke `icon.png`; `dev.icon` menerima pengaturan yang sama dan file bawaan `-dev`. `icon.android.png` memilih bitmap Android secara independen, termasuk saat tidak ada lapisan adaptif yang dikonfigurasi. Target lain tetap menggunakan fallback bersama `icon.png`.
-
-Ikon Apple TV berbentuk kartu berlapis, bukan persegi: `tvos` menerima `.brandassets` milik Xcode—tumpukan `App Icon` dan gambar *top shelf*-nya—atau gambar lebar seperti 1280×768, yang akan digambar oleh alat agar pas pada kartu di atas warna tepinya dan dipusatkan pada gambar *top shelf*. Tanpa keduanya, PNG ditempatkan pada tiga perempat tinggi kartu. Apple Watch memotong ikonnya menjadi lingkaran, sehingga `watchos` menerima `.icon` yang digambar untuk lingkaran watchOS atau PNG persegi; tanpanya aplikasi menggunakan `apple`, lalu `png`. Keduanya mundur ke `assets/AppIconTV.*` dan `assets/AppIconWatch.*`, seperti halnya `apple` dan `png`.
-
-Di Android, `icon.android.foreground` dan `background` membuat ikon peluncur menjadi adaptif, sehingga peluncur memotongnya sesuai bentuknya dan menggerakkannya sesuai keinginan alih-alih mengecilkan `png` ke atas pelat tersendiri. Setiap lapisan berukuran 108 dp persegi, berupa PNG berskala 432 px; peluncur menampilkan bagian tengah 72 dp (288 px), dan memotongnya ke bentuk yang dapat memotong apa pun di luar bagian tengah 66 dp (264 px), jadi jaga logo tetap berada di dalam lingkaran tersebut dan biarkan latar belakang mengisi seluruh persegi. `background` berupa PNG atau warna seperti `"#1F1F1F"`. `monochrome`, yaitu bentuk yang hanya mengandalkan saluran alfa, adalah yang diwarnai oleh Android 13 dan versi lebih baru ketika pengguna mengaktifkan ikon bertema; tanpanya, ikon mempertahankan warnanya di sana. Paket tetap menyimpan `icon.android.png`, atau `icon.png`, sebagai ikon bitmap biasa, yang tidak akan dipilih peluncur Android 9 atau lebih baru (versi tertua tempat NSGo berjalan) ketimbang ikon adaptif; tanpa `png`, alat menggambarnya dari foreground di atas background. Tanpa lapisan adaptif, peluncur menampilkan bitmap Android atau `png` bersama.
-
-## Layar peluncuran
-
-Atur `launch_screen` untuk menampilkan latar belakang buram (*opaque*), PNG di tengah, atau keduanya pada iOS dan Android 12 ke atas. Jalur gambar bersifat relatif terhadap `nsgo.yaml`. Gambar disesuaikan secara proporsional di dalam 128 × 128 poin atau dp. PNG transparan dengan sisi terpanjang minimal 512 piksel menjaganya tetap tajam pada layar berdensitas tinggi.
-
-```yaml
-launch_screen:
-  background: "#F5F1EA"
-  image: assets/Launch.png
-  dark:
-    background: "#201C26"
-    image: assets/LaunchDark.png
-```
-
-Sistem memilih tampilan (terang/gelap) kecuali jika `appearance` menguncinya. Kosongkan salah satu field `dark` untuk memakai ulang nilai yang sesuai. Latar belakang atau gambar yang dihilangkan mempertahankan bawaan platform. Aplikasi tersemat memperoleh layar peluncurannya dari host.
-
-## HTTP tanpa enkripsi di Android
-
-`android.uses_cleartext_traffic: true` mengizinkan APK atau App Bundle menggunakan HTTP biasa ke host mana pun, dengan mengatur flag manifes sekaligus kebijakan keamanan jaringannya. Tanpa pengaturan tersebut, `android.loopback_cleartext: true` mengizinkan HTTP biasa hanya dari `localhost`, `127.0.0.1`, dan `::1`, misalnya untuk video yang disajikan oleh aplikasi itu sendiri. Kebijakan khusus loopback menolak cleartext ke host lain; izin untuk semua host didahulukan apabila kedua pengaturan bernilai true. Untuk AAR yang disematkan, konfigurasikan kebijakan keamanan jaringan Android milik aplikasi host.
-
-## Kelas native Android
-
-Cantumkan kelas Android yang telah dikompilasi sebelumnya di `nsgo.yaml` aplikasi untuk menggunakan View kustom dari `core.Native`.
-
-```yaml
-android:
-  classes: [java/BadgeView.jar, java/Helpers.dex]
-```
-
-Jalur bersifat relatif terhadap `nsgo.yaml` kecuali jika absolut. Setiap jalur menunjuk file `.dex` atau JAR yang berisi `classes.dex`, `classes2.dex`, dan shard berikutnya di root hasil D8. Siapkan file tersebut dengan D8 menggunakan `--min-api 28`. Pada arm64, NSGo membangun APK atau App Bundle dari file yang telah dikompilasi ini dengan Go saja. Sesi pengembangan Android membangun ulang apabila file yang tercantum berubah. Untuk AAR yang disematkan, build Android milik host menyediakan dependensi Java-nya. [Dokumentasi D8](https://developer.android.com/tools/d8)
-
-[Contoh native Android](https://github.com/nsgo-dev/nsgo/tree/main/examples/android-native) mendaftarkan sebuah kelas dengan konstruktor `Context` publik dan mengonfigurasinya dengan prop Go.

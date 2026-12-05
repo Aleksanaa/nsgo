@@ -1,15 +1,15 @@
 ---
-title: Bagian dan status
-description: "Tidak menyimpan status milik aplikasi, memberi gaya setiap bagian, dan memberi tahu teknologi asistif apa komponen tersebut."
+title: Bagian dan state
+description: Jangan simpan state milik aplikasi, beri gaya setiap bagian, dan beri tahu teknologi bantu apa komponennya.
 group: Menulis komponen
 order: 101
 ---
 
-Komponen tanpa gaya menentukan cara sebuah kontrol berperilaku dan menyerahkan tampilannya kepada siapa pun yang menggunakannya. Halaman ini membangun `Toggle`, sebuah pil yang berada dalam kondisi nyala atau mati, dengan cara yang sama seperti `base` membangun kontrol-kontrolnya.
+Halaman ini membangun `Toggle`, pil yang menyala atau mati, dengan cara `base` membangun kontrolnya.
 
-## Nilai terkontrol
+## Nilai terkendali
 
-Sebuah kontrol tidak menyimpan nilai yang dimiliki oleh aplikasi: aplikasi meneruskannya sebagai fungsi dan mengaturnya melalui pemanggilan balik (*callback*). Komponen membacanya di tempat nilai tersebut ditampilkan, sehingga hanya bagian itu yang diperbarui saat nilainya berubah.
+Kontrol tidak menyimpan nilai milik aplikasi: aplikasi meneruskannya sebagai fungsi dan mengaturnya di callback.
 
 ```go
 // Toggle is a pill that is on or off. Its parts are the pill and a dot
@@ -31,13 +31,11 @@ type Toggle struct {
 }
 ```
 
-Aplikasi menyimpan nilainya di dalam sebuah sinyal: `chips.Toggle{On: bold.Get, OnChange: bold.Set, Label: "Bold"}`.
+Aplikasi menyimpan nilainya di sinyal: `chips.Toggle{On: bold.Get, OnChange: bold.Set, Label: "Bold"}`.
 
 ## Bagian
 
-Setiap bagian yang digambar oleh komponen menerima `Class`, `Style`, dan `StyleFunc`, yang dinamai sesuai bagiannya (`DotClass`, `DotStyle`, `DotStyleFunc`). `Style` bersifat tetap, `StyleFunc` mengikuti sinyal yang dibacanya, dan kelas berada di bawah keduanya, sehingga aplikasi dapat memakai cara mana pun yang ditulisnya.
-
-Suatu bagian mengambil status kontrol melalui `PartStates` alih-alih melaporkan statusnya sendiri, sehingga kelas `checked:` dan gaya `Checked` berlaku padanya sementara teknologi asistif melihatnya sebagai satu kontrol tunggal:
+Setiap bagian menerima `Class`, `Style`, dan `StyleFunc`, yang dinamai sesuai bagiannya (`DotClass`, `DotStyle`, `DotStyleFunc`). Bagian menerima state kontrol lewat `PartStates`, sehingga kelas `checked:` berlaku padanya sementara pembaca layar melihat satu kontrol:
 
 ```go
 func (t Toggle) Render(*core.Scope) core.Node {
@@ -58,7 +56,7 @@ func (t Toggle) Render(*core.Scope) core.Node {
 }
 ```
 
-Aplikasi dapat menatanya dengan kelas saja:
+Aplikasi bisa memberinya gaya hanya dengan kelas:
 
 ```go
 chips.Toggle{
@@ -69,12 +67,10 @@ chips.Toggle{
 }
 ```
 
-`PartStates.Invalid` juga menerapkan kelas `aria-invalid:` dan `Style.AriaInvalid` ke bagian dekoratif, termasuk gaya `group-aria-invalid:` di dalamnya, tanpa melaporkan kontrol tidak valid lain. Pasang `Invalid` pada kontrol sebenarnya atau input asli agar teknologi asistif menerima status validasinya.
-
 ## Aksesibilitas
 
-Akar (*root*) sebuah kontrol menyatakan identitasnya: `Role`, `Label` jika teksnya belum menjelaskannya, `Hint` untuk apa yang dilakukan saat diaktifkan, serta `Checked`, `Selected`, `Disabled`, `Invalid`, atau `Expanded` sesuai kebutuhan. Bagian-bagian di dalamnya tetap diam. Kontrol yang berpindah antar-item dengan tombol panah adalah satu hentian Tab, seperti halnya daftar tab. [Aksesibilitas](../accessibility.md) mencantumkan daftar peran dan aksi.
+Akar kontrol menyatakan apa ia: `Role`, `Label`, `Hint`, dan `Checked`, `Selected`, `Disabled`, `Invalid`, atau `Expanded`. Bagian-bagiannya diam. Kontrol yang ditelusuri dengan tombol panah adalah satu perhentian Tab. Lihat [Aksesibilitas](../accessibility.md).
 
-## Apa yang perlu diteruskan
+## Yang diteruskan
 
-Komponen yang akarnya merupakan tampilan milik sendiri mengambil `OnLayout`, `Tooltip`, dan `TestID` dari tampilan tersebut dan meneruskannya, sehingga aplikasi dapat mengukur, menjelaskan, dan mengujinya seperti tampilan lainnya. Pemanggilan balik (*callback*) bersifat opsional: `OnChange` yang bernilai `nil` membuat kontrol menampilkan nilai tanpa mengubahnya.
+Teruskan `OnLayout`, `Tooltip`, dan `TestID` ke view akar, agar aplikasi bisa mengukur, menjelaskan, dan mengujinya. Jadikan callback opsional: `OnChange` bernilai nil menampilkan nilai tanpa mengubahnya.

@@ -1,11 +1,11 @@
 ---
 title: Switch
-description: A setting that is on or off, in three sizes.
+description: A setting that is on or off.
 group: Components
-order: 55
+order: 45
 ---
 
-`ui.Switch` is a setting that takes effect at once. It holds no value: the app owns it and updates it in `OnChange`.
+`ui.Switch` is a setting that applies at once. The app holds its value and updates it in `OnChange`.
 
 ```go preview=switch/basic
 notifications := core.NewSignal(cx, true)
@@ -14,26 +14,20 @@ ui.Switch{Checked: notifications.Get, OnChange: notifications.Set, Label: "Notif
 
 ## Sizes
 
-`ui.Switch` takes `Checked`, `OnChange`, `Label` and `Size` (`SizeDefault`, `SizeSmall` or `SizeLarge`). The knob slides and the track changes color on the platform's frame clock.
+`Size` is `SizeDefault`, `SizeSmall` or `SizeLarge`:
 
 ```go preview=switch/small
 ui.Switch{Checked: sync.Get, OnChange: sync.Set, Label: "Sync automatically", Size: ui.SizeSmall}
 ```
 
-A switch is for a setting that applies at once. For a choice inside a form, use a [checkbox](checkbox.md); for one of several options, use `ui.Radio`s in a `ui.RadioGroup` or a [select](select.md).
+For a choice in a form, use a [checkbox](checkbox.md); for one of several, a `ui.RadioGroup` or a [select](select.md).
+
+## The system switch
+
+`Variant: ui.SwitchSystem` uses the platform's own switch on macOS, iOS and Android, and the default look elsewhere.
 
 ## Accessibility
 
-The switch reports `RoleSwitch` and its on or off state. `Label` is what assistive technology reads, and the text beside a switch is usually its label. Space or a press toggles it when it has the keyboard focus.
+It reads as a switch with its state, named by `Label`. Space toggles it.
 
-## Platform
-
-The default control is drawn by the app, so it looks the same everywhere. `Variant: ui.SwitchSystem` asks for the platform control: NSSwitch on macOS, UISwitch on iOS and Material 3's 52 × 32 dp switch on Android. Other targets use the default look. Presses, focus and the screen reader are the platform's. A phone's default switch is the same size as a desktop's by design; `SizeSmall` is for dense rows, not for a device.
-
-## Related
-
-- [Checkbox](checkbox.md): one or more choices.
-- [Forms](../forms.md): settings in a form.
-- [Accessibility](../accessibility.md): labels and focus.
-- The gallery's Switch page.
-- [Unstyled components](../authoring/base.md#switch): `base.Switch`, for a switch of a look of your own.
+Need your own look? Use [`base.Switch`](../authoring/base.md#switch).

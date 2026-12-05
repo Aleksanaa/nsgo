@@ -1,26 +1,23 @@
 ---
 title: "Exemple : dépôts GitHub populaires"
-description: Lister les dépôts Go les plus étoilés depuis l’API de GitHub, avec chargement dans une goroutine, indicateur d’activité, gestion des erreurs et nouvel essai.
+description: Lister les dépôts Go les plus étoilés, avec chargement, erreurs et nouvel essai.
 group: Démarrer
 order: 13
 ---
 
-Ce tutoriel permet de créer une application qui liste les dépôts Go les plus étoilés sur GitHub. Il couvre tout ce dont a besoin une application qui dialogue avec un serveur : une requête qui ne bloque pas l’écran, un indicateur de chargement, une gestion des erreurs avec nouvel essai et un test qui s’exécute sans réseau. Il suppose que l’[installation](../getting-started.md) est effectuée.
+Construisez une application qui liste les dépôts Go les plus étoilés de GitHub. Elle montre ce dont a besoin toute application qui appelle un serveur : charger sans figer l'écran, un indicateur d'activité, une erreur avec nouvel essai, et un test sans réseau. Faites d'abord l'[installation](../getting-started.md).
 
-## Créer l’application
+## Créer l'application
 
 ```sh
-mkdir repos && cd repos
-go mod init example.com/repos
-go get github.com/nsgo-dev/nsgo
-go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo
-go tool nsgo init
-go tool nsgo dev
+nsgo init -module example.com/repos repos
+cd repos
+nsgo dev
 ```
 
-## Écrire l’application
+## Écrire l'application
 
-Remplacez tout le contenu de `app.go` :
+Remplacez `app.go` par :
 
 ```go program height=480
 package main
@@ -125,21 +122,18 @@ func Root(cx *core.Scope) core.Node {
 }
 ```
 
-L’indicateur de chargement s’affiche pendant l’exécution de la requête, puis la liste se remplit.
+Un indicateur tourne pendant la requête, puis la liste se remplit.
 
-## Comment ça fonctionne
+## Comment ça marche
 
-**La pile réseau propre à Go.** `net/http` fonctionne sur chaque cible, avec les paramètres TLS et proxy du système ; `fetch` est donc écrit en Go standard.
-
-**Hors de la goroutine du moteur.** Les composants et les signaux appartiennent à la goroutine du moteur, qui ne doit jamais attendre le réseau. `core.NewResource` exécute `fetch` dans sa propre goroutine et rapporte le résultat au moteur. Sa source est nil, il se charge donc une seule fois, et **Try again** appelle `Refetch` pour relancer le chargement. Seul le dernier chargement compte : quitter l’écran annule la requête via `ctx`, et une réponse tardive ne remplace jamais une réponse plus récente.
-
-**L’état sous forme de signaux.** `repos.Get`, `repos.Err`, `repos.State` et `repos.Loading` sont des signaux, de sorte que les liaisons qui les lisent suivent chaque chargement. `core.Show` affiche l’indicateur de chargement pendant la requête, puis soit l’erreur avec **Try again**, soit la liste, en ne reconstruisant que cette partie lorsque sa condition change. Un nouvel essai conserve la dernière liste jusqu’à l’arrivée de la nouvelle.
-
-**Une liste de n’importe quelle longueur.** `core.List` ne construit que les lignes proches de l’écran, indexées par le nom du dépôt, de sorte qu’un nouveau résultat réutilise les lignes des mêmes dépôts.
+- **Le réseau en Go standard.** `net/http` fonctionne sur chaque cible.
+- **Charger hors de la goroutine de l'écran.** `core.NewResource` exécute `fetch` sur sa propre goroutine et rapporte le résultat. Quitter l'écran annule la requête, et **Try again** appelle `Refetch`.
+- **Le résultat, ce sont des signaux.** `repos.Get`, `repos.Err` et `repos.Loading` mettent l'écran à jour pendant le chargement. `core.Show` passe de l'indicateur à l'erreur et à la liste.
+- **Les longues listes ne coûtent rien.** `core.List` ne construit que les lignes à l'écran.
 
 ## La tester
 
-L’URL de la requête est une variable ; un test peut donc la rediriger vers un serveur local avec `httptest` et contrôler ce que répond le « réseau » :
+L'URL est une variable, donc le test la dirige vers un serveur local :
 
 ```go
 package main
@@ -180,13 +174,13 @@ func TestRetriesAfterAFailure(t *testing.T) {
 ```
 
 ```sh
-go tool nsgo test
+nsgo test
 ```
 
-`WaitFor` attend que la réponse soit arrivée et qu’elle s’affiche à l’écran.
+`WaitFor` attend que l'écran affiche la réponse.
 
-## Suite
+## Ensuite
 
-- [Services plateforme](../networking.md) : plus d’informations sur le réseau, le stockage et les fichiers.
-- [Listes et défilement](../lists.md) : actualisation par glissement, aimantation et longues listes.
-- [Exécution et débogage](../debugging.md) : observer chaque mise à jour avec `-trace`.
+- [Réseau](../networking.md)
+- [Listes et défilement](../lists.md) : tirer pour actualiser et longues listes.
+- [Exécution et débogage](../debugging.md)

@@ -1,11 +1,13 @@
 ---
 title: Sürükle ve bırak
-description: Uygulama değerlerini tek bir pencerede görünümler arasında aktarın.
+description: Değerleri görünümler arasında, dosyaları uygulamanın dışına sürükleyin.
 group: Temel kavramlar
-order: 87
+order: 29
 ---
 
-`base/dragdrop`, tek bir pencerede aynı `Area` içindeki bir kaynağı ve bir hedefi birbirine bağlar. Uygulama görünümlerini, stillerini, seçimini ve değeri işleyen eylemi korur. Bir kaynak varsayılan olarak dört nokta hareketten sonra başlar ve sıradan bir basışı bozmadan bırakır.
+## Uygulamanın içinde
+
+`base/dragdrop`, bir `Source` ile bir `Target`'ı aynı `Area` içinde bağlar:
 
 ```go
 import "github.com/nsgo-dev/nsgo/base/dragdrop"
@@ -32,12 +34,33 @@ dragdrop.Area{Children: []core.Node{
 }}
 ```
 
-`Data` sürükleme başladığında bir kez çalışır. Birkaç seçili öğeyi birlikte taşımak için bir dilim döndürün; anlık görüntü olarak kalması gerekiyorsa değişebilir veriyi orada kopyalayın. Nil bir `Data` sürüklemeyi devre dışı bırakır. `Threshold` gereken hareketi ayarlar. `Activation: dragdrop.AfterLongPress` önce `View.DelayLongPress` (varsayılan olarak 500 ms) süresini, ardından hareketi bekler; bir kaydırma hareketinin önce sayfayı kaydırması gereken yerlerde bunu açıkça seçin.
+- `Data` sürükleme başladığında çalışır. Birkaç öğe sürüklemek için bir dilim döndürün; sürüklemeyi kapatmak için nil döndürün.
+- `Preview` işaretçiyi izler; yoksa kaynağın etiketi görünür.
+- `Accept` bir hedefin neyi kabul edeceğine karar verir, `OnDrop` onu işler. `OnEnter` ve `OnLeave` hedefi vurgulayabilir.
+- `Activation: dragdrop.AfterLongPress` uzun basışı bekler; böylece kaydırma hareketi yine kaydırır.
+- `OnEnd` öğenin bırakılıp bırakılmadığını bildirir.
 
-`View`, basma işleyicileri ve erişilebilirlik dahil olağan özelliklerini korur. Bir kaynak `View.Responder` alanının sahibidir; onu ayarlamadan bırakın. Alt öğeleri normal eylemine sahip bir düğme içerebilir. `Preview` giriş almadan veya kaynağı yeniden bağlamadan işaretçiyi izler; bir önizleme yoksa kaynağın etiketi gösterilir. Bir kaynağa etiket veya önizleme verin. İç içe alanlar birbirinden bağımsız çalışır.
+Sürükleme bir kısayoldur: aynı eylem için bir menü öğesi veya düğme sunun. `app.DragTo("id:poster", "id:playlist")` ile test edin ([test](testing.md)).
 
-Hedeflerin bir değeri kabul etmesi için `OnDrop` gerekir. İlk şansı en içteki hedef alır; `Accept` bunu reddettiğinde kabul eden bir ata öğe alabilir. `OnEnter`, `OnMove` ve `OnLeave` hedefin görünümünü güncelleyebilir. Her olay `Data`, hedefteki `Position` ve yüzeydeki `PagePosition` alanlarını taşır. Etkin hedefi devre dışı bırakmak veya kaldırmak girilmiş durumunu temizler; bırakma işlemi kabulü yeniden denetler. Başka bir görünümün arkasında kalan, kırpılmış, devre dışı bırakılmış veya bir modalın altındaki hedef bırakmayı alamaz.
+Başka uygulamalardan bırakılan dosyalar `OnFileDrop` ile gelir.
 
-`OnStart` ve `OnEnd` kaynağın oturumunu tanımlar. `OnEnd`, `Result{Data, Dropped, Target}` alır. Escape, yerel dokunma iptali, kaynağı devre dışı bırakmak veya kaldırmak ya da kabul eden bir hedefin dışına bırakmak bırakma gerçekleşmeden sonlandırır. Hedef yerleşimi son işlenen geometriyi kullanır; işlemeler arasındaki yerel animasyonlar örneklenmez. Bu özellik değerleri pencere içinde aktarır; sistem dosyaları hâlâ `OnFileDrop` kullanır.
+## Dosyaları uygulamanın dışına
 
-Aynı işlemi gerçekleştiren bir menü, klavye komutu veya erişilebilir eylem bulundurun. Sürükleme bu eyleme giden bir kısayoldur. Testler `app.DragTo("id:poster", "id:playlist")` veya seçili bir yüzeyin `DragTo` yöntemini kullanır. Her iki görünüm de halihazırda görünür pencereye sığmalıdır; adım, bırakma sentezlemeden veya sürükleme sırasında kaydırma yapmadan yanıtlayıcı üzerinden bir dokunma dizisi gönderir. Bkz. [Test etme](testing.md).
+Masaüstünde `Desktop.DragFiles`, bir görünümün dosyaları Finder'a, Gezgin'e, e-postaya veya dosya kabul eden herhangi bir uygulamaya sürüklemesini sağlar:
+
+```go
+core.View{
+	Label: "Recording", OnPress: func(core.PressEvent) { open(rec) },
+	Desktop: core.DesktopViewProps{
+		DragFiles:      func() []string { return []string{rec.Path} },
+		OnDragFilesEnd: func(op core.DragOperation) { status.Set(op.String()) },
+	},
+	Children: []core.Node{thumbnail(rec)},
+}
+```
+
+- Diğer uygulama dosyaları kopyalar; `DragFilesMove` onları taşımasına izin verir.
+- `OnDragFilesEnd`, `core.DragCopied`, `DragMoved`, `DragLinked` veya `DragCancelled` bildirir.
+- Telefonlar ve web bunu yok sayar.
+
+`app.DragFilesOut("id:recording", core.DragCopied)` ile test edin.

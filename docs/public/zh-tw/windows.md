@@ -1,54 +1,105 @@
 ---
 title: 視窗與面板
-description: 調整桌面視窗的大小、位置與層級，開啟面板和系統匣圖示，綁定全域快捷鍵，讀取指標、顯示器與全螢幕狀態。
+description: 開啟和放置桌面視窗、面板和托盤圖示，繫結全域性快捷鍵，讀取顯示器資訊。
 group: 平台功能
-order: 65
+order: 63
 ---
 
-## 大小與位置
+## 多視窗應用程式
 
-`desktop.SetWindowConstraints` 會限制內容大小，並控制調整大小、最小化與最大化；開啟視窗時設定 `WindowOptions.Constraints`，或對主視窗使用 `nsgo.WindowConstraints`。Linux 在 X11 上會套用非固定的最大值，並在 X11 與 Wayland 上從 GTK 原生標題列移除被禁止的最小化／最大化按鈕。Wayland 目前僅支援以固定大小作為上限。
+`nsgo.Run(Root)` 顯示一個視窗。要自己開啟視窗、面板和托盤圖示，改為傳入一個應用程式函式。它只執行一次，開啟的內容共享它的 訊號：
 
-在 macOS、Windows 與 Linux 上調整桌面視窗大小時，會在繪製前最多等待 16 ms 以取得新的版面配置。請讓反應式計算與事件處理常式保持快速，好讓版面配置趕上這個期限；將緩慢的 I/O 放在 goroutine 上執行，並透過 `cx.Post` 傳回結果。忙碌中的應用程式會繼續調整大小，並在趕上進度時顯示其版面配置。
+```go
+func main() { nsgo.Run(App) }
 
-當 `WindowFrame.Move` 為 true 時，`desktop.SetWindowFrame` 會移動視窗，使用以主螢幕左上角為原點、以點為單位的 `X` 與 `Y`。未設定的尺寸會維持目前大小。請檢查 `desktop.CanPlaceWindows`：macOS、Windows 與 X11 上的 Linux 支援定位；一般的 Wayland 頂層視窗會保留合成器所決定的位置。`desktop.Frame` 在這些桌面平台上會追蹤原生視窗的位置。
+func App(app *core.Scope) {
+	nsgo.SetMainView(app, Root)
+	desktop.NewTray(app, desktop.TrayOptions{Title: "Timer"})
+}
+```
 
-在 macOS 與 Windows 上，`WindowFrame{Animated: true}` 會讓可見的面板平滑移動到新的框架，包括停靠面板的大小。隱藏的面板與減少動態效果時會立即套用新框架。一般的 macOS 視窗使用 AppKit 的動畫。
+`nsgo.Run(App, nsgo.StartHidden())` 隱藏地開啟主視窗，適合托盤應用程式；`app.MainWindow().Show()` 顯示它。適用於 macOS、Windows 和 Linux。
 
-`desktop.SetWindowLevel` 會讓視窗浮在其他視窗之上，而 `desktop.SetWindowWorkspaces(cx, desktop.WindowWorkspacesAll)` 或 `WindowOptions.Workspaces` 會讓它保持在每個工作區中，就像桌面寵物、HUD 或計時器那樣：在 macOS 上會出現在每個 Space 中，並位於其他應用程式的全螢幕空間之上，且不納入 Cmd-` 的切換；在 Linux 上則會出現在 X11 視窗管理員的每個虛擬桌面中。Windows 與 Wayland 會讓它留在開啟時所在的工作區，而 `desktop.CanSetWindowWorkspaces` 會說明它是否生效：在 macOS 上以及在支援 `_NET_WM_DESKTOP` 的 X11 視窗管理員下為 true。主視窗可藉由從其內容中呼叫 `desktop.SetWindowWorkspaces` 而出現在每個工作區。在測試中，`nsgotest.App.Window` 會列出這些請求，而 `nsgotest.Environment` 可設定 `CanSetWindowWorkspaces`。
+## 尺寸與位置
 
-將 `desktop.WindowOptions.Parent` 設為應用程式中一個已開啟的視窗，即可在父視窗關閉時一併關閉兩者。在桌面平台上，子視窗會保持在父視窗之上，並在父視窗隱藏或最小化時跟隨；被明確隱藏的子視窗在父視窗恢復時仍保持隱藏。在 macOS 上，當未設定 `Frame` 時，它也會置中於父視窗上方，並跟隨父視窗進入全螢幕。
+- `desktop.SetWindowConstraints` 限制尺寸，並可禁止調整大小、最小化或最大化。
+- `desktop.SetWindowFrame` 移動和調整視窗；`desktop.Frame` 讀取它。Wayland 自己放置視窗，請檢查 `desktop.CanPlaceWindows`。
+- `desktop.SetMaximized` 最大化；`nsgo.WindowMaximized()` 讓主視窗以最大化開啟。
+- `desktop.SetWindowLevel` 讓視窗浮在其他視窗之上；`desktop.SetWindowWorkspaces` 讓它出現在每個工作區，比如計時器。
+- `WindowOptions.Parent` 建立隨父視窗關閉的子視窗。
 
-`WindowOptions.NoShadow` 與 `desktop.SetWindowShadow(cx, false)` 也會移除隱藏標題列（自行繪製外框）的 Windows 視窗的陰影；使用系統標題列的視窗會保留其外框與陰影，由視窗管理員裝飾的 Linux 視窗也是如此，在那裡 `NoShadow` 只會清除 GTK 自身裝飾的陰影。
+要在使用者上次離開的位置重新開啟主視窗，儲存它的位置和大小，並在視窗顯示前恢復：
 
-## 標題列
+```go
+func App(app *core.Scope) {
+	frame := core.NewPersisted(app, "window.frame", core.WindowFrame{}, core.PersistOptions{})
+	desktop.SetMainWindowFrame(app, core.Untracked(app, frame.Get))
+	nsgo.SetMainView(app, func(cx *core.Scope) core.Node {
+		cx.Effect(func() {
+			if f := desktop.Frame(cx); f.Width > 0 {
+				_ = frame.Set(f)
+			}
+		})
+		return Root(cx)
+	})
+}
+```
 
-使用 `desktop.TitleBarHidden` 時，Windows 與 Linux 會在單獨按下並放開 Alt 或按下 F10 時，以彈出選單的形式提供應用程式選單。Alt 搭配頂層標籤的第一個字母或數字（依標籤所用的文字系統）會開啟該子選單或選擇該命令。應用程式的繫結會保有其按鍵；Shift+F10 仍是內容選單鍵，其他 Alt 組合鍵則保留給系統。Escape 會關閉彈出選單並還原鍵盤焦點。
+調整大小時的處理請保持簡短：調整大小會等待你的版面配置最多 16 毫秒。
 
-## 指標穿透的視窗
+## 標題欄
 
-`desktop.SetWindowPointerEvents` 會讓指標穿過視窗，到達其下方任何應用程式的視窗：`WindowPointerNone` 會讓整個視窗都穿透，就像抬頭顯示器那樣；`WindowPointerPainted` 則讓沒有檢視繪製內容或接收指標的地方穿透，就像桌面寵物周圍一樣，而寵物本身仍會接收按壓、拖曳與右鍵點擊；系統繪製的標題列視為未繪製任何內容。`WindowOptions.PointerEvents` 與 `PanelOptions.PointerEvents` 會以此方式開啟視窗。`Desktop.WindowDrag` 區域即使位於可按壓的祖先內，仍能拖曳視窗；較近的可按壓或編輯控制項則會保有自己的輸入，而不會拖曳視窗。不接收指標的視窗不會收到任何按壓，因此應用程式需透過快捷鍵、系統匣圖示或另一個視窗將它恢復。由 `Access` 持有的程式碼需要 `core.AccessOverlay`。
+預設標題欄會取內容頂部的顏色，與內容融為一體。`desktop.TitleBarSystem` 保留系統的不透明標題欄。
+
+`desktop.TitleBarHidden` 去掉標題欄，適合遊戲或沉浸式應用程式；視窗按鈕保留。給你自己的標題欄加上 `Desktop.WindowDrag`，視窗仍可拖動：
+
+```go
+nsgo.Run(App, nsgo.WindowTitleBar(core.TitleBarHidden, 40))
+```
+
+`desktop.TitleBar` 讀取標題欄的高度和視窗按鈕的位置。沒有選單欄時，在 Windows 和 Linux 上按 Alt 或 F10 開啟應用程式選單。
+
+## 透明視窗
+
+`desktop.WindowOptions{Transparent: true}`（或 `nsgo.WindowTransparent()`）不繪製背景，應用程式沒畫的地方顯示桌面，適合桌面寵物。`NoShadow` 去掉陰影，`SkipTaskbar` 不在工作列顯示。`desktop.CanMakeWindowsTransparent` 說明系統是否支援。
+
+## 點選穿透視窗
+
+`desktop.SetWindowPointerEvents` 讓指標穿過視窗到達下面的視窗：`WindowPointerNone` 全部穿透，適合 HUD；`WindowPointerPainted` 只在沒有繪製的地方穿透，適合桌面寵物周圍：
 
 ```go
 desktop.OpenPanel(cx, desktop.PanelOptions{Width: 600, Height: 400, PointerEvents: desktop.WindowPointerPainted}, Pet)
 ```
 
-在 macOS 與 Windows 上，繪製視窗中的圖片可將 `Image.HitTestAlpha`設為大於 0 且不超過 1 的值。例如，0.5 會讓至少半不透明的圖片像素接收指標。此門檻值也適用於圖片的 `OnPress`。檢視的背景或邊框仍算作已繪製。零表示使用整個圖片檢視，Linux 上的圖片也是如此。
+`Image.HitTestAlpha` 在 macOS 和 Windows 上讓指標穿過圖片的透明畫素。不接收指標的視窗需要別的返回方式，比如快捷鍵或托盤圖示。
 
-在 macOS 的繪製視窗中，`Video.HitTestAlpha`會對解碼後的影片影格套用相同的門檻值。它在 `Controls` 關閉且影片軌未經變形時有效，例如作為桌面寵物、帶有 alpha 的 HEVC。零、無法取得影格的情況以及其他桌面主機，則使用影片檢視的邊界。
+## 不出現在螢幕錄製中
+
+`WindowOptions` 或 `PanelOptions` 中的 `ExcludeFromCapture: true` 讓視窗不出現在截圖、錄屏和螢幕共享中，適合錄屏控制項或密碼輸入框。`desktop.CanExcludeWindowsFromCapture` 說明是否支援：macOS 和 Windows 10 2004 及以上。
 
 ## 面板
 
-`desktop.OpenPanel` 會開啟這類快捷鍵或系統匣圖示所顯示的面板：一個位於其他視窗之上的無邊框視窗。如同 `desktop.OpenWindow`、`desktop.NewTray`、`mobile.OpenOverlay`、`audio.NewPlayer`、`audio.LoadSound` 與 `core.NewHolder`，它直接屬於你傳入的 `cx`，而非正在執行之處理常式的擁有者，因此從按鈕的 `OnPress` 傳入應用程式的作用域，可讓視窗、面板或播放器在該按鈕的作用域消失後繼續存在；反應式基本元件（`Effect`、`Cleanup`、`AfterFunc`、`OnKey`）則屬於正在執行的擁有者，而 `cx.Run` 會切換該擁有者。彈出卡片會在設定了 `Transparent` 的面板上繪製自己，該面板沒有自己的背景、外框或陰影，因此只會顯示卡片的圓角與 `BoxShadow`，並在面板內為陰影保留空間；`FitContent` 會在面板首次顯示前及內容變更時，將面板大小調整為其內容大小，上限為 `Width` 與 `Height`。`desktop.Transparent` 會說明面板目前是否沒有繪製任何自己的內容，就像透明視窗一樣，而 `desktop.CanMakeWindowsTransparent` 只說明視窗是否可以透明：在其為 false 的地方（例如沒有合成器的 Linux），請為內容加上背景。
-
-在 macOS 上，未設定 `Transparent` 的面板在任一尺寸小於 24 點時會使用直角，並在正常大小時恢復圓角。
+`desktop.OpenPanel` 開啟一個浮在其他視窗之上的無邊框視窗，從快捷鍵或托盤圖示顯示：
 
 ```go
 lookup := desktop.OpenPanel(cx, desktop.PanelOptions{Width: 380, Height: 520, Transparent: true, FitContent: true, HideOnBlur: true}, Card)
 desktop.RegisterHotKey(cx, "alt+space", lookup.Toggle)
 ```
 
-`PanelOptions.Dock` 會透過 `Show`、`Focus`、`Toggle` 與內容大小調整，讓面板沿著顯示器可用邊緣保持置中。將 `Edge` 設為 `core.PlaceTop`、`PlaceBottom`、`PlaceLeft` 或 `PlaceRight`，將 `Display` 設為 `Env.Displays` 的 ID（留空表示主要顯示器），並將 `Margin` 設為與該邊緣的距離（以點為單位）。停靠的面板無法使用 `ShowAt` 或 `MoveTo`；`SetWindowFrame` 只會變更其大小。系統匣圖示會在停靠位置顯示它，而不是在圖示下方。
+- `Transparent` 面板只顯示你畫的內容，所以只有卡片的圓角和陰影可見。`FitContent` 讓面板適應內容尺寸。
+- `HideOnBlur` 在失去焦點時隱藏；`NoActivate` 讓鍵盤焦點留在原處。
+- 在 macOS 上，背景材質會讓透明面板後面的桌面呈現磨砂效果：
+
+```go
+desktop.OpenPanel(cx, desktop.PanelOptions{Width: 320, Height: 64, Transparent: true}, func(cx *core.Scope) core.Node {
+	return core.View{
+		Style: core.Style{CornerRadius: 16, BackdropFilters: []core.Filter{core.Blur(30)}},
+		IOS:   core.IOSViewProps{BackdropMaterial: core.BackdropThin},
+	}
+})
+```
+
+- `Dock` 讓面板停靠在螢幕邊緣，比如輸入法的候選框：
 
 ```go
 panel := desktop.OpenPanel(cx, desktop.PanelOptions{
@@ -59,36 +110,51 @@ panel.OnPlacementError(cx, func(err error) { /* offer another presentation */ })
 panel.Show()
 ```
 
-`desktop.CanDockPanels(cx)` 會與任意視窗定位分開回報停靠支援。macOS、Windows 與 X11 支援停靠；Wayland 需要可選的執行階段函式庫 `libgtk4-layer-shell.so.0`，以及實作 `zwlr_layer_shell_v1` 的合成器。NSGo 會在 GTK 之前載入該函式庫；已經載入 Wayland 的嵌入主機必須在啟動主機前預先載入 gtk4-layer-shell。缺少函式庫、協定或所選的顯示器時，面板會保持隱藏並呼叫 `OnPlacementError`。Wayland 停靠使用頂層（top layer），且不保留工作區空間：`NoActivate` 會讓鍵盤留在目前的視窗，而沒有設定它的面板會在隱藏前取得獨佔的鍵盤焦點。一般的 Wayland 視窗則保留合成器平常的定位方式。
+視窗、面板和托盤圖示屬於你傳入的 scope，所以傳入應用程式的 scope 時，即使開啟它的按鈕已經消失，它們仍然存在。
 
-## 系統匣圖示
+## 托盤圖示
 
-`desktop.NewTray` 在 macOS、Windows 與 Linux 上可透過 `TrayOptions.View` 繪製即時圖示。Windows 會將檢視的透明呈現結果調整為通知區域的圖示大小，Linux 則以 KDE Plasma、GNOME 的 AppIndicator 擴充功能等 StatusNotifierItem 主機使用的圖示尺寸繪製；兩者都會在檢視變更或圖片載入完成時更新。其動作請使用 `TrayOptions.OnClick`、`Panel` 與 `Menu`。
+`desktop.NewTray` 在選單欄或通知區域新增圖示，帶 `Menu`、`OnClick` 或 `Panel`。`TrayOptions.View` 繪製動態圖示；`Title` 在 macOS 上在旁邊顯示文字。
 
-`desktop.NewTray` 在 macOS 上會於其圖片或繪製的檢視旁顯示 `TrayOptions.Title`。若要自訂彈出視窗，請在 `OnClick` 或 `Menu` 中讀取 `tray.ClickBounds()`，並將可用的矩形傳給 `panel.ShowAt(bounds, core.PlaceBottom)`。它使用與 `Env.Displays` 相同的螢幕點座標，並包含標題。在首次點擊之前、移除之後、在 Linux 上，以及 Windows shell 無法提供時，邊界皆無法取得。每次點擊都會取代先前的邊界，因此無法取得的結果絕不會重複使用舊的矩形。設定 `TrayOptions.Panel` 則會保留內建的點擊切換行為。
+macOS 會隱藏放不下的圖示。`tray.Visible()` 說明使用者能否看到它，應用程式可以改為顯示自己的控制項：
 
-## 全域快捷鍵
+```go
+tray := desktop.NewTray(app, desktop.TrayOptions{Title: "0:42"})
+controls := desktop.OpenPanel(app, desktop.PanelOptions{Width: 160, Height: 44, NoActivate: true}, recordingControls)
+app.Effect(func() {
+	if tray.Visible() {
+		controls.Hide()
+	} else {
+		controls.Show()
+	}
+})
+```
 
-`desktop.RegisterHotKey` 會繫結全域快捷鍵，無論哪個應用程式位於最前方都能作用，支援 macOS、Linux，以及以 `nsgo.Run(App)` 執行的 Windows 應用程式。其控制代碼的 `State` 會說明系統是否接受：在系統回應前為 `HotKeyPending`，之後為 `HotKeyRegistered`；當另一個註冊已佔用該組合鍵時為 `HotKeyTaken`；對於不支援的按鍵或沒有全域快捷鍵的平台則為 `HotKeyUnsupported`，讓快捷鍵錄製器能要求使用者換一個組合鍵。在 macOS 上，只有當應用程式本身已持有該組合鍵，或另一個應用程式以獨佔方式註冊了它時，才算被佔用。在 Wayland 上，合成器會請使用者繫結該快捷鍵：使用者繫結後即為已註冊，若使用者或合成器略過它則為已佔用。在測試中，`nsgotest.HotKeyTaken` 與 `nsgotest.HotKeyUnsupported` 可讓組合鍵產生對應的回應。
+## 全域性快捷鍵
+
+`desktop.RegisterHotKey` 繫結在任何應用程式位於前臺時都有效的快捷鍵。`State` 說明系統是否接受，快捷鍵設定可以據此請使用者換一個：
 
 ```go
 shortcut := desktop.RegisterHotKey(cx, "alt+space", launcher.Toggle)
 warning := core.Text{ContentFunc: func() string {
 	if shortcut.State() == desktop.HotKeyTaken {
-		return "Another app uses Alt+Space"
+		return "Alt+Space 已被其他應用使用"
 	}
 	return ""
 }}
 ```
 
-## 指標與閒置時間
+## 指標與空閒時間
 
-`desktop.CursorPoint(cx, func(p core.Point, available bool) { ... })` 在 macOS、Windows 與 X11 上可讀取指標位置，即使指標位於應用程式視窗之外也可以。每次呼叫取一次樣本。該點使用與 `desktop.Monitors(cx)` 和 `Window.ShowAt` 相同的螢幕座標。在 Wayland 與其他不支援的目標上，或作用域缺少 `core.AccessCursorPoint` 時，`available` 為 false。
+- `desktop.CursorPoint` 讀取指標位置，即使在應用程式之外。
+- `desktop.IdleTime` 說明使用者多久沒碰鍵盤和滑鼠；`desktop.WatchIdle` 在使用者離開和回來時回呼，就像聊天應用程式的"離開"狀態。
 
-## 全螢幕
+大多數 Wayland 合成器、手機和 Web 都不支援。
 
-`desktop.SetFullScreen(cx, true, displayID)` 在 macOS、Windows 與 Linux 上會填滿由 `cx.Env().Displays()` 指定的顯示器。省略 ID 則使用視窗目前所在的顯示器。未知的 ID 會讓視窗維持原位。重複相同的請求不會有任何效果。`desktop.SetFullScreen(cx, false)` 會離開全螢幕並還原視窗先前的框架。在網頁上，請從按壓處理常式進入全螢幕。由瀏覽器選擇顯示器，而 `cx.Env().FullScreen()` 會追蹤進入與離開，包括按下 Esc。
+## 全屏
+
+`desktop.SetFullScreen(cx, true, displayID)` 佔滿某個顯示器；`false` 退出全屏。在 Web 上請在按下時呼叫。`cx.Env().FullScreen()` 跟蹤狀態。
 
 ## 顯示器
 
-`cx.Env().Display()` 會回傳視窗目前的 `core.DisplayInfo`，並在視窗移到另一個顯示器時更新繫結。`cx.Env().Displays()` 會列出平台回報的顯示器。`RefreshRate` 與 `MaxRefreshRate` 以 Hz 為單位，無法取得時為零。iOS 回報面板的最大值。HarmonyOS 回報視窗所在的顯示器、其目前的更新率與其支援的最高更新率。網頁回報目前的螢幕，並以 `RefreshRateEstimated` 標記其影格回呼的量測值。在測試中，透過 `nsgotest.Environment` 設定 `Displays` 與 `DisplayID`。
+`cx.Env().Display()` 描述視窗所在的顯示器，`cx.Env().Displays()` 列出所有顯示器，包括重新整理率和 HDR 支援。

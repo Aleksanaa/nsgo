@@ -1,40 +1,39 @@
 ---
-title: Cấu trúc mã nguồn
-description: Nơi từng phần của NSGo được đặt và các tài liệu giải thích lý do.
+title: Mã nguồn
+description: Mỗi phần của NSGo nằm ở đâu, và tài liệu nào giải thích lý do.
 group: Đóng góp
 order: 111
 ---
 
-NSGo là một Go module duy nhất. Ứng dụng nhập các gói của nó từ tầng trên; backend của từng nền tảng nằm ở tầng dưới và tiếp nhận các thay đổi dưới dạng các view gốc để tạo mới, cập nhật và gỡ bỏ.
+NSGo là một module Go duy nhất. Ứng dụng import các package của nó từ trên; backend của mỗi nền tảng nằm dưới cùng và biến thay đổi thành view native.
 
-## Các gói
+## Package
 
-| Gói | Nội dung |
+| Package | Chứa gì |
 | --- | --- |
-| `nsgo` (thư mục gốc) | `nsgo.Run` và `nsgo.NewView`, chọn backend theo các build tag |
-| `core` | API cho ứng dụng: phần tử, kiểu dáng, lớp, chủ đề, signal và dịch vụ; chuẩn bị bố cục và văn bản |
-| `base` | Các thành phần chưa tạo kiểu, mỗi thành phần một tệp, và các thành phần phức tạp dạng gói (`base/dock`, `base/editor`) |
-| `ui` | Các thành phần của `base` đã được tạo kiểu, cùng các gói như `ui/chat` |
-| `mobile`, `desktop` | Những tính năng chỉ điện thoại hoặc chỉ máy tính để bàn mới có |
-| `i18n`, `*/locales` | Các danh mục thông điệp và mã nguồn được sinh ra từ chúng |
-| `nsgotest` | Các bài kiểm thử mô phỏng thao tác như người dùng, ở chế độ headless hoặc trên nền tảng thật |
-| `internal/engine`, `internal/driver`, `internal/layout` | Goroutine của engine, giao thức gắn kết (mount protocol) và bố cục |
-| `internal/platform/<target>` | Một backend: view gốc, văn bản và nhập liệu cho một nền tảng đích |
+| `nsgo` (gốc) | `nsgo.Run` và `nsgo.NewView` |
+| `core` | API của ứng dụng: phần tử, kiểu dáng, signal và dịch vụ; bố cục và văn bản |
+| `base` | Thành phần không kiểu dáng |
+| `ui` | Thành phần của `base` có giao diện |
+| `mobile`, `desktop` | Những gì chỉ điện thoại hoặc chỉ máy tính có |
+| `nsgotest` | Kiểm thử thao tác như người dùng |
+| `internal/engine`, `internal/driver`, `internal/layout` | Engine, giao thức gắn và bố cục |
+| `internal/platform/<target>` | Backend của một target |
 | `cmd/nsgo` | Công cụ `nsgo` |
-| `examples/` | Ứng dụng gallery và các ứng dụng ví dụ khác |
+| `examples/` | Gallery và các ứng dụng khác |
 
-Các gói chỉ nhập theo chiều từ trên xuống dưới; `internal/moduletest/layering_test.go` kiểm tra đồ thị phụ thuộc này trên mọi nền tảng đích.
+Package chỉ import xuống dưới; `internal/moduletest/layering_test.go` kiểm tra điều này.
 
 ## Tài liệu thiết kế
 
-[ARCHITECTURE.md](https://github.com/nsgo-dev/nsgo/blob/main/ARCHITECTURE.md) trình bày bản đồ các gói, các luồng thực thi và luồng dữ liệu từ một commit cho tới khi hiển thị lên màn hình, đồng thời liệt kê các chủ đề trong `docs/architecture/`: mỗi phần một tài liệu riêng, như bố cục, văn bản, cuộn trang, chủ đề hoặc công cụ CLI. Hãy đọc tài liệu của phần bạn định sửa trước khi thay đổi; nó ghi lại cách phần đó hoạt động và những điểm khác biệt so với [Native Shell](https://github.com/longbridge/nsh), dự án mà NSGo chuyển thể thiết kế.
+[ARCHITECTURE.md](https://github.com/nsgo-dev/nsgo/blob/main/ARCHITECTURE.md) mô tả package, luồng và dòng dữ liệu, và liệt kê các chủ đề trong `docs/architecture/`. Hãy đọc chủ đề của phần bạn sửa trước.
 
-[AGENTS.md](https://github.com/nsgo-dev/nsgo/blob/main/AGENTS.md) chứa các quy tắc mà mọi thay đổi phải tuân theo, áp dụng cho cả con người lẫn coding agent. Một vài quy tắc định hình hầu hết các thay đổi:
+[AGENTS.md](https://github.com/nsgo-dev/nsgo/blob/main/AGENTS.md) chứa các quy tắc mà mọi thay đổi tuân theo. Những quy tắc chính:
 
-- Mỗi API có một nơi ở duy nhất: `core` cho phần tử và môi trường, `base` cho điều khiển, `ui` cho diện mạo của chúng, `mobile` và `desktop` cho từng loại thiết bị tương ứng.
-- `base` không có diện mạo riêng; một thành phần trong `ui` là phiên bản `base` có gắn diện mạo.
-- Không có gì tự động thay đổi ngầm theo thiết bị: không có điều khiển lớn hơn trên máy tính để bàn hay nhỏ hơn trên điện thoại trong `core` hoặc `base`.
-- Dùng view gốc ở mọi nơi, đồng nhất trên mọi nền tảng: những gì một nền tảng có sẵn nguyên bản, các nền tảng khác sẽ mô phỏng theo.
-- Không viết C thủ công, và không cần gì ngoài macOS, Xcode và Go để build mọi nền tảng đích trừ trình giả lập Android x86_64.
+- Mỗi API có một chỗ duy nhất: `core`, `base`, `ui`, `mobile` hoặc `desktop`.
+- `base` không có giao diện; thành phần `ui` là dạng `base` của nó có thêm giao diện.
+- Trong `core` và `base`, không gì tự thay đổi theo thiết bị.
+- View native, giống nhau trên mọi nền tảng: nền tảng này có gì, nền tảng khác mô phỏng.
+- Không viết C bằng tay, và chỉ cần macOS, Xcode và Go để build.
 
-Những phần còn thiếu theo từng nền tảng được liệt kê trong [lộ trình phát triển](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md).
+Những gì còn thiếu nằm trong [lộ trình](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md).

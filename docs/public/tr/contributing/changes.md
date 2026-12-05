@@ -1,38 +1,38 @@
 ---
-title: Değişiklik yapma
-description: "Bir NSGo çekme isteğinin gerektirdikleri; her arka uçta aynı değişiklikten testlere, belgelere ve değişiklik günlüğü satırına kadar."
+title: Değişiklik yapmak
+description: "NSGo'ya bir pull request'in gerektirdikleri: her arka uç, testler, belgeler ve bir değişiklik günlüğü satırı."
 group: Katkıda bulunma
 order: 112
 ---
 
 ## Başlamadan önce
 
-Bir düzeltmeden daha büyük her şey için bir sorun (issue) veya tartışma (discussion) açın ki koddan önce tasarım üzerinde uzlaşılsın. Tasarımın açık bıraktığı sorular [ARCHITECTURE.md](https://github.com/nsgo-dev/nsgo/blob/main/ARCHITECTURE.md#open-questions) içinde listelenmiştir; yanıtları önce orada kararlaştırılır.
+Bir düzeltmeden büyük her şey için önce tasarımda anlaşmak üzere bir issue veya tartışma açın. Açık sorular [ARCHITECTURE.md](https://github.com/nsgo-dev/nsgo/blob/main/ARCHITECTURE.md#open-questions) içinde karara bağlanır.
 
 ## Her arka uç
 
-Bir arka uçtaki bir düzeltme veya özellik genellikle diğerlerine de aittir. Gereken her hedefte aynı değişikliği yapın veya eksik olanları [yol haritasına](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md) kaydedin. Bileşenler her platformda aynı görünür ve aynı davranır.
+Bir arka uçtaki değişiklik genellikle diğerlerine de aittir. Onu her hedefte yapın veya eksikliği [yol haritasına](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md) kaydedin.
 
-## Denetlemeler
-
-`go vet`, `go test` veya `go build` yerine `nsgo` aracını kullanın:
+## Denetimler
 
 ```sh
 go tool nsgo check   # vet every package
 go tool nsgo test    # every package's tests
 ```
 
-Değiştirdiğiniz şey için bir test ekleyin: kullanıcının gördükleri için `nsgotest`, geri kalanı için paketin kendi testleri. Dokunduğunuz platformlarda galeriyi çalıştırın ([Geliştirme kurulumu](../contributing.md#galeri)).
+Değiştirdiğiniz şey için bir test ekleyin ve dokunduğunuz platformlarda [galeriyi](../contributing.md#galeri) çalıştırın. `gofmt` ile biçimlendirin; CI biçimlendirilmemiş dosyalarda başarısız olur.
 
-Go dosyalarını `go.mod` içindeki Go sürümünün `gofmt` aracıyla biçimlendirin; `gofmt -l .` biçimlendirme gerektiren dosyaları listeler. CI izlenen her Go dosyasını denetler ve biçimlendirilmemiş olanların adlarıyla başarısız olur.
+## Pull request
 
-## Çekme isteği
+1. Ona `fix(linux): keep the caret after a paste` gibi bir Conventional Commit başlığı verin; bu squash commit'i olur.
+2. Şablonu doldurun: dokunulan hedefler, önce ve sonra ekran görüntüleri, çalıştırılan denetimler.
+3. `Local CI` bloğunu doldurun: gönderdiğiniz commit, `main` tabanı, her komut ve çıkış kodu `→ N` olarak, sonuç ve yerel çalıştırmanın kapsamadıkları.
 
-Başlığını `fix(linux): keep the caret after a paste` gibi bir Conventional Commit olarak yazın: squash merge işlemi başlığı commit konusu yapar ve uyana kadar bir denetim başarısız olur. Şablon, değişikliğin dokunduğu hedefleri, görünür her şeyin öncesi ve sonrası ekran görüntülerini ve çalıştırdığınız denetlemeleri ister.
+Bir bot pull request'i bu bloktan `local-ci-pass`, `local-ci-fail` veya `local-ci-skipped` olarak etiketler. Birleştirmeye yine zorunlu denetimler karar verir.
 
 ## Belgeler ve değişiklik günlüğü
 
-- Olguları değişen belgeyi güncelleyin: NSGo'nun nasıl çalıştığı için `docs/architecture/` altında bir konu, uygulamaların ve bileşenlerin onu nasıl kullandığı için `docs/public/` altında bir sayfa ([Belgeler ve web sitesi](docs.md)).
-- `README.md` ve `docs/readme/README.zh-CN.md` dosyalarını eşdeğer tutun; bunun dışındaki her şey İngilizcedir ve Çince sayfalar `docs/public/zh/` içindedir.
-- Kullanıcıların görebileceği bir değişikliği `CHANGELOG.md` yerine — ki sürüm yayınlanırken bu dosyalardan doldurulur — `changelog.d/` içinde kendi dosyasına, `### Fixed` gibi türünün başlığı altına, `(#12 by @you)` şeklinde bir referansla tek satır olarak kaydedin ([biçim](https://github.com/nsgo-dev/nsgo/blob/main/changelog.d/README.md)).
-- Uygulamaların kodunu, `nsgo.yaml` dosyasını veya komutlarını değiştirmesini gerektiren bir değişikliği, nasıl güncelleneceğiyle ve gerekirse yeni biçimin bir kod bloğuyla `### Breaking` altına kaydedin: sürüm notları bunları en başta listeler.
+- Bilgileri değişen belgeyi güncelleyin: NSGo'nun nasıl çalıştığı için `docs/architecture/`, uygulamaların onu nasıl kullandığı için `docs/public/` ([Belgeler ve web sitesi](docs.md)).
+- `README.md` ve `docs/readme/README.zh-CN.md`'yi eşdeğer tutun.
+- Kullanıcıların görebildiklerini `(#12 by @you)` gibi tek bir satır olarak, `changelog.d/` içinde kendine ait bir dosyada, `### Fixed` gibi başlığının altında kaydedin ([biçim](https://github.com/nsgo-dev/nsgo/blob/main/changelog.d/README.md)).
+- Uygulamaları kodlarını düzenlemeye zorlayan değişiklikleri, nasıl güncelleneceğini söyleyerek `### Breaking` altına koyun.

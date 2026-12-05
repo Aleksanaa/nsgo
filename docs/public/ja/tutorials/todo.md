@@ -1,26 +1,23 @@
 ---
-title: "例：Todo アプリ"
-description: シグナル、リスト、テストを使いながら、小さな Todo アプリを順を追って構築します。
+title: "例：ToDo アプリ"
+description: シグナル、リスト、テストで小さな ToDo アプリを作る。
 group: はじめに
 order: 11
 ---
 
-このチュートリアルでは、項目の追加、チェックによる完了、削除ができる小さな Todo アプリを作成します。所要時間は約 10 分で、[セットアップ](../getting-started.md)が完了していることを前提としています。
+ToDo アプリを作ります。項目を追加し、完了にチェックし、削除します。[セットアップ](../getting-started.md)のあと約 10 分です。
 
-## アプリを作成する
+## アプリを作る
 
 ```sh
-mkdir todo && cd todo
-go mod init example.com/todo
-go get github.com/nsgo-dev/nsgo
-go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo
-go tool nsgo init
-go tool nsgo dev
+nsgo init -module example.com/todo todo
+cd todo
+nsgo dev
 ```
 
-## Todo アプリを構築する
+## アプリを書く
 
-生成されたアプリはカウンターです。`app.go` 全体を次のアプリに置き換えます：
+`app.go` を次の内容に置き換えます。
 
 ```go program height=480
 package main
@@ -141,25 +138,20 @@ func Root(cx *core.Scope) core.Node {
 }
 ```
 
-ファイルを保存するとアプリが再起動します。タスクを入力して **Add** を押し、チェックを入れてみてください。
+保存するとアプリが再起動します。タスクを入力し、**Add** を押してチェックしてみてください。
 
-## 仕組み
+## しくみ
 
-**状態はシグナルで管理します。** `items`、`draft`、`nextID` はシグナルです。シグナルは値を保持し、それを読み取る箇所を追跡します。`items` が変化すると、それを読み取っているテキストと行だけが更新されます。`core.NewSignal` は `==` で値を比較するため、スライスには等価比較関数を指定しない `core.NewSignalFunc` を使用します。
-
-**更新ではスライスを置き換えます。** `items.Update` は新しいスライスを返すため、リストの識別情報と行のキーによって画面上に残るものが決まります。`nextID` は各 Todo に ID を割り当て、`core.List` の `Key` がそれを使用します。安定したキーがないと、行は別の項目に対してセルを再利用してしまいます。
-
-**画面はボックスのツリーです。** `Root` は、パディング、ギャップ、セーフエリアのインセットを持つ `core.View` を返します。`FlexGrow: 1` と `FlexShrink: core.Shrink(1)` によりウィンドウいっぱいに広がりつつそれ以上は大きくならないため、長いリストがウィンドウの端を超えて引き伸ばされるのではなく、その中でスクロールするようになります。入力行には `Direction: core.Row` を設定しており、それ以外はすべてデフォルトの縦方向（column）です。
-
-**入力は制御されています。** `draft.Get` がフィールドの値となり、`draft.Set` が変更を受け取ります。Return キーが押されると `OnSubmit` がタスクを追加し、`add` が下書きをクリアするため、フィールドは自動的に空になります。
-
-**リストは表示される分だけを構築します。** `core.List` は `Count` で行数を取得し、画面に近づいた行だけを構築します。項目がない間は `Empty` が表示され、各行のチェックボックスと削除ボタンはそれぞれの Todo の ID を保持しているため、リストが変化した後でも押したときに正しい項目を参照できます。
-
-**見た目は `ui` が提供します。** `ui.Text`、`ui.Input`、`ui.Button`、`ui.Checkbox`、`ui.IconButton` はテーマから色を取得し、ライトモードとダークモードに自動的に追従します。`ui.ColorsOf(cx)` はアプリが独自に描画する要素に色を提供し、`StyleFunc` はテーマの変更にその場で追従します。
+- **状態はシグナルに置く**：`items`、`draft`、`nextID` はシグナルです。変わると、それを読む部分だけが更新されます。スライスには `core.NewSignalFunc` を使います。`core.NewSignal` は `==` で比較するためです。
+- **更新は新しいスライスを作る**：`items.Update` は新しいスライスを返し、各 ToDo の `id` が行の `Key` になるので、行は自分の項目についていきます。
+- **ビューは flexbox で並ぶ**：ルートの `core.View` は `FlexGrow: 1` でウィンドウを満たし、入力行は `Direction: core.Row` にします。
+- **入力は制御される**：`draft.Get` が値で、`draft.Set` が変更を受け取ります。Return を押すと `OnSubmit` がタスクを追加します。
+- **リストは見える行だけを作る**：`core.List` は `Count` を聞き、スクロールで入ってきた行を作ります。項目がないときは `Empty` が表示されます。
+- **見た目は `ui` が担う**：コントロールはテーマのライトとダークに従います。アプリが自分で描く部分には `ui.ColorsOf(cx)` が同じ色を返します。
 
 ## テストする
 
-生成されたテストはカウンターのボタンを押す内容になっているため、`app_test.go` を Todo アプリのテストに置き換えます：
+`app_test.go` を次の内容に置き換えます。
 
 ```go
 package main
@@ -186,27 +178,22 @@ func TestAddCompleteAndDelete(t *testing.T) {
 }
 ```
 
-このテストはアプリをヘッドレスで起動し、テキストやテスト ID で要素を見つけて、ユーザーと同じように操作します。次のコマンドで実行します：
-
 ```sh
-go tool nsgo test
+nsgo test
 ```
 
-ターゲット上でテストを実行する際、`TestMain` はプラットフォームにメインスレッドを渡し、`go tool nsgo test -target ios_simulator` はネイティブ入力を使ってシミュレータ上で同じテストを実行します。
+テストはウィンドウなしでアプリを動かし、テキストやテスト ID で要素を見つけ、ユーザーのように操作します。`nsgo test -target ios_simulator` はシミュレータで同じテストを実行します。
 
 ## 出荷する
 
 ```sh
-go tool nsgo build
+nsgo build
 ```
 
-`build` は `nsgo.yaml` に記載された各ターゲット向けのリリース用パッケージを `dist/<name>-<version>-<target>` に出力します（`.app`、`.ipa`、`.apk`、Windows や Linux のディレクトリ、Web サイトなど）。配布に必要なもの一式も `dist/releases` にまとめられます。ディスクイメージ、セットアッププログラム、Debian および Arch パッケージ、IPA、APK、Web サイト、ミニプログラム、GitHub リリースからアプリをインストールするスクリプトなどが含まれます。[ビルドと配信](../building/index.md)では、インストーラー、署名と公証、公開、アイコン、ウィジェット、App Clip、App Store について解説しています。
+`nsgo.yaml` の各ターゲット向けのリリースを `dist/` にビルドします。インストーラ、署名、ストアは[ビルド](../building/index.md)を参照してください。
 
-## 次のステップ
+## 次へ
 
-- [例：メモアプリ](notes.md) と [例：人気の GitHub リポジトリ](repos.md)：さらに 2 つのアプリを順を追って作成します。
-- [コンポーネントと状態](../components.md)：要素、コンポーネント、シグナル、リージョンをより詳しく解説します。
-- [レイアウト](../layout.md) と [スタイルとテーマ](../styles.md)：画面の構造と見た目について解説します。
-- [リストとスクロール](../lists.md)：長いリスト、スティッキーヘッダー、追加読み込み。
-- [テスト](../testing.md)：コントロールの検索、押下、スクリーンショットの撮影。
-- [埋め込み](../embedding.md)：別のアプリの中に組み込む方法。
+- [メモアプリ](notes.md)と[人気の GitHub リポジトリ](repos.md)：さらに 2 つのアプリ。
+- [コンポーネントと状態](../components.md)、[レイアウト](../layout.md)、[スタイル](../styles.md)。
+- [テスト](../testing.md)。

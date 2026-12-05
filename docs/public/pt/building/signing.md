@@ -1,9 +1,13 @@
 ---
 title: Assinatura e notarização
-description: Assine pacotes de cada plataforma, assine downloads do Windows com Authenticode e notarize apps para Mac.
+description: Assine pacotes para cada plataforma, assine downloads do Windows e notarize apps de Mac.
 group: Compilação e publicação
-order: 34
+order: 84
 ---
+
+## Assinatura
+
+Nomeie seus arquivos de assinatura no `nsgo.yaml`:
 
 ```yaml
 sign:
@@ -16,11 +20,13 @@ sign:
   # clip_profile: assets/Clip.mobileprovision        # signs the IPA's App Clip
 ```
 
-As senhas do keystore vêm de `NSGO_KEYSTORE_PASSWORD` e `NSGO_KEY_PASSWORD`. `-team` assina o pacote do iPhone. `-profile`, `-widgets-profile`, `-share-profile`, `-clip-profile` e `-macos-profile` substituem os perfis de provisionamento do aplicativo, da extensão de widget, da extensão de compartilhamento, do App Clip e da Mac App Store pela linha de comando. `-installer` substitui a identidade Mac Installer Distribution.
+- As senhas vêm do ambiente: `NSGO_KEYSTORE_PASSWORD`, `NSGO_KEY_PASSWORD` e `NSGO_CERTIFICATE_PASSWORD`.
+- `-team` assina um build de iPhone; `-profile`, `-macos-profile` e as outras flags `-…-profile` substituem os perfis.
+- Um app de Apple Watch compila como IPA só para o relógio; dê ao app do relógio seu próprio perfil com `sign.watch_profile`, ou use um perfil curinga.
 
-## Assinar pacotes Windows
+## Assinar pacotes do Windows
 
-O Authenticode identifica o publicador de um download Windows; o [SmartScreen verifica sua reputação separadamente](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation). `sign.certificate`, um `.pfx`, assina o executável, o companheiro de comando, os programas e bibliotecas que os recursos do aplicativo trazem, o instalador com seu desinstalador e o MSIX compilado para o canal Store; sua senha vem de `NSGO_CERTIFICATE_PASSWORD`. As assinaturas são feitas em Go, como o `signtool` as faz, de modo que um Mac as assina sem o Windows SDK:
+`sign.certificate`, um `.pfx`, assina o executável, suas bibliotecas, o instalador e o MSIX. A assinatura roda em Go, então um Mac assina builds do Windows sem o SDK do Windows:
 
 ```yaml
 sign:
@@ -28,24 +34,24 @@ sign:
   timestamp_url: http://timestamp.digicert.com  # the RFC 3161 server that timestamps them
 ```
 
-`sign.timestamp_url` usa por padrão o da DigiCert, e `none` deixa as assinaturas sem carimbo de data/hora, fazendo com que percam a validade quando o certificado expirar. Um certificado em um token de hardware ou em um serviço na nuvem assina por meio de um comando próprio, no qual `%1` é o arquivo a assinar e que a compilação executa para cada arquivo acima:
+Um certificado em um token físico ou serviço de nuvem assina pelo seu próprio comando, onde `%1` é o arquivo:
 
 ```yaml
 sign:
   sign_command: "signtool sign /fd sha256 /tr http://timestamp.digicert.com /td sha256 /a %1"
 ```
 
-`build` para se o comando tiver sucesso mas deixar o executável do aplicativo, o companheiro de comando, um recurso PE ou o executável de instalação sem uma assinatura Authenticode incorporada.
+A assinatura comprova o editor; a [reputação do SmartScreen](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation) se constrói à parte.
 
-O desinstalador dentro do instalador é assinado antes de ser incorporado, com o mesmo `sign.certificate` ou `sign.sign_command` do aplicativo e do instalador. `-certificate`, `-sign-command` e `-timestamp-url` definem essas opções pela linha de comando.
+## Notarizar
 
-## Autenticar (Notarize)
-
-Aplicativos baixados em um Mac abrem sem o aviso do Gatekeeper depois que a Apple os autentica. Assine com um Developer ID e nomeie as credenciais que o `notarytool` guarda no seu keychain:
+Apps de Mac notarizados abrem sem o aviso do Gatekeeper. Guarde suas credenciais uma vez:
 
 ```sh
 xcrun notarytool store-credentials hello --apple-id you@example.com --team-id ABCDE12345
 ```
+
+Depois assine com um Developer ID e nomeie-as:
 
 ```yaml
 sign:
@@ -53,4 +59,4 @@ sign:
   notarize: hello   # the keychain profile above; or -notarize hello
 ```
 
-`build` então assina com o hardened runtime, envia a imagem de disco, aguarda o veredito da Apple — alguns minutos — e grampeia (staples) o tíquete na imagem e no aplicativo; uma rejeição imprime o log da Apple. No CI, `NSGO_NOTARY_KEY`, `NSGO_NOTARY_KEY_ID` e `NSGO_NOTARY_ISSUER`, o arquivo `.p8`, o ID e o emissor de uma chave de API do App Store Connect, assumem o lugar do perfil. O hardened runtime nega o microfone, a câmera, os calendários e a localização a menos que o aplicativo os reivindique, o que `build` faz quando `apple.info` possui `NSMicrophoneUsageDescription`, `NSCameraUsageDescription`, uma descrição de uso de calendários ou lembretes ou uma descrição de uso de localização.
+`build` assina com o runtime reforçado, envia a imagem de disco, espera alguns minutos e grampeia o ticket. Na CI, defina `NSGO_NOTARY_KEY`, `NSGO_NOTARY_KEY_ID` e `NSGO_NOTARY_ISSUER` a partir de uma chave de API do App Store Connect. As descrições de uso em `apple.info`, como a do microfone, adicionam os entitlements de que o runtime reforçado precisa.

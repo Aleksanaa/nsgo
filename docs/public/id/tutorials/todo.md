@@ -1,26 +1,23 @@
 ---
-title: "Contoh: Aplikasi todo"
-description: Bangun aplikasi todo kecil langkah demi langkah, dengan signal, daftar, dan pengujian.
+title: "Contoh: Aplikasi daftar tugas"
+description: Bangun aplikasi daftar tugas kecil dengan sinyal, daftar, dan tes.
 group: Mulai
 order: 11
 ---
 
-Tutorial ini membangun aplikasi todo kecil: tambahkan item, centang, dan hapus. Tutorial ini memakan waktu sekitar sepuluh menit dan mengasumsikan [penyiapan](../getting-started.md) sudah dilakukan.
+Bangun aplikasi daftar tugas: tambah item, centang, hapus. Sekitar sepuluh menit, setelah [persiapan](../getting-started.md).
 
 ## Membuat aplikasi
 
 ```sh
-mkdir todo && cd todo
-go mod init example.com/todo
-go get github.com/nsgo-dev/nsgo
-go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo
-go tool nsgo init
-go tool nsgo dev
+nsgo init -module example.com/todo todo
+cd todo
+nsgo dev
 ```
 
-## Membangun aplikasi todo
+## Menulis aplikasi
 
-Aplikasi yang dihasilkan adalah penghitung. Ganti seluruh isi `app.go` dengan aplikasi ini:
+Ganti `app.go` dengan:
 
 ```go program height=480
 package main
@@ -141,25 +138,20 @@ func Root(cx *core.Scope) core.Node {
 }
 ```
 
-Simpan file tersebut dan aplikasi akan dimulai ulang. Ketik sebuah tugas, tekan **Add**, lalu centang tugas itu.
+Simpan, dan aplikasi dimulai ulang. Ketik tugas, tekan **Add**, lalu centang.
 
 ## Cara kerjanya
 
-**State adalah signal.** `items`, `draft`, dan `nextID` adalah signal. Signal menyimpan sebuah nilai dan melacak apa saja yang membacanya: saat `items` berubah, hanya teks dan baris yang membacanya yang diperbarui. `core.NewSignal` membandingkan nilai dengan `==`, sehingga slice menggunakan `core.NewSignalFunc` tanpa fungsi kesetaraan.
-
-**Pembaruan mengganti slice.** `items.Update` mengembalikan slice baru, sehingga identitas daftar dan key baris yang menentukan apa yang tetap di layar. `nextID` memberi setiap todo sebuah ID, dan `Key` milik `core.List` menggunakannya; tanpa key yang stabil, baris akan menggunakan kembali sel-selnya untuk item lain.
-
-**Layar adalah pohon kotak.** `Root` mengembalikan sebuah `core.View` dengan padding, gap, dan inset safe area. `FlexGrow: 1` dan `FlexShrink: core.Shrink(1)` membuatnya mengisi jendela dan tidak lebih, sehingga daftar yang panjang bergulir di dalamnya alih-alih melebarkannya melewati tepi jendela. Baris input mengatur `Direction: core.Row`; semua yang lain menggunakan kolom bawaan.
-
-**Input dikendalikan.** `draft.Get` adalah nilai field dan `draft.Set` menerima setiap perubahan. `OnSubmit` menambahkan tugas saat Return ditekan, dan `add` mengosongkan draft, sehingga field mengosongkan dirinya sendiri.
-
-**Daftar hanya membangun yang tampil.** `core.List` meminta `Count` baris dan membangun sebuah baris hanya saat baris itu mendekati layar. `Empty` tampil selama belum ada item, dan checkbox serta tombol hapus di setiap baris membawa ID todo-nya, sehingga sebuah tekanan tetap menemukan item yang benar setelah daftar berubah.
-
-**Tampilannya milik `ui`.** `ui.Text`, `ui.Input`, `ui.Button`, `ui.Checkbox`, dan `ui.IconButton` mengambil warnanya dari tema dan mengikuti mode terang dan gelap secara otomatis. `ui.ColorsOf(cx)` memberikan warna untuk bagian-bagian yang digambar aplikasi sendiri, dan `StyleFunc` mengikuti perubahan tema di tempat.
+- **Sinyal menyimpan state.** `items`, `draft`, dan `nextID` adalah sinyal. Saat satu berubah, hanya yang membacanya yang diperbarui. Slice butuh `core.NewSignalFunc`, karena `core.NewSignal` membandingkan dengan `==`.
+- **Pembaruan membuat slice baru.** `items.Update` mengembalikan slice baru, dan `id` setiap tugas adalah `Key` barisnya, sehingga baris tetap bersama item-nya.
+- **View ditata dengan flexbox.** `core.View` akar mengisi jendela dengan `FlexGrow: 1`; baris input mengatur `Direction: core.Row`.
+- **Input dikendalikan.** `draft.Get` adalah nilainya dan `draft.Set` menerima setiap perubahan. `OnSubmit` menambah tugas saat Return.
+- **Daftar hanya membangun baris yang terlihat.** `core.List` menanyakan `Count` dan membangun baris saat digulir masuk. `Empty` tampil saat belum ada baris.
+- **`ui` memberi tampilan.** Kontrolnya mengikuti tema, terang atau gelap. `ui.ColorsOf(cx)` memberi warna yang sama untuk apa yang digambar aplikasi sendiri.
 
 ## Mengujinya
 
-Pengujian yang dihasilkan menekan tombol penghitung, jadi ganti `app_test.go` dengan pengujian untuk aplikasi todo:
+Ganti `app_test.go` dengan:
 
 ```go
 package main
@@ -186,27 +178,22 @@ func TestAddCompleteAndDelete(t *testing.T) {
 }
 ```
 
-Pengujian memulai aplikasi tanpa tampilan (*headless*), menemukan elemen berdasarkan teks atau test ID-nya, dan bertindak seperti yang dilakukan pengguna. Jalankan dengan:
-
 ```sh
-go tool nsgo test
+nsgo test
 ```
 
-`TestMain` memberikan thread utama kepada platform saat pengujian berjalan di sebuah target, dan `go tool nsgo test -target ios_simulator` menjalankan pengujian yang sama di simulator dengan input native-nya.
+Tes menjalankan aplikasi tanpa jendela, menemukan elemen lewat teks atau test ID, dan bertindak seperti pengguna. `nsgo test -target ios_simulator` menjalankannya di simulator.
 
 ## Merilisnya
 
 ```sh
-go tool nsgo build
+nsgo build
 ```
 
-`build` menulis paket rilis untuk setiap target yang tercantum di `nsgo.yaml`, ke dalam `dist/<name>-<version>-<target>`: sebuah `.app`, sebuah `.ipa`, sebuah `.apk`, direktori Windows dan Linux, atau sebuah situs web. Semua yang akan dibagikan juga ditempatkan di `dist/releases`: image disk, program setup, paket Debian dan Arch, IPA, APK, situs, mini program, dan skrip yang memasang aplikasi dari rilis GitHub Anda. [Membangun dan mendistribusikan](../building/index.md) membahas installer, penandatanganan dan notarisasi, publikasi, ikon, widget, App Clip, dan App Store.
+Perintah ini mem-build rilis untuk setiap target di `nsgo.yaml`, ke `dist/`. Lihat [Build](../building/index.md) untuk installer, penandatanganan, dan toko.
 
 ## Selanjutnya
 
-- [Contoh: Aplikasi catatan](notes.md) dan [Contoh: Repositori GitHub populer](repos.md): dua aplikasi lagi, langkah demi langkah.
-- [Komponen dan state](../components.md): elemen, komponen, signal, dan region secara lebih mendalam.
-- [Tata letak](../layout.md) dan [Gaya dan tema](../styles.md): struktur dan tampilan layar.
-- [Daftar dan pengguliran](../lists.md): daftar panjang, header lengket, dan memuat lebih banyak.
-- [Pengujian](../testing.md): temukan kontrol, tekan, dan ambil tangkapan layar.
-- [Penyematan](../embedding.md): tempatkan aplikasi di dalam aplikasi lain.
+- [Aplikasi catatan](notes.md) dan [repositori GitHub populer](repos.md): dua aplikasi lagi.
+- [Komponen dan state](../components.md), [tata letak](../layout.md), dan [gaya](../styles.md).
+- [Pengujian](../testing.md).

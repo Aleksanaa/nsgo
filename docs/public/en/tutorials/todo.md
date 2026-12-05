@@ -1,11 +1,11 @@
 ---
 title: "Example: A todo app"
-description: Build a small todo app step by step, with signals, a list and a test.
+description: Build a small todo app with signals, a list and a test.
 group: Get started
 order: 11
 ---
 
-This tutorial builds a small todo app: add items, check them off and delete them. It takes about ten minutes and assumes the [setup](../getting-started.md).
+Build a todo app: add items, check them off, delete them. About ten minutes, after the [setup](../getting-started.md).
 
 ## Create the app
 
@@ -15,9 +15,9 @@ cd todo
 nsgo dev
 ```
 
-## Build the todo app
+## Write the app
 
-The generated app is a counter. Replace the whole of `app.go` with this app:
+Replace `app.go` with:
 
 ```go program height=480
 package main
@@ -138,25 +138,20 @@ func Root(cx *core.Scope) core.Node {
 }
 ```
 
-Save the file and the app restarts. Type a task, press **Add** and check it off.
+Save, and the app restarts. Type a task, press **Add** and check it off.
 
 ## How it works
 
-**State is signals.** `items`, `draft` and `nextID` are signals. A signal holds a value and tracks what reads it: when `items` changes, only the text and rows that read it update. `core.NewSignal` compares values with `==`, so a slice uses `core.NewSignalFunc` with no equality function.
-
-**Updates replace the slice.** `items.Update` returns a new slice, so the list's identity and the row keys decide what stays on screen. `nextID` gives each todo an ID, and `core.List`'s `Key` uses it; without a stable key, rows would reuse their cells for other items.
-
-**The screen is a tree of boxes.** `Root` returns a `core.View` with padding, a gap and the safe area's insets. `FlexGrow: 1` and `FlexShrink: core.Shrink(1)` make it fill the window and no more, so a long list scrolls inside it instead of stretching it past the window's edge. The input row sets `Direction: core.Row`; everything else is the default column.
-
-**The input is controlled.** `draft.Get` is the field's value and `draft.Set` receives each change. `OnSubmit` adds a task when Return is pressed, and `add` clears the draft, so the field empties itself.
-
-**The list only builds what shows.** `core.List` asks for `Count` rows and builds a row only when it nears the screen. `Empty` shows while there are no items, and each row's checkbox and delete button carry their todo's ID, so a press still finds the right item after the list changes.
-
-**The look is `ui`'s.** `ui.Text`, `ui.Input`, `ui.Button`, `ui.Checkbox` and `ui.IconButton` take their colors from the theme and follow light and dark automatically. `ui.ColorsOf(cx)` gives the colors for the pieces the app draws itself, and a `StyleFunc` follows a change of theme in place.
+- **Signals hold state.** `items`, `draft` and `nextID` are signals. When one changes, only what reads it updates. A slice needs `core.NewSignalFunc`, as `core.NewSignal` compares with `==`.
+- **Updates make a new slice.** `items.Update` returns a new slice, and each todo's `id` is its row's `Key`, so rows stay with their items.
+- **Views lay out as flexbox.** The root `core.View` fills the window with `FlexGrow: 1`; the input row sets `Direction: core.Row`.
+- **The input is controlled.** `draft.Get` is its value and `draft.Set` takes each change. `OnSubmit` adds the task on Return.
+- **The list builds only visible rows.** `core.List` asks for `Count` and builds rows as they scroll in. `Empty` shows when there are none.
+- **`ui` gives the look.** Its controls follow the theme, light or dark. `ui.ColorsOf(cx)` gives the same colors for what the app draws itself.
 
 ## Test it
 
-The generated test presses the counter's button, so replace `app_test.go` with a test of the todo app:
+Replace `app_test.go` with:
 
 ```go
 package main
@@ -183,13 +178,11 @@ func TestAddCompleteAndDelete(t *testing.T) {
 }
 ```
 
-The test starts the app headless, finds elements by their text or test ID, and acts as a user would. Run it with:
-
 ```sh
 nsgo test
 ```
 
-`TestMain` gives the platform the main thread when the tests run on a target, and `nsgo test -target ios_simulator` runs the same test in the simulator with its native input.
+The test runs the app headless, finds elements by text or test ID, and acts as a user. `nsgo test -target ios_simulator` runs it in the simulator.
 
 ## Ship it
 
@@ -197,13 +190,10 @@ nsgo test
 nsgo build
 ```
 
-`build` writes a release package for each target `nsgo.yaml` lists, into `dist/<name>-<version>-<target>`: an `.app`, an `.ipa`, an `.apk`, Windows' and Linux's directories, or a web site. Everything to hand out also lands in `dist/releases`: the disk image, setup program, Debian and Arch packages, IPAs, APKs, the site, mini programs, and scripts that install the app from your GitHub releases. [Building and shipping](../building/index.md) covers installers, signing and notarization, publishing, icons, widgets, App Clips and the App Store.
+This builds a release for each target in `nsgo.yaml`, into `dist/`. See [Building](../building/index.md) for installers, signing and stores.
 
 ## Next
 
-- [Example: A notes app](notes.md) and [Example: Popular GitHub repositories](repos.md): two more apps, step by step.
-- [Components and state](../components.md): elements, components, signals and regions in more depth.
-- [Layout](../layout.md) and [Styles and themes](../styles.md): the screen's structure and look.
-- [Lists and scrolling](../lists.md): long lists, sticky headers and loading more.
-- [Testing](../testing.md): find controls, press them and take screenshots.
-- [Embedding](../embedding.md): put the app inside another app.
+- [A notes app](notes.md) and [popular GitHub repositories](repos.md): two more apps.
+- [Components and state](../components.md), [layout](../layout.md) and [styles](../styles.md).
+- [Testing](../testing.md).

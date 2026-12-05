@@ -2,10 +2,10 @@
 title: Scroll
 description: The platform's scroll view, with paging, snapping, zoom and refresh.
 group: Components
-order: 59
+order: 49
 ---
 
-`core.Scroll` is the platform's own scroll view. Its children are laid out in a column, or a row with `Horizontal`, and it fills its container while the content scrolls.
+`core.Scroll` is the platform's own scroll view. It fills its container and its content scrolls.
 
 ```go preview=scroll/basic height=240
 core.Scroll{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
@@ -13,11 +13,11 @@ core.Scroll{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
 }}
 ```
 
-The padding goes on the content, not the scroll view, so the scroll bar stays against the edge. The scroll view shrinks to fit its parent unless its style says otherwise. Set `NoShrink` when it must keep its requested size while a sibling shrinks.
+Put padding on the content, so the scroll bar stays at the edge.
 
 ## Behavior
 
-`Behavior` chooses how it scrolls: `Paging`, `SnapToInterval` or `SnapToOffsets` with `SnapToAlignment`, a `DecelerationRate`, `NoBounces`, `ContentInset`, and the keyboard's rules.
+`Behavior` sets paging, snapping, bouncing and when the keyboard hides:
 
 ```go preview=scroll/paging height=240
 core.Scroll{
@@ -30,11 +30,13 @@ core.Scroll{
 }
 ```
 
-`HideIndicator` hides the platform's scroll bar and `Bar` draws the app's own. `MinZoomScale` and `MaxZoomScale` let pinches zoom; `NoPinchZoom` ignores them. `CenterContent` centers content smaller than the viewport.
+- `Horizontal` scrolls across.
+- `MinZoomScale` and `MaxZoomScale` allow pinch zoom.
+- `HideIndicator` hides the scroll bar; `Bar` draws your own.
 
-## Refresh and events
+## Pull to refresh
 
-`OnRefresh` makes the view refreshable; set `Refreshing` while the work runs. `PullValue` follows how far the content is pulled, for an indicator of the app's own, and `Behavior.RefreshIndicator` sets its height.
+Set `OnRefresh`, and `Refreshing` while the work runs:
 
 ```go
 refreshing := core.NewSignal(cx, false)
@@ -45,35 +47,18 @@ core.Scroll{
 }
 ```
 
-`OnScroll` reports the offset at most once a turn, or once per `ScrollEventThrottle`; `Stale` marks one from before the platform applied a scroll from code. `OnScrollDragStart`, `OnScrollDragEnd`, `OnMomentumStart`, `OnMomentumEnd` and `OnScrollEnd` bracket the user's gestures.
+## Scrolling from code
 
-`OffsetValues` follows the offset on the main thread, for a header that collapses without a commit per frame. `Ref` scrolls from code with `ScrollTo`, `ScrollToEnd` and `ZoomTo`, and the ref of any view inside brings it into view with `Reveal`, scrolling every scroll view around it:
+`Ref` scrolls with `ScrollTo` and `ScrollToEnd`. A view inside scrolls itself into view with `Reveal`:
 
 ```go
 row.Reveal(core.RevealOptions{Vertical: core.ScrollAlignCenter, Animated: true})
 ```
 
-`RevealBox` brings a box within the view into view instead, such as a word's box from a text's `TextRangeBoxes`, and `Margin` keeps room clear at the outermost scroll view's edges for a bar over it.
+`OnScroll` reports the offset; `OffsetValues` follows it each frame, for a header that collapses as you scroll.
 
-A view the keyboard moves the focus to scrolls into view by itself.
+`AnchorContent` keeps the reader's place when content is added above, as when older chat messages load.
 
-## Layout
+## Edges
 
-`Horizontal` scrolls across. `Behavior.ContentInset` puts room around the content that scrolls with it. For a page that fills the safe area, use `PaddingEnv` on the content, not on the scroll view.
-
-`AnchorContent` keeps what the user reads in place as content before it changes, as browsers' scroll anchoring does: after each layout the view scrolls by as much as the first view showing at its start moved, so older messages put before the others, in an `Each` keyed by message, leave the one read where it was. A `ScrollTo` in the same commit wins, and it does not look inside a `List`, another scroll view or zoomed content. It works the same on every backend.
-
-## Accessibility
-
-`Label` names the scroll area and `Role` says what it is, such as a list box. The platform's scroll gestures, keyboard scrolling and screen reader scrolling are kept; `Busy` reports a view that is still loading.
-
-## Platform
-
-Every backend uses the platform's scroll view, so flings, bounces, scroll bars and touch scrolling are native. Edge effects differ: macOS and iOS rubber-band, Android stretches, Windows and Linux stop, and the web follows the browser. `EdgeEffects` and `EdgeBar` add bars over the content where the app wants them. On iOS and Android phones and tablets, overflowing vertical and horizontal scroll views show a touch-draggable scroll handle along the active axis that scrubs across the full content range; short scroll views that fit without overflowing, zooming views, `Behavior.NoScroll`, `HideIndicator` and views using a custom `Bar` or `base.SetScrollbarTheme` hide it. In tests, `nsgotest.App.ScrollHandle` reports its viewport bounds and `DragAt` or `Touch` drags it directly. On Windows, the overlay indicator appears for wheel, touch, bar-drag and their momentum, not for app-owned `ScrollTo`, `ScrollBy`, reveals, insets or animations.
-
-## Related
-
-- [Lists and scrolling](../lists.md): the full guide to scrolling and lists.
-- [List](list.md): rows that recycle.
-- [Layout](../layout.md): paddings and the safe area.
-- The gallery's Scroll and Lists pages.
+Each platform keeps its own edge effect: a rubber band on macOS and iOS, a stretch on Android, a stop on Windows and Linux.

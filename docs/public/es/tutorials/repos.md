@@ -1,26 +1,23 @@
 ---
 title: "Ejemplo: repositorios populares de GitHub"
-description: Lista los repositorios de Go con más estrellas desde la API de GitHub, cargando en una goroutine con un indicador de carga, errores y reintento.
+description: Lista los repositorios Go con más estrellas, con carga, errores y reintento.
 group: Primeros pasos
 order: 13
 ---
 
-Este tutorial construye una aplicación que lista los repositorios de Go con más estrellas en GitHub. Cubre lo que toda aplicación que se comunica con un servidor necesita: una solicitud que no bloquea la pantalla, un indicador de carga, un error con reintento y una prueba que se ejecuta sin red. Asume la [configuración](../getting-started.md).
+Crea una app que liste los repositorios Go con más estrellas en GitHub. Muestra lo que necesita cualquier app que llama a un servidor: cargar sin congelar la pantalla, un indicador de carga, un error con reintento y una prueba sin red. Haz primero la [configuración](../getting-started.md).
 
-## Crea la aplicación
+## Crear la app
 
 ```sh
-mkdir repos && cd repos
-go mod init example.com/repos
-go get github.com/nsgo-dev/nsgo
-go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo
-go tool nsgo init
-go tool nsgo dev
+nsgo init -module example.com/repos repos
+cd repos
+nsgo dev
 ```
 
-## Escribe la aplicación
+## Escribir la app
 
-Reemplaza todo el contenido de `app.go`:
+Sustituye `app.go` por:
 
 ```go program height=480
 package main
@@ -125,21 +122,18 @@ func Root(cx *core.Scope) core.Node {
 }
 ```
 
-El indicador de carga se muestra mientras la solicitud está en curso, y luego la lista se rellena.
+Un indicador aparece mientras corre la petición y luego se llena la lista.
 
 ## Cómo funciona
 
-**La propia red de Go.** `net/http` funciona en todos los destinos, con la configuración de TLS y proxy del sistema, por lo que `fetch` es Go puro.
+- **Red con Go normal.** `net/http` funciona en todos los objetivos.
+- **Carga fuera de la goroutine de la pantalla.** `core.NewResource` ejecuta `fetch` en su propia goroutine y devuelve el resultado. Salir de la pantalla cancela la petición, y **Try again** llama a `Refetch`.
+- **El resultado son señales.** `repos.Get`, `repos.Err` y `repos.Loading` actualizan la pantalla durante la carga. `core.Show` alterna entre el indicador, el error y la lista.
+- **Las listas largas son baratas.** `core.List` solo construye las filas en pantalla.
 
-**Fuera de la goroutine del motor.** Los componentes y las señales pertenecen a la goroutine del motor, que nunca debe esperar a la red. `core.NewResource` ejecuta `fetch` en una goroutine propia y trae el resultado de vuelta al motor. Su origen es nil, por lo que carga una vez, y **Try again** llama a `Refetch` para cargar de nuevo. Solo cuenta la última carga: salir de la pantalla cancela la solicitud mediante `ctx`, y una respuesta tardía nunca reemplaza a una más reciente.
+## Probarla
 
-**Estado como señales.** `repos.Get`, `repos.Err`, `repos.State` y `repos.Loading` son señales, por lo que los enlaces que las leen siguen cada carga. `core.Show` muestra el indicador de carga mientras carga, y o bien el error con **Try again** o la lista, reconstruyendo solo esa parte cuando cambia su condición. Un reintento mantiene la última lista hasta que llega la nueva.
-
-**Una lista de cualquier longitud.** `core.List` construye solo las filas cercanas a la pantalla, con clave por el nombre del repositorio, de modo que un nuevo resultado reutiliza las filas de los mismos repositorios.
-
-## Pruébala
-
-La URL de la solicitud es una variable, por lo que una prueba la apunta a un servidor local con `httptest` y controla lo que responde la "red":
+La URL es una variable, así que la prueba la apunta a un servidor local:
 
 ```go
 package main
@@ -180,13 +174,13 @@ func TestRetriesAfterAFailure(t *testing.T) {
 ```
 
 ```sh
-go tool nsgo test
+nsgo test
 ```
 
-`WaitFor` espera hasta que la respuesta haya llegado y la pantalla la muestre.
+`WaitFor` espera hasta que la pantalla muestra la respuesta.
 
 ## Siguiente
 
-- [Servicios de plataforma](../networking.md): más sobre red, almacenamiento y archivos.
-- [Listas y desplazamiento](../lists.md): arrastrar para actualizar, ajuste (snapping) y listas largas.
-- [Ejecución y depuración](../debugging.md): observa cada actualización con `-trace`.
+- [Red](../networking.md)
+- [Listas y desplazamiento](../lists.md): tirar para actualizar y listas largas.
+- [Ejecución y depuración](../debugging.md)

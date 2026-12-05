@@ -1,11 +1,11 @@
 ---
 title: リスト
-description: 任意の数の行を表示領域分だけ構築し、選択とアクティベーションに対応するコンポーネント。
+description: 見える分だけを作る、任意の数の行と選択。
 group: コンポーネント
-order: 58
+order: 48
 ---
 
-`ui.List` はネイティブのスクロールビュー上に行を描画し、画面付近の行だけを構築しながら、選択、アクティベーション、およびキーボード操作に対応します。
+`ui.List` はネイティブのスクロールビューに行を表示し、画面に近い行だけを作ります。
 
 ```go preview=list/basic height=280
 ui.List{
@@ -19,9 +19,9 @@ ui.List{
 }
 ```
 
-## 行と識別子
+## 行
 
-`Count` は行数を指定し、`Row` は 1 行を構築します。`Key` は行に識別子を与えます。これにより、上方の行が追加・削除されても、残る行はそのセルと状態を保持します。行の追加、削除、並び替えが行われうる場合は、インデックスではなく ID を使用してください。インデックスはセルが別の行を表示するたびに追従するシグナルです。
+`Count` が行数、`Row` が 1 行を作り、`Key` が各行に識別子を与えます。行が動く可能性があるなら、インデックスではなく ID を使ってください。
 
 ```go
 ui.List{Count: count, Key: func(i int) any { return items[i].ID }, Row: func(cx *core.Scope, row core.ListRow) core.Node {
@@ -29,15 +29,13 @@ ui.List{Count: count, Key: func(i int) any { return items[i].ID }, Row: func(cx 
 }}
 ```
 
-`EstimatedSize` は行の想定される高さで、0 の場合は 50 ポイントになります。行ごとに異なる高さを持つこともでき、リストは構築した行を計測し、残りの行を推定します。
+行の高さはばらばらでもかまいません。`EstimatedSize` はまだ作られていない行の見積もりです。
 
-## レイアウト
+`Header`、`Footer`、`Empty` で行の周りに内容を足し、`Gap` と `Columns` で並べ方を決めます。
 
-`Header`、`Footer`、`Empty` は、行の前後や行が 0 件のときに表示するコンテンツを保持します。`Gap` は行の間隔を空け、`Columns` は行を横に並べて配置します。また、リストのパディングはコンテンツ側に適用されるため、スクロールバーは端にとどまります。リストには高さを指定するか、親要素いっぱいに広がるようにしてください。
+## 選択
 
-## 選択とアクティベーション
-
-`ui.List` は `ui.NewSelection(cx, multiple)` で作成した `Selection` を受け取ります。キー、ラベル、アクティベーション、およびキーボード操作がこれに連動します。Up、Down、Home、End でカーソルを移動し、Shift で選択範囲を拡張し、Mod+A ですべて選択し、複数選択では Space でトグルし、Enter またはダブルクリックで行をアクティベートします。
+`ui.NewSelection(cx, multiple)` で選択を作ります。矢印キーで移動し、Shift で広げ、Return かダブルクリックで `OnActivate` を呼びます。
 
 ```go preview=list/selection height=320
 selected := ui.NewSelection(cx, true)
@@ -50,25 +48,10 @@ ui.List{
 }
 ```
 
-`OnSelectionChange` は、押下、キー操作、または先行入力（typeahead）によって選択されている行が変更された後に実行され、アプリ自身が `Selection` を設定したときには実行されません。これにより、アプリが別の方法で開いたアイテムへ選択を移動させつつ、詳細ペインをユーザーの選択に追従させることができます。
-
-`TapSelects` を指定すると、スマートフォン上でのタップがアクティベーションではなく選択になります。`RowLabel` は支援技術が読み上げる内容であり、先行入力が一致判定に使う文字列でもあります。
+- `OnSelectionChange` はユーザーが選択を変えたときに実行され、アプリが変えたときは実行されません。
+- `TapSelects` はスマートフォンでタップを開くのではなく選択にします。
+- `RowLabel` はスクリーンリーダーとタイプアヘッドのために行に名前を付けます。
 
 ## 読み込みとスクロール
 
-`OnLoadMore` は末尾が近づくと、その行数に対して 1 回実行されます。`Ref` は `ScrollToIndexAt`、`ScrollToEnd`、`ScrollToIndex` でスクロールします。内部の素のリストである `core.List` には、さらに低レベルなユースケース向けに `OnLoadMoreAtStart`、チャット向けの `Inverted`、`StickyHeaderIndices`、`MaintainVisibleContentPosition`、`Viewport`、`ViewabilityConfig` も備わっています（[リストとスクロール](../lists.md)）。
-
-## アクセシビリティ
-
-リストは `Label` で名前が付けられた 1 つの list または listbox として扱われ、各行は行内のテキストまたは `RowLabel` を名前として持ちます。選択機能を持つリストはカーソル位置の行を報告し、キーボードでの移動に合わせて読み上げます。スクリーンリーダーが表示領域外へ移動すると、リストにその位置へのスクロールを要求し、到達した行が構築されます。
-
-## プラットフォーム
-
-ネイティブのスクロールビューと仮想化は、すべてのターゲットで同じように動作します。行は再利用されるため、行の状態は `Key` に追従させる必要があります。通常は、構築時の状態を行の中ではなくアプリ側に保持するのが原則です。
-
-## 関連項目
-
-- [リストとスクロール](../lists.md): スティッキーヘッダーや追加読み込みを含む完全なガイド。
-- [スクロール](scroll.md): 素のスクロールビュー。
-- [DataTable](../lists.md#テーブル): 多数の行と列を持つテーブル。
-- ギャラリーの List、Table、DataTable ページ。
+`OnLoadMore` は末尾に近づくと実行されます。`Ref` の `ScrollToIndex` と `ScrollToEnd` でスクロールします。詳しくは[リストとスクロール](../lists.md)を参照してください。

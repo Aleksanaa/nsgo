@@ -1,26 +1,23 @@
 ---
 title: "Örnek: Popüler GitHub depoları"
-description: GitHub API'sinden en çok yıldız alan Go depolarını listeleyin; bir goroutine üzerinde yükleme göstergesi, hatalar ve yeniden deneme ile yükleyin.
+description: En çok yıldız alan Go depolarını yükleme, hata ve yeniden deneme ile listeleyin.
 group: Başlarken
 order: 13
 ---
 
-Bu eğitim, GitHub'da en çok yıldız alan Go depolarını listeleyen bir uygulama oluşturur. Bir sunucuyla konuşan her uygulamanın ihtiyaç duyduklarını kapsar: ekranı engellemeyen bir istek, bir yükleme göstergesi, yeniden denemeli bir hata ve ağ olmadan çalışan bir test. [Kurulum](../getting-started.md) adımlarının tamamlandığını varsayar.
+GitHub'da en çok yıldız alan Go depolarını listeleyen bir uygulama oluşturun. Sunucu çağıran her uygulamanın ihtiyaç duyduklarını gösterir: ekranı dondurmadan yükleme, bir dönen gösterge, yeniden denemeli bir hata ve ağsız bir test. Önce [kurulumu](../getting-started.md) yapın.
 
-## Uygulamayı oluşturun
+## Uygulamayı oluşturmak
 
 ```sh
-mkdir repos && cd repos
-go mod init example.com/repos
-go get github.com/nsgo-dev/nsgo
-go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo
-go tool nsgo init
-go tool nsgo dev
+nsgo init -module example.com/repos repos
+cd repos
+nsgo dev
 ```
 
-## Uygulamayı yazın
+## Uygulamayı yazmak
 
-`app.go` dosyasının tamamını şununla değiştirin:
+`app.go` dosyasını şununla değiştirin:
 
 ```go program height=480
 package main
@@ -125,21 +122,18 @@ func Root(cx *core.Scope) core.Node {
 }
 ```
 
-İstek sürerken yükleme göstergesi görünür, ardından liste dolar.
+İstek sürerken bir gösterge döner, ardından liste dolar.
 
 ## Nasıl çalışır
 
-**Go'nun kendi ağ yetenekleri.** `net/http` her hedefte sistemin TLS ve proxy ayarlarıyla çalışır; bu yüzden `fetch` sıradan Go kodudur.
+- **Düz Go ile ağ.** `net/http` her hedefte çalışır.
+- **Ekranın goroutine'i dışında yükleme.** `core.NewResource`, `fetch`'i kendi goroutine'inde çalıştırır ve sonucu geri getirir. Ekrandan ayrılmak isteği iptal eder; **Try again** `Refetch`'i çağırır.
+- **Sonuç sinyallerdir.** `repos.Get`, `repos.Err` ve `repos.Loading`, yükleme ilerledikçe ekranı günceller. `core.Show`, gösterge, hata ve liste arasında geçiş yapar.
+- **Uzun listeler ucuzdur.** `core.List` yalnızca ekrandaki satırları oluşturur.
 
-**Motorun goroutine'inin dışında.** Bileşenler ve sinyaller motorun goroutine'ine aittir ve bu goroutine asla ağı beklememelidir. `core.NewResource`, `fetch`'i kendi goroutine'inde çalıştırır ve sonucu motora geri getirir. Kaynağı nil olduğundan bir kez yükler; **Try again** ise yeniden yüklemek için `Refetch` çağırır. Yalnızca en son yükleme geçerlidir: ekrandan ayrılmak isteği `ctx` üzerinden iptal eder ve geç gelen bir yanıt asla daha yenisinin yerini almaz.
+## Test etmek
 
-**Sinyal olarak durum.** `repos.Get`, `repos.Err`, `repos.State` ve `repos.Loading` sinyaldir; bu yüzden onları okuyan bağlamalar her yüklemeyi izler. `core.Show` yükleme sürerken yükleme göstergesini, ardından ya **Try again** ile birlikte hatayı ya da listeyi gösterir ve koşulu değiştiğinde yalnızca o kısmı yeniden oluşturur. Bir yeniden deneme, yenisi gelene kadar son listeyi korur.
-
-**Her uzunlukta bir liste.** `core.List` yalnızca ekrana yakın satırları, deponun adıyla anahtarlanmış olarak oluşturur; böylece yeni bir sonuç aynı depoların satırlarını yeniden kullanır.
-
-## Test edin
-
-İsteğin URL'si bir değişkendir; bu yüzden bir test onu `httptest` ile yerel bir sunucuya yönlendirir ve "ağın" ne yanıt vereceğini denetler:
+URL bir değişkendir; bu yüzden test onu yerel bir sunucuya yönlendirir:
 
 ```go
 package main
@@ -180,13 +174,13 @@ func TestRetriesAfterAFailure(t *testing.T) {
 ```
 
 ```sh
-go tool nsgo test
+nsgo test
 ```
 
-`WaitFor`, yanıt gelip ekran onu gösterene kadar bekler.
+`WaitFor`, ekran yanıtı gösterene kadar bekler.
 
 ## Sonraki adımlar
 
-- [Platform hizmetleri](../networking.md): ağ, depolama ve dosyalar hakkında daha fazlası.
-- [Listeler ve kaydırma](../lists.md): çekerek yenileme, yaslanma ve uzun listeler.
-- [Çalıştırma ve hata ayıklama](../debugging.md): her güncellemeyi `-trace` ile izleyin.
+- [Ağ](../networking.md)
+- [Listeler ve kaydırma](../lists.md): yenilemek için çekme ve uzun listeler.
+- [Çalıştırma ve hata ayıklama](../debugging.md)

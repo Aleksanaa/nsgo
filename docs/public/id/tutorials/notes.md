@@ -1,26 +1,23 @@
 ---
 title: "Contoh: Aplikasi catatan"
-description: Bangun aplikasi catatan dengan tumpukan navigasi, editor multibaris, dan catatan yang disimpan di perangkat.
+description: Bangun aplikasi catatan dengan tumpukan navigasi, editor, dan catatan yang disimpan di perangkat.
 group: Mulai
 order: 12
 ---
 
-Tutorial ini membangun aplikasi catatan: daftar catatan, halaman untuk menyunting satu catatan, dan catatan yang masih ada saat aplikasi dijalankan lagi. Tutorial ini mengasumsikan [penyiapan](../getting-started.md) sudah dilakukan.
+Bangun aplikasi catatan: sebuah daftar, halaman untuk mengedit catatan, dan catatan yang bertahan setelah dimulai ulang. Lakukan [persiapan](../getting-started.md) terlebih dahulu.
 
 ## Membuat aplikasi
 
 ```sh
-mkdir notes && cd notes
-go mod init example.com/notes
-go get github.com/nsgo-dev/nsgo
-go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo
-go tool nsgo init
-go tool nsgo dev
+nsgo init -module example.com/notes notes
+cd notes
+nsgo dev
 ```
 
 ## Menulis aplikasi
 
-Ganti seluruh isi `app.go`:
+Ganti `app.go` dengan:
 
 ```go program height=480
 package main
@@ -161,21 +158,18 @@ func listPage(cx *core.Scope, notes func() []note, open func(int), add func()) b
 }
 ```
 
-Tekan **+** untuk menambahkan catatan lalu ketik; baris pertamanya menjadi judulnya di daftar. Keluar dari aplikasi lalu jalankan lagi: catatannya masih ada.
+Tekan **+** dan ketik; baris pertama menjadi judul catatan. Mulai ulang aplikasi: catatan masih ada.
 
 ## Cara kerjanya
 
-**Tumpukan halaman.** `base.NewNav(cx, 0)` menyimpan tumpukan rute, di sini berupa ID catatan dengan `0` untuk daftar. `nav.Stack` membangun halaman untuk setiap rute dan tetap memasang halaman-halaman di bawahnya, sehingga daftar mempertahankan posisi gulirnya selama sebuah catatan terbuka. `Push` membuka catatan dan `Pop` kembali.
-
-**Halaman dengan header.** `ui.NavPage` memberi halaman latar belakang `ui` dan sebuah `ui.NavHeader` dengan judul, tombol kembali, dan tombol-tombolnya. Di iOS dan Android, sistem yang menggambar header, dengan gestur kembali dan transisinya sendiri; di tempat lain `ui` yang menggambarnya.
-
-**Penyimpanan di perangkat.** `cx.Storage()` adalah penyimpanan key-value milik aplikasi. `Root` membaca catatan satu kali saat mulai, dan `save` menuliskannya sebagai JSON setiap kali berubah. Penyimpanan ini menyimpan string; file yang ditulis aplikasi masuk ke `cx.DataDir()`.
-
-**Satu sumber kebenaran.** Setiap halaman membaca signal `notes` yang sama. `Value` milik editor membaca catatan, `OnChange` menyimpannya, dan `TitleFunc` milik header serta baris di daftar mengikuti signal yang sama, sehingga semuanya diperbarui selagi Anda mengetik.
+- **Tumpukan halaman.** `base.NewNav` menyimpan tumpukan rute: ID catatan, dengan `0` untuk daftar. `Push` membuka catatan, `Pop` kembali, dan daftar di bawahnya mempertahankan posisi gulirnya.
+- **Halaman dengan header.** `ui.NavPage` memberi halaman sebuah `ui.NavHeader` dengan judul, tombol kembali, dan aksi. iOS dan Android menggambar header secara native.
+- **Penyimpanan di perangkat.** `cx.Storage()` menyimpan string per kunci. Aplikasi membaca catatan saat mulai dan menyimpannya sebagai JSON setiap kali berubah. File disimpan di `cx.DataDir()`.
+- **Satu sinyal untuk semuanya.** Editor, judul header, dan baris daftar membaca sinyal `notes` yang sama, sehingga diperbarui saat Anda mengetik.
 
 ## Mengujinya
 
-Ganti `app_test.go`. `nsgotest.Storage` memulai aplikasi dengan penyimpanan yang sudah berisi data, seolah-olah aplikasi pernah dijalankan sebelumnya:
+Ganti `app_test.go`. `nsgotest.Storage` memulai aplikasi dengan data tersimpan, seolah sudah pernah berjalan:
 
 ```go
 package main
@@ -212,11 +206,10 @@ func TestSavedNotes(t *testing.T) {
 ```
 
 ```sh
-go tool nsgo test
+nsgo test
 ```
 
 ## Selanjutnya
 
-- [Contoh: Repositori GitHub populer](repos.md): mengambil data dari jaringan tanpa memblokir layar.
-- [Navigasi](../navigation.md): modal, menu, dan tab bar.
-- [Layanan platform](../services.md): file, berbagi, clipboard, dan lainnya.
+- [Repositori GitHub populer](repos.md): memuat dari jaringan.
+- [Navigasi](../navigation.md): modal, menu, dan bilah tab.

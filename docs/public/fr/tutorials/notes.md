@@ -1,26 +1,23 @@
 ---
 title: "Exemple : une application de notes"
-description: Créez une application de notes dotée d’une pile de navigation, d’un éditeur multiligne et de notes conservées sur l’appareil.
+description: Construire une application de notes avec une pile de navigation, un éditeur et des notes gardées sur l'appareil.
 group: Démarrer
 order: 12
 ---
 
-Ce tutoriel permet de créer une application de notes : une liste de notes, une page pour en modifier une et des notes toujours présentes au redémarrage de l’application. Il suppose que l’[installation](../getting-started.md) est effectuée.
+Construisez une application de notes : une liste, une page qui modifie une note, et des notes qui survivent à un redémarrage. Faites d'abord l'[installation](../getting-started.md).
 
-## Créer l’application
+## Créer l'application
 
 ```sh
-mkdir notes && cd notes
-go mod init example.com/notes
-go get github.com/nsgo-dev/nsgo
-go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo
-go tool nsgo init
-go tool nsgo dev
+nsgo init -module example.com/notes notes
+cd notes
+nsgo dev
 ```
 
-## Écrire l’application
+## Écrire l'application
 
-Remplacez tout le contenu de `app.go` :
+Remplacez `app.go` par :
 
 ```go program height=480
 package main
@@ -161,21 +158,18 @@ func listPage(cx *core.Scope, notes func() []note, open func(int), add func()) b
 }
 ```
 
-Appuyez sur **+** pour ajouter une note et saisissez du texte ; sa première ligne devient son titre dans la liste. Quittez l’application et relancez-la : les notes sont toujours là.
+Appuyez sur **+** et tapez ; la première ligne devient le titre de la note. Relancez l'application : les notes sont toujours là.
 
-## Comment ça fonctionne
+## Comment ça marche
 
-**Une pile de pages.** `base.NewNav(cx, 0)` maintient une pile de routes, ici des identifiants de notes avec `0` pour la liste. `nav.Stack` construit une page pour chaque route et garde les pages inférieures montées, afin que la liste conserve sa position de défilement lorsqu’une note est ouverte. `Push` ouvre une note et `Pop` revient en arrière.
-
-**Des pages avec en-tête.** `ui.NavPage` attribue à une page l’arrière-plan de `ui` et un `ui.NavHeader` comportant son titre, son bouton retour et ses boutons. Sur iOS et Android, le système dessine l’en-tête, avec son propre geste de retour et sa propre transition ; ailleurs, c’est `ui` qui le dessine.
-
-**Stockage sur l’appareil.** `cx.Storage()` est le stockage clé-valeur de l’application. `Root` lit les notes une fois au démarrage, et `save` les écrit au format JSON à chaque modification. Ce stockage contient des chaînes de caractères ; les fichiers écrits par l’application vont dans `cx.DataDir()`.
-
-**Une seule source de vérité.** Chaque page lit le même signal `notes`. Le champ `Value` de l’éditeur lit la note, `OnChange` l’enregistre, et `TitleFunc` de l’en-tête ainsi que la ligne de la liste suivent le même signal, de sorte qu’ils se mettent à jour au fil de la saisie.
+- **Une pile de pages.** `base.NewNav` garde une pile de routes : les ID des notes, avec `0` pour la liste. `Push` ouvre une note, `Pop` revient en arrière, et la liste garde son défilement en dessous.
+- **Des pages avec en-tête.** `ui.NavPage` donne à une page un `ui.NavHeader` avec titre, bouton retour et actions. iOS et Android dessinent l'en-tête nativement.
+- **Stockage sur l'appareil.** `cx.Storage()` garde des chaînes par clé. L'application lit les notes au démarrage et les enregistre en JSON à chaque changement. Les fichiers vont dans `cx.DataDir()`.
+- **Un seul signal pour tout.** L'éditeur, le titre de l'en-tête et la ligne de la liste lisent tous le même signal `notes`, et se mettent donc à jour pendant la saisie.
 
 ## La tester
 
-Remplacez `app_test.go`. `nsgotest.Storage` démarre l’application avec un stockage déjà renseigné, comme si elle avait déjà été exécutée :
+Remplacez `app_test.go`. `nsgotest.Storage` lance l'application avec des données enregistrées, comme si elle avait déjà tourné :
 
 ```go
 package main
@@ -212,11 +206,10 @@ func TestSavedNotes(t *testing.T) {
 ```
 
 ```sh
-go tool nsgo test
+nsgo test
 ```
 
-## Suite
+## Ensuite
 
-- [Exemple : dépôts GitHub populaires](repos.md) : récupérer des données sur le réseau sans bloquer l’écran.
-- [Navigation](../navigation.md) : fenêtres modales, menus et barres d’onglets.
-- [Services plateforme](../services.md) : fichiers, partage, presse-papiers et plus encore.
+- [Dépôts GitHub populaires](repos.md) : charger depuis le réseau.
+- [Navigation](../navigation.md) : modales, menus et barres d'onglets.

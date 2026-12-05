@@ -1,27 +1,28 @@
 ---
-title: Test etme
-description: Bir uygulamayı, bir kullanıcının kullandığı gibi, pencere olmadan veya yerel bir pencerede test edin.
+title: Test
+description: Bir uygulamayı kullanıcının kullandığı gibi, pencere olmadan veya yerel bir pencerede test edin.
 group: Araç zinciri
-order: 21
+order: 56
 ---
 
 ## Bir test
 
-`nsgotest` uygulamayı pencere olmadan başlatır. Bir test denetimleri metinlerine veya rollerine göre bulur ve onlar üzerinde bir kullanıcının yapacağı gibi işlem yapar:
+`nsgotest` uygulamayı pencere olmadan başlatır. Bir test denetimleri metin, rol veya test kimliğiyle bulur ve onları bir insan gibi kullanır:
 
 ```go
 func TestMain(m *testing.M) { nsgotest.Main(m) }
 
 func TestPress(t *testing.T) {
 	app := nsgotest.Start(t, Root)
+	before := app.Find("id:presses").Text
 	app.Press("text:Press me")
-	app.Find("text:Pressed 1 times")
+	if after := app.Find("id:presses").Text; after == before {
+		t.Fatalf("a press left the count at %q", after)
+	}
 }
 ```
 
-`TestMain`, testler bir hedef üzerinde çalıştığında ana iş parçacığını platforma verir.
-
-Bir paket süreç genelinde kurulum ve sökme gerektirdiğinde, bunları `MainFunc` içinde `m.Run` çağrısının çevresine yerleştirin; ertelenmiş temizlik, test süreci çıkmadan önce çalışır:
+`TestMain`, aynı testlerin gerçek platformlarda çalışmasını sağlayan `nsgotest.Main`'i çağırmalıdır. Testlerin çevresinde hazırlık ve temizlik için `MainFunc` kullanın:
 
 ```go
 func TestMain(m *testing.M) {
@@ -33,160 +34,104 @@ func TestMain(m *testing.M) {
 }
 ```
 
-`Main(m)`, `MainFunc(m.Run)` ifadesinin tek satırlık biçimidir. Bir hedef her testi kendi sürecinde çalıştırır; bu nedenle bu kurulum ve sökme, test süreci başına bir kez çalışır.
+Bir fonksiyonla başlatılan uygulama, `nsgo.Run(func(app *core.Scope) {...})`, `nsgotest.StartApp` ile test edilir. Bir ajan da sizin için [test kaydedebilir](debugging.md#test-kaydetmek).
 
-Kendi fonksiyonuyla çalıştırılan bir uygulama, `nsgo.Run(func(app *core.Scope) {...})`, `nsgotest.StartApp(t, fn)` ile test edilir; bu, fonksiyonu tıpkı `Run`'ın yaptığı gibi uygulamanın kendi kapsamında bir kez çalıştırır, böylece uygulama menüsü ve çıkış işleyicileri yerinde kalır. Masaüstü bir `nsgotest.Environment` ile uygulamanın ana görünümü, `nsgo.Run`'ın bir pencere açtığı yerde ana penceresinde gösterilir: macOS'ta ve bir uygulamanın fonksiyonu için Windows ile Linux'ta. Orada `desktop.CurrentWindow` ve `OnClosing` çalışır; `app.CloseWindow()` pencerenin kapatma düğmesinin isteğini gönderir ve pencerenin kapanıp kapanmadığını bildirir; tek başına bir işleyici ise çağrılıp `WindowClosing.Canceled()` ya da `OnQuitRequest` için `QuitRequest.Canceled()` okunarak test edilir. `app.RequestQuit(false)` bir kullanıcı çıkışı, `app.RequestQuit(true)` ise oturum kapatma gibi zorunlu bir çıkış gönderir. Her ikisi de pencere olmadan ve macOS, Windows ve Linux'ta çalışır ve onaylanan bir isteği `app.Quits` içinde sayar. `app` üzerindeki adımlar ana pencerede işlem yapar. `app.Opened`, uygulamanın açtığı pencereleri, panelleri ve tepsi görünümlerini, aralarında `Transparent` ve `SkipTaskbar` da olmak üzere, uygulamanın onları istediği biçimde listeler; `app.Window` ise ana pencerenin isteklerini `nsgotest.WindowRequest` değerleri olarak listeler. Bir boyut sınırını denetlemek için `nsgotest.WindowSetConstraints` ve isteğin `Constraints` alanını kullanın. Pencere olmadan, `app.Shares` paylaşım isteklerini dosyalar, metin ve bağlantı noktasıyla birlikte `nsgotest.Share` değerleri olarak kaydeder. `app.DropFiles` bir bırakma bölgesinin içindeki herhangi bir şeyi adlandırabilir: onu çevreleyen ve `OnFileDrop` taşıyan en yakın görünüm dosyaları alır. `app.OpenLinks("myapp://settings")`, uygulamanın kendi bağlantılarını pencere olmadan çalışan testlerde ve iOS ile Android hedeflerinde `desktop.OnOpenLinks` veya `mobile.OnOpenLinks`'e iletir. `app.ReceiveShare(mobile.SharedItem{Text: "https://example.com", MIME: "text/plain"})`, pencere olmadan çalışan testlerde ve iOS ile Android hedeflerinde bir paylaşımı `mobile.OnShared`'a iletir. Bir görünümün `Bounds()` değeri, `Ref.Bounds`'un bildirdiği gibi, pencerenin noktaları cinsinden çerçevesidir. Bir görüntü görünümünün `Image.Source` alanı görünümün gösterdiği kaynaktır; bu nedenle `app.Find("id:video").Image.Source.Version` ve onun `Pixels.Rect` alanı, piksellerin hangi karesinin ona hangi boyutta ulaştığını söyler. Pencere olmadan, `app.Press` sistem anahtarını (`ui.SwitchSystem`) bir hedefte olduğu gibi çevirir ve `app.Emit("id:switch", "change", true)` bir değeri doğrudan bildirir. `app.Navigate` ve `app.PostMessage`, bağlanmış ancak gizli olan bir web görünümüne, o yüklemeyi sürdürürken ulaşır. `View.Web`, web görünümünün kaynağının, ayarlarının ve gezinme politikasının bir `nsgotest.WebConfig` anlık görüntüsünü tutar. `View.WebCommands`, uygulamanın web görünümüne gönderdiği komutları kaydeder. Onun `Command` alanını `nsgotest.WebLoad` veya `nsgotest.WebSendInput` gibi değerlerle karşılaştırın.
+## Görünümleri bulmak
 
-Bağlanmış görüntü, giriş, kalıcı pencere (modal), ekran, kaydırma, video ve Resim içinde Resim ayarları `nsgotest` yapılandırma kayıtlarını kullanır. `View.Sticky`, `nsgotest.StickyCell` değerlerini tutar. Görüntü varyant eşlemeleri ve kaydırma listeleri, model bir toplu iş aldığında kopyalanır.
+| Seçici | Bulduğu |
+| --- | --- |
+| `text:Save` | O metni gösteren bir görünüm |
+| `id:save` | Bir görünümün `TestID`'si |
+| `role:header Inbox` | Adıyla bir rol |
+| `label:Delete` | Erişilebilir bir etiket |
+| `id:list >> text:Milk` | Başka bir eşleşmenin içindeki eşleşme |
 
-Açık pencereleri, panelleri ve tepsi görünümlerini, ana pencere ilk sırada olmak üzere açılış sırasına göre listelemek için `app.Surfaces()` kullanın. `app.Surface("title:Settings")`, `app.Surface("id:settings-root")` ve `app.Surface("index:1")` bunlardan birini geçerli başlığına, kök görünümünün test kimliğine veya o listedeki konumuna göre seçer. Bir seçici tam olarak bir açık yüzeyle eşleşmelidir.
+`app.Find` tek eşleşmeyi döndürür, `app.Exists` denetler, `app.Texts` metni listeler.
 
-macOS, Windows ve Linux hedeflerinde `app.Surface("id:palette").WindowState()`, yerleşme tamamlandıktan sonra gerçek yerel pencerenin `Frame`, `Visible` ve `Focused` değerlerini onun UI iş parçacığında okur. Bir `NoActivate` panelin gösterilmesinin klavyeyi olduğu yerde bıraktığını denetlemek için paneli ve özgün pencereyi karşılaştırın. Yerel konum kullanılamadığında, Wayland'de olduğu gibi, `Frame.Move` false olur. Pencere olmadan çalışan testler ve diğer hedefler bu adımı atlar; bu adım hiçbir zaman uygulamanın istediği konumu veya odağı onun yerine koymaz.
+## Adımlar
 
-Bir yüzey, `App`'in görünüm sorgularına, giriş ve hareket adımlarına, medya raporlarına, yakalamalarına, yeniden boyutlandırmasına ve beklemelerine sahiptir: örneğin `Exists`, `Texts`, `Enabled`, `Clear`, `Focus`, `Hover`, `RightClick`, `DropFiles`, `Resize` ve `Settle`. Bunlar o pencereyi seçer ve aynı `App` davranışını yeniden kullanır; beklemeler ve adımlar tüm uygulamayı yerleştirir. `Post`, grafik işini özgün uygulama üzerinden kuyruğa alır ve gönderimden önce seçili yüzeyin hâlâ açık olduğunu denetler. Uygulama genelindeki saatleri, hizmet fikstürlerini, menüleri ve uyarı yanıtlarını özgün `App` üzerinde tutun.
+- **Basmak ve yazmak**: `Press`, `DoublePress`, `LongPress`, `Type`, `Clear`, `Key("mod+a")`.
+- **İşaretçi**: `Hover`, `RightClick`, `Drag`, `DragTo`, `Pan`, `Pinch`, `Scroll`, `ScrollIntoView`.
+- **Odak**: `Focus`, ardından `Key("Return")`.
+- **Menüler ve uyarılar**: `ChooseMenu`, `ChoosePopup`; `Alerts()` uyarıları listeler ve `Answer` bir eylem seçer. Yanıtlanmayan bir uyarı iptal eylemini alır.
+- **Pencereler**: `Surfaces()` pencereleri, panelleri ve tepsi simgelerini listeler; `Surface("title:Settings")` birinde işlem yapar. `CloseWindow` ve `RequestQuit` kapatmayı test eder.
+- **Sistem**: `OpenLinks`, `ReceiveShare`, `DropFiles`, `DragFilesOut` ve uygulamanın yaptığı istekler, örneğin `app.Shares`.
+- **Oyun kumandaları**: `ConnectGamepad`, `SetGamepadButton` ve `SetGamepadAxis`.
+- **Uygulama tarafından**: `app.Post(fn)` kodu uygulamanın goroutine'inde çalıştırır.
 
-`Config`, açılış seçeneklerini bir `nsgotest.SurfaceConfig` olarak döndürür; bunlar `app.Opened` içinde de kaydedilir. `Screenshot`, `CapturePNG` ve `Capture` o yüzeyi yerel bir hedefte yakalar. `Close`, penceresinden `OnClosing` aracılığıyla kapanmasını ister ve kapanıp kapanmadığını bildirir. Kapanmış tanıtıcılar sorguları, adımları ve kuyruğa alınmış gönderileri başarısız kılar ve yüzey listesinden düşer; bir üst pencereyi kapatmak onun alt pencerelerini de kapatır. Aynı adımlar, her adımın olağan hedef desteğiyle, pencere olmadan ve macOS, Windows ve Linux test ana makinelerinde çalışır. Tek yüzeyli hedefler yalnızca ana yüzeylerini listeler.
+Her adım uygulama durulana ve animasyonları bitene kadar bekler.
 
-`app.Menu`, `app.DockMenu` ve `app.PopupMenu`, etiketleri, rolleri, işaret durumu ve iç içe öğeleriyle `nsgotest.MenuItem` anlık görüntülerini sunar. Bir öğeyi çağırmak için ilgili seçme adımını bir etiket yoluyla kullanın.
+### Sahteler
 
-`app.ClickTray("index:0", core.MouseButtonLeft)` veya `app.ClickTray("title:Tools", core.MouseButtonRight)`, pencere olmadan çalışan bir masaüstü testinde canlı bir tepsi simgesine yapılan tıklamayı bildirir. `ClickTrayIndex` ve `ClickTrayTitle` kolaylık biçimleridir. Test, platformun bildirdiği bir simge dikdörtgenini modellemeye ihtiyaç duyduğunda düğmeden sonra bir `core.Bounds` geçirin. Bu olmadan `Tray.ClickBounds` kullanılamaz. Ardından bir tepsi menüsü `ChoosePopup` için kullanılabilir hale gelir.
-
-`Drag`, işaretçi basıldığı yerden 8 noktadan fazla uzaklaştığında altındaki basmayı iptal eder. Aynı kural web için de geçerlidir; bu nedenle başlangıç görünümüne geri dönen bir sürükleme `OnPress`'i tetiklemez. `app.DragTo("id:source", "id:target")`, olağan dokunma yanıtlayıcısı üzerinden görünümlerin merkezleri arasında sürükler. Her iki görünümü de görünür tutun: adım sürükleme sırasında kaydırma yapmaz ve bir bırakma işleyicisini doğrudan çağırmaz. Bkz. [Sürükle ve bırak](drag-drop.md).
-
-`app.KeyCommands()`, geçerli odak ve görünür görünümlerle tetiklenebilen başlıklı klavye kısayollarını listeler. Pencere olmadan ve bir hedefte tuşu, başlığı ve grubu bildirir.
-
-`app.PressWith("id:row", core.Modifiers{Shift: true})` değiştirici tuşları tek bir basma boyunca basılı tutar; `PressAtWith(selector, core.Point{X: 20, Y: 10}, mods)` görünümdeki bir noktaya basar. `Shift`, `Control`, `Alt` ve `Platform` (Apple'da Command, diğer yerlerde Windows/Super tuşu), pencere olmadan ve yerel hedef girişi üzerinden `OnPressDown`, `OnPressUp` ve `OnPress`'e ulaşır. Yerel platform kuralları yine geçerlidir: macOS'taki Chrome, Control-tıklamayı bir bağlam menüsüne dönüştürür. Sonraki bir `Press` veya `PressAt` değiştirici tuş içermez. watchOS, klavye değiştirici girişi olmadığından değiştirici tuşlu basmaları reddeder.
-
-Hedef adımları, görünüm alanının bir kenarını örten yerel çubukların üzerinde kalan kaydırılmış bir denetimi, iç içe görünüm alanlarını ve kaydırma eksenlerini dikkate alarak görünür hale getirir. `PressAt`, adı verilen görünümün görünüm alanındaki noktaları kullanır. İşaretçi hedefleme, görünürlük ve kaydırma sınırları, iç içe veya kesirli ölçekler dahil olmak üzere kaydırma içeriğinin yakınlaştırmasını, pencere olmadan ve hedef modelinde hesaba katar. Bir görünümün `Bounds()` değeri, `Ref.Bounds`'un yaptığı gibi, dönüşümlerden önceki yerleşim çerçevesini korur.
-
-Uygulama işaretçiyi kilitledikten sonra `app.PointerDelta(dx, dy)` kilitli görünüme göreli hareket gönderir. Pencere olmadan çalışan testler bunu `nsgotest.Environment(core.Environment{CanLockPointer: true})` ile etkinleştirir. Escape, hem pencere olmadan çalışan hem de hedef testlerinde kilidi serbest bırakır.
-
-Bir basma bir metin alanını doğrudan adlandırabilir. Pencere olmadan ve her hedefte, basılan görünümün işleyicisinin alana odaklandığı durum da dahil olmak üzere, basmanın hemen ardından `app.Find("id:field").Focused` değerini okuyun.
-
-`app.SelectTab("id:tabs", 1)`, bağlanmış bir `mobile.TabBar`'ın ikinci öğesini seçer. iOS veya Android `Environment` ile pencere olmadan çalışır ve iOS ile Android hedeflerinde yerel sekme çubuğunu kullanır. Dizin sıfırdan başlar ve var olan bir öğeyle eşleşmelidir. Bunu telefon gezinmesi için kullanın; `Emit` model olaylarını bildirir ve yalnızca pencere olmadan çalışır.
-
-`app.Focus(selector)` bir alana bir dokunmanın yaptığı gibi ulaşır ve masaüstü veya web `Environment` içinde ya da bu hedeflerde, basılabilir veya `Focusable` bir görünüme Tab üzerinden ulaşır; böylece ardından gelen bir `app.Key("Return")` ona basar. Uygulamanın çağırdığı bir `Ref.Focus()` da Android, iPhone ve iPad'de etkin basılabilir veya `Focusable` görünümlere, yazılım klavyesi göstermeden odaklanır; yerel bir mobil testte `app.Post(ref.Focus)` kullanın ve odağı bekleyin. Mobil hedeflerde odak doğrulamaları yerel odak raporlarını izler; bu nedenle reddedilmiş bir istek pencere olmadan çalışan model üzerinden geçemez. `app.Focus` adımı, masaüstü ve web hedeflerindeki sıradan görünümler için yine Tab kullanır. Basılabilir bir görünüm, platformlarda olduğu gibi `OnPress`, `OnPressDown`, `OnPressUp` veya `OnLongPress`'ten herhangi birine sahiptir; onun üzerinde Return veya Space, işlediği aşağı, yukarı ve basma olaylarını gönderir; bu nedenle yalnızca `OnLongPress`'e sahip bir görünüm odağı alır ancak hiçbir tuş ona basmaz.
-
-Pencere olmadan çalışmalar, proje neyi hedeflerse hedeflesin varsayılan olarak telefon deyimini (idiom) kullanır; bu nedenle `cx.Env().Desktop()` false olur ve üzerine gelme ipuçları hiç gösterilmez. Bir masaüstü sunumunu test etmek için, ortamın geri kalanını, bir `Environment` seçeneğininki de dahil olmak üzere koruyarak `nsgotest.Idiom(core.IdiomDesktop)` geçirin. Klavye odağı deyimi değil, ortamın işletim sistemini izler.
-
-macOS hedef testlerinde test penceresi AppKit'in ekran boyutu kısıtlamasını yok sayar; bu nedenle `nsgotest.Size` ve `Resize`, görünür ekrandan daha uzun olsa bile istenen içerik boyutunu korur. iOS ve tvOS'ta `app.Resize(width, height)` test ana makinesinin `UIWindow`'unu yeniden boyutlandırır ve yerel yerleşimi bekler; her test kendi sahnesinin boyutunda başlar. Bu, içeriği farklı görünüm alanı boyutlarında denetler ancak Split View, Slide Over veya Stage Manager pencerelerini düzenlemez. Canlı otomasyon çalışan sahnenin boyutunu izler ve `Resize`'ı reddeder.
-
-Gerçek bir hedefte `nsgotest.Environment`; görünümü, yerel ayarı, metin boyutunu, azaltılmış hareketi, artırılmış kontrastı, zamanlanmış dokunsal geri bildirim desteğini, termal durumu, düşük güç modunu, oturum açma başlatma nedenini, öndeki uygulamayı ve platformun onu izleyip izlemediğini, cihazın adını ve modelini sabitler. Ekran listesini ve pencerenin geçerli ekranını, yenileme hızı dahil sabitlemek için `Displays`'i `DisplayID` ile ayarlayın. Geri kalanı hedefin kendisine ait kalır: işletim sistemi, deyimi, güvenli alanı ve sistem başlığı yükseklikleri. Bu nedenle `core.OSWindows` içeren bir `Environment`, `go tool nsgo test -target macos`'un uygulamayı Windows'taki gibi yerleştirmesini sağlamaz; o testi tüm `Environment`'ın uygulandığı pencere olmadan modda ya da `-target windows` ile çalıştırın. `nsgotest.Idiom` da aynı şekilde yalnızca pencere olmadan uygulanır. `nsgotest.Size` testin penceresini macOS, Windows, Linux ve web'de boyutlandırır; Android, iOS, tvOS ve watchOS cihazın ekranını korur. `-target macos` üzerinde uygulama, `Environment` olmadan, pencerelerini `nsgo.Run`'ın yaptığı gibi açar: bir kök görünüm veya `SetMainView`'in ayarladığı görünüm, `desktop.CurrentWindow` ve `OnClosing`'in çalıştığı ana pencerede gösterilir; bu pencere, `nsgotest.Size` onu boyutlandırmadıkça 480'e 640 noktada açılır ve adımlar, pencere olmadan olduğu gibi, onun üzerinde işlem yapar. Onu kapatmak, kapatma düğmesinden veya bir Close öğesinin kısayolundan, `OnClosing` işleyicilerine sorar; kapandıktan sonra üzerinde işlem yapılacak bir görünüm kalmaz ve uygulamanın son penceresi kapanırken istediği bir çıkış, testi sonlandırmak yerine `app.Quits` içinde sayılır.
-
-`app.Key("mod+a")` odaklanmış alanın metnini seçer; `mod+c`, `mod+x` ve `mod+v` ise, hiçbir bağlama tuşu almadığında ve hiçbir uygulama menüsü öğesi onu kısayol olarak taşımadığında, `app.Clipboard` ile kopyalar, keser ve yapıştırır. macOS, Windows veya Linux `Environment` içinde, hiçbir bağlamanın, odaklanmış görünümün veya alanın almadığı bir tuş, kısayolu olduğu etkin uygulama menüsü öğesini seçer; böylece `app.Key("mod+r")` bir menünün kısayolunun öğesine ulaştığını test eder: devre dışı bir öğe hiçbir şey almaz; bir alan odaktayken `NotInText` öğesi hiçbir şey almaz ve tuşunu kendisinden sonraki öğelerden de esirger; Linux'ta ise Control, Alt veya logo tuşu olmadan basılan bir tuşu hiçbir öğe almaz. Pencere olmadan, standart bir rolü olan ve `OnSelect` içermeyen, `app.ChooseMenu` veya kısayoluyla seçilen bir öğe, masaüstlerinin onunla yaptığını yapar: Close ana pencereyi `OnClosing` işleyicileri aracılığıyla kapatır, Quit `OnQuitRequest` işleyicilerine sorar ve onaylanan bir istek `app.Quits` içinde sayılır, Minimize, Zoom ve Toggle Full Screen ana pencerenin ortamının bildirdiği durumunu değiştirir; uygulamanın diğer pencereleri oldukları gibi kalır (`app.SetWindowEnvironment` herhangi bir pencerenin durumunu değiştirir) ve düzenleme rolleri odaklanmış alan üzerinde işlem yapar. Başka herhangi bir rol ve bir alandaki Undo veya Redo, tuşunu yutmak yerine adımı başarısız kılar; `-target` altında böyle bir öğe testi atlar. Pencere olmadan, masaüstü hedeflerinde ve web'de bir `KeyAlways` bağlaması Return, Backspace ve tümünü seçme tuşlarını alan işlem yapmadan önce alır; `KeyAuto` ve `KeyNotEditing` bunları odaklanmış alana bırakır. Android ve iOS test ana makineleri Backspace ve tümünü seçme için önceliği `KeyAlways` bağlamalarına verir; ardından Android Control kısayolları yerel düzenlemeye ulaşır ve iOS bağlanmamış tuşları yazılım klavyesi üzerinden yönlendirir. iOS'taki yazılım Return tuşu henüz tuşu önce tuş eşlemesine vermiyor ([#1351](https://github.com/nsgo-dev/nsgo/issues/1351)). Odaklanmış bir görünümün `OnKeyDown`'ı, tek başına bir değiştirici tuş (`app.Key("shift")`) da dahil olmak üzere `app.Key`'i ilk duyar ve onun tükettiği bir tuş, pencere olmadan ve masaüstü ile web hedeflerinde, hiçbir bağlamaya ulaşmaz. `app.Key` tam bir basmadır; bu nedenle görünümün `OnKeyUp`'ı tuşun ardından kalktığını duyar. `app.KeyDown` ve `app.KeyUp` tek bir tuşa basar ve onu ayrı olarak bırakır, hiçbir zaman bir tuş kombinasyonu değil: bir `KeyDown`'ın basılı tuttuğu değiştirici tuş, `KeyUp`'ına kadar ondan sonraki her tuşa katılır; böylece `app.KeyDown("shift")` ardından `app.Key("a")` Shift+A'ya basar ve basılı tutulmayan bir tuşun `KeyUp`'ı adımı başarısız kılar. Test sona erdiğinde hâlâ basılı tutulan tuşlar o anda, `-target` altında platform üzerinden bırakılır; böylece onların inişini duyan görünüm kalkışlarını da duyar ve hiçbiri sonraki teste basılı kalmaz. `core.KeysDown` ve `KeyHeld` bunların basılı tuttuklarını okur. `-target` altında watchOS bunları içeren bir testi atlar. `app.MouseDown`, `app.MouseDownAt`, `app.MouseDownWith`, `app.MouseDownAtWith` ve bunların `MouseUp` karşılıkları, beş fare düğmesinden herhangi birine (`core.MouseButtonLeft`'ten `core.MouseButtonForward`'a kadar) basar ve bırakır, `core.MouseButtonsDown` ve `core.MouseButtonHeld`'i günceller; `app.BlurWindow()` pencere odak kaybını taklit eder ve basılı tutulan tüm tuşları ve fare düğmelerini temizler.
-
-`KeyDown` ve `KeyUp` ayrıca Android'in yerel donanım tuşu yolunu ve HarmonyOS'un Go tuş köprüsünü de sürer. Android'de ve açıkça odaklanmış iPhone/iPad görünümlerinde `OnKeyDown`, bağlamalardan ve yerel etkinleştirmeden önce çalışır; tüketilen inişler yine `OnKeyUp` alır, bırakmalar özgün görünümlerinde kalır ve `core.KeysDown` yerel düzenleyicilerin dışında basılı tutulan tuşları izler. Android'in eşzamansız tüketme yanıtı kullanıcı arayüzünü yanıt verir durumda bırakır; odak kaybı, sökme veya iki saniye sonra eksik kalan bir yanıt, bekleyen tuşları yerel eylemlerini yeniden oynatmadan temizler. HarmonyOS bildirilen tuşları izler ve Go bağlamalarını bastırabilir, ancak ana makinesi hâlâ yerel düz görünüm odağından yoksundur ve eşzamansız köprüsünden döndükten sonra bir ArkUI eylemini bastıramaz.
-
-`app.KeyCode("KeyW")` fiziksel bir konuma basar; `KeyCodeDown` ve `KeyCodeUp` ise onu ayrı ayrı basılı tutar ve bırakır. Pencere olmadan çalışan bir testte başka bir düzeni denemek için `core.Environment.KeyCodeNames`'i, örneğin `map[string]string{"KeyW": "z"}` olarak ayarlayın; belirtilmeyen konumlar ABD düzenini kullanır. `-target` altında konumu, tarama kodu veya tuş kodu gibi, platformun kendi tuş olayı taşır; böylece sağdaki bir değiştirici tuş veya bir sayısal tuş takımı rakamı, soldakinden veya rakam sırasından ayrı okunur. macOS, Windows, Linux ve web'de tuşu platformun geçerli klavye düzeni adlandırır; bu nedenle `KeyW`, AZERTY'de `z`'dir; iOS, Android ve HarmonyOS ise ABD düzeninin oraya koyduğu tuşu bildirir. Hem `KeyDown` hem de `KeyCodeDown` tarafından basılı tutulan bir değiştirici tuş, ikisi de onu bırakana kadar basılı kalır. watchOS gibi bir konuma basamayan bir hedef testi atlar.
-
-`-target` altında `app.Select(selector, start, end)` yerel alanın seçimini taşır. Ofsetler UTF-16 birimleridir, metne göre kırpılır ve ters verilen uç noktalar sıraya konur. iOS ve Android kendi yerel metin girişi API'lerini kullanır; HarmonyOS alanın denetleyicisini kullanır ve seçim geri çağrısını bekler. `OnSelectionChange` normal şekilde çalışır ve test modeli o geri çağrı olmasa bile gerçek aralığı okur. macOS, Windows, Linux ve web tümünü seçme ve düzenleme oklarını kullanır; bu nedenle bu tuşları alan bir bağlama veya uygulama menüsü öğesi, onları adımdan alır. Ardından yazma ve yerel pano düzenlemeleri seçili aralık üzerinde işlem yapar; HarmonyOS'un test yazması bildirdiği yerel aralığı değiştirir, ancak test ana makinesi henüz yerel pano tuşlarını sürmez.
-
-Pencere olmadan çalışan Linux ve Android testleri, yükleyiciye geçirilen paket yollarını `app.Installs` içinde denetleyebilir. Benzetilmiş yükleyiciden bir hata döndürmek için `app.InstallPackage`'ı ayarlayın.
-
-`app.DoublePress(selector)`, platformun bir çift tıklamayı veya dokunmayı sayabilmesi için tek bir adımda iki basma gönderir. `app.Pan`, her ofset başlangıç noktasına göre olmak üzere hedefin sürükleme girişini kullanır. `app.Pinch` pencere olmadan çalışır ve macOS'ta, iOS simülatöründe, Android'de ve web'de platformun hareket yolunu sürer. iOS simülatöründe her ölçek iki dokunuş arasındaki mesafeyi ayarlar ve UIKit, bunlar tanıma eşiğini geçtiğinde bildirmeye başlar. Android'de dokunuşlar önce yerel tanıyıcıyı başlatacak kadar açılır, ardından istenen ölçekler boyunca hareket eder. Sıkıştırma girişi olmayan bir hedefte `Pinch`'e ulaşmak testin geri kalanını atlar ve hangi hedefin destekten yoksun olduğunu bildirir.
-
-`app.Orientation`, etkin `Scope.RequestOrientation` maskesini tutar. Uygulama olağan yönlendirme politikasını kullandığında sıfırdır.
-
-`app.NowPlaying()` uygulamanın son sistem medya yayınını veya yayın temizlendikten sonra nil döndürür. `app.MediaCommand(core.MediaCommand{Kind: core.MediaSeek, Position: 30 * time.Second})`, yayın üzerinden canlı işleyicisine bir komut gönderir. Pencere olmadan `nsgotest.Environment(core.Environment{NowPlaying: true})` kullanın ya da macOS hedefinde çalıştırın.
-
-## Pencere olmadan çizimler
-
-macOS'ta `nsgotest.PlatformTextEngine()`, pencere olmadan çalışan testlere CoreText ölçümlerini verir. Onu `nsgotest.TextEngine` üzerinden geçirin; başka yerlerde nil döndürür ve model yaklaşık ölçümlerini korur. Uygulamayı başlatmadan önce yazı tipi baytlarını `nsgotest.RegisterFont` ile kaydedin.
-
-`nsgotest.Render(app.Find("id:score").Drawing, core.Size{Width: 600, Height: 800}, 2)`, kaydedilmiş tuvali bir pencere açmadan sahipli bir `*image.RGBA` içine yeniden oynatır. Onu `image/png` ile kodlayın veya piksellerini karşılaştırın. Boyut noktalar cinsindendir, ölçek nokta başına pikseldir ve saydam çıktı 16 Mi pikselle sınırlıdır. Her ikisi de sonlu ve pozitif olmalıdır. Görüntüler 30 saniyelik bir süre sınırıyla eşzamanlı olarak yüklenir; animasyonlu görüntüler ilk karelerini kullanır ve hatalar bir hata döndürür. İşlemeden önce animasyon yuvalarını ve görünüm boyamalarını çözümleyin.
-
-Penceresiz işleme ve yazı tipi kaydı şu anda macOS'u destekler. Diğer hedefler `nsgotest.ErrNoPlayer` döndürür; yerel hedefteki `Screenshot` bundan bağımsız olarak kullanılabilir kalır.
-
-`View.Style` bir `nsgotest.ViewStyle`, `View.Animated` ise `nsgotest.AnimatedValues` kaydeder. `app.Animated(selector)` bağlı değerleri kaydedilmiş temel stile uygular. Efektler ve özel imleçler uygulama değeri kimliklerini korur; `Radii`, `Rounded`, `Rim` ve `Matrix` aynı geometri politikalarını korur.
-
-`app.Find(selector).Kind` bir `nsgotest.ViewKind`'dır; bir testin bağlanmış görünüm biçimini incelemesi gerektiğinde onu `nsgotest.KindText`, `KindInput`, `KindCanvas` veya `KindGPU` gibi sabitlerle karşılaştırın.
-
-Pencere olmadan çalışan GPU testleri, bir pencerenin yazılım GPU pikselleri için `app.Surface("title:Inspector").GPUReadPixels("id:viewport")` kullanabilir. `Surface.TriggerGPUDeviceLost` ve `Surface.RestoreGPUDevice`, o pencerenin piksel oranını kullanarak o pencerede kayıp ve kurtarmayı taklit eder. Görünüm kimlikleri pencereler arasında tekrarlansa bile cihazlar ve geri okuma geri çağrıları ayrı kalır; `app.GPUFrames()` tüm uygulama genelindeki gönderimleri kaydeder. Bu yardımcılar pencere olmadan çalışan yazılım GPU modeli üzerinde işler.
-
-`nsgotest.UpdaterState(core.UpdaterState{...})`, pencere olmadan ve yerel hedeflerde, güncelleyici yeteneğini ve tercihlerini ilk işlemeden önce hazırlar. Her denetim sonucunu sağlamak için `app.Update`'i ayarlayın; tercih değişiklikleri bir güncelleme akışıyla iletişim kurulmadan modellenir.
-
-Pencere olmadan çalışan testler `app.EditMenu` ve `app.EditMenuItems()`'ı inceler, sunulan bir eylemi `app.ChooseEditAction(core.EditCopy)` ile seçer ve `app.CloseEditMenu()` ile kapatır. Yapıştırma testin panosunu kullanır. `app.LongPressAt(selector, point)` belirli bir noktayı basılı tutar; pencere olmadan `app.Touch(selector, point).Hold(duration)`, parmak kalkmadan önce bir uzun basma tetikler ve sonraki bir `Move`'un seçim taramalarını denemesine olanak tanır. Menü kayıtları ve eylem seçimi davranışı modeller; sistem araç çubuğunu doğrulamak için yerel kabul testini kullanın.
-
-`View.Props`; kimliğin, erişilebilir adların ve durumların, eylemlerin ve odak ile işaretçi ayarlarının bir `nsgotest.ViewProps` anlık görüntüsüdür. `HelpText`, `HasAction`, `ActionList` ve `FocusStop` onun politikalarını sunar; etiket kimlikleri, eylemler ve dalga (ripple) ayarları bağlanmış değerlerden kopyalanır.
-
-## Widget'lar ve Live Activities
-
-`nsgotest.Widgets(true)`, uygulamanın `widget.Update` ile yayımladıklarını kaydeder. Her tür için en son zaman çizelgesini `app.Widgets()` ile okuyun. Tarihi olmayan bir giriş uygulamanın duvar saati zamanını alır. `widget.Available()`'ı false yapmak ve güncellemelerin `widget.ErrNoWidgets` döndürmesini sağlamak için `nsgotest.Widgets(false)` kullanın.
-
-`nsgotest.LiveActivities(true)` başlatmaları, güncellemeleri, uyarıları ve bitişleri kaydeder. `app.LiveActivities()`, etkinlikleri içerik değişiklikleri ve varsa son içerikleriyle birlikte başlatma sırasına göre döndürür. Başlatmaların `widget.ErrActivitiesDisabled` döndürmesini sağlamak için `nsgotest.LiveActivities(false)` kullanın. Bu seçenekler, yerel bir hedefte de dahil olmak üzere, test için ilgili süreç genelindeki hizmeti devralır. Bu hizmetleri çağıran testleri sırayla çalıştırın.
-
-Pencere olmadan çalışan testler oyun kumandalarını `app.ConnectGamepad(id, name)`, `app.SetGamepadInfo(id, family, vendorID, productID, canRumble)`, `app.DisconnectGamepad(id)`, `app.SetGamepadButton(id, btn, value)` ve `app.SetGamepadAxis(id, axis, value)` ile taklit eder: bağlanma, bilgi güncellemeleri ve bağlantı kesme yerleşir ve `gamepad.Pads`'i okuyan kapsamları yeniden işler; düğme ve eksen güncellemeleri ise `gamepad.State` için sonraki karede etkili olur. `app.GamepadRumbles()` ve `app.LastGamepadRumble(id)`, kaydedilmiş `gamepad.RumbleEvent` başlatma ve durdurma komutlarını inceler. `-target` altında testi atlarlar.
-
-`app.FindMounted("id:tab-bar").TabBadge(index)`, pencere olmadan çalışan ve hedef testlerinde yerel bir sekmenin metin veya nokta rozetini döndürür. Çizilmiş bir `ui.TabShell` sekmesinde `Props.Value.Text`, rozet için duyurulan değerdir.
-
-## Testleri çalıştırma
-
-```sh
-go tool nsgo test
-```
-
-`test` her test için bir satır yazdırır. `-run`, `go test`'inki gibi testleri seçer; `-run 'TestGallery/dark-home'` gibi alt testler de dahildir. Bir hedefte `-timeout` test başına süre sınırını ayarlar (varsayılan olarak üç dakika; `0` onu devre dışı bırakır) ve sonuç bu süre sınırına ulaşıldığını bildirir. Bir simülatörde veya telefonda, `TestMain`'i `nsgotest.Main`'i çağıran bir testin süre sınırı test ana makinesi başladığında başlar; böylece yavaş bir uygulama açılışı ondan sayılmaz; açılışın kendine ait beş dakikalık bir sınırı vardır ve bu sınıra ulaşmak testi bir açılış zaman aşımı olarak başarısız kılar. Tüm alt testleri atlanan bir test atlanmış sayılır. `-junit report.xml` her atlamanın nedenini koruyan bir JUnit raporu yazar, `-trace` her adımın bağlama öğelerini ve işleme sürelerini yazdırır ve `-bench` bunun yerine kıyaslamaları çalıştırır, sonuç başına bir satır. Pencere olmadan çalışmalar `--` sonrasındaki bayrakları `go test`'e iletir; hedef çalışmaları aşağıdaki çalışma zamanı bayraklarını kabul eder. Derleyici hataları, pencere olmadan bir çalışma testlerini yalnızca `-- -c` ile derlediğinde bile konsolda ve JUnit raporunda görünür.
-
-Bir kütüphane veya modülün kökü gibi `nsgo.yaml` içermeyen bir dizin verildiğinde `test`, altındaki her paketi alır; bir dizin, Go'nun kalıplarında olduğu gibi `/...` ile de bitebilir. Tek bir dizin alır ve ikincisinde bir hatayla durur: birkaçını test etmek için ona bunların üstündeki bir dizini verin ya da her biri için bir kez çalıştırın. `go tool nsgo check` paketleri aynı şekilde alır ve onları denetler (vet).
-
-Testler reaktif grafik sahipliğini denetler: sinyallere ve kapsamlara uygulamanın goroutine'inde erişin ve çalışanlardan `cx.Post` kullanın. Uygulama boştayken başka bir goroutine'den gelen bir çağrı, bir `Scope.Post` tanılamasıyla panik yapar; geri kalanını `-race` yakalar. Dahili motor panikleri testleri yine başarısız kılar; yayımlanmış bir uygulamada etkilenen motoru durdurur ve yığınını ana makineye bildirir. Geliştirme derlemeleri de sahipliği denetler; sürüm derlemeleri denetimi atlar; WebAssembly geliştirme ve test derlemeleri goroutine kimliği doğrulamasını atlar, çünkü tarayıcı geri çağrıları tarayıcının yönettiği bir goroutine'de devam edebilir; diğer test denetimleri orada yine çalışır.
-
-`app.Post(func() { state.Set(value) })`, bir sonraki adım veya bekleme yerleşirken işi uygulamanın grafik goroutine'inde kuyruğa alır: pencere olmadan test goroutine'i, bir hedefte motor goroutine'i. Onu bir testten veya taklit edilmiş bir çalışandan çağırın, ardından ortaya çıkan görünümleri okumak için `app.Settle()` veya bir bekleme kullanın. Fonksiyon daha fazlasını gönderebilir; bunları aynı adım çalıştırır; fonksiyon adım atmaz ve `t.Fatal` çağırmaz, çünkü bir hedefte test goroutine'inin dışında çalışır.
-
-Pencere olmadan `cx.ReadAsset` projenin `resources/` dizinini okur. `-target` altında test için paketlenmiş kaynakları okur.
-
-Ardından her adım saati, en fazla 2 saniye boyunca, biten animasyonlar bitene ve her stil geçişi kendi `OnTransitionEnd`'ini çalıştırana kadar birer kare ilerletir; bir hedefte, platform animasyonlarını kendisi çalıştırdığından, yalnızca geçişler için: `EndingStyle` üzerinden kapanan bir iletişim kutusu veya açılır pencere, `app.Press` döndüğünde gitmiş olur. Onlara yol üzerinde bakmak için `nsgotest.ManualFrames()` ile başlayın; o durumda yalnızca `app.Advance` saati ilerlettikçe ilerlerler.
+- `nsgotest.NewHTTPTransport`, pencere olmadan ve web'de HTTP isteklerini süreç içinde yanıtlar.
+- `nsgotest.Storage` kayıtlı verilerle başlar; `nsgotest.Environment` platformu, görünümü, deyimi ve daha fazlasını ayarlar; `nsgotest.Locale` ve `nsgotest.Idiom` tek bir şeyi ayarlar.
+- Penceresiz çalıştırmalar telefon deyimini kullanır; masaüstü yerleşimleri için `nsgotest.Idiom(core.IdiomDesktop)` geçirin.
 
 ## Zaman
 
-Pencere olmadan ve bir hedefte uygulama, 2026-01-01 00:00 UTC'de başlayan ve yalnızca test onu ilerlettikçe ilerleyen bir `core.ManualClock` olan `app.Clock` üzerinde çalışır. `app.Advance(d)` onu `d` kadar ilerletir; her zamanlayıcıyı vadesi geldiğinde çalıştırır ve uygulama birini beklerken, bir ekranın yaptığı gibi, her kare aralığında bir ekran karesi çalıştırır. `app.FastForward(d)`, bir süre kapalı kalıp açılan bir dizüstü bilgisayar gibi ileri atlar: yol üzerinde vadesi gelen her zamanlayıcı sonda bir kez çalışır, bir ekran karesi de öyle. Pencere olmadan çalışan bir testte benzetilmiş ekran hızında geri çağrılar, yüzeyin `SetPreferredFrameRate` ayarına da uyar.
+Uygulama, 2026-01-01'de başlayan ve yalnızca test ilerlettiğinde ilerleyen bir test saatinde çalışır. `app.Advance(d)` zamanlayıcıları vakti geldikçe çalıştırır. `app.FastForward(d)` ileri atlar.
 
-Uygulama bu saati `cx.Now()` ile, gösterdiği tarihi ise `cx.WallTime()` ile okur; bu nedenle bir hareketin hızı veya bir çift dokunmanın penceresi gibi kendisinin ölçtüğü süreleri bunlarla ölçün. `time.Now()` ve `time.Sleep` sistemin saatini izler ve `Advance` onu ilerletmez: `time.Now()` ile süre ölçen bir uygulama testin ilerlettiği zamanı kaçırır ve bir testteki `time.Sleep` onu yalnızca yavaşlatır. Bir yanıttan sonraki bir `cx.Post` gibi başka bir goroutine'den gelen işi, zaman aşımları gerçek zamanı sayan `app.WaitFor`, `app.WaitForGone` veya `app.WaitUntil` ile bekleyin.
+- Uygulamada zamanı `time.Now()` yerine `cx.Now()` ve `cx.WallTime()` ile alın; böylece testler onu kaydırabilir.
+- Diğer goroutine'lerin işini `app.WaitFor`, `WaitForGone` veya `WaitUntil` ile bekleyin; zaman aşımları gerçek zamandır.
+- `nsgotest.WallTime(t0)`, ona bağlı ekranlar için bugünün tarihini ayarlar.
+- `nsgotest.ManualFrames()`, animasyonları `Advance` ile yarı yolda inceleyebilmeniz için durdurur.
 
-Pencere olmadan bu beklemeler, denetimler arasında saati birer kare ilerletir. Bir bekleme sırasında saati sabit tutmak için `nsgotest.ManualFrames()` ile başlayın. Bir hedefte beklemeler, platform kendi animasyonlarını çalıştırırken uygulamayı yerleştirir; saati denetimler arasında, bir adımın yaptığı gibi, yalnızca bir stil geçişi kendi `OnTransitionEnd`'ini beklerken ilerletir.
-
-Bugün vadesi gelenler gibi tarihe bağlı bir ekran `nsgotest.WallTime(t0)` ile başlar: ilk işlemenin `cx.WallTime()` değeri, kendi konumunda `t0`'dır ve zamanlayıcılar saatin kendi zamanında çalışmayı sürdürür. `nsgotest.Clock(c)` uygulamayı testin kendisine ait bir saatte çalıştırır; böylece uygulamanın dışındaki kod da onu paylaşır; uygulamanın zamanlayıcıları `c.Advance` onu ilerlettikçe tetiklenir. `nsgotest.Measure()` ile başlatılan bir hedefteki ölçüm ise, aşağıda açıklandığı gibi, uygulamayı bunun yerine sistemin saatinde çalıştırır.
-
-Hiçbir adımın sağlamadığı pencere olmadan bir platform raporu için `app.Report(nsgotest.Event{Kind: nsgotest.EventPress, ID: view.ID})` çağırın. Rapor kendi dilimlerini, gezinme durumunu ve isteğe bağlı `nsgotest.TouchGeometry` anlık görüntüsünü kopyalar; `Data` testin yerel yükünü korur.
-
-## Bir platformda çalıştırma
-
-Testler, platformun kendi girişiyle gerçek bir pencerede çalışır. Keşif, aksi halde taşınabilir olan paketlerdeki yalnızca hedefe özgü test dosyaları da dahil olmak üzere, hedefin derleme etiketlerini izler:
+## Testleri çalıştırmak
 
 ```sh
-go tool nsgo test -target macos
+nsgo test
 ```
 
-macOS'ta test pencereleri, test ana makinesinin dışından gelen fare, klavye ve izleme dörtgeni girişini yok sayar; bu nedenle bir test takımı çalışırken makineyi kullanmak onun sahnelerini değiştirmez. Testin kendi adımları yine çalışır.
+- `-run` testleri seçer; `-failfast` ilk hatada durur.
+- `-junit report.xml` bir rapor yazar; `-trace` her adımın güncellemelerini yazdırır.
+- `-bench` kıyaslamaları çalıştırır; `-json`, `go test` çıktısını aktarır.
+- `nsgo test . ./cmd/...` paket desenleri alır; desen yoksa altındaki her şeyi test eder.
+- `--`'den sonraki bayraklar `go test`'e gider: `nsgo test ./pkg -- -count=3`.
+- `nsgo test ./pkg -fuzz FuzzX -fuzztime 3s` ile fuzz testi yapın.
 
-Test pencereleri testin tuşlarını uygulamayı etkinleştirmeden alır; böylece üzerinde çalıştığınız uygulama önde kalır. AppKit, başka bir uygulama etkinken bir alanın tıklamasını reddedebilir. `Focus` ve `Type` bu reddi tanılar. `go tool nsgo test -target macos -activate`, test uygulamasının bir alana tıklamadan veya tuşlara basmadan önce etkinleşmesine ve klavyeyi almasına izin verir. Kilidi açık bir masaüstü oturumu ve `github.com/nsgo-dev/nsgo`'yu içe aktaran (boş bir içe aktarma yeterlidir) ve `TestMain`'den `nsgotest.Main` veya `nsgotest.MainFunc` başlatan testler gerektirir.
+Sinyallere ve kapsamlara yalnızca uygulamanın goroutine'inden dokunun; çalışanlardan `cx.Post` kullanın. Testler ihlalleri yakalar.
 
-Temizlik, açık bırakılmış yerel bağlam menülerini kapatır; böylece bunlar sonraki alt testin ilk tıklamasını veya tuşunu alamaz. macOS'ta bir WindowServer yakalaması, test penceresinin açık yerel açılır penceresini pencerenin sınırlarına kırpılmış olarak içerir; diğer pencereler hariç tutulur.
+## Bir platformda çalıştırmak
 
-Yerel bir `WebView` içindeki güvenilir olaylar için `Env.CanSendInput`'u denetleyin ve girişi uygulamanın grafiği üzerinde gönderin: `app.Post(func() { page.SendInput(core.WebClick(12, 16)) })`. Tıklamadan önce sayfanın hazır olduğunu onaylamasını bekleyin ve `core.WebText` ile yazmadan önce odaklanın. Linux, X11 ve XTest gerektirir; test ana makinesi fiziksel girişi reddetmeyi sürdürürken bu betikli olayları kabul eder.
+Aynı testler, platformun kendi girişiyle gerçek bir pencerede çalışır:
 
-Hedefler `macos`, `windows`, `linux`, `web` (Chrome, Chromium veya Edge'de), `ios` (bağlı bir iPhone'da; birden fazla varsa `-device` onu adlandırır; Xcode'un son kullandığı ekiple ya da `-team`'in ekibiyle imzalanır), `ios_simulator`, `tvos_simulator` (kumandanın okları, seçme düğmesi olarak Return ve Menu olarak Escape), `watchos_simulator` ve `android` ya da `all`'dur. Her test kendine ait bir süreçte çalışır. `app.Capture()` geçerli pikselleri bir `image.Image` olarak, `app.CapturePNG()` ise PNG baytlarını döndürür; her ikisi de pencere olmadan testi atlar. macOS'ta bunlar, Core Animation'ın gölgeleri, maskeleri, filtreleri, animasyonları ve imleç dahil olmak üzere WindowServer'ın birleştirdiği haliyle penceredir; pencereyi yakalayamadığında, aralarında simge durumuna küçültülmüş veya başka bir Space'te olan bir pencere de bulunmak üzere, görünüm bunun yerine kendisini bunlar olmadan AppKit aracılığıyla çizer ve ilk seferde bunu günlüğe yazar. NSGo her iki macOS yakalama yolunu da kodlamadan önce sRGB'ye dönüştürür. iOS ve tvOS da sRGB olarak yakalar; böylece bu hedeflerdeki piksel değerleri ekranın Display P3 kullanıp kullanmadığına bağlı değildir. Android, gölgelendirici yüzeyleri dahil işlenmiş pencereyi yakalar. `app.Screenshot("en/library")` bir ekran görüntüsünü `.nsgo/test/screenshots/<target>/en/library.png` olarak, `macos` üzerinde `.nsgo/test/screenshots/macos/en/library.png` olarak kaydeder; adlar boşluk içerebilir ancak mutlak olamaz veya `..` içeremez. `-screenshots dir` bunları bunun yerine çalışma dizinine göreli bir yol olan `dir` altına kaydeder. Bir cihazın günlüğünün düşürdüğü veya bir kısmını kestiği bir ekran görüntüsü, bir dosya yazılmadan önce testi başarısız kılar ve yolunu daha önceki birinin aldığı bir ekran görüntüsü kendi testini başarısız kılar. `-fps`, performans izleyicisinin okumalarını `macos`, `windows`, `linux`, `ios_simulator` ve `web` üzerinde her saniye, `android` üzerinde ise yalnızca motorunkileri günlüğe yazar. `-env KEY=VALUE`, testlerin ortamındaki bir değişkeni ayarlar; bir telefonun testleri bunu başka hiçbir yolla görmez. Bir simülatörde veya telefonda, `nsgo.yaml` içermeyen bir dizinin testleri, dizinin adını taşıyan ve kimliği `dev.nsgo.` ardından adın harfleri ve rakamları olan bir uygulama olarak yüklenir: `base/textview` için `dev.nsgo.textview`. `android` ve simülatörlerde testler, uygulamanın kimliğinin ardından `.nsgotest` gelen bir kimlik altında yüklenir; bir App Clip'inkiler de o kimlik altında; uygulamanın yüklü bir derlemesinin üzerine değil yanına yüklenir ve çalışma sona erdiğinde kaldırılır. `ios` üzerinde ise, hazırlama profilinin adlandırdığı şekilde uygulamanın kendi kimliği altında yüklenir ve iPhone'da yüklü derlemenin ve verilerinin yerini alır.
+```sh
+nsgo test -target macos
+```
 
-Fiziksel iPhone hedef testleri, test ana makinesi başladıktan sonraki Go panik tanılamaları dahil uygulamanın stderr çıktısını saklar.
+Hedefler: `macos`, `windows`, `linux`, `web`, `ios`, `ios_simulator`, `tvos_simulator`, `watchos_simulator`, `android` veya `all`.
 
-`android` ve `ios` üzerinde testler yalnızca NSGo'nun test ana makinesinde çalışır: Android'in çalışma zamanı protokolünü test sürecinin standart çıktısından okur ve araç bir testin çıktısını ve çıkış kodunu orada ana makinenin yazdığı işaretlerden öğrenir. Testleri bunlar üzerinde çalışan bir paket, bir test dosyasında `github.com/nsgo-dev/nsgo`'yu içe aktararak (boş bir içe aktarma yeterlidir) ana makineyi bağlamalı ve onu `TestMain`'den `nsgotest.Main` veya `nsgotest.MainFunc` ile başlatmalıdır. Derlemeden veya yüklemeden önce `nsgo test`, ana makinenin bağlı ve `TestMain`'in bildirilmiş olduğunu denetler. O fonksiyon ana makineyi atlarsa Android, geçersiz stdout protokolünü bir `nsgotest.Main` ipucuyla bildirir; ana makine başlayana kadar günlükleri ve kurulum çıktısını stderr'de tutun. `ui/chat` gibi bir kütüphane paketi, bir test dosyası ikisini de eklediğinde bir telefonda, pencere olmadan veya diğer hedeflerde ise olduğu gibi çalışır.
+- `app.Screenshot("en/library")` bir PNG'yi `.nsgo/test/screenshots/<target>/` altına kaydeder. `app.Capture()` görseli döndürür.
+- Test pencereleri, üzerinde çalıştığınız uygulamanın odağını çalmaz. Bir test gerektirdiğinde `-activate` buna izin verir.
+- Telefonlarda testler uygulamanızın yanına kurulur ve sonra kaldırılır.
+- `-timeout` her testin süresini ayarlar, varsayılan üç dakika.
+- `-env KEY=VALUE` testlere bir değişken geçirir, telefonda bile.
+- `nsgotest.Measure()` hız ölçmek için gerçek saatte çalışır; `app.Mark` ölçümleri etiketler ve `nsgotest.ProcessMemory()` belleği okur.
+- Bir web görünümünde `page.SendInput(core.WebClick(...))` gerçek tıklamalar ve tuşlar gönderir; `Env.CanSendWebInput` platformun neyi desteklediğini söyler.
 
-Platform arka ucunu bağlamayan paketler, hedefin çalışma zamanında pencere olmadan çalışır. `-target web` ile kütüphane denetimleri bu şekilde tarayıcı içinde test edilebilir. Depolama bellekte kalır ve tarayıcının dosya sistemi olmadığından `DataDir`, `CacheDir` ve `LogsDir` boştur. Dosya tabanlı `nsgotest.MicrophoneInput` sahtesi, gerçek WAV dosyalarına ihtiyaç duyduğundan orada atlanır.
+NSGo bayraklarını dizinden önce koyun: `nsgo test -target web ./app`.
 
-Sonucunu bildirmeden önce panik yapan veya çıkan bir Android testi, sürecin çıkış durumu ve panik yığını dahil yakalanmış çıktısıyla başarısız olur. Ana makineyi başlatmadan çıkan bir `TestMain` de, durum 0 olsa bile, bu şekilde başarısız olur. Bir Android hedef testi zaman aşımına ulaştığında sonuç, ana makinenin başlangıç işaretini yazdırıp yazdırmadığını da söyler ve çalıştırıcı onu temizlemeden önce o testin `logcat` çıktısının sonunu içerir.
+## Penceresiz çizimler
 
-`web` üzerinde testler, aracın bulduğu pencere olmadan çalışan bir Chrome, Chromium veya Edge'de ya da `NSGO_BROWSER`'ın adlandırdığı tarayıcı yürütülebilir dosyasında çalışır. macOS'ta araç, yüklüyse Chrome for Testing'i tercih eder. Araç tarayıcının başlaması için 30 saniyeye kadar bekler, komut iptal edildiğinde başlatmayı beklemeyi bırakır ve tarayıcı çıkarsa veya hiç yanıt vermezse hata çıktısını bildirir.
+`nsgotest.Render`, bir tuvalin kaydedilmiş çizimini pikselleri karşılaştırmak için pencere olmadan bir görsele dönüştürür:
 
-Her adım ve `app.Settle()`, toplu işler veya sonlu animasyonlar olmadan 100 ms saymadan önce motorun bekleyen işlemesini bekler. Uygulama değişmeye devam etse bile tüm bekleme beş saniye sonra durur; yavaş bir ilk iletişim kutusu testte ek bir gönderi veya uyku gerektirmez.
+```go
+img, err := nsgotest.Render(app.Find("id:score").Drawing, core.Size{Width: 600, Height: 800}, 2)
+```
 
-Android'de araç, derlemeden önce ve her testten önce uyuyan bir ekranı uyandırır ve kimlik bilgisi olmayan bir kilit ekranını kapatır. PIN, parola veya desenle kilitlenmiş bir cihazın, çalışmanın devam edebilmesi için kilidinin açılması gerekir; hata cihazı adlandırır. Geçici bir `adb` durum okuma hatası yeniden denenir ve ulaşılamaz kalan bir cihaz, kalan her testi başarısız kılmak yerine hedef çalışmasını bir kez durdurur.
+- `nsgotest.PlatformTextEngine()` masaüstünde sistemin gerçek metin ölçümlerini kullanır.
+- `GPUReadPixels` bir GPU görünümünün piksellerini okur; yazılım GPU'su tek bir mimaride kesindir, bu yüzden makineler arasında küçük bir tolerans bırakın.
+- `nsgotest.NoGPU()` GPU'suz yedek yolu test eder.
+- `nsgotest.TranslateShader` bir shader'ın her arka uç için derlendiğini denetler.
 
-Denetlemek yerine ölçmek için `nsgotest.Measure()` ile başlayın: uygulama sistemin saatinde çalışır, `Advance` ilerlettiği süre kadar bekler ve adımlar yalnızca animasyon yapanların durmasını bekler. `app.Mark("name")` oradan itibaren okumaların neyi ölçtüğünü adlandırır ve `app.Mark("-")` onu sonlandırır; işaretler `-fps` olsun ya da olmasın yazdırılır.
+## Widget'lar ve Live Activity'ler
 
-NSGo bayraklarını dizinden önce koyun: `go tool nsgo test -target web ./app`, ondan sonra değil. Pencere olmadan çalışmalarda `--` sonrasındaki bayraklar `go test`'e gider. Hedef çalışmaları orada `-short`, `-count`, `-cpu`, `-parallel`, `-failfast` ve `-fullpath`'i destekler, örneğin `go tool nsgo test -target web ./app -- -short -count=3`; diğer Go test bayraklarını, `-run` ve `-timeout` dahil, açıkça reddeder; bunlar orada dizinden önce gelir. `-count=0` hiçbir test çalıştırmaz. NSGo'nun yerel ana makinesini bağlayan testler her sayım ve CPU ayarı için yeni süreçlerde tekrarlanır; sonuçlarında `[run N]`, `run-N` alt dizinlerinde ekran görüntüleri ve çağrı başına bir zaman aşımıyla; kütüphaneler Go'nun süreç içi tekrarlarını korur.
+`nsgotest.Widgets(true)` uygulamanın yayınladıklarını kaydeder; `app.Widgets()` zaman çizelgelerini okur. `nsgotest.LiveActivities(true)` Live Activity'leri kaydeder; `app.LiveActivities()` onları okur. `false` geçirmek kullanılamaz durumu test eder.
 
 ## Medya raporları
 
-`app.Play(selector, core.VideoInfo{Duration: time.Second, RateChangeable: true})`, süresi, doğal boyutu ve oynatma hızı yeteneğiyle birlikte bir video yüklemesini bildirir. Hız denetimleri kullanılamayan bir oynatıcıyı test etmek için `RateChangeable`'ı false olarak ayarlayın.
+`app.Play(selector, core.VideoInfo{Duration: time.Second})` bir videonun yüklendiğini bildirir. `app.NowPlaying()` uygulamanın sistemin medya denetimlerine yayınladığını okur ve `app.MediaCommand` ona bir komut gönderir.
 
-`tui` üzerinde testler etkileşimli bir terminal, bağlı bir NSGo arka ucu ve `nsgotest.Main`'i çağıran `TestMain` gerektirir. Her süreç bir uygulama açar; adımları terminal düzenlemesini, odağı, fare ve tuş yönlendirmesini dener. Test çıktısı, terminal geri yüklenene kadar arabelleğe alınır. PNG yakalamaları hücreleri taşınabilir sabit bir yazı yüzüyle işler. [Terminal hedefleri](building/index.md#uçbirim-terminal)
+## TSX testleri
+
+Bir NSGo TSX uygulamasının `*.test.tsx` dosyaları Go testleriyle birlikte çalışır; [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx) bölümüne bakın.

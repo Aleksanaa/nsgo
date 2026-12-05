@@ -1,15 +1,15 @@
 ---
 title: Parçalar ve durumlar
-description: Uygulamanın sahip olduğu hiçbir durumu tutmayın, her parçayı stillendirin ve yardımcı teknolojilere bileşenin ne olduğunu bildirin.
+description: Uygulamaya ait durum tutmayın, her parçaya stil verin ve yardımcı teknolojilere bileşenin ne olduğunu söyleyin.
 group: Bileşen yazma
 order: 101
 ---
 
-Stilsiz bir bileşen bir denetimin nasıl davrandığına karar verir ve nasıl görüneceğini onu kullanana bırakır. Bu sayfada, `base`'in kendi denetimlerini oluşturduğu şekilde, açık veya kapalı olabilen bir hap düğmesi olan `Toggle` oluşturulmaktadır.
+Bu sayfa, açık veya kapalı bir hap olan `Toggle`'ı, `base`'in denetimlerini oluşturduğu gibi oluşturur.
 
-## Denetlenen değerler
+## Denetimli değerler
 
-Bir denetim, uygulamanın sahip olduğu hiçbir değeri tutmaz: uygulama değeri bir işlev olarak geçirir ve bir geri çağrıdan ayarlar. Bileşen değeri gösterildiği yerde okur; böylece değiştiğinde yalnızca o parça güncellenir.
+Bir denetim uygulamaya ait hiçbir değer tutmaz: uygulama onu bir fonksiyon olarak geçirir ve bir geri çağrıda ayarlar.
 
 ```go
 // Toggle is a pill that is on or off. Its parts are the pill and a dot
@@ -35,9 +35,7 @@ Bir uygulama değeri bir sinyalde tutar: `chips.Toggle{On: bold.Get, OnChange: b
 
 ## Parçalar
 
-Bir bileşenin çizdiği her parça, parçanın adını alan bir `Class`, bir `Style` ve bir `StyleFunc` alır (`DotClass`, `DotStyle`, `DotStyleFunc`). `Style` sabittir, `StyleFunc` okuduğu sinyalleri izler ve sınıf her ikisinin altında yer alır; böylece uygulama hangisini yazarsa onu kullanabilir.
-
-Bir parça, kendi durumunu raporlamak yerine denetimin durumunu `PartStates` aracılığıyla alır; böylece yardımcı teknolojiler tek bir denetim görürken `checked:` sınıfları ve `Checked` stilleri ona uygulanır:
+Her parça, adını taşıyan bir `Class`, `Style` ve `StyleFunc` alır (`DotClass`, `DotStyle`, `DotStyleFunc`). Bir parça denetimin durumunu `PartStates` ile alır; böylece ekran okuyucular tek bir denetim görürken `checked:` sınıfları ona uygulanır:
 
 ```go
 func (t Toggle) Render(*core.Scope) core.Node {
@@ -58,7 +56,7 @@ func (t Toggle) Render(*core.Scope) core.Node {
 }
 ```
 
-Bir uygulama bunu yalnızca sınıflarla stillendirir:
+Bir uygulama ona yalnızca sınıflarla stil verebilir:
 
 ```go
 chips.Toggle{
@@ -69,12 +67,10 @@ chips.Toggle{
 }
 ```
 
-`PartStates.Invalid` benzer biçimde, başka bir geçersiz denetim bildirmeden dekoratif bir parçaya `aria-invalid:` sınıflarını ve `Style.AriaInvalid`'i (içindeki `group-aria-invalid:` stilleri dahil) uygular. Yardımcı teknolojilerin doğrulama durumunu alabilmesi için `Invalid` özelliğini gerçek denetimin veya yerel girişin üzerine koyun.
-
 ## Erişilebilirlik
 
-Bir denetimin kökü onun ne olduğunu belirtir: bir `Role`, metni bunu söylemediğinde bir `Label`, etkinleştirildiğinde ne yaptığı için bir `Hint` ve uygun oldukça `Checked`, `Selected`, `Disabled`, `Invalid` veya `Expanded`. Parçaları sessiz kalır. Bir sekme listesi gibi ok tuşlarıyla öğeler arasında geçiş yapan bir denetim tek bir Tab durağıdır. [Erişilebilirlik](../accessibility.md) rolleri ve eylemleri listeler.
+Denetimin kökü ne olduğunu söyler: bir `Role`, bir `Label`, bir `Hint` ve `Checked`, `Selected`, `Disabled`, `Invalid` veya `Expanded`. Parçaları sessiz kalır. Ok tuşlarıyla gezilen bir denetim tek bir Tab durağıdır. [Erişilebilirlik](../accessibility.md) bölümüne bakın.
 
-## Doğrudan aktarılacaklar
+## Neleri aktarmalı
 
-Kökü kendi görünümü olan bir bileşen, o görünümün `OnLayout`, `Tooltip` ve `TestID` alanlarını alır ve bunları iletir; böylece uygulamalar onu herhangi bir görünüm gibi ölçer, açıklar ve test eder. Geri çağrılar isteğe bağlıdır: `nil` bir `OnChange`, bir değeri değiştirmeden gösteren bir denetim oluşturur.
+Uygulamaların onu ölçebilmesi, açıklayabilmesi ve test edebilmesi için kök görünüme `OnLayout`, `Tooltip` ve `TestID` aktarın. Geri çağrıları isteğe bağlı tutun: nil bir `OnChange` değeri değiştirmeden gösterir.

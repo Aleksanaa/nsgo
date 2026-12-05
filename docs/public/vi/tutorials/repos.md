@@ -1,26 +1,23 @@
 ---
-title: "Ví dụ: Các kho GitHub phổ biến"
-description: Liệt kê các kho Go có nhiều sao nhất từ API của GitHub, tải trên một goroutine kèm biểu tượng đang tải, lỗi và nút thử lại.
+title: "Ví dụ: Kho GitHub phổ biến"
+description: Liệt kê các kho Go nhiều sao nhất, có tải, lỗi và thử lại.
 group: Bắt đầu
 order: 13
 ---
 
-Hướng dẫn này xây dựng một ứng dụng liệt kê các kho Go có nhiều sao nhất trên GitHub. Nó bao quát những gì mọi ứng dụng giao tiếp với máy chủ đều cần: một request không chặn màn hình, một chỉ báo đang tải, một thông báo lỗi kèm nút thử lại, và một bài kiểm thử chạy được mà không cần mạng. Hướng dẫn giả định bạn đã hoàn tất phần [cài đặt](../getting-started.md).
+Xây ứng dụng liệt kê các kho Go nhiều sao nhất trên GitHub. Nó cho thấy những gì mọi ứng dụng gọi server cần: tải mà không treo màn hình, vòng quay chờ, lỗi kèm thử lại, và kiểm thử không cần mạng. Hãy [cài đặt](../getting-started.md) trước.
 
 ## Tạo ứng dụng
 
 ```sh
-mkdir repos && cd repos
-go mod init example.com/repos
-go get github.com/nsgo-dev/nsgo
-go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo
-go tool nsgo init
-go tool nsgo dev
+nsgo init -module example.com/repos repos
+cd repos
+nsgo dev
 ```
 
 ## Viết ứng dụng
 
-Thay toàn bộ nội dung `app.go`:
+Thay `app.go` bằng:
 
 ```go program height=480
 package main
@@ -125,21 +122,18 @@ func Root(cx *core.Scope) core.Node {
 }
 ```
 
-Biểu tượng đang tải hiển thị trong lúc request chạy, sau đó danh sách được điền vào.
+Vòng quay chờ hiện trong lúc gửi yêu cầu, rồi danh sách hiện ra.
 
 ## Cách hoạt động
 
-**Mạng của chính Go.** `net/http` hoạt động trên mọi nền tảng đích, với thiết lập TLS và proxy của hệ thống, nên `fetch` chỉ là Go thuần.
-
-**Ngoài goroutine của engine.** Các thành phần và signal thuộc về goroutine của engine, vốn không bao giờ được phép chờ mạng. `core.NewResource` chạy `fetch` trên một goroutine riêng và đưa kết quả trở lại engine. Nguồn của nó là nil, nên nó chỉ tải một lần, và **Try again** gọi `Refetch` để tải lại. Chỉ lần tải mới nhất được tính: rời khỏi màn hình sẽ hủy request thông qua `ctx`, và một câu trả lời đến muộn không bao giờ thay thế câu trả lời mới hơn.
-
-**Trạng thái là signal.** `repos.Get`, `repos.Err`, `repos.State` và `repos.Loading` là các signal, nên các binding đọc chúng sẽ bám theo từng lần tải. `core.Show` hiển thị biểu tượng đang tải trong khi tải, rồi hiển thị hoặc lỗi kèm **Try again**, hoặc danh sách, và chỉ dựng lại phần đó khi điều kiện của nó thay đổi. Một lần thử lại giữ danh sách cũ cho đến khi danh sách mới đến.
-
-**Danh sách có độ dài bất kỳ.** `core.List` chỉ dựng các hàng ở gần màn hình, với khóa là tên kho, nên một kết quả mới sẽ dùng lại các hàng của cùng các kho đó.
+- **Mạng bằng Go thuần.** `net/http` chạy trên mọi target.
+- **Tải ngoài goroutine của màn hình.** `core.NewResource` chạy `fetch` trên goroutine riêng và mang kết quả về. Rời màn hình sẽ hủy yêu cầu, và **Try again** gọi `Refetch`.
+- **Kết quả là signal.** `repos.Get`, `repos.Err` và `repos.Loading` cập nhật màn hình trong lúc tải. `core.Show` chuyển giữa vòng quay, lỗi và danh sách.
+- **Danh sách dài vẫn nhẹ.** `core.List` chỉ dựng các dòng trên màn hình.
 
 ## Kiểm thử
 
-URL của request là một biến, nên bài kiểm thử trỏ nó tới một máy chủ cục bộ bằng `httptest` và kiểm soát những gì "mạng" trả lời:
+URL là một biến, nên bài kiểm thử trỏ nó về server cục bộ:
 
 ```go
 package main
@@ -180,13 +174,13 @@ func TestRetriesAfterAFailure(t *testing.T) {
 ```
 
 ```sh
-go tool nsgo test
+nsgo test
 ```
 
-`WaitFor` chờ cho đến khi câu trả lời đã đến và màn hình hiển thị nó.
+`WaitFor` chờ đến khi màn hình hiện câu trả lời.
 
 ## Tiếp theo
 
-- [Dịch vụ nền tảng](../networking.md): thêm về mạng, lưu trữ và tệp.
-- [Danh sách và cuộn](../lists.md): kéo để làm mới, căn khớp (snapping) và danh sách dài.
-- [Chạy và gỡ lỗi](../debugging.md): theo dõi từng lần cập nhật với `-trace`.
+- [Mạng](../networking.md)
+- [Danh sách và cuộn](../lists.md): kéo để làm mới và danh sách dài.
+- [Chạy và gỡ lỗi](../debugging.md)

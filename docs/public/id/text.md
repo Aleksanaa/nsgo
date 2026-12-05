@@ -1,13 +1,13 @@
 ---
 title: Teks
-description: Menampilkan teks dengan span, font, dekorasi, seleksi, dan dokumen.
+description: Tampilkan teks dengan span, font, seleksi, dan dokumen.
 group: Konsep inti
-order: 83
+order: 23
 ---
 
 ## Sebuah teks
 
-`core.Text` adalah satu paragraf, yang ditata oleh mesin teks milik platform di sisi engine dan digambar oleh thread utama. Ukurannya berasal dari font dan lebarnya, dan teks membungkus (*wrap*) di dalam kotaknya.
+`core.Text` adalah satu paragraf, ditata oleh mesin teks platform. Teks terbungkus di dalam kotaknya.
 
 ```go
 core.Text{Content: "Hello from NSGo", Style: core.Style{
@@ -17,13 +17,14 @@ core.Text{Content: "Hello from NSGo", Style: core.Style{
 }}
 ```
 
-`Content` bersifat tetap dan `ContentFunc` mengikuti sebuah signal, sehingga teks yang berubah membacanya di dalam fungsi tersebut. `MaxLines` membatasi jumlah baris yang ditampilkan, `EllipsizeMode` memotong sisanya di bagian awal, tengah, atau akhir, dan `WhiteSpaceNoWrap` menjaga paragraf tetap dalam satu baris. `AdjustsFontSizeToFit` mengecilkan teks hingga muat di kotaknya dan batas barisnya, sampai `MinimumFontScale` (minimal 0.1). Formula dan lampiran lain yang relatif terhadap font ikut mengecil dan kembali ke ukuran alaminya saat ruang memungkinkan; ukuran titik dan padding yang ditetapkan secara eksplisit mempertahankan nilai yang ditulis.
+- `Content` tetap; `ContentFunc` mengikuti sinyal.
+- `MaxLines` membatasi baris, dan `EllipsizeMode` menempatkan "…".
+- `AdjustsFontSizeToFit` mengecilkan teks agar muat, hingga `MinimumFontScale`.
+- Teks mewarisi `FontSize`, `Color`, `LineHeight`, dan field teks lain dari view di sekitarnya, seperti CSS.
 
-Field teks diwariskan seperti pada CSS: teks di dalam view yang memiliki `FontSize`, `Color`, atau `LineHeight` mengambil nilai tersebut kecuali teks itu menetapkan nilainya sendiri. `TextAlign`, `TextTransform`, `LetterSpacing`, `TextDecoration`, `TextDecorationStyle`, `TextDecorationColor` serta `TextShadowColor`, `TextShadowOffset`, dan `TextShadowRadius` menata gaya baris dan glyph.
+## Span dan tautan
 
-## Run dan tautan
-
-`Spans` membentuk teks dari beberapa run, masing-masing dengan gayanya sendiri. Span dengan `OnPress` adalah tautan, dan tekanan pada span lain menjadi `OnPress` milik teks itu sendiri.
+`Spans` membangun teks dari potongan, masing-masing dengan gayanya sendiri. Span dengan `OnPress` adalah tautan.
 
 ```go
 core.Text{Style: core.Style{FontSize: 15}, Spans: []core.Span{
@@ -35,11 +36,9 @@ core.Text{Style: core.Style{FontSize: 15}, Spans: []core.Span{
 }}
 ```
 
-`SpansFunc` memberikan span lagi ketika apa yang dibacanya berubah, dan hanya bagian yang berbeda yang disiapkan ulang, sehingga baris editor kode berganti warna saat penyorotan sintaks tiba. `Background` dan `CornerRadius` sebuah span menggambar kotak di belakang karakternya di setiap baris, dan `Cursor`-nya menentukan tampilan penunjuk di atasnya, mendahului milik teks. `Visibility: core.VisibilityHidden` menyembunyikan span di tempatnya: kata-katanya tetap mempertahankan ruangnya, sehingga baris tidak bergeser saat span muncul, dan salinan serta pembaca layar mengabaikannya, untuk kata-kata yang muncul perlahan satu per satu.
-
-Atur `BackgroundInsetTop: core.Pct(62)` pada span yang memiliki `Background` untuk menyorot 38% bagian bawah kotaknya di setiap baris. `BackgroundInsetBottom` memangkas tepi bawah. Kedua inset menerima titik atau persentase tinggi kotak, dari ascent font hingga descent-nya. Keduanya tidak mengubah tata letak teks. Latar belakang membulat dan inset vertikal juga dirender di HarmonyOS dan keempat target mini-program.
-
-`Attachment` menempatkan sebuah view di dalam teks, menggantikan konten span. View tersebut ditata dengan ukurannya sendiri, membungkus bersama kata-kata di sekitarnya, dan menerima tekanannya sendiri, sehingga ikon, gambar, atau tombol kecil dapat berada di dalam sebuah baris. Seleksi menyalin `Content` span sebagai gantinya, dan mengabaikannya jika kosong. Secara default, baris teks pertamanya disejajarkan dengan baseline di sekitarnya, menggunakan metrik font yang sebenarnya. Canvas `Em` menyediakan baseline-nya sendiri, dan view tanpa baseline berada di tepi bawahnya. Atur `Style.VerticalAlign` untuk memilih penyejajaran lain.
+- `SpansFunc` membangun ulang span saat sinyal berubah, hanya memperbarui yang berbeda.
+- `Background` dan `CornerRadius` span menggambar kotak di belakang kata-katanya.
+- `Attachment` menaruh view, seperti ikon, di dalam baris:
 
 ```go
 core.Text{Style: core.Style{FontSize: 17, LineHeight: 24}, Spans: []core.Span{
@@ -51,9 +50,17 @@ core.Text{Style: core.Style{FontSize: 17, LineHeight: 24}, Spans: []core.Span{
 
 ## Font
 
-`FontFamily` menyebutkan sebuah family atau daftar CSS (`Inter, "Noto Sans SC", sans-serif`), masing-masing digunakan untuk karakter yang tidak dimiliki family sebelumnya. Setiap family dalam daftar mengambil weight dan style. Di macOS dan iOS, sebuah baris mengambil tinggi dan baseline-nya dari face yang dipakai karakternya, sehingga baris yang seluruhnya memakai family yang lebih belakang mengambil milik family tersebut, sedangkan browser mempertahankan milik family pertama sebagai batas bawah. `FontWeight`, `FontStyle`, `FontVariant`, `LineHeight`, `LineHeightMultiple`, `LetterSpacing`, dan `LetterSpacingEm` mengatur face dan spasi, dan `core.FontMonospace` adalah family lebar tetap milik platform.
+`FontFamily` menerima satu keluarga atau daftar gaya CSS, dengan setiap keluarga mencakup karakter yang tidak ada di keluarga sebelumnya. `core.FontMonospace` adalah font lebar tetap sistem. `FontAxes` dan `FontFeatures` mengatur sumbu variabel dan fitur OpenType.
 
-`Language` adalah tag BCP 47 teks, diwariskan seperti field di atas pada teks, span, dan input. Karakter Han digambar dalam bentuk bahasa tersebut, sehingga `直` yang diatur dalam `ja` mengambil bentuk Jepangnya meskipun sistem lebih memilih bahasa Tionghoa, dan bahasa Korea (`ko`) memecah baris di antara kata seperti `word-break: keep-all` milik CSS. Teks dan input yang tidak menetapkannya memakai bahasa yang ditampilkan aplikasi dan mengikutinya saat berubah. Atur pada view untuk sebuah subpohon, atau pada `Span` untuk satu run:
+Sertakan font di `resources/` dan daftarkan saat mulai, atau daftarkan byte nanti:
+
+```go
+func main() { nsgo.Run(Root, nsgo.Fonts("fonts/Inter-Regular.ttf", "fonts/Inter-Bold.ttf")) }
+
+cx.RegisterFont(data) // a TrueType or OpenType face
+```
+
+`Language` mengatur bahasa teks, yang memilih bentuk karakter regional, seperti kanji Jepang:
 
 ```go
 core.Text{Spans: []core.Span{
@@ -62,23 +69,17 @@ core.Text{Spans: []core.Span{
 }}
 ```
 
-Kemas font aplikasi di bawah `resources/` dan daftarkan sebelum view pertama, atau daftarkan byte sebuah font saat aplikasi berjalan:
+Teks mengikuti ukuran teks pengguna kecuali `NoFontScaling` diatur; `MaxFontSizeMultiplier` membatasinya.
 
-```go
-func main() { nsgo.Run(Root, nsgo.Fonts("fonts/Inter-Regular.ttf", "fonts/Inter-Bold.ttf")) }
+## Seleksi
 
-cx.RegisterFont(data) // a TrueType or OpenType face
-```
+`SelectableOn` memungkinkan pengguna memilih dan menyalin teks. `View` dengan `Selectable` memilih teks-teksnya bersama, seperti halaman web. `OnTextSelection` melaporkan seleksi sebagai teks, Markdown, dan HTML.
 
-Teks yang ditata sebelum sebuah font tiba akan disiapkan ulang, dan canvas menjalankan `Draw` lagi sehingga glyph dan pengukuran teksnya menggunakan font yang telah dimuat. `cx.Env().FontScale()` adalah ukuran teks pengguna, yang diikuti teks kecuali `NoFontScaling` diatur; `MaxFontSizeMultiplier` membatasinya.
-
-## Seleksi dan pengukuran
-
-`SelectableOn` memungkinkan pengguna memilih dan menyalin teks, dan `View` dengan `Selectable` membuat teks-teksnya terseleksi bersama, sesuai urutan dokumen, seperti pada halaman web. `SelectionColor` mewarnai sorotan. `OnTextSelection` menerima `core.TextSelection` saat pengguna menggeser seleksi: `Text` polos, `Markdown`, dan `HTML`-nya (mempertahankan struktur inline dan blok hasil parsing dari setiap `TextView` dan teks bergaya di area tersebut, termasuk span parsial dan tautan), `Ranges` per teks, dan `Bounds` dari teks yang disentuhnya, di dalam view, untuk menyalin sebagai Markdown atau HTML, daftar kata, atau terjemahan kata-kata yang dipilih; `desktop.LookUp` menampilkannya di kamus sistem ([layanan](services.md#membuka-tautan-dan-file)). `cx.MeasureText` mengukur string dalam sebuah font, untuk kolom yang disesuaikan dengan teksnya; fungsi reaktif yang memanggilnya akan diperbarui saat font yang tersedia berubah, dan `OnTextLayout` melaporkan baris-baris setelah setiap penataan.
+`cx.MeasureText` mengukur string dalam sebuah font.
 
 ## Dokumen
 
-`base/textview` menampilkan Markdown atau HTML dengan primitif yang sama: judul, paragraf, daftar, tabel, kode, catatan kaki, peringatan, gambar, formula, dan tautan.
+`base/textview` menampilkan Markdown atau HTML: judul, daftar, tabel, kode, gambar, rumus, dan tautan.
 
 ```go
 textview.TextView{
@@ -93,15 +94,9 @@ textview.TextView{
 }
 ```
 
-Rumus (`$…$`, `$$…$$`) menampilkan TeX-nya. Untuk mengesetnya, tambahkan [NSGo Formula](https://github.com/nsgo-dev/nsgo-formula) (`github.com/nsgo-dev/nsgo-formula`) dan berikan `formula.Plugin()`-nya di `Plugins` view; README-nya juga membahas sumber yang di-stream, menyalin sebagai MathML, dan platform yang didukung.
-
-Blok kode `mermaid` menampilkan sumbernya. Untuk menggambarnya sebagai diagram native, tambahkan [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) (`github.com/nsgo-dev/nsgo-diagram`) dan berikan `diagram.Plugin()`-nya di `Plugins` view; README-nya juga menunjukkan diagram dengan palet `ui` aplikasi.
-
-Paket apa pun dapat menggambar suatu bahasa kode dengan cara yang sama: sebuah `textview.Plugin` yang `RenderCode`-nya menggambar setiap blok dengan `CodeLanguage`-nya, tanpa membedakan huruf besar-kecil. View menyalin gambar sebagai sumbernya di antara pagar, menampilkan blok yang masih di-stream sebagai kode, dan memberi gambar lebar blok melalui `textview.BlockWidth(cx)`, karena gambar ditata sebagai lampiran di ruang tanpa batas. `textview.Provide(cx, plugins...)` memberikan plugin ke setiap text view di bawah sebuah scope, setelah plugin milik view itu sendiri. `PartDrawing` dan `PartDrawingScroll` menata blok di sekitar apa yang digambar plugin, termasuk rumus display, dan `NoDrawingScrollbar` menyembunyikan bilah gulirnya.
-
-`textview.Parse` membaca Markdown dan `textview.ParseHTML` membaca HTML menjadi blok yang juga dapat dibangun oleh aplikasi. `Options.Streaming` memperbaiki dokumen yang tiba sepotong-sepotong, menutup apa yang dibiarkan terbuka di akhirnya dan menahan baris terakhir yang maknanya ditentukan oleh karakter berikutnya, seperti penanda daftar yang berdiri sendiri, sehingga balasan tidak pernah memunculkan penanda sebagai teks sesaat, dan `StreamingCaret` menggambar caret di ujungnya, untuk balasan yang ditulis sambil di-streaming. `FadeIn` memunculkan setiap karakter baru dokumen secara memudar satu per satu, tidak pernah jauh tertinggal dari kedatangannya, sehingga balasan yang tiba bergelombang tetap terbaca mulus.
-
-`textview.Search` menemukan teks di seluruh view yang bergabung dengannya, melalui field `Search` mereka atau `textview.ProvideSearch` di atasnya. `SetQuery`, `Open`, dan `Close` menjalankannya dari bilah pencarian, `Count` dan `Selected` menunjukkan posisinya, dan `Next` serta `Previous` berpindah antar kecocokan dalam urutan baca. View menandai setiap kecocokan dengan `PartSearch` dan yang terpilih dengan `PartSearchSelected`, agar gaya aplikasi dapat mewarnainya, menggulirnya ke dalam tampilan, dan membiarkan seleksi pengguna apa adanya.
+- **Rumus dan diagram**: tambahkan [NSGo Formula](https://github.com/nsgo-dev/nsgo-formula) atau [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) ke `Plugins` untuk menggambar TeX dan Mermaid. `textview.Plugin` apa pun bisa menggambar bahasa kode.
+- **Streaming**: `Options.Streaming` menampilkan dokumen yang datang bertahap, seperti balasan chat, tanpa memunculkan Markdown setengah jadi. `FadeIn` memudarkan karakter baru masuk.
+- **Pencarian**: `textview.Search` menemukan dan menyorot teks di beberapa view:
 
 ```go
 search := textview.NewSearch(cx)
@@ -110,14 +105,8 @@ search.SetQuery("readme")
 search.Open()
 ```
 
-## Selanjutnya
+## Mengedit teks kaya
 
-- [Gambar dan ikon](images.md): gambar dan SVG, termasuk di dalam teks.
-- [Gaya dan tema](styles.md): warna dan field teks yang diwariskan.
-- [Tata letak](layout.md): bagaimana sebuah teks mengambil lebarnya.
+`ui/richeditor.View` mengedit teks kaya dengan tampilan tema; `base/richeditor` memiliki bentuk tanpa gaya. Di ponsel, tekan lama untuk memilih, dan menu edit sistem menawarkan Salin, Potong, dan Tempel.
 
-## Penyuntingan teks kaya
-
-`ui/richeditor.View` menampilkan `base/richeditor.Session` dengan tampilan tema; `base/richeditor.View` menyediakan perilakunya dengan gaya yang disediakan aplikasi. Di iOS dan Android, tekan lama memilih sebuah kata dan ketuk ganda melakukan hal yang sama; seret pegangan seleksi untuk memperluas rentang melintasi blok. Menu edit native menawarkan Copy dan Select All, serta Cut dan Paste selama sesi dapat disunting, sesuai dengan seleksi dan clipboard. `Session.SetEditable` juga menyegarkan menu yang sedang terbuka. Beri gaya pada kenop dengan `Styles.SelectionHandle` atau `Classes.SelectionHandle` pada base view.
-
-Untuk kontrol teks kustom, fokuskan `core.Input` dan panggil `Ref.OpenEditMenu(bounds, actions)` dengan bounds dalam titik surface dan bitmask dari `core.EditCut`, `EditCopy`, `EditPaste`, dan `EditSelectAll`. Di iOS dan Android, `Input.OnEditAction` menerima Cut, Copy, dan Select All; Paste menggunakan `Input.OnPaste`. Panggil `Ref.CloseEditMenu` untuk menutupnya.
+Untuk kontrol teks buatan sendiri, `Ref.OpenEditMenu` membuka menu edit sistem di atas `core.Input` yang sedang fokus.

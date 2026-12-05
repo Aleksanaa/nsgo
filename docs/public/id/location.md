@@ -1,11 +1,13 @@
 ---
-title: Lokasi dan gerak
-description: Baca lokasi dan gerak, hitung langkah, pantau wilayah, dan rekam gerak di latar belakang.
+title: Lokasi dan gerakan
+description: Baca lokasi dan gerakan, hitung langkah, pantau wilayah, dan rekam gerakan di latar belakang.
 group: Fitur platform
-order: 70
+order: 68
 ---
 
-`cx.Locate` mendapatkan satu titik lokasi (*fix*), `cx.WatchLocation` mengalirkan titik lokasi, dan `cx.WatchMotion` mengalirkan sampel akselerometer, giroskop, magnetometer, serta gerakan perangkat gabungan. Masing-masing mengembalikan `*core.SensorStream` yang `Stop`-nya membatalkannya, sebagaimana berakhirnya cakupan yang memulainya; callback berjalan di goroutine engine. Izinnya adalah `core.PermissionLocation`, `PermissionBackgroundLocation`, dan `PermissionMotion` ([izin](permissions.md)): memulai stream tidak pernah meminta izin, dan stream tanpa izinnya gagal dengan `core.SensorNotAllowed`.
+## Lokasi
+
+Minta izin, lalu dapatkan posisi:
 
 ```go
 cx.RequestPermission(core.PermissionLocation, func(s core.PermissionStatus) {
@@ -20,9 +22,11 @@ cx.RequestPermission(core.PermissionLocation, func(s core.PermissionStatus) {
 })
 ```
 
-`Locate` menunggu titik lokasi baru, 30 detik secara default (`Timeout`); hanya `MaxAge` yang memungkinkannya mengambil titik lokasi yang di-cache, yang menyatakannya dengan `Cached` dan `Age`. `Approximate` menandai titik lokasi yang hanya diizinkan pengguna secara perkiraan; Android menyegarkan titik lokasi seperti itu paling sering setiap sepuluh menit, jadi berikan `MaxAge` kepada `Locate` untuknya di sana. Koordinat menggunakan WGS 84; pengukuran yang tidak dimiliki penyedia memiliki `Valid` false, dan `Altitude` bersifat elipsoidal sedangkan `MSLAltitude` diukur di atas permukaan laut rata-rata. Gerakan menggunakan sumbu alami perangkat, akselerasi dalam m/s² (+9.81 pada z saat berbaring menghadap ke atas), rotasi dalam rad/s, dan medan magnet dalam µT, setiap 20 ms secara default, dibatasi pada 10 ms–1 s. Di bawah beban, stream menyimpan sampel terbaru per sensor dan menghitung sampel yang digantikannya di `Dropped`.
+- `cx.Locate` mendapatkan satu posisi, menunggu hingga 30 detik; `MaxAge` menerima posisi cache yang baru.
+- `cx.WatchLocation` men-stream posisi. `Stop` mengakhirinya, begitu juga saat scope-nya berakhir.
+- `Approximate` menandai posisi yang hanya diizinkan pengguna secara perkiraan.
 
-Stream terus berjalan selama aplikasi tidak aktif dan dijeda di latar belakang, dengan menandai sampel pertama setelahnya dengan `Gap`; `Locate` yang tertunda mempertahankan sisa batas waktunya. `LocationOptions.Background` menjaga stream lokasi tetap berjalan di latar belakang di bawah `PermissionBackgroundLocation`: aplikasi Apple menambahkan mode latar belakang `location`, dan di Android layanan foreground menampilkan notifikasi dengan `NotificationTitle` dan `NotificationBody` serta menjaga aplikasi tetap berjalan setelah activity-nya berakhir. Tidak ada yang memulai proses yang telah diakhiri oleh sistem.
+Deklarasikan izin di `nsgo.yaml`:
 
 ```yaml
 apple:
@@ -35,16 +39,19 @@ android:
   permissions: [ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION, FOREGROUND_SERVICE, FOREGROUND_SERVICE_LOCATION]
 ```
 
-iOS dan watchOS memberikan lokasi dan gerakan, macOS memberikan lokasi, tvOS satu titik lokasi pada satu waktu, dan Android keduanya melalui penyedia milik framework sendiri. Linux mendapatkan titik lokasi dan stream dari GeoClue 2 di bus sistem, yang agennya bertanya kepada pengguna saat permintaan pertama aplikasi dimulai; karena GeoClue tidak dapat ditanya tanpa memunculkan prompt, izin terbaca sebagai belum ditanyakan hingga aplikasi bertanya dalam proses berjalan tersebut, dan lokasi latar belakang tidak tersedia. Windows mendapatkannya dari `Geolocator` milik WinRT; izin terbaca sebagai ditolak selama lokasi dimatikan untuk aplikasi, sebagai diberikan setelah aplikasi bertanya dalam proses berjalan tersebut dan diizinkan, dan selain itu sebagai belum ditanyakan, dan lokasi latar belakang juga tidak tersedia di sana. Peramban yang aman menyediakan titik lokasi geolokasi dan, di perangkat seluler, pembacaan akselerometer, giroskop, dan gerakan gabungan. Panggil `cx.RequestPermission(core.PermissionMotion, done)` dari handler tekan di Safari. Peramban melaporkan lokasi tidak tersedia tanpa `navigator.geolocation`, dan gerakan tidak tersedia di desktop serta untuk stream magnetometer.
+Stream berhenti sejenak di latar belakang. `LocationOptions.Background` menjaga satu tetap berjalan, dengan izin lokasi latar belakang; Android menampilkan notifikasi selama berjalan.
+
+Lokasi berfungsi di platform Apple, Android, Windows, Linux (GeoClue), dan halaman web aman.
+
+## Gerakan
+
+`cx.WatchMotion` men-stream akselerometer, giroskop, magnetometer, dan gerakan gabungan, secara bawaan setiap 20 ms. Ia butuh `core.PermissionMotion`. Browser hanya memberi gerakan di ponsel; di Safari, minta dari sebuah tekanan.
 
 ## Kebugaran, wilayah, dan gerakan terbatas
 
-`cx.WatchSteps`, `cx.WatchActivity`, dan `cx.WatchPressure` mengembalikan stream yang tercakup. Mintalah `core.PermissionActivityRecognition` sebelum langkah/aktivitas, dan sebelum tekanan udara di Apple. Apple menyediakan ketiganya melalui Core Motion; Android menyediakan penghitung langkah dan tekanan udara, serta melaporkan klasifikasi aktivitas tidak tersedia. Hitungan merupakan milik jendela `Since` pada sampel; jendela yang dilanjutkan membawa `Gap`. Tekanan udara dalam pascal, dengan ketinggian relatif opsional dalam meter. Jarak, jumlah lantai, dan ketinggian yang tidak ada memiliki `Valid` false.
+- `cx.WatchSteps`, `cx.WatchActivity`, dan `cx.WatchPressure` men-stream langkah, aktivitas, dan tekanan udara. Minta `core.PermissionActivityRecognition` lebih dulu.
+- `cx.WatchGeofences` melaporkan masuk dan keluar hingga dua puluh wilayah melingkar.
+- `cx.RequestPreciseLocation` meminta peningkatan izin perkiraan menjadi tepat.
+- `cx.WatchBackgroundMotion` merekam gerakan untuk waktu terbatas di latar belakang, di iOS dan Android.
 
-`cx.WatchGeofences` menerima `core.GeofenceOptions` dengan satu hingga dua puluh lingkaran `GeofenceRegion` yang berbeda (koordinat WGS 84 dan radius dalam meter). Fungsi ini melaporkan `GeofenceInside`, `GeofenceOutside`, atau `GeofenceUnknown` per wilayah. `Background` memerlukan akses/deklarasi lokasi latar belakang dan otorisasi Always dari Apple; Android juga memerlukan judul notifikasi. Stop atau pembuangan menghapus pendaftarannya; tidak ada langganan yang bertahan setelah proses mati.
-
-`cx.RequestPreciseLocation("route", done)` secara eksplisit meminta otorisasi presisi dan menjawab dengan boolean, tidak pernah dengan posisi. Di `apple.info`, deklarasikan `NSLocationTemporaryUsageDescriptionDictionary: {route: Explains why this feature needs precision.}`. Android memerlukan izin kasar (*coarse*) dan halus (*fine*). Jawaban false masih dapat membiarkan lokasi perkiraan tetap diizinkan.
-
-`cx.WatchBackgroundMotion(core.BackgroundMotionOptions{Motion: core.MotionOptions{}, Duration: 20 * time.Second, NotificationTitle: "Recording motion"}, sample, failed)` meminta stream langsung yang terbatas waktunya. Fungsi ini memerlukan `AccessMotion` dan `AccessBackgroundMotion`. iOS dapat mengakhiri sewa eksekusinya lebih cepat. Aplikasi Android mengatur `android.background_motion: true` dan mendeklarasikan `FOREGROUND_SERVICE`; layanan non-sticky berhenti dalam tiga menit meskipun durasi yang diminta lebih lama. Berakhirnya durasi atau kedaluwarsa oleh OS melaporkan `SensorTimedOut`. Stop/pembuangan mengakhiri penyedia dan sewanya; tidak ada yang direkam setelah penghentian. Target lain melaporkan tidak tersedia.
-
-Pengujian headless memasok `FeedSteps`, `FeedActivity`, `FeedPressure`, dan `FeedGeofence`, serta mengatur `PreciseLocationAnswer` untuk permintaan akurasi. Perilaku kebugaran fisik, pemicu bangun oleh wilayah (*region wake-up*), dan latar belakang yang ditangguhkan masih memerlukan uji penerimaan di perangkat.
+Tes memasok bacaan dengan `FeedSteps`, `FeedActivity`, `FeedPressure`, dan `FeedGeofence`.

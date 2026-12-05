@@ -1,24 +1,21 @@
 ---
 title: 复选框
-description: 选中、未选中或不确定的复选控件。
+description: 复选框，可选中、未选中或部分选中。
 group: 组件
-order: 54
+order: 44
 ---
 
-`ui.Checkbox` 是 `ui` 外观的复选框，旁边带标签。它不保存值：应用说明它是否选中，并在 `OnChange` 中更新。
+`ui.Checkbox` 是一个带标签的方框。是否选中由应用保存，并在 `OnChange` 中更新。
 
 ```go preview=checkbox/basic
 done := core.NewSignal(cx, false)
 ui.Checkbox{Checked: done.Get, OnChange: done.Set, Text: "记住我"}
 ```
 
-## 内容
-
-`ui.Checkbox` 在框旁显示 `Text` 或应用的 `Children`。`Label` 为辅助技术替换两者，`Hint` 说明它的用途。
-
 ## 状态
 
-`Indeterminate` 既非选中也非未选中，用于部分选中时的“全选”；此时按下会请求选中。`Disabled` 阻止按压和焦点。
+- `Indeterminate` 显示部分选中，比如部分选择时的"全选"。
+- `Disabled` 禁止按下和聚焦。
 
 ```go preview=checkbox/indeterminate height=220
 ui.Checkbox{
@@ -29,9 +26,9 @@ ui.Checkbox{
 }
 ```
 
-## 修饰键
+## 按住 Shift 选择范围
 
-列表需要 Shift 按压选择范围时，用 `OnChangeEvent` 替代 `OnChange`：
+`OnChangeEvent` 替代 `OnChange`，并且还能拿到按下事件及其修饰键：
 
 ```go
 ui.Checkbox{Checked: done.Get, Text: "记住我", OnChangeEvent: func(next bool, press core.PressEvent) {
@@ -43,20 +40,8 @@ ui.Checkbox{Checked: done.Get, Text: "记住我", OnChangeEvent: func(next bool,
 }}
 ```
 
-设置后，此回调替代 `OnChange`，值仍由应用更新。桌面和 Web 的键盘激活在应用快捷键处理后保留修饰键；在 Windows 上，Alt 加空格或回车交给窗口菜单。
-
 ## 无障碍
 
-复选框报告 `RoleCheckbox` 及其选中或不确定状态。它的名称是 `Text`、`Label` 或子元素的文字。获得键盘焦点时空格切换它，读屏器会读出新状态。
+它被读作复选框和它的状态，名称来自 `Text` 或 `Label`。空格切换选中。
 
-## 平台
-
-框由应用绘制而不是平台控件，所以各处看起来一样。按压、焦点环和读屏器来自平台。它在每个目标上都按角色和标签测试。
-
-## 相关
-
-- [开关](switch.md)：立即生效的设置。
-- [表单](../forms.md)：表单中的选择。
-- [列表](list.md)：行中的复选框。
-- gallery 的 Checkbox 页面。
-- [无样式组件](../authoring/base.md#checkbox)：`base.Checkbox`，用于自己设计外观的复选框。
+需要自己的外观？用 [`base.Checkbox`](../authoring/base.md#checkbox)。

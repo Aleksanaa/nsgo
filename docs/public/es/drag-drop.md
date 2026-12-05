@@ -1,11 +1,13 @@
 ---
 title: Arrastrar y soltar
-description: Transfiera valores de la aplicación entre vistas dentro de una misma ventana.
+description: Arrastra valores entre vistas y arrastra archivos fuera de la app.
 group: Conceptos básicos
-order: 87
+order: 29
 ---
 
-`base/dragdrop` conecta un origen y un destino en la misma `Area`, dentro de una ventana. La aplicación conserva sus vistas, estilos, selección y la acción que gestiona el valor. Un origen se inicia tras cuatro puntos de movimiento de forma predeterminada, dejando intacta una pulsación ordinaria.
+## Dentro de la app
+
+`base/dragdrop` conecta un `Source` y un `Target` dentro de un `Area`:
 
 ```go
 import "github.com/nsgo-dev/nsgo/base/dragdrop"
@@ -32,12 +34,33 @@ dragdrop.Area{Children: []core.Node{
 }}
 ```
 
-`Data` se ejecuta una vez cuando comienza el arrastre. Devuelva un slice para llevar varios elementos seleccionados juntos; copie allí los datos mutables si deben permanecer como una instantánea. Un `Data` nil desactiva el arrastre. `Threshold` define el movimiento necesario. `Activation: dragdrop.AfterLongPress` espera primero a `View.DelayLongPress` (500 ms de forma predeterminada) y luego al movimiento; elíjalo explícitamente cuando un deslizamiento deba desplazar primero.
+- `Data` se ejecuta al empezar a arrastrar. Devuelve un slice para arrastrar varios elementos; devuelve nil para desactivar el arrastre.
+- `Preview` sigue al puntero; sin él, se muestra la etiqueta del origen.
+- `Accept` decide qué acepta un destino, y `OnDrop` lo gestiona. `OnEnter` y `OnLeave` pueden resaltar el destino.
+- `Activation: dragdrop.AfterLongPress` espera una pulsación larga, para que deslizar siga desplazando.
+- `OnEnd` informa de si se soltó el elemento.
 
-`View` conserva sus propiedades habituales, incluidos los controladores de pulsación y la accesibilidad. Un origen posee `View.Responder`; déjelo sin asignar. Sus hijos pueden incluir un botón con su acción normal. `Preview` sigue al puntero sin recibir entrada ni volver a montar el origen; sin ella, se muestra la etiqueta del origen. Dé al origen una etiqueta o una vista previa. Las áreas anidadas funcionan de forma independiente.
+Arrastrar es un atajo: ofrece un elemento de menú o un botón para la misma acción. Pruébalo con `app.DragTo("id:poster", "id:playlist")` ([pruebas](testing.md)).
 
-Los destinos necesitan `OnDrop` para aceptar un valor. El destino más interno tiene la primera oportunidad; cuando `Accept` lo rechaza, un ancestro que lo acepte puede tomarlo. `OnEnter`, `OnMove` y `OnLeave` pueden actualizar el aspecto del destino. Cada evento lleva `Data`, `Position` en el destino y `PagePosition` en la superficie. Desactivar o eliminar el destino activo limpia su estado de entrada; soltar vuelve a comprobar la aceptación. Un destino detrás de otra vista, recortado, desactivado o debajo de un modal no puede recibir la caída.
+Los archivos soltados desde otras apps llegan por `OnFileDrop`.
 
-`OnStart` y `OnEnd` describen la sesión del origen. `OnEnd` recibe `Result{Data, Dropped, Target}`. Escape, la cancelación táctil nativa, desactivar o eliminar el origen, o soltar fuera de un destino que acepte terminan sin soltar el elemento. La ubicación del destino usa la última geometría confirmada; las animaciones nativas entre commits no se muestrean. Esto transfiere valores dentro de la ventana; los archivos del sistema siguen usando `OnFileDrop`.
+## Archivos fuera de la app
 
-Mantenga un menú, comando de teclado o acción accesible que realice la misma operación. Arrastrar es un atajo hacia esa acción. Las pruebas usan `app.DragTo("id:poster", "id:playlist")`, o `DragTo` de una superficie seleccionada. Ambas vistas ya deben caber en la ventana visible; el paso envía una secuencia táctil a través del respondedor sin sintetizar una caída ni desplazar durante el arrastre. Consulte [Pruebas](testing.md).
+En escritorio, `Desktop.DragFiles` permite que una vista arrastre archivos a Finder, al Explorador, al correo o a cualquier app que acepte archivos:
+
+```go
+core.View{
+	Label: "Recording", OnPress: func(core.PressEvent) { open(rec) },
+	Desktop: core.DesktopViewProps{
+		DragFiles:      func() []string { return []string{rec.Path} },
+		OnDragFilesEnd: func(op core.DragOperation) { status.Set(op.String()) },
+	},
+	Children: []core.Node{thumbnail(rec)},
+}
+```
+
+- La otra app copia los archivos; `DragFilesMove` le permite moverlos.
+- `OnDragFilesEnd` informa de `core.DragCopied`, `DragMoved`, `DragLinked` o `DragCancelled`.
+- Los teléfonos y la web lo ignoran.
+
+Pruébalo con `app.DragFilesOut("id:recording", core.DragCopied)`.

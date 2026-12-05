@@ -1,26 +1,23 @@
 ---
-title: "Beispiel: Beliebte GitHub-Repositories"
-description: Listen Sie die Go-Repositories mit den meisten Sternen über die API von GitHub auf – geladen in einer Goroutine, mit Spinner, Fehlern und erneutem Versuch.
+title: "Beispiel: Beliebte GitHub-Repositorys"
+description: Die Go-Repositorys mit den meisten Sternen auflisten, mit Laden, Fehlern und erneutem Versuch.
 group: Erste Schritte
 order: 13
 ---
 
-Dieses Tutorial baut eine App, die die Go-Repositories mit den meisten Sternen auf GitHub auflistet. Es behandelt, was jede App braucht, die mit einem Server spricht: eine Anfrage, die den Bildschirm nicht blockiert, eine Ladeanzeige, einen Fehler mit erneutem Versuch und einen Test, der ohne Netzwerk läuft. Es setzt die [Einrichtung](../getting-started.md) voraus.
+Baue eine App, die die Go-Repositorys mit den meisten Sternen auf GitHub auflistet. Sie zeigt, was jede App braucht, die einen Server aufruft: Laden ohne den Bildschirm einzufrieren, einen Spinner, einen Fehler mit erneutem Versuch und einen Test ohne Netzwerk. Erledige zuerst die [Einrichtung](../getting-started.md).
 
 ## Die App erstellen
 
 ```sh
-mkdir repos && cd repos
-go mod init example.com/repos
-go get github.com/nsgo-dev/nsgo
-go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo
-go tool nsgo init
-go tool nsgo dev
+nsgo init -module example.com/repos repos
+cd repos
+nsgo dev
 ```
 
 ## Die App schreiben
 
-Ersetzen Sie den gesamten Inhalt von `app.go`:
+Ersetze `app.go` durch:
 
 ```go program height=480
 package main
@@ -125,21 +122,18 @@ func Root(cx *core.Scope) core.Node {
 }
 ```
 
-Der Spinner wird angezeigt, solange die Anfrage läuft; danach füllt sich die Liste.
+Während die Anfrage läuft, dreht sich ein Spinner, dann füllt sich die Liste.
 
 ## So funktioniert es
 
-**Das Netzwerk von Go selbst.** `net/http` funktioniert auf jeder Zielplattform, mit den TLS- und Proxy-Einstellungen des Systems, daher ist `fetch` ganz normales Go.
-
-**Abseits der Goroutine der Engine.** Komponenten und Signale gehören zur Goroutine der Engine, die niemals auf das Netzwerk warten darf. `core.NewResource` führt `fetch` in einer eigenen Goroutine aus und bringt das Ergebnis zurück zur Engine. Ihre Quelle ist nil, daher lädt sie einmal, und **Try again** ruft `Refetch` auf, um erneut zu laden. Nur der jüngste Ladevorgang zählt: Wer den Bildschirm verlässt, bricht die Anfrage über `ctx` ab, und eine verspätete Antwort ersetzt niemals eine neuere.
-
-**Zustand als Signale.** `repos.Get`, `repos.Err`, `repos.State` und `repos.Loading` sind Signale, sodass Bindungen, die sie lesen, jedem Ladevorgang folgen. `core.Show` zeigt während des Ladens den Spinner und danach entweder den Fehler mit **Try again** oder die Liste, wobei nur dieser Teil neu gebaut wird, wenn sich seine Bedingung ändert. Ein erneuter Versuch behält die letzte Liste, bis die neue eintrifft.
-
-**Eine Liste beliebiger Länge.** `core.List` baut nur die Zeilen in der Nähe des Bildschirms, mit dem Namen des Repositorys als Schlüssel, sodass ein neues Ergebnis die Zeilen derselben Repositories wiederverwendet.
+- **Netzwerk mit einfachem Go.** `net/http` funktioniert auf jedem Ziel.
+- **Laden außerhalb der Goroutine des Bildschirms.** `core.NewResource` führt `fetch` auf einer eigenen Goroutine aus und bringt das Ergebnis zurück. Verlässt man den Bildschirm, wird die Anfrage abgebrochen, und **Try again** ruft `Refetch` auf.
+- **Das Ergebnis sind Signale.** `repos.Get`, `repos.Err` und `repos.Loading` aktualisieren den Bildschirm während des Ladens. `core.Show` wechselt zwischen Spinner, Fehler und Liste.
+- **Lange Listen sind günstig.** `core.List` baut nur die Zeilen auf dem Bildschirm.
 
 ## Testen
 
-Die URL der Anfrage ist eine Variable, daher lässt ein Test sie mit `httptest` auf einen lokalen Server zeigen und bestimmt, was das „Netzwerk“ antwortet:
+Die URL ist eine Variable, also richtet der Test sie auf einen lokalen Server:
 
 ```go
 package main
@@ -180,13 +174,13 @@ func TestRetriesAfterAFailure(t *testing.T) {
 ```
 
 ```sh
-go tool nsgo test
+nsgo test
 ```
 
-`WaitFor` wartet, bis die Antwort eingetroffen ist und der Bildschirm sie anzeigt.
+`WaitFor` wartet, bis der Bildschirm die Antwort zeigt.
 
-## Wie es weitergeht
+## Weiter
 
-- [Plattformdienste](../networking.md): mehr zu Netzwerk, Speicher und Dateien.
-- [Listen und Scrollen](../lists.md): Pull-to-Refresh, Einrasten und lange Listen.
-- [Ausführen und Debuggen](../debugging.md): jede Aktualisierung mit `-trace` beobachten.
+- [Netzwerk](../networking.md)
+- [Listen und Scrollen](../lists.md): Ziehen zum Aktualisieren und lange Listen.
+- [Ausführen und Debuggen](../debugging.md)

@@ -1,11 +1,11 @@
 ---
 title: Switch
-description: Un'impostazione attiva o disattiva, in tre dimensioni.
+description: Un'impostazione attiva o disattiva.
 group: Componenti
-order: 55
+order: 45
 ---
 
-`ui.Switch` è un'impostazione che ha effetto immediato. Non contiene alcun valore: il valore appartiene all'app, che lo aggiorna in `OnChange`.
+`ui.Switch` è un'impostazione che si applica subito. L'app tiene il suo valore e lo aggiorna in `OnChange`.
 
 ```go preview=switch/basic
 notifications := core.NewSignal(cx, true)
@@ -14,26 +14,20 @@ ui.Switch{Checked: notifications.Get, OnChange: notifications.Set, Label: "Notif
 
 ## Dimensioni
 
-`ui.Switch` accetta `Checked`, `OnChange`, `Label` e `Size` (`SizeDefault`, `SizeSmall` o `SizeLarge`). Il cursore scorre e la traccia cambia colore seguendo il frame clock della piattaforma.
+`Size` è `SizeDefault`, `SizeSmall` o `SizeLarge`:
 
 ```go preview=switch/small
 ui.Switch{Checked: sync.Get, OnChange: sync.Set, Label: "Sync automatically", Size: ui.SizeSmall}
 ```
 
-Uno switch serve per un'impostazione che si applica subito. Per una scelta all'interno di un modulo, usa una [checkbox](checkbox.md); per una tra più opzioni, usa dei `ui.Radio` in un `ui.RadioGroup` oppure una [select](select.md).
+Per una scelta in un modulo usa una [casella di controllo](checkbox.md); per una tra molte, un `ui.RadioGroup` o un [select](select.md).
+
+## L'interruttore di sistema
+
+`Variant: ui.SwitchSystem` usa l'interruttore della piattaforma su macOS, iOS e Android, e l'aspetto predefinito altrove.
 
 ## Accessibilità
 
-Lo switch segnala `RoleSwitch` e il suo stato attivo o disattivo. `Label` è ciò che legge la tecnologia assistiva, e il testo accanto a uno switch ne è di solito l'etichetta. La barra spaziatrice o una pressione lo commutano quando ha il focus della tastiera.
+Si legge come interruttore con il suo stato, con il nome da `Label`. Spazio lo commuta.
 
-## Piattaforma
-
-Il controllo predefinito è disegnato dall'app, quindi ha lo stesso aspetto ovunque. `Variant: ui.SwitchSystem` richiede il controllo della piattaforma: NSSwitch su macOS, UISwitch su iOS e lo switch da 52 × 32 dp di Material 3 su Android. Gli altri target usano l'aspetto predefinito. Pressioni, focus e screen reader sono quelli della piattaforma. Lo switch predefinito di un telefono ha di proposito le stesse dimensioni di quello desktop; `SizeSmall` è pensato per righe dense, non per un tipo di dispositivo.
-
-## Correlati
-
-- [Checkbox](checkbox.md): una o più scelte.
-- [Moduli](../forms.md): impostazioni in un modulo.
-- [Accessibilità](../accessibility.md): etichette e focus.
-- La pagina Switch della galleria.
-- [Componenti senza stile](../authoring/base.md#switch): `base.Switch`, per uno switch con un aspetto personalizzato.
+Ti serve un aspetto tuo? Usa [`base.Switch`](../authoring/base.md#switch).

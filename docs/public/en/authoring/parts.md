@@ -5,11 +5,11 @@ group: Writing components
 order: 101
 ---
 
-An unstyled component decides how a control behaves and leaves how it looks to whoever uses it. This page builds `Toggle`, a pill that is on or off, the way `base` builds its controls.
+This page builds `Toggle`, a pill that is on or off, the way `base` builds its controls.
 
 ## Controlled values
 
-A control holds no value the app owns: the app passes it as a function and sets it from a callback. The component reads it where it is shown, so only that part updates when it changes.
+A control holds no value of the app's: the app passes it as a function and sets it in a callback.
 
 ```go
 // Toggle is a pill that is on or off. Its parts are the pill and a dot
@@ -35,9 +35,7 @@ An app keeps the value in a signal: `chips.Toggle{On: bold.Get, OnChange: bold.S
 
 ## Parts
 
-Each part a component draws takes a `Class`, a `Style` and a `StyleFunc`, named after the part (`DotClass`, `DotStyle`, `DotStyleFunc`). `Style` is fixed, `StyleFunc` follows the signals it reads, and the class goes under both, so an app can use whichever it writes.
-
-A part takes the control's state through `PartStates` rather than reporting its own, so `checked:` classes and `Checked` styles apply to it while assistive technology sees one control:
+Each part takes a `Class`, a `Style` and a `StyleFunc`, named after it (`DotClass`, `DotStyle`, `DotStyleFunc`). A part takes the control's state through `PartStates`, so `checked:` classes apply to it while screen readers see one control:
 
 ```go
 func (t Toggle) Render(*core.Scope) core.Node {
@@ -58,7 +56,7 @@ func (t Toggle) Render(*core.Scope) core.Node {
 }
 ```
 
-An app styles it with classes alone:
+An app can style it with classes alone:
 
 ```go
 chips.Toggle{
@@ -69,12 +67,10 @@ chips.Toggle{
 }
 ```
 
-`PartStates.Invalid` similarly applies `aria-invalid:` classes and `Style.AriaInvalid` to a decorative part, including `group-aria-invalid:` styles inside it, without reporting another invalid control. Put `Invalid` on the actual control or native input so assistive technology receives its validation state.
-
 ## Accessibility
 
-The root of a control says what it is: a `Role`, a `Label` when its text does not say it, a `Hint` for what activating it does, and `Checked`, `Selected`, `Disabled`, `Invalid` or `Expanded` as they apply. Its parts stay silent. A control that moves between items with the arrows is one Tab stop, as a tab list is. [Accessibility](../accessibility.md) lists the roles and actions.
+The control's root says what it is: a `Role`, a `Label`, a `Hint`, and `Checked`, `Selected`, `Disabled`, `Invalid` or `Expanded`. Its parts stay silent. A control the arrows move through is one Tab stop. See [Accessibility](../accessibility.md).
 
 ## What to pass through
 
-A component whose root is a view of its own takes that view's `OnLayout`, `Tooltip` and `TestID` and hands them on, so apps measure, explain and test it as any view. Callbacks are optional: a nil `OnChange` makes a control that shows a value without changing it.
+Hand on the root view's `OnLayout`, `Tooltip` and `TestID`, so apps can measure, explain and test it. Keep callbacks optional: a nil `OnChange` shows a value without changing it.

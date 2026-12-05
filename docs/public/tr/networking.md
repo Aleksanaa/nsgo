@@ -1,15 +1,13 @@
 ---
 title: Ağ
-description: Ağ durumunu izleyin, verileri ana goroutine dışında yükleyin, yerel hizmetleri keşfedin ve arka planda indirin.
+description: İstek yapın, ağ durumunu izleyin, yerel servisleri bulun ve arka planda indirin.
 group: Platform özellikleri
-order: 68
+order: 66
 ---
 
-`cx.Env().Network()` sistemin kullanılabilir bir rotası olup olmadığını (`Online`) ve bu rotayı ölçülü veya pahalı kabul edip etmediğini (`Expensive`) bildirir. Bağlamalar bunu diğer her ortam değeri gibi izler. `cx.OnNetworkChange(func(core.Network))`, kapsamı yaşadığı sürece her değişiklik için işleyiciyi motorun goroutine'inde çağırır. Sistemin rotası, belirli bir sunucunun yanıt verip vermediği hakkında hiçbir şey söylemez. Bağlantıyı bildiremeyen bir hedef varsayılan olarak çevrimiçidir ve bilinmeyen maliyet varsayılan olarak false'tur.
+## İstekler
 
-Çevrimdışı davranışı test etmek için `core.Environment{Network: &core.Network{Online: false}}` değerini `nsgotest.Environment` veya `App.SetEnvironment` aracılığıyla ayarlayın.
-
-Go'nun kendi `net/http` paketi, sistemin TLS ve proxy ayarlarıyla her hedefte istek yapar. Sinyaller motorun goroutine'ine aittir; bu nedenle başka bir goroutine'den gelen bir yanıt onlara `cx.Post` aracılığıyla ulaşır.
+Go'nun `net/http`'si her hedefte çalışır. Sinyaller motorun goroutine'ine aittir, bu yüzden sonuçları `cx.Post` ile geri verin:
 
 ```go
 go func() {
@@ -28,9 +26,7 @@ go func() {
 }()
 ```
 
-`cx.Post` işlevini, sinyallerin ayarlanabildiği grafiğin goroutine'inde çalıştırır. Android'de manifest internet iznini ister ve görüntü indirmeleri kendilerini diskte önbelleğe alır.
-
-`core.NewResource` aynı şeyi bir kaynaktan yüklenen bir değer için yapar. Getiricisi kendi goroutine'inde çalışır ve kaynak değiştiğinde yeniden yükler:
+`core.NewResource` bunu sizin için yapar: kendi goroutine'inde yükler, kaynağı değişince yeniden yükler ve eskimiş bir isteği iptal eder:
 
 ```go
 items := core.NewResource(cx, func() (string, bool) { return query.Get(), query.Get() != "" },
@@ -52,9 +48,10 @@ items := core.NewResource(cx, func() (string, bool) { return query.Get(), query.
 	})
 ```
 
-`items.Get()`, `items.Err()` ve `items.Loading()` bağlamaların izlediği sinyallerdir. Yeni bir sorgu hâlâ çalışan isteği `ctx` aracılığıyla iptal eder; böylece geç gelen bir yanıt hiçbir zaman daha yenisinin yerini almaz. `items.Refetch()` yeniden dener ve yüklenirken son listeyi korur; `items.Mutate` ise iyimser bir güncelleme için bir değeri hemen ayarlar.
+- `items.Get()`, `items.Err()` ve `items.Loading()` yüklemeyi izler.
+- `items.Refetch()` yeniden dener; `items.Mutate` iyimser güncellemeler için bir değeri hemen ayarlar.
 
-`core.Suspense`, içeriğinin okuduğu kaynaklar ilk değerlerini yüklerken bir yedek gösterir; böylece bir ekranın kendine ait bir yükleme bayrağına ihtiyacı olmaz:
+`core.Suspense`, içindeki kaynaklar yüklenene kadar bir yedek gösterir:
 
 ```go
 core.Suspense{
@@ -63,13 +60,15 @@ core.Suspense{
 }
 ```
 
-İçerik beklerken bağlı ama gizli kalır; böylece değerler geldiğinde hemen görünür. Yeniden getirme, onu son değerle görünür tutar.
+## Ağ durumu
 
-## Yerel hizmetleri keşfetme
+`cx.Env().Network()`, cihazın `Online` olup olmadığını ve bağlantının `Expensive` olup olmadığını söyler. `cx.OnNetworkChange` değişiklikleri dinler. Çevrimiçi olmak belirli bir sunucunun yanıt vereceği anlamına gelmez.
 
-macOS, iOS, Android, Windows ve Linux'ta `cx.AdvertiseService` dinlenen bir bağlantı noktasını ve TXT özniteliklerini yayımlar. `cx.BrowseServices` çözümlenen hizmetleri ana makineleri, bağlantı noktaları ve TXT öznitelikleriyle bildirir. `Host` bir DNS ana makine adı veya bir IP adresi olabilir. Bir hizmet ayrıldığında geri çağırma onu `Removed` ayarlanmış olarak yeniden alır. Platform desteği için `cx.Env().CanDiscoverServices()`'i denetleyin. Her iki çağrı da bir durdurma işlevi döndürür ve kapsamları atıldığında sona erer. Bir platform hatası motor goroutine'inde eşzamansız olarak bildirilir. Linux Avahi kullanır ve arka plan hizmeti (daemon) kullanılamıyorsa bir hata bildirir.
+## Yerel servisleri bulmak
 
-Apple platformlarında Bonjour için hizmet türlerini bildirin ve yerel ağ erişimini `nsgo.yaml` içinde açıklayın. Sistem izin istemini yönetir ve kullanıcının seçimini hatırlar.
+`cx.AdvertiseService` yerel ağda bir servis yayınlar, `cx.BrowseServices` ise Bonjour, Android'in NSD'si veya Avahi ile onları bulur. `cx.Env().CanDiscoverServices()` çalışıp çalışmadığını söyler.
+
+Apple platformlarında servis türlerini bildirin ve yerel ağ erişimini açıklayın:
 
 ```yaml
 apple:
@@ -79,13 +78,9 @@ apple:
       - _example._tcp
 ```
 
-Android `NsdManager` kullanır. Android 12 ve öncesi ile T Extensions 7'den önceki Android 13, Wi-Fi keşfi için `CHANGE_WIFI_MULTICAST_STATE` gerektirir. Bağımsız derlemeler bu izni bildirir. NSGo'yu bir Android ana uygulamasına gömerseniz, bu cihazlar için izni ana uygulamanın manifestine ekleyin. Android'in ham TXT API'si (API 37 veya T Extensions 22) olmayan cihazlarda yayımlanan TXT değerleri geçerli UTF-8 olmalıdır. Tarama ham TXT değerlerini korur. Bir Android ana uygulaması API 37 veya üstünü hedefliyorsa, Android 17 veya sonrasında `ACCESS_LOCAL_NETWORK` iznini bildirmeli ve istemelidir.
-
-Başsız bir testte tarama sonuçları sağlamak için `nsgotest.LocalServices` kullanın.
-
 ## Arka plan indirmeleri
 
-`cx.Download` ve `cx.OnDownloadUpdate`'i bağımsız iOS ve macOS uygulamalarında ve Android'de kullanın. Gömülü Apple görünümlerinin aktarım ana makinesi yoktur. Android uygulamaları `nsgo.yaml` içinde `android.background_downloads: true`'yu etkinleştirir. Uygulama görünürken bir kullanıcı eyleminden bir indirme başlatın. Uygulamanın yazabileceği, üst dizini var olan mutlak bir hedef kullanın.
+`cx.Download`, iOS, macOS ve Android'de uygulama arka plandayken indirmeye devam eder. Onu bir kullanıcı eyleminden başlatın; Android ayrıca `android.background_downloads: true` gerektirir.
 
 ```go
 cx.OnDownloadUpdate(func(p core.DownloadProgress) {
@@ -96,9 +91,9 @@ task, err := cx.Download(core.DownloadRequest{URL: url}, path, core.DownloadOpti
 })
 ```
 
-Aktarım GET kullanır ve isteğe bağlı istek üst bilgilerini kabul eder. `CertificatePEM` sunucunun yaprak sertifikasını sabitlemedikçe normal HTTPS güven deposunu kullanır. Sabitleme ayrıca eşleşen bir ana makine adı ve geçerli bir sertifika gerektirir. Hizmet o URL'den başarılı bir yanıt gerektirdiğinden son URL'yi kullanın.
-
-Apple'da, herkese açık bir ana makine adındaki kendinden imzalı bir sertifika, `apple.info` içinde o ana makine için bir App Transport Security istisnası gerektirir. Aktarım yine de tam sertifika sabitlemesini, ana makine adını ve geçerliliği denetler. Yerel bir NAS bağlantısı ayrıca erişimi açıklayan bir `NSLocalNetworkUsageDescription` gerektirir; nitelenmemiş veya `.local` ana makineler `NSAllowsLocalNetworking` kullanır. [Apple'ın ATS ayarları](https://developer.apple.com/documentation/security/preventing-insecure-network-connections)
+- `OnDownloadUpdate` ilerlemeyi bildirir; devam eden aktarımları görmek için açılışta yeniden kaydedin.
+- `task.Pause()`, `Resume()` ve `Cancel()` onu denetler.
+- `CertificatePEM`, ev NAS'ı gibi bir sunucunun sertifikasını sabitler. Kendinden imzalı bir sertifika Apple platformlarında ayrıca bir App Transport Security istisnası gerektirir:
 
 ```yaml
 apple:
@@ -109,8 +104,33 @@ apple:
           NSExceptionAllowsInsecureHTTPLoads: true
 ```
 
-Android ön plan hizmeti, etkinlik ekrandan ayrıldıktan sonra da devam eder. Android'in bildirim iznine bağlı olarak bir ilerleme bildirimi gönderir. İlerleme bayt sayılarını kullanır ve bilinene kadar `Total`'ı -1 olarak ayarlar. Başarı, hedefi atomik olarak değiştirir. `task.Pause()` kısmi dosyayı korur, `task.Resume()` sunucu bir doğrulayıcı sağladığında bir HTTP aralığı kullanır ve `task.Cancel()` kısmi dosyayı kaldırır.
+## Android'de dataSync ile canlı tutma
 
-iOS, uygulama askıya alınmışken aktarımları sürdüren bir sistem arka plan URLSession'ı kullanır. Uygulama açılışta oturumuna yeniden bağlanır ve arka plan tamamlanmasını onaylamadan önce dosyaları yayımlar. macOS aktarımları süreç içinde çalışır. Apple platformları duraklatılmış indirmeler için yerel sürdürme verilerini kullanır ve son bir sonuç kaydedilene kadar istek meta verilerini uygulamanın özel depolamasında tutar. Sürdüremeyen bir sunucu aktarımı yeniden başlatır.
+Kendi aktarım kodu olan bir uygulama, `mobile.StartDataSync` ile Android'in onu arka planda durdurmasını engelleyebilir. Önce `android.data_sync: true`'yu etkinleştirin.
 
-Etkin görevleri ve kaydedilmiş sonuçları görmek için uygulama başladığında `OnDownloadUpdate`'i yeniden kaydedin. Son bir sonucu işledikten sonra `p.Task.Forget()` kullanın. Android hizmeti durdurabilir; örneğin ön plan aktarım süresi dolduğunda. Uygulama o zaman `DownloadInterrupted` alır. Windows, Linux, tvOS, watchOS ve web'de `Download`, `ErrDownloadUnavailable` döndürür.
+```go
+ds, err := mobile.StartDataSync(mobile.DataSyncOptions{
+	Notification: mobile.DataSyncNotification{
+		Title:         "Syncing files",
+		Body:          "Preparing transfer...",
+		Indeterminate: true,
+	},
+	OnTimeout: func() {
+		flushTransferCheckpoints()
+	},
+})
+if err != nil {
+	// mobile.ErrDataSyncNotAllowed when started outside an eligible foreground state;
+	// mobile.ErrDataSyncUnavailable when android.data_sync is not enabled.
+	return err
+}
+defer ds.Stop()
+ds.Update(mobile.DataSyncNotification{
+	Title:   "Syncing files",
+	Body:    "archive.zip",
+	Current: sentBytes,
+	Total:   totalBytes,
+})
+```
+
+Her aktarım kendi oturumunu başlatabilir; sonuncusu durana kadar tek bir bildirimi paylaşırlar. Başka yerlerde hiçbir şey yapmaz.

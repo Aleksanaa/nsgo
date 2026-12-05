@@ -1,26 +1,23 @@
 ---
 title: "예제: 할 일 앱"
-description: 시그널, 리스트, 테스트를 사용해 작은 할 일 앱을 단계별로 만들어 봅니다.
+description: 시그널, 리스트, 테스트로 작은 할 일 앱을 만듭니다.
 group: 시작하기
 order: 11
 ---
 
-이 튜토리얼에서는 항목을 추가하고, 완료 체크하고, 삭제할 수 있는 작은 할 일 앱을 만듭니다. 약 10분 정도 소요되며 [설치 및 환경 설정](../getting-started.md)이 완료되어 있다고 가정합니다.
+할 일 앱을 만듭니다. 항목을 추가하고, 완료를 체크하고, 삭제합니다. [설정](../getting-started.md) 후 약 10분 걸립니다.
 
 ## 앱 만들기
 
 ```sh
-mkdir todo && cd todo
-go mod init example.com/todo
-go get github.com/nsgo-dev/nsgo
-go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo
-go tool nsgo init
-go tool nsgo dev
+nsgo init -module example.com/todo todo
+cd todo
+nsgo dev
 ```
 
-## 할 일 앱 구현하기
+## 앱 작성
 
-생성된 앱은 카운터입니다. `app.go` 전체를 다음 앱 코드로 교체하세요:
+`app.go`를 다음으로 바꿉니다.
 
 ```go program height=480
 package main
@@ -141,25 +138,20 @@ func Root(cx *core.Scope) core.Node {
 }
 ```
 
-파일을 저장하면 앱이 다시 시작됩니다. 할 일을 입력하고 **Add**를 누른 뒤 체크 표시로 완료해 보세요.
+저장하면 앱이 재시작됩니다. 할 일을 입력하고 **Add**를 눌러 체크해 보세요.
 
-## 동작 방식
+## 동작 원리
 
-**상태는 시그널입니다.** `items`, `draft`, `nextID`는 시그널입니다. 시그널은 값을 보관하고 이를 읽는 대상을 추적하므로 `items`가 변경될 때 이를 읽는 텍스트와 행만 업데이트됩니다. `core.NewSignal`은 `==`로 값을 비교하므로 슬라이스에는 동등 비교 함수 없이 `core.NewSignalFunc`를 사용합니다.
+- **상태는 시그널에**: `items`, `draft`, `nextID`는 시그널입니다. 바뀌면 그것을 읽는 부분만 업데이트됩니다. 슬라이스에는 `core.NewSignalFunc`가 필요합니다. `core.NewSignal`은 `==`로 비교하기 때문입니다.
+- **업데이트는 새 슬라이스를 만든다**: `items.Update`는 새 슬라이스를 반환하고, 각 할 일의 `id`가 행의 `Key`가 되어 행이 항목을 따라갑니다.
+- **뷰는 flexbox로 배치**: 루트 `core.View`는 `FlexGrow: 1`로 창을 채우고, 입력 행은 `Direction: core.Row`를 씁니다.
+- **입력은 제어된다**: `draft.Get`이 값이고 `draft.Set`이 변경을 받습니다. Return을 누르면 `OnSubmit`이 할 일을 추가합니다.
+- **리스트는 보이는 행만 만든다**: `core.List`는 `Count`를 묻고, 스크롤로 들어온 행을 만듭니다. 항목이 없으면 `Empty`가 보입니다.
+- **외형은 `ui`가 담당**: 컨트롤이 테마의 라이트와 다크를 따릅니다. 앱이 직접 그리는 부분에는 `ui.ColorsOf(cx)`가 같은 색을 줍니다.
 
-**업데이트는 슬라이스를 교체합니다.** `items.Update`는 새 슬라이스를 반환하므로 리스트의 식별성과 행 키가 화면에 무엇이 유지될지를 결정합니다. `nextID`는 각 할 일에 ID를 부여하고 `core.List`의 `Key`가 이를 사용합니다. 안정적인 키가 없으면 행이 다른 항목에 대해 기존 셀을 재사용하게 됩니다.
+## 테스트
 
-**화면은 상자들의 트리입니다.** `Root`는 패딩, 간격(gap), 안전 영역(safe area) 인셋이 지정된 `core.View`를 반환합니다. `FlexGrow: 1`과 `FlexShrink: core.Shrink(1)`은 뷰가 창을 넘치지 않고 딱 맞게 채우도록 하므로, 긴 리스트가 창 가장자리를 넘어 늘어나지 않고 내부에서 스크롤됩니다. 입력 행은 `Direction: core.Row`를 설정하며, 그 외의 모든 요소는 기본값인 세로 방향(column)입니다.
-
-**입력 필드는 제어(controlled) 모드입니다.** `draft.Get`이 필드의 값이며 `draft.Set`이 각 변경 사항을 수신합니다. Return 키를 누르면 `OnSubmit`이 할 일을 추가하고, `add`가 `draft`를 비우므로 입력 필드가 자동으로 비워집니다.
-
-**리스트는 보이는 부분만 빌드합니다.** `core.List`는 `Count`만큼의 행 개수를 요청하고 화면 근처에 올 때만 행을 빌드합니다. 항목이 없을 때는 `Empty`가 표시되며, 각 행의 체크박스와 삭제 버튼이 해당 할 일의 ID를 가지고 있으므로 리스트가 변경된 뒤에도 누를 때 올바른 항목을 찾을 수 있습니다.
-
-**외관은 `ui`가 담당합니다.** `ui.Text`, `ui.Input`, `ui.Button`, `ui.Checkbox`, `ui.IconButton`은 테마에서 색상을 가져오며 라이트 모드와 다크 모드를 자동으로 따릅니다. `ui.ColorsOf(cx)`는 앱이 직접 그리는 부분의 색상을 제공하며, `StyleFunc`는 테마 변경을 그 자리에서 바로 반영합니다.
-
-## 테스트하기
-
-생성된 테스트는 카운터 버튼을 누르므로, `app_test.go`를 할 일 앱 테스트로 교체하세요:
+`app_test.go`를 다음으로 바꿉니다.
 
 ```go
 package main
@@ -186,27 +178,22 @@ func TestAddCompleteAndDelete(t *testing.T) {
 }
 ```
 
-이 테스트는 헤드리스로 앱을 시작하고 텍스트나 테스트 ID로 엘리먼트를 찾은 뒤 사용자처럼 동작합니다. 다음 명령으로 실행하세요:
-
 ```sh
-go tool nsgo test
+nsgo test
 ```
 
-`TestMain`은 테스트가 대상 플랫폼에서 실행될 때 플랫폼에 메인 스레드를 제공하며, `go tool nsgo test -target ios_simulator`는 시뮬레이터에서 네이티브 입력과 함께 동일한 테스트를 실행합니다.
+테스트는 창 없이 앱을 실행하고, 텍스트나 테스트 ID로 요소를 찾아 사용자처럼 조작합니다. `nsgo test -target ios_simulator`는 시뮬레이터에서 같은 테스트를 실행합니다.
 
-## 배포하기
+## 배포
 
 ```sh
-go tool nsgo build
+nsgo build
 ```
 
-`build`는 `nsgo.yaml`에 나열된 각 대상 플랫폼에 대한 릴리스 패키지를 `dist/<name>-<version>-<target>`에 생성합니다(`.app`, `.ipa`, `.apk`, Windows 및 Linux 디렉터리, 또는 웹 사이트). 배포용 산출물 일체는 `dist/releases`에도 저장되며, 여기에는 디스크 이미지, 설치 프로그램, Debian 및 Arch 패키지, IPA, APK, 웹 사이트, 미니 프로그램, 그리고 GitHub 릴리스에서 앱을 설치하는 스크립트가 포함됩니다. 설치 프로그램, 서명 및 공증(notarization), 게시, 아이콘, 위젯, App Clips, App Store에 대한 내용은 [빌드 및 배포](../building/index.md)에서 다룹니다.
+`nsgo.yaml`의 각 타깃용 릴리스를 `dist/`에 빌드합니다. 설치 프로그램, 서명, 스토어는 [빌드](../building/index.md)를 보세요.
 
-## 다음 단계
+## 다음
 
-- [예제: 메모 앱](notes.md) 및 [예제: 인기 GitHub 저장소](repos.md): 단계별로 살펴보는 두 개의 추가 앱.
-- [컴포넌트와 상태](../components.md): 엘리먼트, 컴포넌트, 시그널, 리전(region)에 대한 심화 설명.
-- [레이아웃](../layout.md) 및 [스타일과 테마](../styles.md): 화면의 구조와 외관.
-- [리스트와 스크롤](../lists.md): 긴 리스트, 고정 헤더(sticky header), 추가 로딩.
-- [테스팅](../testing.md): 컨트롤 찾기, 누르기, 스크린샷 찍기.
-- [임베딩](../embedding.md): 다른 앱 안에 앱 넣기.
+- [메모 앱](notes.md)과 [인기 GitHub 저장소](repos.md): 앱 두 개 더.
+- [컴포넌트와 상태](../components.md), [레이아웃](../layout.md), [스타일](../styles.md).
+- [테스트](../testing.md).

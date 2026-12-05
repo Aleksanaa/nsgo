@@ -1,11 +1,11 @@
 ---
 title: Slider
-description: One value, or a range, along a track with the keyboard and the pointer.
+description: One value, or a range, along a track.
 group: Components
-order: 57
+order: 47
 ---
 
-`ui.Slider` picks a value along a track, with the drag, the step and the keyboard. One value is a single knob; `High` makes a range of two.
+`ui.Slider` picks a value by dragging or with the arrow keys.
 
 ```go preview=slider/basic
 volume := core.NewSignal(cx, 40.0)
@@ -14,7 +14,7 @@ ui.Slider{Value: volume.Get, OnChange: volume.Set, Min: 0, Max: 100, Step: 5, La
 
 ## A range
 
-Set `High` and `OnHighChange` to choose two values. `Value` is the low end. `LowLabel` and `HighLabel` name the knobs for assistive technology.
+`High` and `OnHighChange` add a second knob:
 
 ```go preview=slider/range
 price := core.NewSignal(cx, 20.0)
@@ -27,44 +27,27 @@ ui.Slider{
 }
 ```
 
-## Steps and values
+## Steps and labels
 
-`Step` snaps the value; a step of 0 takes any value. `ValueText` changes what assistive technology reads as the value, and `Disabled` stops it.
+`Step` snaps the value; 0 allows any value. `ValueText` is what screen readers say:
 
 ```go preview=slider/format
 ui.Slider{Value: speed.Get, OnChange: speed.Set, Min: 0.5, Max: 2, Step: 0.25, Label: "Speed",
 	ValueText: func(v float64) string { return fmt.Sprintf("%g×", v) }}
 ```
 
-Use `MinFunc`, `MaxFunc` and `StepFunc` when the range or step changes, such as when a video reports its duration. They override their static fields and update the mounted slider, keeping its focus and any drag in progress. An explicit `MaxFunc` returning 0 allows a collapsed range until the duration arrives; the app's value is preserved and displayed within the current bounds.
+`MaxFunc` and `MinFunc` follow signals, such as a video's duration once it loads:
 
 ```go
 ui.Slider{Value: position.Get, OnChange: position.Set, MaxFunc: duration.Get, Label: "Position"}
 ```
 
-## Direction
+## Vertical
 
-`Axis: base.Vertical` stands the slider up, with its minimum at the bottom; give it a height in `Style`. `Inverted` puts the minimum at the other end: the top of a vertical slider, the end of a horizontal one. The arrow keys along the track follow the direction. `ui.Progress` takes the same `Axis` and `Inverted`.
+`Axis: base.Vertical` stands it up; give it a height. `Inverted` flips the ends.
 
 ```go
 ui.Slider{Value: level.Get, OnChange: level.Set, Axis: base.Vertical, Label: "Level", Style: core.Style{Height: core.Pt(160)}}
 ```
 
-## Behavior
-
-A drag follows the pointer and reports `OnChange` while it moves. The arrow keys move a focused knob by a step, Home and End go to the ends, and Page Up and Page Down move further. `ui.Slider` marks the steps under the track when `Step` is above 0, up to 60 marks.
-
-## Accessibility
-
-The slider reports `RoleAdjustable`, its `Label` and its value; a range has both knobs with their own labels. `ValueText` is read instead of the number. The keyboard and a screen reader's increment and decrement actions change it.
-
-## Platform
-
-The track is drawn by the app and the same size everywhere. Presses, focus and the screen reader are the platform's; a touch drag behaves as a pointer drag with the same step.
-
-## Related
-
-- [Forms](../forms.md): sliders in a form.
-- [Accessibility](../accessibility.md): values and adjustable roles.
-- The gallery's Slider, RangeSlider and Rating pages.
-- [Unstyled components](../authoring/base.md#slider): `base.Slider`, vertical and with marks of your own.
+Need your own look? Use [`base.Slider`](../authoring/base.md#slider).

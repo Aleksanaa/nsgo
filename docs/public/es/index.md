@@ -1,56 +1,65 @@
 ---
 title: Introducción
-description: Qué es NSGo, en qué se ejecuta y cómo funciona.
+description: Qué es NSGo, dónde se ejecuta y por dónde empezar.
 order: 1
 ---
 
-NSGo es un framework multiplataforma de interfaz de usuario nativa escrito en Go. Escribes una aplicación una sola vez, en Go, y se ejecuta en iOS y sus App Clips, tvOS, watchOS, Android, macOS, Windows, Linux y la web, dibujada por las propias vistas de cada plataforma. Las aplicaciones de Go también se ejecutan, de forma experimental, en HarmonyOS, dibujadas mediante ArkUI, en miniprogramas de WeChat, QQ, Alipay y Douyin, que limitan las aplicaciones a 2 MB, límite que las más grandes superan, y como minijuegos de WeChat y Douyin.
-
-## Qué escribes
-
-Una aplicación es un paquete `main` de Go. Sus componentes devuelven elementos: vistas, texto, imágenes, entradas y los controles de `ui`. El estado reside en señales (`signals`), y solo lo que lee una señal se actualiza cuando esta cambia.
+NSGo es un framework de interfaz nativa multiplataforma escrito en Go. Escribes una app una vez, en Go, y cada plataforma la dibuja con sus propias vistas.
 
 ```go
 func Root(cx *core.Scope) core.Node {
 	count := core.NewSignal(cx, 0)
 	return core.View{Style: core.Style{Padding: core.All(24), Gap: 12}, Children: []core.Node{
-		core.Text{ContentFunc: func() string { return fmt.Sprintf("Pressed %d times", count.Get()) }},
+		core.Text{TestID: "presses", ContentFunc: func() string {
+			n := count.Get()
+			if n == 1 {
+				return "Pressed 1 time"
+			}
+			return fmt.Sprintf("Pressed %d times", n)
+		}},
 		ui.Button{Text: "Press me", OnPress: func() { count.Update(func(n int) int { return n + 1 }) }},
 	}}
 }
 ```
 
-La misma aplicación puede escribirse en TSX y estilizarse con clases de Tailwind ([aplicaciones TSX](https://github.com/nsgo-dev/nsgo-tsx)).
+Una app es un paquete main de Go. Los componentes devuelven elementos, como vistas, texto y los controles de `ui`. El estado vive en señales, y solo lo que lee una señal se actualiza cuando cambia. La misma app también puede escribirse en TSX con clases de Tailwind usando [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx).
 
-## Cómo funciona
-
-Un motor en Go gestiona la aplicación: el grafo reactivo, los estilos, la disposición flexbox y grid, y la preparación de texto. Cada actualización produce un lote de cambios, y un backend ligero lo aplica a las vistas nativas de la plataforma. Las animaciones se ejecutan en el reloj de cuadros de la plataforma, por lo que nada realiza commits más de una vez por cuadro.
+## Dónde se ejecuta
 
 | Plataforma | Dibuja con |
 | --- | --- |
-| iOS | UIKit y CoreText |
+| iOS y App Clips | UIKit y Core Text |
+| tvOS | UIKit, guiado por el foco del mando |
+| watchOS | SwiftUI y Core Graphics |
 | Android | Vistas de Android |
-| macOS | AppKit y CoreText |
+| macOS | AppKit y Core Text |
 | Windows | Direct2D y DirectWrite |
 | Linux | GTK 4, Pango y Cairo |
-| Web | WebAssembly y elementos del DOM |
+| Web | Elementos DOM, desde WebAssembly |
+| HarmonyOS, experimental | ArkUI |
+| [Miniprogramas](building/mini-programs.md), experimental | Las vistas de WeChat, QQ, Alipay y Douyin |
+| [Minijuegos](building/mini-games.md), experimental | Un lienzo en el que Go pinta sus vistas |
 
-Todos los destinos se compilan en una Mac con Go; iOS también necesita Xcode. La herramienta `nsgo` crea, ejecuta, prueba y empaqueta aplicaciones.
+Todos los objetivos se compilan en un Mac con Go; los de Apple también necesitan Xcode. La herramienta `nsgo` crea, ejecuta, prueba y empaqueta apps.
+
+Un motor en Go gestiona la app: su estado, estilos, diseño y texto. Cada actualización produce un lote de cambios, que un backend ligero aplica a las vistas de la plataforma.
 
 ## Estado
 
-NSGo está en una etapa temprana: 0.1.0 es su primera versión, su API aún no es estable y lo que falta está en la [hoja de ruta](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md). Adapta a Go el diseño de [Native Shell](https://github.com/longbridge/nsh).
+NSGo está en una fase temprana: su API aún no es estable, y lo que falta está en la [hoja de ruta](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md). Porta a Go el diseño de [Native Shell](https://github.com/longbridge/nsh).
 
-## Cómo leer la documentación
+## Por dónde empezar
 
-Cada página responde a una pregunta. Un ejemplo de código es un fragmento de un componente salvo que la página indique lo contrario: `cx` es el `*core.Scope` que recibe un componente. Las aplicaciones usan los componentes de `ui`, que tienen una apariencia definida; `base` contiene los mismos controles sin apariencia, para autores de componentes.
+Lee en este orden; cada paso solo necesita los anteriores.
 
-- **Primeros pasos**: [configuración](getting-started.md), luego aplicaciones de ejemplo construidas paso a paso: [una aplicación de tareas](tutorials/todo.md), [una aplicación de notas](tutorials/notes.md) y [repositorios populares de GitHub](tutorials/repos.md).
-- **Herramientas**: [ejecución y depuración](debugging.md), [pruebas](testing.md), [bibliotecas](libraries.md) y [extensiones y plugins](extensions.md).
-- **Compilación y publicación**: [compilar](building/index.md), [nsgo.yaml](building/configuration.md), [instaladores](building/installers.md), [firma y notarización](building/signing.md), [tiendas de apps](building/stores.md), [publicación y actualizaciones](building/publishing.md), [publicación en la web](web.md) e [integración](embedding.md).
-- **Componentes**: [los componentes más usados](ui.md), sus variantes, estados y accesibilidad.
-- **Conceptos básicos**: [componentes y estado](components.md), [disposición](layout.md), [estilos](styles.md), [texto](text.md), [listas](lists.md), [navegación](navigation.md), [formularios](forms.md), [localización](localization.md) y el resto.
-- **Funciones de plataforma**: [servicios de plataforma](services.md), [notificaciones](notifications.md), [respuesta háptica](haptics.md), [widgets](widgets.md), [Actividades en vivo](live-activities.md) y [permisos](permissions.md).
-- **Escribir componentes**: [componentes para aplicaciones de otras personas](authoring/index.md), sin estilo y con estilo.
-- **Contribuir**: [compila NSGo desde el código fuente](contributing.md), oriéntate en el proyecto y envía un cambio.
-- La [demostración en vivo](https://nsgo.dev/gallery/): cada componente, en tu navegador.
+1. **[Configuración](getting-started.md)**: instala `nsgo`, crea una app y ejecútala.
+2. **[Una app de tareas](tutorials/todo.md)**: estado, una lista y una prueba, en unos diez minutos. Después, [una app de notas](tutorials/notes.md) y [una lista cargada desde la red](tutorials/repos.md).
+3. **Conceptos básicos**: primero [componentes y estado](components.md), [diseño](layout.md) y [estilos](styles.md); el resto cuando lo necesites.
+4. **[Componentes](ui.md)**: los controles de `ui`, con demos en vivo. `base` contiene los mismos controles sin apariencia, para autores de componentes.
+5. **[Ejecución y depuración](debugging.md)** y **[pruebas](testing.md)**.
+6. **Funciones de plataforma**, como [archivos](files.md), [red](networking.md) y [notificaciones](notifications.md), cuando tu app las necesite.
+7. **[Compilación y publicación](building/index.md)**: paquetes, firma, tiendas y la web.
+
+Escribir componentes para las apps de otros está en [Escribir componentes](authoring/index.md), y trabajar en NSGo en [Contribuir](contributing.md). La [demo en vivo](https://nsgo.dev/gallery/) muestra todos los componentes en tu navegador.
+
+En los ejemplos de código, `cx` es el `*core.Scope` que recibe un componente, y un bloque es un fragmento de un componente salvo que la página diga lo contrario.

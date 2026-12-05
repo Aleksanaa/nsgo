@@ -1,15 +1,15 @@
 ---
 title: Teile und Zustände
-description: "Keinen Zustand halten, der der App gehört, jeden Teil stylen und assistiven Technologien mitteilen, was die Komponente ist."
+description: Keinen Zustand der App halten, jeden Teil stylen und assistiven Technologien sagen, was die Komponente ist.
 group: Komponenten schreiben
 order: 101
 ---
 
-Eine ungestylte Komponente legt fest, wie sich ein Steuerelement verhält, und überlässt das Aussehen der aufrufenden Seite. Diese Seite baut `Toggle` – eine Pille, die ein- oder ausgeschaltet ist – genau so, wie `base` seine Steuerelemente aufbaut.
+Diese Seite baut `Toggle`, eine Pille, die an oder aus ist, so wie `base` seine Steuerelemente baut.
 
 ## Kontrollierte Werte
 
-Ein Steuerelement hält keinen Wert, der der App gehört: Die App übergibt ihn als Funktion und ändert ihn über einen Callback. Die Komponente liest ihn dort, wo er angezeigt wird, sodass sich bei einer Änderung nur dieser Teil aktualisiert.
+Ein Steuerelement hält keinen Wert der App: Die App übergibt ihn als Funktion und setzt ihn in einem Callback.
 
 ```go
 // Toggle is a pill that is on or off. Its parts are the pill and a dot
@@ -35,9 +35,7 @@ Eine App hält den Wert in einem Signal: `chips.Toggle{On: bold.Get, OnChange: b
 
 ## Teile
 
-Jeder Teil, den eine Komponente zeichnet, akzeptiert `Class`, `Style` und `StyleFunc`, benannt nach dem jeweiligen Teil (`DotClass`, `DotStyle`, `DotStyleFunc`). `Style` ist statisch, `StyleFunc` folgt den Signals, die sie liest, und die Klasse liegt unter beiden, sodass eine App nutzen kann, was immer sie bevorzugt.
-
-Ein Teil übernimmt den Zustand des Steuerelements über `PartStates`, statt einen eigenen zu melden – so greifen `checked:`-Klassen und `Checked`-Styles darauf, während assistive Technologien nur ein einziges Steuerelement sehen:
+Jeder Teil nimmt ein `Class`, einen `Style` und eine `StyleFunc`, nach ihm benannt (`DotClass`, `DotStyle`, `DotStyleFunc`). Ein Teil bekommt den Zustand des Steuerelements über `PartStates`, sodass `checked:`-Klassen auf ihn wirken, während Screenreader ein Steuerelement sehen:
 
 ```go
 func (t Toggle) Render(*core.Scope) core.Node {
@@ -58,7 +56,7 @@ func (t Toggle) Render(*core.Scope) core.Node {
 }
 ```
 
-Eine App stylt sie allein mit Klassen:
+Eine App kann es allein mit Klassen stylen:
 
 ```go
 chips.Toggle{
@@ -69,12 +67,10 @@ chips.Toggle{
 }
 ```
 
-`PartStates.Invalid` wendet entsprechend `aria-invalid:`-Klassen und `Style.AriaInvalid` auf einen dekorativen Teil an – einschließlich `group-aria-invalid:`-Styles darin –, ohne ein weiteres ungültiges Steuerelement zu melden. Setzen Sie `Invalid` auf das eigentliche Steuerelement oder das native Eingabefeld, damit assistive Technologien seinen Validierungszustand erhalten.
-
 ## Barrierefreiheit
 
-Die Wurzel eines Steuerelements sagt, was es ist: eine `Role`, ein `Label`, wenn sein Text es nicht ausdrückt, ein `Hint` dafür, was das Aktivieren bewirkt, sowie `Checked`, `Selected`, `Disabled`, `Invalid` oder `Expanded`, je nachdem, was zutrifft. Seine Teile bleiben stumm. Ein Steuerelement, das sich mit den Pfeiltasten zwischen Einträgen bewegt, ist ein einziger Tab-Stopp – wie eine Tab-Leiste. [Barrierefreiheit](../accessibility.md) listet die Rollen und Aktionen auf.
+Die Wurzel des Steuerelements sagt, was es ist: eine `Role`, ein `Label`, ein `Hint` und `Checked`, `Selected`, `Disabled`, `Invalid` oder `Expanded`. Seine Teile bleiben stumm. Ein Steuerelement, durch das die Pfeiltasten wandern, ist ein Tab-Stopp. Siehe [Barrierefreiheit](../accessibility.md).
 
-## Was durchgereicht werden sollte
+## Was weiterreichen
 
-Eine Komponente, deren Wurzel eine eigene View ist, übernimmt `OnLayout`, `Tooltip` und `TestID` dieser View und reicht sie weiter, damit Apps sie wie jede andere View vermessen, erklären und testen können. Callbacks sind optional: Ein `nil`-Wert für `OnChange` ergibt ein Steuerelement, das einen Wert anzeigt, ohne ihn zu ändern.
+Reiche `OnLayout`, `Tooltip` und `TestID` an die Wurzel-View weiter, damit Apps es messen, erklären und testen können. Halte Callbacks optional: Ein `OnChange` mit nil zeigt einen Wert, ohne ihn zu ändern.

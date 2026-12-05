@@ -1,15 +1,15 @@
 ---
 title: Giao diện và chủ đề
-description: Lấy màu sắc từ chủ đề đang áp dụng, và bổ sung các biến thể cùng kích thước cho thành phần.
+description: Lấy màu từ chủ đề, và cho thành phần biến thể và kích thước.
 group: Viết thành phần
 order: 102
 ---
 
-Một thành phần có kiểu dáng chỉ chọn kiểu dáng chứ không làm gì khác: nó bọc lấy một thành phần không kiểu dáng trong một gói riêng như `chipsui`, và giữ phần hành vi nằm tại gói gốc đó. Màu sắc của nó lấy từ chủ đề, nhờ vậy thành phần tự thích ứng theo chủ đề của ứng dụng, chủ đề riêng của một bảng điều khiển và giao diện sáng hoặc tối mà không cần xây dựng lại.
+Thành phần có kiểu dáng bọc thành phần không kiểu dáng, trong package riêng như `chipsui`, và chỉ chọn kiểu dáng.
 
-## Màu sắc từ chủ đề
+## Màu từ chủ đề
 
-Hãy đọc màu sắc bên trong `StyleFunc`: hàm này tự động chạy lại khi bất kỳ giá trị nào nó đọc thay đổi, nên việc đổi chủ đề hoặc giao diện sáng/tối sẽ tạo kiểu lại cho thành phần ngay tại chỗ. `cx.Palette()` trả về bảng màu đang áp dụng tại vị trí của thành phần, còn `ui.ColorsOf(cx)` định danh các vai trò màu mà `ui` sử dụng.
+Đọc màu trong `StyleFunc`, hàm chạy lại khi chủ đề hoặc chế độ hiển thị đổi. Đừng bao giờ viết cứng màu: nó hỏng ở chế độ tối.
 
 ```go
 // Toggle is chips.Toggle in the theme's colors.
@@ -42,11 +42,9 @@ func (t Toggle) Render(cx *core.Scope) core.Node {
 }
 ```
 
-Mã màu cứng sẽ bị hỏng ở chế độ tối và dưới chủ đề tùy biến của ứng dụng; hãy lấy mọi màu sắc từ một vai trò màu.
+## Vai trò riêng
 
-## Vai trò màu của riêng bạn
-
-Một màu mà bảng màu chưa có vai trò tương ứng sẽ được đặt vào `Palette.Colors` dưới một tên do bạn chọn, thiết lập cho cả hai chế độ sáng và tối. Ứng dụng có thể ghi đè màu đó bằng mã nguồn hoặc trong tệp chủ đề của họ, dưới mục `light` và `dark`:
+Màu mà bảng màu thiếu đặt vào `Palette.Colors` với tên riêng, ở cả hai chế độ. Ứng dụng có thể ghi đè nó:
 
 ```go
 theme := core.DefaultTheme()
@@ -55,11 +53,11 @@ theme.Dark.SetColor("chip", core.RGB(0x1b2a3d))
 cx.SetTheme(theme)
 ```
 
-Thành phần đọc màu đó bằng `cx.Palette().Color("chip")`; phương thức này cho biết chủ đề có định nghĩa màu đó hay không, để thành phần có thể lùi về một vai trò màu mặc định khi chưa có. Dải chuyển sắc (gradient), đổ bóng và các hiệu ứng hoàn thiện khác không phải là màu sắc: hãy giữ chúng trong mã nguồn và chọn theo `cx.Dark()`.
+Đọc nó bằng `cx.Palette().Color("chip")`, hàm cho biết chủ đề có màu đó không, để bạn lùi về một vai trò.
 
 ## Biến thể
 
-Một thành phần có nhiều diện mạo khác nhau sẽ nhận `Variant`, một kiểu riêng có giá trị rỗng (zero value) là diện mạo mặc định. Kiểu này chỉ đặt tên cho những diện mạo mà thành phần tự vẽ — bao gồm cả màu sắc của nó — thay vì dùng các trường boolean rời rạc hoặc một kiểu màu dùng chung:
+Nhiều giao diện được chọn bằng `Variant`, một kiểu riêng của thành phần có giá trị zero là mặc định, không bao giờ dùng boolean hay một kiểu màu dùng chung:
 
 ```go
 // ToggleVariant is a toggle's look.
@@ -75,4 +73,4 @@ const (
 
 ## Kích thước
 
-Hầu hết các thành phần chỉ cần một kích thước duy nhất, giúp các điều khiển thẳng hàng với nhau mà ứng dụng không phải lựa chọn. Thành phần nào cần nhiều kích thước hơn sẽ nhận `Size`, một giá trị `ui.Size` gồm mặc định, nhỏ hoặc lớn, khớp với chiều cao 28, 24 và 32 point của `ui.Button`; `Size.Height()` trả về chiều cao để căn chỉnh các điều khiển khác cho thẳng hàng. Một thành phần giữ nguyên một hình dạng ở mọi tỉ lệ, chẳng hạn như ảnh đại diện (avatar), thì nhận `Size` tính bằng point.
+Hầu hết thành phần cần một kích thước. Thành phần cần nhiều hơn nhận `Size`, một `ui.Size` mặc định, nhỏ hoặc lớn, khớp với `ui.Button`; `Size.Height()` cho chiều cao của nó. Hình như avatar nhận `Size` theo point.

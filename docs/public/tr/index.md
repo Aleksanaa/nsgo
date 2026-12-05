@@ -1,56 +1,65 @@
 ---
 title: Giriş
-description: NSGo'nun ne olduğu, neyin üzerinde çalıştığı ve nasıl çalıştığı.
+description: NSGo nedir, nerede çalışır ve nereden başlanır.
 order: 1
 ---
 
-NSGo, Go ile yazılmış, platformlar arası yerel bir UI çatısıdır. Bir uygulamayı Go ile bir kez yazarsınız ve uygulama iOS ve onun App Clip'leri, tvOS, watchOS, Android, macOS, Windows, Linux ve web üzerinde, her platformun kendi görünümleriyle çizilerek çalışır. Go uygulamaları deneysel olarak ArkUI ile çizilen HarmonyOS’ta, bir uygulamayı 2 MB ile sınırlayan ve daha büyük uygulamaların bu sınırı aştığı WeChat, QQ, Alipay ve Douyin mini programlarında ve WeChat ile Douyin mini oyunları olarak da çalışır.
-
-## Ne yazarsınız
-
-Bir uygulama bir Go main paketidir. Bileşenleri öğeler döndürür: görünümler, metinler, görüntüler, girişler ve `ui` içindeki denetimler. Durum sinyallerde yaşar ve bir sinyal değiştiğinde yalnızca onu okuyan şey güncellenir.
+NSGo, Go ile yazılmış, platformlar arası bir yerel arayüz çerçevesidir. Uygulamayı bir kez, Go ile yazarsınız; her platform onu kendi görünümleriyle çizer.
 
 ```go
 func Root(cx *core.Scope) core.Node {
 	count := core.NewSignal(cx, 0)
 	return core.View{Style: core.Style{Padding: core.All(24), Gap: 12}, Children: []core.Node{
-		core.Text{ContentFunc: func() string { return fmt.Sprintf("Pressed %d times", count.Get()) }},
+		core.Text{TestID: "presses", ContentFunc: func() string {
+			n := count.Get()
+			if n == 1 {
+				return "Pressed 1 time"
+			}
+			return fmt.Sprintf("Pressed %d times", n)
+		}},
 		ui.Button{Text: "Press me", OnPress: func() { count.Update(func(n int) int { return n + 1 }) }},
 	}}
 }
 ```
 
-Aynı uygulama TSX ile yazılıp Tailwind sınıflarıyla stillendirilebilir ([TSX uygulamaları](https://github.com/nsgo-dev/nsgo-tsx)).
+Bir uygulama, bir Go main paketidir. Bileşenler görünümler, metin ve `ui` denetimleri gibi öğeler döndürür. Durum sinyallerde tutulur ve bir sinyal değiştiğinde yalnızca onu okuyan kısım güncellenir. Aynı uygulama [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx) ile Tailwind sınıflarıyla TSX olarak da yazılabilir.
 
-## Nasıl çalışır
+## Nerede çalışır
 
-Uygulamanın sahibi bir Go motorudur: reaktif grafik, stiller, flexbox ve grid yerleşimi ve metin hazırlığı. Her güncelleme tek bir değişiklik grubu üretir ve ince bir arka uç bunu platformun yerel görünümlerine uygular. Animasyon platformun kare saatinde çalışır, böylece hiçbir şey her karede bir kez işlenmez.
-
-| Platform | Çizim aracı |
+| Platform | Şununla çizer |
 | --- | --- |
-| iOS | UIKit ve CoreText |
-| Android | Android Views |
-| macOS | AppKit ve CoreText |
+| iOS ve App Clip | UIKit ve Core Text |
+| tvOS | UIKit, kumandanın odağıyla yönetilir |
+| watchOS | SwiftUI ve Core Graphics |
+| Android | Android görünümleri |
+| macOS | AppKit ve Core Text |
 | Windows | Direct2D ve DirectWrite |
 | Linux | GTK 4, Pango ve Cairo |
-| Web | WebAssembly ve DOM öğeleri |
+| Web | WebAssembly'den DOM öğeleri |
+| HarmonyOS, deneysel | ArkUI |
+| [Mini programlar](building/mini-programs.md), deneysel | WeChat, QQ, Alipay ve Douyin görünümleri |
+| [Mini oyunlar](building/mini-games.md), deneysel | Go'nun görünümlerini boyadığı bir tuval |
 
-Her hedef, Go ile bir Mac üzerinde derlenir; iOS ayrıca Xcode gerektirir. `nsgo` aracı uygulamaları oluşturur, çalıştırır, test eder ve paketler.
+Her hedef, Go yüklü bir Mac'te derlenir; Apple hedefleri ayrıca Xcode gerektirir. `nsgo` aracı uygulamaları oluşturur, çalıştırır, test eder ve paketler.
+
+Uygulamanın sahibi bir Go motorudur: durumu, stilleri, yerleşimi ve metni. Her güncelleme bir grup değişiklik üretir; ince bir arka uç bunları platformun görünümlerine uygular.
 
 ## Durum
 
-NSGo erken aşamadadır: 0.1.0 ilk sürümüdür, API'si henüz kararlı değildir ve eksik olanlar [yol haritasında](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md) yer alır. [Native Shell](https://github.com/longbridge/nsh)'in tasarımını Go'ya taşır.
+NSGo henüz yeni: API'si kararlı değil ve eksikler [yol haritasında](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md). [Native Shell](https://github.com/longbridge/nsh) tasarımını Go'ya taşır.
 
-## Belgeler nasıl okunur
+## Nereden başlanır
 
-Her sayfa tek bir soruyu yanıtlar. Sayfa aksini belirtmedikçe bir kod örneği bir bileşenin parçasıdır: `cx`, bir bileşenin aldığı `*core.Scope` değeridir. Uygulamalar, bir görünümü olan `ui` bileşenlerini kullanır; `base` ise aynı denetimleri görünümsüz olarak bileşen yazarları için tutar.
+Bu sırayla okuyun; her adım yalnızca öncekilere dayanır.
 
-- **Başlarken**: [kurulum](getting-started.md), ardından adım adım oluşturulan örnek uygulamalar: [bir yapılacaklar uygulaması](tutorials/todo.md), [bir not uygulaması](tutorials/notes.md) ve [popüler GitHub depoları](tutorials/repos.md).
-- **Araç zinciri**: [çalıştırma ve hata ayıklama](debugging.md), [test etme](testing.md), [kütüphaneler](libraries.md) ve [uzantılar ve eklentiler](extensions.md).
-- **Derleme ve yayınlama**: [derleme](building/index.md), [nsgo.yaml](building/configuration.md), [yükleyiciler](building/installers.md), [imzalama ve noter onayı](building/signing.md), [uygulama mağazaları](building/stores.md), [yayınlama ve güncellemeler](building/publishing.md), [web'de yayınlama](web.md) ve [gömme](embedding.md).
-- **Bileşenler**: [en çok kullanılan bileşenler](ui.md), varyantları, durumları ve erişilebilirlikleri.
-- **Temel kavramlar**: [bileşenler ve durum](components.md), [yerleşim](layout.md), [stiller](styles.md), [metin](text.md), [listeler](lists.md), [gezinme](navigation.md), [formlar](forms.md), [yerelleştirme](localization.md) ve diğerleri.
-- **Platform özellikleri**: [platform hizmetleri](services.md), [bildirimler](notifications.md), [dokunsal geri bildirim](haptics.md), [widget'lar](widgets.md), [Live Activities](live-activities.md) ve [izinler](permissions.md).
-- **Bileşen yazma**: [başkalarının uygulamaları için bileşenler](authoring/index.md), stilsiz ve stilli.
-- **Katkıda bulunma**: [NSGo'yu kaynaktan derleyin](contributing.md), içinde yolunuzu bulun ve bir değişiklik gönderin.
-- [Canlı demo](https://nsgo.dev/gallery/): her bileşen, tarayıcınızda.
+1. **[Kurulum](getting-started.md)**: `nsgo`'yu kurun, bir uygulama oluşturun ve çalıştırın.
+2. **[Yapılacaklar uygulaması](tutorials/todo.md)**: durum, liste ve test, yaklaşık on dakikada. Ardından [not uygulaması](tutorials/notes.md) ve [ağdan yüklenen bir liste](tutorials/repos.md).
+3. **Temel kavramlar**: önce [bileşenler ve durum](components.md), [yerleşim](layout.md) ve [stiller](styles.md), gerisi gerektikçe.
+4. **[Bileşenler](ui.md)**: `ui` denetimleri, canlı demolarla. `base`, aynı denetimleri görünümsüz olarak bileşen yazarları için içerir.
+5. **[Çalıştırma ve hata ayıklama](debugging.md)** ile **[test](testing.md)**.
+6. **Platform özellikleri**: [dosyalar](files.md), [ağ](networking.md) ve [bildirimler](notifications.md) gibi, uygulamanız ihtiyaç duyduğunda.
+7. **[Derleme ve yayınlama](building/index.md)**: paketler, imzalama, mağazalar ve web.
+
+Başkalarının uygulamaları için bileşen yazmak [Bileşen yazma](authoring/index.md) bölümünde, NSGo'nun kendisi üzerinde çalışmak [Katkıda bulunma](contributing.md) bölümündedir. [Canlı demo](https://nsgo.dev/gallery/) her bileşeni tarayıcıda gösterir.
+
+Kod örneklerinde `cx`, bir bileşenin aldığı `*core.Scope`'tur; bir blok, sayfa aksini söylemedikçe bir bileşen parçasıdır.

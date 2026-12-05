@@ -1,26 +1,23 @@
 ---
 title: "Esempio: repository GitHub popolari"
-description: Elenca i repository Go con più stelle dall'API di GitHub, caricandoli su una goroutine con uno spinner, la gestione degli errori e un nuovo tentativo.
+description: Elenca i repository Go con più stelle, con caricamento, errori e nuovo tentativo.
 group: Per iniziare
 order: 13
 ---
 
-Questo tutorial costruisce un'app che elenca i repository Go con più stelle su GitHub. Copre ciò di cui ha bisogno ogni app che comunica con un server: una richiesta che non blocca lo schermo, un indicatore di caricamento, un errore con un nuovo tentativo e un test che gira senza rete. Presuppone la [configurazione](../getting-started.md).
+Costruisci un'app che elenca i repository Go con più stelle su GitHub. Mostra ciò che serve a qualsiasi app che chiama un server: caricare senza bloccare lo schermo, un indicatore di attività, un errore con nuovo tentativo e un test senza rete. Fai prima l'[installazione](../getting-started.md).
 
 ## Creare l'app
 
 ```sh
-mkdir repos && cd repos
-go mod init example.com/repos
-go get github.com/nsgo-dev/nsgo
-go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo
-go tool nsgo init
-go tool nsgo dev
+nsgo init -module example.com/repos repos
+cd repos
+nsgo dev
 ```
 
 ## Scrivere l'app
 
-Sostituisci l'intero contenuto di `app.go`:
+Sostituisci `app.go` con:
 
 ```go program height=480
 package main
@@ -125,21 +122,18 @@ func Root(cx *core.Scope) core.Node {
 }
 ```
 
-Lo spinner compare mentre la richiesta è in corso, poi l'elenco si riempie.
+Un indicatore gira mentre la richiesta è in corso, poi la lista si riempie.
 
 ## Come funziona
 
-**Il networking di Go.** `net/http` funziona su ogni target, con le impostazioni TLS e proxy del sistema, quindi `fetch` è Go puro e semplice.
-
-**Fuori dalla goroutine del motore.** Componenti e signal appartengono alla goroutine del motore, che non deve mai restare in attesa della rete. `core.NewResource` esegue `fetch` su una goroutine propria e riporta il risultato al motore. La sua sorgente è nil, quindi carica una sola volta, e **Try again** chiama `Refetch` per caricare di nuovo. Conta solo l'ultimo caricamento: lasciare la schermata annulla la richiesta tramite `ctx`, e una risposta tardiva non sostituisce mai una più recente.
-
-**Lo stato come signal.** `repos.Get`, `repos.Err`, `repos.State` e `repos.Loading` sono signal, quindi i binding che li leggono seguono ogni caricamento. `core.Show` mostra lo spinner durante il caricamento, e poi l'errore con **Try again** oppure l'elenco, ricostruendo solo quella parte quando la sua condizione cambia. Un nuovo tentativo mantiene l'ultimo elenco finché non arriva quello nuovo.
-
-**Un elenco di qualsiasi lunghezza.** `core.List` costruisce solo le righe vicine allo schermo, identificate dal nome del repository, così un nuovo risultato riutilizza le righe degli stessi repository.
+- **Rete con Go puro.** `net/http` funziona su ogni target.
+- **Caricare fuori dalla goroutine dello schermo.** `core.NewResource` esegue `fetch` sulla propria goroutine e riporta il risultato. Lasciare lo schermo annulla la richiesta, e **Try again** chiama `Refetch`.
+- **Il risultato sono segnali.** `repos.Get`, `repos.Err` e `repos.Loading` aggiornano lo schermo durante il caricamento. `core.Show` passa tra indicatore, errore e lista.
+- **Le liste lunghe costano poco.** `core.List` costruisce solo le righe sullo schermo.
 
 ## Testarla
 
-L'URL della richiesta è una variabile, quindi un test la fa puntare a un server locale con `httptest` e controlla cosa risponde la "rete":
+L'URL è una variabile, quindi il test la punta a un server locale:
 
 ```go
 package main
@@ -180,13 +174,13 @@ func TestRetriesAfterAFailure(t *testing.T) {
 ```
 
 ```sh
-go tool nsgo test
+nsgo test
 ```
 
-`WaitFor` attende che la risposta sia arrivata e che lo schermo la mostri.
+`WaitFor` attende che lo schermo mostri la risposta.
 
-## Prossimi passi
+## Avanti
 
-- [Servizi di piattaforma](../networking.md): altro su networking, archiviazione e file.
-- [Liste e scorrimento](../lists.md): trascinamento per aggiornare, aggancio e liste lunghe.
-- [Esecuzione e debug](../debugging.md): osserva ogni aggiornamento con `-trace`.
+- [Rete](../networking.md)
+- [Liste e scorrimento](../lists.md): trascina per aggiornare e liste lunghe.
+- [Esecuzione e debug](../debugging.md)

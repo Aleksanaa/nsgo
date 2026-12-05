@@ -1,13 +1,13 @@
 ---
 title: Formulare
-description: Textfelder, Fokus, Bildschirmtastatur, Schalter, Auswahlfelder und Validierung.
+description: Textfelder, Fokus, Tastatur, Auswahlen und Validierung.
 group: Kernkonzepte
-order: 87
+order: 28
 ---
 
 ## Textfelder
 
-`ui.Input` ist das Textfeld der jeweiligen Plattform im Look von `ui`, mit den Feldern von `base.Input`. Mit `Value` ist es kontrolliert: Die App hält den Wert und aktualisiert ihn in `OnChange`; mit `DefaultValue` verwaltet das Feld ihn selbst.
+`ui.Input` ist das Textfeld der Plattform. Mit `Value` und `OnChange` hält die App den Text:
 
 ```go
 name, email := core.NewSignal(cx, ""), &core.Ref{}
@@ -21,17 +21,17 @@ ui.Input{
 }
 ```
 
-`Masked` verbirgt die Zeichen, `Readonly` verhindert Bearbeitungen, während sich der Text weiterhin markieren und kopieren lässt (in Mini-Programmen nur in einem einzeiligen WeChat-Feld: ein mehrzeiliges WeChat-Feld und Alipay-Felder deaktivieren sich wie bei `Disabled`, da diese Hosts eine Eingabe nicht rückgängig machen können), `Disabled` schaltet das Feld ab, und `Multiline` bricht Text um und wächst mit ihm mit, sofern sein Style keine Größe vorgibt. Die Zeilen eines mehrzeiligen Feldes – sowie die seines Platzhalters – sind so hoch wie `LineHeight` seines Styles, wobei die Schrift darin wie in einem `core.Text` zentriert ist; ein einzeiliges Feld hält seine Zeile in seiner Höhe zentriert. `KeyboardType` wählt die Bildschirmtastatur (`core.KeyboardEmail`, `core.KeyboardNumber`, `core.KeyboardURL` usw.), `AutoComplete` teilt dem System für Autofill mit, was das Feld enthält, und `MaxLength` begrenzt die UTF-16-Einheiten, die eingetippt werden können. `AutoCapitalize` und `NoAutoCorrect` steuern das Verhalten der Tastatur genauer.
-
-`OnSelectionChange` und `OnCaretMove` melden die Auswahl und die Position der Einfügemarke, etwa für ein Menü, das dort aufgeht. `Suggest` – ein `core.Suggest` – verfolgt eine Abfrage nach einem Auslöser wie `@`, und eine `ui.SuggestList` neben dem Feld bietet dafür Einträge an der Einfügemarke an, aus denen Hoch, Runter, Return und ein Druck auswählen, so wie `Suggest` von `chat.Composer` für Erwähnungen. `OnKeyPress` empfängt jede Taste, `OnPaste` das Eingefügte und `OnCompositionChange` verfolgt eine Eingabemethode (IME).
-
-Unter iOS und Android fängt `cx.OnKeyWith("enter", core.KeyOptions{When: core.KeyAlways}, handler)` ein Return der Bildschirmtastatur ab, bevor das Feld absendet, den Fokus verliert oder einen Zeilenumbruch einfügt. `KeyAuto` und `KeyNotEditing` überlassen es `SubmitBehavior`; unter iOS bleibt ein Return, das markierten Text bestätigt, bei der Eingabemethode.
+- `Masked` verbirgt Zeichen; `Multiline` bricht um und wächst.
+- `Readonly` erlaubt Auswählen, aber nicht Bearbeiten; `Disabled` schaltet es ab.
+- `KeyboardType` wählt die Telefontastatur, etwa `core.KeyboardEmail`.
+- `AutoComplete` sagt dem System, was es automatisch ausfüllen soll.
+- `MaxLength` begrenzt die Länge.
+- `OnKeyPress` und `OnPaste` hören Tasten und Einfügen.
+- `Suggest` mit einer `ui.SuggestList` bietet Vervollständigungen nach `@` oder einem anderen Auslöser.
 
 ## Fokus und Tastatur
 
-`Ref.Focus()` fokussiert ein Feld oder – auf Desktops, im Web und auf Apple TV – einen aktivierten drückbaren oder `Focusable`-View. `Ref.Blur()` löscht nur den Fokus seines eigenen Views, und `cx.DismissKeyboard()` schließt die Bildschirmtastatur. `OnFocus` und `OnBlur` verfolgen den Fokus, und `View.OnFocus`/`OnBlur` tun dasselbe für jeden fokussierbaren View. Ein fokussierter View, der den Baum verlässt – etwa weil sich sein `Show` schließt oder seine Zeile verschwindet –, erhält `OnBlur` einmal nach dem Commit, der ihn entfernt hat, oder – falls die Plattform zuerst den nächsten Fokus meldet – vor dem `OnFocus` jenes Views, und die umgebenden Views, die bleiben, erhalten `OnFocusOut`.
-
-Fokus-, Blur-, Scroll- und Zoom-Anfragen eines `Ref` tun nichts, solange sich sein Element im Inhalt eines `Holder` befindet, den kein Platz anzeigt, und noch in der Warteschlange stehende Anfragen verfallen, wenn das Element den Baum verlässt. Ein erneutes Anzeigen des Inhalts spielt sie nicht nach: Fordern Sie sie erneut an, sobald er platziert ist.
+`Ref.Focus()` fokussiert ein Feld; `cx.DismissKeyboard()` schließt die Telefontastatur. `OnFocus` und `OnBlur` verfolgen den Fokus.
 
 ```go
 email := &core.Ref{}
@@ -39,7 +39,7 @@ ui.Input{Ref: email, Placeholder: "you@example.com"}
 email.Focus()
 ```
 
-Bildschirmtastaturen verdecken den unteren Bereich eines Smartphones. `core.EnvKeyboard` als unterer Innen- oder Außenabstand hält Inhalte darüber, und seine Bewegung wird gemeinsam mit der Tastatur animiert:
+Halte Inhalt mit `core.EnvKeyboard` über der Telefontastatur; er bewegt sich mit der Animation der Tastatur:
 
 ```go
 core.View{Style: core.Style{
@@ -49,7 +49,7 @@ core.View{Style: core.Style{
 }, Children: form}
 ```
 
-Ein Scroll-View um ein Formular herum kann die Tastatur beim Ziehen schließen und festlegen, was ein Tippen bewirkt, solange die Tastatur sichtbar ist:
+Eine Scroll-View kann die Tastatur beim Ziehen ausblenden:
 
 ```go
 core.Scroll{Behavior: core.ScrollBehavior{
@@ -58,11 +58,14 @@ core.Scroll{Behavior: core.ScrollBehavior{
 }, Children: []core.Node{form}}
 ```
 
-`cx.Env().KeyboardHeight()` und `cx.Env().KeyboardDuration()` lesen Größe und Timing der Tastatur im Code aus, und `cx.Env().SafeArea()` die Abstände rund um den Bildschirm.
+## Auswahlen
 
-## Auswahl-Steuerelemente
-
-`ui.Switch` ist eine Einstellung, die sofort wirksam wird, `ui.Checkbox` ist angehakt, nicht angehakt oder unbestimmt, und `ui.Radio` ist eine Option einer `ui.RadioGroup`. `ui.Select[T]` öffnet eine Optionsliste unter seinem Auslöser – oder als Sheet, wenn seine `Presentation` es verlangt –, und `ui.Tabs[T]` zeigt mehrere Optionen zugleich an.
+- `ui.Switch`: eine Einstellung, die sofort gilt.
+- `ui.Checkbox`: angehakt, nicht angehakt oder gemischt.
+- `ui.RadioGroup` und `ui.Radio`: eins von wenigen.
+- `ui.Select`: eins von vielen, in einem Dropdown oder Sheet.
+- `ui.NumberInput`: eine Zahl mit `Min`, `Max`, `Step` und `Precision`.
+- `ui.DatePicker`, `ui.TimeField`, `ui.ColorPicker`, `ui.TagInput` und `ui.OtpInput`.
 
 ```go
 notifications := core.NewSignal(cx, true)
@@ -77,28 +80,22 @@ ui.Select[string]{
 }
 ```
 
-`ui.NumberInput` und `base.NumberInput` akzeptieren `LabelFunc` für einen wechselnden barrierefreien Namen. Ein eigenes `Format` folgt den gelesenen Signals, solange das Feld nicht bearbeitet wird; ein Sprachwechsel bewahrt den aktiven Entwurf bis zum Ende der Bearbeitung. `ui.NumberInput` schaltet und zieht eine Zahl innerhalb von Grenzen, `ui.DatePicker` und `ui.TimeField` bearbeiten Daten und Uhrzeiten, `ui.ColorPicker` bearbeitet eine Farbe, und `ui.TagInput` bearbeitet eine Liste von Tags.
-
-`ui.OtpInput` nimmt einen Einmalcode in einzelnen Zellen entgegen. Es und `base.OtpInput` akzeptieren `LabelFunc`, ohne das fokussierte Feld oder seinen Code zu ersetzen. `Size` setzt die Standardhöhe und -breite – 36 Punkte auf Desktops und Fernsehern und 44 auf Touch-Geräten. `CellWidth` und `CellHeight` überschreiben beide Maße unabhängig voneinander. `TextStyle` überschreibt die Zelltypografie, `CornerRadius` ändert die Ecken, und `CaretHeight` überschreibt die aus der Zeilenhöhe abgeleitete Höhe.
-
 ```go
-quantity := core.NewSignal(cx, 1.0)
-ui.NumberInput{Value: quantity.Get, OnChange: quantity.Set, Min: 1, Max: 99, Step: 1, Label: "Quantity"}
+gravity := core.NewSignal(cx, 9.81)
+ui.NumberInput{Value: gravity.Get, OnChange: gravity.Set, Min: 0, Max: 100, Step: 0.1, Precision: 0.01, Label: "Gravity"}
 ```
 
 ## Gruppierte Zeilen
 
-`ui.FormSection` setzt seine Zeilen auf eine Karte, mit dem Titel darüber und dem Footer darunter. Setzen Sie `CardStyle` für Hintergrund, Rahmen oder Ecken der Karte. `CardStyleFunc` legt sich darüber und folgt den gelesenen Signals. `DividerInset` erhält jede Kindzeile, einschließlich durch `core.Each` erzeugter Zeilen: Geben Sie einen Einzug und `true` zurück, um deren Trennlinie zu überschreiben, oder `false`, um die automatische Titelausrichtung beizubehalten (12 Punkte bei anderen Nodes). Ein Einzug von null ergibt eine Trennlinie über die volle Breite.
+`ui.FormSection` setzt Zeilen auf eine Karte, mit Titel darüber, Fußzeile darunter und Trennlinie zwischen den Zeilen. `ui.FormRow` ist eine Zeile: ein Titel, ein Detail, ein Icon oder ein Steuerelement.
 
-`ui.FormRow` platziert `Leading` oder eine Icon-Kachel vor dem Titel. Setzen Sie `LeadingWidth`, um Platz für Ihren Node zu reservieren und die Trennlinie darunter am Titel auszurichten. Der Slot misst standardmäßig 24 Punkte. Setzen Sie `TileSize`, um Icon-Kachel, Glyphe und Ecken gemeinsam zu skalieren. `TitleStyle` und `DetailStyle` überschreiben die Typografie von Titel und Detail. `TitleMaxLines` begrenzt die Zeilenanzahl des Titels (null ist unbegrenzt), `MinHeight` überschreibt die Mindesthöhe der Zeile in Punkten, und `Below` platziert einen Node nach Titel und Detail in deren Textspalte. Ein `MinHeight` von null behält den Standardwert bei: 40 Punkte beziehungsweise 48 auf Touch-Geräten.
-
-Für eine Einfachauswahl-Gruppe umschließen Sie den Abschnitt mit `base.RadioGroup` und setzen bei jeder Zeile `Role: core.RoleRadio`, `Checked` und `OnPress`. Die Zeile verwendet `base.Radio` für ihre Barrierefreiheitszustände „checked“ und „selected“, genau einen Tab-Stopp sowie Auswahl per Pfeiltasten; das Drücken einer bereits ausgewählten Zeile tut nichts. Der gewählte Wert gehört der App.
-
-`ui.FormSection.TitleFunc` und `FooterFunc` sowie `ui.FormRow.TitleFunc`, `DetailFunc` und `LabelFunc` aktualisieren ihre Texte, ohne die Zeile neu aufzubauen. Ein leeres Detail, ein leerer Abschnittstitel oder Footer entfernt diesen optionalen Text; ein leeres Zeilen-Label verwendet seinen aktuellen Titel. Ein durchsuchbares `ui.Select` bindet `SearchPlaceholderFunc` und `EmptyFunc`, während die geöffnete Suche und Auswahl erhalten bleiben.
+- `CardStyle` ändert die Karte; `DividerInset` passt Trennlinien an.
+- `LeadingWidth`, `TileSize` und `MinHeight` bemessen eine Zeile.
+- Für eine Einfachauswahl umschließe den Abschnitt mit `base.RadioGroup` und gib Zeilen `Role: core.RoleRadio`.
 
 ## Validierung
 
-Die Regeln gehören der App: Ein Signal hält den Fehler, `OnBlur` oder `OnSubmit` setzt ihn, und ein `core.Show` fügt unter dem Feld eine Meldung hinzu, solange eine vorhanden ist.
+Die App besitzt die Regeln: Halte den Fehler in einem Signal, setze ihn in `OnSubmit` oder `OnBlur` und zeige ihn mit `core.Show`:
 
 ```go
 address := core.NewSignal(cx, "")
@@ -122,10 +119,4 @@ core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
 }}
 ```
 
-`cx.AnimateLayout(core.LayoutEaseInEaseOutPreset)` animiert eine erscheinende Meldung, und `OnSubmit` zusammen mit `ReturnKeyNext` bewegt die Tastatur zum nächsten Feld.
-
-## Nächste Schritte
-
-- [Navigation](navigation.md): Wo ein Formular lebt.
-- [Text](text.md): Wie der Text eines Feldes gestaltet wird.
-- [Barrierefreiheit](accessibility.md): Labels und Werte, die Screenreader benötigen.
+`cx.AnimateLayout` animiert das Einblenden der Meldung.

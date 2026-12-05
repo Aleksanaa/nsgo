@@ -1,9 +1,81 @@
 ---
 title: nsgo.yaml
-description: "Tệp dự án mà mọi lần xây dựng đều đọc: mục tiêu, cờ và thẻ xây dựng, phiên bản hệ thống tối thiểu, biểu tượng và màn hình khởi động."
+description: "Tệp dự án mà mọi bản build đọc: target, cờ và tag, phiên bản tối thiểu, icon và màn hình khởi động."
 group: Xây dựng và phát hành
-order: 31
+order: 81
 ---
+
+## Tệp tối thiểu
+
+```yaml
+name: Hello
+id: dev.example.hello
+version: 0.1.0
+icon:
+  png: assets/Icon.png
+build:
+  targets: [macos, windows, linux, ios, android_arm64, web]
+```
+
+`nsgo` từ chối khóa không xác định, nên lỗi chính tả sẽ thất bại. Các map tự do như `apple.info` vẫn để mở. Công cụ Go có thể đọc tệp bằng `project.Load(dir)` từ `github.com/nsgo-dev/nsgo/project`.
+
+## Target
+
+Tên hệ thống đứng một mình nghĩa là mọi kiến trúc của nó: `windows` là `windows_arm64` và `windows_x64`; `android` là `android_arm64`, vì x86_64 cần NDK. `macos_universal` gộp cả hai kiến trúc macOS vào một ứng dụng. `targets.Names()` và `targets.Expand` trong package `targets` cho công cụ cùng bảng này.
+
+## Cờ, tag và cờ linker
+
+- `build.tags`: build tag của Go cho mọi lần build, kiểm thử và kiểm tra.
+- `build.release_tags`: tag bổ sung cho `nsgo build -release` và bản build cửa hàng.
+- `build.ldflags`: cờ linker của bạn, như `-X main.releaseDate=2026-11-17`. `-ldflags` trên dòng lệnh được cộng thêm vào.
+
+`-h` liệt kê mọi cờ dòng lệnh. Mọi bản build cũng nhận [cờ thời gian chạy](../debugging.md#cờ-của-mọi-bản-build) của NSGo.
+
+## Phiên bản hệ thống tối thiểu
+
+Mức sàn là macOS 13.0, iOS 15.0, tvOS 17.0 và watchOS 26.0. Nâng chúng bằng `apple.info.LSMinimumSystemVersion` (macOS) hoặc `apple.info.MinimumOSVersion` (iOS, tvOS, watchOS), dưới dạng chuỗi có ngoặc kép như `"18.0"`.
+
+## Icon
+
+- `icon.png` phủ mọi target không có icon riêng.
+- `icon.apple` nhận `.icon` của Icon Composer (Xcode 26) hoặc `.icns`.
+- `icon.windows` và `icon.linux` nhận PNG vuông.
+- `icon.tvos` nhận `.brandassets` hoặc ảnh rộng; `icon.watchos` nhận `.icon` sẵn cho hình tròn hoặc PNG vuông.
+- `icon.android.foreground` và `background` tạo icon thích ứng: một lớp 432 px với logo trong 264 px ở giữa. `monochrome` là hình mà Android 13 tô màu.
+
+Các tệp tên `assets/IconWindows.png`, `assets/AppIconTV.*` và tương tự được nhận mặc định. `dev.icon` đặt icon riêng cho bản build phát triển.
+
+## Màn hình khởi động
+
+Một nền, một PNG ở giữa, hoặc cả hai, trên iOS, Android 12+ và web:
+
+```yaml
+launch_screen:
+  background: "#F5F1EA"
+  image: assets/Launch.png
+  progress: "#C2410C"
+  dark:
+    background: "#201C26"
+    image: assets/LaunchDark.png
+    progress: "#F2C14E"
+```
+
+Trên web, nó hiện trong lúc ứng dụng tải xuống, với thanh tiến độ ở `progress`.
+
+## HTTP không mã hóa trên Android
+
+`android.uses_cleartext_traffic: true` cho phép HTTP không mã hóa tới mọi host; `android.loopback_cleartext: true` chỉ tới `localhost`, như cho video mà ứng dụng tự phục vụ.
+
+## Lớp native của Android
+
+Liệt kê các lớp đã biên dịch sẵn, build bằng D8 `--min-api 28`, để dùng View Android tùy chỉnh từ `core.Native` ([mã native](../native-code.md#android)):
+
+```yaml
+android:
+  classes: [java/BadgeView.jar, java/Helpers.dex]
+```
+
+## Mọi khóa
 
 ```yaml
 name: Hello
@@ -12,7 +84,7 @@ version: 0.1.0
 build_number: 1         # CFBundleVersion and Android's versionCode; else from version
 # copyright: © 2026 Example  # the Windows executable's details and installer, and the macOS About panel
 # appearance: dark      # light or dark whatever the system's
-# i18n: { dir: locales, source: en }  # the app's catalogs and the language they are written in
+# i18n: { dir: locales, source: en, coverage: warn }  # coverage: off allows dependency translations to fall back without a warning
 icon:
   apple: assets/AppIcon.icon  # macOS, iOS and watchOS, or an .icns for macOS
   windows: assets/IconWindows.png  # optional Windows artwork
@@ -26,15 +98,20 @@ icon:
     background: "#1F1F1F"                 # a color or a square PNG
     monochrome: assets/IconMonochrome.png  # optional: the shape Android 13's themed icons tint
 dev:
-  target: native        # native, web, ios, ios_simulator, tvos, tvos_simulator, watchos, watchos_simulator, android, harmonyos or miniprogram_<platform>
+  target: native        # native, web, ios, ios_simulator, tvos, tvos_simulator, watchos, watchos_simulator, android, harmonyos, miniprogram_<platform> or minigame_<platform>
   hot_reload: true      # false builds once, watching no files
+  # services: [{name: db, run: docker compose up db, ready: 127.0.0.1:5432}]  # processes dev runs beside the app (debugging.md#services)
+  # env: { SERVER_URL: http://localhost:8080 }  # what the apps dev starts on this machine get in their environment
   # icon: { png: assets/Icon-dev.png }  # replaces icon's files in dev's builds; defaults to assets/*-dev.*
 build:
   output: dist
   tags: []              # Go build tags every build, test and check of the app takes, such as timetzdata
+  release_tags: [release]  # additional Go build tags for release builds
+  # allow_resources: [resources/.well-known/]  # exact exceptions to the bundled asset checks
   ldflags: []           # the app's own linker flags, such as -X main.releaseDate=2026-11-17
   open: false           # true opens the output directory after building
   installers: true      # false leaves out the disk image, the Windows installer and the Linux packages
+  # skip_installers: [macos]  # omit installers for the listed desktop systems
   jobs: 0               # how many targets build at once; 0 is half the CPUs, 1 one after another
   targets: [macos_arm64, macos_x64, windows_arm64, windows_x64, linux_arm64, linux_x64, ios, ios_simulator, tvos, tvos_simulator, watchos, watchos_simulator, android_arm64, web]
 # apple: { sign_in_with_apple: true }  # the Sign in with Apple entitlement, for iOS, tvOS and Mac App Store builds
@@ -48,6 +125,7 @@ build:
 # android: { recording: true }  # the microphone service microphone.RecordWAV records in, with RECORD_AUDIO, the foreground-service permissions and POST_NOTIFICATIONS, which RecordWAV asks for so its notification shows from Android 13; a refusal still records
 # android: { uses_cleartext_traffic: true }  # allow plain HTTP to any host in the APK and App Bundle
 # android: { background_downloads: true }  # dataSync foreground service for cx.Download
+# android: { data_sync: true }  # generic dataSync foreground service for mobile.StartDataSync
 # android: { background_motion: true }  # explicit finite motion shortService; streams also need a notification title
 # android: { loopback_cleartext: true }  # allow plain HTTP to loopback in the APK and App Bundle
 # commands: [{ name: hello-cli, package: ./cmd/hello-cli }]  # command-line programs the desktop packages ship beside the app: see Commands
@@ -61,63 +139,8 @@ build:
 # release: { github: me/hello }  # the GitHub repository the install scripts and updates install from, else the Git remote origin's; tag_prefix: v by default
 # updates: { key: <public key> }  # how the app updates, by platform and channel: see Updates
 # store: { dir: store }           # store listings directory (YAML and Markdown per language)
+# registries: { "@acme": https://nsgo.acme.example/registry.yaml, "@team": tools/registry.yaml }  # custom registries for nsgo add @name/item
+# plugins: { github.com/nsgo-dev/nsgo-tsx/cmd/nsgo-tsx: { limits: default } }  # tools go.mod declares that join build, dev, check and test, with their settings: see Plugins
 # miniprogram: { appid: { wechat: wx0123456789abcdef, alipay: "2021000000000000" }, custom_navigation: false }  # the mini programs'
+# minigame: { appid: { wechat: wx0123456789abcdef }, orientation: landscape, ios_high_performance: false, webgl: false, subpackages: [{ name: levels, resources: [levels], preload: false }] }  # the mini games'
 ```
-
-## Mục tiêu
-
-Một tên hệ điều hành trần trong `targets` — hoặc trong `nsgo build -target` và `nsgo check -target` — đại diện cho các kiến trúc của nó (`windows` là `windows_arm64` và `windows_x64`; `android` chỉ gồm `android_arm64`, vì bản dựng x86_64 cần có NDK). `macos_universal` (vốn không nằm trong `macos` và `all`) xây dựng cả hai kiến trúc macOS và gộp vào một ứng dụng duy nhất, bao gồm cả các thư viện và tiện ích mở rộng của nó. Kênh Steam sử dụng gói ứng dụng hợp nhất (universal) này. Các bản dựng trình cài đặt gói nó vào một ảnh đĩa duy nhất, kèm một nguồn cấp Sparkle duy nhất trên kênh phát hành trực tiếp. `nsgo test -target` cũng nhận tên kiến trúc mà bài kiểm thử chạy: với hệ điều hành máy tính để bàn thì theo kiến trúc của máy hiện tại, còn với Android thì trên `arm64`, chẳng hạn `windows_x64` chạy đích `windows` trên máy Windows x64, trong khi một kiến trúc không phù hợp sẽ bị từ chối kèm gợi ý tên đúng cần dùng.
-
-## Cờ, thẻ và cờ trình liên kết
-
-Các cờ dòng lệnh sẽ thay thế các giá trị cùng tên, chẳng hạn `-target`, `-version` hoặc `-output`; `-h` liệt kê tất cả.
-
-`build.ldflags` lưu giữ các cờ trình liên kết (linker) riêng của ứng dụng, viết đúng theo cú pháp `-ldflags` của go build, ví dụ `-X main.releaseDate=2026-11-17` hoặc `-X 'main.channel=beta builds'`. Mọi lệnh build có liên kết ứng dụng đều nhận các cờ này: `dev` và các lần tải lại, `build` kể cả với `-embed`, và `test` kể cả với `-target`, trên mọi nền tảng đích. Cờ `-ldflags` truyền vào `build` và `test` sẽ nối thêm vào danh sách này thay vì thay thế, có thể lặp lại để truyền thêm. Chúng được đặt trước các cờ `-X` riêng của công cụ, và trình liên kết giữ lại giá trị cuối cùng của một biến, nhờ vậy tên, ID và phiên bản trong `core.App` luôn giữ nguyên theo `nsgo.yaml`. Công cụ truyền cho Go cờ `-ldflags` riêng của mình, ghi đè lên giá trị trong `GOFLAGS`, nên các cờ trình liên kết cần được khai báo tại đây; cờ `-ldflags` đứng sau thư mục trong lệnh `test` không giao diện là cờ của `go test` và sẽ thay thế toàn bộ.
-
-Mọi lệnh Go mà công cụ chạy cho ứng dụng đều nhận `build.tags`, trong `dev` và các lần tải lại, `build` kể cả với `-embed`, `test` kể cả với `-target`, và `check`, trên mọi nền tảng đích. Các thẻ riêng của NSGo như `nsgodev` trong `dev` hay `nsgotest` trong kiểm thử theo nền tảng đích sẽ được thêm vào, cùng với các thẻ của `-tags` trong `GOFLAGS` (vốn sẽ bị ghi đè nếu không giữ lại); phần còn lại của `GOFLAGS` vẫn giữ nguyên hiệu lực.
-
-Mọi bản build cũng nhận các cờ riêng của NSGo lúc khởi chạy, chẳng hạn `--nsgo-fps` ([Chạy và gỡ lỗi](../debugging.md#các-cờ-dùng-chung-cho-mọi-bản-build)). Trong `nsgo dev`, phím Command/Control+R tải lại từ mọi cửa sổ đang mở và vẫn khả dụng sau khi view chính đã đóng nếu còn cửa sổ khác đang giữ một hàm ứng dụng chạy.
-
-## Phiên bản hệ thống tối thiểu
-
-`apple.info.LSMinimumSystemVersion` nâng phiên bản hệ điều hành tối thiểu của gói macOS, còn `apple.info.MinimumOSVersion` nâng phiên bản tối thiểu của gói iOS, tvOS hoặc watchOS được chọn. Hãy viết chuỗi phiên bản trong dấu ngoặc kép, như `"14.2"` hoặc `"18.0"`, gồm một đến ba phần số. Mức sàn của runtime là macOS 13.0 (Go 1.27), iOS 15.0, tvOS 17.0 và watchOS 26.0; giá trị thấp hơn hoặc sai định dạng sẽ gây lỗi. Khóa dành cho di động phải đáp ứng mức sàn của mọi nền tảng di động được chọn. App Clip giữ riêng `app_clip.minimum`. Các giá trị này đi vào siêu dữ liệu gói, quá trình biên dịch tài nguyên, dự án ký số và trình liên kết của ứng dụng; các framework iOS nhúng cũng dùng chúng, với Mac Catalyst tối thiểu 16.0 cho runtime macOS 13 của Go.
-
-## Biểu tượng
-
-`icon.windows` và `icon.linux` chọn các tệp PNG hình vuông cho gói ứng dụng, hình ảnh trình cài đặt và biểu trưng trên kho ứng dụng. Mặc định chúng trỏ tới `assets/IconWindows.png` và `assets/IconLinux.png`, sau đó lùi về `icon.png`; `dev.icon` nhận các thiết lập tương tự cùng các tệp mặc định `-dev`. `icon.android.png` chọn riêng ảnh bitmap cho Android, kể cả khi không cấu hình các lớp thích ứng (adaptive layers). Các nền tảng đích khác vẫn giữ cơ chế lùi về `icon.png` dùng chung.
-
-Biểu tượng của Apple TV là một thẻ phân lớp chứ không phải hình vuông: `tvos` nhận tệp `.brandassets` của Xcode với các lớp `App Icon` và ảnh top shelf, hoặc một ảnh ngang như 1280×768 mà công cụ tự căn vừa lên thẻ trên màu viền của nó và đặt chính giữa cho ảnh top shelf. Nếu thiếu cả hai, ảnh PNG sẽ nằm ở độ cao ba phần tư của thẻ. Apple Watch cắt biểu tượng theo hình tròn, nên `watchos` nhận một tệp `.icon` được vẽ cho vòng tròn của watchOS hoặc một ảnh PNG vuông; nếu thiếu, ứng dụng dùng `apple`, rồi tới `png`. Cả hai đều tự động tìm `assets/AppIconTV.*` và `assets/AppIconWatch.*`, giống như cách `apple` và `png` hoạt động.
-
-Trên Android, `icon.android.foreground` và `background` tạo ra biểu tượng trình khởi chạy thích ứng (adaptive icon), cho phép các trình khởi chạy cắt theo hình dạng riêng và tạo hiệu ứng di chuyển thay vì thu nhỏ `png` đặt lên nền sẵn. Mỗi lớp là một hình vuông 108 dp, tương ứng PNG cỡ 432 px; trình khởi chạy hiển thị vùng trung tâm 72 dp (288 px) và cắt theo hình dạng có thể lẹm vào mọi thứ ngoài vòng 66 dp (264 px) ở giữa, nên hãy giữ biểu trưng gọn trong vòng tròn đó và để màu nền phủ kín toàn bộ hình vuông. `background` là một tệp PNG hoặc mã màu như `"#1F1F1F"`. `monochrome` là hình khối chỉ xét kênh alpha để Android 13 trở lên nhuộm màu khi người dùng bật biểu tượng theo chủ đề; nếu thiếu, biểu tượng sẽ giữ nguyên màu gốc tại đó. Gói ứng dụng giữ `icon.android.png` (hoặc `icon.png`) làm biểu tượng bitmap thông thường, vốn sẽ không được trình khởi chạy nào từ Android 9 trở lên (phiên bản cũ nhất NSGo hỗ trợ) ưu tiên hơn biểu tượng thích ứng; nếu thiếu `png`, công cụ tự vẽ nó bằng cách chồng foreground lên background. Khi không có các lớp thích ứng, trình khởi chạy hiển thị ảnh bitmap Android hoặc `png` dùng chung.
-
-## Màn hình khởi chạy
-
-Thiết lập `launch_screen` để hiển thị màu nền đặc, một ảnh PNG căn giữa hoặc cả hai trên iOS và Android 12 trở lên. Đường dẫn ảnh là tương đối so với `nsgo.yaml`. Ảnh tự co giãn theo tỉ lệ để nằm gọn trong 128 × 128 point hoặc dp. Một ảnh PNG nền trong suốt có cạnh dài nhất từ 512 pixel trở lên sẽ giữ được độ sắc nét trên các màn hình mật độ điểm ảnh cao.
-
-```yaml
-launch_screen:
-  background: "#F5F1EA"
-  image: assets/Launch.png
-  dark:
-    background: "#201C26"
-    image: assets/LaunchDark.png
-```
-
-Hệ thống tự chọn giao diện sáng/tối trừ khi `appearance` ghim cố định một chế độ. Bỏ qua bất kỳ trường nào trong `dark` sẽ dùng lại giá trị tương ứng ở ngoài. Bỏ qua màu nền hoặc ảnh sẽ giữ nguyên mặc định của nền tảng. Các ứng dụng nhúng lấy màn hình khởi chạy từ ứng dụng chủ.
-
-## HTTP không mã hóa trên Android
-
-`android.uses_cleartext_traffic: true` cho phép APK hoặc App Bundle dùng HTTP thuần tới bất kỳ máy chủ nào, thiết lập cả cờ trong manifest lẫn chính sách bảo mật mạng. Nếu không bật tùy chọn đó, `android.loopback_cleartext: true` chỉ cho phép HTTP thuần tới `localhost`, `127.0.0.1` và `::1`, chẳng hạn khi ứng dụng tự phục vụ video cục bộ. Chính sách chỉ cho phép loopback sẽ chặn kết nối không mã hóa tới các máy chủ khác; tùy chọn cho phép mọi máy chủ được ưu tiên nếu cả hai cùng bật. Đối với AAR nhúng, hãy cấu hình chính sách bảo mật mạng Android ở ứng dụng chủ.
-
-## Lớp gốc Android
-
-Liệt kê các lớp Android đã biên dịch sẵn trong `nsgo.yaml` của ứng dụng để dùng một View tùy chỉnh từ `core.Native`.
-
-```yaml
-android:
-  classes: [java/BadgeView.jar, java/Helpers.dex]
-```
-
-Đường dẫn là tương đối so với `nsgo.yaml` trừ khi là đường dẫn tuyệt đối. Mỗi đường dẫn trỏ tới một tệp `.dex` hoặc một tệp JAR chứa `classes.dex`, `classes2.dex` và các phân đoạn tiếp theo ở thư mục gốc do D8 tạo ra. Hãy chuẩn bị các tệp đó bằng D8 với `--min-api 28`. Trên arm64, NSGo đóng gói APK hoặc App Bundle từ các tệp đã biên dịch sẵn này chỉ bằng Go. Phiên phát triển Android tự động build lại khi một tệp trong danh sách thay đổi. Đối với AAR nhúng, quy trình build Android của ứng dụng chủ cung cấp các phần phụ thuộc Java. [Tài liệu D8](https://developer.android.com/tools/d8)
-
-[Ví dụ Android gốc](https://github.com/nsgo-dev/nsgo/tree/main/examples/android-native) đăng ký một lớp có hàm khởi tạo `Context` công khai và cấu hình nó bằng một prop từ Go.

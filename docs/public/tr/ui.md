@@ -2,51 +2,41 @@
 title: Bileşen başvurusu
 description: En çok kullanılan bileşenler, varyantları, durumları ve erişilebilirlikleri.
 group: Bileşenler
-order: 50
+order: 40
 ---
 
-Bunlar `ui`'ın bileşenleridir; NSGo'nun görünümündedir ve temayı izler. Bu başvuru, bir uygulamanın ilk başvurduğu bileşenlerle başlar; her sayfa en kısa örnekle başlar, ardından bileşenin parçalarını, durumlarını ve erişilebilirliğini ele alır. Galeri, burada henüz sayfası olmayanlar dahil her bileşeni kapsar.
-
-[Galeri](https://nsgo.dev/gallery/) her bileşenin bir demosunu tarayıcıda çalıştırır.
+Bunlar `ui` bileşenleridir: stilli, temalı ve erişilebilir. Her sayfa en kısa örnekle başlar. [Galeri](https://nsgo.dev/gallery/) her bileşeni tarayıcıda gösterir.
 
 ## Eylemler
 
-- [Button](ui/button.md): düz veya vurgu renginde bir basma düğmesi ve simge düğmesi.
+- [Button](ui/button.md): düğmeler, simge düğmeleri ve bağlantılar.
 
-## Metin ve girdi
+## Metin ve giriş
 
-- [Text](ui/text.md): paragraflar, aralıklar, bağlantılar, yazı tipleri ve belge metni.
-- [Input](ui/input.md): platformun metin alanı, denetimli veya denetimsiz.
-- [Checkbox](ui/checkbox.md): işaretli, işaretsiz veya belirsiz bir onay kutusu.
-- [Switch](ui/switch.md): açık ya da kapalı bir ayar.
-- [Select](ui/select.md): bir listeden bir değer, açılır pencere ya da sayfa (sheet) olarak.
-- [Slider](ui/slider.md): bir iz boyunca tek bir değer veya bir aralık.
+- [Text](ui/text.md): paragraflar, parçalar ve bağlantılar.
+- [Input](ui/input.md): metin alanları.
+- [Checkbox](ui/checkbox.md), [Switch](ui/switch.md), [Select](ui/select.md) ve [Slider](ui/slider.md).
 
 ## Koleksiyonlar
 
-- [List](ui/list.md): herhangi sayıda satır; yalnızca görünürken oluşturulur, seçim ve etkinleştirme destekler.
-- [Scroll](ui/scroll.md): sayfalama, yaslanma, yakınlaştırma ve yenileme ile platformun kaydırma görünümü.
+- [List](ui/list.md): seçimli, istenen sayıda satır.
+- [Scroll](ui/scroll.md): sayfalama, yapışma, yakınlaştırma ve yenilemeli kaydırma görünümleri.
 
 ## Gezinme
 
-- [Tabs](ui/tabs.md): bir sekme listesi, bir bölümlü denetim ve sistem sekme çubuğu.
+- [Tabs](ui/tabs.md): sekme listeleri, bölümlü denetimler ve sistem sekme çubuğu.
 
 ## Katmanlar
 
-- [Dialog](ui/dialog.md): kipli bir yüzey, bir sayfa (sheet) ve sistemin uyarısı.
-- [Menu](ui/menu.md): bir tetikleyiciden açılan menü, bağlam menüsü ve bunların öğeleri.
+- [Dialog](ui/dialog.md): modallar, sayfalar ve uyarılar.
+- [Menu](ui/menu.md): menüler ve bağlam menüleri.
 
-## Daha fazlası
+## Bildirim balonları
 
-Galeri geri kalanını kapsar: tablolar, grafikler, kod düzenleyici, zengin metin, terminal, dock, komut paleti, renk, tarih ve emoji seçiciler (`ui.EmojiPicker`), bildirim baloncukları (toast) ve daha fazlası. Her birinin orada bir demosu vardır.
+`ui.Toaster`, kendiliğinden kaybolan kısa mesajlar gösterir. `Limit` onları sıraya koyar, `ToastContent.Action` bir düğme ekler, `Toasts.Style` hepsinin stilini değiştirir.
 
-`base/terminal.View`, mevcut yerel yolları URL'leri açtığı gibi Command+tıklama ile (Windows ve Linux'ta Control+tıklama) açar. Göreli yollar kabuğun OSC 7 çalışma dizinini kullanır; henüz bir çalışma dizini bildirmemiş yerel bir kabuk `terminal.Options.Dir` değerini, o da ayarlı değilse ana dizini kullanır. Boşluk içeren dosya adlarını tırnak içine alın. Uzak dizin yetkileri ve yerel dizin bildirimi olmayan bağlantılar yerel dosyalara göre çözümlenmez. Dosyalar ve klasörler `Scope.OpenFile` kullanır; URL bağlantıları `Scope.OpenURL` ve gömen barındırıcının URL işleyicisi üzerinden ilerlemeye devam eder.
+## Galeride daha fazlası
 
-`base/terminal.View`, programların pano okuma ve yazmalarını varsayılan olarak reddeder. `AllowClipboardRead` ve `AllowClipboardWrite` değerlerini yalnızca uygulama bunlara izin verdiğinde ayarlayın; isteyen görünümün `AccessClipboard` ayarı yine geçerlidir. Onay arayüzünü uygulamalar sağlar. Kullanıcının açıkça yaptığı yapıştırma, bundan bağımsız olarak Kitty pano protokolünü (mod 5522) kullanan programlara bir metin/PNG anlık görüntüsü sunar; tek kullanımlık parolası yalnızca o anlık görüntüyü okuyabilir. Bu modu kullanmayan programlar sıradan köşeli ayraçlı (bracketed) metin alır. Pano görüntüsünün kullanılabilirliği platformun pano hizmetlerine bağlıdır; X11 birincil seçimi kullanıma sunulmaz.
+Tablolar, grafikler, kod düzenleyici, zengin metin, terminal, dock, komut paleti ve renk, tarih ve emoji seçicileri.
 
-## Sonraki adımlar
-
-- [Bileşenler ve durum](components.md): bir bileşenin öğeleri nasıl döndürdüğü ve sinyallerin onları nasıl güncellediği.
-- [Stiller ve temalar](styles.md): bileşenlerin renklerini aldığı tema.
-- [Stilsiz bileşenler](authoring/base.md): kendi görünümünüz için, görünümü olmayan aynı denetimler.
-- [Erişilebilirlik](accessibility.md): her denetim için etiketler, roller ve değerler.
+Bazı büyük bileşenler düzenlemek için uygulamanıza kopyalanabilir: sohbet, kod düzenleyici, commit grafiği, diff görünümü, dosya seçici, akış diyagramı, zengin düzenleyici ve terminal. [Bileşen kopyalama](copying-components.md) bölümüne bakın.

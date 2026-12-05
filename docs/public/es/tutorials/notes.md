@@ -1,26 +1,23 @@
 ---
-title: "Ejemplo: una aplicación de notas"
-description: Crea una aplicación de notas con una pila de navegación, un editor multilínea y notas guardadas en el dispositivo.
+title: "Ejemplo: una app de notas"
+description: Crea una app de notas con una pila de navegación, un editor y notas guardadas en el dispositivo.
 group: Primeros pasos
 order: 12
 ---
 
-Este tutorial construye una aplicación de notas: una lista de notas, una página que edita una y notas que siguen ahí cuando la aplicación vuelve a iniciarse. Asume la [configuración](../getting-started.md).
+Crea una app de notas: una lista, una página que edita una nota y notas que sobreviven a un reinicio. Haz primero la [configuración](../getting-started.md).
 
-## Crea la aplicación
+## Crear la app
 
 ```sh
-mkdir notes && cd notes
-go mod init example.com/notes
-go get github.com/nsgo-dev/nsgo
-go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo
-go tool nsgo init
-go tool nsgo dev
+nsgo init -module example.com/notes notes
+cd notes
+nsgo dev
 ```
 
-## Escribe la aplicación
+## Escribir la app
 
-Reemplaza todo el contenido de `app.go`:
+Sustituye `app.go` por:
 
 ```go program height=480
 package main
@@ -161,21 +158,18 @@ func listPage(cx *core.Scope, notes func() []note, open func(int), add func()) b
 }
 ```
 
-Presiona **+** para agregar una nota y escribe; su primera línea se convierte en su título en la lista. Cierra la aplicación y vuelve a iniciarla: las notas siguen ahí.
+Pulsa **+** y escribe; la primera línea se convierte en el título de la nota. Reinicia la app: las notas siguen ahí.
 
 ## Cómo funciona
 
-**Una pila de páginas.** `base.NewNav(cx, 0)` mantiene una pila de rutas, en este caso IDs de notas con `0` para la lista. `nav.Stack` construye una página para cada ruta y mantiene montadas las páginas inferiores, de modo que la lista conserva su desplazamiento mientras una nota está abierta. `Push` abre una nota y `Pop` regresa atrás.
+- **Una pila de páginas.** `base.NewNav` mantiene una pila de rutas: IDs de notas, con `0` para la lista. `Push` abre una nota, `Pop` vuelve atrás, y la lista conserva su desplazamiento debajo.
+- **Páginas con cabecera.** `ui.NavPage` da a una página un `ui.NavHeader` con título, botón atrás y acciones. iOS y Android dibujan la cabecera de forma nativa.
+- **Almacenamiento en el dispositivo.** `cx.Storage()` guarda cadenas por clave. La app lee las notas al iniciar y las guarda como JSON en cada cambio. Los archivos van en `cx.DataDir()`.
+- **Una señal para todo.** El editor, el título de la cabecera y la fila de la lista leen la misma señal `notes`, así que se actualizan mientras escribes.
 
-**Páginas con encabezado.** `ui.NavPage` le da a una página el fondo de `ui` y un `ui.NavHeader` con su título, botón de regreso y botones. En iOS y Android el sistema dibuja el encabezado, con su propio gesto de regreso y transición; en los demás destinos lo dibuja `ui`.
+## Probarla
 
-**Almacenamiento en el dispositivo.** `cx.Storage()` es el almacenamiento clave-valor de la aplicación. `Root` lee las notas una vez al iniciar, y `save` las escribe como JSON cada vez que cambian. El almacenamiento guarda cadenas; los archivos que escribe la aplicación van en `cx.DataDir()`.
-
-**Una única fuente de verdad.** Cada página lee la misma señal `notes`. El `Value` del editor lee la nota, `OnChange` la guarda, y el `TitleFunc` del encabezado y la fila de la lista siguen la misma señal, por lo que se actualizan a medida que escribes.
-
-## Pruébala
-
-Reemplaza `app_test.go`. `nsgotest.Storage` inicia la aplicación con el almacenamiento ya escrito, como si se hubiera ejecutado antes:
+Sustituye `app_test.go`. `nsgotest.Storage` inicia la app con datos guardados, como si ya se hubiera ejecutado:
 
 ```go
 package main
@@ -212,11 +206,10 @@ func TestSavedNotes(t *testing.T) {
 ```
 
 ```sh
-go tool nsgo test
+nsgo test
 ```
 
 ## Siguiente
 
-- [Ejemplo: repositorios populares de GitHub](repos.md): obtén datos desde la red sin bloquear la pantalla.
+- [Repositorios populares de GitHub](repos.md): cargar desde la red.
 - [Navegación](../navigation.md): modales, menús y barras de pestañas.
-- [Servicios de plataforma](../services.md): archivos, compartir, el portapapeles y más.

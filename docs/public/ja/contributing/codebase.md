@@ -1,40 +1,39 @@
 ---
 title: コードベース
-description: NSGo の各パートがどこにあり、どのドキュメントがその理由を説明しているか。
+description: NSGo の各部分がどこにあるかと、その理由を説明するドキュメント。
 group: コントリビュート
 order: 111
 ---
 
-NSGo は1つの Go モジュールです。アプリは上位のパッケージをインポートし、最下層にある各プラットフォームのバックエンドが、作成・更新・削除すべきネイティブビューとして変更内容を受け取ります。
+NSGo は 1 つの Go モジュールです。アプリは上からパッケージをインポートし、各プラットフォームのバックエンドは一番下で変更をネイティブのビューにします。
 
 ## パッケージ
 
-| パッケージ | 役割 |
+| パッケージ | 中身 |
 | --- | --- |
-| `nsgo`（ルート） | `nsgo.Run` と `nsgo.NewView`。ビルドタグによってバックエンドを選択 |
-| `core` | アプリ向け API：要素、スタイル、クラス、テーマ、シグナル、サービス、およびレイアウトとテキスト準備 |
-| `base` | スタイルなしコンポーネント（1ファイル1コンポーネント）。複雑なものはパッケージ化（`base/dock`、`base/editor`） |
-| `ui` | 見た目を持つ `base` コンポーネントと、`ui/chat` などのパッケージ |
-| `mobile`, `desktop` | スマートフォン専用またはデスクトップ専用の機能 |
-| `i18n`, `*/locales` | メッセージカタログとそこから生成されるコード |
-| `nsgotest` | ユーザーとして操作するテスト（ヘッドレスまたはプラットフォーム上） |
-| `internal/engine`, `internal/driver`, `internal/layout` | エンジンゴルーチン、マウントプロトコル、レイアウト |
-| `internal/platform/<target>` | バックエンド：特定ターゲット向けのネイティブビュー、テキスト、入力 |
+| `nsgo`（ルート） | `nsgo.Run` と `nsgo.NewView` |
+| `core` | アプリの API：要素、スタイル、シグナル、サービス、レイアウトとテキスト |
+| `base` | スタイルなしのコンポーネント |
+| `ui` | 見た目付きの `base` のコンポーネント |
+| `mobile`、`desktop` | スマートフォンだけ、デスクトップだけのもの |
+| `nsgotest` | ユーザーのように操作するテスト |
+| `internal/engine`、`internal/driver`、`internal/layout` | エンジン、マウントのプロトコル、レイアウト |
+| `internal/platform/<target>` | 1 つのターゲットのバックエンド |
 | `cmd/nsgo` | `nsgo` ツール |
-| `examples/` | ギャラリーとその他のサンプルアプリ |
+| `examples/` | ギャラリーとほかの例 |
 
-パッケージのインポートは下方向のみに限定されています。`internal/moduletest/layering_test.go` が全ターゲットでこの依存グラフを検証します。
+パッケージは下向きにだけインポートし、`internal/moduletest/layering_test.go` がそれを確かめます。
 
-## 設計ドキュメント
+## 設計のドキュメント
 
-[ARCHITECTURE.md](https://github.com/nsgo-dev/nsgo/blob/main/ARCHITECTURE.md) にはパッケージ構成、スレッドモデル、コミットから画面描画までの流れがまとめられており、さらに `docs/architecture/` 内の各トピック（レイアウト、テキスト、スクロール、テーマ、ツールなど）が一覧されています。ある部分を変更する前に対応するトピックを読んでください。その部分の仕組みと、NSGo が設計を移植している [Native Shell](https://github.com/longbridge/nsh) からどこを変更したかが記録されています。
+[ARCHITECTURE.md](https://github.com/nsgo-dev/nsgo/blob/main/ARCHITECTURE.md) はパッケージ、スレッド、データの流れを描き、`docs/architecture/` の主題を一覧します。変える部分の主題を先に読んでください。
 
-[AGENTS.md](https://github.com/nsgo-dev/nsgo/blob/main/AGENTS.md) には、人間とコーディングエージェントの双方がすべての変更で従うべきルールが書かれています。多くの変更に影響する主なルールは次の通りです：
+[AGENTS.md](https://github.com/nsgo-dev/nsgo/blob/main/AGENTS.md) にはすべての変更が従う規則があります。主なもの：
 
-- 各 API には1つの居場所だけを持たせる：要素と環境は `core`、コントロールは `base`、見た目は `ui`、特定デバイス種別向けは `mobile` と `desktop`。
-- `base` には見た目を持たせない：`ui` コンポーネントは `base` の実装に見た目を付けたもの。
-- デバイスによる暗黙の変更をしない：`core` や `base` でデスクトップならコントロールを大きく、スマートフォンなら小さくするといった挙動を入れない。
-- どこでもネイティブビューを使い、すべてのプラットフォームで同じ振る舞いにする：あるプラットフォームにネイティブ機能があるなら、他ではそれを模倣する。
-- 手書きの C コードは使わず、x86_64 Android エミュレータ以外の全ターゲットのビルドに macOS・Xcode・Go 以外を必要としない。
+- 各 API の置き場所は 1 つ：`core`、`base`、`ui`、`mobile`、`desktop`。
+- `base` は見た目を持たず、`ui` のコンポーネントは見た目付きの `base` です。
+- `core` と `base` はデバイスに応じて勝手に何も変えません。
+- ネイティブのビューで、どのプラットフォームでも同じに。あるプラットフォームにあるものは、ほかが真似します。
+- C を手書きせず、ビルドに必要なのは macOS、Xcode、Go だけです。
 
-プラットフォームごとの未実装項目は[ロードマップ](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md)にあります。
+足りないものは[ロードマップ](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md)にあります。

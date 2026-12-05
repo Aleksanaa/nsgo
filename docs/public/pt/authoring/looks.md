@@ -1,15 +1,15 @@
 ---
-title: Visuais e temas
-description: Obtenha cores do tema em vigor e forneça variantes e tamanhos para um componente.
+title: Aparências e temas
+description: Pegue cores do tema e dê variantes e tamanhos a um componente.
 group: Escrevendo componentes
 order: 102
 ---
 
-Um componente estilizado escolhe estilos e nada mais: ele envolve um componente sem estilo, em um pacote próprio como `chipsui`, e mantém seu comportamento lá. Suas cores vêm do tema, para que acompanhe o tema do aplicativo, o tema próprio de um painel e a aparência clara ou escura sem precisar ser reconstruído.
+Um componente estilizado envolve um sem estilo, em seu próprio pacote como `chipsui`, e só escolhe estilos.
 
 ## Cores do tema
 
-Leia as cores dentro de uma `StyleFunc`: ela é executada novamente quando o que ela leu muda, portanto uma alteração de tema ou aparência reestiliza o componente no lugar. `cx.Palette()` fornece a paleta exibida onde o componente está, e `ui.ColorsOf(cx)` nomeia os papéis que `ui` usa.
+Leia cores dentro de uma `StyleFunc`, que roda de novo quando o tema ou a aparência muda. Nunca fixe uma cor no código: ela quebra no modo escuro.
 
 ```go
 // Toggle is chips.Toggle in the theme's colors.
@@ -42,11 +42,9 @@ func (t Toggle) Render(cx *core.Scope) core.Node {
 }
 ```
 
-Cores fixas no código quebram no modo escuro e sob o tema de um aplicativo; obtenha cada cor a partir de um papel.
-
 ## Papéis próprios
 
-Uma cor para a qual a paleta não possui papel vai em `Palette.Colors` sob um nome seu, definida em ambas as aparências. Os aplicativos a sobrescrevem em código ou em seu arquivo de tema, sob `light` e `dark`:
+Uma cor que falta na paleta vai em `Palette.Colors` com um nome seu, nas duas aparências. Os apps podem substituí-la:
 
 ```go
 theme := core.DefaultTheme()
@@ -55,11 +53,11 @@ theme.Dark.SetColor("chip", core.RGB(0x1b2a3d))
 cx.SetTheme(theme)
 ```
 
-Um componente a lê com `cx.Palette().Color("chip")`, que informa se o tema a possui, para que o componente possa recorrer a um papel quando ela não existir. Gradientes, sombras e outros acabamentos não são cores: mantenha-os em código, escolhidos por `cx.Dark()`.
+Leia-a com `cx.Palette().Color("chip")`, que diz se o tema a tem, para recorrer a um papel se não tiver.
 
 ## Variantes
 
-Um componente com vários visuais aceita `Variant`, um tipo próprio cujo valor zero é o visual padrão. Ele nomeia apenas visuais que o componente desenha, incluindo sua cor, em vez de campos booleanos ou um tipo de cor compartilhado:
+Várias aparências recebem `Variant`, um tipo próprio do componente cujo valor zero é o padrão, nunca booleanos nem um tipo de cor compartilhado:
 
 ```go
 // ToggleVariant is a toggle's look.
@@ -75,4 +73,4 @@ const (
 
 ## Tamanhos
 
-A maioria dos componentes precisa de um único tamanho, o que mantém os controles alinhados sem que o aplicativo precise escolher. Um componente que precise de mais aceita `Size`, um `ui.Size` padrão, pequeno ou grande, para corresponder aos 28, 24 e 32 pontos de `ui.Button`; `Size.Height()` retorna a altura para alinhar com outros controles. Um componente que tem uma única forma em qualquer escala, como um avatar, recebe `Size` em pontos.
+A maioria dos componentes precisa de um tamanho. Um que precisa de mais recebe `Size`, um `ui.Size` padrão, pequeno ou grande, como o `ui.Button`; `Size.Height()` dá sua altura. Uma forma como um avatar recebe `Size` em pontos.

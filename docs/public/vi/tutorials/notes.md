@@ -1,26 +1,23 @@
 ---
 title: "Ví dụ: Ứng dụng ghi chú"
-description: Xây dựng một ứng dụng ghi chú với ngăn xếp điều hướng, trình soạn thảo nhiều dòng và các ghi chú được lưu trên thiết bị.
+description: Xây ứng dụng ghi chú với ngăn xếp điều hướng, trình soạn và ghi chú lưu trên thiết bị.
 group: Bắt đầu
 order: 12
 ---
 
-Hướng dẫn này xây dựng một ứng dụng ghi chú: một danh sách ghi chú, một trang để chỉnh sửa từng ghi chú, và các ghi chú vẫn còn nguyên khi ứng dụng khởi động lại. Hướng dẫn giả định bạn đã hoàn tất phần [cài đặt](../getting-started.md).
+Xây ứng dụng ghi chú: một danh sách, một trang sửa ghi chú, và ghi chú còn nguyên sau khi khởi động lại. Hãy [cài đặt](../getting-started.md) trước.
 
 ## Tạo ứng dụng
 
 ```sh
-mkdir notes && cd notes
-go mod init example.com/notes
-go get github.com/nsgo-dev/nsgo
-go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo
-go tool nsgo init
-go tool nsgo dev
+nsgo init -module example.com/notes notes
+cd notes
+nsgo dev
 ```
 
 ## Viết ứng dụng
 
-Thay toàn bộ nội dung `app.go`:
+Thay `app.go` bằng:
 
 ```go program height=480
 package main
@@ -161,21 +158,18 @@ func listPage(cx *core.Scope, notes func() []note, open func(int), add func()) b
 }
 ```
 
-Nhấn **+** để thêm một ghi chú rồi gõ nội dung; dòng đầu tiên sẽ trở thành tiêu đề của ghi chú trong danh sách. Thoát ứng dụng rồi khởi động lại: các ghi chú vẫn còn đó.
+Nhấn **+** và gõ; dòng đầu tiên thành tiêu đề ghi chú. Khởi động lại ứng dụng: ghi chú vẫn còn.
 
 ## Cách hoạt động
 
-**Một ngăn xếp các trang.** `base.NewNav(cx, 0)` giữ một ngăn xếp các route, ở đây là ID của ghi chú, với `0` dành cho danh sách. `nav.Stack` dựng một trang cho mỗi route và giữ các trang bên dưới vẫn được gắn, nên danh sách giữ nguyên vị trí cuộn trong khi một ghi chú đang mở. `Push` mở một ghi chú và `Pop` quay lại.
-
-**Các trang có thanh tiêu đề.** `ui.NavPage` cho trang nền của `ui` và một `ui.NavHeader` với tiêu đề, nút quay lại và các nút của nó. Trên iOS và Android, hệ thống vẽ thanh tiêu đề, với cử chỉ quay lại và hiệu ứng chuyển trang riêng; ở các nền tảng khác, `ui` tự vẽ nó.
-
-**Lưu trữ trên thiết bị.** `cx.Storage()` là kho lưu trữ khóa-giá trị của ứng dụng. `Root` đọc các ghi chú một lần khi khởi động, và `save` ghi chúng dưới dạng JSON mỗi khi chúng thay đổi. Kho lưu trữ chứa chuỗi; các tệp mà ứng dụng ghi ra được đặt trong `cx.DataDir()`.
-
-**Một nguồn dữ liệu duy nhất.** Mọi trang đều đọc cùng một signal `notes`. `Value` của trình soạn thảo đọc ghi chú, `OnChange` lưu nó, còn `TitleFunc` của thanh tiêu đề và hàng trong danh sách bám theo cùng signal đó, nên chúng cập nhật ngay khi bạn gõ.
+- **Ngăn xếp trang.** `base.NewNav` giữ ngăn xếp các route: ID ghi chú, với `0` cho danh sách. `Push` mở ghi chú, `Pop` quay lại, và danh sách bên dưới giữ vị trí cuộn.
+- **Trang có thanh tiêu đề.** `ui.NavPage` cho trang một `ui.NavHeader` với tiêu đề, nút quay lại và hành động. iOS và Android vẽ thanh tiêu đề native.
+- **Lưu trữ trên thiết bị.** `cx.Storage()` giữ chuỗi theo khóa. Ứng dụng đọc ghi chú khi khởi động và lưu dạng JSON sau mỗi thay đổi. Tệp đặt trong `cx.DataDir()`.
+- **Một signal cho tất cả.** Trình soạn, tiêu đề và dòng danh sách đều đọc cùng signal `notes`, nên cập nhật ngay khi bạn gõ.
 
 ## Kiểm thử
 
-Thay `app_test.go`. `nsgotest.Storage` khởi động ứng dụng với kho lưu trữ đã có sẵn dữ liệu, như thể ứng dụng đã từng chạy trước đó:
+Thay `app_test.go`. `nsgotest.Storage` khởi động ứng dụng với dữ liệu đã lưu, như thể nó đã chạy trước đó:
 
 ```go
 package main
@@ -212,11 +206,10 @@ func TestSavedNotes(t *testing.T) {
 ```
 
 ```sh
-go tool nsgo test
+nsgo test
 ```
 
 ## Tiếp theo
 
-- [Ví dụ: Các kho GitHub phổ biến](repos.md): tải dữ liệu từ mạng mà không chặn màn hình.
+- [Kho GitHub phổ biến](repos.md): tải từ mạng.
 - [Điều hướng](../navigation.md): modal, menu và thanh tab.
-- [Dịch vụ nền tảng](../services.md): tệp, chia sẻ, bảng nhớ tạm và nhiều hơn nữa.

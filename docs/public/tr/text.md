@@ -1,13 +1,13 @@
 ---
 title: Metin
-description: Metni parçalar, yazı tipleri, süslemeler, seçim ve belgelerle gösterin.
+description: Metni parçalar, yazı tipleri, seçim ve belgelerle gösterin.
 group: Temel kavramlar
-order: 83
+order: 23
 ---
 
 ## Bir metin
 
-`core.Text` tek bir paragraftır; motor tarafında platformun kendi metin motoruyla dizilir ve ana iş parçacığı tarafından çizilir. Boyutu yazı tipinden ve genişliğinden gelir ve kutusunun içinde satır kaydırır.
+`core.Text`, platformun metin motorunun yerleştirdiği tek bir paragraftır. Kutusunun içinde sarılır.
 
 ```go
 core.Text{Content: "Hello from NSGo", Style: core.Style{
@@ -17,13 +17,14 @@ core.Text{Content: "Hello from NSGo", Style: core.Style{
 }}
 ```
 
-`Content` sabittir, `ContentFunc` ise bir sinyali izler; bu nedenle değişen bir metin sinyali fonksiyonun içinde okur. `MaxLines` gösterilen satırları sınırlar, `EllipsizeMode` kalanı başından, ortasından veya sonundan keser ve `WhiteSpaceNoWrap` bir paragrafı tek satırda tutar. `AdjustsFontSizeToFit` metni kutusuna ve satır sınırına sığana kadar `MinimumFontScale` değerine (en az 0.1) kadar küçültür. Formüller ve yazı tipine göre boyutlanan diğer ekler onunla birlikte küçülür ve yer elverdiğinde doğal boyutlarına döner; açıkça verilmiş nokta boyutları ve dolgular yazıldıkları değerleri korur.
-
-Metin alanları CSS'te olduğu gibi kalıtılır: `FontSize`, `Color` veya `LineHeight` içeren bir görünümün içindeki metin, kendi değerlerini ayarlamadıkça bunları alır. `TextAlign`, `TextTransform`, `LetterSpacing`, `TextDecoration`, `TextDecorationStyle`, `TextDecorationColor` ile `TextShadowColor`, `TextShadowOffset` ve `TextShadowRadius` satırlara ve glif'lere stil verir.
+- `Content` sabittir; `ContentFunc` sinyalleri izler.
+- `MaxLines` satırları sınırlar ve `EllipsizeMode` "…" işaretini yerleştirir.
+- `AdjustsFontSizeToFit` metni sığana kadar, `MinimumFontScale`'e kadar küçültür.
+- Metin, CSS'teki gibi `FontSize`, `Color`, `LineHeight` ve diğer metin alanlarını çevresindeki görünümlerden devralır.
 
 ## Parçalar ve bağlantılar
 
-`Spans`, her biri kendi stiline sahip parçalardan (run) oluşan bir metin oluşturur. `OnPress` içeren bir parça bir bağlantıdır; başka bir parçaya basmak ise metnin kendi `OnPress`'ini tetikler.
+`Spans`, her biri kendi stiline sahip parçalardan bir metin oluşturur. `OnPress` içeren bir parça bir bağlantıdır.
 
 ```go
 core.Text{Style: core.Style{FontSize: 15}, Spans: []core.Span{
@@ -35,11 +36,9 @@ core.Text{Style: core.Style{FontSize: 15}, Spans: []core.Span{
 }}
 ```
 
-`SpansFunc`, okuduğu şey değiştiğinde parçaları yeniden verir ve yalnızca farklı olan bölümler yeniden hazırlanır; böylece bir kod düzenleyicinin satırları vurgulama geldikçe yeniden renklenir. Bir parçanın `Background` ve `CornerRadius` alanları her satırda karakterlerinin arkasına bir kutu çizer; `Cursor` alanı ise üzerlerindeki işaretçinin görünümünü metninkinden önce belirler. `Visibility: core.VisibilityHidden` bir parçayı yerinde gizler: sözcükleri yerlerini korur, böylece parça göründüğünde satırlar yerinde kalır; kopyalar ve ekran okuyucular onu dışarıda bırakır. Bu, sözcükleri birer birer beliren metinler içindir.
-
-Her satırda kutusunun alt %38'ini vurgulamak için `Background` içeren bir parçaya `BackgroundInsetTop: core.Pct(62)` ayarlayın. `BackgroundInsetBottom` alt kenarı kırpar. Her iki iç boşluk da nokta ya da kutunun yazı tipinin üst uzantısından (ascent) alt uzantısına (descent) kadar olan yüksekliğinin yüzdesini alır. Metin yerleşimini değiştirmezler. Yuvarlatılmış arka planlar ve dikey iç boşluklar HarmonyOS'ta ve dört mini program hedefinde de çizilir.
-
-`Attachment`, parçanın içeriği yerine metnin içine bir görünüm yerleştirir. Kendi boyutunda yerleştirilir, etrafındaki sözcüklerle birlikte satır kaydırır ve kendi basışlarını alır; böylece bir simge, bir resim veya küçük bir düğme bir satırın içinde durabilir. Bir seçim, onun yerine parçanın `Content` değerini kopyalar; boşsa dışarıda bırakır. Varsayılan olarak ilk metin satırı, gerçek yazı tipinin ölçülerini kullanarak çevresindeki taban çizgisine hizalanır. `Em` tuvali kendi taban çizgisini sağlar; taban çizgisi olmayan bir görünüm alt kenarı üzerinde durur. Başka bir hizalama seçmek için `Style.VerticalAlign` ayarlayın.
+- `SpansFunc`, sinyaller değiştikçe parçaları yeniden oluşturur ve yalnızca farklı olanı günceller.
+- Bir parçanın `Background` ve `CornerRadius` değerleri sözcüklerinin arkasına bir kutu çizer.
+- `Attachment`, bir simge gibi bir görünümü satırın içine koyar:
 
 ```go
 core.Text{Style: core.Style{FontSize: 17, LineHeight: 24}, Spans: []core.Span{
@@ -51,9 +50,17 @@ core.Text{Style: core.Style{FontSize: 17, LineHeight: 24}, Spans: []core.Span{
 
 ## Yazı tipleri
 
-`FontFamily` bir aileyi veya bir CSS listesini (`Inter, "Noto Sans SC", sans-serif`) adlandırır; her biri kendinden öncekilerde bulunmayan karakterler için kullanılır. Listedeki her aile kalınlığı ve stili alır. macOS ve iOS'ta bir satır yüksekliğini ve taban çizgisini karakterlerinin dizildiği yüzlerden alır; bu nedenle tamamen sonraki bir aileyle dizilen bir satır o ailenin değerlerini alır, oysa bir tarayıcı ilk ailenin değerlerini alt sınır olarak korur. `FontWeight`, `FontStyle`, `FontVariant`, `LineHeight`, `LineHeightMultiple`, `LetterSpacing` ve `LetterSpacingEm` yüzü ve aralığı belirler; `core.FontMonospace` ise platformun sabit aralıklı ailesidir.
+`FontFamily` bir aile veya CSS tarzı bir liste alır; her aile öncekilerde olmayan karakterleri kapsar. `core.FontMonospace` sistemin sabit genişlikli yazı tipidir. `FontAxes` ve `FontFeatures` değişken eksenleri ve OpenType özelliklerini ayarlar.
 
-`Language`, metnin BCP 47 etiketidir; metinlerde, parçalarda ve girişlerde yukarıdaki alanlar gibi kalıtılır. Han karakterleri onun biçimleriyle çizilir; böylece `ja` ile dizilen `直`, sistem Çinceyi tercih ettiğinde bile Japonca biçimini alır ve Korece (`ko`), CSS'in `word-break: keep-all` özelliğinin yaptığı gibi satırları sözcükler arasında böler. Hiçbir dil ayarlamayan metinler ve girişler uygulamanın gösterdiği dildedir ve o değiştiğinde onu izler. Bir alt ağaç için bir görünüme veya tek bir parça için bir `Span`'e ayarlayın:
+Yazı tiplerini `resources/` altında dağıtın ve açılışta kaydedin ya da baytları sonra kaydedin:
+
+```go
+func main() { nsgo.Run(Root, nsgo.Fonts("fonts/Inter-Regular.ttf", "fonts/Inter-Bold.ttf")) }
+
+cx.RegisterFont(data) // a TrueType or OpenType face
+```
+
+`Language` metnin dilini ayarlar; bu da Japonca kanji gibi bölgesel karakter biçimlerini seçer:
 
 ```go
 core.Text{Spans: []core.Span{
@@ -62,23 +69,17 @@ core.Text{Spans: []core.Span{
 }}
 ```
 
-Uygulamanın yazı tiplerini `resources/` altında paketleyin ve ilk görünümden önce kaydedin ya da uygulama çalışırken bir yazı tipinin baytlarını kaydedin:
+Metin, `NoFontScaling` ayarlanmadıkça kullanıcının metin boyutunu izler; `MaxFontSizeMultiplier` onu sınırlar.
 
-```go
-func main() { nsgo.Run(Root, nsgo.Fonts("fonts/Inter-Regular.ttf", "fonts/Inter-Bold.ttf")) }
+## Seçim
 
-cx.RegisterFont(data) // a TrueType or OpenType face
-```
+`SelectableOn`, kullanıcının bir metni seçip kopyalamasına izin verir. `Selectable` içeren bir `View`, bir web sayfası gibi metinlerini birlikte seçer. `OnTextSelection` seçimi metin, Markdown ve HTML olarak bildirir.
 
-Bir yazı tipi gelmeden önce yerleştirilmiş bir metin yeniden hazırlanır ve tuvaller `Draw`'ı yeniden çalıştırır; böylece glif'leri ve metin ölçümleri yüklenen yazı tipini kullanır. `cx.Env().FontScale()` kullanıcının metin boyutudur; `NoFontScaling` ayarlanmadıkça metinler onu izler; `MaxFontSizeMultiplier` ona bir üst sınır koyar.
-
-## Seçim ve ölçüm
-
-`SelectableOn` kullanıcının bir metni seçip kopyalamasına izin verir; `Selectable` içeren bir `View` ise metinlerinin bir web sayfasındaki gibi belge sırasıyla birlikte seçilmesini sağlar. `SelectionColor` vurguyu renklendirir. `OnTextSelection`, kullanıcı seçimi hareket ettirdikçe bir `core.TextSelection` alır: düz `Text`, `Markdown` ve `HTML` (alandaki `TextView`'lerin ve stilli metinlerin ayrıştırılmış satır içi ve blok yapısını, kısmi parçalar ve bağlantılar dahil, koruyarak), metin başına `Ranges` ve dokunduğu metinlerin görünüm içindeki `Bounds` değerleri; bunlar Markdown veya HTML olarak kopyalamak, bir sözcük listesi ya da seçilen sözcüklerin çevirisi içindir. `desktop.LookUp` bunları sistemin sözlüğünde gösterir ([hizmetler](services.md#bağlantıları-ve-dosyaları-açma)). `cx.MeasureText` bir dizeyi bir yazı tipinde ölçer; metnine göre boyutlanan bir sütun içindir. Onu çağıran reaktif fonksiyonlar kullanılabilir yazı tipleri değiştiğinde güncellenir ve `OnTextLayout` her yerleşimden sonra satırları bildirir.
+`cx.MeasureText` bir dizeyi bir yazı tipinde ölçer.
 
 ## Belgeler
 
-`base/textview`, Markdown veya HTML'i aynı temel yapı taşlarıyla gösterir: başlıklar, paragraflar, listeler, tablolar, kod, dipnotlar, uyarılar, resimler, formüller ve bağlantılar.
+`base/textview` Markdown veya HTML gösterir: başlıklar, listeler, tablolar, kod, görseller, formüller ve bağlantılar.
 
 ```go
 textview.TextView{
@@ -93,15 +94,9 @@ textview.TextView{
 }
 ```
 
-Formüller (`$…$`, `$$…$$`) TeX’lerini gösterir. Onları dizmek için [NSGo Formula](https://github.com/nsgo-dev/nsgo-formula) (`github.com/nsgo-dev/nsgo-formula`) ekleyin ve `formula.Plugin()` öğesini görünümün `Plugins` alanına verin; README dosyası akışla gelen kaynağı, MathML olarak kopyalamayı ve desteklenen platformları da anlatır.
-
-Bir `mermaid` kod bloğu kaynağını gösterir. Onu yerel bir diyagram olarak çizmek için [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) (`github.com/nsgo-dev/nsgo-diagram`) ekleyin ve `diagram.Plugin()` öğesini görünümün `Plugins` alanına verin; README dosyası diyagramların uygulamanın `ui` paletiyle nasıl çizileceğini de gösterir.
-
-Her paket bir kod dilini aynı şekilde çizebilir: `RenderCode`’u büyük-küçük harf ayırt etmeden `CodeLanguage`’ındaki her bloğu çizen bir `textview.Plugin`. Görünüm çizimi çitler arasındaki kaynağı olarak kopyalar, hâlâ akışla gelen bir bloğu kod olarak gösterir ve bir çizim ek olarak sınırsız alanda yerleştiği için bloğun genişliğini çizime `textview.BlockWidth(cx)` ile verir. `textview.Provide(cx, plugins...)` bir kapsamın altındaki her metin görünümüne, görünümün kendi eklentilerinden sonra eklentiler verir. `PartDrawing` ve `PartDrawingScroll` eklentilerin çizdiği bloğu, bağımsız formüller dahil, biçimlendirir; `NoDrawingScrollbar` kaydırma çubuğunu gizler.
-
-`textview.Parse` Markdown'ı, `textview.ParseHTML` ise HTML'i uygulamanın kendisinin de oluşturabileceği bloklara okur. `Options.Streaming` parça parça gelen bir belgeyi onarır: sonunun açık bıraktığı şeyleri kapatır ve tek başına bir liste işareti gibi anlamını sonraki karakterlerin belirleyeceği son satırı geri tutar; böylece bir yanıt işaretleri asla metin olarak yanıp söndürmez. `StreamingCaret` ise sonuna bir imleç çizer; bu, akış sırasında yazılan bir yanıt içindir. `FadeIn`, belgeye eklenen her karakteri birbiri ardına ve gelişinin çok gerisinde kalmadan yavaşça belirginleştirir; böylece parça parça gelen bir yanıt akıcı okunur.
-
-Bir `textview.Search`, `Search` alanları veya üstlerindeki `textview.ProvideSearch` aracılığıyla ona katılan görünümler genelinde metin bulur. `SetQuery`, `Open` ve `Close` onu bir arama çubuğundan yönetir, `Count` ve `Selected` nerede olduğunu söyler, `Next` ve `Previous` ise eşleşmeleri arasında okuma sırasıyla ilerler. Görünümler her eşleşmeyi `PartSearch` ile, seçili olanı ise `PartSearchSelected` ile işaretler; uygulamanın stilleri bunları renklendirir. Görünümler seçili eşleşmeyi görünür alana kaydırır ve kullanıcının seçimine dokunmaz.
+- **Formüller ve diyagramlar**: TeX ve Mermaid çizmek için [NSGo Formula](https://github.com/nsgo-dev/nsgo-formula) veya [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) paketini `Plugins`'e ekleyin. Herhangi bir `textview.Plugin` bir kod dilini çizebilir.
+- **Akış**: `Options.Streaming`, sohbet yanıtı gibi parça parça gelen bir belgeyi yarım yazılmış Markdown'u titretmeden gösterir. `FadeIn` yeni karakterleri yavaşça belirtir.
+- **Arama**: bir `textview.Search`, metni görünümler arasında bulur ve vurgular:
 
 ```go
 search := textview.NewSearch(cx)
@@ -110,14 +105,8 @@ search.SetQuery("readme")
 search.Open()
 ```
 
-## Sonraki adımlar
-
-- [Görüntüler ve simgeler](images.md): resimler ve SVG'ler, bir metnin içinde de.
-- [Stiller ve temalar](styles.md): renkler ve kalıtılan metin alanları.
-- [Yerleşim](layout.md): bir metnin genişliğini nasıl aldığı.
-
 ## Zengin metin düzenleme
 
-`ui/richeditor.View`, bir `base/richeditor.Session`'ı temanın görünümüyle gösterir; `base/richeditor.View` ise davranışı uygulamanın sağladığı stillerle sunar. iOS ve Android'de uzun basma bir sözcüğü seçer, çift dokunma da aynısını yapar; aralığı bloklar boyunca genişletmek için seçim tutamaçlarını sürükleyin. Yerel düzenleme menüsü, seçime ve panoya uygun olduğu ölçüde Kopyala ve Tümünü Seç'i, oturum düzenlenebilir olduğunda ise Kes ve Yapıştır'ı sunar. `Session.SetEditable` açık bir menüyü de yeniler. Tutamaçlara temel görünümde `Styles.SelectionHandle` veya `Classes.SelectionHandle` ile stil verin.
+`ui/richeditor.View` zengin metni temanın görünümüyle düzenler; `base/richeditor` stilsiz biçimidir. Telefonlarda uzun basış seçim yapar ve sistemin düzenleme menüsü Kopyala, Kes ve Yapıştır sunar.
 
-Özel bir metin denetimi için bir `core.Input`'a odaklanın ve yüzey noktası cinsinden sınırlar ile `core.EditCut`, `EditCopy`, `EditPaste` ve `EditSelectAll` bit maskesiyle `Ref.OpenEditMenu(bounds, actions)` çağırın. iOS ve Android'de `Input.OnEditAction` Kes, Kopyala ve Tümünü Seç'i alır; Yapıştır `Input.OnPaste`'i kullanır. Kapatmak için `Ref.CloseEditMenu` çağırın.
+Özel bir metin denetimi için `Ref.OpenEditMenu`, odaklanmış bir `core.Input` üzerinde sistemin düzenleme menüsünü açar.

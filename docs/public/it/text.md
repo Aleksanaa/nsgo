@@ -1,13 +1,13 @@
 ---
 title: Testo
-description: Mostrare testo con span, font, decorazioni, selezione e documenti.
+description: Mostra testo con segmenti, font, selezione e documenti.
 group: Concetti chiave
-order: 83
+order: 23
 ---
 
 ## Un testo
 
-`core.Text` è un paragrafo, impaginato dal motore di testo della piattaforma lato engine e disegnato dal thread principale. La sua dimensione dipende dal font e dalla larghezza, e va a capo all'interno del proprio riquadro.
+`core.Text` è un paragrafo, impaginato dal motore di testo della piattaforma. Va a capo dentro il suo riquadro.
 
 ```go
 core.Text{Content: "Hello from NSGo", Style: core.Style{
@@ -17,13 +17,14 @@ core.Text{Content: "Hello from NSGo", Style: core.Style{
 }}
 ```
 
-`Content` è fisso, mentre `ContentFunc` segue un signal, quindi un testo che cambia lo legge all'interno della funzione. `MaxLines` limita le righe mostrate, `EllipsizeMode` tronca il resto all'inizio, al centro o alla fine, e `WhiteSpaceNoWrap` mantiene un paragrafo su una sola riga. `AdjustsFontSizeToFit` riduce il testo finché non rientra nel suo riquadro e nel suo limite di righe, fino a `MinimumFontScale` (almeno 0.1). Le formule e gli altri allegati relativi al font si riducono insieme al testo e tornano alla loro dimensione naturale quando lo spazio lo consente; le dimensioni in punti e i padding espliciti mantengono i valori impostati.
-
-I campi del testo si ereditano come in CSS: un testo all'interno di una vista con `FontSize`, `Color` o `LineHeight` li adotta a meno che non imposti i propri. `TextAlign`, `TextTransform`, `LetterSpacing`, `TextDecoration`, `TextDecorationStyle`, `TextDecorationColor` e `TextShadowColor`, `TextShadowOffset` e `TextShadowRadius` danno stile alle righe e ai glifi.
+- `Content` è fisso; `ContentFunc` segue i segnali.
+- `MaxLines` limita le righe, e `EllipsizeMode` posiziona i "…".
+- `AdjustsFontSizeToFit` riduce il testo finché ci sta, fino a `MinimumFontScale`.
+- Il testo eredita `FontSize`, `Color`, `LineHeight` e altri campi di testo dalle viste attorno, come in CSS.
 
 ## Segmenti e link
 
-`Spans` compone un testo da segmenti, ciascuno con uno stile proprio. Uno span con `OnPress` è un link, mentre una pressione su un altro span attiva l'`OnPress` del testo stesso.
+`Spans` costruisce un testo da segmenti, ognuno con il proprio stile. Un segmento con `OnPress` è un link.
 
 ```go
 core.Text{Style: core.Style{FontSize: 15}, Spans: []core.Span{
@@ -35,11 +36,9 @@ core.Text{Style: core.Style{FontSize: 15}, Spans: []core.Span{
 }}
 ```
 
-`SpansFunc` fornisce di nuovo gli span quando ciò che legge cambia, e vengono preparate di nuovo solo le parti che differiscono, così le righe di un editor di codice si ricolorano man mano che arriva l'evidenziazione. `Background` e `CornerRadius` di uno span disegnano un riquadro dietro i suoi caratteri su ogni riga, e il suo `Cursor` indica l'aspetto del puntatore sopra di essi, con precedenza su quello del testo. `Visibility: core.VisibilityHidden` nasconde uno span sul posto: le sue parole mantengono il loro spazio, così le righe restano ferme quando appare, e le copie e gli screen reader lo escludono, per parole che compaiono in dissolvenza una alla volta.
-
-Imposta `BackgroundInsetTop: core.Pct(62)` su uno span con un `Background` per evidenziare il 38% inferiore del suo riquadro su ogni riga. `BackgroundInsetBottom` riduce il bordo inferiore. Entrambi i rientri accettano punti o percentuali dell'altezza del riquadro, dall'ascendente al discendente del font. Non modificano l'impaginazione del testo. Gli sfondi arrotondati e i rientri verticali vengono resi anche su HarmonyOS e sui quattro target mini-program.
-
-`Attachment` inserisce una vista all'interno di un testo, al posto del contenuto dello span. Viene impaginata alla propria dimensione, va a capo con le parole che la circondano e riceve le proprie pressioni, così un'icona, un'immagine o un piccolo pulsante possono stare in una riga. Una selezione copia il `Content` dello span al suo posto, omettendolo se vuoto. Per impostazione predefinita la sua prima riga di testo si allinea alla linea di base circostante, usando le metriche del font effettivo. Un canvas `Em` fornisce una propria linea di base, mentre una vista senza linea di base poggia sul proprio bordo inferiore. Imposta `Style.VerticalAlign` per scegliere un altro allineamento.
+- `SpansFunc` ricostruisce i segmenti quando cambiano i segnali, aggiornando solo ciò che differisce.
+- `Background` e `CornerRadius` di un segmento disegnano un riquadro dietro le sue parole.
+- `Attachment` mette una vista, come un'icona, dentro la riga:
 
 ```go
 core.Text{Style: core.Style{FontSize: 17, LineHeight: 24}, Spans: []core.Span{
@@ -51,9 +50,17 @@ core.Text{Style: core.Style{FontSize: 17, LineHeight: 24}, Spans: []core.Span{
 
 ## Font
 
-`FontFamily` indica una famiglia o un elenco CSS (`Inter, "Noto Sans SC", sans-serif`), ciascuna usata per i caratteri che mancano a quelle che la precedono. Ogni famiglia dell'elenco adotta il peso e lo stile. Su macOS e iOS una riga prende l'altezza e la linea di base dai caratteri tipografici in cui sono composti i suoi caratteri, quindi una riga composta interamente in una famiglia successiva adotta quelle di tale famiglia, mentre un browser mantiene quelle della prima famiglia come valore minimo. `FontWeight`, `FontStyle`, `FontVariant`, `LineHeight`, `LineHeightMultiple`, `LetterSpacing` e `LetterSpacingEm` impostano il carattere tipografico e la spaziatura, e `core.FontMonospace` è la famiglia a spaziatura fissa della piattaforma.
+`FontFamily` accetta una famiglia o un elenco in stile CSS, in cui ogni famiglia copre i caratteri che mancano alle precedenti. `core.FontMonospace` è il font a spaziatura fissa del sistema. `FontAxes` e `FontFeatures` impostano assi variabili e funzionalità OpenType.
 
-`Language` è il tag BCP 47 del testo, ereditato come i campi precedenti su testi, span e input. I caratteri Han vengono disegnati nelle sue forme, quindi `直` impostato in `ja` assume la forma giapponese anche dove il sistema preferisce il cinese, e il coreano (`ko`) va a capo tra le parole come fa `word-break: keep-all` in CSS. I testi e gli input che non ne impostano uno usano la lingua mostrata dall'app e la seguono quando cambia. Impostalo su una vista per un sottoalbero, oppure su uno `Span` per un singolo segmento:
+Includi i font in `resources/` e registrali all'avvio, oppure registra dei byte in seguito:
+
+```go
+func main() { nsgo.Run(Root, nsgo.Fonts("fonts/Inter-Regular.ttf", "fonts/Inter-Bold.ttf")) }
+
+cx.RegisterFont(data) // a TrueType or OpenType face
+```
+
+`Language` imposta la lingua di un testo, il che sceglie le forme regionali dei caratteri, come i kanji giapponesi:
 
 ```go
 core.Text{Spans: []core.Span{
@@ -62,23 +69,17 @@ core.Text{Spans: []core.Span{
 }}
 ```
 
-Includi i font dell'app in `resources/` e registrali prima della prima vista, oppure registra i byte di un font mentre l'app è in esecuzione:
+Il testo segue la dimensione del testo dell'utente, salvo `NoFontScaling`; `MaxFontSizeMultiplier` la limita.
 
-```go
-func main() { nsgo.Run(Root, nsgo.Fonts("fonts/Inter-Regular.ttf", "fonts/Inter-Bold.ttf")) }
+## Selezione
 
-cx.RegisterFont(data) // a TrueType or OpenType face
-```
+`SelectableOn` permette all'utente di selezionare e copiare un testo. Una `View` con `Selectable` seleziona i suoi testi insieme, come una pagina web. `OnTextSelection` riporta la selezione come testo, Markdown e HTML.
 
-Un testo impaginato prima dell'arrivo di un font viene preparato di nuovo, e i canvas eseguono di nuovo `Draw` affinché i loro glifi e le misurazioni del testo usino il font caricato. `cx.Env().FontScale()` è la dimensione del testo scelta dall'utente, che i testi seguono a meno che non sia impostato `NoFontScaling`; `MaxFontSizeMultiplier` ne fissa un limite massimo.
-
-## Selezione e misurazione
-
-`SelectableOn` consente all'utente di selezionare e copiare un testo, e una `View` con `Selectable` fa sì che i suoi testi vengano selezionati insieme, nell'ordine del documento, come avviene in una pagina web. `SelectionColor` colora l'evidenziazione. `OnTextSelection` riceve una `core.TextSelection` mentre l'utente sposta la selezione: il suo `Text` semplice, `Markdown` e `HTML` (che preservano la struttura inline e a blocchi analizzata di eventuali `TextView` e testi con stile nell'area, inclusi span parziali e link), i suoi `Ranges` per ciascun testo e i `Bounds` dei testi che tocca, nella vista, per copiare come Markdown o HTML, un elenco di parole o una traduzione delle parole selezionate; `desktop.LookUp` le mostra nel dizionario del sistema ([servizi](services.md#aprire-link-e-file)). `cx.MeasureText` misura una stringa in un font, per una colonna adattata al suo testo; le funzioni reattive che la chiamano si aggiornano quando cambiano i font disponibili, e `OnTextLayout` riporta le righe dopo ogni impaginazione.
+`cx.MeasureText` misura una stringa in un font.
 
 ## Documenti
 
-`base/textview` mostra Markdown o HTML con le stesse primitive: titoli, paragrafi, elenchi, tabelle, codice, note a piè di pagina, avvisi, immagini, formule e link.
+`base/textview` mostra Markdown o HTML: titoli, elenchi, tabelle, codice, immagini, formule e link.
 
 ```go
 textview.TextView{
@@ -93,15 +94,9 @@ textview.TextView{
 }
 ```
 
-Le formule (`$…$`, `$$…$$`) mostrano il loro TeX. Per comporle, aggiungi [NSGo Formula](https://github.com/nsgo-dev/nsgo-formula) (`github.com/nsgo-dev/nsgo-formula`) e passa il suo `formula.Plugin()` nei `Plugins` della view; il suo README tratta anche la sorgente in streaming, la copia come MathML e le piattaforme supportate.
-
-Un blocco di codice `mermaid` mostra la sua sorgente. Per disegnarlo come diagramma nativo, aggiungi [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) (`github.com/nsgo-dev/nsgo-diagram`) e passa il suo `diagram.Plugin()` nei `Plugins` della view; il suo README mostra anche diagrammi nella palette `ui` dell'app.
-
-Qualsiasi pacchetto può disegnare un linguaggio di codice allo stesso modo: un `textview.Plugin` il cui `RenderCode` disegna ogni blocco del suo `CodeLanguage`, senza distinguere maiuscole e minuscole. La vista copia il disegno come la sua sorgente tra recinti, mostra come codice un blocco ancora in arrivo in streaming e dà al disegno la larghezza del blocco tramite `textview.BlockWidth(cx)`, poiché un disegno si dispone come allegato in uno spazio illimitato. `textview.Provide(cx, plugins...)` fornisce plugin a ogni vista di testo sotto un ambito, dopo quelli propri di ciascuna vista. `PartDrawing` e `PartDrawingScroll` danno stile al blocco attorno a ciò che disegnano i plugin, formule in display comprese, e `NoDrawingScrollbar` ne nasconde la barra di scorrimento.
-
-`textview.Parse` legge Markdown e `textview.ParseHTML` legge HTML, producendo blocchi che l'app può anche costruire da sé. `Options.Streaming` ripara un documento che arriva a pezzi, chiudendo ciò che la sua fine lascia aperto e trattenendo un'ultima riga il cui significato dipende dai caratteri successivi, come un marcatore di elenco isolato, così una risposta non mostra mai per un istante i marcatori come testo, e `StreamingCaret` disegna un cursore alla sua fine, per una risposta scritta mentre arriva in streaming. `FadeIn` fa comparire in dissolvenza ogni carattere che il documento riceve, uno dopo l'altro e mai troppo dopo il suo arrivo, così una risposta che arriva a raffiche si legge in modo fluido.
-
-Una `textview.Search` trova il testo nelle viste che vi aderiscono, tramite il loro campo `Search` o `textview.ProvideSearch` posto sopra di esse. `SetQuery`, `Open` e `Close` la controllano da una barra di ricerca, `Count` e `Selected` indicano a che punto si trova, e `Next` e `Previous` scorrono le corrispondenze nell'ordine di lettura. Le viste contrassegnano ogni corrispondenza con `PartSearch` e quella selezionata con `PartSearchSelected`, affinché gli stili dell'app le colorino, la portano in vista con lo scorrimento e lasciano intatta la selezione dell'utente.
+- **Formule e diagrammi**: aggiungi [NSGo Formula](https://github.com/nsgo-dev/nsgo-formula) o [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) a `Plugins` per disegnare TeX e Mermaid. Qualsiasi `textview.Plugin` può disegnare un linguaggio di codice.
+- **Streaming**: `Options.Streaming` mostra un documento che arriva a pezzi, come la risposta di una chat, senza far lampeggiare Markdown a metà. `FadeIn` fa apparire gradualmente i nuovi caratteri.
+- **Ricerca**: un `textview.Search` trova ed evidenzia testo tra più viste:
 
 ```go
 search := textview.NewSearch(cx)
@@ -110,14 +105,8 @@ search.SetQuery("readme")
 search.Open()
 ```
 
-## Prossimi passi
+## Modifica di testo formattato
 
-- [Immagini e icone](images.md): immagini e SVG, anche all'interno di un testo.
-- [Stili e temi](styles.md): colori e campi del testo che si ereditano.
-- [Layout](layout.md): come un testo ottiene la propria larghezza.
+`ui/richeditor.View` modifica testo formattato con l'aspetto del tema; `base/richeditor` ne ha la forma senza stile. Sui telefoni, una pressione prolungata seleziona e il menu di modifica del sistema offre Copia, Taglia e Incolla.
 
-## Modifica del testo formattato
-
-`ui/richeditor.View` mostra una `base/richeditor.Session` con l'aspetto del tema; `base/richeditor.View` fornisce il comportamento con stili forniti dall'app. Su iOS e Android, una pressione prolungata seleziona una parola e un doppio tocco fa lo stesso; trascina le maniglie di selezione per estendere l'intervallo tra più blocchi. Il menu di modifica nativo offre Copia e Seleziona tutto, e Taglia e Incolla mentre la sessione è modificabile, a seconda della selezione e degli appunti. `Session.SetEditable` aggiorna anche un menu aperto. Dai stile alle maniglie con `Styles.SelectionHandle` o `Classes.SelectionHandle` sulla vista base.
-
-Per un controllo di testo personalizzato, porta il focus su un `core.Input` e chiama `Ref.OpenEditMenu(bounds, actions)` con i limiti in punti della superficie e una maschera di bit di `core.EditCut`, `EditCopy`, `EditPaste` ed `EditSelectAll`. Su iOS e Android, `Input.OnEditAction` riceve Taglia, Copia e Seleziona tutto; Incolla usa `Input.OnPaste`. Chiama `Ref.CloseEditMenu` per chiuderlo.
+Per un controllo di testo personalizzato, `Ref.OpenEditMenu` apre il menu di modifica del sistema su un `core.Input` con il focus.

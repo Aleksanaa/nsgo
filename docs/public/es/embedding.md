@@ -1,27 +1,30 @@
 ---
-title: Incrustación
-description: Coloque una aplicación de NSGo dentro de una aplicación propia de iOS, Android, escritorio o web.
+title: Integración
+description: Pon una app NSGo dentro de una app propia de iOS, tvOS, Android, escritorio o web.
 group: Compilación y publicación
-order: 38
+order: 88
 ---
 
-## Compilar una aplicación incrustable
+La integración permite que una app existente pase a NSGo pantalla a pantalla. Cada vista ejecuta su propia copia de la app, con su propio estado.
 
-Una aplicación incrustable es un paquete de aplicación normal con un `Root` y un `main`, compilado con `-embed` para el destino del host. Cada vista ejecuta la aplicación una vez y es un motor propio, de modo que un host muestra tantas vistas como desee, cada una con su propio estado.
+## Compilar una app integrable
+
+Una app integrable es una app normal, compilada con `-embed`:
 
 ```sh
-go tool nsgo build -embed -target ios examples/embedded
-go tool nsgo build -embed -target android_arm64 examples/embedded
-go tool nsgo build -target web examples/embedded
+nsgo build -embed -target ios examples/embedded
+nsgo build -embed -target tvos examples/embedded
+nsgo build -embed -target android_arm64 examples/embedded
+nsgo build -target web examples/embedded
 ```
 
-La compilación de iOS escribe `<Name>.xcframework` y `<Name>Resources`; la de Android escribe `<Name>.aar`; la de web escribe un directorio con `nsgo.json` y el cargador.
+iOS y tvOS obtienen `<Name>.xcframework` y `<Name>Resources`, Android un `<Name>.aar` y la web una carpeta con `nsgo.json`. `examples/embed-ios`, `embed-android`, `embed-desktop` y `embed-web` muestran cada anfitrión.
 
-## iOS
+## iOS y tvOS
 
-Cuando la aplicación importa `base/terminal`, la compilación también escribe `GhosttyVT.xcframework` junto al framework de la aplicación. Añada este compañero al destino del host con **Embed & Sign**, tanto para frameworks estáticos como para `-dynamic`. Contiene bibliotecas para dispositivo, simuladores Intel y Apple silicon, y Mac Catalyst; conserve su nombre `GhosttyVT.framework`.
-
-Añada el framework al destino de la aplicación como biblioteca estática (no lo incruste) y la carpeta de recursos como referencia de carpeta, y luego haga `import <Name>`. Llame a `NSGoStart()` una vez al iniciarse la aplicación, antes de la primera vista. El código de la biblioteca estática pertenece a la aplicación host, por lo que el manifiesto de privacidad del host declara las APIs de motivo obligatorio que usa NSGo: valores predeterminados de usuario (`CA92.1`), marcas de tiempo de archivos (`C617.1`) y tiempo de arranque del sistema (`35F9.1`); un framework `-dynamic` las lleva en su propio `PrivacyInfo.xcprivacy`.
+1. Añade el framework como biblioteca estática (sin incrustar) y la carpeta de recursos como referencia de carpeta.
+2. Llama a `NSGoStart()` una vez al arrancar.
+3. Muestra un `NSGoView`:
 
 ```swift
 import Embedded
@@ -49,14 +52,13 @@ view.onError = { message in log(message) }
 view.register(component: "host.badge") { context in Badge(context) }
 ```
 
-`NSGoView` inicia la aplicación una vez que está en una ventana y la detiene cuando se desasigna o recibe `stop()`. Establezca los valores de lanzamiento antes de que esté en una ventana; el resto puede cambiar en cualquier momento. Los controladores, componentes y devoluciones de llamada se ejecutan en el hilo principal, y una respuesta puede llegar más tarde desde cualquier hilo. Un controlador de vista puede reenviar `preferredStatusBarStyle`, `prefersStatusBarHidden` y `prefersHomeIndicatorAutoHidden` de la vista para seguir sus ajustes de barras del sistema.
-El host también puede devolver `preferredScreenEdgesDeferringSystemGestures` de la vista desde su controlador para reenviar `mobile.DeferSystemGestures`.
+- Fija los valores de inicio, como `params` y `dataDirectory`, antes de que la vista esté en una ventana.
+- El manifiesto de privacidad del anfitrión declara las APIs que usa NSGo: `CA92.1`, `C617.1` y `35F9.1` (un framework `-dynamic` lleva el suyo).
+- Una app que usa `base/terminal` también necesita `GhosttyVT.xcframework`, con **Embed & Sign**.
 
 ## Android
 
-Para una aplicación arm64 que importa `base/terminal`, el AAR incluye `jni/arm64-v8a/libghostty-vt.so` junto a `libnsgo.so`; el host mantiene habilitada la extracción de bibliotecas nativas. La precompilación de Android y el cargador de terminal requieren [#1452](https://github.com/nsgo-dev/nsgo/issues/1452); las bibliotecas de terminal x86_64 aún no están disponibles.
-
-Añada el AAR al módulo de la aplicación y empaquete las bibliotecas nativas extraídas para que el entorno de ejecución las encuentre:
+Añade el AAR y mantén las bibliotecas nativas extraídas:
 
 ```kotlin
 implementation(files("libs/Embedded.aar"))
@@ -64,7 +66,7 @@ implementation(files("libs/Embedded.aar"))
 android { packaging { jniLibs { useLegacyPackaging = true } } }
 ```
 
-Cree instancias de `dev.oneo.nsgo.NsgoView` en código o en un diseño. Cada una inicia la aplicación en su propio proceso en cuanto recibe un tamaño por primera vez, y `stop()` la finaliza. Reenvíe los resultados de la actividad a cada vista y gestione los cambios de configuración en la actividad para que las aplicaciones no se reinicien.
+Crea `NsgoView` en código o en layouts. Cada una arranca la app cuando recibe un tamaño por primera vez; `stop()` la termina.
 
 ```java
 NsgoView app = new NsgoView(context);
@@ -81,6 +83,8 @@ app.setErrorListener(message -> log(message));
 app.registerComponent("host.badge", Badge::new);
 ```
 
+Reenvía los resultados de la actividad a cada vista, y gestiona los cambios de configuración en la actividad para que las apps no se reinicien:
+
 ```java
 @Override
 protected void onActivityResult(int request, int result, Intent data) {
@@ -89,7 +93,7 @@ protected void onActivityResult(int request, int result, Intent data) {
 }
 ```
 
-Para desacoplar el árbol nativo manteniendo viva la aplicación de Go, conserve un `NsgoEngine` en el host y acople su vista explícitamente:
+- Para quitar la vista de pantalla manteniendo la app en marcha, conéctala a un `NsgoEngine`:
 
 ```java
 NsgoEngine engine = new NsgoEngine(context.getApplicationContext());
@@ -102,15 +106,13 @@ app.attachToEngine(engine);
 engine.destroy();
 ```
 
-Desacoplar libera los hijos nativos; volver a acoplar restaura las señales actuales, la entrada, el foco, la posición de desplazamiento y los dibujos sin volver a ejecutar componentes. Las páginas web y los reproductores se recrean desde la configuración de su aplicación. `stop()` solo desacopla un motor suministrado explícitamente. Cada motor sigue conservando su primera vista y su Activity y rechaza otra vista, así que gestione los cambios de configuración en esa Activity; reemplazarla o mostrar vistas independientes en un mismo proceso aún no está soportado.
-
-Para comprobaciones de actualización de Google Play, añada `com.google.android.play:app-update:2.1.0` a las dependencias de Gradle del host Android. Conserve las APIs AppUpdateManager, AppUpdateInfo, AppUpdateOptions y Tasks que NSGo carga por nombre usando las [reglas de reducción del entorno de ejecución](https://github.com/nsgo-dev/nsgo/blob/main/internal/platform/android/runtime/play-review.pro). El reenvío de resultados de actividad anterior también entrega la cancelación de actualizaciones.
-
-Para sesiones de autenticación en Android dentro de un host incrustado, declare el esquema de retorno privado en la Activity anfitriona y reenvíe los enlaces que esa Activity acepta a `view.openLink(uri.toString())` en `onNewIntent` (y en un `onCreate` nuevo). Una sesión activa coincidente consume su retorno; otros enlaces llegan a `OnOpenLinks`. La `NsgoActivity` independiente los reenvía por sí misma.
+- `setBackgroundVideoPlaybackEnabled(true)` mantiene `core.Video` reproduciéndose en segundo plano, con tu propio servicio `mediaPlayback`.
+- Para comprobar actualizaciones de Google Play, añade `com.google.android.play:app-update:2.1.0` y conserva sus clases ([reglas](https://github.com/nsgo-dev/nsgo/blob/main/internal/platform/android/runtime/play-review.pro)).
+- Para sesiones de inicio de sesión, declara el esquema de callback en la actividad y reenvía sus enlaces a `view.openLink`.
 
 ## Escritorio
 
-Un host en Go ejecuta el bucle de eventos de la plataforma y coloca el `Handle` de cada vista en su ventana. `nsgo.NewView` inicia la aplicación una vez que el manejador está en una ventana, de modo que los ajustes realizados antes están presentes en su primer fotograma.
+Un anfitrión Go pone el `Handle` de cada vista en su propia ventana:
 
 ```go
 channel := core.NewHost()
@@ -130,11 +132,9 @@ view.SetAppearance(core.AppearanceDark)
 handle := view.Handle() // an NSView, GtkWidget or child window
 ```
 
-`view.Host()` envía eventos a la aplicación y recibe sus llamadas, y `nsgo.Component` registra un componente nativo para la plataforma del host.
-
 ## Web
 
-La compilación web es una página por sí misma, pero una página puede montarla en un elemento y ser su host. `mount(element, url, options)` devuelve un reproductor, y `nsgo.json` nombra el cargador, el wasm y los recursos relativos a sí mismo.
+Una página monta la app en un elemento y actúa como su anfitrión:
 
 ```html
 <div id="app"></div>
@@ -159,32 +159,29 @@ player.hostEvent("message", { text: "Hello from the page" });
 </script>
 ```
 
-Sin una opción `host`, el cargador importa el módulo que nombra `web.host` en `nsgo.yaml` y espera su `createHost(player)` si el módulo la exporta. Una aplicación en un elemento o un marco deja el historial y el título del navegador a la página.
-
-`appearance` (`"light"`, `"dark"` o `"system"`), `locale` y `fontScale` sustituyen a los del navegador, como hacen los ajustes de un host nativo, y `setAppearance`, `setLocale` y `setFontScale` del reproductor los cambian después. `module`, un `WebAssembly.Module` compilado o una promesa de uno, permite que una página que monta la aplicación muchas veces la descargue y compile una sola vez.
-
-El cargador muestra un elemento `progress.nsgo-load-progress` antes de que arranque la aplicación. Estílelo con CSS, pase `onProgress` en las opciones de montaje o exporte `onProgress` desde `web.host` para la página propia de la aplicación. La devolución de llamada reemplaza la barra y recibe `{ loaded, total }` en bytes decodificados, con `total` establecido en `null` cuando el tamaño es desconocido. El cargador la llama con `null` cuando termina el arranque para que pueda limpiar su interfaz. Un `module` compilado omite el progreso de descarga.
+- Sin opción `host`, el cargador usa el módulo que indica `web.host`:
 
 ```yaml
 web:
   host: host.js
 ```
 
-## El canal del host
+- `appearance`, `locale` y `fontScale` sustituyen a los del navegador; los setters del reproductor los cambian después.
+- `onProgress` sustituye a la barra de carga.
+- El almacenamiento pertenece al origen de la página. La app no toca el historial ni el título de la página.
 
-`core.Host` es el único contrato que implementa todo host: parámetros de lanzamiento, eventos que envía el host y funciones del host a las que llama la aplicación. Los valores cruzan como en JSON, de modo que los mapas se convierten en `map[string]any` y los números en `float64`, y el mismo código funciona en Swift, Java, Go y JavaScript.
+## El canal del anfitrión
 
-- `HostParams` lee los parámetros de lanzamiento una vez, al inicio.
-- `cx.OnHostEvent` escucha `Host.Send` y el `hostEvent` de la página.
-- `cx.CallHost` llama a un controlador con nombre y se resuelve con su respuesta; `cx.PostHost` llama a uno sin respuesta.
-- `Host.HandleOpenURL` ve `cx.OpenURL` antes que la plataforma, y su respuesta decide si la plataforma también lo abre.
-- `Host.SetParams`, `Send`, `Handle` y `HandleDefault` son seguros desde cualquier goroutine.
+`core.Host` es el contrato que implementa cada anfitrión. Los valores viajan como JSON.
 
-En iOS el host establece `params`, instala controladores con `handle`, envía eventos con `send` y responde a `onOpenURL`. En Android hace lo mismo con `setParams`, `handle`, `send` y `setOpenUrlHandler`. En escritorio usa los métodos de `core.Host`, y en la web responde el objeto `host` de la página.
+- `cx.HostParams()` lee los parámetros de inicio.
+- `cx.OnHostEvent` oye los eventos que envía el anfitrión.
+- `cx.CallHost` llama a un manejador del anfitrión y obtiene su respuesta; `cx.PostHost` llama sin respuesta.
+- `Host.HandleOpenURL` ve `cx.OpenURL` primero y decide si lo abre el sistema.
 
 ## Componentes nativos
 
-`core.Native` muestra una vista que crea el host: sus `Props` llegan al `SetProp` del componente del host, lo que emite el componente llega a `OnEvent`, y una propiedad cuyo valor es un nodo animado se mueve con el reloj de fotogramas sin trabajo para el motor.
+`core.Native` muestra una vista que crea el anfitrión:
 
 ```go
 core.Native{
@@ -195,18 +192,8 @@ core.Native{
 }
 ```
 
-Registre el componente en el host: `app.register(component:)` y un `NSGoComponent` en iOS, `registerComponent` y un `NsgoComponent` en Android, `nsgo.Component` en escritorio. La web no tiene componentes nativos, así que un nombre desconocido muestra allí una caja vacía.
+Regístrala con `register(component:)` en iOS, `registerComponent` en Android o `nsgo.Component` en escritorio. La web no tiene.
 
 ## Ajustes
 
-`tokens` sobrescribe el tema de la aplicación por nombre de rol (`accent`, `inset`, `raised`), en ambos aspectos o en uno; `cx.Palette()` los ve. El host también establece la configuración regional, el tamaño de texto, el aspecto y el directorio de datos, y escucha los fallos de la aplicación. `nsgo build -embed` no genera ventanas, menús ni iconos de bandeja: esos pertenecen al host.
-
-Un pánico interno en la goroutine del motor de una vista detiene ese motor, destruye sus superficies acopladas e informa el pánico y la pila al receptor de errores del host (`nsgo.OnError` en Go). Otros motores siguen ejecutándose; cree una vista nueva para reiniciar la aplicación fallida. Los pánicos ordinarios en devoluciones de llamada de la aplicación siguen yendo primero al `core.Catch` más cercano.
-
-`examples/embed-ios`, `examples/embed-android`, `examples/embed-desktop` y `examples/embed-web` son la misma aplicación con cada tipo de host.
-
-## Siguiente
-
-- [Servicios de plataforma](services.md): qué solicita la aplicación a la plataforma.
-- [Compilación y distribución](building/index.md): los paquetes que genera `-embed` y cómo firmarlos.
-- [Ejemplo: Una aplicación de tareas](tutorials/todo.md): la aplicación que incrusta un host.
+`tokens` sustituye colores del tema por rol, como `accent`. El anfitrión también fija el idioma, el tamaño de texto, la apariencia y la carpeta de datos, y oye los errores. Un pánico solo detiene la app de esa vista; crea una vista nueva para reiniciarla. `-embed` no crea ventanas, menús ni iconos de bandeja: son del anfitrión.

@@ -1,24 +1,24 @@
 ---
 title: 开发环境
-description: 从源码构建 NSGo，运行 gallery 并测试改动。
+description: 从源码构建 NSGo，运行在线体验应用并测试改动。
 group: 参与项目
 order: 110
 ---
 
 ## 环境要求
 
-装有 Xcode 的 macOS 和 Go 1.27.4 或更新版本即可构建 arm64 的所有目标，包括 Android 的 APK。在设备上运行所需的条件见[环境准备](getting-started.md#环境要求)；x86_64 Android 模拟器目标 `android_x64` 还需要 Android NDK，因为 Go 只能通过 cgo 链接 android/amd64。Windows 安装与卸载程序只需 Go 即可构建。
+装有 Xcode 和 Go 1.27.4 或更新版本的 macOS 能构建每个目标。在设备上运行需要[环境准备](getting-started.md#环境要求)中列出的内容；`android_x64` 需要 Android NDK。
 
 ```sh
 git clone https://github.com/nsgo-dev/nsgo.git
 cd nsgo
 ```
 
-修改代码前请先阅读 [ARCHITECTURE.md](https://github.com/nsgo-dev/nsgo/blob/main/ARCHITECTURE.md) 和 [AGENTS.md](https://github.com/nsgo-dev/nsgo/blob/main/AGENTS.md)。
+修改代码前请阅读 [ARCHITECTURE.md](https://github.com/nsgo-dev/nsgo/blob/main/ARCHITECTURE.md) 和 [AGENTS.md](https://github.com/nsgo-dev/nsgo/blob/main/AGENTS.md)。
 
-## Gallery
+## 在线体验应用
 
-gallery 为每个元素、`base` 和 `ui` 组件及服务各提供一个演示。宽窗口在侧边栏按选项卡列出演示，窄窗口在底部栏显示选项卡和设置，演示页面推入其上。在仓库根目录运行：
+在线体验应用（gallery）演示每个元素、组件和服务。在仓库根目录运行：
 
 ```sh
 go tool nsgo dev examples/gallery                   # nsgo.yaml 的 dev 目标，应用退出后随之退出
@@ -32,22 +32,19 @@ go tool nsgo build -target all examples/gallery     # 在 examples/gallery/dist 
 ## 检查与测试
 
 ```sh
-go tool nsgo check                 # 检查所有包
-go tool nsgo check -target all     # 改为检查所有可用的 Go/Xcode 目标
-go tool nsgo test -- -timeout=20m  # 运行所有包的测试
-go tool nsgo test -bench . ./core  # core 的基准测试
-(cd benchmark && go run ./runner)  # 与其他框架对比测量
+go tool nsgo check                 # vet every package
+go tool nsgo check -target all     # vet every available Go/Xcode target instead
+go tool nsgo test -- -timeout=20m  # every package's tests
+go tool nsgo test -bench . ./core  # core's benchmarks
+(cd benchmark && go run ./runner)  # measure against other frameworks
+# capacity curve for NSGo's 600-cell grid, without rebuilding it
+(cd benchmark && go run ./runner -frameworks nsgo -cases grid -grid-cols 20 -grid-rows 15 -out /tmp/grid.json)
 ```
 
-`-target` 只检查它指定的目标，不再检查宿主系统，在 NSGo 自己的仓库里也不检查 dev client，这些由不带参数的 `check` 检查。要检查一项改动涉及的平台，把它们都写进同一个检查，例如 `check -target web,android -jobs 2`，不要同时启动多个：`-jobs n` 最多同时检查 n 个目标，每次 `go vet` 使用 n 个编译进程，默认一次检查一个目标并使用 Go 的默认值；同一模块里已有检查在运行时，后启动的检查会提示并等待它结束。CI 的 `check.yml` 会检查所有目标。
-
-检查结果使用展开后的目标名称，例如 `linux` 会展开为 `linux_arm64` 和 `linux_x64`。如果某个目标的构建约束使 `./...` 匹配不到任何包，`check` 会列出被跳过的目标及原因，并继续检查其余目标。如果所有目标都被跳过，命令会失败并说明没有检查任何包。
-
-在仓库根目录或 `internal/dev` 中运行无头测试命令时，它会带上 `nsgodev` 构建标签再测试一次 `internal/dev`（dev client 的文件需要这个标签），让本地和 CI 都运行 dev client 的测试。两次运行使用相同的筛选条件和参数，结果合并到同一份统计和 JUnit 报告中，第二次运行的包名为 `internal/dev [nsgodev]`。
-
-`check -target all` 在任何宿主系统上都会检查 macOS、Windows、Linux、Android arm64 和 Web 目标。有对应 Xcode SDK 时，还会检查 iOS、tvOS 和 watchOS，并集中列出跳过的目标。显式指定的目标（例如 `check -target ios`）在所需工具不可用时仍会失败，与 `all` 一起指定时也一样。一个目标失败不会阻止后续目标的检查，任何必需检查失败都会让命令失败。`build -target all` 仍需要装有 Xcode 的 macOS。在 NSGo 自己的仓库里，每个指定的目标还会带 `nsgotest` 检查平台的测试宿主，且宿主检查与每个被检查的目标都会运行 `go fix -diff` 以防代码回退到旧写法，失败时给出应用修改的 `go fix` 命令。`go fix` 的修复随 Go 版本增加，请和 CI 一样用 `go.mod` 指定的 Go 版本检查；`go fix` 可能在 `slices.Backward` 循环开头留下空行，需手动删除；`harmonyos` 试验性目标不在 `all` 里，CI 会单独指定它。
-
-Linux CI 通过 Node.js 和 Go 的 Wasm 启动器运行 HarmonyOS 和小程序 Go 后端的 `js/wasm` 测试，小程序包还会带 `nsgominigame` 标签为小游戏再运行一次；`miniprogram` 包的测试带 `nsgominiprogram` 标签，分别不带和带 `nsgominigame` 各运行一次。`GOOS` 和 `GOARCH` 为 `js` 和 `wasm` 的无界面 `test` 通过 `go_js_wasm_exec`（取自 `PATH` 或 Go 的 `lib/wasm`）运行每个测试二进制，只传入 Go 读取的变量、`NSGO_` 变量和 `-env` 设置的变量，因为 Go 的 `wasm_exec.js` 在参数和环境变量超过 8 KiB 时拒绝启动；运行自己传入的 `-exec` 会取代它。Gallery 测试需通过 `hdc` 连接 ArkUI 模拟器后单独运行。编译 [HarmonyOS 宿主模板](building/harmonyos.md) 需要 OpenHarmony SDK API 26。
+- 始终通过 `go tool nsgo` 运行，不要直接用 `go vet` 或 `go test`。
+- 在一条命令中检查改动涉及的平台：`check -target web,android -jobs 2`。CI 会检查所有目标。
+- 在这里 `check` 还会运行 `go fix -diff`，所以请使用 `go.mod` 指定的 Go 版本。
+- 鸿蒙和小程序后端的测试在 WebAssembly 下运行：
 
 ```sh
 go tool nsgo test -env GOOS=js -env GOARCH=wasm ./internal/platform/harmonyos -- -count=1
@@ -58,34 +55,29 @@ go tool nsgo test -env GOOS=js -env GOARCH=wasm ./miniprogram -- -tags=nsgominip
 go tool nsgo test -target harmonyos -run TestHarmonyOSPages -timeout 10m ./examples/gallery
 ```
 
-在 Linux 桌面的 Wayland 会话中，用 `NSGO_TEST_GLOBAL_SHORTCUT_PORTAL=<已安装的桌面应用 ID> go tool nsgo test -run TestGlobalShortcutPortalWithPermission ./internal/platform/linux` 验收真实的全局快捷键门户。该 ID 必须有对应的 `.desktop` 条目。在合成器的提示中允许 Ctrl+Alt+K，再让另一个应用获得焦点并按下该快捷键；检查会等待注册成功和快捷键触发。未设置该环境变量时会跳过此项。
-
-Linux 宿主可用 Docker 时，运行 `go tool nsgo test -run '^TestLinuxPackagesNative$' -env NSGO_TEST_LINUX_PACKAGES=1 ./cmd/nsgo -- -timeout=20m`，在一次性 Debian、Ubuntu 和 Arch 容器中检查实际安装。测试下载官方镜像并在容器内安装 GTK 依赖，验证包数据库和已安装文件后卸载包，不使用宿主的包数据库。
-
 ## 发布版本
 
-NSGo 提供三种版本渠道：
+NSGo 有三个发布渠道：
 
-- **正式版本（`vX.Y.Z`）**：遵循严格的版本发布流程，在 `main` 最新提交上校验更新日志、Android 运行时以及 `test.yml` 的全量检查与测试（包含 Apple 模拟器任务），全部通过后才打标签并发布，适合生产应用与下游库依赖。
-- **Nightly 版本（`vX.Y.(Z+1)-nightly.YYYYMMDD`）**：滚动更新近期特性。[Nightly 工作流](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/nightly.yml)每天 UTC 00:00 在 `main` 有新提交时自动发布，版本号取最新正式版标签 `vX.Y.Z` 的下一个修订号加上 UTC 日期，附带各平台预编译的 `nsgo` 压缩包与 `checksums.txt`，并标记为 GitHub prerelease，不影响 `latest` 正式版。
-- **`main` 提交哈希（`@main` 或 `@<commit>`）**：用于快速尝鲜刚合入的改动，可在下游模块中运行 `go get github.com/nsgo-dev/nsgo@main` 或指定提交 ID（Go 会将其记录为伪版本）。如果在 Nightly 或 `main` 上遇到问题，欢迎携带提交哈希和目标平台[提交 issue](https://github.com/nsgo-dev/nsgo/issues) 及时反馈。
+- **正式版本（`vX.Y.Z`）**：在 `main` 上所有检查和测试通过后才打标签。适合生产应用和库。
+- **Nightly 版本（`vX.Y.(Z+1)-nightly.YYYYMMDD`）**：`main` 有变化时每天生成，作为带预编译 `nsgo` 的 GitHub 预发布版本。
+- **`main` 提交**：`go get github.com/nsgo-dev/nsgo@main` 可以立即试用已合并的改动。遇到问题请附上提交哈希和目标报告。
 
-下游项目需要带标签的正式版本，或维护者有可以发布的改动时，NSGo 会按需发布正式版。为下游库请求发布时，请链接依赖的工作，并注明包含该库所需最后一项 NSGo 改动的提交。第一个包含该提交的发布标签，就是该库可以依赖的版本。
+正式版本按需发布。要为某个库申请发布，请附上相关工作，并指出它需要的最后一个 NSGo 提交。
 
-维护者在基于最新 `main` 的 `chore/release-X.Y.Z` 分支上运行 `go run ./tools/changelog release X.Y.Z`，在 `CHANGELOG.md` 中为改动写上版本和日期并留出新的 Unreleased 小节。如果 `classes.dex` 和 `classes.jar` 上次重新构建之后，有提交修改了 Android 运行时的 Java 代码或构建输入，它还会用 `gh` 在 `main` 上启动 [Android 运行时工作流](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/android-runtime.yml)，等它完成后把构建出的文件写入 `internal/platform/android/runtime/`，由同一个拉取请求提交；这需要 `gh` 已登录并有权运行工作流。如果运行时已经在 `bot/android-runtime` 拉取请求中用 `build.sh` 手动重新构建过，可以加 `-no-runtime` 跳过这一步。维护者把拉取请求合并到 `main` 后，以这个版本运行[发布工作流](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/release.yml)：`gh workflow run release.yml -f version=X.Y.Z`。工作流在 `main` 的最新提交上跑完所有检查和测试，全部通过后才为该提交打上 `vX.Y.Z` 标签并发布，失败时版本号不会被占用；发布后这一节从 `CHANGELOG.md` 中移除，`CHANGELOG.md` 只保留尚未发布的改动，已发布的说明见 [Releases](https://github.com/nsgo-dev/nsgo/releases)。
+维护者分三步发布：
 
-每个版本都附带 macOS、Linux 和 Windows 在 arm64 与 amd64 上预编译好的 `nsgo`，由打标签的提交以 `CGO_ENABLED=0 go build -trimpath ./cmd/nsgo` 构建，`nsgo version` 输出 `vX.Y.Z`。压缩包名为 `nsgo_X.Y.Z_<os>_<arch>.tar.gz`，Windows 为 `.zip`，其中 `<os>` 为 `darwin`、`linux` 或 `windows`，`<arch>` 为 `arm64` 或 `amd64`；每个压缩包的根目录有 `nsgo`（Windows 上是 `nsgo.exe`）、`LICENSE` 和 `README.md`。`checksums.txt` 以 `sha256sum` 的格式列出每个压缩包的 SHA-256，可用 `sha256sum -c checksums.txt` 校验下载的文件。下载地址为 `https://github.com/nsgo-dev/nsgo/releases/download/vX.Y.Z/<asset>`。安装脚本和 Homebrew tap 依赖这些名称，所以它们不会改变。`go run ./tools/release -out <dir> X.Y.Z` 在打了 `vX.Y.Z` 标签的提交的干净检出上构建并校验它们，与发布工作流相同；修改构建过程的拉取请求会运行它，但不发布任何东西。
+1. 在 `chore/release-X.Y.Z` 分支上运行 `go run ./tools/changelog release X.Y.Z`。它为更新日志标上版本；如果 Android 运行时的 Java 有变化，还会通过 [Android 运行时工作流](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/android-runtime.yml)重新构建 `classes.dex` 和 `classes.jar`。
+2. 合并这个拉取请求。
+3. 运行 `gh workflow run release.yml -f version=X.Y.Z`。它只在所有检查通过后才给 `main` 打标签，并在 [Releases](https://github.com/nsgo-dev/nsgo/releases) 上发布更新说明。
+
+每次发布都附带 macOS、Linux 和 Windows 上 arm64 与 amd64 的 `nsgo_X.Y.Z_<os>_<arch>` 压缩包，以及 `checksums.txt`。安装脚本和 Homebrew tap 依赖这些文件名。
 
 ## NSH
 
-NSGo 把 [Native Shell](https://github.com/longbridge/nsh) 作为设计参考，测试都不依赖它。需要阅读时，将它克隆到仓库旁边，并检出它的最新发行版标签，不要用 `main`：
+NSGo 把 [Native Shell](https://github.com/longbridge/nsh) 作为设计参考；测试不依赖它。把它克隆到仓库旁，检出最新的发布标签：
 
 ```sh
 git clone https://github.com/longbridge/nsh.git ../nsh
 git -C ../nsh checkout "$(git -C ../nsh describe --tags --abbrev=0)"
 ```
-
-## 下一步
-
-- [代码结构](contributing/codebase.md)：NSGo 的各部分在哪里。
-- [提交改动](contributing/changes.md)：一个 pull request 需要什么。

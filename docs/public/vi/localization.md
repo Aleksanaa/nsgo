@@ -1,13 +1,13 @@
 ---
 title: Bản địa hóa
-description: Dịch các thông điệp của ứng dụng và bám theo ngôn ngữ mà ứng dụng hiển thị.
+description: Dịch thông điệp của ứng dụng và theo ngôn ngữ nó hiển thị.
 group: Khái niệm cốt lõi
-order: 92
+order: 33
 ---
 
 ## Thông điệp
 
-`locales/` nằm cạnh `nsgo.yaml` chứa các thông điệp của ứng dụng, mỗi ngôn ngữ một tệp YAML (`en.yaml`, `de.yaml`) theo định dạng ICU MessageFormat:
+Đặt mỗi ngôn ngữ một tệp YAML trong `locales/` cạnh `nsgo.yaml`, theo ICU MessageFormat:
 
 ```yaml
 greeting: Hello, {name}!
@@ -16,26 +16,28 @@ appName:
   description: The app's name, for translators.
 ```
 
-Một thông điệp là một chuỗi, hoặc là `message` kèm `description` và `placeholders` dành cho người dịch.
+`dev`, `build` và `test` biến mỗi thông điệp thành một hàm Go, như `locales.Greeting(cx, "Ada")`, theo ngôn ngữ của ứng dụng khi nó đổi. `nsgo i18n` chỉ làm bước đó.
 
-Package import `locales/`. `dev`, `build` và `test` kiểm tra các catalog và viết một hàm Go cho mỗi thông điệp bên cạnh chúng, chẳng hạn `locales.Greeting(cx, "Ada")`, hàm này nói thông điệp bằng ngôn ngữ mà ứng dụng đang hiển thị và bám theo khi ngôn ngữ đó thay đổi; `go tool nsgo i18n` chỉ viết các hàm này. Thông điệp định dạng số và ngày tháng (`{d, date, medium}`), và `appName` đặt tên ứng dụng bằng từng ngôn ngữ trong các gói cài đặt của nó, giống như một thông điệp có khóa `apple.info`, chẳng hạn `NSCameraUsageDescription`, dịch mục Info.plist tương ứng ([quyền truy cập](permissions.md#mô-tả-mục-đích-sử-dụng)).
+- Thông điệp định dạng số nhiều, số và ngày: `{d, date, medium}`.
+- `description` giúp người dịch.
+- `appName` đặt tên ứng dụng theo từng ngôn ngữ; khóa như `NSCameraUsageDescription` dịch văn bản xin quyền đó ([quyền](permissions.md#mô-tả-mục-đích-sử-dụng)).
 
 ## Ngôn ngữ
 
-`cx.SetLocale("de")` chọn ngôn ngữ, và bố cục chạy theo hướng viết của ngôn ngữ đó. Trong một ứng dụng độc lập, những gì do chính hệ thống hiển thị, như menu chọn văn bản, hộp thoại tệp và các widget của GTK, cũng theo ngôn ngữ bị ép buộc (ngay lập tức trên Android 13+, Windows và Linux, và từ lần khởi chạy tiếp theo trên macOS và iOS); `cx.SetLocale("")` quay lại bám theo ngôn ngữ của người dùng.
+`cx.SetLocale("de")` chọn ngôn ngữ, và các ngôn ngữ viết từ phải sang trái lật bố cục. `cx.SetLocale("")` lại theo hệ thống.
+
+Để tìm văn bản chưa dịch hoặc bị cắt, hãy chạy một pseudo-locale:
 
 ```sh
-go tool nsgo dev -lang en-XA
+nsgo dev -lang en-XA
 ```
 
-chạy ứng dụng trong một ngôn ngữ giả (pseudo locale) để làm lộ ra văn bản chưa dịch và văn bản bị cắt. Bất kỳ bản build nào cũng nhận tùy chọn này khi khởi động: `--nsgo-lang=en-XA`.
+Mọi bản build cũng nhận `--nsgo-lang=en-XA`.
 
 ## Tuần, giờ và đơn vị đo
 
-`i18n.Regional(cx)` cho biết cách người dùng đọc tuần, giờ và đơn vị đo, độc lập với ngôn ngữ: ngày bắt đầu tuần, định dạng giờ 12 hoặc 24 giờ, hệ đo lường và đơn vị nhiệt độ, theo cài đặt của họ trên nền tảng, nếu không thì theo khu vực của họ. Lịch và bộ chọn ngày bắt đầu tuần từ ngày đó và các trường thời gian hiển thị theo định dạng giờ đó, trừ khi ứng dụng đặt `FirstDayOfWeek` hoặc `HourCycle`, và giờ mà các thông điệp trong catalog viết ra cũng theo định dạng giờ của người dùng.
+`i18n.Regional(cx)` cho ngày đầu tuần của người dùng, đồng hồ 12 hay 24 giờ, và đơn vị đo. Bộ chọn ngày và ô giờ theo nó. `i18n.RegionalOf(lang)` cho giá trị mặc định của một ngôn ngữ, kèm tên tháng và tên thứ để dựng lịch.
 
-Để lấy theo một ngôn ngữ thay vì theo người dùng, `i18n.RegionalOf(lang)` cho biết ngày đầu tuần và cách tính giờ của vùng của ngôn ngữ đó, còn `DatePattern`, `FormatDateToParts`, `MonthNames`, `WeekdayNames` và `DayPeriods` cho biết mẫu ngày, các phần có kiểu của một ngày đã viết và tên tháng, thứ và buổi trong ngày, để xây dựng lịch và ô nhập ngày.
+## Từ ngữ của NSGo
 
-## Văn bản riêng của NSGo
-
-Các thành phần của NSGo hiển thị văn bản của chúng bằng những ngôn ngữ mà NSGo đã được dịch sang. Với ngôn ngữ khác, một khóa đặt tên theo một package, chẳng hạn `github.com/nsgo-dev/nsgo/base/locales`, cung cấp các thông điệp của package đó bằng ngôn ngữ của tệp. Menu của các nền tảng, cùng các vai trò và trạng thái mà trình đọc màn hình của Android và Windows thông báo ở những chỗ hệ thống không có từ riêng, chẳng hạn một thẻ (tab) hay một hộp tìm kiếm, sẽ dùng văn bản của `github.com/nsgo-dev/nsgo/desktop/locales`.
+Các thành phần của NSGo đã được dịch. Với ngôn ngữ khác, thêm một khóa mang tên package, như `github.com/nsgo-dev/nsgo/base/locales`, cùng thông điệp của nó trong tệp của bạn. `nsgo` cảnh báo khi một phụ thuộc thiếu một trong các ngôn ngữ của bạn; `i18n: { coverage: off }` trong `nsgo.yaml` tắt cảnh báo này.

@@ -1,46 +1,66 @@
 ---
 title: Menjalankan dan debugging
-description: Jalankan aplikasi di target mana saja dengan hot reload, lalu lihat error, pembaruan, tata letak, kecepatan, dan bahasa lain.
+description: Jalankan aplikasi di mana saja dengan hot reload, dan periksa galat, pembaruan, tata letak, dan kecepatannya.
 group: Perangkat bantu
-order: 20
+order: 55
 ---
 
 ## Menjalankan
 
 ```sh
-go tool nsgo dev
+nsgo dev
 ```
 
-`dev` membangun aplikasi untuk mesin ini dan membukanya, atau untuk target yang disebutkan `dev.target` pada `nsgo.yaml`. Setiap kali file Go disimpan, perintah ini membangun ulang dan memulai ulang aplikasi, menjalankan `go mod tidy` terlebih dahulu jika aplikasi mengimpor paket yang modulnya belum ada di `go.mod` atau `go.sum`. Eksekusi berakhir bersama aplikasi.
+`dev` mem-build dan membuka aplikasi, lalu mem-build ulang dan memulai ulang setiap kali Anda menyimpan. Dalam satu sesi, jendela tetap di tempatnya dan tumpukan navigasi mempertahankan halamannya; `core.DevKeep` mempertahankan state lain di antara restart.
 
-Di macOS dan Windows, build ulang dev native membuka kembali jendela view utama pada posisi dan ukuran reguler terakhirnya dalam sesi saat ini. Windows juga memulihkan mode layar penuh. Di Linux, GTK memulihkan ukuran regulernya dan meminta mode layar penuh terakhirnya. Window manager menentukan posisinya.
-
-`-target` menjalankannya di tempat lain, dan `-device` memilih iPhone, Apple TV, Apple Watch, simulator, atau perangkat Android berdasarkan nama, UDID, atau nomor seri:
+Jalankan di tempat lain dengan `-target`, dan pilih perangkat dengan `-device`:
 
 ```sh
-go tool nsgo dev -target tui                # terminal cells; diagnostics in .nsgo/tui.log
-go tool nsgo dev -target web                # in the browser, at the address it prints, on -port (8080 by default)
-go tool nsgo dev -target ios_simulator      # in the iOS simulator
-go tool nsgo dev -target ios                # on the connected iPhone, signed by Xcode
-go tool nsgo dev -target tvos_simulator     # in the Apple TV simulator
-go tool nsgo dev -target watchos_simulator  # in the Apple Watch simulator
-go tool nsgo dev -target android            # on a connected device or emulator, over adb
-go tool nsgo dev -target miniprogram_wechat # in WeChat DevTools (also _qq, _alipay, _douyin)
+nsgo dev -target tui                # terminal cells; diagnostics in .nsgo/tui.log
+nsgo dev -target web                # in the browser, at the address it prints, on -port (8080 by default)
+nsgo dev -target ios_simulator      # in the iOS simulator
+nsgo dev -target ios                # on the connected iPhone, signed by Xcode
+nsgo dev -target tvos_simulator     # in the Apple TV simulator
+nsgo dev -target watchos_simulator  # in the Apple Watch simulator
+nsgo dev -target android            # on a connected device or emulator, over adb
+nsgo dev -target miniprogram_wechat # in WeChat DevTools (also _qq, _alipay, _douyin)
 ```
 
-Server dev mendengarkan di semua antarmuka secara bawaan. Gunakan `-host 127.0.0.1` untuk menahannya pada loopback, termasuk ketika Android terhubung melalui `adb reverse`, atau sebutkan alamat IP antarmuka lokal agar hanya mendengarkan di sana. Gunakan alamat yang dapat dijangkau melalui LAN untuk fitur dev pada perangkat Apple fisik.
+`-h` mendaftar semua flag. `-host 127.0.0.1` menjaga server dev di luar jaringan.
 
-`-h` mencantumkan setiap flag.
+Untuk siklus lebih cepat: build ulang simulator iOS hanya mengganti executable, dan `-target android -android-host` menjalankan Go di mesin Anda sementara antarmuka berjalan di ponsel.
+
+### Layanan
+
+`dev.services` memulai proses di samping aplikasi, seperti database dan server Anda, menunggu sampai masing-masing siap, dan menghentikannya saat `dev` berakhir:
+
+```yaml
+dev:
+  services:
+    - name: db
+      run: docker compose up db              # sh -c, or cmd /C on Windows, in the project's directory
+      ready: 127.0.0.1:5432                  # a host:port that accepts TCP, or an http(s) URL answering below 400
+    - name: server
+      run: go run ./cmd/server
+      ready: http://127.0.0.1:8080/healthz
+      watch: [api, server, cmd/server]       # restarts this service alone when their Go or YAML files change
+  env:
+    SERVER_URL: http://localhost:8080
+```
+
+- `watch` memulai ulang layanan saat file-nya berubah.
+- `dev.env` ditambahkan ke lingkungan aplikasi di mesin ini.
+- `-services=false` melewatinya.
 
 ## Debugger Go
 
-Letakkan versi [Delve](https://github.com/go-delve/delve/blob/master/Documentation/installation/README.md) yang kompatibel dengan versi Go Anda di `PATH` sebagai `dlv`. Jalankan aplikasi desktop native dengan informasi debugging dan optimisasi Go dinonaktifkan.
+Taruh [Delve](https://github.com/go-delve/delve/blob/master/Documentation/installation/README.md) di `PATH` sebagai `dlv`, lalu:
 
 ```sh
-go tool nsgo dev -target native -debug
+nsgo dev -target native -debug
 ```
 
-Salin port dari baris `API server listening at` milik Delve. Di VS Code dengan ekstensi Go, tambahkan konfigurasi attach dan ganti `40000` dengan port tersebut.
+Hubungkan editor Anda ke port yang dicetak Delve. Di VS Code:
 
 ```json
 {
@@ -54,13 +74,11 @@ Salin port dari baris `API server listening at` milik Delve. Di VS Code dengan e
 }
 ```
 
-Di GoLand, tambahkan konfigurasi run **Go Remote** dengan host `127.0.0.1` dan port yang sama. Pasang breakpoint pada kode Go aplikasi Anda, attach, lalu jalankan aksi yang mencapainya. Setelah build ulang Go berhasil, hubungkan kembali debugger ke alamat yang sama agar breakpoint dikirim ke proses baru.
-
-`-debug` berjalan di macOS, Windows, dan Linux dengan `-target native`. Gunakan build dev untuk debugging dan cadangkan `-release` untuk mengukur build rilis.
+Di GoLand, gunakan konfigurasi **Go Remote**. Setelah setiap build ulang, hubungkan lagi. Berfungsi di desktop.
 
 ## Pratinjau komponen
 
-Letakkan satu atau beberapa fungsi `PreviewXxx` di samping komponen dalam paket Go yang dapat diimpor. Simpan fungsi tersebut di file Go yang dijaga oleh build tag pratinjau.
+Tulis fungsi `PreviewXxx` di balik build tag `nsgopreview`:
 
 ```go
 //go:build nsgopreview
@@ -75,72 +93,62 @@ func PreviewEmpty(cx *core.Scope) core.Node {
 ```
 
 ```sh
-go tool nsgo dev -preview ./components
-go tool nsgo dev -target web -preview ./components
+nsgo dev -preview ./components
+nsgo dev -target web -preview ./components
 ```
 
-Centang fixture yang ingin ditampilkan bersama dan pilih locale, tampilan terang atau gelap, ukuran viewport, dan arah tata letak. Pratinjau mengambil `nsgo.yaml` aplikasi terdekat, katalog terjemahannya, serta sumber dayanya. Berikan direktori aplikasi setelah flag untuk memilih konfigurasi berbeda dalam modul yang sama. Dalam hal tersebut, jalur pratinjau bersifat relatif terhadap direktori aplikasi.
+Pilih data contoh, bahasa, terang atau gelap, ukuran, dan arah. Menyimpan mempertahankan pilihan Anda. Tag ini menjaga pratinjau di luar build rilis.
 
-Menyimpan file akan membangun ulang pratinjau dan mempertahankan pilihan serta pengaturan tampilan Anda. Tag `nsgopreview` mengecualikan fixture dari build rilis biasa. Gunakan fixture yang sama di file `_test.go` bertag dengan `nsgotest.Start(t, PreviewEmpty)` dan jalankan dengan `GOFLAGS=-tags=nsgopreview go tool nsgo test -target macos ./components` untuk mengambil tangkapan layar native.
+## Galat
 
-Setelah pemasangan pertama aplikasi utama dengan `-target ios_simulator`, build ulang khusus Go mengganti executable yang terpasang dan meluncurkan ulang aplikasi. Mengedit `nsgo.yaml`, sumber daya yang dikemas, atau ikon aplikasi akan memicu pemasangan ulang.
+Build yang gagal atau panic saat render tampil di atas aplikasi, dengan tombol untuk menyalinnya dan build lagi. Command+R (Control+R di tempat lain) mem-build ulang kapan saja. Keluaran `log.Print` tampil di terminal.
 
-Gunakan `go tool nsgo dev -target android -android-host` untuk pekerjaan UI Android dengan siklus build ulang Go yang lebih singkat. Alat ini memasang runtime native sekali dan menjalankan Go di mesin pengembangan. Setiap build ulang Go terhubung kembali ke Activity yang sama melalui adb. Perubahan pada sumber daya yang dikemas, kelas yang dikompilasi sebelumnya, ikon peluncur, atau `nsgo.yaml` akan memasang ulang APK runtime. Proses Go menggunakan batasan build, file, dan jaringan milik host. `Scope.DiskSpace` melaporkan volume yang memuat `DataDir` host. Gunakan perintah dev Android biasa untuk menguji file `_android.go` dan perilaku Go di perangkat.
-
-## Error
-
-Build yang gagal ditampilkan di atas aplikasi yang sedang berjalan, dengan tombol untuk menyalin error dan membangun lagi; perbaiki filenya dan penyimpanan berikutnya akan menggantikannya. Komponen yang mengalami panic saat merender juga ditampilkan dengan cara yang sama. Command+R di aplikasi, Control+R di luar platform Apple, membangun dan memulainya lagi kapan saja, termasuk di atas tampilan error, kecuali aplikasi mengikat tombol itu sendiri dengan `cx.OnKey` atau sebagai item menu aplikasi yang aktif; di browser tombol itu memuat ulang halaman seperti biasa. Output aplikasi sendiri, seperti `log.Print`, muncul di terminal di bawah baris output alat.
-
-Sebelum menjalankan, `go tool nsgo check` memeriksa aplikasi dan menjalankan pemeriksaan plugin-nya; `-target all` memeriksanya untuk setiap target, sehingga kode di balik build tag platform lain juga diperiksa dari Mac.
+`nsgo check` memeriksa aplikasi; `-target all` memeriksa setiap platform dari Mac.
 
 ### Log aplikasi Apple yang dikemas
 
-Di macOS, iOS, tvOS, dan watchOS, logger Go bawaan menulis ke unified log Apple, termasuk `log.Print` dan diagnostik NSGo. Di Console, filter berdasarkan bundle identifier aplikasi yang berjalan sebagai subsystem dan `nsgo` sebagai category. Di macOS Anda juga dapat melakukan kueri ke store:
+Di platform Apple, logger Go menulis ke log terpadu. Di Console, filter berdasarkan bundle ID, atau:
 
 ```sh
 log show --last 10m --predicate 'subsystem == "dev.example.hello"'
 ```
 
-Catatan menggunakan tipe log bawaan serta mempertahankan awalan warning atau error-nya. Teksnya bersifat publik, jadi jauhkan kredensial dan rahasia lainnya dari log. Pesan panjang menjadi beberapa entri. Output terminal tetap tersedia selama pengembangan; writer log kustom atau handler `slog` mengontrol outputnya sendiri.
+Jauhkan rahasia dari log: log bersifat publik.
 
-### Web view Linux
+### Tampilan web di Linux
 
-Ubuntu 24.04 dan yang lebih baru dapat membatasi user namespace tanpa hak istimewa melalui AppArmor. Ketika bubblewrap tidak dapat memulai sandbox WebKitGTK, NSGo mencatat error dan menampilkan placeholder. Sebagian versi WebKitGTK akan keluar dengan `SIGTRAP` saat membuka web view pertama. [Dokumentasi AppArmor Ubuntu](https://documentation.ubuntu.com/security/security-features/privilege-restriction/apparmor/)
-
-Gunakan profil AppArmor bubblewrap distribusi Anda jika tersedia, seperti `bwrap-userns-restrict`. Jika tidak, administrator dapat memuat profil yang memberikan `userns` ke `/usr/bin/bwrap` menggunakan [profil dari CI Linux NSGo](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/test.yml) sebagai titik awal. Administrator mengelola profil tersebut karena berlaku untuk setiap aplikasi yang menggunakan bubblewrap sistem.
-
-`WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1` menonaktifkan sandbox subproses WebKit. Gunakan hanya untuk pengembangan lokal dengan konten tepercaya.
+Di Ubuntu 24.04 dan setelahnya, AppArmor bisa menghentikan sandbox WebKitGTK, dan tampilan web menampilkan placeholder. Gunakan profil bubblewrap distribusi Anda, seperti `bwrap-userns-restrict`, atau minta administrator memuatnya ([contoh](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/test.yml)). Untuk pengembangan lokal dengan halaman tepercaya saja, `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1` mematikan sandbox.
 
 ## DevTools
 
 ```sh
-go tool nsgo dev -devtools
+nsgo dev -devtools
 ```
 
-`-devtools` membuka DevTools di browser, dilayani oleh `nsgo dev` untuk setiap target, termasuk aplikasi ponsel. Alat ini menampilkan aplikasi yang sedang berjalan secara langsung:
+DevTools terbuka di browser, untuk target apa pun, termasuk ponsel:
 
-- **Elements**: view dalam bentuk pohon. Masing-masing menampilkan komponen yang membuatnya, tautan ke barisnya di editor Anda, selector yang digunakan pengujian untuk menemukannya, kelasnya, batasnya, margin, border, serta padding sesuai tata letak, dan gaya yang ditetapkannya. Mengarahkan kursor ke sebuah baris akan menggambar margin, padding, dan kontennya di aplikasi, seperti DevTools browser, dan **Pick** memungkinkan Anda menekan view di jendela, panel, sheet, atau embedded view mana pun untuk menemukannya di pohon.
-- **State**: signal yang dibuat kode Anda, di bawah komponen dan komputasi yang memilikinya, beserta nilainya, nilai memo, dan berapa banyak komputasi yang membaca masing-masingnya. Nilai yang tidak dibaca oleh komputasi apa pun tidak mengubah apa pun di layar. String, boolean, dan angka dapat diedit, sehingga Anda dapat mencoba suatu state tanpa mengubah kode. Nilai yang dibuat NSGo sendiri berada di balik **NSGo's own**.
-- **Profiler**: waktu setiap commit, dipecah menjadi kode Anda sebelumnya, commit beserta tata letaknya, dan penerapannya di thread utama platform. Profiler juga menampilkan baris kode yang penulisannya menyebabkan commit tersebut, dan terbuka pada komputasi yang dijalankannya, dari yang paling lama terlebih dahulu. Daftar kedua menyebutkan komputasi yang paling sering berjalan dalam satu detik terakhir, berdasarkan baris yang membuatnya. Runtime Android menerapkan batch di kode Java-nya sendiri, sehingga commit Android tidak memiliki waktu platform.
-- **Recorder**: apa yang Anda tekan, ketik, hapus, dan gulir di aplikasi, ditulis sebagai file pengujian `nsgotest` untuk disalin ke file `_test.go`. Di Elements, **Assert shown** dan **Assert text** menambahkan pemeriksaan untuk view yang dipilih. Pemeriksaan teks menyimpan teks dalam bahasa yang ditampilkan aplikasi, jadi rekam dengan bahasa tempat pengujian Anda berjalan.
-- **Highlight updates** memberi garis luar pada setiap view yang diubah oleh commit, seperti `-highlight`.
-- **Layout** menampilkan dan menyembunyikan [audit tata letak](#tata-letak) di perangkat, seperti yang dimulai oleh `-layout`.
+- **Elements**: pohon view, dengan komponen, baris sumber, selektor tes, gaya, dan kotak setiap view. **Pick** menemukan view dengan menekannya.
+- **State**: sinyal Anda dan nilainya, bisa diedit.
+- **Profiler**: waktu setiap pembaruan, dan baris yang menyebabkannya.
+- **Causal**: penulisan mana yang menjalankan komputasi mana.
+- **Recorder**: mengubah tindakan Anda menjadi tes `nsgotest`.
+- **Highlight updates** dan **Layout**: seperti `-highlight` dan `-layout` di bawah.
 
-DevTools membaca aplikasi melalui server `nsgo dev`, yang mendengarkan di jaringan Anda agar ponsel dapat menjangkaunya. Setiap eksekusi membuat sebuah token, yang dibawa oleh alamat yang dicetak dan dibuka `nsgo dev` untuk DevTools serta target web setelah `#`, dan server hanya menjawab permintaan yang membawanya, jadi bukalah DevTools dan target web dari alamat tersebut. Siapa pun yang Anda beri alamat itu dapat mengubah state aplikasi saat berjalan dan menambahkan langkah ke pengujian yang ditulis Recorder, jadi bacalah pengujian yang direkam sebelum menjalankannya. Pihak lain di jaringan Anda dan halaman web dari situs lain yang Anda kunjungi tidak dapat menjangkaunya.
+DevTools membutuhkan token di alamat yang dicetak `nsgo dev`, sehingga orang lain di jaringan Anda tidak bisa mengaksesnya.
 
 ## Pembaruan
 
 ```sh
-go tool nsgo dev -highlight
+nsgo dev -highlight
 ```
 
-`-highlight` memberi garis luar selama setengah detik pada setiap view yang diubah oleh sebuah commit, sehingga pembaruan yang menggambar ulang lebih dari yang seharusnya terlihat di layar saat Anda menggunakan aplikasi. Garis luar digambar di atas setiap jendela, panel, modal, sheet iOS, dan embedded view (`nsgo.NewView`). DevTools menyalakan dan mematikannya saat aplikasi berjalan.
+`-highlight` menggarisi setiap view yang diubah pembaruan, sehingga penggambaran ulang yang terlalu luas terlihat.
 
 ```sh
-go tool nsgo dev -trace
+nsgo dev -trace
 ```
 
-`-trace` mencetak setiap commit dari aplikasi yang berjalan: nomornya, waktunya, dan item mount yang dikirimnya, sehingga Anda melihat view mana yang dibuat, diubah, atau dihapus oleh suatu pembaruan. Di atas item tersebut tercetak asal muasal commit: baris kode Anda yang menulis signal sejak commit terakhir, dari yang paling sering menulis terlebih dahulu, serta berapa banyak binding, effect, dan memo yang berjalan.
+`-trace` mencetak setiap pembaruan: view yang diubahnya, dan baris kode Anda yang menyebabkannya.
 
 ```text
 ── commit 12: 40 items, commit 1.65 ms
@@ -148,87 +156,81 @@ go tool nsgo dev -trace
    ran 118 bindings, 18 effects, 5 memos
 ```
 
-Baris yang menulis berkali-kali, atau banyak binding yang berjalan untuk satu penulisan, adalah tempat untuk menggabungkan penulisan (`cx.Batch`) atau mempersempit apa yang dibaca suatu binding. `go tool nsgo test -trace` mencetak hal yang sama di bawah setiap langkah pengujian.
+Banyak penulisan dari satu baris? Gabungkan dengan `cx.Batch`. `nsgo test -trace` mencetak hal yang sama dalam tes.
 
-## Profil runtime
+## Profil saat berjalan
 
-Tangkap aktivitas CPU Go, heap, atau jejak eksekusi aplikasi yang sedang berjalan dengan `nsgo dev`. Aplikasi mengirim tangkapan tersebut ke server dev, yang menyimpannya di mesin yang menjalankan perintah.
+Rekam CPU, heap, atau trace eksekusi dari aplikasi yang berjalan:
 
 ```sh
-go tool nsgo dev -target android -profile cpu -profile-duration 10s
+nsgo dev -target android -profile cpu -profile-duration 10s
 go tool pprof -top .nsgo/profiles/cpu.pprof
 ```
 
-Contoh CPU tersebut juga berfungsi di desktop, iPhone, atau simulator iOS. Di iPhone, izinkan akses Local Network jika sistem memintanya. Heap berupa snapshot dan berfungsi di web juga. Untuk event scheduler dan goroutine, jalankan `go tool nsgo dev -profile trace` dan buka `.nsgo/profiles/execution.trace` dengan `go tool trace`. Jejak CPU dan eksekusi secara bawaan berdurasi 10 detik. `-profile-output` mengatur jalur file lokal. Untuk pratinjau komponen, jalur bawaan dan jalur relatif menggunakan direktori aplikasi. Eksekusi dev menyimpan tangkapan lengkap pertamanya, lalu terus menjalankan aplikasi.
-
-```sh
-go tool nsgo dev -target web -profile heap
-go tool pprof -top .nsgo/profiles/heap.pprof
-```
-
-Runtime browser Go mendukung profil heap dan jejak eksekusi. Untuk sampel CPU browser, gunakan alat Performance milik browser. Pilih salah satu antara `-profile` atau `-release`. Pengemasan dengan `nsgo build` tidak menyertakan klien tangkapan dev. [Diagnostik runtime Go](https://go.dev/doc/diagnostics)
+`-profile heap` dan `-profile trace` bekerja dengan cara yang sama; buka file-nya dengan `go tool pprof` atau `go tool trace`.
 
 ## Tata letak
 
 ```sh
-go tool nsgo dev -layout
-go tool nsgo dev -layout=bounds,grid=4
+nsgo dev -layout
+nsgo dev -layout=bounds,grid=4
 ```
 
-`-layout` memulai aplikasi dengan audit tata letak DevTools di atas setiap jendela, panel, sheet iOS, dan embedded view, yang memberi garis luar pada setiap view: kotak border-nya berwarna biru, tepi dalam padding-nya berwarna hijau, dan tepi luar margin-nya berwarna oranye, masing-masing terpotong di tempat scroll view atau view yang melakukan clipping menyembunyikannya. `grid` menggambar kisi 8 poin, dan `grid=N` kisi N poin, minimal 4. Berikan nilainya setelah `=`: flag itu sendiri saja berarti `bounds`.
-
-Tampilan pembacaan di sudut bawah menunjukkan ukuran jendela dalam poin, dengan tombol untuk menyalakan dan mematikan kotak, kisi, serta penggaris. Di Apple TV dan perangkat khusus remote lainnya, fokus dapat menjangkau tombol pada pembacaan tersebut sehingga Anda dapat menyalakan atau mematikannya dengan remote tanpa meninggalkan aplikasi. Saat penggaris aktif, penekanan memilih dua titik alih-alih mencapai aplikasi, dan pembacaan menampilkan seberapa jauh jarak keduanya secara mendatar dan menurun; penekanan ketiga memulai ulang pengukuran. Di Apple TV atau dengan keyboard, panah arah (atau mengusap touchpad Siri Remote) menggerakkan bidik silang di layar dan Select, Return, atau Space memilih titik, memperbarui jarak secara langsung hingga titik kedua menguncinya.
-
-| Tombol | Efek |
-| --- | --- |
-| `Cmd+Option+Shift+L`, `Ctrl+Alt+Shift+L` | Menampilkan atau menyembunyikan audit, pada build dengan `-layout` |
-| Panah, D-pad / usap remote | Menggerakkan bidik silang penggaris sebesar langkah kisi (8 pt secara bawaan) |
-| `Shift` + Panah | Menggerakkan bidik silang penggaris sebesar 1 pt |
-| Select, `Return`, `Space` | Memilih titik bidik silang saat mengukur |
-| `Esc`, back, Menu | Menghentikan pengukuran |
-
-Jika aplikasi Anda mengikat tombol yang sama, ikatan milik aplikasi yang menang. Tanpa tombol tersebut, seperti di ponsel, jalankan dengan `-devtools` juga dan tampilkan serta sembunyikan audit lewat **Layout** di DevTools; sembunyikan untuk menjangkau kontrol di bawah pembacaan. Backend native dan web membaca matriks presentasi sehingga batas, Pick, dan audit mengikuti transformasi, animasi, serta pengguliran yang ditampilkan; watchOS mengikuti penggambaran afinnya. HarmonyOS dan mini program mempertahankan pelacak sisi Go hingga lapisan rendernya melaporkan geometri. Menggambar ulang semuanya memakan waktu di setiap pembaruan, jadi ukurlah kecepatan tanpa opsi ini.
+`-layout` menggarisi border, padding, dan margin setiap view, dan `grid` menggambar grid. Sebuah panel menampilkan ukuran jendela, dan penggarisnya mengukur jarak antara dua titik. `Cmd+Option+Shift+L` (`Ctrl+Alt+Shift+L`) mengaktifkan dan menonaktifkannya.
 
 ## Kecepatan
 
 ```sh
-go tool nsgo dev -fps
-go tool nsgo dev -release -fps
+nsgo dev -fps
+nsgo dev -release -fps
 ```
 
-`-fps` menampilkan pemantau performa di atas aplikasi pada macOS, iOS, Windows, Linux, Android, dan web. Pemantau ini mengukur frame dan commit, dan Android juga menampilkan waktu pulang-pergi (round-trip) teks native. Build dev membawa klien dev; lakukan pengukuran dengan `-release`, yang membangun sebagaimana `nsgo build`.
+`-fps` menampilkan waktu frame dan pembaruan. Ukur dengan `-release`, yang mem-build seperti `nsgo build`.
 
-## Bahasa dan tampilan
+Untuk waktu mulai, kurangi saat frame pertama tampil dengan `core.ProcessStart()`.
+
+## Bahasa dan mode tampilan
 
 ```sh
-go tool nsgo dev -lang zh-Hans
-go tool nsgo dev -lang en-XA   # accented and longer, to find untranslated and cut text
-go tool nsgo dev -lang ar-XB   # right to left
+nsgo dev -lang zh-Hans
+nsgo dev -lang en-XA   # accented and longer, to find untranslated and cut text
+nsgo dev -lang ar-XB   # right to left
 ```
 
-`-lang` memulai aplikasi dalam suatu locale, termasuk pseudo-locale ([Pelokalan](localization.md)).
+Lihat [Lokalisasi](localization.md).
 
 ## Agen
 
 ```sh
-go tool nsgo dev -automation
-go tool nsgo dev -target android -automation
-go tool nsgo dev -target web -automation
+nsgo dev -automation
+nsgo dev -target android -automation
+nsgo dev -target web -automation
 ```
 
-`-automation` memungkinkan agen AI atau runner end-to-end menggunakan aplikasi yang sedang berjalan seperti halnya manusia, di macOS, Windows, Linux (`-target native`), Android (`-target android`), web (`-target web`), mini program di simulator alat pengembangnya (`-target miniprogram_wechat`, `miniprogram_qq`, `miniprogram_alipay`, atau `miniprogram_douyin`), serta perangkat dan simulator Apple (`-target ios`, `tvos`, `watchos`, `ios_simulator`, `tvos_simulator`, atau `watchos_simulator`) sejauh ini: mencantumkan jendelanya, merinci apa yang ditampilkan suatu jendela, menekan, mengetik, mengirim tombol, menggulir, menyeret, mengarahkan kursor, memilih item menu, menjawab peringatan, menunggu apa yang muncul, dan mengambil tangkapan layar. Agen menjangkaunya melalui MCP lewat `go tool nsgo mcp`, yang menggunakan `dev -automation` yang sedang berjalan untuk direktori tersebut, atau memulai satu proses dengan flag yang sama (seperti `-target android`) dan menghentikannya saat klien keluar:
+`-automation` memungkinkan agen AI memakai aplikasi yang berjalan seperti manusia: mendaftar jendela, membaca yang tampil, menekan, mengetik, menggulir, menyeret, dan mengambil tangkapan layar. Agen terhubung lewat MCP dengan `nsgo mcp`:
 
 ```sh
-claude mcp add nsgo -- go tool nsgo mcp
+claude mcp add nsgo -- nsgo mcp
 ```
 
-Klien lain menggunakan perintah yang sama, `go` dengan argumen `tool nsgo mcp`, yang dijalankan di direktori aplikasi. View dinamai dengan selector [pengujian](testing.md#sebuah-pengujian), atau dengan referensi `view:` yang dicetak snapshot, yang menjadi usang saat penyimpanan file memulai ulang aplikasi.
+View dinamai dengan [selektor tes](testing.md#sebuah-tes). Hanya alat di mesin ini dengan token di `.nsgo/automation.yaml` yang bisa terhubung.
 
-Agen bertindak pada data nyata aplikasi, sebagaimana `dev` menjalankannya. Hanya build `dev -automation` yang menyertakannya, dan hanya alat di mesin ini yang memegang token di `.nsgo/automation.yaml`, yang hanya dapat Anda baca, yang dapat menjangkaunya.
+### Merekam tes
+
+Agen bisa mengubah tindakannya menjadi tes: `record` di layar pertama, jalankan langkah-langkahnya, lalu `export` ke file `_test.go`. `nsgo test` memutarnya ulang tanpa agen:
+
+```go
+func TestRecorded(t *testing.T) {
+	app := nsgotest.StartApp(t, App, nsgotest.Size(1280, 800), nsgotest.PendingAlerts())
+	app.Press("id:add")
+	app.Type("id:name", "Ada")
+	app.WaitFor(`text:"Hello, Ada"`, 5*time.Second)
+}
+```
 
 ### Alat MCP yang didefinisikan aplikasi
 
-Panggil `automation.Register` dari aplikasi atau pustaka Go pada goroutine engine. Misalnya, fungsi ini memberi agen ID scene yang sedang ditampilkan.
+`automation.Register` memberi agen sebuah alat dari aplikasi Anda:
 
 ```go
 import (
@@ -251,20 +253,30 @@ func registerSceneTool(cx *core.Scope, sceneID *core.Signal[string]) error {
 }
 ```
 
-Namanya harus unik pada graf aplikasi dan berbeda dari nama bawaan. `nsgo mcp` mencantumkan alat tersebut hingga scope dibersihkan. Handler berjalan pada goroutine engine, sehingga dapat membaca atau mengatur signal. Handler menerima objek JSON, memeriksa argumen yang dibutuhkannya, dan mengembalikan nilai yang dapat dienkode JSON atau error.
+Untuk hasil yang datang belakangan, gunakan `Start` dan panggil `reply` sekali:
 
-Dalam pengujian, tangkap scope saat aplikasi dimulai, panggil `automation.Call(cx, ctx, name, args)` di dalam `app.Post`, lalu gunakan `app.Settle()` sebelum memeriksa hasil atau view. Pendaftaran aktif di `dev -automation` dan pengujian, dan tidak melakukan apa pun (no-op) di build rilis.
+```go
+Start: func(ctx context.Context, _ json.RawMessage, reply func(any, error)) {
+    cx.Post(func() {
+        if ctx.Err() == nil {
+            reply(map[string]string{"id": sceneID.Get()}, nil)
+        }
+    })
+},
+```
 
-## Flag pada setiap build
+Alat hanya ada di `dev -automation` dan dalam tes. Dalam tes, panggil dengan `automation.Call`.
 
-Setiap build aplikasi, termasuk paket yang dikemas, menerima flag milik NSGo sendiri saat dimulai, yang menimpa `nsgo.yaml` dan kode aplikasi serta tidak pernah diteruskan ke flag milik aplikasi itu sendiri:
+## Flag setiap build
+
+Setiap build, termasuk yang dikemas, menerima flag berikut:
 
 | Flag | Efek |
 | --- | --- |
-| `--nsgo-fps` | Menampilkan pemantau performa di macOS, iOS, Windows, Linux, Android, dan web |
-| `--nsgo-lang=zh-Hans` | Memulai aplikasi dalam suatu locale, termasuk pseudo-locale |
-| `--nsgo-appearance=dark` | Memulai aplikasi dalam mode `light`, `dark`, atau mengikuti `system` |
-| `--nsgo-os=ios` | Menjalankan build web sebagai `macos`, `windows`, `linux`, `ios`, atau `android`, sedangkan `web` adalah dirinya sendiri |
+| `--nsgo-fps` | Menampilkan monitor kinerja |
+| `--nsgo-lang=zh-Hans` | Mulai dalam suatu bahasa |
+| `--nsgo-appearance=dark` | Mulai dalam `light`, `dark`, atau `system` |
+| `--nsgo-os=ios` | Menjalankan build web sebagai platform lain, untuk melihat tata letaknya |
 
 ```sh
 ./Hello --nsgo-fps                                   # Windows and Linux
@@ -273,6 +285,4 @@ xcrun simctl launch booted dev.example.hello --nsgo-fps
 adb shell am start -n dev.example.hello/dev.oneo.nsgo.NsgoActivity --ez nsgo-fps true --es nsgo-lang de
 ```
 
-Di web, flag tersebut masuk ke query halaman: `?nsgo-fps&nsgo-lang=de`.
-
-`--nsgo-os` mempratinjau tata letak platform lain di browser: aplikasi membaca OS tersebut beserta idiomnya—ponsel untuk iOS dan Android dan desktop untuk lainnya—dan `Env.Simulated` bernilai true. Browser tidak memiliki bagian native platform tersebut: `NavHeader` dan bilah tab yang digambar menggantikan milik sistem, tidak ada menu aplikasi, tidak ada menu popup native (`desktop.PopupMenu`), dan tidak ada fungsi jendela, serta `mobile.IsAvailable` dan `desktop.IsAvailable` bernilai false. Menu yang digambar seperti `ui.ContextMenu` dan `ui.Menu` tetap berfungsi. Pintasan mengikuti keyboard pengunjung. Build lain mengabaikan flag ini dan mencatat peringatan.
+Di web, taruh di query: `?nsgo-fps&nsgo-lang=de`.

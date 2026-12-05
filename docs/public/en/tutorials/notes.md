@@ -1,11 +1,11 @@
 ---
 title: "Example: A notes app"
-description: Build a notes app with a navigation stack, a multiline editor and notes kept on the device.
+description: Build a notes app with a navigation stack, an editor and notes kept on the device.
 group: Get started
 order: 12
 ---
 
-This tutorial builds a notes app: a list of notes, a page that edits one, and notes that are still there when the app starts again. It assumes the [setup](../getting-started.md).
+Build a notes app: a list, a page that edits a note, and notes that survive a restart. Do the [setup](../getting-started.md) first.
 
 ## Create the app
 
@@ -17,7 +17,7 @@ nsgo dev
 
 ## Write the app
 
-Replace the whole of `app.go`:
+Replace `app.go` with:
 
 ```go program height=480
 package main
@@ -158,21 +158,18 @@ func listPage(cx *core.Scope, notes func() []note, open func(int), add func()) b
 }
 ```
 
-Press **+** to add a note and type; its first line becomes its title in the list. Quit the app and start it again: the notes are still there.
+Press **+** and type; the first line becomes the note's title. Restart the app: the notes are still there.
 
 ## How it works
 
-**A stack of pages.** `base.NewNav(cx, 0)` keeps a stack of routes, here note IDs with `0` for the list. `nav.Stack` builds a page for each route and keeps the pages below mounted, so the list keeps its scroll while a note is open. `Push` opens a note and `Pop` goes back.
-
-**Pages with a header.** `ui.NavPage` gives a page `ui`'s background and a `ui.NavHeader` with its title, back button and buttons. On iOS and Android the system draws the header, with its own back gesture and transition; elsewhere `ui` draws it.
-
-**Storage on the device.** `cx.Storage()` is the app's key-value storage. `Root` reads the notes once as it starts, and `save` writes them as JSON whenever they change. Storage holds strings; files the app writes go in `cx.DataDir()`.
-
-**One source of truth.** Every page reads the same `notes` signal. The editor's `Value` reads the note, `OnChange` saves it, and the header's `TitleFunc` and the list's row follow the same signal, so they update as you type.
+- **A stack of pages.** `base.NewNav` keeps a stack of routes: note IDs, with `0` for the list. `Push` opens a note, `Pop` goes back, and the list keeps its scroll underneath.
+- **Pages with a header.** `ui.NavPage` gives a page a `ui.NavHeader` with a title, back button and actions. iOS and Android draw the header natively.
+- **Storage on the device.** `cx.Storage()` keeps strings by key. The app reads the notes at start and saves them as JSON on each change. Files go in `cx.DataDir()`.
+- **One signal for everything.** The editor, the header's title and the list row all read the same `notes` signal, so they update as you type.
 
 ## Test it
 
-Replace `app_test.go`. `nsgotest.Storage` starts the app with storage already written, as if it had run before:
+Replace `app_test.go`. `nsgotest.Storage` starts the app with saved data, as if it had run before:
 
 ```go
 package main
@@ -214,6 +211,5 @@ nsgo test
 
 ## Next
 
-- [Example: Popular GitHub repositories](repos.md): fetch from the network without blocking the screen.
+- [Popular GitHub repositories](repos.md): load from the network.
 - [Navigation](../navigation.md): modals, menus and tab bars.
-- [Platform services](../services.md): files, sharing, the clipboard and more.

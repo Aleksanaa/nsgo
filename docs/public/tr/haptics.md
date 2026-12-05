@@ -1,21 +1,27 @@
 ---
 title: Dokunsal geri bildirim
-description: Hazır dokunsal geri bildirim veya zamanlanmış bir darbe dizisi çalın.
+description: Hazır dokunsal geri bildirim veya zamanlanmış bir darbe deseni çalın.
 group: Platform özellikleri
-order: 75
+order: 73
 ---
 
-## Tek bir geri bildirim çalmak
+## Birini çalmak
 
-`mobile.PlayHaptic`, iOS ve Android'de kullanıcının parmağının altında geri bildirim çalar, başka yerlerde hiçbir şey yapmaz; bu yüzden onu kullanıcının gördüğü şeyle eşleştirin. `HapticSelection` bir değerin değiştiğini, yani bir seçicinin, bir segmentin veya bir kaydırıcının adımını işaret eder; `HapticLight` ile `HapticRigid` arasındakiler öğelerin ağırlıklarına ve esnekliklerine göre çarpışmasını işaret eder; `HapticSuccess`, `HapticWarning` ve `HapticError` ise bir görevin bu şekilde sona erdiğini işaret eder.
+`mobile.PlayHaptic`, iOS ve Android'de geri bildirim çalar, başka yerlerde hiçbir şey yapmaz:
 
 ```go
 mobile.PlayHaptic(cx, mobile.HapticSelection)
 ```
 
+- `HapticSelection`: bir seçicinin adımı gibi bir değer değişir.
+- `HapticLight`'tan `HapticRigid`'e: bir şey ağırlığına göre yere iner.
+- `HapticSuccess`, `HapticWarning` ve `HapticError`: bir görev biter.
+
+Uygulama kendiliğinden bir şey yaptığında değil, kullanıcının hareketi sırasında çalın.
+
 ## Bir desen çalmak
 
-`cx.Env().CanPlayHapticPattern()`, zamanlanmış dokunsal geri bildirimin kullanılabilir olup olmadığını bildirir. Bir desen, desene göre bir `At` başlangıç zamanına sahip darbeler içerir. Sıfır `Duration` anlık bir darbe oluşturur; pozitif bir süre ise darbeyi 30 saniyeye kadar sürdürür. `Intensity` ve `Sharpness` 0 ile 1 arasında değişir. Yeni bir desen öncekinin yerini alır. Oynatmayı durdurmak için boş bir desen verin. Uygulama arka plana geçtiğinde desen durur.
+`mobile.PlayHapticPattern`, her biri 0 ile 1 arasında `Intensity` ve `Sharpness` değerine sahip zamanlanmış darbeler çalar; bir `Duration` bir darbeyi sürdürür:
 
 ```go
 mobile.PlayHapticPattern(cx, mobile.HapticPattern{
@@ -25,16 +31,4 @@ mobile.PlayHapticPattern(cx, mobile.HapticPattern{
 })
 ```
 
-iOS, desteklenen donanımda olayları Core Haptics üzerinden çalar. Android zamanlamaya uyar ve titreşim motoru genlik denetimini desteklediğinde yoğunluğu kullanır. `navigator.vibrate` destekleyen Android tarayıcıları, bir kullanıcı etkileşiminden sonra açık ve kapalı zamanlamalarına uyar. Android ve web, anlık bir darbeyi 20 ms'lik bir darbe olarak çalar; keskinlik ise iOS'ta kullanılabilir. Desteklenmeyen bir platformda çağrının hiçbir etkisi olmaz.
-
-Testlerde `nsgotest.Environment` üzerinden `HapticPatterns: true` ayarlayın ve `app.HapticPatterns` değerini okuyun. Uygulama oynatmayı iptal ettiğinde geçmiş bir nil girdi içerir.
-
-## Ne zaman
-
-Geri bildirimi yanıt geldiğinde değil, hareket gerçekleşirken çalın: bir değer geçerken bir seçim, bir görünüm yerine oturduğunda bir çarpma, bir görev sona erdiğinde bir sonuç. Kullanıcının neden olduğu bir değişiklik için bir tane çalın, uygulamanın kendi başına yaptığı şeyler için hiç çalmayın.
-
-## Sonraki adımlar
-
-- [Bildirimler](notifications.md): aynı haberi taşıyan bildirimler ve rozetler.
-- [Platform hizmetleri](services.md): sistemin sunduğu diğer her şey.
-- [Erişilebilirlik](accessibility.md): hiçbir şey hissetmeyen bir kullanıcının duyduğu duyuru.
+`cx.Env().CanPlayHapticPattern()` çalışıp çalışmadığını söyler: iOS, Android ve Android tarayıcılarında. Boş bir desen çalmayı durdurur. Testler `app.HapticPatterns` değerini okur.

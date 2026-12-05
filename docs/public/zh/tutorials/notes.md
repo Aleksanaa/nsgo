@@ -1,11 +1,11 @@
 ---
 title: 示例：笔记应用
-description: 用导航栈、多行编辑器和保存在设备上的笔记，构建一个笔记应用。
+description: 做一个笔记应用：导航栈、编辑器，以及保存在设备上的笔记。
 group: 入门
 order: 12
 ---
 
-本教程构建一个笔记应用：一个笔记列表、一个编辑笔记的页面，并且应用重新启动后笔记还在。开始前先完成[环境准备](../getting-started.md)。
+做一个笔记应用：一个列表、一个编辑笔记的页面，重启后笔记依然在。先完成[环境准备](../getting-started.md)。
 
 ## 创建应用
 
@@ -17,7 +17,7 @@ nsgo dev
 
 ## 编写应用
 
-把 `app.go` 整个替换为：
+把 `app.go` 替换为：
 
 ```go program height=480
 package main
@@ -158,21 +158,18 @@ func listPage(cx *core.Scope, notes func() []note, open func(int), add func()) b
 }
 ```
 
-按 **+** 新建一条笔记并输入内容；第一行会成为它在列表中的标题。退出应用再重新启动，笔记依然在。
+按 **+** 新建笔记并输入内容，第一行会成为标题。重启应用，笔记依然在。
 
-## 工作原理
+## 原理
 
-**页面栈。** `base.NewNav(cx, 0)` 维护一个路由栈，这里路由是笔记 ID，`0` 表示列表。`nav.Stack` 为每个路由构建一个页面，并让下面的页面保持挂载，所以打开笔记时列表的滚动位置不会丢失。`Push` 打开一条笔记，`Pop` 返回。
-
-**带标题栏的页面。** `ui.NavPage` 给页面加上 `ui` 的背景和一个 `ui.NavHeader`，包含标题、返回按钮和其他按钮。在 iOS 和 Android 上由系统绘制标题栏，带有系统自己的返回手势和转场；其他平台由 `ui` 绘制。
-
-**保存在设备上。** `cx.Storage()` 是应用的键值存储。`Root` 启动时读取一次笔记，每当笔记变化，`save` 就把它们写成 JSON。存储只保存字符串；应用写入的文件放在 `cx.DataDir()` 中。
-
-**唯一的数据来源。** 每个页面都读同一个 `notes` signal。编辑器的 `Value` 读取笔记，`OnChange` 保存它；标题栏的 `TitleFunc` 和列表的行也跟随这个 signal，所以输入时它们会一起更新。
+- **页面栈**：`base.NewNav` 保存一个路由栈，路由是笔记 ID，`0` 表示列表。`Push` 打开笔记，`Pop` 返回，下面的列表保持滚动位置。
+- **带标题栏的页面**：`ui.NavPage` 给页面加上 `ui.NavHeader`，包含标题、返回按钮和操作按钮。iOS 和 Android 由系统绘制标题栏。
+- **保存在设备上**：`cx.Storage()` 按键保存字符串。应用启动时读取笔记，每次变化时以 JSON 保存。文件放在 `cx.DataDir()`。
+- **一个 signal 驱动全部**：编辑器、标题栏的标题和列表行都读取同一个 `notes` signal，所以输入时它们一起更新。
 
 ## 测试
 
-替换 `app_test.go`。`nsgotest.Storage` 以预先写好的存储启动应用，就像它之前运行过一样：
+替换 `app_test.go`。`nsgotest.Storage` 让应用带着已保存的数据启动，就像之前运行过一样：
 
 ```go
 package main
@@ -214,6 +211,5 @@ nsgo test
 
 ## 下一步
 
-- [示例：GitHub 热门仓库](repos.md)：从网络获取数据而不阻塞界面。
+- [GitHub 热门仓库](repos.md)：从网络加载。
 - [导航](../navigation.md)：模态框、菜单和标签栏。
-- [平台服务](../services.md)：文件、分享、剪贴板等。

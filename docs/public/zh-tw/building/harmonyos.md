@@ -1,23 +1,27 @@
 ---
 title: 鴻蒙
-description: 建置 Go 應用的鴻蒙版本，並為 HAP 簽署。
+description: 為鴻蒙建置 Go 應用程式併為 HAP 簽署。
 group: 建置與發佈
-order: 40
+order: 91
 ---
 
+試驗性支援。應用程式以 WebAssembly 執行，由 ArkUI 繪製檢視，所以文字、輸入框和捲動都是系統自己的。
+
+## 執行
+
 ```sh
-go tool nsgo build -target harmonyos -run
+nsgo build -target harmonyos -run
 ```
 
-`harmonyos` 會在 `dist/releases` 中產生 `<name>-<version>-harmonyos.hap`。引擎作為 WebAssembly 在 ArkWeb 中執行，並由 ArkTS 宿主透過 ArkUI 檢視繪製其掛載的內容，因此文字、輸入欄位、捲動與對話框皆為系統原生元件。當 `PATH` 中有 `hdc` 時，`-run` 會將 HAP 安裝至已連接的實機或模擬器並啟動它；`nsgo test -target harmonyos` 則會以獨立的 `.nsgotest` 套件身分識別碼，在模擬器上透過未簽署的 HAP 執行應用程式測試，並在執行結束後移除該測試用 HAP，確保原本已安裝的應用程式不受影響。
+它把 `.hap` 寫入 `dist/releases`；`PATH` 上有 `hdc` 時，會安裝到已連線的裝置或模擬器上並啟動。`nsgo test -target harmonyos` 在模擬器上執行測試。
 
-若要從範本編譯 ArkTS 宿主並使用應用程式自身的 `id` 作為套件名稱，請將 `hvigorw` 加入 `PATH` 並將 `OHOS_BASE_SDK_HOME` 指向包含 API 26（`26.0.0`，即範本的編譯與目標 SDK 版本）的 OpenHarmony SDK。`build.harmonyos_bundles` 可選擇 `auto`（預設值）、`exact`（強制需要 SDK）或 `padded`（將 ID 填充至已提交宿主專案的固定長度，無需 SDK）。目標測試使用相同設定，並會印出實際打包的宿主類型。`harmonyos.permissions` 列出應用程式請求的 `ohos.permission` 權限名稱（例如 `MICROPHONE` 與 `CAMERA`），而 `widget.title` 則決定主畫面卡片顯示的標題。
+- 要用應用程式自己的 `id` 作為包名，把 `hvigorw` 放到 `PATH` 上，並把 `OHOS_BASE_SDK_HOME` 設為 API 26 的 OpenHarmony SDK。沒有 SDK 時，`build.harmonyos_bundles` 會填充 id。
+- `harmonyos.permissions` 列出應用程式請求的權限，比如 `MICROPHONE`。
+- [架構說明](https://github.com/nsgo-dev/nsgo/blob/main/docs/architecture/harmonyos.md)列出 ArkUI 能繪製的內容。
 
-鴻蒙目前屬於實驗性支援。模擬器可直接安裝未簽署的 HAP。[架構筆記](https://github.com/nsgo-dev/nsgo/blob/main/docs/architecture/harmonyos.md)列出了已支援繪製的 ArkUI 功能。
+## 簽署的 HAP
 
-## 已簽署的 HAP
-
-設定 `harmonyos.signing` 即可使用 AppGallery Connect 的憑證資料簽署 HAP。在華為手機上直接安裝需要使用針對該裝置的除錯憑證與描述檔。公開發佈時請改用發佈簽署資料。[華為簽署指南](https://developer.huawei.com/consumer/en/doc/harmonyos-guides-V2/command-line-building-app-hap-hvigor-0000001553061909-V2/)
+模擬器可以安裝未簽署的 HAP；手機需要用 AppGallery Connect 的材料簽署（[華為的指南](https://developer.huawei.com/consumer/en/doc/harmonyos-guides-V2/command-line-building-app-hap-hvigor-0000001553061909-V2/)）：
 
 ```yaml
 harmonyos:
@@ -28,4 +32,4 @@ harmonyos:
     profile: signing/app.p7b
 ```
 
-路徑皆相對於 `nsgo.yaml`。請在環境變數中設定 `NSGO_HARMONY_KEYSTORE_PASSWORD` 與 `NSGO_HARMONY_KEY_PASSWORD`。簽署過程會使用 SDK 內的 `hap-sign-tool.jar` 以及來自 `JAVA_HOME` 或 `PATH` 的 Java。建置必須保留應用程式精確的 `id` 以符合描述檔，因此即使在 `auto` 模式下進行簽署也必須具備 SDK 與 `hvigorw`。在應用程式目錄執行 `go tool nsgo doctor` 可在不需輸入密碼的情況下檢查簽署組態與描述檔套件名稱。`build -run` 會將已簽署的 HAP 交給 `hdc` 安裝。
+設定 `NSGO_HARMONY_KEYSTORE_PASSWORD` 和 `NSGO_HARMONY_KEY_PASSWORD`。簽署需要 SDK、`hvigorw` 和 Java。`nsgo doctor` 會檢查配置。

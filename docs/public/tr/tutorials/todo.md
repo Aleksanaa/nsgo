@@ -1,26 +1,23 @@
 ---
-title: "Örnek: Bir yapılacaklar uygulaması"
-description: Sinyaller, bir liste ve bir testle adım adım küçük bir yapılacaklar uygulaması oluşturun.
+title: "Örnek: Yapılacaklar uygulaması"
+description: Sinyaller, bir liste ve bir testle küçük bir yapılacaklar uygulaması oluşturun.
 group: Başlarken
 order: 11
 ---
 
-Bu eğitim küçük bir yapılacaklar uygulaması oluşturur: öğe ekleyin, tamamlandı olarak işaretleyin ve silin. Yaklaşık on dakika sürer ve [kurulum](../getting-started.md) adımlarının tamamlandığını varsayar.
+Bir yapılacaklar uygulaması oluşturun: öğe ekleyin, işaretleyin, silin. [Kurulumdan](../getting-started.md) sonra yaklaşık on dakika.
 
-## Uygulamayı oluşturun
+## Uygulamayı oluşturmak
 
 ```sh
-mkdir todo && cd todo
-go mod init example.com/todo
-go get github.com/nsgo-dev/nsgo
-go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo
-go tool nsgo init
-go tool nsgo dev
+nsgo init -module example.com/todo todo
+cd todo
+nsgo dev
 ```
 
-## Yapılacaklar uygulamasını oluşturun
+## Uygulamayı yazmak
 
-Oluşturulan uygulama bir sayaçtır. `app.go` dosyasının tamamını bu uygulamayla değiştirin:
+`app.go` dosyasını şununla değiştirin:
 
 ```go program height=480
 package main
@@ -141,25 +138,20 @@ func Root(cx *core.Scope) core.Node {
 }
 ```
 
-Dosyayı kaydedin, uygulama yeniden başlar. Bir görev yazın, **Add** düğmesine basın ve onu işaretleyin.
+Kaydedin; uygulama yeniden başlar. Bir görev yazın, **Add**'e basın ve işaretleyin.
 
 ## Nasıl çalışır
 
-**Durum sinyallerden oluşur.** `items`, `draft` ve `nextID` sinyaldir. Bir sinyal bir değer tutar ve onu neyin okuduğunu izler: `items` değiştiğinde yalnızca onu okuyan metin ve satırlar güncellenir. `core.NewSignal` değerleri `==` ile karşılaştırır; bu yüzden bir dilim, eşitlik işlevi olmadan `core.NewSignalFunc` kullanır.
+- **Durumu sinyaller tutar.** `items`, `draft` ve `nextID` sinyaldir. Biri değişince yalnızca onu okuyan kısım güncellenir. Bir dilim `core.NewSignalFunc` gerektirir, çünkü `core.NewSignal` `==` ile karşılaştırır.
+- **Güncellemeler yeni bir dilim oluşturur.** `items.Update` yeni bir dilim döndürür ve her görevin `id`'si satırının `Key`'idir; böylece satırlar öğeleriyle birlikte kalır.
+- **Görünümler flexbox ile yerleşir.** Kök `core.View`, `FlexGrow: 1` ile pencereyi doldurur; giriş satırı `Direction: core.Row` ayarlar.
+- **Giriş alanı denetimlidir.** `draft.Get` değeridir ve `draft.Set` her değişikliği alır. `OnSubmit`, Return ile görevi ekler.
+- **Liste yalnızca görünen satırları oluşturur.** `core.List` `Count`'u sorar ve satırları kaydırıldıkça oluşturur. Hiç satır yoksa `Empty` görünür.
+- **Görünümü `ui` verir.** Denetimleri açık veya koyu temayı izler. `ui.ColorsOf(cx)`, uygulamanın kendi çizdiği şeyler için aynı renkleri verir.
 
-**Güncellemeler dilimi değiştirir.** `items.Update` yeni bir dilim döndürür; bu yüzden ekranda neyin kalacağına listenin kimliği ve satır anahtarları karar verir. `nextID` her yapılacak öğeye bir kimlik verir ve `core.List`'in `Key`'i onu kullanır; kararlı bir anahtar olmasaydı satırlar hücrelerini başka öğeler için yeniden kullanırdı.
+## Test etmek
 
-**Ekran bir kutu ağacıdır.** `Root`, dolgu, boşluk ve güvenli alanın iç boşluklarına sahip bir `core.View` döndürür. `FlexGrow: 1` ve `FlexShrink: core.Shrink(1)` onun pencereyi doldurmasını ve fazlasını almamasını sağlar; böylece uzun bir liste onu pencerenin kenarının ötesine uzatmak yerine içinde kaydırılır. Giriş satırı `Direction: core.Row` ayarlar; geri kalan her şey varsayılan sütundur.
-
-**Giriş denetimlidir.** `draft.Get` alanın değeridir ve `draft.Set` her değişikliği alır. `OnSubmit` Return tuşuna basıldığında bir görev ekler, `add` ise taslağı temizler; böylece alan kendiliğinden boşalır.
-
-**Liste yalnızca görüneni oluşturur.** `core.List`, `Count` kadar satır ister ve bir satırı yalnızca ekrana yaklaştığında oluşturur. `Empty` hiç öğe yokken gösterilir; her satırın onay kutusu ve silme düğmesi kendi yapılacak öğesinin kimliğini taşır, böylece bir basış liste değiştikten sonra da doğru öğeyi bulur.
-
-**Görünüm `ui`'ındır.** `ui.Text`, `ui.Input`, `ui.Button`, `ui.Checkbox` ve `ui.IconButton` renklerini temadan alır ve açık ile koyu modu otomatik olarak izler. `ui.ColorsOf(cx)` uygulamanın kendisinin çizdiği parçalar için renkleri verir ve bir `StyleFunc` tema değişikliğini yerinde izler.
-
-## Test edin
-
-Oluşturulan test sayacın düğmesine basar; bu yüzden `app_test.go` dosyasını yapılacaklar uygulamasının bir testiyle değiştirin:
+`app_test.go` dosyasını şununla değiştirin:
 
 ```go
 package main
@@ -186,27 +178,22 @@ func TestAddCompleteAndDelete(t *testing.T) {
 }
 ```
 
-Test uygulamayı başsız (headless) başlatır, öğeleri metinlerine veya test kimliklerine göre bulur ve bir kullanıcının yapacağı gibi davranır. Şununla çalıştırın:
-
 ```sh
-go tool nsgo test
+nsgo test
 ```
 
-`TestMain`, testler bir hedefte çalıştığında ana iş parçacığını platforma verir ve `go tool nsgo test -target ios_simulator` aynı testi simülatörde, simülatörün yerel girdisiyle çalıştırır.
+Test, uygulamayı pencere olmadan çalıştırır, öğeleri metin veya test kimliğiyle bulur ve bir kullanıcı gibi davranır. `nsgo test -target ios_simulator` onu simülatörde çalıştırır.
 
-## Yayınlayın
+## Yayınlamak
 
 ```sh
-go tool nsgo build
+nsgo build
 ```
 
-`build`, `nsgo.yaml`'ın listelediği her hedef için `dist/<name>-<version>-<target>` içine bir sürüm paketi yazar: bir `.app`, bir `.ipa`, bir `.apk`, Windows'un ve Linux'un dizinleri ya da bir web sitesi. Dağıtılacak her şey ayrıca `dist/releases` içine de düşer: disk görüntüsü, kurulum programı, Debian ve Arch paketleri, IPA'lar, APK'lar, site, mini programlar ve uygulamayı GitHub sürümlerinizden kuran betikler. [Derleme ve dağıtım](../building/index.md) yükleyicileri, imzalama ve noterlemeyi, yayınlamayı, simgeleri, widget'ları, App Clip'leri ve App Store'u kapsar.
+Bu, `nsgo.yaml` içindeki her hedef için `dist/` altına bir sürüm derler. Yükleyiciler, imzalama ve mağazalar için [Derleme](../building/index.md) bölümüne bakın.
 
 ## Sonraki adımlar
 
-- [Örnek: Bir not uygulaması](notes.md) ve [Örnek: Popüler GitHub depoları](repos.md): adım adım iki uygulama daha.
-- [Bileşenler ve durum](../components.md): öğeler, bileşenler, sinyaller ve bölgeler daha ayrıntılı olarak.
-- [Yerleşim](../layout.md) ve [Stiller ve temalar](../styles.md): ekranın yapısı ve görünümü.
-- [Listeler ve kaydırma](../lists.md): uzun listeler, yapışkan başlıklar ve daha fazlasını yükleme.
-- [Test etme](../testing.md): denetimleri bulun, onlara basın ve ekran görüntüsü alın.
-- [Gömme](../embedding.md): uygulamayı başka bir uygulamanın içine yerleştirin.
+- [Not uygulaması](notes.md) ve [popüler GitHub depoları](repos.md): iki uygulama daha.
+- [Bileşenler ve durum](../components.md), [yerleşim](../layout.md) ve [stiller](../styles.md).
+- [Test](../testing.md).

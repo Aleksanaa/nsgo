@@ -1,11 +1,13 @@
 ---
 title: Terminal
-description: Bir terminal ızgarasında bir program çalıştırın veya uzak bir oturum gösterin.
+description: Bir terminalde program çalıştırın veya uzak bir oturum gösterin.
 group: Temel kavramlar
-order: 93
+order: 35
 ---
 
-`base/terminal` bir oturum (`Terminal`) ve onun `View`'ını sağlar. Masaüstleri yerel programlar çalıştırır; iOS ve tarayıcılar, uzak bir programa bağlı bir `io.ReadWriteCloser` olan `Options.Conn`'u kullanır. Oturumun sahibi uygulamadır ve iş bittiğinde onu kapatır.
+## Bir oturum
+
+`base/terminal` bir terminal oturumu çalıştırır ve gösterir; `ui/terminal`, `ui` görünümünü, bir bağlam menüsünü ve dokunmatik tuş çubuğunu ekler. Oturumu uygulama oluşturur ve kapatır.
 
 ```go
 t, err := terminal.New(terminal.Options{CursorBlink: true})
@@ -20,33 +22,24 @@ return terminal.View{
 }
 ```
 
-`Options.Cursor` varsayılan blok, çubuk veya alt çizgi imlecini seçer. `CursorBlink` varsayılan yanıp sönmeyi etkinleştirir; sıfır değeri imleci sabit tutar. Programlar şekli ve yanıp sönmeyi DECSCUSR veya DEC modu 12 aracılığıyla geçersiz kılar. Odakta olmayan bir imleç içi boş ve sabittir; birleştirme (composition) ve azaltılmış hareket de imleci sabit tutar. Yanıp sönmeyi, terminal metni motor tarafından yeniden çizilmeden platformun animasyon saati yürütür.
+- Masaüstünde yerel bir program çalışır; seçmek için `Command`'ı ayarlayın.
+- Telefonlar ve tarayıcılar, WebSocket bağdaştırıcısı gibi bir `io.ReadWriteCloser` olan `Options.Conn` üzerinden uzak bir programa bağlanır.
+- Tarayıcı derlemesi libghostty-vt'yi WebAssembly olarak gömer; kurulacak bir şey yoktur.
 
-`View.Font`, `Theme` ve `DarkTheme` yazı tipini ve paleti ayarlar. Izgara, Unicode kutu çizim ve blok karakterlerini ve U+E0B0–U+E0B7 Powerline ayırıcılarını kendisi çizer ve bitişik hücreleri cihaz piksellerine hizalar. Diğer metinler platform yazı tiplerini ve bunların yedeklerini kullanır.
+## Görünüm
 
-`MinimumContrast`, ters renkler, soluk metin ve seçim dahil olmak üzere sıradan metnin gerçek hücre arka planına karşı kontrastını artırır. 1–21 arası değerler WCAG'nin kontrast oranını kullanır; sıfır renkleri korur. Grafikler ve emojiler renklerini korur. `Transparent` ile kontrast yine de terminalin yapılandırılmış arka planını kullanır.
+- `Font`, `Theme` ve `DarkTheme` yazı tipini ve renkleri ayarlar.
+- `MinimumContrast: 4.5` metni her arka planda okunur tutar.
+- `Padding` ve `PaddingColor` ızgaranın çevresindeki boşluğu ayarlar.
+- `Options.Cursor` ve `CursorBlink` imleci ayarlar.
 
-`Padding`, ızgaranın dışında nokta cinsinden boşluk bırakır. `PaddingColor` bu boşluğun arka planını seçer:
+## Arama
 
-| Değer | Davranış |
-| --- | --- |
-| `PaddingBackground` | OSC 11 değişiklikleri dahil terminal arka planı |
-| `PaddingExtend` | En yakın hücrenin arka planı; birincil ekranda, istem (prompt) satırlarının, Powerline satırlarının veya varsayılan arka planlı bir hücre içeren satırların yanında üst/alt genişletmeyi bastırır |
-| `PaddingExtendAlways` | Bu istisnalar olmadan her kenarı genişletir |
+`Search(text)` eşleşmeleri vurgular, `SearchNext` ve `SearchPrevious` aralarında gezinir, `EndSearch` onları temizler.
 
-## Tarayıcıda
+## Tuşlar ve yakınlaştırma
 
-Uygulama, sabitlenmiş libghostty-vt WebAssembly modülünü gömer ve aynı terminal görünümünü ve giriş yolunu çalıştırır. Uygulamayı derlemek için Zig, yerel kütüphane kurulumu veya çalışma zamanında indirme gerekmez.
-
-Tarayıcının WebSocket'ini `io.ReadWriteCloser`'a uyarlayın: ikili baytlar gönderin ve gelen mesajları bir akış olarak birleştirin veya bölün. Kimlik doğrulama, yeniden bağlanma ve her türlü yeniden boyutlandırma/denetim mesajları uygulamanın ve sunucusunun sorumluluğundadır; NSGo terminal baytlarını tüketir. [Tarayıcı kabul fikstürü](https://github.com/nsgo-dev/nsgo/blob/main/internal/testhost/testdata/terminalweb/socket_js_test.go), kapatma işlemeyle birlikte eksiksiz bir bayt akışı bağdaştırıcısını gösterir.
-
-## Eylemler ve yakınlaştırma
-
-`View.Keybinds`, varsayılanları `Keybind{Key, Action, Amount}` ile geçersiz kılar. Tuşlar `Scope.OnKey` ile aynı adları kullanır; örneğin `mod+=` veya `ctrl+shift+c`. Sonraki girdiler kazanır. Bağlamalar, bu terminalin girişi odaktayken ve hiçbir giriş yöntemi birleştirme yapmıyorken çalışır.
-
-Eylemler `CopyToClipboard`, `PasteFromClipboard`, `SelectAll`, `ClearScreen`, `IncreaseFontSize`, `DecreaseFontSize`, `ResetFontSize`, `SetFontSize` ve `Ignore`'dur. Pencere ve sekme eylemleri uygulamanın tuş haritasına aittir. `Ignore` bir tuşu programa göndermeden tüketir.
-
-Varsayılan olarak `mod+=` ve `mod+shift+=` yazı tipini bir punto büyütür, `mod+-` küçültür ve `mod+0` `View.Font.Size` değerine (ayarlanmamışsa 13) sıfırlar. `Amount`, büyütme/küçültme için adımı (sıfırsa bir) veya `SetFontSize` için boyutu ayarlar. Boyutlar 1–255 punto aralığına sıkıştırılır; sonlu olmayan istekler yok sayılır. Yakınlaştırma oturumu ve dış görünümü korur, ızgaranın satır ve sütunlarını günceller ve programı yeniden boyutlandırır.
+`Keybinds` kısayolları değiştirir. Varsayılan olarak `mod+=` ve `mod+-` yakınlaştırır, `mod+0` sıfırlar.
 
 ```go
 ref := &terminal.Ref{}
@@ -59,17 +52,15 @@ view := terminal.View{
 }
 ```
 
-`Ref.FontSize()` onu görüntüleyen denetimler için izlenir; `Ref.SetFontSize(size)` ve `Ref.Perform(action, amount)` olay işleyicilerinin yaptığı gibi uygulamanın motorunda çalışır. `Perform` bir eylemin kullanılabilir olup olmadığını bildirir. Bağlanmamış (unmounted) bir ref sıfır boyut döndürür ve eylemleri reddeder.
+`Ref.SetFontSize` ve `Ref.Perform`, uygulamanın kendi denetimlerinden eylem çalıştırır.
 
-## Bağlam menüsü
+## Fare ve menüler
 
-İkincil bir tıklama, yerelleştirilmiş Kopyala, Yapıştır, Tümünü Seç ve Temizle öğeleriyle stilsiz bir `base.ContextMenu` açar. Kopyala bir seçim gerektirir. Temizle, istemin üstündeki içeriği kaldırır ve alternatif ekranda devre dışıdır. Dokunmatik ekranlar bağlam menüsünün uzun basma sunumunu kullanır. Yüzeyi `MenuClass`/`MenuStyle` ile, öğeleri ise `MenuItemClass`/`MenuItemStyle` ile stillendirin.
+- Fareyi isteyen programlar tıklamaları ve sürüklemeleri alır; Shift yine seçim yapar. false döndüren bir `MouseReporting` fareyi seçim için tutar.
+- Sağ tıklama Kopyala, Yapıştır, Tümünü Seç ve Temizle'yi açar. `RightClickAction` bunu değiştirir.
+- Programlar Kitty protokolüyle görsel gösterebilir; `Options.ImageLimit` belleklerini sınırlar.
 
-`RightClickAction`'ı `RightClickPaste`, `RightClickCopy`, `RightClickCopyOrPaste` (bir seçimi kopyala, aksi halde yapıştır) veya `RightClickIgnore` olarak ayarlayın. Ignore olayı çevreleyen bir uygulama menüsüne bırakır; ref'in eylemlerini çağıran stillendirilmiş bir `ui.ContextMenu` sağlarken bunu kullanın.
+## Bağlantılar ve pano
 
-## Fare raporları
-
-Fare izlemeyi etkinleştiren programlar, istenen basmaları, bırakmaları, sürüklemeleri ve üzerine gelmeleri, libghostty-vt tarafından seçtikleri protokolde kodlanmış olarak alır. Shift, seçim için tıklama ve sürükleme yakalamasını atlar. `View.MouseReporting` isteğe bağlı reaktif bir `func() bool`'dur ve nil olduğunda true'dur; bir program yakalama istese bile fare seçimini ve yerel geri kaydırma (scrollback) kaydırmasını korumak için false döndürün. Raporlama etkinken, bir programın sağ tıklaması çevreleyen bir bağlam menüsüne göre önceliklidir.
-
-Alternatif ekranda, alternatif kaydırma modu etkin ve fare izlemesi istenmemişken, dikey tekerlek girişi normal veya uygulama imleç tuşu modunu izleyerek imleç tuşlarına dönüşür. `MouseScrollMultiplier{Precision: 1, Discrete: 3}`, dokunmatik yüzeyler ve tekerlekler için varsayılan rapor sayılarını ayarlar; sıfır bu varsayılanları kullanır ve pozitif değerler 0.01–10,000 aralığına sıkıştırılır. Kesirli giriş, tam bir adım kullanılabilir olana kadar birikir. Normal geri kaydırma, platformun yerel kaydırmasını ve eylemsizliğini korur.
-
+- Command-tık (Windows ve Linux'ta Control-tık) URL'leri ve yerel dosya yollarını açar.
+- Programlar, `AllowClipboardRead` ve `AllowClipboardWrite` izin vermedikçe panoyu okuyamaz veya yazamaz.

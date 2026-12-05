@@ -1,13 +1,15 @@
 ---
 title: Widgets
-description: Die Views der App auf dem Home-Bildschirm und dem Sperrbildschirm von iPhones und iPads sowie auf dem Schreibtisch des Mac anzeigen.
+description: Die Views der App auf dem Home-Bildschirm, dem Sperrbildschirm, dem Mac-Schreibtisch und dem Android-Launcher zeigen.
 group: Plattformfunktionen
-order: 76
+order: 74
 ---
+
+Widgets zeigen einen Blick auf die App, ob sie läuft oder nicht, auf iPhone, iPad, Mac und Android.
 
 ## Eine Widget-Art
 
-Widgets zeigen einen Blick auf die App, ob sie läuft oder nicht: auf dem Home-Bildschirm und dem Sperrbildschirm von iPhones und iPads, auf dem Schreibtisch des Mac und in der Mitteilungszentrale sowie im Launcher von Android. Eine Art ist ein Widget, das die Galerie des Systems anbietet, mit den Familien, in denen es erhältlich ist:
+Deklariere jede Art in `nsgo.yaml`:
 
 ```yaml
 widgets:
@@ -18,15 +20,13 @@ widgets:
 # apple: { app_group: group.dev.example.hello }  # the shared App Group, group.<id> by default
 ```
 
-Auf Apple-Plattformen zeichnet es eine Widget-Erweiterung, die `build` und `dev` mit Xcodes Swift-Compiler kompilieren ([Bauen und ausliefern](building/integration.md#widgets-und-live-aktivitäten)). Unter Android zeichnet die vorgebaute Java-Laufzeit dieselbe Zeitachse als App-Widgets. Beide zeigen den veröffentlichten Inhalt weiter an, wenn die App beendet wird.
+`build` kompiliert die Apple-Widget-Erweiterung mit dem Swift-Compiler von Xcode; Android zeichnet denselben Inhalt als App Widgets. `name` und `description` können Katalogschlüssel sein, um sie zu übersetzen.
 
-Für einen Mac-App-Store-Build in der Sandbox setzen Sie `apple.app_group` und liefern macOS-Provisioning-Profile über `sign.macos_profile` und `sign.widgets_profile`. Sowohl die App als auch `<id>.widgets` müssen zum selben Team gehören und für diese Gruppe berechtigt sein. Zeitachsen und Bilder liegen in ihrem gemeinsamen Container; direkte und Entwicklungs-Builds für macOS behalten ihren bisherigen Ort im Home-Verzeichnis. [Store-Signierung](building/stores.md) beschreibt die Build-Optionen.
+Ein Mac-App-Store-Build braucht `apple.app_group` und die Profile `sign.macos_profile` und `sign.widgets_profile` ([Stores](building/stores.md)).
 
-`name` und `description` können Nachrichten in den Katalogen der App benennen. In diesem Fall verwenden die Widget-Galerie und der Platzhalter die Sprache der Nutzerin bzw. des Nutzers und greifen auf den Text des Quellkatalogs zurück, wenn eine Übersetzung fehlt. Ein Wert, der kein Katalogschlüssel ist, wird wörtlich angezeigt.
+## Eine Zeitleiste
 
-## Eine Zeitachse
-
-`widget.Update` schreibt, was die Widgets einer Art von nun an zeigen, als Zeitachse aus Einträgen: Das System zeigt den Eintrag, dessen Datum zuletzt verstrichen ist, und dann jeden späteren zu seinem Datum, ohne die App. Ein `Date` mit Nullwert bedeutet jetzt. Ohne Einträge zeigen die Widgets den Namen und die Beschreibung der Art. Auf Apple-Plattformen aktualisiert eine App im Vordergrund ihre Widgets so oft sie will, eine im Hintergrund einige Dutzend Mal am Tag.
+`widget.Update` legt fest, was eine Art zeigt, als Einträge, zwischen denen das System zu ihren Daten wechselt, ohne die App:
 
 ```go
 err := widget.Update("counter", widget.Entry{
@@ -37,11 +37,14 @@ err := widget.Update("counter", widget.Entry{
 })
 ```
 
-`Entry.Families` zeigt einer Familie anstelle von `Entry.View` eine eigene View, `Entry.Background` füllt das Widget dahinter aus, über die Ränder hinaus, die das System freihält, und `Entry.URL` wird mit der App geöffnet, wenn das Widget angetippt wird. `widget.Update` meldet `widget.ErrNoWidgets` in einer App, die ohne Widgets gebaut wurde, und `widget.ErrUnsupported` außerhalb von macOS, iOS und Android; `widget.Available` sagt vor einem Schreibvorgang, welcher Fall vorliegt. Es kann auf jeder Goroutine laufen, auch vor `nsgo.Run`.
+- Ein `Date` mit Nullwert bedeutet jetzt.
+- `Entry.Families` gibt einer Familie eine eigene View; `Entry.URL` öffnet die App beim Tippen.
+- Im Hintergrund erlaubt iOS einige Dutzend Updates pro Tag.
+- `widget.Available` sagt, ob Widgets funktionieren; es kann vor `nsgo.Run` laufen.
 
 ## Views
 
-Die Views eines Widgets sind keine Elemente von core: Sie werden wie in SwiftUI angeordnet – eine View ist so groß wie ihr Inhalt, sofern `Style` sie nicht dimensioniert oder füllen lässt, und ein Container zentriert seinen Inhalt, sofern `AlignItems` und `Justify` nichts anderes vorgeben. `Text`, `Symbol` und `Image` – aus Bytes oder aus einer Datei, die `Update` liest – zeigen Inhalte an; `Column`, `Row`, `Stack`, `Spacer` und `Divider` ordnen sie an; `Rectangle`, `Progress` und `Gauge` zeichnen; und `Date` zeigt eine Zeit in den Formaten des Systems, die `Relative`, `Offset` und `Timer` selbstständig weiterzählen lassen, ohne einen Eintrag für jede Sekunde.
+Widget-Views ordnen sich wie in SwiftUI an: `Text`, `Symbol`, `Image`, `Column`, `Row`, `Stack`, `Spacer`, `Divider`, `Rectangle`, `Progress`, `Gauge` und `Date`, dessen Formate `Timer` und `Relative` von selbst zählen:
 
 ```go
 widget.Entry{
@@ -53,11 +56,11 @@ widget.Entry{
 }
 ```
 
-`Style` akzeptiert einen Abstand, Padding, eine Größe oder Füllung, Ausrichtung, einen Hintergrund mit abgerundeten Ecken, die Textstile des Systems oder eine Schriftgröße, -stärke, -gestaltung und -variante, Zeilenbegrenzungen, einen `Link`, der mit der App geöffnet wird, und `Accented`, das eine View zu denen hinzufügt, die das System einfärbt. `widget.Primary`, `Secondary` und `Accent` folgen dem Erscheinungsbild, und `RGB` und `RGBA` nehmen mit `Dark` eine andere Farbe im Dunkelmodus an.
+`widget.Primary`, `Secondary` und `Accent` folgen dem Erscheinungsbild.
 
 ## Buttons
 
-`widget.Button` führt ab iOS 17 und macOS 14 `widget.OnAction` aus, ohne die App zu öffnen. Ältere Systeme zeigen nur seine Kinder. Registrieren Sie den Handler in `main`, vor `nsgo.Run`: Das System kann die App ohne ihre Views im Hintergrund starten. Ein Widget-Druck hat `Activity == nil`; seine `Action` ist der Wert des Buttons.
+`widget.Button` führt `widget.OnAction` aus, ohne die App zu öffnen, auf iOS 17 und macOS 14 und neuer. Registriere den Handler in `main`, vor `nsgo.Run`, und rufe `widget.Update` auf, bevor er zurückkehrt:
 
 ```go
 widget.Button{Action: "refresh", Children: []widget.View{
@@ -65,20 +68,6 @@ widget.Button{Action: "refresh", Children: []widget.View{
 }}
 ```
 
-Behandeln Sie die Aktion und rufen Sie `widget.Update` auf, bevor der Handler zurückkehrt, damit das automatische Neuladen der Zeitachse durch das System das Ergebnis sieht. Der Handler läuft außerhalb der Goroutine der Views; verwenden Sie `core.Scope.Post`, um Views zu ändern. Dies nutzt denselben Handler und denselben Intent wie [Live-Aktivitäten](live-activities.md) und benötigt nur `widgets` in `nsgo.yaml`, ohne `live_activities`.
-
 ## Android
 
-Fügen Sie das Widget über die Widget-Auswahl des Launchers hinzu und ändern Sie dort seine Größe. Der Renderer wählt anhand seiner Abmessungen eine zulässige Familie: small unter 240 Punkten in beiden Dimensionen, medium ab 240 in der Breite, large ab 240 in der Höhe und extra-large ab 500 in der Breite; ist diese Familie nicht aufgeführt, verwendet er die erste aufgeführte Familie. `Entry.URL` und `Style.Link` öffnen die App über ein Schema, das sie in `url_schemes` deklariert. Ein Link auf einer verschachtelten View hat Vorrang vor dem Link ihres Containers.
-
-Künftige Einträge der Zeitachse verwenden die ungenauen Alarme von Android, die das System verzögern kann, solange die App im Hintergrund ist. Timer-Views verwenden native Chronometer und ticken ohne die App; sie berücksichtigen derzeit Größe und Farbe, während eigene Schriftstärke, Schriftgestaltung und Kursivstil noch Ziele sind. Relative Datumsangaben werden nach dem Zeitplan des Systems aktualisiert. Der generische Renderer unterstützt Text, Bilder, Layout, Formen, Balken, Ringe und eine Reihe gängiger Symbol-Glyphen; verwenden Sie `Image` für Grafiken, die auf beiden Plattformen übereinstimmen müssen. Beliebige SF-Symbol-Namen bleiben ein offenes Ziel für Android. Android-Widget-Provider werden für eigenständige APKs und AABs erzeugt; eingebettete Hosts erhalten keine.
-
-## Live-Aktivitäten
-
-Dieselbe Erweiterung zeichnet die Live-Aktivitäten der App auf dem Sperrbildschirm und in der Dynamic Island ([Live-Aktivitäten](live-activities.md)).
-
-## Weiter
-
-- [Live-Aktivitäten](live-activities.md): was die App verfolgt, während es geschieht.
-- [Mitteilungen](notifications.md): die Mitteilungen und Badges neben einem Widget.
-- [Bauen und ausliefern](building/index.md): die App Group, die die Erweiterung teilt.
+Der Launcher wählt eine Familie nach der Größe des Widgets. Links öffnen die App über ein Schema in `url_schemes`. Künftige Einträge können im Hintergrund verspätet ankommen. Nutze `Image` für Grafiken, da nur gängige Symbole gezeichnet werden. Eingebettete Hosts bekommen keine Widgets.

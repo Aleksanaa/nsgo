@@ -1,24 +1,99 @@
 ---
-title: ミニプログラムとミニゲーム
-description: Go アプリを WeChat、QQ、Alipay、Douyin のミニプログラムとミニゲームとしてビルドし、プレビュー・アップロードし、ホストの API を使う。
+title: ミニプログラム
+description: Go のアプリを WeChat、QQ、Alipay、Douyin のミニプログラムとして動かし、アップロードする。
 group: ビルドとリリース
-order: 39
+order: 89
 ---
 
+実験的です。ミニプログラムとして動くのは Go のアプリで、TSX のアプリは動きません。リアルタイムのゲームは[ミニゲーム](mini-games.md)としてビルドしてください。
+
+## 実行
+
 ```sh
-go tool nsgo build -target miniprogram_wechat -run
-go tool nsgo dev -target miniprogram_alipay
+nsgo dev -target miniprogram_wechat
 ```
 
-各ターゲットはプラットフォームの開発者ツール用プロジェクトを出力し（`dist/releases/miniprogram/<platform>` にも置かれます）、`-run` と `dev` がそれを開きます。`dev` は保存のたびに再ビルドし、ツールがリロードします。
+プラットフォームの開発者ツールでアプリを開き、保存すると再ビルドします。
 
-| ターゲット | プラットフォーム | ツール |
+| ターゲット | 開発者ツール |
+| --- | --- |
+| `miniprogram_wechat` | [WeChat DevTools](https://developers.weixin.qq.com/miniprogram/dev/devtools/download.html)。サービスポートを有効に（設定 → セキュリティ） |
+| `miniprogram_qq` | [QQ の開発者ツール](https://q.qq.com/wiki/tools/devtool/)、macOS |
+| `miniprogram_alipay` | [Mini Program Studio](https://opendocs.alipay.com/mini/ide/download)、macOS |
+| `miniprogram_douyin` | [Douyin の開発者ツール](https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/developer-instrument/download/developer-instrument-update-and-download)、macOS |
+
+`nsgo.yaml` にプラットフォームごとの AppID を書きます。なければ WeChat はテスト用の AppID でプレビューします。
+
+```yaml
+miniprogram:
+  appid: { wechat: wx0123456789abcdef, douyin: tt0123456789abcdef }
+```
+
+## 制限
+
+- **2 MB**：圧縮したアプリは 2 MB に収める必要があります。`base` で作った数画面のアプリは収まり、[`examples/gallery-miniprogram`](https://github.com/nsgo-dev/nsgo/tree/main/examples/gallery-miniprogram) がその例です。`ui` を使うアプリはまだ収まりません。`build` が知らせます。
+- **使えないもの**：Web ビュー、独自のネイティブコンポーネント、シェーダー、`gpu`。
+- **キャンバス**：QQ、Alipay、Douyin では変わるたびに画像として送るので、アニメーションはカクつきます。WeChat はアニメーションするキャンバスをそのまま描きます。
+- **WeChat でしか試していません**。Alipay では戻る操作、キーフレーム、キーボードの高さがまだ動きません。
+
+## 知っておくこと
+
+- プラットフォームのナビゲーションバーにアプリのタイトルが表示されます。`miniprogram.custom_navigation: true` でアプリがページ全体を使います。
+- Alipay と古い Douyin には安全な乱数源がなく、`Env.HasSecureRandom()` は false です。鍵やトークンはサーバーで作ってください。
+- WeChat で `Speak` を使うには、MP コンソールで WechatSI プラグイン（`wx069ba97219f66d99`）を有効にし、`miniprogram.wechat_speech_plugin: "0.3.5"` を設定します。
+
+## プレビューとアップロード
+
+WeChat と Douyin だけで、ミニプログラムと[ミニゲーム](mini-games.md)の両方に使えます。まずビルドします。
+
+```sh
+nsgo build -target miniprogram_wechat
+nsgo publish miniprogram -target miniprogram_wechat -check           # can this machine upload?
+nsgo publish miniprogram -target miniprogram_wechat -preview qr.png  # a preview QR code
+nsgo publish miniprogram -target miniprogram_wechat -version 1.2.0 -desc "New screens"  # upload for review
+```
+
+プラットフォームのツールをインストールし、一度サインインします。
+
+| プラットフォーム | インストール | サインイン |
 | --- | --- | --- |
-| `miniprogram_wechat` | WeChat | [WeChat DevTools](https://developers.weixin.qq.com/miniprogram/dev/devtools/download.html)（Settings > Security でサービスポートを有効化） |
-| `miniprogram_qq` | QQ | [QQ 開発者ツール](https://q.qq.com/wiki/tools/devtool/)（macOS） |
-| `miniprogram_alipay` | Alipay | [Alipay Mini Program Studio](https://opendocs.alipay.com/mini/ide/download)（macOS） |
-| `miniprogram_douyin` | Douyin および ByteDance の他アプリ | [Douyin 開発者ツール](https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/developer-instrument/download/developer-instrument-update-and-download)（macOS） |
+| WeChat | `npm i -g miniprogram-ci` | `NSGO_MINIPROGRAM_UPLOAD_KEY` をコードのアップロード鍵に（MP コンソール → 開発設定） |
+| WeChat（鍵なし） | — | WeChat DevTools にログイン |
+| Douyin のミニプログラム | `npm i -g tt-ide-cli` | `tma login` |
+| Douyin のミニゲーム | `npm i -g tt-minigame-ide-cli` | `tmg login` |
 
-`miniprogram.appid` には各プラットフォーム（`wechat`、`qq`、`alipay`、`douyin`）のミニプログラム AppID を設定します。設定しない場合、WeChat DevTools ではゲスト AppID でプレビューされ、他のツールでは AppID の入力を求められます。WeChat では `-run` および `dev` の各再ビルド時に CLI 経由でプロジェクトを閉じて自動的に開き直すため、DevTools が新しいファイルをコンパイルします。この動作は DevTools 2.01.2510290 で確認されています。プラットフォームのナビゲーションバーにはアプリのタイトルが表示され、`custom_navigation` を有効にするとアプリがページ全体を満たし、セーフエリアによってメニューボタンとの重なりが回避されます。アプリは `Env.Simulated` が true の状態でスマートフォンの OS を読み取ります（`--nsgo-os` を指定した Web と同様）。システムヘッダーが置き換わらないため、スタックの各ページには独自の `Header` が表示されます。QQ、Alipay、Douyin はそれぞれのツール上での実機／ツール検証がまだ済んでおらず、Alipay はまだアプリ経由の戻る操作、キーフレーム、キーボードの高さに対応していません。
+AppID は `nsgo.yaml` から取り、`NSGO_MINIPROGRAM_APP_ID` で上書きできます。WeChat がこのマシンの IP を拒否すると、鍵の許可リストに加えるアドレスがエラーに出ます。
 
-ミニプログラムは実験的機能です。ミニプログラムでは Go アプリのみが動作します。また各プラットフォームが圧縮済みモジュールサイズを 2 MB に制限しているため、`examples/gallery-miniprogram` のように `base` を使った数画面のアプリは収まりますが、`ui` のコントロールを使ったアプリはまだ収まらず、収まらない場合は `build` がその旨を通知します。シェーダーは描画されず、WebView、動画、ネイティブコンポーネント、アプリのフォントファイルもまだ表示されません。
+## ミニプログラムとミニゲームのホスト API
+
+`miniprogram` パッケージは WeChat と Douyin の共有、広告、決済、購読メッセージ、友達ランキング、ゲームクラブのボタンを呼びます。ほかでは呼び出しは `miniprogram.ErrUnsupported` を返します。
+
+```go
+miniprogram.OnShareRequest(cx, func() miniprogram.ShareCard {
+	return miniprogram.ShareCard{Title: "Beat level " + level.Get(), Query: "level=" + level.Get()}
+})
+
+ad := miniprogram.NewRewardedAd(cx, "adunit-0123456789")
+ad.OnClose(func(completed bool) {
+	if completed {
+		coins.Set(coins.Get() + 10)
+	}
+})
+ad.Show(nil)
+```
+
+| API | WeChat ミニゲーム | WeChat ミニプログラム | Douyin ミニゲーム | Douyin ミニプログラム |
+| --- | --- | --- | --- | --- |
+| `LaunchOptions`, `OnShow`, `OnShareRequest`, `ShowShareMenu` | ✓ | ✓ | ✓ | ✓ |
+| `Share` | ✓ | | ✓ | |
+| `ShareTicketInfo` | ✓ | ✓ | | |
+| `SetCloudStorage`, `ShowRanking` | ✓ | | ✓ | |
+| `NewRewardedAd`, `NewInterstitialAd` | ✓ | ✓ | ✓ | |
+| `NewBannerAd` | ✓ | | ✓ | |
+| `RequestPayment`, `RequestSubscribeMessage` | ✓ | ✓ | ✓ | |
+| `NewGameClubButton` | ✓ | | | |
+
+- **共有**：共有メニューは `OnShareRequest` が返すカードを共有し、カードはその `Query` でアプリを開き、`LaunchOptions` と `OnShow` で読めます。
+- **決済**：`RequestPayment` のフィールドはアプリのサーバーが署名します。提供する前にサーバーで注文を確かめてください。
+- **友達ランキング**：[ミニゲーム](mini-games.md#友達ランキング)を参照してください。
+- **プラットフォームの判定**：`miniprogram.Current()` は、ミニプログラムかミニゲームか、どのプラットフォームかを返します。アプリ外へのリンクなど、審査で拒否されるものを隠すのに使います。

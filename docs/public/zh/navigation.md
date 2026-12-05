@@ -1,15 +1,13 @@
 ---
 title: 导航
-description: 原生导航栈、系统标题栏、模态、菜单和标签栏。
+description: 导航栈、标题栏、模态框、菜单和标签栏。
 group: 核心概念
-order: 86
+order: 27
 ---
 
 ## 导航栈
 
-`base.NewNav` 保存一种路由类型的栈：`Push` 添加页面，`Pop` 移除顶部页面，`PopToRoot` 回到第一页，`Replace` 替换顶部页面。它的 `Stack` 把每个路由渲染成一页，顶部页面显示时，下面的页面保持挂载和状态。`ui.NavPage` 给每页加上 `ui` 的背景和一个 `ui.NavHeader`，包含标题、返回按钮和其他按钮。
-
-watchOS 没有系统的导航栏、标签栏和开关，所以在那里 `ui.NavPage` 会在页面上方绘制它的 `ui.NavHeader`（包括返回按钮），`ui.TabShell` 绘制自己的标签栏，`ui.SwitchSystem` 使用 `ui` 自己的开关。
+`base.NewNav` 保存一个页面栈：`Push` 打开页面，`Pop` 返回，`PopToRoot` 回到第一页，`Replace` 替换顶部页面。下面的页面保持挂载并保留状态。`ui.NavPage` 给页面加上背景和 `ui.NavHeader`。
 
 ```go
 nav := base.NewNav(cx, "inbox")
@@ -27,23 +25,20 @@ return nav.Stack(core.Style{FlexGrow: 1}, func(cx *core.Scope, route string, dep
 })
 ```
 
-在 iOS 和 Android 上，平台根据页面标题和标题栏的按钮绘制系统标题栏，带返回按钮和转场；在 macOS、Windows、Linux 和 Web 上由 `ui` 绘制。
+在 iOS 和 Android 上，标题栏、返回按钮和转场由系统绘制；其他平台由 `ui` 绘制。
 
-Android 使用 Material 3 顶部应用栏。普通应用栏高 64 dp，标题为 22 sp。`HeaderLargeTitle` 会给出高 152 dp、标题为 28 sp 的大标题栏，页面顶部的滚动视图把内容滚到它下面时收缩成普通应用栏，内容回到顶部时展开。
+- 页面自己的 `Header` 替换标题，比如放一个搜索框。
+- `HeaderLargeTitle` 显示大标题，页面滚动时收起。
+- `HeaderTitleStyle` 设置标题字体。
+- `cx.OnBackPress` 在返回前运行，用于处理未保存的修改。`NoPopOnSwipe` 关闭 iOS 的滑动返回。
 
-给页面设置自己的 `Header` 即可取代 `ui.NavHeader`。在 iOS 和 Android 上，它成为系统标题栏的标题视图，取代 `HeaderTitle`，旁边保留页面的 `HeaderLeft`、`HeaderRight` 和返回按钮；当其中的搜索框等视图伸展或使用百分比宽度时，它会填满两端之间的空间，否则按内容大小显示。在其他平台上，它绘制在内容上方。`ui.NavHeader.Scroll` 仍然把 iOS 和 Android 页面的滚动连接到标题栏的模糊效果。
+## 全屏
 
-`NoPopOnBack` 在按下返回时保留页面，`OnBackPress` 听到返回，`NoPopOnSwipe` 关闭 iOS 的边缘滑动返回。`cx.OnBackPress(func() bool)` 在栈之前给应用一个处理器，用于未保存的更改。`OnDismiss` 报告用户已经弹出页面，栈会把页面移除。
+`mobile.Immersive(cx, true)` 在手机上隐藏系统栏，`false` 恢复。页面或对话框可以在显示期间用 `StatusBar: core.StatusBarSetting{Immersive: core.ToggleOn}` 请求全屏。
 
-## 沉浸式全屏
+## 模态框
 
-调用 `mobile.Immersive(cx, true)` 为窗口请求全屏，调用 `mobile.Immersive(cx, false)` 恢复窗口原有的系统栏设置。页面或对话框可设置 `StatusBar: core.StatusBarSetting{Immersive: core.ToggleOn}`，在显示期间请求全屏。
-
-在 Android 上，从屏幕边缘滑动可短暂显示状态栏和导航栏。在 HarmonyOS 上，窗口请求系统隐藏状态栏、三键导航栏和底部导航条。在 iOS 上，状态栏隐藏，底部主屏幕指示条的隐藏和显示由 UIKit 决定。`cx.Env().SafeArea()` 继续报告系统提供的边距，包括屏幕开孔占用的区域。在 HarmonyOS 上使用三键导航且横屏时，系统把按钮占用的区域报告在底边，按钮却画在侧边，因此安全区可能在底部留出空间，而按钮盖住侧边的内容。
-
-## 模态
-
-`ui.Dialog` 在变暗的应用上显示一个表面，在触摸屏上从底部出现；`ui.Sheet` 从底部显示面板。除非另有设置，Escape 和点击背景都会关闭它们。
+`ui.Dialog` 在应用上方显示一个界面；`ui.Sheet` 从底部滑出一个面板。两者都在按 Esc 或点击外部时关闭。
 
 ```go
 ui.Dialog{
@@ -59,11 +54,11 @@ ui.Dialog{
 }
 ```
 
-`ui.AlertDialog` 请用户确认，`cx.ShowAlert` 显示系统自己的警告框或操作表（[对话框](ui/dialog.md)）。
+`ui.AlertDialog` 请用户确认，`cx.ShowAlert` 显示系统的提醒框（[对话框](ui/dialog.md)）。
 
 ## 菜单
 
-`ui.Menu` 从一个按钮打开 `ui.MenuItem`：在按钮旁，或在 `Presentation` 要求时作为底部 sheet，在任何设备上都一样。`ui.ContextMenu` 用右键或长按做同样的事，`ui.Popover`、`ui.HoverCard` 和 `ui.Tooltip` 显示其他锚定内容。
+`ui.Menu` 从按钮打开菜单项。`ui.ContextMenu` 在右键或长按时打开。`ui.Popover`、`ui.HoverCard` 和 `ui.Tooltip` 在控件旁显示其他内容。
 
 ```go
 ui.Menu{Trigger: ui.Button{Text: "操作", Variant: ui.ButtonSecondary}, Children: []core.Node{
@@ -73,7 +68,7 @@ ui.Menu{Trigger: ui.Button{Text: "操作", Variant: ui.ButtonSecondary}, Childre
 }}
 ```
 
-`ui.Popover` 的触发器保留它的 `Disabled`，提示仍会显示；弹出框的 `OnPress` 会在一次将要打开它的按下时先被调用，返回 false 则保持关闭，适合只在某些状态下先确认的操作。
+弹出框的 `OnPress` 返回 false 时保持关闭，适合只在某些情况下先询问的操作：
 
 ```go
 ui.Popover{Trigger: ui.Button{Text: "发布", Disabled: nothingToShip}, OnPress: func() bool {
@@ -84,13 +79,12 @@ ui.Popover{Trigger: ui.Button{Text: "发布", Disabled: nothingToShip}, OnPress:
 }, Children: []core.Node{confirmShip}}
 ```
 
-## 标签页
+## 标签
 
-`ui.Tabs[T]` 是分段控件或标签列表，指示器会滑到选中的选项；`TabStyle` 合并到每个标签的样式上，其中的 `Selected` 合并到选中标签的样式上，`IndicatorStyle` 合并到指示器的样式上。下划线标签可以设置 `IndicatorColor`，并用 `IndicatorFit: TabsIndicatorContent` 让线条适配标签内容。`ui.Sidebar` 为桌面侧边栏保存分组和行，`ui.TabShell` 在所有窗口宽度下都将顶层分区放在标签栏旁（默认在底部，可通过 `Edge` / `EdgeFunc` 设为前侧或后侧纵向排列，或用 `mobile.TabBarAutomatic` 跟随 `cx.Env().VerticalBarEdge()`）。每个标签有 `SystemIcon` 或 SVG `Icon` 时使用系统标签栏（iOS 上任意一侧，Android 上仅在底部），`SystemIcon` 找不到对应的 iOS SF Symbol 或 Android drawable 时显示 SVG；其他情况由 shell 用 SVG 图标绘制标签栏。推入详情页时可让 `BarHidden` 返回 true，隐藏系统或绘制的标签栏并恢复分区的安全区域；隐藏期间或标签栏纵向排列时 `TabBarInset` 为 0。
-
-`mobile.TabBar` 是 iOS 和 Android 的系统标签栏，带 Liquid Glass 或 Material 外观；它接收 `mobile.TabBarItem{Title, Icon, SVG}` 组成的 `Items`、选中索引、`OnChange`，以及可选的 `Edge`（`mobile.TabBarBottom`、`mobile.TabBarLeading`、`mobile.TabBarTrailing` 或在 iOS 27.1 上跟随 `cx.Env().VerticalBarEdge()` 并在其他平台回退到底部的 `mobile.TabBarAutomatic`）或响应式 `EdgeFunc`。Android 的 `tabBarBackground`、`tabBarIdle`、`tabBarSelected` 和 `tabBarIndicator` 分别设置标签栏背景、未选中项的图标和文字、选中项的图标和文字，以及选中项的胶囊背景。自定义调色板分别回退到 `Surface`、`TextMuted`、`Accent` 和 `accentContainer`，未设 `accentContainer` 时使用 12% 不透明度的强调色。默认调色板保留 Material 的背景和未选中项颜色，选中项使用强调色。其他平台上它不占空间，因此应用在那里显示 `ui.Tabs`。`mobile.IsAvailable(cx)` 说明标签栏是否显示。`Icon` 是平台图标名；在 iOS 和 Android 上，`Icon` 找不到对应 SF Symbol 或 drawable 时显示 `SVG`（例如 `lucide.House()`），并像系统图标一样由标签栏着色。
-
-`TabBarItem.Badge` 可设为 `mobile.TabBadge{Text: "3"}` 显示文字，或设为 `mobile.TabBadge{Dot: true}` 显示圆点。通过 `ItemsFunc` 更新，返回零值即可清除。`ui.ShellTab.Badge` 接收 `func() mobile.TabBadge`，适用于系统栏和自行绘制的栏。两项同时设置时优先显示文字。UIKit 用没有可见文字的原生徽标呈现圆点。辅助技术会读出徽标文字，或用本地化的提示说明有新内容。
+- `ui.Tabs` 是分段控件或标签列表。
+- `ui.Sidebar` 放桌面侧栏的分区。
+- `ui.TabShell` 把应用的顶层分区放在标签栏旁边。使用系统图标时，在 iOS 和 Android 上用系统标签栏，其他平台自己绘制。`BarHidden` 在详情页隐藏它。
+- `mobile.TabBar` 是 iOS 和 Android 的系统标签栏，带液态玻璃或 Material 外观。`Badge` 显示数字或小红点。
 
 ```go
 mobile.TabBar{
@@ -100,8 +94,4 @@ mobile.TabBar{
 }
 ```
 
-## 下一步
-
-- [表单](forms.md)：栈中的页面放什么。
-- [动画](animation.md)：页面和模态如何移动。
-- [布局](layout.md)：标题栏周围的安全区域。
+`mobile.IsAvailable(cx)` 说明系统标签栏是否显示；其他平台请用 `ui.Tabs`。

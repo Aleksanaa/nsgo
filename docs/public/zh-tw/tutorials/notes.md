@@ -1,26 +1,23 @@
 ---
-title: "範例：筆記應用程式"
-description: 建置一個具備導覽堆疊、多行編輯器，以及將筆記儲存在裝置上的筆記應用程式。
+title: 範例：筆記應用程式
+description: 做一個筆記應用程式：導覽棧、編輯器，以及儲存在裝置上的筆記。
 group: 快速開始
 order: 12
 ---
 
-本教學將建置一個筆記應用程式：包含筆記清單、編輯單則筆記的頁面，以及在應用程式重新啟動後依然保留的筆記資料。本教學假設你已完成[環境設定](../getting-started.md)。
+做一個筆記應用程式：一個清單、一個編輯筆記的頁面，重啟後筆記依然在。先完成[環境設定](../getting-started.md)。
 
 ## 建立應用程式
 
 ```sh
-mkdir notes && cd notes
-go mod init example.com/notes
-go get github.com/nsgo-dev/nsgo
-go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo
-go tool nsgo init
-go tool nsgo dev
+nsgo init -module example.com/notes notes
+cd notes
+nsgo dev
 ```
 
-## 撰寫應用程式
+## 編寫應用程式
 
-將 `app.go` 的全部內容替換為：
+把 `app.go` 替換為：
 
 ```go program height=480
 package main
@@ -161,21 +158,18 @@ func listPage(cx *core.Scope, notes func() []note, open func(int), add func()) b
 }
 ```
 
-按下 **+** 新增筆記並輸入內容；第一行文字會成為它在清單中的標題。結束應用程式並重新啟動後，筆記依然會保留在原地。
+按 **+** 新建筆記並輸入內容，第一行會成為標題。重啟應用程式，筆記依然在。
 
-## 運作原理
+## 原理
 
-**頁面堆疊。** `base.NewNav(cx, 0)` 會維護一個路由堆疊，這裡使用筆記 ID 作為路由，並以 `0` 代表筆記清單。`nav.Stack` 會為每個路由建構頁面並保持下方頁面處於掛載狀態，因此在開啟筆記時，清單仍會保留其捲動位置。`Push` 用於開啟筆記，而 `Pop` 則返回上一頁。
+- **頁面棧**：`base.NewNav` 儲存一個路由棧，路由是筆記 ID，`0` 表示清單。`Push` 開啟筆記，`Pop` 返回，下面的清單保持捲動位置。
+- **帶標題欄的頁面**：`ui.NavPage` 給頁面加上 `ui.NavHeader`，包含標題、返回按鈕和操作按鈕。iOS 和 Android 由系統繪製標題欄。
+- **儲存在裝置上**：`cx.Storage()` 按鍵儲存字串。應用程式啟動時讀取筆記，每次變化時以 JSON 儲存。檔案放在 `cx.DataDir()`。
+- **一個 訊號 驅動全部**：編輯器、標題欄的標題和清單行都讀取同一個 `notes` 訊號，所以輸入時它們一起更新。
 
-**附帶標題列的頁面。** `ui.NavPage` 會為頁面提供 `ui` 的背景與包含標題、返回按鈕及操作按鈕的 `ui.NavHeader`。在 iOS 與 Android 上，系統會繪製該標題列並附帶原生的返回手勢與轉場效果；在其他平台上則由 `ui` 自行繪製。
+## 測試
 
-**裝置上的儲存空間。** `cx.Storage()` 是應用程式的鍵值儲存空間。`Root` 會在啟動時讀取一次筆記，而 `save` 會在筆記發生變更時將其以 JSON 格式寫入。儲存空間保存的是字串；應用程式寫入的檔案則應放在 `cx.DataDir()` 中。
-
-**單一真實資料來源。** 每個頁面都讀取同一個 `notes` 訊號。編輯器的 `Value` 讀取筆記、`OnChange` 儲存筆記，標題列的 `TitleFunc` 與清單的列項目也都跟隨同一個訊號，因此會在你輸入時即時更新。
-
-## 執行測試
-
-替換 `app_test.go` 的內容。`nsgotest.Storage` 會在啟動應用程式時預先寫入儲存空間資料，模擬應用程式先前已執行過的情境：
+替換 `app_test.go`。`nsgotest.Storage` 讓應用程式帶著已儲存的資料啟動，就像之前執行過一樣：
 
 ```go
 package main
@@ -212,11 +206,10 @@ func TestSavedNotes(t *testing.T) {
 ```
 
 ```sh
-go tool nsgo test
+nsgo test
 ```
 
 ## 下一步
 
-- [範例：熱門 GitHub 儲存庫](repos.md)：從網路擷取資料而不阻塞畫面。
-- [導覽](../navigation.md)：強制回應視窗、選單與分頁列。
-- [平台服務](../services.md)：檔案、分享、剪貼簿與更多功能。
+- [GitHub 熱門儲存庫](repos.md)：從網路載入。
+- [導覽](../navigation.md)：模態框、選單和標籤欄。

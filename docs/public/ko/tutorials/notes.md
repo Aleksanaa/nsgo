@@ -1,26 +1,23 @@
 ---
 title: "예제: 메모 앱"
-description: 내비게이션 스택, 여러 줄 편집기, 기기에 저장되는 메모를 갖춘 메모 앱을 만듭니다.
+description: 내비게이션 스택, 에디터, 기기에 저장되는 메모로 메모 앱을 만듭니다.
 group: 시작하기
 order: 12
 ---
 
-이 튜토리얼에서는 메모 목록, 메모를 편집하는 페이지, 그리고 앱을 다시 시작해도 유지되는 메모를 갖춘 메모 앱을 만듭니다. 먼저 [설치 및 준비](../getting-started.md)를 완료했다고 가정합니다.
+메모 앱을 만듭니다. 목록, 메모를 편집하는 페이지, 재시작해도 남는 메모입니다. 먼저 [설정](../getting-started.md)을 마치세요.
 
 ## 앱 만들기
 
 ```sh
-mkdir notes && cd notes
-go mod init example.com/notes
-go get github.com/nsgo-dev/nsgo
-go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo
-go tool nsgo init
-go tool nsgo dev
+nsgo init -module example.com/notes notes
+cd notes
+nsgo dev
 ```
 
-## 앱 작성하기
+## 앱 작성
 
-`app.go`의 전체 내용을 다음 코드로 바꿉니다:
+`app.go`를 다음으로 바꿉니다.
 
 ```go program height=480
 package main
@@ -161,21 +158,18 @@ func listPage(cx *core.Scope, notes func() []note, open func(int), add func()) b
 }
 ```
 
-**+** 버튼을 눌러 메모를 추가하고 내용을 입력해 보세요. 첫 번째 줄이 목록의 제목이 됩니다. 앱을 종료한 뒤 다시 시작해도 메모가 그대로 남아 있습니다.
+**+**를 누르고 입력하면 첫 줄이 메모의 제목이 됩니다. 앱을 재시작해도 메모가 남아 있습니다.
 
-## 동작 방식
+## 동작 원리
 
-**페이지 스택.** `base.NewNav(cx, 0)`은 라우트 스택을 유지하며, 여기서는 메모 ID를 사용하고 `0`은 목록을 나타냅니다. `nav.Stack`은 각 라우트에 대한 페이지를 생성하고 아래에 있는 페이지들을 마운트된 상태로 유지하므로, 메모가 열려 있는 동안에도 목록의 스크롤 위치가 유지됩니다. `Push`는 메모를 열고 `Pop`은 이전 화면으로 돌아갑니다.
+- **페이지 스택**: `base.NewNav`는 라우트 스택을 갖습니다. 라우트는 메모 ID이고 `0`이 목록입니다. `Push`로 메모를 열고 `Pop`으로 돌아가며, 아래의 목록은 스크롤 위치를 유지합니다.
+- **헤더가 있는 페이지**: `ui.NavPage`는 페이지에 제목, 뒤로 버튼, 액션이 있는 `ui.NavHeader`를 붙입니다. iOS와 Android에서는 시스템이 헤더를 그립니다.
+- **기기에 저장**: `cx.Storage()`는 키별로 문자열을 저장합니다. 앱은 시작할 때 메모를 읽고, 바뀔 때마다 JSON으로 저장합니다. 파일은 `cx.DataDir()`에 둡니다.
+- **하나의 시그널로 모두**: 에디터, 헤더 제목, 목록 행이 모두 같은 `notes` 시그널을 읽으므로 입력하는 대로 함께 업데이트됩니다.
 
-**헤더가 있는 페이지.** `ui.NavPage`는 페이지에 `ui`의 배경을 적용하고 제목, 뒤로 가기 버튼, 추가 버튼들이 포함된 `ui.NavHeader`를 제공합니다. iOS와 Android에서는 시스템이 자체 뒤로 가기 제스처 및 화면 전환 효과와 함께 헤더를 그리며, 그 외의 플랫폼에서는 `ui`가 직접 그립니다.
+## 테스트
 
-**기기에 저장.** `cx.Storage()`는 앱의 키-값 저장소입니다. `Root`는 시작할 때 메모를 한 번 읽어 오고, `save`는 메모가 변경될 때마다 JSON 형식으로 저장합니다. 저장소는 문자열을 보관하며, 앱이 직접 쓰는 파일은 `cx.DataDir()`에 저장됩니다.
-
-**단일 진실 공급원.** 모든 페이지는 동일한 `notes` 시그널을 읽습니다. 편집기의 `Value`는 메모를 읽고 `OnChange`는 이를 저장하며, 헤더의 `TitleFunc`와 목록의 행도 같은 시그널을 따르므로 입력하는 즉시 함께 업데이트됩니다.
-
-## 테스트하기
-
-`app_test.go`를 다음 코드로 바꿉니다. `nsgotest.Storage`는 이전에 실행된 적이 있는 것처럼 저장소에 이미 데이터가 기록된 상태로 앱을 시작합니다:
+`app_test.go`를 바꿉니다. `nsgotest.Storage`는 전에 실행했던 것처럼 저장된 데이터로 앱을 시작합니다.
 
 ```go
 package main
@@ -212,11 +206,10 @@ func TestSavedNotes(t *testing.T) {
 ```
 
 ```sh
-go tool nsgo test
+nsgo test
 ```
 
-## 다음 단계
+## 다음
 
-- [예제: 인기 GitHub 저장소](repos.md): 화면을 멈추지 않고 네트워크에서 데이터 가져오기.
-- [내비게이션](../navigation.md): 모달, 메뉴 및 탭 바.
-- [플랫폼 서비스](../services.md): 파일, 공유, 클립보드 등.
+- [인기 GitHub 저장소](repos.md): 네트워크에서 불러오기.
+- [내비게이션](../navigation.md): 모달, 메뉴, 탭 바.

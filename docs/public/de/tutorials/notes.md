@@ -1,26 +1,23 @@
 ---
 title: "Beispiel: Eine Notizen-App"
-description: Bauen Sie eine Notizen-App mit einem Navigationsstapel, einem mehrzeiligen Editor und Notizen, die auf dem Gerät gespeichert bleiben.
+description: Eine Notizen-App mit Navigationsstapel, Editor und auf dem Gerät gespeicherten Notizen bauen.
 group: Erste Schritte
 order: 12
 ---
 
-Dieses Tutorial baut eine Notizen-App: eine Liste von Notizen, eine Seite zum Bearbeiten einer Notiz und Notizen, die beim nächsten Start der App noch da sind. Es setzt die [Einrichtung](../getting-started.md) voraus.
+Baue eine Notizen-App: eine Liste, eine Seite zum Bearbeiten einer Notiz und Notizen, die einen Neustart überstehen. Erledige zuerst die [Einrichtung](../getting-started.md).
 
 ## Die App erstellen
 
 ```sh
-mkdir notes && cd notes
-go mod init example.com/notes
-go get github.com/nsgo-dev/nsgo
-go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo
-go tool nsgo init
-go tool nsgo dev
+nsgo init -module example.com/notes notes
+cd notes
+nsgo dev
 ```
 
 ## Die App schreiben
 
-Ersetzen Sie den gesamten Inhalt von `app.go`:
+Ersetze `app.go` durch:
 
 ```go program height=480
 package main
@@ -161,21 +158,18 @@ func listPage(cx *core.Scope, notes func() []note, open func(int), add func()) b
 }
 ```
 
-Drücken Sie **+**, um eine Notiz hinzuzufügen, und tippen Sie los; ihre erste Zeile wird zu ihrem Titel in der Liste. Beenden Sie die App und starten Sie sie erneut: Die Notizen sind noch da.
+Drücke **+** und tippe; die erste Zeile wird zum Titel der Notiz. Starte die App neu: Die Notizen sind noch da.
 
 ## So funktioniert es
 
-**Ein Stapel von Seiten.** `base.NewNav(cx, 0)` verwaltet einen Stapel von Routen, hier Notiz-IDs, wobei `0` für die Liste steht. `nav.Stack` baut für jede Route eine Seite und lässt die darunterliegenden Seiten gemountet, sodass die Liste ihre Scrollposition behält, während eine Notiz geöffnet ist. `Push` öffnet eine Notiz und `Pop` geht zurück.
-
-**Seiten mit Kopfzeile.** `ui.NavPage` gibt einer Seite den Hintergrund von `ui` und einen `ui.NavHeader` mit Titel, Zurück-Button und weiteren Buttons. Unter iOS und Android zeichnet das System die Kopfzeile, mit eigener Zurück-Geste und eigenem Übergang; anderswo zeichnet `ui` sie.
-
-**Speicher auf dem Gerät.** `cx.Storage()` ist der Schlüssel-Wert-Speicher der App. `Root` liest die Notizen einmal beim Start, und `save` schreibt sie bei jeder Änderung als JSON. Der Speicher enthält Strings; Dateien, die die App schreibt, gehören in `cx.DataDir()`.
-
-**Eine einzige Quelle der Wahrheit.** Jede Seite liest dasselbe Signal `notes`. Der `Value` des Editors liest die Notiz, `OnChange` speichert sie, und die `TitleFunc` der Kopfzeile sowie die Zeile der Liste folgen demselben Signal, sodass sie sich während des Tippens aktualisieren.
+- **Ein Stapel von Seiten.** `base.NewNav` hält einen Stapel von Routen: Notiz-IDs, mit `0` für die Liste. `Push` öffnet eine Notiz, `Pop` geht zurück, und die Liste behält darunter ihre Scrollposition.
+- **Seiten mit Kopfzeile.** `ui.NavPage` gibt einer Seite einen `ui.NavHeader` mit Titel, Zurück-Button und Aktionen. iOS und Android zeichnen die Kopfzeile nativ.
+- **Speicher auf dem Gerät.** `cx.Storage()` hält Strings nach Schlüssel. Die App liest die Notizen beim Start und speichert sie bei jeder Änderung als JSON. Dateien gehören nach `cx.DataDir()`.
+- **Ein Signal für alles.** Der Editor, der Titel der Kopfzeile und die Listenzeile lesen alle dasselbe Signal `notes` und aktualisieren sich daher beim Tippen.
 
 ## Testen
 
-Ersetzen Sie `app_test.go`. `nsgotest.Storage` startet die App mit bereits beschriebenem Speicher, als wäre sie schon einmal gelaufen:
+Ersetze `app_test.go`. `nsgotest.Storage` startet die App mit gespeicherten Daten, als wäre sie schon gelaufen:
 
 ```go
 package main
@@ -212,11 +206,10 @@ func TestSavedNotes(t *testing.T) {
 ```
 
 ```sh
-go tool nsgo test
+nsgo test
 ```
 
-## Wie es weitergeht
+## Weiter
 
-- [Beispiel: Beliebte GitHub-Repositories](repos.md): Daten aus dem Netzwerk laden, ohne den Bildschirm zu blockieren.
-- [Navigation](../navigation.md): Modals, Menüs und Tab-Leisten.
-- [Plattformdienste](../services.md): Dateien, Teilen, die Zwischenablage und mehr.
+- [Beliebte GitHub-Repositorys](repos.md): aus dem Netzwerk laden.
+- [Navigation](../navigation.md): Modale, Menüs und Tab-Leisten.

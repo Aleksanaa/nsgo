@@ -1,27 +1,28 @@
 ---
 title: Pengujian
-description: Uji aplikasi sebagaimana pengguna menggunakannya, tanpa jendela (headless) atau di jendela native.
+description: Uji aplikasi seperti pengguna memakainya, tanpa jendela atau di jendela native.
 group: Perangkat bantu
-order: 21
+order: 56
 ---
 
-## Sebuah pengujian
+## Sebuah tes
 
-`nsgotest` menjalankan aplikasi tanpa jendela. Pengujian menemukan kontrol berdasarkan teks atau perannya dan bertindak atasnya sebagaimana pengguna:
+`nsgotest` memulai aplikasi tanpa jendela. Tes menemukan kontrol lewat teks, peran, atau test ID dan memakainya seperti manusia:
 
 ```go
 func TestMain(m *testing.M) { nsgotest.Main(m) }
 
 func TestPress(t *testing.T) {
 	app := nsgotest.Start(t, Root)
+	before := app.Find("id:presses").Text
 	app.Press("text:Press me")
-	app.Find("text:Pressed 1 times")
+	if after := app.Find("id:presses").Text; after == before {
+		t.Fatalf("a press left the count at %q", after)
+	}
 }
 ```
 
-`TestMain` memberikan thread utama kepada platform saat pengujian berjalan di suatu target.
-
-Ketika sebuah paket memerlukan penyiapan dan pembersihan untuk seluruh proses, letakkan keduanya di sekitar `m.Run` di dalam `MainFunc`; pembersihan yang ditunda (*deferred*) berjalan sebelum proses pengujian keluar:
+`TestMain` harus memanggil `nsgotest.Main`, yang memungkinkan tes yang sama berjalan di platform nyata. Untuk persiapan dan pembersihan di sekitar tes, gunakan `MainFunc`:
 
 ```go
 func TestMain(m *testing.M) {
@@ -33,160 +34,104 @@ func TestMain(m *testing.M) {
 }
 ```
 
-`Main(m)` adalah bentuk satu baris dari `MainFunc(m.Run)`. Target menjalankan setiap pengujian di prosesnya sendiri, sehingga penyiapan dan pembersihan ini berjalan sekali per proses pengujian.
+Aplikasi yang dimulai dengan fungsi, `nsgo.Run(func(app *core.Scope) {...})`, diuji dengan `nsgotest.StartApp`. Agen juga bisa [merekam tes](debugging.md#merekam-tes) untuk Anda.
 
-Aplikasi yang dijalankan dengan fungsinya, `nsgo.Run(func(app *core.Scope) {...})`, diuji dengan `nsgotest.StartApp(t, fn)`, yang menjalankan fungsi tersebut sekali di scope milik aplikasi, sebagaimana `Run`, sehingga menu aplikasi dan handler keluarnya tetap ada. Dengan `nsgotest.Environment` desktop, tampilan utama aplikasi muncul di jendela utamanya di tempat `nsgo.Run` membukanya: di macOS, serta di Windows dan Linux untuk fungsi aplikasi. Di sana `desktop.CurrentWindow` dan `OnClosing` berfungsi; `app.CloseWindow()` mengirim permintaan dari tombol tutup jendela dan melaporkan apakah jendela tertutup, dan handler saja diuji dengan memanggilnya lalu membaca `WindowClosing.Canceled()`, atau `QuitRequest.Canceled()` untuk `OnQuitRequest`. `app.RequestQuit(false)` mengirim permintaan keluar dari pengguna dan `app.RequestQuit(true)` mengirim permintaan keluar paksa, seperti saat logout. Keduanya berfungsi secara headless serta di macOS, Windows, dan Linux, dengan menghitung permintaan yang disetujui di `app.Quits`. Langkah pada `app` bertindak atas jendela utama. `app.Opened` mencantumkan jendela, panel, dan tampilan tray yang dibuka aplikasi, sebagaimana diminta, termasuk `Transparent` dan `SkipTaskbar`, dan `app.Window` mencantumkan permintaan jendela utama sebagai nilai `nsgotest.WindowRequest`. Gunakan `nsgotest.WindowSetConstraints` dan `Constraints` milik permintaan untuk memeriksa batas ukuran. Secara headless, `app.Shares` mencatat permintaan berbagi sebagai nilai `nsgotest.Share` beserta berkas, teks, dan jangkarnya. `app.DropFiles` boleh menyebut apa pun di dalam zona lepas (*drop zone*): tampilan terdekat di sekitarnya yang memiliki `OnFileDrop` menerima berkas-berkas tersebut. `app.OpenLinks("myapp://settings")` mengirimkan tautan milik aplikasi ke `desktop.OnOpenLinks` atau `mobile.OnOpenLinks` dalam pengujian headless serta di target iOS dan Android. `app.ReceiveShare(mobile.SharedItem{Text: "https://example.com", MIME: "text/plain"})` mengirimkan konten berbagi ke `mobile.OnShared` dalam pengujian headless serta di target iOS dan Android. `Bounds()` suatu tampilan adalah bingkainya dalam satuan poin jendela, sebagaimana dilaporkan `Ref.Bounds`. `Image.Source` pada tampilan gambar adalah sumber yang ditampilkannya, sehingga `app.Find("id:video").Image.Source.Version` dan `Pixels.Rect`-nya memberi tahu bingkai piksel mana yang sampai ke tampilan itu dan dalam ukuran berapa. Secara headless, `app.Press` membalik sakelar sistem (`ui.SwitchSystem`) sebagaimana di target, dan `app.Emit("id:switch", "change", true)` melaporkan nilai secara langsung. `app.Navigate` dan `app.PostMessage` menjangkau web view yang terpasang tetapi tersembunyi, karena web view tersebut terus memuat. `View.Web` menyimpan snapshot `nsgotest.WebConfig` berisi sumber, pengaturan, dan kebijakan navigasi web view. `View.WebCommands` mencatat perintah yang dikirim aplikasi ke web view. Cocokkan `Command`-nya dengan nilai seperti `nsgotest.WebLoad` atau `nsgotest.WebSendInput`.
+## Menemukan view
 
-Pengaturan gambar, input, modal, layar, gulir, video, dan Picture in Picture yang terpasang menggunakan rekaman konfigurasi `nsgotest`. `View.Sticky` menyimpan nilai `nsgotest.StickyCell`. Peta varian gambar dan daftar gulir disalin saat model menerima sebuah batch.
+| Selektor | Menemukan |
+| --- | --- |
+| `text:Save` | View yang menampilkan teks itu |
+| `id:save` | `TestID` sebuah view |
+| `role:header Inbox` | Sebuah peran, dengan nama |
+| `label:Delete` | Label aksesibel |
+| `id:list >> text:Milk` | Kecocokan di dalam kecocokan lain |
 
-Gunakan `app.Surfaces()` untuk mencantumkan jendela, panel, dan tampilan tray yang terbuka sesuai urutan pembukaannya, dengan jendela utama di urutan pertama. `app.Surface("title:Settings")`, `app.Surface("id:settings-root")`, dan `app.Surface("index:1")` memilih salah satunya berdasarkan judulnya saat ini, ID pengujian tampilan akarnya, atau posisinya dalam daftar tersebut. Selektor harus cocok dengan tepat satu permukaan (*surface*) yang terbuka.
+`app.Find` mengembalikan satu-satunya kecocokan, `app.Exists` memeriksa, dan `app.Texts` mendaftar teks.
 
-Di target macOS, Windows, dan Linux, `app.Surface("id:palette").WindowState()` membaca `Frame`, `Visible`, dan `Focused` dari jendela native yang sebenarnya di thread UI-nya setelah semuanya tenang. Bandingkan panel dan jendela asal untuk memeriksa bahwa menampilkan panel `NoActivate` membiarkan papan ketik tetap di tempatnya. `Frame.Move` bernilai false ketika posisi native tidak tersedia, seperti di Wayland. Pengujian headless dan target lainnya melewati langkah ini; langkah ini tidak pernah menggantinya dengan posisi atau fokus yang diminta aplikasi.
+## Langkah
 
-Sebuah permukaan memiliki kueri tampilan, langkah input dan gestur, laporan media, tangkapan, pengubahan ukuran, dan penantian yang sama seperti `App`: misalnya `Exists`, `Texts`, `Enabled`, `Clear`, `Focus`, `Hover`, `RightClick`, `DropFiles`, `Resize`, dan `Settle`. Semuanya memilih jendela tersebut dan memakai ulang perilaku `App` yang sama; penantian dan langkah menenangkan seluruh aplikasi. `Post` mengantrekan pekerjaan graf melalui aplikasi asal dan memeriksa bahwa permukaan yang dipilih masih terbuka sebelum dikirim. Simpan jam, fixture layanan, menu, dan jawaban peringatan untuk seluruh aplikasi pada `App` asal.
+- **Tekan dan ketik**: `Press`, `DoublePress`, `LongPress`, `Type`, `Clear`, `Key("mod+a")`.
+- **Penunjuk**: `Hover`, `RightClick`, `Drag`, `DragTo`, `Pan`, `Pinch`, `Scroll`, `ScrollIntoView`.
+- **Fokus**: `Focus`, lalu `Key("Return")`.
+- **Menu dan peringatan**: `ChooseMenu`, `ChoosePopup`; `Alerts()` mendaftar peringatan dan `Answer` memilih aksi. Peringatan yang tidak dijawab mendapat aksi batalnya.
+- **Jendela**: `Surfaces()` mendaftar jendela, panel, dan ikon tray; `Surface("title:Settings")` bertindak pada salah satunya. `CloseWindow` dan `RequestQuit` menguji penutupan.
+- **Sistem**: `OpenLinks`, `ReceiveShare`, `DropFiles`, `DragFilesOut`, dan permintaan yang dibuat aplikasi, seperti `app.Shares`.
+- **Pengendali game**: `ConnectGamepad`, `SetGamepadButton`, dan `SetGamepadAxis`.
+- **Dari sisi aplikasi**: `app.Post(fn)` menjalankan kode di goroutine aplikasi.
 
-`Config` mengembalikan opsi pembukaan sebagai `nsgotest.SurfaceConfig`, yang juga dicatat di `app.Opened`. `Screenshot`, `CapturePNG`, dan `Capture` menangkap permukaan tersebut di target native. `Close` meminta jendelanya untuk menutup melalui `OnClosing` dan melaporkan apakah jendela tertutup. Handle yang sudah ditutup menggagalkan kueri, langkah, dan post yang sudah diantrekan, serta keluar dari daftar permukaan; menutup induk juga menutup jendela-jendela turunannya. Langkah-langkah yang sama berfungsi secara headless serta di host pengujian macOS, Windows, dan Linux, dengan dukungan target yang biasa untuk setiap langkah. Target berpermukaan tunggal hanya mencantumkan permukaan utamanya.
+Setiap langkah menunggu sampai aplikasi tenang dan animasinya selesai.
 
-`app.Menu`, `app.DockMenu`, dan `app.PopupMenu` menyediakan snapshot `nsgotest.MenuItem` beserta label, peran, status centang, dan item bertingkat. Gunakan langkah pilih yang sesuai dengan jalur label untuk memanggil sebuah item.
+### Tiruan
 
-`app.ClickTray("index:0", core.MouseButtonLeft)` atau `app.ClickTray("title:Tools", core.MouseButtonRight)` melaporkan klik pada ikon tray yang aktif dalam pengujian desktop headless. `ClickTrayIndex` dan `ClickTrayTitle` adalah bentuk praktisnya. Berikan satu `core.Bounds` setelah tombol ketika pengujian perlu memodelkan persegi ikon yang dilaporkan platform. Tanpanya, `Tray.ClickBounds` tidak tersedia. Menu tray kemudian tersedia untuk `ChoosePopup`.
-
-`Drag` membatalkan tekanan di bawah penunjuk begitu penunjuk bergerak lebih dari 8 poin dari titik awal tekanan. Aturan yang sama berlaku untuk web, sehingga seretan yang kembali ke tampilan awalnya tidak memicu `OnPress`. `app.DragTo("id:source", "id:target")` menyeret di antara titik tengah kedua tampilan melalui responder sentuh yang biasa; permukaan yang dipilih juga memiliki `DragTo`. Pastikan kedua tampilan tetap terlihat: langkah ini tidak menggulir selama penyeretan dan tidak memanggil handler lepas secara langsung. Lihat [Seret dan lepas](drag-drop.md).
-
-`app.KeyCommands()` mencantumkan pintasan papan ketik berjudul yang dapat terpicu dengan fokus dan tampilan yang terlihat saat ini. Ia melaporkan tombol, judul, dan grupnya secara headless maupun di target.
-
-`app.PressWith("id:row", core.Modifiers{Shift: true})` menahan tombol pengubah (*modifier*) untuk satu tekanan; `PressAtWith(selector, core.Point{X: 20, Y: 10}, mods)` menekan suatu titik di dalam tampilan. `Shift`, `Control`, `Alt`, dan `Platform` (Command di Apple, tombol Windows/Super di tempat lain) sampai ke `OnPressDown`, `OnPressUp`, dan `OnPress`, secara headless maupun melalui input target native. Konvensi platform native tetap berlaku: Chrome di macOS mengubah Control-klik menjadi menu konteks. `Press` atau `PressAt` berikutnya tidak memiliki pengubah. watchOS menolak tekanan dengan pengubah karena tidak memiliki input pengubah papan ketik.
-
-Langkah target memperlihatkan kontrol yang tergulir di atas bilah native yang menutupi tepi viewport, dengan memperhatikan viewport bertingkat dan sumbu gulir. `PressAt` menggunakan poin di viewport tampilan yang disebut. Penargetan penunjuk, visibilitas, dan batas gulir memperhitungkan zoom konten gulir, termasuk skala bertingkat atau pecahan, secara headless maupun di model target. `Bounds()` suatu tampilan mempertahankan bingkai tata letaknya sebelum transformasi, sebagaimana `Ref.Bounds`.
-
-Setelah aplikasi mengunci penunjuk, `app.PointerDelta(dx, dy)` mengirim gerakan relatif ke tampilan yang terkunci. Pengujian headless mengaktifkannya dengan `nsgotest.Environment(core.Environment{CanLockPointer: true})`. Escape melepaskan kunci dalam pengujian headless maupun target.
-
-Sebuah tekanan dapat langsung menyebut kolom teks. Secara headless dan di setiap target, baca `app.Find("id:field").Focused` segera setelah tekanan, termasuk ketika handler tampilan yang ditekan memfokuskan kolom tersebut.
-
-`app.SelectTab("id:tabs", 1)` memilih item kedua dari `mobile.TabBar` yang terpasang. Ia berfungsi secara headless dengan `Environment` iOS atau Android dan menggunakan bilah tab native di target iOS dan Android. Indeks dimulai dari nol dan harus cocok dengan item yang ada. Gunakan ini untuk navigasi ponsel; `Emit` melaporkan event model dan hanya berjalan secara headless.
-
-`app.Focus(selector)` menjangkau kolom sebagaimana ketukan, dan, dalam `Environment` desktop atau web maupun di target tersebut, menjangkau tampilan yang dapat ditekan atau `Focusable` melalui Tab, sehingga `app.Key("Return")` berikutnya menekannya. `Ref.Focus()` yang dipanggil aplikasi juga memfokuskan tampilan yang dapat ditekan atau `Focusable` yang aktif di Android, iPhone, dan iPad, tanpa menampilkan papan ketik perangkat lunak; gunakan `app.Post(ref.Focus)` dan tunggu fokusnya dalam pengujian mobile native. Di target mobile, asersi fokus mengikuti laporan fokus native, sehingga permintaan yang ditolak tidak dapat lolos melalui model headless. Langkah `app.Focus` tetap menggunakan Tab untuk tampilan biasa di target desktop dan web. Tampilan yang dapat ditekan memiliki salah satu dari `OnPress`, `OnPressDown`, `OnPressUp`, atau `OnLongPress`, sebagaimana di platform; Return atau Space padanya mengirim event turun, naik, dan tekan yang ditanganinya, sehingga tampilan yang hanya memiliki `OnLongPress` menerima fokus tetapi tidak ada tombol yang menekannya.
-
-Eksekusi headless menggunakan idiom ponsel secara default, apa pun target proyeknya, sehingga `cx.Env().Desktop()` bernilai false dan tooltip hover tidak pernah muncul. Berikan `nsgotest.Idiom(core.IdiomDesktop)` untuk menguji presentasi desktop, dengan mempertahankan bagian lain dari lingkungan, termasuk yang berasal dari opsi `Environment`. Fokus papan ketik mengikuti OS lingkungan, bukan idiomnya.
-
-Pada pengujian target macOS, jendela pengujian mengabaikan batasan ukuran layar AppKit, sehingga `nsgotest.Size` dan `Resize` mempertahankan ukuran konten yang diminta meskipun lebih tinggi daripada layar yang terlihat. Di iOS dan tvOS, `app.Resize(width, height)` mengubah ukuran `UIWindow` milik host pengujian dan menunggu tata letak native; setiap pengujian dimulai pada ukuran scene-nya. Ini memeriksa konten pada berbagai ukuran viewport, tetapi tidak mengatur jendela Split View, Slide Over, atau Stage Manager. Otomasi langsung (*live*) mengikuti ukuran scene yang sedang berjalan dan menolak `Resize`.
-
-Di target sungguhan, `nsgotest.Environment` menetapkan tampilan (*appearance*), lokal, ukuran teks, gerakan yang dikurangi, kontras yang ditingkatkan, dukungan haptik berwaktu, status termal, mode daya rendah, alasan peluncuran saat login, aplikasi yang berada di depan dan apakah platform mengikutinya, serta nama dan model perangkat. Atur `Displays` dengan `DisplayID` untuk menetapkan daftar layar dan layar jendela saat ini, termasuk laju penyegarannya. Sisanya tetap milik target itu sendiri: OS, idiom, area aman, dan tinggi header sistemnya. Karena itu, `Environment` dengan `core.OSWindows` tidak membuat `go tool nsgo test -target macos` menata aplikasi seperti di Windows; jalankan pengujian itu secara headless, tempat seluruh `Environment` berlaku, atau dengan `-target windows`. Demikian pula, `nsgotest.Idiom` hanya berlaku secara headless. `nsgotest.Size` menentukan ukuran jendela pengujian di macOS, Windows, Linux, dan web; Android, iOS, tvOS, dan watchOS mempertahankan layar perangkat. Pada `-target macos` aplikasi membuka jendelanya sebagaimana `nsgo.Run`, tanpa `Environment`: tampilan akar atau tampilan yang ditetapkan `SetMainView` muncul di jendela utama, tempat `desktop.CurrentWindow` dan `OnClosing` berfungsi, yang terbuka dengan ukuran 480 kali 640 poin kecuali `nsgotest.Size` menentukan ukurannya, dan langkah-langkah bertindak atasnya, sama seperti headless. Menutupnya, dari tombol tutupnya atau pintasan item Close, akan meminta handler `OnClosing`-nya; setelah jendela tertutup tidak ada tampilan yang tersisa untuk ditindak, dan permintaan keluar dari aplikasi, saat jendela terakhirnya tertutup, dihitung di `app.Quits` alih-alih mengakhiri pengujian.
-
-`app.Key("mod+a")` memilih teks kolom yang difokuskan, dan `mod+c`, `mod+x`, serta `mod+v` menyalin, memotong, dan menempel dengan `app.Clipboard`, ketika tidak ada binding yang mengambil tombol tersebut dan tidak ada item menu aplikasi yang menjadikannya pintasan. Dalam `Environment` macOS, Windows, atau Linux, tombol yang tidak diambil oleh binding, tampilan yang difokuskan, maupun kolom akan memilih item menu aplikasi aktif yang pintasannya adalah tombol itu, sehingga `app.Key("mod+r")` menguji bahwa pintasan menu sampai ke itemnya: item yang nonaktif tidak mengambil apa pun, dan selama sebuah kolom memegang fokus, item `NotInText` tidak mengambil apa pun dan menahan tombolnya dari item-item sesudahnya, dan di Linux tidak ada item yang mengambil tombol yang ditekan tanpa Control, Alt, atau tombol logo. Secara headless, item dengan peran standar tanpa `OnSelect`, yang dipilih oleh `app.ChooseMenu` atau pintasannya, melakukan apa yang dilakukan desktop dengannya: Close menutup jendela utama melalui handler `OnClosing`-nya, Quit meminta handler `OnQuitRequest` dan permintaan yang disetujui dihitung di `app.Quits`, Minimize, Zoom, dan Toggle Full Screen mengubah status jendela utama yang dilaporkan lingkungannya, sementara jendela aplikasi lainnya tetap seperti semula (`app.SetWindowEnvironment` mengubah status jendela mana pun), dan peran penyuntingan bertindak atas kolom yang difokuskan. Peran lainnya, serta Undo atau Redo di dalam kolom, menggagalkan langkah alih-alih menelan tombolnya; di bawah `-target` item seperti itu melewati pengujian. Secara headless, di target desktop, dan di web, binding `KeyAlways` mengambil Return, Backspace, dan pilih-semua sebelum kolom bertindak; `KeyAuto` dan `KeyNotEditing` menyerahkannya ke kolom yang difokuskan. Host pengujian Android dan iOS memberi binding `KeyAlways` kesempatan pertama untuk Backspace dan pilih-semua; pintasan Control di Android kemudian sampai ke penyuntingan native, dan iOS mengarahkan tombol yang tidak terikat melalui papan ketik perangkat lunaknya. Return perangkat lunak di iOS belum memberi keymap kesempatan pertama atas tombol tersebut ([#1351](https://github.com/nsgo-dev/nsgo/issues/1351)). `OnKeyDown` milik tampilan yang difokuskan mendengar `app.Key` lebih dulu, termasuk pengubah saja (`app.Key("shift")`), dan tombol yang dikonsumsinya tidak sampai ke binding mana pun, secara headless maupun di target desktop dan web. `app.Key` adalah tekanan penuh, sehingga `OnKeyUp` milik tampilan mendengar tombol naik sesudahnya. `app.KeyDown` dan `app.KeyUp` menekan satu tombol dan melepaskannya secara terpisah, tidak pernah berupa kombinasi (*chord*): pengubah yang ditahan `KeyDown` bergabung dengan setiap tombol sesudahnya hingga `KeyUp`-nya, sehingga `app.KeyDown("shift")` lalu `app.Key("a")` menekan Shift+A, dan `KeyUp` untuk tombol yang tidak ditahan menggagalkan langkah. Tombol yang masih ditahan saat pengujian berakhir akan dilepaskan pada saat itu, di bawah `-target` melalui platform, sehingga tampilan yang mendengar tombol itu turun juga mendengarnya naik dan tidak ada yang tetap tertahan hingga pengujian berikutnya. `core.KeysDown` dan `KeyHeld` membaca apa yang ditahan keduanya. Di bawah `-target`, watchOS melewati pengujian yang menggunakannya. `app.MouseDown`, `app.MouseDownAt`, `app.MouseDownWith`, `app.MouseDownAtWith`, beserta padanan `MouseUp`-nya menekan dan melepaskan salah satu dari lima tombol tetikus (`core.MouseButtonLeft` hingga `core.MouseButtonForward`), sambil memperbarui `core.MouseButtonsDown` dan `core.MouseButtonHeld`; `app.BlurWindow()` menyimulasikan hilangnya fokus jendela dan membersihkan semua tombol papan ketik dan tetikus yang ditahan.
-
-`KeyDown` dan `KeyUp` juga menggerakkan jalur tombol perangkat keras native Android dan jembatan tombol Go HarmonyOS. Di Android dan tampilan iPhone/iPad yang difokuskan secara eksplisit, `OnKeyDown` berjalan sebelum binding dan aktivasi native; penekanan turun yang dikonsumsi tetap menerima `OnKeyUp`, pelepasan tetap pada tampilan asalnya, dan `core.KeysDown` mengikuti tombol yang ditahan di luar editor native. Jawaban konsumsi asinkron Android membuat UI tetap responsif; hilangnya fokus, pembongkaran (*teardown*), atau jawaban yang tidak datang setelah dua detik akan membersihkan tombol yang tertunda tanpa memutar ulang aksi native-nya. HarmonyOS melacak tombol yang dilaporkan dan dapat menekan binding Go, tetapi host-nya masih belum memiliki fokus tampilan biasa yang native dan tidak dapat menekan aksi ArkUI setelah kembali dari jembatan asinkronnya.
-
-`app.KeyCode("KeyW")` menekan sebuah posisi fisik, dan `KeyCodeDown` serta `KeyCodeUp` menahan dan melepaskannya secara terpisah. Dalam pengujian headless, atur `core.Environment.KeyCodeNames`, misalnya `map[string]string{"KeyW": "z"}`, untuk mencoba tata letak lain; posisi yang tidak ditentukan menggunakan tata letak AS. Di bawah `-target`, event tombol milik platform sendiri membawa posisinya, seperti scan code atau key code-nya, sehingga pengubah sisi kanan atau digit keypad terbaca berbeda dari yang sisi kiri atau baris digit. Di macOS, Windows, Linux, dan web, tata letak papan ketik platform saat ini yang menamai tombolnya, sehingga `KeyW` adalah `z` pada AZERTY; iOS, Android, dan HarmonyOS melaporkan tombol yang ditempatkan tata letak AS di posisi itu. Pengubah yang ditahan oleh `KeyDown` maupun `KeyCodeDown` tetap tertekan hingga keduanya melepaskannya. Target yang tidak dapat menekan sebuah posisi, seperti watchOS, melewati pengujian.
-
-Di bawah `-target`, `app.Select(selector, start, end)` memindahkan seleksi kolom native. Offset dalam satuan UTF-16, dipotong sesuai teks, dan titik akhir yang terbalik diurutkan. iOS dan Android menggunakan API input teks native-nya; HarmonyOS menggunakan controller kolom dan menunggu callback seleksinya. `OnSelectionChange` berjalan seperti biasa, dan model pengujian membaca rentang yang sebenarnya meskipun tanpa callback tersebut. macOS, Windows, Linux, dan web menggunakan pilih-semua dan tombol panah penyuntingan, sehingga binding atau item menu aplikasi yang mengambil tombol-tombol itu akan mengambilnya dari langkah ini. Pengetikan dan penyuntingan clipboard native kemudian bertindak atas rentang yang dipilih; pengetikan pengujian di HarmonyOS menggantikan rentang native yang dilaporkannya, sementara host pengujiannya belum menggerakkan tombol clipboard native.
-
-Pengujian headless Linux dan Android dapat memeriksa jalur paket yang diberikan ke penginstal di `app.Installs`. Atur `app.InstallPackage` untuk mengembalikan error dari penginstal yang disimulasikan.
-
-`app.DoublePress(selector)` mengirim dua tekanan dalam satu langkah sehingga platform dapat menghitungnya sebagai klik atau ketukan ganda. `app.Pan` menggunakan input seret milik target, dengan setiap offset relatif terhadap titik awal. `app.Pinch` berfungsi secara headless dan menggerakkan jalur gestur platform di macOS, simulator iOS, Android, dan web. Di simulator iOS, setiap skala menetapkan jarak antara dua sentuhan, dan UIKit mulai melaporkan begitu jarak itu melewati ambang pengenalannya. Di Android, sentuhan-sentuhan pertama-tama merenggang cukup jauh untuk memulai recognizer native, lalu bergerak melalui skala yang diminta. Di target tanpa input cubit (*pinch*), mencapai `Pinch` melewati sisa pengujian dan melaporkan target mana yang tidak mendukungnya.
-
-`app.Orientation` menyimpan mask `Scope.RequestOrientation` yang aktif. Nilainya nol ketika aplikasi menggunakan kebijakan orientasinya yang biasa.
-
-`app.NowPlaying()` mengembalikan publikasi media sistem terakhir milik aplikasi, atau nil setelah publikasi itu dibersihkan. `app.MediaCommand(core.MediaCommand{Kind: core.MediaSeek, Position: 30 * time.Second})` mengirim perintah melalui publikasi tersebut ke handler-nya yang aktif. Gunakan `nsgotest.Environment(core.Environment{NowPlaying: true})` secara headless, atau jalankan di target macOS.
-
-## Gambar tanpa jendela
-
-Di macOS, `nsgotest.PlatformTextEngine()` memberikan metrik CoreText kepada pengujian headless. Berikan melalui `nsgotest.TextEngine`; di tempat lain ia mengembalikan nil dan model mempertahankan metrik perkiraannya. Daftarkan byte font dengan `nsgotest.RegisterFont` sebelum memulai aplikasi.
-
-`nsgotest.Render(app.Find("id:score").Drawing, core.Size{Width: 600, Height: 800}, 2)` memutar ulang kanvas yang direkam ke dalam `*image.RGBA` milik sendiri tanpa membuka jendela. Enkode dengan `image/png` atau bandingkan pikselnya. Ukuran dalam poin, skala dalam piksel per poin, dan keluaran transparan dibatasi hingga 16 Mi piksel. Keduanya harus terhingga dan positif. Gambar dimuat secara sinkron dengan tenggat 30 detik; gambar animasi menggunakan bingkai pertamanya, dan kegagalan mengembalikan error. Selesaikan slot animasi dan paint tampilan sebelum merender.
-
-Perenderan tanpa jendela dan pendaftaran font saat ini mendukung macOS. Target lain mengembalikan `nsgotest.ErrNoPlayer`; `Screenshot` di target native tetap tersedia secara terpisah.
-
-`View.Style` merekam `nsgotest.ViewStyle`, dan `View.Animated` merekam `nsgotest.AnimatedValues`. `app.Animated(selector)` menerapkan nilai-nilai terikat ke gaya dasar yang direkam. Efek dan kursor kustom mempertahankan identitas nilai aplikasinya; `Radii`, `Rounded`, `Rim`, dan `Matrix` mempertahankan kebijakan geometri yang sama.
-
-`app.Find(selector).Kind` adalah `nsgotest.ViewKind`; bandingkan dengan konstanta seperti `nsgotest.KindText`, `KindInput`, `KindCanvas`, atau `KindGPU` ketika pengujian perlu memeriksa bentuk tampilan yang terpasang.
-
-Pengujian GPU headless dapat menggunakan `app.Surface("title:Inspector").GPUReadPixels("id:viewport")` untuk piksel GPU perangkat lunak suatu jendela. `Surface.TriggerGPUDeviceLost` dan `Surface.RestoreGPUDevice` menyimulasikan kehilangan dan pemulihan di jendela tersebut, menggunakan rasio pikselnya. Perangkat dan callback pembacaan balik tetap terpisah meskipun ID tampilan berulang di beberapa jendela; `app.GPUFrames()` mencatat pengiriman di seluruh aplikasi. Helper-helper ini bekerja pada model GPU perangkat lunak headless.
-
-`nsgotest.UpdaterState(core.UpdaterState{...})` mengisi kemampuan dan preferensi updater sebelum render pertama, secara headless maupun di target native. Atur `app.Update` untuk menyediakan hasil setiap pemeriksaan; perubahan preferensi dimodelkan tanpa menghubungi feed pembaruan.
-
-Pengujian headless memeriksa `app.EditMenu` dan `app.EditMenuItems()`, memilih aksi yang ditawarkan dengan `app.ChooseEditAction(core.EditCopy)`, dan menutupnya dengan `app.CloseEditMenu()`. Tempel menggunakan clipboard milik pengujian. `app.LongPressAt(selector, point)` menahan titik tertentu; `app.Touch(selector, point).Hold(duration)` secara headless memicu tekan lama sebelum jari diangkat, sehingga `Move` berikutnya dapat mencoba sapuan seleksi. Rekaman menu dan pemilihan aksi memodelkan perilakunya; gunakan pengujian penerimaan native untuk memverifikasi toolbar sistem.
-
-`View.Props` adalah snapshot `nsgotest.ViewProps` berisi identitas, nama dan status aksesibel, aksi, serta pengaturan fokus dan penunjuk. `HelpText`, `HasAction`, `ActionList`, dan `FocusStop` menyediakan kebijakannya; ID label, aksi, dan pengaturan ripple disalin dari nilai yang terpasang.
-
-## Widget dan Live Activities
-
-`nsgotest.Widgets(true)` merekam apa yang diterbitkan aplikasi dengan `widget.Update`. Baca linimasa terbaru untuk setiap jenis dengan `app.Widgets()`. Entri tanpa tanggal mendapatkan waktu jam dinding (*wall time*) aplikasi. Gunakan `nsgotest.Widgets(false)` untuk membuat `widget.Available()` bernilai false dan membuat pembaruan mengembalikan `widget.ErrNoWidgets`.
-
-`nsgotest.LiveActivities(true)` merekam awal, pembaruan, peringatan, dan akhir. `app.LiveActivities()` mengembalikan aktivitas sesuai urutan mulainya, beserta perubahan kontennya dan konten akhir, jika ada. Gunakan `nsgotest.LiveActivities(false)` untuk membuat permulaan mengembalikan `widget.ErrActivitiesDisabled`. Opsi-opsi ini mengambil alih layanan tingkat proses yang bersangkutan untuk pengujian, termasuk di target native. Jalankan pengujian yang memanggil layanan-layanan ini secara berurutan.
-
-Pengujian headless menyimulasikan pengontrol game dengan `app.ConnectGamepad(id, name)`, `app.SetGamepadInfo(id, family, vendorID, productID, canRumble)`, `app.DisconnectGamepad(id)`, `app.SetGamepadButton(id, btn, value)`, dan `app.SetGamepadAxis(id, axis, value)`: penyambungan, pembaruan info, dan pemutusan akan menenangkan aplikasi dan merender ulang scope yang membaca `gamepad.Pads`, sementara pembaruan tombol dan sumbu berlaku pada bingkai berikutnya untuk `gamepad.State`. `app.GamepadRumbles()` dan `app.LastGamepadRumble(id)` memeriksa perintah mulai dan berhenti `gamepad.RumbleEvent` yang direkam. Di bawah `-target` semuanya melewati pengujian.
-
-`app.FindMounted("id:tab-bar").TabBadge(index)` mengembalikan lencana teks atau titik dari tab native dalam pengujian headless maupun target. Pada tab `ui.TabShell` yang digambar, `Props.Value.Text` adalah nilai yang diumumkan untuk lencana tersebut.
-
-## Menjalankan pengujian
-
-```sh
-go tool nsgo test
-```
-
-`test` mencetak satu baris per pengujian. `-run` memilih pengujian sebagaimana `-run` milik `go test`, termasuk subtes seperti `-run 'TestGallery/dark-home'`. Di target, `-timeout` menetapkan tenggat per pengujian (tiga menit secara default; `0` menonaktifkannya) dan hasilnya melaporkan saat tenggat itu tercapai. Di simulator atau ponsel, pengujian yang `TestMain`-nya memanggil `nsgotest.Main` mulai menghitung tenggatnya saat host pengujian dimulai, sehingga peluncuran aplikasi yang lambat tidak dihitung terhadapnya; peluncuran memiliki batasnya sendiri, lima menit, dan mencapainya menggagalkan pengujian sebagai batas waktu peluncuran. Pengujian yang semua subtesnya dilewati dihitung sebagai dilewati. `-junit report.xml` menulis laporan JUnit yang menyimpan alasan setiap pelewatan, `-trace` mencetak item mount dan waktu commit setiap langkah, dan `-bench` menjalankan benchmark sebagai gantinya, satu baris per hasil. Eksekusi headless meneruskan flag setelah `--` ke `go test`; eksekusi target menerima flag runtime di bawah ini. Error kompiler muncul di konsol dan laporan JUnit bahkan ketika eksekusi headless hanya mengompilasi pengujiannya dengan `-- -c`.
-
-Jika diberi direktori tanpa `nsgo.yaml`, seperti pustaka atau akar modul, `test` mengambil setiap paket di bawahnya; direktori juga boleh diakhiri dengan `/...`, sebagaimana pola Go. Ia menerima satu direktori, dan berhenti dengan error pada direktori kedua: untuk menguji beberapa direktori, berikan direktori di atasnya, atau jalankan sekali untuk masing-masing. `go tool nsgo check` menerima paket dengan cara yang sama dan memeriksanya (*vet*).
-
-Pengujian memeriksa kepemilikan graf reaktif: akses sinyal dan scope di goroutine aplikasi, dan gunakan `cx.Post` dari worker. Panggilan dari goroutine lain yang terjadi saat aplikasi sedang diam akan panic dengan diagnostik `Scope.Post`; `-race` menangkap sisanya. Panic internal engine tetap menggagalkan pengujian; di aplikasi yang sudah dirilis, panic tersebut menghentikan engine yang terdampak dan melaporkan stack-nya ke host. Build pengembangan juga memeriksa kepemilikan; build rilis menghilangkan pemeriksaan itu; build pengembangan dan pengujian WebAssembly menghilangkan asersi ID goroutine karena callback browser dapat dilanjutkan di goroutine yang dikelola browser; pemeriksaan pengujian lainnya tetap berjalan di sana.
-
-`app.Post(func() { state.Set(value) })` mengantrekan pekerjaan di goroutine graf aplikasi saat langkah atau penantian berikutnya menenangkan aplikasi: goroutine pengujian secara headless, goroutine engine di target. Panggil dari pengujian atau worker tiruan (*stub*), lalu gunakan `app.Settle()` atau sebuah penantian untuk membaca tampilan yang dihasilkan. Fungsi tersebut boleh mem-post lebih banyak pekerjaan, yang dijalankan oleh langkah yang sama; fungsi itu tidak menjalankan langkah dan tidak memanggil `t.Fatal`, karena di target ia berjalan di luar goroutine pengujian.
-
-`cx.ReadAsset` secara headless membaca direktori `resources/` milik proyek. Di bawah `-target`, ia membaca sumber daya yang dipaketkan untuk pengujian.
-
-Setiap langkah kemudian memajukan jam satu bingkai demi satu bingkai, paling lama 2 detik, hingga animasi yang berakhir telah selesai dan setiap transisi gaya telah menjalankan `OnTransitionEnd`-nya, di target hanya untuk transisi, karena platform menjalankan animasinya sendiri: dialog atau popover yang menutup melalui `EndingStyle`-nya sudah hilang saat `app.Press` kembali. Untuk mengamatinya di tengah jalan, mulailah dengan `nsgotest.ManualFrames()`; animasi itu kemudian hanya bergerak saat `app.Advance` memajukan jam.
+- `nsgotest.NewHTTPTransport` menjawab permintaan HTTP di dalam proses, tanpa jendela dan di web.
+- `nsgotest.Storage` mulai dengan data tersimpan; `nsgotest.Environment` mengatur platform, mode tampilan, idiom, dan lainnya; `nsgotest.Locale` dan `nsgotest.Idiom` mengatur satu hal.
+- Run tanpa jendela memakai idiom ponsel; berikan `nsgotest.Idiom(core.IdiomDesktop)` untuk tata letak desktop.
 
 ## Waktu
 
-Secara headless dan di target, aplikasi berjalan pada `app.Clock`, sebuah `core.ManualClock` yang dimulai pada 2026-01-01 00:00 UTC dan hanya bergerak saat pengujian menggerakkannya. `app.Advance(d)` memajukannya sebesar `d`, menjalankan setiap timer saat jatuh tempo dan, selama aplikasi menunggu salah satunya, satu bingkai tampilan setiap interval bingkai, sebagaimana sebuah layar. `app.FastForward(d)` melompat ke depan, seperti laptop yang ditutup sejenak lalu dibuka: setiap timer yang jatuh tempo di sepanjang jalan berjalan sekali, di akhir, begitu pula satu bingkai tampilan. Pada laju layar simulasi dalam pengujian headless, callback juga mematuhi pengaturan `SetPreferredFrameRate` milik permukaan.
+Aplikasi berjalan pada jam tes yang dimulai 2026-01-01 dan hanya maju saat tes memajukannya. `app.Advance(d)` menjalankan timer saat jatuh tempo. `app.FastForward(d)` melompat maju.
 
-Aplikasi membaca jam ini dengan `cx.Now()`, dan tanggal yang ditampilkannya dengan `cx.WallTime()`, jadi ukurlah waktu yang diukur aplikasi sendiri, seperti kecepatan gestur atau jendela waktu ketukan ganda, dengan keduanya. `time.Now()` dan `time.Sleep` mengikuti jam sistem, yang tidak digerakkan oleh `Advance`: aplikasi yang mengukur waktu dengan `time.Now()` melewatkan waktu yang dimajukan pengujian, dan `time.Sleep` dalam pengujian hanya membuatnya lebih lambat. Tunggu pekerjaan yang datang dari goroutine lain, seperti `cx.Post` setelah sebuah balasan, dengan `app.WaitFor`, `app.WaitForGone`, atau `app.WaitUntil`, yang batas waktunya menghitung waktu nyata.
+- Ambil waktu di aplikasi dengan `cx.Now()` dan `cx.WallTime()`, bukan `time.Now()`, agar tes bisa menggesernya.
+- Tunggu pekerjaan dari goroutine lain dengan `app.WaitFor`, `WaitForGone`, atau `WaitUntil`; timeout-nya dalam waktu nyata.
+- `nsgotest.WallTime(t0)` mengatur tanggal hari ini, untuk layar yang bergantung padanya.
+- `nsgotest.ManualFrames()` menghentikan animasi agar Anda bisa memeriksanya di tengah jalan dengan `Advance`.
 
-Secara headless, penantian ini memajukan jam satu bingkai demi satu bingkai di antara pemeriksaan. Mulailah dengan `nsgotest.ManualFrames()` untuk menjaga jam tetap diam selama penantian. Di target, penantian menenangkan aplikasi selama platform menjalankan animasinya sendiri, dan hanya memajukan jam di antara pemeriksaan selama transisi gaya menunggu `OnTransitionEnd`-nya, sebagaimana sebuah langkah.
+## Menjalankan tes
 
-Layar yang bergantung pada tanggal, seperti apa yang jatuh tempo hari ini, dimulai dengan `nsgotest.WallTime(t0)`: `cx.WallTime()` pada render pertama adalah `t0`, dalam lokasinya, dan timer tetap berjalan pada waktu milik jam itu sendiri. `nsgotest.Clock(c)` menjalankan aplikasi pada jam milik pengujian sendiri, sehingga kode di luar aplikasi ikut memakainya; timer aplikasi terpicu saat `c.Advance` memajukannya. Pengukuran di target, yang dimulai dengan `nsgotest.Measure()`, menjalankan aplikasi pada jam sistem sebagai gantinya, seperti dijelaskan di bawah.
+```sh
+nsgo test
+```
 
-Untuk laporan platform headless yang tidak disediakan oleh langkah mana pun, panggil `app.Report(nsgotest.Event{Kind: nsgotest.EventPress, ID: view.ID})`. Laporan tersebut menyalin slice, status navigasi, dan snapshot `nsgotest.TouchGeometry` opsionalnya; `Data` mempertahankan payload native milik pengujian.
+- `-run` memilih tes; `-failfast` berhenti di kegagalan pertama.
+- `-junit report.xml` menulis laporan; `-trace` mencetak pembaruan setiap langkah.
+- `-bench` menjalankan benchmark; `-json` meneruskan keluaran `go test`.
+- `nsgo test . ./cmd/...` menerima pola paket; tanpa pola, ia menguji semua di bawahnya.
+- Flag setelah `--` diteruskan ke `go test`: `nsgo test ./pkg -- -count=3`.
+- Fuzz dengan `nsgo test ./pkg -fuzz FuzzX -fuzztime 3s`.
+
+Sentuh sinyal dan scope hanya dari goroutine aplikasi; dari worker gunakan `cx.Post`. Tes menangkap pelanggaran.
 
 ## Menjalankan di platform
 
-Pengujian berjalan di jendela sungguhan dengan input milik platform itu sendiri. Penemuan pengujian mengikuti build tag target, termasuk berkas pengujian khusus target dalam paket yang selebihnya portabel:
+Tes yang sama berjalan di jendela nyata, dengan input milik platform:
 
 ```sh
-go tool nsgo test -target macos
+nsgo test -target macos
 ```
 
-Di macOS, jendela pengujian mengabaikan input tetikus, papan ketik, dan trackpad dari luar host pengujian, sehingga menggunakan mesin selagi rangkaian pengujian berjalan tidak mengubah scene-nya. Langkah-langkah milik pengujian itu sendiri tetap berfungsi.
+Target: `macos`, `windows`, `linux`, `web`, `ios`, `ios_simulator`, `tvos_simulator`, `watchos_simulator`, `android`, atau `all`.
 
-Jendela pengujian menerima tombol dari pengujian tanpa mengaktifkan aplikasi, sehingga aplikasi tempat Anda bekerja tetap berada di depan. AppKit dapat menolak klik pada kolom selagi aplikasi lain aktif. `Focus` dan `Type` mendiagnosis penolakan tersebut. `go tool nsgo test -target macos -activate` membiarkan aplikasi pengujian aktif dan mengambil papan ketik sebelum mengklik kolom atau menekan tombol. Ini memerlukan sesi desktop yang tidak terkunci, serta pengujian yang mengimpor `github.com/nsgo-dev/nsgo` (impor kosong sudah cukup) dan memulai `nsgotest.Main` atau `nsgotest.MainFunc` dari `TestMain`.
+- `app.Screenshot("en/library")` menyimpan PNG di `.nsgo/test/screenshots/<target>/`. `app.Capture()` mengembalikan gambarnya.
+- Jendela tes tidak merebut fokus dari aplikasi yang sedang Anda pakai. `-activate` mengizinkannya, bila tes membutuhkannya.
+- Di ponsel, tes dipasang di samping aplikasi Anda dan dihapus setelahnya.
+- `-timeout` mengatur tenggat setiap tes, bawaan tiga menit.
+- `-env KEY=VALUE` meneruskan variabel ke tes, bahkan di ponsel.
+- `nsgotest.Measure()` berjalan pada jam nyata, untuk mengukur kecepatan; `app.Mark` melabeli hasil ukur dan `nsgotest.ProcessMemory()` membaca memori.
+- Di dalam tampilan web, `page.SendInput(core.WebClick(...))` mengirim klik dan tombol nyata; `Env.CanSendWebInput` memberi tahu apa yang didukung platform.
 
-Pembersihan menutup menu konteks native yang masih terbuka, sehingga menu itu tidak dapat mengambil klik atau tombol pertama subtes berikutnya. Di macOS, tangkapan WindowServer menyertakan popup native jendela pengujian yang terbuka, dipotong sesuai batas jendela; jendela lain dikecualikan.
+Taruh flag NSGo sebelum direktori: `nsgo test -target web ./app`.
 
-Untuk event tepercaya di dalam `WebView` native, periksa `Env.CanSendInput` dan kirim input di graf aplikasi: `app.Post(func() { page.SendInput(core.WebClick(12, 16)) })`. Tunggu halaman mengonfirmasi kesiapannya sebelum mengklik, dan fokuskan sebelum mengetik dengan `core.WebText`. Linux memerlukan X11 dan XTest; host pengujiannya menerima event berskrip ini sambil tetap menolak input fisik.
+## Gambar tanpa jendela
 
-Target-targetnya adalah `macos`, `windows`, `linux`, `web` (di Chrome, Chromium, atau Edge), `ios` (di iPhone yang tersambung, dengan `-device` menyebutnya jika ada beberapa, ditandatangani dengan tim yang terakhir digunakan Xcode atau tim dari `-team`), `ios_simulator`, `tvos_simulator` (panah remote, Return sebagai tombol pilih, dan Escape sebagai Menu), `watchos_simulator`, dan `android`, atau `all`. Setiap pengujian berjalan di prosesnya sendiri. `app.Capture()` mengembalikan piksel saat ini sebagai `image.Image` dan `app.CapturePNG()` mengembalikan byte PNG-nya, keduanya melewati pengujian secara headless. Di macOS, keduanya adalah jendela sebagaimana dikomposisikan WindowServer, termasuk bayangan, mask, filter, animasi, dan caret Core Animation; ketika jendela tidak dapat ditangkap, di antaranya jendela yang diminimalkan atau berada di Space lain, tampilan menggambar dirinya sendiri melalui AppKit sebagai gantinya, tanpa semua itu, dan pada kali pertama hal ini dicatat di log. NSGo mengonversi kedua jalur tangkapan macOS ke sRGB sebelum mengenkode. iOS dan tvOS juga menangkap dalam sRGB, sehingga nilai piksel di target-target ini tidak bergantung pada apakah layar menggunakan Display P3. Android menangkap jendela yang dirender termasuk permukaan shader. `app.Screenshot("en/library")` menyimpan tangkapan layar sebagai `.nsgo/test/screenshots/<target>/en/library.png`, yaitu `.nsgo/test/screenshots/macos/en/library.png` pada `macos`; nama boleh mengandung spasi tetapi tidak boleh absolut atau mengandung `..`. `-screenshots dir` menyimpannya di bawah `dir` sebagai gantinya, jalur relatif terhadap direktori kerja. Tangkapan layar yang dibuang atau dipotong sebagian oleh log perangkat menggagalkan pengujian sebelum berkas ditulis, dan tangkapan layar yang jalurnya sudah dipakai tangkapan sebelumnya menggagalkan pengujiannya. `-fps` mencatat pembacaan monitor kinerja setiap detik di `macos`, `windows`, `linux`, `ios_simulator`, dan `web`, dan hanya pembacaan engine di `android`. `-env KEY=VALUE` menetapkan variabel lingkungan pengujian, yang tidak dapat dilihat pengujian di ponsel dengan cara lain. Di simulator atau ponsel, pengujian dari direktori tanpa `nsgo.yaml` dipasang sebagai aplikasi yang dinamai sesuai direktori tersebut, dengan ID `dev.nsgo.` diikuti huruf dan digit dari nama itu: `dev.nsgo.textview` untuk `base/textview`. Di `android` dan simulator, pengujian dipasang dengan ID aplikasi diikuti `.nsgotest`, termasuk pengujian App Clip dengan ID tersebut, berdampingan dengan build aplikasi yang sudah terpasang alih-alih menimpanya, dan dicopot saat eksekusi berakhir. Di `ios`, pengujian dipasang dengan ID aplikasi itu sendiri, sebagaimana disebut profil provisioning, menggantikan build yang terpasang di iPhone beserta datanya.
+`nsgotest.Render` mengubah gambar kanvas yang direkam menjadi gambar, tanpa jendela, untuk membandingkan piksel:
 
-Pengujian target iPhone fisik mempertahankan stderr aplikasi, termasuk diagnostik panic Go setelah host pengujian dimulai.
+```go
+img, err := nsgotest.Render(app.Find("id:score").Drawing, core.Size{Width: 600, Height: 800}, 2)
+```
 
-Di `android` dan `ios`, pengujian hanya berjalan di host pengujian NSGo: runtime Android membaca protokolnya dari keluaran standar proses pengujian, dan perkakas mengetahui keluaran serta kode keluar pengujian di sana dari tanda yang ditulis host. Paket yang pengujiannya berjalan di target ini harus menautkan host, dengan mengimpor `github.com/nsgo-dev/nsgo` di berkas pengujian (impor kosong sudah cukup), dan memulainya dari `TestMain` dengan `nsgotest.Main` atau `nsgotest.MainFunc`. Sebelum membangun atau memasang, `nsgo test` memeriksa bahwa host sudah ditautkan dan `TestMain` sudah dideklarasikan. Jika fungsi tersebut melewati host, Android melaporkan protokol stdout yang tidak valid beserta petunjuk `nsgotest.Main`; simpan log dan keluaran penyiapan di stderr hingga host dimulai. Paket pustaka seperti `ui/chat` dapat berjalan di ponsel begitu berkas pengujian menambahkan keduanya, dan secara headless atau di target lain apa adanya.
+- `nsgotest.PlatformTextEngine()` memakai metrik teks nyata sistem di desktop.
+- `GPUReadPixels` membaca piksel view GPU; GPU perangkat lunak tepat pada satu arsitektur, jadi beri toleransi kecil antar-mesin.
+- `nsgotest.NoGPU()` menguji jalur cadangan tanpa GPU.
+- `nsgotest.TranslateShader` memeriksa shader terkompilasi untuk setiap backend.
 
-Paket yang tidak menautkan backend platform berjalan secara headless di runtime target. Dengan `-target web`, kontrol pustaka dapat diuji di dalam browser dengan cara ini. Penyimpanan tetap di memori, dan `DataDir`, `CacheDir`, serta `LogsDir` kosong karena browser tidak memiliki sistem berkas. Tiruan `nsgotest.MicrophoneInput` yang berbasis berkas dilewati di sana karena memerlukan berkas WAV sungguhan.
+## Widget dan Live Activity
 
-Pengujian Android yang panic atau keluar sebelum melaporkan hasilnya gagal dengan status keluar proses dan keluaran yang ditangkapnya, termasuk stack panic. `TestMain` yang keluar tanpa memulai host juga gagal dengan cara ini, bahkan dengan status 0. Ketika pengujian target Android mencapai batas waktunya, hasilnya juga menyebutkan apakah host mencetak tanda mulainya dan menyertakan bagian akhir keluaran `logcat` pengujian tersebut sebelum runner membersihkannya.
-
-Di `web`, pengujian berjalan di Chrome, Chromium, atau Edge headless yang ditemukan perkakas, atau di executable browser yang disebut `NSGO_BROWSER`. Di macOS, perkakas lebih memilih Chrome for Testing jika terpasang. Perkakas menunggu hingga 30 detik agar browser dimulai, berhenti menunggu proses mulai ketika perintah dibatalkan, dan melaporkan keluaran error browser jika browser keluar atau tidak pernah menjawab.
-
-Setiap langkah, dan `app.Settle()`, menunggu commit engine yang tertunda sebelum menghitung 100 ms tanpa batch atau animasi berhingga. Seluruh penantian berhenti setelah lima detik meskipun aplikasi terus berubah; dialog pertama yang lambat tidak memerlukan post atau sleep tambahan di dalam pengujian.
-
-Di Android, perkakas membangunkan layar yang tertidur dan menutup layar kunci tanpa kredensial sebelum membangun dan sebelum setiap pengujian. Perangkat yang dikunci dengan PIN, kata sandi, atau pola harus dibuka sebelum eksekusi dapat dilanjutkan; error-nya menyebutkan perangkat tersebut. Kegagalan sementara saat membaca status `adb` dicoba ulang, dan perangkat yang tetap tidak dapat dijangkau menghentikan eksekusi target sekali saja alih-alih menggagalkan setiap pengujian yang tersisa.
-
-Untuk mengukur alih-alih memeriksa, mulailah dengan `nsgotest.Measure()`: aplikasi berjalan pada jam sistem, `Advance` menunggu selama waktu yang dimajukannya, dan langkah hanya menunggu hingga apa yang beranimasi berhenti. `app.Mark("name")` menamai apa yang diukur oleh pembacaan sejak titik itu, dan `app.Mark("-")` mengakhirinya; tanda-tanda dicetak dengan atau tanpa `-fps`.
-
-Letakkan flag NSGo sebelum direktori: `go tool nsgo test -target web ./app`, bukan sesudahnya. Untuk eksekusi headless, flag setelah `--` diteruskan ke `go test`. Eksekusi target mendukung `-short`, `-count`, `-cpu`, `-parallel`, `-failfast`, dan `-fullpath` di sana, misalnya `go tool nsgo test -target web ./app -- -short -count=3`; eksekusi target secara eksplisit menolak flag pengujian Go lainnya, termasuk `-run` dan `-timeout`, yang di sana diletakkan sebelum direktori. `-count=0` tidak menjalankan pengujian apa pun. Pengujian yang menautkan host native NSGo diulang dalam proses baru untuk setiap pengaturan count dan CPU, dengan `[run N]` di hasilnya, tangkapan layar di subdirektori `run-N`, dan batas waktu per pemanggilan; pustaka mempertahankan pengulangan dalam proses milik Go.
+`nsgotest.Widgets(true)` merekam apa yang diterbitkan aplikasi; `app.Widgets()` membaca linimasanya. `nsgotest.LiveActivities(true)` merekam Live Activity; `app.LiveActivities()` membacanya. Memberikan `false` menguji kasus tidak tersedia.
 
 ## Laporan media
 
-`app.Play(selector, core.VideoInfo{Duration: time.Second, RateChangeable: true})` melaporkan pemuatan video beserta durasi, ukuran alami, dan kemampuan laju pemutarannya. Atur `RateChangeable` ke false untuk menguji pemutar yang kontrol kecepatannya tidak tersedia.
+`app.Play(selector, core.VideoInfo{Duration: time.Second})` melaporkan video telah dimuat. `app.NowPlaying()` membaca apa yang diterbitkan aplikasi ke kontrol media sistem, dan `app.MediaCommand` mengirimkannya perintah.
 
-Di `tui`, pengujian memerlukan terminal interaktif, backend NSGo yang ditautkan, dan `TestMain` yang memanggil `nsgotest.Main`. Setiap proses membuka satu aplikasi; langkah-langkahnya mencoba penyuntingan terminal, fokus, serta perutean tetikus dan tombol. Keluaran pengujian ditahan di buffer hingga terminal dipulihkan. Tangkapan PNG merender sel-sel dengan font tetap yang portabel. [Target terminal](building/index.md#terminal)
+## Tes TSX
+
+File `*.test.tsx` aplikasi NSGo TSX berjalan bersama tes Go-nya; lihat [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx).

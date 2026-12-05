@@ -1,0 +1,62 @@
+---
+title: Web views, video and camera
+description: Show web pages, play video and preview the camera inside the app.
+group: Core concepts
+order: 25
+---
+
+## Web views
+
+`core.WebView` shows a web page or HTML.
+
+```go
+core.WebView{Source: core.WebSource{Src: "https://nsgo.dev"}, Style: core.Style{FlexGrow: 1}}
+```
+
+- Attach a `core.Ref` to call `Load`, `Reload`, `GoBack`, `GoForward` and `Evaluate`.
+- `OnNavigationStateChange` reports the URL, title and history.
+- `UserAgent` replaces the user agent; `UserAgentSuffix` appends to it.
+- `InjectedJavaScriptBeforeContent` runs a script before the page's own.
+
+tvOS and mini programs have no web view: `cx.Env().HasWebView()` is false there, and the view reports an error through `OnError`. Show something else on those targets.
+
+### Permissions and limits
+
+- **Camera and microphone**: set `Media` to `core.WebCamera`, `core.WebMicrophone` or both, and declare the permissions in `nsgo.yaml` ([permissions](permissions.md)).
+- **What a page may load**: `Subresources` restricts scripts, images and requests, such as `&core.WebSubresources{Schemes: []string{"data"}}` for HTML you did not write.
+- **Popups**: `OnOpenWindow` receives new-window requests; open the URL yourself or ignore it.
+- **Downloads**: `OnDownload` saves files into the app's data folder; without it, downloads are cancelled.
+- **Sound**: `Muted` silences the page.
+- **Phone layout**: `Mobile` shows a page as a phone would, on desktops.
+
+## Video
+
+`core.Video` plays a file or URL in the platform's player.
+
+```go
+core.Video{Source: "https://video.example/clip.mp4", Controls: true}
+```
+
+- `Paused`, `Rate` and `Muted` control playback; their `Func` forms follow signals. `OnPlay` and `OnPause` report the built-in controls, so keep your state in sync.
+- `OnLoad` gives `VideoInfo`, such as whether the rate can change.
+- `Headers` sends HTTP headers, such as `Referer`, on Android and Apple platforms and Linux.
+- `AudioSource` plays sound from a separate file on Apple platforms.
+- Transparent video works with HEVC alpha on Apple platforms, VP9 alpha WebM on Linux and supporting browsers. Where alpha cannot be kept, `OnError` gets a `*core.MediaError` with `core.MediaErrorAlphaUnsupported`.
+
+On Linux, video needs GStreamer's plug-ins, including `scaletempo` for rate changes and `souphttpsrc` for HTTP.
+
+## Camera preview
+
+`core.CameraPreview` shows the live camera inside your layout, on macOS.
+
+```go
+core.CameraPreview{
+    Mirrored: true,
+    Style:    core.Style{Width: core.Pt(160), Height: core.Pt(160), CornerRadius: 80},
+    OnError:  func(err error) { log.Print(err) },
+}
+```
+
+- `Device` picks one of `cx.Env().Cameras()`; empty means the default camera.
+- It asks for camera permission the first time, which needs `NSCameraUsageDescription` in `apple.info`. A refusal reaches `OnError` with `core.CodeDenied`.
+- `cx.Env().CanPreviewCamera()` says whether the platform supports it.

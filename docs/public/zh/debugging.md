@@ -1,8 +1,8 @@
 ---
 title: 运行与调试
-description: 在任意目标上运行应用并热重载，查看它的错误、更新、布局、性能和其他语言下的样子。
+description: 带热重载在任何目标上运行应用，并检查它的错误、更新、布局和性能。
 group: 工具链
-order: 20
+order: 55
 ---
 
 ## 运行
@@ -11,13 +11,9 @@ order: 20
 nsgo dev
 ```
 
-`dev` 为本机或 `nsgo.yaml` 中 `dev.target` 指定的目标构建并打开应用。热重载默认开启；保存 Go 文件，或保存纯 Go 应用中嵌入的文件时，应用会重新构建并重启。如果导入的包需要 `go.mod` 或 `go.sum` 中没有的模块，`dev` 会先执行 `go mod tidy`。应用退出时运行结束。
+`dev` 构建并打开应用，每次保存后重新构建并重启。同一次会话中，窗口保持位置，导航栈保留页面；`core.DevKeep` 可以在重启之间保留其他状态。
 
-在 macOS 和 Windows 上，同一次 `dev` 会话中的原生开发构建会按主视图窗口上次的普通位置和大小重新打开该窗口。Windows 还会恢复全屏状态。在 Linux 上，GTK 会恢复窗口的普通大小，并请求恢复上次的全屏状态。窗口的位置由窗口管理器决定。在 macOS 上，仅修改 Go 代码时会原地替换 `.app` 内的可执行文件，并保留旧窗口直到新进程绘制第一帧；修改 `nsgo.yaml`、资源、图标、翻译目录、附属命令或链接的原生库时会完整重建应用包。
-
-在同一次 `nsgo dev` 会话中，`base.NewNav` 会自动在 Go 重启间恢复具体可 JSON 序列化路由的导航栈；应用也可以用 `core.DevKeep(cx, key, sig)` 或 `core.DevKeepFunc(cx, key, read, restore)` 保留任意可 JSON 序列化的信号或状态。状态仅在本次开发会话中由开发服务器保存，发布构建不会包含任何相关代码。
-
-`-target` 在别处运行，`-device` 按名称、UDID 或序列号选择 iPhone、Apple TV、Apple Watch、模拟器或 Android 设备：
+用 `-target` 在别处运行，用 `-device` 选择设备：
 
 ```sh
 nsgo dev -target tui                # terminal cells; diagnostics in .nsgo/tui.log
@@ -30,19 +26,41 @@ nsgo dev -target android            # 通过 adb 在连接的设备或模拟器�
 nsgo dev -target miniprogram_wechat # 在微信开发者工具中（也支持 _qq、_alipay、_douyin）
 ```
 
-开发服务器默认监听所有网络接口。用 `-host 127.0.0.1` 只监听回环地址，Android 仍可通过 `adb reverse` 连接；也可以指定某个本机网卡的 IP 地址，只在该地址监听。要在 Apple 真机上使用开发功能，请选择设备能通过局域网访问的地址。
+`-h` 列出所有参数。`-host 127.0.0.1` 让开发服务器不对网络开放。
 
-`-h` 列出全部参数。
+更快的迭代：iOS 模拟器重新构建时只替换可执行文件；`-target android -android-host` 让 Go 在你的电脑上运行，界面在手机上显示。
+
+### 服务
+
+`dev.services` 在应用旁启动进程，比如数据库和你的服务器，等每个都就绪，`dev` 结束时停止它们：
+
+```yaml
+dev:
+  services:
+    - name: db
+      run: docker compose up db              # sh -c, or cmd /C on Windows, in the project's directory
+      ready: 127.0.0.1:5432                  # a host:port that accepts TCP, or an http(s) URL answering below 400
+    - name: server
+      run: go run ./cmd/server
+      ready: http://127.0.0.1:8080/healthz
+      watch: [api, server, cmd/server]       # restarts this service alone when their Go or YAML files change
+  env:
+    SERVER_URL: http://localhost:8080
+```
+
+- `watch` 在文件变化时重启服务。
+- `dev.env` 加入本机上应用的环境变量。
+- `-services=false` 跳过它们。
 
 ## Go 调试器
 
-把与你的 Go 版本兼容的 [Delve](https://github.com/go-delve/delve/blob/master/Documentation/installation/README.md) 放到 `PATH` 上，命令名为 `dlv`。用下列命令运行原生桌面应用，保留调试信息并关闭 Go 优化。
+把 [Delve](https://github.com/go-delve/delve/blob/master/Documentation/installation/README.md) 以 `dlv` 放到 `PATH` 上，然后：
 
 ```sh
 nsgo dev -target native -debug
 ```
 
-从 Delve 的 `API server listening at` 输出中复制端口。在装有 Go 扩展的 VS Code 中添加用于连接调试器的配置，把 `40000` 换成这个端口。
+让编辑器连接 Delve 打印的端口。VS Code 中：
 
 ```json
 {
@@ -56,13 +74,11 @@ nsgo dev -target native -debug
 }
 ```
 
-在 GoLand 中添加 **Go Remote** 运行配置，主机填 `127.0.0.1`，端口填同一个值。在应用的 Go 代码中设置断点，连接调试器，再执行会运行到该断点的操作。Go 重编译成功后，连接同一地址，让调试器把断点发给新进程。
-
-macOS、Windows 和 Linux 可用 `-target native -debug`。用开发构建调试，用 `-release` 测量发布构建。
+GoLand 中使用 **Go Remote** 配置。每次重新构建后重新连接。适用于桌面。
 
 ## 组件预览
 
-在组件所在的可导入 Go 包中定义一个或多个 `PreviewXxx` 函数。在文件顶部用构建标签标记这些预览。
+在 `nsgopreview` 构建标签下编写 `PreviewXxx` 函数：
 
 ```go
 //go:build nsgopreview
@@ -81,37 +97,27 @@ nsgo dev -preview ./components
 nsgo dev -target web -preview ./components
 ```
 
-勾选要同时查看的预览，然后选择语言区域、浅色或深色外观、视口尺寸和布局方向。预览使用最近的应用的 `nsgo.yaml`、翻译目录和资源。也可在参数后指定同一个 Go module 内的应用目录。这时预览路径相对于该目录。
-
-保存文件会重新构建预览，保留已选的组件和显示设置。`nsgopreview` 标签将预览排除在普通发布构建之外。在使用同一标签的 `_test.go` 文件中用 `nsgotest.Start(t, PreviewEmpty)` 复用预览，然后用 `GOFLAGS=-tags=nsgopreview nsgo test -target macos ./components` 运行测试以生成原生截图。
-
-使用 `-target ios_simulator` 首次安装主应用后，只改 Go 代码会仅重新编译并签名可执行文件，直接替换已安装的模拟器应用包内的二进制并重新启动。修改 `nsgo.yaml`、打包资源、翻译目录、应用图标、启动画面或 Go 链接的原生框架会重新打包并安装。
-
-开发 Android 界面时，可以用 `nsgo dev -target android -android-host` 缩短 Go 重建流程。工具先安装原生运行时，再在开发机上运行 Go。每次 Go 重建都会通过 adb 重连到同一个 Activity（如果 Activity 已被关闭，则直接重新启动而不重新安装）。打包资源、预编译类、启动器图标、启动画面、翻译目录或 `nsgo.yaml` 变化时，会重新安装运行时 APK。Go 进程使用开发机的构建约束、文件系统和网络。`Scope.DiskSpace` 报告开发机上 `DataDir` 所在卷的空间。验证 `_android.go` 文件或 Go 在设备上的行为时，请使用常规 Android dev 命令。
+选择要显示的预览、语言、浅色或深色、尺寸和方向。保存时保留你的选择。这个标签让预览不进入发布构建。
 
 ## 错误
 
-构建失败时，错误显示在运行中的应用上方，带有复制错误和重新构建的按钮；修好文件后，下一次保存就会替换它。组件渲染时 panic 也以同样方式显示。在应用里按 Command+R（非 Apple 平台为 Control+R）随时可以重新构建并重启应用，错误显示时也可以，除非应用自己绑定了这个键，无论是用 `cx.OnKey` 还是作为应用菜单里一个启用的菜单项；在浏览器里这个键照常刷新页面。应用自己的输出（比如 `log.Print`）出现在终端里工具输出的下方。
+构建失败或渲染时 panic 会显示在应用上方，带复制和重新构建按钮。Command+R（其他平台是 Control+R）随时重新构建。`log.Print` 的输出显示在终端中。
 
-运行前，`nsgo check` 会检查应用并运行其插件的检查；加上 `-target all` 则改为为每个目标检查，这样在 Mac 上也能检查到其他平台构建标签下的代码。
+`nsgo check` 检查应用；`-target all` 在 Mac 上检查所有平台。
 
 ### Apple 应用包的日志
 
-在 macOS、iOS、tvOS 和 watchOS 上，默认 Go 日志器会写入 Apple 统一日志，包括 `log.Print` 和 NSGo 诊断。在 Console 中，以运行应用的包标识符筛选 subsystem，以 `nsgo` 筛选 category。macOS 也可以查询日志存储：
+在 Apple 平台上，Go 日志写入统一日志。在"控制台"中按 bundle ID 筛选，或：
 
 ```sh
 log show --last 10m --predicate 'subsystem == "dev.example.hello"'
 ```
 
-记录使用 default 日志类型，保留原有的警告或错误前缀。日志文本为公开内容，请勿写入凭据或其他秘密。长消息会拆为多条记录。开发时仍可在终端查看输出；自定义日志 writer 或 `slog` handler 自行管理输出。
+不要在日志中写入机密：日志是公开的。
 
 ### Linux 网页视图
 
-Ubuntu 24.04 及更新版本可通过 AppArmor 限制非特权用户的命名空间。bubblewrap 无法启动 WebKitGTK 沙箱时，NSGo 会记录错误并显示占位内容。一些 WebKitGTK 版本遇到这种情况时会在打开第一个网页视图时以 `SIGTRAP` 退出。[Ubuntu AppArmor 文档](https://documentation.ubuntu.com/security/security-features/privilege-restriction/apparmor/)
-
-优先使用发行版提供的 bubblewrap AppArmor 配置，例如 `bwrap-userns-restrict`。否则管理员可以参考 [NSGo Linux CI 使用的配置](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/test.yml)，为 `/usr/bin/bwrap` 加载允许 `userns` 的配置。该配置适用于所有调用系统 bubblewrap 的应用，由管理员管理。
-
-`WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1` 会关闭 WebKit 的子进程沙箱，只适用于使用可信内容的本地开发。
+在 Ubuntu 24.04 及更新版本上，AppArmor 可能阻止 WebKitGTK 的沙盒，网页视图显示占位。请使用发行版提供的 bubblewrap 配置（比如 `bwrap-userns-restrict`），或由管理员加载一个（[示例](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/test.yml)）。仅在本地开发且页面可信时，可以用 `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1` 关闭沙盒。
 
 ## DevTools
 
@@ -119,17 +125,16 @@ Ubuntu 24.04 及更新版本可通过 AppArmor 限制非特权用户的命名空
 nsgo dev -devtools
 ```
 
-`-devtools` 会在浏览器中打开 DevTools。它由 `nsgo dev` 提供，适用于每个目标平台，手机上的应用也可以。它会实时展示运行中的应用：
+DevTools 在浏览器中打开，适用于任何目标，包括手机：
 
-- **Elements**：以树形展示视图。每个视图都标出构建它的组件、在编辑器中打开对应代码行的链接、测试用来查找它的选择器、它的 classes、位置和尺寸、布局后的外边距、边框和内边距，以及它设置的样式。鼠标悬停在某一行上，会像浏览器的 DevTools 一样在应用里画出它的外边距、内边距和内容；按下 **Pick** 后在任意窗口、面板、弹窗表（sheet）或嵌入式视图里点一个视图，就能在树中找到它。
-- **State**：按拥有它们的组件和计算列出代码创建的 signal 及其当前值、memo 的值，以及读取每个值的计算个数。没有计算读取的值，改动它不会改变屏幕上的任何内容。字符串、布尔值和数字可以直接修改，不用改代码就能试一种状态。NSGo 自己创建的值放在 **NSGo's own** 开关后面。
-- **Profiler**：每次提交的耗时，拆成提交前你的代码、提交本身（含布局）和在平台主线程上应用这三部分。它还列出写入导致这次提交的代码行，展开后可以看到这次提交运行的计算（耗时最长的排在前面）以及对应的 signal 触发因果链。另一个列表按创建它们的代码行，列出过去一秒中运行最多的计算。Android 的运行时在自己的 Java 代码里应用批次，因此 Android 的提交没有平台耗时。
-- **Causal**：提供两个实时视图用于追踪 `nsgodev` 构建中的响应式因果链。**Signal triggers** 将每次 signal 写入的序号、signal ID、代数与写入位置关联到它调度并执行的计算，并显示耗时与合并的重触发次数；**Scope disposals** 按原因（`dispose`、`rerun` 或 `cascade`）列出近期的作用域释放记录，包含所有者与根所有者 ID、释放调用点以及执行的每项清理（`window`、`panel`、`tray`、`overlay`、`audio-player`、`sound` 或 `cleanup`）。
-- **Recorder**：把你在应用里的按压、输入、清空和滚动记录成一个 `nsgotest` 测试文件，复制到 `_test.go` 文件即可使用。在 Elements 中，**Assert shown** 和 **Assert text** 会为选中的视图添加检查。文字检查记录的是应用当时显示的语言下的文字，因此录制时请使用测试运行时的语言。
-- **Highlight updates** 会像 `-highlight` 一样框出每次提交改动的视图。
-- **Layout** 在设备上显示或隐藏[布局审计](#布局)，与 `-layout` 启动时显示的相同。
+- **Elements**：视图树，显示每个视图的组件、源码行、测试选择器、样式和盒子。**Pick** 通过点按找到视图。
+- **State**：你的 signal 和它们的值，可以编辑。
+- **Profiler**：每次更新的耗时，以及引起更新的代码行。
+- **Causal**：哪些写入运行了哪些计算。
+- **Recorder**：把你的操作变成 `nsgotest` 测试。
+- **Highlight updates** 和 **Layout**：与下面的 `-highlight` 和 `-layout` 相同。
 
-DevTools 通过 `nsgo dev` 的服务器读取应用，这个服务器监听你所在的网络，以便手机连接。每次运行都会生成一个令牌，`nsgo dev` 为 DevTools 和 web 目标打印并打开的地址在 `#` 之后带着它，服务器只回答带着令牌的请求，所以请从这些地址打开 DevTools 和 web 目标。拿到地址的人都能在应用运行时修改它的状态，还能往 Recorder 生成的测试里添加步骤，所以运行录制的测试前请先读一遍。同一网络中的其他人和你浏览的其他网站的网页都做不到这些。
+DevTools 需要 `nsgo dev` 打印的地址中的令牌，所以网络上的其他人无法访问。
 
 ## 更新
 
@@ -137,13 +142,13 @@ DevTools 通过 `nsgo dev` 的服务器读取应用，这个服务器监听你�
 nsgo dev -highlight
 ```
 
-`-highlight` 会把每次提交改动过的视图框出来半秒，使用应用时就能在屏幕上看到哪次更新重绘了超出预期的内容。这些框画在每个窗口、面板、模态视图、iOS 弹窗表和嵌入式视图（`nsgo.NewView`）之上。应用运行时可以在 DevTools 中开关它们。
+`-highlight` 给每次更新改动的视图画框，让范围过大的重绘一目了然。
 
 ```sh
 nsgo dev -trace
 ```
 
-`-trace` 打印运行中应用的每次提交：序号、耗时，以及它发出的挂载项，这样能看到一次更新创建、修改或移除了哪些视图。挂载项上方会列出这次提交的起因：自上次提交以来写入 signal 的代码行（写得最多的排在前面），以及运行了多少个绑定、effect 和 memo。
+`-trace` 打印每次更新：改动了哪些视图，以及引起更新的代码行。
 
 ```text
 ── commit 12: 40 items, commit 1.65 ms
@@ -151,25 +156,18 @@ nsgo dev -trace
    ran 118 bindings, 18 effects, 5 memos
 ```
 
-某一行写了很多次，或者一次写入触发了大量绑定重算，就是该合并写入（`cx.Batch`）或缩小绑定读取范围的地方。`nsgo test -trace` 会在测试的每一步下打印同样的内容。
+一行代码写入多次？用 `cx.Batch` 合并。`nsgo test -trace` 在测试中打印同样的信息。
 
 ## 运行时性能分析
 
-使用 `nsgo dev` 采集运行中应用的 Go CPU 活动、堆快照或执行跟踪。应用将采集结果发给开发服务器，由运行命令的机器保存。
+从运行中的应用采集 CPU、堆或执行跟踪：
 
 ```sh
 nsgo dev -target android -profile cpu -profile-duration 10s
 go tool pprof -top .nsgo/profiles/cpu.pprof
 ```
 
-桌面、iPhone 和 iOS 模拟器也可以采集 CPU。iPhone 提示本地网络权限时请允许。也可以用 `nsgo dev -profile trace` 记录调度器和 goroutine 事件，再用 `go tool trace` 打开 `.nsgo/profiles/execution.trace`。CPU 和执行跟踪默认采集 10 秒，`-profile-output` 指定本机输出路径。组件预览的默认路径和相对路径基于应用目录。开发命令保存第一份完整采集结果后，应用会继续运行。
-
-```sh
-nsgo dev -target web -profile heap
-go tool pprof -top .nsgo/profiles/heap.pprof
-```
-
-Go 在浏览器中支持堆快照和执行跟踪。浏览器 CPU 采样可使用其性能工具。`-profile` 和 `-release` 二选一。`nsgo build` 的发布产物不包含开发采集客户端。[Go 运行时诊断](https://go.dev/doc/diagnostics)
+`-profile heap` 和 `-profile trace` 用法相同；用 `go tool pprof` 或 `go tool trace` 打开文件。
 
 ## 布局
 
@@ -178,19 +176,7 @@ nsgo dev -layout
 nsgo dev -layout=bounds,grid=4
 ```
 
-`-layout` 启动应用时在每个窗口、面板、iOS 弹窗表和嵌入式视图上方显示 DevTools 的布局审计层，勾出每个视图的框：边框盒为蓝色，内边距的内缘为绿色，外边距的外缘为橙色；被滚动视图或裁剪内容的视图遮住的部分不画。`grid` 画出间距 8 点的网格，`grid=N` 画出间距 N 点的网格，N 至少为 4。取值要写在 `=` 之后：只写参数本身表示 `bounds`。
-
-底部角落的读数显示窗口尺寸（单位为点），旁边的按钮用来开关这些框、网格和测距尺。在 Apple TV 等仅遥控器的设备上，焦点可以到达读数里的按钮，用遥控器即可直接切换。测距尺打开时，点按不会传给应用，而是用来选取两个点，读数显示两点之间的水平和垂直距离；第三次点按重新开始。在 Apple TV 上或使用键盘时，方向键（或滑动 Siri Remote 触控板）会移动屏幕上的十字准星，按选择键、回车或空格即可选点，选取第一个点后会实时显示距离直到第二个点锁定。
-
-| 按键 | 作用 |
-| --- | --- |
-| `Cmd+Option+Shift+L`、`Ctrl+Alt+Shift+L` | 显示或隐藏审计层，仅限带 `-layout` 的构建 |
-| 方向键、遥控器方向键 / 滑动 | 按网格步长移动测距尺准星（默认 8 点） |
-| `Shift` + 方向键 | 以 1 点精细移动测距尺准星 |
-| 选择键、`Return`、`Space` | 测距时选取准星所在点 |
-| `Esc`、返回、Menu | 退出测距 |
-
-应用自己也绑定了这个按键时，以应用的绑定为准。用不了这个按键时（例如在手机上），同时加上 `-devtools`，用 DevTools 的 **Layout** 显示或隐藏审计层；读数挡住角落里的控件时，先隐藏审计层。原生后端和网页读取实际显示的矩阵，使边界、Pick 与审计框跟随变换、动画和滚动；watchOS 跟随其仿射绘制。HarmonyOS 与小程序在渲染层提供几何反馈前保留 Go 侧跟踪器。每次更新都要重画这些框，会增加耗时，所以测量性能时请把它们关掉。
+`-layout` 画出每个视图的边框、内边距和外边距，`grid` 画网格。读数显示窗口尺寸，标尺测量两点间距离。`Cmd+Option+Shift+L`（`Ctrl+Alt+Shift+L`）切换显示。
 
 ## 性能
 
@@ -199,9 +185,9 @@ nsgo dev -fps
 nsgo dev -release -fps
 ```
 
-`-fps` 在 macOS、iOS、Windows、Linux、Android 和 Web 上于应用上方显示性能监视器。它测量帧和提交的开销，Android 还显示原生文本请求的往返耗时。开发构建带有开发客户端；测量时请加 `-release`，它与 `nsgo build` 的构建方式相同。
+`-fps` 显示帧和更新的耗时。请用 `-release` 测量，它与 `nsgo build` 的构建方式相同。
 
-要测量冷启动，可在 `nsgo.Run` 之前调用 `core.ProcessStart()`，再用首个可交互帧等里程碑的墙钟时间减去它。该值在整个进程生命周期内不变：在 macOS、iOS、Windows 和 Linux 上是操作系统启动进程的时间，在 Android 上是 Java 宿主启动的时间，在 Web 上是加载 WebAssembly 前的页面时间原点。测量前先检查 `IsZero()`：目标不支持或无法读取启动时间时，返回零值。
+测量启动时间：用首帧显示的时刻减去 `core.ProcessStart()`。
 
 ## 语言与外观
 
@@ -211,7 +197,7 @@ nsgo dev -lang en-XA   # 加重音并拉长，找出未翻译和被截断的文�
 nsgo dev -lang ar-XB   # 从右到左
 ```
 
-`-lang` 以某个语言区域启动应用，也可以是伪语言区域（[本地化](localization.md)）。
+见[本地化](localization.md)。
 
 ## 智能体
 
@@ -221,19 +207,17 @@ nsgo dev -target android -automation
 nsgo dev -target web -automation
 ```
 
-`-automation` 让 AI 智能体或端到端测试工具像人一样使用运行中的应用（目前支持 macOS、Windows、Linux（`-target native`）、Android（`-target android`）、Web（`-target web`）、开发者工具模拟器中的小程序（`-target miniprogram_wechat`、`miniprogram_qq`、`miniprogram_alipay` 或 `miniprogram_douyin`）以及 iOS、tvOS 和 watchOS 的真机与模拟器，通过 `-target ios`、`tvos`、`watchos`、`ios_simulator`、`tvos_simulator` 或 `watchos_simulator`）：列出窗口、概括某个窗口显示的内容、点击、输入、按键、滚动、拖动、悬停、选择菜单项、回答提示框、等待内容出现以及截图。智能体通过 `nsgo mcp` 以 MCP 连接：它使用当前目录正在运行的 `dev -automation`，没有时就用相同的参数（如 `-target android`）启动一个，并在客户端断开时停止它：
+`-automation` 让 AI 智能体像人一样使用运行中的应用：列出窗口、读取显示的内容、按下、输入、滚动、拖动和截图。智能体通过 `nsgo mcp` 以 MCP 连接：
 
 ```sh
 claude mcp add nsgo -- nsgo mcp
 ```
 
-其他客户端使用同样的命令：在应用目录中运行 `go`，参数为 `tool nsgo mcp`。视图用[测试](testing.md#一个测试)的选择器命名，或者用快照打印的 `view:` 引用；保存文件会重启应用，之前的引用随之失效。
-
-智能体操作的是应用的真实数据，与 `dev` 运行时相同。只有 `dev -automation` 的构建带有它，也只有本机上持有 `.nsgo/automation.yaml` 中令牌的工具能连接它，而这个文件只有你能读取。
+视图用[测试选择器](testing.md#一个测试)命名。只有本机上持有 `.nsgo/automation.yaml` 中令牌的工具才能连接。
 
 ### 录制测试
 
-智能体执行的每一步都会返回与之等价的[测试](testing.md#一个测试)代码行，例如 `app.Press("id:add")`；其中的 `view:` 引用会换成只命名该视图的最稳定选择器：依次是测试 ID、角色和名称、标签、完整文本，都不唯一时用它在某个选择器匹配结果中的位置，并在返回中注明。要把智能体探索过的流程保存为回归测试，让它在应用的首屏调用 `record`，执行这些步骤，然后调用 `export`，这里带上 `file`：
+智能体可以把它的操作变成测试：在第一个界面 `record`，执行步骤，然后 `export` 到 `_test.go` 文件。`nsgo test` 不需要智能体就能重放：
 
 ```go
 func TestRecorded(t *testing.T) {
@@ -244,26 +228,55 @@ func TestRecorded(t *testing.T) {
 }
 ```
 
-给出以 `_test.go` 结尾的文件名时，`export` 会把文件写在主包旁边，`go tool nsgo test` 可以无窗口或用 `-target` 重放它，不需要智能体。测试以主窗口的大小启动应用；平台报告过语言区域时，也以应用运行时的语言区域启动（`nsgotest.Locale`），让文本选择器匹配同样的文字。两步之间，测试会把时钟推进（`app.Advance`）智能体选择下一步时实时应用运行的时长，所以应用的定时器在这段时间里显示的内容，在测试中也会显示。`find` 只断言找到的内容存在，`wait` 按原来的方式等待。测试会以空存储重新启动应用，所以要从首屏开始录制，应用已经离开首屏时先 `reload`；录制期间应用重启过时 `export` 会说明，并列出各步骤无法保留的内容。
+### 应用定义的 MCP 工具
 
-### 应用自定义的 MCP 工具
+`automation.Register` 给智能体提供应用自己的工具：
 
-Go 应用或库可以在引擎 goroutine 中调用 `automation.Register`，传入作用域以及包含名称、描述和 JSON 对象输入模式的 `automation.Tool`。名称在应用的响应式图内必须唯一，也不能与内置工具重名，包括 `record` 和 `export`。作用域清理时，`nsgo mcp` 会移除该工具。`Handler` 与 `Start` 必须且只能设置一个。它们都在引擎 goroutine 中运行，可以读写信号，并接收 JSON 对象、自行检查所需的参数。`Handler` 直接返回可编码为 JSON 的值或错误，不能阻塞等待 `Scope.Post`、`audio.LoadSound` 或其他需要回到引擎 goroutine 的工作。
+```go
+import (
+    "context"
+    "encoding/json"
 
-如果结果稍后才就绪，就用 `Start`：启动工作后立即返回，等结果就绪后从任意 goroutine 调用一次 `reply`。MCP 最多等待一分钟，包括在引擎队列中的时间。清理注册工具的作用域会以错误结束尚未完成的调用；重复回复、取消后或清理后的回复会被忽略。参见[注册工具的示例](https://nsgo.dev/docs/debugging.md#app-defined-mcp-tools)。
+    "github.com/nsgo-dev/nsgo/automation"
+    "github.com/nsgo-dev/nsgo/core"
+)
 
-在无界面或目标平台测试中，先保存应用的作用域，再在 `app.Post` 内用 `automation.Call(cx, ctx, name, args)` 调用 `Handler`，或用 `automation.CallAsync(cx, ctx, name, args, done)` 调用 `Start`。`done` 可能在任意 goroutine 中运行，可把结果发送到有缓冲的 channel，不要阻塞。使用 `app.Settle()` 处理已排队的图任务，或用 `app.WaitUntil` 一边驱动应用一边等待其他 goroutine 返回结果。注册在 `dev -automation` 和测试中生效，在发布构建中为空操作。
+func registerSceneTool(cx *core.Scope, sceneID *core.Signal[string]) error {
+    return automation.Register(cx, automation.Tool{
+        Name:        "current_scene",
+        Description: "Read the ID of the active scene",
+        InputSchema: json.RawMessage(`{"type":"object"}`),
+        Handler: func(_ context.Context, _ json.RawMessage) (any, error) {
+            return map[string]string{"id": sceneID.Get()}, nil
+        },
+    })
+}
+```
+
+结果稍后才有时，用 `Start` 并调用一次 `reply`：
+
+```go
+Start: func(ctx context.Context, _ json.RawMessage, reply func(any, error)) {
+    cx.Post(func() {
+        if ctx.Err() == nil {
+            reply(map[string]string{"id": sceneID.Get()}, nil)
+        }
+    })
+},
+```
+
+工具只在 `dev -automation` 和测试中存在。测试中用 `automation.Call` 调用。
 
 ## 所有构建都接受的参数
 
-应用的每个构建（包括发布包）在启动时都接受 NSGo 自己的参数。它们优先于 `nsgo.yaml` 和应用代码中的设置，也不会传到应用自己的参数解析中：
+每个构建（包括打包后的应用）都接受这些参数：
 
 | 参数 | 作用 |
 | --- | --- |
-| `--nsgo-fps` | 在 macOS、iOS、Windows、Linux、Android 和 Web 上显示性能监视器 |
-| `--nsgo-lang=zh-Hans` | 以某个语言区域启动应用，也可以是伪语言区域 |
-| `--nsgo-appearance=dark` | 以 `light`、`dark` 或跟随系统（`system`）的外观启动应用 |
-| `--nsgo-os=ios` | 让 Web 构建以 `macos`、`windows`、`linux`、`ios` 或 `android` 运行，`web` 表示按本身运行 |
+| `--nsgo-fps` | 显示性能监视器 |
+| `--nsgo-lang=zh-Hans` | 以某种语言启动 |
+| `--nsgo-appearance=dark` | 以 `light`、`dark` 或 `system` 启动 |
+| `--nsgo-os=ios` | 让 Web 构建以另一个平台运行，预览它的布局 |
 
 ```sh
 ./Hello --nsgo-fps                                   # Windows 和 Linux
@@ -272,6 +285,4 @@ xcrun simctl launch booted dev.example.hello --nsgo-fps
 adb shell am start -n dev.example.hello/dev.oneo.nsgo.NsgoActivity --ez nsgo-fps true --es nsgo-lang de
 ```
 
-在 Web 上，这些参数写在页面的查询字符串中：`?nsgo-fps&nsgo-lang=de`。
-
-`--nsgo-os` 用来在浏览器里预览别的平台的布局：应用读到的是那个系统和对应的设备类型（iOS 和 Android 是手机，其余是桌面），`Env.Simulated` 返回 true。浏览器里没有那个平台的原生部件：`NavHeader` 和自绘的标签栏代替系统的，没有应用菜单、原生弹出菜单（`desktop.PopupMenu`）和窗口功能，`mobile.IsAvailable` 和 `desktop.IsAvailable` 都是 false。`ui.ContextMenu`、`ui.Menu` 这类自绘菜单照常可用。快捷键跟随访问者自己的键盘。其他构建忽略这个参数，并打印一条警告。
+在 Web 上把它们放在查询参数中：`?nsgo-fps&nsgo-lang=de`。

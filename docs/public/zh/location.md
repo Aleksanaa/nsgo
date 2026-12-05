@@ -1,18 +1,57 @@
 ---
 title: 位置与运动
-description: 读取位置与运动数据，计步，监听地理围栏，并在后台记录运动。
+description: 读取位置和运动、计步、监测区域，以及在后台记录运动。
 group: 平台功能
-order: 70
+order: 68
 ---
 
-## 健身、区域与限时后台运动
+## 位置
 
-`cx.WatchSteps`、`cx.WatchActivity` 和 `cx.WatchPressure` 返回作用域拥有的流。步数和活动识别需要先请求 `core.PermissionActivityRecognition`，Apple 的气压也需要这一授权。Apple 通过 Core Motion 提供三者；Android 提供计步器和气压，活动分类明确返回不可用。计数属于样本的 `Since` 窗口，恢复后的新窗口带 `Gap`；气压单位为帕，可选相对高度单位为米，缺少的距离、楼层和高度以 `Valid: false` 表示。
+先请求权限，再获取位置：
 
-`cx.WatchGeofences` 接收 `core.GeofenceOptions` 中一到二十个 ID 不同的 `GeofenceRegion` 圆（WGS 84 经纬度、米制半径），分别报告区域的内、外或未知状态。`Background` 需要后台定位能力和声明，Apple 还需“始终”定位授权，Android 需通知标题。停止或销毁会移除自己的注册，进程终止后不会恢复原订阅。
+```go
+cx.RequestPermission(core.PermissionLocation, func(s core.PermissionStatus) {
+	if !s.Allowed() {
+		return
+	}
+	cx.Locate(core.LocationOptions{}, func(f core.LocationFix, err error) {
+		if err == nil {
+			showPosition(f.Latitude, f.Longitude, f.Approximate)
+		}
+	})
+})
+```
 
-`cx.RequestPreciseLocation("route", done)` 明确请求精确定位授权，只返回布尔值，不返回位置。Apple 在 `apple.info` 声明 `NSLocationTemporaryUsageDescriptionDictionary: {route: 此功能需要精确定位的原因。}`，Android 同时声明粗略和精确权限；false 仍可能保留粗略授权。
+- `cx.Locate` 获取一次位置，最多等 30 秒；`MaxAge` 允许使用最近的缓存位置。
+- `cx.WatchLocation` 持续获取位置。`Stop` 结束它，它的 scope 结束时也会结束。
+- `Approximate` 标记用户只允许大致位置时得到的结果。
 
-`cx.WatchBackgroundMotion` 接收 `core.BackgroundMotionOptions`，必须指定正数 `Duration`，另需 `AccessMotion` 和 `AccessBackgroundMotion`。iOS 执行租约可提前到期；Android 设置 `android.background_motion: true`、声明 `FOREGROUND_SERVICE` 并提供通知标题，非粘性短服务最多运行三分钟。时限或系统租约到期报告 `SensorTimedOut`；停止、销毁或进程结束后不再采样。其他平台明确返回不可用。
+在 `nsgo.yaml` 中声明权限：
 
-无界面测试用 `FeedSteps`、`FeedActivity`、`FeedPressure`、`FeedGeofence` 和 `PreciseLocationAnswer` 注入数据。真实健身传感器、区域唤醒及挂起后的后台行为仍需设备验收。
+```yaml
+apple:
+  info:
+    NSLocationWhenInUseUsageDescription: Shows where you are on the map.
+    NSLocationUsageDescription: Shows where you are on the map.  # macOS
+    NSMotionUsageDescription: Counts your reps.
+    UIBackgroundModes: [location]                                # background streams
+android:
+  permissions: [ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION, FOREGROUND_SERVICE, FOREGROUND_SERVICE_LOCATION]
+```
+
+位置流在后台会暂停。`LocationOptions.Background` 在有后台位置权限时让它继续；Android 在运行时会显示通知。
+
+位置可用于 Apple 平台、Android、Windows、Linux（GeoClue）和安全的网页。
+
+## 运动
+
+`cx.WatchMotion` 持续读取加速度计、陀螺仪、磁力计和融合的运动数据，默认每 20 毫秒一次。需要 `core.PermissionMotion`。浏览器只在手机上提供运动数据；在 Safari 上请在按下时请求。
+
+## 健身、区域与限时运动
+
+- `cx.WatchSteps`、`cx.WatchActivity` 和 `cx.WatchPressure` 读取步数、活动和气压。先请求 `core.PermissionActivityRecognition`。
+- `cx.WatchGeofences` 报告进入和离开最多二十个圆形区域。
+- `cx.RequestPreciseLocation` 请求把大致位置权限升级为精确位置。
+- `cx.WatchBackgroundMotion` 在 iOS 和 Android 上在后台限时记录运动。
+
+测试用 `FeedSteps`、`FeedActivity`、`FeedPressure` 和 `FeedGeofence` 提供读数。

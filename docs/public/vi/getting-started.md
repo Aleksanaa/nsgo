@@ -1,92 +1,133 @@
 ---
 title: Cài đặt
-description: Cài đặt những gì NSGo cần, tạo một ứng dụng và chạy nó trên mọi nền tảng đích.
+description: Cài nsgo, tạo ứng dụng và chạy nó.
 group: Bắt đầu
 order: 10
 ---
 
 ## Yêu cầu
 
-- [Go](https://go.dev/dl/) 1.27.4 trở lên.
-- Để build cho iOS, tvOS và watchOS, cần một máy Mac có Xcode. Mọi nền tảng đích khác đều build được từ macOS chỉ với Go; riêng trình giả lập Android x86_64 cần thêm Android NDK.
-- Để chạy trên iPhone, cần một Apple ID trong mục Accounts của Xcode và iPhone đã được tin cậy, với Developer Mode được bật.
-- Để chạy trên Android, cần `adb` từ platform-tools của Android SDK.
-- Để chạy trên Windows, chỉ cần Go, và Go cũng build được các gói cho Windows và web.
-- Trên Linux, cần GTK 4.14 trở lên, Pango và Cairo. Ảnh từ mạng dùng libsoup 3, web view dùng WebKitGTK 6.0, còn âm thanh và video dùng các plug-in GStreamer. Trên các hệ thống có giới hạn user namespace của AppArmor, [WebKitGTK cần một profile bubblewrap](debugging.md#web-view-trên-linux).
+Bạn cần [Go](https://go.dev/dl/) 1.27.4 trở lên. Mọi target đều build từ máy Mac chỉ với Go, ngoại trừ:
 
-## Tạo một ứng dụng
-
-Tạo một module, thêm NSGo và công cụ của nó, rồi để công cụ viết ra một ứng dụng:
-
-```sh
-mkdir hello && cd hello
-go mod init example.com/hello
-go get github.com/nsgo-dev/nsgo
-go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo
-go tool nsgo init
-```
-
-`go get -tool` thêm `nsgo` vào module một lần, nhờ đó `go tool nsgo` chạy được nó mà không cần cài đặt gì. `init` tạo ra:
-
-| Tệp | Nội dung |
+| Để | Cần thêm |
 | --- | --- |
-| `app.go` | Ứng dụng, một bộ đếm: một thành phần `Root` và `main`, hàm gọi `nsgo.Run(Root)` |
-| `app_test.go` | Một bài kiểm thử nhấn vào nút |
-| `nsgo.yaml` | Tên, id, phiên bản và các nền tảng đích của ứng dụng |
-| `.gitignore` | Bỏ qua `.nsgo/` và `dist/` mà `nsgo` ghi ra; `.gitignore` đã có sẵn trong thư mục được giữ nguyên |
+| Build cho iOS, tvOS hoặc watchOS | Xcode |
+| Chạy trên iPhone | Apple ID trong mục Accounts của Xcode, iPhone tin cậy máy Mac và bật Developer Mode |
+| Chạy trên Android | `adb`, từ platform-tools của Android SDK |
+| Build cho trình giả lập Android x86_64 | Android NDK |
+| Chạy trên Linux | GTK 4.14 trở lên, Pango và Cairo; libsoup 3 cho ảnh từ mạng, WebKitGTK 6.0 cho web view và plug-in GStreamer cho âm thanh và video |
 
-`nsgo init -template github.com/nsgo-dev/nsgo-tsx#tsx` thay vào đó tạo một ứng dụng TSX của [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx), và `init` thêm plugin mà ứng dụng bật vào `go.mod`. `nsgo init -template server-todolist` tạo một danh sách việc cần làm bằng Go có máy chủ riêng, từ module của NSGo ở chính phiên bản của `init` (`main` với bản dựng phát triển; `server-todolist@v0.6.0` chỉ định phiên bản khác, một tag hoặc một commit, mà ứng dụng sẽ yêu cầu thay cho phiên bản của `init`), được triển khai tách khỏi ứng dụng: một API [gin](https://gin-gonic.com) trên [GORM](https://gorm.io) và Postgres trong `server` và `cmd/server`, các kiểu và giới hạn hai phía dùng chung trong `api`, một `Dockerfile` cho máy chủ, một `compose.yaml` chạy máy chủ và Postgres và được `nsgo dev` khởi động bên cạnh ứng dụng ([dịch vụ](debugging.md)), cùng các bài kiểm thử chạy ứng dụng với API thật trên SQLite trong bộ nhớ. `nsgo dev` không cần những thứ đó: khi chạy dưới nó, ứng dụng chạy cùng API đó trong tiến trình của chính mình trên một tệp SQLite (`devserver.go`), còn `SERVER_URL=http://localhost:8080 nsgo dev` thì gọi một máy chủ đang chạy. Trong module của riêng bạn, `go get` thêm các module mà template import nhưng `go.mod` chưa yêu cầu, như gin và GORM, mà không dọn phần còn lại, điều này có thể nâng phiên bản của các module dùng chung. Khi đó `Dockerfile` vẫn dựng máy chủ từ thư mục của ứng dụng, vốn không có `go.mod` riêng, nên hãy dựng image của nó từ thư mục gốc của module.
+Windows chỉ cần Go, và cũng build được gói Windows và web. Trên hệ thống Linux mà AppArmor hạn chế user namespace, [WebKitGTK cần một profile bubblewrap](debugging.md#web-view-trên-linux).
 
-Hai đối số là template và thư mục: `nsgo init platformer2d hello` tương đương `nsgo init -template platformer2d hello`. Tên template không phải template dựng sẵn cũng không phải đường dẫn module, như `platformer2d`, là template cùng tên của [NSGo Game](https://github.com/nsgo-dev/game), tức module `github.com/nsgo-dev/game/template/<name>`, có thể thêm `@version`: `nsgo init platformer2d mygame`.
-
-Thêm thư viện bằng `nsgo add <module>` thay cho `go get`: nó cho thấy `go.mod` và `go.sum` sẽ nhận gì trước khi ghi, và không bao giờ đưa NSGo của dự án ra khỏi các bản phát hành ([Thêm thư viện](libraries.md#thêm-thư-viện)).
-
-### Mẫu từ module Go
-
-Truyền đường dẫn module của mẫu kèm phiên bản tùy chọn. Nếu bỏ qua phiên bản, nó sẽ được phân giải thành phiên bản mới nhất mà module proxy của Go tìm thấy.
+## Cài nsgo
 
 ```sh
-go tool nsgo init -template example.com/my-template@v1.2.0 -module example.com/hello hello
+brew install nsgo-dev/tap/nsgo
 ```
 
-Xuất bản bộ khởi đầu bên trong thư mục `template/` của module. Bao gồm `nsgo.yaml` và `main.go`. Công cụ render cả hai tệp này, cùng mọi tệp có đuôi `.tmpl`, bằng `text/template` của Go, và bỏ `.tmpl` khỏi tên tệp đầu ra. Các tệp khác, kể cả tài nguyên nhị phân, được sao chép nguyên vẹn.
-
-Mẫu nhận `.Name` (tên hiển thị của ứng dụng), `.ID` (ID ứng dụng được sinh ra), `.Slug` (tên viết thường, nối bằng dấu gạch ngang) và `.Module` (giá trị của `-module`, hoặc slug). Hãy kèm theo một `go.mod.tmpl` để khai báo module và các phụ thuộc của ứng dụng được sinh ra, vì Go loại trừ các tệp `go.mod` lồng nhau khỏi bản tải module. Nếu không có tệp này, `-module` sẽ viết ra cùng một `go.mod` tối giản như với mẫu dựng sẵn.
-
-## Chạy ứng dụng
+Không có Homebrew, trên macOS và Linux, script cài đặt đặt nó vào `~/.local/bin` hoặc `$NSGO_INSTALL_DIR`; `NSGO_VERSION=vX.Y.Z` chọn phiên bản:
 
 ```sh
-go tool nsgo dev
+curl -fsSL https://nsgo.dev/install.sh | sh
 ```
 
-`dev` build ứng dụng cho máy này và mở nó. Mỗi lần lưu, nó build lại và khởi động lại ứng dụng. Một lần build thất bại sẽ hiển thị đè lên ứng dụng, kèm các nút để sao chép lỗi và build lại.
+Trên mọi hệ thống, kể cả Windows, Go cài được nó:
+
+```sh
+go install github.com/nsgo-dev/nsgo/cmd/nsgo@latest
+```
+
+Mỗi cách đều cài bản phát hành mới nhất, và `nsgo version` in ra phiên bản. Bản nightly và commit của `main` có trong [Phiên bản](contributing.md#phiên-bản).
+
+## Tạo ứng dụng
+
+```sh
+nsgo init -module example.com/hello hello
+cd hello
+```
+
+`init` viết một ứng dụng đếm số:
+
+| Tệp | Là gì |
+| --- | --- |
+| `app.go` | Ứng dụng: thành phần `Root`, và `main` gọi `nsgo.Run(Root)` |
+| `app_test.go` | Một bài kiểm thử nhấn nút |
+| `nsgo.yaml` | Tên, id, phiên bản và target của ứng dụng |
+| `go.mod`, `go.sum` | Module, yêu cầu đúng NSGo đã chạy `init` và chạy nó như một tool |
+| `.gitignore` | Bỏ qua `.nsgo/` và `dist/` do `nsgo` ghi |
+
+## Chạy
+
+```sh
+nsgo dev
+```
+
+`dev` build ứng dụng cho máy này và mở nó. Sửa `app.go` rồi lưu: ứng dụng build lại và khởi động lại. Khi build lỗi, lỗi hiện đè lên ứng dụng, kèm nút sao chép lỗi và build lại.
 
 Chạy ở nơi khác bằng `-target`:
 
 ```sh
-go tool nsgo dev -target web                # in the browser
-go tool nsgo dev -target ios_simulator      # in the iOS simulator
-go tool nsgo dev -target tvos_simulator     # in the Apple TV simulator
-go tool nsgo dev -target watchos_simulator  # in the Apple Watch simulator
-go tool nsgo dev -target android            # on a connected device or emulator
+nsgo dev -target web                # in the browser
+nsgo dev -target ios_simulator      # in the iOS simulator
+nsgo dev -target tvos_simulator     # in the Apple TV simulator
+nsgo dev -target watchos_simulator  # in the Apple Watch simulator
+nsgo dev -target android            # on a connected device or emulator
 ```
 
-`go tool nsgo doctor` liệt kê mọi nền tảng đích, cho biết máy này có build và chạy được nền tảng đó hay không, và còn thiếu gì với những nền tảng chưa làm được, chẳng hạn Xcode, `adb`, một thiết bị đã kết nối hoặc GTK.
+`nsgo doctor` liệt kê từng target, máy này có build và chạy được không, và còn thiếu gì cho các target khác, như Xcode, `adb` hay thiết bị. Thiết bị, tracing và trình theo dõi hiệu năng có trong [Chạy và gỡ lỗi](debugging.md).
 
-[Chạy và gỡ lỗi](debugging.md) trình bày về thiết bị, theo dõi cập nhật, trình giám sát hiệu năng và các ngôn ngữ khác.
+## Với coding agent
 
-## Với một coding agent
-
-Skill của NSGo dạy các coding agent, như Claude Code, Codex và Cursor, cách viết, kiểm thử và phát hành một ứng dụng NSGo. Thêm nó vào thư mục của ứng dụng, hoặc dùng `-g` cho mọi dự án:
+Skill của NSGo dạy các coding agent như Claude Code, Codex và Cursor cách viết, kiểm thử và phát hành ứng dụng NSGo. Thêm nó vào thư mục ứng dụng, hoặc dùng `-g` cho mọi dự án:
 
 ```sh
 bunx skills add nsgo-dev/nsgo
 ```
 
-Các agent tự đọc tài liệu sẽ bắt đầu từ <https://nsgo.dev/llms.txt>, nơi liệt kê mọi trang dưới dạng Markdown tại `https://nsgo.dev/docs/<page>.md`; <https://nsgo.dev/llms-full.txt> chứa tất cả các trang. Agent cũng có thể sử dụng ứng dụng đang chạy ([Chạy và gỡ lỗi](debugging.md#agent-tự-động-hóa)).
+Agent tự đọc tài liệu sẽ bắt đầu từ <https://nsgo.dev/llms.txt>, nơi liệt kê mọi trang dạng Markdown; <https://nsgo.dev/llms-full.txt> chứa tất cả. Agent cũng có thể [điều khiển ứng dụng đang chạy](debugging.md#agent).
 
 ## Tiếp theo
 
-- [Ví dụ: Ứng dụng việc cần làm](tutorials/todo.md): trạng thái, một danh sách và một bài kiểm thử, trong khoảng mười phút.
-- [Ví dụ: Ứng dụng ghi chú](tutorials/notes.md): một ngăn xếp điều hướng và các ghi chú được lưu trên thiết bị.
-- [Ví dụ: Các kho GitHub phổ biến](tutorials/repos.md): tải dữ liệu từ mạng, kèm xử lý lỗi và thử lại.
+- [Ứng dụng việc cần làm](tutorials/todo.md): trạng thái, danh sách và kiểm thử, khoảng mười phút.
+- [Ứng dụng ghi chú](tutorials/notes.md): ngăn xếp điều hướng và ghi chú lưu trên thiết bị.
+- [Kho GitHub phổ biến](tutorials/repos.md): tải từ mạng, có lỗi và thử lại.
+
+## Những cách bắt đầu khác
+
+### Mẫu khác
+
+```sh
+nsgo init -template server-todolist hello                   # a to-do list with its own server
+nsgo init platformer2d mygame                               # a game, from NSGo Game
+nsgo init -template github.com/nsgo-dev/nsgo-tsx#tsx hello  # a TSX app
+```
+
+- **`server-todolist`** có API [gin](https://gin-gonic.com) trên [GORM](https://gorm.io) và Postgres, kèm `Dockerfile` và `compose.yaml` mà `nsgo dev` khởi động cạnh ứng dụng ([dịch vụ](debugging.md#dịch-vụ)). Không có chúng, `nsgo dev` chạy cùng API ngay trong ứng dụng trên SQLite.
+- **Mẫu game** là các mẫu cùng tên của [NSGo Game](https://github.com/nsgo-dev/game).
+- **Ứng dụng TSX** đến từ [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx).
+
+### Trong module của riêng bạn
+
+Chạy `nsgo init` không có `-module`. Nó viết ứng dụng vào thư mục hiện tại, thêm NSGo vào `go.mod`, và dùng `go get` thêm các module mà mẫu import, không dọn phần còn lại. Khi đó, hãy build image server của `server-todolist` từ gốc module.
+
+### NSGo của dự án
+
+`go.mod` ghim NSGo của dự án. Trong dự án, `nsgo` chạy phiên bản đó bất kể bạn cài phiên bản nào, để mọi người build giống nhau ([nsgo của module](extensions.md#nsgo-của-module)). Khi chưa cài gì, như trong CI, hãy chạy qua Go:
+
+```sh
+go tool nsgo test
+```
+
+Thêm thư viện bằng `nsgo add <module>` thay cho `go get`: nó hiện thay đổi trước và giữ NSGo trên các bản phát hành ([Thêm thư viện](libraries.md#thêm-thư-viện)).
+
+### Mẫu từ module Go
+
+Bất kỳ module Go nào cũng có thể phát hành mẫu:
+
+```sh
+nsgo init -template example.com/my-templates@v1.2.0 hello
+nsgo init -template 'example.com/my-templates#platformer' hello   # one of several
+nsgo init -template example.com/my-templates -list
+```
+
+Để phát hành, đặt một dự án khởi đầu chứa `nsgo.yaml` và `main.go` vào `template/` của module, hoặc nhiều dự án trong `template/<name>/`. Các tệp kết thúc bằng `.tmpl`, cùng hai tệp kia, là template Go nhận `.Name`, `.ID`, `.Slug` và `.Module`. Cung cấp `go.mod.tmpl` cho `go.mod` của ứng dụng, vì Go loại bỏ các `go.mod` lồng nhau khỏi module.

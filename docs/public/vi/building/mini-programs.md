@@ -1,24 +1,99 @@
 ---
-title: Mini program và mini game
-description: Xây dựng ứng dụng Go thành mini program và mini game của WeChat, QQ, Alipay và Douyin, xem trước, tải lên và dùng API của nền tảng chủ.
+title: Mini program
+description: Chạy ứng dụng Go dưới dạng mini program của WeChat, QQ, Alipay và Douyin, và tải chúng lên.
 group: Xây dựng và phát hành
-order: 39
+order: 89
 ---
 
+Thử nghiệm. Ứng dụng Go, không phải ứng dụng TSX, chạy dưới dạng mini program. Với game thời gian thực, hãy build một [mini game](mini-games.md).
+
+## Chạy
+
 ```sh
-go tool nsgo build -target miniprogram_wechat -run
-go tool nsgo dev -target miniprogram_alipay
+nsgo dev -target miniprogram_wechat
 ```
 
-Mỗi nền tảng đích xuất ra một dự án cho công cụ phát triển của nền tảng đó, đồng thời đặt trong `dist/releases/miniprogram/<platform>`, và `-run` cùng `dev` sẽ mở dự án đó lên; `dev` tự động build lại khi bạn lưu tệp, và công cụ sẽ tải lại:
+Lệnh này mở ứng dụng trong công cụ dành cho nhà phát triển của nền tảng và build lại khi lưu.
 
-| Đích | Nền tảng | Công cụ |
+| Target | Công cụ dành cho nhà phát triển |
+| --- | --- |
+| `miniprogram_wechat` | [WeChat DevTools](https://developers.weixin.qq.com/miniprogram/dev/devtools/download.html), bật cổng dịch vụ (Cài đặt → Bảo mật) |
+| `miniprogram_qq` | [Công cụ của QQ](https://q.qq.com/wiki/tools/devtool/), macOS |
+| `miniprogram_alipay` | [Mini Program Studio](https://opendocs.alipay.com/mini/ide/download), macOS |
+| `miniprogram_douyin` | [Công cụ của Douyin](https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/developer-instrument/download/developer-instrument-update-and-download), macOS |
+
+Đặt AppID của từng nền tảng trong `nsgo.yaml`. Không có nó, WeChat xem trước bằng AppID khách.
+
+```yaml
+miniprogram:
+  appid: { wechat: wx0123456789abcdef, douyin: tt0123456789abcdef }
+```
+
+## Giới hạn
+
+- **2 MB.** Ứng dụng nén phải vừa 2 MB. Vài màn hình dùng `base` thì vừa, như [`examples/gallery-miniprogram`](https://github.com/nsgo-dev/nsgo/tree/main/examples/gallery-miniprogram); ứng dụng dùng `ui` thì chưa. `build` sẽ báo bạn.
+- **Không khả dụng**: web view, thành phần native tùy chỉnh, shader và `gpu`.
+- **Canvas**: QQ, Alipay và Douyin gửi canvas dưới dạng ảnh mỗi lần nó đổi, nên hoạt ảnh bị giật. WeChat vẽ canvas động trực tiếp.
+- **Chỉ thử trên WeChat.** Trên Alipay, quay lại, keyframe và chiều cao bàn phím chưa hoạt động.
+
+## Nên biết
+
+- Thanh điều hướng của nền tảng hiển thị tiêu đề ứng dụng. `miniprogram.custom_navigation: true` để ứng dụng lấp cả trang.
+- Alipay và các phiên bản Douyin cũ không có nguồn ngẫu nhiên an toàn, nên ở đó `Env.HasSecureRandom()` là false. Hãy tạo khóa và token trên server của bạn.
+- Để dùng `Speak` trên WeChat, bật plugin WechatSI (`wx069ba97219f66d99`) trong MP console và đặt `miniprogram.wechat_speech_plugin: "0.3.5"`.
+
+## Xem trước và tải lên
+
+Chỉ WeChat và Douyin, cho mini program và [mini game](mini-games.md). Build trước:
+
+```sh
+nsgo build -target miniprogram_wechat
+nsgo publish miniprogram -target miniprogram_wechat -check           # can this machine upload?
+nsgo publish miniprogram -target miniprogram_wechat -preview qr.png  # a preview QR code
+nsgo publish miniprogram -target miniprogram_wechat -version 1.2.0 -desc "New screens"  # upload for review
+```
+
+Cài công cụ của nền tảng và đăng nhập một lần:
+
+| Nền tảng | Cài đặt | Đăng nhập |
 | --- | --- | --- |
-| `miniprogram_wechat` | WeChat | [WeChat DevTools](https://developers.weixin.qq.com/miniprogram/dev/devtools/download.html), với cổng dịch vụ đang bật (Settings, Security) |
-| `miniprogram_qq` | QQ | [Công cụ phát triển của QQ](https://q.qq.com/wiki/tools/devtool/), trên macOS |
-| `miniprogram_alipay` | Alipay | [Mini Program Studio của Alipay](https://opendocs.alipay.com/mini/ide/download), trên macOS |
-| `miniprogram_douyin` | Douyin và các ứng dụng khác của ByteDance | [Công cụ phát triển của Douyin](https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/developer-instrument/download/developer-instrument-update-and-download), trên macOS |
+| WeChat | `npm i -g miniprogram-ci` | Đặt `NSGO_MINIPROGRAM_UPLOAD_KEY` thành khóa tải mã lên (MP console → Cài đặt phát triển) |
+| WeChat, không có khóa | — | Đăng nhập WeChat DevTools |
+| Mini program Douyin | `npm i -g tt-ide-cli` | `tma login` |
+| Mini game Douyin | `npm i -g tt-minigame-ide-cli` | `tmg login` |
 
-`miniprogram.appid` cung cấp AppID của mini program trên từng nền tảng (`wechat`, `qq`, `alipay`, `douyin`); nếu không khai báo, WeChat DevTools xem trước bằng AppID khách (tourist AppID) còn các công cụ khác sẽ hỏi nhập AppID. Trên WeChat, `-run` và mỗi lần build lại của `dev` sẽ đóng và tự động mở lại dự án qua CLI, nhờ đó DevTools biên dịch các tệp mới nhất. Hành vi này đã được kiểm tra với DevTools 2.01.2510290. Thanh điều hướng của nền tảng hiển thị tiêu đề ứng dụng; khi bật `custom_navigation`, ứng dụng phủ kín trang và vùng an toàn (safe area) giúp giữ nội dung tránh khỏi nút menu. Ứng dụng đọc hệ điều hành của điện thoại với `Env.Simulated` bằng true, giống như trên web với `--nsgo-os`: các trang trong ngăn xếp tự hiển thị `Header` riêng vì không có tiêu đề hệ thống nào thay thế. QQ, Alipay và Douyin chưa được thử nghiệm trong các công cụ của chúng, và Alipay hiện chưa chuyển nút quay lại qua ứng dụng, chưa hỗ trợ keyframes hoặc đọc chiều cao bàn phím.
+AppID lấy từ `nsgo.yaml`; `NSGO_MINIPROGRAM_APP_ID` ghi đè nó. Nếu WeChat từ chối IP của máy này, lỗi sẽ nêu địa chỉ cần thêm vào danh sách cho phép của khóa.
 
-Mini program đang ở giai đoạn thử nghiệm. Mini program chỉ chạy các ứng dụng Go thuần túy, và các nền tảng giới hạn dung lượng module nén của ứng dụng ở mức 2 MB: một ứng dụng vài màn hình dùng `base` vẫn lọt ngưỡng này (như `examples/gallery-miniprogram`), còn ứng dụng dùng các điều khiển của `ui` hiện chưa vừa, và `build` sẽ báo rõ khi vượt ngưỡng. Shader không vẽ gì trên đó, còn web view, video, thành phần gốc và các tệp phông chữ của ứng dụng hiện chưa được hiển thị.
+## API host cho mini program và mini game
+
+Package `miniprogram` truy cập những gì WeChat và Douyin cung cấp cho chia sẻ, quảng cáo, thanh toán, tin nhắn đăng ký, bảng xếp hạng bạn bè và nút câu lạc bộ game. Ở nơi khác, lời gọi của nó trả về `miniprogram.ErrUnsupported`.
+
+```go
+miniprogram.OnShareRequest(cx, func() miniprogram.ShareCard {
+	return miniprogram.ShareCard{Title: "Beat level " + level.Get(), Query: "level=" + level.Get()}
+})
+
+ad := miniprogram.NewRewardedAd(cx, "adunit-0123456789")
+ad.OnClose(func(completed bool) {
+	if completed {
+		coins.Set(coins.Get() + 10)
+	}
+})
+ad.Show(nil)
+```
+
+| API | Mini game WeChat | Mini program WeChat | Mini game Douyin | Mini program Douyin |
+| --- | --- | --- | --- | --- |
+| `LaunchOptions`, `OnShow`, `OnShareRequest`, `ShowShareMenu` | ✓ | ✓ | ✓ | ✓ |
+| `Share` | ✓ | | ✓ | |
+| `ShareTicketInfo` | ✓ | ✓ | | |
+| `SetCloudStorage`, `ShowRanking` | ✓ | | ✓ | |
+| `NewRewardedAd`, `NewInterstitialAd` | ✓ | ✓ | ✓ | |
+| `NewBannerAd` | ✓ | | ✓ | |
+| `RequestPayment`, `RequestSubscribeMessage` | ✓ | ✓ | ✓ | |
+| `NewGameClubButton` | ✓ | | | |
+
+- **Chia sẻ**: menu chia sẻ chia sẻ thẻ mà `OnShareRequest` trả về, và thẻ mở ứng dụng với `Query` của nó, được `LaunchOptions` và `OnShow` đọc.
+- **Thanh toán**: server của ứng dụng ký các trường của `RequestPayment`. Hãy xác nhận từng đơn trên server trước khi giao.
+- **Bảng xếp hạng bạn bè**: xem [mini game](mini-games.md#bảng-xếp-hạng-bạn-bè).
+- **Kiểm tra nền tảng**: `miniprogram.Current()` cho biết ứng dụng chạy dưới dạng mini program hay mini game, và trên nền tảng nào. Dùng nó để ẩn những gì khâu duyệt từ chối, như liên kết ra ngoài ứng dụng.

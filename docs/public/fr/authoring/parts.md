@@ -1,15 +1,15 @@
 ---
 title: Parties et états
-description: Ne conserver aucun état appartenant à l'application, styliser chaque partie et indiquer aux technologies d'assistance ce qu'est le composant.
+description: Ne garder aucun état qui appartient à l'application, styler chaque partie et dire aux technologies d'assistance ce qu'est le composant.
 group: Écrire des composants
 order: 101
 ---
 
-Un composant sans style décide du comportement d'un contrôle et laisse son apparence à celui qui l'utilise. Cette page construit `Toggle`, une pilule activée ou désactivée, de la même manière que `base` construit ses contrôles.
+Cette page construit `Toggle`, une pastille activée ou désactivée, comme `base` construit ses contrôles.
 
 ## Valeurs contrôlées
 
-Un contrôle ne conserve aucune valeur appartenant à l'application : l'application la transmet sous forme de fonction et la met à jour depuis un rappel (*callback*). Le composant la lit là où elle est affichée, de sorte que seule cette partie se mette à jour lorsqu'elle change.
+Un contrôle ne garde aucune valeur de l'application : l'application la passe en fonction et la fixe dans un callback.
 
 ```go
 // Toggle is a pill that is on or off. Its parts are the pill and a dot
@@ -31,13 +31,11 @@ type Toggle struct {
 }
 ```
 
-L'application conserve la valeur dans un signal : `chips.Toggle{On: bold.Get, OnChange: bold.Set, Label: "Bold"}`.
+Une application garde la valeur dans un signal : `chips.Toggle{On: bold.Get, OnChange: bold.Set, Label: "Bold"}`.
 
 ## Parties
 
-Chaque partie dessinée par un composant accepte `Class`, `Style` et `StyleFunc`, nommés d'après la partie (`DotClass`, `DotStyle`, `DotStyleFunc`). `Style` est fixe, `StyleFunc` suit les signaux qu'elle lit, et la classe s'applique sous les deux, afin qu'une application puisse utiliser la forme qu'elle préfère.
-
-Une partie reçoit l'état du contrôle via `PartStates` plutôt que de déclarer le sien, de sorte que les classes `checked:` et les styles `Checked` s'y appliquent tandis que les technologies d'assistance ne voient qu'un seul contrôle :
+Chaque partie prend un `Class`, un `Style` et un `StyleFunc`, nommés d'après elle (`DotClass`, `DotStyle`, `DotStyleFunc`). Une partie reçoit l'état du contrôle via `PartStates`, donc les classes `checked:` s'y appliquent tandis que les lecteurs d'écran voient un seul contrôle :
 
 ```go
 func (t Toggle) Render(*core.Scope) core.Node {
@@ -58,7 +56,7 @@ func (t Toggle) Render(*core.Scope) core.Node {
 }
 ```
 
-Une application le stylise uniquement avec des classes :
+Une application peut le styler avec des classes seulement :
 
 ```go
 chips.Toggle{
@@ -69,12 +67,10 @@ chips.Toggle{
 }
 ```
 
-`PartStates.Invalid` applique de même les classes `aria-invalid:` et `Style.AriaInvalid` à une partie décorative, y compris les styles `group-aria-invalid:` à l'intérieur, sans signaler un autre contrôle invalide. Placez `Invalid` sur le véritable contrôle ou champ natif afin que les technologies d'assistance reçoivent son état de validation.
-
 ## Accessibilité
 
-La racine d'un contrôle dit ce qu'il est : un `Role`, un `Label` lorsque son texte ne l'exprime pas, un `Hint` indiquant ce que fait son activation, ainsi que `Checked`, `Selected`, `Disabled`, `Invalid` ou `Expanded` selon le cas. Ses parties restent silencieuses. Un contrôle qui passe d'un élément à l'autre avec les touches fléchées forme un seul arrêt de tabulation, comme une liste d'onglets. [Accessibilité](../accessibility.md) répertorie les rôles et les actions.
+La racine du contrôle dit ce qu'il est : un `Role`, un `Label`, un `Hint`, et `Checked`, `Selected`, `Disabled`, `Invalid` ou `Expanded`. Ses parties restent muettes. Un contrôle que parcourent les flèches est un seul arrêt de Tab. Voir [Accessibilité](../accessibility.md).
 
 ## Ce qu'il faut transmettre
 
-Un composant dont la racine est une vue propre accepte les champs `OnLayout`, `Tooltip` et `TestID` de cette vue et les transmet, afin que les applications puissent le mesurer, l'expliquer et le tester comme n'importe quelle vue. Les rappels sont facultatifs : un `OnChange` égal à `nil` produit un contrôle qui affiche une valeur sans la modifier.
+Transmettez à la vue racine `OnLayout`, `Tooltip` et `TestID`, pour que les applications puissent le mesurer, l'expliquer et le tester. Gardez les callbacks facultatifs : avec un `OnChange` nil, il affiche une valeur sans la changer.

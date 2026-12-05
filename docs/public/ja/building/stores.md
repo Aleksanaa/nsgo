@@ -1,22 +1,22 @@
 ---
 title: アプリストア
-description: ストアパッケージをビルドし、Google Play と App Store Connect に公開し、ストア掲載情報を書き、アセットパックと Steam デポを配布する。
+description: ストア用パッケージを作り、Google Play と App Store Connect に公開し、ストアの情報を書き、アセットパックと Steam のデポを出す。
 group: ビルドとリリース
-order: 35
+order: 85
 ---
 
-`-channel store` または `updates.channel: store` を指定すると、インストーラーやインストールスクリプトの代わりに、アップデートをストア側が担うデスクトップおよび Android 向けパッケージをビルドします。
+## ストア用パッケージ
 
-| ターゲット | ストアパッケージ |
+`-channel store`（または `updates.channel: store`）は、インストーラの代わりに、更新をストアに任せるパッケージを作ります。
+
+| ターゲット | パッケージ |
 | --- | --- |
-| macOS | Mac App Store 向けの `<name>-<version>-macos-<arch>.pkg`。App Sandbox 内で動作し、プロビジョニングプロファイルのアイデンティティで署名され、チームのインストーラーアイデンティティでパッケージ化されます |
-| Windows | Microsoft Store 向けの `<name>-<version>-windows-<arch>.msix`。公開時にストア側で署名されます |
-| Linux | インストール可能な `<name>-<version>-linux-<arch>.flatpak` に加え、GNOME ランタイム上で Flathub または flatpak-builder 向けに使う AppStream 同梱 `.tar.gz` と `flatpak/<id>.yml` |
-| Android | Google Play 向けの App Bundle `<name>-<version>-android-<arch>.aab`。アップロードキーである `sign.keystore` で署名されます |
+| macOS | Mac App Store 用のサンドボックス化された `.pkg` |
+| Windows | Microsoft Store 用の `.msix`。ストアが署名します |
+| Linux | `.flatpak` と Flathub 用のマニフェスト |
+| Android | Google Play 用の `.aab`。アップロード鍵で署名します |
 
-MSIX は各言語の表示名をカタログの `appName` から読み取り、ない場合はソース言語にフォールバックします。スタートメニュー、タスクバー、ストア用ロゴには 100%、125%、150%、200%、400% のバリアントが含まれます。ツールはリソースインデックスを macOS 上で書き出すため、Windows SDK は不要です。
-
-ストアチャンネルで `-target macos` を指定すると両方の macOS アーキテクチャが選択され、`-target macos_universal` と同様に 1 つの `<name>-<version>-macos-universal.pkg` が出力されます。`arm64-v8a` と `x86_64` の両方を含む 1 つの `<name>-<version>-android-universal.aab` を作るには `-target android_arm64,android_x64` を選択してください。x86_64 スライスには Android NDK が必要です。
+ストアごとにいくつか設定が必要です。
 
 ```yaml
 macos:
@@ -39,24 +39,41 @@ sign:
   # installer: "3rd Party Mac Developer Installer: Example (ABCDE12345)"  # by default the keychain's of the profile's team
 ```
 
-`android.target_sdk` が未設定の場合、ランタイムは API 36 をターゲットにします。Android App Bundle ビルドは、2026 年 8 月 31 日以降に新規モバイルアプリおよびアップデートで [Google Play が必須とする](https://support.google.com/googleplay/android-developer/answer/11926878) API 36 未満では失敗します。スタンドアロン APK ビルドは警告を出して続行します。
-
-アップロード用に Mac パッケージへ署名するには `sign.macos_profile` を設定します。ウィジェットがない場合、未署名のパッケージでもサンドボックス内で実行できるため、アプリコンテナ・ネットワーク・ユーザー選択ファイルへのアクセスをテストできます。ウィジェット付きのストアビルドでは、同じチームかつ `apple.app_group`（デフォルトは `group.<id>`）を付与した、`<id>` 用の `sign.macos_profile` と `<id>.widgets` 用の macOS `sign.widgets_profile` の両方が必要です。両バンドルはその共有コンテナを使用し、ホームディレクトリの例外は追加されません。`-installers=false` を指定すると `.pkg` とインストーラーアイデンティティを省略しつつ、サンドボックスとプロファイル署名は保持します。`.msix` はパートナーセンターへ、`.aab` は Play Console へアップロードしてください。リリースに指定のアーカイブが揃ったら、`flatpak/<id>.yml` を Flathub に提出します。ローカルでは `flatpak-builder` でもビルドできます。バンドルのインストールは `flatpak install --user ./<name>-<version>-linux-<arch>.flatpak` で行います（対応する GNOME ランタイムがインストール済みであるか、設定済みリモートから取得できる必要があります）。ビルドは Linux ツールチェーンなしで Go 上でバンドルを生成します。ストアパッケージは、アートワークがない場合は透過アイコンを、`linux.categories` が未設定の場合は Utility を使用します。ストア外でのインストール向けに MSIX へ署名するには [`sign.certificate`](signing.md#windows-パッケージの署名) を設定します。証明書のサブジェクトは `windows.store.publisher` と一致する必要があり、インストール先のマシンがその証明書を信頼している必要があります。署名設定がない場合、アップロードされたパッケージはストア側が署名します。
+- Google Play は API 36 を求め、これが既定です。
+- Mac のパッケージには `sign.macos_profile` で署名します。ウィジェットがあれば、`apple.app_group` を共有する macOS の `sign.widgets_profile` も加えます。
+- `-target macos` は 1 つのユニバーサル `.pkg` を、`-target android_arm64,android_x64` は 1 つのユニバーサル `.aab` を作ります。
+- `.msix` は Partner Center に、`.aab` は Play Console にアップロードするか、下のとおり公開します。`flatpak/<id>.yml` は Flathub に出します。
 
 ## Google Play への公開
 
-Google Play Developer API を有効にし、選択したトラックへアプリをリリースする権限をサービスアカウントに付与します。`NSGO_PLAY_SERVICE_ACCOUNT` にサービスアカウントの JSON キー本体またはキーファイルのパスを設定してください。[Google Play API の設定](https://developers.google.com/android-publisher/getting_started)
+Play Console でサービスアカウントに公開の権限を与え（[設定](https://developers.google.com/android-publisher/getting_started)）、次を実行します。
 
 ```sh
-go tool nsgo build -target android -channel store
-go tool nsgo publish -target android -track internal
+nsgo build -target android -channel store
+nsgo publish -target android -track internal
 ```
 
-このコマンドは `build.output/releases` からプロジェクトバージョンに一致する App Bundle を探します。複数ビルドがある場合はフラグの後に `.aab` パスを渡して選択できます。トラックには `internal`、`production`、またはクローズドテストのトラック ID を指定します。コマンドはバンドルからパッケージ名とバージョンコードを読み取り、そのトラックの既存リリースより大きいバージョンコードであることを検証した上で、バンドルをアップロードしてリリースを確定します。
+- 資格情報は `NSGO_PLAY_SERVICE_ACCOUNT`（鍵ファイルかその JSON）から、なければ CI の Workload Identity Federation などの Google のアプリケーションデフォルト認証情報から取ります。
+- `-track` は `internal`、`production`、またはクローズドテストです。
+- `-rollout 0.1` で段階的公開を始めます。
 
-## ストア掲載情報
+```sh
+nsgo publish -target android -track production -rollout 0.1 \
+  -release-name "1.4" -in-app-update-priority 3
+```
 
-ストアのメタデータ（タイトル、サブタイトル、説明、キーワード、リリースノート、URL、スクリーンショット、プレビュー）は、`store/`（または `nsgo.yaml` の `store.dir`）配下にプレーンテキストの YAML と Markdown としてリポジトリに保存します。
+あとからアップロードし直さずに公開の進み具合を管理します。
+
+```sh
+nsgo publish -target android -track production -rollout-action increase -rollout 0.25
+nsgo publish -target android -track production -rollout-action halt
+nsgo publish -target android -track production -rollout-action resume
+nsgo publish -target android -track production -rollout-action complete
+```
+
+## ストアの情報
+
+タイトル、説明、リリースノート、スクリーンショットをリポジトリの `store/` に置きます。
 
 ```text
 store/
@@ -74,21 +91,17 @@ store/
     screenshots/
 ```
 
-どちらの `listing.yaml` ファイルにも `version: 1` が必須であり、未知のキーは拒否されます。`zh-Hans` などの正規ロケールディレクトリは、`app_store.locale` または `google_play.locale` でストアごとに上書きしない限り、各ストアのコード（App Store Connect では `zh-Hans`、Google Play では `zh-CN`）へ自動的にマッピングされます。
-
 ```sh
-go tool nsgo publish -store all -dry-run                  # validate lengths, locales and media without uploading
-go tool nsgo publish -store appstore,play                 # validate and upload to App Store Connect and Google Play
-go tool nsgo publish -store play -track production        # also update release notes on the named Play track
+nsgo publish -store all -dry-run                  # validate lengths, locales and media without uploading
+nsgo publish -store appstore,play                 # validate and upload to App Store Connect and Google Play
+nsgo publish -store play -track production -version-code 10400
 ```
 
-検証は認証情報の読み取りや HTTP リクエストの前に実行され、必須フィールド、ロケールコード、URL スキーム、メディアファイルと枚数（App Store のディスプレイタイプごとにスクリーンショット最大 10 枚・プレビュー最大 3 本、Google Play の画像タイプごとにスクリーンショット最大 8 枚）、文字数制限（App Store: タイトル 30、サブタイトル 30、キーワード 100、プロモーションテキスト 170、説明 4000、リリースノート 4000。Google Play: タイトル 30、簡単な説明 80、詳しい説明 4000、リリースノート 500）をチェックします。
+`-dry-run` はアップロードせずに長さ、言語、メディアを確かめます。App Store Connect は `NSGO_APP_STORE_KEY`、`NSGO_APP_STORE_KEY_ID`、`NSGO_APP_STORE_ISSUER`、または公証用の鍵を使います。
 
-アップロード用認証情報は環境変数のみから取得します。App Store Connect には `NSGO_APP_STORE_KEY`、`NSGO_APP_STORE_KEY_ID`、`NSGO_APP_STORE_ISSUER`（未設定時は公証キーの `NSGO_NOTARY_KEY`、`NSGO_NOTARY_KEY_ID`、`NSGO_NOTARY_ISSUER` にフォールバック）を、Google Play には `NSGO_PLAY_SERVICE_ACCOUNT`（サービスアカウント JSON ファイルパスまたは JSON 文字列）を使用します。
+### ストアのコンプライアンス
 
-### ストアコンプライアンス
-
-各リリース向けアンケートの完了状況を `nsgo.yaml` で管理できます。
+各ストアのアンケートの状況を記録します。ストア向けビルドはまだ `false` のものを知らせます。
 
 ```yaml
 compliance:
@@ -97,33 +110,28 @@ compliance:
   steam: { content_survey: false }
 ```
 
-アンケートを完了したら対応するエントリを `true` に変更してください。該当する `-channel store` または `-channel steam` のビルド時に、`false` のままのエントリについてリマインダーが表示されます。YAML で管理しないエントリは省略できます。
-
-- App Store Connect で[年齢制限アンケート](https://developer.apple.com/help/app-store-connect/manage-app-information/set-an-app-age-rating)と[アプリのプライバシー詳細](https://developer.apple.com/help/app-store-connect/manage-app-information/manage-app-privacy)を完了してください。
-- Apple の[暗号化に関するアンケート](https://developer.apple.com/help/app-store-connect/manage-app-information/determine-and-upload-app-encryption-documentation)については、`apple.info.ITSAppUsesNonExemptEncryption` にアプリの回答を YAML の真偽値として設定します。Apple から承認コードが発行された場合は、`apple.info.ITSEncryptionExportComplianceCode` に文字列として設定してください。これらのキーを省略してアップロード時に回答することもできます。Apple ストアビルドではこれらのキーの型とバンドルのプライバシーマニフェストの構造がチェックされます。
-- Play Console で[データセーフティ](https://support.google.com/googleplay/android-developer/answer/10787469)を完了してください。内部テストトラックのみで配布されるアプリは免除されます。
-- ゲームを審査に提出する前に Steamworks で[コンテンツアンケート](https://partner.steamgames.com/doc/gettingstarted/contentsurvey)を完了してください。
+Apple の[年齢制限](https://developer.apple.com/help/app-store-connect/manage-app-information/set-an-app-age-rating)、[プライバシー](https://developer.apple.com/help/app-store-connect/manage-app-information/manage-app-privacy)、[暗号化](https://developer.apple.com/help/app-store-connect/manage-app-information/determine-and-upload-app-encryption-documentation)、Google の[データセーフティ](https://support.google.com/googleplay/android-developer/answer/10787469)、Steam の[コンテンツアンケート](https://partner.steamgames.com/doc/gettingstarted/contentsurvey)を済ませてください。`apple.info.ITSAppUsesNonExemptEncryption` はビルドの中で暗号化の質問に答えます。
 
 ## App Store Connect
 
-App Store Connect でアプリを作成し、iOS 実機用 IPA には App Store 配布プロファイルで、macOS ストア PKG にはチームのインストーラーアイデンティティで署名します。Xcode を備えた Mac 上で、`NSGO_APP_STORE_KEY` に App Store Connect チームキーの `.p8` ファイルまたはテキスト、`NSGO_APP_STORE_KEY_ID` にキー ID、`NSGO_APP_STORE_ISSUER` に Issuer ID を設定します。これらが未設定の場合は、ストア掲載情報と同様に公証キー（`NSGO_NOTARY_KEY`、`NSGO_NOTARY_KEY_ID`、`NSGO_NOTARY_ISSUER`）が使用されます。そのキーには対象アプリへのアクセス権とビルドアップロード権限を付与しておいてください。
+iOS の IPA には App Store のプロファイルで、macOS の `.pkg` にはインストーラの ID で署名し、アップロードします。
 
 ```sh
-go tool nsgo publish ios path/to/Hello.ipa
-go tool nsgo publish macos path/to/Hello.pkg
+nsgo publish ios path/to/Hello.ipa
+nsgo publish macos path/to/Hello.pkg
 ```
 
-このコマンドはアップロード前にバンドルのビルド番号を確認し、TestFlight に対する Apple の処理結果を報告します。次回のアップロード時には `build_number` を増やしてください。macOS のビルド番号はすべてのアプリバージョンを通じて単調増加する必要がありますが、iOS では新バージョンごとに番号をリセットできます。処理済みのビルドを App Review へ提出する操作は App Store Connect 上で別途行います。[Apple の配布ガイド](https://developer.apple.com/documentation/xcode/preparing-your-app-for-distribution)
+ツールはビルド番号を確かめ、TestFlight の処理結果を報告します。アップロードごとに `build_number` を上げてください。審査には App Store Connect から提出します。
 
-macOS と iOS では、スクロールビューのエッジエフェクト（`Scroll.EdgeEffects`）、`IOS.BackdropMaterial` を指定しない macOS の背景ブラー、および背景カラーフィルター（単独、または `IOS.BackdropMaterial` なしのブラーとの併用）は、半径指定のブラー、ビュー内でのブラー変化、背景カラーマトリクス適用を行う公開 API が存在しないため、AppKit や UIKit 自身のマテリアルやエッジエフェクトと同じく Core Animation のプライベート API である `CABackdropLayer` と `CAFilter` を通じて描画します。App Store 審査はプライベート API を使用するアプリをリジェクトする場合があります。NSGo がそれらを呼び出すのはエッジバー付きスクロールビューと前述の背景フィルターを使用するときだけですが、macOS および iOS のすべてのビルドにそのシンボル名は含まれます。
+知っておくこと：
 
-`build` が出力するすべての Apple バンドル（アプリ、ウィジェット拡張、App Clip、Apple Watch アプリ、および `-dynamic` `-embed` フレームワーク）にはプライバシーマニフェスト `PrivacyInfo.xcprivacy` が含まれ、NSGo と Go ランタイムが使用する必須理由 API（UserDefaults: `CA92.1`、ファイルタイムスタンプ: `C617.1`、システム起動時刻: `35F9.1`）が宣言されます。`apple.privacy` ではアプリ自身の申告を追加できます（`accessed_apis` と各カテゴリーの理由、`tracking`、`tracking_domains`、Apple の名称に基づく `NSPrivacyCollectedDataTypes` のエントリである `collected_data`）。`resources/` に置かれた `PrivacyInfo.xcprivacy` は置き換えられるのではなくこれらとマージされます。
+- すべての Apple のバンドルにはプライバシーマニフェストがあり、`apple.privacy` でアプリの宣言を加えます。
+- スクロールの端の効果と一部の背景ぼかしは、Apple 自身のコントロールと同じく Core Animation の非公開 API を使います。App Review が異を唱える可能性があります。
+- `apple.multiple_scenes: true` で iPad のユーザーがアプリのウィンドウを複数開けます。
 
-実機向けに `build` が書き出す各 iOS・tvOS・watchOS バンドル（アプリ、ウィジェット拡張、App Clip）の `Info.plist` には、App Store Connect が確認する SDK および Xcode の `DT` キー（ビルドに使用した Xcode から取得）と `UIRequiredDeviceCapabilities: [arm64]` が含まれます。シミュレーターバンドルには含まれず、`apple.info` で設定したキーはそちらの値が維持されます。`apple.multiple_scenes: true` は iOS アプリのシーンマニフェストで `UIApplicationSupportsMultipleScenes`（デフォルトは false）を有効にします。これにより iPad でユーザーがアプリの複数ウィンドウを開けるようになり、各ウィンドウはユーザーが閉じるまでアプリ共有のシグナルとストレージを使いつつ独立した状態を持ってメインビューを新しく表示します。
+## ストアのアセットパック
 
-## ストアアセットパック
-
-大規模なアセットディレクトリを `mobile.asset_packs` で宣言します。それらのディレクトリ内のファイルは、ベースの Android App Bundle および iOS アプリとは別に配信されます。パック名は小文字英字で始まり、小文字英字・数字・アンダースコアを含められます。
+大きなアセットは、Android と iOS で基本のアプリとは別にダウンロードできます。
 
 ```yaml
 mobile:
@@ -132,20 +140,14 @@ mobile:
     - {name: voices, dir: large-assets/voices, delivery: fast-follow}
 ```
 
-Android パックは `go tool nsgo build -channel store -target android_arm64` でビルドします。実機でバンドルをテストするには `bundletool build-apks --local-testing` と `bundletool install-apks` を使用してください。NSGo はインストール済みの `install-time` パックを開けます。`fast-follow` モジュールは Play 配信用に含められますが、Play Asset Delivery SDK からそれらのパックを読み取る機能はまだ対応待ちです。
-
-iOS では、`go tool nsgo build -target ios` が `install-time` を Apple の essential ポリシーに、`fast-follow` を prefetch にマッピングします（初回インストール時およびアップデート時の両方）。Xcode 26 以降で Background Assets ダウンローダーがビルドされます。共通の `apple.app_group` またはデフォルトの `group.<id>` を使用してください。アプリの `sign.profile` と `<id>.assetdownloader` 拡張の `sign.asset_packs_profile` の両方にそのグループが必要です。App Store Connect のアセットパックアップロードワークフローを使って、`dist/releases` の `.aar` ファイルを IPA とともにアップロードしてください。[マネージドアセットパックの作成](https://developer.apple.com/documentation/backgroundassets/creating-managed-asset-packs)
-
-ゴルーチンから `mobile.AssetPackReady(ctx, "levels")` を呼んで準備状況を確認し、`mobile.OpenAssetPackFile("levels", "intro.map")` で宣言ディレクトリからの相対パス指定でファイルを開きます。使用後は返されたリーダーを閉じてください。[Apple アセットパックのローカルテスト](https://developer.apple.com/documentation/backgroundassets/testing-asset-packs-locally)
+- `install-time` はアプリと一緒に、`fast-follow` はその直後に届きます。
+- ゴルーチンから `mobile.AssetPackReady` と `mobile.OpenAssetPackFile` で読みます。
+- iOS には Xcode 26、App Group、`sign.asset_packs_profile` が必要で、`.aar` ファイルを IPA と一緒にアップロードします（[Apple のガイド](https://developer.apple.com/documentation/backgroundassets/creating-managed-asset-packs)）。
 
 ## Steam デポ
 
 ```sh
-go tool nsgo build -channel steam -target macos_universal,windows_x64,linux_x64
+nsgo build -channel steam -target macos_universal,windows_x64,linux_x64
 ```
 
-デフォルトでこのチャンネルを使うには `updates.channel: steam` を設定します。macOS、Windows、Linux ターゲットを選択してください。各 `dist/<name>-<version>-<target>` ディレクトリを対応する Steam デポにアップロードし、起動オプションには macOS ではアプリバンドル、Windows と Linux arm64 では実行ファイル、Linux x64 では `steam-launch.sh` を指定します。アップデートは Steam が処理します。これらのディレクトリにはインストーラー、自己アップデーター、`steam_appid.txt` は含まれません。
-
-Linux x64 デポには Steam Linux Runtime 3.0 および 4.0 向けの GTK 4 とその依存ライブラリが含まれます。ランチャーはシステムに GTK 4.14 以降がない場合にのみこれらを使用します。`nsgo-gtk/` はランチャーの隣に置いたままにしてください。その中の `licenses/` にはライブラリのライセンス、ビルド元ソース、ビルドスクリプトが収められており、GLib、Pango、GTK の LGPL 要件を満たすために必要です。Linux arm64 ではランタイム環境側に GTK 4 が利用可能である必要があります。
-
-Steam クライアント外でローカルテストを行う場合は、`nsgo.yaml` に `steam: {app_id: 480}` を設定し、480 を自分の Steamworks App ID に置き換えてください。`go tool nsgo dev` はネイティブビルドディレクトリに `steam_appid.txt` を書き出し、そのディレクトリを作業ディレクトリとしてアプリを起動します。[Steamworks API](https://partner.steamgames.com/doc/api/steam_api)、[SteamPipe](https://partner.steamgames.com/doc/sdk/uploading)。
+各 `dist/<name>-<version>-<target>` フォルダを対応するデポにアップロードします。更新は Steam が行います。Linux x64 のデポは Steam Linux Runtime 用に GTK 4 を持つので、`nsgo-gtk/` をランチャーの横に置いてください。ローカルで試すには `steam: {app_id: 480}` を自分の App ID にします。

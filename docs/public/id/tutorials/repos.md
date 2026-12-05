@@ -1,26 +1,23 @@
 ---
 title: "Contoh: Repositori GitHub populer"
-description: Tampilkan repositori Go dengan bintang terbanyak dari API GitHub, dimuat di goroutine dengan spinner, error, dan coba lagi.
+description: Daftar repositori Go dengan bintang terbanyak, dengan pemuatan, galat, dan coba lagi.
 group: Mulai
 order: 13
 ---
 
-Tutorial ini membangun aplikasi yang menampilkan repositori Go dengan bintang terbanyak di GitHub. Tutorial ini mencakup hal yang dibutuhkan setiap aplikasi yang berkomunikasi dengan server: permintaan yang tidak memblokir layar, indikator pemuatan, error dengan tombol coba lagi, dan pengujian yang berjalan tanpa jaringan. Tutorial ini mengasumsikan [penyiapan](../getting-started.md) sudah dilakukan.
+Bangun aplikasi yang mendaftar repositori Go dengan bintang terbanyak di GitHub. Ini menunjukkan apa yang dibutuhkan setiap aplikasi yang memanggil server: memuat tanpa membekukan layar, spinner, galat dengan coba lagi, dan tes tanpa jaringan. Lakukan [persiapan](../getting-started.md) terlebih dahulu.
 
 ## Membuat aplikasi
 
 ```sh
-mkdir repos && cd repos
-go mod init example.com/repos
-go get github.com/nsgo-dev/nsgo
-go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo
-go tool nsgo init
-go tool nsgo dev
+nsgo init -module example.com/repos repos
+cd repos
+nsgo dev
 ```
 
 ## Menulis aplikasi
 
-Ganti seluruh isi `app.go`:
+Ganti `app.go` dengan:
 
 ```go program height=480
 package main
@@ -129,17 +126,14 @@ Spinner tampil selama permintaan berjalan, lalu daftar terisi.
 
 ## Cara kerjanya
 
-**Jaringan bawaan Go.** `net/http` bekerja di setiap target, dengan pengaturan TLS dan proxy milik sistem, sehingga `fetch` cukup berupa Go biasa.
-
-**Di luar goroutine engine.** Komponen dan signal milik goroutine engine, yang tidak boleh menunggu jaringan. `core.NewResource` menjalankan `fetch` di goroutine tersendiri dan membawa hasilnya kembali ke engine. Sumbernya nil, sehingga ia memuat satu kali, dan **Try again** memanggil `Refetch` untuk memuat lagi. Hanya pemuatan terakhir yang berlaku: meninggalkan layar membatalkan permintaan melalui `ctx`, dan jawaban yang terlambat tidak pernah menggantikan jawaban yang lebih baru.
-
-**State sebagai signal.** `repos.Get`, `repos.Err`, `repos.State`, dan `repos.Loading` adalah signal, sehingga binding yang membacanya mengikuti setiap pemuatan. `core.Show` menampilkan spinner selama pemuatan, lalu error dengan **Try again** atau daftarnya, dan hanya membangun ulang bagian itu saat kondisinya berubah. Saat mencoba lagi, daftar terakhir tetap ditampilkan sampai daftar baru tiba.
-
-**Daftar dengan panjang berapa pun.** `core.List` hanya membangun baris yang dekat dengan layar, dengan key berupa nama repositori, sehingga hasil baru menggunakan kembali baris dari repositori yang sama.
+- **Jaringan dengan Go biasa.** `net/http` berjalan di setiap target.
+- **Memuat di luar goroutine layar.** `core.NewResource` menjalankan `fetch` di goroutine sendiri dan membawa hasilnya kembali. Meninggalkan layar membatalkan permintaan, dan **Try again** memanggil `Refetch`.
+- **Hasilnya berupa sinyal.** `repos.Get`, `repos.Err`, dan `repos.Loading` memperbarui layar selama pemuatan. `core.Show` beralih antara spinner, galat, dan daftar.
+- **Daftar panjang tetap ringan.** `core.List` hanya membangun baris yang ada di layar.
 
 ## Mengujinya
 
-URL permintaan adalah sebuah variabel, sehingga pengujian dapat mengarahkannya ke server lokal dengan `httptest` dan mengendalikan apa yang dijawab oleh "jaringan":
+URL-nya berupa variabel, jadi tes mengarahkannya ke server lokal:
 
 ```go
 package main
@@ -180,13 +174,13 @@ func TestRetriesAfterAFailure(t *testing.T) {
 ```
 
 ```sh
-go tool nsgo test
+nsgo test
 ```
 
-`WaitFor` menunggu sampai jawaban tiba dan layar menampilkannya.
+`WaitFor` menunggu sampai layar menampilkan jawabannya.
 
 ## Selanjutnya
 
-- [Layanan platform](../networking.md): lebih lanjut tentang jaringan, penyimpanan, dan file.
-- [Daftar dan pengguliran](../lists.md): tarik untuk menyegarkan, snapping, dan daftar panjang.
-- [Menjalankan dan debugging](../debugging.md): pantau setiap pembaruan dengan `-trace`.
+- [Jaringan](../networking.md)
+- [Daftar dan gulir](../lists.md): tarik untuk menyegarkan dan daftar panjang.
+- [Menjalankan dan debugging](../debugging.md)

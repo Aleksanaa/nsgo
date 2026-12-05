@@ -1,11 +1,11 @@
 ---
-title: Cuộn
-description: Scroll view của nền tảng, với phân trang, bám điểm dừng, thu phóng và làm mới.
+title: Scroll
+description: Scroll view của nền tảng, có phân trang, bắt điểm, thu phóng và làm mới.
 group: Thành phần
-order: 59
+order: 49
 ---
 
-`core.Scroll` là scroll view của chính nền tảng. Các phần tử con của nó được xếp thành một cột, hoặc một hàng với `Horizontal`, và nó lấp đầy vùng chứa trong khi nội dung cuộn.
+`core.Scroll` là scroll view của chính nền tảng. Nó lấp đầy vùng chứa và nội dung của nó cuộn.
 
 ```go preview=scroll/basic height=240
 core.Scroll{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
@@ -13,11 +13,11 @@ core.Scroll{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
 }}
 ```
 
-Phần đệm đặt trên nội dung, không phải trên scroll view, để thanh cuộn vẫn nằm sát mép. Scroll view co lại cho vừa với phần tử cha trừ khi kiểu dáng của nó quy định khác. Đặt `NoShrink` khi nó phải giữ kích thước được yêu cầu trong lúc một phần tử anh em co lại.
+Đặt padding cho nội dung, để thanh cuộn nằm sát mép.
 
 ## Hành vi
 
-`Behavior` chọn cách nó cuộn: `Paging`, `SnapToInterval` hoặc `SnapToOffsets` cùng `SnapToAlignment`, một `DecelerationRate`, `NoBounces`, `ContentInset`, và các quy tắc của bàn phím.
+`Behavior` đặt phân trang, bắt điểm, độ nảy và lúc ẩn bàn phím:
 
 ```go preview=scroll/paging height=240
 core.Scroll{
@@ -30,11 +30,13 @@ core.Scroll{
 }
 ```
 
-`HideIndicator` ẩn thanh cuộn của nền tảng và `Bar` vẽ thanh cuộn riêng của ứng dụng. `MinZoomScale` và `MaxZoomScale` cho phép thao tác chụm để thu phóng; `NoPinchZoom` bỏ qua chúng. `CenterContent` căn giữa nội dung nhỏ hơn khung nhìn.
+- `Horizontal` cuộn ngang.
+- `MinZoomScale` và `MaxZoomScale` cho phép phóng to bằng hai ngón.
+- `HideIndicator` ẩn thanh cuộn; `Bar` vẽ thanh cuộn riêng.
 
-## Làm mới và sự kiện
+## Kéo để làm mới
 
-`OnRefresh` khiến view có thể làm mới; hãy đặt `Refreshing` trong lúc công việc đang chạy. `PullValue` theo dõi mức nội dung bị kéo, dành cho chỉ báo riêng của ứng dụng, và `Behavior.RefreshIndicator` đặt chiều cao của nó.
+Đặt `OnRefresh`, và `Refreshing` khi công việc đang chạy:
 
 ```go
 refreshing := core.NewSignal(cx, false)
@@ -45,33 +47,18 @@ core.Scroll{
 }
 ```
 
-`OnScroll` báo cáo vị trí cuộn tối đa một lần mỗi lượt, hoặc một lần mỗi `ScrollEventThrottle`; `Stale` đánh dấu một báo cáo có từ trước khi nền tảng áp dụng một lần cuộn từ mã. `OnScrollDragStart`, `OnScrollDragEnd`, `OnMomentumStart`, `OnMomentumEnd` và `OnScrollEnd` đánh dấu đầu và cuối các cử chỉ của người dùng.
+## Cuộn từ mã
 
-`OffsetValues` theo dõi vị trí cuộn trên luồng chính, dành cho một tiêu đề thu gọn mà không cần commit mỗi khung hình. `Ref` cuộn từ mã bằng `ScrollTo`, `ScrollToEnd` và `ZoomTo`, và ref của bất kỳ view nào bên trong có thể đưa view đó vào vùng nhìn thấy bằng `Reveal`, cuộn mọi scroll view bao quanh nó:
+`Ref` cuộn bằng `ScrollTo` và `ScrollToEnd`. Một view bên trong tự cuộn vào tầm nhìn bằng `Reveal`:
 
 ```go
 row.Reveal(core.RevealOptions{Vertical: core.ScrollAlignCenter, Animated: true})
 ```
 
-`RevealBox` thay vào đó đưa một hộp bên trong view vào vùng nhìn thấy, chẳng hạn hộp của một từ lấy từ `TextRangeBoxes` của một đoạn văn bản, và `Margin` giữ khoảng trống ở các mép của scroll view ngoài cùng cho một thanh nằm đè lên nó.
+`OnScroll` báo độ dịch; `OffsetValues` theo nó mỗi khung hình, cho thanh tiêu đề thu gọn khi cuộn.
 
-Một view mà bàn phím chuyển tiêu điểm tới sẽ tự cuộn vào vùng nhìn thấy.
+`AnchorContent` giữ vị trí người đọc khi nội dung được thêm phía trên, như khi tải tin nhắn chat cũ.
 
-## Bố cục
+## Mép
 
-`Horizontal` cuộn theo chiều ngang. `Behavior.ContentInset` đặt khoảng trống quanh nội dung, cuộn cùng với nội dung. Với một trang lấp đầy vùng an toàn, hãy dùng `PaddingEnv` trên nội dung, không phải trên scroll view.
-
-## Khả năng truy cập
-
-`Label` đặt tên cho vùng cuộn và `Role` cho biết nó là gì, chẳng hạn một list box. Các cử chỉ cuộn, cuộn bằng bàn phím và cuộn bằng trình đọc màn hình của nền tảng đều được giữ nguyên; `Busy` báo cáo một view vẫn đang tải.
-
-## Nền tảng
-
-Mọi backend đều dùng scroll view của nền tảng, nên các thao tác vuốt nhanh, hiệu ứng nảy, thanh cuộn và cuộn cảm ứng đều là gốc. Hiệu ứng ở mép khác nhau: macOS và iOS co giãn đàn hồi, Android kéo giãn, Windows và Linux dừng lại, còn web theo trình duyệt. `EdgeEffects` và `EdgeBar` thêm các thanh đè lên nội dung ở nơi ứng dụng muốn. Trên điện thoại và máy tính bảng iOS và Android, các scroll view dọc và ngang có nội dung tràn sẽ hiển thị một tay cầm cuộn có thể kéo bằng cảm ứng dọc theo trục đang hoạt động, cho phép tua qua toàn bộ phạm vi nội dung; các scroll view ngắn vừa khít mà không tràn, view đang thu phóng, `Behavior.NoScroll`, `HideIndicator` và các view dùng `Bar` tùy chỉnh hoặc `base.SetScrollbarTheme` sẽ ẩn nó. Trong kiểm thử, `nsgotest.App.ScrollHandle` báo cáo giới hạn khung nhìn của nó và `DragAt` hoặc `Touch` kéo nó trực tiếp. Trên Windows, chỉ báo dạng lớp phủ xuất hiện khi cuộn bằng bánh xe, cảm ứng, kéo thanh cuộn và quán tính của chúng, không xuất hiện với `ScrollTo`, `ScrollBy`, reveal, inset hay hoạt ảnh do ứng dụng thực hiện.
-
-## Liên quan
-
-- [Danh sách và cuộn](../lists.md): hướng dẫn đầy đủ về cuộn và danh sách.
-- [List](list.md): các hàng được tái sử dụng.
-- [Bố cục](../layout.md): phần đệm và vùng an toàn.
-- Các trang Scroll và Lists trong gallery.
+Mỗi nền tảng giữ hiệu ứng mép riêng: dây chun trên macOS và iOS, kéo giãn trên Android, dừng lại trên Windows và Linux.

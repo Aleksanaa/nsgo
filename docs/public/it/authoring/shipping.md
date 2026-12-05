@@ -7,7 +7,7 @@ order: 104
 
 ## Parole
 
-Un componente pronuncia le proprie parole, come il nome di un pulsante per gli screen reader, tramite i cataloghi del proprio pacchetto anziché tramite stringhe letterali. Inserisci un pacchetto `locales/` nella libreria con il catalogo della lingua sorgente e un file che genera il codice:
+Un componente dice le sue parole, come le etichette per gli screen reader, tramite i cataloghi del suo package, mai con stringhe letterali:
 
 ```yaml
 # locales/en.yaml
@@ -23,11 +23,11 @@ package locales
 //go:generate go tool nsgo i18n
 ```
 
-`go generate ./locales` scrive una funzione per messaggio, che il componente chiama con il proprio scope: `locales.Clear(cx)` lo pronuncia nella lingua mostrata dall'app. Effettua il commit del file `catalog_gen.go` generato, così le app compilano con il solo Go. Aggiungi un file per ogni lingua verso cui traduci (`zh-Hans.yaml`); un'app fornisce le altre nei propri cataloghi, sotto una chiave che indica il percorso di importazione del tuo pacchetto, come per [le parole proprie di NSGo](../localization.md#le-parole-di-nsgo).
+`go generate ./locales` scrive una funzione per messaggio: `locales.Clear(cx)` lo dice nella lingua dell'app. Fai commit di `catalog_gen.go`, così le app compilano con il solo Go, e aggiungi un file per ogni lingua tradotta. Le app possono fornire altre lingue ([Le parole di NSGo](../localization.md#le-parole-di-nsgo)).
 
 ## Test
 
-`nsgotest` esegue un componente nel modo in cui lo usa un utente, in modalità headless. Montalo in una piccola radice e interagisci con esso per ruolo e testo:
+Monta il componente in una piccola radice e usalo per ruolo e testo:
 
 ```go
 func TestMain(m *testing.M) { nsgotest.Main(m) }
@@ -44,11 +44,40 @@ func TestToggle(t *testing.T) {
 }
 ```
 
-Dalla radice della libreria, `go tool nsgo test` esegue ogni pacchetto, mentre `-target macos` o un altro target esegue gli stessi test in una finestra nativa. Testa entrambi gli aspetti e una pseudo-localizzazione (`-lang en-XA`) per individuare colori e parole codificati staticamente. [Test](../testing.md) copre il resto.
+`nsgo test` dalla radice della libreria testa ogni package; `-target macos` fa lo stesso in una finestra. Testa entrambi gli aspetti e `-lang en-XA` per scovare colori e parole fissati nel codice.
 
 ## Pubblicazione
 
-Una libreria di componenti è un modulo Go: le app la scaricano con `go get` e importano i suoi pacchetti. Mantieni le forme senza stile e con stile in pacchetti separati quando esistono entrambe, così un'app con un proprio aspetto non importa stili che non usa.
+Una libreria è un modulo Go; le app la aggiungono con `nsgo add <module>`. Tieni le forme senza stile e stilizzate in package separati, così le app con un aspetto proprio non importano stili.
 
-La pagina [Componenti](https://nsgo.dev/components/) del sito elenca le librerie che altri possono usare; aggiungi un documento e uno screenshot in `docs/public/components/` per proporre la tua.
+Per inserirla nell'indice di NSGo, così che `nsgo add <name>` la trovi, apri una pull request che la aggiunga a [`cmd/nsgo/registry.yaml`](https://github.com/nsgo-dev/nsgo/blob/main/cmd/nsgo/registry.yaml). Serve una release con tag, un percorso di modulo senza reindirizzamenti, dipendenze che tengano le app su un NSGo rilasciato e una licenza SPDX. Un workflow settimanale verifica ogni voce. I team possono avere un proprio [registro](../libraries.md#registri-personalizzati).
 
+### Manifest del modulo
+
+Un `nsgo-module.yaml` facoltativo accanto a `go.mod` dice a `nsgo add` e `nsgo check` ciò che le app devono sapere:
+
+```yaml
+version: 1
+import: [player]
+targets: [macos, windows_x64, linux_x64, ios, ios_simulator]
+notes: |
+  FFmpeg's libraries are LGPL 2.1: offer their source beside your downloads,
+  credit FFmpeg and allow replacing them.
+components:
+  chat: ui/chat
+  file-picker: ui/filepicker
+```
+
+- `import`: i package che importano le app; `nsgo add` stampa le loro righe di import.
+- `targets`: dove funziona la libreria; `nsgo check` avvisa per gli altri target.
+- `notes`: testo semplice che mostra `nsgo add`, come gli obblighi di licenza.
+- `components`: package che le app possono [copiare](../copying-components.md).
+
+### Componenti copiabili
+
+`nsgo check` applica a ogni componente dichiarato le regole con cui copia `nsgo add`:
+
+- **File**: Go alla radice e in `locales/`, cataloghi, immagini, font, suoni, licenze e un README. Niente assembly, C, WebAssembly né moduli annidati.
+- **Limiti**: 256 file, 1 MiB ciascuno, 4 MiB in totale, testo UTF-8.
+- **Go**: niente cgo, niente import `internal` che una copia non potrebbe raggiungere, e nessun `//go:generate` tranne `go tool nsgo i18n` in `locales/`.
+- **Segnalati**, che `nsgo add -y` rifiuta: caratteri di controllo invisibili, identificatori non ASCII e import di `unsafe`, `syscall`, `purego`, `os/exec` o `plugin`.

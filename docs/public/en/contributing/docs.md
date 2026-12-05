@@ -7,21 +7,32 @@ order: 113
 
 ## A page
 
-These docs are the Markdown in `docs/public/`, readable on GitHub as they are. `en/` and `zh/` mirror each other path for path; a page missing in Chinese shows the English one with a notice. Each page starts with front matter:
+These docs are the Markdown in `docs/public/`, readable on GitHub as they are. Each language's folder mirrors `en/` path for path; a page missing in a language shows the English one with a notice. Each page starts with front matter:
 
 ```yaml
 ---
 title: Testing
 description: Test an app the way a user uses it, headless or in a native window.
 group: Toolchain
-order: 21
+order: 56
 ---
 ```
 
-- `group` is the page's group in the sidebar, in the page's language, and `order` places it. The groups follow a reader's way in: tutorials, the toolchain, building and releasing, components, platform features, core concepts, then writing components and contributing. A page without a group, such as the introduction, comes before them.
+- `group` is the page's group in the sidebar, in the page's language, and `order` places it. The groups follow a reader's way in: tutorials, core concepts, components, the toolchain, platform features, building and releasing, then writing components and contributing. A page without a group, such as the introduction, comes before them.
 - The layout shows the title and the description, so the body starts at `##`.
 
 Link between pages with relative `.md` links (`[Testing](testing.md#run-on-a-platform)`); the site turns them into its URLs. Each page answers one question; how NSGo works inside stays in `docs/architecture/`.
+
+## Writing a page
+
+Readers skim for the task in front of them, so a page leads with what most of them need and leaves the rest for later:
+
+1. **The common case first.** Open with the shortest command or code that works, in a sentence or two of context; what is experimental or required says so here.
+2. **One task to a section.** Name each `##` after what the reader wants to do ("Preview and upload"), with a sentence on what it does, its code, then short bullets.
+3. **Tables and lists over prose** for options, platforms, limits and what works where. A paragraph holds one idea, in a few sentences.
+4. **Short and plain.** Short sentences in everyday words; cut what the reader would not miss. How the tool decides, time limits and rare edge cases stay in `docs/architecture/`, code comments and the skill.
+
+Split a page that covers two things a reader looks for separately, as mini programs and mini games are. Keep the headings other pages, the skill or the READMEs link to.
 
 ## The website
 

@@ -1,52 +1,42 @@
 ---
 title: Riferimento dei componenti
-description: I componenti più usati, le loro varianti, i loro stati e la loro accessibilità.
+description: I componenti più usati, le loro varianti, gli stati e l'accessibilità.
 group: Componenti
-order: 50
+order: 40
 ---
 
-Questi sono i componenti di `ui`, con l'aspetto di NSGo e conformi al tema. Questo riferimento parte dai componenti a cui un'app ricorre per primi; ogni pagina inizia con l'esempio più breve, poi ne descrive le parti, gli stati e l'accessibilità. La galleria copre ogni componente, compresi quelli che qui non hanno ancora una pagina.
-
-La [galleria](https://nsgo.dev/gallery/) esegue nel browser una demo di ogni componente.
+Questi sono i componenti di `ui`: stilizzati, con tema e accessibili. Ogni pagina inizia con l'esempio più breve. La [galleria](https://nsgo.dev/gallery/) mostra ogni componente nel browser.
 
 ## Azioni
 
-- [Button](ui/button.md): un pulsante, semplice o nel colore di accento, e il pulsante a icona.
+- [Button](ui/button.md): pulsanti, pulsanti icona e link.
 
 ## Testo e input
 
-- [Text](ui/text.md): paragrafi, span, link, font e testo di documento.
-- [Input](ui/input.md): il campo di testo della piattaforma, controllato o no.
-- [Checkbox](ui/checkbox.md): una casella di spunta, selezionata, deselezionata o indeterminata.
-- [Switch](ui/switch.md): un'impostazione attiva o disattiva.
-- [Select](ui/select.md): un valore da un elenco, come popup o come foglio.
-- [Slider](ui/slider.md): un valore o un intervallo lungo una traccia.
+- [Text](ui/text.md): paragrafi, segmenti e link.
+- [Input](ui/input.md): campi di testo.
+- [Checkbox](ui/checkbox.md), [Switch](ui/switch.md), [Select](ui/select.md) e [Slider](ui/slider.md).
 
 ## Collezioni
 
-- [List](ui/list.md): righe in qualsiasi numero, costruite solo quando visibili, con selezione e attivazione.
-- [Scroll](ui/scroll.md): la vista di scorrimento della piattaforma, con paginazione, aggancio, zoom e aggiornamento.
+- [List](ui/list.md): un numero qualsiasi di righe, con selezione.
+- [Scroll](ui/scroll.md): viste scorrevoli con paginazione, aggancio, zoom e aggiornamento.
 
 ## Navigazione
 
-- [Tabs](ui/tabs.md): un elenco di schede, un controllo segmentato e la barra a schede di sistema.
+- [Tabs](ui/tabs.md): elenchi di schede, controlli segmentati e la barra a schede del sistema.
 
-## Overlay
+## Sovrapposizioni
 
-- [Dialog](ui/dialog.md): una superficie modale, un foglio e l'avviso di sistema.
-- [Menu](ui/menu.md): un menu da un attivatore, un menu contestuale e le loro voci.
+- [Dialog](ui/dialog.md): modali, fogli e avvisi.
+- [Menu](ui/menu.md): menu e menu contestuali.
 
-## Altro
+## Toast
 
-La galleria copre il resto: tabelle, grafici, l'editor di codice, il testo formattato, il terminale, il dock, la palette dei comandi, i selettori di colore, data ed emoji (`ui.EmojiPicker`), i toast e altro ancora. Ognuno vi ha una demo.
+`ui.Toaster` mostra brevi messaggi che spariscono da soli. `Limit` li mette in coda, `ToastContent.Action` aggiunge un pulsante, e `Toasts.Style` li ristila tutti.
 
-`base/terminal.View` apre i percorsi locali esistenti con Command+clic (Control+clic su Windows e Linux), così come apre gli URL. I percorsi relativi usano la directory di lavoro OSC 7 della shell; una shell locale che non ne ha segnalata una usa `terminal.Options.Dir`, oppure la home directory se non è impostata. Metti tra virgolette i nomi di file che contengono spazi. Le autorità di directory remote e le connessioni senza una directory locale segnalata non vengono risolte rispetto ai file locali. File e cartelle usano `Scope.OpenFile`; i link URL continuano a passare per `Scope.OpenURL` e per il gestore di URL dell'host che integra l'app.
+## Altro nella galleria
 
-`base/terminal.View` nega per impostazione predefinita le letture e le scritture degli appunti da parte dei programmi. Imposta `AllowClipboardRead` e `AllowClipboardWrite` solo quando l'app le consente; si applica comunque `AccessClipboard` della vista richiedente. Le app forniscono l'interfaccia per il consenso. Un incolla esplicito da parte dell'utente offre in modo indipendente un'istantanea testo/PNG ai programmi che usano il protocollo degli appunti di Kitty (modalità 5522); la sua password monouso può leggere solo quell'istantanea. I programmi senza tale modalità ricevono normale testo in bracketed paste. La disponibilità delle immagini negli appunti segue i servizi degli appunti della piattaforma; la selezione primaria di X11 non è esposta.
+Tabelle, grafici, un editor di codice, testo formattato, un terminale, un dock, una palette di comandi e selettori di colore, data ed emoji.
 
-## Prossimi passi
-
-- [Componenti e stato](components.md): come un componente restituisce elementi e come i signal li aggiornano.
-- [Stili e temi](styles.md): il tema da cui i componenti prendono i propri colori.
-- [Componenti senza stile](authoring/base.md): gli stessi controlli privi di aspetto, per un aspetto tutto tuo.
-- [Accessibilità](accessibility.md): etichette, ruoli e valori per ogni controllo.
+Alcuni componenti più grandi si possono copiare nella tua app per modificarli: chat, editor di codice, grafo dei commit, vista diff, selettore di file, diagramma di flusso, editor formattato e terminale. Vedi [Copiare componenti](copying-components.md).

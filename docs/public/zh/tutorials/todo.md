@@ -1,11 +1,11 @@
 ---
 title: 示例：待办应用
-description: 用 signal、列表和测试，一步一步构建一个小型待办应用。
+description: 用 signal、列表和测试做一个小小的待办应用。
 group: 入门
 order: 11
 ---
 
-本教程构建一个小型待办应用：添加条目、勾选完成、删除条目。大约十分钟可以完成，开始前先完成[环境准备](../getting-started.md)。
+做一个待办应用：添加条目、勾选完成、删除。完成[环境准备](../getting-started.md)后，大约十分钟。
 
 ## 创建应用
 
@@ -15,9 +15,9 @@ cd todo
 nsgo dev
 ```
 
-## 构建待办应用
+## 编写应用
 
-生成的应用是一个计数器。把 `app.go` 的全部内容替换为：
+把 `app.go` 替换为：
 
 ```go program height=480
 package main
@@ -140,23 +140,18 @@ func Root(cx *core.Scope) core.Node {
 
 保存后应用会重新启动。输入一项任务，点击**添加**，再勾选它。
 
-## 它是如何工作的
+## 原理
 
-**状态是 signal。** `items`、`draft` 和 `nextID` 都是 signal。signal 保存一个值并跟踪读取它的地方：`items` 变化时，只有读取它的文本和行会更新。`core.NewSignal` 用 `==` 比较值，因此切片要用没有相等函数的 `core.NewSignalFunc`。
+- **状态放在 signal 里**：`items`、`draft` 和 `nextID` 都是 signal。某个 signal 变化时，只有读取它的地方会更新。切片要用 `core.NewSignalFunc`，因为 `core.NewSignal` 用 `==` 比较。
+- **更新会生成新切片**：`items.Update` 返回新切片，每个待办的 `id` 作为行的 `Key`，所以行始终跟着自己的条目。
+- **视图按 flexbox 布局**：根 `core.View` 用 `FlexGrow: 1` 填满窗口；输入行设置 `Direction: core.Row`。
+- **输入框是受控的**：`draft.Get` 是它的值，`draft.Set` 接收每次变化。按回车时 `OnSubmit` 添加任务。
+- **列表只构建可见的行**：`core.List` 按 `Count` 取行数，滚动到时才构建行。没有条目时显示 `Empty`。
+- **外观来自 `ui`**：它的控件跟随主题的浅色或深色。`ui.ColorsOf(cx)` 给应用自己绘制的部分提供同样的颜色。
 
-**更新会替换切片。** `items.Update` 返回一个新切片，列表的身份和行的 key 决定哪些内容留在屏幕上。`nextID` 给每个待办一个 ID，`core.List` 的 `Key` 使用它；没有稳定的 key，行会把自己的单元格复用给其他条目。
+## 测试
 
-**屏幕是一棵盒子树。** `Root` 返回一个 `core.View`，带内边距、间距和安全区域内边距。`FlexGrow: 1` 和 `FlexShrink: core.Shrink(1)` 让它恰好填满窗口，所以长列表会在其中滚动，而不是把它撑出窗口边缘。输入行设置 `Direction: core.Row`，其余部分使用默认的纵向排列。
-
-**输入框是受控的。** `draft.Get` 是输入框的值，`draft.Set` 接收每次变化。按下回车时 `OnSubmit` 添加任务，`add` 清空草稿，因此输入框会自己清空。
-
-**列表只构建显示的部分。** `core.List` 按 `Count` 请求行，只在行接近屏幕时构建它。没有条目时显示 `Empty`，每一行的复选框和删除按钮带着待办的 ID，因此列表变化后按下时仍能找到正确的条目。
-
-**外观来自 `ui`。** `ui.Text`、`ui.Input`、`ui.Button`、`ui.Checkbox` 和 `ui.IconButton` 从主题取色，并自动跟随浅色和深色。`ui.ColorsOf(cx)` 给出应用自己绘制部分所需的颜色，`StyleFunc` 会在主题变化时原地跟随。
-
-## 测试它
-
-生成的测试按的是计数器的按钮，因此把 `app_test.go` 替换为待办应用的测试：
+把 `app_test.go` 替换为：
 
 ```go
 package main
@@ -183,27 +178,22 @@ func TestAddCompleteAndDelete(t *testing.T) {
 }
 ```
 
-测试以无窗口方式启动应用，按文本或 test ID 找到元素，并像用户一样操作。运行它：
-
 ```sh
 nsgo test
 ```
 
-`TestMain` 在目标上运行测试时把主线程交给平台，`nsgo test -target ios_simulator` 会用模拟器和它的原生输入运行同一个测试。
+测试在无窗口模式下启动应用，按文本或测试 ID 找到元素，像用户一样操作。`nsgo test -target ios_simulator` 在模拟器中运行同样的测试。
 
-## 发布它
+## 发布
 
 ```sh
 nsgo build
 ```
 
-`build` 为 `nsgo.yaml` 列出的每个目标写出发布包，放到 `dist/<名称>-<版本>-<目标>`：`.app`、`.ipa`、`.apk`、Windows 和 Linux 的目录，或一个网站。所有要交付出去的东西也都会放到 `dist/releases`：磁盘映像、安装程序、Debian 和 Arch 软件包、IPA、APK、网站、小程序，以及从你的 GitHub Releases 安装应用的脚本。[构建与发布](../building/index.md)介绍安装程序、签名与公证、发布、图标、小组件、轻 App 和 App Store。
+它为 `nsgo.yaml` 中的每个目标构建发布包，放在 `dist/` 下。安装程序、签名和应用商店见[构建](../building/index.md)。
 
 ## 下一步
 
-- [示例：笔记应用](notes.md)和[示例：GitHub 热门仓库](repos.md)：再一步步做两个应用。
-- [组件与状态](../components.md)：更深入地了解元素、组件、signal 和区域。
-- [布局](../layout.md)和[样式与主题](../styles.md)：界面的结构和外观。
-- [列表与滚动](../lists.md)：长列表、固定表头和加载更多。
-- [测试](../testing.md)：找到控件、按下它们并截图。
-- [嵌入](../embedding.md)：把应用放进另一个应用。
+- [笔记应用](notes.md)和[GitHub 热门仓库](repos.md)：另外两个应用。
+- [组件与状态](../components.md)、[布局](../layout.md)和[样式](../styles.md)。
+- [测试](../testing.md)。

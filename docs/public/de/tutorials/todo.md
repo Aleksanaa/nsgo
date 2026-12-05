@@ -1,26 +1,23 @@
 ---
 title: "Beispiel: Eine Todo-App"
-description: Bauen Sie Schritt für Schritt eine kleine Todo-App mit Signalen, einer Liste und einem Test.
+description: Eine kleine Todo-App mit Signalen, einer Liste und einem Test bauen.
 group: Erste Schritte
 order: 11
 ---
 
-Dieses Tutorial baut eine kleine Todo-App: Einträge hinzufügen, abhaken und löschen. Es dauert etwa zehn Minuten und setzt die [Einrichtung](../getting-started.md) voraus.
+Baue eine Todo-App: Einträge hinzufügen, abhaken, löschen. Etwa zehn Minuten, nach der [Einrichtung](../getting-started.md).
 
 ## Die App erstellen
 
 ```sh
-mkdir todo && cd todo
-go mod init example.com/todo
-go get github.com/nsgo-dev/nsgo
-go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo
-go tool nsgo init
-go tool nsgo dev
+nsgo init -module example.com/todo todo
+cd todo
+nsgo dev
 ```
 
-## Die Todo-App bauen
+## Die App schreiben
 
-Die erzeugte App ist ein Zähler. Ersetzen Sie den gesamten Inhalt von `app.go` durch diese App:
+Ersetze `app.go` durch:
 
 ```go program height=480
 package main
@@ -141,25 +138,20 @@ func Root(cx *core.Scope) core.Node {
 }
 ```
 
-Speichern Sie die Datei, und die App startet neu. Geben Sie eine Aufgabe ein, drücken Sie **Add** und haken Sie sie ab.
+Speichern, und die App startet neu. Tippe eine Aufgabe, drücke **Add** und hake sie ab.
 
 ## So funktioniert es
 
-**Zustand besteht aus Signalen.** `items`, `draft` und `nextID` sind Signale. Ein Signal enthält einen Wert und verfolgt, was ihn liest: Ändert sich `items`, werden nur die Texte und Zeilen aktualisiert, die es lesen. `core.NewSignal` vergleicht Werte mit `==`, daher verwendet ein Slice `core.NewSignalFunc` ohne Gleichheitsfunktion.
-
-**Aktualisierungen ersetzen den Slice.** `items.Update` gibt einen neuen Slice zurück, daher entscheiden die Identität der Liste und die Schlüssel der Zeilen, was auf dem Bildschirm bleibt. `nextID` gibt jedem Todo eine ID, und `Key` von `core.List` verwendet sie; ohne stabilen Schlüssel würden Zeilen ihre Zellen für andere Einträge wiederverwenden.
-
-**Der Bildschirm ist ein Baum aus Boxen.** `Root` gibt einen `core.View` mit Innenabstand, einem Abstand zwischen den Kindern und den Einzügen des sicheren Bereichs zurück. `FlexGrow: 1` und `FlexShrink: core.Shrink(1)` lassen ihn das Fenster ausfüllen, aber nicht mehr, sodass eine lange Liste in ihm scrollt, statt ihn über den Fensterrand hinaus zu dehnen. Die Eingabezeile setzt `Direction: core.Row`; alles andere ist die Standardspalte.
-
-**Die Eingabe ist kontrolliert.** `draft.Get` ist der Wert des Feldes, und `draft.Set` erhält jede Änderung. `OnSubmit` fügt eine Aufgabe hinzu, wenn die Eingabetaste gedrückt wird, und `add` leert den Entwurf, sodass sich das Feld selbst leert.
-
-**Die Liste baut nur, was sichtbar ist.** `core.List` fragt nach `Count` Zeilen und baut eine Zeile erst, wenn sie sich dem Bildschirm nähert. `Empty` wird angezeigt, solange es keine Einträge gibt, und Checkbox und Lösch-Button jeder Zeile tragen die ID ihres Todos, sodass ein Druck auch nach einer Änderung der Liste den richtigen Eintrag findet.
-
-**Das Aussehen stammt von `ui`.** `ui.Text`, `ui.Input`, `ui.Button`, `ui.Checkbox` und `ui.IconButton` beziehen ihre Farben aus dem Theme und folgen automatisch dem hellen und dunklen Modus. `ui.ColorsOf(cx)` liefert die Farben für die Teile, die die App selbst zeichnet, und eine `StyleFunc` folgt einem Theme-Wechsel an Ort und Stelle.
+- **Signale halten den Zustand.** `items`, `draft` und `nextID` sind Signale. Ändert sich eines, aktualisiert sich nur, was es liest. Ein Slice braucht `core.NewSignalFunc`, da `core.NewSignal` mit `==` vergleicht.
+- **Updates erzeugen einen neuen Slice.** `items.Update` gibt einen neuen Slice zurück, und die `id` jedes Todos ist der `Key` seiner Zeile, sodass Zeilen bei ihren Einträgen bleiben.
+- **Views ordnen sich per Flexbox an.** Die Wurzel-`core.View` füllt das Fenster mit `FlexGrow: 1`; die Eingabezeile setzt `Direction: core.Row`.
+- **Das Eingabefeld ist kontrolliert.** `draft.Get` ist sein Wert und `draft.Set` nimmt jede Änderung. `OnSubmit` fügt die Aufgabe mit Return hinzu.
+- **Die Liste baut nur sichtbare Zeilen.** `core.List` fragt nach `Count` und baut Zeilen, wenn sie hereinscrollen. `Empty` erscheint, wenn es keine gibt.
+- **`ui` liefert das Aussehen.** Seine Steuerelemente folgen dem Theme, hell oder dunkel. `ui.ColorsOf(cx)` liefert dieselben Farben für das, was die App selbst zeichnet.
 
 ## Testen
 
-Der erzeugte Test drückt den Button des Zählers, ersetzen Sie `app_test.go` daher durch einen Test der Todo-App:
+Ersetze `app_test.go` durch:
 
 ```go
 package main
@@ -186,27 +178,22 @@ func TestAddCompleteAndDelete(t *testing.T) {
 }
 ```
 
-Der Test startet die App ohne Oberfläche, findet Elemente über ihren Text oder ihre Test-ID und handelt so, wie es eine Nutzerin oder ein Nutzer tun würde. Führen Sie ihn so aus:
-
 ```sh
-go tool nsgo test
+nsgo test
 ```
 
-`TestMain` überlässt der Plattform den Haupt-Thread, wenn die Tests auf einer Zielplattform laufen, und `go tool nsgo test -target ios_simulator` führt denselben Test im Simulator mit dessen nativer Eingabe aus.
+Der Test startet die App ohne Fenster, findet Elemente über Text oder Test-ID und handelt wie ein Nutzer. `nsgo test -target ios_simulator` führt ihn im Simulator aus.
 
 ## Ausliefern
 
 ```sh
-go tool nsgo build
+nsgo build
 ```
 
-`build` schreibt für jede in `nsgo.yaml` aufgeführte Zielplattform ein Release-Paket nach `dist/<name>-<version>-<target>`: eine `.app`, eine `.ipa`, eine `.apk`, die Verzeichnisse für Windows und Linux oder eine Website. Alles, was verteilt werden soll, landet zusätzlich in `dist/releases`: das Disk-Image, das Setup-Programm, Debian- und Arch-Pakete, IPAs, APKs, die Website, Mini-Programme und Skripte, die die App aus Ihren GitHub-Releases installieren. [Bauen und Ausliefern](../building/index.md) behandelt Installer, Signierung und Notarisierung, Veröffentlichung, Icons, Widgets, App Clips und den App Store.
+Das baut ein Release für jedes Ziel in `nsgo.yaml` nach `dist/`. Installer, Signieren und Stores stehen unter [Erstellen](../building/index.md).
 
-## Wie es weitergeht
+## Weiter
 
-- [Beispiel: Eine Notizen-App](notes.md) und [Beispiel: Beliebte GitHub-Repositories](repos.md): zwei weitere Apps, Schritt für Schritt.
-- [Komponenten und Zustand](../components.md): Elemente, Komponenten, Signale und Regionen im Detail.
-- [Layout](../layout.md) und [Styles und Themes](../styles.md): Struktur und Aussehen des Bildschirms.
-- [Listen und Scrollen](../lists.md): lange Listen, haftende Kopfzeilen und Nachladen.
-- [Testen](../testing.md): Steuerelemente finden, drücken und Screenshots aufnehmen.
-- [Einbetten](../embedding.md): die App in eine andere App einbetten.
+- [Eine Notizen-App](notes.md) und [beliebte GitHub-Repositorys](repos.md): zwei weitere Apps.
+- [Komponenten und Zustand](../components.md), [Layout](../layout.md) und [Stile](../styles.md).
+- [Testen](../testing.md).

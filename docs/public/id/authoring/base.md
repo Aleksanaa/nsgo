@@ -1,19 +1,17 @@
 ---
 title: Komponen tanpa gaya
-description: "Kontrol milik NSGo sendiri tanpa tampilan, untuk diberi gaya bagian demi bagian atau dijadikan dasar pustaka bergaya."
+description: Kontrol NSGo tanpa tampilan, untuk diberi gaya per bagian atau dijadikan dasar pustaka bergaya.
 group: Menulis komponen
 order: 103
 ---
 
-`base` menyimpan semua kontrol yang dimiliki `ui`, lengkap dengan perilaku, status, dan aksesibilitasnya, tetapi tanpa tampilan. Setiap bagian menerima `Class`, `Style`, dan `StyleFunc` ([Bagian dan status](parts.md)), sehingga pustaka atau aplikasi dengan desainnya sendiri dapat menggunakannya alih-alih `ui`, atau membungkusnya seperti yang dilakukan `ui` ([Tampilan dan tema](looks.md)). Halaman ini membahas kontrol-kontrol dalam [referensi komponen](../ui.md); galeri menampilkan masing-masing berdampingan dengan bentuk `ui`-nya.
+`base` memuat setiap kontrol `ui`, dengan perilaku, state, dan aksesibilitas tetapi tanpa tampilan. Setiap bagian menerima `Class`, `Style`, dan `StyleFunc` ([Bagian dan state](parts.md)), sehingga Anda bisa memberinya desain sendiri, atau membungkusnya seperti `ui` ([Tampilan dan tema](looks.md)). Galeri menampilkan masing-masing di samping bentuk `ui`-nya.
 
-Kontrol seperti `Button`, `Checkbox`, `Select`, `Slider`, dan `NumberInput` menerima `Invalid: rejected.Get` untuk mengikuti sinyal validasi. Beri gaya pada status tersebut dengan `Class: "aria-invalid:border-red-500"` atau `Style.AriaInvalid`. Properti ini memperbarui aksesibilitas dan gaya tanpa menonaktifkan kontrol. Kolom komposit meneruskannya ke input asli dan bagian dekoratifnya; `ColorPicker` membagikannya ke kontrol-kontrolnya.
-
-Untuk nilai aplikasi yang diseret antar-tampilan, gunakan [`base/dragdrop`](../drag-drop.md): suatu area menghubungkan sumber dan target sementara aplikasi menyediakan konten, pratinjau, dan tampilannya.
+Kontrol menerima `Invalid` untuk mengikuti sinyal validasi, diberi gaya dengan `aria-invalid:`.
 
 ## Button
 
-`base.Button` mengambil tampilannya dari `Style` dan kontennya dari `Children`. `OnPress` berjalan saat penekanan selesai; `OnPressDown` dan `OnPressUp` mengikuti awal dan akhir penekanan untuk umpan balik Anda sendiri.
+`base.Button` mengambil tampilannya dari `Style` dan isinya dari `Children`:
 
 ```go
 base.Button{
@@ -25,11 +23,11 @@ base.Button{
 }
 ```
 
-`Disabled`, `Busy`, `Selected`, dan `Expanded` melaporkan status ke aplikasi, gaya, dan teknologi asistif: aksi yang masih berjalan menggunakan `Busy` (diberi gaya dengan `aria-busy:`), tombol toggle atau item aktif dalam daftar menggunakan `Selected`, dan tombol penyingkap (*disclosure*) menggunakan `Expanded`. `NoFocus` mengeluarkan tombol dari urutan hentian Tab apabila baris atau daftar sudah menjangkaunya dengan cara lain.
+`Disabled`, `Busy`, `Selected`, dan `Expanded` melaporkan state ke gaya dan pembaca layar. `OnPressDown` dan `OnPressUp` memberi umpan balik tekanan.
 
 ## Checkbox
 
-`base.Checkbox` menerima gaya untuk kotak, gaya untuk indikator, dan tanda Anda di dalamnya, yang ditampilkan berdasarkan nilai milik aplikasi.
+Satu gaya untuk kotak, satu untuk indikator, dan tanda Anda:
 
 ```go
 base.Checkbox{
@@ -43,13 +41,11 @@ base.Checkbox{
 }
 ```
 
-Indikator mengambil statusnya dari kotak melalui `PartStates`, sehingga kelas `checked:` memberi gaya padanya tanpa menjadikannya hentian fokus kedua.
-
-Untuk tombol pengubah (*modifiers*), atur `OnChangeEvent func(checked bool, press core.PressEvent)`. Ini menggantikan `OnChange` dan menyerahkan nilainya kepada aplikasi; `press.Modifiers.Shift` memungkinkan daftar memilih suatu rentang. Aktivasi dengan Space/Return di desktop, web, Android, dan iOS/tvOS tetap mempertahankan tombol pengubah kecuali pintasan aplikasi menangani tombol tersebut lebih dulu; di Windows, Alt bersama Space atau Return akan membuka menu jendela.
+Kelas `checked:` sampai ke indikator. `OnChangeEvent` juga menerima tombol pengubah tekanan, untuk seleksi rentang dengan Shift.
 
 ## Switch
 
-`base.Switch` terdiri atas jalur (*track*), kenop (*thumb*) di dalamnya, lalu anak-anaknya sebagai label. Penekanan melaporkan nilai yang diminta, yaitu kebalikan dari `Checked`.
+Lintasan dan jempol, lalu label:
 
 ```go
 base.Switch{
@@ -62,11 +58,9 @@ base.Switch{
 }
 ```
 
-Jalur dan kenop menerima `StyleFunc` masing-masing, dan gaya statusnya mengikuti `Checked`.
-
 ## Slider
 
-`base.Slider` menerima `base.SliderValue`: `base.SingleValue(v)` atau `base.RangeValue(low, high)`. Komponen ini memberi gaya pada jalur, indikator, rentang, dan kenop secara terpisah.
+`base.Slider` menerima `base.SingleValue(v)` atau `base.RangeValue(low, high)`, dan memberi gaya lintasan, indikator, dan jempol secara terpisah:
 
 ```go
 level := core.NewSignal(cx, 3.0)
@@ -83,11 +77,29 @@ base.Slider{
 }
 ```
 
-`Min`, `Max`, dan `Step` adalah getter reaktif: mengubah sinyalnya memperbarui slider yang terpasang beserta rentang aksesibelnya, termasuk saat sedang diseret. `Axis` menjadikannya vertikal dan `Inverted` meletakkan nilai minimumnya di ujung berlawanan, seperti halnya `base.Progress`; `Marks` menempatkan tanda skala Anda sendiri pada indikator, dan `OnChangeEnd` melaporkan nilai setelah seretan berhenti.
+`Axis` membuatnya vertikal, `Marks` menambahkan tanda, dan `OnChangeEnd` melaporkan saat seret berhenti.
+
+## Rating
+
+`base.Rating` menggambar setiap bintang sesuai seberapa penuh, dari 0 sampai 1:
+
+```go
+base.Rating{
+	Value:    score.Get,
+	OnChange: score.Set,
+	Half:     true,
+	Label:    "Rating",
+	Star: func(i int, fill func() float64) core.Node {
+		return core.Icon{SVGFunc: func() *core.SVG { return starOf(fill()) }}
+	},
+}
+```
+
+`Half` mengizinkan setengah bintang. Ia adalah satu perhentian Tab yang bisa diatur.
 
 ## Select
 
-`base.Select` menerima `base.SelectItem` dan nilai `*string`, sehingga "tidak ada" adalah `nil`. Anda memberi gaya pada pemicu, popup, baris, dan grupnya.
+`base.Select` menerima item dan nilai `*string`, `nil` untuk tidak ada. Beri gaya pemicu, popup, dan baris:
 
 ```go
 choice := core.NewSignal[*string](cx, nil)
@@ -104,11 +116,11 @@ base.Select{
 }
 ```
 
-Item yang berdekatan dengan `Group` yang sama berbagi satu tajuk, pengetikan cepat (*typeahead*) mencocokkan judul item, `SearchField` menggambar kolom pencarian Anda sendiri, dan `Cleanable` menampilkan tombol bersihkan. `OnCancel` mendengar Escape, tombol kembali, dan penekanan di luar area.
+Item dengan `Group` sama berbagi header; `SearchField` menambahkan pencarian; `Cleanable` menambahkan tombol hapus.
 
 ## Tabs
 
-`base.Tabs` menampung `base.Tab` dan menggambar indikator dari `IndicatorStyle`; aplikasi menyimpan tab mana yang dipilih. `base.Tab.OnPress` berjalan pada setiap penekanan, termasuk pada tab yang sedang dipilih.
+`base.Tabs` memuat `base.Tab` dan menggambar indikator dari `IndicatorStyle`:
 
 ```go
 base.Tabs{Label: "Sections", IndicatorStyle: core.Style{Height: core.Pt(2), Background: core.RGB(0x007aff)}, Children: []core.Node{
@@ -121,9 +133,7 @@ base.Tabs{Label: "Sections", IndicatorStyle: core.Style{Height: core.Pt(2), Back
 
 ## Dialog
 
-`base.Dialog` menerima gaya latar belakang (*backdrop*), lapisan, dan popup, serta `Animation` atau `TransitionShader`, dan anak-anak Anda. `Open`, `DefaultOpen`, dan `OnOpenChange` mengendalikannya; `OnOpen`, `OnClose`, dan `OnCancel` melaporkan apa yang terjadi. `OnConfirm` adalah aksi bawaan: Return menjalankannya—kecuali fokus papan ketik berada pada tombol atau kolom yang menangani Return sendiri atau ada modal lain yang menutupi dialog—lalu dialog ditutup dengan `ReasonSelect`. `Role` dan `AccessibilityDescription` adalah yang diumumkan pembaca layar, dengan `RoleAlertDialog` untuk konfirmasi. `NoCloseOnSwipe` mencegah gestur usap iOS menutupnya, `Presentation` memilih gaya presentasi iOS, dan `StatusBar` mengubah bilah status selama dialog terbuka.
-
-`base.Sheet` adalah panel di sisi mana pun, dengan latar belakang (*backdrop*) dan konten Anda; dengan `CloseOnSwipe`, bottom sheet mengikuti seretan ke bawah dan menutup jika melewati ambang batas. Komponen ini menerima `OnConfirm`, `Role`, dan `AccessibilityDescription` seperti `base.Dialog`. `base.ShowAlertDialog` menampilkan peringatan atau action sheet sistem dengan tombol sesuai perannya:
+`base.Dialog` menerima gaya backdrop, lapisan, dan popup, sebuah `Animation` atau `TransitionShader`, dan anak-anak Anda. `OnConfirm` berjalan saat Return. `Presentation` memilih presentasi iOS. `base.Sheet` meluncur dari tepi mana pun; `base.Popover` tertambat ke pemicu. `base.ShowAlertDialog` menampilkan peringatan sistem:
 
 ```go
 base.ShowAlertDialog(cx, base.AlertDialog{
@@ -141,7 +151,7 @@ base.ShowAlertDialog(cx, base.AlertDialog{
 
 ## Menu
 
-`base.Menu` membuka `base.MenuItem` dari pemicu Anda sendiri, dan `base.ContextMenu` di posisi pointer. Sebuah item melaporkan `OnSelect` dan menutup menu kecuali jika `NoCloseOnSelect` disetel; `Checked` menjadikannya item yang dapat dicentang, `Indicator` menggambar tanda Anda sebelum kontennya, dan `Role` memilih apa yang didengar teknologi asistif: item menu, kotak centang, atau item radio. `base.Submenu` menampung item tambahan.
+`base.Menu` membuka item dari pemicu Anda, dan `base.ContextMenu` di posisi penunjuk. `Checked` membuat item bisa dicentang, dan `Indicator` menggambar tandanya:
 
 ```go
 base.Menu{Trigger: core.Text{Content: "Actions"}, Children: []core.Node{
@@ -153,11 +163,9 @@ base.Menu{Trigger: core.Text{Content: "Actions"}, Children: []core.Node{
 }}
 ```
 
-`Placement`, `Align`, `Offset`, dan `Margin` memosisikan popup di desktop, sedangkan `PopupStyle` dan `BackdropStyle` memberi gaya padanya.
-
 ## EmojiPicker
 
-`base.EmojiPicker` mencari setiap emoji Unicode berdasarkan nama CLDR yang terlokalisasi, kata kunci, dan shortcode dalam bahasa aplikasi (atau `Languages` / `LanguagesFunc` eksplisit), lengkap dengan tab kategori, entri `Recent` opsional, pemilihan warna kulit, navigasi papan ketik, dan grid tervirtualisasi. Semua label bawaan dan nama kategori berasal dari `base/locales`, dan dataset emoji hanya ditautkan ke aplikasi yang menggunakan `EmojiPicker` atau pembantunya (`base.SearchEmojis`, `base.EmojisInCategory`, `base.EmojiByString`).
+`base.EmojiPicker` mencari setiap emoji berdasarkan namanya dalam bahasa aplikasi, dengan kategori, terbaru, dan warna kulit:
 
 ```go
 base.EmojiPicker{
@@ -167,6 +175,4 @@ base.EmojiPicker{
 }
 ```
 
-`Category` dan `DefaultCategory` memilih grup penjelajahan. Tab kategori dan pilihan warna kulit masing-masing merupakan satu hentian Tab dengan navigasi tombol panah. `EmojiPickerRef` menyediakan `Focus`, `Query`, `SetQuery`, `SetCategory`, dan `MatchedCount`; pemilih bergaya menggunakan status kueri yang sama. `LabelFunc`, `SearchLabelFunc`, dan `PlaceholderFunc` memperbarui teks di tempat. `Emoji.WithSkinTone` menerapkan warna kulit yang dipilih ke kedua orang dalam pasangan, dan warna bawaan memulihkan bentuk netralnya; pencarian dengan sebuah emoji mempertahankan urutan persisnya.
-
-Gunakan `ui.EmojiPicker` untuk pemilih bertema dengan ikon kategori Lucide, kolom pencarian yang dapat dibersihkan, pratinjau emoji yang disorot, dan sampel warna kulit.
+`ui.EmojiPicker` adalah bentuk bertemanya.

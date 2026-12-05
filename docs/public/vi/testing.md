@@ -1,27 +1,28 @@
 ---
 title: Kiểm thử
-description: Kiểm thử ứng dụng theo cách người dùng sử dụng nó, ở chế độ headless hoặc trong một cửa sổ gốc.
+description: Kiểm thử ứng dụng theo cách người dùng sử dụng, không cửa sổ hoặc trong cửa sổ native.
 group: Bộ công cụ
-order: 21
+order: 56
 ---
 
 ## Một bài kiểm thử
 
-`nsgotest` khởi động ứng dụng mà không có cửa sổ. Bài kiểm thử tìm các điều khiển theo văn bản hoặc vai trò của chúng và thao tác trên chúng như người dùng:
+`nsgotest` khởi động ứng dụng không cửa sổ. Bài kiểm thử tìm điều khiển theo văn bản, vai trò hoặc test ID và dùng chúng như một người:
 
 ```go
 func TestMain(m *testing.M) { nsgotest.Main(m) }
 
 func TestPress(t *testing.T) {
 	app := nsgotest.Start(t, Root)
+	before := app.Find("id:presses").Text
 	app.Press("text:Press me")
-	app.Find("text:Pressed 1 times")
+	if after := app.Find("id:presses").Text; after == before {
+		t.Fatalf("a press left the count at %q", after)
+	}
 }
 ```
 
-`TestMain` trao luồng chính cho nền tảng khi các bài kiểm thử chạy trên một đích.
-
-Khi một gói cần thiết lập và dọn dẹp ở phạm vi toàn tiến trình, hãy đặt chúng bao quanh `m.Run` trong `MainFunc`; phần dọn dẹp được hoãn (defer) sẽ chạy trước khi tiến trình kiểm thử thoát:
+`TestMain` phải gọi `nsgotest.Main`, để cùng bài kiểm thử chạy được trên nền tảng thật. Để chuẩn bị và dọn dẹp quanh các bài kiểm thử, dùng `MainFunc`:
 
 ```go
 func TestMain(m *testing.M) {
@@ -33,160 +34,104 @@ func TestMain(m *testing.M) {
 }
 ```
 
-`Main(m)` là dạng một dòng của `MainFunc(m.Run)`. Một đích chạy mỗi bài kiểm thử trong tiến trình riêng của nó, vì vậy phần thiết lập và dọn dẹp này chạy một lần cho mỗi tiến trình kiểm thử.
+Ứng dụng khởi động bằng một hàm, `nsgo.Run(func(app *core.Scope) {...})`, được kiểm thử bằng `nsgotest.StartApp`. Agent cũng có thể [ghi một bài kiểm thử](debugging.md#ghi-một-bài-kiểm-thử) cho bạn.
 
-Một ứng dụng chạy bằng hàm của nó, `nsgo.Run(func(app *core.Scope) {...})`, được kiểm thử bằng `nsgotest.StartApp(t, fn)`, hàm này chạy hàm đó một lần trong scope riêng của ứng dụng, giống như `Run`, nhờ đó menu ứng dụng và các trình xử lý thoát của nó vẫn được giữ. Với một `nsgotest.Environment` máy tính để bàn, view chính của ứng dụng hiển thị trong cửa sổ chính ở nơi `nsgo.Run` mở một cửa sổ: trên macOS, và trên Windows và Linux đối với hàm của ứng dụng. Ở đó `desktop.CurrentWindow` và `OnClosing` hoạt động; `app.CloseWindow()` gửi yêu cầu của nút đóng cửa sổ và cho biết cửa sổ có đóng hay không, còn chỉ riêng một trình xử lý thì được kiểm thử bằng cách gọi nó và đọc `WindowClosing.Canceled()`, hoặc `QuitRequest.Canceled()` đối với `OnQuitRequest`. `app.RequestQuit(false)` gửi một yêu cầu thoát của người dùng và `app.RequestQuit(true)` gửi một yêu cầu thoát cưỡng bức, chẳng hạn khi đăng xuất. Cả hai đều hoạt động ở chế độ headless và trên macOS, Windows và Linux, đếm một yêu cầu được chấp thuận trong `app.Quits`. Các bước trên `app` thao tác trên cửa sổ chính. `app.Opened` liệt kê các cửa sổ, bảng điều khiển và view khay hệ thống mà ứng dụng đã mở, đúng như ứng dụng đã yêu cầu, trong đó có `Transparent` và `SkipTaskbar`, còn `app.Window` liệt kê các yêu cầu của cửa sổ chính dưới dạng giá trị `nsgotest.WindowRequest`. Dùng `nsgotest.WindowSetConstraints` và `Constraints` của yêu cầu để kiểm tra giới hạn kích thước. Ở chế độ headless, `app.Shares` ghi lại các yêu cầu chia sẻ dưới dạng giá trị `nsgotest.Share` cùng với tệp, văn bản và điểm neo. `app.DropFiles` có thể chỉ định bất kỳ thứ gì bên trong một vùng thả: view gần nhất bao quanh nó có `OnFileDrop` sẽ nhận các tệp. `app.OpenLinks("myapp://settings")` chuyển các liên kết riêng của ứng dụng đến `desktop.OnOpenLinks` hoặc `mobile.OnOpenLinks` trong kiểm thử headless và trên các đích iOS và Android. `app.ReceiveShare(mobile.SharedItem{Text: "https://example.com", MIME: "text/plain"})` chuyển một mục chia sẻ đến `mobile.OnShared` trong kiểm thử headless và trên các đích iOS và Android. `Bounds()` của một view là khung của nó tính bằng point của cửa sổ, như `Ref.Bounds` báo cáo. `Image.Source` của một view hình ảnh là nguồn mà view đó hiển thị, vì vậy `app.Find("id:video").Image.Source.Version` và `Pixels.Rect` của nó cho biết khung điểm ảnh nào đã đến view và với kích thước nào. Ở chế độ headless, `app.Press` bật/tắt công tắc hệ thống (`ui.SwitchSystem`) như trên một đích, và `app.Emit("id:switch", "change", true)` báo cáo trực tiếp một giá trị. `app.Navigate` và `app.PostMessage` tiếp cận được một web view đã được gắn nhưng bị ẩn, vì nó vẫn tiếp tục tải. `View.Web` giữ một bản chụp `nsgotest.WebConfig` gồm nguồn, cài đặt và chính sách điều hướng của web view. `View.WebCommands` ghi lại các lệnh mà ứng dụng đã gửi đến web view. So khớp `Command` của nó với các giá trị như `nsgotest.WebLoad` hoặc `nsgotest.WebSendInput`.
+## Tìm view
 
-Các cài đặt hình ảnh, nhập liệu, modal, màn hình, cuộn, video và Picture in Picture đã được gắn dùng các bản ghi cấu hình của `nsgotest`. `View.Sticky` giữ các giá trị `nsgotest.StickyCell`. Các map biến thể hình ảnh và danh sách cuộn được sao chép khi mô hình nhận một lô.
+| Selector | Tìm |
+| --- | --- |
+| `text:Save` | View hiển thị văn bản đó |
+| `id:save` | `TestID` của view |
+| `role:header Inbox` | Một vai trò, kèm tên |
+| `label:Delete` | Nhãn trợ năng |
+| `id:list >> text:Milk` | Kết quả khớp bên trong một kết quả khác |
 
-Dùng `app.Surfaces()` để liệt kê các cửa sổ, bảng điều khiển và view khay hệ thống đang mở theo thứ tự mở, với cửa sổ chính đứng đầu. `app.Surface("title:Settings")`, `app.Surface("id:settings-root")` và `app.Surface("index:1")` chọn một surface theo tiêu đề hiện tại, ID kiểm thử của view gốc hoặc vị trí của nó trong danh sách đó. Một bộ chọn phải khớp với đúng một surface đang mở.
+`app.Find` trả về kết quả khớp duy nhất, `app.Exists` kiểm tra, và `app.Texts` liệt kê văn bản.
 
-Trên các đích macOS, Windows và Linux, `app.Surface("id:palette").WindowState()` đọc `Frame`, `Visible` và `Focused` thực tế của cửa sổ gốc trên luồng UI của nó sau khi ổn định. So sánh bảng điều khiển và cửa sổ ban đầu để kiểm tra rằng việc hiển thị một bảng điều khiển `NoActivate` đã giữ bàn phím ở nguyên chỗ cũ. `Frame.Move` là false khi không có vị trí gốc, như trên Wayland. Kiểm thử headless và các đích khác bỏ qua bước này; nó không bao giờ thay thế bằng vị trí hay tiêu điểm mà ứng dụng yêu cầu.
+## Các bước
 
-Một surface có các truy vấn view, các bước nhập liệu và cử chỉ, báo cáo phương tiện, chụp ảnh, thay đổi kích thước và chờ đợi của `App`: chẳng hạn `Exists`, `Texts`, `Enabled`, `Clear`, `Focus`, `Hover`, `RightClick`, `DropFiles`, `Resize` và `Settle`. Chúng chọn cửa sổ đó và dùng lại cùng hành vi của `App`; các thao tác chờ và các bước làm ổn định toàn bộ ứng dụng. `Post` xếp hàng công việc cho đồ thị thông qua ứng dụng ban đầu và kiểm tra rằng surface đã chọn vẫn đang mở trước khi điều phối. Giữ các đồng hồ toàn ứng dụng, fixture dịch vụ, menu và câu trả lời cảnh báo trên `App` ban đầu.
+- **Nhấn và gõ**: `Press`, `DoublePress`, `LongPress`, `Type`, `Clear`, `Key("mod+a")`.
+- **Con trỏ**: `Hover`, `RightClick`, `Drag`, `DragTo`, `Pan`, `Pinch`, `Scroll`, `ScrollIntoView`.
+- **Focus**: `Focus`, rồi `Key("Return")`.
+- **Menu và cảnh báo**: `ChooseMenu`, `ChoosePopup`; `Alerts()` liệt kê cảnh báo và `Answer` chọn hành động. Cảnh báo không được trả lời nhận hành động hủy.
+- **Cửa sổ**: `Surfaces()` liệt kê cửa sổ, panel và icon khay; `Surface("title:Settings")` thao tác trên một cái. `CloseWindow` và `RequestQuit` kiểm thử việc đóng.
+- **Hệ thống**: `OpenLinks`, `ReceiveShare`, `DropFiles`, `DragFilesOut`, và các yêu cầu ứng dụng đã gửi, như `app.Shares`.
+- **Tay cầm game**: `ConnectGamepad`, `SetGamepadButton` và `SetGamepadAxis`.
+- **Từ phía ứng dụng**: `app.Post(fn)` chạy mã trên goroutine của ứng dụng.
 
-`Config` trả về các tùy chọn mở dưới dạng `nsgotest.SurfaceConfig`, cũng được ghi lại trong `app.Opened`. `Screenshot`, `CapturePNG` và `Capture` chụp surface đó trên một đích gốc. `Close` yêu cầu cửa sổ của nó đóng thông qua `OnClosing` và cho biết nó có đóng hay không. Các handle đã đóng làm thất bại các truy vấn, bước và post đã xếp hàng, đồng thời bị loại khỏi danh sách surface; đóng một cửa sổ cha cũng đóng các cửa sổ con của nó. Các bước giống nhau hoạt động ở chế độ headless và trên các máy chủ kiểm thử macOS, Windows và Linux, với mức hỗ trợ đích thông thường của từng bước. Các đích chỉ có một surface chỉ liệt kê surface chính của chúng.
+Mỗi bước chờ đến khi ứng dụng ổn định và hoạt ảnh kết thúc.
 
-`app.Menu`, `app.DockMenu` và `app.PopupMenu` cung cấp các bản chụp `nsgotest.MenuItem` với nhãn, vai trò, trạng thái đánh dấu và các mục lồng nhau. Dùng bước chọn tương ứng với một đường dẫn gồm các nhãn để kích hoạt một mục.
+### Giả lập
 
-`app.ClickTray("index:0", core.MouseButtonLeft)` hoặc `app.ClickTray("title:Tools", core.MouseButtonRight)` báo cáo một cú nhấp trên biểu tượng khay hệ thống đang hoạt động trong một bài kiểm thử máy tính để bàn headless. `ClickTrayIndex` và `ClickTrayTitle` là các dạng tiện lợi. Truyền một `core.Bounds` sau nút chuột khi bài kiểm thử cần mô phỏng hình chữ nhật biểu tượng do nền tảng báo cáo. Nếu không có nó, `Tray.ClickBounds` không khả dụng. Khi đó menu khay hệ thống có thể dùng với `ChoosePopup`.
-
-`Drag` hủy thao tác nhấn dưới con trỏ khi con trỏ di chuyển quá 8 point so với vị trí nhấn xuống. Quy tắc tương tự áp dụng cho web, vì vậy một thao tác kéo quay về view ban đầu sẽ không kích hoạt `OnPress`. `app.DragTo("id:source", "id:target")` kéo giữa tâm của các view thông qua bộ phản hồi cảm ứng thông thường; một surface đã chọn cũng có `DragTo`. Giữ cả hai view hiển thị: bước này không cuộn trong khi kéo và không gọi trực tiếp trình xử lý thả. Xem [Kéo và thả](drag-drop.md).
-
-`app.KeyCommands()` liệt kê các phím tắt có tiêu đề có thể kích hoạt với tiêu điểm hiện tại và các view đang hiển thị. Nó báo cáo phím, tiêu đề và nhóm ở chế độ headless và trên một đích.
-
-`app.PressWith("id:row", core.Modifiers{Shift: true})` giữ các phím bổ trợ cho một lần nhấn; `PressAtWith(selector, core.Point{X: 20, Y: 10}, mods)` nhấn một điểm trong view. `Shift`, `Control`, `Alt` và `Platform` (Command trên Apple, phím Windows/Super ở nơi khác) đến được `OnPressDown`, `OnPressUp` và `OnPress`, ở chế độ headless và qua nhập liệu gốc của đích. Các quy ước gốc của nền tảng vẫn áp dụng: Chrome trên macOS biến Control-click thành menu ngữ cảnh. Một `Press` hoặc `PressAt` sau đó không có phím bổ trợ. watchOS từ chối các lần nhấn có phím bổ trợ vì nó không có nhập liệu phím bổ trợ từ bàn phím.
-
-Các bước trên đích làm lộ ra một điều khiển đã cuộn phía trên các thanh gốc che một cạnh của vùng nhìn, tôn trọng các vùng nhìn lồng nhau và trục cuộn. `PressAt` dùng các point trong vùng nhìn của view được chỉ định. Việc nhắm con trỏ, khả năng hiển thị và giới hạn cuộn có tính đến mức thu phóng của nội dung cuộn, kể cả tỷ lệ lồng nhau hoặc phân số, ở chế độ headless và trong mô hình đích. `Bounds()` của một view giữ khung bố cục của nó trước các phép biến đổi, giống như `Ref.Bounds`.
-
-Sau khi ứng dụng khóa con trỏ, `app.PointerDelta(dx, dy)` gửi chuyển động tương đối đến view bị khóa. Kiểm thử headless bật tính năng này bằng `nsgotest.Environment(core.Environment{CanLockPointer: true})`. Escape giải phóng khóa trong cả kiểm thử headless lẫn kiểm thử trên đích.
-
-Một lần nhấn có thể chỉ định trực tiếp một trường văn bản. Ở chế độ headless và trên mọi đích, đọc `app.Find("id:field").Focused` ngay sau lần nhấn, kể cả khi trình xử lý của view được nhấn đặt tiêu điểm vào trường đó.
-
-`app.SelectTab("id:tabs", 1)` chọn mục thứ hai của một `mobile.TabBar` đã được gắn. Nó hoạt động ở chế độ headless với một `Environment` iOS hoặc Android và dùng thanh thẻ gốc trên các đích iOS và Android. Chỉ số bắt đầu từ không và phải khớp với một mục hiện có. Dùng bước này cho điều hướng trên điện thoại; `Emit` báo cáo các sự kiện mô hình và chỉ chạy ở chế độ headless.
-
-`app.Focus(selector)` tiếp cận một trường như một cú chạm và, trong một `Environment` máy tính để bàn hoặc web hoặc trên các đích đó, tiếp cận một view có thể nhấn hoặc `Focusable` thông qua Tab, để một `app.Key("Return")` tiếp theo nhấn nó. Một `Ref.Focus()` do ứng dụng gọi cũng đặt tiêu điểm vào các view có thể nhấn hoặc `Focusable` đang bật trên Android, iPhone và iPad, mà không hiện bàn phím phần mềm; dùng `app.Post(ref.Focus)` và chờ tiêu điểm trong một bài kiểm thử di động gốc. Trên các đích di động, các khẳng định về tiêu điểm tuân theo báo cáo tiêu điểm gốc, vì vậy một yêu cầu bị từ chối không thể lọt qua mô hình headless. Bước `app.Focus` vẫn dùng Tab cho các view thông thường trên các đích máy tính để bàn và web. Một view có thể nhấn có bất kỳ `OnPress`, `OnPressDown`, `OnPressUp` hoặc `OnLongPress` nào, như trên các nền tảng; Return hoặc Space trên nó gửi các sự kiện xuống, lên và nhấn mà nó xử lý, vì vậy một view chỉ có `OnLongPress` nhận tiêu điểm nhưng không phím nào nhấn được nó.
-
-Các lần chạy headless mặc định dùng kiểu thiết bị điện thoại, bất kể dự án nhắm đến đích nào, vì vậy `cx.Env().Desktop()` là false và chú giải khi di chuột không bao giờ hiện. Truyền `nsgotest.Idiom(core.IdiomDesktop)` để kiểm thử cách trình bày cho máy tính để bàn, giữ nguyên phần còn lại của môi trường, kể cả phần do tùy chọn `Environment` cung cấp. Tiêu điểm bàn phím tuân theo hệ điều hành của môi trường, không theo kiểu thiết bị.
-
-Trong các bài kiểm thử trên đích macOS, cửa sổ kiểm thử bỏ qua ràng buộc kích thước màn hình của AppKit, vì vậy `nsgotest.Size` và `Resize` giữ kích thước nội dung được yêu cầu ngay cả khi nó cao hơn màn hình hiển thị. Trên iOS và tvOS, `app.Resize(width, height)` thay đổi kích thước `UIWindow` của máy chủ kiểm thử và chờ bố cục gốc; mỗi bài kiểm thử bắt đầu ở kích thước scene của nó. Điều này kiểm tra nội dung ở các kích thước vùng nhìn khác nhau, nhưng không sắp xếp các cửa sổ Split View, Slide Over hay Stage Manager. Tự động hóa trực tiếp tuân theo kích thước của scene đang chạy và từ chối `Resize`.
-
-Trên một đích thật, `nsgotest.Environment` cố định giao diện sáng/tối, ngôn ngữ vùng, cỡ chữ, giảm chuyển động, tăng độ tương phản, hỗ trợ rung theo thời gian, trạng thái nhiệt, chế độ tiết kiệm pin, lý do khởi chạy khi đăng nhập, ứng dụng ở phía trước và việc nền tảng có theo nó hay không, cùng tên và mẫu của thiết bị. Đặt `Displays` với `DisplayID` để cố định danh sách màn hình và màn hình hiện tại của cửa sổ, bao gồm cả tần số làm mới. Phần còn lại vẫn là của chính đích: hệ điều hành, kiểu thiết bị, vùng an toàn và chiều cao thanh tiêu đề hệ thống. Do đó một `Environment` với `core.OSWindows` không làm cho `go tool nsgo test -target macos` bố trí ứng dụng như trên Windows; hãy chạy bài kiểm thử đó ở chế độ headless, nơi toàn bộ `Environment` được áp dụng, hoặc với `-target windows`. Tương tự, `nsgotest.Idiom` chỉ áp dụng ở chế độ headless. `nsgotest.Size` đặt kích thước cửa sổ của bài kiểm thử trên macOS, Windows, Linux và web; Android, iOS, tvOS và watchOS giữ màn hình của thiết bị. Trên `-target macos`, ứng dụng mở các cửa sổ của nó như `nsgo.Run` làm, không cần `Environment`: một view gốc hoặc view mà `SetMainView` đặt sẽ hiển thị trong cửa sổ chính, nơi `desktop.CurrentWindow` và `OnClosing` hoạt động, cửa sổ này mở ở kích thước 480 x 640 point trừ khi `nsgotest.Size` đặt kích thước cho nó, và các bước thao tác trên nó, như ở chế độ headless. Việc đóng nó, từ nút đóng hoặc phím tắt của mục Close, sẽ hỏi các trình xử lý `OnClosing` của nó; khi nó đã đóng thì không còn view nào để thao tác, và một yêu cầu thoát mà ứng dụng đưa ra khi cửa sổ cuối cùng đóng sẽ được đếm trong `app.Quits` thay vì kết thúc bài kiểm thử.
-
-`app.Key("mod+a")` chọn văn bản của trường đang có tiêu điểm, còn `mod+c`, `mod+x` và `mod+v` sao chép, cắt và dán với `app.Clipboard`, khi không có ràng buộc phím nào nhận phím đó và không có mục menu ứng dụng nào dùng nó làm phím tắt. Trong một `Environment` macOS, Windows hoặc Linux, một phím mà không ràng buộc, view có tiêu điểm hay trường nào nhận sẽ chọn mục menu ứng dụng đang bật mà nó là phím tắt, vì vậy `app.Key("mod+r")` kiểm tra rằng phím tắt của menu đến được mục của nó: một mục bị tắt không nhận gì, và khi một trường đang có tiêu điểm, một mục `NotInText` không nhận gì và giữ phím của nó không cho các mục sau nhận, còn trên Linux không mục nào nhận một phím được nhấn mà không có Control, Alt hoặc phím logo. Ở chế độ headless, một mục có vai trò chuẩn và không có `OnSelect`, được chọn bằng `app.ChooseMenu` hoặc phím tắt của nó, sẽ làm điều mà các hệ điều hành máy tính để bàn làm với nó: Close đóng cửa sổ chính thông qua các trình xử lý `OnClosing` của nó, Quit hỏi các trình xử lý `OnQuitRequest` và một yêu cầu được chấp thuận được đếm trong `app.Quits`, Minimize, Zoom và Toggle Full Screen thay đổi trạng thái cửa sổ chính mà môi trường của nó báo cáo, các cửa sổ khác của ứng dụng vẫn giữ nguyên (`app.SetWindowEnvironment` thay đổi trạng thái của bất kỳ cửa sổ nào), và các vai trò chỉnh sửa thao tác trên trường đang có tiêu điểm. Bất kỳ vai trò nào khác, cũng như Undo hoặc Redo trong một trường, sẽ làm thất bại bước đó thay vì nuốt mất phím của nó; dưới `-target`, một mục như vậy sẽ bỏ qua bài kiểm thử. Ở chế độ headless, trên các đích máy tính để bàn và trên web, một ràng buộc `KeyAlways` nhận Return, Backspace và chọn tất cả trước khi trường xử lý; `KeyAuto` và `KeyNotEditing` để chúng cho trường đang có tiêu điểm. Các máy chủ kiểm thử Android và iOS ưu tiên các ràng buộc `KeyAlways` cho Backspace và chọn tất cả; sau đó các phím tắt Control của Android đến được chỉnh sửa gốc, còn iOS định tuyến các phím không được ràng buộc qua bàn phím phần mềm của nó. Return từ bàn phím phần mềm trên iOS hiện chưa trao phím cho keymap trước ([#1351](https://github.com/nsgo-dev/nsgo/issues/1351)). `OnKeyDown` của view đang có tiêu điểm nghe `app.Key` đầu tiên, kể cả một phím bổ trợ đơn lẻ (`app.Key("shift")`), và một phím mà nó tiêu thụ sẽ không đến ràng buộc nào, ở chế độ headless và trên các đích máy tính để bàn và web. `app.Key` là một lần nhấn hoàn chỉnh, vì vậy `OnKeyUp` của view nghe phím được nhả ra sau đó. `app.KeyDown` và `app.KeyUp` nhấn một phím và nhả nó riêng biệt, không bao giờ là một tổ hợp: một phím bổ trợ mà `KeyDown` giữ sẽ kết hợp với mọi phím sau nó cho đến `KeyUp` của nó, vì vậy `app.KeyDown("shift")` rồi `app.Key("a")` sẽ nhấn Shift+A, và `KeyUp` của một phím không được giữ sẽ làm thất bại bước đó. Các phím vẫn được giữ khi bài kiểm thử kết thúc sẽ được nhả ra lúc đó, dưới `-target` thông qua nền tảng, để view đã nghe chúng được nhấn xuống cũng nghe chúng được nhả ra và không phím nào bị giữ sang bài kiểm thử tiếp theo. `core.KeysDown` và `KeyHeld` đọc các phím đang được giữ. Dưới `-target`, watchOS bỏ qua bài kiểm thử có chúng. `app.MouseDown`, `app.MouseDownAt`, `app.MouseDownWith`, `app.MouseDownAtWith` và các hàm `MouseUp` tương ứng nhấn và nhả bất kỳ nút nào trong năm nút chuột (từ `core.MouseButtonLeft` đến `core.MouseButtonForward`), cập nhật `core.MouseButtonsDown` và `core.MouseButtonHeld`; `app.BlurWindow()` mô phỏng việc cửa sổ mất tiêu điểm và xóa tất cả các phím và nút chuột đang được giữ.
-
-`KeyDown` và `KeyUp` cũng điều khiển đường dẫn phím phần cứng gốc của Android và cầu nối phím Go của HarmonyOS. Trên Android và các view iPhone/iPad được đặt tiêu điểm tường minh, `OnKeyDown` chạy trước các ràng buộc và kích hoạt gốc; các lần nhấn xuống đã bị tiêu thụ vẫn nhận `OnKeyUp`, các lần nhả ở lại với view ban đầu của chúng, và `core.KeysDown` theo dõi các phím được giữ bên ngoài trình soạn thảo gốc. Câu trả lời tiêu thụ không đồng bộ của Android giữ cho UI phản hồi; việc mất tiêu điểm, hủy hoặc thiếu câu trả lời sau hai giây sẽ xóa các phím đang chờ mà không phát lại hành động gốc của chúng. HarmonyOS theo dõi các phím được báo cáo và có thể chặn các ràng buộc Go, nhưng máy chủ của nó vẫn chưa có tiêu điểm gốc cho view thông thường và không thể chặn một hành động ArkUI sau khi trả về từ cầu nối không đồng bộ của nó.
-
-`app.KeyCode("KeyW")` nhấn một vị trí vật lý, còn `KeyCodeDown` và `KeyCodeUp` giữ và nhả nó riêng biệt. Trong một bài kiểm thử headless, đặt `core.Environment.KeyCodeNames`, ví dụ `map[string]string{"KeyW": "z"}`, để thử một bố cục khác; các vị trí không được chỉ định dùng bố cục US. Dưới `-target`, sự kiện phím của chính nền tảng mang theo vị trí, chẳng hạn mã quét hoặc mã phím của nó, vì vậy một phím bổ trợ bên phải hoặc một chữ số trên bàn phím số được đọc tách biệt với phím bên trái hoặc hàng chữ số. Trên macOS, Windows, Linux và web, bố cục bàn phím hiện tại của nền tảng đặt tên cho phím, vì vậy `KeyW` là `z` trên AZERTY; iOS, Android và HarmonyOS báo cáo phím mà bố cục US đặt ở đó. Một phím bổ trợ được giữ bởi cả `KeyDown` và `KeyCodeDown` vẫn được nhấn cho đến khi cả hai nhả nó. Một đích không thể nhấn theo vị trí, chẳng hạn watchOS, sẽ bỏ qua bài kiểm thử.
-
-Dưới `-target`, `app.Select(selector, start, end)` di chuyển vùng chọn của trường gốc. Độ lệch tính bằng đơn vị UTF-16, được cắt theo văn bản, với các đầu mút bị đảo ngược sẽ được sắp xếp lại. iOS và Android dùng API nhập văn bản gốc của chúng; HarmonyOS dùng bộ điều khiển của trường và chờ callback vùng chọn của nó. `OnSelectionChange` chạy bình thường, và mô hình kiểm thử đọc phạm vi thực tế ngay cả khi không có callback đó. macOS, Windows, Linux và web dùng chọn tất cả và các phím mũi tên chỉnh sửa, vì vậy một ràng buộc hoặc mục menu ứng dụng nhận các phím đó sẽ nhận chúng từ bước này. Việc gõ và các thao tác chỉnh sửa bộ nhớ tạm gốc sau đó sẽ tác động lên phạm vi đã chọn; việc gõ trong kiểm thử của HarmonyOS thay thế phạm vi gốc mà nó báo cáo, trong khi máy chủ kiểm thử của nó chưa điều khiển được các phím bộ nhớ tạm gốc.
-
-Các bài kiểm thử Linux và Android headless có thể kiểm tra các đường dẫn gói được truyền cho trình cài đặt trong `app.Installs`. Đặt `app.InstallPackage` để trả về lỗi từ trình cài đặt mô phỏng.
-
-`app.DoublePress(selector)` gửi hai lần nhấn trong một bước để nền tảng có thể tính là một cú nhấp đúp hoặc chạm đúp. `app.Pan` dùng nhập liệu kéo của đích, với mỗi độ lệch tương đối so với điểm bắt đầu. `app.Pinch` hoạt động ở chế độ headless và điều khiển đường dẫn cử chỉ của nền tảng trên macOS, trình mô phỏng iOS, Android và web. Trên trình mô phỏng iOS, mỗi tỷ lệ đặt khoảng cách giữa hai điểm chạm, và UIKit bắt đầu báo cáo khi chúng vượt qua ngưỡng nhận dạng của nó. Trên Android, các điểm chạm trước tiên dãn ra đủ xa để khởi động bộ nhận dạng gốc, sau đó di chuyển qua các tỷ lệ được yêu cầu. Trên một đích không có nhập liệu chụm, việc đến `Pinch` sẽ bỏ qua phần còn lại của bài kiểm thử và báo cáo đích nào không hỗ trợ.
-
-`app.Orientation` giữ mặt nạ `Scope.RequestOrientation` đang hoạt động. Nó bằng không khi ứng dụng dùng chính sách hướng màn hình thông thường.
-
-`app.NowPlaying()` trả về lần công bố phương tiện hệ thống gần nhất của ứng dụng, hoặc nil sau khi nó bị xóa. `app.MediaCommand(core.MediaCommand{Kind: core.MediaSeek, Position: 30 * time.Second})` gửi một lệnh qua lần công bố đó đến trình xử lý đang hoạt động của nó. Dùng `nsgotest.Environment(core.Environment{NowPlaying: true})` ở chế độ headless, hoặc chạy trên đích macOS.
-
-## Hình vẽ không cần cửa sổ
-
-Trên macOS, `nsgotest.PlatformTextEngine()` cung cấp cho các bài kiểm thử headless số đo văn bản của CoreText. Truyền nó qua `nsgotest.TextEngine`; ở nơi khác nó trả về nil và mô hình giữ số đo xấp xỉ của mình. Đăng ký byte phông chữ bằng `nsgotest.RegisterFont` trước khi khởi động ứng dụng.
-
-`nsgotest.Render(app.Find("id:score").Drawing, core.Size{Width: 600, Height: 800}, 2)` phát lại canvas đã ghi vào một `*image.RGBA` thuộc sở hữu riêng mà không mở cửa sổ. Mã hóa nó bằng `image/png` hoặc so sánh các điểm ảnh của nó. Kích thước tính bằng point, tỷ lệ là số điểm ảnh trên mỗi point, và đầu ra trong suốt bị giới hạn ở 16 Mi điểm ảnh. Cả hai phải là số hữu hạn và dương. Hình ảnh được tải đồng bộ với thời hạn 30 giây; hình ảnh động dùng khung hình đầu tiên, và lỗi sẽ trả về một error. Phân giải các slot hoạt ảnh và lớp vẽ của view trước khi kết xuất.
-
-Kết xuất không cần cửa sổ và đăng ký phông chữ hiện hỗ trợ macOS. Các đích khác trả về `nsgotest.ErrNoPlayer`; `Screenshot` trên đích gốc vẫn khả dụng một cách độc lập.
-
-`View.Style` ghi lại một `nsgotest.ViewStyle`, và `View.Animated` ghi lại `nsgotest.AnimatedValues`. `app.Animated(selector)` áp dụng các giá trị được liên kết lên kiểu cơ sở đã ghi. Các hiệu ứng và con trỏ tùy chỉnh giữ danh tính giá trị ứng dụng của chúng; `Radii`, `Rounded`, `Rim` và `Matrix` giữ cùng các chính sách hình học.
-
-`app.Find(selector).Kind` là một `nsgotest.ViewKind`; so sánh nó với các hằng số như `nsgotest.KindText`, `KindInput`, `KindCanvas` hoặc `KindGPU` khi bài kiểm thử cần kiểm tra dạng view đã được gắn.
-
-Các bài kiểm thử GPU headless có thể dùng `app.Surface("title:Inspector").GPUReadPixels("id:viewport")` để lấy điểm ảnh GPU phần mềm của một cửa sổ. `Surface.TriggerGPUDeviceLost` và `Surface.RestoreGPUDevice` mô phỏng việc mất và khôi phục trong cửa sổ đó, dùng tỷ lệ điểm ảnh của nó. Các thiết bị và callback đọc ngược vẫn tách biệt ngay cả khi ID view lặp lại giữa các cửa sổ; `app.GPUFrames()` ghi lại các lần gửi trên toàn bộ ứng dụng. Các hàm trợ giúp này hoạt động trên mô hình GPU phần mềm headless.
-
-`nsgotest.UpdaterState(core.UpdaterState{...})` khởi tạo khả năng và tùy chọn của trình cập nhật trước lần kết xuất đầu tiên, ở chế độ headless và trên các đích gốc. Đặt `app.Update` để cung cấp kết quả cho mỗi lần kiểm tra; các thay đổi tùy chọn được mô phỏng mà không liên hệ với nguồn cập nhật.
-
-Các bài kiểm thử headless kiểm tra `app.EditMenu` và `app.EditMenuItems()`, chọn một hành động được đề xuất bằng `app.ChooseEditAction(core.EditCopy)` và đóng bằng `app.CloseEditMenu()`. Thao tác dán dùng bộ nhớ tạm của bài kiểm thử. `app.LongPressAt(selector, point)` giữ một điểm cụ thể; `app.Touch(selector, point).Hold(duration)` ở chế độ headless kích hoạt một lần nhấn giữ trước khi ngón tay nhấc lên, cho phép một `Move` tiếp theo thử nghiệm thao tác quét chọn. Các bản ghi menu và việc chọn hành động mô phỏng hành vi; dùng kiểm tra nghiệm thu gốc để xác minh thanh công cụ hệ thống.
-
-`View.Props` là một bản chụp `nsgotest.ViewProps` gồm danh tính, tên và trạng thái trợ năng, các hành động, cùng cài đặt tiêu điểm và con trỏ. `HelpText`, `HasAction`, `ActionList` và `FocusStop` cung cấp các chính sách của nó; ID nhãn, hành động và cài đặt hiệu ứng gợn sóng được sao chép từ các giá trị đã gắn.
-
-## Tiện ích và Live Activities
-
-`nsgotest.Widgets(true)` ghi lại những gì ứng dụng công bố bằng `widget.Update`. Đọc dòng thời gian mới nhất cho mỗi loại bằng `app.Widgets()`. Một mục không có ngày sẽ nhận thời gian thực của ứng dụng. Dùng `nsgotest.Widgets(false)` để làm cho `widget.Available()` là false và khiến các lần cập nhật trả về `widget.ErrNoWidgets`.
-
-`nsgotest.LiveActivities(true)` ghi lại các lần bắt đầu, cập nhật, cảnh báo và kết thúc. `app.LiveActivities()` trả về các hoạt động theo thứ tự bắt đầu, cùng các thay đổi nội dung và nội dung cuối cùng nếu có. Dùng `nsgotest.LiveActivities(false)` để khiến các lần bắt đầu trả về `widget.ErrActivitiesDisabled`. Các tùy chọn này tiếp quản dịch vụ toàn tiến trình tương ứng cho bài kiểm thử, kể cả trên một đích gốc. Chạy tuần tự các bài kiểm thử gọi những dịch vụ này.
-
-Các bài kiểm thử headless mô phỏng tay cầm chơi game bằng `app.ConnectGamepad(id, name)`, `app.SetGamepadInfo(id, family, vendorID, productID, canRumble)`, `app.DisconnectGamepad(id)`, `app.SetGamepadButton(id, btn, value)` và `app.SetGamepadAxis(id, axis, value)`: việc kết nối, cập nhật thông tin và ngắt kết nối sẽ ổn định và kết xuất lại các scope đọc `gamepad.Pads`, trong khi các cập nhật nút và trục có hiệu lực ở khung hình tiếp theo đối với `gamepad.State`. `app.GamepadRumbles()` và `app.LastGamepadRumble(id)` kiểm tra các lệnh bắt đầu và dừng `gamepad.RumbleEvent` đã ghi. Dưới `-target`, chúng bỏ qua bài kiểm thử.
-
-`app.FindMounted("id:tab-bar").TabBadge(index)` trả về huy hiệu văn bản hoặc dấu chấm của một thẻ gốc trong các bài kiểm thử headless và trên đích. Trên một thẻ `ui.TabShell` được vẽ, `Props.Value.Text` là giá trị được thông báo cho huy hiệu.
-
-## Chạy các bài kiểm thử
-
-```sh
-go tool nsgo test
-```
-
-`test` in một dòng cho mỗi bài kiểm thử. `-run` chọn bài kiểm thử giống như `-run` của `go test`, bao gồm cả các bài kiểm thử con như `-run 'TestGallery/dark-home'`. Trên một đích, `-timeout` đặt thời hạn cho mỗi bài kiểm thử (mặc định ba phút; `0` tắt nó) và kết quả báo cáo khi thời hạn đó bị chạm tới. Trên trình mô phỏng hoặc điện thoại, một bài kiểm thử có `TestMain` gọi `nsgotest.Main` sẽ bắt đầu tính thời hạn khi máy chủ kiểm thử khởi động, vì vậy việc khởi chạy ứng dụng chậm không bị tính vào đó; việc khởi chạy có giới hạn riêng là năm phút, và chạm tới giới hạn đó sẽ làm bài kiểm thử thất bại do hết thời gian khởi chạy. Một bài kiểm thử mà mọi bài kiểm thử con đều bị bỏ qua được tính là bị bỏ qua. `-junit report.xml` ghi một báo cáo JUnit giữ lại lý do của mỗi lần bỏ qua, `-trace` in các mục gắn và thời gian commit của mỗi bước, còn `-bench` chạy benchmark thay thế, mỗi kết quả một dòng. Các lần chạy headless chuyển các cờ sau `--` cho `go test`; các lần chạy trên đích chấp nhận các cờ thời gian chạy bên dưới. Lỗi trình biên dịch xuất hiện trong console và báo cáo JUnit ngay cả khi một lần chạy headless chỉ biên dịch các bài kiểm thử của nó bằng `-- -c`.
-
-Khi được cho một thư mục không có `nsgo.yaml`, chẳng hạn một thư viện hoặc thư mục gốc của module, `test` lấy mọi gói bên dưới nó; một thư mục cũng có thể kết thúc bằng `/...`, như các mẫu của Go. Nó nhận một thư mục, và dừng với lỗi khi gặp thư mục thứ hai: để kiểm thử nhiều thư mục, hãy cho nó một thư mục bên trên chúng, hoặc chạy nó một lần cho mỗi thư mục. `go tool nsgo check` nhận các gói theo cùng cách và vet chúng.
-
-Các bài kiểm thử kiểm tra quyền sở hữu đồ thị phản ứng: truy cập signal và scope trên goroutine của ứng dụng, và dùng `cx.Post` từ các worker. Một lời gọi từ goroutine khác xảy ra khi ứng dụng đang rảnh sẽ panic với một chẩn đoán `Scope.Post`; `-race` bắt phần còn lại. Các panic nội bộ của engine vẫn làm thất bại bài kiểm thử; trong một ứng dụng đã phát hành, chúng dừng engine bị ảnh hưởng và báo cáo stack của nó cho máy chủ. Các bản build phát triển cũng kiểm tra quyền sở hữu; các bản build phát hành bỏ qua việc kiểm tra; các bản build phát triển và kiểm thử WebAssembly bỏ qua khẳng định goroutine-ID vì callback của trình duyệt có thể tiếp tục trên một goroutine do trình duyệt quản lý; các kiểm tra kiểm thử khác vẫn chạy ở đó.
-
-`app.Post(func() { state.Set(value) })` xếp hàng công việc trên goroutine đồ thị của ứng dụng khi bước hoặc thao tác chờ tiếp theo ổn định: goroutine kiểm thử ở chế độ headless, goroutine của engine trên một đích. Gọi nó từ một bài kiểm thử hoặc một worker được giả lập, rồi dùng `app.Settle()` hoặc một thao tác chờ để đọc các view kết quả. Hàm có thể post thêm, và cùng bước đó sẽ chạy chúng; nó không thực hiện bước nào và không gọi `t.Fatal`, vì trên một đích nó chạy ngoài goroutine kiểm thử.
-
-`cx.ReadAsset` ở chế độ headless đọc thư mục `resources/` của dự án. Dưới `-target`, nó đọc các tài nguyên được đóng gói cho bài kiểm thử.
-
-Sau đó mỗi bước di chuyển đồng hồ từng khung hình một, tối đa 2 giây, cho đến khi các hoạt ảnh có kết thúc đã kết thúc và mỗi chuyển tiếp kiểu đã chạy `OnTransitionEnd` của nó, trên một đích thì chỉ đối với các chuyển tiếp, vì nền tảng chạy hoạt ảnh của riêng nó: một hộp thoại hoặc popover đóng lại thông qua `EndingStyle` của nó đã biến mất khi `app.Press` trả về. Để quan sát chúng trong quá trình diễn ra, hãy bắt đầu với `nsgotest.ManualFrames()`; khi đó chúng chỉ di chuyển khi `app.Advance` di chuyển đồng hồ.
+- `nsgotest.NewHTTPTransport` trả lời yêu cầu HTTP ngay trong tiến trình, không cửa sổ và trên web.
+- `nsgotest.Storage` khởi động với dữ liệu đã lưu; `nsgotest.Environment` đặt nền tảng, chế độ hiển thị, idiom và hơn nữa; `nsgotest.Locale` và `nsgotest.Idiom` đặt một thứ.
+- Chạy không cửa sổ dùng idiom điện thoại; truyền `nsgotest.Idiom(core.IdiomDesktop)` cho bố cục máy tính.
 
 ## Thời gian
 
-Ở chế độ headless và trên một đích, ứng dụng chạy trên `app.Clock`, một `core.ManualClock` bắt đầu lúc 2026-01-01 00:00 UTC và chỉ di chuyển khi bài kiểm thử di chuyển nó. `app.Advance(d)` di chuyển nó thêm `d`, chạy mỗi bộ hẹn giờ khi đến hạn và, trong khi ứng dụng chờ một bộ hẹn giờ, chạy một khung hình hiển thị sau mỗi khoảng khung hình, như một màn hình làm. `app.FastForward(d)` nhảy về phía trước, như một chiếc laptop gập lại một lúc rồi mở ra: mỗi bộ hẹn giờ đến hạn trên đường đi chạy một lần, ở cuối, và một khung hình hiển thị cũng vậy. Ở tốc độ hiển thị mô phỏng trong một bài kiểm thử headless, các callback cũng tuân theo cài đặt `SetPreferredFrameRate` của surface.
+Ứng dụng chạy trên đồng hồ kiểm thử bắt đầu từ 2026-01-01 và chỉ chạy khi bài kiểm thử cho nó chạy. `app.Advance(d)` chạy các bộ hẹn giờ khi đến hạn. `app.FastForward(d)` nhảy tới trước.
 
-Ứng dụng đọc đồng hồ này bằng `cx.Now()`, và ngày mà nó hiển thị bằng `cx.WallTime()`, vì vậy hãy đo những gì ứng dụng tự đo, chẳng hạn tốc độ của một cử chỉ hoặc khoảng thời gian của một cú chạm đúp, bằng chúng. `time.Now()` và `time.Sleep` tuân theo đồng hồ của hệ thống, thứ mà `Advance` không di chuyển: một ứng dụng đo thời gian bằng `time.Now()` sẽ bỏ lỡ thời gian mà bài kiểm thử di chuyển, và một `time.Sleep` trong bài kiểm thử chỉ làm nó chậm hơn. Chờ công việc đến từ goroutine khác, chẳng hạn một `cx.Post` sau khi có phản hồi, bằng `app.WaitFor`, `app.WaitForGone` hoặc `app.WaitUntil`, có thời gian chờ tính theo thời gian thực.
+- Lấy thời gian trong ứng dụng bằng `cx.Now()` và `cx.WallTime()`, không dùng `time.Now()`, để bài kiểm thử điều khiển được.
+- Chờ công việc từ goroutine khác bằng `app.WaitFor`, `WaitForGone` hoặc `WaitUntil`; timeout của chúng là thời gian thật.
+- `nsgotest.WallTime(t0)` đặt ngày hôm nay, cho các màn hình phụ thuộc vào nó.
+- `nsgotest.ManualFrames()` dừng hoạt ảnh để bạn xem giữa chừng bằng `Advance`.
 
-Ở chế độ headless, các thao tác chờ này di chuyển đồng hồ từng khung hình một giữa các lần kiểm tra. Bắt đầu với `nsgotest.ManualFrames()` để giữ đồng hồ đứng yên trong khi chờ. Trên một đích, các thao tác chờ làm ổn định ứng dụng trong khi nền tảng chạy hoạt ảnh của riêng nó, chỉ di chuyển đồng hồ giữa các lần kiểm tra khi một chuyển tiếp kiểu đang chờ `OnTransitionEnd` của nó, như một bước làm.
+## Chạy kiểm thử
 
-Một màn hình phụ thuộc vào ngày, chẳng hạn những gì đến hạn hôm nay, bắt đầu với `nsgotest.WallTime(t0)`: `cx.WallTime()` của lần kết xuất đầu tiên là `t0`, theo múi giờ của nó, và các bộ hẹn giờ tiếp tục chạy theo thời gian riêng của đồng hồ. `nsgotest.Clock(c)` chạy ứng dụng trên một đồng hồ riêng của bài kiểm thử, để mã bên ngoài ứng dụng dùng chung nó; các bộ hẹn giờ của ứng dụng kích hoạt khi `c.Advance` di chuyển nó. Một phép đo trên đích, bắt đầu bằng `nsgotest.Measure()`, thay vào đó chạy ứng dụng trên đồng hồ của hệ thống, như mô tả bên dưới.
+```sh
+nsgo test
+```
 
-Đối với một báo cáo nền tảng headless mà không bước nào cung cấp, hãy gọi `app.Report(nsgotest.Event{Kind: nsgotest.EventPress, ID: view.ID})`. Báo cáo sao chép các slice, trạng thái điều hướng và bản chụp `nsgotest.TouchGeometry` tùy chọn của nó; `Data` giữ payload gốc của bài kiểm thử.
+- `-run` chọn bài kiểm thử; `-failfast` dừng ở lỗi đầu tiên.
+- `-junit report.xml` ghi báo cáo; `-trace` in cập nhật của từng bước.
+- `-bench` chạy benchmark; `-json` chuyển tiếp đầu ra của `go test`.
+- `nsgo test . ./cmd/...` nhận mẫu package; không có mẫu thì kiểm thử mọi thứ bên dưới.
+- Cờ sau `--` chuyển cho `go test`: `nsgo test ./pkg -- -count=3`.
+- Fuzz bằng `nsgo test ./pkg -fuzz FuzzX -fuzztime 3s`.
+
+Chỉ đụng tới signal và scope từ goroutine của ứng dụng; từ worker hãy dùng `cx.Post`. Kiểm thử bắt được vi phạm.
 
 ## Chạy trên một nền tảng
 
-Các bài kiểm thử chạy trong một cửa sổ thật với nhập liệu riêng của nền tảng. Việc phát hiện bài kiểm thử tuân theo các build tag của đích, bao gồm cả các tệp kiểm thử chỉ dành cho đích trong các gói vốn có tính di động:
+Cùng bài kiểm thử chạy trong cửa sổ thật, với nhập liệu của chính nền tảng:
 
 ```sh
-go tool nsgo test -target macos
+nsgo test -target macos
 ```
 
-Trên macOS, các cửa sổ kiểm thử bỏ qua nhập liệu chuột, bàn phím và bàn di chuột từ bên ngoài máy chủ kiểm thử, vì vậy việc dùng máy trong khi bộ kiểm thử đang chạy không làm thay đổi các cảnh của nó. Các bước riêng của bài kiểm thử vẫn hoạt động.
+Target: `macos`, `windows`, `linux`, `web`, `ios`, `ios_simulator`, `tvos_simulator`, `watchos_simulator`, `android` hoặc `all`.
 
-Các cửa sổ kiểm thử nhận phím của bài kiểm thử mà không kích hoạt ứng dụng, vì vậy ứng dụng bạn đang làm việc vẫn ở phía trước. AppKit có thể từ chối cú nhấp vào một trường khi một ứng dụng khác đang hoạt động. `Focus` và `Type` chẩn đoán sự từ chối đó. `go tool nsgo test -target macos -activate` cho phép ứng dụng kiểm thử kích hoạt và nhận bàn phím trước khi nó nhấp vào một trường hoặc nhấn phím. Nó cần một phiên máy tính để bàn chưa bị khóa, và các bài kiểm thử import `github.com/nsgo-dev/nsgo` (một blank import là đủ) và khởi động `nsgotest.Main` hoặc `nsgotest.MainFunc` từ `TestMain`.
+- `app.Screenshot("en/library")` lưu PNG vào `.nsgo/test/screenshots/<target>/`. `app.Capture()` trả về ảnh.
+- Cửa sổ kiểm thử không giành focus của ứng dụng bạn đang dùng. `-activate` cho phép điều đó khi bài kiểm thử cần.
+- Trên điện thoại, bài kiểm thử được cài cạnh ứng dụng của bạn và gỡ đi sau đó.
+- `-timeout` đặt hạn của mỗi bài kiểm thử, mặc định ba phút.
+- `-env KEY=VALUE` truyền biến cho bài kiểm thử, kể cả trên điện thoại.
+- `nsgotest.Measure()` chạy trên đồng hồ thật, để đo tốc độ; `app.Mark` gắn nhãn số đo và `nsgotest.ProcessMemory()` đọc bộ nhớ.
+- Trong web view, `page.SendInput(core.WebClick(...))` gửi nhấp chuột và phím thật; `Env.CanSendWebInput` cho biết nền tảng hỗ trợ gì.
 
-Bước dọn dẹp đóng các menu ngữ cảnh gốc còn mở, để chúng không thể nhận cú nhấp hoặc phím đầu tiên của bài kiểm thử con tiếp theo. Trên macOS, một ảnh chụp WindowServer bao gồm popup gốc đang mở của cửa sổ kiểm thử, được cắt theo giới hạn của cửa sổ; các cửa sổ khác bị loại trừ.
+Đặt cờ của NSGo trước thư mục: `nsgo test -target web ./app`.
 
-Đối với các sự kiện tin cậy bên trong một `WebView` gốc, hãy kiểm tra `Env.CanSendInput` và gửi nhập liệu trên đồ thị của ứng dụng: `app.Post(func() { page.SendInput(core.WebClick(12, 16)) })`. Chờ trang xác nhận sẵn sàng trước khi nhấp, và đặt tiêu điểm trước khi gõ bằng `core.WebText`. Linux cần X11 và XTest; máy chủ kiểm thử của nó chấp nhận các sự kiện được lập trình này trong khi vẫn tiếp tục từ chối nhập liệu vật lý.
+## Hình vẽ không cửa sổ
 
-Các đích là `macos`, `windows`, `linux`, `web` (trong Chrome, Chromium hoặc Edge), `ios` (trên một iPhone được kết nối, với `-device` chỉ định nó khi có nhiều thiết bị, được ký bằng team mà Xcode dùng gần nhất hoặc team của `-team`), `ios_simulator`, `tvos_simulator` (các phím mũi tên của điều khiển từ xa, Return làm nút chọn và Escape làm Menu), `watchos_simulator` và `android`, hoặc `all`. Mỗi bài kiểm thử chạy trong một tiến trình riêng. `app.Capture()` trả về các điểm ảnh hiện tại dưới dạng `image.Image` và `app.CapturePNG()` trả về các byte PNG, cả hai đều bỏ qua bài kiểm thử ở chế độ headless. Trên macOS, chúng là cửa sổ như WindowServer tổng hợp nó, bao gồm bóng đổ, mặt nạ, bộ lọc, hoạt ảnh và con trỏ nhập liệu của Core Animation; khi nó không thể chụp cửa sổ, trong đó có trường hợp cửa sổ bị thu nhỏ hoặc nằm trên một Space khác, view sẽ tự vẽ thông qua AppKit thay thế, không có những thứ đó, và lần đầu tiên sẽ ghi log về điều này. NSGo chuyển đổi cả hai đường dẫn chụp của macOS sang sRGB trước khi mã hóa. iOS và tvOS cũng chụp ở sRGB, vì vậy giá trị điểm ảnh trên các đích này không phụ thuộc vào việc màn hình có dùng Display P3 hay không. Android chụp cửa sổ đã kết xuất bao gồm cả các surface shader. `app.Screenshot("en/library")` lưu một ảnh chụp màn hình thành `.nsgo/test/screenshots/<target>/en/library.png`, tức `.nsgo/test/screenshots/macos/en/library.png` trên `macos`; tên có thể chứa khoảng trắng nhưng không được là đường dẫn tuyệt đối hoặc chứa `..`. `-screenshots dir` lưu chúng dưới `dir` thay thế, một đường dẫn tương đối so với thư mục làm việc. Một ảnh chụp màn hình bị log của thiết bị làm rơi hoặc cắt mất một phần sẽ làm bài kiểm thử thất bại trước khi tệp được ghi, và một ảnh chụp màn hình có đường dẫn đã bị một ảnh trước đó chiếm sẽ làm bài kiểm thử của nó thất bại. `-fps` ghi log số đo của bộ giám sát hiệu năng mỗi giây trên `macos`, `windows`, `linux`, `ios_simulator` và `web`, và chỉ số đo của engine trên `android`. `-env KEY=VALUE` đặt một biến trong môi trường của các bài kiểm thử, là cách duy nhất để các bài kiểm thử trên điện thoại thấy được nó. Trên trình mô phỏng hoặc điện thoại, các bài kiểm thử của một thư mục không có `nsgo.yaml` được cài đặt như một ứng dụng mang tên thư mục, với ID là `dev.nsgo.` theo sau là các chữ cái và chữ số của tên: `dev.nsgo.textview` cho `base/textview`. Trên `android` và các trình mô phỏng, các bài kiểm thử được cài đặt dưới ID của ứng dụng theo sau là `.nsgotest`, của một App Clip cũng dưới ID đó, bên cạnh một bản build đã cài đặt của ứng dụng chứ không ghi đè lên nó, và được gỡ cài đặt khi lần chạy kết thúc. Trên `ios`, chúng được cài đặt dưới ID riêng của ứng dụng, như hồ sơ cấp phép chỉ định, thay thế bản build đã cài trên iPhone cùng dữ liệu của nó.
+`nsgotest.Render` biến hình vẽ đã ghi của canvas thành ảnh, không cần cửa sổ, để so sánh pixel:
 
-Các bài kiểm thử trên đích iPhone thật giữ lại stderr của ứng dụng, bao gồm cả các chẩn đoán panic của Go sau khi máy chủ kiểm thử khởi động.
+```go
+img, err := nsgotest.Render(app.Find("id:score").Drawing, core.Size{Width: 600, Height: 800}, 2)
+```
 
-Trên `android` và `ios`, các bài kiểm thử chỉ chạy trong máy chủ kiểm thử của NSGo: runtime của Android đọc giao thức của nó từ đầu ra chuẩn của tiến trình kiểm thử, và công cụ biết được đầu ra và mã thoát của một bài kiểm thử ở đó từ các dấu mà máy chủ ghi. Một gói có các bài kiểm thử chạy trên chúng phải liên kết máy chủ, bằng cách import `github.com/nsgo-dev/nsgo` trong một tệp kiểm thử (một blank import là đủ), và khởi động nó từ `TestMain` bằng `nsgotest.Main` hoặc `nsgotest.MainFunc`. Trước khi build hoặc cài đặt, `nsgo test` kiểm tra rằng máy chủ đã được liên kết và `TestMain` đã được khai báo. Nếu hàm đó bỏ qua máy chủ, Android báo cáo giao thức stdout không hợp lệ kèm gợi ý `nsgotest.Main`; hãy giữ log và đầu ra thiết lập trên stderr cho đến khi máy chủ khởi động. Một gói thư viện như `ui/chat` chạy được trên điện thoại khi một tệp kiểm thử thêm cả hai điều trên, và vẫn chạy ở chế độ headless hoặc trên các đích khác như hiện có.
+- `nsgotest.PlatformTextEngine()` dùng thông số văn bản thật của hệ thống trên máy tính.
+- `GPUReadPixels` đọc pixel của view GPU; GPU phần mềm chính xác trên một kiến trúc, nên hãy chấp nhận sai số nhỏ giữa các máy.
+- `nsgotest.NoGPU()` kiểm thử đường dự phòng không GPU.
+- `nsgotest.TranslateShader` kiểm tra shader biên dịch được cho mọi backend.
 
-Các gói không liên kết backend của nền tảng sẽ chạy headless trong runtime của đích. Với `-target web`, các điều khiển thư viện có thể được kiểm thử bên trong trình duyệt theo cách này. Bộ nhớ lưu trữ nằm trong bộ nhớ, còn `DataDir`, `CacheDir` và `LogsDir` trống vì trình duyệt không có hệ thống tệp. Bản giả `nsgotest.MicrophoneInput` dựa trên tệp sẽ bỏ qua ở đó vì nó cần tệp WAV thật.
+## Widget và Live Activity
 
-Một bài kiểm thử Android bị panic hoặc thoát trước khi báo cáo kết quả sẽ thất bại với trạng thái thoát của tiến trình và đầu ra đã thu được, bao gồm cả stack của panic. Một `TestMain` thoát mà không khởi động máy chủ cũng thất bại theo cách này, ngay cả với trạng thái 0. Khi một bài kiểm thử trên đích Android chạm tới thời hạn, kết quả cũng cho biết máy chủ có in dấu khởi động hay không và bao gồm phần cuối của đầu ra `logcat` của bài kiểm thử đó trước khi trình chạy xóa nó.
+`nsgotest.Widgets(true)` ghi lại những gì ứng dụng phát hành; `app.Widgets()` đọc dòng thời gian. `nsgotest.LiveActivities(true)` ghi lại Live Activity; `app.LiveActivities()` đọc chúng. Truyền `false` để kiểm thử trường hợp không khả dụng.
 
-Trên `web`, các bài kiểm thử chạy trong một Chrome, Chromium hoặc Edge headless mà công cụ tìm thấy, hoặc trong tệp thực thi trình duyệt mà `NSGO_BROWSER` chỉ định. Trên macOS, công cụ ưu tiên Chrome for Testing khi đã được cài đặt. Công cụ chờ tối đa 30 giây để trình duyệt khởi động, ngừng chờ khởi động khi lệnh bị hủy, và báo cáo đầu ra lỗi của trình duyệt nếu nó thoát hoặc không bao giờ phản hồi.
+## Báo cáo đa phương tiện
 
-Mỗi bước, và `app.Settle()`, chờ commit đang chờ xử lý của engine trước khi đếm 100 ms không có lô hoặc hoạt ảnh hữu hạn nào. Toàn bộ thao tác chờ dừng sau năm giây ngay cả khi ứng dụng tiếp tục thay đổi; một hộp thoại đầu tiên chậm không cần thêm post hay sleep nào trong bài kiểm thử.
+`app.Play(selector, core.VideoInfo{Duration: time.Second})` báo một video đã tải. `app.NowPlaying()` đọc những gì ứng dụng phát hành lên điều khiển đa phương tiện của hệ thống, và `app.MediaCommand` gửi lệnh cho nó.
 
-Trên Android, công cụ đánh thức màn hình đang ngủ và bỏ qua màn hình khóa không có thông tin xác thực trước khi build và trước mỗi bài kiểm thử. Một thiết bị bị khóa bằng PIN, mật khẩu hoặc hình mở khóa phải được mở khóa trước khi lần chạy có thể tiếp tục; lỗi sẽ nêu tên thiết bị. Một lỗi đọc trạng thái `adb` tạm thời sẽ được thử lại, và một thiết bị vẫn không thể truy cập sẽ dừng lần chạy trên đích một lần thay vì làm thất bại mọi bài kiểm thử còn lại.
+## Kiểm thử TSX
 
-Để đo lường thay vì kiểm tra, hãy bắt đầu với `nsgotest.Measure()`: ứng dụng chạy trên đồng hồ của hệ thống, `Advance` chờ đúng bằng khoảng thời gian nó di chuyển, và các bước chỉ chờ những gì đang chuyển động dừng lại. `app.Mark("name")` đặt tên cho những gì các số đo từ đó trở đi đo lường, và `app.Mark("-")` kết thúc nó; các dấu được in ra dù có hay không có `-fps`.
-
-Đặt các cờ của NSGo trước thư mục: `go tool nsgo test -target web ./app`, không phải sau nó. Đối với các lần chạy headless, các cờ sau `--` được chuyển cho `go test`. Các lần chạy trên đích hỗ trợ `-short`, `-count`, `-cpu`, `-parallel`, `-failfast` và `-fullpath` ở đó, chẳng hạn `go tool nsgo test -target web ./app -- -short -count=3`; chúng từ chối tường minh các cờ kiểm thử khác của Go, kể cả `-run` và `-timeout`, vốn được đặt trước thư mục trong trường hợp đó. `-count=0` không chạy bài kiểm thử nào. Các bài kiểm thử liên kết máy chủ gốc của NSGo lặp lại trong các tiến trình mới cho mỗi giá trị count và CPU, với `[run N]` trong kết quả, ảnh chụp màn hình trong các thư mục con `run-N` và một thời hạn cho mỗi lần gọi; các thư viện giữ cách lặp lại trong cùng tiến trình của Go.
-
-## Báo cáo phương tiện
-
-`app.Play(selector, core.VideoInfo{Duration: time.Second, RateChangeable: true})` báo cáo một lần tải video cùng thời lượng, kích thước gốc và khả năng thay đổi tốc độ phát của nó. Đặt `RateChangeable` thành false để kiểm thử một trình phát không có điều khiển tốc độ.
-
-Trên `tui`, các bài kiểm thử yêu cầu một terminal tương tác, một backend NSGo đã được liên kết và `TestMain` gọi `nsgotest.Main`. Mỗi tiến trình mở một ứng dụng; các bước của nó thử nghiệm việc chỉnh sửa trong terminal, tiêu điểm, cũng như định tuyến chuột và phím. Đầu ra kiểm thử được đệm lại cho đến khi terminal được khôi phục. Ảnh chụp PNG kết xuất các ô bằng một phông chữ cố định mang tính di động. [Đích terminal](building/index.md#thiết-bị-đầu-cuối)
+Các tệp `*.test.tsx` của ứng dụng NSGo TSX chạy cùng kiểm thử Go của nó; xem [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx).

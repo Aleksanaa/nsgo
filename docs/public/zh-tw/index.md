@@ -1,56 +1,65 @@
 ---
 title: 簡介
-description: 什麼是 NSGo、它可在哪些平台執行，以及它的運作方式。
+description: NSGo 是什麼、執行在哪些平台上，以及從哪裡開始。
 order: 1
 ---
 
-NSGo 是一個以 Go 撰寫的跨平台原生 UI 框架。你只需使用 Go 撰寫一次應用程式，就能在 iOS 與其 App Clips、tvOS、watchOS、Android、macOS、Windows、Linux 與 Web 上執行，並由各平台自身的視圖繪製。Go 應用程式也能以實驗性質在鴻蒙（由 ArkUI 繪製）、微信、QQ、支付寶與抖音小程式，以及微信與抖音小遊戲中執行：小程式將單一應用程式限制在 2 MB 以內，較大的應用程式會超過此限制。
-
-## 你撰寫的內容
-
-應用程式是一個 Go 的 main 套件。其中的元件會回傳元素：視圖、文字、圖片、輸入框以及 `ui` 中的控制項。狀態儲存在訊號（signal）中，當訊號改變時，只有讀取該訊號的部分會更新。
+NSGo 是一個用 Go 編寫的跨平台原生 UI 框架。用 Go 寫一次應用程式，每個平台都用自己的檢視來繪製它。
 
 ```go
 func Root(cx *core.Scope) core.Node {
 	count := core.NewSignal(cx, 0)
 	return core.View{Style: core.Style{Padding: core.All(24), Gap: 12}, Children: []core.Node{
-		core.Text{ContentFunc: func() string { return fmt.Sprintf("Pressed %d times", count.Get()) }},
+		core.Text{TestID: "presses", ContentFunc: func() string {
+			n := count.Get()
+			if n == 1 {
+				return "Pressed 1 time"
+			}
+			return fmt.Sprintf("Pressed %d times", n)
+		}},
 		ui.Button{Text: "Press me", OnPress: func() { count.Update(func(n int) int { return n + 1 }) }},
 	}}
 }
 ```
 
-相同的應用程式也可以藉助 [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx) 使用 TSX 撰寫，並以 Tailwind 類別設定樣式。
+應用程式是一個 Go main 套件。元件返回元素，比如檢視、文字和 `ui` 中的控制項。狀態存放在 訊號 裡，訊號 變化時只有讀取它的地方會更新。同一個應用程式也可以藉助 [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx) 用 TSX 和 Tailwind 類名編寫。
 
-## 運作方式
+## 執行在哪裡
 
-Go 引擎負責掌控整個應用程式：響應式圖譜、樣式、flexbox 與網格版面配置，以及文字前處理。每次更新只會產生一批變更，並由輕量後端套用至各平台的原生視圖。動畫在平台的影格時脈上執行，因此不會在每個影格都進行提交（commit）。
-
-| 平台 | 繪製技術 |
+| 平台 | 繪製方式 |
 | --- | --- |
-| iOS | UIKit 與 CoreText |
-| Android | Android Views |
-| macOS | AppKit 與 CoreText |
+| iOS 與輕 App（App Clip） | UIKit 與 Core Text |
+| tvOS | UIKit，由遙控器焦點驅動 |
+| watchOS | SwiftUI 與 Core Graphics |
+| Android | Android View |
+| macOS | AppKit 與 Core Text |
 | Windows | Direct2D 與 DirectWrite |
 | Linux | GTK 4、Pango 與 Cairo |
-| Web | WebAssembly 與 DOM 元素 |
+| Web | 由 WebAssembly 驅動的 DOM 元素 |
+| 鴻蒙，試驗性 | ArkUI |
+| [小程式](building/mini-programs.md)，試驗性 | 微信、QQ、支付寶和抖音各自的檢視 |
+| [小遊戲](building/mini-games.md)，試驗性 | 由 Go 繪製檢視的畫布 |
 
-每個目標平台都能在配備 Go 的 Mac 上建置；iOS 還需要 Xcode。`nsgo` 工具可用於建立、執行、測試與封裝應用程式。
+每個目標都能在裝有 Go 的 Mac 上建置，Apple 平台另需 Xcode。`nsgo` 工具負責建立、執行、測試和打包應用程式。
 
-## 目前狀態
+Go 引擎掌管應用程式的狀態、樣式、版面配置和文字。每次更新產生一批變化，由一層很薄的後端應用到平台的檢視上。
 
-NSGo 仍處於早期階段：0.1.0 是其首個發行版本，API 尚未穩定，缺少的功能列於[開發藍圖](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md)。它將 [Native Shell](https://github.com/longbridge/nsh) 的設計移植到 Go。
+## 現狀
 
-## 如何閱讀本文件
+NSGo 還處於早期：API 尚未穩定，缺少的部分記錄在[路線圖](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md)中。它把 [Native Shell](https://github.com/longbridge/nsh) 的設計移植到了 Go。
 
-每一頁都回答一個問題。除非頁面另有說明，否則程式碼範例都是元件的一部分片段：`cx` 是元件接收到的 `*core.Scope`。應用程式使用 `ui` 的元件，它們帶有預設外觀；`base` 則包含相同但無外觀的控制項，供元件作者使用。
+## 從哪裡開始
 
-- **快速開始**：[環境設定](getting-started.md)，接著是逐步建構的範例應用程式：[待辦事項應用程式](tutorials/todo.md)、[筆記應用程式](tutorials/notes.md)與[熱門 GitHub 儲存庫](tutorials/repos.md)。
-- **工具鏈**：[執行與除錯](debugging.md)、[測試](testing.md)、[程式庫](libraries.md)與[擴充命令與外掛](extensions.md)。
-- **建置與發佈**：[建置](building/index.md)、[nsgo.yaml](building/configuration.md)、[安裝程式](building/installers.md)、[簽署與公證](building/signing.md)、[應用程式商店](building/stores.md)、[發佈與更新](building/publishing.md)、[在網頁上發佈](web.md)與[嵌入](embedding.md)。
-- **元件**：[最常用的元件](ui.md)，包含其變體、狀態與無障礙支援。
-- **核心概念**：[元件與狀態](components.md)、[版面配置](layout.md)、[樣式](styles.md)、[文字](text.md)、[清單](lists.md)、[導覽](navigation.md)、[表單](forms.md)、[在地化](localization.md) 以及其他主題。
-- **平台功能**：[平台服務](services.md)、[通知](notifications.md)、[觸覺回饋](haptics.md)、[小工具](widgets.md)、[即時動態（Live Activities）](live-activities.md)與[權限](permissions.md)。
-- **撰寫元件**：[供他人應用程式使用的元件](authoring/index.md)，包含無樣式與帶樣式的元件。
-- **參與貢獻**：[從原始碼建置 NSGo](contributing.md)、熟悉專案結構並提交變更。
-- [線上展示](https://nsgo.dev/gallery/)：在瀏覽器中體驗每一個元件。
+按這個順序讀，每一步只需要前面幾步的知識。
+
+1. **[環境設定](getting-started.md)**：安裝 `nsgo`，建立並執行一個應用程式。
+2. **[待辦事項應用程式](tutorials/todo.md)**：狀態、清單和測試，大約十分鐘。之後是[筆記應用程式](tutorials/notes.md)和[從網路載入的清單](tutorials/repos.md)。
+3. **核心概念**：先讀[元件與狀態](components.md)、[版面配置](layout.md)和[樣式](styles.md)，其餘的用到時再看。
+4. **[元件](ui.md)**：`ui` 中的控制項，附線上演示。`base` 是同一批控制項的無外觀形式，供元件作者使用。
+5. **[執行與除錯](debugging.md)** 和 **[測試](testing.md)**。
+6. **平台功能**：應用程式需要時再看，比如[檔案](files.md)、[網路](networking.md)和[通知](notifications.md)。
+7. **[建置與發佈](building/index.md)**：安裝套件、簽署、應用程式商店和 Web。
+
+為別人的應用程式撰寫元件見[撰寫元件](authoring/index.md)，參與 NSGo 本身的開發見[參與專案](contributing.md)。[線上體驗](https://nsgo.dev/gallery/)可以在瀏覽器中檢視全部元件。
+
+程式碼範例中，`cx` 是元件收到的 `*core.Scope`；除非頁面另有說明，程式碼塊都是元件中的片段。

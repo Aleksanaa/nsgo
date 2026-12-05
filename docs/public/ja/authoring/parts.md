@@ -1,15 +1,15 @@
 ---
-title: パーツと状態
-description: アプリが所有する状態を保持せず、すべてのパーツにスタイルを設定し、支援技術にコンポーネントの種類を伝える。
+title: 部品と状態
+description: アプリが持つ状態を持たず、すべての部品にスタイルを付けられるようにし、支援技術に何であるかを伝える。
 group: コンポーネントを書く
 order: 101
 ---
 
-スタイルなしコンポーネントは、コントロールの振る舞いを決定し、見た目は利用者に委ねます。このページでは、`base` が各コントロールを構築するのと同じ方法で、オン／オフ切り替え用のピル型コントロール `Toggle` を構築します。
+このページでは、`base` のコントロールと同じ方法で、オンかオフの錠剤形 `Toggle` を作ります。
 
 ## 制御された値
 
-コントロールはアプリが所有する値を自身で保持しません。アプリが値を関数として渡し、コールバックからその値を更新します。コンポーネントは表示する箇所でその関数を読み取るため、値が変化したときはそのパーツだけが更新されます。
+コントロールはアプリの値を持ちません。アプリは関数で渡し、コールバックで設定します。
 
 ```go
 // Toggle is a pill that is on or off. Its parts are the pill and a dot
@@ -31,13 +31,11 @@ type Toggle struct {
 }
 ```
 
-アプリは値をシグナルで保持します：`chips.Toggle{On: bold.Get, OnChange: bold.Set, Label: "Bold"}`。
+アプリは値をシグナルに置きます：`chips.Toggle{On: bold.Get, OnChange: bold.Set, Label: "Bold"}`。
 
-## パーツ
+## 部品
 
-コンポーネントが描画する各パーツは、そのパーツ名にちなんだ `Class`、`Style`、`StyleFunc`（`DotClass`、`DotStyle`、`DotStyleFunc`）を受け取ります。`Style` は固定スタイル、`StyleFunc` は読み取ったシグナルに追従するスタイルであり、クラスはその両方の下敷きとして適用されるため、アプリ側は好みの記法を使えます。
-
-パーツは自身の状態を報告するのではなく、`PartStates` を通じてコントロール全体の状態を受け取ります。これにより、支援技術には 1 つのコントロールとして見せながら、`checked:` クラスや `Checked` スタイルをパーツに適用できます。
+各部品はその名前の付いた `Class`、`Style`、`StyleFunc`（`DotClass`、`DotStyle`、`DotStyleFunc`）を取ります。部品は `PartStates` でコントロールの状態を受け取るので、`checked:` のクラスが効き、スクリーンリーダーには 1 つのコントロールに見えます。
 
 ```go
 func (t Toggle) Render(*core.Scope) core.Node {
@@ -58,7 +56,7 @@ func (t Toggle) Render(*core.Scope) core.Node {
 }
 ```
 
-アプリはクラスだけで次のようにスタイル設定できます。
+アプリはクラスだけでスタイルを付けられます。
 
 ```go
 chips.Toggle{
@@ -69,12 +67,10 @@ chips.Toggle{
 }
 ```
 
-同様に `PartStates.Invalid` は、別の無効コントロールとして報告することなく、`aria-invalid:` クラスや `Style.AriaInvalid`（内部の `group-aria-invalid:` スタイルを含む）を装飾パーツに適用します。支援技術にバリデーション状態を伝えるために、`Invalid` は実際のコントロールまたはネイティブ入力要素に設定してください。
-
 ## アクセシビリティ
 
-コントロールのルート要素がその種類を宣言します。具体的には `Role`、テキストだけでは伝わらない場合の `Label`、操作結果を示す `Hint`、そして該当する `Checked`、`Selected`、`Disabled`、`Invalid`、`Expanded` を設定します。内部のパーツ自体は沈黙させます。タブリストのように矢印キーで項目間を移動するコントロールは、1 つの Tab 停止点にします。ロールとアクションの一覧は[アクセシビリティ](../accessibility.md)を参照してください。
+コントロールのルートが何であるかを伝えます。`Role`、`Label`、`Hint`、そして `Checked`、`Selected`、`Disabled`、`Invalid`、`Expanded` です。部品は黙っています。矢印キーで移動するコントロールは 1 つの Tab 停止位置です。[アクセシビリティ](../accessibility.md)を参照してください。
 
-## そのまま引き継ぐべきプロパティ
+## 渡すもの
 
-ルートが独自のビューであるコンポーネントでは、そのビューの `OnLayout`、`Tooltip`、`TestID` を受け取ってそのまま渡すことで、アプリ側が通常のビューと同じように計測・補足説明・テストを行えるようにします。コールバックは省略可能にします。`OnChange` が `nil` の場合は、値を変更せずに表示だけ行うコントロールとして動作させます。
+ルートのビューの `OnLayout`、`Tooltip`、`TestID` を渡し、アプリが測り、説明し、テストできるようにします。コールバックは任意にし、`OnChange` が nil なら値を表示するだけにします。

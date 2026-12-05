@@ -1,26 +1,23 @@
 ---
 title: "Exemplo: um app de notas"
-description: Crie um app de notas com uma pilha de navegação, um editor de várias linhas e notas guardadas no dispositivo.
+description: Construa um app de notas com uma pilha de navegação, um editor e notas guardadas no dispositivo.
 group: Primeiros passos
 order: 12
 ---
 
-Este tutorial cria um app de notas: uma lista de notas, uma página que edita uma delas e notas que continuam lá quando o app é iniciado novamente. Ele pressupõe a [configuração](../getting-started.md).
+Construa um app de notas: uma lista, uma página que edita uma nota e notas que sobrevivem a um reinício. Faça a [configuração](../getting-started.md) primeiro.
 
-## Crie o app
+## Criar o app
 
 ```sh
-mkdir notes && cd notes
-go mod init example.com/notes
-go get github.com/nsgo-dev/nsgo
-go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo
-go tool nsgo init
-go tool nsgo dev
+nsgo init -module example.com/notes notes
+cd notes
+nsgo dev
 ```
 
-## Escreva o app
+## Escrever o app
 
-Substitua todo o conteúdo de `app.go`:
+Substitua `app.go` por:
 
 ```go program height=480
 package main
@@ -161,21 +158,18 @@ func listPage(cx *core.Scope, notes func() []note, open func(int), add func()) b
 }
 ```
 
-Pressione **+** para adicionar uma nota e digite; a primeira linha dela se torna o título na lista. Feche o app e inicie-o novamente: as notas continuam lá.
+Pressione **+** e digite; a primeira linha vira o título da nota. Reinicie o app: as notas continuam lá.
 
 ## Como funciona
 
-**Uma pilha de páginas.** `base.NewNav(cx, 0)` mantém uma pilha de rotas, aqui os IDs das notas, com `0` para a lista. `nav.Stack` constrói uma página para cada rota e mantém montadas as páginas de baixo, de modo que a lista conserva sua rolagem enquanto uma nota está aberta. `Push` abre uma nota e `Pop` volta.
+- **Uma pilha de páginas.** `base.NewNav` guarda uma pilha de rotas: IDs de notas, com `0` para a lista. `Push` abre uma nota, `Pop` volta, e a lista mantém sua rolagem por baixo.
+- **Páginas com cabeçalho.** `ui.NavPage` dá a uma página um `ui.NavHeader` com título, botão de voltar e ações. iOS e Android desenham o cabeçalho de forma nativa.
+- **Armazenamento no dispositivo.** `cx.Storage()` guarda strings por chave. O app lê as notas ao iniciar e as salva como JSON a cada mudança. Arquivos vão em `cx.DataDir()`.
+- **Um sinal para tudo.** O editor, o título do cabeçalho e a linha da lista leem o mesmo sinal `notes`, então se atualizam enquanto você digita.
 
-**Páginas com cabeçalho.** `ui.NavPage` dá a uma página o fundo do `ui` e um `ui.NavHeader` com seu título, botão de voltar e botões. No iOS e no Android, o sistema desenha o cabeçalho, com seu próprio gesto de voltar e sua própria transição; nas demais plataformas, o `ui` o desenha.
+## Testar
 
-**Armazenamento no dispositivo.** `cx.Storage()` é o armazenamento de chave-valor do app. `Root` lê as notas uma vez ao iniciar, e `save` as grava como JSON sempre que elas mudam. O armazenamento guarda strings; os arquivos que o app grava ficam em `cx.DataDir()`.
-
-**Uma única fonte da verdade.** Todas as páginas leem o mesmo signal `notes`. O `Value` do editor lê a nota, `OnChange` a salva, e o `TitleFunc` do cabeçalho e a linha da lista seguem o mesmo signal, de modo que se atualizam enquanto você digita.
-
-## Teste
-
-Substitua `app_test.go`. `nsgotest.Storage` inicia o app com o armazenamento já gravado, como se ele já tivesse sido executado antes:
+Substitua `app_test.go`. `nsgotest.Storage` inicia o app com dados salvos, como se ele já tivesse rodado:
 
 ```go
 package main
@@ -212,11 +206,10 @@ func TestSavedNotes(t *testing.T) {
 ```
 
 ```sh
-go tool nsgo test
+nsgo test
 ```
 
 ## Próximos passos
 
-- [Exemplo: repositórios populares do GitHub](repos.md): busque dados da rede sem bloquear a tela.
+- [Repositórios populares do GitHub](repos.md): carregar da rede.
 - [Navegação](../navigation.md): modais, menus e barras de abas.
-- [Serviços da plataforma](../services.md): arquivos, compartilhamento, a área de transferência e mais.

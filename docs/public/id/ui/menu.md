@@ -1,11 +1,11 @@
 ---
 title: Menu
-description: Menu dari pemicu, menu konteks, dan item-itemnya.
+description: Menu, menu konteks, dan itemnya.
 group: Komponen
-order: 62
+order: 52
 ---
 
-`ui.Menu` membuka `ui.MenuItem` dari sebuah tombol: di sampingnya, atau sebagai sheet dari bawah dengan `Presentation: base.PresentSheet`, apa pun perangkatnya. `ui.ContextMenu` membuka item yang sama di posisi penunjuk.
+`ui.Menu` membuka item dari tombol. `Presentation: base.PresentSheet` membukanya sebagai sheet dari bawah.
 
 ```go preview=menu/basic height=280
 ui.Menu{Trigger: ui.Button{Text: "Actions", Variant: ui.ButtonSecondary}, Children: []core.Node{
@@ -16,11 +16,13 @@ ui.Menu{Trigger: ui.Button{Text: "Actions", Variant: ui.ButtonSecondary}, Childr
 }}
 ```
 
-Menu membuka dan menutup dirinya sendiri; `Open` dan `OnOpenChange` memungkinkan aplikasi memegang statusnya. `Trigger` adalah tampilan dan konten tombol, dan menu menerima tekanannya. Popup tidak pernah melampaui ruang di samping pemicunya: popup terbuka di sisi tempat ia muat seluruhnya, dan item-itemnya menggulir melewati ruang tersebut, atau melewati `MaxHeight`.
+Menu membuka dan menutup sendiri; `Open` dan `OnOpenChange` memungkinkan aplikasi mengendalikannya.
 
 ## Item
 
-`ui.MenuItem` menampilkan `Text`, `Icon` opsional, dan `Shortcut` (`"mod+c"`, ditulis dengan cara platform di dalam popup), dan melaporkan `OnSelect`, menutup menu kecuali `NoCloseOnSelect`. `Disabled` menonaktifkannya, `Checked` menampilkan tanda centang di sampingnya, dan `Variant: ui.MenuItemDanger` menandai item yang destruktif. `ui.MenuLabel` mengepalai sebuah grup dan `ui.MenuSeparator` memisahkan grup-grup. `ui.Submenu` menampung item lain dan terbuka di samping item tersebut atau, di dalam sheet, menggantikan item-item di sekitarnya.
+- `ui.MenuItem`: `Text`, `Icon`, `Shortcut`, dan `OnSelect`. `Checked` menampilkan centang; `Disabled` menonaktifkannya; `ui.MenuItemDanger` menandainya sebagai destruktif.
+- `ui.MenuLabel` menjadi judul grup; `ui.MenuSeparator` memisahkan grup.
+- `ui.Submenu` memuat item lainnya.
 
 ```go preview=menu/checked height=320
 ui.Menu{Trigger: ui.Button{Text: "View", Variant: ui.ButtonGhost}, Children: []core.Node{
@@ -37,7 +39,7 @@ ui.Menu{Trigger: ui.Button{Text: "View", Variant: ui.ButtonGhost}, Children: []c
 
 ## Menu konteks
 
-`ui.ContextMenu` membuka item-itemnya saat klik sekunder, atau tekan lama di layar sentuh, di posisi penunjuk di atas `Trigger`-nya.
+`ui.ContextMenu` membuka item dengan klik kanan, atau tekan lama di layar sentuh:
 
 ```go preview=menu/context height=220
 ui.ContextMenu{Trigger: fileRow, Children: []core.Node{
@@ -46,22 +48,8 @@ ui.ContextMenu{Trigger: fileRow, Children: []core.Node{
 }}
 ```
 
-## Perilaku
+## Keyboard
 
-Escape, kembali, dan tekanan di luar menutup menu. Menu adalah popup yang ditempatkan oleh `Placement` dan `Align`, atau sheet dari bawah ketika disajikan demikian. Di desktop, Down, Up, Home, End, Page Down, dan Page Up bergerak melalui item yang aktif, dimulai dari item yang sedang berada di bawah penunjuk, Right membuka submenu dan Left menutupnya, dan Return memilih. Menu yang dibuka dengan papan ketik memfokuskan item pertamanya, dan fokus kembali ke pemicu saat menu tertutup.
+Escape atau tekan di luar menutup menu. Tombol panah berpindah antar-item, Kanan membuka submenu, dan Return memilih.
 
-## Aksesibilitas
-
-Menu melaporkan `RoleMenu` dan setiap item `RoleMenuItem`. `Label` menamai pemicu ketika kontennya tidak menamainya. Pembaca layar membacakan teks item dan apakah item tersebut dinonaktifkan.
-
-## Platform
-
-Pemicu dan item adalah milik aplikasi; sheet, popup, fokus, Escape, dan kembali adalah milik platform. Aplikasi memilih popup atau sheet; NSGo tidak memilih keduanya berdasarkan perangkat.
-
-## Terkait
-
-- [Select](select.md): sebuah nilai dari daftar.
-- [Dialog](dialog.md): permukaan modal.
-- [Tabs](tabs.md): bagian-bagian yang ditampilkan sekaligus.
-- Halaman Menu, ContextMenu, dan Command di galeri.
-- [Komponen tanpa gaya](../authoring/base.md#menu): `base.Menu`, untuk menu dengan tampilan Anda sendiri.
+Butuh tampilan sendiri? Gunakan [`base.Menu`](../authoring/base.md#menu).

@@ -1,37 +1,32 @@
 ---
 title: Código nativo
-description: Chame APIs do sistema, distribua bibliotecas e mostre views próprias em cada plataforma, do Go puro a Objective-C, Win32, GTK, Java e o DOM, ou coloque o app num projeto nativo seu.
+description: Chame APIs do sistema, entregue bibliotecas e mostre views nativas em cada plataforma.
 group: Ferramentas
-order: 23
+order: 58
 ---
 
-O NSGo não tem um formato de plugin próprio. Antes de escrever código de plataforma, procure o serviço entre as APIs do NSGo ([Serviços da plataforma](services.md)) e uma biblioteca em Go puro que o faça. O que sobrar vai em arquivos compilados para cada alvo, pelo que o programa Go desse alvo consegue alcançar:
+Antes de escrever código de plataforma, confira os [serviços da plataforma](services.md) do NSGo e procure uma biblioteca em Go puro. O que sobrar vai em arquivos compilados para cada alvo:
 
 | Alvo | Chamadas ao sistema | Uma biblioteca sua | Uma view sua (`core.Native`) |
 | --- | --- | --- | --- |
-| macOS, iOS, tvOS | purego e seu pacote `objc` | Uma dylib ou um framework em [`nsgo-natives.yaml`](native-libraries.md) | Um `NSView` ou `UIView` |
+| macOS, iOS, tvOS | purego e seu pacote `objc` | Uma dylib ou framework em [`nsgo-natives.yaml`](native-libraries.md) | Uma `NSView` ou `UIView` |
 | Windows | `syscall`, COM | Uma DLL em `nsgo-natives.yaml` | Uma janela filha |
-| Linux | purego | Um `.so` em `nsgo-natives.yaml` | Um `GtkWidget` |
+| Linux | purego | Uma `.so` em `nsgo-natives.yaml` | Um `GtkWidget` |
 | Android | Por uma classe Java | Java em [`android.classes`](building/configuration.md#classes-nativas-do-android) | Uma classe `View` |
-| Web | `syscall/js`; o módulo host da página | JavaScript que o módulo host importa | Um elemento do DOM |
+| Web | `syscall/js`; o módulo host da página | JavaScript que o módulo host importa | Um elemento DOM |
 | HarmonyOS, watchOS, miniprogramas, terminal | Só Go puro | — | — |
 
-O que nenhum desses caminhos consegue, como uma entrada do manifesto Android que não seja uma permissão ou um entitlement da Apple que o NSGo não escreve, cabe a um projeto nativo seu que [incorpore](embedding.md) o app.
+Para o que nada disso consegue, como uma entrada incomum de manifesto, coloque o app em um [projeto nativo seu](#um-projeto-nativo-em-volta-do-app).
 
 ## Go puro
 
-O programa Go roda no processo do app em todos os alvos, e no Android num processo próprio ao lado do runtime Java, com a permissão de rede do app nos dois casos. Uma biblioteca Go que usa só a biblioteca padrão e pacotes em Go puro compila para todos os alvos sem que o NSGo saiba dela, então prefira-a sempre que o trabalho for um protocolo, um formato de arquivo ou um codec.
-
-Um controlador DLNA, por exemplo, é Go puro: encontra renderizadores enviando o `M-SEARCH` do SSDP por multicast UDP e lendo as respostas, controla-os com requisições SOAP sobre HTTP e pode servir com `net/http` a mídia que eles tocam. Ainda assim valem duas regras de plataforma:
-
-- No iOS, e no macOS a partir do 15, o usuário precisa permitir que o app acesse a rede local: peça [`core.PermissionLocalNetwork`](permissions.md) antes da primeira busca e explique em `NSLocalNetworkUsageDescription` de `apple.info`. Enviar multicast de um app iOS também exige o entitlement `com.apple.developer.networking.multicast` da Apple, que um build independente ainda não escreve; um host que incorpora o app o adiciona ao próprio target.
-- O Android entrega multicast a um app só enquanto ele segura um bloqueio de multicast do Wi-Fi, que o processo Go não pode obter. As respostas a um `M-SEARCH` chegam por unicast e não precisam dele; os anúncios do próprio renderizador precisam, e uma classe Java pode obtê-lo ([Android](#android)).
+Uma biblioteca Go que só usa pacotes Go puros compila para todo alvo, então prefira uma para protocolos, formatos de arquivo e codecs. As regras das plataformas continuam valendo: acesso à rede local precisa de [permissão](permissions.md#a-rede-local) no iOS e macOS, e o Android precisa de uma classe Java para um bloqueio de multicast Wi-Fi.
 
 ## Código de plataforma
 
-Coloque o código de cada alvo em arquivos que suas tags de build selecionam, como `cast_darwin.go`, `cast_windows.go` e `cast_android.go`, atrás de uma única API Go que o app chama. O código do app não pode usar cgo em nenhum alvo.
+Coloque o código de cada plataforma em arquivos que suas build tags selecionam, como `cast_darwin.go` e `cast_windows.go`, atrás de uma API Go. Código de app não pode usar cgo.
 
-O código do próprio app roda na goroutine do motor, não na thread principal da plataforma, então uma API que só a thread principal pode chamar passa por um componente nativo, cuja fábrica e métodos rodam na thread principal. Registre-o com `nsgo.Run(root, nsgo.Component(name, factory))` e mostre-o com `core.Native`: suas `Props` chegam a `SetProp` quando mudam, `Ref.Command` chega a `Command`, e o que o componente envia com `NativeContext.Emit` chega a `OnEvent`. Um componente sem nada para mostrar fica com tamanho zero. Entre alvos só muda o que `View` retorna, e os [`components_*.go`](https://github.com/nsgo-dev/nsgo/tree/main/examples/gallery) da galeria constroem um slider em cada um.
+APIs só da thread principal vão em um componente nativo: registre-o com `nsgo.Run(root, nsgo.Component(name, factory))` e mostre-o com `core.Native`. `Props` chegam a `SetProp`, `Ref.Command` chega a `Command`, e `NativeContext.Emit` chega a `OnEvent`. Os [`components_*.go`](https://github.com/nsgo-dev/nsgo/tree/main/examples/gallery) da galeria constroem um controle deslizante em cada plataforma.
 
 ```go
 core.Native{
@@ -43,9 +38,30 @@ core.Native{
 }
 ```
 
+### O handle de uma janela
+
+`desktop.NativeWindow(cx)` dá o handle de sistema da janela quando ela existe: uma `NSWindow` e seu número de janela no macOS, um `HWND` no Windows, um XID no X11. Wayland, celulares e a web não têm.
+
+```go
+cx.Effect(func() {
+	h, ok := desktop.NativeWindow(cx) // or w.NativeHandle() for a window the app opened
+	if !ok {
+		return // not created yet, closed, or no handle on this platform
+	}
+	switch h.Kind {
+	case desktop.NativeHandleAppKit:
+		excluded = append(excluded, uint32(h.Handle)) // a CGWindowID for SCContentFilter
+	case desktop.NativeHandleWin32:
+		hwnd = h.Handle // for IGraphicsCaptureItemInterop.CreateForWindow
+	case desktop.NativeHandleX11:
+		parent = fmt.Sprintf("x11:%x", h.Handle) // an XDG portal's parent_window
+	}
+})
+```
+
 ### macOS, iOS e tvOS
 
-Alcance classes Objective-C com o pacote `objc` do purego; o programa Go é o processo do app.
+Alcance o Objective-C com o pacote `objc` do purego:
 
 ```go
 //go:build darwin
@@ -61,11 +77,26 @@ func newLabel(cx *core.NativeContext) core.NativeComponent {
 }
 ```
 
-`objc.RegisterClass` cria os targets e delegates de que os callbacks precisam. Para o que só Swift alcança, compile no Xcode um framework dinâmico que exporte funções C com `@_cdecl`, declare seu binário em `ios` e `ios_simulator` (ou como dylib em `macos_arm64`) no `nsgo-natives.yaml` de um pacote Go e carregue-o com `purego.Dlopen` a partir do diretório `Frameworks` do app, ao lado do executável ([Bibliotecas nativas](native-libraries.md#empacotar-e-carregar)).
+O pacote `apple` ajuda:
+
+- `apple.NewBlock` cria blocos Objective-C com segurança; use-o em vez de `objc.NewBlock`.
+- `apple.OnMain` executa uma função na thread principal.
+- `apple.WithAutoreleasePool` envolve chamadas Objective-C feitas de uma goroutine.
+
+```go
+//go:build darwin
+
+handler := apple.NewBlock(func(_ objc.Block, content, err objc.ID) { /* … */ })
+objc.ID(objc.GetClass("SCShareableContent")).Send(sel("getShareableContentWithCompletionHandler:"), handler)
+handler.Release() // the framework copied it
+apple.OnMain(func() { /* present SCContentSharingPicker */ })
+```
+
+Para APIs exclusivas do Swift, compile um framework que exporte funções C com `@_cdecl`, declare-o em [`nsgo-natives.yaml`](native-libraries.md) e carregue-o com `purego.Dlopen`.
 
 ### Windows
 
-Chame o Win32 por `syscall.NewLazyDLL`, e o COM pelas vtables de suas interfaces. A view de um componente é uma janela filha, criada com `CreateWindowExW` com uma classe de janela sua, que acompanha o elemento. Uma DLL sua vai em `windows_x64` e `windows_arm64` no `nsgo-natives.yaml` e é carregada de ao lado do executável.
+Chame o Win32 por `syscall.NewLazyDLL`, e COM por vtables. Uma view nativa é uma janela filha.
 
 ```go
 //go:build windows
@@ -78,7 +109,7 @@ var (
 
 ### Linux
 
-Carregue bibliotecas do sistema com `purego.Dlopen` e ligue suas funções com `purego.RegisterLibFunc`; o NSGo já carrega o GTK 4 assim, e a view de um componente é um ponteiro `GtkWidget`. Uma biblioteca sua vai em `linux_x64` e `linux_arm64` no `nsgo-natives.yaml`, cuja seção `linux` nomeia os pacotes da distribuição de que ela precisa ([Pacotes Linux](native-libraries.md#pacotes-linux)).
+Carregue bibliotecas com `purego.Dlopen`. Uma view nativa é um `GtkWidget`.
 
 ```go
 //go:build linux && !android
@@ -89,7 +120,7 @@ purego.RegisterLibFunc(&gtkScaleNewWithRange, gtk, "gtk_scale_new_with_range")
 
 ### Android
 
-O programa Go não pode chamar Java diretamente: o código Java chega a ele como uma subclasse de `View` que o runtime Java constrói por reflexão. O `View` do seu componente Go retorna o nome da classe.
+O Go não consegue chamar Java diretamente. Escreva uma subclasse de `View`; o runtime a constrói e o componente Go a nomeia:
 
 ```java
 package com.example.cast;
@@ -116,23 +147,22 @@ func (castView) Command(string, any) {}
 func (castView) Close()              {}
 ```
 
-- Uma prop chama o método `set` de um argumento com o seu nome: `renderer` chama `setRenderer`. Os valores passam como em JSON.
-- `ref.Command("search", []any{5.0})` chama o método público `search` cujos parâmetros aceitam esses argumentos.
-- Cada `setOn…Listener` que a classe declara recebe um listener cujos callbacks chegam a `OnEvent` pelo nome do método, com os argumentos como lista: `onFound` traz `[]any{location}`.
-- A classe tem um construtor público que recebe um `Context` e só existe enquanto seu elemento está na árvore.
+- Uma prop chama o setter correspondente: `renderer` chama `setRenderer`.
+- `ref.Command("search", []any{5.0})` chama `search`.
+- Cada `setOn…Listener` entrega seus callbacks a `OnEvent`.
 
-Compile a classe e as bibliotecas Java que ela usa com o D8 (`--min-api 28`) num `.dex` ou num JAR DEX e liste-o em `android.classes` no `nsgo.yaml`, com as permissões de manifesto de que precisa além das do runtime em `android.permissions`. O runtime já declara `CHANGE_WIFI_MULTICAST_STATE`, que um bloqueio de multicast exige. Preparar o DEX requer as ferramentas do Android; compilar o app, não.
+Compile a classe para um `.dex` ou JAR DEX com o D8 e liste-a no `nsgo.yaml`:
 
 ```yaml
 android:
   classes: [java/cast.jar]
 ```
 
-O [exemplo nativo de Android](https://github.com/nsgo-dev/nsgo/tree/main/examples/android-native) mostra uma classe com uma prop Go.
+Veja o [exemplo nativo de Android](https://github.com/nsgo-dev/nsgo/tree/main/examples/android-native).
 
 ### Web
 
-O app é WebAssembly na página, então `syscall/js` alcança as APIs do navegador, e a view de um componente é um elemento do DOM. Seu próprio JavaScript vai no módulo que `web.host` nomeia no `nsgo.yaml`: seu `createHost(player)` retorna o host que responde a `cx.CallHost` e `cx.PostHost`, como faz uma página que incorpora o app ([Incorporação](embedding.md#web)).
+`syscall/js` alcança o navegador, e uma view nativa é um elemento DOM. Seu próprio JavaScript vai no módulo que `web.host` nomeia ([Incorporação](embedding.md#web)).
 
 ```go
 //go:build js && wasm && !nsgoharmony && !nsgominiprogram
@@ -140,10 +170,10 @@ O app é WebAssembly na página, então `syscall/js` alcança as APIs do navegad
 el := js.Global().Get("document").Call("createElement", "input")
 ```
 
-### HarmonyOS, watchOS, miniprogramas e o terminal
+### HarmonyOS, watchOS, miniprogramas e terminal
 
-Esses alvos não hospedam componentes nativos próprios de um app nem carregam as bibliotecas que ele declara: o que as APIs do NSGo não cobrem é Go puro ali. O `core.Native` de um miniprograma informa `errors.ErrUnsupported` por `OnError`.
+Só Go puro: esses alvos não aceitam componentes nem bibliotecas nativas.
 
 ## Um projeto nativo em volta do app
 
-Quando o app precisa do que um build independente não consegue declarar, compile-o com `-embed` e coloque-o num projeto Xcode, Gradle ou Go seu, ou numa página web. O host escreve o código nativo na própria linguagem, registra componentes nativos em cada view e responde ao app pelo [canal do host](embedding.md#o-canal-do-host): `cx.CallHost` e `cx.PostHost` chamam os handlers do host, e `cx.OnHostEvent` recebe o que ele envia. A página [Incorporação](embedding.md) mostra cada host.
+Quando o app precisa do que um build independente não consegue declarar, compile-o com `-embed` e coloque-o em um projeto Xcode, Gradle ou Go, ou em uma página web. O host e o app conversam pelo [canal do host](embedding.md#o-canal-do-host): `cx.CallHost`, `cx.PostHost` e `cx.OnHostEvent`. Veja [Incorporação](embedding.md).

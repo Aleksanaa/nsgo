@@ -1,24 +1,31 @@
 ---
 title: Bibliotecas
-description: Añade y quita bibliotecas de Go con nsgo add y nsgo remove, usa registros propios y distribuye el código nativo de las bibliotecas.
+description: Añade y quita bibliotecas Go con nsgo add y nsgo remove.
 group: Herramientas
-order: 22
+order: 57
 ---
 
 ## Añadir bibliotecas
 
-Añade una biblioteca, es decir, un módulo de Go, con `nsgo add`, que es un `go get` que muestra antes su plan:
+`nsgo add` es `go get` mostrando antes su plan:
 
 ```sh
-nsgo add github.com/acme/chart           # su versión publicada más reciente, salvo que go.mod ya lo tenga
-nsgo add github.com/acme/chart@v1.3.0    # esta versión, aunque sea inferior a la de go.mod
-nsgo add -dry-run github.com/acme/chart  # muestra el plan y no escribe nada
+nsgo add -list                           # list libraries and components in NSGo's built-in index
+nsgo add -list icons flags               # filter case-insensitively by words across name, description and tags
+nsgo add media                           # resolve a short name in NSGo's built-in index
+nsgo add github.com/acme/chart           # its newest release, unless go.mod has it already
+nsgo add github.com/acme/chart@v1.3.0    # this version, even one below go.mod's
+nsgo add -dry-run github.com/acme/chart  # print the plan and write nothing
 ```
+
+El plan muestra la versión, el propietario y las licencias de cada módulo, sus bibliotecas nativas y las líneas que recibirían `go.mod` y `go.sum`:
 
 ```text
 github.com/acme/chart
   module     github.com/acme/chart v1.3.0, published 2026-11-20
   owner      github.com/acme, the first module from it in go.mod
+  licenses   github.com/acme/chart: MIT
+             example.com/units: MIT
   next       import "github.com/acme/chart"
 
 example.com/hello
@@ -30,28 +37,44 @@ example.com/hello
 Apply these changes? [y/N]
 ```
 
-Para cada módulo, el plan indica su versión y su fecha de publicación, y su propietario: el host y, en un servicio de alojamiento de código como github.com, también la cuenta, señalado cuando `go.mod` todavía no tiene ningún módulo suyo. Cuando corresponde, siguen los avisos de retirada (retract) y de obsolescencia, una versión sin etiqueta de release, un `replace` del módulo y la línea de import de su paquete raíz. Después vienen las líneas de `go.mod` que cambian, incluidas `go` y `toolchain`, los comandos `go tool` que pasarían a ejecutar otra versión, los módulos que se obtienen de sus propios hosts y aquellos cuyas sumas acepta `go.sum` sin que las compruebe la base de datos de sumas de verificación. `go get` marca con `// indirect` un módulo que todavía no importa ningún paquete, y `go mod tidy` quita la marca en cuanto alguno lo importa.
+- Pregunta antes de escribir; `-y` aplica sin preguntar.
+- Los nombres cortos, como `media`, vienen del índice integrado de NSGo.
+- Rechaza una biblioteca cuya licencia no cumpla la política `licenses` de la app, una que necesite un Go más nuevo y sacar a NSGo de sus versiones publicadas.
+- Si se interrumpe, no escribe nada.
 
-En una terminal, `add` pregunta antes de escribir, y `-y` aplica el plan sin preguntar; sin terminal y sin `-y`, no escribe nada y termina con estado 1. Una interrupción, como Ctrl+C, deja `go.mod` y `go.sum` como estaban y termina con estado 130. Un módulo que `go.mod` ya requiere se deja como está y se muestra su versión, salvo que se escriba una versión.
+### Registros propios
 
-La planificación no ejecuta nada más que el comando go, sobre copias de `go.mod` y `go.sum`:
+Nombra las bibliotecas de tu equipo en `nsgo.yaml`:
 
-- con la toolchain que el módulo ya usa y `GOTOOLCHAIN=local`, de modo que no se descarga ni se ejecuta ninguna otra toolchain;
-- a través de los proxies de módulos que `GOPROXY` enumera antes de su primer `direct`, que pasa a ser `off`, de modo que solo los módulos que marcan `GOPRIVATE` o `GONOPROXY` se obtienen de sus propios hosts, con `GONOSUMDB` y `GOAUTH` tal como están;
-- con `GOWORK=off`, de modo que en un espacio de trabajo planifica `go.mod` solo para el módulo, como lo escribe `GOWORK=off go get`, y lo indica.
+```yaml
+registries:
+  "@acme": https://nsgo.acme.example/registry.yaml
+  "@team": tools/registry.yaml
+```
 
-Con `-y` o sin él, `add` rechaza:
+```sh
+nsgo add @acme/chart                 # resolve chart in @acme; bare names never check custom registries
+nsgo add @acme/chart@v1.3.0          # pin a specific version
+nsgo add -list                       # list NSGo's index and every configured registry's items (with their @prefix)
+nsgo add -list @acme charts          # filter one registry by words across name, description and tags
+```
 
-- mover el requisito de NSGo a una pseudoversión o a una versión preliminar, como haría una biblioteca que requiere un commit de NSGo; `go get github.com/nsgo-dev/nsgo@<versión>` lo mueve allí a propósito antes;
-- un módulo que necesita un Go más reciente que la toolchain del módulo; `go get go@<versión>` sube antes la del módulo;
-- bajar un módulo mediante una consulta como `@latest`; escribir la versión lo baja, y el plan lo llama una degradación (downgrade).
+Un registro es un archivo YAML de `items`, cada uno con `name`, `module`, `description` y `license`. Los remotos se guardan en caché para usarlos sin conexión.
 
-Escribe `go.mod` y `go.sum` solo si ninguno ha cambiado desde la planificación, cada uno mediante un archivo temporal que se renombra sobre él, y restaura ambos ante un error o una interrupción. En un módulo con un directorio `vendor`, el plan indica `go mod vendor` como siguiente paso.
+## Quitar bibliotecas
 
-`add` es nuevo después de NSGo 0.3.4. En un módulo que fija la 0.3.4 o una versión anterior, un `nsgo` instalado no ejecuta para ello el `nsgo` del módulo, sino que muestra el `go get github.com/nsgo-dev/nsgo@<versión>` que trae `add`; allí, `go tool nsgo add` ejecuta el `nsgo` fijado, que no conoce `add`.
+Cuando nada importe ya una biblioteca, quítala:
 
-## Bibliotecas de paquetes Go
+```sh
+nsgo remove media                           # resolve a bare name in NSGo's built-in index
+nsgo remove @acme/chart                     # resolve a name in a configured custom registry
+nsgo remove github.com/acme/chart           # show what go mod tidy drops and ask before writing
+nsgo remove -dry-run github.com/acme/chart  # print the plan and write nothing
+nsgo remove -y github.com/acme/chart        # apply without asking
+```
 
-Las aplicaciones que importan `base/terminal` también distribuyen `libghostty-vt`: los paquetes de Windows y Linux colocan la biblioteca junto al ejecutable; los paquetes de macOS e iOS la firman dentro de sus frameworks. [Incrustación](embedding.md) explica el XCFramework complementario para anfitriones iOS.
+Previsualiza `go mod tidy` y se niega mientras algún paquete la siga importando.
 
-Una dependencia puede declarar bibliotecas compartidas de escritorio precompiladas en `nsgo-natives.yaml` y, desde su versión 2, frameworks para iOS y tvOS. NSGo verifica su SHA-256, las copia en la aplicación antes de firmar y las incluye en los instaladores; el autor de la aplicación no realiza ningún paso adicional. Desde la versión 2 también puede nombrar paquetes de Linux, de los que el `.deb` y el paquete de Arch dependen o que recomiendan después de `linux.depends` y `linux.recommends` de la propia aplicación. [Bibliotecas nativas](native-libraries.md) describe el formato para el autor del paquete y las rutas de carga.
+## Código nativo en bibliotecas Go
+
+Las apps se compilan sin cgo. Una biblioteca que necesita una biblioteca nativa la distribuye precompilada mediante `nsgo-natives.yaml`, y NSGo la copia, firma y empaqueta sin ningún paso para el autor de la app ([Bibliotecas nativas](native-libraries.md)).

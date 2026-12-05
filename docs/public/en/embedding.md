@@ -2,12 +2,14 @@
 title: Embedding
 description: Put an NSGo app inside an iOS, tvOS, Android, desktop or web app of your own.
 group: Build and release
-order: 38
+order: 88
 ---
+
+Embedding lets an existing app move over to NSGo one screen at a time. Each view runs its own copy of the app, with its own state.
 
 ## Build an embeddable app
 
-An embeddable app is a normal app package with a `Root` and a `main`, built with `-embed` for the host's target. Each view runs the app once and is an engine of its own, so a host shows as many views as it likes, each with its own state.
+An embeddable app is a normal app, built with `-embed`:
 
 ```sh
 nsgo build -embed -target ios examples/embedded
@@ -16,13 +18,13 @@ nsgo build -embed -target android_arm64 examples/embedded
 nsgo build -target web examples/embedded
 ```
 
-The iOS and tvOS builds write `<Name>.xcframework` and `<Name>Resources`; the Android build writes `<Name>.aar`; the web build writes a directory with `nsgo.json` and the loader.
+iOS and tvOS get `<Name>.xcframework` and `<Name>Resources`, Android an `<Name>.aar`, and the web a folder with `nsgo.json`. `examples/embed-ios`, `embed-android`, `embed-desktop` and `embed-web` show each host.
 
 ## iOS and tvOS
 
-When the app imports `base/terminal`, the build also writes `GhosttyVT.xcframework` beside the app framework. Add this companion to the host target with **Embed & Sign**, for both static and `-dynamic` app frameworks. The iOS companion contains device, Intel and Apple silicon simulator, and Mac Catalyst libraries, and the tvOS companion contains Apple TV device and Intel and Apple silicon simulator libraries; keep its `GhosttyVT.framework` name.
-
-Add the framework to the app target as a static library (do not embed it) and the resources folder as a folder reference, then `import <Name>`. Call `NSGoStart()` once as the app launches, before the first view. The static library's code is the host app's, so the host's privacy manifest declares the required-reason APIs NSGo uses: user defaults (`CA92.1`), file timestamps (`C617.1`) and system boot time (`35F9.1`); a `-dynamic` framework carries them in its own `PrivacyInfo.xcprivacy`.
+1. Add the framework as a static library (not embedded) and the resources folder as a folder reference.
+2. Call `NSGoStart()` once at launch.
+3. Show an `NSGoView`:
 
 ```swift
 import Embedded
@@ -50,14 +52,13 @@ view.onError = { message in log(message) }
 view.register(component: "host.badge") { context in Badge(context) }
 ```
 
-`NSGoView` starts the app once it is in a window and stops it when it is deallocated or sent `stop()`. Set the launch values before it is in a window; the rest may change at any time. Handlers, components and callbacks run on the main thread, and a reply may come later from any thread. A view controller can forward the view's `preferredStatusBarStyle`, `prefersStatusBarHidden` and `prefersHomeIndicatorAutoHidden` to follow its system-bar settings.
-The host can also return the view's `preferredScreenEdgesDeferringSystemGestures` from its controller to forward `mobile.DeferSystemGestures`.
+- Set launch values, such as `params` and `dataDirectory`, before the view is in a window.
+- The host's privacy manifest declares the APIs NSGo uses: `CA92.1`, `C617.1` and `35F9.1` (a `-dynamic` framework carries its own).
+- An app using `base/terminal` also needs `GhosttyVT.xcframework`, with **Embed & Sign**.
 
 ## Android
 
-For an arm64 app importing `base/terminal`, the AAR includes `jni/arm64-v8a/libghostty-vt.so` beside `libnsgo.so` (requires Android 10 / API 29 and later); the host keeps native-library extraction enabled. Android x86_64 terminal libraries are not available yet.
-
-Add the AAR to the app module and package native libraries extracted, so the runtime finds them:
+Add the AAR and keep native libraries extracted:
 
 ```kotlin
 implementation(files("libs/Embedded.aar"))
@@ -65,7 +66,7 @@ implementation(files("libs/Embedded.aar"))
 android { packaging { jniLibs { useLegacyPackaging = true } } }
 ```
 
-Make `dev.oneo.nsgo.NsgoView`s in code or in a layout. Each starts the app in a process of its own as it first gets a size, and `stop()` ends it. Forward the activity's results to every view, and handle configuration changes in the activity so the apps are not restarted.
+Make `NsgoView`s in code or layouts. Each starts the app as it first gets a size; `stop()` ends it.
 
 ```java
 NsgoView app = new NsgoView(context);
@@ -82,6 +83,8 @@ app.setErrorListener(message -> log(message));
 app.registerComponent("host.badge", Badge::new);
 ```
 
+Forward activity results to every view, and handle configuration changes in the activity so apps do not restart:
+
 ```java
 @Override
 protected void onActivityResult(int request, int result, Intent data) {
@@ -90,7 +93,7 @@ protected void onActivityResult(int request, int result, Intent data) {
 }
 ```
 
-To detach the native tree while keeping the Go app alive, retain an `NsgoEngine` in the host and attach its view explicitly:
+- To take the view off screen but keep the app running, attach it to an `NsgoEngine`:
 
 ```java
 NsgoEngine engine = new NsgoEngine(context.getApplicationContext());
@@ -103,19 +106,13 @@ app.attachToEngine(engine);
 engine.destroy();
 ```
 
-Detach releases native children; reattachment restores current signals, input, focus, scroll position and drawings without rerunning components. Web pages and players are recreated from their app configuration. `stop()` only detaches an explicitly supplied engine. Each engine still retains its first view and its Activity and rejects another view, so handle configuration changes in that Activity; replacing it or showing independent views in one process is not supported yet.
-
-For background `core.Video` playback, a host with a `mediaPlayback` foreground service retains the same `NsgoView` and `NsgoEngine` and calls `app.setBackgroundVideoPlaybackEnabled(true)` on the UI thread. Players keep playing and sending `OnProgress` and `OnEnd` while the view is hidden or out of its window. To display the running app again, put the same view back in its Activity's window. The view keeps that Activity as its context, so the opt-in lasts only as long as the Activity: call `detachFromEngine()` or `engine.destroy()` from its `onDestroy`. The opt-in covers `core.Video` only; `audio.Player` and sounds still pause while the view is hidden or out of its window.
-
-The opt-in keeps the native tree mounted. Call `detachFromEngine()` to release it and stop its players, or `engine.destroy()` when the service ends. Disabling the opt-in while the view is out of its window also releases the tree, so call `attachToEngine(engine)` again when you put the view back. The host manages the service, its manifest permissions and any wake lock it needs for playback with the screen off. [Media playback service](https://developer.android.com/develop/background-work/services/fgs/service-types#media) · [Wake locks](https://developer.android.com/media/platform/mediaplayer/background#use-wake-locks)
-
-For Google Play update checks, add `com.google.android.play:app-update:2.1.0` to the Android host's Gradle dependencies. Preserve the AppUpdateManager, AppUpdateInfo, AppUpdateOptions and Tasks APIs that NSGo loads by name using the [runtime shrink rules](https://github.com/nsgo-dev/nsgo/blob/main/internal/platform/android/runtime/play-review.pro). The activity-result forwarding above also delivers update cancellation.
-
-For Android authentication sessions in an embedded host, declare the private callback scheme on the hosting Activity and forward the links that Activity accepts to `view.openLink(uri.toString())` in `onNewIntent` (and a fresh `onCreate`). A matching active session consumes its callback; other links reach `OnOpenLinks`. The standalone `NsgoActivity` forwards them itself.
+- `setBackgroundVideoPlaybackEnabled(true)` keeps `core.Video` playing in the background, with your own `mediaPlayback` service.
+- For Google Play update checks, add `com.google.android.play:app-update:2.1.0` and keep its classes ([rules](https://github.com/nsgo-dev/nsgo/blob/main/internal/platform/android/runtime/play-review.pro)).
+- For sign-in sessions, declare the callback scheme on the activity and forward its links to `view.openLink`.
 
 ## Desktop
 
-A Go host runs the platform's event loop and puts each view's `Handle` in its window. `nsgo.NewView` starts the app once the handle is in a window, so settings made before are in its first frame.
+A Go host puts each view's `Handle` in its own window:
 
 ```go
 channel := core.NewHost()
@@ -135,11 +132,9 @@ view.SetAppearance(core.AppearanceDark)
 handle := view.Handle() // an NSView, GtkWidget or child window
 ```
 
-`view.Host()` sends events to the app and receives its calls, and `nsgo.Component` registers a native component for the host's platform.
-
 ## Web
 
-The web build is a page of its own, but a page can mount it in an element and be its host. `mount(element, url, options)` returns a player, and `nsgo.json` names the loader, the wasm and the resources relative to itself.
+A page mounts the app in an element and acts as its host:
 
 ```html
 <div id="app"></div>
@@ -164,34 +159,29 @@ player.hostEvent("message", { text: "Hello from the page" });
 </script>
 ```
 
-Without a `host` option the loader imports the module `nsgo.yaml`'s `web.host` names and awaits its `createHost(player)` if the module exports it. An app in an element or a frame leaves the browser's history and title to the page.
-
-An embedded mount uses the app's packaged [`web.storage`](web.md#web-storage) setting and stores data under the origin of the page it runs in, not the origin serving its WebAssembly. A sandboxed frame that cannot access browser storage reports that through `cx.Storage().Err()`.
-
-`appearance` (`"light"`, `"dark"` or `"system"`), `locale` and `fontScale` stand in for the browser's, as a native host's settings do, and the player's `setAppearance`, `setLocale` and `setFontScale` change them later. `module`, a compiled `WebAssembly.Module` or a promise of one, lets a page that mounts the app many times download and compile it once.
-
-The loader shows a `progress.nsgo-load-progress` element before the app starts. Style it with CSS, pass `onProgress` in the mount options, or export `onProgress` from `web.host` for the app's own page, where it also takes away the [launch screen](building/configuration.md#launch-screen) and leaves its background. The callback replaces the bar and receives `{ loaded, total }` in decoded bytes, with `total` set to `null` when the size is unknown. The loader calls it with `null` when startup ends so it can clear its UI. A compiled `module` skips download progress.
+- Without a `host` option, the loader uses the module `web.host` names:
 
 ```yaml
 web:
   host: host.js
 ```
 
+- `appearance`, `locale` and `fontScale` replace the browser's; the player's setters change them later.
+- `onProgress` replaces the loading bar.
+- Storage belongs to the page's origin. The app leaves the page's history and title alone.
+
 ## The host channel
 
-`core.Host` is the one contract every host implements: launch parameters, events the host sends, and the host's functions the app calls. Values cross as JSON does, so maps become `map[string]any`, numbers `float64`, and the same code works in Swift, Java, Go and JavaScript.
+`core.Host` is the contract every host implements. Values cross as JSON.
 
-- `HostParams` reads the launch parameters once, at start.
-- `cx.OnHostEvent` hears `Host.Send` and the page's `hostEvent`.
-- `cx.CallHost` calls a named handler and resolves with its answer; `cx.PostHost` calls one without an answer.
-- `Host.HandleOpenURL` sees `cx.OpenURL` before the platform, and its answer decides whether the platform opens it too.
-- `Host.SetParams`, `Send`, `Handle` and `HandleDefault` are safe from any goroutine.
-
-On iOS the host sets `params`, installs handlers with `handle`, sends events with `send` and answers `onOpenURL`. On Android it does the same with `setParams`, `handle`, `send` and `setOpenUrlHandler`. On desktop it uses `core.Host`'s methods, and on the web the page's `host` object answers.
+- `cx.HostParams()` reads launch parameters.
+- `cx.OnHostEvent` hears events the host sends.
+- `cx.CallHost` calls a host handler and gets its answer; `cx.PostHost` calls without one.
+- `Host.HandleOpenURL` sees `cx.OpenURL` first and decides whether the system opens it.
 
 ## Native components
 
-`core.Native` shows a view the host makes: its `Props` reach the host component's `SetProp`, what the component emits reaches `OnEvent`, and a prop whose value is an animated node moves on the frame clock without work for the engine.
+`core.Native` shows a view the host makes:
 
 ```go
 core.Native{
@@ -202,18 +192,8 @@ core.Native{
 }
 ```
 
-Register the component in the host: `app.register(component:)` and an `NSGoComponent` on iOS, `registerComponent` and an `NsgoComponent` on Android, `nsgo.Component` on desktop. The web has no native components, so an unknown name shows an empty box there.
+Register it with `register(component:)` on iOS, `registerComponent` on Android or `nsgo.Component` on desktop. The web has none.
 
 ## Settings
 
-`tokens` overrides the app's theme by role name (`accent`, `inset`, `raised`), in both appearances or in one; `cx.Palette()` sees them. The host also sets the locale, the text size, the appearance and the data directory, and hears the app's failures. `nsgo build -embed` writes no windows, menus or tray icons: those belong to the host.
-
-An internal panic on a view's engine goroutine stops that engine, destroys its attached surfaces and reports the panic and stack to the host's error listener (`nsgo.OnError` in Go). Other engines keep running; create a new view to restart the failed app. Ordinary app callback panics still go to the nearest `core.Catch` first.
-
-`examples/embed-ios`, `examples/embed-android`, `examples/embed-desktop` and `examples/embed-web` are the same app with each kind of host.
-
-## Next
-
-- [Platform services](services.md): what the app asks the platform for.
-- [Signing and notarizing](building/signing.md): signing the packages `-embed` makes.
-- [Example: A todo app](tutorials/todo.md): the app a host embeds.
+`tokens` overrides theme colors by role, such as `accent`. The host also sets the language, text size, appearance and data folder, and hears errors. A panic stops only that view's app; make a new view to restart it. `-embed` builds no windows, menus or tray icons: those are the host's.

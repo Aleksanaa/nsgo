@@ -1,15 +1,15 @@
 ---
 title: Tampilan dan tema
-description: "Mengambil warna dari tema yang berlaku, serta memberi komponen varian dan ukuran."
+description: Ambil warna dari tema, dan beri komponen varian dan ukuran.
 group: Menulis komponen
 order: 102
 ---
 
-Komponen bergaya memilih gaya dan tidak melakukan hal lain: ia membungkus komponen tanpa gaya, di dalam paket tersendiri seperti `chipsui`, dan mempertahankan perilakunya di sana. Warnanya berasal dari tema, sehingga ia mengikuti tema aplikasi, tema panel itu sendiri, dan tampilan terang maupun gelap tanpa perlu dibuat ulang.
+Komponen bergaya membungkus komponen tanpa gaya, di paket sendiri seperti `chipsui`, dan hanya memilih gaya.
 
 ## Warna dari tema
 
-Baca warna di dalam `StyleFunc`: fungsi ini dijalankan ulang ketika apa yang dibacanya berubah, sehingga perubahan tema atau tampilan menata ulang komponen di tempat. `cx.Palette()` memberikan palet yang ditampilkan di posisi komponen berada, dan `ui.ColorsOf(cx)` menamai peran-peran warna yang digunakan `ui`.
+Baca warna di dalam `StyleFunc`, yang berjalan lagi saat tema atau mode tampilan berubah. Jangan pernah menulis warna secara tetap: ia rusak di mode gelap.
 
 ```go
 // Toggle is chips.Toggle in the theme's colors.
@@ -42,11 +42,9 @@ func (t Toggle) Render(cx *core.Scope) core.Node {
 }
 ```
 
-Warna yang di-hardcode akan rusak di mode gelap dan di bawah tema milik aplikasi; ambil setiap warna dari sebuah peran warna.
+## Peran sendiri
 
-## Peran warna milik Anda sendiri
-
-Warna yang tidak memiliki peran di palet dimasukkan ke `Palette.Colors` dengan nama Anda sendiri, yang diatur untuk kedua tampilan (terang dan gelap). Aplikasi menimpanya di dalam kode atau di file temanya, di bawah `light` dan `dark`:
+Warna yang tidak ada di palet masuk ke `Palette.Colors` dengan nama Anda sendiri, di kedua mode tampilan. Aplikasi bisa menimpanya:
 
 ```go
 theme := core.DefaultTheme()
@@ -55,11 +53,11 @@ theme.Dark.SetColor("chip", core.RGB(0x1b2a3d))
 cx.SetTheme(theme)
 ```
 
-Komponen membacanya dengan `cx.Palette().Color("chip")`, yang melaporkan apakah tema memilikinya, sehingga komponen dapat kembali ke peran warna standar jika tidak ada. Gradien, bayangan, dan sentuhan akhir lainnya bukanlah warna: simpan di dalam kode dan pilih berdasarkan `cx.Dark()`.
+Baca dengan `cx.Palette().Color("chip")`, yang memberi tahu apakah tema memilikinya, agar Anda bisa kembali ke sebuah peran.
 
 ## Varian
 
-Komponen dengan beberapa tampilan menerima `Variant`, yaitu tipe tersendiri yang nilai nolnya adalah tampilan bawaan. Tipe ini hanya menamai tampilan-tampilan yang digambar komponen—termasuk warnanya—alih-alih memakai field boolean atau tipe warna bersama:
+Beberapa tampilan dipilih lewat `Variant`, tipe milik komponen itu sendiri yang nilai nolnya adalah bawaan, tidak pernah boolean atau tipe warna bersama:
 
 ```go
 // ToggleVariant is a toggle's look.
@@ -75,4 +73,4 @@ const (
 
 ## Ukuran
 
-Sebagian besar komponen hanya memerlukan satu ukuran, yang menjaga kontrol tetap sejajar tanpa mengharuskan aplikasi memilih. Komponen yang membutuhkan lebih dari satu menerima `Size`, berupa `ui.Size` bernilai bawaan (*default*), kecil (*small*), atau besar (*large*), agar cocok dengan ukuran 28, 24, dan 32 poin milik `ui.Button`; `Size.Height()` memberikan tinggi yang digunakan untuk menyelaraskan kontrol lain. Komponen yang selalu memiliki satu bentuk pada skala apa pun, seperti avatar, menerima `Size` dalam satuan poin.
+Sebagian besar komponen butuh satu ukuran. Yang butuh lebih menerima `Size`, sebuah `ui.Size` bawaan, kecil, atau besar, seperti `ui.Button`; `Size.Height()` memberi tingginya. Bentuk seperti avatar menerima `Size` dalam poin.

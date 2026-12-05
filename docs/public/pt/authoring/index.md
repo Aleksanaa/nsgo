@@ -1,15 +1,15 @@
 ---
 title: Escrevendo componentes
-description: Crie componentes para que outras pessoas usem em seus aplicativos, da mesma forma que os pacotes base e ui do NSGo são feitos.
+description: Crie componentes que outras pessoas colocam em seus apps, como são feitos o base e o ui do NSGo.
 group: Escrevendo componentes
 order: 100
 ---
 
-Estas páginas são para autores de componentes: uma biblioteca de controles, um design system ou uma visualização complexa que aplicativos importam como um pacote Go. Elas pressupõem o conhecimento de [Componentes e estado](../components.md) e [Estilos e temas](../styles.md).
+Estas páginas são para autores de bibliotecas de componentes, design systems ou de uma view complexa que apps importam como pacote Go. Leia antes [Componentes e estado](../components.md) e [Estilos e temas](../styles.md).
 
 ## Um componente
 
-Um componente é um tipo com um método `Render`, como em um aplicativo. Seus campos são o que o aplicativo define; tudo o que o aplicativo não define assume o valor zero, portanto o valor zero de cada campo deve ser o caso mais comum.
+Um componente é um tipo com um método `Render`. Faça do valor zero de cada campo o caso comum, pois os apps deixam campos sem definir:
 
 ```go
 package chips
@@ -29,27 +29,20 @@ func (c Chip) Render(*core.Scope) core.Node {
 }
 ```
 
-Um aplicativo o utiliza como qualquer elemento: `chips.Chip{Text: "New"}`.
+Um app o usa como qualquer elemento: `chips.Chip{Text: "New"}`.
 
-## Comportamento e visual
+## Comportamento e aparência
 
-O NSGo mantém cada controle em duas versões. `base` guarda seu comportamento, estado e acessibilidade sem visual e recebe todos os estilos do aplicativo parte por parte; `ui` coloca um visual sobre a forma de `base`, de modo que o comportamento reside em um só lugar. Uma biblioteca pode seguir a mesma divisão:
+O NSGo mantém cada controle em duas camadas, e uma biblioteca também pode:
 
-- Um componente **sem estilo** controla os pressionamentos, o teclado, o foco e o que os leitores de tela ouvem, e expõe o estilo de cada parte, como faz `base.Switch`. Aplicativos e outras bibliotecas dão a ele o seu próprio visual ([Partes e estados](parts.md)).
-- Um componente **estilizado** envolve um componente sem estilo e apenas escolhe estilos a partir do tema em vigor, como faz `ui.Switch` ([Visuais e temas](looks.md)).
+- Um componente **sem estilo** cuida de toques, teclado, foco e acessibilidade, e recebe do app o estilo de cada parte, como o `base.Switch` ([Partes e estados](parts.md)).
+- Um componente **estilizado** o envolve e só escolhe estilos do tema, como o `ui.Switch` ([Aparências e temas](looks.md)).
 
-Um componente sem comportamento que valha a pena compartilhar, como um badge, pode existir apenas na forma estilizada.
+Um componente sem comportamento, como um badge, pode existir só estilizado.
 
 ## Um pacote
 
-- Mantenha um componente por arquivo, nomeado como ele (`chip.go`), com os tipos que apenas ele usa; o que vários compartilham ganha um arquivo próprio.
-- Dê a um componente complexo um pacote próprio, cuja API omite o nome do componente, como `dock.Area` em `base/dock`.
-- Coloque os textos que um componente exibe no `locales/` do pacote ([Textos, testes e publicação](shipping.md)).
-- Não faça nada implicitamente por dispositivo: um tamanho ou formato que muda em um telefone ou desktop deve ser um campo definido pelo aplicativo.
-
-## Próximos passos
-
-- [Partes e estados](parts.md): valores controlados, partes estilizadas e acessibilidade.
-- [Visuais e temas](looks.md): cores do tema, variantes e tamanhos.
-- [Componentes sem estilo](base.md): os controles próprios do NSGo sem visual, para estilizar ou usar como base.
-- [Textos, testes e publicação](shipping.md): traduções, testes e publicação.
+- Um componente por arquivo, com o nome dele (`chip.go`).
+- Um componente complexo ganha seu próprio pacote, cuja API omite o nome dele, como `dock.Area` em `base/dock`.
+- As palavras vão no `locales/` do pacote ([Palavras, testes e publicação](shipping.md)).
+- Não mude nada por dispositivo por conta própria: um tamanho para celulares é um campo que o app define.

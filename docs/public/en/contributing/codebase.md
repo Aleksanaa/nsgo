@@ -5,36 +5,35 @@ group: Contributing
 order: 111
 ---
 
-NSGo is one Go module. Apps import its packages from the top; each platform's backend sits at the bottom and receives what changed as native views to create, update and remove.
+NSGo is one Go module. Apps import its packages from the top; each platform's backend sits at the bottom and turns changes into native views.
 
 ## Packages
 
 | Package | What it holds |
 | --- | --- |
-| `nsgo` (the root) | `nsgo.Run` and `nsgo.NewView`, picking a backend by build tags |
-| `core` | The app's API: elements, styles, classes, themes, signals and services; layout and text preparation |
-| `base` | Unstyled components, a file each, and complex ones as packages (`base/dock`, `base/editor`) |
-| `ui` | `base`'s components with a look, and packages such as `ui/chat` |
+| `nsgo` (the root) | `nsgo.Run` and `nsgo.NewView` |
+| `core` | The app's API: elements, styles, signals and services; layout and text |
+| `base` | Unstyled components |
+| `ui` | `base`'s components with a look |
 | `mobile`, `desktop` | What only phones or only desktops have |
-| `i18n`, `*/locales` | Message catalogs and the code generated from them |
-| `nsgotest` | Tests that act as a user, headless or on a platform |
-| `internal/engine`, `internal/driver`, `internal/layout` | The engine goroutine, the mount protocol and the layout |
-| `internal/platform/<target>` | A backend: native views, text and input for one target |
+| `nsgotest` | Tests that act as a user |
+| `internal/engine`, `internal/driver`, `internal/layout` | The engine, the mount protocol and layout |
+| `internal/platform/<target>` | One target's backend |
 | `cmd/nsgo` | The `nsgo` tool |
-| `examples/` | The gallery and the other example apps |
+| `examples/` | The gallery and other apps |
 
-Packages import only downward; `internal/moduletest/layering_test.go` checks the graph on every target.
+Packages import only downward; `internal/moduletest/layering_test.go` checks it.
 
 ## Design documents
 
-[ARCHITECTURE.md](https://github.com/nsgo-dev/nsgo/blob/main/ARCHITECTURE.md) maps the packages, the threads and the flows from a commit to the screen, and lists the subjects in `docs/architecture/`: one per part, such as layout, text, scrolling, themes or the tool. Read the subject of what you change before changing it; it records how the part works and where it departs from [Native Shell](https://github.com/longbridge/nsh), whose design NSGo ports.
+[ARCHITECTURE.md](https://github.com/nsgo-dev/nsgo/blob/main/ARCHITECTURE.md) maps the packages, threads and data flow, and lists the subjects in `docs/architecture/`. Read the subject of what you change first.
 
-[AGENTS.md](https://github.com/nsgo-dev/nsgo/blob/main/AGENTS.md) holds the rules every change follows, for people and coding agents alike. A few shape most changes:
+[AGENTS.md](https://github.com/nsgo-dev/nsgo/blob/main/AGENTS.md) holds the rules every change follows. The main ones:
 
-- Each API has one home: `core` for elements and the environment, `base` for controls, `ui` for their looks, `mobile` and `desktop` for one kind of device.
+- Each API has one home: `core`, `base`, `ui`, `mobile` or `desktop`.
 - `base` has no look; a `ui` component is its `base` form with one.
-- Nothing changes implicitly by device: no larger controls on desktops or smaller ones on phones in `core` or `base`.
-- Native views everywhere, the same on every platform: what one platform has natively, others imitate.
-- No hand-written C, and nothing beyond macOS, Xcode and Go to build every target but the x86_64 Android emulator's.
+- Nothing changes by device on its own in `core` or `base`.
+- Native views, the same on every platform: what one has, others imitate.
+- No hand-written C, and only macOS, Xcode and Go to build.
 
-What is missing, platform by platform, is in the [roadmap](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md).
+What is missing is in the [roadmap](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md).

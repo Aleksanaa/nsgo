@@ -1,13 +1,13 @@
 ---
-title: Từ ngữ, kiểm thử và xuất bản
-description: Dịch nội dung hiển thị của thành phần, kiểm thử như người dùng thực thụ, và cung cấp cho các ứng dụng khác.
+title: Từ ngữ, kiểm thử và phát hành
+description: Dịch những gì thành phần nói, kiểm thử như người dùng, và cung cấp nó cho ứng dụng khác.
 group: Viết thành phần
 order: 104
 ---
 
 ## Từ ngữ
 
-Thành phần tự hiển thị các từ ngữ của riêng mình — chẳng hạn tên nút bấm cho trình đọc màn hình — thông qua các danh mục (catalog) của gói thay vì chuỗi ký tự viết cứng. Hãy đặt một gói `locales/` trong thư viện cùng danh mục của ngôn ngữ nguồn và một tệp sinh mã nguồn:
+Thành phần nói từ ngữ của nó, như nhãn cho trình đọc màn hình, qua catalog của package, không bao giờ bằng chuỗi literal:
 
 ```yaml
 # locales/en.yaml
@@ -23,11 +23,11 @@ package locales
 //go:generate go tool nsgo i18n
 ```
 
-`go generate ./locales` sinh ra một hàm cho mỗi thông điệp, và thành phần chỉ cần gọi hàm đó kèm scope của mình: `locales.Clear(cx)` sẽ đọc lên nội dung theo đúng ngôn ngữ ứng dụng đang hiển thị. Hãy commit tệp `catalog_gen.go` đã sinh để các ứng dụng có thể build chỉ với Go. Thêm một tệp cho mỗi ngôn ngữ bạn dịch sang (`zh-Hans.yaml`); ứng dụng có thể bổ sung các ngôn ngữ khác trong danh mục riêng của nó, dưới một khóa mang đường dẫn import của gói bạn, giống như với [từ ngữ riêng của NSGo](../localization.md#văn-bản-riêng-của-nsgo).
+`go generate ./locales` viết một hàm cho mỗi thông điệp: `locales.Clear(cx)` nói nó bằng ngôn ngữ của ứng dụng. Commit `catalog_gen.go`, để ứng dụng build chỉ với Go, và thêm một tệp cho mỗi ngôn ngữ bạn dịch. Ứng dụng có thể cung cấp ngôn ngữ khác ([Từ ngữ của NSGo](../localization.md#từ-ngữ-của-nsgo)).
 
 ## Kiểm thử
 
-`nsgotest` chạy thành phần đúng theo cách người dùng thao tác, ở chế độ không giao diện (headless). Hãy gắn thành phần vào một gốc nhỏ và tương tác theo vai trò và văn bản:
+Gắn thành phần vào một gốc nhỏ và dùng nó theo vai trò và văn bản:
 
 ```go
 func TestMain(m *testing.M) { nsgotest.Main(m) }
@@ -44,11 +44,40 @@ func TestToggle(t *testing.T) {
 }
 ```
 
-Từ thư mục gốc của thư viện, `go tool nsgo test` chạy toàn bộ các gói, và `-target macos` hoặc một nền tảng đích khác chạy chính các bài kiểm thử đó trong cửa sổ gốc. Hãy kiểm thử cả hai giao diện sáng/tối và một ngôn ngữ giả (`-lang en-XA`) để phát hiện sớm màu sắc hoặc từ ngữ viết cứng. [Kiểm thử](../testing.md) trình bày phần còn lại.
+`nsgo test` từ gốc thư viện kiểm thử mọi package; `-target macos` làm tương tự trong cửa sổ. Kiểm thử cả hai chế độ hiển thị và `-lang en-XA` để bắt màu và từ ngữ viết cứng.
 
-## Xuất bản
+## Phát hành
 
-Một thư viện thành phần là một Go module: các ứng dụng `go get` thư viện đó và import các gói của nó. Hãy tách riêng dạng không kiểu dáng và dạng có kiểu dáng thành hai gói khác nhau khi cả hai cùng tồn tại, để một ứng dụng có giao diện riêng không phải kéo theo những kiểu dáng mà nó không sử dụng.
+Thư viện là một module Go; ứng dụng thêm nó bằng `nsgo add <module>`. Giữ dạng không kiểu dáng và có kiểu dáng ở các package riêng, để ứng dụng có giao diện riêng không phải import kiểu dáng.
 
-Trang [Thành phần](https://nsgo.dev/components/) trên website liệt kê các thư viện để mọi người cùng dùng; hãy thêm một tài liệu và ảnh chụp màn hình vào `docs/public/components/` để giới thiệu thư viện của bạn.
+Để đưa nó vào chỉ mục của NSGo, cho `nsgo add <name>` tìm thấy, hãy mở pull request thêm nó vào [`cmd/nsgo/registry.yaml`](https://github.com/nsgo-dev/nsgo/blob/main/cmd/nsgo/registry.yaml). Nó cần một bản phát hành có tag, đường dẫn module không chuyển hướng, phụ thuộc giữ ứng dụng trên NSGo đã phát hành, và giấy phép SPDX. Một workflow hằng tuần kiểm tra từng mục. Các nhóm có thể chạy [registry](../libraries.md#registry-riêng) riêng.
 
+### Manifest của module
+
+Một `nsgo-module.yaml` tùy chọn cạnh `go.mod` cho `nsgo add` và `nsgo check` biết những gì ứng dụng cần biết:
+
+```yaml
+version: 1
+import: [player]
+targets: [macos, windows_x64, linux_x64, ios, ios_simulator]
+notes: |
+  FFmpeg's libraries are LGPL 2.1: offer their source beside your downloads,
+  credit FFmpeg and allow replacing them.
+components:
+  chat: ui/chat
+  file-picker: ui/filepicker
+```
+
+- `import`: các package mà ứng dụng import; `nsgo add` in dòng import của chúng.
+- `targets`: nơi thư viện hoạt động; `nsgo check` cảnh báo với target khác.
+- `notes`: văn bản thuần mà `nsgo add` hiển thị, như nghĩa vụ giấy phép.
+- `components`: các package mà ứng dụng có thể [sao chép](../copying-components.md).
+
+### Thành phần sao chép được
+
+`nsgo check` áp cho mỗi thành phần được khai báo các quy tắc mà `nsgo add` dùng khi sao chép:
+
+- **Tệp**: Go ở gốc và trong `locales/`, catalog, ảnh, phông chữ, âm thanh, giấy phép và README. Không assembly, C, WebAssembly hay module lồng nhau.
+- **Giới hạn**: 256 tệp, mỗi tệp 1 MiB, tổng 4 MiB, văn bản UTF-8.
+- **Go**: không cgo, không import `internal` mà bản sao không với tới được, và không `//go:generate` nào ngoài `go tool nsgo i18n` trong `locales/`.
+- **Bị gắn cờ**, và `nsgo add -y` từ chối: ký tự điều khiển vô hình, định danh không phải ASCII, và import `unsafe`, `syscall`, `purego`, `os/exec` hoặc `plugin`.

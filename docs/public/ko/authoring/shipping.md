@@ -1,13 +1,13 @@
 ---
-title: 단어, 테스트 및 배포
-description: 컴포넌트의 문구를 번역하고, 사용자처럼 테스트하며, 다른 앱에 제공합니다.
+title: 문구, 테스트, 게시
+description: 컴포넌트의 문구를 번역하고, 사용자처럼 테스트하고, 다른 앱에 제공합니다.
 group: 컴포넌트 작성
 order: 104
 ---
 
-## 단어
+## 문구
 
-스크린 리더용 버튼 이름처럼 컴포넌트가 직접 말하는 문구는 문자열 리터럴 대신 패키지의 카탈로그를 통해 제공하세요. 라이브러리에 원본 언어 카탈로그를 담은 `locales/` 패키지와 코드 생성을 위한 파일을 추가합니다:
+컴포넌트는 스크린 리더 레이블 같은 문구를 문자열 리터럴이 아니라 패키지의 카탈로그로 말합니다.
 
 ```yaml
 # locales/en.yaml
@@ -23,11 +23,11 @@ package locales
 //go:generate go tool nsgo i18n
 ```
 
-`go generate ./locales`를 실행하면 메시지마다 함수가 생성되며, 컴포넌트는 스코프와 함께 이를 호출합니다. 예를 들어 `locales.Clear(cx)`는 앱이 표시 중인 언어로 해당 문구를 반환합니다. 앱이 Go 도구만으로 빌드할 수 있도록 생성된 `catalog_gen.go`도 커밋하세요. 번역할 언어마다 파일(`zh-Hans.yaml` 등)을 추가하며, 앱은 [NSGo 자체 문구](../localization.md#nsgo-기본-문구)와 마찬가지로 패키지 임포트 경로를 키로 삼아 자체 카탈로그에서 다른 언어를 제공할 수 있습니다.
+`go generate ./locales`는 메시지마다 함수를 씁니다. `locales.Clear(cx)`는 앱의 언어로 말합니다. 앱이 Go만으로 빌드되도록 `catalog_gen.go`를 커밋하고, 번역하는 언어마다 파일을 더하세요. 앱은 다른 언어를 보탤 수 있습니다([NSGo 자체의 문구](../localization.md#nsgo-자체의-문구)).
 
 ## 테스트
 
-`nsgotest`는 사용자가 사용하는 방식 그대로 컴포넌트를 헤드리스(headless)로 테스트합니다. 작은 루트에 컴포넌트를 마운트하고 역할과 텍스트로 상호작용하세요:
+컴포넌트를 작은 루트에 올리고 역할과 텍스트로 씁니다.
 
 ```go
 func TestMain(m *testing.M) { nsgotest.Main(m) }
@@ -44,11 +44,40 @@ func TestToggle(t *testing.T) {
 }
 ```
 
-라이브러리 루트에서 `go tool nsgo test`를 실행하면 모든 패키지를 테스트하며, `-target macos` 같은 타겟을 지정하면 네이티브 창에서 동일한 테스트를 실행합니다. 하드코딩된 색상이나 문구를 잡아내려면 라이트/다크 모드 양쪽과 의사 로케일(`-lang en-XA`)을 모두 테스트하세요. 자세한 내용은 [테스트](../testing.md)를 참고하세요.
+라이브러리 루트에서 `nsgo test`는 모든 패키지를 테스트하고, `-target macos`는 창에서 같은 것을 실행합니다. 하드코딩한 색과 문구를 찾도록 두 외형과 `-lang en-XA`로 시험하세요.
 
-## 배포
+## 게시
 
-컴포넌트 라이브러리는 Go 모듈이므로 앱이 `go get`으로 받아 패키지를 임포트합니다. 스타일 없는 버전과 스타일이 적용된 버전이 모두 있을 때는 서로 다른 패키지로 분리해 두어, 독자적인 외형을 쓰는 앱이 사용하지 않을 스타일을 임포트하지 않도록 하세요.
+라이브러리는 Go 모듈이며, 앱은 `nsgo add <module>`로 추가합니다. 자기 외형이 있는 앱이 스타일을 임포트하지 않도록 스타일 없는 것과 있는 것은 다른 패키지에 두세요.
 
-사이트의 [컴포넌트](https://nsgo.dev/components/) 페이지는 다른 개발자들이 사용할 수 있는 라이브러리를 소개합니다. 여러분의 라이브러리를 올리려면 `docs/public/components/`에 문서와 스크린샷을 추가하세요.
+`nsgo add <name>`으로 찾을 수 있게 NSGo 인덱스에 올리려면 [`cmd/nsgo/registry.yaml`](https://github.com/nsgo-dev/nsgo/blob/main/cmd/nsgo/registry.yaml)에 추가하는 풀 리퀘스트를 엽니다. 태그된 릴리스, 리디렉션 없는 모듈 경로, 앱을 NSGo 정식 릴리스에 머물게 하는 의존성, SPDX 라이선스가 필요합니다. 매주 워크플로가 모든 항목을 확인합니다. 팀은 자신의 [레지스트리](../libraries.md#사용자-정의-레지스트리)도 운영할 수 있습니다.
 
+### 모듈 매니페스트
+
+`go.mod` 옆의 선택 사항 `nsgo-module.yaml`은 앱이 알아야 할 것을 `nsgo add`와 `nsgo check`에 알립니다.
+
+```yaml
+version: 1
+import: [player]
+targets: [macos, windows_x64, linux_x64, ios, ios_simulator]
+notes: |
+  FFmpeg's libraries are LGPL 2.1: offer their source beside your downloads,
+  credit FFmpeg and allow replacing them.
+components:
+  chat: ui/chat
+  file-picker: ui/filepicker
+```
+
+- `import`: 앱이 임포트하는 패키지. `nsgo add`가 임포트 문을 보여 줍니다.
+- `targets`: 라이브러리가 동작하는 타깃. `nsgo check`는 다른 타깃에서 경고합니다.
+- `notes`: `nsgo add`가 보여 주는 일반 텍스트. 라이선스 의무 등.
+- `components`: 앱이 [복사](../copying-components.md)할 수 있는 패키지.
+
+### 복사 가능한 컴포넌트
+
+`nsgo check`는 선언된 각 컴포넌트를 `nsgo add`가 복사하는 규칙으로 확인합니다.
+
+- **파일**: 루트와 `locales/`의 Go, 카탈로그, 이미지, 글꼴, 소리, 라이선스, README. 어셈블리, C, WebAssembly, 중첩 모듈은 안 됩니다.
+- **한도**: 파일 256개, 하나에 1 MiB, 합계 4 MiB, 텍스트는 UTF-8.
+- **Go**: cgo 없음, 복사본이 닿지 못하는 `internal` 임포트 없음, `locales/`의 `go tool nsgo i18n` 외의 `//go:generate` 없음.
+- **표시되는 것**(`nsgo add -y`가 거부): 보이지 않는 제어 문자, ASCII가 아닌 식별자, `unsafe`, `syscall`, `purego`, `os/exec`, `plugin` 임포트.

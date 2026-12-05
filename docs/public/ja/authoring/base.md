@@ -1,19 +1,17 @@
 ---
-title: スタイルなしコンポーネント
-description: パーツごとにスタイルを設定したり、スタイル付きライブラリを構築したりするための、見た目を持たない NSGo 標準コントロール。
+title: スタイルなしのコンポーネント
+description: NSGo 自身の見た目のないコントロール。部品ごとにスタイルを付けたり、スタイル付きのライブラリの土台にしたりする。
 group: コンポーネントを書く
 order: 103
 ---
 
-`base` には `ui` が持つすべてのコントロールが含まれており、振る舞い・状態・アクセシビリティを備えつつ、見た目は一切持ちません。各パーツは `Class`、`Style`、`StyleFunc`（[パーツと状態](parts.md)）を受け取るため、独自のデザインを持つライブラリやアプリでは `ui` の代わりにこれらを使うか、`ui` のようにこれらをラップします（[見た目とテーマ](looks.md)）。このページでは[コンポーネントリファレンス](../ui.md)のコントロールを扱い、ギャラリーではそれぞれの `ui` 形式と並べて表示しています。
+`base` には `ui` のすべてのコントロールが、振る舞い、状態、アクセシビリティはあるが見た目なしで入っています。各部品は `Class`、`Style`、`StyleFunc` を取るので（[部品と状態](parts.md)）、自分のデザインを与えたり、`ui` のように包んだりできます（[見た目とテーマ](looks.md)）。ギャラリーでは各コントロールが `ui` 版と並んでいます。
 
-`Button`、`Checkbox`、`Select`、`Slider`、`NumberInput` などのコントロールは、バリデーションシグナルに追従させるための `Invalid: rejected.Get` を受け取ります。この状態は `Class: "aria-invalid:border-red-500"` や `Style.AriaInvalid` でスタイル設定します。コントロールを無効化することなく、アクセシビリティとスタイルが更新されます。複合フィールドは内部の実際の入力欄や装飾パーツへこの状態を引き継ぎ、`ColorPicker` は自身の各コントロールと共有します。
-
-ビュー間でアプリケーションの値をドラッグする場合は、[`base/dragdrop`](../drag-drop.md) を使用してください。ドラッグ＆ドロップ領域がソースとターゲットを接続し、アプリ側でその内容、プレビュー、外観を提供します。
+コントロールは `Invalid` で検証のシグナルに従い、`aria-invalid:` でスタイルを付けます。
 
 ## Button
 
-`base.Button` は見た目を `Style` から、内容を `Children` から受け取ります。完了した押下では `OnPress` が実行され、独自のフィードバックのために押下の開始と終了を追う `OnPressDown` と `OnPressUp` もあります。
+`base.Button` の見た目は `Style` から、内容は `Children` から来ます。
 
 ```go
 base.Button{
@@ -25,11 +23,11 @@ base.Button{
 }
 ```
 
-`Disabled`、`Busy`、`Selected`、`Expanded` は状態をアプリ、スタイル、支援技術へ伝えます。実行中のアクションには `Busy`（`aria-busy:` でスタイル設定）、トグルやリストの現在項目には `Selected`、ディスクロージャーには `Expanded` を使用します。行やリスト内で別の方法でアクセスできるボタンを Tab 停止点から外すには `NoFocus` を指定します。
+`Disabled`、`Busy`、`Selected`、`Expanded` は状態をスタイルとスクリーンリーダーに伝え、`OnPressDown` と `OnPressUp` は押下のフィードバックに使います。
 
 ## Checkbox
 
-`base.Checkbox` はボックス、インジケーター、およびその中のマークのスタイルを受け取り、アプリが所有する値に基づいて表示します。
+箱のスタイル、インジケータのスタイル、そして自分の印です。
 
 ```go
 base.Checkbox{
@@ -43,13 +41,11 @@ base.Checkbox{
 }
 ```
 
-インジケーターは `PartStates` を通じてボックスから状態を受け取るため、2 つ目のフォーカス停止点を作ることなく `checked:` クラスでスタイル設定できます。
-
-修飾キーを扱う場合は `OnChangeEvent func(checked bool, press core.PressEvent)` を設定します。これは `OnChange` を置き換え、値の管理をアプリに委ねます。`press.Modifiers.Shift` を使えばリストで範囲選択を行えます。デスクトップ、Web、Android、iOS/tvOS での Space/Return によるアクティベーションでは、アプリのショートカットが先にキーを処理しない限り修飾キーの状態が保持されます。Windows では Alt と Space または Return の組み合わせはウィンドウメニューへ送られます。
+`checked:` のクラスはインジケータにも効きます。`OnChangeEvent` は Shift での範囲選択のために修飾キーも受け取ります。
 
 ## Switch
 
-`base.Switch` はトラック、その内部のサム、そしてラベルとしての小要素で構成されます。押下されると、現在の `Checked` とは逆の要求値を報告します。
+トラックとつまみ、そしてラベルです。
 
 ```go
 base.Switch{
@@ -62,11 +58,9 @@ base.Switch{
 }
 ```
 
-トラックとサムはそれぞれ独自の `StyleFunc` を受け取り、状態スタイルは `Checked` に追従します。
-
 ## Slider
 
-`base.Slider` は `base.SliderValue`（`base.SingleValue(v)` または `base.RangeValue(low, high)`）を受け取ります。トラック、インジケーター、レンジ、サムを個別にスタイル設定できます。
+`base.Slider` は `base.SingleValue(v)` か `base.RangeValue(low, high)` を取り、トラック、インジケータ、つまみに別々にスタイルを付けます。
 
 ```go
 level := core.NewSignal(cx, 3.0)
@@ -83,11 +77,29 @@ base.Slider{
 }
 ```
 
-`Min`、`Max`、`Step` はリアクティブなゲッターです。それらのシグナルを変更すると、ドラッグ中であってもマウント済みのスライダーとそのアクセシブルな範囲が更新されます。`Axis` で垂直スライダーになり、`Inverted` を設定すると `base.Progress` と同様に最小値が逆側の端に置かれます。`Marks` はインジケーター上に独自の目盛りを配置し、`OnChangeEnd` はドラッグ終了時の値を報告します。
+`Axis` で縦にし、`Marks` で目盛りを加え、`OnChangeEnd` でドラッグの終わりを報告します。
+
+## Rating
+
+`base.Rating` は各星をどれだけ満たされているか（0〜1）から描きます。
+
+```go
+base.Rating{
+	Value:    score.Get,
+	OnChange: score.Set,
+	Half:     true,
+	Label:    "Rating",
+	Star: func(i int, fill func() float64) core.Node {
+		return core.Icon{SVGFunc: func() *core.SVG { return starOf(fill()) }}
+	},
+}
+```
+
+`Half` で半分の星を許します。1 つの調整可能な Tab 停止位置です。
 
 ## Select
 
-`base.Select` は `base.SelectItem` と `*string` 型の値を受け取るため、「未選択」は `nil` になります。トリガー、ポップアップ、各行、およびグループをスタイル設定できます。
+`base.Select` は項目と `*string` の値を取り、`nil` は未選択です。トリガー、ポップアップ、行にスタイルを付けます。
 
 ```go
 choice := core.NewSignal[*string](cx, nil)
@@ -104,11 +116,11 @@ base.Select{
 }
 ```
 
-同じ `Group` を持つ隣接アイテムはヘッダーを共有し、先行入力（typeahead）はアイテムのタイトルに一致し、`SearchField` で独自の検索フィールドを描画でき、`Cleanable` でクリアボタンを表示します。`OnCancel` は Escape キー、戻る操作、および外側への押下を受け取ります。
+同じ `Group` の項目は見出しを共有し、`SearchField` で検索を、`Cleanable` でクリアボタンを加えます。
 
 ## Tabs
 
-`base.Tabs` は `base.Tab` を保持し、`IndicatorStyle` からインジケーターを描画します。どのタブが選択されているかはアプリ側で保持します。`base.Tab.OnPress` は選択済みのタブも含めて押下されるたびに実行されます。
+`base.Tabs` は `base.Tab` を持ち、`IndicatorStyle` でインジケータを描きます。
 
 ```go
 base.Tabs{Label: "Sections", IndicatorStyle: core.Style{Height: core.Pt(2), Background: core.RGB(0x007aff)}, Children: []core.Node{
@@ -121,9 +133,7 @@ base.Tabs{Label: "Sections", IndicatorStyle: core.Style{Height: core.Pt(2), Back
 
 ## Dialog
 
-`base.Dialog` はバックドロップ、レイヤー、ポップアップのスタイル、`Animation` または `TransitionShader`、そして子要素を受け取ります。`Open`、`DefaultOpen`、`OnOpenChange` で開閉を制御し、`OnOpen`、`OnClose`、`OnCancel` で結果を報告します。`OnConfirm` はデフォルトアクションです。キーボードフォーカスが Return キーを自身で処理するボタンやフィールドにない限り、また別のモーダルがダイアログを覆っていない限り、Return キーで `OnConfirm` が実行され、その後ダイアログは `ReasonSelect` で閉じます。`Role` と `AccessibilityDescription` はスクリーンリーダーが読み上げる内容で、確認ダイアログには `RoleAlertDialog` を使用します。`NoCloseOnSwipe` は iOS のスワイプで閉じる動作を無効にし、`Presentation` は iOS のプレゼンテーション方法を選択し、`StatusBar` は表示中のステータスバーを変更します。
-
-`base.Sheet` は任意の端に配置されるパネルで、バックドロップとコンテンツを持ちます。`CloseOnSwipe` を指定するとボトムシートが下方向へのドラッグに追従し、しきい値を超えると閉じます。`base.Dialog` と同様に `OnConfirm`、`Role`、`AccessibilityDescription` を受け取ります。`base.ShowAlertDialog` はロールに応じたボタンを持つシステムのアラートまたはアクションシートを表示します。
+`base.Dialog` は背景、レイヤー、ポップアップのスタイル、`Animation` か `TransitionShader`、そして子を取ります。`OnConfirm` は Return で実行されます。`Presentation` は iOS の表示方法を選びます。`base.Sheet` はどの端からでも出て、`base.Popover` はトリガーに付きます。`base.ShowAlertDialog` はシステムのアラートを表示します。
 
 ```go
 base.ShowAlertDialog(cx, base.AlertDialog{
@@ -141,7 +151,7 @@ base.ShowAlertDialog(cx, base.AlertDialog{
 
 ## Menu
 
-`base.Menu` は独自のトリガーから `base.MenuItem` を開き、`base.ContextMenu` はポインター位置で開きます。アイテムは `OnSelect` を報告し、`NoCloseOnSelect` がない限りメニューを閉じます。`Checked` を指定するとチェック可能なアイテムになり、`Indicator` は内容の前にマークを描画し、`Role` は支援技術に伝える役割（メニュー項目、チェックボックス項目、ラジオ項目）を選択します。`base.Submenu` にはさらにアイテムを入れられます。
+`base.Menu` は自分のトリガーから、`base.ContextMenu` はポインタの位置で項目を開きます。`Checked` で項目をチェック可能にし、`Indicator` で印を描きます。
 
 ```go
 base.Menu{Trigger: core.Text{Content: "Actions"}, Children: []core.Node{
@@ -153,11 +163,9 @@ base.Menu{Trigger: core.Text{Content: "Actions"}, Children: []core.Node{
 }}
 ```
 
-デスクトップでは `Placement`、`Align`、`Offset`、`Margin` でポップアップの位置を決め、`PopupStyle` と `BackdropStyle` でスタイルを設定します。
-
 ## EmojiPicker
 
-`base.EmojiPicker` は、アプリの言語（または明示的な `Languages` / `LanguagesFunc`）でローカライズされた CLDR 名、キーワード、ショートコードによってすべての Unicode 絵文字を検索します。カテゴリータブ、オプションの `Recent` エントリー、肌の色（スキントーン）の選択、キーボードナビゲーション、仮想化されたグリッドを備えています。すべてのデフォルトラベルとカテゴリー名は `base/locales` から取得され、絵文字データセットは `EmojiPicker` またはそのヘルパー（`base.SearchEmojis`、`base.EmojisInCategory`、`base.EmojiByString`）を使用するアプリにのみリンクされます。
+`base.EmojiPicker` は、カテゴリ、最近使ったもの、肌の色とともに、アプリの言語での名前ですべての絵文字を検索します。
 
 ```go
 base.EmojiPicker{
@@ -167,6 +175,4 @@ base.EmojiPicker{
 }
 ```
 
-`Category` と `DefaultCategory` で表示するブラウズグループを選択します。カテゴリータブとスキントーンの選択肢はそれぞれ 1 つの Tab 停止点となり、矢印キーで移動できます。`EmojiPickerRef` は `Focus`、`Query`、`SetQuery`、`SetCategory`、`MatchedCount` を提供し、スタイル付きピッカーも同じクエリ状態を使用します。`LabelFunc`、`SearchLabelFunc`、`PlaceholderFunc` を使うと表示中の文言をその場で更新できます。`Emoji.WithSkinTone` はペア絵文字の双方に選択されたスキントーンを適用し、デフォルトトーンに戻すとニュートラルな形式に復元します。絵文字そのもので検索すると、その正確なシーケンスが保持されます。
-
-Lucide カテゴリーアイコン、クリア可能な検索フィールド、強調表示された絵文字プレビュー、スキントーンスウォッチを備えたテーマ対応ピッカーを使用するには、`ui.EmojiPicker` を使用してください。
+`ui.EmojiPicker` はテーマ付きの形です。

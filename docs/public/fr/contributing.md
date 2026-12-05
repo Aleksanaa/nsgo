@@ -1,13 +1,13 @@
 ---
 title: Environnement de développement
-description: Compiler NSGo depuis les sources, exécuter la galerie et tester une modification.
+description: Compiler NSGo depuis les sources, lancer la galerie et tester un changement.
 group: Contribuer
 order: 110
 ---
 
 ## Prérequis
 
-macOS avec Xcode et Go 1.27.4 ou plus récent compile toutes les cibles pour arm64, y compris l'APK Android. L'exécution sur appareil requiert ce que liste la page [Démarrer](getting-started.md#prérequis), et la cible de l'émulateur Android x86_64, `android_x64`, nécessite un Android NDK, car Go ne lie android/amd64 qu'avec cgo. Les programmes d'installation et de désinstallation Windows se compilent avec Go seul.
+macOS avec Xcode et Go 1.27.4 ou plus récent compile chaque cible. Les appareils demandent ce que liste l'[installation](getting-started.md#prérequis) ; `android_x64` demande un NDK Android.
 
 ```sh
 git clone https://github.com/nsgo-dev/nsgo.git
@@ -18,7 +18,7 @@ Lisez [ARCHITECTURE.md](https://github.com/nsgo-dev/nsgo/blob/main/ARCHITECTURE.
 
 ## La galerie
 
-La galerie contient une démonstration de chaque élément, composant `base` et `ui`, ainsi que de chaque service. Une fenêtre large affiche les démonstrations sous forme d'onglets dans une barre latérale ; une fenêtre étroite affiche les onglets et les réglages dans une barre inférieure, les démonstrations étant empilées par-dessus. Lancez-la depuis la racine du dépôt :
+La galerie montre chaque élément, composant et service. Lancez-la depuis la racine du dépôt :
 
 ```sh
 go tool nsgo dev examples/gallery                   # nsgo.yaml's dev target, exiting with the app
@@ -41,42 +41,43 @@ go tool nsgo test -bench . ./core  # core's benchmarks
 (cd benchmark && go run ./runner -frameworks nsgo -cases grid -grid-cols 20 -grid-rows 15 -out /tmp/grid.json)
 ```
 
-`-target` vérifie les cibles qu'il nomme au lieu de l'hôte et, dans le dépôt de NSGo, du client de développement, que la commande `check` simple vérifie. Pour vérifier toutes les plateformes concernées par une modification, nommez-les toutes en une seule commande, par exemple `check -target web,android -jobs 2`, plutôt que d'en lancer plusieurs : `-jobs n` vérifie jusqu'à n cibles simultanément, chaque `go vet` disposant de n workers de compilation, alors que par défaut une seule cible est vérifiée à la fois avec la valeur par défaut de Go ; une vérification lancée pendant qu'une autre tourne dans le même module attend celle-ci et l'indique. Le workflow `check.yml` de l'intégration continue vérifie toutes les cibles.
-
-Lancée à la racine du dépôt ou dans `internal/dev`, la commande sans interface graphique teste `internal/dev` une seconde fois avec le tag de compilation `nsgodev`, dont les fichiers du client de développement ont besoin, afin que ses tests s'exécutent localement et en CI. Les deux exécutions acceptent les mêmes filtres et drapeaux et partagent un seul décompte et un seul rapport JUnit, où le paquet de la seconde exécution est nommé `internal/dev [nsgodev]`.
-
-`check -target all` vérifie les cibles macOS, Windows, Linux, Android arm64 et web sur n'importe quel hôte. Elle vérifie également iOS, tvOS et watchOS lorsque leurs SDK Xcode sont disponibles, et liste ceux qu'elle ignore. Une cible explicitement nommée, telle que `check -target ios`, échoue si ses outils sont indisponibles, y compris lorsqu'elle est combinée avec `all`. L'échec d'une cible n'empêche pas la vérification des cibles restantes, et la commande échoue si l'une des vérifications requises échoue. `build -target all` requiert toujours macOS avec Xcode. Dans le propre dépôt de NSGo, chaque cible nommée vérifie aussi ses hôtes de test de plateforme avec `nsgotest` ; la CI nomme explicitement la cible expérimentale `harmonyos`, car elle ne fait pas partie de `all`.
-
-Le job Linux de la CI exécute les tests `js/wasm` du backend Go HarmonyOS avec Node.js et le lanceur Wasm de Go. Exécutez les tests de la galerie localement avec un émulateur HarmonyOS connecté via `hdc`. La compilation des [modèles d'hôte HarmonyOS](building/harmonyos.md) requiert le SDK OpenHarmony API 26.
+- Passez toujours par `go tool nsgo`, jamais `go vet` ni `go test` directement.
+- Vérifiez en une commande les plateformes qu'un changement touche : `check -target web,android -jobs 2`. La CI vérifie chaque cible.
+- Ici, `check` exécute aussi `go fix -diff`, utilisez donc la version de Go que nomme `go.mod`.
+- Les tests des backends HarmonyOS et mini-programmes tournent sous WebAssembly :
 
 ```sh
-go tool nsgo test -env GOOS=js -env GOARCH=wasm ./internal/platform/harmonyos \
-  -- "-exec=env -i \"PATH=$PATH\" \"$(go env GOROOT)/lib/wasm/go_js_wasm_exec\"" -count=1
+go tool nsgo test -env GOOS=js -env GOARCH=wasm ./internal/platform/harmonyos -- -count=1
+go tool nsgo test -env GOOS=js -env GOARCH=wasm ./internal/platform/miniprogram -- -count=1
+go tool nsgo test -env GOOS=js -env GOARCH=wasm ./internal/platform/miniprogram -- -tags=nsgominigame -count=1
+go tool nsgo test -env GOOS=js -env GOARCH=wasm ./miniprogram -- -tags=nsgominiprogram -count=1
+go tool nsgo test -env GOOS=js -env GOARCH=wasm ./miniprogram -- -tags=nsgominiprogram,nsgominigame -count=1
 go tool nsgo test -target harmonyos -run TestHarmonyOSPages -timeout 10m ./examples/gallery
 ```
 
-Dans une session Wayland sur un bureau Linux, exécutez le contrôle d'acceptation réel du portail de raccourcis globaux avec `NSGO_TEST_GLOBAL_SHORTCUT_PORTAL=<installed-desktop-id> go tool nsgo test -run TestGlobalShortcutPortalWithPermission ./internal/platform/linux`. L'identifiant doit posséder une entrée `.desktop`. Accordez Ctrl+Alt+K dans l'invite du compositeur, puis appuyez dessus alors qu'une autre application a le focus ; le test attend à la fois l'enregistrement et l'activation. Il est ignoré si la variable d'environnement n'est pas définie.
+## Versions
 
-Avec Docker disponible sur un hôte Linux, `go tool nsgo test -run '^TestLinuxPackagesNative$' -env NSGO_TEST_LINUX_PACKAGES=1 ./cmd/nsgo -- -timeout=20m` vérifie les installations réelles dans des conteneurs Debian, Ubuntu et Arch jetables. Il télécharge leurs images officielles, y installe les dépendances GTK, vérifie chaque base de paquets ainsi que les fichiers installés, puis supprime le paquet. La base de paquets de l'hôte n'est jamais utilisée.
+NSGo est publié sur trois canaux :
 
-## Publications
+- **Versions officielles (`vX.Y.Z`)** : toutes les vérifications et tous les tests passent sur `main` avant l'étiquetage. Pour les applications et bibliothèques en production.
+- **Versions nightly (`vX.Y.(Z+1)-nightly.YYYYMMDD`)** : publiées chaque jour depuis `main` s'il a changé, en préversions GitHub avec `nsgo` précompilé.
+- **Commits de `main`** : `go get github.com/nsgo-dev/nsgo@main` essaie tout de suite les changements fusionnés. Signalez les problèmes avec le commit et la cible.
 
-NSGo publie des versions à la demande lorsqu'un projet en aval a besoin d'une version taguée ou que les mainteneurs ont des modifications prêtes à être livrées. Lorsque vous demandez une publication pour une bibliothèque, mentionnez le travail dépendant et indiquez le commit contenant la dernière modification NSGo dont il a besoin. Le premier tag de version contenant ce commit est la version que la bibliothèque pourra requérir.
+Les versions sont publiées à la demande. Pour en demander une pour une bibliothèque, liez le travail et nommez le dernier commit de NSGo dont elle a besoin.
 
-Pour tester une modification fusionnée avant qu'elle ne soit taguée, exécutez `go get github.com/nsgo-dev/nsgo@main` depuis le module dépendant. Vous pouvez utiliser un identifiant de commit à la place de `main` pour sélectionner la révision vérifiée. Go enregistre la pseudo-version résultante dans `go.mod`.
+Un mainteneur publie en trois étapes :
 
-Un mainteneur lance `go run ./tools/changelog release X.Y.Z`, qui attribue leur version et leur date aux changements dans `CHANGELOG.md` et laisse une nouvelle section Unreleased, le fusionne dans `main`, puis lance le [workflow de publication](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/release.yml) avec cette version : `gh workflow run release.yml -f version=X.Y.Z`. Le workflow exécute toutes les vérifications et tous les tests sur le dernier commit de `main` et ne tague ce commit `vX.Y.Z` puis ne le publie qu'une fois qu'ils réussissent, si bien qu'un échec ne consomme pas le numéro de version ; les notes publiées quittent alors `CHANGELOG.md`, qui ne conserve que les changements non publiés, pour apparaître dans [Releases](https://github.com/nsgo-dev/nsgo/releases).
+1. Sur une branche `chore/release-X.Y.Z`, lancez `go run ./tools/changelog release X.Y.Z`. Il versionne le changelog et, si le Java du runtime Android a changé, recompile `classes.dex` et `classes.jar` via le [workflow du runtime Android](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/android-runtime.yml).
+2. Fusionnez cette pull request.
+3. Lancez `gh workflow run release.yml -f version=X.Y.Z`. Il n'étiquette `main` qu'une fois toutes les vérifications passées, et publie les notes sur [Releases](https://github.com/nsgo-dev/nsgo/releases).
+
+Chaque version joint des archives `nsgo_X.Y.Z_<os>_<arch>` pour macOS, Linux et Windows sur arm64 et amd64, avec `checksums.txt`. Le script d'installation et le tap Homebrew lisent ces noms.
 
 ## NSH
 
-NSGo consulte [Native Shell](https://github.com/longbridge/nsh) comme référence de conception ; aucun de ses tests n'en dépend. Pour le consulter, clonez-le à côté du dépôt et basculez sur son dernier tag de version, jamais sur `main` :
+NSGo lit [Native Shell](https://github.com/longbridge/nsh) comme référence de conception ; aucun test n'en a besoin. Clonez-le à côté du dépôt sur sa dernière version étiquetée :
 
 ```sh
 git clone https://github.com/longbridge/nsh.git ../nsh
 git -C ../nsh checkout "$(git -C ../nsh describe --tags --abbrev=0)"
 ```
-
-## Suite
-
-- [La base de code](contributing/codebase.md) : où vit chaque partie de NSGo.
-- [Apporter une modification](contributing/changes.md) : ce qu'une pull request doit contenir.

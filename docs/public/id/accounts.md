@@ -1,13 +1,13 @@
 ---
 title: Masuk dan pembelian
-description: Biometrik, OAuth dan Masuk dengan Apple, pembelian dalam aplikasi, dan ulasan toko.
+description: Biometrik, OAuth, Masuk dengan Apple, pembelian dalam aplikasi, dan ulasan toko.
 group: Fitur platform
-order: 71
+order: 69
 ---
 
 ## Biometrik
 
-`cx.BiometricAvailability` melaporkan apakah Face ID, Touch ID, atau sidik jari perangkat telah didaftarkan; Android tidak menyebutkan jenis mana yang didaftarkan, sehingga di sana fungsi ini melaporkan sidik jari jika ada yang didaftarkan dan selain itu wajah jika perangkat memiliki perangkat keras wajah. `cx.AuthenticateBiometric` meminta sistem untuk mengonfirmasi pengguna dengan sebuah alasan, yang tidak boleh kosong, dan melaporkan keberhasilan, kegagalan, pembatalan, atau ketidaktersediaan. Fungsi ini tidak memilihkan cadangan kode sandi untuk aplikasi.
+`cx.BiometricAvailability` memberi tahu apakah Face ID, Touch ID, sidik jari, atau Windows Hello sudah diatur; `cx.AuthenticateBiometric` meminta pengguna mengonfirmasi:
 
 ```go
 cx.BiometricAvailability(func(kind core.BiometricKind) {
@@ -21,11 +21,11 @@ cx.BiometricAvailability(func(kind core.BiometricKind) {
 })
 ```
 
-Aplikasi Face ID mendeklarasikan `NSFaceIDUsageDescription` di bawah `apple.info`; aplikasi Android mencantumkan `USE_BIOMETRIC` di bawah `android.permissions`.
+Face ID butuh `NSFaceIDUsageDescription` di `apple.info`; Android butuh `USE_BIOMETRIC`.
 
-## Masuk akun
+## Masuk
 
-`cx.AuthSession` memasukkan pengguna dengan penyedia OAuth di sesi autentikasi sistem alih-alih web view: `ASWebAuthenticationSession` di macOS, iOS, dan watchOS, Custom Tab atau peramban di Android, peramban default di Windows, Linux, dan Mac tanpa skema, serta popup di web. Di web, halaman pengalihan juga mengirim callback-nya melalui `BroadcastChannel` dengan origin yang sama, sehingga proses masuk selesai ketika `Cross-Origin-Opener-Policy` milik penyedia memutus popup dari halaman. Popup seperti itu terbaca sebagai tertutup oleh halaman, sehingga menutup popup setelah menampilkan halaman penyedia mengakhiri sesi sebagai dibatalkan hanya setelah 5 menit; berikan tombol batal pada sesi. Aplikasi memegang protokolnya: aplikasi membuat verifier PKCE dan state, membangun URL otorisasi untuk pengalihan yang diberikan kepadanya, dan memeriksa callback sebelum menukarkan kodenya. Membatalkan bukanlah gagal: `errors.Is(err, core.AuthCancelled)` mengenali pengguna yang menutup sesi, atau `cancel` yang dikembalikan yang mengakhirinya.
+`cx.AuthSession` masuk dengan penyedia OAuth lewat sesi masuk sistem atau browser, bukan tampilan web. Aplikasi memegang protokolnya: ia membuat PKCE verifier dan state, serta memeriksa callback.
 
 ```go
 verifier, challenge, state := newPKCE() // the app's own
@@ -48,19 +48,14 @@ cx.AuthSession(func(redirect string) string {
 })
 ```
 
-Pengalihannya adalah `com.example.app:/oauth2redirect` jika skema diatur (Windows, Linux, dan Android memerlukannya di `url_schemes` milik `nsgo.yaml` agar OS menyerahkan callback ke aplikasi yang sedang berjalan; sesi sistem macOS, iOS, dan watchOS menangkapnya tanpa deklarasi itu), dan `http://127.0.0.1:<port>/oauth2redirect` pada loopback desktop, jadi daftarkan keduanya pada penyedia, sering kali sebagai klien tersendiri. Biarkan `Scheme` kosong untuk loopback saja, atau atur ke `https` dengan `Host` untuk domain terkait aplikasi, yang ditangkap oleh iOS 17.4, macOS 14.4, dan watchOS 10.4. watchOS memerlukan skema atau domain HTTPS terkait; watchOS tidak memiliki cadangan loopback, dan batas minimum watchOS 26 yang sudah ada di NSGo tetap berlaku. Tab peramban yang ditutup tidak memberi tahu sesi loopback apa pun, jadi berikan `Timeout` atau tombol batal. `Ephemeral` meminta macOS, iOS, dan watchOS untuk tidak berbagi cookie peramban, dan meminta Custom Tab privat di Android jika peramban mendukungnya; jangan mengasumsikan isolasi cookie di Android. tvOS dan mini program untuk saat ini menjawab `core.AuthUnavailable`.
+- Daftarkan kedua redirect ke penyedia: `com.example.app:/oauth2redirect` dengan skema, dan `http://127.0.0.1:<port>/oauth2redirect` di desktop. Android, Windows, dan Linux butuh skema di `url_schemes`.
+- `errors.Is(err, core.AuthCancelled)` berarti pengguna menutupnya, bukan kegagalan.
+- Beri sesi `Timeout` atau tombol batal: tab browser yang ditutup tidak memberi kabar apa pun.
+- Mini program memakai `cx.SignInMiniProgram`, yang memberi kode untuk ditukar server Anda.
 
-Android mengonsumsi callback yang cocok sebelum `OnOpenLinks` biasa, dan kembali tanpa callback mengakhiri sesi sebagai dibatalkan. Callback-nya harus menggunakan skema privat milik aplikasi; skema kosong, callback HTTPS, atau skema yang tidak dideklarasikan mengembalikan `core.AuthUnavailable`, begitu pula runtime Android yang dibangun sebelum adanya sesi masuk.
+### Cookie tampilan web
 
-Sesi peramban hanya mengonsumsi tautan callback yang cocok; tautan yang tidak terkait dan yang terlambat tetap mencapai `OnOpenLinks`. Memulai sesi peramban lain untuk URI callback yang sama membatalkan sesi sebelumnya; URI yang berbeda dapat menunggu di jendela yang berbeda.
-
-Gunakan pengalihan persis yang diberikan ke fungsi URL otorisasi. Pengalihan loopback web dan desktop mengenkode path Unicode dan me-resolve segmen titik sebelum fungsi menerimanya; `Path` loopback adalah teks terdekode, sehingga `%` literal juga di-escape.
-
-Mini program menggunakan `cx.SignInMiniProgram(core.MiniProgramSignInOptions{}, done)` sebagai gantinya. Callback menerima `core.MiniProgramCredential` dengan `Platform`-nya (`MiniProgramWeChat`, `MiniProgramQQ`, `MiniProgramDouyin`, atau `MiniProgramAlipay`) dan `Code` berumur pendek yang tidak kosong. Kirim ke server Anda untuk penukaran kode milik host; simpan rahasia aplikasi di sana. Ini adalah `wx.login`/`qq.login`/`tt.login`, atau otorisasi dasar `auth_base` milik Alipay, tanpa meminta informasi profil. Fungsi ini tidak membuka URL atau menjalankan pembangun URL OAuth.
-
-`cx.Env().CanSignInMiniProgram()` melaporkan ketersediaan API host. Target lain menjawab `core.MiniProgramSignInUnavailable`; kode tanpa `core.AccessMiniProgramSignIn` mendapat `AccessDenied`. Douyin bertanya secara diam-diam secara default: host yang belum masuk mengembalikan `MiniProgramSignInNotSignedIn`, dan `MiniProgramSignInOptions{Prompt: true}` mengizinkan jendela masuk akun host-nya. Menutup jendela itu mengembalikan `MiniProgramSignInCancelled`. Kode perangkat anonim tidak pernah dihitung sebagai pengguna yang sudah masuk. Pengujian mengatur `nsgotest.Environment(core.Environment{MiniProgramSignIn: true})` dan `app.MiniProgramSignIn`; `app.MiniProgramSignIns` mencatat permintaan.
-
-Aplikasi yang web view-nya harus masuk sebagai pengguna yang sudah masuk di tempat lain, seperti di peramban mereka sendiri, menulis cookie dari sesi masuk itu dengan `cx.SetWebCookies`, termasuk yang HttpOnly, yang tidak dapat diatur oleh skrip halaman, lalu memuat halaman: done berjalan setelah penyimpanan menampungnya. Penyimpanan tersebut adalah penyimpanan persisten yang dibagikan oleh setiap web view aplikasi, sehingga cookie dengan `Expires` bertahan lebih lama daripada aplikasi; tampilan Incognito tidak melihatnya, kecuali di Android, yang menyimpan satu penyimpanan per aplikasi. HarmonyOS, web, tvOS, dan watchOS menjawab `Unavailable`.
+`cx.SetWebCookies` memasukkan tampilan web dengan cookie yang sudah Anda miliki, termasuk HttpOnly:
 
 ```go
 cx.SetWebCookies([]core.WebCookie{
@@ -72,9 +67,7 @@ cx.SetWebCookies([]core.WebCookie{
 })
 ```
 
-Untuk menghapus satu cookie, tulis lagi dengan nama, domain, dan path yang sama serta `Expires` di masa lalu; kedaluwarsa nol membuat cookie sesi. Tunggu callback sebelum memuat halaman yang seharusnya melihat penghapusan tersebut.
-
-Sebaliknya, `cx.WebCookies` mencantumkan cookie di penyimpanan, termasuk yang HttpOnly beserta domain, path, kedaluwarsa, dan flag-nya, yang tidak dapat dibaca oleh `document.cookie`, terlepas dari apakah halaman situs tersebut sedang ditampilkan atau tidak: `core.WebCookieFilter` memilih cookie yang akan dikirim oleh permintaan ke sebuah `URL`, atau cookie milik sebuah `Domain` beserta setiap host di bawahnya, dan filter nol memilih semuanya. Aplikasi yang memanggil situs dari Go dengan sesi masuk pengguna, atau yang menampilkan di mana pengguna sudah masuk, membacanya dengan cara ini. `cx.ClearWebsiteData` mengeluarkan pengguna dari setiap situs: fungsi ini menghapus cookie penyimpanan, penyimpanan lokal dan sesi, IndexedDB, service worker, dan cache, lalu done berjalan setelah semuanya hilang. `CookieManager` Android hanya menjawab nama dan nilai yang akan dikirim oleh sebuah URL, sehingga di sana hanya filter `URL` yang mencantumkan, dengan mengisi `Domain` dengan host-nya dan membiarkan kolom lain kosong, sedangkan filter `Domain` atau filter nol menjawab `Unavailable`; pembersihan di sana menyisakan cache HTTP. HarmonyOS, web, tvOS, dan watchOS menjawab `Unavailable` untuk keduanya.
+`cx.WebCookies` membacanya kembali, dan `cx.ClearWebsiteData` keluar dari setiap situs:
 
 ```go
 cx.WebCookies(core.WebCookieFilter{Domain: "example.com"}, func(cookies []core.WebCookie, err error) {
@@ -82,9 +75,9 @@ cx.WebCookies(core.WebCookieFilter{Domain: "example.com"}, func(cookies []core.W
 })
 ```
 
-## Sign in with Apple
+## Masuk dengan Apple
 
-`cx.SignInWithApple` menampilkan sheet Sign in with Apple milik sistem dari tombol milik aplikasi sendiri di macOS, iOS, dan tvOS, di mana `cx.Env().CanSignInWithApple()` bernilai true. Fungsi ini menjawab sekali dengan kredensial, atau dengan galat: `core.AppleSignInCancelled` saat pengguna menutup sheet, yang bukan kegagalan, selain itu `AppleSignInFailed` atau, di platform lain, `AppleSignInUnavailable`. Apple memberikan email dan nama hanya pada saat pengguna pertama kali masuk ke aplikasi, jadi simpanlah saat itu. `Nonce` dimasukkan ke dalam permintaan sebagai SHA-256-nya dalam hex huruf kecil, yang dimuat oleh klaim `nonce` pada token identitas: server melakukan hash pada nonce yang diberikannya kepada aplikasi lalu membandingkannya. `cx.AppleCredentialState` menyatakan apakah pengguna telah mencabutnya sejak itu. Dalam pengujian headless, `app.AppleSignIn` menerima `nsgotest.AppleSignInRequest` dan menyediakan kredensial atau galat.
+`cx.SignInWithApple` menampilkan lembar masuk Apple di macOS, iOS, dan tvOS. Apple hanya memberi email dan nama pertama kali, jadi simpan keduanya. Server memeriksa nonce token.
 
 ```go
 nonce := rand.Text() // also sent to the server, which checks the token's claim against its SHA-256
@@ -104,27 +97,21 @@ cx.AppleCredentialState(savedUser, func(s core.AppleCredentialState, err error) 
 })
 ```
 
-Aplikasi harus ditandatangani dengan entitlement Sign in with Apple, yang ditambahkan oleh `build` saat `nsgo.yaml` memintanya; tanpanya sheet akan gagal:
+Aktifkan entitlement di `nsgo.yaml`; profil provisioning harus mengizinkannya:
 
 ```yaml
 apple:
   sign_in_with_apple: true  # com.apple.developer.applesignin, in iOS and tvOS packages and Mac App Store builds
 ```
 
-Xcode mendaftarkan kapabilitas ini untuk build perangkat dari `nsgo dev`; profil provisioning di `sign.profile` atau `sign.macos_profile` harus berasal dari App ID dengan Sign in with Apple diaktifkan. macOS hanya memberikannya dengan profil, sehingga disk image atau `nsgo dev` yang dijalankan di Mac tidak dapat melakukan proses masuk, begitu pula simulator, yang build-nya tidak mengklaim entitlement pengembang apa pun.
-
 ## Pembelian dalam aplikasi
 
-`cx.Products`, `cx.Purchase`, dan panggilan-panggilan di sampingnya menjual melalui App Store di macOS, iOS, dan tvOS, di mana `cx.Env().CanPurchase()` bernilai true, dalam build yang `nsgo.yaml`-nya meminta StoreKit:
+Jual lewat App Store di macOS, iOS, dan tvOS. Aktifkan StoreKit di `nsgo.yaml`:
 
 ```yaml
 apple:
   purchases: true  # StoreKit's library, in macOS, iOS and tvOS packages; no entitlement is needed
 ```
-
-Tampilkan harga yang diberikan toko, `DisplayPrice`, jangan pernah harga milik aplikasi sendiri: toko menetapkan harga untuk setiap storefront sendiri. Pembelian menjawab sekali, dengan transaksi atau galat: `core.PurchaseCancelled` saat pengguna menutup sheet, `core.PurchasePending` selama menunggu persetujuan, seperti pada Ask to Buy, dan selain itu `core.PurchaseFailed`, dengan pesan dari toko, atau `PurchasesUnavailable` di tempat lain. Kirim `Signed` milik transaksi, yaitu JWS dari toko, ke server aplikasi untuk diverifikasi, serahkan apa yang dibelinya, lalu selesaikan transaksinya; toko menyerahkan kembali transaksi yang belum selesai ke aplikasi pada setiap peluncuran.
-
-`cx.ManageSubscriptions` membuka UI pengelolaan langganan Apple (sheet sistem di iOS, halaman langganan App Store di macOS dan tvOS). `cx.RequestRefund` memulai permintaan pengembalian dana untuk sebuah transaksi dan menjawab `core.RefundSuccess` atau `core.RefundCancelled`.
 
 ```go
 cx.OnPurchaseUpdate(func(t core.Transaction) { // renewals, approved purchases, other devices', refunds, and unfinished ones at launch
@@ -148,17 +135,17 @@ cx.Purchase("com.example.pro.monthly", core.PurchaseOptions{AccountToken: userUU
 })
 ```
 
-`FinishTransaction` mengembalikan `PurchaseNotFound` untuk transaksi yang sudah selesai, termasuk transaksi yang dikembalikan oleh `CurrentEntitlements`; item non-consumable yang sudah selesai tetap dimiliki.
+- Tampilkan `DisplayPrice` milik toko, jangan harga Anda sendiri.
+- Kirim `Signed` setiap transaksi ke server Anda untuk diverifikasi, serahkan, lalu `FinishTransaction`.
+- Daftarkan `OnPurchaseUpdate` saat peluncuran: ia menerima perpanjangan, persetujuan, pengembalian dana, dan transaksi yang belum selesai.
+- `cx.CurrentEntitlements` memberi tahu apa yang dimiliki pengguna; tombol Pulihkan memanggil `cx.SyncPurchases`.
+- `cx.ManageSubscriptions` dan `cx.RequestRefund` membuka layar Apple.
 
-Daftarkan `OnPurchaseUpdate` saat aplikasi dimulai: pembaruan yang datang sebelum ada handler menunggu handler pertama. `cx.CurrentEntitlements` menjawab apa yang dimiliki pengguna saat ini, untuk membukanya saat peluncuran, dan tombol Restore Purchases memanggil `cx.SyncPurchases`, yang dapat meminta pengguna untuk masuk. `AccountToken` adalah UUID milik aplikasi sendiri yang dibawa oleh transaksi dan notifikasi server App Store. macOS hanya menjual dalam build Mac App Store, dan App Clip tidak menjual apa pun; Android, watchOS, Windows, Linux, web, dan mini program untuk saat ini menjawab `PurchasesUnavailable`. Uji pembelian dengan `nsgotest`, yang `Products`, `PurchaseAnswer`, `UpdatePurchase`, dan `UnfinishedTransactions`-nya menggantikan toko. `app.PurchaseRequests` mencatat operasi toko sebagai nilai `nsgotest.PurchaseRequest`.
+Android, Windows, Linux, dan web saat ini menjawab `PurchasesUnavailable`. Tes menggantikan toko dengan `nsgotest.Products` dan `PurchaseAnswer`.
 
 ## Ulasan toko
 
-`cx.RequestReview()` meminta prompt penilaian dalam aplikasi dari App Store di macOS dan iOS, atau Google Play di Android. `cx.Env().CanRequestReview()` melaporkan apakah layanan tersedia. Toko memutuskan apakah dan kapan prompt ditampilkan dan tidak melaporkan hasil apa pun. Gunakan build pengembangan untuk menguji prompt Apple. Build TestFlight menekannya.
-
-Paket Android mandiri menyertakan SDK Play Review, activity dialognya, dan kueri visibilitas Play Store; membangunnya tidak memerlukan Android SDK atau JDK. Perangkat tanpa Play Store yang aktif melaporkan layanan sebagai tidak tersedia. Uji paket yang dirilis menggunakan [Internal App Sharing](https://developer.android.com/guide/playcore/in-app-review/test).
-
-Saat menyematkan NSGo, tambahkan `com.google.android.play:review:2.0.2` ke host Gradle. Di manifes host, tambahkan `<package android:name="com.android.vending" />` di bawah `<queries>` agar aplikasi dapat melihat Play Store. Jika host menyusutkan kodenya, pertahankan API Play Review dan Tasks dengan aturan di bawah ini, karena NSGo memuatnya berdasarkan nama.
+`cx.RequestReview()` meminta App Store atau Google Play menampilkan permintaan rating. Toko yang memutuskan apakah menampilkannya. Aplikasi host Android yang menyematkan NSGo menambahkan pustaka Play Review dan mempertahankan kelasnya:
 
 ```proguard
 -keep class com.google.android.play.core.review.ReviewManagerFactory { *; }
@@ -167,5 +154,3 @@ Saat menyematkan NSGo, tambahkan `com.google.android.play:review:2.0.2` ke host 
 -keep class com.google.android.gms.tasks.Task { *; }
 -keep interface com.google.android.gms.tasks.OnCompleteListener { *; }
 ```
-
-Dalam pengujian, atur `CanRequestReview` di `nsgotest.Environment` dan periksa `nsgotest.App.ReviewRequests`.

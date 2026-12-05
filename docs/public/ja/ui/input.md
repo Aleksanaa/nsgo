@@ -1,11 +1,11 @@
 ---
-title: 入力フィールド
-description: 制御・非制御の両方に対応し、フォーカスとソフトウェアキーボードを備えたプラットフォーム標準のテキストフィールド。
+title: 入力
+description: プラットフォームのテキストフィールドと、フォーカスとキーボード。
 group: コンポーネント
-order: 53
+order: 43
 ---
 
-`ui.Input` は、`ui` の見た目を持つプラットフォーム標準のテキストフィールドで、`Multiline` が指定されていない限り 1 行になります。他のすべてのスタイル付きフィールドと同様に `base.Input` のフィールドを備えています。`ui.Field` は同じフィールドですが独自のサイズを持たず、ポインターやフォーカスに追従しない枠内に配置されます。`Background` に `core.Transparent`、`BorderWidth` に `core.Zero` を指定すると枠が消え、プレーンテキストのように見えながら編集できるテキストになります。
+`ui.Input` はプラットフォームのテキストフィールドです。`Value` と `OnChange` を使うと、テキストはアプリが持ちます。
 
 ```go preview=input/basic
 name := core.NewSignal(cx, "")
@@ -17,9 +17,7 @@ ui.Input{
 }
 ```
 
-## 制御と非制御
-
-`Value` を指定すると制御フィールドになり、アプリが値を保持して `OnChange` で更新します。`DefaultValue` を指定するとフィールド自身が値を保持します。制御フィールドは、値を `""` に設定することでクリアできます。
+`OnSubmit` は Return で実行されます。値を `""` にするとフィールドが空になります。
 
 ```go preview=input/submit
 draft := core.NewSignal(cx, "")
@@ -27,24 +25,24 @@ ui.Input{Value: draft.Get, OnChange: draft.Set, Placeholder: "New task",
 	OnSubmit: func(string) { add(); draft.Set("") }}
 ```
 
-## フィールド
+`Value` の代わりに `DefaultValue` を使うと、フィールドが自分でテキストを持ちます。
 
-`Multiline` はテキストを折り返し、スタイルで `Height` や `MinHeight` が指定されていない限り 3 行分の高さから始まってテキストに合わせて伸びます。`Masked` は文字を伏せ字にし、`Readonly` はテキストの選択やコピーを許可したまま編集を防ぎ、`Disabled` はフィールドを無効化し、`MaxLength` はユーザーが入力できる UTF-16 単位数の上限を設定します。`Placeholder` は `PlaceholderFunc` を使って関数として指定することもできます。
+## オプション
+
+- `Multiline` は折り返して伸び、`Masked` は文字を隠します。
+- `Readonly` は選択できるが編集できず、`Disabled` は無効にします。
+- `MaxLength` は長さを制限します。
+- `KeyboardType`、`ReturnKeyType`、`AutoComplete` はスマートフォンのキーボードと自動入力を調整します。
+- `InputSource` はフォーカス中にキーボードレイアウトを切り替えます。コード用のフィールドを英字にするなどです。
 
 ```go
 ui.Input{Masked: true, Value: password.Get, OnChange: password.Set,
 	AutoComplete: core.AutoCompletePassword}
 ```
 
-`KeyboardType` はソフトウェアキーボードの種類（`KeyboardEmail`、`KeyboardNumber`、`KeyboardURL` など）を選び、`ReturnKeyType` は Return キーのラベルを設定し、`SubmitBehavior` は Return キーで送信するか複数行の改行を挿入するかを決めます。`AutoCapitalize`、`NoAutoCorrect`、`AutoComplete` はシステムによる入力補助を調整します。
+## スタイル
 
-`InputSource` はフィールドにフォーカスがある間だけキーボードの入力ソースを切り替え、`KeepInputSource` が指定されていない限りフォーカスが外れるとユーザーの元の入力ソースに戻します。たとえば macOS で `"com.apple.keylayout.ABC"` を指定すると、コードやコマンド用のフィールドを英語入力に保てます。ID はプラットフォーム固有のもので、Windows では `"00000409"` のようなキーボードレイアウト ID、Linux では Fcitx 5 または IBus のインプットメソッドになります。有効化されていない入力ソースや、スマートフォンおよび Web では何も変わりません。
-
-```go
-ui.Input{Placeholder: "Bundle ID", InputSource: "com.apple.keylayout.ABC"}
-```
-
-`Style` はフィールドの見た目に対して上書きマージされ、`StyleFunc` はさらにその上にマージされます。高さ、パディング、フォント、色など指定された項目だけが `ui` のものを置き換え、残りはそのまま維持されます。どちらにも `BorderColor` や `Hover` が設定されていない限り、枠線はポインターが乗ると暗くなり、フォーカス中はアクセントカラーになります。ゼロ値の `Padding` は `ui` のパディングを残しますが、明示的に設定される長さである `core.Zero` を使うと取り除くことができます（`Padding: core.All(core.Zero)`）。
+`Style` は設定したもの（高さ、フォント、色）だけを置き換えます。`ui.Field` は枠のないフィールドで、普通の文字に見えて編集できます。
 
 ```go
 ui.Input{Placeholder: "Filter", Style: core.Style{Height: core.Pt(ui.SizeSmall.Height()), FontSize: 12}}
@@ -54,7 +52,7 @@ ui.Field{DefaultValue: "Untitled", Style: core.Style{FontSize: 24, FontWeight: u
 
 ## フォーカスとイベント
 
-`Ref` はフィールドにフォーカスを当てたり外したりします。`OnFocus` と `OnBlur` はフォーカスを、`OnSelectionChange` と `OnCaretMove` は選択範囲とキャレットを、`OnKeyPress` は入力された各キーを、`OnPaste` はペーストされた内容を、`OnCompositionChange` はインプットメソッドの変換状態を追跡します。
+`Ref` でフィールドにフォーカスし、外します。`OnFocus`、`OnBlur`、`OnKeyPress`、`OnPaste`、`OnSelectionChange` でユーザーの操作を追跡します。
 
 ```go
 email := &core.Ref{}
@@ -62,11 +60,11 @@ ui.Input{Ref: email, Placeholder: "you@example.com"}
 email.Focus()
 ```
 
-スマートフォンの画面下部はソフトウェアキーボードに隠れます。コンテンツの下側のパディングまたはマージンに `core.EnvKeyboard` を指定すると、コンテンツがキーボードの上に保たれ、キーボードに合わせてアニメーション移動します。`cx.DismissKeyboard()` はキーボードを閉じ、`cx.Env().KeyboardHeight()` はキーボードの高さを読み取ります。
+`core.EnvKeyboard` で内容をスマートフォンのキーボードの上に保ちます（[フォーム](../forms.md#フォーカスとキーボード)）。
 
-## バリデーション
+## 検証
 
-ルールはアプリ側が管理します。シグナルがエラーを保持し、`OnBlur` または `OnSubmit` でそれを設定し、フィールドの下のメッセージで表示します（[フォーム](../forms.md#バリデーション)）。
+ルールはアプリが決めます（[フォーム](../forms.md#検証)）。
 
 ```go preview=input/validation
 err := core.NewSignal(cx, "")
@@ -85,15 +83,4 @@ core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
 
 ## アクセシビリティ
 
-フィールドは `RoleTextField`（または `Role` で検索ボックスを指定した場合は `RoleSearchField`）を報告し、`Label` を読み上げます。`Placeholder` はラベルではないため、目に見えるラベルがないフィールドには `Label` を指定してください。`Readonly` と `Disabled` も報告され、`OnSubmit` はキーボードのアクションになります。単一行、伏せ字（masked）、および複数行のフィールドは、macOS、iOS、Linux において現在の `Placeholder` をネイティブのアクセシビリティ用プレースホルダーまたはヒントとして公開し、複数行フィールドで描画されるプレースホルダーラベルのために 2 つ目のフォーカス停止点を作ることなく更新およびクリアします。
-
-## プラットフォーム
-
-iOS、Android、Windows、Linux では各プラットフォームのネイティブフィールドを使用し、Web では `<input>` または `<textarea>` を使用します。ソフトウェアキーボード、自動入力、インプットメソッド、テキストの方向はプラットフォームのものを使います。フォーカスと文字入力はすべてのターゲットで同じ方法でテストされています。
-
-## 関連
-
-- [フォーム](../forms.md): フィールド、バリデーション、選択肢、キーボード。
-- [アクセシビリティ](../accessibility.md): ラベルとフォーカス。
-- [レイアウト](../layout.md): コンテンツをキーボードの上に保つ。
-- ギャラリーの Input と Form ページ。
+見えるラベルのないフィールドには `Label` を付けてください。プレースホルダーはラベルではありません。

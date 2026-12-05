@@ -1,27 +1,28 @@
 ---
 title: Testen
-description: Eine App so testen, wie Nutzerinnen und Nutzer sie verwenden – headless oder in einem nativen Fenster.
+description: Eine App so testen, wie ein Nutzer sie verwendet, ohne Fenster oder in einem nativen Fenster.
 group: Toolchain
-order: 21
+order: 56
 ---
 
 ## Ein Test
 
-`nsgotest` startet die App ohne Fenster. Ein Test sucht Steuerelemente anhand ihres Texts oder ihrer Rolle und bedient sie so, wie es Nutzerinnen und Nutzer tun würden:
+`nsgotest` startet die App ohne Fenster. Ein Test findet Steuerelemente über Text, Rolle oder Test-ID und bedient sie wie ein Mensch:
 
 ```go
 func TestMain(m *testing.M) { nsgotest.Main(m) }
 
 func TestPress(t *testing.T) {
 	app := nsgotest.Start(t, Root)
+	before := app.Find("id:presses").Text
 	app.Press("text:Press me")
-	app.Find("text:Pressed 1 times")
+	if after := app.Find("id:presses").Text; after == before {
+		t.Fatalf("a press left the count at %q", after)
+	}
 }
 ```
 
-`TestMain` übergibt der Plattform den Hauptthread, wenn die Tests auf einer Zielplattform ausgeführt werden.
-
-Wenn ein Paket prozessweites Setup und Teardown benötigt, legen Sie beides in `MainFunc` um `m.Run` herum; verzögertes Aufräumen (`defer`) läuft, bevor der Testprozess endet:
+`TestMain` muss `nsgotest.Main` aufrufen, wodurch dieselben Tests auf echten Plattformen laufen können. Für Auf- und Abbau rund um die Tests nutze `MainFunc`:
 
 ```go
 func TestMain(m *testing.M) {
@@ -33,160 +34,104 @@ func TestMain(m *testing.M) {
 }
 ```
 
-`Main(m)` ist die einzeilige Form von `MainFunc(m.Run)`. Eine Zielplattform führt jeden Test in einem eigenen Prozess aus, sodass dieses Setup und Teardown einmal pro Testprozess laufen.
+Eine App, die mit einer Funktion gestartet wird, `nsgo.Run(func(app *core.Scope) {...})`, testest du mit `nsgotest.StartApp`. Ein Agent kann auch [einen Test für dich aufzeichnen](debugging.md#einen-test-aufzeichnen).
 
-Eine App, die über ihre Funktion `nsgo.Run(func(app *core.Scope) {...})` ausgeführt wird, wird mit `nsgotest.StartApp(t, fn)` getestet; dies führt die Funktion wie `Run` einmal im eigenen Scope der App aus, sodass ihr Anwendungsmenü und ihre Quit-Handler erhalten bleiben. Mit einem Desktop-`nsgotest.Environment` erscheint die Haupt-View der App in ihrem Hauptfenster dort, wo `nsgo.Run` eines öffnet: unter macOS sowie unter Windows und Linux bei einer App-Funktion. Dort funktionieren `desktop.CurrentWindow` und `OnClosing`; `app.CloseWindow()` sendet die Anfrage der Schließen-Schaltfläche des Fensters und meldet, ob es geschlossen wurde, und ein Handler allein wird getestet, indem man ihn aufruft und `WindowClosing.Canceled()` bzw. `QuitRequest.Canceled()` für `OnQuitRequest` ausliest. `app.RequestQuit(false)` sendet eine Beendigungsanfrage durch Nutzende und `app.RequestQuit(true)` ein erzwungenes Beenden, etwa bei einer Abmeldung. Beide funktionieren headless sowie unter macOS, Windows und Linux und zählen eine genehmigte Anfrage in `app.Quits`. Schritte auf `app` wirken auf das Hauptfenster. `app.Opened` listet die von der App geöffneten Fenster, Panels und Tray-Views so auf, wie sie angefordert wurden – darunter `Transparent` und `SkipTaskbar` – und `app.Window` die Anfragen des Hauptfensters als `nsgotest.WindowRequest`-Werte. Verwenden Sie `nsgotest.WindowSetConstraints` und das Feld `Constraints` der Anfrage, um eine Größenbegrenzung zu prüfen. Headless zeichnet `app.Shares` Share-Anfragen als `nsgotest.Share`-Werte mit den Dateien, dem Text und dem Anker auf. `app.DropFiles` kann ein beliebiges Element innerhalb einer Drop-Zone benennen: Die nächstgelegene umschließende View mit `OnFileDrop` nimmt die Dateien entgegen. `app.OpenLinks("myapp://settings")` stellt eigene Links der App in Headless-Tests sowie auf den Zielplattformen iOS und Android an `desktop.OnOpenLinks` oder `mobile.OnOpenLinks` zu. `app.ReceiveShare(mobile.SharedItem{Text: "https://example.com", MIME: "text/plain"})` stellt einen geteilten Inhalt in Headless-Tests sowie auf den Zielplattformen iOS und Android an `mobile.OnShared` zu. Das `Bounds()` einer View ist ihr Rahmen in den Punkten des Fensters, so wie `Ref.Bounds` ihn meldet. Das `Image.Source` einer Bild-View ist die Quelle, die die View anzeigt, sodass `app.Find("id:video").Image.Source.Version` und ihr `Pixels.Rect` angeben, welches Pixel-Frame sie erreicht hat und in welcher Größe. Headless schaltet `app.Press` den Systemschalter (`ui.SwitchSystem`) wie auf einer Zielplattform um, und `app.Emit("id:switch", "change", true)` meldet einen Wert direkt. `app.Navigate` und `app.PostMessage` erreichen eine gemountete, aber ausgeblendete Web-View, während sie weiter lädt. `View.Web` enthält einen `nsgotest.WebConfig`-Schnappschuss von Quelle, Einstellungen und Navigationsrichtlinie der Web-View. `View.WebCommands` zeichnet Befehle auf, die die App an die Web-View gesendet hat. Vergleichen Sie ihr `Command` mit Werten wie `nsgotest.WebLoad` oder `nsgotest.WebSendInput`.
+## Views finden
 
-Gemountete Bild-, Eingabe-, Modal-, Bildschirm-, Scroll-, Video- und Bild-in-Bild-Einstellungen verwenden Konfigurationsdatensätze von `nsgotest`. `View.Sticky` enthält `nsgotest.StickyCell`-Werte. Image-Variant-Maps und Scroll-Listen werden kopiert, sobald das Modell einen Batch empfängt.
+| Selektor | Findet |
+| --- | --- |
+| `text:Save` | Eine View, die diesen Text zeigt |
+| `id:save` | Die `TestID` einer View |
+| `role:header Inbox` | Eine Rolle, mit Namen |
+| `label:Delete` | Ein barrierefreies Label |
+| `id:list >> text:Milk` | Einen Treffer innerhalb eines anderen |
 
-Verwenden Sie `app.Surfaces()`, um die offenen Fenster, Panels und Tray-Views in Öffnungsreihenfolge aufzulisten, mit dem Hauptfenster an erster Stelle. `app.Surface("title:Settings")`, `app.Surface("id:settings-root")` und `app.Surface("index:1")` wählen eines anhand seines aktuellen Titels, der Test-ID seiner Wurzel-View oder seiner Position in dieser Liste aus. Ein Selektor muss genau eine offene Oberfläche treffen.
+`app.Find` gibt den einen Treffer zurück, `app.Exists` prüft, und `app.Texts` listet Text.
 
-Auf den Zielplattformen macOS, Windows und Linux liest `app.Surface("id:palette").WindowState()` nach dem Einschwingen auf dem UI-Thread des tatsächlichen nativen Fensters dessen `Frame`, `Visible` und `Focused` aus. Vergleichen Sie das Panel mit dem ursprünglichen Fenster, um zu prüfen, ob das Anzeigen eines `NoActivate`-Panels den Tastaturfokus dort belassen hat, wo er war. `Frame.Move` ist false, wenn die native Position nicht verfügbar ist, wie unter Wayland. Headless-Tests und andere Zielplattformen überspringen diesen Schritt; er ersetzt niemals die von der App angeforderte Position oder den Fokus.
+## Schritte
 
-Eine Oberfläche besitzt die View-Abfragen, Eingabe- und Gestenschritte, Medienberichte, Aufnahmen, Größenänderungen und Warte-Schritte von `App`: zum Beispiel `Exists`, `Texts`, `Enabled`, `Clear`, `Focus`, `Hover`, `RightClick`, `DropFiles`, `Resize` und `Settle`. Sie wählen dieses Fenster aus und verwenden dasselbe `App`-Verhalten wieder; Warte-Schritte und Aktionsschritte lassen die gesamte App zur Ruhe kommen. `Post` reiht Graph-Arbeit über die ursprüngliche App in die Warteschlange ein und prüft vor der Ausführung, ob die ausgewählte Oberfläche noch geöffnet ist. Belassen Sie app-weite Uhren, Service-Fixtures, Menüs und Alert-Antworten auf der ursprünglichen `App`.
+- **Drücken und tippen**: `Press`, `DoublePress`, `LongPress`, `Type`, `Clear`, `Key("mod+a")`.
+- **Zeiger**: `Hover`, `RightClick`, `Drag`, `DragTo`, `Pan`, `Pinch`, `Scroll`, `ScrollIntoView`.
+- **Fokus**: `Focus`, dann `Key("Return")`.
+- **Menüs und Hinweise**: `ChooseMenu`, `ChoosePopup`; `Alerts()` listet Hinweise und `Answer` wählt eine Aktion. Ein unbeantworteter Hinweis bekommt seine Abbrechen-Aktion.
+- **Fenster**: `Surfaces()` listet Fenster, Panels und Tray-Icons; `Surface("title:Settings")` handelt auf einem. `CloseWindow` und `RequestQuit` testen das Schließen.
+- **System**: `OpenLinks`, `ReceiveShare`, `DropFiles`, `DragFilesOut` und die Anfragen der App, etwa `app.Shares`.
+- **Gamecontroller**: `ConnectGamepad`, `SetGamepadButton` und `SetGamepadAxis`.
+- **Von der Seite der App**: `app.Post(fn)` führt Code auf der Goroutine der App aus.
 
-`Config` gibt Öffnungsoptionen als `nsgotest.SurfaceConfig` zurück, die ebenfalls in `app.Opened` festgehalten sind. `Screenshot`, `CapturePNG` und `Capture` nehmen diese Oberfläche auf einer nativen Zielplattform auf. `Close` bittet das zugehörige Fenster über `OnClosing` um das Schließen und meldet, ob es geschlossen wurde. Geschlossene Handles lassen Abfragen, Schritte und eingereihte Posts fehlschlagen und fallen aus der Oberflächenliste heraus; das Schließen eines Elternfensters schließt auch dessen Kindfenster. Dieselben Schritte funktionieren headless und auf den Test-Hosts für macOS, Windows und Linux mit der jeweils üblichen Zielplattform-Unterstützung jedes Schritts. Zielplattformen mit nur einer Oberfläche führen ausschließlich ihre Hauptoberfläche auf.
+Jeder Schritt wartet, bis die App zur Ruhe kommt und ihre Animationen enden.
 
-`app.Menu`, `app.DockMenu` und `app.PopupMenu` stellen `nsgotest.MenuItem`-Schnappschüsse mit Labels, Rollen, Aktivierungszustand und verschachtelten Einträgen bereit. Verwenden Sie den entsprechenden Auswahl-Schritt mit einem Pfad aus Labels, um einen Eintrag aufzurufen.
+### Attrappen
 
-`app.ClickTray("index:0", core.MouseButtonLeft)` oder `app.ClickTray("title:Tools", core.MouseButtonRight)` meldet einen Klick auf ein aktives Tray-Symbol in einem Headless-Desktop-Test. `ClickTrayIndex` und `ClickTrayTitle` sind Komfortfunktionen. Übergeben Sie hinter der Maustaste einen `core.Bounds`-Wert, wenn der Test ein von der Plattform gemeldetes Symbol-Rechteck nachbilden soll. Ohne ihn ist `Tray.ClickBounds` nicht verfügbar. Ein Tray-Menü steht danach für `ChoosePopup` zur Verfügung.
-
-`Drag` bricht den Druck unter dem Zeiger ab, sobald er sich mehr als 8 Punkte von der Stelle wegbewegt, an der er gedrückt wurde. Dieselbe Regel gilt für das Web, sodass ein Ziehvorgang, der zu seiner Ausgangs-View zurückkehrt, kein `OnPress` auslöst. `app.DragTo("id:source", "id:target")` zieht über den normalen Touch-Responder zwischen den Mittelpunkten der Views; eine ausgewählte Oberfläche besitzt ebenfalls `DragTo`. Halten Sie beide Views sichtbar: Der Schritt scrollt während des Ziehens nicht und ruft keinen Drop-Handler direkt auf. Siehe [Drag and Drop](drag-drop.md).
-
-`app.KeyCommands()` listet die betitelten Tastaturkürzel auf, die beim aktuellen Fokus und den sichtbaren Views auslösen können. Es meldet Taste, Titel und Gruppe headless und auf einer Zielplattform.
-
-`app.PressWith("id:row", core.Modifiers{Shift: true})` hält Modifikatortasten für einen Druck gedrückt; `PressAtWith(selector, core.Point{X: 20, Y: 10}, mods)` drückt auf einen Punkt innerhalb der View. `Shift`, `Control`, `Alt` und `Platform` (Befehlstaste unter Apple, die Windows-/Super-Taste anderswo) erreichen `OnPressDown`, `OnPressUp` und `OnPress` headless sowie über native Eingaben der Zielplattform. Native Plattformkonventionen gelten weiterhin: Chrome unter macOS wandelt Control-Klick in ein Kontextmenü um. Ein späteres `Press` oder `PressAt` hat keine Modifikatoren. watchOS lehnt modifizierte Drücke ab, da es keine Modifikatortasten-Eingabe kennt.
-
-Schritte auf Zielplattformen scrollen ein Steuerelement über native Leisten hinaus in den sichtbaren Bereich, die einen Viewport-Rand verdecken, und berücksichtigen dabei verschachtelte Viewports und Scroll-Achsen. `PressAt` verwendet Punkte im Viewport der genannten View. Zeiger-Targeting, Sichtbarkeit und Scroll-Grenzen berücksichtigen den Zoom von Scroll-Inhalten – einschließlich verschachtelter oder gebrochener Skalierungsfaktoren – headless und im Zielplattform-Modell. Das `Bounds()` einer View behält ihren Layout-Rahmen vor Transformationen bei, genau wie `Ref.Bounds`.
-
-Nachdem die App den Zeiger gesperrt hat, sendet `app.PointerDelta(dx, dy)` relative Bewegungen an die gesperrte View. Headless-Tests aktivieren dies mit `nsgotest.Environment(core.Environment{CanLockPointer: true})`. Escape hebt die Sperre sowohl in Headless- als auch in Zielplattform-Tests auf.
-
-Ein Druck kann ein Textfeld direkt benennen. Headless und auf jeder Zielplattform lässt sich `app.Find("id:field").Focused` unmittelbar nach dem Druck auslesen, auch wenn der Handler der gedrückten View das Feld fokussiert.
-
-`app.SelectTab("id:tabs", 1)` wählt den zweiten Eintrag einer gemounteten `mobile.TabBar` aus. Es funktioniert headless mit einem iOS- oder Android-`Environment` und verwendet auf den Zielplattformen iOS und Android die native Tab-Leiste. Der Index beginnt bei null und muss einem vorhandenen Eintrag entsprechen. Verwenden Sie dies für Smartphone-Navigation; `Emit` meldet Modell-Ereignisse und läuft nur headless.
-
-`app.Focus(selector)` erreicht ein Textfeld wie ein Antippen sowie – in einem Desktop- oder Web-`Environment` oder auf diesen Zielplattformen – eine drückbare oder `Focusable`-View über Tab, sodass ein nachfolgendes `app.Key("Return")` sie drückt. Ein von der App aufgerufenes `Ref.Focus()` fokussiert aktivierte drückbare oder `Focusable`-Views auch auf Android, iPhone und iPad, ohne eine Bildschirmtastatur einzublenden; verwenden Sie in einem nativen Mobiltest `app.Post(ref.Focus)` und warten Sie auf den Fokus. Auf mobilen Zielplattformen folgen Fokus-Zusicherungen nativen Fokus-Meldungen, sodass eine abgelehnte Anfrage nicht durch das Headless-Modell hindurchrutschen kann. Der Schritt `app.Focus` nutzt für gewöhnliche Views auf Desktop- und Web-Zielplattformen weiterhin Tab. Eine drückbare View besitzt mindestens eines von `OnPress`, `OnPressDown`, `OnPressUp` oder `OnLongPress`, wie auf den Plattformen; Return oder die Leertaste darauf sendet die Down-, Up- und Press-Ereignisse, die sie verarbeitet, sodass eine View mit ausschließlich `OnLongPress` zwar den Fokus annimmt, aber von keiner Taste gedrückt wird.
-
-Headless-Läufe verwenden standardmäßig das Smartphone-Idiom, unabhängig davon, welche Zielplattformen das Projekt hat, sodass `cx.Env().Desktop()` false ist und Hover-Tooltips nie angezeigt werden. Übergeben Sie `nsgotest.Idiom(core.IdiomDesktop)`, um eine Desktop-Darstellung zu testen, wobei der Rest der Umgebung – einschließlich einer `Environment`-Option – erhalten bleibt. Der Tastaturfokus richtet sich nach dem Betriebssystem der Umgebung, nicht nach ihrem Idiom.
-
-Bei Tests auf der Zielplattform macOS ignoriert das Testfenster die Bildschirmgrößen-Beschränkung von AppKit, sodass `nsgotest.Size` und `Resize` die angeforderte Inhaltsgröße selbst dann beibehalten, wenn sie höher als der sichtbare Bildschirm ist. Unter iOS und tvOS ändert `app.Resize(width, height)` die Größe des `UIWindow` des Test-Hosts und wartet auf das native Layout; jeder Test beginnt mit der Größe seiner Szene. Dies prüft Inhalte bei unterschiedlichen Viewport-Größen, ordnet aber keine Split-View-, Slide-Over- oder Stage-Manager-Fenster an. Live-Automatisierung folgt der Größe der laufenden Szene und lehnt `Resize` ab.
-
-Auf einer echten Zielplattform fixiert `nsgotest.Environment` das Erscheinungsbild, die Locale, die Textgröße, reduzierte Bewegung, erhöhten Kontrast, zeitgesteuerte Haptik-Unterstützung, den thermischen Zustand, den Stromsparmodus, den Startgrund bei Anmeldung, die im Vordergrund befindliche Anwendung sowie ob die Plattform ihr folgt, und den Namen sowie das Modell des Geräts. Setzen Sie `Displays` mit `DisplayID`, um die Display-Liste und das aktuelle Display des Fensters einschließlich seiner Bildwiederholrate festzulegen. Der Rest bleibt der der Zielplattform selbst: ihr Betriebssystem, ihr Idiom, der sichere Bereich und die Höhen der System-Header. Ein `Environment` mit `core.OSWindows` sorgt daher nicht dafür, dass `go tool nsgo test -target macos` die App wie unter Windows anordnet; führen Sie diesen Test headless aus, wo das gesamte `Environment` gilt, oder mit `-target windows`. Ebenso gilt `nsgotest.Idiom` nur headless. `nsgotest.Size` legt die Größe des Testfensters unter macOS, Windows, Linux und im Web fest; Android, iOS, tvOS und watchOS behalten den Bildschirm des Geräts bei. Mit `-target macos` öffnet die App ihre Fenster ohne `Environment` genauso wie `nsgo.Run`: Eine Wurzel-View oder die von `SetMainView` gesetzte View erscheint im Hauptfenster, wo `desktop.CurrentWindow` und `OnClosing` funktionieren; es öffnet mit 480 mal 640 Punkten, sofern `nsgotest.Size` keine andere Größe angibt, und Schritte wirken wie headless darauf. Wird es über seine Schließen-Schaltfläche oder das Tastenkürzel eines Schließen-Eintrags geschlossen, werden seine `OnClosing`-Handler gefragt; sobald es geschlossen ist, bleibt keine View für weitere Aktionen übrig, und ein Beenden, das die App beim Schließen ihres letzten Fensters anfordert, wird in `app.Quits` gezählt, statt den Test zu beenden.
-
-`app.Key("mod+a")` wählt den Text des fokussierten Felds aus, und `mod+c`, `mod+x` sowie `mod+v` kopieren, schneiden aus und fügen über `app.Clipboard` ein, wenn keine Tastenbindung die Taste entgegennimmt und kein Eintrag im Anwendungsmenü sie als Tastenkürzel hat. In einem macOS-, Windows- oder Linux-`Environment` wählt eine Taste, die von keiner Bindung, keiner fokussierten View und keinem Feld entgegengenommen wird, den aktivierten Eintrag im Anwendungsmenü aus, dessen Tastenkürzel sie ist, sodass `app.Key("mod+r")` testet, ob das Kürzel eines Menüs seinen Eintrag erreicht: Ein deaktivierter Eintrag nimmt nichts entgegen, und solange ein Feld den Fokus hat, nimmt ein `NotInText`-Eintrag nichts entgegen und hält seine Taste von nachfolgenden Einträgen fern; unter Linux nimmt kein Eintrag eine Taste entgegen, die ohne Control, Alt oder die Logo-Taste gedrückt wurde. Headless führt ein Eintrag mit einer Standardrolle und ohne `OnSelect`, der über `app.ChooseMenu` oder sein Tastenkürzel gewählt wird, das aus, was die Desktop-Systeme damit tun: Schließen schließt das Hauptfenster über seine `OnClosing`-Handler, Beenden fragt die `OnQuitRequest`-Handler und eine genehmigte Anfrage zählt in `app.Quits`, Minimieren, Zoomen und Vollbild umschalten ändern den Zustand des Hauptfensters, den seine Umgebung meldet, während die übrigen Fenster der App unverändert bleiben (`app.SetWindowEnvironment` ändert den Zustand eines beliebigen Fensters), und die Bearbeitungsrollen wirken auf das fokussierte Feld. Jede andere Rolle – sowie Rückgängig oder Wiederherstellen in einem Feld – lässt den Schritt fehlschlagen, anstatt seine Taste zu verschlucken; mit `-target` überspringt ein solcher Eintrag den Test. Headless, auf Desktop-Zielplattformen und im Web nimmt eine `KeyAlways`-Bindung Return, Backspace und Alles-auswählen entgegen, bevor das Feld handelt; `KeyAuto` und `KeyNotEditing` überlassen sie dem fokussierten Feld. Die Test-Hosts für Android und iOS geben `KeyAlways`-Bindungen bei Backspace und Alles-auswählen Vorrang; Android-Control-Tastenkürzel erreichen anschließend die native Bearbeitung, und iOS leitet ungebundene Tasten über seine Bildschirmtastatur weiter. Die Software-Eingabetaste unter iOS gibt die Taste noch nicht zuerst an die Keymap ([#1351](https://github.com/nsgo-dev/nsgo/issues/1351)). Das `OnKeyDown` einer fokussierten View erhält `app.Key` zuerst – einschließlich eines einzelnen Modifikators (`app.Key("shift")`) –, und eine von ihr verbrauchte Taste erreicht keine Bindung, headless sowie auf Desktop- und Web-Zielplattformen. `app.Key` ist ein vollständiger Tastendruck, sodass das `OnKeyUp` der View die Taste danach beim Loslassen erhält. `app.KeyDown` und `app.KeyUp` drücken eine einzelne Taste und lassen sie getrennt los, niemals als Akkord: Ein durch `KeyDown` gehaltener Modifikator verbindet sich mit jeder nachfolgenden Taste bis zu seinem `KeyUp`, sodass `app.KeyDown("shift")` gefolgt von `app.Key("a")` Shift+A drückt und `KeyUp` einer nicht gehaltenen Taste den Schritt fehlschlagen lässt. Tasten, die am Testende noch gehalten werden, werden dann losgelassen – mit `-target` über die Plattform –, sodass die View, die das Herunterdrücken erhalten hat, auch das Loslassen erhält und keine Taste bis in den nächsten Test gehalten bleibt. `core.KeysDown` und `KeyHeld` lesen aus, was sie gedrückt halten. Mit `-target` überspringt watchOS einen Test, der sie verwendet. `app.MouseDown`, `app.MouseDownAt`, `app.MouseDownWith`, `app.MouseDownAtWith` und ihre `MouseUp`-Gegenstücke drücken und lösen jede der fünf Maustasten (`core.MouseButtonLeft` bis `core.MouseButtonForward`) und aktualisieren `core.MouseButtonsDown` und `core.MouseButtonHeld`; `app.BlurWindow()` simuliert einen Fokusverlust des Fensters und setzt alle gehaltenen Tasten und Maustasten zurück.
-
-`KeyDown` und `KeyUp` steuern auch den nativen Hardware-Tastenpfad von Android und die Go-Tastenbrücke von HarmonyOS an. Auf Android sowie auf explizit fokussierten iPhone-/iPad-Views läuft `OnKeyDown` vor Bindungen und nativer Aktivierung; verbrauchte Tastendrücke erhalten dennoch `OnKeyUp`, das Loslassen bleibt bei der ursprünglichen View, und `core.KeysDown` verfolgt gehaltene Tasten außerhalb nativer Editoren. Androids asynchrone Verbrauchsantwort hält die Oberfläche reaktionsfähig; Fokusverlust, Teardown oder eine nach zwei Sekunden ausbleibende Antwort löschen ausstehende Tasten, ohne deren native Aktionen erneut abzuspielen. HarmonyOS verfolgt gemeldete Tasten und kann Go-Bindungen unterdrücken, aber seinem Host fehlt noch ein nativer Fokus für einfache Views und er kann nach der Rückkehr aus seiner asynchronen Brücke keine ArkUI-Aktion unterdrücken.
-
-`app.KeyCode("KeyW")` drückt eine physische Tastenposition, und `KeyCodeDown` sowie `KeyCodeUp` halten und lösen sie getrennt. Setzen Sie in einem Headless-Test `core.Environment.KeyCodeNames`, zum Beispiel `map[string]string{"KeyW": "z"}`, um eine andere Tastaturbelegung zu testen; nicht angegebene Positionen nutzen die US-Belegung. Mit `-target` trägt das eigene Tastenereignis der Plattform die Position, etwa ihren Scan-Code oder Key-Code, sodass ein rechter Modifikator oder eine Ziffer auf dem Ziffernblock getrennt vom linken Modifikator bzw. der Ziffernreihe ausgelesen wird. Unter macOS, Windows, Linux und im Web benennt die aktuelle Tastaturbelegung der Plattform die Taste, sodass `KeyW` bei AZERTY `z` ist; iOS, Android und HarmonyOS melden die Taste, die das US-Layout dort vorsieht. Ein Modifikator, der sowohl über `KeyDown` als auch über `KeyCodeDown` gehalten wird, bleibt gedrückt, bis beide ihn loslassen. Eine Zielplattform, die keine Position drücken kann, wie watchOS, überspringt den Test.
-
-Mit `-target` verschiebt `app.Select(selector, start, end)` die Auswahl des nativen Felds. Offsets sind UTF-16-Einheiten, die auf den Text begrenzt und bei umgekehrter Reihenfolge sortiert werden. iOS und Android nutzen ihre nativen Texteingabe-APIs; HarmonyOS verwendet den Controller des Felds und wartet auf dessen Auswahl-Callback. `OnSelectionChange` läuft normal ab, und das Testmodell liest den tatsächlichen Bereich auch ohne diesen Callback aus. macOS, Windows, Linux und das Web nutzen Alles-auswählen und Bearbeitungspfeile, sodass eine Bindung oder ein Eintrag im Anwendungsmenü, die diese Tasten entgegennehmen, sie dem Schritt entziehen. Tippen und native Zwischenablage-Bearbeitungen wirken anschließend auf den ausgewählten Bereich; das Test-Tippen von HarmonyOS ersetzt dessen gemeldeten nativen Bereich, während sein Test-Host noch keine nativen Zwischenablage-Tasten ansteuert.
-
-Headless-Tests für Linux und Android können die an das Installationsprogramm übergebenen Paketpfade in `app.Installs` prüfen. Setzen Sie `app.InstallPackage`, um einen Fehler vom simulierten Installationsprogramm zurückzugeben.
-
-`app.DoublePress(selector)` sendet zwei Drücke in einem Schritt, sodass die Plattform einen Doppelklick oder ein doppeltes Antippen zählen kann. `app.Pan` nutzt die Zieheingabe der Zielplattform, wobei jeder Versatz relativ zum Startpunkt ist. `app.Pinch` funktioniert headless und steuert den Gestenpfad der Plattform unter macOS, im iOS-Simulator, auf Android und im Web an. Im iOS-Simulator legt jeder Skalierungsfaktor den Abstand zwischen zwei Berührungen fest, und UIKit beginnt mit der Meldung, sobald sie die Erkennungsschwelle überschreiten. Unter Android spreizen sich die Berührungen zunächst weit genug, um den nativen Erkenner zu starten, und bewegen sich dann durch die angeforderten Skalierungsfaktoren. Auf einer Zielplattform ohne Pinch-Eingabe überspringt das Erreichen von `Pinch` den Rest des Tests und meldet, welcher Zielplattform die Unterstützung fehlte.
-
-`app.Orientation` enthält die aktive `Scope.RequestOrientation`-Maske. Sie ist null, wenn die App ihre reguläre Ausrichtungsrichtlinie verwendet.
-
-`app.NowPlaying()` gibt die letzte System-Medienveröffentlichung der App zurück, oder nil, nachdem sie gelöscht wurde. `app.MediaCommand(core.MediaCommand{Kind: core.MediaSeek, Position: 30 * time.Second})` sendet einen Befehl über die Veröffentlichung an ihren aktiven Handler. Verwenden Sie `nsgotest.Environment(core.Environment{NowPlaying: true})` headless oder führen Sie den Test auf der Zielplattform macOS aus.
-
-## Zeichnungen ohne Fenster
-
-Unter macOS liefert `nsgotest.PlatformTextEngine()` Headless-Tests CoreText-Metriken. Übergeben Sie sie über `nsgotest.TextEngine`; anderswo gibt sie nil zurück, und das Modell behält seine angenäherten Metriken bei. Registrieren Sie Schrift-Bytes vor dem Starten der App mit `nsgotest.RegisterFont`.
-
-`nsgotest.Render(app.Find("id:score").Drawing, core.Size{Width: 600, Height: 800}, 2)` spielt das aufgezeichnete Canvas ohne Öffnen eines Fensters in ein eigenes `*image.RGBA` ab. Kodieren Sie es mit `image/png` oder vergleichen Sie seine Pixel. Die Größe wird in Punkten angegeben, die Skalierung in Pixeln pro Punkt, und die transparente Ausgabe ist auf 16 Mi Pixel begrenzt. Beide Werte müssen endlich und positiv sein. Bilder laden synchron mit einer Frist von 30 Sekunden; animierte Bilder verwenden ihr erstes Frame, und Fehler geben einen Error zurück. Lösen Sie Animations-Slots und View-Paints vor dem Rendern auf.
-
-Fensterloses Rendern und Schriftregistrierung unterstützen derzeit macOS. Andere Zielplattformen geben `nsgotest.ErrNoPlayer` zurück; `Screenshot` auf nativen Zielplattformen bleibt davon unabhängig verfügbar.
-
-`View.Style` zeichnet ein `nsgotest.ViewStyle` auf und `View.Animated` zeichnet `nsgotest.AnimatedValues` auf. `app.Animated(selector)` wendet gebundene Werte auf den aufgezeichneten Basis-Style an. Effekte und benutzerdefinierte Cursor behalten ihre App-Wert-Identitäten; `Radii`, `Rounded`, `Rim` und `Matrix` behalten dieselben Geometrierichtlinien.
-
-`app.Find(selector).Kind` ist ein `nsgotest.ViewKind`; vergleichen Sie es mit Konstanten wie `nsgotest.KindText`, `KindInput`, `KindCanvas` oder `KindGPU`, wenn ein Test die gemountete View-Form prüfen muss.
-
-Headless-GPU-Tests können `app.Surface("title:Inspector").GPUReadPixels("id:viewport")` für die Software-GPU-Pixel eines Fensters verwenden. `Surface.TriggerGPUDeviceLost` und `Surface.RestoreGPUDevice` simulieren Geräteverlust und Wiederherstellung in diesem Fenster unter Verwendung seines Pixelverhältnisses. Geräte und Readback-Callbacks bleiben selbst dann getrennt, wenn sich View-IDs über Fenster hinweg wiederholen; `app.GPUFrames()` zeichnet Einreichungen über die gesamte App auf. Diese Hilfsfunktionen arbeiten auf dem Headless-Software-GPU-Modell.
-
-`nsgotest.UpdaterState(core.UpdaterState{...})` initialisiert Updater-Fähigkeit und -Einstellungen vor dem ersten Render, headless und auf nativen Zielplattformen. Setzen Sie `app.Update`, um jedes Prüfergebnis bereitzustellen; Einstellungsänderungen werden modelliert, ohne einen Update-Feed zu kontaktieren.
-
-Headless-Tests prüfen `app.EditMenu` und `app.EditMenuItems()`, wählen eine angebotene Aktion mit `app.ChooseEditAction(core.EditCopy)` aus und schließen mit `app.CloseEditMenu()`. Einfügen verwendet die Zwischenablage des Tests. `app.LongPressAt(selector, point)` hält einen bestimmten Punkt gedrückt; headless löst `app.Touch(selector, point).Hold(duration)` einen langen Druck aus, bevor sich der Finger hebt, sodass ein anschließendes `Move` Auswahlbewegungen testen kann. Menü-Datensätze und Aktionsauswahl modellieren das Verhalten; verwenden Sie native Abnahmetests, um die Systemsymbolleiste zu überprüfen.
-
-`View.Props` ist ein `nsgotest.ViewProps`-Schnappschuss von Identität, Barrierefreiheitsnamen und -zuständen, Aktionen sowie Fokus- und Zeigereinstellungen. `HelpText`, `HasAction`, `ActionList` und `FocusStop` legen seine Richtlinien offen; Label-IDs, Aktionen und Ripple-Einstellungen werden aus den gemounteten Werten kopiert.
-
-## Widgets und Live-Aktivitäten
-
-`nsgotest.Widgets(true)` zeichnet auf, was die App mit `widget.Update` veröffentlicht. Lesen Sie die neueste Timeline für jede Art mit `app.Widgets()` aus. Ein Eintrag ohne Datum erhält die Wanduhrzeit der App. Verwenden Sie `nsgotest.Widgets(false)`, damit `widget.Available()` false wird und Updates `widget.ErrNoWidgets` zurückgeben.
-
-`nsgotest.LiveActivities(true)` zeichnet Starts, Updates, Alarme und Beendigungen auf. `app.LiveActivities()` gibt die Aktivitäten in Startreihenfolge zurück, samt ihren Inhaltsänderungen und etwaigen Endinhalten. Verwenden Sie `nsgotest.LiveActivities(false)`, damit Starts `widget.ErrActivitiesDisabled` zurückgeben. Diese Optionen übernehmen für den Test den jeweiligen prozessweiten Dienst, auch auf einer nativen Zielplattform. Führen Sie Tests, die diese Dienste aufrufen, sequenziell aus.
-
-Headless-Tests simulieren Gamecontroller mit `app.ConnectGamepad(id, name)`, `app.SetGamepadInfo(id, family, vendorID, productID, canRumble)`, `app.DisconnectGamepad(id)`, `app.SetGamepadButton(id, btn, value)` und `app.SetGamepadAxis(id, axis, value)`: Verbinden, Info-Updates und Trennen lassen die App einschwingen und rendern Scopes neu, die `gamepad.Pads` lesen, während Tasten- und Achsen-Updates beim nächsten Frame für `gamepad.State` wirksam werden. `app.GamepadRumbles()` und `app.LastGamepadRumble(id)` prüfen aufgezeichnete `gamepad.RumbleEvent`-Start- und -Stoppbefehle. Mit `-target` überspringen sie den Test.
-
-`app.FindMounted("id:tab-bar").TabBadge(index)` gibt das Text- oder Punkt-Badge eines nativen Tabs in Headless- und Zielplattform-Tests zurück. Auf einem gezeichneten `ui.TabShell`-Tab ist `Props.Value.Text` der für das Badge angesagte Wert.
-
-## Tests ausführen
-
-```sh
-go tool nsgo test
-```
-
-`test` gibt eine Zeile pro Test aus. `-run` wählt Tests wie bei `go test` aus, einschließlich Untertests wie `-run 'TestGallery/dark-home'`. Auf einer Zielplattform legt `-timeout` die Frist pro Test fest (standardmäßig drei Minuten; `0` deaktiviert sie), und das Ergebnis meldet, wenn diese Frist erreicht wird. Auf einem Simulator oder Smartphone beginnt die Frist eines Tests, dessen `TestMain` `nsgotest.Main` aufruft, beim Start des Test-Hosts, sodass ein langsamer App-Start nicht dagegen zählt; der Start hat eine eigene Grenze von fünf Minuten, deren Erreichen den Test als Start-Timeout fehlschlagen lässt. Ein Test, dessen Untertests alle übersprungen wurden, zählt als übersprungen. `-junit report.xml` schreibt einen JUnit-Bericht, der den Grund jedes Überspringens festhält, `-trace` gibt die Mount-Elemente und Commit-Zeiten jedes Schritts aus, und `-bench` führt stattdessen Benchmarks aus, eine Zeile pro Ergebnis. Headless-Läufe leiten Flags nach `--` an `go test` weiter; Läufe auf Zielplattformen akzeptieren die unten stehenden Laufzeit-Flags. Compilerfehler erscheinen selbst dann in der Konsole und im JUnit-Bericht, wenn ein Headless-Lauf seine Tests mit `-- -c` nur kompiliert.
-
-Wird ein Verzeichnis ohne `nsgo.yaml` angegeben, etwa eine Bibliothek oder das Wurzelverzeichnis des Moduls, erfasst `test` jedes Paket darunter; ein Verzeichnis kann wie bei Go-Mustern auch auf `/...` enden. Es akzeptiert ein Verzeichnis und bricht bei einem zweiten mit einem Fehler ab: Um mehrere zu testen, geben Sie ein übergeordnetes Verzeichnis an oder führen Sie den Befehl für jedes einzeln aus. `go tool nsgo check` nimmt Pakete auf dieselbe Weise entgegen und prüft sie mit `vet`.
-
-Tests prüfen die Eigentümerschaft des reaktiven Graphen: Greifen Sie auf Signals und Scopes auf der Goroutine der App zu und verwenden Sie `cx.Post` aus Workern. Ein Aufruf aus einer anderen Goroutine, der eintrifft, während die App im Leerlauf ist, löst eine Panic mit einer `Scope.Post`-Diagnose aus; `-race` fängt den Rest ab. Interne Engine-Panics lassen Tests weiterhin fehlschlagen; in einer ausgelieferten App stoppen sie die betroffene Engine und melden ihren Stack an den Host. Entwicklungs-Builds prüfen die Eigentümerschaft ebenfalls; Release-Builds lassen die Prüfung weg; WebAssembly-Entwicklungs- und -Test-Builds lassen die Goroutine-ID-Zusicherung weg, da Browser-Callbacks auf einer vom Browser verwalteten Goroutine fortgesetzt werden können; die übrigen Testprüfungen laufen dort dennoch.
-
-`app.Post(func() { state.Set(value) })` reiht Arbeit auf der Graph-Goroutine der App ein, sobald der nächste Schritt oder das nächste Warten einschwingt: headless auf der Test-Goroutine, auf einer Zielplattform auf der Engine-Goroutine. Rufen Sie sie aus einem Test oder einem gestubbten Worker auf und verwenden Sie dann `app.Settle()` oder ein Warten, um die resultierenden Views auszulesen. Die Funktion darf weitere Arbeit einreihen, die derselbe Schritt ausführt; sie führt selbst keine Schritte aus und ruft nicht `t.Fatal` auf, da sie auf einer Zielplattform außerhalb der Test-Goroutine läuft.
-
-Headless liest `cx.ReadAsset` das Verzeichnis `resources/` des Projekts. Mit `-target` liest es die für den Test gepackten Ressourcen.
-
-Jeder Schritt bewegt anschließend die Uhr Frame für Frame um höchstens 2 Sekunden weiter, bis die endenden Animationen abgeschlossen sind und jeder Style-Übergang sein `OnTransitionEnd` ausgeführt hat – auf einer Zielplattform nur für die Übergänge, da die Plattform ihre Animationen selbst ausführt: Ein Dialog oder Popover, das über sein `EndingStyle` schließt, ist verschwunden, wenn `app.Press` zurückkehrt. Um sie unterwegs zu beobachten, starten Sie mit `nsgotest.ManualFrames()`; sie bewegen sich dann nur so weit, wie `app.Advance` die Uhr vorstellt.
+- `nsgotest.NewHTTPTransport` beantwortet HTTP-Anfragen im Prozess, ohne Fenster und im Web.
+- `nsgotest.Storage` startet mit gespeicherten Daten; `nsgotest.Environment` setzt Plattform, Erscheinungsbild, Idiom und mehr; `nsgotest.Locale` und `nsgotest.Idiom` setzen eine Sache.
+- Läufe ohne Fenster nutzen das Telefon-Idiom; übergib `nsgotest.Idiom(core.IdiomDesktop)` für Desktop-Layouts.
 
 ## Zeit
 
-Headless und auf einer Zielplattform läuft die App auf `app.Clock`, einer `core.ManualClock`, die am 2026-01-01 00:00 UTC beginnt und sich nur bewegt, wenn der Test sie bewegt. `app.Advance(d)` bewegt sie um `d` weiter, führt jeden Timer bei Fälligkeit aus und, während die App auf einen wartet, ein Display-Frame in jedem Frame-Intervall, genau wie ein Bildschirm. `app.FastForward(d)` springt voraus, wie ein Laptop, der eine Weile zugeklappt war und wieder geöffnet wird: Jeder unterwegs fällig gewordene Timer läuft einmalig am Ende, ebenso wie ein einzelnes Display-Frame. Bei der simulierten Bildrate in einem Headless-Test beachten Callbacks zudem die `SetPreferredFrameRate`-Einstellung der Oberfläche.
+Die App läuft auf einer Testuhr, die am 2026-01-01 beginnt und sich nur bewegt, wenn der Test sie bewegt. `app.Advance(d)` führt Timer bei Fälligkeit aus. `app.FastForward(d)` springt vor.
 
-Die App liest diese Uhr mit `cx.Now()` und das angezeigte Datum mit `cx.WallTime()`; messen Sie daher alles, was sie selbst misst – etwa die Geschwindigkeit einer Geste oder das Zeitfenster eines doppelten Antippens –, mit ihnen. `time.Now()` und `time.Sleep` folgen der Systemuhr, die `Advance` nicht bewegt: Eine App, die mit `time.Now()` misst, verpasst die Zeit, die ein Test bewegt, und ein `time.Sleep` in einem Test macht diesen nur langsamer. Warten Sie auf Arbeit, die aus einer anderen Goroutine eintrifft – etwa ein `cx.Post` nach einer Antwort –, mit `app.WaitFor`, `app.WaitForGone` oder `app.WaitUntil`, deren Timeouts Echtzeit zählen.
+- Miss Zeit in der App mit `cx.Now()` und `cx.WallTime()`, nicht `time.Now()`, damit Tests sie verschieben können.
+- Warte auf Arbeit anderer Goroutinen mit `app.WaitFor`, `WaitForGone` oder `WaitUntil`; ihre Timeouts sind Echtzeit.
+- `nsgotest.WallTime(t0)` setzt das heutige Datum, für Bildschirme, die davon abhängen.
+- `nsgotest.ManualFrames()` stoppt Animationen, damit du sie mit `Advance` mittendrin untersuchen kannst.
 
-Headless bewegen diese Warte-Schritte die Uhr zwischen den Prüfungen Frame für Frame weiter. Starten Sie mit `nsgotest.ManualFrames()`, um die Uhr während eines Wartens anzuhalten. Auf einer Zielplattform lassen die Warte-Schritte die App zur Ruhe kommen, während die Plattform ihre eigenen Animationen ausführt, und bewegen die Uhr zwischen den Prüfungen nur so lange weiter, wie ein Style-Übergang auf sein `OnTransitionEnd` wartet, genau wie ein Schritt.
+## Die Tests ausführen
 
-Ein Bildschirm, der vom Datum abhängt – etwa was heute fällig ist –, startet mit `nsgotest.WallTime(t0)`: Das `cx.WallTime()` des ersten Renders ist `t0` in seiner Zeitzone (`Location`), und Timer laufen weiter nach der eigenen Zeit der Uhr. `nsgotest.Clock(c)` führt die App auf einer eigenen Uhr des Tests aus, sodass Code außerhalb der App sie teilt; die Timer der App lösen aus, sobald `c.Advance` sie bewegt. Eine Messung auf einer Zielplattform, gestartet mit `nsgotest.Measure()`, führt die App stattdessen auf der Systemuhr aus, wie unten beschrieben.
+```sh
+nsgo test
+```
 
-Für einen Headless-Plattformbericht, den kein Schritt bereitstellt, rufen Sie `app.Report(nsgotest.Event{Kind: nsgotest.EventPress, ID: view.ID})` auf. Der Bericht kopiert seine Slices, den Navigationszustand und einen optionalen `nsgotest.TouchGeometry`-Schnappschuss; `Data` behält die native Nutzlast des Tests bei.
+- `-run` wählt Tests; `-failfast` stoppt beim ersten Fehlschlag.
+- `-junit report.xml` schreibt einen Bericht; `-trace` gibt die Updates jedes Schritts aus.
+- `-bench` führt Benchmarks aus; `-json` reicht die Ausgabe von `go test` durch.
+- `nsgo test . ./cmd/...` nimmt Paketmuster; ohne testet es alles darunter.
+- Flags nach `--` gehen an `go test`: `nsgo test ./pkg -- -count=3`.
+- Fuzze mit `nsgo test ./pkg -fuzz FuzzX -fuzztime 3s`.
+
+Berühre Signale und Scopes nur von der Goroutine der App; nutze `cx.Post` aus Workern. Tests fangen Verstöße ab.
 
 ## Auf einer Plattform ausführen
 
-Tests laufen in einem echten Fenster mit der plattformeigenen Eingabe. Die Erkennung folgt den Build-Tags der Zielplattform, einschließlich zielplattformspezifischer Testdateien in ansonsten portablen Paketen:
+Dieselben Tests laufen in einem echten Fenster, mit der eigenen Eingabe der Plattform:
 
 ```sh
-go tool nsgo test -target macos
+nsgo test -target macos
 ```
 
-Unter macOS ignorieren Testfenster Maus-, Tastatur- und Trackpad-Eingaben von außerhalb des Test-Hosts, sodass das Nutzen des Rechners während einer Testsuite deren Szenen nicht verändert. Die eigenen Schritte des Tests funktionieren weiterhin.
+Ziele: `macos`, `windows`, `linux`, `web`, `ios`, `ios_simulator`, `tvos_simulator`, `watchos_simulator`, `android` oder `all`.
 
-Testfenster nehmen die Tasten des Tests entgegen, ohne die App zu aktivieren, sodass die Anwendung, in der Sie arbeiten, im Vordergrund bleibt. AppKit kann den Klick auf ein Feld verweigern, während eine andere App aktiv ist. `Focus` und `Type` diagnostizieren diese Verweigerung. `go tool nsgo test -target macos -activate` lässt die Test-App sich aktivieren und die Tastatur übernehmen, bevor sie ein Feld anklickt oder Tasten drückt. Dies erfordert eine entsperrte Desktop-Sitzung sowie Tests, die `github.com/nsgo-dev/nsgo` importieren (ein Blank-Import genügt) und `nsgotest.Main` oder `nsgotest.MainFunc` aus `TestMain` starten.
+- `app.Screenshot("en/library")` speichert ein PNG unter `.nsgo/test/screenshots/<target>/`. `app.Capture()` gibt das Bild zurück.
+- Testfenster stehlen der App, in der du arbeitest, nicht den Fokus. `-activate` erlaubt es, wenn ein Test es braucht.
+- Auf Telefonen werden Tests neben deiner App installiert und danach entfernt.
+- `-timeout` setzt die Frist jedes Tests, standardmäßig drei Minuten.
+- `-env KEY=VALUE` reicht eine Variable an die Tests weiter, auch auf einem Telefon.
+- `nsgotest.Measure()` läuft auf der echten Uhr, um Geschwindigkeit zu messen; `app.Mark` beschriftet Messwerte und `nsgotest.ProcessMemory()` liest den Speicher.
+- In einer Webansicht sendet `page.SendInput(core.WebClick(...))` echte Klicks und Tasten; `Env.CanSendWebInput` sagt, was die Plattform unterstützt.
 
-Das Aufräumen schließt offengebliebene native Kontextmenüs, damit sie nicht den ersten Klick oder Tastendruck des nächsten Untertests abfangen können. Unter macOS schließt eine WindowServer-Aufnahme das geöffnete native Popup des Testfensters ein, zugeschnitten auf die Grenzen des Fensters; andere Fenster sind ausgeschlossen.
+Setze die Flags von NSGo vor das Verzeichnis: `nsgo test -target web ./app`.
 
-Für vertrauenswürdige Ereignisse innerhalb einer nativen `WebView` prüfen Sie `Env.CanSendInput` und senden Eingaben auf dem Graphen der App: `app.Post(func() { page.SendInput(core.WebClick(12, 16)) })`. Warten Sie vor dem Klicken, bis die Seite Bereitschaft bestätigt, und fokussieren Sie vor dem Tippen mit `core.WebText`. Linux benötigt X11 und XTest; sein Test-Host lässt diese geskripteten Ereignisse zu, während er physische Eingaben weiterhin abweist.
+## Zeichnungen ohne Fenster
 
-Die Zielplattformen sind `macos`, `windows`, `linux`, `web` (in Chrome, Chromium oder Edge), `ios` (auf einem verbundenen iPhone, bei mehreren mit `-device` benannt, signiert mit dem zuletzt von Xcode verwendeten Team oder dem von `-team`), `ios_simulator`, `tvos_simulator` (die Pfeiltasten der Fernbedienung, Return als Auswahltaste und Escape als Menü), `watchos_simulator` und `android` oder `all`. Jeder Test läuft in einem eigenen Prozess. `app.Capture()` gibt die aktuellen Pixel als `image.Image` und `app.CapturePNG()` die PNG-Bytes zurück; beide überspringen den Test headless. Unter macOS erfassen sie das Fenster so, wie der WindowServer es zusammensetzt – einschließlich Schatten, Masken, Filtern, Animationen und Eingabemarke von Core Animation; wenn er das Fenster nicht aufnehmen kann, etwa wenn es minimiert oder auf einem anderen Space ist, zeichnet sich die View stattdessen ohne diese Effekte über AppKit selbst, und beim ersten Mal wird dies protokolliert. NSGo konvertiert beide macOS-Aufnahmepfade vor der Kodierung nach sRGB. iOS und tvOS nehmen ebenfalls in sRGB auf, sodass Pixelwerte auf diesen Zielplattformen nicht davon abhängen, ob das Display Display P3 verwendet. Android nimmt das gerenderte Fenster einschließlich Shader-Oberflächen auf. `app.Screenshot("en/library")` speichert einen Screenshot als `.nsgo/test/screenshots/<target>/en/library.png`, unter `macos` also `.nsgo/test/screenshots/macos/en/library.png`; Namen dürfen Leerzeichen enthalten, aber nicht absolut sein oder `..` enthalten. `-screenshots dir` speichert sie stattdessen unter `dir`, einem Pfad relativ zum Arbeitsverzeichnis. Ein Screenshot, von dem das Geräte-Log einen Teil verworfen oder abgeschnitten hat, lässt den Test fehlschlagen, bevor eine Datei geschrieben wird, und ein Screenshot, dessen Pfad bereits ein früherer belegt hat, lässt seinen Test fehlschlagen. `-fps` protokolliert jede Sekunde die Messwerte des Leistungsmonitors unter `macos`, `windows`, `linux`, `ios_simulator` und `web` sowie die der Engine allein unter `android`. `-env KEY=VALUE` setzt eine Variable in der Testumgebung, welche die Tests auf einem Smartphone auf keinem anderen Weg sehen. Auf einem Simulator oder Smartphone werden die Tests eines Verzeichnisses ohne `nsgo.yaml` als App installiert, die nach dem Verzeichnis benannt ist, mit der ID `dev.nsgo.` gefolgt von den Buchstaben und Ziffern des Namens: `dev.nsgo.textview` für `base/textview`. Unter `android` und auf den Simulatoren werden die Tests unter der ID der App gefolgt von `.nsgotest` – die eines App Clips ebenfalls unter dieser ID – neben einem installierten Build der App statt über diesem installiert und am Ende des Laufs wieder deinstalliert. Unter `ios` werden sie unter der eigenen ID der App installiert, wie sie das Bereitstellungsprofil nennt, und ersetzen den auf dem iPhone installierten Build samt seinen Daten.
+`nsgotest.Render` macht aus der aufgezeichneten Zeichnung einer Leinwand ein Bild, ohne Fenster, um Pixel zu vergleichen:
 
-Tests auf einem physischen iPhone als Zielplattform behalten `stderr` der App bei, einschließlich Go-Panic-Diagnosen nach dem Start des Test-Hosts.
+```go
+img, err := nsgotest.Render(app.Find("id:score").Drawing, core.Size{Width: 600, Height: 800}, 2)
+```
 
-Unter `android` und `ios` laufen die Tests ausschließlich im Test-Host von NSGo: Die Android-Laufzeit liest ihr Protokoll von der Standardausgabe des Testprozesses, und das Werkzeug erfährt dort Ausgabe und Exit-Code eines Tests anhand der Markierungen, die der Host schreibt. Ein Paket, dessen Tests darauf laufen, muss den Host linken, indem es `github.com/nsgo-dev/nsgo` in einer Testdatei importiert (ein Blank-Import genügt), und ihn aus `TestMain` mit `nsgotest.Main` oder `nsgotest.MainFunc` starten. Vor dem Bauen oder Installieren prüft `nsgo test`, ob der Host gelinkt und `TestMain` deklariert ist. Falls diese Funktion den Host umgeht, meldet Android das ungültige `stdout`-Protokoll mit einem Hinweis auf `nsgotest.Main`; halten Sie Logs und Setup-Ausgaben auf `stderr`, bis der Host startet. Ein Bibliothekspaket wie `ui/chat` läuft auf einem Smartphone, sobald eine Testdatei beides hinzufügt, und headless oder auf den anderen Zielplattformen so, wie es ist.
+- `nsgotest.PlatformTextEngine()` nutzt auf Desktops die echten Textmetriken des Systems.
+- `GPUReadPixels` liest die Pixel einer GPU-View; die Software-GPU ist auf einer Architektur exakt, erlaube also zwischen Rechnern eine kleine Toleranz.
+- `nsgotest.NoGPU()` testet den Rückfall ohne GPU.
+- `nsgotest.TranslateShader` prüft, dass ein Shader für jedes Backend kompiliert.
 
-Pakete, die das Plattform-Backend nicht linken, laufen headless in der Laufzeit der Zielplattform. Mit `-target web` lassen sich Bibliotheks-Steuerelemente auf diese Weise im Browser testen. Speicher bleibt im Arbeitsspeicher, und `DataDir`, `CacheDir` sowie `LogsDir` sind leer, da der Browser kein Dateisystem hat. Das dateibasierte Fake `nsgotest.MicrophoneInput` wird dort übersprungen, weil es echte WAV-Dateien benötigt.
+## Widgets und Live Activities
 
-Ein Android-Test, der in eine Panic läuft oder beendet wird, bevor er sein Ergebnis meldet, schlägt mit dem Exit-Status des Prozesses und seiner aufgezeichneten Ausgabe einschließlich des Panic-Stacks fehl. Ein `TestMain`, das endet, ohne den Host zu starten, schlägt ebenfalls auf diese Weise fehl, selbst bei Status 0. Wenn ein Android-Zielplattform-Test sein Timeout erreicht, gibt das Ergebnis außerdem an, ob der Host seine Startmarkierung ausgegeben hat, und enthält das Ende der `logcat`-Ausgabe dieses Tests, bevor der Runner sie löscht.
-
-Unter `web` laufen die Tests in einem headless Chrome, Chromium oder Edge, den das Werkzeug findet, oder in der ausführbaren Browser-Datei, die `NSGO_BROWSER` nennt. Unter macOS bevorzugt das Werkzeug Chrome for Testing, sofern installiert. Das Werkzeug wartet bis zu 30 Sekunden auf den Start des Browsers, bricht das Warten auf den Start ab, wenn der Befehl abgebrochen wird, und meldet die Fehlerausgabe des Browsers, wenn dieser beendet wird oder nie antwortet.
-
-Jeder Schritt – und auch `app.Settle()` – wartet auf den ausstehenden Commit der Engine, bevor 100 ms ohne Batches oder endliche Animationen gezählt werden. Das gesamte Warten stoppt nach fünf Sekunden, selbst wenn sich die App weiter ändert; ein langsamer erster Dialog benötigt im Test weder ein zusätzliches Post noch ein Sleep.
-
-Unter Android weckt das Werkzeug vor dem Bauen und vor jedem Test einen schlafenden Bildschirm auf und schließt einen Sperrbildschirm ohne Anmeldedaten. Ein mit PIN, Passwort oder Muster gesperrtes Gerät muss entsperrt werden, bevor der Lauf fortgesetzt werden kann; der Fehler nennt das Gerät. Ein vorübergehender Fehler beim Auslesen des `adb`-Status wird erneut versucht, und ein dauerhaft unerreichbares Gerät stoppt den Zielplattform-Lauf einmalig, statt jeden verbleibenden Test fehlschlagen zu lassen.
-
-Um zu messen statt zu prüfen, starten Sie mit `nsgotest.Measure()`: Die App läuft auf der Systemuhr, `Advance` wartet so lange, wie sie voranschreitet, und Schritte warten nur, bis laufende Animationen zur Ruhe kommen. `app.Mark("name")` benennt das, was die Messwerte ab dort messen, und `app.Mark("-")` beendet den Abschnitt; die Markierungen werden mit oder ohne `-fps` ausgegeben.
-
-Setzen Sie NSGo-Flags vor das Verzeichnis: `go tool nsgo test -target web ./app`, nicht dahinter. Bei Headless-Läufen gehen Flags nach `--` an `go test`. Läufe auf Zielplattformen unterstützen dort `-short`, `-count`, `-cpu`, `-parallel`, `-failfast` und `-fullpath`, zum Beispiel `go tool nsgo test -target web ./app -- -short -count=3`; andere Go-Test-Flags – einschließlich `-run` und `-timeout`, die dort vor das Verzeichnis gehören – lehnen sie ausdrücklich ab. `-count=0` führt keine Tests aus. Tests, die den nativen Host von NSGo linken, werden für jede `count`- und `cpu`-Einstellung in neuen Prozessen wiederholt, mit `[run N]` in ihren Ergebnissen, Screenshots in `run-N`-Unterverzeichnissen und einem Timeout pro Aufruf; Bibliotheken behalten Gos prozessinterne Wiederholungen bei.
+`nsgotest.Widgets(true)` zeichnet auf, was die App veröffentlicht; `app.Widgets()` liest die Zeitleisten. `nsgotest.LiveActivities(true)` zeichnet Live Activities auf; `app.LiveActivities()` liest sie. `false` testet den Fall, dass sie nicht verfügbar sind.
 
 ## Medienberichte
 
-`app.Play(selector, core.VideoInfo{Duration: time.Second, RateChangeable: true})` meldet ein geladenes Video mit seiner Dauer, natürlichen Größe und Unterstützung für geänderte Wiedergabegeschwindigkeit. Setzen Sie `RateChangeable` auf false, um einen Player zu testen, dessen Geschwindigkeitssteuerung nicht verfügbar ist.
+`app.Play(selector, core.VideoInfo{Duration: time.Second})` meldet ein geladenes Video. `app.NowPlaying()` liest, was die App an die Mediensteuerung des Systems veröffentlicht hat, und `app.MediaCommand` sendet ihr einen Befehl.
 
-Unter `tui` erfordern Tests ein interaktives Terminal, ein gelinktes NSGo-Backend und ein `TestMain`, das `nsgotest.Main` aufruft. Jeder Prozess öffnet eine Anwendung; seine Schritte prüfen Terminal-Bearbeitung, Fokus sowie Maus- und Tasten-Routing. Die Testausgabe wird gepuffert, bis das Terminal wiederhergestellt ist. PNG-Aufnahmen rendern die Zellen mit einer portablen Festbreitenschrift. [Terminal-Zielplattformen](building/index.md#terminal)
+## TSX-Tests
+
+Die `*.test.tsx`-Dateien einer NSGo-TSX-App laufen mit ihren Go-Tests; siehe [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx).

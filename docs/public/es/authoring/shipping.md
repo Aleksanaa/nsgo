@@ -1,13 +1,13 @@
 ---
-title: Textos, pruebas y publicación
-description: Traduce los textos de un componente, pruébalo como lo haría un usuario y ofrécelo a otras aplicaciones.
+title: Palabras, pruebas y publicación
+description: Traduce lo que dice un componente, pruébalo como lo haría un usuario y ofrécelo a otras apps.
 group: Escribir componentes
 order: 104
 ---
 
-## Textos
+## Palabras
 
-Un componente expresa sus propios textos, como el nombre de un botón para lectores de pantalla, a través de los catálogos de su paquete en lugar de usar cadenas literales. Incluye un paquete `locales/` en la biblioteca con el catálogo del idioma de origen y un archivo que genere el código:
+Un componente dice sus palabras, como las etiquetas para lectores de pantalla, mediante los catálogos de su paquete, nunca con literales de cadena:
 
 ```yaml
 # locales/en.yaml
@@ -23,11 +23,11 @@ package locales
 //go:generate go tool nsgo i18n
 ```
 
-`go generate ./locales` genera una función por mensaje, que el componente llama con su ámbito: `locales.Clear(cx)` lo devuelve en el idioma que muestra la aplicación. Haz commit del archivo `catalog_gen.go` generado para que las aplicaciones compilen solo con Go. Añade un archivo por cada idioma al que traduzcas (`zh-Hans.yaml`); una aplicación proporciona otros en sus propios catálogos, bajo una clave que indique la ruta de importación de tu paquete, tal como ocurre con [los textos propios de NSGo](../localization.md#las-palabras-propias-de-nsgo).
+`go generate ./locales` escribe una función por mensaje: `locales.Clear(cx)` lo dice en el idioma de la app. Haz commit de `catalog_gen.go`, para que las apps compilen solo con Go, y añade un archivo por idioma que traduzcas. Las apps pueden aportar otros idiomas ([Las palabras de NSGo](../localization.md#las-palabras-de-nsgo)).
 
 ## Pruebas
 
-`nsgotest` ejecuta un componente tal como lo usaría un usuario, sin interfaz gráfica. Móntalo en una pequeña raíz y actúa sobre él por rol y texto:
+Monta el componente en una raíz pequeña y úsalo por rol y texto:
 
 ```go
 func TestMain(m *testing.M) { nsgotest.Main(m) }
@@ -44,11 +44,40 @@ func TestToggle(t *testing.T) {
 }
 ```
 
-Desde la raíz de la biblioteca, `go tool nsgo test` ejecuta todos los paquetes, y `-target macos` u otro destino ejecuta las mismas pruebas en una ventana nativa. Prueba ambas apariencias y una configuración regional simulada (`-lang en-XA`) para detectar colores y textos fijos en código. [Pruebas](../testing.md) cubre el resto.
+`nsgo test` desde la raíz de la biblioteca prueba cada paquete; `-target macos` hace lo mismo en una ventana. Prueba ambas apariencias y `-lang en-XA` para detectar colores y palabras fijados en el código.
 
 ## Publicación
 
-Una biblioteca de componentes es un módulo Go: las aplicaciones ejecutan `go get` e importan sus paquetes. Mantén sus versiones sin estilos y con estilos en paquetes separados cuando existan ambas, para que una aplicación con diseño propio no importe estilos que no usa.
+Una biblioteca es un módulo Go; las apps la añaden con `nsgo add <module>`. Mantén las formas sin estilo y con estilo en paquetes separados, para que las apps con aspecto propio no importen estilos.
 
-La página [Componentes](https://nsgo.dev/components/) del sitio enumera bibliotecas que otros pueden utilizar; añade un documento y una captura de pantalla en `docs/public/components/` para publicar la tuya.
+Para que aparezca en el índice de NSGo y `nsgo add <name>` la encuentre, abre una pull request que la añada a [`cmd/nsgo/registry.yaml`](https://github.com/nsgo-dev/nsgo/blob/main/cmd/nsgo/registry.yaml). Necesita una versión etiquetada, una ruta de módulo sin redirecciones, dependencias que mantengan las apps en un NSGo publicado y una licencia SPDX. Un flujo semanal comprueba cada entrada. Los equipos pueden tener su propio [registro](../libraries.md#registros-propios).
 
+### Manifiesto del módulo
+
+Un `nsgo-module.yaml` opcional junto a `go.mod` dice a `nsgo add` y `nsgo check` lo que las apps deben saber:
+
+```yaml
+version: 1
+import: [player]
+targets: [macos, windows_x64, linux_x64, ios, ios_simulator]
+notes: |
+  FFmpeg's libraries are LGPL 2.1: offer their source beside your downloads,
+  credit FFmpeg and allow replacing them.
+components:
+  chat: ui/chat
+  file-picker: ui/filepicker
+```
+
+- `import`: los paquetes que importan las apps; `nsgo add` imprime sus líneas de import.
+- `targets`: dónde funciona la biblioteca; `nsgo check` avisa en otros objetivos.
+- `notes`: texto plano que muestra `nsgo add`, como obligaciones de licencia.
+- `components`: paquetes que las apps pueden [copiar](../copying-components.md).
+
+### Componentes copiables
+
+`nsgo check` exige a cada componente declarado las reglas con las que copia `nsgo add`:
+
+- **Archivos**: Go en la raíz y en `locales/`, catálogos, imágenes, fuentes, sonidos, licencias y un README. Nada de ensamblador, C, WebAssembly ni módulos anidados.
+- **Límites**: 256 archivos, 1 MiB cada uno, 4 MiB en total, texto UTF-8.
+- **Go**: sin cgo, sin imports `internal` que una copia no podría alcanzar, y ningún `//go:generate` salvo `go tool nsgo i18n` en `locales/`.
+- **Marcados**, que `nsgo add -y` rechaza: caracteres de control invisibles, identificadores no ASCII e imports de `unsafe`, `syscall`, `purego`, `os/exec` o `plugin`.

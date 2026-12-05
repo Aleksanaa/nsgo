@@ -1,9 +1,81 @@
 ---
 title: nsgo.yaml
-description: "모든 빌드가 읽는 프로젝트 파일: 대상, 빌드 플래그와 태그, 최소 시스템 버전, 아이콘, 실행 화면."
+description: "모든 빌드가 읽는 프로젝트 파일: 타깃, 플래그와 태그, 최소 버전, 아이콘, 시작 화면."
 group: 빌드와 배포
-order: 31
+order: 81
 ---
+
+## 가장 작은 파일
+
+```yaml
+name: Hello
+id: dev.example.hello
+version: 0.1.0
+icon:
+  png: assets/Icon.png
+build:
+  targets: [macos, windows, linux, ios, android_arm64, web]
+```
+
+`nsgo`는 알 수 없는 키를 거부하므로 오타는 오류가 됩니다. `apple.info` 같은 자유로운 맵은 열려 있습니다. Go 도구는 `github.com/nsgo-dev/nsgo/project`의 `project.Load(dir)`로 이 파일을 읽을 수 있습니다.
+
+## 타깃
+
+시스템 이름만 쓰면 그 모든 아키텍처입니다. `windows`는 `windows_arm64`와 `windows_x64`, `android`는 `android_arm64`입니다(x86_64는 NDK가 필요). `macos_universal`은 두 macOS 아키텍처를 앱 하나로 합칩니다. `targets` 패키지의 `targets.Names()`와 `targets.Expand`가 도구에 같은 표를 줍니다.
+
+## 플래그, 태그, 링커 플래그
+
+- `build.tags`: 모든 빌드, 테스트, 검사에 쓰는 Go 빌드 태그.
+- `build.release_tags`: `nsgo build -release`와 스토어 빌드에 더하는 태그.
+- `build.ldflags`: `-X main.releaseDate=2026-11-17` 같은 자신의 링커 플래그. 명령줄의 `-ldflags`는 여기에 더해집니다.
+
+`-h`는 모든 명령줄 플래그를 보여 줍니다. 모든 빌드는 NSGo의 [실행 시 플래그](../debugging.md#모든-빌드의-플래그)도 받습니다.
+
+## 최소 시스템 버전
+
+하한은 macOS 13.0, iOS 15.0, tvOS 17.0, watchOS 26.0입니다. `apple.info.LSMinimumSystemVersion`(macOS)이나 `apple.info.MinimumOSVersion`(iOS, tvOS, watchOS)으로 `"18.0"`처럼 따옴표 문자열로 올립니다.
+
+## 아이콘
+
+- `icon.png`는 전용 아이콘이 없는 모든 타깃에 쓰입니다.
+- `icon.apple`은 Icon Composer `.icon`(Xcode 26)이나 `.icns`를 받습니다.
+- `icon.windows`와 `icon.linux`는 정사각형 PNG를 받습니다.
+- `icon.tvos`는 `.brandassets`나 가로로 긴 이미지를, `icon.watchos`는 원에 맞는 `.icon`이나 정사각형 PNG를 받습니다.
+- `icon.android.foreground`와 `background`는 적응형 아이콘을 만듭니다. 432 px 레이어이며 로고는 가운데 264 px 안에 둡니다. `monochrome`은 Android 13이 색을 입히는 모양입니다.
+
+`assets/IconWindows.png`, `assets/AppIconTV.*` 같은 파일은 기본으로 쓰입니다. `dev.icon`은 개발 빌드용 아이콘을 정합니다.
+
+## 시작 화면
+
+배경색, 가운데 PNG, 또는 둘 다를 iOS, Android 12 이상, 웹에서 보여 줍니다.
+
+```yaml
+launch_screen:
+  background: "#F5F1EA"
+  image: assets/Launch.png
+  progress: "#C2410C"
+  dark:
+    background: "#201C26"
+    image: assets/LaunchDark.png
+    progress: "#F2C14E"
+```
+
+웹에서는 앱을 내려받는 동안 `progress` 색의 진행 막대와 함께 보입니다.
+
+## Android의 평문 HTTP
+
+`android.uses_cleartext_traffic: true`는 모든 호스트로의 평문 HTTP를 허용하고, `android.loopback_cleartext: true`는 앱이 직접 제공하는 비디오 등을 위해 `localhost`만 허용합니다.
+
+## Android 네이티브 클래스
+
+D8 `--min-api 28`로 미리 빌드한 클래스를 나열하면 `core.Native`에서 직접 만든 Android View를 쓸 수 있습니다([네이티브 코드](../native-code.md#android)).
+
+```yaml
+android:
+  classes: [java/BadgeView.jar, java/Helpers.dex]
+```
+
+## 모든 키
 
 ```yaml
 name: Hello
@@ -12,7 +84,7 @@ version: 0.1.0
 build_number: 1         # CFBundleVersion and Android's versionCode; else from version
 # copyright: © 2026 Example  # the Windows executable's details and installer, and the macOS About panel
 # appearance: dark      # light or dark whatever the system's
-# i18n: { dir: locales, source: en }  # the app's catalogs and the language they are written in
+# i18n: { dir: locales, source: en, coverage: warn }  # coverage: off allows dependency translations to fall back without a warning
 icon:
   apple: assets/AppIcon.icon  # macOS, iOS and watchOS, or an .icns for macOS
   windows: assets/IconWindows.png  # optional Windows artwork
@@ -26,15 +98,20 @@ icon:
     background: "#1F1F1F"                 # a color or a square PNG
     monochrome: assets/IconMonochrome.png  # optional: the shape Android 13's themed icons tint
 dev:
-  target: native        # native, web, ios, ios_simulator, tvos, tvos_simulator, watchos, watchos_simulator, android, harmonyos or miniprogram_<platform>
+  target: native        # native, web, ios, ios_simulator, tvos, tvos_simulator, watchos, watchos_simulator, android, harmonyos, miniprogram_<platform> or minigame_<platform>
   hot_reload: true      # false builds once, watching no files
+  # services: [{name: db, run: docker compose up db, ready: 127.0.0.1:5432}]  # processes dev runs beside the app (debugging.md#services)
+  # env: { SERVER_URL: http://localhost:8080 }  # what the apps dev starts on this machine get in their environment
   # icon: { png: assets/Icon-dev.png }  # replaces icon's files in dev's builds; defaults to assets/*-dev.*
 build:
   output: dist
   tags: []              # Go build tags every build, test and check of the app takes, such as timetzdata
+  release_tags: [release]  # additional Go build tags for release builds
+  # allow_resources: [resources/.well-known/]  # exact exceptions to the bundled asset checks
   ldflags: []           # the app's own linker flags, such as -X main.releaseDate=2026-11-17
   open: false           # true opens the output directory after building
   installers: true      # false leaves out the disk image, the Windows installer and the Linux packages
+  # skip_installers: [macos]  # omit installers for the listed desktop systems
   jobs: 0               # how many targets build at once; 0 is half the CPUs, 1 one after another
   targets: [macos_arm64, macos_x64, windows_arm64, windows_x64, linux_arm64, linux_x64, ios, ios_simulator, tvos, tvos_simulator, watchos, watchos_simulator, android_arm64, web]
 # apple: { sign_in_with_apple: true }  # the Sign in with Apple entitlement, for iOS, tvOS and Mac App Store builds
@@ -48,6 +125,7 @@ build:
 # android: { recording: true }  # the microphone service microphone.RecordWAV records in, with RECORD_AUDIO, the foreground-service permissions and POST_NOTIFICATIONS, which RecordWAV asks for so its notification shows from Android 13; a refusal still records
 # android: { uses_cleartext_traffic: true }  # allow plain HTTP to any host in the APK and App Bundle
 # android: { background_downloads: true }  # dataSync foreground service for cx.Download
+# android: { data_sync: true }  # generic dataSync foreground service for mobile.StartDataSync
 # android: { background_motion: true }  # explicit finite motion shortService; streams also need a notification title
 # android: { loopback_cleartext: true }  # allow plain HTTP to loopback in the APK and App Bundle
 # commands: [{ name: hello-cli, package: ./cmd/hello-cli }]  # command-line programs the desktop packages ship beside the app: see Commands
@@ -61,63 +139,8 @@ build:
 # release: { github: me/hello }  # the GitHub repository the install scripts and updates install from, else the Git remote origin's; tag_prefix: v by default
 # updates: { key: <public key> }  # how the app updates, by platform and channel: see Updates
 # store: { dir: store }           # store listings directory (YAML and Markdown per language)
+# registries: { "@acme": https://nsgo.acme.example/registry.yaml, "@team": tools/registry.yaml }  # custom registries for nsgo add @name/item
+# plugins: { github.com/nsgo-dev/nsgo-tsx/cmd/nsgo-tsx: { limits: default } }  # tools go.mod declares that join build, dev, check and test, with their settings: see Plugins
 # miniprogram: { appid: { wechat: wx0123456789abcdef, alipay: "2021000000000000" }, custom_navigation: false }  # the mini programs'
+# minigame: { appid: { wechat: wx0123456789abcdef }, orientation: landscape, ios_high_performance: false, webgl: false, subpackages: [{ name: levels, resources: [levels], preload: false }] }  # the mini games'
 ```
-
-## 대상
-
-`targets`나 `nsgo build -target`, `nsgo check -target`에 아키텍처 없는 OS 이름만 쓰면 해당 OS의 아키텍처들을 뜻합니다(`windows`는 `windows_arm64`와 `windows_x64`, `android`는 x86_64 빌드에 NDK가 필요하므로 `android_arm64`만 포함). `macos`와 `all`에서 제외되는 `macos_universal`은 두 macOS 아키텍처를 모두 빌드해 라이브러리와 위젯까지 하나의 앱으로 합칩니다. Steam 채널은 유니버설 앱 번들을 사용하며, 인스톨러 빌드는 이를 하나의 디스크 이미지로 묶고 직접(direct) 채널에서는 하나의 Sparkle 피드를 생성합니다. `nsgo test -target`에도 테스트를 실행할 아키텍처 이름을 지정할 수 있습니다. 데스크톱 OS는 현재 머신의 아키텍처에서, Android는 `arm64`에서 실행되므로 x64 Windows 머신에서는 `windows_x64`로 `windows` 타겟을 실행할 수 있으며, 실행할 수 없는 아키텍처를 지정하면 올바른 이름과 함께 거부됩니다.
-
-## 플래그, 태그, 링커 플래그
-
-`-target`, `-version`, `-output` 같은 플래그는 지정한 필드의 값을 대체합니다. 전체 목록은 `-h`로 확인할 수 있습니다.
-
-`build.ldflags`에는 `-X main.releaseDate=2026-11-17`이나 `-X 'main.channel=beta builds'`처럼 go build의 `-ldflags` 형식으로 앱 고유의 링커 플래그를 적습니다. 이는 모든 타겟에서 `dev`와 리로드, `-embed`를 포함한 `build`, `-target`을 포함한 `test` 등 앱을 링크하는 모든 빌드에 적용됩니다. `build`와 `test`의 `-ldflags`는 기존 설정을 덮어쓰지 않고 뒤에 추가되며 여러 번 반복할 수 있습니다. 사용자 플래그는 도구 자체의 `-X` 플래그보다 앞에 오고 링커는 변수당 마지막 값을 유지하므로 `core.App`의 이름, ID, 버전은 `nsgo.yaml`의 값으로 유지됩니다. 도구가 go에 자체 `-ldflags`를 전달할 때 `GOFLAGS` 안의 값은 대체되므로 링커 플래그는 여기에 적어야 합니다. 반면 디렉터리 뒤에 오는 헤드리스 `test`의 `-ldflags`는 go test의 플래그로서 전체를 대체합니다.
-
-앱을 위해 실행되는 모든 go 명령(`dev`와 리로드, `-embed` 포함 `build`, `-target` 포함 `test`, `check`)은 모든 타겟에서 `build.tags`를 사용합니다. `dev`의 `nsgodev`나 타겟 테스트의 `nsgotest` 같은 NSGo 자체 태그와 `GOFLAGS`의 `-tags` 값은 대체되지 않고 여기에 합쳐지며, 나머지 `GOFLAGS`도 그대로 적용됩니다.
-
-모든 빌드는 시작 시 `--nsgo-fps` 같은 NSGo 자체 플래그도 받습니다([실행 및 디버깅](../debugging.md#모든-빌드의-공통-플래그)). `nsgo dev`에서는 열려 있는 모든 창에서 Command/Control+R로 리로드할 수 있으며, 다른 창에서 앱 함수가 계속 실행 중이라면 메인 뷰가 닫힌 뒤에도 동작합니다.
-
-## 최소 시스템 버전
-
-`apple.info.LSMinimumSystemVersion`은 macOS 패키지의 최소 지원 버전을 높이고, `apple.info.MinimumOSVersion`은 선택된 iOS, tvOS, watchOS 패키지의 최소 버전을 높입니다. `"14.2"`나 `"18.0"`처럼 1~3개의 숫자 부분으로 이루어진 따옴표로 감싼 버전 문자열을 쓰세요. 런타임 하한은 macOS 13.0(Go 1.27), iOS 15.0, tvOS 17.0, watchOS 26.0이며 이보다 낮거나 형식이 잘못된 값은 실패합니다. 모바일 키는 선택된 모든 모바일 타겟의 하한을 충족해야 합니다. App Clip은 별도의 `app_clip.minimum`을 사용합니다. 이 값들은 패키지 메타데이터, 애셋 컴파일, 서명 프로젝트, 앱 링커에 전달되며, 임베드된 iOS 프레임워크에도 적용됩니다(Mac Catalyst는 Go의 macOS 13 런타임을 위해 최소 16.0).
-
-## 아이콘
-
-`icon.windows`와 `icon.linux`는 각 앱 패키지, 인스톨러 아트워크, 스토어 로고에 쓰일 정사각형 PNG를 지정합니다. 기본값은 `assets/IconWindows.png`와 `assets/IconLinux.png`이고, 없으면 `icon.png`로 폴백합니다. `dev.icon`도 동일한 설정과 `-dev` 기본 파일을 받습니다. `icon.android.png`는 어댑티브 레이어가 설정되지 않았을 때도 독립적으로 Android 비트맵을 선택합니다. 그 외의 타겟은 공용 `icon.png` 폴백을 유지합니다.
-
-Apple TV 아이콘은 정사각형이 아니라 레이어가 있는 카드입니다. `tvos`는 Xcode의 `.brandassets`(App Icon 스택과 탑 셸프 이미지 포함) 또는 1280×768 같은 가로가 넓은 이미지를 받으며, 넓은 이미지를 주면 도구가 가장자리 색상 위에 카드에 맞춰 그리고 탑 셸프 이미지 가운데에 배치합니다. 둘 다 없으면 카드 높이의 4분의 3 크기로 PNG를 배치합니다. Apple Watch는 아이콘을 원형으로 마스킹하므로 `watchos`는 watchOS의 원형에 맞춰 그린 `.icon`이나 정사각형 PNG를 받으며, 없으면 `apple` 다음 `png`를 사용합니다. 두 설정 모두 `apple`, `png`와 마찬가지로 `assets/AppIconTV.*` 및 `assets/AppIconWatch.*`로 폴백합니다.
-
-Android에서는 `icon.android.foreground`와 `background`가 어댑티브 런처 아이콘을 만드므로, 런처가 `png`를 자체 배경판 위에 축소하는 대신 원하는 모양으로 마스킹하고 움직일 수 있습니다. 각 레이어는 108 dp 정사각형(432 px로 스케일된 PNG)이며, 런처는 중앙 72 dp(288 px)를 보여 주고 중앙 66 dp(264 px) 바깥을 잘라내는 모양으로 마스킹할 수 있으므로, 로고는 그 원 안에 두고 배경은 정사각형 전체를 채우세요. `background`는 PNG 또는 `"#1F1F1F"` 같은 색상입니다. `monochrome`은 알파 채널만 사용하는 도형으로, Android 13 이상에서 사용자가 테마 아이콘을 켤 때 색조가 입혀지며, 없으면 기존 색상을 유지합니다. 패키지는 NSGo가 지원하는 가장 오래된 버전인 Android 9 이상에서 어떤 런처도 어댑티브 아이콘보다 우선 선택하지 않는 일반 비트맵 아이콘으로 `icon.android.png`(없으면 `icon.png`)를 함께 보관하며, `png`가 없으면 도구가 배경 위에 전경을 합성해 생성합니다. 어댑티브 레이어가 없으면 런처는 Android 비트맵이나 공용 `png`를 표시합니다.
-
-## 실행 화면
-
-iOS와 Android 12 이상에서 불투명 배경, 가운데 정렬된 PNG 또는 둘 다를 표시하려면 `launch_screen`을 설정하세요. 이미지 경로는 `nsgo.yaml` 기준 상대 경로입니다. 이미지는 128×128 포인트 또는 dp 안에 비율을 유지해 맞춰집니다. 가장 긴 변이 최소 512픽셀인 투명 PNG를 사용하면 고밀도 화면에서도 선명하게 보입니다.
-
-```yaml
-launch_screen:
-  background: "#F5F1EA"
-  image: assets/Launch.png
-  dark:
-    background: "#201C26"
-    image: assets/LaunchDark.png
-```
-
-`appearance`로 고정하지 않는 한 시스템이 화면 모드를 선택합니다. `dark` 아래의 필드를 생략하면 대응하는 기본값을 재사용하고, 배경이나 이미지를 생략하면 플랫폼 기본값을 유지합니다. 임베드된 앱은 호스트로부터 실행 화면을 상속받습니다.
-
-## Android의 평문 HTTP
-
-`android.uses_cleartext_traffic: true`는 APK와 App Bundle이 모든 호스트에 대해 평문 HTTP를 사용하도록 매니페스트 플래그와 네트워크 보안 정책을 설정합니다. 이 옵션을 켜지 않은 상태에서 `android.loopback_cleartext: true`를 설정하면 앱 자체가 서빙하는 비디오처럼 `localhost`, `127.0.0.1`, `::1`에 한해 평문 HTTP를 허용합니다. 루프백 전용 정책은 다른 호스트에 대한 평문 통신을 차단하며, 두 설정이 모두 true면 전체 호스트 허용이 우선합니다. 임베드되는 AAR의 경우에는 호스트 앱의 Android 네트워크 보안 정책을 구성하세요.
-
-## Android 네이티브 클래스
-
-`core.Native`에서 커스텀 View를 사용하려면 앱의 `nsgo.yaml`에 미리 컴파일된 Android 클래스를 나열하세요.
-
-```yaml
-android:
-  classes: [java/BadgeView.jar, java/Helpers.dex]
-```
-
-절대 경로가 아니면 `nsgo.yaml` 기준 상대 경로입니다. 각 경로는 `.dex` 파일이나 D8이 생성한 루트 `classes.dex`, `classes2.dex` 및 후속 샤드를 담은 JAR를 가리킵니다. 해당 파일들은 D8에서 `--min-api 28` 옵션으로 준비하세요. arm64에서는 NSGo가 Go만으로 이 사전 컴파일된 파일들로부터 APK나 App Bundle을 빌드합니다. Android 개발 세션은 나열된 파일이 변경되면 다시 빌드합니다. 임베드되는 AAR의 경우에는 호스트의 Android 빌드가 Java 의존성을 제공합니다. [D8 문서](https://developer.android.com/tools/d8)
-
-[Android 네이티브 예제](https://github.com/nsgo-dev/nsgo/tree/main/examples/android-native)는 공개 `Context` 생성자를 가진 클래스를 등록하고 Go prop으로 설정하는 방법을 보여 줍니다.

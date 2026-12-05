@@ -1,23 +1,27 @@
 ---
 title: HarmonyOS
-description: Bir Go uygulamasını HarmonyOS için derleyin ve HAP’ını imzalayın.
+description: HarmonyOS için bir Go uygulaması derleyin ve HAP'ini imzalayın.
 group: Derleme ve yayınlama
-order: 40
+order: 91
 ---
 
+Deneysel. Uygulama WebAssembly olarak çalışır ve görünümlerini ArkUI çizer; bu yüzden metin, alanlar ve kaydırma sistemindir.
+
+## Çalıştırmak
+
 ```sh
-go tool nsgo build -target harmonyos -run
+nsgo build -target harmonyos -run
 ```
 
-`harmonyos`, `dist/releases` içine `<name>-<version>-harmonyos.hap` yazar. Motor ArkWeb içinde WebAssembly olarak çalışır ve bir ArkTS konağı bağladıklarını ArkUI görünümleriyle çizer; böylece metin, alanlar, kaydırma ve iletişim kutuları sistemin kendisininkiler olur. `PATH` üzerinde `hdc` varken `-run` HAP'ı bağlı cihaza veya öykünücüye kurar ve başlatır; `nsgo test -target harmonyos` bir uygulamanın testlerini bir öykünücüde imzasız bir HAP'tan ayrı bir `.nsgotest` paket kimliği altında çalıştırır ve kurulu uygulamanın kullanılabilir kalması için çalıştırmadan sonra o test HAP'ını kaldırır.
+Bu, `dist/releases` içine bir `.hap` yazar ve `PATH`'te `hdc` varsa onu bağlı cihaza veya öykünücüye kurup başlatır. `nsgo test -target harmonyos` testleri bir öykünücüde çalıştırır.
 
-ArkTS konağını şablonlardan derlemek ve paket adı olarak uygulamanın `id` değerini kullanmak için `PATH` üzerine `hvigorw` koyun ve `OHOS_BASE_SDK_HOME` değişkenini şablonların derleme ve hedef SDK sürümü olan API 26 (`26.0.0`) içeren bir OpenHarmony SDK'sına ayarlayın. `build.harmonyos_bundles` varsayılan `auto`, SDK gerektiren `exact` veya kimliği işlenmiş (committed) konağın sabit uzunluğuna dolduran ve SDK gerektirmeyen `padded` seçeneğini seçer. Hedef testler aynı ayarı kullanır ve hangi konağı paketlediklerini yazdırır. `harmonyos.permissions` uygulamanın istediği `MICROPHONE` ve `CAMERA` gibi `ohos.permission` adlarını listeler ve `widget.title` ana ekran kartının gösterdiği başlıktır.
+- Uygulamanın `id`'sini paket adı olarak kullanmak için `hvigorw`'u `PATH`'e koyun ve `OHOS_BASE_SDK_HOME`'u API 26'lı bir OpenHarmony SDK'sına yönlendirin. Olmazsa `build.harmonyos_bundles` kimliği SDK olmadan tamamlar.
+- `harmonyos.permissions`, uygulamanın istediklerini, örneğin `MICROPHONE`'u listeler.
+- [Mimari notları](https://github.com/nsgo-dev/nsgo/blob/main/docs/architecture/harmonyos.md) ArkUI'nin neleri çizdiğini listeler.
 
-HarmonyOS deneyseldir. Öykünücüler imzasız HAP'lar kurabilir. [Mimari notları](https://github.com/nsgo-dev/nsgo/blob/main/docs/architecture/harmonyos.md) çizdiği ArkUI özelliklerini listeler.
+## İmzalı HAP'ler
 
-## İmzalı HAP'lar
-
-Bir HAP'ı AppGallery Connect materyallerinizle imzalamak için `harmonyos.signing` ayarlayın. Bir Huawei telefona doğrudan kurulum o cihaz için bir hata ayıklama sertifikası ve profili gerektirir. Dağıtım için sürüm materyallerini kullanın. [Huawei imzalama kılavuzu](https://developer.huawei.com/consumer/en/doc/harmonyos-guides-V2/command-line-building-app-hap-hvigor-0000001553061909-V2/)
+Öykünücüler imzasız HAP'leri kurar; telefonlar onların AppGallery Connect'ten alınan malzemelerle imzalanmasını gerektirir ([Huawei'nin kılavuzu](https://developer.huawei.com/consumer/en/doc/harmonyos-guides-V2/command-line-building-app-hap-hvigor-0000001553061909-V2/)):
 
 ```yaml
 harmonyos:
@@ -28,4 +32,4 @@ harmonyos:
     profile: signing/app.p7b
 ```
 
-Yollar `nsgo.yaml`'a göredir. Ortamda `NSGO_HARMONY_KEYSTORE_PASSWORD` ve `NSGO_HARMONY_KEY_PASSWORD` ayarlayın. İmzalama SDK'nın `hap-sign-tool.jar` aracını ve `JAVA_HOME` veya `PATH`'ten Java'yı kullanır. Derleme profille eşleşmesi için uygulamanın tam `id`'sini korur; dolayısıyla imzalama `auto` kipinde bile SDK ve `hvigorw` gerektirir. Uygulama dizininde çalıştırılan `go tool nsgo doctor`, parolalar olmadan imzalama yapılandırmasını ve profil paket adını denetler. `build -run` imzalı HAP'ı `hdc`'ye verir.
+`NSGO_HARMONY_KEYSTORE_PASSWORD` ve `NSGO_HARMONY_KEY_PASSWORD`'u ayarlayın. İmzalama SDK'yı, `hvigorw`'u ve Java'yı gerektirir. `nsgo doctor` kurulumu denetler.

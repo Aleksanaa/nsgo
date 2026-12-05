@@ -1,19 +1,17 @@
 ---
 title: Componenti senza stile
-description: I controlli di NSGo privi di aspetto grafico, da stilizzare parte per parte o su cui costruire una libreria con stile.
+description: I controlli di NSGo senza aspetto, da stilizzare parte per parte o su cui costruire una libreria stilizzata.
 group: Scrivere componenti
 order: 103
 ---
 
-`base` contiene ogni controllo presente in `ui`, con il proprio comportamento, stato e accessibilità, ma senza alcun aspetto grafico. Ogni parte accetta una `Class`, uno `Style` e una `StyleFunc` ([Parti e stati](parts.md)), così una libreria o un'app con un proprio design li usa al posto di `ui`, oppure li avvolge come fa `ui` ([Aspetto e temi](looks.md)). Questa pagina tratta i controlli del [riferimento ai componenti](../ui.md); la galleria mostra ciascuno accanto alla sua forma `ui`.
+`base` contiene ogni controllo di `ui`, con comportamento, stato e accessibilità ma senza aspetto. Ogni parte accetta un `Class`, uno `Style` e una `StyleFunc` ([Parti e stati](parts.md)), così puoi dargli il tuo design, o avvolgerlo come fa `ui` ([Aspetti e temi](looks.md)). La galleria mostra ognuno accanto alla sua forma `ui`.
 
-Controlli come `Button`, `Checkbox`, `Select`, `Slider` e `NumberInput` accettano `Invalid: rejected.Get` per seguire un segnale di validazione. Stilizza quello stato con `Class: "aria-invalid:border-red-500"` o `Style.AriaInvalid`. Aggiorna accessibilità e stili senza disabilitare il controllo. I campi composti lo trasmettono al proprio input reale e alle parti decorative; `ColorPicker` lo condivide con i propri controlli.
-
-Per i valori dell'applicazione trascinati tra viste, usa [`base/dragdrop`](../drag-drop.md): un'area collega sorgenti e destinazioni mentre l'app fornisce contenuto, anteprima e aspetto.
+I controlli accettano `Invalid` per seguire un segnale di validazione, stilizzato con `aria-invalid:`.
 
 ## Button
 
-`base.Button` ricava il proprio aspetto da `Style` e il proprio contenuto da `Children`. `OnPress` viene eseguito a pressione completata; `OnPressDown` e `OnPressUp` seguono l'inizio e la fine di una pressione, per gestire un feedback personalizzato.
+`base.Button` prende l'aspetto da `Style` e il contenuto da `Children`:
 
 ```go
 base.Button{
@@ -25,11 +23,11 @@ base.Button{
 }
 ```
 
-`Disabled`, `Busy`, `Selected` ed `Expanded` segnalano uno stato all'app, allo stile e alla tecnologia assistiva: un'azione ancora in esecuzione usa `Busy` (stilizzata con `aria-busy:`), un selettore o l'elemento corrente di un elenco usa `Selected`, un pannello espandibile `Expanded`. `NoFocus` esclude un pulsante dai punti di tabulazione quando una riga o un elenco lo raggiunge in altro modo.
+`Disabled`, `Busy`, `Selected` ed `Expanded` riportano lo stato agli stili e agli screen reader. `OnPressDown` e `OnPressUp` danno un riscontro alla pressione.
 
 ## Checkbox
 
-`base.Checkbox` accetta uno stile per il riquadro, uno per l'indicatore e il tuo segno al suo interno, mostrato in base al valore posseduto dall'app.
+Uno stile per la casella, uno per l'indicatore, e il tuo segno:
 
 ```go
 base.Checkbox{
@@ -43,13 +41,11 @@ base.Checkbox{
 }
 ```
 
-L'indicatore eredita il proprio stato dal riquadro tramite `PartStates`, così le classi `checked:` lo stilizzano senza renderlo un secondo punto di tabulazione.
-
-Per i modificatori, imposta `OnChangeEvent func(checked bool, press core.PressEvent)`. Sostituisce `OnChange` e lascia il valore all'app; `press.Modifiers.Shift` consente a un elenco di selezionare un intervallo. L'attivazione tramite Spazio o Invio su desktop, web, Android e iOS/tvOS preserva i modificatori a meno che una scorciatoia dell'app non gestisca prima il tasto; su Windows, Alt con Spazio o Invio apre invece il menu della finestra.
+Le classi `checked:` arrivano all'indicatore. `OnChangeEvent` riceve anche i tasti modificatori della pressione, per la selezione di intervalli con Maiusc.
 
 ## Switch
 
-`base.Switch` è composto da una traccia, un cursore al suo interno e infine i suoi figli come etichetta. Una pressione segnala il valore richiesto, l'opposto di `Checked`.
+Una traccia e un cursore, poi l'etichetta:
 
 ```go
 base.Switch{
@@ -62,11 +58,9 @@ base.Switch{
 }
 ```
 
-La traccia e il cursore accettano proprie `StyleFunc`, e i loro stili di stato seguono `Checked`.
-
 ## Slider
 
-`base.Slider` accetta un `base.SliderValue`: `base.SingleValue(v)` o `base.RangeValue(low, high)`. Stilizza separatamente traccia, indicatore, intervallo e cursori.
+`base.Slider` accetta `base.SingleValue(v)` o `base.RangeValue(low, high)`, e dà stile separatamente a traccia, indicatore e cursori:
 
 ```go
 level := core.NewSignal(cx, 3.0)
@@ -83,11 +77,29 @@ base.Slider{
 }
 ```
 
-`Min`, `Max` e `Step` sono getter reattivi: modificare i loro segnali aggiorna lo slider montato e il suo intervallo accessibile, anche durante un trascinamento. `Axis` lo rende verticale e `Inverted` posiziona il minimo all'estremità opposta, come fa `base.Progress`; `Marks` posiziona i tuoi indicatori graduati sulla barra e `OnChangeEnd` segnala il valore una volta terminato il trascinamento.
+`Axis` lo mette in verticale, `Marks` aggiunge tacche, e `OnChangeEnd` segnala la fine di un trascinamento.
+
+## Rating
+
+`base.Rating` disegna ogni stella in base a quanto è piena, da 0 a 1:
+
+```go
+base.Rating{
+	Value:    score.Get,
+	OnChange: score.Set,
+	Half:     true,
+	Label:    "Rating",
+	Star: func(i int, fill func() float64) core.Node {
+		return core.Icon{SVGFunc: func() *core.SVG { return starOf(fill()) }}
+	},
+}
+```
+
+`Half` permette le mezze stelle. È una sola fermata del Tab regolabile.
 
 ## Select
 
-`base.Select` accetta valori `base.SelectItem` e un valore `*string`, così «nessuno» è `nil`. Stilizzi tu il trigger, il popup, le sue righe e i suoi gruppi.
+`base.Select` accetta voci e un valore `*string`, `nil` per nessuno. Dai stile ad attivatore, popup e righe:
 
 ```go
 choice := core.NewSignal[*string](cx, nil)
@@ -104,11 +116,11 @@ base.Select{
 }
 ```
 
-Gli elementi adiacenti con lo stesso `Group` condividono un'intestazione, la ricerca incrementale (typeahead) corrisponde ai titoli degli elementi, `SearchField` disegna un tuo campo di ricerca e `Cleanable` mostra un pulsante per svuotare. `OnCancel` ascolta Esc, Indietro e una pressione all'esterno.
+Le voci con lo stesso `Group` condividono un'intestazione; `SearchField` aggiunge la ricerca; `Cleanable` un pulsante per svuotare.
 
 ## Tabs
 
-`base.Tabs` contiene elementi `base.Tab` e disegna l'indicatore da `IndicatorStyle`; l'app mantiene traccia della scheda selezionata. `base.Tab.OnPress` viene eseguito a ogni pressione, inclusa quella sulla scheda già selezionata.
+`base.Tabs` contiene `base.Tab` e disegna l'indicatore da `IndicatorStyle`:
 
 ```go
 base.Tabs{Label: "Sections", IndicatorStyle: core.Style{Height: core.Pt(2), Background: core.RGB(0x007aff)}, Children: []core.Node{
@@ -121,9 +133,7 @@ base.Tabs{Label: "Sections", IndicatorStyle: core.Style{Height: core.Pt(2), Back
 
 ## Dialog
 
-`base.Dialog` accetta gli stili per sfondo scuro (`backdrop`), livello e popup, una `Animation` o una `TransitionShader` e i tuoi figli. `Open`, `DefaultOpen` e `OnOpenChange` lo controllano; `OnOpen`, `OnClose` e `OnCancel` segnalano quanto accaduto. `OnConfirm` è l'azione predefinita: Invio la esegue, a meno che il focus della tastiera non sia su un pulsante o un campo che gestisce Invio da sé oppure un'altra modale non copra la finestra di dialogo, poi il dialogo si chiude con `ReasonSelect`. `Role` e `AccessibilityDescription` sono ciò che gli screen reader annunciano, `RoleAlertDialog` per una conferma. `NoCloseOnSwipe` impedisce allo scorrimento su iOS di chiuderlo, `Presentation` sceglie la presentazione iOS e `StatusBar` modifica la barra di stato mentre è aperto.
-
-`base.Sheet` è un pannello su qualsiasi bordo, con uno sfondo e il tuo contenuto; con `CloseOnSwipe` un pannello inferiore segue un trascinamento verso il basso e si chiude oltre una soglia. Accetta `OnConfirm`, `Role` e `AccessibilityDescription` come `base.Dialog`. `base.ShowAlertDialog` mostra l'avviso o il foglio azioni di sistema con i pulsanti per ruolo:
+`base.Dialog` accetta stili di sfondo, livello e popup, un'`Animation` o un `TransitionShader`, e i tuoi figli. `OnConfirm` viene eseguito con Invio. `Presentation` sceglie una presentazione iOS. `base.Sheet` scorre da qualsiasi bordo; `base.Popover` si ancora a un attivatore. `base.ShowAlertDialog` mostra l'avviso del sistema:
 
 ```go
 base.ShowAlertDialog(cx, base.AlertDialog{
@@ -141,7 +151,7 @@ base.ShowAlertDialog(cx, base.AlertDialog{
 
 ## Menu
 
-`base.Menu` apre elementi `base.MenuItem` da un trigger definito da te, e `base.ContextMenu` in corrispondenza del puntatore. Una voce segnala `OnSelect` e chiude il menu a meno che non sia impostato `NoCloseOnSelect`; `Checked` la rende una voce selezionabile, `Indicator` disegna il tuo segno prima del contenuto e `Role` sceglie cosa sente la tecnologia assistiva: una voce di menu, una casella di controllo o un pulsante radio. Un `base.Submenu` contiene ulteriori voci.
+`base.Menu` apre voci dal tuo attivatore, e `base.ContextMenu` al puntatore. `Checked` rende una voce selezionabile, e `Indicator` disegna il suo segno:
 
 ```go
 base.Menu{Trigger: core.Text{Content: "Actions"}, Children: []core.Node{
@@ -153,11 +163,9 @@ base.Menu{Trigger: core.Text{Content: "Actions"}, Children: []core.Node{
 }}
 ```
 
-`Placement`, `Align`, `Offset` e `Margin` posizionano il popup su desktop, mentre `PopupStyle` e `BackdropStyle` lo stilizzano.
-
 ## EmojiPicker
 
-`base.EmojiPicker` cerca ogni emoji Unicode in base ai nomi CLDR localizzati, alle parole chiave e agli shortcode nelle lingue dell'app (o tramite `Languages` / `LanguagesFunc` espliciti), con schede di categoria, voci `Recent` opzionali, selezione della tonalità della pelle, navigazione da tastiera e una griglia virtualizzata. Tutte le etichette predefinite e i nomi delle categorie provengono da `base/locales`, e il dataset delle emoji viene collegato solo nelle app che usano `EmojiPicker` o i suoi helper (`base.SearchEmojis`, `base.EmojisInCategory`, `base.EmojiByString`).
+`base.EmojiPicker` cerca ogni emoji per nome nelle lingue dell'app, con categorie, recenti e tonalità della pelle:
 
 ```go
 base.EmojiPicker{
@@ -167,6 +175,4 @@ base.EmojiPicker{
 }
 ```
 
-`Category` e `DefaultCategory` scelgono il gruppo da sfogliare. Le schede di categoria e le scelte della tonalità della pelle costituiscono ciascuna un unico punto di tabulazione con navigazione tramite frecce. `EmojiPickerRef` fornisce `Focus`, `Query`, `SetQuery`, `SetCategory` e `MatchedCount`; il selettore con stile usa lo stesso stato di ricerca. `LabelFunc`, `SearchLabelFunc` e `PlaceholderFunc` aggiornano le parole sul posto. `Emoji.WithSkinTone` applica la tonalità scelta a entrambe le persone in una coppia, mentre la tonalità predefinita ripristina la forma neutra; la ricerca tramite un'emoji ne conserva la sequenza esatta.
-
-Usa `ui.EmojiPicker` per il selettore a tema con icone di categoria Lucide, un campo di ricerca svuotabile, anteprima dell'emoji evidenziata e campioni di tonalità della pelle.
+`ui.EmojiPicker` è la forma con tema.

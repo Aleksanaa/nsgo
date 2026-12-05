@@ -5,15 +5,13 @@ group: Writing components
 order: 103
 ---
 
-`base` holds every control `ui` has, with its behavior, state and accessibility but no look. Each part takes a `Class`, a `Style` and a `StyleFunc` ([Parts and states](parts.md)), so a library or an app with a design of its own uses them instead of `ui`, or wraps them as `ui` does ([Looks and themes](looks.md)). This page covers the controls of the [component reference](../ui.md); the gallery shows every one beside its `ui` form.
+`base` holds every control `ui` has, with behavior, state and accessibility but no look. Each part takes a `Class`, `Style` and `StyleFunc` ([Parts and states](parts.md)), so you can give it your own design, or wrap it as `ui` does ([Looks and themes](looks.md)). The gallery shows each one beside its `ui` form.
 
-Controls such as `Button`, `Checkbox`, `Select`, `Slider` and `NumberInput` accept `Invalid: rejected.Get` to follow a validation signal. Style that state with `Class: "aria-invalid:border-red-500"` or `Style.AriaInvalid`. It updates accessibility and styles without disabling the control. Composite fields pass it to their real input and decorative parts; `ColorPicker` shares it with its controls.
-
-For application values dragged between views, use [`base/dragdrop`](../drag-drop.md): an area connects sources and targets while the app supplies their content, preview and appearance.
+Controls take `Invalid` to follow a validation signal, styled with `aria-invalid:`.
 
 ## Button
 
-`base.Button` takes its look from `Style` and its content from `Children`. `OnPress` runs on a completed press; `OnPressDown` and `OnPressUp` follow a press starting and ending, for feedback of your own.
+`base.Button` takes its look from `Style` and its content from `Children`:
 
 ```go
 base.Button{
@@ -25,11 +23,11 @@ base.Button{
 }
 ```
 
-`Disabled`, `Busy`, `Selected` and `Expanded` report a state to the app, the style and assistive technology: an action still running uses `Busy` (styled with `aria-busy:`), a toggle or the current item of a list `Selected`, a disclosure `Expanded`. `NoFocus` takes a button out of the Tab stops when a row or a list reaches it another way.
+`Disabled`, `Busy`, `Selected` and `Expanded` report state to styles and screen readers. `OnPressDown` and `OnPressUp` give press feedback.
 
 ## Checkbox
 
-`base.Checkbox` takes a style for the box, one for the indicator and your mark inside it, shown from the value the app owns.
+A style for the box, one for the indicator, and your mark:
 
 ```go
 base.Checkbox{
@@ -43,13 +41,11 @@ base.Checkbox{
 }
 ```
 
-The indicator takes its state from the box through `PartStates`, so `checked:` classes style it without making it a second stop.
-
-For modifiers, set `OnChangeEvent func(checked bool, press core.PressEvent)`. It replaces `OnChange` and leaves the value with the app; `press.Modifiers.Shift` lets a list select a range. Space/Return activation on desktops, the web, Android and iOS/tvOS preserves modifiers unless an app shortcut handles the key first; on Windows, Alt with Space or Return goes to the window menu instead.
+`checked:` classes reach the indicator. `OnChangeEvent` also gets the press's modifier keys, for Shift-range selection.
 
 ## Switch
 
-`base.Switch` is a track, a thumb inside it, then its children as the label. A press reports the value it asks for, the opposite of `Checked`.
+A track and a thumb, then the label:
 
 ```go
 base.Switch{
@@ -62,11 +58,9 @@ base.Switch{
 }
 ```
 
-The track and thumb take `StyleFunc`s of their own, and their state styles follow `Checked`.
-
 ## Slider
 
-`base.Slider` takes a `base.SliderValue`: `base.SingleValue(v)` or `base.RangeValue(low, high)`. It styles the track, the indicator, the range and the thumbs apart.
+`base.Slider` takes `base.SingleValue(v)` or `base.RangeValue(low, high)`, and styles the track, indicator and thumbs apart:
 
 ```go
 level := core.NewSignal(cx, 3.0)
@@ -83,11 +77,11 @@ base.Slider{
 }
 ```
 
-`Min`, `Max` and `Step` are reactive getters: changing their signals updates the mounted slider and its accessible range, including during a drag. `Axis` makes it vertical and `Inverted` puts its minimum at the far end, as `base.Progress`'s do; `Marks` places your own ticks on the indicator, and `OnChangeEnd` reports the value once a drag stops. A controlled slider's thumb follows `Value` during a drag too, so a value the app holds back or rewrites shows at once, and Page Up, Page Down and Shift with an arrow move it a tenth of the range.
+`Axis` makes it vertical, `Marks` adds ticks, and `OnChangeEnd` reports when a drag stops.
 
 ## Rating
 
-`base.Rating` is a score in stars with no look: you draw each star in `Star` from how full it is, 0 to 1, following the score or the score the pointer previews.
+`base.Rating` draws each star from how full it is, 0 to 1:
 
 ```go
 base.Rating{
@@ -101,11 +95,11 @@ base.Rating{
 }
 ```
 
-A press on a star gives its score, or its half with `Half`, and a press on the score clears it unless `NoClear` is set. It is one adjustable Tab stop for the arrows, Home and End, read with `ValueText`, "3.5 of 5 stars" by default; a `Readonly` rating is an image named by that text. Each star's view is `checked:` when full and `indeterminate:` when part full, with `data-preview:` while the pointer previews.
+`Half` allows half stars. It is one adjustable Tab stop.
 
 ## Select
 
-`base.Select` takes `base.SelectItem`s and a `*string` value, so “none” is `nil`. You style the trigger, the popup, its rows and its groups.
+`base.Select` takes items and a `*string` value, `nil` for none. Style the trigger, popup and rows:
 
 ```go
 choice := core.NewSignal[*string](cx, nil)
@@ -122,11 +116,11 @@ base.Select{
 }
 ```
 
-Adjacent items with the same `Group` share a header, typeahead matches the items' titles, `SearchField` draws a search field of your own, and `Cleanable` shows a clear button. `OnCancel` hears Escape, back and a press outside.
+Items with the same `Group` share a header; `SearchField` adds search; `Cleanable` adds a clear button.
 
 ## Tabs
 
-`base.Tabs` holds `base.Tab`s and draws the indicator from `IndicatorStyle`; the app keeps which tab is selected. `base.Tab.OnPress` runs on every press, the selected one's included.
+`base.Tabs` holds `base.Tab`s and draws the indicator from `IndicatorStyle`:
 
 ```go
 base.Tabs{Label: "Sections", IndicatorStyle: core.Style{Height: core.Pt(2), Background: core.RGB(0x007aff)}, Children: []core.Node{
@@ -139,9 +133,7 @@ base.Tabs{Label: "Sections", IndicatorStyle: core.Style{Height: core.Pt(2), Back
 
 ## Dialog
 
-`base.Dialog` takes its backdrop, layer and popup styles, an `Animation` or a `TransitionShader`, and your children. `Open`, `DefaultOpen` and `OnOpenChange` control it; `OnOpen`, `OnClose` and `OnCancel` report what happened. `OnConfirm` is the default action: Return runs it, unless the keyboard focus is on a button or a field that takes Return itself or another modal covers the dialog, then the dialog closes with `ReasonSelect`. `Role` and `AccessibilityDescription` are what screen readers announce, `RoleAlertDialog` for a confirmation. `NoCloseOnSwipe` keeps iOS's swipe from closing it, `Presentation` chooses the iOS presentation, and `StatusBar` changes the bar while it is open.
-
-`base.Sheet` is a panel at any edge, with a backdrop and your content; with `CloseOnSwipe` a bottom sheet follows a downward drag and closes past a threshold. It takes `OnConfirm`, `Role` and `AccessibilityDescription` as `base.Dialog` does. `base.Popover` takes `Disabled` for its trigger and `OnPress`, which keeps it closed by returning false. `base.ShowAlertDialog` shows the system's alert or action sheet with buttons by role:
+`base.Dialog` takes backdrop, layer and popup styles, an `Animation` or a `TransitionShader`, and your children. `OnConfirm` runs on Return. `Presentation` picks an iOS presentation. `base.Sheet` slides from any edge; `base.Popover` anchors to a trigger. `base.ShowAlertDialog` shows the system's alert:
 
 ```go
 base.ShowAlertDialog(cx, base.AlertDialog{
@@ -159,7 +151,7 @@ base.ShowAlertDialog(cx, base.AlertDialog{
 
 ## Menu
 
-`base.Menu` opens `base.MenuItem`s from a trigger of your own, and `base.ContextMenu` at the pointer. An item reports `OnSelect` and closes the menu unless `NoCloseOnSelect`; `Checked` makes it a checkable item, `Indicator` draws your mark before its content, and `Role` chooses what assistive technology hears: a menu item, a checkbox or a radio item. A `base.Submenu` holds more items.
+`base.Menu` opens items from your trigger, and `base.ContextMenu` at the pointer. `Checked` makes an item checkable, and `Indicator` draws its mark:
 
 ```go
 base.Menu{Trigger: core.Text{Content: "Actions"}, Children: []core.Node{
@@ -171,11 +163,9 @@ base.Menu{Trigger: core.Text{Content: "Actions"}, Children: []core.Node{
 }}
 ```
 
-`Placement`, `Align`, `Offset` and `Margin` place the popup on desktops, and `PopupStyle` and `BackdropStyle` style it.
-
 ## EmojiPicker
 
-`base.EmojiPicker` searches every Unicode emoji by its localized CLDR names, keywords and shortcodes in the app's languages (or explicit `Languages` / `LanguagesFunc`), with category tabs, optional `Recent` entries, skin tone selection, keyboard navigation and a virtualized grid. All default labels and category names come from `base/locales`, and the emoji dataset links only into apps that use `EmojiPicker` or its helpers (`base.SearchEmojis`, `base.EmojisInCategory`, `base.EmojiByString`).
+`base.EmojiPicker` searches every emoji by its names in the app's languages, with categories, recents and skin tones:
 
 ```go
 base.EmojiPicker{
@@ -185,6 +175,4 @@ base.EmojiPicker{
 }
 ```
 
-`Category` and `DefaultCategory` choose the browse group. Category tabs and skin tone choices are each one Tab stop with arrow navigation. `EmojiPickerRef` provides `Focus`, `Query`, `SetQuery`, `SetCategory` and `MatchedCount`; the styled picker uses the same query state. `LabelFunc`, `SearchLabelFunc` and `PlaceholderFunc` update words in place. `Emoji.WithSkinTone` applies the chosen tone to both people in a pair, and the default tone restores its neutral form; searching by an emoji preserves its exact sequence.
-
-Use `ui.EmojiPicker` for the themed picker with Lucide category icons, a clearable search field, highlighted emoji preview and skin tone swatches.
+`ui.EmojiPicker` is the themed form.

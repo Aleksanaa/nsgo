@@ -1,24 +1,31 @@
 ---
 title: 程式庫
-description: 以 nsgo add 和 nsgo remove 新增與移除 Go 程式庫，使用自訂登錄表，並發佈程式庫的原生程式碼。
+description: 用 nsgo add 和 nsgo remove 新增和移除 Go 程式庫。
 group: 工具鏈
-order: 22
+order: 57
 ---
 
-## 新增函式庫
+## 新增程式庫
 
-用 `nsgo add` 新增函式庫，也就是一個 Go 模組。它是先顯示計畫的 `go get`：
+`nsgo add` 就是先顯示計劃的 `go get`：
 
 ```sh
-nsgo add github.com/acme/chart           # 最新的正式版本；go.mod 已有時保持不變
+nsgo add -list                           # 列出 NSGo 內建索引中的庫和元件
+nsgo add -list icons flags               # 不區分大小寫地按詞在名稱、簡介和標籤中篩選
+nsgo add media                           # 從 NSGo 內建索引解析短名稱
+nsgo add github.com/acme/chart           # 最新的正式版本，go.mod 已有它時保持不變
 nsgo add github.com/acme/chart@v1.3.0    # 這個版本，即使低於 go.mod 中的版本
-nsgo add -dry-run github.com/acme/chart  # 只印出計畫，不寫入任何東西
+nsgo add -dry-run github.com/acme/chart  # 只列印計劃，什麼也不寫
 ```
+
+計劃會顯示每個模組的版本、所有者和許可證、它的原生函式庫，以及 `go.mod` 和 `go.sum` 將要寫入的內容：
 
 ```text
 github.com/acme/chart
   module     github.com/acme/chart v1.3.0, published 2026-11-20
   owner      github.com/acme, the first module from it in go.mod
+  licenses   github.com/acme/chart: MIT
+             example.com/units: MIT
   next       import "github.com/acme/chart"
 
 example.com/hello
@@ -30,28 +37,44 @@ example.com/hello
 Apply these changes? [y/N]
 ```
 
-對每個模組，計畫列出它的版本與發布日期，以及它的擁有者：主機，在 github.com 這類程式碼代管服務上還包括帳號；`go.mod` 中還沒有來自這個擁有者的模組時會特別註明。適用時，接著列出撤回（retract）與棄用通知、沒有發布標籤的版本、對該模組的 `replace`，以及其根套件的 import 行。然後是 `go.mod` 中改變的行（包括 `go` 與 `toolchain` 行）、之後會執行另一個版本的 `go tool` 命令、從模組自身主機取得的模組，以及 `go.sum` 收下卻未經總和檢查碼資料庫驗證的模組。`go get` 會把還沒有任何套件匯入的模組標為 `// indirect`，等有套件匯入它之後，`go mod tidy` 會去掉這個標記。
+- 寫入前會詢問；`-y` 直接應用程式。
+- `media` 這樣的短名稱來自 NSGo 的內建索引。
+- 它會拒絕許可證不符合應用程式 `licenses` 策略的程式庫、需要更新 Go 版本的程式庫，以及把 NSGo 移到正式版本之外的操作。
+- 中斷時不寫入任何內容。
 
-在終端機中，`add` 寫入前會先詢問，`-y` 則不經詢問直接套用計畫；不在終端機中又沒有 `-y` 時，它什麼也不寫，並以狀態 1 結束。以 Ctrl+C 等方式中斷時，`go.mod` 和 `go.sum` 維持原樣，並以狀態 130 結束。`go.mod` 已經依賴的模組維持原樣，只印出其版本，除非輸入了版本。
+### 自定義索引
 
-規劃只執行 go 命令，作用於 `go.mod` 與 `go.sum` 的副本：
+在 `nsgo.yaml` 中為團隊的程式庫命名：
 
-- 使用模組已在用的工具鏈並設定 `GOTOOLCHAIN=local`，因此不會下載或執行其他工具鏈；
-- 只經由 `GOPROXY` 中第一個 `direct` 之前列出的模組代理取得，`direct` 改為 `off`，因此只有 `GOPRIVATE` 或 `GONOPROXY` 標記的模組會從它們自己的主機取得，`GONOSUMDB` 與 `GOAUTH` 保持不變；
-- 設定 `GOWORK=off`，因此在工作區中，它只為這個模組本身規劃 `go.mod`，與 `GOWORK=off go get` 寫出的一致，並在計畫中註明。
+```yaml
+registries:
+  "@acme": https://nsgo.acme.example/registry.yaml
+  "@team": tools/registry.yaml
+```
 
-無論是否給出 `-y`，`add` 都會拒絕：
+```sh
+nsgo add @acme/chart                 # 透過 @acme 解析 chart；不帶字首的短名不會查詢自定義登錄檔
+nsgo add @acme/chart@v1.3.0          # 指定版本
+nsgo add -list                       # 列出 NSGo 內建索引及所有已配置登錄檔的條目（自定義條目帶 @字首）
+nsgo add -list @acme charts          # 按登錄檔字首和關鍵詞（名稱、描述、標籤）篩選
+```
 
-- 把 NSGo 的依賴移到虛擬版本或預先發布版本，依賴 NSGo 某個提交的函式庫就會這樣做；要刻意這樣做，先執行 `go get github.com/nsgo-dev/nsgo@<版本>`；
-- 需要比模組的工具鏈更新的 Go 的模組；先用 `go get go@<版本>` 提高模組的 Go 版本；
-- 經由 `@latest` 這類查詢降低模組的版本；輸入具體版本才會降低，計畫稱之為降級。
+索引是一個套件含 `items` 的 YAML 檔案，每項有 `name`、`module`、`description` 和 `license`。遠端索引會快取，供離線使用。
 
-只有在規劃之後 `go.mod` 與 `go.sum` 都沒有改變時，它才寫入這兩個檔案，各自先寫入暫存檔再改名覆蓋；發生錯誤或被中斷時，兩個檔案都會還原。有 `vendor` 目錄的模組，計畫會把 `go mod vendor` 列為下一步。
+## 移除程式庫
 
-`add` 是 NSGo 0.3.4 之後新增的。在固定為 0.3.4 或更早正式版本的模組中，已安裝的 `nsgo` 不會為它執行模組的 `nsgo`，而是印出引入 `add` 的 `go get github.com/nsgo-dev/nsgo@<版本>`；在那裡，`go tool nsgo add` 執行的是固定的 `nsgo`，它不認識 `add`。
+不再有程式碼匯入某個程式庫時，移除它：
 
-## 來自 Go 套件的函式庫
+```sh
+nsgo remove media                           # 從 NSGo 內建索引解析短名
+nsgo remove @acme/chart                     # 透過已配置的自定義登錄檔解析名稱
+nsgo remove github.com/acme/chart           # 展示 go mod tidy 將移除的內容，詢問後再寫入
+nsgo remove -dry-run github.com/acme/chart  # 只列印計劃，什麼也不寫
+nsgo remove -y github.com/acme/chart        # 不經詢問直接應用計劃
+```
 
-匯入 `base/terminal` 的應用程式同時會隨附 libghostty-vt：Windows 與 Linux 封裝檔會將該函式庫置於執行檔旁；macOS 與 iOS 套件則會將其簽署並包入框架中。[嵌入指南](embedding.md)說明了 iOS 宿主所需的配套 XCFramework。
+它會預覽 `go mod tidy` 的結果，只要還有包匯入這個程式庫就會拒絕。
 
-相依套件可以在 `nsgo-natives.yaml` 中宣告預先建置的桌面共用函式庫，自該檔案的版本 2 起也能宣告 iOS 與 tvOS 框架。NSGo 會驗證其 SHA-256 雜湊值、在簽署前將其複製進應用程式，並將其納入安裝程式中；應用程式作者無需執行任何額外步驟。自版本 2 起，相依套件還能宣告 Linux 套件，`.deb` 與 Arch 套件會在應用程式本身的 `linux.depends` 與 `linux.recommends` 之後相依或建議這些套件。[原生函式庫](native-libraries.md)說明了套件作者使用的格式與載入路徑。
+## Go 包中的原生函式庫
+
+應用程式建置不使用 cgo。需要原生函式庫的程式庫透過 `nsgo-natives.yaml` 附帶預編譯檔案，NSGo 會複製、簽署並打套件，應用程式作者無需任何額外步驟（[原生函式庫](native-libraries.md)）。

@@ -1,13 +1,13 @@
 ---
 title: Listas y desplazamiento
-description: Vistas desplazables con gestos nativos y listas que reciclan filas para cualquier número de elementos.
+description: Vistas de desplazamiento nativas, y listas que solo construyen las filas en pantalla.
 group: Conceptos básicos
-order: 85
+order: 26
 ---
 
-## Una vista desplazable
+## Una vista de desplazamiento
 
-`core.Scroll` es la vista desplazable propia de la plataforma, por lo que la inercia, los rebotes, la barra de desplazamiento, el ajuste a puntos (`snapping`) y el desplazamiento táctil son nativos. Sus hijos se disponen en columna, o en fila con `Horizontal`, tan extensos como necesiten.
+`core.Scroll` es la vista de desplazamiento de la plataforma: la inercia, el rebote y las barras son nativos. Los hijos se apilan en columna, o en fila con `Horizontal`.
 
 ```go
 core.Scroll{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
@@ -15,9 +15,12 @@ core.Scroll{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
 }}
 ```
 
-La vista desplazable llena su contenedor y el relleno va en su contenido, para que la barra de desplazamiento quede pegada al borde. Se encoge para ajustarse a su padre a menos que su estilo indique lo contrario. Establece `NoShrink` cuando deba conservar su tamaño solicitado mientras un hermano se encoge. `HideIndicator` oculta el indicador de la plataforma, y `Bar` dibuja el propio de la aplicación.
+Pon el padding en el contenido, no alrededor de la vista de desplazamiento, para que la barra quede en el borde.
 
-`Behavior` y `BehaviorFunc` eligen cómo se desplaza: `Paging`, `SnapToInterval` y `SnapToOffsets` con `SnapToAlignment`, un `DecelerationRate`, `NoBounces`, `ContentInset` y las reglas del teclado. `MinZoomScale` y `MaxZoomScale` permiten hacer zoom con pellizco, `OnRefresh` y `Refreshing` habilitan tirar para actualizar, y `OffsetValues` sigue su desplazamiento en el hilo principal para efectos que se mueven con él.
+- `Behavior` establece paginación, ajuste, rebote y cuándo se oculta el teclado.
+- `OnRefresh` y `Refreshing` añaden tirar para actualizar.
+- `MinZoomScale` y `MaxZoomScale` permiten el zoom con pellizco.
+- `OnScroll` informa del desplazamiento; `Ref` desplaza desde código con `ScrollTo` y `ScrollToEnd`.
 
 ```go
 page := core.Scroll{
@@ -31,11 +34,9 @@ page := core.Scroll{
 }
 ```
 
-`OnScroll` informa el desplazamiento como máximo una vez por turno, o una vez cada `ScrollEventThrottle`. `OnScrollDragStart`, `OnScrollDragEnd`, `OnMomentumStart`, `OnMomentumEnd` y `OnScrollEnd` delimitan los gestos del usuario. `Ref` desplaza desde código con `ScrollTo`, `ScrollToEnd`, `ZoomTo` y `ScrollToIndex` para una lista.
-
 ## Una lista
 
-`core.List` renderiza datos extensos en una vista desplazable nativa creando solo las filas cercanas a la pantalla. `Count` indica cuántas filas hay y `Row` construye una; `Key` da a cada fila una identidad, de modo que las filas que permanecen conservan sus celdas mientras otras filas aparecen y desaparecen por encima de ellas.
+`core.List` muestra cualquier número de filas y solo construye las cercanas a la pantalla. `Count` dice cuántas, `Row` construye una, y `Key` mantiene cada fila con su elemento.
 
 ```go
 core.List{
@@ -50,27 +51,20 @@ core.List{
 }
 ```
 
-`Row` se ejecuta una vez por celda reciclada y actualiza `r.Index()` cuando esa celda se reutiliza para otra fila, así que lee `r.Index()` y las señales del elemento dentro de funciones reactivas (`ContentFunc`, `StyleFunc`, `NewMemo`) en lugar de capturar un valor único al construir la fila. Las celdas inactivas quedan estacionadas de modo que sus cálculos esperan hasta que la celda vuelva a vincularse a una fila activa.
+Las filas se reciclan: lee `r.Index()` dentro de funciones como `ContentFunc`, no una sola vez al construir la fila.
 
-`Header`, `Footer`, `Empty` y `Separator` contienen el contenido alrededor y entre las filas. `NumColumns` coloca filas lado a lado, `Gap` y `ColumnGap` las separan, y `Horizontal` desplaza horizontalmente. `StickyHeaderIndices` fija esas filas al inicio del área visible hasta que la siguiente las empuje fuera, y `StickyHeaderOffset` deja libre un encabezado por encima de ellas.
-
-`OnViewableItemsChange` informa las filas visibles según los umbrales de `ViewabilityConfig`, y `OnLoadMore` se ejecuta cuando el área visible se acerca al final, una vez por cantidad de filas. `OnLoadMoreAtStart` hace lo mismo al principio, e `InitialScrollIndex` abre la lista en una fila determinada. `Alignment: core.ListAlignEnd` deja reposar la lista en su final, como hace un chat con sus filas en orden de lectura: se abre en su fila más reciente, sigue las nuevas filas mientras el usuario está al final y mantiene una conversación corta en la parte inferior. `Inverted` coloca en su lugar la fila 0 al final, y `MaintainVisibleContentPosition` sigue el final de una lista en crecimiento mientras el usuario está cerca de él.
+- `Header`, `Footer`, `Empty` y `Separator` rellenan alrededor y entre filas.
+- `NumColumns` crea una cuadrícula; `Horizontal` desplaza en horizontal.
+- `StickyHeaderIndices` fija filas, como encabezados de sección.
+- `OnLoadMore` se ejecuta cerca del final, para cargar la página siguiente.
+- `Alignment: core.ListAlignEnd` empieza por el final y sigue las filas nuevas, como un chat.
+- `Ref.ScrollToIndex` desplaza hasta una fila.
 
 ```go
 core.List{Ref: list, Count: count, EstimatedSize: 64, Row: row, OnLoadMore: loadMore,
 	StickyHeaderIndices: headers(cx), Footer: core.View{Style: core.Style{Height: core.Pt(24)}}}
 ```
 
-`list.ScrollToIndexAt(index, 0.5, 0, true)` desplaza una fila al centro del área visible, y `list.ScrollToEnd(true)` hasta el final. `list.ListPosition()` lee dónde empieza el área visible, una fila y cuánto avanza dentro de ella, para conservar una posición de lectura: `list.ScrollToIndexAt(p.Index, 0, -p.Offset, false)` devuelve una lista reconstruida a ese punto. Una lista también puede convivir en una página con otro contenido: establece `Viewport: core.ListViewportParent`, y la vista desplazable que la rodea desplaza la lista junto con el resto.
-
 ## Tablas
 
-`base/datatable` muestra una tabla de un millón de filas con filas y columnas virtualizadas, un encabezado fijo, columnas fijadas a la izquierda (`Fixed`) o a la derecha (`FixedRight`) mientras las demás se desplazan debajo de ellas, ordenamiento, selección de una o varias filas, redimensionamiento y reordenamiento de columnas, y celdas propias de la aplicación. `MultiSelect` admite alternancias con Command o Control, rangos con Shift y extensiones con teclado usando Shift, mientras que `SelectedRows` y `OnSelectedRowsChange` permiten que la aplicación controle las filas. `CellTooltip` da a una celda una descripción emergente (`tooltip`), que también describe la celda a los lectores de pantalla, estilizada por `Styles.CellTooltip`; lo que dibuja `RenderCell` no recibe eventos de puntero, por lo que un `ui.Tooltip` dentro de una celda nunca se muestra. `base.Table` es una tabla sencilla de las filas de la aplicación para datos más pequeños, y `base/plot` dibuja gráficos.
-
-Usa `DataTable.LabelFunc` para un nombre de cuadrícula que siga la configuración regional o el estado de la aplicación. `ColumnGroup.LabelFunc` actualiza el encabezado de un grupo de columnas mientras el grupo permanece visible.
-
-## Siguiente
-
-- [Animación](animation.md): efectos que siguen una vista desplazable.
-- [Texto](text.md): filas de texto que ajustan líneas.
-- [Navegación](navigation.md): pantallas cuyo contenido se desplaza.
+`base/datatable` muestra un millón de filas con cabecera fija, columnas fijas, ordenación, selección, y cambio de tamaño y orden de columnas. `base.Table` es una tabla sencilla para pocos datos, y `base/plot` dibuja gráficos.

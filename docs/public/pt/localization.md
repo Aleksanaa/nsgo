@@ -1,13 +1,13 @@
 ---
 title: Localização
-description: Traduza as mensagens de um app e acompanhe o idioma exibido por ele.
+description: Traduza as mensagens de um app e siga o idioma que ele mostra.
 group: Conceitos principais
-order: 92
+order: 33
 ---
 
 ## Mensagens
 
-`locales/` ao lado de `nsgo.yaml` armazena as mensagens do app, em um arquivo YAML por idioma (`en.yaml`, `de.yaml`) no formato ICU MessageFormat:
+Coloque um arquivo YAML por idioma em `locales/` ao lado do `nsgo.yaml`, em ICU MessageFormat:
 
 ```yaml
 greeting: Hello, {name}!
@@ -16,26 +16,28 @@ appName:
   description: The app's name, for translators.
 ```
 
-Uma mensagem é uma string, ou `message` com `description` e `placeholders` para os tradutores.
+`dev`, `build` e `test` transformam cada mensagem em uma função Go, como `locales.Greeting(cx, "Ada")`, que segue o idioma do app quando ele muda. `nsgo i18n` faz só essa etapa.
 
-O pacote importa `locales/`. `dev`, `build` e `test` validam os catálogos e geram uma função Go por mensagem ao lado deles, como `locales.Greeting(cx, "Ada")`, que a exibe no idioma mostrado pelo app e se atualiza quando ele muda; `go tool nsgo i18n` gera apenas as funções. Mensagens formatam números e datas (`{d, date, medium}`), e `appName` nomeia o app em cada idioma em seus pacotes, enquanto uma mensagem com uma chave `apple.info`, como `NSCameraUsageDescription`, traduz essa entrada do Info.plist ([permissões](permissions.md#descrições-de-uso)).
+- As mensagens formatam plurais, números e datas: `{d, date, medium}`.
+- Uma `description` ajuda os tradutores.
+- `appName` nomeia o app em cada idioma; uma chave como `NSCameraUsageDescription` traduz esse texto de permissão ([permissões](permissions.md#descrições-de-uso)).
 
 ## O idioma
 
-`cx.SetLocale("de")` escolhe o idioma, e o layout passa a seguir a direção em que ele é escrito. Em um app independente, o que o próprio sistema exibe — como menus de seleção de texto, diálogos de arquivo e widgets do GTK — também segue o idioma forçado (imediatamente no Android 13+, Windows e Linux, e a partir da próxima inicialização no macOS e iOS); `cx.SetLocale("")` volta a seguir o idioma do usuário.
+`cx.SetLocale("de")` escolhe um idioma, e idiomas da direita para a esquerda espelham o layout. `cx.SetLocale("")` volta a seguir o sistema.
+
+Para achar texto não traduzido ou cortado, execute uma pseudolocalidade:
 
 ```sh
-go tool nsgo dev -lang en-XA
+nsgo dev -lang en-XA
 ```
 
-executa o app em uma pseudo-localidade que evidencia textos não traduzidos e cortados. Qualquer compilação aceita o parâmetro na inicialização: `--nsgo-lang=en-XA`.
+Qualquer build também aceita `--nsgo-lang=en-XA`.
 
-## Semanas, horários e medidas
+## Semanas, horas e medidas
 
-`i18n.Regional(cx)` informa como o usuário lê semanas, horários e medidas, independentemente do idioma: o dia em que a semana começa, o formato de 12 ou 24 horas, o sistema de medidas e a unidade de temperatura, conforme definidos na plataforma ou, na ausência disso, pela região. Calendários e seletores de data iniciam a semana nesse dia e campos de hora exibem esse formato, a menos que o app defina `FirstDayOfWeek` ou `HourCycle`; os horários formatados pelas mensagens de um catálogo também seguem o formato de horas do usuário.
+`i18n.Regional(cx)` dá o primeiro dia da semana do usuário, o relógio de 12 ou 24 horas e as unidades. Seletores de data e campos de hora o seguem. `i18n.RegionalOf(lang)` dá os padrões de um idioma, com nomes de meses e dias da semana para montar calendários.
 
-Para um idioma em vez do usuário, `i18n.RegionalOf(lang)` informa o primeiro dia da semana e o formato de horas da sua região, e `DatePattern`, `FormatDateToParts`, `MonthNames`, `WeekdayNames` e `DayPeriods` informam seus padrões de data, as partes tipadas de uma data escrita e seus nomes de meses, dias da semana e períodos do dia, para construir calendários e campos de data.
+## As palavras do NSGo
 
-## As palavras do próprio NSGo
-
-Os componentes do NSGo exibem seus textos nos idiomas para os quais o NSGo está traduzido. Para outro idioma, uma chave que nomeia um pacote, como `github.com/nsgo-dev/nsgo/base/locales`, fornece as mensagens daquele pacote no idioma do arquivo. Os menus das plataformas, bem como os papéis e estados que os leitores de tela do Android e do Windows anunciam quando o sistema não possui termo próprio — como uma aba ou uma caixa de pesquisa — utilizam os textos de `github.com/nsgo-dev/nsgo/desktop/locales`.
+Os componentes do NSGo já vêm traduzidos. Para outro idioma, adicione uma chave com o nome do pacote, como `github.com/nsgo-dev/nsgo/base/locales`, com suas mensagens no seu arquivo. O `nsgo` avisa quando falta a uma dependência um dos seus idiomas; `i18n: { coverage: off }` no `nsgo.yaml` desativa isso.

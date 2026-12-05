@@ -2,12 +2,12 @@
 title: Lokalisasi
 description: Terjemahkan pesan aplikasi dan ikuti bahasa yang ditampilkannya.
 group: Konsep inti
-order: 92
+order: 33
 ---
 
 ## Pesan
 
-`locales/` di samping `nsgo.yaml` menyimpan pesan-pesan aplikasi, satu file YAML per bahasa (`en.yaml`, `de.yaml`) dalam ICU MessageFormat:
+Taruh satu file YAML per bahasa di `locales/` di samping `nsgo.yaml`, dalam ICU MessageFormat:
 
 ```yaml
 greeting: Hello, {name}!
@@ -16,26 +16,28 @@ appName:
   description: The app's name, for translators.
 ```
 
-Sebuah pesan berupa string, atau `message` dengan `description` dan `placeholders` untuk penerjemah.
+`dev`, `build`, dan `test` mengubah setiap pesan menjadi fungsi Go, seperti `locales.Greeting(cx, "Ada")`, yang mengikuti bahasa aplikasi saat berubah. `nsgo i18n` hanya melakukan langkah itu.
 
-Paket mengimpor `locales/`. `dev`, `build`, dan `test` memeriksa katalog dan menulis satu fungsi Go per pesan di sampingnya, seperti `locales.Greeting(cx, "Ada")`, yang mengucapkannya dalam bahasa yang ditampilkan aplikasi dan mengikutinya saat bahasa berubah; `go tool nsgo i18n` hanya menulis fungsi-fungsinya saja. Pesan memformat angka dan tanggal (`{d, date, medium}`), dan `appName` menamai aplikasi dalam setiap bahasa di paketnya, sebagaimana pesan dengan kunci `apple.info`, seperti `NSCameraUsageDescription`, menerjemahkan entri Info.plist tersebut ([izin](permissions.md#deskripsi-penggunaan)).
+- Pesan memformat bentuk jamak, angka, dan tanggal: `{d, date, medium}`.
+- `description` membantu penerjemah.
+- `appName` menamai aplikasi di setiap bahasa; kunci seperti `NSCameraUsageDescription` menerjemahkan teks izin itu ([izin](permissions.md#deskripsi-penggunaan)).
 
 ## Bahasa
 
-`cx.SetLocale("de")` memilih bahasa, dan tata letak berjalan sesuai arah penulisan bahasa tersebut. Pada aplikasi mandiri, apa yang ditampilkan oleh sistem sendiri—seperti menu pemilihan teks, dialog file, dan widget GTK—juga mengikuti bahasa yang dipaksakan (langsung di Android 13+, Windows, dan Linux, serta mulai peluncuran berikutnya di macOS dan iOS); `cx.SetLocale("")` kembali mengikuti bahasa pengguna.
+`cx.SetLocale("de")` memilih bahasa, dan bahasa kanan-ke-kiri membalik tata letak. `cx.SetLocale("")` kembali mengikuti sistem.
+
+Untuk menemukan teks yang belum diterjemahkan atau terpotong, jalankan pseudo-locale:
 
 ```sh
-go tool nsgo dev -lang en-XA
+nsgo dev -lang en-XA
 ```
 
-menjalankan aplikasi dalam pseudo locale yang menampilkan teks yang belum diterjemahkan dan teks yang terpotong. Build apa pun menerimanya saat dimulai: `--nsgo-lang=en-XA`.
+Build apa pun juga menerima `--nsgo-lang=en-XA`.
 
-## Minggu, waktu, dan satuan ukur
+## Minggu, waktu, dan satuan
 
-`i18n.Regional(cx)` menyatakan bagaimana pengguna membaca minggu, waktu, dan satuan ukur, terpisah dari bahasa: hari dimulainya minggu, format waktu 12 atau 24 jam, sistem pengukuran, dan satuan suhu, sesuai pengaturan mereka di platform, atau jika tidak, sesuai wilayah mereka. Kalender dan pemilih tanggal memulai minggunya di hari tersebut dan kolom waktu menampilkan format jam tersebut kecuali aplikasi mengatur `FirstDayOfWeek` atau `HourCycle`, dan waktu yang ditulis oleh pesan-pesan katalog mengikuti format jam pengguna.
+`i18n.Regional(cx)` memberi hari pertama dalam seminggu pengguna, jam 12 atau 24 jam, dan satuan. Pemilih tanggal dan kolom waktu mengikutinya. `i18n.RegionalOf(lang)` memberi bawaan sebuah bahasa, dengan nama bulan dan hari untuk membangun kalender.
 
-Untuk sebuah bahasa alih-alih pengguna, `i18n.RegionalOf(lang)` memberikan hari pertama dalam seminggu dan format jam wilayahnya, sedangkan `DatePattern`, `FormatDateToParts`, `MonthNames`, `WeekdayNames`, dan `DayPeriods` memberikan pola tanggalnya, bagian-bagian bertipe dari tanggal yang ditulis, serta nama bulan, hari, dan waktu dalam sehari, untuk membangun kalender dan input tanggal.
+## Kata-kata NSGo
 
-## Kata-kata milik NSGo
-
-Komponen NSGo mengucapkan kata-katanya dalam bahasa-bahasa yang sudah diterjemahkan untuk NSGo. Untuk bahasa lain, kunci yang menamai sebuah paket, seperti `github.com/nsgo-dev/nsgo/base/locales`, memberikan pesan-pesan paket tersebut dalam bahasa file itu. Menu platform, serta peran dan status yang diumumkan pembaca layar Android dan Windows ketika sistem tidak memiliki kata sendiri untuknya, seperti tab atau kotak pencarian, mengucapkan kata-kata dari `github.com/nsgo-dev/nsgo/desktop/locales`.
+Komponen NSGo sudah diterjemahkan. Untuk bahasa lain, tambahkan kunci bernama paket, seperti `github.com/nsgo-dev/nsgo/base/locales`, dengan pesannya di file Anda. `nsgo` memperingatkan saat dependensi tidak punya salah satu bahasa Anda; `i18n: { coverage: off }` di `nsgo.yaml` mematikannya.

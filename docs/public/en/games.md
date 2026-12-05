@@ -1,21 +1,24 @@
 ---
 title: Games
-description: Mark an app as a game, read gamepads and use Game Center and Play Games services.
+description: Mark an app as a game, read gamepads, and use Game Center and Play Games.
 group: Platform features
-order: 72
+order: 70
 ---
 
-Set `game: true` in `nsgo.yaml` for a game. Android classifies the app as a game and uses the system's Game Mode optimizations. macOS and iOS opt into Game Mode, macOS defaults to the Games category, and Linux adds `Game` to the desktop entry. An explicit `macos.category` or Game Mode key in `apple.info` takes precedence.
+## Marking a game
 
-Set `gamepad: true` when your app handles a hardware gamepad. Android declares both gamepad and touchscreen optional. macOS, iOS and tvOS declare the Extended Gamepad profile, and tvOS also the Siri Remote's Micro Gamepad, with controller keys in `apple.info` taking precedence.
+In `nsgo.yaml`:
+
+```yaml
+game: true     # Game Mode and the games category
+gamepad: true  # the app takes game controllers
+```
+
+For engines, scenes and templates, see [NSGo Game](https://github.com/nsgo-dev/game). For WeChat and Douyin, see [mini games](building/mini-games.md).
 
 ## Gamepads
 
-Package `gamepad` reads connected game controllers in the W3C Standard Gamepad layout (`ButtonSouth`/`ButtonA` through `ButtonHome`, `AxisLeftX`/`AxisLeftY`/`AxisRightX`/`AxisRightY`). `cx.Env().SupportsGamepads()` reports whether the target supports controllers (macOS, iOS, Windows, Linux, Android and browsers with the Gamepad API).
-
-`gamepad.Pads(cx)` is a tracked reactive read that rerenders scopes when controllers connect or disconnect without rerendering on button or stick changes. Each `gamepad.Pad` exposes its `Family` (`FamilyXbox`, `FamilyPlayStation`, `FamilyNintendo` or `FamilyGeneric`, also classified via `gamepad.DetectFamily`), USB `VendorID` and `ProductID` where the platform reports them, and `CanRumble` for haptic motor support. Inside a `RequestAnimationFrame` loop, `gamepad.State(cx, id)` returns the controller's buttons (`[0, 1]`, with `Pad.Pressed` true at `>= 0.5`) and axes (`[-1, 1]`, negative left/up and positive right/down) snapshotted once per display frame.
-
-`gamepad.Rumble(cx, id, lowFreq, highFreq, duration)` drives the low-frequency (heavy/left) and high-frequency (light/right) rumble motors with intensities clamped to `[0, 1]`, replacing any running rumble on that controller and stopping automatically after `duration`, when the app goes to the background or loses focus (`cx.Env().Lifecycle() != core.LifecycleActive`), when `cx` disposes, or when the controller disconnects. `gamepad.StopRumble(cx, id)` stops rumble early; controllers with `CanRumble == false` ignore rumble calls cleanly.
+Package `gamepad` reads controllers in the standard layout, on desktops, iOS, Android and browsers. Poll it in a frame loop:
 
 ```go
 var loop func(time.Time)
@@ -31,11 +34,13 @@ loop = func(time.Time) {
 cx.RequestAnimationFrame(loop)
 ```
 
-Call `gamepad.EnableFocusNavigation(cx)` to opt into navigating native focus stops with a controller (D-pad and left stick move focus, `ButtonSouth` activates the focused control and `ButtonEast` triggers back). Active gameplay views call `gamepad.CaptureInput(cx)` to pause focus navigation while they are mounted.
+- `gamepad.Pads(cx)` lists connected controllers, with their `Family` (Xbox, PlayStation, Nintendo) and whether they `CanRumble`.
+- `gamepad.Rumble` vibrates; it stops on its own after the duration or when the app leaves the foreground.
+- `gamepad.EnableFocusNavigation(cx)` lets the controller move focus through menus; `gamepad.CaptureInput(cx)` pauses that during play.
 
 ## Game services
 
-Package `gameservices` provides a provider-neutral API for player sign-in, achievements, leaderboards and native Game Center / Play Games overlays where `cx.Env().CanUseGameServices()` is true. Every callback runs on the engine goroutine so it may set signals directly without blocking frames.
+Package `gameservices` signs the player in to Game Center or Google Play Games, and reports achievements and scores:
 
 ```go
 if cx.Env().CanUseGameServices() {
@@ -49,9 +54,8 @@ if cx.Env().CanUseGameServices() {
 }
 ```
 
-`gameservices.ReportAchievement` clamps progress to `0..100` (`100` unlocks the achievement). `gameservices.LoadScores` reads ranked `gameservices.ScoreEntry` rows for `Global` or `Friends` over `AllTime`, `Week` or `Today`, and `gameservices.ShowAchievements` and `gameservices.ShowLeaderboard` open the platform's native overlays. macOS, iOS and tvOS reach GameKit via purego; Android reaches Google Play Games Services v2 via reflection when `com.google.android.gms:play-services-games-v2` is packaged in the app (setting `CanUseGameServices() == true`, with partial achievement progress using incremental 100-step achievements and `LoadScores` capped at Play Games' 25-row page size), and reports `CanUseGameServices() == false` with `gameservices.ErrUnavailable` when the SDK is absent; Windows, Linux, the web, watchOS and mini programs report `CanUseGameServices() == false` and answer `gameservices.ErrUnsupported`.
-
-On Android, add `com.google.android.gms:play-services-games-v2` to the app or Gradle host and declare the Play Games project ID in `AndroidManifest.xml`:
+- `LoadScores` reads leaderboards; `ShowAchievements` and `ShowLeaderboard` open the system screens.
+- Android needs the Play Games Services v2 library and the project ID in its manifest:
 
 ```xml
 <meta-data
@@ -59,6 +63,4 @@ On Android, add `com.google.android.gms:play-services-games-v2` to the app or Gr
     android:value="@string/game_services_project_id" />
 ```
 
-If code shrinking is enabled, keep `com.google.android.gms.games.**` and `com.google.android.gms.tasks.**` so reflection reaches the Play Games Services v2 clients.
-
-In tests, enable game services with `nsgotest.Environment(core.Environment{CanUseGameServices: true})` and drive each app's isolated fake with `App.SetGameServicesPlayer`, `App.SetGameServicesFriends`, `App.SeedLeaderboardScores`, `App.SetGameServicesError`, `App.GameServicesAchievements`, `App.GameServicesScores`, `App.GameServicesShownAchievements` and `App.GameServicesShownLeaderboards`.
+Elsewhere, `cx.Env().CanUseGameServices()` is false. Tests use a fake with `App.SetGameServicesPlayer` and friends.

@@ -1,11 +1,11 @@
 ---
 title: "Example: Popular GitHub repositories"
-description: List the most-starred Go repositories from GitHub's API, loading on a goroutine with a spinner, errors and a retry.
+description: List the most-starred Go repositories, with loading, errors and a retry.
 group: Get started
 order: 13
 ---
 
-This tutorial builds an app that lists the most-starred Go repositories on GitHub. It covers what every app that talks to a server needs: a request that does not block the screen, a loading indicator, an error with a retry, and a test that runs without the network. It assumes the [setup](../getting-started.md).
+Build an app that lists the most-starred Go repositories on GitHub. It shows what any app that calls a server needs: loading without freezing the screen, a spinner, an error with a retry, and a test without the network. Do the [setup](../getting-started.md) first.
 
 ## Create the app
 
@@ -17,7 +17,7 @@ nsgo dev
 
 ## Write the app
 
-Replace the whole of `app.go`:
+Replace `app.go` with:
 
 ```go program height=480
 package main
@@ -122,21 +122,18 @@ func Root(cx *core.Scope) core.Node {
 }
 ```
 
-The spinner shows while the request runs, then the list fills in.
+A spinner shows while the request runs, then the list fills in.
 
 ## How it works
 
-**Go's own networking.** `net/http` works on every target, with the system's TLS and proxy settings, so `fetch` is plain Go.
-
-**Off the engine's goroutine.** Components and signals belong to the engine's goroutine, which must never wait on the network. `core.NewResource` runs `fetch` on a goroutine of its own and brings the result back to the engine. Its source is nil, so it loads once, and **Try again** calls `Refetch` to load again. Only the latest load counts: leaving the screen cancels the request through `ctx`, and a late answer never replaces a newer one.
-
-**State as signals.** `repos.Get`, `repos.Err`, `repos.State` and `repos.Loading` are signals, so bindings that read them follow each load. `core.Show` shows the spinner while it loads, and either the error with **Try again** or the list, rebuilding only that part when its condition changes. A retry keeps the last list until the new one arrives.
-
-**A list of any length.** `core.List` builds only the rows near the screen, keyed by the repository's name, so a new result reuses the rows of the same repositories.
+- **Plain Go networking.** `net/http` works on every target.
+- **Loading off the screen's goroutine.** `core.NewResource` runs `fetch` on its own goroutine and brings the result back. Leaving the screen cancels the request, and **Try again** calls `Refetch`.
+- **The result is signals.** `repos.Get`, `repos.Err` and `repos.Loading` update the screen as loading goes. `core.Show` switches between the spinner, the error and the list.
+- **Long lists are cheap.** `core.List` builds only the rows on screen.
 
 ## Test it
 
-The request's URL is a variable, so a test points it at a local server with `httptest` and controls what the "network" answers:
+The URL is a variable, so the test points it at a local server:
 
 ```go
 package main
@@ -180,10 +177,10 @@ func TestRetriesAfterAFailure(t *testing.T) {
 nsgo test
 ```
 
-`WaitFor` waits until the answer has arrived and the screen shows it.
+`WaitFor` waits until the screen shows the answer.
 
 ## Next
 
-- [Platform services](../networking.md): more on networking, storage and files.
-- [Lists and scrolling](../lists.md): pull to refresh, snapping and long lists.
-- [Running and debugging](../debugging.md): watch each update with `-trace`.
+- [Networking](../networking.md)
+- [Lists and scrolling](../lists.md): pull to refresh and long lists.
+- [Running and debugging](../debugging.md)

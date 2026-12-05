@@ -1,31 +1,42 @@
 ---
 title: Dokumentation und Website
-description: Eine Seite dieser Dokumentation schreiben, übersetzen, die Website betreiben und den Agent-Skill aktuell halten.
+description: Eine Seite dieser Dokumentation schreiben, sie übersetzen, die Website ausführen und den Skill der Agenten aktuell halten.
 group: Mitwirken
 order: 113
 ---
 
 ## Eine Seite
 
-Diese Dokumentation besteht aus dem Markdown unter `docs/public/` und ist direkt auf GitHub lesbar. `en/` und `zh/` spiegeln sich Pfad für Pfad; fehlt eine Seite auf Chinesisch, wird die englische Version mit einem Hinweis angezeigt. Jede Seite beginnt mit Frontmatter:
+Diese Dokumentation ist das Markdown in `docs/public/`, so wie es ist auf GitHub lesbar. Der Ordner jeder Sprache spiegelt `en/` Pfad für Pfad; eine Seite, die in einer Sprache fehlt, zeigt die englische mit einem Hinweis. Jede Seite beginnt mit Front Matter:
 
 ```yaml
 ---
 title: Testing
 description: Test an app the way a user uses it, headless or in a native window.
 group: Toolchain
-order: 21
+order: 56
 ---
 ```
 
-- `group` ist die Gruppe der Seite in der Seitenleiste in der jeweiligen Sprache der Seite, und `order` legt die Reihenfolge fest. Die Gruppen folgen dem Einstieg der Leserschaft: Tutorials, Toolchain, Komponenten, Kernkonzepte sowie Komponenten schreiben und Mitwirken. Eine Seite ohne Gruppe – wie die Einführung – steht davor.
-- Das Layout zeigt Titel und Beschreibung automatisch an, daher beginnt der Textkörper mit `##`.
+- `group` ist die Gruppe der Seite in der Seitenleiste, in der Sprache der Seite, und `order` platziert sie. Die Gruppen folgen dem Weg des Lesers: Tutorials, Kernkonzepte, Komponenten, Toolchain, Plattformfunktionen, Erstellen und Veröffentlichen, dann Komponenten schreiben und Mitwirken. Eine Seite ohne Gruppe, etwa die Einführung, kommt davor.
+- Das Layout zeigt Titel und Beschreibung, also beginnt der Text bei `##`.
 
-Verlinken Sie Seiten untereinander mit relativen `.md`-Links (`[Tests](testing.md#run-on-a-platform)`); die Website wandelt diese in ihre URLs um. Jede Seite beantwortet genau eine Frage; wie NSGo intern arbeitet, bleibt in `docs/architecture/`.
+Verlinke Seiten mit relativen `.md`-Links (`[Testen](testing.md#auf-einer-plattform-ausführen)`); die Website macht daraus ihre URLs. Jede Seite beantwortet eine Frage; wie NSGo innen funktioniert, bleibt in `docs/architecture/`.
+
+## Eine Seite schreiben
+
+Leser überfliegen nach der Aufgabe, die vor ihnen liegt, also beginnt eine Seite mit dem, was die meisten brauchen, und lässt den Rest für später:
+
+1. **Zuerst der übliche Fall.** Beginne mit dem kürzesten Befehl oder Code, der funktioniert, in ein oder zwei Sätzen Kontext; was experimentell oder erforderlich ist, sagt es hier.
+2. **Eine Aufgabe pro Abschnitt.** Benenne jedes `##` danach, was der Leser tun will („Vorschau und Hochladen“), mit einem Satz dazu, was es tut, seinem Code und dann kurzen Stichpunkten.
+3. **Tabellen und Listen statt Fließtext** für Optionen, Plattformen, Grenzen und was wo funktioniert. Ein Absatz enthält eine Idee, in wenigen Sätzen.
+4. **Kurz und schlicht.** Kurze Sätze in Alltagswörtern; streiche, was der Leser nicht vermissen würde. Wie das Werkzeug entscheidet, Zeitgrenzen und seltene Randfälle bleiben in `docs/architecture/`, Code-Kommentaren und dem Skill.
+
+Teile eine Seite, die zwei Dinge abdeckt, die ein Leser getrennt sucht, wie Miniprogramme und Minispiele. Behalte die Überschriften, auf die andere Seiten, der Skill oder die READMEs verlinken.
 
 ## Die Website
 
-Die Website unter `website/` wird mit [nsgo-website](https://github.com/nsgo-dev/nsgo-website), einer Astro-Integration, anhand der Einstellungen in `website/site.config.ts` gebaut. Sie benötigt [Bun](https://bun.com) 1.4 oder neuer:
+Die Website in `website/` wird von [nsgo-website](https://github.com/nsgo-dev/nsgo-website), einer Astro-Integration, aus den Einstellungen in `website/site.config.ts` gebaut. Sie braucht [Bun](https://bun.com) 1.4 oder neuer:
 
 ```sh
 cd website
@@ -34,10 +45,10 @@ bun run dev    # at http://localhost:4321/
 bun run build  # type-check and build, as the deployment does
 ```
 
-`website/README.md` beschreibt, wie die Seite gebaut und veröffentlicht wird.
+`website/README.md` beschreibt, wie die Website gebaut und veröffentlicht wird.
 
-## Für Agents
+## Für Agenten
 
-Die Website veröffentlicht die englischen Seiten außerdem für Sprachmodelle: `/llms.txt` listet sie auf, `/llms-full.txt` enthält alle zusammen, und `/docs/<page>.md` liefert eine einzelne Seite mit absoluten Links und ohne die Markierungen der Codeblöcke (`src/lib/llms.ts`). Sie werden automatisch aus den Seiten erzeugt, ohne eigenen Arbeitsschritt.
+Die Website veröffentlicht die englischen Seiten auch für Sprachmodelle: `/llms.txt` listet sie, `/llms-full.txt` enthält alle und `/docs/<page>.md` eine, mit absoluten Links und ohne die Markierungen der Codeblöcke (`src/lib/llms.ts`). Sie folgen den Seiten ohne eigenen Schritt.
 
-`skills/nsgo/` ist der Skill, den Agents über `bunx skills add nsgo-dev/nsgo` installieren: `SKILL.md` mit den Regeln, denen eine App folgt, sowie `references/`, die gelesen werden, wenn eine Aufgabe sie benötigt. Passen Sie ihn in derselben Änderung wie die Dokumentation an, sobald sich ändert, wie eine App geschrieben wird oder wie sich Befehle des Tools, Tests oder Paketierung verhalten; beschränken Sie ihn auf das, was ein Agent befolgen muss, und verlinken Sie für alles Übrige auf die Dokumentation. `go tool nsgo test -run TestSkills .` prüft das Frontmatter, die Links und jeden erwähnten NSGo-Bezeichner.
+`skills/nsgo/` ist der Skill, den Agenten mit `bunx skills add nsgo-dev/nsgo` installieren: `SKILL.md` mit den Regeln, denen eine App folgt, und `references/`, die gelesen werden, wenn eine Aufgabe sie braucht. Ändere ihn in derselben Änderung wie die Dokumentation, wenn sich ändert, was eine App schreibt, die Befehle des Werkzeugs, das Testen oder das Paketieren; beschränke ihn auf das, dem ein Agent folgen muss, und verlinke die Dokumentation für den Rest. `go tool nsgo test -run TestSkills .` prüft sein Front Matter, seine Links und jeden NSGo-Namen, den er nennt.

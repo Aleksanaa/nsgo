@@ -1,13 +1,15 @@
 ---
 title: Widgets
-description: Show the app's views on the Home Screen and the Lock Screen of iPhones and iPads, and on the Mac's desktop.
+description: Show the app's views on the Home Screen, the Lock Screen, the Mac's desktop and Android's launcher.
 group: Platform features
-order: 76
+order: 74
 ---
+
+Widgets show a glance of the app, whether it runs or not, on iPhone, iPad, Mac and Android.
 
 ## A kind of widget
 
-Widgets show a glance of the app whether it runs or not: on the Home Screen and the Lock Screen of iPhones and iPads, on the Mac's desktop and in Notification Center, and in Android's launcher. A kind is one widget the system's gallery offers, with the families it comes in:
+Declare each kind in `nsgo.yaml`:
 
 ```yaml
 widgets:
@@ -18,15 +20,13 @@ widgets:
 # apple: { app_group: group.dev.example.hello }  # the shared App Group, group.<id> by default
 ```
 
-On Apple platforms, a widget extension draws it, which `build` and `dev` compile with Xcode's Swift compiler ([System integration](building/integration.md#widgets-and-live-activities)). On Android, the prebuilt Java runtime draws the same timeline as App Widgets. Both keep showing the published content when the app stops.
+`build` compiles the Apple widget extension with Xcode's Swift compiler; Android draws the same content as App Widgets. `name` and `description` can be catalog keys, to translate them.
 
-For a sandboxed Mac App Store build, set `apple.app_group` and supply macOS provisioning profiles through `sign.macos_profile` and `sign.widgets_profile`. Both the app and `<id>.widgets` must belong to the same team and be entitled to that group. Timelines and images go in its shared container; direct and development macOS builds keep their existing home-directory location. [Store signing](building/stores.md) describes the build options.
-
-`name` and `description` may name messages in the app's catalogs. When they do, the widget gallery and the placeholder use the user's language, falling back to the source catalog's text when a translation is missing. A value that is not a catalog key is shown verbatim.
+A Mac App Store build needs `apple.app_group` and the profiles `sign.macos_profile` and `sign.widgets_profile` ([stores](building/stores.md)).
 
 ## A timeline
 
-`widget.Update` writes what the widgets of a kind show from now on, as a timeline of entries: the system shows the entry whose date passed last, then each later one at its date, without the app. A zero `Date` is now. Without entries, the widgets show the kind's name and description. On Apple platforms, an app in the foreground updates its widgets as often as it likes, and one in the background a few dozen times a day.
+`widget.Update` sets what a kind shows, as entries the system switches between at their dates, without the app:
 
 ```go
 err := widget.Update("counter", widget.Entry{
@@ -37,11 +37,14 @@ err := widget.Update("counter", widget.Entry{
 })
 ```
 
-`Entry.Families` shows a family a view of its own in place of `Entry.View`, `Entry.Background` fills the widget behind it, past the margins the system keeps, and `Entry.URL` opens with the app when the widget is tapped. `widget.Update` reports `widget.ErrNoWidgets` in an app built without them, `widget.ErrUnsupported` elsewhere than macOS, iOS and Android, and `widget.Available` says which before a write. It may run on any goroutine, before `nsgo.Run` too.
+- A zero `Date` means now.
+- `Entry.Families` gives a family its own view; `Entry.URL` opens the app on a tap.
+- In the background, iOS allows a few dozen updates a day.
+- `widget.Available` says whether widgets work; it can run before `nsgo.Run`.
 
 ## Views
 
-A widget's views are not core's elements: they lay out as SwiftUI does, a view as large as its content unless `Style` sizes it or makes it fill, and a container centering what it holds unless `AlignItems` and `Justify` say otherwise. `Text`, `Symbol` and `Image`, of bytes or of a file that `Update` reads, show content; `Column`, `Row`, `Stack`, `Spacer` and `Divider` arrange it; `Rectangle`, `Progress` and `Gauge` draw; and `Date` shows a time with the system's formats, which `Relative`, `Offset` and `Timer` keep counting by themselves, without an entry for each second.
+Widget views lay out as SwiftUI does: `Text`, `Symbol`, `Image`, `Column`, `Row`, `Stack`, `Spacer`, `Divider`, `Rectangle`, `Progress`, `Gauge` and `Date`, whose `Timer` and `Relative` formats count by themselves:
 
 ```go
 widget.Entry{
@@ -53,11 +56,11 @@ widget.Entry{
 }
 ```
 
-`Style` takes a gap, padding, a size or fill, alignment, a background with rounded corners, the system's text styles or a font size, weight, design and variant, line limits, a `Link` that opens with the app, and `Accented`, which puts a view among those the system tints. `widget.Primary`, `Secondary` and `Accent` follow the appearance, and `RGB` and `RGBA` take another color in dark mode with `Dark`.
+`widget.Primary`, `Secondary` and `Accent` follow the appearance.
 
 ## Buttons
 
-`widget.Button` runs `widget.OnAction` from iOS 17 and macOS 14, without opening the app. Older systems show its children alone. Register the handler in `main`, before `nsgo.Run`: the system may start the app in the background without its views. A widget press has `Activity == nil`; its `Action` is the button's value.
+`widget.Button` runs `widget.OnAction` without opening the app, on iOS 17 and macOS 14 and later. Register the handler in `main`, before `nsgo.Run`, and call `widget.Update` before it returns:
 
 ```go
 widget.Button{Action: "refresh", Children: []widget.View{
@@ -65,20 +68,6 @@ widget.Button{Action: "refresh", Children: []widget.View{
 }}
 ```
 
-Handle the action and call `widget.Update` before the handler returns, so the system's automatic timeline reload sees the result. The handler runs outside the views' goroutine; use `core.Scope.Post` to change views. This uses the same handler and intent as [Live Activities](live-activities.md), and needs only `widgets` in `nsgo.yaml`, without `live_activities`.
-
 ## Android
 
-Add the widget from the launcher's widget picker and resize it there. The renderer selects a permitted family from its bounds: small below 240 points in both dimensions, medium from 240 across, large from 240 down, and extra-large from 500 across; if that family is not listed, it uses the first listed family. `Entry.URL` and `Style.Link` open the app through a scheme it declares in `url_schemes`. A link on a nested view takes precedence over its container's link.
-
-Future timeline entries use Android's inexact alarms, which the system may delay while the app is in the background. Timer views use native chronometers and tick without the app; they currently honor size and color, with custom font weight, design and italic styling still goals. Relative dates refresh on the system's schedule. The generic renderer supports text, images, layout, shapes, bars, rings and a set of common symbol glyphs; use `Image` for artwork that must match on both platforms. Arbitrary SF Symbol names remain an open Android goal. Android widget providers are generated for standalone APKs and AABs; embedded hosts receive none.
-
-## Live Activities
-
-The same extension draws the app's Live Activities on the Lock Screen and in the Dynamic Island ([Live Activities](live-activities.md)).
-
-## Next
-
-- [Live Activities](live-activities.md): what the app follows as it happens.
-- [Notifications](notifications.md): the notifications and badges beside a widget.
-- [System integration](building/integration.md#widgets-and-live-activities): the app group the extension shares.
+The launcher picks a family from the widget's size. Links open the app through a scheme in `url_schemes`. Future entries may arrive late in the background. Use `Image` for artwork, as only common symbols are drawn. Embedded hosts get no widgets.

@@ -1,24 +1,31 @@
 ---
 title: ライブラリ
-description: nsgo add と nsgo remove で Go ライブラリを追加・削除し、カスタムレジストリを使い、ライブラリのネイティブコードを同梱する。
+description: nsgo add と nsgo remove で Go のライブラリを追加・削除する。
 group: ツールチェーン
-order: 22
+order: 57
 ---
 
 ## ライブラリの追加
 
-ライブラリ、つまり Go モジュールは、先に計画を見せる `go get` である `nsgo add` で追加します：
+`nsgo add` は先に計画を表示する `go get` です。
 
 ```sh
-nsgo add github.com/acme/chart           # 最新のリリース。go.mod に既にあればそのまま
-nsgo add github.com/acme/chart@v1.3.0    # このバージョン。go.mod のものより低くても
-nsgo add -dry-run github.com/acme/chart  # 計画を表示するだけで何も書き込まない
+nsgo add -list                           # list libraries and components in NSGo's built-in index
+nsgo add -list icons flags               # filter case-insensitively by words across name, description and tags
+nsgo add media                           # resolve a short name in NSGo's built-in index
+nsgo add github.com/acme/chart           # its newest release, unless go.mod has it already
+nsgo add github.com/acme/chart@v1.3.0    # this version, even one below go.mod's
+nsgo add -dry-run github.com/acme/chart  # print the plan and write nothing
 ```
+
+計画には各モジュールのバージョン、所有者、ライセンス、ネイティブライブラリ、そして `go.mod` と `go.sum` に入る行が表示されます。
 
 ```text
 github.com/acme/chart
   module     github.com/acme/chart v1.3.0, published 2026-11-20
   owner      github.com/acme, the first module from it in go.mod
+  licenses   github.com/acme/chart: MIT
+             example.com/units: MIT
   next       import "github.com/acme/chart"
 
 example.com/hello
@@ -30,28 +37,44 @@ example.com/hello
 Apply these changes? [y/N]
 ```
 
-計画はモジュールごとに、バージョンと公開日、そして所有者を示します。所有者はホストで、github.com のようなコードホスティングサービスではアカウントも含み、`go.mod` にまだその所有者のモジュールがなければその旨を示します。該当する場合は、撤回（retract）と非推奨の通知、リリースタグのないバージョン、そのモジュールの `replace`、ルートパッケージの import 行が続きます。その後に、`go` と `toolchain` を含む `go.mod` の変更行、別のバージョンを実行することになる `go tool` コマンド、自身のホストから取得されるモジュール、チェックサムデータベースの検証なしに `go.sum` が受け入れるモジュールが並びます。`go get` はまだどのパッケージもインポートしていないモジュールに `// indirect` を付け、インポートされると `go mod tidy` がその印を外します。
+- 書き込む前に確認し、`-y` で確認なしに適用します。
+- `media` のような短い名前は NSGo の組み込みインデックスから引きます。
+- アプリの `licenses` ポリシーに合わないライセンスのライブラリ、より新しい Go が必要なライブラリ、NSGo を正式リリースから外す変更は拒否します。
+- 中断しても何も書きません。
 
-ターミナルでは `add` は書き込む前に確認し、`-y` は確認せずに計画を適用します。ターミナルがなく `-y` もない場合は何も書き込まず、ステータス 1 で終了します。Ctrl+C などで中断すると `go.mod` と `go.sum` は元のままで、ステータス 130 で終了します。`go.mod` が既に要求しているモジュールは、バージョンを指定しない限りそのままにして、そのバージョンを表示します。
+### カスタムレジストリ
 
-計画の作成では、`go.mod` と `go.sum` のコピーに対して go コマンド以外は何も実行しません：
+チームのライブラリに `nsgo.yaml` で名前を付けます。
 
-- モジュールが既に使っているツールチェーンと `GOTOOLCHAIN=local` で実行するため、ほかのツールチェーンをダウンロードしたり実行したりしません。
-- `GOPROXY` の最初の `direct` より前に並ぶモジュールプロキシを経由し、`direct` は `off` になるため、`GOPRIVATE` か `GONOPROXY` が指定したモジュールだけが自身のホストから取得されます。`GONOSUMDB` と `GOAUTH` はそのままです。
-- `GOWORK=off` で実行するため、ワークスペース内でも `GOWORK=off go get` が書くとおりにそのモジュール単体の `go.mod` を計画し、そのことを示します。
+```yaml
+registries:
+  "@acme": https://nsgo.acme.example/registry.yaml
+  "@team": tools/registry.yaml
+```
 
-`-y` の有無にかかわらず、`add` は次を拒否します：
+```sh
+nsgo add @acme/chart                 # resolve chart in @acme; bare names never check custom registries
+nsgo add @acme/chart@v1.3.0          # pin a specific version
+nsgo add -list                       # list NSGo's index and every configured registry's items (with their @prefix)
+nsgo add -list @acme charts          # filter one registry by words across name, description and tags
+```
 
-- NSGo の要求を疑似バージョンやプレリリースに移すこと。NSGo のコミットを要求するライブラリはそうします。意図して移すには、先に `go get github.com/nsgo-dev/nsgo@<バージョン>` を実行します。
-- モジュールのツールチェーンより新しい Go を必要とするモジュール。先に `go get go@<バージョン>` でモジュールの Go を上げます。
-- `@latest` のようなクエリでモジュールのバージョンを下げること。バージョンを明示すれば下げられ、計画はそれをダウングレードと呼びます。
+レジストリは `items` を持つ YAML ファイルで、各項目に `name`、`module`、`description`、`license` があります。リモートのものはオフライン用にキャッシュされます。
 
-`go.mod` と `go.sum` は、計画の作成後にどちらも変わっていない場合にだけ、それぞれ一時ファイルに書いてから名前を変えて上書きし、エラーや中断が起きれば両方を元に戻します。`vendor` ディレクトリのあるモジュールでは、計画が次の手順として `go mod vendor` を示します。
+## ライブラリの削除
 
-`add` は NSGo 0.3.4 の後に追加されました。0.3.4 以前のリリースに固定したモジュールでは、インストール済みの `nsgo` はこのコマンドのためにモジュールの `nsgo` を実行せず、`add` をもたらす `go get github.com/nsgo-dev/nsgo@<バージョン>` を表示します。そこでは `go tool nsgo add` は固定された `nsgo` を実行し、それは `add` を知りません。
+どこからもインポートされなくなったら削除します。
 
-## Go パッケージ由来のライブラリ
+```sh
+nsgo remove media                           # resolve a bare name in NSGo's built-in index
+nsgo remove @acme/chart                     # resolve a name in a configured custom registry
+nsgo remove github.com/acme/chart           # show what go mod tidy drops and ask before writing
+nsgo remove -dry-run github.com/acme/chart  # print the plan and write nothing
+nsgo remove -y github.com/acme/chart        # apply without asking
+```
 
-`base/terminal` をインポートするアプリには libghostty-vt も同梱されます。Windows と Linux パッケージでは実行ファイルの隣に配置され、macOS と iOS バンドルではフレームワーク内に署名されます。iOS ホスト向けのコンパニオン XCFramework については[組み込み](embedding.md)で説明しています。
+`go mod tidy` の結果をプレビューし、まだインポートしているパッケージがあれば拒否します。
 
-依存パッケージは `nsgo-natives.yaml` でビルド済みデスクトップ共有ライブラリを宣言でき、そのバージョン 2 からは iOS と tvOS のフレームワークも宣言できます。NSGo はその SHA-256 を検証し、署名前にアプリへコピーしてインストーラーにも含めるため、アプリ作者が追加の手順を踏む必要はありません。バージョン 2 からは Linux パッケージも指定でき、`.deb` と Arch パッケージはアプリ自身の `linux.depends` と `linux.recommends` の後にそれらを依存先または推奨として記載します。パッケージ作者向けのフォーマットと読み込みパスについては[ネイティブライブラリ](native-libraries.md)で説明しています。
+## Go パッケージのネイティブコード
+
+アプリは cgo なしでビルドします。ネイティブライブラリが必要なライブラリは `nsgo-natives.yaml` でビルド済みのものを同梱し、NSGo がコピー、署名、パッケージ化するので、アプリ作者の手順は不要です（[ネイティブライブラリ](native-libraries.md)）。

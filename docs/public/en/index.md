@@ -1,14 +1,10 @@
 ---
 title: Introduction
-description: What NSGo is, what it runs on and how it works.
+description: What NSGo is, what it runs on and where to start.
 order: 1
 ---
 
-NSGo is a cross-platform native UI framework written in Go. You write an app once, in Go, and it runs on iOS and its App Clips, tvOS, watchOS, Android, macOS, Windows, Linux and the web, drawn by each platform's own views. Go apps also run, experimentally, on HarmonyOS, drawn by ArkUI, in WeChat, QQ, Alipay and Douyin mini programs, which hold an app to 2 MB that larger apps exceed, and as WeChat and Douyin mini games.
-
-## What you write
-
-An app is a Go main package. Its components return elements: views, text, images, inputs and the controls in `ui`. State lives in signals, and only what reads a signal updates when it changes.
+NSGo is a cross-platform native UI framework written in Go. You write an app once, in Go, and each platform draws it with its own views.
 
 ```go
 func Root(cx *core.Scope) core.Node {
@@ -26,37 +22,44 @@ func Root(cx *core.Scope) core.Node {
 }
 ```
 
-The same app can be written in TSX and styled with Tailwind classes with [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx).
+An app is a Go main package. Components return elements, such as views, text and `ui`'s controls. State lives in signals, and only what reads a signal updates when it changes. The same app can also be written in TSX with Tailwind classes, with [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx).
 
-## How it works
-
-A Go engine owns the app: the reactive graph, styles, flexbox and grid layout, and text preparation. Each update produces one batch of changes, and a thin backend applies it to the platform's native views. Animation runs on the platform's frame clock, so nothing commits once a frame.
+## Where it runs
 
 | Platform | Draws with |
 | --- | --- |
-| iOS | UIKit and CoreText |
+| iOS and App Clips | UIKit and Core Text |
+| tvOS | UIKit, driven by the remote's focus |
+| watchOS | SwiftUI and Core Graphics |
 | Android | Android Views |
-| macOS | AppKit and CoreText |
+| macOS | AppKit and Core Text |
 | Windows | Direct2D and DirectWrite |
 | Linux | GTK 4, Pango and Cairo |
-| Web | WebAssembly and DOM elements |
+| Web | DOM elements, from WebAssembly |
+| HarmonyOS, experimental | ArkUI |
+| [Mini programs](building/mini-programs.md), experimental | WeChat's, QQ's, Alipay's and Douyin's views |
+| [Mini games](building/mini-games.md), experimental | A canvas Go paints its views onto |
 
-Every target builds on a Mac with Go; iOS also needs Xcode. The `nsgo` tool creates, runs, tests and packages apps.
+Every target builds on a Mac with Go; Apple's also need Xcode. The `nsgo` tool creates, runs, tests and packages apps.
+
+A Go engine owns the app: its state, styles, layout and text. Each update makes one batch of changes, which a thin backend applies to the platform's views.
 
 ## Status
 
-NSGo is early: 0.1.0 is its first release, its API is not stable yet, and what is missing is in the [roadmap](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md). It ports the design of [Native Shell](https://github.com/longbridge/nsh) to Go.
+NSGo is early: its API is not stable yet, and what is missing is in the [roadmap](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md). It ports the design of [Native Shell](https://github.com/longbridge/nsh) to Go.
 
-## How to read the docs
+## Where to start
 
-Every page answers one question. A code example is a fragment of a component unless the page says otherwise: `cx` is the `*core.Scope` a component receives. Apps use `ui`'s components, which have a look; `base` holds the same controls without a look, for authors of components.
+Read in this order; each step needs only the ones before it.
 
-- **Get started**: [setup](getting-started.md), then example apps built step by step, [a todo app](tutorials/todo.md), [a notes app](tutorials/notes.md) and [popular GitHub repositories](tutorials/repos.md).
-- **Toolchain**: [running and debugging](debugging.md), [testing](testing.md), [libraries](libraries.md) and [extensions and plugins](extensions.md).
-- **Build and release**: [building](building/index.md), [nsgo.yaml](building/configuration.md), [installers](building/installers.md), [signing and notarizing](building/signing.md), [app stores](building/stores.md), [publishing and updates](building/publishing.md), [publishing on the web](web.md) and [embedding](embedding.md).
-- **Components**: [the most-used components](ui.md), their variants, states and accessibility.
-- **Core concepts**: [components and state](components.md), [layout](layout.md), [styles](styles.md), [text](text.md), [lists](lists.md), [navigation](navigation.md), [forms](forms.md), [localization](localization.md) and the rest.
-- **Platform features**: [platform services](services.md), [notifications](notifications.md), [haptics](haptics.md), [widgets](widgets.md), [Live Activities](live-activities.md) and [permissions](permissions.md).
-- **Writing components**: [components for other people's apps](authoring/index.md), unstyled and styled.
-- **Contributing**: [build NSGo from source](contributing.md), find your way around it and send a change.
-- The [live demo](https://nsgo.dev/gallery/): every component, in your browser.
+1. **[Setup](getting-started.md)**: install `nsgo`, create an app and run it.
+2. **[A todo app](tutorials/todo.md)**: state, a list and a test, in about ten minutes. Then [a notes app](tutorials/notes.md) and [a list loaded from the network](tutorials/repos.md).
+3. **Core concepts**: [components and state](components.md), [layout](layout.md) and [styles](styles.md) first, then the rest as you need them.
+4. **[Components](ui.md)**: the controls of `ui`, with live demos. `base` holds the same controls without a look, for authors of components.
+5. **[Running and debugging](debugging.md)** and **[testing](testing.md)**.
+6. **Platform features**, such as [files](files.md), [networking](networking.md) and [notifications](notifications.md), when your app needs them.
+7. **[Build and release](building/index.md)**: packages, signing, stores and the web.
+
+Writing components for other people's apps is in [Writing components](authoring/index.md), and working on NSGo itself in [Contributing](contributing.md). The [live demo](https://nsgo.dev/gallery/) shows every component in your browser.
+
+In code examples, `cx` is the `*core.Scope` a component receives, and a block is a fragment of a component unless its page says otherwise.

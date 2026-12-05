@@ -1,24 +1,99 @@
 ---
-title: Mini program dan mini game
-description: Build aplikasi Go sebagai mini program dan mini game WeChat, QQ, Alipay, dan Douyin, pratinjau, unggah, dan gunakan API host-nya.
+title: Mini program
+description: Jalankan aplikasi Go sebagai mini program WeChat, QQ, Alipay, dan Douyin, lalu unggah.
 group: Build dan rilis
-order: 39
+order: 89
 ---
 
+Eksperimental. Aplikasi Go, bukan aplikasi TSX, berjalan sebagai mini program. Untuk game real-time, build [mini game](mini-games.md).
+
+## Menjalankan
+
 ```sh
-go tool nsgo build -target miniprogram_wechat -run
-go tool nsgo dev -target miniprogram_alipay
+nsgo dev -target miniprogram_wechat
 ```
 
-Setiap target menulis proyek untuk alat pengembang platformnya, juga di `dist/releases/miniprogram/<platform>`, yang dibuka oleh `-run` dan `dev`; `dev` membangun ulang saat Anda menyimpan, dan alat tersebut memuat ulang:
+Perintah ini membuka aplikasi di alat developer platform dan mem-build ulang saat disimpan.
 
-| Target | Platform | Alat |
+| Target | Alat developer |
+| --- | --- |
+| `miniprogram_wechat` | [WeChat DevTools](https://developers.weixin.qq.com/miniprogram/dev/devtools/download.html), dengan port layanan aktif (Pengaturan → Keamanan) |
+| `miniprogram_qq` | [Alat QQ](https://q.qq.com/wiki/tools/devtool/), macOS |
+| `miniprogram_alipay` | [Mini Program Studio](https://opendocs.alipay.com/mini/ide/download), macOS |
+| `miniprogram_douyin` | [Alat Douyin](https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/developer-instrument/download/developer-instrument-update-and-download), macOS |
+
+Isi AppID setiap platform di `nsgo.yaml`. Tanpanya, WeChat mempratinjau dengan AppID tamu.
+
+```yaml
+miniprogram:
+  appid: { wechat: wx0123456789abcdef, douyin: tt0123456789abcdef }
+```
+
+## Batasan
+
+- **2 MB.** Aplikasi terkompresi harus muat dalam 2 MB. Beberapa layar dengan `base` muat, seperti [`examples/gallery-miniprogram`](https://github.com/nsgo-dev/nsgo/tree/main/examples/gallery-miniprogram); aplikasi yang memakai `ui` belum. `build` akan memperingatkan Anda.
+- **Tidak tersedia**: tampilan web, komponen native buatan sendiri, shader, dan `gpu`.
+- **Kanvas**: QQ, Alipay, dan Douyin mengirim kanvas sebagai gambar setiap kali berubah, sehingga animasi tersendat. WeChat menggambar kanvas animasi secara langsung.
+- **Hanya diuji di WeChat.** Di Alipay, kembali, keyframe, dan tinggi keyboard belum berfungsi.
+
+## Perlu diketahui
+
+- Bilah navigasi platform menampilkan judul aplikasi. `miniprogram.custom_navigation: true` membiarkan aplikasi mengisi seluruh halaman.
+- Alipay dan Douyin versi lama tidak punya sumber acak yang aman, sehingga di sana `Env.HasSecureRandom()` bernilai false. Buat kunci dan token di server Anda.
+- Untuk `Speak` di WeChat, aktifkan plugin WechatSI (`wx069ba97219f66d99`) di konsol MP dan atur `miniprogram.wechat_speech_plugin: "0.3.5"`.
+
+## Pratinjau dan unggah
+
+Hanya WeChat dan Douyin, untuk mini program dan [mini game](mini-games.md). Build lebih dulu:
+
+```sh
+nsgo build -target miniprogram_wechat
+nsgo publish miniprogram -target miniprogram_wechat -check           # can this machine upload?
+nsgo publish miniprogram -target miniprogram_wechat -preview qr.png  # a preview QR code
+nsgo publish miniprogram -target miniprogram_wechat -version 1.2.0 -desc "New screens"  # upload for review
+```
+
+Pasang alat platform dan masuk sekali:
+
+| Platform | Pasang | Masuk |
 | --- | --- | --- |
-| `miniprogram_wechat` | WeChat | [WeChat DevTools](https://developers.weixin.qq.com/miniprogram/dev/devtools/download.html), dengan port layanannya aktif (Settings, Security) |
-| `miniprogram_qq` | QQ | [Alat pengembang QQ](https://q.qq.com/wiki/tools/devtool/), di macOS |
-| `miniprogram_alipay` | Alipay | [Mini Program Studio Alipay](https://opendocs.alipay.com/mini/ide/download), di macOS |
-| `miniprogram_douyin` | Douyin dan aplikasi ByteDance lainnya | [Alat pengembang Douyin](https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/developer-instrument/download/developer-instrument-update-and-download), di macOS |
+| WeChat | `npm i -g miniprogram-ci` | Atur `NSGO_MINIPROGRAM_UPLOAD_KEY` ke kunci unggah kode (konsol MP → Pengaturan pengembangan) |
+| WeChat, tanpa kunci | — | Masuk ke WeChat DevTools |
+| Mini program Douyin | `npm i -g tt-ide-cli` | `tma login` |
+| Mini game Douyin | `npm i -g tt-minigame-ide-cli` | `tmg login` |
 
-`miniprogram.appid` memberikan AppID program mini di setiap platform (`wechat`, `qq`, `alipay`, `douyin`); tanpanya, WeChat DevTools mempratinjaunya dengan tourist AppID dan alat lain akan memintanya. Di WeChat, `-run` dan setiap build ulang `dev` menutup lalu membuka ulang proyek secara otomatis melalui CLI, sehingga DevTools mengompilasi file-file baru. Ini telah diuji dengan DevTools 2.01.2510290. Bilah navigasi platform menampilkan judul aplikasi; dengan `custom_navigation`, aplikasi mengisi seluruh halaman dan safe area-nya menjaganya tetap bersih dari tombol menu. Aplikasi membaca OS ponsel dengan `Env.Simulated` bernilai true, seperti di web dengan `--nsgo-os`: halaman-halaman tumpukan (*stack*) menampilkan `Header`-nya sendiri, karena tidak ada tajuk sistem yang menggantikannya. QQ, Alipay, dan Douyin belum dicoba di alat masing-masing, dan Alipay belum mendukung tombol kembali melalui aplikasi, keyframe, atau tinggi papan ketik.
+AppID diambil dari `nsgo.yaml`; `NSGO_MINIPROGRAM_APP_ID` menimpanya. Jika WeChat menolak IP mesin ini, galat menyebut alamat yang harus ditambahkan ke daftar izin kunci.
 
-Program mini masih bersifat eksperimental. Program mini hanya menjalankan aplikasi Go, dan platform membatasi modul terkompresi aplikasi hingga 2 MB: aplikasi beberapa layar di atas `base` muat, seperti `examples/gallery-miniprogram`, sedangkan kontrol `ui` belum muat, dan `build` akan memberi tahu jika melebihi batas. Shader tidak menggambar apa pun di sana, dan tampilan web, video, komponen native, serta file font aplikasi belum ditampilkan.
+## API host untuk mini program dan mini game
+
+Paket `miniprogram` menjangkau apa yang ditawarkan WeChat dan Douyin untuk berbagi, iklan, pembayaran, pesan langganan, peringkat teman, dan tombol klub game. Di tempat lain, panggilannya mengembalikan `miniprogram.ErrUnsupported`.
+
+```go
+miniprogram.OnShareRequest(cx, func() miniprogram.ShareCard {
+	return miniprogram.ShareCard{Title: "Beat level " + level.Get(), Query: "level=" + level.Get()}
+})
+
+ad := miniprogram.NewRewardedAd(cx, "adunit-0123456789")
+ad.OnClose(func(completed bool) {
+	if completed {
+		coins.Set(coins.Get() + 10)
+	}
+})
+ad.Show(nil)
+```
+
+| API | Mini game WeChat | Mini program WeChat | Mini game Douyin | Mini program Douyin |
+| --- | --- | --- | --- | --- |
+| `LaunchOptions`, `OnShow`, `OnShareRequest`, `ShowShareMenu` | ✓ | ✓ | ✓ | ✓ |
+| `Share` | ✓ | | ✓ | |
+| `ShareTicketInfo` | ✓ | ✓ | | |
+| `SetCloudStorage`, `ShowRanking` | ✓ | | ✓ | |
+| `NewRewardedAd`, `NewInterstitialAd` | ✓ | ✓ | ✓ | |
+| `NewBannerAd` | ✓ | | ✓ | |
+| `RequestPayment`, `RequestSubscribeMessage` | ✓ | ✓ | ✓ | |
+| `NewGameClubButton` | ✓ | | | |
+
+- **Berbagi**: menu berbagi membagikan kartu yang dikembalikan `OnShareRequest`, dan kartu membuka aplikasi dengan `Query`-nya, yang dibaca `LaunchOptions` dan `OnShow`.
+- **Pembayaran**: server aplikasi menandatangani field `RequestPayment`. Konfirmasi setiap pesanan di server sebelum menyerahkannya.
+- **Peringkat teman**: lihat [mini game](mini-games.md#peringkat-teman).
+- **Memeriksa platform**: `miniprogram.Current()` memberi tahu apakah aplikasi berjalan sebagai mini program atau mini game, dan di platform mana. Gunakan untuk menyembunyikan yang ditolak peninjauan, seperti tautan keluar aplikasi.

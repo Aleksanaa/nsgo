@@ -1,15 +1,15 @@
 ---
-title: Các phần và trạng thái
-description: Không giữ trạng thái thuộc sở hữu của ứng dụng, tạo kiểu cho từng phần và cho công nghệ hỗ trợ biết bản chất của thành phần.
+title: Phần và trạng thái
+description: Không giữ trạng thái của ứng dụng, tạo kiểu cho từng phần và cho công nghệ hỗ trợ biết thành phần là gì.
 group: Viết thành phần
 order: 101
 ---
 
-Một thành phần không kiểu dáng quyết định cách điều khiển hoạt động và giao lại toàn quyền hiển thị cho người sử dụng. Trang này xây dựng `Toggle`, một nút hình viên thuốc có trạng thái bật hoặc tắt, theo đúng cách `base` xây dựng các điều khiển của mình.
+Trang này dựng `Toggle`, một viên thuốc bật hoặc tắt, theo cách `base` dựng các điều khiển của nó.
 
 ## Giá trị được kiểm soát
 
-Một điều khiển không tự giữ giá trị thuộc quyền sở hữu của ứng dụng: ứng dụng truyền giá trị vào dưới dạng hàm và cập nhật lại từ hàm gọi lại (callback). Thành phần chỉ đọc giá trị đó tại đúng nơi nó hiển thị, nhờ vậy chỉ phần đó cập nhật lại khi giá trị thay đổi.
+Điều khiển không giữ giá trị nào của ứng dụng: ứng dụng truyền nó dưới dạng hàm và đặt nó trong callback.
 
 ```go
 // Toggle is a pill that is on or off. Its parts are the pill and a dot
@@ -31,13 +31,11 @@ type Toggle struct {
 }
 ```
 
-Ứng dụng lưu giữ giá trị trong một signal: `chips.Toggle{On: bold.Get, OnChange: bold.Set, Label: "Bold"}`.
+Ứng dụng giữ giá trị trong signal: `chips.Toggle{On: bold.Get, OnChange: bold.Set, Label: "Bold"}`.
 
-## Các phần
+## Phần
 
-Mỗi phần mà thành phần vẽ ra đều nhận `Class`, `Style` và `StyleFunc`, được đặt tên theo phần đó (`DotClass`, `DotStyle`, `DotStyleFunc`). `Style` là tĩnh, `StyleFunc` tự động cập nhật theo các signal mà nó đọc, và `Class` nằm bên dưới cả hai, nhờ vậy ứng dụng có thể dùng bất kỳ cách nào họ quen viết.
-
-Một phần nhận trạng thái của điều khiển thông qua `PartStates` thay vì tự báo cáo trạng thái riêng, nhờ đó các lớp `checked:` và kiểu `Checked` áp dụng được cho nó trong khi công nghệ hỗ trợ vẫn chỉ thấy một điều khiển duy nhất:
+Mỗi phần nhận `Class`, `Style` và `StyleFunc`, đặt tên theo nó (`DotClass`, `DotStyle`, `DotStyleFunc`). Một phần nhận trạng thái của điều khiển qua `PartStates`, nên class `checked:` áp dụng cho nó trong khi trình đọc màn hình chỉ thấy một điều khiển:
 
 ```go
 func (t Toggle) Render(*core.Scope) core.Node {
@@ -58,7 +56,7 @@ func (t Toggle) Render(*core.Scope) core.Node {
 }
 ```
 
-Ứng dụng có thể tạo kiểu cho nó chỉ bằng các lớp:
+Ứng dụng có thể tạo kiểu cho nó chỉ bằng class:
 
 ```go
 chips.Toggle{
@@ -69,12 +67,10 @@ chips.Toggle{
 }
 ```
 
-Tương tự, `PartStates.Invalid` áp dụng các lớp `aria-invalid:` và `Style.AriaInvalid` cho một phần trang trí, bao gồm cả kiểu `group-aria-invalid:` bên trong nó, mà không báo cáo thêm một điều khiển không hợp lệ nữa. Hãy đặt `Invalid` lên chính điều khiển thật hoặc trường nhập liệu gốc để công nghệ hỗ trợ nhận được trạng thái hợp lệ của nó.
+## Trợ năng
 
-## Khả năng truy cập
+Gốc của điều khiển cho biết nó là gì: `Role`, `Label`, `Hint`, và `Checked`, `Selected`, `Disabled`, `Invalid` hoặc `Expanded`. Các phần của nó im lặng. Điều khiển được duyệt bằng phím mũi tên là một điểm dừng Tab. Xem [Trợ năng](../accessibility.md).
 
-Phần tử gốc của điều khiển cho biết nó là gì: một `Role`, một `Label` khi văn bản bên trong chưa diễn đạt đủ, một `Hint` mô tả tác dụng khi kích hoạt, cùng các trạng thái `Checked`, `Selected`, `Disabled`, `Invalid` hoặc `Expanded` tùy theo ngữ cảnh. Các phần con bên trong giữ im lặng. Một điều khiển cho phép di chuyển giữa các mục bằng phím mũi tên chỉ tính là một điểm dừng Tab, giống như danh sách thẻ. [Khả năng truy cập](../accessibility.md) liệt kê đầy đủ các vai trò và hành động.
+## Chuyển tiếp gì
 
-## Những thuộc tính cần truyền tiếp
-
-Một thành phần có gốc là view riêng của chính nó nên nhận `OnLayout`, `Tooltip` và `TestID` của view đó rồi truyền tiếp xuống, để các ứng dụng có thể đo đạc, chú giải và kiểm thử nó như mọi view bình thường. Các hàm gọi lại nên để tùy chọn: một `OnChange` bằng nil tạo ra điều khiển chỉ hiển thị giá trị mà không làm thay đổi nó.
+Chuyển `OnLayout`, `Tooltip` và `TestID` cho view gốc, để ứng dụng đo, giải thích và kiểm thử được nó. Giữ callback là tùy chọn: `OnChange` bằng nil thì chỉ hiển thị giá trị mà không đổi nó.

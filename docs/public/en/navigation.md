@@ -1,15 +1,13 @@
 ---
 title: Navigation
-description: Native navigation stacks, system headers, modals, menus and tab bars.
+description: Navigation stacks, headers, modals, menus and tab bars.
 group: Core concepts
-order: 86
+order: 27
 ---
 
 ## A stack
 
-`base.NewNav` keeps a stack of routes of one type: `Push` adds a page, `Pop` removes the top page, `PopToRoot` returns to the first and `Replace` swaps the top. Its `Stack` renders every route as a page, keeping the pages below mounted with their state while the top one shows. `ui.NavPage` gives each page `ui`'s background and a `ui.NavHeader` with its title, back button and buttons.
-
-watchOS has no system navigation bar, tab bar or switch, so there `ui.NavPage` draws its `ui.NavHeader` above the page, back button included, `ui.TabShell` draws its own tab bar and `ui.SwitchSystem` is `ui`'s own switch.
+`base.NewNav` keeps a stack of pages: `Push` opens one, `Pop` goes back, `PopToRoot` returns to the first, `Replace` swaps the top. Pages underneath stay mounted with their state. `ui.NavPage` gives a page a background and a `ui.NavHeader`.
 
 ```go
 nav := base.NewNav(cx, "inbox")
@@ -27,27 +25,20 @@ return nav.Stack(core.Style{FlexGrow: 1}, func(cx *core.Scope, route string, dep
 })
 ```
 
-On iOS and Android the platform draws the system's header from the page's title and the header's buttons, with its back button and its transition; on macOS, Windows, Linux and the web `ui` draws it.
+On iOS and Android, the system draws the header, its back button and its transition. Elsewhere `ui` draws it.
 
-Android uses a Material 3 top app bar. A regular bar is 64 dp with a 22 sp title. `HeaderLargeTitle` gives a 152 dp large bar with a 28 sp title that collapses into the regular bar as the scroll view at the top of the page scrolls its content under it, and expands as the content returns to the top.
+- A page's own `Header` replaces the title, such as with a search field.
+- `HeaderLargeTitle` shows a large title that collapses as the page scrolls.
+- `HeaderTitleStyle` sets the title's font.
+- `cx.OnBackPress` runs before going back, for unsaved changes. `NoPopOnSwipe` turns off iOS's swipe back.
 
-Set `HeaderTitleStyle` and `HeaderLargeTitleStyle` to style the native compact and expanded title fonts on iOS and Android: `FontSize`, `FontWeight`, `FontFamily` and `FontStyle`. Unset fields retain each platform's defaults; `HeaderTitleStyleFunc` and `HeaderLargeTitleStyleFunc` follow changes. `HeaderStyle` still supplies the background, title color and button tint.
+## Full screen
 
-A custom `HeaderTitle` replaces only the compact title on Android; `Title` remains the expanded large title. Set `Android: core.AndroidScreenProps{HeaderRightWithLargeTitle: true}` to put `HeaderRight` beside that large title. Its controls move into the pinned toolbar as the title collapses and remain pressable throughout. The large band grows when its font needs more room. Standalone Android builds enable native RTL layout; an embedded host must set `android:supportsRtl="true"` on its application so native headers follow the app's direction.
-
-Give a page its own `Header` to replace `ui.NavHeader`. On iOS and Android it becomes the system header's title view, in place of `HeaderTitle`, beside the page's `HeaderLeft`, `HeaderRight` and the back button; it fills the room between those ends when its views grow or take a percentage width, such as a search field, and takes its content's size otherwise. Elsewhere it is drawn above the content. `ui.NavHeader.Scroll` still connects an iOS or Android page's scrolling to its header's blur.
-
-`NoPopOnBack` keeps a page when back is pressed, `OnBackPress` hears the press and `NoPopOnSwipe` turns off iOS's swipe back. `cx.OnBackPress(func() bool)` gives the app a handler before the stack, for unsaved changes. An app that moves its own pages instead of a stack's screens passes `core.BackOptions` to `cx.OnBackPressWith`: `Preview` names the page Android's predictive back gesture moves, the one it uncovers and an optional scrim, `Previewed` drops the page once the gesture finished moving it off, and `Takes` says when the handler leaves back alone, so that Android shows its own preview of leaving the app. `OnDismiss` reports that the user popped the page, and the stack removes it.
-
-## Immersive full screen
-
-Call `mobile.Immersive(cx, true)` to request full screen for the window and `mobile.Immersive(cx, false)` to return to its regular system-bar settings. For a page or dialog, use `StatusBar: core.StatusBarSetting{Immersive: core.ToggleOn}` to request it while that layer is shown.
-
-On Android an edge swipe briefly shows the status and navigation bars. On HarmonyOS the window asks the system to hide the status bar, the three-button navigation bar and the navigation indicator. On iOS the status bar hides and UIKit decides when to hide or reveal the home indicator. `cx.Env().SafeArea()` continues to report the insets the system provides, including display cutouts. On HarmonyOS with three-button navigation in landscape, the system reports the buttons' area along the bottom edge while it draws them along a side, so the safe area can leave room at the bottom while the buttons cover the side.
+`mobile.Immersive(cx, true)` hides the system bars on phones, and `false` brings them back. A page or dialog can ask for it while it shows with `StatusBar: core.StatusBarSetting{Immersive: core.ToggleOn}`.
 
 ## Modals
 
-`ui.Dialog` shows a surface over a dimmed app, a sheet from the bottom on touch screens, and `ui.Sheet` a panel from the bottom. Each closes on Escape and a press on its backdrop unless told not to.
+`ui.Dialog` shows a surface over the app; `ui.Sheet` slides a panel up. Both close on Escape or a press outside.
 
 ```go
 ui.Dialog{
@@ -63,11 +54,11 @@ ui.Dialog{
 }
 ```
 
-`ui.AlertDialog` asks the user to confirm, and `cx.ShowAlert` shows the system's own alert or action sheet ([Dialog](ui/dialog.md)).
+`ui.AlertDialog` asks for confirmation, and `cx.ShowAlert` shows the system's alert ([Dialog](ui/dialog.md)).
 
 ## Menus
 
-`ui.Menu` opens `ui.MenuItem`s from a button: beside it, or as a sheet from the bottom when its `Presentation` asks, on any device. `ui.ContextMenu` does the same for a secondary click or a long press, and `ui.Popover`, `ui.HoverCard` and `ui.Tooltip` show other anchored content.
+`ui.Menu` opens items from a button. `ui.ContextMenu` opens them on a right-click or long press. `ui.Popover`, `ui.HoverCard` and `ui.Tooltip` show other content beside a control.
 
 ```go
 ui.Menu{Trigger: ui.Button{Text: "Actions", Variant: ui.ButtonSecondary}, Children: []core.Node{
@@ -77,7 +68,7 @@ ui.Menu{Trigger: ui.Button{Text: "Actions", Variant: ui.ButtonSecondary}, Childr
 }}
 ```
 
-A `ui.Popover`'s trigger keeps its `Disabled`, its tooltip still showing, and the popover's `OnPress` hears a press that would open it first: returning false keeps it closed, for an action that asks first only in some states.
+A popover's `OnPress` can return false to stay closed, for an action that asks first only sometimes:
 
 ```go
 ui.Popover{Trigger: ui.Button{Text: "Ship", Disabled: nothingToShip}, OnPress: func() bool {
@@ -90,11 +81,10 @@ ui.Popover{Trigger: ui.Button{Text: "Ship", Disabled: nothingToShip}, OnPress: f
 
 ## Tabs
 
-`ui.Tabs[T]` is a segmented control or a tab list, with an indicator that slides to the chosen option; `TabStyle` merges over each tab's style, its `Selected` over the chosen tab's, and `IndicatorStyle` over the indicator's. Underline tabs can set `IndicatorColor` and fit the line to their content with `IndicatorFit: TabsIndicatorContent`. `ui.Sidebar` holds sections and rows for a desktop sidebar, and `ui.TabShell` keeps top-level sections beside a tab bar (bottom by default, or vertical on the leading or trailing edge with `Edge` / `EdgeFunc`, including `mobile.TabBarAutomatic` to follow `cx.Env().VerticalBarEdge()`) at every window width. It uses the system's bar when every tab has a `SystemIcon` or an SVG `Icon`, on any edge on iOS and on the bottom edge on Android, showing the SVG wherever `SystemIcon` names no SF Symbol on iOS or drawable on Android; otherwise it draws the bar with the SVG icons. Set `BarHidden` while a pushed detail page is visible to hide either bar and restore the section's safe area; `TabBarInset` becomes 0 while it is hidden or placed vertically.
-
-`mobile.TabBar` is the system's tab bar on iOS and Android, with its Liquid Glass or Material look; it takes `Items` of `mobile.TabBarItem{Title, Icon, SVG}`, the selected index, `OnChange`, and an optional `Edge` (`mobile.TabBarBottom`, `mobile.TabBarLeading`, `mobile.TabBarTrailing`, or `mobile.TabBarAutomatic`, which follows `cx.Env().VerticalBarEdge()` on iOS 27.1 and falls back to the bottom edge elsewhere) or reactive `EdgeFunc`. Android's palette roles `tabBarBackground`, `tabBarIdle`, `tabBarSelected` and `tabBarIndicator` set the bar's background, idle icons and labels, selected icon and label, and selected pill. Custom palettes fall back to `Surface`, `TextMuted`, `Accent` and `accentContainer` respectively, with a 12% accent pill when `accentContainer` is unset. The default palette keeps Material's background and idle colors, with the selected tab tinted by the accent. Elsewhere it takes no room, so an app shows `ui.Tabs` there. `mobile.IsAvailable(cx)` says whether the bar shows. `Icon` names a platform icon; `SVG`, such as `lucide.House()`, shows on iOS and Android wherever `Icon` names no SF Symbol or drawable, tinted by the bar as a system icon is.
-
-Set `TabBarItem.Badge` to `mobile.TabBadge{Text: "3"}` for text or `mobile.TabBadge{Dot: true}` for a dot. Update it through `ItemsFunc`, and return the zero value to clear it. `ui.ShellTab.Badge` takes `func() mobile.TabBadge` for either the system bar or the drawn bar. Text takes precedence when both fields are set. UIKit shows a blank native badge for a dot. Assistive technology reads the badge text or the localized word for new content.
+- `ui.Tabs` is a segmented control or tab list.
+- `ui.Sidebar` holds the sections of a desktop sidebar.
+- `ui.TabShell` keeps top-level sections beside a tab bar. With system icons it uses the system's bar on iOS and Android, and draws its own elsewhere. `BarHidden` hides it on detail pages.
+- `mobile.TabBar` is the system tab bar on iOS and Android, with Liquid Glass or Material looks. `Badge` shows a count or a dot.
 
 ```go
 mobile.TabBar{
@@ -104,8 +94,4 @@ mobile.TabBar{
 }
 ```
 
-## Next
-
-- [Forms](forms.md): what a page of a stack holds.
-- [Animation](animation.md): how pages and modals move.
-- [Layout](layout.md): the safe area around a header.
+`mobile.IsAvailable(cx)` says whether the system bar shows; elsewhere use `ui.Tabs`.

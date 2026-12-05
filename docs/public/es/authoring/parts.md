@@ -1,15 +1,15 @@
 ---
 title: Partes y estados
-description: No almacenes estado que pertenezca a la aplicación, da estilo a cada parte e indica a la tecnología de asistencia qué es el componente.
+description: No guardes estado que pertenece a la app, da estilo a cada parte y di a la tecnología de asistencia qué es el componente.
 group: Escribir componentes
 order: 101
 ---
 
-Un componente sin estilos decide cómo se comporta un control y deja su aspecto en manos de quien lo utiliza. Esta página construye `Toggle`, una píldora que está activada o desactivada, tal como `base` construye sus controles.
+Esta página construye `Toggle`, una píldora encendida o apagada, como `base` construye sus controles.
 
 ## Valores controlados
 
-Un control no almacena ningún valor que pertenezca a la aplicación: esta lo pasa como una función y lo actualiza desde una llamada de retorno. El componente lo lee allí donde se muestra, de modo que solo esa parte se actualiza cuando cambia.
+Un control no guarda ningún valor de la app: la app lo pasa como función y lo fija en un callback.
 
 ```go
 // Toggle is a pill that is on or off. Its parts are the pill and a dot
@@ -31,13 +31,11 @@ type Toggle struct {
 }
 ```
 
-Una aplicación guarda el valor en una señal: `chips.Toggle{On: bold.Get, OnChange: bold.Set, Label: "Bold"}`.
+Una app guarda el valor en una señal: `chips.Toggle{On: bold.Get, OnChange: bold.Set, Label: "Bold"}`.
 
 ## Partes
 
-Cada parte que dibuja un componente admite `Class`, `Style` y `StyleFunc`, nombrados según la parte (`DotClass`, `DotStyle`, `DotStyleFunc`). `Style` es fijo, `StyleFunc` sigue las señales que lee y la clase se aplica debajo de ambos, de modo que la aplicación pueda usar lo que prefiera escribir.
-
-Una parte toma el estado del control mediante `PartStates` en lugar de notificar el suyo propio, de forma que las clases `checked:` y los estilos `Checked` se apliquen a ella mientras la tecnología de asistencia ve un único control:
+Cada parte toma un `Class`, un `Style` y un `StyleFunc` con su nombre (`DotClass`, `DotStyle`, `DotStyleFunc`). Una parte recibe el estado del control mediante `PartStates`, así que las clases `checked:` se le aplican mientras los lectores de pantalla ven un solo control:
 
 ```go
 func (t Toggle) Render(*core.Scope) core.Node {
@@ -58,7 +56,7 @@ func (t Toggle) Render(*core.Scope) core.Node {
 }
 ```
 
-Una aplicación le da estilo solo con clases:
+Una app puede darle estilo solo con clases:
 
 ```go
 chips.Toggle{
@@ -69,12 +67,10 @@ chips.Toggle{
 }
 ```
 
-De forma análoga, `PartStates.Invalid` aplica clases `aria-invalid:` y `Style.AriaInvalid` a una parte decorativa, incluidos los estilos `group-aria-invalid:` dentro de ella, sin notificar otro control inválido. Coloca `Invalid` en el control real o en la entrada nativa para que la tecnología de asistencia reciba su estado de validación.
-
 ## Accesibilidad
 
-La raíz de un control indica qué es: un `Role`, un `Label` cuando su texto no lo expresa, un `Hint` para lo que hace al activarlo y `Checked`, `Selected`, `Disabled`, `Invalid` o `Expanded` según corresponda. Sus partes permanecen en silencio. Un control que se mueve entre elementos con las flechas es una única parada de tabulación, como una lista de pestañas. [Accesibilidad](../accessibility.md) enumera los roles y las acciones.
+La raíz del control dice qué es: un `Role`, un `Label`, un `Hint`, y `Checked`, `Selected`, `Disabled`, `Invalid` o `Expanded`. Sus partes no dicen nada. Un control que se recorre con las flechas es una sola parada de Tab. Consulta [Accesibilidad](../accessibility.md).
 
-## Qué reenviar
+## Qué dejar pasar
 
-Un componente cuya raíz sea una vista propia recibe los campos `OnLayout`, `Tooltip` y `TestID` de esa vista y los reenvía, para que las aplicaciones puedan medirlo, explicarlo y probarlo como cualquier otra vista. Las llamadas de retorno son opcionales: un `OnChange` nulo crea un control que muestra un valor sin modificarlo.
+Pasa `OnLayout`, `Tooltip` y `TestID` a la vista raíz, para que las apps puedan medirlo, explicarlo y probarlo. Deja los callbacks opcionales: con `OnChange` nil, se muestra un valor sin cambiarlo.

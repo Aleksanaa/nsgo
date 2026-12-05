@@ -1,11 +1,11 @@
 ---
 title: Input
-description: Das Textfeld der Plattform, kontrolliert oder unkontrolliert, mit Fokus und Bildschirmtastatur.
+description: Das Textfeld der Plattform, mit Fokus und Tastatur.
 group: Komponenten
-order: 53
+order: 43
 ---
 
-`ui.Input` ist das Textfeld der Plattform im Erscheinungsbild von `ui`, einzeilig, sofern nicht `Multiline` gesetzt ist. Es besitzt die Felder von `base.Input`, wie jedes gestaltete Feld; `ui.Field` ist dasselbe Feld ohne eigene Größe, in einem Rahmen, der weder dem Zeiger noch dem Fokus folgt; `core.Transparent` in seinem `Background` und `core.Zero` in seiner `BorderWidth` schalten den Kasten ab – für Text, der wie gewöhnlicher Text wirkt, sich aber bearbeiten lässt.
+`ui.Input` ist das Textfeld der Plattform. Mit `Value` und `OnChange` hält die App seinen Text.
 
 ```go preview=input/basic
 name := core.NewSignal(cx, "")
@@ -17,9 +17,7 @@ ui.Input{
 }
 ```
 
-## Kontrolliert und unkontrolliert
-
-Mit `Value` ist das Feld kontrolliert: Die App hält den Wert und aktualisiert ihn in `OnChange`. Mit `DefaultValue` verwaltet das Feld seinen eigenen Wert. Ein kontrolliertes Feld lässt sich leeren, indem sein Wert auf `""` gesetzt wird.
+`OnSubmit` läuft bei Return. Setze den Wert auf `""`, um das Feld zu leeren:
 
 ```go preview=input/submit
 draft := core.NewSignal(cx, "")
@@ -27,24 +25,24 @@ ui.Input{Value: draft.Get, OnChange: draft.Set, Placeholder: "New task",
 	OnSubmit: func(string) { add(); draft.Set("") }}
 ```
 
-## Felder
+Mit `DefaultValue` statt `Value` behält das Feld seinen eigenen Text.
 
-`Multiline` bricht um, beginnt drei Zeilen hoch und wächst mit seinem Text, sofern sein Style nicht `Height` oder `MinHeight` setzt. `Masked` verbirgt die Zeichen, `Readonly` unterbindet Bearbeitungen, während sich der Text weiterhin markieren und kopieren lässt, `Disabled` schaltet das Feld ab, und `MaxLength` begrenzt die UTF-16-Einheiten, die die Nutzerin oder der Nutzer eingibt. `Placeholder` kann mit `PlaceholderFunc` eine Funktion sein.
+## Optionen
+
+- `Multiline` bricht um und wächst; `Masked` verbirgt Zeichen.
+- `Readonly` erlaubt Auswählen, aber nicht Bearbeiten; `Disabled` schaltet es ab.
+- `MaxLength` begrenzt die Länge.
+- `KeyboardType`, `ReturnKeyType` und `AutoComplete` stimmen Telefontastatur und automatisches Ausfüllen ab.
+- `InputSource` wechselt das Tastaturlayout, solange fokussiert, etwa auf Englisch für ein Codefeld.
 
 ```go
 ui.Input{Masked: true, Value: password.Get, OnChange: password.Set,
 	AutoComplete: core.AutoCompletePassword}
 ```
 
-`KeyboardType` wählt eine Bildschirmtastatur (`KeyboardEmail`, `KeyboardNumber`, `KeyboardURL` und weitere), `ReturnKeyType` beschriftet ihre Eingabetaste, und `SubmitBehavior` legt fest, ob die Eingabetaste absendet oder in einem mehrzeiligen Feld eine neue Zeile beginnt. `AutoCapitalize`, `NoAutoCorrect` und `AutoComplete` steuern die Hilfen des Systems.
+## Stil
 
-`InputSource` wählt eine Tastatur-Eingabequelle, solange das Feld den Fokus hat, und stellt die der Nutzerin oder des Nutzers wieder her, wenn es ihn verliert, sofern nicht `KeepInputSource` gesetzt ist: `"com.apple.keylayout.ABC"` hält ein Feld für Codes oder Befehle unter macOS auf Englisch. Die ID ist die der Plattform – unter Windows eine Tastaturlayout-ID wie `"00000409"` und unter Linux eine Eingabemethode von Fcitx 5 oder IBus; eine nicht aktivierte Quelle, Smartphones und das Web ändern nichts.
-
-```go
-ui.Input{Placeholder: "Bundle ID", InputSource: "com.apple.keylayout.ABC"}
-```
-
-`Style` wird über das Erscheinungsbild des Feldes gelegt und `StyleFunc` darüber: Was sie setzen, etwa Höhe, Innenabstand, Schrift oder eine Farbe, ersetzt die Werte von `ui`, der Rest bleibt erhalten. Der Rahmen dunkelt unter dem Zeiger ab und nimmt im Fokus die Akzentfarbe an, solange keines von beiden `BorderColor` oder `Hover` setzt. Ein `Padding` von null belässt den Wert von `ui`; `core.Zero`, eine gesetzte Länge, entfernt ihn (`Padding: core.All(core.Zero)`).
+`Style` ersetzt nur, was es setzt: Höhe, Schrift, Farben. `ui.Field` ist ein Feld ohne eigenen Rahmen, für Text, der schlicht aussieht, aber bearbeitbar ist:
 
 ```go
 ui.Input{Placeholder: "Filter", Style: core.Style{Height: core.Pt(ui.SizeSmall.Height()), FontSize: 12}}
@@ -54,7 +52,7 @@ ui.Field{DefaultValue: "Untitled", Style: core.Style{FontSize: 24, FontWeight: u
 
 ## Fokus und Ereignisse
 
-`Ref` fokussiert das Feld und hebt den Fokus wieder auf. `OnFocus` und `OnBlur` folgen dem Fokus, `OnSelectionChange` und `OnCaretMove` der Auswahl und der Einfügemarke, `OnKeyPress` jeder getippten Taste, `OnPaste` dem Eingefügten und `OnCompositionChange` einer Eingabemethode beim Zusammensetzen.
+`Ref` fokussiert das Feld und hebt den Fokus auf. `OnFocus`, `OnBlur`, `OnKeyPress`, `OnPaste` und `OnSelectionChange` verfolgen, was der Nutzer tut.
 
 ```go
 email := &core.Ref{}
@@ -62,11 +60,11 @@ ui.Input{Ref: email, Placeholder: "you@example.com"}
 email.Focus()
 ```
 
-Die Bildschirmtastatur verdeckt den unteren Teil eines Smartphones. Setzen Sie `core.EnvKeyboard` auf den unteren Innen- oder Außenabstand des Inhalts, damit er oberhalb der Tastatur bleibt; die Verschiebung wird mit ihr animiert. `cx.DismissKeyboard()` schließt die Tastatur, und `cx.Env().KeyboardHeight()` liest ihre Höhe.
+Halte Inhalt mit `core.EnvKeyboard` über der Telefontastatur ([Formulare](../forms.md#fokus-und-tastatur)).
 
 ## Validierung
 
-Die Regeln gehören der App. Ein Signal hält den Fehler, `OnBlur` oder `OnSubmit` setzt ihn, und eine Meldung unter dem Feld zeigt ihn an ([Formulare](../forms.md#validierung)).
+Die App besitzt die Regeln ([Formulare](../forms.md#validierung)):
 
 ```go preview=input/validation
 err := core.NewSignal(cx, "")
@@ -85,15 +83,4 @@ core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
 
 ## Barrierefreiheit
 
-Das Feld meldet `RoleTextField` – oder `RoleSearchField` für ein Suchfeld, wenn seine `Role` dies angibt – und liest sein `Label` vor; `Placeholder` ist kein Label, geben Sie einem Feld ohne sichtbare Beschriftung also ein `Label`. `Readonly` und `Disabled` werden gemeldet, und `OnSubmit` ist die Aktion der Tastatur. Einzeilige, maskierte und mehrzeilige Felder stellen den aktuellen `Placeholder` unter macOS, iOS und Linux als nativen Barrierefreiheits-Platzhalter oder -Hinweis bereit, der sich aktualisiert und leert, ohne dass das gezeichnete Platzhalter-Label eines mehrzeiligen Feldes einen zweiten Fokusstopp erzeugt.
-
-## Plattform
-
-iOS, Android, Windows und Linux verwenden ihre nativen Felder; das Web verwendet ein `<input>` oder `<textarea>`. Bildschirmtastatur, automatisches Ausfüllen, Eingabemethoden und Textrichtung stammen von der Plattform. Fokus und Eingabe werden auf jeder Zielplattform auf dieselbe Weise getestet.
-
-## Siehe auch
-
-- [Formulare](../forms.md): Felder, Validierung, Auswahlmöglichkeiten und die Tastatur.
-- [Barrierefreiheit](../accessibility.md): Labels und Fokus.
-- [Layout](../layout.md): Inhalt oberhalb der Tastatur halten.
-- Die Seiten Input und Form der Galerie.
+Gib einem Feld ohne sichtbares Label ein `Label`: Ein Platzhalter ist kein Label.

@@ -1,24 +1,31 @@
 ---
-title: Library
-description: Tambah dan hapus library Go dengan nsgo add dan nsgo remove, gunakan registry kustom, dan kirim kode native library.
+title: Pustaka
+description: Tambah dan hapus pustaka Go dengan nsgo add dan nsgo remove.
 group: Perangkat bantu
-order: 22
+order: 57
 ---
 
-## Menambahkan pustaka
+## Menambah pustaka
 
-Tambahkan pustaka, yaitu sebuah modul Go, dengan `nsgo add`, yakni `go get` yang menampilkan rencananya terlebih dahulu:
+`nsgo add` adalah `go get` yang menampilkan rencananya lebih dulu:
 
 ```sh
-nsgo add github.com/acme/chart           # rilis terbarunya, kecuali go.mod sudah memilikinya
-nsgo add github.com/acme/chart@v1.3.0    # versi ini, meskipun lebih rendah dari versi di go.mod
-nsgo add -dry-run github.com/acme/chart  # cetak rencananya dan tidak menulis apa pun
+nsgo add -list                           # list libraries and components in NSGo's built-in index
+nsgo add -list icons flags               # filter case-insensitively by words across name, description and tags
+nsgo add media                           # resolve a short name in NSGo's built-in index
+nsgo add github.com/acme/chart           # its newest release, unless go.mod has it already
+nsgo add github.com/acme/chart@v1.3.0    # this version, even one below go.mod's
+nsgo add -dry-run github.com/acme/chart  # print the plan and write nothing
 ```
+
+Rencana menampilkan versi, pemilik, dan lisensi setiap modul, pustaka native-nya, serta baris yang akan masuk ke `go.mod` dan `go.sum`:
 
 ```text
 github.com/acme/chart
   module     github.com/acme/chart v1.3.0, published 2026-11-20
   owner      github.com/acme, the first module from it in go.mod
+  licenses   github.com/acme/chart: MIT
+             example.com/units: MIT
   next       import "github.com/acme/chart"
 
 example.com/hello
@@ -30,28 +37,44 @@ example.com/hello
 Apply these changes? [y/N]
 ```
 
-Untuk setiap modul, rencana menyebutkan versi dan tanggal terbitnya, serta pemiliknya: host-nya, dan pada layanan hosting kode seperti github.com juga akunnya, ditandai bila `go.mod` belum memiliki modul dari pemilik itu. Pemberitahuan penarikan (retract) dan penghentian (deprecation), versi tanpa tag rilis, `replace` atas modul tersebut, dan baris import paket akarnya menyusul bila berlaku. Lalu muncul baris-baris `go.mod` yang berubah, termasuk `go` dan `toolchain`, perintah `go tool` yang akan menjalankan versi lain, modul yang diambil dari host-nya sendiri, dan modul yang hash-nya diterima `go.sum` tanpa diperiksa oleh basis data checksum. `go get` menandai modul yang belum diimpor paket mana pun dengan `// indirect`, dan `go mod tidy` menghapus tanda itu begitu ada paket yang mengimpornya.
+- Ia bertanya sebelum menulis; `-y` menerapkan tanpa bertanya.
+- Nama pendek, seperti `media`, berasal dari indeks bawaan NSGo.
+- Ia menolak pustaka yang lisensinya melanggar kebijakan `licenses` aplikasi, pustaka yang butuh Go lebih baru, dan pemindahan NSGo dari rilisnya.
+- Ia tidak menulis apa pun bila diinterupsi.
 
-Di terminal, `add` bertanya sebelum menulis, dan `-y` menerapkan rencana tanpa bertanya; tanpa terminal dan tanpa `-y`, ia tidak menulis apa pun dan keluar dengan status 1. Interupsi, seperti Ctrl+C, membiarkan `go.mod` dan `go.sum` seperti semula dan keluar dengan status 130. Modul yang sudah dibutuhkan `go.mod` dibiarkan apa adanya dan versinya dicetak, kecuali sebuah versi diketikkan.
+### Registry sendiri
 
-Perencanaan tidak menjalankan apa pun selain perintah go, pada salinan `go.mod` dan `go.sum`:
+Namai pustaka tim Anda di `nsgo.yaml`:
 
-- dengan toolchain yang sudah dipakai modul dan `GOTOOLCHAIN=local`, sehingga tidak ada toolchain lain yang diunduh atau dijalankan;
-- melalui proxy modul yang dicantumkan `GOPROXY` sebelum `direct` pertamanya, yang diubah menjadi `off`, sehingga hanya modul yang ditandai `GOPRIVATE` atau `GONOPROXY` yang diambil dari host-nya sendiri, dengan `GONOSUMDB` dan `GOAUTH` tetap apa adanya;
-- dengan `GOWORK=off`, sehingga di dalam workspace ia merencanakan `go.mod` hanya untuk modul itu sendiri, sebagaimana `GOWORK=off go get` menuliskannya, dan menyebutkannya.
+```yaml
+registries:
+  "@acme": https://nsgo.acme.example/registry.yaml
+  "@team": tools/registry.yaml
+```
 
-Dengan atau tanpa `-y`, `add` menolak:
+```sh
+nsgo add @acme/chart                 # resolve chart in @acme; bare names never check custom registries
+nsgo add @acme/chart@v1.3.0          # pin a specific version
+nsgo add -list                       # list NSGo's index and every configured registry's items (with their @prefix)
+nsgo add -list @acme charts          # filter one registry by words across name, description and tags
+```
 
-- memindahkan kebutuhan NSGo ke pseudo-version atau pra-rilis, seperti yang dilakukan pustaka yang membutuhkan sebuah commit NSGo; `go get github.com/nsgo-dev/nsgo@<versi>` memindahkannya ke sana dengan sengaja terlebih dahulu;
-- modul yang membutuhkan Go yang lebih baru daripada toolchain modul; `go get go@<versi>` menaikkan milik modul terlebih dahulu;
-- menurunkan versi modul melalui kueri seperti `@latest`; mengetikkan versinya akan menurunkannya, dan rencana menyebutnya downgrade.
+Registry adalah file YAML berisi `items`, masing-masing dengan `name`, `module`, `description`, dan `license`. Registry jarak jauh di-cache untuk pemakaian offline.
 
-Ia menulis `go.mod` dan `go.sum` hanya jika keduanya tidak berubah sejak perencanaan, masing-masing melalui berkas sementara yang diganti namanya untuk menimpanya, dan mengembalikan keduanya bila terjadi galat atau interupsi. Pada modul yang memiliki direktori `vendor`, rencana menyebut `go mod vendor` sebagai langkah berikutnya.
+## Menghapus pustaka
 
-`add` baru ada setelah NSGo 0.3.4. Di modul yang menetapkan 0.3.4 atau rilis yang lebih lama, `nsgo` yang terpasang tidak menjalankan `nsgo` milik modul untuknya, melainkan mencetak `go get github.com/nsgo-dev/nsgo@<versi>` yang membawa `add`; di sana, `go tool nsgo add` menjalankan `nsgo` yang ditetapkan, yang tidak mengenal `add`.
+Begitu tidak ada lagi yang mengimpor pustaka, hapus:
+
+```sh
+nsgo remove media                           # resolve a bare name in NSGo's built-in index
+nsgo remove @acme/chart                     # resolve a name in a configured custom registry
+nsgo remove github.com/acme/chart           # show what go mod tidy drops and ask before writing
+nsgo remove -dry-run github.com/acme/chart  # print the plan and write nothing
+nsgo remove -y github.com/acme/chart        # apply without asking
+```
+
+Ia mempratinjau `go mod tidy` dan menolak selama masih ada paket yang mengimpor pustaka itu.
 
 ## Pustaka dari paket Go
 
-Aplikasi yang mengimpor `base/terminal` juga menyertakan `libghostty-vt`: paket Windows dan Linux menaruh pustaka ini di sebelah berkas eksekusi; bundel macOS dan iOS menandatanganinya ke dalam framework masing-masing. [Menyematkan](embedding.md) menjelaskan XCFramework pendamping untuk host iOS.
-
-Sebuah dependensi dapat mendeklarasikan pustaka bersama (*shared libraries*) desktop prakompilasi di `nsgo-natives.yaml`, dan sejak versi 2-nya juga framework untuk iOS dan tvOS. NSGo memverifikasi SHA-256-nya, menyalinnya ke dalam aplikasi sebelum penandatanganan, dan menyertakannya dalam penginstal; pembuat aplikasi tidak perlu menjalankan langkah tambahan. Sejak versi 2, dependensi itu juga dapat menyebutkan paket Linux, yang kemudian menjadi dependensi atau rekomendasi `.deb` dan paket Arch setelah `linux.depends` dan `linux.recommends` milik aplikasi sendiri. [Pustaka native](native-libraries.md) menjelaskan format bagi pembuat paket dan jalur pemuatannya.
+Aplikasi di-build tanpa cgo. Pustaka yang butuh pustaka native mengirimkannya dalam bentuk siap pakai lewat `nsgo-natives.yaml`, dan NSGo menyalin, menandatangani, serta mengemasnya tanpa langkah bagi penulis aplikasi ([Pustaka native](native-libraries.md)).

@@ -1,13 +1,13 @@
 ---
 title: Văn bản
-description: Hiển thị văn bản với span, phông chữ, trang trí, vùng chọn và tài liệu.
+description: Hiển thị văn bản với đoạn, phông chữ, vùng chọn và tài liệu.
 group: Khái niệm cốt lõi
-order: 83
+order: 23
 ---
 
 ## Một đoạn văn bản
 
-`core.Text` là một đoạn văn, được dàn trang bằng chính bộ máy văn bản của nền tảng ở phía engine và được vẽ bởi luồng chính. Kích thước của nó đến từ phông chữ và chiều rộng, và nó tự xuống dòng bên trong khung của mình.
+`core.Text` là một đoạn văn, do engine văn bản của nền tảng bố cục. Nó xuống dòng trong hộp của mình.
 
 ```go
 core.Text{Content: "Hello from NSGo", Style: core.Style{
@@ -17,13 +17,14 @@ core.Text{Content: "Hello from NSGo", Style: core.Style{
 }}
 ```
 
-`Content` là cố định còn `ContentFunc` bám theo một signal, nên một văn bản thay đổi sẽ đọc signal đó bên trong hàm. `MaxLines` giới hạn số dòng hiển thị, `EllipsizeMode` cắt phần còn lại ở đầu, giữa hoặc cuối, và `WhiteSpaceNoWrap` giữ một đoạn văn trên một dòng. `AdjustsFontSizeToFit` thu nhỏ văn bản cho đến khi vừa khung và giới hạn số dòng, xuống tới `MinimumFontScale` (tối thiểu 0.1). Công thức và các phần đính kèm khác tính theo phông chữ sẽ thu nhỏ theo và trở về kích thước tự nhiên khi đủ chỗ; kích thước điểm và khoảng đệm được chỉ định rõ giữ nguyên giá trị đã viết.
+- `Content` cố định; `ContentFunc` theo signal.
+- `MaxLines` giới hạn số dòng, và `EllipsizeMode` đặt dấu "…".
+- `AdjustsFontSizeToFit` thu nhỏ chữ cho vừa, tối thiểu đến `MinimumFontScale`.
+- Văn bản thừa kế `FontSize`, `Color`, `LineHeight` và các trường văn bản khác từ view xung quanh, như CSS.
 
-Các trường văn bản được kế thừa như trong CSS: một văn bản nằm trong view có `FontSize`, `Color` hoặc `LineHeight` sẽ nhận các giá trị đó trừ khi tự đặt giá trị riêng. `TextAlign`, `TextTransform`, `LetterSpacing`, `TextDecoration`, `TextDecorationStyle`, `TextDecorationColor` cùng `TextShadowColor`, `TextShadowOffset` và `TextShadowRadius` định kiểu cho các dòng và glyph.
+## Đoạn con và liên kết
 
-## Run và liên kết
-
-`Spans` tạo một văn bản gồm nhiều run, mỗi run có kiểu dáng riêng. Một span có `OnPress` là một liên kết, còn một lần nhấn vào span khác sẽ là `OnPress` của chính văn bản.
+`Spans` dựng văn bản từ các đoạn con, mỗi đoạn có kiểu riêng. Đoạn có `OnPress` là một liên kết.
 
 ```go
 core.Text{Style: core.Style{FontSize: 15}, Spans: []core.Span{
@@ -35,11 +36,9 @@ core.Text{Style: core.Style{FontSize: 15}, Spans: []core.Span{
 }}
 ```
 
-`SpansFunc` cung cấp lại các span khi những gì nó đọc thay đổi, và chỉ những phần khác biệt mới được chuẩn bị lại, nhờ vậy các dòng của trình soạn thảo mã được tô màu lại khi kết quả tô sáng cú pháp đến. `Background` và `CornerRadius` của một span vẽ một khung phía sau các ký tự của nó trên mọi dòng, và `Cursor` của nó chỉ định hình dạng con trỏ khi di qua chúng, ưu tiên hơn của văn bản. `Visibility: core.VisibilityHidden` ẩn một span tại chỗ: các từ của nó vẫn giữ chỗ, nên các dòng không xê dịch khi nó hiện ra, và thao tác sao chép cũng như trình đọc màn hình sẽ bỏ qua nó, dùng cho các từ hiện dần từng từ một.
-
-Đặt `BackgroundInsetTop: core.Pct(62)` trên một span có `Background` để tô sáng 38% phía dưới khung của nó trên mỗi dòng. `BackgroundInsetBottom` cắt bớt cạnh dưới. Cả hai khoảng thụt nhận giá trị điểm hoặc phần trăm chiều cao của khung, tính từ ascent đến descent của phông chữ. Chúng không làm thay đổi bố cục văn bản. Nền bo góc và khoảng thụt theo chiều dọc cũng được hiển thị trên HarmonyOS và bốn mục tiêu mini-program.
-
-`Attachment` đặt một view vào bên trong văn bản, thay cho nội dung của span. Nó được dàn trang theo kích thước riêng, xuống dòng cùng các từ xung quanh và tự nhận các lần nhấn của mình, nên một biểu tượng, một hình ảnh hay một nút nhỏ có thể nằm trên một dòng. Một vùng chọn sẽ sao chép `Content` của span vào vị trí của nó, và bỏ qua khi `Content` rỗng. Theo mặc định, dòng văn bản đầu tiên của nó căn theo đường cơ sở xung quanh, dùng số đo của phông chữ thực tế. Một canvas `Em` cung cấp đường cơ sở riêng, còn một view không có đường cơ sở sẽ đặt trên cạnh dưới của nó. Đặt `Style.VerticalAlign` để chọn cách căn khác.
+- `SpansFunc` dựng lại các đoạn khi signal đổi, chỉ cập nhật phần khác biệt.
+- `Background` và `CornerRadius` của một đoạn vẽ hộp phía sau chữ của nó.
+- `Attachment` đặt một view, như icon, vào trong dòng:
 
 ```go
 core.Text{Style: core.Style{FontSize: 17, LineHeight: 24}, Spans: []core.Span{
@@ -51,9 +50,17 @@ core.Text{Style: core.Style{FontSize: 17, LineHeight: 24}, Spans: []core.Span{
 
 ## Phông chữ
 
-`FontFamily` chỉ định một họ phông hoặc một danh sách theo kiểu CSS (`Inter, "Noto Sans SC", sans-serif`), mỗi họ được dùng cho những ký tự mà các họ đứng trước nó không có. Mỗi họ trong danh sách đều nhận độ đậm và kiểu chữ. Trên macOS và iOS, một dòng lấy chiều cao và đường cơ sở từ các mặt chữ mà các ký tự của nó được đặt vào, nên một dòng hoàn toàn dùng một họ phía sau sẽ lấy theo họ đó, trong khi trình duyệt giữ giá trị của họ đầu tiên làm mức tối thiểu. `FontWeight`, `FontStyle`, `FontVariant`, `LineHeight`, `LineHeightMultiple`, `LetterSpacing` và `LetterSpacingEm` đặt mặt chữ và khoảng cách, và `core.FontMonospace` là họ phông độ rộng cố định của nền tảng.
+`FontFamily` nhận một họ phông hoặc danh sách kiểu CSS, mỗi họ phủ các ký tự mà họ trước thiếu. `core.FontMonospace` là phông đơn cách của hệ thống. `FontAxes` và `FontFeatures` đặt trục biến thiên và tính năng OpenType.
 
-`Language` là thẻ BCP 47 của văn bản, được kế thừa như các trường ở trên trên văn bản, span và ô nhập. Chữ Hán được vẽ theo tự dạng của ngôn ngữ đó, nên `直` đặt trong `ja` sẽ mang tự dạng tiếng Nhật ngay cả khi hệ thống ưu tiên tiếng Trung, và tiếng Hàn (`ko`) xuống dòng giữa các từ như `word-break: keep-all` của CSS. Văn bản và ô nhập không đặt giá trị nào sẽ dùng ngôn ngữ mà ứng dụng đang hiển thị và thay đổi theo khi ngôn ngữ đó đổi. Đặt nó trên một view cho cả cây con, hoặc trên một `Span` cho một run:
+Kèm phông chữ trong `resources/` và đăng ký khi khởi động, hoặc đăng ký byte sau:
+
+```go
+func main() { nsgo.Run(Root, nsgo.Fonts("fonts/Inter-Regular.ttf", "fonts/Inter-Bold.ttf")) }
+
+cx.RegisterFont(data) // a TrueType or OpenType face
+```
+
+`Language` đặt ngôn ngữ của văn bản, giúp chọn dạng ký tự theo vùng, như kanji tiếng Nhật:
 
 ```go
 core.Text{Spans: []core.Span{
@@ -62,23 +69,17 @@ core.Text{Spans: []core.Span{
 }}
 ```
 
-Đóng gói phông chữ của ứng dụng trong `resources/` và đăng ký chúng trước view đầu tiên, hoặc đăng ký dữ liệu byte của một phông chữ trong khi ứng dụng đang chạy:
+Văn bản theo cỡ chữ của người dùng trừ khi đặt `NoFontScaling`; `MaxFontSizeMultiplier` giới hạn nó.
 
-```go
-func main() { nsgo.Run(Root, nsgo.Fonts("fonts/Inter-Regular.ttf", "fonts/Inter-Bold.ttf")) }
+## Vùng chọn
 
-cx.RegisterFont(data) // a TrueType or OpenType face
-```
+`SelectableOn` cho người dùng chọn và sao chép văn bản. `View` có `Selectable` chọn các văn bản bên trong cùng lúc, như trang web. `OnTextSelection` báo vùng chọn dạng văn bản, Markdown và HTML.
 
-Một văn bản được dàn trang trước khi phông chữ có sẵn sẽ được chuẩn bị lại, và các canvas chạy lại `Draw` để glyph và số đo văn bản của chúng dùng phông chữ đã tải. `cx.Env().FontScale()` là cỡ chữ người dùng chọn, mà các văn bản tuân theo trừ khi đặt `NoFontScaling`; `MaxFontSizeMultiplier` giới hạn mức này.
-
-## Vùng chọn và đo đạc
-
-`SelectableOn` cho phép người dùng chọn và sao chép một văn bản, và một `View` có `Selectable` làm cho các văn bản bên trong được chọn cùng nhau, theo thứ tự tài liệu, như trên một trang web. `SelectionColor` tô màu vùng tô sáng. `OnTextSelection` nhận một `core.TextSelection` khi người dùng di chuyển vùng chọn: `Text` thuần, `Markdown` và `HTML` của nó (giữ nguyên cấu trúc inline và block đã phân tích của mọi `TextView` và văn bản có kiểu dáng trong vùng, bao gồm cả span và liên kết được chọn một phần), các `Ranges` theo từng văn bản và `Bounds` của các văn bản mà nó chạm tới, trong view, để sao chép dưới dạng Markdown hoặc HTML, làm danh sách từ hoặc dịch các từ được chọn; `desktop.LookUp` hiển thị chúng trong từ điển của hệ thống ([dịch vụ](services.md#mở-liên-kết-và-tệp)). `cx.MeasureText` đo một chuỗi theo một phông chữ, dùng cho một cột vừa khít với văn bản của nó; các hàm phản ứng gọi nó sẽ cập nhật khi các phông chữ có sẵn thay đổi, và `OnTextLayout` báo cáo các dòng sau mỗi lần dàn trang.
+`cx.MeasureText` đo một chuỗi theo phông chữ.
 
 ## Tài liệu
 
-`base/textview` hiển thị Markdown hoặc HTML bằng chính các phần tử cơ bản đó: tiêu đề, đoạn văn, danh sách, bảng, mã, chú thích cuối trang, cảnh báo, hình ảnh, công thức và liên kết.
+`base/textview` hiển thị Markdown hoặc HTML: tiêu đề, danh sách, bảng, mã, ảnh, công thức và liên kết.
 
 ```go
 textview.TextView{
@@ -93,15 +94,9 @@ textview.TextView{
 }
 ```
 
-Công thức (`$…$`, `$$…$$`) hiển thị mã TeX của chúng. Để dàn trang chúng, hãy thêm [NSGo Formula](https://github.com/nsgo-dev/nsgo-formula) (`github.com/nsgo-dev/nsgo-formula`) và truyền `formula.Plugin()` của nó vào `Plugins` của view; README của nó cũng nói về mã nguồn đang stream, sao chép dưới dạng MathML và các nền tảng được hỗ trợ.
-
-Khối mã `mermaid` hiển thị mã nguồn của nó. Để vẽ nó thành sơ đồ native, hãy thêm [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) (`github.com/nsgo-dev/nsgo-diagram`) và truyền `diagram.Plugin()` của nó vào `Plugins` của view; README của nó cũng hướng dẫn vẽ sơ đồ theo bảng màu `ui` của ứng dụng.
-
-Bất kỳ gói nào cũng có thể vẽ một ngôn ngữ mã theo cùng cách: một `textview.Plugin` có `RenderCode` vẽ mọi khối thuộc `CodeLanguage` của nó, không phân biệt hoa thường. View sao chép hình vẽ dưới dạng mã nguồn trong hàng rào, hiển thị khối vẫn đang được stream dưới dạng mã, và cấp cho hình vẽ chiều rộng của khối qua `textview.BlockWidth(cx)`, vì hình vẽ được bố trí như một tệp đính kèm trong không gian không giới hạn. `textview.Provide(cx, plugins...)` cung cấp plugin cho mọi text view bên dưới một phạm vi, sau các plugin riêng của từng view. `PartDrawing` và `PartDrawingScroll` định kiểu khối bao quanh những gì plugin vẽ, kể cả công thức hiển thị riêng, và `NoDrawingScrollbar` ẩn thanh cuộn của nó.
-
-`textview.Parse` đọc Markdown và `textview.ParseHTML` đọc HTML thành các khối mà ứng dụng cũng có thể tự dựng. `Options.Streaming` sửa một tài liệu đến theo từng phần, đóng những gì phần cuối còn để mở và giữ lại dòng cuối cùng mà ý nghĩa của nó do các ký tự tiếp theo quyết định, chẳng hạn một ký hiệu danh sách đứng một mình, nhờ vậy một câu trả lời không bao giờ chớp hiện các ký hiệu dưới dạng văn bản, và `StreamingCaret` vẽ một con trỏ chèn ở cuối tài liệu, dành cho câu trả lời được viết ra trong lúc truyền đến. `FadeIn` làm từng ký tự mới của tài liệu hiện dần lần lượt, không bao giờ chậm xa so với lúc nó đến, nhờ vậy câu trả lời đến theo từng đợt vẫn đọc mượt mà.
-
-Một `textview.Search` tìm văn bản trên các view tham gia vào nó, thông qua trường `Search` của chúng hoặc `textview.ProvideSearch` ở phía trên. `SetQuery`, `Open` và `Close` điều khiển nó từ một thanh tìm kiếm, `Count` và `Selected` cho biết vị trí hiện tại, và `Next` cùng `Previous` lần lượt đi qua các kết quả khớp theo thứ tự đọc. Các view đánh dấu mỗi kết quả khớp bằng `PartSearch` và kết quả đang chọn bằng `PartSearchSelected` để style của ứng dụng tô màu, cuộn kết quả đó vào tầm nhìn, và không động đến vùng chọn của người dùng.
+- **Công thức và sơ đồ**: thêm [NSGo Formula](https://github.com/nsgo-dev/nsgo-formula) hoặc [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) vào `Plugins` để vẽ TeX và Mermaid. Bất kỳ `textview.Plugin` nào cũng vẽ được một ngôn ngữ mã.
+- **Streaming**: `Options.Streaming` hiển thị tài liệu đến từng phần, như câu trả lời chat, mà không nháy Markdown viết dở. `FadeIn` làm ký tự mới hiện dần.
+- **Tìm kiếm**: `textview.Search` tìm và tô sáng văn bản qua nhiều view:
 
 ```go
 search := textview.NewSearch(cx)
@@ -110,14 +105,8 @@ search.SetQuery("readme")
 search.Open()
 ```
 
-## Tiếp theo
+## Soạn văn bản định dạng
 
-- [Hình ảnh và biểu tượng](images.md): hình ảnh và SVG, kể cả trong văn bản.
-- [Kiểu dáng và chủ đề](styles.md): màu sắc và các trường văn bản được kế thừa.
-- [Bố cục](layout.md): cách một văn bản nhận chiều rộng của nó.
+`ui/richeditor.View` soạn văn bản định dạng theo giao diện của chủ đề; `base/richeditor` có dạng không kiểu dáng. Trên điện thoại, nhấn giữ để chọn và menu chỉnh sửa của hệ thống có Sao chép, Cắt và Dán.
 
-## Chỉnh sửa văn bản định dạng
-
-`ui/richeditor.View` hiển thị một `base/richeditor.Session` với giao diện của chủ đề; `base/richeditor.View` cung cấp hành vi với các style do ứng dụng cung cấp. Trên iOS và Android, nhấn giữ sẽ chọn một từ và chạm hai lần cũng vậy; kéo các tay cầm vùng chọn để mở rộng phạm vi qua nhiều khối. Menu chỉnh sửa gốc cung cấp Copy và Select All, cùng Cut và Paste khi phiên đang cho phép chỉnh sửa, tùy theo vùng chọn và bộ nhớ tạm. `Session.SetEditable` cũng làm mới một menu đang mở. Định kiểu các núm kéo bằng `Styles.SelectionHandle` hoặc `Classes.SelectionHandle` trên base view.
-
-Với một điều khiển văn bản tùy chỉnh, đưa tiêu điểm vào một `core.Input` và gọi `Ref.OpenEditMenu(bounds, actions)` với bounds tính theo điểm trên bề mặt và một bitmask gồm `core.EditCut`, `EditCopy`, `EditPaste` và `EditSelectAll`. Trên iOS và Android, `Input.OnEditAction` nhận Cut, Copy và Select All; Paste dùng `Input.OnPaste`. Gọi `Ref.CloseEditMenu` để đóng nó.
+Với điều khiển văn bản tự viết, `Ref.OpenEditMenu` mở menu chỉnh sửa của hệ thống trên một `core.Input` đang focus.

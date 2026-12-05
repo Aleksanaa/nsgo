@@ -1,11 +1,13 @@
 ---
 title: Seret dan lepas
-description: Pindahkan nilai aplikasi antar view dalam satu jendela.
+description: Seret nilai antar-view, dan seret file keluar dari aplikasi.
 group: Konsep inti
-order: 87
+order: 29
 ---
 
-`base/dragdrop` menghubungkan sumber dan target di dalam `Area` yang sama, dalam satu jendela. Aplikasi tetap mempertahankan view, gaya, seleksi, dan aksi yang menangani nilai tersebut. Sumber mulai menyeret setelah empat poin perpindahan secara bawaan, sehingga penekanan biasa tetap utuh.
+## Di dalam aplikasi
+
+`base/dragdrop` menghubungkan `Source` dan `Target` di dalam satu `Area`:
 
 ```go
 import "github.com/nsgo-dev/nsgo/base/dragdrop"
@@ -32,12 +34,33 @@ dragdrop.Area{Children: []core.Node{
 }}
 ```
 
-`Data` berjalan sekali saat seretan dimulai. Kembalikan slice untuk membawa beberapa item terpilih sekaligus; salin data yang dapat berubah di sana jika harus tetap berupa snapshot. `Data` bernilai nil menonaktifkan penyeretan. `Threshold` mengatur perpindahan yang dibutuhkan. `Activation: dragdrop.AfterLongPress` pertama-tama menunggu `View.DelayLongPress` (500 ms secara bawaan), lalu perpindahan; pilih opsi ini secara eksplisit di tempat usapan harus menggulir terlebih dahulu.
+- `Data` berjalan saat seret dimulai. Kembalikan slice untuk menyeret beberapa item; kembalikan nil untuk menonaktifkan seret.
+- `Preview` mengikuti penunjuk; tanpanya, label sumber yang tampil.
+- `Accept` menentukan apa yang diterima target, dan `OnDrop` menanganinya. `OnEnter` dan `OnLeave` bisa menyorot target.
+- `Activation: dragdrop.AfterLongPress` menunggu tekan lama, sehingga gesek tetap menggulir.
+- `OnEnd` melaporkan apakah item dilepas.
 
-`View` mempertahankan props biasanya, termasuk handler tekan dan aksesibilitas. Sumber memiliki `View.Responder`; biarkan kosong. Anak-anaknya dapat menyertakan tombol dengan aksinya yang normal. `Preview` mengikuti penunjuk tanpa menerima input atau memasang ulang sumber; tanpanya, label sumber yang ditampilkan. Berikan label atau pratinjau pada sumber. Area bersarang beroperasi secara independen.
+Menyeret adalah jalan pintas: sediakan item menu atau tombol untuk aksi yang sama. Uji dengan `app.DragTo("id:poster", "id:playlist")` ([pengujian](testing.md)).
 
-Target membutuhkan `OnDrop` untuk menerima nilai. Target terdalam mendapat kesempatan pertama; ketika `Accept` menolaknya, leluhur yang menerima dapat mengambilnya. `OnEnter`, `OnMove`, dan `OnLeave` dapat memperbarui tampilan target. Setiap event membawa `Data`, `Position` di target, dan `PagePosition` di permukaan. Menonaktifkan atau menghapus target aktif akan membersihkan status masuknya; pelepasan memeriksa penerimaan lagi. Target di belakang view lain, terpotong, dinonaktifkan, atau di bawah modal tidak dapat menerima pelepasan.
+File yang dilepas dari aplikasi lain tiba lewat `OnFileDrop`.
 
-`OnStart` dan `OnEnd` mendeskripsikan sesi sumber. `OnEnd` menerima `Result{Data, Dropped, Target}`. Escape, pembatalan sentuhan native, menonaktifkan atau menghapus sumber, atau melepas di luar target yang menerima akan berakhir tanpa pelepasan. Penempatan target menggunakan geometri yang terakhir di-commit; animasi native di antara commit tidak diambil sampelnya. Mekanisme ini memindahkan nilai di dalam jendela; file sistem tetap menggunakan `OnFileDrop`.
+## File keluar dari aplikasi
 
-Pertahankan menu, perintah keyboard, atau aksi aksesibel yang melakukan operasi yang sama. Penyeretan adalah pintasan menuju aksi tersebut. Pengujian menggunakan `app.DragTo("id:poster", "id:playlist")`, atau `DragTo` milik permukaan terpilih. Kedua view harus sudah muat di jendela yang terlihat; langkah ini mengirim urutan sentuhan melalui responder tanpa menyintesis pelepasan atau menggulir selama penyeretan. Lihat [Pengujian](testing.md).
+Di desktop, `Desktop.DragFiles` memungkinkan view menyeret file ke Finder, Explorer, email, atau aplikasi apa pun yang menerima file:
+
+```go
+core.View{
+	Label: "Recording", OnPress: func(core.PressEvent) { open(rec) },
+	Desktop: core.DesktopViewProps{
+		DragFiles:      func() []string { return []string{rec.Path} },
+		OnDragFilesEnd: func(op core.DragOperation) { status.Set(op.String()) },
+	},
+	Children: []core.Node{thumbnail(rec)},
+}
+```
+
+- Aplikasi lain menyalin file; `DragFilesMove` memungkinkannya memindahkan file.
+- `OnDragFilesEnd` melaporkan `core.DragCopied`, `DragMoved`, `DragLinked`, atau `DragCancelled`.
+- Ponsel dan web mengabaikannya.
+
+Uji dengan `app.DragFilesOut("id:recording", core.DragCopied)`.

@@ -1,24 +1,31 @@
 ---
-title: Kütüphaneler
-description: nsgo add ve nsgo remove ile Go kütüphaneleri ekleyip kaldırın, özel kayıt defterleri kullanın ve kütüphanelerin yerel kodunu dağıtın.
+title: Kitaplıklar
+description: nsgo add ve nsgo remove ile Go kitaplıkları ekleyin ve kaldırın.
 group: Araç zinciri
-order: 22
+order: 57
 ---
 
-## Kütüphane ekleme
+## Kitaplık eklemek
 
-Bir kütüphaneyi, yani bir Go modülünü, planını önce gösteren bir `go get` olan `nsgo add` ile ekleyin:
+`nsgo add`, önce planını gösteren bir `go get`'tir:
 
 ```sh
-nsgo add github.com/acme/chart           # en yeni sürümü; go.mod zaten içeriyorsa dokunmaz
-nsgo add github.com/acme/chart@v1.3.0    # bu sürüm, go.mod'dakinden düşük olsa bile
-nsgo add -dry-run github.com/acme/chart  # planı yazdırır, hiçbir şey yazmaz
+nsgo add -list                           # list libraries and components in NSGo's built-in index
+nsgo add -list icons flags               # filter case-insensitively by words across name, description and tags
+nsgo add media                           # resolve a short name in NSGo's built-in index
+nsgo add github.com/acme/chart           # its newest release, unless go.mod has it already
+nsgo add github.com/acme/chart@v1.3.0    # this version, even one below go.mod's
+nsgo add -dry-run github.com/acme/chart  # print the plan and write nothing
 ```
+
+Plan, her modülün sürümünü, sahibini ve lisanslarını, yerel kitaplıklarını ve `go.mod` ile `go.sum`'ın alacağı satırları gösterir:
 
 ```text
 github.com/acme/chart
   module     github.com/acme/chart v1.3.0, published 2026-11-20
   owner      github.com/acme, the first module from it in go.mod
+  licenses   github.com/acme/chart: MIT
+             example.com/units: MIT
   next       import "github.com/acme/chart"
 
 example.com/hello
@@ -30,28 +37,44 @@ example.com/hello
 Apply these changes? [y/N]
 ```
 
-Plan her modül için sürümünü ve yayın tarihini, ayrıca sahibini belirtir: barındırıcıyı (host) ve github.com gibi kod barındırma hizmetlerinde hesabı da; `go.mod` bu sahipten henüz bir modül içermiyorsa bu işaretlenir. Geçerli olduklarında geri çekme (retract) ve kullanımdan kaldırma bildirimleri, sürüm etiketi olmayan bir sürüm, modülün bir `replace` satırı ve kök paketinin import satırı ardından gelir. Sonra `go.mod` içinde değişen satırlar, `go` ve `toolchain` dahil, başka bir sürümü çalıştıracak `go tool` komutları, kendi barındırıcılarından alınan modüller ve `go.sum`'ın sağlama toplamı veritabanının denetimi olmadan kabul ettiği modüller gelir. `go get`, henüz hiçbir paketin içe aktarmadığı bir modülü `// indirect` olarak işaretler; `go mod tidy` bir paket onu içe aktarınca bu işareti kaldırır.
+- Yazmadan önce sorar; `-y` sormadan uygular.
+- `media` gibi kısa adlar NSGo'nun yerleşik dizininden gelir.
+- Lisansı uygulamanın `licenses` politikasını ihlal eden, daha yeni bir Go gerektiren kitaplıkları ve NSGo'yu yayınlanmış sürümlerinin dışına taşımayı reddeder.
+- Kesilirse hiçbir şey yazmaz.
 
-Bir terminalde `add` yazmadan önce sorar, `-y` ise planı sormadan uygular; terminal ve `-y` olmadan hiçbir şey yazmaz ve 1 durum koduyla çıkar. Ctrl+C gibi bir kesinti `go.mod` ve `go.sum` dosyalarını olduğu gibi bırakır ve 130 durum koduyla çıkar. `go.mod`'un zaten gerektirdiği bir modül, bir sürüm yazılmadıkça olduğu gibi bırakılır ve sürümü yazdırılır.
+### Özel kayıt defterleri
 
-Planlama, `go.mod` ve `go.sum` kopyaları üzerinde go komutundan başka hiçbir şey çalıştırmaz:
+Ekibinizin kitaplıklarını `nsgo.yaml`'da adlandırın:
 
-- modülün zaten kullandığı araç zinciriyle (toolchain) ve `GOTOOLCHAIN=local` ile, böylece başka hiçbir araç zinciri indirilmez ya da çalıştırılmaz;
-- `GOPROXY`'nin ilk `direct` değerinden önce listelediği modül proxy'leri üzerinden; `direct` `off` olur, böylece yalnızca `GOPRIVATE` ya da `GONOPROXY` ile işaretlenen modüller kendi barındırıcılarından alınır, `GONOSUMDB` ve `GOAUTH` olduğu gibi kalır;
-- `GOWORK=off` ile, böylece bir çalışma alanında (workspace) `go.mod`'u yalnızca modülün kendisi için, `GOWORK=off go get` nasıl yazıyorsa öyle planlar ve bunu belirtir.
+```yaml
+registries:
+  "@acme": https://nsgo.acme.example/registry.yaml
+  "@team": tools/registry.yaml
+```
 
-`-y` verilsin ya da verilmesin, `add` şunları reddeder:
+```sh
+nsgo add @acme/chart                 # resolve chart in @acme; bare names never check custom registries
+nsgo add @acme/chart@v1.3.0          # pin a specific version
+nsgo add -list                       # list NSGo's index and every configured registry's items (with their @prefix)
+nsgo add -list @acme charts          # filter one registry by words across name, description and tags
+```
 
-- NSGo gereksinimini bir sözde sürüme (pseudo-version) ya da ön sürüme taşımak; NSGo'nun bir commit'ini gerektiren bir kütüphane bunu yapardı; `go get github.com/nsgo-dev/nsgo@<sürüm>` onu önce bilerek oraya taşır;
-- modülün araç zincirinden daha yeni bir Go gerektiren bir modül; `go get go@<sürüm>` önce modülünkini yükseltir;
-- bir modülü `@latest` gibi bir sorguyla düşürmek; sürümü yazmak onu düşürür ve plan buna sürüm düşürme (downgrade) der.
+Bir kayıt defteri, her biri `name`, `module`, `description` ve `license` içeren `items`'tan oluşan bir YAML dosyasıdır. Uzak olanlar çevrimdışı kullanım için önbelleğe alınır.
 
-`go.mod` ve `go.sum` dosyalarını yalnızca planlamadan bu yana ikisi de değişmediyse, her birini üzerine yeniden adlandırılan geçici bir dosya aracılığıyla yazar; bir hata ya da kesinti olursa ikisini de eski hâline getirir. `vendor` dizini olan bir modülde plan, sonraki adım olarak `go mod vendor` komutunu gösterir.
+## Kitaplık kaldırmak
 
-`add`, NSGo 0.3.4'ten sonra geldi. 0.3.4'ü ya da daha eski bir sürümü sabitleyen bir modülde kurulu `nsgo`, bu komut için modülün `nsgo`'sunu çalıştırmaz; `add`'i getiren `go get github.com/nsgo-dev/nsgo@<sürüm>` komutunu yazdırır. Orada `go tool nsgo add`, `add`'i bilmeyen sabitlenmiş `nsgo`'yu çalıştırır.
+Bir kitaplığı artık hiçbir şey içe aktarmıyorsa kaldırın:
 
-## Go paketlerinden kütüphaneler
+```sh
+nsgo remove media                           # resolve a bare name in NSGo's built-in index
+nsgo remove @acme/chart                     # resolve a name in a configured custom registry
+nsgo remove github.com/acme/chart           # show what go mod tidy drops and ask before writing
+nsgo remove -dry-run github.com/acme/chart  # print the plan and write nothing
+nsgo remove -y github.com/acme/chart        # apply without asking
+```
 
-`base/terminal` paketini içe aktaran uygulamalar libghostty-vt kütüphanesini de birlikte dağıtır: Windows ve Linux paketleri kütüphaneyi yürütülebilir dosyanın yanına yerleştirir; macOS ve iOS paketleri bunu çerçevelerine (framework) imzalar. [Gömme](embedding.md) iOS konakları için eşlik eden XCFramework'ü açıklar.
+`go mod tidy`'yi önizler ve bir paket kitaplığı hâlâ içe aktarıyorsa reddeder.
 
-Bir bağımlılık, `nsgo-natives.yaml` içinde önceden derlenmiş masaüstü paylaşılan kütüphanelerini, dosyanın sürüm 2'sinden itibaren de iOS ve tvOS framework'lerini bildirebilir. NSGo bunların SHA-256 özetlerini doğrular, imzalamadan önce uygulamaya kopyalar ve yükleyicilere dahil eder; uygulama yazarının fazladan bir adım çalıştırması gerekmez. Sürüm 2'den itibaren Linux paketlerini de belirtebilir; `.deb` ve Arch paketi, uygulamanın kendi `linux.depends` ve `linux.recommends` girdilerinden sonra bunlara bağımlı olur veya bunları önerir. [Yerel kütüphaneler](native-libraries.md) paket yazarının biçimini ve yükleme yollarını açıklar.
+## Go paketlerinden kitaplıklar
+
+Uygulamalar cgo olmadan derlenir. Yerel bir kitaplığa ihtiyaç duyan bir kitaplık onu `nsgo-natives.yaml` ile önceden derlenmiş olarak dağıtır; NSGo da uygulama yazarına adım bırakmadan kopyalar, imzalar ve paketler ([Yerel kitaplıklar](native-libraries.md)).

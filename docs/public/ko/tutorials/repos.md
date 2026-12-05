@@ -1,26 +1,23 @@
 ---
 title: "예제: 인기 GitHub 저장소"
-description: GitHub API에서 스타가 가장 많은 Go 저장소 목록을 가져와 고루틴에서 로딩하고 스피너, 오류 처리, 재시도 기능을 구현합니다.
+description: 스타가 많은 Go 저장소를 로딩, 오류, 재시도와 함께 나열합니다.
 group: 시작하기
 order: 13
 ---
 
-이 튜토리얼에서는 GitHub에서 스타가 가장 많은 Go 저장소 목록을 보여 주는 앱을 만듭니다. 서버와 통신하는 모든 앱에 필요한 요소인 화면을 멈추지 않는 요청, 로딩 표시기, 재시도 기능이 포함된 오류 처리, 그리고 네트워크 없이 실행되는 테스트를 다룹니다. 먼저 [설치 및 준비](../getting-started.md)를 완료했다고 가정합니다.
+GitHub에서 스타가 많은 Go 저장소를 나열하는 앱을 만듭니다. 서버를 호출하는 앱에 필요한 것, 즉 화면을 멈추지 않는 로딩, 스피너, 재시도가 있는 오류, 네트워크 없는 테스트를 보여 줍니다. 먼저 [설정](../getting-started.md)을 마치세요.
 
 ## 앱 만들기
 
 ```sh
-mkdir repos && cd repos
-go mod init example.com/repos
-go get github.com/nsgo-dev/nsgo
-go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo
-go tool nsgo init
-go tool nsgo dev
+nsgo init -module example.com/repos repos
+cd repos
+nsgo dev
 ```
 
-## 앱 작성하기
+## 앱 작성
 
-`app.go`의 전체 내용을 다음 코드로 바꿉니다:
+`app.go`를 다음으로 바꿉니다.
 
 ```go program height=480
 package main
@@ -125,21 +122,18 @@ func Root(cx *core.Scope) core.Node {
 }
 ```
 
-요청이 실행되는 동안 스피너가 표시되고, 완료되면 목록이 채워집니다.
+요청 중에는 스피너가 보이고, 그다음 리스트가 채워집니다.
 
-## 동작 방식
+## 동작 원리
 
-**Go 자체 네트워킹.** `net/http`는 시스템의 TLS 및 프록시 설정과 함께 모든 대상에서 동작하므로, `fetch`는 순수 Go 코드로 작성할 수 있습니다.
+- **평범한 Go 네트워킹**: `net/http`는 모든 타깃에서 동작합니다.
+- **화면 고루틴 밖에서 로딩**: `core.NewResource`는 `fetch`를 자체 고루틴에서 실행하고 결과를 돌려줍니다. 화면을 떠나면 요청이 취소되고, **Try again**은 `Refetch`를 호출합니다.
+- **결과는 시그널**: `repos.Get`, `repos.Err`, `repos.Loading`이 로딩에 따라 화면을 업데이트합니다. `core.Show`가 스피너, 오류, 리스트를 전환합니다.
+- **긴 리스트도 가볍다**: `core.List`는 화면의 행만 만듭니다.
 
-**엔진 고루틴 밖에서 실행.** 컴포넌트와 시그널은 엔진의 고루틴에 속하므로 절대 네트워크 응답을 기다리며 블로킹되어서는 안 됩니다. `core.NewResource`는 별도의 고루틴에서 `fetch`를 실행하고 결과를 엔진으로 다시 전달합니다. 소스가 nil이므로 한 번만 로드되며, **Try again**을 누르면 `Refetch`를 호출해 다시 로드합니다. 가장 최근의 로드 결과만 유효합니다. 화면을 벗어나면 `ctx`를 통해 요청이 취소되며, 뒤늦게 도착한 응답이 더 새로운 응답을 덮어쓰지 않습니다.
+## 테스트
 
-**시그널로 상태 관리.** `repos.Get`, `repos.Err`, `repos.State`, `repos.Loading`은 모두 시그널이므로, 이를 읽는 바인딩은 각 로드의 상태를 자동으로 따릅니다. `core.Show`는 로딩 중일 때 스피너를 표시하고, 결과에 따라 **Try again** 버튼이 있는 오류 화면이나 목록을 표시하며, 조건이 바뀔 때 해당 부분만 다시 빌드합니다. 재시도할 때는 새 목록이 도착할 때까지 이전 목록을 유지합니다.
-
-**길이에 제한 없는 리스트.** `core.List`는 저장소 이름을 키로 사용하여 화면 근처의 행만 빌드하므로, 새 결과가 도착해도 동일한 저장소의 행을 재사용합니다.
-
-## 테스트하기
-
-요청 URL이 변수로 되어 있으므로, 테스트에서는 `httptest`로 이를 로컬 서버로 가리키게 하여 "네트워크"가 어떤 응답을 반환할지 제어할 수 있습니다:
+URL이 변수이므로 테스트는 그것을 로컬 서버로 향하게 합니다.
 
 ```go
 package main
@@ -180,13 +174,13 @@ func TestRetriesAfterAFailure(t *testing.T) {
 ```
 
 ```sh
-go tool nsgo test
+nsgo test
 ```
 
-`WaitFor`는 응답이 도착하여 화면에 표시될 때까지 기다립니다.
+`WaitFor`는 화면에 답이 나올 때까지 기다립니다.
 
-## 다음 단계
+## 다음
 
-- [플랫폼 서비스](../networking.md): 네트워킹, 저장소 및 파일에 대한 자세한 내용.
-- [리스트와 스크롤](../lists.md): 당겨서 새로고침, 스냅 및 긴 리스트.
-- [실행 및 디버깅](../debugging.md): `-trace`로 각 업데이트 추적하기.
+- [네트워킹](../networking.md)
+- [리스트와 스크롤](../lists.md): 당겨서 새로고침과 긴 리스트.
+- [실행과 디버깅](../debugging.md)

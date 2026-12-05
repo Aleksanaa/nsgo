@@ -1,21 +1,24 @@
 ---
 title: Giochi
-description: Segnare un’app come gioco, leggere i controller e usare Game Center e i servizi di Play Giochi.
+description: Segna un'app come gioco, leggi i controller e usa Game Center e Play Games.
 group: Funzionalità di piattaforma
-order: 72
+order: 70
 ---
 
-Imposta `game: true` in `nsgo.yaml` per un gioco. Android classifica l'app come gioco e usa le ottimizzazioni della modalità Game Mode di sistema. macOS e iOS attivano la Game Mode, macOS imposta come predefinita la categoria Giochi e Linux aggiunge `Game` alla voce desktop. Un valore esplicito di `macos.category` o la chiave Game Mode in `apple.info` ha la precedenza.
+## Segnare un gioco
 
-Imposta `gamepad: true` quando la tua app gestisce un gamepad hardware. Android dichiara sia il gamepad sia il touchscreen come opzionali. macOS, iOS e tvOS dichiarano il profilo Extended Gamepad, e tvOS anche il Micro Gamepad del Siri Remote, con precedenza alle chiavi dei controller in `apple.info`.
+In `nsgo.yaml`:
 
-## Gamepad
+```yaml
+game: true     # Game Mode and the games category
+gamepad: true  # the app takes game controllers
+```
 
-Il package `gamepad` legge i controller di gioco collegati nel layout W3C Standard Gamepad (da `ButtonSouth`/`ButtonA` a `ButtonHome`, `AxisLeftX`/`AxisLeftY`/`AxisRightX`/`AxisRightY`). `cx.Env().SupportsGamepads()` indica se il target supporta i controller (macOS, iOS, Windows, Linux, Android e browser con la Gamepad API).
+Per motori, scene e modelli, vedi [NSGo Game](https://github.com/nsgo-dev/game). Per WeChat e Douyin, vedi i [minigiochi](building/mini-games.md).
 
-`gamepad.Pads(cx)` è una lettura reattiva tracciata che fa rieseguire il rendering degli scope quando i controller si collegano o si scollegano, senza rieseguirlo ai cambiamenti di pulsanti o levette. Ogni `gamepad.Pad` espone la sua `Family` (`FamilyXbox`, `FamilyPlayStation`, `FamilyNintendo` o `FamilyGeneric`, classificata anche tramite `gamepad.DetectFamily`), il `VendorID` e il `ProductID` USB dove la piattaforma li riporta, e `CanRumble` per il supporto dei motori aptici. All'interno di un ciclo `RequestAnimationFrame`, `gamepad.State(cx, id)` restituisce i pulsanti del controller (`[0, 1]`, con `Pad.Pressed` true a `>= 0.5`) e gli assi (`[-1, 1]`, negativi a sinistra/in alto e positivi a destra/in basso) fotografati una volta per frame dello schermo.
+## Controller
 
-`gamepad.Rumble(cx, id, lowFreq, highFreq, duration)` aziona i motori di vibrazione a bassa frequenza (pesante/sinistro) e ad alta frequenza (leggero/destro) con intensità limitate a `[0, 1]`, sostituendo qualsiasi vibrazione in corso su quel controller e fermandosi automaticamente dopo `duration`, quando l'app va in background o perde il focus (`cx.Env().Lifecycle() != core.LifecycleActive`), quando `cx` viene eliminato o quando il controller si scollega. `gamepad.StopRumble(cx, id)` interrompe la vibrazione in anticipo; i controller con `CanRumble == false` ignorano senza problemi le chiamate di vibrazione.
+Il package `gamepad` legge i controller con layout standard, su desktop, iOS, Android e browser. Interrogalo in un loop di frame:
 
 ```go
 var loop func(time.Time)
@@ -31,11 +34,13 @@ loop = func(time.Time) {
 cx.RequestAnimationFrame(loop)
 ```
 
-Chiama `gamepad.EnableFocusNavigation(cx)` per abilitare la navigazione tra le tappe del focus nativo con un controller (il D-pad e la levetta sinistra spostano il focus, `ButtonSouth` attiva il controllo con il focus e `ButtonEast` attiva Indietro). Le viste di gioco attive chiamano `gamepad.CaptureInput(cx)` per sospendere la navigazione del focus finché sono montate.
+- `gamepad.Pads(cx)` elenca i controller collegati, con la loro `Family` (Xbox, PlayStation, Nintendo) e se possono vibrare (`CanRumble`).
+- `gamepad.Rumble` fa vibrare; si ferma da sé dopo la durata o quando l'app lascia il primo piano.
+- `gamepad.EnableFocusNavigation(cx)` permette al controller di spostare il focus nei menu; `gamepad.CaptureInput(cx)` lo sospende durante il gioco.
 
 ## Servizi di gioco
 
-Il package `gameservices` fornisce un'API indipendente dal provider per l'accesso del giocatore, gli obiettivi, le classifiche e gli overlay nativi di Game Center / Play Games dove `cx.Env().CanUseGameServices()` è true. Ogni callback viene eseguito sulla goroutine del motore, quindi può impostare direttamente i segnali senza bloccare i frame.
+Il package `gameservices` fa accedere il giocatore a Game Center o Google Play Games, e segnala obiettivi e punteggi:
 
 ```go
 if cx.Env().CanUseGameServices() {
@@ -49,6 +54,13 @@ if cx.Env().CanUseGameServices() {
 }
 ```
 
-`gameservices.ReportAchievement` limita l'avanzamento a `0..100` (`100` sblocca l'obiettivo). `gameservices.LoadScores` legge le righe classificate `gameservices.ScoreEntry` per `Global` o `Friends` su `AllTime`, `Week` o `Today`, e `gameservices.ShowAchievements` e `gameservices.ShowLeaderboard` aprono gli overlay nativi della piattaforma. macOS, iOS e tvOS raggiungono GameKit tramite purego; Android raggiungerà Play Games Services tramite un hook del runtime Java che non è ancora presente nel runtime, quindi per ora riporta `CanUseGameServices() == false`; Windows, Linux, il web, watchOS e i mini programmi riportano `CanUseGameServices() == false` e rispondono `gameservices.ErrUnsupported`.
+- `LoadScores` legge le classifiche; `ShowAchievements` e `ShowLeaderboard` aprono le schermate del sistema.
+- Android richiede la libreria Play Games Services v2 e l'ID del progetto nel manifest:
 
-Nei test, abilita i servizi di gioco con `nsgotest.Environment(core.Environment{CanUseGameServices: true})` e pilota il finto servizio isolato di ogni app con `App.SetGameServicesPlayer`, `App.SetGameServicesFriends`, `App.SeedLeaderboardScores`, `App.SetGameServicesError`, `App.GameServicesAchievements`, `App.GameServicesScores`, `App.GameServicesShownAchievements` e `App.GameServicesShownLeaderboards`.
+```xml
+<meta-data
+    android:name="com.google.android.gms.games.APP_ID"
+    android:value="@string/game_services_project_id" />
+```
+
+Altrove, `cx.Env().CanUseGameServices()` è false. I test usano una simulazione con `App.SetGameServicesPlayer` e simili.

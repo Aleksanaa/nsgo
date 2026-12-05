@@ -1,24 +1,31 @@
 ---
 title: Thư viện
-description: Thêm và gỡ thư viện Go bằng nsgo add và nsgo remove, dùng registry riêng và phân phối mã gốc của thư viện.
+description: Thêm và gỡ thư viện Go bằng nsgo add và nsgo remove.
 group: Bộ công cụ
-order: 22
+order: 57
 ---
 
 ## Thêm thư viện
 
-Thêm một thư viện, tức một module Go, bằng `nsgo add`, chính là `go get` nhưng cho xem kế hoạch trước:
+`nsgo add` là `go get` hiện kế hoạch trước:
 
 ```sh
-nsgo add github.com/acme/chart           # bản phát hành mới nhất, trừ khi go.mod đã có nó
-nsgo add github.com/acme/chart@v1.3.0    # phiên bản này, kể cả khi thấp hơn bản trong go.mod
-nsgo add -dry-run github.com/acme/chart  # in kế hoạch và không ghi gì
+nsgo add -list                           # list libraries and components in NSGo's built-in index
+nsgo add -list icons flags               # filter case-insensitively by words across name, description and tags
+nsgo add media                           # resolve a short name in NSGo's built-in index
+nsgo add github.com/acme/chart           # its newest release, unless go.mod has it already
+nsgo add github.com/acme/chart@v1.3.0    # this version, even one below go.mod's
+nsgo add -dry-run github.com/acme/chart  # print the plan and write nothing
 ```
+
+Kế hoạch hiện phiên bản, chủ sở hữu và giấy phép của từng module, thư viện native của nó, và các dòng `go.mod` và `go.sum` sẽ nhận:
 
 ```text
 github.com/acme/chart
   module     github.com/acme/chart v1.3.0, published 2026-11-20
   owner      github.com/acme, the first module from it in go.mod
+  licenses   github.com/acme/chart: MIT
+             example.com/units: MIT
   next       import "github.com/acme/chart"
 
 example.com/hello
@@ -30,28 +37,44 @@ example.com/hello
 Apply these changes? [y/N]
 ```
 
-Với mỗi module, kế hoạch nêu phiên bản và ngày phát hành, cùng chủ sở hữu của nó: host, và trên các dịch vụ lưu trữ mã như github.com thì cả tài khoản, được đánh dấu khi `go.mod` chưa có module nào của chủ sở hữu đó. Khi áp dụng, tiếp theo là các thông báo rút lại (retract) và ngừng hỗ trợ (deprecation), phiên bản không có tag phát hành, `replace` của module và dòng import của gói gốc. Sau đó là các dòng của `go.mod` thay đổi, gồm cả `go` và `toolchain`, các lệnh `go tool` sẽ chạy phiên bản khác, các module được lấy từ host riêng của chúng và những module có hash được `go.sum` nhận mà không qua kiểm tra của cơ sở dữ liệu checksum. `go get` đánh dấu `// indirect` cho module chưa có gói nào import, và `go mod tidy` bỏ dấu đó khi đã có gói import nó.
+- Nó hỏi trước khi ghi; `-y` áp dụng mà không hỏi.
+- Tên ngắn, như `media`, đến từ chỉ mục có sẵn của NSGo.
+- Nó từ chối thư viện có giấy phép vi phạm chính sách `licenses` của ứng dụng, thư viện cần Go mới hơn, và việc đưa NSGo ra khỏi các bản phát hành.
+- Bị ngắt giữa chừng thì nó không ghi gì.
 
-Trong terminal, `add` hỏi trước khi ghi, và `-y` áp dụng kế hoạch mà không hỏi; không có terminal và không có `-y` thì nó không ghi gì và thoát với trạng thái 1. Khi bị ngắt, chẳng hạn bằng Ctrl+C, nó giữ nguyên `go.mod` và `go.sum` và thoát với trạng thái 130. Module mà `go.mod` đã yêu cầu được giữ nguyên và in ra phiên bản, trừ khi bạn gõ một phiên bản.
+### Registry riêng
 
-Việc lập kế hoạch chỉ chạy lệnh go, trên bản sao của `go.mod` và `go.sum`:
+Đặt tên thư viện của nhóm bạn trong `nsgo.yaml`:
 
-- với toolchain mà module đang dùng và `GOTOOLCHAIN=local`, nên không có toolchain nào khác được tải về hay chạy;
-- qua các proxy module mà `GOPROXY` liệt kê trước `direct` đầu tiên, `direct` được đổi thành `off`, nên chỉ những module được `GOPRIVATE` hoặc `GONOPROXY` đánh dấu mới được lấy từ host riêng của chúng, còn `GONOSUMDB` và `GOAUTH` giữ nguyên;
-- với `GOWORK=off`, nên trong một workspace nó lập kế hoạch `go.mod` cho riêng module đó, giống như `GOWORK=off go get` ghi, và có nói rõ điều này.
+```yaml
+registries:
+  "@acme": https://nsgo.acme.example/registry.yaml
+  "@team": tools/registry.yaml
+```
 
-Dù có `-y` hay không, `add` từ chối:
+```sh
+nsgo add @acme/chart                 # resolve chart in @acme; bare names never check custom registries
+nsgo add @acme/chart@v1.3.0          # pin a specific version
+nsgo add -list                       # list NSGo's index and every configured registry's items (with their @prefix)
+nsgo add -list @acme charts          # filter one registry by words across name, description and tags
+```
 
-- chuyển yêu cầu NSGo sang một pseudo-version hoặc bản tiền phát hành, như một thư viện yêu cầu một commit của NSGo sẽ làm; `go get github.com/nsgo-dev/nsgo@<phiên bản>` chủ ý chuyển nó sang đó trước;
-- một module cần Go mới hơn toolchain của module; `go get go@<phiên bản>` nâng của module lên trước;
-- hạ phiên bản một module qua một truy vấn như `@latest`; gõ phiên bản cụ thể mới hạ nó, và kế hoạch gọi đó là hạ cấp (downgrade).
+Registry là một tệp YAML gồm `items`, mỗi mục có `name`, `module`, `description` và `license`. Registry từ xa được lưu đệm để dùng offline.
 
-Nó chỉ ghi `go.mod` và `go.sum` khi cả hai đều chưa thay đổi kể từ lúc lập kế hoạch, mỗi tệp qua một tệp tạm được đổi tên đè lên, và khôi phục cả hai khi có lỗi hoặc bị ngắt. Với module có thư mục `vendor`, kế hoạch nêu `go mod vendor` là bước tiếp theo.
+## Gỡ thư viện
 
-`add` có từ sau NSGo 0.3.4. Trong module cố định 0.3.4 hoặc một bản phát hành cũ hơn, `nsgo` đã cài không chạy `nsgo` của module cho lệnh này mà in ra `go get github.com/nsgo-dev/nsgo@<phiên bản>` mang `add` đến; ở đó, `go tool nsgo add` chạy `nsgo` được cố định, vốn không biết `add`.
+Khi không còn gì import một thư viện, hãy gỡ nó:
 
-## Thư viện từ các gói Go
+```sh
+nsgo remove media                           # resolve a bare name in NSGo's built-in index
+nsgo remove @acme/chart                     # resolve a name in a configured custom registry
+nsgo remove github.com/acme/chart           # show what go mod tidy drops and ask before writing
+nsgo remove -dry-run github.com/acme/chart  # print the plan and write nothing
+nsgo remove -y github.com/acme/chart        # apply without asking
+```
 
-Các ứng dụng import `base/terminal` cũng đóng gói kèm `libghostty-vt`: gói Windows và Linux đặt thư viện bên cạnh tệp thực thi; gói macOS và iOS ký nó vào trong các framework của mình. [Nhúng](embedding.md) giải thích XCFramework đi kèm cho ứng dụng chủ iOS.
+Nó xem trước `go mod tidy` và từ chối khi vẫn còn package import thư viện đó.
 
-Một gói phụ thuộc có thể khai báo các thư viện chia sẻ máy tính để bàn đã biên dịch sẵn trong `nsgo-natives.yaml`, và từ phiên bản 2 của tệp này là cả framework cho iOS và tvOS. NSGo kiểm tra mã băm SHA-256 của chúng, sao chép vào ứng dụng trước khi ký số và đưa vào các trình cài đặt; tác giả ứng dụng không cần thực hiện thêm bước nào. Từ phiên bản 2, gói phụ thuộc cũng có thể nêu các gói Linux, mà `.deb` và gói Arch sẽ phụ thuộc vào hoặc khuyến nghị, sau `linux.depends` và `linux.recommends` của chính ứng dụng. [Thư viện gốc](native-libraries.md) mô tả định dạng dành cho tác giả gói và các đường dẫn nạp thư viện.
+## Thư viện từ package Go
+
+Ứng dụng build không cần cgo. Thư viện cần thư viện native sẽ cung cấp bản dựng sẵn qua `nsgo-natives.yaml`, và NSGo sao chép, ký và đóng gói nó mà tác giả ứng dụng không phải làm gì ([Thư viện native](native-libraries.md)).

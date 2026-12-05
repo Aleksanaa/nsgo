@@ -1,19 +1,17 @@
 ---
 title: Stilsiz bileşenler
-description: Parça parça stillendirilebilen veya üzerine stilli bir kütüphane kurulabilen, görünümü olmayan NSGo denetimleri.
+description: Parça parça stil vermek veya üzerine stilli bir kitaplık kurmak için NSGo'nun görünümsüz denetimleri.
 group: Bileşen yazma
 order: 103
 ---
 
-`base`, `ui` paketinin sahip olduğu her denetimi davranışı, durumu ve erişilebilirliğiyle ancak bir görünümü olmadan tutar. Her parça bir `Class`, bir `Style` ve bir `StyleFunc` alır ([Parçalar ve durumlar](parts.md)); bu nedenle kendi tasarımına sahip bir kütüphane veya uygulama `ui` yerine bunları kullanır ya da `ui`'nin yaptığı gibi bunları sarmalar ([Görünümler ve temalar](looks.md)). Bu sayfa [bileşen başvurusundaki](../ui.md) denetimleri kapsar; galeri her birini `ui` biçiminin yanında gösterir.
+`base`, `ui`'daki her denetimi davranış, durum ve erişilebilirlikle ama görünümsüz olarak içerir. Her parça bir `Class`, `Style` ve `StyleFunc` alır ([Parçalar ve durumlar](parts.md)); böylece ona kendi tasarımınızı verebilir veya onu `ui`'nin yaptığı gibi sarabilirsiniz ([Görünümler ve temalar](looks.md)). Galeri her birini `ui` biçiminin yanında gösterir.
 
-`Button`, `Checkbox`, `Select`, `Slider` ve `NumberInput` gibi denetimler bir doğrulama sinyalini izlemek için `Invalid: rejected.Get` kabul eder. Bu durumu `Class: "aria-invalid:border-red-500"` veya `Style.AriaInvalid` ile stillendirin. Denetimi devre dışı bırakmadan erişilebilirliği ve stilleri günceller. Bileşik alanlar bunu gerçek girişlerine ve dekoratif parçalarına iletir; `ColorPicker` bunu kendi denetimleriyle paylaşır.
-
-Görünümler arasında sürüklenen uygulama değerleri için [`base/dragdrop`](../drag-drop.md) kullanın: bir alan kaynakları ve hedefleri bağlarken uygulama içeriklerini, önizlemelerini ve görünümlerini sağlar.
+Denetimler, `aria-invalid:` ile stillenen bir doğrulama sinyalini izlemek için `Invalid` alır.
 
 ## Button
 
-`base.Button` görünümünü `Style`'dan, içeriğini ise `Children`'dan alır. `OnPress` tamamlanan bir basmada çalışır; `OnPressDown` ve `OnPressUp` kendi geri bildiriminiz için başlayan ve biten bir basmayı izler.
+`base.Button` görünümünü `Style`'dan, içeriğini `Children`'dan alır:
 
 ```go
 base.Button{
@@ -25,11 +23,11 @@ base.Button{
 }
 ```
 
-`Disabled`, `Busy`, `Selected` ve `Expanded` uygulamaya, stile ve yardımcı teknolojiye bir durum bildirir: hala çalışan bir eylem `Busy` (`aria-busy:` ile stillendirilir), bir anahtarlama düğmesi veya bir listenin geçerli öğesi `Selected`, bir açılır bölüm `Expanded` kullanır. Bir satır veya liste başka bir yolla ulaştığında `NoFocus` bir düğmeyi Tab duraklarından çıkarır.
+`Disabled`, `Busy`, `Selected` ve `Expanded` durumu stillere ve ekran okuyuculara bildirir. `OnPressDown` ve `OnPressUp` basış geri bildirimi verir.
 
 ## Checkbox
 
-`base.Checkbox` kutu için bir stil, gösterge için bir stil ve içinde uygulamanın sahip olduğu değerden gösterilen kendi işaretinizi alır.
+Kutu için bir stil, gösterge için bir stil ve sizin işaretiniz:
 
 ```go
 base.Checkbox{
@@ -43,13 +41,11 @@ base.Checkbox{
 }
 ```
 
-Gösterge kendi durumunu kutudan `PartStates` aracılığıyla alır; böylece `checked:` sınıfları onu ikinci bir durak haline getirmeden stillendirir.
-
-Değiştirici tuşlar için `OnChangeEvent func(checked bool, press core.PressEvent)` ayarlayın. `OnChange`'in yerini alır ve değeri uygulamada bırakır; `press.Modifiers.Shift` bir listenin aralık seçmesine olanak tanır. Masaüstlerinde, web'de, Android ve iOS/tvOS'ta Space/Return etkinleştirmesi bir uygulama kısayolu tuşu önce işlemediği sürece değiştirici tuşları korur; Windows'ta Space veya Return ile Alt bunun yerine pencere menüsüne gider.
+`checked:` sınıfları göstergeye ulaşır. `OnChangeEvent`, Shift ile aralık seçimi için basışın değiştirici tuşlarını da alır.
 
 ## Switch
 
-`base.Switch` bir kanal, içinde bir tutamaç ve ardından etiket olarak alt öğelerinden oluşur. Bir basma, `Checked`'ın tersi olan istediği değeri bildirir.
+Bir iz ve bir başparmak, ardından etiket:
 
 ```go
 base.Switch{
@@ -62,11 +58,9 @@ base.Switch{
 }
 ```
 
-Kanal ve tutamaç kendi `StyleFunc`'larını alır ve durum stilleri `Checked`'ı izler.
-
 ## Slider
 
-`base.Slider` bir `base.SliderValue` alır: `base.SingleValue(v)` veya `base.RangeValue(low, high)`. Kanalı, göstergeyi, aralığı ve tutamaçları ayrı ayrı stillendirir.
+`base.Slider`, `base.SingleValue(v)` veya `base.RangeValue(low, high)` alır ve izi, göstergeyi ve başparmakları ayrı ayrı stillendirir:
 
 ```go
 level := core.NewSignal(cx, 3.0)
@@ -83,11 +77,29 @@ base.Slider{
 }
 ```
 
-`Min`, `Max` ve `Step` reaktif alıcılardır (getter): sinyallerini değiştirmek, sürükleme sırasında da dahil olmak üzere bağlı kaydırıcıyı ve erişilebilir aralığını günceller. `Axis` onu dikey yapar ve `Inverted` en küçük değerini uzak uca koyar (tıpkı `base.Progress` gibi); `Marks` gösterge üzerine kendi çentiklerinizi yerleştirir ve `OnChangeEnd` sürükleme durduğunda değeri bildirir.
+`Axis` onu dikey yapar, `Marks` çentikler ekler ve `OnChangeEnd` bir sürükleme bittiğinde bildirir.
+
+## Rating
+
+`base.Rating` her yıldızı 0'dan 1'e ne kadar dolu olduğuna göre çizer:
+
+```go
+base.Rating{
+	Value:    score.Get,
+	OnChange: score.Set,
+	Half:     true,
+	Label:    "Rating",
+	Star: func(i int, fill func() float64) core.Node {
+		return core.Icon{SVGFunc: func() *core.SVG { return starOf(fill()) }}
+	},
+}
+```
+
+`Half` yarım yıldızlara izin verir. Tek ayarlanabilir bir Tab durağıdır.
 
 ## Select
 
-`base.Select`, `base.SelectItem` öğeleri ve bir `*string` değeri alır; dolayısıyla “hiçbiri” `nil`'dir. Tetikleyiciyi, açılır pencereyi, satırlarını ve gruplarını siz stillendirirsiniz.
+`base.Select` öğeler ve bir `*string` değer alır, hiçbiri için `nil`. Tetikleyiciyi, açılır pencereyi ve satırları stillendirin:
 
 ```go
 choice := core.NewSignal[*string](cx, nil)
@@ -104,11 +116,11 @@ base.Select{
 }
 ```
 
-Aynı `Group`'a sahip bitişik öğeler bir başlığı paylaşır, yazarak arama (typeahead) öğelerin başlıklarıyla eşleşir, `SearchField` kendi arama alanınızı çizer ve `Cleanable` bir temizleme düğmesi gösterir. `OnCancel` Escape, geri ve dışarıya basma eylemlerini dinler.
+Aynı `Group`'a sahip öğeler bir başlığı paylaşır; `SearchField` arama ekler; `Cleanable` bir temizle düğmesi ekler.
 
 ## Tabs
 
-`base.Tabs`, `base.Tab` öğelerini tutar ve göstergeyi `IndicatorStyle`'dan çizer; uygulama hangi sekmenin seçili olduğunu tutar. `base.Tab.OnPress` seçili olan dahil her basmada çalışır.
+`base.Tabs`, `base.Tab`'leri tutar ve göstergeyi `IndicatorStyle`'dan çizer:
 
 ```go
 base.Tabs{Label: "Sections", IndicatorStyle: core.Style{Height: core.Pt(2), Background: core.RGB(0x007aff)}, Children: []core.Node{
@@ -121,9 +133,7 @@ base.Tabs{Label: "Sections", IndicatorStyle: core.Style{Height: core.Pt(2), Back
 
 ## Dialog
 
-`base.Dialog` arka plan katmanını, katmanı ve açılır pencere stillerini, bir `Animation` veya `TransitionShader` ile alt öğelerinizi alır. `Open`, `DefaultOpen` ve `OnOpenChange` onu denetler; `OnOpen`, `OnClose` ve `OnCancel` ne olduğunu bildirir. `OnConfirm` varsayılan eylemdir: klavye odağı Return'ü kendisi alan bir düğme veya alanda olmadığı ya da başka bir modal iletişim kutusunu örtmediği sürece Return onu çalıştırır, ardından iletişim kutusu `ReasonSelect` ile kapanır. `Role` ve `AccessibilityDescription` ekran okuyucuların duyurduğu şeylerdir; bir onay için `RoleAlertDialog` kullanılır. `NoCloseOnSwipe` iOS'un kaydırmasının onu kapatmasını engeller, `Presentation` iOS sunumunu seçer ve `StatusBar` açıkken durum çubuğunu değiştirir.
-
-`base.Sheet` bir arka plan katmanı ve içeriğinizle herhangi bir kenardaki bir paneldir; `CloseOnSwipe` ile bir alt sayfa aşağı doğru sürüklemeyi izler ve bir eşiğin ötesinde kapanır. Tıpkı `base.Dialog` gibi `OnConfirm`, `Role` ve `AccessibilityDescription` alır. `base.ShowAlertDialog` role göre düğmelerle sistemin uyarısını veya eylem sayfasını gösterir:
+`base.Dialog` arka plan, katman ve açılır pencere stilleri, bir `Animation` veya `TransitionShader` ve çocuklarınızı alır. `OnConfirm` Return'de çalışır. `Presentation` bir iOS sunumu seçer. `base.Sheet` herhangi bir kenardan kayar; `base.Popover` bir tetikleyiciye tutturulur. `base.ShowAlertDialog` sistemin uyarısını gösterir:
 
 ```go
 base.ShowAlertDialog(cx, base.AlertDialog{
@@ -141,7 +151,7 @@ base.ShowAlertDialog(cx, base.AlertDialog{
 
 ## Menu
 
-`base.Menu` kendi tetikleyicinizden `base.MenuItem` öğelerini açar, `base.ContextMenu` ise işaretçi konumunda açılır. Bir öğe `OnSelect` bildirir ve `NoCloseOnSelect` ayarlanmadıkça menüyü kapatır; `Checked` onu işaretlenebilir bir öğe yapar, `Indicator` içeriğinden önce işaretinizi çizer ve `Role` yardımcı teknolojilerin ne duyacağını seçer: bir menü öğesi, onay kutusu veya radyo öğesi. `base.Submenu` daha fazla öğe tutar.
+`base.Menu` öğeleri tetikleyicinizden, `base.ContextMenu` işaretçide açar. `Checked` bir öğeyi işaretlenebilir yapar ve `Indicator` işaretini çizer:
 
 ```go
 base.Menu{Trigger: core.Text{Content: "Actions"}, Children: []core.Node{
@@ -153,11 +163,9 @@ base.Menu{Trigger: core.Text{Content: "Actions"}, Children: []core.Node{
 }}
 ```
 
-`Placement`, `Align`, `Offset` ve `Margin` masaüstlerinde açılır pencereyi yerleştirir; `PopupStyle` ve `BackdropStyle` ise onu stillendirir.
-
 ## EmojiPicker
 
-`base.EmojiPicker` her Unicode emojisini uygulamanın dillerindeki (veya açık `Languages` / `LanguagesFunc`) yerelleştirilmiş CLDR adlarına, anahtar sözcüklerine ve kısa kodlarına göre arar; kategori sekmeleri, isteğe bağlı `Recent` girdileri, ten rengi seçimi, klavye gezinmesi ve sanallaştırılmış bir ızgara sunar. Tüm varsayılan etiketler ve kategori adları `base/locales` içinden gelir ve emoji veri kümesi yalnızca `EmojiPicker` veya yardımcılarını (`base.SearchEmojis`, `base.EmojisInCategory`, `base.EmojiByString`) kullanan uygulamalara bağlanır.
+`base.EmojiPicker`, kategoriler, son kullanılanlar ve ten renkleriyle her emojiyi uygulamanın dillerindeki adlarıyla arar:
 
 ```go
 base.EmojiPicker{
@@ -167,6 +175,4 @@ base.EmojiPicker{
 }
 ```
 
-`Category` ve `DefaultCategory` göz atma grubunu seçer. Kategori sekmeleri ve ten rengi seçeneklerinin her biri ok tuşlarıyla gezinilen tek bir Tab durağıdır. `EmojiPickerRef` `Focus`, `Query`, `SetQuery`, `SetCategory` ve `MatchedCount` sağlar; stilli seçici de aynı sorgu durumunu kullanır. `LabelFunc`, `SearchLabelFunc` ve `PlaceholderFunc` sözcükleri yerinde günceller. `Emoji.WithSkinTone` seçilen tonu bir çiftteki her iki kişiye de uygular ve varsayılan ton nötr biçimini geri yükler; bir emoji ile arama yapmak onun tam dizisini korur.
-
-Lucide kategori simgeleri, temizlenebilir arama alanı, vurgulanmış emoji önizlemesi ve ten rengi örnekleri içeren temalı seçici için `ui.EmojiPicker` kullanın.
+`ui.EmojiPicker` temalı biçimdir.

@@ -1,21 +1,24 @@
 ---
 title: Juegos
-description: Marca una app como juego, lee mandos y usa Game Center y los servicios de Play Juegos.
+description: Marca una app como juego, lee mandos y usa Game Center y Play Juegos.
 group: Funciones de plataforma
-order: 72
+order: 70
 ---
 
-Establece `game: true` en `nsgo.yaml` para un juego. Android clasifica la aplicación como juego y utiliza las optimizaciones del modo Juego del sistema. macOS e iOS activan el modo Juego, macOS usa de forma predeterminada la categoría Juegos y Linux añade `Game` a la entrada de escritorio. Un valor explícito de `macos.category` o una clave de modo Juego en `apple.info` tiene prioridad.
+## Marcar un juego
 
-Establece `gamepad: true` cuando tu aplicación gestione un mando de juego físico. Android declara opcionales tanto el mando como la pantalla táctil. macOS, iOS y tvOS declaran el perfil Extended Gamepad, y tvOS también el Micro Gamepad del Siri Remote, teniendo prioridad las claves de controlador en `apple.info`.
+En `nsgo.yaml`:
 
-## Mandos de juego
+```yaml
+game: true     # modo juego y categoría de juegos
+gamepad: true  # la app acepta mandos de juego
+```
 
-El paquete `gamepad` lee los mandos de juego conectados con la distribución Standard Gamepad del W3C (de `ButtonSouth`/`ButtonA` a `ButtonHome`, `AxisLeftX`/`AxisLeftY`/`AxisRightX`/`AxisRightY`). `cx.Env().SupportsGamepads()` informa de si el destino admite mandos (macOS, iOS, Windows, Linux, Android y navegadores con la Gamepad API).
+Para motores, escenas y plantillas, consulta [NSGo Game](https://github.com/nsgo-dev/game). Para WeChat y Douyin, consulta [minijuegos](building/mini-games.md).
 
-`gamepad.Pads(cx)` es una lectura reactiva con seguimiento que vuelve a renderizar los ámbitos cuando los mandos se conectan o se desconectan, sin volver a renderizar con los cambios de botones o palancas. Cada `gamepad.Pad` expone su `Family` (`FamilyXbox`, `FamilyPlayStation`, `FamilyNintendo` o `FamilyGeneric`, también clasificada mediante `gamepad.DetectFamily`), los `VendorID` y `ProductID` USB donde la plataforma los informa, y `CanRumble` para la compatibilidad con motores hápticos. Dentro de un bucle de `RequestAnimationFrame`, `gamepad.State(cx, id)` devuelve los botones del mando (`[0, 1]`, con `Pad.Pressed` en true a partir de `>= 0.5`) y los ejes (`[-1, 1]`, negativos a la izquierda/arriba y positivos a la derecha/abajo), capturados una vez por fotograma de pantalla.
+## Mandos
 
-`gamepad.Rumble(cx, id, lowFreq, highFreq, duration)` acciona los motores de vibración de baja frecuencia (pesado/izquierdo) y de alta frecuencia (ligero/derecho) con intensidades limitadas a `[0, 1]`, sustituyendo cualquier vibración en curso en ese mando y deteniéndose automáticamente después de `duration`, cuando la aplicación pasa a segundo plano o pierde el foco (`cx.Env().Lifecycle() != core.LifecycleActive`), cuando `cx` se desecha o cuando el mando se desconecta. `gamepad.StopRumble(cx, id)` detiene la vibración antes de tiempo; los mandos con `CanRumble == false` ignoran limpiamente las llamadas de vibración.
+El paquete `gamepad` lee mandos con la distribución estándar, en escritorio, iOS, Android y navegadores. Sondéalo en un bucle de fotogramas:
 
 ```go
 var loop func(time.Time)
@@ -31,11 +34,13 @@ loop = func(time.Time) {
 cx.RequestAnimationFrame(loop)
 ```
 
-Llama a `gamepad.EnableFocusNavigation(cx)` para activar la navegación por las paradas de foco nativas con un mando (la cruceta y la palanca izquierda mueven el foco, `ButtonSouth` activa el control enfocado y `ButtonEast` activa la acción de volver). Las vistas de juego activas llaman a `gamepad.CaptureInput(cx)` para pausar la navegación por el foco mientras están montadas.
+- `gamepad.Pads(cx)` lista los mandos conectados, con su `Family` (Xbox, PlayStation, Nintendo) y si `CanRumble`.
+- `gamepad.Rumble` hace vibrar; se detiene solo al pasar el tiempo o cuando la app sale del primer plano.
+- `gamepad.EnableFocusNavigation(cx)` deja que el mando mueva el foco por los menús; `gamepad.CaptureInput(cx)` lo pausa durante el juego.
 
 ## Servicios de juego
 
-El paquete `gameservices` proporciona una API independiente del proveedor para el inicio de sesión del jugador, los logros, las clasificaciones y las superposiciones nativas de Game Center / Play Games donde `cx.Env().CanUseGameServices()` es true. Cada función de retorno se ejecuta en la goroutine del motor, de modo que puede establecer señales directamente sin bloquear fotogramas.
+El paquete `gameservices` inicia la sesión del jugador en Game Center o Google Play Juegos e informa de logros y puntuaciones:
 
 ```go
 if cx.Env().CanUseGameServices() {
@@ -49,6 +54,13 @@ if cx.Env().CanUseGameServices() {
 }
 ```
 
-`gameservices.ReportAchievement` limita el progreso a `0..100` (`100` desbloquea el logro). `gameservices.LoadScores` lee filas `gameservices.ScoreEntry` clasificadas para `Global` o `Friends` en `AllTime`, `Week` o `Today`, y `gameservices.ShowAchievements` y `gameservices.ShowLeaderboard` abren las superposiciones nativas de la plataforma. macOS, iOS y tvOS acceden a GameKit mediante purego; Android accederá a Play Games Services a través de un gancho del entorno de ejecución Java que aún no está en el entorno de ejecución, así que por ahora informa de `CanUseGameServices() == false`; Windows, Linux, la web, watchOS y los miniprogramas informan de `CanUseGameServices() == false` y responden `gameservices.ErrUnsupported`.
+- `LoadScores` lee clasificaciones; `ShowAchievements` y `ShowLeaderboard` abren las pantallas del sistema.
+- Android necesita la biblioteca Play Games Services v2 y el ID del proyecto en su manifiesto:
 
-En las pruebas, activa los servicios de juego con `nsgotest.Environment(core.Environment{CanUseGameServices: true})` y controla la simulación aislada de cada aplicación con `App.SetGameServicesPlayer`, `App.SetGameServicesFriends`, `App.SeedLeaderboardScores`, `App.SetGameServicesError`, `App.GameServicesAchievements`, `App.GameServicesScores`, `App.GameServicesShownAchievements` y `App.GameServicesShownLeaderboards`.
+```xml
+<meta-data
+    android:name="com.google.android.gms.games.APP_ID"
+    android:value="@string/game_services_project_id" />
+```
+
+En otros sitios, `cx.Env().CanUseGameServices()` es false. Las pruebas usan una simulación con `App.SetGameServicesPlayer` y similares.

@@ -4,7 +4,7 @@ description: Where NSGo fits beside NSH, MyGo and other UI frameworks, and what 
 order: 2
 ---
 
-NSGo's place among UI frameworks comes from three choices: apps are written in Go (or in TSX with [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx)), each platform draws with its own views, and one codebase covers phones, desktops and the web. Other frameworks make other choices, and each choice costs something.
+NSGo makes three choices: apps are written in Go, each platform draws them with its own views, and one codebase covers phones, desktops and the web.
 
 ## At a glance
 
@@ -25,56 +25,47 @@ NSGo's place among UI frameworks comes from three choices: apps are written in G
 
 ## Strengths
 
-- **Native views.** Text, input methods, selection, scrolling, accessibility and menus are the platform's own, so an app behaves as users expect there, where a framework that draws itself rebuilds each of them. What only one platform has, such as iOS's Liquid Glass, the others imitate the same way rather than drop.
-- **Fine-grained updates.** Components run once and signals update only what reads them, with no virtual DOM or per-frame view function to diff; animation runs on the platform's frame clock.
-- **The smallest packages and the fastest start.** In the [benchmarks](https://nsgo.dev/benchmarks/), the same counter app packs to about 8 MB on macOS, Windows and Linux, smaller than MyGo's, GPUI's and NSH's (33 to 45 MB for NSH); it also starts fastest, and takes less memory than frameworks that draw on the GPU, such as MyGo and GPUI.
-- **Go only.** The engine, layout and backends are Go, with no C, no cgo and no JavaScript engine for Go apps.
-- **Every platform from one Mac.** A Mac with Go and Xcode cross-compiles every target: no NDK, Android SDK, JDK, GTK or Windows toolchain.
-- **Every release file from one command.** `nsgo build` writes a signed, notarized disk image for macOS, a signed Windows installer, deb and Arch packages and an AppImage, packages for the Mac App Store, the Microsoft Store, Google Play and Flathub, and scripts that install from GitHub releases ([building](building/index.md)).
-- **Each platform's own updates.** On macOS Sparkle, and on Windows WinSparkle, download, verify and install the next version; on Linux and Android the app finds it and opens its release page; on iOS the App Store does. An app a store installed is left to that store ([updates](building/publishing.md#updates)).
-- **Every platform.** Phones, tablets, TVs, watches, desktops and the web share one engine and one API, along with iOS App Clips, iPhone and Mac widgets, and, experimentally, HarmonyOS, WeChat, QQ, Alipay and Douyin mini programs and WeChat and Douyin mini games.
-- **Embedding.** An NSGo app can sit as a view in an existing iOS, Android, Go desktop or web app, to move over a screen at a time ([embedding](embedding.md)).
-- **A fast dev loop.** Saving a Go file rebuilds and restarts the app; build errors and panics while rendering show over the app ([running and debugging](debugging.md)).
-- **One set of tests everywhere.** Tests find and use controls by text or role as users do, quickly with no window, or unchanged in real windows on each target with the platform's own input, saving screenshots ([testing](testing.md)).
-- **Localization built in.** An app's and its components' words live in catalogs, and pseudo-locales find what is untranslated, cut off or not ready for right-to-left ([localization](localization.md)).
-- **Shaders in Go.** `core.Shader` runs GPU shaders written in Go syntax or WGSL, on every platform ([canvas](canvas.md#shaders)).
-- **TSX when wanted.** With [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx), screens can be written in TSX with Tailwind classes, on the same engine as Go components.
+- **Native views.** Text, input, selection, scrolling, accessibility and menus are the platform's own.
+- **Small and fast.** In the [benchmarks](https://nsgo.dev/benchmarks/), a counter app packs to about 8 MB on desktops and starts fastest.
+- **Only Go.** No C, no cgo and no JavaScript engine.
+- **Every platform from one Mac.** Go and Xcode build every target, with no Android SDK or Windows toolchain.
+- **One command for every release file**: signed installers, store packages and [updates](building/publishing.md#updates) ([building](building/index.md)).
+- **Embeddable** in existing iOS, Android, desktop and web apps ([embedding](embedding.md)).
+- **A fast loop.** Saving rebuilds and restarts the app ([running and debugging](debugging.md)).
+- **One set of tests** that act as users do, headless or on each platform ([testing](testing.md)).
+- **Built in**: [localization](localization.md), [shaders in Go](canvas.md#shaders), and TSX through [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx).
 
 ## Weaknesses
 
-- **Early.** 0.1.0 is the first release, and the API is not stable yet; the [roadmap](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md) lists what is missing.
-- **A small ecosystem.** Few third-party components, examples or answers online, next to Flutter, React Native or Qt.
-- **Platforms differ.** Native views mean small differences between platforms, so an app needs checking on each. A framework that draws itself looks the same everywhere.
-- **Its own bridges.** On Android the Go program runs beside the Java runtime and talks to it over pipes, and on Linux users need GTK 4.14 or newer.
-- **TSX is interpreted.** NSGo TSX runs TSX in moejs, a JavaScript interpreter written in Go, slower than the engines React Native or Electron use.
+- **Early.** The API is not stable yet; see the [roadmap](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md).
+- **A small ecosystem** of components, examples and answers.
+- **Platforms differ a little**, as native views do, so check your app on each.
+- **TSX is interpreted**, slower than React Native's or Electron's engines.
 
 ## NSH
 
-NSGo ports NSH's design: the architecture, the backends, the API's names and `base`'s unstyled components are NSH's ([status](index.md#status)).
+NSGo ports NSH's design ([status](index.md#status)).
 
-- **Choose NSGo** to write apps in Go rather than Rust or TSX, to build every target from a Mac with Go and Xcode, or for what NSGo adds: GPU shaders written in Go, vector icons, a terminal, apps opening their own windows, panels and tray icons, and styled components in `ui`.
-- **Choose NSH** for a more mature project, TSX run by QuickJS with bytecode and heap limits, the GPUI backend, or 32-bit Android.
+- **Choose NSGo** for Go instead of Rust or TSX, building everything from a Mac, or what NSGo adds: Go shaders, icons, a terminal, windows, tray icons and the styled `ui`.
+- **Choose NSH** for a more mature project, its GPUI backend or 32-bit Android.
 
 ## MyGo
 
-Both are UI written in Go without cgo, but MyGo draws its native UI itself on the GPU and rebuilds it from a view function every frame, where NSGo hands native views what changed.
+Both are Go without cgo. MyGo draws its own UI on the GPU each frame; NSGo updates native views.
 
-- **Choose MyGo** for desktop apps that look the same on every desktop, web-page windows with typed calls into Go, and its desktop APIs and shipping: tray icons, file associations, installers, notarization and signed delta updates.
-- **Choose NSGo** to reach phones too, to use each platform's own text, input and accessibility, or for state held in signals rather than redrawn from the app's data.
+- **Choose MyGo** for desktop apps that look identical everywhere, or web-page windows calling Go.
+- **Choose NSGo** for phones too, and for native text, input and accessibility.
 
-## Other Go toolkits
+## Others
 
-- **Fyne and Gio** draw everything themselves, as MyGo does, and both reach phones and the web. Fyne gives a full widget set with its own look; Gio is immediate mode, low level and flexible. Both have released versions and users; neither looks or feels native.
-- **Wails** puts a web frontend in the system webview with Go behind it: any web library works, but the interface is a web page, desktop only.
-
-## Frameworks in other languages
-
-- **Flutter and Compose Multiplatform** draw every pixel themselves: identical on every platform and mature, with large ecosystems, but with text, scrolling and input rebuilt rather than native, and Dart or Kotlin to learn.
-- **React Native** shares NSGo's model of a reactive core driving native views, and has the largest ecosystem of its kind. It centers on iOS and Android, and runs app logic in JavaScript; NSGo runs it in Go and treats desktops and the web as first-class.
-- **.NET MAUI** wraps each platform's controls in C#, without Linux or the web. **Avalonia** draws itself, close to WPF, on every desktop, phones and the web.
-- **Qt** is mature, fast and reaches embedded devices, but draws its own widgets, asks for C++ or QML, and is licensed under the LGPL or commercially.
-- **Electron and Tauri** show web pages: the web's tools and libraries in full, at the cost of a browser's memory, Electron's above all, and an interface that feels like a web page.
+- **Fyne and Gio** (Go) draw everything themselves and do not look native.
+- **Wails** (Go) shows a web page in the system webview, on desktops only.
+- **Flutter and Compose Multiplatform** draw every pixel: mature and identical everywhere, but not native.
+- **React Native** also drives native views, with the largest ecosystem, centered on phones and JavaScript.
+- **.NET MAUI** wraps native controls in C#, without Linux or the web. **Avalonia** draws itself.
+- **Qt** is mature and reaches embedded devices, in C++ or QML.
+- **Electron and Tauri** show web pages, at the cost of memory and a web feel.
 
 ## Choosing
 
-Choose NSGo for an app that should feel native on phones, desktops and the web from one Go codebase, when an early project is acceptable. For an app that must ship soon on a stable API, take a mature framework from the table above: Flutter or React Native for phones, MyGo, Wails or Tauri for desktops alone.
+Choose NSGo for a native app on phones, desktops and the web from one Go codebase, if an early project is fine. To ship soon on a stable API, pick a mature framework: Flutter or React Native for phones, Wails or Tauri for desktops.

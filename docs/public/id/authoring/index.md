@@ -1,15 +1,15 @@
 ---
 title: Menulis komponen
-description: "Membuat komponen yang dapat dipasang orang lain di aplikasi mereka, seperti cara base dan ui milik NSGo dibuat."
+description: Buat komponen yang dipasang orang lain di aplikasi mereka, seperti base dan ui milik NSGo dibuat.
 group: Menulis komponen
 order: 100
 ---
 
-Halaman-halaman ini ditujukan bagi pembuat komponen: pustaka kontrol, sistem desain, atau satu tampilan kompleks yang diimpor aplikasi sebagai paket Go. Halaman ini mengasumsikan pemahaman terhadap [Komponen dan status](../components.md) serta [Gaya dan tema](../styles.md).
+Halaman-halaman ini untuk penulis pustaka komponen, design system, atau satu view kompleks yang diimpor aplikasi sebagai paket Go. Baca dulu [Komponen dan state](../components.md) dan [Gaya dan tema](../styles.md).
 
 ## Sebuah komponen
 
-Komponen adalah sebuah tipe dengan metode `Render`, seperti di dalam aplikasi. Field-fieldnya adalah hal yang diatur oleh aplikasi; apa pun yang tidak diatur oleh aplikasi akan mengambil nilai nol (*zero value*), sehingga nilai nol dari setiap field sebaiknya menjadi kasus yang paling umum.
+Komponen adalah tipe dengan metode `Render`. Jadikan nilai nol setiap field sebagai kasus umum, karena aplikasi membiarkan field tidak diatur:
 
 ```go
 package chips
@@ -29,27 +29,20 @@ func (c Chip) Render(*core.Scope) core.Node {
 }
 ```
 
-Aplikasi menggunakannya seperti elemen lainnya: `chips.Chip{Text: "New"}`.
+Aplikasi memakainya seperti elemen apa pun: `chips.Chip{Text: "New"}`.
 
 ## Perilaku dan tampilan
 
-NSGo menyimpan setiap kontrol dalam dua bentuk. `base` menyimpan perilaku, status, dan aksesibilitasnya tanpa tampilan, dan menerima setiap gaya dari aplikasi bagian demi bagian; `ui` memasang tampilan pada bentuk `base`, sehingga perilaku tetap berada di satu tempat. Pustaka dapat mengikuti pemisahan yang sama:
+NSGo menyimpan setiap kontrol dalam dua lapisan, dan pustaka juga bisa:
 
-- Komponen **tanpa gaya** (*unstyled*) memegang penekanan, papan ketik, fokus, dan apa yang didengar pembaca layar, serta mengekspos gaya setiap bagian, seperti `base.Switch`. Aplikasi dan pustaka lain memberinya tampilan masing-masing ([Bagian dan status](parts.md)).
-- Komponen **bergaya** (*styled*) membungkus komponen tanpa gaya dan hanya memilih gaya dari tema yang berlaku, seperti `ui.Switch` ([Tampilan dan tema](looks.md)).
+- Komponen **tanpa gaya** menangani tekanan, keyboard, fokus, dan aksesibilitas, serta mengambil gaya setiap bagian dari aplikasi, seperti `base.Switch` ([Bagian dan state](parts.md)).
+- Komponen **bergaya** membungkusnya dan hanya memilih gaya dari tema, seperti `ui.Switch` ([Tampilan dan tema](looks.md)).
 
-Komponen tanpa perilaku yang perlu dibagikan, seperti lencana (*badge*), dapat dibuat bergaya secara langsung.
+Komponen tanpa perilaku, seperti badge, bisa hanya ada dalam bentuk bergaya.
 
 ## Sebuah paket
 
-- Simpan satu komponen per file, dinamai sesuai komponennya (`chip.go`), bersama tipe-tipe yang hanya digunakannya; apa yang dipakai bersama beberapa komponen mendapat filenya sendiri.
-- Beri paket tersendiri untuk komponen yang kompleks, dengan API yang menghilangkan nama komponennya, seperti `dock.Area` pada `base/dock`.
-- Letakkan kata-kata yang diucapkan komponen di dalam `locales/` milik paket ([Kata, pengujian, dan publikasi](shipping.md)).
-- Jangan melakukan apa pun secara implisit berdasarkan perangkat: ukuran atau bentuk yang berubah antara ponsel dan desktop harus menjadi field yang diatur oleh aplikasi.
-
-## Berikutnya
-
-- [Bagian dan status](parts.md): nilai terkontrol, bagian yang diberi gaya, dan aksesibilitas.
-- [Tampilan dan tema](looks.md): warna dari tema, varian, dan ukuran.
-- [Komponen tanpa gaya](base.md): kontrol milik NSGo sendiri tanpa tampilan, untuk diberi gaya atau dijadikan dasar.
-- [Kata, pengujian, dan publikasi](shipping.md): terjemahan, pengujian, dan publikasi.
+- Satu komponen per file, dinamai sesuai komponennya (`chip.go`).
+- Komponen kompleks mendapat paket sendiri, yang API-nya tidak menyertakan namanya, seperti `dock.Area` di `base/dock`.
+- Kata-kata masuk ke `locales/` milik paket ([Kata-kata, tes, dan penerbitan](shipping.md)).
+- Jangan mengubah apa pun berdasarkan perangkat atas inisiatif sendiri: ukuran untuk ponsel adalah field yang diatur aplikasi.

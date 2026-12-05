@@ -1,15 +1,15 @@
 ---
 title: Komponenten schreiben
-description: "Komponenten entwickeln, die andere in ihre Apps einbauen – genau wie NSGos eigene Pakete base und ui."
+description: Komponenten bauen, die andere in ihre Apps setzen, so wie base und ui von NSGo gebaut sind.
 group: Komponenten schreiben
 order: 100
 ---
 
-Diese Seiten richten sich an Autorinnen und Autoren von Komponenten: eine Bibliothek aus Steuerelementen, ein Design-System oder eine komplexe View, die Apps als Go-Paket importieren. Sie setzen [Komponenten und Zustand](../components.md) sowie [Styles und Themes](../styles.md) voraus.
+Diese Seiten richten sich an Autoren von Komponentenbibliotheken, Designsystemen oder einer komplexen View, die Apps als Go-Paket importieren. Lies zuerst [Komponenten und Zustand](../components.md) und [Stile und Themes](../styles.md).
 
 ## Eine Komponente
 
-Eine Komponente ist ein Typ mit einer `Render`-Methode – genau wie in einer App. Seine Felder sind das, was die App setzt; was die App nicht setzt, erhält den Nullwert, sodass der Nullwert jedes Felds der Normalfall sein sollte.
+Eine Komponente ist ein Typ mit einer `Render`-Methode. Mache den Nullwert jedes Felds zum üblichen Fall, da Apps Felder ungesetzt lassen:
 
 ```go
 package chips
@@ -33,23 +33,16 @@ Eine App nutzt sie wie jedes Element: `chips.Chip{Text: "New"}`.
 
 ## Verhalten und Aussehen
 
-NSGo führt jedes Steuerelement zweifach. `base` enthält Verhalten, Zustand und Barrierefreiheit ohne Aussehen und nimmt jeden Style Teil für Teil von der App entgegen; `ui` legt ein Aussehen über die `base`-Form, sodass das Verhalten an einer einzigen Stelle lebt. Eine Bibliothek kann derselben Aufteilung folgen:
+NSGo hält jedes Steuerelement in zwei Schichten, und eine Bibliothek kann das auch:
 
-- Eine **ungestylte** Komponente verwaltet Drücke, Tastatur, Fokus und das, was Screenreader vorlesen, und stellt den Style jedes Teils bereit – wie `base.Switch`. Apps und andere Bibliotheken geben ihr ihr eigenes Aussehen ([Teile und Zustände](parts.md)).
-- Eine **gestylte** Komponente umhüllt eine ungestylte und wählt ausschließlich Styles aus dem aktiven Theme – wie `ui.Switch` ([Aussehen und Themes](looks.md)).
+- Eine **ungestylte** Komponente besitzt Drücke, Tastatur, Fokus und Barrierefreiheit und nimmt den Stil jedes Teils von der App, wie `base.Switch` ([Teile und Zustände](parts.md)).
+- Eine **gestylte** Komponente umschließt sie und wählt nur Stile aus dem Theme, wie `ui.Switch` ([Aussehen und Themes](looks.md)).
 
-Eine Komponente ohne nennenswertes gemeinsames Verhalten, wie etwa ein Badge, kann direkt gestylt werden.
+Eine Komponente ohne Verhalten, etwa ein Badge, kann allein gestylt existieren.
 
 ## Ein Paket
 
-- Halten Sie eine Komponente pro Datei, benannt nach ihr (`chip.go`), zusammen mit den Typen, die nur sie verwendet; was mehrere teilen, bekommt eine eigene Datei.
-- Geben Sie einer komplexen Komponente ein eigenes Paket, dessen API auf den Komponentennamen verzichtet, wie `dock.Area` aus `base/dock`.
-- Legen Sie die Texte einer Komponente in `locales/` des Pakets ab ([Texte, Tests und Veröffentlichung](shipping.md)).
-- Treffen Sie keine impliziten Entscheidungen anhand des Geräts: Eine Größe oder Form, die sich auf Smartphone oder Desktop ändert, ist ein Feld, das die App setzt.
-
-## Weiter
-
-- [Teile und Zustände](parts.md): kontrollierte Werte, gestylte Teile und Barrierefreiheit.
-- [Aussehen und Themes](looks.md): Farben aus dem Theme, Varianten und Größen.
-- [Komponenten ohne Design](base.md): NSGos eigene Steuerelemente ohne Aussehen, zum Stylen oder Weiterbauen.
-- [Texte, Tests und Veröffentlichung](shipping.md): Übersetzungen, Tests und Veröffentlichung.
+- Eine Komponente pro Datei, nach ihr benannt (`chip.go`).
+- Eine komplexe Komponente bekommt ein eigenes Paket, dessen API ihren Namen weglässt, wie `dock.Area` in `base/dock`.
+- Wörter gehören in das `locales/` des Pakets ([Wörter, Tests und Veröffentlichung](shipping.md)).
+- Ändere nichts von dir aus nach Gerät: Eine Größe für Telefone ist ein Feld, das die App setzt.

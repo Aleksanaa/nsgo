@@ -1,26 +1,23 @@
 ---
 title: "Ví dụ: Ứng dụng việc cần làm"
-description: Xây dựng từng bước một ứng dụng việc cần làm nhỏ, với signal, một danh sách và một bài kiểm thử.
+description: Xây một ứng dụng việc cần làm nhỏ với signal, danh sách và kiểm thử.
 group: Bắt đầu
 order: 11
 ---
 
-Hướng dẫn này xây dựng một ứng dụng việc cần làm nhỏ: thêm mục, đánh dấu hoàn thành và xóa chúng. Mất khoảng mười phút và giả định bạn đã hoàn tất phần [cài đặt](../getting-started.md).
+Xây một ứng dụng việc cần làm: thêm mục, đánh dấu xong, xóa. Khoảng mười phút, sau khi [cài đặt](../getting-started.md).
 
 ## Tạo ứng dụng
 
 ```sh
-mkdir todo && cd todo
-go mod init example.com/todo
-go get github.com/nsgo-dev/nsgo
-go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo
-go tool nsgo init
-go tool nsgo dev
+nsgo init -module example.com/todo todo
+cd todo
+nsgo dev
 ```
 
-## Xây dựng ứng dụng việc cần làm
+## Viết ứng dụng
 
-Ứng dụng được tạo sẵn là một bộ đếm. Thay toàn bộ nội dung `app.go` bằng ứng dụng này:
+Thay `app.go` bằng:
 
 ```go program height=480
 package main
@@ -141,25 +138,20 @@ func Root(cx *core.Scope) core.Node {
 }
 ```
 
-Lưu tệp và ứng dụng sẽ khởi động lại. Gõ một việc cần làm, nhấn **Add** và đánh dấu hoàn thành.
+Lưu lại, ứng dụng khởi động lại. Gõ một việc, nhấn **Add** và đánh dấu nó.
 
 ## Cách hoạt động
 
-**Trạng thái là signal.** `items`, `draft` và `nextID` là các signal. Một signal giữ một giá trị và theo dõi những gì đọc nó: khi `items` thay đổi, chỉ phần văn bản và các hàng đọc nó mới được cập nhật. `core.NewSignal` so sánh giá trị bằng `==`, nên một slice dùng `core.NewSignalFunc` không kèm hàm so sánh bằng.
-
-**Cập nhật thay thế slice.** `items.Update` trả về một slice mới, nên danh tính của danh sách và khóa của các hàng quyết định những gì còn lại trên màn hình. `nextID` cấp cho mỗi việc cần làm một ID, và `Key` của `core.List` dùng ID đó; nếu không có khóa ổn định, các hàng sẽ dùng lại ô của chúng cho những mục khác.
-
-**Màn hình là một cây các hộp.** `Root` trả về một `core.View` có padding, khoảng cách (gap) và phần lề của vùng an toàn. `FlexGrow: 1` và `FlexShrink: core.Shrink(1)` khiến nó lấp đầy cửa sổ và không hơn, nên một danh sách dài sẽ cuộn bên trong nó thay vì kéo giãn nó ra ngoài mép cửa sổ. Hàng nhập liệu đặt `Direction: core.Row`; mọi thứ khác là cột mặc định.
-
-**Ô nhập liệu được kiểm soát.** `draft.Get` là giá trị của trường và `draft.Set` nhận mỗi thay đổi. `OnSubmit` thêm một việc khi nhấn Return, và `add` xóa bản nháp, nên trường tự làm trống.
-
-**Danh sách chỉ dựng những gì hiển thị.** `core.List` yêu cầu `Count` hàng và chỉ dựng một hàng khi nó tiến gần tới màn hình. `Empty` hiển thị khi chưa có mục nào, và hộp kiểm cùng nút xóa của mỗi hàng mang ID của việc cần làm tương ứng, nên một lần nhấn vẫn tìm đúng mục sau khi danh sách thay đổi.
-
-**Giao diện là của `ui`.** `ui.Text`, `ui.Input`, `ui.Button`, `ui.Checkbox` và `ui.IconButton` lấy màu từ chủ đề và tự động theo chế độ sáng và tối. `ui.ColorsOf(cx)` cung cấp màu cho những phần mà ứng dụng tự vẽ, và một `StyleFunc` bám theo việc đổi chủ đề ngay tại chỗ.
+- **Signal giữ trạng thái.** `items`, `draft` và `nextID` là signal. Khi một signal đổi, chỉ phần đọc nó cập nhật. Slice cần `core.NewSignalFunc`, vì `core.NewSignal` so sánh bằng `==`.
+- **Cập nhật tạo slice mới.** `items.Update` trả về slice mới, và `id` của mỗi việc là `Key` của dòng, nên dòng luôn đi cùng mục của nó.
+- **View bố cục theo flexbox.** `core.View` gốc lấp đầy cửa sổ với `FlexGrow: 1`; dòng nhập đặt `Direction: core.Row`.
+- **Ô nhập được kiểm soát.** `draft.Get` là giá trị của nó và `draft.Set` nhận mỗi thay đổi. `OnSubmit` thêm việc khi nhấn Return.
+- **Danh sách chỉ dựng dòng đang thấy.** `core.List` hỏi `Count` và dựng dòng khi chúng cuộn vào. `Empty` hiện khi chưa có dòng nào.
+- **`ui` lo giao diện.** Các điều khiển của nó theo chủ đề, sáng hoặc tối. `ui.ColorsOf(cx)` cho cùng các màu đó cho những gì ứng dụng tự vẽ.
 
 ## Kiểm thử
 
-Bài kiểm thử được tạo sẵn nhấn nút của bộ đếm, nên hãy thay `app_test.go` bằng một bài kiểm thử cho ứng dụng việc cần làm:
+Thay `app_test.go` bằng:
 
 ```go
 package main
@@ -186,27 +178,22 @@ func TestAddCompleteAndDelete(t *testing.T) {
 }
 ```
 
-Bài kiểm thử khởi động ứng dụng ở chế độ headless, tìm các phần tử theo văn bản hoặc test ID của chúng, và thao tác như một người dùng. Chạy nó bằng:
-
 ```sh
-go tool nsgo test
+nsgo test
 ```
 
-`TestMain` trao luồng chính cho nền tảng khi các bài kiểm thử chạy trên một nền tảng đích, và `go tool nsgo test -target ios_simulator` chạy cùng bài kiểm thử đó trong trình giả lập với cơ chế nhập liệu gốc của nó.
+Bài kiểm thử chạy ứng dụng không cửa sổ, tìm phần tử theo văn bản hoặc test ID và thao tác như người dùng. `nsgo test -target ios_simulator` chạy nó trong trình giả lập.
 
 ## Phát hành
 
 ```sh
-go tool nsgo build
+nsgo build
 ```
 
-`build` ghi một gói phát hành cho mỗi nền tảng đích mà `nsgo.yaml` liệt kê, vào `dist/<name>-<version>-<target>`: một `.app`, một `.ipa`, một `.apk`, các thư mục của Windows và Linux, hoặc một trang web. Mọi thứ để phân phối cũng được đặt vào `dist/releases`: ảnh đĩa, chương trình cài đặt, các gói Debian và Arch, IPA, APK, trang web, mini program, và các script cài ứng dụng từ các bản phát hành GitHub của bạn. [Xây dựng và đóng gói phát hành](../building/index.md) trình bày về trình cài đặt, ký và công chứng (notarization), xuất bản, biểu tượng, widget, App Clip và App Store.
+Lệnh này build bản phát hành cho từng target trong `nsgo.yaml`, vào `dist/`. Xem [Build](../building/index.md) cho trình cài đặt, ký và cửa hàng.
 
 ## Tiếp theo
 
-- [Ví dụ: Ứng dụng ghi chú](notes.md) và [Ví dụ: Các kho GitHub phổ biến](repos.md): thêm hai ứng dụng nữa, từng bước một.
-- [Thành phần và trạng thái](../components.md): phần tử, thành phần, signal và vùng (region) một cách sâu hơn.
-- [Bố cục](../layout.md) và [Kiểu dáng và chủ đề](../styles.md): cấu trúc và giao diện của màn hình.
-- [Danh sách và cuộn](../lists.md): danh sách dài, tiêu đề dính và tải thêm.
-- [Kiểm thử](../testing.md): tìm điều khiển, nhấn chúng và chụp ảnh màn hình.
-- [Nhúng ứng dụng](../embedding.md): đặt ứng dụng vào bên trong một ứng dụng khác.
+- [Ứng dụng ghi chú](notes.md) và [kho GitHub phổ biến](repos.md): thêm hai ứng dụng.
+- [Thành phần và trạng thái](../components.md), [bố cục](../layout.md) và [kiểu dáng](../styles.md).
+- [Kiểm thử](../testing.md).

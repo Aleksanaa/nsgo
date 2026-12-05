@@ -1,19 +1,17 @@
 ---
 title: Thành phần không kiểu dáng
-description: Các điều khiển riêng của NSGo chưa gắn giao diện, dùng để tạo kiểu từng phần hoặc làm nền xây dựng thư viện có kiểu dáng.
+description: Các điều khiển của NSGo chưa có giao diện, để tạo kiểu từng phần hoặc dựng thư viện có kiểu dáng bên trên.
 group: Viết thành phần
 order: 103
 ---
 
-`base` chứa mọi điều khiển mà `ui` có, với đầy đủ hành vi, trạng thái và khả năng truy cập nhưng không có giao diện. Mỗi phần đều nhận `Class`, `Style` và `StyleFunc` ([Các phần và trạng thái](parts.md)), nhờ vậy một thư viện hoặc ứng dụng có thiết kế riêng có thể dùng trực tiếp chúng thay cho `ui`, hoặc bọc chúng lại như cách `ui` làm ([Giao diện và chủ đề](looks.md)). Trang này đề cập đến các điều khiển trong [tài liệu tham khảo thành phần](../ui.md); trang trưng bày (gallery) hiển thị từng điều khiển bên cạnh phiên bản `ui` của nó.
+`base` có mọi điều khiển của `ui`, với hành vi, trạng thái và trợ năng nhưng không có giao diện. Mỗi phần nhận `Class`, `Style` và `StyleFunc` ([Phần và trạng thái](parts.md)), để bạn cho nó thiết kế riêng, hoặc bọc nó như `ui` làm ([Giao diện và chủ đề](looks.md)). Gallery hiển thị mỗi điều khiển cạnh dạng `ui` của nó.
 
-Các điều khiển như `Button`, `Checkbox`, `Select`, `Slider` và `NumberInput` nhận `Invalid: rejected.Get` để bám theo một signal kiểm tra tính hợp lệ. Hãy tạo kiểu cho trạng thái đó bằng `Class: "aria-invalid:border-red-500"` hoặc `Style.AriaInvalid`. Thuộc tính này cập nhật khả năng truy cập và kiểu dáng mà không vô hiệu hóa điều khiển. Các trường kết hợp sẽ truyền nó xuống trường nhập liệu thật và các phần trang trí; `ColorPicker` chia sẻ trạng thái này với các điều khiển con của nó.
-
-Đối với các giá trị ứng dụng được kéo giữa các view, hãy sử dụng [`base/dragdrop`](../drag-drop.md): một khu vực kết nối các nguồn và đích trong khi ứng dụng tự cung cấp nội dung, bản xem trước và diện mạo của chúng.
+Điều khiển nhận `Invalid` để theo một signal kiểm tra hợp lệ, tạo kiểu bằng `aria-invalid:`.
 
 ## Button
 
-`base.Button` lấy diện mạo từ `Style` và nội dung từ `Children`. `OnPress` chạy khi hoàn tất một lần nhấn; `OnPressDown` và `OnPressUp` theo dõi lúc bắt đầu và kết thúc lần nhấn để bạn tự tạo phản hồi.
+`base.Button` lấy giao diện từ `Style` và nội dung từ `Children`:
 
 ```go
 base.Button{
@@ -25,11 +23,11 @@ base.Button{
 }
 ```
 
-`Disabled`, `Busy`, `Selected` và `Expanded` báo cáo trạng thái cho ứng dụng, kiểu dáng và công nghệ hỗ trợ: một hành động đang chạy dùng `Busy` (tạo kiểu với `aria-busy:`), một nút bật/tắt hoặc mục đang chọn trong danh sách dùng `Selected`, một phần tử đóng mở dùng `Expanded`. `NoFocus` loại nút bấm khỏi các điểm dừng Tab khi hàng hoặc danh sách đã điều hướng tới nó bằng cách khác.
+`Disabled`, `Busy`, `Selected` và `Expanded` báo trạng thái cho kiểu dáng và trình đọc màn hình. `OnPressDown` và `OnPressUp` cho phản hồi khi nhấn.
 
 ## Checkbox
 
-`base.Checkbox` nhận một kiểu cho ô vuông, một kiểu cho bộ chỉ báo và dấu tích của bạn bên trong nó, hiển thị dựa trên giá trị mà ứng dụng nắm giữ.
+Một kiểu cho ô, một kiểu cho chỉ báo, và dấu của bạn:
 
 ```go
 base.Checkbox{
@@ -43,13 +41,11 @@ base.Checkbox{
 }
 ```
 
-Bộ chỉ báo lấy trạng thái từ ô vuông thông qua `PartStates`, nên các lớp `checked:` tạo kiểu được cho nó mà không biến nó thành một điểm dừng thứ hai.
-
-Để nhận các phím bổ trợ, hãy thiết lập `OnChangeEvent func(checked bool, press core.PressEvent)`. Nó thay thế `OnChange` và giao quyền quyết định giá trị cho ứng dụng; `press.Modifiers.Shift` giúp một danh sách chọn theo dải. Thao tác kích hoạt bằng Space/Return trên máy tính để bàn, web, Android và iOS/tvOS vẫn giữ nguyên các phím bổ trợ trừ khi có phím tắt của ứng dụng xử lý phím đó trước; trên Windows, tổ hợp Alt cùng Space hoặc Return sẽ mở menu cửa sổ thay thế.
+Class `checked:` tới được chỉ báo. `OnChangeEvent` cũng nhận các phím bổ trợ của lần nhấn, để chọn khoảng bằng Shift.
 
 ## Switch
 
-`base.Switch` gồm một rãnh trượt, một nút gạt bên trong và các phần tử con đóng vai trò nhãn. Một lần nhấn gửi về giá trị mới mà người dùng yêu cầu, ngược lại với `Checked`.
+Một rãnh và một núm, rồi tới nhãn:
 
 ```go
 base.Switch{
@@ -62,11 +58,9 @@ base.Switch{
 }
 ```
 
-Rãnh trượt và nút gạt nhận `StyleFunc` riêng, và kiểu trạng thái của chúng bám theo `Checked`.
-
 ## Slider
 
-`base.Slider` nhận một `base.SliderValue`: `base.SingleValue(v)` hoặc `base.RangeValue(low, high)`. Nó tạo kiểu tách biệt cho rãnh trượt, thanh chỉ báo, vùng khoảng giá trị và các nút kéo.
+`base.Slider` nhận `base.SingleValue(v)` hoặc `base.RangeValue(low, high)`, và tạo kiểu riêng cho rãnh, chỉ báo và các núm:
 
 ```go
 level := core.NewSignal(cx, 3.0)
@@ -83,11 +77,29 @@ base.Slider{
 }
 ```
 
-`Min`, `Max` và `Step` là các hàm getter phản ứng: khi signal của chúng thay đổi, thanh trượt đang gắn trên cây và dải giá trị trợ năng của nó sẽ cập nhật theo, kể cả trong lúc đang kéo. `Axis` chuyển thanh trượt sang chiều dọc và `Inverted` đặt giá trị nhỏ nhất ở đầu bên kia, tương tự như `base.Progress`; `Marks` đặt các vạch chia của riêng bạn trên thanh chỉ báo, và `OnChangeEnd` báo cáo giá trị sau khi kết thúc thao tác kéo.
+`Axis` làm nó dọc, `Marks` thêm vạch chia, và `OnChangeEnd` báo khi một lần kéo kết thúc.
+
+## Rating
+
+`base.Rating` vẽ mỗi ngôi sao theo mức đầy của nó, từ 0 đến 1:
+
+```go
+base.Rating{
+	Value:    score.Get,
+	OnChange: score.Set,
+	Half:     true,
+	Label:    "Rating",
+	Star: func(i int, fill func() float64) core.Node {
+		return core.Icon{SVGFunc: func() *core.SVG { return starOf(fill()) }}
+	},
+}
+```
+
+`Half` cho phép nửa sao. Nó là một điểm dừng Tab điều chỉnh được.
 
 ## Select
 
-`base.Select` nhận danh sách `base.SelectItem` và một giá trị `*string`, nên trạng thái “chưa chọn” là `nil`. Bạn tự tạo kiểu cho nút kích hoạt, cửa sổ bật lên, các hàng và các nhóm của nó.
+`base.Select` nhận các mục và giá trị `*string`, `nil` là không có. Tạo kiểu cho nút kích hoạt, popup và các dòng:
 
 ```go
 choice := core.NewSignal[*string](cx, nil)
@@ -104,11 +116,11 @@ base.Select{
 }
 ```
 
-Các mục liền kề có cùng `Group` dùng chung một tiêu đề nhóm, tính năng gõ tìm nhanh (typeahead) khớp theo tiêu đề của mục, `SearchField` vẽ trường tìm kiếm của riêng bạn, và `Cleanable` hiển thị nút xóa lựa chọn. `OnCancel` lắng nghe phím Escape, nút quay lại và cú nhấn ra bên ngoài.
+Các mục cùng `Group` dùng chung tiêu đề; `SearchField` thêm tìm kiếm; `Cleanable` thêm nút xóa.
 
 ## Tabs
 
-`base.Tabs` chứa các `base.Tab` và vẽ thanh chỉ báo từ `IndicatorStyle`; ứng dụng tự quản lý thẻ nào đang được chọn. `base.Tab.OnPress` chạy trên mọi lần nhấn, bao gồm cả thẻ đang được chọn.
+`base.Tabs` chứa các `base.Tab` và vẽ chỉ báo từ `IndicatorStyle`:
 
 ```go
 base.Tabs{Label: "Sections", IndicatorStyle: core.Style{Height: core.Pt(2), Background: core.RGB(0x007aff)}, Children: []core.Node{
@@ -121,9 +133,7 @@ base.Tabs{Label: "Sections", IndicatorStyle: core.Style{Height: core.Pt(2), Back
 
 ## Dialog
 
-`base.Dialog` nhận các kiểu cho lớp nền mờ (backdrop), lớp phủ và hộp thoại bật lên, cùng một `Animation` hoặc `TransitionShader`, và các phần tử con của bạn. `Open`, `DefaultOpen` và `OnOpenChange` điều khiển trạng thái đóng mở; `OnOpen`, `OnClose` và `OnCancel` báo cáo điều gì đã xảy ra. `OnConfirm` là hành động mặc định: phím Return sẽ chạy nó, trừ khi tiêu điểm bàn phím đang nằm trên một nút bấm hay trường nhập liệu tự xử lý phím Return hoặc có một modal khác đang đè lên hộp thoại, sau đó hộp thoại đóng lại với `ReasonSelect`. `Role` và `AccessibilityDescription` là nội dung trình đọc màn hình sẽ thông báo, dùng `RoleAlertDialog` cho hộp thoại xác nhận. `NoCloseOnSwipe` ngăn thao tác vuốt của iOS đóng hộp thoại, `Presentation` chọn kiểu trình bày trên iOS, và `StatusBar` thay đổi thanh trạng thái trong khi hộp thoại mở.
-
-`base.Sheet` là một bảng trượt ở bất kỳ cạnh nào, kèm lớp nền mờ và nội dung của bạn; khi bật `CloseOnSwipe`, bảng trượt ở cạnh dưới sẽ bám theo thao tác kéo xuống và đóng lại khi vượt quá ngưỡng. Nó nhận `OnConfirm`, `Role` và `AccessibilityDescription` giống như `base.Dialog`. `base.ShowAlertDialog` hiển thị hộp thoại cảnh báo hoặc bảng hành động hệ thống với các nút phân theo vai trò:
+`base.Dialog` nhận kiểu dáng cho nền mờ, lớp và popup, một `Animation` hoặc `TransitionShader`, và các con của bạn. `OnConfirm` chạy khi nhấn Return. `Presentation` chọn kiểu trình bày của iOS. `base.Sheet` trượt từ mọi cạnh; `base.Popover` neo vào nút kích hoạt. `base.ShowAlertDialog` hiển thị cảnh báo của hệ thống:
 
 ```go
 base.ShowAlertDialog(cx, base.AlertDialog{
@@ -141,7 +151,7 @@ base.ShowAlertDialog(cx, base.AlertDialog{
 
 ## Menu
 
-`base.Menu` mở các `base.MenuItem` từ nút kích hoạt của riêng bạn, còn `base.ContextMenu` mở tại vị trí con trỏ. Một mục báo về `OnSelect` và đóng menu trừ khi bật `NoCloseOnSelect`; `Checked` biến nó thành mục có thể đánh dấu, `Indicator` vẽ dấu đánh dấu của bạn trước nội dung, và `Role` chọn cách công nghệ hỗ trợ đọc nó: mục menu, hộp kiểm hoặc mục radio. `base.Submenu` chứa thêm các mục con bên trong.
+`base.Menu` mở các mục từ nút kích hoạt của bạn, và `base.ContextMenu` tại con trỏ. `Checked` làm mục đánh dấu được, và `Indicator` vẽ dấu của nó:
 
 ```go
 base.Menu{Trigger: core.Text{Content: "Actions"}, Children: []core.Node{
@@ -153,11 +163,9 @@ base.Menu{Trigger: core.Text{Content: "Actions"}, Children: []core.Node{
 }}
 ```
 
-`Placement`, `Align`, `Offset` và `Margin` định vị cửa sổ bật lên trên máy tính để bàn, còn `PopupStyle` và `BackdropStyle` tạo kiểu cho nó.
-
 ## EmojiPicker
 
-`base.EmojiPicker` tìm kiếm toàn bộ biểu tượng cảm xúc Unicode theo tên CLDR đã bản địa hóa, từ khóa và mã ngắn trong các ngôn ngữ của ứng dụng (hoặc chỉ định qua `Languages` / `LanguagesFunc`), đi kèm thẻ danh mục, các mục `Recent` tùy chọn, bộ chọn tông màu da, điều hướng bàn phím và lưới ảo hóa. Mọi nhãn mặc định và tên danh mục đều lấy từ `base/locales`, và bộ dữ liệu emoji chỉ được liên kết vào những ứng dụng có sử dụng `EmojiPicker` hoặc các hàm hỗ trợ của nó (`base.SearchEmojis`, `base.EmojisInCategory`, `base.EmojiByString`).
+`base.EmojiPicker` tìm mọi emoji theo tên trong các ngôn ngữ của ứng dụng, có danh mục, gần đây và tông da:
 
 ```go
 base.EmojiPicker{
@@ -167,6 +175,4 @@ base.EmojiPicker{
 }
 ```
 
-`Category` và `DefaultCategory` chọn nhóm hiển thị để duyệt. Các thẻ danh mục và các lựa chọn tông màu da đều là một điểm dừng Tab duy nhất với điều hướng bằng phím mũi tên. `EmojiPickerRef` cung cấp `Focus`, `Query`, `SetQuery`, `SetCategory` và `MatchedCount`; bộ chọn có kiểu dáng cũng sử dụng cùng trạng thái truy vấn này. `LabelFunc`, `SearchLabelFunc` và `PlaceholderFunc` cập nhật từ ngữ ngay tại chỗ. `Emoji.WithSkinTone` áp dụng tông màu đã chọn cho cả hai người trong một cặp, và tông mặc định khôi phục dạng trung tính; việc tìm kiếm bằng chính một emoji sẽ giữ nguyên chuỗi ký tự chính xác của nó.
-
-Hãy dùng `ui.EmojiPicker` cho bộ chọn đã gắn chủ đề với các biểu tượng danh mục Lucide, trường tìm kiếm có nút xóa nhanh, ô xem trước emoji được tô sáng và bảng chọn tông màu da.
+`ui.EmojiPicker` là dạng theo chủ đề.

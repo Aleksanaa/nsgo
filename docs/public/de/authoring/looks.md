@@ -1,15 +1,15 @@
 ---
 title: Aussehen und Themes
-description: "Farben aus dem aktiven Theme beziehen und einer Komponente Varianten und Größen verleihen."
+description: Farben aus dem Theme nehmen und einer Komponente Varianten und Größen geben.
 group: Komponenten schreiben
 order: 102
 ---
 
-Eine gestylte Komponente wählt ausschließlich Styles aus und sonst nichts: Sie umhüllt eine ungestylte Komponente – in einem eigenen Paket wie `chipsui` – und belässt deren Verhalten dort. Ihre Farben stammen aus dem Theme, sodass sie dem Theme der App, dem eigenen Theme eines Panels sowie dem hellen oder dunklen Erscheinungsbild folgt, ohne neu gebaut werden zu müssen.
+Eine gestylte Komponente umschließt eine ungestylte, in einem eigenen Paket wie `chipsui`, und wählt nur Stile.
 
 ## Farben aus dem Theme
 
-Lesen Sie Farben innerhalb einer `StyleFunc`: Diese wird erneut ausgeführt, sobald sich das Gelesene ändert, sodass ein Wechsel des Themes oder Erscheinungsbilds die Komponente direkt neu stylt. `cx.Palette()` liefert die am Standort der Komponente angezeigte Palette, und `ui.ColorsOf(cx)` benennt die Rollen, die `ui` verwendet.
+Lies Farben in einer `StyleFunc`, die erneut läuft, wenn sich Theme oder Erscheinungsbild ändern. Codiere nie eine Farbe fest: Sie bricht im Dunkelmodus.
 
 ```go
 // Toggle is chips.Toggle in the theme's colors.
@@ -42,11 +42,9 @@ func (t Toggle) Render(cx *core.Scope) core.Node {
 }
 ```
 
-Hart codierte Farben funktionieren im Dunkelmodus und unter einem App-Theme nicht mehr; beziehen Sie jede Farbe über eine Rolle.
-
 ## Eigene Rollen
 
-Eine Farbe, für die die Palette keine Rolle vorsieht, gehört unter einem eigenen Namen in `Palette.Colors` – gesetzt für beide Erscheinungsbilder. Apps überschreiben sie im Code oder in ihrer Theme-Datei unter `light` und `dark`:
+Eine Farbe, die der Palette fehlt, gehört unter eigenem Namen in `Palette.Colors`, in beiden Erscheinungsbildern. Apps können sie überschreiben:
 
 ```go
 theme := core.DefaultTheme()
@@ -55,11 +53,11 @@ theme.Dark.SetColor("chip", core.RGB(0x1b2a3d))
 cx.SetTheme(theme)
 ```
 
-Eine Komponente liest sie mit `cx.Palette().Color("chip")`, was zugleich meldet, ob das Theme sie definiert – so kann die Komponente andernfalls auf eine Standardrolle zurückfallen. Farbverläufe, Schatten und andere Effekte sind keine Farben: Belassen Sie diese im Code, ausgewählt über `cx.Dark()`.
+Lies sie mit `cx.Palette().Color("chip")`, das sagt, ob das Theme sie hat, damit du auf eine Rolle zurückfallen kannst.
 
 ## Varianten
 
-Eine Komponente mit mehreren Darstellungsformen erhält `Variant`, einen eigenen Typ, dessen Nullwert das Standardaussehen ist. Er benennt ausschließlich Erscheinungsformen, die die Komponente selbst zeichnet – einschließlich ihrer Farbe –, statt boolescher Felder oder eines gemeinsamen Farbtyps:
+Mehrere Aussehen nehmen `Variant`, einen eigenen Typ der Komponente, dessen Nullwert der Standard ist, nie Booleans oder einen geteilten Farbtyp:
 
 ```go
 // ToggleVariant is a toggle's look.
@@ -75,4 +73,4 @@ const (
 
 ## Größen
 
-Die meisten Komponenten benötigen nur eine Größe, wodurch Steuerelemente bündig ausgerichtet bleiben, ohne dass eine App wählen muss. Eine Komponente, die mehrere Größen braucht, erhält `Size` vom Typ `ui.Size` (Standard, klein oder groß), damit sie zu den 28, 24 und 32 Punkten von `ui.Button` passt; `Size.Height()` liefert die Höhe, an der sich andere Steuerelemente ausrichten lassen. Eine Komponente, die in jedem Maßstab dieselbe Form hat – wie ein Avatar –, nimmt stattdessen `Size` in Punkten entgegen.
+Die meisten Komponenten brauchen eine Größe. Eine, die mehr braucht, nimmt `Size`, eine `ui.Size` mit Standard, klein oder groß, passend zu `ui.Button`; `Size.Height()` liefert ihre Höhe. Eine Form wie ein Avatar nimmt `Size` in Punkten.

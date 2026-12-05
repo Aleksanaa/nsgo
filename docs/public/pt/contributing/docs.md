@@ -1,31 +1,42 @@
 ---
-title: Documentação e o site
-description: Escreva uma página desta documentação, traduza-a, execute o site e mantenha atualizada a skill para agentes.
+title: Documentação e site
+description: Escreva uma página desta documentação, traduza-a, execute o site e mantenha atualizada a skill dos agentes.
 group: Contribuir
 order: 113
 ---
 
 ## Uma página
 
-Esta documentação é composta pelos arquivos Markdown em `docs/public/`, legíveis no GitHub como estão. `en/` e `zh/` espelham um ao outro caminho por caminho; uma página ausente em chinês exibe a versão em inglês com um aviso. Cada página começa com front matter:
+Esta documentação é o Markdown em `docs/public/`, legível como está no GitHub. A pasta de cada idioma espelha `en/` caminho por caminho; uma página que falta em um idioma mostra a inglesa com um aviso. Cada página começa com front matter:
 
 ```yaml
 ---
 title: Testing
 description: Test an app the way a user uses it, headless or in a native window.
 group: Toolchain
-order: 21
+order: 56
 ---
 ```
 
-- `group` é o grupo da página na barra lateral, no idioma da página, e `order` define sua posição. Os grupos seguem o caminho de entrada de um leitor: tutoriais, ferramentas, componentes, conceitos principais e, em seguida, escrevendo componentes e contribuindo. Uma página sem grupo, como a introdução, vem antes deles.
-- O layout exibe o título e a descrição, portanto o corpo começa em `##`.
+- `group` é o grupo da página na barra lateral, no idioma da página, e `order` a posiciona. Os grupos seguem o caminho do leitor: tutoriais, conceitos principais, componentes, ferramentas, recursos de plataforma, compilação e publicação, depois escrevendo componentes e contribuir. Uma página sem grupo, como a introdução, vem antes.
+- O layout mostra o título e a descrição, então o corpo começa em `##`.
 
-Faça links entre páginas com links `.md` relativos (`[Testes](testing.md#run-on-a-platform)`); o site os transforma em suas URLs. Cada página responde a uma pergunta; como o NSGo funciona internamente fica em `docs/architecture/`.
+Ligue páginas com links `.md` relativos (`[Testes](testing.md#executar-em-uma-plataforma)`); o site os transforma em suas URLs. Cada página responde a uma pergunta; como o NSGo funciona por dentro fica em `docs/architecture/`.
+
+## Escrever uma página
+
+Os leitores procuram a tarefa que têm à frente, então uma página começa pelo que a maioria precisa e deixa o resto para depois:
+
+1. **O caso comum primeiro.** Abra com o comando ou código mais curto que funcione, com uma ou duas frases de contexto; o que é experimental ou obrigatório é dito aqui.
+2. **Uma tarefa por seção.** Nomeie cada `##` pelo que o leitor quer fazer ("Pré-visualizar e enviar"), com uma frase sobre o que ela faz, seu código e depois tópicos curtos.
+3. **Tabelas e listas em vez de prosa** para opções, plataformas, limites e o que funciona onde. Um parágrafo tem uma ideia, em poucas frases.
+4. **Curto e simples.** Frases curtas, com palavras do dia a dia; corte o que o leitor não sentiria falta. Como a ferramenta decide, limites de tempo e casos raros ficam em `docs/architecture/`, nos comentários do código e na skill.
+
+Divida uma página que cobre duas coisas que o leitor procura separadamente, como miniprogramas e minijogos. Mantenha os títulos para os quais outras páginas, a skill ou os READMEs apontam.
 
 ## O site
 
-O site em `website/` é compilado pelo [nsgo-website](https://github.com/nsgo-dev/nsgo-website), uma integração do Astro, a partir das configurações em `website/site.config.ts`. Ele precisa do [Bun](https://bun.com) 1.4 ou posterior:
+O site em `website/` é construído pelo [nsgo-website](https://github.com/nsgo-dev/nsgo-website), uma integração do Astro, a partir das configurações em `website/site.config.ts`. Ele precisa do [Bun](https://bun.com) 1.4 ou superior:
 
 ```sh
 cd website
@@ -34,10 +45,10 @@ bun run dev    # at http://localhost:4321/
 bun run build  # type-check and build, as the deployment does
 ```
 
-`website/README.md` explica como o site é compilado e publicado.
+`website/README.md` explica como o site é construído e publicado.
 
 ## Para agentes
 
-O site também publica as páginas em inglês para modelos de linguagem: `/llms.txt` as lista, `/llms-full.txt` contém todas elas e `/docs/<page>.md` contém uma página individual, com links absolutos e sem as marcas dos blocos de código (`src/lib/llms.ts`). Elas acompanham as páginas sem nenhuma etapa extra.
+O site também publica as páginas em inglês para modelos de linguagem: `/llms.txt` as lista, `/llms-full.txt` contém todas e `/docs/<page>.md` contém uma, com links absolutos e sem as marcas dos blocos de código (`src/lib/llms.ts`). Elas seguem as páginas sem passo próprio.
 
-`skills/nsgo/` é a skill que agentes instalam com `bunx skills add nsgo-dev/nsgo`: `SKILL.md` com as regras que um aplicativo segue, e `references/` lidos quando uma tarefa precisa deles. Altere-a na mesma modificação que a documentação quando mudar o que um aplicativo escreve, os comandos da ferramenta, os testes ou o empacotamento; mantenha-a restrita ao que um agente deve seguir e aponte para a documentação para o restante. `go tool nsgo test -run TestSkills .` verifica seu front matter, seus links e cada nome do NSGo que ela menciona.
+`skills/nsgo/` é a skill que os agentes instalam com `bunx skills add nsgo-dev/nsgo`: `SKILL.md` com as regras que um app segue, e `references/` lidas quando uma tarefa precisa. Mude-a na mesma mudança que a documentação quando mudar o que um app escreve, os comandos da ferramenta, os testes ou o empacotamento; limite-a ao que um agente precisa seguir e aponte a documentação para o resto. `go tool nsgo test -run TestSkills .` verifica seu front matter, seus links e cada nome do NSGo que ela menciona.

@@ -1,13 +1,13 @@
 ---
 title: 文字
-description: 使用文字片段、字型、裝飾、選取與文件顯示文字。
+description: 用 span、字型、選擇和文件顯示文字。
 group: 核心概念
-order: 83
+order: 23
 ---
 
-## 文字
+## 一段文字
 
-`core.Text` 代表一個段落，在引擎端由平台自身的文字引擎進行排版，並由主執行緒繪製。其大小取決於字型與寬度，並會在其方塊內自動換行。
+`core.Text` 是一個段落，由平台的文字引擎排版，在盒子內自動換行。
 
 ```go
 core.Text{Content: "Hello from NSGo", Style: core.Style{
@@ -17,43 +17,50 @@ core.Text{Content: "Hello from NSGo", Style: core.Style{
 }}
 ```
 
-`Content` 為固定內容，而 `ContentFunc` 會追蹤訊號，因此會變動的文字應在該函式中讀取訊號。`MaxLines` 限制顯示的行數，`EllipsizeMode` 會在開頭、中間或結尾截斷多餘內容，而 `WhiteSpaceNoWrap` 可將段落維持在單行內。`AdjustsFontSizeToFit` 會縮小文字直到符合其方塊與行數限制，最小可縮放至 `MinimumFontScale`（至少為 0.1）。公式與其他相對於字型的附件會隨之縮小，並在空間允許時恢復為原始大小；明確指定的點數大小與內距則會維持原設定值。
+- `Content` 是固定內容；`ContentFunc` 跟隨 訊號。
+- `MaxLines` 限制行數，`EllipsizeMode` 決定省略號的位置。
+- `AdjustsFontSizeToFit` 縮小文字以放得下，最小到 `MinimumFontScale`。
+- 文字像 CSS 一樣繼承外層檢視的 `FontSize`、`Color`、`LineHeight` 等文字欄位。
 
-文字相關欄位會像 CSS 一樣繼承：位於設有 `FontSize`、`Color` 或 `LineHeight` 的檢視內的文字，除非自行設定，否則會沿用這些屬性。`TextAlign`、`TextTransform`、`LetterSpacing`、`TextDecoration`、`TextDecorationStyle`、`TextDecorationColor` 以及 `TextShadowColor`、`TextShadowOffset` 與 `TextShadowRadius` 可為行與字形套用樣式。
+## Span 與連結
 
-## 文字片段與連結
-
-`Spans` 可將一段文字組成多個片段（run），每個片段皆有各自的樣式。設有 `OnPress` 的片段即為連結，而點擊其他片段則會觸發文字本身的 `OnPress`。
+`Spans` 用多段內容組成一段文字，每段有自己的樣式。帶 `OnPress` 的 span 就是連結。
 
 ```go
 core.Text{Style: core.Style{FontSize: 15}, Spans: []core.Span{
-	{Content: "By continuing you agree to the "},
-	{Content: "terms", Style: core.Style{TextDecoration: core.TextDecorationUnderline}, OnPress: openTerms},
-	{Content: " and the "},
-	{Content: "privacy policy", Style: core.Style{TextDecoration: core.TextDecorationUnderline}, OnPress: openPrivacy},
-	{Content: "."},
+	{Content: "繼續即表示你同意"},
+	{Content: "服務條款", Style: core.Style{TextDecoration: core.TextDecorationUnderline}, OnPress: openTerms},
+	{Content: "和"},
+	{Content: "隱私政策", Style: core.Style{TextDecoration: core.TextDecorationUnderline}, OnPress: openPrivacy},
+	{Content: "。"},
 }}
 ```
 
-`SpansFunc` 會在所讀取的資料變更時重新傳回片段，並僅重新準備有差異的部分，因此程式碼編輯器的各列可在語法突顯抵達時重新上色。片段的 `Background` 與 `CornerRadius` 會在每一行的字元後方繪製背景方塊，而其 `Cursor` 會優先於文字本身的設定來指定指標懸停時的外觀。`Visibility: core.VisibilityHidden` 會原地隱藏片段：其中的字詞仍保留原有空間，因此顯示時各行位置不會移動，且複製與螢幕閱讀器會略過該片段，適合用於逐字淡入的效果。
-
-在帶有 `Background` 的片段上設定 `BackgroundInsetTop: core.Pct(62)`，即可突顯每一行中該方塊下半部 38% 的區域。`BackgroundInsetBottom` 則會修剪下緣。這兩個內縮值皆可接受點數，或以從字型上緣（ascent）到下緣（descent）的方塊高度百分比表示，且不會改變文字版面配置。圓角背景與垂直內縮也會在 HarmonyOS 及四個小程式目標平台上繪製。
-
-`Attachment` 可將檢視放入文字中，取代該片段的內容。它會依自身大小進行版面配置、隨周圍文字一同換行並接收自身的點擊事件，因此圖示、圖片或小型按鈕皆可嵌入行內。進行選取時會以該片段的 `Content` 取代其位置進行複製，若為空則略過。預設情況下，其第一行文字會使用實際字型的度量指標與周圍的基線對齊。`Em` 畫布會提供自身的基線，而沒有基線的檢視則會以其底邊對齊。設定 `Style.VerticalAlign` 可選擇其他對齊方式。
+- `SpansFunc` 隨 訊號 重建 span，只更新變化的部分。
+- span 的 `Background` 和 `CornerRadius` 在文字後面畫一個框。
+- `Attachment` 把一個檢視（比如圖示）放進行內：
 
 ```go
 core.Text{Style: core.Style{FontSize: 17, LineHeight: 24}, Spans: []core.Span{
-	{Content: "Search with "},
+	{Content: "用 "},
 	{Attachment: core.Icon{SVG: lucide.Search, Style: core.Style{FontSize: 17}}},
-	{Content: " NSGo"},
+	{Content: " 搜尋 NSGo"},
 }}
 ```
 
 ## 字型
 
-`FontFamily` 可指定單一字型家族或 CSS 清單（`Inter, "Noto Sans SC", sans-serif`），清單中的每個字型會用於補齊前面字型所缺乏的字元，且清單中的每個字型家族皆會套用指定的字重與樣式。在 macOS 與 iOS 上，一行的高度與基線取決於該行字元實際使用的字型，因此完全以後續字型家族排版的行會採用該字型家族的高度與基線，而瀏覽器則會以第一個字型家族的高度與基線作為下限。`FontWeight`、`FontStyle`、`FontVariant`、`LineHeight`、`LineHeightMultiple`、`LetterSpacing` 與 `LetterSpacingEm` 用於設定字型外觀與間距，`core.FontMonospace` 則為平台的等寬字型家族。
+`FontFamily` 接受字型族名或 CSS 風格的清單，後面的字型補上前面缺少的字元。`core.FontMonospace` 是系統的等寬字型。`FontAxes` 和 `FontFeatures` 設定可變字型軸和 OpenType 特性。
 
-`Language` 為文字的 BCP 47 語言標籤，在文字、片段與輸入欄位上會如同上述欄位一樣向下繼承。漢字會依該語言的字形繪製，因此即使系統偏好中文，設定為 `ja` 的 `直` 仍會採用日文字形；而韓文（`ko`）會在詞語之間斷行，如同 CSS 的 `word-break: keep-all`。未設定該標籤的文字與輸入欄位會使用應用程式目前顯示的語言，並在語言變更時隨之更新。可在檢視上設定以套用至整個子樹，或在 `Span` 上設定以套用至單一片段：
+把字型放在 `resources/` 下並在啟動時註冊，或之後註冊位元組：
+
+```go
+func main() { nsgo.Run(Root, nsgo.Fonts("fonts/Inter-Regular.ttf", "fonts/Inter-Bold.ttf")) }
+
+cx.RegisterFont(data) // 一個 TrueType 或 OpenType 字型
+```
+
+`Language` 設定文字的語言，用於選擇地區字形，比如日文漢字：
 
 ```go
 core.Text{Spans: []core.Span{
@@ -62,27 +69,21 @@ core.Text{Spans: []core.Span{
 }}
 ```
 
-請將應用程式的字型打包於 `resources/` 目錄下並在第一個檢視之前註冊，或在應用程式執行期間註冊字型的位元組資料：
+文字跟隨使用者的文字大小，除非設定了 `NoFontScaling`；`MaxFontSizeMultiplier` 限制放大倍數。
 
-```go
-func main() { nsgo.Run(Root, nsgo.Fonts("fonts/Inter-Regular.ttf", "fonts/Inter-Bold.ttf")) }
+## 選擇
 
-cx.RegisterFont(data) // a TrueType or OpenType face
-```
+`SelectableOn` 讓使用者選擇和複製一段文字。設定了 `Selectable` 的 `View` 會讓其中的文字像網頁一樣一起選擇。`OnTextSelection` 以純文字、Markdown 和 HTML 報告選區。
 
-在字型載入前已完成版面配置的文字會重新準備，而畫布也會重新執行 `Draw`，使其字形與文字量測使用已載入的字型。`cx.Env().FontScale()` 代表使用者的文字縮放比例，除非設定了 `NoFontScaling`，否則文字皆會跟隨此比例；`MaxFontSizeMultiplier` 可為其設定上限。
-
-## 選取與量測
-
-`SelectableOn` 讓使用者能夠選取並複製文字，而在 `View` 上設定 `Selectable` 則可讓其中的文字如網頁一般依文件順序一併選取。`SelectionColor` 用於設定反白選取的顏色。當使用者移動選取範圍時，`OnTextSelection` 會接收一個 `core.TextSelection`：包含其純文字 `Text`、`Markdown` 與 `HTML`（保留該區域內任何 `TextView` 與樣式化文字經解析後的行內與區塊結構，包含部分片段與連結）、每個文字對應的 `Ranges`，以及所觸及文字在檢視中的 `Bounds`，可用於複製為 Markdown 或 HTML、建立單字清單或翻譯選取的字詞；`desktop.LookUp` 可在系統字典中顯示這些字詞（參閱[服務](services.md#開啟連結與檔案)）。`cx.MeasureText` 可依指定字型量測字串大小，以便讓欄位貼合其文字寬度；呼叫它的反應式函式會在可用字型變更時更新，而 `OnTextLayout` 會在每次版面配置後回報各行資訊。
+`cx.MeasureText` 測量一段文字在某個字型下的尺寸。
 
 ## 文件
 
-`base/textview` 使用相同的基礎元件來顯示 Markdown 或 HTML：包含標題、段落、清單、表格、程式碼、註腳、提示框、圖片、公式與連結。
+`base/textview` 顯示 Markdown 或 HTML：標題、清單、表格、程式碼、圖片、公式和連結。
 
 ```go
 textview.TextView{
-	Markdown: "## NSGo\n\nNative views from **Go**.",
+	Markdown: "## NSGo\n\n用 **Go** 寫的原生檢視。",
 	Styles:   ui.TextViewStyles(cx),
 	OnLinkPress: func(e textview.LinkPressEvent) {
 		if strings.HasPrefix(e.URL, "#") {
@@ -93,15 +94,9 @@ textview.TextView{
 }
 ```
 
-公式（`$…$`、`$$…$$`）預設顯示 TeX 原始碼。要排版公式，請加入 [NSGo Formula](https://github.com/nsgo-dev/nsgo-formula)（`github.com/nsgo-dev/nsgo-formula`），並在視圖的 `Plugins` 中傳入它的 `formula.Plugin()`；它的 README 也說明了串流中的原始碼、複製為 MathML 以及支援的平台。
-
-`mermaid` 程式碼區塊預設顯示原始碼。要把它畫成原生圖表，請加入 [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram)（`github.com/nsgo-dev/nsgo-diagram`），並在視圖的 `Plugins` 中傳入它的 `diagram.Plugin()`；它的 README 也說明了如何讓圖表使用應用程式的 `ui` 調色盤。
-
-任何套件都能用同樣的方式繪製某種程式碼語言：提供一個 `textview.Plugin`，以其 `RenderCode` 繪製每個語言為 `CodeLanguage`（不分大小寫）的程式碼區塊。複製時會得到帶圍欄的原始碼，仍在串流中的區塊先顯示為程式碼；繪製的內容以附件在無邊界空間中排版，因此由 `textview.BlockWidth(cx)` 提供區塊的寬度。`textview.Provide(cx, plugins...)` 會把外掛提供給某個作用域下的所有文字視圖，排在各視圖自己的外掛之後。`PartDrawing` 和 `PartDrawingScroll` 設定外掛所繪區塊（包括獨立公式）的樣式，`NoDrawingScrollbar` 隱藏其捲軸。
-
-`textview.Parse` 可讀取 Markdown，而 `textview.ParseHTML` 可讀取 HTML，將其轉換為應用程式同樣可以建構的區塊。`Options.Streaming` 會修復分段抵達的文件，補齊結尾尚未閉合的語法並暫緩顯示語意需視後續字元而定的最後一行（例如單獨出現的清單標記），使串流回覆不會閃現出原始標記文字；而 `StreamingCaret` 會在結尾繪製輸入游標，適合用於邊串流邊輸出的回覆內容。`FadeIn` 會讓文件新增的字元依序淡入，且不會落後抵達太久，使成批抵達的回覆讀起來依然流暢。
-
-`textview.Search` 可在透過 `Search` 欄位或其上層的 `textview.ProvideSearch` 加入其中的多個檢視間搜尋文字。`SetQuery`、`Open` 與 `Close` 可從尋找列控制搜尋，`Count` 與 `Selected` 回報目前的搜尋狀態，而 `Next` 與 `Previous` 則依閱讀順序依序切換符合項目。各檢視會以 `PartSearch` 標記每個符合項目，並以 `PartSearchSelected` 標記目前選中的項目，供應用程式樣式著色並將其捲動至可視範圍內，同時不干擾使用者原本的文字選取。
+- **公式和圖表**：把 [NSGo Formula](https://github.com/nsgo-dev/nsgo-formula) 或 [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) 加入 `Plugins`，即可繪製 TeX 和 Mermaid。任何 `textview.Plugin` 都可以繪製一種程式碼語言。
+- **流式內容**：`Options.Streaming` 顯示分段到達的文件（比如聊天回覆），不會閃現寫了一半的 Markdown。`FadeIn` 讓新字元淡入。
+- **搜尋**：`textview.Search` 在多個檢視中查詢並高亮文字：
 
 ```go
 search := textview.NewSearch(cx)
@@ -110,14 +105,8 @@ search.SetQuery("readme")
 search.Open()
 ```
 
-## 下一步
+## 富文字編輯
 
-- [圖片與圖示](images.md)：圖片與 SVG，也能放入文字中。
-- [樣式與主題](styles.md)：可繼承的顏色與文字欄位。
-- [版面配置](layout.md)：文字如何決定其寬度。
+`ui/richeditor.View` 以主題外觀編輯富文字；`base/richeditor` 是無樣式形式。在手機上，長按選擇文字，系統編輯選單提供複製、剪下和貼上。
 
-## 富文本編輯
-
-`ui/richeditor.View` 會以主題外觀顯示 `base/richeditor.Session`；`base/richeditor.View` 則搭配應用程式提供的樣式實作其行為。在 iOS 與 Android 上，長按與連點兩下皆可選取單字；拖曳選取控制柄可跨區塊延伸選取範圍。原生編輯選單會視選取狀態與剪貼簿內容提供「複製」與「全選」，並在工作階段可編輯時提供「剪下」與「貼上」。`Session.SetEditable` 也會更新已開啟的選單。可使用基礎檢視上的 `Styles.SelectionHandle` 或 `Classes.SelectionHandle` 來設定選取控制柄的樣式。
-
-若要實作自訂文字控制項，請聚焦一個 `core.Input` 並呼叫 `Ref.OpenEditMenu(bounds, actions)`，傳入以表面點（surface points）為單位的邊界以及 `core.EditCut`、`EditCopy`、`EditPaste` 與 `EditSelectAll` 的位元遮罩。在 iOS 與 Android 上，`Input.OnEditAction` 會接收「剪下」、「複製」與「全選」動作；「貼上」則使用 `Input.OnPaste`。呼叫 `Ref.CloseEditMenu` 即可關閉選單。
+自定義文字控制項可以用 `Ref.OpenEditMenu` 在聚焦的 `core.Input` 上開啟系統編輯選單。

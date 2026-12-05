@@ -1,27 +1,29 @@
 ---
 title: Pubblicare sul web
-description: Pubblica un'app NSGo con semantica del documento, metadati di pagina e asset su CDN.
+description: Pubblica un'app NSGo con titoli veri, metadati di pagina, risorse su CDN, archiviazione e supporto offline.
 group: Compilazione e rilascio
-order: 37
+order: 87
 ---
 
 ## Compilare l'app
 
 ```sh
-go tool nsgo build -target web
+nsgo build -target web
 ```
 
-Servi la directory generata tramite HTTP. Gli asset di release hanno hash del contenuto nei loro nomi, quindi memorizzali in cache come immutabili; rivalida `index.html`, `nsgo.json` e `manifest.webmanifest`. L'app web mantiene il layout, lo scorrimento, il focus e il comportamento del puntatore di NSGo.
+Servi la cartella via HTTP. I nomi dei file contengono hash del contenuto, quindi mettili in cache per sempre; riconvalida `index.html`, `nsgo.json` e `manifest.webmanifest`.
 
-## Intestazioni e link
+- Una Content Security Policy rigorosa funziona: `script-src 'self' 'wasm-unsafe-eval'`, senza stili inline nei browser moderni.
+- Servi `.wasm` come `application/wasm`, e i suoi `.br` e `.gz` precompressi con il `Content-Encoding` corrispondente.
 
-Una `core.View` o un `core.Text` con `Role: core.RoleHeader` diventa un elemento da `h1` a `h6`, scelto da `AccessibilityLevel`; senza un livello è `h2`. Le intestazioni Markdown di `base/textview` conservano i propri livelli. I margini e i font delle intestazioni del browser non modificano lo stile dell'app.
+## Titoli e link
 
-`base.Link` e `ui.Link` pubblicano il proprio `Href` come ancora. Un clic normale esegue `OnOpen` e `OnPress` dell'app; un clic centrale o un clic con un tasto modificatore usa l'azione del browser per i link. Il browser fornisce il proprio menu contestuale per i link, a meno che l'app non gestisca `OnContextMenu`. Un link disabilitato non ha un indirizzo attivo. Per una vista personalizzata con ruolo di link, imposta `core.View.Web` su `core.WebViewProps{Href: "/notes"}` oppure collega `HrefFunc`. Gli schemi URL eseguibili non sicuri vengono rifiutati. Il contenuto con restrizioni mantiene la navigazione nei propri gestori di pressione circoscritti e non espone alcun indirizzo al browser.
+- Una vista con `Role: core.RoleHeader` diventa da `h1` a `h6`, secondo il suo `AccessibilityLevel`.
+- `ui.Link` e `base.Link` diventano vere ancore: il clic centrale e il menu dei link del browser funzionano. `core.View.Web.Href` fa lo stesso per una tua vista.
 
 ## Metadati di pagina
 
-Importa `github.com/nsgo-dev/nsgo/web` e colloca un `web.Head` accanto al contenuto di una pagina:
+`web.Head` imposta titolo e descrizione della pagina mentre è visibile:
 
 ```go
 core.Group{
@@ -30,13 +32,11 @@ core.Group{
 }
 ```
 
-`TitleFunc` e `DescriptionFunc` seguono i signal. Gli head visibili successivi hanno la precedenza sui campi che impostano ed ereditano gli altri. Nascondere o rimuovere una pagina ripristina gli head precedenti; rimuovere tutti gli head ripristina il documento originale. Un campo statico vuoto eredita; una funzione che restituisce una stringa vuota lo azzera. Un head non aggiunge alcun nodo di layout. I target nativi, le app integrate e il contenuto con restrizioni lasciano invariato il documento del proprio host.
+Prerenderizza le pagine al deploy per le anteprime dei link.
 
-Per le anteprime HTML statiche, esegui il prerendering di ogni URL come parte del deployment del sito; `Head` aggiorna il documento in esecuzione.
+## Servire le risorse da una CDN
 
-## Servire gli asset da una CDN
-
-Il loader risolve tutti i file dell'app in modo relativo a `nsgo.json`. Una pagina può caricare l'app da un'altra origine:
+Ogni file si carica relativamente a `nsgo.json`, quindi un'altra origine può ospitarli:
 
 ```js
 const url = new URL("https://cdn.example.com/notes/nsgo.json");
@@ -45,15 +45,26 @@ const { mount } = await import(new URL(config.loader, url).href);
 await mount(null, url.href, { config });
 ```
 
-Consenti all'origine della pagina di recuperare i file della CDN tramite CORS, e servi il WebAssembly come `application/wasm`. Servi l'HTML di ingresso dell'app per tutte le route profonde usate dalla tua app. [Integrazione](embedding.md#web) mostra come montarla invece in un elemento.
+Permetti CORS dall'origine della pagina. L'[incorporamento](embedding.md#web) monta invece in un elemento.
+
+## Archiviazione web
+
+L'archiviazione usa `localStorage`, 5 MiB. Per arrivare a 64 MiB, usa IndexedDB:
+
+```yaml
+web:
+  storage: indexeddb
+```
+
+Il cambio non sposta i dati esistenti ([Archiviazione](files.md#archiviazione)).
 
 ## Pacchetti web offline
 
-Imposta `web.offline: true` in `nsgo.yaml` per memorizzare nella cache una release web al suo primo avvio online.
+Metti in cache l'app alla prima visita, così si apre offline:
 
 ```yaml
 web:
   offline: true
 ```
 
-Servi la directory pubblicata su HTTPS, oppure usa `go tool nsgo build -target web -run` su localhost. Il service worker memorizza nella cache la pagina, il modulo WebAssembly, gli script e le risorse incluse nel pacchetto. Le visite online caricano la versione pubblicata. Dopo che l'installazione è riuscita e le schede della release precedente sono state chiuse, l'ultima release può avviarsi dalla propria cache. Le richieste verso i servizi online di un'app necessitano comunque di una connessione.
+Servila via HTTPS. Una nuova versione subentra quando si chiudono le schede della vecchia.

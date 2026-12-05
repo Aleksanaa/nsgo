@@ -1,15 +1,15 @@
 ---
 title: Looks and themes
-description: Take colors from the theme in effect, and give a component variants and sizes.
+description: Take colors from the theme, and give a component variants and sizes.
 group: Writing components
 order: 102
 ---
 
-A styled component chooses styles and nothing else: it wraps an unstyled one, in a package of its own such as `chipsui`, and keeps its behavior there. Its colors come from the theme, so it follows the app's theme, a panel's own theme and the light or dark appearance without being built again.
+A styled component wraps an unstyled one, in its own package such as `chipsui`, and only chooses styles.
 
 ## Colors from the theme
 
-Read colors inside a `StyleFunc`: it runs again when what it read changes, so a change of theme or appearance restyles the component in place. `cx.Palette()` gives the palette shown where the component is, and `ui.ColorsOf(cx)` names the roles `ui` uses.
+Read colors inside a `StyleFunc`, which reruns when the theme or appearance changes. Never hard-code a color: it breaks in dark mode.
 
 ```go
 // Toggle is chips.Toggle in the theme's colors.
@@ -42,11 +42,9 @@ func (t Toggle) Render(cx *core.Scope) core.Node {
 }
 ```
 
-Hard-coded colors break in dark mode and under an app's theme; take every color from a role.
-
 ## Roles of your own
 
-A color the palette has no role for goes in `Palette.Colors` under a name of yours, set in both appearances. Apps override it in code or in their theme file, under `light` and `dark`:
+A color the palette lacks goes in `Palette.Colors` under your own name, in both appearances. Apps can override it:
 
 ```go
 theme := core.DefaultTheme()
@@ -55,11 +53,11 @@ theme.Dark.SetColor("chip", core.RGB(0x1b2a3d))
 cx.SetTheme(theme)
 ```
 
-A component reads it with `cx.Palette().Color("chip")`, which reports whether the theme has it, so the component can fall back to a role when it does not. Gradients, shadows and other finishes are not colors: keep them in code, chosen by `cx.Dark()`.
+Read it with `cx.Palette().Color("chip")`, which says whether the theme has it, so you can fall back to a role.
 
 ## Variants
 
-A component with several looks takes `Variant`, a type of its own whose zero value is the default look. It names only looks the component draws, its color included, rather than boolean fields or a shared color type:
+Several looks take `Variant`, a type of the component's own whose zero value is the default, never booleans or a shared color type:
 
 ```go
 // ToggleVariant is a toggle's look.
@@ -75,4 +73,4 @@ const (
 
 ## Sizes
 
-Most components need one size, which keeps controls lined up without an app choosing. One that needs more takes `Size`, a `ui.Size` of default, small or large, so it matches `ui.Button`'s 28, 24 and 32 points; `Size.Height()` gives the height to line other controls up with. A component that is one shape at any scale, such as an avatar, takes `Size` in points instead.
+Most components need one size. One that needs more takes `Size`, a `ui.Size` of default, small or large, matching `ui.Button`; `Size.Height()` gives its height. A shape such as an avatar takes `Size` in points.

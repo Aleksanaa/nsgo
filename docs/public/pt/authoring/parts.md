@@ -1,15 +1,15 @@
 ---
 title: Partes e estados
-description: Não mantenha estados que pertencem ao aplicativo, estilize cada parte e informe à tecnologia assistiva o que o componente é.
+description: Não guarde estado que é do app, estilize cada parte e diga às tecnologias assistivas o que o componente é.
 group: Escrevendo componentes
 order: 101
 ---
 
-Um componente sem estilo decide como um controle se comporta e deixa a aparência para quem o usa. Esta página constrói `Toggle`, uma pílula que fica ligada ou desligada, da mesma maneira que `base` constrói seus controles.
+Esta página constrói o `Toggle`, uma pílula ligada ou desligada, do jeito que o `base` constrói seus controles.
 
 ## Valores controlados
 
-Um controle não guarda valores que pertencem ao aplicativo: o aplicativo os passa como uma função e os define a partir de um callback. O componente lê o valor onde ele é exibido, para que apenas essa parte seja atualizada quando ele mudar.
+Um controle não guarda nenhum valor do app: o app o passa como função e o define em um callback.
 
 ```go
 // Toggle is a pill that is on or off. Its parts are the pill and a dot
@@ -31,13 +31,11 @@ type Toggle struct {
 }
 ```
 
-Um aplicativo mantém o valor em um sinal: `chips.Toggle{On: bold.Get, OnChange: bold.Set, Label: "Bold"}`.
+Um app guarda o valor em um sinal: `chips.Toggle{On: bold.Get, OnChange: bold.Set, Label: "Bold"}`.
 
 ## Partes
 
-Cada parte que um componente desenha recebe um `Class`, um `Style` e um `StyleFunc`, nomeados conforme a parte (`DotClass`, `DotStyle`, `DotStyleFunc`). `Style` é fixo, `StyleFunc` acompanha os sinais que lê e a classe fica abaixo de ambos, para que um aplicativo possa usar o que preferir escrever.
-
-Uma parte assume o estado do controle por meio de `PartStates` em vez de informar o seu próprio, para que classes `checked:` e estilos `Checked` se apliquem a ela enquanto a tecnologia assistiva enxerga um único controle:
+Cada parte recebe um `Class`, um `Style` e um `StyleFunc` com o nome dela (`DotClass`, `DotStyle`, `DotStyleFunc`). Uma parte recebe o estado do controle por `PartStates`, então as classes `checked:` se aplicam a ela enquanto os leitores de tela veem um controle só:
 
 ```go
 func (t Toggle) Render(*core.Scope) core.Node {
@@ -58,7 +56,7 @@ func (t Toggle) Render(*core.Scope) core.Node {
 }
 ```
 
-Um aplicativo o estiliza apenas com classes:
+Um app pode estilizá-lo só com classes:
 
 ```go
 chips.Toggle{
@@ -69,12 +67,10 @@ chips.Toggle{
 }
 ```
 
-`PartStates.Invalid` aplica de forma semelhante classes `aria-invalid:` e `Style.AriaInvalid` a uma parte decorativa, incluindo estilos `group-aria-invalid:` dentro dela, sem informar outro controle inválido. Coloque `Invalid` no controle real ou na entrada nativa para que a tecnologia assistiva receba seu estado de validação.
-
 ## Acessibilidade
 
-A raiz de um controle diz o que ele é: um `Role`, um `Label` quando seu texto não o diz, um `Hint` para o que a ativação faz, e `Checked`, `Selected`, `Disabled`, `Invalid` ou `Expanded` conforme aplicável. Suas partes permanecem silenciosas. Um controle que se move entre itens com as setas é uma única parada de Tab, como uma lista de abas. [Acessibilidade](../accessibility.md) lista os papéis e ações.
+A raiz do controle diz o que ele é: um `Role`, um `Label`, um `Hint`, e `Checked`, `Selected`, `Disabled`, `Invalid` ou `Expanded`. Suas partes ficam em silêncio. Um controle que as setas percorrem é uma única parada de Tab. Veja [Acessibilidade](../accessibility.md).
 
 ## O que repassar
 
-Um componente cuja raiz é uma visualização própria recebe `OnLayout`, `Tooltip` e `TestID` dessa visualização e os repassa, para que os aplicativos possam medi-lo, explicá-lo e testá-lo como qualquer visualização. Callbacks são opcionais: um `OnChange` nil cria um controle que exibe um valor sem alterá-lo.
+Repasse `OnLayout`, `Tooltip` e `TestID` para a view raiz, para os apps poderem medi-lo, explicá-lo e testá-lo. Deixe os callbacks opcionais: com `OnChange` nil, ele mostra um valor sem mudá-lo.

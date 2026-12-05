@@ -1,24 +1,21 @@
 ---
-title: Hộp kiểm
-description: Một hộp kiểm, ở trạng thái được chọn, không được chọn hoặc không xác định.
+title: Checkbox
+description: "Ô đánh dấu: đã chọn, chưa chọn hoặc không xác định."
 group: Thành phần
-order: 54
+order: 44
 ---
 
-`ui.Checkbox` là một hộp kiểm theo giao diện của `ui`, kèm một nhãn bên cạnh. Nó không giữ giá trị: ứng dụng cho biết hộp có được chọn hay không và cập nhật giá trị đó trong `OnChange`.
+`ui.Checkbox` là một ô kèm nhãn. Ứng dụng giữ trạng thái đã chọn và cập nhật trong `OnChange`.
 
 ```go preview=checkbox/basic
 done := core.NewSignal(cx, false)
 ui.Checkbox{Checked: done.Get, OnChange: done.Set, Text: "Remember me"}
 ```
 
-## Nội dung
-
-`ui.Checkbox` hiển thị `Text` hoặc `Children` của ứng dụng bên cạnh ô hộp. `Label` thay thế cả hai cho công nghệ hỗ trợ, còn `Hint` cho biết hộp kiểm dùng để làm gì.
-
 ## Trạng thái
 
-`Indeterminate` không phải được chọn cũng không phải không được chọn, dành cho ô "chọn tất cả" khi chỉ một phần được chọn; khi đó một lần nhấn sẽ yêu cầu trạng thái được chọn. `Disabled` chặn các lần nhấn và tiêu điểm.
+- `Indeterminate` hiện trạng thái hỗn hợp, như "chọn tất cả" khi mới chọn một phần.
+- `Disabled` chặn nhấn và focus.
 
 ```go preview=checkbox/indeterminate height=220
 ui.Checkbox{
@@ -29,9 +26,9 @@ ui.Checkbox{
 }
 ```
 
-## Phím bổ trợ khi nhấn
+## Shift để chọn một khoảng
 
-Dùng `OnChangeEvent` thay cho `OnChange` khi một danh sách cần chọn theo dải bằng Shift kèm nhấn:
+`OnChangeEvent` thay `OnChange` và nhận thêm lần nhấn, kèm các phím bổ trợ:
 
 ```go
 ui.Checkbox{Checked: done.Get, Text: "Remember me", OnChangeEvent: func(next bool, press core.PressEvent) {
@@ -43,20 +40,8 @@ ui.Checkbox{Checked: done.Get, Text: "Remember me", OnChangeEvent: func(next boo
 }}
 ```
 
-Khi được đặt, callback này thay thế `OnChange`; ứng dụng vẫn tự cập nhật giá trị. Kích hoạt bằng bàn phím trên máy tính để bàn và web giữ lại các phím bổ trợ sau các phím tắt của ứng dụng; trên Windows, Alt cùng Space hoặc Return sẽ đi tới menu cửa sổ.
+## Trợ năng
 
-## Khả năng truy cập
+Nó được đọc là ô đánh dấu kèm trạng thái, tên theo `Text` hoặc `Label`. Space bật tắt nó.
 
-Hộp kiểm báo cáo `RoleCheckbox` cùng trạng thái được chọn hoặc không xác định của nó. Tên của nó là `Text`, `Label` hoặc văn bản của các phần tử con. Phím Space bật/tắt nó khi nó có tiêu điểm bàn phím, và trình đọc màn hình sẽ thông báo trạng thái mới.
-
-## Nền tảng
-
-Ô hộp do ứng dụng vẽ, không phải điều khiển của nền tảng, nên trông giống nhau ở mọi nơi. Thao tác nhấn, vòng tiêu điểm và trình đọc màn hình là của nền tảng. Nó được kiểm thử theo vai trò và nhãn trên mọi mục tiêu.
-
-## Liên quan
-
-- [Switch](switch.md): một thiết lập có hiệu lực ngay lập tức.
-- [Biểu mẫu](../forms.md): các lựa chọn trong một biểu mẫu.
-- [List](list.md): hộp kiểm trong các hàng.
-- Trang Checkbox trong gallery.
-- [Thành phần không định kiểu](../authoring/base.md#checkbox): `base.Checkbox`, cho một ô hộp có giao diện của riêng bạn.
+Cần giao diện riêng? Dùng [`base.Checkbox`](../authoring/base.md#checkbox).

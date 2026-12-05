@@ -1,23 +1,27 @@
 ---
 title: HarmonyOS
-description: Compile um app Go para HarmonyOS e assine o HAP.
+description: Compile um app Go para HarmonyOS e assine seu HAP.
 group: Compilação e publicação
-order: 40
+order: 91
 ---
 
+Experimental. O app roda como WebAssembly e o ArkUI desenha suas views, então texto, campos e rolagem são os do sistema.
+
+## Executar
+
 ```sh
-go tool nsgo build -target harmonyos -run
+nsgo build -target harmonyos -run
 ```
 
-`harmonyos` grava `<name>-<version>-harmonyos.hap` em `dist/releases`. A engine roda como WebAssembly no ArkWeb, e um host ArkTS desenha o que monta com visualizações ArkUI, de modo que texto, campos, rolagem e diálogos são os do próprio sistema. Com `hdc` no `PATH`, `-run` instala o HAP no dispositivo ou emulador conectado e o inicia, e `nsgo test -target harmonyos` executa os testes de um aplicativo a partir de um HAP não assinado em um emulador sob uma identidade de pacote `.nsgotest` separada, removendo esse HAP de teste após a execução para que o aplicativo instalado permaneça disponível.
+Isso escreve um `.hap` em `dist/releases` e, com `hdc` no `PATH`, o instala e inicia no dispositivo ou emulador conectado. `nsgo test -target harmonyos` executa os testes em um emulador.
 
-Para compilar o host ArkTS a partir dos templates e usar o `id` do aplicativo como nome do pacote, coloque `hvigorw` no `PATH` e defina `OHOS_BASE_SDK_HOME` para um SDK do OpenHarmony com API 26 (`26.0.0`), a versão de SDK de compilação e alvo dos templates. `build.harmonyos_bundles` escolhe `auto` (o padrão), `exact`, que exige o SDK, ou `padded`, que preenche o id até o comprimento fixo do host comitado e não precisa de SDK. Testes de alvo usam a mesma configuração e imprimem qual host empacotaram. `harmonyos.permissions` lista os nomes `ohos.permission` que o aplicativo solicita, como `MICROPHONE` e `CAMERA`, e `widget.title` é o que seu cartão da tela inicial exibe.
-
-HarmonyOS é experimental. Emuladores podem instalar HAPs não assinados. As [notas de arquitetura](https://github.com/nsgo-dev/nsgo/blob/main/docs/architecture/harmonyos.md) listam os recursos do ArkUI que ele desenha.
+- Para usar o `id` do app como nome de bundle, coloque `hvigorw` no `PATH` e aponte `OHOS_BASE_SDK_HOME` para um SDK OpenHarmony com API 26. Sem ele, `build.harmonyos_bundles` completa o id, sem SDK.
+- `harmonyos.permissions` lista o que o app pede, como `MICROPHONE`.
+- [As notas de arquitetura](https://github.com/nsgo-dev/nsgo/blob/main/docs/architecture/harmonyos.md) listam o que o ArkUI desenha.
 
 ## HAPs assinados
 
-Defina `harmonyos.signing` para assinar um HAP com seus materiais do AppGallery Connect. Uma instalação direta em um telefone Huawei precisa de um certificado de depuração e perfil para aquele dispositivo. Use os materiais de lançamento para distribuição. [Guia de assinatura da Huawei](https://developer.huawei.com/consumer/en/doc/harmonyos-guides-V2/command-line-building-app-hap-hvigor-0000001553061909-V2/)
+Emuladores instalam HAPs não assinados; celulares precisam deles assinados com materiais do AppGallery Connect ([guia da Huawei](https://developer.huawei.com/consumer/en/doc/harmonyos-guides-V2/command-line-building-app-hap-hvigor-0000001553061909-V2/)):
 
 ```yaml
 harmonyos:
@@ -28,4 +32,4 @@ harmonyos:
     profile: signing/app.p7b
 ```
 
-Os caminhos são relativos a `nsgo.yaml`. Defina `NSGO_HARMONY_KEYSTORE_PASSWORD` e `NSGO_HARMONY_KEY_PASSWORD` no ambiente. A assinatura usa o `hap-sign-tool.jar` do SDK e o Java de `JAVA_HOME` ou `PATH`. A compilação mantém o `id` exato do aplicativo para corresponder ao perfil, portanto a assinatura precisa do SDK e do `hvigorw` mesmo no modo `auto`. `go tool nsgo doctor`, executado no diretório do aplicativo, verifica a configuração de assinatura e o nome do pacote do perfil sem senhas. `build -run` passa o HAP assinado ao `hdc`.
+Defina `NSGO_HARMONY_KEYSTORE_PASSWORD` e `NSGO_HARMONY_KEY_PASSWORD`. A assinatura precisa do SDK, do `hvigorw` e de Java. `nsgo doctor` verifica a configuração.

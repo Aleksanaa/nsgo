@@ -1,24 +1,99 @@
 ---
-title: Mini programmi e mini giochi
-description: Compilare app Go come mini programmi e mini giochi di WeChat, QQ, Alipay e Douyin, vederli in anteprima, caricarli e usare le API dei loro host.
+title: Miniprogrammi
+description: Esegui app Go come miniprogrammi di WeChat, QQ, Alipay e Douyin, e caricale.
 group: Compilazione e rilascio
-order: 39
+order: 89
 ---
 
+Sperimentale. Un'app Go, non un'app TSX, gira come miniprogramma. Per i giochi in tempo reale, compila un [minigioco](mini-games.md).
+
+## Eseguire
+
 ```sh
-go tool nsgo build -target miniprogram_wechat -run
-go tool nsgo dev -target miniprogram_alipay
+nsgo dev -target miniprogram_wechat
 ```
 
-Ogni target scrive un progetto per lo strumento di sviluppo della propria piattaforma, anche in `dist/releases/miniprogram/<platform>`, che `-run` e `dev` aprono; `dev` ricompila al salvataggio e lo strumento ricarica:
+Apre l'app nello strumento di sviluppo della piattaforma e la ricompila al salvataggio.
 
-| Target | Piattaforma | Strumento |
+| Target | Strumento di sviluppo |
+| --- | --- |
+| `miniprogram_wechat` | [WeChat DevTools](https://developers.weixin.qq.com/miniprogram/dev/devtools/download.html), con la porta di servizio attiva (Impostazioni → Sicurezza) |
+| `miniprogram_qq` | [Strumento di QQ](https://q.qq.com/wiki/tools/devtool/), macOS |
+| `miniprogram_alipay` | [Mini Program Studio](https://opendocs.alipay.com/mini/ide/download), macOS |
+| `miniprogram_douyin` | [Strumento di Douyin](https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/developer-instrument/download/developer-instrument-update-and-download), macOS |
+
+Indica l'AppID di ogni piattaforma in `nsgo.yaml`. Senza, WeChat mostra l'anteprima con un AppID ospite.
+
+```yaml
+miniprogram:
+  appid: { wechat: wx0123456789abcdef, douyin: tt0123456789abcdef }
+```
+
+## Limiti
+
+- **2 MB.** L'app compressa deve stare in 2 MB. Poche schermate con `base` ci stanno, come [`examples/gallery-miniprogram`](https://github.com/nsgo-dev/nsgo/tree/main/examples/gallery-miniprogram); le app che usano `ui` non ancora. `build` ti avvisa.
+- **Non disponibili**: viste web, componenti nativi personalizzati, shader e `gpu`.
+- **Canvas**: QQ, Alipay e Douyin inviano un canvas come immagine a ogni modifica, quindi l'animazione scatta. WeChat disegna i canvas animati dal vivo.
+- **Testato solo su WeChat.** Su Alipay, tornare indietro, i keyframe e l'altezza della tastiera non funzionano ancora.
+
+## Buono a sapersi
+
+- La barra di navigazione della piattaforma mostra il titolo dell'app. `miniprogram.custom_navigation: true` lascia all'app l'intera pagina.
+- Alipay e le versioni vecchie di Douyin non hanno una sorgente casuale sicura, quindi lì `Env.HasSecureRandom()` è false. Genera chiavi e token sul tuo server.
+- Per `Speak` su WeChat, abilita il plugin WechatSI (`wx069ba97219f66d99`) nella console MP e imposta `miniprogram.wechat_speech_plugin: "0.3.5"`.
+
+## Anteprima e caricamento
+
+Solo WeChat e Douyin, per miniprogrammi e [minigiochi](mini-games.md). Compila prima:
+
+```sh
+nsgo build -target miniprogram_wechat
+nsgo publish miniprogram -target miniprogram_wechat -check           # can this machine upload?
+nsgo publish miniprogram -target miniprogram_wechat -preview qr.png  # a preview QR code
+nsgo publish miniprogram -target miniprogram_wechat -version 1.2.0 -desc "New screens"  # upload for review
+```
+
+Installa lo strumento della piattaforma e accedi una volta:
+
+| Piattaforma | Installare | Accedere |
 | --- | --- | --- |
-| `miniprogram_wechat` | WeChat | [WeChat DevTools](https://developers.weixin.qq.com/miniprogram/dev/devtools/download.html), con la porta di servizio attiva (Settings, Security) |
-| `miniprogram_qq` | QQ | [Strumento di sviluppo QQ](https://q.qq.com/wiki/tools/devtool/), su macOS |
-| `miniprogram_alipay` | Alipay | [Mini Program Studio di Alipay](https://opendocs.alipay.com/mini/ide/download), su macOS |
-| `miniprogram_douyin` | Douyin e le altre app di ByteDance | [Strumento di sviluppo Douyin](https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/developer-instrument/download/developer-instrument-update-and-download), su macOS |
+| WeChat | `npm i -g miniprogram-ci` | Imposta `NSGO_MINIPROGRAM_UPLOAD_KEY` con la chiave di caricamento del codice (console MP → Impostazioni di sviluppo) |
+| WeChat, senza chiave | — | Accedi a WeChat DevTools |
+| Miniprogrammi Douyin | `npm i -g tt-ide-cli` | `tma login` |
+| Minigiochi Douyin | `npm i -g tt-minigame-ide-cli` | `tmg login` |
 
-`miniprogram.appid` fornisce l'AppID del mini program su ciascuna piattaforma (`wechat`, `qq`, `alipay`, `douyin`); senza di esso, WeChat DevTools lo visualizza in anteprima con il proprio AppID turistico e gli altri strumenti ne richiedono uno. Su WeChat, `-run` e ogni ricompilazione `dev` chiudono e riaprono automaticamente il progetto tramite la CLI, così DevTools compila i file aggiornati. Questo comportamento è stato verificato con DevTools 2.01.2510290. La barra di navigazione della piattaforma mostra il titolo dell'app; con `custom_navigation`, l'app riempie la pagina e la sua area sicura la mantiene libera dal pulsante di menu. L'app legge il sistema operativo del telefono con `Env.Simulated` impostato su true, come sul web con `--nsgo-os`: le pagine di uno stack mostrano il proprio `Header`, poiché nessun header di sistema lo sostituisce. QQ, Alipay e Douyin non sono ancora stati provati nei rispettivi strumenti, e Alipay non gestisce ancora il ritorno indietro tramite l'app, i keyframe o l'altezza della tastiera.
+L'AppID viene da `nsgo.yaml`; `NSGO_MINIPROGRAM_APP_ID` lo sostituisce. Se WeChat rifiuta l'IP di questa macchina, l'errore indica l'indirizzo da aggiungere all'elenco consentito della chiave.
 
-I mini program sono sperimentali. Un mini program esegue soltanto app Go, e le piattaforme limitano a 2 MB il modulo compresso dell'app: un'app di poche schermate su `base` rientra nel limite, come fa `examples/gallery-miniprogram`, una basata sui controlli di `ui` non ancora, e `build` segnala quando non ci sta. Lì gli shader non disegnano nulla, e viste web, video, componenti nativi e file di font dell'app non sono ancora mostrati.
+## API host di miniprogrammi e minigiochi
+
+Il package `miniprogram` raggiunge ciò che WeChat e Douyin offrono per condivisione, annunci, pagamenti, messaggi in abbonamento, classifica degli amici e pulsante del club di gioco. Altrove, le sue chiamate restituiscono `miniprogram.ErrUnsupported`.
+
+```go
+miniprogram.OnShareRequest(cx, func() miniprogram.ShareCard {
+	return miniprogram.ShareCard{Title: "Beat level " + level.Get(), Query: "level=" + level.Get()}
+})
+
+ad := miniprogram.NewRewardedAd(cx, "adunit-0123456789")
+ad.OnClose(func(completed bool) {
+	if completed {
+		coins.Set(coins.Get() + 10)
+	}
+})
+ad.Show(nil)
+```
+
+| API | Minigioco WeChat | Miniprogramma WeChat | Minigioco Douyin | Miniprogramma Douyin |
+| --- | --- | --- | --- | --- |
+| `LaunchOptions`, `OnShow`, `OnShareRequest`, `ShowShareMenu` | ✓ | ✓ | ✓ | ✓ |
+| `Share` | ✓ | | ✓ | |
+| `ShareTicketInfo` | ✓ | ✓ | | |
+| `SetCloudStorage`, `ShowRanking` | ✓ | | ✓ | |
+| `NewRewardedAd`, `NewInterstitialAd` | ✓ | ✓ | ✓ | |
+| `NewBannerAd` | ✓ | | ✓ | |
+| `RequestPayment`, `RequestSubscribeMessage` | ✓ | ✓ | ✓ | |
+| `NewGameClubButton` | ✓ | | | |
+
+- **Condivisione**: il menu di condivisione condivide la scheda che restituisce `OnShareRequest`, e la scheda apre l'app con la sua `Query`, che leggono `LaunchOptions` e `OnShow`.
+- **Pagamenti**: il server dell'app firma i campi di `RequestPayment`. Conferma ogni ordine sul server prima di consegnarlo.
+- **Classifica degli amici**: vedi i [minigiochi](mini-games.md#classifica-degli-amici).
+- **Verificare la piattaforma**: `miniprogram.Current()` dice se l'app gira come miniprogramma o minigioco, e su quale piattaforma. Usalo per nascondere ciò che la revisione rifiuta, come i link fuori dall'app.

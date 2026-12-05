@@ -1,11 +1,11 @@
 ---
 title: Menu
-description: Un menu depuis un déclencheur, un menu contextuel et leurs éléments.
+description: Menus, menus contextuels et leurs éléments.
 group: Composants
-order: 62
+order: 52
 ---
 
-`ui.Menu` ouvre des `ui.MenuItem` depuis un bouton : à côté de celui-ci, ou sous forme de feuille depuis le bas avec `Presentation: base.PresentSheet`, quel que soit l’appareil. `ui.ContextMenu` ouvre les mêmes éléments à la position du pointeur.
+`ui.Menu` ouvre des éléments depuis un bouton. `Presentation: base.PresentSheet` les ouvre dans une feuille depuis le bas.
 
 ```go preview=menu/basic height=280
 ui.Menu{Trigger: ui.Button{Text: "Actions", Variant: ui.ButtonSecondary}, Children: []core.Node{
@@ -16,11 +16,13 @@ ui.Menu{Trigger: ui.Button{Text: "Actions", Variant: ui.ButtonSecondary}, Childr
 }}
 ```
 
-Le menu s’ouvre et se ferme lui-même ; `Open` et `OnOpenChange` permettent à l’application d’en garder le contrôle. `Trigger` définit l’apparence et le contenu du bouton, et le menu intercepte ses appuis. Une fenêtre contextuelle ne dépasse jamais l’espace disponible à côté de son déclencheur : elle s’ouvre du côté où elle tient en entier et ses éléments défilent au-delà de cet espace, ou au-delà de `MaxHeight`.
+Le menu s'ouvre et se ferme seul ; `Open` et `OnOpenChange` permettent à l'application de le contrôler.
 
 ## Éléments
 
-Un `ui.MenuItem` affiche `Text`, une `Icon` facultative et un `Shortcut` (`"mod+c"`, formaté selon les conventions de la plateforme dans une fenêtre contextuelle), et signale `OnSelect` en fermant le menu sauf si `NoCloseOnSelect` est défini. `Disabled` le désactive, `Checked` affiche une coche à côté, et `Variant: ui.MenuItemDanger` indique une action destructive. `ui.MenuLabel` intitule un groupe et `ui.MenuSeparator` les sépare. Un `ui.Submenu` contient d’autres éléments et s’ouvre à côté de l’élément ou, dans une feuille, à la place des éléments qui l’entourent.
+- `ui.MenuItem` : `Text`, `Icon`, `Shortcut` et `OnSelect`. `Checked` affiche une coche ; `Disabled` le désactive ; `ui.MenuItemDanger` le marque comme destructif.
+- `ui.MenuLabel` titre un groupe ; `ui.MenuSeparator` sépare les groupes.
+- `ui.Submenu` contient d'autres éléments.
 
 ```go preview=menu/checked height=320
 ui.Menu{Trigger: ui.Button{Text: "View", Variant: ui.ButtonGhost}, Children: []core.Node{
@@ -37,7 +39,7 @@ ui.Menu{Trigger: ui.Button{Text: "View", Variant: ui.ButtonGhost}, Children: []c
 
 ## Menus contextuels
 
-`ui.ContextMenu` ouvre ses éléments lors d’un clic secondaire, ou d’un appui long sur écran tactile, à l’emplacement du pointeur au-dessus de son `Trigger`.
+`ui.ContextMenu` ouvre des éléments au clic droit, ou à l'appui long sur écran tactile :
 
 ```go preview=menu/context height=220
 ui.ContextMenu{Trigger: fileRow, Children: []core.Node{
@@ -46,22 +48,8 @@ ui.ContextMenu{Trigger: fileRow, Children: []core.Node{
 }}
 ```
 
-## Comportement
+## Clavier
 
-Échap, le bouton retour et un appui à l’extérieur ferment un menu. Le menu est une fenêtre contextuelle positionnée selon `Placement` et `Align`, ou une feuille depuis le bas lorsqu’il est présenté ainsi. Sur ordinateur, Bas, Haut, Début, Fin, Page suivante et Page précédente parcourent les éléments actifs, en commençant par celui sous le pointeur, Droite ouvre un sous-menu et Gauche le ferme, et Entrée sélectionne. Un menu ouvert au clavier donne le focus à son premier élément, et le focus revient sur le déclencheur à la fermeture du menu.
+Échap ou un appui à l'extérieur ferme un menu. Les flèches parcourent les éléments, Droite ouvre un sous-menu, et Entrée choisit.
 
-## Accessibilité
-
-Le menu signale `RoleMenu` et chaque élément `RoleMenuItem`. `Label` nomme le déclencheur lorsque son contenu ne le fait pas. Un lecteur d’écran lit le texte d’un élément et indique s’il est désactivé.
-
-## Plateformes
-
-Le déclencheur et les éléments appartiennent à l’application ; la feuille, la fenêtre contextuelle, le focus, Échap et le bouton retour relèvent de la plateforme. C’est l’application qui choisit la fenêtre contextuelle ou la feuille ; NSGo n’impose ni l’une ni l’autre selon l’appareil.
-
-## Voir aussi
-
-- [Sélecteur](select.md) : une valeur issue d’une liste.
-- [Boîte de dialogue](dialog.md) : une surface modale.
-- [Onglets](tabs.md) : des sections affichées simultanément.
-- Les pages Menu, ContextMenu et Command de la galerie.
-- [Composants sans style](../authoring/base.md#menu) : `base.Menu`, pour un menu avec votre propre apparence.
+Besoin de votre propre apparence ? Utilisez [`base.Menu`](../authoring/base.md#menu).

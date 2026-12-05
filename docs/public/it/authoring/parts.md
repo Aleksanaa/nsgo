@@ -1,15 +1,15 @@
 ---
 title: Parti e stati
-description: Non conservare stato posseduto dall'app, stilizza ogni parte e comunica alla tecnologia assistiva cos'è il componente.
+description: Non tenere stato che appartiene all'app, dai stile a ogni parte e di' alle tecnologie assistive cos'è il componente.
 group: Scrivere componenti
 order: 101
 ---
 
-Un componente senza stile decide come si comporta un controllo e lascia a chi lo usa la scelta di come appare. Questa pagina costruisce `Toggle`, una pillola accesa o spenta, nello stesso modo in cui `base` costruisce i propri controlli.
+Questa pagina costruisce `Toggle`, una pillola accesa o spenta, come `base` costruisce i suoi controlli.
 
 ## Valori controllati
 
-Un controllo non conserva alcun valore posseduto dall'app: l'app lo passa come funzione e lo imposta tramite un callback. Il componente lo legge nel punto in cui viene mostrato, così solo quella parte si aggiorna quando cambia.
+Un controllo non tiene alcun valore dell'app: l'app lo passa come funzione e lo imposta in un callback.
 
 ```go
 // Toggle is a pill that is on or off. Its parts are the pill and a dot
@@ -31,13 +31,11 @@ type Toggle struct {
 }
 ```
 
-Un'app mantiene il valore in un segnale: `chips.Toggle{On: bold.Get, OnChange: bold.Set, Label: "Bold"}`.
+Un'app tiene il valore in un segnale: `chips.Toggle{On: bold.Get, OnChange: bold.Set, Label: "Bold"}`.
 
 ## Parti
 
-Ogni parte disegnata da un componente accetta una `Class`, uno `Style` e una `StyleFunc`, nominati in base alla parte (`DotClass`, `DotStyle`, `DotStyleFunc`). `Style` è fisso, `StyleFunc` segue i segnali che legge e la classe si applica sotto entrambi, così un'app può usare ciò che preferisce scrivere.
-
-Una parte riceve lo stato del controllo tramite `PartStates` anziché dichiararne uno proprio, così le classi `checked:` e gli stili `Checked` si applicano a essa mentre la tecnologia assistiva vede un unico controllo:
+Ogni parte accetta un `Class`, uno `Style` e una `StyleFunc`, con il suo nome (`DotClass`, `DotStyle`, `DotStyleFunc`). Una parte riceve lo stato del controllo tramite `PartStates`, così le classi `checked:` si applicano a essa mentre gli screen reader vedono un solo controllo:
 
 ```go
 func (t Toggle) Render(*core.Scope) core.Node {
@@ -58,7 +56,7 @@ func (t Toggle) Render(*core.Scope) core.Node {
 }
 ```
 
-Un'app lo stilizza usando solo le classi:
+Un'app può dargli stile solo con le classi:
 
 ```go
 chips.Toggle{
@@ -69,12 +67,10 @@ chips.Toggle{
 }
 ```
 
-Analogamente, `PartStates.Invalid` applica le classi `aria-invalid:` e `Style.AriaInvalid` a una parte decorativa, inclusi gli stili `group-aria-invalid:` al suo interno, senza segnalare un altro controllo non valido. Imposta `Invalid` sul controllo effettivo o sull'input nativo affinché la tecnologia assistiva riceva il suo stato di validazione.
-
 ## Accessibilità
 
-La radice di un controllo dichiara ciò che è: un `Role`, una `Label` quando il suo testo non lo esprime, un `Hint` per ciò che fa l'attivazione, e `Checked`, `Selected`, `Disabled`, `Invalid` o `Expanded` a seconda dei casi. Le sue parti restano silenziose. Un controllo che si sposta tra gli elementi con le frecce è un singolo punto di tabulazione, proprio come un elenco di schede. [Accessibilità](../accessibility.md) elenca i ruoli e le azioni.
+La radice del controllo dice cos'è: un `Role`, una `Label`, un `Hint`, e `Checked`, `Selected`, `Disabled`, `Invalid` o `Expanded`. Le sue parti tacciono. Un controllo percorso con le frecce è una sola fermata del Tab. Vedi [Accessibilità](../accessibility.md).
 
 ## Cosa inoltrare
 
-Un componente la cui radice è una vista propria accetta `OnLayout`, `Tooltip` e `TestID` di quella vista e li inoltra, così le app possono misurarlo, spiegarlo e testarlo come qualsiasi altra vista. I callback sono opzionali: un `OnChange` nullo crea un controllo che mostra un valore senza modificarlo.
+Inoltra `OnLayout`, `Tooltip` e `TestID` alla vista radice, così le app possono misurarlo, spiegarlo e testarlo. Lascia i callback facoltativi: con `OnChange` nil, mostra un valore senza cambiarlo.

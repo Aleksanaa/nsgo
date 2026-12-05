@@ -1,26 +1,23 @@
 ---
 title: "Exemplo: um app de tarefas"
-description: Crie passo a passo um pequeno app de tarefas, com signals, uma lista e um teste.
+description: Construa um pequeno app de tarefas com sinais, uma lista e um teste.
 group: Primeiros passos
 order: 11
 ---
 
-Este tutorial cria um pequeno app de tarefas: adicione itens, marque-os como concluídos e exclua-os. Leva cerca de dez minutos e pressupõe a [configuração](../getting-started.md).
+Construa um app de tarefas: adicionar itens, marcá-los como feitos, excluí-los. Cerca de dez minutos, depois da [configuração](../getting-started.md).
 
-## Crie o app
+## Criar o app
 
 ```sh
-mkdir todo && cd todo
-go mod init example.com/todo
-go get github.com/nsgo-dev/nsgo
-go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo
-go tool nsgo init
-go tool nsgo dev
+nsgo init -module example.com/todo todo
+cd todo
+nsgo dev
 ```
 
-## Construa o app de tarefas
+## Escrever o app
 
-O app gerado é um contador. Substitua todo o conteúdo de `app.go` por este app:
+Substitua `app.go` por:
 
 ```go program height=480
 package main
@@ -141,25 +138,20 @@ func Root(cx *core.Scope) core.Node {
 }
 ```
 
-Salve o arquivo e o app reinicia. Digite uma tarefa, pressione **Add** e marque-a como concluída.
+Salve, e o app reinicia. Digite uma tarefa, pressione **Add** e marque-a.
 
 ## Como funciona
 
-**O estado é feito de signals.** `items`, `draft` e `nextID` são signals. Um signal guarda um valor e rastreia o que o lê: quando `items` muda, apenas o texto e as linhas que o leem são atualizados. `core.NewSignal` compara valores com `==`, então uma slice usa `core.NewSignalFunc` sem função de igualdade.
+- **Sinais guardam o estado.** `items`, `draft` e `nextID` são sinais. Quando um muda, só o que o lê se atualiza. Uma slice precisa de `core.NewSignalFunc`, pois `core.NewSignal` compara com `==`.
+- **Atualizações criam uma nova slice.** `items.Update` retorna uma nova slice, e o `id` de cada tarefa é a `Key` da sua linha, para que as linhas fiquem com seus itens.
+- **Views se organizam em flexbox.** A `core.View` raiz preenche a janela com `FlexGrow: 1`; a linha de entrada define `Direction: core.Row`.
+- **O campo é controlado.** `draft.Get` é seu valor e `draft.Set` recebe cada mudança. `OnSubmit` adiciona a tarefa com Return.
+- **A lista só constrói as linhas visíveis.** `core.List` pede `Count` e constrói as linhas conforme elas entram na tela. `Empty` aparece quando não há nenhuma.
+- **`ui` dá a aparência.** Seus controles seguem o tema, claro ou escuro. `ui.ColorsOf(cx)` dá as mesmas cores para o que o app desenha por conta própria.
 
-**As atualizações substituem a slice.** `items.Update` retorna uma nova slice, então a identidade da lista e as chaves das linhas decidem o que permanece na tela. `nextID` dá um ID a cada tarefa, e o `Key` de `core.List` o usa; sem uma chave estável, as linhas reaproveitariam suas células para outros itens.
+## Testar
 
-**A tela é uma árvore de caixas.** `Root` retorna um `core.View` com padding, um espaçamento e as margens da área segura. `FlexGrow: 1` e `FlexShrink: core.Shrink(1)` fazem com que ele preencha a janela e nada além disso, de modo que uma lista longa rola dentro dele em vez de esticá-lo além da borda da janela. A linha de entrada define `Direction: core.Row`; todo o resto usa a coluna padrão.
-
-**A entrada é controlada.** `draft.Get` é o valor do campo e `draft.Set` recebe cada alteração. `OnSubmit` adiciona uma tarefa quando Return é pressionado, e `add` limpa o rascunho, de modo que o campo se esvazia sozinho.
-
-**A lista só constrói o que aparece.** `core.List` pede `Count` linhas e constrói uma linha apenas quando ela se aproxima da tela. `Empty` aparece enquanto não há itens, e a caixa de seleção e o botão de excluir de cada linha carregam o ID de sua tarefa, de modo que um toque ainda encontra o item certo depois que a lista muda.
-
-**A aparência é a do `ui`.** `ui.Text`, `ui.Input`, `ui.Button`, `ui.Checkbox` e `ui.IconButton` obtêm suas cores do tema e seguem o modo claro e o escuro automaticamente. `ui.ColorsOf(cx)` fornece as cores para as partes que o próprio app desenha, e um `StyleFunc` acompanha uma troca de tema no lugar.
-
-## Teste
-
-O teste gerado pressiona o botão do contador, então substitua `app_test.go` por um teste do app de tarefas:
+Substitua `app_test.go` por:
 
 ```go
 package main
@@ -186,27 +178,22 @@ func TestAddCompleteAndDelete(t *testing.T) {
 }
 ```
 
-O teste inicia o app sem interface gráfica, encontra elementos pelo texto ou pelo ID de teste e age como um usuário agiria. Execute-o com:
-
 ```sh
-go tool nsgo test
+nsgo test
 ```
 
-`TestMain` entrega a thread principal à plataforma quando os testes rodam em um alvo, e `go tool nsgo test -target ios_simulator` executa o mesmo teste no simulador com sua entrada nativa.
+O teste executa o app sem janela, encontra elementos por texto ou ID de teste e age como um usuário. `nsgo test -target ios_simulator` o executa no simulador.
 
-## Distribua
+## Lançar
 
 ```sh
-go tool nsgo build
+nsgo build
 ```
 
-`build` grava um pacote de release para cada alvo listado em `nsgo.yaml`, em `dist/<name>-<version>-<target>`: um `.app`, um `.ipa`, um `.apk`, os diretórios do Windows e do Linux, ou um site. Tudo o que é para distribuir também vai para `dist/releases`: a imagem de disco, o programa de instalação, os pacotes Debian e Arch, IPAs, APKs, o site, mini programas e scripts que instalam o app a partir das suas releases no GitHub. [Compilação e distribuição](../building/index.md) aborda instaladores, assinatura e notarização, publicação, ícones, widgets, App Clips e a App Store.
+Isso compila uma versão para cada alvo do `nsgo.yaml`, em `dist/`. Veja [Compilação](../building/index.md) para instaladores, assinatura e lojas.
 
 ## Próximos passos
 
-- [Exemplo: um app de notas](notes.md) e [Exemplo: repositórios populares do GitHub](repos.md): mais dois apps, passo a passo.
-- [Componentes e estado](../components.md): elementos, componentes, signals e regiões com mais profundidade.
-- [Layout](../layout.md) e [Estilos e temas](../styles.md): a estrutura e a aparência da tela.
-- [Listas e rolagem](../lists.md): listas longas, cabeçalhos fixos e carregamento de mais itens.
-- [Testes](../testing.md): encontre controles, pressione-os e capture telas.
-- [Incorporação](../embedding.md): coloque o app dentro de outro app.
+- [Um app de notas](notes.md) e [repositórios populares do GitHub](repos.md): mais dois apps.
+- [Componentes e estado](../components.md), [layout](../layout.md) e [estilos](../styles.md).
+- [Testes](../testing.md).

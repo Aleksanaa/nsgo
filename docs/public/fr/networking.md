@@ -1,15 +1,13 @@
 ---
 title: Réseau
-description: Suivre l’état du réseau, charger des données hors de la goroutine principale, découvrir des services locaux et télécharger en arrière-plan.
+description: Faire des requêtes, suivre l'état du réseau, découvrir des services locaux et télécharger en arrière-plan.
 group: Fonctionnalités plateforme
-order: 68
+order: 66
 ---
 
-`cx.Env().Network()` indique si le système dispose d’une route utilisable (`Online`) et s’il considère cette route comme facturée à l’usage ou coûteuse (`Expensive`). Les liaisons la suivent comme toute autre valeur d’environnement. `cx.OnNetworkChange(func(core.Network))` appelle le gestionnaire sur la goroutine du moteur à chaque changement, tant que sa portée existe. La route du système ne dit rien de la réponse d’un serveur particulier. Une cible qui ne peut pas signaler la connectivité est par défaut en ligne, et un coût inconnu vaut par défaut false.
+## Requêtes
 
-Définissez `core.Environment{Network: &core.Network{Online: false}}` via `nsgotest.Environment` ou `App.SetEnvironment` pour tester le comportement hors ligne.
-
-Le propre `net/http` de Go effectue les requêtes sur toutes les cibles, avec les réglages TLS et proxy du système. Les signaux appartiennent à la goroutine du moteur, de sorte qu’une réponse venue d’une autre goroutine les atteint via `cx.Post`.
+Le `net/http` de Go fonctionne sur chaque cible. Les signaux appartiennent à la goroutine du moteur, rendez donc les résultats avec `cx.Post` :
 
 ```go
 go func() {
@@ -28,9 +26,7 @@ go func() {
 }()
 ```
 
-`cx.Post` exécute sa fonction sur la goroutine du graphe, où les signaux peuvent être définis. Sur Android, le manifeste demande l’autorisation internet, et les téléchargements d’images se mettent eux-mêmes en cache sur le disque.
-
-`core.NewResource` fait de même pour une valeur chargée depuis une source. Sa fonction de récupération s’exécute sur une goroutine qui lui est propre et recharge lorsque la source change :
+`core.NewResource` le fait pour vous : il charge sur sa propre goroutine, recharge quand sa source change et annule une requête périmée :
 
 ```go
 items := core.NewResource(cx, func() (string, bool) { return query.Get(), query.Get() != "" },
@@ -52,9 +48,10 @@ items := core.NewResource(cx, func() (string, bool) { return query.Get(), query.
 	})
 ```
 
-`items.Get()`, `items.Err()` et `items.Loading()` sont des signaux que suivent les liaisons. Une nouvelle requête annule via `ctx` la requête encore en cours, de sorte qu’une réponse tardive ne remplace jamais une plus récente. `items.Refetch()` réessaie en conservant la dernière liste pendant le chargement, et `items.Mutate` définit immédiatement une valeur pour une mise à jour optimiste.
+- `items.Get()`, `items.Err()` et `items.Loading()` suivent le chargement.
+- `items.Refetch()` réessaie ; `items.Mutate` fixe une valeur tout de suite, pour les mises à jour optimistes.
 
-`core.Suspense` affiche un contenu de remplacement pendant que les ressources que lit son contenu chargent leur première valeur, de sorte qu’un écran n’a besoin d’aucun indicateur de chargement propre :
+`core.Suspense` affiche un repli jusqu'à ce que les ressources à l'intérieur soient chargées :
 
 ```go
 core.Suspense{
@@ -63,13 +60,15 @@ core.Suspense{
 }
 ```
 
-Le contenu reste monté mais masqué pendant qu’il attend, de sorte qu’il s’affiche immédiatement à l’arrivée des valeurs. Un rechargement le laisse affiché avec la dernière valeur.
+## État du réseau
 
-## Découvrir les services locaux
+`cx.Env().Network()` dit si l'appareil est `Online` et si la connexion est `Expensive`. `cx.OnNetworkChange` entend les changements. Être en ligne ne garantit pas qu'un serveur donné réponde.
 
-Sur macOS, iOS, Android, Windows et Linux, `cx.AdvertiseService` publie un port d’écoute et des attributs TXT. `cx.BrowseServices` signale les services résolus avec leur hôte, leur port et leurs attributs TXT. `Host` peut être un nom d’hôte DNS ou une adresse IP. Lorsqu’un service disparaît, le rappel le reçoit à nouveau avec `Removed` défini. Vérifiez `cx.Env().CanDiscoverServices()` pour la prise en charge par la plateforme. Les deux appels renvoient une fonction d’arrêt et prennent fin lorsque leur portée est libérée. Une erreur de la plateforme est signalée de manière asynchrone sur la goroutine du moteur. Linux utilise Avahi et signale une erreur si le démon n’est pas disponible.
+## Découvrir des services locaux
 
-Pour Bonjour sur les plateformes Apple, déclarez les types de services et expliquez l’accès au réseau local dans `nsgo.yaml`. Le système gère la demande d’autorisation et mémorise le choix de l’utilisateur.
+`cx.AdvertiseService` publie un service sur le réseau local, et `cx.BrowseServices` les trouve, avec Bonjour, le NSD d'Android ou Avahi. `cx.Env().CanDiscoverServices()` dit si cela fonctionne.
+
+Sur les plateformes Apple, déclarez les types de service et expliquez l'accès au réseau local :
 
 ```yaml
 apple:
@@ -79,13 +78,9 @@ apple:
       - _example._tcp
 ```
 
-Android utilise `NsdManager`. Android 12 et versions antérieures, ainsi qu’Android 13 avant T Extensions 7, exigent `CHANGE_WIFI_MULTICAST_STATE` pour la découverte en Wi-Fi. Les builds autonomes déclarent cette autorisation. Si vous intégrez NSGo dans un hôte Android, ajoutez-la au manifeste de l’hôte pour ces appareils. Les valeurs TXT annoncées doivent être en UTF-8 valide sur les appareils dépourvus de l’API TXT brute d’Android (API 37 ou T Extensions 22). La découverte préserve les valeurs TXT brutes. Si un hôte Android cible l’API 37 ou supérieure, il doit déclarer et demander `ACCESS_LOCAL_NETWORK` sur Android 17 ou version ultérieure.
-
-Utilisez `nsgotest.LocalServices` pour fournir les résultats de découverte dans un test sans interface.
-
 ## Téléchargements en arrière-plan
 
-Utilisez `cx.Download` et `cx.OnDownloadUpdate` dans les applications iOS et macOS autonomes, et sur Android. Les vues Apple intégrées n’ont pas d’hôte de transfert. Les applications Android activent `android.background_downloads: true` dans `nsgo.yaml`. Démarrez un téléchargement à partir d’une action de l’utilisateur pendant que l’application est visible. Utilisez une destination absolue dont le répertoire parent existe et dans lequel l’application peut écrire.
+`cx.Download` continue de télécharger quand l'application est en arrière-plan, sur iOS, macOS et Android. Lancez-le depuis une action de l'utilisateur ; Android demande aussi `android.background_downloads: true`.
 
 ```go
 cx.OnDownloadUpdate(func(p core.DownloadProgress) {
@@ -96,9 +91,9 @@ task, err := cx.Download(core.DownloadRequest{URL: url}, path, core.DownloadOpti
 })
 ```
 
-Le transfert utilise GET et accepte des en-têtes de requête facultatifs. Il utilise le magasin de confiance HTTPS normal, sauf si `CertificatePEM` épingle le certificat feuille du serveur. L’épinglage exige aussi un nom d’hôte correspondant et un certificat valide. Utilisez l’URL finale, car le service exige une réponse réussie de cette URL.
-
-Sur Apple, un certificat auto-signé sur un nom d’hôte public nécessite une exception App Transport Security pour cet hôte dans `apple.info`. Le transfert vérifie tout de même l’épinglage exact de son certificat, le nom d’hôte et la validité. Une connexion à un NAS local nécessite aussi une `NSLocalNetworkUsageDescription` expliquant l’accès, et les hôtes non qualifiés ou en `.local` utilisent `NSAllowsLocalNetworking`. [Les réglages ATS d’Apple](https://developer.apple.com/documentation/security/preventing-insecure-network-connections)
+- `OnDownloadUpdate` rapporte la progression ; réenregistrez-le au lancement pour voir les transferts qui ont continué.
+- `task.Pause()`, `Resume()` et `Cancel()` le contrôlent.
+- `CertificatePEM` épingle le certificat d'un serveur, comme celui d'un NAS domestique. Un certificat autosigné demande aussi une exception App Transport Security sur les plateformes Apple :
 
 ```yaml
 apple:
@@ -109,8 +104,33 @@ apple:
           NSExceptionAllowsInsecureHTTPLoads: true
 ```
 
-Le service de premier plan Android continue après que l’activité a quitté l’écran. Il publie une notification de progression, soumise à l’autorisation de notification d’Android. La progression utilise des nombres d’octets et définit `Total` à -1 tant qu’il est inconnu. Un succès remplace atomiquement la destination. `task.Pause()` conserve le fichier partiel, `task.Resume()` utilise une plage HTTP lorsque le serveur fournit un validateur, et `task.Cancel()` supprime le fichier partiel.
+## Maintien dataSync sur Android
 
-iOS utilise une URLSession d’arrière-plan du système qui poursuit les transferts pendant que l’application est suspendue. L’application reconnecte sa session au lancement et publie les fichiers avant d’accuser réception de la fin en arrière-plan. Sur macOS, les transferts s’exécutent dans le processus. Les plateformes Apple utilisent les données de reprise natives pour les téléchargements en pause et conservent les métadonnées des requêtes dans le stockage privé de l’application jusqu’à ce qu’un résultat final soit enregistré. Avec un serveur qui ne peut pas reprendre, le transfert recommence.
+Une application avec son propre code de transfert peut empêcher Android de l'arrêter en arrière-plan avec `mobile.StartDataSync`. Activez d'abord `android.data_sync: true`.
 
-Enregistrez à nouveau `OnDownloadUpdate` au démarrage de l’application pour voir les tâches actives et les résultats enregistrés. Utilisez `p.Task.Forget()` après avoir traité un résultat final. Android peut arrêter le service, par exemple lorsque le temps de transfert au premier plan expire. L’application reçoit alors `DownloadInterrupted`. Sur Windows, Linux, tvOS, watchOS et le web, `Download` renvoie `ErrDownloadUnavailable`.
+```go
+ds, err := mobile.StartDataSync(mobile.DataSyncOptions{
+	Notification: mobile.DataSyncNotification{
+		Title:         "Syncing files",
+		Body:          "Preparing transfer...",
+		Indeterminate: true,
+	},
+	OnTimeout: func() {
+		flushTransferCheckpoints()
+	},
+})
+if err != nil {
+	// mobile.ErrDataSyncNotAllowed when started outside an eligible foreground state;
+	// mobile.ErrDataSyncUnavailable when android.data_sync is not enabled.
+	return err
+}
+defer ds.Stop()
+ds.Update(mobile.DataSyncNotification{
+	Title:   "Syncing files",
+	Body:    "archive.zip",
+	Current: sentBytes,
+	Total:   totalBytes,
+})
+```
+
+Chaque transfert peut démarrer sa propre session ; elles partagent une notification jusqu'à l'arrêt de la dernière. Ailleurs, cela ne fait rien.

@@ -1,26 +1,23 @@
 ---
 title: "Exemple : une application de tâches"
-description: Construisez étape par étape une petite application de tâches, avec des signaux, une liste et un test.
+description: Construire une petite application de tâches avec des signaux, une liste et un test.
 group: Démarrer
 order: 11
 ---
 
-Ce tutoriel construit une petite application de tâches : ajouter des éléments, les cocher et les supprimer. Il dure une dizaine de minutes et suppose que l’[installation](../getting-started.md) est effectuée.
+Construisez une application de tâches : ajouter des éléments, les cocher, les supprimer. Une dizaine de minutes, après l'[installation](../getting-started.md).
 
-## Créer l’application
+## Créer l'application
 
 ```sh
-mkdir todo && cd todo
-go mod init example.com/todo
-go get github.com/nsgo-dev/nsgo
-go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo
-go tool nsgo init
-go tool nsgo dev
+nsgo init -module example.com/todo todo
+cd todo
+nsgo dev
 ```
 
-## Construire l’application de tâches
+## Écrire l'application
 
-L’application générée est un compteur. Remplacez tout le contenu de `app.go` par cette application :
+Remplacez `app.go` par :
 
 ```go program height=480
 package main
@@ -141,25 +138,20 @@ func Root(cx *core.Scope) core.Node {
 }
 ```
 
-Enregistrez le fichier et l’application redémarre. Saisissez une tâche, appuyez sur **Add** et cochez-la.
+Enregistrez, et l'application redémarre. Tapez une tâche, appuyez sur **Add** et cochez-la.
 
-## Fonctionnement
+## Comment ça marche
 
-**L’état repose sur des signaux.** `items`, `draft` et `nextID` sont des signaux. Un signal contient une valeur et suit ce qui la lit : lorsque `items` change, seuls le texte et les lignes qui le lisent sont mis à jour. `core.NewSignal` compare les valeurs avec `==`, donc une tranche utilise `core.NewSignalFunc` sans fonction d’égalité.
-
-**Les mises à jour remplacent la tranche.** `items.Update` retourne une nouvelle tranche, de sorte que l’identité de la liste et les clés de ligne décident de ce qui reste à l’écran. `nextID` attribue un identifiant à chaque tâche, et `Key` de `core.List` l’utilise ; sans clé stable, les lignes réutiliseraient leurs cellules pour d’autres éléments.
-
-**L’écran est un arbre de boîtes.** `Root` retourne une `core.View` avec du remplissage interne, un espacement et les marges de la zone de sécurité. `FlexGrow: 1` et `FlexShrink: core.Shrink(1)` lui font remplir la fenêtre sans la dépasser, afin qu’une longue liste défile à l’intérieur au lieu de l’étirer au-delà du bord de la fenêtre. La ligne de saisie définit `Direction: core.Row` ; tout le reste utilise la disposition en colonne par défaut.
-
-**Le champ de saisie est contrôlé.** `draft.Get` est la valeur du champ et `draft.Set` reçoit chaque modification. `OnSubmit` ajoute une tâche lorsque la touche Entrée est pressée, et `add` efface le brouillon, de sorte que le champ se vide de lui-même.
-
-**La liste ne construit que ce qui est affiché.** `core.List` demande `Count` lignes et ne construit une ligne que lorsqu’elle approche de l’écran. `Empty` s’affiche tant qu’il n’y a aucun élément, et la case à cocher ainsi que le bouton de suppression de chaque ligne portent l’identifiant de leur tâche, de sorte qu’un appui retrouve toujours le bon élément après une modification de la liste.
-
-**L’apparence est celle d’`ui`.** `ui.Text`, `ui.Input`, `ui.Button`, `ui.Checkbox` et `ui.IconButton` tirent leurs couleurs du thème et suivent automatiquement les modes clair et sombre. `ui.ColorsOf(cx)` fournit les couleurs pour les éléments que l’application dessine elle-même, et une `StyleFunc` suit sur place un changement de thème.
+- **Les signaux gardent l'état.** `items`, `draft` et `nextID` sont des signaux. Quand l'un change, seul ce qui le lit se met à jour. Une slice demande `core.NewSignalFunc`, car `core.NewSignal` compare avec `==`.
+- **Les mises à jour créent une nouvelle slice.** `items.Update` renvoie une nouvelle slice, et l'`id` de chaque tâche est la `Key` de sa ligne, pour que les lignes restent avec leurs éléments.
+- **Les vues se disposent en flexbox.** La `core.View` racine remplit la fenêtre avec `FlexGrow: 1` ; la ligne de saisie fixe `Direction: core.Row`.
+- **Le champ est contrôlé.** `draft.Get` est sa valeur et `draft.Set` reçoit chaque changement. `OnSubmit` ajoute la tâche avec Entrée.
+- **La liste ne construit que les lignes visibles.** `core.List` demande `Count` et construit les lignes à mesure qu'elles défilent. `Empty` s'affiche quand il n'y en a aucune.
+- **`ui` donne l'apparence.** Ses contrôles suivent le thème, clair ou sombre. `ui.ColorsOf(cx)` donne les mêmes couleurs pour ce que l'application dessine elle-même.
 
 ## La tester
 
-Le test généré appuie sur le bouton du compteur ; remplacez donc `app_test.go` par un test de l’application de tâches :
+Remplacez `app_test.go` par :
 
 ```go
 package main
@@ -186,27 +178,22 @@ func TestAddCompleteAndDelete(t *testing.T) {
 }
 ```
 
-Le test démarre l’application sans interface graphique, recherche les éléments par leur texte ou leur identifiant de test et agit comme le ferait un utilisateur. Exécutez-le avec :
-
 ```sh
-go tool nsgo test
+nsgo test
 ```
 
-`TestMain` confie le thread principal à la plateforme lorsque les tests s’exécutent sur une cible, et `go tool nsgo test -target ios_simulator` exécute le même test dans le simulateur avec sa saisie native.
+Le test lance l'application sans fenêtre, trouve les éléments par texte ou identifiant de test, et agit comme un utilisateur. `nsgo test -target ios_simulator` le lance dans le simulateur.
 
-## La livrer
+## La publier
 
 ```sh
-go tool nsgo build
+nsgo build
 ```
 
-`build` écrit un paquet de distribution pour chaque cible répertoriée dans `nsgo.yaml`, dans `dist/<name>-<version>-<target>` : un `.app`, un `.ipa`, un `.apk`, les répertoires Windows et Linux ou un site web. Tout ce qui est à distribuer atterrit également dans `dist/releases` : l’image disque, le programme d’installation, les paquets Debian et Arch, les IPA, les APK, le site, les mini-programmes et les scripts qui installent l’application depuis vos versions GitHub. [Compilation et distribution](../building/index.md) couvre les installateurs, la signature et la notarisation, la publication, les icônes, les widgets, les App Clips et l’App Store.
+Cela compile une version pour chaque cible de `nsgo.yaml`, dans `dist/`. Voir [Compilation](../building/index.md) pour les installeurs, la signature et les stores.
 
-## Suite
+## Ensuite
 
-- [Exemple : une application de notes](notes.md) et [Exemple : dépôts GitHub populaires](repos.md) : deux autres applications, étape par étape.
-- [Composants et état](../components.md) : éléments, composants, signaux et régions plus en détail.
-- [Mise en page](../layout.md) et [Styles et thèmes](../styles.md) : la structure et l’apparence de l’écran.
-- [Listes et défilement](../lists.md) : longues listes, en-têtes figés et chargement supplémentaire.
-- [Tests](../testing.md) : rechercher des contrôles, appuyer dessus et prendre des captures d’écran.
-- [Intégration](../embedding.md) : placer l’application dans une autre application.
+- [Une application de notes](notes.md) et [dépôts GitHub populaires](repos.md) : deux autres applications.
+- [Composants et état](../components.md), [mise en page](../layout.md) et [styles](../styles.md).
+- [Tests](../testing.md).

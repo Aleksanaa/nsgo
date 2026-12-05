@@ -1,21 +1,25 @@
 ---
 title: Yükleyiciler
-description: Masaüstü için disk görüntüleri, Windows kurulum programları ve Linux paketleri ile uygulamanın yanında dağıtılan komut satırı programları.
+description: Disk görüntüleri, Windows kurulumları ve Linux paketleri ile uygulamanın yanında dağıtılan komut satırı programları.
 group: Derleme ve yayınlama
-order: 33
+order: 83
 ---
 
-Masaüstü hedefleri için `build`, kullanıcıların uygulamayı kuracağı dosyaları her biri bir `.sha256` sağlama toplamıyla birlikte `dist/releases` içine yazar:
+## build ne yazar
 
-| Hedef | Yükleyici |
+Masaüstü hedefleri için `build`, `dist/releases` içine yükleyiciler yazar:
+
+| Sistem | Yükleyici |
 | --- | --- |
-| macOS | `<name>-<version>-macos-<arch>.dmg`; uygulamayı, bir oku ve sürükleyip bırakılacak Applications bağlantısını gösteren, `sign.identity` ile imzalanmış ve [noter onaylı](signing.md#noter-onayı) bir disk görüntüsü |
-| Windows | `<name>-<version>-windows-<arch>-setup.exe`; kullanıcı için (yine kullanıcının daha önce seçtiği klasöre, çalışıyorsa uygulamayı kapatarak) Başlat menüsü kısayolu, isteğe bağlı masaüstü kısayolu ve yalnızca kurduğunu kaldıran bir kaldırıcı ile kurulum yapan, uygulamanın Windows paketlerini imzaladığı yerde [`sign.certificate`](signing.md#windows-paketlerini-imzalama) ile imzalanmış yerel bir Windows yükleyicisi; `windows.command_line` ayrıca `.com` eşlikçisini kurar ve uygulamanın klasörünü kullanıcının `Path` değişkenine ekler, böylece kurulumdan sonra açılan konsollar uygulamanın komutunu çalıştırırken eşlikçiyi de bulan Win+R uygulamayı başlatır ve açtığı konsolu kapatır; kaldırıcı klasörü `Path`'ten yalnızca bir yükleyici eklediyse çıkarır, sizin zaten sahip olduğunuz bir girdiyi asla çıkarmaz |
-| Linux | Debian ve Ubuntu için `<name>-<version>-linux-<arch>.deb` ve Arch Linux için `<name>-<version>-linux-<arch>.pkg.tar.gz` — uygulamayı `/opt/<slug>` dizinine bir komut, [komutlarına](#komutlar) bağlantılar, masaüstü girdisi ve simgesiyle kurar (Arch paketi `pacman -Qkk` için `.MTREE` içerir) — ve kurulum olmadan herhangi bir dağıtımda çalışan `<name>-<version>-linux-<arch>.AppImage` |
+| macOS | Uygulamayı Uygulamalar'a sürüklemek için imzalı ve [noter onaylı](signing.md#noter-onayı) bir `.dmg` |
+| Windows | Kullanıcı için kuran, Başlat menüsü kısayolu ve kaldırıcı içeren, yapılandırılmışsa [imzalı](signing.md#windows-paketlerini-imzalamak) bir `-setup.exe` |
+| Linux | `/opt/<slug>` içine kurulan bir `.deb` ve Arch `.pkg.tar.gz` ile her yerde çalışan bir `.AppImage` |
 
-Windows kurulum programı ve kaldırıcı, herhangi bir sistemde yalnızca Go ile derlenir ve yerel Windows iletişim kutularını kullanır. Uygulamanın kataloglarındaki dillerden karşılığını bildikleri her birini (Basitleştirilmiş ve Geleneksel Çince dahil) sistemin arayüz dilini seçerek konuşurlar; `/LANG=<LCID>` tek bir çalıştırma için bir dil seçer, örneğin Basitleştirilmiş Çince için `/LANG=2052`. `/S` sessizce kurar veya kaldırır, sondaki bir `/D=<folder>` klasörü (boşluklar dahil) seçer ve `/RELAUNCH` bir güncellemeden sonra uygulamayı açar. `/D` olmadan bir yükseltme, yerini aldığı kurulumun klasörüne kurar. `-installers=false` veya `build.installers: false` yalnızca paketleri derler.
+- `build.installers: false` (veya `-installers=false`) yükleyicileri atlar; `build.skip_installers: [macos]` bir sistemi atlar, örneğin disk görüntüsü bağlamanın başarısız olduğu ekransız bir Mac'te.
+- Windows kurulumu yalnızca Go ile derlenir, uygulamanın dillerini konuşur ve sessiz kurulum için `/S`, klasör için `/D=<folder>` alır.
+- AppImage FUSE gerektirir ve AppImageUpdate için bir güncelleme konumlayıcısı gömer; `.zsync` dosyasını yanına yükleyin. `linux.appimage_update` onu başka yere yönlendirir.
 
-Yükleyiciler uygulamanın kendi resimlerini ve simgelerini alır; aksi durumda her biri uygulamanın simgesini veya yerleşik resmi kullanır:
+## Görseller ve meta veriler
 
 ```yaml
 macos:
@@ -26,17 +30,12 @@ windows:
   uninstaller_icon: assets/Uninstall.png    # the uninstaller's
 ```
 
-`DMGBackground@2x.png` gibi iki katı boyutunda bir ikizi olan arka plan PNG'si Retina ekranlarda keskin kalır. Uygulamanın simgesi soldan dörtte bir içeride, Applications sağdan dörtte bir içeride ve her birinin adı yukarıdan aşağıya ortalanmış olarak (yerleşik resmin okunu çizdiği yerde) yer alır; kendi arka planınızda bunlar için yer bırakın. Linux paketlerinin kendi resimleri yoktur; uygulamanın simgesini kurarlar.
-
-Linux paketleri ayrıca yazılım merkezlerinin uygulamayı listelediği AppStream meta verisini (`/usr/share/metainfo/<id>.metainfo.xml`) `linux.summary`, ayarlıysa `linux.license` ve uygulamanın adlarından (`linux.categories` hiçbiri adlandırmazsa kategori olarak `Utility` ile) yazar ve kurar; AppImage bunu AppDir'inin `usr/share` dizininde, meta verinin adlandırdığı `usr/share/applications` içindeki masaüstü girdisine bir bağlantının yanında tutar. Sistemin `/usr/share` dizininden okuduğu daha zengin meta veriler, ek masaüstü girdileri, kabuk tamamlamaları veya kılavuz sayfaları gibi dosyalar `nsgo.yaml`'a göre `linux.share` tarafından adlandırılan dizine gider: `.deb` ve Arch paketi bunun ağacını `/usr/share` altına, AppImage ise AppDir'inin `usr/share` dizini altına kurar. Bunun `metainfo/<id>.metainfo.xml` dosyası NSGo'nun yazdığının yerini alır ve uygulamanın masaüstü girdisi veya simgesi gibi paketin kendisinin yazdığı bir yoldaki dosya derlemeyi başarısız kılar. Nasıl adlandırılırsa adlandırılsın `resources/` içindeki dosyalar `/opt/<slug>` içinde yürütülebilir dosyanın yanında kalır ve mağaza derlemelerinin Flatpak'leri yalnızca NSGo'nun meta verisini alır.
-
-AppImage, çoğu dağıtımda bulunan FUSE'a ihtiyaç duyar ve tıpkı paketler gibi GTK 4'ü sistemden alır; çalışma zamanı kullanıcı önbelleğine bir kez indirilir.
-
-AppImage'lar, `release.github` veya GitHub `origin` uzak deposunu kullanarak en son kararlı sürümü ve bu uygulamanın mimarisini seçen bir `gh-releases-zsync` konum belirleyicisi gömer. Her `.AppImage` dosyasını üretilen `.AppImage.zsync` dosyasıyla birlikte yükleyin. Başka bir sunucu için `linux.appimage_update` ayarını HTTP aralık desteğiyle sunulan kararlı bir URL olan `zsync|https://example.com/latest.AppImage.zsync` olarak yapın; ayrıca bir ön sürüm kanalı için `gh-releases-zsync|owner|repo|latest-pre|name-*-linux-x64.AppImage.zsync` biçimini de kabul eder. Açık bir boş dize gömülü keşfi devre dışı bırakır; bir GitHub deposu veya yapılandırılmış bir konum belirleyici olmadan da boş kalır. `.zsync` dosyası yine de imzalı appcast'ten ayrı olarak üretilir.
+- Bir `@2x` ikizi disk görüntüsünün arka planını keskin tutar. Uygulamanın simgesi için soldan dörtte bir, Uygulamalar için sağdan dörtte bir yer bırakın.
+- Linux paketleri, yazılım merkezlerinin uygulamayı listelemesi için `linux.summary` ve `linux.license`'tan AppStream meta verisi yazar. `linux.share` içindeki dosyalar, kabuk tamamlamaları gibi `/usr/share` altına kurulur.
 
 ## Komutlar
 
-Bir uygulama masaüstü yürütülebilir dosyasının yanında, örneğin uygulamanın verileri üzerinde çalışan bir CLI gibi komut satırı programları dağıtabilir. Bunları her biri bir Go main paketinden derlenecek şekilde `commands` altında listeleyin:
+Her biri bir Go main paketinden gelen komut satırı programlarını uygulamanın yanında dağıtın:
 
 ```yaml
 commands:
@@ -47,14 +46,10 @@ windows:
   path: true                    # the installer puts the app's folder on the user's Path
 ```
 
-Bir ad harflerden, rakamlardan, `-` ve `_` karakterlerinden oluşur ve herhangi bir büyük/küçük harf biçiminde uygulamanın yürütülebilir dosyası, Linux komutu, `Uninstall`, `AppRun` veya başka bir komutun adı olamaz. `macos_universal`, tıpkı uygulamanınkini birleştirdiği gibi her komutun iki macOS derlemesini birleştirir.
-
-Bir paket `build.ldflags` ve `-ldflags`, ardından `-X` değerleri kazanan kendi `ldflags` bayrakları ve ardından uygulamanın kimliği ile bağlanır; böylece `core.App()`, tıpkı uygulamaya verdiği gibi komuta da `nsgo.yaml` içindeki adı, kimliği, sürümü ve derleme numarasını verir. `core`'u içe aktarmayan bir komut, sürümü hem uygulamanın hem de komutlarının aldığı `build` üzerindeki `-ldflags "-X main.version=1.2.0"` gibi bir `-X` ile alır.
-
-| Paket | Komutlar |
+| Sistem | Nereye giderler |
 | --- | --- |
-| macOS | `Contents/MacOS` içinde, uygulamadan önce olduğu gibi `<id>.<command>` adıyla imzalanır: geçici (ad hoc) olarak ya da `sign.identity`, güçlendirilmiş çalışma zamanı (hardened runtime) ve zaman damgasıyla (böylece uygulama [noter onayı](signing.md#noter-onayı) alır), ancak uygulamanın yetkileri olmadan. Disk görüntüsü `PATH` üzerine hiçbir şey koymaz; [Homebrew cask](publishing.md#kanallar) her komutu bağlar ve bir kullanıcı `/Applications/<name>.app/Contents/MacOS/<command>` yolunu kendisi bağlayabilir |
-| Windows | `<name>.exe` yanında, olduğu gibi [imzalanmış](signing.md#windows-paketlerini-imzalama), yükleyicinin kurduğu ve kaldırıcısının sildiği `<command>.exe`; `windows.path` ile yükleyici, tıpkı `windows.command_line`'ın yaptığı gibi klasörü kullanıcının `Path` değişkenine de ekler, böylece kurulumdan sonra açılan konsollar komutları bulur. Bir güncellemenin yeniden adlandırdığı veya kaldırdığı bir komut, uygulamanın artık göndermediği bir dosya gibi klasörde kalır; çünkü kaldırıcı yalnızca kendi sürümünün kurduğunu siler |
-| Linux | `.deb` ve Arch paketinin sahip olduğu `/usr/bin/<command>` bağlantısıyla `/opt/<slug>` içinde yer alır; böylece paketi kaldırmak bağlantıyı da kaldırır ve dpkg ile pacman başka bir paketin üzerine kurulum yapmayı reddeder; AppImage bunları uygulamanın yanında tutar ve `PATH` üzerine hiçbir şey koymaz |
+| macOS | `Contents/MacOS` içine, imzalı; Homebrew cask onları `PATH`'e bağlar |
+| Windows | `.exe`'nin yanına; `windows.path` klasörü kullanıcının `Path`'ine ekler |
+| Linux | `/opt/<slug>` içine, `.deb` ve Arch paketi tarafından `/usr/bin`'den bağlanır |
 
-Yükleyiciler, sağlama toplamları ve [güncelleme](publishing.md#güncellemeler) appcast'leri komutları uygulamanın diğer dosyalarını taşıdığı gibi taşır; bu nedenle bir güncelleme bunları uygulamayla birlikte değiştirir. Mac App Store korumalı alanı, MSIX ve Flatpak yalnızca uygulamanın kendi yürütülebilir dosyasını çalıştırdığı için [mağaza paketleri](stores.md) bunları dışarıda bırakır.
+`core.App()`, komutlara uygulamanın adını ve sürümünü verir. Güncellemeler onları uygulamayla birlikte değiştirir. Mağaza paketleri onları içermez.

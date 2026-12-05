@@ -1,11 +1,11 @@
 ---
 title: ネイティブコード
-description: 純粋な Go から Objective-C、Win32、GTK、Java、DOM まで、各プラットフォームでシステム API を呼び、ライブラリを同梱し、独自のビューを表示する方法と、アプリを独自のネイティブプロジェクトに入れる方法。
+description: 各プラットフォームでシステム API を呼び、ライブラリを同梱し、ネイティブのビューを表示する。
 group: ツールチェーン
-order: 23
+order: 58
 ---
 
-NSGo には独自のプラグイン形式はありません。プラットフォームのコードを書く前に、まず NSGo の API からそのサービスを探し（[プラットフォームサービス](services.md)）、次にそれを行う純粋な Go のライブラリを探します。残ったものは、ターゲットごとにビルドされるファイルに書き、そのターゲットの Go プログラムが届く手段で実装します。
+プラットフォームのコードを書く前に、NSGo の[プラットフォームサービス](services.md)と純粋な Go のライブラリを探してください。残ったものはターゲットごとにビルドされるファイルに書きます。
 
 | ターゲット | システム呼び出し | 独自のライブラリ | 独自のビュー（`core.Native`） |
 | --- | --- | --- | --- |
@@ -16,22 +16,17 @@ NSGo には独自のプラグイン形式はありません。プラットフォ
 | Web | `syscall/js`、ページのホストモジュール | ホストモジュールが読み込む JavaScript | DOM 要素 |
 | HarmonyOS、watchOS、ミニプログラム、ターミナル | 純粋な Go のみ | — | — |
 
-権限以外の Android マニフェスト項目や NSGo が書かない Apple の entitlement のように、どの方法でもできないことは、アプリを[組み込む](embedding.md)独自のネイティブプロジェクトの役目です。
+どれでもできないこと（特殊なマニフェストの項目など）は、アプリを[自分のネイティブプロジェクト](#アプリを包むネイティブプロジェクト)に入れます。
 
 ## 純粋な Go
 
-Go プログラムはどのターゲットでもアプリのプロセスで動き、Android では Java ランタイムの隣の専用プロセスで動きます。どちらでもアプリのネットワーク権限を持ちます。標準ライブラリと純粋な Go パッケージだけを使う Go ライブラリは、NSGo が関知しなくてもすべてのターゲット向けにビルドできるので、プロトコル、ファイル形式、コーデックの処理ではこれを優先してください。
-
-たとえば DLNA コントローラーは純粋な Go で書けます。SSDP の `M-SEARCH` を UDP マルチキャストで送って応答を読むことでレンダラーを見つけ、HTTP 上の SOAP リクエストで操作し、再生するメディアを `net/http` で配信できます。それでも次の 2 つのプラットフォームの規則があります。
-
-- iOS と macOS 15 以降では、ユーザーがアプリのローカルネットワークへのアクセスを許可する必要があります。最初の検索の前に [`core.PermissionLocalNetwork`](permissions.md) を要求し、`apple.info` の `NSLocalNetworkUsageDescription` で用途を説明します。iOS アプリからマルチキャストを送るには Apple の `com.apple.developer.networking.multicast` entitlement も必要ですが、単体ビルドはまだこれを書きません。組み込みホストが自分のターゲットに追加します。
-- Android は、アプリが Wi-Fi のマルチキャストロックを持っている間だけマルチキャストを届けますが、Go プロセスはこのロックを取得できません。`M-SEARCH` への応答はユニキャストで届くのでロックは不要です。レンダラー自身のアナウンスにはロックが必要で、Java クラスで取得できます（[Android](#android)）。
+純粋な Go のパッケージだけを使うライブラリはすべてのターゲットでビルドできるので、プロトコル、ファイル形式、コーデックには純粋な Go のライブラリを選んでください。プラットフォームの規則は残ります。iOS と macOS でのローカルネットワークには[権限](permissions.md#ローカルネットワーク)が、Android の Wi-Fi マルチキャストロックには Java クラスが必要です。
 
 ## プラットフォームのコード
 
-各ターゲットのコードは、`cast_darwin.go`、`cast_windows.go`、`cast_android.go` のようにビルドタグで選ばれるファイルに置き、アプリが呼ぶ 1 つの Go API の背後に隠します。どのターゲットでもアプリのコードは cgo を使えません。
+各プラットフォームのコードは、`cast_darwin.go` や `cast_windows.go` のようにビルドタグで選ばれるファイルに置き、1 つの Go API の裏に隠します。アプリのコードでは cgo を使えません。
 
-アプリ自身のコードはプラットフォームのメインスレッドではなくエンジンの goroutine で動くので、メインスレッドからしか呼べない API はネイティブコンポーネントを通します。そのファクトリとメソッドはメインスレッドで動きます。`nsgo.Run(root, nsgo.Component(name, factory))` で登録し、`core.Native` で表示します。`Props` は変わったときに `SetProp` に届き、`Ref.Command` は `Command` に届き、コンポーネントが `NativeContext.Emit` で送ったものは `OnEvent` に届きます。表示するものがないコンポーネントはサイズ 0 にします。ターゲットごとに違うのは `View` が返すものだけで、ギャラリーの [`components_*.go`](https://github.com/nsgo-dev/nsgo/tree/main/examples/gallery) は各ターゲットでスライダーを 1 つずつ作っています。
+メインスレッド専用の API はネイティブコンポーネントに入れます。`nsgo.Run(root, nsgo.Component(name, factory))` で登録し、`core.Native` で表示します。`Props` は `SetProp` に、`Ref.Command` は `Command` に、`NativeContext.Emit` は `OnEvent` に届きます。ギャラリーの [`components_*.go`](https://github.com/nsgo-dev/nsgo/tree/main/examples/gallery) は各プラットフォームで同じスライダーを作っています。
 
 ```go
 core.Native{
@@ -43,9 +38,30 @@ core.Native{
 }
 ```
 
+### ウィンドウのハンドル
+
+`desktop.NativeWindow(cx)` はウィンドウができるとそのシステムのハンドルを返します。macOS では `NSWindow` とウィンドウ番号、Windows では `HWND`、X11 では XID です。Wayland、スマートフォン、Web にはありません。
+
+```go
+cx.Effect(func() {
+	h, ok := desktop.NativeWindow(cx) // or w.NativeHandle() for a window the app opened
+	if !ok {
+		return // not created yet, closed, or no handle on this platform
+	}
+	switch h.Kind {
+	case desktop.NativeHandleAppKit:
+		excluded = append(excluded, uint32(h.Handle)) // a CGWindowID for SCContentFilter
+	case desktop.NativeHandleWin32:
+		hwnd = h.Handle // for IGraphicsCaptureItemInterop.CreateForWindow
+	case desktop.NativeHandleX11:
+		parent = fmt.Sprintf("x11:%x", h.Handle) // an XDG portal's parent_window
+	}
+})
+```
+
 ### macOS、iOS、tvOS
 
-Objective-C のクラスには purego の `objc` パッケージで届きます。Go プログラムがアプリのプロセスです。
+purego の `objc` パッケージで Objective-C を呼びます。
 
 ```go
 //go:build darwin
@@ -61,11 +77,26 @@ func newLabel(cx *core.NativeContext) core.NativeComponent {
 }
 ```
 
-コールバックに必要なターゲットやデリゲートは `objc.RegisterClass` で作ります。Swift でしか届かないものは、`@_cdecl` で C 関数をエクスポートする動的フレームワークを Xcode でビルドし、Go パッケージの `nsgo-natives.yaml` でそのバイナリを `ios` と `ios_simulator`（macOS では dylib として `macos_arm64`）に宣言して、実行ファイルの隣にあるアプリの `Frameworks` ディレクトリから `purego.Dlopen` で読み込みます（[ネイティブライブラリ](native-libraries.md#パッケージ化と読み込み)）。
+`apple` パッケージが手助けします。
+
+- `apple.NewBlock` は Objective-C のブロックを安全に作ります。`objc.NewBlock` ではなくこちらを使ってください。
+- `apple.OnMain` はメインスレッドで関数を実行します。
+- `apple.WithAutoreleasePool` はゴルーチンからの Objective-C 呼び出しを包みます。
+
+```go
+//go:build darwin
+
+handler := apple.NewBlock(func(_ objc.Block, content, err objc.ID) { /* … */ })
+objc.ID(objc.GetClass("SCShareableContent")).Send(sel("getShareableContentWithCompletionHandler:"), handler)
+handler.Release() // the framework copied it
+apple.OnMain(func() { /* present SCContentSharingPicker */ })
+```
+
+Swift でしか使えない API には、`@_cdecl` で C 関数を公開するフレームワークを作り、[`nsgo-natives.yaml`](native-libraries.md) で宣言し、`purego.Dlopen` で読み込みます。
 
 ### Windows
 
-Win32 は `syscall.NewLazyDLL` で、COM はインターフェースの vtable で呼びます。コンポーネントのビューは、独自のウィンドウクラスで `CreateWindowExW` によって作る子ウィンドウで、要素に追従します。独自の DLL は `nsgo-natives.yaml` の `windows_x64` と `windows_arm64` に置き、実行ファイルの隣から読み込まれます。
+Win32 は `syscall.NewLazyDLL` で、COM は vtable で呼びます。ネイティブのビューは子ウィンドウです。
 
 ```go
 //go:build windows
@@ -78,7 +109,7 @@ var (
 
 ### Linux
 
-システムライブラリは `purego.Dlopen` で読み込み、関数を `purego.RegisterLibFunc` で結び付けます。NSGo 自身も GTK 4 をこの方法で読み込んでおり、コンポーネントのビューは `GtkWidget` のポインタです。独自のライブラリは `nsgo-natives.yaml` の `linux_x64` と `linux_arm64` に置き、その `linux` セクションで必要なディストリビューションのパッケージを指定します（[Linux パッケージ](native-libraries.md#linux-パッケージ)）。
+`purego.Dlopen` でライブラリを読み込みます。ネイティブのビューは `GtkWidget` です。
 
 ```go
 //go:build linux && !android
@@ -89,7 +120,7 @@ purego.RegisterLibFunc(&gtkScaleNewWithRange, gtk, "gtk_scale_new_with_range")
 
 ### Android
 
-Go プログラムは Java を直接呼べません。Java のコードは、Java ランタイムがリフレクションで作る `View` のサブクラスとして Go に届きます。その Go コンポーネントの `View` はクラス名を返します。
+Go は Java を直接呼べません。`View` のサブクラスを書くと、ランタイムがそれを作り、Go のコンポーネントがクラス名を返します。
 
 ```java
 package com.example.cast;
@@ -116,23 +147,22 @@ func (castView) Command(string, any) {}
 func (castView) Close()              {}
 ```
 
-- prop は、クラスにある同じ名前の 1 引数の `set` メソッドを呼びます。`renderer` なら `setRenderer` です。値は JSON と同じように渡ります。
-- `ref.Command("search", []any{5.0})` は、引数を受け取れる公開メソッド `search` を呼びます。
-- クラスが宣言する各 `setOn…Listener` にはリスナーが設定され、そのコールバックはメソッド名で `OnEvent` に届き、引数はリストになります。`onFound` なら `[]any{location}` です。
-- クラスには `Context` を受け取る公開コンストラクタが必要で、その要素がツリーにある間だけ存在します。
+- プロパティは対応する setter を呼びます：`renderer` は `setRenderer` を呼びます。
+- `ref.Command("search", []any{5.0})` は `search` を呼びます。
+- 各 `setOn…Listener` はコールバックを `OnEvent` に届けます。
 
-クラスとそれが使う Java ライブラリを D8（`--min-api 28`）で `.dex` または DEX JAR にコンパイルし、`nsgo.yaml` の `android.classes` に列挙します。ランタイム以外に必要なマニフェスト権限は `android.permissions` に書きます。マルチキャストロックに必要な `CHANGE_WIFI_MULTICAST_STATE` はランタイムがすでに宣言しています。DEX の準備には Android のツールチェーンが必要ですが、アプリのビルドには不要です。
+クラスを D8 で `.dex` か DEX JAR にコンパイルし、`nsgo.yaml` に書きます。
 
 ```yaml
 android:
   classes: [java/cast.jar]
 ```
 
-[Android ネイティブの例](https://github.com/nsgo-dev/nsgo/tree/main/examples/android-native)は、Go の prop を持つクラスを示しています。
+[Android のネイティブの例](https://github.com/nsgo-dev/nsgo/tree/main/examples/android-native)を参照してください。
 
 ### Web
 
-アプリはページ内の WebAssembly なので、`syscall/js` でブラウザの API に届き、コンポーネントのビューは DOM 要素です。独自の JavaScript は `nsgo.yaml` の `web.host` が指すモジュールに書きます。その `createHost(player)` が、`cx.CallHost` と `cx.PostHost` に応えるホストを返します。アプリを組み込むページと同じです（[組み込み](embedding.md#web)）。
+`syscall/js` でブラウザを呼び、ネイティブのビューは DOM 要素です。自分の JavaScript は `web.host` で指定するモジュールに書きます（[埋め込み](embedding.md#web)）。
 
 ```go
 //go:build js && wasm && !nsgoharmony && !nsgominiprogram
@@ -142,8 +172,8 @@ el := js.Global().Get("document").Call("createElement", "input")
 
 ### HarmonyOS、watchOS、ミニプログラム、ターミナル
 
-これらのターゲットは、アプリ独自のネイティブコンポーネントを載せず、アプリが宣言するライブラリも読み込みません。NSGo の API がカバーしないものは、ここでは純粋な Go で書きます。ミニプログラムの `core.Native` は `OnError` で `errors.ErrUnsupported` を報告します。
+純粋な Go だけです。これらのターゲットはネイティブコンポーネントもライブラリも受け付けません。
 
 ## アプリを包むネイティブプロジェクト
 
-単体ビルドでは宣言できないものがアプリに必要なときは、`-embed` でビルドし、独自の Xcode、Gradle、Go のプロジェクトや Web ページに入れます。ホストは自分の言語でネイティブコードを書き、各ビューにネイティブコンポーネントを登録し、[ホストチャネル](embedding.md#ホストチャネル)でアプリに応えます。`cx.CallHost` と `cx.PostHost` はホストのハンドラを呼び、`cx.OnHostEvent` はホストが送るものを受け取ります。各ホストは[組み込み](embedding.md)のページにあります。
+スタンドアロンのビルドでは宣言できないものが必要なら、`-embed` でビルドし、Xcode、Gradle、Go のプロジェクトや Web ページに入れます。ホストとアプリは[ホストチャネル](embedding.md#ホストチャネル)、つまり `cx.CallHost`、`cx.PostHost`、`cx.OnHostEvent` でやり取りします。[埋め込み](embedding.md)を参照してください。

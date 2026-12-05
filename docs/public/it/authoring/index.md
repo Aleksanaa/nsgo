@@ -1,15 +1,15 @@
 ---
 title: Scrivere componenti
-description: Crea componenti che altri inseriscono nelle proprie app, proprio come sono fatti base e ui di NSGo.
+description: Crea componenti che altri mettono nelle loro app, come sono fatti base e ui di NSGo.
 group: Scrivere componenti
 order: 100
 ---
 
-Queste pagine sono pensate per gli autori di componenti: una libreria di controlli, un design system o una singola vista complessa che le app importano come pacchetto Go. Presuppongono la conoscenza di [Componenti e stato](../components.md) e [Stili e temi](../styles.md).
+Queste pagine sono per chi scrive librerie di componenti, design system o una vista complessa che le app importano come package Go. Leggi prima [Componenti e stato](../components.md) e [Stili e temi](../styles.md).
 
 ## Un componente
 
-Un componente è un tipo dotato di un metodo `Render`, proprio come in un'app. I suoi campi sono ciò che l'app imposta; tutto ciò che l'app non imposta assume il valore zero, quindi il valore zero di ciascun campo dovrebbe rappresentare il caso abituale.
+Un componente è un tipo con un metodo `Render`. Fai del valore zero di ogni campo il caso comune, perché le app lasciano campi non impostati:
 
 ```go
 package chips
@@ -29,27 +29,20 @@ func (c Chip) Render(*core.Scope) core.Node {
 }
 ```
 
-Un'app lo usa come qualsiasi altro elemento: `chips.Chip{Text: "New"}`.
+Un'app lo usa come qualsiasi elemento: `chips.Chip{Text: "New"}`.
 
 ## Comportamento e aspetto
 
-NSGo mantiene ogni controllo in due forme. `base` ne custodisce comportamento, stato e accessibilità senza alcun aspetto grafico, accettando ogni stile dall'app parte per parte; `ui` applica un aspetto alla forma `base`, così il comportamento vive in un unico posto. Una libreria può seguire la stessa separazione:
+NSGo tiene ogni controllo su due livelli, e una libreria può fare lo stesso:
 
-- Un componente **senza stile** gestisce pressioni, tastiera, focus e ciò che leggono gli screen reader, ed espone lo stile di ogni parte, come fa `base.Switch`. Le app e le altre librerie gli danno il proprio aspetto ([Parti e stati](parts.md)).
-- Un componente **con stile** avvolge un componente senza stile e sceglie soltanto gli stili, dal tema in vigore, come fa `ui.Switch` ([Aspetto e temi](looks.md)).
+- Un componente **senza stile** gestisce pressioni, tastiera, focus e accessibilità, e prende dall'app lo stile di ogni parte, come `base.Switch` ([Parti e stati](parts.md)).
+- Un componente **stilizzato** lo avvolge e sceglie solo stili dal tema, come `ui.Switch` ([Aspetti e temi](looks.md)).
 
-Un componente privo di comportamento condivisibile, come un badge, può essere creato direttamente con il solo stile.
+Un componente senza comportamento, come un badge, può esistere solo stilizzato.
 
-## Un pacchetto
+## Un package
 
-- Tieni un componente per file, chiamandolo con il suo nome (`chip.go`), insieme ai tipi che usa soltanto lui; ciò che più componenti condividono va in un file dedicato.
-- Dai a un componente complesso un pacchetto proprio, la cui API ometta il nome del componente, come `dock.Area` di `base/dock`.
-- Inserisci le parole pronunciate da un componente in `locales/` del pacchetto ([Parole, test e pubblicazione](shipping.md)).
-- Non fare nulla implicitamente in base al dispositivo: una dimensione o una forma che cambia su un telefono o su un desktop è un campo che imposta l'app.
-
-## Prossimi passi
-
-- [Parti e stati](parts.md): valori controllati, parti stilizzate e accessibilità.
-- [Aspetto e temi](looks.md): colori dal tema, varianti e dimensioni.
-- [Componenti senza stile](base.md): i controlli di NSGo privi di aspetto grafico, da stilizzare o su cui costruire.
-- [Parole, test e pubblicazione](shipping.md): traduzioni, test e pubblicazione.
+- Un componente per file, con il suo nome (`chip.go`).
+- Un componente complesso ha il proprio package, la cui API omette il suo nome, come `dock.Area` in `base/dock`.
+- Le parole vanno nella cartella `locales/` del package ([Parole, test e pubblicazione](shipping.md)).
+- Non cambiare nulla da te in base al dispositivo: una dimensione per i telefoni è un campo che imposta l'app.

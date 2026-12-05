@@ -1,46 +1,66 @@
 ---
 title: Çalıştırma ve hata ayıklama
-description: "Bir uygulamayı herhangi bir hedefte sıcak yeniden yüklemeyle çalıştırın; hatalarını, güncellemelerini, yerleşimini, hızını ve diğer dillerini görün."
+description: Bir uygulamayı her yerde anında yeniden yüklemeyle çalıştırın; hatalarını, güncellemelerini, yerleşimini ve hızını inceleyin.
 group: Araç zinciri
-order: 20
+order: 55
 ---
 
-## Çalıştırma
+## Çalıştırmak
 
 ```sh
-go tool nsgo dev
+nsgo dev
 ```
 
-`dev` uygulamayı bu makine için veya `nsgo.yaml` içindeki `dev.target` alanının adlandırdığı hedef için derler ve açar. Bir Go dosyası her kaydedildiğinde uygulamayı yeniden derler ve yeniden başlatır; uygulama `go.mod` veya `go.sum` dosyalarının eksik olduğu bir modülün paketini içe aktardığında önce `go mod tidy` çalıştırır. Çalıştırma uygulamayla birlikte sonlanır.
+`dev` uygulamayı derler ve açar; her kaydettiğinizde yeniden derler ve yeniden başlatır. Bir oturum içinde pencere yerini, gezinme yığınları sayfalarını korur; `core.DevKeep` diğer durumları yeniden başlatmalar arasında korur.
 
-macOS ve Windows'ta yerel bir dev yeniden derlemesi, ana görünümün penceresini geçerli oturumdaki son normal konumunda ve boyutunda yeniden açar. Windows tam ekranı da geri yükler. Linux'ta GTK normal boyutunu geri yükler ve son tam ekran modunu ister. Konumu pencere yöneticisi seçer.
-
-`-target` uygulamayı başka bir yerde çalıştırır ve `-device` iPhone, Apple TV, Apple Watch, simülatör veya Android cihazını ad, UDID ya da seri numarasıyla seçer:
+`-target` ile başka yerde çalıştırın ve `-device` ile bir cihaz seçin:
 
 ```sh
-go tool nsgo dev -target tui                # terminal cells; diagnostics in .nsgo/tui.log
-go tool nsgo dev -target web                # in the browser, at the address it prints, on -port (8080 by default)
-go tool nsgo dev -target ios_simulator      # in the iOS simulator
-go tool nsgo dev -target ios                # on the connected iPhone, signed by Xcode
-go tool nsgo dev -target tvos_simulator     # in the Apple TV simulator
-go tool nsgo dev -target watchos_simulator  # in the Apple Watch simulator
-go tool nsgo dev -target android            # on a connected device or emulator, over adb
-go tool nsgo dev -target miniprogram_wechat # in WeChat DevTools (also _qq, _alipay, _douyin)
+nsgo dev -target tui                # terminal cells; diagnostics in .nsgo/tui.log
+nsgo dev -target web                # in the browser, at the address it prints, on -port (8080 by default)
+nsgo dev -target ios_simulator      # in the iOS simulator
+nsgo dev -target ios                # on the connected iPhone, signed by Xcode
+nsgo dev -target tvos_simulator     # in the Apple TV simulator
+nsgo dev -target watchos_simulator  # in the Apple Watch simulator
+nsgo dev -target android            # on a connected device or emulator, over adb
+nsgo dev -target miniprogram_wechat # in WeChat DevTools (also _qq, _alipay, _douyin)
 ```
 
-Geliştirme sunucusu varsayılan olarak tüm arayüzlerde dinler. Android'in `adb reverse` üzerinden bağlandığı durumlar dahil sunucuyu geri döngüde (loopback) tutmak için `-host 127.0.0.1` kullanın veya yalnızca orada dinlemek için yerel bir arayüzün IP adresini belirtin. Fiziksel Apple cihazlarında geliştirici özellikleri için LAN üzerinden erişilebilen bir adres kullanın.
+`-h` her bayrağı listeler. `-host 127.0.0.1` geliştirme sunucusunu ağın dışında tutar.
 
-`-h` her bayrağı listeler.
+Daha hızlı döngüler için: iOS simülatörü yeniden derlemesi yalnızca yürütülebilir dosyayı değiştirir ve `-target android -android-host`, arayüz telefonda çalışırken Go'yu makinenizde çalıştırır.
 
-## Go hata ayıklayıcısı
+### Servisler
 
-Go sürümünüzle uyumlu bir [Delve](https://github.com/go-delve/delve/blob/master/Documentation/installation/README.md) sürümünü `PATH` üzerinde `dlv` olarak bulundurun. Yerel bir masaüstü uygulamasını hata ayıklama bilgileriyle ve Go iyileştirmesi devre dışı bırakılmış olarak başlatın.
+`dev.services`, veritabanı ve sunucunuz gibi süreçleri uygulamanın yanında başlatır, her birinin hazır olmasını bekler ve `dev` bittiğinde durdurur:
+
+```yaml
+dev:
+  services:
+    - name: db
+      run: docker compose up db              # sh -c, or cmd /C on Windows, in the project's directory
+      ready: 127.0.0.1:5432                  # a host:port that accepts TCP, or an http(s) URL answering below 400
+    - name: server
+      run: go run ./cmd/server
+      ready: http://127.0.0.1:8080/healthz
+      watch: [api, server, cmd/server]       # restarts this service alone when their Go or YAML files change
+  env:
+    SERVER_URL: http://localhost:8080
+```
+
+- `watch`, dosyaları değiştiğinde bir servisi yeniden başlatır.
+- `dev.env`, bu makinede uygulamanın ortamına eklenir.
+- `-services=false` onları atlar.
+
+## Go hata ayıklayıcı
+
+[Delve](https://github.com/go-delve/delve/blob/master/Documentation/installation/README.md)'yi `PATH` içine `dlv` olarak koyun, sonra:
 
 ```sh
-go tool nsgo dev -target native -debug
+nsgo dev -target native -debug
 ```
 
-Delve'nin `API server listening at` satırındaki bağlantı noktasını kopyalayın. Go eklentili VS Code'da bir bağlanma (attach) yapılandırması ekleyin ve `40000` değerini o bağlantı noktasıyla değiştirin.
+Düzenleyicinizi Delve'nin yazdırdığı porta bağlayın. VS Code'da:
 
 ```json
 {
@@ -54,13 +74,11 @@ Delve'nin `API server listening at` satırındaki bağlantı noktasını kopyala
 }
 ```
 
-GoLand'da `127.0.0.1` ana bilgisayarı ve aynı bağlantı noktasıyla bir **Go Remote** çalıştırma yapılandırması ekleyin. Uygulamanızın Go kodunda bir kesme noktası koyun, bağlanın ve ona ulaşan eylemi çalıştırın. Başarılı bir Go yeniden derlemesinin ardından yeni sürece kesme noktalarını göndermesi için hata ayıklayıcıyı aynı adresten yeniden bağlayın.
-
-`-debug`, `-target native` ile macOS, Windows ve Linux'ta çalışır. Hata ayıklama için bir dev derlemesi kullanın ve `-release` seçeneğini bir yayın derlemesini ölçmek için saklayın.
+GoLand'de bir **Go Remote** yapılandırması kullanın. Her yeniden derlemeden sonra yeniden bağlanın. Masaüstünde çalışır.
 
 ## Bileşen önizlemeleri
 
-İçe aktarılabilir bir Go paketinde bileşenlerin yanına bir veya daha fazla `PreviewXxx` işlevi koyun. Bunları önizleme derleme etiketiyle korunan bir Go dosyasına kaydedin.
+`nsgopreview` derleme etiketinin arkasına `PreviewXxx` fonksiyonları yazın:
 
 ```go
 //go:build nsgopreview
@@ -75,72 +93,62 @@ func PreviewEmpty(cx *core.Scope) core.Node {
 ```
 
 ```sh
-go tool nsgo dev -preview ./components
-go tool nsgo dev -target web -preview ./components
+nsgo dev -preview ./components
+nsgo dev -target web -preview ./components
 ```
 
-Birlikte görüntülemek istediğiniz test düzeneklerini (fixtures) işaretleyin ve bir yerel ayar, açık veya koyu görünüm, görünüm alanı boyutu ve yerleşim yönü seçin. Önizleme en yakın uygulamanın `nsgo.yaml` dosyasını, çeviri kataloglarını ve kaynaklarını alır. Aynı modülde farklı bir yapılandırma seçmek için bayraklardan sonra bir uygulama dizini geçirin. Bu durumda önizleme yolu uygulama dizinine görelidir.
-
-Bir dosyayı kaydetmek önizlemeyi yeniden derler ve seçiminizi ile görüntüleme ayarlarınızı korur. `nsgopreview` etiketi test düzeneklerini olağan yayın derlemelerinin dışında tutar. Yerel bir ekran görüntüsü almak için aynı düzeneği etiketli bir `_test.go` dosyasında `nsgotest.Start(t, PreviewEmpty)` ile kullanın ve `GOFLAGS=-tags=nsgopreview go tool nsgo test -target macos ./components` komutuyla çalıştırın.
-
-`-target ios_simulator` ile ana uygulamanın ilk kurulumundan sonra, yalnızca Go içeren bir yeniden derleme kurulu çalıştırılabilir dosyayı değiştirir ve uygulamayı yeniden başlatır. `nsgo.yaml`, paketlenmiş kaynaklar veya uygulama simgesindeki düzenlemeler yeniden kurulumu tetikler.
-
-Daha kısa bir Go yeniden derleme döngüsüyle Android UI çalışması için `go tool nsgo dev -target android -android-host` kullanın. Araç yerel çalışma zamanını bir kez kurar ve Go'yu geliştirme makinesinde çalıştırır. Her Go yeniden derlemesi adb üzerinden aynı Activity'ye yeniden bağlanır. Paketlenmiş kaynaklar, önceden derlenmiş sınıflar, başlatıcı simgeleri veya `nsgo.yaml` değişiklikleri çalışma zamanı APK'sını yeniden kurar. Go süreci ana bilgisayarın derleme kısıtlarını, dosyalarını ve ağını kullanır. `Scope.DiskSpace`, ana bilgisayarın `DataDir` yolunu içeren birimi bildirir. `_android.go` dosyalarını ve cihaz içi Go davranışını denemek için olağan Android dev komutunu kullanın.
+Örnek veri, dil, açık veya koyu, boyut ve yön seçin. Kaydetmek seçimlerinizi korur. Etiket önizlemeleri yayın derlemelerinin dışında tutar.
 
 ## Hatalar
 
-Başarısız bir derleme, çalışan uygulamanın üzerinde hatayı kopyalama ve yeniden derleme düğmeleriyle gösterilir; dosyayı düzeltin, bir sonraki kaydetme onun yerini alır. İşlenirken panik yapan bir bileşen de aynı şekilde gösterilir. Uygulama `cx.OnKey` ile veya uygulama menüsünün etkin bir öğesi olarak tuşu kendisi bağlamadığı sürece uygulamadaki Command+R (Apple platformları dışında Control+R) hata ekranının üzerinde bile her zaman yeniden derleyip başlatır; tarayıcıda bu tuş her zamanki gibi sayfayı yeniler. Uygulamanın `log.Print` gibi kendi çıktıları terminalde aracın satırlarının altında görünür.
+Başarısız bir derleme veya çizim sırasındaki bir panic, kopyalama ve yeniden derleme düğmeleriyle uygulamanın üzerinde gösterilir. Command+R (başka yerlerde Control+R) her an yeniden derler. `log.Print` çıktısı terminalde görünür.
 
-Çalıştırmadan önce `go tool nsgo check` uygulamayı denetler (`go vet`) ve eklentilerinin denetimlerini çalıştırır; `-target all` her hedef için denetler, böylece başka bir platformun derleme etiketleri arkasındaki kodlar da bir Mac'ten denetlenir.
+`nsgo check` uygulamayı denetler; `-target all` bir Mac'ten her platformu denetler.
 
 ### Paketlenmiş Apple uygulamalarının günlükleri
 
-macOS, iOS, tvOS ve watchOS'ta varsayılan Go günlükçüsü `log.Print` ve NSGo tanılamaları dahil Apple'ın birleşik günlüğüne yazar. Console uygulamasında alt sistem (subsystem) olarak çalışan uygulamanın paket tanımlayıcısına, kategori olarak `nsgo` değerine göre filtreleyin. macOS'ta depoyu da sorgulayabilirsiniz:
+Apple platformlarında Go günlükçüsü birleşik günlüğe yazar. Console'da paket kimliğine göre süzün veya:
 
 ```sh
 log show --last 10m --predicate 'subsystem == "dev.example.hello"'
 ```
 
-Kayıtlar varsayılan günlük türünü kullanır ve uyarı veya hata ön eklerini korur. Metinleri herkese açıktır; bu nedenle kimlik bilgilerini ve diğer gizli verileri günlüklerden uzak tutun. Uzun iletiler birkaç girdi haline gelir. Geliştirme sırasında terminal çıktısı kullanılmaya devam eder; özel bir günlük yazıcısı veya `slog` işleyicisi kendi çıktısını denetler.
+Gizli bilgileri günlüklerden uzak tutun: günlükler herkese açıktır.
 
-### Linux web görünümleri
+### Linux'ta web görünümleri
 
-Ubuntu 24.04 ve sonrası yetkisiz kullanıcı ad alanlarını AppArmor üzerinden kısıtlayabilir. bubblewrap WebKitGTK'nın sanal alanını (sandbox) başlatamadığında NSGo hatayı günlüğe yazar ve bir yer tutucu gösterir. Bazı WebKitGTK sürümleri ilk web görünümünü açarken aksi halde `SIGTRAP` ile çıkar. [Ubuntu AppArmor belgeleri](https://documentation.ubuntu.com/security/security-features/privilege-restriction/apparmor/)
-
-Dağıtımınız `bwrap-userns-restrict` gibi bir bubblewrap AppArmor profili sağlıyorsa onu kullanın. Aksi halde bir yönetici, başlangıç noktası olarak [NSGo'nun Linux CI'ındaki profili](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/test.yml) kullanarak `/usr/bin/bwrap` için `userns` izni veren bir profil yükleyebilir. Profil sistemin bubblewrap'ini kullanan her uygulama için geçerli olduğundan yönetici tarafından yönetilir.
-
-`WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1`, WebKit'in alt süreç sanal alanını kapatır. Yalnızca güvenilen içerikle yerel geliştirme için kullanın.
+Ubuntu 24.04 ve sonrasında AppArmor, WebKitGTK'nın korumalı alanını durdurabilir ve web görünümleri yer tutucu gösterir. Dağıtımınızın `bwrap-userns-restrict` gibi bubblewrap profilini kullanın veya bir yöneticiye yükletin ([bir örnek](https://github.com/nsgo-dev/nsgo/blob/main/.github/workflows/test.yml)). Yalnızca güvenilir sayfalarla yerel geliştirme için `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1` korumalı alanı kapatır.
 
 ## DevTools
 
 ```sh
-go tool nsgo dev -devtools
+nsgo dev -devtools
 ```
 
-`-devtools` her hedef (bir telefon uygulaması dahil) için `nsgo dev` tarafından sunulan DevTools'u tarayıcıda açar. Çalışan uygulamayı çalıştığı sırada gösterir:
+DevTools, telefonlar dahil her hedef için tarayıcıda açılır:
 
-- **Elements**: bir ağaç içindeki görünümler. Her biri kendisini oluşturan bileşeni, düzenleyicinizdeki satırına bir bağlantıyı, bir testin onu bulduğu seçiciyi, sınıflarını, sınırlarını, yerleşimi yapılmış dış boşluk, kenarlık ve iç boşluğunu ve ayarladığı stili gösterir. Bir satırın üzerine gelmek, tıpkı bir tarayıcının DevTools'u gibi uygulamada onun dış boşluğunu, iç boşluğunu ve içeriğini çizer ve **Pick** ağaçta bulmak için herhangi bir pencere, panel, sayfa veya gömülü görünümdeki bir görünüme basmanızı sağlar.
-- **State**: kodunuzun oluşturduğu sinyaller; sahip olan bileşenlerin ve hesaplamaların altında, değerleri, memo değerleri ve her birini kaç hesaplamanın okuduğuyla birlikte. Hiçbir hesaplamanın okumadığı bir değer ekranda hiçbir şeyi değiştirmez. Dizeler, boole değerler ve sayılar düzenlenebilir; böylece kod değişikliği yapmadan bir durumu deneyebilirsiniz. NSGo'nun kendisi için oluşturduğu değerler **NSGo's own** altındadır.
-- **Profiler**: her işlemenin (commit) süresi; öncesindeki kendi kodunuz, yerleşimiyle birlikte işleme ve platformun ana iş parçacığında uygulanması olarak bölünür. Ayrıca yazmaları işlemeye neden olan satırları da gösterir ve çalıştırdığı hesaplamalar üzerinde en uzundan başlayarak açılır. İkinci bir liste son bir saniyede en çok çalışan hesaplamaları onları oluşturan satıra göre adlandırır. Android'in çalışma zamanı toplu işleri kendi Java kodunda uygular, bu yüzden Android işlemelerinin platform süresi yoktur.
-- **Recorder**: uygulamada bastığınız, yazdığınız, temizlediğiniz ve kaydırdığınız her şey; bir `_test.go` dosyasına kopyalanacak bir `nsgotest` test dosyası olarak yazılır. Elements içinde **Assert shown** ve **Assert text** seçili görünüm için bir denetim ekler. Bir metin denetimi metni uygulamanın gösterdiği dilde tutar, bu nedenle testlerinizin çalıştığı dilde kayıt yapın.
-- **Highlight updates** tıpkı `-highlight` gibi bir işlemenin değiştirdiği her görünümün dış çizgisini çizer.
-- **Layout** `-layout` bayrağının başlattığı gibi cihazdaki [yerleşim denetimini](#yerleşim) gösterir ve gizler.
+- **Elements**: her görünümün bileşeni, kaynak satırı, test seçicisi, stili ve kutusuyla görünüm ağacı. **Pick** bir görünümü ona basarak bulur.
+- **State**: sinyalleriniz ve değerleri, düzenlenebilir.
+- **Profiler**: her güncellemenin süresi ve ona neden olan satırlar.
+- **Causal**: hangi yazmaların hangi hesaplamaları çalıştırdığı.
+- **Recorder**: yaptıklarınızı bir `nsgotest` testine dönüştürür.
+- **Highlight updates** ve **Layout**: aşağıdaki `-highlight` ve `-layout` gibi.
 
-DevTools uygulamayı, telefonların ulaşabilmesi için ağınızda dinleyen `nsgo dev` sunucusu üzerinden okur. Her çalıştırma bir belirteç (token) oluşturur; `nsgo dev`'in DevTools ve web hedefi için yazdırıp açtığı adresler bunu `#` sonrasında taşır ve sunucu yalnızca bunu taşıyan isteklere yanıt verir, bu nedenle DevTools'u ve web hedefini bu adreslerden açın. Bunlardan birini verdiğiniz herkes uygulama çalışırken durumunu değiştirebilir ve Recorder'ın yazdığı teste adımlar ekleyebilir; bu yüzden kaydedilen bir testi çalıştırmadan önce okuyun. Ağınızdaki diğer kişiler ve ziyaret ettiğiniz diğer sitelerin web sayfaları bunların hiçbirine erişemez.
+DevTools, `nsgo dev`'in yazdırdığı adresteki belirteci gerektirir; böylece ağınızdaki başkaları erişemez.
 
 ## Güncellemeler
 
 ```sh
-go tool nsgo dev -highlight
+nsgo dev -highlight
 ```
 
-`-highlight`, bir işlemenin değiştirdiği her görünümün dış çizgisini yarım saniye boyunca çizer; böylece gerektiğinden fazlasını yeniden çizen bir güncelleme uygulamayı kullanırken ekranda görünür. Dış çizgiler her pencere, panel, modal, iOS sayfası (sheet) ve gömülü görünüm (`nsgo.NewView`) üzerinde çizilir. Uygulama çalışırken DevTools bunları açıp kapatır.
+`-highlight` bir güncellemenin değiştirdiği her görünümün çevresini çizer; böylece fazla geniş yeniden çizimler fark edilir.
 
 ```sh
-go tool nsgo dev -trace
+nsgo dev -trace
 ```
 
-`-trace`, çalışan uygulamanın her işlemesini yazdırır: numarası, süresi ve gönderdiği bağlama (mount) öğeleri; böylece bir güncellemenin hangi görünümleri oluşturduğunu, değiştirdiğini veya kaldırdığını görürsünüz. Öğelerin üstünde işlemenin neden kaynaklandığını adlandırır: son işlemeden bu yana sinyal yazan kod satırlarınız (en çok yazandan başlayarak) ve kaç bağlama, etki ve memo çalıştığı.
+`-trace` her güncellemeyi yazdırır: değiştirdiği görünümleri ve ona neden olan kod satırlarınızı.
 
 ```text
 ── commit 12: 40 items, commit 1.65 ms
@@ -148,87 +156,81 @@ go tool nsgo dev -trace
    ran 118 bindings, 18 effects, 5 memos
 ```
 
-Çok kez yazan bir satır veya tek bir yazma için çalışan çok sayıda bağlama, yazmaları toplulaştırmanız (`cx.Batch`) ya da bir bağlamanın okuduğunu daraltmanız gereken yerdir. `go tool nsgo test -trace` bir testin her adımının altında aynısını yazdırır.
+Tek satırdan çok sayıda yazma mı var? Onları `cx.Batch` ile toplayın. `nsgo test -trace` testlerde aynısını yazdırır.
 
 ## Çalışma zamanı profilleri
 
-`nsgo dev` ile çalışan bir uygulamanın Go CPU etkinliğini, yığınını (heap) veya yürütme izini yakalayın. Uygulama yakalamayı dev sunucusuna gönderir ve sunucu bunu komutu çalıştıran makineye kaydeder.
+Çalışan uygulamadan CPU, heap veya yürütme izi yakalayın:
 
 ```sh
-go tool nsgo dev -target android -profile cpu -profile-duration 10s
+nsgo dev -target android -profile cpu -profile-duration 10s
 go tool pprof -top .nsgo/profiles/cpu.pprof
 ```
 
-CPU örneği bir masaüstünde, bir iPhone'da veya bir iOS simülatöründe de çalışır. Bir iPhone'da sistem isterse Yerel Ağ erişimine izin verin. Yığın bir anlık görüntüdür ve web'de de çalışır. Zamanlayıcı ve goroutine olayları için `go tool nsgo dev -profile trace` çalıştırın ve `.nsgo/profiles/execution.trace` dosyasını `go tool trace` ile açın. CPU ve yürütme izleri varsayılan olarak 10 saniyedir. `-profile-output` yerel dosyanın yolunu ayarlar. Bileşen önizlemeleri için varsayılan ve göreli yollar uygulama dizinini kullanır. Bir dev çalıştırması ilk tam yakalamasını kaydeder, ardından uygulamayı çalıştırmaya devam eder.
-
-```sh
-go tool nsgo dev -target web -profile heap
-go tool pprof -top .nsgo/profiles/heap.pprof
-```
-
-Go'nun tarayıcı çalışma zamanı yığın profillerini ve yürütme izlerini destekler. Tarayıcı CPU örnekleri için tarayıcının Performance araçlarını kullanın. `-profile` veya `-release` seçeneklerinden birini seçin. `nsgo build` ile yayınlamak dev yakalama istemcisini dışarıda bırakır. [Go çalışma zamanı tanılamaları](https://go.dev/doc/diagnostics)
+`-profile heap` ve `-profile trace` aynı şekilde çalışır; dosyaları `go tool pprof` veya `go tool trace` ile açın.
 
 ## Yerleşim
 
 ```sh
-go tool nsgo dev -layout
-go tool nsgo dev -layout=bounds,grid=4
+nsgo dev -layout
+nsgo dev -layout=bounds,grid=4
 ```
 
-`-layout` uygulamayı her pencere, panel, iOS sayfası ve gömülü görünüm üzerinde DevTools'un yerleşim denetimiyle başlatır; bu da her görünümün dış çizgisini çizer: kenarlık kutusu mavi, iç boşluğunun iç kenarı yeşil ve dış boşluğunun dış kenarı turuncu; her biri bir kaydırma görünümünün veya kırpan bir görünümün gizlediği yerde kesilir. `grid` 8 noktalı bir ızgara çizer, `grid=N` ise en az 4 olmak üzere N noktalı bir ızgara çizer. Değeri `=` sonrasında verin: bayrak tek başına `bounds` anlamına gelir.
-
-Alt köşedeki bir okuma alanı, kutuları, ızgarayı ve cetveli açıp kapatan düğmelerle birlikte pencerenin nokta cinsinden boyutunu gösterir. Apple TV ve yalnızca uzaktan kumandalı diğer cihazlarda odak okuma alanının düğmelerine ulaşır, böylece uygulamadan ayrılmadan kumandayla bunları değiştirebilirsiniz. Cetvel açıkken basışlar uygulamaya ulaşmak yerine iki nokta seçer ve okuma alanı bunların yatay ve dikey olarak ne kadar uzak olduğunu gösterir; üçüncü bir basış yeniden başlatır. Apple TV'de veya bir klavyeyle yön okları (veya Siri Remote dokunmatik yüzeyini kaydırmak) ekran boyunca bir artı imleci taşır ve Select, Return veya Space noktaları seçerek ikinci nokta mesafeyi kilitleyene kadar uzaklığı canlı olarak günceller.
-
-| Tuş | Etki |
-| --- | --- |
-| `Cmd+Option+Shift+L`, `Ctrl+Alt+Shift+L` | `-layout` ile bir derlemede denetimi gösterir veya gizler |
-| Oklar, kumanda D-pad / kaydırma | Cetvelin artı imlecini ızgara adımı kadar (varsayılan 8 pt) taşır |
-| `Shift` + Oklar | Cetvelin artı imlecini 1 pt taşır |
-| Select, `Return`, `Space` | Ölçüm yaparken artı imlecinin noktasını seçer |
-| `Esc`, geri, Menu | Ölçümü durdurur |
-
-Uygulamanız aynı tuşu bağlarsa uygulamanın bağlaması kazanır. Bir telefonda olduğu gibi tuş yoksa `-devtools` ile birlikte çalıştırın ve denetimi DevTools'un **Layout** seçeneğiyle gösterip gizleyin; okuma alanının altındaki bir denetime ulaşmak için gizleyin. Yerel arka uçlar ve web sunum matrislerini okur; böylece sınırlar, Pick ve denetim görüntülenen dönüşümleri, animasyonu ve kaydırmayı izler; watchOS afin çizimini izler. HarmonyOS ve mini programlar, işleme katmanları geometriyi bildirene kadar Go tarafındaki izleyiciyi korur. Bunları yeniden çizmek her güncellemede süre maliyetine yol açar; bu yüzden hızı bunlar olmadan ölçün.
+`-layout` her görünümün kenarlığını, iç ve dış boşluğunu çizer; `grid` bir ızgara çizer. Bir gösterge pencerenin boyutunu gösterir ve cetveli iki nokta arasını ölçer. `Cmd+Option+Shift+L` (`Ctrl+Alt+Shift+L`) onu açıp kapatır.
 
 ## Hız
 
 ```sh
-go tool nsgo dev -fps
-go tool nsgo dev -release -fps
+nsgo dev -fps
+nsgo dev -release -fps
 ```
 
-`-fps`, macOS, iOS, Windows, Linux, Android ve web'de uygulamanın üzerinde başarım izleyicisini gösterir. Kareleri ve işlemeleri ölçer; Android ayrıca yerel metin gidiş-dönüş süresini de gösterir. Dev derlemeleri geliştirici istemcisini taşır; `nsgo build` gibi derleyen `-release` ile ölçüm yapın.
+`-fps` kare ve güncelleme sürelerini gösterir. `nsgo build` gibi derleyen `-release` ile ölçün.
+
+Açılış süresi için ilk karenizin göründüğü andan `core.ProcessStart()`'ı çıkarın.
 
 ## Diller ve görünüm
 
 ```sh
-go tool nsgo dev -lang zh-Hans
-go tool nsgo dev -lang en-XA   # accented and longer, to find untranslated and cut text
-go tool nsgo dev -lang ar-XB   # right to left
+nsgo dev -lang zh-Hans
+nsgo dev -lang en-XA   # accented and longer, to find untranslated and cut text
+nsgo dev -lang ar-XB   # right to left
 ```
 
-`-lang` uygulamayı bir yerel ayarda, sahte yerel ayarlarda da başlatır ([Yerelleştirme](localization.md)).
+[Yerelleştirme](localization.md) bölümüne bakın.
 
 ## Ajanlar
 
 ```sh
-go tool nsgo dev -automation
-go tool nsgo dev -target android -automation
-go tool nsgo dev -target web -automation
+nsgo dev -automation
+nsgo dev -target android -automation
+nsgo dev -target web -automation
 ```
 
-`-automation`, bir yapay zeka ajanının veya uçtan uca bir test çalıştırıcısının çalışan uygulamayı şimdiye kadar macOS, Windows, Linux (`-target native`), Android (`-target android`), web (`-target web`), geliştirici araçlarının simülatörlerindeki mini programlar (`-target miniprogram_wechat`, `miniprogram_qq`, `miniprogram_alipay` veya `miniprogram_douyin`) ve Apple cihazları ile simülatörleri (`-target ios`, `tvos`, `watchos`, `ios_simulator`, `tvos_simulator` veya `watchos_simulator`) üzerinde bir insan gibi kullanmasını sağlar: pencerelerini listeler, birinin gösterdiğini özetler, basar, yazar, tuş gönderir, kaydırır, sürükler, üzerine gelir, menü öğelerini seçer, uyarıları yanıtlar, görüneni bekler ve ekran görüntüsü alır. Ajanlar buna MCP üzerinden `go tool nsgo mcp` aracılığıyla ulaşır; bu komut dizin için çalışan `dev -automation` oturumunu kullanır veya aynı bayraklarla (örneğin `-target android`) bir tane başlatır ve istemci ayrıldığında durdurur:
+`-automation`, bir yapay zekâ ajanının çalışan uygulamayı bir insan gibi kullanmasını sağlar: pencereleri listelemek, görüneni okumak, basmak, yazmak, kaydırmak, sürüklemek ve ekran görüntüsü almak. Ajanlar `nsgo mcp` ile MCP üzerinden bağlanır:
 
 ```sh
-claude mcp add nsgo -- go tool nsgo mcp
+claude mcp add nsgo -- nsgo mcp
 ```
 
-Diğer istemciler de uygulamanın dizininde çalıştırılan `tool nsgo mcp` argümanlarıyla aynı `go` komutunu alır. Görünümler [testlerin](testing.md#bir-test) seçicileriyle veya bir anlık görüntünün yazdırdığı `view:` referanslarıyla adlandırılır; bir kaydetme işlemi uygulamayı yeniden başlattığından bu referanslar eskir.
+Görünümler [test seçicileriyle](testing.md#bir-test) adlandırılır. Yalnızca bu makinedeki, `.nsgo/automation.yaml` içindeki belirteci olan araçlar bağlanabilir.
 
-Ajan, `dev` komutunun çalıştırdığı gibi uygulamanın gerçek verileri üzerinde hareket eder. Yalnızca `dev -automation` derlemeleri bunu taşır ve yalnızca bu makinede yalnızca sizin okuyabileceğiniz `.nsgo/automation.yaml` içindeki belirtece sahip araçlar ona ulaşır.
+### Test kaydetmek
+
+Bir ajan yaptıklarını bir teste dönüştürebilir: ilk ekranda `record`, adımları uygulamak, ardından bir `_test.go` dosyasına `export`. `nsgo test` onu ajan olmadan yeniden oynatır:
+
+```go
+func TestRecorded(t *testing.T) {
+	app := nsgotest.StartApp(t, App, nsgotest.Size(1280, 800), nsgotest.PendingAlerts())
+	app.Press("id:add")
+	app.Type("id:name", "Ada")
+	app.WaitFor(`text:"Hello, Ada"`, 5*time.Second)
+}
+```
 
 ### Uygulama tanımlı MCP araçları
 
-Motor goroutine'i üzerinde bir Go uygulamasından veya kütüphanesinden `automation.Register` çağırın. Örneğin, bu işlev ajanlara o anda gösterilen sahnenin kimliğini verir.
+`automation.Register`, ajanlara uygulamanıza ait bir araç verir:
 
 ```go
 import (
@@ -251,20 +253,30 @@ func registerSceneTool(cx *core.Scope, sceneID *core.Signal[string]) error {
 }
 ```
 
-Ad, uygulamanın grafiğinde benzersiz olmalı ve yerleşik adlardan farklı olmalıdır. `nsgo mcp`, kapsam temizlenene kadar aracı listeler. İşleyici motor goroutine'i üzerinde çalışır, böylece sinyalleri okuyabilir veya ayarlayabilir. Bir JSON nesnesi alır, ihtiyaç duyduğu argümanları denetler ve JSON olarak kodlanabilen bir değer veya bir hata döndürür.
+Sonradan gelen bir sonuç için `Start` kullanın ve `reply`'ı bir kez çağırın:
 
-Bir testte uygulama başladığında kapsamı yakalayın, `app.Post` içinde `automation.Call(cx, ctx, name, args)` çağırın, ardından sonucu veya görünümü denetlemeden önce `app.Settle()` kullanın. Kayıt `dev -automation` ve testlerde etkindir, yayın derlemelerinde ise işlevsizdir (no-op).
+```go
+Start: func(ctx context.Context, _ json.RawMessage, reply func(any, error)) {
+    cx.Post(func() {
+        if ctx.Err() == nil {
+            reply(map[string]string{"id": sceneID.Get()}, nil)
+        }
+    })
+},
+```
+
+Araçlar yalnızca `dev -automation` ve testlerde vardır. Testlerde onları `automation.Call` ile çağırın.
 
 ## Her derlemenin bayrakları
 
-Paketler dahil bir uygulamanın her derlemesi başlarken NSGo'nun kendi bayraklarını alır; bunlar `nsgo.yaml` ve uygulamanın kodunu geçersiz kılar ve uygulamanın kendi bayraklarına asla ulaşmaz:
+Paketlenmişler dahil her derleme şu bayrakları alır:
 
-| Bayrak | Etki |
+| Bayrak | Etkisi |
 | --- | --- |
-| `--nsgo-fps` | macOS, iOS, Windows, Linux, Android ve web'de başarım izleyicisini gösterir |
-| `--nsgo-lang=zh-Hans` | Uygulamayı bir yerel ayarda, sahte yerel ayarlarda da başlatır |
-| `--nsgo-appearance=dark` | Uygulamayı `light`, `dark` veya `system` izleyecek şekilde başlatır |
-| `--nsgo-os=ios` | Bir web derlemesini `macos`, `windows`, `linux`, `ios` veya `android` olarak çalıştırır (`web` kendisidir) |
+| `--nsgo-fps` | Performans izleyicisini gösterir |
+| `--nsgo-lang=zh-Hans` | Bir dilde başlatır |
+| `--nsgo-appearance=dark` | `light`, `dark` veya `system` olarak başlatır |
+| `--nsgo-os=ios` | Bir web derlemesini, yerleşimini önizlemek için başka bir platform gibi çalıştırır |
 
 ```sh
 ./Hello --nsgo-fps                                   # Windows and Linux
@@ -273,6 +285,4 @@ xcrun simctl launch booted dev.example.hello --nsgo-fps
 adb shell am start -n dev.example.hello/dev.oneo.nsgo.NsgoActivity --ez nsgo-fps true --es nsgo-lang de
 ```
 
-Web'de bunlar sayfanın sorgu dizesine gider: `?nsgo-fps&nsgo-lang=de`.
-
-`--nsgo-os`, bir tarayıcıda başka bir platformun yerleşimini önizler: uygulama o işletim sistemini ve iOS ile Android için telefon, aksi durumda masaüstü biçimini okur ve `Env.Simulated` doğru (`true`) bildirir. Tarayıcı o platformun yerel parçalarının hiçbirine sahip değildir: `NavHeader` ve çizilen sekme çubuğu sisteminkilerin yerini alır, uygulama menüsü, yerel açılır menü (`desktop.PopupMenu`) ve pencere işlevleri yoktur ve `mobile.IsAvailable` ile `desktop.IsAvailable` yanlıştır (`false`). `ui.ContextMenu` ve `ui.Menu` gibi çizilen menüler yine çalışır. Kısayollar ziyaretçinin klavyesini izler. Diğer derlemeler bayrağı yok sayar ve bir uyarı günlüğe yazar.
+Web'de bunları sorguya koyun: `?nsgo-fps&nsgo-lang=de`.

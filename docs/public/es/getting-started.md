@@ -1,92 +1,135 @@
 ---
 title: Configuración
-description: Instala lo que NSGo necesita, crea una aplicación y ejecútala en cada destino.
+description: Instala nsgo, crea una app y ejecútala.
 group: Primeros pasos
 order: 10
 ---
 
 ## Requisitos
 
-- [Go](https://go.dev/dl/) 1.27.4 o posterior.
-- Para compilar para iOS, tvOS y watchOS, una Mac con Xcode. Todos los demás destinos se compilan desde macOS solo con Go; el emulador de Android x86_64 también necesita un Android NDK.
-- Para ejecutar en un iPhone, un Apple ID en las cuentas (Accounts) de Xcode y el iPhone marcado como confiable, con el Modo de desarrollador activado.
-- Para ejecutar en Android, `adb` de las platform-tools del Android SDK.
-- Para ejecutar en Windows, solo Go, que también compila los paquetes de Windows y web.
-- En Linux, GTK 4.14 o más reciente, Pango y Cairo. Las imágenes de red usan libsoup 3, las vistas web usan WebKitGTK 6.0 y el audio y el video usan complementos de GStreamer. En sistemas con restricciones de espacios de nombres de usuario de AppArmor, [WebKitGTK necesita un perfil de bubblewrap](debugging.md#vistas-web-en-linux).
+Necesitas [Go](https://go.dev/dl/) 1.27.4 o posterior. Todos los objetivos se compilan desde un Mac solo con Go, excepto:
 
-## Crea una aplicación
+| Para | También necesitas |
+| --- | --- |
+| Compilar para iOS, tvOS o watchOS | Xcode |
+| Ejecutar en un iPhone | Un Apple ID en Cuentas de Xcode, y el iPhone confiando en el Mac, con el modo desarrollador activado |
+| Ejecutar en Android | `adb`, de platform-tools del Android SDK |
+| Compilar para el emulador Android x86_64 | Un Android NDK |
+| Ejecutar en Linux | GTK 4.14 o posterior, Pango y Cairo; libsoup 3 para imágenes de red, WebKitGTK 6.0 para vistas web y plugins de GStreamer para audio y vídeo |
 
-Crea un módulo, agrega NSGo y su herramienta, y luego deja que la herramienta cree una aplicación:
+Windows solo necesita Go y también compila los paquetes de Windows y web. En sistemas Linux con restricciones de espacios de nombres de usuario de AppArmor, [WebKitGTK necesita un perfil de bubblewrap](debugging.md#vistas-web-en-linux).
+
+## Instalar nsgo
 
 ```sh
-mkdir hello && cd hello
-go mod init example.com/hello
-go get github.com/nsgo-dev/nsgo
-go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo
-go tool nsgo init
+brew install nsgo-dev/tap/nsgo
 ```
 
-`go get -tool` agrega `nsgo` al módulo una sola vez, de modo que `go tool nsgo` lo ejecuta sin instalar nada. `init` escribe:
+Sin Homebrew, en macOS y Linux, el script de instalación lo pone en `~/.local/bin`, o en `$NSGO_INSTALL_DIR`; `NSGO_VERSION=vX.Y.Z` elige una versión:
+
+```sh
+curl -fsSL https://nsgo.dev/install.sh | sh
+```
+
+En cualquier sistema, Windows incluido, Go lo instala:
+
+```sh
+go install github.com/nsgo-dev/nsgo/cmd/nsgo@latest
+```
+
+Cada uno instala la última versión, y `nsgo version` la muestra. Las versiones nightly y los commits de `main` están en [Versiones](contributing.md#versiones).
+
+## Crear una app
+
+```sh
+nsgo init -module example.com/hello hello
+cd hello
+```
+
+`init` escribe una app de contador:
 
 | Archivo | Qué es |
 | --- | --- |
-| `app.go` | La aplicación, un contador: un componente `Root` y `main`, que llama a `nsgo.Run(Root)` |
-| `app_test.go` | Una prueba que presiona el botón |
-| `nsgo.yaml` | El nombre, id, versión y destinos de la aplicación |
-| `.gitignore` | Ignora `.nsgo/` y `dist/`, que escribe `nsgo`; un `.gitignore` que ya esté en el directorio se conserva |
+| `app.go` | La app: un componente `Root` y `main`, que llama a `nsgo.Run(Root)` |
+| `app_test.go` | Una prueba que pulsa el botón |
+| `nsgo.yaml` | El nombre, id, versión y objetivos de la app |
+| `go.mod`, `go.sum` | El módulo, que requiere el NSGo que ejecutó `init` y lo ejecuta como herramienta |
+| `.gitignore` | Ignora `.nsgo/` y `dist/`, que escribe `nsgo` |
 
-`nsgo init -template github.com/nsgo-dev/nsgo-tsx#tsx` escribe en su lugar una app TSX de [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx), e `init` agrega a `go.mod` el plugin que habilita. `nsgo init -template server-todolist` escribe una lista de tareas en Go con un servidor propio, desde el módulo de NSGo en la versión del propio `init` (`main` en una compilación de desarrollo; `server-todolist@v0.6.0` nombra otra, una etiqueta o un commit, que la app requiere entonces en lugar de la de `init`), desplegado aparte de la app: una API de [gin](https://gin-gonic.com) sobre [GORM](https://gorm.io) y Postgres en `server` y `cmd/server`, los tipos y límites que comparten ambos lados en `api`, un `Dockerfile` para el servidor, un `compose.yaml` que lo ejecuta junto con Postgres y que `nsgo dev` inicia al lado de la app ([servicios](debugging.md)), y pruebas que ejecutan la app contra la API real sobre SQLite en memoria. `nsgo dev` no necesita nada de eso: con él, la app ejecuta la misma API en su propio proceso sobre un archivo SQLite (`devserver.go`), y `SERVER_URL=http://localhost:8080 nsgo dev` llama en cambio a un servidor en ejecución. Dentro de un módulo propio, `go get` agrega los módulos que importa la plantilla y que `go.mod` aún no requiere, como gin y GORM, sin ordenar el resto, lo que puede subir las versiones de módulos que comparten. Allí el `Dockerfile` sigue compilando el servidor desde el directorio de la app, que no tiene `go.mod` propio, así que construye su imagen desde la raíz del módulo.
-
-Dos argumentos son la plantilla y el directorio: `nsgo init platformer2d hello` equivale a `nsgo init -template platformer2d hello`. Un nombre de plantilla que no es integrado ni una ruta de módulo, como `platformer2d`, es la plantilla de ese nombre de [NSGo Game](https://github.com/nsgo-dev/game), el módulo `github.com/nsgo-dev/game/template/<name>`, con un `@version` opcional: `nsgo init platformer2d mygame`.
-
-Añade bibliotecas con `nsgo add <módulo>` en lugar de `go get`: muestra lo que recibirían `go.mod` y `go.sum` antes de escribirlos y nunca saca el NSGo del proyecto de sus versiones publicadas ([Añadir bibliotecas](libraries.md#añadir-bibliotecas)).
-
-### Plantillas desde módulos de Go
-
-Pasa la ruta del módulo de la plantilla con una versión opcional. Si se omite la versión, se resuelve a la última versión que pueda encontrar el proxy de módulos de Go.
+## Ejecutarla
 
 ```sh
-go tool nsgo init -template example.com/my-template@v1.2.0 -module example.com/hello hello
+nsgo dev
 ```
 
-Publica la plantilla inicial dentro del directorio `template/` del módulo. Incluye `nsgo.yaml` y `main.go`. La herramienta renderiza ambos, además de cualquier archivo terminado en `.tmpl`, con `text/template` de Go, y elimina `.tmpl` de los nombres de salida. Copia los demás archivos, incluidos los recursos binarios, sin cambios.
+`dev` compila la app para esta máquina y la abre. Cambia `app.go` y guarda: la app se recompila y se reinicia. Un error de compilación aparece sobre la app, con botones para copiar el error y volver a compilar.
 
-Las plantillas reciben `.Name` (el nombre visible de la aplicación), `.ID` (el ID generado de la aplicación), `.Slug` (el nombre en minúsculas con guiones) y `.Module` (el valor de `-module`, o el slug). Incluye un archivo `go.mod.tmpl` para declarar el módulo y las dependencias de la aplicación generada, ya que Go excluye los archivos `go.mod` anidados de las descargas de módulos. Sin uno, `-module` escribe el mismo `go.mod` mínimo que para una plantilla integrada.
-
-## Ejecútala
+Ejecútala en otro sitio con `-target`:
 
 ```sh
-go tool nsgo dev
+nsgo dev -target web                # in the browser
+nsgo dev -target ios_simulator      # in the iOS simulator
+nsgo dev -target tvos_simulator     # in the Apple TV simulator
+nsgo dev -target watchos_simulator  # in the Apple Watch simulator
+nsgo dev -target android            # on a connected device or emulator
 ```
 
-`dev` compila la aplicación para esta máquina y la abre. En cada guardado vuelve a compilar y reinicia la aplicación. Si una compilación falla, se muestra sobre la aplicación con botones para copiar el error y volver a compilar.
+`nsgo doctor` lista cada objetivo, si esta máquina lo compila y ejecuta, y qué le falta para los demás, como Xcode, `adb` o un dispositivo. Los dispositivos, el rastreo y el monitor de rendimiento están en [Ejecución y depuración](debugging.md).
 
-Ejecútala en otro destino con `-target`:
+## Con un agente de código
 
-```sh
-go tool nsgo dev -target web                # in the browser
-go tool nsgo dev -target ios_simulator      # in the iOS simulator
-go tool nsgo dev -target tvos_simulator     # in the Apple TV simulator
-go tool nsgo dev -target watchos_simulator  # in the Apple Watch simulator
-go tool nsgo dev -target android            # on a connected device or emulator
-```
-
-`go tool nsgo doctor` lista cada destino indicando si esta máquina puede compilarlo y ejecutarlo, y qué le falta para aquellos que no puede, como Xcode, `adb`, un dispositivo conectado o GTK.
-
-[Ejecución y depuración](debugging.md) cubre dispositivos, rastreo de actualizaciones, el monitor de rendimiento y otros lenguajes.
-
-## Con un agente de programación
-
-La skill de NSGo enseña a los agentes de programación, como Claude Code, Codex y Cursor, cómo se escribe, prueba y distribuye una aplicación de NSGo. Agrégala al directorio de la aplicación, o con `-g` para todos los proyectos:
+La skill de NSGo enseña a agentes de código como Claude Code, Codex y Cursor a escribir, probar y publicar una app NSGo. Añádela al directorio de la app, o con `-g` para todos los proyectos:
 
 ```sh
 bunx skills add nsgo-dev/nsgo
 ```
 
-Los agentes que leen la documentación por sí mismos empiezan desde <https://nsgo.dev/llms.txt>, que lista cada página en Markdown en `https://nsgo.dev/docs/<page>.md`; <https://nsgo.dev/llms-full.txt> las contiene todas. Un agente también puede usar la aplicación en ejecución ([Ejecución y depuración](debugging.md#agentes)).
+Los agentes que leen la documentación empiezan en <https://nsgo.dev/llms.txt>, que lista cada página en Markdown; <https://nsgo.dev/llms-full.txt> las contiene todas. Un agente también puede [manejar la app en ejecución](debugging.md#agentes).
 
 ## Siguiente
 
-- [Ejemplo: una aplicación de tareas](tutorials/todo.md): estado, una lista y una prueba, en unos diez minutos.
-- [Ejemplo: una aplicación de notas](tutorials/notes.md): una pila de navegación y notas guardadas en el dispositivo.
-- [Ejemplo: repositorios populares de GitHub](tutorials/repos.md): carga desde la red con errores y reintento.
+- [Una app de tareas](tutorials/todo.md): estado, una lista y una prueba, en unos diez minutos.
+- [Una app de notas](tutorials/notes.md): una pila de navegación y notas guardadas en el dispositivo.
+- [Repositorios populares de GitHub](tutorials/repos.md): carga desde la red, con errores y reintento.
+
+## Otras formas de empezar
+
+El resto de esta página es para cuando el contador no es el punto de partida que quieres.
+
+### Otras plantillas
+
+```sh
+nsgo init -template server-todolist hello                   # a to-do list with its own server
+nsgo init platformer2d mygame                               # a game, from NSGo Game
+nsgo init -template github.com/nsgo-dev/nsgo-tsx#tsx hello  # a TSX app
+```
+
+- **`server-todolist`** tiene una API [gin](https://gin-gonic.com) sobre [GORM](https://gorm.io) y Postgres, con un `Dockerfile` y un `compose.yaml` que `nsgo dev` arranca junto a la app ([servicios](debugging.md#servicios)). Sin ellos, `nsgo dev` ejecuta la misma API dentro de la app sobre SQLite.
+- **Las plantillas de juegos** son las plantillas de [NSGo Game](https://github.com/nsgo-dev/game) con ese nombre.
+- **Las apps TSX** son de [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx).
+
+### En un módulo propio
+
+Ejecuta `nsgo init` sin `-module`. Escribe la app en el directorio actual, añade NSGo a `go.mod` y añade con `go get` los módulos que importa la plantilla, sin ordenar el resto. En ese caso, construye la imagen del servidor de `server-todolist` desde la raíz del módulo.
+
+### El NSGo del proyecto
+
+`go.mod` fija el NSGo del proyecto. Dentro del proyecto, `nsgo` ejecuta esa versión sea cual sea la que instalaste, así todos compilan igual ([El nsgo del módulo](extensions.md#el-nsgo-del-módulo)). Sin nada instalado, como en CI, ejecútalo con Go:
+
+```sh
+go tool nsgo test
+```
+
+Añade bibliotecas con `nsgo add <module>` en lugar de `go get`: muestra el cambio primero y mantiene NSGo en sus versiones publicadas ([Añadir bibliotecas](libraries.md#añadir-bibliotecas)).
+
+### Plantillas desde módulos Go
+
+Cualquier módulo Go puede publicar plantillas:
+
+```sh
+nsgo init -template example.com/my-templates@v1.2.0 hello
+nsgo init -template 'example.com/my-templates#platformer' hello   # one of several
+nsgo init -template example.com/my-templates -list
+```
+
+Para publicar una, pon un proyecto inicial con `nsgo.yaml` y `main.go` en el `template/` del módulo, o varios en `template/<name>/`. Esos dos archivos y los que terminan en `.tmpl` son plantillas de Go que reciben `.Name`, `.ID`, `.Slug` y `.Module`. Incluye un `go.mod.tmpl` para el `go.mod` de la app, ya que Go descarta los `go.mod` anidados de los módulos.

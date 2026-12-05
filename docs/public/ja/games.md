@@ -1,21 +1,24 @@
 ---
 title: ゲーム
-description: アプリをゲームとして指定し、ゲームパッドを読み、Game Center と Play Games のサービスを使う。
+description: アプリをゲームとして示し、ゲームパッドを読み、Game Center と Play ゲームを使う。
 group: プラットフォーム機能
-order: 72
+order: 70
 ---
 
-ゲームの場合は `nsgo.yaml` で `game: true` を設定してください。Android はアプリをゲームとして分類してシステムの Game Mode 最適化を使用し、macOS と iOS は Game Mode にオプトインします。また macOS はデフォルトで Games カテゴリーになり、Linux はデスクトップエントリに `Game` を追加します。明示的な `macos.category` や `apple.info` 内の Game Mode キーが指定されている場合はそちらが優先されます。
+## ゲームとして示す
 
-アプリがハードウェアゲームパッドに対応する場合は `gamepad: true` を設定してください。Android はゲームパッドとタッチスクリーンの両方を任意機能として宣言します。macOS、iOS、tvOS は Extended Gamepad プロファイルを宣言し、tvOS はさらに Siri Remote の Micro Gamepad も宣言します（`apple.info` 内のコントローラーキーが優先されます）。
+`nsgo.yaml` で次のように書きます。
+
+```yaml
+game: true     # ゲームモードとゲームのカテゴリ
+gamepad: true  # ゲームコントローラーに対応
+```
+
+エンジン、シーン、テンプレートは [NSGo Game](https://github.com/nsgo-dev/game)、WeChat と Douyin は[ミニゲーム](building/mini-games.md)を参照してください。
 
 ## ゲームパッド
 
-`gamepad` パッケージは、接続されたゲームコントローラーを W3C Standard Gamepad のレイアウト（`ButtonSouth`／`ButtonA` から `ButtonHome` まで、`AxisLeftX`／`AxisLeftY`／`AxisRightX`／`AxisRightY`）で読み取ります。`cx.Env().SupportsGamepads()` は、ターゲットがコントローラーに対応しているかどうかを報告します（macOS、iOS、Windows、Linux、Android、Gamepad API を持つブラウザー）。
-
-`gamepad.Pads(cx)` は追跡されるリアクティブな読み取りで、コントローラーの接続や切断でスコープを再レンダリングしますが、ボタンやスティックの変化では再レンダリングしません。各 `gamepad.Pad` は、`Family`（`FamilyXbox`、`FamilyPlayStation`、`FamilyNintendo`、`FamilyGeneric` のいずれかで、`gamepad.DetectFamily` でも分類できます）、プラットフォームが報告する場合は USB の `VendorID` と `ProductID`、振動モーターへの対応を示す `CanRumble` を公開します。`RequestAnimationFrame` のループ内では、`gamepad.State(cx, id)` が、表示フレームごとに 1 回スナップショットされたコントローラーのボタン（`[0, 1]`、`>= 0.5` で `Pad.Pressed` が true）と軸（`[-1, 1]`、負が左／上、正が右／下）を返します。
-
-`gamepad.Rumble(cx, id, lowFreq, highFreq, duration)` は、低周波（重い／左）と高周波（軽い／右）の振動モーターを `[0, 1]` に丸めた強度で駆動します。そのコントローラーで実行中の振動を置き換え、`duration` の経過後、アプリがバックグラウンドに移るかフォーカスを失ったとき（`cx.Env().Lifecycle() != core.LifecycleActive`）、`cx` が破棄されたとき、またはコントローラーが切断されたときに自動的に停止します。`gamepad.StopRumble(cx, id)` は振動を早めに停止します。`CanRumble == false` のコントローラーは振動の呼び出しを問題なく無視します。
+`gamepad` パッケージは標準配置でコントローラーを読み、デスクトップ、iOS、Android、ブラウザで動きます。フレームループでポーリングします。
 
 ```go
 var loop func(time.Time)
@@ -31,11 +34,13 @@ loop = func(time.Time) {
 cx.RequestAnimationFrame(loop)
 ```
 
-`gamepad.EnableFocusNavigation(cx)` を呼び出すと、コントローラーでネイティブのフォーカス停止位置を移動できるようになります（十字キーと左スティックでフォーカスを移動し、`ButtonSouth` でフォーカスのあるコントロールを実行し、`ButtonEast` で戻ります）。ゲームプレイ中のビューは、マウントされている間 `gamepad.CaptureInput(cx)` を呼び出してフォーカスナビゲーションを一時停止します。
+- `gamepad.Pads(cx)` はつながっているコントローラーを、`Family`（Xbox、PlayStation、Nintendo）と `CanRumble` とともに一覧します。
+- `gamepad.Rumble` は振動させ、時間が来るかアプリが前面を離れると自動で止まります。
+- `gamepad.EnableFocusNavigation(cx)` はコントローラーでメニューのフォーカスを動かし、プレイ中は `gamepad.CaptureInput(cx)` で止めます。
 
 ## ゲームサービス
 
-`gameservices` パッケージは、`cx.Env().CanUseGameServices()` が true の環境で、プレイヤーのサインイン、実績、リーダーボード、ネイティブの Game Center／Play Games のオーバーレイのための、プロバイダーに依存しない API を提供します。すべてのコールバックはエンジンのゴルーチンで実行されるので、フレームをブロックせずにシグナルを直接設定できます。
+`gameservices` パッケージはプレイヤーを Game Center か Google Play ゲームにサインインさせ、実績とスコアを報告します。
 
 ```go
 if cx.Env().CanUseGameServices() {
@@ -49,6 +54,13 @@ if cx.Env().CanUseGameServices() {
 }
 ```
 
-`gameservices.ReportAchievement` は進捗を `0..100` に丸めます（`100` で実績がアンロックされます）。`gameservices.LoadScores` は、`Global` または `Friends` について、`AllTime`、`Week`、`Today` の期間で、順位付けされた `gameservices.ScoreEntry` の行を読み取ります。`gameservices.ShowAchievements` と `gameservices.ShowLeaderboard` はプラットフォームのネイティブのオーバーレイを開きます。macOS、iOS、tvOS は purego 経由で GameKit を使います。Android はランタイムにまだ入っていない Java ランタイムフックを通じて Play Games Services を使う予定のため、現在は `CanUseGameServices() == false` を報告します。Windows、Linux、Web、watchOS、ミニプログラムは `CanUseGameServices() == false` を報告し、`gameservices.ErrUnsupported` を返します。
+- `LoadScores` はリーダーボードを読み、`ShowAchievements` と `ShowLeaderboard` はシステムの画面を開きます。
+- Android には Play ゲーム サービス v2 のライブラリと、マニフェストのプロジェクト ID が必要です。
 
-テストでは、`nsgotest.Environment(core.Environment{CanUseGameServices: true})` でゲームサービスを有効にし、`App.SetGameServicesPlayer`、`App.SetGameServicesFriends`、`App.SeedLeaderboardScores`、`App.SetGameServicesError`、`App.GameServicesAchievements`、`App.GameServicesScores`、`App.GameServicesShownAchievements`、`App.GameServicesShownLeaderboards` で各アプリの独立したフェイクを操作します。
+```xml
+<meta-data
+    android:name="com.google.android.gms.games.APP_ID"
+    android:value="@string/game_services_project_id" />
+```
+
+ほかでは `cx.Env().CanUseGameServices()` が false です。テストでは `App.SetGameServicesPlayer` などのフェイクを使います。

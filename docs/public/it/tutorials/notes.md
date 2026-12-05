@@ -1,26 +1,23 @@
 ---
 title: "Esempio: un'app di note"
-description: Costruisci un'app di note con uno stack di navigazione, un editor multiriga e note conservate sul dispositivo.
+description: Costruisci un'app di note con una pila di navigazione, un editor e note conservate sul dispositivo.
 group: Per iniziare
 order: 12
 ---
 
-Questo tutorial costruisce un'app di note: un elenco di note, una pagina che ne modifica una e note che sono ancora lì quando l'app si riavvia. Presuppone la [configurazione](../getting-started.md).
+Costruisci un'app di note: una lista, una pagina che modifica una nota e note che sopravvivono a un riavvio. Fai prima l'[installazione](../getting-started.md).
 
 ## Creare l'app
 
 ```sh
-mkdir notes && cd notes
-go mod init example.com/notes
-go get github.com/nsgo-dev/nsgo
-go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo
-go tool nsgo init
-go tool nsgo dev
+nsgo init -module example.com/notes notes
+cd notes
+nsgo dev
 ```
 
 ## Scrivere l'app
 
-Sostituisci l'intero contenuto di `app.go`:
+Sostituisci `app.go` con:
 
 ```go program height=480
 package main
@@ -161,21 +158,18 @@ func listPage(cx *core.Scope, notes func() []note, open func(int), add func()) b
 }
 ```
 
-Premi **+** per aggiungere una nota e scrivi; la sua prima riga diventa il titolo nell'elenco. Chiudi l'app e riavviala: le note sono ancora lì.
+Premi **+** e scrivi; la prima riga diventa il titolo della nota. Riavvia l'app: le note sono ancora lì.
 
 ## Come funziona
 
-**Uno stack di pagine.** `base.NewNav(cx, 0)` mantiene uno stack di route, qui gli ID delle note con `0` per l'elenco. `nav.Stack` costruisce una pagina per ogni route e mantiene montate le pagine sottostanti, così l'elenco conserva la propria posizione di scorrimento mentre una nota è aperta. `Push` apre una nota e `Pop` torna indietro.
-
-**Pagine con un'intestazione.** `ui.NavPage` dà a una pagina lo sfondo di `ui` e un `ui.NavHeader` con il suo titolo, il pulsante Indietro e i pulsanti. Su iOS e Android è il sistema a disegnare l'intestazione, con il proprio gesto Indietro e la propria transizione; altrove la disegna `ui`.
-
-**Archiviazione sul dispositivo.** `cx.Storage()` è l'archivio chiave-valore dell'app. `Root` legge le note una volta all'avvio e `save` le scrive in JSON ogni volta che cambiano. L'archivio contiene stringhe; i file che l'app scrive vanno in `cx.DataDir()`.
-
-**Un'unica fonte di verità.** Ogni pagina legge lo stesso signal `notes`. Il `Value` dell'editor legge la nota, `OnChange` la salva, e il `TitleFunc` dell'intestazione e la riga dell'elenco seguono lo stesso signal, così si aggiornano mentre scrivi.
+- **Una pila di pagine.** `base.NewNav` tiene una pila di rotte: gli ID delle note, con `0` per la lista. `Push` apre una nota, `Pop` torna indietro, e la lista sotto mantiene lo scorrimento.
+- **Pagine con intestazione.** `ui.NavPage` dà a una pagina un `ui.NavHeader` con titolo, pulsante indietro e azioni. iOS e Android disegnano l'intestazione in modo nativo.
+- **Archiviazione sul dispositivo.** `cx.Storage()` conserva stringhe per chiave. L'app legge le note all'avvio e le salva in JSON a ogni modifica. I file vanno in `cx.DataDir()`.
+- **Un solo segnale per tutto.** L'editor, il titolo dell'intestazione e la riga della lista leggono lo stesso segnale `notes`, quindi si aggiornano mentre scrivi.
 
 ## Testarla
 
-Sostituisci `app_test.go`. `nsgotest.Storage` avvia l'app con l'archivio già scritto, come se fosse già stata eseguita in precedenza:
+Sostituisci `app_test.go`. `nsgotest.Storage` avvia l'app con dati salvati, come se fosse già stata eseguita:
 
 ```go
 package main
@@ -212,11 +206,10 @@ func TestSavedNotes(t *testing.T) {
 ```
 
 ```sh
-go tool nsgo test
+nsgo test
 ```
 
-## Prossimi passi
+## Avanti
 
-- [Esempio: repository GitHub popolari](repos.md): caricare dati dalla rete senza bloccare lo schermo.
-- [Navigazione](../navigation.md): finestre modali, menu e barre a schede.
-- [Servizi di piattaforma](../services.md): file, condivisione, appunti e altro ancora.
+- [Repository GitHub popolari](repos.md): caricare dalla rete.
+- [Navigazione](../navigation.md): modali, menu e barre a schede.

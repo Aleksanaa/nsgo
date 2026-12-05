@@ -1,19 +1,17 @@
 ---
 title: Composants sans style
-description: Les contrôles propres à NSGo sans apparence, à styliser partie par partie ou sur lesquels bâtir une bibliothèque stylisée.
+description: Les contrôles de NSGo sans apparence, à styler partie par partie ou sur lesquels bâtir une bibliothèque stylée.
 group: Écrire des composants
 order: 103
 ---
 
-`base` contient chaque contrôle présent dans `ui`, avec son comportement, son état et son accessibilité, mais sans apparence. Chaque partie accepte `Class`, `Style` et `StyleFunc` ([Parties et états](parts.md)), de sorte qu'une bibliothèque ou une application dotée de son propre design les utilise à la place de `ui`, ou les encapsule comme le fait `ui` ([Apparences et thèmes](looks.md)). Cette page présente les contrôles de la [référence des composants](../ui.md) ; la galerie montre chacun d'eux à côté de sa forme `ui`.
+`base` contient chaque contrôle de `ui`, avec comportement, état et accessibilité mais sans apparence. Chaque partie prend un `Class`, un `Style` et un `StyleFunc` ([Parties et états](parts.md)), pour que vous lui donniez votre propre design, ou l'enveloppiez comme `ui` ([Apparences et thèmes](looks.md)). La galerie montre chacun à côté de sa forme `ui`.
 
-Les contrôles tels que `Button`, `Checkbox`, `Select`, `Slider` et `NumberInput` acceptent `Invalid: rejected.Get` pour suivre un signal de validation. Stylisez cet état avec `Class: "aria-invalid:border-red-500"` ou `Style.AriaInvalid`. Cela met à jour l'accessibilité et les styles sans désactiver le contrôle. Les champs composites le transmettent à leur véritable entrée et à leurs parties décoratives ; `ColorPicker` le partage avec ses contrôles.
-
-Pour les valeurs applicatives glissées entre vues, utilisez [`base/dragdrop`](../drag-drop.md) : une zone relie des sources et des cibles tandis que l'application fournit leur contenu, leur aperçu et leur apparence.
+Les contrôles prennent `Invalid` pour suivre un signal de validation, stylé avec `aria-invalid:`.
 
 ## Button
 
-`base.Button` tire son apparence de `Style` et son contenu de `Children`. `OnPress` s'exécute lors d'un appui complet ; `OnPressDown` et `OnPressUp` suivent le début et la fin d'un appui, pour un retour visuel personnalisé.
+`base.Button` prend son apparence de `Style` et son contenu de `Children` :
 
 ```go
 base.Button{
@@ -25,11 +23,11 @@ base.Button{
 }
 ```
 
-`Disabled`, `Busy`, `Selected` et `Expanded` signalent un état à l'application, au style et aux technologies d'assistance : une action toujours en cours utilise `Busy` (stylisé avec `aria-busy:`), un bouton bascule ou l'élément courant d'une liste `Selected`, une section dépliable `Expanded`. `NoFocus` retire un bouton des arrêts de tabulation lorsqu'une ligne ou une liste l'atteint autrement.
+`Disabled`, `Busy`, `Selected` et `Expanded` signalent l'état aux styles et aux lecteurs d'écran. `OnPressDown` et `OnPressUp` donnent un retour d'appui.
 
 ## Checkbox
 
-`base.Checkbox` prend un style pour la case, un pour l'indicateur et votre coche à l'intérieur, affichée selon la valeur détenue par l'application.
+Un style pour la case, un pour l'indicateur, et votre coche :
 
 ```go
 base.Checkbox{
@@ -43,13 +41,11 @@ base.Checkbox{
 }
 ```
 
-L'indicateur reçoit son état de la case via `PartStates`, de sorte que les classes `checked:` le stylisent sans en faire un second arrêt.
-
-Pour les touches modificatrices, définissez `OnChangeEvent func(checked bool, press core.PressEvent)`. Elle remplace `OnChange` et laisse la valeur à l'application ; `press.Modifiers.Shift` permet à une liste de sélectionner une plage. L'activation par Espace/Entrée sur ordinateur, le web, Android et iOS/tvOS préserve les modificateurs, sauf si un raccourci de l'application intercepte la touche d'abord ; sous Windows, Alt avec Espace ou Entrée ouvre plutôt le menu de la fenêtre.
+Les classes `checked:` atteignent l'indicateur. `OnChangeEvent` reçoit aussi les touches de modification de l'appui, pour la sélection de plage avec Maj.
 
 ## Switch
 
-`base.Switch` comprend une piste (*track*), un curseur (*thumb*) à l'intérieur, puis ses enfants comme libellé. Un appui signale la valeur demandée, à l'opposé de `Checked`.
+Un rail et un curseur, puis l'étiquette :
 
 ```go
 base.Switch{
@@ -62,11 +58,9 @@ base.Switch{
 }
 ```
 
-La piste et le curseur acceptent chacun leur propre `StyleFunc`, et leurs styles d'état suivent `Checked`.
-
 ## Slider
 
-`base.Slider` prend un `base.SliderValue` : `base.SingleValue(v)` ou `base.RangeValue(low, high)`. Il stylise séparément la piste, l'indicateur, la plage et les curseurs (*thumbs*).
+`base.Slider` prend `base.SingleValue(v)` ou `base.RangeValue(low, high)`, et style séparément le rail, l'indicateur et les curseurs :
 
 ```go
 level := core.NewSignal(cx, 3.0)
@@ -83,11 +77,29 @@ base.Slider{
 }
 ```
 
-`Min`, `Max` et `Step` sont des accesseurs réactifs : modifier leurs signaux met à jour le curseur monté et sa plage accessible, y compris pendant un glissement. `Axis` le rend vertical et `Inverted` place son minimum à l'autre extrémité, comme ceux de `base.Progress` ; `Marks` place vos propres repères sur l'indicateur, et `OnChangeEnd` signale la valeur une fois le glissement terminé.
+`Axis` le met à la verticale, `Marks` ajoute des graduations, et `OnChangeEnd` signale la fin d'un glissement.
+
+## Rating
+
+`base.Rating` dessine chaque étoile selon son remplissage, de 0 à 1 :
+
+```go
+base.Rating{
+	Value:    score.Get,
+	OnChange: score.Set,
+	Half:     true,
+	Label:    "Rating",
+	Star: func(i int, fill func() float64) core.Node {
+		return core.Icon{SVGFunc: func() *core.SVG { return starOf(fill()) }}
+	},
+}
+```
+
+`Half` autorise les demi-étoiles. C'est un seul arrêt de Tab ajustable.
 
 ## Select
 
-`base.Select` prend des `base.SelectItem` et une valeur `*string`, de sorte que « aucun » soit `nil`. Vous stylisez le déclencheur, la fenêtre contextuelle, ses lignes et ses groupes.
+`base.Select` prend des éléments et une valeur `*string`, `nil` pour aucune. Stylez le déclencheur, le popup et les lignes :
 
 ```go
 choice := core.NewSignal[*string](cx, nil)
@@ -104,11 +116,11 @@ base.Select{
 }
 ```
 
-Les éléments adjacents ayant le même `Group` partagent un en-tête, la saisie anticipée (*typeahead*) correspond aux titres des éléments, `SearchField` dessine votre propre champ de recherche, et `Cleanable` affiche un bouton d'effacement. `OnCancel` écoute Échap, le bouton retour et un appui à l'extérieur.
+Les éléments de même `Group` partagent un en-tête ; `SearchField` ajoute une recherche ; `Cleanable` un bouton d'effacement.
 
 ## Tabs
 
-`base.Tabs` contient des `base.Tab` et dessine l'indicateur à partir d'`IndicatorStyle` ; l'application conserve l'onglet sélectionné. `base.Tab.OnPress` s'exécute à chaque appui, y compris sur l'onglet déjà sélectionné.
+`base.Tabs` contient des `base.Tab` et dessine l'indicateur depuis `IndicatorStyle` :
 
 ```go
 base.Tabs{Label: "Sections", IndicatorStyle: core.Style{Height: core.Pt(2), Background: core.RGB(0x007aff)}, Children: []core.Node{
@@ -121,9 +133,7 @@ base.Tabs{Label: "Sections", IndicatorStyle: core.Style{Height: core.Pt(2), Back
 
 ## Dialog
 
-`base.Dialog` prend ses styles d'arrière-plan (*backdrop*), de calque et de fenêtre contextuelle, une `Animation` ou un `TransitionShader`, et vos enfants. `Open`, `DefaultOpen` et `OnOpenChange` le contrôlent ; `OnOpen`, `OnClose` et `OnCancel` rendent compte de ce qui s'est passé. `OnConfirm` est l'action par défaut : Entrée l'exécute, sauf si le focus clavier se trouve sur un bouton ou un champ qui intercepte lui-même Entrée ou si une autre fenêtre modale recouvre la boîte de dialogue ; celle-ci se ferme alors avec `ReasonSelect`. `Role` et `AccessibilityDescription` sont ce qu'annoncent les lecteurs d'écran, `RoleAlertDialog` pour une confirmation. `NoCloseOnSwipe` empêche le balayage iOS de la fermer, `Presentation` choisit la présentation iOS, et `StatusBar` modifie la barre d'état tant qu'elle est ouverte.
-
-`base.Sheet` est un panneau sur n'importe quel bord, avec un arrière-plan et votre contenu ; avec `CloseOnSwipe`, un panneau inférieur suit un glissement vers le bas et se ferme au-delà d'un seuil. Il accepte `OnConfirm`, `Role` et `AccessibilityDescription` comme `base.Dialog`. `base.ShowAlertDialog` affiche l'alerte ou la feuille d'actions du système avec des boutons classés par rôle :
+`base.Dialog` prend des styles de fond, de calque et de popup, une `Animation` ou un `TransitionShader`, et vos enfants. `OnConfirm` s'exécute avec Entrée. `Presentation` choisit une présentation iOS. `base.Sheet` glisse depuis n'importe quel bord ; `base.Popover` s'ancre à un déclencheur. `base.ShowAlertDialog` affiche l'alerte du système :
 
 ```go
 base.ShowAlertDialog(cx, base.AlertDialog{
@@ -141,7 +151,7 @@ base.ShowAlertDialog(cx, base.AlertDialog{
 
 ## Menu
 
-`base.Menu` ouvre des `base.MenuItem` depuis votre propre déclencheur, et `base.ContextMenu` à la position du pointeur. Un élément déclenche `OnSelect` et ferme le menu sauf si `NoCloseOnSelect` est défini ; `Checked` en fait un élément cochable, `Indicator` dessine votre marque avant son contenu, et `Role` choisit ce qu'entend la technologie d'assistance : un élément de menu, une case à cocher ou un bouton radio. Un `base.Submenu` contient d'autres éléments.
+`base.Menu` ouvre des éléments depuis votre déclencheur, et `base.ContextMenu` au pointeur. `Checked` rend un élément cochable, et `Indicator` dessine sa coche :
 
 ```go
 base.Menu{Trigger: core.Text{Content: "Actions"}, Children: []core.Node{
@@ -153,11 +163,9 @@ base.Menu{Trigger: core.Text{Content: "Actions"}, Children: []core.Node{
 }}
 ```
 
-`Placement`, `Align`, `Offset` et `Margin` positionnent le menu contextuel sur ordinateur, et `PopupStyle` et `BackdropStyle` le stylisent.
-
 ## EmojiPicker
 
-`base.EmojiPicker` recherche tous les emojis Unicode d'après leurs noms CLDR localisés, mots-clés et codes courts (*shortcodes*) dans les langues de l'application (ou des paramètres explicites `Languages` / `LanguagesFunc`), avec des onglets de catégories, des entrées facultatives `Recent`, la sélection du teint de peau, la navigation au clavier et une grille virtualisée. Tous les libellés par défaut et noms de catégories proviennent de `base/locales`, et le jeu de données d'emojis n'est lié que dans les applications qui utilisent `EmojiPicker` ou ses fonctions utilitaires (`base.SearchEmojis`, `base.EmojisInCategory`, `base.EmojiByString`).
+`base.EmojiPicker` cherche chaque emoji par ses noms dans les langues de l'application, avec catégories, récents et tons de peau :
 
 ```go
 base.EmojiPicker{
@@ -167,6 +175,4 @@ base.EmojiPicker{
 }
 ```
 
-`Category` et `DefaultCategory` sélectionnent le groupe parcouru. Les onglets de catégories et les choix de teint de peau forment chacun un arrêt de tabulation avec navigation par flèches. `EmojiPickerRef` fournit `Focus`, `Query`, `SetQuery`, `SetCategory` et `MatchedCount` ; le sélecteur stylisé utilise le même état de requête. `LabelFunc`, `SearchLabelFunc` et `PlaceholderFunc` mettent à jour les libellés sur place. `Emoji.WithSkinTone` applique le teint choisi aux deux personnes d'une paire, et le teint par défaut restaure sa forme neutre ; la recherche par un emoji préserve sa séquence exacte.
-
-Utilisez `ui.EmojiPicker` pour le sélecteur thématisé avec icônes de catégories Lucide, champ de recherche effaçable, aperçu de l'emoji surligné et pastilles de teint de peau.
+`ui.EmojiPicker` est la forme thématisée.

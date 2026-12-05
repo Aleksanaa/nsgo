@@ -1,24 +1,21 @@
 ---
-title: Onay kutusu
+title: Checkbox
 description: İşaretli, işaretsiz veya belirsiz bir onay kutusu.
 group: Bileşenler
-order: 54
+order: 44
 ---
 
-`ui.Checkbox`, `ui`'nin görünümünde, yanında bir etiket bulunan bir onay kutusudur. Hiçbir değer tutmaz: işaretli olup olmadığını uygulama söyler ve bunu `OnChange` içinde günceller.
+`ui.Checkbox` etiketli bir kutudur. İşaretli olup olmadığını uygulama tutar ve `OnChange` içinde günceller.
 
 ```go preview=checkbox/basic
 done := core.NewSignal(cx, false)
 ui.Checkbox{Checked: done.Get, OnChange: done.Set, Text: "Remember me"}
 ```
 
-## İçerik
-
-`ui.Checkbox`, kutusunun yanında `Text` değerini veya uygulamanın `Children` öğelerini gösterir. `Label` yardımcı teknolojiler için ikisinin de yerini alır, `Hint` ise ne işe yaradığını söyler.
-
 ## Durumlar
 
-`Indeterminate` ne işaretli ne de işaretsizdir; kısmi bir seçim üzerindeki "tümünü seç" içindir. Bu durumda bir basış işaretli durumu ister. `Disabled` basışları ve odağı durdurur.
+- `Indeterminate`, kısmi bir seçimin üzerindeki "tümünü seç" gibi karışık bir durum gösterir.
+- `Disabled` basışları ve odağı durdurur.
 
 ```go preview=checkbox/indeterminate height=220
 ui.Checkbox{
@@ -29,9 +26,9 @@ ui.Checkbox{
 }
 ```
 
-## Basma değiştiricileri
+## Aralık seçmek için Shift
 
-Bir liste Shift ile basarak aralık seçimine ihtiyaç duyduğunda `OnChange` yerine `OnChangeEvent` kullanın:
+`OnChangeEvent`, `OnChange`'in yerini alır ve basışı da değiştirici tuşlarıyla birlikte alır:
 
 ```go
 ui.Checkbox{Checked: done.Get, Text: "Remember me", OnChangeEvent: func(next bool, press core.PressEvent) {
@@ -43,20 +40,8 @@ ui.Checkbox{Checked: done.Get, Text: "Remember me", OnChangeEvent: func(next boo
 }}
 ```
 
-Ayarlandığında bu geri çağırma `OnChange`'in yerini alır; değeri yine uygulama günceller. Masaüstünde ve web'de klavyeyle etkinleştirme, uygulama kısayollarından sonra değiştiricileri korur; Windows'ta Space veya Return ile birlikte Alt bunun yerine pencere menüsüne gider.
-
 ## Erişilebilirlik
 
-Onay kutusu `RoleCheckbox` rolünü ve işaretli ya da belirsiz durumunu bildirir. Adı `Text`, `Label` veya alt öğelerin metnidir. Klavye odağı üzerindeyken Space onu açıp kapatır ve bir ekran okuyucu yeni durumu duyurur.
+Durumuyla birlikte bir onay kutusu olarak okunur; adı `Text` veya `Label`'dan gelir. Boşluk onu değiştirir.
 
-## Platform
-
-Kutu bir platform denetimi tarafından değil, uygulama tarafından çizilir; bu yüzden her yerde aynı görünür. Basış, odak halkası ve ekran okuyucu platformundur. Her hedefte rol ve etiketle test edilir.
-
-## İlgili
-
-- [Anahtar](switch.md): hemen etkili olan bir ayar.
-- [Formlar](../forms.md): bir formdaki seçimler.
-- [Liste](list.md): satırlardaki onay kutuları.
-- Galerinin Checkbox sayfası.
-- [Stilsiz bileşenler](../authoring/base.md#checkbox): kendi görünümünüze sahip bir kutu için `base.Checkbox`.
+Kendi görünümünüz mü gerekiyor? [`base.Checkbox`](../authoring/base.md#checkbox) kullanın.
