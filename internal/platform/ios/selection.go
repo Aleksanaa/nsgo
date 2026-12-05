@@ -335,6 +335,7 @@ func registerSelection() {
 			return onHandle(r.Send(selView)) && v != 0 && objc.Send[bool](v, sel("isKindOfClass:"), apple.Class("UIScrollView"))
 		}},
 		// The menu keeps clear of the selection (an input's edit menu, or a selection area's).
+		{Cmd: sel("editMenuInteraction:menuForConfiguration:suggestedActions:"), Fn: selectEditMenu},
 		{Cmd: sel("editMenuInteraction:targetRectForConfiguration:"), Fn: func(_ objc.ID, _ objc.SEL, m, _ objc.ID) apple.CGRect {
 			if in := inputOf(m.Send(selView)); in != nil && in.editMenu != 0 {
 				return in.editMenuRect
@@ -708,16 +709,98 @@ func controllerSelectAll(self objc.ID, _ objc.SEL, _ objc.ID) {
 }
 
 // controllerCanPerform offers Copy and Select All while there is a
-// selection.
+// selection, and any custom SelectionActions registered on its area.
 func controllerCanPerform(self objc.ID, cmd objc.SEL, action objc.SEL, sender objc.ID) bool {
 	if action == sel("nsgoKeyCommand:") {
 		return controllerSurface(self).keyCommandID(sender) != 0
+	}
+	if action == sel("nsgoSelectionAction:") {
+		return controllerSurface(self).canPerformSelectionAction(sender)
 	}
 	if action == sel("copy:") || action == sel("selectAll:") {
 		sl := controllerSurface(self).selecting
 		return sl != nil && !sl.model.IsEmpty()
 	}
 	return apple.SendSuper[bool](self, cmd, action, sender)
+}
+
+func selectEditMenu(_ objc.ID, _ objc.SEL, m, _, suggested objc.ID) objc.ID {
+	sl := selectingAt(m.Send(selView))
+	if sl == nil || sl.menu != m || sl.area == nil || len(sl.area.selActions) == 0 {
+		return 0
+	}
+	custom := objc.ID(apple.Class("NSMutableArray")).Send(sel("array"))
+	for _, a := range sl.area.selActions {
+		if a.ID == "" || a.Title == "" {
+			continue
+		}
+		cmd := objc.ID(apple.Class("UICommand")).Send(
+			sel("commandWithTitle:image:action:propertyList:"),
+			apple.NSString(a.Title), objc.ID(0), sel("nsgoSelectionAction:"), apple.NSString(a.ID),
+		)
+		custom.Send(sel("addObject:"), cmd)
+	}
+	if objc.Send[uint](custom, sel("count")) == 0 {
+		return 0
+	}
+	const menuDisplayInline uint = 1 << 0 // UIMenuOptionsDisplayInline
+	customMenu := objc.ID(apple.Class("UIMenu")).Send(
+		sel("menuWithTitle:image:identifier:options:children:"),
+		apple.NSString(""), objc.ID(0), objc.ID(0), menuDisplayInline, custom,
+	)
+	items := objc.ID(apple.Class("NSMutableArray")).Send(sel("array"))
+	inserted := false
+	stdEdit := apple.Global(uikitPath, "UIMenuStandardEdit")
+	if suggested != 0 {
+		menuClass := apple.Class("UIMenu")
+		apple.ForEach(suggested, func(el objc.ID) {
+			items.Send(sel("addObject:"), el)
+			if !inserted && stdEdit != 0 && objc.Send[bool](el, sel("isKindOfClass:"), menuClass) {
+				if ident := el.Send(sel("identifier")); ident != 0 && objc.Send[bool](ident, sel("isEqualToString:"), stdEdit) {
+					items.Send(sel("addObject:"), customMenu)
+					inserted = true
+				}
+			}
+		})
+	}
+	if !inserted {
+		items.Send(sel("addObject:"), customMenu)
+	}
+	return objc.ID(apple.Class("UIMenu")).Send(
+		sel("menuWithTitle:image:identifier:options:children:"),
+		apple.NSString(""), objc.ID(0), objc.ID(0), uint(0), items,
+	)
+}
+
+func (s *surface) selectionActionID(sender objc.ID) string {
+	if s == nil || s.selecting == nil || s.selecting.model.IsEmpty() || s.selecting.area == nil {
+		return ""
+	}
+	if sender == 0 || !objc.Send[bool](sender, sel("isKindOfClass:"), apple.Class("UICommand")) {
+		return ""
+	}
+	prop := sender.Send(sel("propertyList"))
+	if prop == 0 || !objc.Send[bool](prop, sel("isKindOfClass:"), apple.Class("NSString")) {
+		return ""
+	}
+	return resolveSelectionActionID(s.selecting.area.selActions, apple.GoString(prop))
+}
+
+func (s *surface) canPerformSelectionAction(sender objc.ID) bool {
+	if s == nil || s.selecting == nil || s.selecting.model.IsEmpty() || s.selecting.area == nil {
+		return false
+	}
+	if sender == 0 || !objc.Send[bool](sender, sel("isKindOfClass:"), apple.Class("UICommand")) {
+		return len(s.selecting.area.selActions) > 0
+	}
+	return s.selectionActionID(sender) != ""
+}
+
+func controllerSelectionAction(self objc.ID, _ objc.SEL, sender objc.ID) {
+	s := controllerSurface(self)
+	if id := s.selectionActionID(sender); id != "" && s.selecting != nil && s.selecting.area != nil {
+		s.selecting.area.report(driver.Event{Kind: driver.EventSelectionAction, Text: id})
+	}
 }
 
 // drawSelection fills the highlight behind a text's glyphs: its

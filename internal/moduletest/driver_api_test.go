@@ -49,7 +49,7 @@ func allowedPublicDriverType(name string) bool {
 		"RSXform", "Region", "ResizeMode", "ReturnKeyType", "Ripple",
 		"Role", "SVG", "ScannedCode", "ScreenAnimation",
 		"ScrollBehavior", "ScrollEdge", "SecretAccessible", "SecretItem",
-		"SecretStore", "Selectable", "SensorNumber", "SensorQuaternion",
+		"SecretStore", "Selectable", "SelectionAction", "SensorNumber", "SensorQuaternion",
 		"SensorVector", "ShaderNode", "ShaderPaint", "ShaderRole", "SharedFile",
 		"Size", "SnapAlignment", "SpringConfig", "StatusBarStyle",
 		"StepPosition", "SubmitBehavior", "Subscription", "SubscriptionOffer", "SystemGestureEdge", "SystemGestureOptions",

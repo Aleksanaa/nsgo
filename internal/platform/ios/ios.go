@@ -116,6 +116,7 @@ type view struct {
 	selColor         driver.Color
 	selStart, selEnd int // UTF-16
 	area             bool
+	selActions       []driver.SelectionAction
 	longPress        objc.ID
 	selTap           objc.ID        // an area's tap (selection.go)
 	tsel             *textSelection // a selectable text's own selection (textinput.go)
@@ -467,6 +468,7 @@ func loadUIKit() {
 		{Cmd: sel("preferredFocusEnvironments"), Fn: controllerPreferredFocus},
 		{Cmd: sel("copy:"), Fn: controllerCopy},
 		{Cmd: sel("selectAll:"), Fn: controllerSelectAll},
+		{Cmd: sel("nsgoSelectionAction:"), Fn: controllerSelectionAction},
 		{Cmd: sel("canPerformAction:withSender:"), Fn: controllerCanPerform},
 	}...))
 	// The watcher sees every touch going down in the surface, before its
@@ -1746,6 +1748,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 				s.topmostCaptures = slices.DeleteFunc(s.topmostCaptures, func(o *view) bool { return o == v })
 			}
 			v.activation, v.handoff, v.area, v.selectable = p.PanActivation, p.PanScrollHandoff, p.SelectionArea, p.Selectable
+			v.selActions = p.SelectionActionList()
 			if v.selColor != p.SelectionColor {
 				v.selColor = p.SelectionColor
 				v.redraw()
@@ -1808,6 +1811,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 			v.zoomTo(it.Zoom(), it.Animated)
 		case driver.ItemFocus:
 			if v.input != nil {
+				s.clearSelection()
 				v.input.field.Send(selBecomeFirst)
 			} else if v.canTakeTVFocus() {
 				s.focusView(v)
@@ -2272,6 +2276,9 @@ func touchesBegan(self objc.ID, cmd objc.SEL, touches, event objc.ID) {
 	// A secondary click of a pointer opens a context menu.
 	const secondary = 1 << 1
 	if v != nil && v.events.Has(driver.EventContextMenu) && objc.Send[uint](event, sel("buttonMask"))&secondary != 0 {
+		if sl := v.surface.selecting; sl != nil {
+			sl.hideMenu()
+		}
 		v.report(v.pointer(driver.EventContextMenu, touches.Send(selAnyObject), event))
 		return
 	}

@@ -187,6 +187,10 @@ type View struct {
 	Selectable bool
 	// OnTextSelection, with Selectable, receives the selection as the user moves it: its plain text, Markdown, HTML and the box of the texts it touches, in the view; empty strings and no Size when it clears. Its Ranges, where the platform reports them, hold what each text has selected: a text's Ref and the UTF-16 offsets of its content, for telling texts of the same content apart.
 	OnTextSelection func(TextSelection)
+	// SelectionActions and SelectionActionsFunc, with Selectable, add custom actions to the platform's native selection menu (UIEditMenuInteraction on iOS/iPadOS, NSMenu on macOS). OnSelectionAction receives the chosen action's ID.
+	SelectionActions     []SelectionAction
+	SelectionActionsFunc func() []SelectionAction
+	OnSelectionAction    func(id string)
 	// SelectionBlock and SelectionBlockFunc describe this view's semantic block role for serializing a TextSelection to Markdown and HTML; base/textview sets them on container blocks.
 	SelectionBlock     *SelectionBlock
 	SelectionBlockFunc func() *SelectionBlock

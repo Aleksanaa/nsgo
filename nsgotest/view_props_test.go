@@ -11,9 +11,10 @@ import (
 func TestViewPropsOwnTheirPointerBackedValues(t *testing.T) {
 	ids := []core.NodeID{7, 9}
 	actions := []core.AccessibilityAction{{Name: "inspect", Label: "Inspect"}}
+	selActions := []core.SelectionAction{{ID: "quote", Title: "Quote"}}
 	ripple := core.Ripple{Color: core.RGB(0x336699), Radius: 12}
 	native := driver.ViewProps{Role: core.RoleButton, Label: "Open", LabelledBy: &ids,
-		Actions: &actions, Ripple: &ripple, MultiSelectable: true, SelectionItem: true,
+		Actions: &actions, SelectionActions: &selActions, Ripple: &ripple, MultiSelectable: true, SelectionItem: true,
 		Checked: true, Indeterminate: true, Pressed: true, Busy: true, Invalid: true,
 		Expandable: true, Expanded: true, Value: core.AccessibilityValue{Min: 0, Max: 10, Now: 3},
 		Appearance: core.AppearanceDark, HitSlop: core.All(8), TabAfter: 9}
@@ -22,8 +23,9 @@ func TestViewPropsOwnTheirPointerBackedValues(t *testing.T) {
 	got := model.views[1].Props
 	ids[0] = 90
 	actions[0].Name = "removed"
+	selActions[0].ID = "removed"
 	ripple.Radius = 90
-	if (*got.LabelledBy)[0] != 7 || !got.HasAction("inspect") || got.Ripple.Radius != 12 {
+	if (*got.LabelledBy)[0] != 7 || !got.HasAction("inspect") || !got.HasSelectionAction("quote") || got.Ripple.Radius != 12 {
 		t.Fatalf("mounted props retained the sender's mutable values: %+v", got)
 	}
 	if got.Role != core.RoleButton || got.Label != "Open" || !got.MultiSelectable || !got.SelectionItem ||
@@ -82,5 +84,55 @@ func TestViewPropsKeepAccessibilityQueriesAndKeyboardStops(t *testing.T) {
 	view = app.Find("role:button Close")
 	if view.Props.FocusStop(view.Events) || app.Enabled("id:button") {
 		t.Fatal("disabled props retained a keyboard stop or enabled query")
+	}
+}
+
+func TestSelectionActionsReactiveAndDispatch(t *testing.T) {
+	if Target() != "" {
+		t.Skip("headless model policies")
+	}
+	var allowQuote *core.Signal[bool]
+	var chosen []string
+	app := Start(t, func(cx *core.Scope) core.Node {
+		allowQuote = core.NewSignal(cx, true)
+		return core.View{
+			TestID:     "area",
+			Selectable: true,
+			SelectionActionsFunc: func() []core.SelectionAction {
+				var out []core.SelectionAction
+				if allowQuote.Get() {
+					out = append(out, core.SelectionAction{ID: "quote", Title: "Quote"})
+				}
+				return append(out, core.SelectionAction{ID: "copy-markdown", Title: "Copy as Markdown"})
+			},
+			OnSelectionAction: func(id string) {
+				chosen = append(chosen, id)
+			},
+			Children: []core.Node{
+				core.Text{Content: "Selectable message"},
+			},
+		}
+	}, Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomTablet}))
+
+	view := app.Find("id:area")
+	if got := view.Props.SelectionActionList(); len(got) != 2 || got[0].ID != "quote" || got[1].ID != "copy-markdown" {
+		t.Fatalf("SelectionActionList = %+v, want [quote copy-markdown]", got)
+	}
+	app.SelectionAction("id:area", "quote")
+	app.SelectionAction("id:area", "copy-markdown")
+	if len(chosen) != 2 || chosen[0] != "quote" || chosen[1] != "copy-markdown" {
+		t.Fatalf("chosen actions = %v, want [quote copy-markdown]", chosen)
+	}
+
+	allowQuote.Set(false)
+	app.Settle()
+	view = app.Find("id:area")
+	if view.Props.HasSelectionAction("quote") || !view.Props.HasSelectionAction("copy-markdown") {
+		t.Fatalf("updated SelectionActionList = %+v, want only copy-markdown", view.Props.SelectionActionList())
+	}
+	// Stale action IDs are dropped by core even if delivered directly by a platform menu.
+	app.Report(Event{Kind: EventSelectionAction, ID: view.ID, Text: "quote"})
+	if len(chosen) != 2 {
+		t.Fatalf("stale action should not fire; chosen = %v", chosen)
 	}
 }

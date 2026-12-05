@@ -467,8 +467,38 @@ func surfaceValidateMenuItem(self objc.ID, _ objc.SEL, item objc.ID) bool {
 		return s.selecting != nil && !s.selecting.model.IsEmpty()
 	case sel("selectAll:"):
 		return s.selecting != nil
+	case sel("nsgoSelectionAction:"):
+		return s.selectionActionID(item) != ""
 	}
 	return true
+}
+
+func (s *surface) selectionActionID(item objc.ID) string {
+	if s == nil || s.selecting == nil || s.selecting.model.IsEmpty() || s.selecting.area == nil || item == 0 {
+		return ""
+	}
+	rep := item.Send(sel("representedObject"))
+	if rep == 0 || !objc.Send[bool](rep, sel("isKindOfClass:"), apple.Class("NSString")) {
+		return ""
+	}
+	id := apple.GoString(rep)
+	for _, a := range s.selecting.area.selActions {
+		if a.ID != "" && a.Title != "" && a.ID == id {
+			return id
+		}
+	}
+	return ""
+}
+
+func surfaceSelectionAction(self objc.ID, _ objc.SEL, sender objc.ID) {
+	v := views[self]
+	if v == nil || v.surface == nil {
+		return
+	}
+	s := v.surface
+	if id := s.selectionActionID(sender); id != "" && s.selecting != nil && s.selecting.area != nil {
+		s.selecting.area.report(driver.Event{Kind: driver.EventSelectionAction, Text: id})
+	}
 }
 
 func isTextPasteboardType(t objc.ID) bool {
@@ -671,9 +701,31 @@ func (s *surface) selectionMenu(event objc.ID) objc.ID {
 		menu = objc.ID(apple.Class("NSMenu")).Send(selAlloc).Send(sel("initWithTitle:"), apple.NSString("")).Send(sel("autorelease"))
 	}
 	s.filterSelectionMenu(menu, helper)
+	s.appendSelectionActions(menu, sl.area.selActions)
 	menu.Send(sel("setAllowsContextMenuPlugIns:"), true)
 	s.directMenu(menu)
 	return menu
+}
+
+func (s *surface) appendSelectionActions(menu objc.ID, actions []driver.SelectionAction) {
+	added := false
+	for _, a := range actions {
+		if a.ID == "" || a.Title == "" {
+			continue
+		}
+		if !added && objc.Send[int](menu, sel("numberOfItems")) > 0 {
+			menu.Send(sel("addItem:"), objc.ID(apple.Class("NSMenuItem")).Send(sel("separatorItem")))
+		}
+		item := objc.ID(apple.Class("NSMenuItem")).Send(selAlloc).Send(
+			sel("initWithTitle:action:keyEquivalent:"),
+			apple.NSString(a.Title), sel("nsgoSelectionAction:"), apple.NSString(""),
+		)
+		item.Send(selSetTarget, s.native)
+		item.Send(sel("setRepresentedObject:"), apple.NSString(a.ID))
+		menu.Send(sel("addItem:"), item)
+		item.Send(selRelease)
+		added = true
+	}
 }
 
 // filterSelectionMenu keeps the read-only text services from NSTextView's

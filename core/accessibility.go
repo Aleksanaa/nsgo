@@ -142,6 +142,33 @@ func (t *Tree) setDragFiles(n *node, files []string) {
 	t.touch(n)
 }
 
+// bindSelectionActions publishes a selection area's custom native menu actions, reactively when fn is set.
+func (t *Tree) bindSelectionActions(cx *Scope, n *node, actions []SelectionAction, fn func() []SelectionAction) {
+	switch {
+	case fn == nil:
+		t.updateSelectionActions(n, actions)
+	case cx == nil:
+		t.updateSelectionActions(n, fn())
+	default:
+		cx.renderEffect(func() {
+			t.updateSelectionActions(n, fn())
+		})
+	}
+}
+
+func (t *Tree) updateSelectionActions(n *node, actions []SelectionAction) {
+	if slices.Equal(n.props.SelectionActionList(), actions) {
+		return
+	}
+	p := n.ownProps()
+	p.SelectionActions = nil
+	if len(actions) > 0 {
+		snapshot := slices.Clone(actions)
+		p.SelectionActions = &snapshot
+	}
+	t.touch(n)
+}
+
 // bindAccessibilityText updates a spoken name, hint or description on the same view.
 func (t *Tree) bindAccessibilityText(cx *Scope, n *node, dst *string, text func() string) {
 	if text != nil {

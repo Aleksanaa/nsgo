@@ -64,7 +64,8 @@ var unsupportedEvents = map[string]string{
 		EventContextMenu EventFileDragEnter EventFileDragLeave EventFileDrop
 		EventPointerDelta EventPointerUnlocked`,
 	"keyboard, text and selection": `EventKeyPress EventCompositionChange
-		EventCaretMove EventAccessibilityAction EventTextCommand`,
+		EventCaretMove EventAccessibilityAction EventTextCommand
+		EventSelectionAction`,
 	"loading, media and animation": `EventLoadEnd
 		EventAnimation EventBuffer`,
 	"overlays, navigation and windows": `EventRequestClose EventModalSize

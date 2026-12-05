@@ -527,6 +527,7 @@ type handlers struct {
 	pointerDelta                         func(dx, dy float64)
 	pointerUnlock                        func()
 	textSelection                        func(TextSelection)
+	selectionAction                      func(string)
 	focus, blur                          func()
 	keyDown                              func(KeyEvent) bool
 	keyUp                                func(KeyEvent)
@@ -557,7 +558,7 @@ func (h *handlers) empty() bool {
 		h.mouseEnter == nil && h.mouseLeave == nil && h.mouseMove == nil &&
 		h.mouseDown == nil && h.mouseUp == nil &&
 		h.pointerDelta == nil && h.pointerUnlock == nil &&
-		h.textSelection == nil &&
+		h.textSelection == nil && h.selectionAction == nil &&
 		h.focus == nil && h.blur == nil &&
 		h.keyDown == nil && h.keyUp == nil &&
 		h.touch == nil && h.touchCapture == nil &&
@@ -2133,6 +2134,7 @@ func (t *Tree) mountView(cx *Scope, parent *node, v View) {
 	t.bindAccessibility(cx, n, a11y{labelFunc: v.LabelFunc, hintFunc: v.HintFunc, descriptionFunc: v.AccessibilityDescriptionFunc, value: v.AccessibilityValue, expanded: v.Expanded, expandable: v.Expandable,
 		hidden: v.AccessibilityElementsHidden, actions: v.AccessibilityActions, actionsFunc: v.AccessibilityActionsFunc, accessible: v.Accessible,
 		important: v.ImportantForAccessibility})
+	t.bindSelectionActions(cx, n, v.SelectionActions, v.SelectionActionsFunc)
 	if v.Disabled != nil {
 		t.bindBool(cx, n, v.Disabled, &n.ownProps().Disabled)
 	}
@@ -2242,7 +2244,7 @@ func (t *Tree) setViewParts(n *node, v View) {
 	n.setHandlers(handlers{focusIn: v.OnFocusIn, focusOut: v.OnFocusOut, press: v.OnPress, longPress: v.OnLongPress, pressDown: v.OnPressDown, pressUp: v.OnPressUp,
 		mouseEnter: v.OnMouseEnter, mouseLeave: v.OnMouseLeave, mouseMove: v.OnMouseMove, pointerDelta: v.OnPointerDelta, pointerUnlock: v.OnPointerUnlock,
 		mouseDown: v.OnMouseDown, mouseUp: v.OnMouseUp,
-		textSelection: v.OnTextSelection,
+		textSelection: v.OnTextSelection, selectionAction: v.OnSelectionAction,
 		layout:        v.OnLayout, contextMenu: v.OnContextMenu, touch: v.OnTouch, touchCapture: v.OnTouchCapture,
 		pan: v.OnPan, pinch: v.OnPinch, rotation: v.OnRotation, wheel: v.OnWheel,
 		fileEnter: v.OnFileDragEnter, fileLeave: v.OnFileDragLeave, fileDrop: v.OnFileDrop, dragFilesEnd: v.Desktop.OnDragFilesEnd,
@@ -2917,7 +2919,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 	}
 	switch ev.Kind {
 	case driver.EventPressDown, driver.EventPressUp, driver.EventPress, driver.EventLongPress, driver.EventContextMenu,
-		driver.EventAccessibilityAction:
+		driver.EventAccessibilityAction, driver.EventSelectionAction:
 		// The user's own input on n lets its owner move the focus until the commit after it (mayMoveFocus).
 		t.activated = n.owner
 	}
@@ -3119,6 +3121,10 @@ func (t *Tree) Dispatch(ev driver.Event) {
 					Ranges:      ranges,
 				})
 			})
+		}
+	case driver.EventSelectionAction:
+		if h.selectionAction != nil && n.props.HasSelectionAction(ev.Text) {
+			t.within(n.owner, func() { h.selectionAction(ev.Text) })
 		}
 	case driver.EventKeyPress:
 		if in := n.input; in != nil && in.keyPress != nil {

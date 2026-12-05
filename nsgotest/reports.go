@@ -53,6 +53,20 @@ func (a *App) AccessibilityAction(selector, name string) {
 	}
 }
 
+// SelectionAction performs the custom selection menu action with id on the
+// selectable view selector matches, as choosing it from the native selection menu would.
+func (a *App) SelectionAction(selector, id string) {
+	a.t.Helper()
+	v := a.Find(selector)
+	if !v.Props.SelectionArea {
+		a.t.Fatalf("nsgotest: %q is not a selectable view", selector)
+	}
+	if !v.Props.HasSelectionAction(id) {
+		a.t.Fatalf("nsgotest: %q offers no selection action %q", selector, id)
+	}
+	a.dispatch(driver.Event{Kind: driver.EventSelectionAction, ID: v.ID, Text: id})
+}
+
 // Report sends ev as the platform reports it and settles: an event the
 // steps here do not make. Platforms report most kinds only to views whose
 // Events ask for them, which the test checks.

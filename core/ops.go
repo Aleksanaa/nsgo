@@ -182,6 +182,7 @@ func (t *Tree) setView(n *node, v View) {
 	t.setClasses(n, class)
 	t.bindAccessibility(nil, n, a11y{actions: v.AccessibilityActions, actionsFunc: v.AccessibilityActionsFunc, accessible: v.Accessible,
 		important: v.ImportantForAccessibility})
+	t.bindSelectionActions(nil, n, v.SelectionActions, v.SelectionActionsFunc)
 	p := *n.props
 	p.Href = v.Web.href(n.owner)
 	p.Label = readText(v.Label, v.LabelFunc)

@@ -1208,6 +1208,10 @@ type ViewProps struct {
 	SelectionArea  bool
 	Selectable     Selectable
 	SelectionColor Color
+	// SelectionActions are custom actions offered in a SelectionArea's native selection menu, reported with
+	// EventSelectionAction. The slice is shared and never mutated, keeping ViewProps comparable; read it with
+	// SelectionActionList.
+	SelectionActions *[]SelectionAction
 	// NoFocus keeps a pressable view out of the Tab stops, and Focusable
 	// makes a Tab stop of a view that takes no presses.
 	NoFocus, Focusable bool
@@ -1428,6 +1432,34 @@ type TextLayout interface {
 
 // Selectable says whether the user can select a text.
 type Selectable uint8
+
+// SelectionAction is a custom action added to a selection area's native selection menu;
+// OnSelectionAction receives its ID.
+type SelectionAction struct {
+	ID    string
+	Title string
+}
+
+// SelectionActionList returns p's custom selection menu actions.
+func (p *ViewProps) SelectionActionList() []SelectionAction {
+	if p.SelectionActions == nil {
+		return nil
+	}
+	return *p.SelectionActions
+}
+
+// HasSelectionAction reports whether p offers a selection action with id.
+func (p *ViewProps) HasSelectionAction(id string) bool {
+	if id == "" || p.SelectionActions == nil {
+		return false
+	}
+	for _, a := range *p.SelectionActions {
+		if a.ID == id {
+			return true
+		}
+	}
+	return false
+}
 
 const (
 	// SelectableAuto selects the text with its selection area when it is

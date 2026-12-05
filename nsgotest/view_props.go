@@ -68,9 +68,10 @@ type ViewProps struct {
 	// inside it where the drag starts, on iOS (core.View.PanScrollHandoff).
 	PanScrollHandoff bool
 	// SelectionArea is a view's, Selectable and SelectionColor a text's.
-	SelectionArea  bool
-	Selectable     core.Selectable
-	SelectionColor core.Color
+	SelectionArea    bool
+	Selectable       core.Selectable
+	SelectionColor   core.Color
+	SelectionActions *[]core.SelectionAction
 	// NoFocus keeps a pressable view out of the Tab stops, and Focusable
 	// makes a Tab stop of a view that takes no presses.
 	NoFocus, Focusable bool
@@ -117,6 +118,11 @@ func viewProps(p driver.ViewProps) ViewProps {
 		list := slices.Clone(*p.Actions)
 		actions = &list
 	}
+	var selectionActions *[]core.SelectionAction
+	if p.SelectionActions != nil {
+		list := slices.Clone(*p.SelectionActions)
+		selectionActions = &list
+	}
 	var ripple *core.Ripple
 	if p.Ripple != nil {
 		copy := *p.Ripple
@@ -161,6 +167,7 @@ func viewProps(p driver.ViewProps) ViewProps {
 		SelectionArea:    p.SelectionArea,
 		Selectable:       p.Selectable,
 		SelectionColor:   p.SelectionColor,
+		SelectionActions: selectionActions,
 		NoFocus:          p.NoFocus,
 		Focusable:        p.Focusable,
 		TabAfter:         p.TabAfter,
@@ -210,6 +217,7 @@ func (p ViewProps) driverProps() driver.ViewProps {
 		SelectionArea:    p.SelectionArea,
 		Selectable:       p.Selectable,
 		SelectionColor:   p.SelectionColor,
+		SelectionActions: p.SelectionActions,
 		NoFocus:          p.NoFocus,
 		Focusable:        p.Focusable,
 		TabAfter:         p.TabAfter,
@@ -240,6 +248,18 @@ func (p *ViewProps) HasAction(name string) bool {
 func (p *ViewProps) ActionList() []core.AccessibilityAction {
 	native := p.driverProps()
 	return native.ActionList()
+}
+
+// SelectionActionList returns the recorded custom selection menu actions.
+func (p *ViewProps) SelectionActionList() []core.SelectionAction {
+	native := p.driverProps()
+	return native.SelectionActionList()
+}
+
+// HasSelectionAction reports whether the view offers a custom selection menu action with id.
+func (p *ViewProps) HasSelectionAction(id string) bool {
+	native := p.driverProps()
+	return native.HasSelectionAction(id)
 }
 
 // FocusStop reports whether a visible, mounted non-input view takes keyboard focus.
