@@ -58,6 +58,8 @@ func (c *catalog) generate() ([]byte, error) {
 	g.p("// For returns the messages in the language the app shows under cx")
 	g.p("// (i18n.Language), their times as the user reads them; a binding that")
 	g.p("// says them follows both as they change.")
+	g.p("//")
+	g.p("//go:noinline")
 	g.p("func For(cx *core.Scope) Messages {")
 	g.p("\tmsgs := In(i18n.Language(cx))")
 	g.p("\tmsgs.hc = cx.Env().LocaleSettings().HourCycle")
@@ -144,17 +146,25 @@ func (c *catalog) generate() ([]byte, error) {
 				}
 			}
 			g.p("// %s are the messages without arguments in %s.", textsName(lang), lang)
-			g.p("var %s = i18n.NewTexts(\"\"+", textsName(lang))
-			for i, text := range texts {
-				end := "+"
-				if i == len(texts)-1 {
-					end = ","
-				}
-				g.p("\t%s%s", strconv.Quote(text), end)
-			}
-			g.p("\t[]uint16{")
+			var joined strings.Builder
 			for _, text := range texts {
-				g.p("\t\t%d,", len(text))
+				joined.WriteString(text)
+			}
+			g.p("var %s = i18n.NewTexts(%s,", textsName(lang), strconv.Quote(joined.String()))
+			g.p("\t[]uint16{")
+			const perLine = 16
+			for i := 0; i < len(texts); i += perLine {
+				end := min(i+perLine, len(texts))
+				var line strings.Builder
+				line.WriteString("\t\t")
+				for j := i; j < end; j++ {
+					if j > i {
+						line.WriteByte(' ')
+					}
+					line.WriteString(strconv.Itoa(len(texts[j])))
+					line.WriteByte(',')
+				}
+				g.p("%s", line.String())
 			}
 			g.p("\t})")
 			g.p("")
@@ -177,6 +187,8 @@ func (c *catalog) generate() ([]byte, error) {
 		g.p("")
 		g.p("// text says the message without arguments at i in the language of msgs,")
 		g.p("// else of the languages it falls back to, else of the source.")
+		g.p("//")
+		g.p("//go:noinline")
 		g.p("func (msgs Messages) text(i int) string {")
 		g.p("\tif i18n.IsPseudo(msgs.lang) {")
 		g.p("\t\treturn i18n.Pseudo(msgs.lang, %s.At(i))", textsName(c.source))
@@ -194,6 +206,14 @@ func (c *catalog) generate() ([]byte, error) {
 		g.p("\t\t\t}")
 		g.p("\t\t}")
 		g.p("\t}")
+		g.p("}")
+		g.p("")
+		g.p("// textFor says the message without arguments at i in the language the app")
+		g.p("// shows under cx.")
+		g.p("//")
+		g.p("//go:noinline")
+		g.p("func textFor(cx *core.Scope, i int) string {")
+		g.p("\treturn In(i18n.Language(cx)).text(i)")
 		g.p("}")
 		g.p("")
 	}
@@ -252,6 +272,13 @@ func (c *catalog) generate() ([]byte, error) {
 				g.p("// %s", line)
 			}
 		}
+		if i, ok := index[key]; ok {
+			g.p("func %s(cx *core.Scope) string { return textFor(cx, %s) }", name, i)
+			g.p("")
+			g.p("// %s is the package's %s in the language of msgs.", name, name)
+			g.p("func (msgs Messages) %s() string { return msgs.text(%s) }", name, i)
+			continue
+		}
 		cxParams := "cx *core.Scope"
 		if len(params) > 0 {
 			cxParams += ", " + signature(params)
@@ -259,10 +286,6 @@ func (c *catalog) generate() ([]byte, error) {
 		g.p("func %s(%s) string { return For(cx).%s(%s) }", name, cxParams, name, arguments(params))
 		g.p("")
 		g.p("// %s is the package's %s in the language of msgs.", name, name)
-		if i, ok := index[key]; ok {
-			g.p("func (msgs Messages) %s() string { return msgs.text(%s) }", name, i)
-			continue
-		}
 		g.p("func (msgs Messages) %s(%s) string {", name, signature(params))
 		g.p("\tif i18n.IsPseudo(msgs.lang) {")
 		g.p("\t\treturn i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.%s(%s))", name, arguments(params))

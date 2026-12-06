@@ -28,6 +28,8 @@ func In(locale string) Messages { return Messages{lang: Catalog.Match(locale)} }
 // For returns the messages in the language the app shows under cx
 // (i18n.Language), their times as the user reads them; a binding that
 // says them follows both as they change.
+//
+//go:noinline
 func For(cx *core.Scope) Messages {
 	msgs := In(i18n.Language(cx))
 	msgs.hc = cx.Env().LocaleSettings().HourCycle
@@ -99,85 +101,17 @@ var keyOfText = [numTexts]string{
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts(""+
-	"[Process exited]"+
-	"[Disconnected]"+
-	"Esc"+
-	"Tab"+
-	"Ctrl"+
-	"Alt"+
-	"Left arrow"+
-	"Right arrow"+
-	"Up arrow"+
-	"Down arrow"+
-	"Home"+
-	"End"+
-	"Page up"+
-	"Page down"+
-	"Copy"+
-	"Paste"+
-	"Select All"+
-	"Clear",
+var textsEn = i18n.NewTexts("[Process exited][Disconnected]EscTabCtrlAltLeft arrowRight arrowUp arrowDown arrowHomeEndPage upPage downCopyPasteSelect AllClear",
 	[]uint16{
-		16,
-		14,
-		3,
-		3,
-		4,
-		3,
-		10,
-		11,
-		8,
-		10,
-		4,
-		3,
-		7,
-		9,
-		4,
-		5,
-		10,
-		5,
+		16, 14, 3, 3, 4, 3, 10, 11, 8, 10, 4, 3, 7, 9, 4, 5,
+		10, 5,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts(""+
-	"[进程已退出]"+
-	"[连接已断开]"+
-	"Esc"+
-	"Tab"+
-	"Ctrl"+
-	"Alt"+
-	"左方向键"+
-	"右方向键"+
-	"上方向键"+
-	"下方向键"+
-	"Home"+
-	"End"+
-	"向上翻页"+
-	"向下翻页"+
-	"复制"+
-	"粘贴"+
-	"全选"+
-	"清空",
+var textsZhHans = i18n.NewTexts("[进程已退出][连接已断开]EscTabCtrlAlt左方向键右方向键上方向键下方向键HomeEnd向上翻页向下翻页复制粘贴全选清空",
 	[]uint16{
-		17,
-		17,
-		3,
-		3,
-		4,
-		3,
-		12,
-		12,
-		12,
-		12,
-		4,
-		3,
-		12,
-		12,
-		6,
-		6,
-		6,
-		6,
+		17, 17, 3, 3, 4, 3, 12, 12, 12, 12, 4, 3, 12, 12, 6, 6,
+		6, 6,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -198,6 +132,8 @@ var suppliedTexts = map[string]*[numTexts]string{}
 
 // text says the message without arguments at i in the language of msgs,
 // else of the languages it falls back to, else of the source.
+//
+//go:noinline
 func (msgs Messages) text(i int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, textsEn.At(i))
@@ -215,6 +151,14 @@ func (msgs Messages) text(i int) string {
 			}
 		}
 	}
+}
+
+// textFor says the message without arguments at i in the language the app
+// shows under cx.
+//
+//go:noinline
+func textFor(cx *core.Scope, i int) string {
+	return In(i18n.Language(cx)).text(i)
 }
 
 // Supply adds the messages t has in lang to the catalog, over its own.
@@ -254,7 +198,7 @@ func (msgs Messages) arg(s string) string {
 // in the language the app shows under cx.
 //
 // The line a terminal writes under a program's output once the program ended with code 0.
-func ProcessExited(cx *core.Scope) string { return For(cx).ProcessExited() }
+func ProcessExited(cx *core.Scope) string { return textFor(cx, textProcessExited) }
 
 // ProcessExited is the package's ProcessExited in the language of msgs.
 func (msgs Messages) ProcessExited() string { return msgs.text(textProcessExited) }
@@ -289,7 +233,7 @@ func (msgs Messages) ProcessExitedWithCode(code int) string {
 // in the language the app shows under cx.
 //
 // The line a terminal connected to a stream, such as an SSH session, writes once the stream ended.
-func Disconnected(cx *core.Scope) string { return For(cx).Disconnected() }
+func Disconnected(cx *core.Scope) string { return textFor(cx, textDisconnected) }
 
 // Disconnected is the package's Disconnected in the language of msgs.
 func (msgs Messages) Disconnected() string { return msgs.text(textDisconnected) }
@@ -298,7 +242,7 @@ func (msgs Messages) Disconnected() string { return msgs.text(textDisconnected) 
 // in the language the app shows under cx.
 //
 // The Escape key on the bar of keys over a touch screen's keyboard, as keyboards label it.
-func KeyEscape(cx *core.Scope) string { return For(cx).KeyEscape() }
+func KeyEscape(cx *core.Scope) string { return textFor(cx, textKeyEscape) }
 
 // KeyEscape is the package's KeyEscape in the language of msgs.
 func (msgs Messages) KeyEscape() string { return msgs.text(textKeyEscape) }
@@ -307,7 +251,7 @@ func (msgs Messages) KeyEscape() string { return msgs.text(textKeyEscape) }
 // in the language the app shows under cx.
 //
 // The Tab key on the bar of keys over a touch screen's keyboard.
-func KeyTab(cx *core.Scope) string { return For(cx).KeyTab() }
+func KeyTab(cx *core.Scope) string { return textFor(cx, textKeyTab) }
 
 // KeyTab is the package's KeyTab in the language of msgs.
 func (msgs Messages) KeyTab() string { return msgs.text(textKeyTab) }
@@ -316,7 +260,7 @@ func (msgs Messages) KeyTab() string { return msgs.text(textKeyTab) }
 // in the language the app shows under cx.
 //
 // The Control key on the bar of keys over a touch screen's keyboard, which applies to the next key.
-func KeyControl(cx *core.Scope) string { return For(cx).KeyControl() }
+func KeyControl(cx *core.Scope) string { return textFor(cx, textKeyControl) }
 
 // KeyControl is the package's KeyControl in the language of msgs.
 func (msgs Messages) KeyControl() string { return msgs.text(textKeyControl) }
@@ -325,7 +269,7 @@ func (msgs Messages) KeyControl() string { return msgs.text(textKeyControl) }
 // in the language the app shows under cx.
 //
 // The Alt key on the bar of keys over a touch screen's keyboard, which applies to the next key.
-func KeyAlt(cx *core.Scope) string { return For(cx).KeyAlt() }
+func KeyAlt(cx *core.Scope) string { return textFor(cx, textKeyAlt) }
 
 // KeyAlt is the package's KeyAlt in the language of msgs.
 func (msgs Messages) KeyAlt() string { return msgs.text(textKeyAlt) }
@@ -334,7 +278,7 @@ func (msgs Messages) KeyAlt() string { return msgs.text(textKeyAlt) }
 // in the language the app shows under cx.
 //
 // What screen readers say of the left arrow key on the bar of keys.
-func KeyLeft(cx *core.Scope) string { return For(cx).KeyLeft() }
+func KeyLeft(cx *core.Scope) string { return textFor(cx, textKeyLeft) }
 
 // KeyLeft is the package's KeyLeft in the language of msgs.
 func (msgs Messages) KeyLeft() string { return msgs.text(textKeyLeft) }
@@ -343,7 +287,7 @@ func (msgs Messages) KeyLeft() string { return msgs.text(textKeyLeft) }
 // in the language the app shows under cx.
 //
 // What screen readers say of the right arrow key on the bar of keys.
-func KeyRight(cx *core.Scope) string { return For(cx).KeyRight() }
+func KeyRight(cx *core.Scope) string { return textFor(cx, textKeyRight) }
 
 // KeyRight is the package's KeyRight in the language of msgs.
 func (msgs Messages) KeyRight() string { return msgs.text(textKeyRight) }
@@ -352,7 +296,7 @@ func (msgs Messages) KeyRight() string { return msgs.text(textKeyRight) }
 // in the language the app shows under cx.
 //
 // What screen readers say of the up arrow key on the bar of keys.
-func KeyUp(cx *core.Scope) string { return For(cx).KeyUp() }
+func KeyUp(cx *core.Scope) string { return textFor(cx, textKeyUp) }
 
 // KeyUp is the package's KeyUp in the language of msgs.
 func (msgs Messages) KeyUp() string { return msgs.text(textKeyUp) }
@@ -361,7 +305,7 @@ func (msgs Messages) KeyUp() string { return msgs.text(textKeyUp) }
 // in the language the app shows under cx.
 //
 // What screen readers say of the down arrow key on the bar of keys.
-func KeyDown(cx *core.Scope) string { return For(cx).KeyDown() }
+func KeyDown(cx *core.Scope) string { return textFor(cx, textKeyDown) }
 
 // KeyDown is the package's KeyDown in the language of msgs.
 func (msgs Messages) KeyDown() string { return msgs.text(textKeyDown) }
@@ -370,7 +314,7 @@ func (msgs Messages) KeyDown() string { return msgs.text(textKeyDown) }
 // in the language the app shows under cx.
 //
 // The Home key on the bar of keys.
-func KeyHome(cx *core.Scope) string { return For(cx).KeyHome() }
+func KeyHome(cx *core.Scope) string { return textFor(cx, textKeyHome) }
 
 // KeyHome is the package's KeyHome in the language of msgs.
 func (msgs Messages) KeyHome() string { return msgs.text(textKeyHome) }
@@ -379,7 +323,7 @@ func (msgs Messages) KeyHome() string { return msgs.text(textKeyHome) }
 // in the language the app shows under cx.
 //
 // The End key on the bar of keys.
-func KeyEnd(cx *core.Scope) string { return For(cx).KeyEnd() }
+func KeyEnd(cx *core.Scope) string { return textFor(cx, textKeyEnd) }
 
 // KeyEnd is the package's KeyEnd in the language of msgs.
 func (msgs Messages) KeyEnd() string { return msgs.text(textKeyEnd) }
@@ -388,7 +332,7 @@ func (msgs Messages) KeyEnd() string { return msgs.text(textKeyEnd) }
 // in the language the app shows under cx.
 //
 // What screen readers say of the Page Up key on the bar of keys.
-func KeyPageUp(cx *core.Scope) string { return For(cx).KeyPageUp() }
+func KeyPageUp(cx *core.Scope) string { return textFor(cx, textKeyPageUp) }
 
 // KeyPageUp is the package's KeyPageUp in the language of msgs.
 func (msgs Messages) KeyPageUp() string { return msgs.text(textKeyPageUp) }
@@ -397,7 +341,7 @@ func (msgs Messages) KeyPageUp() string { return msgs.text(textKeyPageUp) }
 // in the language the app shows under cx.
 //
 // What screen readers say of the Page Down key on the bar of keys.
-func KeyPageDown(cx *core.Scope) string { return For(cx).KeyPageDown() }
+func KeyPageDown(cx *core.Scope) string { return textFor(cx, textKeyPageDown) }
 
 // KeyPageDown is the package's KeyPageDown in the language of msgs.
 func (msgs Messages) KeyPageDown() string { return msgs.text(textKeyPageDown) }
@@ -406,7 +350,7 @@ func (msgs Messages) KeyPageDown() string { return msgs.text(textKeyPageDown) }
 // in the language the app shows under cx.
 //
 // Copy the terminal's selected text from its context menu.
-func Copy(cx *core.Scope) string { return For(cx).Copy() }
+func Copy(cx *core.Scope) string { return textFor(cx, textCopy) }
 
 // Copy is the package's Copy in the language of msgs.
 func (msgs Messages) Copy() string { return msgs.text(textCopy) }
@@ -415,7 +359,7 @@ func (msgs Messages) Copy() string { return msgs.text(textCopy) }
 // in the language the app shows under cx.
 //
 // Paste into the terminal from its context menu.
-func Paste(cx *core.Scope) string { return For(cx).Paste() }
+func Paste(cx *core.Scope) string { return textFor(cx, textPaste) }
 
 // Paste is the package's Paste in the language of msgs.
 func (msgs Messages) Paste() string { return msgs.text(textPaste) }
@@ -424,7 +368,7 @@ func (msgs Messages) Paste() string { return msgs.text(textPaste) }
 // in the language the app shows under cx.
 //
 // Select the terminal's screen and scrollback from its context menu.
-func SelectAll(cx *core.Scope) string { return For(cx).SelectAll() }
+func SelectAll(cx *core.Scope) string { return textFor(cx, textSelectAll) }
 
 // SelectAll is the package's SelectAll in the language of msgs.
 func (msgs Messages) SelectAll() string { return msgs.text(textSelectAll) }
@@ -433,7 +377,7 @@ func (msgs Messages) SelectAll() string { return msgs.text(textSelectAll) }
 // in the language the app shows under cx.
 //
 // Clear the terminal's screen above its prompt and its scrollback.
-func Clear(cx *core.Scope) string { return For(cx).Clear() }
+func Clear(cx *core.Scope) string { return textFor(cx, textClear) }
 
 // Clear is the package's Clear in the language of msgs.
 func (msgs Messages) Clear() string { return msgs.text(textClear) }

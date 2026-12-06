@@ -33,6 +33,8 @@ func In(locale string) Messages { return Messages{lang: Catalog.Match(locale)} }
 // For returns the messages in the language the app shows under cx
 // (i18n.Language), their times as the user reads them; a binding that
 // says them follows both as they change.
+//
+//go:noinline
 func For(cx *core.Scope) Messages {
 	msgs := In(i18n.Language(cx))
 	msgs.hc = cx.Env().LocaleSettings().HourCycle
@@ -67,15 +69,13 @@ var keyOfText = [numTexts]string{
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts(""+
-	"NSGo Installer Fixture 1408",
+var textsEn = i18n.NewTexts("NSGo Installer Fixture 1408",
 	[]uint16{
 		27,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts(""+
-	"NSGo 安装验证 1408",
+var textsZhHans = i18n.NewTexts("NSGo 安装验证 1408",
 	[]uint16{
 		22,
 	})
@@ -98,6 +98,8 @@ var suppliedTexts = map[string]*[numTexts]string{}
 
 // text says the message without arguments at i in the language of msgs,
 // else of the languages it falls back to, else of the source.
+//
+//go:noinline
 func (msgs Messages) text(i int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, textsEn.At(i))
@@ -115,6 +117,14 @@ func (msgs Messages) text(i int) string {
 			}
 		}
 	}
+}
+
+// textFor says the message without arguments at i in the language the app
+// shows under cx.
+//
+//go:noinline
+func textFor(cx *core.Scope, i int) string {
+	return In(i18n.Language(cx)).text(i)
 }
 
 // Supply adds the messages t has in lang to the catalog, over its own.
@@ -138,7 +148,7 @@ func Supply(lang string, t Translation) {
 
 // AppName says "NSGo Installer Fixture 1408"
 // in the language the app shows under cx.
-func AppName(cx *core.Scope) string { return For(cx).AppName() }
+func AppName(cx *core.Scope) string { return textFor(cx, textAppName) }
 
 // AppName is the package's AppName in the language of msgs.
 func (msgs Messages) AppName() string { return msgs.text(textAppName) }

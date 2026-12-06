@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	buildtargets "github.com/nsgo-dev/nsgo/targets"
+	"go/parser"
+	"go/token"
 	"html"
 	"io"
 	"io/fs"
@@ -560,14 +562,39 @@ func buildMacUniversal(ctx context.Context, p *project, dir string) error {
 		return err
 	}
 	defer os.RemoveAll(work)
-	arm, err := buildMacApp(ctx, p, filepath.Join(work, "arm64"), "arm64")
-	if err != nil {
-		return err
+	archCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	perArchWorkers := compileWorkers(2)
+	if p.buildParallel > 0 {
+		perArchWorkers = max(1, p.buildParallel/2)
 	}
-	x64, err := buildMacApp(ctx, p, filepath.Join(work, "x64"), "amd64")
-	if err != nil {
-		return err
+	armP, x64P := *p, *p
+	armP.buildParallel, x64P.buildParallel = perArchWorkers, perArchWorkers
+	var (
+		arm, x64       string
+		armErr, x64Err error
+		wg             sync.WaitGroup
+	)
+	wg.Go(func() {
+		arm, armErr = buildMacApp(archCtx, &armP, filepath.Join(work, "arm64"), "arm64")
+		if armErr != nil {
+			cancel()
+		}
+	})
+	wg.Go(func() {
+		x64, x64Err = buildMacApp(archCtx, &x64P, filepath.Join(work, "x64"), "amd64")
+		if x64Err != nil {
+			cancel()
+		}
+	})
+	wg.Wait()
+	if armErr != nil {
+		return armErr
 	}
+	if x64Err != nil {
+		return x64Err
+	}
+	p.thirdPartyNotices = armP.thirdPartyNotices
 	if err := matchMacLibraries(arm, x64); err != nil {
 		return err
 	}
@@ -781,6 +808,9 @@ func goBuildCommand(ctx context.Context, p *project, out string, env []string, e
 	}
 	if p.Release {
 		args = append(args, "-trimpath", "-buildvcs=false")
+	} else {
+		// Dev and target-test builds do not need VCS stamping, which runs git status across the repo.
+		args = append(args, "-buildvcs=false")
 	}
 	if p.devClient {
 		tags = append(tags, "nsgodev")
@@ -789,19 +819,6 @@ func goBuildCommand(ctx context.Context, p *project, out string, env []string, e
 		}
 	}
 	tags = uniqueTags(tags)
-	tags, err = androidDNSTag(ctx, p, env, tags)
-	if err != nil {
-		return nil, nil, err
-	}
-	tagFlags := tagsArgs(tags)
-	args = append(args, tagFlags...)
-	if p.testBinary {
-		tagFlags = append(tagFlags, "-test")
-	}
-	env, err = smallJSON(ctx, p.Dir, env, append(tagFlags, ".")...)
-	if err != nil {
-		return nil, nil, err
-	}
 	if p.devToken != "" {
 		token, err := p.devTokenFile()
 		if err != nil {
@@ -810,7 +827,55 @@ func goBuildCommand(ctx context.Context, p *project, out string, env []string, e
 		done = func() { os.Remove(token) }
 		files["zz_nsgo_devtoken.go"] = token
 	}
-	overlay, cleanOverlay, err := p.buildOverlay(ctx, extra.target, env, tags, extra.flags, files)
+	var baseOverlay string
+	if len(files) > 0 {
+		baseOverlay, err = p.overlay(files)
+		if err != nil {
+			done()
+			return nil, nil, err
+		}
+	}
+
+	curExp, err := goExperiment(ctx, p.Dir, env)
+	if err != nil {
+		done()
+		return nil, nil, err
+	}
+	needsAndroidDNS := slices.Contains(env, "GOOS=android") && !slices.Contains(tags, "nsgo_android_dns") &&
+		!slices.Contains(tags, "nsgodev") && !slices.Contains(tags, "nsgotest")
+	needsSmallJSON := !strings.Contains(curExp, "jsonv2")
+	needsLicenses := p.packageLicenses && !p.testBinary
+	needsNatives := nativeTarget(extra.target) != ""
+
+	var listed []licensePackage
+	if needsAndroidDNS || needsSmallJSON || needsLicenses || needsNatives {
+		listKey := buildListKey(p.Dir, env, tags, extra.flags, baseOverlay, p.testBinary)
+		if p.devListedPackages != nil && p.devListedKey == listKey {
+			listed = p.devListedPackages
+		} else {
+			listFlags := slices.Clone(extra.flags)
+			if p.testBinary {
+				listFlags = append(listFlags, "-test")
+			}
+			listed, err = listLicensePackages(ctx, "go", p.Dir, append(os.Environ(), env...), tags, listFlags, baseOverlay, []string{"."})
+			if err != nil {
+				done()
+				return nil, nil, err
+			}
+			if p.devClient && !p.Release && !p.testBinary {
+				p.devListedPackages = listed
+				p.devListedKey = listKey
+			}
+		}
+	}
+	if needsAndroidDNS && listedPackagesUseNet(listed) {
+		tags = append(tags, "nsgo_android_dns")
+	}
+	args = append(args, tagsArgs(tags)...)
+	if needsSmallJSON && !listedPackagesUseJSONv2(listed) {
+		env = append(env, "GOEXPERIMENT="+experiments(curExp, "nojsonv2"))
+	}
+	overlay, cleanOverlay, err := p.buildOverlayWith(ctx, extra.target, env, tags, extra.flags, baseOverlay, files, listed)
 	if err != nil {
 		done()
 		return nil, nil, err
@@ -822,7 +887,7 @@ func goBuildCommand(ctx context.Context, p *project, out string, env []string, e
 			cleanBuild()
 		}
 	}
-	if err := rejectDesktopCgo(ctx, p, env, tags, extra.flags, overlay); err != nil {
+	if err := rejectDesktopCgoWith(ctx, p, env, tags, extra.flags, overlay, files); err != nil {
 		done()
 		return nil, nil, err
 	}
@@ -836,9 +901,102 @@ func goBuildCommand(ctx context.Context, p *project, out string, env []string, e
 	return cmd, done, nil
 }
 
+func buildListKey(dir string, env, tags, flags []string, overlay string, testBinary bool) string {
+	var b strings.Builder
+	b.WriteString(dir)
+	b.WriteByte(0)
+	b.WriteString(strings.Join(env, "\x1f"))
+	b.WriteByte(0)
+	b.WriteString(strings.Join(tags, ","))
+	b.WriteByte(0)
+	b.WriteString(strings.Join(flags, "\x1f"))
+	b.WriteByte(0)
+	b.WriteString(overlay)
+	if testBinary {
+		b.WriteString("\x00test")
+	}
+	return b.String()
+}
+
+func listedPackagesUseNet(pkgs []licensePackage) bool {
+	for _, pkg := range pkgs {
+		if pkg.ImportPath == "net" {
+			return true
+		}
+	}
+	return false
+}
+
+func listedPackagesUseJSONv2(pkgs []licensePackage) bool {
+	for _, pkg := range pkgs {
+		if pkg.Standard {
+			continue
+		}
+		for _, imp := range pkg.Imports {
+			if imp == "encoding/json/v2" || imp == "encoding/json/jsontext" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// dirHasCgoImport reports whether any Go source file in dir (or in overlayFiles)
+// imports "C", or fails to parse. When false, the package cannot contain CgoFiles.
+func dirHasCgoImport(dir string, includeTests bool, overlayFiles map[string]string) bool {
+	fset := token.NewFileSet()
+	checkFile := func(path string) bool {
+		f, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
+		if err != nil {
+			return true
+		}
+		for _, imp := range f.Imports {
+			if imp.Path != nil && imp.Path.Value == `"C"` {
+				return true
+			}
+		}
+		return false
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return true
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if !strings.HasSuffix(name, ".go") {
+			continue
+		}
+		if !includeTests && strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		if checkFile(filepath.Join(dir, name)) {
+			return true
+		}
+	}
+	for name, srcPath := range overlayFiles {
+		if !strings.HasSuffix(name, ".go") {
+			continue
+		}
+		if !includeTests && strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		if checkFile(srcPath) {
+			return true
+		}
+	}
+	return false
+}
+
 // rejectDesktopCgo keeps desktop builds from silently dropping an app's CgoFiles
 // when the tool deliberately builds with CGO_ENABLED=0.
 func rejectDesktopCgo(ctx context.Context, p *project, env, tags, flags []string, overlay string) error {
+	return rejectDesktopCgoWith(ctx, p, env, tags, flags, overlay, nil)
+}
+
+func rejectDesktopCgoWith(ctx context.Context, p *project, env, tags, flags []string, overlay string, overlayFiles map[string]string) error {
 	goos := ""
 	cgoDisabled := false
 	for _, value := range env {
@@ -854,6 +1012,10 @@ func rejectDesktopCgo(ctx context.Context, p *project, env, tags, flags []string
 		}
 	}
 	if !cgoDisabled || goos != "darwin" && goos != "linux" && goos != "windows" {
+		return nil
+	}
+	// Fast path: if no Go file in p.Dir (or overlay) imports "C", there can be no CgoFiles.
+	if !dirHasCgoImport(p.Dir, p.testBinary, overlayFiles) {
 		return nil
 	}
 	args := []string{"list"}
@@ -931,17 +1093,25 @@ func (p *project) buildOverlay(ctx context.Context, target string, env, tags, fl
 			return "", nil, err
 		}
 	}
+	return p.buildOverlayWith(ctx, target, env, tags, flags, overlay, files, nil)
+}
+
+func (p *project) buildOverlayWith(ctx context.Context, target string, env, tags, flags []string, overlay string, files map[string]string, prelisted []licensePackage) (string, func(), error) {
 	if !p.packageLicenses || p.testBinary {
 		p.nativeLibraries = map[string][]nativeLibrary{}
 		p.nativeLinuxDeps = map[string][]nativeLinuxDeps{}
 		if nativeTarget(target) != "" {
+			if prelisted != nil {
+				_, err := p.applyLicensePackages(target, prelisted, map[string]*licenseSource{})
+				return overlay, nil, err
+			}
 			_, err := p.listLicenseSources(ctx, target, env, tags, flags, overlay, map[string]*licenseSource{})
 			return overlay, nil, err
 		}
 		return overlay, nil, nil
 	}
 	stage(ctx, "collecting license notices")
-	hasCore, err := p.collectLicenseNotices(ctx, target, env, tags, flags, overlay)
+	hasCore, err := p.collectLicenseNoticesWith(ctx, target, env, tags, flags, overlay, prelisted)
 	if err != nil {
 		return "", nil, err
 	}
@@ -1056,6 +1226,12 @@ func androidDNSTag(ctx context.Context, p *project, env, tags []string) ([]strin
 	return tags, nil
 }
 
+type smallJSONCacheKey struct{}
+
+func withSmallJSONCache(ctx context.Context) context.Context {
+	return context.WithValue(ctx, smallJSONCacheKey{}, &sync.Map{})
+}
+
 // smallJSON adds nojsonv2 to shrink the binary unless GOEXPERIMENT already names the experiment or the packages loaded by listArgs use json/v2 or jsontext.
 func smallJSON(ctx context.Context, dir string, env []string, listArgs ...string) ([]string, error) {
 	cur, err := goExperiment(ctx, dir, env)
@@ -1064,6 +1240,17 @@ func smallJSON(ctx context.Context, dir string, env []string, listArgs ...string
 	}
 	if strings.Contains(cur, "jsonv2") {
 		return env, nil
+	}
+	cache, _ := ctx.Value(smallJSONCacheKey{}).(*sync.Map)
+	cacheKey := ""
+	if cache != nil && !hasCustomRunner(ctx) {
+		cacheKey = dir + "\x00" + strings.Join(env, "\x1f") + "\x00" + strings.Join(listArgs, "\x1f")
+		if v, ok := cache.Load(cacheKey); ok {
+			if v.(bool) {
+				return env, nil
+			}
+			return append(env, "GOEXPERIMENT="+experiments(cur, "nojsonv2")), nil
+		}
 	}
 	args := append([]string{"list", "-deps", "-f", `{{if not .Standard}}{{join .Imports "\n"}}{{end}}`}, listArgs...)
 	cmd := exec.CommandContext(ctx, "go", args...)
@@ -1075,16 +1262,31 @@ func smallJSON(ctx context.Context, dir string, env []string, listArgs ...string
 	if err != nil {
 		return nil, fmt.Errorf("go list: %w\n%s", err, stderr.Bytes())
 	}
+	usesV2 := false
 	for line := range strings.SplitSeq(string(out), "\n") {
 		if line == "encoding/json/v2" || line == "encoding/json/jsontext" {
-			return env, nil
+			usesV2 = true
+			break
 		}
+	}
+	if cache != nil && cacheKey != "" {
+		cache.Store(cacheKey, usesV2)
+	}
+	if usesV2 {
+		return env, nil
 	}
 	return append(env, "GOEXPERIMENT="+experiments(cur, "nojsonv2")), nil
 }
 
 // goExperiment returns the GOEXPERIMENT the go command takes in dir under env, which counts what go env -w set, as a GOEXPERIMENT the tool adds to the environment replaces it.
 func goExperiment(ctx context.Context, dir string, env []string) (string, error) {
+	if !hasCustomRunner(ctx) {
+		val, err := cachedGoEnv(ctx, dir, env)
+		if err != nil {
+			return "", fmt.Errorf("go env GOEXPERIMENT: %w", err)
+		}
+		return val.goexperiment, nil
+	}
 	cmd := exec.CommandContext(ctx, "go", "env", "GOEXPERIMENT")
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), env...)

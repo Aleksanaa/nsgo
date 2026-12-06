@@ -12,6 +12,9 @@ const (
 	PseudoBidi    = "ar-XB"
 )
 
+// IsPseudo reports whether lang is a pseudo locale, en-XA or ar-XB.
+func IsPseudo(lang string) bool { return lang == PseudoAccents || lang == PseudoBidi }
+
 // Marks around what an argument wrote in a message Pseudolocalize
 // transforms: private use characters, which messages do not hold.
 const (

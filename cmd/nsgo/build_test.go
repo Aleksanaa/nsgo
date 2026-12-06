@@ -487,3 +487,24 @@ func TestPageCSSOverscrollBehavior(t *testing.T) {
 		})
 	}
 }
+
+func TestDirHasCgoImport(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"main.go":     "package main\n\nimport \"fmt\"\n\nfunc main() { fmt.Println() }\n",
+		"cgo_test.go": "package main\n\nimport \"C\"\n",
+	})
+	if dirHasCgoImport(dir, false, nil) {
+		t.Fatal("non-test scan should ignore cgo_test.go")
+	}
+	if !dirHasCgoImport(dir, true, nil) {
+		t.Fatal("test scan should detect import \"C\" in cgo_test.go")
+	}
+	overlayFile := filepath.Join(t.TempDir(), "overlay.go")
+	if err := os.WriteFile(overlayFile, []byte("package main\nimport \"C\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !dirHasCgoImport(dir, false, map[string]string{"zz_overlay.go": overlayFile}) {
+		t.Fatal("overlay scan should detect import \"C\"")
+	}
+}

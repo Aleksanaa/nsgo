@@ -7,6 +7,7 @@ import (
 	"debug/pe"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"go/build"
@@ -18,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"text/template"
 
 	"github.com/nsgo-dev/nsgo/cmd/nsgo/apk"
@@ -604,8 +606,74 @@ func actoolSupportsIconComposer(version string) (bool, error) {
 	return parsed[0] >= 26, nil
 }
 
+var actoolVersionCache sync.Map // string -> string
+
+type actoolDiskCache struct {
+	Key     string `json:"k"`
+	Version string `json:"v"`
+}
+
+func xcodeVersionKey() string {
+	devDir := os.Getenv("DEVELOPER_DIR")
+	pathEnv := os.Getenv("PATH")
+	var b strings.Builder
+	b.WriteString(devDir)
+	b.WriteByte(0)
+	b.WriteString(pathEnv)
+	// Include Xcode's version.plist stat when using the default Developer dir or explicit DEVELOPER_DIR.
+	roots := []string{}
+	if devDir != "" {
+		roots = append(roots, filepath.Dir(devDir))
+	} else {
+		roots = append(roots, "/Applications/Xcode.app/Contents")
+		if link, err := os.Readlink("/var/db/xcode_select_link"); err == nil {
+			b.WriteByte(0)
+			b.WriteString(link)
+			roots = append(roots, filepath.Dir(link))
+		}
+	}
+	for _, root := range roots {
+		if fi, err := os.Stat(filepath.Join(root, "version.plist")); err == nil {
+			fmt.Fprintf(&b, "\x00%s:%d:%d", root, fi.Size(), fi.ModTime().UnixNano())
+			break
+		}
+	}
+	sum := sha256.Sum256([]byte(b.String()))
+	return hex.EncodeToString(sum[:16])
+}
+
 // actoolVersion returns what actool --version prints, the plist naming its Xcode's version.
 func actoolVersion(ctx context.Context) (string, error) {
+	if !hasCustomRunner(ctx) {
+		key := xcodeVersionKey()
+		if v, ok := actoolVersionCache.Load(key); ok {
+			return v.(string), nil
+		}
+		if cacheDir, err := os.UserCacheDir(); err == nil && cacheDir != "" {
+			cachePath := filepath.Join(cacheDir, "nsgo", "actool-version.json")
+			if raw, err := os.ReadFile(cachePath); err == nil {
+				var c actoolDiskCache
+				if json.Unmarshal(raw, &c) == nil && c.Key == key && c.Version != "" {
+					actoolVersionCache.Store(key, c.Version)
+					return c.Version, nil
+				}
+			}
+		}
+		version, err := output(ctx, "xcrun", "actool", "--version")
+		if err != nil {
+			return "", fmt.Errorf("the asset catalog needs Xcode's actool: %w", err)
+		}
+		actoolVersionCache.Store(key, version)
+		if cacheDir, err := os.UserCacheDir(); err == nil && cacheDir != "" {
+			dir := filepath.Join(cacheDir, "nsgo")
+			if os.MkdirAll(dir, 0o755) == nil {
+				if raw, err := json.Marshal(actoolDiskCache{Key: key, Version: version}); err == nil {
+					_ = os.WriteFile(filepath.Join(dir, "actool-version.json"), raw, 0o644)
+				}
+			}
+		}
+		return version, nil
+	}
 	version, err := output(ctx, "xcrun", "actool", "--version")
 	if err != nil {
 		return "", fmt.Errorf("the asset catalog needs Xcode's actool: %w", err)

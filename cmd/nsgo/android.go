@@ -126,23 +126,78 @@ func buildAndroidPackage(ctx context.Context, p *project, dir, ext string,
 		return "", err
 	}
 	defer os.RemoveAll(tmp)
-	var libraries []string
-	for _, goarch := range goarches {
+	type archResult struct {
+		app      []byte
+		abi      string
+		ghostty  apk.File
+		required []string
+		notices  string
+		err      error
+	}
+	results := make([]archResult, len(goarches))
+	if len(goarches) > 1 {
+		archCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		perArchWorkers := compileWorkers(len(goarches))
+		if p.buildParallel > 0 {
+			perArchWorkers = max(1, p.buildParallel/len(goarches))
+		}
+		var wg sync.WaitGroup
+		for i, goarch := range goarches {
+			q := *p
+			q.buildParallel = perArchWorkers
+			wg.Go(func() {
+				app, abi, err := buildAndroidBinary(archCtx, &q, tmp, goarch)
+				if err != nil {
+					results[i].err = err
+					cancel()
+					return
+				}
+				ghostty, err := androidGhosttyLibrary(archCtx, &q, goarch, abi)
+				if err != nil {
+					results[i].err = err
+					cancel()
+					return
+				}
+				required, err := androidLibraries(archCtx, &q, goarch, app)
+				if err != nil {
+					results[i].err = err
+					cancel()
+					return
+				}
+				results[i] = archResult{app: app, abi: abi, ghostty: ghostty, required: required, notices: q.thirdPartyNotices}
+			})
+		}
+		wg.Wait()
+	} else if len(goarches) == 1 {
+		goarch := goarches[0]
 		app, abi, err := buildAndroidBinary(ctx, p, tmp, goarch)
 		if err != nil {
 			return "", err
 		}
-		files = append(files, apk.File{Name: "lib/" + abi + "/libnsgo.so", Data: app})
-		if ghostty, err := androidGhosttyLibrary(ctx, p, goarch, abi); err != nil {
+		ghostty, err := androidGhosttyLibrary(ctx, p, goarch, abi)
+		if err != nil {
 			return "", err
-		} else if ghostty.Data != nil {
-			files = append(files, ghostty)
 		}
 		required, err := androidLibraries(ctx, p, goarch, app)
 		if err != nil {
 			return "", err
 		}
-		for _, library := range required {
+		results[0] = archResult{app: app, abi: abi, ghostty: ghostty, required: required, notices: p.thirdPartyNotices}
+	}
+	var libraries []string
+	for _, r := range results {
+		if r.err != nil {
+			return "", r.err
+		}
+		if r.notices != "" && p.thirdPartyNotices == "" {
+			p.thirdPartyNotices = r.notices
+		}
+		files = append(files, apk.File{Name: "lib/" + r.abi + "/libnsgo.so", Data: r.app})
+		if r.ghostty.Data != nil {
+			files = append(files, r.ghostty)
+		}
+		for _, library := range r.required {
 			if !slices.Contains(libraries, library) {
 				libraries = append(libraries, library)
 			}

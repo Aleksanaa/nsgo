@@ -7,19 +7,42 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nsgo-dev/nsgo/i18n"
-	mobilelocales "github.com/nsgo-dev/nsgo/mobile/locales"
+	"github.com/nsgo-dev/nsgo/internal/cldr"
 )
 
 // shareCatalog is the package whose messages the share extension says, which an app's catalogs supply under its import path as they supply any of NSGo's.
 const shareCatalog = nsgoModule + "/mobile/locales"
+
+// shareCatalogSource and shareDefaultMessages mirror mobile/locales's share
+// extension messages without importing mobile/locales (which imports core).
+// TestIOSShareStringsMatchMobileLocales checks them against mobile/locales/*.yaml.
+const shareCatalogSource = "en"
+
+var shareDefaultLanguages = []string{"en", "zh-Hans"}
+
+var shareDefaultMessages = map[string]map[string]string{
+	"en": {
+		"shareSaved":    "Saved. Open {app} to continue.",
+		"shareFailed":   "{app} couldn't receive this. Try sharing it again.",
+		"shareTooLarge": "This is too much to share at once. Share fewer or smaller items.",
+		"shareDone":     "Done",
+		"shareCancel":   "Cancel",
+	},
+	"zh-Hans": {
+		"shareSaved":    "已保存。打开{app}即可继续。",
+		"shareFailed":   "{app}没能收到这些内容，请再分享一次。",
+		"shareTooLarge": "一次分享的内容太多。请分享更少或更小的项目。",
+		"shareDone":     "完成",
+		"shareCancel":   "取消",
+	},
+}
 
 // shareStrings are the share extension's Localizable.strings keys, by the mobile/locales message each says; appName is the app's name.
 var shareStrings = []string{"appName", "shareSaved", "shareFailed", "shareTooLarge", "shareDone", "shareCancel"}
 
 // writeShareStrings writes a Localizable.strings into the share extension's .lproj directory for each language the app shows, holding its name and the extension's words with the app named, which the extension reads by the user's languages as UIKit picks a bundle's localization. The words are mobile/locales', unless the app's catalogs supply them. It returns the source language, which the extension falls back to.
 func writeShareStrings(p *project, appex string) (string, error) {
-	source, langs := mobilelocales.Source, []string{mobilelocales.Source}
+	source, langs := shareCatalogSource, []string{shareCatalogSource}
 	supplied := map[string]map[string]*catalogMessage{}
 	if p.I18n.Dir != "" && hasCatalogs(p.I18n.Dir) {
 		c, ds := loadCatalog(p.I18n.Dir, p.I18n.Source)
@@ -69,7 +92,7 @@ func writeShareStrings(p *project, appex string) (string, error) {
 
 // shareTexts are the share extension's words in lang, looked up as the app's own code looks mobile/locales' up: in what the app supplies, then the catalog's own, along the language's CLDR parents, else in the source.
 func shareTexts(lang, name string, supplied map[string]map[string]*catalogMessage) (map[string]string, error) {
-	own := mobilelocales.Catalog.Languages()
+	own := shareDefaultLanguages
 	langs := slices.Clone(own)
 	for l := range supplied {
 		if !slices.Contains(langs, l) {
@@ -77,11 +100,14 @@ func shareTexts(lang, name string, supplied map[string]map[string]*catalogMessag
 		}
 	}
 	slices.Sort(langs[len(own):])
-	matched := i18n.NewCatalog(langs[0], langs[1:]...).Match(lang)
+	matched := lang
+	if !cldr.IsPseudo(lang) {
+		matched = cldr.MatchCatalog(langs, lang)
+	}
 	texts := map[string]string{"appName": name}
 	for _, key := range shareStrings[1:] {
 		found := false
-		for l := matched; l != "" && !found; l = i18n.Parent(l) {
+		for l := matched; l != "" && !found; l = cldr.ParentLocale(l) {
 			if m := supplied[l][key]; m != nil && (m.text != "" || len(m.parts) > 0) {
 				text, err := shareText(m, name)
 				if err != nil {
@@ -89,31 +115,21 @@ func shareTexts(lang, name string, supplied map[string]map[string]*catalogMessag
 				}
 				texts[key], found = text, true
 			} else if slices.Contains(own, l) {
-				texts[key], found = shareMessage(mobilelocales.In(l), key, name), true
+				if msg, ok := shareDefaultMessages[l][key]; ok && msg != "" {
+					texts[key], found = shareDefaultMessage(msg, name), true
+				}
 			}
 		}
 		if !found {
-			texts[key] = shareMessage(mobilelocales.In(mobilelocales.Source), key, name)
+			texts[key] = shareDefaultMessage(shareDefaultMessages[shareCatalogSource][key], name)
 		}
 	}
 	return texts, nil
 }
 
-// shareMessage is one of mobile/locales' messages the share extension says.
-func shareMessage(msgs mobilelocales.Messages, key, name string) string {
-	switch key {
-	case "shareSaved":
-		return msgs.ShareSaved(name)
-	case "shareFailed":
-		return msgs.ShareFailed(name)
-	case "shareTooLarge":
-		return msgs.ShareTooLarge()
-	case "shareDone":
-		return msgs.ShareDone()
-	case "shareCancel":
-		return msgs.ShareCancel()
-	}
-	panic("nsgo: the share extension says no message " + key)
+// shareDefaultMessage formats one of mobile/locales' default share messages with name.
+func shareDefaultMessage(tmpl, name string) string {
+	return strings.ReplaceAll(tmpl, "{app}", name)
 }
 
 // shareText is a message the app supplies with {app} as its only argument, the app's name; the catalogs' checks have held it to the source's arguments.

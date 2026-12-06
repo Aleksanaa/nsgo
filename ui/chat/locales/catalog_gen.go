@@ -28,6 +28,8 @@ func In(locale string) Messages { return Messages{lang: Catalog.Match(locale)} }
 // For returns the messages in the language the app shows under cx
 // (i18n.Language), their times as the user reads them; a binding that
 // says them follows both as they change.
+//
+//go:noinline
 func For(cx *core.Scope) Messages {
 	msgs := In(i18n.Language(cx))
 	msgs.hc = cx.Env().LocaleSettings().HourCycle
@@ -89,57 +91,15 @@ var keyOfText = [numTexts]string{
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts(""+
-	"Copy"+
-	"Copied"+
-	"Retry"+
-	"Edit"+
-	"Thinking…"+
-	"Thoughts"+
-	"Find"+
-	"Previous"+
-	"Next"+
-	"Close"+
-	"No results",
+var textsEn = i18n.NewTexts("CopyCopiedRetryEditThinking…ThoughtsFindPreviousNextCloseNo results",
 	[]uint16{
-		4,
-		6,
-		5,
-		4,
-		11,
-		8,
-		4,
-		8,
-		4,
-		5,
-		10,
+		4, 6, 5, 4, 11, 8, 4, 8, 4, 5, 10,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts(""+
-	"拷贝"+
-	"已拷贝"+
-	"重试"+
-	"编辑"+
-	"思考中…"+
-	"思考过程"+
-	"查找"+
-	"上一个"+
-	"下一个"+
-	"关闭"+
-	"无结果",
+var textsZhHans = i18n.NewTexts("拷贝已拷贝重试编辑思考中…思考过程查找上一个下一个关闭无结果",
 	[]uint16{
-		6,
-		9,
-		6,
-		6,
-		12,
-		12,
-		6,
-		9,
-		9,
-		6,
-		9,
+		6, 9, 6, 6, 12, 12, 6, 9, 9, 6, 9,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -160,6 +120,8 @@ var suppliedTexts = map[string]*[numTexts]string{}
 
 // text says the message without arguments at i in the language of msgs,
 // else of the languages it falls back to, else of the source.
+//
+//go:noinline
 func (msgs Messages) text(i int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, textsEn.At(i))
@@ -177,6 +139,14 @@ func (msgs Messages) text(i int) string {
 			}
 		}
 	}
+}
+
+// textFor says the message without arguments at i in the language the app
+// shows under cx.
+//
+//go:noinline
+func textFor(cx *core.Scope, i int) string {
+	return In(i18n.Language(cx)).text(i)
 }
 
 // Supply adds the messages t has in lang to the catalog, over its own.
@@ -222,7 +192,7 @@ func (msgs Messages) arg(s string) string {
 // in the language the app shows under cx.
 //
 // What screen readers say of the button copying a message.
-func Copy(cx *core.Scope) string { return For(cx).Copy() }
+func Copy(cx *core.Scope) string { return textFor(cx, textCopy) }
 
 // Copy is the package's Copy in the language of msgs.
 func (msgs Messages) Copy() string { return msgs.text(textCopy) }
@@ -231,7 +201,7 @@ func (msgs Messages) Copy() string { return msgs.text(textCopy) }
 // in the language the app shows under cx.
 //
 // What screen readers say of the button once the message is on the clipboard.
-func Copied(cx *core.Scope) string { return For(cx).Copied() }
+func Copied(cx *core.Scope) string { return textFor(cx, textCopied) }
 
 // Copied is the package's Copied in the language of msgs.
 func (msgs Messages) Copied() string { return msgs.text(textCopied) }
@@ -240,7 +210,7 @@ func (msgs Messages) Copied() string { return msgs.text(textCopied) }
 // in the language the app shows under cx.
 //
 // What screen readers say of the button asking for the same reply again.
-func Retry(cx *core.Scope) string { return For(cx).Retry() }
+func Retry(cx *core.Scope) string { return textFor(cx, textRetry) }
 
 // Retry is the package's Retry in the language of msgs.
 func (msgs Messages) Retry() string { return msgs.text(textRetry) }
@@ -249,7 +219,7 @@ func (msgs Messages) Retry() string { return msgs.text(textRetry) }
 // in the language the app shows under cx.
 //
 // What screen readers say of the button reopening a message the user sent.
-func Edit(cx *core.Scope) string { return For(cx).Edit() }
+func Edit(cx *core.Scope) string { return textFor(cx, textEdit) }
 
 // Edit is the package's Edit in the language of msgs.
 func (msgs Messages) Edit() string { return msgs.text(textEdit) }
@@ -306,7 +276,7 @@ func (msgs Messages) ThoughtFor(seconds int) string {
 // in the language the app shows under cx.
 //
 // What a reasoning block reads while it streams, when the app does not say what it costs.
-func ThinkingUntimed(cx *core.Scope) string { return For(cx).ThinkingUntimed() }
+func ThinkingUntimed(cx *core.Scope) string { return textFor(cx, textThinkingUntimed) }
 
 // ThinkingUntimed is the package's ThinkingUntimed in the language of msgs.
 func (msgs Messages) ThinkingUntimed() string { return msgs.text(textThinkingUntimed) }
@@ -315,7 +285,7 @@ func (msgs Messages) ThinkingUntimed() string { return msgs.text(textThinkingUnt
 // in the language the app shows under cx.
 //
 // What a reasoning block reads once it ends, when the app does not say what it cost.
-func Thoughts(cx *core.Scope) string { return For(cx).Thoughts() }
+func Thoughts(cx *core.Scope) string { return textFor(cx, textThoughts) }
 
 // Thoughts is the package's Thoughts in the language of msgs.
 func (msgs Messages) Thoughts() string { return msgs.text(textThoughts) }
@@ -324,7 +294,7 @@ func (msgs Messages) Thoughts() string { return msgs.text(textThoughts) }
 // in the language the app shows under cx.
 //
 // The label and placeholder of the conversation find field.
-func Find(cx *core.Scope) string { return For(cx).Find() }
+func Find(cx *core.Scope) string { return textFor(cx, textFind) }
 
 // Find is the package's Find in the language of msgs.
 func (msgs Messages) Find() string { return msgs.text(textFind) }
@@ -333,7 +303,7 @@ func (msgs Messages) Find() string { return msgs.text(textFind) }
 // in the language the app shows under cx.
 //
 // The accessible label of the previous-match button.
-func Previous(cx *core.Scope) string { return For(cx).Previous() }
+func Previous(cx *core.Scope) string { return textFor(cx, textPrevious) }
 
 // Previous is the package's Previous in the language of msgs.
 func (msgs Messages) Previous() string { return msgs.text(textPrevious) }
@@ -342,7 +312,7 @@ func (msgs Messages) Previous() string { return msgs.text(textPrevious) }
 // in the language the app shows under cx.
 //
 // The accessible label of the next-match button.
-func Next(cx *core.Scope) string { return For(cx).Next() }
+func Next(cx *core.Scope) string { return textFor(cx, textNext) }
 
 // Next is the package's Next in the language of msgs.
 func (msgs Messages) Next() string { return msgs.text(textNext) }
@@ -351,7 +321,7 @@ func (msgs Messages) Next() string { return msgs.text(textNext) }
 // in the language the app shows under cx.
 //
 // The accessible label of the button closing the conversation find bar.
-func Close(cx *core.Scope) string { return For(cx).Close() }
+func Close(cx *core.Scope) string { return textFor(cx, textClose) }
 
 // Close is the package's Close in the language of msgs.
 func (msgs Messages) Close() string { return msgs.text(textClose) }
@@ -360,7 +330,7 @@ func (msgs Messages) Close() string { return msgs.text(textClose) }
 // in the language the app shows under cx.
 //
 // What the conversation find bar says when the query has no matches.
-func NoResults(cx *core.Scope) string { return For(cx).NoResults() }
+func NoResults(cx *core.Scope) string { return textFor(cx, textNoResults) }
 
 // NoResults is the package's NoResults in the language of msgs.
 func (msgs Messages) NoResults() string { return msgs.text(textNoResults) }

@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 
 	projectcfg "github.com/nsgo-dev/nsgo/project"
 )
@@ -34,8 +36,80 @@ func tagsArgs(tags []string) []string {
 	return []string{"-tags", strings.Join(tags, ",")}
 }
 
+type goEnvCacheKey struct {
+	goenv, goenvData, home, xdgConfig, goflags, goexperiment string
+}
+
+type goEnvCacheVal struct {
+	goflags      string
+	goexperiment string
+}
+
+var goEnvCache sync.Map // goEnvCacheKey -> goEnvCacheVal
+
+func lastEnvValue(env []string, key string) string {
+	prefix := key + "="
+	val := ""
+	for _, entry := range env {
+		if v, ok := strings.CutPrefix(entry, prefix); ok {
+			val = v
+		}
+	}
+	return val
+}
+
+// cachedGoEnv queries GOFLAGS and GOEXPERIMENT in one go env -json call and
+// caches the result per effective environment for the lifetime of the process.
+func cachedGoEnv(ctx context.Context, dir string, env []string) (goEnvCacheVal, error) {
+	fullEnv := append(os.Environ(), env...)
+	goenvPath := lastEnvValue(fullEnv, "GOENV")
+	goenvData := ""
+	if goenvPath != "" && goenvPath != "off" {
+		if raw, err := os.ReadFile(goenvPath); err == nil {
+			goenvData = string(raw)
+		}
+	}
+	key := goEnvCacheKey{
+		goenv:        goenvPath,
+		goenvData:    goenvData,
+		home:         lastEnvValue(fullEnv, "HOME"),
+		xdgConfig:    lastEnvValue(fullEnv, "XDG_CONFIG_HOME"),
+		goflags:      lastEnvValue(fullEnv, "GOFLAGS"),
+		goexperiment: lastEnvValue(fullEnv, "GOEXPERIMENT"),
+	}
+	if v, ok := goEnvCache.Load(key); ok {
+		return v.(goEnvCacheVal), nil
+	}
+	out, err := execute(ctx, processCommand{
+		name: "go", args: []string{"env", "-json", "GOFLAGS", "GOEXPERIMENT"}, dir: dir, env: fullEnv,
+	})
+	if err != nil {
+		return goEnvCacheVal{}, err
+	}
+	var parsed struct {
+		GOFLAGS      string `json:"GOFLAGS"`
+		GOEXPERIMENT string `json:"GOEXPERIMENT"`
+	}
+	if err := json.Unmarshal(out, &parsed); err != nil {
+		return goEnvCacheVal{}, err
+	}
+	val := goEnvCacheVal{
+		goflags:      strings.TrimSpace(parsed.GOFLAGS),
+		goexperiment: strings.TrimSpace(parsed.GOEXPERIMENT),
+	}
+	goEnvCache.Store(key, val)
+	return val, nil
+}
+
 // goFlags returns the GOFLAGS the go command takes in dir under env, which counts what go env -w set.
 func goFlags(ctx context.Context, dir string, env []string) (string, error) {
+	if !hasCustomRunner(ctx) {
+		val, err := cachedGoEnv(ctx, dir, env)
+		if err != nil {
+			return "", fmt.Errorf("go env GOFLAGS: %w", err)
+		}
+		return val.goflags, nil
+	}
 	out, err := execute(ctx, processCommand{
 		name: "go", args: []string{"env", "GOFLAGS"}, dir: dir, env: append(os.Environ(), env...),
 	})

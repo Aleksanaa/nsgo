@@ -1670,10 +1670,6 @@ func isStdlibImport(imp string) bool {
 // evaluateCopyLicenses classifies every license document carried by c and
 // enforces the app's licenses policy.
 func evaluateCopyLicenses(c *plannedComponent, policy licensePolicy) error {
-	classifier, err := licenseClassifier()
-	if err != nil {
-		return err
-	}
 	types := map[string]bool{}
 	var unknown []string
 	var docCount int
@@ -1683,14 +1679,14 @@ func evaluateCopyLicenses(c *plannedComponent, policy licensePolicy) error {
 			continue
 		}
 		docCount++
-		known := false
-		for _, match := range classifier.Match(f.data).Matches {
-			if match.MatchType == "License" {
-				types[match.Name] = true
-				known = true
-			}
+		matched, err := classifyLicenseData(f.data)
+		if err != nil {
+			return err
 		}
-		if primary && !known {
+		for _, name := range matched {
+			types[name] = true
+		}
+		if primary && len(matched) == 0 {
 			unknown = append(unknown, f.relPath)
 		}
 	}

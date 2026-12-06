@@ -555,3 +555,52 @@ func TestLacksModule(t *testing.T) {
 		}
 	}
 }
+
+func TestWriteCatalogsCacheInvalidation(t *testing.T) {
+	cacheHome := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cacheHome)
+	t.Setenv("HOME", cacheHome)
+
+	dir := t.TempDir()
+	locDir := filepath.Join(dir, "locales")
+	writeFiles(t, dir, map[string]string{
+		"go.mod":          "module example.com/catcache\n\ngo 1.27\n",
+		"locales/en.yaml": "hello: Hello\n",
+	})
+	p := &project{Dir: dir}
+	p.I18n.Dir = locDir
+	p.I18n.Source = "en"
+	pkgs := []goPackage{{importPath: "example.com/catcache/locales", dir: locDir, main: true}}
+
+	// First run writes catalog_gen.go and populates the cache.
+	wrote, err := p.writeCatalogs(t.Context(), pkgs, false)
+	if err != nil || !wrote {
+		t.Fatalf("first writeCatalogs = (%v, %v), want (true, nil)", wrote, err)
+	}
+	// Second run in check mode hits the cache cleanly.
+	if wrote, err := p.writeCatalogs(t.Context(), pkgs, true); err != nil || wrote {
+		t.Fatalf("cached check writeCatalogs = (%v, %v), want (false, nil)", wrote, err)
+	}
+	// Tampering with catalog_gen.go invalidates the cache so check fails.
+	genPath := filepath.Join(locDir, genFile)
+	orig, err := os.ReadFile(genPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(genPath, append(orig, []byte("// stale\n")...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.writeCatalogs(t.Context(), pkgs, true); err == nil || !strings.Contains(err.Error(), "out of date") {
+		t.Fatalf("stale catalog_gen.go check = %v, want out of date", err)
+	}
+	// Editing a YAML file invalidates the cache and regenerates.
+	writeFiles(t, dir, map[string]string{"locales/en.yaml": "hello: Updated\n"})
+	wrote, err = p.writeCatalogs(t.Context(), pkgs, false)
+	if err != nil || !wrote {
+		t.Fatalf("updated YAML writeCatalogs = (%v, %v), want (true, nil)", wrote, err)
+	}
+	updated, err := os.ReadFile(genPath)
+	if err != nil || !bytes.Contains(updated, []byte("Updated")) {
+		t.Fatalf("regenerated catalog_gen.go missing Updated: %v", err)
+	}
+}

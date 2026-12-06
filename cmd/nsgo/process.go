@@ -33,6 +33,11 @@ type processCommand struct {
 type processRunner func(context.Context, processCommand) ([]byte, error)
 type processRunnerKey struct{}
 
+func hasCustomRunner(ctx context.Context) bool {
+	_, ok := ctx.Value(processRunnerKey{}).(processRunner)
+	return ok
+}
+
 func execute(ctx context.Context, c processCommand) ([]byte, error) {
 	if runner, ok := ctx.Value(processRunnerKey{}).(processRunner); ok {
 		return runner(ctx, c)

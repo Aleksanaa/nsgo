@@ -1,13 +1,17 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/parser"
+	"go/token"
 	"io"
 	"net"
 	"net/http"
@@ -188,54 +192,77 @@ func dev(ctx context.Context, p *project, opts devOptions) error {
 	}
 	var exited chan error
 	first, started, hinted := true, false, false
+	var prevGraph *devGraphSnapshot
+	headerCache := map[fileStatKey]string{}
 	for {
 		progress := begin("building %s", p.Dev.Target)
 		if opts.hub != nil {
 			opts.hub.setBuilding(true)
 		}
-		// The catalogs' code first, which the build and the files watched
-		// may need. One listing serves both, listed again when the
-		// catalogs' new code may import more.
-		stage(ctx, "generating catalogs")
-		var pkgs []goPackage
-		var catalogErr error
-		if opts.preview != nil {
-			catalogErr = opts.preview.writeHost(ctx, p, opts.lang)
-		}
-		if catalogErr == nil {
-			pkgs, catalogErr = p.appPackages(ctx, ".")
-		}
-		if catalogErr == nil {
-			var wrote bool
-			if wrote, catalogErr = p.writeCatalogs(ctx, pkgs, false); wrote {
-				pkgs, _ = p.appPackages(ctx, ".")
+		var (
+			pkgs       []goPackage
+			dirs       []string
+			globs      []string
+			watched    []*watchedPlugin
+			catalogErr error
+		)
+		reusedGraph := false
+		if prevGraph != nil && prevGraph.canReuse(p, opts, s, headerCache) {
+			reusedGraph = true
+			pkgs = prevGraph.pkgs
+			dirs = prevGraph.dirs
+			globs = prevGraph.globs
+			watched = prevGraph.watched
+			p.devPackages = prevGraph.pkgs
+			p.devListedPackages = prevGraph.listedPkgs
+			p.devListedKey = prevGraph.listedKey
+		} else {
+			p.devPackages = nil
+			p.devListedPackages = nil
+			p.devListedKey = ""
+			// The catalogs' code first, which the build and the files watched
+			// may need. One listing serves both, listed again when the
+			// catalogs' new code may import more.
+			stage(ctx, "generating catalogs")
+			if opts.preview != nil {
+				catalogErr = opts.preview.writeHost(ctx, p, opts.lang)
 			}
-		}
-		stage(ctx, "finding sources")
-		dirs, globs := sourceDirs(p.Dir, pkgs), embedGlobs(pkgs)
-		// The commands the desktop packages hold rebuild them too.
-		for _, c := range p.Commands {
-			if cmdPkgs, err := p.appPackages(ctx, c.Package); err == nil {
-				dirs = append(dirs, sourceDirs(p.Dir, cmdPkgs)...)
-				globs = append(globs, embedGlobs(cmdPkgs)...)
+			if catalogErr == nil {
+				pkgs, catalogErr = p.appPackages(ctx, ".")
 			}
-		}
+			if catalogErr == nil {
+				var wrote bool
+				if wrote, catalogErr = p.writeCatalogs(ctx, pkgs, false); wrote {
+					pkgs, _ = p.appPackages(ctx, ".")
+				}
+			}
+			p.devPackages = pkgs
+			stage(ctx, "finding sources")
+			dirs, globs = sourceDirs(p.Dir, pkgs), embedGlobs(pkgs)
+			// The commands the desktop packages hold rebuild them too.
+			for _, c := range p.Commands {
+				if cmdPkgs, err := p.appPackages(ctx, c.Package); err == nil {
+					dirs = append(dirs, sourceDirs(p.Dir, cmdPkgs)...)
+					globs = append(globs, embedGlobs(cmdPkgs)...)
+				}
+			}
 
-		if p.Dev.Target == "android" {
-			for _, path := range p.Android.Classes {
-				dirs = append(dirs, p.resolve(path))
+			if p.Dev.Target == "android" {
+				for _, path := range p.Android.Classes {
+					dirs = append(dirs, p.resolve(path))
+				}
 			}
+			if opts.preview != nil {
+				dirs = append(dirs, opts.preview.source, opts.preview.projectDir, moduleRootOf(opts.preview.source))
+			}
+			if p.Web.Host != "" {
+				dirs = append(dirs, p.resolve(p.Web.Host))
+			}
+			if hasCatalogs(p.I18n.Dir) {
+				dirs = append(dirs, p.I18n.Dir)
+			}
+			dirs, watched = p.pluginWatches(ctx, dirs)
 		}
-		if opts.preview != nil {
-			dirs = append(dirs, opts.preview.source, opts.preview.projectDir, moduleRootOf(opts.preview.source))
-		}
-		if p.Web.Host != "" {
-			dirs = append(dirs, p.resolve(p.Web.Host))
-		}
-		if hasCatalogs(p.I18n.Dir) {
-			dirs = append(dirs, p.I18n.Dir)
-		}
-		dirs, watched := p.pluginWatches(ctx, dirs)
 		scanBuild := func() string {
 			files := scan(dirs) + embedMatches(globs)
 			if s.watch != nil {
@@ -253,6 +280,17 @@ func dev(ctx context.Context, p *project, opts devOptions) error {
 		}
 		if err == nil {
 			err = s.build(ctx, p)
+		}
+		if err == nil {
+			if reusedGraph {
+				prevGraph.refreshStats(dirs, p, s)
+			} else if opts.preview == nil && len(p.Commands) == 0 && len(p.Android.Classes) == 0 && p.Web.Host == "" {
+				prevGraph = newDevGraphSnapshot(p, s, pkgs, dirs, globs, watched, headerCache)
+			} else {
+				prevGraph = nil
+			}
+		} else if !reusedGraph {
+			prevGraph = nil
 		}
 		if err != nil && opts.debugger != nil {
 			os.RemoveAll(opts.debugger.buildDir)
@@ -428,7 +466,7 @@ func (o devOptions) appFlags() []string {
 // A change of the files a plugin reloads alone builds no Go: the plugin
 // gives the running apps what changed (reloadPlugin).
 func waitForChange(ctx context.Context, p *project, srv *devServer, scanBuild func() string, watched []*watchedPlugin, fingerprint string, exited chan error) *error {
-	tick := time.NewTicker(300 * time.Millisecond)
+	tick := time.NewTicker(75 * time.Millisecond)
 	defer tick.Stop()
 	last := make([]string, len(watched))
 	for i, w := range watched {
@@ -449,7 +487,7 @@ func waitForChange(ctx context.Context, p *project, srv *devServer, scanBuild fu
 			}
 			if scanBuild() != fingerprint {
 				// Let the editor finish writing.
-				time.Sleep(100 * time.Millisecond)
+				time.Sleep(25 * time.Millisecond)
 				return nil
 			}
 			for i, w := range watched {
@@ -1118,6 +1156,189 @@ func scan(dirs []string) string {
 		}
 	}
 	return b.String()
+}
+
+type fileStatEntry struct {
+	size    int64
+	modTime int64
+}
+
+type fileStatKey struct {
+	path    string
+	size    int64
+	modTime int64
+}
+
+type devGraphSnapshot struct {
+	pkgs        []goPackage
+	dirs        []string
+	globs       []string
+	watched     []*watchedPlugin
+	embedFP     string
+	targetWatch string
+	projectMeta string
+	fileStats   map[string]fileStatEntry
+	goHeaders   map[string]string
+	listedPkgs  []licensePackage
+	listedKey   string
+}
+
+func devProjectMeta(p *project) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%q\x00%q\x00%q\x00%q\x00%q\x00%q\x00%t\x00%t\x00%t\x00",
+		p.Dir, p.Dev.Target, p.I18n.Dir, p.I18n.Source, p.I18n.Coverage,
+		strings.Join(p.Build.Tags, ","), p.Release, p.devDebug, p.devAutomation)
+	if data, err := os.ReadFile(filepath.Join(p.Dir, "nsgo.yaml")); err == nil {
+		sum := sha256.Sum256(data)
+		b.WriteString(hex.EncodeToString(sum[:]))
+	}
+	return b.String()
+}
+
+func scanFileStats(dirs []string) map[string]fileStatEntry {
+	stats := make(map[string]fileStatEntry, len(dirs)*4)
+	for _, dir := range dirs {
+		if info, err := os.Stat(dir); err == nil && !info.IsDir() {
+			stats[dir] = fileStatEntry{size: info.Size(), modTime: info.ModTime().UnixNano()}
+			continue
+		}
+		entries, _ := os.ReadDir(dir)
+		for _, e := range entries {
+			name := e.Name()
+			if e.IsDir() || strings.HasSuffix(name, "_test.go") || !(strings.HasSuffix(name, ".go") || strings.HasSuffix(name, ".yaml") || name == "go.mod" || name == "go.sum") {
+				continue
+			}
+			if info, err := e.Info(); err == nil {
+				stats[filepath.Join(dir, name)] = fileStatEntry{size: info.Size(), modTime: info.ModTime().UnixNano()}
+			}
+		}
+	}
+	return stats
+}
+
+// goFileHeaderDigest returns a digest of path's package name, import paths,
+// build constraints and //go:embed directives. When a .go file's digest is
+// unchanged across an edit, the package dependency graph, catalogs, native
+// manifests and embed patterns cannot have changed.
+func goFileHeaderDigest(path string, st fileStatEntry, cache map[fileStatKey]string) (string, bool) {
+	key := fileStatKey{path: path, size: st.size, modTime: st.modTime}
+	if d, ok := cache[key]; ok {
+		return d, true
+	}
+	src, err := os.ReadFile(path)
+	if err != nil {
+		return "", false
+	}
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, path, src, parser.ImportsOnly)
+	if err != nil {
+		return "", false
+	}
+	h := sha256.New()
+	fmt.Fprintf(h, "pkg:%s\n", f.Name.Name)
+	for _, imp := range f.Imports {
+		if imp.Path != nil {
+			fmt.Fprintf(h, "imp:%s\n", imp.Path.Value)
+		}
+	}
+	// Include build constraints and //go:embed lines anywhere in the file.
+	for line := range bytes.SplitSeq(src, []byte("\n")) {
+		trimmed := bytes.TrimSpace(line)
+		if bytes.HasPrefix(trimmed, []byte("//go:build")) ||
+			bytes.HasPrefix(trimmed, []byte("// +build")) ||
+			bytes.HasPrefix(trimmed, []byte("//go:embed")) {
+			h.Write(trimmed)
+			h.Write([]byte{'\n'})
+		}
+	}
+	d := hex.EncodeToString(h.Sum(nil))
+	cache[key] = d
+	return d, true
+}
+
+func newDevGraphSnapshot(p *project, s session, pkgs []goPackage, dirs, globs []string, watched []*watchedPlugin, headerCache map[fileStatKey]string) *devGraphSnapshot {
+	stats := scanFileStats(dirs)
+	headers := make(map[string]string, len(stats))
+	for path, st := range stats {
+		if strings.HasSuffix(path, ".go") {
+			if d, ok := goFileHeaderDigest(path, st, headerCache); ok {
+				headers[path] = d
+			}
+		}
+	}
+	tw := ""
+	if s.watch != nil {
+		tw = s.watch(p)
+	}
+	return &devGraphSnapshot{
+		pkgs:        pkgs,
+		dirs:        dirs,
+		globs:       globs,
+		watched:     watched,
+		embedFP:     embedMatches(globs),
+		targetWatch: tw,
+		projectMeta: devProjectMeta(p),
+		fileStats:   stats,
+		goHeaders:   headers,
+		listedPkgs:  p.devListedPackages,
+		listedKey:   p.devListedKey,
+	}
+}
+
+func (g *devGraphSnapshot) canReuse(p *project, opts devOptions, s session, headerCache map[fileStatKey]string) bool {
+	if opts.preview != nil || len(p.Commands) > 0 || len(p.Android.Classes) > 0 || p.Web.Host != "" {
+		return false
+	}
+	if devProjectMeta(p) != g.projectMeta {
+		return false
+	}
+	if embedMatches(g.globs) != g.embedFP {
+		return false
+	}
+	tw := ""
+	if s.watch != nil {
+		tw = s.watch(p)
+	}
+	if tw != g.targetWatch {
+		return false
+	}
+	cur := scanFileStats(g.dirs)
+	if len(cur) != len(g.fileStats) {
+		return false
+	}
+	for path, st := range cur {
+		prev, ok := g.fileStats[path]
+		if !ok {
+			return false
+		}
+		if st == prev {
+			continue
+		}
+		// Only Go source files whose package/imports/build-tags/embeds are
+		// unchanged can skip relisting and catalog checks.
+		if !strings.HasSuffix(path, ".go") {
+			return false
+		}
+		prevHeader, hadHeader := g.goHeaders[path]
+		if !hadHeader {
+			return false
+		}
+		curHeader, ok := goFileHeaderDigest(path, st, headerCache)
+		if !ok || curHeader != prevHeader {
+			return false
+		}
+	}
+	return true
+}
+
+func (g *devGraphSnapshot) refreshStats(dirs []string, p *project, s session) {
+	g.fileStats = scanFileStats(dirs)
+	g.embedFP = embedMatches(g.globs)
+	if s.watch != nil {
+		g.targetWatch = s.watch(p)
+	}
+	g.listedPkgs = p.devListedPackages
+	g.listedKey = p.devListedKey
 }
 
 // devEnv is the environment of a dev app this machine starts: where its dev server is, the run's token for it, and dev.env while dev.services run.

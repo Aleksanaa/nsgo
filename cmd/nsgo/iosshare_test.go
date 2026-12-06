@@ -401,3 +401,31 @@ func TestIOSShareStringsFollowTheAppsCatalogs(t *testing.T) {
 		t.Fatal("a supplied message with a plural was written")
 	}
 }
+
+func TestIOSShareStringsMatchMobileLocales(t *testing.T) {
+	dir := filepath.Join("..", "..", "mobile", "locales")
+	c, ds := loadCatalog(dir, "en")
+	if err := ds.err(); err != nil {
+		t.Fatalf("load mobile/locales: %v", err)
+	}
+	if c.source != shareCatalogSource {
+		t.Fatalf("source = %q, want %q", shareCatalogSource, c.source)
+	}
+	wantLangs := c.languages()
+	if !slices.Equal(shareDefaultLanguages, wantLangs) {
+		t.Fatalf("shareDefaultLanguages = %v, want %v", shareDefaultLanguages, wantLangs)
+	}
+	for _, lang := range wantLangs {
+		f := c.files[lang]
+		for _, key := range shareStrings[1:] {
+			m := f.msgs[key]
+			want := ""
+			if m != nil {
+				want = m.text
+			}
+			if got := shareDefaultMessages[lang][key]; got != want {
+				t.Errorf("shareDefaultMessages[%q][%q] = %q, want %q", lang, key, got, want)
+			}
+		}
+	}
+}

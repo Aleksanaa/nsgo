@@ -28,6 +28,8 @@ func In(locale string) Messages { return Messages{lang: Catalog.Match(locale)} }
 // For returns the messages in the language the app shows under cx
 // (i18n.Language), their times as the user reads them; a binding that
 // says them follows both as they change.
+//
+//go:noinline
 func For(cx *core.Scope) Messages {
 	msgs := In(i18n.Language(cx))
 	msgs.hc = cx.Env().LocaleSettings().HourCycle
@@ -219,305 +221,23 @@ var keyOfText = [numTexts]string{
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts(""+
-	"Edit"+
-	"Window"+
-	"About"+
-	"Hide"+
-	"Hide Others"+
-	"Show All"+
-	"Quit"+
-	"Undo"+
-	"Redo"+
-	"Cut"+
-	"Copy"+
-	"Paste"+
-	"Delete"+
-	"Select All"+
-	"Minimize"+
-	"Zoom"+
-	"Toggle Full Screen"+
-	"Enter Full Screen"+
-	"Exit Full Screen"+
-	"Close"+
-	"Cancel"+
-	"Scan Code"+
-	"Take Photo"+
-	"Drag"+
-	"Accessibility"+
-	"Device Control and Data Access"+
-	"Screen Recording"+
-	"Screen & System Audio Recording"+
-	"Input Monitoring"+
-	"Full Disk Access"+
-	"App Management"+
-	"Developer Tools"+
-	"Bluetooth"+
-	"Media & Apple Music"+
-	"You can close this page and return to the app."+
-	"Paste and Match Style"+
-	"Start Speaking"+
-	"Stop Speaking"+
-	"Bring All to Front"+
-	"Check for Updates…"+
-	"Services"+
-	"Help"+
-	"link"+
-	"tab"+
-	"search box"+
-	"status"+
-	"menu"+
-	"menu item"+
-	"dialog"+
-	"alert"+
-	"table"+
-	"grid"+
-	"row"+
-	"column header"+
-	"cell"+
-	"tree grid"+
-	"row header"+
-	"spin button"+
-	"list box"+
-	"option"+
-	"combo box"+
-	"group"+
-	"region"+
-	"navigation"+
-	"tree"+
-	"tree item"+
-	"toolbar"+
-	"partially checked"+
-	"expanded"+
-	"collapsed"+
-	"pressed"+
-	"busy"+
-	", ",
+var textsEn = i18n.NewTexts("EditWindowAboutHideHide OthersShow AllQuitUndoRedoCutCopyPasteDeleteSelect AllMinimizeZoomToggle Full ScreenEnter Full ScreenExit Full ScreenCloseCancelScan CodeTake PhotoDragAccessibilityDevice Control and Data AccessScreen RecordingScreen & System Audio RecordingInput MonitoringFull Disk AccessApp ManagementDeveloper ToolsBluetoothMedia & Apple MusicYou can close this page and return to the app.Paste and Match StyleStart SpeakingStop SpeakingBring All to FrontCheck for Updates…ServicesHelplinktabsearch boxstatusmenumenu itemdialogalerttablegridrowcolumn headercelltree gridrow headerspin buttonlist boxoptioncombo boxgroupregionnavigationtreetree itemtoolbarpartially checkedexpandedcollapsedpressedbusy, ",
 	[]uint16{
-		4,
-		6,
-		5,
-		4,
-		11,
-		8,
-		4,
-		4,
-		4,
-		3,
-		4,
-		5,
-		6,
-		10,
-		8,
-		4,
-		18,
-		17,
-		16,
-		5,
-		6,
-		9,
-		10,
-		4,
-		13,
-		30,
-		16,
-		31,
-		16,
-		16,
-		14,
-		15,
-		9,
-		19,
-		46,
-		21,
-		14,
-		13,
-		18,
-		20,
-		8,
-		4,
-		4,
-		3,
-		10,
-		6,
-		4,
-		9,
-		6,
-		5,
-		5,
-		4,
-		3,
-		13,
-		4,
-		9,
-		10,
-		11,
-		8,
-		6,
-		9,
-		5,
-		6,
-		10,
-		4,
-		9,
-		7,
-		17,
-		8,
-		9,
-		7,
-		4,
-		2,
+		4, 6, 5, 4, 11, 8, 4, 4, 4, 3, 4, 5, 6, 10, 8, 4,
+		18, 17, 16, 5, 6, 9, 10, 4, 13, 30, 16, 31, 16, 16, 14, 15,
+		9, 19, 46, 21, 14, 13, 18, 20, 8, 4, 4, 3, 10, 6, 4, 9,
+		6, 5, 5, 4, 3, 13, 4, 9, 10, 11, 8, 6, 9, 5, 6, 10,
+		4, 9, 7, 17, 8, 9, 7, 4, 2,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts(""+
-	"编辑"+
-	"窗口"+
-	"关于"+
-	"隐藏"+
-	"隐藏其他"+
-	"全部显示"+
-	"退出"+
-	"撤销"+
-	"重做"+
-	"剪切"+
-	"复制"+
-	"粘贴"+
-	"删除"+
-	"全选"+
-	"最小化"+
-	"缩放"+
-	"切换全屏幕"+
-	"进入全屏幕"+
-	"退出全屏幕"+
-	"关闭"+
-	"取消"+
-	"扫码"+
-	"拍照"+
-	"拖移"+
-	"辅助功能"+
-	"设备控制和数据访问"+
-	"录屏"+
-	"录屏与系统录音"+
-	"输入监控"+
-	"完全磁盘访问权限"+
-	"App管理"+
-	"开发者工具"+
-	"蓝牙"+
-	"媒体与Apple Music"+
-	"现在可以关闭此页面并返回应用。"+
-	"粘贴并匹配样式"+
-	"开始讲话"+
-	"停止讲话"+
-	"前置全部窗口"+
-	"检查更新…"+
-	"服务"+
-	"帮助"+
-	"链接"+
-	"标签页"+
-	"搜索框"+
-	"状态"+
-	"菜单"+
-	"菜单项"+
-	"对话框"+
-	"提醒"+
-	"表格"+
-	"网格"+
-	"行"+
-	"列标题"+
-	"单元格"+
-	"树形网格"+
-	"行标题"+
-	"微调按钮"+
-	"列表框"+
-	"选项"+
-	"组合框"+
-	"分组"+
-	"区域"+
-	"导航"+
-	"树形视图"+
-	"树形项"+
-	"工具栏"+
-	"部分选中"+
-	"已展开"+
-	"已收起"+
-	"已按下"+
-	"忙碌"+
-	"，",
+var textsZhHans = i18n.NewTexts("编辑窗口关于隐藏隐藏其他全部显示退出撤销重做剪切复制粘贴删除全选最小化缩放切换全屏幕进入全屏幕退出全屏幕关闭取消扫码拍照拖移辅助功能设备控制和数据访问录屏录屏与系统录音输入监控完全磁盘访问权限App管理开发者工具蓝牙媒体与Apple Music现在可以关闭此页面并返回应用。粘贴并匹配样式开始讲话停止讲话前置全部窗口检查更新…服务帮助链接标签页搜索框状态菜单菜单项对话框提醒表格网格行列标题单元格树形网格行标题微调按钮列表框选项组合框分组区域导航树形视图树形项工具栏部分选中已展开已收起已按下忙碌，",
 	[]uint16{
-		6,
-		6,
-		6,
-		6,
-		12,
-		12,
-		6,
-		6,
-		6,
-		6,
-		6,
-		6,
-		6,
-		6,
-		9,
-		6,
-		15,
-		15,
-		15,
-		6,
-		6,
-		6,
-		6,
-		6,
-		12,
-		27,
-		6,
-		21,
-		12,
-		24,
-		9,
-		15,
-		6,
-		20,
-		45,
-		21,
-		12,
-		12,
-		18,
-		15,
-		6,
-		6,
-		6,
-		9,
-		9,
-		6,
-		6,
-		9,
-		9,
-		6,
-		6,
-		6,
-		3,
-		9,
-		9,
-		12,
-		9,
-		12,
-		9,
-		6,
-		9,
-		6,
-		6,
-		6,
-		12,
-		9,
-		9,
-		12,
-		9,
-		9,
-		9,
-		6,
-		3,
+		6, 6, 6, 6, 12, 12, 6, 6, 6, 6, 6, 6, 6, 6, 9, 6,
+		15, 15, 15, 6, 6, 6, 6, 6, 12, 27, 6, 21, 12, 24, 9, 15,
+		6, 20, 45, 21, 12, 12, 18, 15, 6, 6, 6, 9, 9, 6, 6, 9,
+		9, 6, 6, 6, 3, 9, 9, 12, 9, 12, 9, 6, 9, 6, 6, 6,
+		12, 9, 9, 12, 9, 9, 9, 6, 3,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -538,6 +258,8 @@ var suppliedTexts = map[string]*[numTexts]string{}
 
 // text says the message without arguments at i in the language of msgs,
 // else of the languages it falls back to, else of the source.
+//
+//go:noinline
 func (msgs Messages) text(i int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, textsEn.At(i))
@@ -555,6 +277,14 @@ func (msgs Messages) text(i int) string {
 			}
 		}
 	}
+}
+
+// textFor says the message without arguments at i in the language the app
+// shows under cx.
+//
+//go:noinline
+func textFor(cx *core.Scope, i int) string {
+	return In(i18n.Language(cx)).text(i)
 }
 
 // Supply adds the messages t has in lang to the catalog, over its own.
@@ -609,7 +339,7 @@ func (msgs Messages) arg(s string) string {
 // in the language the app shows under cx.
 //
 // The title of the menu of the text editing items.
-func Edit(cx *core.Scope) string { return For(cx).Edit() }
+func Edit(cx *core.Scope) string { return textFor(cx, textEdit) }
 
 // Edit is the package's Edit in the language of msgs.
 func (msgs Messages) Edit() string { return msgs.text(textEdit) }
@@ -618,14 +348,14 @@ func (msgs Messages) Edit() string { return msgs.text(textEdit) }
 // in the language the app shows under cx.
 //
 // The title of the menu of the window items.
-func Window(cx *core.Scope) string { return For(cx).Window() }
+func Window(cx *core.Scope) string { return textFor(cx, textWindow) }
 
 // Window is the package's Window in the language of msgs.
 func (msgs Messages) Window() string { return msgs.text(textWindow) }
 
 // About says "About"
 // in the language the app shows under cx.
-func About(cx *core.Scope) string { return For(cx).About() }
+func About(cx *core.Scope) string { return textFor(cx, textAbout) }
 
 // About is the package's About in the language of msgs.
 func (msgs Messages) About() string { return msgs.text(textAbout) }
@@ -656,7 +386,7 @@ func (msgs Messages) AboutApp(app string) string {
 
 // Hide says "Hide"
 // in the language the app shows under cx.
-func Hide(cx *core.Scope) string { return For(cx).Hide() }
+func Hide(cx *core.Scope) string { return textFor(cx, textHide) }
 
 // Hide is the package's Hide in the language of msgs.
 func (msgs Messages) Hide() string { return msgs.text(textHide) }
@@ -687,21 +417,21 @@ func (msgs Messages) HideApp(app string) string {
 
 // HideOthers says "Hide Others"
 // in the language the app shows under cx.
-func HideOthers(cx *core.Scope) string { return For(cx).HideOthers() }
+func HideOthers(cx *core.Scope) string { return textFor(cx, textHideOthers) }
 
 // HideOthers is the package's HideOthers in the language of msgs.
 func (msgs Messages) HideOthers() string { return msgs.text(textHideOthers) }
 
 // ShowAll says "Show All"
 // in the language the app shows under cx.
-func ShowAll(cx *core.Scope) string { return For(cx).ShowAll() }
+func ShowAll(cx *core.Scope) string { return textFor(cx, textShowAll) }
 
 // ShowAll is the package's ShowAll in the language of msgs.
 func (msgs Messages) ShowAll() string { return msgs.text(textShowAll) }
 
 // Quit says "Quit"
 // in the language the app shows under cx.
-func Quit(cx *core.Scope) string { return For(cx).Quit() }
+func Quit(cx *core.Scope) string { return textFor(cx, textQuit) }
 
 // Quit is the package's Quit in the language of msgs.
 func (msgs Messages) Quit() string { return msgs.text(textQuit) }
@@ -732,35 +462,35 @@ func (msgs Messages) QuitApp(app string) string {
 
 // Undo says "Undo"
 // in the language the app shows under cx.
-func Undo(cx *core.Scope) string { return For(cx).Undo() }
+func Undo(cx *core.Scope) string { return textFor(cx, textUndo) }
 
 // Undo is the package's Undo in the language of msgs.
 func (msgs Messages) Undo() string { return msgs.text(textUndo) }
 
 // Redo says "Redo"
 // in the language the app shows under cx.
-func Redo(cx *core.Scope) string { return For(cx).Redo() }
+func Redo(cx *core.Scope) string { return textFor(cx, textRedo) }
 
 // Redo is the package's Redo in the language of msgs.
 func (msgs Messages) Redo() string { return msgs.text(textRedo) }
 
 // Cut says "Cut"
 // in the language the app shows under cx.
-func Cut(cx *core.Scope) string { return For(cx).Cut() }
+func Cut(cx *core.Scope) string { return textFor(cx, textCut) }
 
 // Cut is the package's Cut in the language of msgs.
 func (msgs Messages) Cut() string { return msgs.text(textCut) }
 
 // Copy says "Copy"
 // in the language the app shows under cx.
-func Copy(cx *core.Scope) string { return For(cx).Copy() }
+func Copy(cx *core.Scope) string { return textFor(cx, textCopy) }
 
 // Copy is the package's Copy in the language of msgs.
 func (msgs Messages) Copy() string { return msgs.text(textCopy) }
 
 // Paste says "Paste"
 // in the language the app shows under cx.
-func Paste(cx *core.Scope) string { return For(cx).Paste() }
+func Paste(cx *core.Scope) string { return textFor(cx, textPaste) }
 
 // Paste is the package's Paste in the language of msgs.
 func (msgs Messages) Paste() string { return msgs.text(textPaste) }
@@ -769,70 +499,70 @@ func (msgs Messages) Paste() string { return msgs.text(textPaste) }
 // in the language the app shows under cx.
 //
 // The item of a text field's context menu that removes the selection.
-func Delete(cx *core.Scope) string { return For(cx).Delete() }
+func Delete(cx *core.Scope) string { return textFor(cx, textDelete) }
 
 // Delete is the package's Delete in the language of msgs.
 func (msgs Messages) Delete() string { return msgs.text(textDelete) }
 
 // SelectAll says "Select All"
 // in the language the app shows under cx.
-func SelectAll(cx *core.Scope) string { return For(cx).SelectAll() }
+func SelectAll(cx *core.Scope) string { return textFor(cx, textSelectAll) }
 
 // SelectAll is the package's SelectAll in the language of msgs.
 func (msgs Messages) SelectAll() string { return msgs.text(textSelectAll) }
 
 // Minimize says "Minimize"
 // in the language the app shows under cx.
-func Minimize(cx *core.Scope) string { return For(cx).Minimize() }
+func Minimize(cx *core.Scope) string { return textFor(cx, textMinimize) }
 
 // Minimize is the package's Minimize in the language of msgs.
 func (msgs Messages) Minimize() string { return msgs.text(textMinimize) }
 
 // Zoom says "Zoom"
 // in the language the app shows under cx.
-func Zoom(cx *core.Scope) string { return For(cx).Zoom() }
+func Zoom(cx *core.Scope) string { return textFor(cx, textZoom) }
 
 // Zoom is the package's Zoom in the language of msgs.
 func (msgs Messages) Zoom() string { return msgs.text(textZoom) }
 
 // ToggleFullScreen says "Toggle Full Screen"
 // in the language the app shows under cx.
-func ToggleFullScreen(cx *core.Scope) string { return For(cx).ToggleFullScreen() }
+func ToggleFullScreen(cx *core.Scope) string { return textFor(cx, textToggleFullScreen) }
 
 // ToggleFullScreen is the package's ToggleFullScreen in the language of msgs.
 func (msgs Messages) ToggleFullScreen() string { return msgs.text(textToggleFullScreen) }
 
 // EnterFullScreen says "Enter Full Screen"
 // in the language the app shows under cx.
-func EnterFullScreen(cx *core.Scope) string { return For(cx).EnterFullScreen() }
+func EnterFullScreen(cx *core.Scope) string { return textFor(cx, textEnterFullScreen) }
 
 // EnterFullScreen is the package's EnterFullScreen in the language of msgs.
 func (msgs Messages) EnterFullScreen() string { return msgs.text(textEnterFullScreen) }
 
 // ExitFullScreen says "Exit Full Screen"
 // in the language the app shows under cx.
-func ExitFullScreen(cx *core.Scope) string { return For(cx).ExitFullScreen() }
+func ExitFullScreen(cx *core.Scope) string { return textFor(cx, textExitFullScreen) }
 
 // ExitFullScreen is the package's ExitFullScreen in the language of msgs.
 func (msgs Messages) ExitFullScreen() string { return msgs.text(textExitFullScreen) }
 
 // Close says "Close"
 // in the language the app shows under cx.
-func Close(cx *core.Scope) string { return For(cx).Close() }
+func Close(cx *core.Scope) string { return textFor(cx, textClose) }
 
 // Close is the package's Close in the language of msgs.
 func (msgs Messages) Close() string { return msgs.text(textClose) }
 
 // Cancel says "Cancel"
 // in the language the app shows under cx.
-func Cancel(cx *core.Scope) string { return For(cx).Cancel() }
+func Cancel(cx *core.Scope) string { return textFor(cx, textCancel) }
 
 // Cancel is the package's Cancel in the language of msgs.
 func (msgs Messages) Cancel() string { return msgs.text(textCancel) }
 
 // ScanCode says "Scan Code"
 // in the language the app shows under cx.
-func ScanCode(cx *core.Scope) string { return For(cx).ScanCode() }
+func ScanCode(cx *core.Scope) string { return textFor(cx, textScanCode) }
 
 // ScanCode is the package's ScanCode in the language of msgs.
 func (msgs Messages) ScanCode() string { return msgs.text(textScanCode) }
@@ -841,7 +571,7 @@ func (msgs Messages) ScanCode() string { return msgs.text(textScanCode) }
 // in the language the app shows under cx.
 //
 // The title of the desktop camera that TakePhoto shows, and its button that takes the photo.
-func TakePhoto(cx *core.Scope) string { return For(cx).TakePhoto() }
+func TakePhoto(cx *core.Scope) string { return textFor(cx, textTakePhoto) }
 
 // TakePhoto is the package's TakePhoto in the language of msgs.
 func (msgs Messages) TakePhoto() string { return msgs.text(textTakePhoto) }
@@ -876,7 +606,7 @@ func (msgs Messages) GuideDrag(app string, permission string) string {
 // in the language the app shows under cx.
 //
 // The hint on the card the user drags from the macOS guide's panel into System Settings.
-func GuideDragHint(cx *core.Scope) string { return For(cx).GuideDragHint() }
+func GuideDragHint(cx *core.Scope) string { return textFor(cx, textGuideDragHint) }
 
 // GuideDragHint is the package's GuideDragHint in the language of msgs.
 func (msgs Messages) GuideDragHint() string { return msgs.text(textGuideDragHint) }
@@ -885,7 +615,7 @@ func (msgs Messages) GuideDragHint() string { return msgs.text(textGuideDragHint
 // in the language the app shows under cx.
 //
 // The title of macOS's privacy pane before macOS 27, as System Settings shows it.
-func PermissionAccessibility(cx *core.Scope) string { return For(cx).PermissionAccessibility() }
+func PermissionAccessibility(cx *core.Scope) string { return textFor(cx, textPermissionAccessibility) }
 
 // PermissionAccessibility is the package's PermissionAccessibility in the language of msgs.
 func (msgs Messages) PermissionAccessibility() string { return msgs.text(textPermissionAccessibility) }
@@ -894,7 +624,7 @@ func (msgs Messages) PermissionAccessibility() string { return msgs.text(textPer
 // in the language the app shows under cx.
 //
 // The title of macOS's Accessibility pane from macOS 27, as System Settings shows it.
-func PermissionDeviceControl(cx *core.Scope) string { return For(cx).PermissionDeviceControl() }
+func PermissionDeviceControl(cx *core.Scope) string { return textFor(cx, textPermissionDeviceControl) }
 
 // PermissionDeviceControl is the package's PermissionDeviceControl in the language of msgs.
 func (msgs Messages) PermissionDeviceControl() string { return msgs.text(textPermissionDeviceControl) }
@@ -903,7 +633,9 @@ func (msgs Messages) PermissionDeviceControl() string { return msgs.text(textPer
 // in the language the app shows under cx.
 //
 // The title of macOS's privacy pane before macOS 15, as System Settings shows it.
-func PermissionScreenRecording(cx *core.Scope) string { return For(cx).PermissionScreenRecording() }
+func PermissionScreenRecording(cx *core.Scope) string {
+	return textFor(cx, textPermissionScreenRecording)
+}
 
 // PermissionScreenRecording is the package's PermissionScreenRecording in the language of msgs.
 func (msgs Messages) PermissionScreenRecording() string {
@@ -915,7 +647,7 @@ func (msgs Messages) PermissionScreenRecording() string {
 //
 // The title of macOS's Screen Recording pane from macOS 15, as System Settings shows it.
 func PermissionScreenAudioRecording(cx *core.Scope) string {
-	return For(cx).PermissionScreenAudioRecording()
+	return textFor(cx, textPermissionScreenAudioRecording)
 }
 
 // PermissionScreenAudioRecording is the package's PermissionScreenAudioRecording in the language of msgs.
@@ -927,7 +659,9 @@ func (msgs Messages) PermissionScreenAudioRecording() string {
 // in the language the app shows under cx.
 //
 // The title of macOS's privacy pane, as System Settings shows it.
-func PermissionInputMonitoring(cx *core.Scope) string { return For(cx).PermissionInputMonitoring() }
+func PermissionInputMonitoring(cx *core.Scope) string {
+	return textFor(cx, textPermissionInputMonitoring)
+}
 
 // PermissionInputMonitoring is the package's PermissionInputMonitoring in the language of msgs.
 func (msgs Messages) PermissionInputMonitoring() string {
@@ -938,7 +672,9 @@ func (msgs Messages) PermissionInputMonitoring() string {
 // in the language the app shows under cx.
 //
 // The title of macOS's privacy pane, as System Settings shows it.
-func PermissionFullDiskAccess(cx *core.Scope) string { return For(cx).PermissionFullDiskAccess() }
+func PermissionFullDiskAccess(cx *core.Scope) string {
+	return textFor(cx, textPermissionFullDiskAccess)
+}
 
 // PermissionFullDiskAccess is the package's PermissionFullDiskAccess in the language of msgs.
 func (msgs Messages) PermissionFullDiskAccess() string {
@@ -949,7 +685,7 @@ func (msgs Messages) PermissionFullDiskAccess() string {
 // in the language the app shows under cx.
 //
 // The title of macOS's privacy pane, as System Settings shows it.
-func PermissionAppManagement(cx *core.Scope) string { return For(cx).PermissionAppManagement() }
+func PermissionAppManagement(cx *core.Scope) string { return textFor(cx, textPermissionAppManagement) }
 
 // PermissionAppManagement is the package's PermissionAppManagement in the language of msgs.
 func (msgs Messages) PermissionAppManagement() string { return msgs.text(textPermissionAppManagement) }
@@ -958,7 +694,9 @@ func (msgs Messages) PermissionAppManagement() string { return msgs.text(textPer
 // in the language the app shows under cx.
 //
 // The title of macOS's privacy pane, as System Settings shows it.
-func PermissionDeveloperTools(cx *core.Scope) string { return For(cx).PermissionDeveloperTools() }
+func PermissionDeveloperTools(cx *core.Scope) string {
+	return textFor(cx, textPermissionDeveloperTools)
+}
 
 // PermissionDeveloperTools is the package's PermissionDeveloperTools in the language of msgs.
 func (msgs Messages) PermissionDeveloperTools() string {
@@ -969,7 +707,7 @@ func (msgs Messages) PermissionDeveloperTools() string {
 // in the language the app shows under cx.
 //
 // The title of macOS's privacy pane, as System Settings shows it.
-func PermissionBluetooth(cx *core.Scope) string { return For(cx).PermissionBluetooth() }
+func PermissionBluetooth(cx *core.Scope) string { return textFor(cx, textPermissionBluetooth) }
 
 // PermissionBluetooth is the package's PermissionBluetooth in the language of msgs.
 func (msgs Messages) PermissionBluetooth() string { return msgs.text(textPermissionBluetooth) }
@@ -978,7 +716,7 @@ func (msgs Messages) PermissionBluetooth() string { return msgs.text(textPermiss
 // in the language the app shows under cx.
 //
 // The title of macOS's privacy pane, as System Settings shows it.
-func PermissionMediaLibrary(cx *core.Scope) string { return For(cx).PermissionMediaLibrary() }
+func PermissionMediaLibrary(cx *core.Scope) string { return textFor(cx, textPermissionMediaLibrary) }
 
 // PermissionMediaLibrary is the package's PermissionMediaLibrary in the language of msgs.
 func (msgs Messages) PermissionMediaLibrary() string { return msgs.text(textPermissionMediaLibrary) }
@@ -987,35 +725,35 @@ func (msgs Messages) PermissionMediaLibrary() string { return msgs.text(textPerm
 // in the language the app shows under cx.
 //
 // The page the default browser shows once a sign-in started from the app redirects back to it on desktops.
-func AuthSessionDone(cx *core.Scope) string { return For(cx).AuthSessionDone() }
+func AuthSessionDone(cx *core.Scope) string { return textFor(cx, textAuthSessionDone) }
 
 // AuthSessionDone is the package's AuthSessionDone in the language of msgs.
 func (msgs Messages) AuthSessionDone() string { return msgs.text(textAuthSessionDone) }
 
 // PasteAndMatchStyle says "Paste and Match Style"
 // in the language the app shows under cx.
-func PasteAndMatchStyle(cx *core.Scope) string { return For(cx).PasteAndMatchStyle() }
+func PasteAndMatchStyle(cx *core.Scope) string { return textFor(cx, textPasteAndMatchStyle) }
 
 // PasteAndMatchStyle is the package's PasteAndMatchStyle in the language of msgs.
 func (msgs Messages) PasteAndMatchStyle() string { return msgs.text(textPasteAndMatchStyle) }
 
 // StartSpeaking says "Start Speaking"
 // in the language the app shows under cx.
-func StartSpeaking(cx *core.Scope) string { return For(cx).StartSpeaking() }
+func StartSpeaking(cx *core.Scope) string { return textFor(cx, textStartSpeaking) }
 
 // StartSpeaking is the package's StartSpeaking in the language of msgs.
 func (msgs Messages) StartSpeaking() string { return msgs.text(textStartSpeaking) }
 
 // StopSpeaking says "Stop Speaking"
 // in the language the app shows under cx.
-func StopSpeaking(cx *core.Scope) string { return For(cx).StopSpeaking() }
+func StopSpeaking(cx *core.Scope) string { return textFor(cx, textStopSpeaking) }
 
 // StopSpeaking is the package's StopSpeaking in the language of msgs.
 func (msgs Messages) StopSpeaking() string { return msgs.text(textStopSpeaking) }
 
 // BringAllToFront says "Bring All to Front"
 // in the language the app shows under cx.
-func BringAllToFront(cx *core.Scope) string { return For(cx).BringAllToFront() }
+func BringAllToFront(cx *core.Scope) string { return textFor(cx, textBringAllToFront) }
 
 // BringAllToFront is the package's BringAllToFront in the language of msgs.
 func (msgs Messages) BringAllToFront() string { return msgs.text(textBringAllToFront) }
@@ -1024,7 +762,7 @@ func (msgs Messages) BringAllToFront() string { return msgs.text(textBringAllToF
 // in the language the app shows under cx.
 //
 // The macOS app menu's item of an app that updates itself, which checks for a newer version now.
-func CheckForUpdates(cx *core.Scope) string { return For(cx).CheckForUpdates() }
+func CheckForUpdates(cx *core.Scope) string { return textFor(cx, textCheckForUpdates) }
 
 // CheckForUpdates is the package's CheckForUpdates in the language of msgs.
 func (msgs Messages) CheckForUpdates() string { return msgs.text(textCheckForUpdates) }
@@ -1033,7 +771,7 @@ func (msgs Messages) CheckForUpdates() string { return msgs.text(textCheckForUpd
 // in the language the app shows under cx.
 //
 // The title of the macOS app menu's submenu the system fills with other apps' services.
-func Services(cx *core.Scope) string { return For(cx).Services() }
+func Services(cx *core.Scope) string { return textFor(cx, textServices) }
 
 // Services is the package's Services in the language of msgs.
 func (msgs Messages) Services() string { return msgs.text(textServices) }
@@ -1042,7 +780,7 @@ func (msgs Messages) Services() string { return msgs.text(textServices) }
 // in the language the app shows under cx.
 //
 // The title of the menu of the help items.
-func Help(cx *core.Scope) string { return For(cx).Help() }
+func Help(cx *core.Scope) string { return textFor(cx, textHelp) }
 
 // Help is the package's Help in the language of msgs.
 func (msgs Messages) Help() string { return msgs.text(textHelp) }
@@ -1051,7 +789,7 @@ func (msgs Messages) Help() string { return msgs.text(textHelp) }
 // in the language the app shows under cx.
 //
 // What Android's screen reader announces a link as.
-func RoleLink(cx *core.Scope) string { return For(cx).RoleLink() }
+func RoleLink(cx *core.Scope) string { return textFor(cx, textRoleLink) }
 
 // RoleLink is the package's RoleLink in the language of msgs.
 func (msgs Messages) RoleLink() string { return msgs.text(textRoleLink) }
@@ -1060,7 +798,7 @@ func (msgs Messages) RoleLink() string { return msgs.text(textRoleLink) }
 // in the language the app shows under cx.
 //
 // What Android's screen reader announces a tab of a tab list as.
-func RoleTab(cx *core.Scope) string { return For(cx).RoleTab() }
+func RoleTab(cx *core.Scope) string { return textFor(cx, textRoleTab) }
 
 // RoleTab is the package's RoleTab in the language of msgs.
 func (msgs Messages) RoleTab() string { return msgs.text(textRoleTab) }
@@ -1069,7 +807,7 @@ func (msgs Messages) RoleTab() string { return msgs.text(textRoleTab) }
 // in the language the app shows under cx.
 //
 // What Android's and Windows' screen readers announce a search field as, in place of a text field.
-func RoleSearchBox(cx *core.Scope) string { return For(cx).RoleSearchBox() }
+func RoleSearchBox(cx *core.Scope) string { return textFor(cx, textRoleSearchBox) }
 
 // RoleSearchBox is the package's RoleSearchBox in the language of msgs.
 func (msgs Messages) RoleSearchBox() string { return msgs.text(textRoleSearchBox) }
@@ -1078,7 +816,7 @@ func (msgs Messages) RoleSearchBox() string { return msgs.text(textRoleSearchBox
 // in the language the app shows under cx.
 //
 // What Android's screen reader announces a status area, which reports changes as they happen, as.
-func RoleStatus(cx *core.Scope) string { return For(cx).RoleStatus() }
+func RoleStatus(cx *core.Scope) string { return textFor(cx, textRoleStatus) }
 
 // RoleStatus is the package's RoleStatus in the language of msgs.
 func (msgs Messages) RoleStatus() string { return msgs.text(textRoleStatus) }
@@ -1087,7 +825,7 @@ func (msgs Messages) RoleStatus() string { return msgs.text(textRoleStatus) }
 // in the language the app shows under cx.
 //
 // What Android's screen reader announces a menu as.
-func RoleMenu(cx *core.Scope) string { return For(cx).RoleMenu() }
+func RoleMenu(cx *core.Scope) string { return textFor(cx, textRoleMenu) }
 
 // RoleMenu is the package's RoleMenu in the language of msgs.
 func (msgs Messages) RoleMenu() string { return msgs.text(textRoleMenu) }
@@ -1096,7 +834,7 @@ func (msgs Messages) RoleMenu() string { return msgs.text(textRoleMenu) }
 // in the language the app shows under cx.
 //
 // What Android's screen reader announces an item of a menu as.
-func RoleMenuItem(cx *core.Scope) string { return For(cx).RoleMenuItem() }
+func RoleMenuItem(cx *core.Scope) string { return textFor(cx, textRoleMenuItem) }
 
 // RoleMenuItem is the package's RoleMenuItem in the language of msgs.
 func (msgs Messages) RoleMenuItem() string { return msgs.text(textRoleMenuItem) }
@@ -1105,7 +843,7 @@ func (msgs Messages) RoleMenuItem() string { return msgs.text(textRoleMenuItem) 
 // in the language the app shows under cx.
 //
 // What Android's screen reader announces a dialog as.
-func RoleDialog(cx *core.Scope) string { return For(cx).RoleDialog() }
+func RoleDialog(cx *core.Scope) string { return textFor(cx, textRoleDialog) }
 
 // RoleDialog is the package's RoleDialog in the language of msgs.
 func (msgs Messages) RoleDialog() string { return msgs.text(textRoleDialog) }
@@ -1114,7 +852,7 @@ func (msgs Messages) RoleDialog() string { return msgs.text(textRoleDialog) }
 // in the language the app shows under cx.
 //
 // What Android's screen reader announces an urgent message as.
-func RoleAlert(cx *core.Scope) string { return For(cx).RoleAlert() }
+func RoleAlert(cx *core.Scope) string { return textFor(cx, textRoleAlert) }
 
 // RoleAlert is the package's RoleAlert in the language of msgs.
 func (msgs Messages) RoleAlert() string { return msgs.text(textRoleAlert) }
@@ -1123,7 +861,7 @@ func (msgs Messages) RoleAlert() string { return msgs.text(textRoleAlert) }
 // in the language the app shows under cx.
 //
 // What Android's screen reader announces a table as.
-func RoleTable(cx *core.Scope) string { return For(cx).RoleTable() }
+func RoleTable(cx *core.Scope) string { return textFor(cx, textRoleTable) }
 
 // RoleTable is the package's RoleTable in the language of msgs.
 func (msgs Messages) RoleTable() string { return msgs.text(textRoleTable) }
@@ -1132,7 +870,7 @@ func (msgs Messages) RoleTable() string { return msgs.text(textRoleTable) }
 // in the language the app shows under cx.
 //
 // What Android's screen reader announces a grid of cells the user moves between as.
-func RoleGrid(cx *core.Scope) string { return For(cx).RoleGrid() }
+func RoleGrid(cx *core.Scope) string { return textFor(cx, textRoleGrid) }
 
 // RoleGrid is the package's RoleGrid in the language of msgs.
 func (msgs Messages) RoleGrid() string { return msgs.text(textRoleGrid) }
@@ -1141,7 +879,7 @@ func (msgs Messages) RoleGrid() string { return msgs.text(textRoleGrid) }
 // in the language the app shows under cx.
 //
 // What Android's screen reader announces a row of a table or grid as.
-func RoleRow(cx *core.Scope) string { return For(cx).RoleRow() }
+func RoleRow(cx *core.Scope) string { return textFor(cx, textRoleRow) }
 
 // RoleRow is the package's RoleRow in the language of msgs.
 func (msgs Messages) RoleRow() string { return msgs.text(textRoleRow) }
@@ -1150,7 +888,7 @@ func (msgs Messages) RoleRow() string { return msgs.text(textRoleRow) }
 // in the language the app shows under cx.
 //
 // What Android's screen reader announces the header of a table's column as.
-func RoleColumnHeader(cx *core.Scope) string { return For(cx).RoleColumnHeader() }
+func RoleColumnHeader(cx *core.Scope) string { return textFor(cx, textRoleColumnHeader) }
 
 // RoleColumnHeader is the package's RoleColumnHeader in the language of msgs.
 func (msgs Messages) RoleColumnHeader() string { return msgs.text(textRoleColumnHeader) }
@@ -1159,7 +897,7 @@ func (msgs Messages) RoleColumnHeader() string { return msgs.text(textRoleColumn
 // in the language the app shows under cx.
 //
 // What Android's screen reader announces a cell of a table or grid as.
-func RoleCell(cx *core.Scope) string { return For(cx).RoleCell() }
+func RoleCell(cx *core.Scope) string { return textFor(cx, textRoleCell) }
 
 // RoleCell is the package's RoleCell in the language of msgs.
 func (msgs Messages) RoleCell() string { return msgs.text(textRoleCell) }
@@ -1168,7 +906,7 @@ func (msgs Messages) RoleCell() string { return msgs.text(textRoleCell) }
 // in the language the app shows under cx.
 //
 // What Android's screen reader announces a grid whose rows nest and expand as.
-func RoleTreeGrid(cx *core.Scope) string { return For(cx).RoleTreeGrid() }
+func RoleTreeGrid(cx *core.Scope) string { return textFor(cx, textRoleTreeGrid) }
 
 // RoleTreeGrid is the package's RoleTreeGrid in the language of msgs.
 func (msgs Messages) RoleTreeGrid() string { return msgs.text(textRoleTreeGrid) }
@@ -1177,7 +915,7 @@ func (msgs Messages) RoleTreeGrid() string { return msgs.text(textRoleTreeGrid) 
 // in the language the app shows under cx.
 //
 // What Android's screen reader announces the cell naming a row of a table or grid as.
-func RoleRowHeader(cx *core.Scope) string { return For(cx).RoleRowHeader() }
+func RoleRowHeader(cx *core.Scope) string { return textFor(cx, textRoleRowHeader) }
 
 // RoleRowHeader is the package's RoleRowHeader in the language of msgs.
 func (msgs Messages) RoleRowHeader() string { return msgs.text(textRoleRowHeader) }
@@ -1186,7 +924,7 @@ func (msgs Messages) RoleRowHeader() string { return msgs.text(textRoleRowHeader
 // in the language the app shows under cx.
 //
 // What Android's screen reader announces a numeric spin button as.
-func RoleSpinButton(cx *core.Scope) string { return For(cx).RoleSpinButton() }
+func RoleSpinButton(cx *core.Scope) string { return textFor(cx, textRoleSpinButton) }
 
 // RoleSpinButton is the package's RoleSpinButton in the language of msgs.
 func (msgs Messages) RoleSpinButton() string { return msgs.text(textRoleSpinButton) }
@@ -1243,7 +981,7 @@ func (msgs Messages) StateLevel(level string) string {
 // in the language the app shows under cx.
 //
 // What Android's screen reader announces a list of selectable options as.
-func RoleListBox(cx *core.Scope) string { return For(cx).RoleListBox() }
+func RoleListBox(cx *core.Scope) string { return textFor(cx, textRoleListBox) }
 
 // RoleListBox is the package's RoleListBox in the language of msgs.
 func (msgs Messages) RoleListBox() string { return msgs.text(textRoleListBox) }
@@ -1252,7 +990,7 @@ func (msgs Messages) RoleListBox() string { return msgs.text(textRoleListBox) }
 // in the language the app shows under cx.
 //
 // What Android's screen reader announces an option in a list box as.
-func RoleOption(cx *core.Scope) string { return For(cx).RoleOption() }
+func RoleOption(cx *core.Scope) string { return textFor(cx, textRoleOption) }
 
 // RoleOption is the package's RoleOption in the language of msgs.
 func (msgs Messages) RoleOption() string { return msgs.text(textRoleOption) }
@@ -1261,7 +999,7 @@ func (msgs Messages) RoleOption() string { return msgs.text(textRoleOption) }
 // in the language the app shows under cx.
 //
 // What Android's screen reader announces a select trigger or editable combo box as.
-func RoleComboBox(cx *core.Scope) string { return For(cx).RoleComboBox() }
+func RoleComboBox(cx *core.Scope) string { return textFor(cx, textRoleComboBox) }
 
 // RoleComboBox is the package's RoleComboBox in the language of msgs.
 func (msgs Messages) RoleComboBox() string { return msgs.text(textRoleComboBox) }
@@ -1270,7 +1008,7 @@ func (msgs Messages) RoleComboBox() string { return msgs.text(textRoleComboBox) 
 // in the language the app shows under cx.
 //
 // What Android's screen reader announces a group of related elements as.
-func RoleGroup(cx *core.Scope) string { return For(cx).RoleGroup() }
+func RoleGroup(cx *core.Scope) string { return textFor(cx, textRoleGroup) }
 
 // RoleGroup is the package's RoleGroup in the language of msgs.
 func (msgs Messages) RoleGroup() string { return msgs.text(textRoleGroup) }
@@ -1279,7 +1017,7 @@ func (msgs Messages) RoleGroup() string { return msgs.text(textRoleGroup) }
 // in the language the app shows under cx.
 //
 // What Android's screen reader announces a landmark region of a page as.
-func RoleRegion(cx *core.Scope) string { return For(cx).RoleRegion() }
+func RoleRegion(cx *core.Scope) string { return textFor(cx, textRoleRegion) }
 
 // RoleRegion is the package's RoleRegion in the language of msgs.
 func (msgs Messages) RoleRegion() string { return msgs.text(textRoleRegion) }
@@ -1288,7 +1026,7 @@ func (msgs Messages) RoleRegion() string { return msgs.text(textRoleRegion) }
 // in the language the app shows under cx.
 //
 // What Android's screen reader announces a navigation landmark as.
-func RoleNavigation(cx *core.Scope) string { return For(cx).RoleNavigation() }
+func RoleNavigation(cx *core.Scope) string { return textFor(cx, textRoleNavigation) }
 
 // RoleNavigation is the package's RoleNavigation in the language of msgs.
 func (msgs Messages) RoleNavigation() string { return msgs.text(textRoleNavigation) }
@@ -1297,7 +1035,7 @@ func (msgs Messages) RoleNavigation() string { return msgs.text(textRoleNavigati
 // in the language the app shows under cx.
 //
 // What Android's screen reader announces a tree view as.
-func RoleTree(cx *core.Scope) string { return For(cx).RoleTree() }
+func RoleTree(cx *core.Scope) string { return textFor(cx, textRoleTree) }
 
 // RoleTree is the package's RoleTree in the language of msgs.
 func (msgs Messages) RoleTree() string { return msgs.text(textRoleTree) }
@@ -1306,7 +1044,7 @@ func (msgs Messages) RoleTree() string { return msgs.text(textRoleTree) }
 // in the language the app shows under cx.
 //
 // What Android's screen reader announces an item in a tree view as.
-func RoleTreeItem(cx *core.Scope) string { return For(cx).RoleTreeItem() }
+func RoleTreeItem(cx *core.Scope) string { return textFor(cx, textRoleTreeItem) }
 
 // RoleTreeItem is the package's RoleTreeItem in the language of msgs.
 func (msgs Messages) RoleTreeItem() string { return msgs.text(textRoleTreeItem) }
@@ -1315,7 +1053,7 @@ func (msgs Messages) RoleTreeItem() string { return msgs.text(textRoleTreeItem) 
 // in the language the app shows under cx.
 //
 // What Android's screen reader announces a toolbar of controls as.
-func RoleToolbar(cx *core.Scope) string { return For(cx).RoleToolbar() }
+func RoleToolbar(cx *core.Scope) string { return textFor(cx, textRoleToolbar) }
 
 // RoleToolbar is the package's RoleToolbar in the language of msgs.
 func (msgs Messages) RoleToolbar() string { return msgs.text(textRoleToolbar) }
@@ -1324,7 +1062,7 @@ func (msgs Messages) RoleToolbar() string { return msgs.text(textRoleToolbar) }
 // in the language the app shows under cx.
 //
 // What Android's screen reader announces a checkbox in its mixed state as, checked for some of the items it stands for.
-func StatePartiallyChecked(cx *core.Scope) string { return For(cx).StatePartiallyChecked() }
+func StatePartiallyChecked(cx *core.Scope) string { return textFor(cx, textStatePartiallyChecked) }
 
 // StatePartiallyChecked is the package's StatePartiallyChecked in the language of msgs.
 func (msgs Messages) StatePartiallyChecked() string { return msgs.text(textStatePartiallyChecked) }
@@ -1333,7 +1071,7 @@ func (msgs Messages) StatePartiallyChecked() string { return msgs.text(textState
 // in the language the app shows under cx.
 //
 // What Android's screen reader announces an expandable element that shows its content as.
-func StateExpanded(cx *core.Scope) string { return For(cx).StateExpanded() }
+func StateExpanded(cx *core.Scope) string { return textFor(cx, textStateExpanded) }
 
 // StateExpanded is the package's StateExpanded in the language of msgs.
 func (msgs Messages) StateExpanded() string { return msgs.text(textStateExpanded) }
@@ -1342,7 +1080,7 @@ func (msgs Messages) StateExpanded() string { return msgs.text(textStateExpanded
 // in the language the app shows under cx.
 //
 // What Android's screen reader announces an expandable element that hides its content as.
-func StateCollapsed(cx *core.Scope) string { return For(cx).StateCollapsed() }
+func StateCollapsed(cx *core.Scope) string { return textFor(cx, textStateCollapsed) }
 
 // StateCollapsed is the package's StateCollapsed in the language of msgs.
 func (msgs Messages) StateCollapsed() string { return msgs.text(textStateCollapsed) }
@@ -1351,7 +1089,7 @@ func (msgs Messages) StateCollapsed() string { return msgs.text(textStateCollaps
 // in the language the app shows under cx.
 //
 // What Android's screen reader announces a toggle button that is pressed as.
-func StatePressed(cx *core.Scope) string { return For(cx).StatePressed() }
+func StatePressed(cx *core.Scope) string { return textFor(cx, textStatePressed) }
 
 // StatePressed is the package's StatePressed in the language of msgs.
 func (msgs Messages) StatePressed() string { return msgs.text(textStatePressed) }
@@ -1360,7 +1098,7 @@ func (msgs Messages) StatePressed() string { return msgs.text(textStatePressed) 
 // in the language the app shows under cx.
 //
 // What Android's screen reader announces an element that is loading or busy as.
-func StateBusy(cx *core.Scope) string { return For(cx).StateBusy() }
+func StateBusy(cx *core.Scope) string { return textFor(cx, textStateBusy) }
 
 // StateBusy is the package's StateBusy in the language of msgs.
 func (msgs Messages) StateBusy() string { return msgs.text(textStateBusy) }
@@ -1369,7 +1107,7 @@ func (msgs Messages) StateBusy() string { return msgs.text(textStateBusy) }
 // in the language the app shows under cx.
 //
 // The separator Android's screen reader reads between a node's localized state parts.
-func SpokenSeparator(cx *core.Scope) string { return For(cx).SpokenSeparator() }
+func SpokenSeparator(cx *core.Scope) string { return textFor(cx, textSpokenSeparator) }
 
 // SpokenSeparator is the package's SpokenSeparator in the language of msgs.
 func (msgs Messages) SpokenSeparator() string { return msgs.text(textSpokenSeparator) }

@@ -136,6 +136,13 @@ type project struct {
 	nativeLibraries map[string][]nativeLibrary
 	// nativeLinuxDeps are, for each Linux target, the linux entries of the selected packages, in the order go list gives the packages (linuxRequirements).
 	nativeLinuxDeps map[string][]nativeLinuxDeps
+	// devPackages holds the host package list from dev's loop so macNativeInputs
+	// can reuse it instead of running another go list -deps.
+	devPackages []goPackage
+	// devListedPackages caches goBuildCommand's package metadata across dev
+	// rebuilds when no Go imports, embeds or manifests changed.
+	devListedPackages []licensePackage
+	devListedKey      string
 }
 
 // openOutput reports whether nsgo build opens its output directory.
@@ -270,6 +277,10 @@ func (p *project) ldflags(extra ...string) string {
 	}
 	if p.Release {
 		flags += fmt.Sprintf(" -X %s.appRelease=1 -s -w", corePath)
+	} else if p.devClient && !p.devDebug {
+		// Omit DWARF in ordinary dev builds for faster linking; pclntab still
+		// keeps Go stack traces, line numbers, DevTools sites and pprof intact.
+		flags += " -w"
 	}
 	for _, e := range extra {
 		flags += " " + e

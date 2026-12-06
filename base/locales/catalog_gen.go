@@ -30,6 +30,8 @@ func In(locale string) Messages { return Messages{lang: Catalog.Match(locale)} }
 // For returns the messages in the language the app shows under cx
 // (i18n.Language), their times as the user reads them; a binding that
 // says them follows both as they change.
+//
+//go:noinline
 func For(cx *core.Scope) Messages {
 	msgs := In(i18n.Language(cx))
 	msgs.hc = cx.Env().LocaleSettings().HourCycle
@@ -189,225 +191,21 @@ var keyOfText = [numTexts]string{
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts(""+
-	"Expand all"+
-	"Stage"+
-	"Discard Changes…"+
-	"Collapse Merge"+
-	"Expand Merge"+
-	"Hue"+
-	"Opacity"+
-	"Saturation and brightness"+
-	"Hex color"+
-	"Pick a color from the screen"+
-	"Color format"+
-	"Copy color"+
-	"Red"+
-	"Green"+
-	"Blue"+
-	"Hue degrees"+
-	"Saturation percent"+
-	"Brightness percent"+
-	"Lightness percent"+
-	"Opacity percent"+
-	"Previous month"+
-	"Next month"+
-	"Clear"+
-	"Nothing found"+
-	"Search"+
-	"Search commands"+
-	"Search commands…"+
-	"No matching commands"+
-	"Loading…"+
-	"Commands"+
-	"More"+
-	"Emoji picker"+
-	"Search emoji"+
-	"Search emoji…"+
-	"No matching emoji"+
-	"Emoji categories"+
-	"Skin tone"+
-	"Default skin tone"+
-	"Light skin tone"+
-	"Medium-light skin tone"+
-	"Medium skin tone"+
-	"Medium-dark skin tone"+
-	"Dark skin tone"+
-	"Recently used"+
-	"Smileys & Emotion"+
-	"People & Body"+
-	"Animals & Nature"+
-	"Food & Drink"+
-	"Travel & Places"+
-	"Activities"+
-	"Objects"+
-	"Symbols"+
-	"Flags",
+var textsEn = i18n.NewTexts("Expand allStageDiscard Changes…Collapse MergeExpand MergeHueOpacitySaturation and brightnessHex colorPick a color from the screenColor formatCopy colorRedGreenBlueHue degreesSaturation percentBrightness percentLightness percentOpacity percentPrevious monthNext monthClearNothing foundSearchSearch commandsSearch commands…No matching commandsLoading…CommandsMoreEmoji pickerSearch emojiSearch emoji…No matching emojiEmoji categoriesSkin toneDefault skin toneLight skin toneMedium-light skin toneMedium skin toneMedium-dark skin toneDark skin toneRecently usedSmileys & EmotionPeople & BodyAnimals & NatureFood & DrinkTravel & PlacesActivitiesObjectsSymbolsFlags",
 	[]uint16{
-		10,
-		5,
-		18,
-		14,
-		12,
-		3,
-		7,
-		25,
-		9,
-		28,
-		12,
-		10,
-		3,
-		5,
-		4,
-		11,
-		18,
-		18,
-		17,
-		15,
-		14,
-		10,
-		5,
-		13,
-		6,
-		15,
-		18,
-		20,
-		10,
-		8,
-		4,
-		12,
-		12,
-		15,
-		17,
-		16,
-		9,
-		17,
-		15,
-		22,
-		16,
-		21,
-		14,
-		13,
-		17,
-		13,
-		16,
-		12,
-		15,
-		10,
-		7,
-		7,
-		5,
+		10, 5, 18, 14, 12, 3, 7, 25, 9, 28, 12, 10, 3, 5, 4, 11,
+		18, 18, 17, 15, 14, 10, 5, 13, 6, 15, 18, 20, 10, 8, 4, 12,
+		12, 15, 17, 16, 9, 17, 15, 22, 16, 21, 14, 13, 17, 13, 16, 12,
+		15, 10, 7, 7, 5,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts(""+
-	"全部展开"+
-	"暂存"+
-	"还原更改…"+
-	"折叠合并"+
-	"展开合并"+
-	"色相"+
-	"不透明度"+
-	"饱和度和亮度"+
-	"十六进制颜色"+
-	"从屏幕取色"+
-	"颜色格式"+
-	"复制颜色"+
-	"红色"+
-	"绿色"+
-	"蓝色"+
-	"色相角度"+
-	"饱和度百分比"+
-	"亮度百分比"+
-	"明度百分比"+
-	"不透明度百分比"+
-	"上个月"+
-	"下个月"+
-	"清除"+
-	"未找到结果"+
-	"搜索"+
-	"搜索命令"+
-	"搜索命令…"+
-	"没有匹配的命令"+
-	"正在加载…"+
-	"命令"+
-	"更多"+
-	"表情选择器"+
-	"搜索表情"+
-	"搜索表情…"+
-	"没有匹配的表情"+
-	"表情分类"+
-	"肤色"+
-	"默认肤色"+
-	"浅肤色"+
-	"较浅肤色"+
-	"中等肤色"+
-	"较深肤色"+
-	"深肤色"+
-	"最近使用"+
-	"笑脸与情感"+
-	"人物与身体"+
-	"动物与自然"+
-	"食物与饮料"+
-	"旅行与地点"+
-	"活动"+
-	"物品"+
-	"符号"+
-	"旗帜",
+var textsZhHans = i18n.NewTexts("全部展开暂存还原更改…折叠合并展开合并色相不透明度饱和度和亮度十六进制颜色从屏幕取色颜色格式复制颜色红色绿色蓝色色相角度饱和度百分比亮度百分比明度百分比不透明度百分比上个月下个月清除未找到结果搜索搜索命令搜索命令…没有匹配的命令正在加载…命令更多表情选择器搜索表情搜索表情…没有匹配的表情表情分类肤色默认肤色浅肤色较浅肤色中等肤色较深肤色深肤色最近使用笑脸与情感人物与身体动物与自然食物与饮料旅行与地点活动物品符号旗帜",
 	[]uint16{
-		12,
-		6,
-		15,
-		12,
-		12,
-		6,
-		12,
-		18,
-		18,
-		15,
-		12,
-		12,
-		6,
-		6,
-		6,
-		12,
-		18,
-		15,
-		15,
-		21,
-		9,
-		9,
-		6,
-		15,
-		6,
-		12,
-		15,
-		21,
-		15,
-		6,
-		6,
-		15,
-		12,
-		15,
-		21,
-		12,
-		6,
-		12,
-		9,
-		12,
-		12,
-		12,
-		9,
-		12,
-		15,
-		15,
-		15,
-		15,
-		15,
-		6,
-		6,
-		6,
-		6,
+		12, 6, 15, 12, 12, 6, 12, 18, 18, 15, 12, 12, 6, 6, 6, 12,
+		18, 15, 15, 21, 9, 9, 6, 15, 6, 12, 15, 21, 15, 6, 6, 15,
+		12, 15, 21, 12, 6, 12, 9, 12, 12, 12, 9, 12, 15, 15, 15, 15,
+		15, 6, 6, 6, 6,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -428,6 +226,8 @@ var suppliedTexts = map[string]*[numTexts]string{}
 
 // text says the message without arguments at i in the language of msgs,
 // else of the languages it falls back to, else of the source.
+//
+//go:noinline
 func (msgs Messages) text(i int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, textsEn.At(i))
@@ -445,6 +245,14 @@ func (msgs Messages) text(i int) string {
 			}
 		}
 	}
+}
+
+// textFor says the message without arguments at i in the language the app
+// shows under cx.
+//
+//go:noinline
+func textFor(cx *core.Scope, i int) string {
+	return In(i18n.Language(cx)).text(i)
 }
 
 // Supply adds the messages t has in lang to the catalog, over its own.
@@ -568,7 +376,7 @@ func (msgs Messages) DiffUnchangedLines(n int) string {
 // in the language the app shows under cx.
 //
 // What screen readers say of the button showing all of a diff's collapsed lines.
-func DiffExpandAll(cx *core.Scope) string { return For(cx).DiffExpandAll() }
+func DiffExpandAll(cx *core.Scope) string { return textFor(cx, textDiffExpandAll) }
 
 // DiffExpandAll is the package's DiffExpandAll in the language of msgs.
 func (msgs Messages) DiffExpandAll() string { return msgs.text(textDiffExpandAll) }
@@ -577,7 +385,7 @@ func (msgs Messages) DiffExpandAll() string { return msgs.text(textDiffExpandAll
 // in the language the app shows under cx.
 //
 // The button staging the lines of a diff's change for a commit.
-func DiffStage(cx *core.Scope) string { return For(cx).DiffStage() }
+func DiffStage(cx *core.Scope) string { return textFor(cx, textDiffStage) }
 
 // DiffStage is the package's DiffStage in the language of msgs.
 func (msgs Messages) DiffStage() string { return msgs.text(textDiffStage) }
@@ -586,7 +394,7 @@ func (msgs Messages) DiffStage() string { return msgs.text(textDiffStage) }
 // in the language the app shows under cx.
 //
 // The button that, after asking, throws away the lines of a diff's change.
-func DiffDiscardChanges(cx *core.Scope) string { return For(cx).DiffDiscardChanges() }
+func DiffDiscardChanges(cx *core.Scope) string { return textFor(cx, textDiffDiscardChanges) }
 
 // DiffDiscardChanges is the package's DiffDiscardChanges in the language of msgs.
 func (msgs Messages) DiffDiscardChanges() string { return msgs.text(textDiffDiscardChanges) }
@@ -595,7 +403,7 @@ func (msgs Messages) DiffDiscardChanges() string { return msgs.text(textDiffDisc
 // in the language the app shows under cx.
 //
 // What screen readers say of a commit graph's button hiding the commits a merge brings in.
-func CollapseMerge(cx *core.Scope) string { return For(cx).CollapseMerge() }
+func CollapseMerge(cx *core.Scope) string { return textFor(cx, textCollapseMerge) }
 
 // CollapseMerge is the package's CollapseMerge in the language of msgs.
 func (msgs Messages) CollapseMerge() string { return msgs.text(textCollapseMerge) }
@@ -604,7 +412,7 @@ func (msgs Messages) CollapseMerge() string { return msgs.text(textCollapseMerge
 // in the language the app shows under cx.
 //
 // What screen readers say of a commit graph's button showing the commits a merge brings in.
-func ExpandMerge(cx *core.Scope) string { return For(cx).ExpandMerge() }
+func ExpandMerge(cx *core.Scope) string { return textFor(cx, textExpandMerge) }
 
 // ExpandMerge is the package's ExpandMerge in the language of msgs.
 func (msgs Messages) ExpandMerge() string { return msgs.text(textExpandMerge) }
@@ -613,7 +421,7 @@ func (msgs Messages) ExpandMerge() string { return msgs.text(textExpandMerge) }
 // in the language the app shows under cx.
 //
 // What a styled picker says for this part.
-func ColorHue(cx *core.Scope) string { return For(cx).ColorHue() }
+func ColorHue(cx *core.Scope) string { return textFor(cx, textColorHue) }
 
 // ColorHue is the package's ColorHue in the language of msgs.
 func (msgs Messages) ColorHue() string { return msgs.text(textColorHue) }
@@ -622,7 +430,7 @@ func (msgs Messages) ColorHue() string { return msgs.text(textColorHue) }
 // in the language the app shows under cx.
 //
 // What a styled picker says for this part.
-func ColorAlpha(cx *core.Scope) string { return For(cx).ColorAlpha() }
+func ColorAlpha(cx *core.Scope) string { return textFor(cx, textColorAlpha) }
 
 // ColorAlpha is the package's ColorAlpha in the language of msgs.
 func (msgs Messages) ColorAlpha() string { return msgs.text(textColorAlpha) }
@@ -631,7 +439,9 @@ func (msgs Messages) ColorAlpha() string { return msgs.text(textColorAlpha) }
 // in the language the app shows under cx.
 //
 // What a styled picker says for this part.
-func ColorSaturationBrightness(cx *core.Scope) string { return For(cx).ColorSaturationBrightness() }
+func ColorSaturationBrightness(cx *core.Scope) string {
+	return textFor(cx, textColorSaturationBrightness)
+}
 
 // ColorSaturationBrightness is the package's ColorSaturationBrightness in the language of msgs.
 func (msgs Messages) ColorSaturationBrightness() string {
@@ -642,7 +452,7 @@ func (msgs Messages) ColorSaturationBrightness() string {
 // in the language the app shows under cx.
 //
 // What a styled picker says for this part.
-func ColorHex(cx *core.Scope) string { return For(cx).ColorHex() }
+func ColorHex(cx *core.Scope) string { return textFor(cx, textColorHex) }
 
 // ColorHex is the package's ColorHex in the language of msgs.
 func (msgs Messages) ColorHex() string { return msgs.text(textColorHex) }
@@ -651,7 +461,7 @@ func (msgs Messages) ColorHex() string { return msgs.text(textColorHex) }
 // in the language the app shows under cx.
 //
 // What a styled picker says for this part.
-func ColorEyeDropper(cx *core.Scope) string { return For(cx).ColorEyeDropper() }
+func ColorEyeDropper(cx *core.Scope) string { return textFor(cx, textColorEyeDropper) }
 
 // ColorEyeDropper is the package's ColorEyeDropper in the language of msgs.
 func (msgs Messages) ColorEyeDropper() string { return msgs.text(textColorEyeDropper) }
@@ -660,7 +470,7 @@ func (msgs Messages) ColorEyeDropper() string { return msgs.text(textColorEyeDro
 // in the language the app shows under cx.
 //
 // What a styled picker says for this part.
-func ColorFormat(cx *core.Scope) string { return For(cx).ColorFormat() }
+func ColorFormat(cx *core.Scope) string { return textFor(cx, textColorFormat) }
 
 // ColorFormat is the package's ColorFormat in the language of msgs.
 func (msgs Messages) ColorFormat() string { return msgs.text(textColorFormat) }
@@ -669,7 +479,7 @@ func (msgs Messages) ColorFormat() string { return msgs.text(textColorFormat) }
 // in the language the app shows under cx.
 //
 // What a styled picker says for this part.
-func ColorCopy(cx *core.Scope) string { return For(cx).ColorCopy() }
+func ColorCopy(cx *core.Scope) string { return textFor(cx, textColorCopy) }
 
 // ColorCopy is the package's ColorCopy in the language of msgs.
 func (msgs Messages) ColorCopy() string { return msgs.text(textColorCopy) }
@@ -678,7 +488,7 @@ func (msgs Messages) ColorCopy() string { return msgs.text(textColorCopy) }
 // in the language the app shows under cx.
 //
 // What a styled picker says for this part.
-func ColorRed(cx *core.Scope) string { return For(cx).ColorRed() }
+func ColorRed(cx *core.Scope) string { return textFor(cx, textColorRed) }
 
 // ColorRed is the package's ColorRed in the language of msgs.
 func (msgs Messages) ColorRed() string { return msgs.text(textColorRed) }
@@ -687,7 +497,7 @@ func (msgs Messages) ColorRed() string { return msgs.text(textColorRed) }
 // in the language the app shows under cx.
 //
 // What a styled picker says for this part.
-func ColorGreen(cx *core.Scope) string { return For(cx).ColorGreen() }
+func ColorGreen(cx *core.Scope) string { return textFor(cx, textColorGreen) }
 
 // ColorGreen is the package's ColorGreen in the language of msgs.
 func (msgs Messages) ColorGreen() string { return msgs.text(textColorGreen) }
@@ -696,7 +506,7 @@ func (msgs Messages) ColorGreen() string { return msgs.text(textColorGreen) }
 // in the language the app shows under cx.
 //
 // What a styled picker says for this part.
-func ColorBlue(cx *core.Scope) string { return For(cx).ColorBlue() }
+func ColorBlue(cx *core.Scope) string { return textFor(cx, textColorBlue) }
 
 // ColorBlue is the package's ColorBlue in the language of msgs.
 func (msgs Messages) ColorBlue() string { return msgs.text(textColorBlue) }
@@ -705,7 +515,7 @@ func (msgs Messages) ColorBlue() string { return msgs.text(textColorBlue) }
 // in the language the app shows under cx.
 //
 // What a styled picker says for this part.
-func ColorHueDegrees(cx *core.Scope) string { return For(cx).ColorHueDegrees() }
+func ColorHueDegrees(cx *core.Scope) string { return textFor(cx, textColorHueDegrees) }
 
 // ColorHueDegrees is the package's ColorHueDegrees in the language of msgs.
 func (msgs Messages) ColorHueDegrees() string { return msgs.text(textColorHueDegrees) }
@@ -714,7 +524,7 @@ func (msgs Messages) ColorHueDegrees() string { return msgs.text(textColorHueDeg
 // in the language the app shows under cx.
 //
 // What a styled picker says for this part.
-func ColorSaturationPercent(cx *core.Scope) string { return For(cx).ColorSaturationPercent() }
+func ColorSaturationPercent(cx *core.Scope) string { return textFor(cx, textColorSaturationPercent) }
 
 // ColorSaturationPercent is the package's ColorSaturationPercent in the language of msgs.
 func (msgs Messages) ColorSaturationPercent() string { return msgs.text(textColorSaturationPercent) }
@@ -723,7 +533,7 @@ func (msgs Messages) ColorSaturationPercent() string { return msgs.text(textColo
 // in the language the app shows under cx.
 //
 // What a styled picker says for this part.
-func ColorBrightnessPercent(cx *core.Scope) string { return For(cx).ColorBrightnessPercent() }
+func ColorBrightnessPercent(cx *core.Scope) string { return textFor(cx, textColorBrightnessPercent) }
 
 // ColorBrightnessPercent is the package's ColorBrightnessPercent in the language of msgs.
 func (msgs Messages) ColorBrightnessPercent() string { return msgs.text(textColorBrightnessPercent) }
@@ -732,7 +542,7 @@ func (msgs Messages) ColorBrightnessPercent() string { return msgs.text(textColo
 // in the language the app shows under cx.
 //
 // What a styled picker says for this part.
-func ColorLightnessPercent(cx *core.Scope) string { return For(cx).ColorLightnessPercent() }
+func ColorLightnessPercent(cx *core.Scope) string { return textFor(cx, textColorLightnessPercent) }
 
 // ColorLightnessPercent is the package's ColorLightnessPercent in the language of msgs.
 func (msgs Messages) ColorLightnessPercent() string { return msgs.text(textColorLightnessPercent) }
@@ -741,7 +551,7 @@ func (msgs Messages) ColorLightnessPercent() string { return msgs.text(textColor
 // in the language the app shows under cx.
 //
 // What a styled picker says for this part.
-func ColorOpacityPercent(cx *core.Scope) string { return For(cx).ColorOpacityPercent() }
+func ColorOpacityPercent(cx *core.Scope) string { return textFor(cx, textColorOpacityPercent) }
 
 // ColorOpacityPercent is the package's ColorOpacityPercent in the language of msgs.
 func (msgs Messages) ColorOpacityPercent() string { return msgs.text(textColorOpacityPercent) }
@@ -750,7 +560,7 @@ func (msgs Messages) ColorOpacityPercent() string { return msgs.text(textColorOp
 // in the language the app shows under cx.
 //
 // What a styled picker says for this part.
-func CalendarPrevious(cx *core.Scope) string { return For(cx).CalendarPrevious() }
+func CalendarPrevious(cx *core.Scope) string { return textFor(cx, textCalendarPrevious) }
 
 // CalendarPrevious is the package's CalendarPrevious in the language of msgs.
 func (msgs Messages) CalendarPrevious() string { return msgs.text(textCalendarPrevious) }
@@ -759,7 +569,7 @@ func (msgs Messages) CalendarPrevious() string { return msgs.text(textCalendarPr
 // in the language the app shows under cx.
 //
 // What a styled picker says for this part.
-func CalendarNext(cx *core.Scope) string { return For(cx).CalendarNext() }
+func CalendarNext(cx *core.Scope) string { return textFor(cx, textCalendarNext) }
 
 // CalendarNext is the package's CalendarNext in the language of msgs.
 func (msgs Messages) CalendarNext() string { return msgs.text(textCalendarNext) }
@@ -768,7 +578,7 @@ func (msgs Messages) CalendarNext() string { return msgs.text(textCalendarNext) 
 // in the language the app shows under cx.
 //
 // What a styled picker says for this part.
-func ListClear(cx *core.Scope) string { return For(cx).ListClear() }
+func ListClear(cx *core.Scope) string { return textFor(cx, textListClear) }
 
 // ListClear is the package's ListClear in the language of msgs.
 func (msgs Messages) ListClear() string { return msgs.text(textListClear) }
@@ -777,7 +587,7 @@ func (msgs Messages) ListClear() string { return msgs.text(textListClear) }
 // in the language the app shows under cx.
 //
 // What a styled picker says for this part.
-func ListNothingFound(cx *core.Scope) string { return For(cx).ListNothingFound() }
+func ListNothingFound(cx *core.Scope) string { return textFor(cx, textListNothingFound) }
 
 // ListNothingFound is the package's ListNothingFound in the language of msgs.
 func (msgs Messages) ListNothingFound() string { return msgs.text(textListNothingFound) }
@@ -786,7 +596,7 @@ func (msgs Messages) ListNothingFound() string { return msgs.text(textListNothin
 // in the language the app shows under cx.
 //
 // What a styled picker says for this part.
-func ListSearch(cx *core.Scope) string { return For(cx).ListSearch() }
+func ListSearch(cx *core.Scope) string { return textFor(cx, textListSearch) }
 
 // ListSearch is the package's ListSearch in the language of msgs.
 func (msgs Messages) ListSearch() string { return msgs.text(textListSearch) }
@@ -795,7 +605,7 @@ func (msgs Messages) ListSearch() string { return msgs.text(textListSearch) }
 // in the language the app shows under cx.
 //
 // What screen readers say of a command palette's search field.
-func CommandSearch(cx *core.Scope) string { return For(cx).CommandSearch() }
+func CommandSearch(cx *core.Scope) string { return textFor(cx, textCommandSearch) }
 
 // CommandSearch is the package's CommandSearch in the language of msgs.
 func (msgs Messages) CommandSearch() string { return msgs.text(textCommandSearch) }
@@ -804,7 +614,9 @@ func (msgs Messages) CommandSearch() string { return msgs.text(textCommandSearch
 // in the language the app shows under cx.
 //
 // The hint in a command palette's empty search field.
-func CommandSearchPlaceholder(cx *core.Scope) string { return For(cx).CommandSearchPlaceholder() }
+func CommandSearchPlaceholder(cx *core.Scope) string {
+	return textFor(cx, textCommandSearchPlaceholder)
+}
 
 // CommandSearchPlaceholder is the package's CommandSearchPlaceholder in the language of msgs.
 func (msgs Messages) CommandSearchPlaceholder() string {
@@ -815,7 +627,7 @@ func (msgs Messages) CommandSearchPlaceholder() string {
 // in the language the app shows under cx.
 //
 // What a command palette says while no command matches its query.
-func CommandNoMatches(cx *core.Scope) string { return For(cx).CommandNoMatches() }
+func CommandNoMatches(cx *core.Scope) string { return textFor(cx, textCommandNoMatches) }
 
 // CommandNoMatches is the package's CommandNoMatches in the language of msgs.
 func (msgs Messages) CommandNoMatches() string { return msgs.text(textCommandNoMatches) }
@@ -824,7 +636,7 @@ func (msgs Messages) CommandNoMatches() string { return msgs.text(textCommandNoM
 // in the language the app shows under cx.
 //
 // What a command palette says while a search is under way.
-func CommandLoading(cx *core.Scope) string { return For(cx).CommandLoading() }
+func CommandLoading(cx *core.Scope) string { return textFor(cx, textCommandLoading) }
 
 // CommandLoading is the package's CommandLoading in the language of msgs.
 func (msgs Messages) CommandLoading() string { return msgs.text(textCommandLoading) }
@@ -833,7 +645,7 @@ func (msgs Messages) CommandLoading() string { return msgs.text(textCommandLoadi
 // in the language the app shows under cx.
 //
 // What screen readers say of a command palette's list of results.
-func CommandList(cx *core.Scope) string { return For(cx).CommandList() }
+func CommandList(cx *core.Scope) string { return textFor(cx, textCommandList) }
 
 // CommandList is the package's CommandList in the language of msgs.
 func (msgs Messages) CommandList() string { return msgs.text(textCommandList) }
@@ -962,7 +774,7 @@ func (msgs Messages) CalendarDay(d time.Time) string {
 // in the language the app shows under cx.
 //
 // What screen readers say of the button listing a breadcrumb path's collapsed ancestors.
-func BreadcrumbsMore(cx *core.Scope) string { return For(cx).BreadcrumbsMore() }
+func BreadcrumbsMore(cx *core.Scope) string { return textFor(cx, textBreadcrumbsMore) }
 
 // BreadcrumbsMore is the package's BreadcrumbsMore in the language of msgs.
 func (msgs Messages) BreadcrumbsMore() string { return msgs.text(textBreadcrumbsMore) }
@@ -1013,7 +825,7 @@ func (msgs Messages) FlowLabel(nodes int, edges int) string {
 // in the language the app shows under cx.
 //
 // What screen readers say of an emoji picker the app gives no label.
-func EmojiPicker(cx *core.Scope) string { return For(cx).EmojiPicker() }
+func EmojiPicker(cx *core.Scope) string { return textFor(cx, textEmojiPicker) }
 
 // EmojiPicker is the package's EmojiPicker in the language of msgs.
 func (msgs Messages) EmojiPicker() string { return msgs.text(textEmojiPicker) }
@@ -1022,7 +834,7 @@ func (msgs Messages) EmojiPicker() string { return msgs.text(textEmojiPicker) }
 // in the language the app shows under cx.
 //
 // What screen readers say of an emoji picker's search field.
-func EmojiSearch(cx *core.Scope) string { return For(cx).EmojiSearch() }
+func EmojiSearch(cx *core.Scope) string { return textFor(cx, textEmojiSearch) }
 
 // EmojiSearch is the package's EmojiSearch in the language of msgs.
 func (msgs Messages) EmojiSearch() string { return msgs.text(textEmojiSearch) }
@@ -1031,7 +843,7 @@ func (msgs Messages) EmojiSearch() string { return msgs.text(textEmojiSearch) }
 // in the language the app shows under cx.
 //
 // The hint in an emoji picker's empty search field.
-func EmojiSearchPlaceholder(cx *core.Scope) string { return For(cx).EmojiSearchPlaceholder() }
+func EmojiSearchPlaceholder(cx *core.Scope) string { return textFor(cx, textEmojiSearchPlaceholder) }
 
 // EmojiSearchPlaceholder is the package's EmojiSearchPlaceholder in the language of msgs.
 func (msgs Messages) EmojiSearchPlaceholder() string { return msgs.text(textEmojiSearchPlaceholder) }
@@ -1040,7 +852,7 @@ func (msgs Messages) EmojiSearchPlaceholder() string { return msgs.text(textEmoj
 // in the language the app shows under cx.
 //
 // What an emoji picker says while no emoji matches its query.
-func EmojiNoMatches(cx *core.Scope) string { return For(cx).EmojiNoMatches() }
+func EmojiNoMatches(cx *core.Scope) string { return textFor(cx, textEmojiNoMatches) }
 
 // EmojiNoMatches is the package's EmojiNoMatches in the language of msgs.
 func (msgs Messages) EmojiNoMatches() string { return msgs.text(textEmojiNoMatches) }
@@ -1049,7 +861,7 @@ func (msgs Messages) EmojiNoMatches() string { return msgs.text(textEmojiNoMatch
 // in the language the app shows under cx.
 //
 // What screen readers say of an emoji picker's category bar.
-func EmojiCategories(cx *core.Scope) string { return For(cx).EmojiCategories() }
+func EmojiCategories(cx *core.Scope) string { return textFor(cx, textEmojiCategories) }
 
 // EmojiCategories is the package's EmojiCategories in the language of msgs.
 func (msgs Messages) EmojiCategories() string { return msgs.text(textEmojiCategories) }
@@ -1058,7 +870,7 @@ func (msgs Messages) EmojiCategories() string { return msgs.text(textEmojiCatego
 // in the language the app shows under cx.
 //
 // What screen readers say of an emoji picker's skin tone selector.
-func EmojiSkinTone(cx *core.Scope) string { return For(cx).EmojiSkinTone() }
+func EmojiSkinTone(cx *core.Scope) string { return textFor(cx, textEmojiSkinTone) }
 
 // EmojiSkinTone is the package's EmojiSkinTone in the language of msgs.
 func (msgs Messages) EmojiSkinTone() string { return msgs.text(textEmojiSkinTone) }
@@ -1067,7 +879,7 @@ func (msgs Messages) EmojiSkinTone() string { return msgs.text(textEmojiSkinTone
 // in the language the app shows under cx.
 //
 // What screen readers say of the default yellow skin tone option.
-func EmojiSkinToneDefault(cx *core.Scope) string { return For(cx).EmojiSkinToneDefault() }
+func EmojiSkinToneDefault(cx *core.Scope) string { return textFor(cx, textEmojiSkinToneDefault) }
 
 // EmojiSkinToneDefault is the package's EmojiSkinToneDefault in the language of msgs.
 func (msgs Messages) EmojiSkinToneDefault() string { return msgs.text(textEmojiSkinToneDefault) }
@@ -1076,7 +888,7 @@ func (msgs Messages) EmojiSkinToneDefault() string { return msgs.text(textEmojiS
 // in the language the app shows under cx.
 //
 // What screen readers say of the light skin tone option.
-func EmojiSkinToneLight(cx *core.Scope) string { return For(cx).EmojiSkinToneLight() }
+func EmojiSkinToneLight(cx *core.Scope) string { return textFor(cx, textEmojiSkinToneLight) }
 
 // EmojiSkinToneLight is the package's EmojiSkinToneLight in the language of msgs.
 func (msgs Messages) EmojiSkinToneLight() string { return msgs.text(textEmojiSkinToneLight) }
@@ -1085,7 +897,9 @@ func (msgs Messages) EmojiSkinToneLight() string { return msgs.text(textEmojiSki
 // in the language the app shows under cx.
 //
 // What screen readers say of the medium-light skin tone option.
-func EmojiSkinToneMediumLight(cx *core.Scope) string { return For(cx).EmojiSkinToneMediumLight() }
+func EmojiSkinToneMediumLight(cx *core.Scope) string {
+	return textFor(cx, textEmojiSkinToneMediumLight)
+}
 
 // EmojiSkinToneMediumLight is the package's EmojiSkinToneMediumLight in the language of msgs.
 func (msgs Messages) EmojiSkinToneMediumLight() string {
@@ -1096,7 +910,7 @@ func (msgs Messages) EmojiSkinToneMediumLight() string {
 // in the language the app shows under cx.
 //
 // What screen readers say of the medium skin tone option.
-func EmojiSkinToneMedium(cx *core.Scope) string { return For(cx).EmojiSkinToneMedium() }
+func EmojiSkinToneMedium(cx *core.Scope) string { return textFor(cx, textEmojiSkinToneMedium) }
 
 // EmojiSkinToneMedium is the package's EmojiSkinToneMedium in the language of msgs.
 func (msgs Messages) EmojiSkinToneMedium() string { return msgs.text(textEmojiSkinToneMedium) }
@@ -1105,7 +919,7 @@ func (msgs Messages) EmojiSkinToneMedium() string { return msgs.text(textEmojiSk
 // in the language the app shows under cx.
 //
 // What screen readers say of the medium-dark skin tone option.
-func EmojiSkinToneMediumDark(cx *core.Scope) string { return For(cx).EmojiSkinToneMediumDark() }
+func EmojiSkinToneMediumDark(cx *core.Scope) string { return textFor(cx, textEmojiSkinToneMediumDark) }
 
 // EmojiSkinToneMediumDark is the package's EmojiSkinToneMediumDark in the language of msgs.
 func (msgs Messages) EmojiSkinToneMediumDark() string { return msgs.text(textEmojiSkinToneMediumDark) }
@@ -1114,7 +928,7 @@ func (msgs Messages) EmojiSkinToneMediumDark() string { return msgs.text(textEmo
 // in the language the app shows under cx.
 //
 // What screen readers say of the dark skin tone option.
-func EmojiSkinToneDark(cx *core.Scope) string { return For(cx).EmojiSkinToneDark() }
+func EmojiSkinToneDark(cx *core.Scope) string { return textFor(cx, textEmojiSkinToneDark) }
 
 // EmojiSkinToneDark is the package's EmojiSkinToneDark in the language of msgs.
 func (msgs Messages) EmojiSkinToneDark() string { return msgs.text(textEmojiSkinToneDark) }
@@ -1123,7 +937,7 @@ func (msgs Messages) EmojiSkinToneDark() string { return msgs.text(textEmojiSkin
 // in the language the app shows under cx.
 //
 // The section and category label for recently used emoji.
-func EmojiCategoryRecent(cx *core.Scope) string { return For(cx).EmojiCategoryRecent() }
+func EmojiCategoryRecent(cx *core.Scope) string { return textFor(cx, textEmojiCategoryRecent) }
 
 // EmojiCategoryRecent is the package's EmojiCategoryRecent in the language of msgs.
 func (msgs Messages) EmojiCategoryRecent() string { return msgs.text(textEmojiCategoryRecent) }
@@ -1132,7 +946,7 @@ func (msgs Messages) EmojiCategoryRecent() string { return msgs.text(textEmojiCa
 // in the language the app shows under cx.
 //
 // The section and category label for smileys and emotion emoji.
-func EmojiCategorySmileys(cx *core.Scope) string { return For(cx).EmojiCategorySmileys() }
+func EmojiCategorySmileys(cx *core.Scope) string { return textFor(cx, textEmojiCategorySmileys) }
 
 // EmojiCategorySmileys is the package's EmojiCategorySmileys in the language of msgs.
 func (msgs Messages) EmojiCategorySmileys() string { return msgs.text(textEmojiCategorySmileys) }
@@ -1141,7 +955,7 @@ func (msgs Messages) EmojiCategorySmileys() string { return msgs.text(textEmojiC
 // in the language the app shows under cx.
 //
 // The section and category label for people and body emoji.
-func EmojiCategoryPeople(cx *core.Scope) string { return For(cx).EmojiCategoryPeople() }
+func EmojiCategoryPeople(cx *core.Scope) string { return textFor(cx, textEmojiCategoryPeople) }
 
 // EmojiCategoryPeople is the package's EmojiCategoryPeople in the language of msgs.
 func (msgs Messages) EmojiCategoryPeople() string { return msgs.text(textEmojiCategoryPeople) }
@@ -1150,7 +964,7 @@ func (msgs Messages) EmojiCategoryPeople() string { return msgs.text(textEmojiCa
 // in the language the app shows under cx.
 //
 // The section and category label for animals and nature emoji.
-func EmojiCategoryAnimals(cx *core.Scope) string { return For(cx).EmojiCategoryAnimals() }
+func EmojiCategoryAnimals(cx *core.Scope) string { return textFor(cx, textEmojiCategoryAnimals) }
 
 // EmojiCategoryAnimals is the package's EmojiCategoryAnimals in the language of msgs.
 func (msgs Messages) EmojiCategoryAnimals() string { return msgs.text(textEmojiCategoryAnimals) }
@@ -1159,7 +973,7 @@ func (msgs Messages) EmojiCategoryAnimals() string { return msgs.text(textEmojiC
 // in the language the app shows under cx.
 //
 // The section and category label for food and drink emoji.
-func EmojiCategoryFood(cx *core.Scope) string { return For(cx).EmojiCategoryFood() }
+func EmojiCategoryFood(cx *core.Scope) string { return textFor(cx, textEmojiCategoryFood) }
 
 // EmojiCategoryFood is the package's EmojiCategoryFood in the language of msgs.
 func (msgs Messages) EmojiCategoryFood() string { return msgs.text(textEmojiCategoryFood) }
@@ -1168,7 +982,7 @@ func (msgs Messages) EmojiCategoryFood() string { return msgs.text(textEmojiCate
 // in the language the app shows under cx.
 //
 // The section and category label for travel and places emoji.
-func EmojiCategoryTravel(cx *core.Scope) string { return For(cx).EmojiCategoryTravel() }
+func EmojiCategoryTravel(cx *core.Scope) string { return textFor(cx, textEmojiCategoryTravel) }
 
 // EmojiCategoryTravel is the package's EmojiCategoryTravel in the language of msgs.
 func (msgs Messages) EmojiCategoryTravel() string { return msgs.text(textEmojiCategoryTravel) }
@@ -1177,7 +991,7 @@ func (msgs Messages) EmojiCategoryTravel() string { return msgs.text(textEmojiCa
 // in the language the app shows under cx.
 //
 // The section and category label for activities emoji.
-func EmojiCategoryActivities(cx *core.Scope) string { return For(cx).EmojiCategoryActivities() }
+func EmojiCategoryActivities(cx *core.Scope) string { return textFor(cx, textEmojiCategoryActivities) }
 
 // EmojiCategoryActivities is the package's EmojiCategoryActivities in the language of msgs.
 func (msgs Messages) EmojiCategoryActivities() string { return msgs.text(textEmojiCategoryActivities) }
@@ -1186,7 +1000,7 @@ func (msgs Messages) EmojiCategoryActivities() string { return msgs.text(textEmo
 // in the language the app shows under cx.
 //
 // The section and category label for objects emoji.
-func EmojiCategoryObjects(cx *core.Scope) string { return For(cx).EmojiCategoryObjects() }
+func EmojiCategoryObjects(cx *core.Scope) string { return textFor(cx, textEmojiCategoryObjects) }
 
 // EmojiCategoryObjects is the package's EmojiCategoryObjects in the language of msgs.
 func (msgs Messages) EmojiCategoryObjects() string { return msgs.text(textEmojiCategoryObjects) }
@@ -1195,7 +1009,7 @@ func (msgs Messages) EmojiCategoryObjects() string { return msgs.text(textEmojiC
 // in the language the app shows under cx.
 //
 // The section and category label for symbols emoji.
-func EmojiCategorySymbols(cx *core.Scope) string { return For(cx).EmojiCategorySymbols() }
+func EmojiCategorySymbols(cx *core.Scope) string { return textFor(cx, textEmojiCategorySymbols) }
 
 // EmojiCategorySymbols is the package's EmojiCategorySymbols in the language of msgs.
 func (msgs Messages) EmojiCategorySymbols() string { return msgs.text(textEmojiCategorySymbols) }
@@ -1204,7 +1018,7 @@ func (msgs Messages) EmojiCategorySymbols() string { return msgs.text(textEmojiC
 // in the language the app shows under cx.
 //
 // The section and category label for flags emoji.
-func EmojiCategoryFlags(cx *core.Scope) string { return For(cx).EmojiCategoryFlags() }
+func EmojiCategoryFlags(cx *core.Scope) string { return textFor(cx, textEmojiCategoryFlags) }
 
 // EmojiCategoryFlags is the package's EmojiCategoryFlags in the language of msgs.
 func (msgs Messages) EmojiCategoryFlags() string { return msgs.text(textEmojiCategoryFlags) }

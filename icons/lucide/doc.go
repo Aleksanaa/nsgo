@@ -29,6 +29,7 @@ type lazyIcon struct {
 	svg  *core.SVG
 }
 
+//go:noinline
 func (i *lazyIcon) get(data string) *core.SVG {
 	i.once.Do(func() { i.svg = core.MustParseSVG([]byte(data)) })
 	return i.svg

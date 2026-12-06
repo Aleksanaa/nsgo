@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -513,10 +514,21 @@ func catalogPackage(dir string) string {
 // their source language and whether they are the app's. ok is false when
 // dir has none the tool wrote.
 func generatedCatalog(dir string) (source string, app, ok bool) {
-	raw, err := os.ReadFile(filepath.Join(dir, genFile))
+	f, err := os.Open(filepath.Join(dir, genFile))
+	if err != nil {
+		return "", false, false
+	}
+	defer f.Close()
+	// genHeader, const Source, and init() calling i18n.SetApp(Catalog) always
+	// appear at the top of catalog_gen.go; reading only the prefix avoids
+	// scanning megabytes of generated functions.
+	raw, err := io.ReadAll(io.LimitReader(f, 8192))
+	if err != nil {
+		return "", false, false
+	}
 	// A checkout with CRLF line endings says the same as one with LF.
 	data := strings.ReplaceAll(string(raw), "\r\n", "\n")
-	if err != nil || !strings.HasPrefix(data, genHeader) {
+	if !strings.HasPrefix(data, genHeader) {
 		return "", false, false
 	}
 	_, rest, found := strings.Cut(data, "\nconst Source = ")

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -162,28 +163,44 @@ func macBundleInputs(p *project) string {
 // (libghostty-vt and any package's nsgo-natives.yaml) so adding or editing a
 // native dependency triggers a full bundle rebuild.
 func macNativeInputs(ctx context.Context, p *project, arch string) (string, error) {
-	env := []string{"GOOS=darwin", "GOARCH=" + arch, "CGO_ENABLED=0"}
-	tags, err := goTags(ctx, p, env)
-	if err != nil {
-		return "", err
+	type pkgDir struct {
+		imp, dir string
 	}
-	args := append([]string{"list", "-deps"}, tagsArgs(tags)...)
-	args = append(args, "-f", "{{.ImportPath}}\t{{.Dir}}", ".")
-	cmd := exec.CommandContext(ctx, "go", args...)
-	cmd.Dir = p.Dir
-	cmd.Env = append(os.Environ(), env...)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err != nil {
-		return "", fmt.Errorf("go list: %w\n%s", err, stderr.Bytes())
+	var list []pkgDir
+	if len(p.devPackages) > 0 && runtime.GOOS == "darwin" && arch == runtime.GOARCH {
+		list = make([]pkgDir, 0, len(p.devPackages))
+		for _, g := range p.devPackages {
+			if g.dir != "" && !g.standard {
+				list = append(list, pkgDir{imp: g.importPath, dir: g.dir})
+			}
+		}
+	} else {
+		env := []string{"GOOS=darwin", "GOARCH=" + arch, "CGO_ENABLED=0"}
+		tags, err := goTags(ctx, p, env)
+		if err != nil {
+			return "", err
+		}
+		args := append([]string{"list", "-deps"}, tagsArgs(tags)...)
+		args = append(args, "-f", "{{.ImportPath}}\t{{.Dir}}", ".")
+		cmd := exec.CommandContext(ctx, "go", args...)
+		cmd.Dir = p.Dir
+		cmd.Env = append(os.Environ(), env...)
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		out, err := cmd.Output()
+		if err != nil {
+			return "", fmt.Errorf("go list: %w\n%s", err, stderr.Bytes())
+		}
+		for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
+			imp, dir, ok := strings.Cut(line, "\t")
+			if ok && dir != "" {
+				list = append(list, pkgDir{imp: imp, dir: dir})
+			}
+		}
 	}
 	var b strings.Builder
-	for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
-		imp, dir, ok := strings.Cut(line, "\t")
-		if !ok || dir == "" {
-			continue
-		}
+	for _, entry := range list {
+		imp, dir := entry.imp, entry.dir
 		if imp == ghosttyPackage {
 			lib := filepath.Join(dir, "lib", "darwin-"+arch, "libghostty-vt.dylib")
 			if fi, err := os.Stat(lib); err == nil {

@@ -28,6 +28,8 @@ func In(locale string) Messages { return Messages{lang: Catalog.Match(locale)} }
 // For returns the messages in the language the app shows under cx
 // (i18n.Language), their times as the user reads them; a binding that
 // says them follows both as they change.
+//
+//go:noinline
 func For(cx *core.Scope) Messages {
 	msgs := In(i18n.Language(cx))
 	msgs.hc = cx.Env().LocaleSettings().HourCycle
@@ -73,29 +75,15 @@ var keyOfText = [numTexts]string{
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts(""+
-	"New"+
-	"This is too much to share at once. Share fewer or smaller items."+
-	"Done"+
-	"Cancel",
+var textsEn = i18n.NewTexts("NewThis is too much to share at once. Share fewer or smaller items.DoneCancel",
 	[]uint16{
-		3,
-		64,
-		4,
-		6,
+		3, 64, 4, 6,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts(""+
-	"有新内容"+
-	"一次分享的内容太多。请分享更少或更小的项目。"+
-	"完成"+
-	"取消",
+var textsZhHans = i18n.NewTexts("有新内容一次分享的内容太多。请分享更少或更小的项目。完成取消",
 	[]uint16{
-		12,
-		66,
-		6,
-		6,
+		12, 66, 6, 6,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -116,6 +104,8 @@ var suppliedTexts = map[string]*[numTexts]string{}
 
 // text says the message without arguments at i in the language of msgs,
 // else of the languages it falls back to, else of the source.
+//
+//go:noinline
 func (msgs Messages) text(i int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, textsEn.At(i))
@@ -133,6 +123,14 @@ func (msgs Messages) text(i int) string {
 			}
 		}
 	}
+}
+
+// textFor says the message without arguments at i in the language the app
+// shows under cx.
+//
+//go:noinline
+func textFor(cx *core.Scope, i int) string {
+	return In(i18n.Language(cx)).text(i)
 }
 
 // Supply adds the messages t has in lang to the catalog, over its own.
@@ -175,7 +173,7 @@ func (msgs Messages) arg(s string) string {
 // in the language the app shows under cx.
 //
 // What assistive technology announces for a tab's dot badge.
-func TabBadgeNew(cx *core.Scope) string { return For(cx).TabBadgeNew() }
+func TabBadgeNew(cx *core.Scope) string { return textFor(cx, textTabBadgeNew) }
 
 // TabBadgeNew is the package's TabBadgeNew in the language of msgs.
 func (msgs Messages) TabBadgeNew() string { return msgs.text(textTabBadgeNew) }
@@ -232,7 +230,7 @@ func (msgs Messages) ShareFailed(app string) string {
 // in the language the app shows under cx.
 //
 // The iOS share extension's sheet, when what was shared is over 128 items or 512 MB.
-func ShareTooLarge(cx *core.Scope) string { return For(cx).ShareTooLarge() }
+func ShareTooLarge(cx *core.Scope) string { return textFor(cx, textShareTooLarge) }
 
 // ShareTooLarge is the package's ShareTooLarge in the language of msgs.
 func (msgs Messages) ShareTooLarge() string { return msgs.text(textShareTooLarge) }
@@ -241,7 +239,7 @@ func (msgs Messages) ShareTooLarge() string { return msgs.text(textShareTooLarge
 // in the language the app shows under cx.
 //
 // The iOS share extension's button that closes its sheet once it shows the result.
-func ShareDone(cx *core.Scope) string { return For(cx).ShareDone() }
+func ShareDone(cx *core.Scope) string { return textFor(cx, textShareDone) }
 
 // ShareDone is the package's ShareDone in the language of msgs.
 func (msgs Messages) ShareDone() string { return msgs.text(textShareDone) }
@@ -250,7 +248,7 @@ func (msgs Messages) ShareDone() string { return msgs.text(textShareDone) }
 // in the language the app shows under cx.
 //
 // The iOS share extension's button that stops receiving and closes its sheet.
-func ShareCancel(cx *core.Scope) string { return For(cx).ShareCancel() }
+func ShareCancel(cx *core.Scope) string { return textFor(cx, textShareCancel) }
 
 // ShareCancel is the package's ShareCancel in the language of msgs.
 func (msgs Messages) ShareCancel() string { return msgs.text(textShareCancel) }

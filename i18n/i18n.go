@@ -124,7 +124,7 @@ const (
 )
 
 // IsPseudo reports whether lang is a pseudo locale, en-XA or ar-XB.
-func IsPseudo(lang string) bool { return lang == PseudoAccents || lang == PseudoBidi }
+func IsPseudo(lang string) bool { return cldr.IsPseudo(lang) }
 
 // Pseudo transforms s, a message in the source language whose arguments
 // are marked (Arg), as the pseudo locale lang shows it. The code nsgo

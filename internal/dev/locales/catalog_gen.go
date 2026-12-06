@@ -28,6 +28,8 @@ func In(locale string) Messages { return Messages{lang: Catalog.Match(locale)} }
 // For returns the messages in the language the app shows under cx
 // (i18n.Language), their times as the user reads them; a binding that
 // says them follows both as they change.
+//
+//go:noinline
 func For(cx *core.Scope) Messages {
 	msgs := In(i18n.Language(cx))
 	msgs.hc = cx.Env().LocaleSettings().HourCycle
@@ -68,29 +70,15 @@ var keyOfText = [numTexts]string{
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts(""+
-	"The app failed"+
-	"Build failed"+
-	"Copy"+
-	"Reload",
+var textsEn = i18n.NewTexts("The app failedBuild failedCopyReload",
 	[]uint16{
-		14,
-		12,
-		4,
-		6,
+		14, 12, 4, 6,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts(""+
-	"应用运行失败"+
-	"构建失败"+
-	"复制"+
-	"重新加载",
+var textsZhHans = i18n.NewTexts("应用运行失败构建失败复制重新加载",
 	[]uint16{
-		18,
-		12,
-		6,
-		12,
+		18, 12, 6, 12,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -111,6 +99,8 @@ var suppliedTexts = map[string]*[numTexts]string{}
 
 // text says the message without arguments at i in the language of msgs,
 // else of the languages it falls back to, else of the source.
+//
+//go:noinline
 func (msgs Messages) text(i int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, textsEn.At(i))
@@ -128,6 +118,14 @@ func (msgs Messages) text(i int) string {
 			}
 		}
 	}
+}
+
+// textFor says the message without arguments at i in the language the app
+// shows under cx.
+//
+//go:noinline
+func textFor(cx *core.Scope, i int) string {
+	return In(i18n.Language(cx)).text(i)
 }
 
 // Supply adds the messages t has in lang to the catalog, over its own.
@@ -153,7 +151,7 @@ func Supply(lang string, t Translation) {
 // in the language the app shows under cx.
 //
 // The title of the development overlay when the app's render fails.
-func AppFailed(cx *core.Scope) string { return For(cx).AppFailed() }
+func AppFailed(cx *core.Scope) string { return textFor(cx, textAppFailed) }
 
 // AppFailed is the package's AppFailed in the language of msgs.
 func (msgs Messages) AppFailed() string { return msgs.text(textAppFailed) }
@@ -162,7 +160,7 @@ func (msgs Messages) AppFailed() string { return msgs.text(textAppFailed) }
 // in the language the app shows under cx.
 //
 // The title of the development overlay when the app's build fails.
-func BuildFailed(cx *core.Scope) string { return For(cx).BuildFailed() }
+func BuildFailed(cx *core.Scope) string { return textFor(cx, textBuildFailed) }
 
 // BuildFailed is the package's BuildFailed in the language of msgs.
 func (msgs Messages) BuildFailed() string { return msgs.text(textBuildFailed) }
@@ -171,7 +169,7 @@ func (msgs Messages) BuildFailed() string { return msgs.text(textBuildFailed) }
 // in the language the app shows under cx.
 //
 // The development overlay button that copies the failure text.
-func Copy(cx *core.Scope) string { return For(cx).Copy() }
+func Copy(cx *core.Scope) string { return textFor(cx, textCopy) }
 
 // Copy is the package's Copy in the language of msgs.
 func (msgs Messages) Copy() string { return msgs.text(textCopy) }
@@ -180,7 +178,7 @@ func (msgs Messages) Copy() string { return msgs.text(textCopy) }
 // in the language the app shows under cx.
 //
 // The development overlay button that asks the development server to rebuild the app.
-func Reload(cx *core.Scope) string { return For(cx).Reload() }
+func Reload(cx *core.Scope) string { return textFor(cx, textReload) }
 
 // Reload is the package's Reload in the language of msgs.
 func (msgs Messages) Reload() string { return msgs.text(textReload) }

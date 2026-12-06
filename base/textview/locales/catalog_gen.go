@@ -28,6 +28,8 @@ func In(locale string) Messages { return Messages{lang: Catalog.Match(locale)} }
 // For returns the messages in the language the app shows under cx
 // (i18n.Language), their times as the user reads them; a binding that
 // says them follows both as they change.
+//
+//go:noinline
 func For(cx *core.Scope) Messages {
 	msgs := In(i18n.Language(cx))
 	msgs.hc = cx.Env().LocaleSettings().HourCycle
@@ -70,33 +72,15 @@ var keyOfText = [numTexts]string{
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts(""+
-	"Note"+
-	"Tip"+
-	"Important"+
-	"Warning"+
-	"Caution",
+var textsEn = i18n.NewTexts("NoteTipImportantWarningCaution",
 	[]uint16{
-		4,
-		3,
-		9,
-		7,
-		7,
+		4, 3, 9, 7, 7,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts(""+
-	"备注"+
-	"提示"+
-	"重要"+
-	"警告"+
-	"注意",
+var textsZhHans = i18n.NewTexts("备注提示重要警告注意",
 	[]uint16{
-		6,
-		6,
-		6,
-		6,
-		6,
+		6, 6, 6, 6, 6,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -117,6 +101,8 @@ var suppliedTexts = map[string]*[numTexts]string{}
 
 // text says the message without arguments at i in the language of msgs,
 // else of the languages it falls back to, else of the source.
+//
+//go:noinline
 func (msgs Messages) text(i int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, textsEn.At(i))
@@ -134,6 +120,14 @@ func (msgs Messages) text(i int) string {
 			}
 		}
 	}
+}
+
+// textFor says the message without arguments at i in the language the app
+// shows under cx.
+//
+//go:noinline
+func textFor(cx *core.Scope, i int) string {
+	return In(i18n.Language(cx)).text(i)
 }
 
 // Supply adds the messages t has in lang to the catalog, over its own.
@@ -159,7 +153,7 @@ func Supply(lang string, t Translation) {
 // in the language the app shows under cx.
 //
 // The title of a Markdown alert of information users should notice ("> [!NOTE]").
-func AlertNote(cx *core.Scope) string { return For(cx).AlertNote() }
+func AlertNote(cx *core.Scope) string { return textFor(cx, textAlertNote) }
 
 // AlertNote is the package's AlertNote in the language of msgs.
 func (msgs Messages) AlertNote() string { return msgs.text(textAlertNote) }
@@ -168,7 +162,7 @@ func (msgs Messages) AlertNote() string { return msgs.text(textAlertNote) }
 // in the language the app shows under cx.
 //
 // The title of a Markdown alert of advice ("> [!TIP]").
-func AlertTip(cx *core.Scope) string { return For(cx).AlertTip() }
+func AlertTip(cx *core.Scope) string { return textFor(cx, textAlertTip) }
 
 // AlertTip is the package's AlertTip in the language of msgs.
 func (msgs Messages) AlertTip() string { return msgs.text(textAlertTip) }
@@ -177,7 +171,7 @@ func (msgs Messages) AlertTip() string { return msgs.text(textAlertTip) }
 // in the language the app shows under cx.
 //
 // The title of a Markdown alert of what users need to know ("> [!IMPORTANT]").
-func AlertImportant(cx *core.Scope) string { return For(cx).AlertImportant() }
+func AlertImportant(cx *core.Scope) string { return textFor(cx, textAlertImportant) }
 
 // AlertImportant is the package's AlertImportant in the language of msgs.
 func (msgs Messages) AlertImportant() string { return msgs.text(textAlertImportant) }
@@ -186,7 +180,7 @@ func (msgs Messages) AlertImportant() string { return msgs.text(textAlertImporta
 // in the language the app shows under cx.
 //
 // The title of a Markdown alert of what needs attention at once ("> [!WARNING]").
-func AlertWarning(cx *core.Scope) string { return For(cx).AlertWarning() }
+func AlertWarning(cx *core.Scope) string { return textFor(cx, textAlertWarning) }
 
 // AlertWarning is the package's AlertWarning in the language of msgs.
 func (msgs Messages) AlertWarning() string { return msgs.text(textAlertWarning) }
@@ -195,7 +189,7 @@ func (msgs Messages) AlertWarning() string { return msgs.text(textAlertWarning) 
 // in the language the app shows under cx.
 //
 // The title of a Markdown alert of an action's risks ("> [!CAUTION]").
-func AlertCaution(cx *core.Scope) string { return For(cx).AlertCaution() }
+func AlertCaution(cx *core.Scope) string { return textFor(cx, textAlertCaution) }
 
 // AlertCaution is the package's AlertCaution in the language of msgs.
 func (msgs Messages) AlertCaution() string { return msgs.text(textAlertCaution) }

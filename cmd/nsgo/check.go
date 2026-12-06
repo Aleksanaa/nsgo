@@ -43,6 +43,7 @@ func check(ctx context.Context, p *project, target string, jobs int) error {
 	if !p.bare && !hasGo(p.Dir) {
 		return p.checkPlugins(ctx)
 	}
+	ctx = withSmallJSONCache(ctx)
 	if target == "" {
 		if err := checkHost(ctx, p, jobs); err != nil {
 			return err
@@ -72,45 +73,99 @@ func checkHost(ctx context.Context, p *project, jobs int) error {
 	// The dev client builds only into nsgo dev's builds, which take the nsgodev tag, and the automation agent with nsgoautomation, so NSGo's own repository vets them as they build them.
 	if path, err := importPathOf(p.Dir); err == nil && path == nsgoModule {
 		s = begin("vetting the dev client")
-		if err := goToolWithTags(ctx, p, nil, []string{"nsgodev"}, vetArgs(jobs, ".", "./internal/dev")...); err != nil {
-			s.fail()
-			return err
-		}
-		if err := vetAutomation(ctx, p, []string{"GOOS=darwin", "GOARCH=arm64", "CGO_ENABLED=0"}, jobs, "macos"); err != nil {
-			s.fail()
-			return err
-		}
-		if err := goToolWithTags(ctx, p, []string{"GOOS=android", "GOARCH=arm64", "CGO_ENABLED=0"}, []string{"nsgodev", "nsgoautomation"}, vetArgs(jobs, ".", "./internal/dev", "./nsgotest", "./internal/platform/android")...); err != nil {
-			s.fail()
-			return err
-		}
-		if err := goToolWithTags(ctx, p, []string{"GOOS=windows", "GOARCH=arm64", "CGO_ENABLED=0"}, []string{"nsgodev", "nsgoautomation"}, vetArgs(jobs, ".", "./internal/dev", "./nsgotest", "./internal/platform/windows")...); err != nil {
-			s.fail()
-			return err
+		vetTasks := []func(context.Context, int) error{
+			func(ctx context.Context, w int) error {
+				return goToolWithTags(ctx, p, nil, []string{"nsgodev"}, vetArgs(w, ".", "./internal/dev")...)
+			},
+			func(ctx context.Context, w int) error {
+				return vetAutomation(ctx, p, []string{"GOOS=darwin", "GOARCH=arm64", "CGO_ENABLED=0"}, w, "macos")
+			},
+			func(ctx context.Context, w int) error {
+				return goToolWithTags(ctx, p, []string{"GOOS=android", "GOARCH=arm64", "CGO_ENABLED=0"}, []string{"nsgodev", "nsgoautomation"}, vetArgs(w, ".", "./internal/dev", "./nsgotest", "./internal/platform/android")...)
+			},
+			func(ctx context.Context, w int) error {
+				return goToolWithTags(ctx, p, []string{"GOOS=windows", "GOARCH=arm64", "CGO_ENABLED=0"}, []string{"nsgodev", "nsgoautomation"}, vetArgs(w, ".", "./internal/dev", "./nsgotest", "./internal/platform/windows")...)
+			},
+			func(ctx context.Context, w int) error {
+				return goToolWithTags(ctx, p, []string{"GOOS=js", "GOARCH=wasm"}, []string{"nsgodev", "nsgoautomation"}, vetArgs(w, ".", "./internal/dev", "./nsgotest", "./internal/platform/web")...)
+			},
 		}
 		if runtime.GOOS == "linux" {
-			if err := vetAutomation(ctx, p, nil, jobs, "linux"); err != nil {
-				s.fail()
-				return err
-			}
+			vetTasks = append(vetTasks, func(ctx context.Context, w int) error {
+				return vetAutomation(ctx, p, nil, w, "linux")
+			})
 		}
-		if err := goToolWithTags(ctx, p, []string{"GOOS=js", "GOARCH=wasm"}, []string{"nsgodev", "nsgoautomation"}, vetArgs(jobs, ".", "./internal/dev", "./nsgotest", "./internal/platform/web")...); err != nil {
+		if err := runCheckTasks(ctx, jobs, vetTasks); err != nil {
 			s.fail()
 			return err
 		}
 		s.done("vetted the dev client", "")
 		s = begin("checking go fix")
-		if err := goToolWithTags(ctx, p, nil, nil, fixArgs(jobs, "./...")...); err != nil {
-			s.fail()
-			return err
+		fixTasks := []func(context.Context, int) error{
+			func(ctx context.Context, w int) error {
+				return goToolWithTags(ctx, p, nil, nil, fixArgs(w, "./...")...)
+			},
+			func(ctx context.Context, w int) error {
+				return goToolWithTags(ctx, p, nil, []string{"nsgodev"}, fixArgs(w, ".", "./internal/dev")...)
+			},
 		}
-		if err := goToolWithTags(ctx, p, nil, []string{"nsgodev"}, fixArgs(jobs, ".", "./internal/dev")...); err != nil {
+		if err := runCheckTasks(ctx, jobs, fixTasks); err != nil {
 			s.fail()
 			return err
 		}
 		s.done("checked go fix", "")
 	}
 	return nil
+}
+
+// runCheckTasks runs independent vet or fix tasks concurrently (up to jobs or half the CPUs),
+// bounding each command's -p so total compiler concurrency stays within the machine's CPUs.
+func runCheckTasks(ctx context.Context, jobs int, tasks []func(context.Context, int) error) error {
+	if len(tasks) <= 1 || hasCustomRunner(ctx) {
+		for _, fn := range tasks {
+			if err := fn(ctx, jobs); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	conc := jobs
+	if conc <= 0 {
+		conc = max(1, runtime.NumCPU()/2)
+	}
+	conc = min(conc, len(tasks))
+	workerP := compileWorkers(conc)
+	if jobs > 0 && jobs < workerP {
+		workerP = jobs
+	}
+	taskCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	errs := make([]error, len(tasks))
+	slots := make(chan struct{}, conc)
+	var wg sync.WaitGroup
+	for i, fn := range tasks {
+		select {
+		case slots <- struct{}{}:
+		case <-taskCtx.Done():
+		}
+		if taskCtx.Err() != nil {
+			break
+		}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			if err := fn(taskCtx, workerP); err != nil {
+				errs[i] = err
+				cancel()
+			}
+		})
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return ctx.Err()
 }
 
 // vetAutomation checks the tagged agent and the platform surface it drives.

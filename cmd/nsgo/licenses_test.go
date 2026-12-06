@@ -3,11 +3,15 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	licenseclassifier "github.com/google/licenseclassifier/v2"
 	"github.com/google/licenseclassifier/v2/assets"
 )
 
@@ -349,5 +353,45 @@ func TestAndroidReviewNotices(t *testing.T) {
 	got, err := androidReviewNotices(data.Bytes())
 	if err != nil || !strings.Contains(got, notice) {
 		t.Fatalf("SDK notices lost from packaged runtime: %q, %v", got, err)
+	}
+}
+
+func TestLicenseClassificationDiskCache(t *testing.T) {
+	mit, err := assets.ReadLicenseFile("License/MIT/pristine.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Unique payload so this test exercises a fresh disk cache entry.
+	data := append([]byte("Copyright 2026 Cache Fixture\n\n"), mit...)
+	sum := sha256.Sum256(data)
+	licenseMemCache.Delete(sum)
+	t.Cleanup(func() { licenseMemCache.Delete(sum) })
+
+	cacheHome := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cacheHome)
+	t.Setenv("HOME", cacheHome)
+
+	first, err := classifyLicenseData(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(first, "MIT") {
+		t.Fatalf("first classification = %v, want MIT", first)
+	}
+
+	// Evict in-memory cache and make classifier fail if invoked: warm disk cache must serve it.
+	licenseMemCache.Delete(sum)
+	orig := licenseClassifier
+	licenseClassifier = func() (*licenseclassifier.Classifier, error) {
+		return nil, errors.New("classifier should not be called on disk cache hit")
+	}
+	t.Cleanup(func() { licenseClassifier = orig })
+
+	second, err := classifyLicenseData(data)
+	if err != nil {
+		t.Fatalf("warm disk cache hit failed: %v", err)
+	}
+	if !slices.Equal(first, second) {
+		t.Fatalf("cached classification = %v, want %v", second, first)
 	}
 }

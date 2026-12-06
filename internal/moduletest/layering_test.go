@@ -137,9 +137,9 @@ var layers = []struct {
 	{"examples/", []string{"", "audio", "cloud", "automation", "core", "base/", "ui/", "gpu", "mobile", "desktop", "desktop/locales", "web", "gamepad", "gameservices", "i18n", "icons/", "nsgotest", "updater", "widget", "examples/"}},
 	{"project", []string{"targets", "updater/updatekey"}},
 	{"targets", nil},
-	// The nsgo tool links no component or runtime, so changing them does not build it again; its plugins, such as nsgo-tsx's, do what needs them. It links mobile/locales' generated messages, which it writes into the iOS share extension's bundle, as a vendored module has their code but not their YAML.
+	// The nsgo tool links no component or runtime, so changing them does not build it again; its plugins, such as nsgo-tsx's, do what needs them.
 	{"cmd/nsgo/shareextension", []string{"internal/platform/objcblock", "internal/platform/shareinbox"}},
-	{"cmd/", []string{"core", "cmd/", "i18n", "project", "targets", "toolplugin", "internal/automation", "internal/appstartup", "internal/mimeinfo", "internal/platform/android/runtime", "mobile/locales", "updater/updatekey"}},
+	{"cmd/", []string{"cmd/", "internal/cldr", "project", "targets", "toolplugin", "internal/automation", "internal/appstartup", "internal/mimeinfo", "internal/platform/android/runtime", "updater/updatekey"}},
 	{"tools/", []string{"core"}},
 }
 

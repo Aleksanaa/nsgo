@@ -34,6 +34,8 @@ func In(locale string) Messages { return Messages{lang: Catalog.Match(locale)} }
 // For returns the messages in the language the app shows under cx
 // (i18n.Language), their times as the user reads them; a binding that
 // says them follows both as they change.
+//
+//go:noinline
 func For(cx *core.Scope) Messages {
 	msgs := In(i18n.Language(cx))
 	msgs.hc = cx.Env().LocaleSettings().HourCycle
@@ -79,29 +81,15 @@ var keyOfText = [numTexts]string{
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts(""+
-	"Hello"+
-	"world"+
-	"Your name"+
-	"Say hello",
+var textsEn = i18n.NewTexts("HelloworldYour nameSay hello",
 	[]uint16{
-		5,
-		5,
-		9,
-		9,
+		5, 5, 9, 9,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts(""+
-	"你好"+
-	"世界"+
-	"你的名字"+
-	"打个招呼",
+var textsZhHans = i18n.NewTexts("你好世界你的名字打个招呼",
 	[]uint16{
-		6,
-		6,
-		12,
-		12,
+		6, 6, 12, 12,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -122,6 +110,8 @@ var suppliedTexts = map[string]*[numTexts]string{}
 
 // text says the message without arguments at i in the language of msgs,
 // else of the languages it falls back to, else of the source.
+//
+//go:noinline
 func (msgs Messages) text(i int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, textsEn.At(i))
@@ -139,6 +129,14 @@ func (msgs Messages) text(i int) string {
 			}
 		}
 	}
+}
+
+// textFor says the message without arguments at i in the language the app
+// shows under cx.
+//
+//go:noinline
+func textFor(cx *core.Scope, i int) string {
+	return In(i18n.Language(cx)).text(i)
 }
 
 // Supply adds the messages t has in lang to the catalog, over its own.
@@ -181,7 +179,7 @@ func (msgs Messages) arg(s string) string {
 // in the language the app shows under cx.
 //
 // The app's name, which its packages list it under in each language.
-func AppName(cx *core.Scope) string { return For(cx).AppName() }
+func AppName(cx *core.Scope) string { return textFor(cx, textAppName) }
 
 // AppName is the package's AppName in the language of msgs.
 func (msgs Messages) AppName() string { return msgs.text(textAppName) }
@@ -212,21 +210,21 @@ func (msgs Messages) Greeting(name string) string {
 // in the language the app shows under cx.
 //
 // Who the greeting greets before anyone typed a name.
-func World(cx *core.Scope) string { return For(cx).World() }
+func World(cx *core.Scope) string { return textFor(cx, textWorld) }
 
 // World is the package's World in the language of msgs.
 func (msgs Messages) World() string { return msgs.text(textWorld) }
 
 // NamePlaceholder says "Your name"
 // in the language the app shows under cx.
-func NamePlaceholder(cx *core.Scope) string { return For(cx).NamePlaceholder() }
+func NamePlaceholder(cx *core.Scope) string { return textFor(cx, textNamePlaceholder) }
 
 // NamePlaceholder is the package's NamePlaceholder in the language of msgs.
 func (msgs Messages) NamePlaceholder() string { return msgs.text(textNamePlaceholder) }
 
 // SayHello says "Say hello"
 // in the language the app shows under cx.
-func SayHello(cx *core.Scope) string { return For(cx).SayHello() }
+func SayHello(cx *core.Scope) string { return textFor(cx, textSayHello) }
 
 // SayHello is the package's SayHello in the language of msgs.
 func (msgs Messages) SayHello() string { return msgs.text(textSayHello) }

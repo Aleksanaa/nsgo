@@ -4,6 +4,8 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,6 +38,7 @@ type licensePackage struct {
 	ImportPath, Dir, Root string
 	DepOnly, Standard     bool
 	Module                *licenseModule
+	Imports               []string
 	EmbedFiles            []string
 	Error                 *struct{ Err string }
 }
@@ -67,8 +70,110 @@ type licenseSource struct {
 
 var licenseClassifier = sync.OnceValues(assets.DefaultClassifier)
 
+const licenseCacheVersion = "v1"
+
+type licenseCacheEntry struct {
+	once  sync.Once
+	types []string
+	err   error
+}
+
+// licenseMemCache deduplicates license classification across files and parallel targets
+// within one nsgo invocation, keyed by the file content's SHA-256.
+var licenseMemCache sync.Map // [32]byte -> *licenseCacheEntry
+
+// classifyLicenseData returns the sorted unique SPDX/classifier license names detected in data,
+// consulting the in-memory and on-disk content-addressed caches before initializing the classifier.
+func classifyLicenseData(data []byte) ([]string, error) {
+	sum := sha256.Sum256(data)
+	v, _ := licenseMemCache.LoadOrStore(sum, &licenseCacheEntry{})
+	entry := v.(*licenseCacheEntry)
+	entry.once.Do(func() {
+		if cached, ok := readLicenseCache(sum); ok {
+			entry.types = cached
+			return
+		}
+		classifier, err := licenseClassifier()
+		if err != nil {
+			entry.err = err
+			return
+		}
+		found := map[string]bool{}
+		for _, match := range classifier.Match(data).Matches {
+			if match.MatchType == "License" {
+				found[match.Name] = true
+			}
+		}
+		entry.types = slices.Sorted(maps.Keys(found))
+		writeLicenseCache(sum, entry.types)
+	})
+	return entry.types, entry.err
+}
+
+func licenseCachePath(sum [32]byte) (string, bool) {
+	cacheDir, err := os.UserCacheDir()
+	if err != nil || cacheDir == "" {
+		return "", false
+	}
+	h := hex.EncodeToString(sum[:])
+	return filepath.Join(cacheDir, "nsgo", "license-cache", licenseCacheVersion, h[:2], h+".json"), true
+}
+
+func readLicenseCache(sum [32]byte) ([]string, bool) {
+	path, ok := licenseCachePath(sum)
+	if !ok {
+		return nil, false
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, false
+	}
+	var types []string
+	if err := json.Unmarshal(raw, &types); err != nil {
+		return nil, false
+	}
+	return types, true
+}
+
+func writeLicenseCache(sum [32]byte, types []string) {
+	path, ok := licenseCachePath(sum)
+	if !ok {
+		return
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return
+	}
+	if types == nil {
+		types = []string{}
+	}
+	raw, err := json.Marshal(types)
+	if err != nil {
+		return
+	}
+	tmp, err := os.CreateTemp(dir, ".tmp-*")
+	if err != nil {
+		return
+	}
+	tmpName := tmp.Name()
+	_, werr := tmp.Write(raw)
+	cerr := tmp.Close()
+	if werr != nil || cerr != nil {
+		os.Remove(tmpName)
+		return
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		os.Remove(tmpName)
+	}
+}
+
 // collectLicenseNotices sets the notices for the packages and native libraries the target links and reports whether the app also links core.
 func (p *project) collectLicenseNotices(ctx context.Context, target string, env, tags, flags []string, overlay string) (bool, error) {
+	return p.collectLicenseNoticesWith(ctx, target, env, tags, flags, overlay, nil)
+}
+
+// collectLicenseNoticesWith is collectLicenseNotices reusing prelisted packages for the primary architecture when provided.
+func (p *project) collectLicenseNoticesWith(ctx context.Context, target string, env, tags, flags []string, overlay string, prelisted []licensePackage) (bool, error) {
 	sources := map[string]*licenseSource{}
 	p.nativeLibraries = map[string][]nativeLibrary{}
 	p.nativeLinuxDeps = map[string][]nativeLinuxDeps{}
@@ -77,6 +182,7 @@ func (p *project) collectLicenseNotices(ctx context.Context, target string, env,
 	if len(architectures) == 0 {
 		architectures = []string{""}
 	}
+	primaryArch := lastEnvValue(env, "GOARCH")
 	for _, arch := range architectures {
 		targetEnv, archTarget := slices.Clone(env), target
 		if arch != "" {
@@ -84,7 +190,13 @@ func (p *project) collectLicenseNotices(ctx context.Context, target string, env,
 			targetEnv = append(targetEnv, "GOARCH="+arch)
 			archTarget = target[:strings.LastIndex(target, "_")+1] + goArchName(arch)
 		}
-		core, err := p.listLicenseSources(ctx, archTarget, targetEnv, tags, flags, overlay, sources)
+		var core bool
+		var err error
+		if prelisted != nil && (arch == "" || arch == primaryArch) {
+			core, err = p.applyLicensePackages(archTarget, prelisted, sources)
+		} else {
+			core, err = p.listLicenseSources(ctx, archTarget, targetEnv, tags, flags, overlay, sources)
+		}
 		if err != nil {
 			return false, err
 		}
@@ -100,7 +212,7 @@ func (p *project) collectLicenseNotices(ctx context.Context, target string, env,
 
 // listLicensePackages runs go list -deps with goCmd in dir using fullEnv, tags, flags and overlay over pkgs, returning the decoded packages.
 func listLicensePackages(ctx context.Context, goCmd, dir string, fullEnv, tags, flags []string, overlay string, pkgs []string) ([]licensePackage, error) {
-	args := append([]string{"list", "-deps", "-json=ImportPath,Dir,Root,DepOnly,Standard,Module,EmbedFiles,Error"}, flags...)
+	args := append([]string{"list", "-deps", "-json=ImportPath,Dir,Root,DepOnly,Standard,Module,Imports,EmbedFiles,Error"}, flags...)
 	args = append(args, tagsArgs(tags)...)
 	if overlay != "" {
 		args = append(args, "-overlay", overlay)
@@ -137,7 +249,10 @@ func (p *project) listLicenseSources(ctx context.Context, target string, env, ta
 	if err != nil {
 		return false, err
 	}
+	return p.applyLicensePackages(target, pkgs, sources)
+}
 
+func (p *project) applyLicensePackages(target string, pkgs []licensePackage, sources map[string]*licenseSource) (bool, error) {
 	var hasCore bool
 	for _, pkg := range pkgs {
 		if pkg.Standard && pkg.Root != "" {
@@ -270,10 +385,6 @@ func (source *licenseSource) addDirs(dir string) {
 
 // classifyLicenseSource reads and classifies every license document of source with the build's classifier.
 func classifyLicenseSource(source *licenseSource) (licenseClassification, error) {
-	classifier, err := licenseClassifier()
-	if err != nil {
-		return licenseClassification{}, err
-	}
 	files, err := source.licenseFiles()
 	if err != nil {
 		return licenseClassification{}, fmt.Errorf("read licenses for %s: %w", source.name, err)
@@ -286,14 +397,14 @@ func classifyLicenseSource(source *licenseSource) (licenseClassification, error)
 		if err != nil {
 			return licenseClassification{}, fmt.Errorf("read license for %s: %w", source.name, err)
 		}
-		known := false
-		for _, match := range classifier.Match(data).Matches {
-			if match.MatchType == "License" {
-				types[match.Name] = true
-				known = true
-			}
+		matched, err := classifyLicenseData(data)
+		if err != nil {
+			return licenseClassification{}, err
 		}
-		if file.primary && !known {
+		for _, name := range matched {
+			types[name] = true
+		}
+		if file.primary && len(matched) == 0 {
 			result.unknown = append(result.unknown, filename)
 		}
 		result.docs = append(result.docs, licenseDocument{filename: filename, data: data})
@@ -308,9 +419,6 @@ func classifyLicenseSource(source *licenseSource) (licenseClassification, error)
 }
 
 func (p *project) renderLicenseNotices(ctx context.Context, sources map[string]*licenseSource, env []string) (string, error) {
-	if _, err := licenseClassifier(); err != nil {
-		return "", err
-	}
 	var out strings.Builder
 	out.WriteString("Third-party license notices\n")
 	for _, setting := range env {
@@ -333,15 +441,30 @@ func (p *project) renderLicenseNotices(ctx context.Context, sources map[string]*
 			}
 		}
 	}
+	names := slices.Sorted(maps.Keys(sources))
+	classifiedAll := make([]licenseClassification, len(names))
+	errs := make([]error, len(names))
+	if len(names) > 1 {
+		var wg sync.WaitGroup
+		for i, name := range names {
+			source := sources[name]
+			wg.Go(func() {
+				classifiedAll[i], errs[i] = classifyLicenseSource(source)
+			})
+		}
+		wg.Wait()
+	} else if len(names) == 1 {
+		classifiedAll[0], errs[0] = classifyLicenseSource(sources[names[0]])
+	}
 	var violations []error
-	for _, name := range slices.Sorted(maps.Keys(sources)) {
+	for i, name := range names {
+		if errs[i] != nil {
+			return "", errs[i]
+		}
 		source := sources[name]
+		classified := classifiedAll[i]
 		var section strings.Builder
 		section.WriteString("\n" + source.label + "\n" + strings.Repeat("-", len(source.label)) + "\n")
-		classified, err := classifyLicenseSource(source)
-		if err != nil {
-			return "", err
-		}
 		for _, doc := range classified.docs {
 			fmt.Fprintf(&section, "\n%s\n\n", doc.filename)
 			section.Write(doc.data)

@@ -28,6 +28,8 @@ func In(locale string) Messages { return Messages{lang: Catalog.Match(locale)} }
 // For returns the messages in the language the app shows under cx
 // (i18n.Language), their times as the user reads them; a binding that
 // says them follows both as they change.
+//
+//go:noinline
 func For(cx *core.Scope) Messages {
 	msgs := In(i18n.Language(cx))
 	msgs.hc = cx.Env().LocaleSettings().HourCycle
@@ -93,53 +95,15 @@ var keyOfText = [numTexts]string{
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts(""+
-	"Update"+
-	"Later"+
-	"You’re up to date"+
-	"Can’t check for updates"+
-	"Something went wrong while checking for updates. Try again later."+
-	"Can’t install the update"+
-	"Open Page"+
-	"OK"+
-	"This is a development build. It does not update itself."+
-	"This build is updated through its distribution channel, not this app.",
+var textsEn = i18n.NewTexts("UpdateLaterYou’re up to dateCan’t check for updatesSomething went wrong while checking for updates. Try again later.Can’t install the updateOpen PageOKThis is a development build. It does not update itself.This build is updated through its distribution channel, not this app.",
 	[]uint16{
-		6,
-		5,
-		19,
-		25,
-		65,
-		26,
-		9,
-		2,
-		55,
-		69,
+		6, 5, 19, 25, 65, 26, 9, 2, 55, 69,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts(""+
-	"更新"+
-	"稍后"+
-	"已是最新版本"+
-	"无法检查更新"+
-	"检查更新时出错，请稍后再试。"+
-	"无法安装更新"+
-	"打开页面"+
-	"好"+
-	"这是开发版本，不会自行更新。"+
-	"此版本由其分发渠道更新，无法在应用内更新。",
+var textsZhHans = i18n.NewTexts("更新稍后已是最新版本无法检查更新检查更新时出错，请稍后再试。无法安装更新打开页面好这是开发版本，不会自行更新。此版本由其分发渠道更新，无法在应用内更新。",
 	[]uint16{
-		6,
-		6,
-		18,
-		18,
-		42,
-		18,
-		12,
-		3,
-		42,
-		63,
+		6, 6, 18, 18, 42, 18, 12, 3, 42, 63,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -160,6 +124,8 @@ var suppliedTexts = map[string]*[numTexts]string{}
 
 // text says the message without arguments at i in the language of msgs,
 // else of the languages it falls back to, else of the source.
+//
+//go:noinline
 func (msgs Messages) text(i int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, textsEn.At(i))
@@ -177,6 +143,14 @@ func (msgs Messages) text(i int) string {
 			}
 		}
 	}
+}
+
+// textFor says the message without arguments at i in the language the app
+// shows under cx.
+//
+//go:noinline
+func textFor(cx *core.Scope, i int) string {
+	return In(i18n.Language(cx)).text(i)
 }
 
 // Supply adds the messages t has in lang to the catalog, over its own.
@@ -305,7 +279,7 @@ func (msgs Messages) UpdateReadyMessage(app string) string {
 // in the language the app shows under cx.
 //
 // The button of the alert offering a newer version, which installs it, or opens its page in the App Store or a browser.
-func Update(cx *core.Scope) string { return For(cx).Update() }
+func Update(cx *core.Scope) string { return textFor(cx, textUpdate) }
 
 // Update is the package's Update in the language of msgs.
 func (msgs Messages) Update() string { return msgs.text(textUpdate) }
@@ -314,7 +288,7 @@ func (msgs Messages) Update() string { return msgs.text(textUpdate) }
 // in the language the app shows under cx.
 //
 // The button closing the alert offering a newer version.
-func Later(cx *core.Scope) string { return For(cx).Later() }
+func Later(cx *core.Scope) string { return textFor(cx, textLater) }
 
 // Later is the package's Later in the language of msgs.
 func (msgs Messages) Later() string { return msgs.text(textLater) }
@@ -323,7 +297,7 @@ func (msgs Messages) Later() string { return msgs.text(textLater) }
 // in the language the app shows under cx.
 //
 // The title of the alert saying no newer version of the app exists.
-func UpToDate(cx *core.Scope) string { return For(cx).UpToDate() }
+func UpToDate(cx *core.Scope) string { return textFor(cx, textUpToDate) }
 
 // UpToDate is the package's UpToDate in the language of msgs.
 func (msgs Messages) UpToDate() string { return msgs.text(textUpToDate) }
@@ -358,14 +332,14 @@ func (msgs Messages) UpToDateMessage(app string, version string) string {
 // in the language the app shows under cx.
 //
 // The title of the alert saying the check for a newer version failed.
-func UpdateError(cx *core.Scope) string { return For(cx).UpdateError() }
+func UpdateError(cx *core.Scope) string { return textFor(cx, textUpdateError) }
 
 // UpdateError is the package's UpdateError in the language of msgs.
 func (msgs Messages) UpdateError() string { return msgs.text(textUpdateError) }
 
 // UpdateErrorMessage says "Something went wrong while checking for updates. Try again later."
 // in the language the app shows under cx.
-func UpdateErrorMessage(cx *core.Scope) string { return For(cx).UpdateErrorMessage() }
+func UpdateErrorMessage(cx *core.Scope) string { return textFor(cx, textUpdateErrorMessage) }
 
 // UpdateErrorMessage is the package's UpdateErrorMessage in the language of msgs.
 func (msgs Messages) UpdateErrorMessage() string { return msgs.text(textUpdateErrorMessage) }
@@ -374,7 +348,7 @@ func (msgs Messages) UpdateErrorMessage() string { return msgs.text(textUpdateEr
 // in the language the app shows under cx.
 //
 // The title of the alert saying the newer version the user chose to install could not be downloaded or installed.
-func InstallError(cx *core.Scope) string { return For(cx).InstallError() }
+func InstallError(cx *core.Scope) string { return textFor(cx, textInstallError) }
 
 // InstallError is the package's InstallError in the language of msgs.
 func (msgs Messages) InstallError() string { return msgs.text(textInstallError) }
@@ -409,28 +383,28 @@ func (msgs Messages) InstallErrorMessage(app string, version string) string {
 // in the language the app shows under cx.
 //
 // The button of the alert saying the newer version could not be installed, which opens its page in a browser.
-func OpenPage(cx *core.Scope) string { return For(cx).OpenPage() }
+func OpenPage(cx *core.Scope) string { return textFor(cx, textOpenPage) }
 
 // OpenPage is the package's OpenPage in the language of msgs.
 func (msgs Messages) OpenPage() string { return msgs.text(textOpenPage) }
 
 // Ok says "OK"
 // in the language the app shows under cx.
-func Ok(cx *core.Scope) string { return For(cx).Ok() }
+func Ok(cx *core.Scope) string { return textFor(cx, textOk) }
 
 // Ok is the package's Ok in the language of msgs.
 func (msgs Messages) Ok() string { return msgs.text(textOk) }
 
 // UpdateDevelopment says "This is a development build. It does not update itself."
 // in the language the app shows under cx.
-func UpdateDevelopment(cx *core.Scope) string { return For(cx).UpdateDevelopment() }
+func UpdateDevelopment(cx *core.Scope) string { return textFor(cx, textUpdateDevelopment) }
 
 // UpdateDevelopment is the package's UpdateDevelopment in the language of msgs.
 func (msgs Messages) UpdateDevelopment() string { return msgs.text(textUpdateDevelopment) }
 
 // UpdateChannel says "This build is updated through its distribution channel, not this app."
 // in the language the app shows under cx.
-func UpdateChannel(cx *core.Scope) string { return For(cx).UpdateChannel() }
+func UpdateChannel(cx *core.Scope) string { return textFor(cx, textUpdateChannel) }
 
 // UpdateChannel is the package's UpdateChannel in the language of msgs.
 func (msgs Messages) UpdateChannel() string { return msgs.text(textUpdateChannel) }
