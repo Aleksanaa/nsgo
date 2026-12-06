@@ -473,7 +473,7 @@ func TestSingleAxisScrollLocksCrossAxisContentSize(t *testing.T) {
 	}
 }
 
-func TestFixedHeightMultilineInputDoesNotOverflowParentScroll(t *testing.T) {
+func TestCappedMultilineInputDoesNotOverflowParentScroll(t *testing.T) {
 	h := newHost(t, Size{Width: 300, Height: 400}, func(cx *Scope) Node {
 		return Scroll{
 			TestID: "scroll",
@@ -483,7 +483,7 @@ func TestFixedHeightMultilineInputDoesNotOverflowParentScroll(t *testing.T) {
 					TestID:       "notes",
 					Multiline:    true,
 					DefaultValue: strings.Repeat("line\n", 30),
-					Style:        Style{Width: Pt(280), Height: Pt(80), Padding: All(8)},
+					Style:        Style{Width: Pt(280), MaxHeight: Pt(80), Padding: All(8)},
 				},
 			},
 		}
