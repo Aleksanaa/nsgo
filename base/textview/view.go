@@ -1129,7 +1129,7 @@ func (r *renderer) inlineImage(im Image, style func() core.Style, link func(core
 			press = r.imagePress(im)
 		}
 		if r.tv.RenderImage != nil {
-			return r.renderedImage(cx, im, press)
+			return r.renderedImage(cx, im, press, true)
 		}
 		natural := core.NewSignal(cx, core.Size{})
 		return core.Image{
@@ -1168,7 +1168,7 @@ func (r *renderer) image(cx *core.Scope, im Image, url string) core.Node {
 		press = r.press(url)
 	}
 	if r.tv.RenderImage != nil {
-		return r.renderedImage(cx, im, press)
+		return r.renderedImage(cx, im, press, false)
 	}
 	natural := core.NewSignal(cx, core.Size{})
 	return core.Image{
@@ -1218,9 +1218,14 @@ func (r *renderer) selectable(t core.Text) core.Text {
 }
 
 // renderedImage is the app's rendering of an image, which still presses
-// as the image and is named by its text, as NSH wraps it. Its child starts
-// rather than stretches: an attachment is measured in a content-sized space
-// much larger than the line, which is not the image's size.
-func (r *renderer) renderedImage(cx *core.Scope, im Image, press func(core.PressEvent)) core.Node {
-	return core.View{Label: im.Alt, Role: core.RoleImage, OnPress: press, Style: core.Style{AlignItems: core.AlignStart}, Children: []core.Node{r.tv.RenderImage(cx, im)}}
+// as the image and is named by its text, as NSH wraps it. In a line its
+// child starts rather than stretches: an attachment is measured in a
+// content-sized space much larger than the line, which is not the image's
+// size. As a block it stretches across the text.
+func (r *renderer) renderedImage(cx *core.Scope, im Image, press func(core.PressEvent), inline bool) core.Node {
+	var style core.Style
+	if inline {
+		style.AlignItems = core.AlignStart
+	}
+	return core.View{Label: im.Alt, Role: core.RoleImage, OnPress: press, Style: style, Children: []core.Node{r.tv.RenderImage(cx, im)}}
 }

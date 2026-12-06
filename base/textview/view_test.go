@@ -108,6 +108,21 @@ func TestRenderedInlineImageKeepsItsNaturalSize(t *testing.T) {
 	}
 }
 
+// A custom block image still stretches across the text, so a rendering with no width of its own fills it.
+func TestRenderedBlockImageStretchesAcrossTheText(t *testing.T) {
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.View{Style: core.Style{Width: core.Pt(320)}, Children: []core.Node{
+			textview.TextView{Markdown: "![x](https://x/y.png)", RenderImage: func(cx *core.Scope, im textview.Image) core.Node {
+				return core.View{TestID: "block-image", Style: core.Style{Height: core.Pt(40)}}
+			}},
+		}}
+	})
+	app.Settle()
+	if got, want := app.Find("id:block-image").Frame.Size, (core.Size{Width: 320, Height: 40}); got != want {
+		t.Fatalf("block image size = %v, want %v", got, want)
+	}
+}
+
 // A block growing as a reply streams in follows its text in place: its inline images, formulas and the caret keep their views as chunks arrive, those that arrive among them included, in a search too.
 func TestTextViewStreamKeepsAttachments(t *testing.T) {
 	for _, c := range []struct {
