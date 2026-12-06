@@ -40,9 +40,11 @@ type selection struct {
 	// handles are the start's and the end's, in the area; grab is where
 	// the finger holds the one it drags, dragging, from its caret's
 	// middle.
-	handles      [2]objc.ID
-	grab         driver.Point
-	dragging     driver.SelectionHandle
+	handles  [2]objc.ID
+	grab     driver.Point
+	dragging driver.SelectionHandle
+	// told, toldText, toldRanges and toldGeometry are the extent, the
+	// text, the per-text ranges and the geometry the area last reported.
 	told         driver.Bounds
 	toldText     string
 	toldRanges   []driver.SelectedRange

@@ -10,11 +10,9 @@ type TextSelection struct {
 	Markdown string
 	// HTML is the selection as HTML, preserving the block and inline structure of TextViews and styled texts in the area; empty without a selection.
 	HTML string
-	// Bounds is the box of the texts the selection touches, in the view: no Size without a selection. Ref.Bounds of the view gives the surface's.
+	// Bounds is the box of the selected characters' lines, in the view, as an Overlay's AnchorBounds takes it once moved into the surface by Ref.Bounds of the view: no Size without a selection. A platform that reports no Ranges gives the box of the texts the selection touches instead.
 	Bounds Bounds
-	// SelectionBounds is the tight bounding box of the selected character ranges, in the view, computed from each selected text's RangeRects; zero without laid-out ranges.
-	SelectionBounds Bounds
-	// FocusBounds is the zero-width, line-high caret rectangle at the selection's active focus endpoint, in the view; zero when the platform does not report a laid-out endpoint.
+	// FocusBounds is the zero-width, line-high caret where the selection ends as the user moved it, in the view: the end of a forward drag, the start of a backward one. It has no Size where the platform does not report it.
 	FocusBounds Bounds
 	// Ranges is what each text of the view has selected, in the view's document order: the UTF-16 offsets of each one's content it holds, with the text's Ref to tell texts of the same content apart. It is nil on a platform that does not report it; Text and Bounds alone then say only what a copy and a menu do.
 	Ranges []SelectedText
@@ -29,6 +27,7 @@ type SelectedText struct {
 	Start, End int
 }
 
+// selectionRangeBounds returns the box of the lines ranges select and the caret at focus, in area, from the texts' own layouts, for a platform that reports no SelectionGeometry.
 func (t *Tree) selectionRangeBounds(area *node, ranges []driver.SelectedRange, end driver.SelectedCaret) (Bounds, Bounds) {
 	if area == nil || len(ranges) == 0 {
 		return Bounds{}, Bounds{}

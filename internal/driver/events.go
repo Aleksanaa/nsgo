@@ -378,6 +378,7 @@ type EventMask uint64
 // Has reports whether m holds k.
 func (m EventMask) Has(k EventKind) bool { return m&(1<<k) != 0 }
 
+// SelectionGeometry is what a platform measures of a selection area's selection itself, in the area: Range the box of the selected lines and Focus the zero-width caret where the selection ends as the user moved it.
 type SelectionGeometry struct {
 	Range, Focus Bounds
 }
@@ -424,9 +425,12 @@ type Event struct {
 	// document order (EventSelectionChange), nil on a platform that
 	// does not report them.
 	Ranges []SelectedRange
-	// SelectionFocus is the active caret of EventSelectionChange, when known.
+	// SelectionFocus is where EventSelectionChange's selection ends as
+	// the user moved it, zero when the platform does not report it.
 	SelectionFocus SelectedCaret
-	// SelectionGeometry holds the native, area-local range and focus rectangles when supplied by the platform.
+	// SelectionGeometry is the selection's geometry as the platform
+	// measured it, nil to have the core measure it from Ranges and
+	// SelectionFocus.
 	SelectionGeometry *SelectionGeometry
 
 	// Repeat is whether EventKeyDown's key is a held key's auto-repeat.

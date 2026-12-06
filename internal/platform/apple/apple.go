@@ -244,6 +244,7 @@ func BoundsRect(bounds driver.Bounds) CGRect {
 	return Rect(float64(bounds.Origin.X), float64(bounds.Origin.Y), float64(bounds.Size.Width), float64(bounds.Size.Height))
 }
 
+// SelectionGeometry measures a selection area's selection in area, converting each text's range and caret rectangles from its native view, so zooms and transforms around the texts count; text returns a text's native view, layout and box in that view.
 func SelectionGeometry(area objc.ID, ranges []driver.SelectedRange, focus driver.SelectedCaret, text func(driver.NodeID) (objc.ID, *Layout, driver.Bounds)) driver.SelectionGeometry {
 	convert := func(native objc.ID, box, rect driver.Bounds) driver.Bounds {
 		rect.Origin.X += box.Origin.X
@@ -253,13 +254,17 @@ func SelectionGeometry(area objc.ID, ranges []driver.SelectedRange, focus driver
 	}
 	var geometry driver.SelectionGeometry
 	var boxes []driver.Bounds
+	measured := false
 	for _, r := range ranges {
 		native, layout, box := text(r.ID)
 		boxes = layout.RangeRects(r.Start, r.End, boxes[:0])
 		for _, rect := range boxes {
+			if rect.Size.Width <= 0 && rect.Size.Height <= 0 {
+				continue
+			}
 			b := convert(native, box, rect)
-			if geometry.Range == (driver.Bounds{}) {
-				geometry.Range = b
+			if !measured {
+				geometry.Range, measured = b, true
 				continue
 			}
 			a := geometry.Range

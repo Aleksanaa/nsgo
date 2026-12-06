@@ -73,7 +73,7 @@ Text follows the user's text size unless `NoFontScaling` is set; `MaxFontSizeMul
 
 ## Selection
 
-`SelectableOn` lets the user select and copy a text. A `View` with `Selectable` selects its texts together, like a web page. `OnTextSelection` reports the selection as text, Markdown and HTML.
+`SelectableOn` lets the user select and copy a text. A `View` with `Selectable` selects its texts together, like a web page. `OnTextSelection` reports the selection as text, Markdown and HTML, with `Bounds`, the box of its lines, and `FocusBounds`, the caret where the user's drag ended, both in the view: move them into the surface with the view's `Ref.Bounds` to anchor an `Overlay` beside the selection.
 
 `cx.MeasureText` measures a string in a font.
 

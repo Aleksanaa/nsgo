@@ -607,7 +607,7 @@ func TestLongPressSelectsText(t *testing.T) {
 	app.LongPress("text:In an area")
 }
 
-// SelectText reports the texts its box overlaps, whole, as a copy gives them, with the box; no Size clears both.
+// SelectText reports the texts its box overlaps, whole, as a copy gives them, with the box of their lines; no Size clears both.
 func TestSelectableTextReportsItsSelectedString(t *testing.T) {
 	var got []core.TextSelection
 	app := Start(t, func(cx *core.Scope) core.Node {
@@ -631,7 +631,7 @@ func TestSelectableTextReportsItsSelectedString(t *testing.T) {
 	}
 	for _, s := range steps {
 		app.SelectText("id:area", s.box)
-		if last := got[len(got)-1]; last.Text != s.want || last.Bounds != s.box {
+		if last := got[len(got)-1]; last.Text != s.want || (last.Bounds.Size.Height > 0) != (s.want != "") {
 			t.Errorf("SelectText(%v) reported %+v, want %q", s.box, last, s.want)
 		}
 	}
@@ -697,9 +697,11 @@ func TestSelectableAreaClipboardAndFormats(t *testing.T) {
 	}
 }
 
-// SelectionBounds reports the tight glyph box of the selected range rather than the whole text frame.
-func TestSelectableAreaSelectionBounds(t *testing.T) {
+// A selection's Bounds is the box of the selected lines, not of the texts it touches, and FocusBounds the caret where it ends as the user moved it.
+func TestSelectableAreaBoundsAndFocus(t *testing.T) {
+	const line = "Prefix words followed by target phrase and trailing words"
 	var sel core.TextSelection
+	var text core.Ref
 	app := Start(t, func(cx *core.Scope) core.Node {
 		return core.View{
 			TestID:          "area",
@@ -707,67 +709,59 @@ func TestSelectableAreaSelectionBounds(t *testing.T) {
 			OnTextSelection: func(s core.TextSelection) { sel = s },
 			Style:           core.Style{Width: core.Pt(400)},
 			Children: []core.Node{
-				core.Text{
-					Content: "Prefix words followed by target phrase and trailing words",
-					Style:   core.Style{Width: core.Pt(400)},
-				},
-				core.Text{
-					Content: "Next paragraph",
-				},
+				core.Text{Ref: &text, Content: line, Style: core.Style{Width: core.Pt(400)}},
+				core.Text{Content: "Next paragraph"},
 			},
 		}
 	})
-	app.SelectTextRange("id:area", "text:Prefix words followed by target phrase and trailing words", 25, "text:Prefix words followed by target phrase and trailing words", 38)
+	frame, _ := text.Bounds()
+	app.SelectTextRange("id:area", "text:"+line, 25, "text:"+line, 38)
 	if sel.Text != "target phrase" {
 		t.Fatalf("sel.Text = %q, want %q", sel.Text, "target phrase")
 	}
-	if sel.SelectionBounds.Size.Width <= 0 || sel.SelectionBounds.Size.Height <= 0 {
-		t.Fatalf("SelectionBounds = %+v, want non-empty tight box", sel.SelectionBounds)
-	}
-	if sel.SelectionBounds.Origin.X <= sel.Bounds.Origin.X {
-		t.Errorf("SelectionBounds.Origin.X = %v, want > Bounds.Origin.X (%v)", sel.SelectionBounds.Origin.X, sel.Bounds.Origin.X)
-	}
-	if sel.SelectionBounds.Size.Width >= sel.Bounds.Size.Width {
-		t.Errorf("SelectionBounds.Size.Width = %v, want < full text Bounds.Size.Width (%v)", sel.SelectionBounds.Size.Width, sel.Bounds.Size.Width)
+	if sel.Bounds.Size.Width <= 0 || sel.Bounds.Size.Height <= 0 || sel.Bounds.Origin.X <= 0 || sel.Bounds.Size.Width >= frame.Size.Width {
+		t.Fatalf("Bounds = %+v, want the selected words' box inside the text's %+v", sel.Bounds, frame)
 	}
 	if sel.FocusBounds.Size.Width != 0 || sel.FocusBounds.Size.Height <= 0 {
-		t.Fatalf("forward FocusBounds = %+v, want zero-width line-high caret", sel.FocusBounds)
+		t.Fatalf("forward FocusBounds = %+v, want a zero-width line-high caret", sel.FocusBounds)
 	}
-	if wantX := sel.SelectionBounds.Origin.X + sel.SelectionBounds.Size.Width; sel.FocusBounds.Origin.X != wantX {
-		t.Errorf("forward FocusBounds.Origin.X = %v, want selection right edge %v", sel.FocusBounds.Origin.X, wantX)
+	if wantX := sel.Bounds.Origin.X + sel.Bounds.Size.Width; sel.FocusBounds.Origin.X != wantX {
+		t.Errorf("forward FocusBounds.Origin.X = %v, want the selection's right edge %v", sel.FocusBounds.Origin.X, wantX)
 	}
-	// Reverse selection places FocusBounds on the left (focus) end.
-	app.SelectTextRange("id:area", "text:Prefix words followed by target phrase and trailing words", 38, "text:Prefix words followed by target phrase and trailing words", 25)
-	if sel.FocusBounds.Origin.X != sel.SelectionBounds.Origin.X {
-		t.Errorf("reverse FocusBounds.Origin.X = %v, want selection left edge %v", sel.FocusBounds.Origin.X, sel.SelectionBounds.Origin.X)
+	app.SelectTextRange("id:area", "text:"+line, 38, "text:"+line, 25)
+	if sel.FocusBounds.Origin.X != sel.Bounds.Origin.X {
+		t.Errorf("backward FocusBounds.Origin.X = %v, want the selection's left edge %v", sel.FocusBounds.Origin.X, sel.Bounds.Origin.X)
 	}
-	app.SelectTextRange("id:area", "text:Prefix words followed by target phrase and trailing words", 25, "text:Next paragraph", 0)
-	if len(sel.Ranges) != 1 || sel.FocusBounds.Origin.Y < sel.SelectionBounds.Origin.Y+sel.SelectionBounds.Size.Height {
-		t.Fatalf("focus at the start of the next text = %+v, selected glyphs = %+v, ranges = %v", sel.FocusBounds, sel.SelectionBounds, sel.Ranges)
+	app.SelectTextRange("id:area", "text:"+line, 25, "text:Next paragraph", 0)
+	if len(sel.Ranges) != 1 || sel.FocusBounds.Origin.Y < sel.Bounds.Origin.Y+sel.Bounds.Size.Height {
+		t.Fatalf("focus at the start of the next text = %+v, selected lines = %+v, ranges = %v", sel.FocusBounds, sel.Bounds, sel.Ranges)
 	}
 	app.Key("Escape")
-	if sel.SelectionBounds != (core.Bounds{}) || sel.FocusBounds != (core.Bounds{}) {
-		t.Errorf("cleared bounds = (%+v, %+v), want zero", sel.SelectionBounds, sel.FocusBounds)
+	if sel.Bounds != (core.Bounds{}) || sel.FocusBounds != (core.Bounds{}) {
+		t.Errorf("cleared bounds = (%+v, %+v), want zero", sel.Bounds, sel.FocusBounds)
 	}
 }
 
 // An app looks up what the user selected in the system's dictionary, at the selection's box in the surface; a platform without the panel shows none.
 func TestLookUpTheSelection(t *testing.T) {
 	for _, can := range []bool{true, false} {
-		var area core.Ref
+		var area, word core.Ref
 		var selected core.TextSelection
 		var shown bool
 		app := Start(t, func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Padding: core.Edges{Top: 40, Left: 10}}, Children: []core.Node{
 				core.View{TestID: "area", Ref: &area, Selectable: true, OnTextSelection: func(s core.TextSelection) { selected = s }, Children: []core.Node{
-					core.Text{Content: "word"},
+					core.Text{Ref: &word, Content: "word"},
 				}},
 				core.View{TestID: "look-up", Style: core.Style{Height: core.Pt(20)}, OnPress: func(core.PressEvent) { shown = desktop.LookUp(cx, selected.Text, &area, selected.Bounds) }},
 			}}
 		}, Environment(driver.Environment{OS: driver.OSMacOS, Idiom: driver.IdiomDesktop, CanLookUp: can}))
 		app.SelectText("id:area", core.Bounds{Origin: core.Point{X: 2, Y: 1}, Size: core.Size{Width: 20, Height: 10}})
 		app.Press("id:look-up")
-		want := []LookUp{{Text: "word", At: core.Bounds{Origin: core.Point{X: 12, Y: 41}, Size: core.Size{Width: 20, Height: 10}}}}
+		at, _ := word.Bounds()
+		line := word.TextRangeBoxes(0, 4)[0]
+		at = core.Bounds{Origin: core.Point{X: at.Origin.X + line.Origin.X, Y: at.Origin.Y + line.Origin.Y}, Size: line.Size}
+		want := []LookUp{{Text: "word", At: at}}
 		if !can {
 			want = nil
 		}

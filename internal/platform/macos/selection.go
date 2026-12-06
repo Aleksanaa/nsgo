@@ -39,7 +39,9 @@ type selection struct {
 	press          *view
 	from           apple.CGPoint
 	// at is where the drag is, in the window.
-	at           apple.CGPoint
+	at apple.CGPoint
+	// told, toldText, toldRanges and toldGeometry are the extent, the
+	// text, the per-text ranges and the geometry the area last reported.
 	told         driver.Bounds
 	toldText     string
 	toldRanges   []driver.SelectedRange
