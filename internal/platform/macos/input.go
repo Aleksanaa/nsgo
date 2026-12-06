@@ -6,7 +6,6 @@ import (
 	"runtime"
 	"slices"
 	"sync"
-	"time"
 	"unsafe"
 
 	"github.com/ebitengine/purego/objc"
@@ -14,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 	"github.com/nsgo-dev/nsgo/internal/platform/field"
+	"github.com/nsgo-dev/nsgo/internal/platform/scrollbar"
 )
 
 // Text inputs follow NSH's: a borderless NSTextField (NSSecureTextField
@@ -1607,18 +1607,14 @@ func (v *view) scrollInputTo(p driver.Point, animated bool) {
 	}
 }
 
-// inputScrollAnimation is how long a multiline input takes to scroll to an
-// offset the app asks for animated, as the app's scroll views do.
-const inputScrollAnimation = 300 * time.Millisecond
-
-// animateClipScroll moves clip's bounds origin to y over inputScrollAnimation,
-// where scrollToPoint: moves it at once. AppKit eases the content there and
-// reports the bounds change as it goes.
+// animateClipScroll moves clip's bounds origin to y over scrollbar.Animation,
+// as the app's scroll views take, where scrollToPoint: moves it at once.
+// AppKit eases the content there and reports the bounds change as it goes.
 func animateClipScroll(clip objc.ID, y float64) {
 	context := objc.ID(apple.Class("NSAnimationContext"))
 	context.Send(sel("beginGrouping"))
 	if ctx := context.Send(sel("currentContext")); ctx != 0 {
-		ctx.Send(sel("setDuration:"), inputScrollAnimation.Seconds())
+		ctx.Send(sel("setDuration:"), scrollbar.Animation.Seconds())
 	}
 	clip.Send(sel("animator")).Send(sel("setBoundsOrigin:"), apple.CGPoint{X: 0, Y: y})
 	context.Send(sel("endGrouping"))
