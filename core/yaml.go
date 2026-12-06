@@ -11,10 +11,10 @@ import (
 
 // parseYAML reads the YAML a theme or a Tailwind file writes (or JSON)
 // into plain Go values: map[string]any, []any, string, int, float64,
-// bool, or nil. It reads block and flow mappings, sequences of scalars and
-// of flow collections, quoted and plain scalars, and inline comments. It
-// does not read a block sequence whose items are mappings, a block scalar,
-// or a plain scalar over lines.
+// bool, or nil. It reads block and flow mappings and sequences, quoted and
+// plain scalars, and comments. It does not read a mapping or sequence on
+// the same line as its '-', a block scalar, or a plain scalar over lines,
+// and reads anchors, aliases and tags as plain strings.
 // It avoids go.yaml.in/yaml/v3 (whose init pulls regexp into every app)
 // and has no package initializer, so apps that never call ParseTheme or
 // ParseTailwind link none of it.
