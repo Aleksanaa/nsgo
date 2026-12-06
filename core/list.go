@@ -30,6 +30,10 @@ type List struct {
 	Row func(cx *Scope, row ListRow) Node
 	// EstimatedSize is a row's expected size along the list; 50 when 0.
 	EstimatedSize Points
+	// MaxCells bounds the spare cells a list keeps for reuse; beyond it
+	// the oldest are disposed with their content, freeing what they hold,
+	// such as decoded images. 0 keeps every spare cell.
+	MaxCells int
 	// NumColumns lays that many rows side by side across the list, each
 	// line of rows as long as its longest.
 	NumColumns    int
@@ -805,6 +809,23 @@ func (t *Tree) updateList(v *node) bool {
 	}
 	t.loadMore(ln, v)
 	t.reportViewable(ln)
+
+	if maxSpare := ln.spec.MaxCells; maxSpare > 0 && len(ln.free) > maxSpare {
+		for len(ln.free) > maxSpare {
+			c := ln.free[0]
+			ln.free = ln.free[1:]
+			t.restick(ln, c, false)
+			t.discard(c.node)
+			c.scope.Dispose()
+		}
+		kept := ln.cells.children[:0]
+		for _, child := range ln.cells.children {
+			if !child.deleted {
+				kept = append(kept, child)
+			}
+		}
+		t.setChildren(ln.cells, kept)
+	}
 
 	// Spare cells hide until a row needs them.
 	for _, c := range ln.free {

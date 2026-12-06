@@ -123,6 +123,7 @@ type request struct {
 	scale    float64 // the image's pixels per point at its natural size
 	blur     float64 // points
 	sampling driver.ImageSampling
+	cap      int  // MaxPixels cap, 0 for none
 	still    bool // decode only the first frame
 }
 
@@ -147,14 +148,20 @@ func (r request) pointsPerPixel(w, h float64) float64 {
 // maxPixels returns the longer side to decode a w×h image at so it stays
 // sharp in the view, or 0 to decode all of it.
 func (r request) maxPixels(w, h float64) float64 {
-	ppp := r.pointsPerPixel(w, h)
-	if r.sampling == driver.ImageSamplingNearest || ppp == 0 {
+	long := max(w, h)
+	if r.sampling == driver.ImageSamplingNearest || long <= 0 {
 		return 0
 	}
-	if m := math.Ceil(max(w, h) * ppp * r.ratio); m < max(w, h) {
-		return m
+	m := 0.0
+	if ppp := r.pointsPerPixel(w, h); ppp != 0 {
+		if v := math.Ceil(long * ppp * r.ratio); v < long {
+			m = v
+		}
 	}
-	return 0
+	if cap := float64(r.cap); cap > 0 && cap < long && (m == 0 || cap < m) {
+		return cap
+	}
+	return m
 }
 
 // decoded is a CGImage ImageIO decoded, released by its holder, and the
@@ -549,6 +556,8 @@ func (iv *ImageView) Configure(c *driver.ImageConfig) {
 		iv.pending, iv.quiet = true, iv.source
 	} else if old.ResizeMode != c.ResizeMode && iv.source && iv.reduced {
 		iv.pending, iv.quiet = true, true // the mode may show more pixels
+	} else if old.MaxPixels != c.MaxPixels && iv.source {
+		iv.pending, iv.quiet = true, true
 	}
 	iv.render(0)
 }
@@ -578,12 +587,13 @@ func (iv *ImageView) setCorners() {
 }
 
 // Layout fits the image to the view's new size, decoding the source
-// again when the view outgrows the size it was decoded at.
+// again when the view outgrows or shrinks well below the size it was
+// decoded at.
 func (iv *ImageView) Layout(size CGSize) {
 	iv.bounds = size
 	iv.setCorners()
 	iv.render(0)
-	if !iv.source || !iv.reduced || iv.pending {
+	if !iv.source || iv.pending {
 		return
 	}
 	r, w, h := iv.request(iv.ratio), iv.shown.width, iv.shown.height
@@ -592,14 +602,15 @@ func (iv *ImageView) Layout(size CGSize) {
 	}
 	// maxPixels is 0 when the view needs all of the source.
 	have := max(float64(cgImageGetWidth(iv.image)), float64(cgImageGetHeight(iv.image)))
-	if m := r.maxPixels(w, h); m == 0 || m > have*1.25 {
+	m := r.maxPixels(w, h)
+	if (iv.reduced && (m == 0 || m > have*1.25)) || (m > 0 && m <= have*0.75) {
 		iv.pending, iv.quiet = true, true
 	}
 }
 
 func (iv *ImageView) request(ratio float64) request {
 	return request{mode: iv.config.ResizeMode, view: iv.bounds, ratio: ratio,
-		scale: uriScale(iv.config.Source.URI), blur: float64(iv.config.BlurRadius), sampling: iv.config.Sampling}
+		scale: uriScale(iv.config.Source.URI), blur: float64(iv.config.BlurRadius), sampling: iv.config.Sampling, cap: iv.config.MaxPixels}
 }
 
 // Start loads what Configure or Layout changed, for a screen of ratio
