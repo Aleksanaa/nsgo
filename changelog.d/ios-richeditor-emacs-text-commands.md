@@ -1,3 +1,3 @@
 ### Added
 
-- Forward iOS/iPadOS external hardware keyboard Emacs Control chords as `EventTextCommand` from inputs with `OnTextCommand` set, enabling Cocoa Emacs shortcuts in `base/richeditor` (#3250 by @iFwu).
+- Follow Control and Emacs keys from an iPad's or iPhone's hardware keyboard in `base/richeditor`, which `Input.OnTextCommand` now reports on iOS as on macOS (#3250 by @iFwu).
