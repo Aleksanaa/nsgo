@@ -681,7 +681,7 @@ func (f *frameRun) staging(data []byte) objc.ID {
 	return b
 }
 
-// run executes one frame: its resource operations, then its copies, then its passes, then presents the surface.
+// run executes one frame: its resource operations, then its copies and passes in recorded encoder order, then presents the surface.
 func (r *gpuRender) run(frame driver.GPUFrame) {
 	r.mu.Lock()
 	width, height := r.width, r.height
@@ -691,13 +691,18 @@ func (r *gpuRender) run(frame driver.GPUFrame) {
 	for i := range frame.Ops {
 		r.op(f, &frame.Ops[i])
 	}
-	for i := range frame.Copies {
-		r.copyOp(f, &frame.Copies[i])
+	copyIdx := 0
+	for passIdx := range frame.Passes {
+		for ; copyIdx < len(frame.Copies) && frame.Copies[copyIdx].PassIndex <= passIdx; copyIdx++ {
+			r.copyOp(f, &frame.Copies[copyIdx])
+		}
+		f.endBlit()
+		r.pass(f, &frame.Passes[passIdx])
+	}
+	for ; copyIdx < len(frame.Copies); copyIdx++ {
+		r.copyOp(f, &frame.Copies[copyIdx])
 	}
 	f.endBlit()
-	for i := range frame.Passes {
-		r.pass(f, &frame.Passes[i])
-	}
 	if frame.Present && len(frame.Passes) > 0 && r.surface != nil && r.layer != 0 {
 		r.present(f)
 	}

@@ -293,7 +293,7 @@ func (b *Backend) ensureDrawFBO() js.Value {
 	return b.drawFBO
 }
 
-// Submit runs frame: its resource operations, copies, passes and readbacks.
+// Submit runs frame: its resource operations, copies and passes in recorded encoder order, and readbacks.
 func (b *Backend) Submit(frame driver.GPUFrame) {
 	if b.destroyed || !b.gl.Truthy() {
 		return
@@ -306,11 +306,15 @@ func (b *Backend) Submit(frame driver.GPUFrame) {
 		}
 		b.execOp(op)
 	}
-	for _, cp := range frame.Copies {
-		b.execCopy(cp)
-	}
-	for _, pass := range frame.Passes {
+	copyIdx := 0
+	for passIdx, pass := range frame.Passes {
+		for ; copyIdx < len(frame.Copies) && frame.Copies[copyIdx].PassIndex <= passIdx; copyIdx++ {
+			b.execCopy(frame.Copies[copyIdx])
+		}
 		b.execPass(pass)
+	}
+	for ; copyIdx < len(frame.Copies); copyIdx++ {
+		b.execCopy(frame.Copies[copyIdx])
 	}
 	for _, rb := range readbacks {
 		b.execReadTexture(rb)
@@ -742,6 +746,7 @@ func (b *Backend) execCopy(cp driver.GPUCopyOp) {
 		}
 		rfbo := b.ensureReadFBO()
 		dfbo := b.ensureDrawFBO()
+		gl.Call("disable", int(glScissorTest))
 		gl.Call("bindFramebuffer", int(glReadFramebuffer), rfbo)
 		gl.Call("bindFramebuffer", int(glDrawFramebuffer), dfbo)
 		layers := max(cp.Layers, 1)

@@ -1507,8 +1507,8 @@ func (c *d3dGPUController) Submit(frame driver.GPUFrame) (drewSwap bool) {
 	held := c.acquireExternal(frame)
 	defer func() { c.releaseExternal(held) }()
 
-	// Phase 2: copies.
-	for _, cp := range frame.Copies {
+	// Phase 2: copies and render passes interleaved in recorded encoder order.
+	runCopy := func(cp driver.GPUCopyOp) bool {
 		hr, err := c.ops.ExecuteCopy(cp, lookup)
 		if err != nil {
 			if c.checkDeviceLost(hr, err.Error()) {
@@ -1517,10 +1517,15 @@ func (c *d3dGPUController) Submit(frame driver.GPUFrame) (drewSwap bool) {
 			}
 			c.emitError(driver.GPUErrorFailed, err.Error())
 		}
+		return true
 	}
-
-	// Phase 3: render passes.
-	for _, pass := range frame.Passes {
+	copyIdx := 0
+	for passIdx, pass := range frame.Passes {
+		for ; copyIdx < len(frame.Copies) && frame.Copies[copyIdx].PassIndex <= passIdx; copyIdx++ {
+			if !runCopy(frame.Copies[copyIdx]) {
+				return false
+			}
+		}
 		sw, hr, err := c.ops.ExecutePass(pass, c.swap, c.pw, c.ph, lookup)
 		if sw {
 			drewSwap = true
@@ -1531,6 +1536,11 @@ func (c *d3dGPUController) Submit(frame driver.GPUFrame) (drewSwap bool) {
 				return false
 			}
 			c.emitError(driver.GPUErrorFailed, err.Error())
+		}
+	}
+	for ; copyIdx < len(frame.Copies); copyIdx++ {
+		if !runCopy(frame.Copies[copyIdx]) {
+			return false
 		}
 	}
 

@@ -465,7 +465,7 @@ func (c *glGPUContext) destroyAll() {
 	c.lastOffscreenColors = 0
 }
 
-// executeFrame runs one submitted driver.GPUFrame against the active GL context: non-readback resource ops -> copy ops -> render passes -> readbacks.
+// executeFrame runs one submitted driver.GPUFrame against the active GL context: non-readback resource ops -> interleaved copy ops and render passes in recorded order -> readbacks.
 func (c *glGPUContext) executeFrame(frame driver.GPUFrame, defaultFBO uint32, surfaceW, surfaceH int32) ([]glGPUReadback, []glGPUError) {
 	var (
 		readbacks   []glGPUReadback
@@ -481,13 +481,19 @@ func (c *glGPUContext) executeFrame(frame driver.GPUFrame, defaultFBO uint32, su
 			errs = append(errs, *err)
 		}
 	}
-	for _, cp := range frame.Copies {
-		if err := c.execCopy(cp, defaultFBO); err != nil {
+	copyIdx := 0
+	for passIdx, pass := range frame.Passes {
+		for ; copyIdx < len(frame.Copies) && frame.Copies[copyIdx].PassIndex <= passIdx; copyIdx++ {
+			if err := c.execCopy(frame.Copies[copyIdx], defaultFBO); err != nil {
+				errs = append(errs, *err)
+			}
+		}
+		if err := c.execPass(pass, defaultFBO, surfaceW, surfaceH); err != nil {
 			errs = append(errs, *err)
 		}
 	}
-	for _, pass := range frame.Passes {
-		if err := c.execPass(pass, defaultFBO, surfaceW, surfaceH); err != nil {
+	for ; copyIdx < len(frame.Copies); copyIdx++ {
+		if err := c.execCopy(frame.Copies[copyIdx], defaultFBO); err != nil {
 			errs = append(errs, *err)
 		}
 	}
@@ -1250,6 +1256,7 @@ func (c *glGPUContext) execCopy(op driver.GPUCopyOp, defaultFBO uint32) *glGPUEr
 		}
 		rFBO := c.ensureFBO(&c.readFBO)
 		dFBO := c.ensureFBO(&c.drawFBO)
+		c.gl.Disable(gpuGLScissorTest)
 		c.gl.BindFramebuffer(gpuGLReadFramebuffer, rFBO)
 		c.gl.BindFramebuffer(gpuGLDrawFramebuffer, dFBO)
 		layers := max(op.Layers, 1)

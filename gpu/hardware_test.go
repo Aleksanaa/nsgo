@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/gpu"
@@ -310,5 +311,292 @@ func BenchmarkHardwareRendererComposite(b *testing.B) {
 	}
 	if err := r.LastError(); err != nil {
 		b.Fatal(err)
+	}
+}
+
+func checkCopyOrderOnDevice(t *testing.T, dev *gpu.Device, wait func()) {
+	t.Helper()
+	const size = 8
+	c := newCompositor(t, dev, size, size)
+
+	readPixel := func(tex *gpu.Texture, x, y int) color.RGBA {
+		t.Helper()
+		var (
+			px  []byte
+			err error
+		)
+		dev.ReadTexture(tex, gpu.TextureRegion{}, func(rgba []byte, e error) { px, err = rgba, e })
+		wait()
+		if err != nil {
+			t.Fatalf("ReadTexture: %v", err)
+		}
+		if len(px) < ((y*size)+x+1)*4 {
+			t.Fatalf("ReadTexture returned %d bytes", len(px))
+		}
+		i := (y*size + x) * 4
+		return color.RGBA{px[i], px[i+1], px[i+2], px[i+3]}
+	}
+	assertNear := func(name string, got, want color.RGBA) {
+		t.Helper()
+		near := func(a, b uint8) bool { return a-b <= 2 || b-a <= 2 }
+		if !near(got.R, want.R) || !near(got.G, want.G) || !near(got.B, want.B) || !near(got.A, want.A) {
+			t.Errorf("%s = %v, want %v", name, got, want)
+		}
+	}
+	newTex := func(usage gpu.TextureUsage) *gpu.Texture {
+		t.Helper()
+		tex, err := dev.CreateTexture(nil, gpu.TextureDesc{
+			Width:  size,
+			Height: size,
+			Format: gpu.FormatRGBA8Unorm,
+			Usage:  usage,
+		})
+		if err != nil {
+			t.Fatalf("CreateTexture: %v", err)
+		}
+		return tex
+	}
+	layerData := func(r, g, b, a float32) []byte {
+		return packFloat32s(
+			2, 0, 0, 2,
+			-1, -1, 0, 0,
+			r, g, b, a,
+		)
+	}
+	bindTexWithBuf := func(tex *gpu.Texture, buf *gpu.Buffer) *gpu.BindGroup {
+		t.Helper()
+		bg, err := dev.CreateBindGroup(nil, c.layout, []gpu.BindGroupEntry{
+			{Binding: 0, Buffer: buf},
+			{Binding: 1, Texture: tex},
+			{Binding: 2, Sampler: c.samp},
+		})
+		if err != nil {
+			t.Fatalf("CreateBindGroup: %v", err)
+		}
+		return bg
+	}
+	halfRedUniform, err := dev.CreateBuffer(nil, gpu.BufferDesc{Usage: gpu.UsageUniform, Data: layerData(0.5, 1, 1, 1)})
+	if err != nil {
+		t.Fatalf("CreateBuffer halfRedUniform: %v", err)
+	}
+	identityUniform, err := dev.CreateBuffer(nil, gpu.BufferDesc{Usage: gpu.UsageUniform, Data: layerData(1, 1, 1, 1)})
+	if err != nil {
+		t.Fatalf("CreateBuffer identityUniform: %v", err)
+	}
+
+	// 1. Single Encoder: Pass 1 (with small scissor) -> CopyTextureToTexture -> Pass 2 (samples snapshot) -> trailing CopyTextureToTexture.
+	t.Run("EncoderPassCopyPassFinalCopy", func(t *testing.T) {
+		colorTex := newTex(gpu.TextureRenderAttachment | gpu.TextureCopySrc | gpu.TextureSampled)
+		snapshotTex := newTex(gpu.TextureCopyDst | gpu.TextureSampled)
+		outTex := newTex(gpu.TextureRenderAttachment | gpu.TextureCopySrc | gpu.TextureSampled)
+		finalCopyTex := newTex(gpu.TextureCopyDst | gpu.TextureSampled)
+		bgSnap := bindTexWithBuf(snapshotTex, halfRedUniform)
+
+		enc := dev.BeginEncoder()
+		p1 := enc.BeginRenderPass(gpu.RenderPassDesc{
+			ColorAttachments: []gpu.ColorAttachment{{
+				Texture:    colorTex,
+				LoadOp:     gpu.LoadClear,
+				StoreOp:    gpu.StoreStore,
+				ClearColor: core.RGB(0xff0000),
+			}},
+		})
+		// Leave a small scissor active at the end of Pass 1 to ensure CopyTextureToTexture is never scissor-clipped.
+		p1.SetScissor(0, 0, 2, 2)
+		p1.End()
+
+		enc.CopyTextureToTexture(gpu.TextureCopy{Texture: colorTex}, gpu.TextureCopy{Texture: snapshotTex}, size, size, 1)
+
+		p2 := enc.BeginRenderPass(gpu.RenderPassDesc{
+			ColorAttachments: []gpu.ColorAttachment{{
+				Texture: outTex,
+				LoadOp:  gpu.LoadClear,
+				StoreOp: gpu.StoreStore,
+			}},
+		})
+		p2.SetPipeline(c.pipe)
+		p2.SetVertexBuffer(0, c.quad, 0)
+		p2.SetBindGroup(0, bgSnap)
+		p2.Draw(6, 0)
+		p2.End()
+
+		enc.CopyTextureToTexture(gpu.TextureCopy{Texture: outTex}, gpu.TextureCopy{Texture: finalCopyTex}, size, size, 1)
+		dev.Submit(enc.Finish())
+
+		assertNear("snapshotTex(5,5)", readPixel(snapshotTex, 5, 5), color.RGBA{255, 0, 0, 255})
+		assertNear("outTex(5,5)", readPixel(outTex, 5, 5), color.RGBA{128, 0, 0, 255})
+		assertNear("finalCopyTex(5,5)", readPixel(finalCopyTex, 5, 5), color.RGBA{128, 0, 0, 255})
+	})
+
+	// 2. Single Frame: Pass 1 -> Frame.CopyTextureToTexture -> Pass 2 -> trailing Frame.CopyTextureToTexture.
+	t.Run("FramePassCopyPassFinalCopy", func(t *testing.T) {
+		colorTex := newTex(gpu.TextureRenderAttachment | gpu.TextureCopySrc | gpu.TextureSampled)
+		snapshotTex := newTex(gpu.TextureCopyDst | gpu.TextureSampled)
+		outTex := newTex(gpu.TextureRenderAttachment | gpu.TextureCopySrc | gpu.TextureSampled)
+		finalCopyTex := newTex(gpu.TextureCopyDst | gpu.TextureSampled)
+		bgSnap := bindTexWithBuf(snapshotTex, halfRedUniform)
+
+		f := dev.BeginFrame(time.Now())
+		p1 := f.BeginRenderPass(gpu.RenderPassDesc{
+			ColorAttachments: []gpu.ColorAttachment{{
+				Texture:    colorTex,
+				LoadOp:     gpu.LoadClear,
+				StoreOp:    gpu.StoreStore,
+				ClearColor: core.RGB(0xff0000),
+			}},
+		})
+		p1.End()
+		f.CopyTextureToTexture(gpu.TextureCopy{Texture: colorTex}, gpu.TextureCopy{Texture: snapshotTex}, size, size, 1)
+
+		p2 := f.BeginRenderPass(gpu.RenderPassDesc{
+			ColorAttachments: []gpu.ColorAttachment{{
+				Texture: outTex,
+				LoadOp:  gpu.LoadClear,
+				StoreOp: gpu.StoreStore,
+			}},
+		})
+		p2.SetPipeline(c.pipe)
+		p2.SetVertexBuffer(0, c.quad, 0)
+		p2.SetBindGroup(0, bgSnap)
+		p2.Draw(6, 0)
+		p2.End()
+		f.CopyTextureToTexture(gpu.TextureCopy{Texture: outTex}, gpu.TextureCopy{Texture: finalCopyTex}, size, size, 1)
+		dev.EndFrame(f)
+
+		assertNear("frame snapshotTex", readPixel(snapshotTex, 4, 4), color.RGBA{255, 0, 0, 255})
+		assertNear("frame outTex", readPixel(outTex, 4, 4), color.RGBA{128, 0, 0, 255})
+		assertNear("frame finalCopyTex", readPixel(finalCopyTex, 4, 4), color.RGBA{128, 0, 0, 255})
+	})
+
+	// 3. Buffer copies before, between, and after passes (CopyBufferToTexture + CopyBufferToBuffer).
+	t.Run("BufferCopiesBeforeBetweenAfterPasses", func(t *testing.T) {
+		whitePixels := make([]byte, size*size*4)
+		for i := range whitePixels {
+			whitePixels[i] = 255
+		}
+		whiteBuf, err := dev.CreateBuffer(nil, gpu.BufferDesc{Usage: gpu.UsageCopySrc, Data: whitePixels})
+		if err != nil {
+			t.Fatalf("CreateBuffer whiteBuf: %v", err)
+		}
+		whiteTex := newTex(gpu.TextureCopyDst | gpu.TextureSampled)
+		greenData := layerData(0, 1, 0, 1)
+		blueData := layerData(0, 0, 1, 1)
+		greenSrc, err := dev.CreateBuffer(nil, gpu.BufferDesc{Usage: gpu.UsageUniform | gpu.UsageCopySrc, Data: greenData})
+		if err != nil {
+			t.Fatalf("CreateBuffer greenSrc: %v", err)
+		}
+		blueSrc, err := dev.CreateBuffer(nil, gpu.BufferDesc{Usage: gpu.UsageUniform | gpu.UsageCopySrc, Data: blueData})
+		if err != nil {
+			t.Fatalf("CreateBuffer blueSrc: %v", err)
+		}
+		dynUniform, err := dev.CreateBuffer(nil, gpu.BufferDesc{Usage: gpu.UsageUniform | gpu.UsageCopyDst | gpu.UsageCopySrc, Size: uint64(len(greenData))})
+		if err != nil {
+			t.Fatalf("CreateBuffer dynUniform: %v", err)
+		}
+		trailingUniform, err := dev.CreateBuffer(nil, gpu.BufferDesc{Usage: gpu.UsageUniform | gpu.UsageCopyDst, Size: uint64(len(greenData))})
+		if err != nil {
+			t.Fatalf("CreateBuffer trailingUniform: %v", err)
+		}
+		outA := newTex(gpu.TextureRenderAttachment | gpu.TextureCopySrc | gpu.TextureSampled)
+		outB := newTex(gpu.TextureRenderAttachment | gpu.TextureCopySrc | gpu.TextureSampled)
+		outC := newTex(gpu.TextureRenderAttachment | gpu.TextureCopySrc | gpu.TextureSampled)
+		bgDyn := bindTexWithBuf(whiteTex, dynUniform)
+		bgTrailing := bindTexWithBuf(whiteTex, trailingUniform)
+
+		enc := dev.BeginEncoder()
+		enc.CopyBufferToTexture(gpu.BufferCopy{Buffer: whiteBuf, Layout: gpu.DataLayout{BytesPerRow: size * 4, RowsPerImage: size}}, gpu.TextureCopy{Texture: whiteTex}, size, size, 1)
+		enc.CopyBufferToBuffer(greenSrc, 0, dynUniform, 0, uint64(len(greenData)))
+
+		p0 := enc.BeginRenderPass(gpu.RenderPassDesc{
+			ColorAttachments: []gpu.ColorAttachment{{Texture: outA, LoadOp: gpu.LoadClear, StoreOp: gpu.StoreStore}},
+		})
+		p0.SetPipeline(c.pipe)
+		p0.SetVertexBuffer(0, c.quad, 0)
+		p0.SetBindGroup(0, bgDyn)
+		p0.Draw(6, 0)
+		p0.End()
+
+		enc.CopyBufferToBuffer(blueSrc, 0, dynUniform, 0, uint64(len(blueData)))
+
+		p1 := enc.BeginRenderPass(gpu.RenderPassDesc{
+			ColorAttachments: []gpu.ColorAttachment{{Texture: outB, LoadOp: gpu.LoadClear, StoreOp: gpu.StoreStore}},
+		})
+		p1.SetPipeline(c.pipe)
+		p1.SetVertexBuffer(0, c.quad, 0)
+		p1.SetBindGroup(0, bgDyn)
+		p1.Draw(6, 0)
+		p1.End()
+
+		enc.CopyBufferToBuffer(dynUniform, 0, trailingUniform, 0, uint64(len(blueData)))
+		dev.Submit(enc.Finish())
+
+		// Verify trailingUniform received blueData after Pass 1 by drawing with it in a subsequent pass.
+		enc2 := dev.BeginEncoder()
+		p2 := enc2.BeginRenderPass(gpu.RenderPassDesc{
+			ColorAttachments: []gpu.ColorAttachment{{Texture: outC, LoadOp: gpu.LoadClear, StoreOp: gpu.StoreStore}},
+		})
+		p2.SetPipeline(c.pipe)
+		p2.SetVertexBuffer(0, c.quad, 0)
+		p2.SetBindGroup(0, bgTrailing)
+		p2.Draw(6, 0)
+		p2.End()
+		dev.Submit(enc2.Finish())
+
+		assertNear("outA (leading green copy)", readPixel(outA, 4, 4), color.RGBA{0, 255, 0, 255})
+		assertNear("outB (between-pass blue copy)", readPixel(outB, 4, 4), color.RGBA{0, 0, 255, 255})
+		assertNear("outC (trailing blue copy)", readPixel(outC, 4, 4), color.RGBA{0, 0, 255, 255})
+	})
+
+	// 4. Multi-CommandBuffer Submit: PassIndex offsets cleanly across command buffers.
+	t.Run("MultiCommandBufferSubmit", func(t *testing.T) {
+		texA := newTex(gpu.TextureRenderAttachment | gpu.TextureCopySrc | gpu.TextureSampled)
+		texB := newTex(gpu.TextureCopyDst | gpu.TextureCopySrc | gpu.TextureSampled)
+		texC := newTex(gpu.TextureCopyDst | gpu.TextureSampled)
+		texD := newTex(gpu.TextureRenderAttachment | gpu.TextureCopySrc | gpu.TextureSampled)
+		texE := newTex(gpu.TextureCopyDst | gpu.TextureSampled)
+		bgC := bindTexWithBuf(texC, identityUniform)
+
+		enc1 := dev.BeginEncoder()
+		p0 := enc1.BeginRenderPass(gpu.RenderPassDesc{
+			ColorAttachments: []gpu.ColorAttachment{{
+				Texture:    texA,
+				LoadOp:     gpu.LoadClear,
+				StoreOp:    gpu.StoreStore,
+				ClearColor: core.RGB(0x00ffff),
+			}},
+		})
+		p0.End()
+		enc1.CopyTextureToTexture(gpu.TextureCopy{Texture: texA}, gpu.TextureCopy{Texture: texB}, size, size, 1)
+		cb1 := enc1.Finish()
+
+		enc2 := dev.BeginEncoder()
+		enc2.CopyTextureToTexture(gpu.TextureCopy{Texture: texB}, gpu.TextureCopy{Texture: texC}, size, size, 1)
+		p1 := enc2.BeginRenderPass(gpu.RenderPassDesc{
+			ColorAttachments: []gpu.ColorAttachment{{Texture: texD, LoadOp: gpu.LoadClear, StoreOp: gpu.StoreStore}},
+		})
+		p1.SetPipeline(c.pipe)
+		p1.SetVertexBuffer(0, c.quad, 0)
+		p1.SetBindGroup(0, bgC)
+		p1.Draw(6, 0)
+		p1.End()
+		enc2.CopyTextureToTexture(gpu.TextureCopy{Texture: texD}, gpu.TextureCopy{Texture: texE}, size, size, 1)
+		cb2 := enc2.Finish()
+
+		dev.Submit(cb1, cb2)
+		assertNear("multi-cb texE", readPixel(texE, 4, 4), color.RGBA{0, 255, 255, 255})
+	})
+}
+
+func TestSoftwareRendererCopyOrderWithPasses(t *testing.T) {
+	sr := gpu.NewSoftwareRenderer(16, 16, gpu.FormatUndefined)
+	defer sr.Close()
+	checkCopyOrderOnDevice(t, sr.Device(), func() {})
+}
+
+func TestHardwareRendererCopyOrderWithPasses(t *testing.T) {
+	r := newHardwareRenderer(t, 16, 16)
+	checkCopyOrderOnDevice(t, r.Device(), r.WaitIdle)
+	if err := r.LastError(); err != nil {
+		t.Fatalf("LastError: %v", err)
 	}
 }

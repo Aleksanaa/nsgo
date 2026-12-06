@@ -2861,6 +2861,7 @@ func (e *Encoder) CopyBufferToBuffer(src *Buffer, srcOffset uint64, dst *Buffer,
 	}
 	e.copies = append(e.copies, driver.GPUCopyOp{
 		Kind:      driver.GPUCopyBufferToBuffer,
+		PassIndex: len(e.passes),
 		SrcID:     src.id,
 		DstID:     dst.id,
 		SrcOffset: srcOffset,
@@ -2878,12 +2879,13 @@ func (e *Encoder) CopyBufferToTexture(src BufferCopy, dst TextureCopy, width, he
 		return
 	}
 	e.copies = append(e.copies, driver.GPUCopyOp{
-		Kind:   driver.GPUCopyBufferToTexture,
-		SrcID:  src.Buffer.id,
-		DstID:  dst.Texture.id,
-		Width:  width,
-		Height: height,
-		Layers: max(layers, 1),
+		Kind:      driver.GPUCopyBufferToTexture,
+		PassIndex: len(e.passes),
+		SrcID:     src.Buffer.id,
+		DstID:     dst.Texture.id,
+		Width:     width,
+		Height:    height,
+		Layers:    max(layers, 1),
 		SrcLayout: driver.GPUDataLayout{
 			Offset:       src.Layout.Offset,
 			BytesPerRow:  src.Layout.BytesPerRow,
@@ -2909,12 +2911,13 @@ func (e *Encoder) CopyTextureToTexture(src, dst TextureCopy, width, height, laye
 		return
 	}
 	e.copies = append(e.copies, driver.GPUCopyOp{
-		Kind:   driver.GPUCopyTextureToTexture,
-		SrcID:  src.Texture.id,
-		DstID:  dst.Texture.id,
-		Width:  width,
-		Height: height,
-		Layers: max(layers, 1),
+		Kind:      driver.GPUCopyTextureToTexture,
+		PassIndex: len(e.passes),
+		SrcID:     src.Texture.id,
+		DstID:     dst.Texture.id,
+		Width:     width,
+		Height:    height,
+		Layers:    max(layers, 1),
 		SrcTex: driver.GPUTextureCopy{
 			Texture:    src.Texture.id,
 			MipLevel:   src.MipLevel,
@@ -3376,7 +3379,10 @@ func (d *Device) Submit(cmds ...*CommandBuffer) {
 		passOffset := len(frame.Passes)
 		d.reportRefusals(cb.refusals, passOffset)
 		appendFrameDebugOps(&frame, cb.debugOps, passOffset)
-		frame.Copies = append(frame.Copies, cb.copies...)
+		for _, cp := range cb.copies {
+			cp.PassIndex += passOffset
+			frame.Copies = append(frame.Copies, cp)
+		}
 		frame.Passes = append(frame.Passes, cb.passes...)
 	}
 	if len(frame.Ops) == 0 && len(frame.Copies) == 0 && len(frame.Passes) == 0 && len(frame.DebugOps) == 0 {

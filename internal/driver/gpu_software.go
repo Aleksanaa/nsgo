@@ -523,14 +523,6 @@ func (d *GPUSoftwareDevice) execFrame(frame GPUFrame) ([]GPUSoftReadback, error)
 			readbacks = append(readbacks, *rb)
 		}
 	}
-	if err == nil {
-		for _, cp := range frame.Copies {
-			if err = d.execCopy(cp); err != nil {
-				d.lastErr = err
-				break
-			}
-		}
-	}
 	beforeHook := d.beforePass
 	afterHook := d.afterFrame
 	d.mu.Unlock()
@@ -540,9 +532,20 @@ func (d *GPUSoftwareDevice) execFrame(frame GPUFrame) ([]GPUSoftReadback, error)
 	}
 	d.mu.Lock()
 	debugCursor := 0
+	copyCursor := 0
 	if err == nil {
 		for passIdx, pass := range frame.Passes {
 			d.applyEncoderDebugOps(frame.DebugOps, &debugCursor, passIdx)
+			for copyCursor < len(frame.Copies) && frame.Copies[copyCursor].PassIndex <= passIdx {
+				if err = d.execCopy(frame.Copies[copyCursor]); err != nil {
+					d.lastErr = err
+					break
+				}
+				copyCursor++
+			}
+			if err != nil {
+				break
+			}
 			if pass.Label != "" {
 				d.recordDebugEvent(GPUDebugEvent{Kind: "pass", Label: pass.Label, Depth: d.debugDepth})
 			}
@@ -562,6 +565,14 @@ func (d *GPUSoftwareDevice) execFrame(frame GPUFrame) ([]GPUSoftReadback, error)
 					QueryID:   pass.TimestampQueryID,
 					Duration:  max(time.Since(start), 0),
 				})
+			}
+		}
+		if err == nil {
+			for ; copyCursor < len(frame.Copies); copyCursor++ {
+				if err = d.execCopy(frame.Copies[copyCursor]); err != nil {
+					d.lastErr = err
+					break
+				}
 			}
 		}
 		if err == nil {

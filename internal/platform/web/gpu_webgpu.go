@@ -360,14 +360,18 @@ func (b *webgpuBackend) submit(frame driver.GPUFrame) {
 
 	if len(frame.Copies) > 0 || len(frame.Passes) > 0 {
 		enc := b.device.Call("createCommandEncoder")
-		for _, cp := range frame.Copies {
-			b.execCopy(enc, cp)
-		}
 		var swapTex js.Value
-		for _, pass := range frame.Passes {
+		copyIdx := 0
+		for passIdx, pass := range frame.Passes {
+			for ; copyIdx < len(frame.Copies) && frame.Copies[copyIdx].PassIndex <= passIdx; copyIdx++ {
+				b.execCopy(enc, frame.Copies[copyIdx])
+			}
 			if b.execPass(enc, pass, &swapTex) && swapTex.Truthy() {
 				// swapTex holds the frame's swapchain texture for copy-out below.
 			}
+		}
+		for ; copyIdx < len(frame.Copies); copyIdx++ {
+			b.execCopy(enc, frame.Copies[copyIdx])
 		}
 		if swapTex.Truthy() && b.lastSurfaceTex.Truthy() && b.width > 0 && b.height > 0 {
 			enc.Call("copyTextureToTexture",

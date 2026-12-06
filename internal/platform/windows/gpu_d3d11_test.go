@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"unsafe"
@@ -337,6 +338,7 @@ type fakeD3D11Ops struct {
 	lastCompiledHLSL  d3dCompiledHLSL
 	executedPasses    int
 	executedCopies    int
+	execLog           []string
 	readbackPixelsOut []byte
 	imports           int
 	sharedOpens       int
@@ -398,11 +400,13 @@ func (f *fakeD3D11Ops) CreatePipeline(desc *driver.GPUPipelineDesc, compiled d3d
 
 func (f *fakeD3D11Ops) ExecuteCopy(cp driver.GPUCopyOp, lookup *d3dPassLookup) (uint32, error) {
 	f.executedCopies++
+	f.execLog = append(f.execLog, fmt.Sprintf("copy:%d->%d@%d", cp.SrcID, cp.DstID, cp.PassIndex))
 	return 0, nil
 }
 
 func (f *fakeD3D11Ops) ExecutePass(pass driver.GPUPass, swap d3dReleaser, swapW, swapH uint32, lookup *d3dPassLookup) (bool, uint32, error) {
 	f.executedPasses++
+	f.execLog = append(f.execLog, fmt.Sprintf("pass:%s", pass.Label))
 	drewSwap := false
 	for _, ca := range pass.ColorAttachments {
 		if ca.Texture == 0 {
@@ -870,6 +874,40 @@ func TestD3D11ImportedTextureRecycledHandleOpensFreshResource(t *testing.T) {
 	// Textures 1 (batch 1) and 3/4 (batch 2) must each acquire and release their own keyed mutex (2 acquires + 2 releases).
 	if len(ops.keyedMutexLog) != 4 {
 		t.Fatalf("keyed mutex log = %v, want 4 entries (two distinct batches)", ops.keyedMutexLog)
+	}
+	ctrl.Release()
+	if ops.alive != 0 {
+		t.Fatalf("leak: alive = %d", ops.alive)
+	}
+}
+
+func TestD3DGPUCopyPassInterleavedOrder(t *testing.T) {
+	ops := &fakeD3D11Ops{}
+	ctrl := newD3DGPUController(ops, nil)
+	if !ctrl.MountOrResize(16, 16) {
+		t.Fatal("mount failed")
+	}
+	ctrl.Submit(driver.GPUFrame{
+		Generation: 1,
+		Copies: []driver.GPUCopyOp{
+			{Kind: driver.GPUCopyBufferToBuffer, PassIndex: 0, SrcID: 1, DstID: 2, Size: 16},
+			{Kind: driver.GPUCopyTextureToTexture, PassIndex: 1, SrcID: 10, DstID: 11, Width: 8, Height: 8, Layers: 1},
+			{Kind: driver.GPUCopyTextureToTexture, PassIndex: 2, SrcID: 12, DstID: 13, Width: 8, Height: 8, Layers: 1},
+		},
+		Passes: []driver.GPUPass{
+			{Label: "p0"},
+			{Label: "p1"},
+		},
+	})
+	want := []string{
+		"copy:1->2@0",
+		"pass:p0",
+		"copy:10->11@1",
+		"pass:p1",
+		"copy:12->13@2",
+	}
+	if !slices.Equal(ops.execLog, want) {
+		t.Fatalf("execLog = %v, want %v", ops.execLog, want)
 	}
 	ctrl.Release()
 	if ops.alive != 0 {

@@ -275,14 +275,14 @@ func TestGPUFrameBinaryEncodingRoundTrip(t *testing.T) {
 			{Kind: driver.GPUOpDestroyBuffer, ID: 10},
 		},
 		Copies: []driver.GPUCopyOp{
-			{Kind: driver.GPUCopyBufferToBuffer, SrcID: 10, DstID: 11, SrcOffset: 4, DstOffset: 8, Size: 32},
+			{Kind: driver.GPUCopyBufferToBuffer, PassIndex: 0, SrcID: 10, DstID: 11, SrcOffset: 4, DstOffset: 8, Size: 32},
 			{
-				Kind: driver.GPUCopyBufferToTexture, SrcID: 10, DstID: 20, Width: 8, Height: 4, Layers: 1,
+				Kind: driver.GPUCopyBufferToTexture, PassIndex: 1, SrcID: 10, DstID: 20, Width: 8, Height: 4, Layers: 1,
 				SrcLayout: driver.GPUDataLayout{Offset: 16, BytesPerRow: 32, RowsPerImage: 4},
 				DstTex:    driver.GPUTextureCopy{MipLevel: 0, ArrayLayer: 0, OriginX: 1, OriginY: 2},
 			},
 			{
-				Kind: driver.GPUCopyTextureToTexture, SrcID: 20, DstID: 21, Width: 16, Height: 16, Layers: 1,
+				Kind: driver.GPUCopyTextureToTexture, PassIndex: 2, SrcID: 20, DstID: 21, Width: 16, Height: 16, Layers: 1,
 				SrcTex: driver.GPUTextureCopy{MipLevel: 0, ArrayLayer: 0, OriginX: 0, OriginY: 0},
 				DstTex: driver.GPUTextureCopy{MipLevel: 1, ArrayLayer: 0, OriginX: 4, OriginY: 4},
 			},
@@ -461,13 +461,13 @@ func TestGPUFrameBinaryEncodingRoundTrip(t *testing.T) {
 	if copyCount := r.u32(); copyCount != 3 {
 		t.Fatalf("copyCount=%d want 3", copyCount)
 	}
-	if k, s, d, so, do, sz := r.byte(), r.u64(), r.u64(), r.u64(), r.u64(), r.u64(); k != byte(driver.GPUCopyBufferToBuffer) || s != 10 || d != 11 || so != 4 || do != 8 || sz != 32 {
+	if k, pi, s, d, so, do, sz := r.byte(), r.u32(), r.u64(), r.u64(), r.u64(), r.u64(), r.u64(); k != byte(driver.GPUCopyBufferToBuffer) || pi != 0 || s != 10 || d != 11 || so != 4 || do != 8 || sz != 32 {
 		t.Fatalf("copy 0 mismatch")
 	}
-	if k, s, d, off, bpr, rpi, mip, layer, ox, oy, cw, ch, cl := r.byte(), r.u64(), r.u64(), r.u64(), r.u32(), r.u32(), r.u32(), r.u32(), r.u32(), r.u32(), r.u32(), r.u32(), r.u32(); k != byte(driver.GPUCopyBufferToTexture) || s != 10 || d != 20 || off != 16 || bpr != 32 || rpi != 4 || mip != 0 || layer != 0 || ox != 1 || oy != 2 || cw != 8 || ch != 4 || cl != 1 {
+	if k, pi, s, d, off, bpr, rpi, mip, layer, ox, oy, cw, ch, cl := r.byte(), r.u32(), r.u64(), r.u64(), r.u64(), r.u32(), r.u32(), r.u32(), r.u32(), r.u32(), r.u32(), r.u32(), r.u32(), r.u32(); k != byte(driver.GPUCopyBufferToTexture) || pi != 1 || s != 10 || d != 20 || off != 16 || bpr != 32 || rpi != 4 || mip != 0 || layer != 0 || ox != 1 || oy != 2 || cw != 8 || ch != 4 || cl != 1 {
 		t.Fatalf("copy 1 mismatch")
 	}
-	if k, s, d, sm, sl, sx, sy, dm, dl, dx, dy, cw, ch, cl := r.byte(), r.u64(), r.u64(), r.u32(), r.u32(), r.u32(), r.u32(), r.u32(), r.u32(), r.u32(), r.u32(), r.u32(), r.u32(), r.u32(); k != byte(driver.GPUCopyTextureToTexture) || s != 20 || d != 21 || sm != 0 || sl != 0 || sx != 0 || sy != 0 || dm != 1 || dl != 0 || dx != 4 || dy != 4 || cw != 16 || ch != 16 || cl != 1 {
+	if k, pi, s, d, sm, sl, sx, sy, dm, dl, dx, dy, cw, ch, cl := r.byte(), r.u32(), r.u64(), r.u64(), r.u32(), r.u32(), r.u32(), r.u32(), r.u32(), r.u32(), r.u32(), r.u32(), r.u32(), r.u32(), r.u32(); k != byte(driver.GPUCopyTextureToTexture) || pi != 2 || s != 20 || d != 21 || sm != 0 || sl != 0 || sx != 0 || sy != 0 || dm != 1 || dl != 0 || dx != 4 || dy != 4 || cw != 16 || ch != 16 || cl != 1 {
 		t.Fatalf("copy 2 mismatch")
 	}
 

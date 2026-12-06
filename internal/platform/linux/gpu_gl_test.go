@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -114,19 +115,21 @@ type mockGL struct {
 	drawBufs       []uint32
 	fboAttachments map[[2]uint32]uint32 // (fbo, attach) -> texID
 
-	shaderSources    []string
-	ubBlockBindings  map[string]uint32
-	samplerUniforms  map[string]int32
-	attribCalls      []mockAttribCall
-	uboBinds         []mockUBOBind
-	samplerBinds     []mockSamplerBind
-	texUploads       []mockTexUpload
-	drawCalls        []mockDrawCall
-	copyBufCalls     int
-	blitCalls        int
-	readPixelsCalls  [][4]int32
-	readPixelsSource []byte
-	eglImageTargets  []uintptr
+	shaderSources      []string
+	ubBlockBindings    map[string]uint32
+	samplerUniforms    map[string]int32
+	attribCalls        []mockAttribCall
+	uboBinds           []mockUBOBind
+	samplerBinds       []mockSamplerBind
+	texUploads         []mockTexUpload
+	drawCalls          []mockDrawCall
+	copyBufCalls       int
+	blitCalls          int
+	blitScissorEnabled []bool
+	execLog            []string
+	readPixelsCalls    [][4]int32
+	readPixelsSource   []byte
+	eglImageTargets    []uintptr
 }
 
 func newMockGL() *mockGL {
@@ -247,6 +250,7 @@ func (m *mockGL) CopyBufferSubData(readTarget, writeTarget uint32, readOffset, w
 	dst := m.liveBuffers[m.boundBuffers[writeTarget]]
 	copy(dst[writeOffset:writeOffset+size], src[readOffset:readOffset+size])
 	m.copyBufCalls++
+	m.execLog = append(m.execLog, "copyBuf")
 }
 
 func (m *mockGL) GenVertexArray() uint32 {
@@ -388,6 +392,8 @@ func (m *mockGL) DrawBuffers(bufs []uint32)            { m.drawBufs = append([]u
 func (m *mockGL) CheckFramebufferStatus(uint32) uint32 { return m.fboStatus }
 func (m *mockGL) BlitFramebuffer(srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1, dstY1 int32, mask, filter uint32) {
 	m.blitCalls++
+	m.blitScissorEnabled = append(m.blitScissorEnabled, m.enabledCaps[gpuGLScissorTest])
+	m.execLog = append(m.execLog, "blit")
 }
 func (m *mockGL) ReadBuffer(uint32) {}
 func (m *mockGL) ReadPixels(x, y, width, height int32, format, typ uint32, dst []byte) {
@@ -420,7 +426,10 @@ func (m *mockGL) BlendColor(r, g, b, a float32) { m.blendColor = [4]float32{r, g
 func (m *mockGL) ClearColor(r, g, b, a float32) { m.clearColor = [4]float32{r, g, b, a} }
 func (m *mockGL) ClearDepthf(d float32)         { m.clearDepth = d }
 func (m *mockGL) ClearStencil(int32)            {}
-func (m *mockGL) Clear(mask uint32)             { m.clearMasks = append(m.clearMasks, mask) }
+func (m *mockGL) Clear(mask uint32) {
+	m.clearMasks = append(m.clearMasks, mask)
+	m.execLog = append(m.execLog, "clear")
+}
 
 func (m *mockGL) DrawArrays(mode uint32, first, count int32) {
 	m.drawCalls = append(m.drawCalls, mockDrawCall{
@@ -1208,5 +1217,52 @@ func TestGLGPUContextDrawIndirect(t *testing.T) {
 	}
 	if len(gl.drawCalls) != 0 {
 		t.Errorf("unsupported context issued %d draw calls, want 0", len(gl.drawCalls))
+	}
+}
+
+func TestGLGPUCopyPassInterleavedOrder(t *testing.T) {
+	gl := newMockGL()
+	ctx := newGLGPUContext(gl, false, 1, driver.DefaultGPULimits(), driver.GPUFeatures{})
+
+	frame := driver.GPUFrame{
+		Ops: []driver.GPUResourceOp{
+			{Kind: driver.GPUOpCreateBuffer, ID: 1, Buffer: &driver.GPUBufferDesc{Size: 16, Usage: driver.GPUBufferCopySrc, Data: make([]byte, 16)}},
+			{Kind: driver.GPUOpCreateBuffer, ID: 2, Buffer: &driver.GPUBufferDesc{Size: 16, Usage: driver.GPUBufferCopyDst}},
+			{Kind: driver.GPUOpCreateTexture, ID: 3, Texture: &driver.GPUTextureDesc{Width: 8, Height: 8, Format: driver.GPUFormatRGBA8Unorm, Usage: driver.GPUTextureRenderAttachment | driver.GPUTextureCopySrc}},
+			{Kind: driver.GPUOpCreateTexture, ID: 4, Texture: &driver.GPUTextureDesc{Width: 8, Height: 8, Format: driver.GPUFormatRGBA8Unorm, Usage: driver.GPUTextureCopyDst | driver.GPUTextureSampled}},
+			{Kind: driver.GPUOpCreateTexture, ID: 5, Texture: &driver.GPUTextureDesc{Width: 8, Height: 8, Format: driver.GPUFormatRGBA8Unorm, Usage: driver.GPUTextureRenderAttachment | driver.GPUTextureCopySrc}},
+			{Kind: driver.GPUOpCreateTexture, ID: 6, Texture: &driver.GPUTextureDesc{Width: 8, Height: 8, Format: driver.GPUFormatRGBA8Unorm, Usage: driver.GPUTextureCopyDst}},
+		},
+		Copies: []driver.GPUCopyOp{
+			{Kind: driver.GPUCopyBufferToBuffer, PassIndex: 0, SrcID: 1, DstID: 2, Size: 16},
+			{Kind: driver.GPUCopyTextureToTexture, PassIndex: 1, SrcID: 3, DstID: 4, Width: 8, Height: 8, Layers: 1},
+			{Kind: driver.GPUCopyTextureToTexture, PassIndex: 2, SrcID: 5, DstID: 6, Width: 8, Height: 8, Layers: 1},
+		},
+		Passes: []driver.GPUPass{
+			{
+				ColorAttachments: []driver.GPUColorAttachment{{Texture: 3, LoadOp: driver.GPULoadClear, StoreOp: driver.GPUStoreStore, ClearColor: driver.RGB(0xff0000)}},
+				Commands:         []driver.GPUCommand{{Kind: driver.GPUCmdSetScissor, I0: 0, I1: 0, I2: 2, I3: 2}},
+			},
+			{
+				ColorAttachments: []driver.GPUColorAttachment{{Texture: 5, LoadOp: driver.GPULoadClear, StoreOp: driver.GPUStoreStore, ClearColor: driver.RGB(0x00ff00)}},
+			},
+		},
+	}
+
+	_, errs := ctx.executeFrame(frame, 1, 8, 8)
+	if len(errs) != 0 {
+		t.Fatalf("unexpected errs: %+v", errs)
+	}
+	wantLog := []string{"copyBuf", "clear", "blit", "clear", "blit"}
+	if !slices.Equal(gl.execLog, wantLog) {
+		t.Fatalf("execLog = %v, want %v", gl.execLog, wantLog)
+	}
+	for i, sc := range gl.blitScissorEnabled {
+		if sc {
+			t.Errorf("blit %d ran with GL_SCISSOR_TEST enabled", i)
+		}
+	}
+	if !ctx.textures[4].rendered || !ctx.textures[6].rendered {
+		t.Errorf("copied render-target textures should inherit rendered=true, got dst4=%v dst6=%v", ctx.textures[4].rendered, ctx.textures[6].rendered)
 	}
 }

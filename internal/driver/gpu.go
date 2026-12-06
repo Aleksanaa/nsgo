@@ -1272,9 +1272,10 @@ const (
 	GPUCopyTextureToTexture
 )
 
-// GPUCopyOp describes a buffer/texture copy recorded on an encoder.
+// GPUCopyOp describes a buffer/texture copy recorded on an encoder, positioned relative to the frame's Passes slice (PassIndex is the pass index before which the copy runs, matching len(passes) when recorded).
 type GPUCopyOp struct {
 	Kind      GPUCopyOpKind
+	PassIndex int
 	SrcID     GPUID
 	DstID     GPUID
 	SrcOffset uint64

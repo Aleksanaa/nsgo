@@ -433,6 +433,7 @@ func writeGPUResourceOp(w *writer, op *driver.GPUResourceOp) error {
 
 func writeGPUCopyOp(w *writer, cp *driver.GPUCopyOp) {
 	w.byte(byte(cp.Kind))
+	w.u32(uint32(max(cp.PassIndex, 0)))
 	w.u64(uint64(cp.SrcID))
 	w.u64(uint64(cp.DstID))
 	switch cp.Kind {
