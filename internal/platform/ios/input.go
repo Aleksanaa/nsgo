@@ -27,8 +27,8 @@ type input struct {
 	field objc.ID // the UITextField or UITextView
 	label objc.ID // a text view's placeholder
 	// lift is how far a text view's lines, and its placeholder's, are drawn above where UIKit puts them: UIKit sets a line's extra height above its glyphs, where core.Text centers the font in the line.
-	lift      float64
-	bar       objc.ID // the InputAccessoryView's view
+	lift       float64
+	bar        objc.ID // the InputAccessoryView's view
 	multiline  bool
 	focused    bool
 	configured bool

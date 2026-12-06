@@ -117,7 +117,7 @@ func (v *rv) sinkChanged(text string) {
 // native input (e.g. UIKit inputDelegate textWillChange:/replaceRange:) aborts
 // active iOS/iPadOS voice dictation and drops predictive-text revision context.
 // The sink is cleared at explicit boundaries (Enter, navigation keys, clicks,
-// blur, and external document changes).
+// blur, and document changes that leave its text off the caret).
 func (v *rv) flushSink(composed bool) {
 	v.flushing = true
 	defer func() { v.flushing = false }()

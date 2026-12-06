@@ -410,3 +410,34 @@ func TestViewLongContinuousInputKeepsSinkAlive(t *testing.T) {
 		t.Fatalf("blur left sink value %q, want empty", got)
 	}
 }
+
+func TestViewKeepsSinkThroughChangesThatLeaveItsText(t *testing.T) {
+	s := session(t, "intro\n\n")
+	var app *nsgotest.App
+	s.DispatchTransaction = func(tr *richeditor.Transaction) {
+		app.Post(func() { s.Apply(tr) })
+	}
+	app = nsgotest.Start(t, view(s, func(v *richeditor.View) { v.AutoFocus = true }),
+		nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomTablet}))
+	app.Post(func() { s.Dispatch(s.State().Tr().SetSelection(richeditor.SelectionAtEnd(s.State().Doc))) })
+	app.Settle()
+
+	// Transactions applied after their typing keep the sink.
+	app.Type("role:textbox", "hello")
+	app.Settle()
+	app.Type("role:textbox", " world")
+	app.Settle()
+	if got := app.Find("role:textbox").Text; got != "hello world" {
+		t.Fatalf("deferred dispatch left sink %q, want %q", got, "hello world")
+	}
+
+	// A change away from the caret, such as a collaborator's, keeps it too.
+	app.Post(func() { s.Dispatch(s.State().Tr().InsertText("!", 6, 6)) })
+	app.Settle()
+	if got := app.Find("role:textbox").Text; got != "hello world" {
+		t.Fatalf("change before the typed text left sink %q, want %q", got, "hello world")
+	}
+	if got := s.Text(); !strings.HasSuffix(got, "hello world") || !strings.HasPrefix(got, "intro!") {
+		t.Fatalf("doc text = %q", got)
+	}
+}

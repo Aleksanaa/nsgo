@@ -420,7 +420,7 @@ func (v *rv) sync(st *State) {
 }
 
 func (v *rv) changed(st *State, trs []*Transaction) {
-	if !v.flushing && st.Doc != v.lastDoc {
+	if !v.flushing && st.Doc != v.lastDoc && !sinkTyped(st, v.typed) {
 		v.clearSink()
 	}
 	v.cx.Batch(func() {
@@ -443,6 +443,18 @@ func (v *rv) changed(st *State, trs []*Transaction) {
 		v.p.OnSelectionChange(st.Selection)
 	}
 	v.lastSel, v.lastDoc = st.Selection, st.Doc
+}
+
+// sinkTyped says whether the text before the caret still ends with what the
+// sink typed, so a change elsewhere, or one applied after its typing, as a
+// deferred DispatchTransaction does, keeps the sink.
+func sinkTyped(st *State, typed string) bool {
+	if typed == "" {
+		return true
+	}
+	r := st.Doc.Resolve(st.Selection.Head())
+	parent := r.Parent()
+	return parent.InlineContent() && strings.HasSuffix(parent.TextBetween(0, r.ParentOffset, "", "￼"), typed)
 }
 
 const keepGoal metaKey = "keepGoal"
