@@ -150,8 +150,10 @@ func fitNatural(nat Size, known layout.Size[layout.Opt]) Size {
 // which the next layout lays out on its own. Regions are never laid out
 // themselves, so they pass the mark on. Overlays and modals are placed
 // by the root's layout, and a text sizes its attachments as it resolves,
-// so the mark goes on from them.
+// so the mark goes on from them. The fast text path lays nothing out, so
+// a mark keeps the next commit off it.
 func (t *Tree) markLayout(n *node) {
+	t.fastTextsOverflow = true
 	stops := true
 	for p := n; p != nil; p = p.parent {
 		p.layoutDirty = true

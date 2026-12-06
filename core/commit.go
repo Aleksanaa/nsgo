@@ -261,6 +261,9 @@ func (t *Tree) checkCommit() {
 		}
 		panic("core: a commit missed changes it should have sent:" + b.String())
 	}
+	// The full round left nothing marked, so the next commit may take
+	// the fast path, which the check then covers too.
+	t.clearFastTexts()
 }
 
 func (t *Tree) commitRound() {
