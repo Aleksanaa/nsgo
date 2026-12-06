@@ -1277,7 +1277,7 @@ func validateCopyDestination(modDir, destRel, compName string, explicit bool) er
 		}
 	}
 
-	// Walk every ancestor from modDir down to destAbs: refuse symlinks and nested modules.
+	// Walk every ancestor from modDir down to destRel: refuse symlinks and nested modules.
 	cur := modDir
 	segs := strings.Split(destRel, "/")
 	for i, seg := range segs {
