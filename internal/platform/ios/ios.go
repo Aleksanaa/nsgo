@@ -1161,11 +1161,11 @@ func watcherBegan(self objc.ID, cmd objc.SEL, touches, event objc.ID) {
 	self.Send(sel("setState:"), failed)
 }
 
-// Prepare implements core.TextEngine with CoreText.
 // RegisterFont implements driver.FontRegistrar: CoreText registers it for
 // the process.
 func (s *surface) RegisterFont(data []byte) error { return apple.RegisterFont(data) }
 
+// Prepare implements core.TextEngine with CoreText.
 func (s *surface) Prepare(t *driver.AttributedText) driver.PreparedText {
 	return apple.TextEngine{}.Prepare(t)
 }
