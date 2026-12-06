@@ -877,7 +877,9 @@ type Image struct {
 	Sampling     ImageSampling
 	BlurRadius   Points
 	FadeDuration time.Duration // 0 is the platform's
-	// MaxPixels caps the longer side an image decodes at, in pixels; 0 leaves it to the view's size.
+	// MaxPixels caps the longer side an image decodes at, in pixels; 0
+	// leaves it to the view's size. Only Apple targets apply it so far,
+	// and not to nearest sampling, Pixels or SVG sources.
 	MaxPixels int
 	// HitTestAlpha is the minimum picture opacity, from 0 to 1, at which
 	// a painted window takes the pointer on macOS and Windows. Zero

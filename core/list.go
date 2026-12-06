@@ -810,21 +810,16 @@ func (t *Tree) updateList(v *node) bool {
 	t.loadMore(ln, v)
 	t.reportViewable(ln)
 
-	if maxSpare := ln.spec.MaxCells; maxSpare > 0 && len(ln.free) > maxSpare {
-		for len(ln.free) > maxSpare {
-			c := ln.free[0]
-			ln.free = ln.free[1:]
+	// Beyond MaxCells, the oldest spare cells go with what they hold.
+	if most := ln.spec.MaxCells; most > 0 && len(ln.free) > most {
+		gone := len(ln.free) - most
+		for _, c := range ln.free[:gone] {
 			t.restick(ln, c, false)
-			t.discard(c.node)
 			c.scope.Dispose()
+			t.discard(c.node)
 		}
-		kept := ln.cells.children[:0]
-		for _, child := range ln.cells.children {
-			if !child.deleted {
-				kept = append(kept, child)
-			}
-		}
-		t.setChildren(ln.cells, kept)
+		ln.free = slices.Delete(ln.free, 0, gone)
+		t.setChildren(ln.cells, slices.DeleteFunc(ln.cells.children, func(n *node) bool { return n.deleted }))
 	}
 
 	// Spare cells hide until a row needs them.

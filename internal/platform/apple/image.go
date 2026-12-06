@@ -123,7 +123,7 @@ type request struct {
 	scale    float64 // the image's pixels per point at its natural size
 	blur     float64 // points
 	sampling driver.ImageSampling
-	cap      int  // MaxPixels cap, 0 for none
+	limit    int  // the longest side to decode at, in pixels; 0 for none
 	still    bool // decode only the first frame
 }
 
@@ -158,8 +158,8 @@ func (r request) maxPixels(w, h float64) float64 {
 			m = v
 		}
 	}
-	if cap := float64(r.cap); cap > 0 && cap < long && (m == 0 || cap < m) {
-		return cap
+	if limit := float64(r.limit); limit > 0 && limit < long && (m == 0 || limit < m) {
+		return limit
 	}
 	return m
 }
@@ -602,15 +602,28 @@ func (iv *ImageView) Layout(size CGSize) {
 	}
 	// maxPixels is 0 when the view needs all of the source.
 	have := max(float64(cgImageGetWidth(iv.image)), float64(cgImageGetHeight(iv.image)))
-	m := r.maxPixels(w, h)
-	if (iv.reduced && (m == 0 || m > have*1.25)) || (m > 0 && m <= have*0.75) {
+	// A frame the app draws shows at its own size, so only a decoded
+	// source shrinks.
+	src := iv.config.Source
+	if redecode(iv.reduced, src.Pixels == nil && src.Offscreen == nil, r.maxPixels(w, h), have) {
 		iv.pending, iv.quiet = true, true
 	}
 }
 
+// redecode reports whether an image decoded with have pixels along its
+// longer side decodes again for a view that needs m (0: all of the
+// source): when the view outgrows a reduced decode, or, for a source that
+// decodes smaller, shrinks well below it.
+func redecode(reduced, shrinks bool, m, have float64) bool {
+	if reduced && (m == 0 || m > have*1.25) {
+		return true
+	}
+	return shrinks && m > 0 && m <= have*0.75
+}
+
 func (iv *ImageView) request(ratio float64) request {
 	return request{mode: iv.config.ResizeMode, view: iv.bounds, ratio: ratio,
-		scale: uriScale(iv.config.Source.URI), blur: float64(iv.config.BlurRadius), sampling: iv.config.Sampling, cap: iv.config.MaxPixels}
+		scale: uriScale(iv.config.Source.URI), blur: float64(iv.config.BlurRadius), sampling: iv.config.Sampling, limit: iv.config.MaxPixels}
 }
 
 // Start loads what Configure or Layout changed, for a screen of ratio
