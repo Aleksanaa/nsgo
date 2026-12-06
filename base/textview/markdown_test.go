@@ -190,3 +190,29 @@ func TestStandaloneAutolinksAndType7HTMLBlocks(t *testing.T) {
 		})
 	}
 }
+
+func TestMDXTagNames(t *testing.T) {
+	mdx := Options{MDX: true}
+	if got, want := ParseWith(`<svg:rect x="1"/>`, mdx).Blocks, []Block{
+		Custom{Name: "svg:rect", Attributes: map[string]string{"x": "1"}},
+	}; !reflect.DeepEqual(got, want) {
+		t.Errorf("namespace block: got %#v\nwant %#v", got, want)
+	}
+	if got, want := ParseWith("Intro <Foo.Bar/> text", mdx).Blocks, []Block{
+		Paragraph{Content: []Inline{Text{"Intro "}, Custom{Name: "foo.bar"}, Text{" text"}}},
+	}; !reflect.DeepEqual(got, want) {
+		t.Errorf("member inline: got %#v\nwant %#v", got, want)
+	}
+	for _, src := range []string{"<https://example.com>", "<mailto:user@example.com>", "<user@example.com>"} {
+		doc := ParseWith(src, mdx)
+		if len(doc.Blocks) != 1 {
+			t.Errorf("%s: got %#v, want one paragraph with a link", src, doc.Blocks)
+			continue
+		}
+		if p, ok := doc.Blocks[0].(Paragraph); !ok || len(p.Content) != 1 {
+			t.Errorf("%s: got %#v, want one paragraph with a link", src, doc.Blocks)
+		} else if _, ok := p.Content[0].(Link); !ok {
+			t.Errorf("%s: got %#v, want a link", src, p.Content[0])
+		}
+	}
+}
