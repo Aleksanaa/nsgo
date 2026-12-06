@@ -94,6 +94,6 @@ ad.Show(nil)
 | `NewGameClubButton` | ✓ | | | |
 
 - **Sharing**: the share menu shares the card `OnShareRequest` returns, and the card opens the app with its `Query`, which `LaunchOptions` and `OnShow` read.
-- **Payments**: the app's server signs `RequestPayment`'s fields. Confirm each order on the server before delivering it.
+- **Payments**: the app's server signs `RequestPayment`'s fields. Confirm each order on the server before delivering it. In headless tests with `core.MiniProgramPayment` enabled in the environment, set `nsgotest.App.MiniProgramPayment` and inspect `nsgotest.App.MiniProgramPayments`.
 - **Friend ranking**: see [mini games](mini-games.md#friend-ranking).
 - **Platform checks**: `miniprogram.Current()` says whether the app runs as a mini program or a mini game, and on which platform. Use it to hide what review refuses, such as links out of the app.

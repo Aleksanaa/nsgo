@@ -280,12 +280,51 @@ func ShowRanking(cx *core.Scope, r Ranking) error {
 // RequestPayment asks the host for the virtual payment p describes and answers done: nil once the platform reports it paid, which the app's server confirms with the platform before delivering, else a core.PurchaseError: core.PurchaseCancelled (wrapped with ErrCancelled) when the user cancels, core.PurchaseFailed wrapping the HostError otherwise, and core.PurchasesUnavailable with ErrUnsupported where there is no such API.
 func RequestPayment(cx *core.Scope, p Payment, done func(error)) {
 	reply := answer(cx, done)
-	h := bridge(cx, core.MiniProgramPayment)
-	if h == nil {
+	if !supported(cx, core.MiniProgramPayment) {
 		reply(errors.Join(core.PurchasesUnavailable, ErrUnsupported))
 		return
 	}
-	h.pay(p, reply)
+	if h := platform(); h != nil {
+		h.pay(p, reply)
+		return
+	}
+	if root, _, _ := core.FrameState(cx); root != nil {
+		if pay := driver.MiniProgramPaymentFor[Payment](root); pay != nil {
+			reply(normalizePaymentError(pay(p)))
+			return
+		}
+	}
+	reply(errors.Join(core.PurchasesUnavailable, ErrUnsupported))
+}
+
+// normalizePaymentError ensures a test payment hook's error carries the same core.PurchaseError and miniprogram sentinel guarantees as a real host reply.
+func normalizePaymentError(err error) error {
+	if err == nil {
+		return nil
+	}
+	switch {
+	case errors.Is(err, core.PurchasesUnavailable) || errors.Is(err, ErrUnsupported):
+		if !errors.Is(err, core.PurchasesUnavailable) {
+			return errors.Join(core.PurchasesUnavailable, err)
+		}
+		if !errors.Is(err, ErrUnsupported) {
+			return errors.Join(err, ErrUnsupported)
+		}
+		return err
+	case errors.Is(err, core.PurchaseCancelled) || errors.Is(err, ErrCancelled):
+		if !errors.Is(err, core.PurchaseCancelled) {
+			return errors.Join(core.PurchaseCancelled, err)
+		}
+		if !errors.Is(err, ErrCancelled) {
+			return errors.Join(err, ErrCancelled)
+		}
+		return err
+	default:
+		if _, ok := errors.AsType[core.PurchaseError](err); ok {
+			return err
+		}
+		return fmt.Errorf("%w: %w", core.PurchaseFailed, err)
+	}
 }
 
 // paymentError is the error a payment's host failure answers.

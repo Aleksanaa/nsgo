@@ -52,6 +52,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/devtools"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/testhost"
+	"github.com/nsgo-dev/nsgo/miniprogram"
 )
 
 // Option configures Start.
@@ -424,6 +425,9 @@ type App struct {
 	// MiniProgramSignIns records requests; MiniProgramSignIn supplies a code or error. Without it the platform answers unavailable.
 	MiniProgramSignIns []core.MiniProgramSignInOptions
 	MiniProgramSignIn  func(core.MiniProgramSignInOptions) (core.MiniProgramCredential, error)
+	// MiniProgramPayments records miniprogram.RequestPayment requests, oldest first, where the environment includes core.MiniProgramPayment; MiniProgramPayment answers each request with nil or an error (such as miniprogram.ErrCancelled, *miniprogram.HostError or miniprogram.ErrUnsupported). Without it the platform answers unavailable.
+	MiniProgramPayments []miniprogram.Payment
+	MiniProgramPayment  func(miniprogram.Payment) error
 	// AppleSignIns are the Sign in with Apple requests the app made where the environment says SignInWithApple, oldest first, their nonces hashed as the system receives them. AppleSignIn answers each with the credential the user signs in with, or an error, core.AppleSignInCancelled for a user who closes the sheet; without it the user cancels. AppleCredentialStates is what the platform answers a credential's state with, by user ID, AppleCredentialNotFound for one it does not hold.
 	AppleSignIns          []AppleSignInRequest
 	AppleSignIn           func(r AppleSignInRequest) (core.AppleCredential, error)
@@ -866,6 +870,7 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 	})
 	a.gamepads = newFakeGamepads()
 	unbindGamepads := driver.BindGamepadSource(a.root, a.gamepads)
+	unbindMiniProgramPayment := driver.BindMiniProgramPayment(a.root, a.requestMiniProgramPayment)
 	t.Cleanup(func() {
 		// Keys KeyDown and buttons MouseDown still hold go with the app; on a target they come up through the platform (target.releaseHeld).
 		a.held = nil
@@ -873,6 +878,7 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 		a.root.Dispose()
 		a.releaseSurfaceDrawings()
 		unbindGamepads()
+		unbindMiniProgramPayment()
 	})
 	a.seed()
 	a.start = a.Clock.Now()

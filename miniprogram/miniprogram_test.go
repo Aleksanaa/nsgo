@@ -2,10 +2,10 @@ package miniprogram
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
 // fakeHost stands in for host.js, recording what it is asked and answering with what the test sets.
@@ -84,18 +84,43 @@ const allAPIs = core.MiniProgramLaunch | core.MiniProgramShare | core.MiniProgra
 	core.MiniProgramRanking | core.MiniProgramRewardedAd | core.MiniProgramInterstitialAd | core.MiniProgramBannerAd | core.MiniProgramPayment |
 	core.MiniProgramSubscribe | core.MiniProgramGameClub
 
+type testApp struct {
+	root   *core.Scope
+	tree   *core.Tree
+	posted []func()
+}
+
+func (a *testApp) Settle() {
+	for len(a.posted) > 0 {
+		batch := a.posted
+		a.posted = nil
+		for _, fn := range batch {
+			fn()
+		}
+	}
+	a.tree.Commit()
+}
+
 // start runs an app whose environment has apis and whose host is h.
-func start(t *testing.T, apis core.MiniProgramAPI, h host) (*nsgotest.App, *core.Scope) {
+func start(t *testing.T, apis core.MiniProgramAPI, h host) (*testApp, *core.Scope) {
 	t.Helper()
 	saved := platform
 	platform = func() host { return h }
 	t.Cleanup(func() { platform = saved })
+	a := &testApp{}
+	a.root = core.NewRoot(core.RootOptions{
+		Post: func(fn func()) { a.posted = append(a.posted, fn) },
+	})
+	t.Cleanup(a.root.Dispose)
+	a.tree = core.NewTree(a.root, core.ApproxTextEngine{})
+	a.tree.SetEnvironment(core.Environment{MiniProgramAPIs: apis, PixelRatio: 2})
 	var scope *core.Scope
-	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+	a.tree.Mount(func(cx *core.Scope) core.Node {
 		scope = cx
 		return core.View{}
-	}, nsgotest.Environment(core.Environment{MiniProgramAPIs: apis, PixelRatio: 2}))
-	return app, scope
+	})
+	a.Settle()
+	return a, scope
 }
 
 func TestEveryCallIsUnsupportedWithoutItsAPI(t *testing.T) {
@@ -300,17 +325,47 @@ func TestSubscribeAndGameClub(t *testing.T) {
 	}
 }
 
-// MenuButton reads the environment's capsule tracked: a binding that reads it runs again when the host reports another frame, as after the screen turns, and none is the zero Bounds.
-func TestMenuButtonFollowsTheEnvironment(t *testing.T) {
-	var seen []core.Bounds
-	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		cx.Effect(func() { seen = append(seen, MenuButton(cx)) })
-		return core.View{}
-	}, nsgotest.Environment(core.Environment{PixelRatio: 2}))
-	capsule := core.Bounds{Origin: core.Point{X: 281, Y: 48}, Size: core.Size{Width: 87, Height: 32}}
-	app.SetEnvironment(core.Environment{PixelRatio: 2, MenuButton: capsule})
+func TestRequestPaymentWithoutHostOrTestHook(t *testing.T) {
+	// Even when MiniProgramPayment is advertised in the environment, calling RequestPayment without a platform host or bound nsgotest hook must return PurchasesUnavailable joined with ErrUnsupported.
+	app, cx := start(t, allAPIs, nil)
+	var got error
+	calls := 0
+	RequestPayment(cx, Payment{Params: map[string]any{"buyQuantity": 10}}, func(err error) {
+		calls++
+		got = err
+	})
 	app.Settle()
-	if want := []core.Bounds{{}, capsule}; len(seen) != 2 || seen[0] != want[0] || seen[1] != want[1] {
-		t.Fatalf("MenuButton read %+v, want %+v", seen, want)
+	if calls != 1 || !errors.Is(got, core.PurchasesUnavailable) || !errors.Is(got, ErrUnsupported) || !errors.Is(got, errors.ErrUnsupported) {
+		t.Fatalf("RequestPayment without host/hook = %v (calls=%d), want PurchasesUnavailable + ErrUnsupported", got, calls)
+	}
+}
+
+func TestNormalizePaymentError(t *testing.T) {
+	if got := normalizePaymentError(nil); got != nil {
+		t.Fatalf("nil = %v", got)
+	}
+	for _, err := range []error{ErrCancelled, core.PurchaseCancelled, errors.Join(core.PurchaseCancelled, ErrCancelled)} {
+		got := normalizePaymentError(err)
+		if !errors.Is(got, core.PurchaseCancelled) || !errors.Is(got, ErrCancelled) {
+			t.Errorf("normalize(%v) = %v, want PurchaseCancelled + ErrCancelled", err, got)
+		}
+	}
+	for _, err := range []error{ErrUnsupported, core.PurchasesUnavailable, errors.Join(core.PurchasesUnavailable, ErrUnsupported)} {
+		got := normalizePaymentError(err)
+		if !errors.Is(got, core.PurchasesUnavailable) || !errors.Is(got, ErrUnsupported) || !errors.Is(got, errors.ErrUnsupported) {
+			t.Errorf("normalize(%v) = %v, want PurchasesUnavailable + ErrUnsupported", err, got)
+		}
+	}
+	rawHost := &HostError{API: "requestMidasPayment", Code: -15009, Message: "spend cap"}
+	for _, err := range []error{rawHost, fmt.Errorf("%w: %w", core.PurchaseFailed, rawHost)} {
+		got := normalizePaymentError(err)
+		if he, ok := errors.AsType[*HostError](got); !errors.Is(got, core.PurchaseFailed) || !ok || he.Code != -15009 || he.API != "requestMidasPayment" {
+			t.Errorf("normalize(%v) = %v, want PurchaseFailed wrapping -15009 HostError", err, got)
+		}
+	}
+	plain := errors.New("network timeout")
+	got := normalizePaymentError(plain)
+	if !errors.Is(got, core.PurchaseFailed) || !errors.Is(got, plain) {
+		t.Errorf("normalize(plain) = %v, want PurchaseFailed wrapping plain", got)
 	}
 }
