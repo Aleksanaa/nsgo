@@ -3597,6 +3597,15 @@ func (s *surface) pickHit(hit, up objc.ID, loc apple.CGPoint, always, moving boo
 			v.mouseAt(driver.EventMouseEnter, loc)
 		}
 	}
+	// AppKit sends a move only to tracking areas whose visible rect holds
+	// the mouse, so the views hovered outside one report theirs here.
+	if moving {
+		for v := range s.inside {
+			if v.over && v.events.Has(driver.EventMouseMove) && !tracks(v, loc) {
+				v.mouseAt(driver.EventMouseMove, loc)
+			}
+		}
+	}
 	// WebKit may add tracking areas after the web view was configured, as it joins the window.
 	for v := range s.webs {
 		guardWebTracking(v.web.View())
@@ -3798,6 +3807,21 @@ func (s *surface) hitAt(loc apple.CGPoint) objc.ID {
 // covers reports whether the mouse is over v, hit being the view under it.
 func covers(v *view, hit objc.ID) bool {
 	return hit != 0 && objc.Send[bool](hit, sel("isDescendantOf:"), v.native)
+}
+
+// tracks reports whether AppKit follows the mouse at loc, a point of the
+// window, with v's tracking area: whether loc is in v and every view
+// around it, as AppKit clips the area to their frames whether or not
+// they clip what they draw.
+func tracks(v *view, loc apple.CGPoint) bool {
+	for n := v.native; n != 0; n = n.Send(selSuperview) {
+		p := objc.Send[apple.CGPoint](n, selConvertPoint, loc, objc.ID(0))
+		r := objc.Send[apple.CGRect](n, selBounds)
+		if p.X < r.Origin.X || p.Y < r.Origin.Y || p.X >= r.Origin.X+r.Size.Width || p.Y >= r.Origin.Y+r.Size.Height {
+			return false
+		}
+	}
+	return true
 }
 
 // updateCursor shows the cursor over hit, as Windows answers WM_SETCURSOR, while the app is active: macOS shows a background app's window with the active app's cursor, and the cursor area sets it as the app becomes active. A move sets it always, as the pointer may come from another app or the window's edge; otherwise it is set only when the app shows another, as -[NSCursor set] costs milliseconds with a customized pointer, and not while a button is down: a drag keeps the cursor it began with.

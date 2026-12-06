@@ -64,7 +64,7 @@ func TestClicksRestartOnAnotherView(t *testing.T) {
 }
 
 // A view drawn outside its parent, as a card floating out of a collapsed sidebar's zero-width slot is, hears the
-// pointer come and go where the hit test finds it: AppKit sends its tracking area no entry there.
+// pointer come, move and go where the hit test finds it: AppKit sends its tracking area no entry or move there.
 func TestWindowHoversViewOutsideItsParent(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
@@ -72,7 +72,7 @@ func TestWindowHoversViewOutsideItsParent(t *testing.T) {
 		defer pool.Send(sel("drain"))
 		var heard []driver.EventKind
 		eng := engine.Start(actionEngine{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{Event: func(_ uint32, e driver.Event) {
-			if e.Kind == driver.EventMouseEnter || e.Kind == driver.EventMouseLeave {
+			if e.Kind == driver.EventMouseEnter || e.Kind == driver.EventMouseMove || e.Kind == driver.EventMouseLeave {
 				heard = append(heard, e.Kind)
 			}
 		}})
@@ -105,7 +105,7 @@ func TestWindowHoversViewOutsideItsParent(t *testing.T) {
 		card.native.Send(selSetFrame, apple.Rect(0, 0, 120, 200))
 		card.frame, card.framed = driver.Bounds{Size: driver.Size{Width: 120, Height: 200}}, true
 		slot.content.Send(selAddSubview, card.native)
-		card.setEvents(1<<driver.EventMouseEnter | 1<<driver.EventMouseLeave)
+		card.setEvents(1<<driver.EventMouseEnter | 1<<driver.EventMouseMove | 1<<driver.EventMouseLeave)
 		defer func() {
 			s.delete(card, false)
 			s.delete(slot, false)
@@ -119,12 +119,14 @@ func TestWindowHoversViewOutsideItsParent(t *testing.T) {
 			t.Fatal("the hit test misses the card outside its slot")
 		}
 		s.pick(on, true, true)
-		if fmt.Sprint(heard) != fmt.Sprint([]driver.EventKind{driver.EventMouseEnter}) {
-			t.Fatalf("the pointer coming onto the card reported %v, want an enter", heard)
+		if fmt.Sprint(heard) != fmt.Sprint([]driver.EventKind{driver.EventMouseEnter, driver.EventMouseMove}) {
+			t.Fatalf("the pointer coming onto the card reported %v, want an enter and a move", heard)
 		}
+		s.pick(toWin(70, 100), true, true)
 		s.pick(off, true, true)
-		if fmt.Sprint(heard) != fmt.Sprint([]driver.EventKind{driver.EventMouseEnter, driver.EventMouseLeave}) {
-			t.Fatalf("the pointer leaving the card reported %v, want an enter and a leave", heard)
+		want := []driver.EventKind{driver.EventMouseEnter, driver.EventMouseMove, driver.EventMouseMove, driver.EventMouseLeave}
+		if fmt.Sprint(heard) != fmt.Sprint(want) {
+			t.Fatalf("the pointer moving on and leaving the card reported %v, want %v", heard, want)
 		}
 		if _, in := s.inside[card]; in || card.over {
 			t.Fatal("the card stayed hovered once the pointer left it")
