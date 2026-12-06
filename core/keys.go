@@ -189,6 +189,7 @@ type keyBinding struct {
 	owner *Scope
 	// within is the scope Confine confined it to, nil for none.
 	within *Scope
+	// focusWithin is KeyOptions.FocusWithin.
 	focusWithin *Ref
 	// overModals is KeyOptions.OverModals.
 	overModals bool
