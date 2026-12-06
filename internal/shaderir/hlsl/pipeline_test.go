@@ -292,3 +292,49 @@ fn color(part: Inner) -> vec3f {
 		t.Errorf("HLSL must declare the raw resource before its load helpers and entry point:\n%s", out.VertexSource)
 	}
 }
+
+func TestHLSLDiscardReturnsMatchPixelSignature(t *testing.T) {
+	const voidSrc = `
+@fragment
+fn fs_void() {
+	discard;
+}
+`
+	vp, err := wgsl.CompilePipeline(voidSrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vOut, err := hlsl.CompilePipeline(vp.IR)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(vOut.PixelSource, "void fs_void(") || !strings.Contains(vOut.PixelSource, "discard;\n\treturn;") {
+		t.Errorf("void HLSL pixel shader discard mismatch:\n%s", vOut.PixelSource)
+	}
+
+	const mrtSrc = `
+struct Out {
+	@location(0) a: vec4<f32>,
+	@location(1) b: vec4<f32>,
+}
+@fragment
+fn fs_mrt() -> Out {
+	discard;
+	var o: Out;
+	o.a = vec4<f32>(1.0);
+	o.b = vec4<f32>(0.0);
+	return o;
+}
+`
+	mp, err := wgsl.CompilePipeline(mrtSrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mOut, err := hlsl.CompilePipeline(mp.IR)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(mOut.PixelSource, "discard;\n\treturn (FragOut)0;") {
+		t.Errorf("MRT HLSL pixel shader discard mismatch:\n%s", mOut.PixelSource)
+	}
+}

@@ -817,6 +817,14 @@ func (d *GPUSoftwareDevice) execOp(op GPUResourceOp) (*GPUSoftReadback, error) {
 			}
 		}
 		comb := mergeShaderPrograms(op.Pipeline.Vertex.IR, op.Pipeline.Fragment.IR)
+		if op.Pipeline.Fragment.IR != nil && comb != nil && comb.FragmentVoid {
+			if len(op.Pipeline.Targets) > 0 {
+				return nil, fmt.Errorf("gpu: void @fragment entry point %q returns no color and cannot be used with color targets", comb.FragmentEntry)
+			}
+			if op.Pipeline.DepthStencil == nil {
+				return nil, fmt.Errorf("gpu: void @fragment entry point %q requires a DepthStencil attachment", comb.FragmentEntry)
+			}
+		}
 		var attrMaps []softAttrBinding
 		if comb != nil {
 			for slotIdx, layout := range op.Pipeline.VertexBuffers {
@@ -1217,8 +1225,10 @@ func mergeShaderPrograms(vs, fs *shaderir.Program) *shaderir.Program {
 	// Separate VS and FS modules: keep VS's attributes/bindings/VertexFunc and FS's FragmentFunc.
 	out := *vs
 	out.FragmentFunc = fs.FragmentFunc
+	out.FragmentEntry = fs.FragmentEntry
 	out.FragmentOutputs = fs.FragmentOutputs
 	out.FragmentOutputMeta = fs.FragmentOutputMeta
+	out.FragmentVoid = fs.FragmentVoid
 	if len(fs.Varyings) > len(out.Varyings) {
 		out.Varyings = fs.Varyings
 		out.VaryingMeta = fs.VaryingMeta
@@ -2120,6 +2130,9 @@ func (c *softDrawCtx) runFragment(fragCoord [4]float32, varyings []irVal, frontF
 	vm.execBlock(p.FragmentFunc.Block)
 	if vm.discarded {
 		return outs, true
+	}
+	if p.FragmentVoid {
+		return outs, false
 	}
 	if no == 0 {
 		outs[0] = [4]float32{vm.retVal.f[0], vm.retVal.f[1], vm.retVal.f[2], vm.retVal.f[3]}

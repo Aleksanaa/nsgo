@@ -499,3 +499,49 @@ func compileWebGPUShaders(vs, fs driver.GPUShaderStage) (compiledWebGPUShaders, 
 		SharedModule:  false,
 	}, nil
 }
+
+// webgpuFragmentTargets builds the WebGPU fragment.targets array for a render pipeline. Depth-only pipelines (no color targets and a depth/stencil state) emit an empty targets array so void alpha-discard fragment shaders bind cleanly without a synthetic surface color attachment.
+func webgpuFragmentTargets(desc driver.GPUPipelineDesc, surfaceFormatStr string) []any {
+	if len(desc.Targets) == 0 {
+		if desc.DepthStencil != nil {
+			return []any{}
+		}
+		return []any{map[string]any{
+			"format":    surfaceFormatStr,
+			"writeMask": int(driver.GPUColorWriteAll),
+		}}
+	}
+	targets := make([]any, 0, len(desc.Targets))
+	for _, t := range desc.Targets {
+		fmtStr := surfaceFormatStr
+		if t.Format != driver.GPUFormatUndefined {
+			fmtStr = wgslTextureFormat(t.Format)
+		}
+		mask := t.WriteMask
+		if mask == 0 {
+			mask = driver.GPUColorWriteAll
+		}
+		// GPUColorWriteNone is a bit outside the channel mask; keep only the channel bits so it disables all writes.
+		mask &= driver.GPUColorWriteAll
+		tObj := map[string]any{
+			"format":    fmtStr,
+			"writeMask": int(mask),
+		}
+		if t.Blend != nil {
+			tObj["blend"] = map[string]any{
+				"color": map[string]any{
+					"srcFactor": webgpuBlendFactor(t.Blend.Color.SrcFactor),
+					"dstFactor": webgpuBlendFactor(t.Blend.Color.DstFactor),
+					"operation": webgpuBlendOp(t.Blend.Color.Operation),
+				},
+				"alpha": map[string]any{
+					"srcFactor": webgpuBlendFactor(t.Blend.Alpha.SrcFactor),
+					"dstFactor": webgpuBlendFactor(t.Blend.Alpha.DstFactor),
+					"operation": webgpuBlendOp(t.Blend.Alpha.Operation),
+				},
+			}
+		}
+		targets = append(targets, tObj)
+	}
+	return targets
+}

@@ -4638,3 +4638,264 @@ fn fs_main() -> @location(0) vec4<f32> {
 		}
 	}
 }
+
+func TestDepthOnlyVoidFragmentAlphaDiscard(t *testing.T) {
+	const alphaShadowWGSL = `
+struct Params {
+	cutoff: f32,
+	pad0: f32,
+	pad1: f32,
+	pad2: f32,
+}
+
+@group(0) @binding(0) var<uniform> params: Params;
+@group(0) @binding(1) var base_tex: texture_2d<f32>;
+@group(0) @binding(2) var base_samp: sampler;
+
+struct VertexIn {
+	@location(0) pos: vec3<f32>,
+	@location(1) uv: vec2<f32>,
+}
+
+struct VertexOut {
+	@builtin(position) pos: vec4<f32>,
+	@location(0) uv: vec2<f32>,
+}
+
+@vertex
+fn vs_shadow(in: VertexIn) -> VertexOut {
+	var out: VertexOut;
+	out.pos = vec4<f32>(in.pos, 1.0);
+	out.uv = in.uv;
+	return out;
+}
+
+@fragment
+fn fs_shadow(@location(0) uv: vec2<f32>) {
+	let a = textureSample(base_tex, base_samp, uv).a;
+	if (a < params.cutoff) {
+		discard;
+	}
+}
+`
+	mod, err := gpu.CompileWGSL(alphaShadowWGSL)
+	if err != nil {
+		t.Fatalf("CompileWGSL alphaShadowWGSL: %v", err)
+	}
+	if _, err := gpu.TranslateShaderModule(mod); err != nil {
+		t.Fatalf("TranslateShaderModule alphaShadowWGSL: %v", err)
+	}
+
+	sr := gpu.NewSoftwareRenderer(8, 8, gpu.FormatUndefined)
+	dev := sr.Device()
+
+	bgl, err := dev.CreateBindGroupLayout(nil, []gpu.BindGroupLayoutEntry{
+		{Binding: 0, Visibility: gpu.StageFragment, Type: gpu.BindingUniform},
+		{Binding: 1, Visibility: gpu.StageFragment, Type: gpu.BindingTexture},
+		{Binding: 2, Visibility: gpu.StageFragment, Type: gpu.BindingSampler},
+	})
+	if err != nil {
+		t.Fatalf("CreateBindGroupLayout: %v", err)
+	}
+
+	vbLayout := []gpu.VertexBufferLayout{{
+		Stride: 5 * 4,
+		Attributes: []gpu.VertexAttribute{
+			{Location: 0, Offset: 0, Format: gpu.VertexFloat32x3},
+			{Location: 1, Offset: 3 * 4, Format: gpu.VertexFloat32x2},
+		},
+	}}
+
+	// Reject void @fragment when color targets are attached.
+	if _, err := dev.CreatePipeline(nil, gpu.PipelineDesc{
+		Label:         "bad-void-with-color",
+		Vertex:        gpu.ShaderStage{Module: mod, EntryPoint: "vs_shadow"},
+		Fragment:      gpu.ShaderStage{Module: mod, EntryPoint: "fs_shadow"},
+		Layouts:       []*gpu.BindGroupLayout{bgl},
+		VertexBuffers: vbLayout,
+		Targets:       []gpu.ColorTargetState{{Format: gpu.FormatRGBA8Unorm}},
+		DepthStencil:  &gpu.DepthStencilState{Format: gpu.FormatDepth32Float, DepthWrite: true, DepthCompare: gpu.CompareLess},
+	}); !errors.Is(err, gpu.ErrInvalidDescriptor) {
+		t.Fatalf("CreatePipeline void fragment with color targets = %v, want ErrInvalidDescriptor", err)
+	}
+
+	// Reject void @fragment when DepthStencil is nil (no target at all).
+	if _, err := dev.CreatePipeline(nil, gpu.PipelineDesc{
+		Label:         "bad-void-no-depth",
+		Vertex:        gpu.ShaderStage{Module: mod, EntryPoint: "vs_shadow"},
+		Fragment:      gpu.ShaderStage{Module: mod, EntryPoint: "fs_shadow"},
+		Layouts:       []*gpu.BindGroupLayout{bgl},
+		VertexBuffers: vbLayout,
+	}); !errors.Is(err, gpu.ErrInvalidDescriptor) {
+		t.Fatalf("CreatePipeline void fragment without DepthStencil = %v, want ErrInvalidDescriptor", err)
+	}
+
+	pipe, err := dev.CreatePipeline(nil, gpu.PipelineDesc{
+		Label:         "alpha-discard-shadow",
+		Vertex:        gpu.ShaderStage{Module: mod, EntryPoint: "vs_shadow"},
+		Fragment:      gpu.ShaderStage{Module: mod, EntryPoint: "fs_shadow"},
+		Layouts:       []*gpu.BindGroupLayout{bgl},
+		VertexBuffers: vbLayout,
+		DepthStencil: &gpu.DepthStencilState{
+			Format:       gpu.FormatDepth32Float,
+			DepthWrite:   true,
+			DepthCompare: gpu.CompareLess,
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreatePipeline depth-only void fragment: %v", err)
+	}
+
+	// 2x1 alpha-cutout texture: left texel transparent (alpha=0), right texel opaque (alpha=255).
+	tex, err := dev.CreateTexture(nil, gpu.TextureDesc{
+		Width:  2,
+		Height: 1,
+		Format: gpu.FormatRGBA8Unorm,
+		Usage:  gpu.TextureSampled | gpu.TextureCopyDst,
+	})
+	if err != nil {
+		t.Fatalf("CreateTexture: %v", err)
+	}
+	dev.WriteTexture(tex, gpu.TextureCopy{Texture: tex}, []byte{
+		255, 255, 255, 0, // u < 0.5 -> alpha 0 -> discard
+		255, 255, 255, 255, // u >= 0.5 -> alpha 1 -> write depth
+	}, gpu.DataLayout{BytesPerRow: 8, RowsPerImage: 1})
+
+	samp, err := dev.CreateSampler(nil, gpu.SamplerDesc{
+		MinFilter: gpu.FilterNearest,
+		MagFilter: gpu.FilterNearest,
+		AddressU:  gpu.AddressClampToEdge,
+		AddressV:  gpu.AddressClampToEdge,
+	})
+	if err != nil {
+		t.Fatalf("CreateSampler: %v", err)
+	}
+
+	var uBytes [16]byte
+	binary.LittleEndian.PutUint32(uBytes[0:4], math.Float32bits(0.5))
+	uBuf, err := dev.CreateBuffer(nil, gpu.BufferDesc{
+		Size:  16,
+		Usage: gpu.UsageUniform | gpu.UsageCopyDst,
+		Data:  uBytes[:],
+	})
+	if err != nil {
+		t.Fatalf("CreateBuffer uniform: %v", err)
+	}
+
+	bg, err := dev.CreateBindGroup(nil, bgl, []gpu.BindGroupEntry{
+		{Binding: 0, Buffer: uBuf},
+		{Binding: 1, Texture: tex},
+		{Binding: 2, Sampler: samp},
+	})
+	if err != nil {
+		t.Fatalf("CreateBindGroup: %v", err)
+	}
+
+	// Fullscreen quad at z = 0.25 with uv in [0, 1].
+	quadFloats := []float32{
+		-1, -1, 0.25, 0, 1,
+		1, -1, 0.25, 1, 1,
+		1, 1, 0.25, 1, 0,
+		-1, -1, 0.25, 0, 1,
+		1, 1, 0.25, 1, 0,
+		-1, 1, 0.25, 0, 0,
+	}
+	vbBytes := make([]byte, len(quadFloats)*4)
+	for i, f := range quadFloats {
+		binary.LittleEndian.PutUint32(vbBytes[i*4:], math.Float32bits(f))
+	}
+	vb, err := dev.CreateBuffer(nil, gpu.BufferDesc{
+		Size:  uint64(len(vbBytes)),
+		Usage: gpu.UsageVertex,
+		Data:  vbBytes,
+	})
+	if err != nil {
+		t.Fatalf("CreateBuffer vertex: %v", err)
+	}
+
+	const w, h = 8, 4
+	shadowRT, err := dev.CreateRenderTarget(nil, gpu.RenderTargetDesc{
+		Width:       w,
+		Height:      h,
+		DepthFormat: gpu.FormatDepth32Float,
+	})
+	if err != nil {
+		t.Fatalf("CreateRenderTarget depth-only: %v", err)
+	}
+
+	enc := dev.BeginEncoder()
+	pass := enc.BeginRenderPass(gpu.RenderPassDesc{
+		DepthStencil: &gpu.DepthStencilAttachment{
+			Texture:      shadowRT.Depth,
+			DepthLoadOp:  gpu.LoadClear,
+			DepthStoreOp: gpu.StoreStore,
+			ClearDepth:   1.0,
+		},
+	})
+	pass.SetPipeline(pipe)
+	pass.SetBindGroup(0, bg)
+	pass.SetVertexBuffer(0, vb, 0)
+	pass.Draw(6, 0)
+	pass.End()
+	dev.Submit(enc.Finish())
+	if sr.LastError() != nil {
+		t.Fatalf("SoftwareRenderer error: %v", sr.LastError())
+	}
+
+	var depthBytes []byte
+	dev.ReadTexture(shadowRT.Depth, gpu.TextureRegion{Width: w, Height: h}, func(raw []byte, err error) {
+		if err != nil {
+			t.Errorf("ReadTexture shadow depth: %v", err)
+		}
+		depthBytes = raw
+	})
+	if len(depthBytes) != w*h*4 {
+		t.Fatalf("depth readback bytes = %d, want %d", len(depthBytes), w*h*4)
+	}
+	for y := range h {
+		for x := range w {
+			got := math.Float32frombits(binary.LittleEndian.Uint32(depthBytes[(y*w+x)*4:]))
+			want := float32(1.0) // left half discarded -> stays cleared
+			if x >= w/2 {
+				want = 0.25 // right half survived -> wrote quad depth
+			}
+			if math.Abs(float64(got-want)) > 1e-4 {
+				t.Fatalf("depth(%d,%d) = %f, want %f", x, y, got, want)
+			}
+		}
+	}
+
+	// Separate vertex and void fragment modules must merge FragmentVoid cleanly.
+	vsMod, err := gpu.CompileWGSL(`
+struct VertexIn { @location(0) pos: vec3<f32>, @location(1) uv: vec2<f32> }
+struct VertexOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> }
+@vertex fn vs_only(in: VertexIn) -> VertexOut {
+	var out: VertexOut;
+	out.pos = vec4<f32>(in.pos, 1.0);
+	out.uv = in.uv;
+	return out;
+}
+`)
+	if err != nil {
+		t.Fatalf("CompileWGSL vs_only: %v", err)
+	}
+	fsMod, err := gpu.CompileWGSL(`
+@fragment fn fs_only(@location(0) uv: vec2<f32>) {
+	if (uv.x < 0.5) {
+		discard;
+	}
+}
+`)
+	if err != nil {
+		t.Fatalf("CompileWGSL fs_only: %v", err)
+	}
+	if _, err := dev.CreatePipeline(nil, gpu.PipelineDesc{
+		Label:         "separate-void-shadow",
+		Vertex:        gpu.ShaderStage{Module: vsMod, EntryPoint: "vs_only"},
+		Fragment:      gpu.ShaderStage{Module: fsMod, EntryPoint: "fs_only"},
+		VertexBuffers: vbLayout,
+		DepthStencil:  &gpu.DepthStencilState{Format: gpu.FormatDepth32Float, DepthWrite: true, DepthCompare: gpu.CompareLess},
+	}); err != nil {
+		t.Fatalf("CreatePipeline separate void fragment: %v", err)
+	}
+}

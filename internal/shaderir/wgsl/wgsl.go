@@ -240,6 +240,12 @@ func (w *writer) emitFragment() []string {
 		}
 		lines = append(lines, "};", "")
 	}
+	if w.p.FragmentVoid {
+		lines = append(lines, fmt.Sprintf("@fragment fn %s(nsgo_in: StageOut, @builtin(front_facing) nsgo_front_facing: bool) {", entry))
+		lines = append(lines, w.emitBlock(w.p.FragmentFunc.Block, 1, "fragment")...)
+		lines = append(lines, "}", "")
+		return lines
+	}
 	if len(w.p.FragmentOutputs) > 0 {
 		lines = append(lines, "struct FragOut {")
 		for i, ot := range w.p.FragmentOutputs {

@@ -347,3 +347,62 @@ func TestCompileSeparateStageShaders(t *testing.T) {
 		t.Fatalf("expected non-shared WGSL modules, got %+v", wgpu)
 	}
 }
+
+func TestWebGPUFragmentTargets(t *testing.T) {
+	// Depth-only pipeline (Targets empty, DepthStencil set) must NOT inject a synthetic surface color target.
+	depthOnly := webgpuFragmentTargets(driver.GPUPipelineDesc{
+		DepthStencil: &driver.GPUDepthStencilState{
+			Format:       driver.GPUFormatDepth32Float,
+			DepthWrite:   true,
+			DepthCompare: driver.GPUCompareLess,
+		},
+	}, "bgra8unorm")
+	if len(depthOnly) != 0 {
+		t.Fatalf("depth-only targets = %v, want empty slice", depthOnly)
+	}
+
+	// Pipeline with neither Targets nor DepthStencil falls back to the surface color target.
+	fallback := webgpuFragmentTargets(driver.GPUPipelineDesc{}, "bgra8unorm")
+	if len(fallback) != 1 {
+		t.Fatalf("fallback targets len = %d, want 1", len(fallback))
+	}
+	if m, _ := fallback[0].(map[string]any); m["format"] != "bgra8unorm" {
+		t.Fatalf("fallback target format = %v, want bgra8unorm", m["format"])
+	}
+
+	// Explicit color targets are preserved with format and writeMask.
+	explicit := webgpuFragmentTargets(driver.GPUPipelineDesc{
+		Targets: []driver.GPUColorTargetState{{
+			Format:    driver.GPUFormatRGBA8Unorm,
+			WriteMask: driver.GPUColorWriteRed | driver.GPUColorWriteAlpha,
+		}},
+		DepthStencil: &driver.GPUDepthStencilState{Format: driver.GPUFormatDepth24Plus},
+	}, "bgra8unorm")
+	if len(explicit) != 1 {
+		t.Fatalf("explicit targets len = %d, want 1", len(explicit))
+	}
+	if m, _ := explicit[0].(map[string]any); m["format"] != "rgba8unorm" || m["writeMask"] != int(driver.GPUColorWriteRed|driver.GPUColorWriteAlpha) {
+		t.Fatalf("explicit target = %v", m)
+	}
+}
+
+func TestCompileWebGPUVoidFragmentShader(t *testing.T) {
+	ir := samplePipelineIR()
+	ir.FragmentVoid = true
+	ir.FragmentEntry = "fs_shadow"
+	ir.FragmentFunc = shaderir.FragmentFunc{
+		Block: &shaderir.Block{
+			Stmts: []shaderir.Stmt{{Type: shaderir.Discard}},
+		},
+	}
+	wgpu, err := compileWebGPUShaders(
+		driver.GPUShaderStage{IR: ir, EntryPoint: "vs_main"},
+		driver.GPUShaderStage{IR: ir, EntryPoint: "fs_shadow"},
+	)
+	if err != nil {
+		t.Fatalf("compileWebGPUShaders void fragment: %v", err)
+	}
+	if !strings.Contains(wgpu.FragmentWGSL, "@fragment fn fs_shadow(") || strings.Contains(wgpu.FragmentWGSL, "-> @location(0)") {
+		t.Errorf("unexpected void-fragment WGSL:\n%s", wgpu.FragmentWGSL)
+	}
+}

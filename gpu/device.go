@@ -1842,6 +1842,20 @@ func (d *Device) preparePipelineDesc(desc PipelineDesc) (driver.GPUPipelineDesc,
 	if err != nil {
 		return driver.GPUPipelineDesc{}, "", err
 	}
+	if desc.Fragment.Module != nil && fs != nil && fs.FragmentVoid {
+		if len(desc.Targets) > 0 {
+			return driver.GPUPipelineDesc{}, "", Error{
+				Code:    ErrInvalidDescriptor,
+				Message: fmt.Sprintf("void @fragment entry point %q returns no color and cannot be used with color targets", fs.FragmentEntry),
+			}
+		}
+		if desc.DepthStencil == nil {
+			return driver.GPUPipelineDesc{}, "", Error{
+				Code:    ErrInvalidDescriptor,
+				Message: fmt.Sprintf("void @fragment entry point %q requires a DepthStencil attachment", fs.FragmentEntry),
+			}
+		}
+	}
 	fragStage := driver.GPUShaderStage{}
 	if desc.Fragment.Module != nil {
 		fragStage = driver.GPUShaderStage{

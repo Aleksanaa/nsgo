@@ -551,12 +551,9 @@ func (c *checker) compileFragmentEntry(f *fnDecl) {
 		plans = append(plans, plan)
 	}
 
-	if f.ret == nil {
-		fail(f.pos, "@fragment %s must return a color", f.name)
-	}
-	retT := c.resolveType(f.ret)
 	nv := len(p.Varyings)
 	var outFields []stageFieldBinding
+	retT := tNone
 	isFragColorType := func(t ty) bool {
 		if t.k == kF32 || t.k == kI32 || t.k == kU32 {
 			return true
@@ -564,78 +561,80 @@ func (c *checker) compileFragmentEntry(f *fnDecl) {
 		return t.k == kVec && (t.elem == kF32 || t.elem == kI32 || t.elem == kU32)
 	}
 
-	if retT.k == kStruct && retT.st != nil {
-		seenLoc := map[uint32]bool{}
-		for i, fld := range retT.st.fields {
-			fb := parseStageField(fld.name, fld.t, fld.attrs, fld.pos, i)
-			if fb.builtin != shaderir.BuiltinNone {
-				fail(fld.pos, "@fragment %s output builtin @builtin(%s) is not supported yet", f.name, fb.builtin)
-			}
-			if !isFragColorType(fld.t) {
-				fail(fld.pos, "@fragment %s output %s must be a scalar or vector color type, not %s", f.name, fld.name, fld.t)
-			}
-			if seenLoc[fb.loc] {
-				fail(fld.pos, "@fragment %s output declares duplicate @location(%d)", f.name, fb.loc)
-			}
-			seenLoc[fb.loc] = true
-			fb.irIdx = nv + 1 + len(p.FragmentOutputs)
-			p.FragmentOutputs = append(p.FragmentOutputs, fld.t.ir())
-			p.FragmentOutputMeta = append(p.FragmentOutputMeta, shaderir.StageIO{
-				Name:     fld.name,
-				Location: fb.loc,
-			})
-			outFields = append(outFields, fb)
-		}
-		if len(outFields) == 0 {
-			fail(f.ret.pos, "@fragment %s output struct must have at least one @location(N) color member", f.name)
-		}
+	if f.ret == nil {
+		p.FragmentVoid = true
 	} else {
-		if !isFragColorType(retT) {
-			fail(f.ret.pos, "@fragment %s must return a color scalar or vector, not %s", f.name, retT)
-		}
-		loc, hasLoc := attrUint(f.retAttrs, "location")
-		if hasLoc && (loc != 0 || !retT.equal(vec(kF32, 4))) {
-			fb := stageFieldBinding{
-				fieldIdx: -1,
-				loc:      loc,
-				hasLoc:   true,
-				name:     "color",
-				t:        retT,
-				irIdx:    nv + 1,
+		retT = c.resolveType(f.ret)
+		if retT.k == kStruct && retT.st != nil {
+			seenLoc := map[uint32]bool{}
+			for i, fld := range retT.st.fields {
+				fb := parseStageField(fld.name, fld.t, fld.attrs, fld.pos, i)
+				if fb.builtin != shaderir.BuiltinNone {
+					fail(fld.pos, "@fragment %s output builtin @builtin(%s) is not supported yet", f.name, fb.builtin)
+				}
+				if !isFragColorType(fld.t) {
+					fail(fld.pos, "@fragment %s output %s must be a scalar or vector color type, not %s", f.name, fld.name, fld.t)
+				}
+				if seenLoc[fb.loc] {
+					fail(fld.pos, "@fragment %s output declares duplicate @location(%d)", f.name, fb.loc)
+				}
+				seenLoc[fb.loc] = true
+				fb.irIdx = nv + 1 + len(p.FragmentOutputs)
+				p.FragmentOutputs = append(p.FragmentOutputs, fld.t.ir())
+				p.FragmentOutputMeta = append(p.FragmentOutputMeta, shaderir.StageIO{
+					Name:     fld.name,
+					Location: fb.loc,
+				})
+				outFields = append(outFields, fb)
 			}
-			p.FragmentOutputs = append(p.FragmentOutputs, retT.ir())
-			p.FragmentOutputMeta = append(p.FragmentOutputMeta, shaderir.StageIO{
-				Name:     "color",
-				Location: loc,
-			})
-			outFields = append(outFields, fb)
-		} else if !retT.equal(vec(kF32, 4)) {
-			fb := stageFieldBinding{
-				fieldIdx: -1,
-				loc:      0,
-				hasLoc:   true,
-				name:     "color",
-				t:        retT,
-				irIdx:    nv + 1,
+			if len(outFields) == 0 {
+				fail(f.ret.pos, "@fragment %s output struct must have at least one @location(N) color member", f.name)
 			}
-			p.FragmentOutputs = append(p.FragmentOutputs, retT.ir())
-			p.FragmentOutputMeta = append(p.FragmentOutputMeta, shaderir.StageIO{
-				Name:     "color",
-				Location: 0,
-			})
-			outFields = append(outFields, fb)
+		} else {
+			if !isFragColorType(retT) {
+				fail(f.ret.pos, "@fragment %s must return a color scalar or vector, not %s", f.name, retT)
+			}
+			loc, hasLoc := attrUint(f.retAttrs, "location")
+			if hasLoc && (loc != 0 || !retT.equal(vec(kF32, 4))) {
+				fb := stageFieldBinding{
+					fieldIdx: -1,
+					loc:      loc,
+					hasLoc:   true,
+					name:     "color",
+					t:        retT,
+					irIdx:    nv + 1,
+				}
+				p.FragmentOutputs = append(p.FragmentOutputs, retT.ir())
+				p.FragmentOutputMeta = append(p.FragmentOutputMeta, shaderir.StageIO{
+					Name:     "color",
+					Location: loc,
+				})
+				outFields = append(outFields, fb)
+			} else if !retT.equal(vec(kF32, 4)) {
+				fb := stageFieldBinding{
+					fieldIdx: -1,
+					loc:      0,
+					hasLoc:   true,
+					name:     "color",
+					t:        retT,
+					irIdx:    nv + 1,
+				}
+				p.FragmentOutputs = append(p.FragmentOutputs, retT.ir())
+				p.FragmentOutputMeta = append(p.FragmentOutputMeta, shaderir.StageIO{
+					Name:     "color",
+					Location: 0,
+				})
+				outFields = append(outFields, fb)
+			}
 		}
 	}
 
 	pseudoCount := nv + 1 + len(p.FragmentOutputs)
 	top := &shaderir.Block{LocalVarIndexOffset: pseudoCount}
 	info := &fnInfo{decl: f, index: -1, ret: retT}
-	c.cur = &fnState{
-		info:   info,
-		params: pseudoCount,
-		top:    top,
-		stage:  "fragment",
-		onReturn: func(v value, out *[]shaderir.Stmt) {
+	var onReturn func(v value, out *[]shaderir.Stmt)
+	if !p.FragmentVoid {
+		onReturn = func(v value, out *[]shaderir.Stmt) {
 			if len(outFields) == 0 {
 				*out = append(*out, shaderir.Stmt{Type: shaderir.Return, Exprs: []shaderir.Expr{c.ir(v)}})
 				return
@@ -655,7 +654,14 @@ func (c *checker) compileFragmentEntry(f *fnDecl) {
 				*out = append(*out, assign(local(of.irIdx, of.t), fieldExpr))
 			}
 			*out = append(*out, shaderir.Stmt{Type: shaderir.Return})
-		},
+		}
+	}
+	c.cur = &fnState{
+		info:     info,
+		params:   pseudoCount,
+		top:      top,
+		stage:    "fragment",
+		onReturn: onReturn,
 	}
 
 	c.push()
@@ -692,7 +698,7 @@ func (c *checker) compileFragmentEntry(f *fnDecl) {
 	}
 
 	c.stmts(f.body.stmts, &top.Stmts)
-	if !returns(f.body.stmts) {
+	if !p.FragmentVoid && !returns(f.body.stmts) {
 		fail(f.pos, "%s does not return a value on every path", f.name)
 	}
 	c.pop()

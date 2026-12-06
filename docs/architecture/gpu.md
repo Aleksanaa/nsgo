@@ -425,6 +425,7 @@ Extending `internal/shaderir` and `internal/shader/wgsl` for full 3D pipelines k
 
 1. **Vertex, fragment, and compute entry points**:
    - Lower the named `@vertex`, `@fragment`, and `@compute` entries to the corresponding functions in `Program`. With no name, use the first entry of that stage in source order.
+   - Allow void `@fragment` entry points (`FragmentVoid`, zero color outputs) for depth-only pipelines (`len(Targets) == 0 && DepthStencil != nil`) such as alpha-discard shadow passes, while rejecting them when color targets are attached.
    - The WGSL module shares helpers and resource declarations across entries. Alternative entries lower on first use, and a render pipeline using the same source lowers its selected fragment against its selected vertex outputs.
 2. **Vertex attribute locations and inter-stage varyings**:
    - Add explicit `Location uint32` metadata on `Attributes` and `Varyings` (`@location(N)`), plus interpolation qualifiers (`Perspective`, `Flat`, `Linear`) on varyings so integer attributes (bone indices, material IDs) and flat-shaded normals generate valid `flat` qualifiers in GLSL/MSL/HLSL.

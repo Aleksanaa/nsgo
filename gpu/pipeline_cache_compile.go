@@ -37,6 +37,10 @@ func mergePipelineIR(vs, fs *shaderir.Program) *shaderir.Program {
 	}
 	out := *vs
 	out.FragmentFunc = fs.FragmentFunc
+	out.FragmentEntry = fs.FragmentEntry
+	out.FragmentOutputs = fs.FragmentOutputs
+	out.FragmentOutputMeta = fs.FragmentOutputMeta
+	out.FragmentVoid = fs.FragmentVoid
 	if len(fs.Varyings) > len(out.Varyings) {
 		out.Varyings = fs.Varyings
 		out.VaryingMeta = fs.VaryingMeta

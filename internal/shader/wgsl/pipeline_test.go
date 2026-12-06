@@ -1452,3 +1452,151 @@ fn fs_main() -> @location(0) vec4<f32> {
 		t.Fatalf("storage arrays keep natural strides: %v", err)
 	}
 }
+
+func TestVoidFragmentDepthOnlyShadowPipeline(t *testing.T) {
+	const src = `
+struct Params {
+	cutoff: f32,
+	pad0: f32,
+	pad1: f32,
+	pad2: f32,
+}
+
+@group(0) @binding(0) var<uniform> params: Params;
+@group(0) @binding(1) var base_tex: texture_2d<f32>;
+@group(0) @binding(2) var base_samp: sampler;
+
+struct VertexIn {
+	@location(0) pos: vec3<f32>,
+	@location(1) uv: vec2<f32>,
+}
+
+struct VertexOut {
+	@builtin(position) pos: vec4<f32>,
+	@location(0) uv: vec2<f32>,
+}
+
+@vertex
+fn vs_shadow(in: VertexIn) -> VertexOut {
+	var out: VertexOut;
+	out.pos = vec4<f32>(in.pos, 1.0);
+	out.uv = in.uv;
+	return out;
+}
+
+@fragment
+fn fs_shadow(@location(0) uv: vec2<f32>) {
+	let a = textureSample(base_tex, base_samp, uv).a;
+	if (a < params.cutoff) {
+		discard;
+	}
+	if (a > 0.99) {
+		return;
+	}
+}
+`
+	prog, err := wgsl.CompilePipeline(src)
+	if err != nil {
+		t.Fatalf("CompilePipeline void fragment: %v", err)
+	}
+	if !prog.IR.FragmentVoid {
+		t.Fatalf("expected FragmentVoid == true")
+	}
+	if len(prog.IR.FragmentOutputs) != 0 {
+		t.Fatalf("expected 0 FragmentOutputs, got %d", len(prog.IR.FragmentOutputs))
+	}
+	if prog.IR.FragmentEntry != "fs_shadow" {
+		t.Fatalf("FragmentEntry = %q, want fs_shadow", prog.IR.FragmentEntry)
+	}
+
+	mslOut, err := msl.CompilePipeline(prog.IR)
+	if err != nil {
+		t.Fatalf("msl.CompilePipeline: %v", err)
+	}
+	if !strings.Contains(mslOut.Source, "fragment void fs_shadow(") || !strings.Contains(mslOut.Source, "discard_fragment();") || strings.Contains(mslOut.Source, "fragment float4") || strings.Contains(mslOut.Source, "[[color(0)]]") {
+		t.Errorf("unexpected void-fragment MSL:\n%s", mslOut.Source)
+	}
+
+	hlslOut, err := hlsl.CompilePipeline(prog.IR)
+	if err != nil {
+		t.Fatalf("hlsl.CompilePipeline: %v", err)
+	}
+	if !strings.Contains(hlslOut.PixelSource, "void fs_shadow(StageOut __in, bool __front_facing : SV_IsFrontFace)") ||
+		!strings.Contains(hlslOut.PixelSource, "discard;\n\t\treturn;") ||
+		strings.Contains(hlslOut.PixelSource, "SV_TARGET") ||
+		strings.Contains(hlslOut.PixelSource, "return (float4)0;") {
+		t.Errorf("unexpected void-fragment HLSL:\n%s", hlslOut.PixelSource)
+	}
+
+	for _, tc := range []struct {
+		name string
+		ver  glsl.GLSLVersion
+	}{
+		{"GLSL330", glsl.GLSLVersionDefault},
+		{"GLES300", glsl.GLSLVersionES300},
+	} {
+		glOut, err := glsl.CompilePipeline(prog.IR, tc.ver)
+		if err != nil {
+			t.Fatalf("glsl.CompilePipeline(%s): %v", tc.name, err)
+		}
+		if !strings.Contains(glOut.FragmentSource, "discard;") || strings.Contains(glOut.FragmentSource, "fragColor") {
+			t.Errorf("unexpected void-fragment %s:\n%s", tc.name, glOut.FragmentSource)
+		}
+	}
+
+	wgslOut, err := irwgsl.CompilePipeline(prog.IR)
+	if err != nil {
+		t.Fatalf("irwgsl.CompilePipeline: %v", err)
+	}
+	if !strings.Contains(wgslOut, "@fragment fn fs_shadow(nsgo_in: StageOut, @builtin(front_facing) nsgo_front_facing: bool) {") ||
+		!strings.Contains(wgslOut, "discard;") ||
+		strings.Contains(wgslOut, "-> @location(0)") {
+		t.Errorf("unexpected void-fragment WGSL:\n%s", wgslOut)
+	}
+	if _, err := wgsl.CompilePipeline(wgslOut); err != nil {
+		t.Errorf("void-fragment WGSL round-trip failed: %v\n%s", err, wgslOut)
+	}
+
+	// Returning a value from a void @fragment must be rejected.
+	const badReturn = `
+@fragment
+fn fs_bad() {
+	return vec4<f32>(1.0);
+}
+`
+	if _, err := wgsl.CompilePipeline(badReturn); err == nil {
+		t.Errorf("expected error when returning a value from a void @fragment")
+	}
+
+	// Selecting between color and void @fragment entries in the same module must keep FragmentVoid isolated per entry.
+	const multiEntry = `
+@vertex
+fn vs_main(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
+	return vec4<f32>(pos, 1.0);
+}
+
+@fragment
+fn fs_color() -> @location(0) vec4<f32> {
+	return vec4<f32>(1.0);
+}
+
+@fragment
+fn fs_depth() {
+	discard;
+}
+`
+	multi, err := wgsl.CompilePipeline(multiEntry)
+	if err != nil {
+		t.Fatalf("CompilePipeline multiEntry: %v", err)
+	}
+	if multi.IR.FragmentVoid {
+		t.Fatalf("default fs_color entry unexpectedly set FragmentVoid")
+	}
+	depthIR, err := multi.SelectEntries("vs_main", "fs_depth", "")
+	if err != nil {
+		t.Fatalf("SelectEntries fs_depth: %v", err)
+	}
+	if !depthIR.FragmentVoid {
+		t.Fatalf("selected fs_depth entry missing FragmentVoid")
+	}
+}

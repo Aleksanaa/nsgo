@@ -76,6 +76,7 @@ type Program struct {
 	VaryingMeta        []StageIO
 	FragmentOutputs    []Type
 	FragmentOutputMeta []StageIO
+	FragmentVoid       bool
 	Bindings           []Binding
 	VertexEntry        string
 	FragmentEntry      string

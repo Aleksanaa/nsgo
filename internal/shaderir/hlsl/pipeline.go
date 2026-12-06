@@ -378,6 +378,12 @@ func (w *pipeWriter) emitVertex(entry string) []string {
 
 func (w *pipeWriter) emitPixel(entry string) []string {
 	var lines []string
+	if w.p.FragmentVoid {
+		lines = append(lines, fmt.Sprintf("void %s(StageOut __in, bool __front_facing : SV_IsFrontFace) {", entry))
+		lines = append(lines, w.emitBlock(w.p.FragmentFunc.Block, w.p.FragmentFunc.Block, 1, "fragment")...)
+		lines = append(lines, "}", "")
+		return lines
+	}
 	if len(w.p.FragmentOutputs) > 0 {
 		lines = append(lines, "struct FragOut {")
 		for i, ot := range w.p.FragmentOutputs {
@@ -510,7 +516,14 @@ func (w *pipeWriter) emitBlock(top, b *shaderir.Block, level int, stage string) 
 		case shaderir.Discard:
 			lines = append(lines, indent+"discard;")
 			if stage == "fragment" {
-				lines = append(lines, indent+"return (float4)0;")
+				switch {
+				case w.p.FragmentVoid:
+					lines = append(lines, indent+"return;")
+				case len(w.p.FragmentOutputs) > 0:
+					lines = append(lines, indent+"return (FragOut)0;")
+				default:
+					lines = append(lines, indent+"return (float4)0;")
+				}
 			}
 		}
 	}

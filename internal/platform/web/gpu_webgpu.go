@@ -894,49 +894,10 @@ func (b *webgpuBackend) createPipeline(id driver.GPUID, desc driver.GPUPipelineD
 	}
 
 	if fsMod.Truthy() {
-		targets := make([]any, 0, max(len(desc.Targets), 1))
-		if len(desc.Targets) == 0 {
-			targets = append(targets, map[string]any{
-				"format":    b.surfaceFormatStr,
-				"writeMask": int(driver.GPUColorWriteAll),
-			})
-		} else {
-			for _, t := range desc.Targets {
-				fmtStr := b.surfaceFormatStr
-				if t.Format != driver.GPUFormatUndefined {
-					fmtStr = wgslTextureFormat(t.Format)
-				}
-				mask := t.WriteMask
-				if mask == 0 {
-					mask = driver.GPUColorWriteAll
-				}
-				// GPUColorWriteNone is a bit outside the channel mask; keep only the channel bits so it disables all writes.
-				mask &= driver.GPUColorWriteAll
-				tObj := map[string]any{
-					"format":    fmtStr,
-					"writeMask": int(mask),
-				}
-				if t.Blend != nil {
-					tObj["blend"] = map[string]any{
-						"color": map[string]any{
-							"srcFactor": webgpuBlendFactor(t.Blend.Color.SrcFactor),
-							"dstFactor": webgpuBlendFactor(t.Blend.Color.DstFactor),
-							"operation": webgpuBlendOp(t.Blend.Color.Operation),
-						},
-						"alpha": map[string]any{
-							"srcFactor": webgpuBlendFactor(t.Blend.Alpha.SrcFactor),
-							"dstFactor": webgpuBlendFactor(t.Blend.Alpha.DstFactor),
-							"operation": webgpuBlendOp(t.Blend.Alpha.Operation),
-						},
-					}
-				}
-				targets = append(targets, tObj)
-			}
-		}
 		pipeDesc["fragment"] = map[string]any{
 			"module":     fsMod,
 			"entryPoint": compiled.FragmentEntry,
-			"targets":    targets,
+			"targets":    webgpuFragmentTargets(desc, b.surfaceFormatStr),
 		}
 	}
 

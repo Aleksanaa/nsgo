@@ -246,16 +246,18 @@ func CompilePipeline(p *shaderir.Program, version GLSLVersion) (PipelineSource, 
 				}
 				lines = append(lines, fmt.Sprintf("%sin %s;", qual, w.declVar(v, fmt.Sprintf("v%d", i))))
 			}
-			if len(p.FragmentOutputs) > 0 {
-				for i, ot := range p.FragmentOutputs {
-					loc := uint32(i)
-					if i < len(p.FragmentOutputMeta) {
-						loc = p.FragmentOutputMeta[i].Location
+			if !p.FragmentVoid {
+				if len(p.FragmentOutputs) > 0 {
+					for i, ot := range p.FragmentOutputs {
+						loc := uint32(i)
+						if i < len(p.FragmentOutputMeta) {
+							loc = p.FragmentOutputMeta[i].Location
+						}
+						lines = append(lines, fmt.Sprintf("layout(location = %d) out %s;", loc, w.declVar(ot, fmt.Sprintf("fragColor%d", i))))
 					}
-					lines = append(lines, fmt.Sprintf("layout(location = %d) out %s;", loc, w.declVar(ot, fmt.Sprintf("fragColor%d", i))))
+				} else {
+					lines = append(lines, "layout(location = 0) out vec4 fragColor;")
 				}
-			} else {
-				lines = append(lines, "layout(location = 0) out vec4 fragColor;")
 			}
 		case "compute":
 			ws := p.ComputeFunc.WorkgroupSize

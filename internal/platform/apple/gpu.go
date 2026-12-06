@@ -487,6 +487,9 @@ func gpuProgram(p *driver.GPUPipelineDesc) *shaderir.Program {
 	out := *vs
 	out.FragmentFunc = fs.FragmentFunc
 	out.FragmentEntry = fs.FragmentEntry
+	out.FragmentOutputs = fs.FragmentOutputs
+	out.FragmentOutputMeta = fs.FragmentOutputMeta
+	out.FragmentVoid = fs.FragmentVoid
 	if len(fs.Varyings) > len(out.Varyings) {
 		out.Varyings, out.VaryingMeta = fs.Varyings, fs.VaryingMeta
 	}

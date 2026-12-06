@@ -474,6 +474,12 @@ func (w *pipeWriter) emitFragment(entry string) []string {
 	for i, b := range w.p.Bindings {
 		params = append(params, w.bindingParam(i, b))
 	}
+	if w.p.FragmentVoid {
+		lines = append(lines, fmt.Sprintf("fragment void %s(%s) {", entry, strings.Join(params, ", ")))
+		lines = append(lines, w.emitBlock(w.p.FragmentFunc.Block, w.p.FragmentFunc.Block, 1, "fragment", nil)...)
+		lines = append(lines, "}", "")
+		return lines
+	}
 	if len(w.p.FragmentOutputs) > 0 {
 		lines = append(lines, "struct FragOut {")
 		for i, ot := range w.p.FragmentOutputs {
