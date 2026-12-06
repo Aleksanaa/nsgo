@@ -941,8 +941,9 @@ func (a *App) TextCommand(selector, command string) {
 	a.done()
 }
 
-// macTextCommands maps standard macOS Cocoa Emacs key chords to the
-// NSResponder selectors AppKit's StandardKeyBinding.dict dispatches.
+// macTextCommands maps the standard Cocoa Emacs key chords to the
+// NSResponder selectors AppKit's StandardKeyBinding.dict dispatches on macOS,
+// which iOS reports the same from a hardware keyboard.
 var macTextCommands = map[string][]string{
 	"ctrl+a":       {"moveToBeginningOfParagraph:"},
 	"ctrl+e":       {"moveToEndOfParagraph:"},
@@ -1162,7 +1163,7 @@ func (a *App) press(key, code string) {
 		if !v.Focused || v.Kind != KindInput || v.Input.Readonly || v.Input.Disabled {
 			continue
 		}
-		if v.Composing == "" && a.env != nil && a.env.OS == driver.OSMacOS && v.Input.ReportTextCommands {
+		if v.Composing == "" && a.env != nil && (a.env.OS == driver.OSMacOS || a.env.OS == driver.OSIOS) && v.Input.ReportTextCommands {
 			if cmds := macTextCommands[k]; len(cmds) > 0 {
 				for _, cmd := range cmds {
 					a.dispatch(driver.Event{Kind: driver.EventTextCommand, ID: v.ID, Text: cmd})

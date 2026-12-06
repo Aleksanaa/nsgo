@@ -151,10 +151,9 @@ func (s *surface) keyCommandID(command objc.ID) uint32 {
 func invokeKeyCommand(self objc.ID, _ objc.SEL, command objc.ID) {
 	s := pressSurface(self)
 	if id := s.keyCommandID(command); id != 0 {
+		s.keyMatcher.Reset()
 		s.engine.InputModality(driver.ModalityKeyboard)
-		name := apple.GoString(command.Send(sel("input")))
-		flags := objc.Send[uint](command, sel("modifierFlags"))
-		s.dispatchKeyChord(apple.KeyNames(name, flags))
+		s.engine.Dispatch(driver.Event{Kind: driver.EventKey, Count: id})
 	}
 }
 
