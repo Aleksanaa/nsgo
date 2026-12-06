@@ -224,8 +224,8 @@ func (l *ShaderLayer) Draw(animated func(lanes []float64)) {
 	textures := make([]objc.ID, p.textures)
 	for i := range p.textures {
 		textures[i] = blankTexture()
-		if l.shader.Program.WGSL {
-			if pic := l.pictures[i]; pic != nil && pic.tex != 0 {
+		if slot := l.shader.PictureSlot(i); slot >= 0 {
+			if pic := l.pictures[slot]; pic != nil && pic.tex != 0 {
 				textures[i] = pic.tex
 				l.lanes[3+2*i], l.lanes[4+2*i] = float64(pic.w), float64(pic.h)
 			}
@@ -365,6 +365,9 @@ func (l *ShaderLayer) setImages(images []driver.ImageSource) {
 	l.sources = images
 	l.textures, l.sizes = make([]objc.ID, len(images)), make([][2]float64, len(images))
 	for i, src := range images {
+		if src.Empty() {
+			continue
+		}
 		if i < len(oldTextures) && oldTextures[i] != 0 && old[i].Same(src) {
 			l.textures[i], l.sizes[i], kept[i] = oldTextures[i], oldSizes[i], true
 			continue

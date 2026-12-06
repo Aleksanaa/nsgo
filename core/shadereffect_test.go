@@ -1,6 +1,8 @@
 package core
 
 import (
+	"errors"
+	"image"
 	"slices"
 	"testing"
 	"time"
@@ -261,3 +263,322 @@ func TestModalShader(t *testing.T) {
 }
 
 const wgslFade = `fn shade(uv: vec2f) -> vec4f { return mix(sample_from(uv), sample_to(uv), nsh.progress); }`
+
+const kageGrayscale = `package main
+
+var Amount float
+var Progress float
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	c := image0At(pos * image0Size() / rectSize())
+	y := dot(c.rgb, vec3(0.2126, 0.7152, 0.0722))
+	return mix(c, vec4(y, y, y, c.a), Amount*Progress)
+}
+`
+
+const kagePalette = `package main
+
+var Amount float
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	c := image0At(pos * image0Size() / rectSize())
+	p := image1At(vec2(c.r*image1Size().x, 0.5))
+	m := image2At(vec2(0.5, 0.5))
+	return mix(c, p*m.a, Amount)
+}
+`
+
+const kageFade = `package main
+
+var Progress float
+var Tint float
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	uv := pos / rectSize()
+	from := image0At(uv * image0Size())
+	to := image1At(uv * image1Size())
+	return mix(from, to, Progress) * Tint
+}
+`
+
+func TestKageShaderEffect(t *testing.T) {
+	prog := MustCompileShader(kageGrayscale)
+	var label *Signal[string]
+	var progress *AnimatedValue
+	h := newHost(t, Size{Width: 200, Height: 100}, func(cx *Scope) Node {
+		label = NewSignal(cx, "a")
+		progress = NewAnimatedValue(cx, 0)
+		return View{Children: []Node{
+			ShaderEffect{
+				Program:         prog,
+				Uniforms:        Uniforms{"Amount": 0.75},
+				ProgressNode:    progress,
+				MaxSampleOffset: 4,
+				TestID:          "fx",
+				Children:        []Node{Text{ContentFunc: label.Get}},
+			},
+		}}
+	})
+	b := h.commit()
+	fx := h.find("fx")
+	sh := shaderItemOf(b, fx.id)
+	if sh == nil || sh.Program.WGSL || sh.Role != driver.ShaderEffect || sh.Pictures != driver.PictureContent || sh.Overflow != 4 {
+		t.Fatalf("kage effect shader = %+v", sh)
+	}
+	amountLane, _, ok := prog.UniformLanes("Amount")
+	if !ok || sh.Lanes[amountLane] != 0.75 {
+		t.Errorf("Amount lane = %v, want 0.75", sh.Lanes)
+	}
+	progressLane, _, ok := prog.UniformLanes("Progress")
+	if !ok || !slices.Contains(sh.Nodes, driver.ShaderNode{Lane: progressLane, Node: progress.id}) {
+		t.Errorf("nodes = %v, want Progress lane %d bound to %d", sh.Nodes, progressLane, progress.id)
+	}
+	label.Set("b")
+	if b := h.commit(); countItems(b, driver.ItemShaderInput, fx.id) != 1 {
+		t.Error("a change in the children does not picture them again")
+	}
+}
+
+func TestKageEffectAuxiliaryImages(t *testing.T) {
+	prog := MustCompileShader(kagePalette)
+	pal := image.NewRGBA(image.Rect(0, 0, 4, 1))
+	mask := ImageSource{URI: "mask.png"}
+	var version *Signal[uint64]
+	var screenVersion *Signal[uint64]
+	h := newHost(t, Size{Width: 200, Height: 100}, func(cx *Scope) Node {
+		version = NewSignal(cx, uint64(1))
+		screenVersion = NewSignal(cx, uint64(1))
+		return View{Children: []Node{
+			ShaderEffect{
+				Program:  prog,
+				Uniforms: Uniforms{"Amount": 1.0},
+				ImagesFunc: func() []ImageSource {
+					return []ImageSource{{Pixels: pal, Version: version.Get()}, mask}
+				},
+				TestID:   "fx",
+				Children: []Node{Text{Content: "child"}},
+			},
+			ScreenEffect{
+				Program:  prog,
+				Uniforms: Uniforms{"Amount": 0.5},
+				ImagesFunc: func() []ImageSource {
+					return []ImageSource{{Pixels: pal, Version: screenVersion.Get()}}
+				},
+			},
+		}}
+	})
+	b := h.commit()
+	fx := h.find("fx")
+	sh := shaderItemOf(b, fx.id)
+	if sh == nil || sh.Role != driver.ShaderEffect || sh.Pictures != driver.PictureContent {
+		t.Fatalf("fx shader = %+v", sh)
+	}
+	if len(sh.Images) != 3 || !sh.Images[0].Empty() || sh.Images[1].Pixels == nil || sh.Images[1].Pixels == pal || sh.Images[1].Version != 1 || sh.Images[2].URI != "mask.png" {
+		t.Fatalf("fx images = %+v, want [empty, copied pixels v1, mask.png]", sh.Images)
+	}
+	firstCopy := sh.Images[1].Pixels
+	version.Set(2)
+	b = h.commit()
+	sh = shaderItemOf(b, fx.id)
+	if sh == nil || len(sh.Images) != 3 || sh.Images[1].Version != 2 || sh.Images[1].Pixels == nil || sh.Images[1].Pixels == firstCopy {
+		t.Fatalf("v2 fx images = %+v, want new pixel copy", sh)
+	}
+
+	var screenNode *node
+	for _, n := range h.tree.nodes {
+		if n != nil && n.fx != nil && n.fx.role == driver.ShaderScreen {
+			screenNode = n
+		}
+	}
+	if screenNode == nil {
+		t.Fatal("missing screen effect node")
+	}
+	screenVersion.Set(2)
+	b = h.commit()
+	ssh := shaderItemOf(b, screenNode.id)
+	if ssh == nil || ssh.Role != driver.ShaderScreen || ssh.Pictures != driver.PictureContent ||
+		len(ssh.Images) != 2 || !ssh.Images[0].Empty() || ssh.Images[1].Version != 2 || ssh.Images[1].Pixels == nil || ssh.Images[1].Pixels == pal {
+		t.Fatalf("screen effect shader = %+v", ssh)
+	}
+}
+
+func TestKageEffectProgressPrecedence(t *testing.T) {
+	prog := MustCompileShader(kageGrayscale)
+	progressLane, _, _ := prog.UniformLanes("Progress")
+	var dyn *Signal[float64]
+	h := newHost(t, Size{Width: 100, Height: 100}, func(cx *Scope) Node {
+		dyn = NewSignal(cx, 0.0)
+		return View{Children: []Node{
+			ShaderEffect{Program: prog, Uniforms: Uniforms{"Amount": 1, "Progress": 0.75}, TestID: "u"},
+			ShaderEffect{Program: prog, Uniforms: Uniforms{"Amount": 1, "Progress": 0.75}, ProgressFunc: dyn.Get, TestID: "f"},
+		}}
+	})
+	b := h.commit()
+	if sh := shaderItemOf(b, h.find("u").id); sh == nil || sh.Lanes[progressLane] != 0.75 {
+		t.Fatalf("uniform Progress = %+v, want 0.75", sh)
+	}
+	if sh := shaderItemOf(b, h.find("f").id); sh == nil || sh.Lanes[progressLane] != 0 {
+		t.Fatalf("ProgressFunc(0) = %+v, want 0", sh)
+	}
+	dyn.Set(0.4)
+	if sh := shaderItemOf(h.commit(), h.find("f").id); sh == nil || sh.Lanes[progressLane] != 0.4 {
+		t.Fatalf("ProgressFunc(0.4) = %+v, want 0.4", sh)
+	}
+}
+
+func TestKageShaderTransitionAndScreenTransition(t *testing.T) {
+	prog := MustCompileShader(kageFade)
+	progressLane, _, _ := prog.UniformLanes("Progress")
+	tintLane, _, _ := prog.UniformLanes("Tint")
+	var page *Signal[int]
+	h := newHost(t, Size{Width: 200, Height: 100}, func(cx *Scope) Node {
+		page = NewSignal(cx, 0)
+		return View{Children: []Node{
+			ShaderTransition{
+				Program:  prog,
+				Uniforms: Uniforms{"Tint": 0.9},
+				Value:    func() any { return page.Get() },
+				Duration: 200 * time.Millisecond,
+				TestID:   "tr",
+				Children: []Node{Text{Content: "a"}},
+			},
+			ScreenTransition{
+				Program:  prog,
+				Uniforms: Uniforms{"Tint": 0.8},
+				Value:    func() any { return page.Get() },
+				Duration: 200 * time.Millisecond,
+			},
+		}}
+	})
+	b := h.commit()
+	tr := h.find("tr")
+	sh := shaderItemOf(b, tr.id)
+	if sh == nil || sh.Program.WGSL || sh.Role != driver.ShaderTransition || sh.Running ||
+		sh.Pictures != driver.PictureFrom|driver.PictureTo || sh.Lanes[tintLane] != 0.9 {
+		t.Fatalf("idle kage transition = %+v", sh)
+	}
+	if !slices.Contains(sh.Nodes, driver.ShaderNode{Lane: progressLane, Node: tr.fx.value.id}) {
+		t.Errorf("nodes = %v, want Progress lane %d bound to %d", sh.Nodes, progressLane, tr.fx.value.id)
+	}
+	page.Set(1)
+	b = h.commit()
+	if b.Items[0].Kind != driver.ItemShaderTransition || b.Items[0].ID != tr.id {
+		t.Fatalf("first item = %+v, want ItemShaderTransition for tr", b.Items[0])
+	}
+	if sh := shaderItemOf(b, tr.id); sh == nil || !sh.Running || sh.Backwards {
+		t.Fatalf("running kage transition = %+v", sh)
+	}
+	finish(h, b, tr.fx.value)
+	if sh := shaderItemOf(h.commit(), tr.id); sh == nil || sh.Running {
+		t.Fatalf("ended kage transition = %+v", sh)
+	}
+}
+
+func TestKageNavAndModalTransitionShader(t *testing.T) {
+	prog := MustCompileShader(kageFade)
+	progressLane, _, _ := prog.UniformLanes("Progress")
+	var pages *Signal[[]string]
+	var open *Signal[bool]
+	h := newHost(t, Size{Width: 200, Height: 100}, func(cx *Scope) Node {
+		pages = NewSignalFunc(cx, []string{"home"}, nil)
+		open = NewSignal(cx, false)
+		return View{Children: []Node{
+			Stack{TestID: "stack", Children: []Node{Each(pages.Get, func(p string) string { return p },
+				func(cx *Scope, p func() string, _ func() int) Node {
+					return Screen{
+						Title:            p(),
+						TransitionShader: &TransitionShader{Program: prog, Uniforms: Uniforms{"Tint": 1.0}},
+						Children:         []Node{Text{Content: p()}},
+					}
+				})}},
+			Show{When: open.Get, Then: func(cx *Scope) Node {
+				return Modal{
+					TransitionShader: &TransitionShader{Program: prog, Uniforms: Uniforms{"Tint": 1.0}, Duration: time.Second},
+					Children:         []Node{Text{Content: "dialog"}},
+				}
+			}},
+		}}
+	})
+	h.commit()
+	stack := h.find("stack")
+	pages.Set([]string{"home", "detail"})
+	b := h.commit()
+	if b.Items[0].Kind != driver.ItemShaderTransition || b.Items[0].ID != stack.id {
+		t.Fatalf("kage push did not start transition first: %+v", b.Items[0])
+	}
+	sh := shaderItemOf(b, stack.id)
+	if sh == nil || sh.Program.WGSL || sh.Role != driver.ShaderNav || !sh.Running || sh.Backwards ||
+		sh.Pictures != driver.PictureFrom|driver.PictureTo {
+		t.Fatalf("kage push shader = %+v", sh)
+	}
+	if !slices.Contains(sh.Nodes, driver.ShaderNode{Lane: progressLane, Node: stack.fx.value.id}) {
+		t.Errorf("kage nav nodes = %v, want Progress bound to %d", sh.Nodes, stack.fx.value.id)
+	}
+	finish(h, b, stack.fx.value)
+	h.commit()
+	pages.Set([]string{"home"})
+	b = h.commit()
+	if sh := shaderItemOf(b, stack.id); sh == nil || !sh.Running || !sh.Backwards {
+		t.Fatalf("kage pop shader = %+v", sh)
+	}
+
+	// Modal with Kage TransitionShader.
+	open.Set(true)
+	b = h.commit()
+	root := h.tree.view
+	if sh := shaderItemOf(b, root.id); sh == nil || sh.Program.WGSL || !sh.Running || sh.Backwards {
+		t.Fatalf("kage modal present shader = %+v", sh)
+	}
+	open.Set(false)
+	if sh := shaderItemOf(h.commit(), root.id); sh == nil || sh.Program.WGSL || !sh.Running || !sh.Backwards {
+		t.Fatalf("kage modal dismiss shader = %+v", sh)
+	}
+}
+
+func TestShaderEffectOnErrorAndInvalidProgram(t *testing.T) {
+	prog := MustCompileShader(kageGrayscale)
+	invalid := &ShaderProgram{}
+	var invalidErr, platformErr, screenErr, navErr error
+	var pages *Signal[[]string]
+	h := newHost(t, Size{Width: 200, Height: 100}, func(cx *Scope) Node {
+		pages = NewSignalFunc(cx, []string{"home"}, nil)
+		return View{Children: []Node{
+			ShaderEffect{Program: invalid, OnError: func(err error) { invalidErr = err }, TestID: "bad"},
+			ShaderEffect{Program: prog, OnError: func(err error) { platformErr = err }, TestID: "ok"},
+			ScreenEffect{Program: prog, OnError: func(err error) { screenErr = err }},
+			Stack{TestID: "stack", Children: []Node{Each(pages.Get, func(p string) string { return p },
+				func(cx *Scope, p func() string, _ func() int) Node {
+					return Screen{
+						Title:            p(),
+						TransitionShader: &TransitionShader{Program: invalid, OnError: func(err error) { navErr = err }},
+						Children:         []Node{Text{Content: p()}},
+					}
+				})}},
+		}}
+	})
+	h.commit()
+	if ErrorCode(invalidErr) != CodeUnavailable || !errors.Is(invalidErr, errors.ErrUnsupported) {
+		t.Fatalf("invalid program OnError = %v (code=%q), want CodeUnavailable/ErrUnsupported", invalidErr, ErrorCode(invalidErr))
+	}
+	okNode := h.find("ok")
+	if okNode.events()&maskOf(driver.EventError) == 0 {
+		t.Error("ShaderEffect with OnError did not subscribe to EventError")
+	}
+	h.tree.Dispatch(driver.Event{Kind: driver.EventError, ID: okNode.id, Text: "no shaders", Data: errors.ErrUnsupported})
+	if ErrorCode(platformErr) != CodeUnavailable || !errors.Is(platformErr, errors.ErrUnsupported) {
+		t.Fatalf("platform EventError on ShaderEffect = %v, want CodeUnavailable/ErrUnsupported", platformErr)
+	}
+	for _, n := range h.tree.nodes {
+		if n != nil && n.fx != nil && n.fx.role == driver.ShaderScreen {
+			h.tree.Dispatch(driver.Event{Kind: driver.EventError, ID: n.id, Text: "no shaders", Data: errors.ErrUnsupported})
+		}
+	}
+	if ErrorCode(screenErr) != CodeUnavailable || !errors.Is(screenErr, errors.ErrUnsupported) {
+		t.Fatalf("platform EventError on ScreenEffect = %v, want CodeUnavailable/ErrUnsupported", screenErr)
+	}
+	pages.Set([]string{"home", "detail"})
+	h.commit()
+	if ErrorCode(navErr) != CodeUnavailable || !errors.Is(navErr, errors.ErrUnsupported) {
+		t.Fatalf("invalid TransitionShader OnError = %v, want CodeUnavailable/ErrUnsupported", navErr)
+	}
+}

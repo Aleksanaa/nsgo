@@ -634,6 +634,9 @@ func (s *surface) releaseCanvasImage(key string) {
 		if v != nil && v.gl != nil {
 			v.gl.textures.trim()
 		}
+		if v != nil && v.fx != nil && v.fx.gl != nil {
+			v.fx.gl.textures.trim()
+		}
 	}
 }
 
@@ -642,6 +645,9 @@ func (s *surface) setImageCacheLimit(maxBytes int64) {
 	for _, v := range s.views {
 		if v != nil && v.gl != nil {
 			v.gl.textures.setLimit(maxBytes)
+		}
+		if v != nil && v.fx != nil && v.fx.gl != nil {
+			v.fx.gl.textures.setLimit(maxBytes)
 		}
 	}
 }
@@ -702,6 +708,8 @@ func (s *surface) loadCanvasImage(src driver.ImageSource, v *view, readable bool
 					case s.view(w.id) != w:
 					case w.kind == driver.KindShader:
 						s.shadeLater(w)
+					case w.fx != nil:
+						s.startTicking()
 					default:
 						if ch := canvases.Load(); ch != nil {
 							ch.paint(s, w)

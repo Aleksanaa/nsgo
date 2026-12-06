@@ -209,7 +209,7 @@ func writeShader(w *writer, sh *driver.Shader, it shaderItem) {
 	w.u32(p.id)
 	w.byte(byte(sh.Role))
 	w.byte(byte(sh.Pictures))
-	w.flags(sh.Running, sh.Backwards)
+	w.flags(sh.Running, sh.Backwards, sh.Program != nil && sh.Program.WGSL)
 	w.f64(sh.Overflow)
 	w.flags(it.source)
 	if it.source {
@@ -234,6 +234,10 @@ func writeShader(w *writer, sh *driver.Shader, it shaderItem) {
 	}
 	w.u32(uint32(len(sh.Images)))
 	for i, img := range sh.Images {
+		if img.Empty() {
+			w.byte(shaderImageNone)
+			continue
+		}
 		px := img.Pixels
 		if px == nil {
 			w.byte(shaderImageKey)

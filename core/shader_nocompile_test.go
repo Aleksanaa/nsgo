@@ -34,12 +34,14 @@ func TestShadersReportErrUnsupported(t *testing.T) {
 		})
 	}
 
-	// Default crossfade transitions degrade cleanly without panicking when
-	// shader compilation is omitted.
+	// Default crossfade transitions and effects with unavailable programs degrade cleanly without panicking when shader compilation is omitted.
 	var page *Signal[int]
+	var fxErr error
 	h := newHost(t, Size{Width: 100, Height: 100}, func(cx *Scope) Node {
 		page = NewSignal(cx, 0)
 		return View{Children: []Node{
+			ShaderEffect{OnError: func(err error) { fxErr = err }, Children: []Node{Text{Content: "e"}}},
+			ScreenEffect{OnError: func(err error) { fxErr = err }},
 			ShaderTransition{Value: func() any { return page.Get() }, Children: []Node{Text{Content: "a"}}},
 			ScreenTransition{Value: func() any { return page.Get() }},
 		}}
@@ -47,6 +49,12 @@ func TestShadersReportErrUnsupported(t *testing.T) {
 	h.commit()
 	page.Set(1)
 	h.commit()
+	if fxErr != nil {
+		t.Fatalf("nil program unexpectedly reported %v", fxErr)
+	}
+	if p, err := CompileShader("package main\nfunc Fragment(dst vec4, pos vec2) vec4 { return image0At(pos) }\n"); p != nil || !errors.Is(err, errors.ErrUnsupported) {
+		t.Fatalf("CompileShader in noshader = (%v, %v), want ErrUnsupported", p, err)
+	}
 
 	var nilProg *ShaderProgram
 	if _, _, ok := nilProg.UniformLanes("Time"); ok || nilProg.HasUniform("Time") {

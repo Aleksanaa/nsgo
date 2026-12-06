@@ -531,7 +531,12 @@ func (sg *screenWebGL) draw(it glItem, fresh bool) {
 		ov := g.shader.Overflow
 		tw, th := w+2*ov, h+2*ov
 		pic := glTexture{tex: g.pictureTex, w: float64(g.picture.width), h: float64(g.picture.height)}
-		if sg.render(it.v, g, tw, th, func(i int) (glTexture, bool) { return pic, i == 0 }) {
+		if sg.render(it.v, g, tw, th, func(i int) (glTexture, bool) {
+			if slot := g.shader.PictureSlot(i); slot >= 0 {
+				return pic, slot == 0
+			}
+			return sg.shaderImage(it.v, g, i)
+		}) {
 			sg.blitTexture(g.target.tex, it.mat.times(affine{1, 0, 0, 1, -ov, -ov}), tw, th, true, it.clip, it.alpha)
 		}
 	}
@@ -921,7 +926,7 @@ func (sg *screenWebGL) render(v *view, g *glView, w, h float64, textures func(i 
 
 // shaderImage is the texture of image i a shader view's program reads, false while it loads or where there is none.
 func (sg *screenWebGL) shaderImage(v *view, g *glView, i int) (glTexture, bool) {
-	if i >= len(g.shader.Images) {
+	if i >= len(g.shader.Images) || g.shader.Images[i].Empty() {
 		return glTexture{}, false
 	}
 	t, _, ok := sg.texture(g.shader.Images[i], v.id)

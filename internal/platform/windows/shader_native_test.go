@@ -300,3 +300,154 @@ fn shade(uv: vec2f) -> vec4f {
 		t.Errorf("root screen-effect backdrop pixel = %v, want transparent", p)
 	}
 }
+
+// TestKageEffectMatchesWGSLAndReadsAuxiliaryImage verifies that a Kage
+// grayscale ScreenEffect produces the same pixels as its WGSL twin on Direct3D
+// and that a Kage ShaderEffect binds captured children to image0 and an
+// auxiliary pixel texture to image1.
+func TestKageEffectMatchesWGSLAndReadsAuxiliaryImage(t *testing.T) {
+	g, err := devices()
+	if err != nil {
+		t.Skip(err)
+	}
+	renderTree := func(pw, ph uint32, setup func(w *window) *view) ([]byte, int) {
+		t.Helper()
+		w := &window{scale: 1, animator: driver.NewAnimator(nil)}
+		root := setup(w)
+		defer func() {
+			for v := range w.effects {
+				w.endEffect(v)
+			}
+		}()
+		props := bitmapProperties1{format: dxgiFormatBGRA, alphaMode: d2dAlphaPremultiplied, dpiX: 96, dpiY: 96,
+			options: d2dBitmapTarget}
+		var target, readable *comObject
+		if failed(g.dc.callSize(dcCreateBitmap, pw, ph, 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&target)))) {
+			t.Fatal("no target bitmap")
+		}
+		defer target.release()
+		props.options = d2dBitmapCPURead | d2dBitmapCannotDraw
+		if failed(g.dc.callSize(dcCreateBitmap, pw, ph, 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&readable)))) {
+			t.Fatal("no readable bitmap")
+		}
+		defer readable.release()
+		g.dc.call(dcSetTarget, target.ptr())
+		g.dc.callF(rtSetDpi, 0b11, f32(96), f32(96))
+		g.dc.call(rtBeginDraw)
+		clear := colorF{}
+		g.dc.call(rtClear, uintptr(unsafe.Pointer(&clear)))
+		p := newPainter(w, g)
+		p.targetWidth, p.targetHeight, p.targetAlpha = pw, ph, true
+		p.setTransform(identity)
+		p.draw(root, identity, 0, 0)
+		p.release()
+		if hr := g.dc.call(rtEndDraw, 0, 0); failed(hr) {
+			t.Fatal(hresultError("EndDraw", hr))
+		}
+		g.dc.call(dcSetTarget, 0)
+		readable.call(bitmapCopyFromBitmap, 0, target.ptr(), 0)
+		var mapped struct {
+			pitch uint32
+			bits  *byte
+		}
+		if failed(readable.call(bitmapMap, d2dMapRead, uintptr(unsafe.Pointer(&mapped)))) {
+			t.Fatal("cannot map pixels")
+		}
+		defer readable.call(bitmapUnmap)
+		src := unsafe.Slice(mapped.bits, int(mapped.pitch)*int(ph))
+		out := make([]byte, len(src))
+		copy(out, src)
+		return out, int(mapped.pitch)
+	}
+
+	wgslCompiled, err := wgsl.Compile(`fn shade(uv: vec2f) -> vec4f {
+	let c = sample_content(uv);
+	let y = dot(c.rgb, vec3f(0.2126, 0.7152, 0.0722));
+	return vec4f(y, y, y, c.a);
+}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kageGrayIR, err := shader.CompileFragment([]byte(`package main
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	c := image0At(pos * image0Size() / rectSize())
+	y := dot(c.rgb, vec3(0.2126, 0.7152, 0.0722))
+	return vec4(y, y, y, c.a)
+}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	runScreen := func(sh *driver.Shader) ([]byte, int) {
+		return renderTree(20, 10, func(w *window) *view {
+			root := &view{id: 1, kind: driver.KindView, frame: driver.Bounds{Size: driver.Size{Width: 20, Height: 10}},
+				style: driver.ViewStyle{Opacity: 1}}
+			left := &view{id: 2, kind: driver.KindView, parent: root,
+				frame: driver.Bounds{Size: driver.Size{Width: 10, Height: 10}},
+				style: driver.ViewStyle{Opacity: 1, Background: driver.RGB(0xff0000)}}
+			right := &view{id: 3, kind: driver.KindView, parent: root,
+				frame: driver.Bounds{Origin: driver.Point{X: 10}, Size: driver.Size{Width: 10, Height: 10}},
+				style: driver.ViewStyle{Opacity: 1, Background: driver.RGB(0x00ff00)}}
+			screen := &view{id: 4, kind: driver.KindView, parent: root, style: driver.ViewStyle{Opacity: 1}}
+			root.children = []*view{left, right, screen}
+			w.root = root.id
+			w.views = []*view{nil, root, left, right, screen}
+			w.setEffect(screen, sh)
+			return root
+		})
+	}
+	wgslPix, wgslPitch := runScreen(&driver.Shader{
+		Program:  &driver.ShaderProgram{IR: wgslCompiled.IR, WGSL: true},
+		Lanes:    []float64{0, 0, 0},
+		Role:     driver.ShaderScreen,
+		Pictures: driver.PictureContent,
+	})
+	kagePix, kagePitch := runScreen(&driver.Shader{
+		Program:  &driver.ShaderProgram{IR: kageGrayIR},
+		Role:     driver.ShaderScreen,
+		Pictures: driver.PictureContent,
+	})
+	for _, pt := range [][2]int{{4, 5}, {15, 5}} {
+		wp := wgslPix[pt[1]*wgslPitch+pt[0]*4 : pt[1]*wgslPitch+pt[0]*4+4]
+		kp := kagePix[pt[1]*kagePitch+pt[0]*4 : pt[1]*kagePitch+pt[0]*4+4]
+		for c := range 4 {
+			diff := int(wp[c]) - int(kp[c])
+			if diff < -1 || diff > 1 {
+				t.Errorf("screen grayscale (%d,%d) ch %d: kage=%v wgsl=%v", pt[0], pt[1], c, kp, wp)
+			}
+		}
+	}
+
+	// Auxiliary image1 texture bound alongside captured children (image0).
+	pal := image.NewRGBA(image.Rect(0, 0, 2, 1))
+	pal.SetRGBA(0, 0, color.RGBA{255, 255, 0, 255}) // yellow
+	pal.SetRGBA(1, 0, color.RGBA{0, 0, 255, 255})   // blue
+	kageLutIR, err := shader.CompileFragment([]byte(`package main
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	c := image0At(pos * image0Size() / rectSize())
+	if c.r > 0.5 {
+		return image1At(vec2(1.5, 0.5))
+	}
+	return image1At(vec2(0.5, 0.5))
+}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lutPix, lutPitch := runScreen(&driver.Shader{
+		Program:  &driver.ShaderProgram{IR: kageLutIR},
+		Role:     driver.ShaderScreen,
+		Pictures: driver.PictureContent,
+		Images:   []driver.ImageSource{{}, {Pixels: pal, Version: 1}},
+	})
+	left := lutPix[5*lutPitch+4*4 : 5*lutPitch+4*4+4]
+	right := lutPix[5*lutPitch+15*4 : 5*lutPitch+15*4+4]
+	if left[0] < 240 || left[2] > 10 {
+		t.Errorf("auxiliary LUT left pixel = %v, want blue (BGRA)", left)
+	}
+	if right[0] > 10 || right[1] < 240 || right[2] < 240 {
+		t.Errorf("auxiliary LUT right pixel = %v, want yellow (BGRA)", right)
+	}
+}

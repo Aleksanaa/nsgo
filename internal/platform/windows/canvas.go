@@ -1223,6 +1223,9 @@ func (w *window) canvasImage(src driver.ImageSource) *imageSlot {
 				if v != nil && v.shaderView != nil {
 					v.shaderView.dirty = true
 				}
+				if v != nil && v.fx != nil && v.fx.sv != nil {
+					v.fx.sv.dirty = true
+				}
 				if v != nil && v.drawing != nil {
 					v.canvasCache.release()
 				}
@@ -1260,6 +1263,9 @@ func (w *window) setCanvasImageCacheLimit(maxBytes int64) {
 		if v != nil && v.shaderView != nil {
 			v.shaderView.images.setLimit(maxBytes, w.isCanvasImageKept)
 		}
+		if v != nil && v.fx != nil && v.fx.sv != nil {
+			v.fx.sv.images.setLimit(maxBytes, w.isCanvasImageKept)
+		}
 	}
 }
 
@@ -1290,6 +1296,9 @@ func (w *window) releaseCanvasImage(key string) {
 	for _, v := range w.views {
 		if v != nil && v.shaderView != nil {
 			v.shaderView.images.trim(w.isCanvasImageKept)
+		}
+		if v != nil && v.fx != nil && v.fx.sv != nil {
+			v.fx.sv.images.trim(w.isCanvasImageKept)
 		}
 	}
 }

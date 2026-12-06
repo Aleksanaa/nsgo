@@ -11,6 +11,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/shader"
 	"github.com/nsgo-dev/nsgo/internal/shader/wgsl"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 	"github.com/nsgo-dev/nsgo/internal/shaderir/msl"
@@ -256,5 +257,141 @@ func TestPictureTakesLayers(t *testing.T) {
 	}
 	if root.Send(sel("mask")) == 0 {
 		t.Error("the mask was not put back")
+	}
+}
+
+// TestKageEffectMatchesWGSLTwinOnMetal verifies that a Kage grayscale effect,
+// a Kage transition, and a Kage effect with an auxiliary image1 texture run on
+// Metal and produce matching pixels against their WGSL twins.
+func TestKageEffectMatchesWGSLTwinOnMetal(t *testing.T) {
+	if !loadMetal() {
+		t.Skip("no Metal device")
+	}
+	const w, h = 8, 4
+	makeTex := func(fill func(x, y int) [4]byte) objc.ID {
+		desc := objc.ID(objc.GetClass("MTLTextureDescriptor")).Send(
+			sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"), uint(mtlPixelFormatBGRA8Unorm), uint(w), uint(h), false)
+		tex := mtlDevice.Send(sel("newTextureWithDescriptor:"), desc)
+		px := make([]byte, w*h*4)
+		for y := range h {
+			for x := range w {
+				c := fill(x, y)
+				copy(px[(y*w+x)*4:], c[:])
+			}
+		}
+		tex.Send(sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), mtlRegion{W: w, H: h, D: 1}, uint(0), unsafe.Pointer(&px[0]), uint(w*4))
+		return tex
+	}
+
+	// 1. Grayscale: Kage vs WGSL over identical BGRA premultiplied content (red left, green right).
+	content := makeTex(func(x, y int) [4]byte {
+		if x < w/2 {
+			return [4]byte{0, 0, 255, 255} // red in BGRA
+		}
+		return [4]byte{0, 255, 0, 255} // green in BGRA
+	})
+	defer content.Send(selRelease)
+
+	wgslGray, err := wgsl.Compile(`fn shade(uv: vec2f) -> vec4f {
+	let c = sample_content(uv);
+	let y = dot(c.rgb, vec3f(0.2126, 0.7152, 0.0722));
+	return vec4f(y, y, y, c.a);
+}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kageGray, err := shader.CompileFragment([]byte(`package main
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	c := image0At(pos * image0Size() / rectSize())
+	y := dot(c.rgb, vec3(0.2126, 0.7152, 0.0722))
+	return vec4(y, y, y, c.a)
+}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wgslPix := drawMetal(t, wgslGray.IR, []float64{w, h, 1, w, h, 0, 0, 0}, []objc.ID{content}, w, h)
+	kagePix := drawMetal(t, kageGray, []float64{w, h, 1, w, h}, []objc.ID{content}, w, h)
+	for _, pt := range [][2]int{{1, 1}, {2, 2}, {5, 1}, {6, 2}} {
+		off := (pt[1]*w + pt[0]) * 4
+		for c := range 4 {
+			diff := int(wgslPix[off+c]) - int(kagePix[off+c])
+			if diff < -1 || diff > 1 {
+				t.Errorf("grayscale pixel (%d,%d) ch %d: kage=%d wgsl=%d", pt[0], pt[1], c, kagePix[off+c], wgslPix[off+c])
+			}
+		}
+	}
+	// Red luminance ≈ 0.2126*255 ≈ 54, green luminance ≈ 0.7152*255 ≈ 182.
+	if rGray := kagePix[(1*w+1)*4]; rGray < 50 || rGray > 58 {
+		t.Errorf("red half grayscale = %v, want ~54", kagePix[(1*w+1)*4:(1*w+1)*4+4])
+	}
+	if gGray := kagePix[(1*w+6)*4]; gGray < 178 || gGray > 186 {
+		t.Errorf("green half grayscale = %v, want ~182", kagePix[(1*w+6)*4:(1*w+6)*4+4])
+	}
+
+	// 2. Kage effect with auxiliary image1 palette lookup: maps red -> blue, green -> yellow.
+	palDesc := objc.ID(objc.GetClass("MTLTextureDescriptor")).Send(
+		sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"), uint(mtlPixelFormatRGBA8Unorm), uint(2), uint(1), false)
+	palTex := mtlDevice.Send(sel("newTextureWithDescriptor:"), palDesc)
+	defer palTex.Send(selRelease)
+	// RGBA: texel 0 = yellow (255,255,0,255), texel 1 = blue (0,0,255,255).
+	palPx := []byte{255, 255, 0, 255, 0, 0, 255, 255}
+	palTex.Send(sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), mtlRegion{W: 2, H: 1, D: 1}, uint(0), unsafe.Pointer(&palPx[0]), uint(8))
+
+	kageLut, err := shader.CompileFragment([]byte(`package main
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	c := image0At(pos * image0Size() / rectSize())
+	if c.r > 0.5 {
+		return image1At(vec2(1.5, 0.5))
+	}
+	return image1At(vec2(0.5, 0.5))
+}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lutPix := drawMetal(t, kageLut, []float64{w, h, 1, w, h, 2, 1}, []objc.ID{content, palTex}, w, h)
+	left := lutPix[(1*w+1)*4:]
+	right := lutPix[(1*w+6)*4:]
+	// BGRA: left (was red) -> blue [255, 0, 0, 255]; right (was green) -> yellow [0, 255, 255, 255].
+	if left[0] != 255 || left[1] != 0 || left[2] != 0 || left[3] != 255 {
+		t.Errorf("auxiliary LUT left pixel = %v, want blue [255 0 0 255]", left[:4])
+	}
+	if right[0] != 0 || right[1] != 255 || right[2] != 255 || right[3] != 255 {
+		t.Errorf("auxiliary LUT right pixel = %v, want yellow [0 255 255 255]", right[:4])
+	}
+
+	// 3. Kage transition (image0=from, image1=to, var Progress float) matches WGSL Crossfade.
+	fromTex := makeTex(func(int, int) [4]byte { return [4]byte{0, 0, 255, 255} })
+	toTex := makeTex(func(int, int) [4]byte { return [4]byte{255, 0, 0, 255} })
+	defer fromTex.Send(selRelease)
+	defer toTex.Send(selRelease)
+
+	wgslCross, err := wgsl.Compile(wgsl.Crossfade)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kageCross, err := shader.CompileFragment([]byte(`package main
+
+var Progress float
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	uv := pos / rectSize()
+	return mix(image0At(uv * image0Size()), image1At(uv * image1Size()), Progress)
+}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wgslTr := drawMetal(t, wgslCross.IR, []float64{w, h, 1, 0, 0, 0, 0, w, h, w, h, 0, 0.25, 0}, []objc.ID{blankTexture(), blankTexture(), fromTex, toTex}, w, h)
+	kageTr := drawMetal(t, kageCross, []float64{w, h, 1, w, h, w, h, 0.25}, []objc.ID{fromTex, toTex}, w, h)
+	off := (2*w + 4) * 4
+	for c := range 4 {
+		diff := int(wgslTr[off+c]) - int(kageTr[off+c])
+		if diff < -1 || diff > 1 {
+			t.Errorf("transition ch %d: kage=%d wgsl=%d", c, kageTr[off+c], wgslTr[off+c])
+		}
 	}
 }

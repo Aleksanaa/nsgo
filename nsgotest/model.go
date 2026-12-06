@@ -884,7 +884,9 @@ func (a *App) apply(b *driver.MountBatch) {
 					Pictures: sh.Pictures, Overflow: sh.Overflow, Running: sh.Running, Backwards: sh.Backwards}
 				pass := a.canvasImageUse
 				for _, src := range sh.Images {
-					a.touchCanvasImage(src, pass)
+					if !src.Empty() {
+						a.touchCanvasImage(src, pass)
+					}
 				}
 			}
 		case driver.ItemShaderTransition:

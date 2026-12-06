@@ -93,8 +93,7 @@ func (s *surface) setShader(v *view, sh *driver.Shader) {
 // texture returns image src's texture in g's context, made the first
 // time it is drawn after the browser loaded it; ok is false until then,
 // and v draws again once it loads.
-func (s *surface) texture(v *view, src driver.ImageSource) (glTexture, bool) {
-	g := v.gl
+func (s *surface) texture(g *glShader, v *view, src driver.ImageSource) (glTexture, bool) {
 	if g.textures.onEvict == nil {
 		g.textures.onEvict = func(t glTexture) {
 			if !g.gl.IsNull() && !t.tex.IsUndefined() {
@@ -205,34 +204,43 @@ func (s *surface) drawShaders() {
 	s.drawEffects()
 }
 
-func (s *surface) drawShader(v *view) {
-	g := v.gl
-	w := math.Max(float64(v.size.Width-v.border.Left-v.border.Right), 0)
-	h := math.Max(float64(v.size.Height-v.border.Top-v.border.Bottom), 0)
-	s.drawGL(g, v.inner, v.id, w, h, func(i int) (js.Value, float64, float64) {
-		if i < len(g.shader.Images) && g.shader.Images[i].Pixels != nil {
-			t := g.pixelTexture(i, g.shader.Images[i].Pixels)
+// shaderImageTexture returns the WebGL texture and size of image slot i of g's shader, or undefined while it loads or when empty.
+func (s *surface) shaderImageTexture(v *view, g *glShader, i int) (js.Value, float64, float64) {
+	if i < len(g.shader.Images) && g.shader.Images[i].Pixels != nil {
+		t := g.pixelTexture(i, g.shader.Images[i].Pixels)
+		return t.tex, t.w, t.h
+	}
+	if i < len(g.pixels) && g.pixels[i].from != nil {
+		// The image is no longer pixels.
+		g.gl.Call("deleteTexture", g.pixels[i].tex)
+		g.pixels[i] = pixelTexture{}
+	}
+	if i < len(g.shader.Images) && !g.shader.Images[i].Empty() {
+		if t, ok := s.texture(g, v, g.shader.Images[i]); ok {
 			return t.tex, t.w, t.h
 		}
-		if i < len(g.pixels) && g.pixels[i].from != nil {
-			// The image is no longer pixels.
-			g.gl.Call("deleteTexture", g.pixels[i].tex)
-			g.pixels[i] = pixelTexture{}
-		}
-		if i < len(g.shader.Images) {
-			if t, ok := s.texture(v, g.shader.Images[i]); ok {
-				return t.tex, t.w, t.h
-			}
-		}
-		return js.Undefined(), 0, 0
-	})
-	// A program reading fewer images leaves the others' textures unused.
+	}
+	return js.Undefined(), 0, 0
+}
+
+// dropUnusedPixels deletes pixel textures past the active program's texture count.
+func (g *glShader) dropUnusedPixels() {
 	for i := g.textureCount; i < len(g.pixels); i++ {
 		if g.pixels[i].from != nil {
 			g.gl.Call("deleteTexture", g.pixels[i].tex)
 			g.pixels[i] = pixelTexture{}
 		}
 	}
+}
+
+func (s *surface) drawShader(v *view) {
+	g := v.gl
+	w := math.Max(float64(v.size.Width-v.border.Left-v.border.Right), 0)
+	h := math.Max(float64(v.size.Height-v.border.Top-v.border.Bottom), 0)
+	s.drawGL(g, v.inner, v.id, w, h, func(i int) (js.Value, float64, float64) {
+		return s.shaderImageTexture(v, g, i)
+	})
+	g.dropUnusedPixels()
 	g.textures.endPass()
 	s.canvasImages.endPass()
 	s.requestGlassPaint()
@@ -357,6 +365,12 @@ func (g *glShader) link(p *driver.ShaderProgram) bool {
 func (g *glShader) release() {
 	if g.gl.IsNull() {
 		return
+	}
+	for i := range g.pixels {
+		if g.pixels[i].from != nil {
+			g.gl.Call("deleteTexture", g.pixels[i].tex)
+			g.pixels[i] = pixelTexture{}
+		}
 	}
 	g.textures.clear()
 	if lose := g.gl.Call("getExtension", "WEBGL_lose_context"); !lose.IsNull() {

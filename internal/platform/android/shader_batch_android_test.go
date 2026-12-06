@@ -146,3 +146,78 @@ func Fragment(dst vec4, pos vec2) vec4 {
 		t.Fatalf("a program drawn again is %+v, want it sent anew as program 3", p)
 	}
 }
+
+func TestWriteShaderEncodesWGSLFlagAndAuxiliaryImages(t *testing.T) {
+	kageIR, err := shader.CompileFragment([]byte(`package main
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	c := image0At(pos)
+	p := image1At(vec2(0.5, 0.5))
+	return c * p
+}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pal := image.NewRGBA(image.Rect(0, 0, 2, 1))
+	sh := &driver.Shader{
+		Program:  &driver.ShaderProgram{IR: kageIR, WGSL: false},
+		Role:     driver.ShaderEffect,
+		Pictures: driver.PictureContent,
+		Images:   []driver.ImageSource{{}, {Pixels: pal, Version: 1}},
+	}
+	var w writer
+	p := translate(sh.Program)
+	p.id = 1
+	writeShader(&w, sh, shaderItem{prog: p, source: false, pixels: []bool{false, true}})
+	r := reader{buf: w.buf}
+	if id := r.u32(); id != 1 {
+		t.Fatalf("program id = %d, want 1", id)
+	}
+	if role := driver.ShaderRole(r.byte()); role != driver.ShaderEffect {
+		t.Fatalf("role = %v, want ShaderEffect", role)
+	}
+	if pics := driver.Pictures(r.byte()); pics != driver.PictureContent {
+		t.Fatalf("pictures = %v, want PictureContent", pics)
+	}
+	flags := r.byte()
+	if flags&(1<<2) != 0 {
+		t.Fatalf("kage shader set WGSL flag bit: %#x", flags)
+	}
+	_ = r.u64()  // overflow
+	_ = r.byte() // source flag
+	if lanes := r.u32(); lanes != 0 {
+		t.Fatalf("lanes = %d, want 0", lanes)
+	}
+	if nodes := r.u32(); nodes != 0 {
+		t.Fatalf("nodes = %d, want 0", nodes)
+	}
+	if count := r.u32(); count != 2 {
+		t.Fatalf("image count = %d, want 2", count)
+	}
+	if kind0 := r.byte(); kind0 != shaderImageNone {
+		t.Fatalf("slot 0 image kind = %d, want shaderImageNone (%d)", kind0, shaderImageNone)
+	}
+	if kind1 := r.byte(); kind1 != shaderImagePixels {
+		t.Fatalf("slot 1 image kind = %d, want shaderImagePixels (%d)", kind1, shaderImagePixels)
+	}
+	if iw, ih := r.u32(), r.u32(); iw != 2 || ih != 1 {
+		t.Fatalf("slot 1 size = %dx%d, want 2x1", iw, ih)
+	}
+
+	// WGSL shader sets flag bit 2.
+	var w2 writer
+	wgslSh := &driver.Shader{
+		Program: &driver.ShaderProgram{IR: kageIR, WGSL: true},
+		Role:    driver.ShaderScreen,
+		Running: true,
+	}
+	writeShader(&w2, wgslSh, shaderItem{prog: p})
+	r2 := reader{buf: w2.buf}
+	_ = r2.u32()
+	_ = r2.byte()
+	_ = r2.byte()
+	if wgslFlags := r2.byte(); wgslFlags != (1<<0)|(1<<2) {
+		t.Fatalf("wgsl flags = %#x, want running|wgsl (%#x)", wgslFlags, (1<<0)|(1<<2))
+	}
+}

@@ -28,10 +28,11 @@ func compileFragment(src string) (*ShaderProgram, error) {
 		}
 		t := p.Uniforms[i]
 		n := t.DwordCount()
+		float1 := t.Main == shaderir.Float
 		if t.Main == shaderir.Array {
 			t = t.Sub[0]
 		}
-		sp.uniforms[name] = uniformSlot{lane: lane, n: n, vec3: t.Main == shaderir.Vec3}
+		sp.uniforms[name] = uniformSlot{lane: lane, n: n, vec3: t.Main == shaderir.Vec3, float1: float1}
 		lane += n
 	}
 	sp.lanes = lane

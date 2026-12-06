@@ -889,6 +889,8 @@ func (w *window) redrawWaiting(waiting []*view) {
 	for _, v := range waiting {
 		switch {
 		case v.deleted:
+		case v.fx != nil && v.fx.gl != nil:
+			gtkGLAreaQueueRender(v.fx.gl.area)
 		case v.shader != nil:
 			gtkGLAreaQueueRender(v.shader.area)
 		default:
@@ -922,6 +924,9 @@ func (w *window) setCanvasImageCacheLimit(maxBytes int64) {
 		if v != nil && v.shader != nil {
 			v.shader.trimTextures(w, true, maxBytes)
 		}
+		if v != nil && v.fx != nil && v.fx.gl != nil {
+			v.fx.gl.trimTextures(w, true, maxBytes)
+		}
 	}
 }
 
@@ -952,6 +957,9 @@ func (w *window) releaseCanvasImage(key string) {
 	for _, v := range w.views {
 		if v != nil && v.shader != nil {
 			v.shader.trimTextures(w, false, 0)
+		}
+		if v != nil && v.fx != nil && v.fx.gl != nil {
+			v.fx.gl.trimTextures(w, false, 0)
 		}
 	}
 }

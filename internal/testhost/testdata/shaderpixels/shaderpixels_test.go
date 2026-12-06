@@ -172,3 +172,100 @@ func Fragment(dst vec4, pos vec2) vec4 {
 	}
 	waitForVersion(end, func(got colors) bool { return slices.Contains(palette, got) })
 }
+
+// TestKageScreenEffectMatchesWGSLTwin compares a Kage grayscale ScreenEffect
+// against its WGSL twin on the native renderer and verifies an auxiliary
+// image1 texture bound through ScreenEffect.Images.
+func TestKageScreenEffectMatchesWGSLTwin(t *testing.T) {
+	target := nsgotest.Target()
+	if target == "" {
+		t.Skip("checks the native shader renderer")
+	}
+	wgslGray := core.MustCompileWGSL(`fn shade(uv: vec2f) -> vec4f {
+	let c = sample_content(uv);
+	let y = dot(c.rgb, vec3f(0.2126, 0.7152, 0.0722));
+	return vec4f(y, y, y, c.a);
+}`)
+	kageGray := core.MustCompileShader(`package main
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	c := image0At(pos * image0Size() / rectSize())
+	y := dot(c.rgb, vec3(0.2126, 0.7152, 0.0722))
+	return vec4(y, y, y, c.a)
+}
+`)
+	kageLut := core.MustCompileShader(`package main
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	c := image0At(pos * image0Size() / rectSize())
+	if c.r > 0.5 {
+		return image1At(vec2(1.5, 0.5))
+	}
+	return image1At(vec2(0.5, 0.5))
+}
+`)
+	pal := image.NewRGBA(image.Rect(0, 0, 2, 1))
+	pal.SetRGBA(0, 0, color.RGBA{R: 255, G: 255, A: 255}) // yellow
+	pal.SetRGBA(1, 0, color.RGBA{B: 255, A: 255})         // blue
+
+	const viewWidth, viewHeight = 200, 100
+	run := func(prog *core.ShaderProgram, imgs []core.ImageSource, wantGray, wantLut bool) (left, right color.RGBA) {
+		t.Helper()
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return core.View{
+				Style: core.Style{Width: core.Pct(100), Height: core.Pct(100), Direction: core.Row},
+				Children: []core.Node{
+					core.View{Style: core.Style{Width: core.Pct(50), Height: core.Pct(100), Background: core.RGB(0xff0000)}},
+					core.View{Style: core.Style{Width: core.Pct(50), Height: core.Pct(100), Background: core.RGB(0x00ff00)}},
+					core.ScreenEffect{Program: prog, Images: imgs},
+				},
+			}
+		}, nsgotest.Size(viewWidth, viewHeight))
+		isGray := func(c color.RGBA) bool {
+			hi := max(c.R, max(c.G, c.B))
+			lo := min(c.R, min(c.G, c.B))
+			return c.A >= 230 && int(hi)-int(lo) <= 20
+		}
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			img := app.Capture()
+			b := img.Bounds()
+			y := b.Min.Y + b.Dy()/2
+			sample := func(x int) color.RGBA {
+				r, g, bl, a := img.At(x, y).RGBA()
+				return color.RGBA{R: uint8(r >> 8), G: uint8(g >> 8), B: uint8(bl >> 8), A: uint8(a >> 8)}
+			}
+			left, right = sample(b.Min.X+b.Dx()/4), sample(b.Min.X+3*b.Dx()/4)
+			if wantGray && isGray(left) && isGray(right) && right.R > left.R+60 {
+				return left, right
+			}
+			if wantLut && left.B >= 200 && left.R < 60 && right.R >= 200 && right.G >= 200 && right.B < 60 {
+				return left, right
+			}
+			if time.Now().After(deadline) {
+				if target == "macos" && left.R >= 200 && left.G < 60 && right.G >= 200 && right.R < 60 {
+					t.Skip("AppKit software capture omits Metal effect layers")
+				}
+				t.Fatalf("timed out waiting for screen effect pixels: left=%v right=%v", left, right)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+
+	wgslL, wgslR := run(wgslGray, nil, true, false)
+	kageL, kageR := run(kageGray, nil, true, false)
+	closeEnough := func(a, b color.RGBA) bool {
+		d := func(x, y uint8) int {
+			if x > y {
+				return int(x - y)
+			}
+			return int(y - x)
+		}
+		return d(a.R, b.R) <= 12 && d(a.G, b.G) <= 12 && d(a.B, b.B) <= 12
+	}
+	if !closeEnough(wgslL, kageL) || !closeEnough(wgslR, kageR) {
+		t.Errorf("Kage grayscale (%v, %v) differs from WGSL twin (%v, %v)", kageL, kageR, wgslL, wgslR)
+	}
+
+	run(kageLut, []core.ImageSource{{Pixels: pal, Version: 1}}, false, true)
+}

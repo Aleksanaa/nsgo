@@ -160,7 +160,7 @@ d.DrawAtlas(glyphs, rects, xforms, nil)
 d.ClearShader()
 ```
 
-- `core.ShaderEffect` draws its children through a shader; `core.ShaderTransition` and `core.TransitionShader` animate between two pictures, for navigation and dialogs.
+- `core.ShaderEffect` and `core.ScreenEffect` draw children or the whole surface through a Kage (`core.CompileShader`) or WGSL (`core.CompileWGSL`) program: WGSL samples `sample_content(uv)`, while Kage samples the captured picture as `image0At`, auxiliary `Images` as `image1At` to `image3At`, and an optional `var Progress float` from `Progress`. `core.ShaderTransition`, `core.ScreenTransition` and `core.TransitionShader` animate between two pictures (`sample_from`/`sample_to` in WGSL, `image0At`/`image1At` and `var Progress float` in Kage) for value changes, navigation and dialogs, and report unavailable or incompatible programs through `OnError`.
 - Android, HarmonyOS, watchOS and mini programs do not shade canvases.
 
 ## Exporting a drawing

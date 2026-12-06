@@ -31,13 +31,13 @@ type Shader struct {
 	// Nodes are the lanes animated nodes drive over Lanes, which the
 	// platform reads from its Animator each frame they change.
 	Nodes []ShaderNode
-	// Images are what the program's image0At to image3At read, in order. The platform loads each as an image view does and draws the view again once it has them; one it lacks reads as transparent. An image of Pixels is the core's copy, a new one for each version (CopyPixels), which the platform uploads into a texture it keeps for the view and updates in place, uploading nothing while the copy stays the same.
+	// Images are what a Kage program's image0At to image3At read, indexed by texture slot (0 to 3): for ShaderFill all slots hold the app's images, while effects reserve slot 0 for PictureContent and bind auxiliary images at slots 1 to 3, and transitions reserve slots 0 and 1 for PictureFrom and PictureTo. The platform loads each non-empty slot as an image view does and draws the view again once it has them; one it lacks reads as transparent. An image of Pixels is the core's copy, a new one for each version (CopyPixels), which the platform uploads into a texture it keeps for the view and updates in place, uploading nothing while the copy stays the same.
 	Images []ImageSource
 
 	// Role is what the shader draws: a shader view's fill, or over a
-	// view's children, the surface or a change of pages. A WGSL program
-	// reads the pictures Pictures names, which the platform takes of
-	// the views the role says.
+	// view's children, the surface or a change of pages. Pictures says
+	// which captured pictures the program reads, which the platform takes
+	// of the views the role says.
 	Role     ShaderRole
 	Pictures Pictures
 	// Overflow is how far beyond each side of the view the shader draws,
@@ -110,8 +110,7 @@ func (r ShaderRole) Transitions() bool {
 	return r == ShaderTransition || r == ShaderScreenTransition || r == ShaderNav
 }
 
-// Pictures is a set of pictures a WGSL program reads, its textures in
-// this order.
+// Pictures is a set of pictures a program reads: content, backdrop, from and to.
 type Pictures uint8
 
 const (
@@ -124,3 +123,33 @@ const (
 	PictureFrom
 	PictureTo
 )
+
+// PictureSlot returns which captured picture slot (0=content, 1=backdrop, 2=from, 3=to) binds to shader texture index i, or -1 when texture index i comes from Images[i].
+func (sh *Shader) PictureSlot(i int) int {
+	if sh == nil || sh.Program == nil || i < 0 {
+		return -1
+	}
+	if sh.Program.WGSL {
+		if i < 4 {
+			return i
+		}
+		return -1
+	}
+	switch {
+	case sh.Role == ShaderFill:
+		return -1
+	case sh.Role.Transitions():
+		if i == 0 {
+			return 2
+		}
+		if i == 1 {
+			return 3
+		}
+		return -1
+	default:
+		if i == 0 {
+			return 0
+		}
+		return -1
+	}
+}

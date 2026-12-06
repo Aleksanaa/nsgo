@@ -375,15 +375,16 @@ func (w *window) drawGL(g *glShaderView, id driver.NodeID, context uintptr) {
 	for i := range g.count {
 		glActiveTexture(glTexture0 + uint32(i))
 		var t glTexture
-		switch {
-		case g.shader.Program.WGSL:
-			if pic := g.pictures[i]; pic != nil {
+		if slot := g.shader.PictureSlot(i); slot >= 0 {
+			if pic := g.pictures[slot]; pic != nil {
 				t = pic.texture()
 			}
-		case i < len(g.shader.Images) && g.shader.Images[i].Pixels != nil:
-			t = g.pixelTexture(i, g.shader.Images[i].Pixels)
-		case i < len(g.shader.Images):
-			t = w.shaderTexture(w.view(id), g.shader.Images[i])
+		} else if i < len(g.shader.Images) && !g.shader.Images[i].Empty() {
+			if g.shader.Images[i].Pixels != nil {
+				t = g.pixelTexture(i, g.shader.Images[i].Pixels)
+			} else {
+				t = w.shaderTexture(g, w.view(id), g.shader.Images[i])
+			}
 		}
 		if p := &g.pixels[i]; p.id != 0 && p.id != t.id {
 			// The image is no longer pixels.
@@ -461,11 +462,10 @@ func (g *glShaderView) trimTextures(w *window, setLimit bool, maxBytes int64) {
 	}
 }
 
-// shaderTexture returns image src's texture in v's context, loading the
+// shaderTexture returns image src's texture in g's context, loading the
 // image the first time; a zero texture, which reads transparent, until
 // it loads and the area draws again.
-func (w *window) shaderTexture(v *view, src driver.ImageSource) glTexture {
-	g := v.shader
+func (w *window) shaderTexture(g *glShaderView, v *view, src driver.ImageSource) glTexture {
 	g.initTextures(w)
 	key := src.Key()
 	g.bound = append(g.bound, key)

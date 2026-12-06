@@ -3,6 +3,7 @@
 package nsgotest
 
 import (
+	"image"
 	"strings"
 	"testing"
 
@@ -138,5 +139,91 @@ func TestTranslateShaderErrorsAndPanicRecovery(t *testing.T) {
 				t.Errorf("empty program error %q missing backend %s", err.Error(), backend)
 			}
 		}
+	}
+}
+
+func TestKageEffectsAndTransitionsInHost(t *testing.T) {
+	paletteProg := core.MustCompileShader(`package main
+
+var Amount float
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	c := image0At(pos * image0Size() / rectSize())
+	lut := image1At(vec2(c.r * image1Size().x, 0.5))
+	return mix(c, lut, Amount)
+}
+`)
+	navProg := core.MustCompileShader(`package main
+
+var Progress float
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	uv := pos / rectSize()
+	return mix(image0At(uv * image0Size()), image1At(uv * image1Size()), Progress)
+}
+`)
+	for name, prog := range map[string]*core.ShaderProgram{"palette": paletteProg, "nav": navProg} {
+		src, err := TranslateShader(prog)
+		if err != nil {
+			t.Fatalf("TranslateShader(%s) error: %v", name, err)
+		}
+		if src.MSL == "" || src.HLSL == "" || src.GLSL == "" || src.GLES == "" {
+			t.Fatalf("TranslateShader(%s) produced empty backend output", name)
+		}
+	}
+
+	pal := image.NewRGBA(image.Rect(0, 0, 4, 1))
+	var pages *core.Signal[[]string]
+	app := Start(t, func(cx *core.Scope) core.Node {
+		pages = core.NewSignalFunc(cx, []string{"home"}, nil)
+		return core.View{Children: []core.Node{
+			core.ShaderEffect{
+				Program:  paletteProg,
+				Uniforms: core.Uniforms{"Amount": 1.0},
+				Images:   []core.ImageSource{{Pixels: pal, Version: 1}},
+				TestID:   "fx",
+				Children: []core.Node{core.Text{Content: "hello"}},
+			},
+			core.Stack{
+				Style:  core.Style{Width: core.Pct(100), Height: core.Pt(100)},
+				TestID: "stack",
+				Children: []core.Node{core.Each(pages.Get, func(p string) string { return p },
+					func(cx *core.Scope, p func() string, _ func() int) core.Node {
+						return core.Screen{
+							Title:            p(),
+							TransitionShader: &core.TransitionShader{Program: navProg},
+							Children:         []core.Node{core.Text{Content: p()}},
+						}
+					})},
+			},
+		}}
+	})
+
+	fxView := app.Find("id:fx")
+	if fxView == nil || fxView.Shader == nil {
+		t.Fatal("ShaderEffect has no mounted shader")
+	}
+	if fxView.Shader.WGSL || fxView.Shader.Role != ShaderEffect || fxView.Shader.Pictures != PictureContent {
+		t.Fatalf("fx shader = %+v", fxView.Shader)
+	}
+	if len(fxView.Shader.Images) != 2 || !fxView.Shader.Images[0].Empty() || fxView.Shader.Images[1].Version != 1 {
+		t.Fatalf("fx images = %+v, want [empty, palette v1]", fxView.Shader.Images)
+	}
+
+	pages.Set([]string{"home", "detail"})
+	app.Settle()
+	stackView := app.Find("id:stack")
+	if stackView == nil || stackView.Shader == nil {
+		t.Fatal("Stack has no mounted Kage TransitionShader")
+	}
+	if stackView.Shader.WGSL || stackView.Shader.Role != ShaderNav || !stackView.Shader.Running || stackView.Shader.Backwards ||
+		stackView.Shader.Pictures != PictureFrom|PictureTo {
+		t.Fatalf("stack push shader = %+v", stackView.Shader)
+	}
+	pages.Set([]string{"home"})
+	app.Settle()
+	stackView = app.Find("id:stack")
+	if stackView.Shader == nil || !stackView.Shader.Running || !stackView.Shader.Backwards {
+		t.Fatalf("stack pop shader = %+v", stackView.Shader)
 	}
 }

@@ -52,11 +52,13 @@ type ShaderProgram struct {
 }
 
 // uniformSlot is where a uniform's lanes lie among the program's own,
-// and whether it (or each of its elements) is a vec3, which a Color fills
-// without its alpha.
+// whether it (or each of its elements) is a vec3, which a Color fills
+// without its alpha, and whether it is a scalar float (eligible for
+// Kage's Progress binding in effects and transitions).
 type uniformSlot struct {
 	lane, n int
 	vec3    bool
+	float1  bool
 }
 
 // CompileShader compiles a shader's source, as ShaderProgram describes
@@ -191,7 +193,7 @@ func (p *ShaderProgram) Paint(u Uniforms, images ...ImageSource) ShaderPaint {
 		return ShaderPaint{}
 	}
 	d := p.values(nil, u)
-	p.builtins(d, nil, nil, 0)
+	p.builtins(d, driver.ShaderFill, nil, nil, false, 0)
 	d.Images = slices.Clone(images)
 	if len(images) > 0 {
 		driver.MarkCanvasImagesUsed()
@@ -263,22 +265,45 @@ type shaderNode struct {
 
 // withFrames returns sn.sent with its images' pixels copied, as an image view's are (pixelFrame): an image at the version sent last keeps its copy, so the platform uploads nothing for it.
 func (sn *shaderNode) withFrames() *driver.Shader {
-	d := sn.sent
-	if !slices.ContainsFunc(d.Images, func(img ImageSource) bool { return img.Pixels != nil }) {
-		sn.frames = nil
+	return withShaderFrames(sn.sent, &sn.frames)
+}
+
+func withShaderFrames(d *driver.Shader, frames *[]pixelFrame) *driver.Shader {
+	if d == nil || !slices.ContainsFunc(d.Images, func(img ImageSource) bool { return img.Pixels != nil }) {
+		*frames = nil
 		return d
 	}
 	out := *d
 	out.Images = slices.Clone(d.Images)
-	if len(sn.frames) != len(out.Images) {
-		frames := make([]pixelFrame, len(out.Images))
-		copy(frames, sn.frames)
-		sn.frames = frames
+	if len(*frames) != len(out.Images) {
+		next := make([]pixelFrame, len(out.Images))
+		copy(next, *frames)
+		*frames = next
 	}
 	for i := range out.Images {
-		out.Images[i].Pixels = sn.frames[i].of(out.Images[i])
+		out.Images[i].Pixels = (*frames)[i].of(out.Images[i])
 	}
 	return &out
+}
+
+// resolveShaderImages returns images prepared for driver.Shader.Images with
+// prefix leading empty slots reserved for captured pictures (0 for Shader, 1
+// for ShaderEffect/ScreenEffect).
+func (t *Tree) resolveShaderImages(n *node, prefix int, images []ImageSource) []ImageSource {
+	if len(images) == 0 {
+		return nil
+	}
+	enableService(t, driver.CanvasImageEnabler.EnableCanvasImages)
+	out := make([]ImageSource, prefix, prefix+len(images))
+	for _, img := range images {
+		img = t.pickScale(img)
+		if t.rt.restricted {
+			var refused string
+			t.refuseImage(n, &img, &refused, nil)
+		}
+		out = append(out, img)
+	}
+	return out
 }
 
 func (t *Tree) mountShader(cx *Scope, parent *node, s Shader) {
@@ -301,18 +326,8 @@ func (t *Tree) mountShader(cx *Scope, parent *node, s Shader) {
 	clock := t.bindClock(cx, s.Program, s.Paused, s.PausedFunc)
 	set := func(u Uniforms, images []ImageSource) {
 		d := s.Program.values(s.Uniforms, u)
-		s.Program.builtins(d, clock, nil, 0)
-		if len(images) > 0 {
-			enableService(t, driver.CanvasImageEnabler.EnableCanvasImages)
-		}
-		for _, img := range images {
-			img = t.pickScale(img)
-			if t.rt.restricted {
-				var refused string
-				t.refuseImage(n, &img, &refused, nil)
-			}
-			d.Images = append(d.Images, img)
-		}
+		s.Program.builtins(d, driver.ShaderFill, clock, nil, false, 0)
+		d.Images = t.resolveShaderImages(n, 0, images)
 		if old := sn.sent; old != nil && slices.Equal(old.Lanes, d.Lanes) && slices.Equal(old.Nodes, d.Nodes) &&
 			slices.EqualFunc(old.Images, d.Images, ImageSource.Same) {
 			return
@@ -337,42 +352,76 @@ func (t *Tree) mountShader(cx *Scope, parent *node, s Shader) {
 	})
 }
 
+// shaderEventError turns a platform shader EventError into an error matching
+// core.CodeUnavailable and any underlying cause (such as errors.ErrUnsupported).
+func shaderEventError(ev driver.Event) error {
+	if e, ok := ev.Data.(error); ok && e != nil {
+		return &Error{Code: CodeUnavailable, Message: ev.Text, Err: e}
+	}
+	return Unavailable(ev.Text)
+}
+
 // dispatchShader handles a shader view's error events.
 func (t *Tree) dispatchShader(n *node, ev driver.Event) bool {
 	if ev.Kind != driver.EventError {
 		return false
 	}
 	if n.shader.onError != nil {
-		err := error(Unavailable(ev.Text))
-		if e, ok := ev.Data.(error); ok && e != nil {
-			err = &Error{Code: CodeUnavailable, Message: ev.Text, Err: e}
-		}
+		err := shaderEventError(ev)
 		t.within(n.owner, func() { n.shader.onError(err) })
 	}
 	return true
 }
 
-// builtins writes a WGSL program's built-in lanes into d: the clock's
-// node, the progress (a node or a number) and the overflow.
-func (p *ShaderProgram) builtins(d *driver.Shader, clock *shaderClock, progress AnimatedNode, overflow float64) {
-	if !p.p.WGSL {
+// builtins writes a program's built-in lanes and effect/transition metadata
+// into d: for WGSL, the clock node, progress and overflow in the built-in
+// lanes and its sampled pictures; for Kage in effects and transitions, the
+// captured pictures, overflow and (when declared as a scalar float uniform and
+// driven by the effect or transition) the Progress lane.
+func (p *ShaderProgram) builtins(d *driver.Shader, role driver.ShaderRole, clock *shaderClock, progress AnimatedNode, progressSet bool, overflow float64) {
+	if p.p.WGSL {
+		d.Pictures = p.pictures
+		d.Lanes[2] = overflow
+		d.Overflow = overflow
+		var nodes []driver.ShaderNode
+		if clock != nil {
+			nodes = append(nodes, driver.ShaderNode{Lane: 0, Node: clock.v.id})
+		}
+		if progress != nil {
+			if a := progress.animated(); a != nil {
+				nodes = append(nodes, driver.ShaderNode{Lane: 1, Node: a.id})
+			} else if c, ok := progress.(Constant); ok {
+				d.Lanes[1] = float64(c)
+			}
+		}
+		d.Nodes = append(nodes, d.Nodes...)
 		return
 	}
-	d.Pictures = p.pictures
-	d.Lanes[2] = overflow
-	d.Overflow = overflow
-	var nodes []driver.ShaderNode
-	if clock != nil {
-		nodes = append(nodes, driver.ShaderNode{Lane: 0, Node: clock.v.id})
+	if role == driver.ShaderFill {
+		return
 	}
-	if progress != nil {
-		if a := progress.animated(); a != nil {
-			nodes = append(nodes, driver.ShaderNode{Lane: 1, Node: a.id})
-		} else if c, ok := progress.(Constant); ok {
-			d.Lanes[1] = float64(c)
+	d.Overflow = overflow
+	if p.p.IR != nil {
+		if role.Transitions() {
+			if p.p.IR.TextureCount >= 1 {
+				d.Pictures |= driver.PictureFrom
+			}
+			if p.p.IR.TextureCount >= 2 {
+				d.Pictures |= driver.PictureTo
+			}
+		} else if p.p.IR.TextureCount >= 1 {
+			d.Pictures |= driver.PictureContent
 		}
 	}
-	d.Nodes = append(nodes, d.Nodes...)
+	if slot, ok := p.uniforms["Progress"]; ok && slot.float1 && progress != nil && (role.Transitions() || progressSet) {
+		d.Nodes = slices.DeleteFunc(d.Nodes, func(sn driver.ShaderNode) bool { return sn.Lane == slot.lane })
+		if a := progress.animated(); a != nil {
+			d.Lanes[slot.lane] = 0
+			d.Nodes = append(d.Nodes, driver.ShaderNode{Lane: slot.lane, Node: a.id})
+		} else if c, ok := progress.(Constant); ok {
+			d.Lanes[slot.lane] = float64(c)
+		}
+	}
 }
 
 // shaderClock is a WGSL program's nsh.time: a value the platform moves
