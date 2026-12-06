@@ -23,8 +23,8 @@ func TestRasterSharesTheDiagonal(t *testing.T) {
 	a, b, c, e := vertexAt(0, 0, 0, 0, 0), vertexAt(4, 0, 1, 0, 0), vertexAt(4, 4, 1, 1, 0), vertexAt(0, 4, 0, 1, 0)
 	src := driver.ImageSource{Pixels: pixels}
 	// Opposite winding exercises the coverage tie on the same diagonal.
-	op := driver.NewDrawing(nil).DrawVertices(src, []driver.CanvasVertex{a, b, c, a, e, c}).Ops[0]
-	out := Raster(&op, RGBA(pixels, driver.Size{}), 2)
+	d := driver.NewDrawing(nil).DrawVertices(src, []driver.CanvasVertex{a, b, c, a, e, c})
+	out := Raster(d, &d.Ops[0], RGBA(pixels, driver.Size{}), 2)
 	for y := range out.Rect.Dy() {
 		for x := range out.Rect.Dx() {
 			if c := out.RGBAAt(x, y); c != halfRed {
@@ -42,8 +42,8 @@ func TestRasterMultipliesInterpolatedVertexColors(t *testing.T) {
 		vertexAt(8, 0, 1, 0, driver.RGB(0x00ff00)),
 		vertexAt(0, 8, 0, 1, driver.RGB(0x0000ff)),
 	}
-	op := driver.NewDrawing(nil).DrawVertices(driver.ImageSource{Pixels: pixels}, vertices).Ops[0]
-	out := Raster(&op, RGBA(pixels, driver.Size{}), 1)
+	d := driver.NewDrawing(nil).DrawVertices(driver.ImageSource{Pixels: pixels}, vertices)
+	out := Raster(d, &d.Ops[0], RGBA(pixels, driver.Size{}), 1)
 	if c, want := out.RGBAAt(0, 0), (color.RGBA{R: 112, G: 12, B: 16, A: 255}); c != want {
 		t.Errorf("interpolated tint = %v, want %v", c, want)
 	}
@@ -66,6 +66,7 @@ func BenchmarkDeformingMesh(b *testing.B) {
 	for _, ratio := range []float64{1, 2} {
 		b.Run(fmt.Sprintf("%gx", ratio), func(b *testing.B) {
 			var frame float64
+			d := driver.NewDrawing(nil)
 			for b.Loop() {
 				frame += .01
 				vertices = vertices[:0]
@@ -81,8 +82,9 @@ func BenchmarkDeformingMesh(b *testing.B) {
 							a, c, vertexAt(left+dxNext, base+14, 0, 8, 0))
 					}
 				}
-				op := driver.NewDrawing(nil).DrawVertices(src, vertices).Ops[0]
-				if Raster(&op, tex, ratio) == nil {
+				d.Reset()
+				d.DrawVertices(src, vertices)
+				if Raster(d, &d.Ops[0], tex, ratio) == nil {
 					b.Fatal("no raster")
 				}
 			}
@@ -99,8 +101,8 @@ func TestRasterSamplesNearestWhenSmoothingIsOff(t *testing.T) {
 	// A triangle stretches the two texels over 16 pixels; its top row crosses both.
 	vertices := []driver.CanvasVertex{vertexAt(0, 0, 0, 0, 0), vertexAt(16, 0, 2, 0, 0), vertexAt(0, 16, 0, 1, 0)}
 	draw := func(smooth bool) *image.RGBA {
-		op := driver.NewDrawing(nil).SetImageSmoothing(smooth).DrawVertices(src, vertices).Ops[0]
-		return Raster(&op, RGBA(pixels, driver.Size{}), 1)
+		d := driver.NewDrawing(nil).SetImageSmoothing(smooth).DrawVertices(src, vertices)
+		return Raster(d, &d.Ops[0], RGBA(pixels, driver.Size{}), 1)
 	}
 	nearest := draw(false)
 	for x := range 15 {
@@ -139,8 +141,8 @@ func TestBoundsCapsPixels(t *testing.T) {
 		{"area over 4M", 2000, 2000, 2, 2048, 2048},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			op := driver.NewDrawing(nil).DrawVertices(src, quad(10, 20, tc.w, tc.h, 1, 0)).Ops[0]
-			got := Bounds(&op, tex, tc.scale)
+			d := driver.NewDrawing(nil).DrawVertices(src, quad(10, 20, tc.w, tc.h, 1, 0))
+			got := Bounds(d, &d.Ops[0], tex, tc.scale)
 			if got.Width != tc.width || got.Height != tc.height || got.X != 10 || got.Y != 20 {
 				t.Fatalf("Bounds = %dx%d at %v,%v, want %dx%d at 10,20", got.Width, got.Height, got.X, got.Y, tc.width, tc.height)
 			}
@@ -152,8 +154,8 @@ func TestBoundsCapsPixels(t *testing.T) {
 			}
 		})
 	}
-	empty := driver.NewDrawing(nil).DrawVertices(src, quad(0, 0, 10, 10, 1, 0)).Ops[0]
-	if got := Bounds(&empty, Texture{}, 2); got.Width != 0 {
+	empty := driver.NewDrawing(nil).DrawVertices(src, quad(0, 0, 10, 10, 1, 0))
+	if got := Bounds(empty, &empty.Ops[0], Texture{}, 2); got.Width != 0 {
 		t.Fatalf("Bounds without a texture = %dx%d, want none", got.Width, got.Height)
 	}
 }
@@ -161,7 +163,8 @@ func TestBoundsCapsPixels(t *testing.T) {
 func TestDeviceAlignsToDevicePixels(t *testing.T) {
 	pixels := image.NewRGBA(image.Rect(0, 0, 1, 1))
 	tex := RGBA(pixels, driver.Size{})
-	op := driver.NewDrawing(nil).DrawVertices(driver.ImageSource{Pixels: pixels}, quad(10, 5, 20, 10, 1, 0)).Ops[0]
+	d := driver.NewDrawing(nil).DrawVertices(driver.ImageSource{Pixels: pixels}, quad(10, 5, 20, 10, 1, 0))
+	op := d.Ops[0]
 	for _, tc := range []struct {
 		name           string
 		sx, sy, tx, ty float64
@@ -175,7 +178,7 @@ func TestDeviceAlignsToDevicePixels(t *testing.T) {
 		{"flipped y", 2, -2, 0, 60.5, 10, 4.75, 40, 21},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, aligned := Device(&op, tex, tc.sx, tc.sy, tc.tx, tc.ty)
+			got, aligned := Device(d, &op, tex, tc.sx, tc.sy, tc.tx, tc.ty)
 			if !aligned {
 				t.Fatal("Device fell back to Bounds")
 			}
@@ -205,13 +208,14 @@ func TestDeviceAlignsToDevicePixels(t *testing.T) {
 func TestDeviceFallsBackToBoundsOverTheCap(t *testing.T) {
 	pixels := image.NewRGBA(image.Rect(0, 0, 1, 1))
 	tex := RGBA(pixels, driver.Size{})
-	op := driver.NewDrawing(nil).DrawVertices(driver.ImageSource{Pixels: pixels}, quad(0, 0, 2000, 1500, 1, 0)).Ops[0]
+	d := driver.NewDrawing(nil).DrawVertices(driver.ImageSource{Pixels: pixels}, quad(0, 0, 2000, 1500, 1, 0))
+	op := d.Ops[0]
 	for _, s := range []float64{4, -4} {
-		got, aligned := Device(&op, tex, s, s, 0, 0)
+		got, aligned := Device(d, &op, tex, s, s, 0, 0)
 		if aligned {
 			t.Fatalf("scale %v: Device kept %dx%d device pixels past the cap", s, got.Width, got.Height)
 		}
-		if want := Bounds(&op, tex, 4); got.Width != want.Width || got.Height != want.Height ||
+		if want := Bounds(d, &op, tex, 4); got.Width != want.Width || got.Height != want.Height ||
 			got.X != want.X || got.Y != want.Y || got.ScaleX != want.ScaleX || got.ScaleY != want.ScaleY {
 			t.Fatalf("scale %v: Device = %+v, want Bounds %+v", s, got, want)
 		}
@@ -240,12 +244,13 @@ func TestDrawSwapsRedAndBlueForBGRA(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tex := RGBA(tc.texture, driver.Size{})
 			tex.BGRA = tc.textureBGRA
-			op := driver.NewDrawing(nil).DrawVertices(driver.ImageSource{Pixels: tc.texture}, quad(0, 0, 4, 4, 1, tc.tint)).Ops[0]
-			dst := Bounds(&op, tex, 1)
+			d := driver.NewDrawing(nil).DrawVertices(driver.ImageSource{Pixels: tc.texture}, quad(0, 0, 4, 4, 1, tc.tint))
+			op := d.Ops[0]
+			dst := Bounds(d, &op, tex, 1)
 			dst.BGRA = tc.targetBGRA
 			dst.Stride = dst.Width * 4
 			dst.Pix = make([]byte, dst.Stride*dst.Height)
-			Draw(dst, &op, tex)
+			Draw(dst, d, &op, tex)
 			if got := [4]byte(dst.Pix[:4]); got != tc.want {
 				t.Fatalf("first pixel's bytes = %v, want %v", got, tc.want)
 			}
@@ -268,16 +273,17 @@ func TestDrawBandsMatchOneWorker(t *testing.T) {
 		vertices = append(vertices, quad(offset, offset/2, 300, 260, 8, driver.RGBA(0xffffff, .5))...)
 		vertices = append(vertices, vertexAt(offset, 500, 0, 0, 0), vertexAt(500, offset, 8, 0, driver.RGB(0x88ccff)), vertexAt(500-offset, 500, 4, 8, 0))
 	}
-	op := driver.NewDrawing(nil).DrawVertices(driver.ImageSource{Pixels: pixels}, vertices).Ops[0]
+	d := driver.NewDrawing(nil).DrawVertices(driver.ImageSource{Pixels: pixels}, vertices)
+	op := d.Ops[0]
 	draw := func(procs int) []byte {
 		defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(procs))
-		dst := Bounds(&op, tex, 1)
+		dst := Bounds(d, &op, tex, 1)
 		if procs > 1 && min(procs, (dst.Height+31)/32, dst.Width*dst.Height/(64<<10)) < 2 {
 			t.Fatalf("a %dx%d target takes one worker", dst.Width, dst.Height)
 		}
 		dst.Stride = dst.Width * 4
 		dst.Pix = make([]byte, dst.Stride*dst.Height)
-		Draw(dst, &op, tex)
+		Draw(dst, d, &op, tex)
 		return dst.Pix
 	}
 	one, many := draw(1), draw(8)
@@ -294,11 +300,12 @@ func TestDrawSkipsTrianglesBesideTheTarget(t *testing.T) {
 	pixels := image.NewRGBA(image.Rect(0, 0, 1, 1))
 	pixels.SetRGBA(0, 0, color.RGBA{R: 255, A: 255})
 	tex := RGBA(pixels, driver.Size{})
-	op := driver.NewDrawing(nil).DrawVertices(driver.ImageSource{Pixels: pixels}, quad(0, 0, 4, 4, 1, 0)).Ops[0]
+	d := driver.NewDrawing(nil).DrawVertices(driver.ImageSource{Pixels: pixels}, quad(0, 0, 4, 4, 1, 0))
+	op := d.Ops[0]
 	// The quad lies wholly right of a target at -100 and wholly left of one at 100, so its columns cross.
 	for _, x := range []float64{-100, 100} {
 		dst := Target{Width: 4, Height: 4, Stride: 16, Pix: make([]byte, 64), X: x, ScaleX: 2, ScaleY: 2}
-		Draw(dst, &op, tex)
+		Draw(dst, d, &op, tex)
 		if !bytes.Equal(dst.Pix, make([]byte, 64)) {
 			t.Errorf("a target at x %v drew pixels of a quad beside it", x)
 		}
@@ -325,8 +332,8 @@ func TestDrawClampsHugeTexCoordsToTheEdgeTexel(t *testing.T) {
 				vertexAt(0, 0, tc.left, 0, 0), vertexAt(4, 0, tc.right, 0, 0), vertexAt(4, 1, tc.right, 1, 0),
 				vertexAt(0, 0, tc.left, 0, 0), vertexAt(4, 1, tc.right, 1, 0), vertexAt(0, 1, tc.left, 1, 0),
 			}
-			op := driver.NewDrawing(nil).DrawVertices(driver.ImageSource{Pixels: pixels}, vertices).Ops[0]
-			out := Raster(&op, tex, 1)
+			d := driver.NewDrawing(nil).DrawVertices(driver.ImageSource{Pixels: pixels}, vertices)
+			out := Raster(d, &d.Ops[0], tex, 1)
 			for x, want := range tc.want {
 				if c := out.RGBAAt(x, 0); c != want {
 					t.Errorf("pixel %d = %v, want %v", x, c, want)

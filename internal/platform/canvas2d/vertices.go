@@ -16,7 +16,7 @@ func (p *Player) vertices(op *driver.DrawOp) {
 	if imgSrc == nil {
 		return
 	}
-	if draw, ok := op.ImageRect(); ok {
+	if draw, ok := p.Drawing.ImageRect(op); ok {
 		p.image(&draw)
 		return
 	}
@@ -28,13 +28,13 @@ func (p *Player) vertices(op *driver.DrawOp) {
 		return
 	}
 	// Without rotation or skew, the raster's pixels are the canvas's, so compositing it copies them rather than resampling them.
-	dst, aligned := canvasmesh.Bounds(op, tex, p.Ratio), false
+	dst, aligned := canvasmesh.Bounds(p.Drawing, op, tex, p.Ratio), false
 	if p.Ctx.Get("getTransform").Type() == js.TypeFunction {
 		m := p.Ctx.Call("getTransform")
 		a, b, c, d := m.Get("a").Float(), m.Get("b").Float(), m.Get("c").Float(), m.Get("d").Float()
-		dst = canvasmesh.Bounds(op, tex, max(math.Hypot(a, b), math.Hypot(c, d)))
+		dst = canvasmesh.Bounds(p.Drawing, op, tex, max(math.Hypot(a, b), math.Hypot(c, d)))
 		if b == 0 && c == 0 {
-			dst, aligned = canvasmesh.Device(op, tex, a, d, m.Get("e").Float(), m.Get("f").Float())
+			dst, aligned = canvasmesh.Device(p.Drawing, op, tex, a, d, m.Get("e").Float(), m.Get("f").Float())
 		}
 	}
 	if dst.Width == 0 {
@@ -42,7 +42,7 @@ func (p *Player) vertices(op *driver.DrawOp) {
 	}
 	pix := image.NewRGBA(image.Rect(0, 0, dst.Width, dst.Height))
 	dst.Pix, dst.Stride = pix.Pix, pix.Stride
-	canvasmesh.Draw(dst, op, tex)
+	canvasmesh.Draw(dst, p.Drawing, op, tex)
 	c := p.MeshCanvas()
 	if !WritePixels(c, pix) {
 		return

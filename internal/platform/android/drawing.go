@@ -52,7 +52,7 @@ func writeDrawing(w *writer, d *driver.Drawing) {
 			continue
 		}
 		if op.Kind == driver.DrawVertices {
-			if draw, ok := op.ImageRect(); ok {
+			if draw, ok := d.ImageRect(op); ok {
 				op = &draw
 			}
 		}
@@ -179,10 +179,7 @@ func writeDrawing(w *writer, d *driver.Drawing) {
 			}
 			w.str(key)
 			w.flags(op.Sampling == driver.ImageSamplingNearest)
-			var vertices []driver.CanvasVertex
-			if op.Mesh != nil {
-				vertices = op.Mesh.Vertices
-			}
+			vertices := d.MeshVertices(op)
 			w.u32(uint32(len(vertices)))
 			for _, v := range vertices {
 				w.points(v.Position.X)

@@ -29,6 +29,9 @@ type Drawing struct {
 	// Sprites holds the sprite records drawn by DrawAtlas ops, referenced
 	// by DrawOp.SpriteStart and DrawOp.SpriteLen.
 	Sprites []AtlasSprite
+	// Vertices holds the triangle vertices drawn by DrawVertices ops,
+	// referenced by DrawOp.VertexStart and DrawOp.VertexLen.
+	Vertices []CanvasVertex
 	// Slots bind arguments of Ops to animated nodes: the platform plays
 	// the ops with the nodes' values in their place, and plays them again
 	// when one changes, with no work on the engine.
@@ -162,15 +165,16 @@ func ReleaseBatchDrawings(b *MountBatch) {
 }
 
 // Reset clears d's recorded operations and state while retaining the capacity
-// of its slices (Ops, Images, Sprites, Slots, Nodes, ViewPaints, and internal
-// stacks) so subsequent frames record without heap allocations. A drawing
-// handed to a platform must not be reset while the platform still reads it.
+// of its slices (Ops, Images, Sprites, Vertices, Slots, Nodes, ViewPaints, and
+// internal stacks) so subsequent frames record without heap allocations. A
+// drawing handed to a platform must not be reset while the platform still reads it.
 func (d *Drawing) Reset() {
 	clear(d.Ops)
 	d.Ops = d.Ops[:0]
 	clear(d.Images)
 	d.Images = d.Images[:0]
 	d.Sprites = d.Sprites[:0]
+	d.Vertices = d.Vertices[:0]
 	d.Slots = d.Slots[:0]
 	clear(d.Nodes)
 	d.Nodes = d.Nodes[:0]
@@ -222,10 +226,24 @@ func (d *Drawing) AtlasSprites(op *DrawOp) AtlasSprites {
 	}
 	start := int(op.SpriteStart)
 	end := start + int(op.SpriteLen)
-	if start < 0 || end > len(d.Sprites) {
+	if start < 0 || end < start || end > len(d.Sprites) {
 		return nil
 	}
 	return AtlasSprites(d.Sprites[start:end])
+}
+
+// MeshVertices returns the triangle vertex list recorded for a DrawVertices
+// op, or nil when op has none.
+func (d *Drawing) MeshVertices(op *DrawOp) []CanvasVertex {
+	if d == nil || op == nil || op.VertexLen <= 0 {
+		return nil
+	}
+	start := int(op.VertexStart)
+	end := start + int(op.VertexLen)
+	if start < 0 || end < start || end > len(d.Vertices) {
+		return nil
+	}
+	return d.Vertices[start:end]
 }
 
 // addImage appends img to d.Images and returns its 1-based index, sharing
@@ -356,7 +374,8 @@ const (
 	// them, so players skip these.
 	DrawTextAlign
 	DrawTextBaseline
-	// DrawVertices draws Image through Mesh, with its bounds in X, Y, W, H.
+	// DrawVertices draws Image through Drawing.Vertices[VertexStart:VertexStart+VertexLen],
+	// with its bounds in X, Y, W, H.
 	DrawVertices
 	// DrawAtlas draws a list of sprites from Image, in Atlas's order.
 	DrawAtlas
@@ -390,7 +409,9 @@ type DrawOp struct {
 	// ImageIndex is a 1-based index into Drawing.Images (0 means no image).
 	ImageIndex int32
 	Sampling   ImageSampling
-	Mesh       *CanvasMesh
+	// VertexStart and VertexLen select a DrawVertices op's vertices in Drawing.Vertices.
+	VertexStart int32
+	VertexLen   int32
 	// SpriteStart and SpriteLen select a DrawAtlas op's sprites in Drawing.Sprites.
 	SpriteStart int32
 	SpriteLen   int32
@@ -1716,7 +1737,7 @@ func (d *Drawing) Painted(p *PaintStyle, current Color) *Drawing {
 	if len(d.ViewPaints) == 0 {
 		return d
 	}
-	out := &Drawing{Ops: slices.Clone(d.Ops), Images: d.Images, Sprites: d.Sprites,
+	out := &Drawing{Ops: slices.Clone(d.Ops), Images: d.Images, Sprites: d.Sprites, Vertices: d.Vertices,
 		Slots: d.Slots, Nodes: d.Nodes, ViewPaints: d.ViewPaints,
 		Resolution: d.Resolution, Upscale: d.Upscale, text: d.text, shaded: d.shaded, lease: d.lease}
 	for _, v := range d.ViewPaints {

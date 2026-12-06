@@ -136,7 +136,7 @@ type canvasNode struct {
 	size    *Signal[Size]
 	drawing *Drawing
 	// pool holds reusable drawings for this canvas so steady-state redraws
-	// keep Ops, Images and Sprites capacities without overwriting a drawing
+	// keep Ops, Images, Sprites and Vertices capacities without overwriting a drawing
 	// still retained by a platform.
 	pool  []*Drawing
 	fresh bool

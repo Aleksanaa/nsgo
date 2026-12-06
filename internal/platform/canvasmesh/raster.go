@@ -41,9 +41,9 @@ func RGBA(img *image.RGBA, size driver.Size) Texture {
 }
 
 // Bounds returns a Target without pixels that spans op's bounds at scale pixels per point, at most 4096 pixels a side and 4M in all. Its Width is zero when op draws nothing.
-func Bounds(op *driver.DrawOp, texture Texture, scale float64) Target {
+func Bounds(d *driver.Drawing, op *driver.DrawOp, texture Texture, scale float64) Target {
 	w, h := float64(op.W), float64(op.H)
-	if op.Mesh == nil || w <= 0 || h <= 0 || math.IsInf(w, 0) || math.IsInf(h, 0) ||
+	if len(d.MeshVertices(op)) == 0 || w <= 0 || h <= 0 || math.IsInf(w, 0) || math.IsInf(h, 0) ||
 		texture.Width <= 0 || texture.Height <= 0 || texture.Points.Width <= 0 || texture.Points.Height <= 0 {
 		return Target{}
 	}
@@ -56,8 +56,8 @@ func Bounds(op *driver.DrawOp, texture Texture, scale float64) Target {
 }
 
 // Device returns a Target without pixels whose pixels are the device's, for a context that maps canvas point x, y to device pixel x*sx+tx, y*sy+ty, so compositing it copies pixels rather than resampling them. When that takes more pixels than Bounds allows, it returns Bounds at the larger scale and false.
-func Device(op *driver.DrawOp, texture Texture, sx, sy, tx, ty float64) (Target, bool) {
-	bounds := Bounds(op, texture, max(math.Abs(sx), math.Abs(sy)))
+func Device(d *driver.Drawing, op *driver.DrawOp, texture Texture, sx, sy, tx, ty float64) (Target, bool) {
+	bounds := Bounds(d, op, texture, max(math.Abs(sx), math.Abs(sy)))
 	if bounds.Width == 0 || sx == 0 || sy == 0 {
 		return bounds, false
 	}
@@ -82,27 +82,27 @@ func Device(op *driver.DrawOp, texture Texture, sx, sy, tx, ty float64) (Target,
 // Raster draws op's triangles in its bounds at scale pixels per point.
 // Shared edges pass the same half-open coverage rule as GPU triangles,
 // so no pixel along the join is drawn twice or left empty.
-func Raster(op *driver.DrawOp, texture Texture, scale float64) *image.RGBA {
-	dst := Bounds(op, texture, scale)
+func Raster(d *driver.Drawing, op *driver.DrawOp, texture Texture, scale float64) *image.RGBA {
+	dst := Bounds(d, op, texture, scale)
 	if dst.Width == 0 {
 		return nil
 	}
 	out := image.NewRGBA(image.Rect(0, 0, dst.Width, dst.Height))
 	dst.Pix, dst.Stride = out.Pix, out.Stride
-	Draw(dst, op, texture)
+	Draw(dst, d, op, texture)
 	return out
 }
 
 // Draw draws op's triangles into dst, which spans op's bounds, as Raster does.
-func Draw(dst Target, op *driver.DrawOp, texture Texture) {
-	if op.Mesh == nil || dst.Width <= 0 || dst.Height <= 0 || !(dst.ScaleX > 0) || !(dst.ScaleY > 0) ||
+func Draw(dst Target, d *driver.Drawing, op *driver.DrawOp, texture Texture) {
+	vertices := d.MeshVertices(op)
+	if len(vertices) == 0 || dst.Width <= 0 || dst.Height <= 0 || !(dst.ScaleX > 0) || !(dst.ScaleY > 0) ||
 		texture.Width <= 0 || texture.Height <= 0 || texture.Points.Width <= 0 || texture.Points.Height <= 0 {
 		return
 	}
 	pw, ph := dst.Width, dst.Height
 	s := sampler{Texture: texture, nearest: op.Sampling == driver.ImageSamplingNearest, swap: texture.BGRA != dst.BGRA}
 	sx, sy := dst.ScaleX, dst.ScaleY
-	vertices := op.Mesh.Vertices
 	triangles := make([]triangle, 0, len(vertices)/3)
 	for i := 0; i+2 < len(vertices); i += 3 {
 		var tri [3]vertex

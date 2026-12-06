@@ -37,6 +37,7 @@ func TestWindowlessCanvasSamples(t *testing.T) {
 			d.Ops = append(d.Ops, sample.Drawing.Ops...)
 			d.Images = sample.Drawing.Images
 			d.Sprites = sample.Drawing.Sprites
+			d.Vertices = sample.Drawing.Vertices
 			img, err := Render(d, core.Size{Width: core.Points(sample.Width), Height: core.Points(sample.Height)}, canvastest.Scale)
 			if err != nil {
 				t.Fatal(err)

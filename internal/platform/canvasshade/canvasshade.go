@@ -120,8 +120,8 @@ func Plan(d *driver.Drawing, op *driver.DrawOp, m Affine, clip image.Rectangle, 
 	switch {
 	case op.Kind == driver.DrawAtlas:
 		n = 6 * len(d.AtlasSprites(op))
-	case op.Kind == driver.DrawVertices && op.Mesh != nil:
-		n = len(op.Mesh.Vertices)
+	case op.Kind == driver.DrawVertices:
+		n = len(d.MeshVertices(op))
 	}
 	pts := make([]Vertex, 0, n) // X, Y in canvas points until mapped
 	quad := func(x0, y0, x1, y1 float64, at func(u, v float64) (x, y float64), dst, pos func(u, v float64) (float64, float64), c [4]float32) {
@@ -192,10 +192,11 @@ func Plan(d *driver.Drawing, op *driver.DrawOp, m Affine, clip image.Rectangle, 
 				quad(ox, oy, ox+float64(r.Size.Width), oy+float64(r.Size.Height), at, dst, pos, [4]float32{a, a, a, a})
 			}
 		case driver.DrawVertices:
-			if op.Mesh == nil {
+			vertices := d.MeshVertices(op)
+			if len(vertices) == 0 {
 				return Pass{}, false
 			}
-			for _, v := range op.Mesh.Vertices {
+			for _, v := range vertices {
 				u, w := float64(v.TexCoord.X), float64(v.TexCoord.Y)
 				dx, dy := dst(u, w)
 				c := white

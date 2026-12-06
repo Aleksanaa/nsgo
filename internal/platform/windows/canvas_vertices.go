@@ -21,7 +21,7 @@ func (c *canvasPlayer) vertices(op *driver.DrawOp) {
 	if imgSrc == nil {
 		return
 	}
-	if draw, ok := op.ImageRect(); ok {
+	if draw, ok := c.drawing.ImageRect(op); ok {
 		c.image(&draw)
 		return
 	}
@@ -53,7 +53,7 @@ func (c *canvasPlayer) vertices(op *driver.DrawOp) {
 	}
 	m := c.st.ctm.then(c.world)
 	scale := float64(c.p.scale) * max(math.Hypot(m.a, m.b), math.Hypot(m.c, m.d))
-	pix := canvasmesh.Raster(op, texture, scale)
+	pix := canvasmesh.Raster(c.drawing, op, texture, scale)
 	if pix == nil {
 		return
 	}

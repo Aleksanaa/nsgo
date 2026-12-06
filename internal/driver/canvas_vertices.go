@@ -1,6 +1,9 @@
 package driver
 
-import "math"
+import (
+	"math"
+	"slices"
+)
 
 // CanvasVertex is one corner of a triangle. Position is in canvas
 // points. TexCoord is in image points, as in DrawImageFrom. Color
@@ -12,21 +15,16 @@ type CanvasVertex struct {
 	Color    Color
 }
 
-// CanvasMesh is an immutable triangle list. Every three vertices form
-// a triangle. Vertices are kept behind a pointer so DrawOp is comparable.
-type CanvasMesh struct {
-	Vertices []CanvasVertex
-}
-
 // DrawVertices draws a textured triangle list as one operation. It
-// copies vertices so the caller can reuse its slice on the next frame.
-// Nonfinite and zero-area triangles are ignored, as are trailing vertices
-// that do not make a triangle.
+// copies vertices into the drawing's Vertices buffer so the caller can
+// reuse its slice on the next frame. Nonfinite and zero-area triangles
+// are ignored, as are trailing vertices that do not make a triangle.
 func (d *Drawing) DrawVertices(img ImageSource, vertices []CanvasVertex) *Drawing {
 	if img.Empty() || len(vertices) < 3 {
 		return d
 	}
-	list := make([]CanvasVertex, 0, len(vertices)-len(vertices)%3)
+	start := len(d.Vertices)
+	d.Vertices = slices.Grow(d.Vertices, len(vertices)-len(vertices)%3)
 	minX, minY := Points(math.Inf(1)), Points(math.Inf(1))
 	maxX, maxY := -minX, -minY
 	for i := 0; i+2 < len(vertices); i += 3 {
@@ -40,17 +38,18 @@ func (d *Drawing) DrawVertices(img ImageSource, vertices []CanvasVertex) *Drawin
 		if x1*y2 == x2*y1 {
 			continue
 		}
-		list = append(list, a, b, c)
+		d.Vertices = append(d.Vertices, a, b, c)
 		minX = min(minX, ap.X, bp.X, cp.X)
 		minY = min(minY, ap.Y, bp.Y, cp.Y)
 		maxX = max(maxX, ap.X, bp.X, cp.X)
 		maxY = max(maxY, ap.Y, bp.Y, cp.Y)
 	}
-	if len(list) == 0 {
+	count := len(d.Vertices) - start
+	if count == 0 {
 		return d
 	}
 	canvasVerticesHook.CompareAndSwap(nil, &enableCanvasVerticesFn)
-	return d.op(DrawOp{Kind: DrawVertices, ImageIndex: d.addImage(img), Mesh: &CanvasMesh{Vertices: list},
+	return d.op(DrawOp{Kind: DrawVertices, ImageIndex: d.addImage(img), VertexStart: int32(start), VertexLen: int32(count),
 		X: float32(minX), Y: float32(minY), W: float32(maxX - minX), H: float32(maxY - minY)})
 }
 
@@ -65,14 +64,15 @@ func finiteVertex(v CanvasVertex) bool {
 
 // ImageRect returns the equivalent image draw for two white triangles
 // that cover an axis-aligned rectangular crop exactly.
-func (op *DrawOp) ImageRect() (DrawOp, bool) {
-	if op.Mesh == nil || len(op.Mesh.Vertices) != 6 || op.W <= 0 || op.H <= 0 {
+func (d *Drawing) ImageRect(op *DrawOp) (DrawOp, bool) {
+	vertices := d.MeshVertices(op)
+	if len(vertices) != 6 || op.W <= 0 || op.H <= 0 {
 		return DrawOp{}, false
 	}
 	var uv [4]Point
 	var seen uint8
 	var triangles [2]uint8
-	for i, v := range op.Mesh.Vertices {
+	for i, v := range vertices {
 		if v.Color != 0 && v.Color != RGB(0xffffff) {
 			return DrawOp{}, false
 		}

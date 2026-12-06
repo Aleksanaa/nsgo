@@ -15,7 +15,7 @@ func (p *canvasPlayer) vertices(op *driver.DrawOp) {
 	if imgSrc == nil {
 		return
 	}
-	if draw, ok := op.ImageRect(); ok {
+	if draw, ok := p.drawing.ImageRect(op); ok {
 		p.image(&draw)
 		return
 	}
@@ -46,7 +46,7 @@ func (p *canvasPlayer) vertices(op *driver.DrawOp) {
 	}
 	var m cairoMatrix
 	cairoGetMatrix(p.cr, &m)
-	pix := canvasmesh.Raster(op, texture, max(math.Hypot(m.xx, m.yx), math.Hypot(m.xy, m.yy)))
+	pix := canvasmesh.Raster(p.drawing, op, texture, max(math.Hypot(m.xx, m.yx), math.Hypot(m.xy, m.yy)))
 	if pix == nil {
 		return
 	}

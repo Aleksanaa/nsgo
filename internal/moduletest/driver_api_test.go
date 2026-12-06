@@ -17,7 +17,7 @@ func allowedPublicDriverType(name string) bool {
 		"Color", "ColorMatrix", "ColorSpace", "ColorStop",
 		"CompositeOp", "Corners", "Cursor", "Curve",
 		"CameraDevice", "CameraPreviewError", "CustomCursor", "DecayConfig", "Directory", "DisplayInfo",
-		"DrawArg", "DrawKind", "DrawOp", "DrawSlot", "OffscreenCanvas", "CanvasMesh", "CanvasVertex", "WebSchemeRequest", "WebSchemeResponse", "SharedItem", "DiskSpace", "VideoHeaders", "GPUDeviceLostReason", "WebWindowRequest", "SelectedRange", "WebSchemeHandler", "NowPlaying", "MediaCommand", "MediaCommandKind",
+		"DrawArg", "DrawKind", "DrawOp", "DrawSlot", "OffscreenCanvas", "CanvasVertex", "WebSchemeRequest", "WebSchemeResponse", "SharedItem", "DiskSpace", "VideoHeaders", "GPUDeviceLostReason", "WebWindowRequest", "SelectedRange", "WebSchemeHandler", "NowPlaying", "MediaCommand", "MediaCommandKind",
 		"Drawing", "EaseMode", "Easing", "EasingKind",
 		"EdgeColors", "EdgeEffect", "Edges", "EditAction", "Effects",
 		"EllipsizeMode", "Environment", "ExpandedState", "Extrapolate", "File",

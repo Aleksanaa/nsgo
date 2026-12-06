@@ -211,10 +211,10 @@ func canvasJSON(d *driver.Drawing, ops []driver.DrawOp, packed bool) string {
 				c.D = append([]float32(nil), (*o.Dash)...)
 			}
 		case driver.DrawVertices:
-			if draw, ok := o.ImageRect(); ok {
+			if draw, ok := d.ImageRect(o); ok {
 				c = canvasOp{K: int(driver.DrawImage), X: draw.X, Y: draw.Y, W: draw.W, H: draw.H, X1: &draw.X1, Y1: draw.Y1, X2: draw.X2, Y2: &draw.Y2}
-			} else if o.Mesh != nil {
-				c = canvasOp{K: c.K, V: meshVertices(o.Mesh.Vertices), VA: meshAlphas(o.Mesh.Vertices), E: meshSeams(o.Mesh.Vertices)}
+			} else if vertices := d.MeshVertices(o); len(vertices) > 0 {
+				c = canvasOp{K: c.K, V: meshVertices(vertices), VA: meshAlphas(vertices), E: meshSeams(vertices)}
 			}
 			fallthrough
 		case driver.DrawImage:

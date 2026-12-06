@@ -124,6 +124,11 @@ func TestCanvasSteadyStateRedrawAllocatesNothing(t *testing.T) {
 		xforms[i] = RSXform{SCos: 1, TX: float32((i % 10) * 16), TY: float32((i / 10) * 16)}
 		alphas[i] = 1
 	}
+	verts := []CanvasVertex{
+		{Position: Point{X: 0, Y: 0}, TexCoord: Point{X: 0, Y: 0}},
+		{Position: Point{X: 32, Y: 0}, TexCoord: Point{X: 32, Y: 0}},
+		{Position: Point{X: 0, Y: 32}, TexCoord: Point{X: 0, Y: 32}},
+	}
 	var frame *Signal[int]
 	root := NewRoot(RootOptions{Post: func(func()) {}, RequestFrame: func() {}})
 	tree := NewTree(root, ApproxTextEngine{})
@@ -139,6 +144,7 @@ func TestCanvasSteadyStateRedrawAllocatesNothing(t *testing.T) {
 				for range 3 {
 					d.DrawAtlas(atlas, rects, xforms, alphas)
 				}
+				d.DrawVertices(atlas, verts)
 				for i := range 200 {
 					d.DrawImageFrom(atlas, 0, 0, 32, 32, float32(i%25)*16+shift, float32(i/25)*16, 16, 16)
 				}

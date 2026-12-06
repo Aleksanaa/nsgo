@@ -234,10 +234,11 @@ func TestCanvasMeshWorkload(t *testing.T) {
 		if len(meshes) != 1 || v.Drawing.Image(&meshes[0]) == nil || v.Drawing.Image(&meshes[0]).URI != spriteAtlasPath {
 			t.Fatalf("drew %d meshes, want one of the atlas", len(meshes))
 		}
-		if n := len(meshes[0].Mesh.Vertices); n != meshTriangles*3 {
+		verts := v.Drawing.MeshVertices(&meshes[0])
+		if n := len(verts); n != meshTriangles*3 {
 			t.Fatalf("mesh has %d vertices, want %d", n, meshTriangles*3)
 		}
-		return meshes[0].Mesh.Vertices
+		return slices.Clone(verts)
 	}
 	before := check()
 	app.Advance(17 * time.Millisecond)
