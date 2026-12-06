@@ -72,6 +72,7 @@ func (t *Tree) bindAccessibility(cx *Scope, n *node, a a11y) {
 		p.Accessible = driver.AccessibleNo
 	case a.accessible || a.important == ImportantYes:
 		p.Accessible = AccessibleYes
+		t.hasGroups = true
 	}
 	switch {
 	case a.actionsFunc == nil:

@@ -288,7 +288,22 @@ func (t *Tree) commitRound() {
 		}
 		t.language, t.forced, t.directionSent = lang, forced, true
 		t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemDirection, RTL: rtl, Language: lang, Forced: forced})
+		t.fastTextsOverflow = true
 	}
+	if !t.fastTextsOverflow && !t.fullRound && !t.remounting && !t.checking &&
+		len(t.fastTexts) > 0 && len(t.stacks) == 0 && len(t.canvases) == 0 &&
+		len(t.deleted) == 0 && len(t.commands) == 0 && len(t.classParents) == 0 &&
+		len(t.peerParents) == 0 && len(t.anchoredScrolls) == 0 &&
+		len(t.scrollAnchors) == 0 && len(t.labels) == 0 && len(t.tooltips) == 0 &&
+		len(t.view.hosted) == 0 && len(t.frames) == 0 && !t.keysChanged &&
+		!t.topBgDirty && !t.hasAttachments && !t.hasGroups && t.updateListsFn == nil &&
+		t.sizeHeadersFn == nil && t.emitHeaderViewsFn == nil &&
+		t.syncDevDrawnFn == nil && t.bumpAudit == nil && len(t.reports) == 0 &&
+		len(t.ending) == 0 && len(t.matchGone) == 0 && len(t.matchNew) == 0 &&
+		t.commitFastTexts() {
+		return
+	}
+	t.clearFastTexts()
 	live := t.stacks[:0]
 	for _, s := range t.stacks {
 		if !s.deleted {
@@ -419,6 +434,97 @@ func (t *Tree) commitRound() {
 			t.within(r.owner.owner, r.fn)
 		}
 	}
+}
+
+// clearFastTexts resets the fast-text tracking list before a normal commit round.
+func (t *Tree) clearFastTexts() {
+	for _, n := range t.fastTexts {
+		n.flags &^= flagFastText
+	}
+	clear(t.fastTexts)
+	t.fastTexts = t.fastTexts[:0]
+	t.fastTextsOverflow = false
+}
+
+// commitFastTexts resolves and emits plain text-content-only updates in O(dirty)
+// without walking the tree when none of them change layout size.
+func (t *Tree) commitFastTexts() bool {
+	if t.rt.workObserved {
+		return false
+	}
+	for i, n := range t.fastTexts {
+		if n.deleted || !n.created || n.hasFlag(flagPartsDirty) || n.text == nil || n.passed == nil {
+			return false
+		}
+		tn := n.text
+		if tn.attachments > 0 || len(tn.spans) > 0 || tn.lines != nil || tn.fit {
+			return false
+		}
+		inherited := *n.passed
+		if tn.ratio != t.ratio {
+			tn.ratio, tn.minWidth = t.ratio, -1
+		}
+		tn.engine, tn.measures = t.text, &t.measures
+		scale := tn.fontMultiplier(t.fontScale)
+		ts := scaleText(inherited.textStyle(), scale)
+		ts.RTL = n.textRTL(inherited, tn.content)
+		ts.Align = sidedAlign(ts.Align, ts.RTL)
+		shadow := inherited.textShadow()
+		if tn.stale || tn.prepared == nil || !ts.Equal(tn.style) || shadow != tn.text.Shadow {
+			lines, ellipsize := n.textLimits()
+			at := driver.AttributedText{Text: inherited.TextTransform.Apply(tn.content), Style: ts, MaxLines: lines,
+				Ellipsize: ellipsize, Shadow: shadow}
+			if at.Ellipsize == 0 {
+				at.Ellipsize = EllipsizeTail
+			}
+			driver.UprightEmoji(&at)
+			tn.style = ts
+			tn.stale = false
+			if tn.prepared == nil || !at.Equal(&tn.text) || tn.fonts != t.fonts {
+				tn.dropTextLayout()
+				if tn.prepared != nil {
+					tn.prepared.Release()
+				}
+				tn.text = at
+				h := t.measures.hash(&tn.text)
+				same := tn.prepared != nil && h == tn.hash && tn.fonts == t.fonts
+				tn.hash, tn.fonts = h, t.fonts
+				tn.prepared = t.text.Prepare(&tn.text)
+				tn.minWidth = -1
+				tn.resent = true
+				if !same && !layout.MeasuresAsBefore(n) {
+					t.markLayout(n)
+					// Mark previously processed fast texts clean, leave i..end for normal round.
+					for j := range i {
+						t.fastTexts[j].flags &^= flagFastText
+					}
+					return false
+				}
+			}
+		}
+	}
+	// All fast texts measured as before: emit directly and clear dirty/resolve marks.
+	for _, n := range t.fastTexts {
+		n.unresolved = false
+		n.dirty = false
+		n.flags &^= flagFastText
+		for p := n.parent; p != nil && p.resolveKids; p = p.parent {
+			p.resolveKids = false
+		}
+		for p := n.nativeParent(); p != nil && p.dirtyKids; p = p.nativeParent() {
+			p.dirtyKids = false
+		}
+		tn := n.text
+		if tn.prepared != nil && (tn.pending != nil || tn.resent || tn.box != tn.sentBox) {
+			tn.resent = false
+			tn.sentBox = tn.box
+			t.emitText(n)
+		}
+	}
+	clear(t.fastTexts)
+	t.fastTexts = t.fastTexts[:0]
+	t.fastTextsOverflow = false
+	return true
 }
 
 // resolve inherits text styles and directions down the tree and prepares

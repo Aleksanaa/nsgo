@@ -96,15 +96,18 @@ type Tree struct {
 	inputBars           []*node
 	status              statusBars
 	// topBackground is the color WindowSetBackground last gave the window's default title bar (emitWindowBackground).
-	topBackground  Color
-	topBgDirty     bool
-	hasAttachments bool
-	hasStacked     bool
-	pageHead       pageHeads
-	orientations   orientationRequests
-	anim           animations
-	layoutAnim     *LayoutAnimation
-	fontScale      float32
+	topBackground     Color
+	topBgDirty        bool
+	hasAttachments    bool
+	hasStacked        bool
+	hasGroups         bool
+	fastTexts         []*node
+	fastTextsOverflow bool
+	pageHead          pageHeads
+	orientations      orientationRequests
+	anim              animations
+	layoutAnim        *LayoutAnimation
+	fontScale         float32
 	// ratio is the device pixels per point layout rounds to.
 	ratio      float32
 	alerts     map[uint32]alertWait
@@ -308,6 +311,7 @@ const (
 	flagPropsOwned
 	flagSentVSOwned
 	flagPartsDirty
+	flagFastText
 )
 
 // nodeExtra holds rare per-node element payloads and feature state, allocated
@@ -1271,6 +1275,9 @@ func (t *Tree) reorder(n *node) {
 
 // markGroups marks the groups n is in that read their texts for a label, and the texts it is an attachment of, which read its label (sentProps): what n shows of its own may have changed.
 func (t *Tree) markGroups(n *node) {
+	if !t.hasGroups && !t.hasAttachments {
+		return
+	}
 	for p := n.parent; p != nil; p = p.parent {
 		// A text reads its attachments' labels where it has hidden spans.
 		if p.props.Accessible == AccessibleYes && p.props.Label == "" && p.text == nil || p.text != nil && p.text.attachments > 0 {
@@ -1283,6 +1290,7 @@ func (t *Tree) markGroups(n *node) {
 // commit compares them. A region marks the view it lays out in.
 func (t *Tree) mark(n *node) {
 	t.changed = true
+	t.fastTextsOverflow = true
 	for n != nil && n.kind == 0 {
 		n = n.parent
 	}
@@ -1331,6 +1339,21 @@ func (t *Tree) markTextResolve(n *node) {
 	n.unresolved = true
 	for p := n.parent; p != nil && !p.resolveKids; p = p.parent {
 		p.resolveKids = true
+	}
+	if !t.fastTextsOverflow && n.created && !n.deleted && !n.hasFlag(flagPartsDirty) &&
+		n.text != nil && n.text.attachments == 0 && len(n.text.spans) == 0 &&
+		n.nodeExtra == &zeroExtra && n.style.Animated == nil &&
+		n.passed != nil && n.parent != nil && n.parent.kind != 0 && n.parent.passed != nil {
+		if !n.hasFlag(flagFastText) {
+			if len(t.fastTexts) < 64 {
+				n.flags |= flagFastText
+				t.fastTexts = append(t.fastTexts, n)
+			} else {
+				t.fastTextsOverflow = true
+			}
+		}
+	} else {
+		t.fastTextsOverflow = true
 	}
 }
 

@@ -2,6 +2,7 @@ package core
 
 import (
 	"strings"
+	"sync"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -33,9 +34,13 @@ type LineLayout interface {
 // half the font size. Headless tests use it.
 type ApproxTextEngine struct{}
 
+var approxTextPool = sync.Pool{New: func() any { return &approxText{} }}
+
 // Prepare implements TextEngine.
 func (ApproxTextEngine) Prepare(t *driver.AttributedText) driver.PreparedText {
-	return &approxText{t: *t}
+	a := approxTextPool.Get().(*approxText)
+	a.t = *t
+	return a
 }
 
 type approxText struct{ t driver.AttributedText }
@@ -49,8 +54,15 @@ type ApproxLayout struct {
 	// attachments are the boxes of the text's attachments, cut off
 	// unless shown.
 	attachments []approxBox
-	// carets hit-tests the lines, read when first asked.
-	carets driver.LazyCarets
+	// carets hit-tests the lines, computed lazily on first caret query.
+	carets      driver.CaretLayout
+	caretsReady bool
+	srcText     string
+	srcCW       Points
+	srcAtts     []driver.TextAttachment
+	rawLines    []approxLine
+	rawSingle   approxLine
+	hasSingle   bool
 	// inline single-line backing arrays avoid heap slices for the common case.
 	lineTextBuf [1]string
 	lineBoxBuf  [1]TextLine
@@ -67,15 +79,34 @@ func (*ApproxLayout) Release() {}
 // TextLines implements LineLayout.
 func (l *ApproxLayout) TextLines() []TextLine { return l.lines }
 
+func (l *ApproxLayout) ensureCarets() {
+	if l.caretsReady {
+		return
+	}
+	l.caretsReady = true
+	lines := l.rawLines
+	if l.hasSingle {
+		lines = []approxLine{l.rawSingle}
+	}
+	l.carets = buildApproxCarets(l.srcText, l.srcCW, l.srcAtts, lines, l.lines)
+}
+
 // HitTest returns the caret nearest p in the layout's content box.
-func (l *ApproxLayout) HitTest(p Point) Caret { return l.carets.HitTest(p) }
+func (l *ApproxLayout) HitTest(p Point) Caret {
+	l.ensureCarets()
+	return l.carets.HitTest(p)
+}
 
 // CaretRect returns the caret at c, as high as its line.
-func (l *ApproxLayout) CaretRect(c Caret) (Bounds, bool) { return l.carets.CaretRect(c) }
+func (l *ApproxLayout) CaretRect(c Caret) (Bounds, bool) {
+	l.ensureCarets()
+	return l.carets.CaretRect(c)
+}
 
 // RangeRects appends to out the boxes covering UTF-16 offsets start to
 // end.
 func (l *ApproxLayout) RangeRects(start, end int, out []Bounds) []Bounds {
+	l.ensureCarets()
 	return l.carets.RangeRects(start, end, out)
 }
 
@@ -294,7 +325,13 @@ func (a *approxText) Measure(maxWidth Points) Size {
 
 func (a *approxText) Layout(size Size) driver.TextLayout {
 	if line, ok := a.singleLine(size.Width + 0.01); ok {
-		l := &ApproxLayout{Size: size}
+		l := &ApproxLayout{
+			Size:      size,
+			srcText:   a.t.Text,
+			srcCW:     a.charWidth(),
+			rawSingle: line,
+			hasSingle: true,
+		}
 		fs := a.t.Style.Font.Size
 		l.lineTextBuf[0] = line.text
 		l.Lines = l.lineTextBuf[:1]
@@ -302,11 +339,16 @@ func (a *approxText) Layout(size Size) driver.TextLayout {
 			Bounds:   Bounds{Origin: Point{X: 0, Y: 0}, Size: Size{Width: line.width, Height: line.height}},
 			Ascender: line.ascent, Descender: line.height - line.ascent, CapHeight: fs * 0.7, XHeight: fs / 2}
 		l.lines = l.lineBoxBuf[:1]
-		l.carets.Set(func() driver.CaretLayout { return a.carets([]approxLine{line}, l.lines) })
 		return l
 	}
 	lines := a.lines(size.Width + 0.01)
-	l := &ApproxLayout{Size: size}
+	l := &ApproxLayout{
+		Size:     size,
+		srcText:  a.t.Text,
+		srcCW:    a.charWidth(),
+		srcAtts:  a.t.Attachments,
+		rawLines: lines,
+	}
 	if len(a.t.Attachments) > 0 {
 		l.attachments = make([]approxBox, len(a.t.Attachments))
 	}
@@ -332,15 +374,13 @@ func (a *approxText) Layout(size Size) driver.TextLayout {
 		}
 		y += line.height
 	}
-	l.carets.Set(func() driver.CaretLayout { return a.carets(lines, l.lines) })
 	return l
 }
 
-// carets reads the caret lines of lines, laid out at boxes: each
+// buildApproxCarets reads the caret lines of lines, laid out at boxes: each
 // character is a cluster as wide as it measures, the spaces between two
 // words one character together.
-func (a approxText) carets(lines []approxLine, boxes []TextLine) driver.CaretLayout {
-	text := a.t.Text
+func buildApproxCarets(text string, cw Points, atts []driver.TextAttachment, lines []approxLine, boxes []TextLine) driver.CaretLayout {
 	units := func(byteOffset int) int { return driver.UTF16Len(text[:min(byteOffset, len(text))]) }
 	out := make(driver.CaretLayout, len(lines))
 	for i, line := range lines {
@@ -357,9 +397,14 @@ func (a approxText) carets(lines []approxLine, boxes []TextLine) driver.CaretLay
 			unit = units(line.start)
 		}
 		for k, r := range text[line.start:line.end] {
-			w := a.charWidth()
-			if n := a.attachmentAt(line.start + k); r == driver.AttachmentRune && n >= 0 {
-				w = a.t.Attachments[n].Size.Width
+			w := cw
+			if r == driver.AttachmentRune {
+				for idx, at := range atts {
+					if at.Offset == line.start+k {
+						w = atts[idx].Size.Width
+						break
+					}
+				}
 			} else if r == ' ' && space {
 				w = 0 // spaces collapse into one
 			}
@@ -374,7 +419,10 @@ func (a approxText) carets(lines []approxLine, boxes []TextLine) driver.CaretLay
 	return out
 }
 
-func (approxText) Release() {}
+func (a *approxText) Release() {
+	a.t = driver.AttributedText{}
+	approxTextPool.Put(a)
+}
 
 // TextCaretAt returns the caret nearest p, a point in the text's frame, after
 // the last commit: its UTF-16 offset, and upstream when it stays at the end

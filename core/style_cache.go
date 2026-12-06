@@ -28,6 +28,8 @@ type styleIntern struct {
 	seed     maphash.Seed
 	now, old map[uint64][]*Style
 	nowCount int
+	last0    *Style
+	last1    *Style
 }
 
 func (c *styleIntern) intern(s *Style) *Style {
@@ -39,6 +41,13 @@ func (c *styleIntern) intern(s *Style) *Style {
 		cp := *s
 		return &cp
 	}
+	if c.last0 != nil && sameStyle(c.last0, s) {
+		return c.last0
+	}
+	if c.last1 != nil && sameStyle(c.last1, s) {
+		c.last0, c.last1 = c.last1, c.last0
+		return c.last0
+	}
 	if c.seed == (maphash.Seed{}) {
 		c.seed = maphash.MakeSeed()
 	}
@@ -46,6 +55,7 @@ func (c *styleIntern) intern(s *Style) *Style {
 	if bucket := c.now[h]; len(bucket) > 0 {
 		for _, cand := range bucket {
 			if sameStyle(cand, s) {
+				c.last1, c.last0 = c.last0, cand
 				return cand
 			}
 		}
@@ -54,12 +64,14 @@ func (c *styleIntern) intern(s *Style) *Style {
 		for _, cand := range bucket {
 			if sameStyle(cand, s) {
 				c.put(h, cand)
+				c.last1, c.last0 = c.last0, cand
 				return cand
 			}
 		}
 	}
 	stored := c.cloneImmutable(s)
 	c.put(h, stored)
+	c.last1, c.last0 = c.last0, stored
 	return stored
 }
 
@@ -541,9 +553,18 @@ type layoutStyleIntern struct {
 	seed     maphash.Seed
 	now, old map[uint64][]*layout.Style
 	nowCount int
+	last0    *layout.Style
+	last1    *layout.Style
 }
 
 func (c *layoutStyleIntern) intern(s *layout.Style) *layout.Style {
+	if c.last0 != nil && c.last0.Equal(s) {
+		return c.last0
+	}
+	if c.last1 != nil && c.last1.Equal(s) {
+		c.last0, c.last1 = c.last1, c.last0
+		return c.last0
+	}
 	if c.seed == (maphash.Seed{}) {
 		c.seed = maphash.MakeSeed()
 	}
@@ -551,6 +572,7 @@ func (c *layoutStyleIntern) intern(s *layout.Style) *layout.Style {
 	if bucket := c.now[h]; len(bucket) > 0 {
 		for _, cand := range bucket {
 			if cand.Equal(s) {
+				c.last1, c.last0 = c.last0, cand
 				return cand
 			}
 		}
@@ -559,6 +581,7 @@ func (c *layoutStyleIntern) intern(s *layout.Style) *layout.Style {
 		for _, cand := range bucket {
 			if cand.Equal(s) {
 				c.put(h, cand)
+				c.last1, c.last0 = c.last0, cand
 				return cand
 			}
 		}
@@ -566,6 +589,7 @@ func (c *layoutStyleIntern) intern(s *layout.Style) *layout.Style {
 	stored := new(layout.Style)
 	*stored = *s
 	c.put(h, stored)
+	c.last1, c.last0 = c.last0, stored
 	return stored
 }
 
