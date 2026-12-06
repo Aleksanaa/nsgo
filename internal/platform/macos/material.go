@@ -274,8 +274,8 @@ func (v *view) setBackdrop(vs *driver.ViewStyle) {
 			v.glassContent.Send(selRelease)
 		}
 		apple.MoveBorders(v.native.Send(selLayer), v.borderHost())
-		// After the borders, so the children draw over them.
-		v.holdInGlass(interactive)
+		// After the borders, so the children draw over them. Only a view that clips its children: the glass clips what it holds to itself, which would cut off a child reaching outside a view that does not.
+		v.holdInGlass(interactive && vs.Clip)
 		return
 	}
 	v.glassInteractive = false
@@ -296,7 +296,7 @@ func (v *view) setBackdrop(vs *driver.ViewStyle) {
 	apple.MoveBorders(v.native.Send(selLayer), v.borderHost())
 }
 
-// holdInGlass moves a plain view's children into its glass's content view while the glass answers presses, and back out: AppKit's interactive glass answers only presses on the views its content view holds, so a press a child takes swells the glass too, while the child keeps its own press.
+// holdInGlass moves a plain view's children into its glass's content view while the glass answers presses and the view clips them, and back out: AppKit's interactive glass answers only presses on the views its content view holds, so a press a child takes swells the glass too, while the child keeps its own press. The glass clips what it holds to itself, so the children of a view that does not clip stay beside it, and their presses leave the glass still.
 func (v *view) holdInGlass(on bool) {
 	on = on && v.kind == driver.KindView
 	if on == v.glassHolds {

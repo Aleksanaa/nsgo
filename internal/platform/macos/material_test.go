@@ -592,7 +592,7 @@ func interactiveLiquidGlassRoutesPresses(t *testing.T) {
 	}
 }
 
-// TestInteractiveGlassAnswersChildPresses has a press a pressable child takes land inside its parent's interactive glass, where AppKit's glass sees it, while the child keeps the press and its place, and the children leave the glass with its interactivity.
+// TestInteractiveGlassAnswersChildPresses has a press a pressable child takes land inside the interactive glass of a parent that clips its children, where AppKit's glass sees it, while the child keeps the press and its place; the children stay beside the glass of a parent that does not clip them, which the glass would, and leave the glass with its interactivity or the parent's clip.
 func TestInteractiveGlassAnswersChildPresses(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
@@ -639,6 +639,12 @@ func TestInteractiveGlassAnswersChildPresses(t *testing.T) {
 
 		vs.GlassInteractive = true
 		button.setBackdrop(&vs)
+		if !interactive() || hit(onChild) != child.native || inGlass(child.native) {
+			t.Fatal("interactive glass of a view that does not clip takes its children, which it would cut off where they reach outside it")
+		}
+
+		vs.Clip = true
+		button.setBackdrop(&vs)
 		root.native.Send(sel("layoutSubtreeIfNeeded"))
 		if !interactive() {
 			t.Fatal("the glass does not answer presses")
@@ -659,6 +665,20 @@ func TestInteractiveGlassAnswersChildPresses(t *testing.T) {
 		late.events = driver.EventMask(1) << driver.EventPress
 		if got := hit(apple.CGPoint{X: 220, Y: 130}); got != late.native || !inGlass(got) {
 			t.Fatalf("a child added to interactive glass takes its press at %v, want %v inside the glass", got, late.native)
+		}
+
+		vs.Clip = false
+		button.setBackdrop(&vs)
+		if !interactive() || inGlass(child.native) || inGlass(late.native) || hit(onChild) != child.native {
+			t.Fatal("interactive glass goes on holding the children of a view that no longer clips them")
+		}
+		if got := childFrame(); got != before {
+			t.Fatalf("the child left the glass somewhere else: got %+v, want %+v", got, before)
+		}
+		vs.Clip = true
+		button.setBackdrop(&vs)
+		if !inGlass(child.native) {
+			t.Fatal("interactive glass does not take back the children of a view that clips them again")
 		}
 
 		vs.GlassInteractive = false
