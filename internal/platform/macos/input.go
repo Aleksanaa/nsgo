@@ -150,7 +150,7 @@ func registerInput() {
 	classPlaceholderLabel = register("NsgoPlaceholderLabel", apple.Class("NSTextField"), nil, []objc.MethodDef{
 		{Cmd: sel("didAddSubview:"), Fn: inheritLayoutDirection},
 	})
-	classSecureEditor = register("NsgoSecureEditor", apple.Class("NSSecureTextView"), nil, editorCursor())
+	classSecureEditor = register("NsgoSecureEditor", apple.Class("NSSecureTextView"), nil, slices.Concat(editorCursor(), pasteEditorMethods()))
 	classSecureFieldCell = register("NsgoSecureFieldCell", apple.Class("NSSecureTextFieldCell"), nil, editorAccessMethods(true))
 	classTextView = register("NsgoTextView", apple.Class("NSTextView"),
 		[]*objc.Protocol{objc.GetProtocol("NSTextViewDelegate")}, slices.Concat(editorCursor(), editorAccessMethods(false), []objc.MethodDef{

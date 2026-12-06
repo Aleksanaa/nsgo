@@ -14,18 +14,27 @@ import (
 // The caret and pastes of text inputs. A field edits in the surface's
 // field editor, which is NSGo's own (NsgoFieldEditor, from the field's
 // cell, so in a host's window too) so that it hears pastes, as NSH's
-// FieldEditor does; a text view hears its own. Secure fields keep
-// AppKit's.
+// FieldEditor does; a text view hears its own. Secure fields swap
+// AppKit's NSSecureTextView to NsgoSecureEditor once editing begins, so
+// they hear pastes too.
 
 var classFieldEditor, classFieldCell, classWindowDelegate objc.Class
 
-func registerPaste() {
+func pasteEditorMethods() []objc.MethodDef {
 	paste := func(self objc.ID, cmd objc.SEL, sender objc.ID) {
 		if pasteInto(self) {
 			apple.Super(self, cmd, sender)
 		}
 	}
-	classFieldEditor = register("NsgoFieldEditor", apple.Class("NSTextView"), nil, append(editorCursor(), []objc.MethodDef{
+	return []objc.MethodDef{
+		{Cmd: sel("paste:"), Fn: paste},
+		{Cmd: sel("pasteAsPlainText:"), Fn: paste},
+		{Cmd: sel("validateUserInterfaceItem:"), Fn: validatePaste},
+	}
+}
+
+func registerPaste() {
+	classFieldEditor = register("NsgoFieldEditor", apple.Class("NSTextView"), nil, append(append(editorCursor(), []objc.MethodDef{
 		{Cmd: sel("resignFirstResponder"), Fn: func(self objc.ID, cmd objc.SEL) bool {
 			pasteInput(self).commitMarked(self)
 			return apple.SendSuper[bool](self, cmd)
@@ -35,10 +44,7 @@ func registerPaste() {
 			pasteInput(self).compositionChanged()
 		}},
 		{Cmd: selFirstRectForRange, Fn: firstRectForCharacterRange},
-		{Cmd: sel("paste:"), Fn: paste},
-		{Cmd: sel("pasteAsPlainText:"), Fn: paste},
-		{Cmd: sel("validateUserInterfaceItem:"), Fn: validatePaste},
-	}...))
+	}...), pasteEditorMethods()...))
 	classFieldCell = register("NsgoFieldCell", apple.Class("NSTextFieldCell"), nil, append(editorAccessMethods(true), objc.MethodDef{
 		Cmd: sel("fieldEditorForView:"),
 		Fn: func(self objc.ID, _ objc.SEL, control objc.ID) objc.ID {
@@ -117,7 +123,7 @@ func registerPaste() {
 // pasteboard holds: AppKit enables it only for text it could insert.
 func validatePaste(self objc.ID, cmd objc.SEL, item objc.ID) bool {
 	if a := objc.Send[objc.SEL](item, sel("action")); a == sel("paste:") || a == sel("pasteAsPlainText:") {
-		if in := pasteInput(self); in != nil && in.fs.Events.Has(driver.EventPaste) {
+		if in := pasteInput(self); in != nil && !in.fs.Config.Readonly && in.fs.Events.Has(driver.EventPaste) {
 			return true // images and files too
 		}
 	}
