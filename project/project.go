@@ -467,7 +467,9 @@ type AndroidConfig struct {
 	ShareTypes          []string `yaml:"share_types"`
 	BackgroundDownloads bool     `yaml:"background_downloads"`
 	// DataSync declares the runtime's generic dataSync foreground service (mobile.StartDataSync) and its permissions.
-	DataSync             bool `yaml:"data_sync"`
+	DataSync bool `yaml:"data_sync"`
+	// MediaPlayback declares the runtime's mediaPlayback foreground service (MediaPlaybackService) for Now Playing and background media playback.
+	MediaPlayback        bool `yaml:"media_playback"`
 	LoopbackCleartext    bool `yaml:"loopback_cleartext"`
 	UsesCleartextTraffic bool `yaml:"uses_cleartext_traffic"`
 }

@@ -60,6 +60,8 @@ type Manifest struct {
 	BackgroundDownloads bool
 	// DataSync declares the runtime's generic dataSync foreground service (mobile.StartDataSync) and its permissions.
 	DataSync bool
+	// MediaPlayback declares the runtime's mediaPlayback foreground service (MediaPlaybackService) and its permissions.
+	MediaPlayback bool
 	// Motion declares the finite shortService for explicit background motion.
 	Motion bool
 	// Location declares the runtime's LocationService, the location foreground service a background location stream runs in (core.LocationOptions.Background), for an app whose Permissions name FOREGROUND_SERVICE_LOCATION; an app without it declares no such service, which Google Play would ask it to justify.
@@ -86,6 +88,12 @@ var recordingPermissions = []string{
 var dataSyncPermissions = []string{
 	"android.permission.FOREGROUND_SERVICE",
 	"android.permission.FOREGROUND_SERVICE_DATA_SYNC",
+	"android.permission.POST_NOTIFICATIONS",
+}
+
+var mediaPlaybackPermissions = []string{
+	"android.permission.FOREGROUND_SERVICE",
+	"android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
 	"android.permission.POST_NOTIFICATIONS",
 }
 
@@ -197,6 +205,7 @@ var foregroundServiceTypes = map[string]uint32{
 const (
 	RecordingService     = "dev.oneo.nsgo.RecordingService"
 	DataSyncService      = "dev.oneo.nsgo.DataSyncService"
+	MediaPlaybackService = "dev.oneo.nsgo.MediaPlaybackService"
 	OverlayService       = "dev.oneo.nsgo.OverlayService"
 	LocationService      = "dev.oneo.nsgo.LocationService"
 	MotionService        = "dev.oneo.nsgo.MotionService"
@@ -420,6 +429,9 @@ func appManifest(template []byte, m Manifest) (*node, error) {
 	if m.DataSync {
 		perms = append(slices.Clip(perms), dataSyncPermissions...)
 	}
+	if m.MediaPlayback {
+		perms = append(slices.Clip(perms), mediaPlaybackPermissions...)
+	}
 	for _, perm := range perms {
 		if err := validPermission(perm); err != nil {
 			return nil, err
@@ -440,6 +452,9 @@ func appManifest(template []byte, m Manifest) (*node, error) {
 	}
 	if m.DataSync {
 		app.kids = append(app.kids, foregroundService(DataSyncService, "dataSync"))
+	}
+	if m.MediaPlayback {
+		app.kids = append(app.kids, foregroundService(MediaPlaybackService, "mediaPlayback"))
 	}
 	if m.Location {
 		app.kids = append(app.kids, foregroundService(LocationService, "location"))

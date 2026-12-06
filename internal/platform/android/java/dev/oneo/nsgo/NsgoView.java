@@ -857,7 +857,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     }
 
     private void pauseAudio() {
-        Audio shared = (primary == null ? this : primary).audio;
+        NsgoView root = primary == null ? this : primary;
+        if (MediaPlaybackService.active(root.engine)) return;
+        Audio shared = root.audio;
         if (shared != null) shared.pauseSurface(surface);
     }
 
@@ -1193,7 +1195,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     /** Whether an overlay or a foreground service keeps the app's process running without an activity. */
     private boolean keeps() {
         return (overlays != null && overlays.any()) || (sensors != null && sensors.hasBackground())
-                || RecordingService.active(engine) || DataSyncService.active(engine);
+                || RecordingService.active(engine) || DataSyncService.active(engine)
+                || MediaPlaybackService.active(engine);
     }
 
     /** Whether keepOffScreen kept the app's process, which still runs. */
@@ -1232,6 +1235,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
     @Override
     public void onDataSyncEnded() {
+        ui.post(this::keeperEnded);
+    }
+
+    @Override
+    public void onMediaPlaybackEnded() {
         ui.post(this::keeperEnded);
     }
 
@@ -1626,7 +1634,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 byte[] copy = Arrays.copyOfRange(payload, 1, payload.length);
                 ui.post(() -> {
                     if (hostStopped) return;
-                    if (nowPlaying == null) nowPlaying = new NowPlaying(getContext(), ui, decoder, this::write);
+                    if (nowPlaying == null) nowPlaying = new NowPlaying(getContext(), engine, ui, decoder, this::write);
                     nowPlaying.handle(copy);
                 });
                 break;
@@ -1792,8 +1800,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             Protocol.writeString(d, first.openedURL);
             // The third capability byte's bits are all taken: a fourth ends the environment, where readEnvironment reads it only if a runtime wrote it. Its bits: Protocol.CAP_EXTENDED_SENSORS, Protocol.CAP_AUTH_SESSION, Protocol.CAP_VIDEO_PIP, Protocol.CAP_CAPTURE, Protocol.CAP_FOLDER_HANDLES, Protocol.CAP_FOLDER_PERSIST, Protocol.CAP_FETCH_NO_REDIRECT and Protocol.CAP_DATA_SYNC.
             d.writeByte(Protocol.CAP_EXTENDED_SENSORS | Protocol.CAP_AUTH_SESSION | Protocol.CAP_VIDEO_PIP | Protocol.CAP_CAPTURE | Protocol.CAP_FOLDER_HANDLES | Protocol.CAP_FOLDER_PERSIST | Protocol.CAP_FETCH_NO_REDIRECT | Protocol.CAP_DATA_SYNC);
-            // The fourth's bits are all taken too: a fifth ends the environment. Its bits: Protocol.CAP_WEB_SNAPSHOT, Protocol.CAP_WEB_SUBRESOURCES and Protocol.CAP_NOW_PLAYING.
-            d.writeByte(Protocol.CAP_WEB_SNAPSHOT | Protocol.CAP_WEB_SUBRESOURCES | Protocol.CAP_NOW_PLAYING);
+            // The fourth's bits are all taken too: a fifth ends the environment. Its bits: Protocol.CAP_WEB_SNAPSHOT, Protocol.CAP_WEB_SUBRESOURCES and Protocol.CAP_NOW_PLAYING (only when MediaPlaybackService is declared).
+            d.writeByte(Protocol.CAP_WEB_SNAPSHOT | Protocol.CAP_WEB_SUBRESOURCES | (MediaPlaybackService.declared(getContext()) ? Protocol.CAP_NOW_PLAYING : 0));
         } catch (IOException impossible) {
             throw new AssertionError(impossible);
         }

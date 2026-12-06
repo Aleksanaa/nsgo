@@ -817,3 +817,62 @@ func TestEncodeManifestMotionServiceIsExplicit(t *testing.T) {
 		}
 	}
 }
+
+func TestEncodeManifestMediaPlayback(t *testing.T) {
+	declared := func(enabled bool) (map[string]int, *xmlNode) {
+		data, err := EncodeManifest(androidruntime.Manifest, Manifest{Package: "dev.oneo.nsgo.test", MediaPlayback: enabled})
+		if err != nil {
+			t.Fatal(err)
+		}
+		root := decodeXML(t, data).root
+		asked := map[string]int{}
+		for _, kid := range root.kids {
+			if kid.name == "uses-permission" {
+				asked[kid.string(t, "name")]++
+			}
+		}
+		for _, kid := range root.child(t, "application").kids {
+			if kid.name == "service" && kid.string(t, "name") == MediaPlaybackService {
+				return asked, kid
+			}
+		}
+		return asked, nil
+	}
+	asked, service := declared(false)
+	if service != nil {
+		t.Error("an app without android.media_playback declares MediaPlaybackService")
+	}
+	for _, p := range mediaPlaybackPermissions {
+		if asked[p] != 0 {
+			t.Errorf("an app without android.media_playback asks for %s", p)
+		}
+	}
+	asked, service = declared(true)
+	if service == nil {
+		t.Fatal("an app with android.media_playback declares no MediaPlaybackService")
+	}
+	if service.value(t, "exported") != 0 {
+		t.Error("MediaPlaybackService must not be exported")
+	}
+	if got := service.value(t, "foregroundServiceType"); got != 0x2 {
+		t.Errorf("MediaPlaybackService foregroundServiceType = %#x, want mediaPlayback (0x2)", got)
+	}
+	for _, p := range mediaPlaybackPermissions {
+		if asked[p] != 1 {
+			t.Errorf("an app with android.media_playback asks for %s %d times, want 1", p, asked[p])
+		}
+	}
+
+	// Bundle proto manifest also encodes MediaPlaybackService and foregroundServiceType.
+	root, err := appManifest(androidruntime.Manifest, Manifest{Package: "dev.oneo.nsgo.test", MediaPlayback: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	proto, err := protoElement(root, true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(proto, pbVarint(nil, 5, 0x01010599)) || !bytes.Contains(proto, []byte(MediaPlaybackService)) {
+		t.Error("the bundle's manifest lacks MediaPlaybackService or its foregroundServiceType")
+	}
+}

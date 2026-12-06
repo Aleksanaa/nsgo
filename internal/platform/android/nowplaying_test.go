@@ -65,11 +65,25 @@ func TestNowPlayingCapabilityAndProtocol(t *testing.T) {
 		t.Fatal(err)
 	}
 	viewSrc := string(view)
-	if !strings.Contains(viewSrc, "Protocol.CAP_NOW_PLAYING") {
-		t.Fatal("NsgoView.java does not advertise Protocol.CAP_NOW_PLAYING")
+	if !strings.Contains(viewSrc, "MediaPlaybackService.declared(getContext()) ? Protocol.CAP_NOW_PLAYING : 0") {
+		t.Fatal("NsgoView.java does not gate Protocol.CAP_NOW_PLAYING on MediaPlaybackService.declared(getContext())")
 	}
 	if !strings.Contains(viewSrc, "Protocol.EXT_NOW_PLAYING") {
 		t.Fatal("NsgoView.java does not handle Protocol.EXT_NOW_PLAYING")
+	}
+	if !strings.Contains(viewSrc, "MediaPlaybackService.active(engine)") {
+		t.Fatal("NsgoView.java does not check MediaPlaybackService.active(engine) in keeps()")
+	}
+	if !strings.Contains(viewSrc, "onMediaPlaybackEnded()") {
+		t.Fatal("NsgoView.java does not handle onMediaPlaybackEnded()")
+	}
+
+	engine, err := os.ReadFile("java/dev/oneo/nsgo/NsgoEngine.java")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(engine), "MediaPlaybackService.ownerEnded(this)") {
+		t.Fatal("NsgoEngine.java does not clean up MediaPlaybackService on owner end")
 	}
 
 	for _, c := range []struct {

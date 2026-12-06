@@ -340,13 +340,13 @@ func TestAndroidLibraries(t *testing.T) {
 			t.Errorf("an app that %s declares %v, want %v", c.name, libs, c.want)
 		}
 	}
-	if m := aarManifest(false, nil, false, false); strings.Contains(m, "uses-library") {
+	if m := aarManifest(false, nil, false, false, false); strings.Contains(m, "uses-library") {
 		t.Errorf("an AAR that reads no geometry declares a library:\n%s", m)
 	}
-	if m := aarManifest(false, []string{windowExtensions}, false, false); !strings.Contains(m, `<uses-library android:name="androidx.window.extensions" android:required="false" />`) {
+	if m := aarManifest(false, []string{windowExtensions}, false, false, false); !strings.Contains(m, `<uses-library android:name="androidx.window.extensions" android:required="false" />`) {
 		t.Errorf("the AAR's manifest lacks the window extensions:\n%s", m)
 	}
-	if m := aarManifest(false, nil, false, false); !strings.Contains(m, `android.intent.action.PROCESS_TEXT`) || !strings.Contains(m, `android:mimeType="text/plain"`) {
+	if m := aarManifest(false, nil, false, false, false); !strings.Contains(m, `android.intent.action.PROCESS_TEXT`) || !strings.Contains(m, `android:mimeType="text/plain"`) {
 		t.Errorf("the AAR's manifest lacks the ACTION_PROCESS_TEXT query:\n%s", m)
 	}
 }
@@ -357,7 +357,7 @@ func TestAndroidLiveUpdateReceiverManifests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, manifest := range map[string]string{"APK": string(data), "AAR": aarManifest(false, nil, false, false)} {
+	for name, manifest := range map[string]string{"APK": string(data), "AAR": aarManifest(false, nil, false, false, false)} {
 		var doc struct {
 			Application struct {
 				Receivers []struct {
@@ -595,26 +595,42 @@ func TestBackgroundMotionAARIsExplicitAndNonExported(t *testing.T) {
 	for _, overlay := range []bool{false, true} {
 		for _, motion := range []bool{false, true} {
 			for _, dataSync := range []bool{false, true} {
-				text := aarManifest(overlay, nil, motion, dataSync)
-				if strings.Contains(text, apk.MotionService) != motion || strings.Contains(text, `android:foregroundServiceType="shortService"`) != motion {
-					t.Fatalf("motion service opt-in lost: overlay=%v motion=%v dataSync=%v", overlay, motion, dataSync)
-				}
-				if strings.Contains(text, apk.DataSyncService) != dataSync || strings.Contains(text, `android:foregroundServiceType="dataSync"`) != dataSync {
-					t.Fatalf("dataSync service opt-in lost: overlay=%v motion=%v dataSync=%v", overlay, motion, dataSync)
-				}
-				if strings.Contains(text, "FOREGROUND_SERVICE_DATA_SYNC") != dataSync {
-					t.Fatalf("dataSync permission mismatch: dataSync=%v", dataSync)
-				}
-				count := strings.Count(text, `android:name="android.permission.FOREGROUND_SERVICE"`)
-				want := 0
-				if overlay || motion || dataSync {
-					want = 1
-				}
-				if count != want {
-					t.Fatalf("%d foreground permissions, want %d (overlay=%v motion=%v dataSync=%v)", count, want, overlay, motion, dataSync)
-				}
-				if !strings.Contains(text, `android:name="dev.oneo.nsgo.SensorRegionReceiver" android:exported="false"`) {
-					t.Fatal("geofence receiver can be invoked by other apps")
+				for _, mediaPlayback := range []bool{false, true} {
+					text := aarManifest(overlay, nil, motion, dataSync, mediaPlayback)
+					if strings.Contains(text, apk.MotionService) != motion || strings.Contains(text, `android:foregroundServiceType="shortService"`) != motion {
+						t.Fatalf("motion service opt-in lost: overlay=%v motion=%v dataSync=%v mediaPlayback=%v", overlay, motion, dataSync, mediaPlayback)
+					}
+					if strings.Contains(text, apk.DataSyncService) != dataSync || strings.Contains(text, `android:foregroundServiceType="dataSync"`) != dataSync {
+						t.Fatalf("dataSync service opt-in lost: overlay=%v motion=%v dataSync=%v mediaPlayback=%v", overlay, motion, dataSync, mediaPlayback)
+					}
+					if strings.Contains(text, "FOREGROUND_SERVICE_DATA_SYNC") != dataSync {
+						t.Fatalf("dataSync permission mismatch: dataSync=%v", dataSync)
+					}
+					if strings.Contains(text, apk.MediaPlaybackService) != mediaPlayback || strings.Contains(text, `android:foregroundServiceType="mediaPlayback"`) != mediaPlayback {
+						t.Fatalf("mediaPlayback service opt-in lost: overlay=%v motion=%v dataSync=%v mediaPlayback=%v", overlay, motion, dataSync, mediaPlayback)
+					}
+					if strings.Contains(text, "FOREGROUND_SERVICE_MEDIA_PLAYBACK") != mediaPlayback {
+						t.Fatalf("mediaPlayback permission mismatch: mediaPlayback=%v", mediaPlayback)
+					}
+					count := strings.Count(text, `android:name="android.permission.FOREGROUND_SERVICE"`)
+					want := 0
+					if overlay || motion || dataSync || mediaPlayback {
+						want = 1
+					}
+					if count != want {
+						t.Fatalf("%d foreground permissions, want %d (overlay=%v motion=%v dataSync=%v mediaPlayback=%v)", count, want, overlay, motion, dataSync, mediaPlayback)
+					}
+					notifCount := strings.Count(text, `android:name="android.permission.POST_NOTIFICATIONS"`)
+					wantNotif := 0
+					if dataSync || mediaPlayback {
+						wantNotif = 1
+					}
+					if notifCount != wantNotif {
+						t.Fatalf("%d POST_NOTIFICATIONS permissions, want %d (dataSync=%v mediaPlayback=%v)", notifCount, wantNotif, dataSync, mediaPlayback)
+					}
+					if !strings.Contains(text, `android:name="dev.oneo.nsgo.SensorRegionReceiver" android:exported="false"`) {
+						t.Fatal("geofence receiver can be invoked by other apps")
+					}
 				}
 			}
 		}

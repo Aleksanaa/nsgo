@@ -48,6 +48,9 @@ public final class NsgoEngine {
 
         /** A dataSync foreground service session ended. */
         default void onDataSyncEnded() {}
+
+        /** A mediaPlayback foreground service session ended. */
+        default void onMediaPlaybackEnded() {}
     }
 
     private final Context application;
@@ -161,6 +164,15 @@ public final class NsgoEngine {
         if (current != null) current.onDataSyncEnded();
     }
 
+    /** Tells the view to check whether an ended mediaPlayback session was its last keeper. */
+    void mediaPlaybackEnded() {
+        Listener current;
+        synchronized (this) {
+            current = listener;
+        }
+        if (current != null) current.onMediaPlaybackEnded();
+    }
+
     /** Says whether the engine has neither started a process nor been destroyed. */
     synchronized boolean canStart() {
         return !closed && process == null && socket == null;
@@ -265,6 +277,7 @@ public final class NsgoEngine {
         RecordingService.ownerEnded(this);
         BackgroundDownloadService.ownerEnded(this);
         DataSyncService.ownerEnded(this);
+        MediaPlaybackService.ownerEnded(this);
         synchronized (this) {
             if (closed) return;
             closed = true;
@@ -333,6 +346,7 @@ public final class NsgoEngine {
         RecordingService.ownerEnded(this);
         BackgroundDownloadService.ownerEnded(this);
         DataSyncService.ownerEnded(this);
+        MediaPlaybackService.ownerEnded(this);
         Listener current;
         synchronized (this) {
             if (socket != null) AndroidHostDev.closeSocket(socket);
