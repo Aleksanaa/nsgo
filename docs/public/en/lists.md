@@ -59,6 +59,7 @@ Rows are recycled: read `r.Index()` inside functions such as `ContentFunc`, not 
 - `OnLoadMore` runs near the end, for loading the next page.
 - `Alignment: core.ListAlignEnd` starts at the end and follows new rows, as a chat does.
 - `Ref.ScrollToIndex` scrolls to a row.
+- `MaxCells` bounds the spare cells kept for reuse, disposing the oldest ones first to free decoded images and other resources (`0` keeps all).
 
 ```go
 core.List{Ref: list, Count: count, EstimatedSize: 64, Row: row, OnLoadMore: loadMore,

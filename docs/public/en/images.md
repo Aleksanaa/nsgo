@@ -38,6 +38,7 @@ core.Image{Source: core.ImageSource{
 - `OnLoad` and `OnError` follow the load.
 - `cx.PrefetchImage` downloads ahead; `cx.ImageSize` reads a size without showing.
 - `cx.SetImageCacheLimit` sets the memory cache, 32 MiB by default.
+- `MaxPixels` caps the longer side an image decodes at, in pixels, on Apple targets (`0` leaves it to the view's size).
 
 ## Frames the app draws
 

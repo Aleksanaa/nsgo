@@ -59,6 +59,7 @@ core.List{
 - `OnLoadMore` 在接近末尾时运行，用于加载下一页。
 - `Alignment: core.ListAlignEnd` 从末尾开始并跟随新行，就像聊天那样。
 - `Ref.ScrollToIndex` 滚动到某一行。
+- `MaxCells` 限制保留供复用的闲置单元数量，超出时优先销毁最早的单元以释放解码图片等资源（`0` 表示不限制）。
 
 ```go
 core.List{Ref: list, Count: count, EstimatedSize: 64, Row: row, OnLoadMore: loadMore,

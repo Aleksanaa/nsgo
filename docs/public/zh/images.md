@@ -38,6 +38,7 @@ core.Image{Source: core.ImageSource{
 - `OnLoad` 和 `OnError` 跟踪加载结果。
 - `cx.PrefetchImage` 预先下载；`cx.ImageSize` 不显示就读取尺寸。
 - `cx.SetImageCacheLimit` 设置内存缓存，默认 32 MiB。
+- `MaxPixels` 限制图片解码的长边像素上限，目前在 Apple 平台上生效（`0` 表示按视图尺寸决定）。
 
 ## 应用绘制的帧
 
