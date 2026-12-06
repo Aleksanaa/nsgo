@@ -18,62 +18,62 @@ import (
 )
 
 var (
-	cfAttributedStringCreate    func(alloc, str, attrs uintptr) uintptr
-	cfAttributedStringLength    func(uintptr) int
-	cfAttributedStringSubstr    func(alloc, str uintptr, loc, length int) uintptr
-	cfAttributedStringAttrsAt   func(str uintptr, loc int, effective *cfRange) uintptr
-	cfArrayGetCount             func(uintptr) int
-	cfArrayGetValueAtIndex      func(arr uintptr, i int) uintptr
-	cgPathCreateWithRect        func(rect CGRect, transform uintptr) uintptr
-	cgPathRelease               func(uintptr)
-	cgContextSaveGState         func(uintptr)
-	cgContextRestoreGState      func(uintptr)
-	cgContextTranslateCTM       func(ctx uintptr, x, y float64)
-	cgContextScaleCTM           func(ctx uintptr, x, y float64)
-	cgContextSetTextPosition    func(ctx uintptr, x, y float64)
-	ctFontCreateUIFont          func(kind uint32, size float64, lang uintptr) uintptr
-	ctFontCreateWithName        func(name uintptr, size float64, matrix uintptr) uintptr
-	ctFontCopyFontDescriptor    func(font uintptr) uintptr
-	ctFontCopyFamilyName        func(font uintptr) uintptr
-	ctFontCopyPostScriptName    func(font uintptr) uintptr
-	ctFontDescriptorCopyAttrs   func(desc, attrs uintptr) uintptr
-	ctFontCreateWithDescriptor  func(desc uintptr, size float64, matrix uintptr) uintptr
-	ctFontGetAscent             func(uintptr) float64
-	ctFontGetDescent            func(uintptr) float64
-	ctFontGetLeading            func(uintptr) float64
-	ctParagraphStyleCreate      func(settings unsafe.Pointer, n uintptr) uintptr
-	ctFramesetterCreate         func(str uintptr) uintptr
-	ctFramesetterSuggestSize    func(fs uintptr, loc, length int, attrs uintptr, width, height float64, fit uintptr) CGSize
-	ctFramesetterCreateFrame    func(fs uintptr, loc, length int, path, attrs uintptr) uintptr
-	ctFrameGetLines             func(frame uintptr) uintptr
-	ctFrameGetLineOrigins       func(frame uintptr, loc, length int, origins *CGPoint)
-	ctFrameDraw                 func(frame, ctx uintptr)
-	ctLineGetTypographicBounds  func(line uintptr, ascent, descent, leading *float64) float64
-	ctLineGetStringRange        func(line uintptr) cfRange
-	ctLineCreateWithAttrString  func(str uintptr) uintptr
-	ctLineCreateTruncatedLine   func(line uintptr, width float64, kind uint32, token uintptr) uintptr
-	ctLineDraw                  func(line, ctx uintptr)
-	ctLinePenOffsetForFlush     func(line uintptr, flush, width float64) float64
-	ctLineTrailingWhitespace    func(line uintptr) float64
-	ctLineIndexForPosition      func(line uintptr, p CGPoint) int
-	ctLineOffsetForIndex        func(line uintptr, i int, secondary *float64) float64
-	cfAttributedStringMutable   func(alloc uintptr, max int, str uintptr) uintptr
-	cfAttributedStringSetAttrs  func(str uintptr, loc, length int, attrs uintptr, clear bool)
-	ctLineGetGlyphRuns          func(line uintptr) uintptr
-	ctRunGetGlyphCount          func(run uintptr) int
-	ctRunGetStringRange         func(run uintptr) cfRange
-	ctRunGetStringIndices       func(run uintptr, r cfRange, buffer *int)
-	ctRunGetPositions           func(run uintptr, r cfRange, buffer *CGPoint)
-	ctRunGetAdvances            func(run uintptr, r cfRange, buffer *CGSize)
-	ctRunGetStatus              func(run uintptr) uint32
-	ctRunGetAttributes          func(run uintptr) uintptr
-	ctRunGetTypographicBounds   func(run uintptr, loc, length int, ascent, descent, leading *float64) float64
-	ctRunDraw                   func(run, ctx uintptr, loc, length int)
-	cfDictionaryCreateMutable   func(alloc uintptr, cap int, dict uintptr) uintptr
-	cfDictionarySetValueText    func(dict, key, val uintptr)
-	ctFontGetCapHeight          func(uintptr) float64
-	cgContextSetShadowWithColor func(ctx uintptr, offset CGSize, blur float64, color uintptr)
-	cgContextClipToRect         func(ctx uintptr, r CGRect)
+	cfAttributedStringCreate      func(alloc, str, attrs uintptr) uintptr
+	cfAttributedStringLength      func(uintptr) int
+	cfAttributedStringSubstr      func(alloc, str uintptr, loc, length int) uintptr
+	cfAttributedStringAttrsAt     func(str uintptr, loc int, effective *cfRange) uintptr
+	cfArrayGetCount               func(uintptr) int
+	cfArrayGetValueAtIndex        func(arr uintptr, i int) uintptr
+	cgPathCreateWithRect          func(rect CGRect, transform uintptr) uintptr
+	cgPathRelease                 func(uintptr)
+	cgContextSaveGState           func(uintptr)
+	cgContextRestoreGState        func(uintptr)
+	cgContextTranslateCTM         func(ctx uintptr, x, y float64)
+	cgContextScaleCTM             func(ctx uintptr, x, y float64)
+	cgContextSetTextPosition      func(ctx uintptr, x, y float64)
+	ctFontCreateUIFont            func(kind uint32, size float64, lang uintptr) uintptr
+	ctFontCreateWithName          func(name uintptr, size float64, matrix uintptr) uintptr
+	ctFontCopyFontDescriptor      func(font uintptr) uintptr
+	ctFontCopyFamilyName          func(font uintptr) uintptr
+	ctFontCopyPostScriptName      func(font uintptr) uintptr
+	ctFontDescriptorCopyAttrs     func(desc, attrs uintptr) uintptr
+	ctFontCreateWithDescriptor    func(desc uintptr, size float64, matrix uintptr) uintptr
+	ctFontGetAscent               func(uintptr) float64
+	ctFontGetDescent              func(uintptr) float64
+	ctFontGetLeading              func(uintptr) float64
+	ctParagraphStyleCreate        func(settings unsafe.Pointer, n uintptr) uintptr
+	ctFramesetterCreate           func(str uintptr) uintptr
+	ctFramesetterSuggestSize      func(fs uintptr, loc, length int, attrs uintptr, width, height float64, fit uintptr) CGSize
+	ctFramesetterCreateFrame      func(fs uintptr, loc, length int, path, attrs uintptr) uintptr
+	ctFrameGetLines               func(frame uintptr) uintptr
+	ctFrameGetLineOrigins         func(frame uintptr, loc, length int, origins *CGPoint)
+	ctFrameDraw                   func(frame, ctx uintptr)
+	ctLineGetTypographicBounds    func(line uintptr, ascent, descent, leading *float64) float64
+	ctLineGetStringRange          func(line uintptr) cfRange
+	ctLineCreateWithAttrString    func(str uintptr) uintptr
+	ctLineCreateTruncatedLine     func(line uintptr, width float64, kind uint32, token uintptr) uintptr
+	ctLineDraw                    func(line, ctx uintptr)
+	ctLinePenOffsetForFlush       func(line uintptr, flush, width float64) float64
+	ctLineTrailingWhitespace      func(line uintptr) float64
+	ctLineIndexForPosition        func(line uintptr, p CGPoint) int
+	ctLineOffsetForIndex          func(line uintptr, i int, secondary *float64) float64
+	cfAttributedStringMutable     func(alloc uintptr, max int, str uintptr) uintptr
+	cfAttributedStringSetAttrs    func(str uintptr, loc, length int, attrs uintptr, clear bool)
+	ctLineGetGlyphRuns            func(line uintptr) uintptr
+	ctRunGetGlyphCount            func(run uintptr) int
+	ctRunGetStringRange           func(run uintptr) cfRange
+	ctRunGetStringIndices         func(run uintptr, r cfRange, buffer *int)
+	ctRunGetPositions             func(run uintptr, r cfRange, buffer *CGPoint)
+	ctRunGetAdvances              func(run uintptr, r cfRange, buffer *CGSize)
+	ctRunGetStatus                func(run uintptr) uint32
+	ctRunGetAttributes            func(run uintptr) uintptr
+	ctRunGetTypographicBounds     func(run uintptr, loc, length int, ascent, descent, leading *float64) float64
+	ctRunDraw                     func(run, ctx uintptr, loc, length int)
+	cfDictionaryCreateMutableCopy func(alloc uintptr, cap int, dict uintptr) uintptr
+	cfDictionarySet               func(dict, key, val uintptr)
+	ctFontGetCapHeight            func(uintptr) float64
+	cgContextSetShadowWithColor   func(ctx uintptr, offset CGSize, blur float64, color uintptr)
+	cgContextClipToRect           func(ctx uintptr, r CGRect)
 
 	attrFont, attrColor, attrKern, attrUnderline, attrParagraph uintptr
 	attrTraits, attrWeight, attrSymbolic, attrUnderlineColor    uintptr
@@ -146,8 +146,8 @@ func loadText(cf, cg uintptr) {
 	registerSyscall(&ctRunGetAttributes, ct, "CTRunGetAttributes")
 	reg(&ctRunGetTypographicBounds, ct, "CTRunGetTypographicBounds")
 	reg(&ctRunDraw, ct, "CTRunDraw")
-	reg(&cfDictionaryCreateMutable, cf, "CFDictionaryCreateMutableCopy")
-	reg(&cfDictionarySetValueText, cf, "CFDictionarySetValue")
+	reg(&cfDictionaryCreateMutableCopy, cf, "CFDictionaryCreateMutableCopy")
+	reg(&cfDictionarySet, cf, "CFDictionarySetValue")
 	reg(&ctFontGetCapHeight, ct, "CTFontGetCapHeight")
 	reg(&cgContextSetShadowWithColor, cg, "CGContextSetShadowWithColor")
 	reg(&cgContextClipToRect, cg, "CGContextClipToRect")
@@ -1195,9 +1195,9 @@ func ellipsisToken(str uintptr, base driver.TextStyle, noUnderline bool) uintptr
 		defer Release(a)
 		attrs = a
 	}
-	tagged := cfDictionaryCreateMutable(0, 0, attrs)
+	tagged := cfDictionaryCreateMutableCopy(0, 0, attrs)
 	defer Release(tagged)
-	cfDictionarySetValueText(tagged, attrTruncToken, hiddenAttrVal)
+	cfDictionarySet(tagged, attrTruncToken, hiddenAttrVal)
 	ellipsis := cfAttributedStringCreate(0, text, tagged)
 	defer Release(ellipsis)
 	return ctLineCreateWithAttrString(ellipsis)

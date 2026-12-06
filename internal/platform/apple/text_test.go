@@ -719,7 +719,7 @@ func TestTruncatedLineDecorations(t *testing.T) {
 		atDropped := &driver.AttributedText{
 			Text: text, Style: base, MaxLines: 1, Ellipsize: driver.EllipsizeHead,
 			Spans: []driver.TextSpan{{
-				Start: 0, End: len("…Forgejo"),
+				Start: 0, End: len("…Issue"),
 				Style:      base,
 				Background: driver.TextBackground{Color: red},
 			}},

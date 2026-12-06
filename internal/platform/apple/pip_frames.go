@@ -30,7 +30,6 @@ var (
 	cmVideoDescription  func(uintptr, uintptr, *uintptr) int32
 	cmSampleCreate      func(uintptr, uintptr, bool, uintptr, uintptr, uintptr, *sampleTiming, *uintptr) int32
 	cmSampleAttachments func(uintptr, bool) uintptr
-	cfDictionarySet     func(uintptr, uintptr, uintptr)
 	immediateKey        uintptr
 )
 
@@ -43,7 +42,6 @@ func loadSamples() {
 	pixelBuffersLoaded.Do(loadPixelBuffers)
 	cv := load("/System/Library/Frameworks/CoreVideo.framework/CoreVideo")
 	cm := load("/System/Library/Frameworks/CoreMedia.framework/CoreMedia")
-	cf := load("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
 	reg := purego.RegisterLibFunc
 	reg(&cmTimebaseCreate, cm, "CMTimebaseCreateWithSourceClock")
 	reg(&cmHostClock, cm, "CMClockGetHostTimeClock")
@@ -56,7 +54,6 @@ func loadSamples() {
 	reg(&cmVideoDescription, cm, "CMVideoFormatDescriptionCreateForImageBuffer")
 	reg(&cmSampleCreate, cm, "CMSampleBufferCreateForImageBuffer")
 	reg(&cmSampleAttachments, cm, "CMSampleBufferGetSampleAttachmentsArray")
-	reg(&cfDictionarySet, cf, "CFDictionarySetValue")
 	immediateKey = constant(cm, "kCMSampleAttachmentKey_DisplayImmediately")
 	bitmapsLoaded.Do(loadBitmaps)
 }
