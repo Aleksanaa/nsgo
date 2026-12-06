@@ -3253,6 +3253,51 @@ func (p *RenderPass) DrawIndexedInstanced(indexCount, instanceCount, firstIndex 
 	})
 }
 
+func (p *RenderPass) drawIndirect(indexed bool, buf *Buffer, offset uint64) error {
+	if p == nil || p.ended || p.enc == nil || p.enc.dev == nil || p.enc.finished {
+		return Error{Code: ErrInvalidDescriptor, Message: "render pass is closed"}
+	}
+	dev := p.enc.dev
+	if !dev.alive() || p.enc.epoch != dev.generation {
+		return Error{Code: ErrDeviceLost, Message: "device is lost or disposed"}
+	}
+	if p.invalid {
+		return Error{Code: ErrInvalidDescriptor, Message: "render pass is invalid"}
+	}
+	name, argSize, kind := "DrawIndirect", uint64(16), driver.GPUCmdDrawIndirect
+	if indexed {
+		name, argSize, kind = "DrawIndexedIndirect", uint64(20), driver.GPUCmdDrawIndexedIndirect
+	}
+	if !buf.Valid() || buf.dev != dev || buf.epoch != p.enc.epoch {
+		return Error{Code: ErrInvalidDescriptor, Message: name + " requires a live Buffer"}
+	}
+	if buf.usage&UsageIndirect == 0 {
+		return Error{Code: ErrInvalidDescriptor, Message: name + " buffer lacks UsageIndirect"}
+	}
+	if offset%4 != 0 || offset > buf.size || buf.size-offset < argSize {
+		return Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("%s offset must be 4-byte aligned with at least %d bytes remaining", name, argSize)}
+	}
+	if !p.drawnBound(indexed) {
+		return nil
+	}
+	p.pass.Commands = append(p.pass.Commands, driver.GPUCommand{
+		Kind:   kind,
+		ID:     buf.id,
+		Offset: offset,
+	})
+	return nil
+}
+
+// DrawIndirect draws primitives whose arguments (vertexCount, instanceCount, firstVertex, firstInstance as four little-endian uint32 values, 16 bytes) are read from buf at byte offset. buf must have UsageIndirect, and offset must be 4-byte aligned with at least 16 bytes remaining.
+func (p *RenderPass) DrawIndirect(buf *Buffer, offset uint64) error {
+	return p.drawIndirect(false, buf, offset)
+}
+
+// DrawIndexedIndirect draws indexed primitives whose arguments (indexCount, instanceCount, firstIndex as uint32, baseVertex as int32, firstInstance as uint32, 20 bytes) are read from buf at byte offset. buf must have UsageIndirect, and offset must be 4-byte aligned with at least 20 bytes remaining.
+func (p *RenderPass) DrawIndexedIndirect(buf *Buffer, offset uint64) error {
+	return p.drawIndirect(true, buf, offset)
+}
+
 // End finishes the render pass and appends it to its owning Encoder.
 func (p *RenderPass) End() {
 	if p.ended {

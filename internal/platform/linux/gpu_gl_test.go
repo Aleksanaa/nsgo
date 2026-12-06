@@ -37,6 +37,7 @@ type mockDrawCall struct {
 	baseVertex    int32
 	vao           uint32
 	ibo           uint32
+	indirectBuf   uint32
 	prog          uint32
 	fbo           uint32
 }
@@ -455,6 +456,18 @@ func (m *mockGL) DrawElementsInstancedBaseVertex(mode uint32, count int32, typ u
 	m.drawCalls = append(m.drawCalls, mockDrawCall{
 		kind: "elementsInstancedBaseVertex", mode: mode, count: count, typ: typ, offset: offset, instanceCount: instanceCount, baseVertex: baseVertex,
 		vao: m.boundVAO, ibo: m.boundBuffers[gpuGLElementArrayBuffer], prog: m.boundProg, fbo: m.boundFBO,
+	})
+}
+func (m *mockGL) DrawArraysIndirect(mode uint32, offset uintptr) {
+	m.drawCalls = append(m.drawCalls, mockDrawCall{
+		kind: "arraysIndirect", mode: mode, offset: offset,
+		vao: m.boundVAO, indirectBuf: m.boundBuffers[gpuGLDrawIndirectBuffer], prog: m.boundProg, fbo: m.boundFBO,
+	})
+}
+func (m *mockGL) DrawElementsIndirect(mode uint32, typ uint32, offset uintptr) {
+	m.drawCalls = append(m.drawCalls, mockDrawCall{
+		kind: "elementsIndirect", mode: mode, typ: typ, offset: offset,
+		vao: m.boundVAO, ibo: m.boundBuffers[gpuGLElementArrayBuffer], indirectBuf: m.boundBuffers[gpuGLDrawIndirectBuffer], prog: m.boundProg, fbo: m.boundFBO,
 	})
 }
 
@@ -1128,5 +1141,72 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
 		if !strings.Contains(src.FragmentSource, "texture(") || !strings.Contains(src.FragmentSource, "normalize(") {
 			t.Errorf("version %v fragment shader missing expected texture/lighting ops:\n%s", ver, src.FragmentSource)
 		}
+	}
+}
+
+func TestGLGPUContextDrawIndirect(t *testing.T) {
+	gl := newMockGL()
+	ctx := newGLGPUContext(gl, false, 1, driver.DefaultGPULimits(), driver.GPUFeatures{})
+	ir := compileTestWGSL(t, testTexturedLitWGSL)
+
+	_, errs := ctx.executeFrame(driver.GPUFrame{
+		Ops: []driver.GPUResourceOp{
+			{Kind: driver.GPUOpCreateBuffer, ID: 1, Buffer: &driver.GPUBufferDesc{Size: 64, Usage: driver.GPUBufferVertex}},
+			{Kind: driver.GPUOpCreateBuffer, ID: 2, Buffer: &driver.GPUBufferDesc{Size: 32, Usage: driver.GPUBufferIndex}},
+			{Kind: driver.GPUOpCreateBuffer, ID: 3, Buffer: &driver.GPUBufferDesc{Size: 64, Usage: driver.GPUBufferIndirect}},
+			{Kind: driver.GPUOpCreatePipeline, ID: 4, Pipeline: &driver.GPUPipelineDesc{
+				Vertex:   driver.GPUShaderStage{IR: ir, EntryPoint: "vs_main"},
+				Fragment: driver.GPUShaderStage{IR: ir, EntryPoint: "fs_main"},
+				VertexBuffers: []driver.GPUVertexBufferLayout{{
+					Stride: 12,
+					Attributes: []driver.GPUVertexAttribute{
+						{Location: 0, Offset: 0, Format: driver.GPUVertexFloat32x3},
+					},
+				}},
+			}},
+		},
+		Passes: []driver.GPUPass{{
+			Commands: []driver.GPUCommand{
+				{Kind: driver.GPUCmdSetPipeline, ID: 4},
+				{Kind: driver.GPUCmdSetVertexBuffer, Slot: 0, ID: 1},
+				{Kind: driver.GPUCmdDrawIndirect, ID: 3, Offset: 16},
+				{Kind: driver.GPUCmdSetIndexBuffer, ID: 2, IndexFormat: driver.GPUIndexUint32},
+				{Kind: driver.GPUCmdDrawIndexedIndirect, ID: 3, Offset: 32},
+			},
+		}},
+	}, 7, 64, 64)
+	if len(errs) != 0 {
+		t.Fatalf("indirect draw errs: %+v", errs)
+	}
+	if len(gl.drawCalls) != 2 {
+		t.Fatalf("got %d draw calls, want 2", len(gl.drawCalls))
+	}
+	indGLID := ctx.buffers[3].glID
+	if dc := gl.drawCalls[0]; dc.kind != "arraysIndirect" || dc.mode != gpuGLTriangles || dc.offset != 16 || dc.indirectBuf != indGLID {
+		t.Errorf("draw 0 = %+v, want arraysIndirect offset=16 indirectBuf=%d", dc, indGLID)
+	}
+	if dc := gl.drawCalls[1]; dc.kind != "elementsIndirect" || dc.mode != gpuGLTriangles || dc.typ != gpuGLUnsignedInt || dc.offset != 32 || dc.indirectBuf != indGLID || dc.ibo != ctx.buffers[2].glID {
+		t.Errorf("draw 1 = %+v, want elementsIndirect offset=32 indirectBuf=%d ibo=%d", dc, indGLID, ctx.buffers[2].glID)
+	}
+	if gl.boundBuffers[gpuGLDrawIndirectBuffer] != 0 {
+		t.Errorf("GL_DRAW_INDIRECT_BUFFER left bound to %d, want 0", gl.boundBuffers[gpuGLDrawIndirectBuffer])
+	}
+
+	// Unsupported GL context (GL < 4.0 / ES < 3.1) reports GPUErrorUnsupported without calling indirect draw.
+	ctx.hasDrawIndirect = false
+	gl.drawCalls = nil
+	_, errs = ctx.executeFrame(driver.GPUFrame{
+		Passes: []driver.GPUPass{{
+			Commands: []driver.GPUCommand{
+				{Kind: driver.GPUCmdSetPipeline, ID: 4},
+				{Kind: driver.GPUCmdDrawIndirect, ID: 3, Offset: 0},
+			},
+		}},
+	}, 7, 64, 64)
+	if len(errs) != 1 || errs[0].code != driver.GPUErrorUnsupported {
+		t.Fatalf("unsupported indirect draw errs = %+v, want GPUErrorUnsupported", errs)
+	}
+	if len(gl.drawCalls) != 0 {
+		t.Errorf("unsupported context issued %d draw calls, want 0", len(gl.drawCalls))
 	}
 }

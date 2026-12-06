@@ -1260,7 +1260,7 @@ func (r *gpuRender) command(ps *passState, c driver.GPUCommand) error {
 		e.Send(sel("setStencilReferenceValue:"), c.U0)
 	case driver.GPUCmdSetBlendConstant:
 		e.Send(sel("setBlendColorRed:green:blue:alpha:"), c.F0, c.F1, c.F2, c.F3)
-	case driver.GPUCmdDraw, driver.GPUCmdDrawInstanced, driver.GPUCmdDrawIndexed, driver.GPUCmdDrawIndexedInstanced:
+	case driver.GPUCmdDraw, driver.GPUCmdDrawInstanced, driver.GPUCmdDrawIndexed, driver.GPUCmdDrawIndexedInstanced, driver.GPUCmdDrawIndirect, driver.GPUCmdDrawIndexedIndirect:
 		return r.draw(ps, c)
 	}
 	return nil
@@ -1292,6 +1292,30 @@ func (r *gpuRender) draw(ps *passState, c driver.GPUCommand) error {
 		} else {
 			e.Send(sel("drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:"), primitive, uint(c.U2), uint(c.U0), uint(c.U1), uint(c.U3))
 		}
+	case driver.GPUCmdDrawIndirect:
+		indirect := r.buffers[c.ID]
+		if indirect == 0 {
+			return fmt.Errorf("a render pass draws indirectly from buffer %d, which does not exist", c.ID)
+		}
+		length := uint64(indirect.Send(sel("length")))
+		if c.Offset%4 != 0 || c.Offset > length || length-c.Offset < 16 {
+			return fmt.Errorf("indirect draw offset %d exceeds buffer %d length %d", c.Offset, c.ID, length)
+		}
+		e.Send(sel("drawPrimitives:indirectBuffer:indirectBufferOffset:"), primitive, indirect, uint(c.Offset))
+	case driver.GPUCmdDrawIndexedIndirect:
+		if ps.index == 0 {
+			return fmt.Errorf("a render pass draws indexed without an index buffer")
+		}
+		indirect := r.buffers[c.ID]
+		if indirect == 0 {
+			return fmt.Errorf("a render pass draws indirectly from buffer %d, which does not exist", c.ID)
+		}
+		length := uint64(indirect.Send(sel("length")))
+		if c.Offset%4 != 0 || c.Offset > length || length-c.Offset < 20 {
+			return fmt.Errorf("indirect indexed draw offset %d exceeds buffer %d length %d", c.Offset, c.ID, length)
+		}
+		e.Send(sel("drawIndexedPrimitives:indexType:indexBuffer:indexBufferOffset:indirectBuffer:indirectBufferOffset:"),
+			primitive, uint(ps.indexFormat), ps.index, uint(ps.indexOffset), indirect, uint(c.Offset))
 	default:
 		if ps.index == 0 {
 			return fmt.Errorf("a render pass draws indexed without an index buffer")

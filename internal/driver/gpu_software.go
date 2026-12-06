@@ -1662,6 +1662,43 @@ func (d *GPUSoftwareDevice) execPass(pass GPUPass) error {
 			if err := draw(true, cmd.U0, cmd.U1, cmd.U2, cmd.U3, cmd.I0); err != nil {
 				return err
 			}
+		case GPUCmdDrawIndirect:
+			b, ok := d.buffers[cmd.ID]
+			if !ok {
+				return fmt.Errorf("gpu: unknown indirect draw buffer %d", cmd.ID)
+			}
+			if b.desc.Usage&GPUBufferIndirect == 0 {
+				return fmt.Errorf("gpu: indirect draw buffer %d lacks GPUBufferIndirect", cmd.ID)
+			}
+			if cmd.Offset%4 != 0 || cmd.Offset > uint64(len(b.data)) || uint64(len(b.data))-cmd.Offset < 16 {
+				return fmt.Errorf("gpu: indirect draw buffer out of bounds")
+			}
+			vertCount := binary.LittleEndian.Uint32(b.data[cmd.Offset : cmd.Offset+4])
+			instCount := binary.LittleEndian.Uint32(b.data[cmd.Offset+4 : cmd.Offset+8])
+			firstVert := binary.LittleEndian.Uint32(b.data[cmd.Offset+8 : cmd.Offset+12])
+			firstInst := binary.LittleEndian.Uint32(b.data[cmd.Offset+12 : cmd.Offset+16])
+			if err := draw(false, vertCount, instCount, firstVert, firstInst, 0); err != nil {
+				return err
+			}
+		case GPUCmdDrawIndexedIndirect:
+			b, ok := d.buffers[cmd.ID]
+			if !ok {
+				return fmt.Errorf("gpu: unknown indirect draw buffer %d", cmd.ID)
+			}
+			if b.desc.Usage&GPUBufferIndirect == 0 {
+				return fmt.Errorf("gpu: indirect draw buffer %d lacks GPUBufferIndirect", cmd.ID)
+			}
+			if cmd.Offset%4 != 0 || cmd.Offset > uint64(len(b.data)) || uint64(len(b.data))-cmd.Offset < 20 {
+				return fmt.Errorf("gpu: indirect draw buffer out of bounds")
+			}
+			idxCount := binary.LittleEndian.Uint32(b.data[cmd.Offset : cmd.Offset+4])
+			instCount := binary.LittleEndian.Uint32(b.data[cmd.Offset+4 : cmd.Offset+8])
+			firstIdx := binary.LittleEndian.Uint32(b.data[cmd.Offset+8 : cmd.Offset+12])
+			baseVert := int32(binary.LittleEndian.Uint32(b.data[cmd.Offset+12 : cmd.Offset+16]))
+			firstInst := binary.LittleEndian.Uint32(b.data[cmd.Offset+16 : cmd.Offset+20])
+			if err := draw(true, idxCount, instCount, firstIdx, firstInst, baseVert); err != nil {
+				return err
+			}
 		case GPUCmdPushDebugGroup:
 			d.recordDebugEvent(GPUDebugEvent{Kind: "pass_push_group", Label: cmd.Label, Depth: d.debugDepth})
 			d.debugDepth++

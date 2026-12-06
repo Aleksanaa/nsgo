@@ -88,6 +88,8 @@ var (
 	glDrawElementsInstanced           func(mode uint32, count int32, typ uint32, offset uintptr, instanceCount int32)
 	glDrawElementsBaseVertex          func(mode uint32, count int32, typ uint32, offset uintptr, baseVertex int32)
 	glDrawElementsInstancedBaseVertex func(mode uint32, count int32, typ uint32, offset uintptr, instanceCount, baseVertex int32)
+	glDrawArraysIndirect              func(mode uint32, offset uintptr)
+	glDrawElementsIndirect            func(mode uint32, typ uint32, offset uintptr)
 	glGetIntegerv                     func(pname uint32, data *int32)
 	glGetError                        func() uint32
 
@@ -210,6 +212,8 @@ func loadGPUFuncs() bool {
 			opt(&glDepthRangef, "glDepthRangef")
 			opt(&glDrawElementsBaseVertex, "glDrawElementsBaseVertex")
 			opt(&glDrawElementsInstancedBaseVertex, "glDrawElementsInstancedBaseVertex")
+			opt(&glDrawArraysIndirect, "glDrawArraysIndirect")
+			opt(&glDrawElementsIndirect, "glDrawElementsIndirect")
 
 			if !ok {
 				log.Printf("nsgo: gpu: libepoxy lacks required OpenGL 3.3 / ES 3.0 functions")
@@ -482,6 +486,16 @@ func (e epoxyGL) DrawElementsInstancedBaseVertex(mode uint32, count int32, typ u
 	}
 	glDrawElementsInstanced(mode, count, typ, offset, instanceCount)
 }
+func (e epoxyGL) DrawArraysIndirect(mode uint32, offset uintptr) {
+	if glDrawArraysIndirect != nil {
+		glDrawArraysIndirect(mode, offset)
+	}
+}
+func (e epoxyGL) DrawElementsIndirect(mode uint32, typ uint32, offset uintptr) {
+	if glDrawElementsIndirect != nil {
+		glDrawElementsIndirect(mode, typ, offset)
+	}
+}
 
 func (e epoxyGL) GetIntegerv(pname uint32) int32 {
 	var v int32
@@ -656,6 +670,9 @@ func (w *window) initGPUContext(v *view, g *glGPUView, context uintptr) bool {
 	feat.ImportDMABuf = importer != nil
 	g.generation++
 	g.ctx = newGLGPUContext(api, es, g.generation, lim, feat)
+	if glDrawArraysIndirect == nil || glDrawElementsIndirect == nil {
+		g.ctx.hasDrawIndirect = false
+	}
 	if importer != nil {
 		g.ctx.importer = importer
 	}

@@ -538,3 +538,125 @@ func TestGPUSoftwarePipelinedSharedRingZeroCorruption(t *testing.T) {
 		t.Errorf("frame 1 pixel = %+v, want green", got)
 	}
 }
+
+func TestGPUSoftwareDrawIndirect(t *testing.T) {
+	const src = `
+struct VertexOut {
+	@builtin(position) pos: vec4<f32>,
+	@location(0) color: vec4<f32>,
+}
+
+@vertex
+fn vs_main(@location(0) pos: vec2<f32>, @location(1) col: vec4<f32>, @builtin(instance_index) inst: u32) -> VertexOut {
+	var out: VertexOut;
+	let cx = -0.5 + f32(inst) * 1.0;
+	out.pos = vec4<f32>(pos.x + cx, pos.y, 0.0, 1.0);
+	out.color = col;
+	return out;
+}
+
+@fragment
+fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
+	return in.color;
+}
+`
+	res, err := wgsl.CompilePipeline(src)
+	if err != nil {
+		t.Fatalf("compile: %v", err)
+	}
+	packU32s := func(vals ...uint32) []byte {
+		out := make([]byte, len(vals)*4)
+		for i, v := range vals {
+			binary.LittleEndian.PutUint32(out[i*4:], v)
+		}
+		return out
+	}
+	packU16s := func(vals ...uint16) []byte {
+		out := make([]byte, len(vals)*2)
+		for i, v := range vals {
+			binary.LittleEndian.PutUint16(out[i*2:], v)
+		}
+		return out
+	}
+
+	dev := NewGPUSoftwareDevice(16, 8, GPUViewConfig{ColorFormat: GPUFormatRGBA8Unorm})
+	defer dev.Close()
+	verts := packF32s(-0.4, -0.8, 0.4, -0.8, 0.4, 0.8, -0.4, -0.8, 0.4, 0.8, -0.4, 0.8)
+	idxVerts := packF32s(-0.4, -0.8, 0.4, -0.8, 0.4, 0.8, -0.4, 0.8)
+	indices := packU16s(1, 2, 3, 1, 3, 4) // baseVertex = -1 -> [0, 1, 2, 0, 2, 3]
+	colors := packF32s(1, 0, 0, 1, 0, 1, 0, 1)
+	// Offset 0 (16 bytes): DrawIndirect(6, 1, 0, 0) -> left half red.
+	// Offset 16 (20 bytes): DrawIndexedIndirect(6, 1, 0, -1, 1) -> right half green.
+	neg1 := int32(-1)
+	indData := packU32s(6, 1, 0, 0, 6, 1, 0, uint32(neg1), 1)
+
+	if _, err := dev.Submit(GPUFrame{
+		Ops: []GPUResourceOp{
+			{Kind: GPUOpCreateBuffer, ID: 1, Buffer: &GPUBufferDesc{Size: uint64(len(verts)), Usage: GPUBufferVertex, Data: verts}},
+			{Kind: GPUOpCreateBuffer, ID: 2, Buffer: &GPUBufferDesc{Size: uint64(len(idxVerts)), Usage: GPUBufferVertex, Data: idxVerts}},
+			{Kind: GPUOpCreateBuffer, ID: 3, Buffer: &GPUBufferDesc{Size: uint64(len(indices)), Usage: GPUBufferIndex, Data: indices}},
+			{Kind: GPUOpCreateBuffer, ID: 4, Buffer: &GPUBufferDesc{Size: uint64(len(colors)), Usage: GPUBufferVertex, Data: colors}},
+			{Kind: GPUOpCreateBuffer, ID: 5, Buffer: &GPUBufferDesc{Size: uint64(len(indData)), Usage: GPUBufferIndirect, Data: indData}},
+			{Kind: GPUOpCreatePipeline, ID: 6, Pipeline: &GPUPipelineDesc{
+				Vertex:   GPUShaderStage{IR: res.IR, EntryPoint: "vs_main"},
+				Fragment: GPUShaderStage{IR: res.IR, EntryPoint: "fs_main"},
+				VertexBuffers: []GPUVertexBufferLayout{
+					{Stride: 8, StepMode: GPUStepVertex, Attributes: []GPUVertexAttribute{{Location: 0, Offset: 0, Format: GPUVertexFloat32x2}}},
+					{Stride: 16, StepMode: GPUStepInstance, Attributes: []GPUVertexAttribute{{Location: 1, Offset: 0, Format: GPUVertexFloat32x4}}},
+				},
+				Targets: []GPUColorTargetState{{Format: GPUFormatRGBA8Unorm}},
+			}},
+		},
+		Passes: []GPUPass{{
+			ColorAttachments: []GPUColorAttachment{{LoadOp: GPULoadClear, StoreOp: GPUStoreStore}},
+			Commands: []GPUCommand{
+				{Kind: GPUCmdSetPipeline, ID: 6},
+				{Kind: GPUCmdSetVertexBuffer, Slot: 0, ID: 1},
+				{Kind: GPUCmdSetVertexBuffer, Slot: 1, ID: 4},
+				{Kind: GPUCmdDrawIndirect, ID: 5, Offset: 0},
+				{Kind: GPUCmdSetVertexBuffer, Slot: 0, ID: 2},
+				{Kind: GPUCmdSetIndexBuffer, ID: 3, IndexFormat: GPUIndexUint16},
+				{Kind: GPUCmdDrawIndexedIndirect, ID: 5, Offset: 16},
+			},
+		}},
+	}); err != nil {
+		t.Fatalf("Submit indirect draws: %v", err)
+	}
+
+	img := dev.SurfaceImage()
+	if got := img.RGBAAt(4, 4); got != (color.RGBA{255, 0, 0, 255}) {
+		t.Errorf("left half (DrawIndirect) = %+v, want red", got)
+	}
+	if got := img.RGBAAt(12, 4); got != (color.RGBA{0, 255, 0, 255}) {
+		t.Errorf("right half (DrawIndexedIndirect) = %+v, want green", got)
+	}
+
+	// Error cases: unknown buffer, missing GPUBufferIndirect usage, misaligned/OOB offset.
+	badCmds := []struct {
+		name string
+		cmd  GPUCommand
+	}{
+		{"unknown_buf", GPUCommand{Kind: GPUCmdDrawIndirect, ID: 999}},
+		{"missing_usage", GPUCommand{Kind: GPUCmdDrawIndirect, ID: 1}},
+		{"misaligned", GPUCommand{Kind: GPUCmdDrawIndirect, ID: 5, Offset: 2}},
+		{"oob_draw", GPUCommand{Kind: GPUCmdDrawIndirect, ID: 5, Offset: 24}},
+		{"oob_indexed", GPUCommand{Kind: GPUCmdDrawIndexedIndirect, ID: 5, Offset: 20}},
+	}
+	for _, tc := range badCmds {
+		_, err := dev.Submit(GPUFrame{
+			Passes: []GPUPass{{
+				ColorAttachments: []GPUColorAttachment{{LoadOp: GPULoadLoad, StoreOp: GPUStoreStore}},
+				Commands: []GPUCommand{
+					{Kind: GPUCmdSetPipeline, ID: 6},
+					{Kind: GPUCmdSetVertexBuffer, Slot: 0, ID: 2},
+					{Kind: GPUCmdSetVertexBuffer, Slot: 1, ID: 4},
+					{Kind: GPUCmdSetIndexBuffer, ID: 3, IndexFormat: GPUIndexUint16},
+					tc.cmd,
+				},
+			}},
+		})
+		if err == nil {
+			t.Errorf("bad indirect command %s succeeded, want error", tc.name)
+		}
+	}
+}

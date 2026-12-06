@@ -640,3 +640,154 @@ func TestMetalTexture3DColorLUT(t *testing.T) {
 		t.Errorf("Metal 3D slice Z=1 readback = %v, want %v", ev2.Pixels, slice1)
 	}
 }
+
+func TestMetalDrawIndirect(t *testing.T) {
+	const src = `
+struct Out {
+	@builtin(position) pos: vec4<f32>,
+	@location(0) color: vec4<f32>,
+}
+
+@vertex
+fn vs_main(@location(0) pos: vec2<f32>, @location(1) col: vec4<f32>, @builtin(instance_index) inst: u32) -> Out {
+	var out: Out;
+	let cx = -0.5 + f32(inst) * 1.0;
+	out.pos = vec4<f32>(pos.x + cx, pos.y, 0.0, 1.0);
+	out.color = col;
+	return out;
+}
+
+@fragment
+fn fs_main(in: Out) -> @location(0) vec4<f32> {
+	return in.color;
+}
+`
+	prog, err := wgsl.CompilePipeline(src)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline: %v", err)
+	}
+	events := make(chan *driver.GPUEvent, 16)
+	var layer *GPULayer
+	withPool(func() {
+		layer = NewGPULayer(driver.GPUViewConfig{SampleCount: 1}, func(ev *driver.GPUEvent) {
+			events <- ev
+		})
+		if layer != nil {
+			layer.Resize(16, 8, 1)
+		}
+	})
+	if layer == nil {
+		t.Skip("Metal unavailable")
+	}
+	t.Cleanup(func() {
+		withPool(layer.Release)
+		select {
+		case <-layer.render.done:
+		case <-time.After(10 * time.Second):
+			t.Error("the GPU render goroutine did not stop")
+		}
+	})
+	next := func() *driver.GPUEvent {
+		t.Helper()
+		select {
+		case ev := <-events:
+			if ev.Kind == driver.GPUEventError {
+				t.Fatalf("GPU error %d: %s", ev.ErrorCode, ev.Message)
+			}
+			return ev
+		case <-time.After(10 * time.Second):
+			t.Fatal("timed out waiting for Metal event")
+			return nil
+		}
+	}
+	ready := next()
+	if ready.Kind != driver.GPUEventDeviceReady {
+		t.Fatalf("first event = %+v, want DeviceReady", ready)
+	}
+	gen := ready.Generation
+
+	packU32 := func(vals ...uint32) []byte {
+		out := make([]byte, len(vals)*4)
+		for i, v := range vals {
+			binary.LittleEndian.PutUint32(out[i*4:], v)
+		}
+		return out
+	}
+	packU16 := func(vals ...uint16) []byte {
+		out := make([]byte, len(vals)*2)
+		for i, v := range vals {
+			binary.LittleEndian.PutUint16(out[i*2:], v)
+		}
+		return out
+	}
+
+	const (
+		vbNonIdx driver.GPUID = iota + 1
+		vbIdx
+		ibID
+		vbColors
+		indID
+		pipeID
+		targetID
+	)
+	verts := gpuFloats(-0.4, -0.8, 0.4, -0.8, 0.4, 0.8, -0.4, -0.8, 0.4, 0.8, -0.4, 0.8)
+	idxVerts := gpuFloats(-0.4, -0.8, 0.4, -0.8, 0.4, 0.8, -0.4, 0.8)
+	indices := packU16(1, 2, 3, 1, 3, 4) // baseVertex = -1 -> [0, 1, 2, 0, 2, 3]
+	colors := gpuFloats(1, 0, 0, 1, 0, 1, 0, 1)
+	neg1 := int32(-1)
+	// Offset 0: DrawIndirect(6, 1, 0, 0) -> left half red.
+	// Offset 16: DrawIndexedIndirect(6, 1, 0, -1, 1) -> right half green.
+	indData := packU32(6, 1, 0, 0, 6, 1, 0, uint32(neg1), 1)
+	rgba := driver.GPUFormatRGBA8Unorm
+
+	layer.Submit(driver.GPUFrame{Generation: gen, Ops: []driver.GPUResourceOp{
+		{Kind: driver.GPUOpCreateBuffer, ID: vbNonIdx, Buffer: &driver.GPUBufferDesc{Usage: driver.GPUBufferVertex, Data: verts}},
+		{Kind: driver.GPUOpCreateBuffer, ID: vbIdx, Buffer: &driver.GPUBufferDesc{Usage: driver.GPUBufferVertex, Data: idxVerts}},
+		{Kind: driver.GPUOpCreateBuffer, ID: ibID, Buffer: &driver.GPUBufferDesc{Usage: driver.GPUBufferIndex, Data: indices}},
+		{Kind: driver.GPUOpCreateBuffer, ID: vbColors, Buffer: &driver.GPUBufferDesc{Usage: driver.GPUBufferVertex, Data: colors}},
+		{Kind: driver.GPUOpCreateBuffer, ID: indID, Buffer: &driver.GPUBufferDesc{Usage: driver.GPUBufferIndirect, Data: indData}},
+		{Kind: driver.GPUOpCreatePipeline, ID: pipeID, Pipeline: &driver.GPUPipelineDesc{
+			Label:    "indirect",
+			Vertex:   driver.GPUShaderStage{IR: prog.IR, EntryPoint: "vs_main"},
+			Fragment: driver.GPUShaderStage{IR: prog.IR, EntryPoint: "fs_main"},
+			VertexBuffers: []driver.GPUVertexBufferLayout{
+				{Stride: 8, Attributes: []driver.GPUVertexAttribute{{Location: 0, Format: driver.GPUVertexFloat32x2}}},
+				{Stride: 16, StepMode: driver.GPUStepInstance, Attributes: []driver.GPUVertexAttribute{{Location: 1, Format: driver.GPUVertexFloat32x4}}},
+			},
+			Targets:     []driver.GPUColorTargetState{{Format: rgba, WriteMask: driver.GPUColorWriteAll}},
+			SampleCount: 1,
+		}},
+		{Kind: driver.GPUOpCreateTexture, ID: targetID, Texture: &driver.GPUTextureDesc{
+			Width: 16, Height: 8, Layers: 1, MipLevels: 1, Format: rgba,
+			Usage: driver.GPUTextureRenderAttachment | driver.GPUTextureCopySrc,
+		}},
+	}, Passes: []driver.GPUPass{{
+		ColorAttachments: []driver.GPUColorAttachment{{Texture: targetID, LoadOp: driver.GPULoadClear, StoreOp: driver.GPUStoreStore}},
+		Commands: []driver.GPUCommand{
+			{Kind: driver.GPUCmdSetPipeline, ID: pipeID},
+			{Kind: driver.GPUCmdSetViewport, F2: 16, F3: 8, F5: 1},
+			{Kind: driver.GPUCmdSetVertexBuffer, Slot: 0, ID: vbNonIdx},
+			{Kind: driver.GPUCmdSetVertexBuffer, Slot: 1, ID: vbColors},
+			{Kind: driver.GPUCmdDrawIndirect, ID: indID, Offset: 0},
+			{Kind: driver.GPUCmdSetVertexBuffer, Slot: 0, ID: vbIdx},
+			{Kind: driver.GPUCmdSetIndexBuffer, ID: ibID, IndexFormat: driver.GPUIndexUint16},
+			{Kind: driver.GPUCmdDrawIndexedIndirect, ID: indID, Offset: 16},
+		},
+	}}})
+
+	layer.Submit(driver.GPUFrame{Generation: gen, Ops: []driver.GPUResourceOp{
+		{Kind: driver.GPUOpReadTexture, ReadbackID: 1, ID: targetID, ReadbackRegion: driver.GPUTextureRegion{Width: 16, Height: 8}},
+	}})
+	ev := next()
+	if ev.Kind != driver.GPUEventReadback || ev.ReadbackID != 1 || ev.Message != "" {
+		t.Fatalf("indirect readback = %+v", ev)
+	}
+	left := (4*16 + 4) * 4
+	right := (4*16 + 12) * 4
+	if got := [4]byte(ev.Pixels[left : left+4]); got != [4]byte{255, 0, 0, 255} {
+		t.Errorf("Metal DrawIndirect left pixel = %v, want red", got)
+	}
+	if got := [4]byte(ev.Pixels[right : right+4]); got != [4]byte{0, 255, 0, 255} {
+		t.Errorf("Metal DrawIndexedIndirect right pixel = %v, want green", got)
+	}
+}

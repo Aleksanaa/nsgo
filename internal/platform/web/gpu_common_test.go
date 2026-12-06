@@ -101,6 +101,9 @@ func TestWebGPUDescriptorMappings(t *testing.T) {
 	if u := webgpuBufferUsage(driver.GPUBufferIndex | driver.GPUBufferStorage | driver.GPUBufferCopySrc); u != (webgpuBufIndex | webgpuBufStorage | webgpuBufCopySrc | webgpuBufCopyDst) {
 		t.Errorf("webgpuBufferUsage storage = 0x%x, unexpected", u)
 	}
+	if u := webgpuBufferUsage(driver.GPUBufferIndirect); u != (webgpuBufIndirect | webgpuBufCopyDst) {
+		t.Errorf("webgpuBufferUsage indirect = 0x%x, want 0x%x", u, webgpuBufIndirect|webgpuBufCopyDst)
+	}
 
 	// Single-sample color texture gets COPY_SRC|COPY_DST; MSAA and depth textures do not.
 	if u := webgpuTextureUsage(driver.GPUTextureSampled, 1, false); u != (webgpuTexBinding | webgpuTexCopyDst | webgpuTexCopySrc) {

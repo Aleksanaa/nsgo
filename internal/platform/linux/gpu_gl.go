@@ -26,6 +26,7 @@ const (
 	gpuGLUniformBuffer      = 0x8A11
 	gpuGLCopyReadBuffer     = 0x8F36
 	gpuGLCopyWriteBuffer    = 0x8F37
+	gpuGLDrawIndirectBuffer = 0x8F3F
 	gpuGLPixelUnpackBuffer  = 0x88EC
 	gpuGLStaticDraw         = 0x88E4
 	gpuGLDynamicDraw        = 0x88E8
@@ -156,6 +157,8 @@ const (
 	// Queries.
 	gpuGLMaxTextureSize           = 0x0D33
 	gpuGLMax3DTextureSize         = 0x8073
+	gpuGLMajorVersion             = 0x821B
+	gpuGLMinorVersion             = 0x821C
 	gpuGLMaxVertexAttribs         = 0x8869
 	gpuGLMaxUniformBlockSize      = 0x8A30
 	gpuGLUniformBufferOffsetAlign = 0x8A34
@@ -264,6 +267,8 @@ type glAPI interface {
 	DrawElementsInstanced(mode uint32, count int32, typ uint32, offset uintptr, instanceCount int32)
 	DrawElementsBaseVertex(mode uint32, count int32, typ uint32, offset uintptr, baseVertex int32)
 	DrawElementsInstancedBaseVertex(mode uint32, count int32, typ uint32, offset uintptr, instanceCount, baseVertex int32)
+	DrawArraysIndirect(mode uint32, offset uintptr)
+	DrawElementsIndirect(mode uint32, typ uint32, offset uintptr)
 
 	// Queries.
 	GetIntegerv(pname uint32) int32
@@ -343,12 +348,13 @@ type glGPUReadback struct {
 
 // glGPUContext owns all retained OpenGL objects and executes driver.GPUFrame batches within one GtkGLArea's GL context.
 type glGPUContext struct {
-	gl            glAPI
-	es            bool
-	hasBaseVertex bool
-	generation    uint32
-	limits        driver.GPULimits
-	features      driver.GPUFeatures
+	gl              glAPI
+	es              bool
+	hasBaseVertex   bool
+	hasDrawIndirect bool
+	generation      uint32
+	limits          driver.GPULimits
+	features        driver.GPUFeatures
 	// importer makes EGLImages of DMA-BUFs; nil where GTK's context is not EGL.
 	importer glExternalImporter
 
@@ -366,19 +372,32 @@ type glGPUContext struct {
 }
 
 func newGLGPUContext(gl glAPI, es bool, generation uint32, limits driver.GPULimits, features driver.GPUFeatures) *glGPUContext {
+	hasIndirect := true
+	if gl != nil {
+		major := gl.GetIntegerv(gpuGLMajorVersion)
+		minor := gl.GetIntegerv(gpuGLMinorVersion)
+		if major > 0 {
+			if es {
+				hasIndirect = major > 3 || (major == 3 && minor >= 1)
+			} else {
+				hasIndirect = major >= 4
+			}
+		}
+	}
 	return &glGPUContext{
-		gl:            gl,
-		es:            es,
-		hasBaseVertex: !es,
-		generation:    generation,
-		limits:        limits,
-		features:      features,
-		buffers:       map[driver.GPUID]*glGPUBuffer{},
-		textures:      map[driver.GPUID]*glGPUTexture{},
-		samplers:      map[driver.GPUID]*glGPUSampler{},
-		layouts:       map[driver.GPUID]*driver.GPUBindGroupLayoutDesc{},
-		bindGroups:    map[driver.GPUID]*glGPUBindGroup{},
-		pipelines:     map[driver.GPUID]*glGPUPipeline{},
+		gl:              gl,
+		es:              es,
+		hasBaseVertex:   !es,
+		hasDrawIndirect: hasIndirect,
+		generation:      generation,
+		limits:          limits,
+		features:        features,
+		buffers:         map[driver.GPUID]*glGPUBuffer{},
+		textures:        map[driver.GPUID]*glGPUTexture{},
+		samplers:        map[driver.GPUID]*glGPUSampler{},
+		layouts:         map[driver.GPUID]*driver.GPUBindGroupLayoutDesc{},
+		bindGroups:      map[driver.GPUID]*glGPUBindGroup{},
+		pipelines:       map[driver.GPUID]*glGPUPipeline{},
 	}
 }
 
@@ -1566,6 +1585,47 @@ func (c *glGPUContext) execPass(pass driver.GPUPass, defaultFBO uint32, surfaceW
 			} else {
 				c.gl.DrawElementsInstancedBaseVertex(mode, int32(cmd.U0), idxType, byteOff, int32(cmd.U1), cmd.I0)
 			}
+
+		case driver.GPUCmdDrawIndirect:
+			if state.pipe == nil {
+				continue
+			}
+			if !c.hasDrawIndirect {
+				if isOffscreen {
+					c.gl.BindFramebuffer(gpuGLFramebuffer, defaultFBO)
+				}
+				return &glGPUError{code: driver.GPUErrorUnsupported, message: "indirect draw requires OpenGL 4.0 or OpenGL ES 3.1"}
+			}
+			ib, ok := c.buffers[cmd.ID]
+			if !ok {
+				continue
+			}
+			c.bindResourcesAndVAO(&state, 0, 0, false)
+			mode := glPrimitiveTopology(state.pipe.desc.Primitive.Topology)
+			c.gl.BindBuffer(gpuGLDrawIndirectBuffer, ib.glID)
+			c.gl.DrawArraysIndirect(mode, uintptr(cmd.Offset))
+			c.gl.BindBuffer(gpuGLDrawIndirectBuffer, 0)
+
+		case driver.GPUCmdDrawIndexedIndirect:
+			if state.pipe == nil {
+				continue
+			}
+			if !c.hasDrawIndirect {
+				if isOffscreen {
+					c.gl.BindFramebuffer(gpuGLFramebuffer, defaultFBO)
+				}
+				return &glGPUError{code: driver.GPUErrorUnsupported, message: "indirect draw requires OpenGL 4.0 or OpenGL ES 3.1"}
+			}
+			ib, ok := c.buffers[cmd.ID]
+			if !ok {
+				continue
+			}
+			c.bindResourcesAndVAO(&state, 0, 0, true)
+			mode := glPrimitiveTopology(state.pipe.desc.Primitive.Topology)
+			idxType, _ := glIndexType(state.indexFormat)
+			c.gl.BindBuffer(gpuGLDrawIndirectBuffer, ib.glID)
+			c.gl.DrawElementsIndirect(mode, idxType, uintptr(cmd.Offset))
+			c.gl.BindBuffer(gpuGLDrawIndirectBuffer, 0)
 		}
 	}
 

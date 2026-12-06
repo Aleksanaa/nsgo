@@ -191,6 +191,8 @@ func (a *App) submitGPU(frame driver.GPUFrame) {
 			case driver.GPUCmdDrawInstanced, driver.GPUCmdDrawIndexedInstanced:
 				draws++
 				instances += uint64(c.U1)
+			case driver.GPUCmdDrawIndirect, driver.GPUCmdDrawIndexedIndirect:
+				draws++
 			case driver.GPUCmdDispatch, driver.GPUCmdDispatchIndirect:
 				dispatches++
 			}

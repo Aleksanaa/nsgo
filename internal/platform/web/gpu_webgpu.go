@@ -1167,6 +1167,14 @@ func (b *webgpuBackend) execPass(enc js.Value, pass driver.GPUPass, swapTex *js.
 			rp.Call("draw", int(c.U0), int(c.U1), int(c.U2), int(c.U3))
 		case driver.GPUCmdDrawIndexedInstanced:
 			rp.Call("drawIndexed", int(c.U0), int(c.U1), int(c.U2), int(c.I0), int(c.U3))
+		case driver.GPUCmdDrawIndirect:
+			if buf, ok := b.buffers[c.ID]; ok {
+				rp.Call("drawIndirect", buf.gpuBuf, int(c.Offset))
+			}
+		case driver.GPUCmdDrawIndexedIndirect:
+			if buf, ok := b.buffers[c.ID]; ok {
+				rp.Call("drawIndexedIndirect", buf.gpuBuf, int(c.Offset))
+			}
 		}
 	}
 	rp.Call("end")

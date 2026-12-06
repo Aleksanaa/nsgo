@@ -1,6 +1,7 @@
 package gpu_test
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"image"
@@ -4136,5 +4137,504 @@ func TestTexture3DValidationAndCapability(t *testing.T) {
 				t.Fatalf("CreateTexture(%s) = %v, want ErrInvalidDescriptor", tc.name, err)
 			}
 		})
+	}
+}
+
+func TestRenderPassDrawIndirectValidation(t *testing.T) {
+	sr := gpu.NewSoftwareRenderer(16, 16, gpu.FormatUndefined)
+	dev := sr.Device()
+
+	vertBuf, err := dev.CreateBuffer(nil, gpu.BufferDesc{Size: 32, Usage: gpu.UsageVertex})
+	if err != nil {
+		t.Fatalf("CreateBuffer vertex: %v", err)
+	}
+	ind16, err := dev.CreateBuffer(nil, gpu.BufferDesc{Size: 16, Usage: gpu.UsageIndirect})
+	if err != nil {
+		t.Fatalf("CreateBuffer indirect 16: %v", err)
+	}
+	ind20, err := dev.CreateBuffer(nil, gpu.BufferDesc{Size: 20, Usage: gpu.UsageIndirect})
+	if err != nil {
+		t.Fatalf("CreateBuffer indirect 20: %v", err)
+	}
+	destroyed, err := dev.CreateBuffer(nil, gpu.BufferDesc{Size: 24, Usage: gpu.UsageIndirect})
+	if err != nil {
+		t.Fatalf("CreateBuffer destroyed: %v", err)
+	}
+	destroyed.Close()
+
+	enc := dev.BeginEncoder()
+	rp := enc.BeginRenderPass(gpu.RenderPassDesc{})
+
+	cases := []struct {
+		name string
+		call func() error
+	}{
+		{"draw_nil_buf", func() error { return rp.DrawIndirect(nil, 0) }},
+		{"draw_destroyed_buf", func() error { return rp.DrawIndirect(destroyed, 0) }},
+		{"draw_missing_usage", func() error { return rp.DrawIndirect(vertBuf, 0) }},
+		{"draw_misaligned_offset", func() error { return rp.DrawIndirect(ind20, 2) }},
+		{"draw_short_offset", func() error { return rp.DrawIndirect(ind16, 4) }},
+		{"draw_overflow_offset", func() error { return rp.DrawIndirect(ind20, math.MaxUint64-3) }},
+		{"indexed_nil_buf", func() error { return rp.DrawIndexedIndirect(nil, 0) }},
+		{"indexed_destroyed_buf", func() error { return rp.DrawIndexedIndirect(destroyed, 0) }},
+		{"indexed_missing_usage", func() error { return rp.DrawIndexedIndirect(vertBuf, 0) }},
+		{"indexed_misaligned_offset", func() error { return rp.DrawIndexedIndirect(ind20, 2) }},
+		{"indexed_buffer_too_short_16", func() error { return rp.DrawIndexedIndirect(ind16, 0) }},
+		{"indexed_short_offset", func() error { return rp.DrawIndexedIndirect(ind20, 4) }},
+		{"indexed_overflow_offset", func() error { return rp.DrawIndexedIndirect(ind20, math.MaxUint64-3) }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := tc.call(); !errors.Is(err, gpu.ErrInvalidDescriptor) {
+				t.Errorf("%s = %v, want ErrInvalidDescriptor", tc.name, err)
+			}
+		})
+	}
+
+	// Valid arguments with no bound pipeline skip recording cleanly (matching Draw / DrawIndexed).
+	if err := rp.DrawIndirect(ind16, 0); err != nil {
+		t.Errorf("DrawIndirect without pipeline = %v, want nil", err)
+	}
+	if err := rp.DrawIndexedIndirect(ind20, 0); err != nil {
+		t.Errorf("DrawIndexedIndirect without pipeline = %v, want nil", err)
+	}
+
+	// Ended pass rejects both indirect draw methods.
+	rp.End()
+	if err := rp.DrawIndirect(ind16, 0); !errors.Is(err, gpu.ErrInvalidDescriptor) {
+		t.Errorf("DrawIndirect after End = %v, want ErrInvalidDescriptor", err)
+	}
+	if err := rp.DrawIndexedIndirect(ind20, 0); !errors.Is(err, gpu.ErrInvalidDescriptor) {
+		t.Errorf("DrawIndexedIndirect after End = %v, want ErrInvalidDescriptor", err)
+	}
+
+	// Lost device reports ErrDeviceLost.
+	var lostDev *gpu.Device
+	var lostIndBuf *gpu.Buffer
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return gpu.View(cx, gpu.ViewProps{
+			TestID: "gpu-lost",
+			Style:  core.Style{Width: core.Pt(16), Height: core.Pt(16)},
+			OnReady: func(d *gpu.Device) {
+				lostDev = d
+				lostIndBuf, _ = d.CreateBuffer(cx, gpu.BufferDesc{Size: 20, Usage: gpu.UsageIndirect})
+			},
+		})
+	}, nsgotest.Size(16, 16))
+	enc2 := lostDev.BeginEncoder()
+	rp2 := enc2.BeginRenderPass(gpu.RenderPassDesc{})
+	app.TriggerGPUDeviceLost("id:gpu-lost", nsgotest.GPULostReset, "test loss")
+	if err := rp2.DrawIndirect(lostIndBuf, 0); !errors.Is(err, gpu.ErrDeviceLost) {
+		t.Errorf("DrawIndirect on lost device = %v, want ErrDeviceLost", err)
+	}
+	if err := rp2.DrawIndexedIndirect(lostIndBuf, 0); !errors.Is(err, gpu.ErrDeviceLost) {
+		t.Errorf("DrawIndexedIndirect on lost device = %v, want ErrDeviceLost", err)
+	}
+	rp2.End()
+}
+
+func TestRenderPassDrawIndirectComputeParity(t *testing.T) {
+	// A compute pass writes DrawIndirect and DrawIndexedIndirect arguments into a
+	// UsageStorage | UsageIndirect buffer, then a render pass draws from it and
+	// must match the equivalent direct DrawInstanced / DrawIndexedInstanced frames
+	// pixel-for-pixel.
+	const computeWGSL = `
+@group(0) @binding(0) var<storage, read_write> args: array<u32>;
+
+@compute @workgroup_size(1, 1, 1)
+fn write_args(@builtin(global_invocation_id) gid: vec3<u32>) {
+	// Offset 0 (4 words = 16 bytes): DrawIndirect -> vertexCount=6, instanceCount=2, firstVertex=6, firstInstance=1
+	args[0] = 6u;
+	args[1] = 2u;
+	args[2] = 6u;
+	args[3] = 1u;
+	// Offset 16 (4 words = 16 bytes): culled DrawIndirect -> instanceCount=0 (must draw nothing)
+	args[4] = 6u;
+	args[5] = 0u;
+	args[6] = 0u;
+	args[7] = 0u;
+	// Offset 32 (5 words = 20 bytes): DrawIndexedIndirect -> indexCount=6, instanceCount=2, firstIndex=3, baseVertex=-1, firstInstance=2
+	args[8] = 6u;
+	args[9] = 2u;
+	args[10] = 3u;
+	args[11] = 0xffffffffu; // int32(-1)
+	args[12] = 2u;
+}
+`
+	const renderWGSL = `
+struct VertexOut {
+	@builtin(position) pos: vec4<f32>,
+	@location(0) color: vec4<f32>,
+}
+
+@vertex
+fn vs_main(
+	@location(0) pos: vec2<f32>,
+	@location(1) col: vec4<f32>,
+	@builtin(instance_index) inst: u32,
+) -> VertexOut {
+	var out: VertexOut;
+	let cx = -0.75 + f32(inst) * 0.5;
+	out.pos = vec4<f32>(pos.x + cx, pos.y, 0.0, 1.0);
+	out.color = col;
+	return out;
+}
+
+@fragment
+fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
+	return in.color;
+}
+`
+
+	// Vertex buffer holds 2 quads:
+	// - Vertices 0..5: unused red quad (skipped by firstVertex=6 on non-indexed draw)
+	// - Vertices 6..11: 0.44x1.6 quad centered at x=0 (used by non-indexed draw with firstVertex=6)
+	quadVerts := packFloat32s(
+		// Unused 6 vertices (0..5) covering full screen if mistakenly drawn
+		-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1,
+		// Actual quad (6..11) for non-indexed draw
+		-0.2, -0.8, 0.2, -0.8, 0.2, 0.8, -0.2, -0.8, 0.2, 0.8, -0.2, 0.8,
+	)
+	// Indexed vertex buffer has 4 unique vertices at slots 0..3; index buffer stores
+	// 3 dummy indices followed by [1, 2, 3, 1, 3, 4], which with firstIndex=3 and
+	// baseVertex=-1 resolves to [0, 1, 2, 0, 2, 3].
+	idxVerts := packFloat32s(
+		-0.2, -0.8,
+		0.2, -0.8,
+		0.2, 0.8,
+		-0.2, 0.8,
+	)
+	indices := packUint16s(0, 0, 0, 1, 2, 3, 1, 3, 4)
+	instColors := packFloat32s(
+		1, 0, 0, 1, // inst 0: red
+		0, 1, 0, 1, // inst 1: green
+		0, 0, 1, 1, // inst 2: blue
+		1, 1, 0, 1, // inst 3: yellow
+	)
+
+	const width, height = 64, 16
+	cMod := gpu.MustCompileWGSL(computeWGSL)
+	rMod := gpu.MustCompileWGSL(renderWGSL)
+	renderScene := func(indirect bool, indexed bool, culledOnly bool) []byte {
+		sr := gpu.NewSoftwareRenderer(width, height, gpu.FormatUndefined)
+		dev := sr.Device()
+
+		cBGL, err := dev.CreateBindGroupLayout(nil, []gpu.BindGroupLayoutEntry{
+			{Binding: 0, Visibility: gpu.StageCompute, Type: gpu.BindingTypeStorageBuffer},
+		})
+		if err != nil {
+			t.Fatalf("CreateBindGroupLayout: %v", err)
+		}
+		argsBuf, err := dev.CreateBuffer(nil, gpu.BufferDesc{
+			Size:  13 * 4,
+			Usage: gpu.UsageStorage | gpu.UsageIndirect,
+		})
+		if err != nil {
+			t.Fatalf("CreateBuffer args: %v", err)
+		}
+		cBG, err := dev.CreateBindGroup(nil, cBGL, []gpu.BindGroupEntry{
+			{Binding: 0, Buffer: argsBuf},
+		})
+		if err != nil {
+			t.Fatalf("CreateBindGroup: %v", err)
+		}
+		cPipe, err := dev.CreateComputePipeline(nil, gpu.ComputePipelineDesc{
+			Compute: gpu.ShaderStage{Module: cMod, EntryPoint: "write_args"},
+			Layouts: []*gpu.BindGroupLayout{cBGL},
+		})
+		if err != nil {
+			t.Fatalf("CreateComputePipeline: %v", err)
+		}
+
+		vbData := quadVerts
+		if indexed {
+			vbData = idxVerts
+		}
+		vb, err := dev.CreateBuffer(nil, gpu.BufferDesc{Usage: gpu.UsageVertex, Data: vbData})
+		if err != nil {
+			t.Fatalf("CreateBuffer vb: %v", err)
+		}
+		instVB, err := dev.CreateBuffer(nil, gpu.BufferDesc{Usage: gpu.UsageVertex, Data: instColors})
+		if err != nil {
+			t.Fatalf("CreateBuffer instVB: %v", err)
+		}
+		ib, err := dev.CreateBuffer(nil, gpu.BufferDesc{Usage: gpu.UsageIndex, Data: indices})
+		if err != nil {
+			t.Fatalf("CreateBuffer ib: %v", err)
+		}
+		rPipe, err := dev.CreatePipeline(nil, gpu.PipelineDesc{
+			Vertex:   gpu.ShaderStage{Module: rMod, EntryPoint: "vs_main"},
+			Fragment: gpu.ShaderStage{Module: rMod, EntryPoint: "fs_main"},
+			VertexBuffers: []gpu.VertexBufferLayout{
+				{Stride: 8, StepMode: gpu.VertexStepVertex, Attributes: []gpu.VertexAttribute{{Location: 0, Offset: 0, Format: gpu.VertexFloat32x2}}},
+				{Stride: 16, StepMode: gpu.VertexStepInstance, Attributes: []gpu.VertexAttribute{{Location: 1, Offset: 0, Format: gpu.VertexFloat32x4}}},
+			},
+			Targets: []gpu.ColorTargetState{{Format: gpu.FormatRGBA8Unorm}},
+		})
+		if err != nil {
+			t.Fatalf("CreatePipeline: %v", err)
+		}
+
+		enc := dev.BeginEncoder()
+		if indirect {
+			cp := enc.BeginComputePass()
+			cp.SetPipeline(cPipe)
+			cp.SetBindGroup(0, cBG)
+			if err := cp.Dispatch(1, 1, 1); err != nil {
+				t.Fatalf("Dispatch: %v", err)
+			}
+			cp.End()
+		}
+		rp := enc.BeginRenderPass(gpu.RenderPassDesc{})
+		rp.ClearColor(core.RGB(0x000000))
+		rp.SetPipeline(rPipe)
+		rp.SetVertexBuffer(0, vb, 0)
+		rp.SetVertexBuffer(1, instVB, 0)
+		if indexed {
+			rp.SetIndexBuffer(ib, gpu.IndexUint16, 0)
+		}
+		if indirect {
+			switch {
+			case culledOnly:
+				if err := rp.DrawIndirect(argsBuf, 16); err != nil {
+					t.Fatalf("DrawIndirect culled: %v", err)
+				}
+			case indexed:
+				if err := rp.DrawIndexedIndirect(argsBuf, 32); err != nil {
+					t.Fatalf("DrawIndexedIndirect: %v", err)
+				}
+			default:
+				if err := rp.DrawIndirect(argsBuf, 0); err != nil {
+					t.Fatalf("DrawIndirect: %v", err)
+				}
+			}
+		} else {
+			if indexed {
+				rp.DrawIndexedInstanced(6, 2, 3, -1, 2)
+			} else {
+				rp.DrawInstanced(6, 2, 6, 1)
+			}
+		}
+		rp.End()
+
+		dev.Submit(enc.Finish())
+		if sr.LastError() != nil {
+			t.Fatalf("SoftwareRenderer error: %v", sr.LastError())
+		}
+		var out []byte
+		dev.ReadSurface(func(rgba []byte, err error) {
+			if err != nil {
+				t.Fatalf("ReadSurface: %v", err)
+			}
+			out = append([]byte(nil), rgba...)
+		})
+		return out
+	}
+
+	directNonIdx := renderScene(false, false, false)
+	indirectNonIdx := renderScene(true, false, false)
+	if !bytes.Equal(indirectNonIdx, directNonIdx) {
+		t.Fatalf("DrawIndirect frame differs from DrawInstanced")
+	}
+	// Verify expected instance columns: inst 0 black, inst 1 green, inst 2 blue, inst 3 black.
+	pixAt := func(pix []byte, x, y int) [4]byte {
+		off := (y*width + x) * 4
+		return [4]byte(pix[off : off+4])
+	}
+	if got := pixAt(indirectNonIdx, 8, 8); got != [4]byte{0, 0, 0, 255} {
+		t.Errorf("DrawIndirect col 0 = %v, want black", got)
+	}
+	if got := pixAt(indirectNonIdx, 24, 8); got != [4]byte{0, 255, 0, 255} {
+		t.Errorf("DrawIndirect col 1 = %v, want green", got)
+	}
+	if got := pixAt(indirectNonIdx, 40, 8); got != [4]byte{0, 0, 255, 255} {
+		t.Errorf("DrawIndirect col 2 = %v, want blue", got)
+	}
+	if got := pixAt(indirectNonIdx, 56, 8); got != [4]byte{0, 0, 0, 255} {
+		t.Errorf("DrawIndirect col 3 = %v, want black", got)
+	}
+
+	directIdx := renderScene(false, true, false)
+	indirectIdx := renderScene(true, true, false)
+	if !bytes.Equal(indirectIdx, directIdx) {
+		t.Fatalf("DrawIndexedIndirect frame differs from DrawIndexedInstanced")
+	}
+	// inst 2 blue, inst 3 yellow; cols 0 and 1 black.
+	if got := pixAt(indirectIdx, 8, 8); got != [4]byte{0, 0, 0, 255} {
+		t.Errorf("DrawIndexedIndirect col 0 = %v, want black", got)
+	}
+	if got := pixAt(indirectIdx, 24, 8); got != [4]byte{0, 0, 0, 255} {
+		t.Errorf("DrawIndexedIndirect col 1 = %v, want black", got)
+	}
+	if got := pixAt(indirectIdx, 40, 8); got != [4]byte{0, 0, 255, 255} {
+		t.Errorf("DrawIndexedIndirect col 2 = %v, want blue", got)
+	}
+	if got := pixAt(indirectIdx, 56, 8); got != [4]byte{255, 255, 0, 255} {
+		t.Errorf("DrawIndexedIndirect col 3 = %v, want yellow", got)
+	}
+
+	// Culled indirect draw (instanceCount=0) leaves the clear color untouched everywhere.
+	culled := renderScene(true, false, true)
+	for _, x := range []int{8, 24, 40, 56} {
+		if got := pixAt(culled, x, 8); got != [4]byte{0, 0, 0, 255} {
+			t.Errorf("culled DrawIndirect pixel at x=%d = %v, want black", x, got)
+		}
+	}
+}
+
+func TestRenderPassDrawIndirectNSGoTestAndHardware(t *testing.T) {
+	const shaderWGSL = `
+@vertex
+fn vs_main(@location(0) pos: vec2<f32>) -> @builtin(position) vec4<f32> {
+	return vec4<f32>(pos, 0.0, 1.0);
+}
+
+@fragment
+fn fs_main() -> @location(0) vec4<f32> {
+	return vec4<f32>(0.0, 1.0, 0.0, 1.0);
+}
+`
+	quad := packFloat32s(-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1)
+	idxQuad := packFloat32s(-1, -1, 1, -1, 1, 1, -1, 1)
+	indices := packUint16s(0, 1, 2, 0, 2, 3)
+	// First 16 bytes: DrawIndirect(6, 1, 0, 0); next 20 bytes: DrawIndexedIndirect(6, 1, 0, 0, 0).
+	indirectData := packUint32s(6, 1, 0, 0, 6, 1, 0, 0, 0)
+
+	mod := gpu.MustCompileWGSL(shaderWGSL)
+
+	// 1. Verify nsgotest records DrawsCount for indirect draws and renders green.
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return gpu.View(cx, gpu.ViewProps{
+			TestID: "gpu-indirect",
+			Style:  core.Style{Width: core.Pt(32), Height: core.Pt(32)},
+			OnReady: func(dev *gpu.Device) {
+				vb, err := dev.CreateBuffer(cx, gpu.BufferDesc{Usage: gpu.UsageVertex, Data: quad})
+				if err != nil {
+					t.Errorf("CreateBuffer vb: %v", err)
+					return
+				}
+				ib, err := dev.CreateBuffer(cx, gpu.BufferDesc{Usage: gpu.UsageIndex, Data: indices})
+				if err != nil {
+					t.Errorf("CreateBuffer ib: %v", err)
+					return
+				}
+				indBuf, err := dev.CreateBuffer(cx, gpu.BufferDesc{Usage: gpu.UsageIndirect, Data: indirectData})
+				if err != nil {
+					t.Errorf("CreateBuffer indirect: %v", err)
+					return
+				}
+				pipe, err := dev.CreatePipeline(cx, gpu.PipelineDesc{
+					Vertex:   gpu.ShaderStage{Module: mod, EntryPoint: "vs_main"},
+					Fragment: gpu.ShaderStage{Module: mod, EntryPoint: "fs_main"},
+					VertexBuffers: []gpu.VertexBufferLayout{{
+						Stride:     8,
+						Attributes: []gpu.VertexAttribute{{Location: 0, Offset: 0, Format: gpu.VertexFloat32x2}},
+					}},
+					Targets: []gpu.ColorTargetState{{Format: dev.SurfaceFormat()}},
+				})
+				if err != nil {
+					t.Errorf("CreatePipeline: %v", err)
+					return
+				}
+				enc := dev.BeginEncoder()
+				rp := enc.BeginRenderPass(gpu.RenderPassDesc{})
+				rp.ClearColor(core.RGB(0x000000))
+				rp.SetPipeline(pipe)
+				rp.SetVertexBuffer(0, vb, 0)
+				if err := rp.DrawIndirect(indBuf, 0); err != nil {
+					t.Errorf("DrawIndirect: %v", err)
+				}
+				rp.SetIndexBuffer(ib, gpu.IndexUint16, 0)
+				if err := rp.DrawIndexedIndirect(indBuf, 16); err != nil {
+					t.Errorf("DrawIndexedIndirect: %v", err)
+				}
+				rp.End()
+				dev.Submit(enc.Finish())
+			},
+		})
+	}, nsgotest.Size(32, 32))
+
+	frames := app.GPUFrames()
+	if len(frames) == 0 || frames[0].DrawsCount != 2 {
+		t.Fatalf("GPUFrames = %+v, want DrawsCount == 2", frames)
+	}
+
+	// 2. Exercise hardware GPU (Metal / Direct3D 11 / OpenGL) when available on this host.
+	hr, err := gpu.NewHardwareRenderer(16, 16, gpu.FormatUndefined)
+	if errors.Is(err, gpu.ErrUnsupported) {
+		return
+	}
+	if err != nil {
+		t.Fatalf("NewHardwareRenderer: %v", err)
+	}
+	defer hr.Close()
+
+	dev := hr.Device()
+	vb, err := dev.CreateBuffer(nil, gpu.BufferDesc{Usage: gpu.UsageVertex, Data: quad})
+	if err != nil {
+		t.Fatalf("hardware CreateBuffer vb: %v", err)
+	}
+	ivb, err := dev.CreateBuffer(nil, gpu.BufferDesc{Usage: gpu.UsageVertex, Data: idxQuad})
+	if err != nil {
+		t.Fatalf("hardware CreateBuffer ivb: %v", err)
+	}
+	ib, err := dev.CreateBuffer(nil, gpu.BufferDesc{Usage: gpu.UsageIndex, Data: indices})
+	if err != nil {
+		t.Fatalf("hardware CreateBuffer ib: %v", err)
+	}
+	indBuf, err := dev.CreateBuffer(nil, gpu.BufferDesc{Usage: gpu.UsageIndirect, Data: indirectData})
+	if err != nil {
+		t.Fatalf("hardware CreateBuffer indirect: %v", err)
+	}
+	pipe, err := dev.CreatePipeline(nil, gpu.PipelineDesc{
+		Vertex:   gpu.ShaderStage{Module: mod, EntryPoint: "vs_main"},
+		Fragment: gpu.ShaderStage{Module: mod, EntryPoint: "fs_main"},
+		VertexBuffers: []gpu.VertexBufferLayout{{
+			Stride:     8,
+			Attributes: []gpu.VertexAttribute{{Location: 0, Offset: 0, Format: gpu.VertexFloat32x2}},
+		}},
+		Targets: []gpu.ColorTargetState{{Format: dev.SurfaceFormat()}},
+	})
+	if err != nil {
+		t.Fatalf("hardware CreatePipeline: %v", err)
+	}
+
+	for _, indexed := range []bool{false, true} {
+		enc := dev.BeginEncoder()
+		rp := enc.BeginRenderPass(gpu.RenderPassDesc{})
+		rp.ClearColor(core.RGB(0x000000))
+		rp.SetPipeline(pipe)
+		if indexed {
+			rp.SetVertexBuffer(0, ivb, 0)
+			rp.SetIndexBuffer(ib, gpu.IndexUint16, 0)
+			if err := rp.DrawIndexedIndirect(indBuf, 16); err != nil {
+				t.Fatalf("hardware DrawIndexedIndirect: %v", err)
+			}
+		} else {
+			rp.SetVertexBuffer(0, vb, 0)
+			if err := rp.DrawIndirect(indBuf, 0); err != nil {
+				t.Fatalf("hardware DrawIndirect: %v", err)
+			}
+		}
+		rp.End()
+		dev.Submit(enc.Finish())
+
+		var pix []byte
+		var rbErr error
+		dev.ReadSurface(func(rgba []byte, err error) {
+			rbErr = err
+			pix = append([]byte(nil), rgba...)
+		})
+		hr.WaitIdle()
+		if err := hr.LastError(); err != nil {
+			t.Fatalf("hardware LastError (indexed=%v): %v", indexed, err)
+		}
+		if rbErr != nil {
+			t.Fatalf("hardware ReadSurface (indexed=%v): %v", indexed, rbErr)
+		}
+		off := (8*16 + 8) * 4
+		if len(pix) < off+4 || pix[off] > 4 || pix[off+1] < 250 || pix[off+2] > 4 {
+			t.Errorf("hardware indirect draw (indexed=%v) center pixel = %v, want green", indexed, pix[off:min(off+4, len(pix))])
+		}
 	}
 }

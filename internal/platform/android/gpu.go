@@ -550,6 +550,9 @@ func writeGPUPass(w *writer, pass *driver.GPUPass) {
 			w.u32(c.U2)
 			w.u32(c.U3)
 			w.u32(uint32(c.I0))
+		case driver.GPUCmdDrawIndirect, driver.GPUCmdDrawIndexedIndirect:
+			w.u64(uint64(c.ID))
+			w.u64(c.Offset)
 		}
 	}
 }

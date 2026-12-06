@@ -31,7 +31,7 @@ const (
 
 	// BufferUsageStorage is an alias for UsageStorage for storage buffers (var<storage, read> and var<storage, read_write>).
 	BufferUsageStorage = UsageStorage
-	// BufferUsageIndirect is an alias for UsageIndirect for indirect dispatch buffers.
+	// BufferUsageIndirect is an alias for UsageIndirect for indirect draw and dispatch buffers.
 	BufferUsageIndirect = UsageIndirect
 )
 

@@ -2,6 +2,7 @@
 package webgl
 
 import (
+	"encoding/binary"
 	"fmt"
 	"math"
 
@@ -789,4 +790,31 @@ func ClampLimits(l driver.GPULimits) driver.GPULimits {
 		l.MinUniformBufferAlignment = def.MinUniformBufferAlignment
 	}
 	return l
+}
+
+// decodeDrawIndirectArgs decodes WebGPU's 16-byte DrawIndirect layout (vertexCount, instanceCount, firstVertex, firstInstance) from data at offset.
+func decodeDrawIndirectArgs(data []byte, offset uint64) (vertexCount, instanceCount, firstVertex, firstInstance uint32, ok bool) {
+	if offset%4 != 0 || offset > uint64(len(data)) || uint64(len(data))-offset < 16 {
+		return 0, 0, 0, 0, false
+	}
+	b := data[offset : offset+16]
+	return binary.LittleEndian.Uint32(b[0:4]),
+		binary.LittleEndian.Uint32(b[4:8]),
+		binary.LittleEndian.Uint32(b[8:12]),
+		binary.LittleEndian.Uint32(b[12:16]),
+		true
+}
+
+// decodeDrawIndexedIndirectArgs decodes WebGPU's 20-byte DrawIndexedIndirect layout (indexCount, instanceCount, firstIndex, baseVertex, firstInstance) from data at offset.
+func decodeDrawIndexedIndirectArgs(data []byte, offset uint64) (indexCount, instanceCount, firstIndex uint32, baseVertex int32, firstInstance uint32, ok bool) {
+	if offset%4 != 0 || offset > uint64(len(data)) || uint64(len(data))-offset < 20 {
+		return 0, 0, 0, 0, 0, false
+	}
+	b := data[offset : offset+20]
+	return binary.LittleEndian.Uint32(b[0:4]),
+		binary.LittleEndian.Uint32(b[4:8]),
+		binary.LittleEndian.Uint32(b[8:12]),
+		int32(binary.LittleEndian.Uint32(b[12:16])),
+		binary.LittleEndian.Uint32(b[16:20]),
+		true
 }

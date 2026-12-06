@@ -15,6 +15,7 @@ type gl2Buffer struct {
 	target uint32
 	size   uint64
 	desc   driver.GPUBufferDesc
+	shadow []byte // CPU mirror kept for UsageIndirect buffers so WebGL 2 can emulate DrawIndirect/DrawIndexedIndirect
 }
 
 type gl2Texture struct {
@@ -344,12 +345,20 @@ func (b *Backend) execOp(op driver.GPUResourceOp) {
 			gl.Call("bufferData", int(target), int(desc.Size), int(usage))
 		}
 		gl.Call("bindBuffer", int(target), js.Null())
-		b.buffers[op.ID] = &gl2Buffer{glBuf: glBuf, target: target, size: desc.Size, desc: desc}
+		var shadow []byte
+		if desc.Usage&driver.GPUBufferIndirect != 0 {
+			shadow = make([]byte, desc.Size)
+			copy(shadow, desc.Data)
+		}
+		b.buffers[op.ID] = &gl2Buffer{glBuf: glBuf, target: target, size: desc.Size, desc: desc, shadow: shadow}
 
 	case driver.GPUOpWriteBuffer:
 		buf, ok := b.buffers[op.ID]
 		if !ok || len(op.Data) == 0 {
 			return
+		}
+		if buf.shadow != nil && op.Offset < uint64(len(buf.shadow)) {
+			copy(buf.shadow[op.Offset:], op.Data)
 		}
 		arr := js.Global().Get("Uint8Array").New(len(op.Data))
 		js.CopyBytesToJS(arr, op.Data)
@@ -667,6 +676,15 @@ func (b *Backend) execCopy(cp driver.GPUCopyOp) {
 		gl.Call("bindBuffer", int(glCopyReadBuffer), src.glBuf)
 		gl.Call("bindBuffer", int(glCopyWriteBuffer), dst.glBuf)
 		gl.Call("copyBufferSubData", int(glCopyReadBuffer), int(glCopyWriteBuffer), int(cp.SrcOffset), int(cp.DstOffset), int(cp.Size))
+		if dst.shadow != nil && cp.Size > 0 && cp.DstOffset <= uint64(len(dst.shadow)) && cp.Size <= uint64(len(dst.shadow))-cp.DstOffset {
+			if src.shadow != nil && cp.SrcOffset <= uint64(len(src.shadow)) && cp.Size <= uint64(len(src.shadow))-cp.SrcOffset {
+				copy(dst.shadow[cp.DstOffset:cp.DstOffset+cp.Size], src.shadow[cp.SrcOffset:cp.SrcOffset+cp.Size])
+			} else {
+				tmp := js.Global().Get("Uint8Array").New(int(cp.Size))
+				gl.Call("getBufferSubData", int(glCopyReadBuffer), int(cp.SrcOffset), tmp)
+				js.CopyBytesToGo(dst.shadow[cp.DstOffset:cp.DstOffset+cp.Size], tmp)
+			}
+		}
 		gl.Call("bindBuffer", int(glCopyReadBuffer), js.Null())
 		gl.Call("bindBuffer", int(glCopyWriteBuffer), js.Null())
 
@@ -948,6 +966,42 @@ func (b *Backend) execPass(pass driver.GPUPass) {
 			idxType, elemBytes := glIndexType(boundIB.format)
 			byteOff := boundIB.offset + uint64(c.U2)*elemBytes
 			gl.Call("drawElementsInstanced", int(mode), int(c.U0), int(idxType), int(byteOff), int(c.U1))
+
+		case driver.GPUCmdDrawIndirect:
+			if activePipe == nil {
+				continue
+			}
+			buf, ok := b.buffers[c.ID]
+			if !ok {
+				continue
+			}
+			vertCount, instCount, firstVert, firstInst, ok := decodeDrawIndirectArgs(buf.shadow, c.Offset)
+			if !ok || vertCount == 0 || instCount == 0 {
+				continue
+			}
+			b.bindDrawState(activePipe, boundGroups, boundVBs, boundIB, false, 0, firstInst)
+			mode := glPrimitiveMode(activePipe.desc.Primitive.Topology)
+			gl.Call("drawArraysInstanced", int(mode), int(firstVert), int(vertCount), int(instCount))
+
+		case driver.GPUCmdDrawIndexedIndirect:
+			if activePipe == nil {
+				continue
+			}
+			buf, ok := b.buffers[c.ID]
+			if !ok {
+				continue
+			}
+			idxCount, instCount, firstIdx, baseVert, firstInst, ok := decodeDrawIndexedIndirectArgs(buf.shadow, c.Offset)
+			if !ok || idxCount == 0 || instCount == 0 {
+				continue
+			}
+			if !b.bindDrawState(activePipe, boundGroups, boundVBs, boundIB, true, baseVert, firstInst) {
+				continue
+			}
+			mode := glPrimitiveMode(activePipe.desc.Primitive.Topology)
+			idxType, elemBytes := glIndexType(boundIB.format)
+			byteOff := boundIB.offset + uint64(firstIdx)*elemBytes
+			gl.Call("drawElementsInstanced", int(mode), int(idxCount), int(idxType), int(byteOff), int(instCount))
 		}
 	}
 

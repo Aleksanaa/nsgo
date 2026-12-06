@@ -105,6 +105,36 @@ func TestD3D11ConstantBufferAlignmentAndDescriptors(t *testing.T) {
 	if srv := d3dRawBufferSRV(main.byteWidth); srv != (d3d11SRVDesc{format: dxgiFmtR32Typeless, viewDimension: d3d11SRVDimBufferEx, u1: 3, u2: d3d11BufferExSRVFlagRaw}) {
 		t.Fatalf("raw storage SRV desc = %+v", srv)
 	}
+
+	// Indirect-argument buffer sets D3D11_RESOURCE_MISC_DRAWINDIRECT_ARGS and keeps BindFlags == 0 when no other bind flag is requested.
+	main, hasCB, _ = d3dBufferDescriptor(driver.GPUBufferDesc{
+		Size:  16,
+		Usage: driver.GPUBufferIndirect | driver.GPUBufferCopyDst,
+	})
+	if hasCB || main.bindFlags != 0 || main.miscFlags != d3d11MiscDrawIndirectArgs || main.byteWidth != 16 {
+		t.Fatalf("indirect buffer desc = %+v, hasCB=%v", main, hasCB)
+	}
+
+	// Combined Indirect + Storage buffer sets both misc flags and SRV bind flag.
+	main, hasCB, _ = d3dBufferDescriptor(driver.GPUBufferDesc{
+		Size:  20,
+		Usage: driver.GPUBufferIndirect | driver.GPUBufferStorage,
+	})
+	if hasCB || main.bindFlags != d3d11BindShaderResource || main.miscFlags != (d3d11MiscDrawIndirectArgs|d3d11MiscBufferAllowRawViews) || main.byteWidth != 20 {
+		t.Fatalf("indirect+storage desc = %+v, hasCB=%v", main, hasCB)
+	}
+
+	// Combined Uniform + Indirect buffer splits into shadow CB and main indirect buffer.
+	main, hasCB, cb = d3dBufferDescriptor(driver.GPUBufferDesc{
+		Size:  20,
+		Usage: driver.GPUBufferUniform | driver.GPUBufferIndirect,
+	})
+	if !hasCB || main.bindFlags != 0 || main.miscFlags != d3d11MiscDrawIndirectArgs || main.byteWidth != 20 {
+		t.Fatalf("uniform+indirect mainDesc = %+v, hasCB=%v", main, hasCB)
+	}
+	if cb.bindFlags != d3d11BindConstantBuffer || cb.byteWidth != 32 {
+		t.Fatalf("uniform+indirect cbDesc = %+v", cb)
+	}
 }
 
 func TestD3D11TextureAndDepthDescriptors(t *testing.T) {

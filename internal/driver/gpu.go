@@ -1183,6 +1183,8 @@ const (
 	GPUCmdSetComputePipeline
 	GPUCmdDispatch
 	GPUCmdDispatchIndirect
+	GPUCmdDrawIndirect
+	GPUCmdDrawIndexedIndirect
 )
 
 // GPUCommand is one encoded command inside a GPUPass.

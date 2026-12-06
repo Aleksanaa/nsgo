@@ -2,7 +2,9 @@ package webgl
 
 import (
 	"bytes"
+	"encoding/binary"
 	"go/constant"
+	"math"
 	"strings"
 	"testing"
 
@@ -396,5 +398,41 @@ func TestCompileSeparateStageShaders(t *testing.T) {
 	}
 	if len(glSrc.UniformBlocks) != 1 || len(glSrc.SamplerPairs) != 1 {
 		t.Fatalf("expected deduplicated UB and sampler pair across stages: UBs=%+v SPs=%+v", glSrc.UniformBlocks, glSrc.SamplerPairs)
+	}
+}
+
+func TestDecodeDrawIndirectArgs(t *testing.T) {
+	buf := make([]byte, 40)
+	binary.LittleEndian.PutUint32(buf[4:8], 6)
+	binary.LittleEndian.PutUint32(buf[8:12], 3)
+	binary.LittleEndian.PutUint32(buf[12:16], 2)
+	binary.LittleEndian.PutUint32(buf[16:20], 1)
+	vc, ic, fv, fi, ok := decodeDrawIndirectArgs(buf, 4)
+	if !ok || vc != 6 || ic != 3 || fv != 2 || fi != 1 {
+		t.Fatalf("decodeDrawIndirectArgs = (%d,%d,%d,%d,%v), want (6,3,2,1,true)", vc, ic, fv, fi, ok)
+	}
+	if _, _, _, _, ok := decodeDrawIndirectArgs(buf, 2); ok {
+		t.Error("expected misaligned offset to fail")
+	}
+	if _, _, _, _, ok := decodeDrawIndirectArgs(buf, 28); ok {
+		t.Error("expected out-of-bounds offset to fail")
+	}
+	if _, _, _, _, ok := decodeDrawIndirectArgs(buf, math.MaxUint64-3); ok {
+		t.Error("expected uint64 overflow offset to fail")
+	}
+
+	idxBuf := make([]byte, 24)
+	binary.LittleEndian.PutUint32(idxBuf[4:8], 12)
+	binary.LittleEndian.PutUint32(idxBuf[8:12], 4)
+	binary.LittleEndian.PutUint32(idxBuf[12:16], 3)
+	negBase := int32(-2)
+	binary.LittleEndian.PutUint32(idxBuf[16:20], uint32(negBase))
+	binary.LittleEndian.PutUint32(idxBuf[20:24], 5)
+	cnt, inst, firstIdx, baseVert, firstInst, ok := decodeDrawIndexedIndirectArgs(idxBuf, 4)
+	if !ok || cnt != 12 || inst != 4 || firstIdx != 3 || baseVert != -2 || firstInst != 5 {
+		t.Fatalf("decodeDrawIndexedIndirectArgs = (%d,%d,%d,%d,%d,%v), want (12,4,3,-2,5,true)", cnt, inst, firstIdx, baseVert, firstInst, ok)
+	}
+	if _, _, _, _, _, ok := decodeDrawIndexedIndirectArgs(idxBuf, 8); ok {
+		t.Error("expected short indexed indirect buffer to fail")
 	}
 }

@@ -246,6 +246,8 @@ func (p *RenderPass) Draw(vertexCount, firstVertex uint32)
 func (p *RenderPass) DrawIndexed(indexCount, firstIndex uint32, baseVertex int32)
 func (p *RenderPass) DrawInstanced(vertexCount, instanceCount, firstVertex, firstInstance uint32)
 func (p *RenderPass) DrawIndexedInstanced(indexCount, instanceCount, firstIndex uint32, baseVertex int32, firstInstance uint32)
+func (p *RenderPass) DrawIndirect(buf *Buffer, offset uint64) error
+func (p *RenderPass) DrawIndexedIndirect(buf *Buffer, offset uint64) error
 func (p *RenderPass) End()
 ```
 
@@ -356,7 +358,7 @@ On the web (`internal/platform/web`, [#1108](https://github.com/nsgo-dev/nsgo/is
    - `shaderir` compiles the same shaders to GLSL ES 3.00 (`internal/shaderir/glsl`).
    - `Buffer` maps to `WebGLBuffer`, `Texture` to `WebGLTexture` (`TEXTURE_2D`, `TEXTURE_CUBE_MAP`, `TEXTURE_2D_ARRAY`), `Sampler` to `WebGLSampler`, offscreen render targets to `WebGLFramebuffer`, and `Pipeline` to a linked `WebGLProgram` plus cached state and VAO layout descriptors.
    - `BindGroup` maps uniform buffers via `bindBufferBase(UNIFORM_BUFFER, ...)` / `bindBufferRange` and pairs textures with samplers on active texture units.
-   - `DrawInstanced` and `DrawIndexedInstanced` map directly to `drawArraysInstanced` and `drawElementsInstanced`.
+   - `DrawInstanced` and `DrawIndexedInstanced` map directly to `drawArraysInstanced` and `drawElementsInstanced`; `DrawIndirect` and `DrawIndexedIndirect` read the arguments from a CPU mirror kept for `UsageIndirect` buffers and dispatch `drawArraysInstanced` / `drawElementsInstanced`, since WebGL 2 has no native indirect draw or compute.
    - `Device.Features()` reports `StorageBuffers: false` and `Compute: false` so apps stay within the portable Stage 1 baseline (uniform buffers + textures + instancing) unless they check `Features()`.
 3. **Device loss and context budget**: Both `GPUDevice.lost` and `webglcontextlost`/`webglcontextrestored` flow into `OnDeviceLost` and `OnReady`. Because browsers cap active WebGL contexts (~8–16 per tab, as noted in `internal/platform/web/shader.go`), games should host one `gpu.View` per scene rather than one per widget.
 

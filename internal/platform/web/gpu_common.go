@@ -44,6 +44,7 @@ const (
 	webgpuBufVertex   uint32 = 0x0020
 	webgpuBufUniform  uint32 = 0x0040
 	webgpuBufStorage  uint32 = 0x0080
+	webgpuBufIndirect uint32 = 0x0100
 
 	webgpuTexCopySrc          uint32 = 0x01
 	webgpuTexCopyDst          uint32 = 0x02
@@ -76,6 +77,9 @@ func webgpuBufferUsage(u driver.GPUBufferUsage) uint32 {
 	}
 	if u&driver.GPUBufferCopyDst != 0 {
 		out |= webgpuBufCopyDst
+	}
+	if u&driver.GPUBufferIndirect != 0 {
+		out |= webgpuBufIndirect
 	}
 	// Always include COPY_DST so WriteBuffer works even if a caller omitted UsageCopyDst.
 	out |= webgpuBufCopyDst

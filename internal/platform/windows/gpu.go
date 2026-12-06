@@ -29,25 +29,27 @@ const (
 	d3dGetDeviceRemovedReason  = 39
 
 	// ID3D11DeviceContext
-	ctxVSSetConstantBuffers   = 7
-	ctxPSSetSamplers          = 10
-	ctxDrawIndexed            = 12
-	ctxMap                    = 14
-	ctxUnmap                  = 15
-	ctxIASetVertexBuffers     = 18
-	ctxIASetIndexBuffer       = 19
-	ctxDrawIndexedInstanced   = 20
-	ctxDrawInstanced          = 21
-	ctxVSSetShaderResources   = 25
-	ctxVSSetSamplers          = 26
-	ctxOMSetBlendState        = 35
-	ctxOMSetDepthStencilState = 36
-	ctxRSSetState             = 43
-	ctxRSSetScissorRects      = 45
-	ctxCopySubresourceRegion  = 46
-	ctxCopyResource           = 47
-	ctxClearDepthStencilView  = 53
-	ctxResolveSubresource     = 57
+	ctxVSSetConstantBuffers         = 7
+	ctxPSSetSamplers                = 10
+	ctxDrawIndexed                  = 12
+	ctxMap                          = 14
+	ctxUnmap                        = 15
+	ctxIASetVertexBuffers           = 18
+	ctxIASetIndexBuffer             = 19
+	ctxDrawIndexedInstanced         = 20
+	ctxDrawInstanced                = 21
+	ctxVSSetShaderResources         = 25
+	ctxVSSetSamplers                = 26
+	ctxOMSetBlendState              = 35
+	ctxOMSetDepthStencilState       = 36
+	ctxDrawIndexedInstancedIndirect = 39
+	ctxDrawInstancedIndirect        = 40
+	ctxRSSetState                   = 43
+	ctxRSSetScissorRects            = 45
+	ctxCopySubresourceRegion        = 46
+	ctxCopyResource                 = 47
+	ctxClearDepthStencilView        = 53
+	ctxResolveSubresource           = 57
 )
 
 // d3d11InputElementDesc matches D3D11_INPUT_ELEMENT_DESC.
@@ -1292,6 +1294,20 @@ func (n *d3d11NativeOps) ExecutePass(pass driver.GPUPass, swapHandle d3dReleaser
 		case driver.GPUCmdDrawIndexedInstanced:
 			if syncDrawState() {
 				ctx.call(ctxDrawIndexedInstanced, uintptr(cmd.U0), uintptr(cmd.U1), uintptr(cmd.U2), uintptr(uint32(cmd.I0)), uintptr(cmd.U3))
+			}
+
+		case driver.GPUCmdDrawIndirect:
+			if tb := lookup.buffers[cmd.ID]; tb != nil {
+				if bh, _ := tb.handle.(*d3d11BufferHandle); bh != nil && bh.buf != nil && syncDrawState() {
+					ctx.call(ctxDrawInstancedIndirect, bh.buf.ptr(), uintptr(uint32(cmd.Offset)))
+				}
+			}
+
+		case driver.GPUCmdDrawIndexedIndirect:
+			if tb := lookup.buffers[cmd.ID]; tb != nil {
+				if bh, _ := tb.handle.(*d3d11BufferHandle); bh != nil && bh.buf != nil && syncDrawState() {
+					ctx.call(ctxDrawIndexedInstancedIndirect, bh.buf.ptr(), uintptr(uint32(cmd.Offset)))
+				}
 			}
 		}
 	}

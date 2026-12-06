@@ -316,6 +316,8 @@ func TestGPUFrameBinaryEncodingRoundTrip(t *testing.T) {
 				{Kind: driver.GPUCmdDrawIndexed, U0: 12, U1: 0, I0: -1},
 				{Kind: driver.GPUCmdDrawInstanced, U0: 3, U1: 4, U2: 0, U3: 2},
 				{Kind: driver.GPUCmdDrawIndexedInstanced, U0: 36, U1: 8, U2: 0, U3: 1, I0: 4},
+				{Kind: driver.GPUCmdDrawIndirect, ID: 12, Offset: 16},
+				{Kind: driver.GPUCmdDrawIndexedIndirect, ID: 13, Offset: 32},
 			},
 		}},
 	}
@@ -485,10 +487,10 @@ func TestGPUFrameBinaryEncodingRoundTrip(t *testing.T) {
 	if tex, dl, ds, cd, sl, ss, cs := r.u64(), r.byte(), r.byte(), r.float(), r.byte(), r.byte(), r.u32(); tex != 0 || dl != byte(driver.GPULoadClear) || ds != byte(driver.GPUStoreDiscard) || cd != 1.0 || sl != byte(driver.GPULoadLoad) || ss != byte(driver.GPUStoreDiscard) || cs != 0 {
 		t.Fatalf("depth attachment mismatch")
 	}
-	if cmdCount := r.u32(); cmdCount != 12 {
-		t.Fatalf("cmdCount=%d want 12", cmdCount)
+	if cmdCount := r.u32(); cmdCount != 14 {
+		t.Fatalf("cmdCount=%d want 14", cmdCount)
 	}
-	// Verify all 12 commands consume exact bytes.
+	// Verify all 14 commands consume exact bytes.
 	if k, f0, f1, f2, f3, f4, f5 := r.byte(), r.float(), r.float(), r.float(), r.float(), r.float(), r.float(); k != byte(driver.GPUCmdSetViewport) || f0 != 0 || f1 != 0 || f2 != 320 || f3 != 240 || f4 != 0 || f5 != 1 {
 		t.Fatalf("cmd 0 viewport mismatch")
 	}
@@ -524,6 +526,12 @@ func TestGPUFrameBinaryEncodingRoundTrip(t *testing.T) {
 	}
 	if k, u0, u1, u2, u3, i0 := r.byte(), r.u32(), r.u32(), r.u32(), r.u32(), int32(r.u32()); k != byte(driver.GPUCmdDrawIndexedInstanced) || u0 != 36 || u1 != 8 || u2 != 0 || u3 != 1 || i0 != 4 {
 		t.Fatalf("cmd 11 draw indexed instanced mismatch")
+	}
+	if k, id, off := r.byte(), r.u64(), r.u64(); k != byte(driver.GPUCmdDrawIndirect) || id != 12 || off != 16 {
+		t.Fatalf("cmd 12 draw indirect mismatch: k=%d id=%d off=%d", k, id, off)
+	}
+	if k, id, off := r.byte(), r.u64(), r.u64(); k != byte(driver.GPUCmdDrawIndexedIndirect) || id != 13 || off != 32 {
+		t.Fatalf("cmd 13 draw indexed indirect mismatch: k=%d id=%d off=%d", k, id, off)
 	}
 	if len(r.buf) != 0 {
 		t.Fatalf("%d trailing bytes left in GPUFrame payload", len(r.buf))
@@ -886,6 +894,7 @@ func TestJavaGPUConstantsMatchDriver(t *testing.T) {
 		"CMD_SET_STENCIL_REFERENCE": int(driver.GPUCmdSetStencilReference), "CMD_SET_BLEND_CONSTANT": int(driver.GPUCmdSetBlendConstant),
 		"CMD_DRAW": int(driver.GPUCmdDraw), "CMD_DRAW_INDEXED": int(driver.GPUCmdDrawIndexed),
 		"CMD_DRAW_INSTANCED": int(driver.GPUCmdDrawInstanced), "CMD_DRAW_INDEXED_INSTANCED": int(driver.GPUCmdDrawIndexedInstanced),
+		"CMD_DRAW_INDIRECT": int(driver.GPUCmdDrawIndirect), "CMD_DRAW_INDEXED_INDIRECT": int(driver.GPUCmdDrawIndexedIndirect),
 		"EVENT_DEVICE_READY": int(driver.GPUEventDeviceReady), "EVENT_DEVICE_LOST": int(driver.GPUEventDeviceLost),
 		"EVENT_RESIZE": int(driver.GPUEventResize), "EVENT_ERROR": int(driver.GPUEventError),
 		"EVENT_READBACK": int(driver.GPUEventReadback),

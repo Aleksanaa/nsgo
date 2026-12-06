@@ -70,6 +70,7 @@ const (
 
 	// D3D11_RESOURCE_MISC_FLAG (d3d11.h).
 	d3d11MiscTextureCube         uint32 = 0x4
+	d3d11MiscDrawIndirectArgs    uint32 = 0x10
 	d3d11MiscBufferAllowRawViews uint32 = 0x20
 	d3d11MiscSharedKeyedMutex    uint32 = 0x100
 	d3d11MiscSharedNTHandle      uint32 = 0x800
@@ -457,6 +458,10 @@ func d3dBufferDescriptor(desc driver.GPUBufferDesc) (mainDesc d3d11BufferDesc, h
 		misc |= d3d11MiscBufferAllowRawViews
 		size = (size + 3) &^ 3
 	}
+	if desc.Usage&driver.GPUBufferIndirect != 0 {
+		misc |= d3d11MiscDrawIndirectArgs
+		size = (size + 3) &^ 3
+	}
 	isUniform := desc.Usage&driver.GPUBufferUniform != 0
 	if isUniform {
 		cbDesc = d3d11BufferDesc{
@@ -464,10 +469,10 @@ func d3dBufferDescriptor(desc driver.GPUBufferDesc) (mainDesc d3d11BufferDesc, h
 			usage:     d3d11UsageDefault,
 			bindFlags: d3d11BindConstantBuffer,
 		}
-		if nonCBBind == 0 {
+		if nonCBBind == 0 && misc == 0 {
 			return cbDesc, true, cbDesc
 		}
-		// Combined Uniform + other bind flags: create both main and shadow CB.
+		// Combined Uniform + other bind or misc flags: create both main and shadow CB.
 		mainDesc = d3d11BufferDesc{
 			byteWidth: uint32(size),
 			usage:     d3d11UsageDefault,
@@ -476,8 +481,8 @@ func d3dBufferDescriptor(desc driver.GPUBufferDesc) (mainDesc d3d11BufferDesc, h
 		}
 		return mainDesc, true, cbDesc
 	}
-	// Copy-only buffers still need a valid bind flag or staging usage in D3D11; vertex buffer is accepted universally for D3D11_USAGE_DEFAULT copy buffers.
-	if nonCBBind == 0 {
+	// Copy-only buffers still need a valid bind flag or staging usage in D3D11; vertex buffer is accepted universally for D3D11_USAGE_DEFAULT copy buffers. Indirect-argument buffers explicitly allow BindFlags == 0.
+	if nonCBBind == 0 && misc&d3d11MiscDrawIndirectArgs == 0 {
 		nonCBBind = d3d11BindVertexBuffer
 	}
 	mainDesc = d3d11BufferDesc{

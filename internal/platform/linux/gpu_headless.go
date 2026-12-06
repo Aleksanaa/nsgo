@@ -211,6 +211,9 @@ func (h *headlessGPU) start(cfg driver.GPUViewConfig) error {
 	importer := newEGLImporter()
 	feat.ImportDMABuf = importer != nil
 	h.gl = newGLGPUContext(api, es, 1, lim, feat)
+	if glDrawArraysIndirect == nil || glDrawElementsIndirect == nil {
+		h.gl.hasDrawIndirect = false
+	}
 	if importer != nil {
 		h.gl.importer = importer
 	}

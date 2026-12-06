@@ -10,6 +10,7 @@ import android.opengl.EGLContext;
 import android.opengl.EGLDisplay;
 import android.opengl.EGLSurface;
 import android.opengl.GLES30;
+import android.opengl.GLES31;
 import android.os.Handler;
 import android.util.Log;
 import android.view.TextureView;
@@ -180,6 +181,8 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
     static final int CMD_DRAW_INDEXED = 10;
     static final int CMD_DRAW_INSTANCED = 11;
     static final int CMD_DRAW_INDEXED_INSTANCED = 12;
+    static final int CMD_DRAW_INDIRECT = 19;
+    static final int CMD_DRAW_INDEXED_INDIRECT = 20;
 
     // driver.GPUEventKind
     static final int EVENT_DEVICE_READY = 1;
@@ -418,6 +421,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
     private int generation;
     private boolean ready;
     private boolean anisotropySupported;
+    private boolean drawIndirectSupported;
     private float maxAnisotropy = 1f;
     private int maxSamples = 1;
     private int offscreenFbo;
@@ -521,6 +525,9 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         int maxAttribs = Math.max(glInt(GLES30.GL_MAX_VERTEX_ATTRIBS, 16), 16);
         int uboAlign = Math.max(glInt(GLES30.GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, 256), 1);
         maxSamples = Math.max(glInt(GLES30.GL_MAX_SAMPLES, 1), 1);
+        int glMajor = glInt(GLES30.GL_MAJOR_VERSION, 3);
+        int glMinor = glInt(GLES30.GL_MINOR_VERSION, 0);
+        drawIndirectSupported = glMajor > 3 || (glMajor == 3 && glMinor >= 1);
         String exts = GLES30.glGetString(GLES30.GL_EXTENSIONS);
         anisotropySupported = exts != null && exts.contains("GL_EXT_texture_filter_anisotropic");
         if (anisotropySupported) {
@@ -1629,6 +1636,54 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                         int elemBytes = boundIBFormat == INDEX_UINT32 ? 4 : 2;
                         GLES30.glDrawElementsInstanced(activePipe.glTopology, indexCount, type,
                                 (int) (boundIBOffset + (long) firstIndex * elemBytes), instanceCount);
+                    }
+                    break;
+                }
+                case CMD_DRAW_INDIRECT: {
+                    long bufId = in.readLong();
+                    long offset = in.readLong();
+                    if (!drawIndirectSupported) {
+                        emitError(generation, ERR_UNSUPPORTED, "indirect draw requires OpenGL ES 3.1");
+                        break;
+                    }
+                    BufferObj indirectBuf = buffers.get(bufId);
+                    if (activePipe != null && indirectBuf != null) {
+                        if (vertexDirty) {
+                            bindVertexBuffers(activePipe, boundVBs, boundVBOffsets, 0, 0);
+                            vertexDirty = false;
+                        }
+                        if (bindingsDirty) {
+                            maxUnitUsed = Math.max(maxUnitUsed, bindResources(activePipe, boundGroups, boundDynOffsets));
+                            bindingsDirty = false;
+                        }
+                        GLES30.glBindBuffer(GLES31.GL_DRAW_INDIRECT_BUFFER, indirectBuf.glId);
+                        GLES31.glDrawArraysIndirect(activePipe.glTopology, offset);
+                        GLES30.glBindBuffer(GLES31.GL_DRAW_INDIRECT_BUFFER, 0);
+                    }
+                    break;
+                }
+                case CMD_DRAW_INDEXED_INDIRECT: {
+                    long bufId = in.readLong();
+                    long offset = in.readLong();
+                    if (!drawIndirectSupported) {
+                        emitError(generation, ERR_UNSUPPORTED, "indirect draw requires OpenGL ES 3.1");
+                        break;
+                    }
+                    BufferObj indirectBuf = buffers.get(bufId);
+                    if (activePipe != null && boundIB != null && indirectBuf != null) {
+                        if (vertexDirty) {
+                            bindVertexBuffers(activePipe, boundVBs, boundVBOffsets, 0, 0);
+                            vertexDirty = false;
+                        }
+                        if (bindingsDirty) {
+                            maxUnitUsed = Math.max(maxUnitUsed, bindResources(activePipe, boundGroups, boundDynOffsets));
+                            bindingsDirty = false;
+                        }
+                        GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, boundIB.glId);
+                        int type = boundIBFormat == INDEX_UINT32 ? GLES30.GL_UNSIGNED_INT : GLES30.GL_UNSIGNED_SHORT;
+                        GLES30.glBindBuffer(GLES31.GL_DRAW_INDIRECT_BUFFER, indirectBuf.glId);
+                        GLES31.glDrawElementsIndirect(activePipe.glTopology, type, offset);
+                        GLES30.glBindBuffer(GLES31.GL_DRAW_INDIRECT_BUFFER, 0);
                     }
                     break;
                 }
