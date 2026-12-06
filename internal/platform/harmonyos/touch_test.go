@@ -32,7 +32,7 @@ func TestTouchSceneNestedBoundTransforms(t *testing.T) {
 		{Kind: driver.ItemOverflow, ID: 2, Transformed: true},
 		{Kind: driver.ItemEvents, ID: 1, Events: 1 << driver.EventTouch},
 		{Kind: driver.ItemEvents, ID: 3, Events: 1 << driver.EventTouch},
-		{Kind: driver.ItemAnimation, Animation: []driver.AnimationOp{
+		{Kind: driver.ItemAnimation, Payload: []driver.AnimationOp{
 			{Kind: driver.AnimCreateValue, Node: 10, Value: 100},
 			{Kind: driver.AnimCreateValue, Node: 11, Value: 40},
 			{Kind: driver.AnimCreateValue, Node: 12, Value: 1.5},
@@ -112,7 +112,7 @@ func TestTouchSceneScrollZoomStickyAndMultiTouch(t *testing.T) {
 		{Kind: driver.ItemFrame, ID: 2, Frame: driver.Bounds{Origin: driver.Point{X: 0, Y: 0}, Size: driver.Size{Width: 300, Height: 200}}},
 		{Kind: driver.ItemFrame, ID: 3, Frame: driver.Bounds{Origin: driver.Point{X: 50, Y: 100}, Size: driver.Size{Width: 100, Height: 60}}},
 		{Kind: driver.ItemFrame, ID: 4, Frame: driver.Bounds{Origin: driver.Point{X: 0, Y: 250}, Size: driver.Size{Width: 300, Height: 100}}},
-		{Kind: driver.ItemScrollConfig, ID: 2, Scroll: &driver.ScrollConfig{MinZoomScale: 1, MaxZoomScale: 4, ZoomScale: 2}},
+		{Kind: driver.ItemScrollConfig, ID: 2, Payload: &driver.ScrollConfig{MinZoomScale: 1, MaxZoomScale: 4, ZoomScale: 2}},
 		{Kind: driver.ItemEvents, ID: 3, Events: 1 << driver.EventTouch},
 		{Kind: driver.ItemEvents, ID: 4, Events: 1 << driver.EventTouch},
 	}})

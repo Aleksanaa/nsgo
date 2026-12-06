@@ -35,7 +35,7 @@ func TestScanCode(t *testing.T) {
 	cx.ScanCode(ScanOptions{Kinds: kinds}, scan)
 	kinds[1] = CodeAztec
 	it := command(h.commit(), driver.ItemScanCode)
-	if it == nil || len(it.Scan.Kinds) != 2 || it.Scan.Kinds[1] != CodeEAN13 {
+	if it == nil || len(it.Scan().Kinds) != 2 || it.Scan().Kinds[1] != CodeEAN13 {
 		t.Fatalf("scan = %+v, the request must keep its own kinds", it)
 	}
 	h.tree.Dispatch(driver.Event{Kind: driver.EventPick, Count: it.Count, Data: &driver.ScannedCode{Kind: CodeQR, Text: "myapp://pair?c=1"}})

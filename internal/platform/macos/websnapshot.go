@@ -12,7 +12,7 @@ import (
 func (v *view) snapshotWeb(it *driver.MountItem) {
 	engine, count := v.surface.engine, it.Count
 	answer := func(data []byte, err error) { engine.Dispatch(driver.CaptureResult(count, data, err)) }
-	opts, _ := it.Data.(*driver.WebSnapshot)
+	opts, _ := it.Data().(*driver.WebSnapshot)
 	if v.web == nil || opts == nil {
 		answer(nil, errors.New("macos: the view shows no web page"))
 		return

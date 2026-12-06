@@ -29,10 +29,10 @@ type overlay struct {
 func (s *surface) openOverlays(b *driver.MountBatch) {
 	for i := range b.Items {
 		it := &b.Items[i]
-		if it.Kind != driver.ItemOpenSurface || it.Surface.Kind != driver.SurfaceOverlay {
+		if it.Kind != driver.ItemOpenSurface || it.Surface().Kind != driver.SurfaceOverlay {
 			continue
 		}
-		id := it.Surface.ID
+		id := it.Surface().ID
 		s.omu.Lock()
 		s.overlays[id] = &overlay{s: s, view: treeView{id: id, images: map[driver.NodeID]*imageView{}}}
 		s.omu.Unlock()
@@ -89,7 +89,7 @@ func (o *overlay) Mount(b *driver.MountBatch) {
 	if !ended {
 		s.mount(&o.view, b)
 	}
-	if len(b.Items) == 1 && b.Items[0].Kind == driver.ItemWindow && b.Items[0].Window.Action == driver.WindowDestroy {
+	if len(b.Items) == 1 && b.Items[0].Kind == driver.ItemWindow && b.Items[0].Window().Action == driver.WindowDestroy {
 		s.forget(o)
 	}
 }

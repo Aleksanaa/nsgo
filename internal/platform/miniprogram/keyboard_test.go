@@ -41,8 +41,8 @@ func fields(cfg4, cfg5 *driver.InputConfig) (*mounter, *fakeHost, *fieldKeyboard
 		{Kind: driver.ItemInsert, ID: 4, Parent: 2},
 		{Kind: driver.ItemInsert, ID: 5, Parent: 2},
 		frame(4, 0, 0, 100, 30), frame(5, 0, 40, 100, 30),
-		{Kind: driver.ItemInput, ID: 4, Input: cfg4},
-		{Kind: driver.ItemInput, ID: 5, Input: cfg5},
+		{Kind: driver.ItemInput, ID: 4, Payload: cfg4},
+		{Kind: driver.ItemInput, ID: 5, Payload: cfg5},
 		{Kind: driver.ItemEvents, ID: 4, Events: fieldEventSet},
 		{Kind: driver.ItemEvents, ID: 5, Events: fieldEventSet},
 	}})

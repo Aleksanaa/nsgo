@@ -32,7 +32,7 @@ func TestTransitionsRunBesideAnimatedValues(t *testing.T) {
 	s.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
 		{Kind: driver.ItemCreate, ID: 1, View: driver.KindView},
 		{Kind: driver.ItemViewStyle, ID: 1, ViewStyle: &style},
-		{Kind: driver.ItemAnimation, Animation: []driver.AnimationOp{
+		{Kind: driver.ItemAnimation, Payload: []driver.AnimationOp{
 			{Kind: driver.AnimCreateValue, Node: 10, Value: 12},
 			{Kind: driver.AnimBind, View: 1, Prop: driver.PropTranslateX, Node: 10},
 		}},

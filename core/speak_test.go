@@ -13,7 +13,7 @@ import (
 func speakItems(b *driver.MountBatch) (out []string) {
 	for _, it := range b.Items {
 		if it.Kind == driver.ItemSpeak {
-			out = append(out, fmt.Sprintf("%s %d", it.Speak.Command, it.Count))
+			out = append(out, fmt.Sprintf("%s %d", it.Speak().Command, it.Count))
 		}
 	}
 	return out
@@ -43,8 +43,8 @@ func TestSpeakUtterances(t *testing.T) {
 		t.Fatal(err)
 	}
 	it := command(h.commit(), driver.ItemSpeak)
-	if it == nil || it.Speak.Command != driver.SpeakStart || it.Speak.Text != "Hello" || it.Speak.Lang != "en-US" ||
-		it.Speak.Rate != 2 || it.Speak.Pitch != 0.5 {
+	if it == nil || it.Speak().Command != driver.SpeakStart || it.Speak().Text != "Hello" || it.Speak().Lang != "en-US" ||
+		it.Speak().Rate != 2 || it.Speak().Pitch != 0.5 {
 		t.Fatalf("start = %+v", it)
 	}
 	report(it.Count, driver.SpeakEvent{})
@@ -57,13 +57,13 @@ func TestSpeakUtterances(t *testing.T) {
 	log = nil
 	cx.Speak("one", Voice{Lang: "ja-JP", ID: "kyoko"}, done("one"))
 	first := command(h.commit(), driver.ItemSpeak)
-	if first.Speak.Lang != "ja-JP" || first.Speak.Voice != "kyoko" || first.Speak.Rate != 1 || first.Speak.Pitch != 1 {
-		t.Fatalf("voice = %+v", first.Speak)
+	if first.Speak().Lang != "ja-JP" || first.Speak().Voice != "kyoko" || first.Speak().Rate != 1 || first.Speak().Pitch != 1 {
+		t.Fatalf("voice = %+v", first.Speak())
 	}
 	cx.Speak("two", Voice{}, done("two"))
 	b := h.commit()
 	second := b.Items[slices.IndexFunc(b.Items, func(it driver.MountItem) bool {
-		return it.Kind == driver.ItemSpeak && it.Speak.Command == driver.SpeakStart
+		return it.Kind == driver.ItemSpeak && it.Speak().Command == driver.SpeakStart
 	})]
 	if got, want := speakItems(b), []string{fmt.Sprintf("stop %d", first.Count), fmt.Sprintf("start %d", second.Count)}; !slices.Equal(got, want) {
 		t.Fatalf("items %q, want %q", got, want)
@@ -175,7 +175,7 @@ func TestVoices(t *testing.T) {
 		}
 	})
 	it := command(h.commit(), driver.ItemSpeak)
-	if it == nil || it.Speak.Command != driver.SpeakVoices {
+	if it == nil || it.Speak().Command != driver.SpeakVoices {
 		t.Fatalf("request = %+v", it)
 	}
 	h.tree.Dispatch(driver.Event{Kind: driver.EventSpeak, Count: it.Count, Data: &driver.SpeakEvent{Voices: []driver.Voice{

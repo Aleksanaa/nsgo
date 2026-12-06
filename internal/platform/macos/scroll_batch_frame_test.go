@@ -59,7 +59,7 @@ func TestScrollBatchPlacesNewRowsBeforeDisplay(t *testing.T) {
 			{Kind: driver.ItemInsert, ID: 2, Parent: 1},
 			{Kind: driver.ItemFrame, ID: 2, Frame: driver.Bounds{Size: driver.Size{Width: width, Height: height}}},
 			{Kind: driver.ItemViewStyle, ID: 2, ViewStyle: &style},
-			{Kind: driver.ItemScrollConfig, ID: 2, Scroll: &config},
+			{Kind: driver.ItemScrollConfig, ID: 2, Payload: &config},
 			{Kind: driver.ItemCreate, ID: 3, View: driver.KindView},
 			{Kind: driver.ItemInsert, ID: 3, Parent: 2},
 			{Kind: driver.ItemFrame, ID: 3, Frame: driver.Bounds{Origin: driver.Point{Y: 1000 - bottomPad - 24}, Size: driver.Size{Width: width, Height: 24}}},

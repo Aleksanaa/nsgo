@@ -528,14 +528,19 @@ func subtreeAppearance(o *Scope) Appearance {
 // appearance it shows, with the host's tokens over it. A binding that
 // reads it runs again when any of them changes.
 func (cx *Scope) Palette() Palette {
+	return *cx.palettePtr()
+}
+
+func (cx *Scope) palettePtr() *Palette {
 	t, dark := cx.Theme(), cx.Dark()
-	p := t.Light
+	p := &t.Light
 	if dark {
-		p = t.Dark
+		p = &t.Dark
 	}
 	if tok := cx.Env().tokens.Get(); tok.any() {
-		p = p.clone()
-		tok.apply(&p, dark)
+		cp := p.clone()
+		tok.apply(&cp, dark)
+		return &cp
 	}
 	return p
 }

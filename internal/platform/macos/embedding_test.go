@@ -48,7 +48,7 @@ func TestEmbeddedViewCloseIsIdempotent(t *testing.T) {
 						v.s.close()
 					case "destroyed":
 						// The batch an engine that ends on a fault sends its root surface.
-						v.s.apply(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemWindow, Window: &driver.WindowCommand{Action: driver.WindowDestroy}}}})
+						v.s.apply(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemWindow, Payload: &driver.WindowCommand{Action: driver.WindowDestroy}}}})
 					}
 				})
 				var hosted bool

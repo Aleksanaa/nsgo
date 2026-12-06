@@ -91,10 +91,10 @@ var (
 )
 
 func (d *avahiDiscovery) handle(item *driver.MountItem, dispatch func(driver.Event)) {
-	if item.Discovery == nil {
+	if item.Discovery() == nil {
 		return
 	}
-	id, req := item.Count, *item.Discovery
+	id, req := item.Count, *item.Discovery()
 	d.stop(id)
 	if req.Op != driver.DiscoveryAdvertise && req.Op != driver.DiscoveryBrowse {
 		return

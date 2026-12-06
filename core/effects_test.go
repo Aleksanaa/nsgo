@@ -230,7 +230,7 @@ func TestStickyViewsPinInTheirScrollView(t *testing.T) {
 	var cells []driver.StickyCell
 	for _, it := range b.Items {
 		if it.Kind == driver.ItemStickyCells && it.ID == h.find("scroll").id {
-			cells = it.Sticky
+			cells = it.Sticky()
 		}
 	}
 	// It starts at 130, sticks 10 below the top, and travels until its

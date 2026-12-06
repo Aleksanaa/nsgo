@@ -25,7 +25,7 @@ func TestDiscoveryLifetime(t *testing.T) {
 		t.Fatal(err)
 	}
 	it := command(h.commit(), driver.ItemDiscovery)
-	if it == nil || it.Discovery.Op != driver.DiscoveryBrowse || it.Discovery.Service.Type != "_example._tcp" {
+	if it == nil || it.Discovery().Op != driver.DiscoveryBrowse || it.Discovery().Service.Type != "_example._tcp" {
 		t.Fatalf("browse request = %+v", it)
 	}
 	report := func(reply driver.DiscoveryReply) {
@@ -35,7 +35,7 @@ func TestDiscoveryLifetime(t *testing.T) {
 	report(driver.DiscoveryReply{Service: driver.LocalService{Name: "Other"}, Removed: true})
 	stop()
 	stop()
-	if cancel := command(h.commit(), driver.ItemDiscovery); cancel == nil || cancel.Count != it.Count || cancel.Discovery.Op != driver.DiscoveryStop {
+	if cancel := command(h.commit(), driver.ItemDiscovery); cancel == nil || cancel.Count != it.Count || cancel.Discovery().Op != driver.DiscoveryStop {
 		t.Fatalf("stop request = %+v", cancel)
 	}
 	report(driver.DiscoveryReply{Error: "late reply"})

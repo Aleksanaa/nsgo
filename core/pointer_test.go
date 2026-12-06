@@ -319,8 +319,8 @@ func TestMouseButtonDownAndUpDeliverAllFiveButtons(t *testing.T) {
 	b = h.commit()
 	var alertID uint32
 	for _, it := range b.Items {
-		if it.Kind == driver.ItemAlert && it.Alert != nil {
-			alertID = it.Alert.ID
+		if it.Kind == driver.ItemAlert && it.Alert() != nil {
+			alertID = it.Alert().ID
 		}
 	}
 	h.tree.Dispatch(driver.Event{Kind: driver.EventAlert, Count: alertID, Index: 0})

@@ -44,7 +44,7 @@ func (cx *Scope) RenderDrawing(d *Drawing, size Size, scale float64, done func(i
 	}
 	t.request(cx, driver.MountItem{
 		Kind: driver.ItemRenderDrawing,
-		RenderDrawing: &driver.RenderDrawingRequest{
+		Payload: &driver.RenderDrawingRequest{
 			Drawing: prepared,
 			Size:    size,
 			Scale:   scale,

@@ -124,10 +124,10 @@ func newGameAudio(api js.Value, mu *sync.Mutex, dispatch func(driver.Event), rea
 
 // audio carries out it when it is audio, reporting whether it did.
 func (gm *game) audio(it *driver.MountItem) bool {
-	if it.Kind != driver.ItemAudio || it.Audio == nil {
+	if it.Kind != driver.ItemAudio || it.Audio() == nil {
 		return false
 	}
-	gm.speaker.handle(it.Count, it.Audio)
+	gm.speaker.handle(it.Count, it.Audio())
 	return true
 }
 

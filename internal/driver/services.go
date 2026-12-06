@@ -941,18 +941,18 @@ func (c *MemoryClipboard) Take(it *MountItem) (ev Event, answer, taken bool) {
 		c.Items = []ClipboardItem{{Representations: []ClipboardRepresentation{{Type: "public.utf8-plain-text", Data: []byte(it.Value)}}}}
 		c.ChangeCount++
 	case ItemSetClipboardImage:
-		data, _ := it.Data.([]byte)
+		data, _ := it.Data().([]byte)
 		c.Text, c.Image, c.Files = "", data, nil
 		c.Items = nil
 		c.ChangeCount++
 	case ItemSetClipboardItems:
-		items, _ := it.Data.([]ClipboardItem)
+		items, _ := it.Data().([]ClipboardItem)
 		c.setItems(items)
 		if it.Count != 0 {
 			return Event{Kind: EventClipboard, Count: it.Count, Data: ClipboardResult{}}, true, true
 		}
 	case ItemSetClipboardFiles:
-		paths, _ := it.Data.([]string)
+		paths, _ := it.Data().([]string)
 		c.Text, c.Image, c.Items, c.Files = "", nil, nil, nil
 		for _, path := range paths {
 			c.Files = append(c.Files, FilePathURL(path))

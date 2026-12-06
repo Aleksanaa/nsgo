@@ -359,7 +359,7 @@ func (sg *screenWebGL) item(v *view, it *driver.MountItem) bool {
 	case driver.ItemDelete:
 		sg.release(v)
 	case driver.ItemShader:
-		sh := it.Shader
+		sh := it.Shader()
 		if sh == nil || sh.Program == nil || (sh.Role != driver.ShaderFill && sh.Role != driver.ShaderEffect) {
 			// Transitions and screen shaders show the views as they are.
 			if g := sg.views[v]; g != nil {
@@ -373,14 +373,14 @@ func (sg *screenWebGL) item(v *view, it *driver.MountItem) bool {
 	case driver.ItemShaderInput, driver.ItemShaderTransition:
 		sg.gm.invalidate()
 	case driver.ItemGPU:
-		if v.kind != driver.KindGPU || it.GPU == nil {
+		if v.kind != driver.KindGPU || it.GPU() == nil {
 			return true
 		}
 		g := sg.view(v)
 		if g.gpu == nil {
 			g.gpu = &glGPU{ctrl: webgl.NewController(v.id)}
 		}
-		g.gpu.ctrl.Configure(*it.GPU)
+		g.gpu.ctrl.Configure(*it.GPU())
 		if g.gpu.ctrl.State == webgl.StateUninitialized {
 			g.gpu.due = true
 		}

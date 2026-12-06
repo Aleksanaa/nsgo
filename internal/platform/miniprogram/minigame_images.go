@@ -16,8 +16,8 @@ func (gm *game) imageInfo(it *driver.MountItem) {
 		gm.dispatch(ev)
 	}
 	var src driver.ImageSource
-	if it.Image != nil {
-		src = it.Image.Source
+	if it.Image() != nil {
+		src = it.Image().Source
 	}
 	switch {
 	case src.Pixels != nil:

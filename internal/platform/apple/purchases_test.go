@@ -84,7 +84,7 @@ func TestPurchasesUnavailableWithoutTheLibrary(t *testing.T) {
 		t.Skip("this process's bundle has NSGoStoreKit")
 	}
 	var got driver.Event
-	HandlePurchase(&driver.MountItem{Kind: driver.ItemPurchase, Count: 4, Purchase: &driver.PurchaseRequest{Command: driver.PurchaseEntitlements}}, 0, func(ev driver.Event) { got = ev })
+	HandlePurchase(&driver.MountItem{Kind: driver.ItemPurchase, Count: 4, Payload: &driver.PurchaseRequest{Command: driver.PurchaseEntitlements}}, 0, func(ev driver.Event) { got = ev })
 	if a, _ := got.Data.(*driver.PurchaseAnswer); got.Kind != driver.EventPurchase || got.Count != 4 || a == nil || a.Error != driver.PurchasesUnavailable {
 		t.Fatalf("answer %+v", got)
 	}

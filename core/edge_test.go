@@ -12,7 +12,7 @@ import (
 func scrollConfig(b *driver.MountBatch, id driver.NodeID) *driver.ScrollConfig {
 	for _, it := range b.Items {
 		if it.Kind == driver.ItemScrollConfig && it.ID == id {
-			return it.Scroll
+			return it.Scroll()
 		}
 	}
 	return nil

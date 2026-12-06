@@ -24,7 +24,7 @@ func (cx *Scope) KeepAwake(reason string, opts KeepAwakeOptions) (release func()
 	t.alertID++
 	id := t.alertID
 	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemKeepAwake, Count: id,
-		Awake: &driver.KeepAwake{Reason: reason, Display: opts.Display}})
+		Payload: &driver.KeepAwake{Reason: reason, Display: opts.Display}})
 	t.changed = true
 	var done atomic.Bool
 	releaseNow := func() {

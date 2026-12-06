@@ -43,11 +43,11 @@ func (s *surface) withoutScans(id uint32, b *driver.MountBatch) *driver.MountBat
 			continue
 		}
 		// A scanner that can read none of the kinds asked for, such as PDF417 alone, would show the camera until the user closes it.
-		if !slices.ContainsFunc(scanKinds(*it.Scan), codescan.Reads) {
+		if !slices.ContainsFunc(scanKinds(*it.Scan()), codescan.Reads) {
 			s.dispatchTo(id, driver.Event{Kind: driver.EventPick, Count: it.Count, Text: "the camera reads none of the codes asked for"})
 			continue
 		}
-		scans.Store(answerKey(id, it.Count), &scanning{r: *it.Scan})
+		scans.Store(answerKey(id, it.Count), &scanning{r: *it.Scan()})
 		s.send(msgScan, func(w *writer) {
 			w.u32(id)
 			w.u32(it.Count)

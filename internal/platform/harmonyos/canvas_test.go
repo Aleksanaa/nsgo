@@ -40,7 +40,7 @@ func TestCanvasImagesCarryTheirSampling(t *testing.T) {
 func TestImageSendsItsSampling(t *testing.T) {
 	for _, sampling := range []driver.ImageSampling{driver.ImageSamplingSmooth, driver.ImageSamplingNearest} {
 		m := &mounter{views: map[driver.NodeID]*view{}}
-		m.item(&driver.MountBatch{}, &driver.MountItem{Kind: driver.ItemImage, ID: 4, Image: &driver.ImageConfig{Source: driver.ImageSource{URI: "a.png"}, Sampling: sampling}})
+		m.item(&driver.MountBatch{}, &driver.MountItem{Kind: driver.ItemImage, ID: 4, Payload: &driver.ImageConfig{Source: driver.ImageSource{URI: "a.png"}, Sampling: sampling}})
 		var got [][]any
 		if err := json.Unmarshal(m.o.bytes(), &got); err != nil {
 			t.Fatal(err)

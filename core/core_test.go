@@ -1387,11 +1387,11 @@ func TestImageSizesFromItsSource(t *testing.T) {
 		}
 	}
 	for _, it := range b.Items {
-		if it.Kind == driver.ItemImage && it.ID == h.find("natural").id && it.Image.Source.URI != "asset:/logo@2x.png" {
-			t.Errorf("source = %q, want the @2x variant", it.Image.Source.URI)
+		if it.Kind == driver.ItemImage && it.ID == h.find("natural").id && it.Image().Source.URI != "asset:/logo@2x.png" {
+			t.Errorf("source = %q, want the @2x variant", it.Image().Source.URI)
 		}
-		if it.Kind == driver.ItemImage && it.ID == h.find("single").id && it.Image.Source.URI != "asset:/single.png" {
-			t.Errorf("source = %q, want the plain file", it.Image.Source.URI)
+		if it.Kind == driver.ItemImage && it.ID == h.find("single").id && it.Image().Source.URI != "asset:/single.png" {
+			t.Errorf("source = %q, want the plain file", it.Image().Source.URI)
 		}
 	}
 }
@@ -1856,7 +1856,7 @@ func TestKeyBindingsFollowOwners(t *testing.T) {
 	var keys []driver.KeyBinding
 	for _, it := range b.Items {
 		if it.Kind == driver.ItemKeymap {
-			keys = it.Keys
+			keys = it.Keys()
 		}
 	}
 	if !slices.Equal(withoutIDs(keys), []driver.KeyBinding{{Key: "meta+s", InText: true}, {Key: "mod+shift+s", InText: true}}) || keys[0].ID == 0 || keys[1].ID == 0 || keys[0].ID == keys[1].ID {
@@ -1892,7 +1892,7 @@ func TestConfinedKeysAndBacksFollowTheFocus(t *testing.T) {
 	keymap := func() []driver.KeyBinding {
 		for _, it := range h.commit().Items {
 			if it.Kind == driver.ItemKeymap {
-				return it.Keys
+				return it.Keys()
 			}
 		}
 		return nil

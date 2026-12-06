@@ -345,13 +345,13 @@ func (w *window) notify(it *driver.MountItem) {
 	case driver.ItemNotificationPermission:
 		e.Dispatch(driver.Event{Kind: driver.EventNotification, Count: id, Index: w.notificationSetting()})
 	case driver.ItemShowNotification:
-		e.Dispatch(driver.Event{Kind: driver.EventNotification, Count: id, Finished: w.showToast(*it.Notification)})
+		e.Dispatch(driver.Event{Kind: driver.EventNotification, Count: id, Finished: w.showToast(*it.Notification())})
 	case driver.ItemCloseNotification:
 		w.closeToast(it.Value)
 	case driver.ItemBadge:
 		w.setOverlayBadge(it.Count)
 	case driver.ItemTaskProgress:
-		w.setTaskProgress(*it.Progress)
+		w.setTaskProgress(*it.Progress())
 	}
 }
 

@@ -109,7 +109,7 @@ func filterExtendedSensors(capable bool, b *driver.MountBatch, dispatch func(dri
 		return b
 	}
 	advanced := func(it driver.MountItem) bool {
-		return it.Kind == driver.ItemSensor && it.Sensor != nil && (it.Sensor.Kind >= driver.SensorSteps || it.Sensor.Command >= driver.SensorWatchSteps)
+		return it.Kind == driver.ItemSensor && it.Sensor() != nil && (it.Sensor().Kind >= driver.SensorSteps || it.Sensor().Command >= driver.SensorWatchSteps)
 	}
 	if !slices.ContainsFunc(b.Items, advanced) {
 		return b
@@ -120,7 +120,7 @@ func filterExtendedSensors(capable bool, b *driver.MountBatch, dispatch func(dri
 		if !advanced(it) {
 			return false
 		}
-		if it.Sensor.Command != driver.SensorStop {
+		if it.Sensor().Command != driver.SensorStop {
 			dispatch(driver.NoSensor(&it))
 		}
 		return true

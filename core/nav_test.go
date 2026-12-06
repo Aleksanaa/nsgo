@@ -23,7 +23,7 @@ func screenItems(b *driver.MountBatch) map[NodeID]driver.ScreenConfig {
 	out := map[NodeID]driver.ScreenConfig{}
 	for _, it := range b.Items {
 		if it.Kind == driver.ItemScreen {
-			out[it.ID] = *it.Screen
+			out[it.ID] = *it.Screen()
 		}
 	}
 	return out
@@ -140,7 +140,7 @@ func TestScreenHeaderOptions(t *testing.T) {
 	var config *driver.ScrollConfig
 	for _, it := range b.Items {
 		if it.Kind == driver.ItemScrollConfig && it.ID == h.find("large-content").id {
-			config = it.Scroll
+			config = it.Scroll()
 		}
 	}
 	if config == nil || config.HeaderInset != 96 || config.Behavior.ContentInset.Top != 96 {
@@ -190,7 +190,7 @@ func TestScreenHeaderWithoutNativeHeader(t *testing.T) {
 func statusItems(b *driver.MountBatch) (out []driver.StatusBarConfig) {
 	for _, it := range b.Items {
 		if it.Kind == driver.ItemStatusBar {
-			out = append(out, *it.StatusBar)
+			out = append(out, *it.StatusBar())
 		}
 	}
 	return out
@@ -265,8 +265,8 @@ func TestModalSheetSizeAndSwipe(t *testing.T) {
 	sheet := h.find("sheet")
 	for _, it := range b.Items {
 		if it.Kind == driver.ItemModal && it.ID == sheet.id &&
-			(it.Modal.Presentation != ModalPageSheet || it.Modal.Orientations != OrientationPortrait) {
-			t.Errorf("modal config = %+v", *it.Modal)
+			(it.Modal().Presentation != ModalPageSheet || it.Modal().Orientations != OrientationPortrait) {
+			t.Errorf("modal config = %+v", *it.Modal())
 		}
 	}
 	h.tree.Dispatch(driver.Event{Kind: driver.EventModalSize, ID: sheet.id, Size: Size{Width: 300, Height: 540}, Insets: Edges{Bottom: 20}})
@@ -608,7 +608,7 @@ func TestAndroidLargeTitleHeader(t *testing.T) {
 	scrollConfigs := map[NodeID]*driver.ScrollConfig{}
 	for _, it := range b.Items {
 		if it.Kind == driver.ItemScrollConfig {
-			scrollConfigs[it.ID] = it.Scroll
+			scrollConfigs[it.ID] = it.Scroll()
 		}
 	}
 	topCfg := scrollConfigs[h.find("top-scroll").id]

@@ -44,7 +44,7 @@ func TestSavePanelValidationDelegate(t *testing.T) {
 				if ev.Kind != driver.EventSavePreflight {
 					return
 				}
-				answer := driver.MountItem{Kind: driver.ItemSavePreflightAnswer, Count: ev.Count, Data: ev.Data}
+				answer := driver.MountItem{Kind: driver.ItemSavePreflightAnswer, Count: ev.Count, Payload: ev.Data}
 				if answer.On = ev.Text == accepted; !answer.On {
 					answer.Value = reason
 				}

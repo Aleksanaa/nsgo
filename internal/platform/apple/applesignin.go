@@ -100,7 +100,7 @@ func HandleAppleSignIn(it *driver.MountItem, anchor objc.ID, dispatch func(drive
 		block.Release()
 		return
 	}
-	r := it.AppleSignIn
+	r := it.AppleSignIn()
 	request := provider.Send(sel("createRequest"))
 	scopes := objc.ID(Class("NSMutableArray")).Send(sel("array"))
 	if r.FullName {

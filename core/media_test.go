@@ -34,7 +34,7 @@ func TestNativeSendsChangedPropsCommandsAndEvents(t *testing.T) {
 	var cfg *driver.NativeConfig
 	for _, it := range b.Items {
 		if it.Kind == driver.ItemNative {
-			cfg = it.Native
+			cfg = it.Native()
 		}
 	}
 	n := h.find("map")
@@ -53,7 +53,7 @@ func TestNativeSendsChangedPropsCommandsAndEvents(t *testing.T) {
 	for i, it := range b.Items {
 		switch it.Kind {
 		case driver.ItemNative:
-			cfg = it.Native
+			cfg = it.Native()
 		case driver.ItemNativeCommand:
 			cmd = &b.Items[i]
 		}
@@ -61,7 +61,7 @@ func TestNativeSendsChangedPropsCommandsAndEvents(t *testing.T) {
 	if cfg == nil || !reflect.DeepEqual(cfg.Props, map[string]any{"zoom": 7.0, "city": nil}) {
 		t.Fatalf("changes %+v", cfg)
 	}
-	if cmd == nil || cmd.Value != "fly" || !reflect.DeepEqual(cmd.Data, []float64{1, 2}) {
+	if cmd == nil || cmd.Value != "fly" || !reflect.DeepEqual(cmd.Data(), []float64{1, 2}) {
 		t.Fatalf("command %+v", cmd)
 	}
 
@@ -100,7 +100,7 @@ func TestInputAccessoryViewIsADetachedRootNamedByInputs(t *testing.T) {
 			if created < 0 {
 				t.Fatal("the input named its accessory before it was created")
 			}
-			accessory = it.Input.Accessory
+			accessory = it.Input().Accessory
 		}
 	}
 	if accessory != bar.id || inserted {
@@ -208,7 +208,7 @@ func TestAnimatedValuesBindAndRunOnAnAnimator(t *testing.T) {
 	feed := func(b *driver.MountBatch) {
 		for _, it := range b.Items {
 			if it.Kind == driver.ItemAnimation {
-				a.Apply(it.Animation)
+				a.Apply(it.Animation())
 			}
 		}
 	}
@@ -275,28 +275,28 @@ func TestLayoutTransitionMovesTheFrameItsStyleChanges(t *testing.T) {
 		t.Fatal("no frame for the bar")
 		return nil
 	}
-	if it := frame(h.commit()); it.Transition != nil {
-		t.Fatalf("a new view moved: %+v", it.Transition)
+	if it := frame(h.commit()); it.Transition() != nil {
+		t.Fatalf("a new view moved: %+v", it.Transition())
 	}
 	full.Set(true)
 	it := frame(h.commit())
 	want := driver.LayoutTransition{Curve: driver.LayoutBezier, Bezier: EaseOut, Duration: 200 * time.Millisecond}
-	if it.Frame.Size.Width != 300 || it.Transition == nil || *it.Transition != want {
-		t.Fatalf("frame %v transition %+v", it.Frame, it.Transition)
+	if it.Frame.Size.Width != 300 || it.Transition() == nil || *it.Transition() != want {
+		t.Fatalf("frame %v transition %+v", it.Frame, it.Transition())
 	}
 	// The parent's resize alone moves it at once, as CSS's percentage
 	// width does not transition when its container grows.
 	h.tree.Resize(Size{Width: 400, Height: 300}, Geometry{})
-	if it := frame(h.commit()); it.Frame.Size.Width != 400 || it.Transition != nil {
-		t.Fatalf("resized %v transition %+v", it.Frame, it.Transition)
+	if it := frame(h.commit()); it.Frame.Size.Width != 400 || it.Transition() != nil {
+		t.Fatalf("resized %v transition %+v", it.Frame, it.Transition())
 	}
 	full.Set(false)
-	if it := frame(h.commit()); it.Transition == nil {
+	if it := frame(h.commit()); it.Transition() == nil {
 		t.Fatal("shrinking did not move")
 	}
 	h.tree.Resize(Size{Width: 300, Height: 300}, Geometry{})
-	if it := frame(h.commit()); it.Transition != nil {
-		t.Fatalf("a later resize moved: %+v", it.Transition)
+	if it := frame(h.commit()); it.Transition() != nil {
+		t.Fatalf("a later resize moved: %+v", it.Transition())
 	}
 }
 

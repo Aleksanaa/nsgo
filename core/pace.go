@@ -226,7 +226,7 @@ func (t *Tree) makeCommanded() {
 				t.makeNow(n)
 			}
 		}
-		for _, c := range it.Sticky {
+		for _, c := range it.Sticky() {
 			if n := t.nodes[c.Cell]; n != nil && !n.deleted && !t.detached(n) && !n.created {
 				t.makeNow(n)
 			}

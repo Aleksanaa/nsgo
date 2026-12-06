@@ -10,7 +10,7 @@ import (
 
 // TestWriteWebSnapshotCommand writes a WebSnapshot command's request, its count and FullPage flag, after the command's value, where WebNode.snapshot reads them. writeWebCommand is built only with the web view feature, so this test is too.
 func TestWriteWebSnapshotCommand(t *testing.T) {
-	snapshot := driver.MountItem{Kind: driver.ItemWebCommand, ID: 3, WebCommand: driver.WebSnapshotPage, Count: 9, Data: &driver.WebSnapshot{FullPage: true}}
+	snapshot := driver.MountItem{Kind: driver.ItemWebCommand, ID: 3, WebCommand: driver.WebSnapshotPage, Count: 9, Payload: &driver.WebSnapshot{FullPage: true}}
 	var w writer
 	writeWebCommand(&w, &snapshot)
 	r := reader{w.buf}

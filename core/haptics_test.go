@@ -21,7 +21,7 @@ func TestHapticPatternReplacesAndStopsInBackground(t *testing.T) {
 		var patterns []*driver.HapticPattern
 		for _, item := range h.commit().Items {
 			if item.Kind == driver.ItemHapticPattern {
-				patterns = append(patterns, item.HapticPattern)
+				patterns = append(patterns, item.HapticPattern())
 			}
 		}
 		return patterns

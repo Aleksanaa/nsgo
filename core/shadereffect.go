@@ -412,7 +412,7 @@ func (t *Tree) navigate(n *node, top *node) {
 func (t *Tree) emitFx(n *node) {
 	if fx := n.fx; fx != nil && fx.fresh {
 		fx.fresh = false
-		t.items = append(t.items, driver.MountItem{Kind: driver.ItemShader, ID: n.id, Shader: fx.sent})
+		t.items = append(t.items, driver.MountItem{Kind: driver.ItemShader, ID: n.id, Payload: fx.sent})
 	}
 }
 

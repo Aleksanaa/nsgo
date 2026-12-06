@@ -11,10 +11,10 @@ import (
 
 func TestLegacyRuntimeCannotTurnFitnessIntoLocationPermission(t *testing.T) {
 	batch := &driver.MountBatch{Items: []driver.MountItem{
-		{Kind: driver.ItemSensor, Count: 1, Sensor: &driver.SensorRequest{Kind: driver.SensorLocation, Command: driver.SensorReadPermission}},
-		{Kind: driver.ItemSensor, Count: 2, Sensor: &driver.SensorRequest{Kind: driver.SensorActivityPermission, Command: driver.SensorRequestPermission, Generation: 4}},
-		{Kind: driver.ItemSensor, Count: 3, Sensor: &driver.SensorRequest{Kind: driver.SensorLocation, Command: driver.SensorRequestPreciseLocation, Generation: 5}},
-		{Kind: driver.ItemSensor, Count: 4, Sensor: &driver.SensorRequest{Kind: driver.SensorSteps, Command: driver.SensorStop}},
+		{Kind: driver.ItemSensor, Count: 1, Payload: &driver.SensorRequest{Kind: driver.SensorLocation, Command: driver.SensorReadPermission}},
+		{Kind: driver.ItemSensor, Count: 2, Payload: &driver.SensorRequest{Kind: driver.SensorActivityPermission, Command: driver.SensorRequestPermission, Generation: 4}},
+		{Kind: driver.ItemSensor, Count: 3, Payload: &driver.SensorRequest{Kind: driver.SensorLocation, Command: driver.SensorRequestPreciseLocation, Generation: 5}},
+		{Kind: driver.ItemSensor, Count: 4, Payload: &driver.SensorRequest{Kind: driver.SensorSteps, Command: driver.SensorStop}},
 	}}
 	var answers []driver.Event
 	out := filterExtendedSensors(false, batch, func(ev driver.Event) { answers = append(answers, ev) })

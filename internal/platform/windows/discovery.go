@@ -293,10 +293,10 @@ type dnsDiscoveredService struct {
 }
 
 func (w *window) handleDiscovery(item *driver.MountItem) {
-	if item.Discovery == nil {
+	if item.Discovery() == nil {
 		return
 	}
-	id, req := item.Count, *item.Discovery
+	id, req := item.Count, *item.Discovery()
 	w.discovery.stop(id)
 	if req.Op != driver.DiscoveryBrowse && req.Op != driver.DiscoveryAdvertise {
 		return

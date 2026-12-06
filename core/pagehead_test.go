@@ -10,7 +10,7 @@ func pageHeadItems(b *driver.MountBatch) []driver.PageHead {
 	var heads []driver.PageHead
 	for _, it := range b.Items {
 		if it.Kind == driver.ItemPageHead {
-			heads = append(heads, *it.Head)
+			heads = append(heads, *it.Head())
 		}
 	}
 	return heads

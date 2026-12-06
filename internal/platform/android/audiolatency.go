@@ -9,7 +9,7 @@ import (
 // withoutAudioLatencyReads answers each AudioReadLatency in b at once with an unknown latency, through dispatch, and returns b without them, a copy when it had any, as a test's observer may hold b. Android has no public API for the output route's latency (AudioTrack.getLatency is hidden), and Audio.java takes no such command: it would end the batch with an unknown audio command.
 func withoutAudioLatencyReads(b *driver.MountBatch, dispatch func(driver.Event)) *driver.MountBatch {
 	read := func(it driver.MountItem) bool {
-		return it.Kind == driver.ItemAudio && it.Audio != nil && it.Audio.Command == driver.AudioReadLatency
+		return it.Kind == driver.ItemAudio && it.Audio() != nil && it.Audio().Command == driver.AudioReadLatency
 	}
 	if !slices.ContainsFunc(b.Items, read) {
 		return b

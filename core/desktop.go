@@ -14,7 +14,7 @@ import (
 
 func (cx *Scope) window(c driver.WindowCommand) {
 	if t := cx.tree(); t != nil {
-		t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemWindow, Window: &c})
+		t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemWindow, Payload: &c})
 		t.changed = true
 	}
 }
@@ -23,7 +23,7 @@ func (cx *Scope) window(c driver.WindowCommand) {
 func (t *Tree) emitWindowBackground() {
 	if c := t.view.topBackground(); c != t.topBackground {
 		t.topBackground = c
-		t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemWindow, Window: &driver.WindowCommand{Action: driver.WindowSetBackground, Color: c}})
+		t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemWindow, Payload: &driver.WindowCommand{Action: driver.WindowSetBackground, Color: c}})
 	}
 }
 
@@ -331,7 +331,7 @@ func (cx *Scope) SetApplicationMenu(items []MenuItem) {
 	// cleanup of the effect setting it again asked for, which would show
 	// for a moment.
 	t.commands = slices.DeleteFunc(t.commands, func(it driver.MountItem) bool { return it.Kind == driver.ItemMenu })
-	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemMenu, Menu: entries})
+	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemMenu, Payload: entries})
 	t.changed = true
 }
 
@@ -414,7 +414,7 @@ func (cx *Scope) SetDockMenu(items []MenuItem) {
 	}
 	// It replaces a menu not sent yet, as SetApplicationMenu's does.
 	t.commands = slices.DeleteFunc(t.commands, func(it driver.MountItem) bool { return it.Kind == driver.ItemDockMenu })
-	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemDockMenu, Menu: d.entries})
+	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemDockMenu, Payload: d.entries})
 	t.changed = true
 	if pending := d.pending; d.actions != nil && len(pending) > 0 {
 		d.pending = nil
@@ -475,7 +475,7 @@ func (cx *Scope) PopupMenu(items []MenuItem, at Point, closed func()) {
 	// The menu before it can no longer report a choice.
 	t.popup = popupMenu{id: t.alertID, actions: map[uint32]menuAction{}, owner: owner, closed: closed}
 	entries := t.menuEntries(items, owner, t.popup.actions)
-	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemPopupMenu, Menu: entries, Point: at,
+	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemPopupMenu, Payload: entries, Point: at,
 		Count: t.popup.id})
 	t.changed = true
 }

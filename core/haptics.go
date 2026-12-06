@@ -83,6 +83,6 @@ func (cx *Scope) PlayHapticPattern(pattern HapticPattern) {
 
 func (t *Tree) setHapticPattern(pattern *HapticPattern) {
 	t.hapticActive = pattern != nil
-	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemHapticPattern, HapticPattern: pattern})
+	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemHapticPattern, Payload: pattern})
 	t.changed = true
 }

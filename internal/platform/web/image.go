@@ -331,8 +331,8 @@ func (p *picture) natural() driver.Size {
 func (s *surface) imageInfo(it *driver.MountItem) {
 	id := it.Count
 	var src driver.ImageSource
-	if it.Image != nil {
-		src = it.Image.Source
+	if it.Image() != nil {
+		src = it.Image().Source
 	}
 	url, object := imageURL(src)
 	answer := func(ev driver.Event) {

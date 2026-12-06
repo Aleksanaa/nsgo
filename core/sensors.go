@@ -247,7 +247,7 @@ func (s *SensorStream) send() { s.command(s.request.Command) }
 func (s *SensorStream) command(command driver.SensorCommand) {
 	r := s.request
 	r.Command = command
-	s.tree.commands = append(s.tree.commands, driver.MountItem{Kind: driver.ItemSensor, Count: s.id, Sensor: &r})
+	s.tree.commands = append(s.tree.commands, driver.MountItem{Kind: driver.ItemSensor, Count: s.id, Payload: &r})
 	s.tree.changed = true
 }
 

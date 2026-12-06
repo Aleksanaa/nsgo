@@ -94,7 +94,7 @@ func (s *surface) stageAudio(from uint32, b *driver.MountBatch) {
 			continue
 		}
 		key := audioKey{from, it.Count}
-		r := it.Audio
+		r := it.Audio()
 		switch r.Command {
 		case driver.AudioLoad, driver.AudioOpen:
 			if !audioNeedsFile(r.Source) {

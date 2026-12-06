@@ -31,7 +31,7 @@ func TestWatchNotificationDispatch(t *testing.T) {
 	dispatchWatchNotification(&driver.MountItem{Kind: driver.ItemNotificationPermission, Count: 1, On: true}, backend, dispatch)
 	at := time.Date(2026, 6, 1, 9, 0, 0, 0, time.UTC)
 	n := driver.Notification{ID: "stand", Title: "Stand up", At: at, Repeat: driver.NotificationDaily}
-	dispatchWatchNotification(&driver.MountItem{Kind: driver.ItemShowNotification, Count: 2, Notification: &n}, backend, dispatch)
+	dispatchWatchNotification(&driver.MountItem{Kind: driver.ItemShowNotification, Count: 2, Payload: &n}, backend, dispatch)
 	dispatchWatchNotification(&driver.MountItem{Kind: driver.ItemCloseNotification, Value: "stand"}, backend, dispatch)
 	dispatchWatchNotification(&driver.MountItem{Kind: driver.ItemCloseNotification}, backend, dispatch)
 
@@ -51,7 +51,7 @@ func TestWatchNotificationDispatch(t *testing.T) {
 	// Nil backend falls back to driver.NoNotification.
 	events = nil
 	dispatchWatchNotification(&driver.MountItem{Kind: driver.ItemNotificationPermission, Count: 3}, watchNotificationBackend{}, dispatch)
-	dispatchWatchNotification(&driver.MountItem{Kind: driver.ItemShowNotification, Count: 4, Notification: &n}, watchNotificationBackend{}, dispatch)
+	dispatchWatchNotification(&driver.MountItem{Kind: driver.ItemShowNotification, Count: 4, Payload: &n}, watchNotificationBackend{}, dispatch)
 	if len(events) != 2 || events[0].Index != driver.NotificationsUnavailable || events[1].Finished {
 		t.Fatalf("nil backend events = %+v", events)
 	}

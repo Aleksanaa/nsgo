@@ -126,7 +126,7 @@ func TestTransitionsRunBesideAnimatedValues(t *testing.T) {
 			{Kind: driver.ItemCreate, ID: 1, View: driver.KindView},
 			{Kind: driver.ItemFrame, ID: 1, Frame: driver.Bounds{Size: driver.Size{Width: 120, Height: 80}}},
 			{Kind: driver.ItemViewStyle, ID: 1, ViewStyle: &style},
-			{Kind: driver.ItemAnimation, Animation: []driver.AnimationOp{
+			{Kind: driver.ItemAnimation, Payload: []driver.AnimationOp{
 				{Kind: driver.AnimCreateValue, Node: 10, Value: 15},
 				{Kind: driver.AnimBind, View: 1, Prop: driver.PropTranslateX, Node: 10},
 			}},
@@ -186,7 +186,7 @@ func TestTransitionsRunBesideAnimatedValues(t *testing.T) {
 
 		// Binding Opacity mid-transition cancels nsgo.opacity while leaving nsgo.borderWidth running.
 		s.apply(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
-			{Kind: driver.ItemAnimation, Animation: []driver.AnimationOp{
+			{Kind: driver.ItemAnimation, Payload: []driver.AnimationOp{
 				{Kind: driver.AnimCreateValue, Node: 11, Value: 0.7},
 				{Kind: driver.AnimBind, View: 1, Prop: driver.PropOpacity, Node: 11},
 			}},

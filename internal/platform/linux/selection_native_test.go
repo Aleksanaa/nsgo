@@ -91,7 +91,7 @@ func TestModalSlidesIn(t *testing.T) {
 		rest := driver.Bounds{Size: driver.Size{Width: 320, Height: 200}}
 		w.apply(&driver.MountBatch{Root: w.root, Items: []driver.MountItem{
 			{Kind: driver.ItemCreate, ID: id, View: driver.KindModal},
-			{Kind: driver.ItemModal, ID: id, Modal: &driver.ModalConfig{Animation: driver.ModalSlide}},
+			{Kind: driver.ItemModal, ID: id, Payload: &driver.ModalConfig{Animation: driver.ModalSlide}},
 			{Kind: driver.ItemFrame, ID: id, Frame: rest},
 			{Kind: driver.ItemInsert, ID: id, Parent: w.root},
 		}})

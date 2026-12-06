@@ -96,12 +96,15 @@ type Tree struct {
 	inputBars           []*node
 	status              statusBars
 	// topBackground is the color WindowSetBackground last gave the window's default title bar (emitWindowBackground).
-	topBackground Color
-	pageHead      pageHeads
-	orientations  orientationRequests
-	anim          animations
-	layoutAnim    *LayoutAnimation
-	fontScale     float32
+	topBackground  Color
+	topBgDirty     bool
+	hasAttachments bool
+	hasStacked     bool
+	pageHead       pageHeads
+	orientations   orientationRequests
+	anim           animations
+	layoutAnim     *LayoutAnimation
+	fontScale      float32
 	// ratio is the device pixels per point layout rounds to.
 	ratio      float32
 	alerts     map[uint32]alertWait
@@ -254,9 +257,12 @@ type Tree struct {
 	// XFunc beside them replaces (twins.go).
 	replacing map[reflect.Type][]twin
 	// lscratch and sscratch are where restyle builds layout and resolved styles
-	// without escaping locals to the heap on every restyle.
-	lscratch layout.Style
-	sscratch Style
+	// without escaping locals to the heap on every restyle; cnormal, cimportant,
+	// cnprops and ciprops do the same for resolving Tailwind classes.
+	lscratch            layout.Style
+	sscratch            Style
+	cnormal, cimportant Style
+	cnprops, ciprops    classProps
 	// lastItems is how many items the last commit sent, lastShared
 	// whether its batch was these items (CommitShared), and sharedBatch
 	// the MountBatch header reused by CommitShared.
@@ -301,6 +307,7 @@ const (
 	flagStyleOwned
 	flagPropsOwned
 	flagSentVSOwned
+	flagPartsDirty
 )
 
 // nodeExtra holds rare per-node element payloads and feature state, allocated
@@ -1075,14 +1082,14 @@ func (t *Tree) fitted() {
 		frame := WindowFrame{Width: size.Width, Height: size.Height}
 		// A commit that lays out again, as its lists fill, sends only the last size: the platform would end at an earlier one.
 		if i := slices.IndexFunc(t.commands, func(it driver.MountItem) bool {
-			return it.Kind == driver.ItemWindow && it.Window.Action == driver.WindowFitSize
+			return it.Kind == driver.ItemWindow && it.Window().Action == driver.WindowFitSize
 		}); i >= 0 {
-			t.commands[i].Window.Frame = frame
+			t.commands[i].Window().Frame = frame
 			return
 		}
 		// Ahead of what the commit shows it with.
 		t.commands = slices.Insert(t.commands, 0, driver.MountItem{Kind: driver.ItemWindow,
-			Window: &driver.WindowCommand{Action: driver.WindowFitSize, Frame: frame}})
+			Payload: &driver.WindowCommand{Action: driver.WindowFitSize, Frame: frame}})
 	}
 }
 
@@ -1110,7 +1117,8 @@ func (t *Tree) SetEnvironment(env Environment) {
 	previous := t.reported
 	t.reported = env
 	if env.Locale != previous.Locale || t.reportedLocale.Load() == nil {
-		t.reportedLocale.Store(&env.Locale)
+		loc := env.Locale
+		t.reportedLocale.Store(&loc)
 	}
 	if t.hapticActive && (env.Lifecycle == LifecycleBackground || !env.HapticPatterns) {
 		t.setHapticPattern(nil)
@@ -1119,12 +1127,17 @@ func (t *Tree) SetEnvironment(env Environment) {
 	e := t.root.Env()
 	safe, headers := e.safe.GetUntracked(), e.headers
 	// In one batch, so what reads the environment sees all of it new.
-	t.root.Batch(func() {
-		e.set(env)
-		if t == t.rt.tree {
-			e.network.setEnvironment(env.Network)
-		}
-	})
+	rt := t.rt
+	rt.check()
+	rt.batch++
+	e.set(t.reported)
+	if t == rt.tree {
+		e.network.setEnvironment(t.reported.Network)
+	}
+	rt.batch--
+	if rt.batch == 0 && !rt.flushing {
+		rt.flush()
+	}
 	// Modals and system headers are placed by the safe area.
 	if e.safe.GetUntracked() != safe || e.headers != headers {
 		t.markLayout(t.view)
@@ -1277,6 +1290,23 @@ func (t *Tree) mark(n *node) {
 		return
 	}
 	n.dirty = true
+	n.flags |= flagPartsDirty
+	for p := n.nativeParent(); p != nil && !p.dirtyKids; p = p.nativeParent() {
+		p.dirtyKids = true
+	}
+}
+
+// markContent marks n dirty for content-only updates (such as text content)
+// without marking its style, props or event mask dirty.
+func (t *Tree) markContent(n *node) {
+	t.changed = true
+	for n != nil && n.kind == 0 {
+		n = n.parent
+	}
+	if n == nil {
+		return
+	}
+	n.dirty = true
 	for p := n.nativeParent(); p != nil && !p.dirtyKids; p = p.nativeParent() {
 		p.dirtyKids = true
 	}
@@ -1286,6 +1316,17 @@ func (t *Tree) mark(n *node) {
 // commit resolves it and sends what changed.
 func (t *Tree) markResolve(n *node) {
 	t.mark(n)
+	t.markGroups(n)
+	n.unresolved = true
+	for p := n.parent; p != nil && !p.resolveKids; p = p.parent {
+		p.resolveKids = true
+	}
+}
+
+// markTextResolve records that text node n's content changed without
+// changing its style, props or events.
+func (t *Tree) markTextResolve(n *node) {
+	t.markContent(n)
 	t.markGroups(n)
 	n.unresolved = true
 	for p := n.parent; p != nil && !p.resolveKids; p = p.parent {
@@ -1616,6 +1657,9 @@ func (t *Tree) finishRestyle(n *node, z int, sticky bool, lines int, overflow El
 		t.framesMoved = true
 	}
 	if z2, sticky2 := n.stackRank(); z2 != z || sticky2 != sticky {
+		if z2 != 0 || sticky2 {
+			t.hasStacked = true
+		}
 		if parent := n.nativeParent(); parent != nil {
 			t.reorder(parent)
 		}
@@ -2104,28 +2148,28 @@ func (t *Tree) mountView(cx *Scope, parent *node, v View) {
 	if v.Invalid != nil {
 		t.bindBool(cx, n, v.Invalid, &n.ownProps().Invalid)
 	}
-	if v.HitSlopFunc != nil {
+	if hitSlop := v.HitSlopFunc; hitSlop != nil {
 		p := n.ownProps()
 		cx.renderEffect(func() {
-			if e := v.HitSlopFunc(); e != p.HitSlop {
+			if e := hitSlop(); e != p.HitSlop {
 				p.HitSlop = e
 				t.touch(n)
 			}
 		})
 	}
-	if v.AccessibilityLevel != nil {
+	if level := v.AccessibilityLevel; level != nil {
 		p := n.ownProps()
 		cx.renderEffect(func() {
-			if l := v.AccessibilityLevel(); l != p.Level {
+			if l := level(); l != p.Level {
 				p.Level = l
 				t.touch(n)
 			}
 		})
 	}
-	if v.AccessibilityPosition != nil {
+	if pos := v.AccessibilityPosition; pos != nil {
 		p := n.ownProps()
 		cx.renderEffect(func() {
-			if at := v.AccessibilityPosition(); at != p.Position {
+			if at := pos(); at != p.Position {
 				p.Position = at
 				t.touch(n)
 			}
@@ -2135,11 +2179,12 @@ func (t *Tree) mountView(cx *Scope, parent *node, v View) {
 		n.ownProps().Href = href
 	}
 	if v.Web.HrefFunc != nil {
-		t.bindAccessibilityText(cx, n, &n.ownProps().Href, func() string { return v.Web.href(n.owner) })
+		web := v.Web
+		t.bindAccessibilityText(cx, n, &n.ownProps().Href, func() string { return web.href(n.owner) })
 	}
-	if v.PartStates != nil {
+	if partStates := v.PartStates; partStates != nil {
 		cx.renderEffect(func() {
-			t.partStates(n, v.PartStates())
+			t.partStates(n, partStates())
 			if t.restyle(n) {
 				t.markLayout(n)
 			}
@@ -2223,10 +2268,10 @@ func (t *Tree) mountText(cx *Scope, parent *node, v Text) {
 		Selectable: v.Selectable, PointerEvents: v.PointerEvents})
 	n.ownPointer = v.PointerEvents
 	t.bindAccessibility(cx, n, a11y{labelFunc: v.LabelFunc, hintFunc: v.HintFunc})
-	if v.AccessibilityLevel != nil {
+	if levelFn := v.AccessibilityLevel; levelFn != nil {
 		p := n.ownProps()
 		cx.renderEffect(func() {
-			if level := v.AccessibilityLevel(); level != p.Level {
+			if level := levelFn(); level != p.Level {
 				p.Level = level
 				t.touch(n)
 			}
@@ -2248,6 +2293,7 @@ func (t *Tree) mountText(cx *Scope, parent *node, v Text) {
 			t.mount(cx, w, sp.Attachment)
 			n.text.spans = append(n.text.spans, spanNode{content: sp.Content, copyItem: driver.CloneClipboardItem(sp.CopyItem), attach: w})
 			n.text.attachments++
+			t.hasAttachments = true
 		} else {
 			style, cls := t.spanStyle(n, sp.Class, sp.Style)
 			n.text.spans = append(n.text.spans, spanNode{content: sp.Content, style: style, press: sp.OnPress, long: sp.OnLongPress, cls: cls})
@@ -2281,9 +2327,9 @@ func (t *Tree) mountText(cx *Scope, parent *node, v Text) {
 		}
 	}
 	t.followSpanClasses(n)
-	if v.SpansFunc != nil {
+	if spansFn := v.SpansFunc; spansFn != nil {
 		cx.renderEffect(func() {
-			spans := v.SpansFunc()
+			spans := spansFn()
 			for i, sp := range spans {
 				if sp.StyleFunc != nil {
 					spans[i].Style = sp.Style.Merge(sp.StyleFunc())
@@ -2366,6 +2412,9 @@ func (t *Tree) mountText(cx *Scope, parent *node, v Text) {
 				}
 			}
 			n.text.attachments = k
+			if k > 0 {
+				t.hasAttachments = true
+			}
 			if moved {
 				n.children = slices.DeleteFunc(n.children, func(c *node) bool { return c.deleted })
 				t.childrenChanged(n)
@@ -2375,12 +2424,12 @@ func (t *Tree) mountText(cx *Scope, parent *node, v Text) {
 			t.markResolve(n)
 		})
 	}
-	if v.ContentFunc != nil {
+	if contentFn := v.ContentFunc; contentFn != nil {
 		cx.renderEffect(func() {
-			if s := v.ContentFunc(); s != n.text.content || n.text.prepared == nil {
+			if s := contentFn(); s != n.text.content || n.text.prepared == nil {
 				n.text.content = s
 				n.text.stale = true
-				t.markResolve(n) // which lays it out unless it measures as before
+				t.markTextResolve(n) // which lays it out unless it measures as before
 			}
 		})
 	}
@@ -3364,7 +3413,22 @@ func outOfFlow(n *node) {
 // and those of its regions, without the overlays and modals it hoists.
 func (n *node) flatChildren() []*node {
 	if n.flat == nil {
-		n.flat = appendNative(make([]*node, 0, len(n.children)), n.children)
+		if len(n.children) == 0 {
+			return nil
+		}
+		plain := true
+		for _, c := range n.children {
+			if c.kind == 0 || c.headerView || c.inputBar ||
+				(c.nodeExtra != &zeroExtra && (c.hoist != nil || c.attach != nil || c.accessory != nil || c.pip != nil)) {
+				plain = false
+				break
+			}
+		}
+		if plain {
+			n.flat = n.children
+		} else {
+			n.flat = appendNative(make([]*node, 0, len(n.children)), n.children)
+		}
 	}
 	return n.flat
 }
@@ -3384,9 +3448,16 @@ func appendNative(out []*node, children []*node) []*node {
 // nativeChildren returns n's native children: the views it lays out, a
 // text's attachments, a multiline input's scrollbar host, then the overlays and modals it hosts, last on top.
 func (n *node) nativeChildren() []*node {
+	return n.nativeChildrenWith(true)
+}
+
+func (n *node) nativeChildrenWith(mayStack bool) []*node {
 	attached := n.text != nil && n.text.attachments > 0
 	inputBar := n.input != nil && n.input.barHost != nil && !n.input.barHost.deleted
-	flat := stacked(n.flatChildren())
+	flat := n.flatChildren()
+	if mayStack {
+		flat = stacked(flat)
+	}
 	if len(n.hosted) == 0 && !attached && !inputBar {
 		return flat
 	}
@@ -3419,11 +3490,18 @@ func (n *node) stackRank() (int, bool) {
 // stack ranks, the order they came in among equals. It returns kids
 // itself when that is their order.
 func stacked(kids []*node) []*node {
+	if len(kids) <= 1 {
+		return kids
+	}
 	sorted := true
-	for i := 1; i < len(kids) && sorted; i++ {
-		a, as := kids[i-1].stackRank()
+	a, as := kids[0].stackRank()
+	for i := 1; i < len(kids); i++ {
 		b, bs := kids[i].stackRank()
-		sorted = a < b || a == b && (!as || bs)
+		if !(a < b || a == b && (!as || bs)) {
+			sorted = false
+			break
+		}
+		a, as = b, bs
 	}
 	if sorted {
 		return kids

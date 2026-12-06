@@ -27,7 +27,7 @@ func audioItems(b *driver.MountBatch) []driver.MountItem {
 func audioCommands(b *driver.MountBatch) []string {
 	var out []string
 	for _, it := range audioItems(b) {
-		out = append(out, fmt.Sprintf("%d %s", it.Count, it.Audio.Command))
+		out = append(out, fmt.Sprintf("%d %s", it.Count, it.Audio().Command))
 	}
 	return out
 }
@@ -61,7 +61,7 @@ func TestSoundsLoadOnceAndPlay(t *testing.T) {
 	if len(items) != 1 {
 		t.Fatalf("one load for two of one source, got %d items", len(items))
 	}
-	req := items[0].Audio
+	req := items[0].Audio()
 	if req.Command != driver.AudioLoad || req.Source.URI != "asset:sounds/click.wav" || req.MaxBytes != 8<<20 || req.MaxDuration != 5*time.Second {
 		t.Fatalf("load = %+v", req)
 	}
@@ -97,10 +97,10 @@ func TestSoundsLoadOnceAndPlay(t *testing.T) {
 	sounds[2].Play(SoundVoice{Pan: float32(math.Inf(1))})
 	var voices []SoundVoice
 	for _, it := range audioItems(h.commit()) {
-		if it.Count != id || it.Audio.Command != driver.AudioPlay || it.Audio.Playback != 0 {
-			t.Fatalf("play = %d %v", it.Count, it.Audio.Command)
+		if it.Count != id || it.Audio().Command != driver.AudioPlay || it.Audio().Playback != 0 {
+			t.Fatalf("play = %d %v", it.Count, it.Audio().Command)
 		}
-		voices = append(voices, SoundVoice{Volume: it.Audio.Volume, Rate: it.Audio.Rate, Pan: it.Audio.Pan, Loop: it.Audio.Loop})
+		voices = append(voices, SoundVoice{Volume: it.Audio().Volume, Rate: it.Audio().Rate, Pan: it.Audio().Pan, Loop: it.Audio().Loop})
 	}
 	want := []SoundVoice{
 		{Volume: 1, Rate: 1, Pan: 0},
@@ -135,7 +135,7 @@ func TestSoundsLoadOnceAndPlay(t *testing.T) {
 	// A late report finds no one, and a new load decodes again.
 	reportAudio(h, id, driver.AudioEvent{Phase: driver.AudioLoaded, Duration: time.Second})
 	load(AudioSource{URI: "asset:sounds/click.wav"})
-	if items := audioItems(h.commit()); len(items) != 1 || items[0].Count == id || items[0].Audio.Command != driver.AudioLoad {
+	if items := audioItems(h.commit()); len(items) != 1 || items[0].Count == id || items[0].Audio().Command != driver.AudioLoad {
 		t.Fatalf("load again: %v", items)
 	}
 }
@@ -148,7 +148,7 @@ func TestSoundBytesShareByDigest(t *testing.T) {
 	cx.LoadSound(AudioSource{Data: slices.Clone(wav)}, nil)
 	cx.LoadSound(AudioSource{Data: append(slices.Clone(wav), 0)}, nil)
 	items := audioItems(h.commit())
-	if len(items) != 2 || string(items[0].Audio.Source.Data) != string(wav) {
+	if len(items) != 2 || string(items[0].Audio().Source.Data) != string(wav) {
 		t.Fatalf("loads %v", audioCommands(&driver.MountBatch{Items: items}))
 	}
 }
@@ -309,7 +309,7 @@ func TestRestrictedSoundLimitsKeepTheirOwnQuota(t *testing.T) {
 		long = s
 	})
 	first := audioItems(h.commit())[0]
-	if got := first.Audio; got.MaxBytes != limits.MaxEncodedBytes || got.MaxDuration != limits.MaxDuration || got.MaxDecodedBytes != limits.MaxDecodedBytes {
+	if got := first.Audio(); got.MaxBytes != limits.MaxEncodedBytes || got.MaxDuration != limits.MaxDuration || got.MaxDecodedBytes != limits.MaxDecodedBytes {
 		t.Fatalf("Go sound load = %+v", got)
 	}
 	reportAudio(h, first.Count, driver.AudioEvent{Phase: driver.AudioLoaded, Duration: 20 * time.Second, Bytes: 20 << 20})
@@ -317,14 +317,14 @@ func TestRestrictedSoundLimitsKeepTheirOwnQuota(t *testing.T) {
 		t.Fatal("the Go app's longer sound did not load")
 	}
 	long.Play(SoundVoice{})
-	if got := audioItems(h.commit())[0].Audio; got.MaxPlaybacks != limits.MaxPlaybacks || got.Restricted {
+	if got := audioItems(h.commit())[0].Audio(); got.MaxPlaybacks != limits.MaxPlaybacks || got.Restricted {
 		t.Fatalf("Go sound play = %+v", got)
 	}
 
 	var err error
 	restricted.LoadSound(src, func(_ *Sound, e error) { err = e })
 	second := audioItems(h.commit())[0]
-	if got := second.Audio; second.Count == first.Count || got.MaxBytes != driver.MaxSoundBytes ||
+	if got := second.Audio(); second.Count == first.Count || got.MaxBytes != driver.MaxSoundBytes ||
 		got.MaxDuration != driver.MaxSoundDuration || got.MaxDecodedBytes != driver.MaxDecodedBytes {
 		t.Fatalf("restricted sound load = %+v", second)
 	}
@@ -399,10 +399,10 @@ func TestPlayerFollowsThePlatform(t *testing.T) {
 	}
 	p.Play(func(err error) { log = append(log, fmt.Sprint("played ", err)) })
 	items := audioItems(h.commit())
-	if len(items) != 2 || items[0].Audio.Command != driver.AudioOpen || items[1].Audio.Command != driver.AudioResume {
+	if len(items) != 2 || items[0].Audio().Command != driver.AudioOpen || items[1].Audio().Command != driver.AudioResume {
 		t.Fatalf("play = %v", audioCommands(&driver.MountBatch{Items: items}))
 	}
-	open, id := items[0].Audio, items[0].Count
+	open, id := items[0].Audio(), items[0].Count
 	if open.Source.URI != "https://example.com/voice.m4a" || open.Volume != 0.5 || open.Rate != 1 || open.Position != 2*time.Second ||
 		open.Session != AudioSessionPlayback || open.ProgressInterval != 250*time.Millisecond {
 		t.Fatalf("open = %+v", open)
@@ -431,7 +431,7 @@ func TestPlayerFollowsThePlatform(t *testing.T) {
 	// A seek takes the position at once; a report from before it is dropped, and the first after it may go back.
 	log = nil
 	p.Seek(time.Second)
-	if got := audioItems(h.commit()); len(got) != 1 || got[0].Audio.Command != driver.AudioSeek || got[0].Audio.Position != time.Second {
+	if got := audioItems(h.commit()); len(got) != 1 || got[0].Audio().Command != driver.AudioSeek || got[0].Audio().Position != time.Second {
 		t.Fatalf("seek = %v", got)
 	}
 	if p.Position() != time.Second {
@@ -516,7 +516,7 @@ func TestPlayerPreloadsAndPauses(t *testing.T) {
 	p.Preload()
 	items := audioItems(h.commit())
 	if got := audioCommands(&driver.MountBatch{Items: items}); len(got) != 2 || !strings.HasSuffix(got[1], "preload") ||
-		items[0].Audio.ProgressInterval != 16*time.Millisecond {
+		items[0].Audio().ProgressInterval != 16*time.Millisecond {
 		t.Fatalf("preload: %v", got)
 	}
 	id := items[0].Count
@@ -656,7 +656,7 @@ func TestExplicitScopeOwnsAudioPlayerAndSound(t *testing.T) {
 	}
 	var playerID, soundID uint32
 	for _, it := range items {
-		switch it.Audio.Command {
+		switch it.Audio().Command {
 		case driver.AudioOpen:
 			playerID = it.Count
 		case driver.AudioLoad:

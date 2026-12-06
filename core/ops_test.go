@@ -123,7 +123,7 @@ func TestElementInputReadsConfigurationFunctionsOnEachSet(t *testing.T) {
 		configs := map[NodeID]*driver.InputConfig{}
 		for _, item := range batch.Items {
 			if item.Kind == driver.ItemInput {
-				configs[item.ID] = item.Input
+				configs[item.ID] = item.Input()
 			}
 		}
 		for _, name := range []string{"element", "mounted"} {

@@ -96,7 +96,7 @@ func runEngineFault(t *testing.T, mode string) {
 		// Attach a second real surface before the fault, and leave another attachment queued behind a failing message during that pass. The shared graph must never commit again on either platform.
 		attached = &recorder{}
 		p.wait(t, "the second surface to open", func() bool { return len(p.items(driver.ItemOpenSurface)) > 0 })
-		cfg := p.items(driver.ItemOpenSurface)[0].Surface
+		cfg := p.items(driver.ItemOpenSurface)[0].Surface()
 		second := e.Attach(cfg.ID, attached)
 		second.Resize(driver.Size{Width: 200, Height: 100}, driver.Geometry{})
 		attached.wait(t, "the second surface to commit", func() bool { return len(attached.texts()) > 0 })
@@ -183,6 +183,6 @@ func waitFault(t *testing.T, done <-chan struct{}) {
 
 func surfaceDestroyed(p *recorder) bool {
 	return slices.ContainsFunc(p.items(driver.ItemWindow), func(it driver.MountItem) bool {
-		return it.Window.Action == driver.WindowDestroy
+		return it.Window().Action == driver.WindowDestroy
 	})
 }

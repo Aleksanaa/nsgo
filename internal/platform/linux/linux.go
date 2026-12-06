@@ -1038,11 +1038,11 @@ func (w *window) chromeItem(it *driver.MountItem) {
 	case driver.ItemTitle:
 		gtkWindowSetTitle(w.win, cstr(it.Value))
 	case driver.ItemWindow:
-		if it.Window != nil {
-			w.windowCommand(it.Window)
+		if it.Window() != nil {
+			w.windowCommand(it.Window())
 		}
 	case driver.ItemMenu:
-		w.setMenu(it.Menu)
+		w.setMenu(it.Menu())
 	}
 }
 
@@ -1218,10 +1218,10 @@ func (w *window) apply(b *driver.MountBatch) {
 			w.setPointerLock(it)
 			continue
 		case driver.ItemAnimation:
-			w.animations(it.Animation)
+			w.animations(it.Animation())
 			continue
 		case driver.ItemAlert:
-			w.showAlert(it.Alert)
+			w.showAlert(it.Alert())
 			continue
 		case driver.ItemDismissKeyboard:
 			focus = append(focus, focusChange{})
@@ -1239,12 +1239,12 @@ func (w *window) apply(b *driver.MountBatch) {
 			go w.diskSpace(it.Value, it.Count)
 			continue
 		case driver.ItemSetClipboardImage:
-			if data, ok := it.Data.([]byte); ok {
+			if data, ok := it.Data().([]byte); ok {
 				setClipboardImage(data)
 			}
 			continue
 		case driver.ItemSetClipboardFiles:
-			paths, _ := it.Data.([]string)
+			paths, _ := it.Data().([]string)
 			err := setClipboardFiles(paths)
 			if it.Count != 0 {
 				w.engine.Dispatch(driver.Event{Kind: driver.EventClipboard, Count: it.Count, Data: driver.ClipboardResult{Err: err}})
@@ -1260,38 +1260,38 @@ func (w *window) apply(b *driver.MountBatch) {
 			w.engine.Dispatch(driver.NoBiometric(it))
 			continue
 		case driver.ItemAuthSession:
-			w.authSession(it.Count, *it.Auth)
+			w.authSession(it.Count, *it.Auth())
 			continue
 		case driver.ItemSpeak:
-			speechd.Handle(it.Count, *it.Speak, w.engine.Dispatch)
+			speechd.Handle(it.Count, *it.Speak(), w.engine.Dispatch)
 			continue
 		case driver.ItemAudio:
-			w.audioCommand(it.Count, it.Audio)
+			w.audioCommand(it.Count, it.Audio())
 			continue
 		case driver.ItemDiscovery:
 			w.discovery.handle(it, w.engine.Dispatch)
 			continue
 		case driver.ItemWebCookies:
 			if wh := webViews.Load(); wh != nil {
-				wh.cookies(w, it.Count, *it.Cookies)
+				wh.cookies(w, it.Count, *it.Cookies())
 			}
 			continue
 		case driver.ItemNotificationPermission, driver.ItemShowNotification, driver.ItemCloseNotification, driver.ItemBadge, driver.ItemTaskProgress:
 			w.notify(it)
 			continue
 		case driver.ItemHotKeys:
-			w.applyHotKeys(it.Keys)
+			w.applyHotKeys(it.Keys())
 			continue
 		case driver.ItemPermission:
-			if it.Permission.Name == driver.PermissionNotifications && it.Permission.Command != driver.PermissionOpenSettings && it.Permission.Command != driver.PermissionStopGuide {
+			if it.Permission().Name == driver.PermissionNotifications && it.Permission().Command != driver.PermissionOpenSettings && it.Permission().Command != driver.PermissionStopGuide {
 				w.notificationPermissionGuide(it.Count)
 				continue
 			}
-			w.permission(it.Count, *it.Permission)
+			w.permission(it.Count, *it.Permission())
 			continue
 		case driver.ItemKeepAwake:
-			if it.Awake != nil {
-				w.keepAwake(it.Count, *it.Awake)
+			if it.Awake() != nil {
+				w.keepAwake(it.Count, *it.Awake())
 			}
 			continue
 		case driver.ItemReleaseAwake:
@@ -1306,22 +1306,22 @@ func (w *window) apply(b *driver.MountBatch) {
 			w.checkForUpdates(it.Count, updates.RequestOf(it))
 			continue
 		case driver.ItemInstallPackage:
-			w.installPackage(it.Count, it.Open.Path)
+			w.installPackage(it.Count, it.Open().Path)
 			continue
 		case driver.ItemPickImages:
-			w.pickImages(*it.Pick, it.Count)
+			w.pickImages(*it.Pick(), it.Count)
 			continue
 		case driver.ItemScanCode:
-			w.scanCode(*it.Scan, it.Count)
+			w.scanCode(*it.Scan(), it.Count)
 			continue
 		case driver.ItemTakePhoto:
-			w.takePhoto(*it.Pick, it.Count)
+			w.takePhoto(*it.Pick(), it.Count)
 			continue
 		case driver.ItemPickFiles:
-			w.pickFiles(*it.Files, it.Count)
+			w.pickFiles(*it.Files(), it.Count)
 			continue
 		case driver.ItemPickDirectories:
-			w.pickDirectories(*it.Directories, it.Count)
+			w.pickDirectories(*it.Directories(), it.Count)
 			continue
 		case driver.ItemOpenDirectory:
 			w.openDirectory(it.Value, it.Count)
@@ -1333,62 +1333,62 @@ func (w *window) apply(b *driver.MountBatch) {
 			w.pickScreenColor(it.Count)
 			continue
 		case driver.ItemOpenFile:
-			w.openFile(*it.Open, it.Count)
+			w.openFile(*it.Open(), it.Count)
 			continue
 		case driver.ItemRevealFile:
-			w.revealFile(*it.Open, it.Count)
+			w.revealFile(*it.Open(), it.Count)
 			continue
 		case driver.ItemTrashFile:
-			w.trashFile(*it.Open, it.Count)
+			w.trashFile(*it.Open(), it.Count)
 			continue
 		case driver.ItemQuickLook:
-			w.quickLook(it.QuickLook)
+			w.quickLook(it.QuickLook())
 			continue
 		case driver.ItemCapture:
 			w.capture(it.ID, it.Count)
 			continue
 		case driver.ItemRenderDrawing:
 			if ch := canvases.Load(); ch != nil {
-				ch.renderDrawing(w, it.Count, it.RenderDrawing)
+				ch.renderDrawing(w, it.Count, it.RenderDrawing())
 			} else {
 				w.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoDrawingRenderer})
 			}
 			continue
 		case driver.ItemShare:
-			w.share(*it.Share, it.Count)
+			w.share(*it.Share(), it.Count)
 			continue
 		case driver.ItemRequestReview:
 			// Linux has no in-app store review prompt.
 			continue
 		case driver.ItemSaveFile:
-			w.saveFile(*it.Save, it.Count)
+			w.saveFile(*it.Save(), it.Count)
 			continue
 		case driver.ItemSavePreflightAnswer:
 			w.saves.Answer(*it)
 			continue
 		case driver.ItemPopupMenu:
-			w.popupMenu(it.Menu, it.Point, it.Count)
+			w.popupMenu(it.Menu(), it.Point, it.Count)
 			continue
 		case driver.ItemDockMenu:
-			w.setDockMenu(it.Menu)
+			w.setDockMenu(it.Menu())
 			continue
 		case driver.ItemRecentFile:
 			w.recentFile(it.Value, it.On)
 			continue
 		case driver.ItemTray:
-			w.applyTray(*it.Tray)
+			w.applyTray(*it.Tray())
 			continue
 		case driver.ItemTrayMenu:
 			tr := (*linuxTray)(nil)
-			if it.Tray != nil {
-				tr = w.trays[it.Tray.ID]
+			if it.Tray() != nil {
+				tr = w.trays[it.Tray().ID]
 			}
 			if tr == nil || tr.menuID == 0 {
 				// A host without a DBus menu closes this request here.
 				w.engine.Dispatch(driver.Event{Kind: driver.EventMenuClosed, Count: it.Count})
 				continue
 			}
-			w.trayMenuShown(tr, it.Menu, it.Count)
+			w.trayMenuShown(tr, it.Menu(), it.Count)
 			continue
 		case driver.ItemCursorPoint:
 			p, ok := cursorPoint()
@@ -1401,8 +1401,8 @@ func (w *window) apply(b *driver.MountBatch) {
 			w.launchAtLoginItem(it)
 			continue
 		case driver.ItemOpenSurface:
-			if it.Surface != nil {
-				w.openSurface(*it.Surface)
+			if it.Surface() != nil {
+				w.openSurface(*it.Surface())
 			}
 			continue
 		case driver.ItemAppearance:
@@ -1461,14 +1461,14 @@ func (w *window) apply(b *driver.MountBatch) {
 			continue
 		case driver.ItemKeymap:
 			started := it.HeldKeys && !w.heldKeys
-			w.setKeymap(it.Keys)
+			w.setKeymap(it.Keys())
 			w.heldKeys, w.heldMouse = it.HeldKeys, it.HeldMouseButtons
 			if started {
 				w.updateEnvironment()
 			}
 			continue
 		case driver.ItemTitle, driver.ItemWindow, driver.ItemMenu:
-			if it.Kind == driver.ItemWindow && it.Window != nil && it.Window.Action == driver.WindowDestroy {
+			if it.Kind == driver.ItemWindow && it.Window() != nil && it.Window().Action == driver.WindowDestroy {
 				// Nothing follows the surface's last item.
 				w.requestDestroy()
 				return
@@ -1646,7 +1646,7 @@ func (w *window) apply(b *driver.MountBatch) {
 				cursorDirty = true
 			}
 		case driver.ItemInput:
-			w.configure(v, it.Input)
+			w.configure(v, it.Input())
 			focusSingles = append(focusSingles, v)
 		case driver.ItemInputValue:
 			w.setValue(v, it.Value, it.Count)
@@ -1693,12 +1693,12 @@ func (w *window) apply(b *driver.MountBatch) {
 			}
 		case driver.ItemScrollConfig:
 			oldCfg := v.scroll
-			old, inset := scrollbar.RestInset(&v.scroll, v.refreshing), scrollbar.RestInset(it.Scroll, v.refreshing)
+			old, inset := scrollbar.RestInset(&v.scroll, v.refreshing), scrollbar.RestInset(it.Scroll(), v.refreshing)
 			to := v.offset
 			if old != inset {
 				to = scrollbar.KeepStart(old, inset, to)
 			}
-			v.scroll = *it.Scroll
+			v.scroll = *it.Scroll()
 			w.configureScrollZoom(v, &oldCfg)
 			if to != v.offset {
 				w.moveOffset(v, to)
@@ -1712,14 +1712,14 @@ func (w *window) apply(b *driver.MountBatch) {
 		case driver.ItemFocus, driver.ItemBlur:
 			focus = append(focus, focusChange{v, it.Kind == driver.ItemFocus})
 		case driver.ItemImage:
-			if w.setImage(v, it.Image) {
+			if w.setImage(v, it.Image()) {
 				loads = append(loads, v)
 			}
 			w.changed(v)
 		case driver.ItemModal:
 			// A modal is a view: it shows without a separate window, and
 			// comes in as it is first inserted (present).
-			v.modal = it.Modal.Animation
+			v.modal = it.Modal().Animation
 		case driver.ItemCanvas:
 			if ch := canvases.Load(); ch != nil {
 				ch.setCanvas(w, v, it.Drawing)
@@ -1728,10 +1728,10 @@ func (w *window) apply(b *driver.MountBatch) {
 			}
 		case driver.ItemShader:
 			if sh := shaders.Load(); sh != nil {
-				if v.kind == driver.KindShader && it.Shader != nil && it.Shader.Role == driver.ShaderFill {
-					sh.setShader(w, v, it.Shader)
+				if v.kind == driver.KindShader && it.Shader() != nil && it.Shader().Role == driver.ShaderFill {
+					sh.setShader(w, v, it.Shader())
 				} else {
-					sh.setEffect(w, v, it.Shader)
+					sh.setEffect(w, v, it.Shader())
 				}
 			}
 		case driver.ItemShaderTransition:
@@ -1745,19 +1745,19 @@ func (w *window) apply(b *driver.MountBatch) {
 				}
 			}
 		case driver.ItemGPU:
-			if it.GPU != nil {
+			if it.GPU() != nil {
 				if g := gpus.Load(); g != nil {
-					g.set(w, v, *it.GPU)
+					g.set(w, v, *it.GPU())
 				}
 			}
 		case driver.ItemWeb:
 			if wh := webViews.Load(); wh != nil {
-				wh.configure(w, v, it.Web)
+				wh.configure(w, v, it.Web())
 			}
 		case driver.ItemWebCommand:
-			data := it.Data
+			data := it.Data()
 			if it.WebCommand == driver.WebSnapshotPage {
-				opts, _ := it.Data.(*driver.WebSnapshot)
+				opts, _ := it.Data().(*driver.WebSnapshot)
 				data = &webSnapshotRequest{count: it.Count, opts: opts}
 			}
 			if wh := webViews.Load(); wh != nil {
@@ -1765,7 +1765,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			}
 		case driver.ItemVideo:
 			if vh := videos.Load(); vh != nil {
-				vh.configure(w, v, it.Video)
+				vh.configure(w, v, it.Video())
 			}
 		case driver.ItemVideoSeek:
 			if vh := videos.Load(); vh != nil {
@@ -1773,18 +1773,18 @@ func (w *window) apply(b *driver.MountBatch) {
 			}
 		case driver.ItemNative:
 			if nh := natives.Load(); nh != nil {
-				nh.configure(w, v, it.Native)
+				nh.configure(w, v, it.Native())
 			}
 		case driver.ItemNativeCommand:
 			if nh := natives.Load(); nh != nil {
-				nh.command(v, it.Value, it.Data)
+				nh.command(v, it.Value, it.Data())
 			}
 		case driver.ItemScrollBy:
 			v.applied++
 			w.scrollBy(v, it.Point)
 			pointerTargetsDirty, cursorDirty, inputRegionDirty = true, true, true
 		case driver.ItemStickyCells:
-			w.setSticky(v, it.Sticky)
+			w.setSticky(v, it.Sticky())
 			pointerTargetsDirty, cursorDirty, inputRegionDirty = true, true, true
 		case driver.ItemScrollTo:
 			if v.kind == driver.KindInput {
@@ -1801,7 +1801,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			}
 			pointerTargetsDirty, cursorDirty, inputRegionDirty = true, true, true
 		case driver.ItemZoomTo:
-			w.zoomTo(v, it.Zoom, it.Animated)
+			w.zoomTo(v, it.Zoom(), it.Animated)
 			pointerTargetsDirty, cursorDirty, inputRegionDirty = true, true, true
 		}
 	}

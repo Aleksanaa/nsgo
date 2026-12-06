@@ -58,7 +58,7 @@ func TestMounterTabBarOpsSizesAndSelection(t *testing.T) {
 			{Kind: driver.ItemFrame, ID: 1, Frame: driver.Bounds{Size: driver.Size{Width: 390, Height: 844}}},
 			{Kind: driver.ItemCreate, ID: 2, View: driver.KindNative},
 			{Kind: driver.ItemInsert, ID: 2, Parent: 1},
-			{Kind: driver.ItemNative, ID: 2, Native: &driver.NativeConfig{
+			{Kind: driver.ItemNative, ID: 2, Payload: &driver.NativeConfig{
 				Component: driver.TabBarComponent,
 				Props: map[string]any{
 					"items": []any{

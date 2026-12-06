@@ -416,6 +416,40 @@ type cellOccupancyMatrix struct {
 	rowIntervals, columnIntervals []trackIntervals
 }
 
+func acquireCellOccupancyMatrix(columns, rows trackCounts) *cellOccupancyMatrix {
+	m := gridMatrixPool.Get().(*cellOccupancyMatrix)
+	m.columns = columns
+	m.rows = rows
+	rlen, clen := rows.len(), columns.len()
+	if cap(m.rowIntervals) < rlen {
+		m.rowIntervals = make([]trackIntervals, rlen)
+	} else {
+		m.rowIntervals = m.rowIntervals[:rlen]
+	}
+	if cap(m.columnIntervals) < clen {
+		m.columnIntervals = make([]trackIntervals, clen)
+	} else {
+		m.columnIntervals = m.columnIntervals[:clen]
+	}
+	return m
+}
+
+func releaseCellOccupancyMatrix(m *cellOccupancyMatrix) {
+	for i := range m.rowIntervals {
+		t := &m.rowIntervals[i]
+		t.intervals = t.intervals[:0]
+		t.cursor = 0
+		t.hasCursor = false
+	}
+	for i := range m.columnIntervals {
+		t := &m.columnIntervals[i]
+		t.intervals = t.intervals[:0]
+		t.cursor = 0
+		t.hasCursor = false
+	}
+	gridMatrixPool.Put(m)
+}
+
 func newCellOccupancyMatrix(columns, rows trackCounts) *cellOccupancyMatrix {
 	return &cellOccupancyMatrix{
 		columns:         columns,

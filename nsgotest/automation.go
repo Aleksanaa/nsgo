@@ -237,8 +237,8 @@ func (f *followed) Batch(b *driver.MountBatch) {
 	closed := f.closed
 	if !closed {
 		for _, it := range b.Items {
-			if it.Kind == driver.ItemOpenSurface && it.Surface != nil {
-				if it.Surface.Kind != driver.SurfaceScene {
+			if it.Kind == driver.ItemOpenSurface && it.Surface() != nil {
+				if it.Surface().Kind != driver.SurfaceScene {
 					f.opensSurfaces = true
 					if f.key.id == 0 && !f.hasWinID && g.ownZero == nil {
 						f.winID, f.hasWinID, f.own = 0, true, true
@@ -246,8 +246,8 @@ func (f *followed) Batch(b *driver.MountBatch) {
 						g.byWindow[0] = f
 					}
 				}
-				o := g.follow(surfaceKey{graph: f.key.graph, id: it.Surface.ID})
-				o.opened, o.kind, o.title = true, it.Surface.Kind, it.Surface.Title
+				o := g.follow(surfaceKey{graph: f.key.graph, id: it.Surface().ID})
+				o.opened, o.kind, o.title = true, it.Surface().Kind, it.Surface().Title
 			}
 			if it.Kind == driver.ItemDockMenu {
 				g.dock = f

@@ -168,7 +168,7 @@ func TestOffscreenImageScopeDisposalAndImageView(t *testing.T) {
 	var sent *driver.ImageConfig
 	for _, it := range batch.Items {
 		if it.Kind == driver.ItemImage && it.ID == imgNode.id {
-			sent = it.Image
+			sent = it.Image()
 		}
 	}
 	if sent == nil || sent.Source.Offscreen == nil || !sent.Placeholder.Empty() {

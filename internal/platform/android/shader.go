@@ -79,27 +79,27 @@ func (s *surface) trackShaders(tv *treeView, b *driver.MountBatch) ([]shaderItem
 			continue
 		case driver.ItemShader:
 			delete(retry, it.ID)
-			if it.Shader == nil {
+			if it.Shader() == nil {
 				s.drawWith(tv, it.ID, nil)
 				continue
 			}
 		default:
 			continue
 		}
-		p := s.programs[it.Shader.Program]
+		p := s.programs[it.Shader().Program]
 		if p == nil {
-			p = translate(it.Shader.Program)
-			p.key = it.Shader.Program
+			p = translate(it.Shader().Program)
+			p.key = it.Shader().Program
 			s.nextProgram++
 			p.id = s.nextProgram
 			if s.programs == nil {
 				s.programs = map[*driver.ShaderProgram]*glProgram{}
 			}
-			s.programs[it.Shader.Program] = p
+			s.programs[it.Shader().Program] = p
 		}
 		s.drawWith(tv, it.ID, p)
 		// The core sends the same copy while the version stays, which Java has.
-		pixels, held, left, deferred := shaderPixels(it.Shader.Images, tv.shaderPixels[it.ID], budget)
+		pixels, held, left, deferred := shaderPixels(it.Shader().Images, tv.shaderPixels[it.ID], budget)
 		budget = left
 		if tv.shaderPixels == nil {
 			tv.shaderPixels = map[driver.NodeID][]*image.RGBA{}

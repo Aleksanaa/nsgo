@@ -255,9 +255,9 @@ func (*window) EnableWebView() {
 			v.web.configure(c)
 		},
 		command: func(v *view, it *driver.MountItem) {
-			data := it.Data
+			data := it.Data()
 			if it.WebCommand == driver.WebSnapshotPage {
-				opts, _ := it.Data.(*driver.WebSnapshot)
+				opts, _ := it.Data().(*driver.WebSnapshot)
 				if v.web == nil || opts == nil {
 					v.window.engine.Dispatch(driver.CaptureResult(it.Count, nil, errors.New("windows: the view shows no web page")))
 					return

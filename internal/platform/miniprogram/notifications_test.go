@@ -19,7 +19,7 @@ func TestMiniProgramNotificationsUnavailable(t *testing.T) {
 		t.Fatalf("permission = %+v", perm)
 	}
 	n := driver.Notification{ID: "mp", Title: "Reminder", At: time.Date(2026, 6, 1, 9, 0, 0, 0, time.UTC), Repeat: driver.NotificationDaily}
-	show := driver.NoNotification(&driver.MountItem{Kind: driver.ItemShowNotification, Count: 2, Notification: &n})
+	show := driver.NoNotification(&driver.MountItem{Kind: driver.ItemShowNotification, Count: 2, Payload: &n})
 	if show.Kind != driver.EventNotification || show.Finished {
 		t.Fatalf("show = %+v", show)
 	}

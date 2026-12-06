@@ -14,21 +14,21 @@ func TestSoundVoicesHoldTheEnginesPlaybackLimit(t *testing.T) {
 	play := func(surface uint32, limit int, restricted bool) []uint32 {
 		playback++
 		b := &driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemText}, {Kind: driver.ItemAudio, Count: 1,
-			Audio: &driver.AudioRequest{Command: driver.AudioPlay, Playback: playback, MaxPlaybacks: limit, Restricted: restricted}}}}
+			Payload: &driver.AudioRequest{Command: driver.AudioPlay, Playback: playback, MaxPlaybacks: limit, Restricted: restricted}}}}
 		out := s.limit(surface, b)
-		if len(b.Items) != 2 || b.Items[1].Audio.Command != driver.AudioPlay {
+		if len(b.Items) != 2 || b.Items[1].Audio().Command != driver.AudioPlay {
 			t.Fatal("limit changed the batch it was given")
 		}
 		last := out.Items[len(out.Items)-1]
-		if out.Items[0].Kind != driver.ItemText || last.Audio.Command != driver.AudioPlay || last.Audio.Playback != playback {
+		if out.Items[0].Kind != driver.ItemText || last.Audio().Command != driver.AudioPlay || last.Audio().Playback != playback {
 			t.Fatalf("limit reordered the batch: %+v", out.Items)
 		}
 		var stopped []uint32
 		for _, it := range out.Items[1 : len(out.Items)-1] {
-			if it.Kind != driver.ItemAudio || it.Count != 1 || it.Audio.Command != driver.AudioPlaybackStop {
+			if it.Kind != driver.ItemAudio || it.Count != 1 || it.Audio().Command != driver.AudioPlaybackStop {
 				t.Fatalf("limit added %+v", it)
 			}
-			stopped = append(stopped, it.Audio.Playback)
+			stopped = append(stopped, it.Audio().Playback)
 		}
 		if stopped == nil && out != b {
 			t.Fatal("a batch without stops was copied")
@@ -55,7 +55,7 @@ func TestSoundVoicesHoldTheEnginesPlaybackLimit(t *testing.T) {
 		t.Fatalf("a play after an end stopped %v", stopped)
 	}
 	// Restricted playbacks stay within the default cap among themselves.
-	s.limit(0, &driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemAudio, Count: 1, Audio: &driver.AudioRequest{Command: driver.AudioStop}}}})
+	s.limit(0, &driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemAudio, Count: 1, Payload: &driver.AudioRequest{Command: driver.AudioStop}}}})
 	for range driver.MaxSoundVoices {
 		play(0, 0, true)
 	}

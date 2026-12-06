@@ -73,7 +73,7 @@ func TestScreenTapsFocusFields(t *testing.T) {
 	m.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
 		{Kind: driver.ItemCreate, ID: 1, View: driver.KindInput},
 		frame(1, 0, 0, 200, 40),
-		{Kind: driver.ItemInput, ID: 1, Input: &driver.InputConfig{}},
+		{Kind: driver.ItemInput, ID: 1, Payload: &driver.InputConfig{}},
 	}})
 	in := newScreenInput(m)
 	var tapped []driver.NodeID
@@ -94,7 +94,7 @@ func scrolling(behavior driver.ScrollBehavior) (*mounter, *fakeHost, *screenInpu
 		{Kind: driver.ItemCreate, ID: 2, View: driver.KindView},
 		{Kind: driver.ItemInsert, ID: 2, Parent: 1},
 		frame(1, 0, 0, 375, 600), frame(2, 0, 0, 375, 2000),
-		{Kind: driver.ItemScrollConfig, ID: 1, Scroll: &driver.ScrollConfig{Behavior: behavior}},
+		{Kind: driver.ItemScrollConfig, ID: 1, Payload: &driver.ScrollConfig{Behavior: behavior}},
 		{Kind: driver.ItemScrollContent, ID: 1, Size: driver.Size{Width: 375, Height: 2000}},
 		{Kind: driver.ItemEvents, ID: 1, Events: 1<<driver.EventScroll | 1<<driver.EventScrollDragStart | 1<<driver.EventScrollDragEnd | 1<<driver.EventScrollEnd | 1<<driver.EventRefresh},
 		{Kind: driver.ItemEvents, ID: 2, Events: 1<<driver.EventPress | 1<<driver.EventPressDown | 1<<driver.EventPressUp},
@@ -250,14 +250,14 @@ func TestScreenKeepsTheOffsetWithinShrunkContent(t *testing.T) {
 func TestScreenPullsToRefresh(t *testing.T) {
 	m, h, in := scrolling(driver.ScrollBehavior{})
 	v := m.view(1)
-	m.mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemScrollConfig, ID: 1, Scroll: &driver.ScrollConfig{Refreshable: true}}}})
+	m.mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemScrollConfig, ID: 1, Payload: &driver.ScrollConfig{Refreshable: true}}}})
 	in.touch(driver.GestureBegan, at(1, 100, 100), at(1, 100, 100), 0)
 	in.touch(driver.GestureChanged, at(1, 100, 400), at(1, 100, 400), 500*time.Millisecond)
 	in.touch(driver.GestureEnded, at(1, 100, 400), nil, time.Second)
 	if !slices.Contains(kinds(h.events), driver.EventRefresh) {
 		t.Fatalf("a pull past the top sent no refresh: %v", kinds(h.events))
 	}
-	m.mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemScrollConfig, ID: 1, Scroll: &driver.ScrollConfig{Refreshable: true, Refreshing: true}}}})
+	m.mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemScrollConfig, ID: 1, Payload: &driver.ScrollConfig{Refreshable: true, Refreshing: true}}}})
 	now := settle(in, time.Second)
 	if v.offset.Y != -refreshHold {
 		t.Fatalf("offset while refreshing = %v, want %v", v.offset.Y, -refreshHold)
@@ -266,7 +266,7 @@ func TestScreenPullsToRefresh(t *testing.T) {
 	if !p.animating || !slices.ContainsFunc(r.log, func(s string) bool { return strings.HasPrefix(s, "arc(") }) {
 		t.Fatalf("no turning indicator while refreshing:\n%s", strings.Join(r.log, "\n"))
 	}
-	m.mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemScrollConfig, ID: 1, Scroll: &driver.ScrollConfig{Refreshable: true}}}})
+	m.mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemScrollConfig, ID: 1, Payload: &driver.ScrollConfig{Refreshable: true}}}})
 	settle(in, now)
 	if v.offset.Y != 0 {
 		t.Fatalf("offset after refreshing = %v, want 0", v.offset.Y)
@@ -274,7 +274,7 @@ func TestScreenPullsToRefresh(t *testing.T) {
 
 	// A short pull only springs back.
 	m, h, in = scrolling(driver.ScrollBehavior{})
-	m.mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemScrollConfig, ID: 1, Scroll: &driver.ScrollConfig{Refreshable: true}}}})
+	m.mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemScrollConfig, ID: 1, Payload: &driver.ScrollConfig{Refreshable: true}}}})
 	in.touch(driver.GestureBegan, at(1, 100, 100), at(1, 100, 100), 0)
 	in.touch(driver.GestureChanged, at(1, 100, 160), at(1, 100, 160), 500*time.Millisecond)
 	in.touch(driver.GestureEnded, at(1, 100, 160), nil, time.Second)

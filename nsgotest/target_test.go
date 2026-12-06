@@ -599,7 +599,7 @@ func TestScreenshotMarksFallbackSurface(t *testing.T) {
 func TestTargetAnswersOnlyThePermissionsTheTestAnswers(t *testing.T) {
 	a := Start(t, func(*core.Scope) core.Node { return core.View{} })
 	tg := &target{a: a}
-	camera := driver.MountItem{Kind: driver.ItemPermission, Count: 7, Permission: &driver.PermissionRequest{Command: driver.PermissionAsk, Name: string(core.PermissionCamera)}}
+	camera := driver.MountItem{Kind: driver.ItemPermission, Count: 7, Payload: &driver.PermissionRequest{Command: driver.PermissionAsk, Name: string(core.PermissionCamera)}}
 	notify := driver.MountItem{Kind: driver.ItemNotificationPermission, Count: 8, On: true}
 	var got []driver.Event
 	dispatch := func(ev driver.Event) { got = append(got, ev) }

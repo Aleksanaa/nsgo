@@ -280,7 +280,7 @@ func TestPictureInPictureDurationFuncAndVideoSubtitles(t *testing.T) {
 	}
 	var updated bool
 	for _, it := range b.Items {
-		if it.Kind == driver.ItemPictureInPicture && it.ID == pipRef.n.id && it.PictureInPicture.Duration == 90*time.Second {
+		if it.Kind == driver.ItemPictureInPicture && it.ID == pipRef.n.id && it.PictureInPicture().Duration == 90*time.Second {
 			updated = true
 		}
 	}

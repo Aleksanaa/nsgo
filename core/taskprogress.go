@@ -61,6 +61,6 @@ func (cx *Scope) SetTaskProgress(p TaskProgress) {
 	rt.taskProgress, rt.taskProgressFrom, rt.taskProgressSent = shown, t.id, true
 	next := shown
 	next.Call = taskProgressCalls.Add(1)
-	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemTaskProgress, Progress: &next})
+	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemTaskProgress, Payload: &next})
 	t.changed = true
 }

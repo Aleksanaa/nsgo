@@ -29,7 +29,7 @@ func (s *soundVoices) limit(surface uint32, b *driver.MountBatch) *driver.MountB
 	defer s.mu.Unlock()
 	var out []driver.MountItem // nil until a stop goes in
 	for i, it := range b.Items {
-		if r := it.Audio; it.Kind == driver.ItemAudio && r != nil {
+		if r := it.Audio(); it.Kind == driver.ItemAudio && r != nil {
 			switch r.Command {
 			case driver.AudioPlay:
 				if r.Playback == 0 {
@@ -39,7 +39,7 @@ func (s *soundVoices) limit(surface uint32, b *driver.MountBatch) *driver.MountB
 				for j := s.toStop(r); j >= 0; j = s.toStop(r) {
 					v := s.voices[j]
 					s.voices = slices.Delete(s.voices, j, j+1)
-					stops = append(stops, driver.MountItem{Kind: driver.ItemAudio, Count: v.sound, Audio: &driver.AudioRequest{Command: driver.AudioPlaybackStop, Playback: v.playback}})
+					stops = append(stops, driver.MountItem{Kind: driver.ItemAudio, Count: v.sound, Payload: &driver.AudioRequest{Command: driver.AudioPlaybackStop, Playback: v.playback}})
 				}
 				if len(stops) > 0 && out == nil {
 					out = slices.Clone(b.Items[:i])

@@ -35,7 +35,7 @@ func TestSavePhotoLibraryResults(t *testing.T) {
 					}
 				})
 				it := command(h.commit(), driver.ItemSaveFile)
-				if it == nil || !it.Save.Photo || it.Save.MIME != "image/gif" {
+				if it == nil || !it.Save().Photo || it.Save().MIME != "image/gif" {
 					t.Fatalf("photo request = %+v", it)
 				}
 				if answered {
@@ -104,13 +104,13 @@ func TestSavePhotoNormalizesMIMEAndPathName(t *testing.T) {
 
 	cx.SavePhoto(PhotoSaveOptions{Name: "..", Path: file}, nil)
 	it := command(h.commit(), driver.ItemSaveFile)
-	if it == nil || it.Save.Name != "shot.webp" || it.Save.MIME != "image/webp" {
+	if it == nil || it.Save().Name != "shot.webp" || it.Save().MIME != "image/webp" {
 		t.Fatalf("path save request = %+v, want Name=shot.webp MIME=image/webp", it)
 	}
 
 	cx.SavePhoto(PhotoSaveOptions{Name: "pic.png", MIME: " IMAGE/PNG; charset=binary ", Data: []byte{1}}, nil)
 	it = command(h.commit(), driver.ItemSaveFile)
-	if it == nil || it.Save.MIME != "image/png" {
+	if it == nil || it.Save().MIME != "image/png" {
 		t.Fatalf("normalized MIME request = %+v, want MIME=image/png", it)
 	}
 }

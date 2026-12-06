@@ -100,7 +100,7 @@ var geoClueBus = sync.OnceValue(func() uintptr {
 
 // handleGeoClue serves an ItemSensor. Sessions run on goroutines of their own, as GeoClue's calls block, and answer on the main thread.
 func handleGeoClue(w *window, it *driver.MountItem) {
-	req := *it.Sensor
+	req := *it.Sensor()
 	key := geoClueRunKey{w: w, id: it.Count}
 	if req.Command == driver.SensorStop {
 		geoClueRuns.Lock()

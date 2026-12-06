@@ -35,7 +35,8 @@ type stateExtra struct {
 	// asked are a leaf's answers to the inputs layout asked it since its
 	// cache was last cleared, each once: what every layout above it was
 	// computed from (MeasuresAsBefore).
-	asked []answer
+	asked    []answer
+	askedBuf [4]answer
 }
 
 // State is what layout keeps for a node: its results, its cache and the
@@ -151,6 +152,9 @@ func (s *State) ask(in *layoutInput, out *layoutOutput) {
 		ex.asked = ex.asked[:0]
 		s.askedOver = true
 		return
+	}
+	if ex.asked == nil {
+		ex.asked = ex.askedBuf[:0]
 	}
 	ex.asked = append(ex.asked, answer{*in, *out})
 }

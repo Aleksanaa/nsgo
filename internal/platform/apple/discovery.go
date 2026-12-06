@@ -73,10 +73,10 @@ func loadBonjour() {
 
 // Handle starts or stops the requested DNS-SD operation on the main queue.
 func (d *Discovery) Handle(it *driver.MountItem, dispatch func(driver.Event)) {
-	if it.Discovery == nil {
+	if it.Discovery() == nil {
 		return
 	}
-	id, req := it.Count, *it.Discovery
+	id, req := it.Count, *it.Discovery()
 	d.stop(id)
 	if req.Op == driver.DiscoveryStop {
 		return

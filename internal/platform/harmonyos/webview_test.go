@@ -25,7 +25,7 @@ func TestWebMountSendsFullConfig(t *testing.T) {
 	item := driver.MountItem{
 		Kind: driver.ItemWeb,
 		ID:   4,
-		Web: &driver.WebConfig{
+		Payload: &driver.WebConfig{
 			Source:                          driver.WebSource{Src: "https://example.test/", HTML: "<p>hi</p>", BaseURL: "https://example.test/"},
 			NoJavaScript:                    true,
 			InjectedJavaScriptBeforeContent: "window.before = \"start\";",
@@ -64,8 +64,8 @@ func TestWebMountSendsFullConfig(t *testing.T) {
 		Src:             "https://example.test/",
 		HTML:            "<p>hi</p>",
 		BaseURL:         "https://example.test/",
-		Before:          item.Web.InjectedJavaScriptBeforeContent,
-		After:           item.Web.InjectedJavaScript,
+		Before:          item.Web().InjectedJavaScriptBeforeContent,
+		After:           item.Web().InjectedJavaScript,
 		UserAgent:       "Custom/1.0",
 		UserAgentSuffix: "Suffix/2.0",
 		Headers: []harmonyWebHeader{
@@ -115,7 +115,7 @@ func TestWebMountSendsUpdatedInjectedScripts(t *testing.T) {
 	m.item(&driver.MountBatch{}, &driver.MountItem{
 		Kind: driver.ItemWeb,
 		ID:   9,
-		Web: &driver.WebConfig{
+		Payload: &driver.WebConfig{
 			Source:                          driver.WebSource{Src: "https://example.test/"},
 			InjectedJavaScriptBeforeContent: "window.before = 'v1';",
 			InjectedJavaScript:              "window.after = 'v1';",
@@ -130,7 +130,7 @@ func TestWebMountSendsUpdatedInjectedScripts(t *testing.T) {
 	m.item(&driver.MountBatch{}, &driver.MountItem{
 		Kind: driver.ItemWeb,
 		ID:   9,
-		Web: &driver.WebConfig{
+		Payload: &driver.WebConfig{
 			Source:                          driver.WebSource{Src: "https://example.test/"},
 			InjectedJavaScriptBeforeContent: "window.before = 'v2';",
 			InjectedJavaScript:              "window.after = 'v2';",
@@ -152,8 +152,8 @@ func TestWebCommandSerialization(t *testing.T) {
 		{Kind: driver.ItemWebCommand, ID: 7, WebCommand: driver.WebStopLoading},
 		{Kind: driver.ItemWebCommand, ID: 7, WebCommand: driver.WebPostMessage, Value: "hello"},
 		{Kind: driver.ItemWebCommand, ID: 7, WebCommand: driver.WebInjectJavaScript, Value: "1+1"},
-		{Kind: driver.ItemWebCommand, ID: 7, WebCommand: driver.WebLoad, Data: &loadSrc},
-		{Kind: driver.ItemWebCommand, ID: 7, WebCommand: driver.WebSendInput, Data: &driver.WebInput{Kind: driver.WebInputClick}},
+		{Kind: driver.ItemWebCommand, ID: 7, WebCommand: driver.WebLoad, Payload: &loadSrc},
+		{Kind: driver.ItemWebCommand, ID: 7, WebCommand: driver.WebSendInput, Payload: &driver.WebInput{Kind: driver.WebInputClick}},
 	} {
 		m.item(&driver.MountBatch{}, &it)
 	}

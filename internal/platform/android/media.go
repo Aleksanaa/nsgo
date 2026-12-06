@@ -84,10 +84,10 @@ func (s *surface) trackNatives(surface uint32, b *driver.MountBatch) []nativeIte
 				delete(s.natives, key)
 			}
 		case driver.ItemNative:
-			items = append(items, s.configureNative(key, it.Native))
+			items = append(items, s.configureNative(key, it.Native()))
 		case driver.ItemNativeCommand:
 			if v := s.natives[key]; v != nil && v.component != nil {
-				v.component.Command(it.Value, it.Data)
+				v.component.Command(it.Value, it.Data())
 			}
 		}
 	}

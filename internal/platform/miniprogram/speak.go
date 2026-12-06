@@ -9,10 +9,10 @@ import (
 )
 
 func (s *surface) speak(it *driver.MountItem) {
-	if it.Speak == nil {
+	if it.Speak() == nil {
 		return
 	}
-	handleMiniProgramSpeak(s.bridge, it.Count, *it.Speak, s.engine.Dispatch)
+	handleMiniProgramSpeak(s.bridge, it.Count, *it.Speak(), s.engine.Dispatch)
 }
 
 // handleMiniProgramSpeak bridges ItemSpeak to the runtime's speaker (speak.js):

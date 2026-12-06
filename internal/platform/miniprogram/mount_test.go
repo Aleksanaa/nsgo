@@ -221,7 +221,7 @@ func TestScrollsCountWhatTheyApplied(t *testing.T) {
 		{Kind: driver.ItemInsert, ID: 2, Parent: 1},
 		{Kind: driver.ItemEvents, ID: 1, Events: 1 << driver.EventScroll},
 		{Kind: driver.ItemScrollTo, ID: 1, Point: driver.Point{Y: 100}},
-		{Kind: driver.ItemStickyCells, ID: 1, Sticky: []driver.StickyCell{{Cell: 2, Start: 0, End: 1000}}},
+		{Kind: driver.ItemStickyCells, ID: 1, Payload: []driver.StickyCell{{Cell: 2, Start: 0, End: 1000}}},
 	}})
 	m.scrolled(1, driver.Point{Y: 40})
 	if len(h.events) != 1 || h.events[0].Count != 1 || h.events[0].Point.Y != 40 {
@@ -259,10 +259,10 @@ func TestModalsAreAnimatedInAndBackGoesThroughTheApp(t *testing.T) {
 	m, h := mounted()
 	m.mount(&driver.MountBatch{Items: []driver.MountItem{
 		{Kind: driver.ItemCreate, ID: 4, View: driver.KindModal},
-		{Kind: driver.ItemModal, ID: 4, Modal: &driver.ModalConfig{Animation: driver.ModalFade}},
+		{Kind: driver.ItemModal, ID: 4, Payload: &driver.ModalConfig{Animation: driver.ModalFade}},
 		{Kind: driver.ItemInsert, ID: 4, Parent: 2},
 		{Kind: driver.ItemHistory, Count: 1},
-		{Kind: driver.ItemAlert, Alert: &driver.AlertConfig{Title: "Hi"}},
+		{Kind: driver.ItemAlert, Payload: &driver.AlertConfig{Title: "Hi"}},
 	}})
 	if ka := h.ops("ka"); len(ka) != 1 || !strings.Contains(ka[0], `"opacity":0`) {
 		t.Fatalf("presented = %v", ka)
@@ -322,13 +322,13 @@ func TestPixelImagesSendFramesOutsideTheTree(t *testing.T) {
 	m.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
 		{Kind: driver.ItemCreate, ID: 1, View: driver.KindImage},
 		frame(1, 0, 0, 10, 5),
-		{Kind: driver.ItemImage, ID: 1, Image: &config},
+		{Kind: driver.ItemImage, ID: 1, Payload: &config},
 	}})
 	update := config
 	update.Source = driver.ImageSource{Pixels: second, Version: 1}
 	apply := func(c *driver.ImageConfig) {
 		m.mount(&driver.MountBatch{Items: []driver.MountItem{
-			{Kind: driver.ItemImage, ID: 1, Image: c},
+			{Kind: driver.ItemImage, ID: 1, Payload: c},
 		}})
 	}
 	apply(&update)
@@ -472,7 +472,7 @@ func TestImageSamplingReachesTheImage(t *testing.T) {
 	h := &fakeHost{pixelImages: true}
 	m := newMounter(h)
 	apply := func(c *driver.ImageConfig) {
-		m.mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemImage, ID: 1, Image: c}}})
+		m.mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemImage, ID: 1, Payload: c}}})
 	}
 	m.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
 		{Kind: driver.ItemCreate, ID: 1, View: driver.KindImage},
@@ -558,13 +558,13 @@ func TestTextAndInputsSendLanguageAndKeepAll(t *testing.T) {
 	m.mount(&driver.MountBatch{Items: []driver.MountItem{
 		{Kind: driver.ItemText, ID: 3, Text: &driver.TextContent{Text: at.Text, Layout: l, Spans: at.Spans}},
 		{Kind: driver.ItemCreate, ID: 4, View: driver.KindInput},
-		{Kind: driver.ItemInput, ID: 4, Input: &driver.InputConfig{
+		{Kind: driver.ItemInput, ID: 4, Payload: &driver.InputConfig{
 			Multiline:   true,
 			Placeholder: "안녕하세요",
 			Style:       driver.TextStyle{Font: driver.Font{Size: 14, Weight: 400, Language: "ko-KR"}, Color: driver.RGB(0)},
 		}},
 		{Kind: driver.ItemCreate, ID: 5, View: driver.KindInput},
-		{Kind: driver.ItemInput, ID: 5, Input: &driver.InputConfig{
+		{Kind: driver.ItemInput, ID: 5, Payload: &driver.InputConfig{
 			Placeholder: "直",
 			Style:       driver.TextStyle{Font: driver.Font{Size: 14, Weight: 400, Language: "ja"}, Color: driver.RGB(0)},
 		}},
@@ -585,7 +585,7 @@ func TestTextAndInputsSendLanguageAndKeepAll(t *testing.T) {
 	}
 
 	readonly := &driver.InputConfig{Readonly: true, Placeholder: "copy me"}
-	m.mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemInput, ID: 5, Input: readonly}}})
+	m.mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemInput, ID: 5, Payload: readonly}}})
 	fds = h.ops("fd")
 	if len(fds) < 3 || !strings.Contains(fds[len(fds)-1], `"ro":true`) || strings.Contains(fds[len(fds)-1], `"off":true`) {
 		t.Fatalf("readonly input fd = %v, want ro=true and off=false", fds)
@@ -597,7 +597,7 @@ func TestModalsReportShownAndDismissed(t *testing.T) {
 	// ModalNone reports EventModalShown immediately upon insert.
 	m.mount(&driver.MountBatch{Items: []driver.MountItem{
 		{Kind: driver.ItemCreate, ID: 4, View: driver.KindModal},
-		{Kind: driver.ItemModal, ID: 4, Modal: &driver.ModalConfig{Animation: driver.ModalNone}},
+		{Kind: driver.ItemModal, ID: 4, Payload: &driver.ModalConfig{Animation: driver.ModalNone}},
 		{Kind: driver.ItemInsert, ID: 4, Parent: 2},
 	}})
 	if len(h.events) != 1 || h.events[0].Kind != driver.EventModalShown || h.events[0].ID != 4 {
@@ -616,7 +616,7 @@ func TestModalsReportShownAndDismissed(t *testing.T) {
 	h.events = nil
 	m.mount(&driver.MountBatch{Items: []driver.MountItem{
 		{Kind: driver.ItemCreate, ID: 5, View: driver.KindModal},
-		{Kind: driver.ItemModal, ID: 5, Modal: &driver.ModalConfig{Animation: driver.ModalFade}},
+		{Kind: driver.ItemModal, ID: 5, Payload: &driver.ModalConfig{Animation: driver.ModalFade}},
 		{Kind: driver.ItemInsert, ID: 5, Parent: 2},
 	}})
 	if len(h.events) != 0 {
@@ -636,7 +636,7 @@ func TestModalsReportShownAndDismissed(t *testing.T) {
 	h.events = nil
 	m.mount(&driver.MountBatch{Items: []driver.MountItem{
 		{Kind: driver.ItemCreate, ID: 6, View: driver.KindModal},
-		{Kind: driver.ItemModal, ID: 6, Modal: &driver.ModalConfig{Animation: driver.ModalFade}},
+		{Kind: driver.ItemModal, ID: 6, Payload: &driver.ModalConfig{Animation: driver.ModalFade}},
 		{Kind: driver.ItemInsert, ID: 6, Parent: 2},
 	}})
 	m.mount(&driver.MountBatch{Items: []driver.MountItem{
@@ -675,7 +675,7 @@ func TestImageTintColorEmitsMaskAndRefreshesOnLoadAndResize(t *testing.T) {
 	m.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
 		{Kind: driver.ItemCreate, ID: 1, View: driver.KindImage},
 		frame(1, 0, 0, 100, 50),
-		{Kind: driver.ItemImage, ID: 1, Image: &driver.ImageConfig{
+		{Kind: driver.ItemImage, ID: 1, Payload: &driver.ImageConfig{
 			Source:     driver.ImageSource{URI: "https://example.com/icon.png"},
 			ResizeMode: driver.Contain,
 			Sampling:   driver.ImageSamplingNearest,
@@ -739,7 +739,7 @@ func TestImageTintColorEmitsMaskAndRefreshesOnLoadAndResize(t *testing.T) {
 	// Pixel-buffer images also re-upload when TintColor changes.
 	px := image.NewRGBA(image.Rect(0, 0, 4, 4))
 	m.mount(&driver.MountBatch{Items: []driver.MountItem{
-		{Kind: driver.ItemImage, ID: 1, Image: &driver.ImageConfig{Source: driver.ImageSource{Pixels: px}}},
+		{Kind: driver.ItemImage, ID: 1, Payload: &driver.ImageConfig{Source: driver.ImageSource{Pixels: px}}},
 	}})
 	m.mount(&driver.MountBatch{Items: []driver.MountItem{
 		{Kind: driver.ItemViewStyle, ID: 1, ViewStyle: &driver.ViewStyle{Opacity: 1, TintColor: driver.RGBA(0x00ff00, 0.5)}},

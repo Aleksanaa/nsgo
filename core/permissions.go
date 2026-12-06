@@ -170,7 +170,7 @@ func (cx *Scope) permission(p Permission, command driver.PermissionCommand, answ
 		return
 	}
 	enableService(t, driver.PermissionEnabler.EnablePermissions)
-	t.request(cx, driver.MountItem{Kind: driver.ItemPermission, Permission: &driver.PermissionRequest{Command: command, Name: string(p)}}, answered)
+	t.request(cx, driver.MountItem{Kind: driver.ItemPermission, Payload: &driver.PermissionRequest{Command: command, Name: string(p)}}, answered)
 }
 
 func (p Permission) known() bool {
@@ -205,7 +205,7 @@ func (g *permissionGuide) end() {
 	g.stopped = true
 	t := g.tree
 	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemPermission, Count: g.id,
-		Permission: &driver.PermissionRequest{Command: driver.PermissionStopGuide}})
+		Payload: &driver.PermissionRequest{Command: driver.PermissionStopGuide}})
 	t.changed = true
 }
 
@@ -224,7 +224,7 @@ func (cx *Scope) GuidePermission(p Permission, opts PermissionGuideOptions, done
 	}
 	enableService(t, driver.PermissionEnabler.EnablePermissions)
 	g := &permissionGuide{tree: t}
-	t.request(cx, driver.MountItem{Kind: driver.ItemPermission, Permission: &driver.PermissionRequest{
+	t.request(cx, driver.MountItem{Kind: driver.ItemPermission, Payload: &driver.PermissionRequest{
 		Command: driver.PermissionGuide, Name: string(p), App: opts.App, AppName: opts.Name}}, func(ev driver.Event) {
 		g.over = true
 		if rt.guide == g {

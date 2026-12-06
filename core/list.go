@@ -1193,7 +1193,7 @@ func (t *Tree) sendSticky() {
 		}
 		if !slices.Equal(cells, sc.sticky) {
 			sc.sticky = cells
-			t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemStickyCells, ID: v.id, Sticky: slices.Clone(cells)})
+			t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemStickyCells, ID: v.id, Payload: slices.Clone(cells)})
 			t.changed = true
 		}
 	}

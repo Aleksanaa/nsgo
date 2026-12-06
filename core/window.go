@@ -261,7 +261,7 @@ func (rt *runtime) openSurface(owner *Scope, parent *Window, cfg driver.SurfaceC
 	env.WindowTransparent = cfg.Transparent
 	t.SetEnvironment(env)
 	t.Resize(Size{Width: cfg.Width, Height: cfg.Height}, Geometry{})
-	app.commands = append(app.commands, driver.MountItem{Kind: driver.ItemOpenSurface, Surface: &cfg})
+	app.commands = append(app.commands, driver.MountItem{Kind: driver.ItemOpenSurface, Payload: &cfg})
 	app.changed = true
 	s.annotateSurfaceCleanup(s.addCleanup(w.gone), cfg.Kind)
 	if content != nil {
@@ -385,7 +385,7 @@ func (w *Window) endsApp(main bool) bool {
 // command sends c to the window's platform.
 func (w *Window) command(c driver.WindowCommand) {
 	t := w.t
-	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemWindow, Window: &c})
+	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemWindow, Payload: &c})
 	t.changed = true
 }
 
@@ -764,7 +764,7 @@ func (cx *Scope) NewTray(opts TrayOptions) *Tray {
 
 func (tr *Tray) send() {
 	cfg := tr.cfg
-	tr.rt.app(driver.MountItem{Kind: driver.ItemTray, Tray: &cfg})
+	tr.rt.app(driver.MountItem{Kind: driver.ItemTray, Payload: &cfg})
 }
 
 // SetIcon shows png as the icon, in the menu bar's colors when template.
@@ -854,8 +854,8 @@ func (tr *Tray) showMenu() {
 	t.alertID++
 	t.popup = popupMenu{id: t.alertID, actions: map[uint32]menuAction{}, owner: tr.owner}
 	entries := t.menuEntries(items, tr.owner, t.popup.actions)
-	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemTrayMenu, Menu: entries, Count: t.popup.id,
-		Tray: &driver.TrayConfig{ID: tr.cfg.ID}})
+	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemTrayMenu, Count: t.popup.id,
+		Payload: &driver.TrayMenu{Tray: &driver.TrayConfig{ID: tr.cfg.ID}, Menu: entries}})
 	t.changed = true
 }
 
@@ -919,7 +919,7 @@ func (rt *runtime) sendHotKeys() {
 		h.state.Set(HotKeyPending)
 		keys[i] = h.KeyBinding
 	}
-	rt.app(driver.MountItem{Kind: driver.ItemHotKeys, Keys: keys})
+	rt.app(driver.MountItem{Kind: driver.ItemHotKeys, Payload: keys})
 }
 
 func (rt *runtime) hotKeyState(id uint32, state HotKeyState) {

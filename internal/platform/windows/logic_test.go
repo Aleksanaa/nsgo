@@ -1247,7 +1247,7 @@ func TestFrameTransitionMovesOnlyItsView(t *testing.T) {
 	w := &window{animator: driver.NewAnimator(func(driver.Event) {}), drops: map[*view]bool{}, hosts: map[*component]bool{}}
 	frame := func(id driver.NodeID, width driver.Points, tr *driver.LayoutTransition) driver.MountItem {
 		return driver.MountItem{Kind: driver.ItemFrame, ID: id, Frame: driver.Bounds{Size: driver.Size{Width: width, Height: 10}},
-			Transition: tr}
+			Payload: tr}
 	}
 	w.apply(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
 		{Kind: driver.ItemCreate, ID: 1, View: driver.KindView},

@@ -37,7 +37,7 @@ func TestScreenAwakeFollowsPageVisibility(t *testing.T) {
 	defer a.clearDisplayHolds()
 	defer b.clearDisplayHolds()
 	mount := func(s *surface, kind driver.ItemKind, id uint32, display bool) {
-		s.Mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: kind, Count: id, Awake: &driver.KeepAwake{Display: display}}}})
+		s.Mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: kind, Count: id, Payload: &driver.KeepAwake{Display: display}}}})
 	}
 	holding := func() bool { return screenAwake.lock.Truthy() && !screenAwake.lock.Get("released").Bool() }
 	mount(a, driver.ItemKeepAwake, 1, false)

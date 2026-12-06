@@ -287,7 +287,7 @@ func TestMiniGameDrawsTheRankingAsATexture(t *testing.T) {
 		{Kind: driver.ItemInsert, ID: 2, Parent: 1},
 		frame(1, 0, 0, 300, 150), frame(2, 10, 10, 100, 50),
 		{Kind: driver.ItemViewStyle, ID: 2, ViewStyle: &driver.ViewStyle{Opacity: 1}},
-		{Kind: driver.ItemImage, ID: 2, Image: &driver.ImageConfig{Source: driver.ImageSource{URI: driver.MiniProgramRankingURI}}},
+		{Kind: driver.ItemImage, ID: 2, Payload: &driver.ImageConfig{Source: driver.ImageSource{URI: driver.MiniProgramRankingURI}}},
 	}})
 	uploads := func() int { return count(h.calls(0), "texImage2D/6") }
 	gm.invalidate()

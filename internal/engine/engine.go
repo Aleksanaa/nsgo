@@ -132,9 +132,9 @@ func (o observed) Mount(b *driver.MountBatch) {
 			if slices.Contains(answered, i) {
 				continue
 			}
-			if o.takePhoto != nil && b.Items[i].Kind == driver.ItemTakePhoto && b.Items[i].Pick != nil {
+			if o.takePhoto != nil && b.Items[i].Kind == driver.ItemTakePhoto && b.Items[i].Pick() != nil {
 				item := b.Items[i]
-				o.takePhoto(*item.Pick, func(photo *driver.PickedFile, err error) {
+				o.takePhoto(*item.Pick(), func(photo *driver.PickedFile, err error) {
 					ev := driver.Event{Kind: driver.EventPick, Count: item.Count}
 					switch {
 					case err != nil:
@@ -184,7 +184,7 @@ func answerable(kind driver.ItemKind) bool {
 
 // answerScan answers it, a code to scan, from o's scanCode instead of the platform's camera.
 func (o observed) answerScan(it driver.MountItem) {
-	o.scanCode(*it.Scan, func(code *driver.ScannedCode, err error) {
+	o.scanCode(*it.Scan(), func(code *driver.ScannedCode, err error) {
 		ev := driver.Event{Kind: driver.EventPick, Count: it.Count}
 		switch {
 		case err != nil:
@@ -505,7 +505,7 @@ type surface struct {
 // tree is gone.
 func destroyed() *driver.MountBatch {
 	return &driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemWindow,
-		Window: &driver.WindowCommand{Action: driver.WindowDestroy}}}}
+		Payload: &driver.WindowCommand{Action: driver.WindowDestroy}}}}
 }
 
 func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {

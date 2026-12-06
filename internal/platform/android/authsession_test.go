@@ -48,10 +48,10 @@ func TestAuthSessionReportsDecode(t *testing.T) {
 // TestAuthSessionCapabilityGate keeps ItemAuthSession away from a runtime built before AuthSession.java: mount items carry no length, so such a runtime would misread the rest of the batch. Go answers its starts unavailable instead, and a runtime that sets capAuthSession in the fourth capability byte gets the batch unchanged.
 func TestAuthSessionCapabilityGate(t *testing.T) {
 	batch := &driver.MountBatch{Items: []driver.MountItem{
-		{Kind: driver.ItemAuthSession, Count: 3, Auth: &driver.AuthRequest{Command: driver.AuthStart, Scheme: "dev.app", Path: "/cb"}},
+		{Kind: driver.ItemAuthSession, Count: 3, Payload: &driver.AuthRequest{Command: driver.AuthStart, Scheme: "dev.app", Path: "/cb"}},
 		{Kind: driver.ItemKeepAwake},
-		{Kind: driver.ItemAuthSession, Count: 3, Auth: &driver.AuthRequest{Command: driver.AuthOpen, URL: "https://provider.invalid/"}},
-		{Kind: driver.ItemAuthSession, Count: 4, Auth: &driver.AuthRequest{Command: driver.AuthCancel}},
+		{Kind: driver.ItemAuthSession, Count: 3, Payload: &driver.AuthRequest{Command: driver.AuthOpen, URL: "https://provider.invalid/"}},
+		{Kind: driver.ItemAuthSession, Count: 4, Payload: &driver.AuthRequest{Command: driver.AuthCancel}},
 	}}
 	var answers []driver.Event
 	out := filterAuthSessions(false, batch, func(ev driver.Event) { answers = append(answers, ev) })

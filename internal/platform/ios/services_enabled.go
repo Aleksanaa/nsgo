@@ -51,8 +51,8 @@ func (*surface) EnableAuthSessions() {
 			if ev, ok := driver.NoAuthSession(it); ok {
 				s.engine.Dispatch(ev)
 			}
-		} else if it.Auth != nil {
-			apple.HandleAuthSession(it.Count, *it.Auth, s.uiWindow, s.engine.Dispatch)
+		} else if it.Auth() != nil {
+			apple.HandleAuthSession(it.Count, *it.Auth(), s.uiWindow, s.engine.Dispatch)
 		}
 	})
 }
@@ -66,7 +66,7 @@ func (*surface) EnableAudio() {
 		if s.audio == nil {
 			s.audio = apple.NewAudio(s.engine.Dispatch)
 		}
-		s.audio.Handle(it.Count, it.Audio)
+		s.audio.Handle(it.Count, it.Audio())
 	})
 }
 
@@ -80,16 +80,16 @@ func (*surface) EnableSensors() {
 
 // EnableSpeech implements driver.SpeechEnabler.
 func (*surface) EnableSpeech() {
-	speeches.Enable(func(s *surface, it *driver.MountItem) { apple.HandleSpeech(it.Count, *it.Speech, s.engine.Dispatch) })
+	speeches.Enable(func(s *surface, it *driver.MountItem) { apple.HandleSpeech(it.Count, *it.Speech(), s.engine.Dispatch) })
 }
 
 // EnableCamera implements driver.CameraEnabler.
 func (*surface) EnableCamera() {
 	cameras.Enable(func(s *surface, it *driver.MountItem) {
 		if it.Kind == driver.ItemScanCode {
-			s.scanCode(*it.Scan, it.Count)
+			s.scanCode(*it.Scan(), it.Count)
 		} else {
-			s.takePhoto(*it.Pick, it.Count)
+			s.takePhoto(*it.Pick(), it.Count)
 		}
 	})
 }

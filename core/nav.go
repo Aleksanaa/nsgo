@@ -514,7 +514,7 @@ func (t *Tree) emitScreen(n *node) {
 		return
 	}
 	sn.sent, sn.sentOK = c, true
-	t.items = append(t.items, driver.MountItem{Kind: driver.ItemScreen, ID: n.id, Screen: &c})
+	t.items = append(t.items, driver.MountItem{Kind: driver.ItemScreen, ID: n.id, Payload: &c})
 }
 
 func headerID(n *node) NodeID {
@@ -624,9 +624,9 @@ func (t *Tree) emitHistory() {
 	t.history, t.historyTaken, t.historyAgain = depth, taken, false
 	item := driver.MountItem{Kind: driver.ItemHistory, Count: uint32(depth), BackTaken: taken}
 	if addressed {
-		item.Address = a.pending
-		if item.Address == nil {
-			item.Address = &driver.PageAddress{URL: a.value.GetUntracked()}
+		item.Payload = a.pending
+		if item.Address() == nil {
+			item.Payload = &driver.PageAddress{URL: a.value.GetUntracked()}
 		}
 		a.pending = nil
 	}

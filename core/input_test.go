@@ -39,7 +39,7 @@ func TestInputConfigCarriesProps(t *testing.T) {
 	var c *driver.InputConfig
 	for _, it := range b.Items {
 		if it.Kind == driver.ItemInput {
-			c = it.Input
+			c = it.Input()
 		}
 	}
 	if c == nil {
@@ -79,7 +79,7 @@ func TestInputTakesItsThemesColors(t *testing.T) {
 		out := map[NodeID]*driver.InputConfig{}
 		for _, it := range b.Items {
 			if it.Kind == driver.ItemInput {
-				out[it.ID] = it.Input
+				out[it.ID] = it.Input()
 			}
 		}
 		return out
@@ -317,7 +317,7 @@ func TestInputPlaceholderFollowsItsSignal(t *testing.T) {
 	sent := func(b *driver.MountBatch) string {
 		for _, it := range b.Items {
 			if it.Kind == driver.ItemInput {
-				return it.Input.Placeholder
+				return it.Input().Placeholder
 			}
 		}
 		return ""
@@ -347,7 +347,7 @@ func TestInputLanguageInheritsAndUpdates(t *testing.T) {
 		out := map[NodeID]string{}
 		for _, it := range b.Items {
 			if it.Kind == driver.ItemInput {
-				out[it.ID] = it.Input.Style.Font.Language
+				out[it.ID] = it.Input().Style.Font.Language
 			}
 		}
 		return out
@@ -387,7 +387,7 @@ func TestInputTextCommandDispatch(t *testing.T) {
 	var gotCfg *driver.InputConfig
 	for _, it := range b.Items {
 		if it.Kind == driver.ItemInput && it.ID == sink.id {
-			gotCfg = it.Input
+			gotCfg = it.Input()
 		}
 	}
 	if gotCfg == nil || !gotCfg.ReportTextCommands {

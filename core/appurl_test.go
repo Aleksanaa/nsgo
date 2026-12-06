@@ -27,7 +27,7 @@ func TestAppURLInitialReactiveCoalescingAndValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	item := command(h.commit(), driver.ItemHistory)
-	if item == nil || item.Address == nil || !item.Address.Set || !item.Address.Push || item.Address.URL != "https://app.example/folder/two" {
+	if item == nil || item.Address() == nil || !item.Address().Set || !item.Address().Push || item.Address().URL != "https://app.example/folder/two" {
 		t.Fatalf("history=%+v", item)
 	}
 	if len(values) != 3 {
@@ -156,8 +156,8 @@ func TestAppURLReactiveReplacementWinsOverItsTrigger(t *testing.T) {
 		t.Fatal(err)
 	}
 	item := command(h.commit(), driver.ItemHistory)
-	if cx.AppURL() != "https://app.example/destination" || item.Address.URL != cx.AppURL() || !item.Address.Push {
-		t.Fatalf("signal=%s item=%+v", cx.AppURL(), item.Address)
+	if cx.AppURL() != "https://app.example/destination" || item.Address().URL != cx.AppURL() || !item.Address().Push {
+		t.Fatalf("signal=%s item=%+v", cx.AppURL(), item.Address())
 	}
 }
 

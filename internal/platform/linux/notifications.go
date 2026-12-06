@@ -195,14 +195,14 @@ func (w *window) notify(it *driver.MountItem) {
 			}
 			e.Dispatch(driver.Event{Kind: driver.EventNotification, Count: item.Count, Index: p})
 		case driver.ItemShowNotification:
-			shown := noticeScheduler().Show(appID, *item.Notification)
+			shown := noticeScheduler().Show(appID, *item.Notification())
 			e.Dispatch(driver.Event{Kind: driver.EventNotification, Count: item.Count, Finished: shown})
 		case driver.ItemCloseNotification:
 			noticeScheduler().Close(item.Value)
 		case driver.ItemBadge:
 			setLauncherBadge(bus, appID, item.Count)
 		case driver.ItemTaskProgress:
-			setLauncherProgress(bus, appID, *item.Progress)
+			setLauncherProgress(bus, appID, *item.Progress())
 		}
 	}
 }

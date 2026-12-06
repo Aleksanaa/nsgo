@@ -1346,13 +1346,13 @@ func (a *App) setTransparent(t *core.Tree, b *driver.MountBatch) {
 		return
 	}
 	for _, it := range b.Items {
-		if it.Kind != driver.ItemWindow || it.Window.Action != driver.WindowSetTransparent || a.clear[t.ID()] == it.Window.On {
+		if it.Kind != driver.ItemWindow || it.Window().Action != driver.WindowSetTransparent || a.clear[t.ID()] == it.Window().On {
 			continue
 		}
 		if a.clear == nil {
 			a.clear = map[uint32]bool{}
 		}
-		a.clear[t.ID()] = it.Window.On
+		a.clear[t.ID()] = it.Window().On
 		if a.env != nil && a.surfaces[t.ID()] {
 			t.SetEnvironment(a.surfaceEnv(t, *a.env))
 		}
@@ -1601,7 +1601,7 @@ func (a *App) Span(selector string) driver.TextSpan {
 // checkForUpdates records a check for a newer version and answers it as
 // Update says.
 func (a *App) checkForUpdates(it *driver.MountItem) {
-	if p := it.UpdatePreference; p != nil {
+	if p := it.UpdatePreference(); p != nil {
 		if p.AutomaticChecks != nil {
 			a.updater.AutomaticChecks = *p.AutomaticChecks
 		}
@@ -1619,8 +1619,8 @@ func (a *App) checkForUpdates(it *driver.MountItem) {
 	}
 	a.UpdateChecks = append(a.UpdateChecks, it.On)
 	r := core.UpdateRequest{Background: it.On}
-	if it.Update != nil {
-		r.Channel, r.RolloutID = it.Update.Channel, it.Update.RolloutID
+	if it.Update() != nil {
+		r.Channel, r.RolloutID = it.Update().Channel, it.Update().RolloutID
 	}
 	a.UpdateRequests = append(a.UpdateRequests, r)
 	var c core.UpdateCheck

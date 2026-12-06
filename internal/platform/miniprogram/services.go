@@ -72,7 +72,7 @@ func (s *surface) service(it *driver.MountItem) {
 			s.applyUpdate()
 		}
 	case driver.ItemAlert:
-		s.alert(it.Alert)
+		s.alert(it.Alert())
 	case driver.ItemSetClipboard:
 		s.call("setClipboardData", map[string]any{"data": it.Value}, nil)
 	case driver.ItemDiskSpace:
@@ -91,17 +91,17 @@ func (s *surface) service(it *driver.MountItem) {
 		s.call("setClipboardData", map[string]any{"data": it.Value}, nil)
 		s.engine.Dispatch(driver.Event{Kind: driver.EventOpenURL, Count: it.Count})
 	case driver.ItemPickImages:
-		s.pickImages(*it.Pick, it.Count, "album")
+		s.pickImages(*it.Pick(), it.Count, "album")
 	case driver.ItemTakePhoto:
-		s.pickImages(*it.Pick, it.Count, "camera")
+		s.pickImages(*it.Pick(), it.Count, "camera")
 	case driver.ItemPickFiles:
-		s.pickFiles(*it.Files, it.Count)
+		s.pickFiles(*it.Files(), it.Count)
 	case driver.ItemPickDirectories:
 		s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoDirectoryPicker})
 	case driver.ItemOpenDirectory, driver.ItemReleaseDirectory:
 		s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoDirectoryPersistence})
 	case driver.ItemOpenFile:
-		s.openFile(it.Open, it.Count)
+		s.openFile(it.Open(), it.Count)
 	case driver.ItemRevealFile, driver.ItemTrashFile:
 		s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoFileRevealer})
 	case driver.ItemCapture:
@@ -140,9 +140,9 @@ func (s *surface) service(it *driver.MountItem) {
 		s.appearance = it.Appearance
 		s.navigationColors()
 	case driver.ItemStatusBar:
-		s.statusBar(it.StatusBar)
+		s.statusBar(it.StatusBar())
 	case driver.ItemSensor:
-		if it.Sensor.Command != driver.SensorStop {
+		if it.Sensor().Command != driver.SensorStop {
 			s.engine.Dispatch(driver.NoSensor(it))
 		}
 	case driver.ItemSpeech:
@@ -150,8 +150,8 @@ func (s *surface) service(it *driver.MountItem) {
 	case driver.ItemSpeak:
 		s.speak(it)
 	case driver.ItemPermission:
-		if it.Permission != nil {
-			s.permission(it.Count, *it.Permission)
+		if it.Permission() != nil {
+			s.permission(it.Count, *it.Permission())
 		}
 	case driver.ItemNotificationPermission, driver.ItemShowNotification:
 		// A mini program shows no system notifications: its platforms' subscription messages are sent by a server.
@@ -362,7 +362,7 @@ func (s *surface) openFile(f *driver.SharedFile, count uint32) {
 
 func (s *surface) imageInfo(it *driver.MountItem) {
 	ev := driver.Event{Kind: driver.EventImageInfo, Count: it.Count}
-	s.call("getImageInfo", map[string]any{"src": s.imageURL(it.Image.Source)}, func(res js.Value, ok bool) {
+	s.call("getImageInfo", map[string]any{"src": s.imageURL(it.Image().Source)}, func(res js.Value, ok bool) {
 		var w, h js.Value
 		if ok && res.Type() == js.TypeObject {
 			w, h = res.Get("width"), res.Get("height")

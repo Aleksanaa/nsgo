@@ -19,7 +19,7 @@ func TestVideoMountCommandsAndEventRoundTrip(t *testing.T) {
 		{Kind: driver.ItemCreate, ID: 1, View: driver.KindVideo},
 		frame(1, 0, 0, 320, 180),
 		{Kind: driver.ItemEvents, ID: 1, Events: allVideoEvents},
-		{Kind: driver.ItemVideo, ID: 1, Video: &driver.VideoConfig{
+		{Kind: driver.ItemVideo, ID: 1, Payload: &driver.VideoConfig{
 			Source:           "asset:clips/intro.mp4",
 			Paused:           false,
 			Muted:            false,
@@ -83,7 +83,7 @@ func TestVideoMountCommandsAndEventRoundTrip(t *testing.T) {
 	// Unrelated rate change while held paused does not issue "play".
 	prevVC := len(h.ops("vc"))
 	m.mount(&driver.MountBatch{Items: []driver.MountItem{
-		{Kind: driver.ItemVideo, ID: 1, Video: &driver.VideoConfig{
+		{Kind: driver.ItemVideo, ID: 1, Payload: &driver.VideoConfig{
 			Source: "asset:clips/intro.mp4", Paused: false, Volume: 1, Rate: 2.0, Controls: true, ResizeMode: driver.Cover,
 		}},
 	}})
@@ -128,7 +128,7 @@ func TestVideoSynthesizesLoadOnFirstTimeUpdateWithoutMetadata(t *testing.T) {
 	m.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
 		{Kind: driver.ItemCreate, ID: 1, View: driver.KindVideo},
 		{Kind: driver.ItemEvents, ID: 1, Events: 1<<driver.EventLoad | 1<<driver.EventProgress},
-		{Kind: driver.ItemVideo, ID: 1, Video: &driver.VideoConfig{Source: "https://example.com/v.mp4", Volume: 1, Rate: 1}},
+		{Kind: driver.ItemVideo, ID: 1, Payload: &driver.VideoConfig{Source: "https://example.com/v.mp4", Volume: 1, Rate: 1}},
 	}})
 	m.videoTimeUpdate(1, 0.5, 30)
 	if len(h.events) != 2 || h.events[0].Kind != driver.EventLoad || h.events[0].Duration != 30*time.Second || h.events[1].Kind != driver.EventProgress {

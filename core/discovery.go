@@ -97,7 +97,7 @@ func (cx *Scope) startDiscovery(op driver.DiscoveryOp, service LocalService, rep
 }
 
 func (t *Tree) sendDiscovery(id uint32, req driver.DiscoveryRequest) {
-	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemDiscovery, Count: id, Discovery: &req})
+	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemDiscovery, Count: id, Payload: &req})
 	t.changed = true
 }
 

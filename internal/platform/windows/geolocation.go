@@ -149,7 +149,7 @@ func (w *window) sensorAnswer(id uint32, r *driver.SensorReport) {
 // sensorLocation serves an ItemSensor other than a stop on the window's thread. WinRT completes operations and raises events off it; only copied fixes cross back.
 func (w *window) sensorLocation(id uint32, req driver.SensorRequest) {
 	if req.Kind != driver.SensorLocation || req.Location.Background {
-		w.engine.Dispatch(driver.NoSensor(&driver.MountItem{Count: id, Sensor: &req}))
+		w.engine.Dispatch(driver.NoSensor(&driver.MountItem{Count: id, Payload: &req}))
 		return
 	}
 	switch req.Command {
@@ -162,7 +162,7 @@ func (w *window) sensorLocation(id uint32, req driver.SensorRequest) {
 	case driver.SensorWatchLocation:
 		w.watchWindowsLocation(id, req)
 	default:
-		w.engine.Dispatch(driver.NoSensor(&driver.MountItem{Count: id, Sensor: &req}))
+		w.engine.Dispatch(driver.NoSensor(&driver.MountItem{Count: id, Payload: &req}))
 	}
 }
 
@@ -217,13 +217,13 @@ func (w *window) requestWindowsLocationPermission(id uint32, req driver.SensorRe
 	comApartment()
 	statics := activationFactory(geolocatorClass, &iidGeolocatorStatics)
 	if statics == nil {
-		w.engine.Dispatch(driver.NoSensor(&driver.MountItem{Count: id, Sensor: &req}))
+		w.engine.Dispatch(driver.NoSensor(&driver.MountItem{Count: id, Payload: &req}))
 		return
 	}
 	var operation *comObject
 	if failed(statics.call(geoRequestAccess, uintptr(unsafe.Pointer(&operation)))) || operation == nil {
 		statics.release()
-		w.engine.Dispatch(driver.NoSensor(&driver.MountItem{Count: id, Sensor: &req}))
+		w.engine.Dispatch(driver.NoSensor(&driver.MountItem{Count: id, Payload: &req}))
 		return
 	}
 	completed := newHandler(&iidAccessComplete, func(_ uintptr, status unsafe.Pointer) {
@@ -255,7 +255,7 @@ func (w *window) requestWindowsLocationPermission(id uint32, req driver.SensorRe
 	if failed(hr) {
 		operation.release()
 		statics.release()
-		w.engine.Dispatch(driver.NoSensor(&driver.MountItem{Count: id, Sensor: &req}))
+		w.engine.Dispatch(driver.NoSensor(&driver.MountItem{Count: id, Payload: &req}))
 	}
 }
 

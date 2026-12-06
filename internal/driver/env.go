@@ -1,7 +1,8 @@
 package driver
 
 import (
-	"reflect"
+	"maps"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -260,8 +261,112 @@ type FrontmostAppInfo struct {
 }
 
 // Equal reports whether two platform environments have the same values.
-// Environment includes a slice of displays, so it cannot use ==.
-func (e Environment) Equal(other Environment) bool { return reflect.DeepEqual(e, other) }
+// Environment includes slices and a map, so it cannot use ==.
+func (e Environment) Equal(other Environment) bool {
+	return e.CanSetPageHead == other.CanSetPageHead &&
+		sameNetwork(e.Network, other.Network) &&
+		e.DeviceName == other.DeviceName &&
+		e.DeviceModel == other.DeviceModel &&
+		slices.Equal(e.Displays, other.Displays) &&
+		e.DisplayID == other.DisplayID &&
+		e.SafeArea == other.SafeArea &&
+		e.TitleBar == other.TitleBar &&
+		e.MenuButton == other.MenuButton &&
+		e.WindowMaterial == other.WindowMaterial &&
+		e.WindowTransparent == other.WindowTransparent &&
+		e.Maximized == other.Maximized &&
+		e.FullScreen == other.FullScreen &&
+		e.Minimized == other.Minimized &&
+		e.WindowFrame == other.WindowFrame &&
+		e.NativeWindow == other.NativeWindow &&
+		e.KeyboardHeight == other.KeyboardHeight &&
+		e.KeyboardDuration == other.KeyboardDuration &&
+		e.Dark == other.Dark &&
+		e.FontScale == other.FontScale &&
+		e.ReduceMotion == other.ReduceMotion &&
+		e.IncreaseContrast == other.IncreaseContrast &&
+		e.ScreenReader == other.ScreenReader &&
+		e.ScreenColor == other.ScreenColor &&
+		e.Speech == other.Speech &&
+		e.Speak == other.Speak &&
+		e.Audio == other.Audio &&
+		e.Gamepads == other.Gamepads &&
+		e.GPU == other.GPU &&
+		e.AudioSchedule == other.AudioSchedule &&
+		e.AudioPlaybackControls == other.AudioPlaybackControls &&
+		e.HapticPatterns == other.HapticPatterns &&
+		e.ClipboardItems == other.ClipboardItems &&
+		e.ClipboardFiles == other.ClipboardFiles &&
+		e.NowPlaying == other.NowPlaying &&
+		e.Camera == other.Camera &&
+		e.ScanCode == other.ScanCode &&
+		e.CameraPreview == other.CameraPreview &&
+		slices.Equal(e.Cameras, other.Cameras) &&
+		e.DiscoverServices == other.DiscoverServices &&
+		e.CanSendInput == other.CanSendInput &&
+		e.WebInputFeatures == other.WebInputFeatures &&
+		e.CanLockPointer == other.CanLockPointer &&
+		e.CanLookUp == other.CanLookUp &&
+		e.CanQuickLook == other.CanQuickLook &&
+		e.CanDockPanels == other.CanDockPanels &&
+		e.CanSetWindowLevel == other.CanSetWindowLevel &&
+		e.CanPlaceWindows == other.CanPlaceWindows &&
+		e.CanSetWindowWorkspaces == other.CanSetWindowWorkspaces &&
+		e.HasWebView == other.HasWebView &&
+		e.SignInWithApple == other.SignInWithApple &&
+		e.MiniProgramSignIn == other.MiniProgramSignIn &&
+		e.MiniProgramAPIs == other.MiniProgramAPIs &&
+		e.Purchases == other.Purchases &&
+		e.CanRequestReview == other.CanRequestReview &&
+		e.CloudStorage == other.CloudStorage &&
+		e.CanUseGameServices == other.CanUseGameServices &&
+		e.ScheduledNotifications == other.ScheduledNotifications &&
+		e.NotificationActions == other.NotificationActions &&
+		e.NotificationReply == other.NotificationReply &&
+		e.NotificationSound == other.NotificationSound &&
+		e.CanMakeWindowsTransparent == other.CanMakeWindowsTransparent &&
+		e.CanSkipTaskbar == other.CanSkipTaskbar &&
+		e.CanExcludeFromCapture == other.CanExcludeFromCapture &&
+		e.VerticalBarEdge == other.VerticalBarEdge &&
+		e.RTL == other.RTL &&
+		e.PixelRatio == other.PixelRatio &&
+		e.Locale == other.Locale &&
+		e.LocaleSettings == other.LocaleSettings &&
+		e.OS == other.OS &&
+		e.OSVersion == other.OSVersion &&
+		e.Idiom == other.Idiom &&
+		e.Pointer == other.Pointer &&
+		e.Simulated == other.Simulated &&
+		e.AppleKeyboard == other.AppleKeyboard &&
+		maps.Equal(e.KeyCodeNames, other.KeyCodeNames) &&
+		e.HeaderHeight == other.HeaderHeight &&
+		e.LargeHeaderHeight == other.LargeHeaderHeight &&
+		e.Lifecycle == other.Lifecycle &&
+		e.ThermalState == other.ThermalState &&
+		e.LowPowerMode == other.LowPowerMode &&
+		e.Battery == other.Battery &&
+		e.AppClip == other.AppClip &&
+		e.OpenedURL == other.OpenedURL &&
+		e.PageURL == other.PageURL &&
+		e.PageBaseURL == other.PageBaseURL &&
+		e.LaunchedAtLogin == other.LaunchedAtLogin &&
+		e.FrontmostApp == other.FrontmostApp &&
+		e.CanReadFrontmostApp == other.CanReadFrontmostApp &&
+		e.CanReadIdleTime == other.CanReadIdleTime &&
+		e.CustomCursor == other.CustomCursor &&
+		e.CanRenderDrawings == other.CanRenderDrawings &&
+		e.WeakRandom == other.WeakRandom
+}
+
+func sameNetwork(a, b *Network) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return *a == *b
+}
 
 // VerticalBarEdge is the edge where the system places a vertical bar.
 type VerticalBarEdge uint8

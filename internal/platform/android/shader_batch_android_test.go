@@ -25,7 +25,7 @@ func TestMountFlushesDeferredShaderPixels(t *testing.T) {
 	var batch driver.MountBatch
 	batch.Root = root
 	for i := range 3 {
-		batch.Items = append(batch.Items, driver.MountItem{Kind: driver.ItemShader, ID: first + driver.NodeID(i), Shader: &driver.Shader{
+		batch.Items = append(batch.Items, driver.MountItem{Kind: driver.ItemShader, ID: first + driver.NodeID(i), Payload: &driver.Shader{
 			Role: driver.ShaderFill, Images: []driver.ImageSource{{Pixels: image.NewRGBA(image.Rect(0, 0, 2048, 1536)), Version: 1}},
 		}})
 	}
@@ -59,7 +59,7 @@ func TestMountFlushesDeferredShaderPixels(t *testing.T) {
 		t.Fatalf("unexpected third batch, read error %v", err)
 	}
 	for _, it := range batch.Items {
-		if held := s.main.shaderPixels[it.ID]; len(held) != 1 || held[0] != it.Shader.Images[0].Pixels {
+		if held := s.main.shaderPixels[it.ID]; len(held) != 1 || held[0] != it.Shader().Images[0].Pixels {
 			t.Errorf("shader %d was not recorded as sent", it.ID)
 		}
 	}
@@ -83,7 +83,7 @@ func Fragment(dst vec4, pos vec2) vec4 {
 	}
 	prog, other := &driver.ShaderProgram{IR: ir}, &driver.ShaderProgram{IR: ir}
 	draw := func(id driver.NodeID, p *driver.ShaderProgram) driver.MountItem {
-		return driver.MountItem{Kind: driver.ItemShader, ID: id, Shader: &driver.Shader{Role: driver.ShaderFill, Program: p}}
+		return driver.MountItem{Kind: driver.ItemShader, ID: id, Payload: &driver.Shader{Role: driver.ShaderFill, Program: p}}
 	}
 	o := &overlay{view: treeView{id: 7, defaultsSent: true}}
 	s := &surface{out: pipe, main: treeView{defaultsSent: true}, overlays: map[uint32]*overlay{7: o}}

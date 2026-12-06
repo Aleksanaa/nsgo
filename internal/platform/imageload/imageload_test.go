@@ -148,17 +148,17 @@ func TestInfoKeepsTheBytesForViews(t *testing.T) {
 		w.Write([]byte("abc"))
 	}))
 	defer srv.Close()
-	it := &driver.MountItem{Kind: driver.ItemImageInfo, Count: 7, Image: &driver.ImageConfig{Source: core.Src(srv.URL + "/b.png")}}
+	it := &driver.MountItem{Kind: driver.ItemImageInfo, Count: 7, Payload: &driver.ImageConfig{Source: core.Src(srv.URL + "/b.png")}}
 	ev := Info(it, func(data []byte) (driver.Size, error) {
 		return driver.Size{Width: driver.Points(len(data)), Height: 1}, nil
 	})
 	if ev.Kind != driver.EventImageInfo || ev.Count != 7 || ev.Size != (driver.Size{Width: 3, Height: 1}) || ev.Text != "" {
 		t.Fatalf("Info = %+v", ev)
 	}
-	if data, err := Load(context.Background(), it.Image.Source, nil); err != nil || string(data) != "abc" || hits.Load() != 1 {
+	if data, err := Load(context.Background(), it.Image().Source, nil); err != nil || string(data) != "abc" || hits.Load() != 1 {
 		t.Fatalf("a view's load after Info = %q, %v, after %d fetches", data, err, hits.Load())
 	}
-	if ev := Info(&driver.MountItem{Count: 8, Image: &driver.ImageConfig{}}, nil); ev.Count != 8 || ev.Text == "" {
+	if ev := Info(&driver.MountItem{Count: 8, Payload: &driver.ImageConfig{}}, nil); ev.Count != 8 || ev.Text == "" {
 		t.Fatalf("Info of no source = %+v, want an error", ev)
 	}
 }

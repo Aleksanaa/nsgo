@@ -128,7 +128,7 @@ func (rt *runtime) publishNowPlaying() {
 	if rt.nowPlaying != nil {
 		publication := *rt.nowPlaying
 		publication.HandlesCommands = len(rt.mediaHandlers) != 0
-		item.NowPlaying = &publication
+		item.Payload = &publication
 	}
 	rt.tree.commands = append(rt.tree.commands, item)
 	rt.tree.changed = true

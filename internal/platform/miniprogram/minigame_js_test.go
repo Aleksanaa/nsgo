@@ -88,7 +88,7 @@ func TestMiniGameImageInfoLoadsThroughCreateImage(t *testing.T) {
 	gm, events := testGame(t, api, newJS(`return { tick() {} }`))
 	info := func(count uint32, uri string) driver.Event {
 		gm.mu.Lock()
-		gm.service(&driver.MountItem{Kind: driver.ItemImageInfo, Count: count, Image: &driver.ImageConfig{Source: driver.ImageSource{URI: uri}}})
+		gm.service(&driver.MountItem{Kind: driver.ItemImageInfo, Count: count, Payload: &driver.ImageConfig{Source: driver.ImageSource{URI: uri}}})
 		gm.unlock()
 		return waitEvent(t, events, driver.EventImageInfo)
 	}
@@ -120,7 +120,7 @@ func TestMiniGameImageInfoReportsTheSubpackage(t *testing.T) {
 	}
 	gm.assetPath = func(p string) string { return "subpackages/art/resources/" + p }
 	gm.mu.Lock()
-	gm.service(&driver.MountItem{Kind: driver.ItemImageInfo, Count: 3, Image: &driver.ImageConfig{Source: driver.ImageSource{URI: "asset:hero.png"}}})
+	gm.service(&driver.MountItem{Kind: driver.ItemImageInfo, Count: 3, Payload: &driver.ImageConfig{Source: driver.ImageSource{URI: "asset:hero.png"}}})
 	gm.unlock()
 	ev := waitEvent(t, events, driver.EventImageInfo)
 	if ev.Count != 3 || !strings.Contains(ev.Text, "subpackage art, which holds hero.png, did not load: loadSubpackage:fail network") {
@@ -133,7 +133,7 @@ func TestMiniGameImageInfoReportsTheSubpackage(t *testing.T) {
 		return true
 	}
 	gm.mu.Lock()
-	gm.service(&driver.MountItem{Kind: driver.ItemImageInfo, Count: 4, Image: &driver.ImageConfig{Source: driver.ImageSource{URI: "asset:hero.png"}}})
+	gm.service(&driver.MountItem{Kind: driver.ItemImageInfo, Count: 4, Payload: &driver.ImageConfig{Source: driver.ImageSource{URI: "asset:hero.png"}}})
 	gm.unlock()
 	if ev := waitEvent(t, events, driver.EventImageInfo); ev.Count != 4 || ev.Text != "" || asked != 1 {
 		t.Fatalf("image info again = %+v after %d subpackage requests, want the image from a new request", ev, asked)
@@ -145,7 +145,7 @@ func TestMiniProgramImageInfoWithoutAResult(t *testing.T) {
 	for _, api := range []string{`return {}`, `return { getImageInfo(o) { o.fail() } }`, `return { getImageInfo(o) { o.success() } }`} {
 		gm, events := testGame(t, newJS(api), newJS(`return { tick() {} }`))
 		gm.mu.Lock()
-		gm.surface.service(&driver.MountItem{Kind: driver.ItemImageInfo, Count: 4, Image: &driver.ImageConfig{Source: driver.ImageSource{URI: "https://example.com/a.png"}}})
+		gm.surface.service(&driver.MountItem{Kind: driver.ItemImageInfo, Count: 4, Payload: &driver.ImageConfig{Source: driver.ImageSource{URI: "https://example.com/a.png"}}})
 		gm.unlock()
 		if ev := waitEvent(t, events, driver.EventImageInfo); ev.Count != 4 || ev.Text != "the image did not load" {
 			t.Errorf("%s: image info = %+v, want an error", api, ev)
@@ -253,7 +253,7 @@ return b`)
 		{Kind: driver.ItemCreate, ID: 2, View: driver.KindInput},
 		{Kind: driver.ItemInsert, ID: 2, Parent: 1},
 		frame(1, 0, 0, 375, 600), frame(2, 10, 10, 200, 30),
-		{Kind: driver.ItemInput, ID: 2, Input: &driver.InputConfig{}},
+		{Kind: driver.ItemInput, ID: 2, Payload: &driver.InputConfig{}},
 	}})
 	gm.mu.Lock()
 	gm.tapField(gm.m.view(2))

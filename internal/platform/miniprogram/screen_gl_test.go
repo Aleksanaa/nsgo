@@ -160,7 +160,7 @@ func TestScreenLeavesTheRankingToGL(t *testing.T) {
 		frame(1, 0, 0, 375, 600), frame(2, 10, 20, 100, 50), frame(3, 0, 0, 100, 200),
 		{Kind: driver.ItemViewStyle, ID: 2, ViewStyle: &driver.ViewStyle{Opacity: 0.5, Clip: true}},
 		{Kind: driver.ItemViewStyle, ID: 3, ViewStyle: &driver.ViewStyle{Opacity: 1}},
-		{Kind: driver.ItemImage, ID: 3, Image: &driver.ImageConfig{Source: driver.ImageSource{URI: driver.MiniProgramRankingURI}}},
+		{Kind: driver.ItemImage, ID: 3, Payload: &driver.ImageConfig{Source: driver.ImageSource{URI: driver.MiniProgramRankingURI}}},
 	}})
 	logs, items := segments(t, m, &fakeGL{kinds: map[driver.NodeID]glKind{3: glRanking}})
 	if len(items) != 1 || items[0].v.id != 3 || items[0].kind != glRanking {

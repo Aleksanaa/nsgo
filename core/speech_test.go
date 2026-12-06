@@ -27,7 +27,7 @@ func TestSpeechSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	it := command(h.commit(), driver.ItemSpeech)
-	if it == nil || it.Speech.Command != driver.SpeechStart || it.Speech.Lang != "en-US" || !it.Speech.Interim {
+	if it == nil || it.Speech().Command != driver.SpeechStart || it.Speech().Lang != "en-US" || !it.Speech().Interim {
 		t.Fatalf("start = %+v", it)
 	}
 	report := func(id uint32, e driver.SpeechEvent) {
@@ -36,7 +36,7 @@ func TestSpeechSessions(t *testing.T) {
 	report(it.Count, driver.SpeechEvent{Phase: driver.SpeechStarted})
 	report(it.Count, driver.SpeechEvent{Phase: driver.SpeechResult, Text: "hello"})
 	s.Stop()
-	if stop := command(h.commit(), driver.ItemSpeech); stop == nil || stop.Speech.Command != driver.SpeechStop || stop.Count != it.Count {
+	if stop := command(h.commit(), driver.ItemSpeech); stop == nil || stop.Speech().Command != driver.SpeechStop || stop.Count != it.Count {
 		t.Fatalf("stop = %+v", stop)
 	}
 	report(it.Count, driver.SpeechEvent{Phase: driver.SpeechResult, Text: "hello world", Final: true})
@@ -58,7 +58,7 @@ func TestSpeechSessions(t *testing.T) {
 	var cmds []driver.SpeechCommand
 	for _, it := range b.Items {
 		if it.Kind == driver.ItemSpeech {
-			cmds = append(cmds, it.Speech.Command)
+			cmds = append(cmds, it.Speech().Command)
 		}
 	}
 	if !first.Ended() || second.Ended() || !slices.Equal(cmds, []driver.SpeechCommand{driver.SpeechAbort, driver.SpeechStart}) ||

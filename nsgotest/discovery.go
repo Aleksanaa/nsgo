@@ -19,7 +19,7 @@ func LocalServices(services ...core.LocalService) Option {
 }
 
 func (a *App) discover(it driver.MountItem) {
-	if a.target != nil || it.Discovery == nil || it.Discovery.Op != driver.DiscoveryBrowse {
+	if a.target != nil || it.Discovery() == nil || it.Discovery().Op != driver.DiscoveryBrowse {
 		return
 	}
 	app := a
@@ -27,7 +27,7 @@ func (a *App) discover(it driver.MountItem) {
 		app = a.owner
 	}
 	for _, service := range app.localServices {
-		if service.Type == it.Discovery.Service.Type {
+		if service.Type == it.Discovery().Service.Type {
 			service.TXT = maps.Clone(service.TXT)
 			a.post(driver.Event{Kind: driver.EventDiscovery, Count: it.Count, Data: &driver.DiscoveryReply{Service: driver.LocalService(service)}})
 		}

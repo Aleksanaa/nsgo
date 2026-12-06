@@ -150,7 +150,7 @@ func (s *Sensors) Handle(it *driver.MountItem, dispatch func(driver.Event), moti
 	if previous := s.runs[it.Count]; previous != nil {
 		previous.close()
 	}
-	r := *it.Sensor
+	r := *it.Sensor()
 	if r.Command == driver.SensorStop {
 		return
 	}

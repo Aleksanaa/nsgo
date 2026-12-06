@@ -77,7 +77,7 @@ func AuthEnd(id uint32, err, message string) Event {
 
 // NoAuthSession is how a platform without auth sessions answers an ItemAuthSession: its start ends unavailable, and the rest needs no answer. ok reports whether there is an event to dispatch.
 func NoAuthSession(it *MountItem) (ev Event, ok bool) {
-	if it.Auth == nil || it.Auth.Command != AuthStart {
+	if it.Auth() == nil || it.Auth().Command != AuthStart {
 		return Event{}, false
 	}
 	return AuthEnd(it.Count, AuthUnavailable, ""), true

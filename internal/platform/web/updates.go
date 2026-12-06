@@ -76,7 +76,7 @@ func (s *surface) checkForUpdates(it *driver.MountItem) {
 	if s.updates.closed {
 		return
 	}
-	if it.UpdatePreference != nil {
+	if it.UpdatePreference() != nil {
 		state := s.updateState()
 		s.engine.Dispatch(driver.Event{Kind: driver.EventUpdate, Data: &state})
 		return

@@ -113,7 +113,7 @@ func (w *window) setFrame(v *view, it *driver.MountItem, lb *layoutBatch) {
 	f.Origin.X += v.shift.X
 	f.Origin.Y += v.shift.Y
 	v.frame = f
-	tr, start := it.Transition, time.Now()
+	tr, start := it.Transition(), time.Now()
 	if lb != nil && lb.anim.Update != nil && !lb.created[v] {
 		tr, start = lb.anim.Update, lb.now
 	}

@@ -106,7 +106,7 @@ func (cx *Scope) Products(ids []string, done func([]Product, error)) {
 		answer(nil, nil)
 		return
 	}
-	t.request(cx, driver.MountItem{Kind: driver.ItemPurchase, Purchase: &driver.PurchaseRequest{Command: driver.PurchaseProducts, IDs: ids}}, func(ev driver.Event) {
+	t.request(cx, driver.MountItem{Kind: driver.ItemPurchase, Payload: &driver.PurchaseRequest{Command: driver.PurchaseProducts, IDs: ids}}, func(ev driver.Event) {
 		a, err := purchaseAnswer(ev)
 		answer(a.Products, err)
 	})
@@ -142,7 +142,7 @@ func (cx *Scope) Purchase(product string, opts PurchaseOptions, done func(Transa
 		}
 		r.Offer = &offer
 	}
-	t.request(cx, driver.MountItem{Kind: driver.ItemPurchase, Purchase: &r}, func(ev driver.Event) {
+	t.request(cx, driver.MountItem{Kind: driver.ItemPurchase, Payload: &r}, func(ev driver.Event) {
 		a, err := purchaseAnswer(ev)
 		if err == nil && a.Transaction == nil {
 			err = PurchaseFailed
@@ -171,7 +171,7 @@ func (cx *Scope) FinishTransaction(id string, done func(error)) {
 		answer(PurchaseNotFound)
 		return
 	}
-	t.request(cx, driver.MountItem{Kind: driver.ItemPurchase, Purchase: &driver.PurchaseRequest{Command: driver.PurchaseFinish, Transaction: id}}, func(ev driver.Event) {
+	t.request(cx, driver.MountItem{Kind: driver.ItemPurchase, Payload: &driver.PurchaseRequest{Command: driver.PurchaseFinish, Transaction: id}}, func(ev driver.Event) {
 		_, err := purchaseAnswer(ev)
 		answer(err)
 	})
@@ -189,7 +189,7 @@ func (cx *Scope) CurrentEntitlements(done func([]Transaction, error)) {
 		answer(nil, err)
 		return
 	}
-	t.request(cx, driver.MountItem{Kind: driver.ItemPurchase, Purchase: &driver.PurchaseRequest{Command: driver.PurchaseEntitlements}}, func(ev driver.Event) {
+	t.request(cx, driver.MountItem{Kind: driver.ItemPurchase, Payload: &driver.PurchaseRequest{Command: driver.PurchaseEntitlements}}, func(ev driver.Event) {
 		a, err := purchaseAnswer(ev)
 		answer(a.Transactions, err)
 	})
@@ -207,7 +207,7 @@ func (cx *Scope) SyncPurchases(done func(error)) {
 		answer(err)
 		return
 	}
-	t.request(cx, driver.MountItem{Kind: driver.ItemPurchase, Purchase: &driver.PurchaseRequest{Command: driver.PurchaseSync}}, func(ev driver.Event) {
+	t.request(cx, driver.MountItem{Kind: driver.ItemPurchase, Payload: &driver.PurchaseRequest{Command: driver.PurchaseSync}}, func(ev driver.Event) {
 		_, err := purchaseAnswer(ev)
 		answer(err)
 	})
@@ -225,7 +225,7 @@ func (cx *Scope) ManageSubscriptions(done func(error)) {
 		answer(err)
 		return
 	}
-	t.request(cx, driver.MountItem{Kind: driver.ItemPurchase, Purchase: &driver.PurchaseRequest{Command: driver.PurchaseManageSubscriptions}}, func(ev driver.Event) {
+	t.request(cx, driver.MountItem{Kind: driver.ItemPurchase, Payload: &driver.PurchaseRequest{Command: driver.PurchaseManageSubscriptions}}, func(ev driver.Event) {
 		_, err := purchaseAnswer(ev)
 		answer(err)
 	})
@@ -247,7 +247,7 @@ func (cx *Scope) RequestRefund(transactionID string, done func(RefundStatus, err
 		answer("", fmt.Errorf("%w: no transaction", PurchaseFailed))
 		return
 	}
-	t.request(cx, driver.MountItem{Kind: driver.ItemPurchase, Purchase: &driver.PurchaseRequest{Command: driver.PurchaseRefund, Transaction: transactionID}}, func(ev driver.Event) {
+	t.request(cx, driver.MountItem{Kind: driver.ItemPurchase, Payload: &driver.PurchaseRequest{Command: driver.PurchaseRefund, Transaction: transactionID}}, func(ev driver.Event) {
 		a, err := purchaseAnswer(ev)
 		if err != nil {
 			answer("", err)

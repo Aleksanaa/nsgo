@@ -31,7 +31,7 @@ func TestCanvasRecovery(t *testing.T) {
 	s.mount(&driver.MountBatch{Items: []driver.MountItem{
 		{Kind: driver.ItemCreate, ID: 6, View: driver.KindImage},
 		{Kind: driver.ItemFrame, ID: 6, Frame: driver.Bounds{Size: driver.Size{Width: 1, Height: 1}}},
-		{Kind: driver.ItemImage, ID: 6, Image: &driver.ImageConfig{Source: driver.ImageSource{Pixels: pixels}}},
+		{Kind: driver.ItemImage, ID: 6, Payload: &driver.ImageConfig{Source: driver.ImageSource{Pixels: pixels}}},
 		{Kind: driver.ItemInsert, ID: 6, Parent: 1},
 		// A drawing of pixels draws them from a detached canvas the surface keeps.
 		{Kind: driver.ItemCreate, ID: 7, View: driver.KindCanvas},

@@ -1328,7 +1328,7 @@ func (a *App) editSelectionArea(role driver.MenuRole) bool {
 			return false
 		}
 		if a.selectedItem != nil {
-			a.applyClipboard(&driver.MountItem{Kind: driver.ItemSetClipboardItems, Data: []driver.ClipboardItem{*a.selectedItem}})
+			a.applyClipboard(&driver.MountItem{Kind: driver.ItemSetClipboardItems, Payload: []driver.ClipboardItem{*a.selectedItem}})
 		} else {
 			a.applyClipboard(&driver.MountItem{Kind: driver.ItemSetClipboard, Value: a.selectedText})
 		}

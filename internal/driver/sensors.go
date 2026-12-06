@@ -205,8 +205,8 @@ func (p *SensorPacket) Take() (SensorReport, bool) {
 
 // NoSensor is the explicit answer of a backend with no sensor provider.
 func NoSensor(it *MountItem) Event {
-	r := &SensorReport{Generation: it.Sensor.Generation, Error: "unavailable", End: true}
-	if it.Sensor.Command <= SensorRequestPermission {
+	r := &SensorReport{Generation: it.Sensor().Generation, Error: "unavailable", End: true}
+	if it.Sensor().Command <= SensorRequestPermission {
 		r.Grant = &SensorGrant{Authorization: SensorUnavailable}
 		r.Error = ""
 	}

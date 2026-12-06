@@ -12,7 +12,7 @@ func fixture() (tr *tree, events *[]driver.Event) {
 	tr.apply(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
 		{Kind: driver.ItemCreate, ID: 1, View: driver.KindView}, {Kind: driver.ItemFrame, ID: 1, Frame: driver.Bounds{Size: driver.Size{Width: 320, Height: 160}}},
 		{Kind: driver.ItemCreate, ID: 2, View: driver.KindInput}, {Kind: driver.ItemInsert, ID: 2, Parent: 1}, {Kind: driver.ItemFrame, ID: 2, Frame: driver.Bounds{Size: driver.Size{Width: 160, Height: 32}}},
-		{Kind: driver.ItemInput, ID: 2, Input: &driver.InputConfig{Content: driver.Bounds{Size: driver.Size{Width: 160, Height: 32}}}},
+		{Kind: driver.ItemInput, ID: 2, Payload: &driver.InputConfig{Content: driver.Bounds{Size: driver.Size{Width: 160, Height: 32}}}},
 		{Kind: driver.ItemCreate, ID: 3, View: driver.KindView}, {Kind: driver.ItemInsert, ID: 3, Parent: 1}, {Kind: driver.ItemFrame, ID: 3, Frame: driver.Bounds{Origin: driver.Point{Y: 48}, Size: driver.Size{Width: 80, Height: 32}}}, {Kind: driver.ItemEvents, ID: 3, Events: 1 << driver.EventPress},
 	}})
 	return
@@ -224,7 +224,7 @@ func TestCellAnimationReadsReportZero(t *testing.T) {
 	*events = nil
 	tr.apply(&driver.MountBatch{Root: 1, Items: []driver.MountItem{{
 		Kind: driver.ItemAnimation,
-		Animation: []driver.AnimationOp{
+		Payload: []driver.AnimationOp{
 			{Kind: driver.AnimCreateValue, Node: 1, Value: 100},
 			{Kind: driver.AnimRead, Node: 1, ID: 7},
 			{Kind: driver.AnimSet, Node: 1, Value: 40},

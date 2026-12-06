@@ -601,145 +601,143 @@ const (
 )
 
 // MountItem is one change to the native views. Kind says which fields
-// are set; the large groups are pointers so items stay small.
+// are set; hot view payloads sit directly on the struct while rare
+// service and command payloads share Payload so items stay compact and
+// GC pointer scanning stays short.
 type MountItem struct {
-	Kind   ItemKind
-	Head   *PageHead // ItemPageHead
-	ID     NodeID
-	View   ViewKind // ItemCreate
-	Parent NodeID   // ItemInsert
-	Before NodeID   // ItemInsert
-	Frame  Bounds   // ItemFrame
-	Size   Size     // ItemScrollContent
-	Value  string   // ItemInputValue
-	Count  uint32   // ItemInputValue
-	// Address is ItemHistory's optional application address, applied after reconciling Count's navigation depth. Push asks for an entry of its own.
-	Address *PageAddress
-	// Transition, when set, moves an ItemFrame's view from where it shows
-	// to Frame, as a batch's LayoutAnimation Update does, which wins.
-	Transition *LayoutTransition
-	// Uncovered is ItemBackPreview's: the view its ID uncovers, which an
-	// app's own back preview names (core.BackOptions.Preview), or 0 for a
-	// screen of a stack.
-	Uncovered NodeID
-	// Scrim is ItemBackPreview's view over Uncovered that fades out with
-	// the gesture, or 0.
-	Scrim NodeID
-	// BackTaken is ItemHistory's: whether the app takes back now, rather
-	// than leave it to the system. Android hands back to the system while
-	// it does not, which shows its predictive back to the home screen.
-	BackTaken bool
-	// Point and Animated are ItemScrollTo's.
-	Point    Point
-	Animated bool
-	// Transformed is ItemOverflow's.
-	Transformed bool
-	// Clipboard is what an ItemReadClipboard reads.
-	Clipboard ClipboardRead
-	// Appearance is ItemAppearance's, RTL, Language and Forced
-	// ItemDirection's.
-	Appearance Appearance
-	RTL        bool
-	Language   string
-	Forced     bool
-	Events     EventMask
-
+	// Pointer-bearing fields come first so Go's GC stops scanning at
+	// the end of this prefix.
+	Value     string // ItemInputValue, ItemTitle, ItemAccessibilityLabel, etc.
+	Language  string // ItemDirection
+	Payload   any    // rare item payloads; read through the typed accessors below
 	ViewStyle *ViewStyle
 	Text      *TextContent
-	Input     *InputConfig
 	ViewProps *ViewProps
-	Scroll    *ScrollConfig
-	Image     *ImageConfig
-	Modal     *ModalConfig
-	Alert     *AlertConfig
 	Drawing   *Drawing
-	Shader    *Shader
-	GPU       *GPUViewConfig
-	// Keys are ItemKeymap's bindings, oldest first; see FindKey.
-	Keys []KeyBinding
-	// HeldKeys is ItemKeymap's ask for every key going down and up on the surface, not only those of a focused view that hears keys: the platform reports a down no such view hears with ID 0 (EventKeyDown) and its up (EventKeyUp), for core.KeysDown. It leaves out keys typed while a text input or a web view has the focus or an input method composes, as for a view's keys.
-	HeldKeys bool
-	// HeldMouseButtons is ItemKeymap's ask for every mouse button going down and up on the surface, not only those on a view that hears mouse buttons: the platform reports a button press no such view hears with ID 0 (EventMouseDown) and its release (EventMouseUp), for core.MouseButtonsDown.
-	HeldMouseButtons bool
-	Window           *WindowCommand
-	Menu             []MenuEntry
-	Web              *WebConfig
-	// WebCommand is ItemWebCommand's.
-	WebCommand       WebCommand
-	PictureInPicture *PictureInPictureConfig
-	Video            *VideoConfig
-	Time             time.Duration // ItemVideoSeek
-	Native           *NativeConfig
-	// Data is ItemNativeCommand's argument.
-	Data      any
-	Animation []AnimationOp
-	Zoom      *ZoomRequest
-	// Selection is ItemSelection's range.
-	Selection TextRange
-	// Sticky are ItemStickyCells' cells.
-	Sticky    []StickyCell
-	StatusBar *StatusBarConfig
-	Screen    *ScreenConfig
-	// Pick is ItemPickImages' and ItemTakePhoto's request.
-	Pick *PickRequest
-	// Scan is ItemScanCode's request.
-	Scan *ScanRequest
-	// Discovery is ItemDiscovery's request.
-	Discovery *DiscoveryRequest
-	// Sensor is an ItemSensor's request, Speech an ItemSpeech's, Audio an ItemAudio's.
-	Sensor *SensorRequest
-	Speech *SpeechRequest
-	Audio  *AudioRequest
-	// HapticPattern is the timed feedback ItemHapticPattern plays.
-	HapticPattern *HapticPattern
-	// NowPlaying is the app's publication (ItemNowPlaying).
-	NowPlaying *NowPlayingUpdate
-	// Auth is an ItemAuthSession's request.
-	Auth *AuthRequest
-	// Cookies is an ItemWebCookies' request.
-	Cookies *WebCookiesRequest
-	// AppleSignIn is an ItemSignInWithApple's request.
-	AppleSignIn *AppleSignInRequest
-	// Speak is an ItemSpeak's request.
-	Speak *SpeakRequest
-	// Purchase is an ItemPurchase's request.
-	Purchase *PurchaseRequest
-	// Notification is what ItemShowNotification shows.
-	Notification *Notification
-	// Permission is an ItemPermission's request.
-	Permission *PermissionRequest
-	// Awake is ItemKeepAwake's power assertion.
-	Awake *KeepAwake
-	// Progress is ItemTaskProgress's state.
-	Progress *TaskProgress
-	// Files is ItemPickFiles' request, Save ItemSaveFile's,
-	// Directories ItemPickDirectories', Open ItemOpenFile's and
-	// ItemInstallPackage's and Share ItemShare's.
-	Files       *FilesRequest
-	Save        *SaveRequest
-	Directories *DirectoriesRequest
-	Open        *SharedFile
-	// QuickLook is ItemQuickLook's request.
-	QuickLook *QuickLookRequest
-	// SystemGestures is ItemSystemGestures' complete surface preference.
-	SystemGestures *SystemGestureOptions
-	Share          *ShareRequest
-	// Surface is ItemOpenSurface's window, Tray ItemTray's icon, and On
-	// ItemDock's and ItemSetLaunchAtLogin's choice and whether
-	// ItemCheckForUpdates checks in the background.
-	Surface *SurfaceConfig
-	Tray    *TrayConfig
-	// UpdatePreference changes updater settings instead of checking its feed.
-	UpdatePreference *UpdatePreference
-	// Update narrows the releases ItemCheckForUpdates may offer; nil offers the default stream's, ignoring phased rollouts.
-	Update *UpdateRequest
-	On     bool
-	// OffscreenID is the resource ID of an ItemReleaseOffscreen.
-	OffscreenID uint64
-	// Bytes is ItemImageCacheLimit's memory budget in bytes.
-	Bytes int64
-	// RenderDrawing is ItemRenderDrawing's request.
-	RenderDrawing *RenderDrawingRequest
+
+	// Pointer-free scalar fields.
+	Frame       Bounds        // ItemFrame, ItemOverflow
+	Size        Size          // ItemScrollContent
+	Point       Point         // ItemScrollTo
+	Selection   TextRange     // ItemSelection
+	Events      EventMask     // ItemEvents
+	Time        time.Duration // ItemVideoSeek
+	OffscreenID uint64        // ItemReleaseOffscreen
+	Bytes       int64         // ItemImageCacheLimit
+	ID          NodeID
+	Parent      NodeID // ItemInsert
+	Before      NodeID // ItemInsert
+	Uncovered   NodeID // ItemBackPreview
+	Scrim       NodeID // ItemBackPreview
+	Count       uint32 // ItemInputValue, ItemHistory, etc.
+
+	Kind             ItemKind
+	View             ViewKind      // ItemCreate
+	Appearance       Appearance    // ItemAppearance
+	Clipboard        ClipboardRead // ItemReadClipboard
+	WebCommand       WebCommand    // ItemWebCommand
+	Animated         bool          // ItemScrollTo
+	Transformed      bool          // ItemOverflow
+	RTL              bool          // ItemDirection
+	Forced           bool          // ItemDirection
+	BackTaken        bool          // ItemHistory
+	HeldKeys         bool          // ItemKeymap
+	HeldMouseButtons bool          // ItemKeymap
+	On               bool          // ItemDock, ItemSetLaunchAtLogin, ItemCheckForUpdates
+}
+
+func (m MountItem) Head() *PageHead               { v, _ := m.Payload.(*PageHead); return v }
+func (m MountItem) Address() *PageAddress         { v, _ := m.Payload.(*PageAddress); return v }
+func (m MountItem) Transition() *LayoutTransition { v, _ := m.Payload.(*LayoutTransition); return v }
+func (m MountItem) Input() *InputConfig           { v, _ := m.Payload.(*InputConfig); return v }
+func (m MountItem) Scroll() *ScrollConfig         { v, _ := m.Payload.(*ScrollConfig); return v }
+func (m MountItem) Image() *ImageConfig           { v, _ := m.Payload.(*ImageConfig); return v }
+func (m MountItem) Modal() *ModalConfig           { v, _ := m.Payload.(*ModalConfig); return v }
+func (m MountItem) Alert() *AlertConfig           { v, _ := m.Payload.(*AlertConfig); return v }
+func (m MountItem) Shader() *Shader               { v, _ := m.Payload.(*Shader); return v }
+func (m MountItem) GPU() *GPUViewConfig           { v, _ := m.Payload.(*GPUViewConfig); return v }
+func (m MountItem) Keys() []KeyBinding            { v, _ := m.Payload.([]KeyBinding); return v }
+func (m MountItem) Window() *WindowCommand        { v, _ := m.Payload.(*WindowCommand); return v }
+
+// TrayMenu is ItemTrayMenu's payload: the tray icon's identity and the menu to show.
+type TrayMenu struct {
+	Tray *TrayConfig
+	Menu []MenuEntry
+}
+
+func (m MountItem) Menu() []MenuEntry {
+	switch v := m.Payload.(type) {
+	case []MenuEntry:
+		return v
+	case *TrayMenu:
+		return v.Menu
+	}
+	return nil
+}
+func (m MountItem) Web() *WebConfig { v, _ := m.Payload.(*WebConfig); return v }
+func (m MountItem) PictureInPicture() *PictureInPictureConfig {
+	v, _ := m.Payload.(*PictureInPictureConfig)
+	return v
+}
+func (m MountItem) Video() *VideoConfig           { v, _ := m.Payload.(*VideoConfig); return v }
+func (m MountItem) Native() *NativeConfig         { v, _ := m.Payload.(*NativeConfig); return v }
+func (m MountItem) Data() any                     { return m.Payload }
+func (m MountItem) Animation() []AnimationOp      { v, _ := m.Payload.([]AnimationOp); return v }
+func (m MountItem) Zoom() *ZoomRequest            { v, _ := m.Payload.(*ZoomRequest); return v }
+func (m MountItem) Sticky() []StickyCell          { v, _ := m.Payload.([]StickyCell); return v }
+func (m MountItem) StatusBar() *StatusBarConfig   { v, _ := m.Payload.(*StatusBarConfig); return v }
+func (m MountItem) Screen() *ScreenConfig         { v, _ := m.Payload.(*ScreenConfig); return v }
+func (m MountItem) Pick() *PickRequest            { v, _ := m.Payload.(*PickRequest); return v }
+func (m MountItem) Scan() *ScanRequest            { v, _ := m.Payload.(*ScanRequest); return v }
+func (m MountItem) Discovery() *DiscoveryRequest  { v, _ := m.Payload.(*DiscoveryRequest); return v }
+func (m MountItem) Sensor() *SensorRequest        { v, _ := m.Payload.(*SensorRequest); return v }
+func (m MountItem) Speech() *SpeechRequest        { v, _ := m.Payload.(*SpeechRequest); return v }
+func (m MountItem) Audio() *AudioRequest          { v, _ := m.Payload.(*AudioRequest); return v }
+func (m MountItem) HapticPattern() *HapticPattern { v, _ := m.Payload.(*HapticPattern); return v }
+func (m MountItem) NowPlaying() *NowPlayingUpdate { v, _ := m.Payload.(*NowPlayingUpdate); return v }
+func (m MountItem) Auth() *AuthRequest            { v, _ := m.Payload.(*AuthRequest); return v }
+func (m MountItem) Cookies() *WebCookiesRequest   { v, _ := m.Payload.(*WebCookiesRequest); return v }
+func (m MountItem) AppleSignIn() *AppleSignInRequest {
+	v, _ := m.Payload.(*AppleSignInRequest)
+	return v
+}
+func (m MountItem) Speak() *SpeakRequest           { v, _ := m.Payload.(*SpeakRequest); return v }
+func (m MountItem) Purchase() *PurchaseRequest     { v, _ := m.Payload.(*PurchaseRequest); return v }
+func (m MountItem) Notification() *Notification    { v, _ := m.Payload.(*Notification); return v }
+func (m MountItem) Permission() *PermissionRequest { v, _ := m.Payload.(*PermissionRequest); return v }
+func (m MountItem) Awake() *KeepAwake              { v, _ := m.Payload.(*KeepAwake); return v }
+func (m MountItem) Progress() *TaskProgress        { v, _ := m.Payload.(*TaskProgress); return v }
+func (m MountItem) Files() *FilesRequest           { v, _ := m.Payload.(*FilesRequest); return v }
+func (m MountItem) Save() *SaveRequest             { v, _ := m.Payload.(*SaveRequest); return v }
+func (m MountItem) Directories() *DirectoriesRequest {
+	v, _ := m.Payload.(*DirectoriesRequest)
+	return v
+}
+func (m MountItem) Open() *SharedFile            { v, _ := m.Payload.(*SharedFile); return v }
+func (m MountItem) QuickLook() *QuickLookRequest { v, _ := m.Payload.(*QuickLookRequest); return v }
+func (m MountItem) SystemGestures() *SystemGestureOptions {
+	v, _ := m.Payload.(*SystemGestureOptions)
+	return v
+}
+func (m MountItem) Share() *ShareRequest    { v, _ := m.Payload.(*ShareRequest); return v }
+func (m MountItem) Surface() *SurfaceConfig { v, _ := m.Payload.(*SurfaceConfig); return v }
+func (m MountItem) Tray() *TrayConfig {
+	switch v := m.Payload.(type) {
+	case *TrayConfig:
+		return v
+	case *TrayMenu:
+		return v.Tray
+	}
+	return nil
+}
+func (m MountItem) UpdatePreference() *UpdatePreference {
+	v, _ := m.Payload.(*UpdatePreference)
+	return v
+}
+func (m MountItem) Update() *UpdateRequest { v, _ := m.Payload.(*UpdateRequest); return v }
+func (m MountItem) RenderDrawing() *RenderDrawingRequest {
+	v, _ := m.Payload.(*RenderDrawingRequest)
+	return v
 }
 
 // QuickLookRequest is an ItemQuickLook's files, regular files the core checked, and the index of the one shown first, within them.

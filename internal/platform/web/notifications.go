@@ -112,7 +112,7 @@ func (s *surface) notify(it *driver.MountItem) {
 		}
 		then(api.Call("requestPermission"), answer, func(js.Value) { answer(api.Get("permission")) })
 	case driver.ItemShowNotification:
-		ok := s.notificationScheduler().Show(*it.Notification)
+		ok := s.notificationScheduler().Show(*it.Notification())
 		s.engine.Dispatch(driver.Event{Kind: driver.EventNotification, Count: id, Finished: ok})
 	case driver.ItemCloseNotification:
 		s.notificationScheduler().Close(it.Value)

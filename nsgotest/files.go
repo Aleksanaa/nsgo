@@ -18,7 +18,7 @@ type saveDestination struct {
 }
 
 func (a *App) chooseSaveDestination(it driver.MountItem) {
-	save := fileSave(*it.Save)
+	save := fileSave(*it.Save())
 	a.Saves = append(a.Saves, save)
 	if a.target != nil {
 		return
@@ -30,16 +30,16 @@ func (a *App) chooseSaveDestination(it driver.MountItem) {
 	switch {
 	case path == "":
 		a.post(driver.Event{Kind: driver.EventFiles, Count: it.Count})
-	case it.Save.Photo && !filepath.IsAbs(path):
+	case it.Save().Photo && !filepath.IsAbs(path):
 		a.post(driver.Event{Kind: driver.EventFiles, Count: it.Count, Data: path, Finished: true})
-	case it.Save.Preflight:
+	case it.Save().Preflight:
 		if a.saveDestinations == nil {
 			a.saveDestinations = make(map[saveKey]saveDestination)
 		}
-		a.saveDestinations[saveKey{a.responseTree, it.Count}] = saveDestination{*it.Save, path}
+		a.saveDestinations[saveKey{a.responseTree, it.Count}] = saveDestination{*it.Save(), path}
 		a.post(driver.Event{Kind: driver.EventSavePreflight, Count: it.Count, Text: path})
 	default:
-		a.post(driver.SaveResult(*it.Save, it.Count, path))
+		a.post(driver.SaveResult(*it.Save(), it.Count, path))
 	}
 }
 

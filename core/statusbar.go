@@ -135,5 +135,5 @@ func (t *Tree) emitStatusBar() {
 	}
 	st.shown, st.started = c, true
 	out := c
-	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemStatusBar, StatusBar: &out})
+	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemStatusBar, Payload: &out})
 }

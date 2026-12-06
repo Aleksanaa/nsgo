@@ -90,9 +90,9 @@ func (a *App) commitOverlay() bool {
 		if it.Kind != driver.ItemWindow {
 			continue
 		}
-		switch it.Window.Action {
+		switch it.Window().Action {
 		case driver.WindowSetFrame:
-			f := it.Window.Frame
+			f := it.Window().Frame
 			if f.Width <= 0 || f.Height <= 0 {
 				f.Width, f.Height = o.Frame.Width, o.Frame.Height
 			}

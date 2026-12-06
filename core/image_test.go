@@ -64,8 +64,8 @@ func TestObjectPositionReachesTheImageItemOnly(t *testing.T) {
 		switch it.Kind {
 		case driver.ItemImage:
 			images++
-			if it.Image.Position.Y != PositionStart {
-				t.Errorf("position = %+v, want the top", it.Image.Position)
+			if it.Image().Position.Y != PositionStart {
+				t.Errorf("position = %+v, want the top", it.Image().Position)
 			}
 		case driver.ItemViewStyle:
 			styles++
@@ -98,7 +98,7 @@ func TestImageSizeAsksThePlatform(t *testing.T) {
 			asks = append(asks, it)
 		}
 	}
-	if len(asks) != 2 || asks[0].Image.Source.URI != "asset:/a@2x.png" || asks[1].Image.Source.URI != "https://x/missing.png" {
+	if len(asks) != 2 || asks[0].Image().Source.URI != "asset:/a@2x.png" || asks[1].Image().Source.URI != "https://x/missing.png" {
 		t.Fatalf("asks = %+v, want the @2x variant then the URL", asks)
 	}
 	h.tree.Dispatch(driver.Event{Kind: driver.EventImageInfo, Count: asks[1].Count, Text: "404"})
@@ -114,7 +114,7 @@ func TestImageSizeAsksThePlatform(t *testing.T) {
 func pixelsItem(b *driver.MountBatch, id driver.NodeID) *driver.ImageConfig {
 	for _, it := range b.Items {
 		if it.Kind == driver.ItemImage && it.ID == id {
-			return it.Image
+			return it.Image()
 		}
 	}
 	return nil

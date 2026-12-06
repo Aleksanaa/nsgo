@@ -35,7 +35,7 @@ type ApproxTextEngine struct{}
 
 // Prepare implements TextEngine.
 func (ApproxTextEngine) Prepare(t *driver.AttributedText) driver.PreparedText {
-	return approxText{*t}
+	return &approxText{t: *t}
 }
 
 type approxText struct{ t driver.AttributedText }
@@ -51,6 +51,9 @@ type ApproxLayout struct {
 	attachments []approxBox
 	// carets hit-tests the lines, read when first asked.
 	carets driver.LazyCarets
+	// inline single-line backing arrays avoid heap slices for the common case.
+	lineTextBuf [1]string
+	lineBoxBuf  [1]TextLine
 }
 
 type approxBox struct {
@@ -234,11 +237,86 @@ func (a approxText) size(lines []approxLine) Size {
 	return s
 }
 
-func (a approxText) Measure(maxWidth Points) Size { return a.size(a.lines(maxWidth)) }
+// singleLine handles the common case: a single paragraph without attachments,
+// leading/trailing spaces, or collapsed double spaces that fits within maxWidth.
+func (a *approxText) singleLine(maxWidth Points) (approxLine, bool) {
+	if len(a.t.Attachments) > 0 {
+		return approxLine{}, false
+	}
+	s := a.t.Text
+	if s == "" {
+		lh := a.lineHeight()
+		return approxLine{ascent: lh, height: lh}, true
+	}
+	if s[0] == ' ' || s[len(s)-1] == ' ' {
+		return approxLine{}, false
+	}
+	var runes int
+	prevSpace := false
+	for i := 0; i < len(s); {
+		b := s[i]
+		if b < utf8.RuneSelf {
+			if b == '\n' {
+				return approxLine{}, false
+			}
+			if b == ' ' {
+				if prevSpace {
+					return approxLine{}, false
+				}
+				prevSpace = true
+			} else {
+				prevSpace = false
+			}
+			runes++
+			i++
+		} else {
+			prevSpace = false
+			_, sz := utf8.DecodeRuneInString(s[i:])
+			runes++
+			i += sz
+		}
+	}
+	cw := a.charWidth()
+	w := Points(runes) * cw
+	if !maxWidth.IsAuto() && cw > 0 && w > maxWidth+0.01 {
+		return approxLine{}, false
+	}
+	lh := a.lineHeight()
+	return approxLine{text: s, start: 0, end: len(s), width: w, ascent: lh, height: lh}, true
+}
 
-func (a approxText) Layout(size Size) driver.TextLayout {
+func (a *approxText) Measure(maxWidth Points) Size {
+	if line, ok := a.singleLine(maxWidth); ok {
+		return Size{Width: line.width, Height: line.height}
+	}
+	return a.size(a.lines(maxWidth))
+}
+
+func (a *approxText) Layout(size Size) driver.TextLayout {
+	if line, ok := a.singleLine(size.Width + 0.01); ok {
+		l := &ApproxLayout{Size: size}
+		fs := a.t.Style.Font.Size
+		l.lineTextBuf[0] = line.text
+		l.Lines = l.lineTextBuf[:1]
+		l.lineBoxBuf[0] = TextLine{Start: line.start, End: line.end,
+			Bounds:   Bounds{Origin: Point{X: 0, Y: 0}, Size: Size{Width: line.width, Height: line.height}},
+			Ascender: line.ascent, Descender: line.height - line.ascent, CapHeight: fs * 0.7, XHeight: fs / 2}
+		l.lines = l.lineBoxBuf[:1]
+		l.carets.Set(func() driver.CaretLayout { return a.carets([]approxLine{line}, l.lines) })
+		return l
+	}
 	lines := a.lines(size.Width + 0.01)
-	l := &ApproxLayout{Size: size, attachments: make([]approxBox, len(a.t.Attachments))}
+	l := &ApproxLayout{Size: size}
+	if len(a.t.Attachments) > 0 {
+		l.attachments = make([]approxBox, len(a.t.Attachments))
+	}
+	if len(lines) == 1 {
+		l.Lines = l.lineTextBuf[:0]
+		l.lines = l.lineBoxBuf[:0]
+	} else {
+		l.Lines = make([]string, 0, len(lines))
+		l.lines = make([]TextLine, 0, len(lines))
+	}
 	var y Points
 	fs := a.t.Style.Font.Size
 	for _, line := range lines {

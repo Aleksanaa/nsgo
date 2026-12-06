@@ -116,7 +116,7 @@ func (s *SpeechSession) Abort() {
 }
 
 func (s *SpeechSession) send(r driver.SpeechRequest) {
-	s.tree.commands = append(s.tree.commands, driver.MountItem{Kind: driver.ItemSpeech, Count: s.id, Speech: &r})
+	s.tree.commands = append(s.tree.commands, driver.MountItem{Kind: driver.ItemSpeech, Count: s.id, Payload: &r})
 	s.tree.changed = true
 }
 

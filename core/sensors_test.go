@@ -19,7 +19,7 @@ func sensorHost(t *testing.T) (*host, *Scope) {
 }
 
 func sensorAnswer(h *host, it *driver.MountItem, report driver.SensorReport) {
-	report.Generation = it.Sensor.Generation
+	report.Generation = it.Sensor().Generation
 	h.tree.Dispatch(driver.Event{Kind: driver.EventSensor, Count: it.Count, Data: &report})
 }
 
@@ -33,19 +33,19 @@ func TestSensorPermissionsAreCorePermissions(t *testing.T) {
 		t.Fatal("a sensor's permission went to ItemPermission")
 	}
 	it := command(b, driver.ItemSensor)
-	if it == nil || it.Sensor.Command != driver.SensorReadPermission || it.Sensor.Kind != driver.SensorLocation {
+	if it == nil || it.Sensor().Command != driver.SensorReadPermission || it.Sensor().Kind != driver.SensorLocation {
 		t.Fatalf("check sent %+v", it)
 	}
 	sensorAnswer(h, it, driver.SensorReport{Grant: &driver.SensorGrant{Authorization: driver.SensorGranted}, End: true})
 	cx.RequestPermission(PermissionMotion, answer)
 	it = command(h.commit(), driver.ItemSensor)
-	if it == nil || it.Sensor.Command != driver.SensorRequestPermission || it.Sensor.Kind != driver.SensorMotion {
+	if it == nil || it.Sensor().Command != driver.SensorRequestPermission || it.Sensor().Kind != driver.SensorMotion {
 		t.Fatalf("request sent %+v", it)
 	}
 	sensorAnswer(h, it, driver.SensorReport{Grant: &driver.SensorGrant{Authorization: driver.SensorRestricted}, End: true})
 	cx.RequestPermission(PermissionBackgroundLocation, answer)
 	it = command(h.commit(), driver.ItemSensor)
-	if it == nil || it.Sensor.Kind != driver.SensorBackgroundLocation {
+	if it == nil || it.Sensor().Kind != driver.SensorBackgroundLocation {
 		t.Fatalf("background request sent %+v", it)
 	}
 	sensorAnswer(h, it, driver.SensorReport{Grant: &driver.SensorGrant{Authorization: driver.SensorNotAsked}, End: true})
@@ -54,7 +54,7 @@ func TestSensorPermissionsAreCorePermissions(t *testing.T) {
 	}
 	// The settings open as every permission's do.
 	cx.OpenPermissionSettings(PermissionLocation, nil)
-	if it := command(h.commit(), driver.ItemPermission); it == nil || it.Permission.Name != driver.PermissionLocation || it.Permission.Command != driver.PermissionOpenSettings {
+	if it := command(h.commit(), driver.ItemPermission); it == nil || it.Permission().Name != driver.PermissionLocation || it.Permission().Command != driver.PermissionOpenSettings {
 		t.Fatalf("settings sent %+v", it)
 	}
 }
@@ -66,7 +66,7 @@ func TestSensorPermissionEndsWithItsOwner(t *testing.T) {
 	child.RequestPermission(PermissionLocation, func(s PermissionStatus) { got = append(got, s) })
 	it := command(h.commit(), driver.ItemSensor)
 	child.Dispose()
-	if stop := command(h.commit(), driver.ItemSensor); stop == nil || stop.Sensor.Command != driver.SensorStop {
+	if stop := command(h.commit(), driver.ItemSensor); stop == nil || stop.Sensor().Command != driver.SensorStop {
 		t.Fatal("a disposed owner left its request with the provider")
 	}
 	sensorAnswer(h, it, driver.SensorReport{Grant: &driver.SensorGrant{Authorization: driver.SensorGranted}, End: true})
@@ -90,8 +90,8 @@ func TestSensorPermissionsHeldToTheSensorsCapabilities(t *testing.T) {
 	for _, it := range b.Items {
 		if it.Kind == driver.ItemSensor {
 			n++
-			if it.Sensor.Kind != driver.SensorLocation {
-				t.Fatalf("a refused sensor reached the provider: %+v", it.Sensor)
+			if it.Sensor().Kind != driver.SensorLocation {
+				t.Fatalf("a refused sensor reached the provider: %+v", it.Sensor())
 			}
 		}
 	}
@@ -114,13 +114,13 @@ func TestSensorPauseRejectsOldGenerationAndMarksGap(t *testing.T) {
 		t.Fatal("inactive paused a visible stream")
 	}
 	h.tree.SetEnvironment(Environment{Lifecycle: LifecycleBackground})
-	if it := command(h.commit(), driver.ItemSensor); it == nil || it.Sensor.Command != driver.SensorStop {
+	if it := command(h.commit(), driver.ItemSensor); it == nil || it.Sensor().Command != driver.SensorStop {
 		t.Fatal("background did not stop provider")
 	}
 	sensorAnswer(h, first, driver.SensorReport{Location: &LocationFix{Latitude: 2}})
 	h.tree.SetEnvironment(Environment{Lifecycle: LifecycleActive})
 	next := command(h.commit(), driver.ItemSensor)
-	if next.Sensor.Generation == first.Sensor.Generation {
+	if next.Sensor().Generation == first.Sensor().Generation {
 		t.Fatal("restart reused generation")
 	}
 	sensorAnswer(h, first, driver.SensorReport{Location: &LocationFix{Latitude: 3}})
@@ -222,8 +222,8 @@ func TestSensorBackgroundOptInAndRateClamp(t *testing.T) {
 		t.Fatal(err)
 	}
 	it := command(h.commit(), driver.ItemSensor)
-	if it.Sensor.Motion.Interval != 10*time.Millisecond || it.Sensor.Motion.Sensors != SensorAccelerometer|SensorDeviceMotion {
-		t.Fatalf("motion %+v", it.Sensor.Motion)
+	if it.Sensor().Motion.Interval != 10*time.Millisecond || it.Sensor().Motion.Sensors != SensorAccelerometer|SensorDeviceMotion {
+		t.Fatalf("motion %+v", it.Sensor().Motion)
 	}
 	if m.Stopped() {
 		t.Fatal("stream ended before provider answer")

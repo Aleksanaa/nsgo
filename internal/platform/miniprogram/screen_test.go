@@ -132,7 +132,7 @@ func TestScreenScrollsHidesAndLayersModals(t *testing.T) {
 		{Kind: driver.ItemViewStyle, ID: 2, ViewStyle: &driver.ViewStyle{Opacity: 1, BorderWidth: 1}},
 		{Kind: driver.ItemViewStyle, ID: 3, ViewStyle: &driver.ViewStyle{Opacity: 1, Hidden: true, Background: driver.RGB(0x0000ff)}},
 		{Kind: driver.ItemCanvas, ID: 2, Drawing: &driver.Drawing{}},
-		{Kind: driver.ItemImage, ID: 5, Image: &driver.ImageConfig{Source: driver.ImageSource{URI: "asset:a.png"}}},
+		{Kind: driver.ItemImage, ID: 5, Payload: &driver.ImageConfig{Source: driver.ImageSource{URI: "asset:a.png"}}},
 	}})
 	m.scrolled(1, driver.Point{Y: 650})
 	p, r := painted(m, 5)
@@ -167,7 +167,7 @@ func TestScreenRunsKeyframesAndModalEntrances(t *testing.T) {
 
 	m.mount(&driver.MountBatch{Items: []driver.MountItem{
 		{Kind: driver.ItemCreate, ID: 3, View: driver.KindModal},
-		{Kind: driver.ItemModal, ID: 3, Modal: &driver.ModalConfig{Animation: driver.ModalSlide}},
+		{Kind: driver.ItemModal, ID: 3, Payload: &driver.ModalConfig{Animation: driver.ModalSlide}},
 		frame(3, 0, 0, 375, 600),
 		{Kind: driver.ItemInsert, ID: 3, Parent: 1},
 	}})
@@ -216,7 +216,7 @@ func TestScreenRoundsImagesAndLayersOnlyGroups(t *testing.T) {
 		{Kind: driver.ItemInsert, ID: 2, Parent: 1},
 		frame(1, 0, 0, 375, 600), frame(2, 0, 0, 40, 40),
 		{Kind: driver.ItemViewStyle, ID: 2, ViewStyle: &driver.ViewStyle{Opacity: 0.5, CornerRadius: 20}},
-		{Kind: driver.ItemImage, ID: 2, Image: &driver.ImageConfig{Source: driver.ImageSource{URI: "asset:a.png"}}},
+		{Kind: driver.ItemImage, ID: 2, Payload: &driver.ImageConfig{Source: driver.ImageSource{URI: "asset:a.png"}}},
 	}})
 	_, r := painted(m)
 	if !r.has("globalAlpha=0.5", "arcTo(40 0 40 20 20)", "clip()", "image 2 40x40") {
@@ -240,7 +240,7 @@ func TestScreenDrawsTheRankingOnlyOnTheScreen(t *testing.T) {
 			{Kind: driver.ItemInsert, ID: 3, Parent: 2},
 			frame(1, 0, 0, 375, 600), frame(2, 0, 0, 200, 200), frame(3, 0, 0, 100, 100),
 			{Kind: driver.ItemViewStyle, ID: 2, ViewStyle: &driver.ViewStyle{Opacity: 0.5}},
-			{Kind: driver.ItemImage, ID: 3, Image: &driver.ImageConfig{Source: driver.ImageSource{URI: uri}}},
+			{Kind: driver.ItemImage, ID: 3, Payload: &driver.ImageConfig{Source: driver.ImageSource{URI: uri}}},
 		}})
 		_, r := painted(m)
 		layered := slices.ContainsFunc(r.log, func(s string) bool { return strings.HasPrefix(s, "beginLayer") })
@@ -273,7 +273,7 @@ func TestScreenStartsAnimationsMountedWhileIdleNow(t *testing.T) {
 		{Kind: driver.ItemViewStyle, ID: 2, ViewStyle: &driver.ViewStyle{Opacity: 1,
 			Animation: driver.KeyframeAnimation{Keyframes: driver.KeyframesSpin, Duration: time.Second, Iterations: 1}}},
 		{Kind: driver.ItemCreate, ID: 3, View: driver.KindModal},
-		{Kind: driver.ItemModal, ID: 3, Modal: &driver.ModalConfig{Animation: driver.ModalFade}},
+		{Kind: driver.ItemModal, ID: 3, Payload: &driver.ModalConfig{Animation: driver.ModalFade}},
 		frame(3, 0, 0, 375, 600),
 		{Kind: driver.ItemInsert, ID: 3, Parent: 1},
 	}})

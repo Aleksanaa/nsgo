@@ -31,7 +31,7 @@ func TestTouchGeometryFollowsNestedBoundTransforms(t *testing.T) {
 		{Kind: driver.ItemOverflow, ID: 2, Transformed: true},
 		{Kind: driver.ItemEvents, ID: 1, Events: 1 << driver.EventTouch},
 		{Kind: driver.ItemEvents, ID: 3, Events: 1 << driver.EventTouch},
-		{Kind: driver.ItemAnimation, Animation: []driver.AnimationOp{
+		{Kind: driver.ItemAnimation, Payload: []driver.AnimationOp{
 			{Kind: driver.AnimCreateValue, Node: 10, Value: 100},
 			{Kind: driver.AnimCreateValue, Node: 11, Value: 40},
 			{Kind: driver.AnimCreateValue, Node: 12, Value: 1.5},
@@ -53,7 +53,7 @@ func TestTouchGeometryFollowsNestedBoundTransforms(t *testing.T) {
 
 	// Move bound TranslateX from 100 -> 130 mid-gesture.
 	m.mount(&driver.MountBatch{Items: []driver.MountItem{
-		{Kind: driver.ItemAnimation, Animation: []driver.AnimationOp{
+		{Kind: driver.ItemAnimation, Payload: []driver.AnimationOp{
 			{Kind: driver.AnimSet, Node: 10, Value: 130},
 		}},
 	}})
@@ -95,7 +95,7 @@ func TestTouchGeometryMultiTouchScrollStickyAndBlockNative(t *testing.T) {
 		frame(2, 0, 0, 375, 300),
 		frame(3, 20, 100, 100, 50),
 		frame(4, 20, 350, 100, 50),
-		{Kind: driver.ItemStickyCells, ID: 2, Sticky: []driver.StickyCell{{Cell: 3, Start: 50, End: 250}}},
+		{Kind: driver.ItemStickyCells, ID: 2, Payload: []driver.StickyCell{{Cell: 3, Start: 50, End: 250}}},
 		{Kind: driver.ItemEvents, ID: 3, Events: 1 << driver.EventTouch},
 		{Kind: driver.ItemEvents, ID: 4, Events: 1 << driver.EventTouch},
 	}})

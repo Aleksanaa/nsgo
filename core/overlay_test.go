@@ -34,7 +34,7 @@ func TestOverlayOpensAtTranslatedAnchor(t *testing.T) {
 	var replies []driver.Event
 	animator := driver.NewAnimator(func(e driver.Event) { replies = append(replies, e) })
 	for _, it := range first.Items {
-		animator.Apply(it.Animation)
+		animator.Apply(it.Animation())
 	}
 	if len(replies) != 2 {
 		t.Fatalf("animation replies = %v, want one for each translated axis", replies)
@@ -88,7 +88,7 @@ func TestOverlayAnchorUsesItsTranslatedHost(t *testing.T) {
 	replies := 0
 	animator := driver.NewAnimator(func(e driver.Event) { replies++; h.tree.Dispatch(e) })
 	for _, it := range b.Items {
-		animator.Apply(it.Animation)
+		animator.Apply(it.Animation())
 	}
 	h.commit()
 	if replies != 1 || popup.hidden || popup.frame.Origin != (Point{Y: 20}) {
@@ -130,7 +130,7 @@ func TestHiddenOverlaySamplesAnchorWhenShown(t *testing.T) {
 		replies = replies[:0]
 		if b != nil {
 			for _, it := range b.Items {
-				animator.Apply(it.Animation)
+				animator.Apply(it.Animation())
 			}
 		}
 		for _, e := range replies {
@@ -201,7 +201,7 @@ func TestOverlayResamplesAnchorOnRelayout(t *testing.T) {
 		replies = replies[:0]
 		if b != nil {
 			for _, it := range b.Items {
-				animator.Apply(it.Animation)
+				animator.Apply(it.Animation())
 			}
 		}
 		for _, e := range replies {
@@ -416,10 +416,10 @@ func TestOverlaySurface(t *testing.T) {
 		return View{}
 	})
 	opened := w.take(0, driver.ItemOpenSurface)
-	if len(opened) != 1 || opened[0].Surface.Kind != driver.SurfaceOverlay {
+	if len(opened) != 1 || opened[0].Surface().Kind != driver.SurfaceOverlay {
 		t.Fatalf("opened %+v", opened)
 	}
-	cfg := opened[0].Surface
+	cfg := opened[0].Surface()
 	if cfg.Width != 240 || cfg.Height != 120 || cfg.Frame != (WindowFrame{X: 12, Y: 18, Move: true, Width: 240, Height: 120}) ||
 		!cfg.Focusable || cfg.Passive || !cfg.Accessible || cfg.Hidden {
 		t.Fatalf("config %+v", cfg)
@@ -439,7 +439,7 @@ func TestOverlaySurface(t *testing.T) {
 	w.commit()
 	var actions []driver.WindowAction
 	for _, it := range w.take(cfg.ID, driver.ItemWindow) {
-		actions = append(actions, it.Window.Action)
+		actions = append(actions, it.Window().Action)
 	}
 	if len(actions) != 3 || actions[0] != driver.WindowSetFrame || actions[1] != driver.WindowHide || actions[2] != driver.WindowShow {
 		t.Fatalf("window commands %v", actions)
@@ -454,7 +454,7 @@ func TestOverlaySurface(t *testing.T) {
 		t.Fatal("no overlay opens after the last closed")
 	}
 	w.commit()
-	if cfg := w.take(0, driver.ItemOpenSurface)[0].Surface; !cfg.Passive || cfg.Focusable || cfg.Width != 320 || cfg.Height != 180 || cfg.Frame.Move {
+	if cfg := w.take(0, driver.ItemOpenSurface)[0].Surface(); !cfg.Passive || cfg.Focusable || cfg.Width != 320 || cfg.Height != 180 || cfg.Frame.Move {
 		t.Errorf("a passive overlay %+v", cfg)
 	}
 }
@@ -466,7 +466,7 @@ func TestOverlayEnds(t *testing.T) {
 		overlay = c.OpenOverlay(OverlayOptions{OnEnd: func(e OverlayEnd) { ends = append(ends, e) }}, nil)
 		return View{}
 	})
-	id := w.take(0, driver.ItemOpenSurface)[0].Surface.ID
+	id := w.take(0, driver.ItemOpenSurface)[0].Surface().ID
 	w.dispatch(id, driver.Event{Kind: driver.EventWindowEnded, Index: driver.OverlayEndRevoked})
 	if !overlay.Closed() || len(ends) != 1 || ends[0] != OverlayEndRevoked || ends[0].String() != "revoked" {
 		t.Fatalf("revoked: closed %v, ends %v", overlay.Closed(), ends)
@@ -511,7 +511,7 @@ func TestOverlayLifecycle(t *testing.T) {
 		})
 		return View{}
 	})
-	id := w.take(0, driver.ItemOpenSurface)[0].Surface.ID
+	id := w.take(0, driver.ItemOpenSurface)[0].Surface().ID
 	if overlay.Visible() || inside == nil {
 		t.Fatalf("a hidden overlay: visible %v, its tree %v", overlay.Visible(), inside)
 	}
@@ -612,10 +612,10 @@ func TestScenesShowTheMainView(t *testing.T) {
 			w := newOverlays(t, OSIOS, test.app)
 			w.dispatch(0, driver.Event{Kind: driver.EventOpenScene, Count: 7})
 			opened := w.take(0, driver.ItemOpenSurface)
-			if len(opened) != 1 || opened[0].Surface.Kind != driver.SurfaceScene || opened[0].Surface.Scene != 7 || opened[0].Surface.ID == 0 {
+			if len(opened) != 1 || opened[0].Surface().Kind != driver.SurfaceScene || opened[0].Surface().Scene != 7 || opened[0].Surface().ID == 0 {
 				t.Fatalf("opened %+v", opened)
 			}
-			id := opened[0].Surface.ID
+			id := opened[0].Surface().ID
 			if built != 2 {
 				t.Fatalf("the main view was built %d times, want once a scene", built)
 			}

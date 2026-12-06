@@ -64,7 +64,7 @@ func TestWindowDestroyDuringAllocationWaitsForGTK(t *testing.T) {
 	}
 	w.onLoop(t, func() {
 		defer lengthenResizeWait()()
-		opened.batches.Push(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemWindow, Window: &driver.WindowCommand{Action: driver.WindowDestroy}}}})
+		opened.batches.Push(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemWindow, Payload: &driver.WindowCommand{Action: driver.WindowDestroy}}}})
 		gtkWidgetAllocate(opened.surface, 220, 150, -1, 0)
 		if !opened.destroyPending {
 			t.Fatal("the allocation did not apply the queued WindowDestroy")

@@ -236,13 +236,13 @@ func (*surface) EnableWebView() {
 			if v.web == nil {
 				return
 			}
-			if in, ok := it.Data.(*driver.WebInput); ok && it.WebCommand == driver.WebSendInput {
+			if in, ok := it.Data().(*driver.WebInput); ok && it.WebCommand == driver.WebSendInput {
 				if web := v.web.View(); web != 0 {
 					sendWebInput(web, *in)
 				}
 				return
 			}
-			v.web.Command(it.WebCommand, it.Value, it.Data)
+			v.web.Command(it.WebCommand, it.Value, it.Data())
 		},
 		cookies:      apple.WebCookies,
 		observeFocus: (*surface).observeWebFocus,

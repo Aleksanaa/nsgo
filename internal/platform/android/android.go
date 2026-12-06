@@ -834,10 +834,10 @@ func (s *surface) stage(id uint32, b *driver.MountBatch) {
 		it := &b.Items[i]
 		switch it.Kind {
 		case driver.ItemSaveFile:
-			if it.Save.Path != "" {
+			if it.Save().Path != "" {
 				continue
 			}
-			r := *it.Save
+			r := *it.Save()
 			path, err := r.Stage(filepath.Join(os.Getenv("NSGO_CACHE_DIR"), "nsgo-save"))
 			if err != nil {
 				ev := driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: err.Error()}
@@ -851,9 +851,9 @@ func (s *surface) stage(id uint32, b *driver.MountBatch) {
 				s.staged[answerKey(id, it.Count)] = filepath.Dir(path)
 				s.smu.Unlock()
 			}
-			it.Save = &r
+			it.Payload = &r
 		case driver.ItemShare:
-			r := *it.Share
+			r := *it.Share()
 			var files []driver.SharedFile
 			for j, f := range r.Files {
 				if f.URI != "" {
@@ -873,7 +873,7 @@ func (s *surface) stage(id uint32, b *driver.MountBatch) {
 			}
 			if files != nil {
 				r.Files = files
-				it.Share = &r
+				it.Payload = &r
 			}
 		}
 	}
@@ -1281,7 +1281,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) {
 			it.Kind == driver.ItemRenderDrawing ||
 			it.Kind == driver.ItemDiskSpace || it.Kind == driver.ItemDiscovery ||
 			it.Kind == driver.ItemNowPlaying ||
-			it.Kind == driver.ItemPermission && it.Permission.Name == driver.PermissionLocalNetwork
+			it.Kind == driver.ItemPermission && it.Permission().Name == driver.PermissionLocalNetwork
 	}
 	if slices.ContainsFunc(b.Items, outsideBatch) {
 		for _, it := range b.Items {
@@ -1297,11 +1297,11 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) {
 			case driver.ItemDiskSpace:
 				s.diskSpace(v.id, it.Count, it.Value)
 			case driver.ItemDiscovery:
-				s.discovery(v.id, it.Count, it.Discovery)
+				s.discovery(v.id, it.Count, it.Discovery())
 			case driver.ItemNowPlaying:
-				s.setNowPlaying(it.Count, it.NowPlaying)
+				s.setNowPlaying(it.Count, it.NowPlaying())
 			case driver.ItemPermission:
-				driver.AnswerPermission(it.Count, *it.Permission, func(string) int { return driver.PermissionNotGated }, func(ev driver.Event) { s.dispatchTo(v.id, ev) })
+				driver.AnswerPermission(it.Count, *it.Permission(), func(string) int { return driver.PermissionNotGated }, func(ev driver.Event) { s.dispatchTo(v.id, ev) })
 			}
 		}
 		out := *b
@@ -1479,7 +1479,7 @@ func (s *surface) trackImages(tv *treeView, b *driver.MountBatch, frames *[]pixe
 				v = &imageView{}
 				images[it.ID] = v
 			}
-			c := it.Image
+			c := it.Image()
 			px := c.Source.Pixels
 			source, placeholder := c.Source, c.Placeholder
 			if px != nil {
@@ -1795,10 +1795,10 @@ func encode(w *writer, b *driver.MountBatch, first bool, requests []uint32, nati
 	for i := range b.Items {
 		it := &b.Items[i]
 		kind := it.Kind
-		if kind == driver.ItemSaveFile && it.Save.Preflight {
+		if kind == driver.ItemSaveFile && it.Save().Preflight {
 			kind = driver.ItemSaveFilePreflight
 		}
-		if kind == driver.ItemSaveFile && it.Save.Photo {
+		if kind == driver.ItemSaveFile && it.Save().Photo {
 			kind = driver.ItemSavePhoto
 		}
 		if kind == driver.ItemPictureInPictureCommand {
@@ -1815,7 +1815,7 @@ func encode(w *writer, b *driver.MountBatch, first bool, requests []uint32, nati
 			w.u32(uint32(it.Before))
 		case driver.ItemFrame:
 			w.bounds(it.Frame)
-			writeLayoutTransition(w, it.Transition)
+			writeLayoutTransition(w, it.Transition())
 		case driver.ItemMatch:
 			w.u32(uint32(it.Before))
 		case driver.ItemHistory:
@@ -1836,7 +1836,7 @@ func encode(w *writer, b *driver.MountBatch, first bool, requests []uint32, nati
 			w.points(t.Content.Origin.X)
 			w.points(t.Content.Origin.Y)
 		case driver.ItemInput:
-			in := it.Input
+			in := it.Input()
 			writeStyle(w, &in.Style, false)
 			w.str(in.Placeholder)
 			w.byte(byte(in.KeyboardType))
@@ -1857,8 +1857,8 @@ func encode(w *writer, b *driver.MountBatch, first bool, requests []uint32, nati
 			w.points(it.Point.X)
 			w.points(it.Point.Y)
 		case driver.ItemStickyCells:
-			w.u32(uint32(len(it.Sticky)))
-			for _, c := range it.Sticky {
+			w.u32(uint32(len(it.Sticky())))
+			for _, c := range it.Sticky() {
 				w.u32(uint32(c.Cell))
 				w.points(c.Start)
 				w.points(c.End)
@@ -1870,12 +1870,12 @@ func encode(w *writer, b *driver.MountBatch, first bool, requests []uint32, nati
 		case driver.ItemViewProps:
 			writeViewProps(w, it.ViewProps)
 		case driver.ItemScrollConfig:
-			writeScrollConfig(w, it.Scroll)
+			writeScrollConfig(w, it.Scroll())
 		case driver.ItemScrollContent:
 			w.points(it.Size.Width)
 			w.points(it.Size.Height)
 		case driver.ItemImage:
-			c := it.Image
+			c := it.Image()
 			w.u32(requests[0])
 			requests = requests[1:]
 			w.byte(byte(c.ResizeMode - driver.Cover)) // Java's are 0-based
@@ -1890,9 +1890,9 @@ func encode(w *writer, b *driver.MountBatch, first bool, requests []uint32, nati
 				w.points(at)
 			}
 		case driver.ItemModal:
-			w.byte(byte(it.Modal.Animation))
+			w.byte(byte(it.Modal().Animation))
 		case driver.ItemAlert:
-			a := it.Alert
+			a := it.Alert()
 			w.u32(a.ID)
 			w.str(a.Title)
 			w.str(a.Message)
@@ -1908,7 +1908,7 @@ func encode(w *writer, b *driver.MountBatch, first bool, requests []uint32, nati
 			w.points(it.Point.Y)
 			w.flags(it.Animated)
 		case driver.ItemZoomTo:
-			z := it.Zoom
+			z := it.Zoom()
 			w.float(z.Scale)
 			var center driver.Point
 			if z.Center != nil {
@@ -1937,15 +1937,15 @@ func encode(w *writer, b *driver.MountBatch, first bool, requests []uint32, nati
 				w.str(key)
 			}
 		case driver.ItemShader:
-			if sh := shaders.Load(); sh != nil && it.Shader != nil && len(shaderItems) > 0 {
-				sh.write(w, it.Shader, shaderItems[0])
+			if sh := shaders.Load(); sh != nil && it.Shader() != nil && len(shaderItems) > 0 {
+				sh.write(w, it.Shader(), shaderItems[0])
 				shaderItems = shaderItems[1:]
 			} else {
 				w.u32(0) // no program
 			}
 		case driver.ItemGPU:
 			if g := gpus.Load(); g != nil {
-				g.writeViewConfig(w, it.GPU)
+				g.writeViewConfig(w, it.GPU())
 			} else {
 				// NsgoView.apply reads the payload whatever the enabler says: a
 				// defaulted one keeps the rest of the batch in step without
@@ -1961,14 +1961,14 @@ func encode(w *writer, b *driver.MountBatch, first bool, requests []uint32, nati
 			w.u32(it.Count)
 			w.byte(byte(it.Clipboard))
 		case driver.ItemSetClipboardImage:
-			data, _ := it.Data.([]byte)
+			data, _ := it.Data().([]byte)
 			w.str(string(data))
 		case driver.ItemOpenURL:
 			w.u32(it.Count)
 			w.str(it.Value)
 		case driver.ItemSystemGestures:
-			w.u32(uint32(len(it.SystemGestures.AndroidRects)))
-			for _, rect := range it.SystemGestures.AndroidRects {
+			w.u32(uint32(len(it.SystemGestures().AndroidRects)))
+			for _, rect := range it.SystemGestures().AndroidRects {
 				w.bounds(rect)
 			}
 		case driver.ItemHaptic, driver.ItemBadge, driver.ItemReleaseAwake:
@@ -1977,11 +1977,11 @@ func encode(w *writer, b *driver.MountBatch, first bool, requests []uint32, nati
 			w.byte(byte(it.Count))
 		case driver.ItemKeepAwake:
 			w.u32(it.Count)
-			w.flags(it.Awake != nil && it.Awake.Display)
+			w.flags(it.Awake() != nil && it.Awake().Display)
 		case driver.ItemHapticPattern:
 			var waveform []driver.HapticSegment
-			if it.HapticPattern != nil {
-				waveform = driver.HapticWaveform(*it.HapticPattern)
+			if it.HapticPattern() != nil {
+				waveform = driver.HapticWaveform(*it.HapticPattern())
 			}
 			w.u32(uint32(len(waveform)))
 			for _, segment := range waveform {
@@ -1989,9 +1989,9 @@ func encode(w *writer, b *driver.MountBatch, first bool, requests []uint32, nati
 				w.byte(segment.Amplitude)
 			}
 		case driver.ItemSpeech:
-			writeSpeechRequest(w, it.Count, *it.Speech)
+			writeSpeechRequest(w, it.Count, *it.Speech())
 		case driver.ItemSpeak:
-			r := it.Speak
+			r := it.Speak()
 			w.u32(it.Count)
 			w.byte(byte(r.Command))
 			w.str(r.Text)
@@ -2000,27 +2000,27 @@ func encode(w *writer, b *driver.MountBatch, first bool, requests []uint32, nati
 			w.float(r.Rate)
 			w.float(r.Pitch)
 		case driver.ItemAudio:
-			writeAudio(w, it.Count, it.Audio)
+			writeAudio(w, it.Count, it.Audio())
 		case driver.ItemAuthSession:
-			writeAuthRequest(w, it.Count, it.Auth)
+			writeAuthRequest(w, it.Count, it.Auth())
 		case driver.ItemBiometricAvailability:
 			w.u32(it.Count)
 		case driver.ItemBiometricAuthenticate:
 			w.u32(it.Count)
 			w.str(it.Value)
 		case driver.ItemSensor:
-			writeSensorRequest(w, it.Count, *it.Sensor)
+			writeSensorRequest(w, it.Count, *it.Sensor())
 		case driver.ItemNotificationPermission, driver.ItemOverlayPermission:
 			w.u32(it.Count)
 			w.flags(it.On)
 		case driver.ItemPermission:
-			writePermission(w, it.Count, it.Permission)
+			writePermission(w, it.Count, it.Permission())
 		case driver.ItemOpenSurface:
-			writeSurface(w, it.Surface)
+			writeSurface(w, it.Surface())
 		case driver.ItemWindow:
-			writeWindow(w, it.Window)
+			writeWindow(w, it.Window())
 		case driver.ItemShowNotification:
-			n := it.Notification
+			n := it.Notification()
 			w.u32(it.Count)
 			w.str(n.ID)
 			w.str(n.Title)
@@ -2042,7 +2042,7 @@ func encode(w *writer, b *driver.MountBatch, first bool, requests []uint32, nati
 			// The request, as NsgoView reads it: the limit, the longest
 			// side (0: any), the JPEG quality (0: the default, keeping
 			// a pick's JPEGs) and whether the stored format stays.
-			r := it.Pick
+			r := it.Pick()
 			w.u32(it.Count)
 			w.u32(uint32(r.Limit))
 			w.u32(uint32(r.MaxDimension))
@@ -2050,17 +2050,17 @@ func encode(w *writer, b *driver.MountBatch, first bool, requests []uint32, nati
 			w.flags(r.Format == driver.PickCurrent)
 		case driver.ItemPickFiles:
 			// The limit and the media types offered, none for every file.
-			types, _ := it.Files.MIMETypes()
+			types, _ := it.Files().MIMETypes()
 			w.u32(it.Count)
-			w.u32(uint32(it.Files.Limit))
+			w.u32(uint32(it.Files().Limit))
 			w.u32(uint32(len(types)))
 			for _, t := range types {
 				w.str(t)
 			}
 		case driver.ItemPickDirectories:
 			w.u32(it.Count)
-			flags := uint32(it.Directories.Limit)
-			if it.Directories.Persist {
+			flags := uint32(it.Directories().Limit)
+			if it.Directories().Persist {
 				flags |= pickDirPersist
 			}
 			w.u32(flags)
@@ -2068,9 +2068,9 @@ func encode(w *writer, b *driver.MountBatch, first bool, requests []uint32, nati
 			// The file Java copies to where the user chose, "" for a save
 			// that failed already, then the name and type suggested.
 			w.u32(it.Count)
-			w.str(it.Save.Path)
-			w.str(it.Save.Name)
-			w.str(it.Save.MIME)
+			w.str(it.Save().Path)
+			w.str(it.Save().Name)
+			w.str(it.Save().MIME)
 		case driver.ItemSavePreflightAnswer:
 			w.u32(it.Count)
 			w.flags(it.On)
@@ -2078,18 +2078,18 @@ func encode(w *writer, b *driver.MountBatch, first bool, requests []uint32, nati
 		case driver.ItemOpenFile:
 			// The file, the name the app opening it sees and its type.
 			w.u32(it.Count)
-			path := it.Open.Path
-			if it.Open.URI != "" {
-				path = it.Open.URI
+			path := it.Open().Path
+			if it.Open().URI != "" {
+				path = it.Open().URI
 			}
 			w.str(path)
-			w.str(it.Open.Name)
-			w.str(it.Open.MIME)
+			w.str(it.Open().Name)
+			w.str(it.Open().MIME)
 		case driver.ItemInstallPackage:
 			// The APK, under its name.
 			w.u32(it.Count)
-			w.str(it.Open.Path)
-			w.str(it.Open.Name)
+			w.str(it.Open().Path)
+			w.str(it.Open().Name)
 		case driver.ItemCanInstallPackages, driver.ItemInstallSettings:
 			w.u32(it.Count)
 		case driver.ItemCapture:
@@ -2098,9 +2098,9 @@ func encode(w *writer, b *driver.MountBatch, first bool, requests []uint32, nati
 		case driver.ItemShare:
 			// The text, then each file as ItemOpenFile's.
 			w.u32(it.Count)
-			w.str(it.Share.Text)
-			w.u32(uint32(len(it.Share.Files)))
-			for _, f := range it.Share.Files {
+			w.str(it.Share().Text)
+			w.u32(uint32(len(it.Share().Files)))
+			for _, f := range it.Share().Files {
 				path := f.Path
 				if f.URI != "" {
 					path = f.URI
@@ -2114,8 +2114,8 @@ func encode(w *writer, b *driver.MountBatch, first bool, requests []uint32, nati
 		case driver.ItemDirection:
 			writeDirection(w, it)
 		case driver.ItemKeymap:
-			w.u32(uint32(len(it.Keys)))
-			for _, k := range it.Keys {
+			w.u32(uint32(len(it.Keys())))
+			for _, k := range it.Keys() {
 				w.str(k.Key)
 				// InText and Repeat, then from bit 2 on the keys it yields (Protocol.java's KEY_USE_*).
 				var flags byte
@@ -2131,13 +2131,13 @@ func encode(w *writer, b *driver.MountBatch, first bool, requests []uint32, nati
 			}
 			w.flags(it.HeldKeys)
 		case driver.ItemStatusBar:
-			c := it.StatusBar
+			c := it.StatusBar()
 			w.byte(byte(c.Style))
 			w.flags(c.Hidden, c.Animated, c.Immersive)
 		case driver.ItemOverflow:
 			w.bounds(it.Frame)
 		case driver.ItemScreen:
-			c := it.Screen
+			c := it.Screen()
 			w.str(c.Title)
 			w.flags(c.HeaderHidden, c.HeaderTransparent, c.LargeTitle, c.CanGoBack, c.BackHidden, c.NoPopOnSwipe, c.NoPopOnBack, c.RightWithLargeTitle)
 			// The first byte is full: a second carries the flags added since.
@@ -2154,11 +2154,11 @@ func encode(w *writer, b *driver.MountBatch, first bool, requests []uint32, nati
 			writeHeaderFont(w, c.LargeTitleFont)
 		case driver.ItemWeb:
 			if wh := webViews.Load(); wh != nil {
-				wh.writeWeb(w, it.Web)
+				wh.writeWeb(w, it.Web())
 			}
 		case driver.ItemVideo:
 			if vh := videos.Load(); vh != nil {
-				vh.writeVideo(w, it.Video)
+				vh.writeVideo(w, it.Video())
 			}
 		case driver.ItemPictureInPictureCommand:
 			w.str(driver.PictureInPictureEventName)
@@ -2178,7 +2178,7 @@ func encode(w *writer, b *driver.MountBatch, first bool, requests []uint32, nati
 				nh.writeCommand(w, it)
 			}
 		case driver.ItemAnimation:
-			writeAnimation(w, it.Animation)
+			writeAnimation(w, it.Animation())
 		case driver.ItemWebCommand:
 			if wh := webViews.Load(); wh != nil {
 				wh.writeCommand(w, it)

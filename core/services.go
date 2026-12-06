@@ -32,7 +32,7 @@ func (cx *Scope) ShowAlert(a AlertConfig, done func(index int)) {
 		t.alerts = map[uint32]alertWait{}
 	}
 	t.alerts[a.ID] = alertWait{cx.current(), done}
-	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemAlert, Alert: &a})
+	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemAlert, Payload: &a})
 	t.changed = true
 }
 
@@ -145,7 +145,7 @@ func (cx *Scope) SetClipboard(text string) {
 func (cx *Scope) SetClipboardImage(data []byte) {
 	if t := cx.tree(); t != nil && len(data) > 0 && !cx.denied(serviceClipboard, "") {
 		enableService(t, driver.ClipboardImageEnabler.EnableClipboardImages)
-		t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemSetClipboardImage, Data: data})
+		t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemSetClipboardImage, Payload: data})
 		t.changed = true
 	}
 }
@@ -367,7 +367,7 @@ func (cx *Scope) QuickLook(paths []string, index int) bool {
 		return false
 	}
 	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemQuickLook,
-		QuickLook: &driver.QuickLookRequest{Paths: resolved, Index: min(max(index, 0), len(resolved)-1)}})
+		Payload: &driver.QuickLookRequest{Paths: resolved, Index: min(max(index, 0), len(resolved)-1)}})
 	t.changed = true
 	return true
 }
@@ -434,7 +434,7 @@ func (cx *Scope) PickImages(o PickOptions, done func(files []PickedFile)) {
 		return
 	}
 	r := o.request()
-	t.request(cx, driver.MountItem{Kind: driver.ItemPickImages, Pick: &r}, func(ev driver.Event) {
+	t.request(cx, driver.MountItem{Kind: driver.ItemPickImages, Payload: &r}, func(ev driver.Event) {
 		files, _ := ev.Data.([]driver.PickedFile)
 		if done != nil {
 			done(driver.FinishPick(r, files, nil))
@@ -474,7 +474,7 @@ func (cx *Scope) TakePhoto(o PhotoOptions, done func(photo *PickedFile, err erro
 	}
 	r := driver.PickRequest{Limit: 1, MaxDimension: max(o.MaxDimension, 0), Quality: min(max(o.Quality, 0), 1)}
 	enableService(t, driver.CameraEnabler.EnableCamera)
-	t.request(cx, driver.MountItem{Kind: driver.ItemTakePhoto, Pick: &r}, func(ev driver.Event) {
+	t.request(cx, driver.MountItem{Kind: driver.ItemTakePhoto, Payload: &r}, func(ev driver.Event) {
 		if done == nil {
 			return
 		}
@@ -542,7 +542,7 @@ func (cx *Scope) PickFiles(o PickFilesOptions, done func(files []File, err error
 		return
 	}
 	r := o.request()
-	t.request(cx, driver.MountItem{Kind: driver.ItemPickFiles, Files: &r}, func(ev driver.Event) {
+	t.request(cx, driver.MountItem{Kind: driver.ItemPickFiles, Payload: &r}, func(ev driver.Event) {
 		if done == nil {
 			return
 		}
@@ -611,7 +611,7 @@ func (cx *Scope) PickDirectories(o PickDirectoriesOptions, done func(dirs []Dire
 		return
 	}
 	r := driver.DirectoriesRequest{Limit: pickLimit(o.Multiple, o.Limit), Title: o.Title, Button: o.Button, Start: o.Start, Persist: o.Persist}
-	t.request(cx, driver.MountItem{Kind: driver.ItemPickDirectories, Directories: &r}, func(ev driver.Event) {
+	t.request(cx, driver.MountItem{Kind: driver.ItemPickDirectories, Payload: &r}, func(ev driver.Event) {
 		if done == nil {
 			return
 		}
@@ -802,7 +802,7 @@ func (cx *Scope) saveFile(o SaveOptions, done func(saved bool, path string, err 
 	}
 	var denied error
 	var deniedPath string
-	id := t.request(cx, driver.MountItem{Kind: driver.ItemSaveFile, Save: &r}, func(ev driver.Event) {
+	id := t.request(cx, driver.MountItem{Kind: driver.ItemSaveFile, Payload: &r}, func(ev driver.Event) {
 		path, _ := ev.Data.(string)
 		if denied != nil && !ev.Finished && path == deniedPath && ev.Text == denied.Error() {
 			answer(false, path, denied)
@@ -822,7 +822,7 @@ func (cx *Scope) saveFile(o SaveOptions, done func(saved bool, path string, err 
 			defer func() {
 				response := driver.MountItem{Kind: driver.ItemSavePreflightAnswer, Count: id, On: denied == nil}
 				if attempt != 0 {
-					response.Data = attempt
+					response.Payload = attempt
 				}
 				if denied != nil {
 					response.Value = denied.Error()
@@ -947,7 +947,7 @@ func (cx *Scope) OpenFile(f SharedFile, done func(opened bool, err error)) {
 		answer(false, err)
 		return
 	}
-	t.request(cx, driver.MountItem{Kind: driver.ItemOpenFile, Open: &r}, func(ev driver.Event) {
+	t.request(cx, driver.MountItem{Kind: driver.ItemOpenFile, Payload: &r}, func(ev driver.Event) {
 		if ev.Text != "" {
 			answer(false, errors.New(ev.Text))
 			return
@@ -975,7 +975,7 @@ func (cx *Scope) RevealFile(path string, done func(error)) {
 		answer(err)
 		return
 	}
-	t.request(cx, driver.MountItem{Kind: driver.ItemRevealFile, Open: &f}, func(ev driver.Event) {
+	t.request(cx, driver.MountItem{Kind: driver.ItemRevealFile, Payload: &f}, func(ev driver.Event) {
 		if ev.Text != "" {
 			answer(errors.New(ev.Text))
 			return
@@ -1004,7 +1004,7 @@ func (cx *Scope) TrashFile(path string, done func(trashedAt string, err error)) 
 		answer("", err)
 		return
 	}
-	t.request(cx, driver.MountItem{Kind: driver.ItemTrashFile, Open: &f}, func(ev driver.Event) {
+	t.request(cx, driver.MountItem{Kind: driver.ItemTrashFile, Payload: &f}, func(ev driver.Event) {
 		if ev.Text != "" {
 			if ev.Text == driver.NoTrash {
 				answer("", ErrNoTrash)
@@ -1093,7 +1093,7 @@ func (cx *Scope) Share(o ShareOptions, done func(shown bool, err error)) {
 	if o.Anchor != nil {
 		r.From, _ = o.Anchor.Bounds()
 	}
-	t.request(cx, driver.MountItem{Kind: driver.ItemShare, Share: &r}, func(ev driver.Event) {
+	t.request(cx, driver.MountItem{Kind: driver.ItemShare, Payload: &r}, func(ev driver.Event) {
 		if ev.Text == driver.NoShareSheet {
 			answer(false, Unavailable(ev.Text))
 			return
@@ -1137,7 +1137,7 @@ func (cx *Scope) installPackage(f SharedFile, done func(bool, error)) {
 		}
 		return
 	}
-	t.request(cx, driver.MountItem{Kind: driver.ItemInstallPackage, Open: &r}, func(ev driver.Event) {
+	t.request(cx, driver.MountItem{Kind: driver.ItemInstallPackage, Payload: &r}, func(ev driver.Event) {
 		if done == nil {
 			return
 		}

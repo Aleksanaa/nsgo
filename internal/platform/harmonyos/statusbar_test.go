@@ -17,7 +17,7 @@ func TestStatusBarSendsImmersive(t *testing.T) {
 		{Style: driver.StatusBarAuto},
 	} {
 		m := &mounter{views: map[driver.NodeID]*view{}}
-		m.item(&driver.MountBatch{}, &driver.MountItem{Kind: driver.ItemStatusBar, StatusBar: &c})
+		m.item(&driver.MountBatch{}, &driver.MountItem{Kind: driver.ItemStatusBar, Payload: &c})
 		var got [][]any
 		if err := json.Unmarshal(m.o.bytes(), &got); err != nil {
 			t.Fatal(err)

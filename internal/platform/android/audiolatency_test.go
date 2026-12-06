@@ -8,8 +8,8 @@ import (
 
 func TestAudioLatencyReadsAnswerUnknownWithoutReachingJava(t *testing.T) {
 	b := &driver.MountBatch{Items: []driver.MountItem{
-		{Kind: driver.ItemAudio, Count: 4, Audio: &driver.AudioRequest{Command: driver.AudioReadLatency}},
-		{Kind: driver.ItemAudio, Count: 5, Audio: &driver.AudioRequest{Command: driver.AudioPlay}},
+		{Kind: driver.ItemAudio, Count: 4, Payload: &driver.AudioRequest{Command: driver.AudioReadLatency}},
+		{Kind: driver.ItemAudio, Count: 5, Payload: &driver.AudioRequest{Command: driver.AudioPlay}},
 	}}
 	var answers []driver.Event
 	out := withoutAudioLatencyReads(b, func(ev driver.Event) { answers = append(answers, ev) })

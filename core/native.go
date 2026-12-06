@@ -145,7 +145,7 @@ func (t *Tree) emitNative(n *node) {
 	nn.named = true
 	nn.bound = bindings
 	t.items = append(t.items, driver.MountItem{Kind: driver.ItemNative, ID: n.id,
-		Native: &driver.NativeConfig{Component: nn.component, Props: props, Bind: bind, Bindings: bindings}})
+		Payload: &driver.NativeConfig{Component: nn.component, Props: props, Bind: bind, Bindings: bindings}})
 }
 
 // dispatchNative handles a native view's events.
@@ -181,6 +181,6 @@ func (r *Ref) Command(name string, args any) {
 	if r.n == nil || r.n.deleted || r.n.native == nil {
 		return
 	}
-	r.t.commands = append(r.t.commands, driver.MountItem{Kind: driver.ItemNativeCommand, ID: r.n.id, Value: name, Data: args})
+	r.t.commands = append(r.t.commands, driver.MountItem{Kind: driver.ItemNativeCommand, ID: r.n.id, Value: name, Payload: args})
 	r.t.changed = true
 }

@@ -108,7 +108,7 @@ func (s *surface) notify(it *driver.MountItem) {
 			e.Dispatch(driver.Event{Kind: driver.EventNotification, Count: id, Index: p})
 		})
 	case driver.ItemShowNotification:
-		apple.ShowNotification(*it.Notification, func(shown bool) {
+		apple.ShowNotification(*it.Notification(), func(shown bool) {
 			e.Dispatch(driver.Event{Kind: driver.EventNotification, Count: id, Finished: shown})
 		})
 	case driver.ItemCloseNotification:
@@ -120,7 +120,7 @@ func (s *surface) notify(it *driver.MountItem) {
 		}
 		objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication")).Send(sel("dockTile")).Send(sel("setBadgeLabel:"), label)
 	case driver.ItemTaskProgress:
-		setDockProgress(*it.Progress)
+		setDockProgress(*it.Progress())
 	case driver.ItemBiometricAvailability, driver.ItemBiometricAuthenticate:
 		apple.HandleBiometric(it, s.engine.Dispatch)
 	}

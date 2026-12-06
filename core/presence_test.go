@@ -207,7 +207,7 @@ func TestMotionExitKeepsItsViewUntilItEnds(t *testing.T) {
 		t.Fatal("the toast left before its exit")
 	}
 	for _, it := range b.Items {
-		for _, op := range it.Animation {
+		for _, op := range it.Animation() {
 			if op.Kind == driver.AnimStart {
 				h.tree.Dispatch(driver.Event{Kind: driver.EventAnimation, Count: op.ID, Finished: true})
 			}

@@ -20,7 +20,7 @@ const blurWGSL = `fn shade(uv: vec2f) -> vec4f {
 func shaderItemOf(b *driver.MountBatch, id NodeID) *driver.Shader {
 	for _, it := range b.Items {
 		if it.Kind == driver.ItemShader && it.ID == id {
-			return it.Shader
+			return it.Shader()
 		}
 	}
 	return nil
@@ -39,7 +39,7 @@ func countItems(b *driver.MountBatch, kind driver.ItemKind, id NodeID) int {
 // finish reports the end of the runs batch b started that move value.
 func finish(h *host, b *driver.MountBatch, value *AnimatedValue) {
 	for _, it := range b.Items {
-		for _, op := range it.Animation {
+		for _, op := range it.Animation() {
 			if op.Kind == driver.AnimStart && op.Animation != nil && op.Animation.Value == value.id {
 				h.tree.Dispatch(driver.Event{Kind: driver.EventAnimation, Count: op.ID, Finished: true})
 			}
@@ -85,7 +85,7 @@ func TestWGSLShaderLanes(t *testing.T) {
 	clock := sh.Nodes[0].Node
 	started := false
 	for _, it := range b.Items {
-		for _, op := range it.Animation {
+		for _, op := range it.Animation() {
 			if op.Kind == driver.AnimStart && op.Animation.Value == clock && op.Animation.To == 3600 {
 				started = true
 			}
@@ -99,7 +99,7 @@ func TestWGSLShaderLanes(t *testing.T) {
 	b = h.commit()
 	set := false
 	for _, it := range b.Items {
-		for _, op := range it.Animation {
+		for _, op := range it.Animation() {
 			if op.Kind == driver.AnimSet && op.Node == clock && op.Value == 1.5 {
 				set = true
 			}

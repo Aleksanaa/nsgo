@@ -103,11 +103,11 @@ func (s *surface) chromeItem(it *driver.MountItem) {
 		s.window.Send(sel("setTitle:"), apple.NSString(it.Value))
 		s.layoutTrafficLights()
 	case driver.ItemWindow:
-		s.command(it.Window)
+		s.command(it.Window())
 	case driver.ItemMenu:
-		s.setMenu(it.Menu)
+		s.setMenu(it.Menu())
 	case driver.ItemDockMenu:
-		s.setDockMenu(it.Menu)
+		s.setDockMenu(it.Menu())
 	case driver.ItemRecentFile:
 		recentFile(it.Value, it.On)
 	}

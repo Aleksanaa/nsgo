@@ -53,7 +53,7 @@ func (host LayoutHost[V]) SetFrame(v V, item *driver.MountItem, batch *LayoutBat
 	if item.Frame == target && host.Framed(v) {
 		return
 	}
-	transition := item.Transition
+	transition := item.Transition()
 	if batch != nil && batch.Animation.Update != nil && !batch.Created[host.ID(v)] {
 		transition = batch.Animation.Update
 	}

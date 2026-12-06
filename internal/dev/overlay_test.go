@@ -186,7 +186,7 @@ func (m *surfaceModel) apply(b *driver.MountBatch) {
 				m.ops[it.ID] = it.Drawing.Ops
 			}
 		case driver.ItemKeymap:
-			m.keymap = it.Keys
+			m.keymap = it.Keys()
 		case driver.ItemDelete:
 			delete(m.views, it.ID)
 			delete(m.frames, it.ID)

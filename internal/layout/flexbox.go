@@ -218,7 +218,8 @@ func flexComputePreliminary(n Node, in layoutInput) layoutOutput {
 	// 9.3. Main Size Determination
 
 	// 5. Collect flex items into flex lines.
-	lines := flexCollectLines(&c, available, items)
+	var singleLine [1]flexLine
+	lines := flexCollectLines(&c, available, items, singleLine[:0])
 
 	// If the container's size is undefined, determine its main size, then
 	// re-resolve gaps against the new size.
@@ -901,13 +902,13 @@ func flexBaseSize(c *flexConstants, child *flexItem, available Size[AvailableSpa
 // Note that the "collect as many" line collects zero-sized flex items onto
 // the end of the previous line even if the last non-zero item exactly
 // "filled up" the line.
-func flexCollectLines(c *flexConstants, available Size[AvailableSpace], items []flexItem) []flexLine {
+func flexCollectLines(c *flexConstants, available Size[AvailableSpace], items []flexItem, buf []flexLine) []flexLine {
 	// Wrapping into multiple lines requires a definite main size. If the
 	// container's known main size comes from its own content (and is thus
 	// indefinite) then all items go into one line, matching how the
 	// container was sized under a min or max-content constraint.
 	if !c.isWrap || !c.knownMainSizeIsDefinite {
-		return []flexLine{{items: items}}
+		return append(buf, flexLine{items: items})
 	}
 
 	var mainAvailable AvailableSpace
@@ -935,7 +936,7 @@ func flexCollectLines(c *flexConstants, available Size[AvailableSpace], items []
 	case SpaceMaxContent:
 		// Under a max-content constraint the items never wrap (at least for
 		// now: future CSS may add forced wrap points).
-		return []flexLine{{items: items}}
+		return append(buf, flexLine{items: items})
 	case SpaceMinContent:
 		// Under a min-content constraint, take every wrapping opportunity and
 		// put each item in its own line.
@@ -948,7 +949,7 @@ func flexCollectLines(c *flexConstants, available Size[AvailableSpace], items []
 
 	limit := mainAvailable.Value
 	gap := c.gap.main(c.dir)
-	lines := make([]flexLine, 0, 1)
+	lines := buf
 	for len(items) > 0 {
 		// Find the index of the first item of the next line, or the end if
 		// all the remaining items fit on this line.

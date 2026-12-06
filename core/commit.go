@@ -141,7 +141,6 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 	if t.syncDevDrawnFn != nil {
 		t.syncDevDrawnFn(t.commitStart)
 	}
-	t.noteGeometryVersion(t.items)
 	if t.highlights != nil {
 		t.noteChanges(t.items)
 	}
@@ -347,7 +346,9 @@ func (t *Tree) commitRound() {
 		t.placeTabStops(f)
 	}
 	t.sendSticky()
-	t.fitAttachmentTexts(t.view)
+	if t.hasAttachments {
+		t.fitAttachmentTexts(t.view)
+	}
 	t.sizeCanvases()
 	clear(t.laidOut)
 	t.laidOut = t.laidOut[:0]
@@ -369,11 +370,14 @@ func (t *Tree) commitRound() {
 	t.emitAnimation()
 	if t.keysChanged {
 		t.keysChanged = false
-		t.items = append(t.items, driver.MountItem{Kind: driver.ItemKeymap, Keys: t.keymap(), HeldKeys: t.heldKeys, HeldMouseButtons: t.heldMouse})
+		t.items = append(t.items, driver.MountItem{Kind: driver.ItemKeymap, Payload: t.keymap(), HeldKeys: t.heldKeys, HeldMouseButtons: t.heldMouse})
 		t.followHome()
 	}
 	t.emitStatusBar()
-	t.emitWindowBackground()
+	if t.topBgDirty || len(t.deleted) > 0 || t.remounting {
+		t.topBgDirty = false
+		t.emitWindowBackground()
+	}
 	t.emitPageHead()
 	t.emitHistory()
 	t.items = append(t.items, t.commands...)
@@ -431,6 +435,15 @@ func (t *Tree) resolve(n *node, inherited textFields, force bool) {
 		return
 	}
 	n.unresolved, n.resolveKids = false, false
+	if !self && n.kind != 0 && n.passed != nil {
+		pass := *n.passed
+		for _, c := range n.children {
+			if c.unresolved || c.resolveKids {
+				t.resolve(c, pass, false)
+			}
+		}
+		return
+	}
 	// A region resolves anew only as it is made or moves, with what it
 	// holds.
 	kids := force || self && n.kind == 0
@@ -453,23 +466,34 @@ func (t *Tree) resolve(n *node, inherited textFields, force bool) {
 	}
 	if !self {
 		for _, c := range n.children {
-			t.resolve(c, inherited, kids)
+			if kids || c.unresolved || c.resolveKids {
+				t.resolve(c, inherited, kids)
+			}
 		}
 		return
 	}
-	t.mark(n)
+	textOnly := !force && n.created && !n.hasFlag(flagPartsDirty) && n.text != nil && n.text.attachments == 0 && n.nodeExtra == &zeroExtra
+	if textOnly {
+		t.markContent(n)
+	} else {
+		t.mark(n)
+	}
 	if n.kind != 0 {
 		// An element made apart meets the trigger around it here.
 		if f := n.nativeParent(); f != nil && f.showsExpanded && !n.props.Expandable {
 			t.restyleExpanded(n)
 		}
-		n.color = inherited.Color
+		if n.color != inherited.Color {
+			n.color = inherited.Color
+			n.flags |= flagPartsDirty
+		}
 		rtl := t.rtl
 		if d := inherited.LayoutDirection; d != 0 {
 			rtl = d == DirectionRTL
 		}
 		if rtl != n.rtl {
 			n.rtl = rtl
+			n.flags |= flagPartsDirty
 			// Physical classes (ml-*) follow the node's direction, which
 			// its ancestors' styles may set apart from the app's.
 			if c := n.cls; c != nil && c.list.env && c.env.rtl != rtl {
@@ -521,6 +545,7 @@ func (t *Tree) resolve(n *node, inherited textFields, force bool) {
 			p := n.ownProps()
 			p.SelectionColor = inherited.SelectionColor
 			p.Selectable = sel
+			n.flags |= flagPartsDirty
 		}
 		if noWrap := inherited.WhiteSpace == WhiteSpaceNoWrap; noWrap != tn.noWrap {
 			tn.noWrap = noWrap
@@ -647,7 +672,9 @@ func (t *Tree) resolve(n *node, inherited textFields, force bool) {
 		return // its children are attachments, which it resolved
 	}
 	for _, c := range n.children {
-		t.resolve(c, inherited, kids)
+		if kids || c.unresolved || c.resolveKids {
+			t.resolve(c, inherited, kids)
+		}
 	}
 }
 
@@ -910,15 +937,17 @@ func (t *Tree) emit(n *node) bool {
 	if self {
 		moved = t.emitParts(n)
 	}
-	kids := n.nativeChildren()
+	kids := n.nativeChildrenWith(t.hasStacked)
 	kidsMoved, held := false, false
 	for _, c := range kids {
 		if !c.created && t.holdView(n, c) {
 			held = true
 			continue
 		}
-		if t.emit(c) {
-			kidsMoved = true
+		if c.dirty || c.dirtyKids || t.fullRound {
+			if t.emit(c) {
+				kidsMoved = true
+			}
 		}
 	}
 	if n.childrenDirty {
@@ -941,15 +970,16 @@ func (t *Tree) emit(n *node) bool {
 		n.sent.frame = n.frame
 		it := driver.MountItem{Kind: driver.ItemFrame, ID: n.id, Frame: n.frame}
 		if n.transit && !first && !t.root.Env().reduce.GetUntracked() {
-			it.Transition = n.style.Transition.Layout()
+			it.Payload = n.style.Transition.Layout()
 		}
 		if f := n.follow; f != nil {
 			if f.moved != nil && !first && !t.root.Env().reduce.GetUntracked() {
-				it.Transition = f.moved
+				it.Payload = f.moved
 			}
 			f.moved = nil
 		}
 		t.items = append(t.items, it)
+		t.topBgDirty = true
 		if n.h.layout != nil {
 			t.laidOut = append(t.laidOut, n)
 		}
@@ -961,6 +991,18 @@ func (t *Tree) emit(n *node) bool {
 // emitParts sends what changed of n's own parts, creating its view the
 // first time, and reports whether its view style changed.
 func (t *Tree) emitParts(n *node) bool {
+	if n.created && !t.fullRound && !n.hasFlag(flagPartsDirty) && n.text != nil &&
+		n.text.attachments == 0 && !n.text.text.HasHidden() &&
+		n.style.Animated == nil && n.nodeExtra == &zeroExtra {
+		tn := n.text
+		if tn.prepared != nil && (tn.pending != nil || tn.resent || tn.box != tn.sentBox) {
+			tn.resent = false
+			tn.sentBox = tn.box
+			t.emitText(n)
+		}
+		return false
+	}
+	n.flags &^= flagPartsDirty
 	add := func(it driver.MountItem) { t.items = append(t.items, it) }
 	first := !n.created
 	styled := false
@@ -998,8 +1040,9 @@ func (t *Tree) emitParts(n *node) bool {
 		sent := vs
 		add(driver.MountItem{Kind: driver.ItemViewStyle, ID: n.id, ViewStyle: &sent})
 		styled = true
+		t.topBgDirty = true
 	}
-	if p := n.sentProps(); p != *n.sent.props {
+	if p := n.sentPropsWith(len(t.tooltips) > 0); p != *n.sent.props {
 		// A label changing alone goes alone: it is the one that follows
 		// app state (a count, a price).
 		rest := p
@@ -1040,7 +1083,7 @@ func (t *Tree) emitParts(n *node) bool {
 		if p := n.pip; pictureInPicturePlatform(t.root) && (first || p.config != p.sent) {
 			c := p.config
 			p.sent = c
-			add(driver.MountItem{Kind: driver.ItemPictureInPicture, ID: n.id, PictureInPicture: &c})
+			add(driver.MountItem{Kind: driver.ItemPictureInPicture, ID: n.id, Payload: &c})
 		}
 	case n.text != nil:
 		tn := n.text
@@ -1055,7 +1098,7 @@ func (t *Tree) emitParts(n *node) bool {
 		if first || !in.config.Equal(in.sent) {
 			c := in.config
 			in.sent = c
-			add(driver.MountItem{Kind: driver.ItemInput, ID: n.id, Input: &c})
+			add(driver.MountItem{Kind: driver.ItemInput, ID: n.id, Payload: &c})
 		}
 		if first || in.value != in.shown {
 			in.shown = in.value
@@ -1084,12 +1127,12 @@ func (t *Tree) emitParts(n *node) bool {
 		if first || !c.Same(im.sent) {
 			im.sent = c
 			c.Source.Pixels = im.frame.of(c.Source)
-			add(driver.MountItem{Kind: driver.ItemImage, ID: n.id, Image: &c})
+			add(driver.MountItem{Kind: driver.ItemImage, ID: n.id, Payload: &c})
 		}
 	case n.hoist != nil && n.hoist.modal != nil:
 		if first {
 			m := n.hoist.modal
-			add(driver.MountItem{Kind: driver.ItemModal, ID: n.id, Modal: &driver.ModalConfig{Animation: m.Animation, Presentation: m.Presentation,
+			add(driver.MountItem{Kind: driver.ItemModal, ID: n.id, Payload: &driver.ModalConfig{Animation: m.Animation, Presentation: m.Presentation,
 				NoCloseOnSwipe: m.NoCloseOnSwipe, Orientations: m.IOS.SupportedOrientations,
 				NoCloseOnEscape: m.NoCloseOnEscape, NoCloseOnBackdropPress: m.NoCloseOnBackdropPress,
 				StatusBarTranslucent: m.Android.StatusBarTranslucent}})
@@ -1102,13 +1145,13 @@ func (t *Tree) emitParts(n *node) bool {
 	case n.shader != nil:
 		if sn := n.shader; sn.fresh {
 			sn.fresh = false
-			add(driver.MountItem{Kind: driver.ItemShader, ID: n.id, Shader: sn.withFrames()})
+			add(driver.MountItem{Kind: driver.ItemShader, ID: n.id, Payload: sn.withFrames()})
 		}
 	case n.gpu != nil:
 		if gn := n.gpu; gn.fresh {
 			gn.fresh = false
 			cfg := gn.cfg
-			add(driver.MountItem{Kind: driver.ItemGPU, ID: n.id, GPU: &cfg})
+			add(driver.MountItem{Kind: driver.ItemGPU, ID: n.id, Payload: &cfg})
 		}
 	case n.web != nil:
 		wn := n.web
@@ -1120,7 +1163,7 @@ func (t *Tree) emitParts(n *node) bool {
 		c.Source = driver.ResolveWebSource(c.Source)
 		if first || !sameWebConfig(c, wn.sent) {
 			wn.sent = c
-			add(driver.MountItem{Kind: driver.ItemWeb, ID: n.id, Web: &c})
+			add(driver.MountItem{Kind: driver.ItemWeb, ID: n.id, Payload: &c})
 		}
 	case n.native != nil:
 		t.emitNative(n)
@@ -1144,7 +1187,7 @@ func (t *Tree) emitParts(n *node) bool {
 				t.emitSeeks(n)
 			}
 			vn.sent = c
-			add(driver.MountItem{Kind: driver.ItemVideo, ID: n.id, Video: &c})
+			add(driver.MountItem{Kind: driver.ItemVideo, ID: n.id, Payload: &c})
 		}
 	case n.scroll != nil:
 		sc := n.scroll
@@ -1158,7 +1201,7 @@ func (t *Tree) emitParts(n *node) bool {
 			sc.resend = false
 			c.Behavior.SnapToOffsets = slices.Clone(c.Behavior.SnapToOffsets)
 			sc.sent = c
-			add(driver.MountItem{Kind: driver.ItemScrollConfig, ID: n.id, Scroll: &c})
+			add(driver.MountItem{Kind: driver.ItemScrollConfig, ID: n.id, Payload: &c})
 		}
 		t.emitScrollBy(n, true)
 		if fitted := n.fittedContent(&c); first || sc.content != sc.sentContent || fitted != sc.sentFitted {
@@ -1414,7 +1457,64 @@ func (t *Tree) emitDeletes() {
 // every new parent's, lets a backend move it in one step, keeping what a
 // removal loses (a web page's scroll offsets).
 func (t *Tree) syncChildren(p *node, want []*node) {
+	t.topBgDirty = true
 	old := p.sent.children
+	if len(old) == 0 {
+		if len(want) == 0 {
+			return
+		}
+		var moving []bool
+		for i := len(want) - 1; i >= 0; i-- {
+			c := want[i]
+			if from := c.sent.parent; from != nil && from != p || c.sent.removed {
+				if moving == nil {
+					moving = make([]bool, len(want))
+				}
+				moving[i] = true
+				m := move{view: c, parent: p}
+				if i+1 < len(want) {
+					m.before = want[i+1]
+				}
+				t.moves = append(t.moves, m)
+				c.sent.parent, c.sent.removed = p, false
+				continue
+			}
+			var before NodeID
+			for j := i + 1; j < len(want); j++ {
+				if moving == nil || !moving[j] {
+					before = want[j].id
+					break
+				}
+			}
+			c.sent.parent = p
+			t.items = append(t.items, driver.MountItem{Kind: driver.ItemInsert, ID: c.id, Parent: p.id, Before: before})
+		}
+		p.sent.children = append(p.sent.children[:0], want...)
+		return
+	}
+	if len(want) == 0 {
+		for _, c := range old {
+			if !c.deleted && c.sent.parent == p && !t.insertedElsewhere(c, p) {
+				c.sent.parent, c.sent.removed = nil, true
+				t.items = append(t.items, driver.MountItem{Kind: driver.ItemRemove, ID: c.id})
+			}
+		}
+		clear(old)
+		p.sent.children = old[:0]
+		return
+	}
+	if len(old) == len(want) {
+		same := true
+		for i, c := range want {
+			if old[i] != c || c.deleted || c.sent.parent != p {
+				same = false
+				break
+			}
+		}
+		if same {
+			return
+		}
+	}
 	pos := make(map[*node]int, len(old))
 	for i, c := range old {
 		if !c.deleted && c.sent.parent == p {
@@ -1486,6 +1586,9 @@ type move struct{ view, parent, before *node }
 // last of each parent's first, so the sibling each goes before is in
 // place.
 func (t *Tree) emitMoves() {
+	if len(t.moves) > 0 {
+		t.topBgDirty = true
+	}
 	for _, m := range t.moves {
 		var before NodeID
 		if m.before != nil {

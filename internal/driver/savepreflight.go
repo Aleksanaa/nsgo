@@ -53,7 +53,7 @@ func (p *SavePreflights) Check(id, attempt uint32, path string, dispatch func(Ev
 
 // Answer passes the engine's decision to the matching attempt once.
 func (p *SavePreflights) Answer(it MountItem) {
-	attempt, _ := it.Data.(uint32)
+	attempt, _ := it.Data().(uint32)
 	if reply, ok := p.pending.LoadAndDelete(savePreflightKey{it.Count, attempt}); ok {
 		reply.(chan MountItem) <- it
 	}

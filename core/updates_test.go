@@ -36,7 +36,7 @@ func TestInstallUpdate(t *testing.T) {
 			var err error
 			InstallUpdate(cx, pkg, func(e error) { calls++; err = e })
 			it := command(h.commit(), driver.ItemInstallPackage)
-			if it == nil || it.Open.Path != pkg || it.Open.Name != tc.file {
+			if it == nil || it.Open().Path != pkg || it.Open().Name != tc.file {
 				t.Fatalf("install request = %+v", it)
 			}
 			if calls != 0 {

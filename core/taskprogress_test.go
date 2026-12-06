@@ -26,7 +26,7 @@ func TestTaskProgressRepeatsWhatAnotherTreeChanged(t *testing.T) {
 	sent := func(tree uint32) []driver.TaskProgress {
 		var out []driver.TaskProgress
 		for _, it := range w.take(tree, driver.ItemTaskProgress) {
-			out = append(out, *it.Progress)
+			out = append(out, *it.Progress())
 		}
 		return out
 	}
@@ -70,7 +70,7 @@ func TestTaskProgressNumbersCallsInTheirOrder(t *testing.T) {
 	if len(fromApp) != 1 || len(fromWindow) != 1 {
 		t.Fatalf("the app sent %d items and the window %d, want one each", len(fromApp), len(fromWindow))
 	}
-	if cleared, full := fromApp[0].Progress, fromWindow[0].Progress; cleared.State != driver.TaskProgressNone || full.State != driver.TaskProgressNormal || full.Call == 0 || cleared.Call <= full.Call {
+	if cleared, full := fromApp[0].Progress(), fromWindow[0].Progress(); cleared.State != driver.TaskProgressNone || full.State != driver.TaskProgressNormal || full.Call == 0 || cleared.Call <= full.Call {
 		t.Fatalf("the app sent %+v and the window %+v, want the app's clear the later call", *cleared, *full)
 	}
 	// The app's clear is the progress shown, so clearing it again sends nothing, and the window's value is sent again.
@@ -80,7 +80,7 @@ func TestTaskProgressNumbersCallsInTheirOrder(t *testing.T) {
 	if got := w.take(0, driver.ItemTaskProgress); len(got) != 0 {
 		t.Errorf("the app sent %d items for a repeated clear, want none", len(got))
 	}
-	if got := w.take(id, driver.ItemTaskProgress); len(got) != 1 || got[0].Progress.State != driver.TaskProgressNormal {
+	if got := w.take(id, driver.ItemTaskProgress); len(got) != 1 || got[0].Progress().State != driver.TaskProgressNormal {
 		t.Errorf("the window sent %d items after the app cleared its progress, want one", len(got))
 	}
 }

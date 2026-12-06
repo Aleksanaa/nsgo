@@ -22,9 +22,9 @@ func TestEncodeSavePhotoUsesItemSavePhoto(t *testing.T) {
 			encode(&w, &driver.MountBatch{
 				Root: 1,
 				Items: []driver.MountItem{{
-					Kind:  driver.ItemSaveFile,
-					Count: 9,
-					Save:  &driver.SaveRequest{Photo: tc.photo, Path: "/tmp/a.jpg", Name: "a.jpg", MIME: "image/jpeg"},
+					Kind:    driver.ItemSaveFile,
+					Count:   9,
+					Payload: &driver.SaveRequest{Photo: tc.photo, Path: "/tmp/a.jpg", Name: "a.jpg", MIME: "image/jpeg"},
 				}},
 			}, false, nil, nil, nil, nil)
 			r := reader{w.buf}

@@ -210,7 +210,7 @@ func (rt *runtime) audioEvent(ev driver.Event) {
 
 // sendAudio queues r for sound or player id in t's batch.
 func (t *Tree) sendAudio(id uint32, r driver.AudioRequest) {
-	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemAudio, Count: id, Audio: &r})
+	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemAudio, Count: id, Payload: &r})
 	t.changed = true
 }
 
@@ -226,7 +226,7 @@ func (cx *Scope) AudioOutputLatency(done func(latency time.Duration, known bool)
 		return
 	}
 	enableService(t, driver.AudioEnabler.EnableAudio)
-	t.request(cx, driver.MountItem{Kind: driver.ItemAudio, Audio: &driver.AudioRequest{Command: driver.AudioReadLatency}}, func(ev driver.Event) {
+	t.request(cx, driver.MountItem{Kind: driver.ItemAudio, Payload: &driver.AudioRequest{Command: driver.AudioReadLatency}}, func(ev driver.Event) {
 		if !owner.Disposed() {
 			if e, _ := ev.Data.(*driver.AudioEvent); e != nil {
 				done(e.Latency, e.Latency > 0)

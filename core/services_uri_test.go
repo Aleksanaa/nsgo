@@ -19,7 +19,7 @@ func TestContentURIFileServices(t *testing.T) {
 		openErr = err
 	})
 	it := command(h.commit(), driver.ItemOpenFile)
-	if it == nil || it.Open.URI != "content://downloads/all/report.pdf" || it.Open.Path != "" || it.Open.MIME != "application/pdf" {
+	if it == nil || it.Open().URI != "content://downloads/all/report.pdf" || it.Open().Path != "" || it.Open().MIME != "application/pdf" {
 		t.Fatalf("open URI = %+v", it)
 	}
 	h.tree.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Finished: true})
@@ -36,7 +36,7 @@ func TestContentURIFileServices(t *testing.T) {
 		shareErr = err
 	})
 	it = command(h.commit(), driver.ItemShare)
-	if it == nil || len(it.Share.Files) != 1 || it.Share.Files[0].URI != "content://downloads/all/report.pdf" {
+	if it == nil || len(it.Share().Files) != 1 || it.Share().Files[0].URI != "content://downloads/all/report.pdf" {
 		t.Fatalf("share URI = %+v", it)
 	}
 	h.tree.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Finished: true})

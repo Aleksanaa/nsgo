@@ -146,7 +146,7 @@ func (cx *Scope) ImageSize(src ImageSource, done func(pixels Size, err error)) {
 	}
 	t.imageInfos[t.alertID] = imageInfoWait{cx.current(), done}
 	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemImageInfo, Count: t.alertID,
-		Image: &driver.ImageConfig{Source: src}})
+		Payload: &driver.ImageConfig{Source: src}})
 	t.changed = true
 }
 

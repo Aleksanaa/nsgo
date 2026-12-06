@@ -481,7 +481,7 @@ func (t *Tree) emitAnimation() {
 	if len(t.anim.ops) == 0 {
 		return
 	}
-	t.items = append(t.items, driver.MountItem{Kind: driver.ItemAnimation, Animation: t.anim.ops})
+	t.items = append(t.items, driver.MountItem{Kind: driver.ItemAnimation, Payload: t.anim.ops})
 	t.anim.ops = nil
 }
 
@@ -519,6 +519,9 @@ type boundValues struct {
 func (t *Tree) rebind(n *node, b boundValues) {
 	old := n.bound
 	if old == nil {
+		if b == (boundValues{}) {
+			return
+		}
 		old = &boundValues{}
 	}
 	id := func(v *AnimatedValue) uint32 {
@@ -547,7 +550,8 @@ func (t *Tree) rebind(n *node, b boundValues) {
 			n.nodeExtra.bound = nil
 		}
 	} else {
-		n.ownExtra().bound = &b
+		cp := b
+		n.ownExtra().bound = &cp
 	}
 }
 

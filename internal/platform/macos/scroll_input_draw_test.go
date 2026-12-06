@@ -43,12 +43,12 @@ func TestAnInputScrolledIntoSightDrawsBeforeTheCommit(t *testing.T) {
 			{Kind: driver.ItemInsert, ID: 2, Parent: 1},
 			{Kind: driver.ItemFrame, ID: 2, Frame: driver.Bounds{Size: driver.Size{Width: width, Height: height}}},
 			{Kind: driver.ItemViewStyle, ID: 2, ViewStyle: &style},
-			{Kind: driver.ItemScrollConfig, ID: 2, Scroll: &config},
+			{Kind: driver.ItemScrollConfig, ID: 2, Payload: &config},
 			{Kind: driver.ItemCreate, ID: 3, View: driver.KindInput},
 			{Kind: driver.ItemInsert, ID: 3, Parent: 2},
 			{Kind: driver.ItemFrame, ID: 3, Frame: field},
 			{Kind: driver.ItemViewStyle, ID: 3, ViewStyle: &style},
-			{Kind: driver.ItemInput, ID: 3, Input: &driver.InputConfig{
+			{Kind: driver.ItemInput, ID: 3, Payload: &driver.InputConfig{
 				Style:   driver.TextStyle{Font: driver.Font{Size: 28}, Color: 0x000000ff},
 				Content: driver.Bounds{Size: field.Size}}},
 			{Kind: driver.ItemInputValue, ID: 3, Value: "WWWWWWWWWW", Count: 1},

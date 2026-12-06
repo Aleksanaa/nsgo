@@ -17,7 +17,7 @@ func TestServeScheme(t *testing.T) {
 	var got *driver.WebConfig
 	for _, item := range b.Items {
 		if item.Kind == driver.ItemWeb {
-			got = item.Web
+			got = item.Web()
 		}
 	}
 	if got == nil || got.SchemeHandlers["app"] == nil || string(got.SchemeHandlers["app"](&driver.WebSchemeRequest{URL: "app://index.html"}).Body) != "ok" {
@@ -70,7 +70,7 @@ func TestServeSchemeStaysInItsSubtree(t *testing.T) {
 	configs := map[driver.NodeID]*driver.WebConfig{}
 	for _, item := range h.commit().Items {
 		if item.Kind == driver.ItemWeb {
-			configs[item.ID] = item.Web
+			configs[item.ID] = item.Web()
 		}
 	}
 	served, sibling := configs[h.find("served").id], configs[h.find("sibling").id]
@@ -106,10 +106,10 @@ func TestServeSchemeStaysInItsWindow(t *testing.T) {
 	if len(main) != 1 || len(other) != 1 {
 		t.Fatalf("web items %d and %d", len(main), len(other))
 	}
-	if main[0].Web.SchemeHandlers["app"] == nil {
+	if main[0].Web().SchemeHandlers["app"] == nil {
 		t.Error("the main window's web view does not serve its scheme")
 	}
-	if schemes := other[0].Web.SchemeHandlers; schemes != nil {
+	if schemes := other[0].Web().SchemeHandlers; schemes != nil {
 		t.Errorf("another window's web view serves %v", schemes)
 	}
 }
@@ -132,7 +132,7 @@ func TestServeSchemeRequest(t *testing.T) {
 	var got *driver.WebConfig
 	for _, item := range h.commit().Items {
 		if item.Kind == driver.ItemWeb {
-			got = item.Web
+			got = item.Web()
 		}
 	}
 	if got == nil {

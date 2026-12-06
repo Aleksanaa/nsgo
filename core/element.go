@@ -834,7 +834,7 @@ func (r *Ref) ZoomTo(scale float32, center *Point, animated bool) {
 		c := *center
 		z.Center = &c
 	}
-	r.t.commands = append(r.t.commands, driver.MountItem{Kind: driver.ItemZoomTo, ID: r.n.id, Zoom: z, Animated: animated})
+	r.t.commands = append(r.t.commands, driver.MountItem{Kind: driver.ItemZoomTo, ID: r.n.id, Payload: z, Animated: animated})
 	r.t.changed = true
 }
 

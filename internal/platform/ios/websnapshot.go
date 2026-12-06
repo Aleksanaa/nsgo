@@ -11,7 +11,7 @@ import (
 // snapshotWeb answers a WebSnapshot command with the page WebKit renders, at the display's scale. tvOS has no web views and answers that it cannot.
 func (v *view) snapshotWeb(it *driver.MountItem) {
 	engine, count := v.surface.engine, it.Count
-	opts, _ := it.Data.(*driver.WebSnapshot)
+	opts, _ := it.Data().(*driver.WebSnapshot)
 	if v.web == nil || opts == nil {
 		engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: count, Text: driver.NoWebSnapshot})
 		return

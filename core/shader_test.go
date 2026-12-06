@@ -28,7 +28,7 @@ func Fragment(dst vec4, pos vec2) vec4 {
 func shaderItem(b *driver.MountBatch) *driver.Shader {
 	for _, it := range b.Items {
 		if it.Kind == driver.ItemShader {
-			return it.Shader
+			return it.Shader()
 		}
 	}
 	return nil

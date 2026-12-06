@@ -114,7 +114,7 @@ func (cx *Scope) ClearWebsiteData(done func(err error)) {
 func (cx *Scope) webCookies(t *Tree, r driver.WebCookiesRequest, answer func(driver.Event, error)) {
 	t.enableWebView()
 	r.Schemes = slices.Sorted(maps.Keys(webSchemesOf(cx.current())))
-	t.request(cx, driver.MountItem{Kind: driver.ItemWebCookies, Cookies: &r}, func(ev driver.Event) {
+	t.request(cx, driver.MountItem{Kind: driver.ItemWebCookies, Payload: &r}, func(ev driver.Event) {
 		switch ev.Text {
 		case "":
 			answer(ev, nil)

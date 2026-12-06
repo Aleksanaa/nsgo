@@ -74,6 +74,6 @@ func (t *Tree) updateSystemGestures() {
 		combined.IOSEdges |= hold.IOSEdges
 		combined.AndroidRects = append(combined.AndroidRects, hold.AndroidRects...)
 	}
-	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemSystemGestures, SystemGestures: &combined})
+	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemSystemGestures, Payload: &combined})
 	t.changed = true
 }

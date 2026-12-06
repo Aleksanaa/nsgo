@@ -90,7 +90,7 @@ func TestLiveSurfaceInputTypeClearSubmitAndKeys(t *testing.T) {
 		{Kind: driver.ItemCreate, ID: 4, View: driver.KindInput},
 		{Kind: driver.ItemInsert, ID: 4, Parent: 1},
 		frame(4, 10, 200, 200, 40),
-		{Kind: driver.ItemInput, ID: 4, Input: &driver.InputConfig{Placeholder: "Name", MaxLength: 10}},
+		{Kind: driver.ItemInput, ID: 4, Payload: &driver.InputConfig{Placeholder: "Name", MaxLength: 10}},
 		{Kind: driver.ItemEvents, ID: 4, Events: maskOf(driver.EventFocus, driver.EventBlur, driver.EventChangeText, driver.EventSubmitEditing)},
 	}})
 	s := &liveSurface{m: m}
@@ -177,7 +177,7 @@ func TestLiveSurfaceReadonlyInputCanFocusAndSelect(t *testing.T) {
 		{Kind: driver.ItemCreate, ID: 4, View: driver.KindInput},
 		{Kind: driver.ItemInsert, ID: 4, Parent: 1},
 		frame(4, 10, 200, 200, 40),
-		{Kind: driver.ItemInput, ID: 4, Input: &driver.InputConfig{Readonly: true}},
+		{Kind: driver.ItemInput, ID: 4, Payload: &driver.InputConfig{Readonly: true}},
 		{Kind: driver.ItemInputValue, ID: 4, Value: "copy me"},
 		{Kind: driver.ItemEvents, ID: 4, Events: maskOf(driver.EventFocus, driver.EventChangeText)},
 	}})
@@ -208,7 +208,7 @@ func TestLiveSurfaceScrollAndDrag(t *testing.T) {
 		{Kind: driver.ItemInsert, ID: 6, Parent: 5},
 		frame(5, 0, 150, 300, 200),
 		frame(6, 0, 450, 300, 50),
-		{Kind: driver.ItemScrollConfig, ID: 5, Scroll: &driver.ScrollConfig{}},
+		{Kind: driver.ItemScrollConfig, ID: 5, Payload: &driver.ScrollConfig{}},
 		{Kind: driver.ItemScrollContent, ID: 5, Size: driver.Size{Width: 300, Height: 600}},
 		{Kind: driver.ItemEvents, ID: 5, Events: maskOf(driver.EventScroll, driver.EventScrollEnd)},
 		{Kind: driver.ItemEvents, ID: 6, Events: maskOf(driver.EventPress)},
@@ -269,7 +269,7 @@ func TestLiveSurfaceAlertsMenusAndScreenshot(t *testing.T) {
 	m.viewport = driver.Size{Width: 375, Height: 600}
 	m.mount(&driver.MountBatch{Items: []driver.MountItem{
 		{Kind: driver.ItemViewStyle, ID: 2, ViewStyle: &driver.ViewStyle{Background: 0xff0000ff}},
-		{Kind: driver.ItemAlert, ID: 0, Alert: &driver.AlertConfig{
+		{Kind: driver.ItemAlert, ID: 0, Payload: &driver.AlertConfig{
 			ID:      7,
 			Title:   "Keep going?",
 			Actions: []driver.AlertAction{{Label: "Yes"}, {Label: "No", Role: driver.AlertCancel}},

@@ -443,7 +443,7 @@ func (r *Ref) Load(src WebSource) {
 	}
 	src = driver.ResolveWebSource(src)
 	r.t.commands = append(r.t.commands, driver.MountItem{Kind: driver.ItemWebCommand, ID: r.n.id,
-		WebCommand: driver.WebLoad, Data: &src})
+		WebCommand: driver.WebLoad, Payload: &src})
 	r.t.changed = true
 }
 
@@ -493,7 +493,7 @@ func (r *Ref) SendInput(in WebInput) {
 	case WebInputUp:
 		web.held = MouseButtonNone
 	}
-	r.t.commands = append(r.t.commands, driver.MountItem{Kind: driver.ItemWebCommand, ID: r.n.id, WebCommand: driver.WebSendInput, Data: &in})
+	r.t.commands = append(r.t.commands, driver.MountItem{Kind: driver.ItemWebCommand, ID: r.n.id, WebCommand: driver.WebSendInput, Payload: &in})
 	r.t.changed = true
 }
 
@@ -585,7 +585,7 @@ func (r *Ref) Snapshot(opts WebSnapshot, done func(png []byte, err error)) {
 		owner.Post(func() { done(nil, AccessDenied("capture", "")) })
 		return
 	}
-	item := driver.MountItem{Kind: driver.ItemWebCommand, ID: r.n.id, WebCommand: driver.WebSnapshotPage, Data: &opts}
+	item := driver.MountItem{Kind: driver.ItemWebCommand, ID: r.n.id, WebCommand: driver.WebSnapshotPage, Payload: &opts}
 	r.t.requestFor(owner, item, func(ev driver.Event) {
 		switch ev.Text {
 		case driver.NoWebSnapshot:

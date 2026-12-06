@@ -33,9 +33,9 @@ func TestWatchSpeakDispatch(t *testing.T) {
 	stopReq := driver.SpeakRequest{Command: driver.SpeakStop}
 	voicesReq := driver.SpeakRequest{Command: driver.SpeakVoices}
 
-	dispatchWatchSpeak(&driver.MountItem{Kind: driver.ItemSpeak, Count: 1, Speak: &startReq}, handle, dispatch)
-	dispatchWatchSpeak(&driver.MountItem{Kind: driver.ItemSpeak, Count: 1, Speak: &stopReq}, handle, dispatch)
-	dispatchWatchSpeak(&driver.MountItem{Kind: driver.ItemSpeak, Count: 2, Speak: &voicesReq}, handle, dispatch)
+	dispatchWatchSpeak(&driver.MountItem{Kind: driver.ItemSpeak, Count: 1, Payload: &startReq}, handle, dispatch)
+	dispatchWatchSpeak(&driver.MountItem{Kind: driver.ItemSpeak, Count: 1, Payload: &stopReq}, handle, dispatch)
+	dispatchWatchSpeak(&driver.MountItem{Kind: driver.ItemSpeak, Count: 2, Payload: &voicesReq}, handle, dispatch)
 	// Nil item or nil request is ignored.
 	dispatchWatchSpeak(nil, handle, dispatch)
 	dispatchWatchSpeak(&driver.MountItem{Kind: driver.ItemSpeak, Count: 3}, handle, dispatch)
@@ -58,9 +58,9 @@ func TestWatchSpeakDispatch(t *testing.T) {
 
 	// Nil handler answers unavailable for start and voices, and sends nothing for stop.
 	events = nil
-	dispatchWatchSpeak(&driver.MountItem{Kind: driver.ItemSpeak, Count: 4, Speak: &startReq}, nil, dispatch)
-	dispatchWatchSpeak(&driver.MountItem{Kind: driver.ItemSpeak, Count: 5, Speak: &voicesReq}, nil, dispatch)
-	dispatchWatchSpeak(&driver.MountItem{Kind: driver.ItemSpeak, Count: 6, Speak: &stopReq}, nil, dispatch)
+	dispatchWatchSpeak(&driver.MountItem{Kind: driver.ItemSpeak, Count: 4, Payload: &startReq}, nil, dispatch)
+	dispatchWatchSpeak(&driver.MountItem{Kind: driver.ItemSpeak, Count: 5, Payload: &voicesReq}, nil, dispatch)
+	dispatchWatchSpeak(&driver.MountItem{Kind: driver.ItemSpeak, Count: 6, Payload: &stopReq}, nil, dispatch)
 	if len(events) != 2 {
 		t.Fatalf("nil handler events = %d, want 2: %+v", len(events), events)
 	}

@@ -75,7 +75,7 @@ func SetUpdaterChannel(cx *Scope, name string) {
 
 func setUpdaterPreference(cx *Scope, preference *driver.UpdatePreference) {
 	if t := cx.tree(); t != nil {
-		t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemCheckForUpdates, UpdatePreference: preference})
+		t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemCheckForUpdates, Payload: preference})
 		t.changed = true
 	}
 }

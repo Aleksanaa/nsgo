@@ -255,7 +255,7 @@ func TestDevReloadKeyInEveryWindow(t *testing.T) {
 			if b := s.Commit(); b != nil {
 				for _, it := range b.Items {
 					if it.Kind == driver.ItemKeymap {
-						keymaps[title] = it.Keys
+						keymaps[title] = it.Keys()
 					}
 				}
 			}
@@ -329,7 +329,7 @@ func TestDevReloadKeySurvivesMainViewClose(t *testing.T) {
 		t.Helper()
 		for _, it := range settingsTree.Commit().Items {
 			if it.Kind == driver.ItemKeymap {
-				keymap = it.Keys
+				keymap = it.Keys()
 			}
 		}
 		id, _ := driver.FindKey(keymap, []string{"mod+r"}, 0, false)

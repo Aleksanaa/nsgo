@@ -150,7 +150,7 @@ func (t *target) syncAnswers() {
 func (t *target) take(surface uint32, it *driver.MountItem, dispatch func(driver.Event)) bool {
 	p := core.PermissionNotifications
 	if it.Kind == driver.ItemPermission {
-		p = core.Permission(it.Permission.Name)
+		p = core.Permission(it.Permission().Name)
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -205,8 +205,8 @@ func (t *target) observe(surface uint32, b *driver.MountBatch) {
 	}
 	if u.aside {
 		for _, it := range b.Items {
-			if it.Kind == driver.ItemOpenSurface && it.Surface != nil && it.Surface.Main {
-				t.main = it.Surface.ID
+			if it.Kind == driver.ItemOpenSurface && it.Surface() != nil && it.Surface().Main {
+				t.main = it.Surface().ID
 			}
 		}
 	} else {
@@ -222,7 +222,7 @@ func (t *target) observe(surface uint32, b *driver.MountBatch) {
 // destroys reports whether b is the last batch of an opened surface, which the engine sends as its tree goes.
 func destroys(b *driver.MountBatch) bool {
 	return slices.ContainsFunc(b.Items, func(it driver.MountItem) bool {
-		return it.Kind == driver.ItemWindow && it.Window != nil && it.Window.Action == driver.WindowDestroy
+		return it.Kind == driver.ItemWindow && it.Window() != nil && it.Window().Action == driver.WindowDestroy
 	})
 }
 
@@ -556,7 +556,7 @@ func (t *target) applyOwn(b *driver.MountBatch) {
 	aside := *b
 	aside.Items = slices.DeleteFunc(slices.Clone(b.Items), func(it driver.MountItem) bool {
 		if it.Kind == driver.ItemMenu {
-			t.ownMenu = it.Menu
+			t.ownMenu = it.Menu()
 			return true
 		}
 		return false

@@ -76,7 +76,7 @@ func TestAllSurfaceBindingsFollowEveryWindow(t *testing.T) {
 		if len(items) == 0 {
 			t.Fatalf("surface %d was sent no keymap", id)
 		}
-		return items[len(items)-1].Keys
+		return items[len(items)-1].Keys()
 	}
 	press := func(id uint32) {
 		t.Helper()
@@ -201,7 +201,7 @@ func TestAllSurfaceBindingsFollowTheirHomeVisibility(t *testing.T) {
 		if len(items) == 0 {
 			t.Fatalf("surface %d was sent no keymap", s.ID())
 		}
-		id, _ := driver.FindKey(items[len(items)-1].Keys, []string{key}, 0, false)
+		id, _ := driver.FindKey(items[len(items)-1].Keys(), []string{key}, 0, false)
 		w.items[s.ID()] = append(w.items[s.ID()], items[len(items)-1])
 		return id
 	}
@@ -295,18 +295,18 @@ func TestYieldingBindingsFollowTheMenuBarShown(t *testing.T) {
 		w.commit()
 		items := w.take(1, driver.ItemKeymap)
 		if os != OSMacOS {
-			if len(items) > 0 && len(items[len(items)-1].Keys) != 1 {
+			if len(items) > 0 && len(items[len(items)-1].Keys()) != 1 {
 				t.Fatalf("%s: with the app's menu item enabled, the main window was sent %+v, want mod+r kept", os, items)
 			}
 			continue
 		}
-		if len(items) == 0 || len(items[len(items)-1].Keys) != 0 {
+		if len(items) == 0 || len(items[len(items)-1].Keys()) != 0 {
 			t.Fatalf("%s: with the app's menu item enabled, the main window was sent %+v, want mod+r left to the menu", os, items)
 		}
 		enabled.Set(false)
 		w.commit()
 		items = w.take(1, driver.ItemKeymap)
-		if len(items) == 0 || len(items[len(items)-1].Keys) != 1 {
+		if len(items) == 0 || len(items[len(items)-1].Keys()) != 1 {
 			t.Fatalf("%s: with the app's menu item disabled, the main window was sent %+v, want mod+r back", os, items)
 		}
 	}
@@ -327,7 +327,7 @@ func TestBindingsYieldToTheFocusedControl(t *testing.T) {
 	})
 	for _, it := range h.commit().Items {
 		if it.Kind == driver.ItemKeymap {
-			keymap = it.Keys
+			keymap = it.Keys()
 		}
 	}
 	if len(keymap) != 7 {
@@ -409,7 +409,7 @@ func TestFocusWithinBindingsFollowTheFocusedSubtree(t *testing.T) {
 	sync := func() {
 		for _, item := range h.commit().Items {
 			if item.Kind == driver.ItemKeymap {
-				matcher.SetKeymap(item.Keys)
+				matcher.SetKeymap(item.Keys())
 			}
 		}
 	}
@@ -618,7 +618,7 @@ func sentKeys(b *driver.MountBatch) ([]string, bool) {
 	for _, it := range b.Items {
 		if it.Kind == driver.ItemKeymap {
 			sent, keys = true, nil
-			for _, k := range it.Keys {
+			for _, k := range it.Keys() {
 				keys = append(keys, k.Key)
 			}
 		}
@@ -990,7 +990,7 @@ func TestMenuYieldFollowsTextFocus(t *testing.T) {
 						batch := h.commit()
 						for _, it := range batch.Items {
 							if it.Kind == driver.ItemKeymap {
-								keys = it.Keys
+								keys = it.Keys()
 							}
 						}
 						if got := slices.ContainsFunc(keys, func(k driver.KeyBinding) bool { return k.Key == c.key }); got != want {
@@ -1086,7 +1086,7 @@ func TestAKeyDownReachesTheFocusedViewInItsOwner(t *testing.T) {
 		case driver.ItemEvents:
 			masks[it.ID] = it.Events
 		case driver.ItemKeymap:
-			keymap = it.Keys
+			keymap = it.Keys()
 		}
 	}
 	if !masks[recorder.id].Has(driver.EventKeyDown) || masks[plain.id].Has(driver.EventKeyDown) {
@@ -1197,7 +1197,7 @@ func TestKeysDownFollowsTheKeysHeld(t *testing.T) {
 	held := false
 	for _, it := range b.Items {
 		if it.Kind == driver.ItemKeymap {
-			keymap, held = it.Keys, it.HeldKeys
+			keymap, held = it.Keys(), it.HeldKeys
 		}
 	}
 	if !held || len(keymap) != 1 {
@@ -1342,7 +1342,7 @@ func TestMultiStrokeKeyBindingsLifecycleAndRemoval(t *testing.T) {
 		if b := h.commit(); b != nil {
 			for _, it := range b.Items {
 				if it.Kind == driver.ItemKeymap {
-					matcher.SetKeymap(it.Keys)
+					matcher.SetKeymap(it.Keys())
 				}
 			}
 		}
@@ -1457,7 +1457,7 @@ func TestMultiStrokeAllSurfacesRemoval(t *testing.T) {
 	if len(items) == 0 {
 		t.Fatal("no keymap sent to second surface")
 	}
-	m.SetKeymap(items[len(items)-1].Keys)
+	m.SetKeymap(items[len(items)-1].Keys())
 	now := time.Unix(3000, 0)
 	id, consumed := m.Match([]string{"ctrl+k"}, 0, false, now)
 	if id != 0 || !consumed {
@@ -1476,7 +1476,7 @@ func TestMultiStrokeAllSurfacesRemoval(t *testing.T) {
 	remove()
 	w.commit()
 	items = w.take(other.ID(), driver.ItemKeymap)
-	if len(items) == 0 || len(items[len(items)-1].Keys) != 0 {
+	if len(items) == 0 || len(items[len(items)-1].Keys()) != 0 {
 		t.Fatalf("second surface keymap after remove = %+v, want empty", items)
 	}
 }

@@ -46,7 +46,7 @@ func TestFrameDriverFollowsVisibleWindows(t *testing.T) {
 	})
 	var ids []uint32
 	for _, it := range app.items(driver.ItemOpenSurface) {
-		ids = append(ids, it.Surface.ID)
+		ids = append(ids, it.Surface().ID)
 	}
 	slices.Sort(ids)
 	windows := make(map[uint32]*Engine)

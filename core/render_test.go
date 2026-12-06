@@ -73,13 +73,13 @@ func TestRenderDrawingRequestAndUnavailable(t *testing.T) {
 	pix.SetRGBA(0, 0, color.RGBA{255, 0, 0, 255})
 
 	item := command(h.commit(), driver.ItemRenderDrawing)
-	if item == nil || item.RenderDrawing == nil || calls != 0 {
+	if item == nil || item.RenderDrawing() == nil || calls != 0 {
 		t.Fatalf("render item = %+v, calls = %d", item, calls)
 	}
-	if item.RenderDrawing.Size != (Size{Width: 10, Height: 10}) || item.RenderDrawing.Scale != 2 {
-		t.Fatalf("render params = %+v", item.RenderDrawing)
+	if item.RenderDrawing().Size != (Size{Width: 10, Height: 10}) || item.RenderDrawing().Scale != 2 {
+		t.Fatalf("render params = %+v", item.RenderDrawing())
 	}
-	if snapped := item.RenderDrawing.Drawing.Image(&item.RenderDrawing.Drawing.Ops[0]).Pixels.RGBAAt(0, 0); snapped != (color.RGBA{0, 200, 0, 255}) {
+	if snapped := item.RenderDrawing().Drawing.Image(&item.RenderDrawing().Drawing.Ops[0]).Pixels.RGBAAt(0, 0); snapped != (color.RGBA{0, 200, 0, 255}) {
 		t.Fatalf("pixel snapshot mutated: %v", snapped)
 	}
 	out := image.NewRGBA(image.Rect(0, 0, 20, 20))
@@ -113,10 +113,10 @@ func TestRenderDrawingEnablesCanvasAndFiltersAccess(t *testing.T) {
 		t.Fatalf("canvas enabler calls = %d, want 1", spy.canvas)
 	}
 	item := command(tree.Commit(), driver.ItemRenderDrawing)
-	if item == nil || item.RenderDrawing == nil {
+	if item == nil || item.RenderDrawing() == nil {
 		t.Fatal("missing ItemRenderDrawing")
 	}
-	dr := item.RenderDrawing.Drawing
+	dr := item.RenderDrawing().Drawing
 	if img := dr.Image(&dr.Ops[0]); img != nil && img.URI != "" {
 		t.Errorf("blocked URI was not refused: %q", img.URI)
 	}

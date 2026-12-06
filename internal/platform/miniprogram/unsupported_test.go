@@ -234,11 +234,11 @@ func TestMiniProgramUnsupportedShadersAndGPU(t *testing.T) {
 		t.Fatal("KindShader view was not mounted")
 	}
 	p.m.mount(&driver.MountBatch{Items: []driver.MountItem{
-		{Kind: driver.ItemShader, ID: shaderID, Shader: &driver.Shader{Role: driver.ShaderFill}},
+		{Kind: driver.ItemShader, ID: shaderID, Payload: &driver.Shader{Role: driver.ShaderFill}},
 		{Kind: driver.ItemShaderTransition, ID: shaderID},
 		{Kind: driver.ItemShaderInput, ID: shaderID},
 		{Kind: driver.ItemCreate, ID: 99, View: driver.KindGPU},
-		{Kind: driver.ItemGPU, ID: 99, GPU: &driver.GPUViewConfig{}},
+		{Kind: driver.ItemGPU, ID: 99, Payload: &driver.GPUViewConfig{}},
 	}})
 	p.flush()
 	if core.ErrorCode(gotErr) != core.CodeUnavailable || !errors.Is(gotErr, errors.ErrUnsupported) {

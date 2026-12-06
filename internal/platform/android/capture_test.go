@@ -50,15 +50,15 @@ func TestWebSubresourcesCapabilityGate(t *testing.T) {
 	policy := &driver.WebSubresources{Hosts: []string{"cdn.example.com", "*.img.example"}, Schemes: []string{"data"}}
 	held := driver.WebConfig{Source: driver.WebSource{HTML: "<img src=https://tracker.example/p>"}, Subresources: policy}
 	batch := &driver.MountBatch{Items: []driver.MountItem{
-		{Kind: driver.ItemWeb, ID: 4, Web: &held},
-		{Kind: driver.ItemWeb, ID: 5, Web: &driver.WebConfig{Source: driver.WebSource{HTML: "<p>hi</p>"}}},
+		{Kind: driver.ItemWeb, ID: 4, Payload: &held},
+		{Kind: driver.ItemWeb, ID: 5, Payload: &driver.WebConfig{Source: driver.WebSource{HTML: "<p>hi</p>"}}},
 	}}
 	var answers []driver.Event
 	out := filterWebSubresources(false, batch, func(ev driver.Event) { answers = append(answers, ev) })
-	if c := out.Items[0].Web; c.Subresources != nil || c.Source.Src != "about:blank" || c.Source.HTML != "" {
+	if c := out.Items[0].Web(); c.Subresources != nil || c.Source.Src != "about:blank" || c.Source.HTML != "" {
 		t.Fatalf("an older runtime got %+v", c)
 	}
-	if batch.Items[0].Web.Subresources != policy || out.Items[1].Web != batch.Items[1].Web {
+	if batch.Items[0].Web().Subresources != policy || out.Items[1].Web() != batch.Items[1].Web() {
 		t.Fatal("the original batch changed, or a view without a policy did")
 	}
 	if len(answers) != 1 || answers[0].Kind != driver.EventError || answers[0].ID != 4 {
@@ -117,7 +117,7 @@ func TestWebSubresourcesCapabilityGate(t *testing.T) {
 
 // TestWebSnapshotCapabilityGate answers WebSnapshot commands unavailable for a runtime built before WebNode.snapshot, which would read them and never answer, passes them to one that sets capWebSnapshot in the environment's fifth byte, and holds Protocol.java's constants to Go's.
 func TestWebSnapshotCapabilityGate(t *testing.T) {
-	snapshot := driver.MountItem{Kind: driver.ItemWebCommand, ID: 3, WebCommand: driver.WebSnapshotPage, Count: 9, Data: &driver.WebSnapshot{FullPage: true}}
+	snapshot := driver.MountItem{Kind: driver.ItemWebCommand, ID: 3, WebCommand: driver.WebSnapshotPage, Count: 9, Payload: &driver.WebSnapshot{FullPage: true}}
 	batch := &driver.MountBatch{Items: []driver.MountItem{
 		{Kind: driver.ItemWebCommand, ID: 3, WebCommand: driver.WebReload},
 		snapshot,

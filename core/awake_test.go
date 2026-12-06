@@ -12,7 +12,7 @@ func TestKeepAwakeReleaseIsIdempotent(t *testing.T) {
 	h.commit()
 	release := cx.KeepAwake("exporting", KeepAwakeOptions{Display: true})
 	it := command(h.commit(), driver.ItemKeepAwake)
-	if it == nil || it.Awake == nil || it.Count == 0 || it.Awake.Reason != "exporting" || !it.Awake.Display {
+	if it == nil || it.Awake() == nil || it.Count == 0 || it.Awake().Reason != "exporting" || !it.Awake().Display {
 		t.Fatalf("hold = %+v", it)
 	}
 	release()

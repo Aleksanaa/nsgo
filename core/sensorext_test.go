@@ -42,7 +42,7 @@ func TestExtendedSensorsAreScopedAndRejectOldGenerations(t *testing.T) {
 				t.Fatal("first sample missing or marked as resumed")
 			}
 			h.tree.SetEnvironment(Environment{Lifecycle: LifecycleBackground})
-			if it := command(h.commit(), driver.ItemSensor); it == nil || it.Sensor.Command != driver.SensorStop {
+			if it := command(h.commit(), driver.ItemSensor); it == nil || it.Sensor().Command != driver.SensorStop {
 				t.Fatal("foreground provider kept running")
 			}
 			h.tree.SetEnvironment(Environment{Lifecycle: LifecycleActive})
@@ -73,7 +73,7 @@ func TestGeofencesCopyRegionsAndValidateWithoutPublishing(t *testing.T) {
 	}
 	regions[0].ID = "changed"
 	it := command(h.commit(), driver.ItemSensor)
-	if it.Sensor.Geofences.Regions[0].ID != "owned" {
+	if it.Sensor().Geofences.Regions[0].ID != "owned" {
 		t.Fatal("app mutation changed a published provider request")
 	}
 	for _, regions := range [][]GeofenceRegion{
@@ -108,7 +108,7 @@ func TestBackgroundMotionIsExplicitFiniteAndStopsOnDisposal(t *testing.T) {
 		t.Fatal(err)
 	}
 	it := command(h.commit(), driver.ItemSensor)
-	if it.Sensor.Motion.Interval != 20*time.Millisecond || it.Sensor.Command != driver.SensorWatchBackgroundMotion {
+	if it.Sensor().Motion.Interval != 20*time.Millisecond || it.Sensor().Command != driver.SensorWatchBackgroundMotion {
 		t.Fatal("background stream lost its rate or command")
 	}
 	h.tree.SetEnvironment(Environment{Lifecycle: LifecycleBackground})
@@ -145,7 +145,7 @@ func TestPreciseLocationAnswerIsOneShotAndScopeOwned(t *testing.T) {
 		t.Fatal(err)
 	}
 	it := command(h.commit(), driver.ItemSensor)
-	if it.Sensor.Purpose != "owned-purpose" || it.Sensor.Command != driver.SensorRequestPreciseLocation {
+	if it.Sensor().Purpose != "owned-purpose" || it.Sensor().Command != driver.SensorRequestPreciseLocation {
 		t.Fatal("wrong accuracy request")
 	}
 	r := driver.SensorReport{Precise: &driver.PreciseLocationAnswer{Full: true}, End: true}

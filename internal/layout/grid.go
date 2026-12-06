@@ -4,6 +4,12 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+)
+
+var (
+	gridTrackBuffers = sync.Pool{New: func() any { s := make([]gridTrack, 0, 32); return &s }}
+	gridMatrixPool   = sync.Pool{New: func() any { return &cellOccupancyMatrix{} }}
 )
 
 // CSS grid layout: a partial implementation of CSS Grid Level 1
@@ -147,7 +153,7 @@ func computeGridLayout(n Node, in layoutInput) layoutOutput {
 	estColCounts, estRowCounts := gridSizeEstimate(explicitColCount, explicitRowCount, placements)
 
 	// 5. Grid item placement: give each item a definite area.
-	matrix := newCellOccupancyMatrix(estColCounts, estRowCounts)
+	matrix := acquireCellOccupancyMatrix(estColCounts, estRowCounts)
 	placeGridItems(matrix, items, placements, style.GridAutoFlow)
 
 	// Placement can add tracks.
@@ -156,8 +162,17 @@ func computeGridLayout(n Node, in layoutInput) layoutOutput {
 
 	// 5. Initialise the tracks (explicit and implicit) and gutters, resolving
 	// their sizing functions.
-	columns := initializeGridTracks(nil, finalColCounts, style, Horizontal, colAutoRepetitions, matrix.columnIsOccupied)
-	rows := initializeGridTracks(nil, finalRowCounts, style, Vertical, rowAutoRepetitions, matrix.rowIsOccupied)
+	colBuf := gridTrackBuffers.Get().(*[]gridTrack)
+	rowBuf := gridTrackBuffers.Get().(*[]gridTrack)
+	columns := initializeGridTracks((*colBuf)[:0], finalColCounts, style, Horizontal, colAutoRepetitions, matrix.columnIsOccupied)
+	rows := initializeGridTracks((*rowBuf)[:0], finalRowCounts, style, Vertical, rowAutoRepetitions, matrix.rowIsOccupied)
+	releaseCellOccupancyMatrix(matrix)
+	defer func() {
+		*colBuf = columns[:0]
+		gridTrackBuffers.Put(colBuf)
+		*rowBuf = rows[:0]
+		gridTrackBuffers.Put(rowBuf)
+	}()
 
 	// 6. Track sizing.
 
@@ -673,7 +688,11 @@ type gridTracksInfo struct {
 func (t *gridTracksInfo) set(counts trackCounts, tracks []gridTrack, lineNames gridLineNames) {
 	t.negativeImplicit, t.explicit, t.positiveImplicit = counts.negativeImplicit, counts.explicit,
 		counts.positiveImplicit
-	t.positions = t.positions[:0]
+	if need := counts.len(); cap(t.positions) < need {
+		t.positions = make([]Line[float32], 0, need)
+	} else {
+		t.positions = t.positions[:0]
+	}
 	t.collapsed = t.collapsed[:0]
 	for i := range tracks {
 		track := &tracks[i]

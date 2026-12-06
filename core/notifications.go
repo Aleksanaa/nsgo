@@ -180,7 +180,7 @@ func (cx *Scope) ShowNotification(n Notification, done func(shown bool)) error {
 		answer(false)
 		return nil
 	}
-	t.request(cx, driver.MountItem{Kind: driver.ItemShowNotification, Notification: &dn},
+	t.request(cx, driver.MountItem{Kind: driver.ItemShowNotification, Payload: &dn},
 		func(ev driver.Event) { answer(ev.Finished) })
 	return nil
 }

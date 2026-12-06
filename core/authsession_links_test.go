@@ -21,20 +21,20 @@ func prepareBrowserAuth(t *testing.T, scope *Scope, opts AuthSessionOptions, don
 	batch := tree.Commit()
 	var start *driver.MountItem
 	for i := range batch.Items {
-		if it := &batch.Items[i]; it.Kind == driver.ItemAuthSession && it.Auth.Command == driver.AuthStart {
+		if it := &batch.Items[i]; it.Kind == driver.ItemAuthSession && it.Auth().Command == driver.AuthStart {
 			start = it
 		}
 	}
 	if start == nil {
 		t.Fatal("no auth start request")
 	}
-	uri := driver.AuthRedirectURI(*start.Auth)
+	uri := driver.AuthRedirectURI(*start.Auth())
 	tree.Dispatch(driver.Event{Kind: driver.EventAuthSession, Count: start.Count,
 		Data: &driver.AuthEvent{Phase: driver.AuthRedirect, Redirect: uri, OpenLinks: true}})
 	opened := false
 	for _, it := range tree.Commit().Items {
-		if it.Kind == driver.ItemAuthSession && it.Auth.Command == driver.AuthOpen {
-			opened = it.Auth.URL == "https://provider.example/authorize" && it.Auth.Scheme == opts.Scheme && it.Auth.Path == start.Auth.Path
+		if it.Kind == driver.ItemAuthSession && it.Auth().Command == driver.AuthOpen {
+			opened = it.Auth().URL == "https://provider.example/authorize" && it.Auth().Scheme == opts.Scheme && it.Auth().Path == start.Auth().Path
 		}
 	}
 	if !opened || redirect != uri {

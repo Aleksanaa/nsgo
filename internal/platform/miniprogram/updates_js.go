@@ -45,7 +45,7 @@ func (s *surface) initUpdates(opts Options) driver.UpdaterState {
 }
 
 func (s *surface) checkForUpdates(it *driver.MountItem) {
-	if it.UpdatePreference != nil {
+	if it.UpdatePreference() != nil {
 		state := s.updates.state()
 		s.engine.Dispatch(driver.Event{Kind: driver.EventUpdate, Data: &state})
 		return

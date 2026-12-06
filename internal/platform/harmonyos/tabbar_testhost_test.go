@@ -49,7 +49,7 @@ func TestSelectTabRoutesToNativeTabBar(t *testing.T) {
 		Observe: func(_ uint32, b *driver.MountBatch) {
 			s.m.mount(b)
 			for _, it := range b.Items {
-				if it.Kind == driver.ItemNative && it.Native != nil && it.Native.Component == driver.TabBarComponent {
+				if it.Kind == driver.ItemNative && it.Native() != nil && it.Native().Component == driver.TabBarComponent {
 					barID = it.ID
 				}
 			}

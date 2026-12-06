@@ -1271,10 +1271,10 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemAnimation:
-			s.animator.Apply(it.Animation)
+			s.animator.Apply(it.Animation())
 			continue
 		case driver.ItemAlert:
-			s.alert(it.Alert)
+			s.alert(it.Alert())
 			continue
 		case driver.ItemDismissKeyboard:
 			s.native.Send(sel("endEditing:"), true)
@@ -1298,11 +1298,11 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemSpeak:
-			apple.HandleSpeak(it.Count, *it.Speak, s.engine.Dispatch)
+			apple.HandleSpeak(it.Count, *it.Speak(), s.engine.Dispatch)
 			continue
 		case driver.ItemWebCookies:
 			if wh := webViews.Load(); wh != nil {
-				wh.cookies(it.Count, *it.Cookies, s.engine.Dispatch)
+				wh.cookies(it.Count, *it.Cookies(), s.engine.Dispatch)
 			}
 			continue
 		case driver.ItemAudio:
@@ -1323,7 +1323,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 			continue
 		case driver.ItemSetClipboardImage:
 			if set, ok := clipboardImages.Get(); ok {
-				if data, ok := it.Data.([]byte); ok {
+				if data, ok := it.Data().([]byte); ok {
 					set(data)
 				}
 			}
@@ -1336,15 +1336,15 @@ func (s *surface) apply(b *driver.MountBatch) {
 			continue
 		case driver.ItemSystemGestures:
 			if !s.closed {
-				s.setSystemGestureEdges(it.SystemGestures.IOSEdges)
+				s.setSystemGestureEdges(it.SystemGestures().IOSEdges)
 			}
 			continue
 		case driver.ItemHapticPattern:
-			s.playHapticPattern(it.HapticPattern)
+			s.playHapticPattern(it.HapticPattern())
 			continue
 		case driver.ItemKeepAwake:
-			if it.Awake != nil && !s.closed {
-				s.keepAwake(it.Count, *it.Awake)
+			if it.Awake() != nil && !s.closed {
+				s.keepAwake(it.Count, *it.Awake())
 			}
 			continue
 		case driver.ItemReleaseAwake:
@@ -1361,7 +1361,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 			continue
 		case driver.ItemPermission:
 			if handle, ok := permissions.Get(); ok {
-				handle(s, it.Count, *it.Permission)
+				handle(s, it.Count, *it.Permission())
 			}
 			continue
 		case driver.ItemSignInWithApple, driver.ItemAppleCredentialState:
@@ -1382,7 +1382,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 			s.checkForUpdates(it.Count)
 			continue
 		case driver.ItemPickImages:
-			s.pickImages(*it.Pick, it.Count)
+			s.pickImages(*it.Pick(), it.Count)
 			continue
 		case driver.ItemTakePhoto, driver.ItemScanCode:
 			if handle, ok := cameras.Get(); ok {
@@ -1390,10 +1390,10 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemPickFiles:
-			s.pickFiles(*it.Files, it.Count)
+			s.pickFiles(*it.Files(), it.Count)
 			continue
 		case driver.ItemPickDirectories:
-			s.pickDirectories(*it.Directories, it.Count)
+			s.pickDirectories(*it.Directories(), it.Count)
 			continue
 		case driver.ItemOpenDirectory:
 			apple.HandleOpenDirectory(it.Value, it.Count, false, s.engine.Dispatch)
@@ -1402,7 +1402,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 			apple.HandleReleaseDirectory(it.Value, it.Count, s.engine.Dispatch)
 			continue
 		case driver.ItemOpenFile:
-			s.openFile(*it.Open, it.Count)
+			s.openFile(*it.Open(), it.Count)
 			continue
 		case driver.ItemRevealFile, driver.ItemTrashFile:
 			s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoFileRevealer})
@@ -1415,19 +1415,19 @@ func (s *surface) apply(b *driver.MountBatch) {
 			continue
 		case driver.ItemRenderDrawing:
 			if ch := canvases.Load(); ch != nil {
-				ch.renderDrawing(s, it.Count, it.RenderDrawing)
+				ch.renderDrawing(s, it.Count, it.RenderDrawing())
 			} else {
 				s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoDrawingRenderer})
 			}
 			continue
 		case driver.ItemShare:
-			s.share(*it.Share, it.Count)
+			s.share(*it.Share(), it.Count)
 			continue
 		case driver.ItemSaveFile:
-			if it.Save.Photo {
-				s.savePhoto(*it.Save, it.Count)
+			if it.Save().Photo {
+				s.savePhoto(*it.Save(), it.Count)
 			} else {
-				s.saveFile(*it.Save, it.Count)
+				s.saveFile(*it.Save(), it.Count)
 			}
 			continue
 		case driver.ItemDirection:
@@ -1485,26 +1485,26 @@ func (s *surface) apply(b *driver.MountBatch) {
 			s.blockNative(v)
 			continue
 		case driver.ItemKeymap:
-			s.keys, s.heldKeys = it.Keys, it.HeldKeys
-			s.keyMatcher.SetKeymap(it.Keys)
+			s.keys, s.heldKeys = it.Keys(), it.HeldKeys
+			s.keyMatcher.SetKeymap(it.Keys())
 			keysChanged = true
 			continue
 		case driver.ItemOrientation:
 			s.setOrientation(driver.Orientation(it.Count))
 			continue
 		case driver.ItemStatusBar:
-			s.setStatusBar(it.StatusBar)
+			s.setStatusBar(it.StatusBar())
 			continue
 		case driver.ItemHistory:
 			s.history = int(it.Count)
 			continue
 		case driver.ItemOpenSurface:
-			if it.Surface.Kind == driver.SurfaceScene {
-				attachScene(*it.Surface)
+			if it.Surface().Kind == driver.SurfaceScene {
+				attachScene(*it.Surface())
 			}
 			continue
 		case driver.ItemWindow:
-			if it.Window.Action == driver.WindowDestroy && s.scene != 0 {
+			if it.Window().Action == driver.WindowDestroy && s.scene != 0 {
 				// A further scene's tree ended (discardScene): the batch says no more, and surfaceApply lets the surface go.
 				s.ending = true
 				return
@@ -1583,7 +1583,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 				s.sizeHeaderWrap(v)
 			}
 		case driver.ItemScreen:
-			s.configureScreen(v, it.Screen)
+			s.configureScreen(v, it.Screen())
 		case driver.ItemViewStyle:
 			if v.bar != nil && it.ViewStyle.Hidden != v.style.Hidden {
 				s.touchStack(s.stackOf(v))
@@ -1615,21 +1615,21 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 		case driver.ItemImage:
 			if v.image != nil {
-				v.image.Configure(it.Image)
+				v.image.Configure(it.Image())
 				s.images = append(s.images, v)
 			}
 		case driver.ItemModal:
-			v.modal = *it.Modal
+			v.modal = *it.Modal()
 			if v.modal.Orientations != 0 {
 				s.oriented = append(s.oriented, v)
 			}
 		case driver.ItemWeb:
 			if onTV() {
-				v.report(driver.Event{Kind: driver.EventError, Text: "Web views are unavailable on tvOS", Navigation: &driver.WebNavigation{URL: it.Web.Source.Src}})
+				v.report(driver.Event{Kind: driver.EventError, Text: "Web views are unavailable on tvOS", Navigation: &driver.WebNavigation{URL: it.Web().Source.Src}})
 				break
 			}
 			if wh := webViews.Load(); wh != nil {
-				wh.configure(v, it.Web)
+				wh.configure(v, it.Web())
 			}
 		case driver.ItemWebCommand:
 			if wh := webViews.Load(); wh != nil {
@@ -1647,10 +1647,10 @@ func (s *surface) apply(b *driver.MountBatch) {
 					s.native.Send(selLayer).Send(sel("addSublayer:"), layer)
 				}
 			}
-			v.pip.Configure(*it.PictureInPicture)
+			v.pip.Configure(*it.PictureInPicture())
 		case driver.ItemVideo:
 			if vh := videos.Load(); vh != nil {
-				vh.configure(v, it.Video)
+				vh.configure(v, it.Video())
 			}
 		case driver.ItemVideoSeek:
 			if vh := videos.Load(); vh != nil {
@@ -1658,11 +1658,11 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 		case driver.ItemNative:
 			if nh := natives.Load(); nh != nil {
-				nh.configure(s, v, it.Native)
+				nh.configure(s, v, it.Native())
 			}
 		case driver.ItemNativeCommand:
 			if nh := natives.Load(); nh != nil {
-				nh.command(v, it.Value, it.Data)
+				nh.command(v, it.Value, it.Data())
 			}
 		case driver.ItemCanvas:
 			if ch := canvases.Load(); ch != nil {
@@ -1671,17 +1671,17 @@ func (s *surface) apply(b *driver.MountBatch) {
 				it.Drawing.Release()
 			}
 		case driver.ItemGPU:
-			if v.kind == driver.KindGPU && it.GPU != nil && s.env.GPU {
+			if v.kind == driver.KindGPU && it.GPU() != nil && s.env.GPU {
 				if g := gpus.Load(); g != nil {
-					g.newView(v, *it.GPU)
+					g.newView(v, *it.GPU())
 				}
 			}
 		case driver.ItemShader:
 			if sh := shaders.Load(); sh != nil {
-				if v.kind == driver.KindShader && it.Shader != nil && it.Shader.Role == driver.ShaderFill {
-					sh.setShader(s, v, it.Shader)
+				if v.kind == driver.KindShader && it.Shader() != nil && it.Shader().Role == driver.ShaderFill {
+					sh.setShader(s, v, it.Shader())
 				} else {
-					sh.setEffect(s, v, it.Shader)
+					sh.setEffect(s, v, it.Shader())
 				}
 			}
 		case driver.ItemShaderTransition:
@@ -1732,7 +1732,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 		case driver.ItemStickyCells:
 			if v.sc != nil {
-				v.setSticky(it.Sticky)
+				v.setSticky(it.Sticky())
 			}
 		case driver.ItemViewProps:
 			v.setProps(it.ViewProps)
@@ -1780,8 +1780,8 @@ func (s *surface) apply(b *driver.MountBatch) {
 			v.textChanged(it.Text.Text)
 			v.redraw()
 		case driver.ItemInput:
-			v.configure(it.Input)
-			s.setAccessory(v, it.Input.Accessory)
+			v.configure(it.Input())
+			s.setAccessory(v, it.Input().Accessory)
 		case driver.ItemInputValue:
 			v.input.value(it.Value, it.Count)
 		case driver.ItemSelection:
@@ -1798,14 +1798,14 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 		case driver.ItemScrollConfig:
 			if v.sc != nil {
-				v.configureScroll(it.Scroll)
+				v.configureScroll(it.Scroll())
 			}
 		case driver.ItemScrollContent:
 			if v.sc != nil {
 				v.setContent(it.Size)
 			}
 		case driver.ItemZoomTo:
-			v.zoomTo(it.Zoom, it.Animated)
+			v.zoomTo(it.Zoom(), it.Animated)
 		case driver.ItemFocus:
 			if v.input != nil {
 				v.input.field.Send(selBecomeFirst)

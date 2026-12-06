@@ -78,7 +78,7 @@ func TestStickyEndRangeFollowsChanges(t *testing.T) {
 		var cells []stickyRange
 		for _, it := range b.Items {
 			if it.Kind == driver.ItemStickyCells {
-				cells = it.Sticky
+				cells = it.Sticky()
 			}
 		}
 		if len(cells) != 1 {
@@ -96,8 +96,8 @@ func TestStickyEndRangeFollowsChanges(t *testing.T) {
 	bottom.Set(Length{})
 	b := h.commit()
 	for _, it := range b.Items {
-		if it.Kind == driver.ItemStickyCells && len(it.Sticky) != 0 {
-			t.Errorf("auto inset retained sticky ranges: %v", it.Sticky)
+		if it.Kind == driver.ItemStickyCells && len(it.Sticky()) != 0 {
+			t.Errorf("auto inset retained sticky ranges: %v", it.Sticky())
 		}
 	}
 }

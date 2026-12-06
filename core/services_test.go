@@ -63,7 +63,7 @@ func TestClipboardReads(t *testing.T) {
 			t.Fatalf("read %d = %v, want %v", i, r.Clipboard, want[i])
 		}
 	}
-	if it := command(b, driver.ItemSetClipboardImage); it == nil || !slices.Equal(it.Data.([]byte), []byte{1, 2, 3}) {
+	if it := command(b, driver.ItemSetClipboardImage); it == nil || !slices.Equal(it.Data().([]byte), []byte{1, 2, 3}) {
 		t.Fatalf("set image = %+v", it)
 	}
 	h.tree.Dispatch(driver.Event{Kind: driver.EventClipboard, Count: reads[len(reads)-1].Count,
@@ -131,7 +131,7 @@ func TestWriteClipboardFiles(t *testing.T) {
 	cx.WriteClipboardFiles(given)
 	given[0] = "changed"
 	it := command(h.commit(), driver.ItemSetClipboardFiles)
-	if it == nil || it.Count != 0 || !slices.Equal(it.Data.([]string), paths) {
+	if it == nil || it.Count != 0 || !slices.Equal(it.Data().([]string), paths) {
 		t.Fatalf("write = %+v, want the paths cleaned", it)
 	}
 
@@ -282,7 +282,7 @@ func TestQuickLook(t *testing.T) {
 		t.Fatal("QuickLook answered false where the environment has a preview panel")
 	}
 	it := command(h.commit(), driver.ItemQuickLook)
-	if it == nil || it.QuickLook == nil || !slices.Equal(it.QuickLook.Paths, []string{first, second}) || it.QuickLook.Index != 1 {
+	if it == nil || it.QuickLook() == nil || !slices.Equal(it.QuickLook().Paths, []string{first, second}) || it.QuickLook().Index != 1 {
 		t.Fatalf("quick look = %+v", it)
 	}
 	if cx.QuickLook([]string{filepath.Join(dir, "missing")}, 0) || cx.QuickLook([]string{first, dir}, 0) {
@@ -291,7 +291,7 @@ func TestQuickLook(t *testing.T) {
 	if !cx.QuickLook([]string{first, second}, 5) {
 		t.Fatal("QuickLook answered false for an index past the end")
 	}
-	if it := command(h.commit(), driver.ItemQuickLook); it == nil || it.QuickLook.Index != 1 {
+	if it := command(h.commit(), driver.ItemQuickLook); it == nil || it.QuickLook().Index != 1 {
 		t.Fatalf("an index past the end = %+v, want the last file", it)
 	}
 	h.tree.SetEnvironment(Environment{OS: OSWindows})
@@ -373,7 +373,7 @@ func TestPickImages(t *testing.T) {
 	var got []PickedFile
 	cx.PickImages(PickOptions{Multiple: true, Limit: 2, MaxDimension: 1000, Quality: 3}, func(f []PickedFile) { got = f })
 	it := command(h.commit(), driver.ItemPickImages)
-	if it == nil || *it.Pick != (driver.PickRequest{Limit: 2, MaxDimension: 1000, Quality: 1}) {
+	if it == nil || *it.Pick() != (driver.PickRequest{Limit: 2, MaxDimension: 1000, Quality: 1}) {
 		t.Fatalf("pick = %+v", it)
 	}
 	png := []byte("\x89PNG\r\n\x1a\n....")
@@ -383,11 +383,11 @@ func TestPickImages(t *testing.T) {
 		t.Fatalf("files = %+v", got)
 	}
 	cx.PickImages(PickOptions{Limit: 5}, nil)
-	if r := command(h.commit(), driver.ItemPickImages).Pick; r.Limit != 1 {
+	if r := command(h.commit(), driver.ItemPickImages).Pick(); r.Limit != 1 {
 		t.Fatalf("a single pick asks for %d", r.Limit)
 	}
 	cx.PickImages(PickOptions{Multiple: true}, nil)
-	if r := command(h.commit(), driver.ItemPickImages).Pick; r.Limit != MaxPicked {
+	if r := command(h.commit(), driver.ItemPickImages).Pick(); r.Limit != MaxPicked {
 		t.Fatalf("a pick without a limit asks for %d", r.Limit)
 	}
 }
@@ -408,7 +408,7 @@ func TestTakePhoto(t *testing.T) {
 	h.commit()
 	cx.TakePhoto(PhotoOptions{MaxDimension: 2048, Quality: 3}, take)
 	it := command(h.commit(), driver.ItemTakePhoto)
-	if it == nil || *it.Pick != (driver.PickRequest{Limit: 1, MaxDimension: 2048, Quality: 1}) {
+	if it == nil || *it.Pick() != (driver.PickRequest{Limit: 1, MaxDimension: 2048, Quality: 1}) {
 		t.Fatalf("photo = %+v", it)
 	}
 	jpeg := []byte{0xFF, 0xD8, 0xFF, 0xE0}
@@ -446,7 +446,7 @@ func TestPickFiles(t *testing.T) {
 	pick := func(files []File, err error) { got, gotErr = files, err; answered++ }
 	cx.PickFiles(PickFilesOptions{Multiple: true, Limit: 2, Title: "Choose videos", Button: "Open", TypesName: "Videos", Start: "/videos", Types: []string{" Application/PDF", "zip", "", "image/*"}}, pick)
 	it := command(h.commit(), driver.ItemPickFiles)
-	if it == nil || it.Files.Limit != 2 || it.Files.Title != "Choose videos" || it.Files.Button != "Open" || it.Files.TypesName != "Videos" || it.Files.Start != "/videos" || !slices.Equal(it.Files.Types, []string{"application/pdf", ".zip", "image/*"}) {
+	if it == nil || it.Files().Limit != 2 || it.Files().Title != "Choose videos" || it.Files().Button != "Open" || it.Files().TypesName != "Videos" || it.Files().Start != "/videos" || !slices.Equal(it.Files().Types, []string{"application/pdf", ".zip", "image/*"}) {
 		t.Fatalf("pick = %+v", it)
 	}
 	dir := t.TempDir()
@@ -467,8 +467,8 @@ func TestPickFiles(t *testing.T) {
 	}
 	cx.PickFiles(PickFilesOptions{Types: []string{"text/plain", "*/*"}}, pick)
 	it = command(h.commit(), driver.ItemPickFiles)
-	if it.Files.Limit != 1 || it.Files.Types != nil || it.Files.Title != "" || it.Files.Button != "" || it.Files.TypesName != "" || it.Files.Start != "" {
-		t.Fatalf("a single pick of every file without hints = %+v", it.Files)
+	if it.Files().Limit != 1 || it.Files().Types != nil || it.Files().Title != "" || it.Files().Button != "" || it.Files().TypesName != "" || it.Files().Start != "" {
+		t.Fatalf("a single pick of every file without hints = %+v", it.Files())
 	}
 	h.tree.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: "provider failed"})
 	if gotErr == nil || gotErr.Error() != "provider failed" || got != nil {
@@ -486,7 +486,7 @@ func TestPickDirectories(t *testing.T) {
 	pick := func(dirs []Directory, err error) { got, gotErr = dirs, err; answered++ }
 	cx.PickDirectories(PickDirectoriesOptions{Multiple: true, Limit: 2, Title: "Import library", Button: "Import", Start: "/library"}, pick)
 	it := command(h.commit(), driver.ItemPickDirectories)
-	if it == nil || it.Directories.Limit != 2 || it.Directories.Title != "Import library" || it.Directories.Button != "Import" || it.Directories.Start != "/library" {
+	if it == nil || it.Directories().Limit != 2 || it.Directories().Title != "Import library" || it.Directories().Button != "Import" || it.Directories().Start != "/library" {
 		t.Fatalf("pick = %+v", it)
 	}
 	h.tree.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Data: []driver.Directory{
@@ -496,8 +496,8 @@ func TestPickDirectories(t *testing.T) {
 	}
 	cx.PickDirectories(PickDirectoriesOptions{Limit: 5}, pick)
 	it = command(h.commit(), driver.ItemPickDirectories)
-	if it.Directories.Limit != 1 || it.Directories.Title != "" || it.Directories.Button != "" || it.Directories.Start != "" {
-		t.Fatalf("a single pick without hints = %+v", it.Directories)
+	if it.Directories().Limit != 1 || it.Directories().Title != "" || it.Directories().Button != "" || it.Directories().Start != "" {
+		t.Fatalf("a single pick without hints = %+v", it.Directories())
 	}
 	h.tree.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count})
 	if answered != 2 || gotErr != nil || got != nil {
@@ -513,7 +513,7 @@ func TestPickDirectories(t *testing.T) {
 	// Persist option forwards to DirectoriesRequest and preserves returned tokens.
 	cx.PickDirectories(PickDirectoriesOptions{Persist: true}, pick)
 	it = command(h.commit(), driver.ItemPickDirectories)
-	if it == nil || !it.Directories.Persist {
+	if it == nil || !it.Directories().Persist {
 		t.Fatalf("persist pick = %+v", it)
 	}
 	h.tree.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Data: []driver.Directory{
@@ -610,7 +610,7 @@ func TestSaveFile(t *testing.T) {
 	start := t.TempDir()
 	cx.SaveFile(SaveOptions{Path: src, Start: start}, save)
 	it := command(h.commit(), driver.ItemSaveFile)
-	if it == nil || it.Save.Name != "download.bin" || it.Save.MIME != "application/octet-stream" || it.Save.Path != src || it.Save.Start != start {
+	if it == nil || it.Save().Name != "download.bin" || it.Save().MIME != "application/octet-stream" || it.Save().Path != src || it.Save().Start != start {
 		t.Fatalf("save = %+v", it)
 	}
 	h.tree.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Finished: true, Data: "/chosen/download.bin"})
@@ -619,8 +619,8 @@ func TestSaveFile(t *testing.T) {
 	}
 	cx.SaveFile(SaveOptions{Name: "../notes/a.txt", Data: []byte("hi"), Start: "relative"}, save)
 	it = command(h.commit(), driver.ItemSaveFile)
-	if it.Save.Name != "a.txt" || it.Save.MIME != "text/plain" || it.Save.Start != "" {
-		t.Fatalf("save = %+v", it.Save)
+	if it.Save().Name != "a.txt" || it.Save().MIME != "text/plain" || it.Save().Start != "" {
+		t.Fatalf("save = %+v", it.Save())
 	}
 	h.tree.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count})
 	if answered != 2 || saved || saveErr != nil {
@@ -660,7 +660,7 @@ func TestSaveFileRepeatedPreflight(t *testing.T) {
 			h.tree.Dispatch(ev)
 			h.tree.Dispatch(ev) // a duplicate must not rerun Accept
 			it := command(h.commit(), driver.ItemSavePreflightAnswer)
-			if it == nil || it.Count != id || it.Data != attempt || it.On != approved {
+			if it == nil || it.Count != id || it.Data() != attempt || it.On != approved {
 				t.Fatalf("preflight answer = %+v", it)
 			}
 		}
@@ -694,7 +694,7 @@ func TestOpenFile(t *testing.T) {
 	open := func(ok bool, err error) { opened, openErr = ok, err; answered++ }
 	cx.OpenFile(SharedFile{Path: src}, open)
 	it := command(h.commit(), driver.ItemOpenFile)
-	if it == nil || !reflect.DeepEqual(*it.Open, driver.SharedFile{Path: src, Name: "report.pdf", MIME: "application/pdf"}) {
+	if it == nil || !reflect.DeepEqual(*it.Open(), driver.SharedFile{Path: src, Name: "report.pdf", MIME: "application/pdf"}) {
 		t.Fatalf("open = %+v", it)
 	}
 	h.tree.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Finished: true})
@@ -703,8 +703,8 @@ func TestOpenFile(t *testing.T) {
 	}
 	cx.OpenFile(SharedFile{Path: src, Name: "../Q3.bin", MIME: "application/x-q"}, open)
 	it = command(h.commit(), driver.ItemOpenFile)
-	if it.Open.Name != "Q3.bin" || it.Open.MIME != "application/x-q" {
-		t.Fatalf("open = %+v", it.Open)
+	if it.Open().Name != "Q3.bin" || it.Open().MIME != "application/x-q" {
+		t.Fatalf("open = %+v", it.Open())
 	}
 	h.tree.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count})
 	if answered != 2 || opened || openErr != nil {
@@ -726,7 +726,7 @@ func TestOpenFile(t *testing.T) {
 	h.tree.SetEnvironment(Environment{OS: OSMacOS})
 	cx.OpenFile(SharedFile{Path: dir}, open)
 	it = command(h.commit(), driver.ItemOpenFile)
-	if it == nil || !reflect.DeepEqual(*it.Open, driver.SharedFile{Path: dir, Name: filepath.Base(dir), MIME: "inode/directory"}) {
+	if it == nil || !reflect.DeepEqual(*it.Open(), driver.SharedFile{Path: dir, Name: filepath.Base(dir), MIME: "inode/directory"}) {
 		t.Fatalf("a folder opens as %+v", it)
 	}
 }
@@ -743,7 +743,7 @@ func TestRevealAndTrashFile(t *testing.T) {
 	var revealErr error
 	cx.RevealFile(path, func(err error) { revealErr = err })
 	it := command(h.commit(), driver.ItemRevealFile)
-	if it == nil || it.Open.Path != path {
+	if it == nil || it.Open().Path != path {
 		t.Fatalf("reveal = %+v", it)
 	}
 	h.tree.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Finished: true})
@@ -754,7 +754,7 @@ func TestRevealAndTrashFile(t *testing.T) {
 	var trashErr error
 	cx.TrashFile(path, func(at string, err error) { trashed, trashErr = at, err })
 	it = command(h.commit(), driver.ItemTrashFile)
-	if it == nil || it.Open.Path != path {
+	if it == nil || it.Open().Path != path {
 		t.Fatalf("trash = %+v", it)
 	}
 	h.tree.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Finished: true, Data: "/Trash/report.txt"})
@@ -794,8 +794,8 @@ func TestShare(t *testing.T) {
 	cx.Share(ShareOptions{Files: []SharedFile{{Path: a, Name: "Notes.txt"}, {Path: b}}, Text: "hi", Anchor: &anchor}, share)
 	it := command(h.commit(), driver.ItemShare)
 	want := []driver.SharedFile{{Path: a, Name: "Notes.txt", MIME: "text/plain"}, {Path: b, Name: "b.png", MIME: "image/png"}}
-	if it == nil || !reflect.DeepEqual(it.Share.Files, want) || it.Share.Text != "hi" || it.Share.From.Size != (Size{Width: 40, Height: 20}) {
-		t.Fatalf("share = %+v", it.Share)
+	if it == nil || !reflect.DeepEqual(it.Share().Files, want) || it.Share().Text != "hi" || it.Share().From.Size != (Size{Width: 40, Height: 20}) {
+		t.Fatalf("share = %+v", it.Share())
 	}
 	h.tree.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Finished: true})
 	if answered != 1 || !shown || shareErr != nil {
@@ -807,7 +807,7 @@ func TestShare(t *testing.T) {
 		{Data: []byte("hello"), Name: "note.txt", MIME: "text/plain"},
 		{Data: []byte{}, Name: "file", MIME: "application/octet-stream"},
 	}
-	if it == nil || !reflect.DeepEqual(it.Share.Files, wantBytes) {
+	if it == nil || !reflect.DeepEqual(it.Share().Files, wantBytes) {
 		t.Fatalf("byte share = %+v", it)
 	}
 	h.tree.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count})
@@ -860,7 +860,7 @@ func TestInstallPackage(t *testing.T) {
 	h.commit()
 	cx.InstallPackage(apk, func(ok bool, err error) { started, installErr = ok, err })
 	it := command(h.commit(), driver.ItemInstallPackage)
-	if it == nil || it.Open.Path != apk || it.Open.MIME != "application/vnd.android.package-archive" {
+	if it == nil || it.Open().Path != apk || it.Open().MIME != "application/vnd.android.package-archive" {
 		t.Fatalf("install = %+v", it)
 	}
 	h.tree.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Finished: true})
@@ -1013,10 +1013,10 @@ func TestPopupMenu(t *testing.T) {
 		{Label: "More", Items: []MenuItem{{Label: "Deep", OnSelect: func() { log = append(log, "deep") }}}}},
 		Point{X: 10, Y: 20}, func() { log = append(log, "closed") })
 	it := command(h.commit(), driver.ItemPopupMenu)
-	if it == nil || it.Point != (Point{X: 10, Y: 20}) || len(it.Menu) != 2 || it.Menu[1].Items[0].ID == 0 {
+	if it == nil || it.Point != (Point{X: 10, Y: 20}) || len(it.Menu()) != 2 || it.Menu()[1].Items[0].ID == 0 {
 		t.Fatalf("popup = %+v", it)
 	}
-	h.tree.Dispatch(driver.Event{Kind: driver.EventMenu, Count: it.Menu[1].Items[0].ID})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventMenu, Count: it.Menu()[1].Items[0].ID})
 	h.tree.Dispatch(driver.Event{Kind: driver.EventMenuClosed, Count: it.Count})
 	h.tree.Dispatch(driver.Event{Kind: driver.EventMenuClosed, Count: it.Count})
 
@@ -1024,7 +1024,7 @@ func TestPopupMenu(t *testing.T) {
 	cx.PopupMenu([]MenuItem{{Label: "Late", OnSelect: func() { log = append(log, "late") }}}, Point{}, nil)
 	late := command(h.commit(), driver.ItemPopupMenu)
 	h.tree.Dispatch(driver.Event{Kind: driver.EventMenuClosed, Count: late.Count})
-	h.tree.Dispatch(driver.Event{Kind: driver.EventMenu, Count: late.Menu[0].ID})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventMenu, Count: late.Menu()[0].ID})
 	if log[len(log)-1] != "late" {
 		t.Fatalf("log = %q", log)
 	}
@@ -1065,7 +1065,7 @@ func TestWindowFrameAndLevel(t *testing.T) {
 	var got []driver.WindowCommand
 	for _, it := range h.commit().Items {
 		if it.Kind == driver.ItemWindow {
-			got = append(got, *it.Window)
+			got = append(got, *it.Window())
 		}
 	}
 	want := []driver.WindowCommand{{Action: driver.WindowSetFrame, Frame: WindowFrame{Height: 300, Animated: true}},

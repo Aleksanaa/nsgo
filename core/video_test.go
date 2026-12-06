@@ -45,7 +45,7 @@ func TestVideoConfiguresSeeksAndReports(t *testing.T) {
 	for _, it := range b.Items {
 		switch it.Kind {
 		case driver.ItemVideo:
-			cfg = it.Video
+			cfg = it.Video()
 		case driver.ItemEvents:
 			if it.ID == h.find("video").id {
 				mask = it.Events
@@ -76,8 +76,8 @@ func TestVideoConfiguresSeeksAndReports(t *testing.T) {
 	for _, it := range b.Items {
 		switch it.Kind {
 		case driver.ItemVideo:
-			if it.Video.Paused {
-				t.Fatalf("still paused: %+v", it.Video)
+			if it.Video().Paused {
+				t.Fatalf("still paused: %+v", it.Video())
 			}
 		case driver.ItemVideoSeek:
 			seeks = append(seeks, it.Time)
@@ -238,7 +238,7 @@ func TestVideoChangesItsAudioSessionInPlace(t *testing.T) {
 		var got []driver.VideoConfig
 		for _, it := range b.Items {
 			if it.Kind == driver.ItemVideo {
-				got = append(got, *it.Video)
+				got = append(got, *it.Video())
 			}
 		}
 		return got
@@ -273,7 +273,7 @@ func TestVideoCopiesRequestHeadersForEachSource(t *testing.T) {
 		t.Helper()
 		for _, it := range b.Items {
 			if it.Kind == driver.ItemVideo {
-				return it.Video
+				return it.Video()
 			}
 		}
 		t.Fatal("the commit sent no video configuration")

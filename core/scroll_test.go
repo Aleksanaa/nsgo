@@ -107,7 +107,7 @@ func TestScrollConfigEventsAndCommands(t *testing.T) {
 	for _, it := range b.Items {
 		switch it.Kind {
 		case driver.ItemScrollConfig:
-			cfg = it.Scroll
+			cfg = it.Scroll()
 		case driver.ItemEvents:
 			if it.ID == h.find("scroll").id {
 				mask = it.Events
@@ -137,7 +137,7 @@ func TestScrollConfigEventsAndCommands(t *testing.T) {
 	cfg = nil
 	for _, it := range b.Items {
 		if it.Kind == driver.ItemScrollConfig {
-			cfg = it.Scroll
+			cfg = it.Scroll()
 		}
 	}
 	if cfg == nil || cfg.Behavior.Paging || len(cfg.Behavior.SnapToOffsets) != 2 || cfg.Behavior.ContentInset.Top != 20 ||
@@ -160,7 +160,7 @@ func TestScrollConfigEventsAndCommands(t *testing.T) {
 	cfg = nil
 	for _, it := range b.Items {
 		if it.Kind == driver.ItemScrollConfig {
-			cfg = it.Scroll
+			cfg = it.Scroll()
 		}
 	}
 	if events[len(events)-1] != "refresh" || cfg == nil || !cfg.Refreshing {
@@ -181,7 +181,7 @@ func TestScrollConfigEventsAndCommands(t *testing.T) {
 	var zooms []*driver.ZoomRequest
 	for _, it := range h.commit().Items {
 		if it.Kind == driver.ItemZoomTo {
-			zooms = append(zooms, it.Zoom)
+			zooms = append(zooms, it.Zoom())
 			if it.Animated != (len(zooms) == 1) {
 				t.Fatalf("zoom %d animated %v", len(zooms), it.Animated)
 			}
@@ -312,7 +312,7 @@ func TestMultilineInputScrollAndScrollbar(t *testing.T) {
 	var mask driver.EventMask
 	for _, it := range b.Items {
 		if it.Kind == driver.ItemInput && it.ID == in.id {
-			cfg = it.Input
+			cfg = it.Input()
 		}
 		if it.Kind == driver.ItemEvents && it.ID == in.id {
 			mask = it.Events

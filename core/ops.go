@@ -296,6 +296,7 @@ func (t *Tree) setText(cx *Scope, n *node, v Text) {
 			}
 			tn.spans = append(tn.spans, spanNode{content: copied, copyItem: driver.CloneClipboardItem(sp.CopyItem), attach: w})
 			tn.attachments++
+			t.hasAttachments = true
 			continue
 		}
 		s := sp.Content

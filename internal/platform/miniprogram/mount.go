@@ -302,7 +302,7 @@ func (m *mounter) flush() {
 func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.LayoutAnimation) {
 	switch it.Kind {
 	case driver.ItemAnimation:
-		m.animator.Apply(it.Animation)
+		m.animator.Apply(it.Animation())
 		return
 	case driver.ItemCreate:
 		for len(m.views) <= int(it.ID) {
@@ -346,8 +346,8 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 	v := m.view(it.ID)
 	if v == nil {
 		if it.ID == 0 {
-			if it.Kind == driver.ItemAlert && it.Alert != nil {
-				m.alerts[it.Alert.ID] = it.Alert
+			if it.Kind == driver.ItemAlert && it.Alert() != nil {
+				m.alerts[it.Alert().ID] = it.Alert()
 			}
 			m.h.service(it)
 		}
@@ -431,7 +431,7 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 	case driver.ItemFrame:
 		resized := v.frame.Size != it.Frame.Size
 		v.frame, v.framed = it.Frame, true
-		tr := it.Transition
+		tr := it.Transition()
 		if lb != nil && lb.Update != nil {
 			tr = lb.Update
 		}
@@ -523,11 +523,11 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 		v.layout, _ = it.Text.Layout.(*TextLayout)
 		m.sendText(v)
 	case driver.ItemInput:
-		v.inputConfig = it.Input
-		v.inputDisabled = it.Input.Disabled
-		v.inputReadonly = it.Input.Readonly
-		v.maxLength = it.Input.MaxLength
-		m.sendInput(v, it.Input)
+		v.inputConfig = it.Input()
+		v.inputDisabled = it.Input().Disabled
+		v.inputReadonly = it.Input().Readonly
+		v.maxLength = it.Input().MaxLength
+		m.sendInput(v, it.Input())
 	case driver.ItemInputValue:
 		// A value the app set before the user's latest edit is stale; one
 		// the field shows is not sent again, which would move the caret.
@@ -556,18 +556,18 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 	case driver.ItemSelection:
 		m.o.op("sel", v.id).num(float64(it.Selection.Start)).num(float64(it.Selection.End))
 	case driver.ItemScrollConfig:
-		v.horizontal = it.Scroll.Horizontal
-		v.scrollBehavior = it.Scroll.Behavior
+		v.horizontal = it.Scroll().Horizontal
+		v.scrollBehavior = it.Scroll().Behavior
 		refreshing := v.refreshing
-		v.refreshable, v.refreshing = it.Scroll.Refreshable, it.Scroll.Refreshing
+		v.refreshable, v.refreshing = it.Scroll().Refreshable, it.Scroll().Refreshing
 		if m.scrollChanged != nil && refreshing != v.refreshing {
 			m.scrollChanged(v)
 		}
 		var cfg object
-		cfg.boolean("h", it.Scroll.Horizontal).boolean("hide", it.Scroll.HideIndicator).
-			boolean("rf", it.Scroll.Refreshable).boolean("rt", it.Scroll.Refreshing).
-			boolean("off", it.Scroll.Behavior.NoScroll).boolean("bounce", !it.Scroll.Behavior.NoBounces).
-			boolean("paging", it.Scroll.Behavior.Paging)
+		cfg.boolean("h", it.Scroll().Horizontal).boolean("hide", it.Scroll().HideIndicator).
+			boolean("rf", it.Scroll().Refreshable).boolean("rt", it.Scroll().Refreshing).
+			boolean("off", it.Scroll().Behavior.NoScroll).boolean("bounce", !it.Scroll().Behavior.NoBounces).
+			boolean("paging", it.Scroll().Behavior.Paging)
 		m.o.op("sc", v.id).raw(cfg.bytes())
 	case driver.ItemScrollContent:
 		v.contentSize = it.Size
@@ -597,19 +597,19 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 				m.animatedStyle(cell)
 			}
 		}
-		v.sticky = it.Sticky
+		v.sticky = it.Sticky()
 		m.stick(v)
 	case driver.ItemImage:
-		if it.Image.Source.Pixels != nil && m.h.supportsPixelImages() {
-			if v.pixelImage == nil || v.pixelImage.Source.Pixels != it.Image.Source.Pixels || v.pixelTint != v.style.TintColor {
+		if it.Image().Source.Pixels != nil && m.h.supportsPixelImages() {
+			if v.pixelImage == nil || v.pixelImage.Source.Pixels != it.Image().Source.Pixels || v.pixelTint != v.style.TintColor {
 				v.pixelTint = v.style.TintColor
-				m.h.imagePixels(v.id, it.Image.Source.Pixels, v.style.TintColor)
+				m.h.imagePixels(v.id, it.Image().Source.Pixels, v.style.TintColor)
 			}
 			if v.pixelImage == nil {
 				m.o.op("im", v.id).str("").str("").str("")
 			}
 			v.image, v.imageNatural = nil, driver.Size{}
-			v.pixelImage = it.Image
+			v.pixelImage = it.Image()
 			m.placePixelImage(v)
 			break
 		}
@@ -618,13 +618,13 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 			m.h.imagePixels(v.id, nil, 0)
 			m.o.op("px", v.id).str("")
 		}
-		if v.image == nil || v.image.Source.Key() != it.Image.Source.Key() {
+		if v.image == nil || v.image.Source.Key() != it.Image().Source.Key() {
 			v.imageNatural = driver.Size{}
 		}
-		v.image = it.Image
+		v.image = it.Image()
 		m.sendImage(v)
 	case driver.ItemVideo:
-		m.setVideo(v, it.Video)
+		m.setVideo(v, it.Video())
 	case driver.ItemVideoSeek:
 		m.seekVideo(v, it.Time)
 	case driver.ItemCanvas:
@@ -647,17 +647,17 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 		m.animator.BindCanvas(v.id, slots)
 		m.paint(v)
 	case driver.ItemModal:
-		v.modal = it.Modal.Animation
+		v.modal = it.Modal().Animation
 	case driver.ItemWeb:
-		if it.Web != nil {
-			m.webViewUnsupported(v, it.Web.Source)
+		if it.Web() != nil {
+			m.webViewUnsupported(v, it.Web().Source)
 		}
 	case driver.ItemWebCommand:
 		switch it.WebCommand {
 		case driver.WebSnapshotPage:
 			m.h.dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoWebSnapshot})
 		case driver.WebLoad:
-			if src, ok := it.Data.(*driver.WebSource); ok && src != nil {
+			if src, ok := it.Data().(*driver.WebSource); ok && src != nil {
 				m.webViewUnsupported(v, *src)
 			}
 		case driver.WebInjectJavaScript:

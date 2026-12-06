@@ -43,7 +43,7 @@ func TestNotificationsLetGoWhenTheyEnd(t *testing.T) {
 	made := func(i int) js.Value { return fake.Get("made").Index(i) }
 
 	show := func(id string) {
-		s.notify(&driver.MountItem{Kind: driver.ItemShowNotification, Notification: &driver.Notification{ID: id, Title: id}})
+		s.notify(&driver.MountItem{Kind: driver.ItemShowNotification, Payload: &driver.Notification{ID: id, Title: id}})
 	}
 	ended := func(what string, note js.Value) {
 		t.Helper()

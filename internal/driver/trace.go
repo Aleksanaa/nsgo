@@ -185,17 +185,18 @@ func (it *MountItem) TraceLine() string {
 	case ItemScrollContent:
 		fmt.Fprintf(&b, " %gx%g", it.Size.Width, it.Size.Height)
 	case ItemAnimation:
-		fmt.Fprintf(&b, " %d ops", len(it.Animation))
+		fmt.Fprintf(&b, " %d ops", len(it.Animation()))
 	case ItemTaskProgress:
-		if it.Progress != nil {
-			fmt.Fprintf(&b, " state=%d value=%g", it.Progress.State, it.Progress.Value)
+		if p := it.Progress(); p != nil {
+			fmt.Fprintf(&b, " state=%d value=%g", p.State, p.Value)
 		}
 	case ItemAudio:
-		fmt.Fprintf(&b, " %d %s", it.Count, it.Audio.Command)
+		fmt.Fprintf(&b, " %d %s", it.Count, it.Audio().Command)
 	case ItemSpeak:
-		fmt.Fprintf(&b, " %d %s %q", it.Count, it.Speak.Command, it.Speak.Text)
+		s := it.Speak()
+		fmt.Fprintf(&b, " %d %s %q", it.Count, s.Command, s.Text)
 	case ItemPurchase:
-		fmt.Fprintf(&b, " %d %s", it.Count, it.Purchase.Command)
+		fmt.Fprintf(&b, " %d %s", it.Count, it.Purchase().Command)
 	case ItemImageCacheLimit:
 		fmt.Fprintf(&b, " %d", it.Bytes)
 	}

@@ -67,11 +67,11 @@ func TestAccessHoldsWhatItsOwnerRenders(t *testing.T) {
 	for _, it := range b.Items {
 		switch it.Kind {
 		case driver.ItemImage:
-			uris[h.tree.nodes[it.ID].props.TestID] = it.Image.Source.URI
+			uris[h.tree.nodes[it.ID].props.TestID] = it.Image().Source.URI
 		case driver.ItemVideo:
-			uris["video"] = it.Video.Source
+			uris["video"] = it.Video().Source
 		case driver.ItemWeb:
-			web = it.Web
+			web = it.Web()
 		}
 	}
 	want := map[string]string{"ok": "https://ok.com/a.png", "evil": "", "userinfo": "", "file": "",
@@ -175,8 +175,8 @@ func TestAccessAllowsRegisteredWebScheme(t *testing.T) {
 	b := h.commit()
 	for _, item := range b.Items {
 		if item.Kind == driver.ItemWeb {
-			if item.Web.Source.Src != "app://index.html" || !item.Web.Restricted || item.Web.SchemeHandlers["app"] == nil {
-				t.Fatalf("web config %+v", item.Web)
+			if item.Web().Source.Src != "app://index.html" || !item.Web().Restricted || item.Web().SchemeHandlers["app"] == nil {
+				t.Fatalf("web config %+v", item.Web())
 			}
 			return
 		}
@@ -210,8 +210,8 @@ func TestAccessWebSchemesRestrictPageOwnedNavigations(t *testing.T) {
 			})
 			for _, item := range h.commit().Items {
 				if item.Kind == driver.ItemWeb {
-					if !item.Web.Restricted || item.Web.Schemes != tc.want {
-						t.Fatalf("web view restricted %v, schemes %q, want %q", item.Web.Restricted, item.Web.Schemes, tc.want)
+					if !item.Web().Restricted || item.Web().Schemes != tc.want {
+						t.Fatalf("web view restricted %v, schemes %q, want %q", item.Web().Restricted, item.Web().Schemes, tc.want)
 					}
 					return
 				}
@@ -244,7 +244,7 @@ func TestAccessHoldsWhatWebPagesCapture(t *testing.T) {
 	got := map[string]WebMedia{}
 	for _, it := range h.commit().Items {
 		if it.Kind == driver.ItemWeb {
-			got[h.tree.nodes[it.ID].props.TestID] = it.Web.Media
+			got[h.tree.nodes[it.ID].props.TestID] = it.Web().Media
 		}
 	}
 	if got["held"] != WebMicrophone || got["own"] != both || got["none"] != 0 {
@@ -444,7 +444,7 @@ func TestVideoSeparateAudioUsesNetworkGrant(t *testing.T) {
 	var config *driver.VideoConfig
 	for _, it := range h.commit().Items {
 		if it.Kind == driver.ItemVideo {
-			config = it.Video
+			config = it.Video()
 		}
 	}
 	h.drain()
@@ -562,14 +562,14 @@ func TestAccessMediaFSReadMenuIconsAndCanonicalURL(t *testing.T) {
 		switch it.Kind {
 		case driver.ItemImage:
 			id := h.tree.nodes[it.ID].props.TestID
-			imgURIs[id] = it.Image.Source.URI
+			imgURIs[id] = it.Image().Source.URI
 			if id == "img-canon" {
-				imgCheck = driver.ImageSourceCheck(it.Image.Source)
+				imgCheck = driver.ImageSourceCheck(it.Image().Source)
 			}
 		case driver.ItemVideo:
-			vidURIs[h.tree.nodes[it.ID].props.TestID] = it.Video.Source
+			vidURIs[h.tree.nodes[it.ID].props.TestID] = it.Video().Source
 		case driver.ItemWeb:
-			webSrc = it.Web.Source.Src
+			webSrc = it.Web().Source.Src
 		case driver.ItemViewStyle:
 			if it.ViewStyle != nil && it.ViewStyle.CursorImage != nil {
 				cursor = it.ViewStyle.CursorImage
@@ -625,20 +625,20 @@ func TestAccessMediaFSReadMenuIconsAndCanonicalURL(t *testing.T) {
 			continue
 		}
 		checkedMenus++
-		if len(it.Menu) != 6 {
-			t.Fatalf("menu entries = %d, want 6", len(it.Menu))
+		if len(it.Menu()) != 6 {
+			t.Fatalf("menu entries = %d, want 6", len(it.Menu()))
 		}
-		if it.Menu[0].Icon.Source.URI != wantImgURL {
-			t.Errorf("menu[0] icon URI = %q, want %q", it.Menu[0].Icon.Source.URI, wantImgURL)
+		if it.Menu()[0].Icon.Source.URI != wantImgURL {
+			t.Errorf("menu[0] icon URI = %q, want %q", it.Menu()[0].Icon.Source.URI, wantImgURL)
 		}
-		if !it.Menu[1].Icon.Empty() || !it.Menu[2].Icon.Empty() || !it.Menu[4].Icon.Empty() {
-			t.Errorf("ungranted menu icons were not stripped: %+v %+v %+v", it.Menu[1].Icon, it.Menu[2].Icon, it.Menu[4].Icon)
+		if !it.Menu()[1].Icon.Empty() || !it.Menu()[2].Icon.Empty() || !it.Menu()[4].Icon.Empty() {
+			t.Errorf("ungranted menu icons were not stripped: %+v %+v %+v", it.Menu()[1].Icon, it.Menu()[2].Icon, it.Menu()[4].Icon)
 		}
-		if it.Menu[3].Icon.Source.URI != "https://ok.com/icon.png" {
-			t.Errorf("menu[3] canonical icon URI = %q, want https://ok.com/icon.png", it.Menu[3].Icon.Source.URI)
+		if it.Menu()[3].Icon.Source.URI != "https://ok.com/icon.png" {
+			t.Errorf("menu[3] canonical icon URI = %q, want https://ok.com/icon.png", it.Menu()[3].Icon.Source.URI)
 		}
-		if !it.Menu[5].Items[0].Icon.Empty() || it.Menu[5].Items[1].Icon.Source.URI != wantImgURL {
-			t.Errorf("submenu icons = %+v", it.Menu[5].Items)
+		if !it.Menu()[5].Items[0].Icon.Empty() || it.Menu()[5].Items[1].Icon.Source.URI != wantImgURL {
+			t.Errorf("submenu icons = %+v", it.Menu()[5].Items)
 		}
 	}
 	if checkedMenus != 2 {
@@ -674,7 +674,7 @@ func TestAccessMediaFSReadMenuIconsAndCanonicalURL(t *testing.T) {
 	var gotInfo *driver.ImageSource
 	for _, it := range infoBatch.Items {
 		if it.Kind == driver.ItemImageInfo {
-			gotInfo = &it.Image.Source
+			gotInfo = &it.Image().Source
 		}
 	}
 	if gotInfo == nil || gotInfo.URI != "https://ok.com/y.png" || driver.ImageSourceCheck(*gotInfo) == nil {

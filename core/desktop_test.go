@@ -76,7 +76,7 @@ func TestWindowCommands(t *testing.T) {
 	var cmds []driver.WindowCommand
 	for _, it := range b.Items {
 		if it.Kind == driver.ItemWindow {
-			cmds = append(cmds, *it.Window)
+			cmds = append(cmds, *it.Window())
 		}
 	}
 	if want := []driver.WindowCommand{
@@ -104,7 +104,7 @@ func TestReopenOrdersTheOneSurfaceFront(t *testing.T) {
 	orders := func() int {
 		n := 0
 		for _, it := range h.commit().Items {
-			if it.Kind == driver.ItemWindow && it.Window.Action == driver.WindowOrderFront {
+			if it.Kind == driver.ItemWindow && it.Window().Action == driver.WindowOrderFront {
 				n++
 			}
 		}
@@ -142,7 +142,7 @@ func TestApplicationMenuFollowsItsOwner(t *testing.T) {
 	var menu []driver.MenuEntry
 	for _, it := range h.commit().Items {
 		if it.Kind == driver.ItemMenu {
-			menu = it.Menu
+			menu = it.Menu()
 		}
 	}
 	if len(menu) != 2 || menu[0].Items[0].Label != "Quit" || menu[0].Items[0].ID != 0 {
@@ -156,7 +156,7 @@ func TestApplicationMenuFollowsItsOwner(t *testing.T) {
 	open.Set(false)
 	restored := false
 	for _, it := range h.commit().Items {
-		restored = restored || it.Kind == driver.ItemMenu && it.Menu == nil
+		restored = restored || it.Kind == driver.ItemMenu && it.Menu() == nil
 	}
 	h.tree.Dispatch(driver.Event{Kind: driver.EventMenu, Count: file[0].ID})
 	if !restored || !slices.Equal(log, []string{"new"}) {
@@ -193,7 +193,7 @@ func TestDockMenuFollowsItsOwner(t *testing.T) {
 	var menu []driver.MenuEntry
 	for _, it := range h.commit().Items {
 		if it.Kind == driver.ItemDockMenu {
-			menu = it.Menu
+			menu = it.Menu()
 		}
 	}
 	if len(menu) != 2 || menu[0].ID == 0 || menu[1].Items[0].ID == 0 {
@@ -203,7 +203,7 @@ func TestDockMenuFollowsItsOwner(t *testing.T) {
 	open.Set(false)
 	removed := false
 	for _, it := range h.commit().Items {
-		removed = removed || it.Kind == driver.ItemDockMenu && it.Menu == nil
+		removed = removed || it.Kind == driver.ItemDockMenu && it.Menu() == nil
 	}
 	h.tree.Dispatch(driver.Event{Kind: driver.EventDockMenu, Count: menu[0].ID})
 	if !removed || !slices.Equal(log, []string{"open"}) {
@@ -248,8 +248,8 @@ func TestDockMenuPendingReplacementAcrossSurfaces(t *testing.T) {
 					}
 				} else if len(items) != 1 {
 					t.Errorf("latest surface sent %d menus", len(items))
-				} else if tc.clear && items[0].Menu != nil || !tc.clear && (len(items[0].Menu) != 1 || items[0].Menu[0].Label != "Latest") {
-					t.Errorf("latest menu %+v", items[0].Menu)
+				} else if tc.clear && items[0].Menu() != nil || !tc.clear && (len(items[0].Menu()) != 1 || items[0].Menu()[0].Label != "Latest") {
+					t.Errorf("latest menu %+v", items[0].Menu())
 				}
 			}
 		})
@@ -261,7 +261,7 @@ func dockMenus(b *driver.MountBatch) [][]driver.MenuEntry {
 	var menus [][]driver.MenuEntry
 	for _, it := range b.Items {
 		if it.Kind == driver.ItemDockMenu {
-			menus = append(menus, it.Menu)
+			menus = append(menus, it.Menu())
 		}
 	}
 	return menus
@@ -399,7 +399,7 @@ func TestApplicationMenuSetAgainKeepsTheBar(t *testing.T) {
 	var menus [][]driver.MenuEntry
 	for _, it := range h.commit().Items {
 		if it.Kind == driver.ItemMenu {
-			menus = append(menus, it.Menu)
+			menus = append(menus, it.Menu())
 		}
 	}
 	if len(menus) != 1 || menus[0] == nil || menus[0][0].Items[0].Checked {
@@ -424,7 +424,7 @@ func TestApplicationMenuStandardRolesAndRadios(t *testing.T) {
 	var menu []driver.MenuEntry
 	for _, it := range h.commit().Items {
 		if it.Kind == driver.ItemMenu {
-			menu = it.Menu
+			menu = it.Menu()
 		}
 	}
 	if len(menu) != 4 || menu[0].Items[0].Role != MenuServices || menu[0].Items[0].Label != "Services" ||
@@ -489,7 +489,7 @@ func TestMenuWhenLeavesInputsTheirKeys(t *testing.T) {
 	var menu []driver.MenuEntry
 	for _, it := range h.commit().Items {
 		if it.Kind == driver.ItemMenu {
-			menu = it.Menu
+			menu = it.Menu()
 		}
 	}
 	var got []bool
@@ -559,9 +559,9 @@ func TestMenuIconsCarriedAndCloned(t *testing.T) {
 	for _, it := range h.commit().Items {
 		switch it.Kind {
 		case driver.ItemMenu:
-			appMenu = it.Menu
+			appMenu = it.Menu()
 		case driver.ItemDockMenu:
-			dockMenu = it.Menu
+			dockMenu = it.Menu()
 		}
 	}
 	if len(appMenu) != 1 || len(appMenu[0].Items) != 3 {
@@ -604,8 +604,8 @@ func TestWindowBackgroundFollowsTopOfContent(t *testing.T) {
 	backgrounds := func(b *driver.MountBatch) []Color {
 		var out []Color
 		for _, it := range b.Items {
-			if it.Kind == driver.ItemWindow && it.Window.Action == driver.WindowSetBackground {
-				out = append(out, it.Window.Color)
+			if it.Kind == driver.ItemWindow && it.Window().Action == driver.WindowSetBackground {
+				out = append(out, it.Window().Color)
 			}
 		}
 		return out
@@ -658,8 +658,8 @@ func TestWindowBackgroundSkipsOverlaysAndTransparentSiblings(t *testing.T) {
 	backgrounds := func(b *driver.MountBatch) []Color {
 		var out []Color
 		for _, it := range b.Items {
-			if it.Kind == driver.ItemWindow && it.Window.Action == driver.WindowSetBackground {
-				out = append(out, it.Window.Color)
+			if it.Kind == driver.ItemWindow && it.Window().Action == driver.WindowSetBackground {
+				out = append(out, it.Window().Color)
 			}
 		}
 		return out

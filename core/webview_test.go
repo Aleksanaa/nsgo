@@ -30,7 +30,7 @@ func TestEmptyWebSourceLoadsBlank(t *testing.T) {
 				var sources []WebSource
 				for _, item := range h.commit().Items {
 					if item.Kind == driver.ItemWeb {
-						sources = append(sources, item.Web.Source)
+						sources = append(sources, item.Web().Source)
 					}
 				}
 				if !slices.Equal(sources, []WebSource{want}) {
@@ -54,7 +54,7 @@ func TestEmptyWebSourceLoadsBlank(t *testing.T) {
 				if len(b.Items) != 1 || b.Items[0].WebCommand != driver.WebLoad {
 					t.Fatalf("explicit blank load sent %v", b.Items)
 				}
-				if got := b.Items[0].Data.(*driver.WebSource); *got != blank {
+				if got := b.Items[0].Data().(*driver.WebSource); *got != blank {
 					t.Fatalf("explicit blank load sent %+v", got)
 				}
 			}
@@ -109,7 +109,7 @@ func TestWebViewConfiguresLoadsAndReports(t *testing.T) {
 	for _, it := range b.Items {
 		switch it.Kind {
 		case driver.ItemWeb:
-			cfg = it.Web
+			cfg = it.Web()
 		case driver.ItemEvents:
 			if it.ID == h.find("web").id {
 				mask = it.Events
@@ -131,19 +131,19 @@ func TestWebViewConfiguresLoadsAndReports(t *testing.T) {
 
 	before.Set("changed")
 	b = h.commit()
-	if len(b.Items) != 1 || b.Items[0].Kind != driver.ItemWeb || b.Items[0].Web.InjectedJavaScriptBeforeContent != "changed" {
+	if len(b.Items) != 1 || b.Items[0].Kind != driver.ItemWeb || b.Items[0].Web().InjectedJavaScriptBeforeContent != "changed" {
 		t.Fatalf("script change sent %v", b.Items)
 	}
 
 	src.Set(WebHTML("<p>hi</p>", ""))
 	b = h.commit()
-	if len(b.Items) != 1 || b.Items[0].Kind != driver.ItemWeb || !b.Items[0].Web.Muted {
+	if len(b.Items) != 1 || b.Items[0].Kind != driver.ItemWeb || !b.Items[0].Web().Muted {
 		t.Fatalf("source change sent %+v", b.Items)
 	}
 
 	muted.Set(false)
 	b = h.commit()
-	if len(b.Items) != 1 || b.Items[0].Kind != driver.ItemWeb || b.Items[0].ID != h.find("web").id || b.Items[0].Web.Muted {
+	if len(b.Items) != 1 || b.Items[0].Kind != driver.ItemWeb || b.Items[0].ID != h.find("web").id || b.Items[0].Web().Muted {
 		t.Fatalf("unmuting sent %+v", b.Items)
 	}
 
@@ -168,9 +168,9 @@ func TestWebViewConfiguresLoadsAndReports(t *testing.T) {
 	if len(b.Items) != 1 || b.Items[0].WebCommand != driver.WebLoad {
 		t.Fatalf("load command %v", b.Items)
 	}
-	loadedSource, ok := b.Items[0].Data.(*driver.WebSource)
+	loadedSource, ok := b.Items[0].Data().(*driver.WebSource)
 	if !ok || loadedSource.Src != "https://example.com" {
-		t.Fatalf("load source %#v", b.Items[0].Data)
+		t.Fatalf("load source %#v", b.Items[0].Data())
 	}
 
 	id := h.find("web").id
@@ -266,11 +266,11 @@ func TestWebLoadUsesAccessRefusal(t *testing.T) {
 	if len(b.Items) != 1 || b.Items[0].WebCommand != driver.WebLoad {
 		t.Fatalf("html load %v", b.Items)
 	}
-	if src := b.Items[0].Data.(*driver.WebSource); *src != (driver.WebSource{HTML: "<p>"}) {
+	if src := b.Items[0].Data().(*driver.WebSource); *src != (driver.WebSource{HTML: "<p>"}) {
 		t.Fatalf("html load sent %#v, want it without the refused base", src)
 	}
 	ref.Load(WebSrc("https://ok.com/next"))
-	if b := h.commit(); len(b.Items) != 1 || b.Items[0].Data.(*driver.WebSource).Src != "https://ok.com/next" {
+	if b := h.commit(); len(b.Items) != 1 || b.Items[0].Data().(*driver.WebSource).Src != "https://ok.com/next" {
 		t.Fatalf("allowed load %v", b.Items)
 	}
 }
@@ -355,7 +355,7 @@ func TestSendInputHoldsFeaturesAndDrags(t *testing.T) {
 	sent := func() []WebInput {
 		var out []WebInput
 		for _, it := range h.commit().Items {
-			if in, ok := it.Data.(*WebInput); ok && it.WebCommand == driver.WebSendInput {
+			if in, ok := it.Data().(*WebInput); ok && it.WebCommand == driver.WebSendInput {
 				out = append(out, *in)
 			}
 		}
@@ -462,7 +462,7 @@ func TestWebWindowRequestsUseThePagesNavigationPolicy(t *testing.T) {
 		}
 		switch it.Kind {
 		case driver.ItemWeb:
-			config = it.Web
+			config = it.Web()
 		case driver.ItemEvents:
 			mask = it.Events
 		}
@@ -523,7 +523,7 @@ func TestWebViewDownloadConfigAndDispatch(t *testing.T) {
 			}
 			switch it.Kind {
 			case driver.ItemWeb:
-				cfg = it.Web
+				cfg = it.Web()
 			case driver.ItemEvents:
 				mask = it.Events
 			}

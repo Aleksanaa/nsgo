@@ -126,7 +126,7 @@ func checkAuthOptions(opts *AuthSessionOptions) error {
 
 func (s *authSession) send(r driver.AuthRequest) {
 	r.Scheme, r.Host, r.Path, r.Ephemeral = s.request.Scheme, s.request.Host, s.request.Path, s.request.Ephemeral
-	s.tree.commands = append(s.tree.commands, driver.MountItem{Kind: driver.ItemAuthSession, Count: s.id, Auth: &r})
+	s.tree.commands = append(s.tree.commands, driver.MountItem{Kind: driver.ItemAuthSession, Count: s.id, Payload: &r})
 	s.tree.changed = true
 }
 

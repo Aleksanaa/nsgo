@@ -120,10 +120,10 @@ func ChannelFeed(feed, name string) string {
 
 // RequestOf is what check it asks of an appcast: its Update, else the default stream's releases without phased rollouts.
 func RequestOf(it *driver.MountItem) driver.UpdateRequest {
-	if it.Update == nil {
+	if it.Update() == nil {
 		return driver.UpdateRequest{}
 	}
-	return *it.Update
+	return *it.Update()
 }
 
 // Find reads c's appcast and answers with the newest item r allows when that is newer than the running build.

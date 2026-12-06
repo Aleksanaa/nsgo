@@ -59,7 +59,7 @@ func (*surface) EnableAudio() {
 		if s.audio == nil {
 			s.audio = apple.NewAudio(s.engine.Dispatch)
 		}
-		s.audio.Handle(it.Count, it.Audio)
+		s.audio.Handle(it.Count, it.Audio())
 	})
 }
 
@@ -73,16 +73,16 @@ func (*surface) EnableSensors() {
 
 // EnableSpeech implements driver.SpeechEnabler.
 func (*surface) EnableSpeech() {
-	speeches.Enable(func(s *surface, it *driver.MountItem) { apple.HandleSpeech(it.Count, *it.Speech, s.engine.Dispatch) })
+	speeches.Enable(func(s *surface, it *driver.MountItem) { apple.HandleSpeech(it.Count, *it.Speech(), s.engine.Dispatch) })
 }
 
 // EnableCamera implements driver.CameraEnabler.
 func (*surface) EnableCamera() {
 	cameras.Enable(func(s *surface, it *driver.MountItem) {
 		if it.Kind == driver.ItemScanCode {
-			s.scanCode(*it.Scan, it.Count)
+			s.scanCode(*it.Scan(), it.Count)
 		} else {
-			s.takePhoto(*it.Pick, it.Count)
+			s.takePhoto(*it.Pick(), it.Count)
 		}
 	})
 }

@@ -127,6 +127,7 @@ func (e *measureEntry) key() cacheKey {
 type cache struct {
 	final            layoutOutput
 	measure          []measureEntry
+	measureBuf       [2]measureEntry
 	finalKdAvailable uint64
 	finalParentSize  uint64
 	finalDefinite    Size[bool]
@@ -212,6 +213,9 @@ func (c *cache) store(in *layoutInput, out *layoutOutput) {
 			}
 		}
 		if len(c.measure) < cacheSize {
+			if c.measure == nil {
+				c.measure = c.measureBuf[:0]
+			}
 			i := len(c.measure)
 			c.measure = append(c.measure, measureEntry{
 				kdAvailableSpace:           key.kdAvailableSpace,

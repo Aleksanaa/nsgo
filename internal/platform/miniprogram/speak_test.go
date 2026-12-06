@@ -42,20 +42,20 @@ func TestMounterRoutesItemSpeak(t *testing.T) {
 	stop := driver.SpeakRequest{Command: driver.SpeakStop}
 	voices := driver.SpeakRequest{Command: driver.SpeakVoices}
 	m.mount(&driver.MountBatch{Items: []driver.MountItem{
-		{Kind: driver.ItemSpeak, Count: 11, Speak: &start},
-		{Kind: driver.ItemSpeak, Count: 11, Speak: &stop},
-		{Kind: driver.ItemSpeak, Count: 12, Speak: &voices},
+		{Kind: driver.ItemSpeak, Count: 11, Payload: &start},
+		{Kind: driver.ItemSpeak, Count: 11, Payload: &stop},
+		{Kind: driver.ItemSpeak, Count: 12, Payload: &voices},
 	}})
 	if len(h.items) != 3 {
 		t.Fatalf("items = %d, want 3", len(h.items))
 	}
-	if h.items[0].Kind != driver.ItemSpeak || h.items[0].Count != 11 || h.items[0].Speak == nil || *h.items[0].Speak != start {
+	if h.items[0].Kind != driver.ItemSpeak || h.items[0].Count != 11 || h.items[0].Speak() == nil || *h.items[0].Speak() != start {
 		t.Fatalf("first service = %+v", h.items[0])
 	}
-	if h.items[1].Kind != driver.ItemSpeak || h.items[1].Count != 11 || h.items[1].Speak == nil || h.items[1].Speak.Command != driver.SpeakStop {
+	if h.items[1].Kind != driver.ItemSpeak || h.items[1].Count != 11 || h.items[1].Speak() == nil || h.items[1].Speak().Command != driver.SpeakStop {
 		t.Fatalf("second service = %+v", h.items[1])
 	}
-	if h.items[2].Kind != driver.ItemSpeak || h.items[2].Count != 12 || h.items[2].Speak == nil || h.items[2].Speak.Command != driver.SpeakVoices {
+	if h.items[2].Kind != driver.ItemSpeak || h.items[2].Count != 12 || h.items[2].Speak() == nil || h.items[2].Speak().Command != driver.SpeakVoices {
 		t.Fatalf("third service = %+v", h.items[2])
 	}
 }

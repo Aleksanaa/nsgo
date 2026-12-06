@@ -21,8 +21,8 @@ func TestWebSnapshotRequest(t *testing.T) {
 	if item == nil || item.WebCommand != driver.WebSnapshotPage || item.ID != ref.n.id || calls != 0 {
 		t.Fatalf("snapshot request = %+v after %d callbacks", item, calls)
 	}
-	if opts, _ := item.Data.(*driver.WebSnapshot); opts == nil || !opts.FullPage {
-		t.Fatalf("snapshot options = %+v, want the whole page", item.Data)
+	if opts, _ := item.Data().(*driver.WebSnapshot); opts == nil || !opts.FullPage {
+		t.Fatalf("snapshot options = %+v, want the whole page", item.Data())
 	}
 	answer := driver.CaptureResult(item.Count, []byte("png"), nil)
 	h.tree.Dispatch(answer)

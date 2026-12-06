@@ -34,7 +34,7 @@ func TestTrayClickReportsCurrentBoundsWithoutChangingCallbacks(t *testing.T) {
 		t.Fatalf("clicks%d bounds%+v available%v", clicks, got, available)
 	}
 	if commands := w.take(panel.t.id, driver.ItemWindow); len(commands) != 1 ||
-		commands[0].Window.AnchorBounds != want || commands[0].Window.Placement != driver.WindowPlaceBottom {
+		commands[0].Window().AnchorBounds != want || commands[0].Window().Placement != driver.WindowPlaceBottom {
 		t.Fatalf("popup did not receive the click's screen bounds: %+v", commands)
 	}
 	// A later click with unavailable geometry must not reuse stale bounds.

@@ -15,7 +15,7 @@ func TestEdgeDockedPanelKeepsItsPlacementContract(t *testing.T) {
 		panel = cx.OpenPanel(PanelOptions{Width: 120, Height: 60, NoActivate: true, Dock: opts}, func(cx *Scope) Node { inside = cx; return View{} })
 	})
 	opened := w.take(0, driver.ItemOpenSurface)
-	if len(opened) != 1 || opened[0].Surface.Dock != (driver.PanelDock{Edge: driver.WindowPlaceBottom, Display: "screen-2", Margin: 12}) || !opened[0].Surface.NoActivate {
+	if len(opened) != 1 || opened[0].Surface().Dock != (driver.PanelDock{Edge: driver.WindowPlaceBottom, Display: "screen-2", Margin: 12}) || !opened[0].Surface().NoActivate {
 		t.Fatalf("panel config: %+v", opened)
 	}
 	if err := panel.ShowAt(Bounds{}, PlaceTop); err == nil {
@@ -27,7 +27,7 @@ func TestEdgeDockedPanelKeepsItsPlacementContract(t *testing.T) {
 	panel.showAt(99)
 	w.commit()
 	commands := w.take(panel.t.id, driver.ItemWindow)
-	if len(commands) != 1 || commands[0].Window.Action != driver.WindowShow || commands[0].Window.Anchor != 0 {
+	if len(commands) != 1 || commands[0].Window().Action != driver.WindowShow || commands[0].Window().Anchor != 0 {
 		t.Fatalf("tray changed the dock: %+v", commands)
 	}
 	panel.t.SetEnvironment(Environment{CanDockPanels: true, CanPlaceWindows: true})
@@ -37,7 +37,7 @@ func TestEdgeDockedPanelKeepsItsPlacementContract(t *testing.T) {
 	inside.SetWindowFrame(WindowFrame{X: 999, Y: 999, Move: true, Width: 200, Animated: true})
 	w.commit()
 	commands = w.take(panel.t.id, driver.ItemWindow)
-	if len(commands) != 1 || commands[0].Window.Action != driver.WindowFitSize || commands[0].Window.Frame != (WindowFrame{Width: 200, Height: 60, Animated: true}) {
+	if len(commands) != 1 || commands[0].Window().Action != driver.WindowFitSize || commands[0].Window().Frame != (WindowFrame{Width: 200, Height: 60, Animated: true}) {
 		t.Fatalf("docked size change: %+v", commands)
 	}
 }
@@ -48,7 +48,7 @@ func TestPanelDockNormalizesMarginsAndLeavesZeroUndocked(t *testing.T) {
 			cx.OpenPanel(PanelOptions{Dock: PanelDock{Edge: PlaceTop, Margin: margin}}, func(*Scope) Node { return View{} })
 		})
 		opened := w.take(0, driver.ItemOpenSurface)
-		if len(opened) != 1 || opened[0].Surface.Dock.Margin != 0 {
+		if len(opened) != 1 || opened[0].Surface().Dock.Margin != 0 {
 			t.Fatalf("margin %v: %+v", margin, opened)
 		}
 	}
@@ -59,7 +59,7 @@ func TestPanelDockNormalizesMarginsAndLeavesZeroUndocked(t *testing.T) {
 	}
 	w.commit()
 	commands := w.take(panel.t.id, driver.ItemWindow)
-	if len(commands) != 1 || commands[0].Window.Placement != driver.WindowPlaceRight {
+	if len(commands) != 1 || commands[0].Window().Placement != driver.WindowPlaceRight {
 		t.Fatalf("ordinary panel: %+v", commands)
 	}
 }

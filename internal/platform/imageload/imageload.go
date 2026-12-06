@@ -309,8 +309,8 @@ func resolveCheckedRedirect(baseRaw, loc string) (string, error) {
 func Info(it *driver.MountItem, size func(data []byte) (driver.Size, error)) driver.Event {
 	ev := driver.Event{Kind: driver.EventImageInfo, Count: it.Count}
 	var src driver.ImageSource
-	if it.Image != nil {
-		src = it.Image.Source
+	if it.Image() != nil {
+		src = it.Image().Source
 	}
 	data, err := Load(context.Background(), src, nil)
 	if err == nil {

@@ -161,7 +161,7 @@ func TestRequestOf(t *testing.T) {
 		t.Errorf("RequestOf without Update = %+v", got)
 	}
 	r := driver.UpdateRequest{Channel: "beta", Phased: true, RolloutID: 9}
-	if got := RequestOf(&driver.MountItem{Update: &r}); got != r {
+	if got := RequestOf(&driver.MountItem{Payload: &r}); got != r {
 		t.Errorf("RequestOf = %+v, want %+v", got, r)
 	}
 }

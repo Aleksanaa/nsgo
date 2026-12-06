@@ -27,11 +27,11 @@ func dispatchIOSNotification(tv bool, it *driver.MountItem, b iosNotificationBac
 			dispatch(driver.Event{Kind: driver.EventNotification, Count: id, Index: p})
 		})
 	case driver.ItemShowNotification:
-		if tv || b.show == nil || it.Notification == nil {
+		if tv || b.show == nil || it.Notification() == nil {
 			dispatch(driver.NoNotification(it))
 			return
 		}
-		b.show(*it.Notification, func(shown bool) {
+		b.show(*it.Notification(), func(shown bool) {
 			dispatch(driver.Event{Kind: driver.EventNotification, Count: id, Finished: shown})
 		})
 	case driver.ItemCloseNotification:

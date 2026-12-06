@@ -34,7 +34,7 @@ func TestScreenDrawsAFieldsPlaceholderTextAndCaret(t *testing.T) {
 	// Focused and empty: the placeholder and a caret at the start, in the caret's color.
 	cfg := fieldConfig()
 	cfg.CaretColor = driver.RGB(0xff0000)
-	m.mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemInput, ID: 4, Input: cfg}}})
+	m.mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemInput, ID: 4, Payload: cfg}}})
 	m.field(4, driver.EventFocus, "")
 	_, r = painted(m)
 	if !r.has("fillText(name 5 15)", "fillStyle=rgba(255,0,0,1)", "fillRect(5 9 2 12)") {
@@ -57,7 +57,7 @@ func TestScreenDrawsAFieldsPlaceholderTextAndCaret(t *testing.T) {
 
 	// Hidden caret, then a readonly field: no caret.
 	cfg.HideCaret = true
-	m.mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemInput, ID: 4, Input: cfg}}})
+	m.mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemInput, ID: 4, Payload: cfg}}})
 	if _, r = painted(m); slices.ContainsFunc(fieldLines(r), func(s string) bool { return strings.HasPrefix(s, "fillRect(") }) {
 		t.Fatalf("a hidden caret was drawn:\n%s", strings.Join(fieldLines(r), "\n"))
 	}

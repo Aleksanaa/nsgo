@@ -35,7 +35,7 @@ func (p *keyboardBridgePlatform) Mount(b *driver.MountBatch) {
 				p.listeners = append(p.listeners, it.ID)
 			}
 		case driver.ItemKeymap:
-			p.m.keys = slices.Clone(it.Keys)
+			p.m.keys = slices.Clone(it.Keys())
 			p.m.keyMatcher.SetKeymap(p.m.keys)
 			p.m.heldKeys = it.HeldKeys
 		}

@@ -12,7 +12,7 @@ func (s *surface) reportUnsupportedPiP(surface uint32, b *driver.MountBatch) {
 		return
 	}
 	for _, item := range b.Items {
-		if item.Kind == driver.ItemVideo && item.Video.PictureInPicture || item.Kind == driver.ItemPictureInPictureCommand {
+		if item.Kind == driver.ItemVideo && item.Video().PictureInPicture || item.Kind == driver.ItemPictureInPictureCommand {
 			s.dispatchTo(surface, driver.Event{Kind: driver.EventNative, ID: item.ID, Text: driver.PictureInPictureEventName,
 				Data: &driver.PictureInPictureEvent{}})
 		}

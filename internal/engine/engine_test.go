@@ -541,7 +541,7 @@ func TestAttachOpenedSurfaces(t *testing.T) {
 	}), Options{Windows: &core.WindowOptions{Width: 300, Height: 200}})
 	defer e.Close()
 	app.wait(t, "the main window to open", func() bool { return len(app.items(driver.ItemOpenSurface)) == 1 })
-	cfg := app.items(driver.ItemOpenSurface)[0].Surface
+	cfg := app.items(driver.ItemOpenSurface)[0].Surface()
 	if cfg.ID != 1 || cfg.Width != 300 {
 		t.Fatalf("opened %+v", cfg)
 	}
@@ -558,7 +558,7 @@ func TestAttachOpenedSurfaces(t *testing.T) {
 	we.Dispatch(driver.Event{Kind: driver.EventWindowClose})
 	win.wait(t, "the window to be destroyed", func() bool {
 		for _, it := range win.items(driver.ItemWindow) {
-			if it.Window.Action == driver.WindowDestroy {
+			if it.Window().Action == driver.WindowDestroy {
 				return true
 			}
 		}
@@ -879,7 +879,7 @@ func TestFrameRequestsStayOnTheirSurface(t *testing.T) {
 	for _, b := range app.batches {
 		for _, item := range b.Items {
 			if item.Kind == driver.ItemOpenSurface {
-				ids = append(ids, item.Surface.ID)
+				ids = append(ids, item.Surface().ID)
 			}
 		}
 	}

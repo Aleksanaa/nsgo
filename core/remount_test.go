@@ -85,7 +85,7 @@ func TestRemountRestoresScrollAndCurrentFocus(t *testing.T) {
 			offset = it.Point
 		}
 		if it.Kind == driver.ItemZoomTo && it.ID == scroll {
-			zoom = it.Zoom.Scale
+			zoom = it.Zoom().Scale
 		}
 	}
 	if len(focus) != 1 || focus[0] != focused || offset.Y != 600 || zoom != 2 {
@@ -116,7 +116,7 @@ func TestRemountRestoresDrawingsComponentsAndBindings(t *testing.T) {
 	var before, after []driver.AnimationOp
 	for _, it := range first.Items {
 		if it.Kind == driver.ItemAnimation {
-			for _, op := range it.Animation {
+			for _, op := range it.Animation() {
 				if op.Kind == driver.AnimBind || op.Kind == driver.AnimBindScroll {
 					before = append(before, op)
 				}
@@ -124,11 +124,11 @@ func TestRemountRestoresDrawingsComponentsAndBindings(t *testing.T) {
 		}
 	}
 	for _, it := range b.Items {
-		if it.Kind == driver.ItemNative && (it.Native.Component != "badge" || it.Native.Props["title"] != "retained" || len(it.Native.Bindings) != 1) {
-			t.Errorf("native config not restored: %+v", it.Native)
+		if it.Kind == driver.ItemNative && (it.Native().Component != "badge" || it.Native().Props["title"] != "retained" || len(it.Native().Bindings) != 1) {
+			t.Errorf("native config not restored: %+v", it.Native())
 		}
 		if it.Kind == driver.ItemAnimation {
-			after = append(after, it.Animation...)
+			after = append(after, it.Animation()...)
 		}
 	}
 	if len(before) != 2 || len(after) != 2 {

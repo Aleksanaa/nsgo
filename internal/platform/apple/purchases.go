@@ -126,7 +126,7 @@ func HandlePurchase(it *driver.MountItem, anchor objc.ID, dispatch func(driver.E
 		dispatch(driver.Event{Kind: driver.EventPurchase, Count: it.Count, Data: &driver.PurchaseAnswer{Error: driver.PurchasesUnavailable}})
 		return
 	}
-	r := it.Purchase
+	r := it.Purchase()
 	req := storeKitRequest{Command: r.Command.String(), IDs: r.IDs, Product: r.Product, AccountToken: r.AccountToken, Quantity: r.Quantity, Transaction: r.Transaction, Presentation: uint64(anchor)}
 	if o := r.Offer; o != nil {
 		req.Offer = &storeKitOffer{ID: o.ID, KeyID: o.KeyID, Nonce: o.Nonce, Signature: o.Signature, Timestamp: o.Timestamp}
