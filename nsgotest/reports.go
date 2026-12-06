@@ -53,9 +53,9 @@ func (a *App) AccessibilityAction(selector, name string) {
 	}
 }
 
-// SelectionAction performs the custom selection menu action with id on the
+// SelectionAction performs the custom selection menu action named name on the
 // selectable view selector matches, as choosing it from the native selection menu would.
-func (a *App) SelectionAction(selector, id string) {
+func (a *App) SelectionAction(selector, name string) {
 	a.t.Helper()
 	v := a.Find(selector)
 	if !v.Props.SelectionArea {
@@ -64,10 +64,10 @@ func (a *App) SelectionAction(selector, id string) {
 	if a.selectedArea != v.ID || a.selectedText == "" {
 		a.t.Fatalf("nsgotest: %q has no active text selection", selector)
 	}
-	if !v.Props.HasSelectionAction(id) {
-		a.t.Fatalf("nsgotest: %q offers no selection action %q", selector, id)
+	if !v.Props.HasSelectionAction(name) {
+		a.t.Fatalf("nsgotest: %q offers no selection action %q", selector, name)
 	}
-	a.dispatch(driver.Event{Kind: driver.EventSelectionAction, ID: v.ID, Text: id})
+	a.dispatch(driver.Event{Kind: driver.EventSelectionAction, ID: v.ID, Text: name})
 }
 
 // Report sends ev as the platform reports it and settles: an event the

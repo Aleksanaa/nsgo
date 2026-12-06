@@ -468,12 +468,13 @@ func surfaceValidateMenuItem(self objc.ID, _ objc.SEL, item objc.ID) bool {
 	case sel("selectAll:"):
 		return s.selecting != nil
 	case sel("nsgoSelectionAction:"):
-		return s.selectionActionID(item) != ""
+		return s.selectionActionName(item) != ""
 	}
 	return true
 }
 
-func (s *surface) selectionActionID(item objc.ID) string {
+// selectionActionName is the name of the area's action item, from appendSelectionActions, chooses, or "" when the area no longer offers it.
+func (s *surface) selectionActionName(item objc.ID) string {
 	if s == nil || s.selecting == nil || s.selecting.model.IsEmpty() || s.selecting.area == nil || item == 0 {
 		return ""
 	}
@@ -481,11 +482,8 @@ func (s *surface) selectionActionID(item objc.ID) string {
 	if rep == 0 || !objc.Send[bool](rep, sel("isKindOfClass:"), apple.Class("NSString")) {
 		return ""
 	}
-	id := apple.GoString(rep)
-	for _, a := range s.selecting.area.selActions {
-		if a.ID != "" && a.Title != "" && a.ID == id {
-			return id
-		}
+	if name := apple.GoString(rep); driver.OffersSelectionAction(s.selecting.area.selActions, name) {
+		return name
 	}
 	return ""
 }
@@ -496,8 +494,8 @@ func surfaceSelectionAction(self objc.ID, _ objc.SEL, sender objc.ID) {
 		return
 	}
 	s := v.surface
-	if id := s.selectionActionID(sender); id != "" {
-		s.engine.Dispatch(driver.Event{Kind: driver.EventSelectionAction, ID: s.selecting.area.id, Text: id})
+	if name := s.selectionActionName(sender); name != "" {
+		s.engine.Dispatch(driver.Event{Kind: driver.EventSelectionAction, ID: s.selecting.area.id, Text: name})
 	}
 }
 
@@ -710,7 +708,7 @@ func (s *surface) selectionMenu(event objc.ID) objc.ID {
 func (s *surface) appendSelectionActions(menu objc.ID, actions []driver.SelectionAction) {
 	added := false
 	for _, a := range actions {
-		if a.ID == "" || a.Title == "" {
+		if a.Name == "" || a.Label == "" {
 			continue
 		}
 		if !added && objc.Send[int](menu, sel("numberOfItems")) > 0 {
@@ -718,10 +716,10 @@ func (s *surface) appendSelectionActions(menu objc.ID, actions []driver.Selectio
 		}
 		item := objc.ID(apple.Class("NSMenuItem")).Send(selAlloc).Send(
 			sel("initWithTitle:action:keyEquivalent:"),
-			apple.NSString(a.Title), sel("nsgoSelectionAction:"), apple.NSString(""),
+			apple.NSString(a.Label), sel("nsgoSelectionAction:"), apple.NSString(""),
 		)
 		item.Send(selSetTarget, s.native)
-		item.Send(sel("setRepresentedObject:"), apple.NSString(a.ID))
+		item.Send(sel("setRepresentedObject:"), apple.NSString(a.Name))
 		menu.Send(sel("addItem:"), item)
 		item.Send(selRelease)
 		added = true

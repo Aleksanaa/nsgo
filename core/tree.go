@@ -2245,7 +2245,7 @@ func (t *Tree) setViewParts(n *node, v View) {
 		mouseEnter: v.OnMouseEnter, mouseLeave: v.OnMouseLeave, mouseMove: v.OnMouseMove, pointerDelta: v.OnPointerDelta, pointerUnlock: v.OnPointerUnlock,
 		mouseDown: v.OnMouseDown, mouseUp: v.OnMouseUp,
 		textSelection: v.OnTextSelection, selectionAction: v.OnSelectionAction,
-		layout:        v.OnLayout, contextMenu: v.OnContextMenu, touch: v.OnTouch, touchCapture: v.OnTouchCapture,
+		layout: v.OnLayout, contextMenu: v.OnContextMenu, touch: v.OnTouch, touchCapture: v.OnTouchCapture,
 		pan: v.OnPan, pinch: v.OnPinch, rotation: v.OnRotation, wheel: v.OnWheel,
 		fileEnter: v.OnFileDragEnter, fileLeave: v.OnFileDragLeave, fileDrop: v.OnFileDrop, dragFilesEnd: v.Desktop.OnDragFilesEnd,
 		focus: v.OnFocus, blur: v.OnBlur, keyDown: v.OnKeyDown, keyUp: v.OnKeyUp, transitionEnd: v.OnTransitionEnd,

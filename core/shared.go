@@ -342,7 +342,7 @@ type (
 	// Selectable says whether the user can select a text.
 	Selectable = driver.Selectable
 	// SelectionAction is a custom action added to a selection area's native selection menu;
-	// OnSelectionAction receives its ID.
+	// OnSelectionAction receives its Name.
 	SelectionAction = driver.SelectionAction
 	// Size is a width and a height in points.
 	Size = driver.Size

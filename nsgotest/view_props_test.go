@@ -11,7 +11,7 @@ import (
 func TestViewPropsOwnTheirPointerBackedValues(t *testing.T) {
 	ids := []core.NodeID{7, 9}
 	actions := []core.AccessibilityAction{{Name: "inspect", Label: "Inspect"}}
-	selActions := []core.SelectionAction{{ID: "quote", Title: "Quote"}}
+	selActions := []core.SelectionAction{{Name: "quote", Label: "Quote"}}
 	ripple := core.Ripple{Color: core.RGB(0x336699), Radius: 12}
 	native := driver.ViewProps{Role: core.RoleButton, Label: "Open", LabelledBy: &ids,
 		Actions: &actions, SelectionActions: &selActions, Ripple: &ripple, MultiSelectable: true, SelectionItem: true,
@@ -23,7 +23,7 @@ func TestViewPropsOwnTheirPointerBackedValues(t *testing.T) {
 	got := model.views[1].Props
 	ids[0] = 90
 	actions[0].Name = "removed"
-	selActions[0].ID = "removed"
+	selActions[0].Name = "removed"
 	ripple.Radius = 90
 	if (*got.LabelledBy)[0] != 7 || !got.HasAction("inspect") || !got.HasSelectionAction("quote") || got.Ripple.Radius != 12 {
 		t.Fatalf("mounted props retained the sender's mutable values: %+v", got)
@@ -101,12 +101,12 @@ func TestSelectionActionsReactiveAndDispatch(t *testing.T) {
 			SelectionActionsFunc: func() []core.SelectionAction {
 				var out []core.SelectionAction
 				if allowQuote.Get() {
-					out = append(out, core.SelectionAction{ID: "quote", Title: "Quote"})
+					out = append(out, core.SelectionAction{Name: "quote", Label: "Quote"})
 				}
-				return append(out, core.SelectionAction{ID: "copy-markdown", Title: "Copy as Markdown"})
+				return append(out, core.SelectionAction{Name: "copy-markdown", Label: "Copy as Markdown"})
 			},
-			OnSelectionAction: func(id string) {
-				chosen = append(chosen, id)
+			OnSelectionAction: func(name string) {
+				chosen = append(chosen, name)
 			},
 			Children: []core.Node{
 				core.Text{Content: "Selectable message"},
@@ -115,7 +115,7 @@ func TestSelectionActionsReactiveAndDispatch(t *testing.T) {
 	}, Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomTablet}))
 
 	view := app.Find("id:area")
-	if got := view.Props.SelectionActionList(); len(got) != 2 || got[0].ID != "quote" || got[1].ID != "copy-markdown" {
+	if got := view.Props.SelectionActionList(); len(got) != 2 || got[0].Name != "quote" || got[1].Name != "copy-markdown" {
 		t.Fatalf("SelectionActionList = %+v, want [quote copy-markdown]", got)
 	}
 	app.SelectTextRange("id:area", "text:Selectable message", 0, "text:Selectable message", 10)

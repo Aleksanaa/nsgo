@@ -256,10 +256,10 @@ func (p *ViewProps) SelectionActionList() []core.SelectionAction {
 	return native.SelectionActionList()
 }
 
-// HasSelectionAction reports whether the view offers a custom selection menu action with id.
-func (p *ViewProps) HasSelectionAction(id string) bool {
+// HasSelectionAction reports whether the view offers a custom selection menu action named name.
+func (p *ViewProps) HasSelectionAction(name string) bool {
 	native := p.driverProps()
-	return native.HasSelectionAction(id)
+	return native.HasSelectionAction(name)
 }
 
 // FocusStop reports whether a visible, mounted non-input view takes keyboard focus.

@@ -1433,11 +1433,13 @@ type TextLayout interface {
 // Selectable says whether the user can select a text.
 type Selectable uint8
 
-// SelectionAction is a custom action added to a selection area's native selection menu;
-// OnSelectionAction receives its ID.
+// SelectionAction is a custom action added to a selection area's native
+// selection menu; OnSelectionAction receives its Name.
 type SelectionAction struct {
-	ID    string
-	Title string
+	// Name tells the action apart in OnSelectionAction.
+	Name string
+	// Label is what the menu shows; an action without one is left out.
+	Label string
 }
 
 // SelectionActionList returns p's custom selection menu actions.
@@ -1448,13 +1450,19 @@ func (p *ViewProps) SelectionActionList() []SelectionAction {
 	return *p.SelectionActions
 }
 
-// HasSelectionAction reports whether p offers a selection action with id.
-func (p *ViewProps) HasSelectionAction(id string) bool {
-	if id == "" || p.SelectionActions == nil {
+// HasSelectionAction reports whether p offers a selection action named name.
+func (p *ViewProps) HasSelectionAction(name string) bool {
+	return OffersSelectionAction(p.SelectionActionList(), name)
+}
+
+// OffersSelectionAction reports whether actions hold one named name that
+// a menu shows: a named action with a Label.
+func OffersSelectionAction(actions []SelectionAction, name string) bool {
+	if name == "" {
 		return false
 	}
-	for _, a := range *p.SelectionActions {
-		if a.ID == id && a.Title != "" {
+	for _, a := range actions {
+		if a.Name == name && a.Label != "" {
 			return true
 		}
 	}

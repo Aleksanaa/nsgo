@@ -308,7 +308,7 @@ const (
 	EventIdleTime
 	// EventTextCommand carries a platform text-editing command name (such as a Cocoa NSResponder selector like "moveToBeginningOfParagraph:" or "deleteToEndOfParagraph:") in Text for input ID whose InputConfig.ReportTextCommands is set. It has no EventMask bit.
 	EventTextCommand
-	// EventSelectionAction is a custom action chosen from a selection area's native selection menu (Text is the SelectionAction's ID). It has no EventMask bit.
+	// EventSelectionAction is a custom action chosen from a selection area's native selection menu (Text is the SelectionAction's Name). It has no EventMask bit.
 	EventSelectionAction
 )
 

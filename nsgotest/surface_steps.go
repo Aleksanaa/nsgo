@@ -370,9 +370,9 @@ func (s *Surface) AccessibilityAction(selector, name string) {
 }
 
 // SelectionAction delegates to App.SelectionAction in this surface.
-func (s *Surface) SelectionAction(selector, id string) {
+func (s *Surface) SelectionAction(selector, name string) {
 	s.app.t.Helper()
-	s.open().SelectionAction(selector, id)
+	s.open().SelectionAction(selector, name)
 }
 
 // Report delegates to App.Report in this surface.

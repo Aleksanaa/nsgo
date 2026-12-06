@@ -731,12 +731,12 @@ func selectEditMenu(_ objc.ID, _ objc.SEL, m, _, suggested objc.ID) objc.ID {
 	}
 	custom := objc.ID(apple.Class("NSMutableArray")).Send(sel("array"))
 	for _, a := range sl.area.selActions {
-		if a.ID == "" || a.Title == "" {
+		if a.Name == "" || a.Label == "" {
 			continue
 		}
 		cmd := objc.ID(apple.Class("UICommand")).Send(
 			sel("commandWithTitle:image:action:propertyList:"),
-			apple.NSString(a.Title), objc.ID(0), sel("nsgoSelectionAction:"), apple.NSString(a.ID),
+			apple.NSString(a.Label), objc.ID(0), sel("nsgoSelectionAction:"), apple.NSString(a.Name),
 		)
 		custom.Send(sel("addObject:"), cmd)
 	}
@@ -772,7 +772,8 @@ func selectEditMenu(_ objc.ID, _ objc.SEL, m, _, suggested objc.ID) objc.ID {
 	)
 }
 
-func (s *surface) selectionActionID(sender objc.ID) string {
+// selectionActionName is the name of the area's action sender, a UICommand from selectEditMenu, chooses, or "" when the area no longer offers it.
+func (s *surface) selectionActionName(sender objc.ID) string {
 	if s == nil || s.selecting == nil || s.selecting.model.IsEmpty() || s.selecting.area == nil {
 		return ""
 	}
@@ -783,7 +784,10 @@ func (s *surface) selectionActionID(sender objc.ID) string {
 	if prop == 0 || !objc.Send[bool](prop, sel("isKindOfClass:"), apple.Class("NSString")) {
 		return ""
 	}
-	return resolveSelectionActionID(s.selecting.area.selActions, apple.GoString(prop))
+	if name := apple.GoString(prop); driver.OffersSelectionAction(s.selecting.area.selActions, name) {
+		return name
+	}
+	return ""
 }
 
 func (s *surface) canPerformSelectionAction(sender objc.ID) bool {
@@ -793,13 +797,13 @@ func (s *surface) canPerformSelectionAction(sender objc.ID) bool {
 	if sender == 0 || !objc.Send[bool](sender, sel("isKindOfClass:"), apple.Class("UICommand")) {
 		return len(s.selecting.area.selActions) > 0
 	}
-	return s.selectionActionID(sender) != ""
+	return s.selectionActionName(sender) != ""
 }
 
 func controllerSelectionAction(self objc.ID, _ objc.SEL, sender objc.ID) {
 	s := controllerSurface(self)
-	if id := s.selectionActionID(sender); id != "" {
-		s.engine.Dispatch(driver.Event{Kind: driver.EventSelectionAction, ID: s.selecting.area.id, Text: id})
+	if name := s.selectionActionName(sender); name != "" {
+		s.engine.Dispatch(driver.Event{Kind: driver.EventSelectionAction, ID: s.selecting.area.id, Text: name})
 	}
 }
 

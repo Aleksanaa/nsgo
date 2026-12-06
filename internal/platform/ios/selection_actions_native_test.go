@@ -21,8 +21,8 @@ func TestNativeSelectionMenuDispatchesAction(t *testing.T) {
 	app := nsgotest.Start(t, func(*core.Scope) core.Node {
 		return core.View{
 			TestID: "area", Selectable: true,
-			SelectionActions:  []core.SelectionAction{{ID: "quote", Title: "Quote"}},
-			OnSelectionAction: func(id string) { chosen <- id },
+			SelectionActions:  []core.SelectionAction{{Name: "quote", Label: "Quote"}},
+			OnSelectionAction: func(name string) { chosen <- name },
 			Children:          []core.Node{core.Text{Content: "Selectable message"}},
 		}
 	})
