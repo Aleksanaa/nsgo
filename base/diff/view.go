@@ -167,6 +167,15 @@ type DiffView struct {
 	// NoLineNumbers hides the numbers; SoftWrap wraps long lines at the
 	// side's width.
 	NoLineNumbers, SoftWrap bool
+	// FitContent sizes the view to its rows, the annotations under them,
+	// their wrapping and the gaps expanded included, and leaves scrolling
+	// to the scroll views around it, so several views stack in one
+	// scroll: it has no vertical scroll view of its own, and every row is
+	// made, as it cannot see which of them the scroll view around it
+	// shows. GoToHunk, NextHunk, PreviousHunk, ScrollToFile and
+	// SetScrollOffset then reveal their row in those scroll views instead,
+	// through Ref.Reveal.
+	FitContent bool
 	// Selectable lets the user select and copy each column's text, its
 	// numbers and separators left out.
 	Selectable bool
@@ -311,6 +320,9 @@ type dv struct {
 	tops     []float32
 	geo      *core.Signal[int]
 	wrapCols int
+	// rowRefs are the rows' refs, which a fitted view reveals in the
+	// scroll views around it.
+	rowRefs []*core.Ref
 	// oldRow and newRow are the row showing each line, -1 for none.
 	oldRow, newRow []int
 	// The split sides' horizontal scroll views and where they are.
@@ -446,6 +458,22 @@ func (p DiffView) Render(cx *core.Scope) core.Node {
 		})
 	}
 	v.reportPosition()
+	if p.FitContent {
+		return core.View{
+			Class: p.Class, Style: p.Style, StyleFunc: p.StyleFunc, TestID: p.TestID, OnLayout: p.OnLayout, Tooltip: p.Tooltip,
+			Children: []core.Node{core.View{
+				// The rows size it, with no scroll view of its own to fill:
+				// the one around it scrolls them.
+				OnLayout: func(b core.Bounds) { v.viewport.Set(b.Size) },
+				StyleFunc: func() core.Style {
+					v.rev.Get()
+					v.geo.Get()
+					return core.Style{Height: core.Pt(core.Points(v.height()))}
+				},
+				Children: []core.Node{v.box()},
+			}},
+		}
+	}
 	return core.View{
 		Class:     p.Class,
 		Style:     merge(core.Style{Overflow: core.Hidden}, p.Style),
@@ -628,6 +656,9 @@ func (v *dv) build() {
 		rows = v.textRows(rows, s, &gap)
 	}
 	v.rows = rows
+	if v.p.FitContent {
+		v.rowRefs = makeRefs(v.rowRefs, len(rows))
+	}
 	v.oldRow, v.newRow = lineRows(v.oldRow, len(v.m.old)), lineRows(v.newRow, len(v.m.new))
 	for i, r := range rows {
 		if r.kind == rowSeparator || r.kind == rowFile {
@@ -864,7 +895,15 @@ func (v *dv) measureWindow() [2]int {
 	v.geo.Get()
 	vp := v.viewport.Get()
 	n := len(v.rows)
-	if n == 0 || vp.Width <= 0 || vp.Height <= 0 {
+	if n == 0 || vp.Width <= 0 {
+		return [2]int{}
+	}
+	if v.p.FitContent {
+		// The scroll view around the view shows rows it cannot see, so
+		// every row is made.
+		return [2]int{0, n}
+	}
+	if vp.Height <= 0 {
 		return [2]int{}
 	}
 	y := float32(v.scrollY.Get())
@@ -1200,6 +1239,7 @@ func (v *dv) gutterPiece(i int, r row, side int) core.Node {
 	sd, line := r.pieceSide(side)
 	press := func(ev core.PressEvent) { v.selectLine(sd, line, ev.Modifiers.Shift) }
 	view := core.View{
+		Ref:       v.rowRef(i),
 		Class:     class,
 		ClassFunc: v.selectedClass(r, side),
 		StyleFunc: func() core.Style {
@@ -1414,13 +1454,13 @@ func (v *dv) band(cx *core.Scope, i int, r row) core.Node {
 	s, c := v.styles, &v.p.Classes
 	place := core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Top: core.Pt(core.Points(v.tops[i])),
 		Bottom: core.Pt(core.Points(v.height() - v.tops[i+1])), Direction: core.Row, AlignItems: core.AlignCenter}
-	if r.kind == rowFile {
-		seg := v.segs[r.file]
-		f := seg.file
-		if v.p.RenderFileHeader != nil {
-			return core.View{Class: c.FileHeader, Style: place, StyleFunc: func() core.Style { return s().FileHeader },
-				Children: []core.Node{v.p.RenderFileHeader(cx, f)}}
-		}
+	var view core.View
+	switch {
+	case r.kind == rowFile && v.p.RenderFileHeader != nil:
+		view = core.View{Class: c.FileHeader, Style: place, StyleFunc: func() core.Style { return s().FileHeader },
+			Children: []core.Node{v.p.RenderFileHeader(cx, v.segs[r.file].file)}}
+	case r.kind == rowFile:
+		f := v.segs[r.file].file
 		name := f.Path
 		if f.OldPath != "" && f.OldPath != f.Path {
 			name = f.OldPath + " → " + f.Path
@@ -1429,29 +1469,32 @@ func (v *dv) band(cx *core.Scope, i int, r row) core.Node {
 		if f.Collapsed {
 			mark = "▸ "
 		}
-		return core.View{Class: c.FileHeader, Style: place, StyleFunc: func() core.Style { return s().FileHeader }, Role: core.RoleButton, Label: name,
+		view = core.View{Class: c.FileHeader, Style: place, StyleFunc: func() core.Style { return s().FileHeader }, Role: core.RoleButton, Label: name,
 			OnPress: func(core.PressEvent) { v.toggleFile(f.Path) },
 			Children: []core.Node{core.Text{MaxLines: 1, Spans: []core.Span{{Content: mark + name + "  "},
 				{Content: fmt.Sprintf("+%d", f.Added), StyleFunc: func() core.Style { return core.Style{Color: s().IndicatorAdded.Color} }}, {Content: " "},
 				{Content: fmt.Sprintf("−%d", f.Deleted), StyleFunc: func() core.Style { return core.Style{Color: s().IndicatorDeleted.Color} }}}}}}
-	}
-	if v.p.RenderSeparator != nil {
-		return core.View{Class: c.Separator, Style: place, StyleFunc: func() core.Style { return s().Separator },
+	case v.p.RenderSeparator != nil:
+		view = core.View{Class: c.Separator, Style: place, StyleFunc: func() core.Style { return s().Separator },
 			Children: []core.Node{v.p.RenderSeparator(cx, Separator{Gap: r.gap, Lines: r.hidden, First: r.first, Last: r.last,
 				Header: r.header})}}
+	default:
+		label := r.header
+		if label == "" {
+			label = "⋯ " + locales.DiffUnchangedLines(cx, r.hidden)
+		}
+		gap := r.gap
+		view = core.View{Class: c.Separator, Style: place, StyleFunc: func() core.Style { return s().Separator }, Role: core.RoleButton, Label: label,
+			OnPress: func(core.PressEvent) {
+				if r.header == "" {
+					v.expandGap(gap, math.MaxInt32, math.MaxInt32)
+				}
+			},
+			Children: []core.Node{core.Text{Content: label, MaxLines: 1}}}
 	}
-	label := r.header
-	if label == "" {
-		label = "⋯ " + locales.DiffUnchangedLines(cx, r.hidden)
-	}
-	gap := r.gap
-	return core.View{Class: c.Separator, Style: place, StyleFunc: func() core.Style { return s().Separator }, Role: core.RoleButton, Label: label,
-		OnPress: func(core.PressEvent) {
-			if r.header == "" {
-				v.expandGap(gap, math.MaxInt32, math.MaxInt32)
-			}
-		},
-		Children: []core.Node{core.Text{Content: label, MaxLines: 1}}}
+	// A fitted view reveals a separator or a header as it reveals a line.
+	view.Ref = v.rowRef(i)
+	return view
 }
 
 // number is line at's number on side: as in the file for a patch,
@@ -1622,6 +1665,14 @@ type nav struct {
 // goTo scrolls row i to the top, as far as the rows go, going to change
 // hunk (-1 for none).
 func (v *dv) goTo(i, hunk int) {
+	if v.p.FitContent {
+		v.nav = nil
+		if hunk >= 0 {
+			v.nav = &nav{hunk: hunk, y: v.tops[i], reached: true}
+		}
+		v.revealRow(i)
+		return
+	}
 	y := min(v.tops[i], max(v.height()-float32(v.viewport.GetUntracked().Height), 0))
 	y = max(y, 0)
 	v.nav = nil
@@ -1630,6 +1681,40 @@ func (v *dv) goTo(i, hunk int) {
 	}
 	v.vs.ScrollTo(core.Point{Y: core.Points(y)}, false)
 	v.scrollY.Set(core.Points(y))
+}
+
+// revealRow reveals row i in the scroll views around a fitted view, which
+// has none of its own, and reports the row's offset in the rows, which
+// ScrollOffset and OnScroll follow.
+func (v *dv) revealRow(i int) {
+	if i < 0 || i >= len(v.rowRefs) || v.rowRefs[i] == nil {
+		return
+	}
+	v.rowRefs[i].Reveal(core.RevealOptions{Vertical: core.ScrollAlignStart})
+	v.scrollY.Set(core.Points(v.tops[i]))
+}
+
+// rowRef is row i's ref, which a fitted view reveals; nil for the rows of
+// a view that scrolls itself.
+func (v *dv) rowRef(i int) *core.Ref {
+	if !v.p.FitContent || i < 0 || i >= len(v.rowRefs) {
+		return nil
+	}
+	return v.rowRefs[i]
+}
+
+// makeRefs returns n refs, those there were kept.
+func makeRefs(refs []*core.Ref, n int) []*core.Ref {
+	if cap(refs) < n {
+		refs = make([]*core.Ref, n)
+	}
+	refs = refs[:n]
+	for i := range refs {
+		if refs[i] == nil {
+			refs[i] = &core.Ref{}
+		}
+	}
+	return refs
 }
 
 // scrolledTo follows the view to y: a change gone to was reached, or the

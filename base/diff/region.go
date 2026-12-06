@@ -150,7 +150,11 @@ func (v *dv) region() core.Node {
 				if a.last+1 >= len(v.tops) {
 					return core.Style{Display: core.DisplayNone}
 				}
-				top := max(v.tops[a.first], min(float32(v.scrollY.Get()), v.tops[a.last+1]-v.lh))
+				top := v.tops[a.first]
+				if !v.p.FitContent {
+					// Kept in the view of the view's own scroll.
+					top = max(top, min(float32(v.scrollY.Get()), v.tops[a.last+1]-v.lh))
+				}
 				return core.Style{Position: core.Absolute, Right: core.Pt(8), Top: core.Pt(core.Points(top + 4))}
 			},
 			// The pointer on the actions stays on the lines under them,

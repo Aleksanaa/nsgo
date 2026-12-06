@@ -832,3 +832,144 @@ func TestDiffPatchWithLanguageFunc(t *testing.T) {
 		t.Fatalf("restored patch path languages = %v, want [main.go new.txt]", seen)
 	}
 }
+
+// A fitted view is as tall as its rows and leaves scrolling to the scroll
+// view around it: two stack in one scroll, which the wheel then moves.
+func TestDiffViewFitContentStacksInAnOuterScroll(t *testing.T) {
+	file := func(name, changed string) core.Node {
+		return DiffView{OldValue: func() string { return "a\nb\nc\nd\ne\nf\n" }, NewValue: func() string { return "a\nb\n" + changed + "\nd\ne\nf\n" },
+			Unified: true, FitContent: true, TestID: name}
+	}
+	outer := &core.Ref{}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.Scroll{Ref: outer, TestID: "files", Style: core.Style{Height: core.Pt(100)}, Children: []core.Node{
+			file("first", "c1"), file("second", "c2")}}
+	}, nsgotest.Size(400, 100))
+	first, second := app.Find("id:first").Bounds(), app.Find("id:second").Bounds()
+	if first.Size.Height != 140 || second.Size.Height != 140 {
+		t.Fatalf("the files are %v and %v tall, want their seven rows' 140", first.Size.Height, second.Size.Height)
+	}
+	if first.Origin.Y != 0 || second.Origin.Y != 140 {
+		t.Fatalf("the files are at %v and %v", first.Origin.Y, second.Origin.Y)
+	}
+	if y := app.Find("id:files").Offset.Y; y != 0 {
+		t.Fatalf("the scroll starts at %v", y)
+	}
+	// Nothing in a fitted view scrolls itself, so the wheel reaches the
+	// view around it, which holds the two files' 280 points in its 100.
+	var scrollers int
+	var walk func(v *nsgotest.View)
+	walk = func(v *nsgotest.View) {
+		if v.Kind == nsgotest.KindScroll && !v.Scroll.Horizontal {
+			scrollers++
+		}
+		for _, c := range v.Children {
+			walk(c)
+		}
+	}
+	walk(app.Find("id:first"))
+	if scrollers != 0 {
+		t.Fatalf("a fitted file has %d scroll views of its own", scrollers)
+	}
+	outer.ScrollTo(core.Point{Y: 180}, false)
+	app.Settle()
+	if y, top := app.Find("id:files").Offset.Y, app.Find("id:second").Bounds().Origin.Y; y != 180 || top != -40 {
+		t.Fatalf("the scroll is at %v, the second file at %v, want 180 and -40", y, top)
+	}
+}
+
+// A fitted view takes its annotations' and its expanded gaps' height, and
+// its rows' changes show in its height as they happen.
+func TestDiffViewFitContentFollowsAnnotationsAndExpandedGaps(t *testing.T) {
+	var lines strings.Builder
+	for i := range 40 {
+		lines.WriteString("line " + strconv.Itoa(i) + "\n")
+	}
+	oldText := lines.String()
+	newText := strings.Replace(oldText, "line 30\n", "changed 30\n", 1)
+	ref := &Ref{}
+	var notes *core.Signal[[]Annotation]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		notes = core.NewSignalFunc(cx, []Annotation{{ID: "n1", Side: New, Line: 30}}, slices.Equal)
+		return core.Scroll{Style: core.Style{Height: core.Pt(100)}, Children: []core.Node{DiffView{Ref: ref, FitContent: true, Unified: true, TestID: "fit",
+			OldValue: func() string { return oldText }, NewValue: func() string { return newText },
+			Annotations: notes.Get,
+			RenderAnnotation: func(cx *core.Scope, a Annotation) core.Node {
+				return core.Text{Content: "Note " + a.ID, Style: core.Style{Height: core.Pt(30)}}
+			}}}}
+	}, nsgotest.Size(400, 100))
+	app.Settle()
+	laid := func() core.Points { return app.Find("id:fit").Bounds().Size.Height }
+	app.Find("text:Note n1")
+	withNote := ref.v.height()
+	if laid() != core.Points(withNote) {
+		t.Fatalf("the view is %v tall, its rows %v", laid(), withNote)
+	}
+	notes.Set(nil)
+	app.Settle()
+	if withNote-ref.v.height() != 30 || laid() != core.Points(ref.v.height()) {
+		t.Errorf("without the note the view is %v tall, its rows %v, with it %v", laid(), ref.v.height(), withNote)
+	}
+	before := ref.v.height()
+	ref.ExpandAll()
+	app.Settle()
+	if ref.v.height() <= before || laid() != core.Points(ref.v.height()) {
+		t.Errorf("with every gap expanded the rows are %v tall, were %v, the view %v", ref.v.height(), before, laid())
+	}
+}
+
+// A fitted view takes the height its wrapped lines need, at the width the
+// view around it gives it.
+func TestDiffViewFitContentCountsWrappedLines(t *testing.T) {
+	long := strings.Repeat("word ", 40)
+	ref := &Ref{}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.Scroll{Style: core.Style{Height: core.Pt(100)}, Children: []core.Node{
+			DiffView{Ref: ref, FitContent: true, SoftWrap: true, Unified: true, TestID: "fit",
+				OldValue: func() string { return "a\n" }, NewValue: func() string { return "a\n" + long + "\nb\n" }}}}
+	}, nsgotest.Size(400, 100))
+	app.Settle()
+	if laid := float32(app.Find("id:fit").Bounds().Size.Height); laid != ref.v.height() {
+		t.Fatalf("the view is %v tall, its rows %v", laid, ref.v.height())
+	}
+	// The long line wraps into several rows, a row each side of it.
+	if h := ref.v.height(); h < 5*20 {
+		t.Fatalf("the wrapped rows are %v tall, want at least five rows'", h)
+	}
+}
+
+// A fitted view's navigation and scroll position reveal their row in the
+// scroll view around it.
+func TestDiffViewFitContentRevealsInTheOuterScroll(t *testing.T) {
+	ref := &Ref{}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.Scroll{TestID: "page", Style: core.Style{Height: core.Pt(100)}, Children: []core.Node{
+			DiffView{Ref: ref, Patch: func() string { return patch }, Unified: true, FitContent: true, TestID: "fit"}}}
+	}, nsgotest.Size(600, 100))
+	app.Settle()
+	if h := float32(app.Find("id:fit").Bounds().Size.Height); h != ref.v.height() || h <= 100 {
+		t.Fatalf("the view is %v tall, its rows %v", h, ref.v.height())
+	}
+	page := func() core.Points { return app.Find("id:page").Offset.Y }
+	if page() != 0 {
+		t.Fatalf("the scroll starts at %v", page())
+	}
+	// The second file's header is 140 points down, past the 120 the rows
+	// leave to scroll.
+	ref.ScrollToFile("new.txt")
+	app.Settle()
+	if y := page(); y != 120 || ref.ScrollOffset() == 0 {
+		t.Fatalf("after ScrollToFile the scroll is at %v, the view reports %v", y, ref.ScrollOffset())
+	}
+	ref.GoToHunk(0)
+	app.Settle()
+	if y, h := page(), hunkOf(ref.CurrentHunk()); y != 80 || h != 0 {
+		t.Fatalf("after GoToHunk the scroll is at %v, the change %d", y, h)
+	}
+	// A thumb's move reveals its row too.
+	ref.SetScrollOffset(200)
+	app.Settle()
+	if y := page(); y != 120 {
+		t.Fatalf("after SetScrollOffset(200) the scroll is at %v", y)
+	}
+}

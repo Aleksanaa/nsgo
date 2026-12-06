@@ -71,7 +71,9 @@ func (v *dv) reportPosition() {
 	}
 }
 
-// ScrollOffset returns how far the rows are scrolled.
+// ScrollOffset returns how far the rows are scrolled: a fitted view, which
+// has no scroll view of its own, the offset it last revealed in the ones
+// around it.
 func (r *Ref) ScrollOffset() core.Points {
 	if r.v == nil {
 		return 0
@@ -80,10 +82,15 @@ func (r *Ref) ScrollOffset() core.Points {
 }
 
 // SetScrollOffset scrolls the rows to y at once, as far as they go, for a
-// thumb that follows the pointer.
+// thumb that follows the pointer. A fitted view reveals the row at y in the
+// scroll views around it instead.
 func (r *Ref) SetScrollOffset(y core.Points) {
 	v := r.v
 	if v == nil {
+		return
+	}
+	if v.p.FitContent {
+		v.revealRow(v.rowAt(float32(max(y, 0))))
 		return
 	}
 	y = max(min(y, core.Points(v.height())-v.viewport.GetUntracked().Height), 0)
