@@ -173,19 +173,17 @@ func NextWordWith(text string, offset int, dir int, eachToken func(segment strin
 	}
 
 	runTokens := func(segment string, yield func(start int, token string) bool) {
+		spans := segmentTokens(segment, eachToken)
 		b, u := 0, 0
-		visit := func(start, end int) bool {
-			b += byteOffset(segment[b:], start-u)
-			last := b + byteOffset(segment[b:], end-start)
+		for _, sp := range spans {
+			b += byteOffset(segment[b:], sp[0]-u)
+			last := b + byteOffset(segment[b:], sp[1]-sp[0])
 			token := segment[b:last]
-			b, u = last, end
-			return yield(start, token)
+			b, u = last, sp[1]
+			if !yield(sp[0], token) {
+				return
+			}
 		}
-		if eachToken != nil && eachToken(segment, visit) {
-			return
-		}
-		b, u = 0, 0
-		uax29EachToken(segment, visit)
 	}
 
 	if dir > 0 {
@@ -262,6 +260,36 @@ func NextWordWith(text string, offset int, dir int, eachToken func(segment strin
 	return 0
 }
 
+// segmentTokens collects eachToken's ranges in segment, or UAX #29's when
+// eachToken is nil, declines, or yields ranges out of order, empty or past the
+// segment's end.
+func segmentTokens(segment string, eachToken func(segment string, yield func(start, end int) bool) bool) [][2]int {
+	n := utf16Len(segment)
+	if eachToken != nil {
+		var spans [][2]int
+		valid := true
+		at := 0
+		ok := eachToken(segment, func(start, end int) bool {
+			if start < at || end <= start || end > n {
+				valid = false
+				return false
+			}
+			spans = append(spans, [2]int{start, end})
+			at = end
+			return true
+		})
+		if ok && valid {
+			return spans
+		}
+	}
+	var spans [][2]int
+	uax29EachToken(segment, func(start, end int) bool {
+		spans = append(spans, [2]int{start, end})
+		return true
+	})
+	return spans
+}
+
 func firstRune(s string) rune {
 	r, _ := utf8.DecodeRuneInString(s)
 	return r
@@ -279,13 +307,23 @@ func isHorizontalSpace(r rune) bool {
 	return unicode.IsSpace(r) && !isLineBreak(r)
 }
 
+// isWordToken reports whether a word move stops at s: letters, digits,
+// underscores, attachments and emoji, as AppKit stops at each emoji.
 func isWordToken(s string) bool {
 	for _, r := range s {
-		if r == AttachmentRune || r == '_' || unicode.IsLetter(r) || unicode.IsNumber(r) {
+		if r == AttachmentRune || r == '_' || unicode.IsLetter(r) || unicode.IsNumber(r) || isEmoji(r) {
 			return true
 		}
 	}
 	return false
+}
+
+// isEmoji reports whether r is a pictographic symbol: the Miscellaneous
+// Symbols and Dingbats blocks and the supplementary planes' symbols, which
+// hold emoji, regional indicators and skin-tone modifiers.
+func isEmoji(r rune) bool {
+	return (r >= 0x2600 && r <= 0x27BF || r >= 0x1F000 && r <= 0x1FAFF) &&
+		(unicode.Is(unicode.So, r) || unicode.Is(unicode.Sk, r))
 }
 
 func uax29TokenAt(segment string, localUTF16 int) (int, int, bool) {
@@ -315,9 +353,9 @@ func uax29EachToken(segment string, yield func(start, end int) bool) bool {
 }
 
 // refineWordToken splits a UAX #29 / ICU token at '.' outside digit pairs and
-// at ':' (matching AppKit double-click behavior on domains, file paths and URLs
-// while keeping decimals like 3.14 whole) and returns the sub-token covering
-// localUTF16.
+// at ':', so host names, file names and URLs select part by part, as code
+// editors do, though AppKit selects them whole, while decimals like 3.14 stay
+// whole, and returns the sub-token covering localUTF16.
 func refineWordToken(segment string, tokStart, tokEnd, localUTF16 int) (int, int) {
 	tbStart := byteOffset(segment, tokStart)
 	tbEnd := byteOffset(segment, tokEnd)

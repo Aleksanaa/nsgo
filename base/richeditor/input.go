@@ -2,6 +2,7 @@ package richeditor
 
 import (
 	"time"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -372,7 +373,7 @@ func (v *rv) wordAt(pt core.Point, pos int) (int, int) {
 	start := r.Start(r.Depth)
 	if at > 0 {
 		prev, _ := utf8.DecodeLastRuneInString(text[:byteAt(text, at)])
-		if n := utf16Len(string(prev)); v.onRange(pt, start+atoms.docOffset(at-n), pos) {
+		if n := utf16.RuneLen(prev); v.onRange(pt, start+atoms.docOffset(at-n), pos) {
 			at -= n
 		}
 	}

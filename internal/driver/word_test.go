@@ -70,9 +70,33 @@ func TestNextWordFallbackCases(t *testing.T) {
 		}
 	})
 
-	t.Run("forward skips emoji and space", func(t *testing.T) {
-		if got := NextWord("a😀 word", 1, 1); got != 8 {
-			t.Fatalf("got %d, want 8", got)
+	t.Run("stops at each emoji", func(t *testing.T) {
+		text := "a😀b x👨‍👩‍👧‍👦y 🇨🇳测试👍🏽赞"
+		var fwd []int
+		for off := 0; off < utf16Len(text); {
+			next := NextWord(text, off, 1)
+			if next <= off {
+				t.Fatalf("stuck forward at %d", off)
+			}
+			fwd = append(fwd, next)
+			off = next
+		}
+		want := []int{1, 3, 4, 6, 17, 18, 23, 24, 25, 29, 30}
+		if !slices.Equal(fwd, want) {
+			t.Fatalf("forward = %v, want %v", fwd, want)
+		}
+		if got := NextWord("hello 😀🎉", 10, -1); got != 8 {
+			t.Fatalf("backward = %d, want 8", got)
+		}
+	})
+
+	t.Run("invalid tokens fall back", func(t *testing.T) {
+		bad := func(segment string, yield func(start, end int) bool) bool {
+			yield(2, 1)
+			return true
+		}
+		if got := NextWordWith("one two", 0, 1, bad); got != 3 {
+			t.Fatalf("forward = %d, want 3", got)
 		}
 	})
 

@@ -476,16 +476,10 @@ func (r *Ref) laidOut() *textNode {
 	return r.n.text
 }
 
-// NextWord returns the UTF-16 offset of the next word boundary from offset in
-// text going forward (dir > 0) or backward (dir < 0), by Unicode word
-// boundaries: what Scope.NextWord gives without a platform word breaker.
-func NextWord(text string, offset int, dir int) int {
-	return driver.NextWord(text, offset, dir)
-}
-
 // WordRange returns the UTF-16 range [start, end) of the word at offset in
 // text, by the platform's word breaker (Apple's dictionary tokenizer, which
-// segments Chinese and Japanese into words) or else Unicode word boundaries.
+// segments Chinese and Japanese into words) or else Unicode word boundaries,
+// which a nil Scope uses.
 func (cx *Scope) WordRange(text string, offset int) (start, end int) {
 	if wb, ok := cx.wordBreaker(); ok {
 		return wb.WordRange(text, offset)

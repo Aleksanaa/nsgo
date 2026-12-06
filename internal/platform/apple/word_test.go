@@ -86,4 +86,12 @@ func TestWordRangeAppleTokenizer(t *testing.T) {
 	if got := NextWord(mixed, 6, -1); got != 2 {
 		t.Errorf("NextWord(%q, 6, -1) = %d, want 2", mixed, got)
 	}
+
+	// NextWord stops at each emoji, as AppKit does.
+	if got := NextWord("a😀b", 1, 1); got != 3 {
+		t.Errorf("NextWord(%q, 1, +1) = %d, want 3", "a😀b", got)
+	}
+	if got := NextWord("hello 😀🎉", 10, -1); got != 8 {
+		t.Errorf("NextWord(%q, 10, -1) = %d, want 8", "hello 😀🎉", got)
+	}
 }

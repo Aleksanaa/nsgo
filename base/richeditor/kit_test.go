@@ -258,6 +258,10 @@ func TestMoves(t *testing.T) {
 		t.Fatalf("back: %d", got)
 	}
 	s.MoveWord(1, false)
+	if got := s.State().Selection.Head(); got != 4 {
+		t.Fatalf("to the emoji's end: %d", got)
+	}
+	s.MoveWord(1, false)
 	if got := s.State().Selection.Head(); got != 9 {
 		t.Fatalf("word: %d", got)
 	}

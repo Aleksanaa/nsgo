@@ -519,7 +519,7 @@ func (v *Session) MoveWord(dir int, extend bool) {
 		return
 	}
 	text, atoms := wordText(parent)
-	nextWord := core.NextWord
+	nextWord := (*core.Scope)(nil).NextWord
 	if h := v.view(); h != nil && h.nextWord != nil {
 		nextWord = h.nextWord
 	}
