@@ -316,16 +316,16 @@ func TestSidebarShellInset(t *testing.T) {
 	}
 }
 
-// TestSidebarShellTitleSlides slides the content's title with the
-// content, as the inset card's window controls and title bar follow it a
-// frame at a time, until it meets the toggle, where it stays, both ways:
-// the slide is laid out each frame, as the platform's layout animation
-// would cut short, the title jumping to its place.
+// TestSidebarShellTitleSlides slides the inset variant's title with the
+// content, as the card's window controls and title bar follow it a frame
+// at a time, until it meets the toggle, where it stays, both ways: the
+// slide is laid out each frame, as the platform's layout animation would
+// cut short, the title jumping to its place.
 func TestSidebarShellTitleSlides(t *testing.T) {
 	for _, c := range []struct {
 		e core.Environment
 		v SidebarShellVariant
-	}{{windowEnv, SidebarShellPlain}, {desktopEnv, SidebarShellPlain}, {windowEnv, SidebarShellInset}, {desktopEnv, SidebarShellInset}} {
+	}{{windowEnv, SidebarShellInset}, {desktopEnv, SidebarShellInset}} {
 		e := c.e
 		app, _ := shell(t, e, func(cx *core.Scope) core.Node {
 			o := core.NewSignal(cx, true)
@@ -378,6 +378,54 @@ func TestSidebarShellTitleSlides(t *testing.T) {
 		}
 		if got := title(); got != stop {
 			t.Fatalf("variant %d, title bar %v: title at %v once hidden again, want %v", c.v, e.TitleBar, got, stop)
+		}
+	}
+}
+
+// TestSidebarShellTitleGlides lets the platform glide the plain
+// variant's title between the content's start and its place after the
+// toggle, both ways: where it shows moves on every frame, and never over
+// the toggle.
+func TestSidebarShellTitleGlides(t *testing.T) {
+	for _, e := range []core.Environment{windowEnv, desktopEnv} {
+		var o *core.Signal[bool]
+		app, _ := shell(t, e, func(cx *core.Scope) core.Node {
+			o = core.NewSignal(cx, true)
+			return SidebarShell{TestID: "shell", ToggleLabel: "Toggle sidebar",
+				Open: o.Get, OnOpenChange: o.Set, Width: func() core.Points { return 240 },
+				Header:  []core.Node{core.Text{Content: "Inbox", TestID: "title"}},
+				Content: []core.Node{core.Text{Content: "Body"}}}
+		})
+		shown := func(selector string) core.Points {
+			top := app.Find("shell")
+			var out core.Points
+			for v := app.Find(selector); v != nil && v != top; v = v.Parent {
+				out += v.ShownFrame.Origin.X
+			}
+			return out
+		}
+		toggle := app.Find("role:button Toggle sidebar")
+		clear := shown("role:button Toggle sidebar") + toggle.Frame.Size.Width
+		open := shown("title")
+		for _, opening := range []bool{false, true} {
+			// Pressing would wait for the slide to rest.
+			app.Post(func() { o.Set(opening) })
+			from := shown("title")
+			for i := range 13 {
+				app.Advance(sidebarSlide / 13)
+				got := shown("title")
+				if got < clear {
+					t.Fatalf("title bar %v, opening %v, frame %d: title at %v, over the toggle ending at %v", e.TitleBar, opening, i, got, clear)
+				}
+				if i < 12 && got == from {
+					t.Fatalf("title bar %v, opening %v, frame %d: title stayed at %v", e.TitleBar, opening, i, got)
+				}
+				from = got
+			}
+			app.Advance(time.Second)
+		}
+		if got := shown("title"); got != open {
+			t.Fatalf("title bar %v: title at %v once shown again, want %v", e.TitleBar, got, open)
 		}
 	}
 }

@@ -1,3 +1,3 @@
 ### Changed
 
-- Animate `SidebarShellPlain` sidebar expand/collapse with a single layout under `AnimateLayout` so the platform plays the slide smoothly without re-laying out the content pane on every display frame (#3254 by @iFwu).
+- Let the platform play the plain `SidebarShell`'s slide, laying the content out once per toggle instead of every frame, its title gliding to its place after the toggle (#3254 by @iFwu).

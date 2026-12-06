@@ -44,8 +44,10 @@ const (
 // header: the sidebar's toggle stays after the window controls, the
 // app's SidebarActions end the sidebar's header, and its Header and
 // Actions are the content's. Hiding the sidebar slides the content over
-// it, the sidebar keeping its width, and the content's header with it
-// until it meets the toggle, where it stays; its edge is a handle the user drags
+// it, the sidebar keeping its width, and the content's title to its place
+// after the toggle: in the plain variant the platform plays the slide, the
+// title gliding there; in the inset one the title moves with the content
+// until it meets the toggle, where it stays. Its edge is a handle the user drags
 // to resize it and double-clicks to restore DefaultWidth. SidebarFooter
 // is a bar at the sidebar's bottom, with no line above it.
 //
@@ -217,8 +219,9 @@ func (s SidebarShell) Render(cx *core.Scope) core.Node {
 	}
 	var content core.Node = core.View{TestID: "content", Style: FillRest.Merge(core.Style{Overflow: core.Hidden}), StyleFunc: Filled(colors.Background), Children: []core.Node{
 		shellHeader(cx, "content-header", func() core.Points {
-			// The title slides with the content until it meets the toggle,
-			// where it stays.
+			// The title keeps clear of the toggle: a display frame at a time
+			// in the inset variant, moving with the content until it meets
+			// the toggle; in the plain one the platform glides it there.
 			return max(reserve()-(2*margin()+width()*reveal()), 0)
 		}, true, headerFill, append(append(head, s.Actions...), s.rightToggle()...)),
 		// The content keeps clear of the right inset unless the right panel is open there, and of the left while the sidebar is closed.
