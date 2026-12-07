@@ -443,8 +443,7 @@ func statusFromError(err error) Status {
 	if err == nil {
 		return StatusOK
 	}
-	var se *StatusError
-	if errors.As(err, &se) {
+	if se, ok := errors.AsType[*StatusError](err); ok {
 		return se.Status
 	}
 	switch {

@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base/terminal/internal/vt"
@@ -289,9 +290,9 @@ func (t *Terminal) jumpCommandMark(dir int) bool {
 	if t.marks.hasAux {
 		marks := t.syncMarks()
 		if dir < 0 {
-			for i := len(marks) - 1; i >= 0; i-- {
-				if marks[i].Row < offset {
-					t.term.ScrollToRow(marks[i].Row)
+			for _, mark := range slices.Backward(marks) {
+				if mark.Row < offset {
+					t.term.ScrollToRow(mark.Row)
 					moved = true
 					break
 				}

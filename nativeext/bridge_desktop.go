@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"unsafe"
@@ -652,8 +653,7 @@ func (e *Extension) drainTasksAndResources(drainStatus Status) {
 
 	// Drain resources in LIFO order.
 	res := make([]*resourceEntry, 0, len(e.resources))
-	for i := len(e.resourceOrder) - 1; i >= 0; i-- {
-		h := e.resourceOrder[i]
+	for _, h := range slices.Backward(e.resourceOrder) {
 		if r, ok := e.resources[h]; ok {
 			res = append(res, r)
 			delete(e.resources, h)

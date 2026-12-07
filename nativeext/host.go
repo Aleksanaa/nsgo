@@ -474,8 +474,8 @@ func (h *Host) shutdown(drainStatus Status) error {
 	h.mu.Unlock()
 
 	var errs []error
-	for i := len(exts) - 1; i >= 0; i-- {
-		if err := exts[i].closeWithStatus(drainStatus); err != nil {
+	for _, ext := range slices.Backward(exts) {
+		if err := ext.closeWithStatus(drainStatus); err != nil {
 			errs = append(errs, err)
 		}
 	}
