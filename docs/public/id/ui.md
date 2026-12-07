@@ -13,15 +13,15 @@ Komponen punya satu ukuran, bentuk, dan tampilan di setiap perangkat. `ui.SetAda
 
 ```go
 func Root(cx *core.Scope) core.Node {
-	ui.SetAdapt(cx, ui.Adapt{Touch: ui.AdaptAuto, Compact: ui.AdaptAuto, System: true})
+	ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactAuto, System: ui.SystemAuto})
 	// ...
 }
 ```
 
-- `Touch` membuat tombol setinggi 40, 44, dan 48 poin, field setinggi tombol bawaan, dan baris formulir minimal 48 poin. `ui.AdaptAuto` menerapkannya di layar sentuh, di browser ponsel juga.
-- `Compact` membuka dialog, menu, dan pemilih sebagai sheet dari bawah. `ui.AdaptAuto` menerapkannya selama jendela lebih sempit dari 600 poin.
-- `System` menampilkan switch milik platform di macOS, iOS, dan Android.
-- `ui.AdaptOn` menerapkan satu cara di setiap perangkat. `SetAdapt` yang lebih dalam berlaku untuk subtree-nya; untuk mengubah satu cara, ubah `ui.AdaptOf(cx)`.
+- `Touch` membuat tombol setinggi 40, 44, dan 48 poin, field setinggi tombol bawaan, dan baris formulir minimal 48 poin. `ui.TouchAuto` menerapkannya di layar sentuh, di browser ponsel juga.
+- `Compact` membuka dialog, menu, dan pemilih sebagai sheet dari bawah. `ui.CompactAuto` menerapkannya selama jendela lebih sempit dari 600 poin.
+- `System` menampilkan switch milik platform. `ui.SystemAuto` menerapkannya di macOS dan iOS; `ui.SystemOn` menambahkan Android.
+- Tiap cara mati sampai diatur; `ui.TouchOn` dan `ui.CompactOn` menerapkannya di setiap perangkat. `SetAdapt` yang lebih dalam berlaku untuk subtree-nya; untuk mengubah satu cara, ubah `ui.AdaptOf(cx)`.
 
 ## Aksi
 

@@ -24,7 +24,7 @@ Per una scelta in un modulo usa una [casella di controllo](checkbox.md); per una
 
 ## L'interruttore di sistema
 
-[`ui.SetAdapt`](../ui.md) con `System: true` usa l'interruttore della piattaforma su macOS, iOS e Android, e l'aspetto predefinito altrove.
+[`ui.SetAdapt`](../ui.md) con `System: ui.SystemAuto` usa l'interruttore della piattaforma su macOS e iOS, e con `ui.SystemOn` anche su Android; altrove mantiene l'aspetto predefinito.
 
 ## Accessibilità
 

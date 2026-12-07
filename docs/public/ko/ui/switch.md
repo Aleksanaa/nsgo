@@ -24,7 +24,7 @@ ui.Switch{Checked: sync.Get, OnChange: sync.Set, Label: "Sync automatically", Si
 
 ## 시스템 스위치
 
-[`ui.SetAdapt`](../ui.md)에서 `System: true`로 하면 macOS, iOS, Android에서 플랫폼 자체 스위치를 쓰고, 다른 곳에서는 기본 외형입니다.
+[`ui.SetAdapt`](../ui.md)에서 `System: ui.SystemAuto`로 하면 macOS와 iOS에서, `ui.SystemOn`으로 하면 Android에서도 플랫폼 자체 스위치를 쓰고, 다른 곳에서는 기본 외형을 유지합니다.
 
 ## 접근성
 

@@ -33,11 +33,20 @@ func adaptEnvs() []adaptEnv {
 	}
 }
 
-// eachMode runs fn for every AdaptMode on every device, with whether the
-// device takes touches and whether its window is narrower than
-// CompactWidth.
-func eachMode(t *testing.T, fn func(t *testing.T, e core.Environment, m AdaptMode, touch, narrow bool)) {
-	for _, m := range []AdaptMode{AdaptOff, AdaptAuto, AdaptOn} {
+// mode is one of a way's three modes, off, automatic and on, whichever
+// way: TouchMode, CompactMode or SystemMode.
+type mode uint8
+
+const (
+	off mode = iota
+	auto
+	on
+)
+
+// eachMode runs fn for every mode on every device, with whether the device
+// takes touches and whether its window is narrower than CompactWidth.
+func eachMode(t *testing.T, fn func(t *testing.T, e core.Environment, m mode, touch, narrow bool)) {
+	for _, m := range []mode{off, auto, on} {
 		for _, d := range adaptEnvs() {
 			// size gives every idiom but the desktop a phone's window.
 			narrow := d.env.Idiom != core.IdiomDesktop
@@ -53,8 +62,8 @@ func eachMode(t *testing.T, fn func(t *testing.T, e core.Environment, m AdaptMod
 // app's heights left alone.
 func TestAdaptTouch(t *testing.T) {
 	headless(t)
-	eachMode(t, func(t *testing.T, e core.Environment, m AdaptMode, device, _ bool) {
-		touch := m == AdaptOn || m == AdaptAuto && device
+	eachMode(t, func(t *testing.T, e core.Environment, m mode, device, _ bool) {
+		touch := m == on || m == auto && device
 		large, field, cell, row := core.Points(32), ButtonHeight, core.Points(36), core.Points(40)
 		if touch {
 			large, field, cell, row = 48, 44, 44, 48
@@ -62,7 +71,7 @@ func TestAdaptTouch(t *testing.T) {
 		pressed := 0
 		completed := ""
 		app, _ := start(t, e, func(cx *core.Scope) core.Node {
-			SetAdapt(cx, Adapt{Touch: m})
+			SetAdapt(cx, Adapt{Touch: TouchMode(m)})
 			return core.View{TestID: "column", Style: core.Style{Width: core.Pt(320), AlignItems: core.AlignStart, Gap: 8}, Children: []core.Node{
 				Button{Text: "Action", Size: SizeLarge, Style: core.Style{Width: core.Pct(100)}, TestID: "button", OnPress: func() { pressed++ }},
 				core.View{Style: core.Style{Direction: core.Row, Width: core.Pct(100), AlignItems: core.AlignStart, Gap: 8}, Children: []core.Node{
@@ -145,11 +154,11 @@ func TestAdaptTouch(t *testing.T) {
 // fixed width, and menus and dropdowns as sheets of taller rows.
 func TestAdaptCompact(t *testing.T) {
 	headless(t)
-	eachMode(t, func(t *testing.T, e core.Environment, m AdaptMode, _, narrow bool) {
-		touch := m == AdaptOn || m == AdaptAuto && narrow
+	eachMode(t, func(t *testing.T, e core.Environment, m mode, _, narrow bool) {
+		touch := m == on || m == auto && narrow
 		open := func(content func(cx *core.Scope) core.Node) *nsgotest.App {
 			app, _ := start(t, e, func(cx *core.Scope) core.Node {
-				SetAdapt(cx, Adapt{Compact: m})
+				SetAdapt(cx, Adapt{Compact: CompactMode(m)})
 				return content(cx)
 			})
 			return app
@@ -233,12 +242,12 @@ func inSheet(v *nsgotest.View) bool {
 }
 
 // TestAdaptCompactFollowsTheWindow takes a small window's forms as a
-// desktop's window narrows past CompactWidth under AdaptAuto, and leaves
+// desktop's window narrows past CompactWidth under CompactAuto, and leaves
 // them as it widens again.
 func TestAdaptCompactFollowsTheWindow(t *testing.T) {
 	headless(t)
 	app, _ := start(t, desktopEnv, func(cx *core.Scope) core.Node {
-		SetAdapt(cx, Adapt{Compact: AdaptAuto})
+		SetAdapt(cx, Adapt{Compact: CompactAuto})
 		return Select[string]{TestID: "fruit", Label: "Fruit", Options: fruitOptions()}
 	})
 	rowOf := func() core.Points {
@@ -259,25 +268,28 @@ func TestAdaptCompactFollowsTheWindow(t *testing.T) {
 	}
 }
 
-// TestAdaptSystem shows the platform's switch under Adapt.System where it
-// has one, and ui's own elsewhere and without it.
+// TestAdaptSystem shows the platform's switch as Adapt.System says: never
+// with SystemOff, on Apple's platforms with SystemAuto, and wherever the
+// platform has one with SystemOn; ui's own elsewhere.
 func TestAdaptSystem(t *testing.T) {
 	headless(t)
 	for _, c := range []struct {
-		os     core.OS
-		idiom  core.Idiom
-		native bool
+		os    core.OS
+		idiom core.Idiom
+		// native is whether SystemAuto and SystemOn show the platform's.
+		auto, on bool
 	}{
-		{core.OSMacOS, core.IdiomDesktop, true}, {core.OSIOS, core.IdiomPhone, true}, {core.OSAndroid, core.IdiomPhone, true},
-		{core.OSWindows, core.IdiomDesktop, false}, {core.OSLinux, core.IdiomDesktop, false}, {core.OSWeb, core.IdiomDesktop, false},
+		{core.OSMacOS, core.IdiomDesktop, true, true}, {core.OSIOS, core.IdiomPhone, true, true}, {core.OSIOS, core.IdiomWatch, false, false},
+		{core.OSAndroid, core.IdiomPhone, false, true},
+		{core.OSWindows, core.IdiomDesktop, false, false}, {core.OSLinux, core.IdiomDesktop, false, false}, {core.OSWeb, core.IdiomDesktop, false, false},
 	} {
-		for _, system := range []bool{false, true} {
+		for m, want := range map[SystemMode]bool{SystemOff: false, SystemAuto: c.auto, SystemOn: c.on} {
 			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-				SetAdapt(cx, Adapt{System: system})
+				SetAdapt(cx, Adapt{System: m})
 				return Switch{Checked: func() bool { return true }, Label: "Wi-Fi"}
 			}, nsgotest.Environment(core.Environment{OS: c.os, Idiom: c.idiom}))
-			if native := app.FindMounted("label:Wi-Fi").Component != ""; native != (system && c.native) {
-				t.Errorf("%v with System %v: native %v, want %v", c.os, system, native, system && c.native)
+			if native := app.FindMounted("label:Wi-Fi").Component != ""; native != want {
+				t.Errorf("%v %v with System %d: native %v, want %v", c.os, c.idiom, m, native, want)
 			}
 		}
 	}
@@ -303,19 +315,19 @@ func TestAdaptDefaultAndNesting(t *testing.T) {
 	}
 
 	app = nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		SetAdapt(cx, Adapt{Touch: AdaptOn, Compact: AdaptOn})
+		SetAdapt(cx, Adapt{Touch: TouchOn, Compact: CompactOn})
 		return core.View{Style: core.Style{AlignItems: core.AlignStart}, Children: []core.Node{
 			Button{Text: "Before", TestID: "before"},
 			core.Func(func(cx *core.Scope) core.Node {
 				a := AdaptOf(cx)
-				a.Touch = AdaptOff
+				a.Touch = TouchOff
 				SetAdapt(cx, a)
 				return core.View{Style: core.Style{AlignItems: core.AlignStart}, Children: []core.Node{
 					Button{Text: "Inner", TestID: "inner"},
 					Input{Label: "Inner field", TestID: "inner-field"},
 					Dialog{Open: func() bool { return true }, Title: "Inner dialog"},
 					core.Func(func(cx *core.Scope) core.Node {
-						SetAdapt(cx, Adapt{Touch: AdaptAuto})
+						SetAdapt(cx, Adapt{Touch: TouchAuto})
 						return Button{Text: "Innermost", TestID: "innermost"}
 					}),
 				}}

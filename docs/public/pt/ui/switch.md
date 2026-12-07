@@ -24,7 +24,7 @@ Para uma escolha em um formulário, use uma [caixa de seleção](checkbox.md); p
 
 ## O switch do sistema
 
-[`ui.SetAdapt`](../ui.md) com `System: true` usa o switch da própria plataforma no macOS, iOS e Android, e a aparência padrão nos demais.
+[`ui.SetAdapt`](../ui.md) com `System: ui.SystemAuto` usa o switch da própria plataforma no macOS e iOS, e com `ui.SystemOn` também no Android; nos demais mantém a aparência padrão.
 
 ## Acessibilidade
 

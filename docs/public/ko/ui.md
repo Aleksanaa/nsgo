@@ -13,15 +13,15 @@ order: 40
 
 ```go
 func Root(cx *core.Scope) core.Node {
-	ui.SetAdapt(cx, ui.Adapt{Touch: ui.AdaptAuto, Compact: ui.AdaptAuto, System: true})
+	ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactAuto, System: ui.SystemAuto})
 	// ...
 }
 ```
 
-- `Touch`는 버튼 높이를 40, 44, 48포인트, 필드를 기본 버튼과 같은 높이, 폼 행을 48포인트 이상으로 만듭니다. `ui.AdaptAuto`는 터치스크린에서, 휴대폰 브라우저에서도 적용합니다.
-- `Compact`는 대화상자, 메뉴, 피커를 아래에서 올라오는 시트로 엽니다. `ui.AdaptAuto`는 창 너비가 600포인트보다 좁은 동안 적용합니다.
-- `System`은 macOS, iOS, Android에서 플랫폼 자체 스위치를 보여 줍니다.
-- `ui.AdaptOn`은 모든 기기에서 적용합니다. 더 깊은 `SetAdapt`는 자신의 하위 트리에만 적용되며, 한 방식만 바꾸려면 `ui.AdaptOf(cx)`를 바꿉니다.
+- `Touch`는 버튼 높이를 40, 44, 48포인트, 필드를 기본 버튼과 같은 높이, 폼 행을 48포인트 이상으로 만듭니다. `ui.TouchAuto`는 터치스크린에서, 휴대폰 브라우저에서도 적용합니다.
+- `Compact`는 대화상자, 메뉴, 피커를 아래에서 올라오는 시트로 엽니다. `ui.CompactAuto`는 창 너비가 600포인트보다 좁은 동안 적용합니다.
+- `System`은 플랫폼 자체 스위치를 보여 줍니다. `ui.SystemAuto`는 macOS와 iOS에서, `ui.SystemOn`은 Android에서도 적용합니다.
+- 각 방식은 설정하지 않으면 꺼져 있습니다. `ui.TouchOn`과 `ui.CompactOn`은 모든 기기에서 적용합니다. 더 깊은 `SetAdapt`는 자신의 하위 트리에만 적용되며, 한 방식만 바꾸려면 `ui.AdaptOf(cx)`를 바꿉니다.
 
 ## 동작
 

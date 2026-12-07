@@ -52,15 +52,15 @@ func (g *gallery) settingsCategories(cx *core.Scope) []ui.SettingsCategory {
 		}}}, {ID: "adapt", Title: locales.Adapt(cx), Items: []ui.SettingsItem{{
 			ID: "adapt-touch", Title: locales.AdaptTouch(cx), Description: locales.SettingsAdaptTouchDetail(cx),
 			Keywords: []string{"adapt", "touch", "mobile", "phone", "size", "button"},
-			Control:  g.adaptModeSelect(cx, "adapt-touch", locales.AdaptTouch(cx), func(a *ui.Adapt) *ui.AdaptMode { return &a.Touch }),
+			Control:  adaptSelect(cx, g, "adapt-touch", locales.AdaptTouch(cx), func(a *ui.Adapt) *ui.TouchMode { return &a.Touch }),
 		}, {
 			ID: "adapt-compact", Title: locales.AdaptCompact(cx), Description: locales.SettingsAdaptCompactDetail(cx),
 			Keywords: []string{"adapt", "compact", "small", "window", "sheet", "dialog", "menu"},
-			Control:  g.adaptModeSelect(cx, "adapt-compact", locales.AdaptCompact(cx), func(a *ui.Adapt) *ui.AdaptMode { return &a.Compact }),
+			Control:  adaptSelect(cx, g, "adapt-compact", locales.AdaptCompact(cx), func(a *ui.Adapt) *ui.CompactMode { return &a.Compact }),
 		}, {
 			ID: "adapt-system", Title: locales.AdaptSystem(cx), Description: locales.SettingsAdaptSystemDetail(cx),
 			Keywords: []string{"adapt", "system", "native", "switch"},
-			Control:  g.adaptSystemSwitch(cx),
+			Control:  adaptSelect(cx, g, "adapt-system", locales.AdaptSystem(cx), func(a *ui.Adapt) *ui.SystemMode { return &a.System }),
 		}}}}}}
 	return append(categories, ui.SettingsCategory{ID: "help", Title: locales.SettingsHelp(cx), Icon: lucide.CircleQuestionMark,
 		Groups: []ui.SettingsGroup{{ID: "stats", Title: locales.SettingsStats(cx), Items: []ui.SettingsItem{{
@@ -189,66 +189,54 @@ const (
 	adaptSystemKey  = "adapt-system"
 )
 
-// adaptModes are the AdaptModes as kept in the storage.
-var adaptModes = map[ui.AdaptMode]string{ui.AdaptAuto: "auto", ui.AdaptOn: "on"}
+// mode is a way's mode as kept in the storage: "" off, "auto" or "on",
+// whichever way's.
+func mode[M ~uint8](m M) string { return [...]string{"", "auto", "on"}[m] }
+
+// modeOf is the mode kept as v, off for one it does not know.
+func modeOf[M ~uint8](v string) M {
+	switch v {
+	case "auto":
+		return 1
+	case "on":
+		return 2
+	}
+	return 0
+}
 
 // rememberedAdapt is how the gallery adapted last time.
 func rememberedAdapt(cx *core.Scope) ui.Adapt {
 	store := cx.Storage()
-	mode := func(key string) ui.AdaptMode {
-		v, _ := store.GetItem(key)
-		for m, s := range adaptModes {
-			if s == v {
-				return m
-			}
-		}
-		return ui.AdaptOff
-	}
-	system, _ := store.GetItem(adaptSystemKey)
-	return ui.Adapt{Touch: mode(adaptTouchKey), Compact: mode(adaptCompactKey), System: system == "on"}
+	get := func(key string) string { v, _ := store.GetItem(key); return v }
+	return ui.Adapt{Touch: modeOf[ui.TouchMode](get(adaptTouchKey)), Compact: modeOf[ui.CompactMode](get(adaptCompactKey)),
+		System: modeOf[ui.SystemMode](get(adaptSystemKey))}
 }
 
 // setAdapt builds the gallery again adapting as a says, and keeps it.
 func (g *gallery) setAdapt(cx *core.Scope, a ui.Adapt) {
 	store := cx.Storage()
-	keep := func(key, v string) {
+	for key, v := range map[string]string{adaptTouchKey: mode(a.Touch), adaptCompactKey: mode(a.Compact), adaptSystemKey: mode(a.System)} {
 		if v == "" {
 			store.RemoveItem(key)
 		} else {
 			store.SetItem(key, v)
 		}
 	}
-	keep(adaptTouchKey, adaptModes[a.Touch])
-	keep(adaptCompactKey, adaptModes[a.Compact])
-	system := ""
-	if a.System {
-		system = "on"
-	}
-	keep(adaptSystemKey, system)
 	g.adapt.Set(a)
 }
 
-// adaptModeSelect chooses when one way of adapting, which way picks out of
-// a ui.Adapt, applies.
-func (g *gallery) adaptModeSelect(cx *core.Scope, id, label string, way func(*ui.Adapt) *ui.AdaptMode) core.Node {
-	return ui.Select[ui.AdaptMode]{Options: []ui.Option[ui.AdaptMode]{
-		{Value: ui.AdaptOff, Label: locales.AdaptOff(cx)},
-		{Value: ui.AdaptAuto, Label: locales.AdaptAuto(cx)},
-		{Value: ui.AdaptOn, Label: locales.AdaptOn(cx)},
-	}, Value: func() ui.AdaptMode { a := g.adapt.Get(); return *way(&a) }, OnChange: func(m ui.AdaptMode) {
+// adaptSelect chooses whether one way of adapting, which way picks out of
+// a ui.Adapt, is off, automatic or on.
+func adaptSelect[M ~uint8](cx *core.Scope, g *gallery, id, label string, way func(*ui.Adapt) *M) core.Node {
+	return ui.Select[M]{Options: []ui.Option[M]{
+		{Value: 0, Label: locales.AdaptOff(cx)},
+		{Value: 1, Label: locales.AdaptAuto(cx)},
+		{Value: 2, Label: locales.AdaptOn(cx)},
+	}, Value: func() M { a := g.adapt.Get(); return *way(&a) }, OnChange: func(m M) {
 		a := g.adapt.Get()
 		*way(&a) = m
 		g.setAdapt(cx, a)
 	}, Label: label, TestID: id, Style: core.Style{Width: core.Pt(140)}}
-}
-
-// adaptSystemSwitch turns the platform's own controls on or off.
-func (g *gallery) adaptSystemSwitch(cx *core.Scope) core.Node {
-	return ui.Switch{Checked: func() bool { return g.adapt.Get().System }, OnChange: func(on bool) {
-		a := g.adapt.Get()
-		a.System = on
-		g.setAdapt(cx, a)
-	}, Label: locales.AdaptSystem(cx), TestID: "adapt-system"}
 }
 
 // languageNames are the catalogs' languages named in themselves, for the

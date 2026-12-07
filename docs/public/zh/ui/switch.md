@@ -24,7 +24,7 @@ ui.Switch{Checked: sync.Get, OnChange: sync.Set, Label: "自动同步", Size: ui
 
 ## 系统开关
 
-[`ui.SetAdapt`](../ui.md) 设 `System: true` 时，在 macOS、iOS 和 Android 上使用平台自己的开关，其他平台使用默认外观。
+[`ui.SetAdapt`](../ui.md) 设 `System: ui.SystemAuto` 时在 macOS 和 iOS 上使用平台自己的开关，设 `ui.SystemOn` 时 Android 也使用；其他平台保持默认外观。
 
 ## 无障碍
 

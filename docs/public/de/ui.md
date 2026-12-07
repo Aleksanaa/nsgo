@@ -13,15 +13,15 @@ Komponenten haben auf jedem Gerät dieselbe Größe, Form und Optik. `ui.SetAdap
 
 ```go
 func Root(cx *core.Scope) core.Node {
-	ui.SetAdapt(cx, ui.Adapt{Touch: ui.AdaptAuto, Compact: ui.AdaptAuto, System: true})
+	ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactAuto, System: ui.SystemAuto})
 	// ...
 }
 ```
 
-- `Touch` macht Buttons 40, 44 und 48 Punkte hoch, Felder so hoch wie einen Standard-Button und Formularzeilen mindestens 48 Punkte hoch. `ui.AdaptAuto` wendet es auf Touchscreens an, auch im Browser eines Smartphones.
-- `Compact` öffnet Dialoge, Menüs und Picker als Sheets von unten. `ui.AdaptAuto` wendet es an, solange das Fenster schmaler als 600 Punkte ist.
-- `System` zeigt auf macOS, iOS und Android den eigenen Schalter der Plattform.
-- `ui.AdaptOn` wendet eine Art auf jedem Gerät an. Ein tieferes `SetAdapt` gilt für seinen Teilbaum; um eine Art zu ändern, ändert man `ui.AdaptOf(cx)`.
+- `Touch` macht Buttons 40, 44 und 48 Punkte hoch, Felder so hoch wie einen Standard-Button und Formularzeilen mindestens 48 Punkte hoch. `ui.TouchAuto` wendet es auf Touchscreens an, auch im Browser eines Smartphones.
+- `Compact` öffnet Dialoge, Menüs und Picker als Sheets von unten. `ui.CompactAuto` wendet es an, solange das Fenster schmaler als 600 Punkte ist.
+- `System` zeigt den eigenen Schalter der Plattform. `ui.SystemAuto` wendet es auf macOS und iOS an; `ui.SystemOn` nimmt Android hinzu.
+- Jede Art ist aus, bis sie gesetzt wird; `ui.TouchOn` und `ui.CompactOn` wenden sie auf jedem Gerät an. Ein tieferes `SetAdapt` gilt für seinen Teilbaum; um eine Art zu ändern, ändert man `ui.AdaptOf(cx)`.
 
 ## Aktionen
 

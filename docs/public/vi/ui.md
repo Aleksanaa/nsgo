@@ -13,15 +13,15 @@ Thành phần có cùng kích thước, dạng và diện mạo trên mọi thi�
 
 ```go
 func Root(cx *core.Scope) core.Node {
-	ui.SetAdapt(cx, ui.Adapt{Touch: ui.AdaptAuto, Compact: ui.AdaptAuto, System: true})
+	ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactAuto, System: ui.SystemAuto})
 	// ...
 }
 ```
 
-- `Touch` làm nút cao 40, 44 và 48 điểm, trường nhập cao bằng nút mặc định và hàng biểu mẫu cao ít nhất 48 điểm. `ui.AdaptAuto` áp dụng trên màn hình cảm ứng, cả trong trình duyệt điện thoại.
-- `Compact` mở hộp thoại, menu và bộ chọn dạng sheet từ dưới lên. `ui.AdaptAuto` áp dụng khi cửa sổ hẹp hơn 600 điểm.
-- `System` hiển thị công tắc của chính nền tảng trên macOS, iOS và Android.
-- `ui.AdaptOn` áp dụng một cách trên mọi thiết bị. `SetAdapt` sâu hơn áp dụng cho cây con của nó; để đổi một cách, hãy đổi `ui.AdaptOf(cx)`.
+- `Touch` làm nút cao 40, 44 và 48 điểm, trường nhập cao bằng nút mặc định và hàng biểu mẫu cao ít nhất 48 điểm. `ui.TouchAuto` áp dụng trên màn hình cảm ứng, cả trong trình duyệt điện thoại.
+- `Compact` mở hộp thoại, menu và bộ chọn dạng sheet từ dưới lên. `ui.CompactAuto` áp dụng khi cửa sổ hẹp hơn 600 điểm.
+- `System` hiển thị công tắc của chính nền tảng. `ui.SystemAuto` áp dụng trên macOS và iOS; `ui.SystemOn` thêm Android.
+- Mỗi cách đều tắt cho đến khi được đặt; `ui.TouchOn` và `ui.CompactOn` áp dụng trên mọi thiết bị. `SetAdapt` sâu hơn áp dụng cho cây con của nó; để đổi một cách, hãy đổi `ui.AdaptOf(cx)`.
 
 ## Hành động
 

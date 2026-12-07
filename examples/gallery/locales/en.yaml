@@ -38,7 +38,7 @@ settingsAdaptTouchDetail: Buttons, fields and rows large enough for a finger. Au
 adaptCompact: Small window forms
 settingsAdaptCompactDetail: Dialogs, menus and pickers as sheets from the bottom. Automatic in windows narrower than 600 points.
 adaptSystem: System controls
-settingsAdaptSystemDetail: The platform's own switch on macOS, iOS and Android.
+settingsAdaptSystemDetail: The platform's own switch. Automatic on macOS and iOS; On adds Android.
 settingsThemeDetail: Whether the gallery shows light or dark, or follows the system.
 theme: Theme
 themeSystem: System

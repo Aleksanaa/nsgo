@@ -13,15 +13,15 @@ Components show one size, form and look on every device. `ui.SetAdapt` at the ro
 
 ```go
 func Root(cx *core.Scope) core.Node {
-	ui.SetAdapt(cx, ui.Adapt{Touch: ui.AdaptAuto, Compact: ui.AdaptAuto, System: true})
+	ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactAuto, System: ui.SystemAuto})
 	// ...
 }
 ```
 
-- `Touch` makes buttons 40, 44 and 48 points tall, fields as tall as a default button and form rows at least 48 points. `ui.AdaptAuto` applies it on touch screens, in a phone's browser too.
-- `Compact` opens dialogs, menus and pickers as sheets from the bottom. `ui.AdaptAuto` applies it while the window is narrower than 600 points.
-- `System` shows the platform's own switch on macOS, iOS and Android.
-- `ui.AdaptOn` applies a way on every device. A deeper `SetAdapt` sets its own subtree's; change `ui.AdaptOf(cx)` to change one way.
+- `Touch` makes buttons 40, 44 and 48 points tall, fields as tall as a default button and form rows at least 48 points. `ui.TouchAuto` applies it on touch screens, in a phone's browser too.
+- `Compact` opens dialogs, menus and pickers as sheets from the bottom. `ui.CompactAuto` applies it while the window is narrower than 600 points.
+- `System` shows the platform's own switch. `ui.SystemAuto` applies it on macOS and iOS; `ui.SystemOn` adds Android.
+- Each way is off unless set; `ui.TouchOn` and `ui.CompactOn` apply it on every device. A deeper `SetAdapt` sets its own subtree's; change `ui.AdaptOf(cx)` to change one way.
 
 ## Actions
 

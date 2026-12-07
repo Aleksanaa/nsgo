@@ -18,7 +18,7 @@ func main() { nsgo.Run(Root) }
 // Root is the app's to-do list.
 func Root(cx *core.Scope) core.Node {
 	// Touch screens get controls sized for a finger, and small windows menus and dialogs as sheets.
-	ui.SetAdapt(cx, ui.Adapt{Touch: ui.AdaptAuto, Compact: ui.AdaptAuto})
+	ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactAuto})
 	draft := core.NewSignal(cx, "")
 	failure := core.NewSignal(cx, "")
 	adding := core.NewSignal(cx, false)

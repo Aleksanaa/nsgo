@@ -13,15 +13,15 @@ Os componentes têm o mesmo tamanho, forma e aparência em todo dispositivo. `ui
 
 ```go
 func Root(cx *core.Scope) core.Node {
-	ui.SetAdapt(cx, ui.Adapt{Touch: ui.AdaptAuto, Compact: ui.AdaptAuto, System: true})
+	ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactAuto, System: ui.SystemAuto})
 	// ...
 }
 ```
 
-- `Touch` deixa os botões com 40, 44 e 48 pontos de altura, os campos da altura de um botão padrão e as linhas de formulário com pelo menos 48 pontos. `ui.AdaptAuto` aplica isso em telas de toque, no navegador do celular também.
-- `Compact` abre diálogos, menus e seletores como sheets vindo de baixo. `ui.AdaptAuto` aplica isso enquanto a janela tem menos de 600 pontos de largura.
-- `System` mostra o switch da própria plataforma no macOS, iOS e Android.
-- `ui.AdaptOn` aplica um modo em todo dispositivo. Um `SetAdapt` mais interno vale para a própria subárvore; para mudar um modo, altere `ui.AdaptOf(cx)`.
+- `Touch` deixa os botões com 40, 44 e 48 pontos de altura, os campos da altura de um botão padrão e as linhas de formulário com pelo menos 48 pontos. `ui.TouchAuto` aplica isso em telas de toque, no navegador do celular também.
+- `Compact` abre diálogos, menus e seletores como sheets vindo de baixo. `ui.CompactAuto` aplica isso enquanto a janela tem menos de 600 pontos de largura.
+- `System` mostra o switch da própria plataforma. `ui.SystemAuto` aplica isso no macOS e iOS; `ui.SystemOn` inclui o Android.
+- Cada modo fica desligado até ser definido; `ui.TouchOn` e `ui.CompactOn` o aplicam em todo dispositivo. Um `SetAdapt` mais interno vale para a própria subárvore; para mudar um modo, altere `ui.AdaptOf(cx)`.
 
 ## Ações
 

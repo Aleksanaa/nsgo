@@ -24,7 +24,7 @@ Pour un choix dans un formulaire, utilisez une [case à cocher](checkbox.md) ; p
 
 ## L'interrupteur du système
 
-[`ui.SetAdapt`](../ui.md) avec `System: true` utilise l'interrupteur propre à la plateforme sur macOS, iOS et Android, et l'apparence par défaut ailleurs.
+[`ui.SetAdapt`](../ui.md) avec `System: ui.SystemAuto` utilise l'interrupteur propre à la plateforme sur macOS et iOS, et avec `ui.SystemOn` aussi sur Android ; ailleurs, il garde l'apparence par défaut.
 
 ## Accessibilité
 

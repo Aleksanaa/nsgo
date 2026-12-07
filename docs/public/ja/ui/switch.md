@@ -24,7 +24,7 @@ ui.Switch{Checked: sync.Get, OnChange: sync.Set, Label: "Sync automatically", Si
 
 ## システムのスイッチ
 
-[`ui.SetAdapt`](../ui.md) で `System: true` にすると、macOS、iOS、Android でプラットフォームのスイッチを使い、ほかでは既定の見た目になります。
+[`ui.SetAdapt`](../ui.md) で `System: ui.SystemAuto` にすると macOS と iOS で、`ui.SystemOn` にすると Android でもプラットフォームのスイッチを使い、ほかでは既定の見た目のままです。
 
 ## アクセシビリティ
 

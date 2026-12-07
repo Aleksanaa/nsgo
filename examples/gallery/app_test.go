@@ -264,12 +264,16 @@ func TestAdaptChosen(t *testing.T) {
 		t.Fatalf("with automatic small window forms a phone's select opens rows %v tall, want a sheet's 44", got)
 	}
 	app.Press("id:adapt-compact-0")
-	app.Press("id:adapt-system")
-	if got, _ := app.Storage().GetItem(adaptSystemKey); got != "on" {
-		t.Fatalf("kept %q for system controls, want on", got)
+	if app.FindMounted("label:Send usage statistics").Component != "" {
+		t.Fatal("by default an iPhone's switch is UISwitch")
 	}
-	if app.FindMounted("id:adapt-system").Component == "" {
-		t.Fatal("with system controls an iPhone's switch is not UISwitch")
+	app.Press("id:adapt-system")
+	app.Press("id:adapt-system-1")
+	if got, _ := app.Storage().GetItem(adaptSystemKey); got != "auto" {
+		t.Fatalf("kept %q for system controls, want auto", got)
+	}
+	if app.FindMounted("label:Send usage statistics").Component == "" {
+		t.Fatal("with automatic system controls an iPhone's switch is not UISwitch")
 	}
 
 	app = startDesktop(t, nsgotest.Storage(map[string]string{adaptTouchKey: "on", adaptCompactKey: "on"}))
@@ -980,7 +984,8 @@ func TestMedia(t *testing.T) {
 }
 
 // TestSystemSwitch shows the platform's switch in the Switch playground
-// and turns it off, with the platform's input on macOS and iOS.
+// with its System knob on Auto (ui.SystemAuto) and turns it off, with the
+// platform's input on macOS and iOS.
 func TestSystemSwitch(t *testing.T) {
 	var app *nsgotest.App
 	switch nsgotest.Target() {
@@ -993,7 +998,7 @@ func TestSystemSwitch(t *testing.T) {
 	default:
 		t.Skip("macOS and iOS alone have a system switch")
 	}
-	app.Press("role:switch System")
+	app.Press("role:tablist System >> role:tab Auto")
 	native := func() *nsgotest.View { return app.FindMounted("id:form-Switch").Children[0].Children[0] }
 	if v := native(); v.Component != driver.SwitchComponent || v.NativeProps["checked"] != true {
 		t.Fatalf("switch %q with %v, want the system's, on", v.Component, v.NativeProps)

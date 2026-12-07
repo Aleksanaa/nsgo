@@ -13,15 +13,15 @@ order: 40
 
 ```go
 func Root(cx *core.Scope) core.Node {
-	ui.SetAdapt(cx, ui.Adapt{Touch: ui.AdaptAuto, Compact: ui.AdaptAuto, System: true})
+	ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactAuto, System: ui.SystemAuto})
 	// ...
 }
 ```
 
-- `Touch`：按鈕高 40、44 和 48 點，輸入框與預設按鈕等高，表單列至少 48 點。`ui.AdaptAuto` 在觸控螢幕上（包括手機瀏覽器）開啟。
-- `Compact`：對話框、選單和選擇器從底部彈出面板。`ui.AdaptAuto` 在視窗窄於 600 點時開啟。
-- `System`：在 macOS、iOS 和 Android 上使用平台自己的開關。
-- `ui.AdaptOn` 在所有裝置上開啟。更深處的 `SetAdapt` 只作用於它自己的子樹；只改一項時，修改 `ui.AdaptOf(cx)` 再設回去。
+- `Touch`：按鈕高 40、44 和 48 點，輸入框與預設按鈕等高，表單列至少 48 點。`ui.TouchAuto` 在觸控螢幕上（包括手機瀏覽器）開啟。
+- `Compact`：對話框、選單和選擇器從底部彈出面板。`ui.CompactAuto` 在視窗窄於 600 點時開啟。
+- `System`：使用平台自己的開關。`ui.SystemAuto` 在 macOS 和 iOS 上開啟；`ui.SystemOn` 再加上 Android。
+- 每項預設關閉；`ui.TouchOn` 和 `ui.CompactOn` 在所有裝置上開啟。更深處的 `SetAdapt` 只作用於它自己的子樹；只改一項時，修改 `ui.AdaptOf(cx)` 再設回去。
 
 ## 操作
 

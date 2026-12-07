@@ -13,15 +13,15 @@ Bileşenler her cihazda aynı boyutta, biçimde ve görünümdedir. Kökte `ui.S
 
 ```go
 func Root(cx *core.Scope) core.Node {
-	ui.SetAdapt(cx, ui.Adapt{Touch: ui.AdaptAuto, Compact: ui.AdaptAuto, System: true})
+	ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactAuto, System: ui.SystemAuto})
 	// ...
 }
 ```
 
-- `Touch` düğmeleri 40, 44 ve 48 nokta, alanları varsayılan bir düğme kadar, form satırlarını en az 48 nokta yüksek yapar. `ui.AdaptAuto` bunu dokunmatik ekranlarda, telefon tarayıcısında da uygular.
-- `Compact` iletişim kutularını, menüleri ve seçicileri alttan sayfa olarak açar. `ui.AdaptAuto` bunu pencere 600 noktadan dar olduğu sürece uygular.
-- `System` macOS, iOS ve Android'de platformun kendi anahtarını gösterir.
-- `ui.AdaptOn` bir yönü her cihazda uygular. Daha derindeki bir `SetAdapt` kendi alt ağacında geçerlidir; tek bir yönü değiştirmek için `ui.AdaptOf(cx)` değerini değiştirin.
+- `Touch` düğmeleri 40, 44 ve 48 nokta, alanları varsayılan bir düğme kadar, form satırlarını en az 48 nokta yüksek yapar. `ui.TouchAuto` bunu dokunmatik ekranlarda, telefon tarayıcısında da uygular.
+- `Compact` iletişim kutularını, menüleri ve seçicileri alttan sayfa olarak açar. `ui.CompactAuto` bunu pencere 600 noktadan dar olduğu sürece uygular.
+- `System` platformun kendi anahtarını gösterir. `ui.SystemAuto` bunu macOS ve iOS'ta uygular; `ui.SystemOn` Android'i de ekler.
+- Her yön ayarlanana kadar kapalıdır; `ui.TouchOn` ve `ui.CompactOn` onu her cihazda uygular. Daha derindeki bir `SetAdapt` kendi alt ağacında geçerlidir; tek bir yönü değiştirmek için `ui.AdaptOf(cx)` değerini değiştirin.
 
 ## Eylemler
 

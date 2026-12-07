@@ -24,7 +24,7 @@ Với lựa chọn trong biểu mẫu, dùng [ô đánh dấu](checkbox.md); v�
 
 ## Công tắc của hệ thống
 
-[`ui.SetAdapt`](../ui.md) với `System: true` dùng công tắc của chính nền tảng trên macOS, iOS và Android, và giao diện mặc định ở nơi khác.
+[`ui.SetAdapt`](../ui.md) với `System: ui.SystemAuto` dùng công tắc của chính nền tảng trên macOS và iOS, và với `ui.SystemOn` thì cả trên Android; nơi khác giữ giao diện mặc định.
 
 ## Trợ năng
 

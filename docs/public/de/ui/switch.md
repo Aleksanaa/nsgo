@@ -24,7 +24,7 @@ Für eine Auswahl in einem Formular nutze ein [Kontrollkästchen](checkbox.md); 
 
 ## Der System-Schalter
 
-[`ui.SetAdapt`](../ui.md) mit `System: true` nutzt auf macOS, iOS und Android den eigenen Schalter der Plattform und anderswo das Standardaussehen.
+[`ui.SetAdapt`](../ui.md) mit `System: ui.SystemAuto` nutzt auf macOS und iOS den eigenen Schalter der Plattform, mit `ui.SystemOn` auch auf Android; anderswo bleibt das Standardaussehen.
 
 ## Barrierefreiheit
 

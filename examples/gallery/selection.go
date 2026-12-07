@@ -39,10 +39,10 @@ func switchCard(cx *core.Scope) core.Node {
 	// System starts as the gallery's settings say (ui.Adapt.System).
 	checked, disabled, system := core.NewSignal(cx, true), core.NewSignal(cx, false), core.NewSignal(cx, ui.AdaptOf(cx).System)
 	return Playground{Title: "Switch", Base: baseSwitchForm(cx, checked, disabled), Stage: func() core.Node {
-		on := system.Get()
+		sys := system.Get()
 		return core.Func(func(cx *core.Scope) core.Node {
 			a := ui.AdaptOf(cx)
-			a.System = on
+			a.System = sys
 			ui.SetAdapt(cx, a)
 			var switches []core.Node
 			for _, size := range sizes {
@@ -50,7 +50,8 @@ func switchCard(cx *core.Scope) core.Node {
 			}
 			return stageRow(switches...)
 		})
-	}, BaseKnobs: []core.Node{boolKnob("Checked", checked), boolKnob("Disabled", disabled)}, Knobs: []core.Node{boolKnob("System", system)}}
+	}, BaseKnobs: []core.Node{boolKnob("Checked", checked), boolKnob("Disabled", disabled)}, Knobs: []core.Node{choiceKnob("System", system,
+		ui.Option[ui.SystemMode]{Value: ui.SystemOff, Label: "Off"}, ui.Option[ui.SystemMode]{Value: ui.SystemAuto, Label: "Auto"}, ui.Option[ui.SystemMode]{Value: ui.SystemOn, Label: "On"})}}
 }
 
 func selectPlayground(cx *core.Scope) core.Node {

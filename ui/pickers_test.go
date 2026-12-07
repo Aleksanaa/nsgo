@@ -123,7 +123,7 @@ func TestComboboxToggles(t *testing.T) {
 
 // An option's TestID names its row in a select, popup or sheet, and in a combobox; a select's options without one keep the field's TestID and their index.
 func TestOptionTestIDNamesRows(t *testing.T) {
-	for _, a := range []Adapt{{}, {Compact: AdaptOn}} {
+	for _, a := range []Adapt{{}, {Compact: CompactOn}} {
 		each(t, func(t *testing.T, e core.Environment) {
 			var mode *core.Signal[string]
 			app, _ := start(t, e, func(cx *core.Scope) core.Node {

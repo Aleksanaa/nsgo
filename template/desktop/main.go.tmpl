@@ -100,7 +100,7 @@ func (s *state) menu() []desktop.MenuItem {
 // root is the main window: the sidebar of items beside the one selected.
 func (s *state) root(cx *core.Scope) core.Node {
 	// Touch screens get controls sized for a finger, and small windows menus and dialogs as sheets.
-	ui.SetAdapt(cx, ui.Adapt{Touch: ui.AdaptAuto, Compact: ui.AdaptAuto})
+	ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactAuto})
 	// The menu takes these keys where it shows; the bindings serve the web, which has none.
 	cx.OnKeyWith(sidebarKey, core.KeyOptions{YieldsToMenu: true}, s.toggleSidebar)
 	var actions []core.Node
