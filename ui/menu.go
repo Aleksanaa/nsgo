@@ -38,13 +38,12 @@ func (m Menu) Render(cx *core.Scope) core.Node { return compactForms(cx, m.rende
 
 // render is the menu in a small window's forms (Adapt.Compact) or not.
 func (m Menu) render(cx *core.Scope, compact bool) core.Node {
-	style, focus, face, slop := m.Trigger.parts(cx)
+	style, focus, face := m.Trigger.parts(cx)
 	label, labelFunc := triggerLabel(m.Label, m.LabelFunc, m.Trigger)
 	if m.Face != nil {
 		face = m.Face
 		// A custom face brings its own measures rather than the button's height; a size the app gave the trigger's Style still applies.
 		style.Width, style.Height = m.Trigger.Style.Width, m.Trigger.Style.Height
-		slop = core.Edges{}
 	}
 	present := presentation(compact)
 	sheet := present == base.PresentSheet
@@ -58,7 +57,7 @@ func (m Menu) render(cx *core.Scope, compact bool) core.Node {
 		surface := popup
 		popup = func() core.Style { s := surface(); s.MaxHeight = core.Pt(m.MaxHeight); return s }
 	}
-	return base.Menu{Open: m.Open, OnOpenChange: m.OnOpenChange, Presentation: present, Placement: m.Placement, Align: m.Align, HitSlop: slop,
+	return base.Menu{Open: m.Open, OnOpenChange: m.OnOpenChange, Presentation: present, Placement: m.Placement, Align: m.Align,
 		Offset: 4, Margin: 8,
 		Style: style, StyleFunc: focus, Trigger: face, PopupStyleFunc: popup, BackdropStyle: backdrop,
 		Children: children, Label: label, LabelFunc: labelFunc, TestID: m.TestID}

@@ -69,7 +69,7 @@ Every `base` part style has a `…StyleFunc` (`DataTable`, `Editor` and `DiffVie
 
 Each `ui` component that has several looks takes `Variant`, a type of its own whose zero value is the default. A `Variant` type names only looks its component draws, the color it shows included: `BadgeVariant`, `ButtonVariant`, `CollapsibleVariant`, `HoldVariant`, `IconButtonVariant`, `MenuItemVariant`, `MeterVariant`, `SpinnerVariant` and `TabsVariant`.
 
-Most components have one size, so controls line up without an app choosing. `Button`, `Tabs` and `Switch` take `Size`, a `ui.Size` whose zero value is the default; these are their measures on every device, [`Touch`](#adapting) widening where they take presses instead:
+Most components have one size, so controls line up without an app choosing. `Button`, `Tabs` and `Switch` take `Size`, a `ui.Size` whose zero value is the default; these are their measures without [touch sizes](#adapting):
 
 | `ui.Size` | Height | Text | Icon in a button |
 | --- | --- | --- | --- |
@@ -77,11 +77,11 @@ Most components have one size, so controls line up without an app choosing. `But
 | `SizeDefault` | 28 pt | 13 pt | 14 pt |
 | `SizeLarge` | 32 pt | 14 pt | 16 pt |
 
-A `Switch` has a track of its own: 30 × 16, 40 × 20 and 48 × 24 pt. `Size.Height` gives the height on every device, for what lines up with a control.
+A `Switch` has a track of its own: 30 × 16, 40 × 20 and 48 × 24 pt. `Size.Height` gives the height without touch sizes, for what lines up with a control.
 
 - `Size` is `core.Points` on `Avatar`, `AvatarGroup`, `IconButton`, `ProgressRing` and `Spinner`: each is one shape that lines up with what surrounds it at any scale. `Button.Side` is the same for a button of an icon alone, since `Menu` takes a `Button` as its trigger.
-- `Button.Style` is merged onto the pressable, whose face fills its content box, so an app can make a button fill its row or choose another size. `OtpInput.Size` sets both cell dimensions, 36 pt or 44 with `Touch`; `CellWidth` and `CellHeight` override either dimension, and `TextStyle`, `CornerRadius` and `CaretHeight` customize the cell’s typography, corners and caret.
-- Fields take no `Size`: a single-line field is as tall as a default `Button` on every device, and an `Input`'s, a `Select`'s or a `DatePicker`'s `Style` sets its height, padding and type, as `Height: core.Pt(ui.SizeSmall.Height())` with `FontSize: 12` lines one up with small buttons. A multiline `Input` grows from three lines either way.
+- `Button.Style` is merged onto the pressable, whose face fills its content box, so an app can make a button fill its row or choose another size. `OtpInput.Size` sets both cell dimensions, 36 pt or 44 with touch sizes; `CellWidth` and `CellHeight` override either dimension, and `TextStyle`, `CornerRadius` and `CaretHeight` customize the cell’s typography, corners and caret.
+- Fields take no `Size`: a single-line field is as tall as a default `Button` with touch sizes or without, and an `Input`'s, a `Select`'s or a `DatePicker`'s `Style` sets its height, padding and type, as `Height: core.Pt(ui.SizeSmall.Height())` with `FontSize: 12` lines one up with small buttons. A multiline `Input` grows from three lines either way.
 - A field that changes a component's form or behavior is neither: `Pagination.Compact` and `Stepper.Compact` choose what shows, `Tabs.Equal` how tabs share the width, and `Dialog.Bare` what the surface leaves to its content.
 
 ### Adapting
@@ -90,11 +90,11 @@ A `Switch` has a track of its own: 30 × 16, 40 × 20 and 48 × 24 pt. `Size.Hei
 
 | Way | Its `Auto` applies it | What it changes |
 | --- | --- | --- |
-| `Touch` | Where `ui.Touch` reports touches, the web's phones included, as no branch reads `Env.OS` | What is pressed keeps its size and takes presses `ui.TouchTarget` (44 pt) across, its `HitSlop` reaching past its look (`touchSlop`): `Button`, and `Menu` and `Popover` triggers drawn by one, and the `Select` and `DatePicker` fields; a size the app's `Style` sets takes none. `OtpInput` cells 44 pt; `FormRow`, `FormField` and `Settings` rows at least 48 pt; `NumberInput`'s minus and plus. Text fields keep 28 pt and no slop, as `core.Input` has none |
+| `Touch` | Where `ui.Touch` reports touches, the web's phones included, as no branch reads `Env.OS` | `Button`, and `Menu` and `Popover` triggers drawn by one, 40, 44 and 48 pt for `SizeSmall`, `SizeDefault` and `SizeLarge`, grown by their padding around a line of the size's height, and 16, 20 and 24 pt at the sides (a height the app's `Style` sets keeps the desktop's measures); single-line `Input`, the input in `FormField`, the `Select`, `Combobox`, `DatePicker` and `NumberInput` faces and `TagInput`'s minimum 44 pt, a default button's height; `OtpInput` cells 44 pt; `FormRow`, `FormField` and `Settings` rows at least 48 pt; `NumberInput`'s minus and plus |
 | `Compact` | While the window is narrower than `ui.CompactWidth`, 600 pt, as `dock.Area.Compact` is NSH's; the components build again as the window crosses it | `Dialog` a bottom sheet with its footer stacked; `CommandDialog` of no fixed 640-point width; `Menu`, `ContextMenu`, `Select`, `Combobox` and `DatePicker` `base.PresentSheet`, `MenuItem` rows 44 pt |
 | `System` | On macOS and iOS, whose apps look their system's; `SystemOn` adds the other platforms that have the control, Android | `Switch` the platform's own (`core.SystemSwitch`): NSSwitch, UISwitch or Android's Material 3 switch, sized as the system's, `Size` choosing macOS's control size or Android's density variants; ui's look on a watch and elsewhere |
 
-`TouchOn` and `CompactOn` apply a way everywhere, as touch targets on a kiosk or sheets on a desktop. `nsgo init`'s templates set `TouchAuto` and `CompactAuto` at their roots; the gallery sets none, and a playground whose component follows a way shows it as a knob, Off, Auto or On (`Playground.Adapt`), building its styled stage under it. `base.Presentation` stays `base`'s explicit input, which `ui` passes from `Compact`. What follows what a device cannot do stays on `ui.Touch` whatever the setting: hover-only reveals, hidden shortcut hints, a field left unfocused so the keyboard stays down, and the resize handle's band ([device differences](device-differences.md)).
+`TouchOn` and `CompactOn` apply a way everywhere, as touch sizes on a kiosk or sheets on a desktop. `nsgo init`'s templates set `TouchAuto` and `CompactAuto` at their roots; the gallery sets none, and a playground whose component follows a way shows it as a knob, Off, Auto or On (`Playground.Adapt`), building its styled stage under it. `base.Presentation` stays `base`'s explicit input, which `ui` passes from `Compact`. What follows what a device cannot do stays on `ui.Touch` whatever the setting: hover-only reveals, hidden shortcut hints, a field left unfocused so the keyboard stays down, and the resize handle's band ([device differences](device-differences.md)).
 
 ## Departures from NSH
 

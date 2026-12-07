@@ -18,7 +18,7 @@ func Root(cx *core.Scope) core.Node {
 }
 ```
 
-- `Touch` cho nút, nút kích hoạt menu và popover, trường của bộ chọn nhận chạm trong vùng 44 điểm mà không to ra, và làm hàng biểu mẫu cao ít nhất 48 điểm. `ui.TouchAuto` áp dụng trên màn hình cảm ứng, cả trong trình duyệt điện thoại.
+- `Touch` làm nút cao 40, 44 và 48 điểm, trường nhập cao bằng nút mặc định và hàng biểu mẫu cao ít nhất 48 điểm. `ui.TouchAuto` áp dụng trên màn hình cảm ứng, cả trong trình duyệt điện thoại.
 - `Compact` mở hộp thoại, menu và bộ chọn dạng sheet từ dưới lên. `ui.CompactAuto` áp dụng khi cửa sổ hẹp hơn 600 điểm.
 - `System` hiển thị công tắc của chính nền tảng. `ui.SystemAuto` áp dụng trên macOS và iOS; `ui.SystemOn` thêm Android.
 - Mỗi cách đều tắt cho đến khi được đặt; `ui.TouchOn` và `ui.CompactOn` áp dụng trên mọi thiết bị. `SetAdapt` sâu hơn áp dụng cho cây con của nó; để đổi một cách, hãy đổi `ui.AdaptOf(cx)`.

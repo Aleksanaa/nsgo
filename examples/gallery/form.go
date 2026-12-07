@@ -313,7 +313,7 @@ func inputPlayground(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
 	value := core.NewSignal(cx, "")
 	multiline, masked, readonly, disabled := core.NewSignal(cx, false), core.NewSignal(cx, false), core.NewSignal(cx, false), core.NewSignal(cx, false)
-	return Playground{Title: "Input", Fill: true, Base: baseInputForm(cx, value, multiline, masked, readonly, disabled), Stage: func() core.Node {
+	return Playground{Title: "Input", Adapt: adaptTouch, Fill: true, Base: baseInputForm(cx, value, multiline, masked, readonly, disabled), Stage: func() core.Node {
 		return ui.Input{Value: value.Get, OnChange: value.Set, Placeholder: tr.CompTypeHere(), Multiline: multiline.Get(), Masked: masked.Get(),
 			ReadonlyFunc: readonly.Get, Disabled: disabled.Get}
 	}, BaseKnobs: []core.Node{boolKnob("Multiline", multiline), boolKnob("Masked", masked), boolKnob("Readonly", readonly), boolKnob("Disabled", disabled)}}
@@ -336,7 +336,7 @@ func tagInputCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
 	tags := core.NewSignalFunc(cx, []string{tr.LibApple(), tr.LibBanana()}, slices.Equal)
 	disabled := core.NewSignal(cx, false)
-	return Playground{Title: "TagInput", UIOnly: true, Fill: true, Stage: func() core.Node {
+	return Playground{Title: "TagInput", Adapt: adaptTouch, UIOnly: true, Fill: true, Stage: func() core.Node {
 		return ui.TagInput{Label: tr.LibFruit(), Tags: tags.Get, OnChange: tags.Set, Placeholder: tr.LibPickFruit(), Disabled: disabled.Get}
 	}, Knobs: []core.Node{boolKnob("Disabled", disabled)}}
 }

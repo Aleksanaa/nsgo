@@ -190,8 +190,6 @@ type Menu struct {
 	BackdropStyle     core.Style
 	BackdropStyleFunc func() core.Style
 	Trigger           core.Node
-	// HitSlop is how far outside the trigger presses count.
-	HitSlop core.Edges
 	// Children are the items, made on each opening.
 	Children  []core.Node
 	Label     string
@@ -215,7 +213,7 @@ func (m Menu) Render(cx *core.Scope) core.Node {
 	around := popupBar(cx)
 	return core.Group{
 		barTrigger(cx, around, core.View{Ref: anchor, Class: m.Class, Style: m.Style, StyleFunc: m.StyleFunc, Label: m.Label, LabelFunc: m.LabelFunc, TestID: m.TestID, OnLayout: m.OnLayout, Tooltip: m.Tooltip, Role: core.RoleButton,
-			Expanded: st.open, ShowsExpanded: true, HitSlop: m.HitSlop,
+			Expanded: st.open, ShowsExpanded: true,
 			OnPress: func(e core.PressEvent) {
 				// The keyboard's opening focuses the first item.
 				level.focusFirst = e.Keyboard && !st.open()

@@ -18,7 +18,7 @@ func Root(cx *core.Scope) core.Node {
 }
 ```
 
-- `Touch` membuat tombol, pemicu menu dan popover, serta field pemilih menerima ketukan selebar 44 poin tanpa membesar, dan baris formulir minimal 48 poin. `ui.TouchAuto` menerapkannya di layar sentuh, di browser ponsel juga.
+- `Touch` membuat tombol setinggi 40, 44, dan 48 poin, field setinggi tombol bawaan, dan baris formulir minimal 48 poin. `ui.TouchAuto` menerapkannya di layar sentuh, di browser ponsel juga.
 - `Compact` membuka dialog, menu, dan pemilih sebagai sheet dari bawah. `ui.CompactAuto` menerapkannya selama jendela lebih sempit dari 600 poin.
 - `System` menampilkan switch milik platform. `ui.SystemAuto` menerapkannya di macOS dan iOS; `ui.SystemOn` menambahkan Android.
 - Tiap cara mati sampai diatur; `ui.TouchOn` dan `ui.CompactOn` menerapkannya di setiap perangkat. `SetAdapt` yang lebih dalam berlaku untuk subtree-nya; untuk mengubah satu cara, ubah `ui.AdaptOf(cx)`.

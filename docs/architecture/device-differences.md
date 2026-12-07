@@ -4,17 +4,17 @@ Every place a component in `base` or `ui` changes by device, and what decides it
 
 ## Rules
 
-- Keep a control's look, size and form the same on every device unless the app asks. `ui`'s touch targets, small windows' forms and system controls follow only the app's `ui.SetAdapt` ([adapting](themes.md#adapting)); `core` and `base` never change a size or form by device.
+- Keep a control's look, size and form the same on every device unless the app asks. `ui`'s touch sizes, small windows' forms and system controls follow only the app's `ui.SetAdapt` ([adapting](themes.md#adapting)); `core` and `base` never change a size or form by device.
 - Let the app ask for a different size or form through `ui.SetAdapt`, a field or a style, never a field per component for what `SetAdapt` decides.
 - Branch on its own only for what a device cannot do, such as hover without a pointer, or a resize handle's 3-point band, which a finger cannot take.
 - Never branch by device in `core` or `base` ([principles](../../AGENTS.md#principles)); the branches of `base` below follow what an input can do, such as hover or a held finger.
 - Use `ui.Touch` for a branch on input, and the setting (`touchForm`, `compactForms`, `AdaptOf`) for a size, form or look. Use `Env.Idiom` or `Env.OS` only when touch is not the reason, and never to leave the web out: a phone's browser is a touch device. A TV takes no touches: its remote moves a focus, so `ui.Touch` is false there and `TouchAuto` leaves its sizes alone.
 
-Other sizes are constants: `ui.ButtonHeight` is a default button's 28 points on every device, [`Button` and `Tabs`](themes.md#variants-and-sizes) taking another size when an app asks for one, and `ui.RowHeight` 36 on every device. `Button.Style`, a field's `Style` and `OtpInput`’s `Size`, `CellWidth` and `CellHeight` take the app’s dimensions either way.
+Other sizes are constants: `ui.ButtonHeight` is a default button's 28 points without touch sizes, [`Button` and `Tabs`](themes.md#variants-and-sizes) taking another size when an app asks for one, and `ui.RowHeight` 36 on every device. `Button.Style`, a field's `Style` and `OtpInput`’s `Size`, `CellWidth` and `CellHeight` take the app’s dimensions either way.
 
 ## Adapting
 
-What `ui.SetAdapt` turns on is listed in [themes](themes.md#adapting): with `Touch`, buttons, triggers and pickers' fields taking presses 44 points across around their unchanged look, larger OTP cells and form rows and a `NumberInput`'s minus and plus, on touch devices under `TouchAuto`; with `Compact`, dialogs, menus and dropdowns as sheets and a `CommandDialog` of no fixed width, in windows narrower than 600 points under `CompactAuto`; with `System`, the platform's `Switch`, on macOS and iOS under `SystemAuto`. `ui.MenuItem` rows follow the presentation: 26 points in a popup and 44 across a sheet, which also hides `Shortcut`.
+What `ui.SetAdapt` turns on is listed in [themes](themes.md#adapting): with `Touch`, taller buttons, fields as tall as a default button, larger OTP cells and form rows and a `NumberInput`'s minus and plus, on touch devices under `TouchAuto`; with `Compact`, dialogs, menus and dropdowns as sheets and a `CommandDialog` of no fixed width, in windows narrower than 600 points under `CompactAuto`; with `System`, the platform's `Switch`, on macOS and iOS under `SystemAuto`. `ui.MenuItem` rows follow the presentation: 26 points in a popup and 44 across a sheet, which also hides `Shortcut`.
 
 ## Presentation
 

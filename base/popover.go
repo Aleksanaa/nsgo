@@ -50,12 +50,10 @@ type Popover struct {
 	EndingClass   string
 	EndingStyle   core.Style
 	Trigger       core.Node
-	// HitSlop is how far outside the trigger presses count.
-	HitSlop   core.Edges
-	Children  []core.Node
-	Label     string
-	LabelFunc func() string
-	TestID    string
+	Children      []core.Node
+	Label         string
+	LabelFunc     func() string
+	TestID        string
 	// OnLayout and Tooltip are its view's, as a core.View's.
 	OnLayout func(core.Bounds)
 	Tooltip  core.Node
@@ -74,7 +72,7 @@ func (p Popover) Render(cx *core.Scope) core.Node {
 	around := popupBar(cx)
 	return core.Group{
 		barTrigger(cx, around, core.View{Ref: anchor, Class: p.Class, Style: p.Style, StyleFunc: p.StyleFunc, Label: p.Label, LabelFunc: p.LabelFunc, TestID: p.TestID, OnLayout: p.OnLayout, Tooltip: p.Tooltip, Role: core.RoleButton,
-			Expanded: st.open, ShowsExpanded: true, Disabled: p.Disabled, HitSlop: p.HitSlop,
+			Expanded: st.open, ShowsExpanded: true, Disabled: p.Disabled,
 			OnPress: func(core.PressEvent) {
 				if p.OnPress != nil && !core.Untracked(cx, st.open) && !p.OnPress() {
 					return

@@ -934,9 +934,8 @@ func TestMedia(t *testing.T) {
 }
 
 // TestAdaptKnobs builds a playground's component as its Touch, Compact
-// and System knobs say: a button taking presses past its look with Touch
-// on, a select's list a sheet with Compact on, and the platform's switch
-// with System on.
+// and System knobs say: a button taller with Touch on, a select's list a
+// sheet with Compact on, and the platform's switch with System on.
 func TestAdaptKnobs(t *testing.T) {
 	headless(t)
 	app := startDesktop(t)
@@ -944,18 +943,16 @@ func TestAdaptKnobs(t *testing.T) {
 		app.Press(fmt.Sprintf("view:%d >> role:tab %s", app.Query("role:tablist "+name)[0].ID, mode))
 	}
 	open(app, "Button")
-	finger := core.Edges{Top: 8, Right: 8, Bottom: 8, Left: 8}
-	for _, c := range []struct {
-		mode string
-		slop core.Edges
-	}{{"Off", core.Edges{}}, {"On", finger}, {"Auto", core.Edges{}}} {
-		if c.mode != "Off" {
-			knob("Touch", c.mode)
-		}
-		b := app.Find("id:button")
-		if b.Frame.Size.Height != ui.ButtonHeight || b.Props.HitSlop != c.slop {
-			t.Fatalf("with Touch %s the button is %v tall and takes presses %v past it, want %v and %v", c.mode, b.Frame.Size.Height, b.Props.HitSlop, ui.ButtonHeight, c.slop)
-		}
+	if got := app.Find("id:button").Frame.Size.Height; got != ui.ButtonHeight {
+		t.Fatalf("with Touch off the button is %v tall, want %v", got, ui.ButtonHeight)
+	}
+	knob("Touch", "On")
+	if got := app.Find("id:button").Frame.Size.Height; got != 44 {
+		t.Fatalf("with Touch on the button is %v tall, want 44", got)
+	}
+	knob("Touch", "Auto")
+	if got := app.Find("id:button").Frame.Size.Height; got != ui.ButtonHeight {
+		t.Fatalf("with Touch on Auto a desktop's button is %v tall, want %v", got, ui.ButtonHeight)
 	}
 
 	open(app, "Select")

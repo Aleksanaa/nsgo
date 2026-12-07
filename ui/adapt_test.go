@@ -7,7 +7,6 @@ import (
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
@@ -56,27 +55,18 @@ func eachMode(t *testing.T, fn func(t *testing.T, e core.Environment, m mode, to
 	}
 }
 
-// TestAdaptTouch lays out the controls Adapt.Touch makes for a finger, on
-// every device in every mode: buttons, menus' and popovers' triggers and
-// pickers' fields keep their size and take presses TouchTarget across, a
-// press in that slop pressing them; OTP cells and form rows grow, and a
-// NumberInput shows a minus and a plus. Fields stay as tall as a default
-// button, a multiline field keeps its floor and the app's heights stay.
+// TestAdaptTouch lays out the controls whose size Adapt.Touch changes, on
+// every device in every mode: buttons, single-line fields as tall as the
+// default button, OTP cells, form rows and a NumberInput's buttons, each
+// still taking presses and typing, with a multiline field's floor and the
+// app's heights left alone.
 func TestAdaptTouch(t *testing.T) {
 	headless(t)
 	eachMode(t, func(t *testing.T, e core.Environment, m mode, device, _ bool) {
 		touch := m == on || m == auto && device
 		large, field, cell, row := core.Points(32), ButtonHeight, core.Points(36), core.Points(40)
-		// slop is a control's hit slop of height h.
-		slop := func(h core.Points) core.Edges {
-			if !touch {
-				return core.Edges{}
-			}
-			d := (TouchTarget - h) / 2
-			return core.Edges{Top: d, Right: d, Bottom: d, Left: d}
-		}
 		if touch {
-			cell, row = 44, 48
+			large, field, cell, row = 48, 44, 44, 48
 		}
 		pressed := 0
 		completed := ""
@@ -84,12 +74,6 @@ func TestAdaptTouch(t *testing.T) {
 			SetAdapt(cx, Adapt{Touch: TouchMode(m)})
 			return core.View{TestID: "column", Style: core.Style{Width: core.Pt(320), AlignItems: core.AlignStart, Gap: 8}, Children: []core.Node{
 				Button{Text: "Action", Size: SizeLarge, Style: core.Style{Width: core.Pct(100)}, TestID: "button", OnPress: func() { pressed++ }},
-				core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: []core.Node{
-					Button{Icon: lucide.Plus, Label: "Add", Size: SizeSmall, TestID: "icon"},
-					Button{Text: "Tall", TestID: "tall", Style: core.Style{Height: core.Pt(36)}},
-					Menu{Trigger: Button{Text: "More"}, TestID: "menu", Children: []core.Node{MenuItem{Text: "Apple"}}},
-					Popover{Trigger: Button{Text: "Info"}, TestID: "popover"},
-				}},
 				core.View{Style: core.Style{Direction: core.Row, Width: core.Pct(100), AlignItems: core.AlignStart, Gap: 8}, Children: []core.Node{
 					Input{TestID: "search", Label: "Search", Style: core.Style{FlexGrow: 1}},
 					Button{TestID: "search-button", Text: "Search"},
@@ -112,12 +96,6 @@ func TestAdaptTouch(t *testing.T) {
 		button := app.Find("button")
 		if got := button.Frame.Size; got.Width != 320 || got.Height != large || button.Children[0].Frame.Size != got {
 			t.Fatalf("button and face = %v, %v; want 320 x %v", got, button.Children[0].Frame.Size, large)
-		}
-		for id, want := range map[string]core.Edges{"button": slop(32), "icon": slop(24), "tall": {}, "search-button": slop(28),
-			"menu": slop(28), "popover": slop(28), "select": slop(28), "date": slop(28)} {
-			if got := app.Find("id:" + id).Props.HitSlop; got != want {
-				t.Errorf("%s takes presses %v past its look, want %v", id, got, want)
-			}
 		}
 		for _, id := range []string{"search", "search-button", "select", "combobox", "date", "number", "tags", "name"} {
 			if got := app.Find("id:" + id).Frame.Size.Height; got != field {
@@ -163,11 +141,6 @@ func TestAdaptTouch(t *testing.T) {
 			t.Errorf("the steppers sit in a row, a minus and a plus: %v, want %v", row, touch)
 		}
 		app.Press("button")
-		if touch {
-			// Above the button, in its slop.
-			app.PressAt("button", driver.Point{X: 160, Y: -4})
-			pressed--
-		}
 		app.Press("row")
 		app.Type("label:Code", "123456")
 		if pressed != 2 || completed != "123456" {
@@ -351,6 +324,7 @@ func TestAdaptDefaultAndNesting(t *testing.T) {
 				SetAdapt(cx, a)
 				return core.View{Style: core.Style{AlignItems: core.AlignStart}, Children: []core.Node{
 					Button{Text: "Inner", TestID: "inner"},
+					Input{Label: "Inner field", TestID: "inner-field"},
 					Dialog{Open: func() bool { return true }, Title: "Inner dialog"},
 					core.Func(func(cx *core.Scope) core.Node {
 						SetAdapt(cx, Adapt{Touch: TouchAuto})
@@ -361,10 +335,9 @@ func TestAdaptDefaultAndNesting(t *testing.T) {
 			Button{Text: "After", TestID: "after", Icon: lucide.Plus},
 		}}
 	}, nsgotest.Environment(desktopEnv), size(desktopEnv))
-	finger := core.Edges{Top: 8, Right: 8, Bottom: 8, Left: 8}
-	for id, want := range map[string]core.Edges{"before": finger, "inner": {}, "innermost": {}, "after": finger} {
-		if got := app.Find(id).Props.HitSlop; got != want {
-			t.Errorf("%s takes presses %v past its look, want %v", id, got, want)
+	for id, want := range map[string]core.Points{"before": 44, "inner": ButtonHeight, "inner-field": ButtonHeight, "innermost": ButtonHeight, "after": 44} {
+		if got := app.Find(id).Frame.Size.Height; got != want {
+			t.Errorf("%s is %v tall, want %v", id, got, want)
 		}
 	}
 	if !inSheet(app.Find("text:Inner dialog")) {

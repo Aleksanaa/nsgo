@@ -8,7 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
-// TestButton presses each variant, with a rim only on the outline and the secondary's fill see-through, 28 points tall on every device, and an icon's button as a square.
+// TestButton presses each variant, with a rim only on the outline and the secondary's fill see-through, 28 points tall on desktops and TVs and 44 on touch devices, and an icon's button as a square.
 func TestButton(t *testing.T) {
 	each(t, func(t *testing.T, e core.Environment) {
 		var pressed []string
@@ -25,6 +25,9 @@ func TestButton(t *testing.T) {
 			return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8, AlignItems: core.AlignStart}, Children: row}
 		})
 		wantHeight := ButtonHeight
+		if e.Idiom != core.IdiomDesktop && e.Idiom != core.IdiomTV {
+			wantHeight = 44
+		}
 		for _, n := range names {
 			app.Press(n)
 			if h := app.Find(n).Frame.Size.Height; h != wantHeight {

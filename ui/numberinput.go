@@ -136,7 +136,7 @@ func (n NumberInput) look(cx *core.Scope, in base.NumberInput) base.NumberInput 
 	in.InputStyleFunc = func() core.Style {
 		return core.Style{Color: colors.Text(), PlaceholderColor: colors.Faint(), SelectionColor: colors.Now().Selection, CaretColor: colors.Accent()}
 	}
-	in.Style = core.Style{Direction: core.Row, AlignItems: core.AlignStretch, Height: core.Pt(ButtonHeight), Width: core.Pt(160),
+	in.Style = core.Style{Direction: core.Row, AlignItems: core.AlignStretch, Height: core.Pt(fieldHeight(cx)), Width: core.Pt(160),
 		CornerRadius: RadiusControl, BorderWidth: 1, Overflow: core.Hidden, Transition: quick}
 	in.StyleFunc = func() core.Style {
 		return core.Style{BorderColor: colors.FieldBorder(), Background: colors.Field(),
@@ -190,7 +190,7 @@ func (n NumberInput) steppers(cx *core.Scope, in *base.NumberInput) {
 		in.IncrementButtonStyle, in.DecrementButtonStyle = half, half.Merge(core.Style{Borders: core.Edges{Left: 1, Top: 1}})
 		return
 	}
-	square := face.Merge(core.Style{Width: core.Pt(ButtonHeight)})
+	square := face.Merge(core.Style{Width: core.Pt(fieldHeight(cx))})
 	in.IncrementButton, in.DecrementButton = icon(lucide.Plus), icon(lucide.Minus)
 	in.IncrementButtonStyle, in.DecrementButtonStyle = square, square
 	// The column's two buttons in a row, the minus first.

@@ -78,7 +78,7 @@ const ButtonHeight core.Points = 28
 
 // Render implements core.Node.
 func (b Button) Render(cx *core.Scope) core.Node {
-	style, focus, face, slop := b.parts(cx)
+	style, focus, face := b.parts(cx)
 	var press func(core.PressEvent)
 	if b.OnPress != nil {
 		press = func(core.PressEvent) {
@@ -100,7 +100,7 @@ func (b Button) Render(cx *core.Scope) core.Node {
 			return textValue(resting, restingFunc)
 		}
 	}
-	return base.Button{Ref: b.Ref, LabelledBy: b.LabelledBy, OnPress: press, Disabled: b.Disabled, Busy: b.Busy, AutoFocus: b.AutoFocus, HitSlop: slop,
+	return base.Button{Ref: b.Ref, LabelledBy: b.LabelledBy, OnPress: press, Disabled: b.Disabled, Busy: b.Busy, AutoFocus: b.AutoFocus,
 		Label: label, LabelFunc: labelFunc, TestID: b.TestID, Style: style, StyleFunc: focus, Children: []core.Node{face}}
 }
 
@@ -109,11 +109,13 @@ func (b Button) labelBinding() (string, func() string) {
 	return textBinding(b.Label, b.LabelFunc, b.Text, b.TextFunc)
 }
 
-// parts are the button's pressable style, its focus ring, its face,
-// which follows the pressable's hover and press, and its hit slop for a
-// finger (touchSlop): what a popup's trigger takes from a Button.
-func (b Button) parts(cx *core.Scope) (core.Style, func() core.Style, core.Node, core.Edges) {
-	height := b.Size.Height()
+// parts are the button's pressable style, its focus ring and its face,
+// which follows the pressable's hover and press: what a popup's trigger
+// takes from a Button.
+func (b Button) parts(cx *core.Scope) (core.Style, func() core.Style, core.Node) {
+	// A height the app's Style sets keeps the desktop's measures inside it.
+	touch := touchForm(cx) && b.Style.Height == (core.Length{})
+	height := b.Size.heightFor(touch)
 	colors := ColorsOf(cx)
 	fg := colors.Text
 	switch {
@@ -156,7 +158,12 @@ func (b Button) parts(cx *core.Scope) (core.Style, func() core.Style, core.Node,
 		}
 		children = append(children, IconOf(b.Icon, glyph, tint))
 	}
-	textStyle := core.Style{FontSize: b.Size.text().FontSize, FontWeight: Regular}.Merge(b.TextStyle)
+	textStyle := core.Style{FontSize: b.Size.text().FontSize, FontWeight: Regular}
+	if touch {
+		// The line the padding goes around, the same on every platform.
+		textStyle.LineHeight = b.Size.text().LineHeight
+	}
+	textStyle = textStyle.Merge(b.TextStyle)
 	labelStyle := func() core.Style { return core.Style{Color: cmp.Or(b.TextStyle.Color, fg())} }
 	hasText := b.Text != "" || b.TextFunc != nil
 	shortcut := hasText && b.Shortcut != "" && !Touch(cx)
@@ -182,6 +189,16 @@ func (b Button) parts(cx *core.Scope) (core.Style, func() core.Style, core.Node,
 		children = b.busyContent(children, textStyle, labelStyle, withBusyLabel)
 	}
 	shape := core.Style{Height: core.Pt(height), Padding: core.Symmetric(0, b.Size.inset())}
+	if touch {
+		// For a finger the button grows by its padding, around its line, to
+		// the touch height, an outline's rim inside it, and wider at the sides.
+		var rim core.Points
+		if b.Variant == ButtonOutline && b.Color == nil {
+			rim = 1
+		}
+		line := cmp.Or(textStyle.LineHeight, b.Size.text().LineHeight)
+		shape = core.Style{Padding: core.Symmetric(max(0, (height-line)/2-rim), b.Size.touchInset())}
+	}
 	var minWidth core.Length
 	if !hasText && b.Icon != nil {
 		side := cmp.Or(b.Side, height)
@@ -210,15 +227,7 @@ func (b Button) parts(cx *core.Scope) (core.Style, func() core.Style, core.Node,
 		}
 		return shape.Merge(s)
 	}
-	// A finger reaches it past its look, unless the app sized it.
-	var slop core.Edges
-	if b.Style.Height == (core.Length{}) {
-		slop = touchSlop(cx, height)
-		if !hasText && b.Icon != nil {
-			slop = touchSlop(cx, cmp.Or(b.Side, height))
-		}
-	}
-	return style, func() core.Style { return core.Style{FocusVisible: FocusRing(cx, 2)} }, core.View{StyleFunc: face, Children: children}, slop
+	return style, func() core.Style { return core.Style{FocusVisible: FocusRing(cx, 2)} }, core.View{StyleFunc: face, Children: children}
 }
 
 func (b Button) busyLabel() string {
