@@ -2624,12 +2624,21 @@ func (s *surface) holds(name string) bool {
 // releaseKeys reports the up of every hardware key whose down was reported, with no modifiers held, as the app stops being active.
 func (s *surface) releaseKeys() {
 	s.keyMatcher.Reset()
+	s.stopKeyRepeat()
 	if s.engine == nil {
 		return
 	}
 	for code, held := range s.keysHeld {
 		delete(s.keysHeld, code)
 		s.engine.Dispatch(driver.Event{Kind: driver.EventKeyUp, ID: held.id, Text: held.name, KeyCode: driver.USBKeyCode(uint16(code))})
+	}
+}
+
+// stopKeyRepeat stops the timer that repeats a held key's binding.
+func (s *surface) stopKeyRepeat() {
+	if s.heldStop != nil {
+		close(s.heldStop)
+		s.heldStop, s.held = nil, 0
 	}
 }
 
@@ -2669,9 +2678,8 @@ func pressesEnded(self objc.ID, cmd objc.SEL, presses, event objc.ID) {
 	if app != nil && app.engine != nil {
 		app.releasePresses(presses, event)
 	}
-	if app != nil && app.heldStop != nil {
-		close(app.heldStop)
-		app.heldStop, app.held = nil, 0
+	if app != nil {
+		app.stopKeyRepeat()
 	}
 	if app != nil && app.menuHeld && hasPress(presses, pressMenu) {
 		// The Menu press that went back ends here too, or UIKit would

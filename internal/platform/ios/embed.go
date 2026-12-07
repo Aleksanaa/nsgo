@@ -324,6 +324,7 @@ func (s *surface) close() {
 		closeDisc(s)
 	}
 	s.stopPictureInPictureTimer()
+	s.stopKeyRepeat()
 	s.dropLink()
 	if s.hud != nil {
 		s.hud.stop()
