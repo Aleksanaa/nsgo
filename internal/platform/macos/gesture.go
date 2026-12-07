@@ -92,6 +92,9 @@ func mouseDragged(self objc.ID, cmd objc.SEL, event objc.ID) {
 		case 1:
 			t.active, phase = true, driver.GestureBegan
 			if p := t.pressed; p != nil && p.pressing.Swap(false) {
+				if p.viewStyle().Interaction != nil && !p.disabled {
+					p.restyleWith(true)
+				}
 				p.longFired.Store(true)
 				p.pressed(driver.EventPressUp)
 			}

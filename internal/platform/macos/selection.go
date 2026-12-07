@@ -318,6 +318,9 @@ func (s *surface) selectDrag(event objc.ID) bool {
 		// The drag selects: the press target's press is no press.
 		sl.dragging = true
 		if p := sl.press; p != nil && p.pressing.Swap(false) {
+			if p.viewStyle().Interaction != nil && !p.disabled {
+				p.restyleWith(true)
+			}
 			p.longFired.Store(true)
 			p.pressed(driver.EventPressUp)
 		}

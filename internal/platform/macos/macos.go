@@ -3503,6 +3503,9 @@ func mouseDown(self objc.ID, cmd objc.SEL, event objc.ID) {
 		return
 	}
 	v.pressing.Store(true)
+	if v.viewStyle().Interaction != nil && !v.disabled {
+		v.restyleWith(true)
+	}
 	v.longFired.Store(false)
 	ev := v.pointer(driver.EventPressDown, event)
 	ev.Count = uint32(max(objc.Send[int](event, sel("clickCount")), 1))
@@ -3567,6 +3570,9 @@ func mouseUp(self objc.ID, cmd objc.SEL, event objc.ID) {
 	pressed := v.pressing.Swap(false)
 	if !pressed {
 		return // a pan took the press
+	}
+	if v.viewStyle().Interaction != nil && !v.disabled {
+		v.restyleWith(true)
 	}
 	v.pressed(driver.EventPressUp)
 	if pressed && !v.longFired.Load() && v.within(p, b) && v.pressAt != nil {
@@ -3650,13 +3656,20 @@ func (s *surface) pickHit(hit, up objc.ID, loc apple.CGPoint, always, moving boo
 		}
 		switch {
 		case over && !v.over:
+			v.over = true
+			if v.viewStyle().Interaction != nil && !v.disabled {
+				v.restyleWith(true)
+			}
 			v.mouseAt(driver.EventMouseEnter, loc)
 		case !over && v.over:
+			v.over = false
+			if v.viewStyle().Interaction != nil && !v.disabled {
+				v.restyleWith(true)
+			}
 			v.mouseAt(driver.EventMouseLeave, loc)
 		default:
 			continue
 		}
-		v.over = !v.over
 	}
 	// AppKit sends no tracking-area entry to a view drawn outside a view
 	// around it, such as a card floating out of a collapsed sidebar's
@@ -3668,6 +3681,9 @@ func (s *surface) pickHit(hit, up objc.ID, loc apple.CGPoint, always, moving boo
 		if v := views[n]; v != nil && v.native == n && v.hover != 0 && !v.over {
 			s.inside[v] = struct{}{}
 			v.over = true
+			if v.viewStyle().Interaction != nil && !v.disabled {
+				v.restyleWith(true)
+			}
 			if v.sc != nil {
 				v.hovered(loc)
 			}
@@ -4082,6 +4098,9 @@ func mouseEntered(self objc.ID, _ objc.SEL, event objc.ID) {
 	}
 	if !v.over && (event == 0 || covers(v, v.surface.hitAt(eventLocation(event)))) {
 		v.over = true
+		if v.viewStyle().Interaction != nil && !v.disabled {
+			v.restyleWith(true)
+		}
 		v.mouse(driver.EventMouseEnter, event)
 	}
 }
@@ -4184,6 +4203,9 @@ func mouseExited(self objc.ID, _ objc.SEL, event objc.ID) {
 	delete(v.surface.inside, v)
 	if v.over {
 		v.over = false
+		if v.viewStyle().Interaction != nil && !v.disabled {
+			v.restyleWith(true)
+		}
 		v.mouse(driver.EventMouseLeave, event)
 	}
 }

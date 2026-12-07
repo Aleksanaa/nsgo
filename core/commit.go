@@ -1593,6 +1593,13 @@ func (n *node) viewStyle() driver.ViewStyle {
 	} else if n.cursorPixels != nil {
 		n.nodeExtra.cursorPixels = nil
 	}
+	if look := n.interactionLook(vs); look != nil {
+		if look.Equal(n.sent.viewStyle.Interaction) {
+			vs.Interaction = n.sent.viewStyle.Interaction
+		} else {
+			vs.Interaction = look
+		}
+	}
 	return vs
 }
 

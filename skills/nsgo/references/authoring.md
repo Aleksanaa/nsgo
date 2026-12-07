@@ -15,6 +15,7 @@ These are the rules NSGo's own `base` and `ui` follow, for components other apps
 
 - A component is a type with a `Render` method whose fields' zero values are the usual case. Callbacks are optional: a nil `OnChange` shows a value without changing it.
 - Controlled values come in as functions and leave through callbacks (`On func() bool`, `OnChange func(bool)`), read where they are shown so only that part updates.
+- Update views in place instead of wrapping them in `core.Dynamic`: use `ContentFunc`, `StyleFunc`, `ClassFunc`, `Icon.SVGFunc`, `ui.IconButton.Icon`, and declarative `Style.Hover`/`Active` (or `hover:`/`active:` classes) rather than manual `OnMouseEnter` signals or rebuilding native views on state changes.
 - Ask for `core.PermissionMotion` from a press handler on mobile Safari before starting `WatchMotion`. See [Location and motion](https://nsgo.dev/docs/location.md).
 - Relational classes style native element trees on every target: `has-[>svg]:px-3` tests direct icon children, `[&_svg]:size-4 [&_svg]:shrink-0` styles descendant `core.Icon`/`SVGView` nodes, and conditional regions are transparent. `hover:[&_svg]` reads ancestor hover; `[&_svg]:hover` reads each icon. Inline styles win unless the class is important. Use the [styles reference](https://nsgo.dev/docs/styles.md) for the supported selector subset.
 - Each part takes a `Class`, a `Style` and a `StyleFunc` named after it (`DotClass`, `DotStyle`, `DotStyleFunc`). Parts take the control's state through `PartStates`, so `checked:` classes apply while screen readers see one control.

@@ -861,9 +861,100 @@ type ViewStyle struct {
 	// Animation runs keyframes over the view while it is set; a change
 	// starts it again.
 	Animation KeyframeAnimation
+	// Interaction holds pre-resolved visual-only overrides for hover and
+	// active states that a platform main thread may apply immediately on
+	// pointer enter/leave and press down/up before the engine commit arrives.
+	Interaction *InteractionLook
 	// Hidden hides the view and its children (display none, visibility
 	// hidden).
 	Hidden bool
+}
+
+// InteractionLook holds pre-resolved visual-only overrides for rest, hover
+// and active states applied locally on the platform main thread before the
+// engine commit arrives, eliminating input-to-photon round-trip latency.
+type InteractionLook struct {
+	Rest   *VisualPatch
+	Hover  *VisualPatch
+	Active *VisualPatch
+}
+
+// Equal reports whether a and b describe the same local interaction styles.
+func (a *InteractionLook) Equal(b *InteractionLook) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return a.Rest.Equal(b.Rest) && a.Hover.Equal(b.Hover) && a.Active.Equal(b.Active)
+}
+
+// Apply returns base with the local rest, hover or active visual patch
+// overlaid according to the platform's immediate pointer state.
+func (a *InteractionLook) Apply(base ViewStyle, hovered, active bool) ViewStyle {
+	if a == nil {
+		return base
+	}
+	if a.Rest != nil {
+		base = a.Rest.Apply(base)
+	}
+	if hovered && a.Hover != nil {
+		base = a.Hover.Apply(base)
+	}
+	if active && a.Active != nil {
+		base = a.Active.Apply(base)
+	}
+	return base
+}
+
+// VisualPatch is a visual-only subset of ViewStyle applied locally on the
+// platform main thread without relayout or text reshaping.
+type VisualPatch struct {
+	Background      Color
+	HasBackground   bool
+	BorderColor     Color
+	HasBorderColor  bool
+	BorderColors    EdgeColors
+	HasBorderColors bool
+	Opacity         float32
+	HasOpacity      bool
+	Transform       Transform
+	HasTransform    bool
+}
+
+// Equal reports whether a and b describe the same visual patch.
+func (a *VisualPatch) Equal(b *VisualPatch) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return *a == *b
+}
+
+// Apply overlays p's set fields onto base.
+func (p *VisualPatch) Apply(base ViewStyle) ViewStyle {
+	if p == nil {
+		return base
+	}
+	if p.HasBackground {
+		base.Background = p.Background
+	}
+	if p.HasBorderColor {
+		base.BorderColor = p.BorderColor
+	}
+	if p.HasBorderColors {
+		base.BorderColors = p.BorderColors
+	}
+	if p.HasOpacity {
+		base.Opacity = p.Opacity
+	}
+	if p.HasTransform {
+		base.Transform = p.Transform
+	}
+	return base
 }
 
 // DefaultViewStyle is the style of a view no style changes: opaque and

@@ -208,3 +208,90 @@ func BenchmarkListScroll(b *testing.B) {
 		tree.Dispatch(driver.Event{Kind: driver.EventScroll, ID: list.id, Point: Point{Y: y}})
 	})
 }
+
+// BenchmarkHoverToggle compares toggling visual-only hover state on a 100-card grid:
+// Signal+StyleFunc (Go commit), declarative Hover (Go commit), and main-thread InteractionLook.Apply.
+func BenchmarkHoverToggle(b *testing.B) {
+	const cardCount = 100
+	restBg := RGB(0xffffff)
+	hoverBg := RGB(0xf3f4f6)
+	restBorder := RGB(0xe5e7eb)
+	hoverBorder := RGB(0x2563eb)
+
+	b.Run("SignalStyleFunc", func(b *testing.B) {
+		var hovered *Signal[int]
+		tree := benchTree(b, Size{Width: 1000, Height: 1200}, func(cx *Scope) Node {
+			hovered = NewSignal(cx, -1)
+			cards := make([]Node, cardCount)
+			for i := range cards {
+				idx := i
+				cards[i] = View{
+					StyleFunc: func() Style {
+						bg, border := restBg, restBorder
+						if hovered.Get() == idx {
+							bg, border = hoverBg, hoverBorder
+						}
+						return Style{Width: Pt(180), Height: Pt(120), CornerRadius: 12, BorderWidth: 1, Background: bg, BorderColor: border}
+					},
+					Children: []Node{Text{Content: fmt.Sprintf("Card %d", idx)}},
+				}
+			}
+			return View{Style: Style{Direction: Row, Wrap: Wrap, Gap: 12}, Children: cards}
+		})
+		commitEach(b, tree, func(i int) {
+			hovered.Set(i % cardCount)
+		})
+	})
+
+	b.Run("DeclarativeGoCommit", func(b *testing.B) {
+		var refs [cardCount]Ref
+		tree := benchTree(b, Size{Width: 1000, Height: 1200}, func(cx *Scope) Node {
+			cards := make([]Node, cardCount)
+			for i := range cards {
+				cards[i] = View{
+					Ref: &refs[i],
+					Style: Style{
+						Width: Pt(180), Height: Pt(120), CornerRadius: 12, BorderWidth: 1,
+						Background: restBg, BorderColor: restBorder,
+						Hover: &Style{Background: hoverBg, BorderColor: hoverBorder},
+					},
+					Children: []Node{Text{Content: fmt.Sprintf("Card %d", i)}},
+				}
+			}
+			return View{Style: Style{Direction: Row, Wrap: Wrap, Gap: 12}, Children: cards}
+		})
+		prev := -1
+		commitEach(b, tree, func(i int) {
+			if prev >= 0 {
+				tree.Dispatch(driver.Event{Kind: driver.EventMouseLeave, ID: refs[prev].n.id})
+			}
+			cur := i % cardCount
+			tree.Dispatch(driver.Event{Kind: driver.EventMouseEnter, ID: refs[cur].n.id})
+			prev = cur
+		})
+	})
+
+	b.Run("InteractionLookMainThread", func(b *testing.B) {
+		var ref Ref
+		_ = benchTree(b, Size{Width: 1000, Height: 1200}, func(cx *Scope) Node {
+			return View{
+				Ref: &ref,
+				Style: Style{
+					Width: Pt(180), Height: Pt(120), CornerRadius: 12, BorderWidth: 1,
+					Background: restBg, BorderColor: restBorder,
+					Hover: &Style{Background: hoverBg, BorderColor: hoverBorder},
+				},
+			}
+		})
+		vs := ref.n.viewStyle()
+		prev := vs
+		cur := vs
+		b.ReportAllocs()
+		b.ResetTimer()
+		for range b.N {
+			prev = vs.Interaction.Apply(prev, false, false)
+			cur = vs.Interaction.Apply(cur, true, false)
+		}
+		_, _ = prev, cur
+	})
+}

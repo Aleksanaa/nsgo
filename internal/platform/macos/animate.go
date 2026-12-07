@@ -375,6 +375,11 @@ func (v *view) restyleAt(transition bool, now time.Duration) {
 	m := v.surface.motions[v]
 	hasAppear := m != nil && m.Appear != nil
 	if v.transformTr == nil && bound == 0 && !hasAppear && (transition || style.Transition == (driver.Transition{})) {
+		if style.Interaction != nil && !v.disabled {
+			patched := style.Interaction.Apply(*style, v.over, v.pressing.Load())
+			v.styleLayer(&patched, 0)
+			return
+		}
 		v.styleLayer(style, 0)
 		return
 	}
@@ -386,6 +391,9 @@ func (v *view) restyleAt(transition bool, now time.Duration) {
 			v.transformTr = nil
 			delete(v.surface.transitions, v)
 		}
+	}
+	if base.Interaction != nil && !v.disabled {
+		base = base.Interaction.Apply(base, v.over, v.pressing.Load())
 	}
 	vs := base
 	if bound != 0 {
