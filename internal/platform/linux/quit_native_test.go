@@ -27,7 +27,25 @@ func TestLinuxSessionEndForcesQuit(t *testing.T) {
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, "dbus-run-session", "--", os.Args[0], "-test.run=^"+t.Name()+"$", "-test.timeout=35s", "-test.v")
+		// Run the private session bus without <standard_session_servicedirs/> so
+		// GTK's startup portal queries cannot D-Bus-activate the host's
+		// xdg-desktop-portal and steal org.freedesktop.portal.Desktop before the
+		// test claims it.
+		busConf := t.TempDir() + "/session.conf"
+		const confXML = `<busconfig>
+  <type>session</type>
+  <listen>unix:tmpdir=/tmp</listen>
+  <policy context="default">
+    <allow send_destination="*" eavesdrop="true"/>
+    <allow eavesdrop="true"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>
+`
+		if err := os.WriteFile(busConf, []byte(confXML), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.CommandContext(ctx, "dbus-run-session", "--config-file="+busConf, "--", os.Args[0], "-test.run=^"+t.Name()+"$", "-test.timeout=35s", "-test.v")
 		cmd.Env = append(os.Environ(), child+"=1")
 		// Services activated on the test bus can outlive dbus-run-session.
 		// Write to a file so an inherited descriptor cannot hold up Wait.
