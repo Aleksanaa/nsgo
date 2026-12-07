@@ -304,7 +304,7 @@ func (p *painter) strokeRounded(r rectF, radius, width float32, c driver.Color) 
 	p.dc.callF(rtDrawRoundedRectangle, 0b100, uintptr(unsafe.Pointer(&rr)), p.solid(c).ptr(), f32(width), 0)
 }
 
-// alertButtonAt returns the button under p, -1 for none.
+// buttonAt returns the button under p, -1 for none.
 func (s *shownAlert) buttonAt(p driver.Point) int {
 	for i, r := range s.buttons {
 		if float32(p.X) >= r.left && float32(p.X) < r.right && float32(p.Y) >= r.top && float32(p.Y) < r.bottom {

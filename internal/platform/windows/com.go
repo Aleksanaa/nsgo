@@ -106,7 +106,7 @@ func (o *comObject) ptr() uintptr { return uintptr(unsafe.Pointer(o)) }
 // is told about.
 func f32(v float32) uintptr { return uintptr(math.Float32bits(v)) }
 
-// release releases each object and sets it to nil.
+// releaseAll releases each object and sets it to nil.
 func releaseAll(objects ...**comObject) {
 	for _, o := range objects {
 		(*o).release()

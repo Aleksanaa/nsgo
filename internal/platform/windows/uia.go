@@ -992,7 +992,7 @@ func uiaRangeStep(i *uiaIface, out *float64) uintptr {
 	}, out)
 }
 
-// uiaRangeSet moves a range toward value by the increment and decrement
+// setRange moves a range toward value by the increment and decrement
 // actions, the only way the app adjusts one.
 func (e *uiaElement) setRange(value float64) uintptr {
 	v, ok := e.alive()
@@ -1197,7 +1197,7 @@ func uiaNotImplemented(i *uiaIface) uintptr { return 0x80004001 }
 
 // Events.
 
-// listening reports whether a UI Automation client listens.
+// uiaListening reports whether a UI Automation client listens.
 func uiaListening() bool {
 	if uiaClientsAreListening.Find() != nil {
 		return false
@@ -1408,7 +1408,7 @@ func (w *window) canvasLiveChanged(v *view, prev []driver.CanvasNode) {
 	}
 }
 
-// focusChanged tells clients field v took the keyboard focus.
+// uiaFocusChanged tells clients field v took the keyboard focus.
 func (w *window) uiaFocusChanged(v *view) {
 	if v == nil || !uiaListening() {
 		return

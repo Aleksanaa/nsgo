@@ -1383,7 +1383,7 @@ func (w *window) followCaretIME() {
 	w.placeIME()
 }
 
-// compositionUnits returns a composition string of the context
+// compositionBytes returns a composition string of the context
 // (GCS_COMPSTR, GCS_RESULTSTR, GCS_COMPATTR) as bytes.
 func compositionBytes(himc, which uintptr) []byte {
 	n, _, _ := immGetCompositionStringW.Call(himc, which, 0, 0)
