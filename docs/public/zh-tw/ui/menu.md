@@ -22,7 +22,7 @@ ui.Menu{Trigger: ui.Button{Text: "操作", Variant: ui.ButtonSecondary}, Childre
 
 - `ui.MenuItem`：`Text`、`Icon`、`Shortcut` 和 `OnSelect`。`Checked` 顯示勾選；`Disabled` 禁用；`ui.MenuItemDanger` 標記為危險操作。
 - `ui.MenuLabel` 是分組標題；`ui.MenuSeparator` 分隔分組。
-- `ui.Submenu` 包含更多選單項。
+- `ui.Submenu` 包含更多選單項。`TextFunc` 就地更新文字；`Key` 讓所在的列重新渲染時它仍保持開啟。
 
 ```go preview=menu/checked height=320
 ui.Menu{Trigger: ui.Button{Text: "顯示", Variant: ui.ButtonGhost}, Children: []core.Node{

@@ -59,3 +59,29 @@ func TestMenuFace(t *testing.T) {
 		app.Find("text:Tokyo")
 	})
 }
+
+// TestSubmenuTextFunc follows its text while open without rendering the submenu again, so it stays open (#3362).
+func TestSubmenuTextFunc(t *testing.T) {
+	each(t, func(t *testing.T, e core.Environment) {
+		var mode *core.Signal[string]
+		app, _ := start(t, e, func(cx *core.Scope) core.Node {
+			mode = core.NewSignal(cx, "Mode: plan")
+			return core.View{Style: core.Style{AlignItems: core.AlignStart}, Children: []core.Node{
+				Menu{TestID: "menu", Trigger: Button{Text: "Config"}, Children: []core.Node{
+					Submenu{TextFunc: mode.Get, Back: "Back", Children: []core.Node{
+						MenuItem{Text: "Fast", OnSelect: func() { mode.Set("Mode: fast") }, NoCloseOnSelect: true},
+					}},
+				}},
+			}}
+		})
+		app.Press("menu")
+		app.Press("role:menuitem Mode: plan")
+		app.Press("role:menuitem Fast")
+		if !app.Exists("role:menuitem Fast") {
+			t.Fatal("the submenu closed as its text changed")
+		}
+		if !app.Exists("text:Mode: fast") && !app.Exists("label:Mode: fast") {
+			t.Fatal("the submenu's text did not follow TextFunc")
+		}
+	})
+}

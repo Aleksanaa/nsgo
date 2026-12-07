@@ -22,7 +22,7 @@ ui.Menu{Trigger: ui.Button{Text: "Actions", Variant: ui.ButtonSecondary}, Childr
 
 - `ui.MenuItem`：`Text`、`Icon`、`Shortcut`、`OnSelect`。`Checked` でチェック、`Disabled` で無効、`ui.MenuItemDanger` で破壊的な操作を示します。
 - `ui.MenuLabel` はグループの見出し、`ui.MenuSeparator` はグループの区切りです。
-- `ui.Submenu` はさらに項目を持ちます。
+- `ui.Submenu` はさらに項目を持ちます。`TextFunc` はテキストをその場で変え、`Key` は行が再描画されても開いたままにします。
 
 ```go preview=menu/checked height=320
 ui.Menu{Trigger: ui.Button{Text: "View", Variant: ui.ButtonGhost}, Children: []core.Node{

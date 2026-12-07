@@ -22,7 +22,7 @@ O menu abre e fecha sozinho; `Open` e `OnOpenChange` deixam o app controlá-lo.
 
 - `ui.MenuItem`: `Text`, `Icon`, `Shortcut` e `OnSelect`. `Checked` mostra uma marca; `Disabled` o desativa; `ui.MenuItemDanger` o marca como destrutivo.
 - `ui.MenuLabel` dá título a um grupo; `ui.MenuSeparator` separa grupos.
-- `ui.Submenu` contém mais itens.
+- `ui.Submenu` contém mais itens. `TextFunc` muda seu texto no lugar; `Key` o mantém aberto quando sua linha é renderizada de novo.
 
 ```go preview=menu/checked height=320
 ui.Menu{Trigger: ui.Button{Text: "View", Variant: ui.ButtonGhost}, Children: []core.Node{

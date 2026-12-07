@@ -22,7 +22,7 @@ ui.Menu{Trigger: ui.Button{Text: "Actions", Variant: ui.ButtonSecondary}, Childr
 
 - `ui.MenuItem`: `Text`, `Icon`, `Shortcut`, `OnSelect`. `Checked`는 체크 표시, `Disabled`는 끄기, `ui.MenuItemDanger`는 파괴적 동작 표시.
 - `ui.MenuLabel`은 그룹 제목, `ui.MenuSeparator`는 그룹 구분선입니다.
-- `ui.Submenu`는 더 많은 항목을 담습니다.
+- `ui.Submenu`는 더 많은 항목을 담습니다. `TextFunc`는 텍스트를 그 자리에서 바꾸고, `Key`는 행이 다시 렌더링되어도 열린 상태를 유지합니다.
 
 ```go preview=menu/checked height=320
 ui.Menu{Trigger: ui.Button{Text: "View", Variant: ui.ButtonGhost}, Children: []core.Node{

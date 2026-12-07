@@ -40,6 +40,8 @@ type menuContext struct {
 	openSub *core.Signal[int]
 	// next numbers the menu's submenus.
 	next *int
+	// keyed holds the number of each submenu with a Key, which it takes again each time it renders.
+	keyed map[string]int
 	// popup is the popup part, for the submenus' popups, with its phases.
 	popup, starting, ending part
 	// open says the popup holding this level is open.
@@ -97,7 +99,7 @@ func menuSurface(cx *core.Scope, st *popup, anchor *core.Ref, point *core.Signal
 	openSub := core.NewSignal(cx, 0)
 	next := 0
 	ctx := &menuContext{close: func(r Reason) { st.set(false, r) }, sheet: onSheet, path: path, openSub: openSub,
-		next: &next, popup: p.popup, starting: p.starting, ending: p.ending, open: st.open}
+		next: &next, keyed: map[string]int{}, popup: p.popup, starting: p.starting, ending: p.ending, open: st.open}
 	dismiss := func(r Reason) { st.cancel(r, false) }
 	// Escape and back leave the innermost submenu of a sheet first.
 	cancel := func() {

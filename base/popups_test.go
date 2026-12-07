@@ -864,3 +864,49 @@ func TestDisabledPopoverStaysClosed(t *testing.T) {
 	app.Advance(700 * time.Millisecond)
 	app.Find("text:Not yet")
 }
+
+// A submenu with a Key is the same submenu when the row holding it renders again: open, it stays open, on a desktop and in a sheet (#3362).
+func TestKeyedSubmenuStaysOpenWhenItsRowRendersAgain(t *testing.T) {
+	for _, sheet := range []bool{false, true} {
+		t.Run(fmt.Sprintf("sheet=%v", sheet), func(t *testing.T) {
+			var label *core.Signal[string]
+			var picked string
+			app := startDesktop(t, func(cx *core.Scope) core.Node {
+				label = core.NewSignalFunc(cx, "Mode", func(string, string) bool { return false })
+				presentation := base.PresentPopup
+				if sheet {
+					presentation = base.PresentSheet
+				}
+				return base.Menu{Trigger: core.Text{Content: "Config"}, Label: "Config", Presentation: presentation, Children: []core.Node{
+					core.Dynamic(func(cx *core.Scope) core.Node {
+						text := label.Get()
+						return base.Submenu{Key: "mode", Label: text, Trigger: core.Text{Content: text}, Children: []core.Node{
+							base.MenuItem{Label: "Plan", OnSelect: func() { picked = "Plan" }, Children: []core.Node{core.Text{Content: "Plan"}}},
+						}}
+					}),
+				}}
+			})
+			app.Press("label:Config")
+			app.Advance(300 * time.Millisecond)
+			app.Press("label:Mode")
+			app.Advance(300 * time.Millisecond)
+			if !app.Exists("label:Plan") {
+				t.Fatal("the submenu did not open")
+			}
+			label.Set("Mode")
+			app.Advance(300 * time.Millisecond)
+			if !app.Exists("label:Plan") {
+				t.Fatal("rendered again with the same text, the submenu closed")
+			}
+			label.Set("Mode: fast")
+			app.Advance(300 * time.Millisecond)
+			if !app.Exists("label:Plan") {
+				t.Fatal("rendered again with new text, the submenu closed")
+			}
+			app.Press("label:Plan")
+			if picked != "Plan" {
+				t.Errorf("picked %q after the row rendered again, want Plan", picked)
+			}
+		})
+	}
+}

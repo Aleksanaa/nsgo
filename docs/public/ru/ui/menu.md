@@ -22,7 +22,7 @@ ui.Menu{Trigger: ui.Button{Text: "Actions", Variant: ui.ButtonSecondary}, Childr
 
 - `ui.MenuItem`: `Text`, `Icon`, `Shortcut` и `OnSelect`. `Checked` показывает галочку; `Disabled` отключает пункт; `ui.MenuItemDanger` помечает его как разрушительный.
 - `ui.MenuLabel` озаглавливает группу; `ui.MenuSeparator` разделяет группы.
-- `ui.Submenu` содержит другие пункты.
+- `ui.Submenu` содержит другие пункты. `TextFunc` меняет его текст на месте; `Key` оставляет его открытым, когда его строка перерисовывается.
 
 ```go preview=menu/checked height=320
 ui.Menu{Trigger: ui.Button{Text: "View", Variant: ui.ButtonGhost}, Children: []core.Node{

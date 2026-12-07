@@ -22,7 +22,7 @@ Menu membuka dan menutup sendiri; `Open` dan `OnOpenChange` memungkinkan aplikas
 
 - `ui.MenuItem`: `Text`, `Icon`, `Shortcut`, dan `OnSelect`. `Checked` menampilkan centang; `Disabled` menonaktifkannya; `ui.MenuItemDanger` menandainya sebagai destruktif.
 - `ui.MenuLabel` menjadi judul grup; `ui.MenuSeparator` memisahkan grup.
-- `ui.Submenu` memuat item lainnya.
+- `ui.Submenu` memuat item lainnya. `TextFunc` mengubah teksnya di tempat; `Key` membuatnya tetap terbuka saat barisnya dirender ulang.
 
 ```go preview=menu/checked height=320
 ui.Menu{Trigger: ui.Button{Text: "View", Variant: ui.ButtonGhost}, Children: []core.Node{

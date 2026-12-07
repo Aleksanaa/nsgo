@@ -22,7 +22,7 @@ Menü kendiliğinden açılıp kapanır; `Open` ve `OnOpenChange` uygulamanın o
 
 - `ui.MenuItem`: `Text`, `Icon`, `Shortcut` ve `OnSelect`. `Checked` bir onay işareti gösterir; `Disabled` onu kapatır; `ui.MenuItemDanger` onu yıkıcı olarak işaretler.
 - `ui.MenuLabel` bir gruba başlık verir; `ui.MenuSeparator` grupları ayırır.
-- `ui.Submenu` daha fazla öğe içerir.
+- `ui.Submenu` daha fazla öğe içerir. `TextFunc` metnini yerinde değiştirir; `Key`, satırı yeniden çizildiğinde onu açık tutar.
 
 ```go preview=menu/checked height=320
 ui.Menu{Trigger: ui.Button{Text: "View", Variant: ui.ButtonGhost}, Children: []core.Node{

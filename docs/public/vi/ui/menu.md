@@ -22,7 +22,7 @@ Menu tự mở và đóng; `Open` và `OnOpenChange` cho ứng dụng điều kh
 
 - `ui.MenuItem`: `Text`, `Icon`, `Shortcut` và `OnSelect`. `Checked` hiện dấu tích; `Disabled` vô hiệu hóa; `ui.MenuItemDanger` đánh dấu nó là thao tác hủy hoại.
 - `ui.MenuLabel` làm tiêu đề cho nhóm; `ui.MenuSeparator` ngăn các nhóm.
-- `ui.Submenu` chứa thêm mục.
+- `ui.Submenu` chứa thêm mục. `TextFunc` đổi chữ của nó tại chỗ; `Key` giữ nó mở khi hàng chứa nó được vẽ lại.
 
 ```go preview=menu/checked height=320
 ui.Menu{Trigger: ui.Button{Text: "View", Variant: ui.ButtonGhost}, Children: []core.Node{

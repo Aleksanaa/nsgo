@@ -31,7 +31,11 @@ type Submenu struct {
 	BackClass string
 	BackStyle core.Style
 	Children  []core.Node
-	Label     string
+	// Key, when set, makes it the same submenu each time it renders: a row that renders again, such as a core.Dynamic around it, keeps it open. Keys are unique among a menu's submenus.
+	Key   string
+	Label string
+	// LabelFunc, when set, says its label in place of Label and follows it.
+	LabelFunc func() string
 	TestID    string
 	// OnLayout and Tooltip are its view's, as a core.View's.
 	OnLayout func(core.Bounds)
@@ -43,7 +47,7 @@ func (s Submenu) Render(cx *core.Scope) core.Node {
 	menu := menuKey.Use(cx)
 	trigger := func(press func(), hover func(), expanded func() bool, ref *core.Ref, style func() core.Style) core.View {
 		return core.View{Ref: ref, Class: s.Class, Style: s.Style, StyleFunc: merged(s.StyleFunc, style),
-			Role: core.RoleMenuItem, Label: s.Label, TestID: s.TestID, OnLayout: s.OnLayout, Tooltip: s.Tooltip, Disabled: s.Disabled, Expanded: expanded,
+			Role: core.RoleMenuItem, Label: s.Label, LabelFunc: s.LabelFunc, TestID: s.TestID, OnLayout: s.OnLayout, Tooltip: s.Tooltip, Disabled: s.Disabled, Expanded: expanded,
 			OnPress: func(core.PressEvent) {
 				if press != nil {
 					press()
@@ -59,8 +63,14 @@ func (s Submenu) Render(cx *core.Scope) core.Node {
 		// Outside a menu: nothing to open.
 		return trigger(nil, nil, nil, nil, nil)
 	}
-	*menu.next++
-	id := *menu.next
+	id, ok := menu.keyed[s.Key]
+	if s.Key == "" || !ok {
+		*menu.next++
+		id = *menu.next
+		if s.Key != "" {
+			menu.keyed[s.Key] = id
+		}
+	}
 	inner := *menu
 	inner.level, inner.openSub = id, core.NewSignal(cx, 0)
 	enabled := func() bool { return s.Disabled == nil || !core.Untracked(cx, s.Disabled) }
