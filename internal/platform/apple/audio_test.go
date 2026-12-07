@@ -1111,6 +1111,9 @@ func TestSoundPlaybackHasIndependentNativeControls(t *testing.T) {
 	ta.send(1, driver.AudioRequest{Command: driver.AudioLoad, Source: driver.ImageSource{Data: wav(2 * time.Second)},
 		MaxBytes: driver.MaxSoundBytes, MaxDuration: driver.MaxSoundDuration})
 	ta.wait(1, driver.AudioLoaded, 5*time.Second, nil)
+	if reason := ta.outputUnavailable(); reason != "" {
+		t.Skip(reason)
+	}
 	onMain(func() {
 		for id := uint32(1); id <= 2; id++ {
 			ta.audio.Handle(1, &driver.AudioRequest{Command: driver.AudioPlay, Playback: id, Volume: 0.05, Rate: 1})
