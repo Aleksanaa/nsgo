@@ -11,12 +11,14 @@ type testNode struct {
 	origin, offset driver.Point
 	hidden         bool
 	transparent    bool
+	modal          bool
 	events         driver.PointerEvents
 	bar            driver.Bounds
 	children       []*testNode
 }
 
 func (v *testNode) PointerVisibility() (bool, bool) { return v.hidden, v.transparent }
+func (v *testNode) PointerModal() bool              { return v.modal }
 
 func (v *testNode) PointerReach(p driver.Point) (driver.Point, bool, bool) {
 	local := driver.Point{X: p.X - v.origin.X, Y: p.Y - v.origin.Y}
@@ -103,5 +105,28 @@ func TestBarAtUsesLocalCoordinatesAndRespectsOcclusion(t *testing.T) {
 	front.events = driver.PointerEventsNone
 	if got, at := BarAt(root, p); got != back || at != local {
 		t.Fatalf("inner scrollbar hit = (%p, %v), want back at %v", got, at, local)
+	}
+}
+
+func TestHitStopsAtModalBoundary(t *testing.T) {
+	behind := &testNode{}
+	popupBtn := &testNode{origin: driver.Point{X: 20, Y: 20}}
+	modal := &testNode{modal: true, children: []*testNode{popupBtn}}
+	root := &testNode{children: []*testNode{behind, modal}}
+
+	// Matching a view inside the modal still succeeds.
+	if got := Hit(root, driver.Point{X: 30, Y: 30}, func(v *testNode) bool { return v == popupBtn || v == behind }); got != popupBtn {
+		t.Fatalf("hit inside modal = %p, want popupBtn %p", got, popupBtn)
+	}
+
+	// Unmatched event over the modal/backdrop must not leak through to views behind it.
+	if got := Hit(root, driver.Point{X: 10, Y: 10}, func(v *testNode) bool { return v == behind }); got != nil {
+		t.Fatalf("unmatched event over modal leaked through to %p, want nil", got)
+	}
+
+	// Hidden modal does not block.
+	modal.hidden = true
+	if got := Hit(root, driver.Point{X: 10, Y: 10}, func(v *testNode) bool { return v == behind }); got != behind {
+		t.Fatalf("hidden modal blocked behind view: got %p, want %p", got, behind)
 	}
 }

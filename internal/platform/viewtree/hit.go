@@ -14,28 +14,36 @@ type Node[V any] interface {
 	PointerReach(p driver.Point) (local driver.Point, self, children bool)
 	PointerChildren(local driver.Point) (content driver.Point, children []V)
 	ScrollbarContains(local driver.Point) bool
+	PointerModal() bool
 }
 
 // Hit returns the topmost matching view. The point is in the parent's
-// content coordinates. An unmatched view lets the search continue below it.
+// content coordinates. An unmatched normal view lets the search continue
+// below it, while a modal blocks pointer events from reaching views behind it.
 func Hit[V Node[V]](v V, p driver.Point, match func(V) bool) V {
+	hit, _ := hitIn(v, p, match)
+	return hit
+}
+
+func hitIn[V Node[V]](v V, p driver.Point, match func(V) bool) (V, bool) {
 	var none V
 	if hidden, _ := v.PointerVisibility(); hidden {
-		return none
+		return none, false
 	}
 	local, self, children := v.PointerReach(p)
 	if children {
 		content, kids := v.PointerChildren(local)
 		for _, child := range slices.Backward(kids) {
-			if hit := Hit(child, content, match); hit != none {
-				return hit
+			hit, blocked := hitIn(child, content, match)
+			if hit != none || blocked {
+				return hit, true
 			}
 		}
 	}
 	if self && match(v) {
-		return v
+		return v, true
 	}
-	return none
+	return none, self && v.PointerModal()
 }
 
 // ViewsAt appends matching views along the frontmost pointer path, outermost

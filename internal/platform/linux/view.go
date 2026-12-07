@@ -270,6 +270,8 @@ func (v *view) ScrollbarContains(local driver.Point) bool {
 	return v.kind == driver.KindScroll && !v.scroll.HideIndicator && !v.scroll.Behavior.NoScroll && v.bar().Contains(local)
 }
 
+func (v *view) PointerModal() bool { return v.kind == driver.KindModal }
+
 func (v *view) PointerReach(p driver.Point) (local driver.Point, self, children bool) {
 	local = v.local(p)
 	if math.IsInf(float64(local.X), 0) || math.IsInf(float64(local.Y), 0) {
