@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"strconv"
+	"sync/atomic"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -146,5 +147,33 @@ func TestScrollAnchorContentYieldsToReveal(t *testing.T) {
 	}
 	if page, row := s.app.Find("id:page").WindowFrame(), s.app.Find("id:row-109").WindowFrame(); row.Origin.Y != page.Origin.Y {
 		t.Fatalf("revealed row 109 at %v, want at the viewport's start %v", row.Origin.Y, page.Origin.Y)
+	}
+}
+
+// At a fractional pixel ratio, where rounded frames are thirds of a point, the anchor's place in nested rows sums to the same float32 wherever it is read, so a scroll that moves nothing comes to rest instead of nudging itself by the last bit every round.
+func TestScrollAnchorContentRestsAtAFractionalPixelRatio(t *testing.T) {
+	var scrolls atomic.Int32
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		rows := make([]core.Node, 40)
+		for i := range rows {
+			rows[i] = core.View{Style: core.Style{Padding: core.Edges{Top: 2.5, Bottom: 2.5}}, Children: []core.Node{
+				core.View{Style: core.Style{Padding: core.Edges{Top: 1.5, Bottom: 1.5}}, Children: []core.Node{
+					core.View{Style: core.Style{Height: core.Pt(33.5)}},
+				}},
+			}}
+		}
+		return core.Scroll{TestID: "page", AnchorContent: true, Style: core.Style{Width: core.Pt(300), Height: core.Pt(400)},
+			OnScroll: func(core.ScrollEvent) { scrolls.Add(1) },
+			Children: []core.Node{core.View{Style: core.Style{Padding: core.Edges{Top: 3.5}}, Children: rows}},
+		}
+	}, nsgotest.Size(300, 400), nsgotest.Environment(core.Environment{PixelRatio: 1.5}))
+	app.Scroll("id:page", 450)
+	if got := app.Find("id:page").Offset.Y; got != 450 {
+		t.Fatalf("offset %v, want the 450 scrolled to", got)
+	}
+	scrolls.Store(0)
+	app.Settle()
+	if n := scrolls.Load(); n != 0 {
+		t.Fatalf("the scroll view scrolled itself %d times at rest", n)
 	}
 }
