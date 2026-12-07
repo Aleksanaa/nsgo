@@ -271,7 +271,7 @@ func (d *devState) forget(s *Scope) {
 func callerSite(skip int) string {
 	var pcs [causeDepth]uintptr
 	n := goruntime.Callers(skip+1, pcs[:])
-	return appFrame(pcs[:n], pathSite)
+	return appFrame(pcs[:n], pathSite, pathSite)
 }
 
 // funcSite is the line f's code starts at.

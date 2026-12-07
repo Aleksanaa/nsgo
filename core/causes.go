@@ -1,6 +1,7 @@
 package core
 
 import (
+	"path"
 	"path/filepath"
 	goruntime "runtime"
 	"slices"
@@ -82,10 +83,10 @@ func runsApps(fn string) bool {
 }
 
 // causeSite is the first caller outside the packages that run apps (runsApps), as dir/file.go:line; with none, as an animation's write has, the outermost of NSGo's functions it saw.
-func causeSite(pcs []uintptr) string { return appFrame(pcs, fileSite) }
+func causeSite(pcs []uintptr) string { return appFrame(pcs, fileSite, scriptFileSite) }
 
-// appFrame is the first of pcs outside the packages that run apps (runsApps), as site formats it; with none, the outermost of NSGo's functions among them.
-func appFrame(pcs []uintptr, site func(file string, line int) string) string {
+// appFrame is the first of pcs outside the packages that run apps (runsApps), as goSite formats a Go frame's file and scriptSite a script's (RegisterScriptSite); with none, the outermost of NSGo's functions among them.
+func appFrame(pcs []uintptr, goSite, scriptSite func(file string, line int) string) string {
 	frames := goruntime.CallersFrames(pcs)
 	last := ""
 	for {
@@ -96,9 +97,9 @@ func appFrame(pcs []uintptr, site func(file string, line int) string) string {
 		if !runsApps(f.Function) && !strings.HasPrefix(f.Function, "runtime.") {
 			// A script runtime's Go runs a script: its line is the script's running now.
 			if file, line, ok := scriptSiteOf(f.Function); ok {
-				return site(file, line)
+				return scriptSite(file, line)
 			}
-			return site(f.File, f.Line)
+			return goSite(f.File, f.Line)
 		}
 		if strings.HasPrefix(f.Function, "github.com/nsgo-dev/nsgo") {
 			last = strings.TrimPrefix(strings.TrimPrefix(f.Function, nsgoPackage), "github.com/nsgo-dev/")
@@ -113,13 +114,22 @@ func appFrame(pcs []uintptr, site func(file string, line int) string) string {
 	return last
 }
 
-// fileSite is a line of a file as traces and DevTools name it: dir/file.go:line.
+// fileSite is a line of a Go file as traces name it: dir/file.go:line. The runtime names a file by its absolute path, or with -trimpath by its module's path and the file's path in it, so the site is the same either way.
 func fileSite(file string, line int) string {
-	// A script's path, as its runtime names it (RegisterScriptSite), may be relative to the app already.
+	file = filepath.ToSlash(file)
+	site := path.Base(file)
+	if dir := path.Dir(file); dir != "." && dir != "/" {
+		site = path.Base(dir) + "/" + site
+	}
+	return site + ":" + strconv.Itoa(line)
+}
+
+// scriptFileSite is a line of a script as traces name it: its path as its runtime names it (RegisterScriptSite) when that is relative to the app already, else dir/file:line.
+func scriptFileSite(file string, line int) string {
 	if !filepath.IsAbs(file) {
 		return file + ":" + strconv.Itoa(line)
 	}
-	return filepath.Base(filepath.Dir(file)) + "/" + filepath.Base(file) + ":" + strconv.Itoa(line)
+	return fileSite(file, line)
 }
 
 // scriptSite is a runtime that runs scripts in Go: the frames of its package, or of a package under it, are its scripts', at the line site returns.
