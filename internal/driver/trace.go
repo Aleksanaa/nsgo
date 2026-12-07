@@ -23,9 +23,6 @@ func WriteTrace(w io.Writer, label string, b *MountBatch, took time.Duration) {
 	io.WriteString(w, s.String())
 }
 
-// TraceCauses has commits record what they followed from in MountBatch.Causes: nsgo dev -trace and nsgo test -trace set it. While it is unset, a signal's write and a computation's run cost one check of it.
-var TraceCauses bool
-
 // Causes are what a commit followed from: the signal writes since the graph's last commit, grouped by the line that made them, and the computations that ran.
 type Causes struct {
 	Writes                  []Write

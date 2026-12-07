@@ -63,15 +63,26 @@ var (
 )
 
 // axPost is NSAccessibilityPostNotificationWithUserInfo.
-var axPost = sync.OnceValue(func() func(element, name, info objc.ID) {
-	lib, err := purego.Dlopen(appKitPath, purego.RTLD_NOW|purego.RTLD_GLOBAL)
-	if err != nil {
-		return func(_, _, _ objc.ID) {}
-	}
-	var post func(element, name, info objc.ID)
-	purego.RegisterLibFunc(&post, lib, "NSAccessibilityPostNotificationWithUserInfo")
-	return post
-})
+var (
+	axPost     = loadAxPost
+	axPostOnce sync.Once
+	axPostVal  func(element, name, info objc.ID)
+)
+
+func loadAxPost() func(element, name, info objc.ID) {
+	axPostOnce.Do(func() {
+		axPostVal = func() func(element, name, info objc.ID) {
+			lib, err := purego.Dlopen(appKitPath, purego.RTLD_NOW|purego.RTLD_GLOBAL)
+			if err != nil {
+				return func(_, _, _ objc.ID) {}
+			}
+			var post func(element, name, info objc.ID)
+			purego.RegisterLibFunc(&post, lib, "NSAccessibilityPostNotificationWithUserInfo")
+			return post
+		}()
+	})
+	return axPostVal
+}
 
 // accessMethods are what every view answers VoiceOver's actions and attributes with.
 func accessMethods() []objc.MethodDef {
@@ -410,15 +421,25 @@ func accessibilityChildren(self objc.ID, cmd objc.SEL) objc.ID {
 }
 
 // axRoleDescription is NSAccessibilityRoleDescription.
-var axRoleDescription = sync.OnceValue(func() func(role, subrole objc.ID) objc.ID {
-	lib, err := purego.Dlopen(appKitPath, purego.RTLD_NOW|purego.RTLD_GLOBAL)
-	if err != nil {
-		return func(_, _ objc.ID) objc.ID { return 0 }
-	}
-	var describe func(role, subrole objc.ID) objc.ID
-	purego.RegisterLibFunc(&describe, lib, "NSAccessibilityRoleDescription")
-	return describe
-})
+var (
+	axRoleDescriptionOnce sync.Once
+	axRoleDescriptionVal  func(role, subrole objc.ID) objc.ID
+)
+
+func axRoleDescription() func(role, subrole objc.ID) objc.ID {
+	axRoleDescriptionOnce.Do(func() {
+		axRoleDescriptionVal = func() func(role, subrole objc.ID) objc.ID {
+			lib, err := purego.Dlopen(appKitPath, purego.RTLD_NOW|purego.RTLD_GLOBAL)
+			if err != nil {
+				return func(_, _ objc.ID) objc.ID { return 0 }
+			}
+			var describe func(role, subrole objc.ID) objc.ID
+			purego.RegisterLibFunc(&describe, lib, "NSAccessibilityRoleDescription")
+			return describe
+		}()
+	})
+	return axRoleDescriptionVal
+}
 
 // editorAccessMethods are what an input's editor, a field's cell (cell) or a text view, answers VoiceOver with. AppKit's text classes answer through accessibilityAttributeValue:, which reads none of the attributes set on them, and a field's element is its cell rather than the field, so the editor answers here for its input's view, which is no element: the input's label, help, test ID, value text and standard actions, for RoleCombobox the role of an editable combobox and the popup's state, for RoleSpinButton the role of an incrementor, whose AXIncrement and AXDecrement step the input, and for RoleSearchField a search field's subrole. Its text, value and selection stay its class's.
 func editorAccessMethods(cell bool) []objc.MethodDef {

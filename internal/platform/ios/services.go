@@ -101,8 +101,8 @@ func (s *surface) readClipboard(it *driver.MountItem) {
 	s.engine.Dispatch(ev)
 }
 
-// notify carries out a notification's item through the notification center; the badge needs the permission, and before iOS 16 is the application's. On tvOS, the center supports badges only.
-func (s *surface) notify(it *driver.MountItem) {
+// notifyNotification carries out a notification's item through the notification center; the badge needs the permission, and before iOS 16 is the application's. On tvOS, the center supports badges only.
+func (s *surface) notifyNotification(it *driver.MountItem) {
 	switch it.Kind {
 	case driver.ItemNotificationPermission, driver.ItemShowNotification, driver.ItemCloseNotification, driver.ItemBadge:
 		dispatchIOSNotification(onTV(), it, iosNotificationBackend{
@@ -117,8 +117,6 @@ func (s *surface) notify(it *driver.MountItem) {
 		}, s.engine.Dispatch)
 	case driver.ItemTaskProgress:
 		// iOS has no app-icon progress surface.
-	case driver.ItemBiometricAvailability, driver.ItemBiometricAuthenticate:
-		apple.HandleBiometric(it, s.engine.Dispatch)
 	}
 }
 

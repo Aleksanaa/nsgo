@@ -2,11 +2,13 @@ package main
 
 import (
 	"archive/zip"
+	"compress/flate"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"net/http"
@@ -27,6 +29,23 @@ func writeIPA(app, dst string) error {
 	return writeZip(app, dst, "Payload/"+filepath.Base(app))
 }
 
+// registerBestDeflate configures zw to use flate.BestCompression for deflated entries.
+func registerBestDeflate(zw *zip.Writer) {
+	zw.RegisterCompressor(zip.Deflate, func(out io.Writer) (io.WriteCloser, error) {
+		return flate.NewWriter(out, flate.BestCompression)
+	})
+}
+
+// zipMethodFor returns zip.Store for extensions that are already compressed and
+// zip.Deflate for everything else.
+func zipMethodFor(name string) uint16 {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".br", ".gz", ".png", ".jpg", ".jpeg", ".webp", ".zip", ".woff2":
+		return zip.Store
+	}
+	return zip.Deflate
+}
+
 // writeZip packs dir as the zip archive at dst, its files under prefix, or
 // at the top without one.
 func writeZip(dir, dst, prefix string) error {
@@ -36,6 +55,7 @@ func writeZip(dir, dst, prefix string) error {
 	}
 	defer f.Close()
 	zw := zip.NewWriter(f)
+	registerBestDeflate(zw)
 	err = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -59,7 +79,7 @@ func writeZip(dir, dst, prefix string) error {
 			_, err = zw.CreateHeader(h)
 			return err
 		}
-		h.Method = zip.Deflate
+		h.Method = zipMethodFor(name)
 		w, err := zw.CreateHeader(h)
 		if err != nil {
 			return err

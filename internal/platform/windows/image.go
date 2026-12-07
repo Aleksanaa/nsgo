@@ -442,8 +442,8 @@ func (p *painter) drawImage(v *view, tint driver.Color, r rectF) {
 	if v.source.src.Offscreen != nil {
 		p.pushClipRect(r)
 		defer p.pop()
-		if ch := canvases.Load(); ch != nil {
-			ch.drawOffscreen(p, v, &v.source, r)
+		if drawOff, ok := winOffscreenDraw.Get(); ok {
+			drawOff(p, v, &v.source, r)
 		}
 		return
 	}

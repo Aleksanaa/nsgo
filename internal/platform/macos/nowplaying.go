@@ -34,34 +34,44 @@ type mediaPlayer struct {
 	key                          nowPlayingKeys
 }
 
-var loadMediaPlayer = sync.OnceValue(func() mediaPlayer {
-	lib, err := purego.Dlopen("/System/Library/Frameworks/MediaPlayer.framework/MediaPlayer", purego.RTLD_NOW|purego.RTLD_LOCAL)
-	if err != nil {
-		return mediaPlayer{}
-	}
-	key := func(name string) objc.ID {
-		addr, err := purego.Dlsym(lib, name)
-		if err != nil {
-			return 0
-		}
-		return **(**objc.ID)(unsafe.Pointer(&addr))
-	}
-	return mediaPlayer{
-		info:         objc.ID(apple.Class("MPNowPlayingInfoCenter")).Send(sel("defaultCenter")),
-		commands:     objc.ID(apple.Class("MPRemoteCommandCenter")).Send(sel("sharedCommandCenter")),
-		artworkClass: objc.ID(apple.Class("MPMediaItemArtwork")),
-		key: nowPlayingKeys{
-			title:    key("MPMediaItemPropertyTitle"),
-			artist:   key("MPMediaItemPropertyArtist"),
-			album:    key("MPMediaItemPropertyAlbumTitle"),
-			artwork:  key("MPMediaItemPropertyArtwork"),
-			duration: key("MPMediaItemPropertyPlaybackDuration"),
-			elapsed:  key("MPNowPlayingInfoPropertyElapsedPlaybackTime"),
-			rate:     key("MPNowPlayingInfoPropertyPlaybackRate"),
-			live:     key("MPNowPlayingInfoPropertyIsLiveStream"),
-		},
-	}
-})
+var (
+	loadMediaPlayerOnce sync.Once
+	loadMediaPlayerVal  mediaPlayer
+)
+
+func loadMediaPlayer() mediaPlayer {
+	loadMediaPlayerOnce.Do(func() {
+		loadMediaPlayerVal = func() mediaPlayer {
+			lib, err := purego.Dlopen("/System/Library/Frameworks/MediaPlayer.framework/MediaPlayer", purego.RTLD_NOW|purego.RTLD_LOCAL)
+			if err != nil {
+				return mediaPlayer{}
+			}
+			key := func(name string) objc.ID {
+				addr, err := purego.Dlsym(lib, name)
+				if err != nil {
+					return 0
+				}
+				return **(**objc.ID)(unsafe.Pointer(&addr))
+			}
+			return mediaPlayer{
+				info:         objc.ID(apple.Class("MPNowPlayingInfoCenter")).Send(sel("defaultCenter")),
+				commands:     objc.ID(apple.Class("MPRemoteCommandCenter")).Send(sel("sharedCommandCenter")),
+				artworkClass: objc.ID(apple.Class("MPMediaItemArtwork")),
+				key: nowPlayingKeys{
+					title:    key("MPMediaItemPropertyTitle"),
+					artist:   key("MPMediaItemPropertyArtist"),
+					album:    key("MPMediaItemPropertyAlbumTitle"),
+					artwork:  key("MPMediaItemPropertyArtwork"),
+					duration: key("MPMediaItemPropertyPlaybackDuration"),
+					elapsed:  key("MPNowPlayingInfoPropertyElapsedPlaybackTime"),
+					rate:     key("MPNowPlayingInfoPropertyPlaybackRate"),
+					live:     key("MPNowPlayingInfoPropertyIsLiveStream"),
+				},
+			}
+		}()
+	})
+	return loadMediaPlayerVal
+}
 
 type mediaControl struct {
 	kind       driver.MediaCommandKind

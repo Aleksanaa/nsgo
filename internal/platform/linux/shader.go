@@ -162,67 +162,77 @@ func loadGL() bool {
 
 // loadGLFuncs binds the GL functions through libepoxy, once, from any
 // goroutine, without GTK: a headless GPU device needs them alone.
-var loadGLFuncs = sync.OnceValue(func() bool {
-	epoxy, err := purego.Dlopen("libepoxy.so.0", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-	if err != nil {
-		log.Printf("nsgo: shader: %v", err)
-		return false
-	}
-	ok := true
-	// Each of libepoxy's functions is a pointer variable it resolves on
-	// the first call.
-	fn := func(out any, name string) {
-		addr, err := purego.Dlsym(epoxy, "epoxy_"+name)
-		if err != nil {
-			ok = false
-			return
-		}
-		purego.RegisterFunc(out, *(*uintptr)(cPointer(addr)))
-	}
-	fn(&glCreateShader, "glCreateShader")
-	fn(&glShaderSource, "glShaderSource")
-	fn(&glCompileShader, "glCompileShader")
-	fn(&glGetShaderiv, "glGetShaderiv")
-	fn(&glGetShaderInfoLog, "glGetShaderInfoLog")
-	fn(&glDeleteShader, "glDeleteShader")
-	fn(&glCreateProgram, "glCreateProgram")
-	fn(&glAttachShader, "glAttachShader")
-	fn(&glLinkProgram, "glLinkProgram")
-	fn(&glGetProgramiv, "glGetProgramiv")
-	fn(&glGetProgramInfoLog, "glGetProgramInfoLog")
-	fn(&glDeleteProgram, "glDeleteProgram")
-	fn(&glUseProgram, "glUseProgram")
-	fn(&glGetUniformLocation, "glGetUniformLocation")
-	fn(&glUniform1f, "glUniform1f")
-	fn(&glUniform1i, "glUniform1i")
-	fn(&glGetUniformBlockIdx, "glGetUniformBlockIndex")
-	fn(&glUniformBlockBind, "glUniformBlockBinding")
-	fn(&glGenBuffers, "glGenBuffers")
-	fn(&glDeleteBuffers, "glDeleteBuffers")
-	fn(&glBindBuffer, "glBindBuffer")
-	fn(&glBufferData, "glBufferData")
-	fn(&glBufferSubData, "glBufferSubData")
-	fn(&glBindBufferBase, "glBindBufferBase")
-	fn(&glGenVertexArrays, "glGenVertexArrays")
-	fn(&glDeleteVertexArrays, "glDeleteVertexArrays")
-	fn(&glBindVertexArray, "glBindVertexArray")
-	fn(&glViewport, "glViewport")
-	fn(&glClearColor, "glClearColor")
-	fn(&glClear, "glClear")
-	fn(&glDrawArrays, "glDrawArrays")
-	fn(&glGenTextures, "glGenTextures")
-	fn(&glDeleteTextures, "glDeleteTextures")
-	fn(&glBindTexture, "glBindTexture")
-	fn(&glActiveTexture, "glActiveTexture")
-	fn(&glTexImage2D, "glTexImage2D")
-	fn(&glTexSubImage2D, "glTexSubImage2D")
-	fn(&glTexParameteri, "glTexParameteri")
-	if !ok {
-		log.Printf("nsgo: shader: libepoxy lacks GL functions")
-		return false
-	}
-	return true
-})
+var (
+	loadGLFuncsOnce sync.Once
+	loadGLFuncsVal  bool
+)
+
+func loadGLFuncs() bool {
+	loadGLFuncsOnce.Do(func() {
+		loadGLFuncsVal = func() bool {
+			epoxy, err := purego.Dlopen("libepoxy.so.0", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+			if err != nil {
+				log.Printf("nsgo: shader: %v", err)
+				return false
+			}
+			ok := true
+			// Each of libepoxy's functions is a pointer variable it resolves on
+			// the first call.
+			fn := func(out any, name string) {
+				addr, err := purego.Dlsym(epoxy, "epoxy_"+name)
+				if err != nil {
+					ok = false
+					return
+				}
+				purego.RegisterFunc(out, *(*uintptr)(cPointer(addr)))
+			}
+			fn(&glCreateShader, "glCreateShader")
+			fn(&glShaderSource, "glShaderSource")
+			fn(&glCompileShader, "glCompileShader")
+			fn(&glGetShaderiv, "glGetShaderiv")
+			fn(&glGetShaderInfoLog, "glGetShaderInfoLog")
+			fn(&glDeleteShader, "glDeleteShader")
+			fn(&glCreateProgram, "glCreateProgram")
+			fn(&glAttachShader, "glAttachShader")
+			fn(&glLinkProgram, "glLinkProgram")
+			fn(&glGetProgramiv, "glGetProgramiv")
+			fn(&glGetProgramInfoLog, "glGetProgramInfoLog")
+			fn(&glDeleteProgram, "glDeleteProgram")
+			fn(&glUseProgram, "glUseProgram")
+			fn(&glGetUniformLocation, "glGetUniformLocation")
+			fn(&glUniform1f, "glUniform1f")
+			fn(&glUniform1i, "glUniform1i")
+			fn(&glGetUniformBlockIdx, "glGetUniformBlockIndex")
+			fn(&glUniformBlockBind, "glUniformBlockBinding")
+			fn(&glGenBuffers, "glGenBuffers")
+			fn(&glDeleteBuffers, "glDeleteBuffers")
+			fn(&glBindBuffer, "glBindBuffer")
+			fn(&glBufferData, "glBufferData")
+			fn(&glBufferSubData, "glBufferSubData")
+			fn(&glBindBufferBase, "glBindBufferBase")
+			fn(&glGenVertexArrays, "glGenVertexArrays")
+			fn(&glDeleteVertexArrays, "glDeleteVertexArrays")
+			fn(&glBindVertexArray, "glBindVertexArray")
+			fn(&glViewport, "glViewport")
+			fn(&glClearColor, "glClearColor")
+			fn(&glClear, "glClear")
+			fn(&glDrawArrays, "glDrawArrays")
+			fn(&glGenTextures, "glGenTextures")
+			fn(&glDeleteTextures, "glDeleteTextures")
+			fn(&glBindTexture, "glBindTexture")
+			fn(&glActiveTexture, "glActiveTexture")
+			fn(&glTexImage2D, "glTexImage2D")
+			fn(&glTexSubImage2D, "glTexSubImage2D")
+			fn(&glTexParameteri, "glTexParameteri")
+			if !ok {
+				log.Printf("nsgo: shader: libepoxy lacks GL functions")
+				return false
+			}
+			return true
+		}()
+	})
+	return loadGLFuncsVal
+}
 
 // glVertexSource is a triangle covering the area.
 const glVertexSource = `

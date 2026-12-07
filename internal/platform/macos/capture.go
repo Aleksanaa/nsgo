@@ -14,15 +14,19 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
-var loadCapture = sync.OnceFunc(func() {
-	// The current-process ScreenCaptureKit API needs no access to other apps.
-	purego.Dlopen("/System/Library/Frameworks/ScreenCaptureKit.framework/ScreenCaptureKit", purego.RTLD_LAZY|purego.RTLD_LOCAL)
-	if cg, err := purego.Dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", purego.RTLD_LAZY|purego.RTLD_LOCAL); err == nil {
-		if address, err := purego.Dlsym(cg, "CGWindowListCreateImage"); err == nil {
-			purego.RegisterFunc(&captureLegacyWindow, address)
+var loadCaptureOnce sync.Once
+
+func loadCapture() {
+	loadCaptureOnce.Do(func() {
+		// The current-process ScreenCaptureKit API needs no access to other apps.
+		purego.Dlopen("/System/Library/Frameworks/ScreenCaptureKit.framework/ScreenCaptureKit", purego.RTLD_LAZY|purego.RTLD_LOCAL)
+		if cg, err := purego.Dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", purego.RTLD_LAZY|purego.RTLD_LOCAL); err == nil {
+			if address, err := purego.Dlsym(cg, "CGWindowListCreateImage"); err == nil {
+				purego.RegisterFunc(&captureLegacyWindow, address)
+			}
 		}
-	}
-})
+	})
+}
 
 // errExcludedFromCapture answers a capture of a window kept out of captures (desktop.SetWindowExcludedFromCapture).
 var errExcludedFromCapture = errors.New("macos: the window is excluded from capture")

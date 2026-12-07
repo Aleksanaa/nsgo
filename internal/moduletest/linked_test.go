@@ -29,6 +29,9 @@ var unlinked = map[string][]string{
 		// Markdown and i18n formatting use NSGo's own compact implementations instead of goldmark and golang.org/x/text's plural/message/number tables.
 		"github.com/yuin/goldmark",
 		"golang.org/x/text/feature/plural", "golang.org/x/text/message", "golang.org/x/text/number",
+		"golang.org/x/text/language",
+		// YAML links only when an app asks for it.
+		"go.yaml.in/yaml/v3",
 	},
 	// The page decodes and encodes images with the browser's codecs, and links its 2D canvas player only when an app draws a canvas or icon. Web and mini-program builds also keep YAML, regexp, SVG/XML, updates/ed25519, mime and x/text unlinked when unused.
 	"js": {
@@ -39,12 +42,27 @@ var unlinked = map[string][]string{
 		"github.com/nsgo-dev/nsgo/internal/platform/updates",
 		"encoding/xml", "golang.org/x/text/language", "mime",
 	},
-	// Android's DNS resolver links only when an app uses Go networking of its own.
-	"android": {"net", "github.com/nsgo-dev/nsgo/internal/shaderir/glsl", "go.yaml.in/yaml/v3"},
-	// Only Android reads its resources from a zip, the APK. macOS and Windows verify updates through Sparkle/WinSparkle rather than Go's ed25519.
-	"darwin":  {"archive/zip", "github.com/nsgo-dev/nsgo/internal/shaderir/msl", "go.yaml.in/yaml/v3", "crypto/ed25519"},
-	"windows": {"archive/zip", "github.com/nsgo-dev/nsgo/internal/shaderir/hlsl", "go.yaml.in/yaml/v3", "crypto/ed25519"},
-	"linux":   {"archive/zip", "github.com/nsgo-dev/nsgo/internal/shaderir/glsl"},
+	// Android's DNS resolver links only when an app uses Go networking of its own; raster images decode in Java, so pure-Go JPEG/GIF/WebP decoders and codescan stay unlinked.
+	"android": {
+		"net", "github.com/nsgo-dev/nsgo/internal/shaderir/glsl", "go.yaml.in/yaml/v3",
+		"image/jpeg", "image/gif", "golang.org/x/image/webp",
+		"github.com/nsgo-dev/nsgo/internal/platform/imagedecode",
+		"github.com/nsgo-dev/nsgo/internal/platform/codescan",
+	},
+	// Only Android reads its resources from a zip, the APK. macOS decodes raster images with CoreGraphics and verifies updates through Sparkle.
+	"darwin": {
+		"archive/zip", "github.com/nsgo-dev/nsgo/internal/shaderir/msl", "go.yaml.in/yaml/v3", "crypto/ed25519",
+		"image/png", "image/jpeg", "image/gif", "golang.org/x/image/webp",
+		"github.com/nsgo-dev/nsgo/internal/platform/imagedecode",
+	},
+	"windows": {
+		"archive/zip", "github.com/nsgo-dev/nsgo/internal/shaderir/hlsl", "go.yaml.in/yaml/v3", "crypto/ed25519",
+		"github.com/nsgo-dev/nsgo/internal/platform/codescan",
+	},
+	"linux": {
+		"archive/zip", "github.com/nsgo-dev/nsgo/internal/shaderir/glsl", "go.yaml.in/yaml/v3",
+		"github.com/nsgo-dev/nsgo/internal/platform/codescan",
+	},
 }
 
 // featureSymbols names each backend's entry points for shaders, canvases, videos, web views, native components and GPU views. Minimal apps must link none of them; testdata/features must link all of them.
@@ -118,6 +136,46 @@ var serviceSymbols = map[string][]string{
 		"github.com/nsgo-dev/nsgo/internal/platform/apple.(*Audio).Handle",
 		"github.com/nsgo-dev/nsgo/internal/platform/apple.HandleSpeech",
 		"github.com/nsgo-dev/nsgo/internal/platform/apple.(*Sensors).Handle",
+	},
+	"windows": {
+		"github.com/nsgo-dev/nsgo/internal/platform/windows.(*window).authSession",
+		"github.com/nsgo-dev/nsgo/internal/platform/loopback.(*Sessions).Handle",
+		"github.com/nsgo-dev/nsgo/internal/platform/windows.(*window).setClipboardImage",
+		"github.com/nsgo-dev/nsgo/internal/platform/windows.(*window).permission",
+		"github.com/nsgo-dev/nsgo/internal/platform/windows.(*window).scanCode",
+		"github.com/nsgo-dev/nsgo/internal/platform/windows.(*window).menuIconBitmap",
+		"github.com/nsgo-dev/nsgo/internal/platform/windows.(*window).setImage",
+		"github.com/nsgo-dev/nsgo/internal/platform/windows.(*window).imageInfo",
+		"github.com/nsgo-dev/nsgo/internal/platform/windows.(*window).audioCommand",
+		"github.com/nsgo-dev/nsgo/internal/platform/windows.(*window).speech",
+		"github.com/nsgo-dev/nsgo/internal/platform/windows.(*window).sensorLocation",
+	},
+	"linux": {
+		"github.com/nsgo-dev/nsgo/internal/platform/linux.(*window).authSession",
+		"github.com/nsgo-dev/nsgo/internal/platform/loopback.(*Sessions).Handle",
+		"github.com/nsgo-dev/nsgo/internal/platform/linux.setClipboardImage",
+		"github.com/nsgo-dev/nsgo/internal/platform/linux.(*window).permission",
+		"github.com/nsgo-dev/nsgo/internal/platform/linux.(*window).scanCode",
+		"github.com/nsgo-dev/nsgo/internal/platform/linux.menuIconPNG",
+		"github.com/nsgo-dev/nsgo/internal/platform/linux.(*window).setImage",
+		"github.com/nsgo-dev/nsgo/internal/platform/linux.(*window).imageInfo",
+		"github.com/nsgo-dev/nsgo/internal/platform/linux.(*window).audioCommand",
+		"github.com/nsgo-dev/nsgo/internal/platform/linux.handleGeoClue",
+	},
+	"android": {
+		"github.com/nsgo-dev/nsgo/internal/platform/android.(*surface).withoutScans",
+		"github.com/nsgo-dev/nsgo/internal/platform/android.(*surface).trackImages",
+		"github.com/nsgo-dev/nsgo/internal/platform/android.(*surface).stageAudio",
+	},
+	"js": {
+		"github.com/nsgo-dev/nsgo/internal/platform/web.(*surface).authSession",
+		"github.com/nsgo-dev/nsgo/internal/platform/web.(*surface).setClipboardImage",
+		"github.com/nsgo-dev/nsgo/internal/platform/web.(*surface).permission",
+		"github.com/nsgo-dev/nsgo/internal/platform/web.(*surface).scanCode",
+		"github.com/nsgo-dev/nsgo/internal/platform/web.(*surface).setImage",
+		"github.com/nsgo-dev/nsgo/internal/platform/web.(*surface).imageInfo",
+		"github.com/nsgo-dev/nsgo/internal/platform/web.speech",
+		"github.com/nsgo-dev/nsgo/internal/platform/web.(*surface).sensor",
 	},
 }
 

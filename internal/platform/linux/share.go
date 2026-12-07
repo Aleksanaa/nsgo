@@ -35,17 +35,31 @@ var (
 	gDBusConnectionCallWithUnixFDListSync func(conn uintptr, name, path, iface, method *byte,
 		params, replyType uintptr, flags uint32, timeout int32,
 		fdList uintptr, outFDList *uintptr, cancellable uintptr, err *uintptr) uintptr
+)
 
-	bindShare = sync.OnceFunc(func() {
+var (
+	cbSharePortalResponseOnce sync.Once
+	cbSharePortalResponseVal  uintptr
+)
+
+func cbSharePortalResponse() uintptr {
+	cbSharePortalResponseOnce.Do(func() {
+		cbSharePortalResponseVal = func() uintptr { return purego.NewCallback(sharePortalResponse) }()
+	})
+	return cbSharePortalResponseVal
+}
+
+var bindShareOnce sync.Once
+
+func bindShare() {
+	bindShareOnce.Do(func() {
 		bindGlobalHotKeys()
 		purego.RegisterLibFunc(&gVariantNewHandle, glibLib, "g_variant_new_handle")
 		purego.RegisterLibFunc(&gUnixFDListNew, gioLib, "g_unix_fd_list_new")
 		purego.RegisterLibFunc(&gUnixFDListAppend, gioLib, "g_unix_fd_list_append")
 		purego.RegisterLibFunc(&gDBusConnectionCallWithUnixFDListSync, gioLib, "g_dbus_connection_call_with_unix_fd_list_sync")
 	})
-
-	cbSharePortalResponse = sync.OnceValue(func() uintptr { return purego.NewCallback(sharePortalResponse) })
-)
+}
 
 type linuxShareKind uint8
 

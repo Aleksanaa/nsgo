@@ -92,16 +92,26 @@ func registerQuickLookThumbnailProvider(makeApp quickLookThumbnailFactory, opts 
 }
 
 // quickLookThumbnailProvider registers NSGoQuickLookThumbnailProvider once.
-var quickLookThumbnailProvider = sync.OnceValue(func() objc.Class {
-	super := apple.Class("QLThumbnailProvider")
-	if super == 0 {
-		super = apple.Class("NSObject")
-	}
-	return register(QuickLookThumbnailPrincipalClass, super, nil, []objc.MethodDef{{
-		Cmd: sel("provideThumbnailForFileRequest:completionHandler:"),
-		Fn:  quickLookProvideThumbnail,
-	}})
-})
+var (
+	quickLookThumbnailProviderOnce sync.Once
+	quickLookThumbnailProviderVal  objc.Class
+)
+
+func quickLookThumbnailProvider() objc.Class {
+	quickLookThumbnailProviderOnce.Do(func() {
+		quickLookThumbnailProviderVal = func() objc.Class {
+			super := apple.Class("QLThumbnailProvider")
+			if super == 0 {
+				super = apple.Class("NSObject")
+			}
+			return register(QuickLookThumbnailPrincipalClass, super, nil, []objc.MethodDef{{
+				Cmd: sel("provideThumbnailForFileRequest:completionHandler:"),
+				Fn:  quickLookProvideThumbnail,
+			}})
+		}()
+	})
+	return quickLookThumbnailProviderVal
+}
 
 // quickLookProvideThumbnail answers a request, on whichever thread
 // QuickLook sends it, without waiting: the thumbnail renders on the main

@@ -11,21 +11,31 @@ import (
 )
 
 // macLocalNetworkGated is LocalNetworkGated's answer, which cannot change while the app runs.
-var macLocalNetworkGated = sync.OnceValue(func() bool {
-	if OSVersion().Major < 15 {
-		return false
-	}
-	// macOS lets through what another program, such as a terminal, starts and answers for (TN3179): only an app that answers for itself is kept.
-	responsible, ok := privacy.ResponsibleExecutable()
-	if !ok {
-		return true
-	}
-	self, err := os.Executable()
-	if err != nil {
-		return true
-	}
-	return sameFile(responsible, self)
-})
+var (
+	macLocalNetworkGatedOnce sync.Once
+	macLocalNetworkGatedVal  bool
+)
+
+func macLocalNetworkGated() bool {
+	macLocalNetworkGatedOnce.Do(func() {
+		macLocalNetworkGatedVal = func() bool {
+			if OSVersion().Major < 15 {
+				return false
+			}
+			// macOS lets through what another program, such as a terminal, starts and answers for (TN3179): only an app that answers for itself is kept.
+			responsible, ok := privacy.ResponsibleExecutable()
+			if !ok {
+				return true
+			}
+			self, err := os.Executable()
+			if err != nil {
+				return true
+			}
+			return sameFile(responsible, self)
+		}()
+	})
+	return macLocalNetworkGatedVal
+}
 
 func sameFile(a, b string) bool {
 	if a == b {

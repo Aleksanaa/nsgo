@@ -55,23 +55,33 @@ const (
 
 // Decode jobs share one MTA thread, started at the first sound load. The
 // fetches can overlap and only goroutines hand the decoding thread work.
-var soundDecoder = sync.OnceValue(func() chan func(error) {
-	jobs := make(chan func(error))
-	go func() {
-		runtime.LockOSThread()
-		const coinitMultithreaded = 0
-		var err error
-		if hr, _, _ := coInitializeEx.Call(0, coinitMultithreaded); failed(hr) {
-			err = hresultError("cannot initialize the audio decoder", hr)
-		} else {
-			err = mfStarted()
-		}
-		for job := range jobs {
-			job(err)
-		}
-	}()
-	return jobs
-})
+var (
+	soundDecoderOnce sync.Once
+	soundDecoderVal  chan func(error)
+)
+
+func soundDecoder() chan func(error) {
+	soundDecoderOnce.Do(func() {
+		soundDecoderVal = func() chan func(error) {
+			jobs := make(chan func(error))
+			go func() {
+				runtime.LockOSThread()
+				const coinitMultithreaded = 0
+				var err error
+				if hr, _, _ := coInitializeEx.Call(0, coinitMultithreaded); failed(hr) {
+					err = hresultError("cannot initialize the audio decoder", hr)
+				} else {
+					err = mfStarted()
+				}
+				for job := range jobs {
+					job(err)
+				}
+			}()
+			return jobs
+		}()
+	})
+	return soundDecoderVal
+}
 
 // xaMaxBufferBytes is XAUDIO2_MAX_BUFFER_BYTES, the most PCM one XAudio2 buffer holds, which bounds a raised decoded size limit.
 const xaMaxBufferBytes = 0x80000000

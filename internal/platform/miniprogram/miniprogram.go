@@ -478,7 +478,21 @@ func (s *surface) player(ctx js.Value, id driver.NodeID, d *driver.Drawing, rati
 	p.NewCanvas = func(width, height int) js.Value {
 		return s.api.Call("createOffscreenCanvas", map[string]any{"type": "2d", "width": width, "height": height})
 	}
-	p.Image = func(src driver.ImageSource, _ bool) (js.Value, float64, bool) {
+	if mkImg, ok := mpCanvasImages.Get(); ok {
+		p.Image = mkImg(s, id, waiting)
+	}
+	p.MeshCanvas = s.scratchMeshCanvas
+	if s.shade != nil {
+		p.Shade = func(op *driver.DrawOp) bool { return s.shade(p.Ctx, p.Drawing, op) }
+	}
+	if mkTex, ok := mpCanvasTextures.Get(); ok {
+		p.Texture = mkTex(s, id, waiting)
+	}
+	return p
+}
+
+func (s *surface) canvasImageResolver(id driver.NodeID, waiting *bool) func(driver.ImageSource, bool) (js.Value, float64, bool) {
+	return func(src driver.ImageSource, _ bool) (js.Value, float64, bool) {
 		if src.Pixels != nil {
 			canvas := s.canvasPixelFrame(src.Pixels)
 			return canvas, 1, canvas.Truthy()
@@ -494,11 +508,10 @@ func (s *surface) player(ctx js.Value, id driver.NodeID, d *driver.Drawing, rati
 		}
 		return im.img, float64(src.Density()), true
 	}
-	p.MeshCanvas = s.scratchMeshCanvas
-	if s.shade != nil {
-		p.Shade = func(op *driver.DrawOp) bool { return s.shade(p.Ctx, p.Drawing, op) }
-	}
-	p.Texture = func(src driver.ImageSource) canvasmesh.Texture {
+}
+
+func (s *surface) canvasTextureResolver(id driver.NodeID, waiting *bool) func(driver.ImageSource) canvasmesh.Texture {
+	return func(src driver.ImageSource) canvasmesh.Texture {
 		switch {
 		case src.Pixels != nil:
 			return canvasmesh.RGBA(src.Pixels, src.Size)
@@ -517,7 +530,6 @@ func (s *surface) player(ctx js.Value, id driver.NodeID, d *driver.Drawing, rati
 		}
 		return im.texture
 	}
-	return p
 }
 
 // stretch draws c over width × height pixels of stretchCanvas, each of

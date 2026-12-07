@@ -85,12 +85,22 @@ var speechSession struct {
 }
 
 // speechAvailable is Environment.Speech: Windows 10 and later register SpeechRecognizer.
-var speechAvailable = sync.OnceValue(func() bool {
-	comApartment()
-	statics := activationFactory(speechRecognizerClass, &iidSpeechRecognizerStatics)
-	statics.release()
-	return statics != nil
-})
+var (
+	speechAvailableOnce sync.Once
+	speechAvailableVal  bool
+)
+
+func speechAvailable() bool {
+	speechAvailableOnce.Do(func() {
+		speechAvailableVal = func() bool {
+			comApartment()
+			statics := activationFactory(speechRecognizerClass, &iidSpeechRecognizerStatics)
+			statics.release()
+			return statics != nil
+		}()
+	})
+	return speechAvailableVal
+}
 
 // speech carries out an ItemSpeech for session id on the UI thread.
 func (w *window) speech(id uint32, r driver.SpeechRequest) {

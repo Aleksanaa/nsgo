@@ -181,8 +181,8 @@ func (p *player) shadeImage(src driver.ImageSource) *shadeImage {
 	var im *loadedImage
 	if p.host.image != nil {
 		im = p.host.image(src, p.host.Ratio)
-	} else {
-		im = canvasImage(src, p.host)
+	} else if load, ok := canvasImageLoader.Get(); ok {
+		im = load(src, p.host)
 	}
 	if im == nil || im.image == 0 {
 		p.waited = p.waited || im == nil || !im.failed

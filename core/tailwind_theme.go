@@ -1,6 +1,9 @@
 package core
 
-import "time"
+import (
+	"sync"
+	"time"
+)
 
 // tailwindTheme is what classes resolve against: Tailwind CSS 4's default
 // theme (theme.css), as NSH's tailwind/theme.rs has it, in points.
@@ -48,7 +51,15 @@ func shadow(x, y, blur, spread Points, alpha float32) BoxShadow {
 	return BoxShadow{Offset: Point{X: x, Y: y}, Blur: blur, Spread: spread, Color: RGBA(0, alpha)}
 }
 
-var defaultTailwind = newTailwindTheme()
+var (
+	defaultTailwindOnce sync.Once
+	defaultTailwindVal  *tailwindTheme
+)
+
+func defaultTailwindTheme() *tailwindTheme {
+	defaultTailwindOnce.Do(func() { defaultTailwindVal = newTailwindTheme() })
+	return defaultTailwindVal
+}
 
 func newTailwindTheme() *tailwindTheme {
 	const rem = 16

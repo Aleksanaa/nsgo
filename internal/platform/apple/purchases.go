@@ -40,42 +40,61 @@ type storeKitCall struct {
 	dispatch func(driver.Event)
 }
 
-// PurchasesAvailable is Environment.Purchases: whether the bundle has the library, which loads on macOS 12, iOS 15 and tvOS 15 and later. Loading it starts listening to Transaction.updates, as StoreKit asks apps to from their launch.
-func PurchasesAvailable() bool { return loadStoreKit() }
-
-var loadStoreKit = sync.OnceValue(func() bool {
+// PurchasesAvailable is Environment.Purchases: whether the bundle has the StoreKit helper library. Checking file presence avoids loading StoreKit and linking encoding/json into apps that never use purchases.
+func PurchasesAvailable() bool {
 	frameworks := GoString(objc.ID(Class("NSBundle")).Send(sel("mainBundle")).Send(sel("privateFrameworksPath")))
 	if frameworks == "" {
 		return false
 	}
-	var lib uintptr
 	for _, name := range storeKitLibraries {
-		path := filepath.Join(frameworks, name)
-		if l, err := purego.Dlopen(path, purego.RTLD_LOCAL|purego.RTLD_NOW); err == nil {
-			lib = l
-			break
-		} else if _, statErr := os.Stat(path); statErr == nil {
-			// The library is there but does not load, as on a macOS older than 12, which has no StoreKit 2.
-			log.Printf("nsgo: in-app purchases are unavailable: %v", err)
+		if _, err := os.Stat(filepath.Join(frameworks, name)); err == nil {
+			return true
 		}
 	}
-	if lib == 0 {
-		return false
-	}
-	var start func(answer uintptr)
-	for _, f := range []struct {
-		fn   any
-		name string
-	}{{&start, "nsgo_storekit_start"}, {&storeKit.call, "nsgo_storekit_call"}} {
-		if _, err := purego.Dlsym(lib, f.name); err != nil {
-			log.Printf("nsgo: in-app purchases are unavailable: the app's NSGoStoreKit has no %s: build it again", f.name)
-			return false
+	return false
+}
+
+var (
+	loadStoreKitOnce sync.Once
+	loadStoreKitOK   bool
+)
+
+func loadStoreKit() bool {
+	loadStoreKitOnce.Do(func() {
+		frameworks := GoString(objc.ID(Class("NSBundle")).Send(sel("mainBundle")).Send(sel("privateFrameworksPath")))
+		if frameworks == "" {
+			return
 		}
-		purego.RegisterLibFunc(f.fn, lib, f.name)
-	}
-	start(purego.NewCallback(storeKitAnswered))
-	return true
-})
+		var lib uintptr
+		for _, name := range storeKitLibraries {
+			path := filepath.Join(frameworks, name)
+			if l, err := purego.Dlopen(path, purego.RTLD_LOCAL|purego.RTLD_NOW); err == nil {
+				lib = l
+				break
+			} else if _, statErr := os.Stat(path); statErr == nil {
+				// The library is there but does not load, as on a macOS older than 12, which has no StoreKit 2.
+				log.Printf("nsgo: in-app purchases are unavailable: %v", err)
+			}
+		}
+		if lib == 0 {
+			return
+		}
+		var start func(answer uintptr)
+		for _, f := range []struct {
+			fn   any
+			name string
+		}{{&start, "nsgo_storekit_start"}, {&storeKit.call, "nsgo_storekit_call"}} {
+			if _, err := purego.Dlsym(lib, f.name); err != nil {
+				log.Printf("nsgo: in-app purchases are unavailable: the app's NSGoStoreKit has no %s: build it again", f.name)
+				return
+			}
+			purego.RegisterLibFunc(f.fn, lib, f.name)
+		}
+		start(purego.NewCallback(storeKitAnswered))
+		loadStoreKitOK = true
+	})
+	return loadStoreKitOK
+}
 
 // storeKitAnswered hears the library's answer to call id, or a transaction Transaction.updates delivered when id is 0, on any thread: n bytes of JSON at data, which stay the library's.
 func storeKitAnswered(id uint32, data *byte, n int) {

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"time"
 )
 
@@ -24,12 +23,24 @@ type AppTool struct {
 var (
 	ErrUnknownAppTool = errors.New("automation: unknown app tool")
 	ErrAppToolInput   = errors.New("automation: expected a JSON object")
-	appToolName       = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,128}$`)
 )
+
+func validAppToolName(s string) bool {
+	if len(s) == 0 || len(s) > 128 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
 
 // ValidateAppTool checks the published name and the MCP input shape.
 func ValidateAppTool(tool AppTool) error {
-	if !appToolName.MatchString(tool.Name) {
+	if !validAppToolName(tool.Name) {
 		return fmt.Errorf("automation: invalid tool name %q", tool.Name)
 	}
 	if Params[tool.Name] != nil {

@@ -3,14 +3,19 @@
 package crashreport
 
 import (
-	"crypto/rand"
 	"errors"
 	"io"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"strconv"
 )
+
+func randomReportID() string {
+	return strconv.FormatUint(rand.Uint64(), 36) + strconv.FormatUint(rand.Uint64(), 36)
+}
 
 // Capture directs fatal Go diagnostics to a file as well as stderr.
 func Capture(logs, version, build string) (stop func(), err error) {
@@ -18,7 +23,7 @@ func Capture(logs, version, build string) (stop func(), err error) {
 	if err != nil {
 		return nil, err
 	}
-	name := "report-" + rand.Text() + ".log"
+	name := "report-" + randomReportID() + ".log"
 	file, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		root.Close()
@@ -66,7 +71,7 @@ func Record(logs string, info Header, trace string) error {
 		return err
 	}
 	defer root.Close()
-	id := rand.Text()
+	id := randomReportID()
 	tmp := ".report-" + id
 	file, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {

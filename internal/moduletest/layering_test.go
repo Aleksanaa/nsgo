@@ -67,7 +67,8 @@ var layers = []struct {
 	{"internal/platform/finger", []string{"internal/driver"}},
 	{"internal/platform/fontfile", nil},
 	{"internal/platform/hover", []string{"internal/driver"}},
-	{"internal/platform/imagedecode", []string{"internal/driver"}},
+	{"internal/platform/imagedecode", []string{"internal/driver", "internal/platform/svgdecode"}},
+	{"internal/platform/svgdecode", []string{"internal/driver"}},
 	{"internal/platform/imageload", []string{"internal/driver"}},
 	{"internal/platform/knownfolder", nil},
 	{"internal/platform/loopback", []string{"internal/driver"}},
@@ -149,7 +150,7 @@ var platformShared = []string{
 	"internal/appstartup",
 	"internal/platform/authscheme",
 	"internal/audiosession", "internal/platform/apple", "internal/platform/canvas2d", "internal/platform/canvasmesh", "internal/platform/canvasshade", "internal/platform/canvastest", "internal/platform/codescan", "internal/platform/field", "internal/platform/finger",
-	"internal/platform/appimage", "internal/platform/fontfile", "internal/platform/hover", "internal/platform/imagedecode", "internal/platform/imageload", "internal/platform/knownfolder", "internal/platform/loopback", "internal/platform/menuspeech", "internal/platform/menutext", "internal/platform/objcblock", "internal/platform/perfhud", "internal/platform/picked", "internal/platform/privacy", "internal/platform/queue", "internal/platform/scrollbar", "internal/platform/shareinbox", "internal/platform/speechd",
+	"internal/platform/appimage", "internal/platform/fontfile", "internal/platform/hover", "internal/platform/imagedecode", "internal/platform/svgdecode", "internal/platform/imageload", "internal/platform/knownfolder", "internal/platform/loopback", "internal/platform/menuspeech", "internal/platform/menutext", "internal/platform/objcblock", "internal/platform/perfhud", "internal/platform/picked", "internal/platform/privacy", "internal/platform/queue", "internal/platform/scrollbar", "internal/platform/shareinbox", "internal/platform/speechd",
 	"internal/platform/ops", "internal/platform/pcmoutput", "internal/platform/textruns", "internal/platform/textselect", "internal/platform/updatedownload", "internal/platform/updates", "internal/platform/videoalpha", "internal/platform/videoplay", "internal/platform/viewtree", "internal/platform/wasmhost", "internal/platform/webgl", "internal/platform/webpcm", "internal/platform/webstyle", "internal/shaderir/",
 }
 

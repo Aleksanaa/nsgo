@@ -675,6 +675,16 @@ func callQuietly(v js.Value, name string) {
 	}
 }
 
-var ignoreRejection = sync.OnceValue(func() js.Func {
-	return js.FuncOf(func(js.Value, []js.Value) any { return nil })
-})
+var (
+	ignoreRejectionOnce sync.Once
+	ignoreRejectionVal  js.Func
+)
+
+func ignoreRejection() js.Func {
+	ignoreRejectionOnce.Do(func() {
+		ignoreRejectionVal = func() js.Func {
+			return js.FuncOf(func(js.Value, []js.Value) any { return nil })
+		}()
+	})
+	return ignoreRejectionVal
+}

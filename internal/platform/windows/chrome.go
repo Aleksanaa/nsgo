@@ -1342,7 +1342,12 @@ func (win32MenuOps) deleteItem(menu uintptr, pos uint32) {
 	deleteMenu.Call(menu, uintptr(pos), mfByPosition)
 }
 
-func (o win32MenuOps) iconBitmap(icon driver.MenuIcon) uintptr { return o.w.menuIconBitmap(icon) }
+func (o win32MenuOps) iconBitmap(icon driver.MenuIcon) uintptr {
+	if fn, ok := winMenuIcons.Get(); ok {
+		return fn(o.w, icon)
+	}
+	return 0
+}
 
 func (win32MenuOps) freeBitmap(bitmap uintptr) { deleteObject.Call(bitmap) }
 

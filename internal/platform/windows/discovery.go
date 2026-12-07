@@ -30,20 +30,42 @@ var (
 	dnsBrowseCancel      = dnsAPI.NewProc("DnsServiceBrowseCancel")
 	dnsServiceResolve    = dnsAPI.NewProc("DnsServiceResolve")
 	dnsResolveCancel     = dnsAPI.NewProc("DnsServiceResolveCancel")
-	dnsBrowseCallback    = syscall.NewCallback(dnsBrowseCompleted)
-	dnsResolveCallback   = syscall.NewCallback(dnsResolveCompleted)
-	dnsRegisterCallback  = syscall.NewCallback(dnsRegisterCompleted)
-
-	dnsAvailable = sync.OnceValue(func() bool {
-		for _, proc := range []*win.LazyProc{dnsServiceConstruct, dnsServiceFree, dnsServiceRegister,
-			dnsServiceDeregister, dnsServiceBrowse, dnsBrowseCancel, dnsServiceResolve, dnsResolveCancel} {
-			if proc.Find() != nil {
-				return false
-			}
-		}
-		return true
-	})
 )
+
+var (
+	dnsCallbacksOnce    sync.Once
+	dnsBrowseCallback   uintptr
+	dnsResolveCallback  uintptr
+	dnsRegisterCallback uintptr
+)
+
+func initDNSCallbacks() {
+	dnsCallbacksOnce.Do(func() {
+		dnsBrowseCallback = syscall.NewCallback(dnsBrowseCompleted)
+		dnsResolveCallback = syscall.NewCallback(dnsResolveCompleted)
+		dnsRegisterCallback = syscall.NewCallback(dnsRegisterCompleted)
+	})
+}
+
+var (
+	dnsAvailableOnce sync.Once
+	dnsAvailableVal  bool
+)
+
+func dnsAvailable() bool {
+	dnsAvailableOnce.Do(func() {
+		dnsAvailableVal = func() bool {
+			for _, proc := range []*win.LazyProc{dnsServiceConstruct, dnsServiceFree, dnsServiceRegister,
+				dnsServiceDeregister, dnsServiceBrowse, dnsBrowseCancel, dnsServiceResolve, dnsResolveCancel} {
+				if proc.Find() != nil {
+					return false
+				}
+			}
+			return true
+		}()
+	})
+	return dnsAvailableVal
+}
 
 // The DNS-SD structures in windns.h for Windows' 64-bit targets.
 type dnsServiceInstance struct {
@@ -238,6 +260,7 @@ func runDNSRegistration(service driver.LocalService, stopped <-chan struct{}) er
 	results := make(chan dnsRegistrationResult, 1)
 	dnsRegistrations.Store(key, results)
 	defer dnsRegistrations.Delete(key)
+	initDNSCallbacks()
 	request := dnsRegisterRequest{version: dnsRequestVersion, instance: instance, callback: dnsRegisterCallback, token: key}
 	var pin runtime.Pinner
 	pin.Pin(&request)
@@ -330,6 +353,7 @@ func (w *window) handleDiscovery(item *driver.MountItem) {
 		}
 		w.post(func() { op.browseResults(status, results) })
 	}}
+	initDNSCallbacks()
 	if err := op.browser.start(req.Service.Type+".local", dnsServiceBrowse, dnsBrowseCallback); err != nil {
 		op.fail(err)
 	}
@@ -418,6 +442,7 @@ func (op *dnsDiscoveryOperation) resolve(key, fullName, name string) {
 			op.report(driver.DiscoveryReply{Service: service})
 		})
 	}}
+	initDNSCallbacks()
 	if err := entry.lookup.start(fullName, dnsServiceResolve, dnsResolveCallback); err != nil {
 		delete(op.instances, key)
 	}

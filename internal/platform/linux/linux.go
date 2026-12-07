@@ -44,7 +44,6 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/loopback"
 	"github.com/nsgo-dev/nsgo/internal/platform/queue"
 	"github.com/nsgo-dev/nsgo/internal/platform/scrollbar"
-	"github.com/nsgo-dev/nsgo/internal/platform/speechd"
 	"github.com/nsgo-dev/nsgo/internal/platform/textselect"
 	"github.com/nsgo-dev/nsgo/internal/platform/updates"
 	"github.com/nsgo-dev/nsgo/internal/testhost"
@@ -862,7 +861,9 @@ func (w *window) stop() {
 		return true
 	})
 	engine.SyncStorage()
-	w.closeCustomCursors()
+	if fn, ok := linuxCustomCursorClose.Get(); ok {
+		fn(w)
+	}
 	w.releaseTextContexts()
 	// The handle stays registered: GTK may still call a callback of a
 	// window whose loop has stopped as its widgets are finalized.
@@ -1069,32 +1070,54 @@ func (w *window) shutdown(forced bool) {
 		w.watchingTimeZone = false
 		releaseTimeZoneWatcher()
 	}
-	w.closeAudio()
-	stopGeoClue(w)
-	w.discovery.close()
-	w.releasePointer(false)
+	if fn, ok := linuxAudioClose.Get(); ok {
+		fn(w)
+	}
+	if fn, ok := linuxSensorClose.Get(); ok {
+		fn(w)
+	}
+	if fn, ok := linuxDiscoveryClose.Get(); ok {
+		fn(w)
+	}
+	if fn, ok := linuxPointerRelease.Get(); ok {
+		fn(w, false)
+	}
 	unregisterLiveWindow(w)
 	w.watchMonitorSurface(0)
-	if ch := canvases.Load(); ch != nil {
-		ch.closeWindow(w)
+	if fn, ok := linuxCanvasClose.Get(); ok {
+		fn(w)
 	}
 	w.closeHotKeys()
 
-	w.cancelColorPick()
-	w.closeShares()
-	w.closeQuickLook()
+	if fn, ok := linuxFilePickerClose.Get(); ok {
+		fn(w)
+	}
+	if fn, ok := linuxQuickLookClose.Get(); ok {
+		fn(w)
+	}
 
-	w.closePermissions()
-	w.closeSaveDialogs()
-	w.closeScanner()
+	if fn, ok := linuxPermissionClose.Get(); ok {
+		fn(w)
+	}
+	if fn, ok := linuxCameraClose.Get(); ok {
+		fn(w)
+	}
 	if w.primary {
 		// The app ends with this window: every hold goes, sent before the main loop returns.
-		endAwake(awakeEndTimeout)
-		stopScheduledNotifications()
+		if fn, ok := linuxAwakeEnd.Get(); ok {
+			fn(awakeEndTimeout)
+		}
+		if fn, ok := linuxNotificationsStop.Get(); ok {
+			fn()
+		}
 	} else {
-		w.releaseAllAwake()
+		if fn, ok := linuxAwakeReleaseAll.Get(); ok {
+			fn(w)
+		}
 	}
-	w.loopback.Close()
+	if fn, ok := linuxAuthClose.Get(); ok {
+		fn(w)
+	}
 	w.visible = false
 	w.removeTrays()
 	w.closeDockMenu()
@@ -1170,7 +1193,9 @@ func (w *window) releaseSurface() {
 		gSignalHandlerDisconnect(gdkDisplayGetDefault(), w.compositedHandler)
 		w.compositedHandler = 0
 	}
-	w.closeCustomCursors()
+	if fn, ok := linuxCustomCursorClose.Get(); ok {
+		fn(w)
+	}
 	w.releaseTextContexts()
 	if w.win != 0 {
 		gtkWindowDestroy(w.win)
@@ -1215,7 +1240,9 @@ func (w *window) apply(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemPointerLock:
-			w.setPointerLock(it)
+			if fn, ok := linuxPointerLocks.Get(); ok {
+				fn(w, it)
+			}
 			continue
 		case driver.ItemAnimation:
 			w.animations(it.Animation())
@@ -1236,11 +1263,15 @@ func (w *window) apply(b *driver.MountBatch) {
 			w.readClipboard(it)
 			continue
 		case driver.ItemDiskSpace:
-			go w.diskSpace(it.Value, it.Count)
+			if fn, ok := linuxDiskSpaces.Get(); ok {
+				fn(w, it.Value, it.Count)
+			}
 			continue
 		case driver.ItemSetClipboardImage:
-			if data, ok := it.Data().([]byte); ok {
-				setClipboardImage(data)
+			if fn, ok := linuxClipboardImages.Get(); ok {
+				if data, ok := it.Data().([]byte); ok {
+					fn(data)
+				}
 			}
 			continue
 		case driver.ItemSetClipboardFiles:
@@ -1254,22 +1285,32 @@ func (w *window) apply(b *driver.MountBatch) {
 			w.openURL(it.Value, it.Count)
 			continue
 		case driver.ItemSensor:
-			handleGeoClue(w, it)
+			if fn, ok := linuxSensors.Get(); ok {
+				fn(w, it)
+			}
 			continue
 		case driver.ItemBiometricAvailability, driver.ItemBiometricAuthenticate:
 			w.engine.Dispatch(driver.NoBiometric(it))
 			continue
 		case driver.ItemAuthSession:
-			w.authSession(it.Count, *it.Auth())
+			if fn, ok := linuxAuthSessions.Get(); ok {
+				fn(w, it.Count, *it.Auth())
+			}
 			continue
 		case driver.ItemSpeak:
-			speechd.Handle(it.Count, *it.Speak(), w.engine.Dispatch)
+			if fn, ok := linuxSpeaks.Get(); ok {
+				fn(w, it)
+			}
 			continue
 		case driver.ItemAudio:
-			w.audioCommand(it.Count, it.Audio())
+			if fn, ok := linuxAudios.Get(); ok {
+				fn(w, it.Count, it.Audio())
+			}
 			continue
 		case driver.ItemDiscovery:
-			w.discovery.handle(it, w.engine.Dispatch)
+			if fn, ok := linuxDiscoveries.Get(); ok {
+				fn(w, it)
+			}
 			continue
 		case driver.ItemWebCookies:
 			if wh := webViews.Load(); wh != nil {
@@ -1277,29 +1318,33 @@ func (w *window) apply(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemNotificationPermission, driver.ItemShowNotification, driver.ItemCloseNotification, driver.ItemBadge, driver.ItemTaskProgress:
-			w.notify(it)
+			if fn, ok := linuxNotifications.Get(); ok {
+				fn(w, it)
+			}
 			continue
 		case driver.ItemHotKeys:
 			w.applyHotKeys(it.Keys())
 			continue
 		case driver.ItemPermission:
-			if it.Permission().Name == driver.PermissionNotifications && it.Permission().Command != driver.PermissionOpenSettings && it.Permission().Command != driver.PermissionStopGuide {
-				w.notificationPermissionGuide(it.Count)
-				continue
+			if fn, ok := linuxPermissions.Get(); ok {
+				fn(w, it)
 			}
-			w.permission(it.Count, *it.Permission())
 			continue
 		case driver.ItemKeepAwake:
 			if it.Awake() != nil {
-				w.keepAwake(it.Count, *it.Awake())
+				if fn, ok := linuxAwakeKeep.Get(); ok {
+					fn(w, it.Count, *it.Awake())
+				}
 			}
 			continue
 		case driver.ItemReleaseAwake:
-			w.releaseAwake(it.Count)
+			if fn, ok := linuxAwakeRelease.Get(); ok {
+				fn(w, it.Count)
+			}
 			continue
 		case driver.ItemReleaseOffscreen:
-			if ch := canvases.Load(); ch != nil {
-				ch.releaseOffscreen(w, it.OffscreenID)
+			if fn, ok := linuxReleaseOffscreens.Get(); ok {
+				fn(w, it.OffscreenID)
 			}
 			continue
 		case driver.ItemCheckForUpdates:
@@ -1308,60 +1353,40 @@ func (w *window) apply(b *driver.MountBatch) {
 		case driver.ItemInstallPackage:
 			w.installPackage(it.Count, it.Open().Path)
 			continue
-		case driver.ItemPickImages:
-			w.pickImages(*it.Pick(), it.Count)
+		case driver.ItemPickImages, driver.ItemPickFiles, driver.ItemPickDirectories,
+			driver.ItemOpenDirectory, driver.ItemPickScreenColor, driver.ItemOpenFile,
+			driver.ItemRevealFile, driver.ItemTrashFile, driver.ItemShare, driver.ItemSaveFile:
+			if fn, ok := linuxFilePickers.Get(); ok {
+				fn(w, it)
+			}
 			continue
-		case driver.ItemScanCode:
-			w.scanCode(*it.Scan(), it.Count)
-			continue
-		case driver.ItemTakePhoto:
-			w.takePhoto(*it.Pick(), it.Count)
-			continue
-		case driver.ItemPickFiles:
-			w.pickFiles(*it.Files(), it.Count)
-			continue
-		case driver.ItemPickDirectories:
-			w.pickDirectories(*it.Directories(), it.Count)
-			continue
-		case driver.ItemOpenDirectory:
-			w.openDirectory(it.Value, it.Count)
+		case driver.ItemScanCode, driver.ItemTakePhoto:
+			if fn, ok := linuxCameras.Get(); ok {
+				fn(w, it)
+			}
 			continue
 		case driver.ItemReleaseDirectory:
 			w.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count})
 			continue
-		case driver.ItemPickScreenColor:
-			w.pickScreenColor(it.Count)
-			continue
-		case driver.ItemOpenFile:
-			w.openFile(*it.Open(), it.Count)
-			continue
-		case driver.ItemRevealFile:
-			w.revealFile(*it.Open(), it.Count)
-			continue
-		case driver.ItemTrashFile:
-			w.trashFile(*it.Open(), it.Count)
-			continue
 		case driver.ItemQuickLook:
-			w.quickLook(it.QuickLook())
+			if fn, ok := linuxQuickLooks.Get(); ok {
+				fn(w, it.QuickLook())
+			}
 			continue
 		case driver.ItemCapture:
-			w.capture(it.ID, it.Count)
+			if fn, ok := linuxCaptures.Get(); ok {
+				fn(w, it.ID, it.Count)
+			}
 			continue
 		case driver.ItemRenderDrawing:
-			if ch := canvases.Load(); ch != nil {
-				ch.renderDrawing(w, it.Count, it.RenderDrawing())
+			if fn, ok := linuxRenderDrawings.Get(); ok {
+				fn(w, it.Count, it.RenderDrawing())
 			} else {
 				w.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoDrawingRenderer})
 			}
 			continue
-		case driver.ItemShare:
-			w.share(*it.Share(), it.Count)
-			continue
 		case driver.ItemRequestReview:
 			// Linux has no in-app store review prompt.
-			continue
-		case driver.ItemSaveFile:
-			w.saveFile(*it.Save(), it.Count)
 			continue
 		case driver.ItemSavePreflightAnswer:
 			w.saves.Answer(*it)
@@ -1441,23 +1466,27 @@ func (w *window) apply(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemImageInfo:
-			w.imageInfo(it)
+			if fn, ok := linuxImageSizes.Get(); ok {
+				fn(w, it)
+			}
 			continue
 		case driver.ItemKeepImage:
 			imageload.Keep(w, it.Value)
-			if ch := canvases.Load(); ch != nil {
-				ch.keepImage(w, it.Value)
+			if fn, ok := linuxCanvasKeep.Get(); ok {
+				fn(w, it.Value)
 			}
 			continue
 		case driver.ItemReleaseImage:
 			imageload.Release(w, it.Value)
-			if ch := canvases.Load(); ch != nil {
-				ch.releaseImage(w, it.Value)
+			if fn, ok := linuxCanvasRelease.Get(); ok {
+				fn(w, it.Value)
 			}
 			continue
 		case driver.ItemImageCacheLimit:
 			imageload.SetCacheLimit(it.Bytes)
-			w.setCanvasImageCacheLimit(it.Bytes)
+			if fn, ok := linuxCanvasLimit.Get(); ok {
+				fn(w, it.Bytes)
+			}
 			continue
 		case driver.ItemKeymap:
 			started := it.HeldKeys && !w.heldKeys
@@ -1712,7 +1741,7 @@ func (w *window) apply(b *driver.MountBatch) {
 		case driver.ItemFocus, driver.ItemBlur:
 			focus = append(focus, focusChange{v, it.Kind == driver.ItemFocus})
 		case driver.ItemImage:
-			if w.setImage(v, it.Image()) {
+			if fn, ok := linuxImages.Get(); ok && fn(w, v, it.Image()) {
 				loads = append(loads, v)
 			}
 			w.changed(v)

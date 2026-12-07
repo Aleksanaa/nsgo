@@ -25,12 +25,22 @@ const (
 func AppleSignInAvailable() bool { return true }
 
 // loadAppleSignIn loads AuthenticationServices (authenticationServicesPath, which auth sessions share) and reports whether it has Sign in with Apple's classes.
-var loadAppleSignIn = sync.OnceValue(func() bool {
-	if _, err := purego.Dlopen(authenticationServicesPath, purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
-		return false
-	}
-	return Class("ASAuthorizationAppleIDProvider") != 0 && Class("ASAuthorizationController") != 0
-})
+var (
+	loadAppleSignInOnce sync.Once
+	loadAppleSignInVal  bool
+)
+
+func loadAppleSignIn() bool {
+	loadAppleSignInOnce.Do(func() {
+		loadAppleSignInVal = func() bool {
+			if _, err := purego.Dlopen(authenticationServicesPath, purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
+				return false
+			}
+			return Class("ASAuthorizationAppleIDProvider") != 0 && Class("ASAuthorizationController") != 0
+		}()
+	})
+	return loadAppleSignInVal
+}
 
 // appleSignIn is a sign-in the sheet shows, its objects retained until it answers.
 type appleSignIn struct {
@@ -48,34 +58,44 @@ var appleSignIns struct {
 }
 
 // appleSignInDelegate is the class of the controllers' delegate and presentation context provider, which answers the sign-in its controller shows.
-var appleSignInDelegate = sync.OnceValue(func() objc.Class {
-	var protocols []*objc.Protocol
-	for _, name := range []string{"ASAuthorizationControllerDelegate", "ASAuthorizationControllerPresentationContextProviding"} {
-		if p := objc.GetProtocol(name); p != nil {
-			protocols = append(protocols, p)
-		}
-	}
-	return RegisterClass("NsgoAppleSignInDelegate", Class("NSObject"), protocols, []objc.MethodDef{
-		{Cmd: sel("authorizationController:didCompleteWithAuthorization:"), Fn: func(_ objc.ID, _ objc.SEL, controller, authorization objc.ID) {
-			ev := driver.Event{Kind: driver.EventSignInWithApple, Text: driver.AppleSignInFailed}
-			if c := authorization.Send(sel("credential")); c != 0 && objc.Send[bool](c, sel("isKindOfClass:"), Class("ASAuthorizationAppleIDCredential")) {
-				ev.Text, ev.Data = "", appleCredential(c)
+var (
+	appleSignInDelegateOnce sync.Once
+	appleSignInDelegateVal  objc.Class
+)
+
+func appleSignInDelegate() objc.Class {
+	appleSignInDelegateOnce.Do(func() {
+		appleSignInDelegateVal = func() objc.Class {
+			var protocols []*objc.Protocol
+			for _, name := range []string{"ASAuthorizationControllerDelegate", "ASAuthorizationControllerPresentationContextProviding"} {
+				if p := objc.GetProtocol(name); p != nil {
+					protocols = append(protocols, p)
+				}
 			}
-			finishAppleSignIn(controller, ev)
-		}},
-		{Cmd: sel("authorizationController:didCompleteWithError:"), Fn: func(_ objc.ID, _ objc.SEL, controller, err objc.ID) {
-			finishAppleSignIn(controller, driver.Event{Kind: driver.EventSignInWithApple, Text: appleSignInError(objc.Send[int](err, sel("code")))})
-		}},
-		{Cmd: sel("presentationAnchorForAuthorizationController:"), Fn: func(_ objc.ID, _ objc.SEL, controller objc.ID) objc.ID {
-			appleSignIns.mu.Lock()
-			defer appleSignIns.mu.Unlock()
-			if s := appleSignIns.byID[controller]; s != nil {
-				return s.anchor
-			}
-			return 0
-		}},
+			return RegisterClass("NsgoAppleSignInDelegate", Class("NSObject"), protocols, []objc.MethodDef{
+				{Cmd: sel("authorizationController:didCompleteWithAuthorization:"), Fn: func(_ objc.ID, _ objc.SEL, controller, authorization objc.ID) {
+					ev := driver.Event{Kind: driver.EventSignInWithApple, Text: driver.AppleSignInFailed}
+					if c := authorization.Send(sel("credential")); c != 0 && objc.Send[bool](c, sel("isKindOfClass:"), Class("ASAuthorizationAppleIDCredential")) {
+						ev.Text, ev.Data = "", appleCredential(c)
+					}
+					finishAppleSignIn(controller, ev)
+				}},
+				{Cmd: sel("authorizationController:didCompleteWithError:"), Fn: func(_ objc.ID, _ objc.SEL, controller, err objc.ID) {
+					finishAppleSignIn(controller, driver.Event{Kind: driver.EventSignInWithApple, Text: appleSignInError(objc.Send[int](err, sel("code")))})
+				}},
+				{Cmd: sel("presentationAnchorForAuthorizationController:"), Fn: func(_ objc.ID, _ objc.SEL, controller objc.ID) objc.ID {
+					appleSignIns.mu.Lock()
+					defer appleSignIns.mu.Unlock()
+					if s := appleSignIns.byID[controller]; s != nil {
+						return s.anchor
+					}
+					return 0
+				}},
+			})
+		}()
 	})
-})
+	return appleSignInDelegateVal
+}
 
 // HandleAppleSignIn carries out an ItemSignInWithApple, its sheet shown over anchor, the window of the surface that asked, or an ItemAppleCredentialState, on the main thread, answering through dispatch.
 func HandleAppleSignIn(it *driver.MountItem, anchor objc.ID, dispatch func(driver.Event)) {

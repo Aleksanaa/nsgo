@@ -14,24 +14,44 @@ import (
 
 const coreHaptics = "/System/Library/Frameworks/CoreHaptics.framework/CoreHaptics"
 
-var hapticPatternsAvailable = sync.OnceValue(func() bool {
-	if _, err := purego.Dlopen(coreHaptics, purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
-		return false
-	}
-	hardware := objc.ID(apple.Class("CHHapticEngine")).Send(sel("capabilitiesForHardware"))
-	return apple.MsgBool(hardware, sel("supportsHaptics"))
-})
+var (
+	hapticPatternsAvailableOnce sync.Once
+	hapticPatternsAvailableVal  bool
+)
+
+func hapticPatternsAvailable() bool {
+	hapticPatternsAvailableOnce.Do(func() {
+		hapticPatternsAvailableVal = func() bool {
+			if _, err := purego.Dlopen(coreHaptics, purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
+				return false
+			}
+			hardware := objc.ID(apple.Class("CHHapticEngine")).Send(sel("capabilitiesForHardware"))
+			return apple.MsgBool(hardware, sel("supportsHaptics"))
+		}()
+	})
+	return hapticPatternsAvailableVal
+}
 
 type hapticIDs struct{ transient, continuous, intensity, sharpness objc.ID }
 
-var hapticSymbols = sync.OnceValue(func() hapticIDs {
-	return hapticIDs{
-		transient:  apple.Global(coreHaptics, "CHHapticEventTypeHapticTransient"),
-		continuous: apple.Global(coreHaptics, "CHHapticEventTypeHapticContinuous"),
-		intensity:  apple.Global(coreHaptics, "CHHapticEventParameterIDHapticIntensity"),
-		sharpness:  apple.Global(coreHaptics, "CHHapticEventParameterIDHapticSharpness"),
-	}
-})
+var (
+	hapticSymbolsOnce sync.Once
+	hapticSymbolsVal  hapticIDs
+)
+
+func hapticSymbols() hapticIDs {
+	hapticSymbolsOnce.Do(func() {
+		hapticSymbolsVal = func() hapticIDs {
+			return hapticIDs{
+				transient:  apple.Global(coreHaptics, "CHHapticEventTypeHapticTransient"),
+				continuous: apple.Global(coreHaptics, "CHHapticEventTypeHapticContinuous"),
+				intensity:  apple.Global(coreHaptics, "CHHapticEventParameterIDHapticIntensity"),
+				sharpness:  apple.Global(coreHaptics, "CHHapticEventParameterIDHapticSharpness"),
+			}
+		}()
+	})
+	return hapticSymbolsVal
+}
 
 // Core Haptics is process-wide. Only the surface playing the current
 // pattern can stop it when that surface closes or leaves the foreground.

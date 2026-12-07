@@ -6,20 +6,12 @@ import (
 	"image/png"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/svgdecode"
 )
 
 // FromPixels returns the pixels of an ImageSource, as the core copied them (driver.CopyPixels: at the origin, rows without padding), as a still image in layout: a copy, so the core's buffer stays as it was, and nothing decodes. Its size is a point a pixel.
 func FromPixels(p *image.RGBA, layout Layout) *Image {
-	w, h := p.Rect.Dx(), p.Rect.Dy()
-	pix := make([]byte, w*h*4)
-	if p.Stride == 4*w && p.Rect.Min == (image.Point{}) {
-		copy(pix, p.Pix)
-	} else {
-		for y := range h {
-			at := p.PixOffset(p.Rect.Min.X, p.Rect.Min.Y+y)
-			copy(pix[y*w*4:(y+1)*w*4], p.Pix[at:at+w*4])
-		}
-	}
+	pix, w, h := svgdecode.CopyPixels(p)
 	if layout == BGRA {
 		swapRB(pix)
 	}

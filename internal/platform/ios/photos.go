@@ -27,17 +27,28 @@ const (
 	phResourceTypePhoto  = int64(1)
 )
 
-var photoLibrary = sync.OnceValues(func() (objc.ID, error) {
-	_, err := purego.Dlopen("/System/Library/Frameworks/Photos.framework/Photos", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-	if err != nil {
-		return 0, err
-	}
-	cls := objc.ID(apple.Class("PHPhotoLibrary"))
-	if cls == 0 {
-		return 0, errors.New("photo library is unavailable")
-	}
-	return cls, nil
-})
+var (
+	photoLibraryOnce sync.Once
+	photoLibraryVal1 objc.ID
+	photoLibraryVal2 error
+)
+
+func photoLibrary() (objc.ID, error) {
+	photoLibraryOnce.Do(func() {
+		photoLibraryVal1, photoLibraryVal2 = func() (objc.ID, error) {
+			_, err := purego.Dlopen("/System/Library/Frameworks/Photos.framework/Photos", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+			if err != nil {
+				return 0, err
+			}
+			cls := objc.ID(apple.Class("PHPhotoLibrary"))
+			if cls == 0 {
+				return 0, errors.New("photo library is unavailable")
+			}
+			return cls, nil
+		}()
+	})
+	return photoLibraryVal1, photoLibraryVal2
+}
 
 func (s *surface) savePhoto(r driver.SaveRequest, id uint32) {
 	answer := func(saved bool, identifier, message string) {

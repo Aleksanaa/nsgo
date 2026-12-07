@@ -48,18 +48,28 @@ type osVersionInfo struct {
 // windowsBuild returns the build of Windows 10 or 11, the maximum on a
 // later major version. RtlGetVersion tells the version whatever the
 // executable's manifest declares.
-var windowsBuild = sync.OnceValue(func() uint32 {
-	var v osVersionInfo
-	v.Size = uint32(unsafe.Sizeof(v))
-	rtlGetVersion.Call(uintptr(unsafe.Pointer(&v)))
-	switch {
-	case v.Major > 10:
-		return ^uint32(0)
-	case v.Major < 10:
-		return 0
-	}
-	return v.Build
-})
+var (
+	windowsBuildOnce sync.Once
+	windowsBuildVal  uint32
+)
+
+func windowsBuild() uint32 {
+	windowsBuildOnce.Do(func() {
+		windowsBuildVal = func() uint32 {
+			var v osVersionInfo
+			v.Size = uint32(unsafe.Sizeof(v))
+			rtlGetVersion.Call(uintptr(unsafe.Pointer(&v)))
+			switch {
+			case v.Major > 10:
+				return ^uint32(0)
+			case v.Major < 10:
+				return 0
+			}
+			return v.Build
+		}()
+	})
+	return windowsBuildVal
+}
 
 // systemBackdrops reports Windows 11 22H2 or later, where DWM draws the
 // materials of DWMWA_SYSTEMBACKDROP_TYPE.

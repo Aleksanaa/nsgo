@@ -211,7 +211,10 @@ func TestDiscardingTheLiveSceneKeepsItShowing(t *testing.T) {
 		count := core.NewSignal(cx, 0)
 		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
 			core.View{TestID: "add", Style: core.Style{Width: core.Pt(160), Height: core.Pt(60), Background: core.RGB(0x3366cc)},
-				OnPress: func(core.PressEvent) { count.Update(func(n int) int { return n + 1 }); presses.Store(int32(count.Get())) }},
+				OnPress: func(core.PressEvent) {
+					count.Update(func(n int) int { return n + 1 })
+					presses.Store(int32(count.Get()))
+				}},
 			core.Text{TestID: "count", ContentFunc: func() string { return fmt.Sprint(count.Get()) }},
 		}}
 	})

@@ -72,65 +72,75 @@ var (
 )
 
 // loadSound initializes GStreamer once, without starting any output.
-var loadSound = sync.OnceValue(func() bool {
-	gst, err := purego.Dlopen("libgstreamer-1.0.so.0", purego.RTLD_NOW|purego.RTLD_LOCAL)
-	if err != nil {
-		return false
-	}
-	app, err := purego.Dlopen("libgstapp-1.0.so.0", purego.RTLD_NOW|purego.RTLD_LOCAL)
-	if err != nil {
-		purego.Dlclose(gst)
-		return false
-	}
-	bind := func(fn any, name string) { purego.RegisterLibFunc(fn, gst, name) }
-	bind(&gstInitCheck, "gst_init_check")
-	bind(&gstParseLaunch, "gst_parse_launch")
-	bind(&gstParseBin, "gst_parse_bin_from_description")
-	bind(&gstObjectUnref, "gst_object_unref")
-	bind(&gstMiniObjectUnref, "gst_mini_object_unref")
-	bind(&gstElementFactoryFind, "gst_element_factory_find")
-	bind(&gstElementSetState, "gst_element_set_state")
-	bind(&gstElementGetState, "gst_element_get_state")
-	bind(&gstElementRunningTime, "gst_element_get_current_running_time")
-	bind(&gstElementSyncState, "gst_element_sync_state_with_parent")
-	bind(&gstElementGetBus, "gst_element_get_bus")
-	bind(&gstElementGetStaticPad, "gst_element_get_static_pad")
-	bind(&gstElementGetRequestPad, "gst_element_get_request_pad")
-	bind(&gstElementReleasePad, "gst_element_release_request_pad")
-	bind(&gstPadLink, "gst_pad_link")
-	bind(&gstPadUnlink, "gst_pad_unlink")
-	bind(&gstPadSetOffset, "gst_pad_set_offset")
-	bind(&gstBinGetByName, "gst_bin_get_by_name")
-	bind(&gstBinAdd, "gst_bin_add")
-	bind(&gstBinRemove, "gst_bin_remove")
-	bind(&gstBinRecalculateLatency, "gst_bin_recalculate_latency")
-	bind(&gstBusPopFiltered, "gst_bus_pop_filtered")
-	bind(&gstMessageParseError, "gst_message_parse_error")
-	bind(&gstBufferNewAllocate, "gst_buffer_new_allocate")
-	bind(&gstBufferFill, "gst_buffer_fill")
-	bind(&gstBufferGetSize, "gst_buffer_get_size")
-	bind(&gstBufferExtract, "gst_buffer_extract")
-	bind(&gstSampleGetBuffer, "gst_sample_get_buffer")
-	bind(&gstQueryNewLatency, "gst_query_new_latency")
-	bind(&gstElementQuery, "gst_element_query")
-	bind(&gstQueryParseLatency, "gst_query_parse_latency")
-	bind(&gstElementSeekSimple, "gst_element_seek_simple")
-	bind(&gstElementQueryDuration, "gst_element_query_duration")
-	bind(&gstElementQueryPosition, "gst_element_query_position")
-	bind(&gstQueryNewSeeking, "gst_query_new_seeking")
-	bind(&gstQueryParseSeeking, "gst_query_parse_seeking")
-	purego.RegisterLibFunc(&gstAppSrcPushBuffer, app, "gst_app_src_push_buffer")
-	purego.RegisterLibFunc(&gstAppSrcEndOfStream, app, "gst_app_src_end_of_stream")
-	purego.RegisterLibFunc(&gstAppSinkTryPullSample, app, "gst_app_sink_try_pull_sample")
-	purego.RegisterLibFunc(&gstAppSinkIsEOS, app, "gst_app_sink_is_eos")
-	purego.RegisterLibFunc(&gObjectSetProperty, gobjectLib, "g_object_set_property")
-	var gerr uintptr
-	ok := gstInitCheck(0, 0, &gerr) != 0
-	if gerr != 0 {
-		gErrorFree(gerr)
-	}
-	return ok
-})
+var (
+	loadSoundOnce sync.Once
+	loadSoundVal  bool
+)
+
+func loadSound() bool {
+	loadSoundOnce.Do(func() {
+		loadSoundVal = func() bool {
+			gst, err := purego.Dlopen("libgstreamer-1.0.so.0", purego.RTLD_NOW|purego.RTLD_LOCAL)
+			if err != nil {
+				return false
+			}
+			app, err := purego.Dlopen("libgstapp-1.0.so.0", purego.RTLD_NOW|purego.RTLD_LOCAL)
+			if err != nil {
+				purego.Dlclose(gst)
+				return false
+			}
+			bind := func(fn any, name string) { purego.RegisterLibFunc(fn, gst, name) }
+			bind(&gstInitCheck, "gst_init_check")
+			bind(&gstParseLaunch, "gst_parse_launch")
+			bind(&gstParseBin, "gst_parse_bin_from_description")
+			bind(&gstObjectUnref, "gst_object_unref")
+			bind(&gstMiniObjectUnref, "gst_mini_object_unref")
+			bind(&gstElementFactoryFind, "gst_element_factory_find")
+			bind(&gstElementSetState, "gst_element_set_state")
+			bind(&gstElementGetState, "gst_element_get_state")
+			bind(&gstElementRunningTime, "gst_element_get_current_running_time")
+			bind(&gstElementSyncState, "gst_element_sync_state_with_parent")
+			bind(&gstElementGetBus, "gst_element_get_bus")
+			bind(&gstElementGetStaticPad, "gst_element_get_static_pad")
+			bind(&gstElementGetRequestPad, "gst_element_get_request_pad")
+			bind(&gstElementReleasePad, "gst_element_release_request_pad")
+			bind(&gstPadLink, "gst_pad_link")
+			bind(&gstPadUnlink, "gst_pad_unlink")
+			bind(&gstPadSetOffset, "gst_pad_set_offset")
+			bind(&gstBinGetByName, "gst_bin_get_by_name")
+			bind(&gstBinAdd, "gst_bin_add")
+			bind(&gstBinRemove, "gst_bin_remove")
+			bind(&gstBinRecalculateLatency, "gst_bin_recalculate_latency")
+			bind(&gstBusPopFiltered, "gst_bus_pop_filtered")
+			bind(&gstMessageParseError, "gst_message_parse_error")
+			bind(&gstBufferNewAllocate, "gst_buffer_new_allocate")
+			bind(&gstBufferFill, "gst_buffer_fill")
+			bind(&gstBufferGetSize, "gst_buffer_get_size")
+			bind(&gstBufferExtract, "gst_buffer_extract")
+			bind(&gstSampleGetBuffer, "gst_sample_get_buffer")
+			bind(&gstQueryNewLatency, "gst_query_new_latency")
+			bind(&gstElementQuery, "gst_element_query")
+			bind(&gstQueryParseLatency, "gst_query_parse_latency")
+			bind(&gstElementSeekSimple, "gst_element_seek_simple")
+			bind(&gstElementQueryDuration, "gst_element_query_duration")
+			bind(&gstElementQueryPosition, "gst_element_query_position")
+			bind(&gstQueryNewSeeking, "gst_query_new_seeking")
+			bind(&gstQueryParseSeeking, "gst_query_parse_seeking")
+			purego.RegisterLibFunc(&gstAppSrcPushBuffer, app, "gst_app_src_push_buffer")
+			purego.RegisterLibFunc(&gstAppSrcEndOfStream, app, "gst_app_src_end_of_stream")
+			purego.RegisterLibFunc(&gstAppSinkTryPullSample, app, "gst_app_sink_try_pull_sample")
+			purego.RegisterLibFunc(&gstAppSinkIsEOS, app, "gst_app_sink_is_eos")
+			purego.RegisterLibFunc(&gObjectSetProperty, gobjectLib, "g_object_set_property")
+			var gerr uintptr
+			ok := gstInitCheck(0, 0, &gerr) != 0
+			if gerr != 0 {
+				gErrorFree(gerr)
+			}
+			return ok
+		}()
+	})
+	return loadSoundVal
+}
 
 func soundError(gerr uintptr) string {
 	if gerr == 0 {

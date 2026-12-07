@@ -3,7 +3,6 @@
 package linux
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"log"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/ebitengine/purego"
 
+	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
 
@@ -81,7 +81,7 @@ func registerFontData(data []byte) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	sum := sha256.Sum256(data)
+	sum := driver.Sum256(data)
 	file := filepath.Join(dir, hex.EncodeToString(sum[:12])+".font")
 	if _, err := os.Stat(file); err != nil {
 		if err := os.WriteFile(file, data, 0o644); err != nil {

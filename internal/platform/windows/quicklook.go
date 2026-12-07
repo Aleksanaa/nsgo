@@ -129,19 +129,24 @@ type filePreview struct {
 var (
 	activePreview *filePreview
 	previewChild  = user32.NewProc("IsChild")
-	previewClass  = sync.OnceValue(func() *uint16 {
+	previewOnce   sync.Once
+	previewName   *uint16
+)
+
+func previewClass() *uint16 {
+	previewOnce.Do(func() {
 		instance, _, _ := getModuleHandleW.Call(0)
 		name := wide("NsgoFilePreview")
 		cursor, _, _ := loadCursorW.Call(0, idcArrow)
 		wc := wndClassEx{WndProc: syscall.NewCallback(previewWindowProc), Instance: instance,
 			ClassName: name, Cursor: cursor}
 		wc.Size = uint32(unsafe.Sizeof(wc))
-		if atom, _, _ := registerClassExW.Call(uintptr(unsafe.Pointer(&wc))); atom == 0 {
-			return nil
+		if atom, _, _ := registerClassExW.Call(uintptr(unsafe.Pointer(&wc))); atom != 0 {
+			previewName = name
 		}
-		return name
 	})
-)
+	return previewName
+}
 
 func (w *window) quickLook(request *driver.QuickLookRequest) {
 	if request == nil || len(request.Paths) == 0 || !w.showsOwnWindow() {

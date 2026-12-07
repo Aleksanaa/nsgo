@@ -4,6 +4,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/internal/devtools"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
@@ -1281,10 +1282,10 @@ func (t *Tree) listCommand(ln *listNode, c listCommand) {
 // scrollTo sends scroll view n to p, counting the scroll.
 func (t *Tree) scrollTo(n *node, p Point, animated bool) {
 	n.scroll.issue(true, animated, p)
-	if t.devDrawn != nil {
+	if devtools.Available && t.devDrawn != nil {
 		t.devDrawnScroll(n, p)
 	}
-	if t.auditRead != nil && t.auditRead() {
+	if devtools.Available && t.auditRead != nil && t.auditRead() {
 		t.framesMoved = true
 	}
 	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemScrollTo, ID: n.id, Point: p, Animated: animated})

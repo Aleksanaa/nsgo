@@ -376,7 +376,7 @@ func (cx *Scope) Dispose() {
 	cx.disposeOwned()
 	rt.endDisposal(disp)
 	cx.disposed.Store(true)
-	if rt.dev != nil {
+	if devtools.Available && rt.dev != nil {
 		rt.dev.forget(cx)
 	}
 	if cx == rt.root {
@@ -456,7 +456,7 @@ func (cx *Scope) disposeDetached() {
 	cx.disposeOwned()
 	cx.rt.endDisposal(disp)
 	cx.disposed.Store(true)
-	if cx.rt != nil && cx.rt.dev != nil {
+	if devtools.Available && cx.rt != nil && cx.rt.dev != nil {
 		cx.rt.dev.forget(cx)
 	}
 	if cx.comp != nil {
@@ -846,7 +846,7 @@ func newComputation(owner *Scope, kind compKind, fn func() bool) *computation {
 	c := &computation{fn: fn, kind: kind}
 	c.comp = c
 	owner.adopt(&c.Scope)
-	if c.rt.dev != nil {
+	if devtools.Available && c.rt.dev != nil {
 		c.rt.dev.computation(c)
 	}
 	c.rt.noteNewComputation(c)
@@ -951,7 +951,7 @@ func (c *computation) run() {
 		c.rt.noteRun(c.kind)
 	}
 	var began time.Time
-	if c.rt.dev != nil {
+	if devtools.Available && c.rt.dev != nil {
 		began = time.Now()
 	}
 	rt := c.rt
@@ -986,7 +986,7 @@ func (c *computation) run() {
 		end = nil
 	}
 	// Its own time: what its writes run next, in maybeFlush, is theirs.
-	if rt.dev != nil {
+	if devtools.Available && rt.dev != nil {
 		rt.dev.ran(c, time.Since(began))
 	}
 	rt.endCompRun(c, runTok)
@@ -1156,7 +1156,7 @@ type Signal[T any] struct {
 func NewSignal[T comparable](cx *Scope, v T) *Signal[T] {
 	cx.rt.check()
 	s := &Signal[T]{rt: cx.rt, value: v, equal: func(a, b T) bool { return a == b }}
-	if cx.rt.dev != nil {
+	if devtools.Available && cx.rt.dev != nil {
 		devSignal(cx.devOwner(), s)
 	}
 	return s
@@ -1167,7 +1167,7 @@ func NewSignal[T comparable](cx *Scope, v T) *Signal[T] {
 func NewSignalFunc[T any](cx *Scope, v T, equal func(a, b T) bool) *Signal[T] {
 	cx.rt.check()
 	s := &Signal[T]{rt: cx.rt, value: v, equal: equal}
-	if cx.rt.dev != nil {
+	if devtools.Available && cx.rt.dev != nil {
 		devSignal(cx.devOwner(), s)
 	}
 	return s
@@ -1242,8 +1242,10 @@ func newMemo[T any](cx *Scope, fn func() T, equal func(a, b T) bool) *Memo[T] {
 		return true
 	})
 	m.c.subs = &subscribers{}
-	if d := m.c.rt.dev; d != nil {
-		d.memo(m.c, func() string { return fmt.Sprint(any(m.value)) })
+	if devtools.Available {
+		if d := m.c.rt.dev; d != nil {
+			d.memo(m.c, func() string { return fmt.Sprint(any(m.value)) })
+		}
 	}
 	m.c.run()
 	return m

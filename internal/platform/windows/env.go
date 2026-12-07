@@ -161,9 +161,19 @@ func deviceIdentity() (name, model string) {
 }
 
 // hardwareModel is the firmware's product name, empty when the board maker left a placeholder there. It never changes while the app runs.
-var hardwareModel = sync.OnceValue(func() string {
-	return firmwareModel(regString(syscall.HKEY_LOCAL_MACHINE, 0, `HARDWARE\DESCRIPTION\System\BIOS`, "SystemProductName"))
-})
+var (
+	hardwareModelOnce sync.Once
+	hardwareModelVal  string
+)
+
+func hardwareModel() string {
+	hardwareModelOnce.Do(func() {
+		hardwareModelVal = func() string {
+			return firmwareModel(regString(syscall.HKEY_LOCAL_MACHINE, 0, `HARDWARE\DESCRIPTION\System\BIOS`, "SystemProductName"))
+		}()
+	})
+	return hardwareModelVal
+}
 
 // firmwareModel trims a firmware string and drops the placeholders board makers leave in it, which name no model.
 func firmwareModel(s string) string {
@@ -349,15 +359,25 @@ func choosePlacement(placements []displayPlacement, f driver.WindowFrame) (displ
 // appActive is whether the app is the active one, as the last
 // WM_ACTIVATEAPP said, which Windows sends per thread; before the first,
 // whether the foreground window is the process's.
-var appActive = sync.OnceValue(func() *bool {
-	active := false
-	if fg, _, _ := getForegroundWindow.Call(); fg != 0 {
-		var pid uint32
-		getWindowThreadProcessID.Call(fg, uintptr(unsafe.Pointer(&pid)))
-		active = pid == uint32(syscall.Getpid())
-	}
-	return &active
-})
+var (
+	appActiveOnce sync.Once
+	appActiveVal  *bool
+)
+
+func appActive() *bool {
+	appActiveOnce.Do(func() {
+		appActiveVal = func() *bool {
+			active := false
+			if fg, _, _ := getForegroundWindow.Call(); fg != 0 {
+				var pid uint32
+				getWindowThreadProcessID.Call(fg, uintptr(unsafe.Pointer(&pid)))
+				active = pid == uint32(syscall.Getpid())
+			}
+			return &active
+		}()
+	})
+	return appActiveVal
+}
 
 // lifecycle is whether the app is in use: in the background while the window, an embedded view's root window, is minimized or hidden, active while the app is the active one. The app's own surface, the hidden root window nsgo.Run(App) runs on, takes the lifecycle of the windows and panels it opened, as on macOS and Linux: in the background only while none of them shows.
 func (w *window) lifecycle() driver.Lifecycle {

@@ -35,7 +35,11 @@ func (w *window) attachMenuIcon(item uintptr, icon driver.MenuIcon) {
 	if item == 0 || icon.Empty() {
 		return
 	}
-	pngData := menuIconPNG(icon, w.menuIconSize(), w.shownDark())
+	encodePNG, ok := linuxMenuIconPNG.Get()
+	if !ok {
+		return
+	}
+	pngData := encodePNG(icon, w.menuIconSize(), w.shownDark())
 	if len(pngData) == 0 {
 		return
 	}

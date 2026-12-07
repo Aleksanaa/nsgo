@@ -52,107 +52,117 @@ var videoGST struct {
 	gtkError                                                  func(uintptr, uintptr)
 }
 
-var bindVideoGST = sync.OnceValue(func() bool {
-	if !gstFeature("scaletempo") {
-		return false
-	}
-	libraries := []struct {
-		name    string
-		symbols map[string]any
-	}{
-		{"libgstplay-1.0.so.0", map[string]any{
-			"gst_play_new": &videoGST.newPlay, "gst_play_get_pipeline": &videoGST.pipeline,
-			"gst_play_signal_adapter_new": &videoGST.newAdapter,
-			"gst_play_play":               &videoGST.play, "gst_play_pause": &videoGST.pause, "gst_play_stop": &videoGST.stop,
-			"gst_play_set_uri": &videoGST.uri, "gst_play_set_rate": &videoGST.rate,
-			"gst_play_set_mute": &videoGST.mute, "gst_play_set_volume": &videoGST.volume, "gst_play_seek": &videoGST.seek,
-			"gst_play_get_position": &videoGST.position, "gst_play_get_media_info": &videoGST.currentInfo,
-			"gst_play_media_info_get_duration":                &videoGST.mediaDuration,
-			"gst_play_media_info_get_number_of_audio_streams": &videoGST.audioStreams,
-			"gst_play_media_info_get_number_of_video_streams": &videoGST.videoStreams,
-			"gst_play_media_info_is_seekable":                 &videoGST.seekable,
-		}},
-		{"libgstreamer-1.0.so.0", map[string]any{
-			"gst_element_factory_make": &videoGST.element, "gst_caps_from_string": &videoGST.caps,
-			"gst_mini_object_unref": &videoGST.miniUnref,
-			"gst_sample_get_caps":   &videoGST.sampleCaps, "gst_sample_get_buffer": &videoGST.sampleBuffer,
-			"gst_caps_get_structure": &videoGST.capsStructure, "gst_structure_get_int": &videoGST.structureInt,
-			"gst_buffer_extract_dup": &videoGST.extract,
-		}},
-		{"libgstapp-1.0.so.0", map[string]any{
-			"gst_app_sink_set_caps": &videoGST.setCaps, "gst_app_sink_try_pull_sample": &videoGST.pullSample,
-			"gst_app_sink_try_pull_preroll": &videoGST.pullPreroll,
-		}},
-		{"libgstvideo-1.0.so.0", map[string]any{"gst_buffer_get_video_meta": &videoGST.videoMeta}},
-	}
-	for _, dll := range libraries {
-		h, err := purego.Dlopen(dll.name, purego.RTLD_NOW|purego.RTLD_LOCAL)
-		if err != nil {
-			return false
-		}
-		if dll.name == "libgstreamer-1.0.so.0" {
-			bindVideoHTTP(h)
-		}
-		for name, fn := range dll.symbols {
-			symbol, err := purego.Dlsym(h, name)
-			if err != nil {
+var (
+	bindVideoGSTOnce sync.Once
+	bindVideoGSTVal  bool
+)
+
+func bindVideoGST() bool {
+	bindVideoGSTOnce.Do(func() {
+		bindVideoGSTVal = func() bool {
+			if !gstFeature("scaletempo") {
 				return false
 			}
-			purego.RegisterFunc(fn, symbol)
-		}
-	}
-	var streamType, paintableType func() uintptr
-	for name, fn := range map[string]any{
-		"gtk_media_stream_get_type": &streamType, "gdk_paintable_get_type": &paintableType,
-		"gtk_media_stream_stream_prepared": &videoGST.gtkPrepared,
-		"gtk_media_stream_update":          &videoGST.gtkUpdate, "gtk_media_stream_stream_ended": &videoGST.gtkEnded,
-		"gtk_media_stream_is_seeking": &videoGST.gtkSeekPending, "gtk_media_stream_seek_success": &videoGST.gtkSeekDone,
-		"gtk_media_stream_gerror": &videoGST.gtkError, "gtk_media_stream_get_loop": &videoGST.gtkLoop,
-		"gdk_paintable_invalidate_contents": &videoGST.invalidateContents, "gdk_paintable_invalidate_size": &videoGST.invalidateSize,
-	} {
-		purego.RegisterLibFunc(fn, gtkLib, name)
-	}
-	purego.RegisterLibFunc(&videoGST.setObject, gobjectLib, "g_object_set")
-	purego.RegisterLibFunc(&videoGST.refSink, gobjectLib, "g_object_ref_sink")
-	purego.RegisterLibFunc(&videoGST.copyError, glibLib, "g_error_copy")
-	purego.RegisterLibFunc(&videoGST.takeBytes, glibLib, "g_bytes_new_take")
-	purego.RegisterLibFunc(&videoGST.fileURI, gioLib, "g_file_get_uri")
+			libraries := []struct {
+				name    string
+				symbols map[string]any
+			}{
+				{"libgstplay-1.0.so.0", map[string]any{
+					"gst_play_new": &videoGST.newPlay, "gst_play_get_pipeline": &videoGST.pipeline,
+					"gst_play_signal_adapter_new": &videoGST.newAdapter,
+					"gst_play_play":               &videoGST.play, "gst_play_pause": &videoGST.pause, "gst_play_stop": &videoGST.stop,
+					"gst_play_set_uri": &videoGST.uri, "gst_play_set_rate": &videoGST.rate,
+					"gst_play_set_mute": &videoGST.mute, "gst_play_set_volume": &videoGST.volume, "gst_play_seek": &videoGST.seek,
+					"gst_play_get_position": &videoGST.position, "gst_play_get_media_info": &videoGST.currentInfo,
+					"gst_play_media_info_get_duration":                &videoGST.mediaDuration,
+					"gst_play_media_info_get_number_of_audio_streams": &videoGST.audioStreams,
+					"gst_play_media_info_get_number_of_video_streams": &videoGST.videoStreams,
+					"gst_play_media_info_is_seekable":                 &videoGST.seekable,
+				}},
+				{"libgstreamer-1.0.so.0", map[string]any{
+					"gst_element_factory_make": &videoGST.element, "gst_caps_from_string": &videoGST.caps,
+					"gst_mini_object_unref": &videoGST.miniUnref,
+					"gst_sample_get_caps":   &videoGST.sampleCaps, "gst_sample_get_buffer": &videoGST.sampleBuffer,
+					"gst_caps_get_structure": &videoGST.capsStructure, "gst_structure_get_int": &videoGST.structureInt,
+					"gst_buffer_extract_dup": &videoGST.extract,
+				}},
+				{"libgstapp-1.0.so.0", map[string]any{
+					"gst_app_sink_set_caps": &videoGST.setCaps, "gst_app_sink_try_pull_sample": &videoGST.pullSample,
+					"gst_app_sink_try_pull_preroll": &videoGST.pullPreroll,
+				}},
+				{"libgstvideo-1.0.so.0", map[string]any{"gst_buffer_get_video_meta": &videoGST.videoMeta}},
+			}
+			for _, dll := range libraries {
+				h, err := purego.Dlopen(dll.name, purego.RTLD_NOW|purego.RTLD_LOCAL)
+				if err != nil {
+					return false
+				}
+				if dll.name == "libgstreamer-1.0.so.0" {
+					bindVideoHTTP(h)
+				}
+				for name, fn := range dll.symbols {
+					symbol, err := purego.Dlsym(h, name)
+					if err != nil {
+						return false
+					}
+					purego.RegisterFunc(fn, symbol)
+				}
+			}
+			var streamType, paintableType func() uintptr
+			for name, fn := range map[string]any{
+				"gtk_media_stream_get_type": &streamType, "gdk_paintable_get_type": &paintableType,
+				"gtk_media_stream_stream_prepared": &videoGST.gtkPrepared,
+				"gtk_media_stream_update":          &videoGST.gtkUpdate, "gtk_media_stream_stream_ended": &videoGST.gtkEnded,
+				"gtk_media_stream_is_seeking": &videoGST.gtkSeekPending, "gtk_media_stream_seek_success": &videoGST.gtkSeekDone,
+				"gtk_media_stream_gerror": &videoGST.gtkError, "gtk_media_stream_get_loop": &videoGST.gtkLoop,
+				"gdk_paintable_invalidate_contents": &videoGST.invalidateContents, "gdk_paintable_invalidate_size": &videoGST.invalidateSize,
+			} {
+				purego.RegisterLibFunc(fn, gtkLib, name)
+			}
+			purego.RegisterLibFunc(&videoGST.setObject, gobjectLib, "g_object_set")
+			purego.RegisterLibFunc(&videoGST.refSink, gobjectLib, "g_object_ref_sink")
+			purego.RegisterLibFunc(&videoGST.copyError, glibLib, "g_error_copy")
+			purego.RegisterLibFunc(&videoGST.takeBytes, glibLib, "g_bytes_new_take")
+			purego.RegisterLibFunc(&videoGST.fileURI, gioLib, "g_file_get_uri")
 
-	videoGST.classInit = newCallback(videoClassInit)
-	videoGST.paintableInit = newCallback(videoPaintableInit)
-	videoGST.playStream = newCallback(videoStreamPlay)
-	videoGST.pauseStream = newCallback(videoStreamPause)
-	videoGST.seekStream = newCallback(videoStreamSeek)
-	videoGST.audioStream = newCallback(videoStreamAudio)
-	videoGST.snapshot = newCallback(videoSnapshot)
-	videoGST.width = newCallback(videoWidth)
-	videoGST.height = newCallback(videoHeight)
-	videoGST.contentsChanged = newCallback(videoContentsChanged)
-	videoGST.sizeChanged = newCallback(videoSizeChanged)
-	videoGST.sampleReady = newCallback(videoSampleReady)
-	videoGST.drawSample = newCallback(videoDrawSample)
-	videoGST.progress = newCallback(videoTimeChanged)
-	videoGST.mediaInfo = newCallback(videoMediaInfo)
-	videoGST.state = newCallback(videoStateChanged)
-	videoGST.seekDone = newCallback(videoSeekDone)
-	videoGST.end = newCallback(videoStreamEnd)
-	videoGST.buffer = newCallback(videoStreamBuffer)
-	videoGST.mediaError = newCallback(videoStreamError)
+			videoGST.classInit = newCallback(videoClassInit)
+			videoGST.paintableInit = newCallback(videoPaintableInit)
+			videoGST.playStream = newCallback(videoStreamPlay)
+			videoGST.pauseStream = newCallback(videoStreamPause)
+			videoGST.seekStream = newCallback(videoStreamSeek)
+			videoGST.audioStream = newCallback(videoStreamAudio)
+			videoGST.snapshot = newCallback(videoSnapshot)
+			videoGST.width = newCallback(videoWidth)
+			videoGST.height = newCallback(videoHeight)
+			videoGST.contentsChanged = newCallback(videoContentsChanged)
+			videoGST.sizeChanged = newCallback(videoSizeChanged)
+			videoGST.sampleReady = newCallback(videoSampleReady)
+			videoGST.drawSample = newCallback(videoDrawSample)
+			videoGST.progress = newCallback(videoTimeChanged)
+			videoGST.mediaInfo = newCallback(videoMediaInfo)
+			videoGST.state = newCallback(videoStateChanged)
+			videoGST.seekDone = newCallback(videoSeekDone)
+			videoGST.end = newCallback(videoStreamEnd)
+			videoGST.buffer = newCallback(videoStreamBuffer)
+			videoGST.mediaError = newCallback(videoStreamError)
 
-	base := streamType()
-	var layout gTypeQuery
-	gTypeQueryFn(base, &layout)
-	// GtkMediaStreamClass has six callbacks and eight reserved slots following GObjectClass.
-	if layout.classSize != objectClassSize+14*8 {
-		return false
-	}
-	videoGST.streamType = gTypeRegisterStaticSimple(base, cstr("NsgoMediaStream"), layout.classSize, videoGST.classInit, layout.instanceSize, 0, 0)
-	if videoGST.streamType == 0 {
-		return false
-	}
-	gTypeAddInterfaceStatic(videoGST.streamType, paintableType(), &gInterfaceInfo{init: videoGST.paintableInit})
-	return true
-})
+			base := streamType()
+			var layout gTypeQuery
+			gTypeQueryFn(base, &layout)
+			// GtkMediaStreamClass has six callbacks and eight reserved slots following GObjectClass.
+			if layout.classSize != objectClassSize+14*8 {
+				return false
+			}
+			videoGST.streamType = gTypeRegisterStaticSimple(base, cstr("NsgoMediaStream"), layout.classSize, videoGST.classInit, layout.instanceSize, 0, 0)
+			if videoGST.streamType == 0 {
+				return false
+			}
+			gTypeAddInterfaceStatic(videoGST.streamType, paintableType(), &gInterfaceInfo{init: videoGST.paintableInit})
+			return true
+		}()
+	})
+	return bindVideoGSTVal
+}
 
 func videoClassInit(class, _ uintptr) {
 	setSlot(class, objectClassSize, videoGST.playStream)

@@ -22,38 +22,48 @@ var (
 )
 
 // loadEGLImport binds them once, from any goroutine: GTK's main thread or a headless device's render goroutine.
-var loadEGLImport = sync.OnceValue(func() bool {
-	epoxy, err := purego.Dlopen("libepoxy.so.0", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-	if err != nil {
-		return false
-	}
-	ok := true
-	// libepoxy's GL and EGL functions are pointer variables it resolves on the first call; its own are functions.
-	pointer := func(out any, name string) {
-		addr, err := purego.Dlsym(epoxy, "epoxy_"+name)
-		if err != nil || *(*uintptr)(cPointer(addr)) == 0 {
-			ok = false
-			return
-		}
-		purego.RegisterFunc(out, *(*uintptr)(cPointer(addr)))
-	}
-	function := func(lib uintptr, out any, name string) {
-		addr, err := purego.Dlsym(lib, name)
-		if err != nil {
-			ok = false
-			return
-		}
-		purego.RegisterFunc(out, addr)
-	}
-	pointer(&eglCreateImageKHR, "eglCreateImageKHR")
-	pointer(&eglDestroyImageKHR, "eglDestroyImageKHR")
-	pointer(&eglGetError, "eglGetError")
-	pointer(&eglGetCurrentDisplay, "eglGetCurrentDisplay")
-	pointer(&glEGLImageTargetTexture2DOES, "glEGLImageTargetTexture2DOES")
-	function(epoxy, &epoxyHasEGLExtension, "epoxy_has_egl_extension")
-	function(epoxy, &epoxyHasGLExtension, "epoxy_has_gl_extension")
-	return ok
-})
+var (
+	loadEGLImportOnce sync.Once
+	loadEGLImportVal  bool
+)
+
+func loadEGLImport() bool {
+	loadEGLImportOnce.Do(func() {
+		loadEGLImportVal = func() bool {
+			epoxy, err := purego.Dlopen("libepoxy.so.0", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+			if err != nil {
+				return false
+			}
+			ok := true
+			// libepoxy's GL and EGL functions are pointer variables it resolves on the first call; its own are functions.
+			pointer := func(out any, name string) {
+				addr, err := purego.Dlsym(epoxy, "epoxy_"+name)
+				if err != nil || *(*uintptr)(cPointer(addr)) == 0 {
+					ok = false
+					return
+				}
+				purego.RegisterFunc(out, *(*uintptr)(cPointer(addr)))
+			}
+			function := func(lib uintptr, out any, name string) {
+				addr, err := purego.Dlsym(lib, name)
+				if err != nil {
+					ok = false
+					return
+				}
+				purego.RegisterFunc(out, addr)
+			}
+			pointer(&eglCreateImageKHR, "eglCreateImageKHR")
+			pointer(&eglDestroyImageKHR, "eglDestroyImageKHR")
+			pointer(&eglGetError, "eglGetError")
+			pointer(&eglGetCurrentDisplay, "eglGetCurrentDisplay")
+			pointer(&glEGLImageTargetTexture2DOES, "glEGLImageTargetTexture2DOES")
+			function(epoxy, &epoxyHasEGLExtension, "epoxy_has_egl_extension")
+			function(epoxy, &epoxyHasGLExtension, "epoxy_has_gl_extension")
+			return ok
+		}()
+	})
+	return loadEGLImportVal
+}
 
 // eglImporter makes EGLImages of DMA-BUFs on the EGL display GTK's GL contexts run on.
 type eglImporter struct {

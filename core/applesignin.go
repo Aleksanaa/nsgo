@@ -89,6 +89,7 @@ func (cx *Scope) SignInWithApple(opts AppleSignInOptions, done func(AppleCredent
 		sum := driver.Sum256([]byte(opts.Nonce))
 		r.Nonce = hex.EncodeToString(sum[:])
 	}
+	enableService(t, driver.AppleSignInEnabler.EnableAppleSignIn)
 	t.request(cx, driver.MountItem{Kind: driver.ItemSignInWithApple, Payload: &r}, func(ev driver.Event) {
 		if c, ok := ev.Data.(*driver.AppleCredential); ok && c != nil {
 			answer(AppleCredential(*c), nil)
@@ -118,6 +119,7 @@ func (cx *Scope) AppleCredentialState(user string, done func(AppleCredentialStat
 		answer(AppleCredentialNotFound, nil)
 		return
 	}
+	enableService(t, driver.AppleSignInEnabler.EnableAppleSignIn)
 	t.request(cx, driver.MountItem{Kind: driver.ItemAppleCredentialState, Value: user}, func(ev driver.Event) {
 		if ev.Text != "" {
 			answer(0, appleSignInError(ev.Text))

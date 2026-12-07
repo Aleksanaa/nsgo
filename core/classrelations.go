@@ -16,6 +16,9 @@ func (c *classCond) watch() uint16 {
 }
 
 func (t *Tree) trackClassRelations(n *node) {
+	if !tailwindEnabled {
+		return
+	}
 	if old := t.relationSources[n]; old != nil {
 		t.queueRelationRoot(old)
 		delete(t.relationSources, n)
@@ -152,7 +155,7 @@ func (t *Tree) queueRelations(n *node) {
 }
 
 func (t *Tree) updateRelationStyles() {
-	if len(t.relationRoots) == 0 {
+	if !tailwindEnabled || len(t.relationRoots) == 0 {
 		return
 	}
 	t.refreshingRelations = true

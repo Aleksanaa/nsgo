@@ -17,14 +17,24 @@ import (
 // privacy manifest. Embedding builds carry it in the framework.
 var diskSpaceDeclared = "0"
 
-var diskSpaceKeys = sync.OnceValue(func() [4]objc.ID {
-	return [4]objc.ID{
-		Global(foundationPath, "NSURLVolumeTotalCapacityKey"),
-		Global(foundationPath, "NSURLVolumeAvailableCapacityKey"),
-		Global(foundationPath, "NSURLVolumeAvailableCapacityForImportantUsageKey"),
-		Global(foundationPath, "NSURLVolumeAvailableCapacityForOpportunisticUsageKey"),
-	}
-})
+var (
+	diskSpaceKeysOnce sync.Once
+	diskSpaceKeysVal  [4]objc.ID
+)
+
+func diskSpaceKeys() [4]objc.ID {
+	diskSpaceKeysOnce.Do(func() {
+		diskSpaceKeysVal = func() [4]objc.ID {
+			return [4]objc.ID{
+				Global(foundationPath, "NSURLVolumeTotalCapacityKey"),
+				Global(foundationPath, "NSURLVolumeAvailableCapacityKey"),
+				Global(foundationPath, "NSURLVolumeAvailableCapacityForImportantUsageKey"),
+				Global(foundationPath, "NSURLVolumeAvailableCapacityForOpportunisticUsageKey"),
+			}
+		}()
+	})
+	return diskSpaceKeysVal
+}
 
 // DiskSpace answers a volume capacity request. The mount loop starts this
 // off the main thread. tvOS and watchOS offer one available-space figure.

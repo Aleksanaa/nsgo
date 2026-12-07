@@ -307,15 +307,25 @@ func (x *x11HotKeys) match(ev unsafe.Pointer) (uint32, bool) {
 }
 
 // portalQueue runs the portal's calls in order, off the main thread: the bus starts the portal as the first call reaches it, which can take seconds.
-var portalQueue = sync.OnceValue(func() chan func() {
-	ch := make(chan func(), 16)
-	go func() {
-		for fn := range ch {
-			fn()
-		}
-	}()
-	return ch
-})
+var (
+	portalQueueOnce sync.Once
+	portalQueueVal  chan func()
+)
+
+func portalQueue() chan func() {
+	portalQueueOnce.Do(func() {
+		portalQueueVal = func() chan func() {
+			ch := make(chan func(), 16)
+			go func() {
+				for fn := range ch {
+					fn()
+				}
+			}()
+			return ch
+		}()
+	})
+	return portalQueueVal
+}
 
 var (
 	portalBusOnce sync.Once

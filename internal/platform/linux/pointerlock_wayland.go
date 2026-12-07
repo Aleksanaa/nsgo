@@ -25,58 +25,68 @@ var wlPointer struct {
 	poll                                                  uintptr
 }
 
-var bindWaylandPointer = sync.OnceValue(func() bool {
-	if !bindWaylandClient() {
-		return false
-	}
-	for name, fn := range map[string]any{
-		"gdk_wayland_surface_get_wl_surface": &wlPointer.getSurface,
-		"gdk_wayland_device_get_wl_pointer":  &wlPointer.getPointer,
-		"gdk_display_get_default_seat":       &wlPointer.getSeat,
-		"gdk_seat_get_pointer":               &wlPointer.seatPointer,
-		"gdk_device_get_surface_at_position": &wlPointer.pointerSurface,
-		"gdk_cursor_new_from_name":           &wlPointer.cursorNew,
-		"gdk_surface_get_cursor":             &wlPointer.getCursor,
-		"gdk_surface_set_cursor":             &wlPointer.setCursor,
-	} {
-		symbol, err := purego.Dlsym(gtkLib, name)
-		if err != nil {
-			return false
-		}
-		purego.RegisterFunc(fn, symbol)
-	}
-	var pointer, surface, region *wlInterface
-	for name, into := range map[string]**wlInterface{
-		"wl_pointer_interface": &pointer,
-		"wl_surface_interface": &surface,
-		"wl_region_interface":  &region,
-	} {
-		address, err := purego.Dlsym(wlClient.lib, name)
-		if err != nil {
-			return false
-		}
-		*into = (*wlInterface)(cPointer(address))
-	}
-	purego.RegisterLibFunc(&wlPointer.ref, gobjectLib, "g_object_ref")
-	// Version 1 of the two Wayland pointer extensions. The type table
-	// includes every wire argument, with nil entries for scalars.
-	destroy := newWLMessage("destroy", "")
-	wlPointer.relative = newWLInterface("zwp_relative_pointer_v1", 1,
-		[]wlMessage{destroy},
-		[]wlMessage{newWLMessage("relative_motion", "uuffff", nil, nil, nil, nil, nil, nil)})
-	wlPointer.locked = newWLInterface("zwp_locked_pointer_v1", 1,
-		[]wlMessage{destroy},
-		[]wlMessage{newWLMessage("locked", ""), newWLMessage("unlocked", "")})
-	wlPointer.relativeManager = newWLInterface("zwp_relative_pointer_manager_v1", 1,
-		[]wlMessage{destroy, newWLMessage("get_relative_pointer", "no", wlPointer.relative, pointer)}, nil)
-	wlPointer.constraintsManager = newWLInterface("zwp_pointer_constraints_v1", 1,
-		[]wlMessage{destroy, newWLMessage("lock_pointer", "noo?ou", wlPointer.locked, surface, pointer, region, nil)}, nil)
-	wlPointer.registryEvents = [2]uintptr{newCallback(wlPointerGlobal), newCallback(wlPointerGlobalRemoved)}
-	wlPointer.relativeEvents = [1]uintptr{newCallback(wlPointerMotion)}
-	wlPointer.lockedEvents = [2]uintptr{newCallback(wlPointerLocked), newCallback(wlPointerUnlocked)}
-	wlPointer.poll = newCallback(wlPointerPoll)
-	return true
-})
+var (
+	bindWaylandPointerOnce sync.Once
+	bindWaylandPointerVal  bool
+)
+
+func bindWaylandPointer() bool {
+	bindWaylandPointerOnce.Do(func() {
+		bindWaylandPointerVal = func() bool {
+			if !bindWaylandClient() {
+				return false
+			}
+			for name, fn := range map[string]any{
+				"gdk_wayland_surface_get_wl_surface": &wlPointer.getSurface,
+				"gdk_wayland_device_get_wl_pointer":  &wlPointer.getPointer,
+				"gdk_display_get_default_seat":       &wlPointer.getSeat,
+				"gdk_seat_get_pointer":               &wlPointer.seatPointer,
+				"gdk_device_get_surface_at_position": &wlPointer.pointerSurface,
+				"gdk_cursor_new_from_name":           &wlPointer.cursorNew,
+				"gdk_surface_get_cursor":             &wlPointer.getCursor,
+				"gdk_surface_set_cursor":             &wlPointer.setCursor,
+			} {
+				symbol, err := purego.Dlsym(gtkLib, name)
+				if err != nil {
+					return false
+				}
+				purego.RegisterFunc(fn, symbol)
+			}
+			var pointer, surface, region *wlInterface
+			for name, into := range map[string]**wlInterface{
+				"wl_pointer_interface": &pointer,
+				"wl_surface_interface": &surface,
+				"wl_region_interface":  &region,
+			} {
+				address, err := purego.Dlsym(wlClient.lib, name)
+				if err != nil {
+					return false
+				}
+				*into = (*wlInterface)(cPointer(address))
+			}
+			purego.RegisterLibFunc(&wlPointer.ref, gobjectLib, "g_object_ref")
+			// Version 1 of the two Wayland pointer extensions. The type table
+			// includes every wire argument, with nil entries for scalars.
+			destroy := newWLMessage("destroy", "")
+			wlPointer.relative = newWLInterface("zwp_relative_pointer_v1", 1,
+				[]wlMessage{destroy},
+				[]wlMessage{newWLMessage("relative_motion", "uuffff", nil, nil, nil, nil, nil, nil)})
+			wlPointer.locked = newWLInterface("zwp_locked_pointer_v1", 1,
+				[]wlMessage{destroy},
+				[]wlMessage{newWLMessage("locked", ""), newWLMessage("unlocked", "")})
+			wlPointer.relativeManager = newWLInterface("zwp_relative_pointer_manager_v1", 1,
+				[]wlMessage{destroy, newWLMessage("get_relative_pointer", "no", wlPointer.relative, pointer)}, nil)
+			wlPointer.constraintsManager = newWLInterface("zwp_pointer_constraints_v1", 1,
+				[]wlMessage{destroy, newWLMessage("lock_pointer", "noo?ou", wlPointer.locked, surface, pointer, region, nil)}, nil)
+			wlPointer.registryEvents = [2]uintptr{newCallback(wlPointerGlobal), newCallback(wlPointerGlobalRemoved)}
+			wlPointer.relativeEvents = [1]uintptr{newCallback(wlPointerMotion)}
+			wlPointer.lockedEvents = [2]uintptr{newCallback(wlPointerLocked), newCallback(wlPointerUnlocked)}
+			wlPointer.poll = newCallback(wlPointerPoll)
+			return true
+		}()
+	})
+	return bindWaylandPointerVal
+}
 
 type wlPointerServer struct {
 	display, queue, registry      uintptr

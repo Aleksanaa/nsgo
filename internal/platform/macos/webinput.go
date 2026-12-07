@@ -242,31 +242,53 @@ func webHover(web objc.ID, window int, at apple.CGPoint, flags uint) {
 }
 
 // eventCG is the CoreGraphics that makes mouse and scroll wheel events, nil where it did not load.
-var eventCG = sync.OnceValue(func() *struct {
+var (
+	eventCGOnce sync.Once
+	eventCGVal  *struct {
+		mouse       func(source uintptr, kind uint32, at apple.CGPoint, button uint32) uintptr
+		scroll      func(source uintptr, units, count uint32, w1, w2, w3 int32) uintptr
+		setField    func(event uintptr, field uint32, value int64)
+		setLocation func(event uintptr, p apple.CGPoint)
+		setFlags    func(event uintptr, flags uint64)
+	}
+)
+
+func eventCG() *struct {
 	mouse       func(source uintptr, kind uint32, at apple.CGPoint, button uint32) uintptr
 	scroll      func(source uintptr, units, count uint32, w1, w2, w3 int32) uintptr
 	setField    func(event uintptr, field uint32, value int64)
 	setLocation func(event uintptr, p apple.CGPoint)
 	setFlags    func(event uintptr, flags uint64)
 } {
-	lib, err := purego.Dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", purego.RTLD_NOW|purego.RTLD_LOCAL)
-	if err != nil {
-		return nil
-	}
-	cg := &struct {
-		mouse       func(source uintptr, kind uint32, at apple.CGPoint, button uint32) uintptr
-		scroll      func(source uintptr, units, count uint32, w1, w2, w3 int32) uintptr
-		setField    func(event uintptr, field uint32, value int64)
-		setLocation func(event uintptr, p apple.CGPoint)
-		setFlags    func(event uintptr, flags uint64)
-	}{}
-	purego.RegisterLibFunc(&cg.mouse, lib, "CGEventCreateMouseEvent")
-	purego.RegisterLibFunc(&cg.scroll, lib, "CGEventCreateScrollWheelEvent2")
-	purego.RegisterLibFunc(&cg.setField, lib, "CGEventSetIntegerValueField")
-	purego.RegisterLibFunc(&cg.setLocation, lib, "CGEventSetLocation")
-	purego.RegisterLibFunc(&cg.setFlags, lib, "CGEventSetFlags")
-	return cg
-})
+	eventCGOnce.Do(func() {
+		eventCGVal = func() *struct {
+			mouse       func(source uintptr, kind uint32, at apple.CGPoint, button uint32) uintptr
+			scroll      func(source uintptr, units, count uint32, w1, w2, w3 int32) uintptr
+			setField    func(event uintptr, field uint32, value int64)
+			setLocation func(event uintptr, p apple.CGPoint)
+			setFlags    func(event uintptr, flags uint64)
+		} {
+			lib, err := purego.Dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", purego.RTLD_NOW|purego.RTLD_LOCAL)
+			if err != nil {
+				return nil
+			}
+			cg := &struct {
+				mouse       func(source uintptr, kind uint32, at apple.CGPoint, button uint32) uintptr
+				scroll      func(source uintptr, units, count uint32, w1, w2, w3 int32) uintptr
+				setField    func(event uintptr, field uint32, value int64)
+				setLocation func(event uintptr, p apple.CGPoint)
+				setFlags    func(event uintptr, flags uint64)
+			}{}
+			purego.RegisterLibFunc(&cg.mouse, lib, "CGEventCreateMouseEvent")
+			purego.RegisterLibFunc(&cg.scroll, lib, "CGEventCreateScrollWheelEvent2")
+			purego.RegisterLibFunc(&cg.setField, lib, "CGEventSetIntegerValueField")
+			purego.RegisterLibFunc(&cg.setLocation, lib, "CGEventSetLocation")
+			purego.RegisterLibFunc(&cg.setFlags, lib, "CGEventSetFlags")
+			return cg
+		}()
+	})
+	return eventCGVal
+}
 
 // eventFromCG is ev, a CoreGraphics event, as an NSEvent at at, a point in window. AppKit may give such an event no window, its location in the window then being its location on the screen, so it is put where the window's point is.
 func eventFromCG(ev uintptr, window objc.ID, at apple.CGPoint, flags uint) objc.ID {

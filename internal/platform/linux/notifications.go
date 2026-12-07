@@ -28,7 +28,12 @@ var (
 	gVariantTypeFree               func(t uintptr)
 	gDBusConnectionSignalSubscribe func(conn uintptr, sender, iface, member, path, arg0 *byte, flags uint32,
 		callback, data, destroy uintptr) uint32
-	bindNotifications = sync.OnceFunc(func() {
+)
+
+var bindNotificationsOnce sync.Once
+
+func bindNotifications() {
+	bindNotificationsOnce.Do(func() {
 		bindInputSources()
 		purego.RegisterLibFunc(&gVariantNewUint32, glibLib, "g_variant_new_uint32")
 		purego.RegisterLibFunc(&gVariantNewInt32, glibLib, "g_variant_new_int32")
@@ -42,7 +47,7 @@ var (
 		purego.RegisterLibFunc(&gVariantTypeFree, glibLib, "g_variant_type_free")
 		purego.RegisterLibFunc(&gDBusConnectionSignalSubscribe, gioLib, "g_dbus_connection_signal_subscribe")
 	})
-)
+}
 
 const (
 	notifyName  = "org.freedesktop.Notifications"
@@ -65,25 +70,35 @@ var notices struct {
 const notifyActionKey = "a:"
 
 // notifyCapabilities are the capabilities the notification server lists, read once: none where no server runs.
-var notifyCapabilities = sync.OnceValue(func() map[string]bool {
-	bindNotifications()
-	caps := map[string]bool{}
-	bus := sessionBus()
-	if bus == 0 {
-		return caps
-	}
-	reply := dbusCall(bus, notifyName, notifyPath, notifyIface, "GetCapabilities")
-	if reply == 0 {
-		return caps
-	}
-	defer gVariantUnref(reply)
-	list := gVariantGetChildValue(reply, 0)
-	defer gVariantUnref(list)
-	for _, c := range variantStringArray(list) {
-		caps[c] = true
-	}
-	return caps
-})
+var (
+	notifyCapabilitiesOnce sync.Once
+	notifyCapabilitiesVal  map[string]bool
+)
+
+func notifyCapabilities() map[string]bool {
+	notifyCapabilitiesOnce.Do(func() {
+		notifyCapabilitiesVal = func() map[string]bool {
+			bindNotifications()
+			caps := map[string]bool{}
+			bus := sessionBus()
+			if bus == 0 {
+				return caps
+			}
+			reply := dbusCall(bus, notifyName, notifyPath, notifyIface, "GetCapabilities")
+			if reply == 0 {
+				return caps
+			}
+			defer gVariantUnref(reply)
+			list := gVariantGetChildValue(reply, 0)
+			defer gVariantUnref(list)
+			for _, c := range variantStringArray(list) {
+				caps[c] = true
+			}
+			return caps
+		}()
+	})
+	return notifyCapabilitiesVal
+}
 
 func noticeScheduler() *linuxNotificationScheduler {
 	notices.mu.Lock()
@@ -276,22 +291,37 @@ func launcherEntryPath(appID string) string {
 var (
 	gVariantNewInt64          func(v int64) uintptr
 	gDBusConnectionEmitSignal func(conn uintptr, destination, path, iface, signal *byte, params uintptr, err *uintptr) int32
-	bindLauncherEntry         = sync.OnceFunc(func() {
+)
+
+var bindLauncherEntryOnce sync.Once
+
+func bindLauncherEntry() {
+	bindLauncherEntryOnce.Do(func() {
 		purego.RegisterLibFunc(&gVariantNewInt64, glibLib, "g_variant_new_int64")
 		purego.RegisterLibFunc(&gDBusConnectionEmitSignal, gioLib, "g_dbus_connection_emit_signal")
 	})
-)
+}
 
 // notifyQueue runs the server's calls in order, off the main thread.
-var notifyQueue = sync.OnceValue(func() chan func() {
-	ch := make(chan func(), 16)
-	go func() {
-		for fn := range ch {
-			fn()
-		}
-	}()
-	return ch
-})
+var (
+	notifyQueueOnce sync.Once
+	notifyQueueVal  chan func()
+)
+
+func notifyQueue() chan func() {
+	notifyQueueOnce.Do(func() {
+		notifyQueueVal = func() chan func() {
+			ch := make(chan func(), 16)
+			go func() {
+				for fn := range ch {
+					fn()
+				}
+			}()
+			return ch
+		}()
+	})
+	return notifyQueueVal
+}
 
 // showNotice has the server show n, replacing the one it showed for n's
 // ID, and reports whether it did.

@@ -40,46 +40,56 @@ var wlClient struct {
 	pin                 runtime.Pinner
 }
 
-var bindWaylandClient = sync.OnceValue(func() bool {
-	lib, err := purego.Dlopen("libwayland-client.so.0", purego.RTLD_NOW|purego.RTLD_LOCAL)
-	if err != nil {
-		return false
-	}
-	wlClient.lib = lib
-	for name, fn := range map[string]any{
-		"gdk_wayland_display_get_type":       &wlClient.getDisplayType,
-		"gdk_wayland_display_get_wl_display": &wlClient.getDisplay,
-	} {
-		symbol, err := purego.Dlsym(gtkLib, name)
-		if err != nil {
-			return false
-		}
-		purego.RegisterFunc(fn, symbol)
-	}
-	for name, fn := range map[string]any{
-		"wl_display_create_queue":           &wlClient.createQueue,
-		"wl_event_queue_destroy":            &wlClient.destroyQueue,
-		"wl_proxy_set_queue":                &wlClient.setQueue,
-		"wl_display_roundtrip_queue":        &wlClient.roundtrip,
-		"wl_display_dispatch_queue_pending": &wlClient.dispatch,
-		"wl_display_flush":                  &wlClient.flush,
-		"wl_proxy_destroy":                  &wlClient.destroy,
-		"wl_proxy_add_listener":             &wlClient.addListener,
-		"wl_proxy_marshal_array_flags":      &wlClient.marshal,
-	} {
-		symbol, err := purego.Dlsym(lib, name)
-		if err != nil {
-			return false
-		}
-		purego.RegisterFunc(fn, symbol)
-	}
-	address, err := purego.Dlsym(lib, "wl_registry_interface")
-	if err != nil {
-		return false
-	}
-	wlClient.registry = (*wlInterface)(cPointer(address))
-	return true
-})
+var (
+	bindWaylandClientOnce sync.Once
+	bindWaylandClientVal  bool
+)
+
+func bindWaylandClient() bool {
+	bindWaylandClientOnce.Do(func() {
+		bindWaylandClientVal = func() bool {
+			lib, err := purego.Dlopen("libwayland-client.so.0", purego.RTLD_NOW|purego.RTLD_LOCAL)
+			if err != nil {
+				return false
+			}
+			wlClient.lib = lib
+			for name, fn := range map[string]any{
+				"gdk_wayland_display_get_type":       &wlClient.getDisplayType,
+				"gdk_wayland_display_get_wl_display": &wlClient.getDisplay,
+			} {
+				symbol, err := purego.Dlsym(gtkLib, name)
+				if err != nil {
+					return false
+				}
+				purego.RegisterFunc(fn, symbol)
+			}
+			for name, fn := range map[string]any{
+				"wl_display_create_queue":           &wlClient.createQueue,
+				"wl_event_queue_destroy":            &wlClient.destroyQueue,
+				"wl_proxy_set_queue":                &wlClient.setQueue,
+				"wl_display_roundtrip_queue":        &wlClient.roundtrip,
+				"wl_display_dispatch_queue_pending": &wlClient.dispatch,
+				"wl_display_flush":                  &wlClient.flush,
+				"wl_proxy_destroy":                  &wlClient.destroy,
+				"wl_proxy_add_listener":             &wlClient.addListener,
+				"wl_proxy_marshal_array_flags":      &wlClient.marshal,
+			} {
+				symbol, err := purego.Dlsym(lib, name)
+				if err != nil {
+					return false
+				}
+				purego.RegisterFunc(fn, symbol)
+			}
+			address, err := purego.Dlsym(lib, "wl_registry_interface")
+			if err != nil {
+				return false
+			}
+			wlClient.registry = (*wlInterface)(cPointer(address))
+			return true
+		}()
+	})
+	return bindWaylandClientVal
+}
 
 func pinnedWLString(s string) *byte {
 	p := cstr(s)

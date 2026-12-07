@@ -25,9 +25,19 @@ var (
 	selCanBecomeFocused     = sel("canBecomeFocused")
 )
 
-var indirectTouchTypeNumber = sync.OnceValue(func() objc.ID {
-	return objc.ID(apple.Class("NSNumber")).Send(sel("numberWithInteger:"), int(touchTypeIndirect)).Send(sel("retain"))
-})
+var (
+	indirectTouchTypeNumberOnce sync.Once
+	indirectTouchTypeNumberVal  objc.ID
+)
+
+func indirectTouchTypeNumber() objc.ID {
+	indirectTouchTypeNumberOnce.Do(func() {
+		indirectTouchTypeNumberVal = func() objc.ID {
+			return objc.ID(apple.Class("NSNumber")).Send(sel("numberWithInteger:"), int(touchTypeIndirect)).Send(sel("retain"))
+		}()
+	})
+	return indirectTouchTypeNumberVal
+}
 
 // initTVScroll snapshots UIKit's default panGestureRecognizer.allowedTouchTypes
 // on tvOS so indirect scrolling can be enabled and cleanly restored.

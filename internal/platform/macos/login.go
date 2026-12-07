@@ -4,7 +4,6 @@ package macos
 
 import (
 	"bytes"
-	"encoding/xml"
 	"errors"
 	"log"
 	"os"
@@ -16,17 +15,28 @@ import (
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
+	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 )
 
 // smAppService is unavailable before macOS 13. The older systems use a per-user LaunchAgent, loaded on the next login rather than immediately.
-var smAppService = sync.OnceValue(func() objc.ID {
-	if _, err := purego.Dlopen("/System/Library/Frameworks/ServiceManagement.framework/ServiceManagement",
-		purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
-		return 0
-	}
-	return objc.ID(apple.Class("SMAppService"))
-})
+var (
+	smAppServiceOnce sync.Once
+	smAppServiceVal  objc.ID
+)
+
+func smAppService() objc.ID {
+	smAppServiceOnce.Do(func() {
+		smAppServiceVal = func() objc.ID {
+			if _, err := purego.Dlopen("/System/Library/Frameworks/ServiceManagement.framework/ServiceManagement",
+				purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
+				return 0
+			}
+			return objc.ID(apple.Class("SMAppService"))
+		}()
+	})
+	return smAppServiceVal
+}
 
 type launchAgent struct {
 	path, id, executable string
@@ -50,15 +60,11 @@ func appLaunchAgent() (launchAgent, error) {
 // plist builds launchd's system format. The app executable is one argument, even when its path contains spaces or XML metacharacters; no shell runs it.
 func (a launchAgent) plist() ([]byte, error) {
 	var b bytes.Buffer
-	b.WriteString(xml.Header)
+	b.WriteString("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
 	b.WriteString("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>Label</key><string>")
-	if err := xml.EscapeText(&b, []byte(a.id)); err != nil {
-		return nil, err
-	}
+	b.WriteString(driver.EscapeXMLText(a.id))
 	b.WriteString("</string>\n<key>ProgramArguments</key><array><string>")
-	if err := xml.EscapeText(&b, []byte(a.executable)); err != nil {
-		return nil, err
-	}
+	b.WriteString(driver.EscapeXMLText(a.executable))
 	b.WriteString("</string><string>--nsgo-launched-at-login</string></array>\n<key>RunAtLoad</key><true/>\n<key>LimitLoadToSessionType</key><string>Aqua</string>\n</dict></plist>\n")
 	return b.Bytes(), nil
 }

@@ -1297,7 +1297,9 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemDiscovery:
-			s.discovery.Handle(it, s.engine.Dispatch)
+			if handle, ok := discoveries.Get(); ok {
+				handle(s, it)
+			}
 			continue
 		case driver.ItemSpeech:
 			if handle, ok := speeches.Get(); ok {
@@ -1310,7 +1312,9 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemSpeak:
-			apple.HandleSpeak(it.Count, *it.Speak(), s.engine.Dispatch)
+			if handle, ok := speaks.Get(); ok {
+				handle(s, it)
+			}
 			continue
 		case driver.ItemWebCookies:
 			if wh := webViews.Load(); wh != nil {
@@ -1331,7 +1335,9 @@ func (s *surface) apply(b *driver.MountBatch) {
 			s.readClipboard(it)
 			continue
 		case driver.ItemDiskSpace:
-			go apple.DiskSpace(it.Value, it.Count, !onTV(), s.engine.Dispatch)
+			if handle, ok := diskSpaces.Get(); ok {
+				handle(s, it)
+			}
 			continue
 		case driver.ItemSetClipboardImage:
 			if set, ok := clipboardImages.Get(); ok {
@@ -1356,20 +1362,30 @@ func (s *surface) apply(b *driver.MountBatch) {
 			continue
 		case driver.ItemKeepAwake:
 			if it.Awake() != nil && !s.closed {
-				s.keepAwake(it.Count, *it.Awake())
+				if keep, ok := awakeKeep.Get(); ok {
+					keep(s, it.Count, *it.Awake())
+				}
 			}
 			continue
 		case driver.ItemReleaseAwake:
-			s.releaseAwake(it.Count)
-			continue
-		case driver.ItemReleaseOffscreen:
-			if ch := canvases.Load(); ch != nil {
-				ch.releaseOffscreen(it.OffscreenID)
+			if rel, ok := awakeRelease.Get(); ok {
+				rel(s, it.Count)
 			}
 			continue
-		case driver.ItemNotificationPermission, driver.ItemShowNotification, driver.ItemCloseNotification, driver.ItemBadge, driver.ItemTaskProgress,
-			driver.ItemBiometricAvailability, driver.ItemBiometricAuthenticate:
-			s.notify(it)
+		case driver.ItemReleaseOffscreen:
+			if rel, ok := releaseOffscreens.Get(); ok {
+				rel(it.OffscreenID)
+			}
+			continue
+		case driver.ItemNotificationPermission, driver.ItemShowNotification, driver.ItemCloseNotification, driver.ItemBadge, driver.ItemTaskProgress:
+			if handle, ok := notifications.Get(); ok {
+				handle(s, it)
+			}
+			continue
+		case driver.ItemBiometricAvailability, driver.ItemBiometricAuthenticate:
+			if handle, ok := biometrics.Get(); ok {
+				handle(s, it)
+			}
 			continue
 		case driver.ItemPermission:
 			if handle, ok := permissions.Get(); ok {
@@ -1377,14 +1393,18 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemSignInWithApple, driver.ItemAppleCredentialState:
-			apple.HandleAppleSignIn(it, s.native.Send(sel("window")), s.engine.Dispatch)
+			if handle, ok := appleSignIns.Get(); ok {
+				handle(s, it)
+			}
 			continue
 		case driver.ItemPurchase:
-			apple.HandlePurchase(it, s.activeWindowScene(), s.engine.Dispatch)
+			if handle, ok := purchases.Get(); ok {
+				handle(s, it)
+			}
 			continue
 		case driver.ItemRequestReview:
-			if !onTV() {
-				apple.RequestReview(s.activeWindowScene())
+			if req, ok := reviews.Get(); ok {
+				req(s)
 			}
 			continue
 		case driver.ItemAppClipOverlay:
@@ -1393,28 +1413,17 @@ func (s *surface) apply(b *driver.MountBatch) {
 		case driver.ItemCheckForUpdates:
 			s.checkForUpdates(it.Count)
 			continue
-		case driver.ItemPickImages:
-			s.pickImages(*it.Pick(), it.Count)
+		case driver.ItemPickImages, driver.ItemPickFiles, driver.ItemPickDirectories,
+			driver.ItemOpenDirectory, driver.ItemReleaseDirectory, driver.ItemOpenFile,
+			driver.ItemShare, driver.ItemSaveFile:
+			if handle, ok := filePickers.Get(); ok {
+				handle(s, it)
+			}
 			continue
 		case driver.ItemTakePhoto, driver.ItemScanCode:
 			if handle, ok := cameras.Get(); ok {
 				handle(s, it)
 			}
-			continue
-		case driver.ItemPickFiles:
-			s.pickFiles(*it.Files(), it.Count)
-			continue
-		case driver.ItemPickDirectories:
-			s.pickDirectories(*it.Directories(), it.Count)
-			continue
-		case driver.ItemOpenDirectory:
-			apple.HandleOpenDirectory(it.Value, it.Count, false, s.engine.Dispatch)
-			continue
-		case driver.ItemReleaseDirectory:
-			apple.HandleReleaseDirectory(it.Value, it.Count, s.engine.Dispatch)
-			continue
-		case driver.ItemOpenFile:
-			s.openFile(*it.Open(), it.Count)
 			continue
 		case driver.ItemRevealFile, driver.ItemTrashFile:
 			s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoFileRevealer})
@@ -1423,23 +1432,15 @@ func (s *surface) apply(b *driver.MountBatch) {
 			s.engine.Dispatch(driver.NoPackageInstaller(it.Count))
 			continue
 		case driver.ItemCapture:
-			s.capture(it.ID, it.Count)
-			continue
-		case driver.ItemRenderDrawing:
-			if ch := canvases.Load(); ch != nil {
-				ch.renderDrawing(s, it.Count, it.RenderDrawing())
-			} else {
-				s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoDrawingRenderer})
+			if capFn, ok := captures.Get(); ok {
+				capFn(s, it.ID, it.Count)
 			}
 			continue
-		case driver.ItemShare:
-			s.share(*it.Share(), it.Count)
-			continue
-		case driver.ItemSaveFile:
-			if it.Save().Photo {
-				s.savePhoto(*it.Save(), it.Count)
+		case driver.ItemRenderDrawing:
+			if render, ok := renderDrawings.Get(); ok {
+				render(s, it.Count, it.RenderDrawing())
 			} else {
-				s.saveFile(*it.Save(), it.Count)
+				s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoDrawingRenderer})
 			}
 			continue
 		case driver.ItemDirection:
@@ -1473,18 +1474,20 @@ func (s *surface) apply(b *driver.MountBatch) {
 			continue
 		case driver.ItemKeepImage:
 			if !s.closed {
-				if ch := canvases.Load(); ch != nil {
-					ch.keepImage(s, it.Value)
+				if keep, ok := canvasImageKeeps.Get(); ok {
+					keep(s, it.Value)
 				}
 			}
 			continue
 		case driver.ItemReleaseImage:
-			if ch := canvases.Load(); ch != nil {
-				ch.releaseImage(s, it.Value)
+			if rel, ok := canvasImageReleases.Get(); ok {
+				rel(s, it.Value)
 			}
 			continue
 		case driver.ItemImageCacheLimit:
-			apple.SetImageCacheLimit(it.Bytes)
+			if lim, ok := canvasImageLimit.Get(); ok {
+				lim(it.Bytes)
+			}
 			continue
 		case driver.ItemAnnounce:
 			uiAccessibilityPost(announcement, apple.NSString(it.Value))

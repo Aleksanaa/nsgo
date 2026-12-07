@@ -199,6 +199,7 @@ func (d *Drawing) addImage(img ImageSource) int32 {
 	if img.Empty() {
 		return 0
 	}
+	canvasImagesHook.CompareAndSwap(nil, &enableCanvasImagesFn)
 	if n := len(d.Images); n > 0 && sameDrawingImage(d.Images[n-1], img) {
 		return int32(n)
 	}

@@ -84,13 +84,23 @@ var (
 // geometricFontOptions are Cairo's font options for glyphs placed exactly:
 // no hinting of their outlines or metrics. They live as long as the
 // process.
-var geometricFontOptions = sync.OnceValue(func() uintptr {
-	const hintStyleNone, hintMetricsOff = 1, 2
-	o := cairoFontOptionsCreate()
-	cairoFontOptionsSetHintStyle(o, hintStyleNone)
-	cairoFontOptionsSetHintMetrics(o, hintMetricsOff)
-	return o
-})
+var (
+	geometricFontOptionsOnce sync.Once
+	geometricFontOptionsVal  uintptr
+)
+
+func geometricFontOptions() uintptr {
+	geometricFontOptionsOnce.Do(func() {
+		geometricFontOptionsVal = func() uintptr {
+			const hintStyleNone, hintMetricsOff = 1, 2
+			o := cairoFontOptionsCreate()
+			cairoFontOptionsSetHintStyle(o, hintStyleNone)
+			cairoFontOptionsSetHintMetrics(o, hintMetricsOff)
+			return o
+		}()
+	})
+	return geometricFontOptionsVal
+}
 
 func bindCanvas(cairoLib, pangocairoLib uintptr) {
 	reg := purego.RegisterLibFunc
@@ -363,15 +373,21 @@ func (p *canvasPlayer) play(op *driver.DrawOp) {
 		p.text(op)
 	case driver.DrawImage:
 		if !p.shaded(op) {
-			p.image(op)
+			if draw, ok := linuxCanvasImageOp.Get(); ok {
+				draw(p, op)
+			}
 		}
 	case driver.DrawVertices:
 		if !p.shaded(op) {
-			p.vertices(op)
+			if draw, ok := linuxCanvasVerticesOp.Get(); ok {
+				draw(p, op)
+			}
 		}
 	case driver.DrawAtlas:
 		if !p.shaded(op) {
-			p.atlas(op)
+			if draw, ok := linuxCanvasAtlasOp.Get(); ok {
+				draw(p, op)
+			}
 		}
 	case driver.DrawShader:
 		p.shaded(op)

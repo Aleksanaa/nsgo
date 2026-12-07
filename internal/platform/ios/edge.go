@@ -21,9 +21,19 @@ import (
 // vary across a view.
 
 // nativeEdges reports whether UIKit has scroll edge effects to hide.
-var nativeEdges = sync.OnceValue(func() bool {
-	return objc.Send[bool](objc.ID(apple.Class("UIScrollView")), sel("instancesRespondToSelector:"), sel("topEdgeEffect"))
-})
+var (
+	nativeEdgesOnce sync.Once
+	nativeEdgesVal  bool
+)
+
+func nativeEdges() bool {
+	nativeEdgesOnce.Do(func() {
+		nativeEdgesVal = func() bool {
+			return objc.Send[bool](objc.ID(apple.Class("UIScrollView")), sel("instancesRespondToSelector:"), sel("topEdgeEffect"))
+		}()
+	})
+	return nativeEdgesVal
+}
 
 // edgeEffectSels are the UIScrollEdgeEffects of each side.
 var edgeEffectSels = [4]objc.SEL{sel("topEdgeEffect"), sel("rightEdgeEffect"), sel("bottomEdgeEffect"), sel("leftEdgeEffect")}

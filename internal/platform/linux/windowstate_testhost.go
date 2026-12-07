@@ -11,15 +11,25 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
-var translateWindowOrigin = sync.OnceValue(func() func(uintptr, uintptr, uintptr, int32, int32, *int32, *int32, *uintptr) int32 {
-	lib, err := purego.Dlopen("libX11.so.6", purego.RTLD_NOW|purego.RTLD_LOCAL)
-	if err != nil {
-		return nil
-	}
-	var translate func(uintptr, uintptr, uintptr, int32, int32, *int32, *int32, *uintptr) int32
-	purego.RegisterLibFunc(&translate, lib, "XTranslateCoordinates")
-	return translate
-})
+var (
+	translateWindowOriginOnce sync.Once
+	translateWindowOriginVal  func(uintptr, uintptr, uintptr, int32, int32, *int32, *int32, *uintptr) int32
+)
+
+func translateWindowOrigin() func(uintptr, uintptr, uintptr, int32, int32, *int32, *int32, *uintptr) int32 {
+	translateWindowOriginOnce.Do(func() {
+		translateWindowOriginVal = func() func(uintptr, uintptr, uintptr, int32, int32, *int32, *int32, *uintptr) int32 {
+			lib, err := purego.Dlopen("libX11.so.6", purego.RTLD_NOW|purego.RTLD_LOCAL)
+			if err != nil {
+				return nil
+			}
+			var translate func(uintptr, uintptr, uintptr, int32, int32, *int32, *int32, *uintptr) int32
+			purego.RegisterLibFunc(&translate, lib, "XTranslateCoordinates")
+			return translate
+		}()
+	})
+	return translateWindowOriginVal
+}
 
 func (t *testSurface) WindowState() (testhost.WindowState, error) {
 	type result struct {

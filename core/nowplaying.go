@@ -123,6 +123,7 @@ func (rt *runtime) publishNowPlaying() {
 	if rt.root.Disposed() {
 		return
 	}
+	enableService(rt.tree, driver.NowPlayingEnabler.EnableNowPlaying)
 	rt.mediaRevision++
 	item := driver.MountItem{Kind: driver.ItemNowPlaying, Count: rt.mediaRevision}
 	if rt.nowPlaying != nil {

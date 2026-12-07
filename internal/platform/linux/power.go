@@ -38,31 +38,35 @@ var (
 const powerSupplyRoot = "/sys/class/power_supply"
 
 // GDBusProxy follows both names used by power-profiles-daemon on the system bus. It caches ActiveProfile and drops it if the service goes away. Creation and notification callbacks run on GTK's thread.
-var followPowerProfiles = sync.OnceFunc(func() {
-	bindInputSources()
-	purego.RegisterLibFunc(&gDBusProxyNewForBus, gioLib, "g_dbus_proxy_new_for_bus")
-	purego.RegisterLibFunc(&gDBusProxyNewForBusFinish, gioLib, "g_dbus_proxy_new_for_bus_finish")
-	purego.RegisterLibFunc(&gDBusProxyGetCachedProperty, gioLib, "g_dbus_proxy_get_cached_property")
-	purego.RegisterLibFunc(&gDBusProxyGetNameOwner, gioLib, "g_dbus_proxy_get_name_owner")
-	purego.RegisterLibFunc(&gVariantGetDoubleBattery, glibLib, "g_variant_get_double")
-	purego.RegisterLibFunc(&gVariantGetUint32Battery, glibLib, "g_variant_get_uint32")
-	purego.RegisterLibFunc(&gVariantGetBoolBattery, glibLib, "g_variant_get_boolean")
-	const systemBus = 1
-	const (
-		doNotAutoStart           = 1 << 2
-		getInvalidatedProperties = 1 << 3
-	)
-	for i, endpoint := range [...]struct{ name, path string }{
-		{"org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles"},
-		{"net.hadess.PowerProfiles", "/net/hadess/PowerProfiles"},
-	} {
-		gDBusProxyNewForBus(systemBus, doNotAutoStart|getInvalidatedProperties, 0, cstr(endpoint.name), cstr(endpoint.path), cstr(endpoint.name), 0,
-			cbPowerProfilesReady, uintptr(i))
-	}
-	// UPower's display device is the battery its panel shows.
-	gDBusProxyNewForBus(systemBus, doNotAutoStart|getInvalidatedProperties, 0, cstr("org.freedesktop.UPower"), cstr("/org/freedesktop/UPower/devices/DisplayDevice"), cstr("org.freedesktop.UPower.Device"), 0,
-		cbUPowerReady, 0)
-})
+var followPowerProfilesOnce sync.Once
+
+func followPowerProfiles() {
+	followPowerProfilesOnce.Do(func() {
+		bindInputSources()
+		purego.RegisterLibFunc(&gDBusProxyNewForBus, gioLib, "g_dbus_proxy_new_for_bus")
+		purego.RegisterLibFunc(&gDBusProxyNewForBusFinish, gioLib, "g_dbus_proxy_new_for_bus_finish")
+		purego.RegisterLibFunc(&gDBusProxyGetCachedProperty, gioLib, "g_dbus_proxy_get_cached_property")
+		purego.RegisterLibFunc(&gDBusProxyGetNameOwner, gioLib, "g_dbus_proxy_get_name_owner")
+		purego.RegisterLibFunc(&gVariantGetDoubleBattery, glibLib, "g_variant_get_double")
+		purego.RegisterLibFunc(&gVariantGetUint32Battery, glibLib, "g_variant_get_uint32")
+		purego.RegisterLibFunc(&gVariantGetBoolBattery, glibLib, "g_variant_get_boolean")
+		const systemBus = 1
+		const (
+			doNotAutoStart           = 1 << 2
+			getInvalidatedProperties = 1 << 3
+		)
+		for i, endpoint := range [...]struct{ name, path string }{
+			{"org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles"},
+			{"net.hadess.PowerProfiles", "/net/hadess/PowerProfiles"},
+		} {
+			gDBusProxyNewForBus(systemBus, doNotAutoStart|getInvalidatedProperties, 0, cstr(endpoint.name), cstr(endpoint.path), cstr(endpoint.name), 0,
+				cbPowerProfilesReady, uintptr(i))
+		}
+		// UPower's display device is the battery its panel shows.
+		gDBusProxyNewForBus(systemBus, doNotAutoStart|getInvalidatedProperties, 0, cstr("org.freedesktop.UPower"), cstr("/org/freedesktop/UPower/devices/DisplayDevice"), cstr("org.freedesktop.UPower.Device"), 0,
+			cbUPowerReady, 0)
+	})
+}
 
 var cbPowerProfilesReady = purego.NewCallback(func(source, result, index uintptr) {
 	var err uintptr

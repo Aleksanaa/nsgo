@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/internal/devtools"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
@@ -417,8 +418,10 @@ func (t *Tree) mountModal(cx *Scope, parent *node, m Modal) {
 		for _, c := range m.Children {
 			t.mount(inner, n, c)
 		}
-		if h := t.highlights; h != nil && h.mountSheet != nil && (m.Presentation == ModalPageSheet || m.Presentation == ModalFormSheet) {
-			h.mountSheet(inner, n)
+		if devtools.Available {
+			if h := t.highlights; h != nil && h.mountSheet != nil && (m.Presentation == ModalPageSheet || m.Presentation == ModalFormSheet) {
+				h.mountSheet(inner, n)
+			}
 		}
 	})
 }

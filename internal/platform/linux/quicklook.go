@@ -40,12 +40,70 @@ var previews struct {
 var (
 	previewBool   func(uintptr) int32
 	previewUint16 func(uintptr) uint16
-	bindPreviews  = sync.OnceFunc(func() {
-		bindNotifications()
-		purego.RegisterLibFunc(&previewBool, glibLib, "g_variant_get_boolean")
-		purego.RegisterLibFunc(&previewUint16, glibLib, "g_variant_get_uint16")
+)
+
+var (
+	previewWorkOnce sync.Once
+	previewWorkVal  chan struct{}
+)
+
+func previewWork() chan struct{} {
+	previewWorkOnce.Do(func() {
+		previewWorkVal = func() chan struct{} {
+			ch := make(chan struct{}, 1)
+			go func() {
+				for range ch {
+					applyPreview()
+				}
+			}()
+			return ch
+		}()
 	})
-	previewSignals = sync.OnceFunc(func() {
+	return previewWorkVal
+}
+
+var (
+	previewAvailableOnce sync.Once
+	previewAvailableVal  bool
+)
+
+func previewAvailable() bool {
+	previewAvailableOnce.Do(func() {
+		previewAvailableVal = func() bool {
+			bindPreviews()
+			bus := sessionBus()
+			if bus == 0 {
+				return false
+			}
+			// Listing names never starts the previewer just to read Env.
+			for _, method := range []string{"ListNames", "ListActivatableNames"} {
+				reply := dbusCall(bus, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", method)
+				if reply == 0 {
+					continue
+				}
+				names := gVariantGetChildValue(reply, 0)
+				found := false
+				for i := uintptr(0); i < gVariantNChildren(names); i++ {
+					name := gVariantGetChildValue(names, i)
+					found = found || goString(gVariantGetString(name, 0)) == previewName
+					gVariantUnref(name)
+				}
+				gVariantUnref(names)
+				gVariantUnref(reply)
+				if found {
+					return true
+				}
+			}
+			return false
+		}()
+	})
+	return previewAvailableVal
+}
+
+var previewSignalsOnce sync.Once
+
+func previewSignals() {
+	previewSignalsOnce.Do(func() {
 		bindPreviews()
 		if bus := sessionBus(); bus != 0 {
 			gDBusConnectionSignalSubscribe(bus, cstr("org.freedesktop.DBus"), cstr("org.freedesktop.DBus"), cstr("NameOwnerChanged"),
@@ -56,43 +114,17 @@ var (
 				cstr(previewPath), nil, 0, cbPreviewProperties, 0, 0)
 		}
 	})
-	previewAvailable = sync.OnceValue(func() bool {
-		bindPreviews()
-		bus := sessionBus()
-		if bus == 0 {
-			return false
-		}
-		// Listing names never starts the previewer just to read Env.
-		for _, method := range []string{"ListNames", "ListActivatableNames"} {
-			reply := dbusCall(bus, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", method)
-			if reply == 0 {
-				continue
-			}
-			names := gVariantGetChildValue(reply, 0)
-			found := false
-			for i := uintptr(0); i < gVariantNChildren(names); i++ {
-				name := gVariantGetChildValue(names, i)
-				found = found || goString(gVariantGetString(name, 0)) == previewName
-				gVariantUnref(name)
-			}
-			gVariantUnref(names)
-			gVariantUnref(reply)
-			if found {
-				return true
-			}
-		}
-		return false
+}
+
+var bindPreviewsOnce sync.Once
+
+func bindPreviews() {
+	bindPreviewsOnce.Do(func() {
+		bindNotifications()
+		purego.RegisterLibFunc(&previewBool, glibLib, "g_variant_get_boolean")
+		purego.RegisterLibFunc(&previewUint16, glibLib, "g_variant_get_uint16")
 	})
-	previewWork = sync.OnceValue(func() chan struct{} {
-		ch := make(chan struct{}, 1)
-		go func() {
-			for range ch {
-				applyPreview()
-			}
-		}()
-		return ch
-	})
-)
+}
 
 func wakePreview() {
 	select {

@@ -441,7 +441,7 @@ var calendarGrow = core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis
 var calendarRow = core.Style{Direction: core.Row}
 
 // calendarPickerRow is a row of months or years, which share a body's height.
-var calendarPickerRow = calendarRow.Merge(calendarGrow)
+var calendarPickerRow = core.Style{Direction: core.Row, FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0)}
 
 // nodes are the header, the body and the keys.
 func (g *calendarGrid) nodes(changed func(DateValue)) []core.Node {

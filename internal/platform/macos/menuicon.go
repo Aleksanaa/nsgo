@@ -10,8 +10,8 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
-	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
+	"github.com/nsgo-dev/nsgo/internal/platform/svgdecode"
 )
 
 const (
@@ -126,20 +126,20 @@ func buildMenuNSImage(icon driver.MenuIcon) objc.ID {
 	}
 
 	if icon.SVG != nil {
-		if img1x, err := imagedecode.RasterizeSVG(icon.SVG, menuIconPoints, menuIconPoints, driver.RGB(0x000000), imagedecode.RGBA); err == nil && len(img1x.Frames) > 0 {
-			addRep(img1x.Frames[0].Pix, img1x.Width, img1x.Height)
+		if pix1x, err := svgdecode.Rasterize(icon.SVG, menuIconPoints, menuIconPoints, driver.RGB(0x000000)); err == nil && len(pix1x) > 0 {
+			addRep(pix1x, menuIconPoints, menuIconPoints)
 		}
-		if img2x, err := imagedecode.RasterizeSVG(icon.SVG, menuIconPoints*2, menuIconPoints*2, driver.RGB(0x000000), imagedecode.RGBA); err == nil && len(img2x.Frames) > 0 {
-			addRep(img2x.Frames[0].Pix, img2x.Width, img2x.Height)
+		if pix2x, err := svgdecode.Rasterize(icon.SVG, menuIconPoints*2, menuIconPoints*2, driver.RGB(0x000000)); err == nil && len(pix2x) > 0 {
+			addRep(pix2x, menuIconPoints*2, menuIconPoints*2)
 		}
-	} else if dec := decodeMacMenuIcon(icon); dec != nil && len(dec.Frames) > 0 && dec.Width > 0 && dec.Height > 0 {
-		pix, w, h := dec.Frames[0].Pix, dec.Width, dec.Height
+	} else if dec := decodeMacMenuIcon(icon); dec != nil && len(dec.Pix) > 0 && dec.Width > 0 && dec.Height > 0 {
+		pix, w, h := dec.Pix, dec.Width, dec.Height
 		if w != h || w > menuIconPoints*2 {
 			target := menuIconPoints * 2
 			if max(w, h) <= menuIconPoints {
 				target = menuIconPoints
 			}
-			pix = imagedecode.FitPremultiplied(pix, w, h, target, target)
+			pix = svgdecode.FitPremultiplied(pix, w, h, target, target)
 			w, h = target, target
 		}
 		addRep(pix, w, h)
@@ -153,10 +153,9 @@ func buildMenuNSImage(icon driver.MenuIcon) objc.ID {
 	return nsImg
 }
 
-func decodeMacMenuIcon(icon driver.MenuIcon) *imagedecode.Image {
-	opts := imagedecode.Options{Layout: imagedecode.RGBA, Cover: menuIconPoints * 2}
+func decodeMacMenuIcon(icon driver.MenuIcon) *apple.StillRGBA {
 	if len(icon.Data) > 0 {
-		img, err := imagedecode.Decode(icon.Data, opts)
+		img, err := apple.DecodeStillRGBA(icon.Data, menuIconPoints*2, 0)
 		if err != nil {
 			return nil
 		}
@@ -167,10 +166,11 @@ func decodeMacMenuIcon(icon driver.MenuIcon) *imagedecode.Image {
 		return nil
 	}
 	if src.Pixels != nil && !src.Pixels.Rect.Empty() {
-		return imagedecode.FromPixels(src.Pixels, imagedecode.RGBA)
+		pix, w, h := svgdecode.CopyPixels(src.Pixels)
+		return &apple.StillRGBA{Pix: pix, Width: w, Height: h, Size: driver.Size{Width: driver.Points(w), Height: driver.Points(h)}}
 	}
 	if len(src.Data) > 0 {
-		img, err := imagedecode.Decode(src.Data, opts)
+		img, err := apple.DecodeStillRGBA(src.Data, menuIconPoints*2, 0)
 		if err != nil {
 			return nil
 		}
@@ -183,7 +183,7 @@ func decodeMacMenuIcon(icon driver.MenuIcon) *imagedecode.Image {
 	if err != nil || len(data) == 0 {
 		return nil
 	}
-	img, err := imagedecode.Decode(data, opts)
+	img, err := apple.DecodeStillRGBA(data, menuIconPoints*2, 0)
 	if err != nil {
 		return nil
 	}

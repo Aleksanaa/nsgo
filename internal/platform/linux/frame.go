@@ -32,20 +32,30 @@ var x11Frames = struct {
 	mapped    uintptr
 }{}
 
-var bindX11Frames = sync.OnceValue(func() bool {
-	if bindX11Panels(); !x11PanelsReady {
-		return false
-	}
-	lib, err := purego.Dlopen("libX11.so.6", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-	if err != nil {
-		return false
-	}
-	purego.RegisterLibFunc(&x11Frames.translate, lib, "XTranslateCoordinates")
-	purego.RegisterLibFunc(&x11Frames.property, lib, "XGetWindowProperty")
-	purego.RegisterLibFunc(&x11Frames.free, lib, "XFree")
-	x11Frames.mapped = newCallback(frameMappedCallback)
-	return true
-})
+var (
+	bindX11FramesOnce sync.Once
+	bindX11FramesVal  bool
+)
+
+func bindX11Frames() bool {
+	bindX11FramesOnce.Do(func() {
+		bindX11FramesVal = func() bool {
+			if bindX11Panels(); !x11PanelsReady {
+				return false
+			}
+			lib, err := purego.Dlopen("libX11.so.6", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+			if err != nil {
+				return false
+			}
+			purego.RegisterLibFunc(&x11Frames.translate, lib, "XTranslateCoordinates")
+			purego.RegisterLibFunc(&x11Frames.property, lib, "XGetWindowProperty")
+			purego.RegisterLibFunc(&x11Frames.free, lib, "XFree")
+			x11Frames.mapped = newCallback(frameMappedCallback)
+			return true
+		}()
+	})
+	return bindX11FramesVal
+}
 
 var frameWatch sync.Once
 

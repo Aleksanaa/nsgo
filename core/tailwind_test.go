@@ -10,7 +10,7 @@ import (
 // resolveFor resolves classes as a node in env would.
 func resolveFor(t *testing.T, classes string, env classEnv) (Style, Style, classProps) {
 	t.Helper()
-	l := defaultTailwind.parse(classes)
+	l := defaultTailwindTheme().parse(classes)
 	if len(l.unknown) > 0 {
 		t.Fatalf("unknown classes %q", l.unknown)
 	}
@@ -194,7 +194,7 @@ func TestImportantClassesAndProps(t *testing.T) {
 }
 
 func TestUnknownClassesAreReported(t *testing.T) {
-	l := defaultTailwind.parse("p-4 order-2 peer-bogus:p-1 p-4.3 hover:bogus")
+	l := defaultTailwindTheme().parse("p-4 order-2 peer-bogus:p-1 p-4.3 hover:bogus")
 	if want := []string{"order-2", "peer-bogus:p-1", "p-4.3", "hover:bogus"}; !slices.Equal(l.unknown, want) {
 		t.Errorf("unknown %q, want %q", l.unknown, want)
 	}

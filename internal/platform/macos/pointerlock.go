@@ -21,21 +21,31 @@ type pointerLockAPI struct {
 	warp        func(apple.CGPoint) int32
 }
 
-var loadPointerLock = sync.OnceValue(func() pointerLockAPI {
-	var p pointerLockAPI
-	lib, err := purego.Dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", purego.RTLD_NOW|purego.RTLD_LOCAL)
-	if err != nil {
-		return p
-	}
-	purego.RegisterLibFunc(&p.associate, lib, "CGAssociateMouseAndMouseCursorPosition")
-	purego.RegisterLibFunc(&p.hide, lib, "CGDisplayHideCursor")
-	purego.RegisterLibFunc(&p.show, lib, "CGDisplayShowCursor")
-	purego.RegisterLibFunc(&p.mainDisplay, lib, "CGMainDisplayID")
-	purego.RegisterLibFunc(&p.createEvent, lib, "CGEventCreate")
-	purego.RegisterLibFunc(&p.location, lib, "CGEventGetLocation")
-	purego.RegisterLibFunc(&p.warp, lib, "CGWarpMouseCursorPosition")
-	return p
-})
+var (
+	loadPointerLockOnce sync.Once
+	loadPointerLockVal  pointerLockAPI
+)
+
+func loadPointerLock() pointerLockAPI {
+	loadPointerLockOnce.Do(func() {
+		loadPointerLockVal = func() pointerLockAPI {
+			var p pointerLockAPI
+			lib, err := purego.Dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", purego.RTLD_NOW|purego.RTLD_LOCAL)
+			if err != nil {
+				return p
+			}
+			purego.RegisterLibFunc(&p.associate, lib, "CGAssociateMouseAndMouseCursorPosition")
+			purego.RegisterLibFunc(&p.hide, lib, "CGDisplayHideCursor")
+			purego.RegisterLibFunc(&p.show, lib, "CGDisplayShowCursor")
+			purego.RegisterLibFunc(&p.mainDisplay, lib, "CGMainDisplayID")
+			purego.RegisterLibFunc(&p.createEvent, lib, "CGEventCreate")
+			purego.RegisterLibFunc(&p.location, lib, "CGEventGetLocation")
+			purego.RegisterLibFunc(&p.warp, lib, "CGWarpMouseCursorPosition")
+			return p
+		}()
+	})
+	return loadPointerLockVal
+}
 
 // Quartz's cursor association is process-wide. AppKit's main thread
 // owns the one lock, shared by the app's own and embedded windows.

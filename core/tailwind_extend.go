@@ -45,7 +45,7 @@ func ParseTailwind(data []byte) (*Tailwind, error) {
 			return nil, fmt.Errorf("core: tailwind: expected a mapping")
 		}
 	}
-	t := defaultTailwind.clone()
+	t := defaultTailwindTheme().clone()
 	if err := t.extend(root); err != nil {
 		return nil, fmt.Errorf("core: tailwind: %w", err)
 	}
@@ -55,7 +55,7 @@ func ParseTailwind(data []byte) (*Tailwind, error) {
 // tailwind is the Tailwind theme t's classes resolve against.
 func (t *Theme) tailwind() *tailwindTheme {
 	if t == nil || t.Tailwind == nil {
-		return defaultTailwind
+		return defaultTailwindTheme()
 	}
 	return t.Tailwind.t
 }

@@ -35,6 +35,7 @@ func (cx *Scope) BiometricAvailability(done func(BiometricKind)) {
 		return
 	}
 	if t := cx.tree(); t != nil && !cx.denied(serviceBiometrics, "") {
+		enableService(t, driver.BiometricEnabler.EnableBiometric)
 		t.request(cx, driver.MountItem{Kind: driver.ItemBiometricAvailability}, func(ev driver.Event) {
 			done(BiometricKind(ev.Index))
 		})
@@ -61,6 +62,7 @@ func (cx *Scope) AuthenticateBiometric(reason string, done func(BiometricResult)
 		return
 	}
 	if t := cx.tree(); t != nil && !cx.denied(serviceBiometrics, "") {
+		enableService(t, driver.BiometricEnabler.EnableBiometric)
 		t.request(cx, driver.MountItem{Kind: driver.ItemBiometricAuthenticate, Value: reason}, func(ev driver.Event) {
 			answer(BiometricResult(ev.Index))
 		})

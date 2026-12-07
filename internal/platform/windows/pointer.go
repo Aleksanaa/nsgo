@@ -355,12 +355,14 @@ func (w *window) viewCursor() bool {
 		return false
 	}
 	if custom != nil {
-		if h := w.customHCURSOR(custom); h != 0 {
-			if w.customCursors != nil {
-				w.customCursors.active = h
+		if getCursor, ok := winCustomCursor.Get(); ok {
+			if h := getCursor(w, custom); h != 0 {
+				if w.customCursors != nil {
+					w.customCursors.active = h
+				}
+				setCursor.Call(h)
+				return true
 			}
-			setCursor.Call(h)
-			return true
 		}
 		c = custom.EffectiveFallback(c)
 	}

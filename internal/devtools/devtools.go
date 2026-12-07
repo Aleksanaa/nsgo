@@ -11,9 +11,6 @@ import (
 // OverlayTestID is the test ID of DevTools' overlay (core.UpdateHighlights), whose views are DevTools' own, not the app's: the automation's Agent leaves them out of what it lists and finds, as the page's Elements does.
 const OverlayTestID = "nsgo-update-highlights"
 
-// Enabled has core record what DevTools show, and register its trees: nsgo's dev client sets it under nsgo dev -devtools, -automation and -trace, before any graph starts. While it is unset, core records nothing and pays one check where it would.
-var Enabled bool
-
 // MountOverlay, set by nsgo's dev client in nsgodev builds under -devtools, -highlight or -layout, returns the core.Node (core.UpdateHighlights) to mount on each listed surface s as its tree mounts, an optional mounted callback run right after it mounts, and an optional cleanup run when s's root scope disposes, all on s's graph goroutine. Leaving it nil in release builds keeps DevTools' overlay unlinked from core.
 var MountOverlay func(s Surface) (node any, mounted func(), cleanup func())
 

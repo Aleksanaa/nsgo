@@ -36,53 +36,57 @@ var xWebInput = struct {
 	fakeKey         func(display uintptr, keycode uint32, press int32, delay uintptr) int32
 }{}
 
-var bindX11WebInput = sync.OnceFunc(func() {
-	if bindX11Panels(); !x11PanelsReady {
-		return
-	}
-	for _, sym := range []string{"gdk_x11_display_error_trap_push", "gdk_x11_display_error_trap_pop", "gdk_display_map_keyval"} {
-		if _, err := purego.Dlsym(gtkLib, sym); err != nil {
+var bindX11WebInputOnce sync.Once
+
+func bindX11WebInput() {
+	bindX11WebInputOnce.Do(func() {
+		if bindX11Panels(); !x11PanelsReady {
 			return
 		}
-	}
-	x11, err := purego.Dlopen("libX11.so.6", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-	if err != nil {
-		if x11, err = purego.Dlopen("libX11.so", purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
-			return
+		for _, sym := range []string{"gdk_x11_display_error_trap_push", "gdk_x11_display_error_trap_pop", "gdk_display_map_keyval"} {
+			if _, err := purego.Dlsym(gtkLib, sym); err != nil {
+				return
+			}
 		}
-	}
-	xtst, err := purego.Dlopen("libXtst.so.6", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-	if err != nil {
-		if xtst, err = purego.Dlopen("libXtst.so", purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
-			return
+		x11, err := purego.Dlopen("libX11.so.6", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+		if err != nil {
+			if x11, err = purego.Dlopen("libX11.so", purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
+				return
+			}
 		}
-	}
-	for _, sym := range []string{"XDefaultRootWindow", "XTranslateCoordinates", "XWarpPointer", "XGetInputFocus", "XSetInputFocus", "XKeysymToKeycode", "XSync"} {
-		if _, err := purego.Dlsym(x11, sym); err != nil {
-			return
+		xtst, err := purego.Dlopen("libXtst.so.6", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+		if err != nil {
+			if xtst, err = purego.Dlopen("libXtst.so", purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
+				return
+			}
 		}
-	}
-	for _, sym := range []string{"XTestQueryExtension", "XTestFakeMotionEvent", "XTestFakeButtonEvent", "XTestFakeKeyEvent"} {
-		if _, err := purego.Dlsym(xtst, sym); err != nil {
-			return
+		for _, sym := range []string{"XDefaultRootWindow", "XTranslateCoordinates", "XWarpPointer", "XGetInputFocus", "XSetInputFocus", "XKeysymToKeycode", "XSync"} {
+			if _, err := purego.Dlsym(x11, sym); err != nil {
+				return
+			}
 		}
-	}
-	purego.RegisterLibFunc(&xWebInput.errorTrapPush, gtkLib, "gdk_x11_display_error_trap_push")
-	purego.RegisterLibFunc(&xWebInput.errorTrapPop, gtkLib, "gdk_x11_display_error_trap_pop")
-	purego.RegisterLibFunc(&xWebInput.mapKeyval, gtkLib, "gdk_display_map_keyval")
-	purego.RegisterLibFunc(&xWebInput.defaultRoot, x11, "XDefaultRootWindow")
-	purego.RegisterLibFunc(&xWebInput.translateCoords, x11, "XTranslateCoordinates")
-	purego.RegisterLibFunc(&xWebInput.warpPointer, x11, "XWarpPointer")
-	purego.RegisterLibFunc(&xWebInput.getInputFocus, x11, "XGetInputFocus")
-	purego.RegisterLibFunc(&xWebInput.setInputFocus, x11, "XSetInputFocus")
-	purego.RegisterLibFunc(&xWebInput.keysymToKeycode, x11, "XKeysymToKeycode")
-	purego.RegisterLibFunc(&xWebInput.sync, x11, "XSync")
-	purego.RegisterLibFunc(&xWebInput.queryExtension, xtst, "XTestQueryExtension")
-	purego.RegisterLibFunc(&xWebInput.fakeMotion, xtst, "XTestFakeMotionEvent")
-	purego.RegisterLibFunc(&xWebInput.fakeButton, xtst, "XTestFakeButtonEvent")
-	purego.RegisterLibFunc(&xWebInput.fakeKey, xtst, "XTestFakeKeyEvent")
-	xWebInput.ready = true
-})
+		for _, sym := range []string{"XTestQueryExtension", "XTestFakeMotionEvent", "XTestFakeButtonEvent", "XTestFakeKeyEvent"} {
+			if _, err := purego.Dlsym(xtst, sym); err != nil {
+				return
+			}
+		}
+		purego.RegisterLibFunc(&xWebInput.errorTrapPush, gtkLib, "gdk_x11_display_error_trap_push")
+		purego.RegisterLibFunc(&xWebInput.errorTrapPop, gtkLib, "gdk_x11_display_error_trap_pop")
+		purego.RegisterLibFunc(&xWebInput.mapKeyval, gtkLib, "gdk_display_map_keyval")
+		purego.RegisterLibFunc(&xWebInput.defaultRoot, x11, "XDefaultRootWindow")
+		purego.RegisterLibFunc(&xWebInput.translateCoords, x11, "XTranslateCoordinates")
+		purego.RegisterLibFunc(&xWebInput.warpPointer, x11, "XWarpPointer")
+		purego.RegisterLibFunc(&xWebInput.getInputFocus, x11, "XGetInputFocus")
+		purego.RegisterLibFunc(&xWebInput.setInputFocus, x11, "XSetInputFocus")
+		purego.RegisterLibFunc(&xWebInput.keysymToKeycode, x11, "XKeysymToKeycode")
+		purego.RegisterLibFunc(&xWebInput.sync, x11, "XSync")
+		purego.RegisterLibFunc(&xWebInput.queryExtension, xtst, "XTestQueryExtension")
+		purego.RegisterLibFunc(&xWebInput.fakeMotion, xtst, "XTestFakeMotionEvent")
+		purego.RegisterLibFunc(&xWebInput.fakeButton, xtst, "XTestFakeButtonEvent")
+		purego.RegisterLibFunc(&xWebInput.fakeKey, xtst, "XTestFakeKeyEvent")
+		xWebInput.ready = true
+	})
+}
 
 // canSendWebInput reports whether GDK draws on X11 with the XTest extension,
 // where sendWebInput can deliver trusted pointer and key input to WebKitGTK.

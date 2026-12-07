@@ -19,15 +19,25 @@ type volumeStats struct {
 	_                                                [9]uint64
 }
 
-var volumeStat = sync.OnceValue(func() func(string, *volumeStats) int32 {
-	symbol, err := purego.Dlsym(purego.RTLD_DEFAULT, "statvfs")
-	if err != nil {
-		return nil
-	}
-	var stat func(string, *volumeStats) int32
-	purego.RegisterFunc(&stat, symbol)
-	return stat
-})
+var (
+	volumeStatOnce sync.Once
+	volumeStatVal  func(string, *volumeStats) int32
+)
+
+func volumeStat() func(string, *volumeStats) int32 {
+	volumeStatOnce.Do(func() {
+		volumeStatVal = func() func(string, *volumeStats) int32 {
+			symbol, err := purego.Dlsym(purego.RTLD_DEFAULT, "statvfs")
+			if err != nil {
+				return nil
+			}
+			var stat func(string, *volumeStats) int32
+			purego.RegisterFunc(&stat, symbol)
+			return stat
+		}()
+	})
+	return volumeStatVal
+}
 
 func (w *window) diskSpace(path string, count uint32) {
 	space, err := volumeDiskSpace(path)

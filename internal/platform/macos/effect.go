@@ -68,8 +68,8 @@ func (s *surface) container(host *view) objc.ID {
 	if host.contentLayer != 0 {
 		host.attachContentLayer(host.contentLayer)
 	}
-	if sl := host.shaderLayer(); sl != nil {
-		host.attachContentLayer(sl.Layer)
+	if sh := shaders.Load(); sh != nil {
+		sh.attachLayer(host)
 	}
 	if host.web != nil {
 		host.web.SetHolder(c)

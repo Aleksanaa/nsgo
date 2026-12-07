@@ -171,10 +171,12 @@ func readIcon(path string) (image.Image, error) {
 	return img, nil
 }
 
+var bestPNGEncoder = png.Encoder{CompressionLevel: png.BestCompression}
+
 // scaledPNG encodes img scaled to size×size pixels.
 func scaledPNG(img image.Image, size int) []byte {
 	var out bytes.Buffer
-	png.Encode(&out, scaled(img, size))
+	bestPNGEncoder.Encode(&out, scaled(img, size))
 	return out.Bytes()
 }
 
@@ -511,7 +513,7 @@ func tvImage(icon image.Image, back color.Color, w, h int) []byte {
 		draw.Draw(dst, image.Rectangle{Min: at, Max: at.Add(image.Pt(size, size))}, scaled(icon, size), image.Point{}, draw.Over)
 	}
 	var out bytes.Buffer
-	png.Encode(&out, dst)
+	bestPNGEncoder.Encode(&out, dst)
 	return out.Bytes()
 }
 
@@ -536,7 +538,7 @@ func tvFit(icon image.Image, back color.Color, w, h int) []byte {
 		draw.Draw(dst, image.Rectangle{Min: at, Max: at.Add(image.Pt(iw, ih))}, scaledTo(icon, iw, ih), image.Point{}, draw.Over)
 	}
 	var out bytes.Buffer
-	png.Encode(&out, dst)
+	bestPNGEncoder.Encode(&out, dst)
 	return out.Bytes()
 }
 

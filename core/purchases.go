@@ -271,6 +271,9 @@ func (cx *Scope) OnPurchaseUpdate(fn func(Transaction)) {
 	if fn == nil || cx.denied(servicePurchases, "") {
 		return
 	}
+	if t := cx.tree(); t != nil {
+		enableService(t, driver.PurchaseEnabler.EnablePurchases)
+	}
 	rt := cx.rt
 	h := &purchaseUpdateHandler{owner: cx.current(), fn: fn}
 	rt.purchaseUpdates = append(rt.purchaseUpdates, h)
@@ -308,6 +311,7 @@ func (cx *Scope) purchases() (*Tree, error) {
 	if t == nil || !Untracked(cx, cx.Env().CanPurchase) {
 		return nil, PurchasesUnavailable
 	}
+	enableService(t, driver.PurchaseEnabler.EnablePurchases)
 	return t, nil
 }
 

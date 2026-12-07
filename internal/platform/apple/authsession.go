@@ -18,12 +18,22 @@ import (
 
 const authenticationServicesPath = "/System/Library/Frameworks/AuthenticationServices.framework/AuthenticationServices"
 
-var loadAuthenticationServices = sync.OnceValue(func() bool {
-	if _, err := purego.Dlopen(authenticationServicesPath, purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
-		return false
-	}
-	return Class("ASWebAuthenticationSession") != 0
-})
+var (
+	loadAuthenticationServicesOnce sync.Once
+	loadAuthenticationServicesVal  bool
+)
+
+func loadAuthenticationServices() bool {
+	loadAuthenticationServicesOnce.Do(func() {
+		loadAuthenticationServicesVal = func() bool {
+			if _, err := purego.Dlopen(authenticationServicesPath, purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
+				return false
+			}
+			return Class("ASWebAuthenticationSession") != 0
+		}()
+	})
+	return loadAuthenticationServicesVal
+}
 
 // webAuth is an auth session of a surface's: its start's request until it opens, then the ASWebAuthenticationSession and the window it presents over.
 type webAuth struct {
@@ -36,22 +46,32 @@ type webAuth struct {
 var webAuths = map[uint32]*webAuth{}
 
 // authPresenter is the presentation context provider of every session, which answers each with its surface's window. A session holds it weakly, so it lives as long as the process.
-var authPresenter = sync.OnceValue(func() objc.ID {
-	var protocols []*objc.Protocol
-	if p := objc.GetProtocol("ASWebAuthenticationPresentationContextProviding"); p != nil {
-		protocols = append(protocols, p)
-	}
-	return objc.ID(RegisterClass("NsgoAuthPresenter", Class("NSObject"), protocols, []objc.MethodDef{
-		{Cmd: sel("presentationAnchorForWebAuthenticationSession:"), Fn: func(_ objc.ID, _ objc.SEL, session objc.ID) objc.ID {
-			for _, a := range webAuths {
-				if a.session == session {
-					return a.anchor()
-				}
+var (
+	authPresenterOnce sync.Once
+	authPresenterVal  objc.ID
+)
+
+func authPresenter() objc.ID {
+	authPresenterOnce.Do(func() {
+		authPresenterVal = func() objc.ID {
+			var protocols []*objc.Protocol
+			if p := objc.GetProtocol("ASWebAuthenticationPresentationContextProviding"); p != nil {
+				protocols = append(protocols, p)
 			}
-			return 0
-		}},
-	})).Send(sel("new"))
-})
+			return objc.ID(RegisterClass("NsgoAuthPresenter", Class("NSObject"), protocols, []objc.MethodDef{
+				{Cmd: sel("presentationAnchorForWebAuthenticationSession:"), Fn: func(_ objc.ID, _ objc.SEL, session objc.ID) objc.ID {
+					for _, a := range webAuths {
+						if a.session == session {
+							return a.anchor()
+						}
+					}
+					return 0
+				}},
+			})).Send(sel("new"))
+		}()
+	})
+	return authPresenterVal
+}
 
 // ASWebAuthenticationSessionErrorDomain and its code for a sheet the user closed.
 const (

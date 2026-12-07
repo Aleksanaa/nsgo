@@ -191,17 +191,27 @@ func prettyHostname(machineInfo string) string {
 }
 
 // hardwareModel is the firmware's product name, or a device tree's model on boards without DMI, such as a Raspberry Pi; empty when neither names one. It never changes while the app runs.
-var hardwareModel = sync.OnceValue(func() string {
-	if data, err := os.ReadFile("/sys/devices/virtual/dmi/id/product_name"); err == nil {
-		if model := firmwareModel(string(data)); model != "" {
-			return model
-		}
-	}
-	if data, err := os.ReadFile("/proc/device-tree/model"); err == nil {
-		return firmwareModel(string(data))
-	}
-	return ""
-})
+var (
+	hardwareModelOnce sync.Once
+	hardwareModelVal  string
+)
+
+func hardwareModel() string {
+	hardwareModelOnce.Do(func() {
+		hardwareModelVal = func() string {
+			if data, err := os.ReadFile("/sys/devices/virtual/dmi/id/product_name"); err == nil {
+				if model := firmwareModel(string(data)); model != "" {
+					return model
+				}
+			}
+			if data, err := os.ReadFile("/proc/device-tree/model"); err == nil {
+				return firmwareModel(string(data))
+			}
+			return ""
+		}()
+	})
+	return hardwareModelVal
+}
 
 // firmwareModel trims a firmware string and drops the placeholders board makers leave in it, which name no model.
 func firmwareModel(s string) string {
@@ -455,7 +465,9 @@ func mappedCallback(widget, data uintptr) {
 		}
 	}
 	if !w.canHoldPointer() {
-		w.releasePointer(true)
+		if rel, ok := linuxPointerRelease.Get(); ok {
+			rel(w, true)
+		}
 	}
 	w.syncOwnedVisibility()
 	w.updateEnvironment()
@@ -470,7 +482,9 @@ func activityCallback(object, pspec, data uintptr) {
 	windowHandles.Range(func(_, v any) bool {
 		if w := v.(*window); !w.closing {
 			if lockedPointer.owner == w && !w.canHoldPointer() {
-				w.releasePointer(true)
+				if rel, ok := linuxPointerRelease.Get(); ok {
+					rel(w, true)
+				}
 			}
 			w.syncOwnedVisibility()
 			active := windowActive(w.win)

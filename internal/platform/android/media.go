@@ -13,7 +13,7 @@ import (
 	"sort"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
-	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
+	"github.com/nsgo-dev/nsgo/internal/platform/svgdecode"
 )
 
 // nativeView is what Go keeps of a native view: its component, or for
@@ -224,33 +224,33 @@ type decodedImage struct {
 // in points, when it is known, else oversampled. An SVG reports its
 // intrinsic size in whole points.
 func (s *surface) prepareImage(ctx context.Context, data []byte, uri string, view driver.Size) (decodedImage, error) {
-	if imagedecode.Sniff(data) != imagedecode.SVG {
+	if !svgdecode.Sniff(data) {
 		return decodedImage{data: data, scale: imageScale(uri)}, nil
 	}
-	done, err := imagedecode.Wait(ctx)
+	done, err := svgdecode.Wait(ctx)
 	if err != nil {
 		return decodedImage{}, err
 	}
 	defer done()
-	opts := imagedecode.Options{Layout: imagedecode.RGBA}
+	cover := 0
 	if ratio := math.Float32frombits(s.ratio.Load()); ratio > 0 && view.Width > 0 && view.Height > 0 {
-		opts.Cover = int(math.Ceil(float64(max(view.Width, view.Height) * driver.Points(ratio))))
+		cover = int(math.Ceil(float64(max(view.Width, view.Height) * driver.Points(ratio))))
 	}
-	img, err := imagedecode.Decode(data, opts)
+	pix, w, h, size, err := svgdecode.Decode(data, cover, 0)
 	if err != nil {
 		return decodedImage{}, err
 	}
-	m := &image.RGBA{Pix: img.Frames[0].Pix, Stride: 4 * img.Width, Rect: image.Rect(0, 0, img.Width, img.Height)}
+	m := &image.RGBA{Pix: pix, Stride: 4 * w, Rect: image.Rect(0, 0, w, h)}
 	var b bytes.Buffer
 	enc := png.Encoder{CompressionLevel: png.BestSpeed}
 	if err := enc.Encode(&b, m); err != nil {
 		return decodedImage{}, err
 	}
 	scale := float32(1)
-	if img.Size.Width > 0 {
-		scale = float32(img.Width) / float32(img.Size.Width)
+	if size.Width > 0 {
+		scale = float32(w) / float32(size.Width)
 	}
 	round := func(p driver.Points) driver.Points { return driver.Points(math.Round(float64(p))) }
 	return decodedImage{data: b.Bytes(), scale: scale,
-		size: driver.Size{Width: round(img.Size.Width), Height: round(img.Size.Height)}}, nil
+		size: driver.Size{Width: round(size.Width), Height: round(size.Height)}}, nil
 }

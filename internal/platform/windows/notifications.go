@@ -4,7 +4,6 @@ package windows
 
 import (
 	"bytes"
-	"encoding/xml"
 	"image"
 	"image/png"
 	"log"
@@ -114,7 +113,11 @@ const (
 
 // comApartment makes the UI thread a single-threaded apartment, once, as
 // drops and WebView2 do.
-var comApartment = sync.OnceFunc(func() { oleInitialize.Call(0) })
+var comApartmentOnce sync.Once
+
+func comApartment() {
+	comApartmentOnce.Do(func() { oleInitialize.Call(0) })
+}
 
 // toasts is the toast notifier and the toasts showing, by the app's ID,
 // which the main thread keeps.
@@ -473,11 +476,7 @@ const toastMaxActions = 5
 
 // toastXML is a toast's content: its launch arguments, its title, its body, its actions and its sound: none when silent, else its file in an MSIX package, packaged, whose root holds the app's resources, or its ms-winsoundevent name, or the default.
 func toastXML(n driver.Notification, launch string, packaged bool) string {
-	esc := func(s string) string {
-		var b bytes.Buffer
-		_ = xml.EscapeText(&b, []byte(s))
-		return b.String()
-	}
+	esc := driver.EscapeXMLText
 	actions := n.Actions[:min(len(n.Actions), toastMaxActions)]
 	var s strings.Builder
 	s.WriteString(`<toast launch="` + esc(launch) + `"`)

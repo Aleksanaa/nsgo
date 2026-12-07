@@ -174,6 +174,7 @@ func (cx *Scope) SetImageCacheLimit(maxBytes int64) {
 	if maxBytes < 0 {
 		maxBytes = 0
 	}
+	enableService(t, driver.CanvasImageEnabler.EnableCanvasImages)
 	t.commands = append(t.commands, driver.MountItem{
 		Kind:  driver.ItemImageCacheLimit,
 		Bytes: maxBytes,
@@ -210,6 +211,7 @@ func (cx *Scope) KeepImage(src ImageSource) (release func()) {
 		return func() {}
 	}
 	t.enableCanvas()
+	enableService(t, driver.CanvasImageEnabler.EnableCanvasImages)
 	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemKeepImage, Value: key})
 	t.changed = true
 	var done atomic.Bool

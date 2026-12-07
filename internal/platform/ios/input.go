@@ -160,18 +160,28 @@ func registerInput() {
 // standard Apple/Cocoa Emacs Control chords ahead of UIKit's text input system
 // on editors with InputConfig.ReportTextCommands. Created without a title so
 // they do not appear in the iPadOS Command-hold shortcut HUD.
-var textCommandUIKeyCommands = sync.OnceValue(func() objc.ID {
-	arr := objc.ID(apple.Class("NSMutableArray")).Send(sel("array"))
-	for _, spec := range iosTextCommandSpecs {
-		c := objc.ID(apple.Class("UIKeyCommand")).Send(sel("keyCommandWithInput:modifierFlags:action:"),
-			apple.NSString(spec.input), spec.flags, sel("nsgoTextCommand:"))
-		c.Send(sel("setWantsPriorityOverSystemBehavior:"), true)
-		c.Send(sel("setAllowsAutomaticLocalization:"), false)
-		c.Send(sel("setAllowsAutomaticMirroring:"), false)
-		arr.Send(sel("addObject:"), c)
-	}
-	return arr.Send(sel("copy"))
-})
+var (
+	textCommandUIKeyCommandsOnce sync.Once
+	textCommandUIKeyCommandsVal  objc.ID
+)
+
+func textCommandUIKeyCommands() objc.ID {
+	textCommandUIKeyCommandsOnce.Do(func() {
+		textCommandUIKeyCommandsVal = func() objc.ID {
+			arr := objc.ID(apple.Class("NSMutableArray")).Send(sel("array"))
+			for _, spec := range iosTextCommandSpecs {
+				c := objc.ID(apple.Class("UIKeyCommand")).Send(sel("keyCommandWithInput:modifierFlags:action:"),
+					apple.NSString(spec.input), spec.flags, sel("nsgoTextCommand:"))
+				c.Send(sel("setWantsPriorityOverSystemBehavior:"), true)
+				c.Send(sel("setAllowsAutomaticLocalization:"), false)
+				c.Send(sel("setAllowsAutomaticMirroring:"), false)
+				arr.Send(sel("addObject:"), c)
+			}
+			return arr.Send(sel("copy"))
+		}()
+	})
+	return textCommandUIKeyCommandsVal
+}
 
 func editorKeyCommands(self objc.ID, cmd objc.SEL) objc.ID {
 	inherited := apple.SendSuper[objc.ID](self, cmd)
@@ -690,13 +700,23 @@ const nsLineBreakStrategyHangulWordPriority uint = 1 << 1
 // textAttrs are UIKit's attributed-string keys, read once because the
 // constants are process-wide. UIKit exports these Foundation constants from
 // its umbrella framework on iOS.
-var textAttrs = sync.OnceValue(func() (a struct{ font, color, paragraph, language objc.ID }) {
-	a.font = apple.Global(uikitPath, "NSFontAttributeName")
-	a.color = apple.Global(uikitPath, "NSForegroundColorAttributeName")
-	a.paragraph = apple.Global(uikitPath, "NSParagraphStyleAttributeName")
-	a.language = apple.LanguageAttr()
-	return a
-})
+var (
+	textAttrsOnce sync.Once
+	textAttrsVal  struct{ font, color, paragraph, language objc.ID }
+)
+
+func textAttrs() struct{ font, color, paragraph, language objc.ID } {
+	textAttrsOnce.Do(func() {
+		textAttrsVal = func() (a struct{ font, color, paragraph, language objc.ID }) {
+			a.font = apple.Global(uikitPath, "NSFontAttributeName")
+			a.color = apple.Global(uikitPath, "NSForegroundColorAttributeName")
+			a.paragraph = apple.Global(uikitPath, "NSParagraphStyleAttributeName")
+			a.language = apple.LanguageAttr()
+			return a
+		}()
+	})
+	return textAttrsVal
+}
 
 // newParagraph returns a paragraph style aligned as align whose lines are lineHeight tall when that is set, as a core.Text's are (apple/text.go). Korean paragraphs break lines between words as CSS's word-break: keep-all does. The caller releases it.
 func newParagraph(lineHeight driver.Points, align int, language string, rtl bool) objc.ID {

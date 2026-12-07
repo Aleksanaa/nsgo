@@ -16,15 +16,25 @@ const (
 )
 
 // cgSecondsSinceLastEvent is CGEventSourceSecondsSinceLastEventType, nil where CoreGraphics did not load.
-var cgSecondsSinceLastEvent = sync.OnceValue(func() func(int32, uint32) float64 {
-	lib, err := purego.Dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", purego.RTLD_NOW|purego.RTLD_LOCAL)
-	if err != nil {
-		return nil
-	}
-	var fn func(int32, uint32) float64
-	purego.RegisterLibFunc(&fn, lib, "CGEventSourceSecondsSinceLastEventType")
-	return fn
-})
+var (
+	cgSecondsSinceLastEventOnce sync.Once
+	cgSecondsSinceLastEventVal  func(int32, uint32) float64
+)
+
+func cgSecondsSinceLastEvent() func(int32, uint32) float64 {
+	cgSecondsSinceLastEventOnce.Do(func() {
+		cgSecondsSinceLastEventVal = func() func(int32, uint32) float64 {
+			lib, err := purego.Dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", purego.RTLD_NOW|purego.RTLD_LOCAL)
+			if err != nil {
+				return nil
+			}
+			var fn func(int32, uint32) float64
+			purego.RegisterLibFunc(&fn, lib, "CGEventSourceSecondsSinceLastEventType")
+			return fn
+		}()
+	})
+	return cgSecondsSinceLastEventVal
+}
 
 // idleTime is the time since the login session's last input of any kind, in any app, which needs no permission.
 func idleTime() (time.Duration, bool) {

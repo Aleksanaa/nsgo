@@ -3,7 +3,6 @@
 package linux
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 )
 
@@ -76,7 +76,7 @@ func instancePath(id, key string) (string, error) {
 	if key != "" {
 		identity += "\x00" + key
 	}
-	digest := sha256.Sum256([]byte(identity))
+	digest := driver.Sum256([]byte(identity))
 	name := fmt.Sprintf("nsgo-%x.sock", digest[:12])
 	dir := os.Getenv("XDG_RUNTIME_DIR")
 	if app := os.Getenv("FLATPAK_ID"); dir != "" && app != "" {

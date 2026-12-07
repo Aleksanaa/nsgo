@@ -28,6 +28,7 @@ func (r *Ref) LockPointer() (unlock func()) {
 	lock := &pointerLock{node: r.n, token: driver.PointerLock{ID: r.n.id, Count: t.nextPointerLock}}
 	t.pointerLock = lock
 	t.setPointerLockState(lock, true)
+	enableService(t, driver.PointerLockEnabler.EnablePointerLock)
 	t.pointerCommand(lock.token, true)
 	return func() {
 		t.rt.check()

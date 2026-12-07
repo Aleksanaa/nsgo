@@ -49,15 +49,25 @@ func SpeechAvailable() bool { return true }
 
 // loadSpeech loads the Speech framework and AVFoundation, reporting
 // whether they have what a session needs.
-var loadSpeech = sync.OnceValue(func() bool {
-	if _, err := purego.Dlopen(speechPath, purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
-		return false
-	}
-	if _, err := purego.Dlopen(avPath, purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
-		return false
-	}
-	return Class("SFSpeechRecognizer") != 0 && Class("AVAudioEngine") != 0
-})
+var (
+	loadSpeechOnce sync.Once
+	loadSpeechVal  bool
+)
+
+func loadSpeech() bool {
+	loadSpeechOnce.Do(func() {
+		loadSpeechVal = func() bool {
+			if _, err := purego.Dlopen(speechPath, purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
+				return false
+			}
+			if _, err := purego.Dlopen(avPath, purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
+				return false
+			}
+			return Class("SFSpeechRecognizer") != 0 && Class("AVAudioEngine") != 0
+		}()
+	})
+	return loadSpeechVal
+}
 
 // HandleSpeech carries out an ItemSpeech for session id, on the main
 // thread, reporting EventSpeech through dispatch.

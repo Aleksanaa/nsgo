@@ -4,8 +4,9 @@ package web
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
+	"slices"
+	"strings"
 	"syscall/js"
 	"time"
 
@@ -27,17 +28,68 @@ type webUpdates struct {
 }
 
 func webRelease(text string) (canonical []byte, version string, err error) {
-	var config map[string]any
-	if err = json.Unmarshal([]byte(text), &config); err != nil {
-		return nil, "", err
+	v, ok := jsParseJSON(text)
+	if !ok || v.Type() != js.TypeObject || v.IsNull() || js.Global().Get("Array").Call("isArray", v).Bool() {
+		return nil, "", fmt.Errorf("invalid NSGo release descriptor")
 	}
-	wasm, _ := config["wasm"].(string)
-	if config["release"] != true || wasm == "" {
+	rel := v.Get("release")
+	wasm := v.Get("wasm")
+	if rel.Type() != js.TypeBoolean || !rel.Bool() || wasm.Type() != js.TypeString || wasm.String() == "" {
 		return nil, "", fmt.Errorf("not a published NSGo release descriptor")
 	}
-	version, _ = config["version"].(string)
-	canonical, err = json.Marshal(config)
-	return
+	if ver := v.Get("version"); ver.Type() == js.TypeString {
+		version = ver.String()
+	}
+	var b strings.Builder
+	writeCanonicalJS(&b, v)
+	return []byte(b.String()), version, nil
+}
+
+func writeCanonicalJS(b *strings.Builder, v js.Value) {
+	jsonObj := js.Global().Get("JSON")
+	switch v.Type() {
+	case js.TypeObject:
+		if v.IsNull() {
+			b.WriteString("null")
+			return
+		}
+		if js.Global().Get("Array").Call("isArray", v).Bool() {
+			b.WriteByte('[')
+			n := v.Length()
+			for i := range n {
+				if i > 0 {
+					b.WriteByte(',')
+				}
+				writeCanonicalJS(b, v.Index(i))
+			}
+			b.WriteByte(']')
+			return
+		}
+		keysVal := js.Global().Get("Object").Call("keys", v)
+		keys := make([]string, keysVal.Length())
+		for i := range keys {
+			keys[i] = keysVal.Index(i).String()
+		}
+		slices.Sort(keys)
+		b.WriteByte('{')
+		first := true
+		for _, k := range keys {
+			fv := v.Get(k)
+			if fv.Type() == js.TypeUndefined || fv.Type() == js.TypeFunction || fv.Type() == js.TypeSymbol {
+				continue
+			}
+			if !first {
+				b.WriteByte(',')
+			}
+			first = false
+			b.WriteString(jsonObj.Call("stringify", k).String())
+			b.WriteByte(':')
+			writeCanonicalJS(b, fv)
+		}
+		b.WriteByte('}')
+	default:
+		b.WriteString(jsonObj.Call("stringify", v).String())
+	}
 }
 
 func (s *surface) initUpdates(opts Options) driver.UpdaterState {
@@ -53,11 +105,11 @@ func (s *surface) initUpdates(opts Options) driver.UpdaterState {
 		base = s.doc.Get("baseURI").String()
 	}
 	s.updates = webUpdates{app: opts.Name, current: data, version: version, url: js.Global().Get("URL").New("nsgo.json", base).Get("href").String()}
-	var policy struct {
-		Channel string `json:"updateChannel"`
+	if parsed, ok := jsParseJSON(string(data)); ok && parsed.Type() == js.TypeObject && !parsed.IsNull() {
+		if ch := parsed.Get("updateChannel"); ch.Type() == js.TypeString {
+			s.updates.blocked = ch.String() == "none" || ch.String() == "steam"
+		}
 	}
-	_ = json.Unmarshal(data, &policy)
-	s.updates.blocked = policy.Channel == "none" || policy.Channel == "steam"
 	return s.updateState()
 }
 

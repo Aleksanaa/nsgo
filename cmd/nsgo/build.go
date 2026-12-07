@@ -812,6 +812,9 @@ func goBuildCommand(ctx context.Context, p *project, out string, env []string, e
 		// Dev and target-test builds do not need VCS stamping, which runs git status across the repo.
 		args = append(args, "-buildvcs=false")
 	}
+	if p.Release && !p.devClient && !p.testBinary {
+		tags = append(tags, "nsgo_release")
+	}
 	if p.devClient {
 		tags = append(tags, "nsgodev")
 		if p.devAutomation {
@@ -870,6 +873,18 @@ func goBuildCommand(ctx context.Context, p *project, out string, env []string, e
 	}
 	if needsAndroidDNS && listedPackagesUseNet(listed) {
 		tags = append(tags, "nsgo_android_dns")
+	}
+	if p.Release && !p.devClient && !p.testBinary && len(p.Plugins) == 0 && len(listed) > 0 {
+		sel, tw, cur := listedPackagesCoreFeatures(listed, files)
+		if !sel {
+			tags = append(tags, "nsgo_noselectionformat")
+		}
+		if !tw {
+			tags = append(tags, "nsgo_notailwind")
+		}
+		if !cur {
+			tags = append(tags, "nsgo_nocustomcursor")
+		}
 	}
 	args = append(args, tagsArgs(tags)...)
 	if needsSmallJSON && !listedPackagesUseJSONv2(listed) {
@@ -1118,7 +1133,154 @@ func (p *project) buildOverlayWith(ctx context.Context, target string, env, tags
 	if !hasCore {
 		return overlay, nil, nil
 	}
+	if prelisted != nil && !listedPackagesUseThirdPartyNotices(prelisted, files) {
+		return overlay, nil, nil
+	}
 	return p.licenseOverlay(files)
+}
+
+// listedPackagesUseThirdPartyNotices reports whether any non-standard package
+// importing core (outside core itself) mentions ThirdPartyNotices in its Go
+// sources. Apps that never call core.ThirdPartyNotices still receive
+// THIRD_PARTY_NOTICES.txt in their bundle resources without embedding a second
+// copy inside the executable.
+func listedPackagesUseThirdPartyNotices(pkgs []licensePackage, overlayFiles map[string]string) bool {
+	needle := []byte("ThirdPartyNotices")
+	for _, pkg := range pkgs {
+		if pkg.Standard || pkg.ImportPath == corePath {
+			continue
+		}
+		if !slices.Contains(pkg.Imports, corePath) {
+			continue
+		}
+		for _, name := range pkg.GoFiles {
+			path := filepath.Join(pkg.Dir, name)
+			if !pkg.DepOnly {
+				if mapped, ok := overlayFiles[name]; ok {
+					path = mapped
+				}
+			}
+			data, err := os.ReadFile(path)
+			if err != nil || bytes.Contains(data, needle) {
+				return true
+			}
+		}
+		if !pkg.DepOnly {
+			for name, mapped := range overlayFiles {
+				if !strings.HasSuffix(name, ".go") {
+					continue
+				}
+				data, err := os.ReadFile(mapped)
+				if err != nil || bytes.Contains(data, needle) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// listedPackagesCoreFeatures scans non-standard packages in pkgs once to decide
+// whether a release build without plugins can omit core's rich selection
+// Markdown/HTML serializer (nsgo_noselectionformat) and Tailwind class parser
+// (nsgo_notailwind). Both checks are conservative: any reference keeps the
+// feature linked.
+func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]string) (usesSelectionFormat, usesTailwind, usesCustomCursor bool) {
+	selNeedles := [][]byte{
+		[]byte("OnTextSelection"),
+		[]byte("SelectionBlock"),
+		[]byte("FormatSelection"),
+		[]byte("TextView"),
+	}
+	twNeedles := [][]byte{
+		[]byte("Class"),
+		[]byte("StyleSheet"),
+		[]byte("Tailwind"),
+		[]byte("FormSection"),
+	}
+	curNeedles := [][]byte{
+		[]byte("CursorImage"),
+		[]byte("CustomCursor"),
+	}
+	containsAny := func(data []byte, needles [][]byte) bool {
+		for _, n := range needles {
+			if bytes.Contains(data, n) {
+				return true
+			}
+		}
+		return false
+	}
+	scanFile := func(path string, checkSel, checkTW, checkCur bool) {
+		if (!checkSel || usesSelectionFormat) && (!checkTW || usesTailwind) && (!checkCur || usesCustomCursor) {
+			return
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			if checkSel {
+				usesSelectionFormat = true
+			}
+			if checkTW {
+				usesTailwind = true
+			}
+			if checkCur {
+				usesCustomCursor = true
+			}
+			return
+		}
+		if checkSel && !usesSelectionFormat && containsAny(data, selNeedles) {
+			usesSelectionFormat = true
+		}
+		if checkTW && !usesTailwind && containsAny(data, twNeedles) {
+			usesTailwind = true
+		}
+		if checkCur && !usesCustomCursor && containsAny(data, curNeedles) {
+			usesCustomCursor = true
+		}
+	}
+	for _, pkg := range pkgs {
+		if usesSelectionFormat && usesTailwind && usesCustomCursor {
+			break
+		}
+		if pkg.Standard {
+			continue
+		}
+		p := pkg.ImportPath
+		// Core and internal packages do not decide whether an app uses optional
+		// core features; purego/objc uses Class for Objective-C classes.
+		if p == corePath || p == nsgoModule || strings.HasPrefix(p, nsgoModule+"/internal/") || strings.HasPrefix(p, "github.com/ebitengine/purego") {
+			continue
+		}
+		// base/textview is imported by ui (for ui.TextView) even when an app never
+		// constructs TextView; skip base/textview itself and ui/textview.go while
+		// still checking every other package for "TextView".
+		checkSel := p != nsgoModule+"/base/textview" && !strings.HasPrefix(p, nsgoModule+"/base/textview/")
+		// base and ui pass Class fields through to core.View without setting
+		// Tailwind classes of their own (except ui.FormSection, which twNeedles
+		// catches by name in any caller).
+		checkTW := p != nsgoModule+"/base" && p != nsgoModule+"/ui" && !strings.HasPrefix(p, nsgoModule+"/base/") && !strings.HasPrefix(p, nsgoModule+"/ui/")
+		checkCur := true
+		for _, name := range pkg.GoFiles {
+			if p == nsgoModule+"/ui" && name == "textview.go" {
+				continue
+			}
+			path := filepath.Join(pkg.Dir, name)
+			if !pkg.DepOnly {
+				if mapped, ok := overlayFiles[name]; ok {
+					path = mapped
+				}
+			}
+			scanFile(path, checkSel, checkTW, checkCur)
+		}
+		if !pkg.DepOnly {
+			for name, mapped := range overlayFiles {
+				if !strings.HasSuffix(name, ".go") {
+					continue
+				}
+				scanFile(mapped, checkSel, checkTW, checkCur)
+			}
+		}
+	}
+	return usesSelectionFormat, usesTailwind, usesCustomCursor
 }
 
 func (p *project) licenseOverlay(files map[string]string) (overlay string, done func(), err error) {

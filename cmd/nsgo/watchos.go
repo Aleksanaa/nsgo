@@ -560,6 +560,7 @@ func writeWatchIPA(stubApp, watchKitWK, dst string) error {
 	}
 	defer f.Close()
 	zw := zip.NewWriter(f)
+	registerBestDeflate(zw)
 	prefix := "Payload/" + filepath.Base(stubApp)
 	if err := addZipDir(zw, stubApp, prefix); err != nil {
 		return err

@@ -18,10 +18,20 @@ import (
 
 // onTV reports whether the app runs on an Apple TV, whose UIKit lacks
 // what only touchscreens have and moves a focus instead.
-var onTV = sync.OnceValue(func() bool {
-	const idiomTV = 2 // UIUserInterfaceIdiomTV
-	return objc.Send[int](objc.ID(apple.Class("UIDevice")).Send(sel("currentDevice")), sel("userInterfaceIdiom")) == idiomTV
-})
+var (
+	onTVOnce sync.Once
+	onTVVal  bool
+)
+
+func onTV() bool {
+	onTVOnce.Do(func() {
+		onTVVal = func() bool {
+			const idiomTV = 2 // UIUserInterfaceIdiomTV
+			return objc.Send[int](objc.ID(apple.Class("UIDevice")).Send(sel("currentDevice")), sel("userInterfaceIdiom")) == idiomTV
+		}()
+	})
+	return onTVVal
+}
 
 // focusMethods are what every view answers the focus engine with.
 func focusMethods() []objc.MethodDef {

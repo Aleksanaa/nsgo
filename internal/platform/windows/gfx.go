@@ -138,14 +138,24 @@ func createD3D(driver uintptr) (*comObject, error) {
 
 // dwriteFactory is DirectWrite's shared factory, nil when DirectWrite
 // cannot start.
-var dwriteFactory = sync.OnceValue(func() *comObject {
-	var f *comObject
-	if hr, _, _ := dwriteCreateFactory.Call(dwFactoryShared, uintptr(unsafe.Pointer(&iidDWriteFactory)),
-		uintptr(unsafe.Pointer(&f))); failed(hr) {
-		return nil
-	}
-	return f
-})
+var (
+	dwriteFactoryOnce sync.Once
+	dwriteFactoryVal  *comObject
+)
+
+func dwriteFactory() *comObject {
+	dwriteFactoryOnce.Do(func() {
+		dwriteFactoryVal = func() *comObject {
+			var f *comObject
+			if hr, _, _ := dwriteCreateFactory.Call(dwFactoryShared, uintptr(unsafe.Pointer(&iidDWriteFactory)),
+				uintptr(unsafe.Pointer(&f))); failed(hr) {
+				return nil
+			}
+			return f
+		}()
+	})
+	return dwriteFactoryVal
+}
 
 // targetProperties are the properties of a bitmap the context draws into
 // at scale pixels per point.

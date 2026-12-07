@@ -64,13 +64,17 @@ var geoClueRuns = struct {
 	m map[geoClueRunKey]*geoClueRun
 }{m: map[geoClueRunKey]*geoClueRun{}}
 
-var bindGeoClue = sync.OnceFunc(func() {
-	bindInputSources()
-	purego.RegisterLibFunc(&geoVariantNewUint32, glibLib, "g_variant_new_uint32")
-	purego.RegisterLibFunc(&geoVariantNewVariant, glibLib, "g_variant_new_variant")
-	purego.RegisterLibFunc(&geoVariantGetDouble, glibLib, "g_variant_get_double")
-	purego.RegisterLibFunc(&geoVariantGetUint64, glibLib, "g_variant_get_uint64")
-})
+var bindGeoClueOnce sync.Once
+
+func bindGeoClue() {
+	bindGeoClueOnce.Do(func() {
+		bindInputSources()
+		purego.RegisterLibFunc(&geoVariantNewUint32, glibLib, "g_variant_new_uint32")
+		purego.RegisterLibFunc(&geoVariantNewVariant, glibLib, "g_variant_new_variant")
+		purego.RegisterLibFunc(&geoVariantGetDouble, glibLib, "g_variant_get_double")
+		purego.RegisterLibFunc(&geoVariantGetUint64, glibLib, "g_variant_get_uint64")
+	})
+}
 
 var (
 	geoVariantNewUint32  func(uint32) uintptr
@@ -80,23 +84,33 @@ var (
 )
 
 // geoClueBus is the bus GeoClue owns its name on, 0 without one.
-var geoClueBus = sync.OnceValue(func() uintptr {
-	bindGeoClue()
-	var err uintptr
-	var bus uintptr
-	if address := os.Getenv("NSGO_GEOCLUE_BUS_ADDRESS"); address != "" {
-		const authClient, messageBus = 1 << 0, 1 << 3
-		bus = gDBusConnectionNewForAddressSync(cstr(address), authClient|messageBus, 0, 0, &err)
-	} else {
-		const busSystem = 1
-		bus = gBusGetSync(busSystem, 0, &err)
-	}
-	if err != 0 {
-		gErrorFree(err)
-		return 0
-	}
-	return bus
-})
+var (
+	geoClueBusOnce sync.Once
+	geoClueBusVal  uintptr
+)
+
+func geoClueBus() uintptr {
+	geoClueBusOnce.Do(func() {
+		geoClueBusVal = func() uintptr {
+			bindGeoClue()
+			var err uintptr
+			var bus uintptr
+			if address := os.Getenv("NSGO_GEOCLUE_BUS_ADDRESS"); address != "" {
+				const authClient, messageBus = 1 << 0, 1 << 3
+				bus = gDBusConnectionNewForAddressSync(cstr(address), authClient|messageBus, 0, 0, &err)
+			} else {
+				const busSystem = 1
+				bus = gBusGetSync(busSystem, 0, &err)
+			}
+			if err != 0 {
+				gErrorFree(err)
+				return 0
+			}
+			return bus
+		}()
+	})
+	return geoClueBusVal
+}
 
 // handleGeoClue serves an ItemSensor. Sessions run on goroutines of their own, as GeoClue's calls block, and answer on the main thread.
 func handleGeoClue(w *window, it *driver.MountItem) {

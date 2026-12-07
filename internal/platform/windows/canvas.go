@@ -371,15 +371,21 @@ func (c *canvasPlayer) play(op *driver.DrawOp) {
 		}
 	case driver.DrawImage:
 		if !c.transparent() && !c.shaded(op) {
-			c.image(op)
+			if draw, ok := winCanvasImageOp.Get(); ok {
+				draw(c, op)
+			}
 		}
 	case driver.DrawVertices:
 		if !c.transparent() && !c.shaded(op) {
-			c.vertices(op)
+			if draw, ok := winCanvasVerticesOp.Get(); ok {
+				draw(c, op)
+			}
 		}
 	case driver.DrawAtlas:
 		if !c.transparent() && !c.shaded(op) {
-			c.atlas(op)
+			if draw, ok := winCanvasAtlasOp.Get(); ok {
+				draw(c, op)
+			}
 		}
 	case driver.DrawShader:
 		if !c.transparent() {

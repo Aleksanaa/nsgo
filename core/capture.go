@@ -28,6 +28,7 @@ func (cx *Scope) Capture(target *Ref, done func(png []byte, err error)) {
 		}
 		id = target.n.id
 	}
+	enableService(t, driver.CaptureEnabler.EnableCapture)
 	t.request(cx, driver.MountItem{Kind: driver.ItemCapture, ID: id}, func(ev driver.Event) {
 		switch ev.Text {
 		case driver.NoCapture:

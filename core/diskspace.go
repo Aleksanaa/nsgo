@@ -20,6 +20,7 @@ var ErrDiskSpaceUnavailable = driver.ErrDiskSpaceUnavailable
 // goroutine.
 func (cx *Scope) DiskSpace(done func(DiskSpace, error)) {
 	if t := cx.tree(); t != nil && done != nil {
+		enableService(t, driver.DiskSpaceEnabler.EnableDiskSpace)
 		t.request(cx, driver.MountItem{Kind: driver.ItemDiskSpace, Value: cx.DataDir()}, func(ev driver.Event) {
 			result := ev.Data.(driver.DiskSpaceResult)
 			done(result.Space, result.Err)

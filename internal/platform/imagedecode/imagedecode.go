@@ -27,28 +27,29 @@ import (
 	"golang.org/x/image/webp"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/svgdecode"
 )
 
 // Bounds on what decoding one image takes, NSH's where it has them.
 const (
 	// MaxBytes is the largest SVG document read, in bytes, an .svgz once
 	// inflated.
-	MaxBytes = 16 << 20
+	MaxBytes = svgdecode.MaxBytes
 	// MaxSide is the longest side of an SVG raster, in pixels.
-	MaxSide = 8192
+	MaxSide = svgdecode.MaxSide
 	// MaxPixels is the most pixels of an SVG raster or an animation's
 	// canvas: a full-screen image on a 5K display fits. An SVG asked for
 	// larger is drawn smaller, keeping its aspect ratio.
-	MaxPixels = 1 << 24
+	MaxPixels = svgdecode.MaxPixels
 	// MaxBitmapPixels is the most pixels of a still bitmap: a
 	// 48-megapixel photo fits. Larger ones are refused.
 	MaxBitmapPixels = 1 << 26
 	// Oversample is how many pixels per point Decode draws an SVG at
 	// when Options asks for no size.
-	Oversample = 4
+	Oversample = svgdecode.Oversample
 	// MaxOversampledSide is the longest side of an oversampled SVG, in
 	// pixels.
-	MaxOversampledSide = 2048
+	MaxOversampledSide = svgdecode.MaxOversampledSide
 	// MaxFrames is the most frames of an animation decoded; longer ones
 	// stop at the last of them.
 	MaxFrames = 600
@@ -62,10 +63,10 @@ var (
 	ErrFormat = errors.New("imagedecode: unknown image format")
 	// ErrTooLarge is returned for an SVG document over MaxBytes or a
 	// bitmap over MaxBitmapPixels (an animation's canvas over MaxPixels).
-	ErrTooLarge = errors.New("imagedecode: image too large")
+	ErrTooLarge = svgdecode.ErrTooLarge
 	// ErrTooComplex is returned for an SVG whose drawing takes more work
 	// than a document may ask for.
-	ErrTooComplex = errors.New("imagedecode: SVG too complex to draw")
+	ErrTooComplex = svgdecode.ErrTooComplex
 )
 
 // Format is an image file format.
@@ -292,11 +293,7 @@ func premultiplied(m image.Image) *image.RGBA {
 }
 
 // swapRB turns RGBA pixels into BGRA ones, or back.
-func swapRB(pix []byte) {
-	for i := 0; i+3 < len(pix); i += 4 {
-		pix[i], pix[i+2] = pix[i+2], pix[i]
-	}
-}
+func swapRB(pix []byte) { svgdecode.SwapRB(pix) }
 
 // frameDelay returns how long a frame of an animation shows, as browsers
 // time them.

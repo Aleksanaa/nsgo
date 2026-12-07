@@ -581,7 +581,7 @@ func (l *classList) parsedFor(env *classEnv) bool {
 }
 
 // parseClasses parses a class string for Tailwind's default theme.
-func parseClasses(s string) *classList { return defaultTailwind.parse(s) }
+func parseClasses(s string) *classList { return defaultTailwindTheme().parse(s) }
 
 // UnknownClasses returns the classes of s that are no utility of
 // Tailwind's default theme, in order: what an element would log and

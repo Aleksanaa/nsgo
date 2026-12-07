@@ -14,6 +14,8 @@ import (
 type webPointerLock struct {
 	want, pending, active *webLockRequest
 	exiting               bool
+	ls                    listeners
+	listened              bool
 }
 
 type webLockRequest struct {
@@ -29,6 +31,10 @@ func webCanLockPointer(doc js.Value) bool {
 
 func (s *surface) setPointerLock(it *driver.MountItem) {
 	p := &s.pointerLock
+	if !p.listened {
+		p.listened = true
+		s.listenPointerLock(&p.ls)
+	}
 	token := driver.PointerLock{ID: it.ID, Count: it.Count}
 	if !it.On {
 		if p.want != nil && p.want.token == token {
@@ -123,6 +129,14 @@ func (s *surface) pointerMotion(dx, dy float64) {
 	p := &s.pointerLock
 	if p.active != nil && p.want == p.active && (dx != 0 || dy != 0) {
 		s.engine.Dispatch(p.active.token.Motion(dx, dy))
+	}
+}
+
+func (s *surface) closePointerLock() {
+	s.losePointerLock()
+	if s.pointerLock.listened {
+		s.pointerLock.ls.release()
+		s.pointerLock.listened = false
 	}
 }
 

@@ -3,7 +3,6 @@
 package windows
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -11,6 +10,7 @@ import (
 	"syscall"
 	"unsafe"
 
+	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 )
 
@@ -88,7 +88,7 @@ func instanceNames(id, key string) (*uint16, *uint16) {
 	if key != "" {
 		identity += "\x00" + key
 	}
-	digest := sha256.Sum256([]byte(identity))
+	digest := driver.Sum256([]byte(identity))
 	var session uint32
 	processIDToSession.Call(uintptr(syscall.Getpid()), uintptr(unsafe.Pointer(&session)))
 	name := fmt.Sprintf("NSGo-%x", digest[:12])

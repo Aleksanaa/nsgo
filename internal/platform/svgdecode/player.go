@@ -1,4 +1,4 @@
-package imagedecode
+package svgdecode
 
 import (
 	"image"

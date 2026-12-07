@@ -662,7 +662,9 @@ func keyPressedCallback(controller uintptr, keyval, keycode, state uint32, data 
 		return 0
 	}
 	if keyval == gdkEscape && lockedPointer.owner == w {
-		w.releasePointer(true)
+		if rel, ok := linuxPointerRelease.Get(); ok {
+			rel(w, true)
+		}
 		return 1
 	}
 	// GTK reports no auto-repeats: a key pressed again before it was released repeats.

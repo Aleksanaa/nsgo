@@ -365,7 +365,9 @@ func (w *window) updatePointerCursor() {
 			var customCur uintptr
 			var customKey string
 			if custom != nil {
-				customCur, customKey = w.customGdkCursor(custom, cursor)
+				if getCur, ok := linuxCustomCursor.Get(); ok {
+					customCur, customKey = getCur(w, custom, cursor)
+				}
 				if customCur == 0 {
 					cursor = custom.EffectiveFallback(cursor)
 				}
@@ -594,7 +596,9 @@ func (w *window) setCursor(v *view) {
 	var customCur uintptr
 	var customKey string
 	if v.style.CursorImage != nil {
-		customCur, customKey = w.customGdkCursor(v.style.CursorImage, cursor)
+		if getCur, ok := linuxCustomCursor.Get(); ok {
+			customCur, customKey = getCur(w, v.style.CursorImage, cursor)
+		}
 		if customCur == 0 {
 			cursor = v.style.CursorImage.EffectiveFallback(cursor)
 		}

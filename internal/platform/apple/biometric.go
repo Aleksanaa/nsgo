@@ -16,12 +16,22 @@ import (
 
 const localAuthenticationPath = "/System/Library/Frameworks/LocalAuthentication.framework/LocalAuthentication"
 
-var loadLocalAuthentication = sync.OnceValue(func() bool {
-	if _, err := purego.Dlopen(localAuthenticationPath, purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
-		return false
-	}
-	return Class("LAContext") != 0
-})
+var (
+	loadLocalAuthenticationOnce sync.Once
+	loadLocalAuthenticationVal  bool
+)
+
+func loadLocalAuthentication() bool {
+	loadLocalAuthenticationOnce.Do(func() {
+		loadLocalAuthenticationVal = func() bool {
+			if _, err := purego.Dlopen(localAuthenticationPath, purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
+				return false
+			}
+			return Class("LAContext") != 0
+		}()
+	})
+	return loadLocalAuthenticationVal
+}
 
 // HandleBiometric carries out a biometric request on the main thread and
 // dispatches its answer to the engine.

@@ -335,11 +335,14 @@ func (a *linuxAudio) unload(id uint32) {
 	}
 }
 
-// audioTickCallback is set in init because audioTick reaches ensureTick, through a player decoding its track, which a package-level initializer cannot refer back to.
-var audioTickCallback func() uintptr
+var (
+	audioTickOnce sync.Once
+	audioTickCB   uintptr
+)
 
-func init() {
-	audioTickCallback = sync.OnceValue(func() uintptr { return purego.NewCallback(audioTick) })
+func audioTickCallback() uintptr {
+	audioTickOnce.Do(func() { audioTickCB = purego.NewCallback(audioTick) })
+	return audioTickCB
 }
 
 func (a *linuxAudio) ensureTick() {

@@ -11,8 +11,8 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
-	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
+	"github.com/nsgo-dev/nsgo/internal/platform/svgdecode"
 )
 
 const maxCustomCursors = 64
@@ -28,10 +28,14 @@ var customCursorCache = struct {
 	order   *list.List
 	entries map[string]*list.Element
 	loading map[string]bool
-}{
-	order:   list.New(),
-	entries: map[string]*list.Element{},
-	loading: map[string]bool{},
+}{}
+
+func initCustomCursorCache() {
+	if customCursorCache.order == nil {
+		customCursorCache.order = list.New()
+		customCursorCache.entries = map[string]*list.Element{}
+		customCursorCache.loading = map[string]bool{}
+	}
 }
 
 func customCursorGet(key string) (objc.ID, bool) {
@@ -43,6 +47,7 @@ func customCursorGet(key string) (objc.ID, bool) {
 }
 
 func customCursorPut(key string, cur objc.ID) {
+	initCustomCursorCache()
 	if el, ok := customCursorCache.entries[key]; ok {
 		ent := el.Value.(*customCursorEntry)
 		if ent.cursor != 0 && ent.cursor != cur {
@@ -66,6 +71,9 @@ func customCursorPut(key string, cur objc.ID) {
 }
 
 func clearCustomCursorCache() {
+	if customCursorCache.order == nil {
+		return
+	}
 	for el := customCursorCache.order.Front(); el != nil; el = el.Next() {
 		if cur := el.Value.(*customCursorEntry).cursor; cur != 0 {
 			cur.Send(selRelease)
@@ -92,6 +100,7 @@ func (s *surface) customNSCursor(cc *driver.CustomCursor) objc.ID {
 		return cur
 	}
 	if isRemoteURI(cc.Image.URI) || isRemoteURI(cc.Image2x.URI) {
+		initCustomCursorCache()
 		if !customCursorCache.loading[key] {
 			customCursorCache.loading[key] = true
 			spec := *cc
@@ -117,19 +126,20 @@ func (s *surface) customNSCursor(cc *driver.CustomCursor) objc.ID {
 	return cur
 }
 
-func decodeCursorSource(src driver.ImageSource, scale float32) *imagedecode.Image {
+func decodeCursorSource(src driver.ImageSource, scale float32) *apple.StillRGBA {
 	if src.Empty() {
 		return nil
 	}
 	if src.Pixels != nil && !src.Pixels.Rect.Empty() {
-		return imagedecode.FromPixels(src.Pixels, imagedecode.RGBA)
+		pix, w, h := svgdecode.CopyPixels(src.Pixels)
+		return &apple.StillRGBA{Pix: pix, Width: w, Height: h, Size: driver.Size{Width: driver.Points(w), Height: driver.Points(h)}}
 	}
 	data, err := imageload.Load(context.Background(), src, nil)
 	if err != nil || len(data) == 0 {
 		return nil
 	}
-	img, err := imagedecode.Decode(data, imagedecode.Options{Layout: imagedecode.RGBA, Scale: scale})
-	if err != nil || img == nil || len(img.Frames) == 0 || img.Width <= 0 || img.Height <= 0 {
+	img, err := apple.DecodeStillRGBA(data, 0, scale)
+	if err != nil || img == nil || len(img.Pix) == 0 || img.Width <= 0 || img.Height <= 0 {
 		return nil
 	}
 	return img
@@ -138,7 +148,7 @@ func decodeCursorSource(src driver.ImageSource, scale float32) *imagedecode.Imag
 // buildNSCursor constructs a retained NSCursor with both 1x and 2x
 // NSBitmapImageRep representations on one NSImage when both are provided so
 // AppKit automatically chooses 2x on Retina displays.
-func buildNSCursor(cc *driver.CustomCursor, img1x, img2x *imagedecode.Image) objc.ID {
+func buildNSCursor(cc *driver.CustomCursor, img1x, img2x *apple.StillRGBA) objc.ID {
 	if img1x == nil && img2x == nil {
 		return 0
 	}
@@ -148,7 +158,7 @@ func buildNSCursor(cc *driver.CustomCursor, img1x, img2x *imagedecode.Image) obj
 		switch {
 		case cc.Image.Size.Width > 0 && cc.Image.Size.Height > 0:
 			logical = cc.Image.Size
-		case img1x.Format == imagedecode.SVG && img1x.Size.Width > 0 && img1x.Size.Height > 0:
+		case img1x.IsSVG && img1x.Size.Width > 0 && img1x.Size.Height > 0:
 			logical = img1x.Size
 		default:
 			d := cc.Image.Density()
@@ -164,7 +174,7 @@ func buildNSCursor(cc *driver.CustomCursor, img1x, img2x *imagedecode.Image) obj
 		switch {
 		case cc.Image2x.Size.Width > 0 && cc.Image2x.Size.Height > 0:
 			logical = cc.Image2x.Size
-		case img2x.Format == imagedecode.SVG && img2x.Size.Width > 0 && img2x.Size.Height > 0:
+		case img2x.IsSVG && img2x.Size.Width > 0 && img2x.Size.Height > 0:
 			logical = img2x.Size
 		default:
 			logical = driver.Size{
@@ -184,11 +194,11 @@ func buildNSCursor(cc *driver.CustomCursor, img1x, img2x *imagedecode.Image) obj
 	defer nsImg.Send(selRelease)
 
 	added := false
-	addRep := func(img *imagedecode.Image) {
-		if img == nil || len(img.Frames) == 0 || img.Width <= 0 || img.Height <= 0 {
+	addRep := func(img *apple.StillRGBA) {
+		if img == nil || len(img.Pix) == 0 || img.Width <= 0 || img.Height <= 0 {
 			return
 		}
-		cg := apple.RGBAImage(img.Frames[0].Pix, img.Width, img.Height)
+		cg := apple.RGBAImage(img.Pix, img.Width, img.Height)
 		if cg == 0 {
 			return
 		}

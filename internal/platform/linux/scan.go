@@ -71,7 +71,7 @@ var (
 	// Test hooks for capability and pipeline checks, and for the portal's access to the camera.
 	scanCameraAvailable = cameraAvailable
 	scanGSTAvailable    = scanGSTReady
-	scanAccessCamera    = (*window).accessCamera
+	scanAccessCamera    func(*window, *codeScanner)
 )
 
 // bindScanCamera loads the GDBus, GStreamer, and GTK symbols used by the code scanner.
@@ -118,14 +118,21 @@ func bindScanCamera() bool {
 				return
 			}
 		}
+		scanAPI.ok = true
+	})
+	return scanAPI.ok
+}
+
+var scanCBOnce sync.Once
+
+func bindScanCallbacks() {
+	scanCBOnce.Do(func() {
 		scanAPI.cbPortalResponse = newCallback(scanPortalResponse)
 		scanAPI.cbCancelClicked = newCallback(scanCancelClicked)
 		scanAPI.cbShutterClicked = newCallback(scanShutterClicked)
 		scanAPI.cbCloseRequest = newCallback(scanCloseRequest)
 		scanAPI.cbKeyPressed = newCallback(scanKeyPressed)
-		scanAPI.ok = true
 	})
-	return scanAPI.ok
 }
 
 // scanGSTReady reports whether GStreamer and the PipeWire video elements needed for scanning are installed.
@@ -252,11 +259,16 @@ func (w *window) takePhoto(r driver.PickRequest, id uint32) {
 
 // openCamera asks the portal for the camera and shows sc's preview once granted, ending a camera already showing.
 func (w *window) openCamera(sc *codeScanner) {
+	bindScanCallbacks()
 	if w.scanner != nil {
 		w.finishScanner(w.scanner, nil, "")
 	}
 	w.scanner = sc
-	scanAccessCamera(w, sc)
+	if scanAccessCamera != nil {
+		scanAccessCamera(w, sc)
+	} else {
+		w.accessCamera(sc)
+	}
 }
 
 // accessCamera asks the desktop portal for access to the camera for sc, whose Response (scanPortalResponse) opens its stream.

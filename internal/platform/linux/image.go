@@ -125,8 +125,8 @@ func (w *window) setImage(v *view, c *driver.ImageConfig) bool {
 	case c.Source.Pixels != nil:
 		v.source.showPixels(c.Source)
 	case c.Source.Offscreen != nil:
-		if ch := canvases.Load(); ch != nil {
-			ch.showOffscreen(w, v, &v.source, c.Source)
+		if showOff, ok := linuxOffscreenShow.Get(); ok {
+			showOff(w, v, &v.source, c.Source)
 		}
 	default:
 		v.source.reset(c.Source)

@@ -173,6 +173,9 @@ func (cx *Scope) HasClipboardText(done func(bool)) {
 // over MaxClipboardImage bytes (CodeQuotaExceeded), fails. On iOS,
 // reading it may show the system's paste notice.
 func (cx *Scope) ReadClipboardImage(done func(img ClipboardImage, ok bool, err error)) {
+	if t := cx.tree(); t != nil {
+		enableService(t, driver.ClipboardImageEnabler.EnableClipboardImages)
+	}
 	cx.readClipboard(driver.ClipboardReadImage, func(ev driver.Event) {
 		img, _ := ev.Data.(*driver.ClipboardImage)
 		switch {
@@ -344,6 +347,7 @@ func (cx *Scope) LookUp(text string, in *Ref, at Bounds) bool {
 	if !t.confinedMay(cx.current(), refusedPresent, askedToPresent) {
 		return false
 	}
+	enableService(t, driver.QuickLookEnabler.EnableQuickLook)
 	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemLookUp, Value: text, Frame: at})
 	t.changed = true
 	return true
@@ -366,6 +370,7 @@ func (cx *Scope) QuickLook(paths []string, index int) bool {
 	if !t.confinedMay(cx.current(), refusedPresent, askedToPresent) {
 		return false
 	}
+	enableService(t, driver.QuickLookEnabler.EnableQuickLook)
 	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemQuickLook,
 		Payload: &driver.QuickLookRequest{Paths: resolved, Index: min(max(index, 0), len(resolved)-1)}})
 	t.changed = true
@@ -383,6 +388,7 @@ func (cx *Scope) RequestReview() {
 	if !t.confinedMay(cx.current(), refusedPresent, askedToPresent) {
 		return
 	}
+	enableService(t, driver.ReviewEnabler.EnableReview)
 	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemRequestReview})
 	t.changed = true
 }
@@ -434,6 +440,7 @@ func (cx *Scope) PickImages(o PickOptions, done func(files []PickedFile)) {
 		return
 	}
 	r := o.request()
+	enableService(t, driver.FilePickerEnabler.EnableFilePickers)
 	t.request(cx, driver.MountItem{Kind: driver.ItemPickImages, Payload: &r}, func(ev driver.Event) {
 		files, _ := ev.Data.([]driver.PickedFile)
 		if done != nil {
@@ -542,6 +549,7 @@ func (cx *Scope) PickFiles(o PickFilesOptions, done func(files []File, err error
 		return
 	}
 	r := o.request()
+	enableService(t, driver.FilePickerEnabler.EnableFilePickers)
 	t.request(cx, driver.MountItem{Kind: driver.ItemPickFiles, Payload: &r}, func(ev driver.Event) {
 		if done == nil {
 			return
@@ -564,6 +572,7 @@ func (cx *Scope) PickScreenColor(done func(c Color, ok bool)) {
 		done(0, false)
 		return
 	}
+	enableService(t, driver.FilePickerEnabler.EnableFilePickers)
 	t.request(cx, driver.MountItem{Kind: driver.ItemPickScreenColor}, func(ev driver.Event) {
 		c, ok := ev.Data.(Color)
 		done(c, ok && ev.Finished)
@@ -611,6 +620,7 @@ func (cx *Scope) PickDirectories(o PickDirectoriesOptions, done func(dirs []Dire
 		return
 	}
 	r := driver.DirectoriesRequest{Limit: pickLimit(o.Multiple, o.Limit), Title: o.Title, Button: o.Button, Start: o.Start, Persist: o.Persist}
+	enableService(t, driver.FilePickerEnabler.EnableFilePickers)
 	t.request(cx, driver.MountItem{Kind: driver.ItemPickDirectories, Payload: &r}, func(ev driver.Event) {
 		if done == nil {
 			return
@@ -642,6 +652,7 @@ func (cx *Scope) OpenDirectory(token string, done func(dir Directory, err error)
 		}
 		return
 	}
+	enableService(t, driver.FilePickerEnabler.EnableFilePickers)
 	t.request(cx, driver.MountItem{Kind: driver.ItemOpenDirectory, Value: token}, func(ev driver.Event) {
 		if done == nil {
 			return
@@ -679,6 +690,7 @@ func (cx *Scope) ReleaseDirectory(token string, done func(err error)) {
 		}
 		return
 	}
+	enableService(t, driver.FilePickerEnabler.EnableFilePickers)
 	t.request(cx, driver.MountItem{Kind: driver.ItemReleaseDirectory, Value: token}, func(ev driver.Event) {
 		if done == nil {
 			return
@@ -802,6 +814,7 @@ func (cx *Scope) saveFile(o SaveOptions, done func(saved bool, path string, err 
 	}
 	var denied error
 	var deniedPath string
+	enableService(t, driver.FilePickerEnabler.EnableFilePickers)
 	id := t.request(cx, driver.MountItem{Kind: driver.ItemSaveFile, Payload: &r}, func(ev driver.Event) {
 		path, _ := ev.Data.(string)
 		if denied != nil && !ev.Finished && path == deniedPath && ev.Text == denied.Error() {
@@ -947,6 +960,7 @@ func (cx *Scope) OpenFile(f SharedFile, done func(opened bool, err error)) {
 		answer(false, err)
 		return
 	}
+	enableService(t, driver.FilePickerEnabler.EnableFilePickers)
 	t.request(cx, driver.MountItem{Kind: driver.ItemOpenFile, Payload: &r}, func(ev driver.Event) {
 		if ev.Text != "" {
 			answer(false, errors.New(ev.Text))
@@ -975,6 +989,7 @@ func (cx *Scope) RevealFile(path string, done func(error)) {
 		answer(err)
 		return
 	}
+	enableService(t, driver.FilePickerEnabler.EnableFilePickers)
 	t.request(cx, driver.MountItem{Kind: driver.ItemRevealFile, Payload: &f}, func(ev driver.Event) {
 		if ev.Text != "" {
 			answer(errors.New(ev.Text))
@@ -1004,6 +1019,7 @@ func (cx *Scope) TrashFile(path string, done func(trashedAt string, err error)) 
 		answer("", err)
 		return
 	}
+	enableService(t, driver.FilePickerEnabler.EnableFilePickers)
 	t.request(cx, driver.MountItem{Kind: driver.ItemTrashFile, Payload: &f}, func(ev driver.Event) {
 		if ev.Text != "" {
 			if ev.Text == driver.NoTrash {
@@ -1093,6 +1109,7 @@ func (cx *Scope) Share(o ShareOptions, done func(shown bool, err error)) {
 	if o.Anchor != nil {
 		r.From, _ = o.Anchor.Bounds()
 	}
+	enableService(t, driver.FilePickerEnabler.EnableFilePickers)
 	t.request(cx, driver.MountItem{Kind: driver.ItemShare, Payload: &r}, func(ev driver.Event) {
 		if ev.Text == driver.NoShareSheet {
 			answer(false, Unavailable(ev.Text))

@@ -56,6 +56,7 @@ func (cx *Scope) NewOffscreenImage(size Size, scale float64, draw func(*Drawing)
 	}
 	if t != nil {
 		t.enableCanvas()
+		enableService(t, driver.OffscreenEnabler.EnableOffscreen)
 		if t.offscreens == nil {
 			t.offscreens = map[uint64]*OffscreenImage{}
 		}
@@ -163,6 +164,15 @@ func (o *OffscreenImage) record() {
 		o.tree.pickDrawingScales(d)
 		if o.tree.rt.restricted {
 			o.tree.refuseDrawingImagesOwner(o.owner, d)
+		}
+		if d.Shaded() {
+			o.tree.enableCanvasShaders()
+			driver.MaybeEnableCanvasImages(unwrapPlatform(o.tree.text))
+		}
+		if len(d.Images) > 0 {
+			p := unwrapPlatform(o.tree.text)
+			driver.MaybeEnableCanvasImages(p)
+			driver.MaybeEnableCanvasVertices(p)
 		}
 	}
 	d, o.frames = copyDrawingFrames(d, o.frames)

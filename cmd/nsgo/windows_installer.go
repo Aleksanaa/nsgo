@@ -120,6 +120,7 @@ func main(){var manifest Manifest;if err:=json.Unmarshal(manifestBytes,&manifest
 		return "", err
 	}
 	archive := zip.NewWriter(payload)
+	registerBestDeflate(archive)
 	add := func(name, source string) error {
 		file, err := os.Open(source)
 		if err != nil {

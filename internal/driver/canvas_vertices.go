@@ -49,6 +49,7 @@ func (d *Drawing) DrawVertices(img ImageSource, vertices []CanvasVertex) *Drawin
 	if len(list) == 0 {
 		return d
 	}
+	canvasVerticesHook.CompareAndSwap(nil, &enableCanvasVerticesFn)
 	return d.op(DrawOp{Kind: DrawVertices, ImageIndex: d.addImage(img), Mesh: &CanvasMesh{Vertices: list},
 		X: float32(minX), Y: float32(minY), W: float32(maxX - minX), H: float32(maxY - minY)})
 }

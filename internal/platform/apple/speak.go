@@ -46,43 +46,53 @@ var (
 func SpeakAvailable() bool { return true }
 
 // loadSpeak loads AVFoundation/AVFAudio and makes the synthesizer and its delegate, reporting whether it could.
-var loadSpeak = sync.OnceValue(func() bool {
-	if _, err := purego.Dlopen(avPath, purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
-		if _, err := purego.Dlopen(avfaudioPath, purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
-			return false
-		}
-	}
-	if Class("AVSpeechSynthesizer") == 0 || Class("AVSpeechUtterance") == 0 || Class("AVSpeechSynthesisVoice") == 0 {
-		if _, err := purego.Dlopen(avfaudioPath, purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
-			return false
-		}
-		if Class("AVSpeechSynthesizer") == 0 || Class("AVSpeechUtterance") == 0 || Class("AVSpeechSynthesisVoice") == 0 {
-			return false
-		}
-	}
-	var protocols []*objc.Protocol
-	if p := objc.GetProtocol("AVSpeechSynthesizerDelegate"); p != nil {
-		protocols = append(protocols, p)
-	}
-	ended := func(stopped bool) func(objc.ID, objc.SEL, objc.ID, objc.ID) {
-		return func(_ objc.ID, _ objc.SEL, _, utterance objc.ID) {
-			OnMain(func() { spoken(utterance, stopped) })
-		}
-	}
-	delegate := objc.ID(RegisterClass("NsgoSpeechSynthesizerDelegate", Class("NSObject"), protocols, []objc.MethodDef{
-		{Cmd: sel("speechSynthesizer:didFinishSpeechUtterance:"), Fn: ended(false)},
-		{Cmd: sel("speechSynthesizer:didCancelSpeechUtterance:"), Fn: ended(true)},
-	})).Send(sel("new"))
-	speaking.synthesizer = objc.ID(Class("AVSpeechSynthesizer")).Send(sel("new"))
-	if speaking.synthesizer == 0 {
-		return false
-	}
-	if objc.Send[bool](speaking.synthesizer, sel("respondsToSelector:"), sel("setUsesApplicationAudioSession:")) {
-		speaking.synthesizer.Send(sel("setUsesApplicationAudioSession:"), true)
-	}
-	speaking.synthesizer.Send(sel("setDelegate:"), delegate)
-	return true
-})
+var (
+	loadSpeakOnce sync.Once
+	loadSpeakVal  bool
+)
+
+func loadSpeak() bool {
+	loadSpeakOnce.Do(func() {
+		loadSpeakVal = func() bool {
+			if _, err := purego.Dlopen(avPath, purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
+				if _, err := purego.Dlopen(avfaudioPath, purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
+					return false
+				}
+			}
+			if Class("AVSpeechSynthesizer") == 0 || Class("AVSpeechUtterance") == 0 || Class("AVSpeechSynthesisVoice") == 0 {
+				if _, err := purego.Dlopen(avfaudioPath, purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
+					return false
+				}
+				if Class("AVSpeechSynthesizer") == 0 || Class("AVSpeechUtterance") == 0 || Class("AVSpeechSynthesisVoice") == 0 {
+					return false
+				}
+			}
+			var protocols []*objc.Protocol
+			if p := objc.GetProtocol("AVSpeechSynthesizerDelegate"); p != nil {
+				protocols = append(protocols, p)
+			}
+			ended := func(stopped bool) func(objc.ID, objc.SEL, objc.ID, objc.ID) {
+				return func(_ objc.ID, _ objc.SEL, _, utterance objc.ID) {
+					OnMain(func() { spoken(utterance, stopped) })
+				}
+			}
+			delegate := objc.ID(RegisterClass("NsgoSpeechSynthesizerDelegate", Class("NSObject"), protocols, []objc.MethodDef{
+				{Cmd: sel("speechSynthesizer:didFinishSpeechUtterance:"), Fn: ended(false)},
+				{Cmd: sel("speechSynthesizer:didCancelSpeechUtterance:"), Fn: ended(true)},
+			})).Send(sel("new"))
+			speaking.synthesizer = objc.ID(Class("AVSpeechSynthesizer")).Send(sel("new"))
+			if speaking.synthesizer == 0 {
+				return false
+			}
+			if objc.Send[bool](speaking.synthesizer, sel("respondsToSelector:"), sel("setUsesApplicationAudioSession:")) {
+				speaking.synthesizer.Send(sel("setUsesApplicationAudioSession:"), true)
+			}
+			speaking.synthesizer.Send(sel("setDelegate:"), delegate)
+			return true
+		}()
+	})
+	return loadSpeakVal
+}
 
 // HandleSpeak carries out an ItemSpeak of utterance or request id, on the main thread, reporting EventSpeak through dispatch.
 func HandleSpeak(id uint32, r driver.SpeakRequest, dispatch func(driver.Event)) {

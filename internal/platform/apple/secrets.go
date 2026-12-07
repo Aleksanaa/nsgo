@@ -38,42 +38,52 @@ type keychainAPI struct {
 	dataProtection, cfTrue               uintptr
 }
 
-var keychain = sync.OnceValue(func() *keychainAPI {
-	lib, err := purego.Dlopen("/System/Library/Frameworks/Security.framework/Security", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-	if err != nil {
-		return &keychainAPI{err: fmt.Errorf("keychain: Security.framework: %w: %w", err, driver.ErrNoSecretStore)}
-	}
-	cf := load("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
-	k := &keychainAPI{
-		add:     symbol(lib, "SecItemAdd"),
-		copy:    symbol(lib, "SecItemCopyMatching"),
-		update:  symbol(lib, "SecItemUpdate"),
-		remove:  symbol(lib, "SecItemDelete"),
-		message: symbol(lib, "SecCopyErrorMessageString"),
+var (
+	keychainOnce sync.Once
+	keychainVal  *keychainAPI
+)
 
-		class:           constant(lib, "kSecClass"),
-		genericPassword: constant(lib, "kSecClassGenericPassword"),
-		service:         constant(lib, "kSecAttrService"),
-		account:         constant(lib, "kSecAttrAccount"),
-		label:           constant(lib, "kSecAttrLabel"),
-		accessGroup:     constant(lib, "kSecAttrAccessGroup"),
-		accessible:      constant(lib, "kSecAttrAccessible"),
-		valueData:       constant(lib, "kSecValueData"),
-		returnData:      constant(lib, "kSecReturnData"),
-		matchLimit:      constant(lib, "kSecMatchLimit"),
-		matchLimitOne:   constant(lib, "kSecMatchLimitOne"),
-		dataProtection:  constant(lib, "kSecUseDataProtectionKeychain"),
-		cfTrue:          constant(cf, "kCFBooleanTrue"),
-	}
-	k.accessibleValues = map[driver.SecretAccessible]uintptr{
-		driver.SecretWhenUnlocked:                   constant(lib, "kSecAttrAccessibleWhenUnlocked"),
-		driver.SecretAfterFirstUnlock:               constant(lib, "kSecAttrAccessibleAfterFirstUnlock"),
-		driver.SecretWhenUnlockedThisDeviceOnly:     constant(lib, "kSecAttrAccessibleWhenUnlockedThisDeviceOnly"),
-		driver.SecretAfterFirstUnlockThisDeviceOnly: constant(lib, "kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly"),
-		driver.SecretWhenPasscodeSetThisDeviceOnly:  constant(lib, "kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly"),
-	}
-	return k
-})
+func keychain() *keychainAPI {
+	keychainOnce.Do(func() {
+		keychainVal = func() *keychainAPI {
+			lib, err := purego.Dlopen("/System/Library/Frameworks/Security.framework/Security", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+			if err != nil {
+				return &keychainAPI{err: fmt.Errorf("keychain: Security.framework: %w: %w", err, driver.ErrNoSecretStore)}
+			}
+			cf := load("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+			k := &keychainAPI{
+				add:     symbol(lib, "SecItemAdd"),
+				copy:    symbol(lib, "SecItemCopyMatching"),
+				update:  symbol(lib, "SecItemUpdate"),
+				remove:  symbol(lib, "SecItemDelete"),
+				message: symbol(lib, "SecCopyErrorMessageString"),
+
+				class:           constant(lib, "kSecClass"),
+				genericPassword: constant(lib, "kSecClassGenericPassword"),
+				service:         constant(lib, "kSecAttrService"),
+				account:         constant(lib, "kSecAttrAccount"),
+				label:           constant(lib, "kSecAttrLabel"),
+				accessGroup:     constant(lib, "kSecAttrAccessGroup"),
+				accessible:      constant(lib, "kSecAttrAccessible"),
+				valueData:       constant(lib, "kSecValueData"),
+				returnData:      constant(lib, "kSecReturnData"),
+				matchLimit:      constant(lib, "kSecMatchLimit"),
+				matchLimitOne:   constant(lib, "kSecMatchLimitOne"),
+				dataProtection:  constant(lib, "kSecUseDataProtectionKeychain"),
+				cfTrue:          constant(cf, "kCFBooleanTrue"),
+			}
+			k.accessibleValues = map[driver.SecretAccessible]uintptr{
+				driver.SecretWhenUnlocked:                   constant(lib, "kSecAttrAccessibleWhenUnlocked"),
+				driver.SecretAfterFirstUnlock:               constant(lib, "kSecAttrAccessibleAfterFirstUnlock"),
+				driver.SecretWhenUnlockedThisDeviceOnly:     constant(lib, "kSecAttrAccessibleWhenUnlockedThisDeviceOnly"),
+				driver.SecretAfterFirstUnlockThisDeviceOnly: constant(lib, "kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly"),
+				driver.SecretWhenPasscodeSetThisDeviceOnly:  constant(lib, "kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly"),
+			}
+			return k
+		}()
+	})
+	return keychainVal
+}
 
 // macOS's login keychain is file-based; its data protection keychain is the only one iOS, tvOS and watchOS have.
 var onMac = runtime.GOOS == "darwin"

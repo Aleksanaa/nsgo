@@ -21,13 +21,17 @@ var (
 	cgContextDrawPDFPage            func(ctx, page uintptr)
 )
 
-var loadPDF = sync.OnceFunc(func() {
-	cg := load("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
-	purego.RegisterLibFunc(&cgPDFDocumentCreateWithProvider, cg, "CGPDFDocumentCreateWithProvider")
-	purego.RegisterLibFunc(&cgPDFDocumentGetPage, cg, "CGPDFDocumentGetPage")
-	purego.RegisterLibFunc(&cgPDFPageGetBoxRect, cg, "CGPDFPageGetBoxRect")
-	purego.RegisterLibFunc(&cgContextDrawPDFPage, cg, "CGContextDrawPDFPage")
-})
+var loadPDFOnce sync.Once
+
+func loadPDF() {
+	loadPDFOnce.Do(func() {
+		cg := load("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+		purego.RegisterLibFunc(&cgPDFDocumentCreateWithProvider, cg, "CGPDFDocumentCreateWithProvider")
+		purego.RegisterLibFunc(&cgPDFDocumentGetPage, cg, "CGPDFDocumentGetPage")
+		purego.RegisterLibFunc(&cgPDFPageGetBoxRect, cg, "CGPDFPageGetBoxRect")
+		purego.RegisterLibFunc(&cgContextDrawPDFPage, cg, "CGContextDrawPDFPage")
+	})
+}
 
 // Snapshot renders the page to a PNG and calls done on the main thread, or on a worker once it has the pixels: its viewport through takeSnapshotWithConfiguration, or its whole document through createPDFWithConfiguration, a single page as tall as the document, drawn at scale pixels a point. WebKit renders the page in its own process, so neither needs the view on screen. Call it on the main thread.
 func (w *Web) Snapshot(opts driver.WebSnapshot, scale float64, done func([]byte, error)) {

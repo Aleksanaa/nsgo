@@ -1518,37 +1518,44 @@ func (w *window) apply(b *driver.MountBatch) {
 			w.readClipboard(it)
 			continue
 		case driver.ItemDiskSpace:
-			go w.diskSpace(it.Value, it.Count)
+			if fn, ok := winDiskSpaces.Get(); ok {
+				fn(w, it.Value, it.Count)
+			}
 			continue
 		case driver.ItemSetClipboardImage:
-			if data, ok := it.Data().([]byte); ok {
-				w.setClipboardImage(data)
+			if fn, ok := winClipboardImages.Get(); ok {
+				if data, ok := it.Data().([]byte); ok {
+					fn(w, data)
+				}
 			}
 			continue
 		case driver.ItemOpenURL:
 			w.openURL(it.Value, it.Count)
 			continue
 		case driver.ItemSensor:
-			if it.Sensor().Command == driver.SensorStop {
-				cancelWindowsLocation(w, it.Count, it.Sensor().Generation)
-			} else {
-				w.sensorLocation(it.Count, *it.Sensor())
+			if fn, ok := winSensors.Get(); ok {
+				fn(w, it)
 			}
 			continue
-		case driver.ItemBiometricAvailability:
-			w.biometricAvailability(it.Count)
-			continue
-		case driver.ItemBiometricAuthenticate:
-			w.biometricAuthenticate(it.Count, it.Value)
+		case driver.ItemBiometricAvailability, driver.ItemBiometricAuthenticate:
+			if fn, ok := winBiometrics.Get(); ok {
+				fn(w, it)
+			}
 			continue
 		case driver.ItemAuthSession:
-			w.authSession(it.Count, *it.Auth())
+			if fn, ok := winAuthSessions.Get(); ok {
+				fn(w, it.Count, *it.Auth())
+			}
 			continue
 		case driver.ItemSpeech:
-			w.speech(it.Count, *it.Speech())
+			if fn, ok := winSpeeches.Get(); ok {
+				fn(w, it.Count, *it.Speech())
+			}
 			continue
 		case driver.ItemSpeak:
-			w.speak(it.Count, *it.Speak())
+			if fn, ok := winSpeaks.Get(); ok {
+				fn(w, it.Count, *it.Speak())
+			}
 			continue
 		case driver.ItemWebCookies:
 			if wh := webViews.Load(); wh != nil {
@@ -1556,7 +1563,9 @@ func (w *window) apply(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemDiscovery:
-			w.handleDiscovery(it)
+			if fn, ok := winDiscoveries.Get(); ok {
+				fn(w, it)
+			}
 			continue
 		case driver.ItemOpenSurface:
 			if it.Surface() != nil {
@@ -1564,25 +1573,33 @@ func (w *window) apply(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemNotificationPermission, driver.ItemShowNotification, driver.ItemCloseNotification, driver.ItemBadge, driver.ItemTaskProgress:
-			w.notify(it)
+			if fn, ok := winNotifications.Get(); ok {
+				fn(w, it)
+			}
 			continue
 		case driver.ItemHotKeys:
 			w.hotKeysApply(it.Keys())
 			continue
 		case driver.ItemPermission:
-			w.permission(it.Count, *it.Permission())
+			if fn, ok := winPermissions.Get(); ok {
+				fn(w, it.Count, *it.Permission())
+			}
 			continue
 		case driver.ItemKeepAwake:
 			if it.Awake() != nil {
-				w.keepAwake(it.Count, *it.Awake())
+				if fn, ok := winAwakeKeep.Get(); ok {
+					fn(w, it.Count, *it.Awake())
+				}
 			}
 			continue
 		case driver.ItemReleaseAwake:
-			w.releaseAwake(it.Count)
+			if fn, ok := winAwakeRelease.Get(); ok {
+				fn(w, it.Count)
+			}
 			continue
 		case driver.ItemReleaseOffscreen:
-			if ch := canvases.Load(); ch != nil {
-				ch.releaseOffscreen(w, it.OffscreenID)
+			if fn, ok := winReleaseOffscreens.Get(); ok {
+				fn(w, it.OffscreenID)
 			}
 			continue
 		case driver.ItemCheckForUpdates:
@@ -1593,62 +1610,44 @@ func (w *window) apply(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemPointerLock:
-			w.setPointerLock(it)
+			if fn, ok := winPointerLocks.Get(); ok {
+				fn(w, it)
+			}
 			continue
-		case driver.ItemPickImages:
-			w.pickImages(*it.Pick(), it.Count)
+		case driver.ItemPickImages, driver.ItemPickFiles, driver.ItemPickDirectories,
+			driver.ItemOpenDirectory, driver.ItemPickScreenColor, driver.ItemOpenFile,
+			driver.ItemRevealFile, driver.ItemTrashFile, driver.ItemShare, driver.ItemSaveFile:
+			if fn, ok := winFilePickers.Get(); ok {
+				fn(w, it)
+			}
 			continue
-		case driver.ItemScanCode:
-			w.scanCode(*it.Scan(), it.Count)
-			continue
-		case driver.ItemTakePhoto:
-			w.takePhoto(*it.Pick(), it.Count)
-			continue
-		case driver.ItemPickFiles:
-			w.pickFiles(*it.Files(), it.Count)
-			continue
-		case driver.ItemPickDirectories:
-			w.pickDirectories(*it.Directories(), it.Count)
-			continue
-		case driver.ItemOpenDirectory:
-			w.openDirectory(it.Value, it.Count)
+		case driver.ItemScanCode, driver.ItemTakePhoto:
+			if fn, ok := winCameras.Get(); ok {
+				fn(w, it)
+			}
 			continue
 		case driver.ItemReleaseDirectory:
 			w.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count})
-			continue
-		case driver.ItemPickScreenColor:
-			w.pickScreenColor(it.Count)
-			continue
-		case driver.ItemOpenFile:
-			w.openFile(*it.Open(), it.Count)
-			continue
-		case driver.ItemRevealFile:
-			w.revealFile(*it.Open(), it.Count)
-			continue
-		case driver.ItemTrashFile:
-			w.trashFile(*it.Open(), it.Count)
 			continue
 		case driver.ItemInstallPackage:
 			w.engine.Dispatch(driver.NoPackageInstaller(it.Count))
 			continue
 		case driver.ItemQuickLook:
-			w.quickLook(it.QuickLook())
+			if fn, ok := winQuickLooks.Get(); ok {
+				fn(w, it.QuickLook())
+			}
 			continue
 		case driver.ItemCapture:
-			w.capture(it.ID, it.Count)
+			if fn, ok := winCaptures.Get(); ok {
+				fn(w, it.ID, it.Count)
+			}
 			continue
 		case driver.ItemRenderDrawing:
-			if ch := canvases.Load(); ch != nil {
-				ch.renderDrawing(w, it.Count, it.RenderDrawing())
+			if fn, ok := winRenderDrawings.Get(); ok {
+				fn(w, it.Count, it.RenderDrawing())
 			} else {
 				w.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoDrawingRenderer})
 			}
-			continue
-		case driver.ItemShare:
-			w.share(*it.Share(), it.Count)
-			continue
-		case driver.ItemSaveFile:
-			w.saveFile(*it.Save(), it.Count)
 			continue
 		case driver.ItemSavePreflightAnswer:
 			w.saves.Answer(*it)
@@ -1714,26 +1713,32 @@ func (w *window) apply(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemImageInfo:
-			w.imageInfo(it)
+			if fn, ok := winImageSizes.Get(); ok {
+				fn(w, it)
+			}
 			continue
 		case driver.ItemKeepImage:
 			imageload.Keep(w, it.Value)
-			if ch := canvases.Load(); ch != nil {
-				ch.keepImage(w, it.Value)
+			if fn, ok := winCanvasKeep.Get(); ok {
+				fn(w, it.Value)
 			}
 			continue
 		case driver.ItemReleaseImage:
 			imageload.Release(w, it.Value)
-			if ch := canvases.Load(); ch != nil {
-				ch.releaseImage(w, it.Value)
+			if fn, ok := winCanvasRelease.Get(); ok {
+				fn(w, it.Value)
 			}
 			continue
 		case driver.ItemAudio:
-			w.audioCommand(it.Count, it.Audio())
+			if fn, ok := winAudios.Get(); ok {
+				fn(w, it.Count, it.Audio())
+			}
 			continue
 		case driver.ItemImageCacheLimit:
 			imageload.SetCacheLimit(it.Bytes)
-			w.setCanvasImageCacheLimit(it.Bytes)
+			if fn, ok := winCanvasLimit.Get(); ok {
+				fn(w, it.Bytes)
+			}
 			continue
 		case driver.ItemKeymap:
 			started := it.HeldKeys && !w.heldKeys
@@ -1931,7 +1936,7 @@ func (w *window) apply(b *driver.MountBatch) {
 		case driver.ItemFocus, driver.ItemBlur:
 			focus = append(focus, focusChange{v, it.Kind == driver.ItemFocus})
 		case driver.ItemImage:
-			if w.setImage(v, it.Image()) {
+			if fn, ok := winImages.Get(); ok && fn(w, v, it.Image()) {
 				loads = append(loads, v)
 			}
 		case driver.ItemModal:
@@ -3037,10 +3042,14 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			w.post(w.reportFrameWindow)
 		}
 	case wmRawInput:
-		w.rawPointerMotion(lParam)
+		if fn, ok := winPointerMotion.Get(); ok {
+			fn(w, lParam)
+		}
 	case wmActivateApp:
 		if wParam == 0 && lockedPointer.owner != nil {
-			lockedPointer.owner.releasePointer(true)
+			if fn, ok := winPointerRelease.Get(); ok {
+				fn(lockedPointer.owner, true)
+			}
 		}
 		// Sent to each top-level window of the thread: the embedded views
 		// on it follow too.
@@ -3349,7 +3358,9 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		return 0
 	case wmSetFocus, wmKillFocus:
 		if message == wmKillFocus {
-			w.releasePointer(true)
+			if fn, ok := winPointerRelease.Get(); ok {
+				fn(w, true)
+			}
 		}
 		w.windowFocus(message == wmSetFocus)
 	case wmSysKeyDown:
@@ -3430,22 +3441,40 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 				close(w.closed)
 			}
 		}
-		w.closeCustomCursors()
+		if fn, ok := winCustomCursorClose.Get(); ok {
+			fn(w)
+		}
 		w.stopPower()
-		w.releasePointer(false)
-		w.closeAudio()
+		if fn, ok := winPointerRelease.Get(); ok {
+			fn(w, false)
+		}
+		if fn, ok := winAudioClose.Get(); ok {
+			fn(w)
+		}
 		w.freeMenuBitmaps()
-		if ch := canvases.Load(); ch != nil {
-			ch.closeWindow(w)
+		if fn, ok := winCanvasClose.Get(); ok {
+			fn(w)
 		}
 		w.removeTrays()
 		w.unregisterHotKeys()
-		endWindowGuide(w)
-		endWindowScanner(w)
-		endWindowLocation(w)
-		endWindowBiometrics(w)
-		w.releaseAllAwake()
-		w.loopback.Close()
+		if fn, ok := winPermissionClose.Get(); ok {
+			fn(w)
+		}
+		if fn, ok := winCameraClose.Get(); ok {
+			fn(w)
+		}
+		if fn, ok := winSensorClose.Get(); ok {
+			fn(w)
+		}
+		if fn, ok := winBiometricClose.Get(); ok {
+			fn(w)
+		}
+		if fn, ok := winAwakeReleaseAll.Get(); ok {
+			fn(w)
+		}
+		if fn, ok := winAuthClose.Get(); ok {
+			fn(w)
+		}
 		// Clients let the window's providers go.
 		if uiaReturnRawElementProvider.Find() == nil {
 			uiaReturnRawElementProvider.Call(hwnd, 0, 0, 0)
@@ -3454,8 +3483,12 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			wh.closeWindow(w)
 		}
 		w.revokeDrop()
-		w.closeShare()
-		w.closeSpeech()
+		if fn, ok := winFilePickerClose.Get(); ok {
+			fn(w)
+		}
+		if fn, ok := winSpeechClose.Get(); ok {
+			fn(w)
+		}
 		if nh := natives.Load(); nh != nil {
 			nh.closeWindow(w)
 		}

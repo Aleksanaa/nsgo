@@ -557,15 +557,21 @@ func (p *player) play(at int) {
 		p.text(op)
 	case driver.DrawImage:
 		if !p.shaded(op) {
-			p.image(op)
+			if draw, ok := canvasImageOp.Get(); ok {
+				draw(p, op)
+			}
 		}
 	case driver.DrawVertices:
 		if !p.shaded(op) {
-			p.vertices(op)
+			if draw, ok := canvasVerticesOp.Get(); ok {
+				draw(p, op)
+			}
 		}
 	case driver.DrawAtlas:
 		if !p.shaded(op) {
-			p.atlas(op)
+			if draw, ok := canvasAtlasOp.Get(); ok {
+				draw(p, op)
+			}
 		}
 	case driver.DrawShader:
 		p.shaded(op)
@@ -1064,6 +1070,25 @@ var (
 	canvasPassPosted      bool
 	canvasImageBytesLimit int64 = driver.DefaultImageCacheLimit
 )
+
+var (
+	canvasImageOp     driver.Service[func(*player, *driver.DrawOp)]
+	canvasAtlasOp     driver.Service[func(*player, *driver.DrawOp)]
+	canvasVerticesOp  driver.Service[func(*player, *driver.DrawOp)]
+	canvasImageLoader driver.Service[func(driver.ImageSource, CanvasHost) *loadedImage]
+)
+
+// EnableCanvasImages links DrawImage and DrawAtlas canvas image loading and decoding.
+func EnableCanvasImages() {
+	canvasImageOp.Enable((*player).image)
+	canvasAtlasOp.Enable((*player).atlas)
+	canvasImageLoader.Enable(canvasImage)
+}
+
+// EnableCanvasVertices links DrawVertices triangle-mesh rasterization (canvasmesh).
+func EnableCanvasVertices() {
+	canvasVerticesOp.Enable((*player).vertices)
+}
 
 // maxCanvasImages bounds the unkept images kept, loaded or failed, and is exceeded only by loads under way, which are never evicted; the least recently drawn go first, but never one kept via KeepCanvasImage or drawn by the pass under way, so a pass drawing more keeps them all until a later pass draws others.
 const maxCanvasImages = 64

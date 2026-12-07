@@ -323,6 +323,12 @@ func (t *Tree) mountCanvas(cx *Scope, parent *node, c Canvas) {
 		}
 		if d.Shaded() {
 			t.enableCanvasShaders()
+			driver.MaybeEnableCanvasImages(unwrapPlatform(t.text))
+		}
+		if len(d.Images) > 0 {
+			p := unwrapPlatform(t.text)
+			driver.MaybeEnableCanvasImages(p)
+			driver.MaybeEnableCanvasVertices(p)
 		}
 		d.Resolution, d.Upscale = cn.resolution, cn.sampling
 		cn.drawing, cn.fresh = d, true

@@ -69,7 +69,7 @@ func launchPNG(img image.Image, canvas, limit int) []byte {
 	dst := image.NewNRGBA(image.Rect(0, 0, canvas, canvas))
 	draw.Draw(dst, image.Rectangle{Min: at, Max: at.Add(image.Pt(w, h))}, scaledTo(img, w, h), image.Point{}, draw.Src)
 	var out bytes.Buffer
-	png.Encode(&out, dst)
+	bestPNGEncoder.Encode(&out, dst)
 	return out.Bytes()
 }
 
@@ -233,7 +233,7 @@ func webLaunchImage(path, name string, write func(string, []byte) (string, error
 		img = scaledTo(img, w, h)
 	}
 	var out bytes.Buffer
-	if err := png.Encode(&out, img); err != nil {
+	if err := bestPNGEncoder.Encode(&out, img); err != nil {
 		return "", err
 	}
 	return write(name, out.Bytes())

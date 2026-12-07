@@ -17,10 +17,20 @@ func television() bool {
 	return objc.Send[int](device, sel("userInterfaceIdiom")) == 2
 }
 
-var tvNowPlayingClass = sync.OnceValue(func() objc.Class {
-	load("/System/Library/Frameworks/MediaPlayer.framework/MediaPlayer")
-	return Class("MPNowPlayingSession")
-})
+var (
+	tvNowPlayingClassOnce sync.Once
+	tvNowPlayingClassVal  objc.Class
+)
+
+func tvNowPlayingClass() objc.Class {
+	tvNowPlayingClassOnce.Do(func() {
+		tvNowPlayingClassVal = func() objc.Class {
+			load("/System/Library/Frameworks/MediaPlayer.framework/MediaPlayer")
+			return Class("MPNowPlayingSession")
+		}()
+	})
+	return tvNowPlayingClassVal
+}
 
 // A custom player layer on tvOS must belong to a Now Playing session. Keep
 // that session with the player until its PiP generation finishes stopping.

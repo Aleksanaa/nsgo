@@ -69,18 +69,7 @@ func (s *surface) readClipboard(it *driver.MountItem) {
 	case driver.ClipboardReadHasText:
 		ev.Finished = availableType(pb, []string{pasteboardText}) != ""
 	case driver.ClipboardReadImage:
-		if len(fileURLs(pb)) > 0 {
-			break // a file's icon is no image of the user's
-		}
-		if t := availableType(pb, imageTypes); t != "" {
-			data := apple.Bytes(pb.Send(sel("dataForType:"), apple.NSString(t)))
-			// Converting is slow for photos: off the main thread.
-			id := it.Count
-			go func() {
-				ev := driver.Event{Kind: driver.EventClipboard, Count: id}
-				ev.Data = driver.ReadClipboardImage(apple.PNG(data))
-				s.engine.Dispatch(ev)
-			}()
+		if read, ok := clipboardReadImages.Get(); ok && read(s, pb, it.Count) {
 			return
 		}
 	case driver.ClipboardReadHasImage:
@@ -121,9 +110,25 @@ func (s *surface) notify(it *driver.MountItem) {
 		objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication")).Send(sel("dockTile")).Send(sel("setBadgeLabel:"), label)
 	case driver.ItemTaskProgress:
 		setDockProgress(*it.Progress())
-	case driver.ItemBiometricAvailability, driver.ItemBiometricAuthenticate:
-		apple.HandleBiometric(it, s.engine.Dispatch)
 	}
+}
+
+func (s *surface) readClipboardImage(pb objc.ID, id uint32) bool {
+	if len(fileURLs(pb)) > 0 {
+		return false // a file's icon is no image of the user's
+	}
+	t := availableType(pb, imageTypes)
+	if t == "" {
+		return false
+	}
+	data := apple.Bytes(pb.Send(sel("dataForType:"), apple.NSString(t)))
+	// Converting is slow for photos: off the main thread.
+	go func() {
+		ev := driver.Event{Kind: driver.EventClipboard, Count: id}
+		ev.Data = driver.ReadClipboardImage(apple.PNG(data))
+		s.engine.Dispatch(ev)
+	}()
+	return true
 }
 
 // authSession carries out an auth session's request: ASWebAuthenticationSession for a callback scheme, else the default browser and a loopback redirect.

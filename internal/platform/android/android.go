@@ -21,7 +21,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -32,7 +31,6 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/fontfile"
-	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 	"github.com/nsgo-dev/nsgo/internal/platform/updates"
 	"github.com/nsgo-dev/nsgo/internal/testhost"
@@ -621,13 +619,19 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 		case msgSurface:
 			s.surfaceReport(&r)
 		case msgFolderReply:
-			s.folderReply(&r)
+			if fn, ok := andFolderReply.Get(); ok {
+				fn(s, &r)
+			}
 		case msgPlayUpdateReply:
 			s.playUpdateReply(&r)
 		case msgDiscoveryReply:
-			s.discoveryReply(&r)
+			if fn, ok := andDiscoveryReplies.Get(); ok {
+				fn(s, &r)
+			}
 		case msgDiskSpaceReply:
-			s.diskSpaceReply(&r)
+			if fn, ok := andDiskSpaceReplies.Get(); ok {
+				fn(s, &r)
+			}
 		case msgAssetReply:
 			s.assets.reply(&r)
 		case msgSecretReply:
@@ -644,7 +648,9 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 		case msgHost:
 			s.hostMessage(&r)
 		case msgSensorReport:
-			s.sensorReports.receive(payload, s.engine.Dispatch)
+			if fn, ok := andSensors.Get(); ok {
+				fn(s, payload)
+			}
 		case msgLiveReport:
 			driver.ReportLiveUpdate(slices.Clone(payload))
 		case msgTimeZone:
@@ -666,25 +672,33 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 				wh.cookiesSet(s, &r)
 			}
 		case msgScanReport:
-			s.scanReport(&r)
+			if fn, ok := andScanReports.Get(); ok {
+				fn(s, &r)
+			}
 		case msgGamepad:
 			readGamepad(&r)
 		case msgPhysicalKey:
 			s.physicalKey(&r)
 		case msgAudioReport:
-			s.audioReport(&r)
+			if fn, ok := andAudioReport.Get(); ok {
+				fn(s, &r)
+			}
 		case msgGameServicesReport:
 			driver.ReportGameServices(slices.Clone(payload))
 		case msgGPUEvent:
 			s.gpuEvent(&r)
 		case msgAudioOutputReport:
-			s.audioOutputReport(&r)
+			if fn, ok := andAudioOutReport.Get(); ok {
+				fn(s, &r)
+			}
 		case msgCloudStorageReport:
 			driver.ReportCloudStorage(slices.Clone(payload))
 		case msgDataSyncReport:
 			driver.ReportDataSync(slices.Clone(payload))
 		case msgNowPlayingCommand:
-			s.nowPlayingCommand(&r)
+			if fn, ok := andNowPlayingCmd.Get(); ok {
+				fn(s, &r)
+			}
 		case msgDNS:
 			servers := make([]string, r.u32())
 			for i := range servers {
@@ -1272,8 +1286,13 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) {
 	if wh := webViews.Load(); wh != nil {
 		b = wh.withoutCookies(s, v.id, b)
 	}
-	b = withoutOffscreenReleases(s.withoutScans(v.id, b))
-	b = s.soundVoices.limit(v.id, withoutAudioLatencyReads(b, func(ev driver.Event) { s.dispatchTo(v.id, ev) }))
+	if fn, ok := andCameras.Get(); ok {
+		b = fn(s, v.id, b)
+	}
+	b = withoutOffscreenReleases(b)
+	if fn, ok := andAudioLimit.Get(); ok {
+		b = fn(s, v.id, b)
+	}
 	// Disk space and discovery use messages of their own, disk space on a worker. Android has no file manager an app can reveal in or trash through, and keeps no local network from an app at the runtime's target SDK, so Go answers that permission. A test's observer may hold the batch, so filter these items from a copy.
 	outsideBatch := func(it driver.MountItem) bool {
 		return it.Kind == driver.ItemRevealFile || it.Kind == driver.ItemTrashFile ||
@@ -1289,17 +1308,27 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) {
 			case driver.ItemRevealFile, driver.ItemTrashFile:
 				s.dispatchTo(v.id, driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoFileRevealer})
 			case driver.ItemOpenDirectory:
-				s.openDirectory(v.id, it.Count, it.Value)
+				if fn, ok := andOpenDir.Get(); ok {
+					fn(s, v.id, it.Count, it.Value)
+				}
 			case driver.ItemReleaseDirectory:
-				s.releaseDirectory(v.id, it.Count, it.Value)
+				if fn, ok := andReleaseDir.Get(); ok {
+					fn(s, v.id, it.Count, it.Value)
+				}
 			case driver.ItemRenderDrawing:
 				s.dispatchTo(v.id, driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoDrawingRenderer})
 			case driver.ItemDiskSpace:
-				s.diskSpace(v.id, it.Count, it.Value)
+				if fn, ok := andDiskSpaces.Get(); ok {
+					fn(s, v.id, it.Count, it.Value)
+				}
 			case driver.ItemDiscovery:
-				s.discovery(v.id, it.Count, it.Discovery())
+				if fn, ok := andDiscoveries.Get(); ok {
+					fn(s, v.id, it.Count, it.Discovery())
+				}
 			case driver.ItemNowPlaying:
-				s.setNowPlaying(it.Count, it.NowPlaying())
+				if fn, ok := andNowPlaying.Get(); ok {
+					fn(s, it.Count, it.NowPlaying())
+				}
 			case driver.ItemPermission:
 				driver.AnswerPermission(it.Count, *it.Permission(), func(string) int { return driver.PermissionNotGated }, func(ev driver.Event) { s.dispatchTo(v.id, ev) })
 			}
@@ -1313,7 +1342,11 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) {
 		cr.update(&s.canvasRequests, v.id, b)
 	}
 	var frames []pixelFrame
-	requests, loads := s.trackImages(v, b, &frames)
+	var requests []uint32
+	var loads []imageLoad
+	if fn, ok := andImages.Get(); ok {
+		requests, loads = fn(s, v, b, &frames)
+	}
 	var canvasesMap map[int][]string
 	if ch := canvases.Load(); ch != nil {
 		canvasesMap = ch.trackPixels(v, b, &frames)
@@ -1323,7 +1356,9 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) {
 		it := &b.Items[i]
 		switch it.Kind {
 		case driver.ItemPickDirectories:
-			s.pickFolders(answerKey(v.id, it.Count))
+			if fn, ok := andPickFolders.Get(); ok {
+				fn(s, answerKey(v.id, it.Count))
+			}
 		case driver.ItemText:
 			if l, ok := it.Text.Layout.(*textLayout); ok && !l.native {
 				// A timed-out layout may have reached Java. Release its ID
@@ -1357,15 +1392,21 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) {
 		first, requests, nativeItems, frames, canvasesMap = false, nil, nil, nil, nil
 	}
 	s.releasePrograms()
-	s.stageAudio(v.id, b)
-	for _, l := range loads {
-		go s.load(l)
+	if fn, ok := andAudioStage.Get(); ok {
+		fn(s, v.id, b)
+	}
+	if loadFn, ok := andImageLoad.Get(); ok {
+		for _, l := range loads {
+			go loadFn(s, l)
+		}
 	}
 	// Go loads the images Java shows, so it answers ImageSize and enforces imageload's encoded-byte budget and KeepImage pins too.
 	for i := range b.Items {
 		switch it := b.Items[i]; it.Kind {
 		case driver.ItemImageInfo:
-			go s.dispatchTo(v.id, imageload.Info(&it, imagedecode.Size))
+			if fn, ok := andImageSizes.Get(); ok {
+				fn(s, v.id, it)
+			}
 		case driver.ItemImageCacheLimit:
 			imageload.SetCacheLimit(it.Bytes)
 		case driver.ItemKeepImage:
@@ -1598,19 +1639,53 @@ func (s *surface) sendImage(l imageLoad, part byte, img decodedImage) error {
 	})
 }
 
-// scaleSuffix matches the "@2x" core names an asset variant with.
-var scaleSuffix = regexp.MustCompile(`@(\d+(?:\.\d+)?)x(?:\.\w+)?$`)
-
 // imageScale is the pixels per point a file name declares, as "@2x".
 func imageScale(uri string) float32 {
 	if strings.HasPrefix(uri, "data:") {
 		return 1
 	}
-	m := scaleSuffix.FindStringSubmatch(uri)
-	if m == nil {
+	// Strip an optional final word-character extension (matching (?:\.\w+)?$).
+	s := uri
+	if dot := strings.LastIndexByte(s, '.'); dot >= 0 {
+		ext := s[dot+1:]
+		if len(ext) > 0 {
+			word := true
+			for i := range len(ext) {
+				c := ext[i]
+				if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_') {
+					word = false
+					break
+				}
+			}
+			if word {
+				s = s[:dot]
+			}
+		}
+	}
+	if !strings.HasSuffix(s, "x") {
 		return 1
 	}
-	f, err := strconv.ParseFloat(m[1], 32)
+	s = s[:len(s)-1]
+	at := strings.LastIndexByte(s, '@')
+	if at < 0 || at+1 >= len(s) {
+		return 1
+	}
+	num := s[at+1:]
+	dots := 0
+	for i := range len(num) {
+		c := num[i]
+		if c == '.' {
+			dots++
+			if dots > 1 || i == 0 || i == len(num)-1 {
+				return 1
+			}
+			continue
+		}
+		if c < '0' || c > '9' {
+			return 1
+		}
+	}
+	f, err := strconv.ParseFloat(num, 32)
 	if err != nil || f <= 0 {
 		return 1
 	}
@@ -1770,18 +1845,28 @@ func readMessageInto(r *bufio.Reader, scratch *[]byte) (byte, []byte, error) {
 // writeViewProps write them, which a surface's first batch carries:
 // NsgoView starts each view it creates in them, with no events, so the
 // core sends neither for a view that keeps them.
-var defaults = sync.OnceValue(func() []byte {
-	style, props := driver.DefaultViewStyle, driver.ViewProps{}
-	var sw, pw writer
-	writeViewStyle(&sw, &style)
-	writeViewProps(&pw, &props)
-	var w writer
-	w.u32(uint32(len(sw.buf)))
-	w.buf = append(w.buf, sw.buf...)
-	w.u32(uint32(len(pw.buf)))
-	w.buf = append(w.buf, pw.buf...)
-	return w.buf
-})
+var (
+	defaultsOnce sync.Once
+	defaultsVal  []byte
+)
+
+func defaults() []byte {
+	defaultsOnce.Do(func() {
+		defaultsVal = func() []byte {
+			style, props := driver.DefaultViewStyle, driver.ViewProps{}
+			var sw, pw writer
+			writeViewStyle(&sw, &style)
+			writeViewProps(&pw, &props)
+			var w writer
+			w.u32(uint32(len(sw.buf)))
+			w.buf = append(w.buf, sw.buf...)
+			w.u32(uint32(len(pw.buf)))
+			w.buf = append(w.buf, pw.buf...)
+			return w.buf
+		}()
+	})
+	return defaultsVal
+}
 
 // encode writes a batch in the format NsgoView.mount reads, after the surface's ID mount writes: each item is its kind, its ID and the fields of that kind; requests numbers its ItemImage items in order, and natives says what its ItemNative items send. Kinds it does not know, ItemBackUnhandled and the desktop-only ItemMenu, which Java ignores, have no fields, and ItemWindow only an overlay's (writeWindow). The batch's layout animation comes before its items, and the first batch's defaults after it.
 func encode(w *writer, b *driver.MountBatch, first bool, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {

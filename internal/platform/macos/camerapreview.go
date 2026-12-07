@@ -53,9 +53,13 @@ var cameraPreviewObserve = func(devices func(), failed func(session objc.ID)) (s
 }
 
 // warnUndeclaredCamera logs once per process that the app lacks NSCameraUsageDescription, however many previews open.
-var warnUndeclaredCamera = sync.OnceFunc(func() {
-	log.Printf("nsgo: a camera preview needs NSCameraUsageDescription in the app's Info.plist (nsgo.yaml's apple.info)")
-})
+var warnUndeclaredCameraOnce sync.Once
+
+func warnUndeclaredCamera() {
+	warnUndeclaredCameraOnce.Do(func() {
+		log.Printf("nsgo: a camera preview needs NSCameraUsageDescription in the app's Info.plist (nsgo.yaml's apple.info)")
+	})
+}
 
 func newCameraPreview(cx *driver.NativeContext) driver.NativeComponent {
 	if !apple.CaptureLoaded() {

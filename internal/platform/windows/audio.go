@@ -12,11 +12,21 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-var audioAvailable = sync.OnceValue(func() bool {
-	return mfStartup.Find() == nil && mfCreateSourceReader.Find() == nil && mfCreateMediaType.Find() == nil &&
-		mfCreateByteStream.Find() == nil && shCreateMemStream.Find() == nil &&
-		(xaCreateWithVersion.Find() == nil || xaCreate.Find() == nil)
-})
+var (
+	audioAvailableOnce sync.Once
+	audioAvailableVal  bool
+)
+
+func audioAvailable() bool {
+	audioAvailableOnce.Do(func() {
+		audioAvailableVal = func() bool {
+			return mfStartup.Find() == nil && mfCreateSourceReader.Find() == nil && mfCreateMediaType.Find() == nil &&
+				mfCreateByteStream.Find() == nil && shCreateMemStream.Find() == nil &&
+				(xaCreateWithVersion.Find() == nil || xaCreate.Find() == nil)
+		}()
+	})
+	return audioAvailableVal
+}
 
 // audioOutputOpens counts every attempt to open an XAudio2 output or a Media Foundation audio engine, the calls that reach for the default playback device, so a test can prove that an app plays nothing until it asks to.
 var audioOutputOpens atomic.Uint64

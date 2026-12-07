@@ -38,74 +38,94 @@ type appleSensorRun struct {
 var locationRuns = map[objc.ID]*appleSensorRun{}
 var sensorLocationClass = func() objc.Class { return Class("CLLocationManager") }
 
-var loadLocation = sync.OnceValue(func() bool {
-	_, err := purego.Dlopen("/System/Library/Frameworks/CoreLocation.framework/CoreLocation", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-	return err == nil && Class("CLLocationManager") != 0
-})
+var (
+	loadLocationOnce sync.Once
+	loadLocationVal  bool
+)
 
-var locationDelegate = sync.OnceValue(func() objc.Class {
-	return RegisterClass("NsgoLocationDelegate", Class("NSObject"), []*objc.Protocol{objc.GetProtocol("CLLocationManagerDelegate")}, []objc.MethodDef{
-		{Cmd: sel("locationManager:didUpdateLocations:"), Fn: func(self objc.ID, _ objc.SEL, _, locations objc.ID) {
-			if run := locationRuns[self]; run != nil {
-				run.locations(locations)
-			}
-		}},
-		{Cmd: sel("locationManagerDidChangeAuthorization:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) {
-			if run := locationRuns[self]; run != nil {
-				run.authorizationChanged()
-			}
-		}},
-		// macOS 11 and older managers can use the older delegate method.
-		{Cmd: sel("locationManager:didChangeAuthorizationStatus:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID, _ int32) {
-			if run := locationRuns[self]; run != nil {
-				run.authorizationChanged()
-			}
-		}},
-		{Cmd: sel("locationManager:didEnterRegion:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID, region objc.ID) {
-			if r := locationRuns[self]; r != nil {
-				r.regionState(region, driver.GeofenceInside)
-			}
-		}},
-		{Cmd: sel("locationManager:didExitRegion:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID, region objc.ID) {
-			if r := locationRuns[self]; r != nil {
-				r.regionState(region, driver.GeofenceOutside)
-			}
-		}},
-		{Cmd: sel("locationManager:didDetermineState:forRegion:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID, state int, region objc.ID) {
-			if r := locationRuns[self]; r != nil {
-				switch state {
-				case 1:
-					r.regionState(region, driver.GeofenceInside)
-				case 2:
-					r.regionState(region, driver.GeofenceOutside)
-				default:
-					r.regionState(region, driver.GeofenceUnknown)
-				}
-			}
-		}},
-		{Cmd: sel("locationManager:didStartMonitoringForRegion:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID, region objc.ID) {
-			if r := locationRuns[self]; r != nil && !r.closed {
-				r.manager.Send(sel("requestStateForRegion:"), region)
-			}
-		}},
-		{Cmd: sel("locationManager:monitoringDidFailForRegion:withError:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID, _ objc.ID, _ objc.ID) {
-			if r := locationRuns[self]; r != nil && !r.closed {
-				r.fail("failed")
-			}
-		}},
-		{Cmd: sel("locationManager:didFailWithError:"), Fn: func(self objc.ID, _ objc.SEL, _, failure objc.ID) {
-			if run := locationRuns[self]; run != nil {
-				switch objc.Send[int](failure, sel("code")) {
-				case 0: // kCLErrorLocationUnknown: temporary; keep waiting.
-				case 1:
-					run.fail("not-allowed")
-				default:
-					run.fail("failed")
-				}
-			}
-		}},
+func loadLocation() bool {
+	loadLocationOnce.Do(func() {
+		loadLocationVal = func() bool {
+			_, err := purego.Dlopen("/System/Library/Frameworks/CoreLocation.framework/CoreLocation", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+			return err == nil && Class("CLLocationManager") != 0
+		}()
 	})
-})
+	return loadLocationVal
+}
+
+var (
+	locationDelegateOnce sync.Once
+	locationDelegateVal  objc.Class
+)
+
+func locationDelegate() objc.Class {
+	locationDelegateOnce.Do(func() {
+		locationDelegateVal = func() objc.Class {
+			return RegisterClass("NsgoLocationDelegate", Class("NSObject"), []*objc.Protocol{objc.GetProtocol("CLLocationManagerDelegate")}, []objc.MethodDef{
+				{Cmd: sel("locationManager:didUpdateLocations:"), Fn: func(self objc.ID, _ objc.SEL, _, locations objc.ID) {
+					if run := locationRuns[self]; run != nil {
+						run.locations(locations)
+					}
+				}},
+				{Cmd: sel("locationManagerDidChangeAuthorization:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) {
+					if run := locationRuns[self]; run != nil {
+						run.authorizationChanged()
+					}
+				}},
+				// macOS 11 and older managers can use the older delegate method.
+				{Cmd: sel("locationManager:didChangeAuthorizationStatus:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID, _ int32) {
+					if run := locationRuns[self]; run != nil {
+						run.authorizationChanged()
+					}
+				}},
+				{Cmd: sel("locationManager:didEnterRegion:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID, region objc.ID) {
+					if r := locationRuns[self]; r != nil {
+						r.regionState(region, driver.GeofenceInside)
+					}
+				}},
+				{Cmd: sel("locationManager:didExitRegion:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID, region objc.ID) {
+					if r := locationRuns[self]; r != nil {
+						r.regionState(region, driver.GeofenceOutside)
+					}
+				}},
+				{Cmd: sel("locationManager:didDetermineState:forRegion:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID, state int, region objc.ID) {
+					if r := locationRuns[self]; r != nil {
+						switch state {
+						case 1:
+							r.regionState(region, driver.GeofenceInside)
+						case 2:
+							r.regionState(region, driver.GeofenceOutside)
+						default:
+							r.regionState(region, driver.GeofenceUnknown)
+						}
+					}
+				}},
+				{Cmd: sel("locationManager:didStartMonitoringForRegion:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID, region objc.ID) {
+					if r := locationRuns[self]; r != nil && !r.closed {
+						r.manager.Send(sel("requestStateForRegion:"), region)
+					}
+				}},
+				{Cmd: sel("locationManager:monitoringDidFailForRegion:withError:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID, _ objc.ID, _ objc.ID) {
+					if r := locationRuns[self]; r != nil && !r.closed {
+						r.fail("failed")
+					}
+				}},
+				{Cmd: sel("locationManager:didFailWithError:"), Fn: func(self objc.ID, _ objc.SEL, _, failure objc.ID) {
+					if run := locationRuns[self]; run != nil {
+						switch objc.Send[int](failure, sel("code")) {
+						case 0: // kCLErrorLocationUnknown: temporary; keep waiting.
+						case 1:
+							run.fail("not-allowed")
+						default:
+							run.fail("failed")
+						}
+					}
+				}},
+			})
+		}()
+	})
+	return locationDelegateVal
+}
 
 func locationGrant(manager objc.ID, background bool) driver.SensorGrant {
 	g := driver.SensorGrant{Authorization: driver.SensorNotAsked}
@@ -406,13 +426,23 @@ func (r *appleSensorRun) close() {
 	}
 }
 
-var loadMotion = sync.OnceValue(func() bool {
-	if runtime.GOOS != "ios" {
-		return false
-	}
-	_, err := purego.Dlopen("/System/Library/Frameworks/CoreMotion.framework/CoreMotion", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-	return err == nil && Class("CMMotionManager") != 0
-})
+var (
+	loadMotionOnce sync.Once
+	loadMotionVal  bool
+)
+
+func loadMotion() bool {
+	loadMotionOnce.Do(func() {
+		loadMotionVal = func() bool {
+			if runtime.GOOS != "ios" {
+				return false
+			}
+			_, err := purego.Dlopen("/System/Library/Frameworks/CoreMotion.framework/CoreMotion", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+			return err == nil && Class("CMMotionManager") != 0
+		}()
+	})
+	return loadMotionVal
+}
 
 func motionGrant() driver.SensorGrant {
 	g := driver.SensorGrant{Authorization: driver.SensorGranted}
@@ -559,26 +589,44 @@ type cmMagnetic struct {
 }
 
 // These large return values use objc_msgSend_stret on Intel simulators.
-var motionReaders = sync.OnceValue(func() struct {
-	vector     func(objc.ID, objc.SEL) cmVector
-	quaternion func(objc.ID, objc.SEL) cmQuaternion
-	magnetic   func(objc.ID, objc.SEL) cmMagnetic
-} {
-	var f struct {
+var (
+	motionReadersOnce sync.Once
+	motionReadersVal  struct {
 		vector     func(objc.ID, objc.SEL) cmVector
 		quaternion func(objc.ID, objc.SEL) cmQuaternion
 		magnetic   func(objc.ID, objc.SEL) cmMagnetic
 	}
-	symbol := "objc_msgSend"
-	if runtime.GOARCH == "amd64" {
-		symbol = "objc_msgSend_stret"
-	}
-	lib := load("/usr/lib/libobjc.A.dylib")
-	purego.RegisterLibFunc(&f.vector, lib, symbol)
-	purego.RegisterLibFunc(&f.quaternion, lib, symbol)
-	purego.RegisterLibFunc(&f.magnetic, lib, symbol)
-	return f
-})
+)
+
+func motionReaders() struct {
+	vector     func(objc.ID, objc.SEL) cmVector
+	quaternion func(objc.ID, objc.SEL) cmQuaternion
+	magnetic   func(objc.ID, objc.SEL) cmMagnetic
+} {
+	motionReadersOnce.Do(func() {
+		motionReadersVal = func() struct {
+			vector     func(objc.ID, objc.SEL) cmVector
+			quaternion func(objc.ID, objc.SEL) cmQuaternion
+			magnetic   func(objc.ID, objc.SEL) cmMagnetic
+		} {
+			var f struct {
+				vector     func(objc.ID, objc.SEL) cmVector
+				quaternion func(objc.ID, objc.SEL) cmQuaternion
+				magnetic   func(objc.ID, objc.SEL) cmMagnetic
+			}
+			symbol := "objc_msgSend"
+			if runtime.GOARCH == "amd64" {
+				symbol = "objc_msgSend_stret"
+			}
+			lib := load("/usr/lib/libobjc.A.dylib")
+			purego.RegisterLibFunc(&f.vector, lib, symbol)
+			purego.RegisterLibFunc(&f.quaternion, lib, symbol)
+			purego.RegisterLibFunc(&f.magnetic, lib, symbol)
+			return f
+		}()
+	})
+	return motionReadersVal
+}
 
 func motionVector(v cmVector, scale float64) driver.SensorVector {
 	return driver.SensorVector{X: v.X * scale, Y: v.Y * scale, Z: v.Z * scale}

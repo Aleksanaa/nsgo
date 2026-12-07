@@ -22,8 +22,11 @@ type wasmEncoding struct {
 
 // Prefer Brotli when the browser accepts both at the same weight.
 var wasmEncodings = [...]wasmEncoding{
-	{"br", ".br", func(w io.Writer) io.WriteCloser { return brotli.NewWriter(w) }},
-	{"gzip", ".gz", func(w io.Writer) io.WriteCloser { return gzip.NewWriter(w) }},
+	{"br", ".br", func(w io.Writer) io.WriteCloser { return brotli.NewWriterLevel(w, 9) }},
+	{"gzip", ".gz", func(w io.Writer) io.WriteCloser {
+		gw, _ := gzip.NewWriterLevel(w, gzip.BestCompression)
+		return gw
+	}},
 }
 
 // writeWebWasmCopies leaves smaller representations beside the original

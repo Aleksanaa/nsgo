@@ -290,7 +290,17 @@ type monitoredRegion struct {
 }
 
 var regionSequence atomic.Uint64
-var regionProcess = sync.OnceValue(func() string { return GoString(objc.ID(Class("NSUUID")).Send(sel("UUID")).Send(sel("UUIDString"))) })
+var (
+	regionProcessOnce sync.Once
+	regionProcessVal  string
+)
+
+func regionProcess() string {
+	regionProcessOnce.Do(func() {
+		regionProcessVal = func() string { return GoString(objc.ID(Class("NSUUID")).Send(sel("UUID")).Send(sel("UUIDString"))) }()
+	})
+	return regionProcessVal
+}
 
 func (r *appleSensorRun) geofences() {
 	g := locationGrant(r.manager, r.r.Geofences.Background)

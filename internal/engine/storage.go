@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -209,8 +208,8 @@ func (f *fileStorage) read() (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var entries map[string]string
-	if err := json.Unmarshal(data, &entries); err != nil {
+	entries, err := decodeStringMap(data)
+	if err != nil {
 		aside := f.path + ".corrupt"
 		if rerr := os.Rename(f.path, aside); rerr != nil {
 			return nil, fmt.Errorf("%s: %w; it could not be set aside (%v)", f.path, err, rerr)
@@ -251,11 +250,9 @@ func (f *fileStorage) flush() {
 			return
 		}
 		f.dirty = false
-		data, err := json.Marshal(f.entries)
+		data := encodeStringMap(f.entries)
 		f.mu.Unlock()
-		if err == nil {
-			err = writeFile(f.path, data)
-		}
+		err := writeFile(f.path, data)
 		if err != nil {
 			log.Printf("nsgo: the app's storage could not be written: %v", err)
 		}

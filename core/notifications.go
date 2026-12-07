@@ -130,6 +130,7 @@ func (cx *Scope) notificationPermission(ask bool, done func(NotificationPermissi
 		}
 		return
 	}
+	enableService(t, driver.NotificationEnabler.EnableNotifications)
 	t.request(cx, driver.MountItem{Kind: driver.ItemNotificationPermission, On: ask}, func(ev driver.Event) {
 		if done != nil {
 			done(NotificationPermission(ev.Index))
@@ -180,6 +181,7 @@ func (cx *Scope) ShowNotification(n Notification, done func(shown bool)) error {
 		answer(false)
 		return nil
 	}
+	enableService(t, driver.NotificationEnabler.EnableNotifications)
 	t.request(cx, driver.MountItem{Kind: driver.ItemShowNotification, Payload: &dn},
 		func(ev driver.Event) { answer(ev.Finished) })
 	return nil
@@ -193,6 +195,7 @@ func nextRepeat(at time.Time, r NotificationRepeat, now time.Time) time.Time {
 // CloseNotification removes the notification called id, if it still shows, or keeps it from showing if it is scheduled.
 func (cx *Scope) CloseNotification(id string) {
 	if t := cx.tree(); t != nil && id != "" && !cx.denied(serviceNotifications, "") {
+		enableService(t, driver.NotificationEnabler.EnableNotifications)
 		t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemCloseNotification, Value: id})
 		t.changed = true
 	}
@@ -201,6 +204,7 @@ func (cx *Scope) CloseNotification(id string) {
 // CloseNotifications removes every notification ShowNotification showed or scheduled, also those earlier runs left where the system keeps them: on macOS, iOS, watchOS, Windows and Android. Linux and the web reach only those this run showed or scheduled. It leaves the app's other notifications alone, such as Android's Live Updates and its foreground services', and the badge.
 func (cx *Scope) CloseNotifications() {
 	if t := cx.tree(); t != nil && !cx.denied(serviceNotifications, "") {
+		enableService(t, driver.NotificationEnabler.EnableNotifications)
 		// An empty Value, which CloseNotification never sends, means all.
 		t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemCloseNotification})
 		t.changed = true
@@ -213,6 +217,7 @@ func (cx *Scope) SetBadge(count int) {
 	if t == nil || cx.denied(serviceNotifications, "") {
 		return
 	}
+	enableService(t, driver.NotificationEnabler.EnableNotifications)
 	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemBadge, Count: uint32(min(max(count, 0), 1<<31-1))})
 	t.changed = true
 }
@@ -226,6 +231,9 @@ type notificationPressHandler struct {
 func (cx *Scope) OnNotificationPress(fn func(id string)) {
 	if cx.denied(serviceNotifications, "") {
 		return
+	}
+	if t := cx.tree(); t != nil {
+		enableService(t, driver.NotificationEnabler.EnableNotifications)
 	}
 	rt := cx.rt
 	h := &notificationPressHandler{owner: cx.current(), fn: fn}
@@ -266,6 +274,9 @@ type notificationActionHandler struct {
 func (cx *Scope) OnNotificationAction(fn func(NotificationResponse)) {
 	if cx.denied(serviceNotifications, "") {
 		return
+	}
+	if t := cx.tree(); t != nil {
+		enableService(t, driver.NotificationEnabler.EnableNotifications)
 	}
 	rt := cx.rt
 	h := &notificationActionHandler{owner: cx.current(), fn: fn}

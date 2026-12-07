@@ -134,7 +134,7 @@ func (t *Tree) mountScreen(cx *Scope, parent *node, s Screen) {
 			t.touch(n)
 		})
 	}
-	if s.HeaderClass != "" {
+	if tailwindEnabled && s.HeaderClass != "" {
 		cx.renderEffect(func() {
 			env := t.classEnv(n)
 			l := t.rt.parseClasses(&env, s.HeaderClass)

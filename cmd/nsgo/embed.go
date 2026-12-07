@@ -574,6 +574,7 @@ func buildAndroidAAR(ctx context.Context, p *project, dir, goarch string) error 
 	}
 	defer f.Close()
 	z := zip.NewWriter(f)
+	registerBestDeflate(z)
 	add := func(name string, data []byte) error {
 		w, err := z.Create(name)
 		if err == nil {

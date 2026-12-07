@@ -451,7 +451,7 @@ func TestAriaAndDataVariants(t *testing.T) {
 	h.tree.Dispatch(driver.Event{Kind: driver.EventPressDown, ID: h.find("toggle").id})
 	h.commit()
 	want(t, "over active:", bg("toggle"), RGB(0x222222))
-	if got := unknownOf(defaultTailwind, "data-[state=open]:p-1 aria-current:p-1 data-A:p-1"); len(got) != 3 {
+	if got := unknownOf(defaultTailwindTheme(), "data-[state=open]:p-1 aria-current:p-1 data-A:p-1"); len(got) != 3 {
 		t.Errorf("unknown %v", got)
 	}
 }

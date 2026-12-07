@@ -83,7 +83,7 @@ func Encode(data []byte, maxPixels int, jpeg bool, quality float32) ([]byte, dri
 	values := []uintptr{cfTrue, cfTrue}
 	if maxPixels <= 0 {
 		// The thumbnail is as large as the image only when asked to be.
-		if size, err := imageSize(data); err == nil {
+		if size, err := cgImageSize(data); err == nil {
 			maxPixels = int(max(size.Width, size.Height))
 		}
 	}
@@ -133,7 +133,7 @@ func Encode(data []byte, maxPixels int, jpeg bool, quality float32) ([]byte, dri
 // one.
 func PNG(data []byte) ([]byte, driver.Size, error) {
 	if driver.SniffImage(data) == "image/png" {
-		size, err := imageSize(data)
+		size, err := cgImageSize(data)
 		return data, size, err
 	}
 	return Encode(data, 0, false, 0)
@@ -179,7 +179,7 @@ func PreparePicked(r driver.PickRequest, f driver.PickedFile) driver.PickedFile 
 	if m := driver.SniffImage(f.Data); m != "" {
 		f.MIME = m
 	}
-	if size, err := imageSize(f.Data); err == nil {
+	if size, err := cgImageSize(f.Data); err == nil {
 		f.Size = size
 	}
 	enc := r.Encoding(f.MIME, f.Size)

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -22,7 +23,7 @@ func (t *tailwindTheme) utility(u string) (decls []classDecl, env bool) {
 	if rest, ok := strings.CutPrefix(u, "-"); ok {
 		u, neg = rest, true
 	}
-	for _, f := range utilityFamilies {
+	for _, f := range getUtilityFamilies() {
 		v, ok := strings.CutPrefix(u, f.prefix)
 		if !ok || (neg && !f.negative) {
 			continue
@@ -369,9 +370,17 @@ type family struct {
 
 // utilityFamilies are tried in order, so a longer prefix comes before
 // one it starts with.
-var utilityFamilies []family
+var (
+	utilityFamiliesOnce sync.Once
+	utilityFamilies     []family
+)
 
-func init() {
+func getUtilityFamilies() []family {
+	utilityFamiliesOnce.Do(initUtilityFamilies)
+	return utilityFamilies
+}
+
+func initUtilityFamilies() {
 	edges := func(prefix string, neg bool, set func(s *Style, v Points)) family {
 		return family{prefix, neg, func(t *tailwindTheme, v string, n bool) (classDecl, bool) {
 			if d, ok, isEnv := envSpacing(prefix, v, n, set); isEnv {
@@ -1195,7 +1204,7 @@ func angle(v string) (float32, bool) {
 // width reads a border's or outline's width: a number of points.
 func width(v string) (Points, bool) {
 	if a, ok := arbitrary(v); ok {
-		p, ok := defaultTailwind.length(a)
+		p, ok := defaultTailwindTheme().length(a)
 		return p, ok
 	}
 	n, err := strconv.Atoi(v)
@@ -1224,7 +1233,7 @@ func fontLength(v string, neg bool) (Length, bool) {
 		f, err := strconv.ParseFloat(n, 32)
 		return Pct(sign * float32(f) * 100), err == nil
 	}
-	p, ok := defaultTailwind.length(a)
+	p, ok := defaultTailwindTheme().length(a)
 	return Pt(Points(sign) * p), ok
 }
 

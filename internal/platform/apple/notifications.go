@@ -3,7 +3,6 @@
 package apple
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
 	"runtime"
 	"strconv"
@@ -32,24 +31,44 @@ var notifications struct {
 }
 
 // hasNotificationCenter reports whether the process has a notification center, an app bundle with the framework, without touching the center, which on macOS ties the Dock badge to the user's badge setting.
-var hasNotificationCenter = sync.OnceValue(func() bool {
-	bundle := objc.ID(Class("NSBundle")).Send(sel("mainBundle"))
-	if bundle.Send(sel("bundleIdentifier")) == 0 || !strings.HasSuffix(GoString(bundle.Send(sel("bundlePath"))), ".app") {
-		return false
-	}
-	if _, err := purego.Dlopen(notificationsPath, purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
-		return false
-	}
-	return Class("UNUserNotificationCenter") != 0
-})
+var (
+	hasNotificationCenterOnce sync.Once
+	hasNotificationCenterVal  bool
+)
+
+func hasNotificationCenter() bool {
+	hasNotificationCenterOnce.Do(func() {
+		hasNotificationCenterVal = func() bool {
+			bundle := objc.ID(Class("NSBundle")).Send(sel("mainBundle"))
+			if bundle.Send(sel("bundleIdentifier")) == 0 || !strings.HasSuffix(GoString(bundle.Send(sel("bundlePath"))), ".app") {
+				return false
+			}
+			if _, err := purego.Dlopen(notificationsPath, purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
+				return false
+			}
+			return Class("UNUserNotificationCenter") != 0
+		}()
+	})
+	return hasNotificationCenterVal
+}
 
 // notificationCenter returns the current center, or 0 where the process has none: outside an app bundle, or without the framework.
-var notificationCenter = sync.OnceValue(func() objc.ID {
-	if !hasNotificationCenter() {
-		return 0
-	}
-	return objc.ID(Class("UNUserNotificationCenter")).Send(sel("currentNotificationCenter"))
-})
+var (
+	notificationCenterOnce sync.Once
+	notificationCenterVal  objc.ID
+)
+
+func notificationCenter() objc.ID {
+	notificationCenterOnce.Do(func() {
+		notificationCenterVal = func() objc.ID {
+			if !hasNotificationCenter() {
+				return 0
+			}
+			return objc.ID(Class("UNUserNotificationCenter")).Send(sel("currentNotificationCenter"))
+		}()
+	})
+	return notificationCenterVal
+}
 
 // notificationsUsedKey is the defaults key NSGo sets once the app checks or asks for the notification permission or shows a notification, so later launches set the delegate before launching ends and hear a press on a notification an earlier run showed.
 const notificationsUsedKey = "NSGoNotifications"
@@ -75,35 +94,45 @@ func useNotifications() objc.ID {
 }
 
 // notificationDelegate is the one delegate WatchNotifications gives the center: its class can be registered only once.
-var notificationDelegate = sync.OnceValue(func() objc.ID {
-	// UNNotificationPresentationOptions: banner, list, sound and badge, as the notification asks.
-	const present = 1<<4 | 1<<3 | 1<<1 | 1<<0
-	var protocols []*objc.Protocol
-	if p := objc.GetProtocol("UNUserNotificationCenterDelegate"); p != nil {
-		protocols = append(protocols, p)
-	}
-	return objc.ID(RegisterClass("NsgoNotificationDelegate", Class("NSObject"), protocols, []objc.MethodDef{
-		{Cmd: sel("userNotificationCenter:willPresentNotification:withCompletionHandler:"),
-			Fn: func(_ objc.ID, _ objc.SEL, _, _, done objc.ID) { CallBlock(done, present) }},
-		{Cmd: sel("userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:"),
-			Fn: func(_ objc.ID, _ objc.SEL, _, response, done objc.ID) {
-				action := GoString(response.Send(sel("actionIdentifier")))
-				id := GoString(response.Send(sel("notification")).Send(sel("request")).Send(sel("identifier")))
-				switch action {
-				case "com.apple.UNNotificationDefaultActionIdentifier":
-					notificationPressed(driver.Event{Kind: driver.EventNotificationPress, Text: id})
-				case "com.apple.UNNotificationDismissActionIdentifier":
-				default:
-					r := &driver.NotificationResponse{ActionID: action}
-					if objc.Send[bool](response, sel("isKindOfClass:"), Class("UNTextInputNotificationResponse")) {
-						r.Text = GoString(response.Send(sel("userText")))
-					}
-					notificationPressed(driver.Event{Kind: driver.EventNotificationPress, Text: id, Data: r})
-				}
-				CallBlock(done)
-			}},
-	})).Send(sel("new"))
-})
+var (
+	notificationDelegateOnce sync.Once
+	notificationDelegateVal  objc.ID
+)
+
+func notificationDelegate() objc.ID {
+	notificationDelegateOnce.Do(func() {
+		notificationDelegateVal = func() objc.ID {
+			// UNNotificationPresentationOptions: banner, list, sound and badge, as the notification asks.
+			const present = 1<<4 | 1<<3 | 1<<1 | 1<<0
+			var protocols []*objc.Protocol
+			if p := objc.GetProtocol("UNUserNotificationCenterDelegate"); p != nil {
+				protocols = append(protocols, p)
+			}
+			return objc.ID(RegisterClass("NsgoNotificationDelegate", Class("NSObject"), protocols, []objc.MethodDef{
+				{Cmd: sel("userNotificationCenter:willPresentNotification:withCompletionHandler:"),
+					Fn: func(_ objc.ID, _ objc.SEL, _, _, done objc.ID) { CallBlock(done, present) }},
+				{Cmd: sel("userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:"),
+					Fn: func(_ objc.ID, _ objc.SEL, _, response, done objc.ID) {
+						action := GoString(response.Send(sel("actionIdentifier")))
+						id := GoString(response.Send(sel("notification")).Send(sel("request")).Send(sel("identifier")))
+						switch action {
+						case "com.apple.UNNotificationDefaultActionIdentifier":
+							notificationPressed(driver.Event{Kind: driver.EventNotificationPress, Text: id})
+						case "com.apple.UNNotificationDismissActionIdentifier":
+						default:
+							r := &driver.NotificationResponse{ActionID: action}
+							if objc.Send[bool](response, sel("isKindOfClass:"), Class("UNTextInputNotificationResponse")) {
+								r.Text = GoString(response.Send(sel("userText")))
+							}
+							notificationPressed(driver.Event{Kind: driver.EventNotificationPress, Text: id, Data: r})
+						}
+						CallBlock(done)
+					}},
+			})).Send(sel("new"))
+		}()
+	})
+	return notificationDelegateVal
+}
 
 // WatchNotifications makes NSGo the center's delegate; calling it again changes nothing. Call it as the app starts, before it finishes launching, so the press that launched it is heard; macOS calls it then only for an app that used notifications before (NotificationsUsed), so one that only sets a Dock badge never touches the center.
 func WatchNotifications() {
@@ -210,13 +239,14 @@ func ShowNotification(n driver.Notification, answer func(bool)) {
 
 // notificationCategoryID names the category of a set of actions after their hash, so notifications with the same actions share one, in this run and later ones.
 func notificationCategoryID(actions []driver.NotificationAction) string {
-	h := sha256.New()
+	var buf []byte
 	for _, a := range actions {
 		for _, s := range []string{a.ID, a.Title, strconv.FormatBool(a.Destructive), strconv.FormatBool(a.Reply), a.ReplyPlaceholder} {
-			h.Write([]byte(strconv.Quote(s)))
+			buf = strconv.AppendQuote(buf, s)
 		}
 	}
-	return "nsgo.actions." + hex.EncodeToString(h.Sum(nil))[:16]
+	sum := driver.Sum256(buf)
+	return "nsgo.actions." + hex.EncodeToString(sum[:])[:16]
 }
 
 // registerNotificationCategory adds the category id of actions to the center's, keeping those it has, which notifications earlier runs scheduled may name, and then calls then, at once when this run registered it already.

@@ -42,29 +42,39 @@ var (
 )
 
 // inputSources takes the requests of setInputSource in order.
-var inputSources = sync.OnceValue(func() chan string {
-	ch := make(chan string, 16)
-	go func() {
-		var was, set string
-		for id := range ch {
-			im := inputMethods()
-			if im == nil {
-				continue
-			}
-			if id != "" {
-				if current := im.current(); current != id && im.choose(id) {
-					was, set = current, id
+var (
+	inputSourcesOnce sync.Once
+	inputSourcesVal  chan string
+)
+
+func inputSources() chan string {
+	inputSourcesOnce.Do(func() {
+		inputSourcesVal = func() chan string {
+			ch := make(chan string, 16)
+			go func() {
+				var was, set string
+				for id := range ch {
+					im := inputMethods()
+					if im == nil {
+						continue
+					}
+					if id != "" {
+						if current := im.current(); current != id && im.choose(id) {
+							was, set = current, id
+						}
+						continue
+					}
+					if set != "" && im.current() == set {
+						im.choose(was)
+					}
+					was, set = "", ""
 				}
-				continue
-			}
-			if set != "" && im.current() == set {
-				im.choose(was)
-			}
-			was, set = "", ""
-		}
-	}()
-	return ch
-})
+			}()
+			return ch
+		}()
+	})
+	return inputSourcesVal
+}
 
 // setInputSource selects the input source id, or with none goes back to
 // the one selected before, unless the user chose another since.
@@ -129,35 +139,55 @@ func inputMethods() *inputMethod {
 }
 
 // sessionBus is the session's message bus, 0 without one.
-var sessionBus = sync.OnceValue(func() uintptr {
-	const busSession = 2
-	var err uintptr
-	bus := gBusGetSync(busSession, 0, &err)
-	if err != 0 {
-		gErrorFree(err)
-	}
-	return bus
-})
+var (
+	sessionBusOnce sync.Once
+	sessionBusVal  uintptr
+)
+
+func sessionBus() uintptr {
+	sessionBusOnce.Do(func() {
+		sessionBusVal = func() uintptr {
+			const busSession = 2
+			var err uintptr
+			bus := gBusGetSync(busSession, 0, &err)
+			if err != 0 {
+				gErrorFree(err)
+			}
+			return bus
+		}()
+	})
+	return sessionBusVal
+}
 
 // ibusBus is IBus's own bus, at the address its daemon wrote for this
 // display, 0 when it runs none.
-var ibusBus = sync.OnceValue(func() uintptr {
-	address := os.Getenv("IBUS_ADDRESS")
-	if address == "" {
-		address = ibusAddress()
-	}
-	if address == "" {
-		return 0
-	}
-	const authClient, messageBus = 1 << 0, 1 << 3
-	var err uintptr
-	bus := gDBusConnectionNewForAddressSync(cstr(address), authClient|messageBus, 0, 0, &err)
-	if err != 0 {
-		gErrorFree(err)
-		return 0
-	}
-	return bus
-})
+var (
+	ibusBusOnce sync.Once
+	ibusBusVal  uintptr
+)
+
+func ibusBus() uintptr {
+	ibusBusOnce.Do(func() {
+		ibusBusVal = func() uintptr {
+			address := os.Getenv("IBUS_ADDRESS")
+			if address == "" {
+				address = ibusAddress()
+			}
+			if address == "" {
+				return 0
+			}
+			const authClient, messageBus = 1 << 0, 1 << 3
+			var err uintptr
+			bus := gDBusConnectionNewForAddressSync(cstr(address), authClient|messageBus, 0, 0, &err)
+			if err != 0 {
+				gErrorFree(err)
+				return 0
+			}
+			return bus
+		}()
+	})
+	return ibusBusVal
+}
 
 // ibusAddress reads the address from the file IBus names after the
 // machine and the display: <machine-id>-unix-<display>, the display's

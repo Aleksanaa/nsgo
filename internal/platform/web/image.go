@@ -4,7 +4,6 @@ package web
 
 import (
 	"bytes"
-	"encoding/json"
 	"os"
 	"strconv"
 	"strings"
@@ -154,8 +153,8 @@ func (p *picture) load(s *surface, v *view, src driver.ImageSource) bool {
 	}
 	p.release()
 	if src.Offscreen != nil {
-		if ch := canvases.Load(); ch != nil {
-			if canvas, _, ok := ch.offscreenCanvas(s, src.Offscreen, v); ok && canvas.Truthy() {
+		if getOff, ok := webOffscreenCanvas.Get(); ok {
+			if canvas, _, ok := getOff(s, src.Offscreen, v); ok && canvas.Truthy() {
 				p.url, p.object = canvas.Call("toDataURL", "image/png").String(), false
 			}
 		}
@@ -214,16 +213,18 @@ var (
 // loadResourceNames reads where the app's files are. NSGO_RESOURCES, the environment variable earlier loaders set, is still read, though a large map in it exceeds what wasm_exec.js allows.
 func loadResourceNames() {
 	resourceBase = os.Getenv("NSGO_BASE")
-	if names := wasmhost.Field("resources"); names.Type() == js.TypeObject {
-		unmarshalJS(names, &resourceNames)
+	if names := wasmhost.Field("resources"); names.Type() == js.TypeObject && !names.IsNull() {
+		resourceNames = jsStringMap(names)
 		return
 	}
 	if s := os.Getenv("NSGO_RESOURCES"); s != "" {
-		json.Unmarshal([]byte(s), &resourceNames)
+		if parsed, ok := jsParseJSON(s); ok && parsed.Type() == js.TypeObject && !parsed.IsNull() {
+			resourceNames = jsStringMap(parsed)
+		}
 		return
 	}
-	if names := js.Global().Get("nsgoResources"); names.Type() == js.TypeObject {
-		unmarshalJS(names, &resourceNames)
+	if names := js.Global().Get("nsgoResources"); names.Type() == js.TypeObject && !names.IsNull() {
+		resourceNames = jsStringMap(names)
 	}
 }
 
@@ -235,8 +236,26 @@ func ReleaseConfig() string {
 	return ""
 }
 
-func unmarshalJS(v js.Value, out any) {
-	json.Unmarshal([]byte(js.Global().Get("JSON").Call("stringify", v).String()), out)
+func jsParseJSON(raw string) (val js.Value, ok bool) {
+	defer func() {
+		if recover() != nil {
+			val, ok = js.Undefined(), false
+		}
+	}()
+	return js.Global().Get("JSON").Call("parse", raw), true
+}
+
+func jsStringMap(obj js.Value) map[string]string {
+	keys := js.Global().Get("Object").Call("keys", obj)
+	n := keys.Length()
+	out := make(map[string]string, n)
+	for i := range n {
+		k := keys.Index(i).String()
+		if v := obj.Get(k); v.Type() == js.TypeString {
+			out[k] = v.String()
+		}
+	}
+	return out
 }
 
 // release stops loading and revokes the object URL the picture made.

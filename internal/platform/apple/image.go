@@ -16,9 +16,9 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
-	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
+	"github.com/nsgo-dev/nsgo/internal/platform/svgdecode"
 )
 
 var (
@@ -232,12 +232,12 @@ func decode(ctx context.Context, data []byte, r request) (decoded, error) {
 	if len(data) == 0 {
 		return decoded{}, errors.New("apple: empty image data")
 	}
-	done, err := imagedecode.Wait(ctx)
+	done, err := svgdecode.Wait(ctx)
 	if err != nil {
 		return decoded{}, err
 	}
 	defer done()
-	if imagedecode.Sniff(data) == imagedecode.SVG {
+	if svgdecode.Sniff(data) {
 		return decodeSVG(data, r)
 	}
 	cfData := cfDataCreate(0, &data[0], len(data))
@@ -324,29 +324,84 @@ func LoadStillImage(ctx context.Context, src driver.ImageSource) (uintptr, CGSiz
 // resize mode enlarges the raster; at its own size for the screen before
 // layout. Its size is the document's, in points.
 func decodeSVG(data []byte, r request) (decoded, error) {
-	opts := imagedecode.Options{Layout: imagedecode.RGBA, Scale: float32(max(r.ratio, 1))}
+	cover := 0
 	if r.view.Width > 0 && r.view.Height > 0 && r.mode != driver.Center {
-		opts.Cover = int(math.Ceil(max(r.view.Width, r.view.Height) * max(r.ratio, 1)))
+		cover = int(math.Ceil(max(r.view.Width, r.view.Height) * max(r.ratio, 1)))
 	}
-	img, err := imagedecode.Decode(data, opts)
+	pix, w, h, size, err := svgdecode.Decode(data, cover, float32(max(r.ratio, 1)))
 	if err != nil {
 		return decoded{}, err
 	}
-	cg := rgbaImage(img.Frames[0].Pix, img.Width, img.Height)
+	cg := rgbaImage(pix, w, h)
 	if cg == 0 {
 		return decoded{}, errors.New("apple: cannot make the SVG's image")
 	}
 	// Points per pixel of the raster: the contents scale that shows it at
 	// the document's size.
-	scale := float64(img.Width) / max(float64(img.Size.Width), 1)
+	scale := float64(w) / max(float64(size.Width), 1)
 	if r.blur > 0 {
 		if out := blur(cg, r.blur*scale); out != 0 {
 			Release(cg)
 			cg = out
 		}
 	}
-	return decoded{image: cg, width: math.Round(float64(img.Size.Width)), height: math.Round(float64(img.Size.Height)),
-		scale: scale, points: img.Size}, nil
+	return decoded{image: cg, width: math.Round(float64(size.Width)), height: math.Round(float64(size.Height)),
+		scale: scale, points: size}, nil
+}
+
+// StillRGBA is a single decoded premultiplied RGBA bitmap for macOS cursors and
+// menu icons, decoded with CoreGraphics for raster images and svgdecode for SVG.
+type StillRGBA struct {
+	Pix    []byte
+	Width  int
+	Height int
+	Size   driver.Size
+	IsSVG  bool
+}
+
+// DecodeStillRGBA decodes data into a premultiplied sRGB RGBA bitmap, using
+// svgdecode for SVG and CoreGraphics for raster formats.
+func DecodeStillRGBA(data []byte, cover int, scale float32) (*StillRGBA, error) {
+	if len(data) == 0 {
+		return nil, errors.New("apple: empty image data")
+	}
+	if svgdecode.Sniff(data) {
+		pix, w, h, size, err := svgdecode.Decode(data, cover, scale)
+		if err != nil {
+			return nil, err
+		}
+		return &StillRGBA{Pix: pix, Width: w, Height: h, Size: size, IsSVG: true}, nil
+	}
+	r := request{scale: 1, ratio: 1, still: true}
+	d, err := decode(context.Background(), data, r)
+	if err != nil {
+		return nil, err
+	}
+	if d.image == 0 {
+		return nil, errors.New("apple: cannot decode the image")
+	}
+	defer Release(d.image)
+	w, h := int(cgImageGetWidth(d.image)), int(cgImageGetHeight(d.image))
+	if w <= 0 || h <= 0 {
+		return nil, errors.New("apple: image has no pixels")
+	}
+	bitmapsLoaded.Do(loadBitmaps)
+	const premultipliedLast = 1
+	ctx := cgBitmapContextCreate(0, uintptr(w), uintptr(h), 8, uintptr(w*4), srgb, premultipliedLast)
+	if ctx == 0 {
+		return nil, errors.New("apple: cannot allocate RGBA bitmap")
+	}
+	defer Release(ctx)
+	cgContextDrawImage(ctx, Rect(0, 0, float64(w), float64(h)), d.image)
+	ptr := cgBitmapContextGetData(ctx)
+	pix := make([]byte, w*h*4)
+	copy(pix, unsafe.Slice((*byte)(*(*unsafe.Pointer)(unsafe.Pointer(&ptr))), w*h*4))
+	return &StillRGBA{
+		Pix:    pix,
+		Width:  w,
+		Height: h,
+		Size:   driver.Size{Width: driver.Points(w), Height: driver.Points(h)},
+	}, nil
 }
 
 // RGBAImage returns a CGImage of a copy of pix, premultiplied RGBA rows of w
@@ -410,8 +465,16 @@ func imageSize(data []byte) (driver.Size, error) {
 	if len(data) == 0 {
 		return driver.Size{}, errors.New("apple: empty image data")
 	}
-	if imagedecode.Sniff(data) == imagedecode.SVG {
-		return imagedecode.Size(data)
+	if svgdecode.Sniff(data) {
+		return svgdecode.Size(data)
+	}
+	return cgImageSize(data)
+}
+
+// cgImageSize returns the pixel dimensions of raster image bytes via ImageIO.
+func cgImageSize(data []byte) (driver.Size, error) {
+	if len(data) == 0 {
+		return driver.Size{}, errors.New("apple: empty image data")
 	}
 	cfData := cfDataCreate(0, &data[0], len(data))
 	defer Release(cfData)

@@ -39,6 +39,7 @@ type licensePackage struct {
 	DepOnly, Standard     bool
 	Module                *licenseModule
 	Imports               []string
+	GoFiles               []string
 	EmbedFiles            []string
 	Error                 *struct{ Err string }
 }
@@ -212,7 +213,7 @@ func (p *project) collectLicenseNoticesWith(ctx context.Context, target string, 
 
 // listLicensePackages runs go list -deps with goCmd in dir using fullEnv, tags, flags and overlay over pkgs, returning the decoded packages.
 func listLicensePackages(ctx context.Context, goCmd, dir string, fullEnv, tags, flags []string, overlay string, pkgs []string) ([]licensePackage, error) {
-	args := append([]string{"list", "-deps", "-json=ImportPath,Dir,Root,DepOnly,Standard,Module,Imports,EmbedFiles,Error"}, flags...)
+	args := append([]string{"list", "-deps", "-json=ImportPath,Dir,Root,DepOnly,Standard,Module,Imports,GoFiles,EmbedFiles,Error"}, flags...)
 	args = append(args, tagsArgs(tags)...)
 	if overlay != "" {
 		args = append(args, "-overlay", overlay)

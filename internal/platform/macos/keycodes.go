@@ -15,28 +15,50 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 )
 
-var keyboardLayout = sync.OnceValue(func() (layout struct {
+var (
+	keyboardLayoutOnce sync.Once
+	keyboardLayoutVal  struct {
+		current   func() uintptr
+		bytes     func(uintptr) uintptr
+		translate func(uintptr, uint16, uint16, uint32, uint32, uint32, *uint32, int, *int, *uint16) int32
+		typeOf    func() uint8
+		property  uintptr
+	}
+)
+
+func keyboardLayout() struct {
 	current   func() uintptr
 	bytes     func(uintptr) uintptr
 	translate func(uintptr, uint16, uint16, uint32, uint32, uint32, *uint32, int, *int, *uint16) int32
 	typeOf    func() uint8
 	property  uintptr
-}) {
-	carbon, err := purego.Dlopen(carbonPath, purego.RTLD_NOW|purego.RTLD_GLOBAL)
-	if err != nil {
-		panic(err)
-	}
-	cf, err := purego.Dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-	if err != nil {
-		panic(err)
-	}
-	purego.RegisterLibFunc(&layout.current, carbon, "TISCopyCurrentKeyboardLayoutInputSource")
-	purego.RegisterLibFunc(&layout.translate, carbon, "UCKeyTranslate")
-	purego.RegisterLibFunc(&layout.typeOf, carbon, "LMGetKbdType")
-	purego.RegisterLibFunc(&layout.bytes, cf, "CFDataGetBytePtr")
-	layout.property = uintptr(apple.Global(carbonPath, "kTISPropertyUnicodeKeyLayoutData"))
-	return layout
-})
+} {
+	keyboardLayoutOnce.Do(func() {
+		keyboardLayoutVal = func() (layout struct {
+			current   func() uintptr
+			bytes     func(uintptr) uintptr
+			translate func(uintptr, uint16, uint16, uint32, uint32, uint32, *uint32, int, *int, *uint16) int32
+			typeOf    func() uint8
+			property  uintptr
+		}) {
+			carbon, err := purego.Dlopen(carbonPath, purego.RTLD_NOW|purego.RTLD_GLOBAL)
+			if err != nil {
+				panic(err)
+			}
+			cf, err := purego.Dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+			if err != nil {
+				panic(err)
+			}
+			purego.RegisterLibFunc(&layout.current, carbon, "TISCopyCurrentKeyboardLayoutInputSource")
+			purego.RegisterLibFunc(&layout.translate, carbon, "UCKeyTranslate")
+			purego.RegisterLibFunc(&layout.typeOf, carbon, "LMGetKbdType")
+			purego.RegisterLibFunc(&layout.bytes, cf, "CFDataGetBytePtr")
+			layout.property = uintptr(apple.Global(carbonPath, "kTISPropertyUnicodeKeyLayoutData"))
+			return layout
+		}()
+	})
+	return keyboardLayoutVal
+}
 
 // keyboardCodeNames translates physical keys in the current keyboard layout.
 func (s *surface) keyboardCodeNames() map[string]string {

@@ -25,13 +25,10 @@ type shaderOps struct {
 }
 
 type canvasOps struct {
-	setDrawing       func(*surface, *view, *driver.Drawing)
-	paint            func(*surface, *view)
-	changedCanvases  func(*surface)
-	refreshScale     func(*surface, js.Value)
-	offscreenCanvas  func(*surface, *driver.OffscreenCanvas, *view) (js.Value, float64, bool)
-	releaseOffscreen func(*surface, uint64)
-	renderDrawing    func(*surface, uint32, *driver.RenderDrawingRequest)
+	setDrawing      func(*surface, *view, *driver.Drawing)
+	paint           func(*surface, *view)
+	changedCanvases func(*surface)
+	refreshScale    func(*surface, js.Value)
 }
 
 type videoOps struct {
@@ -114,13 +111,10 @@ func (*surface) EnableCanvas() {
 		return
 	}
 	canvases.Store(&canvasOps{
-		setDrawing:       (*surface).setDrawing,
-		paint:            (*surface).paint,
-		changedCanvases:  (*surface).changedCanvases,
-		refreshScale:     (*surface).refreshCanvasScale,
-		offscreenCanvas:  (*surface).offscreenCanvas,
-		releaseOffscreen: (*surface).releaseOffscreen,
-		renderDrawing:    (*surface).renderDrawing,
+		setDrawing:      (*surface).setDrawing,
+		paint:           (*surface).paint,
+		changedCanvases: (*surface).changedCanvases,
+		refreshScale:    (*surface).refreshCanvasScale,
 	})
 }
 

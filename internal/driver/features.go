@@ -28,6 +28,70 @@ type CanvasShaderEnabler interface {
 	EnableCanvasShaders()
 }
 
+// CanvasImageEnabler is implemented by backends whose canvas image drawing
+// (DrawImage, DrawAtlas, KeepImage, SetImageCacheLimit) links on demand.
+type CanvasImageEnabler interface {
+	EnableCanvasImages()
+}
+
+// CanvasVerticesEnabler is implemented by backends whose canvas triangle-mesh
+// rasterization (DrawVertices / canvasmesh) links on demand.
+type CanvasVerticesEnabler interface {
+	EnableCanvasVertices()
+}
+
+// RenderDrawingEnabler is implemented by backends whose offscreen drawing
+// capture (ItemRenderDrawing) links on demand.
+type RenderDrawingEnabler interface {
+	EnableRenderDrawing()
+}
+
+// OffscreenEnabler is implemented by backends whose offscreen canvas targets
+// (ItemReleaseOffscreen) link on demand.
+type OffscreenEnabler interface {
+	EnableOffscreen()
+}
+
+var (
+	canvasImagesHook   atomic.Pointer[func(any)]
+	canvasVerticesHook atomic.Pointer[func(any)]
+)
+
+var (
+	enableCanvasImagesFn = func(p any) {
+		if e, ok := p.(CanvasImageEnabler); ok {
+			e.EnableCanvasImages()
+		}
+	}
+	enableCanvasVerticesFn = func(p any) {
+		if e, ok := p.(CanvasVerticesEnabler); ok {
+			e.EnableCanvasVertices()
+		}
+	}
+)
+
+// MarkCanvasImagesUsed records that a reachable drawing or shader uses images,
+// allowing MaybeEnableCanvasImages to enable canvas image decoding on demand.
+func MarkCanvasImagesUsed() {
+	canvasImagesHook.CompareAndSwap(nil, &enableCanvasImagesFn)
+}
+
+// MaybeEnableCanvasImages enables canvas image decoding on p if any reachable
+// Drawing call has added an image.
+func MaybeEnableCanvasImages(p any) {
+	if fn := canvasImagesHook.Load(); fn != nil {
+		(*fn)(p)
+	}
+}
+
+// MaybeEnableCanvasVertices enables canvas triangle-mesh rasterization on p if
+// any reachable Drawing call has recorded DrawVertices.
+func MaybeEnableCanvasVertices(p any) {
+	if fn := canvasVerticesHook.Load(); fn != nil {
+		(*fn)(p)
+	}
+}
+
 // VideoEnabler is implemented by backends whose video player links on demand.
 type VideoEnabler interface {
 	EnableVideo()
@@ -117,6 +181,86 @@ type ImageSizeEnabler interface {
 // MenuIconEnabler is implemented by backends whose menu items' icons (MenuEntry.Icon) decode through code that links on demand.
 type MenuIconEnabler interface {
 	EnableMenuIcons()
+}
+
+// DownloadEnabler is implemented by backends whose background download host links on demand.
+type DownloadEnabler interface {
+	EnableDownloads()
+}
+
+// PurchaseEnabler is implemented by backends whose in-app purchase handling (ItemPurchase) links on demand.
+type PurchaseEnabler interface {
+	EnablePurchases()
+}
+
+// NowPlayingEnabler is implemented by backends whose Now Playing media controls (ItemNowPlaying) link on demand.
+type NowPlayingEnabler interface {
+	EnableNowPlaying()
+}
+
+// NotificationEnabler is implemented by backends whose notifications, badges and task progress link on demand.
+type NotificationEnabler interface {
+	EnableNotifications()
+}
+
+// BiometricEnabler is implemented by backends whose biometric authentication links on demand.
+type BiometricEnabler interface {
+	EnableBiometric()
+}
+
+// SpeakEnabler is implemented by backends whose text-to-speech (ItemSpeak) links on demand.
+type SpeakEnabler interface {
+	EnableSpeak()
+}
+
+// DiscoveryEnabler is implemented by backends whose local network service discovery (ItemDiscovery) links on demand.
+type DiscoveryEnabler interface {
+	EnableDiscovery()
+}
+
+// AppleSignInEnabler is implemented by backends whose Sign in with Apple handling links on demand.
+type AppleSignInEnabler interface {
+	EnableAppleSignIn()
+}
+
+// CaptureEnabler is implemented by backends whose view/window screenshot capture (ItemCapture) links on demand.
+type CaptureEnabler interface {
+	EnableCapture()
+}
+
+// QuickLookEnabler is implemented by backends whose QuickLook and Look Up panels link on demand.
+type QuickLookEnabler interface {
+	EnableQuickLook()
+}
+
+// FilePickerEnabler is implemented by backends whose file/image/directory pickers, save dialogs, file operations, sharing and screen color picker link on demand.
+type FilePickerEnabler interface {
+	EnableFilePickers()
+}
+
+// PointerLockEnabler is implemented by backends whose pointer lock (ItemPointerLock) links on demand.
+type PointerLockEnabler interface {
+	EnablePointerLock()
+}
+
+// ReviewEnabler is implemented by backends whose in-app review prompts (ItemRequestReview) link on demand.
+type ReviewEnabler interface {
+	EnableReview()
+}
+
+// DiskSpaceEnabler is implemented by backends whose disk space queries (ItemDiskSpace) link on demand.
+type DiskSpaceEnabler interface {
+	EnableDiskSpace()
+}
+
+// AwakeEnabler is implemented by backends whose power/sleep assertions (ItemKeepAwake/ItemReleaseAwake) link on demand.
+type AwakeEnabler interface {
+	EnableAwake()
+}
+
+// CustomCursorEnabler is implemented by backends whose custom image cursors (Style.CursorImage) link on demand.
+type CustomCursorEnabler interface {
+	EnableCustomCursors()
 }
 
 // GPUSubmitter is implemented by backends that run a GPU view's frames off the commit. Core connects it when an app mounts a GPU view, so the frame path links only then.

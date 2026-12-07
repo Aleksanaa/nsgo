@@ -22,15 +22,9 @@ type shaderOps struct {
 }
 
 type canvasOps struct {
-	changedCanvases  func(*window)
-	draw             func(*painter, *view, float32, float32)
-	drawOffscreen    func(*painter, *view, *imageSlot, rectF)
-	keepImage        func(*window, string)
-	releaseImage     func(*window, string)
-	releaseOffscreen func(*window, uint64)
-	renderDrawing    func(*window, uint32, *driver.RenderDrawingRequest)
-	releaseView      func(*view)
-	closeWindow      func(*window)
+	changedCanvases func(*window)
+	draw            func(*painter, *view, float32, float32)
+	releaseView     func(*view)
 }
 
 type videoOps struct {
@@ -151,17 +145,11 @@ func (*window) EnableCanvas() {
 		return
 	}
 	canvases.Store(&canvasOps{
-		changedCanvases:  (*window).changedCanvases,
-		draw:             (*painter).canvas,
-		drawOffscreen:    (*painter).drawOffscreenImage,
-		keepImage:        (*window).keepCanvasImage,
-		releaseImage:     (*window).releaseCanvasImage,
-		releaseOffscreen: (*window).releaseOffscreen,
-		renderDrawing:    (*window).renderDrawing,
+		changedCanvases: (*window).changedCanvases,
+		draw:            (*painter).canvas,
 		releaseView: func(v *view) {
 			v.canvasCache.release()
 		},
-		closeWindow: (*window).closeCanvasImages,
 	})
 }
 

@@ -987,7 +987,7 @@ func newTree(root *Scope, text driver.TextEngine, id uint32) *Tree {
 	})
 	// Prepared texts belong to this tree even when its platform will receive no final commit, as when an embedded engine stops.
 	root.addCleanup(func() { t.discard(t.view) })
-	if root.rt.dev != nil {
+	if devtools.Available && root.rt.dev != nil {
 		// An app that opens windows has a first tree of its own that shows no view (RootOptions.Windows): DevTools pages leave it out, while the automation's agent follows it for the app's alerts and main menu.
 		t.devSurface = &devSurface{t}
 		devtools.Register(t.devSurface, t.listed())
@@ -1008,19 +1008,21 @@ func (t *Tree) Mount(app func(cx *Scope) Node) {
 		}
 	}
 	t.within(t.root, func() {
-		if fn := devtools.MountOverlay; fn != nil && t.root.rt.post != nil && t.listed() && t.highlights == nil {
-			if t.devSurface == nil {
-				t.devSurface = &devSurface{t}
-			}
-			if raw, mounted, cleanup := fn(t.devSurface); raw != nil {
-				if n, ok := raw.(Node); ok {
-					t.mount(t.root, t.view, n)
+		if devtools.Available {
+			if fn := devtools.MountOverlay; fn != nil && t.root.rt.post != nil && t.listed() && t.highlights == nil {
+				if t.devSurface == nil {
+					t.devSurface = &devSurface{t}
 				}
-				if mounted != nil {
-					mounted()
-				}
-				if cleanup != nil {
-					t.root.addCleanup(cleanup)
+				if raw, mounted, cleanup := fn(t.devSurface); raw != nil {
+					if n, ok := raw.(Node); ok {
+						t.mount(t.root, t.view, n)
+					}
+					if mounted != nil {
+						mounted()
+					}
+					if cleanup != nil {
+						t.root.addCleanup(cleanup)
+					}
 				}
 			}
 		}
@@ -1521,7 +1523,7 @@ func (t *Tree) mount(cx *Scope, parent *node, el Node) {
 		el.mount(t, t.newRegion(parent, cx), cx)
 	default:
 		child := cx.Child()
-		if t.rt.dev != nil {
+		if devtools.Available && t.rt.dev != nil {
 			t.rt.dev.component(child, el)
 		}
 		t.within(child, func() { t.mount(child, parent, el.Render(child)) })
@@ -2722,8 +2724,10 @@ func (t *Tree) mountCatch(cx *Scope, parent *node, c Catch) {
 
 // Dispatch handles a platform event.
 func (t *Tree) Dispatch(ev driver.Event) {
-	if f := t.follower; f != nil {
-		f.Event(ev)
+	if devtools.Available {
+		if f := t.follower; f != nil {
+			f.Event(ev)
+		}
 	}
 	if ev.Kind >= driver.EventWindowClose && t.surfaceEvent(ev) {
 		return
@@ -2977,7 +2981,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 				break
 			}
 		}
-		if t.record != nil && h.press != nil {
+		if devtools.Available && t.record != nil && h.press != nil {
 			t.devFlushScrolls()
 			t.devRecordPress(n)
 		}
@@ -3054,7 +3058,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		if in == nil {
 			return
 		}
-		if t.record != nil && ev.Text != in.value {
+		if devtools.Available && t.record != nil && ev.Text != in.value {
 			t.devFlushScrolls()
 			t.devRecordEdit(n, in.value, ev.Text)
 		}
@@ -3101,7 +3105,10 @@ func (t *Tree) Dispatch(ev driver.Event) {
 					}
 				}
 			}
-			md, htmlOut := t.formatTextSelection(n, ev.Text, ev.Ranges)
+			var md, htmlOut string
+			if selectionFormatEnabled {
+				md, htmlOut = t.formatTextSelection(n, ev.Text, ev.Ranges)
+			}
 			var box, focus Bounds
 			if geometry := ev.SelectionGeometry; geometry != nil {
 				box, focus = geometry.Range, geometry.Focus
@@ -3178,7 +3185,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 			t.within(n.owner, func() { fn(cmd) })
 		}
 	case driver.EventPan:
-		if t.devDrawn != nil {
+		if devtools.Available && t.devDrawn != nil {
 			t.devDrawnGesture(ev)
 		}
 		if ev.Phase == GestureBegan {
@@ -3193,7 +3200,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 			})
 		}
 	case driver.EventPinch, driver.EventRotation:
-		if t.devDrawn != nil {
+		if devtools.Available && t.devDrawn != nil {
 			t.devDrawnGesture(ev)
 		}
 		fn := h.pinch
@@ -3250,18 +3257,18 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		}
 	case driver.EventScrollDragStart, driver.EventScrollDragEnd, driver.EventMomentumStart, driver.EventMomentumEnd,
 		driver.EventScrollEnd, driver.EventRefresh:
-		if t.record != nil && ev.Kind == driver.EventScrollEnd {
+		if devtools.Available && t.record != nil && ev.Kind == driver.EventScrollEnd {
 			t.devFlushScrolls()
 		}
 		if n.scroll != nil {
 			t.scrolled(n, ev)
-			if t.devDrawn != nil && ev.Kind == driver.EventScrollEnd {
+			if devtools.Available && t.devDrawn != nil && ev.Kind == driver.EventScrollEnd {
 				t.devDrawnScrollEnd(n)
 			}
 			t.dispatchScroll(n, ev)
 		}
 	case driver.EventScroll:
-		if t.record != nil && n.scroll != nil {
+		if devtools.Available && t.record != nil && n.scroll != nil {
 			t.devRecordScroll(n, ev.Point)
 		}
 		if n.scroll != nil {
@@ -3269,7 +3276,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 			if ev.Value > 0 {
 				n.scroll.zoom = ev.Value
 			}
-			if t.devDrawn != nil {
+			if devtools.Available && t.devDrawn != nil {
 				t.devDrawnScroll(n, ev.Point)
 			}
 			t.followAnchoredOverlays()
@@ -3332,8 +3339,10 @@ func (t *Tree) HitTest(p Point) NodeID {
 
 // KeyDown dispatches EventKeyDown ev to its view's OnKeyDown, as Dispatch does, and reports whether the handler consumed the key, for the platform that waits to know whether the keymap and the view still take it (Engine.DispatchKeyDown).
 func (t *Tree) KeyDown(ev driver.Event) bool {
-	if f := t.follower; f != nil {
-		f.Event(ev)
+	if devtools.Available {
+		if f := t.follower; f != nil {
+			f.Event(ev)
+		}
 	}
 	return t.keyDown(ev)
 }

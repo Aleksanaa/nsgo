@@ -23,16 +23,10 @@ type shaderOps struct {
 }
 
 type canvasOps struct {
-	setCanvas        func(*window, *view, *driver.Drawing)
-	changedCanvases  func(*window)
-	snapshotCanvas   func(*window, *view, uintptr, float64, float64)
-	showOffscreen    func(*window, *view, *imageSlot, driver.ImageSource)
-	keepImage        func(*window, string)
-	releaseImage     func(*window, string)
-	releaseOffscreen func(*window, uint64)
-	renderDrawing    func(*window, uint32, *driver.RenderDrawingRequest)
-	releaseView      func(*view)
-	closeWindow      func(*window)
+	setCanvas       func(*window, *view, *driver.Drawing)
+	changedCanvases func(*window)
+	snapshotCanvas  func(*window, *view, uintptr, float64, float64)
+	releaseView     func(*view)
 }
 
 type videoOps struct {
@@ -115,19 +109,13 @@ func (*window) EnableCanvas() {
 			w.setCanvas(v, d)
 			w.setCanvasParts(v, d.Nodes)
 		},
-		changedCanvases:  (*window).changedCanvases,
-		snapshotCanvas:   (*window).snapshotCanvas,
-		showOffscreen:    (*window).showOffscreen,
-		keepImage:        (*window).keepCanvasImage,
-		releaseImage:     (*window).releaseCanvasImage,
-		releaseOffscreen: (*window).releaseOffscreen,
-		renderDrawing:    (*window).renderDrawing,
+		changedCanvases: (*window).changedCanvases,
+		snapshotCanvas:  (*window).snapshotCanvas,
 		releaseView: func(v *view) {
 			v.releaseCanvasParts()
 			v.canvas.raster.release()
 			v.canvas.raster = nil
 		},
-		closeWindow: (*window).closeCanvasImages,
 	})
 }
 

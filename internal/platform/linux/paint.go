@@ -324,7 +324,9 @@ func (w *window) snapshotContent(v *view, s *driver.ViewStyle, snap uintptr) {
 	switch {
 	case width <= 0 || height <= 0:
 	case v.kind == driver.KindImage && (v.source.pic != nil || v.placeholder.pic != nil):
-		w.snapshotImage(v, s.TintColor, snap, width, height)
+		if snapImg, ok := linuxImageSnapshot.Get(); ok {
+			snapImg(w, v, s.TintColor, snap, width, height)
+		}
 	case v.kind == driver.KindCanvas && v.drawing != nil:
 		if ch := canvases.Load(); ch != nil {
 			ch.snapshotCanvas(w, v, snap, width, height)

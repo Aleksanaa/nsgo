@@ -56,7 +56,7 @@ func (t *Tree) queuePeerParent(p *node) {
 }
 
 func (t *Tree) updatePeerStyles() {
-	if len(t.peerParents) == 0 {
+	if !tailwindEnabled || len(t.peerParents) == 0 {
 		return
 	}
 	t.refreshingPeers = true

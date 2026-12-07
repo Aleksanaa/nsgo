@@ -63,7 +63,7 @@ func dmgBackground(ctx context.Context, p *project, work string) (*dmgPicture, e
 	for _, scale := range []int{1, 2} {
 		path := filepath.Join(work, fmt.Sprintf("background-%dx.png", scale))
 		var b bytes.Buffer
-		if err := png.Encode(&b, arrowBackground(l, scale)); err != nil {
+		if err := bestPNGEncoder.Encode(&b, arrowBackground(l, scale)); err != nil {
 			return nil, err
 		}
 		if err := os.WriteFile(path, b.Bytes(), 0o644); err != nil {

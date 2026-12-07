@@ -74,6 +74,9 @@ func (cx *Scope) Download(req DownloadRequest, destination string, opts Download
 			return "", errors.New("invalid download header")
 		}
 	}
+	if t := cx.tree(); t != nil {
+		enableService(t, driver.DownloadEnabler.EnableDownloads)
+	}
 	task := DownloadTask(fmt.Sprintf("%016x%016x", rand.Uint64(), rand.Uint64()))
 	if err := driver.SendDownload(driver.DownloadCommand{
 		Op: "start", ID: string(task), URL: u.String(), Path: filepath.Clean(destination),
@@ -89,6 +92,9 @@ func (cx *Scope) OnDownloadUpdate(fn func(DownloadProgress)) {
 	owner := cx.current()
 	if accessOf(owner) != nil {
 		return
+	}
+	if t := owner.tree(); t != nil {
+		enableService(t, driver.DownloadEnabler.EnableDownloads)
 	}
 	last := make(map[DownloadTask]DownloadProgress)
 	stop := driver.HearDownloads(func(report driver.DownloadProgress) {

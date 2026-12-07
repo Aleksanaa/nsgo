@@ -78,39 +78,49 @@ var (
 )
 
 // loadEGLHeadless binds the EGL functions a headless device makes its context with, through libepoxy, once.
-var loadEGLHeadless = sync.OnceValue(func() bool {
-	if !loadGPUFuncs() {
-		return false
-	}
-	epoxy, err := purego.Dlopen("libepoxy.so.0", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-	if err != nil {
-		return false
-	}
-	ok := true
-	// libepoxy's GL and EGL functions are pointer variables it resolves on the first call.
-	pointer := func(out any, name string, required bool) {
-		addr, err := purego.Dlsym(epoxy, "epoxy_"+name)
-		if err != nil || *(*uintptr)(cPointer(addr)) == 0 {
-			ok = ok && !required
-			return
-		}
-		purego.RegisterFunc(out, *(*uintptr)(cPointer(addr)))
-	}
-	pointer(&eglGetPlatformDisplayEXT, "eglGetPlatformDisplayEXT", false)
-	pointer(&eglGetDisplay, "eglGetDisplay", true)
-	pointer(&eglInitialize, "eglInitialize", true)
-	pointer(&eglBindAPI, "eglBindAPI", true)
-	pointer(&eglChooseConfig, "eglChooseConfig", true)
-	pointer(&eglCreateContext, "eglCreateContext", true)
-	pointer(&eglCreatePbufferSurface, "eglCreatePbufferSurface", true)
-	pointer(&eglMakeCurrent, "eglMakeCurrent", true)
-	pointer(&eglDestroyContext, "eglDestroyContext", true)
-	pointer(&eglDestroySurface, "eglDestroySurface", true)
-	pointer(&eglHeadlessError, "eglGetError", true)
-	pointer(&glGetString, "glGetString", true)
-	pointer(&glFinish, "glFinish", true)
-	return ok
-})
+var (
+	loadEGLHeadlessOnce sync.Once
+	loadEGLHeadlessVal  bool
+)
+
+func loadEGLHeadless() bool {
+	loadEGLHeadlessOnce.Do(func() {
+		loadEGLHeadlessVal = func() bool {
+			if !loadGPUFuncs() {
+				return false
+			}
+			epoxy, err := purego.Dlopen("libepoxy.so.0", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+			if err != nil {
+				return false
+			}
+			ok := true
+			// libepoxy's GL and EGL functions are pointer variables it resolves on the first call.
+			pointer := func(out any, name string, required bool) {
+				addr, err := purego.Dlsym(epoxy, "epoxy_"+name)
+				if err != nil || *(*uintptr)(cPointer(addr)) == 0 {
+					ok = ok && !required
+					return
+				}
+				purego.RegisterFunc(out, *(*uintptr)(cPointer(addr)))
+			}
+			pointer(&eglGetPlatformDisplayEXT, "eglGetPlatformDisplayEXT", false)
+			pointer(&eglGetDisplay, "eglGetDisplay", true)
+			pointer(&eglInitialize, "eglInitialize", true)
+			pointer(&eglBindAPI, "eglBindAPI", true)
+			pointer(&eglChooseConfig, "eglChooseConfig", true)
+			pointer(&eglCreateContext, "eglCreateContext", true)
+			pointer(&eglCreatePbufferSurface, "eglCreatePbufferSurface", true)
+			pointer(&eglMakeCurrent, "eglMakeCurrent", true)
+			pointer(&eglDestroyContext, "eglDestroyContext", true)
+			pointer(&eglDestroySurface, "eglDestroySurface", true)
+			pointer(&eglHeadlessError, "eglGetError", true)
+			pointer(&glGetString, "glGetString", true)
+			pointer(&glFinish, "glFinish", true)
+			return ok
+		}()
+	})
+	return loadEGLHeadlessVal
+}
 
 // softwareRenderers are what GL_RENDERER names a rasterizer on the CPU by, which is no hardware GPU.
 var softwareRenderers = []string{"llvmpipe", "softpipe", "swrast", "software rasterizer", "swiftshader"}

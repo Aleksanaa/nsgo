@@ -44,12 +44,22 @@ type richEditTimerEntry struct {
 }
 
 // richEditAvailable reports whether this process can host 64-bit windowless RichEdit via msftedit.dll's CreateTextServices. On 32-bit x86, ITextHost and ITextServices use __thiscall (this in ECX), so 32-bit falls back cleanly.
-var richEditAvailable = sync.OnceValue(func() bool {
-	if unsafe.Sizeof(uintptr(0)) != 8 {
-		return false
-	}
-	return createTextServicesProc.Find() == nil
-})
+var (
+	richEditAvailableOnce sync.Once
+	richEditAvailableVal  bool
+)
+
+func richEditAvailable() bool {
+	richEditAvailableOnce.Do(func() {
+		richEditAvailableVal = func() bool {
+			if unsafe.Sizeof(uintptr(0)) != 8 {
+				return false
+			}
+			return createTextServicesProc.Find() == nil
+		}()
+	})
+	return richEditAvailableVal
+}
 
 // richEditHost implements ITextHost and ITextHost2 for one textInput. Its first field MUST be vtbl so its address is a valid COM interface pointer.
 type richEditHost struct {

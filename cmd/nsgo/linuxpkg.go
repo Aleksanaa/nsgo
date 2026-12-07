@@ -424,7 +424,7 @@ func archPackage(p *project, files []linuxPackageEntry, arch string) ([]byte, er
 // archMtree writes ALPM-MTREEv2 (https://man.archlinux.org/man/ALPM-MTREEv2.5.en), gzip-compressed as pacman expects. It describes the metadata and payload, excluding itself, with the same timestamp as their tar headers.
 func archMtree(entries []linuxPackageEntry, now time.Time) ([]byte, error) {
 	var buf bytes.Buffer
-	gz := gzip.NewWriter(&buf)
+	gz, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
 	if _, err := fmt.Fprintln(gz, "#mtree"); err != nil {
 		return nil, err
 	}

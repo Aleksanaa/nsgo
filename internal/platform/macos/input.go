@@ -96,9 +96,19 @@ var (
 // nsNotFound is NSNotFound: no range to replace or no marked range.
 const nsNotFound = uint(1<<63 - 1)
 
-var boundsDidChangeNote = sync.OnceValue(func() objc.ID {
-	return apple.Global("/System/Library/Frameworks/AppKit.framework/AppKit", "NSViewBoundsDidChangeNotification")
-})
+var (
+	boundsDidChangeNoteOnce sync.Once
+	boundsDidChangeNoteVal  objc.ID
+)
+
+func boundsDidChangeNote() objc.ID {
+	boundsDidChangeNoteOnce.Do(func() {
+		boundsDidChangeNoteVal = func() objc.ID {
+			return apple.Global("/System/Library/Frameworks/AppKit.framework/AppKit", "NSViewBoundsDidChangeNotification")
+		}()
+	})
+	return boundsDidChangeNoteVal
+}
 
 // registerInput registers the field and text view classes.
 func registerInput() {
@@ -829,72 +839,82 @@ func (in *input) shouldChange(tv objc.ID, r apple.NSRange, repl objc.ID) bool {
 // textCommandSelectors maps macOS NSResponder text-editing selectors to their
 // canonical selector names for inputs that handle text commands themselves
 // (InputConfig.ReportTextCommands, such as base/richeditor's hidden sink).
-var textCommandSelectors = sync.OnceValue(func() map[objc.SEL]string {
-	names := []string{
-		"moveForward:",
-		"moveBackward:",
-		"moveRight:",
-		"moveLeft:",
-		"moveForwardAndModifySelection:",
-		"moveBackwardAndModifySelection:",
-		"moveRightAndModifySelection:",
-		"moveLeftAndModifySelection:",
-		"moveUp:",
-		"moveDown:",
-		"moveUpAndModifySelection:",
-		"moveDownAndModifySelection:",
-		"moveWordForward:",
-		"moveWordBackward:",
-		"moveWordRight:",
-		"moveWordLeft:",
-		"moveWordForwardAndModifySelection:",
-		"moveWordBackwardAndModifySelection:",
-		"moveWordRightAndModifySelection:",
-		"moveWordLeftAndModifySelection:",
-		"moveToBeginningOfParagraph:",
-		"moveToEndOfParagraph:",
-		"moveToBeginningOfParagraphAndModifySelection:",
-		"moveToEndOfParagraphAndModifySelection:",
-		"moveToBeginningOfLine:",
-		"moveToEndOfLine:",
-		"moveToLeftEndOfLine:",
-		"moveToRightEndOfLine:",
-		"moveToBeginningOfLineAndModifySelection:",
-		"moveToEndOfLineAndModifySelection:",
-		"moveToLeftEndOfLineAndModifySelection:",
-		"moveToRightEndOfLineAndModifySelection:",
-		"moveToBeginningOfDocument:",
-		"moveToEndOfDocument:",
-		"moveToBeginningOfDocumentAndModifySelection:",
-		"moveToEndOfDocumentAndModifySelection:",
-		"pageUp:",
-		"pageDown:",
-		"scrollPageUp:",
-		"scrollPageDown:",
-		"pageUpAndModifySelection:",
-		"pageDownAndModifySelection:",
-		"deleteBackward:",
-		"deleteBackwardByDecomposingPreviousCharacter:",
-		"deleteForward:",
-		"deleteWordBackward:",
-		"deleteWordForward:",
-		"deleteToBeginningOfLine:",
-		"deleteToBeginningOfParagraph:",
-		"deleteToEndOfLine:",
-		"deleteToEndOfParagraph:",
-		"yank:",
-		"transpose:",
-		"insertNewlineIgnoringFieldEditor:",
-		"insertLineBreak:",
-		"selectAll:",
-		"centerSelectionInVisibleArea:",
-	}
-	m := make(map[objc.SEL]string, len(names))
-	for _, name := range names {
-		m[sel(name)] = name
-	}
-	return m
-})
+var (
+	textCommandSelectorsOnce sync.Once
+	textCommandSelectorsVal  map[objc.SEL]string
+)
+
+func textCommandSelectors() map[objc.SEL]string {
+	textCommandSelectorsOnce.Do(func() {
+		textCommandSelectorsVal = func() map[objc.SEL]string {
+			names := []string{
+				"moveForward:",
+				"moveBackward:",
+				"moveRight:",
+				"moveLeft:",
+				"moveForwardAndModifySelection:",
+				"moveBackwardAndModifySelection:",
+				"moveRightAndModifySelection:",
+				"moveLeftAndModifySelection:",
+				"moveUp:",
+				"moveDown:",
+				"moveUpAndModifySelection:",
+				"moveDownAndModifySelection:",
+				"moveWordForward:",
+				"moveWordBackward:",
+				"moveWordRight:",
+				"moveWordLeft:",
+				"moveWordForwardAndModifySelection:",
+				"moveWordBackwardAndModifySelection:",
+				"moveWordRightAndModifySelection:",
+				"moveWordLeftAndModifySelection:",
+				"moveToBeginningOfParagraph:",
+				"moveToEndOfParagraph:",
+				"moveToBeginningOfParagraphAndModifySelection:",
+				"moveToEndOfParagraphAndModifySelection:",
+				"moveToBeginningOfLine:",
+				"moveToEndOfLine:",
+				"moveToLeftEndOfLine:",
+				"moveToRightEndOfLine:",
+				"moveToBeginningOfLineAndModifySelection:",
+				"moveToEndOfLineAndModifySelection:",
+				"moveToLeftEndOfLineAndModifySelection:",
+				"moveToRightEndOfLineAndModifySelection:",
+				"moveToBeginningOfDocument:",
+				"moveToEndOfDocument:",
+				"moveToBeginningOfDocumentAndModifySelection:",
+				"moveToEndOfDocumentAndModifySelection:",
+				"pageUp:",
+				"pageDown:",
+				"scrollPageUp:",
+				"scrollPageDown:",
+				"pageUpAndModifySelection:",
+				"pageDownAndModifySelection:",
+				"deleteBackward:",
+				"deleteBackwardByDecomposingPreviousCharacter:",
+				"deleteForward:",
+				"deleteWordBackward:",
+				"deleteWordForward:",
+				"deleteToBeginningOfLine:",
+				"deleteToBeginningOfParagraph:",
+				"deleteToEndOfLine:",
+				"deleteToEndOfParagraph:",
+				"yank:",
+				"transpose:",
+				"insertNewlineIgnoringFieldEditor:",
+				"insertLineBreak:",
+				"selectAll:",
+				"centerSelectionInVisibleArea:",
+			}
+			m := make(map[objc.SEL]string, len(names))
+			for _, name := range names {
+				m[sel(name)] = name
+			}
+			return m
+		}()
+	})
+	return textCommandSelectorsVal
+}
 
 // command handles the editor's key binding commands: Return, line
 // breaks, Escape, Tab and Backspace. It returns whether it handled one.
@@ -1214,15 +1234,25 @@ func placeholderColor(c *driver.InputConfig) driver.Color {
 const nsLineBreakStrategyHangulWordPriority uint = 1 << 1
 
 // textAttrs are AppKit's attribute names, read on first use.
-var textAttrs = sync.OnceValue(func() (a struct{ font, color, background, paragraph, language objc.ID }) {
-	const appKit = "/System/Library/Frameworks/AppKit.framework/AppKit"
-	a.font = apple.Global(appKit, "NSFontAttributeName")
-	a.color = apple.Global(appKit, "NSForegroundColorAttributeName")
-	a.background = apple.Global(appKit, "NSBackgroundColorAttributeName")
-	a.paragraph = apple.Global(appKit, "NSParagraphStyleAttributeName")
-	a.language = apple.LanguageAttr()
-	return a
-})
+var (
+	textAttrsOnce sync.Once
+	textAttrsVal  struct{ font, color, background, paragraph, language objc.ID }
+)
+
+func textAttrs() struct{ font, color, background, paragraph, language objc.ID } {
+	textAttrsOnce.Do(func() {
+		textAttrsVal = func() (a struct{ font, color, background, paragraph, language objc.ID }) {
+			const appKit = "/System/Library/Frameworks/AppKit.framework/AppKit"
+			a.font = apple.Global(appKit, "NSFontAttributeName")
+			a.color = apple.Global(appKit, "NSForegroundColorAttributeName")
+			a.background = apple.Global(appKit, "NSBackgroundColorAttributeName")
+			a.paragraph = apple.Global(appKit, "NSParagraphStyleAttributeName")
+			a.language = apple.LanguageAttr()
+			return a
+		}()
+	})
+	return textAttrsVal
+}
 
 // newParagraph returns a paragraph style aligned as align whose lines are lineHeight tall when that is set, as a core.Text's are (apple/text.go). Korean paragraphs break lines between words as CSS's word-break: keep-all does. The caller releases it.
 func newParagraph(lineHeight driver.Points, align int, language string, rtl bool) objc.ID {

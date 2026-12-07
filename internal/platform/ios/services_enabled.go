@@ -18,15 +18,35 @@ type imageView interface {
 
 // The services an app asks for, which their enablers store as core first sends their items (driver.Service).
 var (
-	images          driver.Service[func(*surface, *view) imageView]
-	authSessions    driver.Service[func(*surface, *driver.MountItem)]
-	clipboardImages driver.Service[func([]byte)]
-	audios          driver.Service[func(*surface, *driver.MountItem)]
-	permissions     driver.Service[func(*surface, uint32, driver.PermissionRequest)]
-	sensorRuns      driver.Service[func(*surface, *driver.MountItem)]
-	speeches        driver.Service[func(*surface, *driver.MountItem)]
-	cameras         driver.Service[func(*surface, *driver.MountItem)]
-	imageSizes      driver.Service[func(*surface, *driver.MountItem)]
+	images              driver.Service[func(*surface, *view) imageView]
+	authSessions        driver.Service[func(*surface, *driver.MountItem)]
+	clipboardImages     driver.Service[func([]byte)]
+	audios              driver.Service[func(*surface, *driver.MountItem)]
+	permissions         driver.Service[func(*surface, uint32, driver.PermissionRequest)]
+	sensorRuns          driver.Service[func(*surface, *driver.MountItem)]
+	speeches            driver.Service[func(*surface, *driver.MountItem)]
+	cameras             driver.Service[func(*surface, *driver.MountItem)]
+	imageSizes          driver.Service[func(*surface, *driver.MountItem)]
+	canvasImageKeeps    driver.Service[func(*surface, string)]
+	canvasImageReleases driver.Service[func(*surface, string)]
+	canvasImageClear    driver.Service[func(*surface)]
+	canvasImageLimit    driver.Service[func(int64)]
+	renderDrawings      driver.Service[func(*surface, uint32, *driver.RenderDrawingRequest)]
+	releaseOffscreens   driver.Service[func(uint64)]
+	purchases           driver.Service[func(*surface, *driver.MountItem)]
+	notifications       driver.Service[func(*surface, *driver.MountItem)]
+	biometrics          driver.Service[func(*surface, *driver.MountItem)]
+	speaks              driver.Service[func(*surface, *driver.MountItem)]
+	discoveries         driver.Service[func(*surface, *driver.MountItem)]
+	discoveryClose      driver.Service[func(*surface)]
+	appleSignIns        driver.Service[func(*surface, *driver.MountItem)]
+	captures            driver.Service[func(*surface, driver.NodeID, uint32)]
+	filePickers         driver.Service[func(*surface, *driver.MountItem)]
+	reviews             driver.Service[func(*surface)]
+	diskSpaces          driver.Service[func(*surface, *driver.MountItem)]
+	awakeKeep           driver.Service[func(*surface, uint32, driver.KeepAwake)]
+	awakeRelease        driver.Service[func(*surface, uint32)]
+	awakeReleaseAll     driver.Service[func(*surface)]
 )
 
 // EnableImages implements driver.ImageEnabler.
@@ -92,4 +112,116 @@ func (*surface) EnableCamera() {
 			s.takePhoto(*it.Pick(), it.Count)
 		}
 	})
+}
+
+// EnableCanvasImages implements driver.CanvasImageEnabler.
+func (*surface) EnableCanvasImages() {
+	apple.EnableCanvasImages()
+	canvasImageKeeps.Enable(func(s *surface, key string) { apple.KeepCanvasImage(s, key) })
+	canvasImageReleases.Enable(func(s *surface, key string) { apple.ReleaseCanvasImage(s, key) })
+	canvasImageClear.Enable(func(s *surface) { apple.ReleaseCanvasImages(s) })
+	canvasImageLimit.Enable(apple.SetImageCacheLimit)
+}
+
+// EnableRenderDrawing implements driver.RenderDrawingEnabler.
+func (*surface) EnableRenderDrawing() {
+	renderDrawings.Enable(func(s *surface, count uint32, req *driver.RenderDrawingRequest) {
+		apple.RenderDrawingAsync(req, count, s.engine.Dispatch)
+	})
+}
+
+// EnableOffscreen implements driver.OffscreenEnabler.
+func (*surface) EnableOffscreen() { releaseOffscreens.Enable(apple.ReleaseOffscreen) }
+
+// EnablePurchases implements driver.PurchaseEnabler.
+func (*surface) EnablePurchases() {
+	purchases.Enable(func(s *surface, it *driver.MountItem) {
+		apple.HandlePurchase(it, s.activeWindowScene(), s.engine.Dispatch)
+	})
+}
+
+// EnableNotifications implements driver.NotificationEnabler.
+func (*surface) EnableNotifications() { notifications.Enable((*surface).notifyNotification) }
+
+// EnableBiometric implements driver.BiometricEnabler.
+func (*surface) EnableBiometric() {
+	biometrics.Enable(func(s *surface, it *driver.MountItem) {
+		apple.HandleBiometric(it, s.engine.Dispatch)
+	})
+}
+
+// EnableSpeak implements driver.SpeakEnabler.
+func (*surface) EnableSpeak() {
+	speaks.Enable(func(s *surface, it *driver.MountItem) {
+		apple.HandleSpeak(it.Count, *it.Speak(), s.engine.Dispatch)
+	})
+}
+
+// EnableDiscovery implements driver.DiscoveryEnabler.
+func (*surface) EnableDiscovery() {
+	discoveries.Enable(func(s *surface, it *driver.MountItem) {
+		s.discovery.Handle(it, s.engine.Dispatch)
+	})
+	discoveryClose.Enable(func(s *surface) { s.discovery.Close() })
+}
+
+// EnableAppleSignIn implements driver.AppleSignInEnabler.
+func (*surface) EnableAppleSignIn() {
+	appleSignIns.Enable(func(s *surface, it *driver.MountItem) {
+		apple.HandleAppleSignIn(it, s.native.Send(sel("window")), s.engine.Dispatch)
+	})
+}
+
+// EnableCapture implements driver.CaptureEnabler.
+func (*surface) EnableCapture() { captures.Enable((*surface).capture) }
+
+// EnableFilePickers implements driver.FilePickerEnabler.
+func (*surface) EnableFilePickers() {
+	filePickers.Enable(func(s *surface, it *driver.MountItem) {
+		switch it.Kind {
+		case driver.ItemPickImages:
+			s.pickImages(*it.Pick(), it.Count)
+		case driver.ItemPickFiles:
+			s.pickFiles(*it.Files(), it.Count)
+		case driver.ItemPickDirectories:
+			s.pickDirectories(*it.Directories(), it.Count)
+		case driver.ItemOpenDirectory:
+			apple.HandleOpenDirectory(it.Value, it.Count, false, s.engine.Dispatch)
+		case driver.ItemReleaseDirectory:
+			apple.HandleReleaseDirectory(it.Value, it.Count, s.engine.Dispatch)
+		case driver.ItemOpenFile:
+			s.openFile(*it.Open(), it.Count)
+		case driver.ItemShare:
+			s.share(*it.Share(), it.Count)
+		case driver.ItemSaveFile:
+			if it.Save().Photo {
+				s.savePhoto(*it.Save(), it.Count)
+			} else {
+				s.saveFile(*it.Save(), it.Count)
+			}
+		}
+	})
+}
+
+// EnableReview implements driver.ReviewEnabler.
+func (*surface) EnableReview() {
+	reviews.Enable(func(s *surface) {
+		if !onTV() {
+			apple.RequestReview(s.activeWindowScene())
+		}
+	})
+}
+
+// EnableDiskSpace implements driver.DiskSpaceEnabler.
+func (*surface) EnableDiskSpace() {
+	diskSpaces.Enable(func(s *surface, it *driver.MountItem) {
+		go apple.DiskSpace(it.Value, it.Count, !onTV(), s.engine.Dispatch)
+	})
+}
+
+// EnableAwake implements driver.AwakeEnabler.
+func (*surface) EnableAwake() {
+	awakeKeep.Enable((*surface).keepAwake)
+	awakeRelease.Enable((*surface).releaseAwake)
+	awakeReleaseAll.Enable((*surface).releaseAllAwake)
 }

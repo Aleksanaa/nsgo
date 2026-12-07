@@ -1586,11 +1586,15 @@ func (s *surface) mount(b *driver.MountBatch) {
 			s.readClipboard(it)
 			continue
 		case driver.ItemDiskSpace:
-			s.diskSpace(it.Count)
+			if fn, ok := webDiskSpaces.Get(); ok {
+				fn(s, it.Count)
+			}
 			continue
 		case driver.ItemSetClipboardImage:
-			if data, ok := it.Data().([]byte); ok {
-				s.setClipboardImage(data)
+			if fn, ok := webClipboardImages.Get(); ok {
+				if data, ok := it.Data().([]byte); ok {
+					fn(s, data)
+				}
 			}
 			continue
 		case driver.ItemOpenURL:
@@ -1598,65 +1602,71 @@ func (s *surface) mount(b *driver.MountBatch) {
 			continue
 		case driver.ItemKeepAwake:
 			if it.Awake() != nil && it.Awake().Display {
-				s.keepDisplayAwake(it.Count)
+				if fn, ok := webAwakeKeep.Get(); ok {
+					fn(s, it.Count)
+				}
 			}
 			continue
 		case driver.ItemReleaseAwake:
-			s.releaseDisplayAwake(it.Count)
+			if fn, ok := webAwakeRelease.Get(); ok {
+				fn(s, it.Count)
+			}
 			continue
 		case driver.ItemSensor:
-			s.sensor(it)
+			if fn, ok := webSensors.Get(); ok {
+				fn(s, it)
+			}
 			continue
 		case driver.ItemBiometricAvailability, driver.ItemBiometricAuthenticate:
 			s.engine.Dispatch(driver.NoBiometric(it))
 			continue
 		case driver.ItemAuthSession:
-			s.authSession(it.Count, *it.Auth())
+			if fn, ok := webAuthSessions.Get(); ok {
+				fn(s, it.Count, *it.Auth())
+			}
 			continue
 		case driver.ItemAudio:
-			if s.audio == nil && (it.Audio().Command == driver.AudioLoad || it.Audio().Command == driver.AudioOpen || it.Audio().Command == driver.AudioReadLatency) {
-				s.audio = newWebAudio(s.doc, s.engine.Dispatch, s.audioGesture)
-			}
-			if s.audio != nil {
-				s.audio.handle(it.Count, it.Audio())
+			if fn, ok := webAudios.Get(); ok {
+				fn(s, it)
 			}
 			continue
 		case driver.ItemSpeech:
-			speech(it.Count, *it.Speech(), s.engine.Dispatch)
+			if fn, ok := webSpeeches.Get(); ok {
+				fn(s, it)
+			}
 			continue
 		case driver.ItemSpeak:
-			speak(it.Count, *it.Speak(), s.engine.Dispatch)
+			if fn, ok := webSpeaks.Get(); ok {
+				fn(s, it)
+			}
 			continue
 		case driver.ItemWebCookies:
 			// A page reaches no frame's cookie store, and none of another origin's or an HttpOnly one at all.
 			s.engine.Dispatch(driver.NoWebCookies(it))
 			continue
 		case driver.ItemNotificationPermission, driver.ItemShowNotification, driver.ItemCloseNotification, driver.ItemBadge, driver.ItemTaskProgress:
-			s.notify(it)
+			if fn, ok := webNotifications.Get(); ok {
+				fn(s, it)
+			}
 			continue
 		case driver.ItemPermission:
-			s.permission(it.Count, *it.Permission())
+			if fn, ok := webPermissions.Get(); ok {
+				fn(s, it.Count, *it.Permission())
+			}
 			continue
-		case driver.ItemPickImages:
-			s.pickImages(*it.Pick(), it.Count)
+		case driver.ItemPickImages, driver.ItemPickFiles, driver.ItemPickDirectories,
+			driver.ItemPickScreenColor, driver.ItemShare, driver.ItemSaveFile:
+			if fn, ok := webFilePickers.Get(); ok {
+				fn(s, it)
+			}
 			continue
-		case driver.ItemTakePhoto:
-			s.takePhoto(*it.Pick(), it.Count)
-			continue
-		case driver.ItemScanCode:
-			s.scanCode(*it.Scan(), it.Count)
-			continue
-		case driver.ItemPickFiles:
-			s.pickFiles(*it.Files(), it.Count)
-			continue
-		case driver.ItemPickDirectories:
-			s.pickDirectories(it.Count)
+		case driver.ItemTakePhoto, driver.ItemScanCode:
+			if fn, ok := webCameras.Get(); ok {
+				fn(s, it)
+			}
 			continue
 		case driver.ItemOpenDirectory, driver.ItemReleaseDirectory:
 			s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoDirectoryPersistence})
-			continue
-		case driver.ItemPickScreenColor:
-			s.pickScreenColor(it.Count)
 			continue
 		case driver.ItemOpenFile:
 			s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoFileOpener})
@@ -1668,20 +1678,16 @@ func (s *surface) mount(b *driver.MountBatch) {
 			s.engine.Dispatch(driver.NoPackageInstaller(it.Count))
 			continue
 		case driver.ItemCapture:
-			s.capture(it.ID, it.Count)
+			if fn, ok := webCaptures.Get(); ok {
+				fn(s, it.ID, it.Count)
+			}
 			continue
 		case driver.ItemRenderDrawing:
-			if ch := canvases.Load(); ch != nil {
-				ch.renderDrawing(s, it.Count, it.RenderDrawing())
+			if fn, ok := webRenderDrawings.Get(); ok {
+				fn(s, it.Count, it.RenderDrawing())
 			} else {
 				s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoDrawingRenderer})
 			}
-			continue
-		case driver.ItemShare:
-			s.share(*it.Share(), it.Count)
-			continue
-		case driver.ItemSaveFile:
-			s.saveFile(*it.Save(), it.Count)
 			continue
 		case driver.ItemAppearance:
 			s.setAppearance(it.Appearance)
@@ -1702,19 +1708,29 @@ func (s *surface) mount(b *driver.MountBatch) {
 			// the core never asks it to.
 			continue
 		case driver.ItemPointerLock:
-			s.setPointerLock(it)
+			if fn, ok := webPointerLocks.Get(); ok {
+				fn(s, it)
+			}
 			continue
 		case driver.ItemImageInfo:
-			s.imageInfo(it)
+			if fn, ok := webImageSizes.Get(); ok {
+				fn(s, it)
+			}
 			continue
 		case driver.ItemKeepImage:
-			s.keepCanvasImage(it.Value)
+			if fn, ok := webImageKeep.Get(); ok {
+				fn(s, it.Value)
+			}
 			continue
 		case driver.ItemReleaseImage:
-			s.releaseCanvasImage(it.Value)
+			if fn, ok := webImageRelease.Get(); ok {
+				fn(s, it.Value)
+			}
 			continue
 		case driver.ItemImageCacheLimit:
-			s.setImageCacheLimit(it.Bytes)
+			if fn, ok := webImageLimit.Get(); ok {
+				fn(s, it.Bytes)
+			}
 			continue
 		case driver.ItemAnnounce:
 			s.announce(it.Value)
@@ -1750,8 +1766,8 @@ func (s *surface) mount(b *driver.MountBatch) {
 			s.touch.blocked = it.ID != 0
 			continue
 		case driver.ItemReleaseOffscreen:
-			if ch := canvases.Load(); ch != nil {
-				ch.releaseOffscreen(s, it.OffscreenID)
+			if fn, ok := webReleaseOffscreens.Get(); ok {
+				fn(s, it.OffscreenID)
 			}
 			continue
 		}
@@ -1956,7 +1972,9 @@ func (s *surface) mount(b *driver.MountBatch) {
 		case driver.ItemInput:
 			s.setInput(v, it.Input())
 		case driver.ItemImage:
-			s.setImage(v, it.Image())
+			if fn, ok := webImages.Get(); ok {
+				fn(s, v, it.Image())
+			}
 		case driver.ItemWeb:
 			if wh := webViews.Load(); wh != nil {
 				wh.setWeb(s, v, it.Web())
@@ -3068,19 +3086,37 @@ func (s *surface) windowCommand(c *driver.WindowCommand) {
 			s.frame = js.Func{}
 		}
 		s.closeUpdates()
-		s.closeAudio()
-		s.closeNotifications()
-		s.clearDisplayHolds()
-		s.losePointerLock()
+		if fn, ok := webAudioClose.Get(); ok {
+			fn(s)
+		}
+		if fn, ok := webNotificationsClose.Get(); ok {
+			fn(s)
+		}
+		if fn, ok := webAwakeClear.Get(); ok {
+			fn(s)
+		}
+		if fn, ok := webPointerLockClose.Get(); ok {
+			fn(s)
+		}
 		s.classes.close(s.doc)
 	}
 }
 
 // canMove reports whether the browser moves an element in one step
 // (Element.moveBefore).
-var canMove = sync.OnceValue(func() bool {
-	return js.Global().Get("Element").Get("prototype").Get("moveBefore").Type() == js.TypeFunction
-})
+var (
+	canMoveOnce sync.Once
+	canMoveVal  bool
+)
+
+func canMove() bool {
+	canMoveOnce.Do(func() {
+		canMoveVal = func() bool {
+			return js.Global().Get("Element").Get("prototype").Get("moveBefore").Type() == js.TypeFunction
+		}()
+	})
+	return canMoveVal
+}
 
 // ignore is a promise rejection handler doing nothing.
 var ignore = js.FuncOf(func(js.Value, []js.Value) any { return nil })
@@ -3092,7 +3128,11 @@ func (s *surface) listen() {
 	var ls listeners
 	s.listenCanvasRecovery(&ls)
 	for _, name := range []string{"pointerup", "touchend", "click"} {
-		ls.on(s.host, name, s.activateAudio)
+		ls.on(s.host, name, func(e js.Value) {
+			if fn, ok := webAudioActivate.Get(); ok {
+				fn(s, e)
+			}
+		})
 	}
 	ls.on(js.Global(), "pagehide", func(e js.Value) {
 		if !e.Get("persisted").Truthy() {
@@ -3104,11 +3144,14 @@ func (s *surface) listen() {
 				s.frame = js.Func{}
 			}
 			s.closeUpdates()
-			s.closeAudio()
-			s.closeNotifications()
+			if fn, ok := webAudioClose.Get(); ok {
+				fn(s)
+			}
+			if fn, ok := webNotificationsClose.Get(); ok {
+				fn(s)
+			}
 		}
 	})
-	s.listenPointerLock(&ls)
 	ls.on(s.host, "pointerdown", s.pointerDown)
 	ls.on(s.host, "pointerup", s.pointerUp)
 	ls.on(s.host, "pointercancel", s.pointerUp)
@@ -3129,13 +3172,17 @@ func (s *surface) listen() {
 	// Captured, so shortcuts come before what has focus.
 	s.doc.Call("addEventListener", "keydown", js.FuncOf(func(_ js.Value, args []js.Value) any {
 		e := args[0]
-		if e.Get("key").String() == "Escape" && s.losePointerLock() {
-			e.Call("preventDefault")
-			e.Call("stopPropagation")
-			return nil
+		if e.Get("key").String() == "Escape" {
+			if lose, ok := webPointerLockLose.Get(); ok && lose(s) {
+				e.Call("preventDefault")
+				e.Call("stopPropagation")
+				return nil
+			}
 		}
 		if s.owns() {
-			s.activateAudio(args[0])
+			if act, ok := webAudioActivate.Get(); ok {
+				act(s, args[0])
+			}
 			if !modifierKey(args[0].Get("key").String()) {
 				s.engine.InputModality(driver.ModalityKeyboard)
 			}
@@ -3156,7 +3203,9 @@ func (s *surface) listen() {
 	s.doc.Call("addEventListener", "pointerdown", js.FuncOf(func(_ js.Value, args []js.Value) any {
 		s.pressedIn = s.host.Call("contains", args[0].Get("target")).Bool()
 		if s.pressedIn {
-			s.activateAudio(args[0])
+			if act, ok := webAudioActivate.Get(); ok {
+				act(s, args[0])
+			}
 			s.engine.InputModality(driver.ModalityPointer)
 		}
 		s.pressOutside(args[0])

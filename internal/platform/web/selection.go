@@ -3,7 +3,6 @@
 package web
 
 import (
-	"encoding/json"
 	"slices"
 	"strings"
 	"syscall/js"
@@ -327,17 +326,36 @@ func encodeWebCopyItem(item *driver.ClipboardItem) string {
 	if len(reps) == 0 {
 		return ""
 	}
-	b, err := json.Marshal(reps)
-	if err != nil {
-		return ""
+	arr := js.Global().Get("Array").New(len(reps))
+	for i, r := range reps {
+		obj := js.Global().Get("Object").New()
+		obj.Set("t", r.T)
+		obj.Set("v", r.V)
+		arr.SetIndex(i, obj)
 	}
-	return string(b)
+	return js.Global().Get("JSON").Call("stringify", arr).String()
 }
 
 func decodeWebCopyItem(raw string) []webCopyRep {
-	var reps []webCopyRep
-	if err := json.Unmarshal([]byte(raw), &reps); err != nil {
+	v, ok := jsParseJSON(raw)
+	if !ok || !js.Global().Get("Array").Call("isArray", v).Bool() {
 		return nil
+	}
+	n := v.Length()
+	reps := make([]webCopyRep, 0, n)
+	for i := range n {
+		item := v.Index(i)
+		if item.Type() != js.TypeObject || item.IsNull() {
+			continue
+		}
+		var rep webCopyRep
+		if t := item.Get("t"); t.Type() == js.TypeString {
+			rep.T = t.String()
+		}
+		if val := item.Get("v"); val.Type() == js.TypeString {
+			rep.V = val.String()
+		}
+		reps = append(reps, rep)
 	}
 	return reps
 }

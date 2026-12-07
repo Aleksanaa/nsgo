@@ -24,14 +24,19 @@ const (
 
 var (
 	gVariantGetDouble func(v uintptr) float64
-	bindScreenColor   = sync.OnceFunc(func() {
-		bindGlobalHotKeys()
-		purego.RegisterLibFunc(&gVariantGetDouble, glibLib, "g_variant_get_double")
-	})
 
 	screenColorPortalReady atomic.Bool
 	screenColorProbeOnce   sync.Once
 )
+
+var bindScreenColorOnce sync.Once
+
+func bindScreenColor() {
+	bindScreenColorOnce.Do(func() {
+		bindGlobalHotKeys()
+		purego.RegisterLibFunc(&gVariantGetDouble, glibLib, "g_variant_get_double")
+	})
+}
 
 type portalColorPick struct {
 	id      uint32

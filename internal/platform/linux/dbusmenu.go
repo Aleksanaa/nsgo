@@ -96,11 +96,13 @@ func itemProperty(entry *driver.MenuEntry, parent bool, name string) uintptr {
 		}
 	case "icon-data":
 		if !entry.Separator && !entry.Icon.Empty() {
-			if pngData := menuIconPNG(entry.Icon, 32, false); len(pngData) > 0 {
-				byteType := gVariantTypeNew(cstr("y"))
-				v := gVariantNewFixedArray(byteType, unsafe.Pointer(&pngData[0]), uintptr(len(pngData)), 1)
-				gVariantTypeFree(byteType)
-				return v
+			if encodePNG, ok := linuxMenuIconPNG.Get(); ok {
+				if pngData := encodePNG(entry.Icon, 32, false); len(pngData) > 0 {
+					byteType := gVariantTypeNew(cstr("y"))
+					v := gVariantNewFixedArray(byteType, unsafe.Pointer(&pngData[0]), uintptr(len(pngData)), 1)
+					gVariantTypeFree(byteType)
+					return v
+				}
 			}
 		}
 	}

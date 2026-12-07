@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -525,17 +526,23 @@ func serializeSelection(nodes []*selNode) (md, htmlOut string) {
 
 // --- Markdown ---
 
-var mdTextEscaper = strings.NewReplacer(
-	`\`, `\\`,
-	`*`, `\*`,
-	`_`, `\_`,
-	"`", "\\`",
-	`[`, `\[`,
-	`~`, `\~`,
+var (
+	mdTextEscaperOnce sync.Once
+	mdTextEscaperVal  *strings.Replacer
 )
 
 func escapeMarkdownText(s string) string {
-	return mdTextEscaper.Replace(s)
+	mdTextEscaperOnce.Do(func() {
+		mdTextEscaperVal = strings.NewReplacer(
+			`\`, `\\`,
+			`*`, `\*`,
+			`_`, `\_`,
+			"`", "\\`",
+			`[`, `\[`,
+			`~`, `\~`,
+		)
+	})
+	return mdTextEscaperVal.Replace(s)
 }
 
 func writeMarkdownNodes(b *strings.Builder, nodes []*selNode) {

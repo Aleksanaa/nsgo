@@ -1,7 +1,6 @@
 package windows
 
 import (
-	"crypto/sha256"
 	"encoding/base64"
 	"net/url"
 	"strconv"
@@ -10,6 +9,8 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode/utf16"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 // Short IDs keep their existing WinRT identity. Longer IDs use a separate group, so an app's short ID cannot collide with a generated tag. Tags stay within the original 16 UTF-16-unit limit, also on older Windows 10 builds.
@@ -22,7 +23,7 @@ func toastIdentity(id string) (tag, group string) {
 	if len(utf16.Encode([]rune(id))) <= 16 {
 		return id, toastGroup
 	}
-	sum := sha256.Sum256([]byte(id))
+	sum := driver.Sum256([]byte(id))
 	return base64.RawURLEncoding.EncodeToString(sum[:12]), toastLongGroup
 }
 

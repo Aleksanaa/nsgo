@@ -136,12 +136,22 @@ func (a *Audio) flush() { a.queue.wait() }
 const idleGrace = 2 * time.Second
 
 // loadAudio loads AVFoundation, with AVFAudio, reporting whether it has what sounds and players need.
-var loadAudio = sync.OnceValue(func() bool {
-	if _, err := purego.Dlopen(avPath, purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
-		return false
-	}
-	return Class("AVAudioEngine") != 0 && Class("AVPlayer") != 0
-})
+var (
+	loadAudioOnce sync.Once
+	loadAudioVal  bool
+)
+
+func loadAudio() bool {
+	loadAudioOnce.Do(func() {
+		loadAudioVal = func() bool {
+			if _, err := purego.Dlopen(avPath, purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
+				return false
+			}
+			return Class("AVAudioEngine") != 0 && Class("AVPlayer") != 0
+		}()
+	})
+	return loadAudioVal
+}
 
 // AudioAvailable is Environment.Audio: every macOS and iOS NSGo runs on has AVFoundation, which loads only once a sound or a player does.
 func AudioAvailable() bool { return true }

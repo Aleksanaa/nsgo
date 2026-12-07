@@ -46,7 +46,7 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 	if t.remounting {
 		defer func() { t.remounting = false }()
 	}
-	if t.follower != nil {
+	if devtools.Available && t.follower != nil {
 		// The automation's agent keeps batches past the next commit.
 		shared = false
 	}
@@ -57,7 +57,7 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 	t.items = t.items[:0]
 	t.commits++
 	t.commitStart = t.rt.clock.Now()
-	if t.devSource == nil {
+	if devtools.Available && t.devSource == nil {
 		if devtools.Enabled && t.devDrawn == nil {
 			t.ensureDevDrawn()
 		}
@@ -135,16 +135,18 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 		// What ran since the graph last committed is this commit's, sent or not, so a later commit does not claim it. Writes that changed no tree wait for the next tree that changes.
 		causes = t.rt.takeCauses()
 	}
-	if len(t.items) == 0 && (t.devNative == nil || !t.devNative.pending) {
+	if len(t.items) == 0 && (!devtools.Available || t.devNative == nil || !t.devNative.pending) {
 		return nil
 	}
-	if t.syncDevDrawnFn != nil {
+	if devtools.Available && t.syncDevDrawnFn != nil {
 		t.syncDevDrawnFn(t.commitStart)
 	}
-	if t.highlights != nil {
+	if devtools.Available && t.highlights != nil {
 		t.noteChanges(t.items)
 	}
-	t.noteGeometryVersion(t.items)
+	if devtools.Available {
+		t.noteGeometryVersion(t.items)
+	}
 	t.lastItems, t.lastShared = len(t.items), shared
 	items := t.items
 	if !shared {
@@ -158,13 +160,15 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 	} else {
 		b = &driver.MountBatch{Root: t.view.id, Items: items, LayoutAnimation: t.layoutAnim, Causes: causes}
 	}
-	if t.devNative != nil && t.devNative.requested {
+	if devtools.Available && t.devNative != nil && t.devNative.requested {
 		b.GeometryVersion = uint64(t.commits)
 		t.devNative.pending = false
 	}
 	t.layoutAnim = nil
-	if f := t.follower; f != nil {
-		f.Batch(b)
+	if devtools.Available {
+		if f := t.follower; f != nil {
+			f.Batch(b)
+		}
 	}
 	return b
 }
@@ -421,10 +425,10 @@ func (t *Tree) commitRound() {
 			t.within(n.owner, func() { n.h.layout(frame) })
 		}
 	}
-	if t.syncDevDrawnFn != nil {
+	if devtools.Available && t.syncDevDrawnFn != nil {
 		t.syncDevDrawnFn(t.commitStart)
 	}
-	if t.bumpAudit != nil {
+	if devtools.Available && t.bumpAudit != nil {
 		t.bumpAudit()
 	}
 	t.sizeBars()
@@ -605,10 +609,14 @@ func (t *Tree) resolve(n *node, inherited textFields, force bool) {
 			n.flags |= flagPartsDirty
 			// Physical classes (ml-*) follow the node's direction, which
 			// its ancestors' styles may set apart from the app's.
-			if c := n.cls; c != nil && c.list.env && c.env.rtl != rtl {
-				c.env.rtl = rtl
-				t.resolveClasses(n)
-				t.restyle(n)
+			if tailwindEnabled {
+				if c := n.cls; c != nil && c.list.env && c.env.rtl != rtl {
+					c.env.rtl = rtl
+					t.resolveClasses(n)
+					t.restyle(n)
+				} else if n.env != nil {
+					t.restyle(n)
+				}
 			} else if n.env != nil {
 				t.restyle(n)
 			}
@@ -1180,7 +1188,7 @@ func (t *Tree) emitParts(n *node) bool {
 		n.transformed, styled = true, true
 	}
 	ev := n.events()
-	if t.devDrawn != nil && n.scroll != nil && n.bound != nil && n.bound.scroll != (AnimatedXY{}) {
+	if devtools.Available && t.devDrawn != nil && n.scroll != nil && n.bound != nil && n.bound.scroll != (AnimatedXY{}) {
 		ev |= 1 << driver.EventScrollEnd
 	}
 	if ev != n.sent.events {
@@ -1477,7 +1485,12 @@ func (n *node) viewStyle() driver.ViewStyle {
 	}
 	// Custom cursors copy any Pixels once per version (so the app may reuse
 	// its buffer after commit) and keep the sent pointer while unchanged.
-	if vs.CursorImage != nil {
+	if customCursorEnabled && vs.CursorImage != nil {
+		if n.owner != nil {
+			if t := n.owner.tree(); t != nil {
+				enableService(t, driver.CustomCursorEnabler.EnableCustomCursors)
+			}
+		}
 		if n.owner != nil && n.owner.rt.restricted {
 			if t := n.owner.tree(); t != nil {
 				ci := *vs.CursorImage

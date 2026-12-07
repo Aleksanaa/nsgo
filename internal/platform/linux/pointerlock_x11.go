@@ -36,42 +36,52 @@ var xPointer = struct {
 	cb                                               uintptr
 }{}
 
-var bindXPointer = sync.OnceValue(func() bool {
-	lib, err := purego.Dlopen("libX11.so.6", purego.RTLD_NOW|purego.RTLD_LOCAL)
-	if err != nil {
-		return false
-	}
-	xi, err := purego.Dlopen("libXi.so.6", purego.RTLD_NOW|purego.RTLD_LOCAL)
-	if err != nil {
-		purego.Dlclose(lib)
-		return false
-	}
-	for name, fn := range map[string]any{
-		"XDefaultRootWindow":    &xPointer.root,
-		"XQueryExtension":       &xPointer.queryExtension,
-		"XQueryPointer":         &xPointer.queryPointer,
-		"XTranslateCoordinates": &xPointer.translate,
-		"XCreateWindow":         &xPointer.createWindow,
-		"XMapWindow":            &xPointer.mapWindow,
-		"XDestroyWindow":        &xPointer.destroyWindow,
-		"XCreateBitmapFromData": &xPointer.blankPixmap,
-		"XCreatePixmapCursor":   &xPointer.newCursor,
-		"XFreePixmap":           &xPointer.freePixmap,
-		"XFreeCursor":           &xPointer.freeCursor,
-		"XGrabPointer":          &xPointer.grab,
-		"XUngrabPointer":        &xPointer.ungrab,
-		"XWarpPointer":          &xPointer.warp,
-		"XGetEventData":         &xPointer.getEventData,
-		"XFreeEventData":        &xPointer.freeEventData,
-		"XFree":                 &xPointer.free,
-	} {
-		purego.RegisterLibFunc(fn, lib, name)
-	}
-	purego.RegisterLibFunc(&xPointer.selected, xi, "XIGetSelectedEvents")
-	purego.RegisterLibFunc(&xPointer.selectEvents, xi, "XISelectEvents")
-	xPointer.cb = newCallback(xPointerEvent)
-	return true
-})
+var (
+	bindXPointerOnce sync.Once
+	bindXPointerVal  bool
+)
+
+func bindXPointer() bool {
+	bindXPointerOnce.Do(func() {
+		bindXPointerVal = func() bool {
+			lib, err := purego.Dlopen("libX11.so.6", purego.RTLD_NOW|purego.RTLD_LOCAL)
+			if err != nil {
+				return false
+			}
+			xi, err := purego.Dlopen("libXi.so.6", purego.RTLD_NOW|purego.RTLD_LOCAL)
+			if err != nil {
+				purego.Dlclose(lib)
+				return false
+			}
+			for name, fn := range map[string]any{
+				"XDefaultRootWindow":    &xPointer.root,
+				"XQueryExtension":       &xPointer.queryExtension,
+				"XQueryPointer":         &xPointer.queryPointer,
+				"XTranslateCoordinates": &xPointer.translate,
+				"XCreateWindow":         &xPointer.createWindow,
+				"XMapWindow":            &xPointer.mapWindow,
+				"XDestroyWindow":        &xPointer.destroyWindow,
+				"XCreateBitmapFromData": &xPointer.blankPixmap,
+				"XCreatePixmapCursor":   &xPointer.newCursor,
+				"XFreePixmap":           &xPointer.freePixmap,
+				"XFreeCursor":           &xPointer.freeCursor,
+				"XGrabPointer":          &xPointer.grab,
+				"XUngrabPointer":        &xPointer.ungrab,
+				"XWarpPointer":          &xPointer.warp,
+				"XGetEventData":         &xPointer.getEventData,
+				"XFreeEventData":        &xPointer.freeEventData,
+				"XFree":                 &xPointer.free,
+			} {
+				purego.RegisterLibFunc(fn, lib, name)
+			}
+			purego.RegisterLibFunc(&xPointer.selected, xi, "XIGetSelectedEvents")
+			purego.RegisterLibFunc(&xPointer.selectEvents, xi, "XISelectEvents")
+			xPointer.cb = newCallback(xPointerEvent)
+			return true
+		}()
+	})
+	return bindXPointerVal
+}
 
 type xPointerColor struct {
 	pixel            uintptr

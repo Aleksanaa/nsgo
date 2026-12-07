@@ -8,13 +8,51 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-// cssColors are CSS's basic named colors, what HTML in documents uses.
-var cssColors = map[string]uint32{
-	"black": 0x000000, "silver": 0xc0c0c0, "gray": 0x808080, "grey": 0x808080, "white": 0xffffff,
-	"maroon": 0x800000, "red": 0xff0000, "purple": 0x800080, "fuchsia": 0xff00ff, "magenta": 0xff00ff,
-	"green": 0x008000, "lime": 0x00ff00, "olive": 0x808000, "yellow": 0xffff00, "navy": 0x000080,
-	"blue": 0x0000ff, "teal": 0x008080, "aqua": 0x00ffff, "cyan": 0x00ffff, "orange": 0xffa500,
-	"pink": 0xffc0cb, "gold": 0xffd700, "brown": 0xa52a2a,
+// cssNamedColor returns the RGB value of a CSS basic named color without a package-level map init.
+func cssNamedColor(s string) (uint32, bool) {
+	switch s {
+	case "black":
+		return 0x000000, true
+	case "silver":
+		return 0xc0c0c0, true
+	case "gray", "grey":
+		return 0x808080, true
+	case "white":
+		return 0xffffff, true
+	case "maroon":
+		return 0x800000, true
+	case "red":
+		return 0xff0000, true
+	case "purple":
+		return 0x800080, true
+	case "fuchsia", "magenta":
+		return 0xff00ff, true
+	case "green":
+		return 0x008000, true
+	case "lime":
+		return 0x00ff00, true
+	case "olive":
+		return 0x808000, true
+	case "yellow":
+		return 0xffff00, true
+	case "navy":
+		return 0x000080, true
+	case "blue":
+		return 0x0000ff, true
+	case "teal":
+		return 0x008080, true
+	case "aqua", "cyan":
+		return 0x00ffff, true
+	case "orange":
+		return 0xffa500, true
+	case "pink":
+		return 0xffc0cb, true
+	case "gold":
+		return 0xffd700, true
+	case "brown":
+		return 0xa52a2a, true
+	}
+	return 0, false
 }
 
 // parseCSSColor reads a CSS color: #rgb, #rgba, #rrggbb, #rrggbbaa,
@@ -24,7 +62,7 @@ func parseCSSColor(s string) (core.Color, bool) {
 	if hex, ok := strings.CutPrefix(s, "#"); ok {
 		return parseHexColor(hex)
 	}
-	if v, ok := cssColors[s]; ok {
+	if v, ok := cssNamedColor(s); ok {
 		return core.RGB(v), true
 	}
 	open := strings.IndexByte(s, '(')

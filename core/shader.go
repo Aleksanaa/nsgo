@@ -193,6 +193,9 @@ func (p *ShaderProgram) Paint(u Uniforms, images ...ImageSource) ShaderPaint {
 	d := p.values(nil, u)
 	p.builtins(d, nil, nil, 0)
 	d.Images = slices.Clone(images)
+	if len(images) > 0 {
+		driver.MarkCanvasImagesUsed()
+	}
 	shadeCanvases.CompareAndSwap(nil, &enableCanvasShaders)
 	return driver.NewShaderPaint(d)
 }
@@ -299,6 +302,9 @@ func (t *Tree) mountShader(cx *Scope, parent *node, s Shader) {
 	set := func(u Uniforms, images []ImageSource) {
 		d := s.Program.values(s.Uniforms, u)
 		s.Program.builtins(d, clock, nil, 0)
+		if len(images) > 0 {
+			enableService(t, driver.CanvasImageEnabler.EnableCanvasImages)
+		}
 		for _, img := range images {
 			img = t.pickScale(img)
 			if t.rt.restricted {

@@ -60,28 +60,38 @@ var (
 )
 
 // idleBackend probes the session once, on the main thread, as GDK's X display is used there.
-var idleBackend = sync.OnceValue(func() idleSource {
-	bindIdle()
-	bus := sessionBus()
-	if bus != 0 && hasNameOwner(bus, mutterIdleName) {
-		return idleMutter
-	}
-	if xssReady && !waylandSession() && drawsOnX11() {
-		if display := gdkX11PanelXDisplay(gdkDisplayGetDefault()); display != 0 {
-			var events, errors int32
-			if xssQueryExtension(display, &events, &errors) != 0 {
-				return idleX11
+var (
+	idleBackendOnce sync.Once
+	idleBackendVal  idleSource
+)
+
+func idleBackend() idleSource {
+	idleBackendOnce.Do(func() {
+		idleBackendVal = func() idleSource {
+			bindIdle()
+			bus := sessionBus()
+			if bus != 0 && hasNameOwner(bus, mutterIdleName) {
+				return idleMutter
 			}
-		}
-	}
-	if bus != 0 && hasNameOwner(bus, screenSaverName) {
-		if reply, err := dbusTry(bus, screenSaverName, screenSaverPath, screenSaverIface, "GetSessionIdleTime"); err == nil {
-			gVariantUnref(reply)
-			return idleScreenSaver
-		}
-	}
-	return idleNone
-})
+			if xssReady && !waylandSession() && drawsOnX11() {
+				if display := gdkX11PanelXDisplay(gdkDisplayGetDefault()); display != 0 {
+					var events, errors int32
+					if xssQueryExtension(display, &events, &errors) != 0 {
+						return idleX11
+					}
+				}
+			}
+			if bus != 0 && hasNameOwner(bus, screenSaverName) {
+				if reply, err := dbusTry(bus, screenSaverName, screenSaverPath, screenSaverIface, "GetSessionIdleTime"); err == nil {
+					gVariantUnref(reply)
+					return idleScreenSaver
+				}
+			}
+			return idleNone
+		}()
+	})
+	return idleBackendVal
+}
 
 func waylandSession() bool {
 	return os.Getenv("WAYLAND_DISPLAY") != "" || os.Getenv("XDG_SESSION_TYPE") == "wayland"

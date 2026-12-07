@@ -15,7 +15,7 @@ import (
 // design tokens these tests theme with.
 func twEnv() classEnv {
 	pal := DefaultTheme().Light
-	return classEnv{window: Size{Width: 390, Height: 844}, os: OSIOS, pointer: PointerCoarse, palette: &pal, tw: defaultTailwind}
+	return classEnv{window: Size{Width: 390, Height: 844}, os: OSIOS, pointer: PointerCoarse, palette: &pal, tw: defaultTailwindTheme()}
 }
 
 func twDark() classEnv {
@@ -97,10 +97,10 @@ func TestPhysicalClassesNameTheOtherSideRightToLeft(t *testing.T) {
 	want(t, "mr-2", s.Margin.Left, 8)
 	want(t, "left-1", s.Right, Pt(4))
 	want(t, "pl-4 ltr", styled(t, "pl-4").Padding.Left, 16)
-	if !defaultTailwind.parse("pl-4 mr-2 left-1").env {
+	if !defaultTailwindTheme().parse("pl-4 mr-2 left-1").env {
 		t.Error("physical classes do not follow the direction")
 	}
-	if defaultTailwind.parse("ps-4 me-2 start-1 rounded-s-lg border-e-2 text-end text-center px-2").env {
+	if defaultTailwindTheme().parse("ps-4 me-2 start-1 rounded-s-lg border-e-2 text-end text-center px-2").env {
 		t.Error("logical classes follow the direction")
 	}
 }
@@ -188,13 +188,13 @@ func TestThemeTokens(t *testing.T) {
 	want(t, "to-accent", g.Stops[len(g.Stops)-1].Color, token(light, "accent"))
 	want(t, "dark:bg-accent", styled(t, "dark:bg-accent", twDark()).Background, token(dark, "accent"))
 	want(t, "bg-primary bg-red-500", styled(t, "bg-primary bg-red-500", twDark()).Background, RGB(0xfb2c36))
-	if l := defaultTailwind.parse("bg-primary p-4"); !l.env {
+	if l := defaultTailwindTheme().parse("bg-primary p-4"); !l.env {
 		t.Error("tokens do not follow the theme")
 	}
-	if l := defaultTailwind.parse("bg-red-500"); l.env {
+	if l := defaultTailwindTheme().parse("bg-red-500"); l.env {
 		t.Error("a palette color follows the theme")
 	}
-	want(t, "unknown", len(unknownOf(defaultTailwind, "bg-nope text-(--nope) w-primary")), 3)
+	want(t, "unknown", len(unknownOf(defaultTailwindTheme(), "bg-nope text-(--nope) w-primary")), 3)
 	if got := UnknownClasses("p-4 bg-nope flex-row"); !slices.Equal(got, []string{"bg-nope"}) {
 		t.Errorf("UnknownClasses = %v", got)
 	}
@@ -414,7 +414,7 @@ func TestGrid(t *testing.T) {
 	want(t, "col start", s.GridColumn.Start, GridNamed("a", 0))
 	want(t, "col end", s.GridColumn.End, GridNamed("b", 0))
 	want(t, "row start", s.GridRow.Start, GridNamed("main", 0))
-	want(t, "unknown", len(unknownOf(defaultTailwind, "col-[1_2] row-start-[1a] auto-rows-[3zz] -col-start-[a]")), 2)
+	want(t, "unknown", len(unknownOf(defaultTailwindTheme(), "col-[1_2] row-start-[1a] auto-rows-[3zz] -col-start-[a]")), 2)
 	s = styled(t, "col-[1_2] auto-rows-[3zz]")
 	want(t, "invalid placements set nothing", [2]any{s.GridColumn, s.GridAutoRows}, [2]any{GridLines{}, GridTracks("")})
 }
@@ -471,11 +471,11 @@ func TestGridUtilitiesFollowTailwindCSS(t *testing.T) {
 	want(t, "-col-[2]", styled(t, "-col-[2]").GridColumn.Start, GridLine(-2))
 	want(t, "auto-rows-[number:2]", styled(t, "auto-rows-[number:2]").GridAutoRows, "")
 	negatives := "-grid-cols-2 -grid-rows-[13px] -col-span-2 -row-span-1 -auto-cols-[13px] -auto-rows-fr -col-auto"
-	want(t, "negatives", len(unknownOf(defaultTailwind, negatives)), 7)
+	want(t, "negatives", len(unknownOf(defaultTailwindTheme(), negatives)), 7)
 }
 
 func TestVariants(t *testing.T) {
-	l := defaultTailwind.parse("bg-white dark:bg-black contrast-more:bg-black motion-safe:p-1 motion-reduce:p-2 md:p-8 hover:opacity-80 group-active:scale-95 pointer-fine:p-2 pointer-coarse:p-4 ios:pt-1 android:pt-2 rtl:ml-2")
+	l := defaultTailwindTheme().parse("bg-white dark:bg-black contrast-more:bg-black motion-safe:p-1 motion-reduce:p-2 md:p-8 hover:opacity-80 group-active:scale-95 pointer-fine:p-2 pointer-coarse:p-4 ios:pt-1 android:pt-2 rtl:ml-2")
 	if len(l.unknown) > 0 || !l.env {
 		t.Errorf("unknown %q, env %v", l.unknown, l.env)
 	}
@@ -506,7 +506,7 @@ func TestVariants(t *testing.T) {
 
 func TestPointerVariants(t *testing.T) {
 	for _, class := range []string{"pointer-fine:p-2", "pointer-coarse:p-4"} {
-		l := defaultTailwind.parse(class)
+		l := defaultTailwindTheme().parse(class)
 		if len(l.unknown) > 0 || !l.env {
 			t.Errorf("%q: unknown=%q env=%v", class, l.unknown, l.env)
 		}
@@ -587,13 +587,13 @@ func TestIndeterminateVariants(t *testing.T) {
 	if s.Indeterminate == nil || s.Indeterminate.Background != RGB(0xfb2c36) || s.Checked.Background != RGB(0) {
 		t.Errorf("indeterminate: %+v %+v", s.Indeterminate, s.Checked)
 	}
-	if len(unknownOf(defaultTailwind, "indeterminate:bg-black group-indeterminate:opacity-50")) > 0 {
+	if len(unknownOf(defaultTailwindTheme(), "indeterminate:bg-black group-indeterminate:opacity-50")) > 0 {
 		t.Error("unknown")
 	}
 }
 
 func TestGroups(t *testing.T) {
-	want(t, "groups", strings.Join(defaultTailwind.parse("group/card p-2").groups, ","), "card")
+	want(t, "groups", strings.Join(defaultTailwindTheme().parse("group/card p-2").groups, ","), "card")
 	s := styled(t, "opacity-100 group-hover/card:opacity-50")
 	if s.GroupStyle == nil || s.GroupStyle.Name != "card" || s.GroupStyle.Hover == nil ||
 		s.GroupStyle.Hover.Opacity != Alpha(0.5) {
@@ -606,14 +606,14 @@ func TestGroups(t *testing.T) {
 }
 
 func TestUnknownUtilitiesAndVariantsAreReported(t *testing.T) {
-	want(t, "unknown", strings.Join(unknownOf(defaultTailwind, "p-4 bg-nope-500 flexx hover:wat antialiased"), " "),
+	want(t, "unknown", strings.Join(unknownOf(defaultTailwindTheme(), "p-4 bg-nope-500 flexx hover:wat antialiased"), " "),
 		"bg-nope-500 flexx hover:wat")
 }
 
 func TestClassesWithoutANativeMeaningAreUnknown(t *testing.T) {
 	allUnknown := func(classes string) {
 		t.Helper()
-		got := unknownOf(defaultTailwind, classes)
+		got := unknownOf(defaultTailwindTheme(), classes)
 		if !slices.Equal(got, strings.Fields(classes)) {
 			t.Errorf("known of %q: %q", classes, slices.DeleteFunc(strings.Fields(classes), func(c string) bool {
 				return slices.Contains(got, c)
@@ -630,7 +630,7 @@ func TestClassesWithoutANativeMeaningAreUnknown(t *testing.T) {
 		"antialiased subpixel-antialiased box-border isolation-auto appearance-none appearance-auto will-change-transform will-change-[opacity] md:antialiased",
 		"-mt-2 -mx-px -m-4 -top-1/2 -inset-x-4 -start-2 -z-10 z-[100] -z-[5] -translate-x-1/2 -rotate-6 -rotate-x-12 -scale-x-100 -skew-y-3 -tracking-wide -underline-offset-2 -outline-offset-2 -hue-rotate-30 -backdrop-hue-rotate-15 -bg-linear-45 -bg-conic-90 -col-start-2 -row-end-1 -space-y-2 w-1/2 inset-full basis-1/3 translate-full",
 	} {
-		if u := unknownOf(defaultTailwind, known); len(u) > 0 {
+		if u := unknownOf(defaultTailwindTheme(), known); len(u) > 0 {
 			t.Errorf("unknown: %q", u)
 		}
 	}
@@ -656,7 +656,7 @@ func TestPlaceholderAndProps(t *testing.T) {
 	want(t, "line-clamp", s.NumberOfLines, 2)
 	want(t, "pointer-events", s.PointerEvents, PointerEventsNone)
 	want(t, "select-none", s.UserSelect, UserSelectNone)
-	got := unknownOf(defaultTailwind, "selection:text-blue-500 placeholder:italic placeholder:bg-red-500 selection:opacity-50 placeholder:text-muted-foreground selection:bg-primary")
+	got := unknownOf(defaultTailwindTheme(), "selection:text-blue-500 placeholder:italic placeholder:bg-red-500 selection:opacity-50 placeholder:text-muted-foreground selection:bg-primary")
 	want(t, "pseudo-elements", strings.Join(got, " "),
 		"selection:text-blue-500 placeholder:italic placeholder:bg-red-500 selection:opacity-50")
 }
@@ -730,7 +730,7 @@ func TestObjectPositions(t *testing.T) {
 	want(t, "bottom-right", at("object-bottom-right"), pos("right bottom"))
 	want(t, "object-[25%_75%]", at("object-[25%_75%]"), pos("25% 75%"))
 	want(t, "object-[right_10px_bottom_20%]", at("object-[right_10px_bottom_20%]"), pos("right 10px bottom 20%"))
-	want(t, "unknown", strings.Join(unknownOf(defaultTailwind, "object-[sideways] object-[1px_2px_3px] object-middle"), " "),
+	want(t, "unknown", strings.Join(unknownOf(defaultTailwindTheme(), "object-[sideways] object-[1px_2px_3px] object-middle"), " "),
 		"object-[sideways] object-[1px_2px_3px] object-middle")
 }
 
@@ -750,7 +750,7 @@ func TestBareValuesFollowTailwindsGrammar(t *testing.T) {
 	for c := range strings.FieldsSeq(`p-.5 p-+4 m-1e1 border-1.5 ring-2.5 outline-0.5 duration-1.5 brightness-1.5 grow-1.5
 		line-clamp-1.5 z-+4 grid-cols-+2 decoration-px outline-px outline-offset-px underline-offset-px w-prose min-w-prose
 		size-screen w-1.5/2 from-10.5% p-[-4px] w-[-10px] gap-[-2px] rounded-[-4px] text-[-4px]`) {
-		if len(unknownOf(defaultTailwind, c)) == 0 {
+		if len(unknownOf(defaultTailwindTheme(), c)) == 0 {
 			t.Errorf("%s is no Tailwind class (or no valid CSS)", c)
 		}
 	}
@@ -759,7 +759,7 @@ func TestBareValuesFollowTailwindsGrammar(t *testing.T) {
 		inset-shadow-current text-shadow-current drop-shadow-current drop-shadow-red-500 ring-offset-current
 		decoration-current caret-current from-current via-current to-current bg-current/50 shadow-xl/20
 		drop-shadow-md/20 text-shadow-md/20`) {
-		if u := unknownOf(defaultTailwind, c); len(u) > 0 {
+		if u := unknownOf(defaultTailwindTheme(), c); len(u) > 0 {
 			t.Errorf("%s is unknown", c)
 		}
 	}
@@ -796,7 +796,7 @@ func TestEnvInArbitrarySpacing(t *testing.T) {
 	want(t, "margin env", s.MarginEnv, EnvEdges{Bottom: EnvKeyboard, Left: EnvSafeArea})
 	want(t, "margin left", s.Margin.Left, 4)
 	want(t, "later wins", styled(t, "pb-[env(keyboard-inset-height)] pb-2").PaddingEnv.Bottom, 0)
-	got := unknownOf(defaultTailwind, "ps-[env(safe-area-inset-left)] -mb-[env(keyboard-inset-height)] pb-[env(nope)] "+
+	got := unknownOf(defaultTailwindTheme(), "ps-[env(safe-area-inset-left)] -mb-[env(keyboard-inset-height)] pb-[env(nope)] "+
 		"pb-[calc(env(safe-area-inset-top)*2)] w-[env(safe-area-inset-top)]")
 	want(t, "unsupported", len(got), 5)
 }
@@ -842,7 +842,7 @@ container: { content: 680 }
 	wide := twWide(700)
 	wide.tw = ext.t
 	want(t, "tablet: wide", styled(t, "p-1 tablet:p-2", wide).Padding.Top, 10)
-	want(t, "default theme", len(unknownOf(defaultTailwind, "bg-brand-500")), 1)
+	want(t, "default theme", len(unknownOf(defaultTailwindTheme(), "bg-brand-500")), 1)
 	for _, bad := range []string{"colours: {}", "spacing: wide", `colors: { brand: "nope" }`, "ease: { x: [1, 2] }",
 		`shadow: { x: "nope" }`} {
 		if _, err := ParseTailwind([]byte(bad)); err == nil {

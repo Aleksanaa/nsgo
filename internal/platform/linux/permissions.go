@@ -24,16 +24,30 @@ const permissionCallTimeoutMillis = 2000
 
 var (
 	permVariantGetBool func(v uintptr) int32
+)
 
-	bindPermissions = sync.OnceFunc(func() {
+var (
+	cbPermissionPortalResponseOnce sync.Once
+	cbPermissionPortalResponseVal  uintptr
+)
+
+func cbPermissionPortalResponse() uintptr {
+	cbPermissionPortalResponseOnce.Do(func() {
+		cbPermissionPortalResponseVal = func() uintptr {
+			return purego.NewCallback(permissionPortalResponse)
+		}()
+	})
+	return cbPermissionPortalResponseVal
+}
+
+var bindPermissionsOnce sync.Once
+
+func bindPermissions() {
+	bindPermissionsOnce.Do(func() {
 		bindShare()
 		purego.RegisterLibFunc(&permVariantGetBool, glibLib, "g_variant_get_boolean")
 	})
-
-	cbPermissionPortalResponse = sync.OnceValue(func() uintptr {
-		return purego.NewCallback(permissionPortalResponse)
-	})
-)
+}
 
 type linuxPortalPermissionRequest struct {
 	key     uintptr

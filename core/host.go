@@ -26,8 +26,9 @@ type Host struct {
 	openURL  func(url string, answer func(handled bool))
 	// queue holds the events sent and not yet delivered: taken by the
 	// running app's next turn, or kept for the next app while none runs.
-	queue []hostEvent
-	app   *hostApp
+	queue  []hostEvent
+	app    *hostApp
+	attach func(*runtime) *hostApp
 }
 
 // Tokens are colors an embedding host themes the app with, by the role
@@ -76,7 +77,11 @@ type hostEvent struct {
 }
 
 // NewHost returns a channel with no parameters or handlers.
-func NewHost() *Host { return &Host{handlers: map[string]func(*HostCall){}} }
+func NewHost() *Host {
+	h := &Host{handlers: map[string]func(*HostCall){}}
+	h.attach = func(rt *runtime) *hostApp { return rt.serve(h) }
+	return h
+}
 
 // SetParams sets the parameters the next app to start reads with
 // Scope.HostParams, fixed for its life. Later requests are events.
@@ -234,7 +239,11 @@ type hostApp struct {
 type hostListener struct{ fn func(data any) }
 
 // attachHost makes rt the app h serves.
-func (rt *runtime) attachHost(h *Host) { rt.host = rt.serve(h) }
+func (rt *runtime) attachHost(h *Host) {
+	if h != nil && h.attach != nil {
+		rt.host = h.attach(rt)
+	}
+}
 
 // serve makes an app end of h on rt, taking the events kept for it.
 func (rt *runtime) serve(h *Host) *hostApp {

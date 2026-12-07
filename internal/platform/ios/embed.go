@@ -319,7 +319,9 @@ func (s *surface) close() {
 	s.dismissAppClipOverlay()
 	s.stopHapticPattern()
 	s.sensors.Close()
-	s.discovery.Close()
+	if closeDisc, ok := discoveryClose.Get(); ok {
+		closeDisc(s)
+	}
 	s.stopPictureInPictureTimer()
 	s.dropLink()
 	if s.hud != nil {
@@ -333,9 +335,11 @@ func (s *surface) close() {
 		s.engine.Close()
 		engine.SyncStorage()
 	}
-	s.releaseAllAwake()
-	if ch := canvases.Load(); ch != nil {
-		ch.releaseSurface(s)
+	if relAll, ok := awakeReleaseAll.Get(); ok {
+		relAll(s)
+	}
+	if clearImgs, ok := canvasImageClear.Get(); ok {
+		clearImgs(s)
 	}
 	s.setSystemGestureEdges(0)
 	if s.audio != nil {

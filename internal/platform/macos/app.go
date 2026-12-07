@@ -53,13 +53,10 @@ func startOwn(app engine.App, opts Options) *surface {
 	if opts.Host.DataDir != "" {
 		downloadDir = opts.Host.DataDir
 	}
-	apple.ConfigureDownloads(downloadDir, opts.ID, false)
+	macDownloadDir, macDownloadID = downloadDir, opts.ID
 	imageload.UseDiskCache(eopts.CacheDir)
 	s.engine = engine.Start(s, app, eopts)
 	s.reportFrameWindow(s.env)
-	e := s.engine
-	apple.SetNotificationPress(e.Dispatch)
-	apple.SetPurchaseUpdates(e.Dispatch)
 	observeApp()
 	return s
 }

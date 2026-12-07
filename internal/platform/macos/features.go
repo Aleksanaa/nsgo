@@ -22,19 +22,15 @@ type shaderOps struct {
 	drawShaders     func(*surface)
 	staleEffects    func(*surface)
 	sizeShader      func(*view)
+	attachLayer     func(*view)
 	release         func(*surface, *view)
 }
 
 type canvasOps struct {
-	apply            func(*surface, *view, *driver.Drawing)
-	paint            func(*view, uintptr, objc.ID, bool)
-	redrawAnimated   func(*view)
-	releaseView      func(*view)
-	releaseSurface   func(*surface)
-	keepImage        func(*surface, string)
-	releaseImage     func(*surface, string)
-	releaseOffscreen func(uint64)
-	renderDrawing    func(*surface, uint32, *driver.RenderDrawingRequest)
+	apply          func(*surface, *view, *driver.Drawing)
+	paint          func(*view, uintptr, objc.ID, bool)
+	redrawAnimated func(*view)
+	releaseView    func(*view)
 }
 
 type videoOps struct {
@@ -91,6 +87,11 @@ func (*surface) EnableShaders() {
 		drawShaders:     (*surface).drawShaders,
 		staleEffects:    (*surface).staleEffects,
 		sizeShader:      (*view).sizeShader,
+		attachLayer: func(v *view) {
+			if sl := v.shaderLayer(); sl != nil {
+				v.attachContentLayer(sl.Layer)
+			}
+		},
 		release: func(s *surface, v *view) {
 			if sl := v.shaderLayer(); sl != nil {
 				sl.Release()
@@ -141,19 +142,6 @@ func (*surface) EnableCanvas() {
 			}
 			was.Release()
 			v.releaseCanvasNodes()
-		},
-		releaseSurface: func(s *surface) {
-			apple.ReleaseCanvasImages(s)
-		},
-		keepImage: func(s *surface, key string) {
-			apple.KeepCanvasImage(s, key)
-		},
-		releaseImage: func(s *surface, key string) {
-			apple.ReleaseCanvasImage(s, key)
-		},
-		releaseOffscreen: apple.ReleaseOffscreen,
-		renderDrawing: func(s *surface, count uint32, req *driver.RenderDrawingRequest) {
-			apple.RenderDrawingAsync(req, count, s.engine.Dispatch)
 		},
 	})
 }

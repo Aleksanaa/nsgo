@@ -72,12 +72,23 @@ type speakRun struct {
 }
 
 // speakAvailable is Environment.Speak: Windows has the SpeechSynthesizer class, from Windows 10.
-var speakAvailable = sync.OnceValue(func() bool {
-	comApartment()
-	voices := activationFactory(speakSynthesizerClass, &iidInstalledVoices)
-	voices.release()
-	return voices != nil
-})
+var (
+	speakAvailable     = checkSpeakAvailable
+	speakAvailableOnce sync.Once
+	speakAvailableVal  bool
+)
+
+func checkSpeakAvailable() bool {
+	speakAvailableOnce.Do(func() {
+		speakAvailableVal = func() bool {
+			comApartment()
+			voices := activationFactory(speakSynthesizerClass, &iidInstalledVoices)
+			voices.release()
+			return voices != nil
+		}()
+	})
+	return speakAvailableVal
+}
 
 // speak carries out an ItemSpeak of utterance or request id.
 func (w *window) speak(id uint32, r driver.SpeakRequest) {

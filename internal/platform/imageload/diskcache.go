@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
@@ -19,6 +18,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 // The disk cache keeps the bytes of every http(s) image on disk, so an
@@ -95,7 +96,7 @@ type cached struct {
 }
 
 func (c *diskCache) path(url string) string {
-	sum := sha256.Sum256([]byte(url))
+	sum := driver.Sum256([]byte(url))
 	return filepath.Join(c.dir, hex.EncodeToString(sum[:16]))
 }
 

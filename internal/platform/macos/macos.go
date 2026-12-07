@@ -853,7 +853,7 @@ func surfaceMoved(self objc.ID, cmd objc.SEL) {
 	s := v.surface
 	window := self.Send(selWindow)
 	if s.window != window {
-		s.releasePointer(true)
+		s.releasePointerIfLocked(true)
 	}
 	s.window = window
 	if s.engine != nil {
@@ -1094,8 +1094,10 @@ func (s *surface) close() {
 	if s.scanner != nil {
 		s.scanner.finish(nil, "")
 	}
-	s.releasePointer(false)
-	s.clearNowPlaying()
+	s.releasePointerIfLocked(false)
+	if clear, ok := nowPlayingClears.Get(); ok {
+		clear(s)
+	}
 	if dockMenu.target == s {
 		clearDockMenu()
 	}
@@ -1103,7 +1105,9 @@ func (s *surface) close() {
 		s.restoreMainMenu()
 	}
 	s.sensors.Close()
-	s.discovery.Close()
+	if closeDisc, ok := discoveryCloses.Get(); ok {
+		closeDisc(s)
+	}
 	delete(surfaces, s)
 	s.stopTicking()
 	if s.hud != nil {
@@ -1129,9 +1133,11 @@ func (s *surface) close() {
 			s.engine.Close()
 		}
 	}
-	s.awake.releaseAll()
-	if ch := canvases.Load(); ch != nil {
-		ch.releaseSurface(s)
+	if releaseAwake, ok := awakeReleases.Get(); ok {
+		releaseAwake(s)
+	}
+	if clearImgs, ok := canvasImageClear.Get(); ok {
+		clearImgs(s)
 	}
 	s.loopback.Close()
 	if s.audio != nil {
@@ -1458,7 +1464,7 @@ func (s *surface) refresh() {
 	}
 	s.refreshes.done()
 	if lockedPointer.owner == s && !s.canHoldPointer() {
-		s.releasePointer(true)
+		s.releasePointerIfLocked(true)
 	}
 	s.layoutTrafficLights()
 	env := s.environment()
@@ -1669,11 +1675,13 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 	if lockedPointer.owner == s {
 		switch kind {
 		case typeMouseMoved, typeLeftDragged, typeRightDragged, typeOtherDragged:
-			s.pointerMotion(objc.Send[float64](event, sel("deltaX")), objc.Send[float64](event, sel("deltaY")))
+			if motion, ok := pointerLockMotions.Get(); ok {
+				motion(s, objc.Send[float64](event, sel("deltaX")), objc.Send[float64](event, sel("deltaY")))
+			}
 			return 0
 		case typeKeyDown:
 			if keyName(event) == "escape" {
-				s.releasePointer(true)
+				s.releasePointerIfLocked(true)
 				return 0
 			}
 		}
@@ -2363,7 +2371,9 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemDiscovery:
-			s.discovery.Handle(it, s.engine.Dispatch)
+			if handle, ok := discoveries.Get(); ok {
+				handle(s, it)
+			}
 			continue
 		case driver.ItemSpeech:
 			if handle, ok := speeches.Get(); ok {
@@ -2376,7 +2386,9 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemSpeak:
-			apple.HandleSpeak(it.Count, *it.Speak(), s.engine.Dispatch)
+			if handle, ok := speaks.Get(); ok {
+				handle(s, it)
+			}
 			continue
 		case driver.ItemWebCookies:
 			if wh := webViews.Load(); wh != nil {
@@ -2384,7 +2396,9 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemNowPlaying:
-			s.setNowPlaying(it.Count, it.NowPlaying())
+			if handle, ok := nowPlayings.Get(); ok {
+				handle(s, it.Count, it.NowPlaying())
+			}
 			continue
 		case driver.ItemAudio:
 			if handle, ok := audios.Get(); ok {
@@ -2412,7 +2426,9 @@ func (s *surface) apply(b *driver.MountBatch) {
 			s.readClipboard(it)
 			continue
 		case driver.ItemDiskSpace:
-			go apple.DiskSpace(it.Value, it.Count, true, s.engine.Dispatch)
+			if handle, ok := diskSpaces.Get(); ok {
+				handle(s, it)
+			}
 			continue
 		case driver.ItemSetClipboardImage:
 			if set, ok := clipboardImages.Get(); ok {
@@ -2425,13 +2441,14 @@ func (s *surface) apply(b *driver.MountBatch) {
 			s.openURL(it.Value, it.Count)
 			continue
 		case driver.ItemPointerLock:
-			s.pointerLock(it)
+			if handle, ok := pointerLocks.Get(); ok {
+				handle(s, it)
+			}
 			continue
-		case driver.ItemLookUp:
-			s.lookUp(it.Value, it.Frame)
-			continue
-		case driver.ItemQuickLook:
-			quickLook(it.QuickLook())
+		case driver.ItemLookUp, driver.ItemQuickLook:
+			if handle, ok := quickLooks.Get(); ok {
+				handle(s, it)
+			}
 			continue
 		case driver.ItemCheckForUpdates:
 			if it.UpdatePreference() != nil {
@@ -2440,9 +2457,15 @@ func (s *surface) apply(b *driver.MountBatch) {
 				s.checkForUpdates(it.On, it.Count)
 			}
 			continue
-		case driver.ItemNotificationPermission, driver.ItemShowNotification, driver.ItemCloseNotification, driver.ItemBadge, driver.ItemTaskProgress,
-			driver.ItemBiometricAvailability, driver.ItemBiometricAuthenticate:
-			s.notify(it)
+		case driver.ItemNotificationPermission, driver.ItemShowNotification, driver.ItemCloseNotification, driver.ItemBadge, driver.ItemTaskProgress:
+			if handle, ok := notifications.Get(); ok {
+				handle(s, it)
+			}
+			continue
+		case driver.ItemBiometricAvailability, driver.ItemBiometricAuthenticate:
+			if handle, ok := biometrics.Get(); ok {
+				handle(s, it)
+			}
 			continue
 		case driver.ItemPermission:
 			if handle, ok := permissions.Get(); ok {
@@ -2450,82 +2473,56 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemSignInWithApple, driver.ItemAppleCredentialState:
-			apple.HandleAppleSignIn(it, s.window, s.engine.Dispatch)
+			if handle, ok := appleSignIns.Get(); ok {
+				handle(s, it)
+			}
 			continue
 		case driver.ItemPurchase:
-			apple.HandlePurchase(it, s.window, s.engine.Dispatch)
+			if handle, ok := purchases.Get(); ok {
+				handle(s, it)
+			}
 			continue
 		case driver.ItemRequestReview:
-			apple.RequestReview(0)
-			continue
-		case driver.ItemKeepAwake:
-			if it.Awake() != nil && !s.closed {
-				s.awake.take(it.Count, *it.Awake())
+			if handle, ok := reviews.Get(); ok {
+				handle()
 			}
 			continue
-		case driver.ItemReleaseAwake:
-			s.awake.release(it.Count)
+		case driver.ItemKeepAwake, driver.ItemReleaseAwake:
+			if handle, ok := awakes.Get(); ok {
+				handle(s, it)
+			}
 			continue
 		case driver.ItemReleaseOffscreen:
-			if ch := canvases.Load(); ch != nil {
-				ch.releaseOffscreen(it.OffscreenID)
+			if rel, ok := offscreenReleases.Get(); ok {
+				rel(it.OffscreenID)
 			}
 			continue
-		case driver.ItemPickImages:
-			s.pickImages(*it.Pick(), it.Count)
-			continue
-		case driver.ItemScanCode:
+		case driver.ItemScanCode, driver.ItemTakePhoto:
 			if handle, ok := cameras.Get(); ok {
 				handle(s, it)
 			}
 			continue
-		case driver.ItemTakePhoto:
-			if handle, ok := cameras.Get(); ok {
+		case driver.ItemPickImages, driver.ItemPickFiles, driver.ItemPickDirectories,
+			driver.ItemOpenDirectory, driver.ItemReleaseDirectory, driver.ItemPickScreenColor,
+			driver.ItemOpenFile, driver.ItemRevealFile, driver.ItemTrashFile, driver.ItemShare, driver.ItemSaveFile:
+			if handle, ok := filePickers.Get(); ok {
 				handle(s, it)
 			}
-			continue
-		case driver.ItemPickFiles:
-			s.pickFiles(*it.Files(), it.Count)
-			continue
-		case driver.ItemPickDirectories:
-			s.pickDirectories(*it.Directories(), it.Count)
-			continue
-		case driver.ItemOpenDirectory:
-			apple.HandleOpenDirectory(it.Value, it.Count, true, s.engine.Dispatch)
-			continue
-		case driver.ItemReleaseDirectory:
-			apple.HandleReleaseDirectory(it.Value, it.Count, s.engine.Dispatch)
-			continue
-		case driver.ItemPickScreenColor:
-			s.pickScreenColor(it.Count)
-			continue
-		case driver.ItemOpenFile:
-			s.openFile(*it.Open(), it.Count)
-			continue
-		case driver.ItemRevealFile:
-			s.revealFile(*it.Open(), it.Count)
-			continue
-		case driver.ItemTrashFile:
-			s.trashFile(*it.Open(), it.Count)
 			continue
 		case driver.ItemInstallPackage:
 			s.engine.Dispatch(driver.NoPackageInstaller(it.Count))
 			continue
 		case driver.ItemCapture:
-			s.capture(it.ID, it.Count)
+			if handle, ok := captures.Get(); ok {
+				handle(s, it.ID, it.Count)
+			}
 			continue
 		case driver.ItemRenderDrawing:
-			if ch := canvases.Load(); ch != nil {
-				ch.renderDrawing(s, it.Count, it.RenderDrawing())
+			if rd, ok := renderDrawings.Get(); ok {
+				rd(s, it.Count, it.RenderDrawing())
 			} else {
 				s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoDrawingRenderer})
 			}
-			continue
-		case driver.ItemShare:
-			s.share(*it.Share(), it.Count)
-			continue
-		case driver.ItemSaveFile:
-			s.saveFile(*it.Save(), it.Count)
 			continue
 		case driver.ItemSavePreflightAnswer:
 			s.saves.Answer(*it)
@@ -2620,18 +2617,20 @@ func (s *surface) apply(b *driver.MountBatch) {
 			continue
 		case driver.ItemKeepImage:
 			if !s.closed {
-				if ch := canvases.Load(); ch != nil {
-					ch.keepImage(s, it.Value)
+				if keep, ok := canvasImageKeeps.Get(); ok {
+					keep(s, it.Value)
 				}
 			}
 			continue
 		case driver.ItemReleaseImage:
-			if ch := canvases.Load(); ch != nil {
-				ch.releaseImage(s, it.Value)
+			if rel, ok := canvasImageReleases.Get(); ok {
+				rel(s, it.Value)
 			}
 			continue
 		case driver.ItemImageCacheLimit:
-			apple.SetImageCacheLimit(it.Bytes)
+			if lim, ok := canvasImageLimit.Get(); ok {
+				lim(it.Bytes)
+			}
 			continue
 		case driver.ItemAnnounce:
 			announce(it.Value)
@@ -3855,7 +3854,9 @@ func (s *surface) updateCursor(hit, up objc.ID, loc apple.CGPoint, always bool) 
 	}
 	var c objc.ID
 	if custom != nil {
-		c = s.customNSCursor(custom)
+		if load, ok := customCursors.Get(); ok {
+			c = load(s, custom)
+		}
 	}
 	if c == 0 {
 		if custom != nil {

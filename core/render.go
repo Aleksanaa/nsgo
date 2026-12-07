@@ -39,8 +39,15 @@ func (cx *Scope) RenderDrawing(d *Drawing, size Size, scale float64, done func(i
 	}
 	prepared, _ := copyDrawingFrames(&snapshot, nil)
 	t.enableCanvas()
+	enableService(t, driver.RenderDrawingEnabler.EnableRenderDrawing)
 	if prepared.Shaded() {
 		t.enableCanvasShaders()
+		driver.MaybeEnableCanvasImages(unwrapPlatform(t.text))
+	}
+	if len(prepared.Images) > 0 {
+		p := unwrapPlatform(t.text)
+		driver.MaybeEnableCanvasImages(p)
+		driver.MaybeEnableCanvasVertices(p)
 	}
 	t.request(cx, driver.MountItem{
 		Kind: driver.ItemRenderDrawing,

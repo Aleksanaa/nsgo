@@ -22,17 +22,21 @@ var pcmDevice struct {
 	changed     uintptr
 }
 
-var loadPCMDevice = sync.OnceFunc(func() {
-	lib := load("/System/Library/Frameworks/CoreAudio.framework/CoreAudio")
-	purego.RegisterLibFunc(&pcmDevice.add, lib, "AudioObjectAddPropertyListener")
-	purego.RegisterLibFunc(&pcmDevice.remove, lib, "AudioObjectRemovePropertyListener")
-	pcmDevice.changed = purego.NewCallback(func(_, _ uint32, _ *pcmHardwareProperty, id uintptr) int32 {
-		if stream, ok := pcmStreams.Load(id); ok {
-			go stream.(*audioOutput).interrupt(errPCMRoute)
-		}
-		return 0
+var loadPCMDeviceOnce sync.Once
+
+func loadPCMDevice() {
+	loadPCMDeviceOnce.Do(func() {
+		lib := load("/System/Library/Frameworks/CoreAudio.framework/CoreAudio")
+		purego.RegisterLibFunc(&pcmDevice.add, lib, "AudioObjectAddPropertyListener")
+		purego.RegisterLibFunc(&pcmDevice.remove, lib, "AudioObjectRemovePropertyListener")
+		pcmDevice.changed = purego.NewCallback(func(_, _ uint32, _ *pcmHardwareProperty, id uintptr) int32 {
+			if stream, ok := pcmStreams.Load(id); ok {
+				go stream.(*audioOutput).interrupt(errPCMRoute)
+			}
+			return 0
+		})
 	})
-})
+}
 
 var errPCMRoute = errors.New("nsgo: audio: the output device changed")
 

@@ -85,31 +85,41 @@ var pcmUnit struct {
 	render  uintptr
 }
 
-var loadPCMUnit = sync.OnceValue(func() bool {
-	lib, err := purego.Dlopen("/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-	if err != nil {
-		return false
-	}
-	purego.RegisterLibFunc(&pcmUnit.find, lib, "AudioComponentFindNext")
-	purego.RegisterLibFunc(&pcmUnit.create, lib, "AudioComponentInstanceNew")
-	purego.RegisterLibFunc(&pcmUnit.dispose, lib, "AudioComponentInstanceDispose")
-	purego.RegisterLibFunc(&pcmUnit.set, lib, "AudioUnitSetProperty")
-	purego.RegisterLibFunc(&pcmUnit.init, lib, "AudioUnitInitialize")
-	purego.RegisterLibFunc(&pcmUnit.reset, lib, "AudioUnitReset")
-	purego.RegisterLibFunc(&pcmUnit.start, lib, "AudioOutputUnitStart")
-	purego.RegisterLibFunc(&pcmUnit.stop, lib, "AudioOutputUnitStop")
-	system := load("/usr/lib/libSystem.B.dylib")
-	purego.RegisterLibFunc(&pcmUnit.now, system, "mach_absolute_time")
-	var timebase func(*struct{ numer, denom uint32 }) int32
-	purego.RegisterLibFunc(&timebase, system, "mach_timebase_info")
-	var info struct{ numer, denom uint32 }
-	if timebase(&info) != 0 || info.denom == 0 {
-		return false
-	}
-	pcmUnit.numer, pcmUnit.denom = info.numer, info.denom
-	pcmUnit.render = purego.NewCallback(renderPCM)
-	return true
-})
+var (
+	loadPCMUnitOnce sync.Once
+	loadPCMUnitVal  bool
+)
+
+func loadPCMUnit() bool {
+	loadPCMUnitOnce.Do(func() {
+		loadPCMUnitVal = func() bool {
+			lib, err := purego.Dlopen("/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+			if err != nil {
+				return false
+			}
+			purego.RegisterLibFunc(&pcmUnit.find, lib, "AudioComponentFindNext")
+			purego.RegisterLibFunc(&pcmUnit.create, lib, "AudioComponentInstanceNew")
+			purego.RegisterLibFunc(&pcmUnit.dispose, lib, "AudioComponentInstanceDispose")
+			purego.RegisterLibFunc(&pcmUnit.set, lib, "AudioUnitSetProperty")
+			purego.RegisterLibFunc(&pcmUnit.init, lib, "AudioUnitInitialize")
+			purego.RegisterLibFunc(&pcmUnit.reset, lib, "AudioUnitReset")
+			purego.RegisterLibFunc(&pcmUnit.start, lib, "AudioOutputUnitStart")
+			purego.RegisterLibFunc(&pcmUnit.stop, lib, "AudioOutputUnitStop")
+			system := load("/usr/lib/libSystem.B.dylib")
+			purego.RegisterLibFunc(&pcmUnit.now, system, "mach_absolute_time")
+			var timebase func(*struct{ numer, denom uint32 }) int32
+			purego.RegisterLibFunc(&timebase, system, "mach_timebase_info")
+			var info struct{ numer, denom uint32 }
+			if timebase(&info) != 0 || info.denom == 0 {
+				return false
+			}
+			pcmUnit.numer, pcmUnit.denom = info.numer, info.denom
+			pcmUnit.render = purego.NewCallback(renderPCM)
+			return true
+		}()
+	})
+	return loadPCMUnitVal
+}
 
 var (
 	pcmStreams sync.Map

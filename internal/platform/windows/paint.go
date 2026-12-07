@@ -869,7 +869,9 @@ func (p *painter) drawContent(v *view, s *driver.ViewStyle, world matrix) {
 	switch v.kind {
 	case driver.KindImage:
 		if own {
-			p.drawImage(v, s.TintColor, p.w.imageBox(s, width, height))
+			if draw, ok := winImageDraw.Get(); ok {
+				draw(p, v, s.TintColor, p.w.imageBox(s, width, height))
+			}
 		}
 	case driver.KindCanvas:
 		if own && v.drawing != nil {

@@ -411,7 +411,11 @@ func (l *ShaderLayer) loadImage(i int, src driver.ImageSource) {
 		if i >= len(l.sources) || !l.sources[i].Same(src) || l.textures[i] != 0 {
 			return
 		}
-		img := canvasImage(src, CanvasHost{Ratio: l.scale, Redraw: try, Owner: l})
+		load, ok := canvasImageLoader.Get()
+		if !ok {
+			return
+		}
+		img := load(src, CanvasHost{Ratio: l.scale, Redraw: try, Owner: l})
 		if img == nil || img.image == 0 {
 			return
 		}

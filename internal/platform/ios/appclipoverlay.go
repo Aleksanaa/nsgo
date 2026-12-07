@@ -11,12 +11,24 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 )
 
-var appClipOverlayClasses = sync.OnceValues(func() (objc.ID, objc.ID) {
-	if _, err := purego.Dlopen("/System/Library/Frameworks/StoreKit.framework/StoreKit", purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
-		return 0, 0
-	}
-	return objc.ID(apple.Class("SKOverlayAppClipConfiguration")), objc.ID(apple.Class("SKOverlay"))
-})
+var (
+	appClipOverlayClasses     = loadAppClipOverlayClasses
+	appClipOverlayClassesOnce sync.Once
+	appClipOverlayClassesVal1 objc.ID
+	appClipOverlayClassesVal2 objc.ID
+)
+
+func loadAppClipOverlayClasses() (objc.ID, objc.ID) {
+	appClipOverlayClassesOnce.Do(func() {
+		appClipOverlayClassesVal1, appClipOverlayClassesVal2 = func() (objc.ID, objc.ID) {
+			if _, err := purego.Dlopen("/System/Library/Frameworks/StoreKit.framework/StoreKit", purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
+				return 0, 0
+			}
+			return objc.ID(apple.Class("SKOverlayAppClipConfiguration")), objc.ID(apple.Class("SKOverlay"))
+		}()
+	})
+	return appClipOverlayClassesVal1, appClipOverlayClassesVal2
+}
 
 type appClipOffer struct {
 	id             uint32

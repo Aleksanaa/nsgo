@@ -115,101 +115,111 @@ func loadGPU() bool {
 }
 
 // loadGPUFuncs binds the OpenGL 3.3 Core / ES 3.0 functions GPU devices draw with, once, from any goroutine, without GTK: a headless GPU device needs them alone.
-var loadGPUFuncs = sync.OnceValue(func() bool {
-	if !loadGLFuncs() {
-		return false
-	}
-	epoxy, err := purego.Dlopen("libepoxy.so.0", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-	if err != nil {
-		log.Printf("nsgo: gpu: %v", err)
-		return false
-	}
-	ok := true
-	fn := func(out any, name string) {
-		addr, err := purego.Dlsym(epoxy, "epoxy_"+name)
-		if err != nil {
-			ok = false
-			return
-		}
-		ptr := *(*uintptr)(cPointer(addr))
-		if ptr == 0 {
-			ok = false
-			return
-		}
-		purego.RegisterFunc(out, ptr)
-	}
-	opt := func(out any, name string) {
-		addr, err := purego.Dlsym(epoxy, "epoxy_"+name)
-		if err != nil {
-			return
-		}
-		ptr := *(*uintptr)(cPointer(addr))
-		if ptr == 0 {
-			return
-		}
-		purego.RegisterFunc(out, ptr)
-	}
+var (
+	loadGPUFuncsOnce sync.Once
+	loadGPUFuncsVal  bool
+)
 
-	fn(&glBindBufferRange, "glBindBufferRange")
-	fn(&glCopyBufferSubData, "glCopyBufferSubData")
-	fn(&glEnableVertexAttribArray, "glEnableVertexAttribArray")
-	fn(&glDisableVertexAttribArray, "glDisableVertexAttribArray")
-	fn(&glVertexAttribPointer, "glVertexAttribPointer")
-	fn(&glVertexAttribIPointer, "glVertexAttribIPointer")
-	fn(&glVertexAttribDivisor, "glVertexAttribDivisor")
-	fn(&glPixelStorei, "glPixelStorei")
-	fn(&glTexSubImage2DOffset, "glTexSubImage2D")
-	fn(&glTexImage3D, "glTexImage3D")
-	fn(&glTexSubImage3D, "glTexSubImage3D")
-	fn(&glTexSubImage3DOffset, "glTexSubImage3D")
-	fn(&glGenSamplers, "glGenSamplers")
-	fn(&glDeleteSamplers, "glDeleteSamplers")
-	fn(&glBindSampler, "glBindSampler")
-	fn(&glSamplerParameteri, "glSamplerParameteri")
-	fn(&glSamplerParameterf, "glSamplerParameterf")
-	fn(&glGenFramebuffers, "glGenFramebuffers")
-	fn(&glDeleteFramebuffers, "glDeleteFramebuffers")
-	fn(&glBindFramebuffer, "glBindFramebuffer")
-	fn(&glFramebufferTexture2D, "glFramebufferTexture2D")
-	fn(&glFramebufferTextureLayer, "glFramebufferTextureLayer")
-	fn(&glDrawBuffers, "glDrawBuffers")
-	fn(&glCheckFramebufferStatus, "glCheckFramebufferStatus")
-	fn(&glBlitFramebuffer, "glBlitFramebuffer")
-	fn(&glReadBuffer, "glReadBuffer")
-	fn(&glReadPixels, "glReadPixels")
-	fn(&glEnable, "glEnable")
-	fn(&glDisable, "glDisable")
-	fn(&glScissor, "glScissor")
-	fn(&glCullFace, "glCullFace")
-	fn(&glFrontFace, "glFrontFace")
-	fn(&glDepthMask, "glDepthMask")
-	fn(&glDepthFunc, "glDepthFunc")
-	fn(&glPolygonOffset, "glPolygonOffset")
-	fn(&glColorMask, "glColorMask")
-	fn(&glBlendFuncSeparate, "glBlendFuncSeparate")
-	fn(&glBlendEquationSeparate, "glBlendEquationSeparate")
-	fn(&glBlendColor, "glBlendColor")
-	fn(&glClearStencil, "glClearStencil")
-	fn(&glDrawArraysInstanced, "glDrawArraysInstanced")
-	fn(&glDrawElements, "glDrawElements")
-	fn(&glDrawElementsInstanced, "glDrawElementsInstanced")
-	fn(&glGetIntegerv, "glGetIntegerv")
-	fn(&glGetError, "glGetError")
+func loadGPUFuncs() bool {
+	loadGPUFuncsOnce.Do(func() {
+		loadGPUFuncsVal = func() bool {
+			if !loadGLFuncs() {
+				return false
+			}
+			epoxy, err := purego.Dlopen("libepoxy.so.0", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+			if err != nil {
+				log.Printf("nsgo: gpu: %v", err)
+				return false
+			}
+			ok := true
+			fn := func(out any, name string) {
+				addr, err := purego.Dlsym(epoxy, "epoxy_"+name)
+				if err != nil {
+					ok = false
+					return
+				}
+				ptr := *(*uintptr)(cPointer(addr))
+				if ptr == 0 {
+					ok = false
+					return
+				}
+				purego.RegisterFunc(out, ptr)
+			}
+			opt := func(out any, name string) {
+				addr, err := purego.Dlsym(epoxy, "epoxy_"+name)
+				if err != nil {
+					return
+				}
+				ptr := *(*uintptr)(cPointer(addr))
+				if ptr == 0 {
+					return
+				}
+				purego.RegisterFunc(out, ptr)
+			}
 
-	// API-specific depth range / base-vertex entry points.
-	opt(&glClearDepth, "glClearDepth")
-	opt(&glClearDepthf, "glClearDepthf")
-	opt(&glDepthRange, "glDepthRange")
-	opt(&glDepthRangef, "glDepthRangef")
-	opt(&glDrawElementsBaseVertex, "glDrawElementsBaseVertex")
-	opt(&glDrawElementsInstancedBaseVertex, "glDrawElementsInstancedBaseVertex")
+			fn(&glBindBufferRange, "glBindBufferRange")
+			fn(&glCopyBufferSubData, "glCopyBufferSubData")
+			fn(&glEnableVertexAttribArray, "glEnableVertexAttribArray")
+			fn(&glDisableVertexAttribArray, "glDisableVertexAttribArray")
+			fn(&glVertexAttribPointer, "glVertexAttribPointer")
+			fn(&glVertexAttribIPointer, "glVertexAttribIPointer")
+			fn(&glVertexAttribDivisor, "glVertexAttribDivisor")
+			fn(&glPixelStorei, "glPixelStorei")
+			fn(&glTexSubImage2DOffset, "glTexSubImage2D")
+			fn(&glTexImage3D, "glTexImage3D")
+			fn(&glTexSubImage3D, "glTexSubImage3D")
+			fn(&glTexSubImage3DOffset, "glTexSubImage3D")
+			fn(&glGenSamplers, "glGenSamplers")
+			fn(&glDeleteSamplers, "glDeleteSamplers")
+			fn(&glBindSampler, "glBindSampler")
+			fn(&glSamplerParameteri, "glSamplerParameteri")
+			fn(&glSamplerParameterf, "glSamplerParameterf")
+			fn(&glGenFramebuffers, "glGenFramebuffers")
+			fn(&glDeleteFramebuffers, "glDeleteFramebuffers")
+			fn(&glBindFramebuffer, "glBindFramebuffer")
+			fn(&glFramebufferTexture2D, "glFramebufferTexture2D")
+			fn(&glFramebufferTextureLayer, "glFramebufferTextureLayer")
+			fn(&glDrawBuffers, "glDrawBuffers")
+			fn(&glCheckFramebufferStatus, "glCheckFramebufferStatus")
+			fn(&glBlitFramebuffer, "glBlitFramebuffer")
+			fn(&glReadBuffer, "glReadBuffer")
+			fn(&glReadPixels, "glReadPixels")
+			fn(&glEnable, "glEnable")
+			fn(&glDisable, "glDisable")
+			fn(&glScissor, "glScissor")
+			fn(&glCullFace, "glCullFace")
+			fn(&glFrontFace, "glFrontFace")
+			fn(&glDepthMask, "glDepthMask")
+			fn(&glDepthFunc, "glDepthFunc")
+			fn(&glPolygonOffset, "glPolygonOffset")
+			fn(&glColorMask, "glColorMask")
+			fn(&glBlendFuncSeparate, "glBlendFuncSeparate")
+			fn(&glBlendEquationSeparate, "glBlendEquationSeparate")
+			fn(&glBlendColor, "glBlendColor")
+			fn(&glClearStencil, "glClearStencil")
+			fn(&glDrawArraysInstanced, "glDrawArraysInstanced")
+			fn(&glDrawElements, "glDrawElements")
+			fn(&glDrawElementsInstanced, "glDrawElementsInstanced")
+			fn(&glGetIntegerv, "glGetIntegerv")
+			fn(&glGetError, "glGetError")
 
-	if !ok {
-		log.Printf("nsgo: gpu: libepoxy lacks required OpenGL 3.3 / ES 3.0 functions")
-		return false
-	}
-	return true
-})
+			// API-specific depth range / base-vertex entry points.
+			opt(&glClearDepth, "glClearDepth")
+			opt(&glClearDepthf, "glClearDepthf")
+			opt(&glDepthRange, "glDepthRange")
+			opt(&glDepthRangef, "glDepthRangef")
+			opt(&glDrawElementsBaseVertex, "glDrawElementsBaseVertex")
+			opt(&glDrawElementsInstancedBaseVertex, "glDrawElementsInstancedBaseVertex")
+
+			if !ok {
+				log.Printf("nsgo: gpu: libepoxy lacks required OpenGL 3.3 / ES 3.0 functions")
+				return false
+			}
+			return true
+		}()
+	})
+	return loadGPUFuncsVal
+}
 
 func slicePtr(b []byte) unsafe.Pointer {
 	if len(b) == 0 {

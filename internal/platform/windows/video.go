@@ -690,15 +690,25 @@ func mediaErrorText(code uint16, hr int32) string {
 
 // mfStarted reports whether Media Foundation started, which it does once
 // for the process and never shuts down.
-var mfStarted = sync.OnceValue(func() error {
-	if err := mfStartup.Find(); err != nil {
-		return err
-	}
-	if hr, _, _ := mfStartup.Call(mfVersion, mfStartupFull); failed(hr) {
-		return hresultError("Media Foundation could not start", hr)
-	}
-	return nil
-})
+var (
+	mfStartedOnce sync.Once
+	mfStartedVal  error
+)
+
+func mfStarted() error {
+	mfStartedOnce.Do(func() {
+		mfStartedVal = func() error {
+			if err := mfStartup.Find(); err != nil {
+				return err
+			}
+			if hr, _, _ := mfStartup.Call(mfVersion, mfStartupFull); failed(hr) {
+				return hresultError("Media Foundation could not start", hr)
+			}
+			return nil
+		}()
+	})
+	return mfStartedVal
+}
 
 // The device manager media engines decode with: the main thread's
 // Direct3D device, its reset token, and the device generation it holds.

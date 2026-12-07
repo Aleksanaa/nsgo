@@ -26,6 +26,9 @@ type nodeClasses struct {
 
 // setClasses gives n the classes in class, resolved now.
 func (t *Tree) setClasses(n *node, class string) {
+	if !tailwindEnabled {
+		return
+	}
 	t.queuePeerSiblings(n)
 	if n.cls != nil && n.cls.list.spacing {
 		t.queueClassKids(n)
@@ -113,6 +116,9 @@ func joinClasses(a, b string) string {
 // followSpanClasses has text n follow the environment for its spans'
 // classes, when they depend on it.
 func (t *Tree) followSpanClasses(n *node) {
+	if !tailwindEnabled {
+		return
+	}
 	if !hasEnvSpans(n) {
 		return
 	}
@@ -186,6 +192,9 @@ func (t *Tree) resolveClasses(n *node) {
 
 // resolveClassesAt resolves n's classes at position, found by a walk of its parent's children.
 func (t *Tree) resolveClassesAt(n *node, position uint8) {
+	if !tailwindEnabled {
+		return
+	}
 	c := n.cls
 	c.position = position
 	env := c.env
@@ -415,7 +424,7 @@ type spanClasses struct {
 // spanStyle returns a span's style: its classes' under its own, resolved
 // for text n's environment.
 func (t *Tree) spanStyle(n *node, class string, style Style) (Style, *spanClasses) {
-	if class == "" {
+	if !tailwindEnabled || class == "" {
 		return style, nil
 	}
 	env := t.classEnvUntracked(n)

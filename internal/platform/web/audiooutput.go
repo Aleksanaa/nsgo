@@ -26,9 +26,19 @@ type scheduledAudioSource struct {
 	endSec float64
 }
 
-var ignorePromiseReject = sync.OnceValue(func() js.Func {
-	return js.FuncOf(func(js.Value, []js.Value) any { return nil })
-})
+var (
+	ignorePromiseRejectOnce sync.Once
+	ignorePromiseRejectVal  js.Func
+)
+
+func ignorePromiseReject() js.Func {
+	ignorePromiseRejectOnce.Do(func() {
+		ignorePromiseRejectVal = func() js.Func {
+			return js.FuncOf(func(js.Value, []js.Value) any { return nil })
+		}()
+	})
+	return ignorePromiseRejectVal
+}
 
 func catchPromise(v js.Value) {
 	if v.Truthy() && v.Get("catch").Type() == js.TypeFunction {

@@ -3,7 +3,8 @@
 package web
 
 import (
-	"crypto/rand"
+	"math/rand/v2"
+	"strconv"
 	"strings"
 	"syscall/js"
 
@@ -58,7 +59,7 @@ func (s *surface) listenHistory(ls *listeners, whole bool) {
 func (h *history) start(win js.Value, ls *listeners, notify func(driver.PageAddressChange)) {
 	h.owned, h.win, h.notify = true, win, notify
 	// Browser clocks can give consecutive players the same timestamp.
-	h.session = rand.Text()
+	h.session = strconv.FormatUint(rand.Uint64(), 36) + strconv.FormatUint(rand.Uint64(), 36)
 	h.from, h.baseIndex = -1, -1
 	h.entries = []historyEntry{{url: h.url()}}
 	nav := win.Get("navigation")

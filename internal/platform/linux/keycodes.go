@@ -11,24 +11,48 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-var keyLayoutAPI = sync.OnceValue(func() (api struct {
+var (
+	keyLayoutAPIOnce sync.Once
+	keyLayoutAPIVal  struct {
+		defaultSeat func(uintptr) uintptr
+		keyboard    func(uintptr) uintptr
+		active      func(uintptr) int32
+		layout      func(uintptr) uint32
+		translate   func(uintptr, uint32, uint32, int32, *uint32, *int32, *int32, *uint32) int32
+		unicode     func(uint32) uint32
+	}
+)
+
+func keyLayoutAPI() struct {
 	defaultSeat func(uintptr) uintptr
 	keyboard    func(uintptr) uintptr
 	active      func(uintptr) int32
 	layout      func(uintptr) uint32
 	translate   func(uintptr, uint32, uint32, int32, *uint32, *int32, *int32, *uint32) int32
 	unicode     func(uint32) uint32
-}) {
-	purego.RegisterLibFunc(&api.defaultSeat, gtkLib, "gdk_display_get_default_seat")
-	purego.RegisterLibFunc(&api.keyboard, gtkLib, "gdk_seat_get_keyboard")
-	if active, err := purego.Dlsym(gtkLib, "gdk_device_get_active_layout_index"); err == nil {
-		purego.RegisterFunc(&api.active, active)
-	}
-	purego.RegisterLibFunc(&api.layout, gtkLib, "gdk_key_event_get_layout")
-	purego.RegisterLibFunc(&api.translate, gtkLib, "gdk_display_translate_key")
-	purego.RegisterLibFunc(&api.unicode, gtkLib, "gdk_keyval_to_unicode")
-	return api
-})
+} {
+	keyLayoutAPIOnce.Do(func() {
+		keyLayoutAPIVal = func() (api struct {
+			defaultSeat func(uintptr) uintptr
+			keyboard    func(uintptr) uintptr
+			active      func(uintptr) int32
+			layout      func(uintptr) uint32
+			translate   func(uintptr, uint32, uint32, int32, *uint32, *int32, *int32, *uint32) int32
+			unicode     func(uint32) uint32
+		}) {
+			purego.RegisterLibFunc(&api.defaultSeat, gtkLib, "gdk_display_get_default_seat")
+			purego.RegisterLibFunc(&api.keyboard, gtkLib, "gdk_seat_get_keyboard")
+			if active, err := purego.Dlsym(gtkLib, "gdk_device_get_active_layout_index"); err == nil {
+				purego.RegisterFunc(&api.active, active)
+			}
+			purego.RegisterLibFunc(&api.layout, gtkLib, "gdk_key_event_get_layout")
+			purego.RegisterLibFunc(&api.translate, gtkLib, "gdk_display_translate_key")
+			purego.RegisterLibFunc(&api.unicode, gtkLib, "gdk_keyval_to_unicode")
+			return api
+		}()
+	})
+	return keyLayoutAPIVal
+}
 
 func (w *window) keyLayoutChanged(controller uintptr) {
 	if !w.heldKeys || controller == 0 {
