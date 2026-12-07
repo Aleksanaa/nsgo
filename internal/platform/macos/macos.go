@@ -3109,6 +3109,16 @@ func (s *surface) delete(v *view, kept bool) {
 }
 
 func (v *view) setEvents(m driver.EventMask) {
+	// A view that stops hearing the pointer leave while the pointer is over
+	// it leaves now, while it still hears it: the core keeps the hover it
+	// last heard, which a button whose selected look drops its hover style
+	// would show again once deselected, with the pointer long gone. The next
+	// pick enters it again if it still hears hovers and the pointer stays.
+	if v.over && !m.Has(driver.EventMouseLeave) {
+		v.over = false
+		delete(v.surface.inside, v)
+		v.mouseAt(driver.EventMouseLeave, v.surface.windowMouseLocation())
+	}
 	if v.input != nil {
 		v.input.fs.Events = m
 	}

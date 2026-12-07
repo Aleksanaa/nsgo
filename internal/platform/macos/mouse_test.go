@@ -133,3 +133,66 @@ func TestWindowHoversViewOutsideItsParent(t *testing.T) {
 		}
 	})
 }
+
+// A view that stops hearing hovers while the pointer is over it, as a button whose selected look drops its hover
+// style does, leaves at once: the core would otherwise keep the hover and show it again once the view hears
+// hovers again, with the pointer gone.
+func TestWindowViewLeavesWhenItStopsHearingHovers(t *testing.T) {
+	onMain(func() {
+		loadAppKit()
+		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+		defer pool.Send(sel("drain"))
+		var heard []driver.EventKind
+		eng := engine.Start(actionEngine{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{Event: func(_ uint32, e driver.Event) {
+			if e.Kind == driver.EventMouseEnter || e.Kind == driver.EventMouseLeave {
+				heard = append(heard, e.Kind)
+			}
+		}})
+		defer eng.Close()
+		window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+			apple.Rect(0, 0, 300, 200), uint(0), uint(2), false)
+		window.Send(sel("setReleasedWhenClosed:"), false)
+		s := newSurface(Options{Width: 300, Height: 200}, false)
+		s.engine = eng
+		s.views = make([]*view, 2)
+		s.animator = driver.NewAnimator(func(driver.Event) {})
+		s.window = window
+		window.Send(sel("setContentView:"), s.native)
+		defer func() {
+			s.close()
+			delete(views, s.native)
+			s.native.Send(selRelease)
+			window.Send(sel("close"))
+			window.Send(selRelease)
+		}()
+
+		button := s.create(driver.KindView, 1)
+		s.views[1] = button
+		button.native.Send(selSetFrame, apple.Rect(0, 0, 120, 200))
+		button.frame, button.framed = driver.Bounds{Size: driver.Size{Width: 120, Height: 200}}, true
+		s.native.Send(selAddSubview, button.native)
+		hovers := driver.EventMask(1<<driver.EventMouseEnter | 1<<driver.EventMouseLeave)
+		button.setEvents(hovers)
+		defer s.delete(button, false)
+
+		on := objc.Send[apple.CGPoint](s.native, sel("convertPoint:toView:"), apple.CGPoint{X: 60, Y: 100}, objc.ID(0))
+		s.pick(on, true, true)
+		if fmt.Sprint(heard) != fmt.Sprint([]driver.EventKind{driver.EventMouseEnter}) {
+			t.Fatalf("the pointer coming onto the button reported %v, want an enter", heard)
+		}
+		button.setEvents(0)
+		want := []driver.EventKind{driver.EventMouseEnter, driver.EventMouseLeave}
+		if fmt.Sprint(heard) != fmt.Sprint(want) {
+			t.Fatalf("the button that stopped hearing hovers reported %v, want %v", heard, want)
+		}
+		if _, in := s.inside[button]; in || button.over {
+			t.Fatal("the button stayed hovered once it stopped hearing hovers")
+		}
+		button.setEvents(hovers)
+		s.pick(on, true, true)
+		want = append(want, driver.EventMouseEnter)
+		if fmt.Sprint(heard) != fmt.Sprint(want) {
+			t.Fatalf("the pointer resting on the button once it heard hovers again reported %v, want %v", heard, want)
+		}
+	})
+}
