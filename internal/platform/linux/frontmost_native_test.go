@@ -26,7 +26,11 @@ func TestWaylandFrontmostTracksCompositor(t *testing.T) {
 	data := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", data)
 	for _, key := range []string{"XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"} {
-		t.Setenv(key, t.TempDir())
+		d := t.TempDir()
+		if key == "XDG_CACHE_HOME" {
+			seedGStreamerRegistry(d)
+		}
+		t.Setenv(key, d)
 	}
 	if err := os.MkdirAll(filepath.Join(data, "applications"), 0700); err != nil {
 		t.Fatal(err)
@@ -178,7 +182,11 @@ func TestX11FrontmostTracksPlayerState(t *testing.T) {
 	}
 	const id = "dev.nsgo.frontmost1393.x11"
 	for _, key := range []string{"XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"} {
-		t.Setenv(key, t.TempDir())
+		d := t.TempDir()
+		if key == "XDG_CACHE_HOME" {
+			seedGStreamerRegistry(d)
+		}
+		t.Setenv(key, d)
 	}
 	clip := filepath.Join(t.TempDir(), "frontmost-player.webm")
 	if err := os.WriteFile(clip, videoRateClip, 0600); err != nil {
