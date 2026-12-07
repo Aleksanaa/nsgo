@@ -389,9 +389,12 @@ func (p *linuxPlayer) tick(now time.Time) bool {
 			p.applySeek()
 			return true
 		}
+		// The EOS of a seek to the end can come with its async-done, in the same pass; play would clear it. One from before the seek, ending a seek back, does not count.
+		ended := p.streamEnded && (p.duration == 0 || p.timestamp() >= p.duration-50*time.Millisecond)
 		p.position = p.timestamp()
 		p.report(driver.AudioProgress)
 		p.play()
+		p.streamEnded = p.streamEnded || ended
 	}
 	if !p.playing {
 		return p.seeking

@@ -599,6 +599,45 @@ looped:
 	}
 }
 
+// A playing player sought to or past its end ends once, as GStreamer's EOS can come in the same pass as the seek's async-done; one sought before its end plays on to it.
+func TestLinuxAudioPlayerSeeksToItsEnd(t *testing.T) {
+	_, cx := audioTestWindow(t)
+	const length = 1200 * time.Millisecond
+	for _, to := range []time.Duration{length, length + time.Second, length / 2} {
+		played, ended, paused := make(chan error, 1), make(chan struct{}, 4), make(chan struct{}, 4)
+		var p *core.AudioPlayer
+		cx.Post(func() {
+			p = cx.NewAudioPlayer(core.AudioSource{Data: audioTestWAV(length)}, core.AudioPlayerOptions{
+				OnEnd: func() { ended <- struct{}{} },
+				OnProgress: func(time.Duration, time.Duration) {
+					if p.State() == core.AudioPlayerPaused {
+						paused <- struct{}{}
+					}
+				},
+			})
+			p.SetVolume(0.01)
+			p.Play(func(err error) { played <- err })
+		})
+		if err := awaitAudio(t, played); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(200 * time.Millisecond)
+		cx.Post(func() { p.Seek(to) })
+		select {
+		case <-ended:
+		case <-paused:
+			t.Fatalf("seek to %v: the player paused rather than ended", to)
+		case <-time.After(length + 2*time.Second):
+			t.Fatalf("seek to %v: the player did not end", to)
+		}
+		time.Sleep(300 * time.Millisecond)
+		if len(ended) != 0 || len(paused) != 0 {
+			t.Fatalf("seek to %v: %d more ends and %d pauses", to, len(ended), len(paused))
+		}
+		cx.Post(p.Close)
+	}
+}
+
 // A player closed while its seek runs keeps its stream until the seek ends: freed at once, GStreamer's streaming thread may still hold the pipeline's locks and abort the process.
 func TestLinuxAudioPlayerClosesWhileSeeking(t *testing.T) {
 	w, cx := audioTestWindow(t)
