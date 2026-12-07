@@ -174,7 +174,7 @@ func TestSelectingInAScrollViewKeepsItsPlace(t *testing.T) {
 	}
 }
 
-// TestSelectingReportsTheText drags across a text under nsgo test -target and has the area hear the text selected as it grows within the text, with the box of the text, which stays the same (the range's box on the web), and nothing once Escape clears it.
+// TestSelectingReportsTheText drags across a text under nsgo test -target and has the area hear the text selected as it grows within the text, with the selected range's box within the text's box, and nothing once Escape clears it.
 func TestSelectingReportsTheText(t *testing.T) {
 	if nsgotest.Target() == "" {
 		t.Skip("a headless drag is a finger's, which scrolls")
@@ -202,12 +202,15 @@ func TestSelectingReportsTheText(t *testing.T) {
 	var texts []string
 	for _, s := range got {
 		texts = append(texts, s.Text)
-		if web := nsgotest.Target() == "web"; !web && s.Bounds.Size != box || web && (s.Bounds.Size.Width > box.Width || s.Bounds.Size.Height > box.Height) {
-			t.Errorf("heard %+v, want the text's box %v", s, box)
+		if s.Bounds.Size.Width <= 0 || s.Bounds.Size.Height <= 0 || s.Bounds.Size.Width > box.Width || s.Bounds.Size.Height > box.Height {
+			t.Errorf("heard %+v, want the selected range's box within %v", s, box)
 		}
 	}
 	if len(texts) < 2 || texts[len(texts)-1] != "serendipity happens every day" {
 		t.Fatalf("heard %q as the drag grew within one text, want it to end with the whole text", texts)
+	}
+	if len(got[0].Ranges) > 0 && got[0].Text != got[len(got)-1].Text && got[len(got)-1].Bounds.Size.Width <= got[0].Bounds.Size.Width {
+		t.Errorf("selection width did not grow from %v (%q) to %v (%q)", got[0].Bounds.Size.Width, got[0].Text, got[len(got)-1].Bounds.Size.Width, got[len(got)-1].Text)
 	}
 	// The platforms that report each text's range give the whole line's, by its Ref.
 	switch last := got[len(got)-1]; nsgotest.Target() {
