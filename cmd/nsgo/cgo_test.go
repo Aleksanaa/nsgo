@@ -170,7 +170,7 @@ func TestCgoBuildSQLiteTargetMatrix(t *testing.T) {
 
 func assertSQLiteRefusal(t *testing.T, target string, err error) {
 	t.Helper()
-	for _, want := range []string{target+" disables cgo", mattnSQLite+" is a runtime stub", "github.com/ncruces/go-sqlite3/gormlite"} {
+	for _, want := range []string{target + " disables cgo", mattnSQLite + " is a runtime stub", "github.com/ncruces/go-sqlite3/gormlite"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("expected a SQLite stub refusal naming %q, got %v", want, err)
 		}
@@ -240,7 +240,7 @@ func TestCgoAddPlanWarnsOrRefuses(t *testing.T) {
 		"native.go": fixtureSQLiteNative, "stub.go": fixtureSQLiteStub, "LICENSE": mit,
 	})
 	addProxyModule(t, proxy, fixtureDialector, "v1.0.0", "module "+fixtureDialector+"\n\ngo 1.27.4\n\nrequire "+mattnSQLite+" v1.0.0\n", map[string]string{
-		"driver.go": "package sqlite\n\nimport _ \""+mattnSQLite+"\"\n", "LICENSE": mit,
+		"driver.go": "package sqlite\n\nimport _ \"" + mattnSQLite + "\"\n", "LICENSE": mit,
 	})
 	addProxyModule(t, proxy, fixtureOptionalCgo, "v1.0.0", "module "+fixtureOptionalCgo+"\n\ngo 1.27.4\n", map[string]string{
 		"native.go": fixtureOptionalNative, "fallback.go": fixtureOptionalFallback, "LICENSE": mit,
