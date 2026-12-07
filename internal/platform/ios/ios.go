@@ -877,6 +877,7 @@ func (s *surface) environment() driver.Environment {
 		KeyboardDuration:  s.keyboardDuration,
 		Dark:              objc.Send[int](traits, sel("userInterfaceStyle")) == dark,
 		FontScale:         float32(objc.Send[float64](body, sel("pointSize")) / 17),
+		TypeScale:         phoneTypeScale(idiom),
 		ReduceMotion:      uiReduceMotion(),
 		IncreaseContrast:  uiDarkerColors(),
 		ScreenReader:      uiVoiceOver(),
@@ -2780,3 +2781,11 @@ func scrolled(self objc.ID, _ objc.SEL, _ objc.ID) {
 
 // motionReduced uses a test's pinned preference for the renderer too; the system's environment is kept intact for future preference changes.
 func (s *surface) motionReduced() bool { return driver.Pinned(s.env, s.envPin).ReduceMotion }
+
+// phoneTypeScale is an iPhone's body text, 17 points, over the components' 13-point body, so a phone app reads at the size of the system's own; an iPad, a Mac and a TV keep the components' size.
+func phoneTypeScale(idiom driver.Idiom) float32 {
+	if idiom == driver.IdiomPhone {
+		return 17.0 / 13
+	}
+	return 1
+}

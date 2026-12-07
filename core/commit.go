@@ -322,7 +322,8 @@ func (t *Tree) commitRound() {
 	t.changed = false
 	t.fullRound, t.full = t.full, false
 	env := t.root.Env()
-	if scale := env.fontScale.GetUntracked(); scale != t.fontScale {
+	// Text is drawn at the user's size on the platform's body size: the components' 13 points read as an iPhone's 17.
+	if scale := env.fontScale.GetUntracked() * env.typeScale.GetUntracked(); scale != t.fontScale {
 		t.fontScale = scale
 		t.fullRound = true
 	}

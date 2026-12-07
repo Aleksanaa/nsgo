@@ -54,7 +54,9 @@ type Environment struct {
 	Dark             bool
 	// FontScale multiplies text sizes, as the user's text size setting
 	// asks; 0 means 1.
-	FontScale    float32
+	FontScale float32
+	// TypeScale is how much larger the platform sets its body text than the 13-point body the components are drawn in: 17/13 on an iPhone, whose body text is 17 points. Text is drawn at TypeScale times FontScale; 0 means 1.
+	TypeScale    float32
 	ReduceMotion bool
 	// IncreaseContrast says the user asked the system for stronger contrast.
 	IncreaseContrast bool
@@ -282,7 +284,7 @@ func (e Environment) Equal(other Environment) bool {
 		e.KeyboardHeight == other.KeyboardHeight &&
 		e.KeyboardDuration == other.KeyboardDuration &&
 		e.Dark == other.Dark &&
-		e.FontScale == other.FontScale &&
+		e.FontScale == other.FontScale && e.TypeScale == other.TypeScale &&
 		e.ReduceMotion == other.ReduceMotion &&
 		e.IncreaseContrast == other.IncreaseContrast &&
 		e.ScreenReader == other.ScreenReader &&
