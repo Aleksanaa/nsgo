@@ -940,7 +940,7 @@ func TestAdaptKnobs(t *testing.T) {
 	headless(t)
 	app := startDesktop(t)
 	knob := func(name, mode string) {
-		app.Press(fmt.Sprintf("view:%d >> role:tab %s", app.Query("role:tablist "+name)[0].ID, mode))
+		app.Press(fmt.Sprintf("view:%d >> role:tab %s", app.Query("role:tablist " + name)[0].ID, mode))
 	}
 	open(app, "Button")
 	if got := app.Find("id:button").Frame.Size.Height; got != ui.ButtonHeight {
