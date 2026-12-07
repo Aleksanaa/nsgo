@@ -25,6 +25,10 @@ dev server also runs at <http://localhost:4321/>.
 
 What the package draws, its words and its look change in nsgo-website, not
 here; a setting this site needs that the package lacks belongs there too.
+The header's breakpoints are the exception: seven links need more room than
+the package's defaults give them, so `src/styles/site.css` moves them into
+the menu below 72rem and keeps the search an icon until 76rem, or at every
+width for the longer locales.
 
 ## Pages
 

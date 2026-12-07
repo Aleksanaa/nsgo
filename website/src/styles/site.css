@@ -42,9 +42,9 @@
   }
 }
 
-/* Verbose locales need extra room in the header, so keep the search trigger
-   compact on standard laptop widths instead of letting nav links wrap or clip. */
-@media (min-width: 64rem) and (max-width: 84rem) {
+/* Verbose locales keep the search compact at every width: their seven
+   labels fill the header, so the full field would cover them. */
+@media (min-width: 64rem) {
   :root:not([lang='en']):not([lang|='zh']):not([lang='ko']) .site-header button[data-open-modal] {
     justify-content: center;
     width: 2.125rem;
@@ -56,6 +56,47 @@
   }
 
   :root:not([lang='en']):not([lang|='zh']):not([lang='ko']) .site-header button[data-open-modal] > svg {
+    width: 1.125rem;
+    height: 1.125rem;
+  }
+}
+
+/* The package shows the seven links from 50rem, but the row is too wide
+   there for the longer locales. Below 72rem the links move into the menu.
+   The search stays an icon until 76rem; only English, Chinese and Korean
+   show the full field then, since the longer locales need the space. */
+@media (min-width: 50rem) and (max-width: 71.99rem) {
+  .site-header .nav {
+    display: none;
+  }
+
+  .site-header .sponsor-button {
+    display: inline-flex;
+  }
+
+  /* A page without docs opens the menu; a docs page shows the same links
+     in its docked sidebar. */
+  .shell:not(:has(.menu-pane[data-docked])) .site-header .menu-button {
+    display: inline-flex;
+  }
+
+  .docs-frame .menu-pane[data-docked] .menu-links {
+    display: grid;
+  }
+}
+
+@media (min-width: 50rem) and (max-width: 75.99rem) {
+  .site-header .actions button[data-open-modal] {
+    justify-content: center;
+    width: 2.125rem;
+    padding: 0;
+  }
+
+  .site-header .actions button[data-open-modal] > :not(svg) {
+    display: none;
+  }
+
+  .site-header .actions button[data-open-modal] > svg {
     width: 1.125rem;
     height: 1.125rem;
   }
@@ -118,6 +159,8 @@
 .board {
   --u: 1px;
   display: grid;
+  /* A fixed 480-point board must not widen its column past the page. */
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
 }
 
