@@ -11,8 +11,8 @@ import (
 )
 
 // Select picks one of Options from a field that opens them as a list:
-// over it on desktops, the chosen row on the field, where the keys move
-// through them and letters jump, and as a sheet on touch screens. The field
+// over it, the chosen row on the field, where the keys move through them
+// and letters jump, or as a sheet in the touch form (SetAdapt). The field
 // shows the chosen option's label, or Placeholder while Value matches none,
 // and the list marks it with its row's selected face. The rows are made as
 // they scroll in, so a list may be long. Options' Icon and Content go unused.
@@ -42,9 +42,6 @@ type Select[T comparable] struct {
 	// chosen, which asks to choose none.
 	OnClear  func()
 	Disabled func() bool
-	// Presentation is base's: a popup at the field by default, or a
-	// sheet, which ui chooses on no device of its own.
-	Presentation base.Presentation
 	// Label names the field for assistive technology. An empty label uses the current placeholder.
 	Label     string
 	LabelFunc func() string
@@ -123,11 +120,12 @@ func (s Select[T]) Render(cx *core.Scope) core.Node {
 	}
 	root, field := pickerStyle(s.Style)
 	face := pickerField(cx, field, leading, pickerText(cx, field, title, s.Placeholder, s.PlaceholderFunc), lucide.ChevronDown, open.Get)
-	row, look := listRowStyle(cx, s.Presentation)
+	present := presentation(cx)
+	row, look := listRowStyle(cx, present)
 	group, groupLook := listGroupStyle(cx)
-	popup, backdrop := pickerSurface(cx, s.Presentation)
+	popup, backdrop := pickerSurface(cx, present)
 	label, labelFunc := textBinding(s.Label, s.LabelFunc, s.Placeholder, s.PlaceholderFunc)
-	b := base.Select{Items: optionItemsFunc(options), Disabled: s.Disabled, Presentation: s.Presentation, Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
+	b := base.Select{Items: optionItemsFunc(options), Disabled: s.Disabled, Presentation: present, Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
 		Value: func() *string {
 			if i := chosen.Get(); i >= 0 {
 				v := strconv.Itoa(i)

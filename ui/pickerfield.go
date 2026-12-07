@@ -15,8 +15,8 @@ func pickerStyle(s core.Style) (root, field core.Style) {
 	return core.Style{Width: core.Pt(200), AlignSelf: core.AlignStart}.Merge(s), field
 }
 
-// pickerField is the look of what opens a list or a calendar: a field 28
-// pt tall with text, an optional leading part, and a mark at its end, with
+// pickerField is the look of what opens a list or a calendar: a field as
+// tall as an Input with text, an optional leading part, and a mark at its end, with
 // own, the field's part of the picker's Style (pickerStyle), over it. Its
 // rim takes the accent while open says so.
 func pickerField(cx *core.Scope, own core.Style, leading, text core.Node, mark func() *core.SVG, open func() bool) core.Node {
@@ -26,7 +26,7 @@ func pickerField(cx *core.Scope, own core.Style, leading, text core.Node, mark f
 		children = append(children, leading)
 	}
 	children = append(children, text, Icon(mark, iconSize-2, colors.Muted))
-	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(ButtonHeight),
+	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(fieldHeight(cx)),
 		Padding: core.Edges{Left: 10, Right: 8}, CornerRadius: RadiusControl, BorderCurve: core.BorderCurveContinuous, BorderWidth: 1,
 		Transition: quick}.Merge(own),
 		StyleFunc: func() core.Style {

@@ -10,8 +10,8 @@ import (
 )
 
 // DatePicker is a date, a range or with TimePrecision a date and time in a
-// field that opens a Calendar: a popup at it on desktops, a sheet on touch
-// screens. The field shows the value in DateFormat, strftime's, or
+// field that opens a Calendar: a popup at it, or a sheet in the touch form
+// (SetAdapt). The field shows the value in DateFormat, strftime's, or
 // Placeholder while there is none.
 type DatePicker struct {
 	Value        func() base.DateValue
@@ -40,9 +40,6 @@ type DatePicker struct {
 	OnChange     func(value base.DateValue)
 	Open         func() bool
 	OnOpenChange func(open bool, reason base.Reason)
-	// Presentation is base's: a popup at the field by default, or a
-	// sheet, which ui chooses on no device of its own.
-	Presentation base.Presentation
 	// Label names the field for assistive technology.
 	Label  string
 	TestID string
@@ -77,13 +74,14 @@ func (d DatePicker) Render(cx *core.Scope) core.Node {
 	}
 	text := func() string { return value().Format(format) }
 	box, look, segment, segmentLook := timeBox(cx)
-	popup, backdrop := pickerSurface(cx, d.Presentation)
+	present := presentation(cx)
+	popup, backdrop := pickerSurface(cx, present)
 	label := d.Label
 	if label == "" {
 		label = d.Placeholder
 	}
 	root, field := pickerStyle(d.Style)
-	b := base.DatePicker{Value: value, Range: d.Range, Open: open, Disabled: d.Disabled, Presentation: d.Presentation, TimePrecision: d.TimePrecision, HourCycle: d.HourCycle,
+	b := base.DatePicker{Value: value, Range: d.Range, Open: open, Disabled: d.Disabled, Presentation: present, TimePrecision: d.TimePrecision, HourCycle: d.HourCycle,
 		DefaultTime: d.DefaultTime, Presets: d.Presets, Cleanable: d.Cleanable,
 		CalendarConfig: calendarConfig(cx, d.NumberOfMonths, d.FirstDayOfWeek, d.DisabledMatcher),
 		CalendarStyle:  calendarStyle(d.NumberOfMonths),

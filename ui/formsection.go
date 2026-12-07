@@ -93,9 +93,9 @@ const (
 	formIconTile  core.Points = 24
 )
 
-// formRowHeightFor is a row's least height: formRowHeight, or 48 points where it is reached by touch.
+// formRowHeightFor is a row's least height: formRowHeight, or 48 points in the touch form (SetAdapt).
 func formRowHeightFor(cx *core.Scope) core.Points {
-	if Touch(cx) {
+	if touchForm(cx) {
 		return 48
 	}
 	return formRowHeight

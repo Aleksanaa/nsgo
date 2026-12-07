@@ -6,8 +6,8 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-// CommandDialog hosts a Command in a modal surface, or a sheet on touch
-// screens: 640 points wide and its rows 440 tall. It takes the
+// CommandDialog hosts a Command in a modal surface 640 points wide, or a
+// sheet in the touch form (SetAdapt), its rows 440 tall. It takes the
 // keyboard as it opens and gives it back as it closes; the app binds what
 // opens it, and closes it from the palette's OnSelect. With
 // ExpandOnSearch it fits the field until the query holds more than spaces.
@@ -40,7 +40,7 @@ func (d CommandDialog) Render(cx *core.Scope) core.Node {
 		}
 	}
 	style := d.Style
-	if !Touch(cx) {
+	if !touchForm(cx) {
 		style = core.Style{Width: core.Pt(640)}.Merge(style)
 	}
 	label := c.Label

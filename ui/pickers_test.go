@@ -123,12 +123,13 @@ func TestComboboxToggles(t *testing.T) {
 
 // An option's TestID names its row in a select, popup or sheet, and in a combobox; a select's options without one keep the field's TestID and their index.
 func TestOptionTestIDNamesRows(t *testing.T) {
-	for _, p := range []base.Presentation{base.PresentPopup, base.PresentSheet} {
+	for _, a := range []Adapt{AdaptNone, AdaptTouch} {
 		each(t, func(t *testing.T, e core.Environment) {
 			var mode *core.Signal[string]
 			app, _ := start(t, e, func(cx *core.Scope) core.Node {
 				mode = core.NewSignal(cx, "all")
-				return Select[string]{TestID: "mode", Label: "Mode", Presentation: p, Value: mode.Get, OnChange: mode.Set,
+				SetAdapt(cx, a)
+				return Select[string]{TestID: "mode", Label: "Mode", Value: mode.Get, OnChange: mode.Set,
 					Options: []Option[string]{{Value: "all", Label: "All"}, {Value: "staged", Label: "Staged", TestID: "mode-staged"}}}
 			})
 			app.Press("id:mode")
@@ -554,7 +555,8 @@ func TestSelectLaysItsChoiceOverTheField(t *testing.T) {
 
 // TestPickerStyle gives a Select's and a DatePicker's field the height and
 // type their Style sets, as an Input's, so a small one lines up with a
-// SizeSmall Button, and leaves the field 28 pt in the body's type without.
+// SizeSmall Button, and leaves the field a default Button's height in the
+// body's type without.
 func TestPickerStyle(t *testing.T) {
 	each(t, func(t *testing.T, e core.Environment) {
 		small := core.Style{Width: core.Pt(160), Height: core.Pt(SizeSmall.Height()), FontSize: 12}
@@ -573,8 +575,8 @@ func TestPickerStyle(t *testing.T) {
 				t.Errorf("%s's text is %v pt, want 12", id, got)
 			}
 		}
-		if h := app.Find("plain").Frame.Size.Height; h != ButtonHeight {
-			t.Errorf("a field of no style is %v tall, want %v", h, ButtonHeight)
+		if h := app.Find("plain").Frame.Size.Height; h != fieldWant(e) {
+			t.Errorf("a field of no style is %v tall, want %v", h, fieldWant(e))
 		}
 		if got := app.Find("text:Plain fruit").TextStyle.Font.Size; got != TypeBody.FontSize {
 			t.Errorf("a field of no style sets its text at %v, want the body's %v", got, TypeBody.FontSize)

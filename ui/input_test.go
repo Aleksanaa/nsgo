@@ -18,8 +18,8 @@ func TestInput(t *testing.T) {
 				Input{Label: "Off", TestID: "off", Disabled: func() bool { return true }},
 			}}
 		})
-		if f := app.Find("email"); f.Frame.Size.Height != ButtonHeight || f.Style.BorderColor != p.FieldBorder {
-			t.Fatalf("field = %v tall, edge %x; want %v and the field border", f.Frame.Size.Height, f.Style.BorderColor, ButtonHeight)
+		if f := app.Find("email"); f.Frame.Size.Height != fieldWant(e) || f.Style.BorderColor != p.FieldBorder {
+			t.Fatalf("field = %v tall, edge %x; want %v and the field border", f.Frame.Size.Height, f.Style.BorderColor, fieldWant(e))
 		}
 		if got := app.Find("email").Input.CaretColor; got != p.Accent {
 			t.Fatalf("caret = %x, want the accent", got)
@@ -68,8 +68,8 @@ func TestInputMergesCallerStyle(t *testing.T) {
 		if c := app.Find("colored"); c.Input.Style.Color != ink || c.Style.Background != paper || c.Style.BorderColor != p.FieldBorder {
 			t.Fatalf("colored field: text %x, fill %x, edge %x; want the style's and the field border", c.Input.Style.Color, c.Style.Background, c.Style.BorderColor)
 		}
-		if f := app.Find("plain"); f.Frame.Size.Height != ButtonHeight || f.Input.Style.Font.Size != 13 {
-			t.Fatalf("plain field: %v tall, %v pt text; want %v and 13", f.Frame.Size.Height, f.Input.Style.Font.Size, ButtonHeight)
+		if f := app.Find("plain"); f.Frame.Size.Height != fieldWant(e) || f.Input.Style.Font.Size != 13 {
+			t.Fatalf("plain field: %v tall, %v pt text; want %v and 13", f.Frame.Size.Height, f.Input.Style.Font.Size, fieldWant(e))
 		}
 		if h := app.Find("short").Frame.Size.Height; h != 40 {
 			t.Fatalf("multiline field with a 40 pt height = %v tall", h)

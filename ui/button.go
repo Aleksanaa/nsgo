@@ -113,7 +113,7 @@ func (b Button) labelBinding() (string, func() string) {
 // which follows the pressable's hover and press: what a popup's trigger
 // takes from a Button.
 func (b Button) parts(cx *core.Scope) (core.Style, func() core.Style, core.Node) {
-	height := b.Size.heightFor(Touch(cx))
+	height := b.Size.heightFor(touchForm(cx))
 	colors := ColorsOf(cx)
 	fg := colors.Text
 	switch {

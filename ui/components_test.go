@@ -37,13 +37,23 @@ func size(e core.Environment) nsgotest.Option {
 	return nsgotest.Size(1000, 760)
 }
 
-// start runs content under ui's theme for e, as an app sets it,
-// with opts, and returns the colors it shows.
+// fieldWant is a single-line field's height in e under start's AdaptAuto:
+// a default Button's.
+func fieldWant(e core.Environment) core.Points {
+	if e.Idiom != core.IdiomDesktop && e.Idiom != core.IdiomTV {
+		return 44
+	}
+	return ButtonHeight
+}
+
+// start runs content under ui's theme and AdaptAuto for e, as an app
+// sets them, with opts, and returns the colors it shows.
 func start(t *testing.T, e core.Environment, content func(cx *core.Scope) core.Node, opts ...nsgotest.Option) (*nsgotest.App, Palette) {
 	t.Helper()
 	var shown Palette
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		cx.SetTheme(core.DefaultTheme())
+		SetAdapt(cx, AdaptAuto)
 		colors := ColorsOf(cx)
 		shown = core.Untracked(cx, colors.Now)
 		return core.View{Style: core.Style{FlexGrow: 1, Padding: core.All(16), Gap: 12}, StyleFunc: Filled(colors.Background),

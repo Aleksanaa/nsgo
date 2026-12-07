@@ -7,7 +7,7 @@ import (
 )
 
 // Menus are base's: a popup at the trigger or the pointer, whose
-// submenus cascade, or, presented so, a sheet from the bottom, whose
+// submenus cascade, or, in the touch form (SetAdapt), a sheet from the bottom, whose
 // submenus replace its items and whose rows are taller. Their items are
 // MenuItem, MenuSeparator and Submenu, in any arrangement.
 
@@ -21,13 +21,10 @@ type Menu struct {
 	Trigger Button
 	// Face, when set, draws the trigger in place of Trigger's look and
 	// content, for one that follows the app's state.
-	Face core.Node
-	// Presentation is base's: a popup at the trigger by default, or a
-	// sheet, which ui chooses on no device of its own.
-	Presentation base.Presentation
-	Placement    core.Placement
-	Align        core.Align
-	Children     []core.Node
+	Face      core.Node
+	Placement core.Placement
+	Align     core.Align
+	Children  []core.Node
 	// MaxHeight, when set, scrolls the items past that height, as they
 	// scroll past the room beside the trigger.
 	MaxHeight core.Points
@@ -45,7 +42,8 @@ func (m Menu) Render(cx *core.Scope) core.Node {
 		// A custom face brings its own measures rather than the button's height; a size the app gave the trigger's Style still applies.
 		style.Width, style.Height = m.Trigger.Style.Width, m.Trigger.Style.Height
 	}
-	sheet := m.Presentation == base.PresentSheet
+	present := presentation(cx)
+	sheet := present == base.PresentSheet
 	popup, backdrop := menuSurface(cx, sheet)
 	children := m.Children
 	switch {
@@ -56,7 +54,7 @@ func (m Menu) Render(cx *core.Scope) core.Node {
 		surface := popup
 		popup = func() core.Style { s := surface(); s.MaxHeight = core.Pt(m.MaxHeight); return s }
 	}
-	return base.Menu{Open: m.Open, OnOpenChange: m.OnOpenChange, Presentation: m.Presentation, Placement: m.Placement, Align: m.Align,
+	return base.Menu{Open: m.Open, OnOpenChange: m.OnOpenChange, Presentation: present, Placement: m.Placement, Align: m.Align,
 		Offset: 4, Margin: 8,
 		Style: style, StyleFunc: focus, Trigger: face, PopupStyleFunc: popup, BackdropStyle: backdrop,
 		Children: children, Label: label, LabelFunc: labelFunc, TestID: m.TestID}

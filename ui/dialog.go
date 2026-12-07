@@ -8,9 +8,9 @@ import (
 	"github.com/nsgo-dev/nsgo/desktop"
 )
 
-// Dialog is a modal surface over a dimmed app and a sheet from the bottom
-// on touch screens: a title, a description, the app's children and its
-// Footer of actions. On desktops it pops in and fades out, centered
+// Dialog is a modal surface over a dimmed app, or a sheet from the bottom
+// in the touch form (SetAdapt): a title, a description, the app's
+// children and its Footer of actions. As a surface it pops in and fades out, centered
 // across and above the middle, nearer to it the more of the window's
 // height it takes.
 type Dialog struct {
@@ -102,7 +102,7 @@ func (d Dialog) Render(cx *core.Scope) core.Node {
 		body = append(body, core.View{Style: core.Style{Gap: 4}, Children: head})
 	}
 	body = append(body, d.Children...)
-	if Touch(cx) {
+	if touchForm(cx) {
 		if d.Footer != nil {
 			body = append(body, core.View{Style: core.Style{Direction: core.ColumnReverse, Gap: 8, Margin: core.Edges{Top: 8}},
 				Children: d.Footer})

@@ -19,7 +19,7 @@ type OtpInput struct {
 	Disabled     func() bool
 	// Groups is how many groups the cells split into.
 	Groups int
-	// Size is the default width and height of each cell in points: 36 on desktops and TVs, 44 on touch devices when zero.
+	// Size is the default width and height of each cell in points: 36 when zero, or 44 in the touch form (SetAdapt).
 	Size core.Points
 	// CellWidth and CellHeight override Size independently.
 	CellWidth, CellHeight core.Points
@@ -45,7 +45,7 @@ func (o OtpInput) Render(cx *core.Scope) core.Node {
 	cell := o.Size
 	if cell == 0 {
 		cell = ButtonHeight + 8
-		if Touch(cx) {
+		if touchForm(cx) {
 			cell = 44
 		}
 	}

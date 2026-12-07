@@ -11,7 +11,7 @@ import (
 )
 
 // NumberInput is base.NumberInput in ui's look, with buttons stacked at
-// its end on desktops, a minus and a plus on touch screens. What is typed
+// its end, or a minus and a plus in the touch form (SetAdapt). What is typed
 // is read as the field is left or Return pressed, and kept to the range
 // and rounded unless NoSnap is set; text that is no number gives the value
 // back. A drag across its Leading handle scrubs it.
@@ -136,7 +136,7 @@ func (n NumberInput) look(cx *core.Scope, in base.NumberInput) base.NumberInput 
 	in.InputStyleFunc = func() core.Style {
 		return core.Style{Color: colors.Text(), PlaceholderColor: colors.Faint(), SelectionColor: colors.Now().Selection, CaretColor: colors.Accent()}
 	}
-	in.Style = core.Style{Direction: core.Row, AlignItems: core.AlignStretch, Height: core.Pt(ButtonHeight), Width: core.Pt(160),
+	in.Style = core.Style{Direction: core.Row, AlignItems: core.AlignStretch, Height: core.Pt(fieldHeight(cx)), Width: core.Pt(160),
 		CornerRadius: RadiusControl, BorderWidth: 1, Overflow: core.Hidden, Transition: quick}
 	in.StyleFunc = func() core.Style {
 		return core.Style{BorderColor: colors.FieldBorder(), Background: colors.Field(),
@@ -171,8 +171,8 @@ func (n NumberInput) handle(cx *core.Scope) core.Node {
 	return core.Text{Content: n.LeadingText, MaxLines: 1, Style: TypeLabel, StyleFunc: Colored(colors.Muted)}
 }
 
-// steppers draws in's buttons: stacked chevrons on desktops, a minus and a
-// plus on touch screens.
+// steppers draws in's buttons: stacked chevrons, or a minus and a plus in
+// the touch form.
 func (n NumberInput) steppers(cx *core.Scope, in *base.NumberInput) {
 	colors := ColorsOf(cx)
 	face := core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Transition: quick, Borders: core.Edges{Left: 1},
@@ -184,13 +184,13 @@ func (n NumberInput) steppers(cx *core.Scope, in *base.NumberInput) {
 			FocusVisible: FocusRing(cx, -2), Disabled: &core.Style{Color: c.Faint, Background: transparent}}
 	}
 	icon := func(svg func() *core.SVG) core.Node { return Icon(svg, iconSize-4, Inherited) }
-	if !Touch(cx) {
+	if !touchForm(cx) {
 		half := face.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), Width: core.Pt(22)})
 		in.IncrementButton, in.DecrementButton = icon(lucide.ChevronUp), icon(lucide.ChevronDown)
 		in.IncrementButtonStyle, in.DecrementButtonStyle = half, half.Merge(core.Style{Borders: core.Edges{Left: 1, Top: 1}})
 		return
 	}
-	square := face.Merge(core.Style{Width: core.Pt(ButtonHeight)})
+	square := face.Merge(core.Style{Width: core.Pt(fieldHeight(cx))})
 	in.IncrementButton, in.DecrementButton = icon(lucide.Plus), icon(lucide.Minus)
 	in.IncrementButtonStyle, in.DecrementButtonStyle = square, square
 	// The column's two buttons in a row, the minus first.
