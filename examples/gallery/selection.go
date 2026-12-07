@@ -36,18 +36,20 @@ func radioCard(cx *core.Scope) core.Node {
 
 func switchCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	checked, disabled, system := core.NewSignal(cx, true), core.NewSignal(cx, false), core.NewSignal(cx, false)
+	// System starts as the gallery's settings say (ui.Adapt.System).
+	checked, disabled, system := core.NewSignal(cx, true), core.NewSignal(cx, false), core.NewSignal(cx, ui.AdaptOf(cx).System)
 	return Playground{Title: "Switch", Base: baseSwitchForm(cx, checked, disabled), Stage: func() core.Node {
-		variant := ui.SwitchDefault
-		if system.Get() {
-			variant = ui.SwitchSystem
-		}
-		var switches []core.Node
-		for _, size := range sizes {
-			switches = append(switches, ui.Switch{Label: tr.LibStarred(), Checked: checked.Get, Size: size.Value, Variant: variant,
-				OnChange: checked.Set})
-		}
-		return stageRow(switches...)
+		on := system.Get()
+		return core.Func(func(cx *core.Scope) core.Node {
+			a := ui.AdaptOf(cx)
+			a.System = on
+			ui.SetAdapt(cx, a)
+			var switches []core.Node
+			for _, size := range sizes {
+				switches = append(switches, ui.Switch{Label: tr.LibStarred(), Checked: checked.Get, Size: size.Value, OnChange: checked.Set})
+			}
+			return stageRow(switches...)
+		})
 	}, BaseKnobs: []core.Node{boolKnob("Checked", checked), boolKnob("Disabled", disabled)}, Knobs: []core.Node{boolKnob("System", system)}}
 }
 

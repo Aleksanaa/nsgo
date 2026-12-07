@@ -5,7 +5,7 @@ group: 元件
 order: 52
 ---
 
-`ui.Menu` 從按鈕開啟選單項，在 [`ui.SetAdapt`](../ui.md) 的觸控形態下從底部彈出面板。
+`ui.Menu` 從按鈕開啟選單項，搭配 [`ui.SetAdapt`](../ui.md) 在小視窗中從底部彈出面板。
 
 ```go preview=menu/basic height=280
 ui.Menu{Trigger: ui.Button{Text: "操作", Variant: ui.ButtonSecondary}, Children: []core.Node{

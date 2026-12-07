@@ -5,7 +5,7 @@ group: Componentes
 order: 52
 ---
 
-`ui.Menu` abre itens a partir de um botão, ou como sheet vindo de baixo na forma de toque de [`ui.SetAdapt`](../ui.md).
+`ui.Menu` abre itens a partir de um botão, ou como sheet vindo de baixo em janelas pequenas com [`ui.SetAdapt`](../ui.md).
 
 ```go preview=menu/basic height=280
 ui.Menu{Trigger: ui.Button{Text: "Actions", Variant: ui.ButtonSecondary}, Children: []core.Node{

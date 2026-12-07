@@ -49,7 +49,10 @@ type DatePicker struct {
 }
 
 // Render implements core.Node.
-func (d DatePicker) Render(cx *core.Scope) core.Node {
+func (d DatePicker) Render(cx *core.Scope) core.Node { return compactForms(cx, d.render) }
+
+// render is the date picker in a small window's forms (Adapt.Compact) or not.
+func (d DatePicker) render(cx *core.Scope, compact bool) core.Node {
 	colors := ColorsOf(cx)
 	own := core.NewSignal(cx, d.DefaultValue)
 	value := func() base.DateValue {
@@ -74,7 +77,7 @@ func (d DatePicker) Render(cx *core.Scope) core.Node {
 	}
 	text := func() string { return value().Format(format) }
 	box, look, segment, segmentLook := timeBox(cx)
-	present := presentation(cx)
+	present := presentation(compact)
 	popup, backdrop := pickerSurface(cx, present)
 	label := d.Label
 	if label == "" {

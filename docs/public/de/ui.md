@@ -7,20 +7,21 @@ order: 40
 
 Das sind die Komponenten von `ui`: gestylt, mit Theme und barrierefrei. Jede Seite beginnt mit dem kürzesten Beispiel. Die [Galerie](https://nsgo.dev/gallery/) zeigt jede Komponente im Browser.
 
-## Touch-Größen und -Formen
+## An Geräte und Fenster anpassen
 
-Komponenten haben auf jedem Gerät dieselbe Größe und Form. `ui.SetAdapt` an der Wurzel gibt Touch-Geräten größere Bedienelemente und Sheets:
+Komponenten haben auf jedem Gerät dieselbe Größe, Form und Optik. `ui.SetAdapt` an der Wurzel passt sie an, jede Art für sich:
 
 ```go
 func Root(cx *core.Scope) core.Node {
-	ui.SetAdapt(cx, ui.AdaptAuto)
+	ui.SetAdapt(cx, ui.Adapt{Touch: ui.AdaptAuto, Compact: ui.AdaptAuto, System: true})
 	// ...
 }
 ```
 
-- `ui.AdaptNone`, der Standard, behält überall die Desktop-Form; `ui.AdaptAuto` nimmt die Touch-Form auf Smartphones und Tablets, auch im Browser; `ui.AdaptTouch` auf jedem Gerät.
-- Die Touch-Form macht Buttons 40, 44 und 48 Punkte hoch, Felder so hoch wie einen Standard-Button und Formularzeilen mindestens 48 Punkte hoch, und öffnet Dialoge, Menüs und Picker als Sheets von unten.
-- Ein tieferes `SetAdapt` gilt für seinen eigenen Teilbaum.
+- `Touch` macht Buttons 40, 44 und 48 Punkte hoch, Felder so hoch wie einen Standard-Button und Formularzeilen mindestens 48 Punkte hoch. `ui.AdaptAuto` wendet es auf Touchscreens an, auch im Browser eines Smartphones.
+- `Compact` öffnet Dialoge, Menüs und Picker als Sheets von unten. `ui.AdaptAuto` wendet es an, solange das Fenster schmaler als 600 Punkte ist.
+- `System` zeigt auf macOS, iOS und Android den eigenen Schalter der Plattform.
+- `ui.AdaptOn` wendet eine Art auf jedem Gerät an. Ein tieferes `SetAdapt` gilt für seinen Teilbaum; um eine Art zu ändern, ändert man `ui.AdaptOf(cx)`.
 
 ## Aktionen
 

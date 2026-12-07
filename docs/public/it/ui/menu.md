@@ -5,7 +5,7 @@ group: Componenti
 order: 52
 ---
 
-`ui.Menu` apre voci da un pulsante, o come foglio dal basso nella forma touch di [`ui.SetAdapt`](../ui.md).
+`ui.Menu` apre voci da un pulsante, o come foglio dal basso nelle finestre piccole con [`ui.SetAdapt`](../ui.md).
 
 ```go preview=menu/basic height=280
 ui.Menu{Trigger: ui.Button{Text: "Actions", Variant: ui.ButtonSecondary}, Children: []core.Node{

@@ -5,7 +5,7 @@ group: Components
 order: 46
 ---
 
-`ui.Select` picks one value from a list, opened as a sheet in the touch form of [`ui.SetAdapt`](../ui.md#touch-sizes-and-forms).
+`ui.Select` picks one value from a list, opened as a sheet in small windows with [`ui.SetAdapt`](../ui.md#adapt-to-devices-and-windows).
 
 ```go preview=select/basic height=280
 size := core.NewSignal(cx, "m")

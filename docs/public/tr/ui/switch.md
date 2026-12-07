@@ -24,7 +24,7 @@ Bir formdaki seçim için bir [onay kutusu](checkbox.md), birkaç seçenekten bi
 
 ## Sistem anahtarı
 
-`Variant: ui.SwitchSystem`, macOS, iOS ve Android'de platformun kendi anahtarını, başka yerlerde varsayılan görünümü kullanır.
+[`ui.SetAdapt`](../ui.md) içinde `System: true`, macOS, iOS ve Android'de platformun kendi anahtarını, başka yerlerde varsayılan görünümü kullanır.
 
 ## Erişilebilirlik
 

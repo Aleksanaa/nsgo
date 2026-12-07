@@ -5,7 +5,7 @@ group: Composants
 order: 52
 ---
 
-`ui.Menu` ouvre des éléments depuis un bouton, ou dans une feuille depuis le bas dans la forme tactile de [`ui.SetAdapt`](../ui.md).
+`ui.Menu` ouvre des éléments depuis un bouton, ou dans une feuille depuis le bas dans les petites fenêtres avec [`ui.SetAdapt`](../ui.md).
 
 ```go preview=menu/basic height=280
 ui.Menu{Trigger: ui.Button{Text: "Actions", Variant: ui.ButtonSecondary}, Children: []core.Node{

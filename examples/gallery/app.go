@@ -279,7 +279,7 @@ type gallery struct {
 	chosen *core.Signal[string]
 	// language is the one chosen in the settings, "" the system's.
 	language *core.Signal[string]
-	// adapt is the control form chosen in the settings (ui.SetAdapt).
+	// adapt is how the gallery adapts, as chosen in the settings (ui.SetAdapt).
 	adapt *core.Signal[ui.Adapt]
 	// settingsOpen is whether the settings show, and settingsCategory and
 	// settingsQuery what they show.
@@ -424,7 +424,7 @@ func Root(cx *core.Scope) core.Node {
 		// A new language builds the gallery again in it, as a new layout
 		// does, keeping what is open.
 		i18n.Language(cx)
-		// So does a new control form.
+		// So does a new way of adapting.
 		adapt := g.adapt.Get()
 		// What the layout builds mounts untracked, outside this function.
 		return core.Func(func(cx *core.Scope) core.Node {

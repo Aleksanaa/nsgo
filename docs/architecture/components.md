@@ -52,7 +52,7 @@ Each part a component styles takes Tailwind classes beside its style, as NSH's `
 
 Popovers, tooltips, menus, context menus, dialogs and sheets share NSH's contract (`popup.go`): `Open` makes them controlled, `OnOpenChange` reports each request with its `Reason`, `OnCancel` every attempt to close, and `OnOpen` and `OnClose` follow what is shown, after a sheet's motion. `OnOpen` comes after the commit that made the content (`Scope.Post`), so its refs reach their views and a `Focus` there moves the keyboard focus in; a popup gone before then reports neither. A popover or a desktop menu holding the focus gives it back to its trigger as it starts to close, not once its exit ends (`focusBack`), so a key pressed while it goes is the trigger's, unless a press outside took the focus elsewhere. A popover's panel follows its trigger in the Tab order: the core gives each shown dialog overlay the native view before it where the app put it as `ViewProps.TabAfter`, which the test driver orders Tab by, while AppKit's key view loop and the browser's DOM, which order it themselves, leave the panel at the end, as NSH's do.
 
-Menus and dropdowns take the form their `Presentation` names, the same on every device, where NSH's swap it on touch screens (decided by the user, 2026-11-12), and `ui`'s take it from [`ui.SetAdapt`](themes.md#touch-form); `base.OnSheet` tells a styled item which it is in:
+Menus and dropdowns take the form their `Presentation` names, the same on every device, where NSH's swap it on touch screens (decided by the user, 2026-11-12), and `ui`'s take it from [`ui.SetAdapt`](themes.md#adapting)'s `Compact`; `base.OnSheet` tells a styled item which it is in:
 
 | | `PresentPopup` (the zero value) | `PresentSheet` |
 | --- | --- | --- |

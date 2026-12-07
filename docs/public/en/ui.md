@@ -7,20 +7,21 @@ order: 40
 
 These are `ui`'s components: styled, themed and accessible. Each page starts with the shortest example. The [gallery](https://nsgo.dev/gallery/) demos every component in the browser.
 
-## Touch sizes and forms
+## Adapt to devices and windows
 
-Components show one size and form on every device. `ui.SetAdapt` at the root gives touch devices larger controls and sheets:
+Components show one size, form and look on every device. `ui.SetAdapt` at the root adapts them, each way on its own:
 
 ```go
 func Root(cx *core.Scope) core.Node {
-	ui.SetAdapt(cx, ui.AdaptAuto)
+	ui.SetAdapt(cx, ui.Adapt{Touch: ui.AdaptAuto, Compact: ui.AdaptAuto, System: true})
 	// ...
 }
 ```
 
-- `ui.AdaptNone`, the default, keeps the desktop form everywhere; `ui.AdaptAuto` takes the touch form on phones and tablets, in a browser too; `ui.AdaptTouch` takes it on every device.
-- The touch form makes buttons 40, 44 and 48 points tall, fields as tall as a default button and form rows at least 48 points, and opens dialogs, menus and pickers as sheets from the bottom.
-- A deeper `SetAdapt` sets its own subtree's.
+- `Touch` makes buttons 40, 44 and 48 points tall, fields as tall as a default button and form rows at least 48 points. `ui.AdaptAuto` applies it on touch screens, in a phone's browser too.
+- `Compact` opens dialogs, menus and pickers as sheets from the bottom. `ui.AdaptAuto` applies it while the window is narrower than 600 points.
+- `System` shows the platform's own switch on macOS, iOS and Android.
+- `ui.AdaptOn` applies a way on every device. A deeper `SetAdapt` sets its own subtree's; change `ui.AdaptOf(cx)` to change one way.
 
 ## Actions
 

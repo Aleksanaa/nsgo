@@ -5,7 +5,7 @@ group: コンポーネント
 order: 46
 ---
 
-`ui.Select` はリストから値を 1 つ選びます。[`ui.SetAdapt`](../ui.md) のタッチの形ではシートで開きます。
+`ui.Select` はリストから値を 1 つ選びます。[`ui.SetAdapt`](../ui.md) を使うと小さなウィンドウではシートで開きます。
 
 ```go preview=select/basic height=280
 size := core.NewSignal(cx, "m")

@@ -4,8 +4,8 @@ import "github.com/nsgo-dev/nsgo/internal/driver"
 
 // SystemSwitch is the platform's own switch, NSSwitch on macOS,
 // UISwitch on iOS and Material 3's framework switch on Android, native
-// components they register; ui.Switch's
-// SwitchSystem variant shows it there. Elsewhere it shows nothing, and
+// components they register; ui.Switch shows it there under
+// ui.Adapt.System. Elsewhere it shows nothing, and
 // SystemSwitchAvailable says whether it shows. The switch shows the
 // user's choice at once, as the system's does, and its size is the
 // system's where the style leaves it open.

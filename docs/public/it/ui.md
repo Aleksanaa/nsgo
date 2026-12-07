@@ -7,20 +7,21 @@ order: 40
 
 Questi sono i componenti di `ui`: stilizzati, con tema e accessibili. Ogni pagina inizia con l'esempio più breve. La [galleria](https://nsgo.dev/gallery/) mostra ogni componente nel browser.
 
-## Dimensioni e forme touch
+## Adattarsi a dispositivi e finestre
 
-I componenti hanno la stessa dimensione e forma su ogni dispositivo. `ui.SetAdapt` alla radice dà ai dispositivi touch controlli più grandi e fogli:
+I componenti hanno la stessa dimensione, forma e aspetto su ogni dispositivo. `ui.SetAdapt` alla radice li adatta, ogni modo per conto suo:
 
 ```go
 func Root(cx *core.Scope) core.Node {
-	ui.SetAdapt(cx, ui.AdaptAuto)
+	ui.SetAdapt(cx, ui.Adapt{Touch: ui.AdaptAuto, Compact: ui.AdaptAuto, System: true})
 	// ...
 }
 ```
 
-- `ui.AdaptNone`, il valore predefinito, mantiene ovunque la forma desktop; `ui.AdaptAuto` usa la forma touch su telefoni e tablet, anche nel browser; `ui.AdaptTouch` la usa su ogni dispositivo.
-- La forma touch rende i pulsanti alti 40, 44 e 48 punti, i campi alti quanto un pulsante predefinito e le righe dei moduli almeno 48 punti, e apre dialoghi, menu e selettori come fogli dal basso.
-- Un `SetAdapt` più interno vale per il proprio sottoalbero.
+- `Touch` rende i pulsanti alti 40, 44 e 48 punti, i campi alti quanto un pulsante predefinito e le righe dei moduli almeno 48 punti. `ui.AdaptAuto` lo applica sugli schermi touch, anche nel browser di un telefono.
+- `Compact` apre dialoghi, menu e selettori come fogli dal basso. `ui.AdaptAuto` lo applica finché la finestra è più stretta di 600 punti.
+- `System` mostra l'interruttore della piattaforma su macOS, iOS e Android.
+- `ui.AdaptOn` applica un modo su ogni dispositivo. Un `SetAdapt` più interno vale per il proprio sottoalbero; per cambiare un modo, modifica `ui.AdaptOf(cx)`.
 
 ## Azioni
 

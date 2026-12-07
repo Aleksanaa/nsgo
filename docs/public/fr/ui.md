@@ -7,20 +7,21 @@ order: 40
 
 Voici les composants de `ui` : stylés, thématisés et accessibles. Chaque page commence par l'exemple le plus court. La [galerie](https://nsgo.dev/gallery/) montre chaque composant dans le navigateur.
 
-## Tailles et formes tactiles
+## Adapter aux appareils et aux fenêtres
 
-Les composants ont la même taille et la même forme sur chaque appareil. `ui.SetAdapt` à la racine donne aux appareils tactiles des contrôles plus grands et des feuilles :
+Les composants ont la même taille, la même forme et le même aspect sur chaque appareil. `ui.SetAdapt` à la racine les adapte, chaque aspect à part :
 
 ```go
 func Root(cx *core.Scope) core.Node {
-	ui.SetAdapt(cx, ui.AdaptAuto)
+	ui.SetAdapt(cx, ui.Adapt{Touch: ui.AdaptAuto, Compact: ui.AdaptAuto, System: true})
 	// ...
 }
 ```
 
-- `ui.AdaptNone`, la valeur par défaut, garde partout la forme de bureau ; `ui.AdaptAuto` prend la forme tactile sur les téléphones et les tablettes, dans un navigateur aussi ; `ui.AdaptTouch` la prend sur chaque appareil.
-- La forme tactile donne aux boutons 40, 44 et 48 points de haut, aux champs la hauteur d'un bouton par défaut et aux lignes de formulaire au moins 48 points, et ouvre les dialogues, menus et sélecteurs dans des feuilles depuis le bas.
-- Un `SetAdapt` plus profond vaut pour son propre sous-arbre.
+- `Touch` donne aux boutons 40, 44 et 48 points de haut, aux champs la hauteur d'un bouton par défaut et aux lignes de formulaire au moins 48 points. `ui.AdaptAuto` l'applique sur les écrans tactiles, dans le navigateur d'un téléphone aussi.
+- `Compact` ouvre les dialogues, menus et sélecteurs dans des feuilles depuis le bas. `ui.AdaptAuto` l'applique tant que la fenêtre fait moins de 600 points de large.
+- `System` affiche l'interrupteur propre à la plateforme sur macOS, iOS et Android.
+- `ui.AdaptOn` applique un aspect sur chaque appareil. Un `SetAdapt` plus profond vaut pour son sous-arbre ; pour changer un aspect, modifiez `ui.AdaptOf(cx)`.
 
 ## Actions
 

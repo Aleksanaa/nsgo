@@ -20,8 +20,11 @@ type ContextMenu struct {
 }
 
 // Render implements core.Node.
-func (m ContextMenu) Render(cx *core.Scope) core.Node {
-	present := presentation(cx)
+func (m ContextMenu) Render(cx *core.Scope) core.Node { return compactForms(cx, m.render) }
+
+// render is the menu in a small window's forms (Adapt.Compact) or not.
+func (m ContextMenu) render(cx *core.Scope, compact bool) core.Node {
+	present := presentation(compact)
 	popup, backdrop := menuSurface(cx, present == base.PresentSheet)
 	return base.ContextMenu{Open: m.Open, OnOpenChange: m.OnOpenChange, Disabled: m.Disabled, Presentation: present,
 		Offset: 2, Margin: 8,

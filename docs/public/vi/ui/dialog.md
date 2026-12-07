@@ -5,7 +5,7 @@ group: Thành phần
 order: 51
 ---
 
-`ui.Dialog` hiển thị một bề mặt phía trên ứng dụng, hoặc sheet từ dưới lên trong dạng cảm ứng của [`ui.SetAdapt`](../ui.md).
+`ui.Dialog` hiển thị một bề mặt phía trên ứng dụng, hoặc sheet từ dưới lên trong cửa sổ nhỏ với [`ui.SetAdapt`](../ui.md).
 
 ```go preview=dialog/basic height=360
 open := core.NewSignal(cx, false)

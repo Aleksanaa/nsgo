@@ -5,7 +5,7 @@ group: Componentes
 order: 46
 ---
 
-`ui.Select` elige un valor de una lista, abierta como una hoja en la forma táctil de [`ui.SetAdapt`](../ui.md).
+`ui.Select` elige un valor de una lista, abierta como una hoja en ventanas pequeñas con [`ui.SetAdapt`](../ui.md).
 
 ```go preview=select/basic height=280
 size := core.NewSignal(cx, "m")

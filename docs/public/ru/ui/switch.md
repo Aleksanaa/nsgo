@@ -24,7 +24,7 @@ ui.Switch{Checked: sync.Get, OnChange: sync.Set, Label: "Sync automatically", Si
 
 ## Системный переключатель
 
-`Variant: ui.SwitchSystem` использует собственный переключатель платформы на macOS, iOS и Android и стандартное оформление в других местах.
+[`ui.SetAdapt`](../ui.md) с `System: true` использует собственный переключатель платформы на macOS, iOS и Android и стандартное оформление в других местах.
 
 ## Доступность
 

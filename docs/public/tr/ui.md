@@ -7,20 +7,21 @@ order: 40
 
 Bunlar `ui` bileşenleridir: stilli, temalı ve erişilebilir. Her sayfa en kısa örnekle başlar. [Galeri](https://nsgo.dev/gallery/) her bileşeni tarayıcıda gösterir.
 
-## Dokunmatik boyutlar ve biçimler
+## Cihazlara ve pencerelere uyum
 
-Bileşenler her cihazda aynı boyutta ve biçimdedir. Kökte `ui.SetAdapt`, dokunmatik cihazlara daha büyük denetimler ve sayfalar verir:
+Bileşenler her cihazda aynı boyutta, biçimde ve görünümdedir. Kökte `ui.SetAdapt` onları her yönden ayrı ayrı uyarlar:
 
 ```go
 func Root(cx *core.Scope) core.Node {
-	ui.SetAdapt(cx, ui.AdaptAuto)
+	ui.SetAdapt(cx, ui.Adapt{Touch: ui.AdaptAuto, Compact: ui.AdaptAuto, System: true})
 	// ...
 }
 ```
 
-- Varsayılan `ui.AdaptNone` her yerde masaüstü biçimini korur; `ui.AdaptAuto` telefonlarda ve tabletlerde, tarayıcıda da dokunmatik biçimi kullanır; `ui.AdaptTouch` her cihazda kullanır.
-- Dokunmatik biçim düğmeleri 40, 44 ve 48 nokta, alanları varsayılan bir düğme kadar, form satırlarını en az 48 nokta yüksek yapar; iletişim kutularını, menüleri ve seçicileri alttan sayfa olarak açar.
-- Daha derindeki bir `SetAdapt` kendi alt ağacında geçerlidir.
+- `Touch` düğmeleri 40, 44 ve 48 nokta, alanları varsayılan bir düğme kadar, form satırlarını en az 48 nokta yüksek yapar. `ui.AdaptAuto` bunu dokunmatik ekranlarda, telefon tarayıcısında da uygular.
+- `Compact` iletişim kutularını, menüleri ve seçicileri alttan sayfa olarak açar. `ui.AdaptAuto` bunu pencere 600 noktadan dar olduğu sürece uygular.
+- `System` macOS, iOS ve Android'de platformun kendi anahtarını gösterir.
+- `ui.AdaptOn` bir yönü her cihazda uygular. Daha derindeki bir `SetAdapt` kendi alt ağacında geçerlidir; tek bir yönü değiştirmek için `ui.AdaptOf(cx)` değerini değiştirin.
 
 ## Eylemler
 

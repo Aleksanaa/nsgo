@@ -5,7 +5,7 @@ group: Componentes
 order: 46
 ---
 
-`ui.Select` escolhe um valor de uma lista, aberta como sheet na forma de toque de [`ui.SetAdapt`](../ui.md).
+`ui.Select` escolhe um valor de uma lista, aberta como sheet em janelas pequenas com [`ui.SetAdapt`](../ui.md).
 
 ```go preview=select/basic height=280
 size := core.NewSignal(cx, "m")

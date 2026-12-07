@@ -62,7 +62,10 @@ type Dialog struct {
 }
 
 // Render implements core.Node.
-func (d Dialog) Render(cx *core.Scope) core.Node {
+func (d Dialog) Render(cx *core.Scope) core.Node { return compactForms(cx, d.render) }
+
+// render is the dialog in a small window's forms (Adapt.Compact) or not.
+func (d Dialog) render(cx *core.Scope, compact bool) core.Node {
 	colors := ColorsOf(cx)
 	label := d.Label
 	labelFunc := d.LabelFunc
@@ -102,7 +105,7 @@ func (d Dialog) Render(cx *core.Scope) core.Node {
 		body = append(body, core.View{Style: core.Style{Gap: 4}, Children: head})
 	}
 	body = append(body, d.Children...)
-	if touchForm(cx) {
+	if compact {
 		if d.Footer != nil {
 			body = append(body, core.View{Style: core.Style{Direction: core.ColumnReverse, Gap: 8, Margin: core.Edges{Top: 8}},
 				Children: d.Footer})

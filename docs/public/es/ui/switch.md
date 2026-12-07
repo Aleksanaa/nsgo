@@ -24,7 +24,7 @@ Para una opción en un formulario, usa una [casilla](checkbox.md); para una entr
 
 ## El interruptor del sistema
 
-`Variant: ui.SwitchSystem` usa el interruptor propio de la plataforma en macOS, iOS y Android, y la apariencia por defecto en otros sitios.
+[`ui.SetAdapt`](../ui.md) con `System: true` usa el interruptor propio de la plataforma en macOS, iOS y Android, y la apariencia por defecto en otros sitios.
 
 ## Accesibilidad
 

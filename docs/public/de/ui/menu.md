@@ -5,7 +5,7 @@ group: Komponenten
 order: 52
 ---
 
-`ui.Menu` öffnet Einträge von einem Button aus, in der Touch-Form von [`ui.SetAdapt`](../ui.md) als Sheet von unten.
+`ui.Menu` öffnet Einträge von einem Button aus, in kleinen Fenstern mit [`ui.SetAdapt`](../ui.md) als Sheet von unten.
 
 ```go preview=menu/basic height=280
 ui.Menu{Trigger: ui.Button{Text: "Actions", Variant: ui.ButtonSecondary}, Children: []core.Node{

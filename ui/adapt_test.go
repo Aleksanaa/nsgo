@@ -33,25 +33,28 @@ func adaptEnvs() []adaptEnv {
 	}
 }
 
-// eachAdapt runs fn for every Adapt on every device, with whether its
-// controls take the touch form.
-func eachAdapt(t *testing.T, fn func(t *testing.T, e core.Environment, a Adapt, touch bool)) {
-	for _, a := range []Adapt{AdaptNone, AdaptAuto, AdaptTouch} {
+// eachMode runs fn for every AdaptMode on every device, with whether the
+// device takes touches and whether its window is narrower than
+// CompactWidth.
+func eachMode(t *testing.T, fn func(t *testing.T, e core.Environment, m AdaptMode, touch, narrow bool)) {
+	for _, m := range []AdaptMode{AdaptOff, AdaptAuto, AdaptOn} {
 		for _, d := range adaptEnvs() {
-			touch := a == AdaptTouch || a == AdaptAuto && d.touch
-			t.Run(fmt.Sprintf("%d/%s", a, d.name), func(t *testing.T) { fn(t, d.env, a, touch) })
+			// size gives every idiom but the desktop a phone's window.
+			narrow := d.env.Idiom != core.IdiomDesktop
+			t.Run(fmt.Sprintf("%d/%s", m, d.name), func(t *testing.T) { fn(t, d.env, m, d.touch, narrow) })
 		}
 	}
 }
 
-// TestAdaptSizes lays out the controls whose size the touch form changes,
-// on every device under every Adapt: buttons, single-line fields as tall
-// as the default button, OTP cells and form rows, each still taking
-// presses and typing, with a multiline field's floor and the app's
-// heights left alone.
-func TestAdaptSizes(t *testing.T) {
+// TestAdaptTouch lays out the controls whose size Adapt.Touch changes, on
+// every device in every mode: buttons, single-line fields as tall as the
+// default button, OTP cells, form rows and a NumberInput's buttons, each
+// still taking presses and typing, with a multiline field's floor and the
+// app's heights left alone.
+func TestAdaptTouch(t *testing.T) {
 	headless(t)
-	eachAdapt(t, func(t *testing.T, e core.Environment, a Adapt, touch bool) {
+	eachMode(t, func(t *testing.T, e core.Environment, m AdaptMode, device, _ bool) {
+		touch := m == AdaptOn || m == AdaptAuto && device
 		large, field, cell, row := core.Points(32), ButtonHeight, core.Points(36), core.Points(40)
 		if touch {
 			large, field, cell, row = 48, 44, 44, 48
@@ -59,7 +62,7 @@ func TestAdaptSizes(t *testing.T) {
 		pressed := 0
 		completed := ""
 		app, _ := start(t, e, func(cx *core.Scope) core.Node {
-			SetAdapt(cx, a)
+			SetAdapt(cx, Adapt{Touch: m})
 			return core.View{TestID: "column", Style: core.Style{Width: core.Pt(320), AlignItems: core.AlignStart, Gap: 8}, Children: []core.Node{
 				Button{Text: "Action", Size: SizeLarge, Style: core.Style{Width: core.Pct(100)}, TestID: "button", OnPress: func() { pressed++ }},
 				core.View{Style: core.Style{Direction: core.Row, Width: core.Pct(100), AlignItems: core.AlignStart, Gap: 8}, Children: []core.Node{
@@ -124,6 +127,10 @@ func TestAdaptSizes(t *testing.T) {
 				t.Errorf("%s is %v tall, want %v", id, got, row)
 			}
 		}
+		inc, dec := app.Find("label:Increase"), app.Find("label:Decrease")
+		if row := inc.Frame.Origin.Y == dec.Frame.Origin.Y; row != touch {
+			t.Errorf("the steppers sit in a row, a minus and a plus: %v, want %v", row, touch)
+		}
 		app.Press("button")
 		app.Press("row")
 		app.Type("label:Code", "123456")
@@ -133,16 +140,16 @@ func TestAdaptSizes(t *testing.T) {
 	})
 }
 
-// TestAdaptForms opens what the touch form presents another way on every
-// device under every Adapt: a dialog as a bottom sheet, a command dialog
-// of no fixed width, a NumberInput's minus and plus, and menus and
-// dropdowns as sheets of taller rows.
-func TestAdaptForms(t *testing.T) {
+// TestAdaptCompact opens what Adapt.Compact presents another way, on every
+// device in every mode: a dialog as a bottom sheet, a command dialog of no
+// fixed width, and menus and dropdowns as sheets of taller rows.
+func TestAdaptCompact(t *testing.T) {
 	headless(t)
-	eachAdapt(t, func(t *testing.T, e core.Environment, a Adapt, touch bool) {
+	eachMode(t, func(t *testing.T, e core.Environment, m AdaptMode, _, narrow bool) {
+		touch := m == AdaptOn || m == AdaptAuto && narrow
 		open := func(content func(cx *core.Scope) core.Node) *nsgotest.App {
 			app, _ := start(t, e, func(cx *core.Scope) core.Node {
-				SetAdapt(cx, a)
+				SetAdapt(cx, Adapt{Compact: m})
 				return content(cx)
 			})
 			return app
@@ -163,14 +170,6 @@ func TestAdaptForms(t *testing.T) {
 			if fixed := app.Find("palette").Frame.Size.Width == 640; fixed == touch {
 				t.Errorf("the command dialog is 640 points wide: %v, want %v", fixed, !touch)
 			}
-		}
-
-		app = open(func(*core.Scope) core.Node {
-			return NumberInput{Label: "Count", IncrementLabel: "Increase", DecrementLabel: "Decrease"}
-		})
-		inc, dec := app.Find("label:Increase"), app.Find("label:Decrease")
-		if row := inc.Frame.Origin.Y == dec.Frame.Origin.Y; row != touch {
-			t.Errorf("the steppers sit in a row, a minus and a plus: %v, want %v", row, touch)
 		}
 
 		rowHeight := menuRowHeight
@@ -233,29 +232,90 @@ func inSheet(v *nsgotest.View) bool {
 	return false
 }
 
-// TestAdaptDefaultAndNesting gives an app that sets nothing the default
-// form on a phone, and lets a nested SetAdapt override its ancestor's for
-// its subtree alone.
+// TestAdaptCompactFollowsTheWindow takes a small window's forms as a
+// desktop's window narrows past CompactWidth under AdaptAuto, and leaves
+// them as it widens again.
+func TestAdaptCompactFollowsTheWindow(t *testing.T) {
+	headless(t)
+	app, _ := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+		SetAdapt(cx, Adapt{Compact: AdaptAuto})
+		return Select[string]{TestID: "fruit", Label: "Fruit", Options: fruitOptions()}
+	})
+	rowOf := func() core.Points {
+		app.Press("fruit")
+		row := app.Find("role:option Apple")
+		app.Key("Escape")
+		app.Advance(time.Second)
+		return row.Frame.Size.Height
+	}
+	for _, c := range []struct {
+		width core.Points
+		row   core.Points
+	}{{1000, menuRowHeight}, {CompactWidth - 1, sheetRowHeight}, {CompactWidth, menuRowHeight}} {
+		app.Resize(c.width, 760)
+		if got := rowOf(); got != c.row {
+			t.Errorf("in a window %v wide a row is %v tall, want %v", c.width, got, c.row)
+		}
+	}
+}
+
+// TestAdaptSystem shows the platform's switch under Adapt.System where it
+// has one, and ui's own elsewhere and without it.
+func TestAdaptSystem(t *testing.T) {
+	headless(t)
+	for _, c := range []struct {
+		os     core.OS
+		idiom  core.Idiom
+		native bool
+	}{
+		{core.OSMacOS, core.IdiomDesktop, true}, {core.OSIOS, core.IdiomPhone, true}, {core.OSAndroid, core.IdiomPhone, true},
+		{core.OSWindows, core.IdiomDesktop, false}, {core.OSLinux, core.IdiomDesktop, false}, {core.OSWeb, core.IdiomDesktop, false},
+	} {
+		for _, system := range []bool{false, true} {
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				SetAdapt(cx, Adapt{System: system})
+				return Switch{Checked: func() bool { return true }, Label: "Wi-Fi"}
+			}, nsgotest.Environment(core.Environment{OS: c.os, Idiom: c.idiom}))
+			if native := app.FindMounted("label:Wi-Fi").Component != ""; native != (system && c.native) {
+				t.Errorf("%v with System %v: native %v, want %v", c.os, system, native, system && c.native)
+			}
+		}
+	}
+}
+
+// TestAdaptDefaultAndNesting gives an app that sets nothing the same
+// sizes and forms on a phone as on a desktop, and lets a nested SetAdapt
+// override its ancestor's for its subtree alone, one way at a time.
 func TestAdaptDefaultAndNesting(t *testing.T) {
 	headless(t)
-	app := nsgotest.Start(t, func(*core.Scope) core.Node {
-		return Button{Text: "Plain", TestID: "plain"}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		open := core.NewSignal(cx, true)
+		return core.View{Children: []core.Node{
+			Button{Text: "Plain", TestID: "plain"},
+			Dialog{Open: open.Get, Title: "Rename", TestID: "dialog"},
+		}}
 	}, nsgotest.Environment(phoneEnv), size(phoneEnv))
 	if got := app.Find("plain").Frame.Size.Height; got != ButtonHeight {
 		t.Fatalf("with no SetAdapt a phone's button is %v tall, want %v", got, ButtonHeight)
 	}
+	if inSheet(app.Find("text:Rename")) {
+		t.Fatal("with no SetAdapt a phone's dialog is a sheet")
+	}
 
 	app = nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		SetAdapt(cx, AdaptTouch)
+		SetAdapt(cx, Adapt{Touch: AdaptOn, Compact: AdaptOn})
 		return core.View{Style: core.Style{AlignItems: core.AlignStart}, Children: []core.Node{
 			Button{Text: "Before", TestID: "before"},
 			core.Func(func(cx *core.Scope) core.Node {
-				SetAdapt(cx, AdaptNone)
+				a := AdaptOf(cx)
+				a.Touch = AdaptOff
+				SetAdapt(cx, a)
 				return core.View{Style: core.Style{AlignItems: core.AlignStart}, Children: []core.Node{
 					Button{Text: "Inner", TestID: "inner"},
 					Input{Label: "Inner field", TestID: "inner-field"},
+					Dialog{Open: func() bool { return true }, Title: "Inner dialog"},
 					core.Func(func(cx *core.Scope) core.Node {
-						SetAdapt(cx, AdaptAuto)
+						SetAdapt(cx, Adapt{Touch: AdaptAuto})
 						return Button{Text: "Innermost", TestID: "innermost"}
 					}),
 				}}
@@ -267,5 +327,8 @@ func TestAdaptDefaultAndNesting(t *testing.T) {
 		if got := app.Find(id).Frame.Size.Height; got != want {
 			t.Errorf("%s is %v tall, want %v", id, got, want)
 		}
+	}
+	if !inSheet(app.Find("text:Inner dialog")) {
+		t.Error("a subtree that changed Touch alone lost its ancestor's Compact")
 	}
 }

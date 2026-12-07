@@ -5,7 +5,7 @@ group: Komponen
 order: 52
 ---
 
-`ui.Menu` membuka item dari tombol, atau sebagai sheet dari bawah dalam bentuk sentuh [`ui.SetAdapt`](../ui.md).
+`ui.Menu` membuka item dari tombol, atau sebagai sheet dari bawah di jendela kecil dengan [`ui.SetAdapt`](../ui.md).
 
 ```go preview=menu/basic height=280
 ui.Menu{Trigger: ui.Button{Text: "Actions", Variant: ui.ButtonSecondary}, Children: []core.Node{

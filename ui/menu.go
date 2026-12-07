@@ -34,7 +34,10 @@ type Menu struct {
 }
 
 // Render implements core.Node.
-func (m Menu) Render(cx *core.Scope) core.Node {
+func (m Menu) Render(cx *core.Scope) core.Node { return compactForms(cx, m.render) }
+
+// render is the menu in a small window's forms (Adapt.Compact) or not.
+func (m Menu) render(cx *core.Scope, compact bool) core.Node {
 	style, focus, face := m.Trigger.parts(cx)
 	label, labelFunc := triggerLabel(m.Label, m.LabelFunc, m.Trigger)
 	if m.Face != nil {
@@ -42,7 +45,7 @@ func (m Menu) Render(cx *core.Scope) core.Node {
 		// A custom face brings its own measures rather than the button's height; a size the app gave the trigger's Style still applies.
 		style.Width, style.Height = m.Trigger.Style.Width, m.Trigger.Style.Height
 	}
-	present := presentation(cx)
+	present := presentation(compact)
 	sheet := present == base.PresentSheet
 	popup, backdrop := menuSurface(cx, sheet)
 	children := m.Children

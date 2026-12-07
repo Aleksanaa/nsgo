@@ -24,7 +24,7 @@ Với lựa chọn trong biểu mẫu, dùng [ô đánh dấu](checkbox.md); v�
 
 ## Công tắc của hệ thống
 
-`Variant: ui.SwitchSystem` dùng công tắc của chính nền tảng trên macOS, iOS và Android, và giao diện mặc định ở nơi khác.
+[`ui.SetAdapt`](../ui.md) với `System: true` dùng công tắc của chính nền tảng trên macOS, iOS và Android, và giao diện mặc định ở nơi khác.
 
 ## Trợ năng
 

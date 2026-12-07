@@ -97,7 +97,8 @@ func TestSwitchLabelFuncOnNativeAndDrawnViews(t *testing.T) {
 		var label *core.Signal[string]
 		app, _ := start(t, core.Environment{OS: os, Idiom: core.IdiomDesktop}, func(cx *core.Scope) core.Node {
 			label = core.NewSignal(cx, "Wi-Fi")
-			return Switch{Variant: SwitchSystem, Checked: func() bool { return false }, LabelFunc: label.Get, TestID: "radio"}
+			SetAdapt(cx, Adapt{System: true})
+			return Switch{Checked: func() bool { return false }, LabelFunc: label.Get, TestID: "radio"}
 		})
 		before := app.FindMounted("id:radio").ID
 		app.Post(func() { label.Set("Réseau sans fil") })

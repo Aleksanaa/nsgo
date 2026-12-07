@@ -5,7 +5,7 @@ group: Componentes
 order: 51
 ---
 
-`ui.Dialog` muestra una superficie sobre la app, o una hoja desde abajo en la forma táctil de [`ui.SetAdapt`](../ui.md).
+`ui.Dialog` muestra una superficie sobre la app, o una hoja desde abajo en ventanas pequeñas con [`ui.SetAdapt`](../ui.md).
 
 ```go preview=dialog/basic height=360
 open := core.NewSignal(cx, false)

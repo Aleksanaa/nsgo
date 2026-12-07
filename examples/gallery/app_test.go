@@ -233,37 +233,49 @@ func TestColorThemeChosen(t *testing.T) {
 	}
 }
 
-// TestAdaptChosen shows the desktop form by default, builds the gallery
-// again in the control form chosen in the settings, and keeps it for the
-// next launch, on a desktop as on a phone.
+// TestAdaptChosen adapts in no way by default, builds the gallery again
+// adapting as the settings choose, one way at a time, and keeps each for
+// the next launch, on a desktop as on a phone.
 func TestAdaptChosen(t *testing.T) {
 	headless(t)
 	app := startPhone(t)
 	openTab(app, settingsTab())
-	if got := app.Find("id:adapt").Frame.Size.Height; got != ui.ButtonHeight {
-		t.Fatalf("by default the control form's select is %v tall, want the desktop %v", got, ui.ButtonHeight)
+	if got := app.Find("id:adapt-touch").Frame.Size.Height; got != ui.ButtonHeight {
+		t.Fatalf("by default the touch sizes' select is %v tall, want %v", got, ui.ButtonHeight)
 	}
-	app.Press("id:adapt")
-	app.Press("id:adapt-1")
-	if got, _ := app.Storage().GetItem(adaptKey); got != "auto" {
-		t.Fatalf("kept %q, want auto", got)
+	app.Press("id:adapt-touch")
+	if app.Query("role:option")[0].Frame.Size.Height != 26 {
+		t.Fatal("by default a select opens a popup on a phone")
 	}
-	if got := app.Find("id:adapt").Frame.Size.Height; got != 44 {
-		t.Fatalf("with Automatic a phone's select is %v tall, want 44", got)
+	app.Press("id:adapt-touch-1")
+	if got, _ := app.Storage().GetItem(adaptTouchKey); got != "auto" {
+		t.Fatalf("kept %q for touch sizes, want auto", got)
 	}
-	app.Press("id:adapt")
-	app.Press("id:adapt-0")
-	if got, ok := app.Storage().GetItem(adaptKey); ok {
-		t.Fatalf("kept %q for Desktop, want nothing", got)
+	if got := app.Find("id:adapt-touch").Frame.Size.Height; got != 44 {
+		t.Fatalf("with automatic touch sizes a phone's select is %v tall, want 44", got)
 	}
-	if got := app.Find("id:adapt").Frame.Size.Height; got != ui.ButtonHeight {
-		t.Fatalf("with Desktop a phone's select is %v tall, want %v", got, ui.ButtonHeight)
+	app.Press("id:adapt-compact")
+	app.Press("id:adapt-compact-1")
+	if got, _ := app.Storage().GetItem(adaptCompactKey); got != "auto" {
+		t.Fatalf("kept %q for small window forms, want auto", got)
+	}
+	app.Press("id:adapt-compact")
+	if got := app.Query("role:option")[0].Frame.Size.Height; got != 44 {
+		t.Fatalf("with automatic small window forms a phone's select opens rows %v tall, want a sheet's 44", got)
+	}
+	app.Press("id:adapt-compact-0")
+	app.Press("id:adapt-system")
+	if got, _ := app.Storage().GetItem(adaptSystemKey); got != "on" {
+		t.Fatalf("kept %q for system controls, want on", got)
+	}
+	if app.FindMounted("id:adapt-system").Component == "" {
+		t.Fatal("with system controls an iPhone's switch is not UISwitch")
 	}
 
-	app = startDesktop(t, nsgotest.Storage(map[string]string{adaptKey: "touch"}))
+	app = startDesktop(t, nsgotest.Storage(map[string]string{adaptTouchKey: "on", adaptCompactKey: "on"}))
 	app.Press("id:settings")
-	if got := app.Find("id:adapt").Frame.Size.Height; got != 44 {
-		t.Fatalf("with Touch kept, a desktop's select is %v tall, want 44", got)
+	if got := app.Find("id:adapt-touch").Frame.Size.Height; got != 44 {
+		t.Fatalf("with touch sizes on, a desktop's select is %v tall, want 44", got)
 	}
 }
 

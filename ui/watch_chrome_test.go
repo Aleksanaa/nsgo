@@ -28,9 +28,10 @@ func TestWatchDrawsNavigationHeader(t *testing.T) {
 func TestWatchDrawsTabBarAndSwitch(t *testing.T) {
 	app, _ := start(t, watchEnvironment(), func(cx *core.Scope) core.Node {
 		on := core.NewSignal(cx, false)
+		SetAdapt(cx, Adapt{System: true})
 		return core.View{Children: []core.Node{
 			TabShell{Label: "Sections", Tabs: []ShellTab{{Text: "Home", SystemIcon: "house"}, {Text: "Settings", SystemIcon: "gear"}}},
-			Switch{Variant: SwitchSystem, Checked: on.Get, OnChange: on.Set, Label: "Wi-Fi", TestID: "switch"},
+			Switch{Checked: on.Get, OnChange: on.Set, Label: "Wi-Fi", TestID: "switch"},
 		}}
 	})
 	app.Find("role:tablist Sections")

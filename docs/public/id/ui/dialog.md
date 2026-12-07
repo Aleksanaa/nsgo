@@ -5,7 +5,7 @@ group: Komponen
 order: 51
 ---
 
-`ui.Dialog` menampilkan permukaan di atas aplikasi, atau sheet dari bawah dalam bentuk sentuh [`ui.SetAdapt`](../ui.md).
+`ui.Dialog` menampilkan permukaan di atas aplikasi, atau sheet dari bawah di jendela kecil dengan [`ui.SetAdapt`](../ui.md).
 
 ```go preview=dialog/basic height=360
 open := core.NewSignal(cx, false)

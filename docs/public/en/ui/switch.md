@@ -24,7 +24,7 @@ For a choice in a form, use a [checkbox](checkbox.md); for one of several, a `ui
 
 ## The system switch
 
-`Variant: ui.SwitchSystem` uses the platform's own switch on macOS, iOS and Android, and the default look elsewhere.
+[`ui.SetAdapt`](../ui.md#adapt-to-devices-and-windows) with `System: true` uses the platform's own switch on macOS, iOS and Android, and the default look elsewhere.
 
 ## Accessibility
 

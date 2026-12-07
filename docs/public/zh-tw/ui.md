@@ -7,20 +7,21 @@ order: 40
 
 這些是 `ui` 的元件：帶樣式、跟隨主題、支援無障礙。每頁都從最短的範例開始。[線上體驗](https://nsgo.dev/gallery/)可以在瀏覽器中檢視每個元件的演示。
 
-## 觸控尺寸和形態
+## 適配裝置和視窗
 
-元件在所有裝置上都是同一尺寸和形態。在根上呼叫 `ui.SetAdapt`，讓觸控裝置得到更大的控制項和底部面板：
+元件在所有裝置上都是同一尺寸、形態和外觀。在根上呼叫 `ui.SetAdapt`，可以分別開啟各項適配：
 
 ```go
 func Root(cx *core.Scope) core.Node {
-	ui.SetAdapt(cx, ui.AdaptAuto)
+	ui.SetAdapt(cx, ui.Adapt{Touch: ui.AdaptAuto, Compact: ui.AdaptAuto, System: true})
 	// ...
 }
 ```
 
-- 預設的 `ui.AdaptNone` 在所有裝置上保持桌面形態；`ui.AdaptAuto` 在手機和平板上（包括瀏覽器中）使用觸控形態；`ui.AdaptTouch` 在所有裝置上使用觸控形態。
-- 觸控形態下，按鈕高 40、44 和 48 點，輸入框與預設按鈕等高，表單列至少 48 點，對話框、選單和選擇器從底部彈出面板。
-- 更深處的 `SetAdapt` 只作用於它自己的子樹。
+- `Touch`：按鈕高 40、44 和 48 點，輸入框與預設按鈕等高，表單列至少 48 點。`ui.AdaptAuto` 在觸控螢幕上（包括手機瀏覽器）開啟。
+- `Compact`：對話框、選單和選擇器從底部彈出面板。`ui.AdaptAuto` 在視窗窄於 600 點時開啟。
+- `System`：在 macOS、iOS 和 Android 上使用平台自己的開關。
+- `ui.AdaptOn` 在所有裝置上開啟。更深處的 `SetAdapt` 只作用於它自己的子樹；只改一項時，修改 `ui.AdaptOf(cx)` 再設回去。
 
 ## 操作
 

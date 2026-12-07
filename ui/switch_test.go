@@ -41,7 +41,8 @@ func TestSystemSwitchIsThePlatformsOnApple(t *testing.T) {
 	}{{core.OSMacOS, true}, {core.OSIOS, true}, {core.OSAndroid, true}, {core.OSWindows, false}} {
 		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 			on := core.NewSignal(cx, true)
-			return Switch{Checked: on.Get, OnChange: on.Set, Label: "Wi-Fi", Variant: SwitchSystem}
+			SetAdapt(cx, Adapt{System: true})
+			return Switch{Checked: on.Get, OnChange: on.Set, Label: "Wi-Fi"}
 		}, nsgotest.Environment(core.Environment{OS: tc.os}))
 		v := app.FindMounted("label:Wi-Fi")
 		if native := v.Component != ""; native != tc.native {
@@ -57,7 +58,8 @@ func TestPressFlipsTheSystemSwitch(t *testing.T) {
 		var on *core.Signal[bool]
 		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 			on = core.NewSignal(cx, false)
-			return Switch{Checked: on.Get, OnChange: on.Set, Label: "Wi-Fi", Variant: SwitchSystem, TestID: "sw"}
+			SetAdapt(cx, Adapt{System: true})
+			return Switch{Checked: on.Get, OnChange: on.Set, Label: "Wi-Fi", TestID: "sw"}
 		}, nsgotest.Environment(core.Environment{OS: os}))
 		app.Press("id:sw")
 		if !on.Get() {

@@ -26,7 +26,10 @@ type CommandDialog struct {
 }
 
 // Render implements core.Node.
-func (d CommandDialog) Render(cx *core.Scope) core.Node {
+func (d CommandDialog) Render(cx *core.Scope) core.Node { return compactForms(cx, d.render) }
+
+// render is the dialog in a small window's forms (Adapt.Compact) or not.
+func (d CommandDialog) render(cx *core.Scope, compact bool) core.Node {
 	c := d.Command
 	c.AutoFocus = true
 	c.Style = core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Height: core.Pt(440)}.Merge(c.Style)
@@ -40,7 +43,7 @@ func (d CommandDialog) Render(cx *core.Scope) core.Node {
 		}
 	}
 	style := d.Style
-	if !touchForm(cx) {
+	if !compact {
 		style = core.Style{Width: core.Pt(640)}.Merge(style)
 	}
 	label := c.Label

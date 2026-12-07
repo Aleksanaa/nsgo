@@ -5,7 +5,7 @@ group: 컴포넌트
 order: 46
 ---
 
-`ui.Select`는 목록에서 값 하나를 고릅니다. [`ui.SetAdapt`](../ui.md)의 터치 형태에서는 목록을 시트로 엽니다.
+`ui.Select`는 목록에서 값 하나를 고릅니다. [`ui.SetAdapt`](../ui.md)를 쓰면 작은 창에서는 목록을 시트로 엽니다.
 
 ```go preview=select/basic height=280
 size := core.NewSignal(cx, "m")

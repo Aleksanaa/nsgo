@@ -6,8 +6,11 @@ import (
 )
 
 // Switch is an on and off switch in ui's look: base.Switch, the knob
-// sliding across and the track changing color on the platform. Label is
-// what assistive technology reads.
+// sliding across and the track changing color on the platform. Under
+// Adapt.System it is the platform's own switch where it has one: macOS's
+// NSSwitch, iOS's UISwitch and Android's Material 3 switch
+// (core.SystemSwitch), sized as the system's; elsewhere, a watch included,
+// it keeps ui's look. Label is what assistive technology reads.
 type Switch struct {
 	// Ref and LabelledBy are the control view's, as a core.View's.
 	Ref        *core.Ref
@@ -19,23 +22,12 @@ type Switch struct {
 	Label      string
 	LabelFunc  func() string
 	Size       Size
-	Variant    SwitchVariant
 	TestID     string
 }
 
-// SwitchVariant is a Switch's look.
-type SwitchVariant uint8
-
-const (
-	// SwitchDefault is ui's own look. It is the default.
-	SwitchDefault SwitchVariant = iota
-	// SwitchSystem is the platform's own switch where it has one: macOS's NSSwitch, iOS's UISwitch and Android's Material 3 switch (core.SystemSwitch), sized as the system's; elsewhere, a watch included, it is ui's look.
-	SwitchSystem
-)
-
 // Render implements core.Node.
 func (s Switch) Render(cx *core.Scope) core.Node {
-	if s.Variant == SwitchSystem {
+	if AdaptOf(cx).System {
 		return core.Show{When: func() bool { return core.SystemSwitchAvailable(cx) }, Else: s.own,
 			Then: func(*core.Scope) core.Node {
 				return core.SystemSwitch{Checked: s.Checked, OnChange: s.OnChange, Label: s.Label, LabelFunc: s.LabelFunc, TestID: s.TestID,

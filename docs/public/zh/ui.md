@@ -7,20 +7,21 @@ order: 40
 
 这些是 `ui` 的组件：带样式、跟随主题、支持无障碍。每页都从最短的示例开始。[在线体验](https://nsgo.dev/gallery/)可以在浏览器中查看每个组件的演示。
 
-## 触控尺寸和形态
+## 适配设备和窗口
 
-组件在所有设备上都是同一尺寸和形态。在根上调用 `ui.SetAdapt`，让触控设备得到更大的控件和底部面板：
+组件在所有设备上都是同一尺寸、形态和外观。在根上调用 `ui.SetAdapt`，可以分别开启各项适配：
 
 ```go
 func Root(cx *core.Scope) core.Node {
-	ui.SetAdapt(cx, ui.AdaptAuto)
+	ui.SetAdapt(cx, ui.Adapt{Touch: ui.AdaptAuto, Compact: ui.AdaptAuto, System: true})
 	// ...
 }
 ```
 
-- 默认的 `ui.AdaptNone` 在所有设备上保持桌面形态；`ui.AdaptAuto` 在手机和平板上（包括浏览器中）使用触控形态；`ui.AdaptTouch` 在所有设备上使用触控形态。
-- 触控形态下，按钮高 40、44 和 48 点，输入框与默认按钮等高，表单行至少 48 点，对话框、菜单和选择器从底部弹出面板。
-- 更深处的 `SetAdapt` 只作用于它自己的子树。
+- `Touch`：按钮高 40、44 和 48 点，输入框与默认按钮等高，表单行至少 48 点。`ui.AdaptAuto` 在触摸屏上（包括手机浏览器）开启。
+- `Compact`：对话框、菜单和选择器从底部弹出面板。`ui.AdaptAuto` 在窗口窄于 600 点时开启。
+- `System`：在 macOS、iOS 和 Android 上使用平台自己的开关。
+- `ui.AdaptOn` 在所有设备上开启。更深处的 `SetAdapt` 只作用于它自己的子树；只改一项时，修改 `ui.AdaptOf(cx)` 再设回去。
 
 ## 操作
 

@@ -24,7 +24,7 @@ Untuk pilihan dalam formulir, gunakan [kotak centang](checkbox.md); untuk satu d
 
 ## Switch sistem
 
-`Variant: ui.SwitchSystem` memakai switch milik platform di macOS, iOS, dan Android, dan tampilan bawaan di tempat lain.
+[`ui.SetAdapt`](../ui.md) dengan `System: true` memakai switch milik platform di macOS, iOS, dan Android, dan tampilan bawaan di tempat lain.
 
 ## Aksesibilitas
 

@@ -15,7 +15,7 @@ ui.Button{Text: "Cancel", Variant: ui.ButtonSecondary, OnPress: cancel}
 ## Варианты и размеры
 
 - `Variant`: `ButtonPrimary` (по умолчанию), `ButtonSecondary`, `ButtonOutline`, `ButtonGhost`, `ButtonTinted` или `ButtonDanger`.
-- `Size`: `SizeDefault`, `SizeSmall` или `SizeLarge`. В сенсорной форме [`ui.SetAdapt`](../ui.md) кнопки выше.
+- `Size`: `SizeDefault`, `SizeSmall` или `SizeLarge`. С сенсорными размерами [`ui.SetAdapt`](../ui.md) кнопки выше.
 - `Icon` добавляет иконку впереди; `Flex` делит ширину строки.
 
 ```go preview=button/variants

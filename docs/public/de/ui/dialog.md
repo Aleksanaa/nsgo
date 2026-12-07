@@ -5,7 +5,7 @@ group: Komponenten
 order: 51
 ---
 
-`ui.Dialog` zeigt eine Fläche über der App, in der Touch-Form von [`ui.SetAdapt`](../ui.md) als Sheet von unten.
+`ui.Dialog` zeigt eine Fläche über der App, in kleinen Fenstern mit [`ui.SetAdapt`](../ui.md) als Sheet von unten.
 
 ```go preview=dialog/basic height=360
 open := core.NewSignal(cx, false)

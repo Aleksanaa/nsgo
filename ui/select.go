@@ -84,7 +84,10 @@ func optionRow[T comparable](cx *core.Scope, o Option[T], id string) core.Node {
 }
 
 // Render implements core.Node.
-func (s Select[T]) Render(cx *core.Scope) core.Node {
+func (s Select[T]) Render(cx *core.Scope) core.Node { return compactForms(cx, s.render) }
+
+// render is the select in a small window's forms (Adapt.Compact) or not.
+func (s Select[T]) render(cx *core.Scope, compact bool) core.Node {
 	options := func() []Option[T] {
 		if s.OptionsFunc != nil {
 			return s.OptionsFunc()
@@ -120,7 +123,7 @@ func (s Select[T]) Render(cx *core.Scope) core.Node {
 	}
 	root, field := pickerStyle(s.Style)
 	face := pickerField(cx, field, leading, pickerText(cx, field, title, s.Placeholder, s.PlaceholderFunc), lucide.ChevronDown, open.Get)
-	present := presentation(cx)
+	present := presentation(compact)
 	row, look := listRowStyle(cx, present)
 	group, groupLook := listGroupStyle(cx)
 	popup, backdrop := pickerSurface(cx, present)

@@ -24,8 +24,8 @@ type found struct {
 
 // Root is the app's search field and the repositories it finds.
 func Root(cx *core.Scope) core.Node {
-	// Touch devices get ui's touch sizes and forms: taller controls, and menus and dialogs as sheets.
-	ui.SetAdapt(cx, ui.AdaptAuto)
+	// Touch screens get controls sized for a finger, and small windows menus and dialogs as sheets.
+	ui.SetAdapt(cx, ui.Adapt{Touch: ui.AdaptAuto, Compact: ui.AdaptAuto})
 	draft := core.NewSignal(cx, firstQuery)
 	query := core.NewSignal(cx, firstQuery)
 	// The resource runs searchRepos on a goroutine of its own whenever query changes, never on the engine's, and posts its answer back to the engine. Only the latest search counts: a newer one cancels the context of the one running, as leaving the screen does.

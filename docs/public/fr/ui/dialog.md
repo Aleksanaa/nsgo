@@ -5,7 +5,7 @@ group: Composants
 order: 51
 ---
 
-`ui.Dialog` affiche une surface par-dessus l'application, ou une feuille depuis le bas dans la forme tactile de [`ui.SetAdapt`](../ui.md).
+`ui.Dialog` affiche une surface par-dessus l'application, ou une feuille depuis le bas dans les petites fenêtres avec [`ui.SetAdapt`](../ui.md).
 
 ```go preview=dialog/basic height=360
 open := core.NewSignal(cx, false)

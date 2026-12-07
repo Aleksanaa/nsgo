@@ -32,8 +32,11 @@ type Combobox[T comparable] struct {
 }
 
 // Render implements core.Node.
-func (c Combobox[T]) Render(cx *core.Scope) core.Node {
-	present := presentation(cx)
+func (c Combobox[T]) Render(cx *core.Scope) core.Node { return compactForms(cx, c.render) }
+
+// render is the combobox in a small window's forms (Adapt.Compact) or not.
+func (c Combobox[T]) render(cx *core.Scope, compact bool) core.Node {
+	present := presentation(compact)
 	row, look := listRowStyle(cx, present)
 	group, groupLook := listGroupStyle(cx)
 	popup, backdrop := pickerSurface(cx, present)

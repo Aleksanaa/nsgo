@@ -30,8 +30,8 @@ type settings struct {
 
 // Root is the app's tabs. Each tab's content is built when it is first selected and kept while another shows, its stack of pages included.
 func Root(cx *core.Scope) core.Node {
-	// Touch devices get ui's touch sizes and forms: taller controls, and menus and dialogs as sheets.
-	ui.SetAdapt(cx, ui.AdaptAuto)
+	// Touch screens get controls sized for a finger, and small windows menus and dialogs as sheets.
+	ui.SetAdapt(cx, ui.Adapt{Touch: ui.AdaptAuto, Compact: ui.AdaptAuto})
 	s := &state{
 		tab:      core.NewPersisted(cx, "tab", 0, core.PersistOptions{}),
 		saved:    core.NewPersisted(cx, "saved", []string{}, core.PersistOptions{}),

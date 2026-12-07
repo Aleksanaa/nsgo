@@ -5,7 +5,7 @@ group: Компоненты
 order: 52
 ---
 
-`ui.Menu` открывает пункты от кнопки, а в сенсорной форме [`ui.SetAdapt`](../ui.md) — листом снизу.
+`ui.Menu` открывает пункты от кнопки, а в маленьких окнах с [`ui.SetAdapt`](../ui.md) — листом снизу.
 
 ```go preview=menu/basic height=280
 ui.Menu{Trigger: ui.Button{Text: "Actions", Variant: ui.ButtonSecondary}, Children: []core.Node{
