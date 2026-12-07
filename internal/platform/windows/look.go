@@ -57,13 +57,18 @@ func (w *window) shadowless() bool {
 }
 
 // applyBare has DWM draw a transparent window without a shadow or rounded corners, a shadowless one without its non-client rendering, or a framed one with Windows 11's rounded corners. DWM's own default leaves a composed window square once its title bar is hidden: the backdrop needs WS_EX_NOREDIRECTIONBITMAP, and with that set DWMWCP_DEFAULT no longer rounds, so a framed window asks for the corners.
+//
+// A framed window maximized with its title bar hidden goes without DWM's non-client rendering too, which would draw the system caption buttons over its own; it gets it back as it restores (ncCalcSize), so its resize border stays invisible. Swallowing WM_NCPAINT instead would leave DWM's rendering off for good, the restored window's resize border then showing the backdrop on its left, bottom and right.
 func (w *window) applyBare() {
 	policy, corners := int32(dwmNCRPUseWindowStyle), int32(dwmCornerRound)
+	w.chrome.bareZoomed = w.zoomed()
 	switch {
 	case w.transparent:
 		policy, corners = dwmNCRPDisabled, dwmCornerDoNotRound
 	case w.shadowless():
 		policy, corners = dwmNCRPDisabled, dwmCornerDefault
+	case w.hidden() && w.chrome.bareZoomed:
+		policy = dwmNCRPDisabled
 	}
 	// Each fails quietly where the system lacks it.
 	dwmSetWindowAttribute.Call(w.hwnd, dwmwaNCRenderingPolicy, uintptr(unsafe.Pointer(&policy)), 4)

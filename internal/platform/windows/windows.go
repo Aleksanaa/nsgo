@@ -3291,11 +3291,6 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		if !w.embedded {
 			return w.ncHitTest(lParam)
 		}
-	case wmNCPaint:
-		// A restored window's WM_NCPAINT goes to DefWindowProc, which paints the resize border: swallowing it leaves the Mica backdrop there, a blue strip down the right side. A maximized window has no resize border, and DefWindowProc would paint the system caption buttons over a hidden title bar's own.
-		if !w.embedded && w.hidden() && w.zoomed() {
-			return 0
-		}
 	case wmNCUAHDrawCaption, wmNCUAHDrawFrame:
 		// Windows 11 draws the system caption buttons with these, over a hidden title bar's own buttons.
 		if !w.embedded && w.hidden() {

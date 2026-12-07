@@ -14,11 +14,12 @@ import (
 
 // TestHiddenTitleBarNoSystemCaptionButtonsOnMaximize checks that a hidden
 // title bar suppresses WM_NCUAHDRAWCAPTION and WM_NCUAHDRAWFRAME while
-// keeping the framed non-client borders (shadow/backdrop). WM_NCPAINT stays
-// with DefWindowProc while restored so the resize border is the system's gray
-// frame rather than the Mica backdrop, and is suppressed while maximized. The caption-button pixels are checked directly, so
-// Windows never leaves system caption buttons behind NSGo's custom buttons
-// on Mica in either normal (unmaximized) or maximized state.
+// keeping the framed non-client borders (shadow/backdrop). DWM's non-client
+// rendering is off while the window is maximized and back once it restores,
+// so its resize border stays invisible rather than showing the Mica backdrop.
+// The caption-button pixels are checked directly, so Windows never leaves
+// system caption buttons behind NSGo's custom buttons on Mica in either
+// normal (unmaximized) or maximized state.
 func TestHiddenTitleBarNoSystemCaptionButtonsOnMaximize(t *testing.T) {
 	if testing.Short() {
 		t.Skip("opens a window")
@@ -130,6 +131,14 @@ func TestHiddenTitleBarNoSystemCaptionButtonsOnMaximize(t *testing.T) {
 		}
 	}
 
+	ncEnabled := func() bool {
+		enabled := int32(0)
+		onMain(t, hwnd, func(w *window) {
+			dwmGetWindowAttribute.Call(w.hwnd, dwmwaNCRenderingEnabled, uintptr(unsafe.Pointer(&enabled)), 4)
+		})
+		return enabled != 0
+	}
+	restoredNC := ncEnabled()
 	onMain(t, hwnd, func(w *window) {
 		// Note: DWMWA_NCRENDERING_ENABLED reports FALSE for WS_EX_NOREDIRECTIONBITMAP
 		// windows even while DWM draws their shadow, rounded corners, and Mica backdrop.
@@ -183,9 +192,6 @@ func TestHiddenTitleBarNoSystemCaptionButtonsOnMaximize(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	onMain(t, hwnd, func(w *window) {
-		if r, _, _ := sendMessage.Call(w.hwnd, wmNCPaint, 1, 0); r != 0 {
-			t.Errorf("WM_NCPAINT returned %d, want 0 while maximized with the title bar hidden", r)
-		}
 		setWindowTextW.Call(w.hwnd, uintptr(unsafe.Pointer(wide(title+"-updated"))))
 		sendMessage.Call(w.hwnd, wmNCActivate, 0, 0)
 		sendMessage.Call(w.hwnd, wmNCActivate, 1, 0)
@@ -193,6 +199,25 @@ func TestHiddenTitleBarNoSystemCaptionButtonsOnMaximize(t *testing.T) {
 	})
 	time.Sleep(150 * time.Millisecond)
 	checkNoNativeCaptionStrip("maximized")
+	if ncEnabled() {
+		t.Error("DWM non-client rendering is on while maximized with the title bar hidden, which draws the system caption buttons")
+	}
+
+	onMain(t, hwnd, func(w *window) { w.toggleMaximize() })
+	for deadline := time.Now().Add(3 * time.Second); ; {
+		zoomed := true
+		onMain(t, hwnd, func(w *window) { zoomed = w.zoomed() })
+		if !zoomed {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("window did not restore")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if got := ncEnabled(); got != restoredNC {
+		t.Errorf("DWM non-client rendering = %v after restoring, want %v as before maximizing: the resize border would show the backdrop", got, restoredNC)
+	}
 }
 
 // TestHiddenTitleBarCaptionHitTestAndClientButtons checks that WM_NCHITTEST

@@ -19,7 +19,6 @@ func TestWindowShadowKeepsTheSystemFrame(t *testing.T) {
 	get := dwmapi.NewProc("DwmGetWindowAttribute")
 	ncEnabled := func(t *testing.T, hwnd uintptr) bool {
 		t.Helper()
-		const dwmwaNCRenderingEnabled = 1
 		enabled := int32(-1)
 		if hr, _, _ := get.Call(hwnd, dwmwaNCRenderingEnabled, uintptr(unsafe.Pointer(&enabled)), 4); failed(hr) {
 			t.Fatalf("DwmGetWindowAttribute: %#x", hr)
