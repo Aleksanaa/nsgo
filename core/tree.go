@@ -66,6 +66,11 @@ type Tree struct {
 	reports      []report
 	stacks       []*node
 
+	// overlayRoom is where the platform shows the root view's anchored
+	// overlays past the window (EventOverlayArea), nil while they stay
+	// in it.
+	overlayRoom *overlayRoom
+
 	// remounting keeps logical focus while the next commit recreates views.
 	remounting bool
 

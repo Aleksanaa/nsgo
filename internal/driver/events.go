@@ -310,6 +310,25 @@ const (
 	EventTextCommand
 	// EventSelectionAction is a custom action chosen from a selection area's native selection menu (Text is the SelectionAction's Name). It has no EventMask bit.
 	EventSelectionAction
+	// EventOverlayArea gives the area the surface's anchored overlays are shown in past its window, in the root view's coordinates: Point its origin and Size its size, the desktops' work area of the window's display, where they show them in popup windows of their own; Index is OverlayAreaNone to keep them in the window, OverlayArea to have the core place them in it, or OverlayPlacedByPlatform to have the core lay them out in Size, place each on its side of its anchor as if nothing were in the way and hear where the platform put it (EventOverlayPlaced), where only the platform knows the screen, as on Wayland. The core marks each overlay so placed ViewProps.BeyondWindow. It names no view and has no EventMask bit.
+	EventOverlayArea
+	// EventOverlayPlaced says where a platform that places overlays itself (OverlayPlacedByPlatform) put overlay ID: Point its origin in the root view, Index the side of its anchor it went on (OverlaySideBottom, ...) and Size its size there, less than the overlay's where the screen had no room for it, which the core then lays it out in. It has no EventMask bit.
+	EventOverlayPlaced
+)
+
+// EventOverlayArea's Index.
+const (
+	OverlayAreaNone = iota
+	OverlayArea
+	OverlayPlacedByPlatform
+)
+
+// The side of its anchor an overlay goes on: ViewProps.OverlaySide and EventOverlayPlaced's Index, as core's Placement.
+const (
+	OverlaySideBottom = iota + 1
+	OverlaySideTop
+	OverlaySideLeft
+	OverlaySideRight
 )
 
 // SharedItem is text or a file copied from an incoming share.

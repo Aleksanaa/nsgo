@@ -216,6 +216,7 @@ func (n *node) sentPropsWith(hasTooltips bool) driver.ViewProps {
 		if n.hoist != nil {
 			p.TabAfter = n.hoist.tabAfter
 			p.Topmost = n.hoist.topmost()
+			n.hoist.beyondProps(&p)
 		}
 		if n.input != nil && n.input.config.Disabled {
 			p.Disabled = true

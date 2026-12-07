@@ -1123,7 +1123,9 @@ func (t *Tree) emit(n *node) bool {
 		n.childrenDirty = false
 		kidsMoved = true
 	}
-	if n != t.view && (self || kidsMoved) {
+	// The root view's overflow is its overlays shown past the window, where
+	// they take the pointer (beyondwindow.go).
+	if (n != t.view || t.overlayRoom != nil || n.sent.overflow != (Bounds{})) && (self || kidsMoved) {
 		if area, transformed := n.overflowArea(kids); area != n.sent.overflow || transformed != n.sent.transformed {
 			n.sent.overflow, n.sent.transformed = area, transformed
 			t.items = append(t.items, driver.MountItem{Kind: driver.ItemOverflow, ID: n.id, Frame: area, Transformed: transformed})

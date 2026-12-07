@@ -45,6 +45,9 @@ type hoistNode struct {
 	tabAfter NodeID
 	// held is the height a HoldToRoom overlay is held to, 0 for none.
 	held Points
+	// beyond is set while an overlay shows past the window
+	// (ViewProps.BeyondWindow).
+	beyond *beyondState
 }
 
 // overlayAnchorSample holds the native animated translations sampled for an
@@ -576,15 +579,6 @@ func (t *Tree) placeOverlay(n *node, host *node, hostSize Size) {
 	}
 	s := n.style
 	w, h := hostSize.Width, hostSize.Height
-	t.layoutRoot(n, hostSize, false)
-	l := &n.lstate.Rounded
-	size := Size{Width: Points(l.Size.Width), Height: Points(l.Size.Height)}
-	if held := n.hoist.held; held > 0 && size.Height >= held {
-		// Held to its last room: its side is picked at its natural size.
-		t.hold(n, 0, hostSize)
-		size = Size{Width: Points(l.Size.Width), Height: Points(l.Size.Height)}
-	}
-	var origin Point
 	anchor, ok := t.anchorRect(n, o.AnchorContent, host)
 	if !ok && n.hoist.anchorBounds != nil {
 		anchor, ok = *n.hoist.anchorBounds, true
@@ -594,6 +588,21 @@ func (t *Tree) placeOverlay(n *node, host *node, hostSize Size) {
 			anchor.Origin.Y -= hb.Origin.Y
 		}
 	}
+	// Shown past the window: laid out in the room the platform gives.
+	beyond := t.beyondWindow(n, host)
+	space := hostSize
+	if beyond != nil && ok {
+		space = beyondSpace(n, beyond, anchor)
+	}
+	t.layoutRoot(n, space, false)
+	l := &n.lstate.Rounded
+	size := Size{Width: Points(l.Size.Width), Height: Points(l.Size.Height)}
+	if held := n.hoist.held; held > 0 && size.Height >= held {
+		// Held to its last room: its side is picked at its natural size.
+		t.hold(n, 0, space)
+		size = Size{Width: Points(l.Size.Width), Height: Points(l.Size.Height)}
+	}
+	var origin Point
 	if !ok && o.Anchor != nil {
 		// Its anchor went: it stays where it was, and says so.
 		pos := n.hoist.placed
@@ -609,7 +618,8 @@ func (t *Tree) placeOverlay(n *node, host *node, hostSize Size) {
 	}
 	if !ok {
 		// Without an anchor, an overlay is placed as an absolute child of
-		// its host.
+		// its host, in the window.
+		t.setBeyond(n, false, Bounds{}, Bounds{}, 0)
 		origin = insetOrigin(s, size, hostSize, n.rtl)
 		if o.Centered {
 			// Centered along each axis its insets leave open.
@@ -638,6 +648,10 @@ func (t *Tree) placeOverlay(n *node, host *node, hostSize Size) {
 			Size: Size{Width: max(w-safe.Horizontal()-2*o.Margin, 0),
 				Height: max(h-safe.Vertical()-2*o.Margin, 0)},
 		}
+		if beyond != nil {
+			// The platform's area leaves its system's bars out already.
+			area = beyondArea(beyond, o.Margin)
+		}
 		rtl := t.root.Env().rtl.GetUntracked()
 		var side Placement
 		want := o.Placement
@@ -645,6 +659,19 @@ func (t *Tree) placeOverlay(n *node, host *node, hostSize Size) {
 			want = PlaceBottom
 		}
 		var room Size
+		// placeIn places n at size on side, where the platform put it
+		// when it places n itself, with the room it had there.
+		placeIn := func(size Size, side Placement) (Point, Placement, Size) {
+			origin, side, room := place(anchor, size, area, side, o.Align, o.Offset, o.AlignOffset, rtl)
+			if beyond != nil && beyond.byPlatform {
+				room = beyondSpace(n, beyond, anchor)
+				room = Size{Width: max(room.Width-2*o.Margin, 0), Height: max(room.Height-2*o.Margin, 0)}
+				sent := platformAnchor(anchor, origin, size, side)
+				origin, side = placedBy(n, anchor, size, origin, side)
+				t.setBeyond(n, true, anchor, sent, side)
+			}
+			return origin, side, room
+		}
 		if at, ok := t.covering(n, size); ok {
 			// Its start on the anchor's, the view's middle on the anchor's,
 			// inside the area as far as it fits.
@@ -653,19 +680,32 @@ func (t *Tree) placeOverlay(n *node, host *node, hostSize Size) {
 				Y: keep(anchor.Origin.Y+(anchor.Size.Height-at.Size.Height)/2-at.Origin.Y, area.Origin.Y,
 					area.Origin.Y+area.Size.Height, size.Height)}
 			side, room = want, area.Size
+			if beyond != nil && beyond.byPlatform {
+				// Over its anchor: the platform puts it below its own top.
+				top := Bounds{Origin: origin, Size: Size{Width: size.Width}}
+				origin, side = placedBy(n, anchor, size, origin, PlaceBottom)
+				room = beyondSpace(n, beyond, anchor)
+				t.setBeyond(n, true, anchor, top, PlaceBottom)
+			}
 		} else {
-			origin, side, room = place(anchor, size, area, want, o.Align, o.Offset, o.AlignOffset, rtl)
+			origin, side, room = placeIn(size, want)
 			if o.HoldToRoom {
 				var held Points
 				if size.Height > room.Height {
 					held = room.Height
 				}
 				if held != n.hoist.held {
-					t.hold(n, held, hostSize)
+					t.hold(n, held, space)
 					size = Size{Width: Points(l.Size.Width), Height: Points(l.Size.Height)}
-					origin, side, room = place(anchor, size, area, side, o.Align, o.Offset, o.AlignOffset, rtl)
+					origin, side, room = placeIn(size, side)
 				}
 			}
+		}
+		switch {
+		case beyond == nil:
+			t.setBeyond(n, false, Bounds{}, Bounds{}, 0)
+		case !beyond.byPlatform:
+			t.setBeyond(n, true, anchor, Bounds{}, 0)
 		}
 		origin = t.onPixel(origin)
 		pos := OverlayPosition{Placement: side, Bounds: Bounds{Origin: origin, Size: size}, Available: room,

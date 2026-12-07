@@ -1224,6 +1224,10 @@ type ViewProps struct {
 	TabAfter NodeID
 	// Topmost marks a Topmost overlay hoisted above modals on its host.
 	Topmost bool
+	// BeyondWindow marks an anchored overlay of the root view that the core placed in the area its platform shows overlays in past the window (EventOverlayArea): a desktop shows it in a popup window of its own. OverlayAnchor and OverlaySide are where it goes then, for a platform that places it itself (OverlayPlacedByPlatform): on OverlaySide of OverlayAnchor, a box in the root view, centered across it, the box spanning the overlay across and reaching its edge along.
+	BeyondWindow  bool
+	OverlayAnchor Bounds
+	OverlaySide   uint8
 	// Appearance is the one its subtree forces (Scope.SetSubtreeAppearance),
 	// for the platform's views in it; AppearanceSystem follows the window.
 	Appearance Appearance

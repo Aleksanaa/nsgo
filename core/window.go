@@ -1120,6 +1120,10 @@ func (t *Tree) surfaceEvent(ev driver.Event) bool {
 		}
 	case driver.EventQuitRequest:
 		t.within(t.root, func() { rt.quitRequest(ev.Count, ev.Forced) })
+	case driver.EventOverlayArea:
+		t.setOverlayRoom(ev)
+	case driver.EventOverlayPlaced:
+		t.overlayPlaced(ev)
 	default:
 		return false
 	}
