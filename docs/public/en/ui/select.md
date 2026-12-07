@@ -5,7 +5,7 @@ group: Components
 order: 46
 ---
 
-`ui.Select` picks one value from a list. `Presentation: base.PresentSheet` opens the list as a sheet instead.
+`ui.Select` picks one value from a list, opened as a sheet in the touch form of [`ui.SetAdapt`](../ui.md#touch-sizes-and-forms).
 
 ```go preview=select/basic height=280
 size := core.NewSignal(cx, "m")

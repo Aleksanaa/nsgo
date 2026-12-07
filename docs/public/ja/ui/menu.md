@@ -5,7 +5,7 @@ group: コンポーネント
 order: 52
 ---
 
-`ui.Menu` はボタンから項目を開きます。`Presentation: base.PresentSheet` で下からのシートにします。
+`ui.Menu` はボタンから項目を開きます。[`ui.SetAdapt`](../ui.md) のタッチの形では下からのシートになります。
 
 ```go preview=menu/basic height=280
 ui.Menu{Trigger: ui.Button{Text: "Actions", Variant: ui.ButtonSecondary}, Children: []core.Node{

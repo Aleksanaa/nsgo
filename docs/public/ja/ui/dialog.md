@@ -5,7 +5,7 @@ group: コンポーネント
 order: 51
 ---
 
-`ui.Dialog` はアプリの上に面を表示します。タッチスクリーンでは下からのシートになります。
+`ui.Dialog` はアプリの上に面を表示します。[`ui.SetAdapt`](../ui.md) のタッチの形では下からのシートになります。
 
 ```go preview=dialog/basic height=360
 open := core.NewSignal(cx, false)

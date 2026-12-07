@@ -7,6 +7,21 @@ order: 40
 
 Das sind die Komponenten von `ui`: gestylt, mit Theme und barrierefrei. Jede Seite beginnt mit dem kürzesten Beispiel. Die [Galerie](https://nsgo.dev/gallery/) zeigt jede Komponente im Browser.
 
+## Touch-Größen und -Formen
+
+Komponenten haben auf jedem Gerät dieselbe Größe und Form. `ui.SetAdapt` an der Wurzel gibt Touch-Geräten größere Bedienelemente und Sheets:
+
+```go
+func Root(cx *core.Scope) core.Node {
+	ui.SetAdapt(cx, ui.AdaptAuto)
+	// ...
+}
+```
+
+- `ui.AdaptNone`, der Standard, behält überall die Desktop-Form; `ui.AdaptAuto` nimmt die Touch-Form auf Smartphones und Tablets, auch im Browser; `ui.AdaptTouch` auf jedem Gerät.
+- Die Touch-Form macht Buttons 40, 44 und 48 Punkte hoch, Felder so hoch wie einen Standard-Button und Formularzeilen mindestens 48 Punkte hoch, und öffnet Dialoge, Menüs und Picker als Sheets von unten.
+- Ein tieferes `SetAdapt` gilt für seinen eigenen Teilbaum.
+
 ## Aktionen
 
 - [Button](ui/button.md): Buttons, Icon-Buttons und Links.

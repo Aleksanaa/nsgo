@@ -99,6 +99,8 @@ func (s *state) menu() []desktop.MenuItem {
 
 // root is the main window: the sidebar of items beside the one selected.
 func (s *state) root(cx *core.Scope) core.Node {
+	// Touch devices, such as a phone's browser, get ui's touch sizes and forms.
+	ui.SetAdapt(cx, ui.AdaptAuto)
 	// The menu takes these keys where it shows; the bindings serve the web, which has none.
 	cx.OnKeyWith(sidebarKey, core.KeyOptions{YieldsToMenu: true}, s.toggleSidebar)
 	var actions []core.Node

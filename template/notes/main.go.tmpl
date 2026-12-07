@@ -15,6 +15,8 @@ func main() { nsgo.Run(Root) }
 
 // Root is a stack of pages: the list at the bottom, and the note it opens above it.
 func Root(cx *core.Scope) core.Node {
+	// Touch devices get ui's touch sizes and forms: taller controls, and menus and dialogs as sheets.
+	ui.SetAdapt(cx, ui.AdaptAuto)
 	notes := NewNotes(cx)
 	// A route is the ID of the note its page edits, and 0 the list.
 	nav := base.NewNav(cx, 0)

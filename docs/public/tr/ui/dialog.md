@@ -5,7 +5,7 @@ group: Bileşenler
 order: 51
 ---
 
-`ui.Dialog`, uygulamanın üzerinde bir yüzey gösterir; dokunmatik ekranlarda alttan bir sayfa olarak.
+`ui.Dialog`, uygulamanın üzerinde bir yüzey gösterir; [`ui.SetAdapt`](../ui.md) dokunmatik biçiminde alttan bir sayfa olarak.
 
 ```go preview=dialog/basic height=360
 open := core.NewSignal(cx, false)

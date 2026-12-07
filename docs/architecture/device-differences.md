@@ -1,28 +1,28 @@
 # Device differences
 
-Every place a component in `base` or `ui` changes on its own by device, without the app asking. Read this before branching a component on `Env.Desktop`, `Env.Idiom`, `Env.OS` or a width, and add the branch here.
+Every place a component in `base` or `ui` changes by device, and what decides it. Read this before branching a component on `Env.Desktop`, `Env.Idiom`, `Env.OS` or a width, and add the branch here.
 
 ## Rules
 
-- Keep a control's look the same on every device, and its size but for the touch targets listed under [touch input](#touch-input): `ui`'s buttons, code cells and form rows, and a resize handle's 3-point band, which a finger cannot take. `core` and `base` never change a size by device.
-- Let the app ask for a different size or form through a field or style.
-- Branch only for what a device cannot do, such as hover without a pointer, for the touch sizes above, or for a form listed under [presentation](#presentation).
+- Keep a control's look, size and form the same on every device unless the app asks. `ui`'s touch sizes and forms follow only the app's `ui.SetAdapt` ([touch form](themes.md#touch-form)); `core` and `base` never change a size or form by device.
+- Let the app ask for a different size or form through `ui.SetAdapt`, a field or a style, never a field per component for what `SetAdapt` decides.
+- Branch on its own only for what a device cannot do, such as hover without a pointer, or a resize handle's 3-point band, which a finger cannot take.
 - Never branch by device in `core` or `base` ([principles](../../AGENTS.md#principles)); the branches of `base` below follow what an input can do, such as hover or a held finger.
-- Use `ui.Touch` for a branch on input. Use `Env.Idiom` or `Env.OS` only when touch is not the reason. A TV takes no touches: its remote moves a focus, so `ui.Touch` is false there and `ui` presents as on a desktop.
+- Use `ui.Touch` for a branch on input, and `touchForm` (the setting) for a size or form. Use `Env.Idiom` or `Env.OS` only when touch is not the reason, and never to leave the web out: a phone's browser is a touch device. A TV takes no touches: its remote moves a focus, so `ui.Touch` is false there and `AdaptAuto` gives it the default form.
 
-Other sizes are constants: `ui.ButtonHeight` is a desktop button's 28 points, [`Button` and `Tabs`](themes.md#variants-and-sizes) taking another size when an app asks for one, and `ui.RowHeight` 36 on every device. `ui.Input`, `ui.Select` and the other fields stay 28 points tall on phones, so a field beside a button is shorter than the button there unless the app sizes one of them; `Button.Style` and `OtpInput`’s `Size`, `CellWidth` and `CellHeight` take the app’s dimensions on any device.
+Other sizes are constants: `ui.ButtonHeight` is a default button's 28 points outside the touch form, [`Button` and `Tabs`](themes.md#variants-and-sizes) taking another size when an app asks for one, and `ui.RowHeight` 36 on every device. `Button.Style`, a field's `Style` and `OtpInput`’s `Size`, `CellWidth` and `CellHeight` take the app’s dimensions in either form.
+
+## Touch form
+
+What `ui.SetAdapt` turns on, with `AdaptTouch` everywhere or `AdaptAuto` where `ui.Touch` is true, is listed in [themes](themes.md#touch-form): taller buttons, fields as tall as a default button, larger OTP cells and form rows, dialogs, menus and dropdowns as sheets, a `NumberInput`'s minus and plus, and a `CommandDialog` of no fixed width. `ui.MenuItem` rows follow the presentation: 26 points in a popup and 44 across a sheet, which also hides `Shortcut`.
 
 ## Presentation
 
-These swap one form for another on their own:
-
-| Component | Desktop | Touch screen | Decided by |
+| Component | Wide | Narrow | Decided by |
 | --- | --- | --- | --- |
-| `ui.Dialog` | Centered dialog, footer in a row | Bottom sheet, footer stacked | `ui.Touch` |
-| `ui.NumberInput` | Stacked chevrons, 22 points wide | A minus and a plus, each 28 points wide | `ui.Touch` |
 | `ui/commitgraph.View` | Refs, subject, author, hash and date | Refs, subject and author's avatar | Width under 560 points |
 
-Menus, context menus and dropdowns (`base` and `ui`'s `Menu`, `ContextMenu`, `Select`, `Combobox` and `DatePicker`) are popups unless the app sets `Presentation` to `PresentSheet`, and `dock.Area` keeps its panels docked unless the app makes it `Compact`: neither `base` nor `ui` chooses those by device (decided by the user, 2026-11-12). `ui.MenuItem` rows follow the presentation: 26 points in a popup and 44 across a sheet, which also hides `Shortcut`.
+`base`'s `Menu`, `ContextMenu`, `Select`, `Combobox` and `DatePicker` are popups unless the app sets `Presentation` to `PresentSheet`, and `dock.Area` keeps its panels docked unless the app makes it `Compact`: `base` chooses neither by device (decided by the user, 2026-11-12).
 
 ## Hover and pointer
 
@@ -44,9 +44,6 @@ Touch screens have no pointer, so these exist on desktops alone.
 | Component | Desktop | Touch screen |
 | --- | --- | --- |
 | `base.ResizeHandle`, `base.ResizablePanelGroup` | 3-point band | 10 more points either side, since 3 points cannot take a finger |
-| `ui.Button`, and `ui.Menu` and `ui.Popover` triggers drawn by one | 24, 28 and 32 points tall for `SizeSmall`, `SizeDefault` and `SizeLarge` | 40, 44 and 48 points, the platforms' touch targets |
-| `ui.OtpInput` | 36-point cells | 44-point cells |
-| `ui.FormRow`, `ui.FormField` and `ui.Settings` rows | At least 40 points tall | At least 48 points tall |
 | `base.Popover` | A press outside closes and goes on | A transparent backdrop takes the press |
 | `base/dock` tab drag | Starts after moving | Starts after a long press |
 | `base/editor` | Press places the caret, drag selects | Tap, long press and selection handles |

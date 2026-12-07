@@ -5,7 +5,7 @@ group: Bileşenler
 order: 52
 ---
 
-`ui.Menu` öğeleri bir düğmeden açar. `Presentation: base.PresentSheet` onları alttan bir sayfa olarak açar.
+`ui.Menu` öğeleri bir düğmeden açar; [`ui.SetAdapt`](../ui.md) dokunmatik biçiminde alttan bir sayfa olarak açar.
 
 ```go preview=menu/basic height=280
 ui.Menu{Trigger: ui.Button{Text: "Actions", Variant: ui.ButtonSecondary}, Children: []core.Node{

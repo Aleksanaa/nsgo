@@ -5,7 +5,7 @@ group: 컴포넌트
 order: 52
 ---
 
-`ui.Menu`는 버튼에서 항목을 엽니다. `Presentation: base.PresentSheet`는 아래에서 올라오는 시트로 엽니다.
+`ui.Menu`는 버튼에서 항목을 엽니다. [`ui.SetAdapt`](../ui.md)의 터치 형태에서는 아래에서 올라오는 시트로 엽니다.
 
 ```go preview=menu/basic height=280
 ui.Menu{Trigger: ui.Button{Text: "Actions", Variant: ui.ButtonSecondary}, Children: []core.Node{

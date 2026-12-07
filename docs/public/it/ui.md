@@ -7,6 +7,21 @@ order: 40
 
 Questi sono i componenti di `ui`: stilizzati, con tema e accessibili. Ogni pagina inizia con l'esempio più breve. La [galleria](https://nsgo.dev/gallery/) mostra ogni componente nel browser.
 
+## Dimensioni e forme touch
+
+I componenti hanno la stessa dimensione e forma su ogni dispositivo. `ui.SetAdapt` alla radice dà ai dispositivi touch controlli più grandi e fogli:
+
+```go
+func Root(cx *core.Scope) core.Node {
+	ui.SetAdapt(cx, ui.AdaptAuto)
+	// ...
+}
+```
+
+- `ui.AdaptNone`, il valore predefinito, mantiene ovunque la forma desktop; `ui.AdaptAuto` usa la forma touch su telefoni e tablet, anche nel browser; `ui.AdaptTouch` la usa su ogni dispositivo.
+- La forma touch rende i pulsanti alti 40, 44 e 48 punti, i campi alti quanto un pulsante predefinito e le righe dei moduli almeno 48 punti, e apre dialoghi, menu e selettori come fogli dal basso.
+- Un `SetAdapt` più interno vale per il proprio sottoalbero.
+
 ## Azioni
 
 - [Button](ui/button.md): pulsanti, pulsanti icona e link.

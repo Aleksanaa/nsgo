@@ -5,7 +5,7 @@ group: Composants
 order: 46
 ---
 
-`ui.Select` choisit une valeur dans une liste. `Presentation: base.PresentSheet` ouvre plutôt la liste dans une feuille.
+`ui.Select` choisit une valeur dans une liste, ouverte dans une feuille dans la forme tactile de [`ui.SetAdapt`](../ui.md).
 
 ```go preview=select/basic height=280
 size := core.NewSignal(cx, "m")

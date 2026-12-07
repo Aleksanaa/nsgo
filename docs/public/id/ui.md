@@ -7,6 +7,21 @@ order: 40
 
 Ini adalah komponen `ui`: bergaya, bertema, dan aksesibel. Setiap halaman dimulai dengan contoh terpendek. [Galeri](https://nsgo.dev/gallery/) memperagakan setiap komponen di browser.
 
+## Ukuran dan bentuk sentuh
+
+Komponen punya satu ukuran dan bentuk di setiap perangkat. `ui.SetAdapt` di root memberi perangkat sentuh kontrol yang lebih besar dan sheet:
+
+```go
+func Root(cx *core.Scope) core.Node {
+	ui.SetAdapt(cx, ui.AdaptAuto)
+	// ...
+}
+```
+
+- `ui.AdaptNone`, bawaannya, mempertahankan bentuk desktop di mana pun; `ui.AdaptAuto` memakai bentuk sentuh di ponsel dan tablet, di browser juga; `ui.AdaptTouch` memakainya di setiap perangkat.
+- Bentuk sentuh membuat tombol setinggi 40, 44, dan 48 poin, field setinggi tombol bawaan, dan baris formulir minimal 48 poin, serta membuka dialog, menu, dan pemilih sebagai sheet dari bawah.
+- `SetAdapt` yang lebih dalam berlaku untuk subtree-nya sendiri.
+
 ## Aksi
 
 - [Button](ui/button.md): tombol, tombol ikon, dan tautan.

@@ -5,7 +5,7 @@ group: Componentes
 order: 52
 ---
 
-`ui.Menu` abre elementos desde un botón. `Presentation: base.PresentSheet` los abre como una hoja desde abajo.
+`ui.Menu` abre elementos desde un botón, o como una hoja desde abajo en la forma táctil de [`ui.SetAdapt`](../ui.md).
 
 ```go preview=menu/basic height=280
 ui.Menu{Trigger: ui.Button{Text: "Actions", Variant: ui.ButtonSecondary}, Children: []core.Node{

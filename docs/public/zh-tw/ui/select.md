@@ -5,7 +5,7 @@ group: 元件
 order: 46
 ---
 
-`ui.Select` 從清單中選一個值。`Presentation: base.PresentSheet` 改為在底部面板中顯示清單。
+`ui.Select` 從清單中選一個值，在 [`ui.SetAdapt`](../ui.md) 的觸控形態下在底部面板中顯示清單。
 
 ```go preview=select/basic height=280
 size := core.NewSignal(cx, "m")

@@ -5,7 +5,7 @@ group: Bileşenler
 order: 46
 ---
 
-`ui.Select` bir listeden tek bir değer seçer. `Presentation: base.PresentSheet` listeyi bunun yerine sayfa olarak açar.
+`ui.Select` bir listeden tek bir değer seçer; [`ui.SetAdapt`](../ui.md) dokunmatik biçiminde listeyi sayfa olarak açar.
 
 ```go preview=select/basic height=280
 size := core.NewSignal(cx, "m")

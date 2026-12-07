@@ -5,7 +5,7 @@ group: Componenti
 order: 46
 ---
 
-`ui.Select` sceglie un valore da un elenco. `Presentation: base.PresentSheet` apre invece l'elenco come foglio.
+`ui.Select` sceglie un valore da un elenco, aperto come foglio nella forma touch di [`ui.SetAdapt`](../ui.md).
 
 ```go preview=select/basic height=280
 size := core.NewSignal(cx, "m")

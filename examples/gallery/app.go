@@ -361,6 +361,7 @@ const lastDemo = "lastDemo"
 // NSGO_GALLERY_OPEN names a demo to open at start, for screenshots.
 func Root(cx *core.Scope) core.Node {
 	rememberTheme(cx)
+	ui.SetAdapt(cx, ui.AdaptAuto)
 	env := cx.Env()
 	var picked []string
 	for _, t := range tabs {

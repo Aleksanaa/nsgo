@@ -7,6 +7,21 @@ order: 40
 
 Estes são os componentes de `ui`: estilizados, com tema e acessíveis. Cada página começa pelo exemplo mais curto. A [galeria](https://nsgo.dev/gallery/) mostra cada componente no navegador.
 
+## Tamanhos e formas de toque
+
+Os componentes têm o mesmo tamanho e forma em todo dispositivo. `ui.SetAdapt` na raiz dá aos dispositivos de toque controles maiores e sheets:
+
+```go
+func Root(cx *core.Scope) core.Node {
+	ui.SetAdapt(cx, ui.AdaptAuto)
+	// ...
+}
+```
+
+- `ui.AdaptNone`, o padrão, mantém a forma de desktop em todo lugar; `ui.AdaptAuto` usa a forma de toque em celulares e tablets, no navegador também; `ui.AdaptTouch` a usa em todo dispositivo.
+- A forma de toque deixa os botões com 40, 44 e 48 pontos de altura, os campos da altura de um botão padrão e as linhas de formulário com pelo menos 48 pontos, e abre diálogos, menus e seletores como sheets vindo de baixo.
+- Um `SetAdapt` mais interno vale para a própria subárvore.
+
 ## Ações
 
 - [Button](ui/button.md): botões, botões de ícone e links.

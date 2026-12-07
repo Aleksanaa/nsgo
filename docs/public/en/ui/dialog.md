@@ -5,7 +5,7 @@ group: Components
 order: 51
 ---
 
-`ui.Dialog` shows a surface over the app, as a sheet from the bottom on touch screens.
+`ui.Dialog` shows a surface over the app, or a sheet from the bottom in the touch form of [`ui.SetAdapt`](../ui.md#touch-sizes-and-forms).
 
 ```go preview=dialog/basic height=360
 open := core.NewSignal(cx, false)

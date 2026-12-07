@@ -59,7 +59,7 @@ An embedding host's `core.Tokens` go over every theme's palette by the same role
 
 ## ui
 
-`ui` styles `base`, as NSH's gallery does with `examples/nsh-gallery-ui`, in NSGo's own look, for apps and the gallery alike: flat bordered cards and controls, desktop controls 28 pt tall in 13 pt text by default, with larger touch targets for buttons, OTP cells and form rows. Its components read their roles from `Palette.Colors`, which `core.DefaultTheme` holds, so an app needs no theme to show them right. It holds `ui.WarmDuskTheme` (Warm Dusk, 暖暮), a warm palette with a terracotta accent, which an app passes to `SetTheme` and the gallery's settings offer, its finishes, which take what floats from the theme's colors, and motion, and components written as structs with a `Render` method (`ui.Button{Text: …, Variant: ui.ButtonSecondary, OnPress: …}`): controls, popups, menus, panels, navigation, shells, lists and a tree, form fields, settings, images, and `ui/chat`, a conversation (`chat.FloatingConversation`, `chat.Turn` with its `chat.Reasoning` and `chat.Actions`, `chat.Composer` and their chips, pickers and meters, `ui/chat`'s own). What only the gallery's demos share is in `examples/gallery/parts.go`. Each reads its colors where it is built, so a subtree's theme reaches it, and reads `ui.ColorsOf`, `ui.TintsOf` and `ui.FinOf` only inside a `StyleFunc`, a `Draw` or another function the engine runs again, as NSH's styles read its colors: a change of theme or appearance restyles every view in place, keeping scroll positions and state. Each color is a method (`colors.Text()`), and a method value (`colors.Text`) is a color to hand on; `colors.Now()` reads them all at once for a `Draw`, and `ui.Themed` holds a component's styles by part for its `StylesFunc` or a `TextView`'s `StyleOf`. `TestAppearanceRestylesInPlace` checks every demo against a fresh dark build, and the package's own every component.
+`ui` styles `base`, as NSH's gallery does with `examples/nsh-gallery-ui`, in NSGo's own look, for apps and the gallery alike: flat bordered cards and controls, controls 28 pt tall in 13 pt text by default, with a touch form of larger controls and sheets an app turns on with `ui.SetAdapt` ([touch form](#touch-form)). Its components read their roles from `Palette.Colors`, which `core.DefaultTheme` holds, so an app needs no theme to show them right. It holds `ui.WarmDuskTheme` (Warm Dusk, 暖暮), a warm palette with a terracotta accent, which an app passes to `SetTheme` and the gallery's settings offer, its finishes, which take what floats from the theme's colors, and motion, and components written as structs with a `Render` method (`ui.Button{Text: …, Variant: ui.ButtonSecondary, OnPress: …}`): controls, popups, menus, panels, navigation, shells, lists and a tree, form fields, settings, images, and `ui/chat`, a conversation (`chat.FloatingConversation`, `chat.Turn` with its `chat.Reasoning` and `chat.Actions`, `chat.Composer` and their chips, pickers and meters, `ui/chat`'s own). What only the gallery's demos share is in `examples/gallery/parts.go`. Each reads its colors where it is built, so a subtree's theme reaches it, and reads `ui.ColorsOf`, `ui.TintsOf` and `ui.FinOf` only inside a `StyleFunc`, a `Draw` or another function the engine runs again, as NSH's styles read its colors: a change of theme or appearance restyles every view in place, keeping scroll positions and state. Each color is a method (`colors.Text()`), and a method value (`colors.Text`) is a color to hand on; `colors.Now()` reads them all at once for a `Draw`, and `ui.Themed` holds a component's styles by part for its `StylesFunc` or a `TextView`'s `StyleOf`. `TestAppearanceRestylesInPlace` checks every demo against a fresh dark build, and the package's own every component.
 
 `ui.Link.Style.Color` overrides the accent for its text and hover underline; its text inherits from the press target, so hover colors and appearance changes reach both.
 
@@ -69,7 +69,7 @@ Every `base` part style has a `…StyleFunc` (`DataTable`, `Editor` and `DiffVie
 
 Each `ui` component that has several looks takes `Variant`, a type of its own whose zero value is the default. A `Variant` type names only looks its component draws, the color it shows included: `BadgeVariant`, `ButtonVariant`, `CollapsibleVariant`, `HoldVariant`, `IconButtonVariant`, `MenuItemVariant`, `MeterVariant`, `SpinnerVariant`, `SwitchVariant` and `TabsVariant`. `SwitchSystem` is the one look a `ui` component takes from its platform: `core.SystemSwitch`, NSSwitch or UISwitch on macOS and iOS, or Android's Material 3 switch; other targets use `ui`'s own look. Its size is the system's, `Size` choosing macOS's control size or Android's density variants.
 
-Most components have one size, so controls line up without an app choosing. `Button`, `Tabs` and `Switch` take `Size`, a `ui.Size` whose zero value is the default; these are their desktop measures:
+Most components have one size, so controls line up without an app choosing. `Button`, `Tabs` and `Switch` take `Size`, a `ui.Size` whose zero value is the default; these are their measures outside the [touch form](#touch-form):
 
 | `ui.Size` | Height | Text | Icon in a button |
 | --- | --- | --- | --- |
@@ -77,12 +77,29 @@ Most components have one size, so controls line up without an app choosing. `But
 | `SizeDefault` | 28 pt | 13 pt | 14 pt |
 | `SizeLarge` | 32 pt | 14 pt | 16 pt |
 
-A `Switch` has a track of its own: 30 × 16, 40 × 20 and 48 × 24 pt. `Size.Height` gives the desktop height, for what lines up with a control.
+A `Switch` has a track of its own: 30 × 16, 40 × 20 and 48 × 24 pt. `Size.Height` gives the height outside the touch form, for what lines up with a control.
 
 - `Size` is `core.Points` on `Avatar`, `AvatarGroup`, `IconButton`, `ProgressRing` and `Spinner`: each is one shape that lines up with what surrounds it at any scale. `Button.Side` is the same for a button of an icon alone, since `Menu` takes a `Button` as its trigger.
-- On touch idioms (as `ui.Touch` reports, including phones and tablets), buttons use 40, 44 and 48 pt for `SizeSmall`, `SizeDefault` and `SizeLarge`; desktop and TV idioms keep the table above. `Button.Style` is merged onto the pressable, whose face fills its content box, so an app can make a button fill its row or choose another size. `OtpInput.Size` sets both cell dimensions, 36 pt on desktops and TVs and 44 pt on touch idioms. `CellWidth` and `CellHeight` override either dimension. `TextStyle`, `CornerRadius` and `CaretHeight` customize the cell’s typography, corners and caret. Form rows and fields use a 48 pt minimum on touch idioms.
-- Fields take no `Size`: an `Input`'s, a `Select`'s or a `DatePicker`'s `Style` sets its height, padding and type, as `Height: core.Pt(ui.SizeSmall.Height())` with `FontSize: 12` lines one up with small buttons.
+- `Button.Style` is merged onto the pressable, whose face fills its content box, so an app can make a button fill its row or choose another size. `OtpInput.Size` sets both cell dimensions, 36 pt or 44 in the touch form; `CellWidth` and `CellHeight` override either dimension, and `TextStyle`, `CornerRadius` and `CaretHeight` customize the cell’s typography, corners and caret.
+- Fields take no `Size`: a single-line field is as tall as a default `Button` in either form, and an `Input`'s, a `Select`'s or a `DatePicker`'s `Style` sets its height, padding and type, as `Height: core.Pt(ui.SizeSmall.Height())` with `FontSize: 12` lines one up with small buttons. A multiline `Input` grows from three lines in either form.
 - A field that changes a component's form or behavior is neither: `Pagination.Compact` and `Stepper.Compact` choose what shows, `Tabs.Equal` how tabs share the width, and `Dialog.Bare` what the surface leaves to its content.
+
+### Touch form
+
+`ui.SetAdapt(cx, a)` gives a subtree its `ui.Adapt`, a context key a deeper call overrides: `AdaptNone`, the zero value, keeps the sizes and forms above on every device; `AdaptAuto` takes the touch form where `ui.Touch` reports touches, the web's phones included, as no branch reads `Env.OS`; `AdaptTouch` takes it everywhere, as a kiosk or sheets on a desktop. `nsgo init`'s templates and the gallery set `AdaptAuto` at their roots. One setting replaced two: `Button` grew on its own on touch idioms while fields did not, and menus and pickers took a `Presentation` each app set per component (#3349).
+
+| Component | Touch form |
+| --- | --- |
+| `Button`, and `Menu` and `Popover` triggers drawn by one | 40, 44 and 48 pt for `SizeSmall`, `SizeDefault` and `SizeLarge` |
+| Single-line `Input`, the input in `FormField`, the `Select`, `Combobox`, `DatePicker` and `NumberInput` faces, `TagInput`'s minimum | 44 pt, a default button's height |
+| `OtpInput` | 44-point cells |
+| `FormRow`, `FormField` and `Settings` rows | At least 48 pt |
+| `Dialog` | A bottom sheet, its footer stacked |
+| `CommandDialog` | No fixed 640-point width |
+| `NumberInput` | A minus and a plus, each as wide as the field is tall |
+| `Menu`, `ContextMenu`, `Select`, `Combobox`, `DatePicker` | `base.PresentSheet`, `MenuItem` rows 44 pt |
+
+`base.Presentation` stays `base`'s explicit input, which `ui` passes from the setting. What follows what a device cannot do stays on `ui.Touch` whatever the setting: hover-only reveals, hidden shortcut hints, a field left unfocused so the keyboard stays down, and the resize handle's band ([device differences](device-differences.md)).
 
 ## Departures from NSH
 

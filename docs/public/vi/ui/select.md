@@ -5,7 +5,7 @@ group: Thành phần
 order: 46
 ---
 
-`ui.Select` chọn một giá trị từ danh sách. `Presentation: base.PresentSheet` mở danh sách dạng sheet.
+`ui.Select` chọn một giá trị từ danh sách, mở dạng sheet trong dạng cảm ứng của [`ui.SetAdapt`](../ui.md).
 
 ```go preview=select/basic height=280
 size := core.NewSignal(cx, "m")

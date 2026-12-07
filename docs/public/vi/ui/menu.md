@@ -5,7 +5,7 @@ group: Thành phần
 order: 52
 ---
 
-`ui.Menu` mở các mục từ một nút. `Presentation: base.PresentSheet` mở chúng dạng sheet từ dưới lên.
+`ui.Menu` mở các mục từ một nút, hoặc dạng sheet từ dưới lên trong dạng cảm ứng của [`ui.SetAdapt`](../ui.md).
 
 ```go preview=menu/basic height=280
 ui.Menu{Trigger: ui.Button{Text: "Actions", Variant: ui.ButtonSecondary}, Children: []core.Node{

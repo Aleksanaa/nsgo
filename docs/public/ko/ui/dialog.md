@@ -5,7 +5,7 @@ group: 컴포넌트
 order: 51
 ---
 
-`ui.Dialog`는 앱 위에 면을 띄우며, 터치스크린에서는 아래에서 올라오는 시트입니다.
+`ui.Dialog`는 앱 위에 면을 띄우며, [`ui.SetAdapt`](../ui.md)의 터치 형태에서는 아래에서 올라오는 시트입니다.
 
 ```go preview=dialog/basic height=360
 open := core.NewSignal(cx, false)

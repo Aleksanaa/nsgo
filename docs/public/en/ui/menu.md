@@ -5,7 +5,7 @@ group: Components
 order: 52
 ---
 
-`ui.Menu` opens items from a button. `Presentation: base.PresentSheet` opens them as a sheet from the bottom.
+`ui.Menu` opens items from a button, or as a sheet from the bottom in the touch form of [`ui.SetAdapt`](../ui.md#touch-sizes-and-forms).
 
 ```go preview=menu/basic height=280
 ui.Menu{Trigger: ui.Button{Text: "Actions", Variant: ui.ButtonSecondary}, Children: []core.Node{

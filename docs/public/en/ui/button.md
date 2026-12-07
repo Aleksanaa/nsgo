@@ -15,7 +15,7 @@ ui.Button{Text: "Cancel", Variant: ui.ButtonSecondary, OnPress: cancel}
 ## Variants and sizes
 
 - `Variant`: `ButtonPrimary` (default), `ButtonSecondary`, `ButtonOutline`, `ButtonGhost`, `ButtonTinted` or `ButtonDanger`.
-- `Size`: `SizeDefault`, `SizeSmall` or `SizeLarge`. Touch screens get taller buttons.
+- `Size`: `SizeDefault`, `SizeSmall` or `SizeLarge`. The touch form of [`ui.SetAdapt`](../ui.md#touch-sizes-and-forms) makes buttons taller.
 - `Icon` adds a leading icon; `Flex` shares a row's width.
 
 ```go preview=button/variants

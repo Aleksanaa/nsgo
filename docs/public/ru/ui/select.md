@@ -5,7 +5,7 @@ group: Компоненты
 order: 46
 ---
 
-`ui.Select` выбирает одно значение из списка. `Presentation: base.PresentSheet` открывает список листом.
+`ui.Select` выбирает одно значение из списка, а в сенсорной форме [`ui.SetAdapt`](../ui.md) открывает его листом.
 
 ```go preview=select/basic height=280
 size := core.NewSignal(cx, "m")

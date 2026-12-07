@@ -5,7 +5,7 @@ group: Komponen
 order: 46
 ---
 
-`ui.Select` memilih satu nilai dari daftar. `Presentation: base.PresentSheet` membuka daftar sebagai sheet.
+`ui.Select` memilih satu nilai dari daftar, dibuka sebagai sheet dalam bentuk sentuh [`ui.SetAdapt`](../ui.md).
 
 ```go preview=select/basic height=280
 size := core.NewSignal(cx, "m")

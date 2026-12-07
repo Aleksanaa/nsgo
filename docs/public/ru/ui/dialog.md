@@ -5,7 +5,7 @@ group: Компоненты
 order: 51
 ---
 
-`ui.Dialog` показывает поверхность поверх приложения, а на сенсорных экранах — лист снизу.
+`ui.Dialog` показывает поверхность поверх приложения, а в сенсорной форме [`ui.SetAdapt`](../ui.md) — лист снизу.
 
 ```go preview=dialog/basic height=360
 open := core.NewSignal(cx, false)

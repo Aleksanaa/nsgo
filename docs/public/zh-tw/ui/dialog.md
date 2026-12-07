@@ -5,7 +5,7 @@ group: 元件
 order: 51
 ---
 
-`ui.Dialog` 在應用程式上方顯示一個介面，在觸屏上是從底部彈出的面板。
+`ui.Dialog` 在應用程式上方顯示一個介面，在 [`ui.SetAdapt`](../ui.md) 的觸控形態下是從底部彈出的面板。
 
 ```go preview=dialog/basic height=360
 open := core.NewSignal(cx, false)

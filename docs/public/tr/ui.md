@@ -7,6 +7,21 @@ order: 40
 
 Bunlar `ui` bileşenleridir: stilli, temalı ve erişilebilir. Her sayfa en kısa örnekle başlar. [Galeri](https://nsgo.dev/gallery/) her bileşeni tarayıcıda gösterir.
 
+## Dokunmatik boyutlar ve biçimler
+
+Bileşenler her cihazda aynı boyutta ve biçimdedir. Kökte `ui.SetAdapt`, dokunmatik cihazlara daha büyük denetimler ve sayfalar verir:
+
+```go
+func Root(cx *core.Scope) core.Node {
+	ui.SetAdapt(cx, ui.AdaptAuto)
+	// ...
+}
+```
+
+- Varsayılan `ui.AdaptNone` her yerde masaüstü biçimini korur; `ui.AdaptAuto` telefonlarda ve tabletlerde, tarayıcıda da dokunmatik biçimi kullanır; `ui.AdaptTouch` her cihazda kullanır.
+- Dokunmatik biçim düğmeleri 40, 44 ve 48 nokta, alanları varsayılan bir düğme kadar, form satırlarını en az 48 nokta yüksek yapar; iletişim kutularını, menüleri ve seçicileri alttan sayfa olarak açar.
+- Daha derindeki bir `SetAdapt` kendi alt ağacında geçerlidir.
+
 ## Eylemler
 
 - [Button](ui/button.md): düğmeler, simge düğmeleri ve bağlantılar.
