@@ -1855,6 +1855,9 @@ func (w *window) apply(b *driver.MountBatch) {
 		if oldRoot != nil {
 			removed = append(removed, oldRoot)
 		}
+		if sh := shaders.Load(); sh != nil {
+			sh.staleEffects(w)
+		}
 		focusTreeDirty = true
 		pointerTargetsDirty, cursorDirty, inputRegionDirty = true, true, true
 	}

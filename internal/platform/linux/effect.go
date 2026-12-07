@@ -160,8 +160,13 @@ func (w *window) attachEffect(v *view) {
 	if host == nil || host.widget == 0 || fx.gl == nil || fx.host == host {
 		return
 	}
-	if fx.host != nil && gtkWidgetGetParent(fx.gl.area) != 0 {
-		gtkWidgetUnparent(fx.gl.area)
+	if fx.host != nil {
+		if fx.host.fxArea == fx.gl.area {
+			fx.host.fxArea = 0
+		}
+		if gtkWidgetGetParent(fx.gl.area) != 0 {
+			gtkWidgetUnparent(fx.gl.area)
+		}
 	}
 	gtkWidgetSetParent(fx.gl.area, host.widget)
 	fx.host = host
@@ -197,9 +202,10 @@ func (w *window) redrawEffect(v *view) {
 	}
 }
 
-// staleEffects draws every effect again, after a frame that moved views.
+// staleEffects attaches and draws every effect again, after a frame that moved views or changed the root.
 func (w *window) staleEffects() {
 	for v := range w.effects {
+		w.attachEffect(v)
 		w.redrawEffect(v)
 	}
 }
