@@ -330,7 +330,8 @@ func TestFuncFieldsBindTheirValue(t *testing.T) {
 			}
 			if checkText {
 				for text := range fields {
-					if !isTextProp(text) {
+					// An unexported field, such as ApproxLayout's srcText, is no prop an app sets.
+					if !token.IsExported(text) || !isTextProp(text) {
 						continue
 					}
 					field := pkg.Name() + "." + name + "." + text
