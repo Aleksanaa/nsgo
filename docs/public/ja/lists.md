@@ -20,7 +20,7 @@ core.Scroll{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
 - `Behavior` はページング、スナップ、バウンス、キーボードを閉じるタイミングを設定します。
 - `OnRefresh` と `Refreshing` で引っ張って更新します。
 - `MinZoomScale` と `MaxZoomScale` でピンチズームを許可します。
-- `OnScroll` はオフセットを報告し、`Ref` の `ScrollTo` と `ScrollToEnd` でコードからスクロールします。
+- `OnScroll` はオフセットを報告し、`Ref` の `ScrollTo`、`ScrollToEnd`、`ScrollBy` でコードからスクロールします。
 
 ```go
 page := core.Scroll{

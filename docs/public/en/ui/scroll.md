@@ -49,7 +49,7 @@ core.Scroll{
 
 ## Scrolling from code
 
-`Ref` scrolls with `ScrollTo` and `ScrollToEnd`. A view inside scrolls itself into view with `Reveal`:
+`Ref` scrolls with `ScrollTo` and `ScrollToEnd`. `ScrollBy` moves the offset by a delta and keeps a drag or glide going, for making up a row above that measured taller than its estimate. A view inside scrolls itself into view with `Reveal`:
 
 ```go
 row.Reveal(core.RevealOptions{Vertical: core.ScrollAlignCenter, Animated: true})

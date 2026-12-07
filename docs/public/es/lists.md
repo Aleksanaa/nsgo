@@ -20,7 +20,7 @@ Pon el padding en el contenido, no alrededor de la vista de desplazamiento, para
 - `Behavior` establece paginación, ajuste, rebote y cuándo se oculta el teclado.
 - `OnRefresh` y `Refreshing` añaden tirar para actualizar.
 - `MinZoomScale` y `MaxZoomScale` permiten el zoom con pellizco.
-- `OnScroll` informa del desplazamiento; `Ref` desplaza desde código con `ScrollTo` y `ScrollToEnd`.
+- `OnScroll` informa del desplazamiento; `Ref` desplaza desde código con `ScrollTo`, `ScrollToEnd` y `ScrollBy`.
 
 ```go
 page := core.Scroll{

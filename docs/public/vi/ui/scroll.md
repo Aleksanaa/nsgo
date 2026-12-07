@@ -49,7 +49,7 @@ core.Scroll{
 
 ## Cuộn từ mã
 
-`Ref` cuộn bằng `ScrollTo` và `ScrollToEnd`. Một view bên trong tự cuộn vào tầm nhìn bằng `Reveal`:
+`Ref` cuộn bằng `ScrollTo` và `ScrollToEnd`. `ScrollBy` dời độ dịch một khoảng chênh mà không dừng thao tác kéo hay quán tính, để bù cho một hàng phía trên đo được cao hơn ước tính. Một view bên trong tự cuộn vào tầm nhìn bằng `Reveal`:
 
 ```go
 row.Reveal(core.RevealOptions{Vertical: core.ScrollAlignCenter, Animated: true})

@@ -20,7 +20,7 @@ core.Scroll{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
 - `Behavior` задаёт постраничную прокрутку, привязку, отскок и момент скрытия клавиатуры.
 - `OnRefresh` и `Refreshing` добавляют «потянуть для обновления».
 - `MinZoomScale` и `MaxZoomScale` разрешают масштабирование щипком.
-- `OnScroll` сообщает смещение; `Ref` прокручивает из кода через `ScrollTo` и `ScrollToEnd`.
+- `OnScroll` сообщает смещение; `Ref` прокручивает из кода через `ScrollTo`, `ScrollToEnd` и `ScrollBy`.
 
 ```go
 page := core.Scroll{

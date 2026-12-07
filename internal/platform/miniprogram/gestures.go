@@ -359,6 +359,24 @@ func (in *screenInput) scrollTo(v *view, to driver.Point, animated bool) {
 	in.m.startTicking()
 }
 
+// scrollBy moves v by d at once, unclamped, carrying the finger's drag, a glide or a timed move along, so content the engine anchors stays under the finger; the view comes back within its scrolling as when its content changes.
+func (in *screenInput) scrollBy(v *view, d driver.Point) {
+	if dr := in.drag; dr != nil && dr.dragging && dr.view == v {
+		dr.from.X += d.X
+		dr.from.Y += d.Y
+	}
+	if mv := in.moving[v]; mv != nil && mv.timed {
+		mv.to.X += d.X
+		mv.to.Y += d.Y
+		if mv.start >= 0 {
+			mv.from.X += d.X
+			mv.from.Y += d.Y
+		}
+	}
+	in.m.scrolled(v.id, driver.Point{X: v.offset.X + d.X, Y: v.offset.Y + d.Y})
+	in.scrollChanged(v)
+}
+
 // moveTo moves v to to over scrollReturn from now.
 func (in *screenInput) moveTo(v *view, to driver.Point, now time.Duration) {
 	in.moving[v] = &scrollMotion{timed: true, from: v.offset, to: to, start: now, dur: scrollReturn, settle: true}

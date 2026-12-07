@@ -203,7 +203,9 @@ type mounter struct {
 	selHandleActive bool
 	selGrab         driver.Point
 	// scrollTo and focusChanged, when set, take what a render layer would: a mini game scrolls its scroll views and shows the keyboard itself, so the mounter hands it the scrolls the app asks for and the fields it focuses and blurs instead of writing their operations.
-	scrollTo     func(v *view, to driver.Point, animated bool)
+	scrollTo func(v *view, to driver.Point, animated bool)
+	// scrollBy, when set, moves a scroll view by the offset given, carrying what moves it along.
+	scrollBy     func(v *view, by driver.Point)
 	focusChanged func(v *view, focused bool)
 	// scrollChanged, when set, is told of a scroll view whose content size, frame or refreshing changed: a mini game keeps its offset within its scrolling itself, as a render layer would.
 	scrollChanged func(v *view)
@@ -584,11 +586,11 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 		m.o.op("so", v.id).pt(it.Point.X).pt(it.Point.Y).boolean(it.Animated)
 	case driver.ItemScrollBy:
 		v.applied++
-		to := driver.Point{X: v.offset.X + it.Point.X, Y: v.offset.Y + it.Point.Y}
-		if m.scrollTo != nil {
-			m.scrollTo(v, to, false)
+		if m.scrollBy != nil {
+			m.scrollBy(v, it.Point)
 			break
 		}
+		to := driver.Point{X: v.offset.X + it.Point.X, Y: v.offset.Y + it.Point.Y}
 		m.o.op("so", v.id).pt(to.X).pt(to.Y).boolean(false)
 	case driver.ItemStickyCells:
 		for _, c := range v.sticky {

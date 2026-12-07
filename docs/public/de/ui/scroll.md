@@ -49,7 +49,7 @@ core.Scroll{
 
 ## Aus dem Code scrollen
 
-`Ref` scrollt mit `ScrollTo` und `ScrollToEnd`. Eine View darin scrollt sich mit `Reveal` selbst ins Bild:
+`Ref` scrollt mit `ScrollTo` und `ScrollToEnd`. `ScrollBy` verschiebt den Versatz um eine Differenz und lässt ein Ziehen oder Gleiten weiterlaufen, etwa um eine Zeile oberhalb auszugleichen, die höher gemessen wurde als geschätzt. Eine View darin scrollt sich mit `Reveal` selbst ins Bild:
 
 ```go
 row.Reveal(core.RevealOptions{Vertical: core.ScrollAlignCenter, Animated: true})

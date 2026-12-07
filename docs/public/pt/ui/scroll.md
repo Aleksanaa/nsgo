@@ -49,7 +49,7 @@ core.Scroll{
 
 ## Rolar pelo código
 
-`Ref` rola com `ScrollTo` e `ScrollToEnd`. Uma view dentro dela se traz à vista com `Reveal`:
+`Ref` rola com `ScrollTo` e `ScrollToEnd`. `ScrollBy` move o deslocamento por uma diferença e deixa um arrasto ou inércia continuar, para compensar uma linha acima que mediu mais do que o estimado. Uma view dentro dela se traz à vista com `Reveal`:
 
 ```go
 row.Reveal(core.RevealOptions{Vertical: core.ScrollAlignCenter, Animated: true})

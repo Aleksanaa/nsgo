@@ -49,7 +49,7 @@ core.Scroll{
 
 ## 用程式碼捲動
 
-`Ref` 用 `ScrollTo` 和 `ScrollToEnd` 捲動。內部的檢視可以用 `Reveal` 把自己捲動到可見：
+`Ref` 用 `ScrollTo` 和 `ScrollToEnd` 捲動。`ScrollBy` 按差值移動偏移，不打斷拖曳或慣性滑動，用於補償上方某列測得比估計更高的差值。內部的檢視可以用 `Reveal` 把自己捲動到可見：
 
 ```go
 row.Reveal(core.RevealOptions{Vertical: core.ScrollAlignCenter, Animated: true})

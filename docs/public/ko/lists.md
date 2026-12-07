@@ -20,7 +20,7 @@ core.Scroll{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
 - `Behavior`는 페이징, 스냅, 바운스, 키보드를 닫는 시점을 설정합니다.
 - `OnRefresh`와 `Refreshing`으로 당겨서 새로고침합니다.
 - `MinZoomScale`과 `MaxZoomScale`로 핀치 줌을 허용합니다.
-- `OnScroll`은 오프셋을 보고하고, `Ref`의 `ScrollTo`와 `ScrollToEnd`로 코드에서 스크롤합니다.
+- `OnScroll`은 오프셋을 보고하고, `Ref`의 `ScrollTo`, `ScrollToEnd`, `ScrollBy`로 코드에서 스크롤합니다.
 
 ```go
 page := core.Scroll{

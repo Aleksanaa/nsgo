@@ -49,7 +49,7 @@ core.Scroll{
 
 ## Desplazar desde código
 
-`Ref` desplaza con `ScrollTo` y `ScrollToEnd`. Una vista interior se desplaza hasta ser visible con `Reveal`:
+`Ref` desplaza con `ScrollTo` y `ScrollToEnd`. `ScrollBy` mueve el desplazamiento en una diferencia y deja seguir un arrastre o una inercia, para compensar una fila de arriba que midió más de lo estimado. Una vista interior se desplaza hasta ser visible con `Reveal`:
 
 ```go
 row.Reveal(core.RevealOptions{Vertical: core.ScrollAlignCenter, Animated: true})

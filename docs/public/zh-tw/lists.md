@@ -20,7 +20,7 @@ core.Scroll{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
 - `Behavior` 設定分頁、吸附、回彈，以及何時收起鍵盤。
 - `OnRefresh` 和 `Refreshing` 實現下拉重新整理。
 - `MinZoomScale` 和 `MaxZoomScale` 允許雙指縮放。
-- `OnScroll` 報告偏移；`Ref` 用 `ScrollTo` 和 `ScrollToEnd` 在程式碼中捲動。
+- `OnScroll` 報告偏移；`Ref` 用 `ScrollTo`、`ScrollToEnd` 和 `ScrollBy` 在程式碼中捲動。
 
 ```go
 page := core.Scroll{

@@ -20,7 +20,7 @@ core.Scroll{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
 - `Behavior` đặt phân trang, bắt điểm, độ nảy và lúc ẩn bàn phím.
 - `OnRefresh` và `Refreshing` thêm kéo để làm mới.
 - `MinZoomScale` và `MaxZoomScale` cho phép phóng to bằng hai ngón.
-- `OnScroll` báo độ dịch; `Ref` cuộn từ mã bằng `ScrollTo` và `ScrollToEnd`.
+- `OnScroll` báo độ dịch; `Ref` cuộn từ mã bằng `ScrollTo`, `ScrollToEnd` và `ScrollBy`.
 
 ```go
 page := core.Scroll{

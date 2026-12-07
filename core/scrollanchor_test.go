@@ -177,3 +177,17 @@ func TestScrollAnchorContentRestsAtAFractionalPixelRatio(t *testing.T) {
 		t.Fatalf("the scroll view scrolled itself %d times at rest", n)
 	}
 }
+
+// An app's ScrollBy in the turn rows are prepended adds to the anchoring scroll.
+func TestScrollByAddsToAnchoring(t *testing.T) {
+	s := startAnchorStage(t, true)
+	s.app.Scroll("id:page", 500)
+	s.app.Post(func() {
+		s.ref.ScrollBy(core.Point{Y: 10})
+		s.rows.Update(func(rows []int) []int { return append([]int{rows[0] - 1}, rows...) })
+	})
+	s.app.Settle()
+	if got := s.app.Find("id:page").Offset.Y; got != 550 {
+		t.Fatalf("offset %v, want 550: 500, the 40 points prepended and the app's 10", got)
+	}
+}

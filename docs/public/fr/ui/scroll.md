@@ -49,7 +49,7 @@ core.Scroll{
 
 ## Défiler depuis le code
 
-`Ref` fait défiler avec `ScrollTo` et `ScrollToEnd`. Une vue à l'intérieur se fait apparaître avec `Reveal` :
+`Ref` fait défiler avec `ScrollTo` et `ScrollToEnd`. `ScrollBy` décale l'offset d'une différence sans arrêter un glissement ou une inertie en cours, pour compenser une ligne au-dessus mesurée plus haute que prévu. Une vue à l'intérieur se fait apparaître avec `Reveal` :
 
 ```go
 row.Reveal(core.RevealOptions{Vertical: core.ScrollAlignCenter, Animated: true})

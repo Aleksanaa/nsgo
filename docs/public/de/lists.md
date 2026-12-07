@@ -20,7 +20,7 @@ Setze den Innenabstand auf den Inhalt, nicht um die Scroll-View, damit die Scrol
 - `Behavior` setzt Paging, Einrasten, Federn und wann die Tastatur verschwindet.
 - `OnRefresh` und `Refreshing` fügen Ziehen zum Aktualisieren hinzu.
 - `MinZoomScale` und `MaxZoomScale` erlauben Zoomen mit zwei Fingern.
-- `OnScroll` meldet den Versatz; `Ref` scrollt aus dem Code mit `ScrollTo` und `ScrollToEnd`.
+- `OnScroll` meldet den Versatz; `Ref` scrollt aus dem Code mit `ScrollTo`, `ScrollToEnd` und `ScrollBy`.
 
 ```go
 page := core.Scroll{

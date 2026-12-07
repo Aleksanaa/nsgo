@@ -20,7 +20,7 @@ Mettez la marge intérieure sur le contenu, pas autour de la vue défilante, pou
 - `Behavior` règle la pagination, l'accrochage, le rebond et quand le clavier se cache.
 - `OnRefresh` et `Refreshing` ajoutent le tirer pour actualiser.
 - `MinZoomScale` et `MaxZoomScale` permettent le zoom par pincement.
-- `OnScroll` rapporte le décalage ; `Ref` fait défiler depuis le code avec `ScrollTo` et `ScrollToEnd`.
+- `OnScroll` rapporte le décalage ; `Ref` fait défiler depuis le code avec `ScrollTo`, `ScrollToEnd` et `ScrollBy`.
 
 ```go
 page := core.Scroll{

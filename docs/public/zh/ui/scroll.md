@@ -49,7 +49,7 @@ core.Scroll{
 
 ## 用代码滚动
 
-`Ref` 用 `ScrollTo` 和 `ScrollToEnd` 滚动。内部的视图可以用 `Reveal` 把自己滚动到可见：
+`Ref` 用 `ScrollTo` 和 `ScrollToEnd` 滚动。`ScrollBy` 按差值移动偏移，不打断拖动或惯性滑行，用于补偿上方某行测得比估计更高的差值。内部的视图可以用 `Reveal` 把自己滚动到可见：
 
 ```go
 row.Reveal(core.RevealOptions{Vertical: core.ScrollAlignCenter, Animated: true})

@@ -49,7 +49,7 @@ core.Scroll{
 
 ## Koddan kaydırma
 
-`Ref`, `ScrollTo` ve `ScrollToEnd` ile kaydırır. İçerideki bir görünüm `Reveal` ile kendini görünür alana getirir:
+`Ref`, `ScrollTo` ve `ScrollToEnd` ile kaydırır. `ScrollBy` kaymayı bir fark kadar taşır ve sürüklemeyi ya da süzülmeyi durdurmaz; tahmininden uzun ölçülen üstteki bir satırı telafi etmek için kullanılır. İçerideki bir görünüm `Reveal` ile kendini görünür alana getirir:
 
 ```go
 row.Reveal(core.RevealOptions{Vertical: core.ScrollAlignCenter, Animated: true})

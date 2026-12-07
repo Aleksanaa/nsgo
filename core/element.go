@@ -787,6 +787,7 @@ func (r *Ref) ScrollTo(at Point, animated bool) {
 	if !r.placed() {
 		return
 	}
+	r.dropScrollBy()
 	if ln := r.n.list; ln != nil {
 		r.t.listCommand(ln, listCommand{to: at, animated: animated})
 		return
@@ -800,12 +801,58 @@ func (r *Ref) ScrollTo(at Point, animated bool) {
 	}
 }
 
+// ScrollBy moves the offset of the element, a Scroll or List, by delta
+// without clamping it or animating, carrying a drag, glide or snap in
+// flight along rather than stopping it, so an app can make up for
+// content that changed size above what it shows. Calls in one turn add
+// up, and a ScrollTo after them replaces them. A List scrolled by the
+// view around it moves that view.
+func (r *Ref) ScrollBy(delta Point) {
+	if !r.placed() || delta == (Point{}) {
+		return
+	}
+	n := r.scroller()
+	if n == nil {
+		return
+	}
+	n.scroll.by.X += delta.X
+	n.scroll.by.Y += delta.Y
+	r.t.mark(n)
+	if ln := n.list; ln != nil {
+		// Its window follows now, as it does the anchoring scroll.
+		ln.st.offset += n.scroll.main(delta)
+		r.t.relayout(n)
+	}
+}
+
+// scroller is the scroll view r's element scrolls with: its own, or the
+// view around a List scrolled by its parent's viewport.
+func (r *Ref) scroller() *node {
+	n := r.n
+	if ln := n.list; ln != nil && ln.st.parent {
+		n, _ = ln.findOuter()
+	}
+	if n == nil || n.scroll == nil {
+		return nil
+	}
+	return n
+}
+
+// dropScrollBy drops the ScrollBy deltas not sent yet, which a scroll to
+// an offset replaces.
+func (r *Ref) dropScrollBy() {
+	if n := r.scroller(); n != nil {
+		n.scroll.by = Point{}
+	}
+}
+
 // ScrollToEnd scrolls the element, a Scroll, List or multiline Input, to the end of its content. A list keeps following the end as the rows there are
 // measured, until the user scrolls away.
 func (r *Ref) ScrollToEnd(animated bool) {
 	if !r.placed() {
 		return
 	}
+	r.dropScrollBy()
 	if ln := r.n.list; ln != nil {
 		r.t.listCommand(ln, listCommand{pin: &listPin{end: true}, animated: animated})
 		return
@@ -857,6 +904,7 @@ func (r *Ref) ScrollToIndexAt(index int, viewPosition float32, viewOffset Points
 	if !r.placed() || r.n.list == nil {
 		return
 	}
+	r.dropScrollBy()
 	r.t.listCommand(r.n.list, listCommand{pin: &listPin{index: max(index, 0), viewPosition: viewPosition, viewOffset: viewOffset},
 		animated: animated})
 }

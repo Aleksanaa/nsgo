@@ -20,7 +20,7 @@ Metti la spaziatura interna sul contenuto, non attorno alla vista scorrevole, co
 - `Behavior` imposta paginazione, aggancio, rimbalzo e quando si nasconde la tastiera.
 - `OnRefresh` e `Refreshing` aggiungono il trascina per aggiornare.
 - `MinZoomScale` e `MaxZoomScale` permettono lo zoom con due dita.
-- `OnScroll` riporta lo spostamento; `Ref` scorre dal codice con `ScrollTo` e `ScrollToEnd`.
+- `OnScroll` riporta lo spostamento; `Ref` scorre dal codice con `ScrollTo`, `ScrollToEnd` e `ScrollBy`.
 
 ```go
 page := core.Scroll{

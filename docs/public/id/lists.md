@@ -20,7 +20,7 @@ Taruh padding di konten, bukan di sekitar scroll view, agar bilah gulir tetap di
 - `Behavior` mengatur paging, snapping, pantulan, dan kapan keyboard disembunyikan.
 - `OnRefresh` dan `Refreshing` menambahkan tarik untuk menyegarkan.
 - `MinZoomScale` dan `MaxZoomScale` memungkinkan zoom cubit.
-- `OnScroll` melaporkan offset; `Ref` menggulir dari kode dengan `ScrollTo` dan `ScrollToEnd`.
+- `OnScroll` melaporkan offset; `Ref` menggulir dari kode dengan `ScrollTo`, `ScrollToEnd`, dan `ScrollBy`.
 
 ```go
 page := core.Scroll{

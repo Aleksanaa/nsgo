@@ -20,7 +20,7 @@ Put padding on the content, not around the scroll view, so the scroll bar stays 
 - `Behavior` sets paging, snapping, bouncing and when the keyboard hides.
 - `OnRefresh` and `Refreshing` add pull to refresh.
 - `MinZoomScale` and `MaxZoomScale` allow pinch zoom.
-- `OnScroll` reports the offset; `Ref` scrolls from code with `ScrollTo` and `ScrollToEnd`.
+- `OnScroll` reports the offset; `Ref` scrolls from code with `ScrollTo`, `ScrollToEnd` and `ScrollBy`.
 
 ```go
 page := core.Scroll{

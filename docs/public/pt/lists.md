@@ -20,7 +20,7 @@ Coloque o espaçamento interno no conteúdo, não em volta da scroll view, para 
 - `Behavior` define paginação, encaixe, ricochete e quando o teclado se esconde.
 - `OnRefresh` e `Refreshing` adicionam puxar para atualizar.
 - `MinZoomScale` e `MaxZoomScale` permitem zoom com pinça.
-- `OnScroll` informa o deslocamento; `Ref` rola pelo código com `ScrollTo` e `ScrollToEnd`.
+- `OnScroll` informa o deslocamento; `Ref` rola pelo código com `ScrollTo`, `ScrollToEnd` e `ScrollBy`.
 
 ```go
 page := core.Scroll{

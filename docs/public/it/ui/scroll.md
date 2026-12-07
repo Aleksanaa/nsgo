@@ -49,7 +49,7 @@ core.Scroll{
 
 ## Scorrere dal codice
 
-`Ref` scorre con `ScrollTo` e `ScrollToEnd`. Una vista all'interno si porta in vista da sola con `Reveal`:
+`Ref` scorre con `ScrollTo` e `ScrollToEnd`. `ScrollBy` sposta l'offset di una differenza e lascia proseguire un trascinamento o un'inerzia, per compensare una riga sopra misurata più alta della stima. Una vista all'interno si porta in vista da sola con `Reveal`:
 
 ```go
 row.Reveal(core.RevealOptions{Vertical: core.ScrollAlignCenter, Animated: true})

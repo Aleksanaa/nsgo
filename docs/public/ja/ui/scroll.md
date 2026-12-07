@@ -49,7 +49,7 @@ core.Scroll{
 
 ## コードからスクロール
 
-`Ref` の `ScrollTo` と `ScrollToEnd` でスクロールします。中のビューは `Reveal` で自分を見える位置までスクロールさせます。
+`Ref` の `ScrollTo` と `ScrollToEnd` でスクロールします。`ScrollBy` はドラッグや慣性を止めずにオフセットを差分だけ動かし、見積もりより高く測られた上の行を補正するのに使います。中のビューは `Reveal` で自分を見える位置までスクロールさせます。
 
 ```go
 row.Reveal(core.RevealOptions{Vertical: core.ScrollAlignCenter, Animated: true})

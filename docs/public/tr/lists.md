@@ -20,7 +20,7 @@ Kaydırma çubuğunun kenarda kalması için iç boşluğu kaydırma görünüm�
 - `Behavior` sayfalama, yapışma, sekme ve klavyenin ne zaman gizleneceğini ayarlar.
 - `OnRefresh` ve `Refreshing` yenilemek için çekmeyi ekler.
 - `MinZoomScale` ve `MaxZoomScale` iki parmakla yakınlaştırmaya izin verir.
-- `OnScroll` kaymayı bildirir; `Ref`, `ScrollTo` ve `ScrollToEnd` ile koddan kaydırır.
+- `OnScroll` kaymayı bildirir; `Ref`, `ScrollTo`, `ScrollToEnd` ve `ScrollBy` ile koddan kaydırır.
 
 ```go
 page := core.Scroll{

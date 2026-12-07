@@ -49,7 +49,7 @@ core.Scroll{
 
 ## 코드로 스크롤
 
-`Ref`의 `ScrollTo`와 `ScrollToEnd`로 스크롤합니다. 안쪽 뷰는 `Reveal`로 자신을 보이게 스크롤합니다.
+`Ref`의 `ScrollTo`와 `ScrollToEnd`로 스크롤합니다. `ScrollBy`는 드래그나 관성을 멈추지 않고 오프셋을 차이만큼 옮겨, 예상보다 높게 측정된 위쪽 행을 보정할 때 씁니다. 안쪽 뷰는 `Reveal`로 자신을 보이게 스크롤합니다.
 
 ```go
 row.Reveal(core.RevealOptions{Vertical: core.ScrollAlignCenter, Animated: true})

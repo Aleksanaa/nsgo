@@ -45,6 +45,7 @@ func Run(app engine.App, opts Options) {
 	gm.kb = gm.newKeyboard()
 	gm.input.tapField = gm.tapField
 	s.m.scrollTo = gm.input.scrollTo
+	s.m.scrollBy = gm.input.scrollBy
 	s.m.scrollChanged = gm.input.scrollChanged
 	s.m.clock = func() time.Duration { return time.Since(s.started) }
 	s.m.focusChanged = gm.focusChanged

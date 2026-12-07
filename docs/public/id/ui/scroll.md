@@ -49,7 +49,7 @@ core.Scroll{
 
 ## Menggulir dari kode
 
-`Ref` menggulir dengan `ScrollTo` dan `ScrollToEnd`. View di dalamnya menggulir dirinya ke tampilan dengan `Reveal`:
+`Ref` menggulir dengan `ScrollTo` dan `ScrollToEnd`. `ScrollBy` menggeser offset sebesar selisih dan membiarkan seretan atau luncuran tetap berjalan, untuk menutup selisih baris di atas yang terukur lebih tinggi dari perkiraannya. View di dalamnya menggulir dirinya ke tampilan dengan `Reveal`:
 
 ```go
 row.Reveal(core.RevealOptions{Vertical: core.ScrollAlignCenter, Animated: true})
