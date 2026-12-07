@@ -228,3 +228,38 @@ func TestScrollAnchorContentIgnoresAViewOutOfView(t *testing.T) {
 		t.Fatalf("offset %v, want 0: no row was in view to anchor on", got)
 	}
 }
+
+func TestNoScrollAnchorSkipsTopHeaderOnPrepend(t *testing.T) {
+	var rows *core.Signal[[]int]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		initial := make([]int, 20)
+		for i := range initial {
+			initial[i] = 100 + i
+		}
+		rows = core.NewSignalFunc(cx, initial, nil)
+		return core.Scroll{
+			TestID:        "page",
+			AnchorContent: true,
+			Style:         core.Style{Width: core.Pt(300), Height: core.Pt(400)},
+			Children: []core.Node{
+				core.View{
+					NoScrollAnchor: true,
+					Style:          core.Style{Height: core.Pt(44)},
+				},
+				core.Each(rows.Get, func(n int) int { return n }, func(cx *core.Scope, n func() int, _ func() int) core.Node {
+					return core.View{TestID: "row-" + strconv.Itoa(n()), Style: core.Style{Height: core.Pt(40)}}
+				}),
+			},
+		}
+	}, nsgotest.Size(300, 400))
+
+	// At scrollY == 0, prepending 5 rows (200pt) below the NoScrollAnchor header
+	// must anchor on row-100 and shift scrollY by +200pt.
+	cur := rows.Get()
+	next := append([]int{95, 96, 97, 98, 99}, cur...)
+	rows.Set(next)
+	app.Settle()
+	if got := app.Find("id:page").Offset.Y; got != 200 {
+		t.Fatalf("offset after prepend at Y=0 = %v, want 200", got)
+	}
+}

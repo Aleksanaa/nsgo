@@ -99,7 +99,7 @@ func (n *node) firstShowing(off Points) *node {
 	for p := n; ; {
 		var next *node
 		for _, c := range p.flatChildren() {
-			if c.hidden || !c.created || c.hoist != nil || c.style.Position == Absolute {
+			if c.hidden || !c.created || c.hoist != nil || c.style.Position == Absolute || c.noScrollAnchor {
 				continue
 			}
 			start := base + sc.main(c.frame.Origin)

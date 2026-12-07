@@ -457,6 +457,7 @@ type node struct {
 	confines                   bool
 	transformed                bool
 	hidden                     bool
+	noScrollAnchor             bool
 	covered                    bool // a screen DisplayNone hides only as another of its stack covers it: its view hides, its layout stays as it last showed
 	headerView                 bool
 	inputBar                   bool
@@ -2473,6 +2474,7 @@ func (t *Tree) setViewParts(n *node, v View) {
 		t.edgeBars = append(t.edgeBars, n)
 	}
 	_, panClaim := v.Responder.panClaim()
+	n.noScrollAnchor = v.NoScrollAnchor
 	n.panning = v.OnPan != nil || v.PanValues != (AnimatedXY{}) || panClaim
 	if f := n.nativeParent(); f != nil && f.showsExpanded {
 		t.showTrigger(n, n.ownProps())

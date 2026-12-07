@@ -83,6 +83,10 @@ type View struct {
 	Responder      *Responder
 	// NoFocus keeps a view that takes presses out of the keyboard focus's Tab stops on desktops and the web: a backdrop that closes a popover, rows a list moves through with the arrow keys.
 	NoFocus bool
+	// NoScrollAnchor opts a view (and its subtree) out of being chosen as
+	// the anchor by an ancestor Scroll with AnchorContent, mirroring CSS
+	// overflow-anchor: none: a top loading header or virtual-list spacer.
+	NoScrollAnchor bool
 	// Focusable, when set, says whether the view is a Tab stop on desktops and the web, over NoFocus and whether it takes presses, following what it reads: a chart in a pressable card takes keys while focused without taking presses of its own, and a group of radios keeps one of them a stop. Return and Space press a stop only when it takes presses.
 	Focusable func() bool
 	// Follow names the view whose frame this absolutely positioned view
