@@ -206,6 +206,15 @@ type window struct {
 	box     uintptr // the window content: menu bar and surface
 	menuBar uintptr
 
+	// overlayPopups are the popovers its anchored overlays show in past it,
+	// and overlayRoom the room its root view was last given while
+	// overlayRoomSent (overlaypopup.go).
+	overlayPopups   []*overlayPopup
+	overlayRoom     driver.Size
+	overlayRoomSent bool
+	// popupGap is what GTK takes of a popover's gap to its box (overlaypopup.go).
+	popupGap int32
+
 	env    driver.Environment
 	envPin func(driver.Environment) driver.Environment
 
@@ -1012,6 +1021,8 @@ func (w *window) applyBatches() {
 		}
 		w.reapply = false
 	}
+	// Overlays shown, moved or gone past the window: their popups follow.
+	w.syncPopups()
 	done()
 	w.queueTrayDraw()
 }
@@ -1056,6 +1067,7 @@ func (w *window) shutdown(forced bool) {
 	if w.closing {
 		return
 	}
+	w.closePopups()
 	w.closing = true
 	w.restoreMenuFocus()
 	w.shieldScroll.reset()

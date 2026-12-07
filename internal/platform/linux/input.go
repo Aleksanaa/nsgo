@@ -89,7 +89,7 @@ type twoFinger struct {
 // pointer GTK was connected with.
 
 func clickPressedCallback(gesture uintptr, n int32, x, y float64, data uintptr) {
-	w := windowOf(data)
+	w, x, y := popupInput(data, x, y)
 	if w == nil || w.closing || w.ignoreTestInput() {
 		return
 	}
@@ -238,7 +238,7 @@ func (w *window) pressEdge(kind driver.EventKind, at driver.Point) {
 }
 
 func clickReleasedCallback(gesture uintptr, n int32, x, y float64, data uintptr) {
-	w := windowOf(data)
+	w, x, y := popupInput(data, x, y)
 	if w == nil || w.closing || w.ignoreTestInput() {
 		return
 	}
@@ -266,7 +266,7 @@ func (w *window) pointerUp(at driver.Point) {
 }
 
 func motionCallback(controller uintptr, x, y float64, data uintptr) {
-	w := windowOf(data)
+	w, x, y := popupInput(data, x, y)
 	if w == nil || w.ignoreTestInput() || lockedPointer.owner == w {
 		return
 	}
@@ -754,53 +754,8 @@ func keyPressedCallback(controller uintptr, keyval, keycode, state uint32, data 
 // itself, as NSH's input does: GTK's picking knows nothing of rounded
 // clips or hidden views.
 func (w *window) setupInputs() {
-	shield := gtkEventControllerLegacyNew()
-	gtkEventControllerSetPropagationPhase(shield, propagationPhaseCapture)
-	gSignalConnect(shield, "event", cbShield, w.handle)
-	gtkWidgetAddController(w.surface, shield)
-
-	touches := gtkEventControllerLegacyNew()
-	gtkEventControllerSetPropagationPhase(touches, propagationPhaseCapture)
-	gSignalConnect(touches, "event", cbTouch, w.handle)
-	gtkWidgetAddController(w.surface, touches)
-
-	click := gtkGestureClickNew()
-	gtkGestureSingleSetButton(click, 0)
-	gSignalConnect(click, "pressed", cbClickPressed, w.handle)
-	gSignalConnect(click, "released", cbClickReleased, w.handle)
-	gtkWidgetAddController(w.surface, click)
-
-	motion := gtkEventControllerMotionNew()
-	// Wayland sends an enter at the crossing point without a motion event.
-	// Update hover and the cursor there even if the pointer then stays still.
-	gSignalConnect(motion, "enter", cbMotion, w.handle)
-	gSignalConnect(motion, "motion", cbMotion, w.handle)
-	gSignalConnect(motion, "leave", cbLeave, w.handle)
-	gtkWidgetAddController(w.surface, motion)
-
-	drag := gtkGestureDragNew()
-	gtkGestureSingleSetButton(drag, 1)
-	gSignalConnect(drag, "drag-begin", cbDragBegin, w.handle)
-	gSignalConnect(drag, "drag-update", cbDragUpdate, w.handle)
-	gSignalConnect(drag, "drag-end", cbDragEnd, w.handle)
-	gtkWidgetAddController(w.surface, drag)
+	w.setupPointerInputs(w.surface, w.handle)
 	w.setupFileDrag()
-
-	zoom := gtkGestureZoomNew()
-	gSignalConnect(zoom, "scale-changed", cbZoomChanged, w.handle)
-	gSignalConnect(zoom, "end", cbGestureEnd, w.handle)
-	gtkWidgetAddController(w.surface, zoom)
-
-	rotate := gtkGestureRotateNew()
-	gSignalConnect(rotate, "angle-changed", cbRotateChanged, w.handle)
-	gSignalConnect(rotate, "end", cbGestureEnd, w.handle)
-	gtkWidgetAddController(w.surface, rotate)
-
-	scroll := gtkEventControllerScrollNew(scrollBothAxes | scrollKinetic)
-	gSignalConnect(scroll, "scroll", cbScroll, w.handle)
-	gSignalConnect(scroll, "scroll-begin", cbScrollBegin, w.handle)
-	gSignalConnect(scroll, "decelerate", cbScrollDecelerate, w.handle)
-	gtkWidgetAddController(w.surface, scroll)
 
 	keys := gtkEventControllerKeyNew()
 	gtkEventControllerSetPropagationPhase(keys, propagationPhaseCapture)
@@ -818,6 +773,58 @@ func (w *window) setupInputs() {
 	} else {
 		gtkWidgetAddController(w.win, keys)
 	}
+}
+
+// setupPointerInputs adds the controllers of the pointer, touches and
+// gestures to widget, the surface or an overlay's popup, whose callbacks
+// find the window by handle.
+func (w *window) setupPointerInputs(widget, handle uintptr) {
+	shield := gtkEventControllerLegacyNew()
+	gtkEventControllerSetPropagationPhase(shield, propagationPhaseCapture)
+	gSignalConnect(shield, "event", cbShield, handle)
+	gtkWidgetAddController(widget, shield)
+
+	touches := gtkEventControllerLegacyNew()
+	gtkEventControllerSetPropagationPhase(touches, propagationPhaseCapture)
+	gSignalConnect(touches, "event", cbTouch, handle)
+	gtkWidgetAddController(widget, touches)
+
+	click := gtkGestureClickNew()
+	gtkGestureSingleSetButton(click, 0)
+	gSignalConnect(click, "pressed", cbClickPressed, handle)
+	gSignalConnect(click, "released", cbClickReleased, handle)
+	gtkWidgetAddController(widget, click)
+
+	motion := gtkEventControllerMotionNew()
+	// Wayland sends an enter at the crossing point without a motion event.
+	// Update hover and the cursor there even if the pointer then stays still.
+	gSignalConnect(motion, "enter", cbMotion, handle)
+	gSignalConnect(motion, "motion", cbMotion, handle)
+	gSignalConnect(motion, "leave", cbLeave, handle)
+	gtkWidgetAddController(widget, motion)
+
+	drag := gtkGestureDragNew()
+	gtkGestureSingleSetButton(drag, 1)
+	gSignalConnect(drag, "drag-begin", cbDragBegin, handle)
+	gSignalConnect(drag, "drag-update", cbDragUpdate, handle)
+	gSignalConnect(drag, "drag-end", cbDragEnd, handle)
+	gtkWidgetAddController(widget, drag)
+
+	zoom := gtkGestureZoomNew()
+	gSignalConnect(zoom, "scale-changed", cbZoomChanged, handle)
+	gSignalConnect(zoom, "end", cbGestureEnd, handle)
+	gtkWidgetAddController(widget, zoom)
+
+	rotate := gtkGestureRotateNew()
+	gSignalConnect(rotate, "angle-changed", cbRotateChanged, handle)
+	gSignalConnect(rotate, "end", cbGestureEnd, handle)
+	gtkWidgetAddController(widget, rotate)
+
+	scroll := gtkEventControllerScrollNew(scrollBothAxes | scrollKinetic)
+	gSignalConnect(scroll, "scroll", cbScroll, handle)
+	gSignalConnect(scroll, "scroll-begin", cbScrollBegin, handle)
+	gSignalConnect(scroll, "decelerate", cbScrollDecelerate, handle)
+	gtkWidgetAddController(widget, scroll)
 }
 
 // hitEvent returns the innermost view under p that reports kind.
@@ -1899,6 +1906,9 @@ func (w *window) shieldScrollEvent(state uint32, at driver.Point, dx, dy float64
 
 // eventPoint returns where event happened in the surface's points.
 func (w *window) eventPoint(event uintptr) (driver.Point, bool) {
+	if at, ok := w.popupAt(event); ok {
+		return at, true
+	}
 	var x, y float64
 	if gdkEventGetPosition(event, &x, &y) == 0 {
 		return driver.Point{}, false

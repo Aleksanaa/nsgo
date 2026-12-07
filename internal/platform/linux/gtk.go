@@ -471,6 +471,10 @@ func registerWindow(w *window) uintptr {
 
 // windowOf returns the window a handler's data names, or nil.
 func windowOf(data uintptr) *window {
+	// An overlay's popup's input is its window's (overlaypopup.go).
+	if p := overlayPopups[data]; p != nil {
+		return p.w
+	}
 	v, ok := windowHandles.Load(data)
 	if !ok {
 		return nil

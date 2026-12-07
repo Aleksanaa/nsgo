@@ -87,6 +87,8 @@ var (
 type widgetRef struct {
 	w *window
 	v *view
+	// popup is the overlay's popup a popup's painter draws (overlaypopup.go).
+	popup *overlayPopup
 }
 
 // widgets maps NsgoView instances to their views. GTK calls the vfuncs on
@@ -231,7 +233,7 @@ func (w *window) newViewWidget(v *view) uintptr {
 	}
 	widget := newAccessibleWidget(viewType, role)
 	gObjectRefSink(widget)
-	setWidget(widget, widgetRef{w, v})
+	setWidget(widget, widgetRef{w: w, v: v})
 	if v != nil {
 		gSignalConnectData(widget, cstrNotifyHasFocus, cbControlFocus, w.handle, 0, 0)
 	}
