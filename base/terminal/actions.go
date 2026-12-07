@@ -26,6 +26,14 @@ const (
 	PreviousCommandMark
 	// NextCommandMark scrolls to the next OSC 133 command prompt in scrollback.
 	NextCommandMark
+	// ScrollToTop scrolls the viewport to the top of the scrollback.
+	ScrollToTop
+	// ScrollToBottom scrolls the viewport to the bottom (the active screen).
+	ScrollToBottom
+	// ScrollPageUp scrolls the viewport up by one page, or Amount pages when set.
+	ScrollPageUp
+	// ScrollPageDown scrolls the viewport down by one page, or Amount pages when set.
+	ScrollPageDown
 )
 
 // Keybind binds Key, as core.Scope.OnKey names it, to Action. Amount is the point size for SetFontSize and the step for Increase/DecreaseFontSize, one point when zero. Bindings run only while the terminal input is focused and no input method is composing.
@@ -82,7 +90,8 @@ func (v *view) setFontSize(size core.Points) bool {
 }
 
 func (v *view) perform(action Action, amount core.Points) bool {
-	if action >= IncreaseFontSize && action <= SetFontSize && (math.IsNaN(float64(amount)) || math.IsInf(float64(amount), 0)) {
+	if (action >= IncreaseFontSize && action <= SetFontSize || action == ScrollPageUp || action == ScrollPageDown) &&
+		(math.IsNaN(float64(amount)) || math.IsInf(float64(amount), 0)) {
 		return false
 	}
 	if amount == 0 {
@@ -116,6 +125,16 @@ func (v *view) perform(action Action, amount core.Points) bool {
 		return v.t.PreviousCommandMark()
 	case NextCommandMark:
 		return v.t.NextCommandMark()
+	case ScrollToTop:
+		return v.scrollToTop()
+	case ScrollToBottom:
+		return v.scrollToBottom()
+	case ScrollPageUp:
+		pages := max(int(math.Round(float64(amount))), 1)
+		return v.scrollPages(-pages)
+	case ScrollPageDown:
+		pages := max(int(math.Round(float64(amount))), 1)
+		return v.scrollPages(pages)
 	default:
 		return false
 	}

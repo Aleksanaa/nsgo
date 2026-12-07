@@ -951,19 +951,9 @@ func (v *view) optionAsAlt() bool {
 
 // key sends a bound key, as core names it.
 func (v *view) key(name string) {
-	k, r, mods := parseKey(name)
-	var text string
-	if r > ' ' || r == ' ' {
-		text = string(r)
-		if mods&vt.ModShift != 0 {
-			if sr, ok := shiftRune(r); ok {
-				text = string(sr)
-			} else {
-				text = strings.ToUpper(text)
-			}
-		}
+	if ev, ok := keyEvent(name); ok {
+		v.send(ev, v.optionAsAlt())
 	}
-	v.send(vt.KeyEvent{Action: vt.KeyPress, Key: k, Mods: mods, Text: text, Unshifted: r}, v.optionAsAlt())
 }
 
 // send encodes a key as the terminal's modes ask and sends it, scrolling
@@ -1059,20 +1049,8 @@ func (v *view) bindKeys(cx *core.Scope) {
 			sendKey("ctrl+alt+shift+" + k)
 		}
 	}
-	scroll := func(name string, rows func() int) {
-		bind(name, func() {
-			if t := v.t; t != nil {
-				t.mu.Lock()
-				if t.term != nil && !t.term.AltScreen() {
-					t.term.ScrollBy(rows())
-				}
-				t.mu.Unlock()
-				t.redraw()
-			}
-		})
-	}
-	scroll("shift+pageup", func() int { return -v.rows })
-	scroll("shift+pagedown", func() int { return v.rows })
+	bind("shift+pageup", func() { v.scrollPages(-1) })
+	bind("shift+pagedown", func() { v.scrollPages(1) })
 	if apple {
 		bind("meta+c", v.copy)
 		bind("meta+a", v.selectAll)
@@ -1083,6 +1061,80 @@ func (v *view) bindKeys(cx *core.Scope) {
 		bind("ctrl+shift+v", v.paste)
 	}
 	v.bindActions(bind)
+}
+
+// scrollToTop, scrollToBottom, scrollLines and scrollPages move the viewport
+// when the primary screen is active, redrawing so follow syncs the scroll view.
+func (v *view) scrollToTop() bool {
+	t := v.t
+	if t == nil {
+		return false
+	}
+	t.mu.Lock()
+	if t.term == nil || t.term.AltScreen() {
+		t.mu.Unlock()
+		return false
+	}
+	t.term.ScrollToTop()
+	t.mu.Unlock()
+	t.redraw()
+	return true
+}
+
+func (v *view) scrollToBottom() bool {
+	t := v.t
+	if t == nil {
+		return false
+	}
+	t.mu.Lock()
+	if t.term == nil || t.term.AltScreen() {
+		t.mu.Unlock()
+		return false
+	}
+	t.term.ScrollToBottom()
+	t.mu.Unlock()
+	t.redraw()
+	return true
+}
+
+func (v *view) scrollLines(lines int) bool {
+	t := v.t
+	if t == nil {
+		return false
+	}
+	t.mu.Lock()
+	if t.term == nil || t.term.AltScreen() {
+		t.mu.Unlock()
+		return false
+	}
+	if lines != 0 {
+		t.term.ScrollBy(lines)
+	}
+	t.mu.Unlock()
+	t.redraw()
+	return true
+}
+
+func (v *view) scrollPages(pages int) bool {
+	t := v.t
+	if t == nil {
+		return false
+	}
+	t.mu.Lock()
+	if t.term == nil || t.term.AltScreen() {
+		t.mu.Unlock()
+		return false
+	}
+	rows := v.rows
+	if rows <= 0 {
+		_, rows = t.term.Size()
+	}
+	if pages != 0 && rows > 0 {
+		t.term.ScrollBy(pages * rows)
+	}
+	t.mu.Unlock()
+	t.redraw()
+	return true
 }
 
 // copy puts the selection on the clipboard.

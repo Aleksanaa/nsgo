@@ -25,6 +25,8 @@ return terminal.View{
 - Desktops run a local program; set `Command` to choose it.
 - Phones and browsers connect to a remote program through `Options.Conn`, an `io.ReadWriteCloser` such as a WebSocket adapter.
 - The browser build embeds libghostty-vt as WebAssembly, with nothing to install.
+- `Options.OnOutput` receives a copy of each raw output chunk (for observing custom OSC sequences) outside the terminal's lock, and `Options.OnDir` fires when the shell reports a changed working directory (OSC 7).
+- `Terminal.AltScreen`, `Terminal.Modes` (active screen, bracketed paste, cursor/keypad modes, mouse tracking, synchronized output, focus events, modifyOtherKeys and Kitty keyboard flags), `Terminal.VT` (VT/ANSI snapshot of screen, scrollback and modes) and `Terminal.Reset` inspect and reset a live session without stopping its program.
 
 ## Look and grid size
 
@@ -59,7 +61,9 @@ view := terminal.View{
 }
 ```
 
-`Ref.SetFontSize` and `Ref.Perform` run actions from the app's own controls.
+`Ref.SetFontSize` and `Ref.Perform` run actions from the app's own controls. `Ref.ScrollToTop`, `Ref.ScrollToBottom`, `Ref.ScrollLines` and `Ref.ScrollPages` (plus the `ScrollToTop`, `ScrollToBottom`, `ScrollPageUp` and `ScrollPageDown` actions) scroll the viewport on the primary screen.
+
+To encode or send named keystrokes programmatically (such as `"ctrl+shift+left"`, `"alt+b"` or `"enter"`), call `terminal.EncodeKey(name, modes)` with explicit `KeyModes` (or `term.Modes().KeyModes()`), or `term.EncodeKey(name)` and `term.SendKey(name)` to use a running terminal's live modes.
 
 ## Mouse and menus
 

@@ -57,16 +57,45 @@ type Options struct {
 	// CursorBlink sets the default blinking state. Programs
 	// can override it with DECSCUSR or DEC mode 12.
 	CursorBlink bool
-	// OnTitle, OnExit and OnBell run on a goroutine of the terminal when
-	// the program sets the title, ends or rings the bell.
+	// OnTitle, OnDir, OnExit and OnBell run on a goroutine of the terminal
+	// when the program sets the title, changes the working directory (OSC 7),
+	// ends or rings the bell.
 	OnTitle func(title string)
+	OnDir   func(dir string)
 	OnExit  func(code int)
 	OnBell  func()
+	// OnOutput runs on a goroutine of the terminal with a copy of each chunk
+	// of raw bytes read from the program or Conn (or passed to Feed), after
+	// the emulator processes it and outside the terminal's lock.
+	OnOutput func(p []byte)
 	// OnSearch runs on the engine as the status of the search changes.
 	OnSearch func(s SearchStatus)
 	// OnCommandMark runs on a goroutine of the terminal when the shell reports
 	// an OSC 133 prompt or command boundary (A, B, C, or D).
 	OnCommandMark func(mark CommandMark)
+}
+
+// Modes is a snapshot of a terminal's active protocol and screen modes.
+type Modes struct {
+	AltScreen          bool
+	BracketedPaste     bool
+	ApplicationCursor  bool
+	ApplicationKeypad  bool
+	MouseTracking      bool
+	SynchronizedOutput bool
+	FocusEvents        bool
+	ModifyOtherKeys    bool
+	KittyKeyboardFlags int
+}
+
+// KeyModes returns the subset of m that affects keyboard encoding.
+func (m Modes) KeyModes() KeyModes {
+	return KeyModes{
+		ApplicationCursor: m.ApplicationCursor,
+		ApplicationKeypad: m.ApplicationKeypad,
+		KittyFlags:        m.KittyKeyboardFlags,
+		ModifyOtherKeys:   m.ModifyOtherKeys,
+	}
 }
 
 // CursorStyle is the shape of the cursor.
@@ -86,12 +115,14 @@ type Terminal struct {
 	in        inputQueue
 
 	// mu guards the emulator, which the reader changes and views read.
-	mu     sync.Mutex
-	term   *vt.Terminal
-	rs     *vt.RenderState
-	size   gridSize
-	events events
-	closed bool
+	mu      sync.Mutex
+	term    *vt.Terminal
+	rs      *vt.RenderState
+	keys    *vt.KeyEncoder
+	size    gridSize
+	events  events
+	lastDir string
+	closed  bool
 	// held is a program's synchronized update (mode 2026), during which
 	// views draw the render state as it was when it started.
 	held      bool
@@ -129,6 +160,7 @@ type gridSize struct{ cols, rows, cellW, cellH int }
 // the callbacks, which run once the lock is released.
 type events struct {
 	title     bool
+	dir       bool
 	bells     int
 	clipboard []func()
 	marks     []CommandMark
@@ -171,6 +203,7 @@ func New(opts Options) (*Terminal, error) {
 		WritePTY:       func(p []byte) { t.in.push(append([]byte(nil), p...)) },
 		Bell:           func() { t.events.bells++ },
 		TitleChanged:   func() { t.events.title = true },
+		PwdChanged:     func() { t.events.dir = true },
 		RenderHold:     t.renderHold,
 		Clipboard:      t.writeClipboard,
 		ClipboardRead:  t.requestClipboard,
@@ -375,17 +408,30 @@ func (t *Terminal) read() {
 func (t *Terminal) write(p []byte) {
 	t.mu.Lock()
 	var ev events
-	var title string
+	var title, dir string
+	var dirChanged bool
 	if t.term != nil {
 		t.term.Write(p)
 		ev, t.events = t.events, events{}
 		if ev.title {
 			title = t.term.Title()
 		}
+		if ev.dir {
+			if d := fileURLPath(t.term.Pwd()); d != t.lastDir {
+				t.lastDir = d
+				dir, dirChanged = d, true
+			}
+		}
 	}
 	t.mu.Unlock()
+	if len(p) > 0 && t.opts.OnOutput != nil {
+		t.opts.OnOutput(append([]byte(nil), p...))
+	}
 	if ev.title && t.opts.OnTitle != nil {
 		t.opts.OnTitle(title)
+	}
+	if dirChanged && t.opts.OnDir != nil {
+		t.opts.OnDir(dir)
 	}
 	for _, dispatch := range ev.clipboard {
 		dispatch()
@@ -487,6 +533,60 @@ func (t *Terminal) Text() string {
 	return t.term.Text()
 }
 
+// VT returns the screen and scrollback as VT escape sequences that restore
+// the terminal's visible state and modes in another terminal of the same size.
+func (t *Terminal) VT() []byte {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.term == nil {
+		return nil
+	}
+	return t.term.VT()
+}
+
+// AltScreen reports whether the alternate screen is active, as in
+// full-screen programs.
+func (t *Terminal) AltScreen() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.term != nil && t.term.AltScreen()
+}
+
+// Modes returns a snapshot of the terminal's active protocol and screen modes.
+func (t *Terminal) Modes() Modes {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.term == nil {
+		return Modes{}
+	}
+	return Modes{
+		AltScreen:          t.term.AltScreen(),
+		BracketedPaste:     t.term.Mode(vt.ModeBracketedPaste),
+		ApplicationCursor:  t.term.Mode(vt.ModeCursorKeys),
+		ApplicationKeypad:  t.term.Mode(vt.ModeKeypad),
+		MouseTracking:      t.term.MouseTracking(),
+		SynchronizedOutput: t.term.Mode(vt.ModeSyncOutput),
+		FocusEvents:        t.term.Mode(vt.ModeFocusEvent),
+		ModifyOtherKeys:    t.term.ModifyOtherKeys(),
+		KittyKeyboardFlags: t.term.KittyKeyboardFlags(),
+	}
+}
+
+// Reset resets the terminal emulator (RIS), clearing the screen and
+// scrollback and restoring default modes while keeping the running program.
+func (t *Terminal) Reset() {
+	t.mu.Lock()
+	if t.term != nil {
+		t.term.SetSelection(nil)
+		t.term.Reset()
+		t.held = false
+		t.lastDir = fileURLPath(t.term.Pwd())
+		t.syncMarks()
+	}
+	t.mu.Unlock()
+	t.redraw()
+}
+
 // Resize sets the size of the screen in cells, for a terminal no view
 // shows. For a mounted View, set View.Cols and View.Rows or call Ref.SetGridSize.
 func (t *Terminal) Resize(cols, rows int) {
@@ -540,6 +640,61 @@ func (t *Terminal) ClearScreen() bool {
 
 // Send sends data to the program as if typed.
 func (t *Terminal) Send(data []byte) { t.in.push(append([]byte(nil), data...)) }
+
+// EncodeKey returns the bytes the program receives for a key named as core
+// names keys (such as "ctrl+shift+left", "enter", "alt+b" or "a"), encoded
+// with the terminal's current modes. It returns nil for an unknown key name
+// or after the terminal is closed.
+func (t *Terminal) EncodeKey(name string) []byte {
+	ev, ok := keyEvent(name)
+	if !ok {
+		return nil
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.encodeKeyLocked(ev)
+}
+
+// SendKey encodes a key named as core names keys with the terminal's current
+// modes and sends it to the program, scrolling to the bottom and clearing any
+// selection as a mounted View does. It reports whether any bytes were sent.
+func (t *Terminal) SendKey(name string) bool {
+	ev, ok := keyEvent(name)
+	if !ok {
+		return false
+	}
+	t.mu.Lock()
+	b := t.encodeKeyLocked(ev)
+	if len(b) == 0 {
+		t.mu.Unlock()
+		return false
+	}
+	t.in.push(b)
+	t.term.ScrollToBottom()
+	t.term.SetSelection(nil)
+	t.mu.Unlock()
+	t.redraw()
+	return true
+}
+
+// encodeKeyLocked encodes ev with the terminal's live modes; t.mu is held.
+func (t *Terminal) encodeKeyLocked(ev vt.KeyEvent) []byte {
+	if t.term == nil {
+		return nil
+	}
+	if t.keys == nil {
+		var err error
+		if t.keys, err = vt.NewKeyEncoder(); err != nil {
+			return nil
+		}
+	}
+	t.keys.Sync(t.term, true)
+	b := t.keys.Encode(ev)
+	if len(b) == 0 {
+		return nil
+	}
+	return append([]byte(nil), b...)
+}
 
 // Paste pastes text, bracketed when the program asks (mode 2004), so that
 // pasted lines do not run as commands.
@@ -608,6 +763,10 @@ func (t *Terminal) Close() error {
 		t.mu.Lock()
 		if t.term != nil {
 			t.endSearch()
+			if t.keys != nil {
+				t.keys.Free()
+				t.keys = nil
+			}
 			t.rs.Free()
 			t.term.Free()
 			t.term, t.rs = nil, nil

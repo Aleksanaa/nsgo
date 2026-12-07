@@ -106,10 +106,12 @@ func wasmParameters(name string, args []uintptr) []wasmParameter {
 			return one(2, "i32")
 		}
 	case "ghostty_key_encoder_setopt":
-		if args[1] == 5 {
+		switch args[1] {
+		case keyEncoderOptCursorKeyApplication, keyEncoderOptKeypadKeyApplication, keyEncoderOptIgnoreKeypadWithNumlock, keyEncoderOptAltEscPrefix, keyEncoderOptModifyOtherKeysState2, keyEncoderOptBackarrowKeyMode:
+			return one(2, "bool")
+		case keyEncoderOptKittyFlags:
 			return one(2, "u8")
-		}
-		if args[1] == 6 {
+		case keyEncoderOptMacOSOptionAsAlt:
 			return one(2, "i32")
 		}
 	case "ghostty_mouse_encoder_setopt":

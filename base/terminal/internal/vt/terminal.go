@@ -377,6 +377,7 @@ type Mode uint16
 const (
 	ModeCursorKeys     Mode = 1
 	ModeCursorVisible  Mode = 25
+	ModeKeypad         Mode = 66
 	ModeFocusEvent     Mode = 1004
 	ModeAltScroll      Mode = 1007
 	ModeBracketedPaste Mode = 2004

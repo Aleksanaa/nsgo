@@ -164,11 +164,44 @@ func (e *KeyEncoder) Free() {
 	*e = KeyEncoder{}
 }
 
+// Key encoder options (GhosttyKeyEncoderOption).
+const (
+	keyEncoderOptCursorKeyApplication    = 0
+	keyEncoderOptKeypadKeyApplication    = 1
+	keyEncoderOptIgnoreKeypadWithNumlock = 2
+	keyEncoderOptAltEscPrefix            = 3
+	keyEncoderOptModifyOtherKeysState2   = 4
+	keyEncoderOptKittyFlags              = 5
+	keyEncoderOptMacOSOptionAsAlt        = 6
+	keyEncoderOptBackarrowKeyMode        = 7
+)
+
+// KeyEncoderOptions configures a KeyEncoder without a Terminal.
+type KeyEncoderOptions struct {
+	CursorKeyApplication bool
+	KeypadKeyApplication bool
+	ModifyOtherKeys      bool
+	KittyFlags           uint8
+	OptionAsAlt          bool
+}
+
 // Sync takes the terminal's modes, and whether Option is Alt on macOS.
 func (e *KeyEncoder) Sync(t *Terminal, optionAsAlt bool) {
 	call(fnKeyEncoderSetoptFromTerminal, e.h, t.h)
 	v := int32(b2u(optionAsAlt))
-	call(fnKeyEncoderSetopt, e.h, 6, uintptr(unsafe.Pointer(&v)))
+	call(fnKeyEncoderSetopt, e.h, keyEncoderOptMacOSOptionAsAlt, uintptr(unsafe.Pointer(&v)))
+}
+
+// SetOptions configures the encoder's terminal modes explicitly.
+func (e *KeyEncoder) SetOptions(o KeyEncoderOptions) {
+	call(fnKeyEncoderSetopt, e.h, keyEncoderOptCursorKeyApplication, uintptr(unsafe.Pointer(&o.CursorKeyApplication)))
+	call(fnKeyEncoderSetopt, e.h, keyEncoderOptKeypadKeyApplication, uintptr(unsafe.Pointer(&o.KeypadKeyApplication)))
+	altEsc := true
+	call(fnKeyEncoderSetopt, e.h, keyEncoderOptAltEscPrefix, uintptr(unsafe.Pointer(&altEsc)))
+	call(fnKeyEncoderSetopt, e.h, keyEncoderOptModifyOtherKeysState2, uintptr(unsafe.Pointer(&o.ModifyOtherKeys)))
+	call(fnKeyEncoderSetopt, e.h, keyEncoderOptKittyFlags, uintptr(unsafe.Pointer(&o.KittyFlags)))
+	v := int32(b2u(o.OptionAsAlt))
+	call(fnKeyEncoderSetopt, e.h, keyEncoderOptMacOSOptionAsAlt, uintptr(unsafe.Pointer(&v)))
 }
 
 // Encode returns the bytes the program reads for k, valid until the next

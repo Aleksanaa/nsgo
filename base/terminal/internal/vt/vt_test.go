@@ -177,6 +177,17 @@ func TestEncoders(t *testing.T) {
 	if got := string(k.Encode(KeyEvent{Action: KeyPress, Key: KeyArrowUp})); got != "\x1bOA" {
 		t.Errorf("up in cursor key mode = %q", got)
 	}
+	k.SetOptions(KeyEncoderOptions{CursorKeyApplication: true, ModifyOtherKeys: true, OptionAsAlt: true})
+	if got := string(k.Encode(KeyEvent{Action: KeyPress, Key: KeyArrowUp})); got != "\x1bOA" {
+		t.Errorf("SetOptions cursor key mode = %q", got)
+	}
+	if got := string(k.Encode(KeyEvent{Action: KeyPress, Key: KeyP, Mods: ModCtrl, Text: "p", Unshifted: 'p'})); got != "\x1b[27;5;112~" {
+		t.Errorf("SetOptions modifyOtherKeys = %q", got)
+	}
+	k.SetOptions(KeyEncoderOptions{KittyFlags: 1, OptionAsAlt: true})
+	if got := string(k.Encode(KeyEvent{Action: KeyPress, Key: KeyB, Mods: ModAlt, Text: "b", Unshifted: 'b'})); got != "\x1b[98;3u" {
+		t.Errorf("SetOptions kitty alt+b = %q", got)
+	}
 
 	m, err := NewMouseEncoder()
 	if err != nil {

@@ -69,6 +69,40 @@ func (r *Ref) SetGridSize(cols, rows int) {
 	}
 }
 
+// ScrollToTop scrolls the mounted view's viewport to the top of the scrollback.
+// It has no effect while the alternate screen is active.
+func (r *Ref) ScrollToTop() {
+	if r != nil && r.v != nil {
+		r.v.scrollToTop()
+	}
+}
+
+// ScrollToBottom scrolls the mounted view's viewport to the bottom (the active
+// screen). It has no effect while the alternate screen is active.
+func (r *Ref) ScrollToBottom() {
+	if r != nil && r.v != nil {
+		r.v.scrollToBottom()
+	}
+}
+
+// ScrollLines scrolls the mounted view's viewport by lines rows (negative up
+// into scrollback, positive down toward the active screen). It has no effect
+// while the alternate screen is active.
+func (r *Ref) ScrollLines(lines int) {
+	if r != nil && r.v != nil {
+		r.v.scrollLines(lines)
+	}
+}
+
+// ScrollPages scrolls the mounted view's viewport by pages viewport heights
+// (negative up into scrollback, positive down toward the active screen). It
+// has no effect while the alternate screen is active.
+func (r *Ref) ScrollPages(pages int) {
+	if r != nil && r.v != nil {
+		r.v.scrollPages(pages)
+	}
+}
+
 // DefaultKeyBar is the keys the key bar shows when View.KeyBarKeys is
 // nil: those a software keyboard lacks, Control and Alt applying to the
 // next key.

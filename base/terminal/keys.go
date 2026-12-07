@@ -1,11 +1,59 @@
 package terminal
 
 import (
+	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/base/terminal/internal/vt"
 	"github.com/nsgo-dev/nsgo/internal/keystroke"
 )
+
+// KeyModes are the terminal modes that change how EncodeKey encodes a key.
+type KeyModes struct {
+	// ApplicationCursor enables DECCKM (mode 1), encoding cursor keys as
+	// SS3 sequences (ESC O A) instead of CSI sequences (ESC [ A).
+	ApplicationCursor bool
+	// ApplicationKeypad enables DECNKM (mode 66).
+	ApplicationKeypad bool
+	// ModifyOtherKeys enables xterm modifyOtherKeys mode 2 (CSI > 4 ; 2 m).
+	ModifyOtherKeys bool
+	// KittyFlags are the Kitty keyboard protocol enhancement flags
+	// (disambiguate = 1, report events = 2, alternate keys = 4,
+	// report all keys = 8, associated text = 16).
+	KittyFlags int
+}
+
+// EncodeKey returns the bytes a terminal program receives for a key named as
+// core names keys (such as "ctrl+shift+left", "enter", "alt+b" or "a"),
+// encoded with modes. It returns nil for an unknown key name or if
+// libghostty-vt cannot be loaded.
+func EncodeKey(name string, modes KeyModes) []byte {
+	ev, ok := keyEvent(name)
+	if !ok {
+		return nil
+	}
+	if err := Load(); err != nil {
+		return nil
+	}
+	enc, err := vt.NewKeyEncoder()
+	if err != nil {
+		return nil
+	}
+	defer enc.Free()
+	enc.SetOptions(vt.KeyEncoderOptions{
+		CursorKeyApplication: modes.ApplicationCursor,
+		KeypadKeyApplication: modes.ApplicationKeypad,
+		ModifyOtherKeys:      modes.ModifyOtherKeys,
+		KittyFlags:           uint8(max(0, min(modes.KittyFlags, 0xFF))),
+		OptionAsAlt:          true,
+	})
+	b := enc.Encode(ev)
+	if len(b) == 0 {
+		return nil
+	}
+	return append([]byte(nil), b...)
+}
 
 // keyInfo is Ghostty's key for a key core names, and the character it
 // types without modifiers, 0 for keys that type none.
@@ -68,22 +116,94 @@ var textKeys = func() []string {
 // parseKey reads a key core names ("ctrl+shift+left") as Ghostty's key,
 // the character it types without modifiers, and the modifiers.
 func parseKey(name string) (vt.Key, rune, vt.Mods) {
-	modifiers, name := keystroke.Split(name)
+	ev, ok := keyEvent(name)
+	if !ok {
+		return vt.KeyUnidentified, 0, 0
+	}
+	return ev.Key, ev.Unshifted, ev.Mods
+}
+
+// keyEvent parses a key name as core names keys (or a single ASCII character)
+// into a Ghostty key press event. It returns false for an unknown name or
+// modifier.
+func keyEvent(name string) (vt.KeyEvent, bool) {
+	if name == " " {
+		return vt.KeyEvent{Action: vt.KeyPress, Key: vt.KeySpace, Text: " ", Unshifted: ' '}, true
+	}
+	modifiers, raw := keystroke.Split(name)
+	if raw == "" {
+		return vt.KeyEvent{}, false
+	}
 	var mods vt.Mods
 	for _, m := range modifiers {
-		switch m {
+		switch strings.ToLower(m) {
 		case "shift":
 			mods |= vt.ModShift
-		case "ctrl":
+		case "ctrl", "control":
 			mods |= vt.ModCtrl
-		case "alt":
+		case "alt", "option":
 			mods |= vt.ModAlt
-		case "meta":
+		case "meta", "cmd", "command":
 			mods |= vt.ModSuper
+		default:
+			return vt.KeyEvent{}, false
 		}
 	}
-	k := keys[name]
-	return k.key, k.r, mods
+	if len(modifiers) == 0 && len(raw) == 1 && 'A' <= raw[0] && raw[0] <= 'Z' {
+		k := keys[string(raw[0]-'A'+'a')]
+		return vt.KeyEvent{
+			Action:    vt.KeyPress,
+			Key:       k.key,
+			Mods:      vt.ModShift,
+			Consumed:  vt.ModShift,
+			Text:      raw,
+			Unshifted: k.r,
+		}, true
+	}
+	lower := strings.ToLower(raw)
+	switch lower {
+	case "return":
+		lower = "enter"
+	case "esc":
+		lower = "escape"
+	}
+	k, ok := keys[lower]
+	if !ok {
+		if r, size := utf8.DecodeRuneInString(raw); size == len(raw) {
+			if vk, unshifted, shifted := keyOfRune(r); vk != vt.KeyUnidentified {
+				if shifted {
+					mods |= vt.ModShift
+				}
+				k, ok = keyInfo{vk, unshifted}, true
+			}
+		}
+	}
+	if !ok {
+		return vt.KeyEvent{}, false
+	}
+	var text string
+	var consumed vt.Mods
+	if k.r >= ' ' {
+		text = string(k.r)
+		if mods&vt.ModShift != 0 {
+			if sr, ok := shiftRune(k.r); ok {
+				text = string(sr)
+			} else {
+				text = strings.ToUpper(text)
+			}
+			if mods == vt.ModShift {
+				consumed = vt.ModShift
+			}
+		}
+	}
+	return vt.KeyEvent{
+		Action:    vt.KeyPress,
+		Key:       k.key,
+		Mods:      mods,
+		Consumed:  consumed,
+		Text:      text,
+		Unshifted: k.r,
+	}, true
 }
 
 // keyOfRune returns the key that types r, and whether it takes Shift, on

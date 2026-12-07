@@ -25,6 +25,8 @@ return terminal.View{
 - 桌面运行本地程序；用 `Command` 选择程序。
 - 手机和浏览器通过 `Options.Conn` 连接远程程序，它是一个 `io.ReadWriteCloser`，比如 WebSocket 适配器。
 - 浏览器版本以 WebAssembly 内嵌 libghostty-vt，不需要安装任何东西。
+- `Options.OnOutput` 在终端锁外接收每批原始输出字节的副本（可用于解析自定义 OSC 序列），`Options.OnDir` 在 shell 通过 OSC 7 报告工作目录变化时触发。
+- `Terminal.AltScreen`、`Terminal.Modes`（活动屏幕、括号粘贴、光标/小键盘模式、鼠标跟踪、同步输出、焦点事件、modifyOtherKeys 和 Kitty 键盘标志）、`Terminal.VT`（包含屏幕、回滚区和模式的 VT/ANSI 快照）以及 `Terminal.Reset` 可在不停止程序的情况下检查和重置会话。
 
 ## 外观与网格尺寸
 
@@ -55,7 +57,9 @@ view := terminal.View{
 }
 ```
 
-`Ref.SetFontSize` 和 `Ref.Perform` 从应用自己的控件执行操作。
+`Ref.SetFontSize` 和 `Ref.Perform` 从应用自己的控件执行操作。`Ref.ScrollToTop`、`Ref.ScrollToBottom`、`Ref.ScrollLines` 和 `Ref.ScrollPages`（以及 `ScrollToTop`、`ScrollToBottom`、`ScrollPageUp`、`ScrollPageDown` 动作）用于在主屏幕上滚动视口。
+
+如需以编程方式编码或发送命名按键（如 `"ctrl+shift+left"`、`"alt+b"` 或 `"enter"`），可调用 `terminal.EncodeKey(name, modes)` 并传入 `KeyModes`（或 `term.Modes().KeyModes()`），或直接调用 `term.EncodeKey(name)` / `term.SendKey(name)` 使用运行中终端的实时模式。
 
 ## 鼠标与菜单
 
