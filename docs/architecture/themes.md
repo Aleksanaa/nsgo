@@ -86,7 +86,7 @@ A `Switch` has a track of its own: 30 × 16, 40 × 20 and 48 × 24 pt. `Size.Hei
 
 ### Touch form
 
-`ui.SetAdapt(cx, a)` gives a subtree its `ui.Adapt`, a context key a deeper call overrides: `AdaptNone`, the zero value, keeps the sizes and forms above on every device; `AdaptAuto` takes the touch form where `ui.Touch` reports touches, the web's phones included, as no branch reads `Env.OS`; `AdaptTouch` takes it everywhere, as a kiosk or sheets on a desktop. `nsgo init`'s templates and the gallery set `AdaptAuto` at their roots. One setting replaced two: `Button` grew on its own on touch idioms while fields did not, and menus and pickers took a `Presentation` each app set per component (#3349).
+`ui.SetAdapt(cx, a)` gives a subtree its `ui.Adapt`, a context key a deeper call overrides: `AdaptNone`, the zero value, keeps the sizes and forms above on every device; `AdaptAuto` takes the touch form where `ui.Touch` reports touches, the web's phones included, as no branch reads `Env.OS`; `AdaptTouch` takes it everywhere, as a kiosk or sheets on a desktop. `nsgo init`'s templates set `AdaptAuto` at their roots; the gallery's settings choose among the three (Control form), `AdaptNone` until one is chosen, and build the gallery again in it, as a new language does. One setting replaced two: `Button` grew on its own on touch idioms while fields did not, and menus and pickers took a `Presentation` each app set per component (#3349).
 
 | Component | Touch form |
 | --- | --- |

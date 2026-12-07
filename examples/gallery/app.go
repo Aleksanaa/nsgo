@@ -279,6 +279,8 @@ type gallery struct {
 	chosen *core.Signal[string]
 	// language is the one chosen in the settings, "" the system's.
 	language *core.Signal[string]
+	// adapt is the control form chosen in the settings (ui.SetAdapt).
+	adapt *core.Signal[ui.Adapt]
 	// settingsOpen is whether the settings show, and settingsCategory and
 	// settingsQuery what they show.
 	settingsOpen                    *core.Signal[bool]
@@ -361,7 +363,6 @@ const lastDemo = "lastDemo"
 // NSGO_GALLERY_OPEN names a demo to open at start, for screenshots.
 func Root(cx *core.Scope) core.Node {
 	rememberTheme(cx)
-	ui.SetAdapt(cx, ui.AdaptAuto)
 	env := cx.Env()
 	var picked []string
 	for _, t := range tabs {
@@ -379,6 +380,7 @@ func Root(cx *core.Scope) core.Node {
 		sidebarWidth:     core.NewSignal(cx, sidebarWidth),
 		chosen:           core.NewSignal(cx, locales.For(cx).AppNothingYet()),
 		language:         core.NewSignal(cx, ""),
+		adapt:            core.NewSignal(cx, rememberedAdapt(cx)),
 		settingsOpen:     core.NewSignal(cx, false),
 		settingsCategory: core.NewSignal(cx, ""),
 		settingsQuery:    core.NewSignal(cx, ""),
@@ -422,8 +424,11 @@ func Root(cx *core.Scope) core.Node {
 		// A new language builds the gallery again in it, as a new layout
 		// does, keeping what is open.
 		i18n.Language(cx)
+		// So does a new control form.
+		adapt := g.adapt.Get()
 		// What the layout builds mounts untracked, outside this function.
 		return core.Func(func(cx *core.Scope) core.Node {
+			ui.SetAdapt(cx, adapt)
 			colors := ui.ColorsOf(cx)
 			var children []core.Node
 			switch {

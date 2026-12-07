@@ -233,6 +233,40 @@ func TestColorThemeChosen(t *testing.T) {
 	}
 }
 
+// TestAdaptChosen shows the desktop form by default, builds the gallery
+// again in the control form chosen in the settings, and keeps it for the
+// next launch, on a desktop as on a phone.
+func TestAdaptChosen(t *testing.T) {
+	headless(t)
+	app := startPhone(t)
+	openTab(app, settingsTab())
+	if got := app.Find("id:adapt").Frame.Size.Height; got != ui.ButtonHeight {
+		t.Fatalf("by default the control form's select is %v tall, want the desktop %v", got, ui.ButtonHeight)
+	}
+	app.Press("id:adapt")
+	app.Press("id:adapt-1")
+	if got, _ := app.Storage().GetItem(adaptKey); got != "auto" {
+		t.Fatalf("kept %q, want auto", got)
+	}
+	if got := app.Find("id:adapt").Frame.Size.Height; got != 44 {
+		t.Fatalf("with Automatic a phone's select is %v tall, want 44", got)
+	}
+	app.Press("id:adapt")
+	app.Press("id:adapt-0")
+	if got, ok := app.Storage().GetItem(adaptKey); ok {
+		t.Fatalf("kept %q for Desktop, want nothing", got)
+	}
+	if got := app.Find("id:adapt").Frame.Size.Height; got != ui.ButtonHeight {
+		t.Fatalf("with Desktop a phone's select is %v tall, want %v", got, ui.ButtonHeight)
+	}
+
+	app = startDesktop(t, nsgotest.Storage(map[string]string{adaptKey: "touch"}))
+	app.Press("id:settings")
+	if got := app.Find("id:adapt").Frame.Size.Height; got != 44 {
+		t.Fatalf("with Touch kept, a desktop's select is %v tall, want 44", got)
+	}
+}
+
 // TestPhoneLargeTitles titles the indexes, the settings and the demos that
 // scroll with iOS's large title, and leaves the others a compact bar.
 func TestPhoneLargeTitles(t *testing.T) {

@@ -29,6 +29,11 @@ colorTheme: Color theme
 colorThemeDefault: Default
 colorThemeWarmDusk: Warm Dusk
 settingsColorThemeDetail: The gallery's colors, from NSGo's built-in themes.
+adapt: Control form
+adaptNone: Desktop
+adaptAuto: Automatic
+adaptTouch: Touch
+settingsAdaptDetail: The size and form of controls, from ui.SetAdapt. Desktop keeps them compact everywhere, Automatic makes them larger with sheets on touch devices, and Touch does so on every device.
 settingsThemeDetail: Whether the gallery shows light or dark, or follows the system.
 theme: Theme
 themeSystem: System

@@ -14,4 +14,4 @@
 
 ### Added
 
-- `ui.SetAdapt` gives a subtree touch sizes and forms: single-line fields, pickers and `ui.NumberInput` as tall as a default button, which leaves a field beside a button lined up, with taller buttons, OTP cells and form rows, and dialogs, menus and pickers as sheets (#3349, #3236).
+- `ui.SetAdapt` gives a subtree touch sizes and forms: single-line fields, pickers and `ui.NumberInput` as tall as a default button, which leaves a field beside a button lined up, with taller buttons, OTP cells and form rows, and dialogs, menus and pickers as sheets, which the gallery's settings switch among to show each form (#3349, #3236).

@@ -49,6 +49,10 @@ func (g *gallery) settingsCategories(cx *core.Scope) []ui.SettingsCategory {
 			ID: "colors", Title: locales.ColorTheme(cx), Description: locales.SettingsColorThemeDetail(cx),
 			Keywords: []string{"color", "palette", locales.ColorThemeDefault(cx), locales.ColorThemeWarmDusk(cx)},
 			Control:  g.colorThemeSelect(cx),
+		}, {
+			ID: "adapt", Title: locales.Adapt(cx), Description: locales.SettingsAdaptDetail(cx),
+			Keywords: []string{"adapt", "touch", "mobile", "phone", "desktop", "size", locales.AdaptNone(cx), locales.AdaptAuto(cx), locales.AdaptTouch(cx)},
+			Control:  g.adaptSelect(cx),
 		}}}}}}
 	return append(categories, ui.SettingsCategory{ID: "help", Title: locales.SettingsHelp(cx), Icon: lucide.CircleQuestionMark,
 		Groups: []ui.SettingsGroup{{ID: "stats", Title: locales.SettingsStats(cx), Items: []ui.SettingsItem{{
@@ -167,6 +171,41 @@ func (g *gallery) colorThemeSelect(cx *core.Scope) core.Node {
 			cx.Storage().SetItem(colorThemeKey, name)
 		}
 	}, Label: locales.ColorTheme(cx), TestID: "color-theme", Style: core.Style{Width: core.Pt(140)}}
+}
+
+// adaptKey keeps the control form chosen in the settings; without it the
+// gallery shows ui.AdaptNone's.
+const adaptKey = "adapt"
+
+// rememberedAdapt is the control form chosen last time.
+func rememberedAdapt(cx *core.Scope) ui.Adapt {
+	switch v, _ := cx.Storage().GetItem(adaptKey); v {
+	case "auto":
+		return ui.AdaptAuto
+	case "touch":
+		return ui.AdaptTouch
+	}
+	return ui.AdaptNone
+}
+
+// adaptSelect chooses the control form, which builds the gallery again in
+// it, and keeps the choice.
+func (g *gallery) adaptSelect(cx *core.Scope) core.Node {
+	return ui.Select[ui.Adapt]{Options: []ui.Option[ui.Adapt]{
+		{Value: ui.AdaptNone, Label: locales.AdaptNone(cx)},
+		{Value: ui.AdaptAuto, Label: locales.AdaptAuto(cx)},
+		{Value: ui.AdaptTouch, Label: locales.AdaptTouch(cx)},
+	}, Value: g.adapt.Get, OnChange: func(a ui.Adapt) {
+		switch a {
+		case ui.AdaptAuto:
+			cx.Storage().SetItem(adaptKey, "auto")
+		case ui.AdaptTouch:
+			cx.Storage().SetItem(adaptKey, "touch")
+		default:
+			cx.Storage().RemoveItem(adaptKey)
+		}
+		g.adapt.Set(a)
+	}, Label: locales.Adapt(cx), TestID: "adapt", Style: core.Style{Width: core.Pt(140)}}
 }
 
 // languageNames are the catalogs' languages named in themselves, for the

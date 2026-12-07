@@ -15,6 +15,11 @@ colorTheme: 配色
 colorThemeDefault: 默认
 colorThemeWarmDusk: 暖暮
 settingsColorThemeDetail: Gallery 的颜色，来自 NSGo 内置主题。
+adapt: 控件形态
+adaptNone: 桌面
+adaptAuto: 自动
+adaptTouch: 触控
+settingsAdaptDetail: 控件的尺寸和形态，来自 ui.SetAdapt。桌面在所有设备上保持紧凑；自动在触控设备上用更大的控件和底部面板；触控在所有设备上都这样。
 settingsThemeDetail: Gallery 显示浅色、深色，或与系统一致。
 theme: 主题
 themeSystem: 系统
