@@ -151,6 +151,9 @@ type painter struct {
 	// resolveImage and resolveOffscreen override window-backed image caches for windowless RenderDrawing.
 	resolveImage     func(driver.ImageSource) *imageSlot
 	resolveOffscreen func(*driver.OffscreenCanvas) *offscreenEntry
+	// popup is the overlay a popup window's pass draws whole
+	// (overlaypopup.go), nil in the window's own.
+	popup *view
 }
 
 // composed is a web view or HDR GPU view a pass reached.
@@ -582,6 +585,9 @@ func (w *window) frame() {
 		w.lost()
 		return
 	}
+	// The overlays shown past the window changed with it: their popups
+	// draw them.
+	w.paintPopups()
 	if wh := webViews.Load(); wh != nil {
 		wh.composedPlaced(w, p.composed, layers)
 	} else if g := gpus.Load(); g != nil && w.composition != nil {
@@ -731,6 +737,10 @@ func (w *window) place(v *view, parent matrix, x, y, perspective driver.Points, 
 // parent's coordinates, and x, y where v's origin goes in them. A view
 // with filters or turned out of its plane is drawn through effects.
 func (p *painter) draw(v *view, parent matrix, x, y driver.Points) {
+	// An overlay shown past the window is its popup's to draw.
+	if v.props.BeyondWindow && v != p.popup && p.w.popupOf(v) != nil {
+		return
+	}
 	if p.skips(v) {
 		return
 	}

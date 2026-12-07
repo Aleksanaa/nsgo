@@ -607,6 +607,15 @@ type window struct {
 	barDrag  *barDrag
 	tracking bool
 
+	// overlayPopups are the windows its anchored overlays show in past it,
+	// overlayArea the work area its root view was last given while
+	// overlayAreaSent, and sizeMoving set while the user drags or sizes it
+	// (overlaypopup.go).
+	overlayPopups   []*overlayPopup
+	overlayArea     driver.Bounds
+	overlayAreaSent bool
+	sizeMoving      bool
+
 	// The views under the pointer that follow hovers, and where the
 	// pointer is while it is over the client area.
 	hovered   hover.Tracker
@@ -1392,6 +1401,8 @@ func (w *window) applyBatches() {
 		}
 		w.reapply = false
 	}
+	// Overlays shown, moved or gone past the window: their popups follow.
+	w.syncPopups()
 	done()
 }
 
@@ -2867,6 +2878,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		return 0
 	}
 	w.reportModality(message, wParam)
+	w.popupMessage(message)
 	if message == wmMouseActivate && w.kind == driver.SurfacePanel && w.noActivate {
 		return maNoActivate
 	}
@@ -2940,6 +2952,11 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 	case wmPointerCaptureChanged:
 		w.touchFinger(message, wParam, lParam)
 	case wmMouseLeave:
+		if w.overPopup() {
+			// Gone to a popup of its overlays, whose moves are the window's.
+			w.tracking = false
+			return 0
+		}
 		w.testPanelPointerSet = false
 		if !clientCaptionButton(w.chrome.pressed) {
 			w.setHover(0)
@@ -3067,6 +3084,10 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			fn(w, lParam)
 		}
 	case wmActivateApp:
+		if wParam == 0 {
+			// Another app took the foreground: a press beyond the overlays.
+			w.pressBeyond()
+		}
 		if wParam == 0 && lockedPointer.owner != nil {
 			if fn, ok := winPointerRelease.Get(); ok {
 				fn(lockedPointer.owner, true)
@@ -3206,6 +3227,8 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		}
 	case wmEnterSizeMove:
 		w.cancelPanelFrame()
+		// The room past it is told once the drag settles.
+		w.sizeMoving = true
 	case wmMouseMove:
 		if w.chrome.pressed == htMaxButton {
 			w.chrome.pressed = 0
@@ -3339,6 +3362,8 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			w.longPressed()
 		case passTimer:
 			w.passUnpainted()
+		case popupTimer:
+			w.passAround()
 		default:
 			w.richEditTimer(wParam)
 		}
@@ -3447,6 +3472,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			return r
 		}
 	case wmDestroy:
+		w.closePopups()
 		w.cancelPanelFrame()
 		w.startup.close()
 		w.unobserveEmbeddedRoot()

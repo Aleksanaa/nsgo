@@ -164,6 +164,12 @@ func (m *measuring) visit(v *view, parent matrix, x, y driver.Points, clip rectF
 	}
 	all = all || v.queued
 	v.queued, v.below = false, false
+	if v.props.BeyondWindow && m.w.popupOf(v) != nil {
+		// Its popup draws it: nothing of the window.
+		v.area, v.tree = noArea, noArea
+		m.forget(v)
+		return
+	}
 	pl, ok := m.w.place(v, parent, x, y, m.perspective, m.of)
 	if !ok {
 		v.area, v.tree = noArea, noArea
@@ -346,6 +352,11 @@ func pixels(r rectF, scale float64) rect {
 // skips reports whether the pass leaves v and its subtree out: they show
 // nowhere, or meet none of the areas a partial frame draws.
 func (p *painter) skips(v *view) bool {
+	if p.popup != nil {
+		// A popup's pass draws its overlay whole, which the window's
+		// measure leaves out.
+		return false
+	}
 	t := v.tree
 	if t == (rectF{}) || unknown(t) {
 		// Not measured yet, or drawn through effects.
