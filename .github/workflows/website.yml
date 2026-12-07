@@ -10,6 +10,7 @@ on:
       - "go.sum"
       - "examples/gallery/**"
       - "docs/public/**"
+      - "docs/community/**"
       - "website/**"
       - ".github/workflows/website.yml"
   # Daily, so the header's GitHub stars stay current.

@@ -2,10 +2,11 @@
 // the header and footer, the home page and the docs of docs/public/.
 // astro.config.mjs and the share-cards command read this file.
 import { defineSite } from 'nsgo-website/config';
+import { communityCopies } from './src/lib/community-copy';
 import { docGroups } from './src/lib/docs';
 import { gallery } from './src/gallery';
 import { buildHomeSections } from './src/lib/home-sections';
-import { SITE_LANGS } from './src/locales';
+import { SITE_LANGS, type SiteLang } from './src/locales';
 import { platforms } from './src/platforms';
 import { goApp } from './src/snippets';
 
@@ -13,6 +14,9 @@ const repo = 'https://github.com/nsgo-dev/nsgo';
 
 const { pages, groups } = docGroups();
 const platformCount = platforms.length;
+
+const localizedCommunity = <K extends 'title' | 'navLabel' | 'navNote'>(key: K) =>
+  Object.fromEntries(SITE_LANGS.map((lang) => [lang, communityCopies[lang][key]])) as Record<SiteLang, string>;
 
 const benchmarksLabel = {
   en: 'Benchmarks',
@@ -110,6 +114,12 @@ export default defineSite({
     'sponsors',
   ],
   community: [
+    {
+      label: localizedCommunity('navLabel'),
+      note: localizedCommunity('navNote'),
+      href: 'community/',
+      icon: 'open-book',
+    },
     {
       label: {
         en: 'Telegram group',
@@ -234,6 +244,7 @@ export default defineSite({
         href: 'docs/',
       },
       { label: benchmarksLabel, href: 'benchmarks/' },
+      { label: localizedCommunity('title'), href: 'community/' },
       {
         label: {
           en: 'Changelog',

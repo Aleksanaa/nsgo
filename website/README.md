@@ -32,6 +32,7 @@ here; a setting this site needs that the package lacks belongs there too.
 | --- | --- | --- |
 | Home | `/` | `site.config.ts`'s `home`, with `src/components/home/` |
 | Docs | `/docs/` | `docs/public/` |
+| Community | `/community/` | `docs/community/`, with `src/components/CommunityList.astro` and `CommunityPost.astro` |
 | Benchmarks | `/benchmarks/` | `src/components/Benchmarks.astro` |
 | Sponsors | `/sponsors/` | `site.config.ts`'s `sponsors`, with `src/assets/sponsors/` |
 
@@ -130,6 +131,16 @@ Search is Starlight's Pagefind, built with the site, so it works in
 - **Search by version**, once versions exist.
 - **Checks.** The build fails on a broken link or anchor, and code blocks
   marked as programs compile through `go tool nsgo check`.
+
+## Community
+
+Community articles, project updates and release logs live in `docs/community/`,
+one folder per language (`en/`, `zh/`, ...), described in
+[`docs/community/README.md`](../docs/community/README.md). Each post uses YAML
+front matter (`title`, `description`, `date`, `category`, optional `author`,
+`authorUrl`, `tags`, `version`, `draft`). A language without a translation
+shows the English copy with a notice. Each language also publishes an RSS 2.0
+feed at `/community/rss.xml` (and `/<lang>/community/rss.xml`).
 
 ## Deployment
 
