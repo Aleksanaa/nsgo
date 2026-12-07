@@ -145,6 +145,7 @@ func embedMethods() []objc.MethodDef {
 		{Cmd: sel("dealloc"), Fn: func(self objc.ID, cmd objc.SEL) {
 			if s := embedded(self); s != nil {
 				s.close()
+				s.releaseEmbed()
 				delete(views, self)
 			}
 			apple.Super(self, cmd)
@@ -358,6 +359,28 @@ func (s *surface) close() {
 		if v.surface == s && id != s.native {
 			delete(views, id)
 		}
+	}
+}
+
+// releaseEmbed lets go of the objects and blocks the host set on a closed NSGoView.
+func (s *surface) releaseEmbed() {
+	e := s.embed
+	if e == nil {
+		return
+	}
+	for _, o := range []*objc.ID{&e.params, &e.dataDir, &e.locale, &e.tokens, &e.darkTokens, &e.onError, &e.onOpenURL} {
+		if *o != 0 {
+			o.Send(selRelease)
+			*o = 0
+		}
+	}
+	for name, block := range e.handlers {
+		block.Send(selRelease)
+		delete(e.handlers, name)
+	}
+	for name, block := range e.factories {
+		block.Send(selRelease)
+		delete(e.factories, name)
 	}
 }
 
