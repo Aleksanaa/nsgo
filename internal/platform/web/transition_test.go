@@ -52,10 +52,11 @@ func TestTransitionsRunBesideAnimatedValues(t *testing.T) {
 	}
 
 	// Changing Opacity and Scale keeps CSS opacity transition and starts a frame-stepped transform transition for unbound Scale beside TranslateX.
-	style.Opacity = 0.2
-	style.Transform.Scale = 0.5
+	next := style
+	next.Opacity = 0.2
+	next.Transform.Scale = 0.5
 	s.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
-		{Kind: driver.ItemViewStyle, ID: 1, ViewStyle: &style},
+		{Kind: driver.ItemViewStyle, ID: 1, ViewStyle: &next},
 	}})
 	if v.styleTr == nil || !s.transitions[v] {
 		t.Fatal("unbound Scale change beside bound TranslateX did not start a frame-stepped transition")
