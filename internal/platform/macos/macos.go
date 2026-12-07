@@ -299,6 +299,9 @@ type surface struct {
 	webOver          *view              // web view under the pointer, left when covered and nudged when uncovered
 	webs             map[*view]struct{} // web views, whose tracking area owners pick keeps filtered (guardWebTracking)
 	root             driver.NodeID      // the root view's, which the batches name
+	// overlayArea is the area the root view's overlays past the window were last given, while overlayAreaSent (overlaypanel.go).
+	overlayArea     driver.Bounds
+	overlayAreaSent bool
 	// mouse is finger 0 of the views' touches; touched is the last NSEvent reported, which AppKit passes up the views.
 	mouse finger.Fingers
 	// clicks is restartClicks': the view the window's last left mouse down hit, and how many of the window server's count of that click came before it.
@@ -683,6 +686,7 @@ func loadAppKit() {
 		objc.MethodDef{Cmd: sel("layout"), Fn: inputLayout},
 	))
 	registerInput()
+	registerOverlayPanels()
 	registerSelection()
 	registerContent()
 	registerQuickLook()
@@ -1087,6 +1091,7 @@ func (s *surface) close() {
 	}
 	s.closed = true
 	s.panelMotion.Stop()
+	s.closeOverlayPanels()
 	s.stopOutsideClicks()
 	s.closeDialogs()
 
@@ -1504,7 +1509,7 @@ func (s *surface) requestRefresh() {
 func (s *surface) reportFrameWindow(env driver.Environment) {
 	s.devFrame.record(env)
 	visible := s.window != 0 && s.kind != driver.SurfaceTrayIcon && env.Lifecycle != driver.LifecycleBackground
-	s.engine.SetFrameWindow(visible, visible && objc.Send[bool](s.window, sel("isKeyWindow")))
+	s.engine.SetFrameWindow(visible, visible && (objc.Send[bool](s.window, sel("isKeyWindow")) || overlayPanelKey(s)))
 }
 
 // observe watches what the environment and the back and press-outside
@@ -1537,6 +1542,9 @@ func (s *surface) observe() {
 				return
 			}
 			s.childWindowEvent(name)
+			if len(overlayPanels) != 0 || s.overlayAreaSent {
+				s.syncOverlayPanels()
+			}
 			if name == "NSWindowWillEnterFullScreenNotification" || name == "NSWindowWillExitFullScreenNotification" {
 				// A transition, however it started, settles before an explicit request runs.
 				s.fullScreenTransition.busy = true
@@ -1579,7 +1587,7 @@ func (s *surface) observe() {
 
 	// Keys and mouse buttons held as the window stops being key come up for the app: their ups go to the window that is key now, or to none.
 	s.stops = append(s.stops, apple.Observe(center, apple.Global(appKitPath, "NSWindowDidResignKeyNotification"), func(note objc.ID) {
-		if note.Send(sel("object")) == s.window && !s.settingPanelFrame {
+		if note.Send(sel("object")) == s.window && !s.settingPanelFrame && !s.keyToPanel() {
 			s.commitMarked()
 			s.releaseKeys()
 			s.releaseMouseButtons()
@@ -1653,7 +1661,7 @@ func observeApp() {
 // others to the views that hit, which move the window or select text
 // before their own handling.
 func (s *surface) filter(event objc.ID) objc.ID {
-	if s.perf == nil || event.Send(selWindow) != s.window {
+	if s.perf == nil || !s.owns(event.Send(selWindow)) {
 		return s.filterEvent(event)
 	}
 	start := time.Now()
@@ -1668,7 +1676,7 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 	if !inputAllowed(event) {
 		return 0
 	}
-	if s.window == 0 || event.Send(selWindow) != s.window || s.engine == nil {
+	if s.window == 0 || !s.owns(event.Send(selWindow)) || s.engine == nil {
 		return event
 	}
 	const typeLeftDown, typeLeftUp, typeRightDown, typeRightUp, typeMouseMoved, typeLeftDragged, typeRightDragged, typeKeyDown, typeKeyUp, typeFlagsChanged, typeScrollWheel, typeOtherDown, typeOtherUp, typeOtherDragged = 1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 22, 25, 26, 27
@@ -1694,11 +1702,14 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 	case typeKeyUp:
 		// Not gated by hasKeys: a key whose down was reported comes up wherever the focus went since. The event goes on to AppKit.
 		s.keyUp(objc.Send[uint16](event, sel("keyCode")), apple.Modifiers(objc.Send[uint](event, sel("modifierFlags"))))
+		if s.keyToOverlayPanel(event) {
+			return 0
+		}
 	case typeMouseMoved:
 		// The hovers the move reports and the cursor follow where the
 		// content shows.
 		s.commitPending()
-		s.pick(objc.Send[apple.CGPoint](event, selLocationInWindow), true, true)
+		s.pick(eventLocation(event), true, true)
 	case typeScrollWheel:
 		phase, momentum := objc.Send[uint](event, sel("phase")), objc.Send[uint](event, sel("momentumPhase"))
 		if momentum == 0 && phase&(phaseBegan|phaseMayBegin) != 0 {
@@ -1735,6 +1746,9 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 			s.engine.Dispatch(driver.Event{Kind: driver.EventBack})
 			return 0
 		}
+		if s.keyToOverlayPanel(event) {
+			return 0
+		}
 	case typeLeftDown:
 		s.engine.InputModality(driver.ModalityPointer)
 		s.keyMatcher.Reset()
@@ -1752,7 +1766,7 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 		s.dragMoved(event)
 	case typeLeftUp:
 		s.mouseButtonUp(driver.MouseButtonLeft, event)
-		s.pick(objc.Send[apple.CGPoint](event, selLocationInWindow), true, false)
+		s.pick(eventLocation(event), true, false)
 		if s.releaseScrolls() || s.selectUp() {
 			return 0
 		}
@@ -1783,7 +1797,7 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 
 // keyFocus returns the view of the surface's that has the keyboard focus itself and hears its keys go down (View.OnKeyDown), or nil.
 func (s *surface) keyFocus() *view {
-	v := views[s.window.Send(sel("firstResponder"))]
+	v := views[s.firstResponder()]
 	if v == nil || v.surface != s || !v.events.Has(driver.EventKeyDown) {
 		return nil
 	}
@@ -1895,7 +1909,7 @@ func (s *surface) surfacePagePointAt(loc apple.CGPoint) driver.Point {
 
 // mouseButtonDown reports btn going down from event to the innermost listening view under the pointer, or with ID 0 when heldMouse is enabled, and returns whether a view heard it.
 func (s *surface) mouseButtonDown(btn driver.MouseButton, event objc.ID) bool {
-	loc := objc.Send[apple.CGPoint](event, selLocationInWindow)
+	loc := eventLocation(event)
 	mods := apple.Modifiers(objc.Send[uint](event, sel("modifierFlags")))
 	clicks := uint32(max(objc.Send[int](event, sel("clickCount")), 1))
 	return s.mouseButtonDownAt(btn, loc, mods, clicks)
@@ -1942,7 +1956,7 @@ func (s *surface) mouseButtonDownAt(btn driver.MouseButton, loc apple.CGPoint, m
 
 // mouseButtonUp reports btn coming up from event to the view its down went to (or the view currently under the pointer if no down was recorded).
 func (s *surface) mouseButtonUp(btn driver.MouseButton, event objc.ID) {
-	loc := objc.Send[apple.CGPoint](event, selLocationInWindow)
+	loc := eventLocation(event)
 	mods := apple.Modifiers(objc.Send[uint](event, sel("modifierFlags")))
 	clicks := uint32(max(objc.Send[int](event, sel("clickCount")), 1))
 	s.mouseButtonUpAt(btn, loc, mods, clicks)
@@ -2045,12 +2059,12 @@ func (s *surface) modifierKey(event objc.ID) {
 // keyboard focus is in its view, or nothing has it in a window of its
 // own.
 func (s *surface) hasKeys() bool {
-	first := s.window.Send(sel("firstResponder"))
-	if first == 0 || first == s.window {
-		return !s.embedded
+	w := s.focusWindow()
+	first := w.Send(sel("firstResponder"))
+	if first == 0 || first == w {
+		return !s.embedded && w == s.window
 	}
-	return objc.Send[bool](first, sel("isKindOfClass:"), apple.Class("NSView")) &&
-		objc.Send[bool](first, sel("isDescendantOf:"), s.native)
+	return s.holds(first)
 }
 
 // under reports whether a mouse event is over the surface's view.
@@ -2058,7 +2072,7 @@ func (s *surface) under(event objc.ID) bool {
 	if !s.embedded {
 		return true
 	}
-	loc := objc.Send[apple.CGPoint](event, selLocationInWindow)
+	loc := eventLocation(event)
 	p := objc.Send[apple.CGPoint](s.native, selConvertPoint, loc, objc.ID(0))
 	b := objc.Send[apple.CGRect](s.native, selBounds)
 	return p.X >= 0 && p.Y >= 0 && p.X < b.Size.Width && p.Y < b.Size.Height
@@ -2115,13 +2129,13 @@ func (s *surface) isBack(event objc.ID) bool {
 // composing reports whether an input method is composing text in the
 // focused text field.
 func (s *surface) composing() bool {
-	first := s.window.Send(sel("firstResponder"))
+	first := s.firstResponder()
 	return first != 0 && objc.Send[bool](first, sel("respondsToSelector:"), sel("hasMarkedText")) &&
 		objc.Send[bool](first, sel("hasMarkedText"))
 }
 
 // editing reports whether keys go to a text field or a web page.
-func (s *surface) editing() bool { return windowEditing(s.window) }
+func (s *surface) editing() bool { return windowEditing(s.focusWindow()) }
 
 // windowEditing reports whether the keys of window w, the app's or AppKit's, go to a text field or a web page.
 func windowEditing(w objc.ID) bool {
@@ -2140,7 +2154,7 @@ func windowEditing(w objc.ID) bool {
 // pressOutside reports a mouse down to each view listening for presses
 // outside it that neither holds the view hit nor the point.
 func (s *surface) pressOutside(event objc.ID) {
-	loc := objc.Send[apple.CGPoint](event, selLocationInWindow)
+	loc := eventLocation(event)
 	var hit objc.ID
 	at := driver.Point{}
 	for _, v := range s.views {
@@ -2150,8 +2164,7 @@ func (s *surface) pressOutside(event objc.ID) {
 		if hit == 0 {
 			p := objc.Send[apple.CGPoint](s.native, selConvertPoint, loc, objc.ID(0))
 			at = driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)}
-			up := objc.Send[apple.CGPoint](s.native.Send(selSuperview), selConvertPoint, loc, objc.ID(0))
-			if hit = s.native.Send(sel("hitTest:"), up); hit == 0 {
+			if hit = s.hitTestAt(loc, false); hit == 0 {
 				hit = s.native
 			}
 		}
@@ -2668,6 +2681,9 @@ func (s *surface) apply(b *driver.MountBatch) {
 		switch it.Kind {
 		case driver.ItemDelete:
 			v.up = nil
+			if p := overlayPanelOf(v); p != nil {
+				p.close()
+			}
 			s.repick = true
 			kept := s.vanish(v, lb)
 			s.delete(v, kept)
@@ -2677,12 +2693,17 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 		case driver.ItemRemove:
 			v.up = nil
+			if p := overlayPanelOf(v); p != nil {
+				p.close()
+			}
 			s.repick = true
 			apple.Msg(v.native, selRemoveFromSuperview)
 		case driver.ItemInsert:
 			v.up = s.views[it.Parent]
 			parent := s.views[it.Parent].childHost()
-			if it.Before == 0 {
+			// An overlay shown past the window is in its panel, over what
+			// the window shows.
+			if it.Before == 0 || adopted(s.views[it.Before]) {
 				apple.Msg(parent, selAddSubview, uintptr(v.native))
 			} else {
 				const below = ^uintptr(0) // NSWindowBelow (-1)
@@ -2863,6 +2884,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 		s.directTree(root.native)
 	}
 	s.finish()
+	s.syncOverlayPanels()
 	for _, it := range focus {
 		if v := s.views[it.ID]; v != nil {
 			if it.Kind == driver.ItemFocus {
@@ -3122,7 +3144,7 @@ func (v *view) mouse(kind driver.EventKind, event objc.ID) {
 		v.dispatch(kind)
 		return
 	}
-	v.mouseAt(kind, objc.Send[apple.CGPoint](event, selLocationInWindow))
+	v.mouseAt(kind, eventLocation(event))
 }
 
 // pressedButton is the button held down: the first of those AppKit says
@@ -3141,7 +3163,7 @@ func pressedButton() driver.MouseButton {
 // pointer returns event's position in v and in its root view, and the
 // modifier keys held, for an event of kind.
 func (v *view) pointer(kind driver.EventKind, event objc.ID) driver.Event {
-	loc := objc.Send[apple.CGPoint](event, selLocationInWindow)
+	loc := eventLocation(event)
 	p := v.windowPoint(loc)
 	return driver.Event{Kind: kind, Point: driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)}, Page: v.page(loc),
 		Modifiers: apple.Modifiers(objc.Send[uint](event, sel("modifierFlags")))}
@@ -3377,7 +3399,7 @@ func (s *surface) touch(event objc.ID, report func(*surface, driver.Point) (driv
 		return
 	}
 	s.touched = seen
-	loc := objc.Send[apple.CGPoint](event, selLocationInWindow)
+	loc := eventLocation(event)
 	p := objc.Send[apple.CGPoint](s.native, selConvertPoint, loc, objc.ID(0))
 	if ev, ok := report(s, driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)}); ok {
 		s.captureTouches(&ev)
@@ -3450,7 +3472,7 @@ func mouseDown(self objc.ID, cmd objc.SEL, event objc.ID) {
 	v.pressAt = v.pointer(driver.EventPressDown, event)
 	v.pressAt.Count = uint32(max(objc.Send[int](event, sel("clickCount")), 1))
 	// A long press on a text's span is the span's.
-	v.pressAt.Index = v.indexAt(v.windowPoint(objc.Send[apple.CGPoint](event, selLocationInWindow)))
+	v.pressAt.Index = v.indexAt(v.windowPoint(eventLocation(event)))
 	v.pressed(driver.EventPressDown)
 	if v.events.Has(driver.EventLongPress) {
 		e, long := v.surface.engine, v.pressAt
@@ -3473,7 +3495,7 @@ func (s *surface) restartClicks(event objc.ID) objc.ID {
 	if frame == 0 {
 		return event
 	}
-	at := objc.Send[apple.CGPoint](event, selLocationInWindow)
+	at := eventLocation(event)
 	hit := frame.Send(sel("hitTest:"), objc.Send[apple.CGPoint](frame, selConvertPoint, at, objc.ID(0)))
 	n := objc.Send[int](event, sel("clickCount"))
 	switch {
@@ -3504,7 +3526,7 @@ func mouseUp(self objc.ID, cmd objc.SEL, event objc.ID) {
 		}
 		return
 	}
-	p := v.windowPoint(objc.Send[apple.CGPoint](event, selLocationInWindow))
+	p := v.windowPoint(eventLocation(event))
 	b := objc.Send[apple.CGRect](self, selBounds)
 	pressed := v.pressing.Swap(false)
 	if !pressed {
@@ -3548,7 +3570,7 @@ func rightMouseDown(self objc.ID, cmd objc.SEL, event objc.ID) {
 // hold the one listening, as a list's row holds its content.
 func (s *surface) contextView(event objc.ID) *view {
 	stop := s.native.Send(selSuperview)
-	for n := s.hitAt(objc.Send[apple.CGPoint](event, selLocationInWindow)); n != 0 && n != stop; n = n.Send(selSuperview) {
+	for n := s.hitAt(eventLocation(event)); n != 0 && n != stop; n = n.Send(selSuperview) {
 		if v := views[n]; v != nil && v.native == n && v.events.Has(driver.EventContextMenu) {
 			return v
 		}
@@ -3816,10 +3838,25 @@ func (s *surface) hitAt(loc apple.CGPoint) objc.ID {
 	if up == 0 {
 		return 0
 	}
-	rawHit = true
-	hit := s.native.Send(sel("hitTest:"), objc.Send[apple.CGPoint](up, selConvertPoint, loc, objc.ID(0)))
-	rawHit = false
-	return hit
+	return s.hitTestAt(loc, true)
+}
+
+// hitTestAt returns the deepest view at loc, a point of the window, that
+// takes the pointer, in an overlay's panel over the window first: AppKit's
+// hit test's when raw, else the one hitTest: answers.
+func (s *surface) hitTestAt(loc apple.CGPoint, raw bool) objc.ID {
+	if hit, over := s.hitOverlayPanels(loc, raw); over {
+		return hit
+	}
+	up := s.native.Send(selSuperview)
+	if up == 0 {
+		return 0
+	}
+	if raw {
+		rawHit = true
+		defer func() { rawHit = false }()
+	}
+	return s.native.Send(sel("hitTest:"), objc.Send[apple.CGPoint](up, selConvertPoint, loc, objc.ID(0)))
 }
 
 // covers reports whether the mouse is over v, hit being the view under it.
@@ -3833,7 +3870,7 @@ func covers(v *view, hit objc.ID) bool {
 // they clip what they draw.
 func tracks(v *view, loc apple.CGPoint) bool {
 	for n := v.native; n != 0; n = n.Send(selSuperview) {
-		p := objc.Send[apple.CGPoint](n, selConvertPoint, loc, objc.ID(0))
+		p := fromWindow(n, loc)
 		r := objc.Send[apple.CGRect](n, selBounds)
 		if p.X < r.Origin.X || p.Y < r.Origin.Y || p.X >= r.Origin.X+r.Size.Width || p.Y >= r.Origin.Y+r.Size.Height {
 			return false
@@ -4003,9 +4040,9 @@ func mouseEntered(self objc.ID, _ objc.SEL, event objc.ID) {
 	}
 	v.surface.inside[v] = struct{}{}
 	if v.sc != nil && event != 0 {
-		v.hovered(objc.Send[apple.CGPoint](event, selLocationInWindow))
+		v.hovered(eventLocation(event))
 	}
-	if !v.over && (event == 0 || covers(v, v.surface.hitAt(objc.Send[apple.CGPoint](event, selLocationInWindow)))) {
+	if !v.over && (event == 0 || covers(v, v.surface.hitAt(eventLocation(event)))) {
 		v.over = true
 		v.mouse(driver.EventMouseEnter, event)
 	}
@@ -4037,7 +4074,7 @@ func mouseMoved(self objc.ID, _ objc.SEL, event objc.ID) {
 	}
 	defer v.surface.measuring(false)()
 	if v.sc != nil && event != 0 {
-		v.hovered(objc.Send[apple.CGPoint](event, selLocationInWindow))
+		v.hovered(eventLocation(event))
 	}
 	if !v.over {
 		return
@@ -4054,7 +4091,7 @@ func (s *surface) dragMoved(event objc.ID) {
 	if len(s.movers) == 0 {
 		return
 	}
-	loc := objc.Send[apple.CGPoint](event, selLocationInWindow)
+	loc := eventLocation(event)
 	type under struct {
 		v     *view
 		depth int
@@ -4103,7 +4140,7 @@ func mouseExited(self objc.ID, _ objc.SEL, event objc.ID) {
 		// The hit test decides what the pointer left: it may have moved on
 		// to a child drawn outside v, and the views AppKit does not track
 		// (pickHit) leave with the pointer as it goes out of the window.
-		v.surface.pick(objc.Send[apple.CGPoint](event, selLocationInWindow), false, false)
+		v.surface.pick(eventLocation(event), false, false)
 		return
 	}
 	delete(v.surface.inside, v)

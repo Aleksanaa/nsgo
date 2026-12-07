@@ -57,7 +57,7 @@ func (s *surface) startPan(native, event objc.ID) {
 	if v == nil {
 		return
 	}
-	t := &panTrack{view: v, start: objc.Send[apple.CGPoint](event, selLocationInWindow),
+	t := &panTrack{view: v, start: eventLocation(event),
 		time: objc.Send[float64](event, selTimestamp)}
 	if p := views[native]; p != nil && p.pressable() {
 		t.pressed = p
@@ -76,7 +76,7 @@ func mouseDragged(self objc.ID, cmd objc.SEL, event objc.ID) {
 		return
 	}
 	t := v.surface.pan
-	at := objc.Send[apple.CGPoint](event, selLocationInWindow)
+	at := eventLocation(event)
 	// Window points go up.
 	d := driver.Point{X: driver.Points(at.X - t.start.X), Y: driver.Points(t.start.Y - at.Y)}
 	now := objc.Send[float64](event, selTimestamp)
@@ -164,7 +164,7 @@ func readTrackpad(event objc.ID) trackpadSample {
 	return trackpadSample{
 		phase: objc.Send[uint](event, sel("phase")),
 		time:  objc.Send[float64](event, selTimestamp),
-		at:    objc.Send[apple.CGPoint](event, selLocationInWindow),
+		at:    eventLocation(event),
 	}
 }
 

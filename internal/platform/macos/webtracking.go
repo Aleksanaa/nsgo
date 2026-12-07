@@ -81,7 +81,7 @@ func webCoveredAt(web, event objc.ID) bool {
 	if web == 0 || event == 0 || v == nil || v.surface == nil || v.surface.window == 0 || web.Send(selWindow) != v.surface.window {
 		return false
 	}
-	hit := v.surface.hitAt(objc.Send[apple.CGPoint](event, selLocationInWindow))
+	hit := v.surface.hitAt(eventLocation(event))
 	return hit != 0 && hit != web && !objc.Send[bool](hit, sel("isDescendantOf:"), web)
 }
 

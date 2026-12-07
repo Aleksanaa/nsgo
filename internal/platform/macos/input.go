@@ -1022,7 +1022,12 @@ func (in *input) focus() {
 		return
 	}
 	pending := in.pendingSelection != nil
-	w.Send(selMakeFirstResponer, in.field)
+	if p := overlayPanelOfWindow(w); p != nil {
+		// In an overlay's panel, which takes the keyboard while it edits.
+		p.s.makeFirstResponder(in.field)
+	} else {
+		w.Send(selMakeFirstResponer, in.field)
+	}
 	if e := in.editor(); e != 0 && !in.multiline && !pending {
 		n := objc.Send[uint](e.Send(selString), selLength)
 		e.Send(selSetSelRange, apple.NSRange{Location: n})

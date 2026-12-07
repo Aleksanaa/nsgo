@@ -8,7 +8,6 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
-	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 	"github.com/nsgo-dev/nsgo/internal/platform/scrollbar"
 )
 
@@ -233,7 +232,7 @@ func (v *view) pinchBy(sample trackpadSample, m float64) {
 		v.interrupt()
 		s.phase = scrollPhase{kind: pinching, rawZoom: s.zoom}
 	}
-	p := objc.Send[apple.CGPoint](v.native, selConvertPoint, sample.at, objc.ID(0))
+	p := fromWindow(v.native, sample.at)
 	f := driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)}
 	c := v.contentAt(f)
 	s.phase.rawZoom *= max(1+m, 0.01)

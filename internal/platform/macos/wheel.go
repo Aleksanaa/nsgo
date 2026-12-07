@@ -545,14 +545,11 @@ func (s *surface) viewsAt(event objc.ID) []*view {
 	if up == 0 {
 		return nil
 	}
-	loc := objc.Send[apple.CGPoint](event, selLocationInWindow)
+	loc := eventLocation(event)
 	if event.Send(selWindow) == 0 {
 		loc = objc.Send[apple.CGPoint](s.window, sel("convertPointFromScreen:"), loc)
 	}
-	p := objc.Send[apple.CGPoint](up, selConvertPoint, loc, objc.ID(0))
-	rawHit = true
-	hit := s.native.Send(sel("hitTest:"), p)
-	rawHit = false
+	hit := s.hitTestAt(loc, true)
 	var out []*view
 	for n := hit; n != 0 && n != up; n = n.Send(selSuperview) {
 		if v := views[n]; v != nil && v.native == n && int(v.id) < len(s.views) && s.views[v.id] == v {
@@ -568,15 +565,12 @@ func (s *surface) scrollsAt(event objc.ID) []*view {
 	if up == 0 {
 		return nil
 	}
-	loc := objc.Send[apple.CGPoint](event, selLocationInWindow)
+	loc := eventLocation(event)
 	if event.Send(selWindow) == 0 {
 		// A test's wheel event, made in no window, is on the screen.
 		loc = objc.Send[apple.CGPoint](s.window, sel("convertPointFromScreen:"), loc)
 	}
-	p := objc.Send[apple.CGPoint](up, selConvertPoint, loc, objc.ID(0))
-	rawHit = true
-	hit := s.native.Send(sel("hitTest:"), p)
-	rawHit = false
+	hit := s.hitTestAt(loc, true)
 	var out []*view
 	for n := hit; n != 0 && n != up; n = n.Send(selSuperview) {
 		if v := views[n]; v != nil && v.native == n && s.alive(v) {
@@ -596,9 +590,9 @@ func (s *surface) pressScrolls(event objc.ID) bool {
 	if len(scrolls) == 0 {
 		return false
 	}
-	loc := objc.Send[apple.CGPoint](event, selLocationInWindow)
+	loc := eventLocation(event)
 	for _, v := range scrolls {
-		p := objc.Send[apple.CGPoint](v.native, selConvertPoint, loc, objc.ID(0))
+		p := fromWindow(v.native, loc)
 		at := driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)}
 		if v.grabsThumb(at) {
 			s.thumb = &thumbDrag{view: v, from: at}
@@ -616,8 +610,8 @@ func (s *surface) pressScrolls(event objc.ID) bool {
 func (s *surface) dragScrolls(event objc.ID) bool {
 	if d := s.thumb; d != nil {
 		if s.alive(d.view) {
-			loc := objc.Send[apple.CGPoint](event, selLocationInWindow)
-			p := objc.Send[apple.CGPoint](d.view.native, selConvertPoint, loc, objc.ID(0))
+			loc := eventLocation(event)
+			p := fromWindow(d.view.native, loc)
 			d.view.thumbMove(driver.Point{X: driver.Points(p.X) - d.from.X, Y: driver.Points(p.Y) - d.from.Y})
 		}
 		return true

@@ -160,12 +160,12 @@ func (s *selection) list() {
 
 // point returns event's location in the area.
 func (s *selection) point(event objc.ID) driver.Point {
-	return s.pointAt(objc.Send[apple.CGPoint](event, selLocationInWindow))
+	return s.pointAt(eventLocation(event))
 }
 
 // pointAt returns a point of the window in the area.
 func (s *selection) pointAt(loc apple.CGPoint) driver.Point {
-	p := objc.Send[apple.CGPoint](s.area.native, selConvertPoint, loc, objc.ID(0))
+	p := fromWindow(s.area.native, loc)
 	return driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)}
 }
 
@@ -247,11 +247,8 @@ func (s *surface) areaAt(event objc.ID) (area, press *view) {
 	if up == 0 {
 		return nil, nil
 	}
-	at := objc.Send[apple.CGPoint](event, selLocationInWindow)
-	p := objc.Send[apple.CGPoint](up, selConvertPoint, at, objc.ID(0))
-	rawHit = true
-	hit := s.native.Send(sel("hitTest:"), p)
-	rawHit = false
+	at := eventLocation(event)
+	hit := s.hitTestAt(at, true)
 	taken := false
 	for n := hit; n != 0 && n != s.native; n = n.Send(selSuperview) {
 		v := views[n]
@@ -259,7 +256,7 @@ func (s *surface) areaAt(event objc.ID) (area, press *view) {
 			continue
 		}
 		if area == nil && press == nil && !taken && v.native == n &&
-			v.pressableAt(objc.Send[apple.CGPoint](n, selConvertPoint, at, objc.ID(0))) {
+			v.pressableAt(fromWindow(n, at)) {
 			press = v
 		}
 		switch {
@@ -298,7 +295,7 @@ func (s *surface) selectPress(event objc.ID) bool {
 	sl.down, sl.dragging, sl.press = true, press == nil, press
 	// The drag starts where the press is: the frame clock may scroll
 	// before the first drag event, from where the last drag ended.
-	sl.from = objc.Send[apple.CGPoint](event, selLocationInWindow)
+	sl.from = eventLocation(event)
 	sl.at = sl.from
 	sl.show(old)
 	s.window.Send(selMakeFirstResponer, s.native)
@@ -313,7 +310,7 @@ func (s *surface) selectDrag(event objc.ID) bool {
 	if sl == nil || !sl.down {
 		return false
 	}
-	sl.at = objc.Send[apple.CGPoint](event, selLocationInWindow)
+	sl.at = eventLocation(event)
 	if !sl.dragging {
 		if math.Hypot(sl.at.X-sl.from.X, sl.at.Y-sl.from.Y) <= selectPressSlop {
 			return false
@@ -344,7 +341,7 @@ func (s *surface) autoscrollSelection(dt time.Duration) bool {
 	if v == nil || v.sc.phase.kind != atRest {
 		return false
 	}
-	p := objc.Send[apple.CGPoint](v.native, selConvertPoint, sl.at, objc.ID(0))
+	p := fromWindow(v.native, sl.at)
 	along, length := p.Y, float64(v.frame.Size.Height)
 	if v.sc.config.Horizontal {
 		along, length = p.X, float64(v.frame.Size.Width)
@@ -575,7 +572,7 @@ func (s *selection) rectAt(event objc.ID) (apple.CGRect, bool) {
 		return apple.CGRect{}, false
 	}
 	surfaceView := s.area.surface.native
-	loc := objc.Send[apple.CGPoint](surfaceView, selConvertPoint, objc.Send[apple.CGPoint](event, selLocationInWindow), objc.ID(0))
+	loc := objc.Send[apple.CGPoint](surfaceView, selConvertPoint, eventLocation(event), objc.ID(0))
 	hit := false
 	hasRect := false
 	var minX, minY, maxX, maxY float64

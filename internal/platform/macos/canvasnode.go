@@ -250,7 +250,7 @@ func canvasNodePress(self objc.ID, _ objc.SEL) bool {
 		if !w.events.Has(driver.EventPress) && !w.events.Has(driver.EventPressDown) {
 			continue
 		}
-		p := objc.Send[apple.CGPoint](w.native, selConvertPoint, loc, objc.ID(0))
+		p := fromWindow(w.native, loc)
 		e := driver.Event{Point: driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)}, Page: w.page(loc), Count: 1}
 		for _, k := range []driver.EventKind{driver.EventPressDown, driver.EventPressUp, driver.EventPress} {
 			e.Kind = k

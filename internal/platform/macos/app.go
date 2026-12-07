@@ -263,7 +263,7 @@ func (s *surface) attach(app *engine.Engine) {
 		center := objc.ID(apple.Class("NSNotificationCenter")).Send(sel("defaultCenter"))
 		s.stops = append(s.stops, apple.Observe(center, apple.Global(appKitPath, "NSWindowDidResignKeyNotification"),
 			func(note objc.ID) {
-				if note.Send(sel("object")) == s.window && !s.settingPanelFrame && objc.Send[bool](s.window, sel("isVisible")) {
+				if note.Send(sel("object")) == s.window && !s.settingPanelFrame && objc.Send[bool](s.window, sel("isVisible")) && !s.keyToPanel() {
 					s.hidePanel(true)
 				}
 			}))

@@ -1288,7 +1288,7 @@ func (v *view) hovered(loc apple.CGPoint) {
 	if !v.indicates() || v.sc.config.Behavior.NoScroll {
 		return
 	}
-	p := objc.Send[apple.CGPoint](v.native, selConvertPoint, loc, objc.ID(0))
+	p := fromWindow(v.native, loc)
 	if !v.onThumbTrack(driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)}) {
 		return
 	}

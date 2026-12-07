@@ -164,9 +164,11 @@ func (t *testSurface) postMouse(kind uint, p driver.Point, clicks int, mods driv
 	if t.s.testPointer != nil {
 		*t.s.testPointer = t.windowPoint(p)
 	}
+	// Over an overlay's panel, the panel's, as the system delivers it.
+	window, at := t.s.windowAt(t.windowPoint(p))
 	ev := objc.ID(apple.Class("NSEvent")).Send(
 		sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
-		kind, t.windowPoint(p), flags, uptime(), objc.Send[int](t.s.window, sel("windowNumber")), objc.ID(0), 0, clicks, float32(1))
+		kind, at, flags, uptime(), objc.Send[int](window, sel("windowNumber")), objc.ID(0), 0, clicks, float32(1))
 	rememberTestInput(ev)
 	nsApp().Send(sel("postEvent:atStart:"), ev, false)
 }
@@ -526,9 +528,7 @@ func windowPointOnScreen(w objc.ID, wp apple.CGPoint) apple.CGPoint {
 
 // hit is the view at at, as the window's hit testing finds it.
 func (t *testSurface) hit(at driver.Point) objc.ID {
-	root := t.s.native
-	wp := t.windowPoint(at)
-	return root.Send(sel("hitTest:"), objc.Send[apple.CGPoint](root.Send(sel("superview")), sel("convertPoint:fromView:"), wp, objc.ID(0)))
+	return t.s.hitTestAt(t.windowPoint(at), false)
 }
 
 // Hover moves the mouse over at: posted moves reach only the first responder, so the views under it hear what their tracking areas would report. Tracking areas fire whatever a press would hit, so the views under it are found from the deepest one that takes the pointer (hitAt), not from the pressable ancestor hitTest: gives a press: a view inside a button is entered with the button (#3039).
@@ -564,9 +564,10 @@ func (t *testSurface) Hover(at driver.Point) error {
 		}
 		t.hovered = under
 		if len(under) > 0 {
+			window, loc := t.s.windowAt(t.windowPoint(at))
 			ev := objc.ID(apple.Class("NSEvent")).Send(
 				sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
-				uint(evMoved), t.windowPoint(at), uint(0), uptime(), objc.Send[int](t.s.window, sel("windowNumber")), objc.ID(0), 0, 0, float32(0))
+				uint(evMoved), loc, uint(0), uptime(), objc.Send[int](window, sel("windowNumber")), objc.ID(0), 0, 0, float32(0))
 			rememberTestInput(ev)
 			for _, n := range under {
 				n.Send(sel("mouseMoved:"), ev)
@@ -603,7 +604,7 @@ func (t *testSurface) modifier(code uint16, flags uint) {
 		if objc.Send[bool](t.s.window, sel("isKeyWindow")) {
 			nsApp().Send(sel("postEvent:atStart:"), ev, false)
 		} else if ev = t.s.filter(ev); ev != 0 {
-			if r := t.s.window.Send(sel("firstResponder")); r != 0 {
+			if r := t.s.firstResponder(); r != 0 {
 				r.Send(sel("flagsChanged:"), ev)
 			}
 		}
@@ -624,7 +625,7 @@ func (t *testSurface) key(kind uint, code uint16, flags uint, chars, ignoring st
 			nsApp().Send(sel("postEvent:atStart:"), ev, false)
 		} else if ev = t.s.filter(ev); ev != 0 {
 			// A background app can have no key window. Its monitors still see queued keys, but AppKit never hands them to the responder: run the same filter and deliver to that responder, without activating the app.
-			r := t.s.window.Send(sel("firstResponder"))
+			r := t.s.firstResponder()
 			switch {
 			case kind == evKeyDown && flags&(flagCommand|flagControl) != 0 && t.keyEquivalent(ev):
 				// A view or the menu bar took it.
@@ -680,7 +681,7 @@ func (t *testSurface) performUntargeted(item objc.ID) bool {
 	if action == 0 || item.Send(sel("target")) != 0 || t.s.window == 0 {
 		return false
 	}
-	r := t.s.window.Send(sel("firstResponder"))
+	r := t.s.firstResponder()
 	if r == 0 {
 		r = t.s.window
 	}
@@ -779,7 +780,7 @@ func (t *testSurface) Compose(text string) error {
 	}
 	var err error
 	onMainSync(func() {
-		r := t.s.window.Send(sel("firstResponder"))
+		r := t.s.firstResponder()
 		if r == 0 || !objc.Send[bool](r, sel("respondsToSelector:"), sel("setMarkedText:selectedRange:replacementRange:")) {
 			err = errors.New("no text input client has the keyboard")
 			return
@@ -803,7 +804,7 @@ func (t *testSurface) Commit(text string) error {
 	}
 	var err error
 	onMainSync(func() {
-		r := t.s.window.Send(sel("firstResponder"))
+		r := t.s.firstResponder()
 		if r == 0 || !objc.Send[bool](r, sel("respondsToSelector:"), sel("insertText:replacementRange:")) {
 			err = errors.New("no text input client has the keyboard")
 			return
@@ -855,7 +856,7 @@ func (t *testSurface) Key(key string) error {
 			if t.s.filter(ev) == 0 {
 				return
 			}
-			if r := t.s.window.Send(sel("firstResponder")); r != 0 {
+			if r := t.s.firstResponder(); r != 0 {
 				r.Send(sel("tryToPerform:with:"), sel(action), objc.ID(0))
 			}
 		})

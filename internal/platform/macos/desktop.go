@@ -504,15 +504,12 @@ func (s *surface) takePress(event objc.ID) bool {
 // WindowDrag decides; an input, a scroll view or a view with press or
 // gesture handlers nearer than it keeps the press.
 func (s *surface) dragWindow(event objc.ID) bool {
-	loc := objc.Send[apple.CGPoint](event, selLocationInWindow)
+	loc := eventLocation(event)
 	up := s.native.Send(selSuperview)
 	if up == 0 {
 		return false
 	}
-	p := objc.Send[apple.CGPoint](up, selConvertPoint, loc, objc.ID(0))
-	rawHit = true
-	hit := s.native.Send(sel("hitTest:"), p)
-	rawHit = false
+	hit := s.hitTestAt(loc, true)
 	if !dragsWindow(hit, up) {
 		return false
 	}

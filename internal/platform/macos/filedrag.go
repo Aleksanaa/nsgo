@@ -38,7 +38,7 @@ func (v *view) dragsFiles() bool { return driver.DragsFiles(v.events, &v.props) 
 // dragFilesOut starts a dragging session carrying v's files from the mouse drag event.
 func (v *view) dragFilesOut(event objc.ID) {
 	files := v.props.DragFileList()
-	at := objc.Send[apple.CGPoint](v.native, sel("convertPoint:fromView:"), objc.Send[apple.CGPoint](event, selLocationInWindow), objc.ID(0))
+	at := fromWindow(v.native, eventLocation(event))
 	items := objc.ID(apple.Class("NSMutableArray")).Send(sel("array"))
 	workspace := objc.ID(apple.Class("NSWorkspace")).Send(sel("sharedWorkspace"))
 	for i, path := range files {
