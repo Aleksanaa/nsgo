@@ -38,6 +38,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/platform/caption"
 	"github.com/nsgo-dev/nsgo/internal/platform/finger"
 	"github.com/nsgo-dev/nsgo/internal/platform/hover"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
@@ -211,6 +212,7 @@ type window struct {
 	engine  *engine.Engine
 	batches queue.Batches
 	chrome  chrome
+	caption captionState
 	limits  windowLimits
 
 	// The engine goroutine hands these to the main thread.
@@ -1185,6 +1187,7 @@ func (w *window) releaseSurface() {
 	}
 	w.settingsHandlers = nil
 	w.removeTitleBarColor()
+	w.releaseTitlebars()
 	if w.contrastHandler != 0 {
 		gSignalHandlerDisconnect(gnomeA11ySettingsForWatch(), w.contrastHandler)
 		w.contrastHandler = 0
@@ -2039,7 +2042,8 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 	case driver.WindowSetTitleBar:
 		w.chrome.titleBar = c.TitleBar
 		w.chrome.height = c.Height
-		gtkWindowSetDecorated(w.win, boolInt(c.TitleBar != driver.TitleBarHidden && !w.transparent))
+		w.caption.hover, w.caption.pressed = caption.None, caption.None
+		w.applyDecorations()
 		w.showMenuBar()
 		w.applyTitleBarColor()
 		w.updateEnvironment()
@@ -2109,6 +2113,8 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 	case driver.WindowSetMenuBar:
 		w.chrome.menuBar, w.chrome.revealed = c.MenuBar, false
 		w.showMenuBar()
+	case driver.WindowSetControls:
+		w.setControls(c.Controls)
 	case driver.WindowSetConstraints:
 		w.setConstraints(c.Constraints)
 	case driver.WindowSetPointerEvents:

@@ -518,6 +518,7 @@ func (w *window) updateEnvironment() {
 	if w.engine != nil {
 		w.reportFrameWindow(env)
 	}
+	defer w.followCaptionLook()
 	if env.Equal(w.env) {
 		return
 	}

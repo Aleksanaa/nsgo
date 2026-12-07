@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/caption"
 	"github.com/nsgo-dev/nsgo/internal/platform/field"
 	"github.com/nsgo-dev/nsgo/internal/platform/finger"
 	"github.com/nsgo-dev/nsgo/internal/platform/hover"
@@ -216,14 +217,17 @@ func (w *window) hidden() bool {
 	return w.chrome.titleBar == driver.TitleBarHidden && !w.chrome.fullScreen
 }
 
-// titleBarArea is what a hidden title bar still covers. GTK hides its
-// decorations and draws no window controls of ours, so only the app's
-// own bar height can be reported.
+// titleBarArea is what a hidden title bar still covers: the bar and the
+// caption buttons the surface draws (caption.go), or the app's own bar
+// height where it draws none.
 func (w *window) titleBarArea() driver.Edges {
 	if !w.hidden() {
 		return driver.Edges{}
 	}
-	return driver.Edges{Top: w.chrome.height}
+	if !w.captionButtons() {
+		return driver.Edges{Top: w.chrome.height}
+	}
+	return driver.Edges{Top: caption.Height(w.chrome.height), Right: caption.Right(w.caption.controls)}
 }
 
 // shortcutOf returns e's shortcut, its role's when it has none.
@@ -290,6 +294,7 @@ func viewsAt(v *view, p driver.Point, match func(*view) bool, out []*view) ([]*v
 // state.
 func (w *window) movePointer(at driver.Point, state uint32) {
 	w.lastPointer, w.pointerIn, w.pointerState = at, true, state
+	w.captionMotion(at)
 	w.hoverViews()
 	w.updatePointerCursor()
 	w.mouseMoved(state)

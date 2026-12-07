@@ -331,19 +331,19 @@ type WindowControlsStyle uint8
 const (
 	// WindowControlsDefault keeps NSGo's compact caption buttons.
 	WindowControlsDefault WindowControlsStyle = iota
-	// WindowControlsSystem uses the host desktop's full-width caption buttons.
+	// WindowControlsSystem uses Windows 11's full-height caption buttons.
 	WindowControlsSystem
 )
 
 // WindowControls is how a hidden title bar shows the system's window
 // controls: macOS's traffic lights and the caption buttons NSGo draws on
-// Windows. Linux draws none.
+// Windows and Linux.
 type WindowControls struct {
 	// Hidden takes the controls away for the app to draw its own, which
 	// call MinimizeWindow, ToggleMaximize and CloseWindow; Env.TitleBar
 	// then reports no width at its ends.
 	Hidden bool
-	// Style chooses Windows' caption-button geometry and colors. It is ignored on macOS and Linux.
+	// Style chooses the geometry and colors of the caption buttons NSGo draws on Windows and Linux. It is ignored on macOS.
 	Style WindowControlsStyle
 	// TrafficLights puts the top left corner of macOS's close button
 	// this far from the window's top left corner, in points, the other

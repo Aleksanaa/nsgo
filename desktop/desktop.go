@@ -33,7 +33,7 @@ type (
 	// controls: hidden for the app to draw its own, or macOS's traffic
 	// lights moved.
 	WindowControls = core.WindowControls
-	// WindowControlsStyle chooses the look of the caption buttons NSGo draws on Windows.
+	// WindowControlsStyle chooses the look of the caption buttons NSGo draws on Windows and Linux.
 	WindowControlsStyle = core.WindowControlsStyle
 	// WindowMaterial is a translucent material behind the window's
 	// content: one of macOS's vibrancy materials, or of Windows 11's
@@ -51,9 +51,9 @@ const (
 )
 
 const (
-	// WindowControlsDefault draws NSGo's compact rounded caption buttons on Windows.
+	// WindowControlsDefault draws NSGo's compact rounded caption buttons on Windows and Linux.
 	WindowControlsDefault = core.WindowControlsDefault
-	// WindowControlsSystem draws Windows 11's full-height caption buttons, flush with the window's edge.
+	// WindowControlsSystem draws Windows 11's full-height caption buttons, flush with the window's edge, on Windows and Linux.
 	WindowControlsSystem = core.WindowControlsSystem
 )
 

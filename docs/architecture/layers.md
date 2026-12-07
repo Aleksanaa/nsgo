@@ -70,6 +70,7 @@ nsgo
 │   │   ├── imagedecode, imageload       Shared images
 │   │   ├── canvasmesh                   Shared triangle-mesh rasterizer of canvases without textured vertices
 │   │   ├── menutext, menuspeech         Shared menu labels and the Speech menu's read of a focused page
+│   │   ├── caption                      Shared caption buttons of Windows’ and Linux’s hidden title bars
 │   │   ├── shareinbox                   Durable iOS App Group shares and their wakeup
 │   │   ├── authscheme                   Shared private-scheme sign-ins in desktop browsers
 │   │   ├── loopback                     Shared loopback redirects of desktops' sign-ins

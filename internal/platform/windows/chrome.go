@@ -9,6 +9,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/caption"
 	"github.com/nsgo-dev/nsgo/internal/platform/menutext"
 )
 
@@ -118,21 +119,18 @@ type winMenuItemInfo struct {
 	hbmpItem                             uintptr
 }
 
-// The caption buttons: 32 point squares 4 apart, their
-// glyphs 10, as Windows' own are at 96 DPI, centered in the app's bar
-// and 8 points in from the right edge; the bar is 32 tall unless the app
-// says otherwise.
+// The caption buttons, as internal/platform/caption lays them out.
 const (
-	defaultCaptionHeight driver.Points = 32
-	captionButtonSize    driver.Points = 32
-	captionButtonGap     driver.Points = 4
-	captionMargin        driver.Points = 8
-	captionGlyphSize     driver.Points = 10
-	// captionRight is how far the buttons reach in from the right edge.
-	captionRight = captionMargin + 3*captionButtonSize + 2*captionButtonGap
-	// systemCaptionButtonWidth is the width of Windows 11's caption buttons, full-height rectangles at the window's edge.
-	systemCaptionButtonWidth driver.Points = 46
+	defaultCaptionHeight     = caption.DefaultHeight
+	captionButtonSize        = caption.ButtonSize
+	captionButtonGap         = caption.ButtonGap
+	captionMargin            = caption.Margin
+	captionGlyphSize         = caption.GlyphSize
+	systemCaptionButtonWidth = caption.SystemWidth
 )
+
+// captionRight is how far NSGo's default buttons reach in from the right edge.
+var captionRight = caption.Right(driver.WindowControlsDefault)
 
 type ncCalcSizeParams struct {
 	Rects [3]rect
@@ -213,7 +211,7 @@ func (w *window) hidden() bool {
 
 // captionHeight is the app's bar height, and at least Windows' own.
 func (w *window) captionHeight() driver.Points {
-	return max(w.chrome.height, defaultCaptionHeight)
+	return caption.Height(w.chrome.height)
 }
 
 // titleBarArea is what the hidden title bar's window controls cover.
@@ -229,10 +227,7 @@ func (w *window) titleBarArea() driver.Edges {
 
 // captionRight is how far the caption buttons reach in from the right edge in the window's style.
 func (w *window) captionRight() driver.Points {
-	if w.chrome.controls == driver.WindowControlsSystem {
-		return 3 * systemCaptionButtonWidth
-	}
-	return captionRight
+	return caption.Right(w.chrome.controls)
 }
 
 // buttons reports whether the caption buttons show: in a hidden title
@@ -671,39 +666,49 @@ func (w *window) ncCalcSize(wParam, lParam uintptr) (uintptr, bool) {
 // captionAt returns the caption button at p (client points), as its hit
 // test code, or 0.
 func (w *window) captionAt(p driver.Point) uint32 {
-	height := w.captionHeight()
-	buttonHeight := captionButtonSize
-	top := (height - buttonHeight) / 2
-	width := captionButtonSize
-	gap := captionButtonGap
-	margin := captionMargin
-	if w.chrome.controls == driver.WindowControlsSystem {
-		buttonHeight, width, gap, margin = height, systemCaptionButtonWidth, 0, 0
-		top = 0
-	}
-	if !w.buttons() || p.Y < top || p.Y >= top+buttonHeight {
+	if !w.buttons() {
 		return 0
 	}
 	var client rect
 	getClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&client)))
-	clientWidth := w.point(client.Right, 0).X
-	for i, code := range []uint32{htClose, htMaxButton, htMinButton} {
-		right := clientWidth - margin - driver.Points(i)*(width+gap)
-		if p.X >= right-width && p.X < right {
-			if !w.captionEnabled(code) {
-				return 0
-			}
-			return code
-		}
+	g := caption.Layout(w.chrome.controls, w.captionHeight(), func(p driver.Points) driver.Points { return p })
+	code := captionCode(g.At(p.X, p.Y, w.point(client.Right, 0).X))
+	if !w.captionEnabled(code) {
+		return 0
+	}
+	return code
+}
+
+// captionCode is b's hit test code, 0 for none.
+func captionCode(b caption.Button) uint32 {
+	switch b {
+	case caption.Minimize:
+		return htMinButton
+	case caption.Maximize:
+		return htMaxButton
+	case caption.Close:
+		return htClose
 	}
 	return 0
+}
+
+// captionButton is the button of hit test code, None for another code.
+func captionButton(code uint32) caption.Button {
+	switch code {
+	case htMinButton:
+		return caption.Minimize
+	case htMaxButton:
+		return caption.Maximize
+	case htClose:
+		return caption.Close
+	}
+	return caption.None
 }
 
 // captionEnabled reports whether the app's constraints leave the caption
 // button code.
 func (w *window) captionEnabled(code uint32) bool {
-	c := &w.chrome.constraints
-	return !(code == htMinButton && c.NoMinimize || code == htMaxButton && c.NoMaximize)
+	return caption.Enabled(captionButton(code), w.chrome.constraints)
 }
 
 // ncHitTest answers WM_NCHITTEST: the hidden title bar's resize border
@@ -985,63 +990,23 @@ func (p *painter) drawCaptionButtons(width int32) {
 	p.setTransform(scaling(1/w.scale, 1/w.scale))
 	c := &w.chrome
 	dark := w.shownDark()
-	button, gap, margin := w.px(captionButtonSize), w.px(captionButtonGap), w.px(captionMargin)
-	height := w.px(w.captionHeight())
-	buttonHeight := button
-	top := (height - buttonHeight) / 2
-	system := w.chrome.controls == driver.WindowControlsSystem
-	if system {
-		button, buttonHeight, gap, margin = w.px(systemCaptionButtonWidth), height, 0, 0
-		top = 0
-	}
+	g := caption.Layout(c.controls, w.px(w.captionHeight()), w.px)
+	button, buttonHeight, top := g.Width, g.Height, g.Top
 	glyph := w.px(captionGlyphSize)
 	stroke := float32(max(w.px(1), 1))
 	radius := float32(0)
-	if !system {
+	if c.controls != driver.WindowControlsSystem {
 		radius = float32(w.px(8))
 	}
-	for i, code := range []uint32{htClose, htMaxButton, htMinButton} {
-		right := width - margin - int32(i)*(button+gap)
-		r := rect{right - button, top, right, top + buttonHeight}
+	for i, b := range caption.Buttons {
+		code := captionCode(b)
+		x := g.Left(i, width)
+		r := rect{x, top, x + button, top + buttonHeight}
 		hovered := c.hover == code
 		pressed := hovered && c.pressed == code
-		var bg driver.Color
-		switch {
-		case !hovered:
-		case code == htClose && pressed:
-			bg = 0xc42b1cff
-		case code == htClose:
-			bg = 0xe81123ff
-		case system && pressed && !dark:
-			bg = 0x00000024
-		case system && pressed:
-			bg = 0xffffff24
-		case system && !dark:
-			bg = 0x00000014
-		case system:
-			bg = 0xffffff14
-		case !dark && pressed:
-			bg = 0x33333324
-		case !dark:
-			bg = 0x33333314
-		case pressed:
-			bg = 0xeaeaea24
-		default:
-			bg = 0xeaeaea14
-		}
+		bg := caption.Background(b, c.controls, hovered, pressed, dark)
 		p.fillRounded(rectF{float32(r.Left), float32(r.Top), float32(r.Right), float32(r.Bottom)}, radius, bg)
-		fg := driver.Color(0x717171ff)
-		if dark {
-			fg = 0xb7b7b7ff
-		}
-		switch {
-		case !w.captionEnabled(code):
-			fg = fg&^0xff | 0x48
-		case code == htClose && hovered:
-			fg = 0xffffffff
-		case c.inactive && !hovered:
-			fg = fg&^0xff | 0x70
-		}
+		fg := caption.Foreground(b, hovered, w.captionEnabled(code), c.inactive, dark)
 		left, glyphTop := float32(r.Left+(button-glyph)/2), float32(top+(buttonHeight-glyph)/2)
 		if code == htMinButton {
 			// The minus sits a little low, as its glyph reads.

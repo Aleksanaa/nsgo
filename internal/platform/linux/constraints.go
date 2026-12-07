@@ -94,18 +94,9 @@ func (w *window) updateWindowLimits() {
 	}
 	c := w.chrome.constraints
 	if w.limits.header == 0 && (c.NoMinimize || c.NoMaximize || c.NoResize) {
-		w.limits.header = gtkHeaderBarNew()
-		// GTK requires changing the titlebar while unrealized. Keeping this header afterward avoids further remaps when flags change.
-		mapped := gtkWidgetGetMapped(w.win) != 0
-		if gtkWidgetGetRealized(w.win) != 0 {
-			w.limits.rewatchState = w.watchedRoot != 0
-			w.limits.native = 0
-			gtkWidgetUnrealize(w.win)
-		}
-		gtkWindowSetTitlebar(w.win, w.limits.header)
-		if mapped {
-			gtkWidgetMap(w.win)
-		}
+		// Keeping this header afterward avoids further remaps when flags change (setTitlebar).
+		w.limits.header = gObjectRefSink(gtkHeaderBarNew())
+		w.applyDecorations()
 	}
 	w.updateDecorationLayout()
 	w.applyMaximumHints()

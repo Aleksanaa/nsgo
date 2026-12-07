@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/caption"
 )
 
 // Keyvals GTK uses for named keys.
@@ -136,6 +137,13 @@ func (w *window) pointerDown(at driver.Point, button uint32, device uintptr, sta
 		w.panning = nil
 		return
 	}
+	// The test host's presses come here without the shield, which takes the caption buttons' first.
+	if w.captionPress(at, button) {
+		w.touching = nil
+		w.pressConsumed = true
+		w.panning = nil
+		return
+	}
 	// Test input enters here without GTK's legacy controller. A press after a key must still report pointer input and hide focus rings.
 	w.engine.InputModality(driver.ModalityPointer)
 	if button == 1 && !isTouch(device) {
@@ -238,6 +246,10 @@ func clickReleasedCallback(gesture uintptr, n int32, x, y float64, data uintptr)
 
 // pointerUp follows the release of a press at surface point at.
 func (w *window) pointerUp(at driver.Point) {
+	if w.captionRelease(at, 1) {
+		w.windowMove, w.dragOut.from = nil, nil
+		return
+	}
 	w.windowMove, w.dragOut.from = nil, nil // a press released short of GTK's drag threshold drags nothing later
 	w.selectUp()
 	w.touch(w.fingers.Up(at))
@@ -273,6 +285,9 @@ func leaveCallback(controller uintptr, data uintptr) {
 		return
 	}
 	w.pointerIn = false
+	if w.caption.pressed == caption.None {
+		w.setCaptionHover(caption.None)
+	}
 	if old := w.cursorEdge; old != nil {
 		w.cursorEdge = nil
 		w.setCursor(old)
@@ -1708,6 +1723,13 @@ func (w *window) shield(event uintptr) bool {
 		w.chrome.altAlone = false
 		w.hideMenuBar()
 		w.lastPointer, w.pressConsumed, w.pressedDown, w.panning, w.windowMove, w.dragOut.from = at, true, false, nil, nil, nil
+		return true
+	}
+	if !w.shielding && w.captionPointer(typ, at, gdkButtonEventButton(event, typ)) {
+		if typ == gdkButtonPress {
+			w.chrome.altAlone = false
+			w.hideMenuBar()
+		}
 		return true
 	}
 	if typ == gdkButtonPress {

@@ -82,10 +82,10 @@ func (w *window) applyLook(opts Options) {
 	if opts.SkipTaskbar {
 		w.setSkipTaskbar(true)
 	}
-	// Keep the requested title bar style (TitleBarSystem included), and undecorate before GTK first maps the window when hidden so its decorations never show; the environment the window first reports has the bar's height.
+	// Keep the requested title bar style (TitleBarSystem included), and hide the bar before GTK first maps the window so the system's never shows; the environment the window first reports has the bar's height.
 	w.chrome.titleBar, w.chrome.height = opts.TitleBar, opts.TitleBarHeight
 	if opts.TitleBar == driver.TitleBarHidden {
-		gtkWindowSetDecorated(w.win, 0)
+		w.applyDecorations()
 	}
 }
 
@@ -100,7 +100,7 @@ func (w *window) setCSSClass(class string, on bool) {
 	}
 }
 
-// setTransparent makes the window undecorated and clear wherever the app draws nothing, or gives it back its theme's background and, with the default title bar, its decorations.
+// setTransparent makes the window undecorated and clear wherever the app draws nothing, or gives it back its theme's background and its decorations (applyDecorations).
 func (w *window) setTransparent(on bool) {
 	if w.win == 0 {
 		return
@@ -108,7 +108,7 @@ func (w *window) setTransparent(on bool) {
 	w.transparent = on
 	w.setCSSClass("background", !on)
 	w.setCSSClass("nsgo-transparent", on)
-	gtkWindowSetDecorated(w.win, boolInt(!on && w.chrome.titleBar != driver.TitleBarHidden))
+	w.applyDecorations()
 	w.showMenuBar()
 	w.applyTitleBarColor()
 	w.updateEnvironment()

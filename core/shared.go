@@ -434,7 +434,7 @@ type (
 	// WindowControls is how a hidden title bar shows the system's window
 	// controls: hidden, or macOS's traffic lights moved.
 	WindowControls = driver.WindowControls
-	// WindowControlsStyle chooses the appearance of Windows caption buttons.
+	// WindowControlsStyle chooses the appearance of the caption buttons NSGo draws on Windows and Linux.
 	WindowControlsStyle = driver.WindowControlsStyle
 	// MenuBarMode says when Windows and Linux show the menu bar.
 	MenuBarMode = driver.MenuBarMode
@@ -1000,9 +1000,9 @@ const (
 )
 
 const (
-	// WindowControlsDefault draws NSGo's compact rounded caption buttons on Windows.
+	// WindowControlsDefault draws NSGo's compact rounded caption buttons on Windows and Linux.
 	WindowControlsDefault = driver.WindowControlsDefault
-	// WindowControlsSystem draws Windows 11's full-height caption buttons, flush with the window's edge.
+	// WindowControlsSystem draws Windows 11's full-height caption buttons, flush with the window's edge, on Windows and Linux.
 	WindowControlsSystem = driver.WindowControlsSystem
 )
 
