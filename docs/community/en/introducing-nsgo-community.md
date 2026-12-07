@@ -16,7 +16,7 @@ Posts are organized into three categories so you can filter directly to what you
 
 - **Articles**: Technical deep dives, architecture notes, and guides from the maintainers and community contributors.
 - **Updates**: Project milestones, ecosystem news, and platform support progress.
-- **Releases**: Curated release highlights and upgrade notes for each NSGo version, starting with [NSGo 0.5.0](nsgo-0-5-0.md).
+- **Releases**: Curated release highlights and upgrade notes for every NSGo release, from [NSGo 0.1.0](nsgo-0-1-0.md) through [NSGo 0.5.0](nsgo-0-5-0.md).
 
 ## Subscribe via RSS
 
