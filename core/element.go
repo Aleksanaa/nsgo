@@ -282,6 +282,8 @@ type View struct {
 	// HintTooltip (base.Tooltip) decides itself when and where it shows.
 	Tooltip Node
 	TestID  string
+	// TestIDFunc updates TestID reactively in place without remounting; when non-nil it overrides TestID.
+	TestIDFunc func() string
 }
 
 // A HintTooltip is a View's Tooltip that decides itself when it shows,
@@ -385,6 +387,8 @@ type Text struct {
 	// LiveRegion has screen readers announce the text as it changes; a RoleStatus text is a polite one when 0.
 	LiveRegion LiveRegion
 	TestID     string
+	// TestIDFunc updates TestID reactively in place without remounting; when non-nil it overrides TestID.
+	TestIDFunc func() string
 }
 
 // Render implements Node.
@@ -956,6 +960,8 @@ type Image struct {
 	// control that says it for it.
 	ElementsHidden bool
 	TestID         string
+	// TestIDFunc updates TestID reactively in place without remounting; when non-nil it overrides TestID.
+	TestIDFunc func() string
 }
 
 // Render implements Node.

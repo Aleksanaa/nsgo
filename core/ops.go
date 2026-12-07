@@ -188,6 +188,7 @@ func (t *Tree) setView(n *node, v View) {
 	p := *n.props
 	p.Href = v.Web.href(n.owner)
 	p.Label = readText(v.Label, v.LabelFunc)
+	p.TestID = readText(v.TestID, v.TestIDFunc)
 	p.Hint = readText(v.Hint, v.HintFunc)
 	p.Description = readText(v.AccessibilityDescription, v.AccessibilityDescriptionFunc)
 	if v.AccessibilityValue != nil {
@@ -245,7 +246,7 @@ func (t *Tree) setText(cx *Scope, n *node, v Text) {
 	n.setBase(t, &base)
 	t.setClasses(n, v.Class)
 	n.setHandlers(handlers{press: v.OnPress, longPress: v.OnLongPress, layout: v.OnLayout})
-	p := driver.ViewProps{Role: v.Role, Label: readText(v.Label, v.LabelFunc), Hint: readText(v.Hint, v.HintFunc), LiveRegion: liveRegion(v.Role, v.LiveRegion), TestID: v.TestID,
+	p := driver.ViewProps{Role: v.Role, Label: readText(v.Label, v.LabelFunc), Hint: readText(v.Hint, v.HintFunc), LiveRegion: liveRegion(v.Role, v.LiveRegion), TestID: readText(v.TestID, v.TestIDFunc),
 		Selectable: v.Selectable, PointerEvents: v.PointerEvents}
 	n.ownPointer = v.PointerEvents
 	t.pointersMoved = t.pointerStyled
@@ -481,7 +482,7 @@ func (t *Tree) setImage(n *node, v Image) {
 	t.setRef(n, v.Ref)
 	n.setHandlers(handlers{press: v.OnPress, layout: v.OnLayout, loadStart: v.OnLoadStart, loadEnd: v.OnLoadEnd,
 		progress: v.OnProgress, load: v.OnLoad, loadError: v.OnError})
-	n.setProps(driver.ViewProps{Role: RoleImage, Label: readText(v.Label, v.LabelFunc), TestID: v.TestID, ElementsHidden: v.ElementsHidden})
+	n.setProps(driver.ViewProps{Role: RoleImage, Label: readText(v.Label, v.LabelFunc), TestID: readText(v.TestID, v.TestIDFunc), ElementsHidden: v.ElementsHidden})
 	src := v.Source
 	if v.SourceFunc != nil {
 		src = v.SourceFunc()

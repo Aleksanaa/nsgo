@@ -592,3 +592,57 @@ func TestDescribedByDescribesViewsAndOverlays(t *testing.T) {
 		}
 	}
 }
+
+func TestTestIDFuncFollowsSignalsInPlace(t *testing.T) {
+	var slot *Signal[string]
+	h := newHost(t, Size{Width: 200, Height: 100}, func(cx *Scope) Node {
+		slot = NewSignal(cx, "a")
+		return View{Children: []Node{
+			View{TestIDFunc: func() string { return "view-" + slot.Get() }},
+			Text{Content: "hi", TestIDFunc: func() string { return "text-" + slot.Get() }},
+			Image{TestIDFunc: func() string { return "image-" + slot.Get() }},
+		}}
+	})
+	props := propsOf(h.commit())
+	viewID := h.find("view-a").id
+	textID := h.find("text-a").id
+	imageID := h.find("image-a").id
+	if props[viewID].TestID != "view-a" || props[textID].TestID != "text-a" || props[imageID].TestID != "image-a" {
+		t.Fatalf("initial TestIDs = %q, %q, %q", props[viewID].TestID, props[textID].TestID, props[imageID].TestID)
+	}
+
+	slot.Set("b")
+	b := h.commit()
+	if k := kinds(b); k[driver.ItemCreate] != 0 || k[driver.ItemDelete] != 0 {
+		t.Fatalf("updating TestIDFunc recreated views: %v", k)
+	}
+	props = propsOf(b)
+	if h.find("view-b").id != viewID || h.find("text-b").id != textID || h.find("image-b").id != imageID {
+		t.Fatal("updating TestIDFunc changed node IDs")
+	}
+	if props[viewID].TestID != "view-b" || props[textID].TestID != "text-b" || props[imageID].TestID != "image-b" {
+		t.Fatalf("updated TestIDs = %q, %q, %q", props[viewID].TestID, props[textID].TestID, props[imageID].TestID)
+	}
+}
+
+func TestElementSetReadsTestIDFunc(t *testing.T) {
+	var viewEl, textEl, imageEl *Element
+	h := newHost(t, Size{Width: 200, Height: 100}, func(cx *Scope) Node {
+		viewEl = NewElement(cx, View{TestID: "static-view", TestIDFunc: func() string { return "el-view-1" }})
+		textEl = NewElement(cx, Text{Content: "hi", TestID: "static-text", TestIDFunc: func() string { return "el-text-1" }})
+		imageEl = NewElement(cx, Image{TestID: "static-image", TestIDFunc: func() string { return "el-image-1" }})
+		return View{Children: []Node{viewEl, textEl, imageEl}}
+	})
+	props := propsOf(h.commit())
+	if props[viewEl.n.id].TestID != "el-view-1" || props[textEl.n.id].TestID != "el-text-1" || props[imageEl.n.id].TestID != "el-image-1" {
+		t.Fatalf("initial Element TestIDs = %q, %q, %q", props[viewEl.n.id].TestID, props[textEl.n.id].TestID, props[imageEl.n.id].TestID)
+	}
+
+	viewEl.Set(View{TestIDFunc: func() string { return "el-view-2" }})
+	textEl.Set(Text{Content: "hi", TestIDFunc: func() string { return "el-text-2" }})
+	imageEl.Set(Image{TestIDFunc: func() string { return "el-image-2" }})
+	props = propsOf(h.commit())
+	if props[viewEl.n.id].TestID != "el-view-2" || props[textEl.n.id].TestID != "el-text-2" || props[imageEl.n.id].TestID != "el-image-2" {
+		t.Fatalf("updated Element TestIDs = %q, %q, %q", props[viewEl.n.id].TestID, props[textEl.n.id].TestID, props[imageEl.n.id].TestID)
+	}
+}

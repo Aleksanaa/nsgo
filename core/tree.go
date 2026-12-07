@@ -2210,6 +2210,9 @@ func (t *Tree) mountView(cx *Scope, parent *node, v View) {
 	t.bindAccessibility(cx, n, a11y{labelFunc: v.LabelFunc, hintFunc: v.HintFunc, descriptionFunc: v.AccessibilityDescriptionFunc, value: v.AccessibilityValue, expanded: v.Expanded, expandable: v.Expandable,
 		hidden: v.AccessibilityElementsHidden, actions: v.AccessibilityActions, actionsFunc: v.AccessibilityActionsFunc, accessible: v.Accessible,
 		important: v.ImportantForAccessibility})
+	if v.TestIDFunc != nil {
+		t.bindAccessibilityText(cx, n, &n.ownProps().TestID, v.TestIDFunc)
+	}
 	t.bindSelectionActions(cx, n, v.SelectionActions, v.SelectionActionsFunc)
 	if v.Disabled != nil {
 		t.bindBool(cx, n, v.Disabled, &n.ownProps().Disabled)
@@ -2369,6 +2372,9 @@ func (t *Tree) mountText(cx *Scope, parent *node, v Text) {
 		Selectable: v.Selectable, PointerEvents: v.PointerEvents})
 	n.ownPointer = v.PointerEvents
 	t.bindAccessibility(cx, n, a11y{labelFunc: v.LabelFunc, hintFunc: v.HintFunc})
+	if v.TestIDFunc != nil {
+		t.bindAccessibilityText(cx, n, &n.ownProps().TestID, v.TestIDFunc)
+	}
 	if levelFn := v.AccessibilityLevel; levelFn != nil {
 		p := n.ownProps()
 		cx.renderEffect(func() {

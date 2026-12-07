@@ -58,6 +58,9 @@ func (t *Tree) mountImage(cx *Scope, parent *node, v Image) {
 	if v.LabelFunc != nil {
 		t.bindAccessibilityText(cx, n, &n.ownProps().Label, v.LabelFunc)
 	}
+	if v.TestIDFunc != nil {
+		t.bindAccessibilityText(cx, n, &n.ownProps().TestID, v.TestIDFunc)
+	}
 	n.ownExtra().image = &imageNode{config: driver.ImageConfig{Source: v.Source, Placeholder: v.Placeholder,
 		ResizeMode: v.ResizeMode, Sampling: v.Sampling, BlurRadius: v.BlurRadius, FadeDuration: v.FadeDuration,
 		MaxPixels: v.MaxPixels, HitTestAlpha: alphaThreshold(v.HitTestAlpha)}}
