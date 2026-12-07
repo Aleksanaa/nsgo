@@ -80,21 +80,21 @@ More state built on signals:
 
 ## Look up a context value
 
-Create a context key with `core.NewKey`. `key.Provide(cx, value)` provides its value to the running owner and its descendants. `key.Use(cx)` starts at the running owner, or at `cx` when none is running, and returns the nearest provided value or the key's default.
+`core.NewKey` makes a context key. `key.Provide(cx, value)` gives the value to the scope running now and everything under it; `key.Use(cx)` returns the nearest value above the scope running now, or above `cx` when none is, else the key's default.
 
-A Go host function that receives a plugin bundle's scope can run while a different part of the tree is rendering. To read the bundle's value, switch scopes inside the function:
+A function handed another scope, such as an extension's, may run while another part of the tree renders. To look up from that scope, call `Use` inside its `Run`:
 
 ```go
 var sessionKey = core.NewKey("session", "")
 
-func who(bundle *core.Scope) string {
-	var session string
-	bundle.Run(func() { session = sessionKey.Use(bundle) })
-	return session
+func session(owner *core.Scope) string {
+	var s string
+	owner.Run(func() { s = sessionKey.Use(owner) })
+	return s
 }
 ```
 
-`Scope.Run` does not track reads. If the key holds a signal, look it up inside `Run` and call `Get` after `Run` returns so the caller can track the signal.
+`Run` tracks no reads: if the key holds a signal, call its `Get` after `Run` returns so the caller updates when it changes.
 
 ## Styles
 

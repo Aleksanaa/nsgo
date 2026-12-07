@@ -78,6 +78,24 @@ todos.Update(id, func(t Todo) Todo { t.Done = true; return t })
 - `core.NewPersisted`：アプリのストレージに保存される値。
 - `core.From`：外部からの値。たとえば別のゴルーチンでの購読。
 
+## コンテキストの値を参照する
+
+`core.NewKey` はコンテキストのキーを作ります。`key.Provide(cx, value)` は実行中の scope とその下のすべてに値を提供し、`key.Use(cx)` は実行中の scope から上で最も近い値を返します。実行中の scope がなければ `cx` から上を探し、どこにもなければキーの既定値を返します。
+
+別の scope（拡張機能のものなど）を渡された関数は、ツリーの別の部分の描画中に実行されることがあります。その scope から参照するには、その `Run` の中で `Use` を呼びます：
+
+```go
+var sessionKey = core.NewKey("session", "")
+
+func session(owner *core.Scope) string {
+	var s string
+	owner.Run(func() { s = sessionKey.Use(owner) })
+	return s
+}
+```
+
+`Run` は読み取りを追跡しません。キーがシグナルを持つ場合は、`Run` から戻った後でその `Get` を呼ぶと、呼び出し側が変化に合わせて更新されます。
+
 ## スタイル
 
 `core.Style` は CSS に倣っています。flexbox と grid、パディング、角丸、ボーダー、影などです。要素は Tailwind のクラスも受け付けます。

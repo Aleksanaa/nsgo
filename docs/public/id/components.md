@@ -78,6 +78,24 @@ State lain yang dibangun di atas sinyal:
 - `core.NewPersisted`: nilai yang disimpan di penyimpanan aplikasi.
 - `core.From`: nilai dari luar, seperti langganan di goroutine lain.
 
+## Membaca nilai konteks
+
+`core.NewKey` membuat kunci konteks. `key.Provide(cx, value)` memberikan nilai ke scope yang sedang berjalan dan semua di bawahnya; `key.Use(cx)` mengembalikan nilai terdekat di atas scope yang sedang berjalan, atau di atas `cx` bila tidak ada yang berjalan, atau nilai bawaan kunci.
+
+Fungsi yang menerima scope lain, misalnya milik ekstensi, bisa berjalan saat bagian lain dari pohon sedang dirender. Untuk mencari dari scope itu, panggil `Use` di dalam `Run`-nya:
+
+```go
+var sessionKey = core.NewKey("session", "")
+
+func session(owner *core.Scope) string {
+	var s string
+	owner.Run(func() { s = sessionKey.Use(owner) })
+	return s
+}
+```
+
+`Run` tidak melacak pembacaan: jika kunci menyimpan sinyal, panggil `Get`-nya setelah `Run` kembali agar pemanggil diperbarui saat nilainya berubah.
+
 ## Gaya
 
 `core.Style` mengikuti CSS: flexbox dan grid, padding, sudut, garis tepi, bayangan, dan lainnya. Elemen juga menerima kelas Tailwind:

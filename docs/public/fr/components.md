@@ -78,6 +78,24 @@ D'autres états bâtis sur les signaux :
 - `core.NewPersisted` : une valeur enregistrée dans le stockage de l'application.
 - `core.From` : une valeur venue de l'extérieur, comme un abonnement sur une autre goroutine.
 
+## Lire une valeur de contexte
+
+`core.NewKey` crée une clé de contexte. `key.Provide(cx, value)` donne la valeur au scope en cours d'exécution et à tout ce qui est en dessous ; `key.Use(cx)` renvoie la valeur la plus proche au-dessus du scope en cours, ou au-dessus de `cx` si aucun ne s'exécute, sinon la valeur par défaut de la clé.
+
+Une fonction qui reçoit un autre scope, comme celui d'une extension, peut s'exécuter pendant le rendu d'une autre partie de l'arbre. Pour lire depuis ce scope, appelez `Use` dans son `Run` :
+
+```go
+var sessionKey = core.NewKey("session", "")
+
+func session(owner *core.Scope) string {
+	var s string
+	owner.Run(func() { s = sessionKey.Use(owner) })
+	return s
+}
+```
+
+`Run` ne suit aucune lecture : si la clé contient un signal, appelez son `Get` après le retour de `Run` pour que l'appelant se mette à jour quand il change.
+
 ## Styles
 
 `core.Style` suit CSS : flexbox et grid, marges intérieures, coins, bordures, ombres et plus. Les éléments acceptent aussi des classes Tailwind :

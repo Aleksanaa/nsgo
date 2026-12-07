@@ -78,6 +78,24 @@ Mais estado construído sobre sinais:
 - `core.NewPersisted`: um valor salvo no armazenamento do app.
 - `core.From`: um valor de fora, como uma assinatura em outra goroutine.
 
+## Consultar um valor de contexto
+
+`core.NewKey` cria uma chave de contexto. `key.Provide(cx, value)` dá o valor ao scope em execução e a tudo abaixo dele; `key.Use(cx)` devolve o valor mais próximo acima do scope em execução, ou acima de `cx` quando nenhum está em execução, ou então o valor padrão da chave.
+
+Uma função que recebe outro scope, como o de uma extensão, pode rodar enquanto outra parte da árvore renderiza. Para consultar a partir desse scope, chame `Use` dentro do `Run` dele:
+
+```go
+var sessionKey = core.NewKey("session", "")
+
+func session(owner *core.Scope) string {
+	var s string
+	owner.Run(func() { s = sessionKey.Use(owner) })
+	return s
+}
+```
+
+`Run` não rastreia leituras: se a chave guarda um sinal, chame o `Get` dele depois que `Run` retornar para que quem chamou se atualize quando ele mudar.
+
 ## Estilos
 
 `core.Style` segue o CSS: flexbox e grid, espaçamento interno, cantos, bordas, sombras e mais. Elementos também aceitam classes Tailwind:

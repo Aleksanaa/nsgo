@@ -78,6 +78,24 @@ Weiterer Zustand auf Basis von Signalen:
 - `core.NewPersisted`: ein Wert, der im Speicher der App gesichert wird.
 - `core.From`: ein Wert von außen, etwa ein Abonnement auf einer anderen Goroutine.
 
+## Einen Kontextwert nachschlagen
+
+`core.NewKey` erzeugt einen Kontextschlüssel. `key.Provide(cx, value)` gibt den Wert dem gerade laufenden Scope und allem darunter; `key.Use(cx)` liefert den nächsten Wert oberhalb des laufenden Scopes, oder oberhalb von `cx`, wenn keiner läuft, sonst den Standardwert des Schlüssels.
+
+Eine Funktion, die einen anderen Scope erhält, etwa den einer Erweiterung, kann laufen, während ein anderer Teil des Baums rendert. Um von diesem Scope aus nachzuschlagen, rufen Sie `Use` in seinem `Run` auf:
+
+```go
+var sessionKey = core.NewKey("session", "")
+
+func session(owner *core.Scope) string {
+	var s string
+	owner.Run(func() { s = sessionKey.Use(owner) })
+	return s
+}
+```
+
+`Run` verfolgt keine Lesezugriffe: Hält der Schlüssel ein Signal, rufen Sie dessen `Get` nach `Run` auf, damit der Aufrufer bei Änderungen aktualisiert wird.
+
 ## Stile
 
 `core.Style` folgt CSS: Flexbox und Grid, Innenabstände, Ecken, Rahmen, Schatten und mehr. Elemente nehmen auch Tailwind-Klassen:

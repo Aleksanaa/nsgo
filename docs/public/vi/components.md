@@ -78,6 +78,24 @@ Các dạng trạng thái khác xây trên signal:
 - `core.NewPersisted`: giá trị lưu trong bộ nhớ của ứng dụng.
 - `core.From`: giá trị từ bên ngoài, như một subscription trên goroutine khác.
 
+## Tra cứu giá trị ngữ cảnh
+
+`core.NewKey` tạo một khóa ngữ cảnh. `key.Provide(cx, value)` cung cấp giá trị cho scope đang chạy và mọi thứ bên dưới nó; `key.Use(cx)` trả về giá trị gần nhất phía trên scope đang chạy, hoặc phía trên `cx` khi không có scope nào chạy, nếu không thì trả về giá trị mặc định của khóa.
+
+Một hàm nhận scope khác, chẳng hạn scope của một tiện ích mở rộng, có thể chạy khi một phần khác của cây đang render. Để tra cứu từ scope đó, gọi `Use` bên trong `Run` của nó:
+
+```go
+var sessionKey = core.NewKey("session", "")
+
+func session(owner *core.Scope) string {
+	var s string
+	owner.Run(func() { s = sessionKey.Use(owner) })
+	return s
+}
+```
+
+`Run` không theo dõi việc đọc: nếu khóa chứa một signal, hãy gọi `Get` của nó sau khi `Run` trả về để nơi gọi cập nhật khi nó thay đổi.
+
 ## Kiểu dáng
 
 `core.Style` theo CSS: flexbox và grid, padding, bo góc, viền, đổ bóng và hơn thế. Phần tử cũng nhận class Tailwind:

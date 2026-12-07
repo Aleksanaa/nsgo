@@ -78,6 +78,24 @@ todos.Update(id, func(t Todo) Todo { t.Done = true; return t })
 - `core.NewPersisted`: 앱 저장소에 저장되는 값.
 - `core.From`: 다른 고루틴의 구독처럼 외부에서 오는 값.
 
+## 컨텍스트 값 조회하기
+
+`core.NewKey`는 컨텍스트 키를 만듭니다. `key.Provide(cx, value)`는 지금 실행 중인 scope와 그 아래 모든 것에 값을 제공하고, `key.Use(cx)`는 실행 중인 scope에서 위로 가장 가까운 값을 반환합니다. 실행 중인 scope가 없으면 `cx`에서 위로 찾고, 어디에도 없으면 키의 기본값을 반환합니다.
+
+다른 scope(예: 확장의 scope)를 받은 함수는 트리의 다른 부분이 렌더링되는 동안 실행될 수 있습니다. 그 scope에서 조회하려면 그 `Run` 안에서 `Use`를 호출합니다:
+
+```go
+var sessionKey = core.NewKey("session", "")
+
+func session(owner *core.Scope) string {
+	var s string
+	owner.Run(func() { s = sessionKey.Use(owner) })
+	return s
+}
+```
+
+`Run`은 읽기를 추적하지 않습니다. 키가 시그널을 담고 있으면 `Run`이 반환된 뒤 `Get`을 호출해야 호출한 쪽이 변경에 따라 갱신됩니다.
+
 ## 스타일
 
 `core.Style`은 CSS를 따릅니다. flexbox와 grid, 패딩, 모서리, 테두리, 그림자 등입니다. 요소는 Tailwind 클래스도 받습니다.

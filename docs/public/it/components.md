@@ -78,6 +78,24 @@ Altro stato costruito sui segnali:
 - `core.NewPersisted`: un valore salvato nell'archiviazione dell'app.
 - `core.From`: un valore dall'esterno, come un abbonamento su un'altra goroutine.
 
+## Leggere un valore di contesto
+
+`core.NewKey` crea una chiave di contesto. `key.Provide(cx, value)` dà il valore allo scope in esecuzione e a tutto ciò che sta sotto; `key.Use(cx)` restituisce il valore più vicino sopra lo scope in esecuzione, o sopra `cx` se nessuno è in esecuzione, altrimenti il valore predefinito della chiave.
+
+Una funzione che riceve un altro scope, come quello di un'estensione, può essere eseguita mentre un'altra parte dell'albero viene renderizzata. Per leggere da quello scope, chiama `Use` dentro il suo `Run`:
+
+```go
+var sessionKey = core.NewKey("session", "")
+
+func session(owner *core.Scope) string {
+	var s string
+	owner.Run(func() { s = sessionKey.Use(owner) })
+	return s
+}
+```
+
+`Run` non traccia le letture: se la chiave contiene un segnale, chiama il suo `Get` dopo che `Run` è tornato, così il chiamante si aggiorna quando cambia.
+
 ## Stili
 
 `core.Style` segue il CSS: flexbox e grid, spaziatura interna, angoli, bordi, ombre e altro. Gli elementi accettano anche classi Tailwind:

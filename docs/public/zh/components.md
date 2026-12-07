@@ -78,6 +78,24 @@ todos.Update(id, func(t Todo) Todo { t.Done = true; return t })
 - `core.NewPersisted`：保存在应用存储中的值。
 - `core.From`：来自外部的值，比如另一个 goroutine 上的订阅。
 
+## 查找上下文值
+
+`core.NewKey` 创建一个上下文 key。`key.Provide(cx, value)` 把值提供给当前运行的 scope 及其下面的一切；`key.Use(cx)` 返回当前运行的 scope 往上最近的值，没有 scope 在运行时从 `cx` 往上找，都没有就返回 key 的默认值。
+
+拿到另一个 scope 的函数（比如扩展的 scope）可能在树的其他部分渲染时运行。要从那个 scope 查找，在它的 `Run` 里调用 `Use`：
+
+```go
+var sessionKey = core.NewKey("session", "")
+
+func session(owner *core.Scope) string {
+	var s string
+	owner.Run(func() { s = sessionKey.Use(owner) })
+	return s
+}
+```
+
+`Run` 不追踪读取：key 存的是 signal 时，在 `Run` 返回后再调用它的 `Get`，调用方才会随它的变化更新。
+
 ## 样式
 
 `core.Style` 参照 CSS：flexbox 和 grid、内边距、圆角、边框、阴影等。元素也接受 Tailwind 类名：

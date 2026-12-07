@@ -78,6 +78,24 @@ Sinyaller üzerine kurulu diğer durumlar:
 - `core.NewPersisted`: uygulamanın deposuna kaydedilen bir değer.
 - `core.From`: dışarıdan gelen bir değer, örneğin başka bir goroutine'deki bir abonelik.
 
+## Bağlam değerini okuma
+
+`core.NewKey` bir bağlam anahtarı oluşturur. `key.Provide(cx, value)` değeri şu anda çalışan scope'a ve altındaki her şeye verir; `key.Use(cx)` çalışan scope'un üstündeki en yakın değeri, hiçbiri çalışmıyorsa `cx`'in üstündekini, o da yoksa anahtarın varsayılan değerini döndürür.
+
+Başka bir scope alan bir fonksiyon, örneğin bir eklentininkini, ağacın başka bir bölümü çizilirken çalışabilir. O scope'tan okumak için `Use`'u onun `Run`'ı içinde çağırın:
+
+```go
+var sessionKey = core.NewKey("session", "")
+
+func session(owner *core.Scope) string {
+	var s string
+	owner.Run(func() { s = sessionKey.Use(owner) })
+	return s
+}
+```
+
+`Run` okumaları izlemez: anahtar bir sinyal tutuyorsa, çağıranın değişikliklerle güncellenmesi için `Run` döndükten sonra onun `Get`'ini çağırın.
+
 ## Stiller
 
 `core.Style` CSS'i izler: flexbox ve grid, iç boşluk, köşeler, kenarlıklar, gölgeler ve daha fazlası. Öğeler Tailwind sınıflarını da alır:
