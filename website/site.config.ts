@@ -74,7 +74,7 @@ export default defineSite({
   favicon: '/icon.png',
   appleTouchIcon: '/apple-touch-icon.png',
   repo,
-  changelog: `${repo}/releases`,
+  changelog: 'community/?category=release',
   share: {
     // Allow two-line localized headlines to fit cleanly without clipping the gradient span in 1200x630 share cards.
     css: `
@@ -262,7 +262,7 @@ export default defineSite({
           id: 'Perubahan',
           tr: 'Değişiklikler',
         },
-        href: `${repo}/releases`,
+        href: 'community/?category=release',
       },
       { label: 'GitHub', href: repo },
     ],
