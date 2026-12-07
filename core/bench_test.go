@@ -2,6 +2,8 @@ package core
 
 import (
 	"fmt"
+	"io"
+	"log"
 	"testing"
 	"time"
 
@@ -294,4 +296,92 @@ func BenchmarkHoverToggle(b *testing.B) {
 		}
 		_, _ = prev, cur
 	})
+}
+
+// BenchmarkListHeterogeneousScroll compares scrolling a 1000-row mixed header/item
+// list using Dynamic inside List.Row vs typed pooling with List.RowType.
+func BenchmarkListHeterogeneousScroll(b *testing.B) {
+	const rowCount = 1000
+	kindOf := func(i int) any {
+		if i%5 == 0 {
+			return "header"
+		}
+		return "item"
+	}
+	headerView := func(idx func() int) Node {
+		return View{Style: Style{Direction: Row, Padding: All(8), Height: Pt(40)}, Children: []Node{
+			Text{ContentFunc: func() string { return fmt.Sprintf("Section %d", idx()/5) }, Style: Style{FontSize: 13}},
+			Text{Content: "Pinned", Style: Style{FontSize: 12}},
+		}}
+	}
+	itemView := func(idx func() int) Node {
+		return View{Style: Style{Direction: Row, Padding: All(12), Gap: 12, Height: Pt(76)}, Children: []Node{
+			View{Style: Style{Width: Pt(52), Height: Pt(52), CornerRadius: 26, Background: RGB(0x204080)}},
+			View{Style: Style{FlexGrow: 1}, Children: []Node{
+				Text{ContentFunc: func() string { return fmt.Sprintf("Row %d", idx()) }, Style: Style{FontSize: 16}},
+				Text{ContentFunc: func() string { return fmt.Sprintf("Subtitle of row %d", idx()) }, Style: Style{FontSize: 13}},
+			}},
+		}}
+	}
+
+	for _, mode := range []string{"Dynamic", "RowType"} {
+		b.Run(mode, func(b *testing.B) {
+			oldOut := log.Writer()
+			log.SetOutput(io.Discard)
+			defer log.SetOutput(oldOut)
+
+			tree := benchTree(b, Size{Width: 390, Height: 844}, func(cx *Scope) Node {
+				l := List{
+					Count:         func() int { return rowCount },
+					EstimatedSize: 68,
+					Style:         Style{FlexGrow: 1},
+				}
+				if mode == "RowType" {
+					l.RowType = kindOf
+					l.Row = func(cx *Scope, r ListRow) Node {
+						if r.Type() == "header" {
+							return headerView(r.Index)
+						}
+						return itemView(r.Index)
+					}
+				} else {
+					l.Row = func(cx *Scope, r ListRow) Node {
+						return Dynamic(func(cx *Scope) Node {
+							i := r.Index()
+							if kindOf(i) == "header" {
+								return headerView(func() int { return i })
+							}
+							return itemView(func() int { return i })
+						})
+					}
+				}
+				return l
+			})
+
+			var list *node
+			for _, n := range tree.nodes {
+				if n != nil && n.list != nil && n.scroll != nil {
+					list = n
+				}
+			}
+			y := Points(0)
+			items := 0
+			startNodes := tree.nodesCreated
+			b.ReportAllocs()
+			b.ResetTimer()
+			for range b.N {
+				y += 120
+				if y > 55000 {
+					y = 0
+				}
+				tree.Dispatch(driver.Event{Kind: driver.EventScroll, ID: list.id, Point: Point{Y: y}})
+				if batch := tree.Commit(); batch != nil {
+					items += len(batch.Items)
+				}
+			}
+			b.StopTimer()
+			b.ReportMetric(float64(items)/float64(b.N), "items/op")
+			b.ReportMetric(float64(tree.nodesCreated-startNodes)/float64(b.N), "nodes/op")
+		})
+	}
 }

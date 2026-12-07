@@ -59,6 +59,7 @@ Rows are recycled: read `r.Index()` inside functions such as `ContentFunc`, not 
 - `OnLoadMore` runs near the end, for loading the next page.
 - `Alignment: core.ListAlignEnd` starts at the end and follows new rows, as a chat does.
 - `Ref.ScrollToIndex` scrolls to a row.
+- `RowType` pools spare cells by a comparable row kind (read inside `Row` via `r.Type()`), so lists with mixed row shapes recycle each kind without `Dynamic` rebuilding native views.
 - `MaxCells` bounds the spare cells kept for reuse, disposing the oldest ones first to free decoded images and other resources (`0` keeps all).
 
 ```go

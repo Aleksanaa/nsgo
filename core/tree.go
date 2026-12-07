@@ -49,7 +49,8 @@ type Tree struct {
 	text         driver.TextEngine
 	nodes        []*node // index is NodeID; 0 is unused
 	free         []NodeID
-	view         *node // the surface's root view
+	nodesCreated uint64 // monotonic count of native view nodes allocated
+	view         *node  // the surface's root view
 	touches      touchState
 	size         Size
 	changed      bool
@@ -1225,6 +1226,7 @@ func (t *Tree) newNode(kind driver.ViewKind, parent *node, owner *Scope) *node {
 	}
 	t.pointersMoved = t.pointerStyled
 	if kind != 0 {
+		t.nodesCreated++
 		if k := len(t.free); k > 0 {
 			n.id = t.free[k-1]
 			t.free = t.free[:k-1]
