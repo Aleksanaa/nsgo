@@ -85,6 +85,10 @@ func TestQuickLookThumbnailDrawsTheAppOffTheScreen(t *testing.T) {
 			t.Errorf("pixel %v = %02x%02x%02x/%02x, want the app's d02030", p, r>>8, g>>8, b>>8, a>>8)
 		}
 	}
+	// Drain the deferred apple.OnMain(t.close) queued before renderQuickLookThumbnail returned.
+	closed := make(chan struct{})
+	apple.OnMain(func() { close(closed) })
+	pumpMainUntil(t, closed)
 	var left int
 	onMain(func() {
 		for s := range surfaces {
