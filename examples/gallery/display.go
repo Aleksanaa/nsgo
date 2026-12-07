@@ -174,7 +174,7 @@ func treeCard(cx *core.Scope) core.Node {
 func formFieldCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
 	name, email, password := core.NewSignal(cx, ""), core.NewSignal(cx, ""), core.NewSignal(cx, "")
-	return Playground{Title: "FormField", UIOnly: true, Stage: func() core.Node {
+	return Playground{Title: "FormField", Adapt: adaptTouch, UIOnly: true, Stage: func() core.Node {
 		return ui.FormSection{Style: core.Style{Width: core.Pt(320)}, Children: []core.Node{
 			ui.FormField{TestID: "form-field-name", Title: tr.FormName(), Input: base.Input{Value: name.Get, OnChange: name.Set, Placeholder: "Ada Lovelace"}},
 			ui.FormField{Title: tr.FormEMail(), Input: base.Input{Value: email.Get, OnChange: email.Set, KeyboardType: core.KeyboardEmail,
@@ -188,7 +188,7 @@ func formSectionCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
 	last := core.NewSignal(cx, "")
 	name, notify := core.NewSignal(cx, ""), core.NewSignal(cx, true)
-	return Playground{Title: "FormSection", UIOnly: true, Event: last.Get, Stage: func() core.Node {
+	return Playground{Title: "FormSection", Adapt: adaptTouch, UIOnly: true, Event: last.Get, Stage: func() core.Node {
 		return ui.FormSection{Title: tr.FormAccount(), Footer: tr.FormSectionFooter(), Style: core.Style{Width: core.Pt(320)}, Children: []core.Node{
 			ui.FormField{Title: tr.FormName(), Input: base.Input{Value: name.Get, OnChange: name.Set, Placeholder: tr.FormEnterYourName()}},
 			ui.FormRow{Icon: lucide.Bell, Title: tr.FormNotifications(),

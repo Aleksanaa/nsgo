@@ -19,7 +19,7 @@ func comboboxPlayground(cx *core.Scope) core.Node {
 	multiple := core.NewSignal(cx, false)
 	value := core.NewSignalFunc(cx, []string(nil), slices.Equal[[]string])
 	choices := []ui.Option[string]{{Value: "apple", Label: tr.LibApple()}, {Value: "banana", Label: tr.LibBanana()}, {Value: "cherry", Label: tr.LibCherry()}}
-	return Playground{Title: "Combobox", Base: baseComboboxForm(cx, value, multiple), Stage: func() core.Node {
+	return Playground{Title: "Combobox", Adapt: adaptTouch | adaptCompact, Base: baseComboboxForm(cx, value, multiple), Stage: func() core.Node {
 		return core.Dynamic(func(*core.Scope) core.Node {
 			return ui.Combobox[string]{Options: choices, Multiple: multiple.Get(), Value: value.Get, Placeholder: tr.LibPickFruit(), Label: tr.LibFruit(),
 				Style:    core.Style{Width: core.Pt(240)},
@@ -43,7 +43,7 @@ func commandPlayground(cx *core.Scope) core.Node {
 		return ui.Command{Items: func() []base.CommandItem { return items }, Placeholder: tr.PickerFindCommand(), Label: tr.DemoCommand(),
 			ExpandOnSearch: expanded, Loading: loading.Get, Error: failure}
 	}
-	return Playground{Title: "Command", Event: last.Get, Start: true, Base: baseCommandForm(cx, last), Stage: func() core.Node {
+	return Playground{Title: "Command", Adapt: adaptCompact, Event: last.Get, Start: true, Base: baseCommandForm(cx, last), Stage: func() core.Node {
 		return core.Dynamic(func(*core.Scope) core.Node {
 			inline, dialog := palette(expand.Get()), palette(expand.Get())
 			inline.Style = core.Style{Height: core.Pt(280)}
@@ -123,7 +123,7 @@ func hoverCardPlayground(cx *core.Scope) core.Node {
 func datePickerPlayground(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
 	ranged, timed, cleanable := core.NewSignal(cx, false), core.NewSignal(cx, false), core.NewSignal(cx, false)
-	return Playground{Title: "DatePicker", Base: baseDatePickerForm(cx, ranged, timed, cleanable), Stage: func() core.Node {
+	return Playground{Title: "DatePicker", Adapt: adaptTouch | adaptCompact, Base: baseDatePickerForm(cx, ranged, timed, cleanable), Stage: func() core.Node {
 		return core.Dynamic(func(*core.Scope) core.Node {
 			precision := base.TimeNone
 			if timed.Get() {

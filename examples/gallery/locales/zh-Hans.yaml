@@ -15,16 +15,6 @@ colorTheme: 配色
 colorThemeDefault: 默认
 colorThemeWarmDusk: 暖暮
 settingsColorThemeDetail: Gallery 的颜色，来自 NSGo 内置主题。
-adapt: 适配
-adaptOff: 关
-adaptAuto: 自动
-adaptOn: 开
-adaptTouch: 触控尺寸
-settingsAdaptTouchDetail: 按钮、输入框和行大到适合手指点按。自动：在触摸屏上。
-adaptCompact: 小窗口形态
-settingsAdaptCompactDetail: 对话框、菜单和选择器从底部弹出面板。自动：在窗口窄于 600 点时。
-adaptSystem: 系统控件
-settingsAdaptSystemDetail: 使用平台自己的开关。自动：在 macOS 和 iOS 上；开：再加上 Android。
 settingsThemeDetail: Gallery 显示浅色、深色，或与系统一致。
 theme: 主题
 themeSystem: 系统

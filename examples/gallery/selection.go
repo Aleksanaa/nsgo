@@ -36,22 +36,14 @@ func radioCard(cx *core.Scope) core.Node {
 
 func switchCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	// System starts as the gallery's settings say (ui.Adapt.System).
-	checked, disabled, system := core.NewSignal(cx, true), core.NewSignal(cx, false), core.NewSignal(cx, ui.AdaptOf(cx).System)
+	checked, disabled := core.NewSignal(cx, true), core.NewSignal(cx, false)
 	return Playground{Title: "Switch", Base: baseSwitchForm(cx, checked, disabled), Stage: func() core.Node {
-		sys := system.Get()
-		return core.Func(func(cx *core.Scope) core.Node {
-			a := ui.AdaptOf(cx)
-			a.System = sys
-			ui.SetAdapt(cx, a)
-			var switches []core.Node
-			for _, size := range sizes {
-				switches = append(switches, ui.Switch{Label: tr.LibStarred(), Checked: checked.Get, Size: size.Value, OnChange: checked.Set})
-			}
-			return stageRow(switches...)
-		})
-	}, BaseKnobs: []core.Node{boolKnob("Checked", checked), boolKnob("Disabled", disabled)}, Knobs: []core.Node{choiceKnob("System", system,
-		ui.Option[ui.SystemMode]{Value: ui.SystemOff, Label: "Off"}, ui.Option[ui.SystemMode]{Value: ui.SystemAuto, Label: "Auto"}, ui.Option[ui.SystemMode]{Value: ui.SystemOn, Label: "On"})}}
+		var switches []core.Node
+		for _, size := range sizes {
+			switches = append(switches, ui.Switch{Label: tr.LibStarred(), Checked: checked.Get, Size: size.Value, OnChange: checked.Set})
+		}
+		return stageRow(switches...)
+	}, BaseKnobs: []core.Node{boolKnob("Checked", checked), boolKnob("Disabled", disabled)}, Adapt: adaptSystem}
 }
 
 func selectPlayground(cx *core.Scope) core.Node {
@@ -59,7 +51,7 @@ func selectPlayground(cx *core.Scope) core.Node {
 	value := core.NewSignal(cx, "")
 	searchable, cleanable := core.NewSignal(cx, false), core.NewSignal(cx, false)
 	choices := []ui.Option[string]{{Value: "apple", Label: tr.LibApple()}, {Value: "banana", Label: tr.LibBanana()}, {Value: "cherry", Label: tr.LibCherry()}}
-	return Playground{Title: "Select", Base: baseSelectForm(cx, value, searchable, cleanable), Stage: func() core.Node {
+	return Playground{Title: "Select", Adapt: adaptTouch | adaptCompact, Base: baseSelectForm(cx, value, searchable, cleanable), Stage: func() core.Node {
 		return core.Dynamic(func(*core.Scope) core.Node {
 			s := ui.Select[string]{Label: tr.LibFruit(), Placeholder: tr.LibPickFruit(), Options: choices, Value: value.Get, Searchable: searchable.Get(),
 				OnChange: value.Set}

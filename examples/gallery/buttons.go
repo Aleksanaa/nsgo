@@ -29,7 +29,7 @@ func buttonCard(cx *core.Scope) core.Node {
 		}
 		return b
 	}
-	return Playground{Title: "Button", Base: baseButtonForm(cx, selected, disabled), Stage: func() core.Node {
+	return Playground{Title: "Button", Adapt: adaptTouch, Base: baseButtonForm(cx, selected, disabled), Stage: func() core.Node {
 		var buttons []core.Node
 		for _, v := range buttonVariants {
 			b := button(v.Label)
@@ -128,7 +128,7 @@ func otpInputCard(cx *core.Scope) core.Node {
 	last := core.NewSignal(cx, "")
 	tr := locales.For(cx)
 	masked, disabled := core.NewSignal(cx, false), core.NewSignal(cx, false)
-	return Playground{Title: "OtpInput", Event: last.Get, Base: baseOtpInputForm(cx, last, masked, disabled), Stage: func() core.Node {
+	return Playground{Title: "OtpInput", Adapt: adaptTouch, Event: last.Get, Base: baseOtpInputForm(cx, last, masked, disabled), Stage: func() core.Node {
 		return ui.OtpInput{Length: 6, Groups: 2, Masked: masked.Get(), Disabled: disabled.Get, Label: tr.LibOneTimeCode(), OnComplete: last.Set}
 	}, BaseKnobs: []core.Node{boolKnob("Masked", masked), boolKnob("Disabled", disabled)}}
 }

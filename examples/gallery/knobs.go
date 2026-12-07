@@ -148,10 +148,63 @@ type Playground struct {
 	BaseKnobs []core.Node
 	Knobs     []core.Node
 	Event     func() string
+	// Adapt names the ways of ui.Adapt the component follows: each gets a
+	// knob after Knobs, and the styled stage is built as they say.
+	Adapt adaptWays
+}
+
+// adaptWays are ways of ui.Adapt, as bits.
+type adaptWays uint8
+
+const (
+	adaptTouch adaptWays = 1 << iota
+	adaptCompact
+	adaptSystem
+)
+
+// adaptModes are a way's modes, as its knob offers them.
+func adaptModes[M ~uint8]() []ui.Option[M] {
+	return []ui.Option[M]{{Value: 0, Label: "Off"}, {Value: 1, Label: "Auto"}, {Value: 2, Label: "On"}}
+}
+
+// adapt gives p's knobs those of the ways p.Adapt names, and p's stage and
+// sizes the ui.Adapt they set, built again as one changes.
+func (p *Playground) adapt(cx *core.Scope) {
+	if p.Adapt == 0 {
+		return
+	}
+	touch, compact, system := core.NewSignal(cx, ui.TouchOff), core.NewSignal(cx, ui.CompactOff), core.NewSignal(cx, ui.SystemOff)
+	knobs := slices.Clone(p.Knobs)
+	if p.Adapt&adaptTouch != 0 {
+		knobs = append(knobs, choiceKnob("Touch", touch, adaptModes[ui.TouchMode]()...))
+	}
+	if p.Adapt&adaptCompact != 0 {
+		knobs = append(knobs, choiceKnob("Compact", compact, adaptModes[ui.CompactMode]()...))
+	}
+	if p.Adapt&adaptSystem != 0 {
+		knobs = append(knobs, choiceKnob("System", system, adaptModes[ui.SystemMode]()...))
+	}
+	p.Knobs = knobs
+	adapted := func(build func() core.Node) func() core.Node {
+		if build == nil {
+			return nil
+		}
+		return func() core.Node {
+			a := ui.Adapt{Touch: touch.Get(), Compact: compact.Get(), System: system.Get()}
+			// Built here, where the knobs it reads are tracked, and shown under a.
+			node := build()
+			return core.Func(func(cx *core.Scope) core.Node {
+				ui.SetAdapt(cx, a)
+				return node
+			})
+		}
+	}
+	p.Stage, p.Sizes = adapted(p.Stage), adapted(p.Sizes)
 }
 
 // Render implements core.Node.
 func (p Playground) Render(cx *core.Scope) core.Node {
+	p.adapt(cx)
 	colors := ui.ColorsOf(cx)
 	hairline := core.View{Style: core.Style{Height: core.Pt(1)}, StyleFunc: ui.Filled(colors.Line)}
 	form := Form{Name: p.Title, Fill: p.Fill, Start: p.Start, Stage: p.Stage, Sizes: p.Sizes}

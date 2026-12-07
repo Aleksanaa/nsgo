@@ -233,56 +233,6 @@ func TestColorThemeChosen(t *testing.T) {
 	}
 }
 
-// TestAdaptChosen adapts in no way by default, builds the gallery again
-// adapting as the settings choose, one way at a time, and keeps each for
-// the next launch, on a desktop as on a phone.
-func TestAdaptChosen(t *testing.T) {
-	headless(t)
-	app := startPhone(t)
-	openTab(app, settingsTab())
-	if got := app.Find("id:adapt-touch").Frame.Size.Height; got != ui.ButtonHeight {
-		t.Fatalf("by default the touch sizes' select is %v tall, want %v", got, ui.ButtonHeight)
-	}
-	app.Press("id:adapt-touch")
-	if app.Query("role:option")[0].Frame.Size.Height != 26 {
-		t.Fatal("by default a select opens a popup on a phone")
-	}
-	app.Press("id:adapt-touch-1")
-	if got, _ := app.Storage().GetItem(adaptTouchKey); got != "auto" {
-		t.Fatalf("kept %q for touch sizes, want auto", got)
-	}
-	if got := app.Find("id:adapt-touch").Frame.Size.Height; got != 44 {
-		t.Fatalf("with automatic touch sizes a phone's select is %v tall, want 44", got)
-	}
-	app.Press("id:adapt-compact")
-	app.Press("id:adapt-compact-1")
-	if got, _ := app.Storage().GetItem(adaptCompactKey); got != "auto" {
-		t.Fatalf("kept %q for small window forms, want auto", got)
-	}
-	app.Press("id:adapt-compact")
-	if got := app.Query("role:option")[0].Frame.Size.Height; got != 44 {
-		t.Fatalf("with automatic small window forms a phone's select opens rows %v tall, want a sheet's 44", got)
-	}
-	app.Press("id:adapt-compact-0")
-	if app.FindMounted("label:Send usage statistics").Component != "" {
-		t.Fatal("by default an iPhone's switch is UISwitch")
-	}
-	app.Press("id:adapt-system")
-	app.Press("id:adapt-system-1")
-	if got, _ := app.Storage().GetItem(adaptSystemKey); got != "auto" {
-		t.Fatalf("kept %q for system controls, want auto", got)
-	}
-	if app.FindMounted("label:Send usage statistics").Component == "" {
-		t.Fatal("with automatic system controls an iPhone's switch is not UISwitch")
-	}
-
-	app = startDesktop(t, nsgotest.Storage(map[string]string{adaptTouchKey: "on", adaptCompactKey: "on"}))
-	app.Press("id:settings")
-	if got := app.Find("id:adapt-touch").Frame.Size.Height; got != 44 {
-		t.Fatalf("with touch sizes on, a desktop's select is %v tall, want 44", got)
-	}
-}
-
 // TestPhoneLargeTitles titles the indexes, the settings and the demos that
 // scroll with iOS's large title, and leaves the others a compact bar.
 func TestPhoneLargeTitles(t *testing.T) {
@@ -980,6 +930,55 @@ func TestMedia(t *testing.T) {
 	app.Press("role:button Restart")
 	if s := app.Find("id:player").Seeks; len(s) != 1 || s[0] != 0 {
 		t.Fatalf("seeks = %v", s)
+	}
+}
+
+// TestAdaptKnobs builds a playground's component as its Touch, Compact
+// and System knobs say: a button taller with Touch on, a select's list a
+// sheet with Compact on, and the platform's switch with System on.
+func TestAdaptKnobs(t *testing.T) {
+	headless(t)
+	app := startDesktop(t)
+	knob := func(name, mode string) {
+		app.Press(fmt.Sprintf("view:%d >> role:tab %s", app.Query("role:tablist "+name)[0].ID, mode))
+	}
+	open(app, "Button")
+	if got := app.Find("id:button").Frame.Size.Height; got != ui.ButtonHeight {
+		t.Fatalf("with Touch off the button is %v tall, want %v", got, ui.ButtonHeight)
+	}
+	knob("Touch", "On")
+	if got := app.Find("id:button").Frame.Size.Height; got != 44 {
+		t.Fatalf("with Touch on the button is %v tall, want 44", got)
+	}
+	knob("Touch", "Auto")
+	if got := app.Find("id:button").Frame.Size.Height; got != ui.ButtonHeight {
+		t.Fatalf("with Touch on Auto a desktop's button is %v tall, want %v", got, ui.ButtonHeight)
+	}
+
+	open(app, "Select")
+	row := func() core.Points {
+		app.Press("label:Fruit >> nth=0")
+		h := app.Query("role:option")[0].Frame.Size.Height
+		app.Key("Escape")
+		app.Advance(time.Second)
+		return h
+	}
+	if got := row(); got != 26 {
+		t.Fatalf("with Compact off a select's row is %v tall, want a popup's 26", got)
+	}
+	knob("Compact", "On")
+	if got := row(); got != 44 {
+		t.Fatalf("with Compact on a select's row is %v tall, want a sheet's 44", got)
+	}
+
+	open(app, "Checkbox")
+	native := func() bool { return app.FindMounted("id:form-Switch").Children[0].Children[0].Component != "" }
+	if native() {
+		t.Fatal("with System off the switch is the platform's")
+	}
+	knob("System", "Auto")
+	if !native() {
+		t.Fatal("with System on Auto a Mac's switch is not the platform's")
 	}
 }
 
