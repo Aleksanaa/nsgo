@@ -3,6 +3,7 @@
 package macos
 
 import (
+	"maps"
 	"sync"
 
 	"github.com/ebitengine/purego/objc"
@@ -132,6 +133,12 @@ func (*surface) EnableMenuIcons() { menuIcons.Enable(setMenuIcon) }
 func (*surface) EnableDownloads() {
 	macDownloadOnce.Do(func() {
 		if macDownloadDir != "" || macDownloadID != "" {
+			// Core sends its first command as soon as this returns, often from the engine's goroutine before the main thread configures the host, so connect now and queue each command behind the configuration, which by then has connected the host for SendDownload to forward it to. Connecting before queueing the configuration keeps this channel from replacing the host's.
+			driver.ConnectDownloads(func(command driver.DownloadCommand) error {
+				command.Headers = maps.Clone(command.Headers)
+				apple.OnMain(func() { driver.SendDownload(command) })
+				return nil
+			})
 			apple.OnMain(func() { apple.ConfigureDownloads(macDownloadDir, macDownloadID, false) })
 		}
 	})
