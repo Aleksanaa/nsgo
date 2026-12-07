@@ -457,6 +457,7 @@ var (
 	selCommit                       = sel("commit")
 	selRemoveFromSuperview          = sel("removeFromSuperview")
 	selSetHidden                    = sel("setHidden:")
+	selHitTest                      = sel("hitTest:")
 	selVisibleRect                  = sel("visibleRect")
 	selSetNeedsDisplay              = sel("setNeedsDisplay:")
 	selSetNeedsLayout               = sel("setNeedsLayout:")
@@ -482,6 +483,9 @@ var (
 	selIntrinsicContentSize         = sel("intrinsicContentSize")
 	selCurrentContext, selCGContext = sel("currentContext"), sel("CGContext")
 	selIsEqualToString              = sel("isEqualToString:")
+	selAddTrackingArea              = sel("addTrackingArea:")
+	selRemoveTrackingArea           = sel("removeTrackingArea:")
+	selCurrentCursor, selSetCursor  = sel("currentCursor"), sel("set")
 
 	classView, classSurface, classInput objc.Class
 	classScroll, classContainer         objc.Class
@@ -1661,7 +1665,7 @@ func observeApp() {
 // others to the views that hit, which move the window or select text
 // before their own handling.
 func (s *surface) filter(event objc.ID) objc.ID {
-	if s.perf == nil || !s.owns(event.Send(selWindow)) {
+	if s.perf == nil || !s.owns(objc.ID(apple.Msg(event, selWindow))) {
 		return s.filterEvent(event)
 	}
 	start := time.Now()
@@ -1676,7 +1680,7 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 	if !inputAllowed(event) {
 		return 0
 	}
-	if s.window == 0 || !s.owns(event.Send(selWindow)) || s.engine == nil {
+	if s.window == 0 || !s.owns(objc.ID(apple.Msg(event, selWindow))) || s.engine == nil {
 		return event
 	}
 	const typeLeftDown, typeLeftUp, typeRightDown, typeRightUp, typeMouseMoved, typeLeftDragged, typeRightDragged, typeKeyDown, typeKeyUp, typeFlagsChanged, typeScrollWheel, typeOtherDown, typeOtherUp, typeOtherDragged = 1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 22, 25, 26, 27
@@ -1879,8 +1883,8 @@ func macMouseButton(n int) driver.MouseButton {
 
 // mouseViewAt returns the innermost view at window point loc that listens for mouse button down/up events.
 func (s *surface) mouseViewAt(loc apple.CGPoint) *view {
-	stop := s.native.Send(selSuperview)
-	for n := s.hitAt(loc); n != 0 && n != stop; n = n.Send(selSuperview) {
+	stop := objc.ID(apple.Msg(s.native, selSuperview))
+	for n := s.hitAt(loc); n != 0 && n != stop; n = objc.ID(apple.Msg(n, selSuperview)) {
 		if v := views[n]; v != nil && v.native == n && v.events.Has(driver.EventMouseDown) {
 			return v
 		}
@@ -2297,7 +2301,7 @@ func (s *surface) Mount(b *driver.MountBatch) {
 	}
 	driver.RetainBatchDrawings(b)
 	if s.batches.Push(b) {
-		s.native.Send(selPerformOnMain, selApply, objc.ID(0), false)
+		apple.Msg(s.native, selPerformOnMain, uintptr(selApply), 0, 0)
 	}
 }
 
@@ -2879,8 +2883,8 @@ func (s *surface) apply(b *driver.MountBatch) {
 		}
 	}
 	s.root = b.Root
-	if root := s.views[b.Root]; root.native.Send(selSuperview) != s.native {
-		s.native.Send(selAddSubview, root.native)
+	if root := s.views[b.Root]; objc.ID(apple.Msg(root.native, selSuperview)) != s.native {
+		apple.Msg(s.native, selAddSubview, uintptr(root.native))
 		s.directTree(root.native)
 	}
 	s.finish()
@@ -3040,7 +3044,7 @@ func (s *surface) delete(v *view, kept bool) {
 		v.input.commitMarked(v.input.editor())
 	}
 	if !kept && !s.inGhost(v.native) {
-		v.native.Send(selRemoveFromSuperview)
+		apple.Msg(v.native, selRemoveFromSuperview)
 	}
 	s.animator.Forget(v.id)
 	delete(s.motions, v)
@@ -3074,7 +3078,7 @@ func (s *surface) delete(v *view, kept bool) {
 		g.release(s, v)
 	}
 	if v.content != v.native {
-		apple.ForgetHolder(v.content.Send(selLayer))
+		apple.ForgetHolder(objc.ID(apple.Msg(v.content, selLayer)))
 		if v.sc == nil {
 			delete(views, v.content)
 		}
@@ -3094,7 +3098,7 @@ func (s *surface) delete(v *view, kept bool) {
 		}
 	}
 	if v.hover != 0 {
-		v.hover.Send(selRelease)
+		apple.Msg(v.hover, selRelease)
 	}
 	delete(views, v.native)
 	if in := v.input; in != nil {
@@ -3102,7 +3106,7 @@ func (s *surface) delete(v *view, kept bool) {
 		delete(views, in.field)
 		delete(views, in.host)
 	}
-	v.native.Send(selRelease)
+	apple.Msg(v.native, selRelease)
 	delete(s.movers, v)
 	delete(s.inside, v)
 	s.views[v.id] = nil
@@ -3134,8 +3138,8 @@ func (v *view) setEvents(m driver.EventMask) {
 		return
 	}
 	if v.hover != 0 && (!wantHover || v.moves != moves) {
-		v.native.Send(sel("removeTrackingArea:"), v.hover)
-		v.hover.Send(selRelease)
+		apple.Msg(v.native, selRemoveTrackingArea, uintptr(v.hover))
+		apple.Msg(v.hover, selRelease)
 		v.hover = 0
 	}
 	if wantHover && v.hover == 0 {
@@ -3150,9 +3154,9 @@ func trackingArea(view objc.ID, moves bool) objc.ID {
 	if moves {
 		options |= mouseMoved
 	}
-	area := objc.ID(apple.Class("NSTrackingArea")).Send(selAlloc).Send(
+	area := objc.ID(apple.Msg(objc.ID(apple.Class("NSTrackingArea")), selAlloc)).Send(
 		sel("initWithRect:options:owner:userInfo:"), apple.Rect(0, 0, 0, 0), options, view, objc.ID(0))
-	view.Send(sel("addTrackingArea:"), area)
+	apple.Msg(view, selAddTrackingArea, uintptr(area))
 	return area
 }
 
@@ -3260,8 +3264,8 @@ func hitTest(self objc.ID, cmd objc.SEL, p apple.CGPoint) objc.ID {
 	if rawHit {
 		return hit
 	}
-	stop := self.Send(selSuperview)
-	for n := hit; n != 0 && n != stop; n = n.Send(selSuperview) {
+	stop := objc.ID(apple.Msg(self, selSuperview))
+	for n := hit; n != 0 && n != stop; n = objc.ID(apple.Msg(n, selSuperview)) {
 		if v := views[n]; v != nil {
 			if v.isEditor(n) || v.kind == driver.KindScroll || v.kind == driver.KindWeb {
 				return hit
@@ -3314,13 +3318,13 @@ func reach(self objc.ID, cmd objc.SEL, p apple.CGPoint) objc.ID {
 		b := objc.Send[apple.CGRect](self, selBounds)
 		at.X += b.Origin.X
 		at.Y += b.Origin.Y
-		subs := self.Send(selSubviews)
+		subs := objc.ID(apple.Msg(self, selSubviews))
 		for i := apple.Msg(subs, selCount); i > 0; i-- {
-			sub := subs.Send(selObjectAtIndex, i-1)
+			sub := objc.ID(apple.Msg(subs, selObjectAtIndex, i-1))
 			if sub == v.backdrop && v.glassHolds {
 				hit = v.reachGlassChildren(cmd, at)
 			} else {
-				hit = sub.Send(cmd, at)
+				hit = apple.MsgPointID(sub, cmd, at)
 			}
 			if hit != 0 {
 				break
@@ -3371,7 +3375,7 @@ func containerHitTest(self objc.ID, cmd objc.SEL, p apple.CGPoint) objc.ID {
 		if v := views[sub]; v != nil && v.native == sub && v.misses(at) {
 			continue
 		}
-		if hit := sub.Send(cmd, local); hit != 0 {
+		if hit := apple.MsgPointID(sub, cmd, local); hit != 0 {
 			return hit
 		}
 	}
@@ -3612,8 +3616,8 @@ func rightMouseDown(self objc.ID, cmd objc.SEL, event objc.ID) {
 // for context menus. The hit test gives AppKit a pressable view, which may
 // hold the one listening, as a list's row holds its content.
 func (s *surface) contextView(event objc.ID) *view {
-	stop := s.native.Send(selSuperview)
-	for n := s.hitAt(eventLocation(event)); n != 0 && n != stop; n = n.Send(selSuperview) {
+	stop := objc.ID(apple.Msg(s.native, selSuperview))
+	for n := s.hitAt(eventLocation(event)); n != 0 && n != stop; n = objc.ID(apple.Msg(n, selSuperview)) {
 		if v := views[n]; v != nil && v.native == n && v.events.Has(driver.EventContextMenu) {
 			return v
 		}
@@ -3628,7 +3632,7 @@ func (s *surface) contextView(event objc.ID) *view {
 // pick waits (contentMoved) the cursor stays as it is, and that pick sets
 // it.
 func cursorUpdate(self objc.ID, _ objc.SEL, _ objc.ID) {
-	for n := self; n != 0; n = n.Send(selSuperview) {
+	for n := self; n != 0; n = objc.ID(apple.Msg(n, selSuperview)) {
 		if v := views[n]; v != nil {
 			if !v.surface.repicking {
 				v.surface.pickHere()
@@ -3640,7 +3644,7 @@ func cursorUpdate(self objc.ID, _ objc.SEL, _ objc.ID) {
 
 // pick follows what is under the mouse at loc, a point of the window: the views hovered and the cursor. AppKit's tracking areas and cursor rects would find a view through the overlays above it; the hit test does not. moving is true when AppKit is about to deliver the mouse move itself.
 func (s *surface) pick(loc apple.CGPoint, always, moving bool) {
-	up := s.native.Send(selSuperview)
+	up := objc.ID(apple.Msg(s.native, selSuperview))
 	if s.window == 0 || up == 0 || s.settingPanelFrame {
 		return
 	}
@@ -3677,7 +3681,7 @@ func (s *surface) pickHit(hit, up objc.ID, loc apple.CGPoint, always, moving boo
 	// changes can put views under a resting pointer before it sends one.
 	// Follow the native hit's ancestors, including scroll views' own
 	// tracking areas.
-	for n := hit; n != 0 && n != up; n = n.Send(selSuperview) {
+	for n := hit; n != 0 && n != up; n = objc.ID(apple.Msg(n, selSuperview)) {
 		if v := views[n]; v != nil && v.native == n && v.hover != 0 && !v.over {
 			s.inside[v] = struct{}{}
 			v.over = true
@@ -3887,7 +3891,7 @@ func (s *surface) later(d time.Duration, fn func()) {
 // hitAt returns the deepest view at loc, a point of the window, that
 // takes the pointer.
 func (s *surface) hitAt(loc apple.CGPoint) objc.ID {
-	up := s.native.Send(selSuperview)
+	up := objc.ID(apple.Msg(s.native, selSuperview))
 	if up == 0 {
 		return 0
 	}
@@ -3901,7 +3905,7 @@ func (s *surface) hitTestAt(loc apple.CGPoint, raw bool) objc.ID {
 	if hit, over := s.hitOverlayPanels(loc, raw); over {
 		return hit
 	}
-	up := s.native.Send(selSuperview)
+	up := objc.ID(apple.Msg(s.native, selSuperview))
 	if up == 0 {
 		return 0
 	}
@@ -3909,7 +3913,7 @@ func (s *surface) hitTestAt(loc apple.CGPoint, raw bool) objc.ID {
 		rawHit = true
 		defer func() { rawHit = false }()
 	}
-	return s.native.Send(sel("hitTest:"), objc.Send[apple.CGPoint](up, selConvertPoint, loc, objc.ID(0)))
+	return apple.MsgPointID(s.native, selHitTest, objc.Send[apple.CGPoint](up, selConvertPoint, loc, objc.ID(0)))
 }
 
 // covers reports whether the mouse is over v, hit being the view under it.
@@ -3922,7 +3926,7 @@ func covers(v *view, hit objc.ID) bool {
 // around it, as AppKit clips the area to their frames whether or not
 // they clip what they draw.
 func tracks(v *view, loc apple.CGPoint) bool {
-	for n := v.native; n != 0; n = n.Send(selSuperview) {
+	for n := v.native; n != 0; n = objc.ID(apple.Msg(n, selSuperview)) {
 		p := fromWindow(n, loc)
 		r := objc.Send[apple.CGRect](n, selBounds)
 		if p.X < r.Origin.X || p.Y < r.Origin.Y || p.X >= r.Origin.X+r.Size.Width || p.Y >= r.Origin.Y+r.Size.Height {
@@ -3956,8 +3960,8 @@ func (s *surface) updateCursor(hit, up objc.ID, loc apple.CGPoint, always bool) 
 			c = nsCursor(cursor)
 		}
 	}
-	if always || objc.ID(apple.Class("NSCursor")).Send(sel("currentCursor")) != c {
-		c.Send(sel("set"))
+	if always || objc.ID(apple.Msg(objc.ID(apple.Class("NSCursor")), selCurrentCursor)) != c {
+		apple.Msg(c, selSetCursor)
 	}
 }
 
@@ -3966,7 +3970,7 @@ func cursorAt(hit, up objc.ID, loc apple.CGPoint) (cursor driver.Cursor, custom 
 	if hit == 0 {
 		return driver.CursorAuto, nil, false
 	}
-	for n := hit; n != 0 && n != up; n = n.Send(selSuperview) {
+	for n := hit; n != 0 && n != up; n = objc.ID(apple.Msg(n, selSuperview)) {
 		v := views[n]
 		if v != nil && v.kind == driver.KindText && v.native == n {
 			// A span's cursor goes ahead of its text's own and the I-beam.
@@ -4026,7 +4030,7 @@ const (
 // help or zoom cursors: those show the arrow.
 func nsCursor(c driver.Cursor) objc.ID {
 	class := objc.ID(apple.Class("NSCursor"))
-	pick := func(name string) objc.ID { return class.Send(sel(name)) }
+	pick := func(name string) objc.ID { return objc.ID(apple.Msg(class, sel(name))) }
 	switch c {
 	case driver.CursorPointer:
 		return pick("pointingHandCursor")

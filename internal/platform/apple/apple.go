@@ -151,6 +151,8 @@ func init() {
 	purego.RegisterLibFunc(&msgSendSetFloat32, libObjc, "objc_msgSend")
 	purego.RegisterLibFunc(&msgSendSetSize, libObjc, "objc_msgSend")
 	purego.RegisterLibFunc(&msgSendSetRect, libObjc, "objc_msgSend")
+	purego.RegisterLibFunc(&msgSendSetPoint, libObjc, "objc_msgSend")
+	purego.RegisterLibFunc(&msgSendPointID, libObjc, "objc_msgSend")
 	loadTimeZone()
 }
 

@@ -498,7 +498,7 @@ func (v *view) place(f driver.Bounds) {
 	v.layerGeom.SetSize(f.Size)
 	f.Origin.X += v.shift.X
 	f.Origin.Y += v.shift.Y
-	v.native.Send(selSetFrame, apple.Rect(float64(f.Origin.X), float64(f.Origin.Y),
+	apple.MsgRect(v.native, selSetFrame, apple.Rect(float64(f.Origin.X), float64(f.Origin.Y),
 		float64(f.Size.Width), float64(f.Size.Height)))
 	if v.layer == 0 {
 		v.layer = objc.ID(apple.Msg(v.native, selLayer))

@@ -149,14 +149,21 @@ func eventTime(event objc.ID) time.Duration {
 // newScroll makes scroll view v's container, where its children go. The
 // container clips them, as NSClipView does: the view's own layer clips as
 // its style says.
+var (
+	selSetBounds        = sel("setBounds:")
+	selSetMasksToBounds = sel("setMasksToBounds:")
+	selSetOpacity       = sel("setOpacity:")
+	selSetPosition      = sel("setPosition:")
+)
+
 func (v *view) newScroll() {
 	v.sc = &scrollState{zoom: 1, zoomed: 1}
 	v.hover = trackingArea(v.native, true)
-	v.content = objc.ID(classContainer).Send(selNew)
-	v.content.Send(selSetWantsLayer, true)
-	v.content.Send(selLayer).Send(sel("setMasksToBounds:"), true)
-	v.native.Send(selAddSubview, v.content)
-	v.content.Send(selRelease)
+	v.content = objc.ID(apple.Msg(objc.ID(classContainer), selNew))
+	apple.Msg(v.content, selSetWantsLayer, 1)
+	apple.Msg(objc.ID(apple.Msg(v.content, selLayer)), selSetMasksToBounds, 1)
+	apple.Msg(v.native, selAddSubview, uintptr(v.content))
+	apple.Msg(v.content, selRelease)
 }
 
 // main returns p along the view's axis.
@@ -331,7 +338,7 @@ func (v *view) applyOffset() {
 	shift := driver.Point{X: (s.committed.X - s.at.X) / z, Y: (s.committed.Y - s.at.Y) / z}
 	if shift != s.shift {
 		s.shift = shift
-		apple.SetSublayerTranslation(v.content.Send(selLayer), float64(shift.X), float64(shift.Y))
+		apple.SetSublayerTranslation(objc.ID(apple.Msg(v.content, selLayer)), float64(shift.X), float64(shift.Y))
 	}
 	if shift != (driver.Point{}) {
 		v.armCommit()
@@ -449,12 +456,12 @@ func (v *view) commit() {
 	apple.WithoutAnimation(func() {
 		if s.committed != s.at || s.zoomed != s.zoom {
 			s.committed, s.zoomed = s.at, s.zoom
-			v.content.Send(sel("setBounds:"), v.contentBounds())
+			apple.MsgRect(v.content, selSetBounds, v.contentBounds())
 			v.followScrollClip()
 		}
 		if s.shift != (driver.Point{}) {
 			s.shift = driver.Point{}
-			apple.SetSublayerTranslation(v.content.Send(selLayer), 0, 0)
+			apple.SetSublayerTranslation(objc.ID(apple.Msg(v.content, selLayer)), 0, 0)
 		}
 	})
 }
@@ -482,15 +489,15 @@ func (v *view) sizeScroll() {
 	s := v.sc
 	w, h := float64(v.frame.Size.Width), float64(v.frame.Size.Height)
 	apple.WithoutAnimation(func() {
-		v.content.Send(selSetFrame, apple.Rect(0, 0, w, h))
+		apple.MsgRect(v.content, selSetFrame, apple.Rect(0, 0, w, h))
 		if b := v.contentBounds(); objc.Send[apple.CGRect](v.content, selBounds) != b {
-			v.content.Send(sel("setBounds:"), b)
+			apple.MsgRect(v.content, selSetBounds, b)
 		}
 		v.followScrollClip()
 		// AppKit lays the layer out again.
-		apple.SetSublayerTranslation(v.content.Send(selLayer), float64(s.shift.X), float64(s.shift.Y))
+		apple.SetSublayerTranslation(objc.ID(apple.Msg(v.content, selLayer)), float64(s.shift.X), float64(s.shift.Y))
 		if s.overlay != 0 {
-			s.overlay.Send(selSetFrame, apple.Rect(0, 0, w, h))
+			apple.MsgRect(s.overlay, selSetFrame, apple.Rect(0, 0, w, h))
 		}
 	})
 	v.updateOverlay()
@@ -1367,28 +1374,28 @@ func (v *view) updateOverlay() {
 			old := s.drawn
 			if s.thumb == 0 {
 				s.thumb = v.overlayLayer()
-				s.thumb.Send(sel("setCornerRadius:"), float64(scrollbar.Thickness)/2)
+				apple.MsgSetFloat64(s.thumb, selSetCornerRadius, float64(scrollbar.Thickness)/2)
 				old = indicatorLook{alpha: -1, dark: !look.dark, hidden: true}
 			}
 			f := look.frame
 			if !look.hidden && f.Size != old.frame.Size {
-				s.thumb.Send(sel("setBounds:"), apple.Rect(0, 0, float64(f.Size.Width), float64(f.Size.Height)))
+				apple.MsgRect(s.thumb, selSetBounds, apple.Rect(0, 0, float64(f.Size.Width), float64(f.Size.Height)))
 			}
 			if !look.hidden && f.Origin != old.frame.Origin {
-				s.thumb.Send(sel("setPosition:"), apple.CGPoint{X: float64(f.Origin.X), Y: float64(f.Origin.Y)})
+				apple.MsgSetPoint(s.thumb, selSetPosition, apple.CGPoint{X: float64(f.Origin.X), Y: float64(f.Origin.Y)})
 			}
 			if !look.hidden && look.dark != old.dark {
 				color := gray(0, 0.45)
 				if look.dark {
 					color = gray(1, 0.55)
 				}
-				s.thumb.Send(sel("setBackgroundColor:"), color)
+				apple.Msg(s.thumb, selSetBackgroundColor, color)
 			}
 			if !look.hidden && look.alpha != old.alpha {
-				s.thumb.Send(sel("setOpacity:"), look.alpha)
+				apple.MsgSetFloat32(s.thumb, selSetOpacity, look.alpha)
 			}
 			if look.hidden != old.hidden {
-				s.thumb.Send(selSetHidden, look.hidden)
+				apple.Msg(s.thumb, selSetHidden, boolArg(look.hidden))
 			}
 			if look.hidden {
 				look.frame, look.alpha, look.dark = old.frame, old.alpha, old.dark

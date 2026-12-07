@@ -41,6 +41,8 @@ var (
 	msgSendSetFloat32             func(objc.ID, objc.SEL, float32)
 	msgSendSetSize                func(objc.ID, objc.SEL, CGSize)
 	msgSendSetRect                func(objc.ID, objc.SEL, CGRect)
+	msgSendSetPoint               func(objc.ID, objc.SEL, CGPoint)
+	msgSendPointID                func(objc.ID, objc.SEL, CGPoint) objc.ID
 	selTargetTimestamp            = sel("targetTimestamp")
 	selSetPreferredFrameRateRange = sel("setPreferredFrameRateRange:")
 	selMaximumFramesPerSecond     = sel("maximumFramesPerSecond")
@@ -525,10 +527,11 @@ func PointerMatrix(layer objc.ID) driver.Matrix3D {
 // once: objc.Send registers a function, checking a struct's fields, on
 // every call.
 var (
-	selAnchorPoint, selSetTransform objc.SEL
-	layerBounds                     func(objc.ID, objc.SEL) CGRect
-	layerAnchor                     func(objc.ID, objc.SEL) CGPoint
-	classGetMethodImplementation    func(objc.Class, objc.SEL) uintptr
+	selAnchorPoint, selSetTransform, selSetSublayerTransform objc.SEL
+	layerBounds                                              func(objc.ID, objc.SEL) CGRect
+	layerAnchor                                              func(objc.ID, objc.SEL) CGPoint
+	msgSendSetSublayerTransform                              func(objc.ID, objc.SEL, transform3D)
+	classGetMethodImplementation                             func(objc.Class, objc.SEL) uintptr
 	// setTransforms are the setTransform: implementations SetTransform
 	// calls, by the layer's class.
 	setTransforms = map[objc.Class]setTransformImp{}
@@ -556,7 +559,7 @@ func bindTransforms() {
 		return
 	}
 	lib := load("/usr/lib/libobjc.A.dylib")
-	selAnchorPoint, selSetTransform = sel("anchorPoint"), sel("setTransform:")
+	selAnchorPoint, selSetTransform, selSetSublayerTransform = sel("anchorPoint"), sel("setTransform:"), sel("setSublayerTransform:")
 	// A CGRect comes back through memory on x86-64 (objc_msgSend_stret)
 	// and in registers on arm64.
 	rect := "objc_msgSend"
@@ -565,6 +568,7 @@ func bindTransforms() {
 	}
 	purego.RegisterLibFunc(&layerBounds, lib, rect)
 	purego.RegisterLibFunc(&layerAnchor, lib, "objc_msgSend")
+	purego.RegisterLibFunc(&msgSendSetSublayerTransform, lib, "objc_msgSend")
 	purego.RegisterLibFunc(&classGetMethodImplementation, lib, "class_getMethodImplementation")
 }
 
@@ -720,7 +724,8 @@ func ForgetTransform(layer objc.ID) {
 // SetSublayerTranslation moves layer's sublayers by (dx, dy) points, as a
 // scroll view shows an offset its bounds do not have yet.
 func SetSublayerTranslation(layer objc.ID, dx, dy float64) {
-	layer.Send(sel("setSublayerTransform:"), transform3D{M11: 1, M22: 1, M33: 1, M44: 1, M41: dx, M42: dy})
+	bindTransforms()
+	msgSendSetSublayerTransform(layer, selSetSublayerTransform, transform3D{M11: 1, M22: 1, M33: 1, M44: 1, M41: dx, M42: dy})
 }
 
 // RotateLayer turns layer by radians around its anchor point.
@@ -770,6 +775,16 @@ func MsgSetSize(id objc.ID, sel objc.SEL, v CGSize) {
 // MsgRect sends a message that takes a CGRect and returns nothing through an objc_msgSend registered once, rather than one objc.Send registers on every call.
 func MsgRect(id objc.ID, sel objc.SEL, r CGRect) {
 	msgSendSetRect(id, sel, r)
+}
+
+// MsgSetPoint sends a message that takes a CGPoint and returns nothing through an objc_msgSend registered once.
+func MsgSetPoint(id objc.ID, sel objc.SEL, p CGPoint) {
+	msgSendSetPoint(id, sel, p)
+}
+
+// MsgPointID sends a message that takes a CGPoint and returns an objc.ID through an objc_msgSend registered once.
+func MsgPointID(id objc.ID, sel objc.SEL, p CGPoint) objc.ID {
+	return msgSendPointID(id, sel, p)
 }
 
 // FrameRateRange is the range that keeps motion smooth on a screen whose highest rate is maximum, in Hz: at least 80 Hz, as ProMotion needs, up to the screen's highest.

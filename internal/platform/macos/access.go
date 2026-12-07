@@ -44,6 +44,7 @@ var (
 	selSetAccessibilityHidden       = sel("setAccessibilityHidden:")
 	selSetAccessibilityHelp         = sel("setAccessibilityHelp:")
 	selSetAccessibilityExpanded     = sel("setAccessibilityExpanded:")
+	selSetAppearance                = sel("setAppearance:")
 	selAccessibilityDisclosureLevel = sel("accessibilityDisclosureLevel")
 	selAccessibilityIndex           = sel("accessibilityIndex")
 	selAccessibilityRowCount        = sel("accessibilityRowCount")
@@ -340,10 +341,10 @@ func (v *view) setProps(p *driver.ViewProps) {
 	}
 	v.props = p
 	if p.TestID != old.TestID {
-		v.native.Send(selSetAccessibilityIdentifier, nsOrNil(p.TestID))
+		apple.Msg(v.native, selSetAccessibilityIdentifier, uintptr(nsOrNil(p.TestID)))
 	}
 	if p.Appearance != old.Appearance {
-		v.native.Send(sel("setAppearance:"), nsAppearance(p.Appearance))
+		apple.Msg(v.native, selSetAppearance, uintptr(nsAppearance(p.Appearance)))
 	}
 	v.updateAccessibility()
 	if v.propsSet && p.Invalid != old.Invalid {
