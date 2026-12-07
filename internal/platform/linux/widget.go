@@ -419,6 +419,27 @@ func (w *window) allocateSurface(width, height int32) {
 			w.lastWidth, w.lastHeight = size.Width, size.Height
 			w.startEngine(w.app, w.opts, size)
 		}
+		// On non-composited X11 (window.solid-csd) or themes with window border/padding,
+		// GTK's client-side frame comes out of default_size and shrinks the content
+		// below opts.Width x opts.Height. Expand default_size once by that chrome so
+		// the content matches the requested size while keeping the resize frame.
+		if w.win != 0 && !w.embedded && w.chrome.titleBar == driver.TitleBarHidden && !w.transparent && !w.opts.Maximized && w.opts.Width > 0 && w.opts.Height > 0 {
+			bindWindowLimits()
+			if surface := gtkNativeGetSurface(w.win); surface != 0 {
+				shortW := int32(w.opts.Width) - width
+				shortH := int32(w.opts.Height) - height
+				if (shortW > 0 || shortH > 0) && shortW >= 0 && shortH >= 0 && shortW <= 32 && shortH <= 32 &&
+					gdkSurfaceGetWidth(surface) >= int32(w.opts.Width) && gdkSurfaceGetHeight(surface) >= int32(w.opts.Height) {
+					wantW := int32(w.opts.Width) + shortW
+					wantH := int32(w.opts.Height) + shortH
+					w.post(func() {
+						if !w.closing && w.win != 0 && w.chrome.titleBar == driver.TitleBarHidden && !w.transparent && gtkWindowIsMaximized(w.win) == 0 {
+							gtkWindowSetDefaultSize(w.win, wantW, wantH)
+						}
+					})
+				}
+			}
+		}
 	}
 	// GTK may have set the surface's input region as it allocated the window.
 	w.input.stale = true
