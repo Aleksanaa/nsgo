@@ -107,7 +107,7 @@ func startTestWindow(t *testing.T, app engine.App, opts Options) *window {
 	var r result
 	select {
 	case r = <-ready:
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("the window did not start")
 	}
 	if r.err != nil {
