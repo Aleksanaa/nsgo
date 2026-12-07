@@ -1519,9 +1519,11 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemWindow:
-			if it.Window().Action == driver.WindowDestroy && s.scene != 0 {
-				// A further scene's tree ended (discardScene): the batch says no more, and surfaceApply lets the surface go.
-				s.ending = true
+			if it.Window().Action == driver.WindowDestroy {
+				// A further scene's tree ended (discardScene): the batch says no more, and surfaceApply lets the surface go. The first scene's ends only as the engine stops after a fault, whose batch has no root to show: return before the root lookup so the fault, not a nil view, is what gets reported.
+				if s.scene != 0 {
+					s.ending = true
+				}
 				return
 			}
 			continue
