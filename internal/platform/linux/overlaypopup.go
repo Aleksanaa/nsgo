@@ -124,10 +124,11 @@ type overlayPopup struct {
 	marginX, marginY float32
 	// request is the box and side the popup was last placed against, and
 	// the overlay's size then: placed again only when they change.
-	request    driver.Bounds
-	side       uint8
-	size       driver.Size
-	placedOnce bool
+	request     driver.Bounds
+	side        uint8
+	appliedSide uint8
+	size        driver.Size
+	placedOnce  bool
 	// want is where the core put the overlay as it was last placed.
 	want driver.Point
 	// told is where the core was last told the popup went.
@@ -305,7 +306,11 @@ func (p *overlayPopup) placeAt(origin *driver.Point) {
 		gtkPopoverPresent(p.popover)
 		return
 	}
-	p.placedOnce, p.request, p.side, p.size, p.want = true, box, side, f.Size, f.Origin
+	p.placedOnce, p.request, p.side, p.appliedSide, p.size, p.want = true, box, side, side, f.Size, f.Origin
+	p.applyPlacement(box, side, f, mx, my)
+}
+
+func (p *overlayPopup) applyPlacement(box driver.Bounds, side uint8, f driver.Bounds, mx, my float32) {
 	rect, ox, oy := popupLayout(box, side, f, mx, my)
 	// What GTK takes of the gap to the box, for its theme's arrow, given
 	// back.
@@ -345,55 +350,70 @@ func (p *overlayPopup) placeAt(origin *driver.Point) {
 	gtkPopoverPresent(p.popover)
 }
 
+// flippedPopupFrame mirrors frame f across box when the compositor flips a
+// popup from wantSide to actualSide so its shadow margin offset is computed
+// for the side it actually landed on.
+func flippedPopupFrame(box driver.Bounds, wantSide, actualSide uint8, f driver.Bounds) driver.Bounds {
+	out := f
+	switch {
+	case wantSide == driver.OverlaySideBottom && actualSide == driver.OverlaySideTop:
+		gap := f.Origin.Y - (box.Origin.Y + box.Size.Height)
+		out.Origin.Y = box.Origin.Y - f.Size.Height - gap
+	case wantSide == driver.OverlaySideTop && actualSide == driver.OverlaySideBottom:
+		gap := box.Origin.Y - (f.Origin.Y + f.Size.Height)
+		out.Origin.Y = box.Origin.Y + box.Size.Height + gap
+	case wantSide == driver.OverlaySideRight && actualSide == driver.OverlaySideLeft:
+		gap := f.Origin.X - (box.Origin.X + box.Size.Width)
+		out.Origin.X = box.Origin.X - f.Size.Width - gap
+	case wantSide == driver.OverlaySideLeft && actualSide == driver.OverlaySideRight:
+		gap := box.Origin.X - (f.Origin.X + f.Size.Width)
+		out.Origin.X = box.Origin.X + box.Size.Width + gap
+	}
+	return out
+}
+
 // popupLayout returns the rectangle and offset that put a popup of frame
 // (in the root view's coordinates, mx and my around it) where the core
 // placed it against box on side, the popover's start on the rectangle's.
-// The gap to the box is in the rectangle, so a compositor that flips the
-// popup keeps it.
+// Positive gaps stay in the rectangle; negative margins (shadow/motion room
+// extending into box) stay in the offset so the rectangle stays within box.
 func popupLayout(box driver.Bounds, side uint8, f driver.Bounds, mx, my float32) (gdkRectangle, int32, int32) {
 	ax, ay := float32(box.Origin.X), float32(box.Origin.Y)
-	aw, ah := float32(box.Size.Width), float32(box.Size.Height)
+	aw, ah := max(float32(box.Size.Width), 1), max(float32(box.Size.Height), 1)
 	left, top := float32(f.Origin.X)-mx, float32(f.Origin.Y)-my
 	right := float32(f.Origin.X+f.Size.Width) + mx
 	bottom := float32(f.Origin.Y+f.Size.Height) + my
-	var x, y, w, h float32
-	switch side {
-	case driver.OverlaySideTop:
-		gap := ay - bottom
-		x, y, w, h = ax, ay-gap, aw, ah+gap
-	case driver.OverlaySideRight:
-		x, y, w, h = ax, ay, aw+(left-(ax+aw)), ah
-	case driver.OverlaySideLeft:
-		gap := ax - right
-		x, y, w, h = ax-gap, ay, aw+gap, ah
-	default:
-		x, y, w, h = ax, ay, aw, ah+(top-(ay+ah))
-	}
-	// What the rectangle cannot take of a gap (a margin past the box's far
-	// side) goes in the offset.
-	var dx, dy float32
-	if w < 1 {
-		w, dx = 1, w-1
-	}
-	if h < 1 {
-		h, dy = 1, h-1
-	}
-	switch side {
-	case driver.OverlaySideTop:
-		y -= dy
-	case driver.OverlaySideLeft:
-		x -= dx
-	}
+	x, y, w, h := ax, ay, aw, ah
 	var ox, oy float32
 	switch side {
 	case driver.OverlaySideTop:
-		ox, oy = left-ax, -dy
+		ox = left - ax
+		if gap := ay - bottom; gap >= 0 {
+			y, h = ay-gap, ah+gap
+		} else {
+			oy = bottom - ay
+		}
 	case driver.OverlaySideRight:
-		ox, oy = dx, top-ay
+		oy = top - ay
+		if gap := left - (ax + aw); gap >= 0 {
+			w = aw + gap
+		} else {
+			ox = left - (ax + aw)
+		}
 	case driver.OverlaySideLeft:
-		ox, oy = -dx, top-ay
+		oy = top - ay
+		if gap := ax - right; gap >= 0 {
+			x, w = ax-gap, aw+gap
+		} else {
+			ox = right - ax
+		}
 	default:
-		ox, oy = left-ax, dy
+		ox = left - ax
+		if gap := top - (ay + ah); gap >= 0 {
+			h = ah + gap
+		} else {
+			oy = top - (ay + ah)
+		}
 	}
 	round := func(v float32) int32 { return int32(math.Round(float64(v))) }
 	return gdkRectangle{round(x), round(y), max(round(w), 1), max(round(h), 1)}, round(ox), round(oy)
@@ -457,6 +477,7 @@ func (p *overlayPopup) placed(surface uintptr) {
 	// GdkGravity, which counts from GDK_GRAVITY_NORTH_WEST at 1.
 	const northEast, east, southWest, south, southEast = 3, 6, 7, 8, 9
 	g := gdkPopupGetRectAnchor(surface)
+	f := p.v.frame
 	var side uint8
 	switch p.side {
 	case driver.OverlaySideLeft, driver.OverlaySideRight:
@@ -464,13 +485,39 @@ func (p *overlayPopup) placed(surface uintptr) {
 		if g == northEast || g == east || g == southEast {
 			side = driver.OverlaySideRight
 		}
+		if x+float32(f.Size.Width) <= float32(p.request.Origin.X)+1 {
+			side = driver.OverlaySideLeft
+		} else if x >= float32(p.request.Origin.X+p.request.Size.Width)-1 {
+			side = driver.OverlaySideRight
+		}
 	default:
 		side = driver.OverlaySideTop
 		if g == southWest || g == south || g == southEast {
 			side = driver.OverlaySideBottom
 		}
+		if y+float32(f.Size.Height) <= float32(p.request.Origin.Y)+1 {
+			side = driver.OverlaySideTop
+		} else if y >= float32(p.request.Origin.Y+p.request.Size.Height)-1 {
+			side = driver.OverlaySideBottom
+		}
 	}
-	f := p.v.frame
+	// When the compositor flips or slides the popup to the opposite side,
+	// GTK/Wayland keeps the offset we set for the requested side (e.g. a
+	// negative y offset compensating for shadow margin on bottom pushes a
+	// flipped top popup further upward). Re-apply the placement for the
+	// actual side once so the visible frame stays flush with its anchor.
+	if uint8(side) != p.appliedSide && (p.marginX > 0 || p.marginY > 0) {
+		flipped := uint8(side)
+		p.appliedSide = flipped
+		h := p.handle
+		w.post(func() {
+			if q := overlayPopups[h]; q != nil && q.appliedSide == flipped {
+				ff := flippedPopupFrame(q.request, q.side, flipped, driver.Bounds{Origin: q.want, Size: q.size})
+				q.applyPlacement(q.request, flipped, ff, q.marginX, q.marginY)
+			}
+		})
+		return
+	}
 	// The compositor shrinks a popup the screen has no room for: the
 	// frame's share of what it gave is the overlay's room there. The
 	// popover lays the painter out from the surface's start whichever side
