@@ -144,6 +144,7 @@ func TestMiniGameImageInfoReportsTheSubpackage(t *testing.T) {
 func TestMiniProgramImageInfoWithoutAResult(t *testing.T) {
 	for _, api := range []string{`return {}`, `return { getImageInfo(o) { o.fail() } }`, `return { getImageInfo(o) { o.success() } }`} {
 		gm, events := testGame(t, newJS(api), newJS(`return { tick() {} }`))
+		gm.surface.EnableImageSizes()
 		gm.mu.Lock()
 		gm.surface.service(&driver.MountItem{Kind: driver.ItemImageInfo, Count: 4, Payload: &driver.ImageConfig{Source: driver.ImageSource{URI: "https://example.com/a.png"}}})
 		gm.unlock()
