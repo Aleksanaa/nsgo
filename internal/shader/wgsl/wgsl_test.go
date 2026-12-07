@@ -155,8 +155,18 @@ func TestErrors(t *testing.T) {
 			t.Errorf("%q: got %v, want %q", c.src, err, c.want)
 		}
 	}
-	if _, err := wgsl.Compile(strings.Repeat(" ", wgsl.MaxSourceBytes+1)); err == nil {
-		t.Error("a source over the limit compiled")
+}
+
+func TestEffectSourceBudget(t *testing.T) {
+	const shade = "fn shade(uv: vec2f) -> vec4f { return vec4f(uv, 0.0, 1.0); }\n"
+	const limit = 64 << 10
+	src := "/*" + strings.Repeat(" ", limit+1-len(shade)-len("/**/")) + "*/" + shade
+	if _, err := wgsl.Compile(src[:limit]); err != nil {
+		t.Fatalf("Compile at the 64 KiB limit: %v", err)
+	}
+	const want = "the source takes 65537 bytes, more than 65536"
+	if _, err := wgsl.Compile(src); err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("Compile over the limit: got %v, want error containing %q", err, want)
 	}
 }
 

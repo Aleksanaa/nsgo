@@ -12,6 +12,36 @@ import (
 	"github.com/nsgo-dev/nsgo/gpu"
 )
 
+func TestWGSLPipelineSourceBudget(t *testing.T) {
+	const library = `
+fn position(x: f32) -> vec4f { return vec4f(x, 0.0, 0.0, 1.0); }
+fn unusedColor() -> vec4f { return vec4f(0.0, 1.0, 0.0, 1.0); }
+/*`
+	const stages = `*/
+@vertex fn vs_main(@location(0) x: f32) -> @builtin(position) vec4f {
+	return position(x);
+}
+@fragment fn fs_main() -> @location(0) vec4f {
+	return vec4f(1.0, 0.0, 0.0, 1.0);
+}
+`
+	const limit = 256 << 10
+	src := library + strings.Repeat(" ", limit+1-len(library)-len(stages)) + stages
+	mod, err := gpu.CompileWGSL(src[:limit])
+	if err != nil {
+		t.Fatalf("CompileWGSL at the 256 KiB limit: %v", err)
+	}
+	if !mod.HasVertexEntry("vs_main") || !mod.HasFragmentEntry("fs_main") {
+		t.Error("compiled module is missing a pipeline entry point")
+	}
+
+	// The same valid module plus one trailing newline exceeds the raw source limit.
+	const want = "the source takes 262145 bytes, more than 262144"
+	if _, err := gpu.CompileWGSL(src); !errors.Is(err, gpu.ErrShaderCompile) || !strings.Contains(err.Error(), want) {
+		t.Errorf("CompileWGSL over the limit: got %v, want shader compilation error containing %q", err, want)
+	}
+}
+
 func TestWGSLComputeEntryPointReadback(t *testing.T) {
 	mod := gpu.MustCompileWGSL(`
 @group(0) @binding(0) var<storage, read_write> output: array<u32>;

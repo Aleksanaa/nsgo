@@ -73,7 +73,7 @@ func (m *ShaderModule) WorkgroupSize() [3]uint32 {
 	return m.ir.ComputeFunc.WorkgroupSize
 }
 
-// CompileShader compiles desc.Source as CompileWGSL does, recording desc.Label
+// CompileShader compiles desc.Source as [CompileWGSL] does, recording desc.Label
 // in nsgodev/nsgotest builds only.
 func CompileShader(desc ShaderDesc) (*ShaderModule, error) {
 	m, err := CompileWGSL(desc.Source)
@@ -87,6 +87,11 @@ func CompileShader(desc ShaderDesc) (*ShaderModule, error) {
 // CompileWGSL parses a WGSL 3D or compute module, type-checking and lowering
 // its default entry points into portable shader IR. Other entry points are
 // lowered when selected by a pipeline.
+//
+// The compiler accepts up to 256 KiB of source, including comments,
+// whitespace and unused declarations. This bounds the input to compilation
+// while leaving room for composed shader libraries. WGSL view shaders and
+// effects compiled with core.CompileWGSL retain their 64 KiB limit.
 func CompileWGSL(src string) (*ShaderModule, error) {
 	p, err := wgsl.CompilePipeline(src)
 	if err != nil {
@@ -102,7 +107,7 @@ func CompileWGSL(src string) (*ShaderModule, error) {
 	}, nil
 }
 
-// MustCompileWGSL compiles src and panics if compilation fails.
+// MustCompileWGSL is like [CompileWGSL] but panics if compilation fails.
 func MustCompileWGSL(src string) *ShaderModule {
 	m, err := CompileWGSL(src)
 	if err != nil {

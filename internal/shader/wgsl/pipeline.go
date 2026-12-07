@@ -9,6 +9,9 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 )
 
+// Bound the raw input before parsing, with room for composed shader libraries.
+const maxPipelineSourceBytes = 256 << 10
+
 // PipelineProgram is a compiled 3D GPU WGSL module containing @vertex, @fragment, and/or @compute entry points and explicit @group/@binding resource declarations.
 type PipelineProgram struct {
 	IR              *shaderir.Program
@@ -25,8 +28,8 @@ type PipelineProgram struct {
 // user structs, and @group(G) @binding(B) uniform/storage/texture/sampler
 // resources into a shaderir.Program.
 func CompilePipeline(src string) (*PipelineProgram, error) {
-	if len(src) > MaxSourceBytes {
-		return nil, &Error{Message: fmt.Sprintf("the source takes %d bytes, more than %d", len(src), MaxSourceBytes)}
+	if len(src) > maxPipelineSourceBytes {
+		return nil, &Error{Message: fmt.Sprintf("the source takes %d bytes, more than %d", len(src), maxPipelineSourceBytes)}
 	}
 	var out *PipelineProgram
 	err := catch(func() {

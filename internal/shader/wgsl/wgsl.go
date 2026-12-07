@@ -28,7 +28,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 )
 
-// Limits on what a shader may be, as NSH's.
+// Limits on a shade-function shader, as in NSH.
 const (
 	MaxSourceBytes  = 64 << 10
 	MaxUniformBytes = 4096
