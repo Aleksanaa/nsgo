@@ -15,6 +15,52 @@
   --nsgo-shadow-lg: 0 2px 6px rgb(16 24 40 / 5%), 0 40px 80px -32px rgb(16 24 40 / 28%);
 }
 
+/* Keep header navigation labels on a single line across every locale
+   (Japanese, German, Russian, etc., where labels are wider than English/Chinese). */
+.site-header .nav {
+  min-width: 0;
+  gap: 0.125rem;
+}
+
+.site-header .nav > a,
+.site-header .nav .nav-trigger {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+@media (min-width: 50rem) and (max-width: 78rem) {
+  .site-header .header-row {
+    gap: 1rem;
+  }
+
+  .site-header .nav > a {
+    padding: 0.3125rem 0.5rem;
+  }
+
+  .site-header .nav .nav-trigger {
+    padding: 0.3125rem 0.375rem 0.3125rem 0.5rem;
+  }
+}
+
+/* Verbose locales need extra room in the header, so keep the search trigger
+   compact on standard laptop widths instead of letting nav links wrap or clip. */
+@media (min-width: 64rem) and (max-width: 84rem) {
+  :root:not([lang='en']):not([lang|='zh']):not([lang='ko']) .site-header button[data-open-modal] {
+    justify-content: center;
+    width: 2.125rem;
+    padding: 0;
+  }
+
+  :root:not([lang='en']):not([lang|='zh']):not([lang='ko']) .site-header button[data-open-modal] > :not(svg) {
+    display: none;
+  }
+
+  :root:not([lang='en']):not([lang|='zh']):not([lang='ko']) .site-header button[data-open-modal] > svg {
+    width: 1.125rem;
+    height: 1.125rem;
+  }
+}
+
 /* The gallery's screens: a desktop window and a phone before it, each in
    both appearances, of which the page's shows. A hidden lazy image is never
    fetched. */

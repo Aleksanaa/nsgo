@@ -1,6 +1,6 @@
 ---
 title: NSGo 0.4.0
-description: Copyable component registry (`nsgo add`, `diff`, `remove`), watchOS Digital Crown and App Store packaging, macOS QuickLook extensions, HarmonyOS tab bar, and variable fonts and 3D GPU textures.
+description: Copyable component registry (nsgo add, diff, remove), watchOS Digital Crown and App Store packaging, macOS QuickLook extensions, HarmonyOS tab bar, and variable fonts and 3D GPU textures.
 date: 2026-11-28
 category: release
 author: NSGo Team

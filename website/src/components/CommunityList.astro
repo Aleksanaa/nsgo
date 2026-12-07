@@ -34,16 +34,8 @@ const formatDate = (date: Date) =>
   <div class="comm">
     <section class="comm-hero">
       <div class="container">
-        <div class="comm-hero__row">
-          <div>
-            <h1>{copy.heading}</h1>
-            <p class="comm-hero__lead">{copy.lead}</p>
-          </div>
-          <a class="comm-rss" href={rssHref} aria-label={copy.rss}>
-            <Icon name="rss" size={14} />
-            <span>{copy.rss}</span>
-          </a>
-        </div>
+        <h1>{copy.heading}</h1>
+        <p class="comm-hero__lead">{copy.lead}</p>
       </div>
     </section>
 
@@ -60,6 +52,10 @@ const formatDate = (date: Date) =>
               ))
             }
           </div>
+          <a class="comm-rss" href={rssHref} aria-label={copy.rss}>
+            <Icon name="rss" size={14} />
+            <span>{copy.rss}</span>
+          </a>
         </div>
 
         <ol class="comm-list">
@@ -78,13 +74,11 @@ const formatDate = (date: Date) =>
                       </span>
                     </div>
                     <div class="comm-card__body">
-                      {(version || post.isFallback) && (
-                        <div class="comm-card__meta-top">
-                          {version && <span class="comm-version">{version}</span>}
-                          {post.isFallback && <span class="comm-lang-pill">{LANG_LABELS[post.sourceLang]}</span>}
-                        </div>
-                      )}
-                      <h2 class="comm-card__title">{title}</h2>
+                      <div class="comm-card__title-row">
+                        <h2 class="comm-card__title">{title}</h2>
+                        {version && <span class="comm-version">{version}</span>}
+                        {post.isFallback && <span class="comm-lang-pill">{LANG_LABELS[post.sourceLang]}</span>}
+                      </div>
                       <p class="comm-card__desc">{description}</p>
                       <div class="comm-card__foot">
                         <span>{author}</span>
