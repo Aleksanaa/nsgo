@@ -98,6 +98,7 @@ nsgo
 │   ├── internal/appstartup              Packaged startup identities shared by the tool and runtime
 │   ├── internal/processstart            Process launch timestamp, with no backend dependency
 │   ├── internal/mimeinfo                Fixed extension/MIME table shared by the tool and runtime
+│   ├── internal/keystroke               Shortcut stroke splitting shared by the tool, base/terminal and runtime
 │   ├── internal/driver                  Mount items, events, TextEngine, shared values
 │   ├── internal/devtools                What DevTools and the automation's agent read from core's trees
 │   └── internal/shaderir                Shader IR, written as MSL, GLSL or HLSL
@@ -149,7 +150,7 @@ A line means "imports". `internal/moduletest/layering_test.go` checks the graph 
 ```
 
 - Apps may import any public package directly, `core` included. `core`, or the public package itself, aliases each internal type a public package's API reaches; `TestPublicAPINamesNoInternalType` lists the public packages with `go list`, every package outside `internal/`, `cmd/`, `tools/` and `examples/`, so a new one is checked without a list to edit. The test also forbids protocol types that have been removed from the public API, including the window and share messages.
-- `internal/driver` imports `internal/shaderir` for shader programs and `internal/mimeinfo` for file types. The latter holds only fixed tables and standard-library helpers, so the build tool shares those names without linking the runtime.
+- `internal/driver` imports `internal/shaderir` for shader programs, `internal/mimeinfo` for file types and `internal/keystroke` for splitting a shortcut stroke into modifiers and key. The latter two hold only fixed tables and standard-library helpers, so the build tool and `base/terminal` share them without linking the runtime.
 - `core` imports `internal/driver`, `internal/devtools`, `internal/crashreport`, `internal/layout` and the shader compilers (`internal/shader`, `internal/shader/wgsl`, `internal/shaderir`). The public `automation` package imports only `core`, which imports `internal/automation` for the tool registry under `nsgoautomation`, `nsgotest` or `nsgocheck`. `internal/devtools` imports only `internal/driver`, for the batches and events it hands `nsgo dev -automation`'s agent, so DevTools' overlay, the layout audit's included, lives in `core` (`UpdateHighlights`).
 - Backends import `internal/driver`, `internal/engine`, `desktop/locales`, `mobile/locales`, their shared packages and the shader writers, never the compilers, which only `core` links.
 - Only a backend's test host, built with the `nsgotest` tag, imports `core`; its surface (`testsurface.go`) also builds with `nsgoautomation`, for `nsgo dev -automation`'s live windows. The release, embed, watch and mini-program backend builds are checked separately so a test-only import cannot leak into an app.
@@ -183,7 +184,7 @@ Backends exchange view and service messages with `core` through the engine, so `
 - `ScopeCleanup`, which `core` sets, registers a cleanup on a scope's running owner, as `Scope.Cleanup` does, and returns what takes it off again, so a `gpu` resource's `Close` leaves nothing on the scope it was created under.
 - `UpdateDownload` lets `core.DownloadUpdate` use the platform HTTP client without a surface. It verifies and stages the package before installation is requested through the engine.
 
-Portable packages build unchanged for every target, with no purego, `syscall` or `unsafe`: `core`, `base` but for `base/terminal`, `ui`, `i18n`, `mobile`, `web`, `audio`, `desktop`, `icons`, `nsgotest`, `internal/automation`, `internal/driver`, `internal/appstartup`, `internal/mimeinfo`, `internal/layout`, `internal/testhost`, the shader compilers and `internal/engine`. No package has cgo files or hand-written C.
+Portable packages build unchanged for every target, with no purego, `syscall` or `unsafe`: `core`, `base` but for `base/terminal`, `ui`, `i18n`, `mobile`, `web`, `audio`, `desktop`, `icons`, `nsgotest`, `internal/automation`, `internal/driver`, `internal/appstartup`, `internal/keystroke`, `internal/mimeinfo`, `internal/layout`, `internal/testhost`, the shader compilers and `internal/engine`. No package has cgo files or hand-written C.
 
 ## Backends
 

@@ -293,7 +293,6 @@ ui.TagInput.Placeholder ui.TimeField.Label ui.ToastContent.Title ui.ToastContent
 ui.ToggleButton.Label ui.ToggleButton.Text ui.ToggleGroup.Label ui.Toolbar.Label ui.ToolbarGroup.Label
 ui.Tree.Label
 
-core.Screen.HeaderBackTitle
 base.AvatarGroup.OverflowLabel base.CalendarConfig.NextLabel base.CalendarConfig.PreviousLabel
 base.Combobox.ClearButtonLabel base.Command.SearchLabel base.CommandEntry.ShortcutLabel
 base.DatePicker.ClearButtonLabel base.DatePicker.TimeFieldLabel

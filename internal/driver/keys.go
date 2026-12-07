@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/keystroke"
 )
 
 // KeySequenceTimeout is how long a pending multi-stroke keyboard shortcut
@@ -121,21 +123,9 @@ func FocusKeyUse(kind ViewKind, role Role, pressable bool) KeyUse {
 	return use
 }
 
-// SplitKeyStroke separates one stroke's modifiers from its key name, without
-// normalizing their case or aliases. Spaces around "+" are optional. A final
-// literal plus is written "+" on its own or "++" after a modifier.
+// SplitKeyStroke separates one stroke's modifiers from its key name (keystroke.Split), which the nsgo tool and base/terminal share without importing this package.
 func SplitKeyStroke(key string) (mods []string, name string) {
-	key = strings.ReplaceAll(key, " ", "")
-	if key == "+" {
-		return nil, key
-	}
-	if prefix, ok := strings.CutSuffix(key, "++"); ok {
-		return strings.Split(prefix, "+"), "+"
-	}
-	if i := strings.LastIndexByte(key, '+'); i >= 0 {
-		return strings.Split(key[:i], "+"), key[i+1:]
-	}
-	return nil, key
+	return keystroke.Split(key)
 }
 
 // NormalizeKey returns a single key stroke lowercased with its modifiers in

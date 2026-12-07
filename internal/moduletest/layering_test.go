@@ -41,13 +41,15 @@ var layers = []struct {
 	// Desktop in-process native extensions load versioned C-ABI shared libraries through purego (macOS/Linux) and syscall (Windows), scheduling host callbacks on core.Scope.
 	{"nativeext", []string{"core"}},
 	{"internal/mimeinfo", nil},
+	// The shortcut stroke splitter the runtime, the nsgo tool and the terminal share is the standard library's alone.
+	{"internal/keystroke", nil},
 	{"internal/appstartup", nil},
 	{"internal/processstart", nil},
 	// The contract between the nsgo tool and its plugins is the standard library's JSON alone.
 	{"toolplugin", nil},
 	{"internal/cldr/", nil},
 	{"internal/cldr", nil},
-	{"internal/driver", []string{"internal/mimeinfo", "internal/shaderir"}},
+	{"internal/driver", []string{"internal/keystroke", "internal/mimeinfo", "internal/shaderir"}},
 	{"internal/dev/locales", []string{"core", "i18n"}},
 	// DevTools hand the automation's agent each surface's batches and events.
 	{"internal/devtools", []string{"internal/driver"}},
@@ -118,6 +120,8 @@ var layers = []struct {
 	{"internal/purego/", []string{"internal/purego/"}},
 	// Android arm64's terminal binding reaches bionic through internal/purego until upstream purego ships cgo-free Android support.
 	{"base/terminal/internal/vt", []string{"base/", "internal/purego"}},
+	// The terminal reads core's shortcut names with the runtime's stroke splitter.
+	{"base/terminal", []string{"core", "base/", "i18n", "internal/keystroke"}},
 	{"base/", []string{"core", "base/", "i18n"}},
 	{"mobile/locales", []string{"core", "i18n"}},
 	{"mobile", []string{"core"}},
@@ -146,7 +150,7 @@ var layers = []struct {
 	{"targets", nil},
 	// The nsgo tool links no component or runtime, so changing them does not build it again; its plugins, such as nsgo-tsx's, do what needs them.
 	{"cmd/nsgo/shareextension", []string{"internal/platform/objcblock", "internal/platform/shareinbox"}},
-	{"cmd/", []string{"cmd/", "internal/cldr", "project", "targets", "toolplugin", "internal/automation", "internal/appstartup", "internal/mimeinfo", "internal/platform/android/runtime", "updater/updatekey"}},
+	{"cmd/", []string{"cmd/", "internal/cldr", "project", "targets", "toolplugin", "internal/automation", "internal/appstartup", "internal/keystroke", "internal/mimeinfo", "internal/platform/android/runtime", "updater/updatekey"}},
 	{"tools/", []string{"core"}},
 }
 
@@ -167,7 +171,7 @@ var owned = map[string][]string{
 
 // portable lists the packages that build unchanged for every target: no
 // purego, syscall or unsafe.
-var portable = []string{"core", "internal/automation", "internal/appstartup", "internal/dev/locales", "internal/driver", "internal/mimeinfo", "internal/layout", "internal/shader", "internal/shader/wgsl", "internal/shaderir/", "internal/engine",
+var portable = []string{"core", "internal/automation", "internal/appstartup", "internal/dev/locales", "internal/driver", "internal/keystroke", "internal/mimeinfo", "internal/layout", "internal/shader", "internal/shader/wgsl", "internal/shaderir/", "internal/engine",
 	"internal/testhost", "internal/cldr", "project", "targets", "base/", "ui/", "i18n", "mobile", "web", "audio", "gpu", "desktop", "desktop/locales", "icons/", "nsgotest", "updater", "updater/locales", "updater/updatekey"}
 
 // unportable are the packages among portable's that reach the system: the

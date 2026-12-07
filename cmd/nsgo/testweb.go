@@ -19,7 +19,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
-	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/keystroke"
 )
 
 // webTestPage runs the test binary in the page: its arguments and
@@ -715,7 +715,7 @@ func heldCode(k cdpKey) string {
 
 // parseWebKey returns the key key ("Enter", "mod+a") names, its name without modifiers and the modifiers bitmask of its chord.
 func parseWebKey(key string) (k cdpKey, name string, mods int, err error) {
-	modifiers, name := driver.SplitKeyStroke(strings.ToLower(key))
+	modifiers, name := keystroke.Split(strings.ToLower(key))
 	for _, m := range modifiers {
 		switch m {
 		case "mod":
