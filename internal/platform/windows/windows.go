@@ -3276,8 +3276,8 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			w.redrawAll()
 			return 0
 		}
-		long := w.pressUp()
-		if !w.panUp(at) && !long {
+		consumed := w.pressUp()
+		if !w.panUp(at) && !consumed {
 			w.press(at)
 		}
 		return 0

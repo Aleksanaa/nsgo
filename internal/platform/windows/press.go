@@ -91,8 +91,7 @@ func (w *window) longPressed() {
 	}
 }
 
-// pressUp ends the press in progress, reporting whether it was a long
-// press, which makes the release no press.
+// pressUp ends the press in progress and reports whether the release should skip hit testing. A long press already took the gesture. If the original view went away, a new hit test could press a view that just became exposed.
 func (w *window) pressUp() bool {
 	p := w.pressing
 	if p == nil {
@@ -101,7 +100,7 @@ func (w *window) pressUp() bool {
 	w.pressEvent(driver.EventPressUp)
 	w.pressing = nil
 	killTimer.Call(w.hwnd, longPressTimer)
-	return p.long
+	return p.long || p.v.deleted
 }
 
 // pressCancel ends the press in progress with no press: a pan took it,
