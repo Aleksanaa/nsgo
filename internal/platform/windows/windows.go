@@ -2589,7 +2589,6 @@ func (w *window) pressBar(at driver.Point) bool {
 // dragBar scrolls the dragged bar's view to follow the pointer at at.
 func (w *window) dragBar(at driver.Point) {
 	d := w.barDrag
-	// Taking capture in pressBar can synchronously end the drag.
 	if d == nil || d.v.deleted {
 		w.barDrag = nil
 		return
@@ -3260,7 +3259,11 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			w.textSelection.Dragging = false
 			w.selectionAutoScroll = nil
 		}
-		w.releaseBar()
+		if lParam != hwnd {
+			// SetCapture by the window holding the mouse already, as
+			// pressBar's, reports a change to the window itself.
+			w.releaseBar()
+		}
 		w.captureLost(lParam)
 		w.panLost()
 		if lParam != hwnd {

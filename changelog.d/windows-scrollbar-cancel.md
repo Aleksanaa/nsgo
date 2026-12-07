@@ -1,3 +1,3 @@
 ### Fixed
 
-- Avoid a Windows scrollbar crash when its drag is canceled before the next pointer update (#3272 by @ayuayue).
+- Windows no longer crashes or drops the drag when a scroll bar is pressed while the window already holds the mouse (#3272 by @ayuayue).
