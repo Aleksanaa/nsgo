@@ -2,10 +2,6 @@ package windows
 
 import "github.com/nsgo-dev/nsgo/internal/driver"
 
-// wheelNotch is how far the content under a view taking the wheel moves
-// for a notch: three lines of 33 points, as browsers scroll about 100.
-const wheelNotch driver.Points = 99
-
 // Win32 MK_* key state bits carried in WM_MOUSEWHEEL / WM_MOUSEHWHEEL wParam.
 const (
 	wheelMKShift   = 0x0004
@@ -16,7 +12,7 @@ const (
 // and wParam into the content delta, precision-touchpad flag, and merged
 // modifiers for EventWheel.
 func wheelEventValues(delta int16, tilt bool, wParam uintptr, mods driver.Modifiers) (evDelta driver.Point, precise bool, outMods driver.Modifiers) {
-	d := driver.Points(delta) / 120 * wheelNotch
+	d := driver.Points(delta) / 120 * wheelStep(tilt)
 	// A turn away from the user shows what is above; a tilt right, what is right.
 	if tilt {
 		evDelta.X = -d

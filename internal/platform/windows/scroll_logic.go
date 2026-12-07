@@ -3,13 +3,42 @@ package windows
 import (
 	"math"
 	"slices"
+	"sync/atomic"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/scrollbar"
 )
 
-// wheelStep is how far one notch of a mouse wheel scrolls a native scroll view or multiline editor.
-const wheelStep driver.Points = 48
+// wheelLine is how far a mouse wheel scrolls a line or, tilted, a
+// character: the default three a notch move 99 points, as browsers on
+// Windows scroll about 100.
+const wheelLine driver.Points = 33
+
+// wheelPage is the system's WHEEL_PAGESCROLL, a notch that scrolls a page.
+const wheelPage = math.MaxUint32
+
+// wheelLines and wheelChars are the lines a wheel's notch and the
+// characters its tilt scroll, from the user's mouse settings.
+var wheelLines, wheelChars atomic.Uint32
+
+func init() {
+	wheelLines.Store(3)
+	wheelChars.Store(3)
+}
+
+// wheelStep is how far one notch of a mouse wheel, or one tilt, scrolls:
+// as many lines as the user set, a page-a-notch setting counting as the
+// default three.
+func wheelStep(tilt bool) driver.Points {
+	n := wheelLines.Load()
+	if tilt {
+		n = wheelChars.Load()
+	}
+	if n == wheelPage {
+		n = 3
+	}
+	return driver.Points(n) * wheelLine
+}
 
 // preciseScrollStepMax is the farthest one step of a precise test scroll moves along either axis, matching macOS and Linux.
 const preciseScrollStepMax driver.Points = 20
@@ -46,14 +75,18 @@ func wheelNotchDelta(notches driver.Points, tilt bool) driver.Point {
 		return driver.Point{}
 	}
 	if tilt {
-		return driver.Point{X: notches * wheelStep}
+		return driver.Point{X: notches * wheelStep(true)}
 	}
-	return driver.Point{Y: -notches * wheelStep}
+	return driver.Point{Y: -notches * wheelStep(false)}
 }
 
-// wheelPointsToUnits converts a point delta into signed Win32 wheel units (120 per wheelStep) for forwarding to hosted WebView2 pages.
+// wheelPointsToUnits converts a point delta into signed Win32 wheel units (120 a notch) for forwarding to hosted WebView2 pages.
 func wheelPointsToUnits(points driver.Points) int16 {
-	u := math.Round(float64(points) * 120 / float64(wheelStep))
+	step := wheelStep(false)
+	if step == 0 {
+		return 0
+	}
+	u := math.Round(float64(points) * 120 / float64(step))
 	if u > math.MaxInt16 {
 		return math.MaxInt16
 	}

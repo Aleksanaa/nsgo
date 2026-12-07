@@ -131,8 +131,8 @@ func (w *window) wheelZoom(p driver.Point, delta int16) bool {
 		focus := v.surfacePoint(p)
 		z := v.zoomScale()
 		center := scrollbar.ContentAt(v.offset, focus, z)
-		// Positive wheel delta (away from user) zooms in.
-		next := scrollbar.LimitZoom(&v.scroll, scrollbar.WheelZoom(z, -float64(delta)/120*float64(wheelNotch)), false)
+		// Positive wheel delta (away from user) zooms in, a notch by the default three lines whatever the user set.
+		next := scrollbar.LimitZoom(&v.scroll, scrollbar.WheelZoom(z, -float64(delta)/120*float64(3*wheelLine)), false)
 		at := scrollbar.ClampZoomOffset(&v.scroll, v.frame.Size, v.size, scrollbar.OffsetFor(center, focus, next), next)
 		if next != z || at != v.offset {
 			v.zoom = next

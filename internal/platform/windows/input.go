@@ -569,7 +569,7 @@ func (in *textInput) bar() scrollbar.Bar {
 // wheelScroll scrolls a multiline editor vertically by notches and reports
 // whether its offset changed.
 func (in *textInput) wheelScroll(notches driver.Points) bool {
-	return in.scrollDelta(-notches * wheelStep)
+	return in.scrollDelta(-notches * wheelStep(false))
 }
 
 // scrollDelta scrolls a multiline editor vertically by dy points (positive down) and reports whether its offset changed.

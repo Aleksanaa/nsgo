@@ -363,15 +363,15 @@ func TestWheelTurnsTheViewsAlongItsAxis(t *testing.T) {
 		frame: driver.Bounds{Origin: driver.Point{X: 10, Y: 10}, Size: driver.Size{Width: 80, Height: 80}},
 		size:  driver.Size{Width: 300, Height: 80}}
 	under := []*view{vertical, horizontal}
-	if v, to := wheelTurn(under, -1, false); v != vertical || to.Y != 48 || to.X != 0 {
-		t.Fatalf("vertical wheel = %v at %v, want the vertical view at Y 48", v, to)
+	if v, to := wheelTurn(under, -1, false); v != vertical || to.Y != 99 || to.X != 0 {
+		t.Fatalf("vertical wheel = %v at %v, want the vertical view at Y 99", v, to)
 	}
-	if v, to := wheelTurn(under, 1, true); v != horizontal || to.X != 48 || to.Y != 0 {
-		t.Fatalf("tilt = %v at %v, want the horizontal view at X 48", v, to)
+	if v, to := wheelTurn(under, 1, true); v != horizontal || to.X != 99 || to.Y != 0 {
+		t.Fatalf("tilt = %v at %v, want the horizontal view at X 99", v, to)
 	}
 	// A horizontal view takes a vertical wheel where none is vertical.
-	if v, to := wheelTurn([]*view{horizontal}, -1, false); v != horizontal || to.X != 48 {
-		t.Fatalf("vertical wheel over a row = %v at %v, want the horizontal view at X 48", v, to)
+	if v, to := wheelTurn([]*view{horizontal}, -1, false); v != horizontal || to.X != 99 {
+		t.Fatalf("vertical wheel over a row = %v at %v, want the horizontal view at X 99", v, to)
 	}
 	// At the vertical view's end, the wheel does not go to the row inside.
 	vertical.offset.Y = 200
@@ -2135,13 +2135,13 @@ func TestPreciseScrollDeliversTouchpadPhasesToOnWheel(t *testing.T) {
 	}
 	wheelView.deleted = false
 
-	// Real mouse-wheel wheelTaken still scales by wheelNotch (99pt/notch) with GestureChanged.
+	// Real mouse-wheel wheelTaken still scales by wheelStep (99pt/notch) with GestureChanged.
 	events = nil
 	if !w.wheelTaken(at, 120, false, 0) {
 		t.Fatal("wheelTaken returned false for real wheel notch")
 	}
-	if len(events) != 1 || events[0].Phase != driver.GestureChanged || events[0].Precise || events[0].Delta != (driver.Point{Y: wheelNotch}) {
-		t.Fatalf("real wheelTaken event = %+v, want GestureChanged Precise:false Delta:{0 %v}", events, wheelNotch)
+	if len(events) != 1 || events[0].Phase != driver.GestureChanged || events[0].Precise || events[0].Delta != (driver.Point{Y: wheelStep(false)}) {
+		t.Fatalf("real wheelTaken event = %+v, want GestureChanged Precise:false Delta:{0 %v}", events, wheelStep(false))
 	}
 }
 

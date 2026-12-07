@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"unsafe"
 
@@ -44,6 +45,8 @@ const (
 	spiGetScreenReader        = 0x0046
 	spiGetHighContrast        = 0x0042
 	spiGetClientAreaAnimation = 0x1042
+	spiGetWheelScrollLines    = 0x0068
+	spiGetWheelScrollChars    = 0x006C
 	localeIReadingLayout      = 0x0070
 	localeIFirstDayOfWeek     = 0x100C // 0 Monday to 6 Sunday
 	localeSTimeFormat         = 0x1003
@@ -74,6 +77,7 @@ type highContrast struct {
 // what the hidden title bar's window controls cover. There is no
 // software keyboard, so its inset stays 0.
 func (w *window) environment() driver.Environment {
+	readWheelSettings()
 	locale := userLocale()
 	deviceName, deviceModel := deviceIdentity()
 	displays, displayID := w.displays()
@@ -514,6 +518,20 @@ func systemFlag(action uintptr, fallback bool) bool {
 		return fallback
 	}
 	return on != 0
+}
+
+// readWheelSettings reads how far the user set a wheel's notch and tilt
+// to scroll, keeping the last reading where the system gives none.
+func readWheelSettings() {
+	for _, s := range []struct {
+		action uintptr
+		to     *atomic.Uint32
+	}{{spiGetWheelScrollLines, &wheelLines}, {spiGetWheelScrollChars, &wheelChars}} {
+		var n uint32
+		if r, _, _ := systemParametersInfoW.Call(s.action, 0, uintptr(unsafe.Pointer(&n)), 0); r != 0 {
+			s.to.Store(n)
+		}
+	}
 }
 
 // userLocale returns the user's locale as a BCP 47 tag, such as "en-US".

@@ -79,30 +79,62 @@ func TestPreciseWheelEvent(t *testing.T) {
 }
 
 func TestWheelNotchDeltaAndUnits(t *testing.T) {
-	if got := wheelNotchDelta(-1, false); got != (driver.Point{Y: wheelStep}) {
-		t.Fatalf("vertical down 1 notch = %v, want {0 %v}", got, wheelStep)
+	if got := wheelNotchDelta(-1, false); got != (driver.Point{Y: wheelStep(false)}) {
+		t.Fatalf("vertical down 1 notch = %v, want {0 %v}", got, wheelStep(false))
 	}
-	if got := wheelNotchDelta(1, false); got != (driver.Point{Y: -wheelStep}) {
-		t.Fatalf("vertical up 1 notch = %v, want {0 %v}", got, -wheelStep)
+	if got := wheelNotchDelta(1, false); got != (driver.Point{Y: -wheelStep(false)}) {
+		t.Fatalf("vertical up 1 notch = %v, want {0 %v}", got, -wheelStep(false))
 	}
-	if got := wheelNotchDelta(1, true); got != (driver.Point{X: wheelStep}) {
-		t.Fatalf("tilt right 1 notch = %v, want {%v 0}", got, wheelStep)
+	if got := wheelNotchDelta(1, true); got != (driver.Point{X: wheelStep(true)}) {
+		t.Fatalf("tilt right 1 notch = %v, want {%v 0}", got, wheelStep(true))
 	}
 	if got := wheelNotchDelta(0, false); got != (driver.Point{}) {
 		t.Fatalf("zero notches = %v, want zero", got)
 	}
 
-	if got := wheelPointsToUnits(wheelStep); got != 120 {
-		t.Fatalf("wheelPointsToUnits(%v) = %d, want 120", wheelStep, got)
+	if got := wheelPointsToUnits(wheelStep(false)); got != 120 {
+		t.Fatalf("wheelPointsToUnits(%v) = %d, want 120", wheelStep(false), got)
 	}
-	if got := wheelPointsToUnits(-wheelStep); got != -120 {
-		t.Fatalf("wheelPointsToUnits(%v) = %d, want -120", -wheelStep, got)
+	if got := wheelPointsToUnits(-wheelStep(false)); got != -120 {
+		t.Fatalf("wheelPointsToUnits(%v) = %d, want -120", -wheelStep(false), got)
 	}
 	if got := wheelPointsToUnits(1e9); got != math.MaxInt16 {
 		t.Fatalf("wheelPointsToUnits(1e9) = %d, want MaxInt16", got)
 	}
 	if got := wheelPointsToUnits(-1e9); got != math.MinInt16 {
 		t.Fatalf("wheelPointsToUnits(-1e9) = %d, want MinInt16", got)
+	}
+}
+
+func TestWheelStepFollowsMouseSettings(t *testing.T) {
+	lines, chars := wheelLines.Load(), wheelChars.Load()
+	t.Cleanup(func() { wheelLines.Store(lines); wheelChars.Store(chars) })
+	wheelLines.Store(3)
+	wheelChars.Store(3)
+	if got := wheelStep(false); got != 99 {
+		t.Fatalf("default notch = %v, want 99", got)
+	}
+	wheelLines.Store(5)
+	wheelChars.Store(1)
+	if got := wheelNotchDelta(-1, false); got != (driver.Point{Y: 165}) {
+		t.Fatalf("five-line notch = %v, want {0 165}", got)
+	}
+	if got := wheelNotchDelta(1, true); got != (driver.Point{X: 33}) {
+		t.Fatalf("one-character tilt = %v, want {33 0}", got)
+	}
+	if d, _, _ := wheelEventValues(-120, false, 0, driver.Modifiers{}); d != (driver.Point{Y: -165}) {
+		t.Fatalf("OnWheel five-line notch = %v, want {0 -165}", d)
+	}
+	wheelLines.Store(wheelPage)
+	if got := wheelStep(false); got != 99 {
+		t.Fatalf("page-a-notch = %v, want 99", got)
+	}
+	wheelLines.Store(0)
+	if got := wheelNotchDelta(-1, false); got != (driver.Point{}) {
+		t.Fatalf("zero-line notch = %v, want zero", got)
+	}
+	if got := wheelPointsToUnits(10); got != 0 {
+		t.Fatalf("zero-line units = %d, want 0", got)
 	}
 }
 

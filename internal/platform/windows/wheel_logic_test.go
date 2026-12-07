@@ -31,7 +31,7 @@ func TestWheelEventValues(t *testing.T) {
 	if !precise {
 		t.Fatal("sub-notch delta 20 reported precise = false, want true")
 	}
-	wantY := driver.Points(20) / 120 * wheelNotch
+	wantY := driver.Points(20) / 120 * wheelStep(false)
 	if math.Abs(float64(d.Y-wantY)) > 1e-4 {
 		t.Fatalf("sub-notch delta Y = %v, want %v", d.Y, wantY)
 	}
