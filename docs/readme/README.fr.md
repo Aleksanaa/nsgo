@@ -171,6 +171,17 @@ Questions, idées et ce que vous construisez avec NSGo sont les bienvenus dans n
   <a href="https://t.me/nsgo_dev"><img src="../../docs/assets/telegram-qr.png" alt="Le QR code du groupe Telegram @nsgo_dev" width="200"></a>
 </p>
 
+## Sponsors
+
+[Hayabuild](https://haya.build/) sponsorise la CI de NSGo : son service de build compile et teste NSGo sous Linux, macOS et Windows.
+
+<p align="center">
+  <a href="https://haya.build/"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/sponsors/hayabuild-dark.svg">
+    <img src="../../website/src/assets/sponsors/hayabuild-light.svg" alt="Hayabuild" height="40">
+  </picture></a>
+</p>
+
 ## Licence
 
 Distribué sous la [licence Apache, version 2.0](../../LICENSE). NSGo est un portage de NSH, et [NOTICE](../../NOTICE) consigne l’attribution que ce portage lui doit.

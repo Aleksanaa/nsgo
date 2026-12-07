@@ -171,6 +171,17 @@ Sorularınız, fikirleriniz ve NSGo ile geliştirdikleriniz için `nsgo-dev-comm
   <a href="https://t.me/nsgo_dev"><img src="../../docs/assets/telegram-qr.png" alt="@nsgo_dev Telegram grubu QR kodu" width="200"></a>
 </p>
 
+## Sponsorlar
+
+[Hayabuild](https://haya.build/), NSGo'nun CI altyapısına sponsor olmaktadır: derleme hizmeti NSGo'yu Linux, macOS ve Windows üzerinde derler ve test eder.
+
+<p align="center">
+  <a href="https://haya.build/"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/sponsors/hayabuild-dark.svg">
+    <img src="../../website/src/assets/sponsors/hayabuild-light.svg" alt="Hayabuild" height="40">
+  </picture></a>
+</p>
+
 ## Lisans
 
 [Apache License, Version 2.0](../../LICENSE) altında lisanslanmıştır. NSGo, NSH'nin bir portudur ve [NOTICE](../../NOTICE) bu portun atıf kayıtlarını içerir.

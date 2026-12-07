@@ -171,6 +171,17 @@ Pertanyaan, ide, dan apa yang Anda bangun dengan NSGo disambut di nsgo-dev-commu
   <a href="https://t.me/nsgo_dev"><img src="../../docs/assets/telegram-qr.png" alt="Kode QR grup Telegram @nsgo_dev" width="200"></a>
 </p>
 
+## Sponsor
+
+[Hayabuild](https://haya.build/) mensponsori CI NSGo: layanan build-nya membangun dan menguji NSGo di Linux, macOS, dan Windows.
+
+<p align="center">
+  <a href="https://haya.build/"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/sponsors/hayabuild-dark.svg">
+    <img src="../../website/src/assets/sponsors/hayabuild-light.svg" alt="Hayabuild" height="40">
+  </picture></a>
+</p>
+
 ## Lisensi
 
 Dilisensikan di bawah [Apache License, Version 2.0](../../LICENSE). NSGo adalah port dari NSH, dan [NOTICE](../../NOTICE) mencatat atribusi yang menjadi kewajiban port tersebut.

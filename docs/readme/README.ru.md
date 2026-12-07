@@ -171,6 +171,17 @@ go tool nsgo test                   # тесты каждого пакета
   <a href="https://t.me/nsgo_dev"><img src="../../docs/assets/telegram-qr.png" alt="QR-код группы в Telegram @nsgo_dev" width="200"></a>
 </p>
 
+## Спонсоры
+
+[Hayabuild](https://haya.build/) спонсирует CI NSGo: его сервис сборки собирает и тестирует NSGo на Linux, macOS и Windows.
+
+<p align="center">
+  <a href="https://haya.build/"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/sponsors/hayabuild-dark.svg">
+    <img src="../../website/src/assets/sponsors/hayabuild-light.svg" alt="Hayabuild" height="40">
+  </picture></a>
+</p>
+
 ## Лицензия
 
 Распространяется по [лицензии Apache версии 2.0](../../LICENSE). NSGo — порт NSH, и в [NOTICE](../../NOTICE) указано авторство, которым этот порт обязан.
