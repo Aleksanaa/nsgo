@@ -1,0 +1,6 @@
+name: Native Extension Example
+id: dev.oneo.nsgo.nativeext
+version: 0.1.0
+
+dev:
+  target: native

@@ -41,6 +41,7 @@ Apps import the public packages; `internal/` holds the implementation, which onl
 | `gameservices` | — | Provider-neutral platform game services: player sign-in, achievements, leaderboards and native Game Center / Play Games UI overlays, via `purego` GameKit on macOS/iOS/tvOS and Android's runtime bridge, reporting `ErrUnsupported` elsewhere ([game services](docs/architecture/gameservices.md)) |
 | `miniprogram` | — | WeChat's and Douyin's mini program and mini game host APIs: launch options, sharing, hosted data and the friend ranking drawn by an open data context, ads, virtual payments, subscribe messages and the game club button, over the runtime's `nsgoMP.host`, gated by `Env.HasMiniProgramAPI` and reporting `ErrUnsupported` elsewhere ([mini programs](docs/architecture/miniprogram.md#host-apis)) |
 | `apple` | — | What an app calling an Apple framework NSGo does not wrap needs on macOS, iOS, tvOS and watchOS: GC-safe Objective-C blocks, the main thread and autorelease pools, forwarded to `internal/platform/objcblock` and `internal/platform/apple` and empty on other targets ([native code](docs/public/en/native-code.md#macos-ios-and-tvos)) |
+| `nativeext` | — | Versioned in-process desktop native extension ABI (`nsgo_nativeext_entry_v1`, `include/nsgo_nativeext.h`), YAML manifest & integrity verifier, opaque handle tables, engine-goroutine callback scheduling via `core.Scope.Post`, and purego/syscall loaders for macOS, Windows and Linux, reporting `ErrUnsupported` elsewhere ([native extensions](docs/architecture/native-extensions.md)) |
 | `nsgotest` | `nsh-testing` | App tests, headless or on a platform, and the agent `nsgo dev -automation` drives a running app through ([testing](docs/architecture/testing.md)) |
 | `automation` | — | Registers app-defined MCP tools for Go apps and libraries ([automation](docs/architecture/tool.md#automation)) |
 | `internal/automation` | — (MyGo's `plugins/automation`) | The requests the nsgo tool sends a running dev build's agent ([automation](docs/architecture/tool.md#automation)) |
@@ -65,6 +66,7 @@ Apps import the public packages; `internal/` holds the implementation, which onl
 | `examples/widgets` | — | A counter whose macOS and iOS widgets show its count in each family, and whose Live Activity changes it, with tests |
 | `examples/appclip` | — | A café whose iOS App Clip, a package of its own, orders at the table its link names, with tests |
 | `examples/hello` | — | A greeting in English and Chinese, built for every target but mini programs, whose 2 MB it is past, and an App Clip greeting the name its link gives, to try the packages and installers, with tests |
+| `examples/nativeext` | — | A desktop host exposing command and declarative UI contribution points to an in-process C native extension (`plugin/wordcount.c`), with lifecycle tests |
 | `targets` | — | The build target names `nsgo` accepts and their group expansion (`all`, `tui`, `miniprogram`, bare OS names), shared with external tools |
 | `toolplugin` | — | The contract of the tool's plugins, the Go tools an app's `go.mod` pins that join `build`, `dev`, `check` and `test` ([plugins](docs/architecture/tool.md#plugins)) |
 | `project` | — | `nsgo.yaml`'s typed configuration (`Config`), strict loader (`Load`) with validation and defaults without network or Git calls, and effective channel resolution (`Channel`), shared by `cmd/nsgo` and external tools |
@@ -187,5 +189,6 @@ Record a design question here, and confirm the answer with the user before choos
 | [HarmonyOS](docs/architecture/harmonyos.md) | The ArkTS host, the render layer or the `harmonyos` target |
 | [Testing](docs/architecture/testing.md) | `nsgotest`, its steps or a backend's test host |
 | [Tool](docs/architecture/tool.md) | `nsgo`: the dev server, tests on targets, packages or signing |
+| [Native extensions](docs/architecture/native-extensions.md) | `nativeext`, the versioned in-process desktop C ABI, YAML extension manifests, handle ownership or resident unload semantics |
 | [TSX](docs/architecture/tsx.md) | TSX, signed packages or the sandbox, which nsgo-tsx holds |
 | [NSGo and NSH](docs/architecture/nsh.md) | Porting NSH's work, departing from it or moving to its next release |

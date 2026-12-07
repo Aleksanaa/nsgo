@@ -16,7 +16,7 @@ Before writing platform code, check NSGo's [platform services](services.md) and 
 | Web | `syscall/js`; the page's host module | JavaScript the host module imports | A DOM element |
 | HarmonyOS, watchOS, mini programs, terminal | Pure Go only | — | — |
 
-For what none of these can do, such as an unusual manifest entry, put the app in a [native project of your own](#a-native-project-around-the-app).
+For what none of these can do, such as an unusual manifest entry, put the app in a [native project of your own](#a-native-project-around-the-app). For runtime-loaded desktop plugins in macOS, Windows, and Linux apps, see [Native extensions](native-extensions.md).
 
 ## Pure Go
 
