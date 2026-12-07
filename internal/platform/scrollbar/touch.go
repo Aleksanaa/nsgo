@@ -121,6 +121,13 @@ func (d *TouchDrag) Move(c *driver.ScrollConfig, at driver.Point, now time.Time)
 	return d.raw
 }
 
+// Shift carries the drag by along the axis, as an ItemScrollBy moves the
+// content under the finger, so the next move goes on from there.
+func (d *TouchDrag) Shift(by driver.Points) {
+	d.from += by
+	d.raw += by
+}
+
 // Refreshes reports whether releasing the finger refreshes, using the pull before rubber banding so the threshold does not depend on the viewport's size or whether the content bounces.
 func (d *TouchDrag) Refreshes(c *driver.ScrollConfig, refreshing bool) bool {
 	var offset driver.Point
@@ -145,8 +152,10 @@ type Motion struct {
 	start    time.Time
 	duration time.Duration
 	// A glide's speed at the start and what it keeps per millisecond,
-	// within lo and hi. One that bounces hits edge after hits at hitSpeed.
+	// within lo and hi. One that bounces hits edge after hits at hitSpeed;
+	// bouncy is whether it may, which Limit needs to bound it anew.
 	glide       bool
+	bouncy      bool
 	speed, rate float32
 	lo, hi      driver.Points
 	stopsAfter  time.Duration
@@ -181,14 +190,10 @@ func Release(c *driver.ScrollConfig, frame, content driver.Size, offset driver.P
 		m.to = min(max(to, lo), hi)
 		m.duration = SnapDuration(m.to-at, velocity)
 	case abs(driver.Points(velocity)) > glideStop:
-		m.glide, m.speed, m.rate, m.lo, m.hi = true, velocity, b.Deceleration(), lo, hi
+		m.glide, m.bouncy, m.speed, m.rate, m.lo, m.hi = true, !b.NoBounces, velocity, b.Deceleration(), lo, hi
 		// The speed falls as rate^t: it is glideStop after that long.
 		m.stopsAfter = time.Duration(math.Log(glideStop/math.Abs(float64(velocity)))/math.Log(float64(m.rate))) * time.Millisecond
-		m.to = m.glideAt(m.stopsAfter)
-		m.duration = m.stopsAfter
-		if !b.NoBounces && (m.to < lo || m.to > hi) {
-			m.bounceAt(min(max(m.to, lo), hi))
-		}
+		m.bound()
 	default:
 		m.to = at
 	}
@@ -212,6 +217,40 @@ func (m *Motion) bounceAt(edge driver.Points) {
 	m.hits = time.Duration(math.Log(max(left, 1e-9)) / ln * float64(time.Millisecond))
 	m.hitSpeed = m.speed * float32(left)
 	m.duration = m.hits + 20*bounceTime
+}
+
+// bound makes a glide stop where it would, bouncing at the edge it
+// passes when it may.
+func (m *Motion) bound() {
+	m.to, m.duration, m.bounces = m.glideAt(m.stopsAfter), m.stopsAfter, false
+	if m.bouncy && (m.to < m.lo || m.to > m.hi) {
+		m.bounceAt(min(max(m.to, m.lo), m.hi))
+	}
+}
+
+// Shift carries the motion by along its axis, as an ItemScrollBy moves
+// the content under it, so the view goes on from where it was moved to.
+// The content's edges stay where Limit puts them.
+func (m *Motion) Shift(by driver.Points) {
+	m.from += by
+	m.to += by
+	m.edge += by
+}
+
+// Fit bounds a glide by the Limits of a view of size frame showing
+// content as it is now, such as after a Shift for rows inserted above: it
+// stops or bounces at them instead of the edges it was let go within. A
+// glide already bouncing keeps its edge.
+func (m *Motion) Fit(c *driver.ScrollConfig, frame, content driver.Size, refreshing bool, now time.Time) {
+	lo, hi := Limits(c, frame, content, refreshing)
+	if !m.glide || m.lo == lo && m.hi == hi {
+		return
+	}
+	m.lo, m.hi = lo, hi
+	if m.bounces && now.Sub(m.start) >= m.hits {
+		return
+	}
+	m.bound()
 }
 
 // Moves reports whether the motion goes anywhere.

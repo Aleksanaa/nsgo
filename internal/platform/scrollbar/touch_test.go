@@ -1,6 +1,7 @@
 package scrollbar
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -136,5 +137,90 @@ func TestAGlideIntoTheEndBouncesUnlessTheViewDoesNot(t *testing.T) {
 	m = Release(c, frame, content, driver.Point{Y: 850}, 2, lo, hi, now)
 	if at, done := m.At(now.Add(m.hits + bounceTime)); m.bounces || !done || at != hi {
 		t.Fatalf("without bounces it is at %v (%v), want stopped at the end", at, done)
+	}
+}
+
+func TestAShiftedGlideGoesOnFromTheShiftAndStopsAtTheNewEdges(t *testing.T) {
+	c := &driver.ScrollConfig{}
+	frame, content := driver.Size{Width: 100, Height: 400}, driver.Size{Width: 100, Height: 3000}
+	lo, hi := Limits(c, frame, content, false)
+	now := time.Unix(0, 0)
+	down := Release(c, frame, content, driver.Point{Y: 1300}, 3, lo, hi, now)
+	up := Release(c, frame, content, driver.Point{Y: 1300}, -3, lo, hi, now)
+	if !down.bounces || !up.bounces {
+		t.Fatalf("releases = %+v, %+v, want glides that bounce at both ends", down, up)
+	}
+	// 100 points of rows land above the viewport 50 ms in: the glide up
+	// still reaches the top, which stays at 0.
+	content.Height += 100
+	lo, hi = Limits(c, frame, content, false)
+	shifted := now.Add(50 * time.Millisecond)
+	for _, m := range []*Motion{&down, &up} {
+		before, _ := m.At(shifted)
+		m.Shift(100)
+		m.Fit(c, frame, content, false, shifted)
+		if after, _ := m.At(shifted); math.Abs(float64(after-before-100)) > 0.01 {
+			t.Fatalf("shifted by 100 at %v, want %v", after, before+100)
+		}
+		next, _ := m.At(shifted.Add(16 * time.Millisecond))
+		if step := next - before - 100; step*driver.Points(m.speed) <= 0 || math.Abs(float64(step)) > 60 {
+			t.Fatalf("the next frame moved %v from the shifted offset", step)
+		}
+	}
+	if down.edge != hi {
+		t.Errorf("the glide down bounces at %v, want the new end %v", down.edge, hi)
+	}
+	if up.edge != lo {
+		t.Errorf("the glide up bounces at %v, want the top %v", up.edge, lo)
+	}
+	for _, m := range []*Motion{&down, &up} {
+		if at, done := m.At(now.Add(m.duration)); !done || at != m.edge {
+			t.Errorf("it ends at %v (%v), want %v", at, done, m.edge)
+		}
+	}
+}
+
+func TestAShiftedBouncingGlideKeepsItsEdge(t *testing.T) {
+	c := &driver.ScrollConfig{}
+	frame, content := driver.Size{Width: 100, Height: 100}, driver.Size{Width: 100, Height: 1000}
+	lo, hi := Limits(c, frame, content, false)
+	now := time.Unix(0, 0)
+	m := Release(c, frame, content, driver.Point{Y: 850}, 2, lo, hi, now)
+	bouncing := now.Add(m.hits + bounceTime)
+	before, _ := m.At(bouncing)
+	m.Shift(100)
+	content.Height += 100
+	m.Fit(c, frame, content, false, bouncing)
+	if after, _ := m.At(bouncing); math.Abs(float64(after-before-100)) > 0.01 || m.edge != hi+100 {
+		t.Fatalf("shifted while bouncing to %v at edge %v, want %v at %v", after, m.edge, before+100, hi+100)
+	}
+}
+
+func TestAShiftedMoveKeepsItsEnds(t *testing.T) {
+	c := &driver.ScrollConfig{}
+	frame, content := driver.Size{Width: 100, Height: 100}, driver.Size{Width: 100, Height: 1000}
+	now := time.Unix(0, 0)
+	m := Release(c, frame, content, driver.Point{Y: -50}, 0, 0, 900, now)
+	m.Shift(40)
+	content.Height += 40
+	m.Fit(c, frame, content, false, now)
+	if m.from != -10 || m.to != 40 {
+		t.Fatalf("shifted move = %v to %v, want -10 to 40", m.from, m.to)
+	}
+}
+
+func TestAShiftedTouchDragGoesOnFromTheShift(t *testing.T) {
+	c := &driver.ScrollConfig{}
+	now := time.Unix(0, 0)
+	d := NewTouchDrag(driver.Point{Y: 300}, 2500, now)
+	if !d.Claims(c, driver.Point{Y: 250}) {
+		t.Fatal("the move does not claim")
+	}
+	if got := d.Move(c, driver.Point{Y: 240}, now); got != 2510 {
+		t.Fatalf("the drag asks %v, want 2510", got)
+	}
+	d.Shift(960)
+	if got := d.Move(c, driver.Point{Y: 230}, now); got != 3480 {
+		t.Fatalf("after a shift of 960 the drag asks %v, want 3480", got)
 	}
 }

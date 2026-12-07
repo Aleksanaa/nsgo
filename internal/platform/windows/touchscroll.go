@@ -161,29 +161,32 @@ func (w *window) glide(v *view, m *scrollbar.Motion, momentum bool) {
 	if !started {
 		return
 	}
-	w.onFrame(func(now time.Time) bool {
-		m := v.glide
-		if v.deleted || m == nil {
-			return false
-		}
-		at, done := m.At(now)
-		offset := v.offset
-		scrollbar.SetAlong(&v.scroll, &offset, at)
-		w.moveOffset(v, offset)
+	w.onFrame(func(now time.Time) bool { return w.stepGlide(v, now, momentum) })
+}
+
+// stepGlide moves v along its glide; it reports whether it goes on.
+func (w *window) stepGlide(v *view, now time.Time, momentum bool) bool {
+	m := v.glide
+	if v.deleted || m == nil {
+		return false
+	}
+	at, done := m.At(now)
+	offset := v.offset
+	scrollbar.SetAlong(&v.scroll, &offset, at)
+	w.moveOffset(v, offset)
+	if momentum {
+		// A glide can outlast the indicator's fade; it shows until the glide ends, as the wheel's and a snap's moves keep it.
+		w.showBar(v)
+	}
+	if done {
+		v.glide = nil
 		if momentum {
-			// A glide can outlast the indicator's fade; it shows until the glide ends, as the wheel's and a snap's moves keep it.
-			w.showBar(v)
+			w.scrollEvent(v, driver.EventMomentumEnd)
 		}
-		if done {
-			v.glide = nil
-			if momentum {
-				w.scrollEvent(v, driver.EventMomentumEnd)
-			}
-			w.restScroll(v)
-			w.spin(v)
-		}
-		return !done
-	})
+		w.restScroll(v)
+		w.spin(v)
+	}
+	return !done
 }
 
 // spin turns the spinner of v on the frame clock while it refreshes with

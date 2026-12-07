@@ -58,6 +58,19 @@ func NewTouchSession[V comparable](under []V, at driver.Point, now time.Time, ho
 	return session
 }
 
+// Shift carries the finger's drag of v by along its axis, as an
+// ItemScrollBy moves v's content under the finger.
+func (session *TouchSession[V]) Shift(v V, by driver.Points) {
+	if session == nil {
+		return
+	}
+	for i, u := range session.views {
+		if u == v {
+			session.drags[i].Shift(by)
+		}
+	}
+}
+
 // Move returns whether the finger was handled and whether to keep its session.
 // Braking makes the finger the scroll view's immediately; otherwise a pan
 // may win before the drag crosses its slop.

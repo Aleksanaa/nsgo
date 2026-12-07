@@ -2432,3 +2432,96 @@ func TestWindowDragAtBacktracksPastNonHittingSiblings(t *testing.T) {
 		t.Fatal("windowDragAt(transformed pressable child over title bar) = true, want false")
 	}
 }
+
+// TestScrollByCarriesAGlide inserts rows above a view a finger let go,
+// as an anchored Scroll does: the glide goes on from the shifted offset
+// and stops at the content's new edges.
+func TestScrollByCarriesAGlide(t *testing.T) {
+	eng := engine.Start(noopPlatform{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{})
+	t.Cleanup(eng.Close)
+	for _, c := range []struct {
+		name             string
+		offset, velocity driver.Points
+		insert           driver.Points
+		want             driver.Points // where it stops; 0 for where it would have plus insert
+	}{
+		{name: "down", offset: 2500, velocity: 1, insert: 960},
+		{name: "down to the new end", offset: 5300, velocity: 1.5, insert: 960, want: 6560},
+		{name: "up to the top", offset: 300, velocity: -1.5, insert: 100, want: -1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w, scroll := scrollByWindow(eng)
+			scroll.offset.Y = c.offset
+			start := time.Now()
+			lo, hi := scrollbar.Limits(&scroll.scroll, scroll.frame.Size, scroll.size, false)
+			m := scrollbar.Release(&scroll.scroll, scroll.frame.Size, scroll.size, scroll.offset, float32(c.velocity), lo, hi, start)
+			scroll.glide = &m
+			end := start.Add(10 * time.Second)
+			want := c.want
+			if want == 0 {
+				ref := m
+				at, _ := ref.At(end)
+				want = at + c.insert
+			} else if want < 0 {
+				want = 0
+			}
+
+			w.stepGlide(scroll, start.Add(50*time.Millisecond), true)
+			before := scroll.offset.Y
+			scroll.size.Height += c.insert
+			w.scrollBy(scroll, driver.Point{Y: c.insert})
+			if got := scroll.offset.Y; got != before+c.insert {
+				t.Fatalf("scrollBy moved %v to %v, want %v", before, got, before+c.insert)
+			}
+			w.stepGlide(scroll, start.Add(66*time.Millisecond), true)
+			if step := scroll.offset.Y - before - c.insert; step*c.velocity <= 0 || math.Abs(float64(step)) > 40 {
+				t.Fatalf("the next frame moved %v from the shifted offset %v", step, before+c.insert)
+			}
+			if w.stepGlide(scroll, end, true); scroll.glide != nil {
+				t.Fatal("the glide did not end")
+			}
+			if got := scroll.offset.Y; math.Abs(float64(got-want)) > 0.01 {
+				t.Errorf("it stopped at %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+// TestScrollByCarriesAFingerDrag inserts rows above a view a finger drags:
+// the next move goes on from the shifted offset.
+func TestScrollByCarriesAFingerDrag(t *testing.T) {
+	eng := engine.Start(noopPlatform{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{})
+	t.Cleanup(eng.Close)
+	w, scroll := scrollByWindow(eng)
+	scroll.offset.Y = 2500
+	w.touchDown(1, driver.Point{X: 100, Y: 300})
+	w.touchMove(driver.Point{X: 100, Y: 250})
+	w.touchMove(driver.Point{X: 100, Y: 240})
+	if got := scroll.offset.Y; got != 2510 {
+		t.Fatalf("the drag moved to %v, want 2510", got)
+	}
+	scroll.size.Height += 960
+	w.scrollBy(scroll, driver.Point{Y: 960})
+	w.touchMove(driver.Point{X: 100, Y: 230})
+	if got := scroll.offset.Y; got != 3480 {
+		t.Fatalf("after rows landed above, the drag moved to %v, want 3480", got)
+	}
+}
+
+// scrollByWindow is a window showing a 400-point scroll view of 6000
+// points of content.
+func scrollByWindow(eng *engine.Engine) (*window, *view) {
+	visible := driver.ViewStyle{Opacity: 1}
+	root := &view{id: 1, kind: driver.KindView, style: visible, frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 400}}}
+	scroll := &view{
+		id: 2, kind: driver.KindScroll, style: visible, parent: root,
+		frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 400}},
+		size:  driver.Size{Width: 300, Height: 6000},
+	}
+	root.children = []*view{scroll}
+	w := &window{
+		engine: eng, root: root.id, views: []*view{nil, root, scroll},
+		animator: driver.NewAnimator(func(driver.Event) {}), ticking: true,
+	}
+	return w, scroll
+}

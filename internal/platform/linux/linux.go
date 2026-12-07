@@ -1873,6 +1873,10 @@ func (w *window) apply(b *driver.MountBatch) {
 			if to := v.clampOffset(v.offset, v.refreshing); to != v.offset {
 				w.moveOffset(v, to)
 			}
+			// A glide stops or bounces at the content's new edges.
+			if m := v.glide; m != nil {
+				m.Fit(&v.scroll, v.frame.Size, v.size, v.refreshing, time.Now())
+			}
 		}
 	}
 	for _, v := range loads {
