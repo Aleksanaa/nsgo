@@ -105,7 +105,7 @@ func (m *mounter) nearest(v *view, kinds ...driver.EventKind) *view {
 }
 
 // touch reports a touch event on view id: phase, the changed fingers,
-// every finger still down (none as the last lifts) and the event's time.
+// every finger the layer lists on the surface and the event's time.
 // seq numbers the render layer's events, so the views it bubbles through
 // add nothing.
 func (m *mounter) touch(id driver.NodeID, seq int, phase driver.GesturePhase, changed, all []finger, now time.Duration) {
@@ -171,7 +171,7 @@ func (m *mounter) touch(id driver.NodeID, seq int, phase driver.GesturePhase, ch
 			}
 		}
 	}
-	m.reportTouches(phase, changed, now)
+	m.reportTouches(phase, changed, all, now)
 	switch phase {
 	case driver.GestureChanged:
 		if tw := t.two; tw != nil {
@@ -202,8 +202,8 @@ func (m *mounter) touch(id driver.NodeID, seq int, phase driver.GesturePhase, ch
 	}
 }
 
-// reportTouches sends EventTouch with a presentation geometry snapshot for all fingers currently down while a view listens to touches.
-func (m *mounter) reportTouches(phase driver.GesturePhase, changed []finger, now time.Duration) {
+// reportTouches sends EventTouch with a presentation geometry snapshot for every finger the layer reports on the surface while a view listens to touches.
+func (m *mounter) reportTouches(phase driver.GesturePhase, changed, all []finger, now time.Duration) {
 	t := &m.touches
 	if !t.touching || len(t.pointers) == 0 {
 		return
@@ -212,12 +212,29 @@ func (m *mounter) reportTouches(phase driver.GesturePhase, changed []finger, now
 	for _, f := range changed {
 		changedID[f.id] = true
 	}
-	touches := make([]driver.Touch, 0, len(t.pointers))
+	// The layer reports every finger on the surface, the mounter follows
+	// only those that began on a listening path. Start from the layer's
+	// list, and add a changed finger that an end no longer lists.
+	down := make([]finger, 0, len(all)+len(changed))
+	listed := map[int]bool{}
+	for _, f := range all {
+		if !listed[f.id] {
+			listed[f.id] = true
+			down = append(down, f)
+		}
+	}
+	for _, f := range changed {
+		if !listed[f.id] {
+			listed[f.id] = true
+			down = append(down, f)
+		}
+	}
+	touches := make([]driver.Touch, 0, len(down))
 	anyChanged := false
-	for _, q := range t.pointers {
-		c := changedID[q.id]
+	for _, f := range down {
+		c := changedID[f.id]
 		anyChanged = anyChanged || c
-		touches = append(touches, driver.Touch{ID: q.id, Position: q.at, PagePosition: q.at, Changed: c})
+		touches = append(touches, driver.Touch{ID: f.id, Position: f.page, PagePosition: f.page, Changed: c})
 	}
 	if !anyChanged {
 		return
