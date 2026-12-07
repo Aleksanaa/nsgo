@@ -38,8 +38,9 @@ func checkReturnBinding(t *testing.T, multiline bool, submit core.SubmitBehavior
 		cx.OnKeyWith("enter", core.KeyOptions{When: core.KeyAlways, Repeat: true}, func() { bound++ })
 		// A newer automatic binding must leave Return to the older always binding.
 		cx.OnKey("enter", func() { t.Error("automatic binding took an editing key") })
+		// The keyboard's own capitalization of the typed text follows the simulator's Auto-Capitalization setting, which these checks are not about.
 		return core.Input{
-			TestID: "return", Multiline: multiline, SubmitBehavior: submit,
+			TestID: "return", Multiline: multiline, SubmitBehavior: submit, AutoCapitalize: core.AutoCapitalizeNone,
 			Style:    core.Style{Width: core.Pt(240), Height: core.Pt(100)},
 			OnSubmit: func(string) { submitted++ }, OnBlur: func() { blurred++ },
 			OnKeyPress: func(string) { keys++ },
