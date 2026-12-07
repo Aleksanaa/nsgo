@@ -3,6 +3,7 @@ package vt
 import (
 	"bytes"
 	"encoding/base64"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -709,8 +710,13 @@ func TestSemanticPromptEventsAndOptionAsAlt(t *testing.T) {
 	}
 	defer enc.Free()
 	enc.Sync(term, false)
-	if got := string(enc.Encode(KeyEvent{Action: KeyPress, Key: KeyB, Mods: ModAlt, Text: "b", Unshifted: 'b'})); got != "b" {
-		t.Errorf("optionAsAlt=false alt+b = %q, want %q", got, "b")
+	// Ghostty's macos_option_as_alt option only suppresses Alt ESC prefixing on Darwin.
+	wantOff := "\x1bb"
+	if runtime.GOOS == "darwin" {
+		wantOff = "b"
+	}
+	if got := string(enc.Encode(KeyEvent{Action: KeyPress, Key: KeyB, Mods: ModAlt, Text: "b", Unshifted: 'b'})); got != wantOff {
+		t.Errorf("optionAsAlt=false alt+b = %q, want %q", got, wantOff)
 	}
 	enc.Sync(term, true)
 	for _, tc := range []struct {
