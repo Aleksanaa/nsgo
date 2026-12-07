@@ -107,8 +107,8 @@ func (d *Drawing) InUse() bool {
 // SnapshotDrawing returns a read-only recording that does not keep a pool
 // lease. While d and previous are retained, their shared buffers can reuse
 // the corresponding owned slices of snapshot, the snapshot of previous.
-// Resources referenced by the recording (meshes, pixel frames, etc.) are
-// already immutable after handoff; the pool only reuses the recording slices.
+// Resources referenced by the recording (pixel frames, etc.) are already
+// immutable after handoff; the pool only reuses the recording slices.
 func SnapshotDrawing(d, previous, snapshot *Drawing) *Drawing {
 	if d == previous {
 		return snapshot
@@ -123,6 +123,7 @@ func SnapshotDrawing(d, previous, snapshot *Drawing) *Drawing {
 		Ops:        drawingSnapshotSlice(d.Ops, previous.Ops, snapshot.Ops),
 		Images:     drawingSnapshotSlice(d.Images, previous.Images, snapshot.Images),
 		Sprites:    drawingSnapshotSlice(d.Sprites, previous.Sprites, snapshot.Sprites),
+		Vertices:   drawingSnapshotSlice(d.Vertices, previous.Vertices, snapshot.Vertices),
 		Slots:      drawingSnapshotSlice(d.Slots, previous.Slots, snapshot.Slots),
 		Nodes:      drawingSnapshotSlice(d.Nodes, previous.Nodes, snapshot.Nodes),
 		ViewPaints: drawingSnapshotSlice(d.ViewPaints, previous.ViewPaints, snapshot.ViewPaints),
