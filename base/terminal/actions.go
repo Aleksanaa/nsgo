@@ -22,6 +22,10 @@ const (
 	SetFontSize
 	// Ignore consumes the binding without sending input to the program.
 	Ignore
+	// PreviousCommandMark scrolls to the previous OSC 133 command prompt in scrollback.
+	PreviousCommandMark
+	// NextCommandMark scrolls to the next OSC 133 command prompt in scrollback.
+	NextCommandMark
 )
 
 // Keybind binds Key, as core.Scope.OnKey names it, to Action. Amount is the point size for SetFontSize and the step for Increase/DecreaseFontSize, one point when zero. Bindings run only while the terminal input is focused and no input method is composing.
@@ -108,6 +112,10 @@ func (v *view) perform(action Action, amount core.Points) bool {
 		v.selectAll()
 	case ClearScreen:
 		return v.t.ClearScreen()
+	case PreviousCommandMark:
+		return v.t.PreviousCommandMark()
+	case NextCommandMark:
+		return v.t.NextCommandMark()
 	default:
 		return false
 	}

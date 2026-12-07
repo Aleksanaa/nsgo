@@ -110,3 +110,16 @@ var shifted = map[rune]string{
 	'(': "9", ')': "0", '_': "-", '+': "=", '<': ",", '>': ".",
 	'?': "/", ':': ";", '"': "'", '{': "[", '}': "]", '|': "\\", '~': "`",
 }
+
+// shiftRune returns the character Shift types with unshifted on a US keyboard.
+func shiftRune(r rune) (rune, bool) {
+	if 'a' <= r && r <= 'z' {
+		return r - 'a' + 'A', true
+	}
+	for s, name := range shifted {
+		if k, ok := keys[name]; ok && k.r == r {
+			return s, true
+		}
+	}
+	return 0, false
+}

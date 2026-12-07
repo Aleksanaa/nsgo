@@ -274,3 +274,75 @@ func TestTerminalMenuStyleFuncReactsToSignals(t *testing.T) {
 		t.Fatalf("updated item color = %#x, want 0x222222ff", got)
 	}
 }
+
+func TestOptionAsMetaOnMacOS(t *testing.T) {
+	t.Run("disabled preserves macOS text input", func(t *testing.T) {
+		conn := newRecordingConn()
+		term := newTerminal(t, Options{Conn: conn})
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return View{
+				Terminal: term, Label: "Terminal", TestID: "term", AutoFocus: true,
+				Style: core.Style{Width: core.Pt(400), Height: core.Pt(200)},
+			}
+		}, nsgotest.Size(400, 200), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+		app.Settle()
+
+		// Option+b is not captured as ESC+b when OptionAsMeta is false.
+		app.Key("alt+b")
+		actionInput(t, app, term, conn, "")
+
+		// Composed/accented characters typed via Option reach the program intact.
+		app.Type("label:Terminal", "åé")
+		actionInput(t, app, term, conn, "åé")
+	})
+
+	t.Run("enabled sends Meta ESC sequences on macOS", func(t *testing.T) {
+		conn := newRecordingConn()
+		term := newTerminal(t, Options{Conn: conn})
+		var appAltP bool
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			cx.OnKeyWith("alt+p", core.KeyOptions{When: core.KeyAlways}, func() { appAltP = true })
+			return View{
+				Terminal: term, Label: "Terminal", TestID: "term", AutoFocus: true,
+				OptionAsMeta: true,
+				PassKeys:     []string{"alt+p"},
+				Keybinds:     []Keybind{{Key: "alt+k", Action: Ignore}},
+				Style:        core.Style{Width: core.Pt(400), Height: core.Pt(200)},
+			}
+		}, nsgotest.Size(400, 200), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+		app.Settle()
+
+		app.Key("alt+b")
+		app.Key("alt+shift+b")
+		app.Key("alt+shift+.")
+		app.Key("ctrl+alt+a")
+		app.Key("alt+k") // overridden by Keybinds Ignore
+		app.Key("alt+p") // passed to app via PassKeys
+		actionInput(t, app, term, conn, "\x1bb\x1bB\x1b>\x1b\x01")
+		if !appAltP {
+			t.Fatal("PassKeys alt+p did not reach app")
+		}
+
+		// Kitty keyboard protocol encodes Option-as-Meta with the Alt modifier.
+		term.Feed([]byte("\x1b[>1u"))
+		app.Settle()
+		app.Key("alt+b")
+		actionInput(t, app, term, conn, "\x1b[98;3u")
+	})
+
+	t.Run("non-Apple platforms send Meta by default", func(t *testing.T) {
+		conn := newRecordingConn()
+		term := newTerminal(t, Options{Conn: conn})
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return View{
+				Terminal: term, Label: "Terminal", TestID: "term", AutoFocus: true,
+				Style: core.Style{Width: core.Pt(400), Height: core.Pt(200)},
+			}
+		}, nsgotest.Size(400, 200), nsgotest.Environment(core.Environment{OS: core.OSLinux, Idiom: core.IdiomDesktop}))
+		app.Settle()
+
+		app.Key("alt+b")
+		app.Key("alt+shift+.")
+		actionInput(t, app, term, conn, "\x1bb\x1b>")
+	})
+}

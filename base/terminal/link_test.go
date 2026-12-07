@@ -11,6 +11,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/base/terminal/internal/vt"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
@@ -228,5 +229,105 @@ func TestPathWideCells(t *testing.T) {
 		if got.path != file || len(got.spans) != 1 || got.spans[0] != (linkSpan{0, 0, 3}) {
 			t.Errorf("wide path at %d: %+v", col, got)
 		}
+	}
+}
+
+func TestLinkHighlightControl(t *testing.T) {
+	if runtime.GOOS == "js" {
+		t.Skip("local path test requires a local filesystem")
+	}
+	dir := t.TempDir()
+	file := filepath.Join(dir, "local.go")
+	if err := os.WriteFile(file, []byte("package p\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}
+	mods := core.Modifiers{Platform: true}
+
+	for _, disable := range []bool{false, true} {
+		name := "enabled"
+		if disable {
+			name = "disabled"
+		}
+		t.Run(name, func(t *testing.T) {
+			term := pathTerminal(t)
+			ref := &Ref{}
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				return View{
+					Terminal: term, Ref: ref, TestID: "term", NoLinkHighlight: disable,
+					Style: core.Style{Width: core.Pct(100), Height: core.Pct(100)},
+				}
+			}, nsgotest.Size(640, 320), nsgotest.Environment(env))
+			app.WaitUntil(5*time.Second, func() bool { return ref.v != nil && ref.v.cols > 30 })
+
+			// Row 0: OSC 8 hyperlink; Row 1: detected URL; Row 2: local file path; Row 3: program SGR underline.
+			term.Feed([]byte(
+				"\x1b[?25l\x1b]7;" + directoryURL(dir) + "\x07\x1b[2J\x1b[H" +
+					"\x1b]8;;https://osc8.example\x1b\\osc8link\x1b]8;;\x1b\\\r\n" +
+					"https://plain.example/path\r\n" +
+					"./local.go\r\n" +
+					"\x1b[4msgr-under\x1b[0m",
+			))
+			app.Settle()
+
+			v := ref.v
+			at := func(col, row int) core.Point {
+				return core.Point{
+					X: core.Points(v.padX + (float32(col)+0.5)*v.cellW),
+					Y: core.Points(float64(v.padY+(float32(row)+0.5)*v.cellH) + v.scrollY),
+				}
+			}
+			hasUnderlineOnRow := func(row int) bool {
+				ink := terminalCanvas(t, app)
+				top := v.padY + float32(row)*v.cellH
+				for _, op := range ink.Drawing.Ops {
+					if op.Kind == driver.DrawRect && op.H == 1 && op.W > 1 && op.Y >= top+v.cellH/2 && op.Y <= top+v.cellH+2 {
+						return true
+					}
+				}
+				return false
+			}
+			hover := func(col, row int, held core.Modifiers) {
+				app.Post(func() { v.mouseMove(core.MouseEvent{Position: at(col, row), Modifiers: held}) })
+				app.Settle()
+			}
+
+			// Program SGR underline on row 3 is always drawn regardless of NoLinkHighlight.
+			if !hasUnderlineOnRow(3) {
+				t.Fatal("program SGR underline on row 3 was not drawn")
+			}
+
+			// Check hover underline (both plain hover and modifier-held hover) for all 3 link kinds.
+			for _, tc := range []struct {
+				kind string
+				col  int
+				row  int
+			}{
+				{"osc8", 2, 0},
+				{"url", 4, 1},
+				{"path", 3, 2},
+			} {
+				for _, held := range []core.Modifiers{{}, mods} {
+					hover(tc.col, tc.row, held)
+					got := hasUnderlineOnRow(tc.row)
+					want := !disable
+					if got != want {
+						t.Errorf("%s (held=%+v): underline drawn=%v, want %v", tc.kind, held, got, want)
+					}
+				}
+			}
+
+			// Modifier-click activation remains independent and opens all 3 link kinds even when highlighting is disabled.
+			app.PressAtWith("id:term-screen", at(2, 0), mods)
+			app.PressAtWith("id:term-screen", at(4, 1), mods)
+			app.PressAtWith("id:term-screen", at(3, 2), mods)
+			app.WaitUntil(3*time.Second, func() bool { return len(app.OpenedURLs) == 2 && len(app.OpenedFiles) == 1 })
+			if app.OpenedURLs[0] != "https://osc8.example" || app.OpenedURLs[1] != "https://plain.example/path" {
+				t.Errorf("opened URLs = %v", app.OpenedURLs)
+			}
+			if app.OpenedFiles[0].Path != file {
+				t.Errorf("opened file = %q, want %q", app.OpenedFiles[0].Path, file)
+			}
+		})
 	}
 }

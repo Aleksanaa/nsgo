@@ -64,6 +64,9 @@ type Options struct {
 	OnBell  func()
 	// OnSearch runs on the engine as the status of the search changes.
 	OnSearch func(s SearchStatus)
+	// OnCommandMark runs on a goroutine of the terminal when the shell reports
+	// an OSC 133 prompt or command boundary (A, B, C, or D).
+	OnCommandMark func(mark CommandMark)
 }
 
 // CursorStyle is the shape of the cursor.
@@ -99,6 +102,7 @@ type Terminal struct {
 	mirrors []*Mirror
 	asked   gridSize
 	find    search
+	marks   commandTracker
 	// lang is the language of the app showing the terminal, which says
 	// the terminal's own lines.
 	lang string
@@ -127,6 +131,7 @@ type events struct {
 	title     bool
 	bells     int
 	clipboard []func()
+	marks     []CommandMark
 }
 
 var load struct {
@@ -163,14 +168,15 @@ func New(opts Options) (*Terminal, error) {
 	t := &Terminal{opts: opts, done: make(chan struct{}), size: gridSize{80, 24, 8, 16}}
 	var err error
 	t.term, err = vt.NewTerminal(80, 24, vt.Effects{
-		WritePTY:      func(p []byte) { t.in.push(append([]byte(nil), p...)) },
-		Bell:          func() { t.events.bells++ },
-		TitleChanged:  func() { t.events.title = true },
-		RenderHold:    t.renderHold,
-		Clipboard:     t.writeClipboard,
-		ClipboardRead: t.requestClipboard,
-		Size:          func() (int, int, int, int) { return t.size.cols, t.size.rows, t.size.cellW, t.size.cellH },
-		Dark:          func() bool { return t.theme == nil || t.theme.dark() },
+		WritePTY:       func(p []byte) { t.in.push(append([]byte(nil), p...)) },
+		Bell:           func() { t.events.bells++ },
+		TitleChanged:   func() { t.events.title = true },
+		RenderHold:     t.renderHold,
+		Clipboard:      t.writeClipboard,
+		ClipboardRead:  t.requestClipboard,
+		Size:           func() (int, int, int, int) { return t.size.cols, t.size.rows, t.size.cellW, t.size.cellH },
+		Dark:           func() bool { return t.theme == nil || t.theme.dark() },
+		SemanticPrompt: t.handleSemanticPrompt,
 	})
 	if err != nil {
 		return nil, err
@@ -389,6 +395,11 @@ func (t *Terminal) write(p []byte) {
 			t.opts.OnBell()
 		}
 	}
+	if t.opts.OnCommandMark != nil {
+		for _, mark := range ev.marks {
+			t.opts.OnCommandMark(mark)
+		}
+	}
 	t.redraw()
 }
 
@@ -477,7 +488,7 @@ func (t *Terminal) Text() string {
 }
 
 // Resize sets the size of the screen in cells, for a terminal no view
-// shows.
+// shows. For a mounted View, set View.Cols and View.Rows or call Ref.SetGridSize.
 func (t *Terminal) Resize(cols, rows int) {
 	t.mu.Lock()
 	t.resize(gridSize{max(cols, 1), max(rows, 1), t.size.cellW, t.size.cellH})
@@ -521,6 +532,7 @@ func (t *Terminal) ClearScreen() bool {
 	// Under the lock, so that no output comes between the cursor read and
 	// the rows deleted.
 	t.term.Write([]byte(seq))
+	t.syncMarks()
 	t.mu.Unlock()
 	t.redraw()
 	return true

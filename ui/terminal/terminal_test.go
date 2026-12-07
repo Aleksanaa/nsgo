@@ -403,3 +403,27 @@ func TestStyledTerminalPassKeysResolveCommandAlias(t *testing.T) {
 		t.Fatalf("reserved zoom shortcut: app ran = %v, terminal font = %v; want true, 13", ran, size)
 	}
 }
+
+func TestStyledTerminalForwardsNewViewOptions(t *testing.T) {
+	conn := newPipeConn()
+	term := newTestTerminal(t, conn)
+	ref := &baseterminal.Ref{}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return uiterminal.View{
+			Terminal:        term,
+			Ref:             ref,
+			TestID:          "term",
+			AutoFocus:       true,
+			NoLinkHighlight: true,
+			OptionAsMeta:    true,
+			Cols:            88,
+			Rows:            22,
+			Style:           core.Style{Width: core.Pct(100), Height: core.Pct(100)},
+		}
+	}, nsgotest.Size(320, 200), nsgotest.Environment(desktopLight))
+	app.WaitUntil(5*time.Second, func() bool { c, r := term.Size(); return c == 88 && r == 22 })
+
+	app.Key("alt+b")
+	var got string
+	app.WaitUntil(2*time.Second, func() bool { got += conn.take(); return got == "\x1bb" })
+}

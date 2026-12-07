@@ -26,20 +26,23 @@ return terminal.View{
 - 手机和浏览器通过 `Options.Conn` 连接远程程序，它是一个 `io.ReadWriteCloser`，比如 WebSocket 适配器。
 - 浏览器版本以 WebAssembly 内嵌 libghostty-vt，不需要安装任何东西。
 
-## 外观
+## 外观与网格尺寸
 
 - `Font`、`Theme` 和 `DarkTheme` 设置字体和颜色。
 - `MinimumContrast: 4.5` 让文字在任何背景上都清晰。
 - `Padding` 和 `PaddingColor` 设置网格周围的空白。
 - `Options.Cursor` 和 `CursorBlink` 设置光标。
+- 已挂载的 `View` 默认按像素大小自动计算行列数。在 `View` 上设置 `Cols` 或 `Rows`，或调用 `Ref.SetGridSize(cols, rows)`，即可为视图和底层 PTY 指定固定网格尺寸；设为 0 则恢复该轴的自动计算。
 
-## 搜索
+## 搜索与命令标记
 
-`Search(text)` 高亮匹配项，`SearchNext` 和 `SearchPrevious` 逐个跳转，`EndSearch` 清除。
+- `Search(text)` 高亮匹配项，`SearchNext` 和 `SearchPrevious` 逐个跳转，`EndSearch` 清除。
+- 当 shell 输出 OSC 133 集成标记时，`Options.OnCommandMark` 会以结构化的 `CommandMark` 事件报告提示符开始（`A`）、输入开始（`B`）、输出开始（`C`）和命令结束（`D`），包含可用的命令文本和退出状态。
+- `Terminal.CommandMarks` 返回当前回滚区和屏幕中的命令标记；`Terminal.PreviousCommandMark` 和 `Terminal.NextCommandMark`（以及 `Keybinds` / `Ref.Perform` 中的同名 `Action`）可在回滚区中跳转到上一个或下一个命令提示符。
 
 ## 快捷键与缩放
 
-`Keybinds` 修改快捷键。默认 `mod+=` 和 `mod+-` 缩放，`mod+0` 复原。
+`Keybinds` 修改快捷键。默认 `mod+=` 和 `mod+-` 缩放，`mod+0` 复原。在 `View` 上设置 `OptionAsMeta: true` 可让 macOS 上的 Option 组合键发送 Meta/ESC 前缀序列，默认 `false` 保留输入组合/重音字符的文本行为。
 
 ```go
 ref := &terminal.Ref{}
@@ -62,5 +65,5 @@ view := terminal.View{
 
 ## 链接与剪贴板
 
-- Command 点击（Windows 和 Linux 上是 Control 点击）打开 URL 和本地文件路径。
+- Command 点击（Windows 和 Linux 上是 Control 点击）打开 URL 和本地文件路径。在 `View` 上设置 `NoLinkHighlight: true` 可关闭 OSC 8 超链接、识别到的 URL 和本地路径的悬停下划线，同时保持修饰键点击打开功能独立可用。
 - 除非 `AllowClipboardRead` 和 `AllowClipboardWrite` 允许，程序不能读写剪贴板。

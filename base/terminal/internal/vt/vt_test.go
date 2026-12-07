@@ -654,3 +654,84 @@ func TestDeferredClipboardReadKitty(t *testing.T) {
 		t.Errorf("an empty listing: %q, want %q", got, wantEmpty)
 	}
 }
+
+func TestSemanticPromptEventsAndOptionAsAlt(t *testing.T) {
+	loadLib(t)
+	var events []SemanticPrompt
+	term, err := NewTerminal(20, 4, Effects{
+		SemanticPrompt: func(sp SemanticPrompt) { events = append(events, sp) },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer term.Free()
+
+	term.Write([]byte(
+		"\x1b]133;A\a$ \x1b]133;B\aecho hi\r\n\x1b]133;C\ahi\r\n\x1b]133;D;0\a" +
+			"\x1b]133;A\a$ \x1b]133;B\afalse\r\n\x1b]133;C;cmdline=false\a\x1b]133;D;42\a" +
+			"l1\r\nl2\r\nl3\r\n\x1b]133;A\a$ \x1b]133;B\a",
+	))
+	wantEvents := []SemanticPrompt{
+		{Kind: SemanticPromptStart, PromptKind: SemanticPromptPrimary},
+		{Kind: SemanticInputStart},
+		{Kind: SemanticOutputStart},
+		{Kind: SemanticCommandEnd, HasExitCode: true, ExitCode: 0},
+		{Kind: SemanticPromptStart, PromptKind: SemanticPromptPrimary},
+		{Kind: SemanticInputStart},
+		{Kind: SemanticOutputStart, Command: "false"},
+		{Kind: SemanticCommandEnd, HasExitCode: true, ExitCode: 42},
+		{Kind: SemanticPromptStart, PromptKind: SemanticPromptPrimary},
+		{Kind: SemanticInputStart},
+	}
+	if len(events) != len(wantEvents) {
+		t.Fatalf("got %d semantic prompt events, want %d: %+v", len(events), len(wantEvents), events)
+	}
+	for i, w := range wantEvents {
+		if events[i] != w {
+			t.Errorf("event[%d] = %+v, want %+v", i, events[i], w)
+		}
+	}
+	var prompts []int
+	total := term.ScrollbackRows() + 4
+	for y := range total {
+		if p, _ := term.ScreenRowInfo(y); p == PromptStart {
+			prompts = append(prompts, y)
+		}
+	}
+	wantPrompts := []int{0, 2, 6}
+	if len(prompts) != len(wantPrompts) || prompts[0] != 0 || prompts[1] != 2 || prompts[2] != 6 {
+		t.Fatalf("prompt rows = %v, want %v", prompts, wantPrompts)
+	}
+
+	enc, err := NewKeyEncoder()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer enc.Free()
+	enc.Sync(term, false)
+	if got := string(enc.Encode(KeyEvent{Action: KeyPress, Key: KeyB, Mods: ModAlt, Text: "b", Unshifted: 'b'})); got != "b" {
+		t.Errorf("optionAsAlt=false alt+b = %q, want %q", got, "b")
+	}
+	enc.Sync(term, true)
+	for _, tc := range []struct {
+		name string
+		ev   KeyEvent
+		want string
+	}{
+		{"alt+b", KeyEvent{Action: KeyPress, Key: KeyB, Mods: ModAlt, Text: "b", Unshifted: 'b'}, "\x1bb"},
+		{"alt+shift+b", KeyEvent{Action: KeyPress, Key: KeyB, Mods: ModAlt | ModShift, Text: "B", Unshifted: 'b'}, "\x1bB"},
+		{"alt+shift+.", KeyEvent{Action: KeyPress, Key: KeyPeriod, Mods: ModAlt | ModShift, Text: ">", Unshifted: '.'}, "\x1b>"},
+		{"ctrl+alt+a", KeyEvent{Action: KeyPress, Key: KeyA, Mods: ModCtrl | ModAlt, Text: "a", Unshifted: 'a'}, "\x1b\x01"},
+		{"alt+backspace", KeyEvent{Action: KeyPress, Key: KeyBackspace, Mods: ModAlt}, "\x1b\x7f"},
+		{"alt+left", KeyEvent{Action: KeyPress, Key: KeyArrowLeft, Mods: ModAlt}, "\x1b[1;3D"},
+	} {
+		if got := string(enc.Encode(tc.ev)); got != tc.want {
+			t.Errorf("optionAsAlt=true %s = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+	term.Write([]byte("\x1b[>1u"))
+	enc.Sync(term, true)
+	if got := string(enc.Encode(KeyEvent{Action: KeyPress, Key: KeyB, Mods: ModAlt, Text: "b", Unshifted: 'b'})); got != "\x1b[98;3u" {
+		t.Errorf("kitty optionAsAlt=true alt+b = %q, want %q", got, "\x1b[98;3u")
+	}
+}

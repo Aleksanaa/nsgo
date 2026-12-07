@@ -60,6 +60,15 @@ func (r *Ref) Focus() {
 	}
 }
 
+// SetGridSize sets explicit grid dimensions in cells for the mounted view and
+// applies them to its backing PTY. A zero or negative dimension returns that
+// axis to automatic sizing from the view's pixel bounds.
+func (r *Ref) SetGridSize(cols, rows int) {
+	if r != nil && r.v != nil {
+		r.v.gridSize.Set([2]int{clampGridDim(cols), clampGridDim(rows)})
+	}
+}
+
 // DefaultKeyBar is the keys the key bar shows when View.KeyBarKeys is
 // nil: those a software keyboard lacks, Control and Alt applying to the
 // next key.

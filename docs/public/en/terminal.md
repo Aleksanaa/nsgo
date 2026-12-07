@@ -26,20 +26,23 @@ return terminal.View{
 - Phones and browsers connect to a remote program through `Options.Conn`, an `io.ReadWriteCloser` such as a WebSocket adapter.
 - The browser build embeds libghostty-vt as WebAssembly, with nothing to install.
 
-## Look
+## Look and grid size
 
 - `Font`, `Theme` and `DarkTheme` set the font and colors.
 - `MinimumContrast: 4.5` keeps text readable on any background.
 - `Padding` and `PaddingColor` set the space around the grid.
 - `Options.Cursor` and `CursorBlink` set the cursor.
+- By default, a mounted `View` derives its columns and rows from its pixel size. Set `Cols` or `Rows` on `View`, or call `Ref.SetGridSize(cols, rows)`, to apply an explicit grid size to the view and its backing PTY; zero returns that axis to automatic sizing.
 
-## Search
+## Search and command marks
 
-`Search(text)` highlights matches, `SearchNext` and `SearchPrevious` step through them, and `EndSearch` clears them.
+- `Search(text)` highlights matches, `SearchNext` and `SearchPrevious` step through them, and `EndSearch` clears them.
+- When the shell emits OSC 133 shell integration markers, `Options.OnCommandMark` reports prompt start (`A`), input start (`B`), output start (`C`) and command end (`D`) as structured `CommandMark` events with command text and exit status when available.
+- `Terminal.CommandMarks` lists the marks currently in the scrollback and screen; `Terminal.PreviousCommandMark` and `Terminal.NextCommandMark` (and the `PreviousCommandMark` / `NextCommandMark` actions in `Keybinds` or `Ref.Perform`) jump between command prompts in the scrollback.
 
 ## Keys and zoom
 
-`Keybinds` changes shortcuts. By default `mod+=` and `mod+-` zoom and `mod+0` resets.
+`Keybinds` changes shortcuts. By default `mod+=` and `mod+-` zoom and `mod+0` resets. Set `OptionAsMeta: true` on `View` to send Meta/ESC-prefixed keystrokes for Option-modified keys on macOS instead of typing composed or accented characters (the default when false).
 
 While the terminal input has focus, its bindings win over ordinary app shortcuts, even if the app rebinds them later. For example, Control+D still reaches the shell on Linux. To keep a shortcut for the app, bind it in the app and list it in `PassKeys` on either the base or styled terminal. Entries are single strokes, use the same aliases as `OnKey`, and take precedence over `Keybinds`.
 
@@ -66,5 +69,5 @@ view := terminal.View{
 
 ## Links and the clipboard
 
-- Command-click (Control-click on Windows and Linux) opens URLs and local file paths.
+- Command-click (Control-click on Windows and Linux) opens URLs and local file paths. Set `NoLinkHighlight: true` on `View` to turn off the hover underline on OSC 8 hyperlinks, detected URLs and local paths without disabling modifier-click activation.
 - Programs cannot read or write the clipboard unless `AllowClipboardRead` and `AllowClipboardWrite` allow it.

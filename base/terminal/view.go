@@ -60,6 +60,18 @@ type View struct {
 	Transparent bool
 	// HideIndicator hides the scroll bar; the scrollback still scrolls.
 	HideIndicator bool
+	// NoLinkHighlight disables the hover underline on OSC 8 hyperlinks,
+	// detected URLs, and local paths. Modifier-click link activation remains
+	// independent.
+	NoLinkHighlight bool
+	// OptionAsMeta makes Option-modified character keys send Meta/ESC-prefixed
+	// sequences on Apple platforms instead of typing composed or accented
+	// characters. False preserves the default macOS text-input behavior.
+	OptionAsMeta bool
+	// Cols and Rows, when positive, override the grid size derived from the
+	// view's pixel bounds and apply to the backing PTY. Either axis may be set
+	// independently; zero sizes that axis automatically to fit the view.
+	Cols, Rows int
 	// Keybinds override the terminal's defaults while its input is focused. They use core's key names and Ghostty's actions; later entries win.
 	Keybinds []Keybind
 	// PassKeys lists single shortcuts the terminal leaves to the app. It skips
@@ -127,6 +139,7 @@ func (p View) Render(cx *core.Scope) core.Node {
 		selected: core.NewSignal(cx, false), ctrlOn: core.NewSignal(cx, false), altOn: core.NewSignal(cx, false),
 		linkOn:   core.NewSignal(cx, false),
 		fontSize: core.NewSignal(cx, configuredFontSize(p.Font)),
+		gridSize: core.NewSignal(cx, [2]int{clampGridDim(p.Cols), clampGridDim(p.Rows)}),
 		bounds:   core.NewSignal(cx, core.Bounds{}), rootRef: &core.Ref{}}
 	v.cursorBlink()
 	if p.Ref != nil {
@@ -228,6 +241,7 @@ type view struct {
 	cursor          *core.Signal[vt.Cursor]
 	cursorAlpha     *core.AnimatedValue
 	fontSize        *core.Signal[core.Points]
+	gridSize        *core.Signal[[2]int]
 	// content is the scroll layer's height, caret the sink's place.
 	content            *core.Signal[core.Points]
 	caret              *core.Signal[core.Point]
@@ -306,7 +320,17 @@ func (v *view) theme(dark bool) *Theme {
 	return defaultTheme(false)
 }
 
-// layout sizes the grid for the canvas's size.
+// clampGridDim clamps an explicit grid dimension to libghostty-vt's uint16
+// range, returning 0 for automatic sizing when n <= 0.
+func clampGridDim(n int) int {
+	if n <= 0 {
+		return 0
+	}
+	return min(n, 0xFFFF)
+}
+
+// layout sizes the grid for the canvas's size, applying any explicit Cols/Rows
+// override.
 func (v *view) layout(d *core.Drawing, size core.Size) {
 	f := v.font(false, false)
 	m := d.TextMetrics("M", f)
@@ -318,6 +342,14 @@ func (v *view) layout(d *core.Drawing, size core.Size) {
 	}
 	v.cols = max(int((float32(size.Width)-2*v.padX)/v.cellW), 1)
 	v.rows = max(int((float32(size.Height)-2*v.padY)/v.cellH), 1)
+	if explicit := v.gridSize.Get(); explicit != ([2]int{}) {
+		if explicit[0] > 0 {
+			v.cols = explicit[0]
+		}
+		if explicit[1] > 0 {
+			v.rows = explicit[1]
+		}
+	}
 }
 
 // draw draws the terminal's screen as the render state has it.
@@ -671,7 +703,7 @@ func (f *frame) paint(size core.Size) {
 					ul = st.ul
 				}
 				addDeco(x, x+w, st.underline, ul)
-			} else if linked && x >= linkA && x <= linkB {
+			} else if !v.p.NoLinkHighlight && linked && x >= linkA && x <= linkB {
 				ul := st.fg
 				if !v.armed {
 					ul = ul.Faded(0.5)
@@ -893,10 +925,10 @@ func (v *view) typed(text string) {
 			if latched != "" {
 				// Control or Alt from the key bar: the key with them.
 				_, _, m := parseKey(latched + "a")
-				v.send(vt.KeyEvent{Action: vt.KeyPress, Key: k, Mods: mods | m, Text: text, Unshifted: unshifted})
+				v.send(vt.KeyEvent{Action: vt.KeyPress, Key: k, Mods: mods | m, Text: text, Unshifted: unshifted}, true)
 				return
 			}
-			v.send(vt.KeyEvent{Action: vt.KeyPress, Key: k, Mods: mods, Consumed: mods, Text: text, Unshifted: unshifted})
+			v.send(vt.KeyEvent{Action: vt.KeyPress, Key: k, Mods: mods, Consumed: mods, Text: text, Unshifted: unshifted}, false)
 			return
 		}
 	}
@@ -911,6 +943,12 @@ func (v *view) typed(text string) {
 	t.redraw()
 }
 
+// optionAsAlt reports whether Alt/Option-modified text keys should encode as
+// Meta/ESC-prefixed sequences.
+func (v *view) optionAsAlt() bool {
+	return !core.Untracked(v.cx, v.cx.Env().AppleKeys) || v.p.OptionAsMeta
+}
+
 // key sends a bound key, as core names it.
 func (v *view) key(name string) {
 	k, r, mods := parseKey(name)
@@ -918,15 +956,19 @@ func (v *view) key(name string) {
 	if r > ' ' || r == ' ' {
 		text = string(r)
 		if mods&vt.ModShift != 0 {
-			text = strings.ToUpper(text)
+			if sr, ok := shiftRune(r); ok {
+				text = string(sr)
+			} else {
+				text = strings.ToUpper(text)
+			}
 		}
 	}
-	v.send(vt.KeyEvent{Action: vt.KeyPress, Key: k, Mods: mods, Text: text, Unshifted: r})
+	v.send(vt.KeyEvent{Action: vt.KeyPress, Key: k, Mods: mods, Text: text, Unshifted: r}, v.optionAsAlt())
 }
 
 // send encodes a key as the terminal's modes ask and sends it, scrolling
 // to the bottom and clearing the selection as Ghostty does.
-func (v *view) send(k vt.KeyEvent) {
+func (v *view) send(k vt.KeyEvent, optionAsAlt bool) {
 	t := v.t
 	if t == nil {
 		return
@@ -943,7 +985,7 @@ func (v *view) send(k vt.KeyEvent) {
 			return
 		}
 	}
-	v.keys.Sync(t.term, false)
+	v.keys.Sync(t.term, optionAsAlt)
 	if b := v.keys.Encode(k); len(b) > 0 {
 		t.in.push(append([]byte(nil), b...))
 		t.term.ScrollToBottom()
@@ -1010,9 +1052,11 @@ func (v *view) bindKeys(cx *core.Scope) {
 	for _, k := range textKeys {
 		sendKey("ctrl+" + k)
 		sendKey("ctrl+shift+" + k)
-		if !apple {
+		if !apple || v.p.OptionAsMeta {
 			sendKey("alt+" + k)
 			sendKey("alt+shift+" + k)
+			sendKey("ctrl+alt+" + k)
+			sendKey("ctrl+alt+shift+" + k)
 		}
 	}
 	scroll := func(name string, rows func() int) {
@@ -1203,11 +1247,14 @@ func (v *view) opensLinks(held core.Modifiers) bool {
 // t.mu is held and the terminal is running while the mouse hovers.
 func (v *view) findLink() bool {
 	var l link
-	if v.hovered {
+	if v.hovered && (!v.p.NoLinkHighlight || v.armed) {
 		l = v.t.linkAt(v.hover[0], v.hover[1])
 	}
 	if on := l.url != "" && v.armed; on != v.linkOn.GetUntracked() {
 		v.cx.Post(func() { v.linkOn.Set(on) })
+	}
+	if v.p.NoLinkHighlight {
+		l = link{}
 	}
 	if l.same(v.link) {
 		return false

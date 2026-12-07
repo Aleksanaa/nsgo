@@ -103,6 +103,40 @@ type Effects struct {
 	// 0 to remove it, 1 to set it to progress (0 to 100), 2 for an error,
 	// 3 for indeterminate progress and 4 paused.
 	Progress func(state, progress int)
+	// SemanticPrompt reports OSC 133 prompt and command boundaries.
+	SemanticPrompt func(SemanticPrompt)
+}
+
+// SemanticPromptKind identifies an OSC 133 shell integration boundary
+// (GhosttySemanticPromptKind).
+type SemanticPromptKind int32
+
+const (
+	SemanticPromptStart SemanticPromptKind = 1
+	SemanticInputStart  SemanticPromptKind = 2
+	SemanticOutputStart SemanticPromptKind = 3
+	SemanticCommandEnd  SemanticPromptKind = 4
+)
+
+// SemanticPromptPromptKind identifies the kind of prompt in OSC 133;A
+// (GhosttySemanticPromptPromptKind).
+type SemanticPromptPromptKind int32
+
+const (
+	SemanticPromptPrimary      SemanticPromptPromptKind = 0
+	SemanticPromptRight        SemanticPromptPromptKind = 1
+	SemanticPromptContinuation SemanticPromptPromptKind = 2
+	SemanticPromptSecondary    SemanticPromptPromptKind = 3
+)
+
+// SemanticPrompt is a shell integration boundary reported by OSC 133.
+type SemanticPrompt struct {
+	Kind        SemanticPromptKind
+	PromptKind  SemanticPromptPromptKind
+	HasExitCode bool
+	ExitCode    int
+	Command     string
+	Error       string
 }
 
 // terminals finds the terminal of a callback by its userdata.
@@ -521,7 +555,17 @@ const (
 // Row returns how row y of the viewport belongs to a shell's prompt, and
 // whether it soft-wraps into the next.
 func (t *Terminal) Row(y int) (prompt RowPrompt, wrap bool) {
-	ref, found := t.CellAt(0, y)
+	return t.rowInfo(y, t.CellAt)
+}
+
+// ScreenRowInfo returns how row y of the screen and its scrollback belongs to
+// a shell's prompt, and whether it soft-wraps into the next.
+func (t *Terminal) ScreenRowInfo(y int) (prompt RowPrompt, wrap bool) {
+	return t.rowInfo(y, t.ScreenCellAt)
+}
+
+func (t *Terminal) rowInfo(y int, cellAt func(x, y int) (GridRef, bool)) (prompt RowPrompt, wrap bool) {
+	ref, found := cellAt(0, y)
 	if !found {
 		return NoPrompt, false
 	}
@@ -538,14 +582,8 @@ func (t *Terminal) Row(y int) (prompt RowPrompt, wrap bool) {
 // ScreenRowWraps reports whether row y of the screen and its scrollback
 // soft-wraps into the next.
 func (t *Terminal) ScreenRowWraps(y int) bool {
-	ref, found := t.ScreenCellAt(0, y)
-	if !found {
-		return false
-	}
-	var row uint64
-	var wrap bool
-	return ok(call(fnGridRefRow, uintptr(unsafe.Pointer(&ref)), uintptr(unsafe.Pointer(&row)))) &&
-		ok(call(fnRowData, uintptr(row), rowDataWrap, uintptr(unsafe.Pointer(&wrap)))) && wrap
+	_, wrap := t.ScreenRowInfo(y)
+	return wrap
 }
 
 // CellWide reports whether ref holds a character or a wide-character spacer.
@@ -735,7 +773,19 @@ var (
 func makeCallbacks() {
 	cbSemanticPrompt = newCallback("viii", func(_, id, req uintptr) uintptr {
 		if t := terminalOf(id); t != nil && req != 0 {
-			t.promptInput = foreignValue[semanticPrompt](req).kind == 2
+			sp := foreignValue[semanticPrompt](req)
+			kind := SemanticPromptKind(sp.kind)
+			t.promptInput = kind == SemanticInputStart
+			if t.effects.SemanticPrompt != nil {
+				t.effects.SemanticPrompt(SemanticPrompt{
+					Kind:        kind,
+					PromptKind:  SemanticPromptPromptKind(sp.promptKind),
+					HasExitCode: sp.hasExitCode,
+					ExitCode:    int(sp.exitCode),
+					Command:     goString(sp.command.ptr, sp.command.len),
+					Error:       goString(sp.error.ptr, sp.error.len),
+				})
+			}
 		}
 		return 0
 	})

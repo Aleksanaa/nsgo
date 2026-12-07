@@ -1,8 +1,10 @@
 package terminal
 
 import (
+	"fmt"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -350,4 +352,130 @@ func TestViewFollowsAgainAtTheEnd(t *testing.T) {
 	if !atBottom() {
 		t.Error("the viewport stopped following at the end")
 	}
+}
+
+type resizingConn struct {
+	*recordingConn
+	mu    sync.Mutex
+	sizes [][2]int
+}
+
+func (c *resizingConn) Resize(cols, rows int) error {
+	c.mu.Lock()
+	c.sizes = append(c.sizes, [2]int{cols, rows})
+	c.mu.Unlock()
+	return nil
+}
+
+func (c *resizingConn) lastSize() ([2]int, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.sizes) == 0 {
+		return [2]int{}, false
+	}
+	return c.sizes[len(c.sizes)-1], true
+}
+
+func TestExplicitGridSizeOnMountedView(t *testing.T) {
+	conn := &resizingConn{recordingConn: newRecordingConn()}
+	term := protocolTerminal(t, Options{Conn: conn})
+	ref := &Ref{}
+	var mu sync.Mutex
+	var reported [2]int
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return View{
+			Terminal: term, Ref: ref, TestID: "terminal",
+			Cols: 96, Rows: 28,
+			OnSizeChange: func(cols, rows int) {
+				mu.Lock()
+				reported = [2]int{cols, rows}
+				mu.Unlock()
+			},
+			Style: core.Style{Width: core.Pct(100), Height: core.Pct(100)},
+		}
+	}, nsgotest.Size(320, 200))
+
+	app.WaitUntil(5*time.Second, func() bool {
+		c, r := term.Size()
+		last, ok := conn.lastSize()
+		return c == 96 && r == 28 && ok && last == [2]int{96, 28}
+	})
+	mu.Lock()
+	gotReported := reported
+	mu.Unlock()
+	if gotReported != [2]int{96, 28} {
+		t.Fatalf("OnSizeChange = %v, want [96 28]", gotReported)
+	}
+
+	// Resizing the window keeps the explicit grid size intact.
+	app.Resize(520, 320)
+	app.Settle()
+	if c, r := term.Size(); c != 96 || r != 28 {
+		t.Fatalf("after window resize: size = %d×%d, want 96×28", c, r)
+	}
+
+	// Ref.SetGridSize updates both the mounted view and backing connection.
+	app.Post(func() { ref.SetGridSize(64, 18) })
+	app.WaitUntil(5*time.Second, func() bool {
+		c, r := term.Size()
+		last, ok := conn.lastSize()
+		return c == 64 && r == 18 && ok && last == [2]int{64, 18}
+	})
+
+	// Partial override fixes columns while rows follow the view height automatically.
+	app.Post(func() { ref.SetGridSize(72, 0) })
+	app.WaitUntil(5*time.Second, func() bool {
+		c, r := term.Size()
+		return c == 72 && r > 0 && r != 18
+	})
+	_, autoRows := term.Size()
+
+	// Returning to (0, 0) restores automatic sizing on both axes.
+	app.Post(func() { ref.SetGridSize(0, 0) })
+	app.WaitUntil(5*time.Second, func() bool {
+		c, r := term.Size()
+		last, ok := conn.lastSize()
+		return c != 72 && c > 0 && r == autoRows && ok && last == [2]int{c, r}
+	})
+}
+
+func TestExplicitPTYGridSize(t *testing.T) {
+	term := newTerminal(t, Options{Command: []string{"/bin/sh"}, Env: []string{"PS1=$ "}})
+	ref := &Ref{}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return View{
+			Terminal: term, Ref: ref, Label: "Terminal", AutoFocus: true,
+			Cols: 73, Rows: 19,
+			Style: core.Style{Width: core.Pct(100), Height: core.Pct(100)},
+		}
+	}, nsgotest.Size(640, 400))
+	app.WaitUntil(5*time.Second, func() bool { return strings.Contains(term.Text(), "$") })
+
+	// Verify the backing PTY started at the explicit size (73 cols × 19 rows).
+	app.Type("label:Terminal", `echo "S1:$(stty size)"`)
+	app.Key("enter")
+	app.WaitUntil(5*time.Second, func() bool { return strings.Contains(term.Text(), "S1:19 73") })
+
+	// Window resize must not overwrite the backing PTY's explicit size.
+	app.Resize(360, 220)
+	app.Settle()
+	app.Type("label:Terminal", `echo "S2:$(stty size)"`)
+	app.Key("enter")
+	app.WaitUntil(5*time.Second, func() bool { return strings.Contains(term.Text(), "S2:19 73") })
+
+	// Updating explicit dimensions resizes the backing PTY.
+	app.Post(func() { ref.SetGridSize(91, 27) })
+	app.WaitUntil(5*time.Second, func() bool { c, r := term.Size(); return c == 91 && r == 27 })
+	app.Type("label:Terminal", `echo "S3:$(stty size)"`)
+	app.Key("enter")
+	app.WaitUntil(5*time.Second, func() bool { return strings.Contains(term.Text(), "S3:27 91") })
+
+	// Clearing explicit dimensions returns the backing PTY to automatic view sizing.
+	app.Post(func() { ref.SetGridSize(0, 0) })
+	app.WaitUntil(5*time.Second, func() bool { c, r := term.Size(); return c != 91 && r != 27 })
+	autoC, autoR := term.Size()
+	wantAuto := fmt.Sprintf("S4:%d %d", autoR, autoC)
+	app.Type("label:Terminal", `echo "S4:$(stty size)"`)
+	app.Key("enter")
+	app.WaitUntil(5*time.Second, func() bool { return strings.Contains(term.Text(), wantAuto) })
 }

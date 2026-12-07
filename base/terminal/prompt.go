@@ -2,10 +2,340 @@ package terminal
 
 import (
 	"bytes"
+	"strings"
 
 	"github.com/nsgo-dev/nsgo/base/terminal/internal/vt"
 	"github.com/nsgo-dev/nsgo/core"
 )
+
+// CommandMarkKind identifies an OSC 133 shell integration boundary.
+type CommandMarkKind uint8
+
+const (
+	// CommandPromptStart marks the start of a shell prompt (OSC 133;A).
+	CommandPromptStart CommandMarkKind = iota + 1
+	// CommandInputStart marks the start of command input after the prompt (OSC 133;B).
+	CommandInputStart
+	// CommandOutputStart marks the start of command execution and output (OSC 133;C).
+	CommandOutputStart
+	// CommandEnd marks the end of a command, with its exit status when reported (OSC 133;D).
+	CommandEnd
+)
+
+// CommandMark is an OSC 133 prompt or command boundary reported by the shell.
+type CommandMark struct {
+	// Kind is the OSC 133 boundary (prompt start, input start, output start, or command end).
+	Kind CommandMarkKind
+	// Command is the command text when available: from OSC 133;C's cmdline
+	// parameter or captured from the marked input cells between B and C.
+	// Populated on CommandOutputStart and carried to CommandEnd.
+	Command string
+	// ExitCode is the command's exit status from OSC 133;D when HasExitCode is true.
+	ExitCode    int
+	HasExitCode bool
+	// Row is the 0-based row in the screen and scrollback where the mark sits.
+	Row int
+}
+
+// trackedMark pairs a CommandMark with whether it represents a primary prompt.
+// Non-primary OSC 133;A variants (such as k=r) that libghostty-vt places on a
+// PromptStart row keep trackedMark aligned 1-to-1 with libghostty-vt's rows
+// without appearing as separate commands.
+type trackedMark struct {
+	mark    CommandMark
+	primary bool
+}
+
+// commandTracker tracks OSC 133 command marks for a Terminal; guarded by Terminal.mu.
+type commandTracker struct {
+	marks     []trackedMark
+	active    int
+	hasActive bool
+	inputRow  int
+	hasInput  bool
+	hasAux    bool
+}
+
+// handleSemanticPrompt records an OSC 133 boundary during vt.Terminal.Write; Terminal.mu is held.
+func (t *Terminal) handleSemanticPrompt(sp vt.SemanticPrompt) {
+	if t.term == nil || t.term.AltScreen() {
+		return
+	}
+	_, y := t.term.Cursor()
+	row := t.term.ScrollbackRows() + y
+	tr := &t.marks
+	switch sp.Kind {
+	case vt.SemanticPromptStart:
+		if sp.PromptKind != vt.SemanticPromptPrimary {
+			if p, _ := t.term.ScreenRowInfo(row); p == vt.PromptStart {
+				if n := len(tr.marks); n == 0 || tr.marks[n-1].mark.Row != row {
+					tr.marks = append(tr.marks, trackedMark{mark: CommandMark{Row: row}, primary: false})
+					tr.hasAux = true
+				}
+			}
+			return
+		}
+		mark := CommandMark{Kind: CommandPromptStart, Row: row}
+		if n := len(tr.marks); n > 0 && tr.marks[n-1].mark.Row == row && tr.marks[n-1].primary && tr.marks[n-1].mark.Kind == CommandPromptStart {
+			tr.marks[n-1].mark = mark
+		} else {
+			tr.marks = append(tr.marks, trackedMark{mark: mark, primary: true})
+		}
+		tr.active = len(tr.marks) - 1
+		tr.hasActive = true
+		tr.hasInput = false
+		if len(tr.marks) > 1024 {
+			t.syncMarks()
+		}
+		t.events.marks = append(t.events.marks, mark)
+	case vt.SemanticInputStart:
+		if !tr.hasInput {
+			tr.inputRow = row
+			tr.hasInput = true
+		}
+		if tr.hasActive && tr.active < len(tr.marks) {
+			tr.marks[tr.active].mark.Kind = CommandInputStart
+		}
+		t.events.marks = append(t.events.marks, CommandMark{Kind: CommandInputStart, Row: row})
+	case vt.SemanticOutputStart:
+		cmd := sp.Command
+		if cmd == "" && tr.hasInput {
+			start := tr.inputRow
+			if tr.hasActive && tr.active < len(tr.marks) && tr.marks[tr.active].mark.Row < start {
+				start = tr.marks[tr.active].mark.Row
+			}
+			cmd = t.extractCommandInput(start, row)
+		}
+		tr.hasInput = false
+		if tr.hasActive && tr.active < len(tr.marks) {
+			tr.marks[tr.active].mark.Kind = CommandOutputStart
+			tr.marks[tr.active].mark.Command = cmd
+		}
+		t.events.marks = append(t.events.marks, CommandMark{Kind: CommandOutputStart, Command: cmd, Row: row})
+	case vt.SemanticCommandEnd:
+		cmd := sp.Command
+		if cmd == "" && tr.hasActive && tr.active < len(tr.marks) {
+			cmd = tr.marks[tr.active].mark.Command
+		}
+		tr.hasInput = false
+		if tr.hasActive && tr.active < len(tr.marks) {
+			tr.marks[tr.active].mark.Kind = CommandEnd
+			tr.marks[tr.active].mark.Command = cmd
+			tr.marks[tr.active].mark.ExitCode = sp.ExitCode
+			tr.marks[tr.active].mark.HasExitCode = sp.HasExitCode
+		}
+		t.events.marks = append(t.events.marks, CommandMark{
+			Kind:        CommandEnd,
+			Command:     cmd,
+			ExitCode:    sp.ExitCode,
+			HasExitCode: sp.HasExitCode,
+			Row:         row,
+		})
+	}
+}
+
+// extractCommandInput reads cells marked as OSC 133 input across startRow..endRow,
+// joining soft-wrapped rows and keeping explicit newlines; Terminal.mu is held.
+func (t *Terminal) extractCommandInput(startRow, endRow int) string {
+	if t.term == nil {
+		return ""
+	}
+	_, rows := t.term.Size()
+	total := t.term.ScrollbackRows() + rows
+	if total == 0 {
+		return ""
+	}
+	endRow = min(max(endRow, 0), total-1)
+	if startRow < 0 || startRow > endRow {
+		startRow = endRow
+		for startRow > 0 && endRow-startRow < 64 {
+			if p, _ := t.term.ScreenRowInfo(startRow); p == vt.PromptStart {
+				break
+			}
+			startRow--
+		}
+	}
+	var b strings.Builder
+	var line strings.Builder
+	prevWrap := false
+	wroteAny := false
+	for y := startRow; y <= endRow; y++ {
+		_, wrap := t.term.ScreenRowInfo(y)
+		text, cols := t.term.ScreenRowText(y)
+		line.Reset()
+		lastCol := -1
+		lastInput := false
+		for i, r := range text {
+			col := cols[i]
+			if col != lastCol {
+				lastCol = col
+				ref, ok := t.term.ScreenCellAt(col, y)
+				lastInput = ok && t.term.CellIsInput(ref)
+			}
+			if lastInput {
+				line.WriteRune(r)
+			}
+		}
+		s := line.String()
+		if !wrap {
+			s = strings.TrimRight(s, " ")
+		}
+		if s != "" {
+			if wroteAny && !prevWrap {
+				b.WriteByte('\n')
+			}
+			b.WriteString(s)
+			wroteAny = true
+		}
+		prevWrap = wrap
+	}
+	return strings.TrimRight(b.String(), " \n")
+}
+
+// promptRows returns the 0-based screen+scrollback row indices of all rows marked
+// PromptStart by libghostty-vt; Terminal.mu is held.
+func (t *Terminal) promptRows() []int {
+	if t.term == nil || t.term.AltScreen() {
+		return nil
+	}
+	_, rows := t.term.Size()
+	total := t.term.ScrollbackRows() + rows
+	var out []int
+	for y := range total {
+		if p, _ := t.term.ScreenRowInfo(y); p == vt.PromptStart {
+			out = append(out, y)
+		}
+	}
+	return out
+}
+
+// syncMarks reconciles tracked marks against libghostty-vt's live PromptStart rows
+// after reflow, scrollback eviction or clears; Terminal.mu is held.
+func (t *Terminal) syncMarks() []CommandMark {
+	if t.term == nil || t.term.AltScreen() {
+		return nil
+	}
+	rows := t.promptRows()
+	tr := &t.marks
+	if len(rows) == 0 {
+		tr.marks = nil
+		tr.active = 0
+		tr.hasActive = false
+		tr.hasAux = false
+		return nil
+	}
+	if len(tr.marks) > len(rows) {
+		drop := len(tr.marks) - len(rows)
+		tr.marks = append([]trackedMark(nil), tr.marks[drop:]...)
+		if tr.hasActive {
+			if tr.active < drop {
+				tr.hasActive = false
+				tr.active = 0
+			} else {
+				tr.active -= drop
+			}
+		}
+	}
+	out := make([]CommandMark, 0, len(rows))
+	offset := len(rows) - len(tr.marks)
+	for i := range offset {
+		out = append(out, CommandMark{Kind: CommandPromptStart, Row: rows[i]})
+	}
+	hasAux := false
+	for i := range tr.marks {
+		tr.marks[i].mark.Row = rows[offset+i]
+		if tr.marks[i].primary {
+			out = append(out, tr.marks[i].mark)
+		} else {
+			hasAux = true
+		}
+	}
+	tr.hasAux = hasAux
+	return out
+}
+
+// CommandMarks returns the OSC 133 command marks currently present in the scrollback
+// and screen, oldest first, with their live row positions, command text and exit
+// status when available. It returns nil while the alternate screen is active.
+func (t *Terminal) CommandMarks() []CommandMark {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.syncMarks()
+}
+
+// PreviousCommandMark scrolls the viewport up to the previous OSC 133 command
+// prompt mark in the scrollback. It reports whether the viewport moved.
+func (t *Terminal) PreviousCommandMark() bool {
+	return t.jumpCommandMark(-1)
+}
+
+// NextCommandMark scrolls the viewport down to the next OSC 133 command
+// prompt mark in the scrollback. It reports whether the viewport moved.
+func (t *Terminal) NextCommandMark() bool {
+	return t.jumpCommandMark(1)
+}
+
+func (t *Terminal) jumpCommandMark(dir int) bool {
+	t.mu.Lock()
+	if t.term == nil || t.term.AltScreen() {
+		t.mu.Unlock()
+		return false
+	}
+	sb := t.term.Scrollbar()
+	total := int(sb.Total)
+	offset := int(sb.Offset)
+	maxOffset := max(total-int(sb.Len), 0)
+	moved := false
+	if t.marks.hasAux {
+		marks := t.syncMarks()
+		if dir < 0 {
+			for i := len(marks) - 1; i >= 0; i-- {
+				if marks[i].Row < offset {
+					t.term.ScrollToRow(marks[i].Row)
+					moved = true
+					break
+				}
+			}
+		} else if offset < maxOffset {
+			for _, m := range marks {
+				if m.Row > offset {
+					if m.Row >= maxOffset {
+						t.term.ScrollToBottom()
+					} else {
+						t.term.ScrollToRow(m.Row)
+					}
+					moved = true
+					break
+				}
+			}
+		}
+	} else if dir < 0 {
+		for y := min(offset-1, total-1); y >= 0; y-- {
+			if p, _ := t.term.ScreenRowInfo(y); p == vt.PromptStart {
+				t.term.ScrollToRow(y)
+				moved = true
+				break
+			}
+		}
+	} else if offset < maxOffset {
+		for y := offset + 1; y < total; y++ {
+			if p, _ := t.term.ScreenRowInfo(y); p == vt.PromptStart {
+				if y >= maxOffset {
+					t.term.ScrollToBottom()
+				} else {
+					t.term.ScrollToRow(y)
+				}
+				moved = true
+				break
+			}
+		}
+	}
+	t.mu.Unlock()
+	if moved {
+		t.redraw()
+	}
+	return moved
+}
 
 // promptDistance counts editable graphemes in the current logical input line, ignoring prompt prefixes and the spacer cells of wide characters. The cursor may sit just after its last printed input cell. Terminal.mu is held.
 func (t *Terminal) promptDistance(col, row int) (int, bool) {
