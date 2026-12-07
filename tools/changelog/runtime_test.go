@@ -261,6 +261,7 @@ func TestRuntimeNeverBuiltIsStale(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git unavailable")
 	}
+	isolateGit(t)
 	root := t.TempDir()
 	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "empty"}} {
 		cmd := exec.Command("git", args...)
@@ -375,4 +376,25 @@ func TestReleaseWithoutGH(t *testing.T) {
 	}
 	assertRuntime(t, root, committedDex, committedJar)
 	assertUnreleased(t, root)
+}
+
+// TestRuntimeCheckoutIgnoresUserGitConfig makes the runtime checkout under a user configuration that ignores the runtime's files, as a global excludes file often does for *.jar: the fixture's Git reads none of it, so the files are committed (#3077).
+func TestRuntimeCheckoutIgnoresUserGitConfig(t *testing.T) {
+	home := t.TempDir()
+	write(t, filepath.Join(home, "ignore"), "*.jar\n*.dex\n")
+	write(t, filepath.Join(home, ".gitconfig"), "[core]\n\texcludesFile = "+filepath.ToSlash(filepath.Join(home, "ignore"))+"\n")
+	write(t, filepath.Join(home, ".config", "git", "ignore"), "*.jar\n*.dex\n")
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, ".gitconfig"))
+	root, _ := runtimeCheckout(t)
+	out, err := git(root, "ls-files", runtimeDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"classes.dex", "classes.jar"} {
+		if !strings.Contains(out, runtimeDir+"/"+name) {
+			t.Errorf("%s is not committed:\n%s", name, out)
+		}
+	}
 }

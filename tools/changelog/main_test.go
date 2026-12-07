@@ -39,9 +39,20 @@ func read(t *testing.T, path string) string {
 	return string(data)
 }
 
-// repo makes a changelog and fragments in a temporary directory, with an nsgo that names no command's release.
+// isolateGit makes the test's git commands, the tool's included, read no system, global or XDG configuration, so a user's excludes file, such as one ignoring *.jar, or other settings cannot change what a fixture commits (#3077).
+func isolateGit(t *testing.T) {
+	t.Helper()
+	empty := t.TempDir()
+	write(t, filepath.Join(empty, "gitconfig"), "")
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(empty, "gitconfig"))
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("XDG_CONFIG_HOME", empty)
+}
+
+// repo makes a changelog and fragments in a temporary directory, with an nsgo that names no command's release, and isolates the test's git commands from the user's configuration.
 func repo(t *testing.T, changelog string, frags map[string]string) string {
 	t.Helper()
+	isolateGit(t)
 	root := t.TempDir()
 	write(t, filepath.Join(root, changelogFile), changelog)
 	write(t, filepath.Join(root, filepath.FromSlash(delegateFile)), "package main\n\nvar commandReleases = map[string]string{}\n")
