@@ -78,6 +78,12 @@ func testCanvasNodeAccessibility(t *testing.T) {
 	if len(v.axNodes) != 4 {
 		t.Fatalf("got %d axNodes, want 4", len(v.axNodes))
 	}
+	// Redrawing with identical nodes must keep the existing elements intact.
+	orig := slices.Clone(v.axNodes)
+	v.setCanvasNodes(slices.Clone(nodes))
+	if !slices.Equal(v.axNodes, orig) {
+		t.Fatalf("unchanged setCanvasNodes rebuilt axNodes: got %v, want %v", v.axNodes, orig)
+	}
 
 	vol := v.axNodes[0]
 	if got := apple.GoString(vol.Send(sel("accessibilityRole"))); got != "AXSlider" {
@@ -150,6 +156,21 @@ func testCanvasNodeAccessibility(t *testing.T) {
 	scrollAct := customActions.Send(sel("objectAtIndex:"), uint(0))
 	if !objc.Send[bool](feed, selCanvasCustomAction, scrollAct) {
 		t.Error("feed scroll custom action returned false")
+	}
+
+	// Changing a node field must rebuild and apply the updated attributes.
+	updated := slices.Clone(nodes)
+	updated[0].Value = 50
+	updated[0].ValueText = "50%"
+	v.setCanvasNodes(updated)
+	if len(v.axNodes) != 4 {
+		t.Fatalf("got %d axNodes after update, want 4", len(v.axNodes))
+	}
+	if got := objc.Send[float64](v.axNodes[0].Send(sel("accessibilityValue")), sel("doubleValue")); got != 50 {
+		t.Errorf("updated slider value = %v, want 50", got)
+	}
+	if got := apple.GoString(v.axNodes[0].Send(sel("accessibilityValueDescription"))); got != "50%" {
+		t.Errorf("updated slider value description = %q, want 50%%", got)
 	}
 
 	// Exercise focusAccessibilityNode (must not crash or fail).
