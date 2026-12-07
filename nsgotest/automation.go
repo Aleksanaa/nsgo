@@ -107,6 +107,7 @@ func newLiveApp(tb testing.TB) *App {
 	a := &App{
 		t:               tb,
 		Clock:           core.NewManualClock(time.Now()),
+		Permissions:     map[core.Permission]core.PermissionStatus{},
 		views:           map[driver.NodeID]*View{},
 		edits:           map[driver.NodeID]uint32{},
 		anim:            driver.NewAnimator(func(driver.Event) {}),

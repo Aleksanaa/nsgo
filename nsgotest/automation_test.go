@@ -321,7 +321,10 @@ func TestAgentFollowsALiveSurface(t *testing.T) {
 	tree := core.NewTree(root, core.ApproxTextEngine{})
 	tree.Resize(driver.Size{Width: 300, Height: 200}, driver.Geometry{})
 	answered := new(int)
-	tree.Mount(fixture(answered))
+	tree.Mount(func(cx *core.Scope) core.Node {
+		cx.PermissionStatus(core.PermissionNotifications, nil)
+		return fixture(answered)(cx)
+	})
 	own := register(g, 0)
 	live := &fakeLive{surface: register(g, 1), tree: tree}
 	testhost.RegisterLive(func(graph int, id uint32) testhost.Surface {
@@ -354,6 +357,11 @@ func TestAgentFollowsALiveSurface(t *testing.T) {
 	result(t, g, automation.Windows, nil, &ws)
 	if len(ws.Windows) != 1 || ws.Windows[0].Title != "Main" || ws.Windows[0].Width != 300 {
 		t.Fatalf("windows %+v", ws)
+	}
+	var snap automation.SnapshotResult
+	result(t, g, automation.Snapshot, automation.SnapshotParams{}, &snap)
+	if !strings.Contains(snap.Text, `"Count: 0"`) {
+		t.Fatalf("snapshot after a startup permission check:\n%s", snap.Text)
 	}
 	var r automation.StepResult
 	result(t, g, automation.Press, automation.PressParams{Selector: "id:add", Snapshot: true}, &r)
