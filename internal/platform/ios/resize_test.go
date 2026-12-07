@@ -33,7 +33,8 @@ func TestResizeRelayoutsTheNativeWindow(t *testing.T) {
 	app.WaitFor("id:corner", 5*time.Second)
 	original, _ := ios.WindowGeometryForTest()
 	defer app.Resize(original.Width, original.Height)
-	for i, want := range []core.Size{{Width: 320, Height: 600}, {Width: 600, Height: 500}, {Width: 375, Height: 640}} {
+	// Every size fits an iPhone SE (2nd generation) screen, 375×667 points: a simulated touch beyond the screen never reaches the window, so a wider window could not be pressed at its corner.
+	for i, want := range []core.Size{{Width: 320, Height: 600}, {Width: 360, Height: 300}, {Width: 375, Height: 640}} {
 		app.Resize(want.Width, want.Height)
 		if got := app.Find("id:root").Frame.Size; got != want {
 			t.Fatalf("resize to %+v laid out root at %+v", want, got)
