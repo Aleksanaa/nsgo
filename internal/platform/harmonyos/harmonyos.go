@@ -303,8 +303,6 @@ type pickedPath struct {
 	Path string `json:"p"`
 }
 
-// pickedFiles answers ItemPickFiles from the host's JSON: the files it
-// copied, or none when the user cancelled.
 // readFolderFile answers a picked folder's synchronous read on the host.
 func (s *surface) readFolderFile(method, uri, name string) string {
 	return s.bridge.Call(method, uri, name).String()
@@ -325,6 +323,8 @@ func (s *surface) pickedFolders(count uint32, data string) {
 	s.dispatch(driver.Event{Kind: driver.EventFiles, Count: count, Data: dirs})
 }
 
+// pickedFiles answers ItemPickFiles from the host's JSON: the files it
+// copied, or none when the user cancelled.
 func (s *surface) pickedFiles(count uint32, data string) {
 	var in []pickedPath
 	if data != "" {
