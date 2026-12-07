@@ -160,7 +160,9 @@ func (t *Tree) place(c, p, at *node) {
 // detach takes n out of its parent's children.
 func (t *Tree) detach(n *node) {
 	if p := n.parent; p != nil {
-		p.children = slices.DeleteFunc(p.children, func(c *node) bool { return c == n })
+		if i := slices.Index(p.children, n); i >= 0 {
+			p.children = slices.Delete(p.children, i, i+1)
+		}
 		n.parent = nil
 		t.childrenChanged(p)
 	}

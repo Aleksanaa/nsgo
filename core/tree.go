@@ -1476,6 +1476,9 @@ func (t *Tree) discard(n *node) {
 // setChildren replaces a region's children with nodes already in it.
 func (t *Tree) setChildren(region *node, children []*node) {
 	old := region.children
+	if slices.Equal(old, children) {
+		return // nothing to lay out or send again
+	}
 	region.children = append(region.children[:0], children...)
 	if len(children) < len(old) {
 		clear(old[len(children):]) // still in the array, which would keep the views dropped
