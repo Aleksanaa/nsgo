@@ -87,6 +87,8 @@ func (p *canvasPlayer) offscreenSurface(off *driver.OffscreenCanvas) *offscreenE
 // RenderDrawing plays a recording into owned premultiplied RGBA pixels using
 // Cairo and Pango without opening a window or GTK display.
 func RenderDrawing(d *driver.Drawing, size driver.Size, scale float64) (*image.RGBA, error) {
+	driver.MaybeEnableCanvasImages((*window)(nil))
+	driver.MaybeEnableCanvasVertices((*window)(nil))
 	if err := openCanvasLibs(); err != nil {
 		return nil, fmt.Errorf("linux: %w", err)
 	}

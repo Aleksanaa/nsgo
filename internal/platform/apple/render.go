@@ -26,9 +26,16 @@ func RenderDrawingAsync(req *driver.RenderDrawingRequest, count uint32, dispatch
 	}()
 }
 
+type renderCanvasEnabler struct{}
+
+func (renderCanvasEnabler) EnableCanvasImages()   { EnableCanvasImages() }
+func (renderCanvasEnabler) EnableCanvasVertices() { EnableCanvasVertices() }
+
 // RenderDrawing plays a recording into owned RGBA pixels without a window.
 // Its synchronous image resolver has no access to the view caches or main queue.
 func RenderDrawing(d *driver.Drawing, size driver.Size, scale float64) (*image.RGBA, error) {
+	driver.MaybeEnableCanvasImages(renderCanvasEnabler{})
+	driver.MaybeEnableCanvasVertices(renderCanvasEnabler{})
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	r := &drawingRenderer{ctx: ctx, images: map[renderImageKey]*loadedImage{}, visiting: map[*driver.OffscreenCanvas]bool{}}
