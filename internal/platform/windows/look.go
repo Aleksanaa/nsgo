@@ -58,10 +58,9 @@ func (w *window) shadowless() bool {
 
 // applyBare has DWM draw a transparent window without a shadow or rounded corners, a shadowless one without its non-client rendering, or a framed one with Windows 11's rounded corners. DWM's own default leaves a composed window square once its title bar is hidden: the backdrop needs WS_EX_NOREDIRECTIONBITMAP, and with that set DWMWCP_DEFAULT no longer rounds, so a framed window asks for the corners.
 //
-// A framed window maximized with its title bar hidden goes without DWM's non-client rendering too, which would draw the system caption buttons over its own; it gets it back as it restores (ncCalcSize), so its resize border stays invisible. Swallowing WM_NCPAINT instead would leave DWM's rendering off for good, the restored window's resize border then showing the backdrop on its left, bottom and right.
+// A framed window maximized with its title bar hidden goes without DWM's non-client rendering too (chrome.bareZoomed), which would draw the system caption buttons over its own; it gets it back as it restores, so its resize border stays invisible. Swallowing WM_NCPAINT instead would leave DWM's rendering off for good, the restored window's resize border then showing the backdrop on its left, bottom and right.
 func (w *window) applyBare() {
 	policy, corners := int32(dwmNCRPUseWindowStyle), int32(dwmCornerRound)
-	w.chrome.bareZoomed = w.zoomed()
 	switch {
 	case w.transparent:
 		policy, corners = dwmNCRPDisabled, dwmCornerDoNotRound
@@ -73,6 +72,15 @@ func (w *window) applyBare() {
 	// Each fails quietly where the system lacks it.
 	dwmSetWindowAttribute.Call(w.hwnd, dwmwaNCRenderingPolicy, uintptr(unsafe.Pointer(&policy)), 4)
 	dwmSetWindowAttribute.Call(w.hwnd, dwmwaWindowCornerPreference, uintptr(unsafe.Pointer(&corners)), 4)
+}
+
+// setBareZoomed has DWM render the window as a maximized one (applyBare), or as a restored one. DWM animates maximizing and restoring only for a window whose non-client rendering is on as the change begins and stays on through it, so its rendering goes off once the window has maximized (wmBareZoomed) and back on before it restores.
+func (w *window) setBareZoomed(zoomed bool) {
+	if w.embedded || zoomed == w.chrome.bareZoomed {
+		return
+	}
+	w.chrome.bareZoomed = zoomed
+	w.applyBare()
 }
 
 // setShadow keeps DWM's shadow around the window, or takes it away where the window draws its own chrome (shadowless), which it does as its title bar hides too.

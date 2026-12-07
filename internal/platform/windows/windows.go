@@ -183,7 +183,9 @@ const (
 	wmFrame               = 0x8000 + 4 // the app waits for a display frame
 	wmSysCommand          = 0x0112
 	scClose               = 0xF060      // SC_CLOSE, in WM_SYSCOMMAND's wParam
+	scRestore             = 0xF120      // SC_RESTORE
 	wmGPU                 = 0x8000 + 10 // off-commit GPUFrame batches are queued
+	wmBareZoomed          = 0x8000 + 11 // the window has begun to maximize
 
 	wsOverlappedWindow = 0x00CF0000
 	wsCaption          = 0x00C00000
@@ -2836,6 +2838,10 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		}
 		return 0
 	}
+	if message == wmSysCommand && wParam&0xfff0 == scRestore {
+		// Double-clicking the title bar, the window menu or a shortcut restores a maximized window.
+		w.restoreZoomed()
+	}
 	if message == wmSysCommand && wParam&0xfff0 == scClose && w.scanner != nil && w.scanner.ownWindow {
 		w.finishScanner(w.scanner, nil, "")
 		return 0
@@ -2952,6 +2958,11 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 	switch message {
 	case wmApply:
 		w.applyBatches()
+		return 0
+	case wmBareZoomed:
+		if w.zoomed() {
+			w.setBareZoomed(true)
+		}
 		return 0
 	case wmRun:
 		w.runTasks()

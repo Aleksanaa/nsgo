@@ -184,7 +184,7 @@ type chrome struct {
 	// constraints are the app's limits on the window.
 	constraints driver.WindowConstraints
 
-	// bareZoomed is whether the window was maximized when applyBare last ran.
+	// bareZoomed is whether DWM renders the window as a maximized one (setBareZoomed).
 	bareZoomed bool
 
 	fullScreen        bool
@@ -545,6 +545,13 @@ func (w *window) minimize() {
 	}
 }
 
+// restoreZoomed readies a maximized window to restore: DWM renders it as a restored window before the change begins, so it animates (setBareZoomed).
+func (w *window) restoreZoomed() {
+	if w.zoomed() {
+		w.setBareZoomed(false)
+	}
+}
+
 func (w *window) toggleMaximize() {
 	if w.chrome.fullScreen {
 		return
@@ -559,6 +566,7 @@ func (w *window) toggleMaximize() {
 		w.cancelPanelFrame()
 		w.showFirst.cancel()
 		w.visible = true
+		w.restoreZoomed()
 		showWindow.Call(w.hwnd, swRestore)
 	} else if !w.chrome.constraints.NoMaximize {
 		w.cancelPanelFrame()
@@ -649,9 +657,12 @@ func (w *window) ncCalcSize(wParam, lParam uintptr) (uintptr, bool) {
 	if wParam == 0 || !w.hidden() {
 		return 0, false
 	}
-	if !w.embedded && w.zoomed() != w.chrome.bareZoomed {
-		// Maximized or restored: DWM's non-client rendering follows.
-		w.applyBare()
+	if zoomed := w.zoomed(); zoomed && !w.chrome.bareZoomed {
+		// Maximizing: DWM's non-client rendering goes off once the change and its animation have begun.
+		postMessageW.Call(w.hwnd, wmBareZoomed, 0, 0)
+	} else if !zoomed && !isIconicWindow(w.hwnd) {
+		// Restored without restoreZoomed, such as by dragging the window off its maximized place.
+		w.setBareZoomed(false)
 	}
 	if w.shadowless() && !w.zoomed() {
 		// The proposed window rectangle is the client area: no non-client frame for DefWindowProc to paint once DWM no longer does.
