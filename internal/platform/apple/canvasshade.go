@@ -9,6 +9,7 @@ import (
 	"math"
 	"strings"
 	"structs"
+	"sync"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -46,7 +47,10 @@ func (p *player) shaded(op *driver.DrawOp) bool {
 	return shadeCanvas != nil && canvasshade.Shades(p.drawing, op) && shadeCanvas(p, op)
 }
 
-var cgContextGetClipBoundingBox func(ctx uintptr) CGRect
+var (
+	cgContextGetClipBoundingBox func(ctx uintptr) CGRect
+	loadClipBoundingBox         sync.Once
+)
 
 // canvasPipeline is a program compiled for canvas passes: its pipeline
 // state, 0 until ready or when it failed, and where its lanes lie.
@@ -58,28 +62,51 @@ type canvasPipeline struct {
 	size     int
 	textures int
 	waiting  map[any]func()
+	// compiled is closed once state and ready are set.
+	compiled chan struct{}
 }
 
-var canvasPipelines = map[*driver.ShaderProgram]*canvasPipeline{}
+// canvasPipelines holds each program's pipeline. canvasPipelinesMu guards it and its pipelines' state, ready and waiting: a windowless render (RenderDrawing) shades on its caller's goroutine while views shade on the main thread.
+var (
+	canvasPipelines   = map[*driver.ShaderProgram]*canvasPipeline{}
+	canvasPipelinesMu sync.Mutex
+)
+
+// canvasPipeline returns prog's pipeline once it has compiled, or nil while it compiles, after which a view's canvas draws again. A windowless render has no redraw to come back with, so it waits for the compile.
+func (p *player) canvasPipeline(prog *driver.ShaderProgram) *canvasPipeline {
+	canvasPipelinesMu.Lock()
+	pipe := canvasPipelines[prog]
+	if pipe == nil {
+		pipe = compileCanvasMetal(prog)
+		canvasPipelines[prog] = pipe
+	}
+	if pipe.ready {
+		canvasPipelinesMu.Unlock()
+		return pipe
+	}
+	if p.host.image == nil {
+		if p.host.Redraw != nil {
+			pipe.waiting[p.host.Owner] = p.host.Redraw
+		}
+		canvasPipelinesMu.Unlock()
+		return nil
+	}
+	canvasPipelinesMu.Unlock()
+	<-pipe.compiled
+	return pipe
+}
 
 func (p *player) shade(op *driver.DrawOp) bool {
 	if !loadMetal() {
 		return false
 	}
-	if cgContextGetClipBoundingBox == nil {
+	loadClipBoundingBox.Do(func() {
 		cg := load("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
 		purego.RegisterLibFunc(&cgContextGetClipBoundingBox, cg, "CGContextGetClipBoundingBox")
-	}
+	})
 	sh := driver.PaintShader(op.Shader)
-	pipe := canvasPipelines[sh.Program]
+	pipe := p.canvasPipeline(sh.Program)
 	if pipe == nil {
-		pipe = compileCanvasMetal(sh.Program)
-		canvasPipelines[sh.Program] = pipe
-	}
-	if !pipe.ready {
-		if p.host.Redraw != nil {
-			pipe.waiting[p.host.Owner] = p.host.Redraw
-		}
 		p.waited = true
 		return true
 	}
@@ -309,7 +336,7 @@ fragment float4 nsgoCanvasFragment(NsgoCanvasOut in [[stage_in]], constant Unifo
 // a goroutine, drawing again the canvases waiting for it once it is
 // ready.
 func compileCanvasMetal(prog *driver.ShaderProgram) *canvasPipeline {
-	p := &canvasPipeline{waiting: map[any]func(){}}
+	p := &canvasPipeline{waiting: map[any]func(){}, compiled: make(chan struct{})}
 	ir := prog.IR
 	p.offsets, p.size = msl.UniformLanes(ir)
 	p.size = max(p.size, 16)
@@ -327,14 +354,19 @@ func compileCanvasMetal(prog *driver.ShaderProgram) *canvasPipeline {
 		if err != "" {
 			log.Printf("nsgo: canvas shader: Metal: %s", err)
 		}
-		OnMain(func() {
-			p.state, p.ready = state, true
-			waiting := p.waiting
-			p.waiting = nil
-			for _, fn := range waiting {
-				fn()
-			}
-		})
+		canvasPipelinesMu.Lock()
+		p.state, p.ready = state, true
+		waiting := p.waiting
+		p.waiting = nil
+		close(p.compiled)
+		canvasPipelinesMu.Unlock()
+		if len(waiting) > 0 {
+			OnMain(func() {
+				for _, fn := range waiting {
+					fn()
+				}
+			})
+		}
 	})
 	return p
 }

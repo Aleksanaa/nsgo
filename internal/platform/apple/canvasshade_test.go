@@ -30,13 +30,16 @@ func shadingPrograms(t testing.TB) (sdf, solid, uv *driver.ShaderProgram) {
 		canvasPipelines[p] = compileCanvasMetal(p)
 		progs = append(progs, p)
 	}
-	deadline := time.Now().Add(10 * time.Second)
+	timeout := time.After(10 * time.Second)
 	for _, p := range progs {
-		for !canvasPipelines[p].ready && time.Now().Before(deadline) {
-			runMain()
-			time.Sleep(time.Millisecond)
+		select {
+		case <-canvasPipelines[p].compiled:
+		case <-timeout:
 		}
-		if canvasPipelines[p].state == 0 {
+		canvasPipelinesMu.Lock()
+		state := canvasPipelines[p].state
+		canvasPipelinesMu.Unlock()
+		if state == 0 {
 			t.Fatal("a canvas pipeline did not compile")
 		}
 	}
