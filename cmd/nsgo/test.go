@@ -24,7 +24,8 @@ import (
 // testOptions are nsgo test's flags.
 type testOptions struct {
 	run         string        // the tests to run, as go test's -run
-	timeout     time.Duration // per-test target timeout; zero means none
+	timeout     time.Duration // per-package headless or per-test target timeout; zero means none
+	timeoutSet  bool          // only pass an explicit timeout to go test
 	bench       string        // the benchmarks to run, as go test's -bench
 	junit       string        // where to write a JUnit report
 	trace       bool          // print each step's batches and commit times
@@ -143,7 +144,15 @@ type testRun struct {
 func testFlagSet(o *testOptions) *flag.FlagSet {
 	fs := flag.NewFlagSet("test", flag.ExitOnError)
 	fs.StringVar(&o.run, "run", "", "run only the tests matching this `regexp`, as go test's -run")
-	fs.DurationVar(&o.timeout, "timeout", testTimeout, "per-test timeout on a target (0 means no timeout)")
+	o.timeout = testTimeout
+	fs.Func("timeout", "test `duration` limit: per package headless (Go's default), per test on a target (default "+testTimeout.String()+"); 0 disables it", func(value string) error {
+		d, err := time.ParseDuration(value)
+		if err != nil {
+			return err
+		}
+		o.timeout, o.timeoutSet = d, true
+		return nil
+	})
 	fs.StringVar(&o.bench, "bench", "", "run the benchmarks matching this `regexp`, as go test's -bench, and no tests unless -run names them")
 	fs.BoolVar(&o.failfast, "failfast", false, "stop the run at the first failing test")
 	fs.StringVar(&o.junit, "junit", "", "write a JUnit XML report to `file`")
@@ -301,6 +310,9 @@ func runTests(ctx context.Context, p *project, opts testOptions) error {
 	}
 	if opts.run != "" {
 		args = append(args, "-run", opts.run)
+	}
+	if opts.timeoutSet {
+		args = append(args, "-timeout="+opts.timeout.String())
 	}
 	if opts.failfast {
 		args = append(args, "-failfast")

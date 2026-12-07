@@ -87,6 +87,7 @@ nsgo test
 - `-bench` menjalankan benchmark; `-json` meneruskan keluaran `go test`.
 - `nsgo test . ./cmd/...` menerima pola paket; tanpa pola, ia menguji semua di bawahnya.
 - Flag setelah `--` diteruskan ke `go test`: `nsgo test ./pkg -- -count=3`.
+- `-timeout 20m` sebelum path mengatur batas waktu Go untuk tiap paket; `-timeout 0` menonaktifkannya. Jika tidak diatur, Go memakai nilai bawaannya. `-- -timeout=30m` setelah path mengesampingkan nilai tersebut.
 - Fuzz dengan `nsgo test ./pkg -fuzz FuzzX -fuzztime 3s`.
 
 Sentuh sinyal dan scope hanya dari goroutine aplikasi; dari worker gunakan `cx.Post`. Tes menangkap pelanggaran.

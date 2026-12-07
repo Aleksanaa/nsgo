@@ -87,6 +87,7 @@ nsgo test
 - `-bench` executa benchmarks; `-json` repassa a saída do `go test`.
 - `nsgo test . ./cmd/...` aceita padrões de pacotes; sem nenhum, testa tudo abaixo.
 - Flags depois de `--` vão para o `go test`: `nsgo test ./pkg -- -count=3`.
+- `-timeout 20m` antes do caminho define o limite de tempo do Go por pacote; `-timeout 0` desativa o limite. Se omitido, vale o padrão do Go. Um `-- -timeout=30m` depois do caminho tem prioridade.
 - Faça fuzzing com `nsgo test ./pkg -fuzz FuzzX -fuzztime 3s`.
 
 Mexa em sinais e escopos só a partir da goroutine do app; use `cx.Post` a partir de workers. Os testes detectam violações.

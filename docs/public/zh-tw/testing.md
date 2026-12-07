@@ -87,6 +87,7 @@ nsgo test
 - `-bench` 執行基準測試；`-json` 透傳 `go test` 的輸出。
 - `nsgo test . ./cmd/...` 接受包路徑模式；不給時測試當前目錄下的全部套件。
 - `--` 之後的參數交給 `go test`：`nsgo test ./pkg -- -count=3`。
+- 在路徑前加上 `-timeout 20m` 可設定 Go 每個套件的時限；`-timeout 0` 會停用時限。省略時採用 Go 的預設值，路徑後的 `-- -timeout=30m` 則優先。
 - 模糊測試：`nsgo test ./pkg -fuzz FuzzX -fuzztime 3s`。
 
 只在應用程式的 goroutine 上訪問 訊號 和 scope；在工作 goroutine 中用 `cx.Post`。測試會發現違規。

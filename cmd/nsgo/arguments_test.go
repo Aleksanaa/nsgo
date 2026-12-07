@@ -221,6 +221,70 @@ func TestShort(t *testing.T) {
 	}
 }
 
+func TestHeadlessCLITimeout(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the test command")
+	}
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"go.mod": "module headlesstimeout\n\ngo 1.26\n",
+		"deadline_test.go": `package fixture
+
+import (
+	"os"
+	"testing"
+	"time"
+)
+
+var started time.Time
+
+func TestMain(m *testing.M) {
+	started = time.Now()
+	os.Exit(m.Run())
+}
+
+func TestDeadline(t *testing.T) {
+	want, err := time.ParseDuration(os.Getenv("NSGO_WANT_TIMEOUT"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline, ok := t.Deadline()
+	if want == 0 {
+		if ok {
+			t.Fatalf("got deadline %v, want no deadline", deadline)
+		}
+	} else if !ok || deadline.Before(started.Add(want)) || deadline.After(time.Now().Add(want)) {
+		t.Fatalf("deadline = %v (%v), want %v from the start of testing", deadline, ok, want)
+	}
+}
+`,
+	})
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, goflags, want string
+		args                []string
+	}{
+		{"default", "", "10m", []string{"."}},
+		{"goflags", "-timeout=7m", "7m", []string{"."}},
+		{"explicit", "-timeout=7m", "3m", []string{"-timeout", "3m", "."}},
+		{"disabled", "", "0", []string{"-timeout=0", "."}},
+		{"forwarded override", "", "5m", []string{"-timeout", "2m", ".", "--", "-timeout=5m"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := append([]string{"-test.run=^TestCLIProcess$", "--", "test"}, tc.args...)
+			cmd := exec.CommandContext(t.Context(), exe, append(args, "-count=1")...)
+			cmd.Dir = dir
+			cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS="+tc.goflags, "NSGO_CLI_PROCESS=1", "NSGO_WANT_TIMEOUT="+tc.want)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("nsgo test %v: %v\n%s", tc.args, err, out)
+			}
+		})
+	}
+}
+
 // TestHeadlessCLILdflags: test's -ldflags, repeated, adds to nsgo.yaml's build.ldflags in the test binary.
 func TestHeadlessCLILdflags(t *testing.T) {
 	if testing.Short() {

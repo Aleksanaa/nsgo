@@ -87,6 +87,7 @@ nsgo test
 - `-bench`는 벤치마크를, `-json`은 `go test`의 출력을 그대로 전달합니다.
 - `nsgo test . ./cmd/...`는 패키지 패턴을 받으며, 없으면 아래 모든 것을 테스트합니다.
 - `--` 뒤의 플래그는 `go test`로 갑니다: `nsgo test ./pkg -- -count=3`.
+- 경로 앞의 `-timeout 20m`은 Go의 패키지별 제한 시간을 설정하며, `-timeout 0`은 제한을 끕니다. 생략하면 Go의 기본값을 사용합니다. 경로 뒤에 `-- -timeout=30m`을 쓰면 그 값이 우선합니다.
 - 퍼징: `nsgo test ./pkg -fuzz FuzzX -fuzztime 3s`.
 
 시그널과 스코프는 앱의 고루틴에서만 다루고, 작업 고루틴에서는 `cx.Post`를 쓰세요. 위반은 테스트가 잡아냅니다.

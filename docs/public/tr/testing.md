@@ -87,6 +87,7 @@ nsgo test
 - `-bench` kıyaslamaları çalıştırır; `-json`, `go test` çıktısını aktarır.
 - `nsgo test . ./cmd/...` paket desenleri alır; desen yoksa altındaki her şeyi test eder.
 - `--`'den sonraki bayraklar `go test`'e gider: `nsgo test ./pkg -- -count=3`.
+- Yoldan önce gelen `-timeout 20m`, Go'nun paket başına zaman sınırını ayarlar; `-timeout 0` sınırı kaldırır. Belirtilmezse Go'nun varsayılanı geçerlidir. Yoldan sonra gelen `-- -timeout=30m` önceliklidir.
 - `nsgo test ./pkg -fuzz FuzzX -fuzztime 3s` ile fuzz testi yapın.
 
 Sinyallere ve kapsamlara yalnızca uygulamanın goroutine'inden dokunun; çalışanlardan `cx.Post` kullanın. Testler ihlalleri yakalar.

@@ -87,6 +87,7 @@ nsgo test
 - `-bench` chạy benchmark; `-json` chuyển tiếp đầu ra của `go test`.
 - `nsgo test . ./cmd/...` nhận mẫu package; không có mẫu thì kiểm thử mọi thứ bên dưới.
 - Cờ sau `--` chuyển cho `go test`: `nsgo test ./pkg -- -count=3`.
+- `-timeout 20m` trước đường dẫn đặt giới hạn thời gian của Go cho mỗi gói; `-timeout 0` tắt giới hạn. Nếu bỏ qua, dùng mặc định của Go. `-- -timeout=30m` sau đường dẫn được ưu tiên.
 - Fuzz bằng `nsgo test ./pkg -fuzz FuzzX -fuzztime 3s`.
 
 Chỉ đụng tới signal và scope từ goroutine của ứng dụng; từ worker hãy dùng `cx.Post`. Kiểm thử bắt được vi phạm.
