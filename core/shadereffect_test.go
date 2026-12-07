@@ -194,7 +194,7 @@ func TestScreenEffect(t *testing.T) {
 	if sh == nil || sh.Role != driver.ShaderScreen || sh.Lanes[1] != 0.5 {
 		t.Fatalf("screen shader = %+v", sh)
 	}
-	if r := fx.lstate.Rounded.Size; r.Width != 0 || r.Height != 0 {
+	if r := fx.roundedLayout().Size; r.Width != 0 || r.Height != 0 {
 		t.Errorf("the screen effect takes %v", r)
 	}
 	label.Set("b")

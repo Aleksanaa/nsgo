@@ -1111,9 +1111,11 @@ func (t *Tree) updateLists() bool {
 	var parents []*node
 	for _, l := range t.lists {
 		if l.scroll != nil {
+			clear(l.scroll.dependents)
 			l.scroll.dependents = l.scroll.dependents[:0]
 		}
 		if o := l.list.outer; o != nil && o.scroll != nil {
+			clear(o.scroll.dependents)
 			o.scroll.dependents = o.scroll.dependents[:0]
 		}
 	}
@@ -1172,6 +1174,7 @@ func (t *Tree) sendSticky() {
 			views[v] = true
 		}
 	}
+	clear(t.stuckIn)
 	t.stuckIn = t.stuckIn[:0]
 	for v := range views {
 		if t.detached(v) {
@@ -1253,7 +1256,7 @@ func pinRange(n *node) (*node, stickyRange, bool) {
 	if parent == sv {
 		end = main(Point{X: sv.scroll.content.Width, Y: sv.scroll.content.Height})
 	} else {
-		l := &parent.lstate.Rounded
+		l := parent.roundedLayout()
 		box := contentBox(l)
 		begin = main(pos) + main(box.Origin)
 		end = main(pos) + main(box.Origin) + main(Point{X: box.Size.Width, Y: box.Size.Height})

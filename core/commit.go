@@ -55,6 +55,7 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 	}
 	if t.lastShared {
 		// The last batch was these items, done with now.
+		clear(t.items)
 		t.shrinkItems(t.lastItems)
 	}
 	t.items = t.items[:0]
@@ -166,7 +167,9 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 	items := t.items
 	if !shared {
 		items = append([]driver.MountItem(nil), t.items...)
-		t.shrinkItems(len(t.items))
+		clear(t.items)
+		t.items = t.items[:0]
+		t.shrinkItems(len(items))
 	}
 	var b *driver.MountBatch
 	if shared {
@@ -244,8 +247,8 @@ func (t *Tree) PendingTransitionEnds() bool {
 // this tree's capacity for good, and a long list keep megabytes for the
 // handful of items a busy commit sends.
 func (t *Tree) shrinkItems(n int) {
-	if c := cap(t.items); c >= 4096 && c > 4*n {
-		t.items = make([]driver.MountItem, 0, max(512, 2*n))
+	if c := cap(t.items); c >= 512 && c > 4*n {
+		t.items = make([]driver.MountItem, 0, max(128, 2*n))
 	}
 }
 
@@ -289,7 +292,7 @@ func (t *Tree) checkCommit(needLayout bool) {
 		for _, n := range t.nodes {
 			if n != nil && !n.deleted {
 				n.layoutDirty = true
-				n.lstate.Invalidate()
+				n.invalidateLayout()
 			}
 		}
 	}
@@ -448,6 +451,7 @@ func (t *Tree) commitRound() {
 	t.emitPageHead()
 	t.emitHistory()
 	t.items = append(t.items, t.commands...)
+	clear(t.commands)
 	t.commands = t.commands[:0]
 	t.emitMatches()
 	t.emitDeletes()
@@ -460,6 +464,9 @@ func (t *Tree) commitRound() {
 		if n != nil && n.created && n.hoist != nil && n.hoist.modal != nil && !n.hoist.dismissReported {
 			t.awaitDismissal(id, n)
 			continue
+		}
+		if n != nil {
+			n.releaseMemory()
 		}
 		t.free = append(t.free, id)
 	}
@@ -522,7 +529,7 @@ func (t *Tree) commitFastTexts() bool {
 		ts.RTL = n.textRTL(inherited, tn.content)
 		ts.Align = sidedAlign(ts.Align, ts.RTL)
 		shadow := inherited.textShadow()
-		if tn.stale || tn.prepared == nil || !ts.Equal(tn.style) || shadow != tn.text.Shadow {
+		if tn.stale || tn.prepared == nil || tn.fonts != t.fonts || !ts.Equal(tn.text.Style) || shadow != tn.text.Shadow {
 			lines, ellipsize := n.textLimits()
 			at := driver.AttributedText{Text: inherited.TextTransform.Apply(tn.content), Style: ts, MaxLines: lines,
 				Ellipsize: ellipsize, Shadow: shadow}
@@ -530,7 +537,6 @@ func (t *Tree) commitFastTexts() bool {
 				at.Ellipsize = EllipsizeTail
 			}
 			driver.UprightEmoji(&at)
-			tn.style = ts
 			tn.stale = false
 			if tn.prepared == nil || !at.Equal(&tn.text) || tn.fonts != t.fonts {
 				tn.dropTextLayout()
@@ -673,10 +679,10 @@ func (t *Tree) resolve(n *node, inherited textFields, force bool) {
 	case n.icon != nil:
 		// An icon paints in the text color it inherits.
 		in := n.icon
-		in.text = t.scaled(inherited.textStyle())
-		in.text.Align = sidedAlign(in.text.Align, n.rtl)
-		if in.color.GetUntracked() != in.text.Color {
-			t.within(n.owner, func() { in.color.Set(in.text.Color) })
+		ts := t.scaled(inherited.textStyle())
+		in.fontSize = ts.Font.Size
+		if in.color.GetUntracked() != ts.Color {
+			t.within(n.owner, func() { in.color.Set(ts.Color) })
 		}
 	case n.canvas != nil:
 		t.resolvePaint(n, &inherited)
@@ -732,7 +738,7 @@ func (t *Tree) resolve(n *node, inherited textFields, force bool) {
 		ts.Align = sidedAlign(ts.Align, ts.RTL)
 		sized := tn.attachments > 0 && t.sizeAttachments(n, inherited, scale, kids)
 		shadow := inherited.textShadow()
-		if tn.stale || sized || tn.prepared == nil || !ts.Equal(tn.style) || shadow != tn.text.Shadow {
+		if tn.stale || sized || tn.prepared == nil || tn.fonts != t.fonts || !ts.Equal(tn.text.Style) || shadow != tn.text.Shadow {
 			lines, ellipsize := n.textLimits()
 			at := driver.AttributedText{Text: inherited.TextTransform.Apply(tn.content), Style: ts, MaxLines: lines,
 				Ellipsize: ellipsize, Shadow: shadow}
@@ -782,7 +788,6 @@ func (t *Tree) resolve(n *node, inherited textFields, force bool) {
 				at.Text = b.String()
 			}
 			driver.UprightEmoji(&at)
-			tn.style = ts
 			tn.stale = false
 			if tn.prepared == nil || !at.Equal(&tn.text) || tn.fonts != t.fonts {
 				tn.dropTextLayout()
@@ -892,10 +897,12 @@ func (t *Tree) sizeAttachments(n *node, inherited textFields, scale float32, for
 		}
 		t.resolve(w, inherited, force)
 		if w.layoutDirty {
-			n.text.fitStale = true
+			if n.text.fitState != nil {
+				n.text.fitState.fitStale = true
+			}
 			t.layoutRoot(w, Size{Width: attachmentSpace, Height: attachmentSpace}, false)
 			t.syncFrames(w)
-			l := &w.lstate.Rounded
+			l := w.roundedLayout()
 			if size := (Size{Width: Points(l.Size.Width), Height: Points(l.Size.Height)}); size != w.attach.size {
 				w.attach.size = size
 				changed = true
@@ -922,12 +929,12 @@ func (t *Tree) baselineDescent(w *node, align VerticalAlign) Points {
 	}
 	if c.canvas == nil || c.canvas.em == nil {
 		if baseline, ok := t.firstTextBaseline(w); ok {
-			return max(Points(w.lstate.Rounded.Size.Height)-baseline, 0)
+			return max(Points(w.roundedLayout().Size.Height)-baseline, 0)
 		}
 		return 0
 	}
-	l := &c.lstate.Rounded
-	h := Points(w.lstate.Rounded.Size.Height)
+	l := c.roundedLayout()
+	h := Points(w.roundedLayout().Size.Height)
 	if c != w {
 		// Its frame in w's.
 		bottom := Points(l.Location.Y) + Points(l.Size.Height)
@@ -1102,6 +1109,9 @@ func (t *Tree) emit(n *node) bool {
 		moved = t.emitParts(n)
 	}
 	kids := n.nativeChildrenWith(t.hasStacked)
+	if len(n.sent.children) == 0 && len(kids) > 16 {
+		t.items = slices.Grow(t.items, len(kids)*3)
+	}
 	kidsMoved, held := false, false
 	for _, c := range kids {
 		if !c.created && t.holdView(n, c) {
@@ -1190,21 +1200,27 @@ func (t *Tree) emitParts(n *node) bool {
 		n.flags &^= flagSentVSOwned
 	}
 	if vs := n.viewStyle(); vs != *n.sent.viewStyle {
+		var sent *driver.ViewStyle
 		switch {
 		case vs == defaultViewStyle:
 			n.sent.viewStyle = &defaultViewStyle
 			n.flags &^= flagSentVSOwned
+			sent = &defaultViewStyle
 		case n.hasFlag(flagSentVSOwned):
 			*n.sent.viewStyle = vs
+			cp := vs
+			sent = &cp
 		case n.dyn != nil && !first:
 			cp := vs
 			n.sent.viewStyle = &cp
 			n.flags |= flagSentVSOwned
+			copyForItem := vs
+			sent = &copyForItem
 		default:
 			n.sent.viewStyle = t.rt.internViewStyle(vs)
+			sent = n.sent.viewStyle
 		}
-		sent := vs
-		add(driver.MountItem{Kind: driver.ItemViewStyle, ID: n.id, ViewStyle: &sent})
+		add(driver.MountItem{Kind: driver.ItemViewStyle, ID: n.id, ViewStyle: sent})
 		styled = true
 		t.topBgDirty = true
 	}
@@ -1213,20 +1229,22 @@ func (t *Tree) emitParts(n *node) bool {
 		// app state (a count, a price).
 		rest := p
 		rest.Label = n.sent.props.Label
-		if !first && rest == *n.sent.props {
-			add(driver.MountItem{Kind: driver.ItemAccessibilityLabel, ID: n.id, Value: p.Label})
-		} else {
-			sent := p
-			add(driver.MountItem{Kind: driver.ItemViewProps, ID: n.id, ViewProps: &sent})
-		}
+		labelOnly := !first && rest == *n.sent.props
+		var sp *driver.ViewProps
 		switch p {
 		case zeroViewProps:
-			n.sent.props = &zeroViewProps
+			sp = &zeroViewProps
 		case defaultTextProps:
-			n.sent.props = &defaultTextProps
+			sp = &defaultTextProps
 		default:
 			cp := p
-			n.sent.props = &cp
+			sp = &cp
+		}
+		n.sent.props = sp
+		if labelOnly {
+			add(driver.MountItem{Kind: driver.ItemAccessibilityLabel, ID: n.id, Value: p.Label})
+		} else {
+			add(driver.MountItem{Kind: driver.ItemViewProps, ID: n.id, ViewProps: sp})
 		}
 	}
 	if n.style.Animated != nil || n.anim != nil {
@@ -1395,14 +1413,15 @@ func (t *Tree) layoutText(n *node) *driver.TextContent {
 		}
 	}
 	prepared, text := tn.prepared, &tn.text
-	if tn.fitted != nil {
-		tn.fitted.Release()
-		tn.fitted = nil
+	if fs := tn.fitState; fs != nil && fs.fitted != nil {
+		fs.fitted.Release()
+		fs.fitted = nil
 	}
 	if tn.fit {
 		if fitted, ok := fitText(t.text, text, box.Size, tn.minScale, nil); ok {
-			tn.fitted = t.text.Prepare(&fitted)
-			prepared, text = tn.fitted, &fitted
+			fs := tn.ensureFitState()
+			fs.fitted = t.text.Prepare(&fitted)
+			prepared, text = fs.fitted, &fitted
 		}
 	}
 	if tn.noWrap {
@@ -1634,6 +1653,7 @@ func (t *Tree) syncChildren(p *node, want []*node) {
 		if len(want) == 0 {
 			return
 		}
+		t.items = slices.Grow(t.items, len(want))
 		var moving []bool
 		for i := len(want) - 1; i >= 0; i-- {
 			c := want[i]
@@ -1767,6 +1787,7 @@ func (t *Tree) emitMoves() {
 		}
 		t.items = append(t.items, driver.MountItem{Kind: driver.ItemInsert, ID: m.view.id, Parent: m.parent.id, Before: before})
 	}
+	clear(t.moves)
 	t.moves = t.moves[:0]
 }
 

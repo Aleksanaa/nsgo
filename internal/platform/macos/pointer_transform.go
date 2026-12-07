@@ -20,7 +20,7 @@ func (v *view) pointerMatrix() driver.Matrix3D {
 	m := apple.PointerMatrix(v.native.Send(selLayer))
 	if p := v.up; p != nil {
 		f := v.nativeFrame()
-		m = driver.ChildPerspective(p.style.ChildPerspective, p.frame.Size, f.Origin).Mul(m)
+		m = driver.ChildPerspective(p.viewStyle().ChildPerspective, p.frame.Size, f.Origin).Mul(m)
 	}
 	return m
 }

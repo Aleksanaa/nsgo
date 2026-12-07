@@ -244,8 +244,11 @@ func (v *view) shownStyle() *driver.ViewStyle {
 	if v.animated.Set == 0 {
 		return s
 	}
-	v.drawn = v.animated.Apply(*s)
-	return &v.drawn
+	if v.drawn == nil {
+		v.drawn = new(driver.ViewStyle)
+	}
+	*v.drawn = v.animated.Apply(*s)
+	return v.drawn
 }
 
 // applyAnimations applies a batch's changes to the animation graph.

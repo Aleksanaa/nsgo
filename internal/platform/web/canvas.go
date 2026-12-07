@@ -394,7 +394,7 @@ func (s *surface) visibleCanvasRect(v *view, w, h float64) (canvasRect, bool) {
 	}
 	for el := v.el.Get("parentElement"); el.Truthy() && !el.Equal(s.host); el = el.Get("parentElement") {
 		av := s.viewOf(el)
-		if av == nil || (av.sc == nil && !av.style.Clip) {
+		if av == nil || (av.sc == nil && !av.viewStyle().Clip) {
 			continue
 		}
 		r := el.Call("getBoundingClientRect")
@@ -451,9 +451,9 @@ func (s *surface) canvasAxisAligned(v *view) bool {
 
 // followTransform updates v's transform zoom and skew attributes from its current style and animated values, replaying canvases inside when its scale changes. Animated and CSS-transitioned transforms debounce replay until the motion rests; static style changes replay at once.
 func (s *surface) followTransform(v *view, animated bool) {
-	vs := v.style
+	vs := *v.viewStyle()
 	if v.animated.Set != 0 {
-		vs = v.animated.Apply(v.style)
+		vs = v.animated.Apply(vs)
 	}
 	scale := float64(vs.Transform.RasterScale())
 	if scale <= 0 {
@@ -484,7 +484,7 @@ func (s *surface) followTransform(v *view, animated bool) {
 		return
 	}
 	s.smoothCanvases(v.el)
-	tr := v.style.Transition
+	tr := v.viewStyle().Transition
 	transitioning := !animated && tr.Duration > 0 && (tr.Properties == 0 || tr.Properties&driver.TransitionTransform != 0)
 	if animated || transitioning {
 		wait := zoomRasterWait

@@ -276,6 +276,7 @@ func (t *Tree) syncPaced() {
 			}
 			rank = append(rank, ranked{far, n})
 		}
+		clear(t.waiting)
 		t.waiting = t.waiting[:0]
 		slices.SortStableFunc(rank, func(a, b ranked) int {
 			switch {

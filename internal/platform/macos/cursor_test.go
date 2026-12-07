@@ -55,9 +55,10 @@ func spanCursorGoesAheadOfItsText(t *testing.T) {
 	const left, top = 10, 20
 	n.Send(selSetFrame, apple.Rect(left, top, float64(size.Width), float64(size.Height)))
 	up.Send(selAddSubview, n)
-	v := &view{kind: driver.KindText, native: n, content: n, style: driver.DefaultViewStyle, layout: l,
+	st := driver.DefaultViewStyle
+	st.Cursor = driver.CursorHelp
+	v := &view{kind: driver.KindText, native: n, content: n, style: &st, layout: l,
 		box: driver.Bounds{Size: size}, spans: at.Spans}
-	v.style.Cursor = driver.CursorHelp
 	views[n] = v
 	defer delete(views, n)
 
@@ -73,7 +74,9 @@ func spanCursorGoesAheadOfItsText(t *testing.T) {
 	if c, own := cursorOver(float64(size.Width) - 2); c != driver.CursorPointer || !own {
 		t.Errorf("over the link: %v, %v; want the span's pointer", c, own)
 	}
-	v.style.Cursor = driver.CursorAuto
+	stAuto := *v.style
+	stAuto.Cursor = driver.CursorAuto
+	v.style = &stAuto
 	if c, own := cursorOver(2); c != driver.CursorAuto || !own {
 		t.Errorf("over the plain span of a text with no cursor: %v, %v; want auto", c, own)
 	}

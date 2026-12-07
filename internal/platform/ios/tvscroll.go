@@ -96,7 +96,7 @@ func (v *view) setTVIndirectPan(on bool) {
 // interactive and inside the active tvOS focus scope (modal / capture overlay).
 func (v *view) tvScrollEligible() bool {
 	if !onTV() || v.sc == nil || v.native == 0 || v.native.Send(sel("window")) == 0 ||
-		hiddenWithin(v.native) || v.props.Disabled || v.props.PointerEvents == driver.PointerEventsNone {
+		hiddenWithin(v.native) || v.viewProps().Disabled || v.viewProps().PointerEvents == driver.PointerEventsNone {
 		return false
 	}
 	capture := v.surface.topmostCapture()

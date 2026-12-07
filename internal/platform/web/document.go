@@ -101,7 +101,7 @@ func (s *surface) retag(v *view, tag string) {
 
 func (s *surface) documentLink(target js.Value) *view {
 	for el := target; el.Truthy() && !el.Equal(s.host); el = el.Get("parentElement") {
-		if v := s.viewOf(el); v != nil && v.props.Role == driver.RoleLink && v.props.Href != "" {
+		if v := s.viewOf(el); v != nil && v.viewProps().Role == driver.RoleLink && v.viewProps().Href != "" {
 			return v
 		}
 	}

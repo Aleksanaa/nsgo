@@ -38,7 +38,7 @@ func TestFileDragMaskFollowsDragFilesMove(t *testing.T) {
 	if got := fileDragMask(id, 0, 0, 0); got != nsDragOperationCopy|nsDragOperationLink {
 		t.Errorf("mask %b without DragFilesMove", got)
 	}
-	v.props.DragFilesMove = true
+	v.props = &driver.ViewProps{DragFilesMove: true}
 	if got := fileDragMask(id, 0, 0, 0); got != nsDragOperationCopy|nsDragOperationLink|nsDragOperationMove|nsDragOperationGeneric {
 		t.Errorf("mask %b with DragFilesMove", got)
 	}

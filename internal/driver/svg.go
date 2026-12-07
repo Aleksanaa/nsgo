@@ -129,6 +129,11 @@ func (s *SVG) drawAt(d *Drawing, x, y, w, h float32, color Color) {
 		}
 		ox, oy = x, y
 	}
+	extra := 5
+	if s.aspectSlice {
+		extra += 3
+	}
+	d.Ops = slices.Grow(d.Ops, len(s.ops)+extra)
 	d.Ops = append(d.Ops, DrawOp{Kind: DrawSave})
 	if s.aspectSlice {
 		d.Ops = append(d.Ops,

@@ -104,7 +104,7 @@ func TestTouchDragOnTouchViewDoesNotScrollOrCancel(t *testing.T) {
 			if v == nil {
 				continue
 			}
-			switch v.props.TestID {
+			switch v.viewProps().TestID {
 			case "scroll":
 				if v.kind == driver.KindScroll && v.scroll.Height >= 1000 {
 					scrollView = v

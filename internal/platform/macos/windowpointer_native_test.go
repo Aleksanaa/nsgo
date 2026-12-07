@@ -66,7 +66,7 @@ func TestWindowPointerEventsFollowTheMode(t *testing.T) {
 					if v == nil || !v.framed {
 						continue
 					}
-					switch v.props.TestID {
+					switch v.viewProps().TestID {
 					case "pet":
 						pet = v
 					case "alpha":
@@ -203,7 +203,7 @@ func TestWindowPointerUsesVideoAlpha(t *testing.T) {
 				}
 				var alpha, defaultVideo *view
 				for _, v := range views {
-					switch v.props.TestID {
+					switch v.viewProps().TestID {
 					case "alpha-video":
 						alpha = v
 					case "default-video":

@@ -68,7 +68,7 @@ func TestInteractiveLiquidGlassRoutesTouches(t *testing.T) {
 
 	findView := func(id string) *view {
 		for _, v := range runner.views {
-			if v != nil && v.props.TestID == id {
+			if v != nil && v.viewProps().TestID == id {
 				return v
 			}
 		}

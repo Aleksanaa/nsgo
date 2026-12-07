@@ -707,7 +707,7 @@ func (n *node) layoutContentBox() Bounds {
 	if n.hidden {
 		return Bounds{}
 	}
-	l := &n.lstate.Rounded
+	l := n.roundedLayout()
 	s := l.ContentBoxSize()
 	return Bounds{
 		Origin: Point{X: Points(l.Border.Left + l.Padding.Left), Y: Points(l.Border.Top + l.Padding.Top)},

@@ -17,7 +17,7 @@ func RetainInputForTest(testID string) (func() bool, func()) {
 	var native, editor objc.ID
 	onMainSync(func() {
 		for _, v := range runner.views {
-			if v != nil && v.input != nil && v.props.TestID == testID {
+			if v != nil && v.input != nil && v.viewProps().TestID == testID {
 				native, editor = v.native.Send(sel("retain")), v.input.field
 				break
 			}
@@ -44,7 +44,7 @@ func InputBaselinesForTest(testID string) (got, want []float64, ok bool) {
 	onMainSync(func() {
 		var v *view
 		for _, w := range runner.views {
-			if w != nil && w.input != nil && w.props.TestID == testID {
+			if w != nil && w.input != nil && w.viewProps().TestID == testID {
 				v = w
 				break
 			}
@@ -86,7 +86,7 @@ type InputAccessibilityState struct {
 func InputAccessibilityForTest(testID string) (state InputAccessibilityState, ok bool) {
 	onMainSync(func() {
 		for _, v := range runner.views {
-			if v == nil || v.input == nil || v.props.TestID != testID {
+			if v == nil || v.input == nil || v.viewProps().TestID != testID {
 				continue
 			}
 			ok = true
@@ -107,7 +107,7 @@ func InputAccessibilityForTest(testID string) (state InputAccessibilityState, ok
 func InputPasteForTest(testID, text string, selRange *driver.TextRange) (got string, ok bool) {
 	onMainSync(func() {
 		for _, v := range runner.views {
-			if v == nil || v.input == nil || v.props.TestID != testID {
+			if v == nil || v.input == nil || v.viewProps().TestID != testID {
 				continue
 			}
 			ok = true
@@ -131,7 +131,7 @@ func InputPasteForTest(testID, text string, selRange *driver.TextRange) (got str
 func InputUndoForTest(testID string) (text string, canUndo, ok bool) {
 	onMainSync(func() {
 		for _, v := range runner.views {
-			if v == nil || v.input == nil || v.props.TestID != testID {
+			if v == nil || v.input == nil || v.viewProps().TestID != testID {
 				continue
 			}
 			ok = true
@@ -155,7 +155,7 @@ func InputUndoForTest(testID string) (text string, canUndo, ok bool) {
 func InputTextCommandForTest(testID, input string, flags uint, trigger bool) (found, priority, canPerform, ok bool) {
 	onMainSync(func() {
 		for _, v := range runner.views {
-			if v == nil || v.input == nil || v.props.TestID != testID {
+			if v == nil || v.input == nil || v.viewProps().TestID != testID {
 				continue
 			}
 			ok = true
@@ -262,7 +262,7 @@ func inkRight(layer objc.ID, w, h float64) float64 {
 func InputInkRightForTest(testID string) (ink, content float64, ok bool) {
 	onMainSync(func() {
 		for _, v := range runner.views {
-			if v == nil || v.input == nil || v.props.TestID != testID {
+			if v == nil || v.input == nil || v.viewProps().TestID != testID {
 				continue
 			}
 			ok = true

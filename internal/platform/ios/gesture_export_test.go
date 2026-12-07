@@ -16,7 +16,7 @@ func HoldPanForTest(testID string) (func(), func() bool) {
 	var scroll objc.ID
 	onMainSync(func() {
 		for _, w := range runner.views {
-			if w != nil && w.pan != 0 && w.props.TestID == testID {
+			if w != nil && w.pan != 0 && w.viewProps().TestID == testID {
 				v, g = w, gates[w.pan]
 				break
 			}

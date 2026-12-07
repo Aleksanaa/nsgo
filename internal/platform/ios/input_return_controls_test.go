@@ -36,7 +36,7 @@ func startReturnControl(t *testing.T, multiline bool, when core.KeyWhen) (*nsgot
 // Native state is read on UIKit's main thread, independently of the test model.
 func returnInput() *input {
 	for _, v := range runner.views {
-		if v != nil && v.input != nil && v.props.TestID == "return" {
+		if v != nil && v.input != nil && v.viewProps().TestID == "return" {
 			return v.input
 		}
 	}

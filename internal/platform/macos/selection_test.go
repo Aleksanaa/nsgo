@@ -47,7 +47,7 @@ func newSelectionHarness(t *testing.T, text string) *selectionHarness {
 		kind:    driver.KindView,
 		native:  areaNative,
 		content: areaNative,
-		style:   driver.DefaultViewStyle,
+		style:   &driver.DefaultViewStyle,
 		area:    true,
 	}
 	views[areaNative] = area
@@ -62,7 +62,7 @@ func newSelectionHarness(t *testing.T, text string) *selectionHarness {
 		native:     textNative,
 		content:    textNative,
 		up:         area,
-		style:      driver.DefaultViewStyle,
+		style:      &driver.DefaultViewStyle,
 		layout:     layout,
 		box:        driver.Bounds{Size: size},
 		plain:      text,

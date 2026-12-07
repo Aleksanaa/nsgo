@@ -84,7 +84,7 @@ func decorCSS(c *cssText, vs *driver.ViewStyle, size driver.Size, glassActive, d
 
 // redrawGradients writes v's gradients again for its new size.
 func (s *surface) redrawGradients(v *view) {
-	if e := v.style.Effects; e != nil && (len(e.Gradients) > 0 || e.Mask != nil) {
+	if e := v.viewStyle().Effects; e != nil && (len(e.Gradients) > 0 || e.Mask != nil) {
 		s.setLook(v)
 	}
 }

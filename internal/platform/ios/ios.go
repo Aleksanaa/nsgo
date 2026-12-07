@@ -65,7 +65,7 @@ type view struct {
 
 	pressing  atomic.Bool
 	longFired atomic.Bool
-	pressAt   driver.Event  // where the press began, and how
+	pressAt   *driver.Event // where the press began, and how (nil when idle)
 	overflow  driver.Bounds // where its children reach outside it (ItemOverflow)
 
 	// transformedKids is ItemOverflow's Transformed: a child may be drawn transformed, outside overflow.
@@ -122,8 +122,8 @@ type view struct {
 	tsel             *textSelection // a selectable text's own selection (textinput.go)
 
 	// props are the view's last props; the rest what access.go last
-	// gave UIKit.
-	props                                  driver.ViewProps
+	// gave UIKit. nil style, drawn, or props stand for &driver.DefaultViewStyle / &driver.ZeroViewProps.
+	props                                  *driver.ViewProps
 	propsSet, textSet                      bool
 	axElement, axCustom, axModal, axHidden bool
 	axContainer                            uint8
@@ -135,14 +135,14 @@ type view struct {
 	framed      bool
 	layerGeom   apple.TransformGeometry
 	shift       driver.Point // a sticky cell's, from frame
-	style       driver.ViewStyle
+	style       *driver.ViewStyle
 	animated    driver.AnimatedValues
 	bound       uint16
 	transformTr *driver.StyleTransition
 	// drawn is the style its layer was last drawn with, once styled, and
 	// the default style before. born is the batch that created it, whose
 	// style shows at once.
-	drawn  driver.ViewStyle
+	drawn  *driver.ViewStyle
 	styled bool
 	born   uint64
 
@@ -1602,13 +1602,13 @@ func (s *surface) apply(b *driver.MountBatch) {
 		case driver.ItemScreen:
 			s.configureScreen(v, it.Screen())
 		case driver.ItemViewStyle:
-			if v.bar != nil && it.ViewStyle.Hidden != v.style.Hidden {
+			prev := v.viewStyle()
+			if v.bar != nil && it.ViewStyle.Hidden != prev.Hidden {
 				s.touchStack(s.stackOf(v))
 			}
-			prev := v.style
-			v.style = *it.ViewStyle
+			v.style = it.ViewStyle
 			v.setBackdrop(it.ViewStyle)
-			v.updateTransformTransition(prev)
+			v.updateTransformTransition(*prev)
 			v.restyleWith(true)
 			if v.layout != nil {
 				// A rounded text's layer takes its exact frame (sizeContent).
@@ -1754,7 +1754,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 		case driver.ItemViewProps:
 			v.setProps(it.ViewProps)
 			p := it.ViewProps
-			if isTopmostCaptureProps(v.props) {
+			if isTopmostCaptureProps(*v.viewProps()) {
 				if !slices.Contains(s.topmostCaptures, v) {
 					v.focusBefore = s.focused
 					s.topmostCaptures = append(s.topmostCaptures, v)
@@ -1908,11 +1908,32 @@ func (s *surface) startImages() {
 	}, func(v *view, scale float64) { v.image.Start(scale) })
 }
 
+func (v *view) viewStyle() *driver.ViewStyle {
+	if v.style == nil {
+		return &driver.ZeroViewStyle
+	}
+	return v.style
+}
+
+func (v *view) drawnStyle() *driver.ViewStyle {
+	if v.drawn == nil {
+		return &driver.ZeroViewStyle
+	}
+	return v.drawn
+}
+
+func (v *view) viewProps() *driver.ViewProps {
+	if v.props == nil {
+		return &driver.ZeroViewProps
+	}
+	return v.props
+}
+
 func (s *surface) create(kind driver.ViewKind, id driver.NodeID) *view {
 	// A new view has the default style and no props or events: the core
 	// sends them only when they differ.
-	v := &view{surface: s, id: id, kind: kind, style: driver.DefaultViewStyle,
-		drawn: driver.DefaultViewStyle, born: s.batch}
+	v := &view{surface: s, id: id, kind: kind, style: &driver.DefaultViewStyle,
+		drawn: &driver.DefaultViewStyle, props: &driver.ZeroViewProps, born: s.batch}
 	switch kind {
 	case driver.KindScroll:
 		v.native = objc.ID(classScroll).Send(selNew)
@@ -2107,7 +2128,10 @@ func (v *view) pointer(kind driver.EventKind, touch, event objc.ID) driver.Event
 
 // pressed reports kind about the press v follows, with where it began.
 func (v *view) pressed(kind driver.EventKind) {
-	e := v.pressAt
+	if v.pressAt == nil {
+		return
+	}
+	e := *v.pressAt
 	e.Kind = kind
 	v.report(e)
 }
@@ -2123,7 +2147,7 @@ func hitTest(self objc.ID, cmd objc.SEL, p apple.CGPoint, event objc.ID) objc.ID
 	b := objc.Send[apple.CGRect](self, selBounds)
 	frame := driver.Bounds{Size: driver.Size{Width: driver.Points(b.Size.Width), Height: driver.Points(b.Size.Height)}}
 	at := driver.Point{X: driver.Points(p.X - b.Origin.X), Y: driver.Points(p.Y - b.Origin.Y)}
-	own, children := driver.ReachView(frame.Size, &v.props, v.overflow, v.transformedKids, at)
+	own, children := driver.ReachView(frame.Size, v.viewProps(), v.overflow, v.transformedKids, at)
 	if !frame.Contains(at) {
 		if objc.Send[bool](self, sel("isHidden")) || !objc.Send[bool](self, sel("isUserInteractionEnabled")) {
 			return 0
@@ -2239,14 +2263,14 @@ func childTakesTouch(hit, stop objc.ID) bool {
 // within reports whether p, in v's coordinates, is on v of bounds b or
 // in its hit slop, where a press ends as a press.
 func (v *view) within(p apple.CGPoint, b apple.CGRect) bool {
-	s := v.props.HitSlop
+	s := v.viewProps().HitSlop
 	return p.X >= -float64(s.Left) && p.Y >= -float64(s.Top) && p.X < b.Size.Width+float64(s.Right) &&
 		p.Y < b.Size.Height+float64(s.Bottom)
 }
 
 // longPressDelay is how long a touch on v is held to be a long press.
 func (v *view) longPressDelay() time.Duration {
-	if d := v.props.DelayLongPress; d > 0 {
+	if d := v.viewProps().DelayLongPress; d > 0 {
 		return d
 	}
 	return longPressDelay
@@ -2304,10 +2328,11 @@ func touchesBegan(self objc.ID, cmd objc.SEL, touches, event objc.ID) {
 	v.pressing.Store(true)
 	v.longFired.Store(false)
 	touch := touches.Send(selAnyObject)
-	v.pressAt = v.pointer(driver.EventPressDown, touch, event)
-	v.pressAt.Count = uint32(max(objc.Send[int](touch, sel("tapCount")), 1))
+	ev := v.pointer(driver.EventPressDown, touch, event)
+	ev.Count = uint32(max(objc.Send[int](touch, sel("tapCount")), 1))
 	// A long press on a text's span is the span's.
-	v.pressAt.Index = v.indexAt(objc.Send[apple.CGPoint](touch, selLocationInView, self))
+	ev.Index = v.indexAt(objc.Send[apple.CGPoint](touch, selLocationInView, self))
+	v.pressAt = &ev
 	v.beginPress()
 }
 
@@ -2338,11 +2363,12 @@ func touchesEnded(self objc.ID, cmd objc.SEL, touches, event objc.ID) {
 	b := objc.Send[apple.CGRect](self, selBounds)
 	pressed := v.pressing.Swap(false)
 	v.pressed(driver.EventPressUp)
-	if pressed && !v.longFired.Load() && v.within(p, b) {
-		e := v.pressAt
+	if pressed && !v.longFired.Load() && v.within(p, b) && v.pressAt != nil {
+		e := *v.pressAt
 		e.Kind, e.Index = driver.EventPress, v.indexAt(p)
 		v.report(e)
 	}
+	v.pressAt = nil
 }
 
 // indexAt returns the byte offset of the character at p in a text view,
@@ -2722,7 +2748,7 @@ func scrolled(self objc.ID, _ objc.SEL, _ objc.ID) {
 	}
 	apple.FollowBounds(objc.ID(apple.Msg(self, selLayer)))
 	if v.container != 0 {
-		clip := v.drawn
+		clip := *v.drawnStyle()
 		clip.Clip = v.clipHeld
 		v.fitHolder(&clip)
 	}

@@ -98,7 +98,7 @@ func (v *view) releaseAXBar() {
 
 // axScrollRole is a scroll view's role, when the app gives none.
 func (v *view) axScrollRole() ([2]string, bool) {
-	if v.kind == driver.KindScroll && v.props.Role == driver.RoleNone && v.props.Accessible != driver.AccessibleNo {
+	if v.kind == driver.KindScroll && v.viewProps().Role == driver.RoleNone && v.viewProps().Accessible != driver.AccessibleNo {
 		return [2]string{"AXScrollArea", ""}, true
 	}
 	return [2]string{}, false

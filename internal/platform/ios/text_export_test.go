@@ -12,7 +12,7 @@ import (
 func TextInkForTest(testID string) (ink []float64, height float64, lines int, ok bool) {
 	onMainSync(func() {
 		for _, v := range runner.views {
-			if v == nil || v.layout == nil || v.props.TestID != testID {
+			if v == nil || v.layout == nil || v.viewProps().TestID != testID {
 				continue
 			}
 			ok = true

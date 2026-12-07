@@ -777,8 +777,8 @@ func TestTextInheritsAndWraps(t *testing.T) {
 	})
 	h.commit()
 	n := h.find("text")
-	if n.text.style.Font.Size != 10 || n.text.style.Color != RGB(0xff0000) {
-		t.Errorf("style = %+v, want inherited size and color", n.text.style)
+	if n.text.text.Style.Font.Size != 10 || n.text.text.Style.Color != RGB(0xff0000) {
+		t.Errorf("style = %+v, want inherited size and color", n.text.text.Style)
 	}
 	if got, want := n.frame.Size, (Size{Width: 30, Height: 24}); got != want {
 		t.Errorf("size = %v, want %v (stretched, two lines)", got, want)
@@ -1212,7 +1212,7 @@ func TestEnvironment(t *testing.T) {
 		!slices.Equal(materials, []WindowMaterial{WindowMaterialNone, WindowMaterialSidebar}) {
 		t.Fatalf("widths %v, darks %v, contrasts %v, materials %v", widths, darks, contrasts, materials)
 	}
-	if got := h.find("text").text.style.Font.Size; got != 20 {
+	if got := h.find("text").text.text.Style.Font.Size; got != 20 {
 		t.Fatalf("font size = %v, want scaled to 20", got)
 	}
 	h.tree.SetEnvironment(Environment{Dark: true, FontScale: 2, WindowMaterial: WindowMaterialSidebar})

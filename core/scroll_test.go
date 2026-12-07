@@ -432,7 +432,7 @@ func TestNarrowInputDoesNotOverflowVerticalScroll(t *testing.T) {
 	if sc == nil {
 		t.Fatal("missing scroll")
 	}
-	if sw := sc.lstate.Rounded.ScrollWidth(); sw != 0 {
+	if sw := sc.roundedLayout().ScrollWidth(); sw != 0 {
 		t.Fatalf("narrow input leaked layout ScrollWidth=%v, want 0", sw)
 	}
 	if sc.scroll.content.Width != 375 {

@@ -971,7 +971,11 @@ func (q *inputQueue) run(w io.Writer) {
 			return
 		}
 		p := q.queue[0]
+		q.queue[0] = nil
 		q.queue = q.queue[1:]
+		if len(q.queue) == 0 {
+			q.queue = q.queue[:0]
+		}
 		q.mu.Unlock()
 		if _, err := w.Write(p); err != nil {
 			q.close()

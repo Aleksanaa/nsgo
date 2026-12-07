@@ -17,12 +17,13 @@ func (t *Tree) fitAttachmentTexts(n *node) {
 	if !t.fullRound && !n.dirty && !n.dirtyKids {
 		return
 	}
-	if tn := n.text; tn != nil && tn.attachments == 0 && len(tn.fitTrees) > 0 {
-		tn.fitTrees, tn.fitText, tn.fitStale = nil, driver.AttributedText{}, false
+	if tn := n.text; tn != nil && tn.attachments == 0 && tn.fitState != nil && len(tn.fitState.fitTrees) > 0 {
+		tn.fitState.fitTrees, tn.fitState.fitText, tn.fitState.fitStale = nil, driver.AttributedText{}, false
 	}
 	if tn := n.text; tn != nil && tn.fit && tn.attachments > 0 && tn.prepared != nil {
-		if tn.fitStale || tn.resent || tn.box != tn.sentBox || tn.pending != nil {
-			tn.fitStale = false
+		fs := tn.ensureFitState()
+		if fs.fitStale || tn.resent || tn.box != tn.sentBox || tn.pending != nil {
+			fs.fitStale = false
 			var trees []*fittedAttachmentNode
 			measure := func(scale float32) []driver.TextAttachment {
 				trees = nil
@@ -48,18 +49,18 @@ func (t *Tree) fitAttachmentTexts(n *node) {
 			} else {
 				measure(1)
 			}
-			changed := !text.Equal(&tn.fitText) || tn.resent || tn.pending != nil || tn.box != tn.sentBox
-			tn.fitText = *text
-			tn.fitTrees = trees
+			changed := !text.Equal(&fs.fitText) || tn.resent || tn.pending != nil || tn.box != tn.sentBox
+			fs.fitText = *text
+			fs.fitTrees = trees
 			if changed {
 				tn.dropTextLayout()
-				if tn.fitted != nil {
-					tn.fitted.Release()
-					tn.fitted = nil
+				if fs.fitted != nil {
+					fs.fitted.Release()
+					fs.fitted = nil
 				}
 				if ok {
-					tn.fitted = t.text.Prepare(text)
-					prepared = tn.fitted
+					fs.fitted = t.text.Prepare(text)
+					prepared = fs.fitted
 				}
 				box := tn.box
 				if fraction := tn.alignV.fraction(); fraction > 0 {
@@ -74,7 +75,7 @@ func (t *Tree) fitAttachmentTexts(n *node) {
 				tn.pending = makeTextContent(text, prepared, box)
 			}
 		}
-		for _, f := range tn.fitTrees {
+		for _, f := range fs.fitTrees {
 			f.n.attach.fitSize, f.n.attach.fitScale = f.size(), f.scale
 			f.apply(t, f.n.frame.Origin)
 		}

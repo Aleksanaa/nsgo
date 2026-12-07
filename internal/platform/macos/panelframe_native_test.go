@@ -257,7 +257,7 @@ func TestPanelFrameRepicksStationaryNativeHover(t *testing.T) {
 		s.testPointer = &at
 		var target *view
 		for _, v := range s.views {
-			if v != nil && v.props.TestID == "panel-hover" {
+			if v != nil && v.viewProps().TestID == "panel-hover" {
 				target = v
 				break
 			}

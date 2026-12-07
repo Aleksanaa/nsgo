@@ -410,7 +410,7 @@ type node struct {
 	// took their frames after (layout.State.Rounds).
 	synced uint64
 	sent   sent
-	lstate layout.State
+	lstate *layout.State
 	frame  Bounds
 
 	id    NodeID // 0 for regions
@@ -581,6 +581,14 @@ func (h *handlers) empty() bool {
 		h.action == nil && h.canvasAction == nil && h.transitionEnd == nil
 }
 
+// textFitState holds fit-to-box text state allocated only when a text shrinks to fit.
+type textFitState struct {
+	fitted   driver.PreparedText
+	fitTrees []*fittedAttachmentNode
+	fitText  driver.AttributedText
+	fitStale bool
+}
+
 type textNode struct {
 	// fonts is the tree's fonts it was prepared with.
 	fonts     uint32
@@ -597,12 +605,11 @@ type textNode struct {
 	alignV   TextAlignVertical
 	spans    []spanNode
 	text     driver.AttributedText // what was prepared
-	style    driver.TextStyle
 	prepared driver.PreparedText
 	// layout is the layout sent last, which Ref's text queries read.
 	layout driver.TextLayout
-	// fitted is the text shrunk to fit its box, when fit shrank it.
-	fitted   driver.PreparedText
+	// fitState holds fit-to-box state, allocated lazily only when fit is used.
+	fitState *textFitState
 	stale    bool // content or style changed since prepared
 	box      Bounds
 	sentBox  Bounds
@@ -613,10 +620,6 @@ type textNode struct {
 	baseline *textBaseline
 	// attachments counts the spans that are attachments.
 	attachments int
-	// Fitted attachment layouts keep the natural layout intact while drawing at the fitted font.
-	fitTrees []*fittedAttachmentNode
-	fitText  driver.AttributedText
-	fitStale bool
 	// selectable is the text's own Selectable, over the UserSelect it
 	// inherits.
 	selectable Selectable
@@ -631,6 +634,13 @@ type textNode struct {
 	// hash is text's layout hash, which measures keys its sizes by.
 	hash     uint64
 	measures *measureCache
+}
+
+func (tn *textNode) ensureFitState() *textFitState {
+	if tn.fitState == nil {
+		tn.fitState = &textFitState{}
+	}
+	return tn.fitState
 }
 
 // size returns what the prepared text measures wrapped at width.
@@ -720,11 +730,17 @@ func (tn *textNode) dropTextLayout() {
 // release frees the text's prepared texts and any unsent layout.
 func (tn *textNode) release() {
 	tn.dropTextLayout()
-	for _, p := range []*driver.PreparedText{&tn.prepared, &tn.fitted} {
-		if *p != nil {
-			(*p).Release()
-			*p = nil
+	if tn.prepared != nil {
+		tn.prepared.Release()
+		tn.prepared = nil
+	}
+	if fs := tn.fitState; fs != nil {
+		if fs.fitted != nil {
+			fs.fitted.Release()
+			fs.fitted = nil
 		}
+		fs.fitTrees = nil
+		tn.fitState = nil
 	}
 }
 
@@ -1082,7 +1098,7 @@ func (t *Tree) fitContent(largest Size) {
 // fitted lays a surface that takes its content's size out at that size, up to t.fit, and sends its platform the size when it changed.
 func (t *Tree) fitted() {
 	t.layoutRoot(t.view, t.fit, false)
-	l := t.view.lstate.Rounded.Size
+	l := t.view.roundedLayout().Size
 	size := Size{Width: min(max(Points(l.Width), 1), t.fit.Width), Height: min(max(Points(l.Height), 1), t.fit.Height)}
 	if size.Width != Points(l.Width) || size.Height != Points(l.Height) {
 		// Too large, or empty: the content fills the size it gets.
@@ -1206,10 +1222,6 @@ func (t *Tree) newNode(kind driver.ViewKind, parent *node, owner *Scope) *node {
 		layoutDirty:   true,
 		childrenDirty: true,
 		rtl:           t.rtl,
-	}
-	n.lstate.SkipAnswers = kind != driver.KindText
-	if owner != nil && t.rt.workObserved {
-		n.lstate.SetBeginWork(owner.BeginWork)
 	}
 	t.pointersMoved = t.pointerStyled
 	if kind != 0 {
@@ -1440,6 +1452,25 @@ func (t *Tree) discard(n *node) {
 		n.place.unplace(n)
 	}
 	delete(t.sticky, n)
+	delete(t.navTops, n)
+	delete(t.suspended, n)
+	delete(t.devScrolls, n)
+	delete(t.classParents, n)
+	delete(t.peerParents, n)
+	delete(t.relationRoots, n)
+	if _, ok := t.relationSources[n]; ok {
+		delete(t.relationSources, n)
+		t.relationScopes = nil
+	}
+	if t.focusVisibleOn == n {
+		t.focusVisibleOn = nil
+	}
+	if t.focusHint == n {
+		t.focusHint = nil
+	}
+	if t.peeking == n {
+		t.peeking = nil
+	}
 	if n.part.Focused {
 		t.forgetFocusPart(n)
 	}
@@ -1477,7 +1508,38 @@ func (t *Tree) discard(n *node) {
 	for _, c := range n.children {
 		t.discard(c)
 	}
+	if n.kind == 0 {
+		n.releaseMemory()
+	}
 	t.changed = true
+}
+
+// releaseMemory breaks child/payload links on a discarded node so any stray
+// handle (such as an event closure or Ref) cannot retain an entire subtree.
+func (n *node) releaseMemory() {
+	clear(n.children)
+	n.children = nil
+	clear(n.flat)
+	n.flat = nil
+	clear(n.sent.children)
+	n.sent.children = nil
+	n.parent = nil
+	n.owner = nil
+	n.dyn = nil
+	n.lstyle = nil
+	n.lstate = nil
+	n.cls = nil
+	n.passed = nil
+	n.ink = nil
+	n.h = &noHandlers
+	n.text = nil
+	if n.nodeExtra != &zeroExtra {
+		if n.canvas != nil {
+			n.canvas.drawing = nil
+			n.canvas.effect = nil
+		}
+		n.nodeExtra = &zeroExtra
+	}
 }
 
 // setChildren replaces a region's children with nodes already in it.

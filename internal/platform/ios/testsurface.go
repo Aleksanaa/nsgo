@@ -474,7 +474,7 @@ func (t *testSurface) pressDevice(w objc.ID, at driver.Point, hold time.Duration
 				}
 				node.isNSGoView = true
 				node.pressable = v.pressable()
-				node.hasActivate = v.props.HasAction(driver.ActionActivate) && v.events.Has(driver.EventAccessibilityAction)
+				node.hasActivate = v.viewProps().HasAction(driver.ActionActivate) && v.events.Has(driver.EventAccessibilityAction)
 				node.hasPressDownUp = v.events.Has(driver.EventPressDown) || v.events.Has(driver.EventPressUp) || v.events.Has(driver.EventLongPress)
 				local, _ := t.viewPointAndPage(w, v, at)
 				node.hasLinkAtPoint = v.indexAt(local) >= 0
@@ -548,7 +548,7 @@ func (t *testSurface) pressDevice(w objc.ID, at driver.Point, hold time.Duration
 			count := t.clicks.Press(at, v, time.Now(), 500*time.Millisecond)
 			v.pressing.Store(true)
 			v.longFired.Store(false)
-			v.pressAt = driver.Event{
+			v.pressAt = &driver.Event{
 				Point:     driver.Point{X: driver.Points(local.X), Y: driver.Points(local.Y)},
 				Page:      driver.Point{X: driver.Points(page.X), Y: driver.Points(page.Y)},
 				Modifiers: mods,
@@ -571,11 +571,12 @@ func (t *testSurface) pressDevice(w objc.ID, at driver.Point, hold time.Duration
 			if pressedView != nil && int(pressedView.id) < len(t.s.views) && t.s.views[pressedView.id] == pressedView {
 				pressed := pressedView.pressing.Swap(false)
 				pressedView.pressed(driver.EventPressUp)
-				if pressed && !pressedView.longFired.Load() {
-					e := pressedView.pressAt
+				if pressed && !pressedView.longFired.Load() && pressedView.pressAt != nil {
+					e := *pressedView.pressAt
 					e.Kind = driver.EventPress
 					pressedView.report(e)
 				}
+				pressedView.pressAt = nil
 			}
 		})
 	}
@@ -783,7 +784,7 @@ func (t *testSurface) dragDevice(w objc.ID, path []driver.Point) error {
 			if panView != nil && int(panView.id) < len(t.s.views) && t.s.views[panView.id] == panView {
 				d := driver.Point{X: curSurface.X - startSurface.X, Y: curSurface.Y - startSurface.Y}
 				if !panning {
-					switch panView.props.PanActivation.Decide(d) {
+					switch panView.viewProps().PanActivation.Decide(d) {
 					case 1:
 						panning = true
 						local, page := t.viewPointAndPage(w, panView, pt)

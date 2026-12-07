@@ -75,7 +75,7 @@ func (t *Tree) layoutAccessories() {
 			continue
 		}
 		t.layoutRoot(n, Size{Width: t.size.Width, Height: attachmentSpace}, false)
-		l := &n.lstate.Rounded
+		l := n.roundedLayout()
 		t.setFrame(n, Bounds{Size: Size{Width: t.size.Width, Height: Points(l.Size.Height)}})
 		t.syncFrames(n)
 	}

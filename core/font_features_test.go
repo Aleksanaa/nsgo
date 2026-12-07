@@ -38,7 +38,7 @@ func TestStyleFontAxesAndFeaturesInheritAndClear(t *testing.T) {
 	})
 	h.commit()
 
-	inh := h.find("inherited").text.style.Font
+	inh := h.find("inherited").text.text.Style.Font
 	if inh.Axes["wdth"] != 75 || inh.Axes["opsz"] != 14 {
 		t.Fatalf("inherited Axes = %+v", inh.Axes)
 	}
@@ -46,12 +46,12 @@ func TestStyleFontAxesAndFeaturesInheritAndClear(t *testing.T) {
 		t.Fatalf("inherited Features = %+v, Variant = %v", inh.Features, inh.Variant)
 	}
 
-	clr := h.find("cleared").text.style.Font
+	clr := h.find("cleared").text.text.Style.Font
 	if len(clr.Axes) != 0 || len(clr.Features) != 0 {
 		t.Fatalf("cleared font kept Axes=%+v Features=%+v", clr.Axes, clr.Features)
 	}
 
-	ovr := h.find("overridden").text.style.Font
+	ovr := h.find("overridden").text.text.Style.Font
 	if len(ovr.Axes) != 1 || ovr.Axes["wdth"] != 125 {
 		t.Fatalf("overridden Axes = %+v", ovr.Axes)
 	}

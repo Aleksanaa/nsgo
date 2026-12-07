@@ -77,7 +77,7 @@ func (t *Tree) hold(n *node, height Points, space Size) {
 	}
 	n.hoist.held = height
 	n.lstyle = nil
-	n.lstate.Invalidate()
+	n.invalidateLayout()
 	t.layoutRoot(n, space, false)
 }
 
@@ -450,7 +450,7 @@ func (t *Tree) placeHoisted(host *node) {
 			t.setFrame(n, Bounds{Origin: Point{Y: top}, Size: size})
 		} else if n.hoist.fixed {
 			t.layoutRoot(n, size, false)
-			l := &n.lstate.Rounded
+			l := n.roundedLayout()
 			box := Size{Width: Points(l.Size.Width), Height: Points(l.Size.Height)}
 			t.setFrame(n, Bounds{Origin: t.onPixel(insetOrigin(n.style, box, size, n.rtl)), Size: box})
 		} else {
@@ -595,7 +595,7 @@ func (t *Tree) placeOverlay(n *node, host *node, hostSize Size) {
 		space = beyondSpace(n, beyond, anchor)
 	}
 	t.layoutRoot(n, space, false)
-	l := &n.lstate.Rounded
+	l := n.roundedLayout()
 	size := Size{Width: Points(l.Size.Width), Height: Points(l.Size.Height)}
 	if held := n.hoist.held; held > 0 && size.Height >= held {
 		// Held to its last room: its side is picked at its natural size.
@@ -821,7 +821,7 @@ func (t *Tree) syncPosition(n *node) {
 		ex := n.ownExtra()
 		ex.hoist, ex.fill = nil, nil
 		n.isRoot, n.lstyle = false, nil
-		n.lstate.Invalidate()
+		n.invalidateLayout()
 		t.childrenChanged(n.parent)
 	}
 }

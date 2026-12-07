@@ -64,29 +64,50 @@ func (v SVGView) Render(*Scope) Node {
 		OnLayout: v.OnLayout, Ref: v.Ref, Label: v.Label, LabelFunc: v.LabelFunc, TestID: v.TestID, documentSize: true}
 }
 
+type iconDrawingKey struct {
+	svg   *SVG
+	size  Size
+	color Color
+}
+
 // iconNode is an icon's drawing state: the document, the color it inherits
 // and the text it inherits it from.
 type iconNode struct {
-	svg   *Signal[*SVG]
-	color *Signal[Color]
-	text  driver.TextStyle
+	staticSVG *SVG
+	svg       *Signal[*SVG]
+	color     *Signal[Color]
+	fontSize  Points
 	// documentSize is Icon's.
 	documentSize bool
+}
+
+func (in *iconNode) currentSVG() *SVG {
+	if in.svg != nil {
+		return in.svg.Get()
+	}
+	return in.staticSVG
+}
+
+func (in *iconNode) currentSVGUntracked() *SVG {
+	if in.svg != nil {
+		return in.svg.GetUntracked()
+	}
+	return in.staticSVG
 }
 
 // naturalSize is what an icon measures without a style size: as high as its
 // text, as wide as the SVG's aspect ratio makes it.
 func (in *iconNode) naturalSize() Size {
 	if in.documentSize {
-		w, h := in.svg.GetUntracked().Size()
+		w, h := in.currentSVGUntracked().Size()
 		return Size{Width: w, Height: h}
 	}
-	h := in.text.Font.Size
+	h := in.fontSize
 	if h <= 0 {
 		h = DefaultFontSize
 	}
 	w := h
-	if sw, sh := in.svg.GetUntracked().Size(); sh > 0 && sw > 0 {
+	if sw, sh := in.currentSVGUntracked().Size(); sh > 0 && sw > 0 {
 		w = h * sw / sh
 	}
 	return Size{Width: w, Height: h}
@@ -103,12 +124,13 @@ func (t *Tree) mountIcon(cx *Scope, parent *node, v Icon) {
 	n.setHandlers(handlers{press: v.OnPress, layout: v.OnLayout})
 	n.setProps(driver.ViewProps{Label: v.Label, TestID: v.TestID})
 	t.bindIllustrationLabel(cx, n, v.LabelFunc)
-	in := &iconNode{svg: NewSignal(cx, v.SVG), color: NewSignal(cx, Color(0)), documentSize: v.documentSize}
+	in := &iconNode{staticSVG: v.SVG, color: NewSignal(cx, Color(0)), documentSize: v.documentSize}
 	cn := &canvasNode{size: NewSignal(cx, Size{})}
 	ex := n.ownExtra()
 	ex.icon, ex.canvas = in, cn
 	t.canvases = append(t.canvases, n)
 	if v.SVGFunc != nil {
+		in.svg = NewSignal(cx, v.SVG)
 		cx.renderEffect(func() {
 			svg := v.SVGFunc()
 			if svg == in.svg.Get() {
@@ -124,12 +146,24 @@ func (t *Tree) mountIcon(cx *Scope, parent *node, v Icon) {
 	cn.effect = cx.renderEffect(func() {
 		size := cn.size.Get()
 		color := in.color.Get()
-		svg := in.svg.Get()
+		svg := in.currentSVG()
 		if size == (Size{}) {
 			return
 		}
-		d := driver.NewDrawing(t.text)
-		svg.Draw(d, size, color)
+		var d *driver.Drawing
+		if svg != nil && !svg.HasText() {
+			key := iconDrawingKey{svg: svg, size: size, color: color}
+			if cached, ok := t.rt.iconDrawings.get(key); ok {
+				d = cached
+			} else {
+				d = driver.NewDrawing(nil)
+				svg.Draw(d, size, color)
+				t.rt.iconDrawings.put(key, d)
+			}
+		} else {
+			d = driver.NewDrawing(t.text)
+			svg.Draw(d, size, color)
+		}
 		cn.drawing, cn.fresh = d, true
 		t.touch(n)
 	})

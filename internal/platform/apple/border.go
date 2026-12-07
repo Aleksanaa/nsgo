@@ -35,10 +35,11 @@ func loadBorders(cg uintptr) {
 
 // ring is the per-side border of one layer.
 type ring struct {
-	widths     driver.Edges
-	colors     driver.EdgeColors
-	corners    driver.ViewStyle // its corners: CornerRadius, Corners, ContinuousCorners
-	continuous bool
+	widths       driver.Edges
+	colors       driver.EdgeColors
+	cornerRadius driver.Points
+	corners      driver.Corners
+	continuous   bool
 	// sides are the shape layers: only [0] when every side has one color.
 	sides [4]objc.ID
 	host  objc.ID // layer currently hosting sides; zero means layer itself
@@ -59,7 +60,7 @@ func setBorders(layer objc.ID, vs *driver.ViewStyle, tr *driver.Transition, boun
 		rings[layer] = r
 	}
 	r.widths, r.colors, r.continuous = vs.Borders, vs.BorderColors, vs.ContinuousCorners
-	r.corners = driver.ViewStyle{CornerRadius: vs.CornerRadius, Corners: vs.Corners}
+	r.cornerRadius, r.corners = vs.CornerRadius, vs.Corners
 	if tr.Duration <= 0 || (tr.Properties != 0 && tr.Properties&driver.TransitionBorder == 0) {
 		tr = nil
 	}
@@ -225,11 +226,16 @@ func animate(layer objc.ID, key string, tr *driver.Transition, fresh bool, set f
 	layer.Send(selAddAnimation, anim, NSString("nsgo."+key))
 }
 
+func (r *ring) radii(w, h float64) driver.Corners {
+	vs := driver.ViewStyle{CornerRadius: r.cornerRadius, Corners: r.corners}
+	return vs.Radii(driver.Size{Width: driver.Points(w), Height: driver.Points(h)})
+}
+
 // ringPath returns a new path of the area between the outer edge and the
 // inner edge, for an even-odd fill. The inner corners are elliptical
 // where the sides around them differ, as CSS draws them.
 func (r *ring) ringPath(w, h float64) uintptr {
-	radii := r.corners.Radii(driver.Size{Width: driver.Points(w), Height: driver.Points(h)})
+	radii := r.radii(w, h)
 	segs := driver.RoundedRect(nil, 0, 0, w, h, radii, r.continuous, false)
 	b := r.widths
 	top, right, bottom, left := float64(b.Top), float64(b.Right), float64(b.Bottom), float64(b.Left)
@@ -245,7 +251,7 @@ func (r *ring) ringPath(w, h float64) uintptr {
 func (r *ring) wedgePath(i int, w, h float64) uintptr {
 	b := r.widths
 	top, right, bottom, left := float64(b.Top), float64(b.Right), float64(b.Bottom), float64(b.Left)
-	radii := r.corners.Radii(driver.Size{Width: driver.Points(w), Height: driver.Points(h)}).Array()
+	radii := r.radii(w, h).Array()
 	rad := float64(max(radii[0], radii[1], radii[2], radii[3]))
 	if r.continuous {
 		rad *= 1 + driver.Smoothing

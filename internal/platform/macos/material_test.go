@@ -55,7 +55,7 @@ func TestViewsClipAsTheirStyleSays(t *testing.T) {
 	if clipsBounds(plain, 1) {
 		t.Fatal("a view whose style does not clip clips")
 	}
-	plain.style.Clip = true
+	plain.style = &driver.ViewStyle{Clip: true}
 	if !clipsBounds(plain, 1) {
 		t.Fatal("a view whose style clips does not")
 	}
@@ -128,7 +128,7 @@ func aBareBackdropBlurFollowsItsRadius(t *testing.T) {
 	apply := func(blur float32, m driver.BackdropMaterial) {
 		vs := driver.ViewStyle{Background: driver.RGBA(0, 0.4), CornerRadius: 12, Material: m,
 			Effects: &driver.Effects{BackdropFilters: []driver.Filter{{Kind: driver.FilterBlur, Amount: blur}}}}
-		v.style = vs
+		v.style = &vs
 		v.setBackdrop(&vs)
 		v.styleLayer(&vs, 0)
 	}
@@ -226,7 +226,7 @@ func backdropColorFiltersChangeWhatIsBehind(t *testing.T) {
 	// shown applies filters and returns the colors composited behind the plain left half and the filtered right half, ok false when WindowServer gives no picture of the window.
 	shown := func(m driver.BackdropMaterial, filters ...driver.Filter) (left, right color.RGBA, ok bool) {
 		vs := driver.ViewStyle{Opacity: 1, Material: m, Effects: &driver.Effects{BackdropFilters: filters}}
-		v.style = vs
+		v.style = &vs
 		v.setBackdrop(&vs)
 		v.styleLayer(&vs, 0)
 		for range 20 {
@@ -304,7 +304,7 @@ func materialsBlendBehindATransparentPanel(t *testing.T) {
 	apply := func(radius driver.Points) {
 		vs := driver.ViewStyle{Opacity: 1, CornerRadius: radius, Material: driver.BackdropThin,
 			Effects: &driver.Effects{BackdropFilters: []driver.Filter{{Kind: driver.FilterBlur, Amount: 20}}}}
-		v.style = vs
+		v.style = &vs
 		v.setBackdrop(&vs)
 		v.styleLayer(&vs, 0)
 	}
@@ -348,7 +348,7 @@ func materialsBlendBehindATransparentPanel(t *testing.T) {
 		t.Errorf("a 200x40 pill of radius 999 has a mask %v points wide, want 41", maskSide())
 	}
 	native.Send(selSetFrame, apple.Rect(20, 20, 200, 24))
-	v.fitBackdrop(&v.style)
+	v.fitBackdrop(v.viewStyle())
 	if maskSide() != 25 {
 		t.Errorf("a pill shrunk to 24 points high keeps a mask %v points wide, want 25", maskSide())
 	}
@@ -453,7 +453,7 @@ func interactiveLiquidGlassRoutesPresses(t *testing.T) {
 	}
 	findView := func(id string) *view {
 		for _, v := range ev.s.views {
-			if v != nil && v.props.TestID == id {
+			if v != nil && v.viewProps().TestID == id {
 				return v
 			}
 		}
@@ -605,7 +605,7 @@ func TestInteractiveGlassAnswersChildPresses(t *testing.T) {
 			n := objc.ID(classView).Send(selNew)
 			n.Send(selSetWantsLayer, true)
 			v := &view{native: n, content: n, surface: s, kind: driver.KindView, up: parent, frame: f, framed: true,
-				style: driver.ViewStyle{Opacity: 1}}
+				style: &driver.ViewStyle{Opacity: 1}}
 			views[n] = v
 			n.Send(selSetFrame, apple.Rect(float64(f.Origin.X), float64(f.Origin.Y), float64(f.Size.Width), float64(f.Size.Height)))
 			if parent != nil {

@@ -19,7 +19,7 @@ func TestHitTestsFollowLayerTransforms(t *testing.T) {
 			n := objc.ID(classView).Send(selNew)
 			n.Send(selSetWantsLayer, true)
 			v := &view{native: n, content: n, surface: s, kind: driver.KindView, up: parent,
-				frame: f, framed: true, style: driver.ViewStyle{Opacity: 1, Transform: tr}, transformed: tr != (driver.Transform{}),
+				frame: f, framed: true, style: &driver.ViewStyle{Opacity: 1, Transform: tr}, transformed: tr != (driver.Transform{}),
 				transformedKids: true}
 			views[n] = v
 			n.Send(selSetFrame, apple.Rect(float64(f.Origin.X), float64(f.Origin.Y), float64(f.Size.Width), float64(f.Size.Height)))

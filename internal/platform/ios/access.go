@@ -98,8 +98,11 @@ func nsOrNil(s string) objc.ID { return apple.OptionalNSString(s) }
 
 // setProps applies new props, announcing a live region's new label.
 func (v *view) setProps(p *driver.ViewProps) {
-	old := v.props
-	v.props = *p
+	old := v.viewProps()
+	if p == nil {
+		p = &driver.ZeroViewProps
+	}
+	v.props = p
 	if p.TestID != old.TestID {
 		apple.Msg(v.native, selSetAccessibilityIdentifier, uintptr(nsOrNil(p.TestID)))
 	}
@@ -115,11 +118,14 @@ func (v *view) setProps(p *driver.ViewProps) {
 
 // setLabel is ItemAccessibilityLabel.
 func (v *view) setLabel(label string) {
-	if label == v.props.Label {
+	old := v.viewProps()
+	if label == old.Label {
 		return
 	}
-	wasNamed := v.props.Label != ""
-	v.props.Label = label
+	wasNamed := old.Label != ""
+	cp := *old
+	cp.Label = label
+	v.props = &cp
 	// Empty and nonempty labels can change whether a plain view is a leaf.
 	if wasNamed != (label != "") || switchViewOf(v.component) != 0 {
 		v.updateAccessibility()
@@ -129,10 +135,11 @@ func (v *view) setLabel(label string) {
 
 // label is what VoiceOver reads for v: its label, else a text's text.
 func (v *view) label() string {
-	if v.props.Label == "" && v.kind == driver.KindText {
+	p := v.viewProps()
+	if p.Label == "" && v.kind == driver.KindText {
 		return v.plain
 	}
-	return v.props.Label
+	return p.Label
 }
 
 // spokenLabel is what VoiceOver reads for v: its label, a text's text,
@@ -167,7 +174,7 @@ func accessibilityLabel(self objc.ID, cmd objc.SEL) objc.ID {
 // accessibilityAttributedLabel attaches UIAccessibilityTextAttributeHeadingLevel to a levelled heading's label so VoiceOver announces its level and includes it in the heading-level rotor.
 func accessibilityAttributedLabel(self objc.ID, cmd objc.SEL) objc.ID {
 	if v := views[self]; v != nil && v.id != 0 && headingLevelKey != 0 {
-		if level := headingLevel(&v.props); level > 0 {
+		if level := headingLevel(v.viewProps()); level > 0 {
 			if label := v.spokenLabel(); label != "" {
 				n := objc.ID(apple.Class("NSNumber")).Send(sel("numberWithInt:"), level)
 				attrs := objc.ID(apple.Class("NSDictionary")).Send(sel("dictionaryWithObject:forKey:"), n, headingLevelKey)
@@ -190,8 +197,9 @@ func (v *view) textChanged(text string) {
 		return
 	}
 	for p := v; p != nil; p = p.parent() {
-		if p.props.LiveRegion != driver.LiveRegionNone {
-			if p.props.Role == driver.RoleStatus {
+		pp := p.viewProps()
+		if pp.LiveRegion != driver.LiveRegionNone {
+			if pp.Role == driver.RoleStatus {
 				// A status reads its whole text, as ARIA's status is atomic; its view is a container, so spokenLabel reads only its label.
 				text = p.label()
 				if text == "" {
@@ -220,14 +228,14 @@ func (v *view) parent() *view {
 }
 
 func (v *view) announceLive(text string) {
-	if v.props.LiveRegion != driver.LiveRegionNone && v.kind != driver.KindText && text != "" {
+	if v.viewProps().LiveRegion != driver.LiveRegionNone && v.kind != driver.KindText && text != "" {
 		uiAccessibilityPost(announcement, apple.NSString(text))
 	}
 }
 
 // updateAccessibility sets v's properties from its props, events and text.
 func (v *view) updateAccessibility() {
-	native, p := v.native, &v.props
+	native, p := v.native, v.viewProps()
 	if sw := switchViewOf(v.component); sw != 0 {
 		native.Send(selSetIsAccessibilityElement, false)
 		v.axElement = false
@@ -378,8 +386,8 @@ func (v *view) updateAccessibility() {
 func editorAccess() []objc.MethodDef {
 	return []objc.MethodDef{
 		{Cmd: sel("accessibilityLabel"), Fn: func(self objc.ID, cmd objc.SEL) objc.ID {
-			if v := views[self]; v != nil && v.props.Label != "" {
-				return apple.NSString(v.props.Label)
+			if v := views[self]; v != nil && v.viewProps().Label != "" {
+				return apple.NSString(v.viewProps().Label)
 			}
 			return apple.SendSuper[objc.ID](self, cmd)
 		}},
@@ -396,7 +404,7 @@ func editorAccess() []objc.MethodDef {
 						}
 					}
 				}
-				if h := editorHint(&v.props, multiline, placeholder, text); h != "" {
+				if h := editorHint(v.viewProps(), multiline, placeholder, text); h != "" {
 					return apple.NSString(h)
 				}
 			}
@@ -405,7 +413,7 @@ func editorAccess() []objc.MethodDef {
 		{Cmd: sel("accessibilityTraits"), Fn: func(self objc.ID, cmd objc.SEL) uint64 {
 			t := apple.SendSuper[uint64](self, cmd)
 			if v := views[self]; v != nil {
-				t = editorTraits(t, &v.props, traits["SearchField"], traits["Adjustable"])
+				t = editorTraits(t, v.viewProps(), traits["SearchField"], traits["Adjustable"])
 			}
 			return t
 		}},
@@ -416,7 +424,7 @@ func editorAccess() []objc.MethodDef {
 				return own
 			}
 			text := apple.GoString(own)
-			if value := editorValue(text, &v.props); value != text {
+			if value := editorValue(text, v.viewProps()); value != text {
 				return apple.NSString(value)
 			}
 			return own
@@ -436,7 +444,7 @@ func editorAccess() []objc.MethodDef {
 
 // action reports the accessibility action name if v offers it.
 func (v *view) action(name string) bool {
-	if !v.props.HasAction(name) || !v.events.Has(driver.EventAccessibilityAction) {
+	if !v.viewProps().HasAction(name) || !v.events.Has(driver.EventAccessibilityAction) {
 		return false
 	}
 	v.report(driver.Event{Kind: driver.EventAccessibilityAction, Text: name})
@@ -484,7 +492,7 @@ func accessibilityCustom(self objc.ID, _ objc.SEL, action objc.ID) bool {
 	if v == nil {
 		return false
 	}
-	return apple.CustomAccessibilityAction(action, v.props.ActionList(), v.action)
+	return apple.CustomAccessibilityAction(action, v.viewProps().ActionList(), v.action)
 }
 
 // focusAccessibility moves VoiceOver to v.

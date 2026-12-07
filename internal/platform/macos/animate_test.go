@@ -145,13 +145,14 @@ func TestTransitionsRunBesideAnimatedValues(t *testing.T) {
 		}
 
 		// Batch 2: change unbound Opacity, Background, BorderWidth, CornerRadius and unbound Transform.Scale while TranslateX stays bound.
-		style.Opacity = 0.25
-		style.Background = driver.RGBA(0x446688, 0.9)
-		style.BorderWidth = 3
-		style.CornerRadius = 12
-		style.Transform.Scale = 0.5
+		next := style
+		next.Opacity = 0.25
+		next.Background = driver.RGBA(0x446688, 0.9)
+		next.BorderWidth = 3
+		next.CornerRadius = 12
+		next.Transform.Scale = 0.5
 		s.apply(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
-			{Kind: driver.ItemViewStyle, ID: 1, ViewStyle: &style},
+			{Kind: driver.ItemViewStyle, ID: 1, ViewStyle: &next},
 		}})
 		for _, k := range []string{"opacity", "borderWidth", "cornerRadius"} {
 			if animFor(k) == 0 {

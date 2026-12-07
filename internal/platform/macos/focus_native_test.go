@@ -124,7 +124,7 @@ func TestRefFocusUsesNativeKeyboardStops(t *testing.T) {
 			apple.OnMain(func() {
 				defer close(barrier)
 				v := views[live.window.Send(sel("firstResponder"))]
-				if v == nil || v.props.TestID != "button" {
+				if v == nil || v.viewProps().TestID != "button" {
 					nativeErr = fmt.Errorf("Ref.Focus did not make the button AppKit's first responder")
 					return
 				}
@@ -150,7 +150,7 @@ func TestRefFocusUsesNativeKeyboardStops(t *testing.T) {
 			apple.OnMain(func() {
 				defer close(barrier)
 				v := views[live.window.Send(sel("firstResponder"))]
-				if v == nil || v.style.Background != driver.RGB(0x123456) {
+				if v == nil || v.viewStyle().Background != driver.RGB(0x123456) {
 					nativeErr = fmt.Errorf("the focused button did not receive its focus-visible style")
 				}
 			})

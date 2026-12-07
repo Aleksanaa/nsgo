@@ -168,7 +168,7 @@ func TestDirectionMirrorsNativeControlsInLiveWindow(t *testing.T) {
 		}
 		findView := func(testID string) *view {
 			for _, v := range live.views {
-				if v != nil && v.props.TestID == testID {
+				if v != nil && v.viewProps().TestID == testID {
 					return v
 				}
 			}

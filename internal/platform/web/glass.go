@@ -472,7 +472,7 @@ func (s *surface) pixelRatio() float64 {
 
 // syncGlassView registers or unregisters v when its ViewStyle changes and marks the glass stage dirty for the end of the mount batch.
 func (s *surface) syncGlassView(v *view) {
-	want := v.style.Glass != driver.GlassNone
+	want := v.viewStyle().Glass != driver.GlassNone
 	if !want && (s.glass == nil || !s.glass.views[v]) {
 		// An ancestor of a glass view may have changed blend/mask/opacity.
 		if s.glass != nil && len(s.glass.views) > 0 {
@@ -536,13 +536,13 @@ func (s *surface) glassEligible(v *view) bool {
 	if v == nil || s.root == nil || v == s.root || s.view(v.id) != v {
 		return false
 	}
-	if v.style.Glass == driver.GlassNone || v.style.Hidden || v.style.Opacity <= 0 {
+	vs := *v.viewStyle()
+	if vs.Glass == driver.GlassNone || vs.Hidden || vs.Opacity <= 0 {
 		return false
 	}
 	if !v.el.Get("isConnected").Bool() || !s.root.el.Call("contains", v.el).Bool() {
 		return false
 	}
-	vs := v.style
 	if v.animated.Set != 0 {
 		vs = v.animated.Apply(vs)
 	}
@@ -552,7 +552,7 @@ func (s *surface) glassEligible(v *view) bool {
 	// Walk ancestors between v and s.root: refuse any ancestor that triggers Chrome's nested-drawable hang (blend/mask/translucent backdrop) or nested glass.
 	for el := v.el.Get("parentElement"); el.Truthy() && !el.Equal(s.root.el); el = el.Get("parentElement") {
 		if anc := s.viewOf(el); anc != nil {
-			as := anc.style
+			as := *anc.viewStyle()
 			if anc.animated.Set != 0 {
 				as = anc.animated.Apply(as)
 			}
@@ -874,7 +874,7 @@ func (s *surface) paintGlassStage() {
 		if s.view(v.id) != v || !v.glassActive {
 			continue
 		}
-		vs := v.style
+		vs := *v.viewStyle()
 		if v.animated.Set != 0 {
 			vs = v.animated.Apply(vs)
 		}

@@ -22,8 +22,8 @@ func TestFeelCursorOnlyFromStyle(t *testing.T) {
 		{"plain", view{}, ""},
 		{"pressable", view{events: press}, ""},
 		{"long press", view{events: driver.EventMask(1 << driver.EventLongPress)}, ""},
-		{"text", view{style: driver.ViewStyle{Cursor: driver.CursorText}}, "text"},
-		{"pressable with a cursor", view{events: press, style: driver.ViewStyle{Cursor: driver.CursorColResize}}, "col-resize"},
+		{"text", view{style: &driver.ViewStyle{Cursor: driver.CursorText}}, "text"},
+		{"pressable with a cursor", view{events: press, style: &driver.ViewStyle{Cursor: driver.CursorColResize}}, "col-resize"},
 	} {
 		css := string(tc.v.feelCSS(nil))
 		got := ""

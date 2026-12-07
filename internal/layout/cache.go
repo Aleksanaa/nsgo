@@ -127,7 +127,7 @@ func (e *measureEntry) key() cacheKey {
 type cache struct {
 	final            layoutOutput
 	measure          []measureEntry
-	measureBuf       [2]measureEntry
+	measureBuf       [1]measureEntry
 	finalKdAvailable uint64
 	finalParentSize  uint64
 	finalDefinite    Size[bool]

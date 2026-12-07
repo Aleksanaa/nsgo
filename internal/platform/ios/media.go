@@ -262,7 +262,7 @@ func (v *view) updateTransformTransition(prev driver.ViewStyle) {
 		delete(s.transitions, v)
 		return
 	}
-	v.transformTr = driver.StartStyleTransition(v.transformTr, prev, v.style, s.clock(), driver.TransitionTransform, v.animated)
+	v.transformTr = driver.StartStyleTransition(v.transformTr, prev, *v.viewStyle(), s.clock(), driver.TransitionTransform, v.animated)
 	if v.transformTr != nil {
 		if s.transitions == nil {
 			s.transitions = map[*view]bool{}
@@ -292,7 +292,15 @@ func (v *view) restyle() { v.restyleWith(false) }
 func (v *view) restyleWith(transition bool) { v.restyleAt(transition, v.surface.clock()) }
 
 func (v *view) restyleAt(transition bool, now time.Duration) {
-	base := v.style
+	style := v.viewStyle()
+	bound := v.animated.Set
+	m := v.surface.motions[v]
+	hasAppear := m != nil && m.Appear != nil
+	if v.transformTr == nil && bound == 0 && !hasAppear && (transition || style.Transition == (driver.Transition{})) {
+		v.styleLayer(style, 0)
+		return
+	}
+	base := *style
 	if v.transformTr != nil {
 		var done bool
 		base, done = v.transformTr.At(now)
@@ -301,7 +309,6 @@ func (v *view) restyleAt(transition bool, now time.Duration) {
 			delete(v.surface.transitions, v)
 		}
 	}
-	bound := v.animated.Set
 	vs := base
 	if bound != 0 {
 		vs = v.animated.Apply(base)
@@ -309,7 +316,7 @@ func (v *view) restyleAt(transition bool, now time.Duration) {
 	if !transition {
 		vs.Transition = driver.Transition{}
 	}
-	if m := v.surface.motions[v]; m != nil && m.Appear != nil {
+	if hasAppear {
 		p, _ := m.Appear.At(now - m.AppearStart)
 		if m.Appear.Property == driver.LayoutScale {
 			sx, sy := vs.Transform.Scales()
@@ -337,7 +344,7 @@ func (v *view) styleLayer(vs *driver.ViewStyle, bound uint16) {
 	// A view created by an earlier batch shows the default style.
 	var shown *driver.ViewStyle
 	if v.styled || v.born != v.surface.batch {
-		shown = &v.drawn
+		shown = v.drawnStyle()
 	}
 	if v.layer == 0 {
 		v.layer = objc.ID(apple.Msg(v.native, selLayer))
@@ -351,7 +358,13 @@ func (v *view) styleLayer(vs *driver.ViewStyle, bound uint16) {
 		// RestyleLayer may create per-side rings after setBackdrop ran; move them above the backdrop now that they exist.
 		apple.MoveBorders(layer, v.borderHost())
 	}
-	v.drawn, v.styled = drawn, true
+	if drawn == *v.viewStyle() {
+		v.drawn = v.viewStyle()
+	} else {
+		cp := drawn
+		v.drawn = &cp
+	}
+	v.styled = true
 }
 
 // layoutHost binds the surface's views, placement and clock to the layout animations apple shares with UIKit and AppKit.
@@ -397,7 +410,7 @@ func (v *view) place(f driver.Bounds) {
 	} else {
 		v.layerGeom.ClearSize()
 	}
-	transformed := v.styled && v.drawn.Transform != (driver.Transform{})
+	transformed := v.styled && v.drawnStyle().Transform != (driver.Transform{})
 	if !transformed && v.bar == nil && v.kind != driver.KindScroll {
 		apple.MsgRect(v.native, selSetFrame, apple.Rect(float64(f.Origin.X+v.shift.X), float64(f.Origin.Y+v.shift.Y),
 			float64(f.Size.Width), float64(f.Size.Height)))
@@ -414,17 +427,17 @@ func (v *view) place(f driver.Bounds) {
 	layer := v.layer
 	if transformed {
 		// Its origin is a point of the old size.
-		apple.SetTransformGeometry(layer, v.drawn.Transform, &v.layerGeom)
+		apple.SetTransformGeometry(layer, v.drawnStyle().Transform, &v.layerGeom)
 	}
 	apple.LayoutDecor(layer)
 	if resized && v.container != 0 {
 		// As last drawn, animated corners and all: only the view's own layer leaves the clip out. The perspective's centre follows the size too.
-		held := v.drawn
+		held := *v.drawnStyle()
 		held.Clip = v.clipHeld
 		v.fitHolder(&held)
 	}
 	if v.backdrop != 0 {
-		v.fitBackdrop(&v.style, float64(f.Size.Width), float64(f.Size.Height))
+		v.fitBackdrop(v.viewStyle(), float64(f.Size.Width), float64(f.Size.Height))
 	}
 	if v.componentView != 0 {
 		apple.MsgRect(v.componentView, selSetFrame, apple.Rect(0, 0, float64(f.Size.Width), float64(f.Size.Height)))

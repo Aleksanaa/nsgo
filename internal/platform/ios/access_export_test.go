@@ -12,7 +12,7 @@ import (
 func ViewAccessibilityForTest(testID string) (label string, exposed, ok bool) {
 	onMainSync(func() {
 		for _, v := range runner.views {
-			if v == nil || v.props.TestID != testID {
+			if v == nil || v.viewProps().TestID != testID {
 				continue
 			}
 			ok = true

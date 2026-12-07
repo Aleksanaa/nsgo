@@ -99,7 +99,9 @@ func MeasuresAsBefore(n Node) bool {
 	style := n.Style()
 	for i := range st.extra.asked {
 		a := &st.extra.asked[i]
-		if out := computeLeafLayout(a.in, style, n); !sameOutput(&out, &a.out) {
+		out := computeLeafLayout(a.in, style, n)
+		if out.size != a.out.size || out.scrollableOverflow != a.out.scrollableOverflow ||
+			out.marginsCanCollapseThrough != a.out.marginsCanCollapseThrough {
 			return false
 		}
 	}

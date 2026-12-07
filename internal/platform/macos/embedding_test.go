@@ -198,7 +198,7 @@ func newEmbeddedScrollFixture(t *testing.T) *embeddedScrollFixture {
 				if v == nil || !v.framed {
 					continue
 				}
-				switch v.props.TestID {
+				switch v.viewProps().TestID {
 				case "vscroll":
 					f.vScroll = v
 				case "hscroll":
@@ -630,7 +630,7 @@ func TestEmbeddedScrollCustomHostResponderAndMomentum(t *testing.T) {
 			until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.02)
 			objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(sel("runUntilDate:"), until)
 			for _, v := range s.views {
-				if v != nil && v.framed && v.props.TestID == "inner" && v.sc.content.Height > 500 {
+				if v != nil && v.framed && v.viewProps().TestID == "inner" && v.sc.content.Height > 500 {
 					vScroll = v
 					ready = true
 				}

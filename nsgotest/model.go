@@ -659,6 +659,7 @@ func (a *App) apply(b *driver.MountBatch) {
 			a.deleteGPUView(it.ID)
 			delete(a.views, it.ID)
 			delete(a.edits, it.ID)
+			delete(a.bound, it.ID)
 		case driver.ItemRemove:
 			v.detach()
 		case driver.ItemInsert:
@@ -901,25 +902,28 @@ func (a *App) apply(b *driver.MountBatch) {
 		case driver.ItemAnimation:
 			a.anim.Apply(it.Animation())
 			for _, op := range it.Animation() {
-				if a.bound == nil {
-					a.bound = map[driver.NodeID]*Bindings{}
-				}
-				b := a.bound[op.View]
-				if b == nil {
-					b = &Bindings{}
-					a.bound[op.View] = b
-				}
 				switch op.Kind {
-				case driver.AnimBindPan:
-					b.PanX, b.PanY = op.X, op.Y
-				case driver.AnimBindScroll:
-					b.ScrollX, b.ScrollY = op.X, op.Y
-				case driver.AnimBindPinch:
-					b.Pinch = op.Node
-				case driver.AnimBindRotation:
-					b.Rotation = op.Node
-				case driver.AnimBindPull:
-					b.Pull = op.Node
+				case driver.AnimBindPan, driver.AnimBindScroll, driver.AnimBindPinch, driver.AnimBindRotation, driver.AnimBindPull:
+					if a.bound == nil {
+						a.bound = map[driver.NodeID]*Bindings{}
+					}
+					b := a.bound[op.View]
+					if b == nil {
+						b = &Bindings{}
+						a.bound[op.View] = b
+					}
+					switch op.Kind {
+					case driver.AnimBindPan:
+						b.PanX, b.PanY = op.X, op.Y
+					case driver.AnimBindScroll:
+						b.ScrollX, b.ScrollY = op.X, op.Y
+					case driver.AnimBindPinch:
+						b.Pinch = op.Node
+					case driver.AnimBindRotation:
+						b.Rotation = op.Node
+					case driver.AnimBindPull:
+						b.Pull = op.Node
+					}
 				}
 			}
 		case driver.ItemPointerLock:

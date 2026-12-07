@@ -57,7 +57,7 @@ func checkReturnBinding(t *testing.T, multiline bool, submit core.SubmitBehavior
 		var focused bool
 		onMainSync(func() {
 			for _, v := range runner.views {
-				if v != nil && v.input != nil && v.props.TestID == "return" {
+				if v != nil && v.input != nil && v.viewProps().TestID == "return" {
 					text = v.input.text()
 					focused = objc.Send[bool](v.input.field, sel("isFirstResponder"))
 				}

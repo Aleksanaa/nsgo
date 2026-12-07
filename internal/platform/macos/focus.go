@@ -83,7 +83,7 @@ func activates(event objc.ID) bool {
 
 // focusable reports whether v may take the keyboard focus.
 func (v *view) focusable() bool {
-	return v.kind != driver.KindInput && v.props.FocusStop(v.events) && v.inFocusScope()
+	return v.kind != driver.KindInput && v.viewProps().FocusStop(v.events) && v.inFocusScope()
 }
 
 func (v *view) inFocusScope() bool {
@@ -122,7 +122,7 @@ func (v *view) focus() {
 		return
 	}
 	if v.input != nil {
-		if !v.props.Disabled && !v.input.fs.Config.Disabled {
+		if !v.viewProps().Disabled && !v.input.fs.Config.Disabled {
 			v.input.focus()
 		}
 		return
@@ -182,7 +182,7 @@ func (s *surface) focusKeyUse() driver.KeyUse {
 	if v == nil || v.surface != s {
 		return 0
 	}
-	return driver.FocusKeyUse(v.kind, v.props.Role, v.pressable())
+	return driver.FocusKeyUse(v.kind, v.viewProps().Role, v.pressable())
 }
 
 // observeWebFocus follows NSWindow's KVO-compliant firstResponder, including WebKit's descendants and windows belonging to an embedding host.

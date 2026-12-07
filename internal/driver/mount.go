@@ -1148,6 +1148,14 @@ const (
 	KeyboardURL
 )
 
+// ZeroViewStyle is the read-only zero value of ViewStyle, shared by backends
+// for views whose style pointer is nil.
+var ZeroViewStyle ViewStyle
+
+// ZeroViewProps is the read-only zero value of ViewProps, shared by backends
+// for views that have received no ItemViewProps.
+var ZeroViewProps ViewProps
+
 // ViewProps is a view's accessibility and identity.
 type ViewProps struct {
 	Role Role

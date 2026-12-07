@@ -33,11 +33,11 @@ func panView(native objc.ID) *view {
 }
 
 // dragsFiles reports whether a drag on v carries files out of the app now.
-func (v *view) dragsFiles() bool { return driver.DragsFiles(v.events, &v.props) }
+func (v *view) dragsFiles() bool { return driver.DragsFiles(v.events, v.viewProps()) }
 
 // dragFilesOut starts a dragging session carrying v's files from the mouse drag event.
 func (v *view) dragFilesOut(event objc.ID) {
-	files := v.props.DragFileList()
+	files := v.viewProps().DragFileList()
 	at := fromWindow(v.native, eventLocation(event))
 	items := objc.ID(apple.Class("NSMutableArray")).Send(sel("array"))
 	workspace := objc.ID(apple.Class("NSWorkspace")).Send(sel("sharedWorkspace"))
@@ -66,7 +66,7 @@ func fileDragMethods() []objc.MethodDef {
 
 func fileDragMask(self objc.ID, _ objc.SEL, _ objc.ID, _ int) uint {
 	mask := uint(nsDragOperationCopy | nsDragOperationLink)
-	if v := views[self]; v != nil && v.props.DragFilesMove {
+	if v := views[self]; v != nil && v.viewProps().DragFilesMove {
 		mask |= nsDragOperationMove | nsDragOperationGeneric
 	}
 	return mask

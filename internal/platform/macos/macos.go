@@ -109,7 +109,7 @@ type view struct {
 
 	pressing  atomic.Bool
 	longFired atomic.Bool
-	pressAt   driver.Event  // where the press began, and how
+	pressAt   *driver.Event // where the press began, and how (nil when idle)
 	hover     objc.ID       // the tracking area of a view reporting hovers
 	moves     bool          // whether it reports moves
 	overflow  driver.Bounds // where its children reach outside it (ItemOverflow)
@@ -151,7 +151,6 @@ type view struct {
 	image     imageView
 	animation driver.ModalAnimation // a modal's
 	presented bool                  // whether a modal was inserted yet
-	transform driver.Transform      // AppKit drops it when the frame changes
 	drawMu    sync.Mutex            // guards drawing between main thread and async CALayer draws
 	drawing   *driver.Drawing       // a canvas's
 	played    []driver.DrawOp       // the ops it last drew, its bound arguments' values in place
@@ -162,19 +161,20 @@ type view struct {
 	video     *apple.Video          // a video's
 
 	// frame is where the view shows now; style its own style, which its
-	// animated values and a layout animation draw over.
+	// animated values and a layout animation draw over. nil style, drawn,
+	// or props stand for &driver.DefaultViewStyle / &driver.ZeroViewProps.
 	frame       driver.Bounds
 	framed      bool
 	layerGeom   apple.TransformGeometry
 	shift       driver.Point // a sticky cell's, from frame
-	style       driver.ViewStyle
+	style       *driver.ViewStyle
 	animated    driver.AnimatedValues
 	bound       uint16
 	transformTr *driver.StyleTransition
 	// drawn is the style its layer was last drawn with, once styled, and
 	// the default style before. born is the batch that created it, whose
 	// style shows at once.
-	drawn  driver.ViewStyle
+	drawn  *driver.ViewStyle
 	styled bool
 	born   uint64
 
@@ -184,7 +184,7 @@ type view struct {
 
 	// props are the view's last props; the rest what access.go last
 	// gave AppKit.
-	props                                driver.ViewProps
+	props                                *driver.ViewProps
 	propsSet, textSet                    bool
 	axElement, axGrouped                 bool
 	axCustom, axSet, axHidden            bool
@@ -713,7 +713,7 @@ func clipsBounds(v *view, self objc.ID) bool {
 	if v == nil || self == v.native && v.clipHeld {
 		return false
 	}
-	return v.style.Clip || v.kind == driver.KindScroll
+	return v.viewStyle().Clip || v.kind == driver.KindScroll
 }
 
 func makeBackingLayer(self objc.ID, cmd objc.SEL) objc.ID {
@@ -2724,11 +2724,11 @@ func (s *surface) apply(b *driver.MountBatch) {
 		case driver.ItemOverflow:
 			v.overflow, v.transformedKids = it.Frame, it.Transformed
 		case driver.ItemViewStyle:
-			if v.style.Cursor != it.ViewStyle.Cursor || !v.style.CursorImage.Equal(it.ViewStyle.CursorImage) || v.style.Hidden != it.ViewStyle.Hidden {
+			prev := v.viewStyle()
+			if prev.Cursor != it.ViewStyle.Cursor || !prev.CursorImage.Equal(it.ViewStyle.CursorImage) || prev.Hidden != it.ViewStyle.Hidden {
 				s.repick = true
 			}
-			prev := v.style
-			v.style = *it.ViewStyle
+			v.style = it.ViewStyle
 			if v.layout != nil {
 				// A rounded text's layer takes its exact frame (sizeContent).
 				v.sizeContent()
@@ -2737,7 +2737,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 				v.native.Send(sel("setLayerUsesCoreImageFilters:"), true)
 			}
 			v.setBackdrop(it.ViewStyle)
-			v.updateTransformTransition(prev)
+			v.updateTransformTransition(*prev)
 			v.restyleWith(true)
 			if it.ViewStyle.Hidden != prev.Hidden {
 				var hidden uintptr
@@ -2964,11 +2964,32 @@ func (s *surface) startImages() {
 	}, func(v *view, scale float64) { v.image.Start(scale) })
 }
 
+func (v *view) viewStyle() *driver.ViewStyle {
+	if v.style == nil {
+		return &driver.ZeroViewStyle
+	}
+	return v.style
+}
+
+func (v *view) drawnStyle() *driver.ViewStyle {
+	if v.drawn == nil {
+		return &driver.ZeroViewStyle
+	}
+	return v.drawn
+}
+
+func (v *view) viewProps() *driver.ViewProps {
+	if v.props == nil {
+		return &driver.ZeroViewProps
+	}
+	return v.props
+}
+
 func (s *surface) create(kind driver.ViewKind, id driver.NodeID) *view {
 	// A new view has the default style and no props or events: the core
 	// sends them only when they differ.
-	v := &view{surface: s, id: id, kind: kind, style: driver.DefaultViewStyle,
-		drawn: driver.DefaultViewStyle, born: s.batch}
+	v := &view{surface: s, id: id, kind: kind, style: &driver.DefaultViewStyle,
+		drawn: &driver.DefaultViewStyle, props: &driver.ZeroViewProps, born: s.batch}
 	switch kind {
 	case driver.KindScroll:
 		v.native = objc.ID(apple.Msg(objc.ID(classScroll), selNew))
@@ -3025,6 +3046,7 @@ func (s *surface) delete(v *view, kept bool) {
 	delete(s.motions, v)
 	delete(s.transitions, v)
 	delete(s.live, v)
+	delete(s.armed, v)
 	delete(s.inputs, v)
 	if v.sc != nil {
 		s.forgetScroll(v)
@@ -3185,7 +3207,10 @@ func (v *view) page(loc apple.CGPoint) driver.Point {
 
 // pressed reports kind about the press v follows, with where it began.
 func (v *view) pressed(kind driver.EventKind) {
-	e := v.pressAt
+	if v.pressAt == nil {
+		return
+	}
+	e := *v.pressAt
 	e.Kind = kind
 	v.report(e)
 }
@@ -3261,15 +3286,15 @@ func reach(self objc.ID, cmd objc.SEL, p apple.CGPoint) objc.ID {
 	if !mapped {
 		return 0
 	}
-	own, children := driver.ReachView(frame.Size, &v.props, v.overflow, v.transformedKids, local)
+	own, children := driver.ReachView(frame.Size, v.viewProps(), v.overflow, v.transformedKids, local)
 	if own && v.surface.pointer.mode == driver.WindowPointerPainted {
 		switch {
 		case v.image != nil:
 			hit, animated := v.image.HitTest(local)
-			own = hit || driver.Painted(driver.KindView, &v.style, 0, 0)
+			own = hit || driver.Painted(driver.KindView, v.viewStyle(), 0, 0)
 			v.surface.pointer.animatedImage = v.surface.pointer.animatedImage || animated
 		case v.video != nil:
-			own = v.video.HitTestAlpha(local) || driver.Painted(driver.KindView, &v.style, 0, 0)
+			own = v.video.HitTestAlpha(local) || driver.Painted(driver.KindView, v.viewStyle(), 0, 0)
 		}
 	}
 	at := apple.CGPoint{X: float64(local.X), Y: float64(local.Y)}
@@ -3355,7 +3380,7 @@ func (v *view) misses(at driver.Point) bool {
 	if !ok {
 		return true
 	}
-	own, children := driver.ReachView(frame.Size, &v.props, v.overflow, v.transformedKids, local)
+	own, children := driver.ReachView(frame.Size, v.viewProps(), v.overflow, v.transformedKids, local)
 	return !own && !children
 }
 
@@ -3377,14 +3402,14 @@ func (v *view) nativeFrame() driver.Bounds {
 // within reports whether p, in v's coordinates, is on v of bounds b or
 // in its hit slop, where a press ends as a press.
 func (v *view) within(p apple.CGPoint, b apple.CGRect) bool {
-	s := v.props.HitSlop
+	s := v.viewProps().HitSlop
 	return p.X >= -float64(s.Left) && p.Y >= -float64(s.Top) && p.X < b.Size.Width+float64(s.Right) &&
 		p.Y < b.Size.Height+float64(s.Bottom)
 }
 
 // longPressDelay is how long a press on v is held to be a long press.
 func (v *view) longPressDelay() time.Duration {
-	if d := v.props.DelayLongPress; d > 0 {
+	if d := v.viewProps().DelayLongPress; d > 0 {
 		return d
 	}
 	return longPressDelay
@@ -3469,13 +3494,14 @@ func mouseDown(self objc.ID, cmd objc.SEL, event objc.ID) {
 	}
 	v.pressing.Store(true)
 	v.longFired.Store(false)
-	v.pressAt = v.pointer(driver.EventPressDown, event)
-	v.pressAt.Count = uint32(max(objc.Send[int](event, sel("clickCount")), 1))
+	ev := v.pointer(driver.EventPressDown, event)
+	ev.Count = uint32(max(objc.Send[int](event, sel("clickCount")), 1))
 	// A long press on a text's span is the span's.
-	v.pressAt.Index = v.indexAt(v.windowPoint(eventLocation(event)))
+	ev.Index = v.indexAt(v.windowPoint(eventLocation(event)))
+	v.pressAt = &ev
 	v.pressed(driver.EventPressDown)
 	if v.events.Has(driver.EventLongPress) {
-		e, long := v.surface.engine, v.pressAt
+		e, long := v.surface.engine, ev
 		long.Kind, long.ID = driver.EventLongPress, v.id
 		time.AfterFunc(v.longPressDelay(), func() {
 			if v.pressing.Load() && v.longFired.CompareAndSwap(false, true) {
@@ -3533,11 +3559,12 @@ func mouseUp(self objc.ID, cmd objc.SEL, event objc.ID) {
 		return // a pan took the press
 	}
 	v.pressed(driver.EventPressUp)
-	if pressed && !v.longFired.Load() && v.within(p, b) {
-		e := v.pressAt
+	if pressed && !v.longFired.Load() && v.within(p, b) && v.pressAt != nil {
+		e := *v.pressAt
 		e.Kind, e.Index = driver.EventPress, v.indexAt(p)
 		v.report(e)
 	}
+	v.pressAt = nil
 }
 
 // indexAt returns the byte offset of the character at p in a text view,
@@ -3932,10 +3959,11 @@ func cursorAt(hit, up objc.ID, loc apple.CGPoint) (cursor driver.Cursor, custom 
 			}
 		case v.kind == driver.KindNative && n != hit:
 			return driver.CursorAuto, nil, false
-		case v.style.CursorImage != nil:
-			return v.style.Cursor, v.style.CursorImage, true
-		case v.style.Cursor != driver.CursorAuto:
-			return v.style.Cursor, nil, true
+		case v.viewStyle().CursorImage != nil:
+			st := v.viewStyle()
+			return st.Cursor, st.CursorImage, true
+		case v.viewStyle().Cursor != driver.CursorAuto:
+			return v.viewStyle().Cursor, nil, true
 		case v.selects():
 			return driver.CursorText, nil, true
 		}

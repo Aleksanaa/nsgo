@@ -47,7 +47,7 @@ func (t *Tree) inspected(n *node) inspection {
 	if n == nil {
 		return inspection{}
 	}
-	l := &n.lstate.Rounded
+	l := n.roundedLayout()
 	return inspection{bounds: t.devGeometry()[n.id],
 		margin: [4]Points{Points(l.Margin.Top), Points(l.Margin.Right), Points(l.Margin.Bottom), Points(l.Margin.Left)},
 		borderPadding: [4]Points{Points(l.Border.Top + l.Padding.Top), Points(l.Border.Right + l.Padding.Right),

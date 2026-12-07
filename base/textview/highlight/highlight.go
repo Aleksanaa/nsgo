@@ -133,7 +133,9 @@ func tokens(language, code string) []token {
 	if _, ok := cache.entries[key]; !ok {
 		if len(cache.order) == cacheSize {
 			delete(cache.entries, cache.order[0])
-			cache.order = cache.order[1:]
+			copy(cache.order, cache.order[1:])
+			cache.order[len(cache.order)-1] = [2]string{}
+			cache.order = cache.order[:len(cache.order)-1]
 		}
 		cache.order = append(cache.order, key)
 		cache.entries[key] = toks

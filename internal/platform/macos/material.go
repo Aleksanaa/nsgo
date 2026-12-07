@@ -134,7 +134,7 @@ func (v *view) maskBackdrop(vs *driver.ViewStyle, w, h float64) {
 func (s *surface) reblend() {
 	for _, v := range s.views {
 		if v != nil && v.backdrop != 0 && !v.glass && !v.gaussian {
-			v.setBackdrop(&v.style)
+			v.setBackdrop(v.viewStyle())
 		}
 	}
 }

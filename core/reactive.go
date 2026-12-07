@@ -176,6 +176,7 @@ type runtime struct {
 	layoutStyles   layoutStyleIntern
 	viewStyles     parseCache[driver.ViewStyle, *driver.ViewStyle]
 	textFieldCache parseCache[textFields, *textFields]
+	iconDrawings   parseCache[iconDrawingKey, *driver.Drawing]
 	tokenSets      uint64 // the host token sets given so far, which number them
 
 	owner      *Scope       // the owner of what running code creates
@@ -385,7 +386,11 @@ func (cx *Scope) Dispose() {
 	}
 	if cx.comp != nil {
 		cx.comp.unlink()
+		cx.comp.clearOnDispose()
 	}
+	cx.catch = nil
+	cx.work = nil
+	cx.park = nil
 	if p := cx.parent; p != nil {
 		if cx.prev != nil {
 			cx.prev.next = cx.next
@@ -462,6 +467,19 @@ func (cx *Scope) disposeDetached() {
 	}
 	if cx.comp != nil {
 		cx.comp.unlink()
+		cx.comp.clearOnDispose()
+	}
+	cx.catch = nil
+	cx.work = nil
+	cx.park = nil
+}
+
+func (c *computation) clearOnDispose() {
+	c.effect = nil
+	c.fn = nil
+	c.sources = nil
+	if c.subs != nil && len(c.subs.list) == 0 {
+		c.subs.list = nil
 	}
 }
 

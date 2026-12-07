@@ -241,7 +241,7 @@ func (t *Tree) layoutHeaderViews() {
 			continue
 		}
 		t.layoutRoot(n, space, false)
-		l := &n.lstate.Rounded
+		l := n.roundedLayout()
 		t.setFrame(n, Bounds{Size: Size{Width: Points(l.Size.Width), Height: Points(l.Size.Height)}})
 		t.syncFrames(n)
 	}

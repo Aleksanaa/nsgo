@@ -22,14 +22,31 @@ var (
 
 const internCacheSize = 1024
 
+type styleBucket struct {
+	first *Style
+	rest  []*Style
+}
+
 // styleIntern shares immutable *Style values across nodes in one engine using
 // two bounded generations, as parseCache and measureCache do.
 type styleIntern struct {
 	seed     maphash.Seed
-	now, old map[uint64][]*Style
+	now, old map[uint64]styleBucket
 	nowCount int
 	last0    *Style
 	last1    *Style
+}
+
+func (b styleBucket) find(s *Style) *Style {
+	if b.first != nil && sameStyle(b.first, s) {
+		return b.first
+	}
+	for _, cand := range b.rest {
+		if sameStyle(cand, s) {
+			return cand
+		}
+	}
+	return nil
 }
 
 func (c *styleIntern) intern(s *Style) *Style {
@@ -52,22 +69,14 @@ func (c *styleIntern) intern(s *Style) *Style {
 		c.seed = maphash.MakeSeed()
 	}
 	h := hashStyle(c.seed, s)
-	if bucket := c.now[h]; len(bucket) > 0 {
-		for _, cand := range bucket {
-			if sameStyle(cand, s) {
-				c.last1, c.last0 = c.last0, cand
-				return cand
-			}
-		}
+	if cand := c.now[h].find(s); cand != nil {
+		c.last1, c.last0 = c.last0, cand
+		return cand
 	}
-	if bucket := c.old[h]; len(bucket) > 0 {
-		for _, cand := range bucket {
-			if sameStyle(cand, s) {
-				c.put(h, cand)
-				c.last1, c.last0 = c.last0, cand
-				return cand
-			}
-		}
+	if cand := c.old[h].find(s); cand != nil {
+		c.put(h, cand)
+		c.last1, c.last0 = c.last0, cand
+		return cand
 	}
 	stored := c.cloneImmutable(s)
 	c.put(h, stored)
@@ -77,18 +86,24 @@ func (c *styleIntern) intern(s *Style) *Style {
 
 func (c *styleIntern) put(h uint64, s *Style) {
 	if c.now == nil {
-		c.now = make(map[uint64][]*Style)
+		c.now = make(map[uint64]styleBucket)
 	}
 	if c.nowCount >= internCacheSize {
 		c.old, c.now = c.now, c.old
 		if c.now == nil {
-			c.now = make(map[uint64][]*Style)
+			c.now = make(map[uint64]styleBucket)
 		} else {
 			clear(c.now)
 		}
 		c.nowCount = 0
 	}
-	c.now[h] = append(c.now[h], s)
+	b := c.now[h]
+	if b.first == nil {
+		b.first = s
+	} else {
+		b.rest = append(b.rest, s)
+	}
+	c.now[h] = b
 	c.nowCount++
 }
 
@@ -548,13 +563,30 @@ func writeStateSetHash(h *maphash.Hash, st stateSet) {
 	}
 }
 
+type layoutStyleBucket struct {
+	first *layout.Style
+	rest  []*layout.Style
+}
+
 // layoutStyleIntern shares immutable *layout.Style values across nodes in one engine.
 type layoutStyleIntern struct {
 	seed     maphash.Seed
-	now, old map[uint64][]*layout.Style
+	now, old map[uint64]layoutStyleBucket
 	nowCount int
 	last0    *layout.Style
 	last1    *layout.Style
+}
+
+func (b layoutStyleBucket) find(s *layout.Style) *layout.Style {
+	if b.first != nil && b.first.Equal(s) {
+		return b.first
+	}
+	for _, cand := range b.rest {
+		if cand.Equal(s) {
+			return cand
+		}
+	}
+	return nil
 }
 
 func (c *layoutStyleIntern) intern(s *layout.Style) *layout.Style {
@@ -569,22 +601,14 @@ func (c *layoutStyleIntern) intern(s *layout.Style) *layout.Style {
 		c.seed = maphash.MakeSeed()
 	}
 	h := hashLayoutStyle(c.seed, s)
-	if bucket := c.now[h]; len(bucket) > 0 {
-		for _, cand := range bucket {
-			if cand.Equal(s) {
-				c.last1, c.last0 = c.last0, cand
-				return cand
-			}
-		}
+	if cand := c.now[h].find(s); cand != nil {
+		c.last1, c.last0 = c.last0, cand
+		return cand
 	}
-	if bucket := c.old[h]; len(bucket) > 0 {
-		for _, cand := range bucket {
-			if cand.Equal(s) {
-				c.put(h, cand)
-				c.last1, c.last0 = c.last0, cand
-				return cand
-			}
-		}
+	if cand := c.old[h].find(s); cand != nil {
+		c.put(h, cand)
+		c.last1, c.last0 = c.last0, cand
+		return cand
 	}
 	stored := new(layout.Style)
 	*stored = *s
@@ -595,18 +619,24 @@ func (c *layoutStyleIntern) intern(s *layout.Style) *layout.Style {
 
 func (c *layoutStyleIntern) put(h uint64, s *layout.Style) {
 	if c.now == nil {
-		c.now = make(map[uint64][]*layout.Style)
+		c.now = make(map[uint64]layoutStyleBucket)
 	}
 	if c.nowCount >= internCacheSize {
 		c.old, c.now = c.now, c.old
 		if c.now == nil {
-			c.now = make(map[uint64][]*layout.Style)
+			c.now = make(map[uint64]layoutStyleBucket)
 		} else {
 			clear(c.now)
 		}
 		c.nowCount = 0
 	}
-	c.now[h] = append(c.now[h], s)
+	b := c.now[h]
+	if b.first == nil {
+		b.first = s
+	} else {
+		b.rest = append(b.rest, s)
+	}
+	c.now[h] = b
 	c.nowCount++
 }
 
@@ -675,7 +705,9 @@ func (rt *runtime) internViewStyle(vs driver.ViewStyle) *driver.ViewStyle {
 	if vs == defaultViewStyle {
 		return &defaultViewStyle
 	}
-	if rt == nil {
+	// Effects and CursorImage carry freshly-allocated pointers that cannot match
+	// by struct equality; caching them would only retain dead entries.
+	if rt == nil || vs.Effects != nil || vs.CursorImage != nil {
 		cp := vs
 		return &cp
 	}

@@ -287,7 +287,7 @@ func PressInSceneForTest(sc SceneForTest, testID string) error {
 			return
 		}
 		s = v.surface
-		i := slices.IndexFunc(s.views, func(v *view) bool { return v != nil && v.props.TestID == testID })
+		i := slices.IndexFunc(s.views, func(v *view) bool { return v != nil && v.viewProps().TestID == testID })
 		if i < 0 {
 			err = fmt.Errorf("the scene shows no %q", testID)
 			return

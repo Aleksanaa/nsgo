@@ -108,7 +108,7 @@ func TestInputReportsTextCommands(t *testing.T) {
 		}
 		byTestID := func(id string) *input {
 			for _, v := range live.views {
-				if v != nil && v.props.TestID == id {
+				if v != nil && v.viewProps().TestID == id {
 					return v.input
 				}
 			}

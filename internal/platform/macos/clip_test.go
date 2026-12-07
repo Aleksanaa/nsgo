@@ -51,7 +51,7 @@ func aHolderIsHitAsItsView(t *testing.T) {
 	if got := hit(60, 60); got != childNative {
 		t.Errorf("the child hit %v, want %v", got, childNative)
 	}
-	v.props.PointerEvents = driver.PointerEventsBoxNone
+	v.props = &driver.ViewProps{PointerEvents: driver.PointerEventsBoxNone}
 	if got := hit(150, 150); got != 0 {
 		t.Errorf("a box-none view's empty area hit %v; the pointer should go through it", got)
 	}
@@ -117,7 +117,7 @@ func aHolderKeepsThePerspective(t *testing.T) {
 	}
 
 	plain.Clip = false
-	v.drawn, v.styled = plain, true
+	v.drawn, v.styled = &plain, true
 	v.place(driver.Bounds{Size: driver.Size{Width: 400, Height: 300}})
 	if got, w := sublayer(layer), want(layer, plain); got != w {
 		t.Errorf("after a resize the holder's sublayer transform is %v, want %v", got, w)

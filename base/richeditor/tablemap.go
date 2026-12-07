@@ -4,6 +4,7 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"weak"
 )
 
 // Tables are prosemirror-tables' (MIT, © Marijn Haverbeke and others) with
@@ -78,26 +79,43 @@ type TableMap struct {
 }
 
 var (
-	tableMaps    = map[*Node]*TableMap{}
-	tableOrder   []*Node
+	tableMaps    = map[weak.Pointer[Node]]*TableMap{}
+	tableOrder   []weak.Pointer[Node]
 	tableMapLock sync.Mutex
 )
 
 const tableMapCache = 16
 
-// TableMapOf is table's map, cached by node.
+// TableMapOf is table's map, cached weakly by node so closed documents and
+// schemas are never retained by the cache.
 func TableMapOf(table *Node) *TableMap {
+	key := weak.Make(table)
 	tableMapLock.Lock()
 	defer tableMapLock.Unlock()
-	if m := tableMaps[table]; m != nil {
+	if m := tableMaps[key]; m != nil {
 		return m
 	}
 	m := computeMap(table)
-	tableMaps[table] = m
-	tableOrder = append(tableOrder, table)
+	tableMaps[key] = m
+	tableOrder = append(tableOrder, key)
 	if len(tableOrder) > tableMapCache {
-		delete(tableMaps, tableOrder[0])
-		tableOrder = tableOrder[1:]
+		n := 0
+		for _, k := range tableOrder {
+			if k.Value() == nil {
+				delete(tableMaps, k)
+				continue
+			}
+			tableOrder[n] = k
+			n++
+		}
+		clear(tableOrder[n:])
+		tableOrder = tableOrder[:n]
+		if len(tableOrder) > tableMapCache {
+			delete(tableMaps, tableOrder[0])
+			copy(tableOrder, tableOrder[1:])
+			tableOrder[len(tableOrder)-1] = weak.Pointer[Node]{}
+			tableOrder = tableOrder[:len(tableOrder)-1]
+		}
 	}
 	return m
 }

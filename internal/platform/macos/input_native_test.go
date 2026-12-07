@@ -167,7 +167,7 @@ func TestInputMethodCommitAndSinkCandidates(t *testing.T) {
 		}
 		viewByTestID := func(id string) *view {
 			for _, v := range live.views {
-				if v != nil && v.props.TestID == id {
+				if v != nil && v.viewProps().TestID == id {
 					return v
 				}
 			}

@@ -113,7 +113,7 @@ func (s *surface) rootView() *view {
 }
 
 // showsBeyond reports whether the core placed v for a panel of its own.
-func showsBeyond(v *view) bool { return v.props.BeyondWindow && !v.style.Hidden }
+func showsBeyond(v *view) bool { return v.viewProps().BeyondWindow && !v.viewStyle().Hidden }
 
 // keeps reports whether p still shows its overlay.
 func (p *overlayPanel) keeps(root *view) bool {
@@ -267,7 +267,7 @@ func drawnBox(v *view) (l, t, r, b float64) {
 	grow := func(x0, y0, x1, y1 float64) {
 		l, t, r, b = min(l, x0), min(t, y0), max(r, x1), max(b, y1)
 	}
-	st := &v.style
+	st := v.viewStyle()
 	if st.Outline.Visible() {
 		o := max(float64(st.Outline.Offset+st.Outline.Width), 0)
 		grow(-o, -o, w+o, h+o)
@@ -293,7 +293,7 @@ func drawnBox(v *view) (l, t, r, b float64) {
 	subs := v.childHost().Send(selSubviews)
 	for i := range apple.Msg(subs, selCount) {
 		c := views[subs.Send(selObjectAtIndex, i)]
-		if c == nil || c.style.Hidden || c.native.Send(selSuperview) != v.childHost() {
+		if c == nil || c.viewStyle().Hidden || c.native.Send(selSuperview) != v.childHost() {
 			continue
 		}
 		cf := c.nativeFrame()
@@ -404,9 +404,9 @@ func (p *overlayPanel) takesPointer(loc apple.CGPoint) bool {
 	over := driver.Points(at.X) >= f.Origin.X && driver.Points(at.Y) >= f.Origin.Y &&
 		driver.Points(at.X) < f.Origin.X+f.Size.Width && driver.Points(at.Y) < f.Origin.Y+f.Size.Height
 	switch {
-	case !over || p.v.props.PointerEvents == driver.PointerEventsNone:
+	case !over || p.v.viewProps().PointerEvents == driver.PointerEventsNone:
 		return false
-	case p.v.props.PointerEvents == driver.PointerEventsBoxNone:
+	case p.v.viewProps().PointerEvents == driver.PointerEventsBoxNone:
 		return p.v.native.Send(sel("hitTest:"), at) != 0
 	}
 	return true

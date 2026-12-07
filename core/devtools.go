@@ -479,7 +479,7 @@ func (t *Tree) devBox(n *node, geometry map[NodeID]Bounds) (Bounds, devtools.Box
 }
 
 func devBoxEdges(n *node) devtools.Box {
-	l := &n.lstate.Rounded
+	l := n.roundedLayout()
 	return devtools.Box{Margin: fourSides(l.Margin.Top, l.Margin.Right, l.Margin.Bottom, l.Margin.Left),
 		Border: fourSides(l.Border.Top, l.Border.Right, l.Border.Bottom, l.Border.Left), Padding: fourSides(l.Padding.Top, l.Padding.Right, l.Padding.Bottom, l.Padding.Left)}
 }

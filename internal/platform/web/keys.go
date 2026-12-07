@@ -87,7 +87,7 @@ func (s *surface) focusKeyUse() driver.KeyUse {
 	if v == nil {
 		return 0
 	}
-	return driver.FocusKeyUse(v.kind, v.props.Role, v.pressable())
+	return driver.FocusKeyUse(v.kind, v.viewProps().Role, v.pressable())
 }
 
 // keyName returns the normalized name of e's key without modifiers, or

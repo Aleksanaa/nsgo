@@ -180,7 +180,7 @@ func (v *view) shownPart() (driver.Bounds, bool) {
 	r.Origin.Y += v.shift.Y
 	o := r.Origin
 	for n := v; ; n = n.up {
-		if n == nil || s.views[n.id] != n || n.style.Hidden {
+		if n == nil || s.views[n.id] != n || n.viewStyle().Hidden {
 			return driver.Bounds{}, false
 		}
 		if n.id == s.root {
@@ -270,7 +270,7 @@ func (v *view) sizeContent() {
 		return
 	}
 	f := v.contentFrame()
-	keeps := v.layout != nil && !v.style.Rounded()
+	keeps := v.layout != nil && !v.viewStyle().Rounded()
 	if f == v.needFrame && (keeps || f == v.laidFrame) {
 		return
 	}

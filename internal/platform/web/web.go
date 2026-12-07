@@ -347,14 +347,14 @@ type view struct {
 	disabled   bool
 	// props are the view's last props; grouped hides its children from
 	// screen readers, and a11yFocus keeps it focusable for them.
-	props     driver.ViewProps
+	props     *driver.ViewProps
 	grouped   bool
 	a11yFocus bool
 
 	// style is the view's own, which its animated values draw over;
 	// layoutAnim the layout animation moving it, appearAnim the one
 	// bringing it in.
-	style driver.ViewStyle
+	style *driver.ViewStyle
 	// keyframes is the keyframe animation the Web Animations in running
 	// play.
 	keyframes    driver.KeyframeAnimation
@@ -378,6 +378,20 @@ type view struct {
 	trackPage bool // in a list in its scroll view's viewport
 	stickyIn  *view
 	sticky    driver.StickyCell
+}
+
+func (v *view) viewStyle() *driver.ViewStyle {
+	if v.style == nil {
+		return &driver.ZeroViewStyle
+	}
+	return v.style
+}
+
+func (v *view) viewProps() *driver.ViewProps {
+	if v.props == nil {
+		return &driver.ZeroViewProps
+	}
+	return v.props
 }
 
 // listeners are event listeners added until their owner goes.
@@ -1798,7 +1812,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 			}
 			v.unborder(b)
 			if parent.grouped || v.el.Call("hasAttribute", "aria-hidden").Bool() {
-				hidden := parent.grouped || v.props.ElementsHidden && v.kind != driver.KindInput
+				hidden := parent.grouped || v.viewProps().ElementsHidden && v.kind != driver.KindInput
 				setAttr(v.el, "aria-hidden", map[bool]string{true: "true"}[hidden])
 			}
 			// A text's children are its attachments, which copying leaves
@@ -1839,6 +1853,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 			}
 			v.stopTransformRaster()
 			delete(s.slicedCanvases, v)
+			delete(s.stickyBound, v)
 			s.dom.forget(it.ID)
 			if v.kind == driver.KindModal {
 				if v.cancelAnim != nil {
@@ -1951,8 +1966,8 @@ func (s *surface) mount(b *driver.MountBatch) {
 				}
 			}
 		case driver.ItemViewStyle:
-			prev := v.style
-			v.style = *it.ViewStyle
+			prev := *v.viewStyle()
+			v.style = it.ViewStyle
 			s.updateStyleTransition(v, prev)
 			v.styled = true
 			s.setViewStyle(v, it.ViewStyle)
@@ -2069,7 +2084,11 @@ func (s *surface) mount(b *driver.MountBatch) {
 		case driver.ItemEvents:
 			s.setEvents(v, it.Events)
 		case driver.ItemAccessibilityLabel:
-			v.props.Label = it.Value
+			if v.viewProps().Label != it.Value {
+				cp := *v.viewProps()
+				cp.Label = it.Value
+				v.props = &cp
+			}
 			el := v.el
 			if v.kind == driver.KindInput {
 				el = v.inner
@@ -2079,7 +2098,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 			v.focusAccessibilityNode(it.Value)
 		case driver.ItemViewProps:
 			v.disabled = it.ViewProps.Disabled
-			v.props = *it.ViewProps
+			v.props = it.ViewProps
 			s.setDocumentProps(v, it.ViewProps)
 			setViewProps(v, it.ViewProps)
 			s.setPointer(v, it.ViewProps)
@@ -2104,7 +2123,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 		case driver.ItemFocus:
 			if v.kind == driver.KindInput {
 				v.inner.Call("focus")
-			} else if v.props.FocusStop(v.events) {
+			} else if v.viewProps().FocusStop(v.events) {
 				v.el.Call("focus")
 			}
 		case driver.ItemBlur:
@@ -2191,7 +2210,7 @@ func (s *surface) create(id driver.NodeID, kind driver.ViewKind) *view {
 	}
 	// A new view has the default style and no props or events: the core
 	// sends them only when they differ, and the element shows them as it is.
-	v := &view{id: id, kind: kind, el: s.element("div"), style: driver.DefaultViewStyle, born: s.batch,
+	v := &view{id: id, kind: kind, el: s.element("div"), style: &driver.DefaultViewStyle, born: s.batch,
 		accessPrefix: fmt.Sprintf("nsgo-a11y-%p-", s)}
 	v.el.Get("classList").Call("add", "nsgo-view")
 	v.el.Set("nsgoID", int(id))
@@ -2296,7 +2315,7 @@ func (s *surface) setViewStyle(v *view, vs *driver.ViewStyle) {
 // setLook gives v the class of its view style, at its size.
 func (s *surface) setLook(v *view) {
 	c := s.css[:0]
-	viewCSS(&c, &v.style, v.size, v.kind, v.glassActive, s.shownDark())
+	viewCSS(&c, v.viewStyle(), v.size, v.kind, v.glassActive, s.shownDark())
 	s.setClass(v.el, &v.look, c)
 	s.css = c
 }
@@ -2362,18 +2381,19 @@ func (v *view) feelCSS(c cssText) cssText {
 }
 
 func (v *view) feelCSSWith(c cssText, s *surface) cssText {
-	if v.style.CursorImage != nil {
+	vs := v.viewStyle()
+	if vs.CursorImage != nil {
 		var dpr float32 = 1
 		if s != nil && s.env.PixelRatio > 0 {
 			dpr = s.env.PixelRatio
 		}
-		url1x := s.cursorURL(v.style.CursorImage.Image)
-		url2x := s.cursorURL(v.style.CursorImage.Image2x)
-		for _, decl := range webstyle.CustomCursorDeclarations(v.style.Cursor, v.style.CursorImage, url1x, url2x, dpr) {
+		url1x := s.cursorURL(vs.CursorImage.Image)
+		url2x := s.cursorURL(vs.CursorImage.Image2x)
+		for _, decl := range webstyle.CustomCursorDeclarations(vs.Cursor, vs.CursorImage, url1x, url2x, dpr) {
 			c.add("cursor", decl)
 		}
-	} else if v.style.Cursor != driver.CursorAuto {
-		c.add("cursor", v.style.Cursor.Name())
+	} else if vs.Cursor != driver.CursorAuto {
+		c.add("cursor", vs.Cursor.Name())
 	}
 	if v.kind != driver.KindInput {
 		c.add("touch-action", v.touchAction())
@@ -2746,8 +2766,8 @@ func (v *view) setTabIndex() {
 	}
 	tabIndex := ""
 	switch {
-	case v.props.ElementsHidden || v.props.Disabled:
-	case (v.pressable() || v.props.Focusable) && !v.props.NoFocus || v.events.Has(driver.EventAccessibilityAction) && v.hasKeyAction():
+	case v.viewProps().ElementsHidden || v.viewProps().Disabled:
+	case (v.pressable() || v.viewProps().Focusable) && !v.viewProps().NoFocus || v.events.Has(driver.EventAccessibilityAction) && v.hasKeyAction():
 		tabIndex = "0"
 	case v.a11yFocus:
 		tabIndex = "-1"
@@ -2760,7 +2780,7 @@ func (v *view) setTabIndex() {
 }
 
 func (v *view) hasKeyAction() bool {
-	for _, a := range v.props.ActionList() {
+	for _, a := range v.viewProps().ActionList() {
 		for _, name := range actionKeys {
 			if a.Name == name {
 				return true
@@ -3332,7 +3352,7 @@ func (s *surface) pointerDown(e js.Value) {
 	s.pressed(v, driver.EventPressDown)
 	if v.events.Has(driver.EventLongPress) {
 		delay := longPressDelay
-		if d := v.props.DelayLongPress; d > 0 {
+		if d := v.viewProps().DelayLongPress; d > 0 {
 			delay = int(d.Milliseconds())
 		}
 		s.timer = js.Global().Call("setTimeout", s.longPress, delay)
@@ -3535,7 +3555,7 @@ func (s *surface) keyDown(e js.Value) {
 	if v == nil || v.kind == driver.KindInput {
 		return
 	}
-	if name := actionKeys[k]; name != "" && v.el.Equal(el) && v.props.HasAction(name) &&
+	if name := actionKeys[k]; name != "" && v.el.Equal(el) && v.viewProps().HasAction(name) &&
 		v.events.Has(driver.EventAccessibilityAction) && !e.Get("isComposing").Bool() {
 		e.Call("preventDefault")
 		e.Call("stopPropagation")

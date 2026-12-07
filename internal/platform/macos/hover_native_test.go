@@ -61,7 +61,7 @@ func hoverEntersViewsInsidePressables(t *testing.T) {
 	}
 	find := func(id string) *view {
 		for _, v := range ev.s.views {
-			if v != nil && v.props.TestID == id {
+			if v != nil && v.viewProps().TestID == id {
 				return v
 			}
 		}

@@ -102,7 +102,7 @@ func (v *view) holdClip(vs *driver.ViewStyle) bool {
 		v.surface.container(v)
 	}
 	if v.container != 0 {
-		if !v.holderFit || !v.styled || held != v.clipHeld || !apple.SameClipStyle(&v.drawn, vs) {
+		if !v.holderFit || !v.styled || held != v.clipHeld || !apple.SameClipStyle(v.drawnStyle(), vs) {
 			clip := *vs
 			clip.Clip = held
 			v.fitHolder(&clip)

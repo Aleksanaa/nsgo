@@ -135,6 +135,7 @@ func (b *buffer) record(changes []change, before, after []selection, kind editKi
 	if len(changes) == 0 {
 		return
 	}
+	clear(b.redo)
 	b.redo = b.redo[:0]
 	if n := len(b.undo); n > 0 && b.open && kind != kindOther && b.undo[n-1].kind == kind && b.merges(b.undo[n-1], changes, kind) {
 		last := &b.undo[n-1]
@@ -144,7 +145,9 @@ func (b *buffer) record(changes []change, before, after []selection, kind editKi
 	}
 	b.undo = append(b.undo, undoStep{changes: changes, before: before, after: after, kind: kind})
 	if len(b.undo) > maxUndo {
-		b.undo = b.undo[1:]
+		copy(b.undo, b.undo[1:])
+		b.undo[len(b.undo)-1] = undoStep{}
+		b.undo = b.undo[:len(b.undo)-1]
 	}
 	b.open = kind != kindOther
 }

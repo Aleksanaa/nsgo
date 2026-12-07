@@ -572,7 +572,7 @@ func (s *surface) layoutBar(v *view) {
 // reportScreenInsets reports EventScreenInsets for screen v from UIKit's safeAreaInsets and the measured header bar when they change.
 func (s *surface) reportScreenInsets(v *view) {
 	b := v.bar
-	if b == nil || v.style.Hidden || v.native.Send(sel("window")) == 0 {
+	if b == nil || v.viewStyle().Hidden || v.native.Send(sel("window")) == 0 {
 		return
 	}
 	bounds := objc.Send[apple.CGRect](v.native, selBounds)
@@ -997,7 +997,7 @@ func (s *surface) touchStack(stack *view) {
 func (s *surface) topScreen(stack *view) *view {
 	subs := apple.Subviews(stack.children())
 	for _, sub := range slices.Backward(subs) {
-		if v := views[sub]; v != nil && v.bar != nil && !v.style.Hidden {
+		if v := views[sub]; v != nil && v.bar != nil && !v.viewStyle().Hidden {
 			return v
 		}
 	}
@@ -1043,7 +1043,7 @@ func (s *surface) coverScreens(items []driver.MountItem) {
 		if it.Kind != driver.ItemViewStyle || !it.ViewStyle.Hidden || int(it.ID) >= len(s.views) {
 			continue
 		}
-		if v := s.views[it.ID]; v != nil && v.bar != nil && !v.style.Hidden {
+		if v := s.views[it.ID]; v != nil && v.bar != nil && !v.viewStyle().Hidden {
 			s.touchStack(s.stackOf(v))
 		}
 	}
@@ -1275,7 +1275,7 @@ func (s *surface) endSlide(sl *slide) {
 		// The screen it covered hides as the core has it.
 		for _, v := range []*view{sl.top, sl.below} {
 			if v != nil && s.views[v.id] == v {
-				v.native.Send(selSetHidden, v.style.Hidden)
+				v.native.Send(selSetHidden, v.viewStyle().Hidden)
 			}
 		}
 		s.scheduleWarmNavBar()

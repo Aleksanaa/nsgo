@@ -101,7 +101,9 @@ func TestWebViewUnderOverlayPickAndTracking(t *testing.T) {
 		// Mount a sibling overlay covering the left half (0..150, 0..200).
 		overlayV := s.create(driver.KindView, 2)
 		s.views[2] = overlayV
-		overlayV.style.Cursor = driver.CursorCrosshair
+		st := *overlayV.viewStyle()
+		st.Cursor = driver.CursorCrosshair
+		overlayV.style = &st
 		overlayV.native.Send(selSetFrame, apple.Rect(0, 0, 150, 200))
 		overlayV.frame = driver.Bounds{Size: driver.Size{Width: 150, Height: 200}}
 		overlayV.framed = true

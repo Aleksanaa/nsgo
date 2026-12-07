@@ -36,7 +36,7 @@ type stateExtra struct {
 	// cache was last cleared, each once: what every layout above it was
 	// computed from (MeasuresAsBefore).
 	asked    []answer
-	askedBuf [4]answer
+	askedBuf [2]answer
 }
 
 // State is what layout keeps for a node: its results, its cache and the
@@ -114,10 +114,17 @@ func (s *State) gridInfo() *gridInfo {
 // what is rounded through another containing block.
 func (s *State) Rounds() uint64 { return s.rounds }
 
+// leafOutput is the subset of layoutOutput that computeLeafLayout produces.
+type leafOutput struct {
+	size                      Size[float32]
+	scrollableOverflow        Rect[float32]
+	marginsCanCollapseThrough bool
+}
+
 // answer is what a leaf gave back for an input.
 type answer struct {
 	in  layoutInput
-	out layoutOutput
+	out leafOutput
 }
 
 // maxAsked is how many answers a leaf keeps: layout asks a few, its sizes
@@ -156,7 +163,14 @@ func (s *State) ask(in *layoutInput, out *layoutOutput) {
 	if ex.asked == nil {
 		ex.asked = ex.askedBuf[:0]
 	}
-	ex.asked = append(ex.asked, answer{*in, *out})
+	ex.asked = append(ex.asked, answer{
+		in: *in,
+		out: leafOutput{
+			size:                      out.size,
+			scrollableOverflow:        out.scrollableOverflow,
+			marginsCanCollapseThrough: out.marginsCanCollapseThrough,
+		},
+	})
 }
 
 // Hoisted returns the out-of-flow (absolutely or fixed positioned) boxes for

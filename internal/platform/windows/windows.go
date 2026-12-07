@@ -340,9 +340,9 @@ type view struct {
 	transition *transition
 	scrolling  *scrollbar.OffsetAnimation
 	// animated are the values bound to the view, Set 0 when none; drawn is
-	// its style with them, as styleOf last made it.
+	// its style with them, allocated lazily when animated.Set != 0.
 	animated driver.AnimatedValues
-	drawn    driver.ViewStyle
+	drawn    *driver.ViewStyle
 	// What a LayoutAnimation animates: the frame drawn, moving to frame,
 	// and the view appearing or going.
 	moving *moving

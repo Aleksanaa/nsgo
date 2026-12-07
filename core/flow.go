@@ -147,6 +147,7 @@ type eachRow[T any] struct {
 	item  *Signal[T]
 	index *Signal[int]
 	node  *node // the row's region
+	gen   uint64
 }
 
 // mount implements regionMounter: one render effect matches rows to keys.
@@ -158,21 +159,51 @@ func (e *each[T, K]) mount(t *Tree, region *node, owner *Scope) {
 	}
 	rows := map[K]*eachRow[T]{}
 	var extra []*eachRow[T] // rows of duplicate keys, built again each run
+	var order []*node
+	var gen uint64
 	owner.renderEffect(func() {
 		items := e.items()
 		owner.Untrack(func() {
-			next := make(map[K]*eachRow[T], len(items))
+			gen++
 			var nextExtra []*eachRow[T]
-			order := make([]*node, 0, len(items))
+			if len(items) == 0 {
+				for _, r := range rows {
+					r.scope.Dispose()
+					t.discard(r.node)
+				}
+				if len(rows) > 64 {
+					rows = map[K]*eachRow[T]{}
+				} else {
+					clear(rows)
+				}
+				for _, r := range extra {
+					r.scope.Dispose()
+					t.discard(r.node)
+				}
+				extra = nil
+				t.setChildren(region, nil)
+				if cap(order) > 64 {
+					order = nil
+				}
+				return
+			}
+			if cap(order) < len(items) {
+				order = make([]*node, 0, len(items))
+			} else {
+				order = order[:0]
+			}
+			unique := 0
 			for i, it := range items {
 				k := e.key(it)
-				r, kept := rows[k]
-				if kept {
-					delete(rows, k)
+				r, exists := rows[k]
+				if exists && r.gen != gen {
+					r.gen = gen
+					unique++
 					r.item.Set(it)
 					r.index.Set(i)
 				} else {
-					r = &eachRow[T]{scope: &Scope{}}
+					dup := exists // already claimed in this generation
+					r = &eachRow[T]{scope: &Scope{}, gen: gen}
 					owner.adopt(r.scope)
 					r.item = NewSignalFunc(r.scope, it, same)
 					r.index = NewSignal(r.scope, i)
@@ -189,24 +220,32 @@ func (e *each[T, K]) mount(t *Tree, region *node, owner *Scope) {
 							t.mount(r.scope, r.node, e.after(r.scope, row))
 						}
 					})
-				}
-				if _, dup := next[k]; dup {
-					nextExtra = append(nextExtra, r)
-				} else {
-					next[k] = r
+					if dup {
+						nextExtra = append(nextExtra, r)
+					} else {
+						rows[k] = r
+						unique++
+					}
 				}
 				order = append(order, r.node)
 			}
-			for _, r := range rows {
-				r.scope.Dispose()
-				t.discard(r.node)
+			if len(rows) > unique {
+				for k, r := range rows {
+					if r.gen != gen {
+						delete(rows, k)
+						r.scope.Dispose()
+						t.discard(r.node)
+					}
+				}
 			}
 			for _, r := range extra {
 				r.scope.Dispose()
 				t.discard(r.node)
 			}
-			rows, extra = next, nextExtra
+			extra = nextExtra
 			t.setChildren(region, order)
+			clear(order)
+			order = order[:0]
 		})
 	})
 }

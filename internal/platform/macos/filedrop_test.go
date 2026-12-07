@@ -214,7 +214,7 @@ func TestFileDropFromFinderReachesView(t *testing.T) {
 							if v == nil || !v.framed {
 								continue
 							}
-							switch v.props.TestID {
+							switch v.viewProps().TestID {
 							case "outer":
 								hasOuter = true
 							case "bottom":

@@ -260,12 +260,12 @@ func TestTextInheritsWrappingSelectionAndLineHeights(t *testing.T) {
 	if long.frame.Size.Height > 20 {
 		t.Errorf("unwrapped text is %v tall", long.frame.Size.Height)
 	}
-	if off.props.Selectable != SelectableOff || off.text.style.LineHeight != 40 {
-		t.Errorf("off: selectable %v, line height %v (twice its own font)", off.props.Selectable, off.text.style.LineHeight)
+	if off.props.Selectable != SelectableOff || off.text.text.Style.LineHeight != 40 {
+		t.Errorf("off: selectable %v, line height %v (twice its own font)", off.props.Selectable, off.text.text.Style.LineHeight)
 	}
 	// Em resolves where it is set: 1.5 of 20, whatever the text's font.
-	if em.text.style.LineHeight != 30 || em.text.noWrap {
-		t.Errorf("em: line height %v, no wrap %v", em.text.style.LineHeight, em.text.noWrap)
+	if em.text.text.Style.LineHeight != 30 || em.text.noWrap {
+		t.Errorf("em: line height %v, no wrap %v", em.text.text.Style.LineHeight, em.text.noWrap)
 	}
 }
 
@@ -308,10 +308,10 @@ func TestDirectionsOverrideBySubtree(t *testing.T) {
 	if f := frames(b)[h.find("first").id]; f.Origin.X != 180 {
 		t.Errorf("first child of a right-to-left row at %v, want the right edge", f.Origin.X)
 	}
-	if !h.find("inherit").text.style.RTL || h.find("ltr").text.style.RTL {
+	if !h.find("inherit").text.text.Style.RTL || h.find("ltr").text.text.Style.RTL {
 		t.Error("text direction does not follow the layout's")
 	}
-	if !h.find("auto").text.style.RTL {
+	if !h.find("auto").text.text.Style.RTL {
 		t.Error("auto direction ignores the first strong character")
 	}
 }

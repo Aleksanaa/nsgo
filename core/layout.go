@@ -47,7 +47,43 @@ func (n *node) ChildCount() int { return len(n.flatChildren()) }
 
 func (n *node) Child(i int) layout.Node { return n.flatChildren()[i] }
 
-func (n *node) LayoutState() *layout.State { return &n.lstate }
+var zeroLayout layout.Layout
+
+func (n *node) LayoutState() *layout.State {
+	if n.lstate == nil {
+		st := &layout.State{SkipAnswers: n.text == nil}
+		if n.owner != nil && n.owner.rt.workObserved {
+			st.SetBeginWork(n.owner.BeginWork)
+		}
+		n.lstate = st
+	}
+	return n.lstate
+}
+
+func (n *node) roundedLayout() *layout.Layout {
+	if n.lstate == nil {
+		return &zeroLayout
+	}
+	return &n.lstate.Rounded
+}
+
+func (n *node) unroundedLayout() *layout.Layout {
+	if n.lstate == nil {
+		return &zeroLayout
+	}
+	return &n.lstate.Unrounded
+}
+
+func (n *node) invalidateLayout() bool {
+	return n.lstate != nil && n.lstate.Invalidate()
+}
+
+func (n *node) layoutRounds() uint64 {
+	if n.lstate == nil {
+		return 0
+	}
+	return n.lstate.Rounds()
+}
 
 func (n *node) Style() *layout.Style {
 	if n.lstyle == nil {
@@ -157,7 +193,7 @@ func (t *Tree) markLayout(n *node) {
 	stops := true
 	for p := n; p != nil; p = p.parent {
 		p.layoutDirty = true
-		p.lstate.Invalidate()
+		p.invalidateLayout()
 		if p.hoist != nil {
 			stops = false
 		}
@@ -244,7 +280,7 @@ func (t *Tree) relayoutBoundaries() bool {
 func (t *Tree) layoutOrigin(n *node) (layout.Point[float32], bool) {
 	var o layout.Point[float32]
 	for a := n.nativeParent(); a != nil; a = a.nativeParent() {
-		l := &a.lstate.Unrounded
+		l := a.unroundedLayout()
 		o.X += l.Location.X
 		o.Y += l.Location.Y
 		if a.isRoot {
@@ -637,7 +673,7 @@ func (t *Tree) layoutRoot(root *node, space Size, fill bool) {
 			root.ownExtra().fill = want
 		}
 		root.lstyle = nil
-		root.lstate.Invalidate()
+		root.invalidateLayout()
 	}
 	syncScrollAxes(root)
 	layout.Compute(root, layout.Size[layout.AvailableSpace]{
@@ -661,10 +697,10 @@ func (t *Tree) syncFrames(n *node) {
 		}
 	}
 	n.layoutDirty = false
-	n.synced = n.lstate.Rounds()
+	n.synced = n.layoutRounds()
 	mirror := n.rtl && n.scroll != nil && n.scroll.config.Horizontal
 	for _, c := range n.flatChildren() {
-		l := &c.lstate.Rounded
+		l := c.roundedLayout()
 		f := Bounds{
 			Origin: Point{X: Points(l.Location.X), Y: Points(l.Location.Y)},
 			Size:   Size{Width: Points(l.Size.Width), Height: Points(l.Size.Height)},
@@ -701,7 +737,7 @@ func (t *Tree) syncFrames(n *node) {
 		// relative to it stand, wherever it moved, as NSH's frame walk
 		// skips a subtree moved by whole pixels. A static one's absolute
 		// views are placed past it, by its ancestors' frames.
-		if !shown && !c.layoutDirty && c.style.Position != Static && c.synced == c.lstate.Rounds() &&
+		if !shown && !c.layoutDirty && c.style.Position != Static && c.synced == c.layoutRounds() &&
 			!t.syncContent(c) {
 			continue
 		}
@@ -712,7 +748,7 @@ func (t *Tree) syncFrames(n *node) {
 // syncContent sets what n's layout decides inside it: where its text goes
 // and how far its content scrolls. It reports whether that changed.
 func (t *Tree) syncContent(n *node) bool {
-	l := &n.lstate.Rounded
+	l := n.roundedLayout()
 	if n.hidden {
 		l = &layout.Layout{}
 	}
@@ -765,7 +801,7 @@ func (n *node) centeredZoomContent(l *layout.Layout) Size {
 	var first, end layout.Point[float32]
 	found := false
 	for _, child := range n.flatChildren() {
-		cl := &child.lstate.Rounded
+		cl := child.roundedLayout()
 		b := cl.ScrollableBounds(child.Style())
 		if b == (layout.Rect[float32]{}) {
 			continue
@@ -870,7 +906,7 @@ func syncScrollAxes(n *node) uint8 {
 	for _, c := range n.flatChildren() {
 		if axisFlipped && !c.style.FlexShrink.set && c.lstyle != nil {
 			c.lstyle = nil
-			c.lstate.Invalidate()
+			c.invalidateLayout()
 		}
 		childAxes |= syncScrollAxes(c)
 	}
@@ -903,7 +939,7 @@ func syncScrollAxes(n *node) uint8 {
 	}
 	if prev := n.scrollAxes & (scrollAxisX | scrollAxisY); prev != own {
 		n.lstyle = nil
-		n.lstate.Invalidate()
+		n.invalidateLayout()
 	}
 	n.scrollAxes = next
 	return own
@@ -949,7 +985,7 @@ func (n *node) defaultFlexShrink() float32 {
 func dropLayoutStyles(n *node) {
 	if n.kind != 0 {
 		n.lstyle = nil
-		n.lstate.Invalidate()
+		n.invalidateLayout()
 		return
 	}
 	for _, c := range n.children {
@@ -962,7 +998,7 @@ func (t *Tree) relayoutAll() {
 	for _, n := range t.nodes {
 		if n != nil {
 			n.lstyle = nil
-			n.lstate.Invalidate()
+			n.invalidateLayout()
 		}
 	}
 	t.markLayout(t.view)

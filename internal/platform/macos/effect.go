@@ -111,7 +111,7 @@ func (v *view) holdClip(vs *driver.ViewStyle) bool {
 		v.surface.container(v)
 	}
 	if (held || v.clipHeld || v.sc == nil) && v.content != v.native {
-		if !v.holderFit || !v.styled || held != v.clipHeld || !apple.SameClipStyle(&v.drawn, vs) {
+		if !v.holderFit || !v.styled || held != v.clipHeld || !apple.SameClipStyle(v.drawnStyle(), vs) {
 			clip := *vs
 			clip.Clip = held
 			v.fitHolder(&clip)
@@ -143,7 +143,7 @@ func (v *view) fitHolder(vs *driver.ViewStyle) {
 // followScrollClip keeps a scroll holder's mask at the committed viewport.
 func (v *view) followScrollClip() {
 	if v.clipHeld {
-		clip := v.drawn
+		clip := *v.drawnStyle()
 		clip.Clip = true
 		v.fitHolder(&clip)
 	}
