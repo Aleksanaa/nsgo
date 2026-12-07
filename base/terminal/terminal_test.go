@@ -423,10 +423,11 @@ func TestExplicitGridSizeOnMountedView(t *testing.T) {
 	})
 
 	// Partial override fixes columns while rows follow the view height automatically.
-	app.Post(func() { ref.SetGridSize(72, 0) })
+	app.Post(func() { ref.SetGridSize(103, 0) })
 	app.WaitUntil(5*time.Second, func() bool {
 		c, r := term.Size()
-		return c == 72 && r > 0 && r != 18
+		last, ok := conn.lastSize()
+		return c == 103 && r > 0 && r != 18 && ok && last == [2]int{103, r}
 	})
 	_, autoRows := term.Size()
 
@@ -435,7 +436,7 @@ func TestExplicitGridSizeOnMountedView(t *testing.T) {
 	app.WaitUntil(5*time.Second, func() bool {
 		c, r := term.Size()
 		last, ok := conn.lastSize()
-		return c != 72 && c > 0 && r == autoRows && ok && last == [2]int{c, r}
+		return c != 103 && c > 0 && r == autoRows && ok && last == [2]int{c, r}
 	})
 }
 

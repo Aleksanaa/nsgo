@@ -64,7 +64,13 @@ func (t *Tree) setOverlayRoom(ev driver.Event) {
 	if room == t.overlayRoom || room != nil && t.overlayRoom != nil && *room == *t.overlayRoom {
 		return
 	}
+	had := t.overlayRoom != nil
 	t.overlayRoom = room
+	if had != (room != nil) && t.view != nil {
+		// Enabling or clearing the overlay room changes whether commit
+		// computes the root view's overflow area.
+		t.mark(t.view)
+	}
 	// Their room changed: laid out and placed again. With none shown the
 	// next one is placed in it as it shows.
 	for _, n := range t.view.hosted {

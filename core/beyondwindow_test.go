@@ -158,3 +158,23 @@ func TestTheRootReachesItsOverlaysPastTheWindow(t *testing.T) {
 		t.Fatalf("back in the window the root's overflow is %v", got)
 	}
 }
+
+func TestOverlayRoomChangeRecomputesRootOverflow(t *testing.T) {
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		return View{
+			Style: Style{Width: Pt(200), Height: Pt(200)},
+			Children: []Node{
+				View{Style: Style{Width: Pt(320), Height: Pt(100)}},
+			},
+		}
+	})
+	h.commit()
+	h.tree.Dispatch(driver.Event{Kind: driver.EventOverlayArea, Index: driver.OverlayArea,
+		Point: Point{X: -100, Y: -50}, Size: Size{Width: 1280, Height: 800}})
+	// Must send the root view's overflow area on this commit rather than
+	// leaving it for checkCommit to flag as a missed ItemOverflow.
+	h.commit()
+	if got, want := h.tree.view.sent.overflow, (Bounds{Size: Size{Width: 320, Height: 200}}); got != want {
+		t.Fatalf("root overflow after EventOverlayArea = %v, want %v", got, want)
+	}
+}
