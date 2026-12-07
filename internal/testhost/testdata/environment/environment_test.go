@@ -39,7 +39,7 @@ func TestMacOSStartupEnvironmentOptions(t *testing.T) {
 			}
 			s := snapshot{
 				settings: current(),
-				display: e.Display(),
+				display:  e.Display(),
 			}
 			select {
 			case first <- s:
