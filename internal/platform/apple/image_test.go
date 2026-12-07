@@ -4,13 +4,18 @@ package apple
 
 import (
 	"bytes"
+	"encoding/base64"
 	"image"
+	"image/color"
+	"image/jpeg"
 	"image/png"
 	"testing"
+	"time"
 
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
 
 func TestImageSizeReadsTheHeader(t *testing.T) {
@@ -143,4 +148,313 @@ func BenchmarkCanvasFramesPerPass(b *testing.B) {
 		}
 		runMain()
 	}
+}
+
+func makeTestCGImage(t testing.TB, w, h int) decoded {
+	t.Helper()
+	pix := make([]byte, w*h*4)
+	for i := 0; i < len(pix); i += 4 {
+		pix[i] = 0x40
+		pix[i+1] = 0x80
+		pix[i+2] = 0xc0
+		pix[i+3] = 0xff
+	}
+	cg := rgbaImage(pix, w, h)
+	if cg == 0 {
+		t.Fatalf("rgbaImage(%d, %d) returned 0", w, h)
+	}
+	return decoded{
+		image:  cg,
+		width:  float64(w),
+		height: float64(h),
+		scale:  1,
+		points: pointsOf(float64(w), float64(h), 1),
+	}
+}
+
+func TestMakeDecodedKey(t *testing.T) {
+	baseReq := request{
+		mode:  driver.Contain,
+		view:  CGSize{Width: 200, Height: 120},
+		ratio: 2,
+	}
+	src := driver.ImageSource{URI: "asset:/photo.jpg", Version: 1}
+
+	if _, ok := makeDecodedKey(driver.ImageSource{}, baseReq); ok {
+		t.Fatal("empty URI should not produce a cache key")
+	}
+	if _, ok := makeDecodedKey(driver.ImageSource{URI: "a.png", Data: []byte{1}}, baseReq); ok {
+		t.Fatal("inline Data source should not produce a cache key")
+	}
+	if _, ok := makeDecodedKey(driver.ImageSource{URI: "a.png", Pixels: image.NewRGBA(image.Rect(0, 0, 1, 1))}, baseReq); ok {
+		t.Fatal("Pixels source should not produce a cache key")
+	}
+	checked := src
+	driver.SetImageSourceCheck(&checked, func(string) error { return nil })
+	if _, ok := makeDecodedKey(checked, baseReq); ok {
+		t.Fatal("restricted ImageSourceCheck source must not bypass checks via cache")
+	}
+	blurReq := baseReq
+	blurReq.blur = 4
+	if _, ok := makeDecodedKey(src, blurReq); ok {
+		t.Fatal("blurred requests should not be cached")
+	}
+
+	kContain, ok := makeDecodedKey(src, baseReq)
+	if !ok {
+		t.Fatal("expected valid key for URI source")
+	}
+	coverReq := baseReq
+	coverReq.mode = driver.Cover
+	kCover, _ := makeDecodedKey(src, coverReq)
+	if kContain == kCover {
+		t.Fatal("Contain and Cover must not collide in decoded cache")
+	}
+
+	v2 := src
+	v2.Version = 2
+	kV2, _ := makeDecodedKey(v2, baseReq)
+	if kContain == kV2 {
+		t.Fatal("different Version values must not collide in decoded cache")
+	}
+
+	near1 := request{mode: driver.Contain, view: CGSize{Width: 100, Height: 100}, ratio: 2, sampling: driver.ImageSamplingNearest}
+	near2 := request{mode: driver.Cover, view: CGSize{Width: 400, Height: 200}, ratio: 1, sampling: driver.ImageSamplingNearest}
+	kn1, _ := makeDecodedKey(src, near1)
+	kn2, _ := makeDecodedKey(src, near2)
+	if kn1 != kn2 {
+		t.Fatalf("nearest sampling should share full-size decode key: %+v vs %+v", kn1, kn2)
+	}
+}
+
+func TestDecodedImageCacheLRUEvictionAndLimit(t *testing.T) {
+	c := newDecodedImageCache(4096)
+	defer c.clear()
+
+	k := func(name string) decodedCacheKey { return decodedCacheKey{uri: name} }
+
+	big := makeTestCGImage(t, 32, 32)
+	c.put(k("big"), big)
+	big.release()
+	if _, ok := c.get(k("big")); ok {
+		t.Fatal("entry larger than limit/4 should not be cached")
+	}
+
+	anim := makeTestCGImage(t, 16, 16)
+	anim.frames = []uintptr{anim.image, Retain(anim.image)}
+	c.put(k("anim"), anim)
+	anim.release()
+	if _, ok := c.get(k("anim")); ok {
+		t.Fatal("animated image should not be cached")
+	}
+
+	for _, name := range []string{"a", "b", "c", "d"} {
+		d := makeTestCGImage(t, 16, 16)
+		c.put(k(name), d)
+		d.release()
+	}
+	if hit, ok := c.get(k("a")); !ok {
+		t.Fatal("expected hit for a")
+	} else {
+		hit.release()
+	}
+
+	e := makeTestCGImage(t, 16, 16)
+	c.put(k("e"), e)
+	e.release()
+
+	if _, ok := c.get(k("b")); ok {
+		t.Fatal("expected b to be evicted as LRU")
+	}
+	if hit, ok := c.get(k("a")); !ok {
+		t.Fatal("expected a to remain cached after touch")
+	} else {
+		hit.release()
+	}
+
+	c.setLimit(0)
+	if len(c.entries) != 0 || c.bytes != 0 {
+		t.Fatalf("after setLimit(0): entries=%d bytes=%d, want 0/0", len(c.entries), c.bytes)
+	}
+	f := makeTestCGImage(t, 16, 16)
+	c.put(k("f"), f)
+	f.release()
+	if _, ok := c.get(k("f")); ok {
+		t.Fatal("cache with limit 0 must not store entries")
+	}
+}
+
+func TestImageViewDecodedCacheHitAndEvents(t *testing.T) {
+	savedLimit := decodedCache.limit
+	SetImageCacheLimit(driver.DefaultImageCacheLimit)
+	decodedCache.clear()
+	defer func() {
+		decodedCache.clear()
+		SetImageCacheLimit(savedLimit)
+	}()
+
+	src := driver.ImageSource{URI: "asset:/cached-sample.png"}
+	req := request{mode: driver.Contain, view: CGSize{Width: 64, Height: 32}, ratio: 2, scale: 1}
+	key, ok := makeDecodedKey(src, req)
+	if !ok {
+		t.Fatal("expected cache key")
+	}
+	d := makeTestCGImage(t, 64, 32)
+	decodedCache.put(key, d)
+	d.release()
+
+	host := objc.ID(objc.GetClass("CALayer")).Send(selNew)
+	defer host.Send(selRelease)
+	iv := NewImageView(host)
+	defer iv.Close()
+
+	var events []driver.EventKind
+	iv.Dispatch = func(ev driver.Event) { events = append(events, ev.Kind) }
+
+	iv.Configure(&driver.ImageConfig{Source: src, ResizeMode: driver.Contain})
+	iv.Layout(CGSize{Width: 64, Height: 32})
+	iv.Start(2)
+
+	contents := objc.Send[uintptr](iv.picture, sel("contents"))
+	if contents == 0 {
+		t.Fatal("expected synchronous CGImage contents on cache hit")
+	}
+	if len(events) != 1 || events[0] != driver.EventLoadStart {
+		t.Fatalf("sync events = %v, want [EventLoadStart]", events)
+	}
+	runMain()
+	if len(events) != 3 || events[1] != driver.EventLoad || events[2] != driver.EventLoadEnd {
+		t.Fatalf("events after runMain = %v, want [LoadStart Load LoadEnd]", events)
+	}
+
+	SetImageCacheLimit(0)
+	if _, ok := decodedCache.get(key); ok {
+		t.Fatal("SetImageCacheLimit(0) should evict decodedCache entries")
+	}
+}
+
+func BenchmarkDecodedImageCacheHitVsDecode(b *testing.B) {
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 1200, 800))); err != nil {
+		b.Fatal(err)
+	}
+	data := buf.Bytes()
+	src := driver.ImageSource{URI: "asset:/bench-photo.png"}
+	req := request{mode: driver.Cover, view: CGSize{Width: 300, Height: 200}, ratio: 2, scale: 1}
+	key, ok := makeDecodedKey(src, req)
+	if !ok {
+		b.Fatal("expected cache key")
+	}
+
+	b.Run("ImageIODecode", func(b *testing.B) {
+		ctx := b.Context()
+		b.ResetTimer()
+		for b.Loop() {
+			d, err := decode(ctx, data, req)
+			if err != nil {
+				b.Fatal(err)
+			}
+			d.release()
+		}
+	})
+
+	b.Run("DecodedCacheHit", func(b *testing.B) {
+		c := newDecodedImageCache(driver.DefaultImageCacheLimit)
+		defer c.clear()
+		d, err := decode(b.Context(), data, req)
+		if err != nil {
+			b.Fatal(err)
+		}
+		c.put(key, d)
+		d.release()
+		b.ResetTimer()
+		for b.Loop() {
+			hit, ok := c.get(key)
+			if !ok {
+				b.Fatal("cache miss")
+			}
+			hit.release()
+		}
+	})
+}
+
+// BenchmarkImageViewRecycleHotReload measures end-to-end ImageView slot recycling
+// across 16 distinct 1200x800 JPEGs (300x200@2x Cover) with warm imageload bytes.
+func BenchmarkImageViewRecycleHotReload(b *testing.B) {
+	savedLimit := decodedCache.limit
+	SetImageCacheLimit(driver.DefaultImageCacheLimit)
+	decodedCache.clear()
+	defer func() {
+		decodedCache.clear()
+		SetImageCacheLimit(savedLimit)
+	}()
+
+	const nImages = 16
+	srcs := make([]driver.ImageSource, nImages)
+	for i := range nImages {
+		img := image.NewRGBA(image.Rect(0, 0, 1200, 800))
+		for y := range 800 {
+			for x := range 1200 {
+				img.SetRGBA(x, y, color.RGBA{
+					R: uint8((x + i*17) & 0xff),
+					G: uint8((y + i*31) & 0xff),
+					B: uint8(((x ^ y) + i*53) & 0xff),
+					A: 255,
+				})
+			}
+		}
+		var buf bytes.Buffer
+		if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 85}); err != nil {
+			b.Fatal(err)
+		}
+		uri := "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())
+		srcs[i] = driver.ImageSource{URI: uri}
+		if _, err := imageload.Load(b.Context(), srcs[i], nil); err != nil {
+			b.Fatal(err)
+		}
+	}
+
+	host := objc.ID(objc.GetClass("CALayer")).Send(selNew)
+	defer host.Send(selRelease)
+	iv := NewImageView(host)
+	defer iv.Close()
+
+	loaded := false
+	iv.Dispatch = func(ev driver.Event) {
+		if ev.Kind == driver.EventLoadEnd {
+			loaded = true
+		}
+	}
+	iv.Layout(CGSize{Width: 300, Height: 200})
+
+	for _, src := range srcs {
+		loaded = false
+		iv.Configure(&driver.ImageConfig{Source: src, ResizeMode: driver.Cover})
+		iv.Start(2)
+		for !loaded {
+			runMain()
+			if !loaded {
+				time.Sleep(50 * time.Microsecond)
+			}
+		}
+	}
+
+	var blankFlashes int64
+	b.ResetTimer()
+	for i := 0; b.Loop(); i++ {
+		loaded = false
+		iv.Configure(&driver.ImageConfig{Source: srcs[i%nImages], ResizeMode: driver.Cover})
+		iv.Start(2)
+		if objc.Send[uintptr](iv.picture, sel("contents")) == 0 {
+			blankFlashes++
+		}
+		for !loaded {
+			runMain()
+			if !loaded {
+				time.Sleep(50 * time.Microsecond)
+			}
+		}
+	}
+	b.StopTimer()
+	b.ReportMetric(float64(blankFlashes)/float64(b.N), "blank-flashes/op")
 }

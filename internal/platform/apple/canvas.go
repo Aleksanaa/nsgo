@@ -1093,12 +1093,13 @@ func EnableCanvasVertices() {
 // maxCanvasImages bounds the unkept images kept, loaded or failed, and is exceeded only by loads under way, which are never evicted; the least recently drawn go first, but never one kept via KeepCanvasImage or drawn by the pass under way, so a pass drawing more keeps them all until a later pass draws others.
 const maxCanvasImages = 64
 
-// SetImageCacheLimit sets the encoded image byte budget for both imageload's shared byte cache and Apple's canvas image cache, clamping negative values to zero and evicting excess unkept entries immediately; main thread only.
+// SetImageCacheLimit sets the byte budget for imageload's shared byte cache, Apple's canvas image cache, and Apple's decoded image view cache, clamping negative values to zero and evicting excess unkept entries immediately; main thread only.
 func SetImageCacheLimit(maxBytes int64) {
 	if maxBytes < 0 {
 		maxBytes = 0
 	}
 	imageload.SetCacheLimit(maxBytes)
+	decodedCache.setLimit(maxBytes)
 	canvasImageBytesLimit = maxBytes
 	canvasPass = canvasImageUse
 	evictCanvasImages(0)

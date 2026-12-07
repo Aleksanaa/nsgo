@@ -724,14 +724,36 @@ func (iv *ImageView) Start(ratio float64) {
 		}
 		return
 	}
-	n := iv.load
-	ctx, cancel := context.WithCancel(context.Background())
-	iv.cancel = cancel
 	c := iv.config
 	r := iv.request(ratio)
 	alpha := iv.testsAlpha()
 	quiet := iv.quiet
 	iv.quiet = false
+	n := iv.load
+	if !alpha && hasSource(c.Source) {
+		if key, ok := makeDecodedKey(c.Source, r); ok {
+			if hit, found := decodedCache.get(key); found {
+				iv.cancel = nil
+				if !quiet && iv.Dispatch != nil {
+					iv.Dispatch(driver.Event{Kind: driver.EventLoadStart})
+				}
+				iv.show(hit, true, 0)
+				if !quiet && iv.Dispatch != nil {
+					size := driver.Size{Width: driver.Points(hit.width), Height: driver.Points(hit.height)}
+					OnMain(func() {
+						if iv.load != n || iv.closed {
+							return
+						}
+						iv.Dispatch(driver.Event{Kind: driver.EventLoad, Size: size})
+						iv.Dispatch(driver.Event{Kind: driver.EventLoadEnd})
+					})
+				}
+				return
+			}
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	iv.cancel = cancel
 	if !quiet {
 		iv.show(decoded{}, false, 0)
 		if hasSource(c.Placeholder) {
@@ -773,8 +795,15 @@ func (iv *ImageView) fetch(ctx context.Context, n int, src driver.ImageSource, r
 	var img decoded
 	if err == nil {
 		img, err = decode(ctx, data, r)
-		if err == nil && alpha {
-			img.prepareAlpha()
+		if err == nil {
+			if source {
+				if key, ok := makeDecodedKey(src, r); ok {
+					decodedCache.put(key, img)
+				}
+			}
+			if alpha {
+				img.prepareAlpha()
+			}
 		}
 	}
 	OnMain(func() {
