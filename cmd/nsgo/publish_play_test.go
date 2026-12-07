@@ -21,6 +21,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -166,17 +167,24 @@ func TestPlayCredentialsLeaveTheirValueOutOfErrors(t *testing.T) {
 	}
 }
 
-func testPlayServiceAccountJSON(t *testing.T, email, tokenURI string) ([]byte, string) {
-	t.Helper()
+var cachedPlayServiceAccountPEM = sync.OnceValues(func() (string, error) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
-		t.Fatal(err)
+		return "", err
 	}
 	der, err := x509.MarshalPKCS8PrivateKey(key)
 	if err != nil {
+		return "", err
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})), nil
+})
+
+func testPlayServiceAccountJSON(t *testing.T, email, tokenURI string) ([]byte, string) {
+	t.Helper()
+	pemText, err := cachedPlayServiceAccountPEM()
+	if err != nil {
 		t.Fatal(err)
 	}
-	pemText := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
 	data, err := json.Marshal(map[string]string{
 		"type":         "service_account",
 		"client_email": email,

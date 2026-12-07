@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 
 	"golang.org/x/mod/module"
@@ -74,44 +75,80 @@ func runDiff(t *testing.T, dir string, o diffOptions, arg string) (stdout, stder
 	return outBuf.String(), errBuf.String(), changed, err
 }
 
+var (
+	cachedKitFixtureOnce sync.Once
+	cachedKitFixtureDir  string
+	cachedKitModCache    string
+	cachedKitFixtureErr  error
+)
+
 // kitFixtureProxy creates an offline file:// proxy containing example.com/kit
 // at v1.0.0 and v1.1.0 with a component "field" (including locales, tests,
 // ancestor LICENSE, and a PNG asset) and a sibling component "badge".
 func kitFixtureProxy(t *testing.T) string {
 	t.Helper()
-	proxy := t.TempDir()
-	gomod := "module example.com/kit\n\ngo 1.26\n"
-	manifest := "version: 1\ncomponents:\n  badge: ui/badge\n  field: ui/field\n"
-	license := "Apache License\nVersion 2.0\n"
+	cachedKitFixtureOnce.Do(func() {
+		proxy, err := os.MkdirTemp("", "nsgo-diff-kit-proxy-*")
+		if err != nil {
+			cachedKitFixtureErr = err
+			return
+		}
+		modCache, err := os.MkdirTemp("", "nsgo-diff-kit-modcache-*")
+		if err != nil {
+			os.RemoveAll(proxy)
+			cachedKitFixtureErr = err
+			return
+		}
+		addTestMainCleanup(func() {
+			os.RemoveAll(proxy)
+			os.RemoveAll(modCache)
+		})
+		gomod := "module example.com/kit\n\ngo 1.26\n"
+		manifest := "version: 1\ncomponents:\n  badge: ui/badge\n  field: ui/field\n"
+		license := "Apache License\nVersion 2.0\n"
 
-	pngV1 := "\x89PNG\r\n\x1a\nv1-pixel-bytes"
-	pngV2 := "\x89PNG\r\n\x1a\nv2-pixel-bytes-updated"
+		pngV1 := "\x89PNG\r\n\x1a\nv1-pixel-bytes"
+		pngV2 := "\x89PNG\r\n\x1a\nv2-pixel-bytes-updated"
 
-	addDiffProxyModule(t, proxy, "example.com/kit", "v1.0.0", gomod, map[string]string{
-		"nsgo-module.yaml":                manifest,
-		"LICENSE":                         license,
-		"ui/badge/badge.go":               "package badge\n\nfunc Label() string { return \"badge\" }\n",
-		"ui/field/field.go":               "package field\n\nimport (\n\t\"example.com/kit/ui/badge\"\n\t\"example.com/kit/ui/field/locales\"\n)\n\n// Field uses example.com/kit/ui/field/locales for messages.\nfunc Title() string {\n\treturn badge.Label() + \": \" + locales.Title()\n}\n",
-		"ui/field/field_test.go":          "package field\n\nimport \"testing\"\n\nfunc TestTitle(t *testing.T) {\n\tif Title() == \"\" {\n\t\tt.Fatal(\"empty\")\n\t}\n}\n",
-		"ui/field/helper.go":              "package field\n\nfunc Helper() string {\n\treturn \"v1\"\n}\n",
-		"ui/field/locales/locales.go":     "// Package locales holds translations for example.com/kit/ui/field.\npackage locales\n\n//go:generate go tool nsgo i18n\n\nfunc Title() string { return \"Field\" }\n",
-		"ui/field/locales/en.yaml":        "title: Field\n",
-		"ui/field/locales/catalog_gen.go": genHeader + "\npackage locales\n\nconst Source = \"en\"\n",
-		"ui/field/assets/icon.png":        pngV1,
+		addDiffProxyModule(t, proxy, "example.com/kit", "v1.0.0", gomod, map[string]string{
+			"nsgo-module.yaml":                manifest,
+			"LICENSE":                         license,
+			"ui/badge/badge.go":               "package badge\n\nfunc Label() string { return \"badge\" }\n",
+			"ui/field/field.go":               "package field\n\nimport (\n\t\"example.com/kit/ui/badge\"\n\t\"example.com/kit/ui/field/locales\"\n)\n\n// Field uses example.com/kit/ui/field/locales for messages.\nfunc Title() string {\n\treturn badge.Label() + \": \" + locales.Title()\n}\n",
+			"ui/field/field_test.go":          "package field\n\nimport \"testing\"\n\nfunc TestTitle(t *testing.T) {\n\tif Title() == \"\" {\n\t\tt.Fatal(\"empty\")\n\t}\n}\n",
+			"ui/field/helper.go":              "package field\n\nfunc Helper() string {\n\treturn \"v1\"\n}\n",
+			"ui/field/locales/locales.go":     "// Package locales holds translations for example.com/kit/ui/field.\npackage locales\n\n//go:generate go tool nsgo i18n\n\nfunc Title() string { return \"Field\" }\n",
+			"ui/field/locales/en.yaml":        "title: Field\n",
+			"ui/field/locales/catalog_gen.go": genHeader + "\npackage locales\n\nconst Source = \"en\"\n",
+			"ui/field/assets/icon.png":        pngV1,
+		})
+
+		addDiffProxyModule(t, proxy, "example.com/kit", "v1.1.0", gomod, map[string]string{
+			"nsgo-module.yaml":                manifest,
+			"LICENSE":                         license,
+			"ui/badge/badge.go":               "package badge\n\nfunc Label() string { return \"badge-v2\" }\n",
+			"ui/field/field.go":               "package field\n\nimport (\n\t\"example.com/kit/ui/badge\"\n\t\"example.com/kit/ui/field/locales\"\n)\n\n// Field uses example.com/kit/ui/field/locales for messages.\nfunc Title() string {\n\treturn badge.Label() + \" — \" + locales.Title()\n}\n",
+			"ui/field/field_test.go":          "package field\n\nimport \"testing\"\n\nfunc TestTitle(t *testing.T) {\n\tif Title() == \"\" {\n\t\tt.Fatal(\"empty\")\n\t}\n}\n",
+			"ui/field/locales/locales.go":     "// Package locales holds translations for example.com/kit/ui/field.\npackage locales\n\n//go:generate go tool nsgo i18n\n\nfunc Title() string { return \"Field\" }\n",
+			"ui/field/locales/en.yaml":        "title: Field\n",
+			"ui/field/locales/catalog_gen.go": genHeader + "\npackage locales\n\nconst Source = \"en\"\n",
+			"ui/field/assets/icon.png":        pngV2,
+			"ui/field/extra.go":               "package field\n\nfunc Extra() bool { return true }\n",
+		})
+		cachedKitFixtureDir = proxy
+		cachedKitModCache = modCache
 	})
+	if cachedKitFixtureErr != nil {
+		t.Fatal(cachedKitFixtureErr)
+	}
+	return cachedKitFixtureDir
+}
 
-	addDiffProxyModule(t, proxy, "example.com/kit", "v1.1.0", gomod, map[string]string{
-		"nsgo-module.yaml":                manifest,
-		"LICENSE":                         license,
-		"ui/badge/badge.go":               "package badge\n\nfunc Label() string { return \"badge-v2\" }\n",
-		"ui/field/field.go":               "package field\n\nimport (\n\t\"example.com/kit/ui/badge\"\n\t\"example.com/kit/ui/field/locales\"\n)\n\n// Field uses example.com/kit/ui/field/locales for messages.\nfunc Title() string {\n\treturn badge.Label() + \" — \" + locales.Title()\n}\n",
-		"ui/field/field_test.go":          "package field\n\nimport \"testing\"\n\nfunc TestTitle(t *testing.T) {\n\tif Title() == \"\" {\n\t\tt.Fatal(\"empty\")\n\t}\n}\n",
-		"ui/field/locales/locales.go":     "// Package locales holds translations for example.com/kit/ui/field.\npackage locales\n\n//go:generate go tool nsgo i18n\n\nfunc Title() string { return \"Field\" }\n",
-		"ui/field/locales/en.yaml":        "title: Field\n",
-		"ui/field/locales/catalog_gen.go": genHeader + "\npackage locales\n\nconst Source = \"en\"\n",
-		"ui/field/assets/icon.png":        pngV2,
-		"ui/field/extra.go":               "package field\n\nfunc Extra() bool { return true }\n",
-	})
+func offlineKitDiff(t *testing.T) string {
+	t.Helper()
+	proxy := kitFixtureProxy(t)
+	offlineAdd(t, proxy)
+	t.Setenv("GOMODCACHE", cachedKitModCache)
 	return proxy
 }
 
@@ -179,8 +216,7 @@ func writeCleanFieldCopy(t *testing.T, badgeRelDir string) string {
 }
 
 func TestDiffGoldenOutputs(t *testing.T) {
-	proxy := kitFixtureProxy(t)
-	offlineAdd(t, proxy)
+	offlineKitDiff(t)
 
 	t.Run("unedited copy prints nothing", func(t *testing.T) {
 		dir := writeCleanFieldCopy(t, "internal/ui/badge")
@@ -320,8 +356,7 @@ func TestDiffGitApplyReverseRestoresRecordedVersion(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not on PATH")
 	}
-	proxy := kitFixtureProxy(t)
-	offlineAdd(t, proxy)
+	offlineKitDiff(t)
 	dir := writeCleanFieldCopy(t, "components/badge")
 
 	origBytes, err := os.ReadFile(filepath.Join(dir, "components/field/field.go"))
@@ -374,8 +409,7 @@ func TestDiffGitApplyReverseRestoresRecordedVersion(t *testing.T) {
 }
 
 func TestDiffStatAndExitCode(t *testing.T) {
-	proxy := kitFixtureProxy(t)
-	offlineAdd(t, proxy)
+	proxy := offlineKitDiff(t)
 	dir := writeCleanFieldCopy(t, "components/badge")
 
 	// Unedited copy with -exit-code via CLI subprocess exits 0 and prints nothing.
@@ -427,8 +461,7 @@ func TestDiffStatAndExitCode(t *testing.T) {
 }
 
 func TestDiffOfflineFromModuleCache(t *testing.T) {
-	proxy := kitFixtureProxy(t)
-	offlineAdd(t, proxy)
+	offlineKitDiff(t)
 	dir := writeCleanFieldCopy(t, "components/badge")
 
 	// Fill GOMODCACHE while proxy is enabled, then disable proxy completely.
@@ -502,8 +535,7 @@ func TestDiffAmbiguousComponentNameAsksForDirectory(t *testing.T) {
 }
 
 func TestDiffCRLFCountsAsUnedited(t *testing.T) {
-	proxy := kitFixtureProxy(t)
-	offlineAdd(t, proxy)
+	offlineKitDiff(t)
 	dir := writeCleanFieldCopy(t, "components/badge")
 
 	// Convert every text file in components/field to CRLF endings.
@@ -543,8 +575,7 @@ func TestDiffCRLFCountsAsUnedited(t *testing.T) {
 }
 
 func TestDiffRecordSafetyAndSymlinks(t *testing.T) {
-	proxy := kitFixtureProxy(t)
-	offlineAdd(t, proxy)
+	offlineKitDiff(t)
 
 	t.Run("record listing ../form/form.go is refused with line number", func(t *testing.T) {
 		dir := writeCleanFieldCopy(t, "components/badge")
@@ -643,8 +674,7 @@ func TestDiffUnavailableRecordedVersion(t *testing.T) {
 }
 
 func TestDiffListAllCopies(t *testing.T) {
-	proxy := kitFixtureProxy(t)
-	offlineAdd(t, proxy)
+	offlineKitDiff(t)
 	dir := writeCleanFieldCopy(t, "components/badge")
 
 	// Edit badge only; leave field unedited.
@@ -682,8 +712,7 @@ func TestDiffBuiltinWinsOverExtensionAndDelegation(t *testing.T) {
 }
 
 func TestDiffEdgeCases(t *testing.T) {
-	proxy := kitFixtureProxy(t)
-	offlineAdd(t, proxy)
+	offlineKitDiff(t)
 
 	t.Run("tests false omits tests from reconstructed base", func(t *testing.T) {
 		dir := writeCleanFieldCopy(t, "components/badge")

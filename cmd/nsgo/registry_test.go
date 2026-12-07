@@ -577,7 +577,7 @@ items:
 
 // With a test index, nsgo add <name> makes the exact same plan as nsgo add <module>, and uses an entry's pinned version when present (#2461).
 func TestAddByNameMatchesModulePlan(t *testing.T) {
-	offlineAdd(t, libraryProxy(t))
+	offlineLibraryAdd(t)
 	idx := testRegistryIndex(t)
 	dir := nsgoApp(t)
 
@@ -626,7 +626,7 @@ func TestAddByNameMatchesModulePlan(t *testing.T) {
 
 // A bare name that resolves to an untagged commit is refused, -y or not, naming the path-with-version alternative (#2461).
 func TestAddByNameRefusesUntaggedCommit(t *testing.T) {
-	offlineAdd(t, libraryProxy(t))
+	offlineLibraryAdd(t)
 	idx := testRegistryIndex(t)
 	dir := t.TempDir()
 	const gomod = "module example.com/tool\n\ngo 1.27\n"

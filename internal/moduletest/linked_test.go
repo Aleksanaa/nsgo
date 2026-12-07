@@ -3,12 +3,13 @@ package moduletest
 import (
 	"bufio"
 	"bytes"
-	"encoding/json"
+	"go/build"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -384,7 +385,11 @@ func TestServiceAppLinks(t *testing.T) {
 					t.Errorf("an app calling the services does not link %s", sym)
 				}
 			}
-			_, syms = linkedPackagesAndSymbolsOf(t, moduleRoot+"/testdata/minimal", target[0], target[1], "nsgo_noupdates")
+			minTags := ""
+			if len(restartSymbols[target[0]]) > 0 {
+				minTags = "nsgo_noupdates"
+			}
+			_, syms = linkedPackagesAndSymbolsOf(t, moduleRoot+"/testdata/minimal", target[0], target[1], minTags)
 			for _, sym := range append(want, restartSymbols[target[0]]...) {
 				if syms[sym] {
 					t.Errorf("an app showing one text links %s", sym)
@@ -534,36 +539,80 @@ func linkedPackagesOf(t *testing.T, dir, goos, goarch, tags string) map[string]b
 	return packages
 }
 
+type linkedBuildKey struct {
+	dir, goos, goarch, tags string
+}
+
+type linkedBuildResult struct {
+	once    sync.Once
+	linked  map[string]bool
+	symbols map[string]bool
+	err     error
+	output  string
+}
+
+var (
+	linkedCacheMu  sync.Mutex
+	linkedCache    = map[linkedBuildKey]*linkedBuildResult{}
+	linkedBuildSem = make(chan struct{}, 2)
+)
+
 // linkedPackagesAndSymbolsOf also keeps concrete linker symbols for optional backend methods.
 func linkedPackagesAndSymbolsOf(t *testing.T, dir, goos, goarch, tags string) (map[string]bool, map[string]bool) {
 	t.Helper()
-	// GOFLAGS= drops the caller's flags, so the build skips VCS stamping itself: it needs no VCS metadata, which a checkout copied without usable git state cannot give.
-	cmd := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-tags="+tags, "-ldflags=-dumpdep", "-o", os.DevNull, dir)
-	cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0", "GOFLAGS=")
-	var dump bytes.Buffer
-	cmd.Stderr = &dump
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, dump.Bytes())
+	key := linkedBuildKey{dir: dir, goos: goos, goarch: goarch, tags: tags}
+	linkedCacheMu.Lock()
+	entry := linkedCache[key]
+	if entry == nil {
+		entry = &linkedBuildResult{}
+		linkedCache[key] = entry
 	}
-	linked := map[string]bool{}
-	symbols := map[string]bool{}
-	sc := bufio.NewScanner(&dump)
-	sc.Buffer(nil, 1<<20)
-	for sc.Scan() {
-		from, to, ok := strings.Cut(sc.Text(), " -> ")
-		if !ok {
-			continue
+	linkedCacheMu.Unlock()
+
+	entry.once.Do(func() {
+		// Serialize go build invocations inside moduletest so parallel subtests do
+		// not launch 10+ concurrent cross-compilers that thrash the CPU and compile
+		// overlapping uncached packages simultaneously. Omit -trimpath so builds
+		// reuse the host/CI build cache (linker -dumpdep output is unaffected).
+		linkedBuildSem <- struct{}{}
+		defer func() { <-linkedBuildSem }()
+
+		// GOFLAGS= drops the caller's flags, so the build skips VCS stamping itself: it needs no VCS metadata, which a checkout copied without usable git state cannot give.
+		// -s -w skips DWARF and symbol table emission on the discarded output binary while keeping -dumpdep identical.
+		cmd := exec.Command("go", "build", "-p=2", "-buildvcs=false", "-tags="+tags, "-ldflags=-s -w -dumpdep", "-o", os.DevNull, dir)
+		cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0", "GOFLAGS=")
+		var dump bytes.Buffer
+		cmd.Stderr = &dump
+		if err := cmd.Run(); err != nil {
+			entry.err = err
+			entry.output = dump.String()
+			return
 		}
-		to, _, _ = strings.Cut(to, " ")
-		if pseudoSymbol(from) || pseudoSymbol(to) {
-			continue
+		linked := map[string]bool{}
+		symbols := map[string]bool{}
+		sc := bufio.NewScanner(&dump)
+		sc.Buffer(nil, 1<<20)
+		for sc.Scan() {
+			from, to, ok := strings.Cut(sc.Text(), " -> ")
+			if !ok {
+				continue
+			}
+			to, _, _ = strings.Cut(to, " ")
+			if pseudoSymbol(from) || pseudoSymbol(to) {
+				continue
+			}
+			symbols[to] = true
+			if pkg := symbolPackage(to); pkg != symbolPackage(from) {
+				linked[pkg] = true
+			}
 		}
-		symbols[to] = true
-		if pkg := symbolPackage(to); pkg != symbolPackage(from) {
-			linked[pkg] = true
-		}
+		entry.linked = linked
+		entry.symbols = symbols
+	})
+	if entry.err != nil {
+		t.Fatalf("go build: %v\n%s", entry.err, entry.output)
 	}
-	return linked, symbols
+	return entry.linked, entry.symbols
 }
 
 // pseudoSymbol reports whether sym is no code of its package's: the
@@ -605,19 +654,16 @@ func TestIOSPrivateAutomationLookupsAreGated(t *testing.T) {
 	}
 	listFiles := func(pkg, tags string) (dir string, files []string) {
 		t.Helper()
-		cmd := exec.Command("go", "list", "-tags="+tags, "-json=Dir,GoFiles", pkg)
-		cmd.Dir = moduleRoot
-		cmd.Env = append(os.Environ(), "GOOS=ios", "GOARCH=arm64", "CGO_ENABLED=1", "GOFLAGS=")
-		out, err := cmd.CombinedOutput()
+		ctx := build.Default
+		ctx.GOOS, ctx.GOARCH, ctx.CgoEnabled = "ios", "arm64", true
+		ctx.BuildTags = nil
+		if tags != "" {
+			ctx.BuildTags = strings.Split(tags, ",")
+		}
+		dir = filepath.Join(moduleRoot, filepath.FromSlash(strings.TrimPrefix(pkg, "./")))
+		p, err := ctx.ImportDir(dir, 0)
 		if err != nil {
-			t.Fatalf("go list -tags=%s %s: %v\n%s", tags, pkg, err, out)
-		}
-		var p struct {
-			Dir     string
-			GoFiles []string
-		}
-		if err := json.Unmarshal(out, &p); err != nil {
-			t.Fatal(err)
+			t.Fatalf("ImportDir(%s, tags=%q): %v", pkg, tags, err)
 		}
 		return p.Dir, p.GoFiles
 	}
@@ -686,16 +732,16 @@ func TestMiniProgramAutomationIsGated(t *testing.T) {
 	}
 	listFiles := func(pkg, tags string) []string {
 		t.Helper()
-		cmd := exec.Command("go", "list", "-tags="+tags, "-json=GoFiles", pkg)
-		cmd.Dir = moduleRoot
-		cmd.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm", "CGO_ENABLED=0", "GOFLAGS=")
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("go list -tags=%s %s: %v\n%s", tags, pkg, err, out)
+		ctx := build.Default
+		ctx.GOOS, ctx.GOARCH, ctx.CgoEnabled = "js", "wasm", false
+		ctx.BuildTags = nil
+		if tags != "" {
+			ctx.BuildTags = strings.Split(tags, ",")
 		}
-		var p struct{ GoFiles []string }
-		if err := json.Unmarshal(out, &p); err != nil {
-			t.Fatal(err)
+		dir := filepath.Join(moduleRoot, filepath.FromSlash(strings.TrimPrefix(pkg, "./")))
+		p, err := ctx.ImportDir(dir, 0)
+		if err != nil {
+			t.Fatalf("ImportDir(%s, tags=%q): %v", pkg, tags, err)
 		}
 		return p.GoFiles
 	}

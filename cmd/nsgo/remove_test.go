@@ -42,7 +42,7 @@ func goModTidyWrites(t *testing.T, dir string) (gomod, gosum []byte) {
 
 // After add, importing, deleting the import, then remove, go.mod and go.sum equal what go mod tidy writes, and the versions the add raised stay (#2465).
 func TestRemoveAfterAddEqualsGoModTidyAndKeepsRaisedVersions(t *testing.T) {
-	offlineAdd(t, libraryProxy(t))
+	offlineLibraryAdd(t)
 	dir := nsgoApp(t)
 	if _, err := runAdd(t, dir, addOptions{yes: true}, nil, "github.com/acme/chart"); err != nil {
 		t.Fatal(err)
@@ -99,7 +99,7 @@ example.com/app
 
 // An import only in an _ios.go file (or in tests, or in another app package in the same module) is refused, naming its package (#2465).
 func TestRemoveRefusesStillImported(t *testing.T) {
-	offlineAdd(t, libraryProxy(t))
+	offlineLibraryAdd(t)
 
 	t.Run("ios build tag", func(t *testing.T) {
 		dir := nsgoApp(t)
@@ -146,7 +146,7 @@ func TestRemoveRefusesStillImported(t *testing.T) {
 
 // A library another dependency needs stays, and the plan says why; a library whose tool go.mod declares also stays and says why (#2465).
 func TestRemoveKeptByDependencyOrTool(t *testing.T) {
-	offlineAdd(t, libraryProxy(t))
+	offlineLibraryAdd(t)
 
 	t.Run("needed by another dependency", func(t *testing.T) {
 		dir := nsgoApp(t)
@@ -223,7 +223,7 @@ example.com/app
 
 // Lines unrelated to the removed library are marked as also tidied, and any replace of the removed library is mentioned as left in place (#2465).
 func TestRemoveMarksAlsoTidiedAndMentionsReplace(t *testing.T) {
-	offlineAdd(t, libraryProxy(t))
+	offlineLibraryAdd(t)
 	dir := nsgoApp(t)
 	local := filepath.Join(t.TempDir(), "localdep")
 	writeFiles(t, local, map[string]string{
@@ -346,7 +346,7 @@ func TestRemoveRefusesComponentAndResolvesName(t *testing.T) {
 	}
 
 	// A bare built-in library name plans and removes its module.
-	offlineAdd(t, libraryProxy(t))
+	offlineLibraryAdd(t)
 	appDir := nsgoApp(t)
 	if _, err := runAdd(t, appDir, addOptions{yes: true}, nil, "github.com/acme/chart"); err != nil {
 		t.Fatal(err)
@@ -425,7 +425,7 @@ items:
 
 // A module not in go.mod writes nothing and exits 0; a go.mod changed between planning and applying is refused (#2465).
 func TestRemoveNotInGoModAndChangedFiles(t *testing.T) {
-	offlineAdd(t, libraryProxy(t))
+	offlineLibraryAdd(t)
 	dir := nsgoApp(t)
 	oldMod, oldSum := moduleFiles(t, dir)
 
@@ -477,7 +477,7 @@ func TestRemoveRefusesLoweringAnotherModule(t *testing.T) {
 
 // An interrupt during remove leaves go.mod and go.sum as they were (#2465).
 func TestRemoveInterruptedWritesNothing(t *testing.T) {
-	offlineAdd(t, libraryProxy(t))
+	offlineLibraryAdd(t)
 	dir := nsgoApp(t)
 	if _, err := runAdd(t, dir, addOptions{yes: true}, nil, "github.com/acme/chart"); err != nil {
 		t.Fatal(err)

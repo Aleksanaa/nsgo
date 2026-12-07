@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"unicode/utf16"
 	"unsafe"
@@ -107,51 +108,42 @@ func TestAttachmentUsesBaselineOfFallbackText(t *testing.T) {
 	}
 }
 
+var (
+	cgBitmapOnce     sync.Once
+	cgDeviceRGB      func() uintptr
+	cgBitmapCtxNew   func(data unsafe.Pointer, w, h, bits, row, space uintptr, info uint32) uintptr
+	cgDeviceRGBSpace uintptr
+)
+
+func initCGBitmap() {
+	cgBitmapOnce.Do(func() {
+		cg := load("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+		purego.RegisterLibFunc(&cgDeviceRGB, cg, "CGColorSpaceCreateDeviceRGB")
+		purego.RegisterLibFunc(&cgBitmapCtxNew, cg, "CGBitmapContextCreate")
+		cgDeviceRGBSpace = cgDeviceRGB()
+	})
+}
+
 // render draws text laid out at size into a white RGBA bitmap, as a
 // flipped view's drawing does.
 func render(t *testing.T, text *driver.AttributedText, size driver.Size) (*image.RGBA, *Layout) {
 	t.Helper()
-	cg := load("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
-	var (
-		colorSpace func() uintptr
-		bitmap     func(data unsafe.Pointer, w, h, bits, row, space uintptr, info uint32) uintptr
-	)
-	purego.RegisterLibFunc(&colorSpace, cg, "CGColorSpaceCreateDeviceRGB")
-	purego.RegisterLibFunc(&bitmap, cg, "CGBitmapContextCreate")
-	w, h := int(size.Width), int(size.Height)
-	img := image.NewRGBA(image.Rect(0, 0, w, h))
-	for i := range img.Pix {
-		img.Pix[i] = 0xff
-	}
-	space := colorSpace()
-	defer Release(space)
-	const premultipliedLast = 1
-	ctx := bitmap(unsafe.Pointer(&img.Pix[0]), uintptr(w), uintptr(h), 8, uintptr(img.Stride), space, premultipliedLast)
-	defer Release(ctx)
 	p := TextEngine{}.Prepare(text)
 	defer p.Release()
-	return draw(t, ctx, img, p, size)
+	return renderWith(t, p, size)
 }
 
 // renderWith is render of a text prepared already.
 func renderWith(t *testing.T, p driver.PreparedText, size driver.Size) (*image.RGBA, *Layout) {
 	t.Helper()
-	cg := load("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
-	var (
-		colorSpace func() uintptr
-		bitmap     func(data unsafe.Pointer, w, h, bits, row, space uintptr, info uint32) uintptr
-	)
-	purego.RegisterLibFunc(&colorSpace, cg, "CGColorSpaceCreateDeviceRGB")
-	purego.RegisterLibFunc(&bitmap, cg, "CGBitmapContextCreate")
+	initCGBitmap()
 	w, h := int(size.Width), int(size.Height)
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
 	for i := range img.Pix {
 		img.Pix[i] = 0xff
 	}
-	space := colorSpace()
-	defer Release(space)
 	const premultipliedLast = 1
-	ctx := bitmap(unsafe.Pointer(&img.Pix[0]), uintptr(w), uintptr(h), 8, uintptr(img.Stride), space, premultipliedLast)
+	ctx := cgBitmapCtxNew(unsafe.Pointer(&img.Pix[0]), uintptr(w), uintptr(h), 8, uintptr(img.Stride), cgDeviceRGBSpace, premultipliedLast)
 	defer Release(ctx)
 	return draw(t, ctx, img, p, size)
 }

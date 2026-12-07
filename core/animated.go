@@ -436,7 +436,12 @@ func (a *animations) add(o driver.AnimationOp) {
 
 // own releases n when cx goes.
 func (a *animations) own(cx *Scope, n *animNode) {
-	cx.current().addCleanup(func() { a.add(driver.AnimationOp{Kind: driver.AnimRelease, Node: n.id}) })
+	cx.current().addCleanup(func() {
+		if a.t.root.Disposed() {
+			return
+		}
+		a.add(driver.AnimationOp{Kind: driver.AnimRelease, Node: n.id})
+	})
 }
 
 // derive makes a node with op from src, owned by the running owner, else

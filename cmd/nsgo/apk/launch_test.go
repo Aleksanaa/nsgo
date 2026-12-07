@@ -14,10 +14,7 @@ import (
 )
 
 func TestLaunchScreenPackages(t *testing.T) {
-	key, err := NewKey()
-	if err != nil {
-		t.Fatal(err)
-	}
+	key := testAPKKey(t)
 	m := Manifest{
 		Package: "dev.nsgo.launchtest", Label: "Launch", VersionCode: 1,
 		Icon: []byte("launcher"), Names: map[string]string{"": "Launch"},
@@ -135,10 +132,7 @@ func TestLaunchScreenPinnedAppearance(t *testing.T) {
 
 // With widgets, the launch screen's types follow their XML and layout types, and the launcher activity's theme names the style there.
 func TestLaunchScreenFollowsWidgetLayouts(t *testing.T) {
-	key, err := NewKey()
-	if err != nil {
-		t.Fatal(err)
-	}
+	key := testAPKKey(t)
 	m := Manifest{
 		Package: "dev.nsgo.launchwidgets", Label: "Launch", VersionCode: 1,
 		Icon: []byte("launcher"), Names: map[string]string{"": "Launch"},

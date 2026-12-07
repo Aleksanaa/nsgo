@@ -12,43 +12,55 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/cmd/nsgo/authenticode"
 )
 
-// buildTestPE builds a Windows executable, as the tool builds an app's.
-func buildTestPE(t *testing.T) []byte {
-	t.Helper()
-	dir := t.TempDir()
+var cachedTestPE = sync.OnceValues(func() ([]byte, string) {
+	dir, err := os.MkdirTemp("", "nsgo-test-pe-*")
+	if err != nil {
+		return nil, err.Error()
+	}
+	defer os.RemoveAll(dir)
 	source := filepath.Join(dir, "main.go")
 	if err := os.WriteFile(source, []byte("package main\n\nfunc main() {}\n"), 0o644); err != nil {
-		t.Fatal(err)
+		return nil, err.Error()
 	}
 	out := filepath.Join(dir, "app.exe")
 	cmd := exec.Command("go", "build", "-o", out, source)
 	cmd.Env = append(os.Environ(), "GOOS=windows", "GOARCH=amd64", "CGO_ENABLED=0")
 	if msg, err := cmd.CombinedOutput(); err != nil {
-		t.Skipf("no Go build for Windows: %v\n%s", err, msg)
+		return nil, "no Go build for Windows: " + err.Error() + "\n" + string(msg)
 	}
 	data, err := os.ReadFile(out)
 	if err != nil {
-		t.Fatal(err)
+		return nil, err.Error()
 	}
-	return data
+	return data, ""
+})
+
+// buildTestPE builds a Windows executable, as the tool builds an app's.
+func buildTestPE(t *testing.T) []byte {
+	t.Helper()
+	data, skip := cachedTestPE()
+	if skip != "" {
+		t.Skip(skip)
+	}
+	return bytes.Clone(data)
 }
 
-// testWindowsKey makes a self-signed code signing certificate and its key.
-func testWindowsKey(t *testing.T) *authenticode.Key {
-	t.Helper()
+func makeTestWindowsKey() (*authenticode.Key, error) {
 	private, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
 	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 64))
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
 	now := time.Now()
 	tmpl := &x509.Certificate{
@@ -62,13 +74,40 @@ func testWindowsKey(t *testing.T) *authenticode.Key {
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &private.PublicKey, private)
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
 	cert, err := x509.ParseCertificate(der)
 	if err != nil {
+		return nil, err
+	}
+	return &authenticode.Key{Private: private, Cert: cert}, nil
+}
+
+var (
+	cachedWinKeyA = sync.OnceValues(makeTestWindowsKey)
+	cachedWinKeyB = sync.OnceValues(makeTestWindowsKey)
+	winKeySeq     atomic.Uint32
+)
+
+// testWindowsKey returns a self-signed code signing certificate and its key.
+// Consecutive calls alternate between two cached keys so tests needing two
+// distinct keys (e.g. re-signing with another certificate) stay independent.
+func testWindowsKey(t *testing.T) *authenticode.Key {
+	t.Helper()
+	var (
+		key *authenticode.Key
+		err error
+	)
+	if winKeySeq.Add(1)%2 == 1 {
+		key, err = cachedWinKeyA()
+	} else {
+		key, err = cachedWinKeyB()
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
-	return &authenticode.Key{Private: private, Cert: cert}
+	cp := *key
+	return &cp
 }
 
 // writeTestCertificate writes key as a PKCS#12 file with the password the

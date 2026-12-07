@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -17,13 +18,80 @@ const (
 	builtJar     = "PK\x03\x04built"
 )
 
+var (
+	runtimeTemplateOnce sync.Once
+	runtimeTemplateDir  string
+	runtimeTemplateErr  error
+)
+
+func buildRuntimeTemplate() (string, error) {
+	runtimeTemplateOnce.Do(func() {
+		dir, err := os.MkdirTemp("", "nsgo-changelog-runtime-template-*")
+		if err != nil {
+			runtimeTemplateErr = err
+			return
+		}
+		files := map[string]string{
+			changelogFile:                                            sample,
+			filepath.FromSlash(delegateFile):                         "package main\n\nvar commandReleases = map[string]string{}\n",
+			filepath.Join(fragmentDir, readme):                       "# Changelog fragments\n\n### Not a fragment\n",
+			filepath.Join(fragmentDir, "new.md"):                     "### Added\n- Add new.\n",
+			"internal/platform/android/java/dev/oneo/nsgo/Main.java": "class Main {}\n",
+			runtimeDir + "/build.sh":                                 "#!/bin/sh\n",
+			runtimeDir + "/play_review.py":                           "",
+			runtimeDir + "/classes.dex":                              committedDex,
+			runtimeDir + "/classes.jar":                              committedJar,
+		}
+		for name, data := range files {
+			p := filepath.Join(dir, name)
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				runtimeTemplateErr = err
+				return
+			}
+			if err := os.WriteFile(p, []byte(data), 0o644); err != nil {
+				runtimeTemplateErr = err
+				return
+			}
+		}
+		for _, args := range [][]string{
+			{"init", "-q", "-b", "main"},
+			{"add", "-A"},
+			{"commit", "-q", "-m", "rebuild the runtime"},
+		} {
+			cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)...)
+			cmd.Dir = dir
+			if out, err := cmd.CombinedOutput(); err != nil {
+				runtimeTemplateErr = errors.New("git " + strings.Join(args, " ") + ": " + err.Error() + "\n" + string(out))
+				return
+			}
+		}
+		runtimeTemplateDir = dir
+	})
+	return runtimeTemplateDir, runtimeTemplateErr
+}
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if runtimeTemplateDir != "" {
+		os.RemoveAll(runtimeTemplateDir)
+	}
+	os.Exit(code)
+}
+
 // runtimeCheckout makes a Git repository with a changelog ready to release and a runtime last rebuilt in its first commit, and returns it with a function that commits files in it.
 func runtimeCheckout(t *testing.T) (root string, commit func(msg string, files map[string]string)) {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git unavailable")
 	}
-	root = repo(t, sample, map[string]string{"new.md": "### Added\n- Add new.\n"})
+	tmpl, err := buildRuntimeTemplate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root = t.TempDir()
+	if err := os.CopyFS(root, os.DirFS(tmpl)); err != nil {
+		t.Fatal(err)
+	}
 	gitT := func(args ...string) {
 		t.Helper()
 		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)...)
@@ -40,14 +108,6 @@ func runtimeCheckout(t *testing.T) (root string, commit func(msg string, files m
 		gitT("add", "-A")
 		gitT("commit", "-q", "-m", msg)
 	}
-	gitT("init", "-q", "-b", "main")
-	commit("rebuild the runtime", map[string]string{
-		"internal/platform/android/java/dev/oneo/nsgo/Main.java": "class Main {}\n",
-		runtimeDir + "/build.sh":                                 "#!/bin/sh\n",
-		runtimeDir + "/play_review.py":                           "",
-		runtimeDir + "/classes.dex":                              committedDex,
-		runtimeDir + "/classes.jar":                              committedJar,
-	})
 	return root, commit
 }
 
@@ -257,6 +317,9 @@ func TestReleaseRebuildsStaleRuntime(t *testing.T) {
 }
 
 func TestReleaseRefusesWhatItCannotRebuild(t *testing.T) {
+	staleBase, commit := runtimeCheckout(t)
+	commit("change the Java", map[string]string{"internal/platform/android/java/dev/oneo/nsgo/Main.java": "class Main { int x; }\n"})
+	tip := head(t, staleBase)
 	for _, tc := range []struct {
 		name  string
 		setup func(gh *fakeActions)
@@ -270,9 +333,10 @@ func TestReleaseRefusesWhatItCannotRebuild(t *testing.T) {
 		{"artifact with something else", func(gh *fakeActions) { gh.artifact["classes.dex"] = "<html>" }, "holds a classes.dex that is not one"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			root, commit := runtimeCheckout(t)
-			commit("change the Java", map[string]string{"internal/platform/android/java/dev/oneo/nsgo/Main.java": "class Main { int x; }\n"})
-			tip := head(t, root)
+			root := t.TempDir()
+			if err := os.CopyFS(root, os.DirFS(staleBase)); err != nil {
+				t.Fatal(err)
+			}
 			gh := &fakeActions{
 				t:          t,
 				tip:        tip,

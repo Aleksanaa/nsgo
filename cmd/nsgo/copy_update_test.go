@@ -5,20 +5,36 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+)
+
+var (
+	cachedUpdateProxyOnce sync.Once
+	cachedUpdateProxyDir  string
+	cachedUpdateProxyErr  error
+
+	cachedUpdateAppOnce sync.Once
+	cachedUpdateAppMod  []byte
+	cachedUpdateAppSum  []byte
+	cachedUpdateAppErr  error
+
+	cachedUpdateLiteOnce     sync.Once
+	cachedUpdateLiteProxyDir string
+	cachedUpdateLiteModCache string
+	cachedUpdateLiteErr      error
 )
 
 func setUpdateProxy(t *testing.T, proxy string) {
 	t.Helper()
-	hostCacheOut, _ := exec.Command("go", "env", "GOMODCACHE").Output()
-	hostDownload := filepath.Join(strings.TrimSpace(string(hostCacheOut)), "cache", "download")
+	hostDownload := hostModDownloadOnce()
 	offlineAdd(t, proxy)
-	if info, err := os.Stat(hostDownload); err == nil && info.IsDir() {
+	t.Setenv("GOMODCACHE", sharedNSGoFixtureModCache(t))
+	if hostDownload != "" {
 		t.Setenv("GOPROXY", "file://"+filepath.ToSlash(proxy)+",file://"+filepath.ToSlash(hostDownload))
 	}
 }
@@ -29,7 +45,29 @@ func setUpdateProxy(t *testing.T, proxy string) {
 func updateFixtureEnv(t *testing.T) (proxy, nsgoCheckout string) {
 	t.Helper()
 	nsgoCheckout = checkoutRoot(t)
+	cachedUpdateProxyOnce.Do(func() {
+		base, err := os.MkdirTemp("", "nsgo-update-proxy-*")
+		if err != nil {
+			cachedUpdateProxyErr = err
+			return
+		}
+		addTestMainCleanup(func() { os.RemoveAll(base) })
+		populateUpdateFixtureProxy(t, base)
+		cachedUpdateProxyDir = base
+	})
+	if cachedUpdateProxyErr != nil {
+		t.Fatal(cachedUpdateProxyErr)
+	}
 	proxy = t.TempDir()
+	if err := os.CopyFS(proxy, os.DirFS(cachedUpdateProxyDir)); err != nil {
+		t.Fatal(err)
+	}
+	setUpdateProxy(t, proxy)
+	return proxy, nsgoCheckout
+}
+
+func populateUpdateFixtureProxy(t *testing.T, proxy string) {
+	t.Helper()
 	mit := readFixtureLicense(t, "License/MIT/pristine.txt")
 
 	addCopyZipProxyModule(t, proxy, "example.com/flags", "v1.0.0",
@@ -152,20 +190,40 @@ func Summary() string { return "v1.2:" + flags.Code() }
 `),
 	}
 	addCopyZipProxyModule(t, proxy, "example.com/upkit", "v1.2.0", v120Mod, v120Files)
-
-	setUpdateProxy(t, proxy)
-	return proxy, nsgoCheckout
 }
 
 func makeUpdateApp(t *testing.T, nsgoCheckout, modPath string) string {
 	t.Helper()
+	const seedMod = "example.com/upapp-seed"
+	cachedUpdateAppOnce.Do(func() {
+		seedDir, err := os.MkdirTemp("", "nsgo-update-app-seed-*")
+		if err != nil {
+			cachedUpdateAppErr = err
+			return
+		}
+		defer os.RemoveAll(seedDir)
+		writeFiles(t, seedDir, map[string]string{
+			"go.mod":  "module " + seedMod + "\n\ngo 1.27.4\n\nrequire github.com/nsgo-dev/nsgo v0.0.0\n\nreplace github.com/nsgo-dev/nsgo => " + filepath.ToSlash(nsgoCheckout) + "\n",
+			"main.go": "package main\n\nimport _ \"github.com/nsgo-dev/nsgo/i18n\"\n\nfunc main() {}\n",
+		})
+		goIn(t, seedDir, "mod", "tidy")
+		cachedUpdateAppMod, cachedUpdateAppErr = os.ReadFile(filepath.Join(seedDir, "go.mod"))
+		if cachedUpdateAppErr != nil {
+			return
+		}
+		cachedUpdateAppSum, cachedUpdateAppErr = os.ReadFile(filepath.Join(seedDir, "go.sum"))
+	})
+	if cachedUpdateAppErr != nil {
+		t.Fatal(cachedUpdateAppErr)
+	}
 	dir := t.TempDir()
+	goMod := strings.Replace(string(cachedUpdateAppMod), "module "+seedMod, "module "+modPath, 1)
 	writeFiles(t, dir, map[string]string{
-		"go.mod":    "module " + modPath + "\n\ngo 1.27.4\n\nrequire github.com/nsgo-dev/nsgo v0.0.0\n\nreplace github.com/nsgo-dev/nsgo => " + filepath.ToSlash(nsgoCheckout) + "\n",
+		"go.mod":    goMod,
+		"go.sum":    string(cachedUpdateAppSum),
 		"nsgo.yaml": "name: UpdateApp\nid: com.example.updateapp\nbuild:\n  targets:\n    - " + hostVetTargetLabel() + "\n",
 		"main.go":   "package main\n\nimport _ \"github.com/nsgo-dev/nsgo/i18n\"\n\nfunc main() {}\n",
 	})
-	goIn(t, dir, "mod", "tidy")
 	return dir
 }
 
@@ -316,7 +374,40 @@ func TestUpdateComponentFileByFileTransitiveAndCatalog(t *testing.T) {
 // tests that do not test catalog generation run in under a second each.
 func updateLiteFixtureEnv(t *testing.T) (proxy string) {
 	t.Helper()
+	cachedUpdateLiteOnce.Do(func() {
+		base, err := os.MkdirTemp("", "nsgo-update-lite-proxy-*")
+		if err != nil {
+			cachedUpdateLiteErr = err
+			return
+		}
+		modCache, err := os.MkdirTemp("", "nsgo-update-lite-modcache-*")
+		if err != nil {
+			os.RemoveAll(base)
+			cachedUpdateLiteErr = err
+			return
+		}
+		addTestMainCleanup(func() {
+			os.RemoveAll(base)
+			os.RemoveAll(modCache)
+		})
+		populateUpdateLiteFixtureProxy(t, base)
+		cachedUpdateLiteProxyDir = base
+		cachedUpdateLiteModCache = modCache
+	})
+	if cachedUpdateLiteErr != nil {
+		t.Fatal(cachedUpdateLiteErr)
+	}
 	proxy = t.TempDir()
+	if err := os.CopyFS(proxy, os.DirFS(cachedUpdateLiteProxyDir)); err != nil {
+		t.Fatal(err)
+	}
+	offlineAdd(t, proxy)
+	t.Setenv("GOMODCACHE", cachedUpdateLiteModCache)
+	return proxy
+}
+
+func populateUpdateLiteFixtureProxy(t *testing.T, proxy string) {
+	t.Helper()
 	mit := readFixtureLicense(t, "License/MIT/pristine.txt")
 
 	addCopyZipProxyModule(t, proxy, "example.com/flags", "v1.0.0",
@@ -359,9 +450,6 @@ func updateLiteFixtureEnv(t *testing.T) (proxy string) {
 		"nsgo-module.yaml": []byte("version: 1\ncomponents:\n  form: ui/form\n"),
 		"ui/form/form.go":  []byte("package form\n\nimport \"example.com/flags\"\n\nfunc Summary() string { return \"v1.2:\" + flags.Code() }\n"),
 	})
-
-	offlineAdd(t, proxy)
-	return proxy
 }
 
 func makeUpdateLiteApp(t *testing.T, modPath string) string {

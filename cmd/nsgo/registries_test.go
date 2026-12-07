@@ -436,7 +436,7 @@ func TestRemoteRegistryRedirectsAndSizeLimit(t *testing.T) {
 
 // @acme/chart resolves through @acme (remote or local), plan's first line names the registry and URL, bare chart does not resolve through @acme, and unconfigured registries are never auto-added to nsgo.yaml (#2464).
 func TestAddCustomRegistryResolutionAndPlan(t *testing.T) {
-	offlineAdd(t, libraryProxy(t))
+	offlineLibraryAdd(t)
 	isolatedRegistryCache(t)
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -7,8 +7,28 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 )
+
+var (
+	cachedUpgradeProxyOnce sync.Once
+	cachedUpgradeProxyDir  string
+	cachedUpgradeModCache  string
+	cachedUpgradeProxyErr  error
+
+	cachedUpgradeAppOnce sync.Once
+	cachedUpgradeAppMod  []byte
+	cachedUpgradeAppSum  []byte
+	cachedUpgradeAppErr  error
+)
+
+func offlineUpgradeAdd(t *testing.T) {
+	t.Helper()
+	proxy := upgradeProxy(t)
+	offlineAdd(t, proxy)
+	t.Setenv("GOMODCACHE", cachedUpgradeModCache)
+}
 
 // upgradeProxy creates an offline file:// module proxy with:
 //   - example.com/kit v1.0.0: exports Greet() and Legacy()
@@ -18,39 +38,60 @@ import (
 //   - example.com/unrelated v1.0.0: independent module
 func upgradeProxy(t *testing.T) string {
 	t.Helper()
-	proxy := t.TempDir()
-	mit := licenseFixtureText(t, "MIT")
-	addProxyModule(t, proxy, "example.com/kit", "v1.0.0",
-		"module example.com/kit\n\ngo 1.26\n",
-		map[string]string{
-			"kit.go":  "package kit\n\nfunc Greet() string { return \"hi\" }\nfunc Legacy() string { return \"old\" }\n",
-			"LICENSE": mit,
+	cachedUpgradeProxyOnce.Do(func() {
+		proxy, err := os.MkdirTemp("", "nsgo-upgrade-proxy-*")
+		if err != nil {
+			cachedUpgradeProxyErr = err
+			return
+		}
+		modCache, err := os.MkdirTemp("", "nsgo-upgrade-modcache-*")
+		if err != nil {
+			os.RemoveAll(proxy)
+			cachedUpgradeProxyErr = err
+			return
+		}
+		addTestMainCleanup(func() {
+			os.RemoveAll(proxy)
+			os.RemoveAll(modCache)
 		})
-	addProxyModule(t, proxy, "example.com/kit", "v1.0.1",
-		"module example.com/kit\n\ngo 1.26\n",
-		map[string]string{
-			"kit.go":  "package kit\n\nfunc Greet() string { return \"hi\" }\nfunc Legacy() string { return \"old\" }\n",
-			"LICENSE": mit,
-		})
-	addProxyModule(t, proxy, "example.com/kit", "v1.1.0",
-		"module example.com/kit\n\ngo 1.26\n",
-		map[string]string{
-			"kit.go":  "package kit\n\nfunc Greet() string { return \"hi\" }\n",
-			"LICENSE": mit,
-		})
-	addProxyModule(t, proxy, "example.com/consumer", "v1.0.0",
-		"module example.com/consumer\n\ngo 1.26\n\nrequire example.com/kit v1.1.0\n",
-		map[string]string{
-			"consumer.go": "package consumer\n\nimport \"example.com/kit\"\n\nfunc Call() string { return kit.Greet() }\n",
-			"LICENSE":     mit,
-		})
-	addProxyModule(t, proxy, "example.com/unrelated", "v1.0.0",
-		"module example.com/unrelated\n\ngo 1.26\n",
-		map[string]string{
-			"unrelated.go": "package unrelated\n\nfunc Value() int { return 1 }\n",
-			"LICENSE":      mit,
-		})
-	return proxy
+		cachedUpgradeModCache = modCache
+		mit := licenseFixtureText(t, "MIT")
+		addProxyModule(t, proxy, "example.com/kit", "v1.0.0",
+			"module example.com/kit\n\ngo 1.26\n",
+			map[string]string{
+				"kit.go":  "package kit\n\nfunc Greet() string { return \"hi\" }\nfunc Legacy() string { return \"old\" }\n",
+				"LICENSE": mit,
+			})
+		addProxyModule(t, proxy, "example.com/kit", "v1.0.1",
+			"module example.com/kit\n\ngo 1.26\n",
+			map[string]string{
+				"kit.go":  "package kit\n\nfunc Greet() string { return \"hi\" }\nfunc Legacy() string { return \"old\" }\n",
+				"LICENSE": mit,
+			})
+		addProxyModule(t, proxy, "example.com/kit", "v1.1.0",
+			"module example.com/kit\n\ngo 1.26\n",
+			map[string]string{
+				"kit.go":  "package kit\n\nfunc Greet() string { return \"hi\" }\n",
+				"LICENSE": mit,
+			})
+		addProxyModule(t, proxy, "example.com/consumer", "v1.0.0",
+			"module example.com/consumer\n\ngo 1.26\n\nrequire example.com/kit v1.1.0\n",
+			map[string]string{
+				"consumer.go": "package consumer\n\nimport \"example.com/kit\"\n\nfunc Call() string { return kit.Greet() }\n",
+				"LICENSE":     mit,
+			})
+		addProxyModule(t, proxy, "example.com/unrelated", "v1.0.0",
+			"module example.com/unrelated\n\ngo 1.26\n",
+			map[string]string{
+				"unrelated.go": "package unrelated\n\nfunc Value() int { return 1 }\n",
+				"LICENSE":      mit,
+			})
+		cachedUpgradeProxyDir = proxy
+	})
+	if cachedUpgradeProxyErr != nil {
+		t.Fatal(cachedUpgradeProxyErr)
+	}
+	return cachedUpgradeProxyDir
 }
 
 // copyUpgradeApp creates an offline app module with a copied component at
@@ -58,8 +99,7 @@ func upgradeProxy(t *testing.T) string {
 // and calls kit.Legacy(), imported by main.
 func copyUpgradeApp(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
-	writeFiles(t, dir, map[string]string{
+	files := map[string]string{
 		"go.mod": "module example.com/app\n\ngo 1.26\n\nrequire example.com/kit v1.0.0\n",
 		"main.go": `package main
 
@@ -89,8 +129,29 @@ func Render() string {
 	return kit.Legacy()
 }
 `,
+	}
+	cachedUpgradeAppOnce.Do(func() {
+		seedDir, err := os.MkdirTemp("", "nsgo-upgrade-app-seed-*")
+		if err != nil {
+			cachedUpgradeAppErr = err
+			return
+		}
+		defer os.RemoveAll(seedDir)
+		writeFiles(t, seedDir, files)
+		goIn(t, seedDir, "mod", "tidy")
+		cachedUpgradeAppMod, cachedUpgradeAppErr = os.ReadFile(filepath.Join(seedDir, "go.mod"))
+		if cachedUpgradeAppErr != nil {
+			return
+		}
+		cachedUpgradeAppSum, cachedUpgradeAppErr = os.ReadFile(filepath.Join(seedDir, "go.sum"))
 	})
-	goIn(t, dir, "mod", "tidy")
+	if cachedUpgradeAppErr != nil {
+		t.Fatal(cachedUpgradeAppErr)
+	}
+	dir := t.TempDir()
+	files["go.mod"] = string(cachedUpgradeAppMod)
+	files["go.sum"] = string(cachedUpgradeAppSum)
+	writeFiles(t, dir, files)
 	return dir
 }
 
@@ -99,7 +160,7 @@ func Render() string {
 // plan, refuses -y without writing go.mod/go.sum, and allows interactive
 // confirmation (#2470).
 func TestAddPlanNamesBrokenCopyAndRefusesYes(t *testing.T) {
-	offlineAdd(t, upgradeProxy(t))
+	offlineUpgradeAdd(t)
 	cmd := nsgoCommand()
 
 	for _, tc := range []struct {
@@ -168,7 +229,7 @@ func TestAddPlanNamesBrokenCopyAndRefusesYes(t *testing.T) {
 // A non-breaking module raise (v1.0.0 -> v1.0.1) or an unrelated add prints no
 // broken copy in the plan and succeeds under -y (#2470).
 func TestAddPlanAllowsNonBreakingUpgrade(t *testing.T) {
-	offlineAdd(t, upgradeProxy(t))
+	offlineUpgradeAdd(t)
 
 	for _, arg := range []string{"example.com/kit@v1.0.1", "example.com/unrelated"} {
 		t.Run(arg, func(t *testing.T) {
@@ -188,7 +249,7 @@ func TestAddPlanAllowsNonBreakingUpgrade(t *testing.T) {
 // on the vet error naming the copy and both commands, and nsgo build fails the
 // same way with the exact same line (#2470).
 func TestCheckAndBuildWarnAndFailOnBrokenCopy(t *testing.T) {
-	offlineAdd(t, upgradeProxy(t))
+	offlineUpgradeAdd(t)
 	dir := copyUpgradeApp(t)
 	goIn(t, dir, "get", "example.com/kit@v1.1.0")
 
@@ -232,7 +293,7 @@ func TestCheckAndBuildWarnAndFailOnBrokenCopy(t *testing.T) {
 // A copy whose module moved without breaking it gets the warning alone, and
 // nsgo check exits 0 (#2470).
 func TestCheckWarnsWithoutFailingWhenModuleMovedWithoutBreak(t *testing.T) {
-	offlineAdd(t, upgradeProxy(t))
+	offlineUpgradeAdd(t)
 	dir := copyUpgradeApp(t)
 	goIn(t, dir, "get", "example.com/kit@v1.0.1")
 
@@ -256,7 +317,7 @@ func TestCheckWarnsWithoutFailingWhenModuleMovedWithoutBreak(t *testing.T) {
 
 // An up-to-date copy is not reported by nsgo check (#2470).
 func TestCheckQuietWhenCopyUpToDate(t *testing.T) {
-	offlineAdd(t, upgradeProxy(t))
+	offlineUpgradeAdd(t)
 	dir := copyUpgradeApp(t)
 
 	p, err := loadOrDir(dir)

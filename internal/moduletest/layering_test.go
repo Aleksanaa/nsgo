@@ -2,13 +2,15 @@ package moduletest
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
+	"go/build"
 	"io"
+	"io/fs"
 	"os"
-	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -199,16 +201,12 @@ var variantLayerTargets = [][3]string{{"darwin", "arm64", "nsgotui"}, {"linux", 
 var devLayerTargets = [][2]string{{"darwin", "arm64"}, {"js", "wasm"}}
 
 func TestLayering(t *testing.T) {
-	if _, err := exec.LookPath("go"); err != nil {
-		t.Skip("needs the go command")
-	}
 	check := func(goos, goarch, tags string) {
 		name := goos + "_" + goarch
 		if tags != "" {
 			name += "_" + strings.ReplaceAll(tags, ",", "_")
 		}
 		t.Run(name, func(t *testing.T) {
-			t.Parallel()
 			for _, p := range listPackages(t, goos, goarch, tags) {
 				checkLayer(t, p, tags)
 			}
@@ -246,34 +244,133 @@ type listedPackage struct {
 	Error                     *struct{ Err string }
 }
 
+type modulePkgDir struct {
+	dir        string
+	importPath string
+}
+
+type moduleSnapshot struct {
+	dirs    []modulePkgDir
+	entries map[string][]fs.FileInfo
+	files   map[string][]byte
+}
+
+var (
+	moduleSnapOnce sync.Once
+	moduleSnap     *moduleSnapshot
+	moduleSnapErr  error
+)
+
+func loadModuleSnapshot() (*moduleSnapshot, error) {
+	moduleSnapOnce.Do(func() {
+		snap := &moduleSnapshot{
+			entries: map[string][]fs.FileInfo{},
+			files:   map[string][]byte{},
+		}
+		err := filepath.WalkDir(moduleRoot, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if !d.IsDir() {
+				return nil
+			}
+			if path != moduleRoot {
+				name := d.Name()
+				if name == "testdata" || name == "vendor" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
+					return filepath.SkipDir
+				}
+				if _, err := os.Stat(filepath.Join(path, "go.mod")); err == nil {
+					return filepath.SkipDir
+				}
+			}
+			dirEntries, err := os.ReadDir(path)
+			if err != nil {
+				return err
+			}
+			var infos []fs.FileInfo
+			hasGo := false
+			for _, e := range dirEntries {
+				if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") {
+					continue
+				}
+				info, err := e.Info()
+				if err != nil {
+					return err
+				}
+				infos = append(infos, info)
+				full := filepath.Join(path, e.Name())
+				data, err := os.ReadFile(full)
+				if err != nil {
+					return err
+				}
+				snap.files[full] = data
+				hasGo = true
+			}
+			if hasGo {
+				rel, err := filepath.Rel(moduleRoot, path)
+				if err != nil {
+					return err
+				}
+				imp := modulePath
+				if rel != "." {
+					imp = modulePath + "/" + filepath.ToSlash(rel)
+				}
+				snap.dirs = append(snap.dirs, modulePkgDir{dir: path, importPath: imp})
+				snap.entries[path] = infos
+			}
+			return nil
+		})
+		if err != nil {
+			moduleSnapErr = err
+			return
+		}
+		moduleSnap = snap
+	})
+	return moduleSnap, moduleSnapErr
+}
+
 func listPackages(t *testing.T, goos, goarch, tags string) []listedPackage {
 	t.Helper()
-	cmd := exec.Command("go", "list", "-e", "-tags="+tags, "-json=ImportPath,Imports,TestImports,XTestImports,CgoFiles,Error", "./...")
-	cmd.Dir = moduleRoot
-	// CGO_ENABLED=1 keeps cgo files in the listing, so a C import shows.
-	cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=1", "GOFLAGS=")
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	snap, err := loadModuleSnapshot()
 	if err != nil {
-		t.Fatalf("go list: %v\n%s", err, stderr.Bytes())
+		t.Fatalf("load module snapshot: %v", err)
 	}
-	var pkgs []listedPackage
-	dec := json.NewDecoder(bytes.NewReader(out))
-	for {
-		var p listedPackage
-		if err := dec.Decode(&p); errors.Is(err, io.EOF) {
-			break
-		} else if err != nil {
-			t.Fatal(err)
+	// CGO_ENABLED=1 keeps cgo files in the listing, so a C import shows.
+	ctx := build.Default
+	ctx.GOOS = goos
+	ctx.GOARCH = goarch
+	ctx.CgoEnabled = true
+	ctx.BuildTags = nil
+	if tags != "" {
+		ctx.BuildTags = strings.Split(tags, ",")
+	}
+	ctx.ReadDir = func(dir string) ([]fs.FileInfo, error) {
+		return snap.entries[dir], nil
+	}
+	ctx.OpenFile = func(path string) (io.ReadCloser, error) {
+		data, ok := snap.files[path]
+		if !ok {
+			return nil, os.ErrNotExist
 		}
-		if p.Error != nil {
-			if !strings.Contains(p.Error.Err, "build constraints exclude all Go files") {
-				t.Errorf("%s: %s", p.ImportPath, p.Error.Err)
+		return io.NopCloser(bytes.NewReader(data)), nil
+	}
+	pkgs := make([]listedPackage, 0, len(snap.dirs))
+	for _, d := range snap.dirs {
+		bp, err := ctx.ImportDir(d.dir, 0)
+		if err != nil {
+			if _, ok := errors.AsType[*build.NoGoError](err); ok {
+				continue
 			}
+			t.Errorf("%s: %v", d.importPath, err)
 			continue
 		}
-		pkgs = append(pkgs, p)
+		pkgs = append(pkgs, listedPackage{
+			ImportPath:   d.importPath,
+			Imports:      bp.Imports,
+			TestImports:  bp.TestImports,
+			XTestImports: bp.XTestImports,
+			CgoFiles:     bp.CgoFiles,
+		})
 	}
 	return pkgs
 }

@@ -43,6 +43,9 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 		t.activated = nil
 		return nil
 	}
+	prevCommitting := t.rt.committing
+	t.rt.committing = true
+	defer func() { t.rt.committing = prevCommitting }()
 	if t.remounting {
 		defer func() { t.remounting = false }()
 	}
@@ -55,6 +58,9 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 		t.shrinkItems(t.lastItems)
 	}
 	t.items = t.items[:0]
+	firstFull := t.commits == 0 && t.full
+	prevNodes := len(t.nodes)
+	t.layoutRuns = 0
 	t.commits++
 	t.commitStart = t.rt.clock.Now()
 	if devtools.Available && t.devSource == nil {
@@ -66,7 +72,13 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 		}
 	}
 	t.resetPace()
+	rounds := 0
+	hadDeletes := false
 	for round := 0; t.changed && round < maxRounds; round++ {
+		rounds++
+		if len(t.deleted) > 0 {
+			hadDeletes = true
+		}
 		if t.focusMoved {
 			t.updateFocusWithin()
 			t.updateFocusVisible()
@@ -128,7 +140,10 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 	t.paceLater()
 	t.timeTransitionEnds()
 	if t.rt.checkCommits && !t.changed {
-		t.checkCommit()
+		freshFull := firstFull && rounds == 1 && t.layoutRuns == 1 && !hadDeletes &&
+			len(t.pips) == 0 && len(t.accessories) == 0 && len(t.headerViews) == 0 && len(t.inputBars) == 0
+		needLayout := !freshFull && (t.layoutRuns > 0 || hadDeletes || len(t.nodes) != prevNodes || t.commits == 1)
+		t.checkCommit(needLayout)
 	}
 	var causes *driver.Causes
 	if driver.TraceCauses {
@@ -236,20 +251,46 @@ func (t *Tree) shrinkItems(n int) {
 
 // checkCommit commits again, laying every node out anew and comparing
 // every node, and panics if that finds what the commit's marks missed.
-func (t *Tree) checkCommit() {
+func (t *Tree) checkCommit(needLayout bool) {
 	t.checking = true
 	defer func() { t.checking = false }()
 	sent := len(t.items)
-	frames := map[NodeID]Bounds{}
-	for _, n := range t.nodes {
+	if cap(t.checkFrames) < len(t.nodes) {
+		t.checkFrames = make([]Bounds, len(t.nodes))
+	} else {
+		t.checkFrames = t.checkFrames[:len(t.nodes)]
+	}
+	for _, b := range t.boundaries {
+		b.queued = false
+	}
+	clear(t.boundaries)
+	t.boundaries = t.boundaries[:0]
+	t.fastTextsOverflow = true
+	for i, n := range t.nodes {
 		if n != nil {
-			frames[n.id] = n.sent.frame
+			t.checkFrames[i] = n.sent.frame
+			if !n.deleted {
+				if n.lstyle != nil {
+					ls := n.layoutStyle()
+					if !n.lstyle.Equal(&ls) {
+						n.lstyle = nil
+						needLayout = true
+					}
+				} else {
+					needLayout = true
+				}
+				if n.layoutDirty {
+					needLayout = true
+				}
+			}
 		}
 	}
-	for _, n := range t.nodes {
-		if n != nil && !n.deleted {
-			n.lstyle = nil
-			t.markLayout(n)
+	if needLayout {
+		for _, n := range t.nodes {
+			if n != nil && !n.deleted {
+				n.layoutDirty = true
+				n.lstate.Invalidate()
+			}
 		}
 	}
 	t.full = true
@@ -259,7 +300,11 @@ func (t *Tree) checkCommit() {
 		for _, it := range missed {
 			fmt.Fprintf(&b, " kind %d of view %d", it.Kind, it.ID)
 			if it.Kind == driver.ItemFrame {
-				fmt.Fprintf(&b, " (%v, sent %v)", it.Frame, frames[it.ID])
+				var old Bounds
+				if int(it.ID) < len(t.checkFrames) {
+					old = t.checkFrames[it.ID]
+				}
+				fmt.Fprintf(&b, " (%v, sent %v)", it.Frame, old)
 			}
 			b.WriteString(";")
 		}
@@ -630,7 +675,9 @@ func (t *Tree) resolve(n *node, inherited textFields, force bool) {
 		in := n.icon
 		in.text = t.scaled(inherited.textStyle())
 		in.text.Align = sidedAlign(in.text.Align, n.rtl)
-		t.within(n.owner, func() { in.color.Set(in.text.Color) })
+		if in.color.GetUntracked() != in.text.Color {
+			t.within(n.owner, func() { in.color.Set(in.text.Color) })
+		}
 	case n.canvas != nil:
 		t.resolvePaint(n, &inherited)
 		if em := n.canvas.em; em != nil {

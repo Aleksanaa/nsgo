@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -104,8 +105,8 @@ func (x *mirrored) same(label string) {
 		fail("%d rows, mirrored %d", len(rowsA), len(rowsB))
 	}
 	for y := range rowsA {
-		if rowsA[y].cells != rowsB[y].cells {
-			fail("row %d (screen row %d) is\n  %s\nmirrored\n  %s", y, y-(len(rowsA)-ra), rowsA[y].cells, rowsB[y].cells)
+		if !slices.Equal(rowsA[y].cells, rowsB[y].cells) {
+			fail("row %d (screen row %d) is\n  %s\nmirrored\n  %s", y, y-(len(rowsA)-ra), formatCells(rowsA[y].cells), formatCells(rowsB[y].cells))
 		}
 		// The screen's last row wraps into nothing: the other terminal
 		// cannot wrap its own without scrolling, and nothing follows to
@@ -134,11 +135,39 @@ func (x *mirrored) same(label string) {
 	}
 }
 
+// cellData is one cell's visible state: text, style, width and link.
+type cellData struct {
+	cp       rune
+	grapheme string
+	hasStyle bool
+	style    vt.Style
+	wide     vt.Wide
+	link     string
+}
+
+var blankCell = cellData{cp: ' ', wide: vt.Narrow}
+
 // cellRow is a row as its cells show: their text, styles, colors, widths
-// and links, written out, and whether it wraps.
+// and links, and whether it wraps.
 type cellRow struct {
-	cells string
+	cells []cellData
 	wrap  bool
+}
+
+func formatCells(cells []cellData) string {
+	var b strings.Builder
+	for _, c := range cells {
+		text := c.grapheme
+		if text == "" && c.cp != 0 {
+			text = string(c.cp)
+		}
+		st := ""
+		if c.hasStyle {
+			st = c.style.SGR()
+		}
+		fmt.Fprintf(&b, "[%s|%q|%d|%s]", text, st, c.wide, c.link)
+	}
+	return b.String()
 }
 
 // cellRows reads every row of the scrollback and the screen, cell by cell,
@@ -156,7 +185,7 @@ func cellRows(term *vt.Terminal) []cellRow {
 	if !term.AltScreen() {
 		total += term.ScrollbackRows()
 	}
-	var out []cellRow
+	out := make([]cellRow, 0, total)
 	for y := 0; y < total; {
 		term.ScrollToRow(y)
 		rs.Update(term)
@@ -167,47 +196,52 @@ func cellRows(term *vt.Terminal) []cellRow {
 				continue
 			}
 			cells := rs.RowCells()
-			var b strings.Builder
+			row := make([]cellData, len(cells))
 			for x, c := range cells {
-				text := string(c.Codepoint)
-				if c.Grapheme {
-					text = string(rs.CellGraphemes(x, nil))
+				var cd cellData
+				switch {
+				case c.Grapheme:
+					cd.grapheme = string(rs.CellGraphemes(x, nil))
+				case c.Wide == vt.SpacerTail:
+					// empty text
+				case c.Codepoint == 0 || c.Wide == vt.SpacerHead:
+					cd.cp = ' '
+				default:
+					cd.cp = c.Codepoint
 				}
-				if c.Codepoint == 0 || c.Wide == vt.SpacerHead {
-					text = " "
-				}
-				if c.Wide == vt.SpacerTail {
-					text = ""
-				}
-				st := ""
 				if c.Style != 0 {
-					st = rs.CellStyle(x).SGR()
+					cd.style = rs.CellStyle(x)
+					cd.hasStyle = true
 				}
 				if c.HasBackground && c.Codepoint == 0 {
 					// A cell a program filled without text shows as a
 					// blank in its background.
 					if c.Palette {
-						st = vt.Style{BG: vt.Color{Kind: 1, Index: c.Background.R}}.SGR()
+						cd.style = vt.Style{BG: vt.Color{Kind: 1, Index: c.Background.R}}
 					} else {
-						st = vt.Style{BG: vt.Color{Kind: 2, RGB: c.Background}}.SGR()
+						cd.style = vt.Style{BG: vt.Color{Kind: 2, RGB: c.Background}}
 					}
+					cd.hasStyle = true
 				}
-				link := ""
 				if c.Hyperlink {
 					if ref, ok := term.CellAt(x, i); ok {
-						link = term.Hyperlink(ref)
+						cd.link = term.Hyperlink(ref)
 					}
 				}
 				wide := c.Wide
 				if wide == vt.SpacerHead {
 					wide = vt.Narrow
 				}
-				if text == " " && st == "\x1b[0m" {
-					st = ""
+				cd.wide = wide
+				if cd.grapheme == "" && cd.cp == ' ' && cd.hasStyle && cd.style == (vt.Style{}) {
+					cd.hasStyle = false
 				}
-				fmt.Fprintf(&b, "[%s|%q|%d|%s]", text, st, wide, link)
+				row[x] = cd
 			}
-			out = append(out, cellRow{cells: strings.TrimRight(trimBlankCells(b.String()), ""), wrap: rs.RowWrapped()})
+			for len(row) > 0 && row[len(row)-1] == blankCell {
+				row = row[:len(row)-1]
+			}
+			out = append(out, cellRow{cells: row, wrap: rs.RowWrapped()})
 		}
 		next := off + rows
 		if next <= y {
@@ -217,14 +251,6 @@ func cellRows(term *vt.Terminal) []cellRow {
 	}
 	term.ScrollToBottom()
 	return out
-}
-
-// trimBlankCells drops the blank cells at a row's end, which show nothing.
-func trimBlankCells(s string) string {
-	for strings.HasSuffix(s, `[ |""|0|]`) {
-		s = strings.TrimSuffix(s, `[ |""|0|]`)
-	}
-	return s
 }
 
 func lines(from, to int, prefix string) string {

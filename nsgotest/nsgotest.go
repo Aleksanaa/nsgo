@@ -580,8 +580,9 @@ type App struct {
 	// one asked the platform for.
 	LayoutAnimation *driver.LayoutAnimation
 
-	mu    sync.Mutex
-	posts []queuedPost
+	mu         sync.Mutex
+	posts      []queuedPost
+	tracePosts atomic.Bool
 	// frameWanted is set while the graph waits for a display frame.
 	frameWanted bool
 
@@ -809,11 +810,19 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 	}
 	// A library may run headless inside a browser, whose runtime has no filesystem. Its app directories are empty, as on the web backend.
 	var data, cache, logs string
-	userDirs := a.userDirs
+	var userDirFn func(core.StandardDir) string
 	if runtime.GOOS != "js" {
 		dir := t.TempDir()
-		if !a.userDirsPinned {
-			userDirs = testhost.MakeUserDirs(filepath.Join(dir, "user"))
+		if a.userDirsPinned {
+			pinned := a.userDirs
+			userDirFn = func(d core.StandardDir) string { return pinned[d] }
+		} else {
+			var userOnce sync.Once
+			var userDirs map[core.StandardDir]string
+			userDirFn = func(d core.StandardDir) string {
+				userOnce.Do(func() { userDirs = testhost.MakeUserDirs(filepath.Join(dir, "user")) })
+				return userDirs[d]
+			}
 		}
 		data, cache, logs = filepath.Join(dir, "data"), filepath.Join(dir, "cache"), filepath.Join(dir, "logs")
 		for _, path := range []string{data, cache, logs} {
@@ -821,6 +830,9 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 				t.Fatalf("nsgotest: cannot create app directory: %v", err)
 			}
 		}
+	} else {
+		pinned := a.userDirs
+		userDirFn = func(d core.StandardDir) string { return pinned[d] }
 	}
 	a.root = core.NewRoot(core.RootOptions{
 		// Tests check that each commit sends all that changed; a running app the automation follows lays each commit out once, as its users' does.
@@ -843,7 +855,7 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 		Storage:   a.store,
 		ReadAsset: assetReader(),
 		DataDir:   data, CacheDir: cache, LogsDir: logs,
-		UserDir:      func(d core.StandardDir) string { return userDirs[d] },
+		UserDir:      userDirFn,
 		Secrets:      a.Secrets,
 		Cloud:        a.cloud,
 		GameServices: a.gameServices,
@@ -941,7 +953,11 @@ func (a *App) Settle() {
 	}
 	var sites map[uintptr]int
 	var busiest uintptr
-	for range settlePassLimit {
+	defer a.tracePosts.Store(false)
+	for pass := range settlePassLimit {
+		if pass == 16 {
+			a.tracePosts.Store(true)
+		}
 		a.mu.Lock()
 		posts := a.posts
 		a.posts = nil
@@ -1071,10 +1087,10 @@ type queuedPost struct {
 }
 
 // postFromCaller records where Scope.Post, App.Post or Surface.Post was called
-// without collecting stacks in the runtime or resolving source locations on every post.
+// once Settle nears its pass limit, avoiding stack unwinding on every post.
 func (a *App) postFromCaller(fn func()) {
 	var pc [1]uintptr
-	if a.target == nil {
+	if a.target == nil && a.tracePosts.Load() {
 		runtime.Callers(3, pc[:]) // skip Callers, postFromCaller and the public Post wrapper
 	}
 	a.enqueuePost(queuedPost{run: fn, pc: pc[0]})
@@ -1149,6 +1165,42 @@ func (a *App) takeFrames() {
 	a.Settle()
 	limit := a.Clock.Now().Add(settleLimit)
 	for !a.manualFrames && a.surfaceWork() && a.Clock.Now().Before(limit) {
+		if !a.wantsFrame() && !a.hasPendingPosts() && !a.surfaceHasTreeWork() {
+			if !a.surfaceHasEndingAnimOrMotion() {
+				// Only PendingTransitionEnds waits on a clock timer: jump directly to the next due timer (or limit).
+				now := a.Clock.Now()
+				target := limit
+				if next, ok := a.Clock.NextDue(); ok && next.Before(target) {
+					target = next
+				}
+				step := max(target.Sub(now), driver.FrameInterval)
+				a.Clock.Advance(step)
+				a.runFrame()
+				a.Settle()
+				continue
+			}
+			// Step closed-form animations and motions frame-by-frame without running empty Settle/Commit passes until a timer, post or animation end occurs.
+			nextTimer, hasTimer := a.Clock.NextDue()
+			stepped := false
+			for a.surfaceWork() && a.Clock.Now().Before(limit) {
+				nextNow := a.Clock.Now().Add(driver.FrameInterval)
+				if hasTimer && !nextNow.Before(nextTimer) {
+					break
+				}
+				a.Clock.Advance(driver.FrameInterval)
+				a.stepAllAnim()
+				stepped = true
+				if a.hasPendingPosts() || a.wantsFrame() {
+					break
+				}
+			}
+			if stepped {
+				a.syncAllAnim()
+				a.runFrame()
+				a.Settle()
+				continue
+			}
+		}
 		a.Clock.Advance(driver.FrameInterval)
 		a.runFrame()
 		a.Settle()
@@ -1215,7 +1267,65 @@ func (a *App) elapse(d time.Duration) {
 		a.owner.elapse(d)
 		return
 	}
+	settled := false
 	for d > 0 {
+		if settled && d > driver.FrameInterval && !a.wantsFrame() && !a.hasPendingPosts() && !a.hasPlayingAudio() && !a.surfaceHasTreeWork() {
+			now := a.Clock.Now()
+			until := now.Add(d)
+			hasEvent := false
+			if next, ok := a.Clock.NextDue(); ok && !next.After(until) {
+				until = next
+				hasEvent = true
+			}
+			if nd, ok := a.nextNotificationDelta(); ok {
+				if nt := now.Add(nd); !nt.After(until) {
+					until = nt
+					hasEvent = true
+				}
+			}
+			span := until.Sub(now)
+			if !a.surfaceHasAnyAnimOrMotion() {
+				if !hasEvent {
+					a.Clock.Advance(d)
+					d = 0
+					break
+				}
+				// Jump whole frames strictly before the next scheduled timer/notification so the event still runs on the exact same frame tick.
+				if span > driver.FrameInterval {
+					skip := (span / driver.FrameInterval) * driver.FrameInterval
+					if skip == span {
+						skip -= driver.FrameInterval
+					}
+					if skip > 0 {
+						a.Clock.Advance(skip)
+						d -= skip
+						continue
+					}
+				}
+			} else if span > driver.FrameInterval {
+				// Step animations frame-by-frame without running empty Settle/Commit passes until an event or animation end occurs.
+				stepped := false
+				for d > 0 {
+					step := min(d, driver.FrameInterval)
+					if hasEvent && !a.Clock.Now().Add(step).Before(until) {
+						break
+					}
+					a.Clock.Advance(step)
+					d -= step
+					a.stepAllAnim()
+					stepped = true
+					if a.hasPendingPosts() || a.wantsFrame() {
+						break
+					}
+				}
+				if stepped {
+					a.syncAllAnim()
+					a.runFrame()
+					a.Settle()
+					continue
+				}
+			}
+		}
 		step := min(d, driver.FrameInterval)
 		a.Clock.Advance(step)
 		a.playAudio(step)
@@ -1223,6 +1333,119 @@ func (a *App) elapse(d time.Duration) {
 		d -= step
 		a.runFrame()
 		a.Settle()
+		settled = true
+	}
+}
+
+func (a *App) hasPendingPosts() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(a.posts) > 0
+}
+
+func (a *App) hasPlayingAudio() bool {
+	if len(a.audioPlaybacks) > 0 {
+		return true
+	}
+	for _, p := range a.Players {
+		if p.Playing {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *App) nextNotificationDelta() (time.Duration, bool) {
+	if len(a.PendingNotifications) == 0 {
+		return 0, false
+	}
+	now := a.Clock.WallTime()
+	var earliest time.Duration
+	for i, n := range a.PendingNotifications {
+		delta := max(n.At.Sub(now), 0)
+		if i == 0 || delta < earliest {
+			earliest = delta
+		}
+	}
+	return earliest, true
+}
+
+func (a *App) surfaceHasTreeWork() bool {
+	check := func(m *App) bool {
+		return m.tree.Pacing() || len(m.presenting) > 0
+	}
+	if check(a) {
+		return true
+	}
+	for _, s := range a.surfaceModels {
+		if s.model != a && check(s.model) {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *App) surfaceHasEndingAnimOrMotion() bool {
+	check := func(m *App) bool {
+		if m.anim.Ending() {
+			return true
+		}
+		for _, v := range m.views {
+			if v.motion != nil {
+				return true
+			}
+		}
+		return false
+	}
+	if check(a) {
+		return true
+	}
+	for _, s := range a.surfaceModels {
+		if s.model != a && check(s.model) {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *App) surfaceHasAnyAnimOrMotion() bool {
+	check := func(m *App) bool {
+		if m.anim.Running() {
+			return true
+		}
+		for _, v := range m.views {
+			if v.motion != nil {
+				return true
+			}
+		}
+		return false
+	}
+	if check(a) {
+		return true
+	}
+	for _, s := range a.surfaceModels {
+		if s.model != a && check(s.model) {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *App) stepAllAnim() {
+	a.stepAnim()
+	for _, s := range a.surfaceModels {
+		if s.model != a {
+			s.model.stepAnim()
+		}
+	}
+}
+
+func (a *App) syncAllAnim() {
+	a.syncAnim()
+	for _, s := range a.surfaceModels {
+		if s.model != a {
+			s.model.syncAnim()
+		}
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/licenseclassifier/v2/assets"
@@ -96,31 +97,74 @@ func licenseFixtureText(t *testing.T, id string) string {
 	return string(data)
 }
 
+var (
+	cachedProxyOnce       sync.Once
+	cachedProxyDir        string
+	cachedLibraryModCache string
+	cachedProxyErr        error
+
+	cachedAppOnce sync.Once
+	cachedAppMod  []byte
+	cachedAppSum  []byte
+	cachedAppErr  error
+)
+
+func initCachedLibraryProxy(t *testing.T) string {
+	t.Helper()
+	cachedProxyOnce.Do(func() {
+		proxy, err := os.MkdirTemp("", "nsgo-lib-proxy-")
+		if err != nil {
+			cachedProxyErr = err
+			return
+		}
+		modCache, err := os.MkdirTemp("", "nsgo-lib-modcache-")
+		if err != nil {
+			os.RemoveAll(proxy)
+			cachedProxyErr = err
+			return
+		}
+		addTestMainCleanup(func() {
+			os.RemoveAll(proxy)
+			os.RemoveAll(modCache)
+		})
+		cachedLibraryModCache = modCache
+		mit := licenseFixtureText(t, "MIT")
+		addNSGoVersion(t, proxy, "v0.3.4", stubNSGoMod, stubNSGo)
+		addNSGoVersion(t, proxy, "v0.4.0", stubNSGoMod, stubNSGo)
+		addNSGoVersion(t, proxy, "v0.4.1-0.20261125111955-8d716d9b939c", stubNSGoMod, stubNSGo)
+		addProxyModule(t, proxy, "example.com/dep", "v1.0.0", "module example.com/dep\n\ngo 1.26\n", map[string]string{"dep.go": "package dep\n", "LICENSE": mit})
+		addProxyModule(t, proxy, "github.com/acme/chart", "v1.2.0", "module github.com/acme/chart\n\ngo 1.27.4\n\nrequire (\n\texample.com/dep v1.0.0\n\tgithub.com/nsgo-dev/nsgo v0.4.0\n)\n",
+			map[string]string{"chart.go": "package chart\n\nimport _ \"example.com/dep\"\n", "LICENSE": mit})
+		addProxyModule(t, proxy, "github.com/acme/media", "v0.1.0", "module github.com/acme/media\n\ngo 1.27.4\n\nrequire github.com/nsgo-dev/nsgo v0.4.1-0.20261125111955-8d716d9b939c\n",
+			map[string]string{"player/player.go": "package player\n", "LICENSE": mit})
+		addProxyModule(t, proxy, "example.com/newgo", "v1.0.0", "module example.com/newgo\n\ngo 1.99\n", map[string]string{"newgo.go": "package newgo\n", "LICENSE": mit})
+		addProxyModule(t, proxy, "example.com/old", "v1.0.0", "module example.com/old\n\ngo 1.26\n", map[string]string{"old.go": "package old\n", "LICENSE": mit})
+		// The notice's second line stays out of the plan, as go get leaves it out.
+		addProxyModule(t, proxy, "example.com/old", "v1.1.0", "// Deprecated: use example.com/new\n// instead, which is maintained.\nmodule example.com/old\n\ngo 1.26\n\nretract v1.0.0 // broken build\n", map[string]string{"old.go": "package old\n", "LICENSE": mit})
+		// Notices with an escape that would hide the rest of the plan in a terminal.
+		addProxyModule(t, proxy, "example.com/sneaky", "v1.0.0", "module example.com/sneaky\n\ngo 1.26\n", map[string]string{"sneaky.go": "package sneaky\n", "LICENSE": mit})
+		addProxyModule(t, proxy, "example.com/sneaky", "v1.1.0", "// Deprecated: fine\x1b[8m\n// second line\nmodule example.com/sneaky\n\ngo 1.26\n\nretract v1.0.0 // broken\x1b[8m\n", map[string]string{"sneaky.go": "package sneaky\n", "LICENSE": mit})
+		addProxyModule(t, proxy, "example.com/std", "v1.0.0", "module example.com/std\n\ngo 1.26\n", map[string]string{"std.go": "package std\n\nimport _ \"strings\"\n", "LICENSE": mit})
+		addProxyModule(t, proxy, "github.com/acme/edge", "v0.0.0-20260101000000-abcdefabcdef", "module github.com/acme/edge\n\ngo 1.27\n", map[string]string{"edge.go": "package edge\n", "LICENSE": mit})
+		addProxyModule(t, proxy, "example.com/lib", "v1.2.0", "module example.com/lib\n\ngo 1.26\n", map[string]string{"lib.go": "package lib\n", "LICENSE": mit})
+		addProxyModule(t, proxy, "example.com/lib", "v1.3.0-rc.1", "module example.com/lib\n\ngo 1.26\n", map[string]string{"lib.go": "package lib\n", "LICENSE": mit})
+		addProxyModule(t, proxy, "example.com/cmdonly", "v1.0.0", "module example.com/cmdonly\n\ngo 1.26\n", map[string]string{"cmd/tool/main.go": "package main\n\nfunc main() {}\n", "LICENSE": mit})
+		cachedProxyDir = proxy
+	})
+	if cachedProxyErr != nil {
+		t.Fatal(cachedProxyErr)
+	}
+	return cachedProxyDir
+}
+
 // libraryProxy is a module proxy holding a stand-in NSGo at the releases v0.3.4 and v0.4.0 and at a commit after them, and the modules the tests add.
 func libraryProxy(t *testing.T) string {
 	t.Helper()
+	base := initCachedLibraryProxy(t)
 	proxy := t.TempDir()
-	mit := licenseFixtureText(t, "MIT")
-	addNSGoVersion(t, proxy, "v0.3.4", stubNSGoMod, stubNSGo)
-	addNSGoVersion(t, proxy, "v0.4.0", stubNSGoMod, stubNSGo)
-	addNSGoVersion(t, proxy, "v0.4.1-0.20261125111955-8d716d9b939c", stubNSGoMod, stubNSGo)
-	addProxyModule(t, proxy, "example.com/dep", "v1.0.0", "module example.com/dep\n\ngo 1.26\n", map[string]string{"dep.go": "package dep\n", "LICENSE": mit})
-	addProxyModule(t, proxy, "github.com/acme/chart", "v1.2.0", "module github.com/acme/chart\n\ngo 1.27.4\n\nrequire (\n\texample.com/dep v1.0.0\n\tgithub.com/nsgo-dev/nsgo v0.4.0\n)\n",
-		map[string]string{"chart.go": "package chart\n\nimport _ \"example.com/dep\"\n", "LICENSE": mit})
-	addProxyModule(t, proxy, "github.com/acme/media", "v0.1.0", "module github.com/acme/media\n\ngo 1.27.4\n\nrequire github.com/nsgo-dev/nsgo v0.4.1-0.20261125111955-8d716d9b939c\n",
-		map[string]string{"player/player.go": "package player\n", "LICENSE": mit})
-	addProxyModule(t, proxy, "example.com/newgo", "v1.0.0", "module example.com/newgo\n\ngo 1.99\n", map[string]string{"newgo.go": "package newgo\n", "LICENSE": mit})
-	addProxyModule(t, proxy, "example.com/old", "v1.0.0", "module example.com/old\n\ngo 1.26\n", map[string]string{"old.go": "package old\n", "LICENSE": mit})
-	// The notice's second line stays out of the plan, as go get leaves it out.
-	addProxyModule(t, proxy, "example.com/old", "v1.1.0", "// Deprecated: use example.com/new\n// instead, which is maintained.\nmodule example.com/old\n\ngo 1.26\n\nretract v1.0.0 // broken build\n", map[string]string{"old.go": "package old\n", "LICENSE": mit})
-	// Notices with an escape that would hide the rest of the plan in a terminal.
-	addProxyModule(t, proxy, "example.com/sneaky", "v1.0.0", "module example.com/sneaky\n\ngo 1.26\n", map[string]string{"sneaky.go": "package sneaky\n", "LICENSE": mit})
-	addProxyModule(t, proxy, "example.com/sneaky", "v1.1.0", "// Deprecated: fine\x1b[8m\n// second line\nmodule example.com/sneaky\n\ngo 1.26\n\nretract v1.0.0 // broken\x1b[8m\n", map[string]string{"sneaky.go": "package sneaky\n", "LICENSE": mit})
-	addProxyModule(t, proxy, "example.com/std", "v1.0.0", "module example.com/std\n\ngo 1.26\n", map[string]string{"std.go": "package std\n\nimport _ \"strings\"\n", "LICENSE": mit})
-	addProxyModule(t, proxy, "github.com/acme/edge", "v0.0.0-20260101000000-abcdefabcdef", "module github.com/acme/edge\n\ngo 1.27\n", map[string]string{"edge.go": "package edge\n", "LICENSE": mit})
-	addProxyModule(t, proxy, "example.com/lib", "v1.2.0", "module example.com/lib\n\ngo 1.26\n", map[string]string{"lib.go": "package lib\n", "LICENSE": mit})
-	addProxyModule(t, proxy, "example.com/lib", "v1.3.0-rc.1", "module example.com/lib\n\ngo 1.26\n", map[string]string{"lib.go": "package lib\n", "LICENSE": mit})
-	addProxyModule(t, proxy, "example.com/cmdonly", "v1.0.0", "module example.com/cmdonly\n\ngo 1.26\n", map[string]string{"cmd/tool/main.go": "package main\n\nfunc main() {}\n", "LICENSE": mit})
+	if err := os.CopyFS(proxy, os.DirFS(base)); err != nil {
+		t.Fatal(err)
+	}
 	return proxy
 }
 
@@ -141,12 +185,71 @@ func offlineAdd(t *testing.T, proxy string) {
 	t.Setenv("GOMODCACHE", t.TempDir())
 }
 
+// offlineLibraryAdd configures offlineAdd against the read-only cached
+// libraryProxy and a shared GOMODCACHE so immutable library tests avoid
+// copying the proxy and re-extracting modules on every test.
+func offlineLibraryAdd(t *testing.T) {
+	t.Helper()
+	proxy := initCachedLibraryProxy(t)
+	offlineAdd(t, proxy)
+	t.Setenv("GOMODCACHE", cachedLibraryModCache)
+}
+
 // nsgoApp writes an app's module that requires NSGo v0.3.4 and runs it as a tool, with its go.sum, and returns its directory.
 func nsgoApp(t *testing.T) string {
 	t.Helper()
+	cachedAppOnce.Do(func() {
+		base := initCachedLibraryProxy(t)
+		tmp, err := os.MkdirTemp("", "nsgo-app-seed-")
+		if err != nil {
+			cachedAppErr = err
+			return
+		}
+		defer os.RemoveAll(tmp)
+		modCache, err := os.MkdirTemp("", "nsgo-app-modcache-")
+		if err != nil {
+			cachedAppErr = err
+			return
+		}
+		defer os.RemoveAll(modCache)
+		modContent := "module example.com/app\n\ngo 1.27.4\n\nrequire github.com/nsgo-dev/nsgo v0.3.4\n\ntool github.com/nsgo-dev/nsgo/cmd/nsgo\n"
+		if err := os.WriteFile(filepath.Join(tmp, "go.mod"), []byte(modContent), 0o644); err != nil {
+			cachedAppErr = err
+			return
+		}
+		cmd := exec.Command("go", "mod", "tidy")
+		cmd.Dir = tmp
+		cmd.Env = append(os.Environ(),
+			"GOPROXY=file://"+filepath.ToSlash(base),
+			"GOSUMDB=off",
+			"GOFLAGS="+os.Getenv("GOFLAGS")+" -modcacherw",
+			"GOTOOLCHAIN=local",
+			"GONOPROXY=",
+			"GONOSUMDB=",
+			"GOPRIVATE=",
+			"GOWORK=off",
+			"GOMODCACHE="+modCache,
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			cachedAppErr = fmt.Errorf("go mod tidy: %v\n%s", err, out)
+			return
+		}
+		cachedAppMod, cachedAppErr = os.ReadFile(filepath.Join(tmp, "go.mod"))
+		if cachedAppErr != nil {
+			return
+		}
+		cachedAppSum, cachedAppErr = os.ReadFile(filepath.Join(tmp, "go.sum"))
+	})
+	if cachedAppErr != nil {
+		t.Fatal(cachedAppErr)
+	}
 	dir := t.TempDir()
-	writeFiles(t, dir, map[string]string{"go.mod": "module example.com/app\n\ngo 1.27.4\n\nrequire github.com/nsgo-dev/nsgo v0.3.4\n\ntool github.com/nsgo-dev/nsgo/cmd/nsgo\n"})
-	goIn(t, dir, "mod", "tidy")
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), cachedAppMod, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "go.sum"), cachedAppSum, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	return dir
 }
 
@@ -206,7 +309,7 @@ func goGetWrites(t *testing.T, dir string, args ...string) (gomod, gosum []byte)
 
 // The plan of a library that moves NSGo to a release names the module, its owner, every go.mod line that changes, the tool that then runs another NSGo and the import line, and applying it writes what go get writes (#2460).
 func TestAddPlansAndAppliesWhatGoGetWrites(t *testing.T) {
-	offlineAdd(t, libraryProxy(t))
+	offlineLibraryAdd(t)
 	dir := nsgoApp(t)
 	oldMod, oldSum := moduleFiles(t, dir)
 
@@ -247,7 +350,7 @@ example.com/app
 
 // Retraction and deprecation notices, a newer version than the one typed, an untagged version, a new go line and a module of a new owner all show (#2460).
 func TestAddPlanShowsNotices(t *testing.T) {
-	offlineAdd(t, libraryProxy(t))
+	offlineLibraryAdd(t)
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{"go.mod": "module example.com/tool\n\ngo 1.26\n"})
 	plan, err := planAdd(t, dir, "example.com/old@v1.0.0", "github.com/acme/edge")
@@ -286,7 +389,7 @@ example.com/tool
 
 // A notice holding a character a terminal does not print, such as an escape that would hide the rest of the plan, shows as the go command shows it, a placeholder (#2460).
 func TestAddPlanHidesUnprintableNotices(t *testing.T) {
-	offlineAdd(t, libraryProxy(t))
+	offlineLibraryAdd(t)
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{"go.mod": "module example.com/tool\n\ngo 1.26\n"})
 	plan, err := planAdd(t, dir, "example.com/sneaky@v1.0.0")
@@ -328,7 +431,7 @@ func TestShortMessage(t *testing.T) {
 
 // A module without a root package has no import line, and a module go.mod replaces says so; its content comes from the replacement, so go.sum takes nothing (#2460).
 func TestAddPlanReplacedModuleWithoutPackage(t *testing.T) {
-	offlineAdd(t, libraryProxy(t))
+	offlineLibraryAdd(t)
 	dir := t.TempDir()
 	local := filepath.Join(t.TempDir(), "cmdonly")
 	writeFiles(t, local, map[string]string{
@@ -386,7 +489,7 @@ func TestAddTwiceWritesNothing(t *testing.T) {
 
 // A library that requires an NSGo commit with no release is refused, -y or not, with the go get that moves NSGo there on purpose, and go.mod stays as it was (#2460).
 func TestAddRefusesNSGoOffItsReleases(t *testing.T) {
-	offlineAdd(t, libraryProxy(t))
+	offlineLibraryAdd(t)
 	dir := nsgoApp(t)
 	oldMod, oldSum := moduleFiles(t, dir)
 	for _, o := range []addOptions{{dryRun: true}, {yes: true}} {
@@ -406,7 +509,7 @@ func TestAddRefusesNSGoOffItsReleases(t *testing.T) {
 
 // A module whose go line is newer than the toolchain stops the plan with the go command's message and the go get that raises the go line, and no toolchain is downloaded, even with GOTOOLCHAIN=auto (#2460).
 func TestAddRefusesANewerGo(t *testing.T) {
-	offlineAdd(t, libraryProxy(t))
+	offlineLibraryAdd(t)
 	t.Setenv("GOTOOLCHAIN", "auto")
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{"go.mod": "module example.com/tool\n\ngo 1.26\n"})
@@ -475,7 +578,7 @@ func fakeToolchainSwitch(t *testing.T, root string) string {
 
 // The go command of the toolchain the module selects runs with that toolchain's GOROOT, not with another one the user exported, which would give it another standard library (#2460).
 func TestAddRunsGoWithItsToolchainsGOROOT(t *testing.T) {
-	offlineAdd(t, libraryProxy(t))
+	offlineLibraryAdd(t)
 	gobin, err := exec.LookPath("go")
 	if err != nil {
 		t.Skip("go is not on PATH")
@@ -557,7 +660,7 @@ func TestAddWithoutATerminalWritesNothing(t *testing.T) {
 
 // Asked in a terminal, a yes applies the plan and anything else leaves the module as it was (#2460).
 func TestAddAsks(t *testing.T) {
-	offlineAdd(t, libraryProxy(t))
+	offlineLibraryAdd(t)
 	dir := t.TempDir()
 	const gomod = "module example.com/tool\n\ngo 1.26\n"
 	writeFiles(t, dir, map[string]string{"go.mod": gomod})
@@ -579,7 +682,7 @@ func TestAddAsks(t *testing.T) {
 
 // A go.mod or go.sum changed between planning and applying is refused, and nothing is written over it (#2460).
 func TestAddRefusesFilesChangedSincePlanning(t *testing.T) {
-	offlineAdd(t, libraryProxy(t))
+	offlineLibraryAdd(t)
 	for _, name := range []string{"go.mod", "go.sum"} {
 		dir := nsgoApp(t)
 		edited := []byte("// edited meanwhile\n")
@@ -606,7 +709,7 @@ func TestAddRefusesFilesChangedSincePlanning(t *testing.T) {
 
 // A write that fails after go.mod was replaced puts go.mod and go.sum back as they were (#2460).
 func TestAddRestoresAfterAFailedWrite(t *testing.T) {
-	offlineAdd(t, libraryProxy(t))
+	offlineLibraryAdd(t)
 	dir := nsgoApp(t)
 	oldMod, oldSum := moduleFiles(t, dir)
 	failed := false
@@ -638,7 +741,7 @@ func TestAddRestoresAfterAFailedWrite(t *testing.T) {
 
 // In a module under a go.work, the plan says go.mod is planned for the module alone, and applying writes what GOWORK=off go get writes (#2460).
 func TestAddInAWorkspace(t *testing.T) {
-	offlineAdd(t, libraryProxy(t))
+	offlineLibraryAdd(t)
 	root := t.TempDir()
 	writeFiles(t, root, map[string]string{
 		"go.work":      "go 1.27.4\n\nuse (\n\t./tool\n\t./other\n)\n",
@@ -666,7 +769,7 @@ func TestAddInAWorkspace(t *testing.T) {
 
 // A version typed below the one go.mod has is a downgrade the plan names; a query that resolves below it is refused, naming the version to type (#2460).
 func TestAddDowngrades(t *testing.T) {
-	offlineAdd(t, libraryProxy(t))
+	offlineLibraryAdd(t)
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{"go.mod": "module example.com/tool\n\ngo 1.26\n\nrequire example.com/lib v1.3.0-rc.1\n"})
 	goIn(t, dir, "get", "example.com/lib@v1.3.0-rc.1")
@@ -694,7 +797,7 @@ func TestAddDowngrades(t *testing.T) {
 
 // A package path is refused, naming its module (#2460).
 func TestAddRefusesAPackagePath(t *testing.T) {
-	offlineAdd(t, libraryProxy(t))
+	offlineLibraryAdd(t)
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{"go.mod": "module example.com/tool\n\ngo 1.26\n"})
 	_, err := planAdd(t, dir, "github.com/acme/media/player@v0.1.0")
@@ -785,7 +888,7 @@ func TestAddPlanLabelsPrivateModules(t *testing.T) {
 
 // An interrupt after go.mod was replaced, before go.sum is, puts go.mod back, so the two never disagree (#2460).
 func TestAddRestoresAfterAnInterrupt(t *testing.T) {
-	offlineAdd(t, libraryProxy(t))
+	offlineLibraryAdd(t)
 	dir := nsgoApp(t)
 	oldMod, oldSum := moduleFiles(t, dir)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -813,7 +916,7 @@ func TestAddRestoresAfterAnInterrupt(t *testing.T) {
 
 // An interrupt while planning, or at the question, writes nothing and says so, so the command fails rather than ending as if it had applied the plan (#2460).
 func TestAddInterruptedWritesNothing(t *testing.T) {
-	offlineAdd(t, libraryProxy(t))
+	offlineLibraryAdd(t)
 	dir := t.TempDir()
 	const gomod = "module example.com/tool\n\ngo 1.26\n"
 	writeFiles(t, dir, map[string]string{"go.mod": gomod})
@@ -856,7 +959,7 @@ func TestAddInterruptedWritesNothing(t *testing.T) {
 
 // A module that vendors its dependencies gets go mod vendor as its next step, in the plan and once it is applied (#2460).
 func TestAddNamesGoModVendorNext(t *testing.T) {
-	offlineAdd(t, libraryProxy(t))
+	offlineLibraryAdd(t)
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{"go.mod": "module example.com/tool\n\ngo 1.26\n", "vendor/modules.txt": ""})
 	plan, err := planAdd(t, dir, "example.com/dep")

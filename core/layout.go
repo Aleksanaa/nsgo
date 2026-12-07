@@ -587,12 +587,15 @@ func (j Justify) layout() layout.AlignContent {
 // layout lays the root view out at the surface size, then the overlays
 // and modals it hosts, then those its frames host.
 func (t *Tree) layout() {
-	if relaid := t.relayoutBoundaries(); relaid && !t.view.layoutDirty {
-		if anchored(t.view) {
-			t.placeHoisted(t.view) // anchors may have moved
-		}
-		if len(t.frames) > 0 {
-			t.placeFrames() // so may frames
+	if relaid := t.relayoutBoundaries(); relaid {
+		t.layoutRuns++
+		if !t.view.layoutDirty {
+			if anchored(t.view) {
+				t.placeHoisted(t.view) // anchors may have moved
+			}
+			if len(t.frames) > 0 {
+				t.placeFrames() // so may frames
+			}
 		}
 	}
 	if !t.view.layoutDirty {
@@ -603,6 +606,7 @@ func (t *Tree) layout() {
 		t.layoutInputBars()
 		return
 	}
+	t.layoutRuns++
 	if t.fit != (Size{}) {
 		t.fitted()
 	} else {

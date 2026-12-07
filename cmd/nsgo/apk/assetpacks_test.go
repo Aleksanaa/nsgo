@@ -15,10 +15,7 @@ import (
 )
 
 func TestWriteBundleAssetPacks(t *testing.T) {
-	key, err := NewKey()
-	if err != nil {
-		t.Fatal(err)
-	}
+	key := testAPKKey(t)
 	asset := filepath.Join(t.TempDir(), "fixture.txt")
 	contents := []byte("separately delivered file")
 	if err := os.WriteFile(asset, contents, 0o600); err != nil {

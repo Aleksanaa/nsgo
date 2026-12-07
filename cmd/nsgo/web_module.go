@@ -20,11 +20,16 @@ type wasmEncoding struct {
 	compress        func(io.Writer) io.WriteCloser
 }
 
+var (
+	wasmBrotliLevel = 9
+	wasmGzipLevel   = gzip.BestCompression
+)
+
 // Prefer Brotli when the browser accepts both at the same weight.
 var wasmEncodings = [...]wasmEncoding{
-	{"br", ".br", func(w io.Writer) io.WriteCloser { return brotli.NewWriterLevel(w, 9) }},
+	{"br", ".br", func(w io.Writer) io.WriteCloser { return brotli.NewWriterLevel(w, wasmBrotliLevel) }},
 	{"gzip", ".gz", func(w io.Writer) io.WriteCloser {
-		gw, _ := gzip.NewWriterLevel(w, gzip.BestCompression)
+		gw, _ := gzip.NewWriterLevel(w, wasmGzipLevel)
 		return gw
 	}},
 }

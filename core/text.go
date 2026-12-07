@@ -316,11 +316,107 @@ func (a *approxText) singleLine(maxWidth Points) (approxLine, bool) {
 	return approxLine{text: s, start: 0, end: len(s), width: w, ascent: lh, height: lh}, true
 }
 
+func (a *approxText) measureLines(maxWidth Points) Size {
+	var total Size
+	cw := a.charWidth()
+	lh := a.lineHeight()
+	font := driver.FontExtent{Ascent: lh, XHeight: a.t.Style.Font.Size / 2}
+	maxLines := a.t.MaxLines
+	lineCount := 0
+	var lineW, lineAscent, lineBelow Points
+	started := false
+	start := 0
+	flush := func() bool {
+		ascent := max(lh, lineAscent)
+		h := ascent + lineBelow
+		total.Width = max(total.Width, lineW)
+		total.Height += h
+		lineCount++
+		lineW, lineAscent, lineBelow = 0, 0, 0
+		started = false
+		return maxLines > 0 && lineCount >= maxLines
+	}
+	place := func(word string, at int) {
+		if started {
+			lineW += cw
+		}
+		if len(a.t.Attachments) == 0 {
+			lineW += Points(utf8.RuneCountInString(word)) * cw
+		} else {
+			for i, r := range word {
+				if k := a.attachmentAt(at + i); r == driver.AttachmentRune && k >= 0 {
+					att := a.t.Attachments[k]
+					lineW += att.Size.Width
+					above, below := att.Extent(font)
+					lineAscent = max(lineAscent, above)
+					lineBelow = max(lineBelow, below)
+				} else {
+					lineW += cw
+				}
+			}
+		}
+		started = true
+	}
+	for para := range strings.SplitSeq(a.t.Text, "\n") {
+		for i := 0; i < len(para); {
+			if para[i] == ' ' {
+				i++
+				continue
+			}
+			j := i
+			for j < len(para) && para[j] != ' ' {
+				j++
+			}
+			word, at := para[i:j], start+i
+			i = j
+			if maxWidth.IsAuto() || cw <= 0 {
+				place(word, at)
+				continue
+			}
+			ww := a.wordWidth(word, at)
+			if started && lineW+cw+ww > maxWidth+0.01 {
+				if flush() {
+					return total
+				}
+			}
+			for ww > maxWidth+0.01 && utf8.RuneCountInString(word) > 1 {
+				fit, w := 0, Points(0)
+				for k, r := range word {
+					rw := cw
+					if n := a.attachmentAt(at + k); r == driver.AttachmentRune && n >= 0 {
+						rw = a.t.Attachments[n].Size.Width
+					}
+					if k > 0 && w+rw > maxWidth+0.01 {
+						break
+					}
+					w += rw
+					fit = k + utf8.RuneLen(r)
+				}
+				if fit >= len(word) {
+					break
+				}
+				place(word[:fit], at)
+				if flush() {
+					return total
+				}
+				word, at = word[fit:], at+fit
+				ww = a.wordWidth(word, at)
+			}
+			place(word, at)
+		}
+		if flush() {
+			return total
+		}
+		start += len(para) + 1
+	}
+	return total
+}
+
 func (a *approxText) Measure(maxWidth Points) Size {
 	if line, ok := a.singleLine(maxWidth); ok {
 		return Size{Width: line.width, Height: line.height}
 	}
-	return a.size(a.lines(maxWidth))
+	return a.measureLines(maxWidth)
 }
 
 func (a *approxText) Layout(size Size) driver.TextLayout {

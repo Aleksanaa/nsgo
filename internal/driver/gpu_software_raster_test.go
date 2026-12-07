@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"fmt"
 	"math"
+	"sync"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/shader/wgsl"
+	"github.com/nsgo-dev/nsgo/internal/shaderir"
 )
 
 // rasterLitSrc is a small lit shader of the shape 3D renderers use: a loop over lights in a uniform array, a helper function per light, and float constants throughout.
@@ -93,10 +95,18 @@ func rasterLitUniforms() []byte {
 	return packF32s(vals...)
 }
 
+var cachedRasterLitProg = sync.OnceValues(func() (*shaderir.Program, error) {
+	prog, err := wgsl.CompilePipeline(rasterLitSrc)
+	if err != nil {
+		return nil, err
+	}
+	return prog.IR, nil
+})
+
 // renderRasterLit draws the lit scene at w x h with the given number of raster workers and returns the swapchain's pixels.
 func renderRasterLit(tb testing.TB, w, h, workers, grid int) []byte {
 	tb.Helper()
-	prog, err := wgsl.CompilePipeline(rasterLitSrc)
+	ir, err := cachedRasterLitProg()
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -127,16 +137,16 @@ func renderRasterLit(tb testing.TB, w, h, workers, grid int) []byte {
 				Entries: []GPUBindGroupEntry{{Binding: 0, Buffer: 3, Size: uint64(len(uniforms))}},
 			}},
 			{Kind: GPUOpCreatePipeline, ID: 6, Pipeline: &GPUPipelineDesc{
-				Vertex:        GPUShaderStage{IR: prog.IR, EntryPoint: "vs_main"},
-				Fragment:      GPUShaderStage{IR: prog.IR, EntryPoint: "fs_main"},
+				Vertex:        GPUShaderStage{IR: ir, EntryPoint: "vs_main"},
+				Fragment:      GPUShaderStage{IR: ir, EntryPoint: "fs_main"},
 				Layouts:       []GPUID{4},
 				VertexBuffers: layout,
 				DepthStencil:  &GPUDepthStencilState{Format: GPUFormatDepth24Plus, DepthWrite: true, DepthCompare: GPUCompareLess},
 				Targets:       []GPUColorTargetState{{Format: GPUFormatRGBA8Unorm, WriteMask: GPUColorWriteAll}},
 			}},
 			{Kind: GPUOpCreatePipeline, ID: 7, Pipeline: &GPUPipelineDesc{
-				Vertex:        GPUShaderStage{IR: prog.IR, EntryPoint: "vs_main"},
-				Fragment:      GPUShaderStage{IR: prog.IR, EntryPoint: "fs_main"},
+				Vertex:        GPUShaderStage{IR: ir, EntryPoint: "vs_main"},
+				Fragment:      GPUShaderStage{IR: ir, EntryPoint: "fs_main"},
 				Layouts:       []GPUID{4},
 				VertexBuffers: layout,
 				DepthStencil:  &GPUDepthStencilState{Format: GPUFormatDepth24Plus, DepthCompare: GPUCompareLessEqual},
@@ -166,21 +176,25 @@ func renderRasterLit(tb testing.TB, w, h, workers, grid int) []byte {
 func TestGPUSoftwareRasterWorkersMatchSerial(t *testing.T) {
 	for _, size := range [][2]int{{64, 48}, {97, 53}, {160, 120}} {
 		w, h := size[0], size[1]
-		serial := renderRasterLit(t, w, h, 1, 24)
-		lit := 0
-		for i := 0; i+3 < len(serial); i += 4 {
-			if serial[i] != 0x10 || serial[i+1] != 0x14 || serial[i+2] != 0x1c {
-				lit++
+		t.Run(fmt.Sprintf("%dx%d", w, h), func(t *testing.T) {
+			serial := renderRasterLit(t, w, h, 1, 24)
+			lit := 0
+			for i := 0; i+3 < len(serial); i += 4 {
+				if serial[i] != 0x10 || serial[i+1] != 0x14 || serial[i+2] != 0x1c {
+					lit++
+				}
 			}
-		}
-		if lit < w*h/2 {
-			t.Fatalf("%dx%d: only %d of %d pixels drawn; the scene does not cover the target", w, h, lit, w*h)
-		}
-		for _, workers := range []int{2, 3, 8} {
-			if got := renderRasterLit(t, w, h, workers, 24); !bytes.Equal(got, serial) {
-				t.Errorf("%dx%d with %d workers differs from the serial render", w, h, workers)
+			if lit < w*h/2 {
+				t.Fatalf("%dx%d: only %d of %d pixels drawn; the scene does not cover the target", w, h, lit, w*h)
 			}
-		}
+			for _, workers := range []int{2, 3, 8} {
+				t.Run(fmt.Sprintf("workers=%d", workers), func(t *testing.T) {
+					if got := renderRasterLit(t, w, h, workers, 24); !bytes.Equal(got, serial) {
+						t.Errorf("%dx%d with %d workers differs from the serial render", w, h, workers)
+					}
+				})
+			}
+		})
 	}
 }
 

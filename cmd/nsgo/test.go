@@ -170,6 +170,7 @@ func testFlagSet(o *testOptions) *flag.FlagSet {
 }
 
 func runTests(ctx context.Context, p *project, opts testOptions) error {
+	ctx = withSmallJSONCache(ctx)
 	// -target is normalized and checked before the project is touched:
 	// an arch-qualified spelling runs the target of its OS, -activate
 	// goes with macos, and an architecture the target cannot run is
@@ -245,9 +246,24 @@ func runTests(ctx context.Context, p *project, opts testOptions) error {
 	// The parent owns go test's work directory. A fail-fast run kills the
 	// process group, so the child cannot remove its work directory. It
 	// stays under the GOTMPDIR the user chose, such as one off a noexec /tmp.
-	goEnv, err := goEnvValues(ctx, "go", p.Dir, append(os.Environ(), opts.env...), "GOTMPDIR", "GOOS", "GOARCH", "GOROOT")
-	if err != nil {
-		return err
+	var goEnv map[string]string
+	if !hasCustomRunner(ctx) {
+		val, err := cachedGoEnv(ctx, p.Dir, opts.env)
+		if err != nil {
+			return err
+		}
+		goEnv = map[string]string{
+			"GOTMPDIR": val.gotmpdir,
+			"GOOS":     val.goos,
+			"GOARCH":   val.goarch,
+			"GOROOT":   val.goroot,
+		}
+	} else {
+		var err error
+		goEnv, err = goEnvValues(ctx, "go", p.Dir, append(os.Environ(), opts.env...), "GOTMPDIR", "GOOS", "GOARCH", "GOROOT")
+		if err != nil {
+			return err
+		}
 	}
 	workDir, err := os.MkdirTemp(goEnv["GOTMPDIR"], "nsgo-test-work-")
 	if err != nil {
@@ -386,6 +402,31 @@ func withEnv(env []string, key, value string) []string {
 func runCovers(ctx context.Context, dir string, patterns []string, importPath string) bool {
 	if len(patterns) == 0 {
 		return true
+	}
+	// Avoid spawning go list when every pattern is an explicit local directory.
+	resolvedAll := true
+	for _, pat := range patterns {
+		if strings.Contains(pat, "...") || !(pat == "." || strings.HasPrefix(pat, "./") || strings.HasPrefix(pat, "../")) {
+			resolvedAll = false
+			break
+		}
+		target := filepath.Join(dir, filepath.FromSlash(pat))
+		fi, err := os.Stat(target)
+		if err != nil || !fi.IsDir() {
+			resolvedAll = false
+			break
+		}
+		got, err := importPathOf(target)
+		if err != nil {
+			resolvedAll = false
+			break
+		}
+		if got == importPath {
+			return true
+		}
+	}
+	if resolvedAll {
+		return false
 	}
 	cmd := exec.CommandContext(ctx, "go", append([]string{"list", "-e", "-f", "{{.ImportPath}}"}, patterns...)...)
 	cmd.Dir = dir

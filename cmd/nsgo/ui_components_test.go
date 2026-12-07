@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"golang.org/x/mod/modfile"
@@ -92,67 +93,124 @@ func TestRegistryListsUISubpackageComponents(t *testing.T) {
 	}
 }
 
+const checkoutReleaseVersion = "v0.99.0"
+
+type checkoutReleaseProxy struct {
+	proxyDir   string
+	zipPath    string
+	zipHash    string
+	modHash    string
+	goModBytes []byte
+	goSumBytes []byte
+}
+
+var (
+	cachedCheckoutReleaseOnce sync.Once
+	cachedCheckoutRelease     checkoutReleaseProxy
+	cachedCheckoutReleaseErr  error
+)
+
+// cachedCheckoutReleaseProxy serves this checkout once as a real module release
+// (v0.99.0) through a file:// proxy using x/mod/zip.CreateFromDir so tests that
+// build against a released copy of this checkout share one zip, one unpacked
+// module in sharedNSGoFixtureModCache, and a warm Go build cache.
+func cachedCheckoutReleaseProxy(t *testing.T) checkoutReleaseProxy {
+	t.Helper()
+	cachedCheckoutReleaseOnce.Do(func() {
+		root := checkoutRoot(t)
+		modVer := module.Version{Path: nsgoModule, Version: checkoutReleaseVersion}
+		proxyDir, err := os.MkdirTemp("", "nsgo-checkout-release-*")
+		if err != nil {
+			cachedCheckoutReleaseErr = err
+			return
+		}
+		addTestMainCleanup(func() { os.RemoveAll(proxyDir) })
+		verDir := filepath.Join(proxyDir, filepath.FromSlash(nsgoModule), "@v")
+		if err := os.MkdirAll(verDir, 0o755); err != nil {
+			cachedCheckoutReleaseErr = err
+			return
+		}
+		goModBytes, err := os.ReadFile(filepath.Join(root, "go.mod"))
+		if err != nil {
+			cachedCheckoutReleaseErr = err
+			return
+		}
+		goSumBytes, err := os.ReadFile(filepath.Join(root, "go.sum"))
+		if err != nil {
+			cachedCheckoutReleaseErr = err
+			return
+		}
+		zipPath := filepath.Join(verDir, checkoutReleaseVersion+".zip")
+		zf, err := os.Create(zipPath)
+		if err != nil {
+			cachedCheckoutReleaseErr = err
+			return
+		}
+		if err := modzip.CreateFromDir(zf, modVer, root); err != nil {
+			zf.Close()
+			cachedCheckoutReleaseErr = fmt.Errorf("zip.CreateFromDir(%s): %w", root, err)
+			return
+		}
+		if err := zf.Close(); err != nil {
+			cachedCheckoutReleaseErr = err
+			return
+		}
+		if _, err := modzip.CheckZip(modVer, zipPath); err != nil {
+			cachedCheckoutReleaseErr = fmt.Errorf("zip.CheckZip: %w", err)
+			return
+		}
+		zipHash, err := dirhash.HashZip(zipPath, dirhash.Hash1)
+		if err != nil {
+			cachedCheckoutReleaseErr = fmt.Errorf("dirhash.HashZip: %w", err)
+			return
+		}
+		modHash, err := dirhash.Hash1([]string{"go.mod"}, func(string) (io.ReadCloser, error) {
+			return io.NopCloser(strings.NewReader(string(goModBytes))), nil
+		})
+		if err != nil {
+			cachedCheckoutReleaseErr = fmt.Errorf("dirhash.Hash1(go.mod): %w", err)
+			return
+		}
+		writeFiles(t, verDir, map[string]string{
+			checkoutReleaseVersion + ".info": `{"Version":"` + checkoutReleaseVersion + `","Time":"2026-11-27T00:00:00Z"}`,
+			checkoutReleaseVersion + ".mod":  string(goModBytes),
+			"list":                           checkoutReleaseVersion + "\n",
+		})
+		cachedCheckoutRelease = checkoutReleaseProxy{
+			proxyDir:   proxyDir,
+			zipPath:    zipPath,
+			zipHash:    zipHash,
+			modHash:    modHash,
+			goModBytes: goModBytes,
+			goSumBytes: goSumBytes,
+		}
+	})
+	if cachedCheckoutReleaseErr != nil {
+		t.Fatal(cachedCheckoutReleaseErr)
+	}
+	return cachedCheckoutRelease
+}
+
 // TestUISubpackageComponentsCopyIntoScratchModule serves this checkout as a release through a file:// proxy (golang.org/x/mod/zip.CreateFromDir), copies all eight declared ui components into a scratch module with nsgo add -y (which enforces copy rules, rewrites imports, generates chat's catalogs, writes nsgo-copy.yaml, and vets each copy for the host), verifies chat's 16 files + LICENSE + NOTICE + nsgo-copy.yaml, and runs the copied chat tests with nsgo test (#2471).
 func TestUISubpackageComponentsCopyIntoScratchModule(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go is not on PATH")
 	}
 
-	root := checkoutRoot(t)
-	const releaseVersion = "v0.99.0"
-	modVer := module.Version{Path: nsgoModule, Version: releaseVersion}
-
-	// Serve this checkout as a release through a file:// module proxy using x/mod/zip.CreateFromDir.
-	proxyDir := t.TempDir()
-	verDir := filepath.Join(proxyDir, filepath.FromSlash(nsgoModule), "@v")
-	if err := os.MkdirAll(verDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	goModBytes, err := os.ReadFile(filepath.Join(root, "go.mod"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	goSumBytes, err := os.ReadFile(filepath.Join(root, "go.sum"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	zipPath := filepath.Join(verDir, releaseVersion+".zip")
-	zf, err := os.Create(zipPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := modzip.CreateFromDir(zf, modVer, root); err != nil {
-		zf.Close()
-		t.Fatalf("zip.CreateFromDir(%s): %v", root, err)
-	}
-	if err := zf.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := modzip.CheckZip(modVer, zipPath); err != nil {
-		t.Fatalf("zip.CheckZip: %v", err)
-	}
-	zipHash, err := dirhash.HashZip(zipPath, dirhash.Hash1)
-	if err != nil {
-		t.Fatalf("dirhash.HashZip: %v", err)
-	}
-	modHash, err := dirhash.Hash1([]string{"go.mod"}, func(string) (io.ReadCloser, error) {
-		return io.NopCloser(strings.NewReader(string(goModBytes))), nil
-	})
-	if err != nil {
-		t.Fatalf("dirhash.Hash1(go.mod): %v", err)
-	}
-	writeFiles(t, verDir, map[string]string{
-		releaseVersion + ".info": `{"Version":"` + releaseVersion + `","Time":"2026-11-27T00:00:00Z"}`,
-		releaseVersion + ".mod":  string(goModBytes),
-		"list":                   releaseVersion + "\n",
-	})
+	const releaseVersion = checkoutReleaseVersion
+	rel := cachedCheckoutReleaseProxy(t)
+	proxyDir := rel.proxyDir
+	goModBytes := rel.goModBytes
+	goSumBytes := rel.goSumBytes
+	zipHash := rel.zipHash
+	modHash := rel.modHash
 
 	// Keep the run 100% offline: serve this checkout from proxyDir and NSGo's
 	// already-cached transitive dependencies from the host GOMODCACHE download dir.
-	hostCacheOut, _ := exec.Command("go", "env", "GOMODCACHE").Output()
-	hostDownload := filepath.Join(strings.TrimSpace(string(hostCacheOut)), "cache", "download")
+	hostDownload := hostModDownloadOnce()
 	offlineAdd(t, proxyDir)
-	if info, err := os.Stat(hostDownload); err == nil && info.IsDir() {
+	t.Setenv("GOMODCACHE", sharedNSGoFixtureModCache(t))
+	if hostDownload != "" {
 		t.Setenv("GOPROXY", "file://"+filepath.ToSlash(proxyDir)+",file://"+filepath.ToSlash(hostDownload))
 	}
 

@@ -111,6 +111,20 @@ func (c *ManualClock) Jump(d time.Duration) {
 	}
 }
 
+// NextDue returns the earliest scheduled timer time, or false when none are pending.
+func (c *ManualClock) NextDue() (time.Time, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var next time.Time
+	found := false
+	for _, t := range c.timers {
+		if !t.stopped && (!found || t.at.Before(next)) {
+			next, found = t.at, true
+		}
+	}
+	return next, found
+}
+
 // Advance moves the clock by d, calling the timers that come due on the
 // way in order, each at its own time.
 func (c *ManualClock) Advance(d time.Duration) {

@@ -11,21 +11,30 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	androidruntime "github.com/nsgo-dev/nsgo/internal/platform/android/runtime"
 )
 
-// TestWrite checks the archive structure and, when the Android SDK's
-// apksigner is installed, that the signature verifies.
-func TestWrite(t *testing.T) {
-	key, err := NewKey()
+var cachedAPKKey = sync.OnceValues(NewKey)
+
+func testAPKKey(t *testing.T) *Key {
+	t.Helper()
+	key, err := cachedAPKKey()
 	if err != nil {
 		t.Fatal(err)
 	}
+	return key
+}
+
+// TestWrite checks the archive structure and, when the Android SDK's
+// apksigner is installed, that the signature verifies.
+func TestWrite(t *testing.T) {
+	key := testAPKKey(t)
 	var buf bytes.Buffer
-	err = Write(&buf, androidruntime.Manifest, Manifest{
+	err := Write(&buf, androidruntime.Manifest, Manifest{
 		Package:     "dev.oneo.nsgo.test",
 		Label:       "Test",
 		VersionName: "1.0.0",
@@ -120,10 +129,7 @@ func TestWrite(t *testing.T) {
 }
 
 func TestAdaptiveIconResources(t *testing.T) {
-	key, err := NewKey()
-	if err != nil {
-		t.Fatal(err)
-	}
+	key := testAPKKey(t)
 	var buf bytes.Buffer
 	if err := Write(&buf, androidruntime.Manifest, Manifest{
 		Package: "dev.oneo.nsgo.test", Label: "Test", VersionName: "1", VersionCode: 1,

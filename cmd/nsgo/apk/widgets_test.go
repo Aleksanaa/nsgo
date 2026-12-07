@@ -12,10 +12,7 @@ import (
 )
 
 func TestWidgetProvidersAndResources(t *testing.T) {
-	key, err := NewKey()
-	if err != nil {
-		t.Fatal(err)
-	}
+	key := testAPKKey(t)
 	for _, format := range []struct {
 		name, prefix string
 		write        func(io.Writer, []byte, Manifest, []File, *Key) error

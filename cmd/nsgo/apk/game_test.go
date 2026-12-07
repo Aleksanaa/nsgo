@@ -56,10 +56,7 @@ func TestGameMetadata(t *testing.T) {
 		t.Fatal("the game config and network policy do not have separate XML resource IDs")
 	}
 
-	key, err := NewKey()
-	if err != nil {
-		t.Fatal(err)
-	}
+	key := testAPKKey(t)
 	for _, format := range []struct {
 		name, config, table string
 		write               func(io.Writer, []byte, Manifest, []File, *Key) error

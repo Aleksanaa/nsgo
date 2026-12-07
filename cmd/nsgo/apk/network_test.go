@@ -14,10 +14,7 @@ import (
 )
 
 func TestLoopbackCleartext(t *testing.T) {
-	key, err := NewKey()
-	if err != nil {
-		t.Fatal(err)
-	}
+	key := testAPKKey(t)
 	const policyPath = "res/xml/network_security_config.xml"
 	const attrName = "networkSecurityConfig"
 	const frameworkID = 0x01010527
@@ -157,10 +154,7 @@ func TestLoopbackCleartext(t *testing.T) {
 }
 
 func TestAllHostCleartext(t *testing.T) {
-	key, err := NewKey()
-	if err != nil {
-		t.Fatal(err)
-	}
+	key := testAPKKey(t)
 	for _, format := range []struct {
 		name, prefix, manifest string
 		write                  func(io.Writer, []byte, Manifest, []File, *Key) error

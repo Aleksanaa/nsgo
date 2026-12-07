@@ -178,12 +178,13 @@ type runtime struct {
 	textFieldCache parseCache[textFields, *textFields]
 	tokenSets      uint64 // the host token sets given so far, which number them
 
-	owner    *Scope       // the owner of what running code creates
-	observer *computation // the computation reads subscribe
-	batch    int
-	flushing bool
-	render   []*computation
-	user     []*computation
+	owner      *Scope       // the owner of what running code creates
+	observer   *computation // the computation reads subscribe
+	batch      int
+	flushing   bool
+	committing bool
+	render     []*computation
+	user       []*computation
 	// renderAt and userAt are the next in each queue flush runs.
 	renderAt, userAt int
 	runs             int
@@ -1185,6 +1186,10 @@ func (s *Signal[T]) GetUntracked() T { return s.value }
 // Set stores v and schedules the computations that read the signal.
 func (s *Signal[T]) Set(v T) {
 	s.rt.check()
+	s.set(v)
+}
+
+func (s *Signal[T]) set(v T) {
 	if s.equal != nil && s.equal(s.value, v) {
 		return
 	}
@@ -1204,7 +1209,7 @@ func (s *Signal[T]) Set(v T) {
 }
 
 // Update sets the value fn returns for the current one.
-func (s *Signal[T]) Update(fn func(T) T) { s.rt.check(); s.Set(fn(s.value)) }
+func (s *Signal[T]) Update(fn func(T) T) { s.rt.check(); s.set(fn(s.value)) }
 
 func (s *Signal[T]) readers() *subscribers { return &s.subs }
 func (s *Signal[T]) refresh()              {}

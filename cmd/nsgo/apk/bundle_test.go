@@ -21,12 +21,9 @@ import (
 // A bundle holds the base module and its config, signed as a JAR whose
 // digests and signature check out.
 func TestWriteBundle(t *testing.T) {
-	key, err := NewKey()
-	if err != nil {
-		t.Fatal(err)
-	}
+	key := testAPKKey(t)
 	var buf bytes.Buffer
-	err = WriteBundle(&buf, androidruntime.Manifest, Manifest{
+	err := WriteBundle(&buf, androidruntime.Manifest, Manifest{
 		Package:     "dev.oneo.nsgo.test",
 		Label:       "Test",
 		Names:       map[string]string{"": "Test", "zh-Hans": "测试"},
@@ -164,12 +161,9 @@ func TestReadBundleIdentityRejectsIncompleteManifest(t *testing.T) {
 }
 
 func TestWriteBundleAdaptiveIcon(t *testing.T) {
-	key, err := NewKey()
-	if err != nil {
-		t.Fatal(err)
-	}
+	key := testAPKKey(t)
 	var buf bytes.Buffer
-	err = WriteBundle(&buf, androidruntime.Manifest, Manifest{
+	err := WriteBundle(&buf, androidruntime.Manifest, Manifest{
 		Package: "dev.oneo.nsgo.test", Label: "Test", VersionName: "1.0.0", VersionCode: 1,
 		Icon: []byte("legacy"), Adaptive: &AdaptiveIcon{Foreground: []byte("fg"), Background: []byte("bg"), Monochrome: []byte("mono")},
 	}, []File{{Name: "classes.dex", Data: []byte("dex")}}, key)

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/licenseclassifier/v2/assets"
@@ -146,6 +147,49 @@ func readFixtureLicense(t *testing.T, assetPath string) []byte {
 	return data
 }
 
+var hostModDownloadOnce = sync.OnceValue(func() string {
+	out, _ := exec.Command("go", "env", "GOMODCACHE").Output()
+	dir := filepath.Join(strings.TrimSpace(string(out)), "cache", "download")
+	if info, err := os.Stat(dir); err == nil && info.IsDir() {
+		return dir
+	}
+	return ""
+})
+
+var (
+	cachedNSGoModCacheOnce sync.Once
+	cachedNSGoModCacheDir  string
+	cachedNSGoModCacheErr  error
+
+	cachedCopyFixtureOnce sync.Once
+	cachedCopyProxyDir    string
+	cachedCopyFixtureErr  error
+	cachedCopyAppOnce     sync.Once
+	cachedCopyAppMod      []byte
+	cachedCopyAppSum      []byte
+	cachedCopyAppErr      error
+)
+
+// sharedNSGoFixtureModCache returns one shared GOMODCACHE for offline fixture
+// tests that replace github.com/nsgo-dev/nsgo with this checkout and pull
+// immutable transitive dependencies from hostModDownloadOnce().
+func sharedNSGoFixtureModCache(t *testing.T) string {
+	t.Helper()
+	cachedNSGoModCacheOnce.Do(func() {
+		dir, err := os.MkdirTemp("", "nsgo-fixture-modcache-*")
+		if err != nil {
+			cachedNSGoModCacheErr = err
+			return
+		}
+		addTestMainCleanup(func() { os.RemoveAll(dir) })
+		cachedNSGoModCacheDir = dir
+	})
+	if cachedNSGoModCacheErr != nil {
+		t.Fatal(cachedNSGoModCacheErr)
+	}
+	return cachedNSGoModCacheDir
+}
+
 // copyFixtureEnv sets up an offline file:// proxy containing:
 //   - example.com/flags v1.2.0 and v1.3.0
 //   - example.com/kit v1.0.0 with two components:
@@ -157,7 +201,36 @@ func readFixtureLicense(t *testing.T, assetPath string) []byte {
 func copyFixtureEnv(t *testing.T) (proxy string, nsgoCheckout string) {
 	t.Helper()
 	nsgoCheckout = checkoutRoot(t)
+	cachedCopyFixtureOnce.Do(func() {
+		base, err := os.MkdirTemp("", "nsgo-copy-proxy-*")
+		if err != nil {
+			cachedCopyFixtureErr = err
+			return
+		}
+		addTestMainCleanup(func() { os.RemoveAll(base) })
+		populateCopyFixtureProxy(t, base)
+		cachedCopyProxyDir = base
+	})
+	if cachedCopyFixtureErr != nil {
+		t.Fatal(cachedCopyFixtureErr)
+	}
 	proxy = t.TempDir()
+	if err := os.CopyFS(proxy, os.DirFS(cachedCopyProxyDir)); err != nil {
+		t.Fatal(err)
+	}
+	hostDownload := hostModDownloadOnce()
+	offlineAdd(t, proxy)
+	// Reuse one shared GOMODCACHE across offline NSGo fixture tests so immutable
+	// transitive dependencies are extracted and compiled once with warm GOCACHE.
+	t.Setenv("GOMODCACHE", sharedNSGoFixtureModCache(t))
+	if hostDownload != "" {
+		t.Setenv("GOPROXY", "file://"+filepath.ToSlash(proxy)+",file://"+filepath.ToSlash(hostDownload))
+	}
+	return proxy, nsgoCheckout
+}
+
+func populateCopyFixtureProxy(t *testing.T, proxy string) {
+	t.Helper()
 
 	mitLicense := readFixtureLicense(t, "License/MIT/pristine.txt")
 	oflLicense := readFixtureLicense(t, "License/OFL-1.1/license.txt")
@@ -284,35 +357,60 @@ func TestFormDocRef(t *testing.T) {
 `),
 	}
 	addCopyZipProxyModule(t, proxy, "example.com/kit", "v1.0.0", kitMod, kitFiles)
-
-	// Capture host's GOMODCACHE before offlineAdd overrides it so apps replacing
-	// github.com/nsgo-dev/nsgo with this checkout can resolve NSGo's already-cached
-	// dependencies (like go.yaml.in/yaml/v3 and golang.org/x/text) 100% offline.
-	hostCacheOut, _ := exec.Command("go", "env", "GOMODCACHE").Output()
-	hostDownload := filepath.Join(strings.TrimSpace(string(hostCacheOut)), "cache", "download")
-
-	offlineAdd(t, proxy)
-	if info, err := os.Stat(hostDownload); err == nil && info.IsDir() {
-		t.Setenv("GOPROXY", "file://"+filepath.ToSlash(proxy)+",file://"+filepath.ToSlash(hostDownload))
-	}
-	return proxy, nsgoCheckout
 }
 
 // copyApp writes a minimal app module requiring NSGo via replace of nsgoCheckout.
 func copyApp(t *testing.T, nsgoCheckout string, extraFiles map[string]string) string {
 	t.Helper()
+	cachedCopyAppOnce.Do(func() {
+		seed, err := os.MkdirTemp("", "nsgo-copy-app-seed-*")
+		if err != nil {
+			cachedCopyAppErr = err
+			return
+		}
+		defer os.RemoveAll(seed)
+		writeFiles(t, seed, map[string]string{
+			"go.mod": "module example.com/app\n\ngo 1.27.4\n\nrequire github.com/nsgo-dev/nsgo v0.0.0\n\nreplace github.com/nsgo-dev/nsgo => " + filepath.ToSlash(nsgoCheckout) + "\n",
+			"nsgo.yaml": `name: Demo
+build:
+  targets: [macos_arm64, android_arm64]
+`,
+			"main.go": "package main\n\nimport (\n\t_ \"github.com/nsgo-dev/nsgo/core\"\n\t_ \"github.com/nsgo-dev/nsgo/i18n\"\n)\n\nfunc main() {}\n",
+		})
+		goIn(t, seed, "mod", "tidy")
+		cachedCopyAppMod, cachedCopyAppErr = os.ReadFile(filepath.Join(seed, "go.mod"))
+		if cachedCopyAppErr != nil {
+			return
+		}
+		cachedCopyAppSum, _ = os.ReadFile(filepath.Join(seed, "go.sum"))
+	})
+	if cachedCopyAppErr != nil {
+		t.Fatal(cachedCopyAppErr)
+	}
 	dir := t.TempDir()
 	files := map[string]string{
-		"go.mod": "module example.com/app\n\ngo 1.27.4\n\nrequire github.com/nsgo-dev/nsgo v0.0.0\n\nreplace github.com/nsgo-dev/nsgo => " + filepath.ToSlash(nsgoCheckout) + "\n",
+		"go.mod": string(cachedCopyAppMod),
 		"nsgo.yaml": `name: Demo
 build:
   targets: [macos_arm64, android_arm64]
 `,
 		"main.go": "package main\n\nimport (\n\t_ \"github.com/nsgo-dev/nsgo/core\"\n\t_ \"github.com/nsgo-dev/nsgo/i18n\"\n)\n\nfunc main() {}\n",
 	}
+	if len(cachedCopyAppSum) > 0 {
+		files["go.sum"] = string(cachedCopyAppSum)
+	}
+	needsTidy := false
+	for k := range extraFiles {
+		if k == "go.mod" || strings.HasSuffix(k, ".go") {
+			needsTidy = true
+			break
+		}
+	}
 	maps.Copy(files, extraFiles)
 	writeFiles(t, dir, files)
-	goIn(t, dir, "mod", "tidy")
+	if needsTidy {
+		goIn(t, dir, "mod", "tidy")
+	}
 	return dir
 }
 

@@ -58,6 +58,8 @@ type Tree struct {
 	hapticActive bool
 	moves        []move
 	items        []driver.MountItem
+	checkFrames  []Bounds
+	layoutRuns   int
 	laidOut      []*node
 	transits     []*node // nodes whose next frame their layout transition moves
 	ending       []*node // nodes with OnTransitionEnd restyled since the last commit

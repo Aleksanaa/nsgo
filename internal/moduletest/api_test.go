@@ -16,16 +16,14 @@ import (
 	"testing"
 )
 
-// publicPackages lists what apps may import: every library package of the module this platform builds, but those under internal/, cmd/, tools/, examples/ and testdata. It is derived from the module so a new public package cannot slip past the API checks.
-func publicPackages(t *testing.T) []string {
-	t.Helper()
+var cachedPublicPackages = sync.OnceValues(func() ([]string, error) {
 	cmd := exec.Command("go", "list", "-e", "-f", "{{if and (ne .Name \"main\") (or .GoFiles .CgoFiles)}}{{.ImportPath}}{{end}}", "./...")
 	cmd.Dir = moduleRoot
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		t.Fatalf("go list public packages: %v\n%s", err, stderr.Bytes())
+		return nil, fmt.Errorf("go list public packages: %v\n%s", err, stderr.Bytes())
 	}
 	var packages []string
 	for path := range strings.SplitSeq(string(out), "\n") {
@@ -37,10 +35,20 @@ func publicPackages(t *testing.T) []string {
 	// The root, core and nsgotest are what every app links; a listing without them went wrong.
 	for _, rel := range []string{"", "core", "nsgotest", "base", "ui"} {
 		if !slices.Contains(packages, rel) {
-			t.Fatalf("go list found no %q among the public packages %v", rel, packages)
+			return nil, fmt.Errorf("go list found no %q among the public packages %v", rel, packages)
 		}
 	}
-	return packages
+	return packages, nil
+})
+
+// publicPackages lists what apps may import: every library package of the module this platform builds, but those under internal/, cmd/, tools/, examples/ and testdata. It is derived from the module so a new public package cannot slip past the API checks.
+func publicPackages(t *testing.T) []string {
+	t.Helper()
+	pkgs, err := cachedPublicPackages()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return slices.Clone(pkgs)
 }
 
 // publicPackage reports whether rel, a package path inside the module, is one apps may import.
@@ -54,9 +62,25 @@ func publicPackage(rel string) bool {
 	return true
 }
 
-// exportImporter loads the module's packages, and what they import, from the compiler's export data, which go list -export leaves in the build cache: type-checking some fifty public packages and their dependencies from source takes minutes. It is made once, for every test that reads the packages' types.
+// exportImporter loads the module's public packages, and what they import, from the compiler's export data, which go list -export leaves in the build cache: type-checking some fifty public packages and their dependencies from source takes minutes. It is made once, for every test that reads the packages' types.
 var exportImporter = sync.OnceValues(func() (exportTypes, error) {
-	cmd := exec.Command("go", "list", "-e", "-export", "-deps", "-f", "{{if .Export}}{{.ImportPath}}={{.Export}}{{end}}", "./...")
+	rels, err := cachedPublicPackages()
+	if err != nil {
+		return exportTypes{}, err
+	}
+	args := []string{"list", "-e", "-export", "-deps", "-f", "{{if .Export}}{{.ImportPath}}={{.Export}}{{end}}"}
+	if exportBuildTags != "" {
+		args = append(args, "-tags", exportBuildTags)
+	}
+	for _, rel := range rels {
+		if rel == "" {
+			args = append(args, ".")
+		} else {
+			args = append(args, "./"+rel)
+		}
+	}
+	args = append(args, "./base/...")
+	cmd := exec.Command("go", args...)
 	cmd.Dir = moduleRoot
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

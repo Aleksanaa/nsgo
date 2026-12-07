@@ -16,10 +16,7 @@ import (
 // TestNames writes an APK named in several languages and, when the
 // Android SDK's aapt2 is installed, checks the labels it reads.
 func TestNames(t *testing.T) {
-	key, err := NewKey()
-	if err != nil {
-		t.Fatal(err)
-	}
+	key := testAPKKey(t)
 	for _, icon := range []bool{false, true} {
 		m := Manifest{Package: "dev.oneo.nsgo.test", Label: "Test", VersionName: "1.0.0", VersionCode: 10000,
 			Names: map[string]string{"": "Gallery", "en": "Gallery", "zh-Hans": "画廊", "pt-BR": "Galeria", "ar": "المعرض", "es-419": "Galería"}}

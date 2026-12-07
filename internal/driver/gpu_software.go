@@ -126,6 +126,8 @@ type softProgram struct {
 	funcs  []*shaderir.Func
 	// writes reports whether the program may write storage buffers or storage textures, whose order across invocations is observable, so its fragments run one at a time.
 	writes bool
+	// hasStorageBindings reports whether the program declares any read or read-write storage buffer binding.
+	hasStorageBindings bool
 }
 
 func newSoftProgram(p *shaderir.Program) *softProgram {
@@ -145,6 +147,9 @@ func newSoftProgram(p *shaderir.Program) *softProgram {
 		}
 	}
 	for _, b := range p.Bindings {
+		if b.Kind == shaderir.BindingStorageBufferRead || b.Kind == shaderir.BindingStorageBufferReadWrite {
+			sp.hasStorageBindings = true
+		}
 		if b.Kind == shaderir.BindingStorageBufferReadWrite || (b.Kind == shaderir.BindingStorageTexture && b.StorageAccess != shaderir.StorageAccessRead) {
 			sp.writes = true
 		}
@@ -3831,12 +3836,14 @@ func (vm *irVM) evalExpr(e shaderir.Expr) irVal {
 		}
 		return vm.evalExpr(e.Exprs[2])
 	case shaderir.FieldSelector:
-		if addr, ok := vm.resolveStorageAddr(e); ok {
-			v := decodeBytes(addr.typ, addr.buf.data[:addr.boundEnd], addr.offset)
-			if addr.swizzle != "" {
-				return evalSwizzle(v, addr.swizzle)
+		if vm.ctx.sp.hasStorageBindings {
+			if addr, ok := vm.resolveStorageAddr(e); ok {
+				v := decodeBytes(addr.typ, addr.buf.data[:addr.boundEnd], addr.offset)
+				if addr.swizzle != "" {
+					return evalSwizzle(v, addr.swizzle)
+				}
+				return v
 			}
-			return v
 		}
 		base := vm.evalExpr(e.Exprs[0])
 		switch m := e.Exprs[1]; m.Type {
@@ -3848,8 +3855,10 @@ func (vm *irVM) evalExpr(e shaderir.Expr) irVal {
 			return evalSwizzle(base, m.Swizzling)
 		}
 	case shaderir.Index:
-		if addr, ok := vm.resolveStorageAddr(e); ok {
-			return decodeBytes(addr.typ, addr.buf.data[:addr.boundEnd], addr.offset)
+		if vm.ctx.sp.hasStorageBindings {
+			if addr, ok := vm.resolveStorageAddr(e); ok {
+				return decodeBytes(addr.typ, addr.buf.data[:addr.boundEnd], addr.offset)
+			}
 		}
 		base := vm.evalExpr(e.Exprs[0])
 		idxVal := vm.evalExpr(e.Exprs[1])
@@ -4313,7 +4322,6 @@ func (vm *irVM) evalCall(e shaderir.Expr) irVal {
 		base := len(vm.ctx.callStack)
 		vm.ctx.callStack = slices.Grow(vm.ctx.callStack, n)[:base+n]
 		locals := vm.ctx.callStack[base : base+n : base+n]
-		defer func() { vm.ctx.callStack = vm.ctx.callStack[:base] }()
 		clear(locals)
 		for i, a := range e.Exprs[1:] {
 			if i < len(fn.InParams) {
@@ -4337,6 +4345,7 @@ func (vm *irVM) evalCall(e shaderir.Expr) irVal {
 			localIdx:      vm.localIdx,
 		}
 		sub.execBlock(fn.Block)
+		vm.ctx.callStack = vm.ctx.callStack[:base]
 		if sub.discarded {
 			vm.discarded = true
 		}

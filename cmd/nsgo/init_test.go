@@ -56,8 +56,12 @@ func TestInitTemplates(t *testing.T) {
 				cmd := exec.Command("go", args...)
 				cmd.Dir = dir
 				// Out of any workspace, and with the module proxy on: a fresh runner's cache lacks go.mod files that tidy reads for modules the build never compiles.
-				// GOEXPERIMENT is the app's own, not the nojsonv2 nsgo test gives this package: the server templates' SQLite uses json/v2.
-				cmd.Env = append(os.Environ(), "GOFLAGS=-mod=mod", "GOWORK=off", "GOEXPERIMENT=")
+				// Server templates' SQLite uses json/v2, so clear nsgo test's nojsonv2 only for them; other templates share the warm build cache.
+				cmdEnv := append(os.Environ(), "GOFLAGS=-mod=mod", "GOWORK=off")
+				if strings.HasPrefix(kind, "server") {
+					cmdEnv = append(cmdEnv, "GOEXPERIMENT=")
+				}
+				cmd.Env = cmdEnv
 				if out, err := cmd.CombinedOutput(); err != nil {
 					t.Fatalf("go %v: %v\n%s", args, err, out)
 				}
@@ -592,27 +596,23 @@ func TestInitThenBuild(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds an app against a copy of NSGo")
 	}
-	root, err := filepath.Abs("../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	const version = "v0.999.0"
-	proxy := t.TempDir()
-	gomod, err := os.ReadFile(filepath.Join(root, "go.mod"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	addNSGoVersion(t, proxy, version, string(gomod), checkoutFiles(t, root))
+	const version = checkoutReleaseVersion
+	proxy := cachedCheckoutReleaseProxy(t).proxyDir
 	// NSGo's dependencies come from the module cache's downloads, the proxy after them only for what a fresh cache lacks.
-	cache, err := exec.Command("go", "env", "GOMODCACHE").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
+	hostDownload := hostModDownloadOnce()
 	upstream, err := exec.Command("go", "env", "GOPROXY").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
-	offlineInit(t, version, "file://"+filepath.ToSlash(proxy)+",file://"+filepath.ToSlash(filepath.Join(strings.TrimSpace(string(cache)), "cache", "download"))+","+strings.TrimSpace(string(upstream)))
+	proxyList := "file://" + filepath.ToSlash(proxy)
+	if hostDownload != "" {
+		proxyList += ",file://" + filepath.ToSlash(hostDownload)
+	}
+	if up := strings.TrimSpace(string(upstream)); up != "" {
+		proxyList += "," + up
+	}
+	offlineInit(t, version, proxyList)
+	t.Setenv("GOMODCACHE", sharedNSGoFixtureModCache(t))
 	t.Chdir(t.TempDir())
 	if err := initApp(t.Context(), "hello", "", "", "go"); err != nil {
 		t.Fatal(err)
@@ -625,38 +625,4 @@ func TestInitThenBuild(t *testing.T) {
 			t.Fatalf("go %v: %v\n%s", args, err, out)
 		}
 	}
-}
-
-// checkoutFiles is the module zip's content of the NSGo checkout at root: the files Git tracks, as the working tree has them, outside the directories of nested modules.
-func checkoutFiles(t *testing.T, root string) map[string][]byte {
-	t.Helper()
-	cmd := exec.Command("git", "ls-files", "-z")
-	cmd.Dir = root
-	out, err := cmd.Output()
-	if err != nil {
-		t.Skipf("git ls-files: %v", err)
-	}
-	names := strings.Split(strings.TrimRight(string(out), "\x00"), "\x00")
-	var nested []string
-	for _, name := range names {
-		if dir, ok := strings.CutSuffix(name, "/go.mod"); ok {
-			nested = append(nested, dir+"/")
-		}
-	}
-	files := make(map[string][]byte)
-	for _, name := range names {
-		if name == "go.mod" || slices.ContainsFunc(nested, func(dir string) bool { return strings.HasPrefix(name, dir) }) {
-			continue
-		}
-		info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(name)))
-		if os.IsNotExist(err) || err == nil && !info.Mode().IsRegular() {
-			continue
-		}
-		content, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(name)))
-		if err != nil {
-			t.Fatal(err)
-		}
-		files[name] = content
-	}
-	return files
 }

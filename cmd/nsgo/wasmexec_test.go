@@ -1,20 +1,48 @@
 package main
 
 import (
+	"compress/gzip"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+
+	"github.com/andybalholm/brotli"
 )
+
+var (
+	testMainCleanupsMu sync.Mutex
+	testMainCleanups   []func()
+)
+
+func addTestMainCleanup(fn func()) {
+	testMainCleanupsMu.Lock()
+	testMainCleanups = append(testMainCleanups, fn)
+	testMainCleanupsMu.Unlock()
+}
 
 // TestMain has this test binary stand in for nsgo as the -exec of the js/wasm runs the tests start.
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == wasmExecCommand {
 		os.Exit(runWasmExec(os.Args[2:]))
 	}
-	os.Exit(m.Run())
+	// Release web tests compress multi-megabyte Wasm modules to verify content
+	// encoding and asset serving, not compression ratio; fast levels keep valid
+	// streams while avoiding tens of seconds of pure-Go Brotli-9 CPU per test.
+	wasmBrotliLevel = brotli.BestSpeed
+	wasmGzipLevel = gzip.BestSpeed
+	code := m.Run()
+	testMainCleanupsMu.Lock()
+	cleanups := testMainCleanups
+	testMainCleanups = nil
+	testMainCleanupsMu.Unlock()
+	for _, cleanup := range slices.Backward(cleanups) {
+		cleanup()
+	}
+	os.Exit(code)
 }
 
 func TestWasmEnvKeepsWhatGoAndTheRunNeed(t *testing.T) {

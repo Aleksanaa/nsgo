@@ -38,11 +38,16 @@ func tagsArgs(tags []string) []string {
 
 type goEnvCacheKey struct {
 	goenv, goenvData, home, xdgConfig, goflags, goexperiment string
+	gotmpdir, goos, goarch, goroot                           string
 }
 
 type goEnvCacheVal struct {
 	goflags      string
 	goexperiment string
+	gotmpdir     string
+	goos         string
+	goarch       string
+	goroot       string
 }
 
 var goEnvCache sync.Map // goEnvCacheKey -> goEnvCacheVal
@@ -58,8 +63,9 @@ func lastEnvValue(env []string, key string) string {
 	return val
 }
 
-// cachedGoEnv queries GOFLAGS and GOEXPERIMENT in one go env -json call and
-// caches the result per effective environment for the lifetime of the process.
+// cachedGoEnv queries GOFLAGS, GOEXPERIMENT, GOTMPDIR, GOOS, GOARCH and GOROOT
+// in one go env -json call and caches the result per effective environment for
+// the lifetime of the process.
 func cachedGoEnv(ctx context.Context, dir string, env []string) (goEnvCacheVal, error) {
 	fullEnv := append(os.Environ(), env...)
 	goenvPath := lastEnvValue(fullEnv, "GOENV")
@@ -76,12 +82,16 @@ func cachedGoEnv(ctx context.Context, dir string, env []string) (goEnvCacheVal, 
 		xdgConfig:    lastEnvValue(fullEnv, "XDG_CONFIG_HOME"),
 		goflags:      lastEnvValue(fullEnv, "GOFLAGS"),
 		goexperiment: lastEnvValue(fullEnv, "GOEXPERIMENT"),
+		gotmpdir:     lastEnvValue(fullEnv, "GOTMPDIR"),
+		goos:         lastEnvValue(fullEnv, "GOOS"),
+		goarch:       lastEnvValue(fullEnv, "GOARCH"),
+		goroot:       lastEnvValue(fullEnv, "GOROOT"),
 	}
 	if v, ok := goEnvCache.Load(key); ok {
 		return v.(goEnvCacheVal), nil
 	}
 	out, err := execute(ctx, processCommand{
-		name: "go", args: []string{"env", "-json", "GOFLAGS", "GOEXPERIMENT"}, dir: dir, env: fullEnv,
+		name: "go", args: []string{"env", "-json", "GOFLAGS", "GOEXPERIMENT", "GOTMPDIR", "GOOS", "GOARCH", "GOROOT"}, dir: dir, env: fullEnv,
 	})
 	if err != nil {
 		return goEnvCacheVal{}, err
@@ -89,6 +99,10 @@ func cachedGoEnv(ctx context.Context, dir string, env []string) (goEnvCacheVal, 
 	var parsed struct {
 		GOFLAGS      string `json:"GOFLAGS"`
 		GOEXPERIMENT string `json:"GOEXPERIMENT"`
+		GOTMPDIR     string `json:"GOTMPDIR"`
+		GOOS         string `json:"GOOS"`
+		GOARCH       string `json:"GOARCH"`
+		GOROOT       string `json:"GOROOT"`
 	}
 	if err := json.Unmarshal(out, &parsed); err != nil {
 		return goEnvCacheVal{}, err
@@ -96,6 +110,10 @@ func cachedGoEnv(ctx context.Context, dir string, env []string) (goEnvCacheVal, 
 	val := goEnvCacheVal{
 		goflags:      strings.TrimSpace(parsed.GOFLAGS),
 		goexperiment: strings.TrimSpace(parsed.GOEXPERIMENT),
+		gotmpdir:     parsed.GOTMPDIR,
+		goos:         parsed.GOOS,
+		goarch:       parsed.GOARCH,
+		goroot:       parsed.GOROOT,
 	}
 	goEnvCache.Store(key, val)
 	return val, nil

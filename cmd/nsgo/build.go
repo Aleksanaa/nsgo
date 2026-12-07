@@ -1663,9 +1663,19 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 		return err
 	}
 	stage(ctx, "writing the site")
-	goroot, err := output(ctx, "go", "env", "GOROOT")
-	if err != nil {
-		return err
+	var goroot string
+	if !hasCustomRunner(ctx) {
+		val, err := cachedGoEnv(ctx, p.Dir, nil)
+		if err != nil {
+			return err
+		}
+		goroot = val.goroot
+	} else {
+		var err error
+		goroot, err = output(ctx, "go", "env", "GOROOT")
+		if err != nil {
+			return err
+		}
 	}
 	js, err := os.ReadFile(filepath.Join(goroot, "lib", "wasm", "wasm_exec.js"))
 	if err != nil {

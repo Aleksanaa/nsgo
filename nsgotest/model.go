@@ -259,6 +259,12 @@ var webCommandKinds = map[driver.WebCommand]WebCommandKind{
 
 // animate steps the animator and any running layout motions to the clock and records the values they moved.
 func (a *App) animate() {
+	a.stepAnim()
+	a.syncAnim()
+}
+
+// stepAnim advances the animator and layout motions to the current clock time without copying animated snapshots onto views.
+func (a *App) stepAnim() {
 	now := a.Clock.Now().Sub(a.start)
 	if a.anim.Running() {
 		a.anim.Step(now)
@@ -272,6 +278,10 @@ func (a *App) animate() {
 			}
 		}
 	}
+}
+
+// syncAnim records the animator's changed values onto the modeled views.
+func (a *App) syncAnim() {
 	a.anim.Changed(func(id driver.NodeID, vals driver.AnimatedValues) {
 		if v := a.views[id]; v != nil {
 			v.Animated = animatedValues(vals)
