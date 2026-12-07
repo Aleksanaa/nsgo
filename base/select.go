@@ -77,6 +77,8 @@ type Select struct {
 	ClearButtonLabel string
 
 	Trigger core.Node
+	// HitSlop is how far outside the trigger presses count.
+	HitSlop core.Edges
 	// Empty shows in the list's place while no item matches.
 	Empty core.Node
 	// RenderItem draws what a row is, and RenderGroup a header: a move of
@@ -286,6 +288,7 @@ func (s Select) Render(cx *core.Scope) core.Node {
 			how = openedByPress
 			change(!core.Untracked(cx, st.open), ReasonTriggerPress)
 		},
+		HitSlop:  s.HitSlop,
 		Children: []core.Node{s.Trigger}}
 	// A sibling of the trigger, so a press on it never opens the list.
 	clear := core.Show{When: func() bool { return s.Cleanable && current.Get() != nil }, Then: func(*core.Scope) core.Node {

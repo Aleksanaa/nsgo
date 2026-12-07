@@ -15,7 +15,7 @@ ui.Button{Text: "Cancel", Variant: ui.ButtonSecondary, OnPress: cancel}
 ## バリアントとサイズ
 
 - `Variant`：`ButtonPrimary`（既定）、`ButtonSecondary`、`ButtonOutline`、`ButtonGhost`、`ButtonTinted`、`ButtonDanger`。
-- `Size`：`SizeDefault`、`SizeSmall`、`SizeLarge`。[`ui.SetAdapt`](../ui.md) のタッチサイズではボタンが高くなります。
+- `Size`：`SizeDefault`、`SizeSmall`、`SizeLarge`。どのデバイスでも同じです。[`ui.SetAdapt`](../ui.md) の `Touch` はボタンではなく、タップを受け付ける範囲を広げます。
 - `Icon` で先頭にアイコンを付け、`Flex` で行の幅を分け合います。
 
 ```go preview=button/variants

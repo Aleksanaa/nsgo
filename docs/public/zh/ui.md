@@ -18,7 +18,7 @@ func Root(cx *core.Scope) core.Node {
 }
 ```
 
-- `Touch`：按钮高 40、44 和 48 点，输入框与默认按钮等高，表单行至少 48 点。`ui.TouchAuto` 在触摸屏上（包括手机浏览器）开启。
+- `Touch`：按钮、菜单和弹出框的触发按钮、选择器的输入框在外观不变的情况下，在 44 点范围内都能点中；表单行至少 48 点。`ui.TouchAuto` 在触摸屏上（包括手机浏览器）开启。
 - `Compact`：对话框、菜单和选择器从底部弹出面板。`ui.CompactAuto` 在窗口窄于 600 点时开启。
 - `System`：使用平台自己的开关。`ui.SystemAuto` 在 macOS 和 iOS 上开启；`ui.SystemOn` 再加上 Android。
 - 每项默认关闭；`ui.TouchOn` 和 `ui.CompactOn` 在所有设备上开启。更深处的 `SetAdapt` 只作用于它自己的子树；只改一项时，修改 `ui.AdaptOf(cx)` 再设回去。

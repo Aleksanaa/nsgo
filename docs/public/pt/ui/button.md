@@ -15,7 +15,7 @@ ui.Button{Text: "Cancel", Variant: ui.ButtonSecondary, OnPress: cancel}
 ## Variantes e tamanhos
 
 - `Variant`: `ButtonPrimary` (padrão), `ButtonSecondary`, `ButtonOutline`, `ButtonGhost`, `ButtonTinted` ou `ButtonDanger`.
-- `Size`: `SizeDefault`, `SizeSmall` ou `SizeLarge`. Os tamanhos de toque de [`ui.SetAdapt`](../ui.md) deixam os botões mais altos.
+- `Size`: `SizeDefault`, `SizeSmall` ou `SizeLarge`, em todo dispositivo; `Touch` de [`ui.SetAdapt`](../ui.md) amplia a área que aceita toques, não o botão.
 - `Icon` adiciona um ícone à frente; `Flex` divide a largura de uma linha.
 
 ```go preview=button/variants

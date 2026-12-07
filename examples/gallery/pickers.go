@@ -19,7 +19,7 @@ func comboboxPlayground(cx *core.Scope) core.Node {
 	multiple := core.NewSignal(cx, false)
 	value := core.NewSignalFunc(cx, []string(nil), slices.Equal[[]string])
 	choices := []ui.Option[string]{{Value: "apple", Label: tr.LibApple()}, {Value: "banana", Label: tr.LibBanana()}, {Value: "cherry", Label: tr.LibCherry()}}
-	return Playground{Title: "Combobox", Adapt: adaptTouch | adaptCompact, Base: baseComboboxForm(cx, value, multiple), Stage: func() core.Node {
+	return Playground{Title: "Combobox", Adapt: adaptCompact, Base: baseComboboxForm(cx, value, multiple), Stage: func() core.Node {
 		return core.Dynamic(func(*core.Scope) core.Node {
 			return ui.Combobox[string]{Options: choices, Multiple: multiple.Get(), Value: value.Get, Placeholder: tr.LibPickFruit(), Label: tr.LibFruit(),
 				Style:    core.Style{Width: core.Pt(240)},

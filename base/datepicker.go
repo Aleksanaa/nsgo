@@ -84,6 +84,8 @@ type DatePicker struct {
 	ClearButton        core.Node
 	ClearButtonLabel   string
 	Trigger            core.Node
+	// HitSlop is how far outside the trigger presses count.
+	HitSlop core.Edges
 
 	OnChange     func(value DateValue)
 	OnOpenChange func(open bool, reason Reason)
@@ -234,6 +236,7 @@ func (d DatePicker) Render(cx *core.Scope) core.Node {
 		},
 		OnFocus: func() { focused.Set(true) }, OnBlur: func() { focused.Set(false) },
 		OnPress:  func(core.PressEvent) { toggle() },
+		HitSlop:  d.HitSlop,
 		Children: []core.Node{d.Trigger}}
 	clearButton := core.Show{When: func() bool { return d.Cleanable && date.Get().IsSet() }, Then: func(*core.Scope) core.Node {
 		return core.View{Role: core.RoleButton, Label: d.ClearButtonLabel, NoFocus: true, Disabled: d.Disabled,

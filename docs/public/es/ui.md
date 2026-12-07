@@ -18,7 +18,7 @@ func Root(cx *core.Scope) core.Node {
 }
 ```
 
-- `Touch` hace los botones de 40, 44 y 48 puntos de alto, los campos tan altos como un botón predeterminado y las filas de formulario de al menos 48 puntos. `ui.TouchAuto` lo aplica en pantallas táctiles, también en el navegador de un teléfono.
+- `Touch` hace que botones, disparadores de menús y popovers y campos de selectores acepten toques en 44 puntos sin crecer, y deja las filas de formulario de al menos 48 puntos. `ui.TouchAuto` lo aplica en pantallas táctiles, también en el navegador de un teléfono.
 - `Compact` abre diálogos, menús y selectores como hojas desde abajo. `ui.CompactAuto` lo aplica mientras la ventana mide menos de 600 puntos de ancho.
 - `System` muestra el interruptor propio de la plataforma. `ui.SystemAuto` lo aplica en macOS e iOS; `ui.SystemOn` añade Android.
 - Cada aspecto está desactivado si no se establece; `ui.TouchOn` y `ui.CompactOn` lo aplican en todos los dispositivos. Un `SetAdapt` más profundo vale para su subárbol; para cambiar un aspecto, cambia `ui.AdaptOf(cx)`.

@@ -1,6 +1,6 @@
 ### Breaking
 
-- `ui` adapts to the device and the window only where the app asks with `ui.SetAdapt`, so phones and tablets now show the same 28-point controls and centered dialogs as desktops by default (#3349): to keep touch sizes and a phone's sheets, call it at the root,
+- `ui` adapts to the device and the window only where the app asks with `ui.SetAdapt`, so phones and tablets now show the same 28-point controls and centered dialogs as desktops by default, and a `ui.Button` no longer grows on touch screens (#3349): to keep larger touch targets and a phone's sheets, call it at the root,
 
   ```go
   func Root(cx *core.Scope) core.Node {
@@ -15,4 +15,9 @@
 
 ### Added
 
-- `ui.SetAdapt` adapts a subtree three ways, each off, automatic or on with modes of its own: `Touch` (`ui.TouchAuto` on touch screens) sizes buttons, single-line fields, pickers, `ui.NumberInput`, OTP cells and form rows for a finger, which lines a field up with a button beside it; `Compact` (`ui.CompactAuto` in windows narrower than 600 points, following resizes) opens dialogs, menus and pickers as sheets; and `System` (`ui.SystemAuto` on macOS and iOS, `ui.SystemOn` on Android too) shows the platform's own switch. Each playground in the gallery shows the ways its component follows as knobs (#3349, #3236).
+- `ui.SetAdapt` adapts a subtree three ways, each off, automatic or on with modes of its own: `Touch` (`ui.TouchAuto` on touch screens) lets buttons, menus' and popovers' triggers and pickers' fields take presses 44 points across without growing, so a field still lines up with a button beside it, and grows OTP cells and form rows; `Compact` (`ui.CompactAuto` in windows narrower than 600 points, following resizes) opens dialogs, menus and pickers as sheets; and `System` (`ui.SystemAuto` on macOS and iOS, `ui.SystemOn` on Android too) shows the platform's own switch. Each playground in the gallery shows the ways its component follows as knobs (#3349, #3236).
+- `HitSlop` on `base.Menu`, `base.Popover`, `base.Select` and `base.DatePicker`, as `base.Button` has, widens where their triggers take presses (#3349).
+
+### Fixed
+
+- Take presses in a view's `HitSlop` where it reaches past its parent on iOS, macOS and Android, which looked only inside the parent's children (#3349).

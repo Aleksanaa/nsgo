@@ -10,9 +10,11 @@ import (
 // none: the same sizes, forms and looks on every device and at any size.
 // An app chooses with SetAdapt.
 type Adapt struct {
-	// Touch gives controls the sizes of touch targets: buttons 40, 44
-	// and 48 points tall, single-line fields as tall as a default button,
-	// larger OTP cells and form rows, and a NumberInput's minus and plus.
+	// Touch makes controls easy to reach with a finger: what is pressed,
+	// a Button, a Menu's or a Popover's trigger and a Select's or a
+	// DatePicker's field, takes presses 44 points across around its
+	// unchanged look (TouchTarget), OTP cells and form rows grow, and a
+	// NumberInput shows a minus and a plus.
 	Touch TouchMode
 	// Compact gives controls the forms of a small window: dialogs, menus,
 	// context menus and dropdowns as sheets from the bottom, and a
@@ -23,16 +25,16 @@ type Adapt struct {
 	System SystemMode
 }
 
-// TouchMode is when Adapt.Touch's sizes apply.
+// TouchMode is when Adapt.Touch applies.
 type TouchMode uint8
 
 const (
-	// TouchOff never takes touch sizes.
+	// TouchOff never applies it.
 	TouchOff TouchMode = iota
-	// TouchAuto takes them where Touch reports a touch device, a phone's
+	// TouchAuto applies it where Touch reports a touch device, a phone's
 	// browser included.
 	TouchAuto
-	// TouchOn takes them on every device, such as a touch kiosk.
+	// TouchOn applies it on every device, such as a touch kiosk.
 	TouchOn
 )
 
@@ -79,7 +81,11 @@ func SetAdapt(cx *core.Scope, a Adapt) { adaptKey.Provide(cx, a) }
 // zero value.
 func AdaptOf(cx *core.Scope) Adapt { return adaptKey.Use(cx) }
 
-// touchForm reports whether cx's controls take the sizes of touch targets.
+// TouchTarget is the least height and width Adapt.Touch gives what is
+// pressed: the platforms' smallest touch target.
+const TouchTarget core.Points = 44
+
+// touchForm reports whether cx's controls are made for a finger.
 func touchForm(cx *core.Scope) bool {
 	switch AdaptOf(cx).Touch {
 	case TouchOn:
@@ -130,6 +136,13 @@ func presentation(compact bool) base.Presentation {
 	return base.PresentPopup
 }
 
-// fieldHeight is a single-line field's height: the default button's, so
-// the two line up at either size.
-func fieldHeight(cx *core.Scope) core.Points { return SizeDefault.heightFor(touchForm(cx)) }
+// touchSlop is the hit slop that takes a control of size, its height and
+// least width, to TouchTarget for a finger, around its unchanged look, so
+// a touch reaches it without the control taking more room.
+func touchSlop(cx *core.Scope, size core.Points) core.Edges {
+	if size <= 0 || size >= TouchTarget || !touchForm(cx) {
+		return core.Edges{}
+	}
+	d := (TouchTarget - size) / 2
+	return core.Edges{Top: d, Right: d, Bottom: d, Left: d}
+}

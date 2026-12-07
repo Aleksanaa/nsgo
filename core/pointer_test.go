@@ -243,6 +243,36 @@ func TestOverflowAreasLetChildrenOutsideTheirParentTakePresses(t *testing.T) {
 	}
 }
 
+// A child's hit slop past its parent widens the parent's overflow area,
+// so a platform that looks for a touch's target inside it reaches the
+// slop, and a press there presses the child.
+func TestOverflowAreasTakeHitSlop(t *testing.T) {
+	var pressed int
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		return View{Style: Style{Padding: All(40)}, Children: []Node{
+			View{TestID: "row", Style: Style{Height: Pt(28), Direction: Row}, Children: []Node{
+				View{TestID: "button", OnPress: func(PressEvent) { pressed++ }, HitSlop: Edges{Top: 8, Bottom: 8, Left: 4},
+					Style: Style{Width: Pt(60), Height: Pt(28)}},
+			}},
+		}}
+	})
+	b := h.commit()
+	row := h.find("row")
+	var area Bounds
+	for _, it := range b.Items {
+		if it.Kind == driver.ItemOverflow && it.ID == row.id {
+			area = it.Frame
+		}
+	}
+	if want := (Bounds{Origin: Point{X: -4, Y: -8}, Size: Size{Width: 124, Height: 44}}); area != want {
+		t.Fatalf("row's area = %+v, want %+v", area, want)
+	}
+	h.tree.PressAt(driver.Event{Page: Point{X: 60, Y: 34}})
+	if pressed != 1 {
+		t.Fatalf("a press in the hit slop above the row pressed %d times, want once", pressed)
+	}
+}
+
 func TestPointerEventsNoneLetsPressesThrough(t *testing.T) {
 	h := newHost(t, Size{Width: 100, Height: 100}, func(cx *Scope) Node {
 		return View{Children: []Node{

@@ -78,7 +78,7 @@ const ButtonHeight core.Points = 28
 
 // Render implements core.Node.
 func (b Button) Render(cx *core.Scope) core.Node {
-	style, focus, face := b.parts(cx)
+	style, focus, face, slop := b.parts(cx)
 	var press func(core.PressEvent)
 	if b.OnPress != nil {
 		press = func(core.PressEvent) {
@@ -100,7 +100,7 @@ func (b Button) Render(cx *core.Scope) core.Node {
 			return textValue(resting, restingFunc)
 		}
 	}
-	return base.Button{Ref: b.Ref, LabelledBy: b.LabelledBy, OnPress: press, Disabled: b.Disabled, Busy: b.Busy, AutoFocus: b.AutoFocus,
+	return base.Button{Ref: b.Ref, LabelledBy: b.LabelledBy, OnPress: press, Disabled: b.Disabled, Busy: b.Busy, AutoFocus: b.AutoFocus, HitSlop: slop,
 		Label: label, LabelFunc: labelFunc, TestID: b.TestID, Style: style, StyleFunc: focus, Children: []core.Node{face}}
 }
 
@@ -109,11 +109,11 @@ func (b Button) labelBinding() (string, func() string) {
 	return textBinding(b.Label, b.LabelFunc, b.Text, b.TextFunc)
 }
 
-// parts are the button's pressable style, its focus ring and its face,
-// which follows the pressable's hover and press: what a popup's trigger
-// takes from a Button.
-func (b Button) parts(cx *core.Scope) (core.Style, func() core.Style, core.Node) {
-	height := b.Size.heightFor(touchForm(cx))
+// parts are the button's pressable style, its focus ring, its face,
+// which follows the pressable's hover and press, and its hit slop for a
+// finger (touchSlop): what a popup's trigger takes from a Button.
+func (b Button) parts(cx *core.Scope) (core.Style, func() core.Style, core.Node, core.Edges) {
+	height := b.Size.Height()
 	colors := ColorsOf(cx)
 	fg := colors.Text
 	switch {
@@ -210,7 +210,15 @@ func (b Button) parts(cx *core.Scope) (core.Style, func() core.Style, core.Node)
 		}
 		return shape.Merge(s)
 	}
-	return style, func() core.Style { return core.Style{FocusVisible: FocusRing(cx, 2)} }, core.View{StyleFunc: face, Children: children}
+	// A finger reaches it past its look, unless the app sized it.
+	var slop core.Edges
+	if b.Style.Height == (core.Length{}) {
+		slop = touchSlop(cx, height)
+		if !hasText && b.Icon != nil {
+			slop = touchSlop(cx, cmp.Or(b.Side, height))
+		}
+	}
+	return style, func() core.Style { return core.Style{FocusVisible: FocusRing(cx, 2)} }, core.View{StyleFunc: face, Children: children}, slop
 }
 
 func (b Button) busyLabel() string {

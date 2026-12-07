@@ -84,7 +84,7 @@ func (d DatePicker) render(cx *core.Scope, compact bool) core.Node {
 		label = d.Placeholder
 	}
 	root, field := pickerStyle(d.Style)
-	b := base.DatePicker{Value: value, Range: d.Range, Open: open, Disabled: d.Disabled, Presentation: present, TimePrecision: d.TimePrecision, HourCycle: d.HourCycle,
+	b := base.DatePicker{Value: value, Range: d.Range, Open: open, Disabled: d.Disabled, Presentation: present, HitSlop: pickerSlop(cx, field), TimePrecision: d.TimePrecision, HourCycle: d.HourCycle,
 		DefaultTime: d.DefaultTime, Presets: d.Presets, Cleanable: d.Cleanable,
 		CalendarConfig: calendarConfig(cx, d.NumberOfMonths, d.FirstDayOfWeek, d.DisabledMatcher),
 		CalendarStyle:  calendarStyle(d.NumberOfMonths),

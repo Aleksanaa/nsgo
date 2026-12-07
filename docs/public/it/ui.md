@@ -18,7 +18,7 @@ func Root(cx *core.Scope) core.Node {
 }
 ```
 
-- `Touch` rende i pulsanti alti 40, 44 e 48 punti, i campi alti quanto un pulsante predefinito e le righe dei moduli almeno 48 punti. `ui.TouchAuto` lo applica sugli schermi touch, anche nel browser di un telefono.
+- `Touch` fa accettare a pulsanti, attivatori di menu e popover e campi dei selettori tocchi su 44 punti senza ingrandirli, e rende le righe dei moduli alte almeno 48 punti. `ui.TouchAuto` lo applica sugli schermi touch, anche nel browser di un telefono.
 - `Compact` apre dialoghi, menu e selettori come fogli dal basso. `ui.CompactAuto` lo applica finché la finestra è più stretta di 600 punti.
 - `System` mostra l'interruttore della piattaforma. `ui.SystemAuto` lo applica su macOS e iOS; `ui.SystemOn` aggiunge Android.
 - Ogni modo è spento finché non viene impostato; `ui.TouchOn` e `ui.CompactOn` lo applicano su ogni dispositivo. Un `SetAdapt` più interno vale per il proprio sottoalbero; per cambiare un modo, modifica `ui.AdaptOf(cx)`.

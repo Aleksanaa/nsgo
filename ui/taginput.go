@@ -118,13 +118,8 @@ func (in TagInput) Render(cx *core.Scope) core.Node {
 			focused.Set(false)
 			draft.Set(add(draft.GetUntracked()))
 		}}
-	least := ButtonHeight
-	if in.Style.Height == (core.Length{}) && in.Style.MaxHeight == (core.Length{}) {
-		// An Input's height, unless the app's style sets a smaller one.
-		least = fieldHeight(cx)
-	}
 	return core.View{TestID: in.TestID, Disabled: in.Disabled,
-		Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, AlignContent: core.AlignCenter, Gap: 4, MinHeight: core.Pt(least),
+		Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, AlignContent: core.AlignCenter, Gap: 4, MinHeight: core.Pt(ButtonHeight),
 			Padding: core.Symmetric(3, 4), CornerRadius: RadiusControl, BorderWidth: 1, Cursor: core.CursorText, Transition: quick},
 		StyleFunc: func() core.Style {
 			return core.Style{BorderColor: colors.FieldBorder(), Background: colors.Field(), Color: colors.Text(),

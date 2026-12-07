@@ -60,11 +60,12 @@ func TestMenuFace(t *testing.T) {
 	})
 }
 
-// TestSubmenuTextFunc follows its text while open without rendering the submenu again, so it stays open (#3362).
+// TestSubmenuTextFunc follows its text while open without rendering the submenu again, so it stays open (#3362). It is a popup's: a sheet's submenu takes its menu's place, the row with the text gone.
 func TestSubmenuTextFunc(t *testing.T) {
 	each(t, func(t *testing.T, e core.Environment) {
 		var mode *core.Signal[string]
 		app, _ := start(t, e, func(cx *core.Scope) core.Node {
+			SetAdapt(cx, Adapt{})
 			mode = core.NewSignal(cx, "Mode: plan")
 			return core.View{Style: core.Style{AlignItems: core.AlignStart}, Children: []core.Node{
 				Menu{TestID: "menu", Trigger: Button{Text: "Config"}, Children: []core.Node{

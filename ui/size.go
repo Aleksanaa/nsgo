@@ -2,7 +2,7 @@ package ui
 
 import "github.com/nsgo-dev/nsgo/core"
 
-// Size is a control's size. Its zero value is the standard size. The measures below are the default form's; a Button is taller in the touch form (SetAdapt).
+// Size is a control's size. Its zero value is the standard size.
 type Size uint8
 
 const (
@@ -25,16 +25,8 @@ func sized[T any](s Size, standard, small, large T) T {
 	return standard
 }
 
-// Height is the height of a control of the size in the default form, to line others up with it. In the touch form (SetAdapt) a Button is 44, 40 and 48 points tall instead.
+// Height is the height of a control of the size, to line others up with it, on every device: Adapt.Touch widens where it takes presses instead.
 func (s Size) Height() core.Points { return sized[core.Points](s, ButtonHeight, 24, 32) }
-
-// heightFor is a Button's height at the size, taller in the touch form, to meet the platforms' 44-point targets. The larger target belongs to ui: core and base keep one size on every device.
-func (s Size) heightFor(touch bool) core.Points {
-	if !touch {
-		return s.Height()
-	}
-	return sized[core.Points](s, 44, 40, 48)
-}
 
 // text is the type of a control of the size.
 func (s Size) text() core.Style {

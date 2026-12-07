@@ -128,7 +128,7 @@ func (s Select[T]) render(cx *core.Scope, compact bool) core.Node {
 	group, groupLook := listGroupStyle(cx)
 	popup, backdrop := pickerSurface(cx, present)
 	label, labelFunc := textBinding(s.Label, s.LabelFunc, s.Placeholder, s.PlaceholderFunc)
-	b := base.Select{Items: optionItemsFunc(options), Disabled: s.Disabled, Presentation: present, Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
+	b := base.Select{Items: optionItemsFunc(options), Disabled: s.Disabled, Presentation: present, HitSlop: pickerSlop(cx, field), Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
 		Value: func() *string {
 			if i := chosen.Get(); i >= 0 {
 				v := strconv.Itoa(i)

@@ -15,7 +15,7 @@ ui.Button{Text: "Cancel", Variant: ui.ButtonSecondary, OnPress: cancel}
 ## 변형과 크기
 
 - `Variant`: `ButtonPrimary`(기본), `ButtonSecondary`, `ButtonOutline`, `ButtonGhost`, `ButtonTinted`, `ButtonDanger`.
-- `Size`: `SizeDefault`, `SizeSmall`, `SizeLarge`. [`ui.SetAdapt`](../ui.md)의 터치 크기에서는 버튼이 더 높습니다.
+- `Size`: `SizeDefault`, `SizeSmall`, `SizeLarge`. 모든 기기에서 같습니다. [`ui.SetAdapt`](../ui.md)의 `Touch`는 버튼이 아니라 탭을 받는 영역을 넓힙니다.
 - `Icon`은 앞에 아이콘을 달고, `Flex`는 행의 너비를 나눕니다.
 
 ```go preview=button/variants

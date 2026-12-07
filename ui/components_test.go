@@ -37,15 +37,6 @@ func size(e core.Environment) nsgotest.Option {
 	return nsgotest.Size(1000, 760)
 }
 
-// fieldWant is a single-line field's height in e under start's automatic touch sizes:
-// a default Button's.
-func fieldWant(e core.Environment) core.Points {
-	if e.Idiom != core.IdiomDesktop && e.Idiom != core.IdiomTV {
-		return 44
-	}
-	return ButtonHeight
-}
-
 // start runs content under ui's theme and automatic touch sizes and
 // small window forms for e, as an app
 // sets them, with opts, and returns the colors it shows.

@@ -18,7 +18,7 @@ func Root(cx *core.Scope) core.Node {
 }
 ```
 
-- `Touch` düğmeleri 40, 44 ve 48 nokta, alanları varsayılan bir düğme kadar, form satırlarını en az 48 nokta yüksek yapar. `ui.TouchAuto` bunu dokunmatik ekranlarda, telefon tarayıcısında da uygular.
+- `Touch`, düğmelerin, menü ve açılır pencere tetikleyicilerinin ve seçici alanlarının büyümeden 44 noktalık alanda dokunuş almasını sağlar ve form satırlarını en az 48 nokta yapar. `ui.TouchAuto` bunu dokunmatik ekranlarda, telefon tarayıcısında da uygular.
 - `Compact` iletişim kutularını, menüleri ve seçicileri alttan sayfa olarak açar. `ui.CompactAuto` bunu pencere 600 noktadan dar olduğu sürece uygular.
 - `System` platformun kendi anahtarını gösterir. `ui.SystemAuto` bunu macOS ve iOS'ta uygular; `ui.SystemOn` Android'i de ekler.
 - Her yön ayarlanana kadar kapalıdır; `ui.TouchOn` ve `ui.CompactOn` onu her cihazda uygular. Daha derindeki bir `SetAdapt` kendi alt ağacında geçerlidir; tek bir yönü değiştirmek için `ui.AdaptOf(cx)` değerini değiştirin.
