@@ -653,10 +653,17 @@ func (w *window) setText(v *view, text string) {
 	w.updateHint(v)
 }
 
-// updateHint shows a text view's placeholder while its text is empty.
+// shouldShowHint reports whether a multiline text view's placeholder label
+// should be visible: only when a placeholder exists and both the committed
+// buffer text and any active IME preedit are empty.
+func shouldShowHint(placeholder, text string, preeditActive bool) bool {
+	return placeholder != "" && text == "" && !preeditActive
+}
+
+// updateHint shows a text view's placeholder while its text and IME preedit are empty.
 func (w *window) updateHint(v *view) {
 	if v.hint != 0 {
-		gtkWidgetSetVisible(v.hint, boolInt(v.input.Placeholder != "" && w.editorText(v) == ""))
+		gtkWidgetSetVisible(v.hint, boolInt(shouldShowHint(v.input.Placeholder, w.editorText(v), v.preedit.Active())))
 	}
 }
 
@@ -879,6 +886,7 @@ func (w *window) finishPreedit(v *view) {
 	if value, apply := v.fs.Compose(false, "", w.editorText(v)); apply {
 		w.setText(v, value)
 	}
+	w.updateHint(v)
 }
 
 // preeditCallback follows an input method's preedit: its end applies a
@@ -897,10 +905,12 @@ func preeditCallback(widget uintptr, preedit uintptr, data uintptr) {
 		if value, apply := v.fs.Compose(true, text, w.editorText(v)); apply {
 			w.setText(v, value)
 		}
+		w.updateHint(v)
 	case preeditEnd:
 		if value, apply := v.fs.Compose(false, "", w.editorText(v)); apply {
 			w.setText(v, value)
 		}
+		w.updateHint(v)
 	}
 }
 

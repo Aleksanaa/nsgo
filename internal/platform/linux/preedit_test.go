@@ -281,3 +281,21 @@ func TestBlurWithoutCompositionOnlyEmitsBlur(t *testing.T) {
 		t.Fatalf("events = %v, want %v", m.kinds(), want)
 	}
 }
+
+func TestMultilinePlaceholderHiddenDuringPreedit(t *testing.T) {
+	var p preeditState
+	if !shouldShowHint("Write a message...", "", p.Active()) {
+		t.Fatal("placeholder should be visible when buffer and preedit are empty")
+	}
+	p.Changed("nihao", true)
+	if shouldShowHint("Write a message...", "", p.Active()) {
+		t.Fatal("placeholder must be hidden while IME preedit is active")
+	}
+	p.Changed("", true)
+	if !shouldShowHint("Write a message...", "", p.Active()) {
+		t.Fatal("placeholder should reappear after IME preedit is cancelled with empty buffer")
+	}
+	if shouldShowHint("Write a message...", "你好", p.Active()) {
+		t.Fatal("placeholder must stay hidden when buffer has committed text")
+	}
+}
