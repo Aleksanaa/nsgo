@@ -54,7 +54,9 @@ type Audio struct {
 	unwatchEngine func()
 	// interruptions is the observer of AVAudioSessionInterruptionNotification, 0 until AVFoundation loaded.
 	interruptions objc.ID
-	closed        bool
+	// mono mixes sounds and players down to mono (main thread); engineMono tracks the main mixer's current output format (sound queue).
+	mono, engineMono bool
+	closed           bool
 }
 
 // decodedSound is a sound decoded into memory, its buffer and format retained.
@@ -68,6 +70,7 @@ type soundVoice struct {
 	// player, varispeed, mixer, mainBus, epoch, the engine's start it last played in, and played, the generation it last played, are the sound queue's, 0 until it attached them.
 	player, varispeed, mixer objc.ID
 	mainBus                  uint
+	busFormat                objc.ID // retained source format last connected on mixer -> mainMixerNode, on the sound queue
 	epoch, played            uint64
 	// format is the one it is connected with, or is to be once the queue gets to it, retained; the main thread's.
 	format objc.ID
@@ -75,7 +78,9 @@ type soundVoice struct {
 	sound, playback uint32
 	generation, seq uint64
 	started         time.Time
+	pan             float32
 	restricted      bool
+	paused          bool
 	drained         bool
 }
 
@@ -174,6 +179,10 @@ func (a *Audio) Handle(id uint32, r *driver.AudioRequest) {
 	if a.closed || r == nil {
 		return
 	}
+	if r.Command == driver.AudioSetMono {
+		a.setMono(r.Mono)
+		return
+	}
 	if !loadAudio() {
 		switch r.Command {
 		case driver.AudioLoad, driver.AudioOpen:
@@ -202,7 +211,7 @@ func (a *Audio) Handle(id uint32, r *driver.AudioRequest) {
 		a.load(id, *r)
 	case driver.AudioPlay:
 		a.play(id, r)
-	case driver.AudioPlaybackSet, driver.AudioPlaybackStop:
+	case driver.AudioPlaybackSet, driver.AudioPlaybackStop, driver.AudioPlaybackPause, driver.AudioPlaybackResume:
 		a.controlPlayback(id, r)
 	case driver.AudioStop:
 		a.stop(id)
@@ -551,6 +560,65 @@ func (a *Audio) audioEngine() objc.ID {
 	return a.engine
 }
 
+// connectVoiceToMain connects v.mixer to mainMixerNode on v.mainBus, using a 1-channel mono format at format's sample rate when a.engineMono is true so v.mixer sums stereo to mono and mainMixerNode distributes it equally to both output channels.
+func (a *Audio) connectVoiceToMain(engine objc.ID, v *soundVoice, format objc.ID) {
+	if engine == 0 || v.mixer == 0 || format == 0 {
+		return
+	}
+	main := engine.Send(sel("mainMixerNode"))
+	connectFmt := format
+	var monoFmt objc.ID
+	if a.engineMono && objc.Send[uint32](format, sel("channelCount")) != 1 {
+		rate := objc.Send[float64](format, sel("sampleRate"))
+		if rate <= 0 {
+			rate = 48000
+		}
+		monoFmt = objc.ID(Class("AVAudioFormat")).Send(sel("alloc")).Send(sel("initStandardFormatWithSampleRate:channels:"), rate, uint32(1))
+		if monoFmt != 0 {
+			connectFmt = monoFmt
+			defer monoFmt.Send(sel("release"))
+		}
+	}
+	engine.Send(sel("connect:to:fromBus:toBus:format:"), v.mixer, main, uint(0), v.mainBus, connectFmt)
+}
+
+// setMono switches mono output on or off without opening the audio engine if none is open.
+func (a *Audio) setMono(on bool) {
+	if a.mono == on {
+		return
+	}
+	a.mono = on
+	type voiceUpdate struct {
+		v   *soundVoice
+		gen uint64
+		pan float32
+	}
+	var updates []voiceUpdate
+	for _, v := range a.voices {
+		pan := v.pan
+		if on {
+			pan = 0
+		}
+		updates = append(updates, voiceUpdate{v: v, gen: v.generation, pan: pan})
+	}
+	a.queue.push(func() {
+		a.engineMono = on
+		for _, u := range updates {
+			if u.v.mixer != 0 && u.v.busFormat != 0 {
+				a.connectVoiceToMain(a.engine, u.v, u.v.busFormat)
+			}
+			if u.v.played == u.gen && u.v.mixer != 0 {
+				u.v.mixer.Send(sel("setPan:"), u.pan)
+			}
+		}
+	})
+	for _, p := range a.players {
+		if p.loaded {
+			p.applyMono()
+		}
+	}
+}
+
 // startEngine starts the graph if needed, including after a system stop, on the sound queue: the playbacks it started before then end, as their nodes no longer play.
 func (a *Audio) startEngine() objc.ID {
 	if a.audioEngine() == 0 {
@@ -617,7 +685,7 @@ func (a *Audio) readyVoice(engine objc.ID, v *soundVoice, format objc.ID, connec
 		v.mainBus = objc.Send[uint](engine.Send(sel("mainMixerNode")), sel("nextAvailableInputBus"))
 	}
 	if connect || v.player == 0 {
-		return v.connectSource(engine, format)
+		return a.connectSource(engine, v, format)
 	}
 	if drained && (scheduled || v.epoch != a.epoch) {
 		v.player.Send(sel("stop"))
@@ -626,7 +694,7 @@ func (a *Audio) readyVoice(engine objc.ID, v *soundVoice, format objc.ID, connec
 }
 
 // connectSource connects new nodes upstream of the voice mixer, on the sound queue. A varispeed node keeps its input format, and removing a mixer from a running AVAudioEngine can break the graph.
-func (v *soundVoice) connectSource(engine, format objc.ID) bool {
+func (a *Audio) connectSource(engine objc.ID, v *soundVoice, format objc.ID) bool {
 	if v.player != 0 {
 		v.dropSource(engine)
 	}
@@ -637,14 +705,17 @@ func (v *soundVoice) connectSource(engine, format objc.ID) bool {
 		varispeed.Send(sel("release"))
 		return false
 	}
-	main := engine.Send(sel("mainMixerNode"))
 	engine.Send(sel("attachNode:"), player)
 	engine.Send(sel("attachNode:"), varispeed)
 	engine.Send(sel("connect:to:format:"), player, varispeed, format)
 	engine.Send(sel("connect:to:format:"), varispeed, v.mixer, format)
-	// Keep the existing main mixer bus and send it the source format so the
+	if v.busFormat != 0 {
+		v.busFormat.Send(sel("release"))
+	}
+	v.busFormat = format.Send(sel("retain"))
+	// Keep the existing main mixer bus and send it the source format (or mono when mono output is on) so the
 	// main mixer can adapt that audio to the current output device.
-	engine.Send(sel("connect:to:fromBus:toBus:format:"), v.mixer, main, uint(0), v.mainBus, format)
+	a.connectVoiceToMain(engine, v, format)
 	v.player, v.varispeed = player, varispeed
 	return true
 }
@@ -670,12 +741,18 @@ func (v *soundVoice) drop(engine objc.ID) {
 		v.mixer.Send(sel("release"))
 		v.mixer = 0
 	}
+	if v.busFormat != 0 {
+		v.busFormat.Send(sel("release"))
+		v.busFormat = 0
+	}
 }
 
-// voiceFor takes a free voice of the sound's format or makes one up to limit, on the main thread, which the sound queue then attaches. Past limit playing voices, or past MaxSoundVoices restricted ones for a restricted playback, it takes the oldest of those, ending its playback; otherwise it reuses a free voice of another format, to be connected to the sound's.
+// voiceFor takes a free voice of the sound's format or makes one up to limit, on the main thread, which the sound queue then attaches. Past limit playing voices, or past MaxSoundVoices restricted ones for a restricted playback, it takes the oldest playing voice (or oldest paused voice when all eligible voices are paused), ending its playback; otherwise it reuses a free voice of another format, to be connected to the sound's.
 func (a *Audio) voiceFor(s *decodedSound, limit int, restricted bool) *soundVoice {
 	same := func(v *soundVoice) bool { return v.format != 0 && objc.Send[bool](v.format, sel("isEqual:"), s.format) }
-	var free, matching, oldest, oldestRestricted *soundVoice
+	var free, matching *soundVoice
+	var oldestPlaying, oldestPaused *soundVoice
+	var oldestRestrictedPlaying, oldestRestrictedPaused *soundVoice
 	active, restrictedActive := 0, 0
 	for _, v := range a.voices {
 		if v.sound == 0 {
@@ -686,23 +763,33 @@ func (a *Audio) voiceFor(s *decodedSound, limit int, restricted bool) *soundVoic
 			continue
 		}
 		active++
-		if oldest == nil || v.started.Before(oldest.started) {
-			oldest = v
+		if v.paused {
+			if oldestPaused == nil || v.started.Before(oldestPaused.started) {
+				oldestPaused = v
+			}
+		} else if oldestPlaying == nil || v.started.Before(oldestPlaying.started) {
+			oldestPlaying = v
 		}
 		if v.restricted {
 			restrictedActive++
-			if oldestRestricted == nil || v.started.Before(oldestRestricted.started) {
-				oldestRestricted = v
+			if v.paused {
+				if oldestRestrictedPaused == nil || v.started.Before(oldestRestrictedPaused.started) {
+					oldestRestrictedPaused = v
+				}
+			} else if oldestRestrictedPlaying == nil || v.started.Before(oldestRestrictedPlaying.started) {
+				oldestRestrictedPlaying = v
 			}
 		}
 	}
 	switch {
 	case restricted && restrictedActive >= driver.MaxSoundVoices:
-		a.finishVoice(oldestRestricted, false)
-		return oldestRestricted
+		victim := cmp.Or(oldestRestrictedPlaying, oldestRestrictedPaused)
+		a.finishVoice(victim, false)
+		return victim
 	case active >= limit:
-		a.finishVoice(oldest, false)
-		return oldest
+		victim := cmp.Or(oldestPlaying, oldestPaused)
+		a.finishVoice(victim, false)
+		return victim
 	case matching != nil:
 		return matching
 	case len(a.voices) < limit:
@@ -729,7 +816,7 @@ func (a *Audio) play(id uint32, r *driver.AudioRequest) {
 	a.plays++
 	v.generation++
 	gen, seq, drained := v.generation, a.plays, v.drained
-	v.sound, v.playback, v.started, v.restricted, v.seq, v.drained = id, r.Playback, time.Now(), r.Restricted, seq, false
+	v.sound, v.playback, v.started, v.pan, v.restricted, v.paused, v.seq, v.drained = id, r.Playback, time.Now(), r.Pan, r.Restricted, false, seq, false
 	connect := v.format == 0 || !objc.Send[bool](v.format, sel("isEqual:"), s.format)
 	if connect {
 		v.format.Send(sel("release"))
@@ -737,6 +824,9 @@ func (a *Audio) play(id uint32, r *driver.AudioRequest) {
 	}
 	buffer, format := s.buffer, s.format
 	rate, volume, pan, loop, startAt := r.Rate, r.Volume, r.Pan, r.Loop, r.StartAt
+	if a.mono {
+		pan = 0
+	}
 	failed := func() {
 		OnMain(func() {
 			if !a.closed && v.generation == gen && v.sound != 0 {
@@ -786,20 +876,51 @@ func (a *Audio) controlPlayback(id uint32, r *driver.AudioRequest) {
 	}
 	for _, v := range a.voices {
 		if v.sound == id && v.playback == r.Playback {
-			if r.Command == driver.AudioPlaybackStop {
+			switch r.Command {
+			case driver.AudioPlaybackStop:
 				a.finishVoice(v, false)
-				return
-			}
-			gen, rate, volume, pan := v.generation, r.Rate, r.Volume, r.Pan
-			a.queue.push(func() {
-				// A play that failed left its settings unset.
-				if v.played != gen {
+			case driver.AudioPlaybackPause:
+				if v.paused {
 					return
 				}
-				v.varispeed.Send(sel("setRate:"), rate)
-				v.mixer.Send(sel("setOutputVolume:"), volume)
-				v.mixer.Send(sel("setPan:"), pan)
-			})
+				v.paused = true
+				gen := v.generation
+				a.queue.push(func() {
+					if v.played != gen || v.player == 0 {
+						return
+					}
+					v.player.Send(sel("pause"))
+				})
+			case driver.AudioPlaybackResume:
+				if !v.paused {
+					return
+				}
+				v.paused = false
+				gen := v.generation
+				a.queue.push(func() {
+					if v.played != gen || v.player == 0 {
+						return
+					}
+					if a.engine != 0 && objc.Send[bool](a.engine, sel("isRunning")) {
+						v.player.Send(sel("play"))
+					}
+				})
+			default:
+				v.pan = r.Pan
+				gen, rate, volume, pan := v.generation, r.Rate, r.Volume, r.Pan
+				if a.mono {
+					pan = 0
+				}
+				a.queue.push(func() {
+					// A play that failed left its settings unset.
+					if v.played != gen {
+						return
+					}
+					v.varispeed.Send(sel("setRate:"), rate)
+					v.mixer.Send(sel("setOutputVolume:"), volume)
+					v.mixer.Send(sel("setPan:"), pan)
+				})
+			}
 			return
 		}
 	}
@@ -815,6 +936,7 @@ func (a *Audio) playbackEnded(sound, playback uint32) {
 func (a *Audio) finishVoice(v *soundVoice, played bool) {
 	sound, playback := v.sound, v.playback
 	v.sound, v.playback = 0, 0
+	v.paused = false
 	v.drained = played
 	if !played {
 		a.queue.push(func() {
@@ -1239,6 +1361,9 @@ func (p *audioPlayer) check() {
 		}
 		p.loaded = true
 		d := p.duration()
+		if p.audio.mono {
+			p.applyMono()
+		}
 		p.prepareNativeLoop()
 		if p.position > 0 {
 			if d > 0 {

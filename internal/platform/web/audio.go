@@ -20,13 +20,13 @@ import (
 
 // webAudio owns one engine's decoded sounds, voices and streamed players. The browser decodes sounds on its audio threads. An offline context can decode before a gesture and never opens the output.
 type webAudio struct {
-	doc             js.Value
-	dispatch        func(driver.Event)
-	activated       bool
-	output, decoder js.Value
-	sounds          map[uint32]*webSound
-	voices          []*webSoundVoice
-	players         map[uint32]*webAudioPlayer
+	doc                     js.Value
+	dispatch                func(driver.Event)
+	activated, mono         bool
+	output, master, decoder js.Value
+	sounds                  map[uint32]*webSound
+	voices                  []*webSoundVoice
+	players                 map[uint32]*webAudioPlayer
 	// clockGo and clockAt anchor the output context's currentTime to the Go clock, so that voices scheduled in different turns keep their spacing, which currentTime alone quantizes to its render callbacks.
 	clockGo time.Time
 	clockAt float64
@@ -38,9 +38,14 @@ type webSound struct {
 }
 
 type webSoundVoice struct {
-	sound, playback      uint32
-	source, gain, panner js.Value
-	ended                js.Func
+	sound, playback              uint32
+	buffer, source, gain, panner js.Value
+	ended                        js.Func
+	volume, rate, pan            float32
+	loop                         bool
+	startedAt, offset            float64
+	pendingDelay                 float64
+	paused                       bool
 	// restricted marks a playback of a scope held to core.Access, which counts against driver.MaxSoundVoices among the restricted voices whatever the engine's limit.
 	restricted bool
 }
@@ -86,11 +91,13 @@ func (a *webAudio) fail(id uint32, code, message string) {
 
 func (a *webAudio) handle(id uint32, r *driver.AudioRequest) {
 	switch r.Command {
+	case driver.AudioSetMono:
+		a.setMono(r.Mono)
 	case driver.AudioLoad:
 		a.load(id, r.Source, r.MaxBytes, r.MaxDecodedBytes, r.MaxDuration)
 	case driver.AudioPlay:
 		a.play(id, r)
-	case driver.AudioPlaybackSet, driver.AudioPlaybackStop:
+	case driver.AudioPlaybackSet, driver.AudioPlaybackStop, driver.AudioPlaybackPause, driver.AudioPlaybackResume:
 		a.controlPlayback(id, r)
 	case driver.AudioReadLatency:
 		a.report(id, driver.AudioEvent{Phase: driver.AudioLatency, Latency: a.outputLatency()})
@@ -328,7 +335,54 @@ func audioBytes(data []byte) js.Value {
 	return bytes
 }
 
-// play starts a playback of sound id. At the request's playback limit the oldest voice stops; a restricted playback past driver.MaxSoundVoices restricted voices stops the oldest of those.
+// destination returns the output's master gain node, which mixes stereo down to mono when a.mono is true.
+func (a *webAudio) destination() js.Value {
+	if !a.master.Truthy() {
+		a.master = a.output.Call("createGain")
+		a.applyMonoMaster()
+		a.master.Call("connect", a.output.Get("destination"))
+	}
+	return a.master
+}
+
+func (a *webAudio) applyMonoMaster() {
+	if !a.master.Truthy() {
+		return
+	}
+	if a.mono {
+		a.master.Set("channelCount", 1)
+		a.master.Set("channelCountMode", "explicit")
+		a.master.Set("channelInterpretation", "speakers")
+	} else {
+		a.master.Set("channelCount", 2)
+		a.master.Set("channelCountMode", "max")
+		a.master.Set("channelInterpretation", "speakers")
+	}
+}
+
+func (a *webAudio) setMono(on bool) {
+	if a.mono == on {
+		return
+	}
+	a.mono = on
+	a.applyMonoMaster()
+	for _, voice := range a.voices {
+		if voice.panner.Truthy() {
+			pan := voice.pan
+			if on {
+				pan = 0
+			}
+			voice.panner.Get("pan").Set("value", pan)
+		}
+	}
+	if on {
+		for _, p := range a.players {
+			p.attachMonoElement()
+		}
+	}
+}
+
+// play starts a playback of sound id. At the request's playback limit the oldest playing voice stops (or oldest paused voice if all eligible voices are paused); a restricted playback past driver.MaxSoundVoices restricted voices stops the oldest eligible restricted one.
 func (a *webAudio) play(id uint32, r *driver.AudioRequest) {
 	sound := a.sounds[id]
 	if sound == nil || !sound.buffer.Truthy() || !a.activated {
@@ -341,22 +395,31 @@ func (a *webAudio) play(id uint32, r *driver.AudioRequest) {
 		return
 	}
 	if r.Restricted {
-		oldest, n := -1, 0
+		oldestPlaying, oldestPaused, n := -1, -1, 0
 		for i, v := range a.voices {
 			if v.restricted {
-				if n == 0 {
-					oldest = i
+				if v.paused {
+					if oldestPaused < 0 {
+						oldestPaused = i
+					}
+				} else if oldestPlaying < 0 {
+					oldestPlaying = i
 				}
 				n++
 			}
 		}
 		if n >= driver.MaxSoundVoices {
-			a.endVoice(a.voices[oldest], true)
+			evict := oldestPlaying
+			if evict < 0 {
+				evict = oldestPaused
+			}
+			a.endVoice(a.voices[evict], true)
 		}
 	}
-	// A limit lowered while voices play stops the oldest until the new playback fits.
+	// A limit lowered while voices play stops the oldest playing voice (or oldest paused voice if all are paused) until the new playback fits.
 	for len(a.voices) >= max(1, cmp.Or(r.MaxPlaybacks, driver.MaxSoundVoices)) {
-		a.endVoice(a.voices[0], true)
+		evict := max(slices.IndexFunc(a.voices, func(v *webSoundVoice) bool { return !v.paused }), 0)
+		a.endVoice(a.voices[evict], true)
 	}
 	source, gain := a.output.Call("createBufferSource"), a.output.Call("createGain")
 	source.Set("buffer", sound.buffer)
@@ -365,15 +428,23 @@ func (a *webAudio) play(id uint32, r *driver.AudioRequest) {
 	source.Get("playbackRate").Set("value", r.Rate)
 	gain.Get("gain").Set("value", r.Volume)
 	source.Call("connect", gain)
-	voice := &webSoundVoice{sound: id, playback: r.Playback, source: source, gain: gain, restricted: r.Restricted}
-	// A centered voice skips the panner; browsers without StereoPannerNode play every voice centered.
+	voice := &webSoundVoice{
+		sound: id, playback: r.Playback, buffer: sound.buffer, source: source, gain: gain,
+		volume: r.Volume, rate: r.Rate, pan: r.Pan, loop: r.Loop, restricted: r.Restricted,
+	}
+	dest := a.destination()
+	// Browsers without StereoPannerNode play every voice centered.
 	if a.output.Get("createStereoPanner").Type() == js.TypeFunction {
 		voice.panner = a.output.Call("createStereoPanner")
-		voice.panner.Get("pan").Set("value", r.Pan)
+		pan := r.Pan
+		if a.mono {
+			pan = 0
+		}
+		voice.panner.Get("pan").Set("value", pan)
 		gain.Call("connect", voice.panner)
-		voice.panner.Call("connect", a.output.Get("destination"))
+		voice.panner.Call("connect", dest)
 	} else {
-		gain.Call("connect", a.output.Get("destination"))
+		gain.Call("connect", dest)
 	}
 	voice.ended = js.FuncOf(func(js.Value, []js.Value) any {
 		a.endVoice(voice, false)
@@ -381,9 +452,13 @@ func (a *webAudio) play(id uint32, r *driver.AudioRequest) {
 	})
 	source.Set("onended", voice.ended)
 	a.voices = append(a.voices, voice)
+	now := a.output.Get("currentTime").Float()
 	if !r.StartAt.IsZero() && time.Until(r.StartAt) > 0 {
-		source.Call("start", a.contextTime(r.StartAt))
+		when := a.contextTime(r.StartAt)
+		voice.startedAt = when
+		source.Call("start", when)
 	} else {
+		voice.startedAt = now
 		source.Call("start")
 	}
 }
@@ -416,19 +491,117 @@ func (a *webAudio) outputLatency() time.Duration {
 	return time.Duration(seconds * float64(time.Second))
 }
 
+func (v *webSoundVoice) position(now float64) float64 {
+	if v.paused || now <= v.startedAt {
+		return v.offset
+	}
+	pos := v.offset + (now-v.startedAt)*float64(v.rate)
+	dur := v.buffer.Get("duration").Float()
+	if v.loop && dur > 0 {
+		return math.Mod(pos, dur)
+	}
+	if dur > 0 && pos > dur {
+		return dur
+	}
+	return pos
+}
+
+func (a *webAudio) pauseVoice(voice *webSoundVoice) {
+	if voice.paused || !a.output.Truthy() {
+		return
+	}
+	now := a.output.Get("currentTime").Float()
+	if now < voice.startedAt {
+		voice.pendingDelay = voice.startedAt - now
+	} else {
+		voice.pendingDelay = 0
+		voice.offset = voice.position(now)
+	}
+	dur := voice.buffer.Get("duration").Float()
+	if !voice.loop && dur > 0 && voice.offset >= dur {
+		a.endVoice(voice, true)
+		return
+	}
+	if voice.source.Truthy() {
+		voice.source.Set("onended", js.Null())
+		if voice.ended.Truthy() {
+			voice.ended.Release()
+			voice.ended = js.Func{}
+		}
+		func() {
+			defer func() { _ = recover() }()
+			voice.source.Call("stop")
+		}()
+		voice.source.Call("disconnect")
+		voice.source = js.Undefined()
+	}
+	voice.paused = true
+}
+
+func (a *webAudio) resumeVoice(voice *webSoundVoice) {
+	if !voice.paused {
+		return
+	}
+	a.resumeOutput()
+	if !a.output.Truthy() {
+		a.endVoice(voice, false)
+		return
+	}
+	source := a.output.Call("createBufferSource")
+	source.Set("buffer", voice.buffer)
+	source.Set("loop", voice.loop)
+	source.Get("playbackRate").Set("value", voice.rate)
+	source.Call("connect", voice.gain)
+	voice.source = source
+	voice.paused = false
+	voice.ended = js.FuncOf(func(js.Value, []js.Value) any {
+		a.endVoice(voice, false)
+		return nil
+	})
+	source.Set("onended", voice.ended)
+	now := a.output.Get("currentTime").Float()
+	when := now + voice.pendingDelay
+	voice.startedAt = when
+	voice.pendingDelay = 0
+	if when > now {
+		source.Call("start", when, voice.offset)
+	} else {
+		source.Call("start", 0, voice.offset)
+	}
+}
+
 func (a *webAudio) controlPlayback(id uint32, r *driver.AudioRequest) {
 	if r.Playback == 0 {
 		return
 	}
 	for _, voice := range a.voices {
 		if voice.sound == id && voice.playback == r.Playback {
-			if r.Command == driver.AudioPlaybackStop {
+			switch r.Command {
+			case driver.AudioPlaybackStop:
 				a.endVoice(voice, true)
-			} else {
+			case driver.AudioPlaybackPause:
+				a.pauseVoice(voice)
+			case driver.AudioPlaybackResume:
+				a.resumeVoice(voice)
+			default:
+				if !voice.paused && a.output.Truthy() {
+					now := a.output.Get("currentTime").Float()
+					if now > voice.startedAt {
+						voice.offset = voice.position(now)
+						voice.startedAt = now
+					}
+				}
+				voice.volume, voice.rate, voice.pan = r.Volume, r.Rate, r.Pan
 				voice.gain.Get("gain").Set("value", r.Volume)
-				voice.source.Get("playbackRate").Set("value", r.Rate)
+				if voice.source.Truthy() {
+					voice.source.Get("playbackRate").Set("value", r.Rate)
+				}
 				if voice.panner.Truthy() {
-					voice.panner.Get("pan").Set("value", r.Pan)
+					pan := r.Pan
+					if a.mono {
+						pan = 0
+					}
+					voice.panner.Get("pan").Set("value", pan)
 				}
 			}
 			return
@@ -448,12 +621,21 @@ func (a *webAudio) endVoice(voice *webSoundVoice, stop bool) {
 		return
 	}
 	a.voices = slices.Delete(a.voices, i, i+1)
-	voice.source.Set("onended", js.Null())
-	voice.ended.Release()
-	if stop {
-		voice.source.Call("stop")
+	if voice.source.Truthy() {
+		voice.source.Set("onended", js.Null())
+		if stop {
+			func() {
+				defer func() { _ = recover() }()
+				voice.source.Call("stop")
+			}()
+		}
+		voice.source.Call("disconnect")
+		voice.source = js.Undefined()
 	}
-	voice.source.Call("disconnect")
+	if voice.ended.Truthy() {
+		voice.ended.Release()
+		voice.ended = js.Func{}
+	}
 	voice.gain.Call("disconnect")
 	if voice.panner.Truthy() {
 		voice.panner.Call("disconnect")
@@ -491,9 +673,12 @@ func (a *webAudio) close() {
 	for id := range a.sounds {
 		a.unload(id)
 	}
+	if a.master.Truthy() {
+		a.master.Call("disconnect")
+	}
 	if a.output.Truthy() {
 		a.output.Call("close").Call("catch", ignore)
 	}
-	a.output, a.decoder = js.Undefined(), js.Undefined()
+	a.output, a.master, a.decoder = js.Undefined(), js.Undefined(), js.Undefined()
 	a.clockGo = time.Time{}
 }

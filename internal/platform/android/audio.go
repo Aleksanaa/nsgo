@@ -42,7 +42,9 @@ func writeAudio(w *writer, id uint32, r *driver.AudioRequest) {
 		w.float(left)
 		w.float(right)
 		w.float(r.Rate)
-	case driver.AudioPlaybackStop:
+	case driver.AudioPlaybackStop, driver.AudioPlaybackPause, driver.AudioPlaybackResume:
+	case driver.AudioSetMono:
+		w.flags(r.Mono)
 	case driver.AudioOpen:
 		writeAudioSource(w, r.Source)
 		w.float(r.Volume)

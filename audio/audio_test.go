@@ -435,3 +435,133 @@ func TestLoopsKeepPlaybackControls(t *testing.T) {
 		t.Fatalf("muted looping player = %+v, want it at %s", m, repeated)
 	}
 }
+
+func TestSoundPlaybackPauseResumeEvictionAndMono(t *testing.T) {
+	const uri = "asset:jingle.wav"
+	var sound *audio.Sound
+	var tracked *core.Signal[*audio.Playback]
+	var appScope *core.Scope
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		appScope = cx
+		tracked = core.NewSignal[*audio.Playback](cx, nil)
+		audio.LoadSound(cx, audio.Source{URI: uri}, func(s *audio.Sound, err error) {
+			if err != nil {
+				t.Error(err)
+			}
+			sound = s
+		})
+		return core.Text{TestID: "state", ContentFunc: func() string {
+			p := tracked.Get()
+			switch {
+			case p.Ended():
+				return "Ended"
+			case p.Paused():
+				return "Paused"
+			default:
+				return "Playing"
+			}
+		}}
+	}, playsAudio, func(a *nsgotest.App) {
+		a.AudioDurations = map[string]time.Duration{uri: 3 * time.Second}
+	})
+
+	// Nil playback is safely ended and never paused.
+	var nilPlay *audio.Playback
+	if !nilPlay.Ended() || nilPlay.Paused() {
+		t.Fatal("nil playback must be ended and not paused")
+	}
+	nilPlay.Pause()
+	nilPlay.Resume()
+
+	// Pause a 3-second sound at 1s, wait 5s, resume, and verify it plays the remaining 2s.
+	p := sound.Play(audio.Voice{Pan: -1})
+	tracked.Set(p)
+	app.Settle()
+	if p.Ended() || p.Paused() || app.Find("id:state").Text != "Playing" {
+		t.Fatalf("initial state: ended=%v paused=%v text=%q", p.Ended(), p.Paused(), app.Find("id:state").Text)
+	}
+	app.Advance(time.Second)
+	p.Pause()
+	p.Pause() // idempotent
+	app.Settle()
+	if p.Ended() || !p.Paused() || !app.Sounds[0].Playbacks[0].Paused || app.Find("id:state").Text != "Paused" {
+		t.Fatalf("after pause: ended=%v paused=%v model=%+v text=%q", p.Ended(), p.Paused(), app.Sounds[0].Playbacks[0], app.Find("id:state").Text)
+	}
+	// Updating settings while paused preserves the paused state.
+	p.SetVolume(0.5)
+	p.SetPan(0.5)
+	app.Settle()
+	if !p.Paused() || app.Sounds[0].Playbacks[0].Volume != 0.5 || app.Sounds[0].Playbacks[0].Pan != 0.5 {
+		t.Fatalf("settings while paused: paused=%v model=%+v", p.Paused(), app.Sounds[0].Playbacks[0])
+	}
+	// Advancing 5s while paused must not end the 3s playback.
+	app.Advance(5 * time.Second)
+	if p.Ended() || !p.Paused() {
+		t.Fatalf("after 5s paused: ended=%v paused=%v", p.Ended(), p.Paused())
+	}
+	p.Resume()
+	p.Resume() // idempotent
+	app.Settle()
+	if p.Ended() || p.Paused() || app.Sounds[0].Playbacks[0].Paused || app.Find("id:state").Text != "Playing" {
+		t.Fatalf("after resume: ended=%v paused=%v text=%q", p.Ended(), p.Paused(), app.Find("id:state").Text)
+	}
+	app.Advance(1900 * time.Millisecond)
+	if p.Ended() {
+		t.Fatal("resumed playback ended before its remaining 2s")
+	}
+	app.Advance(200 * time.Millisecond)
+	if !p.Ended() || p.Paused() || app.Find("id:state").Text != "Ended" {
+		t.Fatalf("after remaining 2s: ended=%v paused=%v text=%q", p.Ended(), p.Paused(), app.Find("id:state").Text)
+	}
+
+	// Stop on a paused playback ends it and clears Paused.
+	p2 := sound.Play(audio.Voice{})
+	app.Settle()
+	p2.Pause()
+	app.Settle()
+	p2.Stop()
+	app.Settle()
+	if !p2.Ended() || p2.Paused() {
+		t.Fatalf("stopped paused playback: ended=%v paused=%v", p2.Ended(), p2.Paused())
+	}
+
+	// Voice limit evicts the oldest playing playback before a paused one.
+	plays := make([]*audio.Playback, 33)
+	plays[0] = sound.Play(audio.Voice{})
+	plays[0].Pause()
+	for i := 1; i < 32; i++ {
+		plays[i] = sound.Play(audio.Voice{})
+	}
+	plays[32] = sound.Play(audio.Voice{})
+	app.Settle()
+	if plays[0].Ended() || !plays[0].Paused() {
+		t.Fatalf("paused voice 0 was evicted before playing voice 1: ended=%v paused=%v", plays[0].Ended(), plays[0].Paused())
+	}
+	if !plays[1].Ended() {
+		t.Fatal("oldest playing voice 1 was not evicted at the voice limit")
+	}
+	// When every voice at the limit is paused, the oldest paused voice is evicted.
+	for i := 2; i < 33; i++ {
+		plays[i].Pause()
+	}
+	extra := sound.Play(audio.Voice{})
+	app.Settle()
+	if !plays[0].Ended() || plays[0].Paused() || extra.Ended() {
+		t.Fatalf("all-paused eviction: oldest ended=%v paused=%v extra ended=%v", plays[0].Ended(), plays[0].Paused(), extra.Ended())
+	}
+
+	// Mono output flag toggles cleanly on the app model.
+	if app.AudioMono {
+		t.Fatal("AudioMono should default to false")
+	}
+	audio.SetMonoOutput(appScope, true)
+	app.Settle()
+	if !app.AudioMono {
+		t.Fatal("SetMonoOutput(true) did not reach the backend")
+	}
+	audio.SetMonoOutput(appScope, false)
+	app.Settle()
+	if app.AudioMono {
+		t.Fatal("SetMonoOutput(false) did not reach the backend")
+	}
+}

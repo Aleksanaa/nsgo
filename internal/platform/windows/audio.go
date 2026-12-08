@@ -40,6 +40,7 @@ type windowAudio struct {
 	output          *soundOutput
 	voiceTimer      *time.Timer
 	voiceGeneration uint64
+	mono            bool
 }
 
 func (w *window) audioCommand(id uint32, r *driver.AudioRequest) {
@@ -51,11 +52,13 @@ func (w *window) audioCommand(id uint32, r *driver.AudioRequest) {
 	}
 	a := w.audio
 	switch r.Command {
+	case driver.AudioSetMono:
+		a.setMono(r.Mono)
 	case driver.AudioLoad:
 		a.load(id, r.Source, r.MaxBytes, r.MaxDecodedBytes, r.MaxDuration)
 	case driver.AudioPlay:
 		a.play(id, r)
-	case driver.AudioPlaybackSet, driver.AudioPlaybackStop:
+	case driver.AudioPlaybackSet, driver.AudioPlaybackStop, driver.AudioPlaybackPause, driver.AudioPlaybackResume:
 		a.controlPlayback(id, r)
 	case driver.AudioReadLatency:
 		a.report(id, driver.AudioEvent{Phase: driver.AudioLatency})

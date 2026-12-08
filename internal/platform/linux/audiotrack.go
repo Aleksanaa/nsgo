@@ -345,10 +345,7 @@ func (p *linuxPlayer) startTrack() {
 	p.stopTrack()
 	a := p.audio
 	a.checkOutput()
-	if a.mixer == nil {
-		a.mixer = newSoundMixer(a.playbackEnded)
-	}
-	if a.mixer == nil {
+	if a.openMixer() == nil {
 		p.fail(driver.AudioUnavailable, "GStreamer has no audio output")
 		return
 	}

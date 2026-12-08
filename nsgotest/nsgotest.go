@@ -494,10 +494,12 @@ type App struct {
 	AudioDurations map[string]time.Duration
 	// AudioOutputLatency is the test output's latency, zero when unknown.
 	AudioOutputLatency time.Duration
-	RefusePlayback     bool
-	Sounds             []*Sound
-	audioPlaybacks     []*AudioPlayback
-	Players            []*AudioPlayer
+	// AudioMono records whether audio.SetMonoOutput is currently enabled.
+	AudioMono      bool
+	RefusePlayback bool
+	Sounds         []*Sound
+	audioPlaybacks []*AudioPlayback
+	Players        []*AudioPlayer
 	// OnAlert answers each alert the app shows with the index of the
 	// button the user presses, or -1 to dismiss it, once the step that
 	// showed it ends. Without it Alerts lists them and Answer answers

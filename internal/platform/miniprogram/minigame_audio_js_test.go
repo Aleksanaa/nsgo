@@ -594,3 +594,34 @@ return { decodeAudioData: (ab, ok, fail) => new Promise((resolve, reject) => lat
 		t.Fatalf("console.error was called: %v", logged.Call("join", " | ").String())
 	}
 }
+
+func TestMiniGamePlaybackPauseResumeAndMono(t *testing.T) {
+	h := newAudioHarness(t)
+	h.do(1, loadData(make([]byte, 30))) // 3.0s
+	h.wait(1, driver.AudioLoaded)
+	ctx := h.api.Get("contexts").Index(0)
+	ctx.Set("currentTime", 10.0)
+
+	h.do(0, driver.AudioRequest{Command: driver.AudioSetMono, Mono: true})
+	h.do(1, driver.AudioRequest{Command: driver.AudioPlay, Playback: 1, Volume: 1, Rate: 1, Pan: -1})
+	if !h.a.master.Truthy() || h.a.master.Get("channelCount").Int() != 1 || h.a.master.Get("channelCountMode").String() != "explicit" {
+		t.Fatal("mono master gain not configured on mini game")
+	}
+
+	// Pause at t=11.0 (1.0s played), resume at t=16.0 (5.0s later) -> restarts at offset 1.0s.
+	ctx.Set("currentTime", 11.0)
+	h.do(1, driver.AudioRequest{Command: driver.AudioPlaybackPause, Playback: 1})
+	if len(h.a.voices) != 1 || !h.a.voices[0].paused {
+		t.Fatal("voice was not paused")
+	}
+	ctx.Set("currentTime", 16.0)
+	h.do(1, driver.AudioRequest{Command: driver.AudioPlaybackResume, Playback: 1})
+	sources := ctx.Get("sources")
+	if sources.Length() < 2 {
+		t.Fatalf("expected resumed buffer source, got %d sources", sources.Length())
+	}
+	resumedStart := sources.Index(sources.Length() - 1).Get("started")
+	if resumedStart.Length() < 2 || resumedStart.Index(1).Float() != 1.0 {
+		t.Fatalf("resumed source start args = %v, want offset 1.0", resumedStart)
+	}
+}

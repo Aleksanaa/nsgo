@@ -14,7 +14,7 @@ type (
 	Source = core.AudioSource
 	// Sound is a short sound decoded into memory once. Play starts a playback within a frame, as a command in the batch of the turn that calls it, so nothing is opened, fetched or decoded then; playbacks overlap up to the platform and engine limits. Stop stops every playback of its source, Duration is its decoded length and Close frees it, as the owner that loaded it does as it goes.
 	Sound = core.Sound
-	// Playback is one play of a Sound that Play returns, controlled on its own: SetVolume (0 is silent here), SetRate and Stop change it while it plays, and Ended, tracked, turns true once it ends, is stopped, is dropped past 32 at once or cannot start. A backend that cannot address playbacks returns one already ended.
+	// Playback is one play of a Sound that Play returns, controlled on its own: SetVolume (0 is silent here), SetRate, SetPan, Pause, Resume and Stop change it while it plays, and Ended and Paused, tracked, follow its state. A backend that cannot address playbacks returns one already ended.
 	Playback = core.Playback
 	// SoundLimits bounds a sound's encoded bytes and decoded length, the sounds loaded and their decoded bytes, and the playbacks at once; a zero field takes the default limit.
 	SoundLimits = core.SoundLimits
@@ -77,6 +77,9 @@ func OutputLatency(cx *core.Scope, done func(latency time.Duration, known bool))
 
 // SetSoundLimits sets the engine's limits for future sound loads and playbacks. Existing sounds stay loaded and count against the new limits. Restricted scopes keep their default limits.
 func SetSoundLimits(cx *core.Scope, limits SoundLimits) error { return cx.SetSoundLimits(limits) }
+
+// SetMonoOutput mixes the engine's audio output down to mono when on is true, summing left and right channels equally to both outputs and ignoring voice pan across sounds, players and audio.Output.
+func SetMonoOutput(cx *core.Scope, on bool) { cx.SetAudioMonoOutput(on) }
 
 // LoadSound has the platform read and decode src into memory once, and calls done with the sound or why not, an Error. A source this engine already holds, the same URI or bytes of the same digest, shares the decoded sound, which goes with the last Sound over it. The sound belongs to cx itself rather than the running owner, so loading with the app's scope from a handler keeps it until cx goes or Close is called.
 func LoadSound(cx *core.Scope, src Source, done func(*Sound, error)) { cx.LoadSound(src, done) }

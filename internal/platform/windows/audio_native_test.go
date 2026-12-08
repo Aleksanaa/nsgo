@@ -647,3 +647,38 @@ func TestWindowsAudioOpensNoOutputUntilASoundPlays(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 }
+
+func TestWindowsAudioMatrixMonoAndPausedEviction(t *testing.T) {
+	// Stereo input [1,0; 0,1] with pan -1 stays left-only in stereo, and sums equally to [0.5,0.5; 0.5,0.5] in mono.
+	baseStereo := []float32{1, 0, 0, 1}
+	leftStereo := audioOutputMatrix(baseStereo, 2, -1, false)
+	if leftStereo[0] != 1 || leftStereo[1] != 0 || leftStereo[2] != 0 || leftStereo[3] != 0 {
+		t.Fatalf("stereo left-panned matrix = %v, want [1 0 0 0]", leftStereo)
+	}
+	monoStereo := audioOutputMatrix(baseStereo, 2, -1, true)
+	for i, got := range monoStereo {
+		if got != 0.5 {
+			t.Fatalf("mono matrix[%d] = %v, want 0.5 (full %v)", i, got, monoStereo)
+		}
+	}
+
+	// Mono input [1, 1] with pan -1 ignores pan in mono mode.
+	baseMono := []float32{1, 1}
+	monoFromMono := audioOutputMatrix(baseMono, 1, -1, true)
+	if monoFromMono[0] != 1 || monoFromMono[1] != 1 {
+		t.Fatalf("mono input matrix = %v, want [1 1]", monoFromMono)
+	}
+
+	// voiceToRetire evicts the oldest playing voice before a paused one.
+	voices := []soundVoice{
+		{sound: 1, playback: 1, paused: true},
+		{sound: 1, playback: 2, paused: false},
+	}
+	if got := voiceToRetire(voices, false, 2); got != 1 {
+		t.Fatalf("voiceToRetire = %d, want 1 (oldest playing)", got)
+	}
+	voices[1].paused = true
+	if got := voiceToRetire(voices, false, 2); got != 0 {
+		t.Fatalf("voiceToRetire all paused = %d, want 0 (oldest paused)", got)
+	}
+}

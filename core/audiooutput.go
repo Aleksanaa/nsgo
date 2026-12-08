@@ -58,8 +58,24 @@ func (cx *Scope) NewAudioOutput(conf AudioOutputConfig) (*AudioOutput, error) {
 			})
 		}
 	}
+	render := conf.Render
+	if conf.Channels == 2 {
+		st := cx.rt.audioState()
+		orig := conf.Render
+		render = func(buf []float32) int {
+			n := orig(buf)
+			if st.mono.Load() {
+				limit := min(n*2, len(buf))
+				for i := 0; i+1 < limit; i += 2 {
+					m := 0.5 * (buf[i] + buf[i+1])
+					buf[i], buf[i+1] = m, m
+				}
+			}
+			return n
+		}
+	}
 	backend, err := factory.OpenAudioOutput(driver.AudioOutputConfig{
-		SampleRate: conf.SampleRate, Channels: conf.Channels, Latency: conf.Latency, Render: conf.Render, Interrupt: interrupt,
+		SampleRate: conf.SampleRate, Channels: conf.Channels, Latency: conf.Latency, Render: render, Interrupt: interrupt,
 	})
 	if err != nil {
 		return nil, err

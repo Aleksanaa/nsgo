@@ -75,6 +75,9 @@ func (p *audioPlayer) resetLoopQueue(position time.Duration) {
 	p.seeking, p.endedDuringSeek = true, false
 	p.closeQueue()
 	intro := objc.ID(Class("AVPlayerItem")).Send(sel("playerItemWithAsset:"), p.item.Send(sel("asset")))
+	if p.audio.mono {
+		applyItemMono(intro, true)
+	}
 	p.openQueue(intro)
 	p.prepareNativeLoop()
 	p.seekTime(position, true)

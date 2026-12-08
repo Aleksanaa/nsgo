@@ -1361,3 +1361,236 @@ func TestAPlayerSeeksToOrNearItsEnd(t *testing.T) {
 		ta.wait(1, driver.AudioEnded, 2*time.Second, noPause(t))
 	})
 }
+
+func stereoLeftOnlyWAV(length time.Duration, rate int) []byte {
+	const channels = 2
+	frame := 2 * channels
+	frames := int(length.Seconds() * float64(rate))
+	size := frames * frame
+	b := make([]byte, 44+size)
+	copy(b, "RIFF")
+	binary.LittleEndian.PutUint32(b[4:], uint32(36+size))
+	copy(b[8:], "WAVEfmt ")
+	binary.LittleEndian.PutUint32(b[16:], 16)
+	binary.LittleEndian.PutUint16(b[20:], 1)
+	binary.LittleEndian.PutUint16(b[22:], channels)
+	binary.LittleEndian.PutUint32(b[24:], uint32(rate))
+	binary.LittleEndian.PutUint32(b[28:], uint32(rate*frame))
+	binary.LittleEndian.PutUint16(b[32:], uint16(frame))
+	binary.LittleEndian.PutUint16(b[34:], 16)
+	copy(b[36:], "data")
+	binary.LittleEndian.PutUint32(b[40:], uint32(size))
+	for i := range frames {
+		sample := int16(12000 * math.Sin(2*math.Pi*440*float64(i)/float64(rate)))
+		binary.LittleEndian.PutUint16(b[44+i*4:], uint16(sample))
+		// Right channel remains zero.
+	}
+	return b
+}
+
+func TestSoundPlaybackPauseResumeStopAndEviction(t *testing.T) {
+	ta := newTestAudio(t)
+	if why := ta.outputUnavailable(); why != "" {
+		t.Skip(why)
+	}
+	const length = 1200 * time.Millisecond
+	ta.send(1, driver.AudioRequest{
+		Command:     driver.AudioLoad,
+		Source:      driver.ImageSource{Data: wav(length)},
+		MaxBytes:    driver.MaxSoundBytes,
+		MaxDuration: driver.MaxSoundDuration,
+	})
+	ta.wait(1, driver.AudioLoaded, 5*time.Second, nil)
+
+	// Play, pause after ~300ms, hold paused longer than total duration, then resume.
+	ta.send(1, driver.AudioRequest{Command: driver.AudioPlay, Playback: 10, Volume: 0.01, Rate: 1})
+	ta.native(func() {})
+	time.Sleep(300 * time.Millisecond)
+	ta.send(1, driver.AudioRequest{Command: driver.AudioPlaybackPause, Playback: 10})
+	ta.native(func() {})
+
+	// Wait longer than the full 1.2s sound; paused playback must stay alive.
+	select {
+	case r := <-ta.reports:
+		t.Fatalf("paused playback ended early: %+v", r)
+	case <-time.After(1400 * time.Millisecond):
+	}
+
+	resumed := time.Now()
+	ta.send(1, driver.AudioRequest{Command: driver.AudioPlaybackResume, Playback: 10})
+	ev := ta.wait(1, driver.AudioPlaybackEnded, 3*time.Second, nil)
+	if ev.Playback != 10 {
+		t.Fatalf("ended playback = %d, want 10", ev.Playback)
+	}
+	if elapsed := time.Since(resumed); elapsed < 400*time.Millisecond {
+		t.Fatalf("resumed playback finished too soon (%v), expected remaining ~900ms", elapsed)
+	}
+
+	// Stop on a paused playback ends it promptly.
+	ta.send(1, driver.AudioRequest{Command: driver.AudioPlay, Playback: 11, Volume: 0.01, Rate: 1})
+	ta.native(func() {})
+	ta.send(1, driver.AudioRequest{Command: driver.AudioPlaybackPause, Playback: 11})
+	ta.native(func() {})
+	ta.send(1, driver.AudioRequest{Command: driver.AudioPlaybackStop, Playback: 11})
+	if ev := ta.wait(1, driver.AudioPlaybackEnded, time.Second, nil); ev.Playback != 11 {
+		t.Fatalf("stopped paused playback = %d, want 11", ev.Playback)
+	}
+
+	// Eviction prefers playing voices over paused voices at the limit.
+	ta.send(1, driver.AudioRequest{Command: driver.AudioPlay, Playback: 20, Volume: 0.01, Rate: 1, MaxPlaybacks: 2})
+	ta.send(1, driver.AudioRequest{Command: driver.AudioPlaybackPause, Playback: 20})
+	ta.send(1, driver.AudioRequest{Command: driver.AudioPlay, Playback: 21, Volume: 0.01, Rate: 1, MaxPlaybacks: 2})
+	ta.send(1, driver.AudioRequest{Command: driver.AudioPlay, Playback: 22, Volume: 0.01, Rate: 1, MaxPlaybacks: 2})
+	if ev := ta.wait(1, driver.AudioPlaybackEnded, time.Second, nil); ev.Playback != 21 {
+		t.Fatalf("evicted playback = %d, want oldest playing 21 (not paused 20)", ev.Playback)
+	}
+	// When all voices are paused, the oldest paused voice is evicted.
+	ta.send(1, driver.AudioRequest{Command: driver.AudioPlaybackPause, Playback: 22})
+	ta.send(1, driver.AudioRequest{Command: driver.AudioPlay, Playback: 23, Volume: 0.01, Rate: 1, MaxPlaybacks: 2})
+	if ev := ta.wait(1, driver.AudioPlaybackEnded, time.Second, nil); ev.Playback != 20 {
+		t.Fatalf("all-paused eviction = %d, want oldest paused 20", ev.Playback)
+	}
+	ta.send(1, driver.AudioRequest{Command: driver.AudioStop})
+}
+
+func TestMonoOutputSumsPannedSoundAndPlayer(t *testing.T) {
+	ta := newTestAudio(t)
+	// Enabling mono before any playback must not open the audio engine.
+	ta.send(0, driver.AudioRequest{Command: driver.AudioSetMono, Mono: true})
+	ta.native(func() {
+		if ta.audio.engine != 0 {
+			t.Fatal("SetMonoOutput opened AVAudioEngine before any playback")
+		}
+	})
+	if why := ta.outputUnavailable(); why != "" {
+		t.Skip(why)
+	}
+
+	data := stereoLeftOnlyWAV(800*time.Millisecond, 8000)
+	ta.send(1, driver.AudioRequest{
+		Command:     driver.AudioLoad,
+		Source:      driver.ImageSource{Data: data},
+		MaxBytes:    driver.MaxSoundBytes,
+		MaxDuration: driver.MaxSoundDuration,
+	})
+	ta.wait(1, driver.AudioLoaded, 5*time.Second, nil)
+
+	ta.send(1, driver.AudioRequest{Command: driver.AudioPlay, Playback: 1, Volume: 0.01, Rate: 1, Pan: -1})
+	ta.native(func() {
+		main := ta.audio.engine.Send(sel("mainMixerNode"))
+		inFmt := main.Send(sel("inputFormatForBus:"), ta.audio.voices[0].mainBus)
+		if ch := objc.Send[uint32](inFmt, sel("channelCount")); ch != 1 {
+			t.Fatalf("mono voice input bus channels = %d, want 1", ch)
+		}
+		if len(ta.audio.voices) == 0 || objc.Send[float32](ta.audio.voices[0].mixer, sel("pan")) != 0 {
+			t.Fatalf("mono voice pan = %v, want 0", objc.Send[float32](ta.audio.voices[0].mixer, sel("pan")))
+		}
+	})
+
+	// Toggling mono off restores the voice's pan and stereo bus format.
+	ta.send(0, driver.AudioRequest{Command: driver.AudioSetMono, Mono: false})
+	ta.native(func() {
+		main := ta.audio.engine.Send(sel("mainMixerNode"))
+		inFmt := main.Send(sel("inputFormatForBus:"), ta.audio.voices[0].mainBus)
+		if ch := objc.Send[uint32](inFmt, sel("channelCount")); ch != 2 {
+			t.Fatalf("restored stereo voice bus channels = %d, want 2", ch)
+		}
+		if pan := objc.Send[float32](ta.audio.voices[0].mixer, sel("pan")); pan != -1 {
+			t.Fatalf("restored stereo voice pan = %v, want -1", pan)
+		}
+	})
+
+	// Toggling mono back on zeroes pan and returns the voice bus to mono.
+	ta.send(0, driver.AudioRequest{Command: driver.AudioSetMono, Mono: true})
+	ta.native(func() {
+		main := ta.audio.engine.Send(sel("mainMixerNode"))
+		inFmt := main.Send(sel("inputFormatForBus:"), ta.audio.voices[0].mainBus)
+		if ch := objc.Send[uint32](inFmt, sel("channelCount")); ch != 1 {
+			t.Fatalf("re-enabled mono voice bus channels = %d, want 1", ch)
+		}
+		if pan := objc.Send[float32](ta.audio.voices[0].mixer, sel("pan")); pan != 0 {
+			t.Fatalf("re-enabled mono voice pan = %v, want 0", pan)
+		}
+	})
+	ta.send(1, driver.AudioRequest{Command: driver.AudioStop})
+
+	// A Player with mono enabled attaches a mono audioMix and plays to completion.
+	ta.send(2, driver.AudioRequest{
+		Command:          driver.AudioOpen,
+		Source:           driver.ImageSource{Data: data},
+		Volume:           0.01,
+		Rate:             1,
+		ProgressInterval: 50 * time.Millisecond,
+	})
+	ta.send(2, driver.AudioRequest{Command: driver.AudioResume})
+	ta.wait(2, driver.AudioPlaying, 5*time.Second, nil)
+	onMain(func() {
+		p := ta.audio.players[2]
+		if p == nil || p.item == 0 || p.item.Send(sel("audioMix")) == 0 {
+			t.Fatal("mono AVPlayerItem did not attach an audioMix")
+		}
+	})
+	ta.wait(2, driver.AudioEnded, 3*time.Second, nil)
+	ta.send(2, driver.AudioRequest{Command: driver.AudioClose})
+}
+
+// TestMonoOutputRendersEqualChannelsOffline renders both a mono sound panned fully left and a left-only stereo sound offline through AVAudioEngine with mono output enabled, verifying equal left and right channel RMS.
+func TestMonoOutputRendersEqualChannelsOffline(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		data []byte
+	}{
+		{"mono_panned_left", toneWAV(200*time.Millisecond, 44100, 1)},
+		{"stereo_left_only", stereoLeftOnlyWAV(200*time.Millisecond, 44100)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ta := newTestAudio(t)
+			ta.send(1, driver.AudioRequest{
+				Command:     driver.AudioLoad,
+				Source:      driver.ImageSource{Data: tc.data},
+				MaxBytes:    driver.MaxSoundBytes,
+				MaxDuration: driver.MaxSoundDuration,
+			})
+			ta.wait(1, driver.AudioLoaded, 5*time.Second, nil)
+
+			var left, right float64
+			onMain(func() {
+				if !ta.enableOfflineRendering() {
+					return
+				}
+				ta.audio.Handle(0, &driver.AudioRequest{Command: driver.AudioSetMono, Mono: true})
+				ta.audio.play(1, &driver.AudioRequest{Command: driver.AudioPlay, Volume: 1, Rate: 1, Pan: -1})
+				ta.audio.flush()
+				outFmt := ta.audio.engine.Send(sel("manualRenderingFormat"))
+				buf := objc.ID(Class("AVAudioPCMBuffer")).Send(sel("alloc")).Send(sel("initWithPCMFormat:frameCapacity:"), outFmt, uint32(4096))
+				defer buf.Send(sel("release"))
+				var nsErr objc.ID
+				for range 2 {
+					if status := objc.Send[int](ta.audio.engine, sel("renderOffline:toBuffer:error:"), uint32(2048), buf, unsafe.Pointer(&nsErr)); status != 0 {
+						t.Fatalf("renderOffline status %d: %s", status, describeError(nsErr, "failed"))
+					}
+				}
+				n := int(objc.Send[uint32](buf, sel("frameLength")))
+				chPtrs := objc.Send[*[2]*float32](buf, sel("floatChannelData"))
+				lSamples := unsafe.Slice(chPtrs[0], n)
+				rSamples := unsafe.Slice(chPtrs[1], n)
+				var lSum, rSum float64
+				start := n / 2
+				for i := start; i < n; i++ {
+					lSum += float64(lSamples[i]) * float64(lSamples[i])
+					rSum += float64(rSamples[i]) * float64(rSamples[i])
+				}
+				count := float64(n - start)
+				left = math.Sqrt(lSum / count)
+				right = math.Sqrt(rSum / count)
+				ta.audio.stop(1)
+			})
+			if left < 0.05 || right < 0.05 {
+				t.Fatalf("mono render too quiet: L=%.4f R=%.4f", left, right)
+			}
+			if diff := math.Abs(left - right); diff > 0.001 {
+				t.Fatalf("mono render channels differ: L=%.4f R=%.4f (diff=%.4f)", left, right, diff)
+			}
+		})
+	}
+}

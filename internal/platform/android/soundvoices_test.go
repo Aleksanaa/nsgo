@@ -71,3 +71,32 @@ func TestSoundVoicesHoldTheEnginesPlaybackLimit(t *testing.T) {
 		t.Fatalf("a closed surface's playback was stopped: %v", stopped)
 	}
 }
+
+func TestSoundVoicesPreferEvictingPlayingOverPaused(t *testing.T) {
+	var s soundVoices
+	send := func(cmd driver.AudioCommand, playback uint32, limit int) *driver.MountBatch {
+		return s.limit(0, &driver.MountBatch{Items: []driver.MountItem{{
+			Kind: driver.ItemAudio, Count: 1,
+			Payload: &driver.AudioRequest{Command: cmd, Playback: playback, MaxPlaybacks: limit},
+		}}})
+	}
+	send(driver.AudioPlay, 1, 2)
+	send(driver.AudioPlaybackPause, 1, 0)
+	send(driver.AudioPlay, 2, 2)
+	// Playing a 3rd voice at limit 2 must evict playing voice 2, not paused voice 1.
+	out := send(driver.AudioPlay, 3, 2)
+	if len(out.Items) != 2 || out.Items[0].Audio().Command != driver.AudioPlaybackStop || out.Items[0].Audio().Playback != 2 {
+		t.Fatalf("expected playing voice 2 to be evicted before paused voice 1, got %+v", out.Items)
+	}
+	// Pause voice 3 so all voices are paused; a 4th play evicts oldest paused voice 1.
+	send(driver.AudioPlaybackPause, 3, 0)
+	out = send(driver.AudioPlay, 4, 2)
+	if len(out.Items) != 2 || out.Items[0].Audio().Command != driver.AudioPlaybackStop || out.Items[0].Audio().Playback != 1 {
+		t.Fatalf("expected oldest paused voice 1 to be evicted when all paused, got %+v", out.Items)
+	}
+	// Stopping a paused voice removes it from the pool.
+	send(driver.AudioPlaybackStop, 3, 0)
+	if out := send(driver.AudioPlay, 5, 2); len(out.Items) != 1 {
+		t.Fatalf("stopping paused voice 3 should have freed its slot, got %+v", out.Items)
+	}
+}

@@ -798,3 +798,69 @@ func TestWebAudioPlayerTrackLengthTimesOut(t *testing.T) {
 	}
 	a.handle(1, &driver.AudioRequest{Command: driver.AudioClose})
 }
+
+func TestWebAudioPlaybackPauseResumeAndMono(t *testing.T) {
+	doc := js.Global().Get("document")
+	ended := map[uint32]bool{}
+	loaded := false
+	a := newWebAudio(doc, func(e driver.Event) {
+		ev := *e.Data.(*driver.AudioEvent)
+		if ev.Phase == driver.AudioLoaded {
+			loaded = true
+		}
+		if ev.Phase == driver.AudioPlaybackEnded {
+			ended[ev.Playback] = true
+		}
+	}, false)
+	defer a.close()
+
+	a.handle(1, &driver.AudioRequest{
+		Command:     driver.AudioLoad,
+		Source:      driver.ImageSource{Data: audioWAV(600 * time.Millisecond)},
+		MaxBytes:    driver.MaxSoundBytes,
+		MaxDuration: driver.MaxSoundDuration,
+	})
+	audioWait(t, "sound load", func() bool { return loaded })
+
+	pressAudio(t, doc, a, func() {
+		a.handle(0, &driver.AudioRequest{Command: driver.AudioSetMono, Mono: true})
+		a.handle(1, &driver.AudioRequest{Command: driver.AudioPlay, Playback: 1, Volume: 0.5, Rate: 1, Pan: -1})
+	})
+	if !a.master.Truthy() || a.master.Get("channelCount").Int() != 1 || a.master.Get("channelCountMode").String() != "explicit" {
+		t.Fatalf("mono master node not configured: channelCount=%v mode=%v", a.master.Get("channelCount"), a.master.Get("channelCountMode"))
+	}
+	if len(a.voices) != 1 || (a.voices[0].panner.Truthy() && a.voices[0].panner.Get("pan").Get("value").Float() != 0) {
+		t.Fatal("mono voice did not ignore pan")
+	}
+
+	time.Sleep(150 * time.Millisecond)
+	a.handle(1, &driver.AudioRequest{Command: driver.AudioPlaybackPause, Playback: 1})
+	if len(a.voices) != 1 || !a.voices[0].paused {
+		t.Fatal("web voice did not pause")
+	}
+	// Hold paused past the 600ms duration; must not end.
+	time.Sleep(700 * time.Millisecond)
+	if ended[1] {
+		t.Fatal("paused web voice ended while paused")
+	}
+	a.handle(1, &driver.AudioRequest{Command: driver.AudioPlaybackResume, Playback: 1})
+	audioWait(t, "resumed web playback end", func() bool { return ended[1] })
+
+	// Stop on a paused playback ends it.
+	a.handle(1, &driver.AudioRequest{Command: driver.AudioPlay, Playback: 2, Volume: 0.5, Rate: 1})
+	a.handle(1, &driver.AudioRequest{Command: driver.AudioPlaybackPause, Playback: 2})
+	a.handle(1, &driver.AudioRequest{Command: driver.AudioPlaybackStop, Playback: 2})
+	if !ended[2] {
+		t.Fatal("stopping paused web voice did not end it")
+	}
+
+	// Eviction prefers playing voices over paused voices.
+	a.handle(1, &driver.AudioRequest{Command: driver.AudioPlay, Playback: 3, Volume: 0.5, Rate: 1, MaxPlaybacks: 2})
+	a.handle(1, &driver.AudioRequest{Command: driver.AudioPlaybackPause, Playback: 3})
+	a.handle(1, &driver.AudioRequest{Command: driver.AudioPlay, Playback: 4, Volume: 0.5, Rate: 1, MaxPlaybacks: 2})
+	a.handle(1, &driver.AudioRequest{Command: driver.AudioPlay, Playback: 5, Volume: 0.5, Rate: 1, MaxPlaybacks: 2})
+	if ended[3] || !ended[4] {
+		t.Fatalf("eviction: paused 3 ended=%v, playing 4 ended=%v", ended[3], ended[4])
+	}
+	a.handle(1, &driver.AudioRequest{Command: driver.AudioStop})
+}

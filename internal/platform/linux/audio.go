@@ -39,6 +39,7 @@ type linuxAudio struct {
 	latencyReads []latencyRead
 	// retired holds closed players' pipelines that were seeking: tearing down a flushing seek at once can block or contend with GStreamer's streaming thread, so a seeking pipeline goes once its seek finishes or times out.
 	retired []retiredStream
+	mono    bool
 }
 
 type retiredStream struct {
@@ -124,11 +125,13 @@ func (w *window) audioCommand(id uint32, req *driver.AudioRequest) {
 	}
 	a := root.audio
 	switch req.Command {
+	case driver.AudioSetMono:
+		a.setMono(req.Mono)
 	case driver.AudioLoad:
 		a.load(w, id, *req)
 	case driver.AudioPlay:
 		a.play(id, req)
-	case driver.AudioPlaybackSet, driver.AudioPlaybackStop:
+	case driver.AudioPlaybackSet, driver.AudioPlaybackStop, driver.AudioPlaybackPause, driver.AudioPlaybackResume:
 		if a.mixer != nil {
 			a.mixer.control(id, req)
 		}
@@ -251,6 +254,29 @@ func remoteAudio(uri string) bool {
 	return ok && (strings.EqualFold(scheme, "http") || strings.EqualFold(scheme, "https"))
 }
 
+func (a *linuxAudio) setMono(on bool) {
+	if a.mono == on {
+		return
+	}
+	a.mono = on
+	if a.mixer != nil {
+		a.mixer.setMono(on)
+	}
+	for _, p := range a.players {
+		p.setMono(on)
+	}
+}
+
+func (a *linuxAudio) openMixer() *soundMixer {
+	if a.mixer == nil {
+		a.mixer = newSoundMixer(a.playbackEnded)
+		if a.mixer != nil && a.mono {
+			a.mixer.setMono(true)
+		}
+	}
+	return a.mixer
+}
+
 func (a *linuxAudio) play(id uint32, req *driver.AudioRequest) {
 	sound := a.sounds[id]
 	if sound == nil || len(sound.pcm) == 0 {
@@ -258,11 +284,8 @@ func (a *linuxAudio) play(id uint32, req *driver.AudioRequest) {
 		return
 	}
 	a.checkOutput()
-	if a.mixer == nil {
-		a.mixer = newSoundMixer(a.playbackEnded)
-	}
-	if a.mixer != nil {
-		a.mixer.play(soundPlayback{id: id, playback: req.Playback, pcm: sound.pcm, volume: req.Volume, rate: req.Rate, pan: req.Pan, startAt: req.StartAt, loop: req.Loop,
+	if mixer := a.openMixer(); mixer != nil {
+		mixer.play(soundPlayback{id: id, playback: req.Playback, pcm: sound.pcm, volume: req.Volume, rate: req.Rate, pan: req.Pan, startAt: req.StartAt, loop: req.Loop,
 			limit: req.MaxPlaybacks, restricted: req.Restricted})
 		a.lastPlay = time.Now()
 		a.ensureTick()
@@ -280,10 +303,7 @@ func (a *linuxAudio) playbackEnded(sound, playback uint32) {
 // readLatency answers with the output pipeline's latency once it plays. A read opens the output as a play does, and the idle sweep closes it again.
 func (a *linuxAudio) readLatency(w *window, id uint32) {
 	a.checkOutput()
-	if a.mixer == nil {
-		a.mixer = newSoundMixer(a.playbackEnded)
-	}
-	if a.mixer == nil {
+	if a.openMixer() == nil {
 		w.audioReport(id, driver.AudioEvent{Phase: driver.AudioLatency})
 		return
 	}

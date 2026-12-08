@@ -223,3 +223,54 @@ func TestAudioOutputValidation(t *testing.T) {
 		return View{}
 	})
 }
+
+func TestAudioOutputMonoDownmix(t *testing.T) {
+	eng := &fakeAudioOutputEngine{}
+	root := testRoot(RootOptions{})
+	tree := NewTree(root, eng)
+	tree.Resize(Size{Width: 100, Height: 100}, Geometry{})
+
+	var appScope *Scope
+	tree.Mount(func(cx *Scope) Node {
+		appScope = cx
+		_, err := cx.NewAudioOutput(AudioOutputConfig{
+			SampleRate: 48000,
+			Channels:   2,
+			Render: func(buf []float32) int {
+				// Panned fully left: L=1.0, R=0.0.
+				for i := 0; i+1 < len(buf); i += 2 {
+					buf[i] = 1.0
+					buf[i+1] = 0.0
+				}
+				return len(buf) / 2
+			},
+		})
+		if err != nil {
+			t.Fatalf("NewAudioOutput: %v", err)
+		}
+		return View{}
+	})
+
+	buf := make([]float32, 8)
+	eng.opened.conf.Render(buf)
+	if buf[0] != 1.0 || buf[1] != 0.0 {
+		t.Fatalf("stereo render = %v, want L=1 R=0", buf[:2])
+	}
+
+	appScope.SetAudioMonoOutput(true)
+	eng.opened.conf.Render(buf)
+	for i := 0; i < len(buf); i += 2 {
+		if buf[i] != 0.5 || buf[i+1] != 0.5 {
+			t.Fatalf("mono render frame %d = (%v, %v), want (0.5, 0.5)", i/2, buf[i], buf[i+1])
+		}
+	}
+	if allocs := testing.AllocsPerRun(100, func() { eng.opened.conf.Render(buf) }); allocs != 0 {
+		t.Fatalf("mono render allocated %v times, want 0", allocs)
+	}
+
+	appScope.SetAudioMonoOutput(false)
+	eng.opened.conf.Render(buf)
+	if buf[0] != 1.0 || buf[1] != 0.0 {
+		t.Fatalf("restored stereo render = %v, want L=1 R=0", buf[:2])
+	}
+}

@@ -31,6 +31,7 @@ const (
 	xaVoiceGetMatrix    = 17
 	xaVoiceDestroy      = 18
 	xaVoiceStart        = 19
+	xaVoiceStop         = 20
 	xaVoiceSubmit       = 21
 	xaVoiceState        = 25
 	xaVoiceRate         = 26
@@ -52,12 +53,15 @@ type soundOutput struct {
 	voices      []soundVoice // oldest playback first
 	ended       func(sound, playback uint32)
 	initialized bool // this output holds a COM reference to the thread's apartment
+	mono        bool
 }
 
 type soundVoice struct {
 	voice           *comObject
 	format          soundFormat
 	sound, playback uint32
+	pan             float32
+	paused          bool
 	// restricted marks a playback of a scope held to core.Access, which counts against driver.MaxSoundVoices among the restricted playbacks whatever the engine's limit.
 	restricted bool
 	// matrix is XAudio2's default output matrix into a mastering voice of two or more channels, one row of format.channels levels per output channel, which Voice.Pan scales; nil for a mono output, which takes no pan.
@@ -135,18 +139,31 @@ func (s *soundOutput) newVoice(format soundFormat) soundVoice {
 	return v
 }
 
-// pan sets v's output matrix to its default with the front left output's row scaled by driver.AudioPanGains' left gain and the front right's by its right gain, the first two outputs in XAudio2's channel order, so a centered voice keeps XAudio2's own mix.
+// audioOutputMatrix returns the XAudio2 channel matrix derived from base for inChannels input channels: when mono is true, front left and front right rows are averaged equally to sum stereo to mono and ignore pan; otherwise pan scales the front left and front right rows by driver.AudioPanGains.
+func audioOutputMatrix(base []float32, inChannels int, pan float32, mono bool) []float32 {
+	m := slices.Clone(base)
+	if mono {
+		for i := range inChannels {
+			avg := 0.5 * (m[i] + m[inChannels+i])
+			m[i], m[inChannels+i] = avg, avg
+		}
+		return m
+	}
+	left, right := driver.AudioPanGains(pan)
+	for i := range inChannels {
+		m[i] *= left
+		m[inChannels+i] *= right
+	}
+	return m
+}
+
+// pan sets v's output matrix from its default, ignoring pan and summing to mono when s.mono is true, or scaling front left and front right by driver.AudioPanGains otherwise.
 func (s *soundOutput) pan(v soundVoice, pan float32) uintptr {
 	if v.matrix == nil {
 		return 0
 	}
-	left, right := driver.AudioPanGains(pan)
 	in := int(v.format.channels)
-	m := slices.Clone(v.matrix)
-	for i := range in {
-		m[i] *= left
-		m[in+i] *= right
-	}
+	m := audioOutputMatrix(v.matrix, in, pan, s.mono)
 	return v.voice.call(xaVoiceSetMatrix, 0, uintptr(in), uintptr(s.channels), uintptr(unsafe.Pointer(&m[0])), 0)
 }
 
@@ -158,34 +175,47 @@ func (v soundVoice) idle() bool {
 	return binary.LittleEndian.Uint32(state[pointerBytes:]) == 0
 }
 
-// voiceToRetire is the index of the voice a playback retires before it starts, -1 for none: the oldest restricted playback when a restricted one would pass driver.MaxSoundVoices of them, else at limit voices (driver.MaxSoundVoices when 0), idle ones included, the oldest idle voice or the oldest playback. A reaped voice, which has no sound, is idle.
+// voiceToRetire is the index of the voice a playback retires before it starts, -1 for none: the oldest playing restricted playback (or oldest paused restricted one if all are paused) when a restricted one would pass driver.MaxSoundVoices of them, else at limit voices (driver.MaxSoundVoices when 0), idle ones included, the oldest idle voice, else the oldest playing voice, else the oldest paused voice.
 func voiceToRetire(voices []soundVoice, restricted bool, limit int) int {
 	if restricted {
-		oldest, n := -1, 0
+		oldestPlaying, oldestPaused, n := -1, -1, 0
 		for i, v := range voices {
 			if v.sound != 0 && v.restricted {
-				if n == 0 {
-					oldest = i
+				if v.paused {
+					if oldestPaused < 0 {
+						oldestPaused = i
+					}
+				} else if oldestPlaying < 0 {
+					oldestPlaying = i
 				}
 				n++
 			}
 		}
 		if n >= driver.MaxSoundVoices {
-			return oldest
+			if oldestPlaying >= 0 {
+				return oldestPlaying
+			}
+			return oldestPaused
 		}
 	}
 	if len(voices) < max(1, cmp.Or(limit, driver.MaxSoundVoices)) {
 		return -1
 	}
-	return max(0, slices.IndexFunc(voices, func(v soundVoice) bool { return v.sound == 0 }))
+	if i := slices.IndexFunc(voices, func(v soundVoice) bool { return v.sound == 0 }); i >= 0 {
+		return i
+	}
+	if i := slices.IndexFunc(voices, func(v soundVoice) bool { return !v.paused }); i >= 0 {
+		return i
+	}
+	return 0
 }
 
-// play starts a playback of sound id within the request's playback limit; a limit lowered while voices play retires the oldest until the new playback fits.
+// play starts a playback of sound id within the request's playback limit; a limit lowered while voices play retires the oldest eligible voice until the new playback fits.
 func (s *soundOutput) play(id uint32, sound *winSound, request *driver.AudioRequest) bool {
 	s.reap()
 	var v soundVoice
 	for i, idle := range s.voices {
-		if idle.format == sound.format && idle.idle() {
+		if !idle.paused && idle.format == sound.format && idle.idle() {
 			v = idle
 			s.voices = slices.Delete(s.voices, i, i+1)
 			break
@@ -213,7 +243,7 @@ func (s *soundOutput) play(id uint32, sound *winSound, request *driver.AudioRequ
 		voice.call(xaVoiceDestroy)
 		return false
 	}
-	v.sound, v.playback, v.restricted = id, request.Playback, request.Restricted
+	v.sound, v.playback, v.pan, v.paused, v.restricted = id, request.Playback, request.Pan, false, request.Restricted
 	s.voices = append(s.voices, v)
 	return true
 }
@@ -222,7 +252,7 @@ func (s *soundOutput) play(id uint32, sound *winSound, request *driver.AudioRequ
 // reused native source cannot complete its previous playback twice.
 func (s *soundOutput) finish(v *soundVoice) {
 	sound, playback := v.sound, v.playback
-	v.sound, v.playback = 0, 0
+	v.sound, v.playback, v.paused = 0, 0, false
 	if playback != 0 && s.ended != nil {
 		s.ended(sound, playback)
 	}
@@ -237,8 +267,25 @@ func (s *soundOutput) retire(v soundVoice) {
 func (s *soundOutput) reap() {
 	for i := range s.voices {
 		v := &s.voices[i]
-		if v.sound != 0 && v.idle() {
+		if v.sound != 0 && !v.paused && v.idle() {
 			s.finish(v)
+		}
+	}
+}
+
+func (a *windowAudio) setMono(on bool) {
+	if a.mono == on {
+		return
+	}
+	a.mono = on
+	if a.output == nil {
+		return
+	}
+	a.output.mono = on
+	for _, v := range a.output.voices {
+		if v.sound != 0 && failed(a.output.pan(v, v.pan)) {
+			a.closeOutput()
+			return
 		}
 	}
 }
@@ -253,6 +300,7 @@ func (a *windowAudio) play(id uint32, r *driver.AudioRequest) {
 		a.output, _ = openSoundOutput()
 		if a.output != nil {
 			a.output.ended = a.playbackEnded
+			a.output.mono = a.mono
 		}
 	}
 	if a.output == nil || !a.output.play(id, sound, r) {
@@ -280,11 +328,34 @@ func (a *windowAudio) controlPlayback(id uint32, r *driver.AudioRequest) {
 		if v.sound != id || v.playback != r.Playback {
 			continue
 		}
-		if r.Command == driver.AudioPlaybackStop {
+		switch r.Command {
+		case driver.AudioPlaybackStop:
 			output.retire(v)
 			output.voices = slices.Delete(output.voices, i, i+1)
-		} else if failed(v.voice.callF(xaVoiceVolume, 1, f32(r.Volume), 0)) || failed(v.voice.callF(xaVoiceRate, 1, f32(r.Rate), 0)) || failed(output.pan(v, r.Pan)) {
-			a.closeOutput()
+		case driver.AudioPlaybackPause:
+			if v.paused {
+				return
+			}
+			if failed(v.voice.call(xaVoiceStop, 0, 0)) {
+				a.closeOutput()
+				return
+			}
+			output.voices[i].paused = true
+		case driver.AudioPlaybackResume:
+			if !v.paused {
+				return
+			}
+			if failed(v.voice.call(xaVoiceStart, 0, 0)) {
+				a.closeOutput()
+				return
+			}
+			output.voices[i].paused = false
+			a.watchVoices()
+		default:
+			output.voices[i].pan = r.Pan
+			if failed(v.voice.callF(xaVoiceVolume, 1, f32(r.Volume), 0)) || failed(v.voice.callF(xaVoiceRate, 1, f32(r.Rate), 0)) || failed(output.pan(output.voices[i], r.Pan)) {
+				a.closeOutput()
+			}
 		}
 		return
 	}
@@ -294,7 +365,7 @@ func (a *windowAudio) controlPlayback(id uint32, r *driver.AudioRequest) {
 // the window is hidden. Its native state is always read on the window thread.
 func (a *windowAudio) watchVoices() {
 	output := a.output
-	if a.voiceTimer != nil || output == nil || !slices.ContainsFunc(output.voices, func(v soundVoice) bool { return v.playback != 0 }) {
+	if a.voiceTimer != nil || output == nil || !slices.ContainsFunc(output.voices, func(v soundVoice) bool { return v.playback != 0 && !v.paused }) {
 		return
 	}
 	generation := a.voiceGeneration

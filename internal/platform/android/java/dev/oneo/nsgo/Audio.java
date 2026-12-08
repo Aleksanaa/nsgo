@@ -27,7 +27,8 @@ final class Audio {
     // The driver's AudioCommand.
     private static final int LOAD = 0, PLAY = 1, STOP = 2, UNLOAD = 3, OPEN = 4,
             PRELOAD = 5, RESUME = 6, PAUSE = 7, SEEK = 8, SET = 9, CLOSE = 10,
-            PLAYBACK_SET = 12, PLAYBACK_STOP = 13;
+            PLAYBACK_SET = 12, PLAYBACK_STOP = 13, PLAYBACK_PAUSE = 14, PLAYBACK_RESUME = 15,
+            SET_MONO = 16;
     // The driver's AudioPhase.
     static final int LOADED = 0, OPENED = 1, PLAYING = 2, PAUSED = 3, PROGRESS = 4,
             BUFFER = 5, ENDED = 6, FAILURE = 7, PLAYBACK_ENDED = 9;
@@ -54,19 +55,21 @@ final class Audio {
     private static final class Voice {
         final Sound sound;
         final int stream, playback;
-        float left, right;
+        float volume, left, right;
         /** A looping voice repeats until stopped: it has no remaining time and no completion. */
         final boolean loop;
+        boolean paused;
         long changed;
         double remaining;
         float rate;
         Runnable completion;
 
-        Voice(Sound sound, int playback, int stream, float left, float right, float rate, boolean loop, long now) {
+        Voice(Sound sound, int playback, int stream, float volume, float left, float right, float rate, boolean loop, long now) {
             this.sound = sound;
             this.loop = loop;
             this.playback = playback;
             this.stream = stream;
+            this.volume = volume;
             this.left = left;
             this.right = right;
             this.rate = rate;
@@ -75,7 +78,7 @@ final class Audio {
         }
 
         void advance(long now) {
-            if (!loop) remaining = Math.max(0, remaining - Math.max(0, now - changed) * (double) rate);
+            if (!loop && !paused) remaining = Math.max(0, remaining - Math.max(0, now - changed) * (double) rate);
             changed = now;
         }
     }
@@ -91,6 +94,7 @@ final class Audio {
     private ExecutorService inspectors;
     private HandlerThread playerThread;
     private Handler media;
+    private boolean mono;
 
     Audio(Context context, Downloads.Writer out) {
         this.context = context.getApplicationContext();
@@ -119,6 +123,15 @@ final class Audio {
                 break;
             case PLAYBACK_STOP:
                 stopPlayback(id, playback);
+                break;
+            case PLAYBACK_PAUSE:
+                pausePlayback(id, playback);
+                break;
+            case PLAYBACK_RESUME:
+                resumePlayback(id, playback);
+                break;
+            case SET_MONO:
+                setMono(in.readBoolean());
                 break;
             case STOP:
                 stop(sounds.get(id));
@@ -297,13 +310,24 @@ final class Audio {
         for (int i = voices.size() - 1; i >= 0; i--) {
             Voice voice = voices.get(i);
             voice.advance(now);
-            if (voice.remaining == 0) finishVoice(voice, false);
+            if (!voice.paused && voice.remaining == 0) finishVoice(voice, false);
         }
-        if (voices.size() == MAX_VOICES) finishVoice(voices.get(0), true);
+        if (voices.size() == MAX_VOICES) {
+            Voice victim = voices.get(0);
+            for (Voice v : voices) {
+                if (!v.paused) {
+                    victim = v;
+                    break;
+                }
+            }
+            finishVoice(victim, true);
+        }
         // SoundPool's loop of -1 repeats the sample until the stream stops.
-        int stream = pool.play(sound.sample, volume * left, volume * right, 1, loop ? -1 : 0, rate);
+        float lv = mono ? volume : volume * left;
+        float rv = mono ? volume : volume * right;
+        int stream = pool.play(sound.sample, lv, rv, 1, loop ? -1 : 0, rate);
         if (stream != 0) {
-            Voice voice = new Voice(sound, playback, stream, left, right, rate, loop, now);
+            Voice voice = new Voice(sound, playback, stream, volume, left, right, rate, loop, now);
             voice.completion = () -> finishVoice(voice, false);
             voices.add(voice);
             scheduleVoice(voice);
@@ -316,7 +340,7 @@ final class Audio {
     // decoded duration, adjusting the remaining source time after rate changes.
     private void scheduleVoice(Voice voice) {
         ui.removeCallbacks(voice.completion);
-        if (voice.loop) return;
+        if (voice.loop || voice.paused) return;
         long delay = (long) Math.ceil(voice.remaining / voice.rate / 1000000);
         ui.postDelayed(voice.completion, delay);
     }
@@ -334,17 +358,54 @@ final class Audio {
     private void setPlayback(int id, int playback, float volume, float left, float right, float rate) {
         for (Voice voice : voices) if (voice.sound.id == id && voice.playback == playback) {
             voice.advance(SystemClock.elapsedRealtimeNanos());
-            if (voice.remaining == 0) {
+            if (!voice.loop && !voice.paused && voice.remaining == 0) {
                 finishVoice(voice, false);
                 return;
             }
+            voice.volume = volume;
             voice.left = left;
             voice.right = right;
-            pool.setVolume(voice.stream, volume * left, volume * right);
+            pool.setVolume(voice.stream, mono ? volume : volume * left, mono ? volume : volume * right);
             pool.setRate(voice.stream, rate);
             voice.rate = rate;
             scheduleVoice(voice);
             return;
+        }
+    }
+
+    private void pausePlayback(int id, int playback) {
+        for (Voice voice : voices) if (voice.sound.id == id && voice.playback == playback) {
+            if (voice.paused) return;
+            voice.advance(SystemClock.elapsedRealtimeNanos());
+            if (!voice.loop && voice.remaining == 0) {
+                finishVoice(voice, false);
+                return;
+            }
+            voice.paused = true;
+            ui.removeCallbacks(voice.completion);
+            pool.pause(voice.stream);
+            return;
+        }
+    }
+
+    private void resumePlayback(int id, int playback) {
+        for (Voice voice : voices) if (voice.sound.id == id && voice.playback == playback) {
+            if (!voice.paused) return;
+            voice.paused = false;
+            voice.changed = SystemClock.elapsedRealtimeNanos();
+            pool.resume(voice.stream);
+            scheduleVoice(voice);
+            return;
+        }
+    }
+
+    private void setMono(boolean on) {
+        if (mono == on) return;
+        mono = on;
+        if (pool == null) return;
+        for (Voice voice : voices) {
+            pool.setVolume(voice.stream, mono ? voice.volume : voice.volume * voice.left,
+                    mono ? voice.volume : voice.volume * voice.right);
         }
     }
 

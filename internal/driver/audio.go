@@ -52,9 +52,15 @@ const (
 	AudioPlaybackSet
 	// AudioPlaybackStop stops Playback alone.
 	AudioPlaybackStop
+	// AudioPlaybackPause pauses Playback without ending it.
+	AudioPlaybackPause
+	// AudioPlaybackResume resumes a paused Playback from where it paused.
+	AudioPlaybackResume
+	// AudioSetMono mixes the engine's audio output down to mono when Mono is true.
+	AudioSetMono
 )
 
-var audioCommandNames = [...]string{"load", "play", "stop", "unload", "open", "preload", "resume", "pause", "seek", "set", "close", "read-latency", "playback-set", "playback-stop"}
+var audioCommandNames = [...]string{"load", "play", "stop", "unload", "open", "preload", "resume", "pause", "seek", "set", "close", "read-latency", "playback-set", "playback-stop", "playback-pause", "playback-resume", "set-mono"}
 
 // String returns the command's name, as traces print it: load, play, ...
 func (c AudioCommand) String() string {
@@ -90,6 +96,8 @@ type AudioRequest struct {
 	ProgressInterval time.Duration
 	// Position is AudioOpen's and AudioSeek's.
 	Position time.Duration
+	// Mono is AudioSetMono's: true sums stereo output to mono and ignores voice pan.
+	Mono bool
 }
 
 // AudioLoopStart keeps a loop's start inside a finite track. An offset at or beyond the end falls back to the start of the track.

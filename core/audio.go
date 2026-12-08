@@ -178,6 +178,56 @@ type audioState struct {
 	// sounds and players are what the platform may report of, by ID.
 	sounds  map[uint32]*soundBuffer
 	players map[uint32]*AudioPlayer
+	// mono mixes sounds, players and pull PCM outputs down to mono across the engine; monoTrees tracks which surfaces have been synced.
+	mono      atomic.Bool
+	monoTrees map[*Tree]bool
+}
+
+// SetAudioMonoOutput implements audio.SetMonoOutput.
+func (cx *Scope) SetAudioMonoOutput(on bool) {
+	if cx == nil || cx.rt == nil || cx.denied(serviceAudio, "") {
+		return
+	}
+	st := cx.rt.audioState()
+	st.mono.Store(on)
+	if t := cx.tree(); t != nil && Untracked(cx, cx.Env().CanPlayAudio) {
+		st.sendMono(t, on)
+	}
+	for t, sent := range st.monoTrees {
+		if sent != on {
+			st.sendMono(t, on)
+		}
+	}
+}
+
+func (st *audioState) syncMono(t *Tree) {
+	if t == nil {
+		return
+	}
+	on := st.mono.Load()
+	sent, ok := st.monoTrees[t]
+	if !ok {
+		if st.monoTrees == nil {
+			st.monoTrees = map[*Tree]bool{}
+		}
+		st.monoTrees[t] = false
+		t.root.addCleanup(func() { delete(st.monoTrees, t) })
+	}
+	if on && !sent {
+		st.sendMono(t, true)
+	}
+}
+
+func (st *audioState) sendMono(t *Tree, on bool) {
+	if st.monoTrees == nil {
+		st.monoTrees = map[*Tree]bool{}
+	}
+	if _, ok := st.monoTrees[t]; !ok {
+		t.root.addCleanup(func() { delete(st.monoTrees, t) })
+	}
+	enableService(t, driver.AudioEnabler.EnableAudio)
+	st.monoTrees[t] = on
+	t.sendAudio(0, driver.AudioRequest{Command: driver.AudioSetMono, Mono: on})
 }
 
 type soundKey struct {
@@ -358,6 +408,7 @@ func (cx *Scope) LoadSound(src AudioSource, done func(*Sound, error)) {
 		driver.SetImageSourceCheck(&audioSrc, check)
 		// Each sound and player starts by loading or opening, so the backend links its audio from these alone.
 		enableService(t, driver.AudioEnabler.EnableAudio)
+		st.syncMono(t)
 		t.sendAudio(b.id, driver.AudioRequest{Command: driver.AudioLoad, Source: audioSrc,
 			MaxBytes: limits.MaxEncodedBytes, MaxDuration: limits.MaxDuration, MaxDecodedBytes: limits.MaxDecodedBytes})
 	}
@@ -485,7 +536,7 @@ func (s *Sound) Play(v SoundVoice) *Playback {
 	}
 	b.key.tree.root.Env().resolve(driver.EnvLazyAudio)
 	if b.key.tree.reported.AudioPlaybackControls {
-		*p = Playback{sound: b, id: audioIDs.Add(1), ended: NewSignal(b.rt.root, false), volume: volume, rate: rate, pan: pan}
+		*p = Playback{sound: b, id: audioIDs.Add(1), ended: NewSignal(b.rt.root, false), paused: NewSignal(b.rt.root, false), volume: volume, rate: rate, pan: pan}
 		if b.playbacks == nil {
 			b.playbacks = map[uint32]*Playback{}
 		}
@@ -625,6 +676,7 @@ func (p *AudioPlayer) open() {
 	audioSrc := driver.ImageSource{URI: p.src.URI, Data: p.src.Data}
 	driver.SetImageSourceCheck(&audioSrc, p.check)
 	enableService(p.tree, driver.AudioEnabler.EnableAudio)
+	p.rt.audioState().syncMono(p.tree)
 	p.tree.sendAudio(p.id, driver.AudioRequest{Command: driver.AudioOpen, Source: audioSrc,
 		Volume: p.effectiveVolume(), Rate: p.rate, Loop: p.loop, LoopStart: max(0, p.opts.LoopStart), Session: p.opts.AudioSession, ProgressInterval: p.opts.ProgressInterval,
 		Position: p.position})

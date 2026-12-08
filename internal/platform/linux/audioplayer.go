@@ -20,13 +20,14 @@ import (
 // on the GTK thread, or a looping one's decoded track through the sound mixer
 // (audiotrack.go).
 type linuxPlayer struct {
-	owner  *window
-	audio  *linuxAudio
-	id     uint32
-	source driver.ImageSource
-	stream uintptr // GStreamer playbin pipeline
-	bus    uintptr // playbin's GstBus
-	file   audioPlayerFile
+	owner      *window
+	audio      *linuxAudio
+	id         uint32
+	source     driver.ImageSource
+	stream     uintptr // GStreamer playbin pipeline
+	bus        uintptr // playbin's GstBus
+	monoFilter uintptr // capsfilter inside playbin's audio-filter bin
+	file       audioPlayerFile
 
 	streamPlaying  bool
 	streamSeekable bool
@@ -266,6 +267,16 @@ func (p *linuxPlayer) openFile(source string) {
 	gValueSetString(&value, cstr(trackURI(source)))
 	gObjectSetProperty(pipeline, cstr("uri"), &value)
 	gValueUnset(uintptr(unsafe.Pointer(&value)))
+
+	var gerr uintptr
+	filterDesc := "audioconvert ! capsfilter name=mono caps=\"" + monoCapsString(p.audio.mono) + "\" ! audioconvert"
+	if filter := gstParseBin(cstr(filterDesc), 1, &gerr); filter != 0 {
+		p.monoFilter = gstBinGetByName(filter, cstr("mono"))
+		gObjectSetPtr(pipeline, cstr("audio-filter"), filter, 0)
+		gstObjectUnref(filter)
+	} else if gerr != 0 {
+		gErrorFree(gerr)
+	}
 
 	p.stream, p.bus = pipeline, bus
 	p.streamPlaying, p.streamSeekable, p.streamEnded = false, false, false
@@ -541,11 +552,19 @@ func (p *linuxPlayer) resetStream() {
 
 // dropStream frees the GStreamer playbin pipeline and leaves the player's state as it is.
 func (p *linuxPlayer) dropStream() {
+	if p.monoFilter != 0 {
+		gstObjectUnref(p.monoFilter)
+		p.monoFilter = 0
+	}
 	if p.stream != 0 {
 		freePlayerPipeline(p.stream, p.bus)
 		p.stream, p.bus = 0, 0
 	}
 	p.seeking, p.streamPlaying, p.streamSeekable, p.streamEnded = false, false, false, false
+}
+
+func (p *linuxPlayer) setMono(on bool) {
+	setCapsFilterMono(p.monoFilter, on)
 }
 
 // freePlayerPipeline stops a GStreamer playbin pipeline and releases its bus and pipeline references.
