@@ -26,6 +26,8 @@ type SuggestOptions struct {
 	Triggers []SuggestTrigger
 	// OnOpen and OnClose hear a query start and end.
 	OnOpen, OnClose func()
+	// OnAccept, when set, replaces Input's default text edit on Accept so a custom editor can replace UTF-16 range [from, to) with text or an inline token.
+	OnAccept func(from, to int, text string)
 }
 
 // Suggest follows a trigger query in a text field, such as a mention after "@" or a command after "/", and replaces it with the text a list beside the field accepts. It holds no rows: base.SuggestList shows them. Pass it to the field's Input.Suggest. It is created in the field's owner scope and is safe on that scope's engine goroutine, like signals and the rest of the reactive graph.
@@ -72,9 +74,16 @@ func (s *Suggest) Anchor() Bounds { return s.anchor.Get() }
 // Composing reports whether an input method composes in the field, when a list leaves the keys to it.
 func (s *Suggest) Composing() bool { return s != nil && s.composing.Get() }
 
-// Accept replaces the trigger and the query with text, puts the caret after it and closes the query, dismissing the trigger as Close does, so a text that starts with the trigger, such as "@alice", does not reopen it. An uncontrolled field takes the text itself, a controlled one through its OnChange.
+// Accept replaces the trigger and the query with text, puts the caret after it and closes the query, dismissing the trigger as Close does, so a text that starts with the trigger, such as "@alice", does not reopen it. An uncontrolled field takes the text itself, a controlled one through its OnChange. When SuggestOptions.OnAccept is set, it runs with the UTF-16 range [from, to) instead of editing an Input.
 func (s *Suggest) Accept(text string) {
 	if !s.Open() {
+		return
+	}
+	if s.opts.OnAccept != nil {
+		from, to := s.from, s.to
+		s.dismissed = from
+		s.close()
+		s.opts.OnAccept(from, to, text)
 		return
 	}
 	start := UTF16Offset(s.value, s.from)
@@ -102,6 +111,50 @@ func (s *Suggest) Accept(text string) {
 	// After the value, which the commit sends before its commands.
 	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemSelection, ID: n.id, Selection: s.selection})
 	t.changed = true
+}
+
+// Feed reports a custom editor's text and UTF-16 selection after a user edit or caret move, preserving any dismissed trigger across edits before it.
+func (s *Suggest) Feed(value string, selection TextRange) {
+	if s == nil {
+		return
+	}
+	s.dismissed = mapOffset(s.dismissed, s.value, value)
+	s.value = value
+	n := UTF16Len(value)
+	s.selection = TextRange{Start: max(0, min(selection.Start, n)), End: max(0, min(selection.End, n))}
+	s.update()
+}
+
+// Sync reports a custom editor's text set by the app, closing any active query.
+func (s *Suggest) Sync(value string) {
+	if s == nil {
+		return
+	}
+	s.sync(value)
+}
+
+// SetAnchor updates the caret's page bounds for a custom editor.
+func (s *Suggest) SetAnchor(bounds Bounds) {
+	if s == nil {
+		return
+	}
+	s.anchor.Set(bounds)
+}
+
+// SetFocused reports a custom editor's focus state, closing any active query on blur.
+func (s *Suggest) SetFocused(on bool) {
+	if s == nil {
+		return
+	}
+	s.focus(on)
+}
+
+// SetComposing reports whether an input method is composing in a custom editor.
+func (s *Suggest) SetComposing(on bool) {
+	if s == nil {
+		return
+	}
+	s.compose(on)
 }
 
 // Close ends an active query without changing the field. It stays closed on the trigger it closed, however the query grows or the caret moves within it, until that match ends or a trigger starts elsewhere.

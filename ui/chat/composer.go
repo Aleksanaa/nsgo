@@ -13,18 +13,36 @@ import (
 // the app's controls. Return sends on desktops and Shift+Return inserts a
 // line; phones keep Return for lines. While Running, Stop shows, and a
 // nonempty draft shows Send instead so the app can interrupt the run with
-// the new message. Labels are the app's; it clears the draft in OnSend and
-// owns cancelling in OnStop.
+// the new message. Labels are the app's; it clears the draft in OnSend or
+// OnSubmit and owns cancelling in OnStop.
+//
+// Plain-text apps bind Draft and OnDraftChange. Apps that place atomic inline
+// chips (files, agents, quotes, mentions) inside the draft bind Tokens and
+// OnTokensChange (or OnSubmit alone for an uncontrolled token draft), return
+// Suggestion.Token or Trigger.OnAcceptRun rows, and read the ordered runs in
+// OnSubmit.
 type Composer struct {
-	Draft                             func() string
-	OnDraftChange                     func(string)
+	Draft         func() string
+	OnDraftChange func(string)
+	// Tokens is a token-aware draft of text runs and atomic inline chips,
+	// replacing Draft when set (or when OnTokensChange, RenderToken,
+	// Trigger.OnAcceptRun, or OnSubmit without Draft is set).
+	Tokens         func() Draft
+	OnTokensChange func(Draft)
+	// RenderToken optionally draws an inline token chip in place of the
+	// default chip; selected is true while the editor's selection covers it.
+	RenderToken                       func(cx *core.Scope, token Token, selected bool) core.Node
 	Label                             string
 	Placeholder, SendLabel, StopLabel string
 	// PlaceholderFunc replaces Placeholder and may change.
 	PlaceholderFunc func() string
 	Running         func() bool
 	OnSend, OnStop  func()
-	// Suggest offers rows for the query typed after "@" at the caret, as a Trigger of "@" that SuggestLabel names. Choosing a row replaces the "@" and the query with its Insert, or its Label when Insert is empty.
+	// OnSubmit receives the structured Draft (text runs and inline tokens in
+	// order) when the user sends. In plain Draft mode it receives
+	// DraftText(draft).
+	OnSubmit func(Draft)
+	// Suggest offers rows for the query typed after "@" at the caret, as a Trigger of "@" that SuggestLabel names. Choosing a row replaces the "@" and the query with its Token (in a token-aware composer), its Insert, or its Label when Insert is empty.
 	Suggest func(query string) []Suggestion
 	// SuggestLabel names Suggest's list for screen readers, such as "Mentions", apart from the editor's Label.
 	SuggestLabel string
@@ -64,10 +82,13 @@ type Composer struct {
 	TestID string
 }
 
-// Suggestion is a Composer's row: a SuggestItem and the icon drawn before it.
+// Suggestion is a Composer's row: a SuggestItem, the icon drawn before it, and
+// an optional inline Token to insert in a token-aware composer instead of plain
+// text.
 type Suggestion struct {
 	base.SuggestItem
-	Icon func() *core.SVG
+	Icon  func() *core.SVG
+	Token *Token
 }
 
 // Trigger is a text that opens a Composer's list of suggestions of its own.
@@ -82,23 +103,62 @@ type Trigger struct {
 	Suggest func(query string) []Suggestion
 	// OnAccept hears a row chosen and returns the text that replaces Text and the query: row.Text() inserts the row as when OnAccept is nil, and "" removes them, for a row that attaches an item or runs a command instead.
 	OnAccept func(row Suggestion, index int) string
+	// OnAcceptRun, when set, replaces OnAccept and row.Token in a token-aware
+	// composer, returning the Run that replaces Text and the query: a TokenRun
+	// inserts an atomic chip, a TextRun inserts plain text, and a zero Run
+	// removes them.
+	OnAcceptRun func(row Suggestion, index int) Run
 }
 
 // Render implements core.Node.
 func (m Composer) Render(cx *core.Scope) core.Node {
 	colors := tonesOf(cx)
+	tokenMode := m.Tokens != nil || m.OnTokensChange != nil || m.RenderToken != nil || (m.OnSubmit != nil && m.Draft == nil && m.OnDraftChange == nil)
+	if !tokenMode {
+		for _, t := range m.Triggers {
+			if t.OnAcceptRun != nil {
+				tokenMode = true
+				break
+			}
+		}
+	}
 	draft := func() string {
 		if m.Draft == nil {
 			return ""
 		}
 		return m.Draft()
 	}
-	empty := func() bool { return strings.TrimSpace(draft()) == "" }
+	var tokenDraft *core.Signal[Draft]
+	var tokEditor *tokenEditor
+	if tokenMode {
+		tokenDraft = core.NewSignalFunc(cx, Draft{}, Draft.Equal)
+	}
+	empty := func() bool {
+		if tokenMode {
+			return tokenDraft.Get().Blank()
+		}
+		return strings.TrimSpace(draft()) == ""
+	}
+	atRestEmpty := func() bool {
+		if tokenMode {
+			return tokenDraft.Get().Empty()
+		}
+		return draft() == ""
+	}
 	running := func() bool { return is(m.Running) }
 	canSend := func() bool { return !empty() && !is(m.SendDisabled) }
 	send := func() {
-		if m.OnSend != nil && core.Untracked(cx, canSend) {
-			m.OnSend()
+		if (m.OnSend != nil || m.OnSubmit != nil) && core.Untracked(cx, canSend) {
+			if m.OnSubmit != nil {
+				if tokenMode {
+					m.OnSubmit(tokEditor.draft())
+				} else {
+					m.OnSubmit(DraftText(core.Untracked(cx, draft)))
+				}
+			}
+			if m.OnSend != nil {
+				m.OnSend()
+			}
 		}
 	}
 	focused, dragging := core.NewSignal(cx, false), core.NewSignal(cx, false)
@@ -113,13 +173,25 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 	var suggest *core.Suggest
 	var listed *core.Signal[bool]
 	var shown []Suggestion
+	var pendingAccept *Run
 	if len(triggers) > 0 {
 		opts := make([]core.SuggestTrigger, len(triggers))
 		for i, t := range triggers {
 			triggers[i].Text = cmp.Or(t.Text, "@")
 			opts[i] = core.SuggestTrigger{Text: triggers[i].Text, AtStart: t.AtStart}
 		}
-		suggest, listed = core.NewSuggest(cx, core.SuggestOptions{Triggers: opts}), core.NewSignal(cx, false)
+		sopts := core.SuggestOptions{Triggers: opts}
+		if tokenMode {
+			sopts.OnAccept = func(from, to int, text string) {
+				run := TextRun(text)
+				if pendingAccept != nil {
+					run = *pendingAccept
+					pendingAccept = nil
+				}
+				tokEditor.acceptRun(from, to, run)
+			}
+		}
+		suggest, listed = core.NewSuggest(cx, sopts), core.NewSignal(cx, false)
 	}
 	// opened is the trigger the open query follows.
 	opened := func() Trigger {
@@ -140,32 +212,74 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 	if m.TestID != "" {
 		editorID, suggestionsID = m.TestID+"-input", m.TestID+"-suggestions"
 	}
-	editor := base.Input{Value: draft, OnChange: m.OnDraftChange, Multiline: true, SubmitBehavior: submit, Label: m.Label, Placeholder: m.Placeholder, PlaceholderFunc: m.PlaceholderFunc, TestID: editorID, Suggest: suggest, AutoFocus: m.AutoFocus, Ref: m.Ref,
-		OnSubmit:      func(string) { send() },
-		OnPaste:       m.OnPaste,
-		PasteBehavior: m.PasteBehavior,
-		OnFocus: func() {
-			focused.Set(true)
-			if m.OnFocus != nil {
-				m.OnFocus()
-			}
-		},
-		OnBlur: func() {
-			focused.Set(false)
-			if m.OnBlur != nil {
-				m.OnBlur()
-			}
-		},
-		OnSelectionChange:   m.OnSelectionChange,
-		OnCaretMove:         m.OnCaretMove,
-		OnContentSizeChange: func(s core.Size) { height.Set(min(10*chatEditorLine, max(chatEditorLine, s.Height))) },
-		Style:               core.Style{Padding: core.Edges{Top: 2, Right: 14, Left: 14}, MinHeight: core.Pt(40), FontSize: 13.5, LineHeight: chatEditorLine, TextAlignVertical: core.TextAlignVerticalTop},
-		StyleFunc: func() core.Style {
-			return core.Style{Height: core.Pt(height.Get() + 2), Color: colors.Text(), PlaceholderColor: colors.Faint(), SelectionColor: cx.Palette().Selection, CaretColor: colors.Accent()}
-		}}
-	if suggest != nil {
-		// A combobox while it suggests, as base.Combobox's field is.
-		editor.Role, editor.Expanded = core.RoleCombobox, listed.Get
+	var editor core.Node
+	if tokenMode {
+		var listedFn func() bool
+		if listed != nil {
+			listedFn = listed.Get
+		}
+		tokEditor = newTokenEditor(cx, tokenEditorConfig{
+			tokens:          m.Tokens,
+			onTokensChange:  m.OnTokensChange,
+			onSubmit:        m.OnSubmit,
+			onSend:          send,
+			renderToken:     m.RenderToken,
+			label:           m.Label,
+			placeholder:     m.Placeholder,
+			placeholderFunc: m.PlaceholderFunc,
+			testID:          editorID,
+			suggest:         suggest,
+			listed:          listedFn,
+			autoFocus:       m.AutoFocus,
+			ref:             m.Ref,
+			onFocus: func() {
+				focused.Set(true)
+				if m.OnFocus != nil {
+					m.OnFocus()
+				}
+			},
+			onBlur: func() {
+				focused.Set(false)
+				if m.OnBlur != nil {
+					m.OnBlur()
+				}
+			},
+			onSelectionChange: m.OnSelectionChange,
+			onCaretMove:       m.OnCaretMove,
+			onPaste:           m.OnPaste,
+			pasteBehavior:     m.PasteBehavior,
+			draftSignal:       tokenDraft,
+		})
+		editor = tokEditor.view(height)
+	} else {
+		in := base.Input{Value: draft, OnChange: m.OnDraftChange, Multiline: true, SubmitBehavior: submit, Label: m.Label, Placeholder: m.Placeholder, PlaceholderFunc: m.PlaceholderFunc, TestID: editorID, Suggest: suggest, AutoFocus: m.AutoFocus, Ref: m.Ref,
+			OnSubmit:      func(string) { send() },
+			OnPaste:       m.OnPaste,
+			PasteBehavior: m.PasteBehavior,
+			OnFocus: func() {
+				focused.Set(true)
+				if m.OnFocus != nil {
+					m.OnFocus()
+				}
+			},
+			OnBlur: func() {
+				focused.Set(false)
+				if m.OnBlur != nil {
+					m.OnBlur()
+				}
+			},
+			OnSelectionChange:   m.OnSelectionChange,
+			OnCaretMove:         m.OnCaretMove,
+			OnContentSizeChange: func(s core.Size) { height.Set(min(10*chatEditorLine, max(chatEditorLine, s.Height))) },
+			Style:               core.Style{Padding: core.Edges{Top: 2, Right: 14, Left: 14}, MinHeight: core.Pt(40), FontSize: 13.5, LineHeight: chatEditorLine, TextAlignVertical: core.TextAlignVerticalTop},
+			StyleFunc: func() core.Style {
+				return core.Style{Height: core.Pt(height.Get() + 2), Color: colors.Text(), PlaceholderColor: colors.Faint(), SelectionColor: cx.Palette().Selection, CaretColor: colors.Accent()}
+			}}
+		if suggest != nil {
+			// A combobox while it suggests, as base.Combobox's field is.
+			in.Role, in.Expanded = core.RoleCombobox, listed.Get
+		}
+		editor = in
 	}
 	var row []core.Node
 	var accessory []core.Node
@@ -230,10 +344,30 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 				return nil
 			},
 			OnAccept: func(_ base.SuggestItem, i int) string {
-				if t := opened(); t.OnAccept != nil {
-					return t.OnAccept(shown[i], i)
+				row := shown[i]
+				t := opened()
+				if tokenMode {
+					var run Run
+					switch {
+					case t.OnAcceptRun != nil:
+						run = t.OnAcceptRun(row, i)
+					case t.OnAccept != nil:
+						run = TextRun(t.OnAccept(row, i))
+					case row.Token != nil:
+						run = TokenRun(*row.Token)
+					default:
+						run = TextRun(row.Text())
+					}
+					pendingAccept = &run
+					return ""
 				}
-				return shown[i].Text()
+				if t.OnAccept != nil {
+					return t.OnAccept(row, i)
+				}
+				if row.Token != nil && row.Insert == "" {
+					return row.Token.Label
+				}
+				return row.Text()
 			},
 			OnOpen: func() { listed.Set(true) }, OnClose: func() { listed.Set(false) }})
 	}
@@ -268,7 +402,7 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 		cx.Cleanup(func() { composers.Update(func(n int) int { return n - 1 }) })
 		// Only a single empty line with no attachments shows the card at rest.
 		card.OnLayout = func(b core.Bounds) {
-			if core.Untracked(cx, func() bool { return draft() == "" && !is(m.HasAttachments) }) {
+			if core.Untracked(cx, func() bool { return atRestEmpty() && !is(m.HasAttachments) }) {
 				m.State.card.Set(b.Size.Height)
 			}
 		}

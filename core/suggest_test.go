@@ -93,3 +93,56 @@ func TestSuggestionRangeTriggers(t *testing.T) {
 		})
 	}
 }
+
+func TestSuggestCustomEditor(t *testing.T) {
+	var s *Suggest
+	var acceptedFrom, acceptedTo int
+	var acceptedText string
+	var accepts int
+	h := newHost(t, Size{Width: 200, Height: 100}, func(cx *Scope) Node {
+		s = NewSuggest(cx, SuggestOptions{
+			Triggers: []SuggestTrigger{{Text: "@"}},
+			OnAccept: func(from, to int, text string) {
+				accepts++
+				acceptedFrom, acceptedTo, acceptedText = from, to, text
+			},
+		})
+		return View{}
+	})
+	h.commit()
+	s.SetFocused(true)
+	s.SetAnchor(Bounds{Origin: Point{X: 12, Y: 24}, Size: Size{Width: 1, Height: 18}})
+	s.Feed("see @ma", TextRange{Start: 7, End: 7})
+	if !s.Open() || s.Trigger() != "@" || s.Query() != "ma" {
+		t.Fatalf("open=%v trigger=%q query=%q", s.Open(), s.Trigger(), s.Query())
+	}
+	if a := s.Anchor(); a.Origin.X != 12 || a.Origin.Y != 24 {
+		t.Fatalf("anchor = %v", a)
+	}
+	s.SetComposing(true)
+	if !s.Composing() {
+		t.Fatal("composing did not set")
+	}
+	s.SetComposing(false)
+	s.Accept("@main.go")
+	if accepts != 1 || acceptedFrom != 4 || acceptedTo != 7 || acceptedText != "@main.go" {
+		t.Fatalf("accepted (%d, %d, %q) x%d", acceptedFrom, acceptedTo, acceptedText, accepts)
+	}
+	if s.Open() {
+		t.Fatal("suggest stayed open after Accept")
+	}
+	// Feeding back text starting with the same trigger at the dismissed offset stays closed.
+	s.Feed("see @main.go", TextRange{Start: 12, End: 12})
+	if s.Open() {
+		t.Fatal("suggest reopened on dismissed trigger")
+	}
+	// A new trigger elsewhere opens again, and Sync closes any open query.
+	s.Feed("see @main.go @x", TextRange{Start: 15, End: 15})
+	if !s.Open() || s.Query() != "x" {
+		t.Fatalf("new query did not open: open=%v query=%q", s.Open(), s.Query())
+	}
+	s.Sync("")
+	if s.Open() {
+		t.Fatal("Sync left suggest open")
+	}
+}
