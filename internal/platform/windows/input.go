@@ -1258,8 +1258,13 @@ func (w *window) windowFocus(focused bool) {
 		w.cancelPanelFrame()
 		w.visible = false
 		showWindow.Call(w.hwnd, swHide)
-		if w.hostWindow != nil && w.anchor != 0 {
-			w.hostWindow.panelBlurred(w.anchor)
+		tray := w.blurTray
+		if tray == 0 {
+			tray = w.anchor
+		}
+		w.blurTray = 0
+		if w.hostWindow != nil && tray != 0 {
+			w.hostWindow.panelBlurred(tray)
 		}
 		if w.engine != nil {
 			w.engine.Dispatch(driver.Event{Kind: driver.EventWindowHidden})

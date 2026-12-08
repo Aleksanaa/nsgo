@@ -162,12 +162,14 @@ func (s *surface) command(c *driver.WindowCommand) {
 		s.setWorkspaces(c.Workspaces)
 	case driver.WindowOrderFront:
 		if s.kind == driver.SurfacePanel {
+			s.blurTray = c.BlurTray
 			s.showPanel(s.anchor, s.anchorBounds, s.placement)
 		} else {
 			s.orderFront()
 		}
 	case driver.WindowShow:
 		if s.kind == driver.SurfacePanel {
+			s.blurTray = c.BlurTray
 			s.showPanel(c.Anchor, c.AnchorBounds, c.Placement)
 		} else {
 			s.show(c.Anchor)

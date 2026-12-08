@@ -23,7 +23,7 @@ type tray struct {
 	item  objc.ID
 	owner *surface // the surface that added it, which hears its clicks
 	view  *surface // the surface it draws itself with
-	// blurred is when a panel under it hid as it lost the focus: the
+	// blurred is when a panel shown from it hid as it lost the focus: the
 	// click on the icon that made it hide does not show it again.
 	blurred time.Time
 	// visible is whether the user can see the icon, as last reported: true until found otherwise, as the core starts.
@@ -178,6 +178,19 @@ func statusBar() objc.ID {
 	return objc.ID(apple.Class("NSStatusBar")).Send(sel("systemStatusBar"))
 }
 
+// trayBlurClick is how long after a panel hid on blur the icon's next click is the one that hid it.
+const trayBlurClick = 300 * time.Millisecond
+
+// suppressClick reports whether a click of button index on the icon ends the press that just hid a panel shown from it, spending the mark either way so a right-click does not swallow the primary click after it.
+func (tr *tray) suppressClick(index int) bool {
+	if tr.blurred.IsZero() {
+		return false
+	}
+	blurred := time.Since(tr.blurred) < trayBlurClick
+	tr.blurred = time.Time{}
+	return blurred && index == 0
+}
+
 // trayClicked reports a click on an icon's button: a right click or a
 // Control-click is secondary.
 func trayClicked(_ objc.ID, _ objc.SEL, button objc.ID) {
@@ -192,7 +205,7 @@ func trayClicked(_ objc.ID, _ objc.SEL, button objc.ID) {
 		objc.Send[uint](event, sel("modifierFlags"))&control != 0) {
 		index = 1
 	}
-	if index == 0 && time.Since(tr.blurred) < 300*time.Millisecond {
+	if tr.suppressClick(index) {
 		return
 	}
 	var bounds any

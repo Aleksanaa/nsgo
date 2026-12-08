@@ -85,7 +85,7 @@ type trayIcon struct {
 	unseen bool
 	// drawn says icon comes from the attached view and wins over the PNG fallback.
 	drawn bool
-	// blurred is when a panel under it hid as it lost the focus to a press on the icon: the click that press ends does not show it again.
+	// blurred is when a panel shown from it hid as it lost the focus to a press on the icon: the click that press ends does not show it again.
 	blurred time.Time
 }
 
@@ -238,7 +238,7 @@ func (w *window) readdTrays() {
 	}
 }
 
-// panelBlurred notes that a panel under icon id hid as it lost the focus. A press on the icon takes the focus before the shell reports the click it ends, which must not show the panel again; a press elsewhere is not marked, unless the shell does not say where the icon is.
+// panelBlurred notes that a panel shown from icon id hid as it lost the focus. A press on the icon takes the focus before the shell reports the click it ends, which must not show the panel again; a press elsewhere is not marked, unless the shell does not say where the icon is.
 func (w *window) panelBlurred(id uint32) {
 	tr := w.trays[id]
 	if tr == nil {

@@ -163,7 +163,13 @@ func (cx *Scope) SetWindowConstraints(c WindowConstraints) {
 }
 
 // OrderFront is the core's part of desktop.OrderFront, which apps use.
-func (cx *Scope) OrderFront() { cx.window(driver.WindowCommand{Action: driver.WindowOrderFront}) }
+func (cx *Scope) OrderFront() {
+	c := driver.WindowCommand{Action: driver.WindowOrderFront}
+	if t := cx.tree(); t != nil && t.window != nil && t.window.kind == driver.SurfacePanel {
+		c.BlurTray = cx.rt.clickingTray
+	}
+	cx.window(c)
+}
 
 // CursorPoint is the core's part of desktop.CursorPoint, which apps use
 // to read the pointer in desktop screen coordinates.

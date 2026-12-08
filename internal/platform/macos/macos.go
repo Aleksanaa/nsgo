@@ -257,11 +257,12 @@ type surface struct {
 	// loopback are the auth sessions without a callback scheme, which the default browser shows.
 	loopback loopback.Sessions
 	// id is the surface's tree for a surface the app opened, of kind;
-	// tray is the tray icon a SurfaceTrayIcon draws, anchor the one a panel last showed under, and anchorBounds and placement where core.Window.ShowAt last placed it, placement WindowPlaceDefault for nowhere. hideOnBlur hides a panel as it loses the focus, and noActivate keeps it from ever taking it.
+	// tray is the tray icon a SurfaceTrayIcon draws, anchor the one a panel last showed under, blurTray the one whose click last showed it, and anchorBounds and placement where core.Window.ShowAt last placed it, placement WindowPlaceDefault for nowhere. hideOnBlur hides a panel as it loses the focus, and noActivate keeps it from ever taking it.
 	id                uint32
 	kind              driver.SurfaceKind
 	tray              uint32
 	anchor            uint32
+	blurTray          uint32
 	anchorBounds      driver.Bounds
 	placement         driver.WindowPlacement
 	hideOnBlur        bool

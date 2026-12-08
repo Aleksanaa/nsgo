@@ -34,8 +34,9 @@ func TestTrayClickReportsCurrentBoundsWithoutChangingCallbacks(t *testing.T) {
 		t.Fatalf("clicks%d bounds%+v available%v", clicks, got, available)
 	}
 	if commands := w.take(panel.t.id, driver.ItemWindow); len(commands) != 1 ||
-		commands[0].Window().AnchorBounds != want || commands[0].Window().Placement != driver.WindowPlaceBottom {
-		t.Fatalf("popup did not receive the click's screen bounds: %+v", commands)
+		commands[0].Window().AnchorBounds != want || commands[0].Window().Placement != driver.WindowPlaceBottom ||
+		commands[0].Window().Anchor != 0 || commands[0].Window().BlurTray != tray.cfg.ID {
+		t.Fatalf("popup did not receive the click's screen bounds and blur guard: %+v", commands)
 	}
 	// A later click with unavailable geometry must not reuse stale bounds.
 	w.dispatch(0, driver.Event{Kind: driver.EventTray, Count: tray.cfg.ID})
@@ -109,4 +110,93 @@ func TestTrayVisibleFollowsThePlatform(t *testing.T) {
 	if none.Visible() {
 		t.Fatal("a nil tray is visible")
 	}
+}
+
+func TestTrayClickMarksPanelsForBlurGuard(t *testing.T) {
+	var (
+		showAtPanel, showPanel, togglePanel, effectPanel, dockedPanel, menuPanel *Window
+		openEffect                                                               *Signal[bool]
+		action                                                                   string
+		onClickTray, dockedTray, menuTray                                        *Tray
+	)
+	bounds := Bounds{Origin: Point{X: 120, Y: 24}, Size: Size{Width: 28, Height: 22}}
+	w := newWindows(t, func(cx *Scope) {
+		openEffect = NewSignal(cx, false)
+		showAtPanel = cx.OpenPanel(PanelOptions{HideOnBlur: true}, func(*Scope) Node { return Text{Content: "showAt"} })
+		showPanel = cx.OpenPanel(PanelOptions{HideOnBlur: true}, func(*Scope) Node { return Text{Content: "show"} })
+		togglePanel = cx.OpenPanel(PanelOptions{HideOnBlur: true}, func(*Scope) Node { return Text{Content: "toggle"} })
+		effectPanel = cx.OpenPanel(PanelOptions{HideOnBlur: true}, func(*Scope) Node { return Text{Content: "effect"} })
+		dockedPanel = cx.OpenPanel(PanelOptions{HideOnBlur: true, Dock: PanelDock{Edge: PlaceTop}}, func(*Scope) Node { return Text{Content: "docked"} })
+		menuPanel = cx.OpenPanel(PanelOptions{HideOnBlur: true}, func(*Scope) Node { return Text{Content: "menu"} })
+		cx.Effect(func() {
+			if openEffect.Get() {
+				_ = effectPanel.ShowAt(bounds, PlaceBottom)
+			}
+		})
+		onClickTray = cx.NewTray(TrayOptions{OnClick: func() {
+			switch action {
+			case "showAt":
+				b, _ := onClickTray.ClickBounds()
+				_ = showAtPanel.ShowAt(b, PlaceBottom)
+			case "show":
+				showPanel.Show()
+			case "toggle":
+				togglePanel.Toggle()
+			case "effect":
+				openEffect.Set(true)
+			}
+		}})
+		dockedTray = cx.NewTray(TrayOptions{Panel: dockedPanel})
+		menuTray = cx.NewTray(TrayOptions{Menu: func() []MenuItem {
+			menuPanel.Show()
+			return nil
+		}})
+	})
+	checkCmd := func(name string, p *Window, wantAction driver.WindowAction, wantAnchor, wantBlurTray uint32) {
+		t.Helper()
+		cmds := w.take(p.t.id, driver.ItemWindow)
+		if len(cmds) != 1 {
+			t.Fatalf("%s: got %d commands (%+v), want 1", name, len(cmds), cmds)
+		}
+		c := cmds[0].Window()
+		if c.Action != wantAction || c.Anchor != wantAnchor || c.BlurTray != wantBlurTray {
+			t.Fatalf("%s: got action=%v anchor=%d blurTray=%d; want action=%v anchor=%d blurTray=%d",
+				name, c.Action, c.Anchor, c.BlurTray, wantAction, wantAnchor, wantBlurTray)
+		}
+	}
+
+	action = "showAt"
+	w.dispatch(0, driver.Event{Kind: driver.EventTray, Count: onClickTray.cfg.ID, Data: bounds})
+	checkCmd("OnClick ShowAt", showAtPanel, driver.WindowShow, 0, onClickTray.cfg.ID)
+
+	action = "show"
+	w.dispatch(0, driver.Event{Kind: driver.EventTray, Count: onClickTray.cfg.ID})
+	checkCmd("OnClick Show", showPanel, driver.WindowShow, 0, onClickTray.cfg.ID)
+
+	action = "toggle"
+	w.dispatch(0, driver.Event{Kind: driver.EventTray, Count: onClickTray.cfg.ID})
+	checkCmd("OnClick Toggle", togglePanel, driver.WindowOrderFront, 0, onClickTray.cfg.ID)
+
+	action = "effect"
+	w.dispatch(0, driver.Event{Kind: driver.EventTray, Count: onClickTray.cfg.ID})
+	checkCmd("OnClick synchronous effect", effectPanel, driver.WindowShow, 0, onClickTray.cfg.ID)
+
+	// An edge-docked panel in TrayOptions.Panel keeps Anchor 0 while carrying BlurTray.
+	w.dispatch(0, driver.Event{Kind: driver.EventTray, Count: dockedTray.cfg.ID})
+	checkCmd("TrayOptions.Panel docked", dockedPanel, driver.WindowShow, 0, dockedTray.cfg.ID)
+
+	// A secondary click does not guard panels against primary clicks.
+	w.dispatch(0, driver.Event{Kind: driver.EventTray, Count: menuTray.cfg.ID, Index: 1})
+	checkCmd("secondary click Menu", menuPanel, driver.WindowShow, 0, 0)
+
+	// Showing outside a tray click clears BlurTray so the tray click is not suppressed.
+	if err := showAtPanel.ShowAt(bounds, PlaceBottom); err != nil {
+		t.Fatal(err)
+	}
+	w.commit()
+	checkCmd("outside ShowAt", showAtPanel, driver.WindowShow, 0, 0)
+
+	togglePanel.Focus()
+	w.commit()
+	checkCmd("outside Focus", togglePanel, driver.WindowOrderFront, 0, 0)
 }

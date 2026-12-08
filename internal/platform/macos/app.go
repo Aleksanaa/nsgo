@@ -453,10 +453,15 @@ func (s *surface) hidePanel(blurred bool) {
 	s.stopOutsideClicks()
 	s.window.Send(sel("orderOut:"), objc.ID(0))
 	s.repickPanel()
+	tray := s.blurTray
+	if tray == 0 {
+		tray = s.anchor
+	}
+	s.blurTray = 0
 	if !blurred {
 		return
 	}
-	if tr := trays[s.anchor]; tr != nil {
+	if tr := trays[tray]; tr != nil {
 		tr.blurred = time.Now()
 	}
 	s.engine.Dispatch(driver.Event{Kind: driver.EventWindowHidden})

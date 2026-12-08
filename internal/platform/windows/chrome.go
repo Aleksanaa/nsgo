@@ -361,7 +361,7 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 			break
 		}
 		if w.kind == driver.SurfacePanel {
-			w.anchor, w.anchorBounds, w.placement = c.Anchor, c.AnchorBounds, c.Placement
+			w.anchor, w.blurTray, w.anchorBounds, w.placement = c.Anchor, c.BlurTray, c.AnchorBounds, c.Placement
 			if w.dock.Edge != driver.WindowPlaceDefault {
 				if !w.placeDockedPanel() {
 					break
@@ -381,6 +381,7 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 	case driver.WindowHide:
 		w.cancelPanelFrame()
 		w.visible = false
+		w.blurTray = 0
 		showWindow.Call(w.hwnd, swHide)
 	case driver.WindowSetFrame:
 		w.setWindowFrame(c.Frame)
@@ -394,6 +395,7 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 			break
 		}
 		if w.kind == driver.SurfacePanel {
+			w.blurTray = c.BlurTray
 			if w.dock.Edge != driver.WindowPlaceDefault {
 				if !w.placeDockedPanel() {
 					break

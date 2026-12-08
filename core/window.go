@@ -384,6 +384,9 @@ func (w *Window) endsApp(main bool) bool {
 
 // command sends c to the window's platform.
 func (w *Window) command(c driver.WindowCommand) {
+	if w.kind == driver.SurfacePanel && (c.Action == driver.WindowShow || c.Action == driver.WindowOrderFront) && c.BlurTray == 0 {
+		c.BlurTray = w.t.rt.clickingTray
+	}
 	t := w.t
 	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemWindow, Payload: &c})
 	t.changed = true
@@ -404,12 +407,13 @@ func (w *Window) showAt(tray uint32) {
 		return
 	}
 	if w.edgeDocked {
-		w.Show()
+		w.visible.Set(true)
+		w.command(driver.WindowCommand{Action: driver.WindowShow, BlurTray: tray})
 		return
 	}
 	w.visible.Set(true)
 	w.anchorBounds, w.placement = Bounds{}, driver.WindowPlaceDefault
-	w.command(driver.WindowCommand{Action: driver.WindowShow, Anchor: tray})
+	w.command(driver.WindowCommand{Action: driver.WindowShow, Anchor: tray, BlurTray: tray})
 }
 
 // ShowAt shows a panel beside anchor, a rectangle in the desktop's screen coordinates (those of Env.Displays and SetWindowFrame) such as a text caret's, on placement's side of it, below for PlaceDefault: it flips to the opposite side when only that one fits on the display that holds anchor's center, and is clamped into that display's visible frame when neither does. A zero-sized anchor is a point, such as the pointer's. Show, Focus and Toggle keep the placement until a tray icon shows the panel under itself. It returns an unavailable error for a window that is not a panel; a platform that cannot place it, Linux on Wayland, reports so to OnPlacementError and leaves it hidden.
@@ -1106,6 +1110,11 @@ func (t *Tree) surfaceEvent(ev driver.Event) bool {
 		}
 	case driver.EventTray:
 		if tr := rt.trays[ev.Count]; tr != nil {
+			prev := rt.clickingTray
+			if ev.Index == 0 {
+				rt.clickingTray = tr.cfg.ID
+			}
+			defer func() { rt.clickingTray = prev }()
 			t.within(tr.owner, func() { tr.click(tr, ev) })
 		}
 	case driver.EventTrayVisible:

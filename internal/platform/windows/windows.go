@@ -418,8 +418,9 @@ type window struct {
 	// axFocusView and axFocusPart hold the canvas node targeted by ItemAccessibilityFocus or UIA SetFocus.
 	axFocusView driver.NodeID
 	axFocusPart int
-	// anchor is the tray icon a panel last showed under, 0 for none, and anchorBounds and placement where core.Window.ShowAt last placed it, placement WindowPlaceDefault for nowhere. noActivate keeps a panel from ever taking the focus.
+	// anchor is the tray icon a panel last showed under, blurTray the one whose click last showed it, 0 for none, and anchorBounds and placement where core.Window.ShowAt last placed it, placement WindowPlaceDefault for nowhere. noActivate keeps a panel from ever taking the focus.
 	anchor       uint32
+	blurTray     uint32
 	anchorBounds driver.Bounds
 	placement    driver.WindowPlacement
 	// level is where the window stacks among the others (setLevel). A panel

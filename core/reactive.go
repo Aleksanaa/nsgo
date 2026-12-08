@@ -306,11 +306,13 @@ type runtime struct {
 	// authLinks claim the private redirect URIs whose callbacks arrive as open links, including sessions started in an opened surface.
 	authLinks map[string]*authSession
 	// dock is the app icon's menu, the one a surface set last.
-	dock     dockMenu
-	trays    map[uint32]*Tray
-	trayID   uint32
-	hotKeys  []*hotKey
-	hotKeyID uint32
+	dock   dockMenu
+	trays  map[uint32]*Tray
+	trayID uint32
+	// clickingTray is the tray icon whose primary click is running now, so panels shown during the same event carry its blur guard.
+	clickingTray uint32
+	hotKeys      []*hotKey
+	hotKeyID     uint32
 	// takesHotKeys is RootOptions.HotKeys.
 	takesHotKeys bool
 	// theme is DefaultTheme's, made on first use; subtreeAppearance
