@@ -22,6 +22,9 @@ type appleUploader struct {
 	keyID, issuer       string
 	keyFile             string
 	removeKeyFiles      func()
+	pollInterval        time.Duration
+	waitTimeout         time.Duration
+	uploadFunc          func(ctx context.Context, file string, build appleUpload) error
 }
 
 // newAppleUploader reads the App Store Connect key that store listings read, NSGO_APP_STORE_KEY or else the notarization key. A key given as PEM text is written to a private temporary file for altool; close removes it.
@@ -73,12 +76,12 @@ func (u appleUploader) publish(ctx context.Context, file string, build appleUplo
 }
 
 func (u appleUploader) publishResult(ctx context.Context, file string, build appleUpload) (applePublishResult, []string, error) {
-	if err := checkAppleAgreementsPreflight(ctx, u.webAgreements, u.paidApp, u.webAgreementsStrict); err != nil {
-		return applePublishResult{}, nil, err
-	}
-	appID, err := u.checkBuild(ctx, build)
-	if err != nil {
-		return applePublishResult{}, nil, err
+	return u.publishWithPlanResult(ctx, file, build, testFlightPlan{})
+}
+
+func (u appleUploader) uploadPackage(ctx context.Context, file string, build appleUpload) error {
+	if u.uploadFunc != nil {
+		return u.uploadFunc(ctx, file, build)
 	}
 	event("uploading %s %s (%s) to App Store Connect and waiting for processing", build.bundle, build.version, build.build)
 	cmd := exec.CommandContext(ctx, "xcrun", "altool", "--upload-package", file, "--wait", "--show-progress",
@@ -87,27 +90,16 @@ func (u appleUploader) publishResult(ctx context.Context, file string, build app
 	if err := cmd.Run(); err != nil {
 		wrapped := fmt.Errorf("App Store Connect upload or processing failed: %w", err)
 		if errors.Is(err, exec.ErrNotFound) {
-			return applePublishResult{}, nil, wrapped
+			return wrapped
 		}
-		return applePublishResult{}, nil, apiError(storeTargetAppStore, 0, "UPLOAD_FAILED", wrapped)
+		return apiError(storeTargetAppStore, 0, "UPLOAD_FAILED", wrapped)
 	}
 	done("App Store Connect processed %s %s (%s)", build.bundle, build.version, build.build)
-	res := applePublishResult{
-		AppID:       appID,
-		BundleID:    build.bundle,
-		Platform:    build.platform,
-		Version:     build.version,
-		BuildNumber: build.build,
-	}
-	var warnings []string
-	buildID, state, lookupErr := u.lookupBuild(ctx, appID, build)
-	if lookupErr != nil {
-		warnings = append(warnings, fmt.Sprintf("App Store Connect build lookup after upload failed: %v", lookupErr))
-	} else {
-		res.BuildID = buildID
-		res.ProcessingState = state
-	}
-	return res, warnings, nil
+	return nil
+}
+
+func (u appleUploader) preflightBuild(ctx context.Context, build appleUpload) (string, error) {
+	return u.checkBuild(ctx, build)
 }
 
 func (u appleUploader) list(ctx context.Context, resource string, query url.Values) ([]ascResource, error) {

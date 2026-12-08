@@ -1034,3 +1034,72 @@ steam:
 		})
 	}
 }
+
+func TestLoadAppleTestFlight(t *testing.T) {
+	dir := t.TempDir()
+	writeYAML(t, dir, `name: Orbit
+apple:
+  testflight:
+    groups: [Internal QA, External Beta]
+    testers: [alice@example.com]
+    file: store/testflight.yaml
+    uses_non_exempt_encryption: false
+    submit_for_review: true
+    notify: false
+    feedback_email: beta@example.com
+    review:
+      contact_first_name: Jane
+      contact_last_name: Doe
+      contact_email: jane@example.com
+      contact_phone: "+1-555-0100"
+      notes: Sign in with demo credentials.
+      demo_account_required: true
+      demo_account_name: reviewer@example.com
+`)
+	cfg, err := project.Load(dir)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	tf := cfg.Apple.TestFlight
+	if !slices.Equal(tf.Groups, []string{"Internal QA", "External Beta"}) {
+		t.Errorf("Groups = %v", tf.Groups)
+	}
+	if !slices.Equal(tf.Testers, []string{"alice@example.com"}) {
+		t.Errorf("Testers = %v", tf.Testers)
+	}
+	if want := filepath.Join(dir, "store", "testflight.yaml"); tf.File != want {
+		t.Errorf("File = %q, want %q", tf.File, want)
+	}
+	if tf.UsesNonExemptEncryption == nil || *tf.UsesNonExemptEncryption {
+		t.Errorf("UsesNonExemptEncryption = %v, want false", tf.UsesNonExemptEncryption)
+	}
+	if tf.SubmitForReview == nil || !*tf.SubmitForReview {
+		t.Errorf("SubmitForReview = %v, want true", tf.SubmitForReview)
+	}
+	if tf.Notify == nil || *tf.Notify {
+		t.Errorf("Notify = %v, want false", tf.Notify)
+	}
+	if tf.FeedbackEmail != "beta@example.com" || tf.Review.ContactEmail != "jane@example.com" {
+		t.Errorf("emails = %q, %q", tf.FeedbackEmail, tf.Review.ContactEmail)
+	}
+
+	for _, tc := range []struct {
+		name, body, want string
+	}{
+		{"empty group", "groups: ['']", "groups[0]"},
+		{"duplicate group", "groups: [QA, qa]", "groups repeats"},
+		{"invalid tester", "testers: [not-an-email]", "not a valid email"},
+		{"duplicate tester", "testers: [a@example.com, A@EXAMPLE.COM]", "testers repeats"},
+		{"bad feedback email", "feedback_email: nope", "feedback_email"},
+		{"bad contact email", "review:\n      contact_email: nope", "contact_email"},
+		{"password in yaml rejected", "review:\n      demo_account_password: secret", "demo_account_password"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := t.TempDir()
+			writeYAML(t, d, "name: Orbit\napple:\n  testflight:\n    "+tc.body+"\n")
+			if _, err := project.Load(d); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Load error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}

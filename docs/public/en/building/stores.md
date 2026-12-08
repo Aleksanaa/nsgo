@@ -217,6 +217,8 @@ store/
     listing.yaml            # version: 1, title, subtitle, short_description, keywords, URLs, media
     description.md          # full description (optional file in place of YAML description)
     release_notes.md        # what's new (optional file in place of YAML release_notes)
+    what_to_test.md         # TestFlight What to Test notes (optional file in place of YAML what_to_test)
+    beta_description.md     # TestFlight beta app description (optional file in place of YAML beta_description)
     promotional_text.md     # App Store promotional text (optional file)
     screenshots/
   zh-Hans/
@@ -384,16 +386,45 @@ When `store/app_store/declarations.yaml` declares `age_rating`, the `compliance.
 
 ## App Store Connect
 
-Register missing bundle IDs and capabilities and fetch App Store provisioning profiles into the tool's cache with `nsgo sign` (see [App Store Connect signing](signing.md#app-store-connect-signing)), or name profiles in `nsgo.yaml`'s `sign` section, then build and upload:
+Register missing bundle IDs and capabilities and fetch App Store provisioning profiles into the tool's cache with `nsgo sign` (see [App Store Connect signing](signing.md#app-store-connect-signing)), or name profiles in `nsgo.yaml`'s `sign` section, then build, upload and distribute to TestFlight:
 
 ```sh
 nsgo sign -target ios
 nsgo build -target ios -channel store
 nsgo publish ios path/to/Hello.ipa
 nsgo publish macos path/to/Hello.pkg
+nsgo publish ios -group "Internal QA" -uses-non-exempt-encryption=false path/to/Hello.ipa
+nsgo publish ios -testflight testflight.yaml -dry-run path/to/Hello.ipa
 ```
 
-The tool checks the build number and reports processing for TestFlight. Raise `build_number` for each upload.
+The tool checks the build number, validates TestFlight groups and testers before uploading, reports processing, and then applies TestFlight distribution settings. Raise `build_number` for each upload.
+
+Configure TestFlight distribution in `nsgo.yaml` under `apple.testflight` (flags override these values):
+
+```yaml
+apple:
+  testflight:
+    groups: [Internal QA, External Beta]    # beta group names or IDs
+    testers: [alice@example.com]            # optional individual testers
+    file: store/testflight.yaml             # declarative groups and testers synced idempotently
+    uses_non_exempt_encryption: false       # answers export compliance when Info.plist omits ITSAppUsesNonExemptEncryption
+    submit_for_review: true                 # submits external builds for Beta App Review (default true)
+    notify: true                            # automatic tester notifications (default true)
+    feedback_email: beta@example.com
+    review:
+      contact_first_name: Jane
+      contact_last_name: Doe
+      contact_email: jane@example.com
+      contact_phone: "+1-555-0100"
+      notes: Sign in with the demo account.
+      demo_account_required: true
+      demo_account_name: reviewer@example.com  # password comes from NSGO_BETA_DEMO_PASSWORD
+```
+
+- Put per-locale TestFlight notes in `store/<locale>/what_to_test.md` (or `what_to_test` in `<locale>/listing.yaml`) and beta app descriptions in `store/<locale>/beta_description.md`. `app_store.feedback_email` and `app_store.beta_review` can also live in `store/listing.yaml`.
+- Keep groups and testers in a versioned YAML file (`apple.testflight.file` or `-testflight FILE`): missing groups and testers are created idempotently and existing memberships are left untouched. Any requested group or tester missing from both App Store Connect and the file fails before upload.
+- Distributing to an external group submits the build for Beta App Review unless `-submit=false` (or `submit_for_review: false`) is set. Never store the demo account password in YAML; pass it in `NSGO_BETA_DEMO_PASSWORD`.
+- `-dry-run` validates the package, listings, TestFlight file and App Store Connect preflight state without uploading or modifying App Store Connect.
 
 Once App Store Connect finishes processing the build and `nsgo publish -store appstore` has updated the version's metadata, submit the version for App Review:
 

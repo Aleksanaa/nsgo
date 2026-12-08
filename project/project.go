@@ -407,6 +407,46 @@ type AppleConfig struct {
 	// Privacy adds the app's required-reason APIs, tracking settings and
 	// collected data to PrivacyInfo.xcprivacy.
 	Privacy PrivacySettings `yaml:"privacy"`
+	// TestFlight configures TestFlight distribution during nsgo publish ios|macos.
+	TestFlight TestFlightConfig `yaml:"testflight"`
+}
+
+// TestFlightConfig is nsgo.yaml's apple.testflight section.
+type TestFlightConfig struct {
+	// Groups names TestFlight beta groups (names or IDs) to distribute uploaded builds to.
+	Groups []string `yaml:"groups"`
+	// Testers lists individual TestFlight tester email addresses to assign to uploaded builds.
+	Testers []string `yaml:"testers"`
+	// File points to a TestFlight YAML file declaring beta groups and testers
+	// to sync idempotently before distribution (relative to nsgo.yaml).
+	File string `yaml:"file"`
+	// UsesNonExemptEncryption answers App Store Connect export compliance
+	// (builds.usesNonExemptEncryption) when ITSAppUsesNonExemptEncryption is
+	// absent from the bundle's Info.plist.
+	UsesNonExemptEncryption *bool `yaml:"uses_non_exempt_encryption"`
+	// SubmitForReview controls whether builds distributed to external groups are
+	// submitted for Beta App Review (true by default when external groups are used).
+	SubmitForReview *bool `yaml:"submit_for_review"`
+	// Notify controls whether TestFlight automatically notifies testers when the
+	// build is ready (true by default when omitted).
+	Notify *bool `yaml:"notify"`
+	// FeedbackEmail is the default TestFlight beta app feedback email when not
+	// overridden per locale in store listings.
+	FeedbackEmail string `yaml:"feedback_email"`
+	// Review holds Beta App Review contact, notes and demo account metadata.
+	// The demo account password is read from NSGO_BETA_DEMO_PASSWORD, never YAML.
+	Review TestFlightReviewConfig `yaml:"review"`
+}
+
+// TestFlightReviewConfig holds App Store Connect betaAppReviewDetails fields.
+type TestFlightReviewConfig struct {
+	ContactFirstName    string `yaml:"contact_first_name"`
+	ContactLastName     string `yaml:"contact_last_name"`
+	ContactEmail        string `yaml:"contact_email"`
+	ContactPhone        string `yaml:"contact_phone"`
+	Notes               string `yaml:"notes"`
+	DemoAccountRequired *bool  `yaml:"demo_account_required"`
+	DemoAccountName     string `yaml:"demo_account_name"`
 }
 
 // IOSConfig is nsgo.yaml's ios section.
@@ -1001,6 +1041,9 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
 	if err := c.validatePrivacy(); err != nil {
+		return fmt.Errorf("nsgo.yaml: %w", err)
+	}
+	if err := c.validateTestFlight(); err != nil {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
 	if err := c.validateCloud(); err != nil {

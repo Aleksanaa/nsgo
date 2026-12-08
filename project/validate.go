@@ -1468,3 +1468,57 @@ func (c *Config) validateAndroidChannels() error {
 	}
 	return nil
 }
+
+func (c *Config) validateTestFlight() error {
+	tf := &c.Apple.TestFlight
+	seenGroups := make(map[string]bool, len(tf.Groups))
+	for i, raw := range tf.Groups {
+		g := strings.TrimSpace(raw)
+		if g == "" {
+			return fmt.Errorf("apple.testflight.groups[%d] must not be empty", i)
+		}
+		key := strings.ToLower(g)
+		if seenGroups[key] {
+			return fmt.Errorf("apple.testflight.groups repeats %q", g)
+		}
+		seenGroups[key] = true
+		tf.Groups[i] = g
+	}
+	seenTesters := make(map[string]bool, len(tf.Testers))
+	for i, raw := range tf.Testers {
+		email := strings.TrimSpace(raw)
+		if !validSimpleEmail(email) {
+			return fmt.Errorf("apple.testflight.testers[%d]: %q is not a valid email address", i, raw)
+		}
+		key := strings.ToLower(email)
+		if seenTesters[key] {
+			return fmt.Errorf("apple.testflight.testers repeats %q", email)
+		}
+		seenTesters[key] = true
+		tf.Testers[i] = email
+	}
+	if tf.File != "" {
+		tf.File = c.Resolve(strings.TrimSpace(tf.File))
+	}
+	if tf.FeedbackEmail != "" {
+		tf.FeedbackEmail = strings.TrimSpace(tf.FeedbackEmail)
+		if !validSimpleEmail(tf.FeedbackEmail) {
+			return fmt.Errorf("apple.testflight.feedback_email: %q is not a valid email address", tf.FeedbackEmail)
+		}
+	}
+	if tf.Review.ContactEmail != "" {
+		tf.Review.ContactEmail = strings.TrimSpace(tf.Review.ContactEmail)
+		if !validSimpleEmail(tf.Review.ContactEmail) {
+			return fmt.Errorf("apple.testflight.review.contact_email: %q is not a valid email address", tf.Review.ContactEmail)
+		}
+	}
+	return nil
+}
+
+func validSimpleEmail(s string) bool {
+	if s == "" || strings.ContainsAny(s, " \t\r\n") {
+		return false
+	}
+	local, domain, ok := strings.Cut(s, "@")
+	return ok && local != "" && domain != "" && strings.Contains(domain, ".") && !strings.Contains(domain, "@")
+}

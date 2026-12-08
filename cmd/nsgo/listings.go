@@ -37,6 +37,8 @@ const (
 	appStoreDescriptionMax     = 4000
 	appStoreKeywordsMax        = 100
 	appStoreReleaseNotesMax    = 4000
+	appStoreWhatToTestMax      = 4000
+	appStoreBetaDescriptionMax = 4000
 	appStorePromotionalTextMax = 170
 	appStoreMaxScreenshots     = 10
 	appStoreMaxPreviews        = 3
@@ -85,7 +87,19 @@ type appStoreManifestConfig struct {
 	PhasedRelease       *bool                 `yaml:"phased_release"`
 	ReleaseType         string                `yaml:"release_type"`
 	EarliestReleaseDate string                `yaml:"earliest_release_date"`
-	AppClip             appStoreAppClipConfig `yaml:"app_clip"`
+	AppClip             appStoreAppClipConfig    `yaml:"app_clip"`
+	FeedbackEmail       string                   `yaml:"feedback_email"`
+	BetaReview          appStoreBetaReviewConfig `yaml:"beta_review"`
+}
+
+type appStoreBetaReviewConfig struct {
+	ContactFirstName    string `yaml:"contact_first_name"`
+	ContactLastName     string `yaml:"contact_last_name"`
+	ContactEmail        string `yaml:"contact_email"`
+	ContactPhone        string `yaml:"contact_phone"`
+	Notes               string `yaml:"notes"`
+	DemoAccountRequired *bool  `yaml:"demo_account_required"`
+	DemoAccountName     string `yaml:"demo_account_name"`
 }
 
 type googlePlayManifestConfig struct {
@@ -149,6 +163,8 @@ type localeListingFile struct {
 	Description      string                       `yaml:"description"`
 	Keywords         storeKeywords                `yaml:"keywords"`
 	ReleaseNotes     string                       `yaml:"release_notes"`
+	WhatToTest       string                       `yaml:"what_to_test"`
+	BetaDescription  string                       `yaml:"beta_description"`
 	PromotionalText  string                       `yaml:"promotional_text"`
 	SupportURL       string                       `yaml:"support_url"`
 	MarketingURL     string                       `yaml:"marketing_url"`
@@ -181,6 +197,9 @@ type appStoreLocaleOverride struct {
 	Description      string                        `yaml:"description"`
 	Keywords         storeKeywords                 `yaml:"keywords"`
 	ReleaseNotes     string                        `yaml:"release_notes"`
+	WhatToTest       string                        `yaml:"what_to_test"`
+	BetaDescription  string                        `yaml:"beta_description"`
+	FeedbackEmail    string                        `yaml:"feedback_email"`
 	PromotionalText  string                        `yaml:"promotional_text"`
 	SupportURL       string                        `yaml:"support_url"`
 	MarketingURL     string                        `yaml:"marketing_url"`
@@ -245,6 +264,9 @@ type appStoreLocaleData struct {
 	Description      string
 	Keywords         string
 	ReleaseNotes     string
+	WhatToTest       string
+	BetaDescription  string
+	FeedbackEmail    string
 	PromotionalText  string
 	SupportURL       string
 	MarketingURL     string
@@ -911,6 +933,14 @@ func loadStoreListings(dir string, p *project) (*storeListings, error) {
 		if err != nil {
 			return nil, validationError(fmt.Errorf("%s: %w", locale, err))
 		}
+		whatToTest, err := loadMarkdownOrYAML(localeDir, "what_to_test.md", "what_to_test", lf.WhatToTest)
+		if err != nil {
+			return nil, validationError(fmt.Errorf("%s: %w", locale, err))
+		}
+		betaDesc, err := loadMarkdownOrYAML(localeDir, "beta_description.md", "beta_description", lf.BetaDescription)
+		if err != nil {
+			return nil, validationError(fmt.Errorf("%s: %w", locale, err))
+		}
 		promo, err := loadMarkdownOrYAML(localeDir, "promotional_text.md", "promotional_text", lf.PromotionalText)
 		if err != nil {
 			return nil, validationError(fmt.Errorf("%s: %w", locale, err))
@@ -976,6 +1006,9 @@ func loadStoreListings(dir string, p *project) (*storeListings, error) {
 				Description:      normalizeListingText(firstNonEmpty(lf.AppStore.Description, desc)),
 				Keywords:         strings.TrimSpace(ascKeywords),
 				ReleaseNotes:     normalizeListingText(firstNonEmpty(lf.AppStore.ReleaseNotes, notes)),
+				WhatToTest:       normalizeListingText(firstNonEmpty(lf.AppStore.WhatToTest, whatToTest)),
+				BetaDescription:  normalizeListingText(firstNonEmpty(lf.AppStore.BetaDescription, betaDesc)),
+				FeedbackEmail:    strings.TrimSpace(lf.AppStore.FeedbackEmail),
 				PromotionalText:  normalizeListingText(firstNonEmpty(lf.AppStore.PromotionalText, promo)),
 				SupportURL:       strings.TrimSpace(firstNonEmpty(lf.AppStore.SupportURL, lf.SupportURL)),
 				MarketingURL:     strings.TrimSpace(firstNonEmpty(lf.AppStore.MarketingURL, lf.MarketingURL)),
@@ -1107,6 +1140,8 @@ func (l *storeListings) validate(targets []string) error {
 			validateRequiredLen(&errs, prefix, "app_store description", a.Description, appStoreDescriptionMax)
 			validateOptionalLen(&errs, prefix, "app_store keywords", a.Keywords, appStoreKeywordsMax)
 			validateOptionalLen(&errs, prefix, "app_store release_notes", a.ReleaseNotes, appStoreReleaseNotesMax)
+			validateOptionalLen(&errs, prefix, "app_store what_to_test", a.WhatToTest, appStoreWhatToTestMax)
+			validateOptionalLen(&errs, prefix, "app_store beta_description", a.BetaDescription, appStoreBetaDescriptionMax)
 			validateOptionalLen(&errs, prefix, "app_store promotional_text", a.PromotionalText, appStorePromotionalTextMax)
 
 			if a.SupportURL == "" {

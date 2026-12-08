@@ -288,7 +288,55 @@ type ascResource struct {
 }
 
 type ascListResponse struct {
-	Data []ascResource `json:"data"`
+	Data  []ascResource `json:"data"`
+	Links struct {
+		Next string `json:"next,omitempty"`
+	} `json:"links"`
+}
+
+// listAll fetches all pages of an App Store Connect collection endpoint,
+// ensuring pagination links stay on the client's configured host.
+func (c *appStoreClient) listAll(ctx context.Context, path string) ([]ascResource, error) {
+	const maxPages = 100
+	baseURL, err := url.Parse(c.base())
+	if err != nil {
+		return nil, err
+	}
+	var out []ascResource
+	next := path
+	for range maxPages {
+		var resp ascListResponse
+		if err := c.doJSON(ctx, http.MethodGet, next, nil, &resp); err != nil {
+			return nil, err
+		}
+		out = append(out, resp.Data...)
+		if strings.TrimSpace(resp.Links.Next) == "" {
+			return out, nil
+		}
+		nextPath, err := resolveASCNextPath(baseURL, resp.Links.Next)
+		if err != nil {
+			return nil, err
+		}
+		next = nextPath
+	}
+	return nil, fmt.Errorf("App Store Connect %s exceeded %d pagination pages", path, maxPages)
+}
+
+func resolveASCNextPath(base *url.URL, rawNext string) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(rawNext))
+	if err != nil {
+		return "", fmt.Errorf("App Store Connect returned invalid pagination link %q: %w", rawNext, err)
+	}
+	if u.IsAbs() {
+		if !strings.EqualFold(u.Scheme, base.Scheme) || !strings.EqualFold(u.Host, base.Host) {
+			return "", fmt.Errorf("App Store Connect pagination link %q points outside %s", rawNext, base.Host)
+		}
+		return u.RequestURI(), nil
+	}
+	if !strings.HasPrefix(u.Path, "/") {
+		return "", fmt.Errorf("App Store Connect returned relative pagination link %q", rawNext)
+	}
+	return u.RequestURI(), nil
 }
 
 type ascSingleResponse struct {
