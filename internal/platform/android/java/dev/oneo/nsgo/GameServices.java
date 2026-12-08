@@ -3,6 +3,9 @@ package dev.oneo.nsgo;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.os.Bundle;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
@@ -28,6 +31,8 @@ final class GameServices {
             "com.google.android.gms.games.leaderboard.LeaderboardVariant";
     private static final String ON_COMPLETE_LISTENER_CLASS =
             "com.google.android.gms.tasks.OnCompleteListener";
+    private static final String SERVER_CLIENT_ID_META =
+            "dev.oneo.nsgo.play_games_server_client_id";
 
     private static final int MAX_SCORES_PER_PAGE = 25;
 
@@ -101,6 +106,9 @@ final class GameServices {
             switch (op) {
                 case "authenticate":
                     authenticate(activity, id, reporter);
+                    break;
+                case "identityProof":
+                    identityProof(activity, id, reporter);
                     break;
                 case "reportAchievement":
                     reportAchievement(
@@ -218,6 +226,79 @@ final class GameServices {
                 replyError(reporter, id, "authenticate", errorCodeFor(t), messageOf(t));
             }
         });
+    }
+
+    private static void identityProof(Activity activity, long id, Reporter reporter) throws Exception {
+        Object signInClient = getClient("getGamesSignInClient", activity);
+        if (signInClient == null) {
+            replyError(reporter, id, "identityProof", "unavailable", "");
+            return;
+        }
+        Object authTask = signInClient.getClass().getMethod("isAuthenticated").invoke(signInClient);
+        addCompleteListener(authTask, completed -> {
+            try {
+                if (!isTaskSuccessful(completed)) {
+                    replyTaskError(reporter, id, "identityProof", completed);
+                    return;
+                }
+                if (!isAuthenticatedResult(taskResult(completed))) {
+                    signedIn = false;
+                    replyError(reporter, id, "identityProof", "unauthenticated", "");
+                    return;
+                }
+                String serverClientId = readServerClientId(activity);
+                if (serverClientId.isEmpty()) {
+                    replyError(
+                            reporter,
+                            id,
+                            "identityProof",
+                            "unavailable",
+                            "android.play_games.server_client_id is not configured");
+                    return;
+                }
+                Object accessTask = signInClient.getClass()
+                        .getMethod("requestServerSideAccess", String.class, boolean.class)
+                        .invoke(signInClient, serverClientId, false);
+                addCompleteListener(accessTask, accessDone -> {
+                    try {
+                        if (!isTaskSuccessful(accessDone)) {
+                            replyTaskError(reporter, id, "identityProof", accessDone);
+                            return;
+                        }
+                        Object result = taskResult(accessDone);
+                        String code = result instanceof String ? (String) result : "";
+                        if (code.isEmpty()) {
+                            replyError(reporter, id, "identityProof", "unavailable", "empty server auth code");
+                            return;
+                        }
+                        JSONObject proof = new JSONObject();
+                        proof.put("serverAuthCode", code);
+                        JSONObject r = new JSONObject();
+                        r.put("type", "identityProof");
+                        r.put("id", id);
+                        r.put("proof", proof);
+                        reporter.report(r.toString().getBytes(StandardCharsets.UTF_8));
+                    } catch (Throwable t) {
+                        replyError(reporter, id, "identityProof", errorCodeFor(t), messageOf(t));
+                    }
+                });
+            } catch (Throwable t) {
+                replyError(reporter, id, "identityProof", errorCodeFor(t), messageOf(t));
+            }
+        });
+    }
+
+    private static String readServerClientId(Activity activity) {
+        try {
+            PackageManager pm = activity.getPackageManager();
+            if (pm == null) return "";
+            ApplicationInfo info = pm.getApplicationInfo(activity.getPackageName(), PackageManager.GET_META_DATA);
+            if (info == null || info.metaData == null) return "";
+            String id = info.metaData.getString(SERVER_CLIENT_ID_META);
+            return id != null ? id.trim() : "";
+        } catch (Throwable ignored) {
+            return "";
+        }
     }
 
     private static void reportAchievement(
@@ -488,6 +569,7 @@ final class GameServices {
 
     private static String replyTypeFor(String op) {
         if ("authenticate".equals(op)) return "authenticate";
+        if ("identityProof".equals(op)) return "identityProof";
         if ("loadScores".equals(op)) return "scores";
         return "result";
     }

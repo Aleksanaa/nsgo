@@ -88,13 +88,14 @@ func TestGameServicesJava(t *testing.T) {
 		t.Fatalf("GameServicesUnavailableCheck: %v\n%s", err, out)
 	}
 	type report struct {
-		Type      string                  `json:"type"`
-		ID        uint64                  `json:"id"`
-		Available bool                    `json:"available"`
-		Player    *driver.GamePlayer      `json:"player"`
-		Scores    []driver.GameScoreEntry `json:"scores"`
-		Error     string                  `json:"error"`
-		Detail    string                  `json:"detail"`
+		Type      string                    `json:"type"`
+		ID        uint64                    `json:"id"`
+		Available bool                      `json:"available"`
+		Player    *driver.GamePlayer        `json:"player"`
+		Proof     *driver.GameIdentityProof `json:"proof"`
+		Scores    []driver.GameScoreEntry   `json:"scores"`
+		Error     string                    `json:"error"`
+		Detail    string                    `json:"detail"`
 	}
 	parseReports := func(raw []byte) []report {
 		t.Helper()
@@ -114,13 +115,13 @@ func TestGameServicesJava(t *testing.T) {
 	}
 
 	unavail := parseReports(out)
-	if len(unavail) != 5 {
-		t.Fatalf("unavailable reports = %d (%+v), want 5", len(unavail), unavail)
+	if len(unavail) != 6 {
+		t.Fatalf("unavailable reports = %d (%+v), want 6", len(unavail), unavail)
 	}
 	if unavail[0].Type != "state" || unavail[0].Available {
 		t.Fatalf("unavailable probeState = %+v, want state available=false", unavail[0])
 	}
-	wantTypes := []string{"authenticate", "result", "result", "scores"}
+	wantTypes := []string{"authenticate", "identityProof", "result", "result", "scores"}
 	for i, wantType := range wantTypes {
 		r := unavail[i+1]
 		if r.Type != wantType || r.ID != uint64(i+1) || r.Error != "unavailable" {
@@ -206,5 +207,25 @@ func TestGameServicesJava(t *testing.T) {
 	// ID 15: loadScores ApiException(17) -> unavailable with detail.
 	if r := byID[15]; r.Type != "scores" || r.Error != "unavailable" || r.Detail != "api not connected" {
 		t.Fatalf("loadScores failure = %+v", r)
+	}
+	// ID 16: identityProof unauthenticated.
+	if r := byID[16]; r.Type != "identityProof" || r.Error != "unauthenticated" {
+		t.Fatalf("identityProof unauthenticated = %+v", r)
+	}
+	// ID 17: identityProof missing android.play_games.server_client_id metadata.
+	if r := byID[17]; r.Type != "identityProof" || r.Error != "unavailable" || !strings.Contains(r.Detail, "server_client_id") {
+		t.Fatalf("identityProof missing server_client_id = %+v", r)
+	}
+	// ID 18: identityProof success.
+	if r := byID[18]; r.Type != "identityProof" || r.Error != "" || r.Proof == nil || r.Proof.ServerAuthCode != "4/pgs-auth-code" {
+		t.Fatalf("identityProof success = %+v", r)
+	}
+	// ID 19: identityProof SIGN_IN_REQUIRED -> unauthenticated.
+	if r := byID[19]; r.Type != "identityProof" || r.Error != "unauthenticated" || r.Detail != "sign in required" {
+		t.Fatalf("identityProof SIGN_IN_REQUIRED = %+v", r)
+	}
+	// ID 20: identityProof canceled task -> cancelled.
+	if r := byID[20]; r.Type != "identityProof" || r.Error != "cancelled" {
+		t.Fatalf("identityProof canceled = %+v", r)
 	}
 }

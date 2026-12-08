@@ -24,6 +24,27 @@ type GamePlayer struct {
 	Authenticated bool
 }
 
+// GameIdentityProof holds a server-verifiable identity proof for the
+// authenticated local player.
+//
+// On Apple platforms (Game Center), PublicKeyURL, Signature, Salt, Timestamp,
+// TeamPlayerID and BundleID hold the items from
+// GKLocalPlayer.fetchItemsForIdentityVerificationSignature: together with the
+// player's team-scoped ID and the app's bundle identifier.
+//
+// On Android (Google Play Games Services), ServerAuthCode holds the one-time
+// OAuth server authorization code from
+// GamesSignInClient.requestServerSideAccess.
+type GameIdentityProof struct {
+	PublicKeyURL   string
+	Signature      []byte
+	Salt           []byte
+	Timestamp      uint64
+	TeamPlayerID   string
+	BundleID       string
+	ServerAuthCode string
+}
+
 // GameAchievement describes an achievement's reported completion progress.
 type GameAchievement struct {
 	ID              string
@@ -87,6 +108,7 @@ func (s GamePlayerScope) String() string {
 // marshals all callbacks back onto the engine goroutine via core.Scope.Post.
 type GameServices interface {
 	Authenticate(done func(GamePlayer, error))
+	IdentityProof(done func(GameIdentityProof, error))
 	ReportAchievement(id string, percent float64, done func(error))
 	SubmitScore(leaderboardID string, score int64, done func(error))
 	ShowAchievements()

@@ -1,14 +1,25 @@
 package gameservices_test
 
 import (
+	"bytes"
+	"context"
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"errors"
 	"fmt"
 	"math"
+	"math/big"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/gameservices"
+	"github.com/nsgo-dev/nsgo/gameservices/verify"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
@@ -249,8 +260,9 @@ func TestUnsupportedPlatformReturnsErrUnsupported(t *testing.T) {
 		t.Fatal("default environment should report CanUseGameServices() == false")
 	}
 
-	var authErr, achErr, scoreErr, loadErr error
+	var authErr, proofErr, achErr, scoreErr, loadErr error
 	gameservices.Authenticate(cx, func(_ gameservices.Player, err error) { authErr = err })
+	gameservices.IdentityProof(cx, func(_ gameservices.Proof, err error) { proofErr = err })
 	gameservices.ReportAchievement(cx, "ach-1", 100, func(err error) { achErr = err })
 	gameservices.SubmitScore(cx, "lb-1", 500, func(err error) { scoreErr = err })
 	gameservices.LoadScores(cx, "lb-1", gameservices.Global, gameservices.AllTime, 10, func(_ []gameservices.ScoreEntry, err error) { loadErr = err })
@@ -258,7 +270,7 @@ func TestUnsupportedPlatformReturnsErrUnsupported(t *testing.T) {
 	gameservices.ShowLeaderboard(cx, "lb-1")
 	app.Settle()
 
-	for name, err := range map[string]error{"auth": authErr, "achievement": achErr, "score": scoreErr, "load": loadErr} {
+	for name, err := range map[string]error{"auth": authErr, "proof": proofErr, "achievement": achErr, "score": scoreErr, "load": loadErr} {
 		if !errors.Is(err, gameservices.ErrUnsupported) {
 			t.Fatalf("%s: got %v, want ErrUnsupported", name, err)
 		}
@@ -328,5 +340,115 @@ func TestPerAppIsolation(t *testing.T) {
 	}
 	if len(appA.GameServicesShownLeaderboards()) != 1 || len(appB.GameServicesShownLeaderboards()) != 0 {
 		t.Fatalf("shown leaderboards leaked: A=%v B=%v", appA.GameServicesShownLeaderboards(), appB.GameServicesShownLeaderboards())
+	}
+}
+
+func TestIdentityProofFlowAndVerification(t *testing.T) {
+	app, cx := scoped(t, withGameServices)
+
+	// Unauthenticated player answers ErrUnauthenticated.
+	var gotProof gameservices.Proof
+	var gotErr error
+	gameservices.IdentityProof(cx, func(p gameservices.Proof, err error) {
+		gotProof, gotErr = p, err
+	})
+	app.Settle()
+	if !errors.Is(gotErr, gameservices.ErrUnauthenticated) {
+		t.Fatalf("unauthenticated IdentityProof: proof=%+v err=%v, want ErrUnauthenticated", gotProof, gotErr)
+	}
+
+	// Sign in and configure a real RSA-signed Game Center proof, then verify it through gameservices/verify.
+	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "Game Center Test"},
+		NotBefore:    now.Add(-time.Hour),
+		NotAfter:     now.Add(time.Hour),
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	salt := []byte{0x01, 0x02, 0x03, 0x04}
+	ts := uint64(now.UnixMilli())
+	digest := sha256.Sum256(verify.GameCenterPayload("T:ada", "com.example.game", ts, salt))
+	sig, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	app.SetGameServicesPlayer(gameservices.Player{ID: "p-ada", DisplayName: "Ada", Authenticated: true})
+	app.SetGameServicesIdentityProof(gameservices.Proof{
+		PublicKeyURL: "https://static.gc.apple.com/public-key/gc-prod-11.cer",
+		Signature:    sig,
+		Salt:         salt,
+		Timestamp:    ts,
+		TeamPlayerID: "T:ada",
+		BundleID:     "com.example.game",
+	})
+
+	gameservices.IdentityProof(cx, func(p gameservices.Proof, err error) {
+		gotProof, gotErr = p, err
+	})
+	app.Settle()
+	if gotErr != nil {
+		t.Fatalf("authenticated IdentityProof: %v", gotErr)
+	}
+	if gotProof.TeamPlayerID != "T:ada" || gotProof.BundleID != "com.example.game" || !bytes.Equal(gotProof.Salt, salt) {
+		t.Fatalf("unexpected proof: %+v", gotProof)
+	}
+
+	verifier := &verify.GameCenterVerifier{
+		BundleIDs: []string{"com.example.game"},
+		FetchCertificate: func(_ context.Context, _ string) (*x509.Certificate, error) {
+			return cert, nil
+		},
+		Now: func() time.Time { return now },
+	}
+	if err := verifier.Verify(context.Background(), verify.GameCenterProof{
+		PublicKeyURL: gotProof.PublicKeyURL,
+		Signature:    gotProof.Signature,
+		Salt:         gotProof.Salt,
+		Timestamp:    gotProof.Timestamp,
+		TeamPlayerID: gotProof.TeamPlayerID,
+		BundleID:     gotProof.BundleID,
+	}); err != nil {
+		t.Fatalf("server Verify failed: %v", err)
+	}
+
+	// Mutating the returned slices does not corrupt subsequent calls.
+	gotProof.Salt[0] ^= 0xff
+	var secondProof gameservices.Proof
+	gameservices.IdentityProof(cx, func(p gameservices.Proof, err error) {
+		secondProof, gotErr = p, err
+	})
+	app.Settle()
+	if gotErr != nil || !bytes.Equal(secondProof.Salt, salt) {
+		t.Fatalf("proof salt was not cloned: %x err=%v", secondProof.Salt, gotErr)
+	}
+
+	// Android ServerAuthCode round trip and configured error override.
+	app.SetGameServicesIdentityProof(gameservices.Proof{ServerAuthCode: "4/auth-code-123"})
+	gameservices.IdentityProof(cx, func(p gameservices.Proof, err error) {
+		gotProof, gotErr = p, err
+	})
+	app.Settle()
+	if gotErr != nil || gotProof.ServerAuthCode != "4/auth-code-123" {
+		t.Fatalf("Android proof = %+v err=%v", gotProof, gotErr)
+	}
+
+	app.SetGameServicesIdentityProofError(gameservices.ErrUnavailable)
+	gameservices.IdentityProof(cx, func(_ gameservices.Proof, err error) { gotErr = err })
+	app.Settle()
+	if !errors.Is(gotErr, gameservices.ErrUnavailable) {
+		t.Fatalf("IdentityProof error override: got %v, want ErrUnavailable", gotErr)
 	}
 }

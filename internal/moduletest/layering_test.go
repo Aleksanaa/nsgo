@@ -35,6 +35,8 @@ var layers = []struct {
 	// through the files and the library the tool's extension shares, and
 	// Android's runtime through the driver's Live Updates.
 	{"widget", []string{"core", "internal/driver"}},
+	// Server-side Game Center and Play Games identity proof verification uses the standard library alone so servers can import it without UI or platform packages.
+	{"gameservices/verify", nil},
 	// Platform game services reach GameKit through purego and objcblock on Apple platforms, Android's runtime through the driver's game services channel, and nsgotest's per-app fake through core.
 	{"gameservices", []string{"core", "internal/driver", "internal/platform/objcblock"}},
 	// Device attestation reaches DeviceCheck (App Attest / DCDevice) through purego and objcblock on Apple platforms, Android's Play Integrity runtime bridge through internal/driver, and nsgotest's per-app fake through core.
@@ -182,7 +184,7 @@ var owned = map[string][]string{
 // portable lists the packages that build unchanged for every target: no
 // purego, syscall or unsafe.
 var portable = []string{"core", "attest/appattest", "internal/automation", "internal/appstartup", "internal/dev/locales", "internal/driver", "internal/keystroke", "internal/mimeinfo", "internal/layout", "internal/shader", "internal/shader/wgsl", "internal/shaderir/", "internal/engine",
-	"internal/testhost", "internal/cldr", "project", "targets", "base/", "ui/", "i18n", "keyboard", "mobile", "web", "audio", "gpu", "desktop", "desktop/locales", "icons/", "nsgotest", "updater", "updater/locales", "updater/updatekey"}
+	"internal/testhost", "internal/cldr", "project", "targets", "base/", "ui/", "i18n", "keyboard", "mobile", "web", "audio", "gameservices/verify", "gpu", "desktop", "desktop/locales", "icons/", "nsgotest", "updater", "updater/locales", "updater/updatekey"}
 
 // unportable are the packages among portable's that reach the system: the
 // terminal loads libghostty-vt and runs programs, on macOS, Linux and

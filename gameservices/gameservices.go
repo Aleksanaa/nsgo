@@ -21,6 +21,10 @@ import (
 type (
 	// Player identifies the local player signed into the platform game service.
 	Player = driver.GamePlayer
+	// Proof holds a server-verifiable identity proof for the authenticated
+	// local player: Game Center's identity verification signature fields on
+	// Apple platforms, or Play Games Services' ServerAuthCode on Android.
+	Proof = driver.GameIdentityProof
 	// Achievement describes an achievement's reported completion progress (0..100).
 	Achievement = driver.GameAchievement
 	// ScoreEntry is one ranked leaderboard row returned by LoadScores.
@@ -123,6 +127,34 @@ func Authenticate(cx *core.Scope, done func(Player, error)) {
 		return
 	}
 	platformAuthenticate(reply)
+}
+
+// IdentityProof fetches a server-verifiable identity proof for the
+// authenticated local player and calls done on the engine goroutine with the
+// Proof or an error.
+//
+// On Apple platforms, Proof holds Game Center's identity verification signature
+// items (PublicKeyURL, Signature, Salt, Timestamp, TeamPlayerID and BundleID),
+// which a server can verify with package gameservices/verify. On Android, Proof
+// holds Play Games Services' one-time ServerAuthCode requested for the web
+// client ID configured in nsgo.yaml under android.play_games.server_client_id.
+// Unsupported platforms answer ErrUnsupported and an unauthenticated player
+// answers ErrUnauthenticated.
+func IdentityProof(cx *core.Scope, done func(Proof, error)) {
+	reply := func(p Proof, err error) {
+		if done != nil {
+			deliver(cx, func() { done(p, err) })
+		}
+	}
+	if !canUse(cx) {
+		reply(Proof{}, ErrUnsupported)
+		return
+	}
+	if b := core.GameServicesOf(cx); b != nil {
+		b.IdentityProof(reply)
+		return
+	}
+	platformIdentityProof(reply)
 }
 
 // ReportAchievement reports completion progress for achievement id, clamping

@@ -25,16 +25,17 @@ public final class GameServicesUnavailableCheck {
         reports.clear();
         String[] commands = {
             "{\"op\":\"authenticate\",\"id\":1}",
-            "{\"op\":\"reportAchievement\",\"id\":2,\"achievementId\":\"ach-1\",\"percent\":100}",
-            "{\"op\":\"submitScore\",\"id\":3,\"leaderboardId\":\"lb-1\",\"score\":500}",
-            "{\"op\":\"loadScores\",\"id\":4,\"leaderboardId\":\"lb-1\",\"playerScope\":\"global\",\"timeScope\":\"allTime\",\"limit\":10}",
+            "{\"op\":\"identityProof\",\"id\":2}",
+            "{\"op\":\"reportAchievement\",\"id\":3,\"achievementId\":\"ach-1\",\"percent\":100}",
+            "{\"op\":\"submitScore\",\"id\":4,\"leaderboardId\":\"lb-1\",\"score\":500}",
+            "{\"op\":\"loadScores\",\"id\":5,\"leaderboardId\":\"lb-1\",\"playerScope\":\"global\",\"timeScope\":\"allTime\",\"limit\":10}",
             "{\"op\":\"showAchievements\"}",
             "{\"op\":\"showLeaderboard\",\"leaderboardId\":\"lb-1\"}"
         };
         for (String cmd : commands) {
             GameServices.handle(activity, cmd.getBytes(StandardCharsets.UTF_8), reporter);
         }
-        require(reports.size() == 4, "expected 4 unavailable replies (fire-and-forget UI ops emit none), got " + reports.size());
+        require(reports.size() == 5, "expected 5 unavailable replies (fire-and-forget UI ops emit none), got " + reports.size());
         for (String r : reports) {
             System.out.println(r);
         }

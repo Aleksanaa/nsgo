@@ -931,3 +931,21 @@ func TestAttestConfig(t *testing.T) {
 		t.Errorf("negative android.play_integrity_project err = %v", err)
 	}
 }
+
+func TestAndroidPlayGamesServerClientID(t *testing.T) {
+	dir := t.TempDir()
+	writeYAML(t, dir, "name: App\nandroid:\n  play_games:\n    server_client_id: '  123-abc.apps.googleusercontent.com  '\n")
+	cfg, err := project.Load(dir)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got := cfg.Android.PlayGames.ServerClientID; got != "123-abc.apps.googleusercontent.com" {
+		t.Fatalf("ServerClientID = %q, want trimmed value", got)
+	}
+
+	badDir := t.TempDir()
+	writeYAML(t, badDir, "name: App\nandroid:\n  play_games:\n    server_client_id: 'has spaces'\n")
+	if _, err := project.Load(badDir); err == nil || !strings.Contains(err.Error(), "android.play_games.server_client_id") {
+		t.Fatalf("Load invalid ServerClientID = %v, want android.play_games.server_client_id error", err)
+	}
+}

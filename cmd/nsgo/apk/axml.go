@@ -75,6 +75,9 @@ type Manifest struct {
 	Game bool
 	// Gamepad declares an optional gamepad and touchscreen.
 	Gamepad bool
+	// PlayGamesServerClientID writes dev.oneo.nsgo.play_games_server_client_id
+	// into the manifest for gameservices.IdentityProof on Android.
+	PlayGamesServerClientID string
 	// AssetPacks are separately delivered modules of an Android App Bundle.
 	AssetPacks []AssetPack
 }
@@ -368,6 +371,12 @@ func appManifest(template []byte, m Manifest) (*node, error) {
 		meta := &node{name: xml.Name{Local: "meta-data"}}
 		setAttr(meta, androidNS, "name", "dev.oneo.nsgo.play_integrity_project")
 		setAttr(meta, androidNS, "value", strconv.FormatInt(m.PlayIntegrityProject, 10))
+		app.kids = append(app.kids, meta)
+	}
+	if m.PlayGamesServerClientID != "" {
+		meta := &node{name: xml.Name{Local: "meta-data"}}
+		setAttr(meta, androidNS, "name", "dev.oneo.nsgo.play_games_server_client_id")
+		setAttr(meta, androidNS, "value", m.PlayGamesServerClientID)
 		app.kids = append(app.kids, meta)
 	}
 	if p := child(app, "provider"); p != nil {

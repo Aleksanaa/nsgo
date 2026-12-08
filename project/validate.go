@@ -630,6 +630,21 @@ func (c *Config) validateAndroidShareTypes() error {
 	return nil
 }
 
+func (c *Config) validateAndroidPlayGames() error {
+	id := strings.TrimSpace(c.Android.PlayGames.ServerClientID)
+	if id == "" {
+		c.Android.PlayGames.ServerClientID = ""
+		return nil
+	}
+	for _, r := range id {
+		if unicode.IsSpace(r) || unicode.IsControl(r) {
+			return fmt.Errorf("android.play_games.server_client_id: %q must not contain spaces or control characters", id)
+		}
+	}
+	c.Android.PlayGames.ServerClientID = id
+	return nil
+}
+
 func (c *Config) validateIOSShareTypes() error {
 	seen := map[string]bool{}
 	for _, uti := range c.Apple.ShareTypes {

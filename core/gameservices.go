@@ -2,16 +2,17 @@ package core
 
 import "github.com/nsgo-dev/nsgo/internal/driver"
 
-// GameServices, GamePlayer, GameAchievement, GameScoreEntry, GameTimeScope and
-// GamePlayerScope are the core's part of package gameservices and nsgotest's
-// per-app fake, which apps use through package gameservices.
+// GameServices, GamePlayer, GameIdentityProof, GameAchievement, GameScoreEntry,
+// GameTimeScope and GamePlayerScope are the core's part of package gameservices
+// and nsgotest's per-app fake, which apps use through package gameservices.
 type (
-	GameServices    = driver.GameServices
-	GamePlayer      = driver.GamePlayer
-	GameAchievement = driver.GameAchievement
-	GameScoreEntry  = driver.GameScoreEntry
-	GameTimeScope   = driver.GameTimeScope
-	GamePlayerScope = driver.GamePlayerScope
+	GameServices      = driver.GameServices
+	GamePlayer        = driver.GamePlayer
+	GameIdentityProof = driver.GameIdentityProof
+	GameAchievement   = driver.GameAchievement
+	GameScoreEntry    = driver.GameScoreEntry
+	GameTimeScope     = driver.GameTimeScope
+	GamePlayerScope   = driver.GamePlayerScope
 )
 
 // GameServicesOf returns the per-app game services backend supplied to

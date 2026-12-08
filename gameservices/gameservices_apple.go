@@ -129,6 +129,57 @@ func goString(ns objc.ID) string {
 	return string(unsafe.Slice(p, n))
 }
 
+func goBytes(data objc.ID) []byte {
+	if data == 0 || !responds(data, sel("length")) || !responds(data, sel("bytes")) {
+		return nil
+	}
+	n := objc.Send[uint](data, sel("length"))
+	if n == 0 {
+		return nil
+	}
+	p := objc.Send[*byte](data, sel("bytes"))
+	if p == nil {
+		return nil
+	}
+	out := make([]byte, n)
+	copy(out, unsafe.Slice(p, n))
+	return out
+}
+
+func nsURLString(u objc.ID) string {
+	if u == 0 || !responds(u, sel("absoluteString")) {
+		return ""
+	}
+	return goString(u.Send(sel("absoluteString")))
+}
+
+func mainBundleID() string {
+	cls := objc.GetClass("NSBundle")
+	if cls == 0 || !responds(objc.ID(cls), sel("mainBundle")) {
+		return ""
+	}
+	bundle := objc.ID(cls).Send(sel("mainBundle"))
+	if bundle == 0 || !responds(bundle, sel("bundleIdentifier")) {
+		return ""
+	}
+	return goString(bundle.Send(sel("bundleIdentifier")))
+}
+
+func readTeamPlayerID(p objc.ID) string {
+	if p == 0 {
+		return ""
+	}
+	if responds(p, sel("teamPlayerID")) {
+		if id := goString(p.Send(sel("teamPlayerID"))); id != "" {
+			return id
+		}
+	}
+	if responds(p, sel("playerID")) {
+		return goString(p.Send(sel("playerID")))
+	}
+	return ""
+}
+
 func nsError(err objc.ID) error {
 	if err == 0 {
 		return nil
@@ -270,6 +321,53 @@ func platformAuthenticate(done func(Player, error)) {
 			finish(Player{}, ErrUnauthenticated)
 		})
 		lp.Send(sel("setAuthenticateHandler:"), block)
+		block.Release()
+	})
+}
+
+func platformIdentityProof(done func(Proof, error)) {
+	onMain(func() {
+		if !loadGameKit() {
+			done(Proof{}, ErrUnavailable)
+			return
+		}
+		lp := localPlayer()
+		if !isAuthenticated(lp) {
+			done(Proof{}, ErrUnauthenticated)
+			return
+		}
+		var method objc.SEL
+		switch {
+		case responds(lp, sel("fetchItemsForIdentityVerificationSignature:")):
+			method = sel("fetchItemsForIdentityVerificationSignature:")
+		case responds(lp, sel("generateIdentityVerificationSignatureWithCompletionHandler:")):
+			method = sel("generateIdentityVerificationSignatureWithCompletionHandler:")
+		default:
+			done(Proof{}, ErrUnavailable)
+			return
+		}
+		teamID := readTeamPlayerID(lp)
+		bundleID := mainBundleID()
+		block := objcblock.New(func(_ objc.Block, publicKeyURL, signature, salt objc.ID, timestamp uint64, err objc.ID) {
+			if err != 0 {
+				done(Proof{}, nsError(err))
+				return
+			}
+			proof := Proof{
+				PublicKeyURL: nsURLString(publicKeyURL),
+				Signature:    goBytes(signature),
+				Salt:         goBytes(salt),
+				Timestamp:    timestamp,
+				TeamPlayerID: teamID,
+				BundleID:     bundleID,
+			}
+			if proof.PublicKeyURL == "" || len(proof.Signature) == 0 || len(proof.Salt) == 0 {
+				done(Proof{}, ErrUnavailable)
+				return
+			}
+			done(proof, nil)
+		})
+		lp.Send(method, block)
 		block.Release()
 	})
 }

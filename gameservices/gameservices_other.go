@@ -6,6 +6,10 @@ func platformAuthenticate(done func(Player, error)) {
 	done(Player{}, ErrUnsupported)
 }
 
+func platformIdentityProof(done func(Proof, error)) {
+	done(Proof{}, ErrUnsupported)
+}
+
 func platformReportAchievement(_ string, _ float64, done func(error)) {
 	done(ErrUnsupported)
 }

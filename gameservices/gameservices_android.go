@@ -30,10 +30,11 @@ type androidCommand struct {
 }
 
 type androidReport struct {
-	Type      string       `json:"type"` // state, authenticate, result, scores
+	Type      string       `json:"type"` // state, authenticate, identityProof, result, scores
 	ID        uint64       `json:"id"`
 	Available bool         `json:"available"`
 	Player    *Player      `json:"player,omitempty"`
+	Proof     *Proof       `json:"proof,omitempty"`
 	Scores    []ScoreEntry `json:"scores,omitempty"`
 	Error     string       `json:"error,omitempty"`
 	Detail    string       `json:"detail,omitempty"`
@@ -41,6 +42,7 @@ type androidReport struct {
 
 type androidPending struct {
 	onAuth   func(Player, error)
+	onProof  func(Proof, error)
 	onResult func(error)
 	onScores func([]ScoreEntry, error)
 }
@@ -88,6 +90,12 @@ func hearAndroid(data []byte) {
 			player = *r.Player
 		}
 		p.onAuth(player, err)
+	case p.onProof != nil:
+		var proof Proof
+		if r.Proof != nil {
+			proof = *r.Proof
+		}
+		p.onProof(proof, err)
 	case p.onResult != nil:
 		p.onResult(err)
 	case p.onScores != nil:
@@ -148,6 +156,12 @@ func sendAndroid(cmd androidCommand, p *androidPending) bool {
 func platformAuthenticate(done func(Player, error)) {
 	if !sendAndroid(androidCommand{Op: "authenticate"}, &androidPending{onAuth: done}) {
 		done(Player{}, ErrUnavailable)
+	}
+}
+
+func platformIdentityProof(done func(Proof, error)) {
+	if !sendAndroid(androidCommand{Op: "identityProof"}, &androidPending{onProof: done}) {
+		done(Proof{}, ErrUnavailable)
 	}
 }
 

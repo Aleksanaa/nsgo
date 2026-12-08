@@ -550,6 +550,15 @@ type AndroidConfig struct {
 	// attest.IntegrityToken (Google Play Integrity Standard API), written to
 	// AndroidManifest.xml as dev.oneo.nsgo.play_integrity_project.
 	PlayIntegrityProject int64 `yaml:"play_integrity_project"`
+	// PlayGames configures Google Play Games Services on Android.
+	PlayGames AndroidPlayGamesConfig `yaml:"play_games"`
+}
+
+// AndroidPlayGamesConfig is nsgo.yaml's android.play_games section.
+type AndroidPlayGamesConfig struct {
+	// ServerClientID is the OAuth 2.0 web application client ID passed to
+	// GamesSignInClient.requestServerSideAccess by gameservices.IdentityProof.
+	ServerClientID string `yaml:"server_client_id"`
 }
 
 // StoreCompliance records whether the app's store questionnaires are complete.
@@ -932,6 +941,9 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
 	if err := c.validateAndroidShareTypes(); err != nil {
+		return fmt.Errorf("nsgo.yaml: %w", err)
+	}
+	if err := c.validateAndroidPlayGames(); err != nil {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
 	if err := c.validateIOSShareTypes(); err != nil {

@@ -101,3 +101,35 @@ func TestGameMetadata(t *testing.T) {
 		})
 	}
 }
+
+func TestPlayGamesServerClientIDMetadata(t *testing.T) {
+	const clientID = "1234567890-abc.apps.googleusercontent.com"
+	data, err := EncodeManifest(androidruntime.Manifest, Manifest{
+		Package:                 "dev.nsgo.game",
+		Label:                   "Game",
+		VersionName:             "1.0.0",
+		VersionCode:             10000,
+		PlayGamesServerClientID: clientID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := decodeXML(t, data)
+	app := doc.root.child(t, "application")
+	meta := app.child(t, "meta-data")
+	if name, value := meta.string(t, "name"), meta.string(t, "value"); name != "dev.oneo.nsgo.play_games_server_client_id" || value != clientID {
+		t.Fatalf("play games metadata %q = %q, want %q", name, value, clientID)
+	}
+	doc.walk(func(e *xmlNode) {
+		last := uint32(0)
+		for _, a := range e.attrs {
+			if a.id == 0 {
+				continue
+			}
+			if a.id < last {
+				t.Fatalf("%s: %s (%#x) follows %#x", e.name, doc.strings[a.name], a.id, last)
+			}
+			last = a.id
+		}
+	})
+}

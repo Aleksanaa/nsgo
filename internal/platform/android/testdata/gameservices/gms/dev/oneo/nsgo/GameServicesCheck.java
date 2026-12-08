@@ -1,6 +1,7 @@
 package dev.oneo.nsgo;
 
 import android.app.Activity;
+import android.os.Bundle;
 import com.google.android.gms.common.api.ApiException;
 import com.google.android.gms.games.AnnotatedData;
 import com.google.android.gms.games.AuthenticationResult;
@@ -119,6 +120,31 @@ public final class GameServicesCheck {
                 "unexpected launched intents: " + activity.launchedActions);
         require(activity.launchedCodes.equals(Arrays.asList(GameServices.ACHIEVEMENTS_REQUEST, GameServices.LEADERBOARD_REQUEST)),
                 "unexpected request codes: " + activity.launchedCodes);
+
+        // 10. identityProof: unauthenticated, missing server_client_id, success, SIGN_IN_REQUIRED, and canceled.
+        PlayGames.signInClient.isAuthenticatedTask = Task.forResult(new AuthenticationResult(false));
+        send(activity, "{\"op\":\"identityProof\",\"id\":16}", reports);
+
+        PlayGames.signInClient.isAuthenticatedTask = Task.forResult(new AuthenticationResult(true));
+        send(activity, "{\"op\":\"identityProof\",\"id\":17}", reports);
+
+        Bundle meta = new Bundle();
+        meta.putString("dev.oneo.nsgo.play_games_server_client_id", "web-client-123.apps.googleusercontent.com");
+        activity.packageManager.appInfo.metaData = meta;
+        PlayGames.signInClient.serverSideAccessTask = Task.forResult("4/pgs-auth-code");
+        send(activity, "{\"op\":\"identityProof\",\"id\":18}", reports);
+
+        PlayGames.signInClient.serverSideAccessTask = Task.forException(new ApiException(4, "sign in required"));
+        send(activity, "{\"op\":\"identityProof\",\"id\":19}", reports);
+
+        PlayGames.signInClient.serverSideAccessTask = Task.forCanceled();
+        send(activity, "{\"op\":\"identityProof\",\"id\":20}", reports);
+
+        require(PlayGames.signInClient.serverSideAccessCalls.equals(Arrays.asList(
+                "web-client-123.apps.googleusercontent.com:false",
+                "web-client-123.apps.googleusercontent.com:false",
+                "web-client-123.apps.googleusercontent.com:false")),
+                "unexpected requestServerSideAccess calls: " + PlayGames.signInClient.serverSideAccessCalls);
 
         // Ensure SDK initialization still ran only once across all commands.
         require(PlayGamesSdk.initCount == 1, "PlayGamesSdk.initialize ran more than once: " + PlayGamesSdk.initCount);
