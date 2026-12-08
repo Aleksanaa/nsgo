@@ -57,6 +57,15 @@ await mount(null, url.href, { config });
 
 Allow CORS from the page's origin. [Embedding](embedding.md#web) mounts into an element instead.
 
+## Installed web app
+
+`manifest.webmanifest` carries the app's source language (`lang`, matching `<html lang>`), `launch_screen` background colors (also written as `<meta name="theme-color">` when `appearance` is unset), and an optional preferred orientation (`any`, `portrait` or `landscape`):
+
+```yaml
+web:
+  orientation: landscape
+```
+
 ## Web storage
 
 Storage uses `localStorage`, 5 MiB. For up to 64 MiB, use IndexedDB:

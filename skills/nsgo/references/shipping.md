@@ -48,7 +48,7 @@ Set `game: true` for game classification and Game Mode metadata, and `gamepad: t
 
 An iOS app with `app_clip` keeps its clip when Xcode automatically signs `dev` or `build -run`; it needs a paid-team account and provisioning for both targets. `dev -clip <url>` runs the clip alone; use `-release` if development symbols exceed the QR size limit. [App Clips](https://nsgo.dev/docs/building/integration.md#app-clips).
 
-Set `launch_screen.background` to a quoted `"#RRGGBB"` color and/or `launch_screen.image` to a centered PNG path on iOS, Android 12 or later and the web, and `launch_screen.progress` to the web loading bar's color. The web page shows them from the first paint, with the icon and name when there is no image, and fades out once the app draws. Use `launch_screen.dark` to override any field for dark appearance ([Launch screen](https://nsgo.dev/docs/building/configuration.md#launch-screen)).
+Set `launch_screen.background` to a quoted `"#RRGGBB"` color and/or `launch_screen.image` to a centered PNG path on iOS, Android 12 or later and the web, and `launch_screen.progress` to the web loading bar's color. The web page shows them from the first paint, sets `<html lang>` and `manifest.webmanifest`'s `lang` from `i18n.source`, writes `launch_screen.background` to `background_color` (and `theme_color` / `<meta name="theme-color">` with light/dark `media` variants when `appearance` is unset), and fades out once the app draws. Use `launch_screen.dark` to override any field for dark appearance, and `web.orientation` (`any`, `portrait` or `landscape`) for an installed web app's orientation ([Launch screen](https://nsgo.dev/docs/building/configuration.md#launch-screen), [Publishing on the web](https://nsgo.dev/docs/web.md#installed-web-app)).
 
 ## Build
 

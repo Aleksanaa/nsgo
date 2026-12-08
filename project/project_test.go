@@ -457,6 +457,7 @@ func TestLoadValidationErrors(t *testing.T) {
 		{"bad launch progress color", "name: App\nlaunch_screen: {background: \"#000000\", progress: gold}\n", "launch_screen.progress"},
 		{"dark launch progress alone", "name: App\nlaunch_screen: {background: \"#000000\", dark: {progress: \"#FFFFFF\"}}\n", "launch_screen.dark"},
 		{"missing launch screen image", "name: App\nlaunch_screen: {image: assets/Launch.png}\n", "launch_screen.image"},
+		{"bad web orientation", "name: App\nweb: {orientation: diagonal}\n", "web.orientation"},
 		{"bad appimage update", "name: App\nlinux: {appimage_update: ftp://example.com}\n", "linux.appimage_update"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -788,6 +789,24 @@ web:
 		writeYAML(t, okDir, "name: App\nweb:\n  locale: "+okLocale+"\n")
 		if _, err := project.Load(okDir); err != nil {
 			t.Errorf("web.locale %q: unexpected error %v", okLocale, err)
+		}
+	}
+}
+
+func TestLoadWebOrientation(t *testing.T) {
+	for _, want := range []string{"", "any", "portrait", "landscape"} {
+		dir := t.TempDir()
+		yaml := "name: App\n"
+		if want != "" {
+			yaml += "web:\n  orientation: " + want + "\n"
+		}
+		writeYAML(t, dir, yaml)
+		cfg, err := project.Load(dir)
+		if err != nil {
+			t.Fatalf("Load(%q): %v", want, err)
+		}
+		if cfg.Web.Orientation != want {
+			t.Errorf("Web.Orientation = %q, want %q", cfg.Web.Orientation, want)
 		}
 	}
 }

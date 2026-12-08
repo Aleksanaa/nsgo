@@ -294,6 +294,8 @@ type WebConfig struct {
 	Image string `yaml:"image"`
 	// Locale is the Open Graph locale, such as en_US or zh_CN.
 	Locale string `yaml:"locale"`
+	// Orientation is the installed web app's manifest orientation: any, portrait or landscape.
+	Orientation string `yaml:"orientation"`
 }
 
 // MiniProgramConfig is nsgo.yaml's miniprogram section.
@@ -790,6 +792,11 @@ func (c *Config) Validate() error {
 	}
 	if err := c.validateWeb(); err != nil {
 		return fmt.Errorf("nsgo.yaml: %w", err)
+	}
+	switch c.Web.Orientation {
+	case "", "any", "portrait", "landscape":
+	default:
+		return fmt.Errorf("nsgo.yaml: web.orientation is %q; use any, portrait or landscape", c.Web.Orientation)
 	}
 	if err := c.validateLaunchScreen(); err != nil {
 		return fmt.Errorf("nsgo.yaml: %w", err)

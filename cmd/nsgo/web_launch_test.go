@@ -56,6 +56,9 @@ func TestWebLaunchPage(t *testing.T) {
 				".nsgo-launch { color-scheme: light dark; }",
 			},
 			html: []string{
+				`<html lang="en">`,
+				`<meta name="theme-color" content="#0b1020" media="(prefers-color-scheme: light)">`,
+				`<meta name="theme-color" content="#05070d" media="(prefers-color-scheme: dark)">`,
 				`<link rel="preload" as="image" href="launch.png" media="(prefers-color-scheme: light)">`,
 				`<link rel="preload" as="image" href="launch-dark.png" media="(prefers-color-scheme: dark)">`,
 				`<source srcset="launch-dark.png" media="(prefers-color-scheme: dark)"><img class="nsgo-launch-image" src="launch.png" alt="">`,
@@ -70,35 +73,58 @@ func TestWebLaunchPage(t *testing.T) {
 				":root { --nsgo-launch-background: #201C26; --nsgo-launch-ink: #ffffff; }",
 			},
 			html: []string{
+				`<html lang="en">`,
+				`<meta name="color-scheme" content="dark">`,
+				`<meta name="theme-color" content="#000000">`,
 				`<img class="nsgo-launch-image" src="launch.png" alt="">`,
 			},
 			not: []string{"prefers-color-scheme", "color-scheme: light dark", "#F5F1EA", "launch-dark.png"},
 		},
 		{
 			name: "light background",
-			yaml: "launch_screen:\n  background: \"#F5F1EA\"\n",
+			yaml: "i18n:\n  source: ja\nlaunch_screen:\n  background: \"#F5F1EA\"\n",
 			css: []string{
 				":root { --nsgo-launch-background: #F5F1EA; --nsgo-launch-ink: #000000; }",
 				".nsgo-launch { color-scheme: light dark; }",
 			},
 			html: []string{
+				`<html lang="ja">`,
+				`<meta name="theme-color" content="#F5F1EA">`,
 				`<img class="nsgo-launch-icon" src="icon.png" alt="">`,
 				`<div class="nsgo-launch-name">Tom &amp; Jerry</div>`,
 			},
 			not: []string{`class="nsgo-launch-image"`, "prefers-color-scheme: dark"},
 		},
 		{
+			name: "matching dark background",
+			yaml: "launch_screen:\n  background: \"#101418\"\n  dark:\n    background: \"#101418\"\n",
+			css: []string{
+				":root { --nsgo-launch-background: #101418; --nsgo-launch-ink: #ffffff; }",
+				"html { background: var(--nsgo-launch-background); }",
+			},
+			html: []string{
+				`<html lang="en">`,
+				`<meta name="theme-color" content="#101418">`,
+			},
+			not: []string{"prefers-color-scheme"},
+		},
+		{
 			name: "none",
-			html: []string{`<div class="nsgo-launch-name">Tom &amp; Jerry</div>`},
+			html: []string{`<html lang="en">`, `<div class="nsgo-launch-name">Tom &amp; Jerry</div>`},
 			css:  []string{".nsgo-launch { color-scheme: light dark; }", ".nsgo-launch {"},
-			not:  []string{":root {", "html { background", "--nsgo-launch-background:"},
+			not:  []string{":root {", "html { background", "--nsgo-launch-background:", `name="theme-color"`},
 		},
 		{
 			name: "pinned light without launch screen",
 			yaml: "appearance: light\n",
-			html: []string{`<div class="nsgo-launch-name">Tom &amp; Jerry</div>`},
-			css:  []string{".nsgo-launch {"},
-			not:  []string{":root {", "color-scheme: light dark", "html { background"},
+			html: []string{
+				`<html lang="en">`,
+				`<meta name="color-scheme" content="light">`,
+				`<meta name="theme-color" content="#ffffff">`,
+				`<div class="nsgo-launch-name">Tom &amp; Jerry</div>`,
+			},
+			css: []string{".nsgo-launch {"},
+			not: []string{":root {", "color-scheme: light dark", "html { background"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -121,7 +147,13 @@ func TestWebLaunchPage(t *testing.T) {
 				t.Fatal(err)
 			}
 			var page bytes.Buffer
-			if err := indexHTML.Execute(&page, map[string]any{"Name": p.Name, "Icon": "icon.png", "Style": "page.css", "Exec": "exec.js", "Module": "mount.js", "Launch": launch}); err != nil {
+			data := p.webPage("", false)
+			data["Icon"] = "icon.png"
+			data["Style"] = "page.css"
+			data["Exec"] = "exec.js"
+			data["Module"] = "mount.js"
+			data["Launch"] = launch
+			if err := indexHTML.Execute(&page, data); err != nil {
 				t.Fatal(err)
 			}
 			html, css := page.String(), string(pageCSS(p, launch.Style))
@@ -193,6 +225,8 @@ func TestPublishedWebAppShowsLaunchScreen(t *testing.T) {
 		"go.sum": string(sum),
 		"nsgo.yaml": `name: Orbit
 id: dev.nsgo.WebLaunch2901
+web:
+  orientation: landscape
 launch_screen:
   background: "#0b1020"
   image: assets/Launch.png
@@ -239,6 +273,26 @@ func main() {
 	index, err := os.ReadFile(filepath.Join(out, "index.html"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`<html lang="en">`,
+		`<meta name="theme-color" content="#0b1020" media="(prefers-color-scheme: light)">`,
+		`<meta name="theme-color" content="#05070d" media="(prefers-color-scheme: dark)">`,
+	} {
+		if !bytes.Contains(index, []byte(want)) {
+			t.Errorf("index.html lacks %q:\n%s", want, index)
+		}
+	}
+	manifestData, err := os.ReadFile(filepath.Join(out, "manifest.webmanifest"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest webManifest
+	if err := json.Unmarshal(manifestData, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	if manifest.BackgroundColor != "#0b1020" || manifest.ThemeColor != "#0b1020" || manifest.Orientation != "landscape" || manifest.Lang != "en" {
+		t.Errorf("manifest.webmanifest = %+v", manifest)
 	}
 	launchImage := regexp.MustCompile(`<img class="nsgo-launch-image" src="(launch\.[0-9a-f]{10}\.png)"`).FindSubmatch(index)
 	if launchImage == nil || !bytes.Contains(index, []byte(`<link rel="preload" as="image" href="`+string(launchImage[1])+`">`)) {
@@ -397,35 +451,67 @@ func main() {
 	mu.Unlock()
 }
 
-// manifest.webmanifest carries the launch background, selecting dark.background when appearance pins dark.
+// manifest.webmanifest carries the launch background, theme_color, orientation and lang.
 func TestWebLaunchManifest(t *testing.T) {
 	for _, tc := range []struct {
-		name, yaml, want string
+		name, yaml                    string
+		wantBG, wantTheme, wantOrient string
+		wantLang                      string
 	}{
 		{
-			name: "system uses light background",
-			yaml: "launch_screen:\n  background: \"#0b1020\"\n  dark:\n    background: \"#05070d\"\n",
-			want: "#0b1020",
+			name:      "system uses light background and theme",
+			yaml:      "launch_screen:\n  background: \"#0b1020\"\n  dark:\n    background: \"#05070d\"\n",
+			wantBG:    "#0b1020",
+			wantTheme: "#0b1020",
+			wantLang:  "en",
 		},
 		{
-			name: "pinned dark uses dark background",
-			yaml: "appearance: dark\nlaunch_screen:\n  background: \"#0b1020\"\n  dark:\n    background: \"#05070d\"\n",
-			want: "#05070d",
+			name:       "orientation and custom lang",
+			yaml:       "i18n:\n  source: zh-Hans\nweb:\n  orientation: landscape\nlaunch_screen:\n  background: \"#101418\"\n",
+			wantBG:     "#101418",
+			wantTheme:  "#101418",
+			wantOrient: "landscape",
+			wantLang:   "zh-Hans",
 		},
 		{
-			name: "pinned dark falls back to light background",
-			yaml: "appearance: dark\nlaunch_screen:\n  background: \"#0b1020\"\n",
-			want: "#0b1020",
+			name:       "portrait orientation without launch screen",
+			yaml:       "web:\n  orientation: portrait\n",
+			wantOrient: "portrait",
+			wantLang:   "en",
 		},
 		{
-			name: "pinned light uses light background",
-			yaml: "appearance: light\nlaunch_screen:\n  background: \"#F5F1EA\"\n  dark:\n    background: \"#201C26\"\n",
-			want: "#F5F1EA",
+			name:       "any orientation",
+			yaml:       "web:\n  orientation: any\n",
+			wantOrient: "any",
+			wantLang:   "en",
 		},
 		{
-			name: "pinned dark without launch screen",
-			yaml: "appearance: dark\n",
-			want: appearanceColor("dark"),
+			name:      "pinned dark uses dark background",
+			yaml:      "appearance: dark\nlaunch_screen:\n  background: \"#0b1020\"\n  dark:\n    background: \"#05070d\"\n",
+			wantBG:    "#05070d",
+			wantTheme: appearanceColor("dark"),
+			wantLang:  "en",
+		},
+		{
+			name:      "pinned dark falls back to light background",
+			yaml:      "appearance: dark\nlaunch_screen:\n  background: \"#0b1020\"\n",
+			wantBG:    "#0b1020",
+			wantTheme: appearanceColor("dark"),
+			wantLang:  "en",
+		},
+		{
+			name:      "pinned light uses light background",
+			yaml:      "appearance: light\nlaunch_screen:\n  background: \"#F5F1EA\"\n  dark:\n    background: \"#201C26\"\n",
+			wantBG:    "#F5F1EA",
+			wantTheme: appearanceColor("light"),
+			wantLang:  "en",
+		},
+		{
+			name:      "pinned dark without launch screen",
+			yaml:      "appearance: dark\n",
+			wantBG:    appearanceColor("dark"),
+			wantTheme: appearanceColor("dark"),
+			wantLang:  "en",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -449,8 +535,17 @@ func TestWebLaunchManifest(t *testing.T) {
 			if err := json.Unmarshal(data, &m); err != nil {
 				t.Fatal(err)
 			}
-			if m.BackgroundColor != tc.want {
-				t.Errorf("background_color = %q, want %q", m.BackgroundColor, tc.want)
+			if m.BackgroundColor != tc.wantBG {
+				t.Errorf("background_color = %q, want %q", m.BackgroundColor, tc.wantBG)
+			}
+			if m.ThemeColor != tc.wantTheme {
+				t.Errorf("theme_color = %q, want %q", m.ThemeColor, tc.wantTheme)
+			}
+			if m.Orientation != tc.wantOrient {
+				t.Errorf("orientation = %q, want %q", m.Orientation, tc.wantOrient)
+			}
+			if m.Lang != tc.wantLang {
+				t.Errorf("lang = %q, want %q", m.Lang, tc.wantLang)
 			}
 		})
 	}

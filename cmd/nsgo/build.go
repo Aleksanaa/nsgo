@@ -1955,8 +1955,7 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 	if err != nil {
 		return err
 	}
-	page := map[string]any{"Name": p.Name, "Reload": dev, "Base": html.EscapeString(base),
-		"Color": appearanceColor(p.Appearance), "Appearance": p.Appearance}
+	page := p.webPage(base, dev)
 	// app is nsgo.json: what the loader needs to show the app.
 	info, err := os.Stat(wasm)
 	if err != nil {
@@ -2211,8 +2210,22 @@ mount(null, null, { config: ` + config + ` })` + register + `.catch((e) => {
 `)
 }
 
+// webPage returns the initial indexHTML template data for p.
+func (p *project) webPage(base string, dev bool) map[string]any {
+	color, darkColor := p.webThemeColors()
+	return map[string]any{
+		"Name":       p.Name,
+		"Lang":       html.EscapeString(p.I18n.Source),
+		"Reload":     dev,
+		"Base":       html.EscapeString(base),
+		"Color":      color,
+		"DarkColor":  darkColor,
+		"Appearance": p.Appearance,
+	}
+}
+
 var indexHTML = template.Must(template.New("index").Parse(`<!doctype html>
-<html>
+<html{{if .Lang}} lang="{{.Lang}}"{{end}}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
@@ -2262,7 +2275,10 @@ var indexHTML = template.Must(template.New("index").Parse(`<!doctype html>
 <meta name="color-scheme" content="{{.Appearance}}">
 {{- end}}
 {{- if .Color}}
-<meta name="theme-color" content="{{.Color}}">
+<meta name="theme-color" content="{{.Color}}"{{if .DarkColor}} media="(prefers-color-scheme: light)"{{end}}>
+{{- end}}
+{{- if .DarkColor}}
+<meta name="theme-color" content="{{.DarkColor}}" media="(prefers-color-scheme: dark)">
 {{- end}}
 {{- if .Icon}}
 <link rel="icon" href="{{.Icon}}">
