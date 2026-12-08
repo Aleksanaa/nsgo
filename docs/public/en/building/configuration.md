@@ -38,6 +38,7 @@ The floors are macOS 13.0, iOS 15.0, tvOS 17.0 and watchOS 26.0. Raise them with
 ## Icons
 
 - `icon.png` covers every target without its own.
+- An iPhone or iPad icon taken from `icon.png` is made full bleed, since iOS draws transparent pixels black: a tile inset on transparent corners, as macOS draws it, is cropped to the tile, and artwork on a transparent background is laid on white. For other artwork, give `icon.apple` an `.icon`.
 - `icon.apple` takes an Icon Composer `.icon` (Xcode 26) or `.icns`.
 - `icon.windows` and `icon.linux` take square PNGs.
 - `icon.tvos` takes a `.brandassets` or a wide image; `icon.watchos` a circle-ready `.icon` or square PNG.

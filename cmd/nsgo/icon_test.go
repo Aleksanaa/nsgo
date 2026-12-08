@@ -8,6 +8,7 @@ import (
 	"errors"
 	"image"
 	"image/color"
+	"image/draw"
 	"image/png"
 	"os"
 	"os/exec"
@@ -594,5 +595,66 @@ func TestAndroidIconLayerColors(t *testing.T) {
 		if _, err := androidIconLayer(value); err == nil {
 			t.Errorf("%s is a color", value)
 		}
+	}
+}
+
+// iOS draws an icon's transparent pixels black, so the iOS icon fills its square: a desktop tile inset on transparent corners is cropped to the tile, with its rounded corners in the tile's own color, and artwork with no tile is laid on white.
+func TestFullBleedIcon(t *testing.T) {
+	tile := color.NRGBA{0x20, 0x40, 0x80, 0xff}
+	opaqueAt := func(img image.Image) {
+		t.Helper()
+		b := img.Bounds()
+		for y := b.Min.Y; y < b.Max.Y; y++ {
+			for x := b.Min.X; x < b.Max.X; x++ {
+				if _, _, _, a := img.At(x, y).RGBA(); a != 0xffff {
+					t.Fatalf("pixel %d,%d has alpha %x", x, y, a)
+				}
+			}
+		}
+	}
+
+	full := image.NewNRGBA(image.Rect(0, 0, 64, 64))
+	draw.Draw(full, full.Bounds(), image.NewUniform(tile), image.Point{}, draw.Src)
+	if got := fullBleedIcon(full); got != image.Image(full) {
+		t.Error("an opaque icon should be used as it is")
+	}
+
+	// A 64-pixel canvas with a 50-pixel tile at 7,7 whose corners are cut off, as a rounded tile's are, and a red mark in its middle.
+	inset := image.NewNRGBA(image.Rect(0, 0, 64, 64))
+	for y := 7; y < 57; y++ {
+		for x := 7; x < 57; x++ {
+			if dx, dy := min(x-7, 56-x), min(y-7, 56-y); dx+dy < 4 {
+				continue
+			}
+			inset.Set(x, y, tile)
+		}
+	}
+	inset.Set(32, 32, color.NRGBA{0xff, 0, 0, 0xff})
+	got := fullBleedIcon(inset)
+	if b := got.Bounds(); b.Dx() != 50 || b.Dy() != 50 {
+		t.Fatalf("tile icon is %v, want the 50-pixel tile", b)
+	}
+	opaqueAt(got)
+	if r, g, b, _ := got.At(0, 0).RGBA(); r>>8 != 0x20 || g>>8 != 0x40 || b>>8 != 0x80 {
+		t.Errorf("tile corner = %x %x %x, want the tile's 20 40 80, not black", r>>8, g>>8, b>>8)
+	}
+	if r, _, _, _ := got.At(25, 25).RGBA(); r>>8 != 0xff {
+		t.Error("the tile's artwork should stay in place")
+	}
+
+	// A mark on a transparent canvas with no tile around it.
+	mark := image.NewNRGBA(image.Rect(0, 0, 64, 64))
+	for y := 20; y < 30; y++ {
+		for x := 10; x < 50; x++ {
+			mark.Set(x, y, tile)
+		}
+	}
+	got = fullBleedIcon(mark)
+	if b := got.Bounds(); b.Dx() != 64 || b.Dy() != 64 {
+		t.Fatalf("mark icon is %v, want the whole canvas", b)
+	}
+	opaqueAt(got)
+	if r, g, b, _ := got.At(0, 0).RGBA(); r != 0xffff || g != 0xffff || b != 0xffff {
+		t.Error("artwork with no tile should be laid on white")
 	}
 }

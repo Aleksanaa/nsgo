@@ -316,6 +316,9 @@ func writeIOSAssets(ctx context.Context, p *project, sys *appleOS, app string, s
 		if err != nil {
 			return "", err
 		}
+		if img != nil {
+			img = fullBleedIcon(img)
+		}
 	}
 	if img == nil && p.LaunchScreen == nil {
 		if len(inputs) == 0 {
@@ -345,6 +348,70 @@ func writeIOSAssets(ctx context.Context, p *project, sys *appleOS, app string, s
 	}
 	inputs = append(inputs, catalog)
 	return compileAssets(ctx, inputs, name, app, sdk, minimum, sys.idioms)
+}
+
+// fullBleedIcon is img as iOS wants an app icon: opaque and filling its square. iOS rounds an icon itself and draws transparent pixels black, so the shared PNG, often a desktop tile inset on transparent corners as macOS's grid draws it, would show inside a black frame. A tile is cropped to fill the square, and its rounded corners take the color along its edge, which iOS's own mask then cuts away; artwork on a transparent background, with no tile, is laid on white. An opaque image is returned as it is.
+func fullBleedIcon(img image.Image) image.Image {
+	b := img.Bounds()
+	art := image.Rectangle{}
+	opaque := true
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			_, _, _, a := img.At(x, y).RGBA()
+			if a != 0xffff {
+				opaque = false
+			}
+			if a != 0 {
+				art = art.Union(image.Rect(x, y, x+1, y+1))
+			}
+		}
+	}
+	if opaque {
+		return img
+	}
+	var back color.Color = color.White
+	if d := art.Dx() - art.Dy(); !art.Empty() && d*d*2500 <= art.Dx()*art.Dx() && edgeMostlyOpaque(img, art) {
+		// A square tile inside a transparent margin: its edge is opaque but for the rounded corners.
+		back = edgeColor(subImage(img, art))
+	} else {
+		art = b
+	}
+	dst := image.NewNRGBA(image.Rect(0, 0, art.Dx(), art.Dy()))
+	draw.Draw(dst, dst.Bounds(), image.NewUniform(back), image.Point{}, draw.Src)
+	draw.Draw(dst, dst.Bounds(), img, art.Min, draw.Over)
+	return dst
+}
+
+// edgeMostlyOpaque reports whether most pixels along r's edge in img are opaque, as a rounded tile's are.
+func edgeMostlyOpaque(img image.Image, r image.Rectangle) bool {
+	var on, all int
+	check := func(x, y int) {
+		all++
+		if _, _, _, a := img.At(x, y).RGBA(); a == 0xffff {
+			on++
+		}
+	}
+	for x := r.Min.X; x < r.Max.X; x++ {
+		check(x, r.Min.Y)
+		check(x, r.Max.Y-1)
+	}
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		check(r.Min.X, y)
+		check(r.Max.X-1, y)
+	}
+	return on*2 > all
+}
+
+// subImage is the part r of img.
+func subImage(img image.Image, r image.Rectangle) image.Image {
+	if s, ok := img.(interface {
+		SubImage(image.Rectangle) image.Image
+	}); ok {
+		return s.SubImage(r)
+	}
+	dst := image.NewNRGBA(image.Rect(0, 0, r.Dx(), r.Dy()))
+	draw.Draw(dst, dst.Bounds(), img, r.Min, draw.Src)
+	return dst
 }
 
 // writeTVOSIcon compiles the app's icon into an Apple TV bundle: the
