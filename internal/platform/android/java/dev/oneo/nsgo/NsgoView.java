@@ -1212,6 +1212,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         if (!host.params.isEmpty()) builder.environment().put("NSGO_HOST_PARAMS", host.params);
         String installer = installer();
         if (installer != null) builder.environment().put("NSGO_INSTALLER", installer);
+        String installChannel = InstallChannel.read(getContext());
+        if (installChannel != null) builder.environment().put("NSGO_INSTALL_CHANNEL", installChannel);
         prepareAgent(builder);
         // Pass the Java host's launch time before Go can enter main.
         long start = android.os.Process.getStartElapsedRealtime();

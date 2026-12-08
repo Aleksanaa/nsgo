@@ -74,6 +74,11 @@ func (p *project) excludeMobileResource(rel string) bool {
 			return true
 		}
 	}
+	for _, out := range p.androidExtraExcludes {
+		if out = strings.Trim(out, "/"); rel == out || strings.HasPrefix(rel, out+"/") {
+			return true
+		}
+	}
 	return false
 }
 

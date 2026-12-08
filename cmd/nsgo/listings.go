@@ -21,10 +21,15 @@ const (
 	storeListingSchemaVersion = 1
 	defaultStoreListingsDir   = "store"
 
-	storeTargetAppStore  = "appstore"
-	storeTargetPlay      = "play"
-	storeTargetMicrosoft = "microsoft"
-	storeTargetSteam     = "steam"
+	storeTargetAppStore   = "appstore"
+	storeTargetPlay       = "play"
+	storeTargetMicrosoft  = "microsoft"
+	storeTargetSteam      = "steam"
+	storeTargetAppGallery = "appgallery"
+	storeTargetXiaomi     = "xiaomi"
+	storeTargetOPPO       = "oppo"
+	storeTargetVivo       = "vivo"
+	storeTargetTapTap     = "taptap"
 
 	// Official App Store Connect character and media limits.
 	appStoreTitleMax           = 30
@@ -243,32 +248,41 @@ type googlePlayLocaleData struct {
 	Icon             string              // absolute file path
 }
 
-// publishOptions are nsgo publish's store listing, Microsoft Store and Steam flags.
+// androidStoreClientSet holds injectable per-store publishers for tests while
+// keeping publishOptions comparable.
+type androidStoreClientSet struct {
+	byStore map[string]androidStorePublisher
+}
+
+// publishOptions are nsgo publish's store listing, Microsoft Store, Android channel store and Steam flags.
 type publishOptions struct {
-	store       string
-	listings    string
-	dryRun      bool
-	platform    string
-	version     string
-	track       string
-	target      string
-	flight      string
-	rollout     *float64
-	playRelease playListingReleaseOptions
-	steam       steamPublishFlags
+	store          string
+	listings       string
+	dryRun         bool
+	platform       string
+	version        string
+	track          string
+	target         string
+	flight         string
+	rollout        *float64
+	androidChannel string
+	releaseNotes   string
+	playRelease    playListingReleaseOptions
+	steam          steamPublishFlags
 
 	// Injectable API clients and output writer for testing store uploads.
 	appStoreClient   *appStoreClient
 	googlePlayClient *googlePlayClient
 	microsoftClient  *microsoftStoreClient
+	androidClients   *androidStoreClientSet
 	output           io.Writer
 }
 
 // publishWithContext validates and uploads store listings, Microsoft Store
-// packages, or Steam depots for the app (or MSIX package) at path.
+// packages, Android channel APKs, or Steam depots for the app at path.
 func publishWithContext(ctx context.Context, o publishOptions, path string) error {
 	if strings.EqualFold(strings.TrimSpace(o.store), storeTargetSteam) {
-		if o.listings != "" || o.platform != "" || o.track != "" || o.flight != "" || o.rollout != nil || o.playRelease != (playListingReleaseOptions{}) {
+		if o.listings != "" || o.platform != "" || o.track != "" || o.flight != "" || o.rollout != nil || o.androidChannel != "" || o.releaseNotes != "" || o.playRelease != (playListingReleaseOptions{}) {
 			return errors.New("publish: -store steam takes -target, -output, -version, -desc, -branch, -live, -preview and -dry-run")
 		}
 		return publishSteam(ctx, steamPublishOptions{
@@ -281,19 +295,22 @@ func publishWithContext(ctx context.Context, o publishOptions, path string) erro
 	if o.steam != (steamPublishFlags{}) {
 		return errors.New("publish: -branch, -live, -preview, -output and -desc require -store steam")
 	}
-	if o.store == "" && o.listings == "" && !o.dryRun && o.platform == "" && o.version == "" && o.track == "" && o.flight == "" && o.rollout == nil && o.playRelease == (playListingReleaseOptions{}) {
-		return errors.New("publish: name what to publish: -store, -listings or -dry-run for store listings or Microsoft Store, -store steam for Steam depots, -target android for an App Bundle, or games, ios, macos, itch or miniprogram")
+	if o.store == "" && o.listings == "" && !o.dryRun && o.platform == "" && o.version == "" && o.track == "" && o.flight == "" && o.rollout == nil && o.androidChannel == "" && o.releaseNotes == "" && o.playRelease == (playListingReleaseOptions{}) {
+		return errors.New("publish: name what to publish: -store, -listings or -dry-run for store listings, Microsoft Store or Android channel stores, -store steam for Steam depots, -target android for an App Bundle, or games, ios, macos, itch or miniprogram")
 	}
 	targets, err := parseStoreTargets(o.store)
 	if err != nil {
 		return err
 	}
-	var listingTargets []string
+	var listingTargets, channelTargets []string
 	var wantMicrosoft bool
 	for _, t := range targets {
-		if t == storeTargetMicrosoft {
+		switch {
+		case t == storeTargetMicrosoft:
 			wantMicrosoft = true
-		} else {
+		case isAndroidChannelStore(t):
+			channelTargets = append(channelTargets, t)
+		default:
 			listingTargets = append(listingTargets, t)
 		}
 	}
@@ -304,6 +321,20 @@ func publishWithContext(ctx context.Context, o publishOptions, path string) erro
 		if o.rollout != nil {
 			return errors.New("publish: -rollout requires -target android or -store microsoft")
 		}
+	}
+	if (o.androidChannel != "" || o.releaseNotes != "") && len(channelTargets) == 0 {
+		return errors.New("publish: -android-channel and -release-notes require an Android channel store (appgallery, xiaomi, oppo, vivo or taptap)")
+	}
+	if len(listingTargets) == 0 {
+		if o.platform != "" || o.version != "" || o.track != "" || o.playRelease.versionCode != "" {
+			return errors.New("publish: -platform, -version, -track and -version-code apply only to appstore and play store listings")
+		}
+		if len(channelTargets) == 0 && o.playRelease != (playListingReleaseOptions{}) {
+			return errors.New("publish: -version-code and -changes-not-sent-for-review require Google Play")
+		}
+	}
+	if len(listingTargets) > 0 && len(channelTargets) > 0 && strings.EqualFold(filepath.Ext(path), ".apk") {
+		return errors.New("publish: cannot pass an .apk file when also publishing appstore or play listings")
 	}
 	if len(listingTargets) > 0 {
 		if err := publishStoreListings(ctx, storePublishOptions{
@@ -321,22 +352,33 @@ func publishWithContext(ctx context.Context, o publishOptions, path string) erro
 		}
 	}
 	if wantMicrosoft {
-		if len(listingTargets) == 0 {
-			if o.playRelease != (playListingReleaseOptions{}) {
-				return errors.New("publish: -version-code and -changes-not-sent-for-review require Google Play")
-			}
-			if o.platform != "" || o.version != "" || o.track != "" {
-				return errors.New("publish: -platform, -version and -track do not apply to -store microsoft")
-			}
-		}
-		return publishMicrosoftStore(ctx, microsoftPublishOptions{
+		if err := publishMicrosoftStore(ctx, microsoftPublishOptions{
 			listingsDir: o.listings,
 			flight:      o.flight,
 			rollout:     o.rollout,
 			dryRun:      o.dryRun,
 			client:      o.microsoftClient,
 			output:      o.output,
-		}, path)
+		}, path); err != nil {
+			return err
+		}
+	}
+	if len(channelTargets) > 0 {
+		var clients map[string]androidStorePublisher
+		if o.androidClients != nil {
+			clients = o.androidClients.byStore
+		}
+		if err := publishAndroidChannelStores(ctx, androidStorePublishOptions{
+			stores:       channelTargets,
+			channel:      o.androidChannel,
+			listingsDir:  o.listings,
+			releaseNotes: o.releaseNotes,
+			dryRun:       o.dryRun,
+			skipSubmit:   o.playRelease.changesNotSentForReview,
+			clients:      clients,
+		}, path); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -451,46 +493,50 @@ func resolveStoreListingsDir(dir, baseDir string, p *project) string {
 	return filepath.Join(baseDir, defaultStoreListingsDir)
 }
 
-// parseStoreTargets parses -store ("appstore", "play", "microsoft", "all", or comma-separated).
+// parseStoreTargets parses -store ("appstore", "play", "microsoft", "appgallery",
+// "xiaomi", "oppo", "vivo", "taptap", "all", or comma-separated).
 func parseStoreTargets(raw string) ([]string, error) {
 	if strings.TrimSpace(raw) == "" {
 		return []string{storeTargetAppStore, storeTargetPlay}, nil
 	}
 	seen := map[string]bool{}
 	var out []string
+	add := func(t string) {
+		if !seen[t] {
+			seen[t] = true
+			out = append(out, t)
+		}
+	}
 	for _, part := range splitList(raw) {
 		name := strings.ToLower(part)
 		switch name {
 		case "all":
-			for _, t := range []string{storeTargetAppStore, storeTargetPlay} {
-				if !seen[t] {
-					seen[t] = true
-					out = append(out, t)
-				}
-			}
+			add(storeTargetAppStore)
+			add(storeTargetPlay)
 		case storeTargetAppStore, "apple", "ios", "macos":
-			if !seen[storeTargetAppStore] {
-				seen[storeTargetAppStore] = true
-				out = append(out, storeTargetAppStore)
-			}
+			add(storeTargetAppStore)
 		case storeTargetPlay, "googleplay", "google-play", "android":
-			if !seen[storeTargetPlay] {
-				seen[storeTargetPlay] = true
-				out = append(out, storeTargetPlay)
-			}
+			add(storeTargetPlay)
 		case storeTargetSteam:
 			return nil, errors.New("publish: -store steam uploads Steam depots separately from App Store, Google Play and Microsoft Store")
 		case storeTargetMicrosoft, "msstore", "microsoft-store", "windows":
-			if !seen[storeTargetMicrosoft] {
-				seen[storeTargetMicrosoft] = true
-				out = append(out, storeTargetMicrosoft)
-			}
+			add(storeTargetMicrosoft)
+		case storeTargetAppGallery, "huawei":
+			add(storeTargetAppGallery)
+		case storeTargetXiaomi, "mi":
+			add(storeTargetXiaomi)
+		case storeTargetOPPO:
+			add(storeTargetOPPO)
+		case storeTargetVivo:
+			add(storeTargetVivo)
+		case storeTargetTapTap:
+			add(storeTargetTapTap)
 		default:
-			return nil, fmt.Errorf("publish: unknown -store %q; use appstore, play, microsoft, all or steam", part)
+			return nil, fmt.Errorf("publish: unknown -store %q; use appstore, play, microsoft, appgallery, xiaomi, oppo, vivo, taptap, all or steam", part)
 		}
 	}
 	if len(out) == 0 {
-		return nil, errors.New("publish: -store must name appstore, play, microsoft, all or steam")
+		return nil, errors.New("publish: -store must name appstore, play, microsoft, appgallery, xiaomi, oppo, vivo, taptap, all or steam")
 	}
 	return out, nil
 }

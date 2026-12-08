@@ -228,36 +228,11 @@ func writeAndroidPackage(ctx context.Context, p *project, dir, ext string, files
 	if err != nil {
 		return "", err
 	}
-	if hostConfig != "" {
-		files = append(files, apk.File{Name: "assets/__nsgo_android_host", Data: []byte(hostConfig)})
-	}
-	// Resources go in the APK's assets, where the app reads them.
-	err = walkMobileResources(p, func(rel string, data []byte) error {
-		if hostConfig != "" && rel == "__nsgo_android_host" {
-			return errors.New("resources/__nsgo_android_host is reserved by the Android development runtime")
-		}
-		files = append(files, apk.File{Name: "assets/" + rel, Data: data})
-		return nil
-	})
+	files, err = appendAndroidResources(p, files, hostConfig)
 	if err != nil {
 		return "", err
 	}
-	img, err := p.androidIconImage()
-	if err != nil {
-		return "", err
-	}
-	var icon []byte
-	if img != nil {
-		icon = scaledPNG(img, apk.IconSize)
-	}
-	adaptive, legacy, err := p.androidAdaptiveIcon()
-	if err != nil {
-		return "", err
-	}
-	if icon == nil && legacy != nil {
-		icon = scaledPNG(legacy, apk.IconSize)
-	}
-	launch, err := p.androidLaunchScreen()
+	manifest, err := androidBaseManifest(p, libraries, hostConfig)
 	if err != nil {
 		return "", err
 	}
@@ -267,48 +242,7 @@ func writeAndroidPackage(ctx context.Context, p *project, dir, ext string, files
 		return "", err
 	}
 	defer f.Close()
-	names, err := p.appNames()
-	if err != nil {
-		return "", err
-	}
-	widgets, err := p.androidWidgets()
-	if err != nil {
-		return "", err
-	}
-	err = write(f, androidruntime.Manifest, apk.Manifest{
-		Widgets:                 widgets,
-		Package:                 p.ID,
-		Label:                   p.Name,
-		Names:                   names.android(),
-		VersionName:             p.Version,
-		URLSchemes:              p.URLSchemes,
-		AppLinks:                p.AppLinks,
-		ShareTypes:              p.Android.ShareTypes,
-		VersionCode:             p.VersionCode(),
-		Icon:                    icon,
-		Adaptive:                adaptive,
-		Theme:                   androidThemes[p.Appearance],
-		Launch:                  launch,
-		Debuggable:              androidDebuggable(p) || hostConfig != "",
-		CrashReportBuild:        crashReportBuild(p),
-		PlayIntegrityProject:    p.Android.PlayIntegrityProject,
-		Permissions:             p.androidPermissions(),
-		TargetSDK:               p.Android.TargetSDK,
-		LoopbackCleartext:       p.Android.LoopbackCleartext,
-		Cleartext:               p.Android.UsesCleartextTraffic,
-		Overlay:                 p.androidOverlay(),
-		Recording:               p.Android.Recording,
-		Motion:                  p.Android.BackgroundMotion,
-		Location:                p.androidLocation(),
-		Libraries:               libraries,
-		Game:                    p.Game,
-		Gamepad:                 p.Gamepad,
-		PlayGamesServerClientID: p.Android.PlayGames.ServerClientID,
-		BackgroundDownloads:     p.Android.BackgroundDownloads,
-		DataSync:                p.Android.DataSync,
-		MediaPlayback:           p.Android.MediaPlayback,
-	}, files, key)
-	if err != nil {
+	if err := write(f, androidruntime.Manifest, manifest, files, key); err != nil {
 		return "", err
 	}
 	return path, f.Close()

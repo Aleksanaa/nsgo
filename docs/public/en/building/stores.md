@@ -112,6 +112,55 @@ compliance:
       restricted-read_media_images: "Approved gallery access declaration in Play Console"
 ```
 
+## Android channel APKs and stores outside Google Play
+
+Stores outside Google Play (AppGallery, Xiaomi, OPPO, vivo, TapTap) take signed APKs instead of App Bundles. Declare per-store channels under `android.channels` in `nsgo.yaml`:
+
+```yaml
+android:
+  channels:
+    appgallery:
+      app_id: "100123456"      # optional; looked up by package name when omitted
+    xiaomi:
+      min_sdk: 29              # optional per-channel minSdkVersion (28 minimum)
+      exclude_resources: [play-only/]
+    oppo: {}
+    vivo: {}
+    taptap: {}
+```
+
+Build one signed APK per channel:
+
+```sh
+nsgo build -target android_arm64 -channel store -android-channel all
+nsgo build -target android_arm64 -channel store -android-channel appgallery,xiaomi
+```
+
+- Channels without manifest or resource overrides are stamped directly into the APK Signature Scheme v2 Signing Block without re-signing; channels with `min_sdk`, `target_sdk` or `exclude_resources` overrides are packaged and signed individually.
+- At run time, `mobile.InstallChannel(cx)` returns the stamped channel name (`""` for unstamped builds and on other platforms).
+- Release files land in `dist/releases/` as `<slug>-<version>-android-arm64-<channel>.apk` (with `.sha256`).
+
+Upload channel APKs and release notes:
+
+```sh
+nsgo publish -store appgallery,xiaomi,oppo,vivo,taptap -dry-run
+nsgo publish -store appgallery
+nsgo publish -store appgallery -release-notes notes.md -changes-not-sent-for-review
+nsgo publish -store xiaomi path/to/app-xiaomi.apk
+```
+
+- `-dry-run` validates the APK, channel stamp, package ID and release notes before reading credentials or making network calls.
+- Release notes come from `-release-notes FILE`, else `store/<locale>/release_notes.md` (or `listing.yaml`) when present.
+- `-android-channel NAME` overrides the channel name when it differs from `-store`.
+- TapTap has no public APK publishing API; `nsgo publish -store taptap` validates the APK and reports manual upload with the file path and TapTap Developer Center URL.
+
+| Store | Credentials (environment) | Behavior |
+| --- | --- | --- |
+| `appgallery` | `NSGO_APPGALLERY_CLIENT_ID`, `NSGO_APPGALLERY_CLIENT_SECRET` (optional `NSGO_APPGALLERY_APP_ID`) | Uploads APK, updates localized release notes, submits for review (`-changes-not-sent-for-review` saves a draft) |
+| `xiaomi` | `NSGO_XIAOMI_USER`, `NSGO_XIAOMI_PASSWORD`, `NSGO_XIAOMI_PUBLIC_KEY` | Uploads signed push request with APK and release notes for review |
+| `oppo` | `NSGO_OPPO_CLIENT_ID`, `NSGO_OPPO_CLIENT_SECRET` | Uploads APK and submits update for review |
+| `vivo` | `NSGO_VIVO_ACCESS_KEY`, `NSGO_VIVO_ACCESS_SECRET` | Uploads APK and submits update for review |
+| `taptap` | None | Reports manual upload with the signed APK path |
 ## Store listings
 
 Keep titles, descriptions, release notes and screenshots in the repository, under `store/`:

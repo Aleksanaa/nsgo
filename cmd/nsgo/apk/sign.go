@@ -10,8 +10,11 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"math/big"
+	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Key is the identity an APK is signed with.
@@ -54,10 +57,15 @@ func NewKey() (*Key, error) {
 // source.android.com/docs/security/features/apksigning/v2.
 const (
 	signingBlockID = 0x7109871a
+	// ChannelBlockID is NSGo's APK Signing Block ID ("NSGC") carrying the UTF-8
+	// distribution channel name (as Walle and VasDolly do) without invalidating
+	// the APK Signature Scheme v2 signature.
+	ChannelBlockID = 0x4e534743
 	rsaPKCS1SHA256 = 0x0103
 	blockMagic     = "APK Sig Block 42"
 	// Content is hashed in 1 MiB chunks, one digest per chunk.
-	chunkSize = 1 << 20
+	chunkSize            = 1 << 20
+	maxSigningBlockBytes = 16 << 20
 )
 
 // sign inserts an APK Signing Block holding a v2 signature before the
@@ -65,6 +73,15 @@ const (
 // directory record named the block's start; the record written for other
 // ZIP readers names the directory's real position instead.
 func sign(zip []byte, key *Key) ([]byte, error) {
+	return signWithChannel(zip, key, "")
+}
+
+func signWithChannel(zip []byte, key *Key, channel string) ([]byte, error) {
+	if channel != "" {
+		if err := validateChannelName(channel); err != nil {
+			return nil, err
+		}
+	}
 	eocd, err := findEndOfDirectory(zip)
 	if err != nil {
 		return nil, err
@@ -103,9 +120,11 @@ func sign(zip []byte, key *Key) ([]byte, error) {
 	// The v2 block is a length-prefixed sequence of length-prefixed signers.
 	value := lenBytes(lenBytes(signer))
 
-	pair := join(uint64Bytes(uint64(4+len(value))), uint32Bytes(signingBlockID), value)
-	size := uint64(len(pair) + 8 + len(blockMagic))
-	block := join(uint64Bytes(size), pair, uint64Bytes(size), []byte(blockMagic))
+	pairs := signingBlockPair(signingBlockID, value)
+	if channel != "" {
+		pairs = append(pairs, signingBlockPair(ChannelBlockID, []byte(channel))...)
+	}
+	block := buildSigningBlock(pairs)
 
 	out := make([]byte, 0, len(zip)+len(block))
 	out = append(out, zip[:cdOffset]...)
@@ -117,6 +136,154 @@ func sign(zip []byte, key *Key) ([]byte, error) {
 	eocd += len(block)
 	binary.LittleEndian.PutUint32(out[eocd+16:], uint32(cdOffset+len(block)))
 	return out, nil
+}
+
+func signingBlockPair(id uint32, value []byte) []byte {
+	return join(uint64Bytes(uint64(4+len(value))), uint32Bytes(id), value)
+}
+
+func buildSigningBlock(pairs []byte) []byte {
+	size := uint64(len(pairs) + 8 + len(blockMagic))
+	return join(uint64Bytes(size), pairs, uint64Bytes(size), []byte(blockMagic))
+}
+
+func validateChannelName(channel string) error {
+	if channel == "" {
+		return errors.New("apk channel: name is empty")
+	}
+	if len(channel) > 256 || !utf8.ValidString(channel) || strings.ContainsAny(channel, "\x00\r\n") {
+		return fmt.Errorf("apk channel: invalid channel name %q", channel)
+	}
+	return nil
+}
+
+// StampChannel inserts or replaces NSGo's ChannelBlockID entry inside a
+// v2-signed APK's Signing Block without invalidating the v2 signature.
+func StampChannel(signedAPK []byte, channel string) ([]byte, error) {
+	if err := validateChannelName(channel); err != nil {
+		return nil, err
+	}
+	eocd, err := findEndOfDirectory(signedAPK)
+	if err != nil {
+		return nil, err
+	}
+	cdOffset := int(binary.LittleEndian.Uint32(signedAPK[eocd+16:]))
+	cdSize := int(binary.LittleEndian.Uint32(signedAPK[eocd+12:]))
+	if cdOffset+cdSize != eocd {
+		return nil, fmt.Errorf("stamp channel: central directory %d+%d does not end at end of directory record %d", cdOffset, cdSize, eocd)
+	}
+	if cdOffset < 32 || string(signedAPK[cdOffset-16:cdOffset]) != blockMagic {
+		return nil, errors.New("stamp channel: APK has no APK Signing Block")
+	}
+	footerSize := binary.LittleEndian.Uint64(signedAPK[cdOffset-24 : cdOffset-16])
+	if footerSize < 24 || footerSize > maxSigningBlockBytes || int(footerSize)+8 > cdOffset {
+		return nil, errors.New("stamp channel: invalid APK Signing Block size")
+	}
+	blockStart := cdOffset - int(footerSize) - 8
+	headerSize := binary.LittleEndian.Uint64(signedAPK[blockStart : blockStart+8])
+	if headerSize != footerSize {
+		return nil, errors.New("stamp channel: mismatched APK Signing Block sizes")
+	}
+
+	rawPairs := signedAPK[blockStart+8 : cdOffset-24]
+	var kept []byte
+	hasV2 := false
+	for off := 0; off < len(rawPairs); {
+		if len(rawPairs)-off < 12 {
+			return nil, errors.New("stamp channel: truncated APK Signing Block entry")
+		}
+		pairLen := binary.LittleEndian.Uint64(rawPairs[off : off+8])
+		off += 8
+		if pairLen < 4 || pairLen > uint64(len(rawPairs)-off) {
+			return nil, errors.New("stamp channel: malformed APK Signing Block entry")
+		}
+		id := binary.LittleEndian.Uint32(rawPairs[off : off+4])
+		val := rawPairs[off+4 : off+int(pairLen)]
+		off += int(pairLen)
+		if id == signingBlockID {
+			hasV2 = true
+		}
+		if id == ChannelBlockID {
+			continue
+		}
+		kept = append(kept, signingBlockPair(id, val)...)
+	}
+	if !hasV2 {
+		return nil, errors.New("stamp channel: APK Signing Block has no v2 signature")
+	}
+	kept = append(kept, signingBlockPair(ChannelBlockID, []byte(channel))...)
+	newBlock := buildSigningBlock(kept)
+
+	out := make([]byte, 0, blockStart+len(newBlock)+len(signedAPK)-cdOffset)
+	out = append(out, signedAPK[:blockStart]...)
+	out = append(out, newBlock...)
+	out = append(out, signedAPK[cdOffset:]...)
+	newCDOffset := blockStart + len(newBlock)
+	newEOCD := newCDOffset + cdSize
+	binary.LittleEndian.PutUint32(out[newEOCD+16:], uint32(newCDOffset))
+	return out, nil
+}
+
+// ReadChannel reads NSGo's ChannelBlockID entry from an APK's Signing Block,
+// returning "" when no channel entry is present.
+func ReadChannel(r io.ReaderAt, size int64) (string, error) {
+	const record = 22
+	if size < record {
+		return "", errors.New("read channel: file too small to be a ZIP archive")
+	}
+	tailLen := min(size, int64(record+0xffff))
+	tail := make([]byte, tailLen)
+	if _, err := r.ReadAt(tail, size-tailLen); err != nil {
+		return "", err
+	}
+	eocd, err := findEndOfDirectory(tail)
+	if err != nil {
+		return "", err
+	}
+	cdOffset := int64(binary.LittleEndian.Uint32(tail[eocd+16:]))
+	if cdOffset < 32 || cdOffset > size {
+		return "", nil
+	}
+	var footer [24]byte
+	if _, err := r.ReadAt(footer[:], cdOffset-24); err != nil {
+		return "", err
+	}
+	if string(footer[8:]) != blockMagic {
+		return "", nil
+	}
+	footerSize := binary.LittleEndian.Uint64(footer[:8])
+	if footerSize < 24 || footerSize > maxSigningBlockBytes || int64(footerSize)+8 > cdOffset {
+		return "", errors.New("read channel: invalid APK Signing Block size")
+	}
+	blockStart := cdOffset - int64(footerSize) - 8
+	var header [8]byte
+	if _, err := r.ReadAt(header[:], blockStart); err != nil {
+		return "", err
+	}
+	if binary.LittleEndian.Uint64(header[:]) != footerSize {
+		return "", errors.New("read channel: mismatched APK Signing Block sizes")
+	}
+	pairs := make([]byte, footerSize-24)
+	if _, err := r.ReadAt(pairs, blockStart+8); err != nil {
+		return "", err
+	}
+	for off := 0; off < len(pairs); {
+		if len(pairs)-off < 12 {
+			return "", errors.New("read channel: truncated APK Signing Block entry")
+		}
+		pairLen := binary.LittleEndian.Uint64(pairs[off : off+8])
+		off += 8
+		if pairLen < 4 || pairLen > uint64(len(pairs)-off) {
+			return "", errors.New("read channel: malformed APK Signing Block entry")
+		}
+		id := binary.LittleEndian.Uint32(pairs[off : off+4])
+		val := pairs[off+4 : off+int(pairLen)]
+		off += int(pairLen)
+		if id == ChannelBlockID {
+			return strings.TrimSpace(string(val)), nil
+		}
+	}
+	return "", nil
 }
 
 // contentDigest hashes each 1 MiB chunk of the sources, then the count and

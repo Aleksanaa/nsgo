@@ -552,6 +552,7 @@ type AndroidConfig struct {
 	PlayIntegrityProject int64 `yaml:"play_integrity_project"`
 	// PlayGames configures Google Play Games Services on Android.
 	PlayGames AndroidPlayGamesConfig `yaml:"play_games"`
+	Channels  map[string]AndroidChannel `yaml:"channels"`
 }
 
 // AndroidPlayGamesConfig is nsgo.yaml's android.play_games section.
@@ -559,6 +560,20 @@ type AndroidPlayGamesConfig struct {
 	// ServerClientID is the OAuth 2.0 web application client ID passed to
 	// GamesSignInClient.requestServerSideAccess by gameservices.IdentityProof.
 	ServerClientID string `yaml:"server_client_id"`
+}
+
+// AndroidChannel configures one per-store Android APK variant under android.channels.
+type AndroidChannel struct {
+	// MinSDK raises the channel APK's minSdkVersion above the runtime's floor (28).
+	MinSDK int `yaml:"min_sdk"`
+	// TargetSDK overrides android.target_sdk for this channel APK when positive.
+	TargetSDK int `yaml:"target_sdk"`
+	// ExcludeResources leaves the listed files or directories under resources/
+	// out of this channel APK, in addition to mobile.exclude_resources.
+	ExcludeResources []string `yaml:"exclude_resources"`
+	// AppID is the store's app identifier for publishing this channel (for
+	// example, AppGallery Connect's appId).
+	AppID string `yaml:"app_id"`
 }
 
 // StoreCompliance records whether the app's store questionnaires are complete.
@@ -951,6 +966,9 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
 	if err := c.validateAndroidPlayGames(); err != nil {
+		return fmt.Errorf("nsgo.yaml: %w", err)
+	}
+	if err := c.validateAndroidChannels(); err != nil {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
 	if err := c.validateIOSShareTypes(); err != nil {

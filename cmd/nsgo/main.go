@@ -40,6 +40,8 @@
 //	                                                      validate and sync Game Center and Google Play Games achievements and leaderboards from YAML
 //	nsgo publish -store appstore|play|microsoft|all [-listings DIR] [-dry-run] [-platform P] [-version V] [-track T] [-version-code N] [-flight NAME] [-rollout FRACTION] [dir | package.msix]
 //	                                                      validate and upload store listings, or submit an MSIX/MSIXBundle to the Microsoft Store
+//	nsgo publish -store appgallery|xiaomi|oppo|vivo|taptap [-android-channel NAME] [-release-notes FILE] [-listings DIR] [-dry-run] [dir | app.apk]
+//	                                                      upload a signed channel APK and release notes to Android stores outside Google Play
 //	nsgo publish -store steam [-target T,...] [-branch B] [-live] [-preview] [-dry-run] [-version V] [-output DIR] [-desc D] [dir]
 //	                                                      write SteamPipe VDFs and upload built Steam depots through steamcmd
 //	nsgo publish -target android -track TRACK [-rollout FRACTION] [-release-name NAME] [-in-app-update-priority N] [-listings DIR] [dir | bundle.aab]
@@ -336,9 +338,11 @@ func main() {
 		fs := flag.NewFlagSet("publish", flag.ExitOnError)
 		var o publishOptions
 		target := fs.String("target", "", "publish an Android App Bundle to Google Play with `android`, or comma-separated desktop targets with -store steam")
-		fs.StringVar(&o.store, "store", "", "upload store listings or packages to comma-separated `stores` (appstore, play, microsoft, all), or upload Steam depots with steam")
+		fs.StringVar(&o.store, "store", "", "publish to comma-separated `stores`: appstore, play, microsoft or all; appgallery, xiaomi, oppo, vivo or taptap for Android channel APKs; steam for Steam depots")
 		fs.StringVar(&o.listings, "listings", "", "the store listings `directory` holding listing.yaml and locale subdirectories (default: nsgo.yaml's store.dir, else store)")
-		fs.BoolVar(&o.dryRun, "dry-run", false, "validate listings, print the Microsoft Store submission diff, or write SteamPipe VDFs without uploading or committing")
+		fs.BoolVar(&o.dryRun, "dry-run", false, "validate listings, channel APKs, Microsoft Store diff, or SteamPipe VDFs without uploading or committing")
+		fs.StringVar(&o.androidChannel, "android-channel", "", "the android.channels `name` whose APK to upload (default: the store name)")
+		fs.StringVar(&o.releaseNotes, "release-notes", "", "a text or Markdown `file` of release notes for Android channel store uploads")
 		fs.StringVar(&o.platform, "platform", "", "the App Store Connect `platform`: ios, macos, tvos or visionos (default: listing.yaml's app_store.platform, else ios)")
 		fs.StringVar(&o.version, "version", "", "the app `version` string for App Store Connect or Steam depots (default: listing.yaml's app_store.version, else nsgo.yaml's version)")
 		fs.StringVar(&o.flight, "flight", "", "the Microsoft Store package `flight` friendly name or ID (with -store microsoft)")
@@ -453,6 +457,7 @@ func usage() {
   nsgo publish itch -target web,macos_arm64 [dir]
   nsgo publish miniprogram -target minigame_wechat|minigame_douyin|miniprogram_wechat|miniprogram_douyin [-version V] [-desc D] [-preview qr.png | -check] [dir | built project]
   nsgo publish -store appstore|play|microsoft|all [-listings DIR] [-dry-run] [-platform P] [-version V] [-track T] [-version-code N] [-flight NAME] [-rollout FRACTION] [dir | package.msix]
+  nsgo publish -store appgallery|xiaomi|oppo|vivo|taptap [-android-channel NAME] [-release-notes FILE] [-listings DIR] [-dry-run] [dir | app.apk]
   nsgo publish games [-store appstore|play|all] [-file FILE] [-dry-run] [-game-id ID] [-app-id ID] [dir | file]
   nsgo publish -store steam [-target T,...] [-branch B] [-live] [-preview] [-dry-run] [-version V] [-output DIR] [-desc D] [dir]
   nsgo publish ios|macos <file>

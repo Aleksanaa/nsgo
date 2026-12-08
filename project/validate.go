@@ -1413,3 +1413,58 @@ func (c *Config) validateSteam() error {
 	}
 	return nil
 }
+
+const (
+	androidRuntimeMinSDK    = 28
+	androidDefaultTargetSDK = 36
+)
+
+// androidChannelName is a valid channel key in nsgo.yaml's android.channels.
+var androidChannelName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
+
+// validateAndroidChannels checks android.channels names and per-channel overrides.
+func (c *Config) validateAndroidChannels() error {
+	if len(c.Android.Channels) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(c.Android.Channels))
+	for name := range c.Android.Channels {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		if !androidChannelName.MatchString(name) {
+			return fmt.Errorf("android.channels.%s: channel name must be lowercase letters, digits, _ and -, starting with a letter or digit, at most 64 characters", name)
+		}
+		if name == "all" {
+			return fmt.Errorf("android.channels.all: %q is reserved for selecting every configured channel", name)
+		}
+		ch := c.Android.Channels[name]
+		if ch.MinSDK < 0 || (ch.MinSDK > 0 && ch.MinSDK < androidRuntimeMinSDK) {
+			return fmt.Errorf("android.channels.%s.min_sdk: %d is below the Android runtime floor %d", name, ch.MinSDK, androidRuntimeMinSDK)
+		}
+		if ch.TargetSDK < 0 {
+			return fmt.Errorf("android.channels.%s.target_sdk: must be positive", name)
+		}
+		effectiveTarget := c.Android.TargetSDK
+		if ch.TargetSDK > 0 {
+			effectiveTarget = ch.TargetSDK
+		}
+		if effectiveTarget == 0 {
+			effectiveTarget = androidDefaultTargetSDK
+		}
+		if ch.MinSDK > effectiveTarget {
+			return fmt.Errorf("android.channels.%s.min_sdk: %d exceeds target_sdk %d", name, ch.MinSDK, effectiveTarget)
+		}
+		for _, entry := range ch.ExcludeResources {
+			trimmed := strings.TrimSuffix(entry, "/")
+			if trimmed == "" || trimmed == "." || !fs.ValidPath(trimmed) || strings.ContainsAny(trimmed, "\\:\x00\r\n") {
+				return fmt.Errorf("android.channels.%s.exclude_resources: %q must be a relative path under resources/ with forward slashes", name, entry)
+			}
+		}
+		if strings.ContainsAny(ch.AppID, "\x00\r\n") {
+			return fmt.Errorf("android.channels.%s.app_id: contains a NUL or line break", name)
+		}
+	}
+	return nil
+}

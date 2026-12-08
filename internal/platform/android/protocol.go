@@ -869,6 +869,7 @@ func readEnvironmentCapabilities(r *reader) (driver.Environment, byte, byte) {
 	if len(r.buf) > 0 {
 		fourth = r.byte()
 	}
+	env.InstallChannel = readInstallChannel()
 	return env, third, fourth
 }
 

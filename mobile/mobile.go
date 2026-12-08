@@ -110,6 +110,12 @@ func IsAppClip(cx *core.Scope) bool { return cx.Env().AppClip() }
 // OpenedURL returns the last link that invoked the iOS or Android app, or the current address of a whole-page web app. It is available before the root renders and follows later invocations and browser address changes. It returns "" when no invocation was supplied or the surface is embedded in a containing page.
 func OpenedURL(cx *core.Scope) string { return cx.Env().OpenedURL() }
 
+// InstallChannel returns the Android distribution channel stamped into the APK
+// (such as "appgallery", "xiaomi", "oppo", "vivo" or "taptap") when built with
+// android.channels and -android-channel. It returns "" for unstamped builds and
+// on other platforms.
+func InstallChannel(cx *core.Scope) string { return cx.Env().InstallChannel() }
+
 // OnOpenLinks runs fn with declared URL-scheme and associated HTTPS links the system asks the app to open. nsgo.yaml's url_schemes registers schemes, and app_links registers Android HTTPS hosts. They reach the running app, and the link the app launched to open waits for the first handler. A link carries whatever the page that made it chose, so treat its contents as untrusted input and confirm with the user before acting on it. It is desktop.OnOpenLinks for phones, and either hears the same links.
 func OnOpenLinks(cx *core.Scope, fn func(links []string)) { cx.OnOpenLinks(fn) }
 

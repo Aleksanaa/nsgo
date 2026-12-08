@@ -69,3 +69,23 @@ func TestTabBarEdgePlacementAndSystemChoice(t *testing.T) {
 		t.Fatalf("edge prop after update = %v, want leading", got)
 	}
 }
+
+func TestInstallChannel(t *testing.T) {
+	var unstamped string
+	nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		unstamped = mobile.InstallChannel(cx)
+		return core.View{}
+	}, nsgotest.Environment(core.Environment{OS: core.OSAndroid}))
+	if unstamped != "" {
+		t.Fatalf("unstamped InstallChannel = %q, want empty", unstamped)
+	}
+
+	var got string
+	nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		got = mobile.InstallChannel(cx)
+		return core.View{}
+	}, nsgotest.Environment(core.Environment{OS: core.OSAndroid, InstallChannel: "appgallery"}))
+	if got != "appgallery" {
+		t.Fatalf("InstallChannel = %q, want appgallery", got)
+	}
+}

@@ -23,6 +23,7 @@ type (
 	launchAppearance = projectcfg.LaunchAppearance
 	icons            = projectcfg.Icons
 	androidIcon      = projectcfg.AndroidIcon
+	androidChannel   = projectcfg.AndroidChannel
 	cloudConfig      = projectcfg.CloudConfig
 	privacySettings  = projectcfg.PrivacySettings
 	fileType         = projectcfg.FileType
@@ -84,6 +85,10 @@ type project struct {
 	buildAll               bool
 	buildDynamic           bool
 	buildDevice, buildTeam string
+	// androidChannel is build's -android-channel flag ("all", a single name, or comma-separated names).
+	androidChannel string
+	// androidExtraExcludes adds per-channel exclude_resources during channel APK packaging.
+	androidExtraExcludes []string
 	// updatesPublic is Updates.Key's decoded public key, and updatesRepo the
 	// GitHub repository the feed is in without an explicit Updates.Feed.
 	updatesPublic ed25519.PublicKey

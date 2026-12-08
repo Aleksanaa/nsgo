@@ -49,8 +49,13 @@ type Manifest struct {
 	// Permissions are the permissions the app asks for beyond the
 	// runtime's, by their full names.
 	Permissions []string
+	// MinSDK replaces the runtime's minSdkVersion when it is set.
+	MinSDK int
 	// TargetSDK replaces the runtime's targetSdkVersion when it is set.
 	TargetSDK int
+	// InstallChannel records the distribution channel in the APK Signature
+	// Scheme v2 Signing Block (for example, "appgallery" or "taptap").
+	InstallChannel string
 	// Cleartext permits plain HTTP to any host, overriding loopback-only policy.
 	Cleartext bool
 	// LoopbackCleartext permits HTTP only to loopback when Cleartext is false.
@@ -501,12 +506,17 @@ func appManifest(template []byte, m Manifest) (*node, error) {
 		setAttr(use, androidNS, "required", "false")
 		app.kids = append(app.kids, use)
 	}
-	if m.TargetSDK > 0 {
+	if m.MinSDK > 0 || m.TargetSDK > 0 {
 		sdk := child(root, "uses-sdk")
 		if sdk == nil {
 			return nil, errors.New("manifest: no uses-sdk element")
 		}
-		setAttr(sdk, androidNS, "targetSdkVersion", strconv.Itoa(m.TargetSDK))
+		if m.MinSDK > 0 {
+			setAttr(sdk, androidNS, "minSdkVersion", strconv.Itoa(m.MinSDK))
+		}
+		if m.TargetSDK > 0 {
+			setAttr(sdk, androidNS, "targetSdkVersion", strconv.Itoa(m.TargetSDK))
+		}
 	}
 	return root, nil
 }

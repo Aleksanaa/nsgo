@@ -95,6 +95,7 @@ type Env struct {
 	battery        *Signal[Battery]
 	appClip        *Signal[bool]
 	openedURL      *Signal[string]
+	installChannel *Signal[string]
 	appearance     *Signal[Appearance]
 
 	launchedAtLogin *Signal[bool]
@@ -230,6 +231,7 @@ func newEnv(cx *Scope, app *Env) *Env {
 		battery:                   NewSignal(cx, Battery{}),
 		appClip:                   f(),
 		openedURL:                 NewSignal(cx, ""),
+		installChannel:            NewSignal(cx, ""),
 		launchedAtLogin:           f(),
 		frontmost:                 NewSignal(cx, FrontmostAppInfo{}),
 		canReadFrontmost:          f(),
@@ -391,6 +393,7 @@ func (e *Env) set(v Environment) {
 	e.lowPower.Set(v.LowPowerMode)
 	e.appClip.Set(v.AppClip)
 	e.openedURL.Set(v.OpenedURL)
+	e.installChannel.Set(v.InstallChannel)
 	e.launchedAtLogin.Set(v.LaunchedAtLogin)
 	e.canReadFrontmost.Set(v.CanReadFrontmostApp)
 	e.canReadIdleTime.Set(v.CanReadIdleTime && !v.Simulated)
@@ -1071,6 +1074,9 @@ func (e *Env) AppClip() bool { return e.appClip.Get() }
 
 // OpenedURL returns the link that last opened the app, "" when none did: the core's part of mobile.OpenedURL, which apps use.
 func (e *Env) OpenedURL() string { return e.openedURL.Get() }
+
+// InstallChannel returns the Android distribution channel stamped into the APK, "" when unstamped or on other platforms: the core's part of mobile.InstallChannel, which apps use.
+func (e *Env) InstallChannel() string { return e.installChannel.Get() }
 
 // LaunchedAtLogin reports whether the system started this run as a login item: the core's part of desktop.LaunchedAtLogin, which apps use.
 func (e *Env) LaunchedAtLogin() bool { return e.launchedAtLogin.Get() }

@@ -209,6 +209,8 @@ type Environment struct {
 	// AppClip says the app runs as an iOS App Clip, and OpenedURL is the link that last invoked the iOS or Android app, or the current address of a whole-page web app; "" when none was supplied.
 	AppClip   bool
 	OpenedURL string
+	// InstallChannel is the Android distribution channel stamped into the APK (for example, "appgallery" or "taptap"); "" when unstamped or on other platforms.
+	InstallChannel string
 	// PageURL and PageBaseURL initialize the application address when the surface owns its browser history. Empty on other surfaces and targets.
 	PageURL, PageBaseURL string
 	// LaunchedAtLogin says the system started this run as a login item. It stays the same throughout the run, including subsequent reopens.
@@ -547,6 +549,7 @@ func (e Environment) Equal(other Environment) bool {
 		e.Battery == other.Battery &&
 		e.AppClip == other.AppClip &&
 		e.OpenedURL == other.OpenedURL &&
+		e.InstallChannel == other.InstallChannel &&
 		e.PageURL == other.PageURL &&
 		e.PageBaseURL == other.PageBaseURL &&
 		e.LaunchedAtLogin == other.LaunchedAtLogin &&

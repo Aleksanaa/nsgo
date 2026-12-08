@@ -39,7 +39,7 @@ func Write(w io.Writer, template []byte, m Manifest, files []File, key *Key) err
 	if err != nil {
 		return err
 	}
-	signed, err := sign(zip, key)
+	signed, err := signWithChannel(zip, key, m.InstallChannel)
 	if err != nil {
 		return err
 	}

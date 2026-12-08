@@ -212,24 +212,25 @@ func (f *devFlags) apply(p *project) {
 // replace it when the user gives them.
 type buildFlags struct {
 	*overrides
-	targets *override[string]
-	output  *override[string]
-	ldflags *[]string
-	open    *boolOverride
-	install *boolOverride
-	skip    *override[[]string]
-	jobs    *override[int]
-	channel *override[string]
-	notes   string
-	stream  string
-	rollout time.Duration
-	run     bool
-	embed   bool
-	release bool
-	dynamic bool
-	device  string
-	team    string
-	sign    signFlags
+	targets        *override[string]
+	output         *override[string]
+	ldflags        *[]string
+	open           *boolOverride
+	install        *boolOverride
+	skip           *override[[]string]
+	jobs           *override[int]
+	channel        *override[string]
+	androidChannel string
+	notes          string
+	stream         string
+	rollout        time.Duration
+	run            bool
+	embed          bool
+	release        bool
+	dynamic        bool
+	device         string
+	team           string
+	sign           signFlags
 }
 
 func bindBuildFlags(fs *flag.FlagSet) *buildFlags {
@@ -248,6 +249,7 @@ func bindBuildFlags(fs *flag.FlagSet) *buildFlags {
 	})
 	f.jobs = intFlag(fs, "jobs", "how many targets build at once, sharing compile workers across them (default: nsgo.yaml's build.jobs, else half the CPUs)")
 	f.channel = stringFlag(fs, "channel", "the `channel` the packages are handed out through, which decides how they update: direct, store, steam or none (default: nsgo.yaml's updates.channel)")
+	fs.StringVar(&f.androidChannel, "android-channel", "", "build signed Android APKs for configured android.channels `names` (comma-separated, or all)")
 	fs.StringVar(&f.notes, "release-notes", "", "a Markdown `file` of the release's notes, which the appcasts carry for the update prompts to show")
 	fs.StringVar(&f.stream, "release-channel", "", "the release `channel`, such as beta, the appcasts offer this release on: only users who opted into it with updater.SetChannel are offered it (default: the default stream)")
 	fs.DurationVar(&f.rollout, "phased-rollout", 0, "roll this release out in seven groups of installations, one more each `interval`, such as 24h, to automatic checks; manual checks get it at once (default: everyone at once)")
@@ -279,6 +281,7 @@ func (f *buildFlags) apply(p *project) {
 	f.skip.replace(&p.Build.SkipInstallers)
 	f.jobs.replace(&p.Build.Jobs)
 	f.channel.replace(&p.Updates.Channel)
+	p.androidChannel = f.androidChannel
 	if f.notes != "" {
 		p.updatesNotes, _ = filepath.Abs(f.notes)
 	}

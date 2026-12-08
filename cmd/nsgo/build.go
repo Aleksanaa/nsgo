@@ -41,11 +41,22 @@ func buildAll(ctx context.Context, p *project) error {
 		return err
 	}
 	if p.buildEmbed {
+		if p.androidChannel != "" {
+			return errors.New("-android-channel cannot be used with -embed")
+		}
 		if buildTargets, err = embedOnly(buildTargets); err != nil {
 			return err
 		}
 	} else if p.channel() == channelStore {
-		buildTargets = universalStoreTargets(buildTargets)
+		buildTargets = universalStoreTargetsFor(buildTargets, p.androidChannel == "")
+	}
+	if p.androidChannel != "" {
+		if _, err := p.resolveAndroidChannels(); err != nil {
+			return err
+		}
+		if err := checkAndroidChannelTargets(buildTargets); err != nil {
+			return err
+		}
 	}
 	if err := p.checkStoreCompliance(buildTargets); err != nil {
 		return err
@@ -324,9 +335,13 @@ func goAndXcodeTargets() []string {
 // universalStoreTargets replaces the architectures of each combined store
 // package in place in the build order, keeping the other targets in order.
 func universalStoreTargets(targets []string) []string {
+	return universalStoreTargetsFor(targets, true)
+}
+
+func universalStoreTargetsFor(targets []string, combineAndroid bool) []string {
 	mac := slices.Contains(targets, "macos_universal") ||
 		slices.Contains(targets, "macos_arm64") && slices.Contains(targets, "macos_x64")
-	android := slices.Contains(targets, "android_arm64") && slices.Contains(targets, "android_x64")
+	android := combineAndroid && slices.Contains(targets, "android_arm64") && slices.Contains(targets, "android_x64")
 	var out []string
 	for _, target := range targets {
 		switch target {
@@ -523,6 +538,9 @@ func buildTarget(ctx context.Context, p *project, target, dir string) error {
 	case "android_universal":
 		return releaseAndroidBundle(ctx, p, dir, target, "arm64", "amd64")
 	case "android_arm64", "android_x64":
+		if p.androidChannel != "" {
+			return releaseAndroidChannels(ctx, p, dir, target, goArch(arch))
+		}
 		if p.channel() == channelStore {
 			return releaseAndroidBundle(ctx, p, dir, target, goArch(arch))
 		}
