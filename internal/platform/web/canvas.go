@@ -85,6 +85,7 @@ func (s *surface) paintChange(v *view) {
 		ctx.Call("restore")
 	}
 	s.canvasImages.endPass()
+	s.svgImages.endPass()
 	s.requestGlassPaint()
 }
 
@@ -194,6 +195,7 @@ func (s *surface) paint(v *view) {
 		v.canvasLast = v.canvasLast[:0]
 	}
 	s.canvasImages.endPass()
+	s.svgImages.endPass()
 	s.setCanvasExact(v)
 	s.requestGlassPaint()
 }
@@ -670,8 +672,17 @@ func (s *surface) loadCanvasImage(src driver.ImageSource, v *view, readable bool
 	if src.Pixels != nil {
 		return s.canvasFrame(src)
 	}
-	if s.canvasImages.onEvict == nil {
-		s.canvasImages.onEvict = func(im *canvasImage) { im.release() }
+	cache := &s.canvasImages
+	if driver.IsSVGSource(src) {
+		cache = &s.svgImages
+		if cache.maxEntries == 0 {
+			cache.maxEntries = maxSVGImages
+			cache.limit = maxSVGImageBytes
+			cache.limitSet = true
+		}
+	}
+	if cache.onEvict == nil {
+		cache.onEvict = func(im *canvasImage) { im.release() }
 	}
 	key := src.Key()
 	// A cross-origin image can draw without CORS. Tinting needs access to its pixels, so the anonymous request has a separate cache entry.
@@ -680,7 +691,7 @@ func (s *surface) loadCanvasImage(src driver.ImageSource, v *view, readable bool
 	if cors {
 		key = "cors:" + key
 	}
-	im, ok := s.canvasImages.get(key)
+	im, ok := cache.get(key)
 	if !ok {
 		url, object := imageURL(src)
 		im = &canvasImage{
@@ -691,10 +702,10 @@ func (s *surface) loadCanvasImage(src driver.ImageSource, v *view, readable bool
 			waiting: map[*view]bool{},
 		}
 		encodedBytes := int64(len(src.Data))
-		s.canvasImages.addPending(key, im, encodedBytes)
+		cache.addPending(key, im, encodedBytes)
 		finish := func(loaded bool) {
 			im.releaseListeners()
-			cur, ok := s.canvasImages.peek(key)
+			cur, ok := cache.peek(key)
 			if !ok || cur != im {
 				return
 			}
@@ -725,7 +736,7 @@ func (s *surface) loadCanvasImage(src driver.ImageSource, v *view, readable bool
 					bytes = nw * nh * 4
 				}
 			}
-			s.canvasImages.complete(key, bytes)
+			cache.complete(key, bytes)
 		}
 		im.onload = js.FuncOf(func(js.Value, []js.Value) any { finish(true); return nil })
 		im.onerror = js.FuncOf(func(js.Value, []js.Value) any { finish(false); return nil })

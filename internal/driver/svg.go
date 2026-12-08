@@ -1,3 +1,5 @@
+//go:build !(js && wasm) || nsgominiprogram || nsgoharmony
+
 package driver
 
 import (
@@ -48,9 +50,6 @@ type SVG struct {
 	// with ops at each entry's at index when drawn into a Drawing.
 	texts []svgTextOp
 }
-
-// svgBox is a viewBox in user space.
-type svgBox struct{ x, y, w, h float32 }
 
 // Bounds on what one document may take to parse, since SVG files come from the network: nesting deeper than maxSVGDepth fails, and so does a document whose use elements and markers draw more than maxSVGVisits elements or that records more than maxSVGOps operations.
 const (
@@ -121,28 +120,9 @@ func (s *SVG) drawAt(d *Drawing, x, y, w, h float32, color Color) {
 	if color == 0 {
 		color = RGB(0x000000)
 	}
-	vw, vh := s.box.w, s.box.h
-	if vw <= 0 || vh <= 0 || w <= 0 || h <= 0 {
+	ox, oy, sx, sy, ok := svgFit(s.box, s.aspectAX, s.aspectAY, s.aspectUniform, s.aspectSlice, x, y, w, h)
+	if !ok {
 		return
-	}
-	sx, sy := w/vw, h/vh
-	var ox, oy float32
-	if s.aspectUniform {
-		scale := min(sx, sy)
-		if s.aspectSlice {
-			scale = max(sx, sy)
-		}
-		if scale <= 0 {
-			return
-		}
-		sx, sy = scale, scale
-		ox = x + (w-vw*scale)*s.aspectAX
-		oy = y + (h-vh*scale)*s.aspectAY
-	} else {
-		if sx <= 0 || sy <= 0 {
-			return
-		}
-		ox, oy = x, y
 	}
 	extra := 5
 	if s.aspectSlice {
@@ -181,6 +161,8 @@ func (s *SVG) drawAt(d *Drawing, x, y, w, h float32, color Color) {
 	}
 	d.Ops = append(d.Ops, DrawOp{Kind: DrawRestore})
 }
+
+func (s *SVG) modifiesPath() bool { return len(s.ops) > 0 || s.aspectSlice }
 
 // Monochrome reports whether every painted operation in s uses currentColor (Color 0) with no gradients, as icon packs such as lucide do.
 func (s *SVG) Monochrome() bool {
@@ -429,53 +411,15 @@ func (p *svgParser) index(n *svgNode, ancestors []*svgNode) {
 // root reads the svg element's size and draws its children into s.
 func (p *svgParser) root(el *svgNode, s *SVG) error {
 	attrs := el.attrs
-	hasBox := false
-	if v, ok := attrs["viewBox"]; ok {
-		f, err := svgNumbers(v, 4)
-		if err != nil {
-			return fmt.Errorf("svg: viewBox: %w", err)
-		}
-		s.box = svgBox{f[0], f[1], f[2], f[3]}
-		if s.box.w < 0 || s.box.h < 0 {
-			return errors.New("svg: negative viewBox size")
-		}
-		hasBox = s.box.w > 0 && s.box.h > 0
+	vb, hasBox := attrs["viewBox"]
+	wStr, hasW := attrs["width"]
+	hStr, hasH := attrs["height"]
+	box, width, height, ax, ay, uniform, slice, err := svgRootMetrics(vb, hasBox, wStr, hasW, hStr, hasH, attrs["preserveAspectRatio"])
+	if err != nil {
+		return err
 	}
-	var w, h float32
-	_, hasW := attrs["width"]
-	_, hasH := attrs["height"]
-	if hasW {
-		n, err := svgLengthOf(attrs["width"], s.box.w)
-		if err != nil {
-			return fmt.Errorf("svg: width: %w", err)
-		}
-		w = n
-	}
-	if hasH {
-		n, err := svgLengthOf(attrs["height"], s.box.h)
-		if err != nil {
-			return fmt.Errorf("svg: height: %w", err)
-		}
-		h = n
-	}
-	switch {
-	case hasW && hasH:
-	case hasW && hasBox:
-		h = w * s.box.h / s.box.w
-	case hasH && hasBox:
-		w = h * s.box.w / s.box.h
-	}
-	if (w <= 0 || h <= 0) && hasBox {
-		w, h = s.box.w, s.box.h
-	}
-	if w <= 0 || h <= 0 || math.IsInf(float64(w), 0) || math.IsInf(float64(h), 0) {
-		return errors.New("svg: no size")
-	}
-	s.width, s.height = Points(w), Points(h)
-	if !hasBox {
-		s.box = svgBox{w: w, h: h}
-	}
-	s.aspectAX, s.aspectAY, s.aspectUniform, s.aspectSlice = svgAspect(attrs["preserveAspectRatio"])
+	s.box, s.width, s.height = box, width, height
+	s.aspectAX, s.aspectAY, s.aspectUniform, s.aspectSlice = ax, ay, uniform, slice
 	p.vw, p.vh = s.box.w, s.box.h
 	style := defaultSVGStyle()
 	if err := p.element(el, style, true); err != nil {
@@ -1170,175 +1114,4 @@ func (p *svgParser) length(a map[string]string, name string) (float32, error) {
 		return 0, fmt.Errorf("svg: %s: %w", name, err)
 	}
 	return n, nil
-}
-
-// svgLength reads a length in user units. Absolute units convert at 96
-// per inch, em and ex take a 16-unit font, and a percentage reads as its
-// number.
-func svgLength(v string) (float32, error) { return svgLengthOf(v, 100) }
-
-// svgLengthOf reads a length as svgLength does, with percentages of ref.
-func svgLengthOf(v string, ref float32) (float32, error) {
-	v = strings.TrimSpace(v)
-	if v == "" {
-		return 0, nil
-	}
-	sc := svgScanner{s: v}
-	n, ok := sc.number()
-	if !ok {
-		return 0, fmt.Errorf("bad number %q", v)
-	}
-	switch strings.TrimSpace(v[sc.i:]) {
-	case "%":
-		n *= ref / 100
-	case "pt":
-		n *= 96.0 / 72
-	case "pc":
-		n *= 16
-	case "in":
-		n *= 96
-	case "cm":
-		n *= 96 / 2.54
-	case "mm":
-		n *= 96 / 25.4
-	case "em", "rem":
-		n *= 16
-	case "ex":
-		n *= 8
-	}
-	return n, nil
-}
-
-// svgNumbers reads n numbers separated by space or commas, or every number
-// when n is negative.
-func svgNumbers(v string, n int) ([]float32, error) {
-	sc := svgScanner{s: v}
-	out := make([]float32, 0, max(n, 0))
-	for n < 0 || len(out) < n {
-		sc.skip()
-		if sc.eof() {
-			break
-		}
-		f, ok := sc.number()
-		if !ok {
-			return nil, fmt.Errorf("want %d numbers in %q", n, v)
-		}
-		out = append(out, f)
-	}
-	if n >= 0 && len(out) != n {
-		return nil, fmt.Errorf("want %d numbers in %q", n, v)
-	}
-	return out, nil
-}
-
-// svgScanner reads numbers, flags and commands from an attribute value.
-type svgScanner struct {
-	s string
-	i int
-}
-
-func (s *svgScanner) eof() bool { return s.i >= len(s.s) }
-
-func (s *svgScanner) peek() byte {
-	if s.eof() {
-		return 0
-	}
-	return s.s[s.i]
-}
-
-func (s *svgScanner) next() byte {
-	b := s.s[s.i]
-	s.i++
-	return b
-}
-
-func (s *svgScanner) skip() {
-	for !s.eof() {
-		switch s.s[s.i] {
-		case ' ', '\t', '\n', '\r', '\f', ',':
-			s.i++
-		default:
-			return
-		}
-	}
-}
-
-// numberStart reports whether a number starts here, after separators.
-func (s *svgScanner) numberStart() bool {
-	s.skip()
-	if s.eof() {
-		return false
-	}
-	b := s.s[s.i]
-	return b >= '0' && b <= '9' || b == '.' || b == '+' || b == '-'
-}
-
-func (s *svgScanner) number() (float32, bool) {
-	s.skip()
-	start := s.i
-	if s.numberStart() {
-		if b := s.s[s.i]; b == '+' || b == '-' {
-			s.i++
-		}
-	}
-	digits := false
-	for !s.eof() && s.s[s.i] >= '0' && s.s[s.i] <= '9' {
-		s.i++
-		digits = true
-	}
-	if !s.eof() && s.s[s.i] == '.' {
-		s.i++
-		for !s.eof() && s.s[s.i] >= '0' && s.s[s.i] <= '9' {
-			s.i++
-			digits = true
-		}
-	}
-	if !digits {
-		s.i = start
-		return 0, false
-	}
-	if !s.eof() && (s.s[s.i] == 'e' || s.s[s.i] == 'E') {
-		j := s.i + 1
-		if j < len(s.s) && (s.s[j] == '+' || s.s[j] == '-') {
-			j++
-		}
-		if j < len(s.s) && s.s[j] >= '0' && s.s[j] <= '9' {
-			for j < len(s.s) && s.s[j] >= '0' && s.s[j] <= '9' {
-				j++
-			}
-			s.i = j
-		}
-	}
-	f, err := strconv.ParseFloat(s.s[start:s.i], 32)
-	if err != nil {
-		s.i = start
-		return 0, false
-	}
-	return float32(f), true
-}
-
-// flag reads a single 0 or 1, which may run into the next number.
-func (s *svgScanner) flag() (bool, bool) {
-	s.skip()
-	if s.eof() {
-		return false, false
-	}
-	switch s.s[s.i] {
-	case '0':
-		s.i++
-		return false, true
-	case '1':
-		s.i++
-		return true, true
-	}
-	return false, false
-}
-
-func isPathCommand(b byte) bool {
-	switch b {
-	case 'M', 'm', 'L', 'l', 'H', 'h', 'V', 'v', 'C', 'c', 'S', 's',
-		'Q', 'q', 'T', 't', 'A', 'a', 'Z', 'z':
-		return true
-	}
-	return false
 }

@@ -1,3 +1,5 @@
+//go:build !(js && wasm) || nsgominiprogram || nsgoharmony
+
 package driver
 
 import (
@@ -311,32 +313,4 @@ func svgAngle(v string) float64 {
 		return 0
 	}
 	return n * scale
-}
-
-// svgAspect reads preserveAspectRatio: where a viewBox aligns in its viewport on each axis, from 0 for its start to 1 for its end, whether it scales uniformly, which none turns off, and whether it then covers the viewport rather than fits in it.
-func svgAspect(v string) (ax, ay float32, uniform, slice bool) {
-	f := strings.Fields(v)
-	if len(f) > 0 && f[0] == "defer" {
-		f = f[1:]
-	}
-	ax, ay, uniform = 0.5, 0.5, true
-	if len(f) == 0 {
-		return
-	}
-	if f[0] == "none" {
-		return 0, 0, false, false
-	}
-	align := func(s string) float32 {
-		switch s {
-		case "Min":
-			return 0
-		case "Max":
-			return 1
-		}
-		return 0.5
-	}
-	if len(f[0]) == 8 && f[0][0] == 'x' && f[0][4] == 'Y' {
-		ax, ay = align(f[0][1:4]), align(f[0][5:8])
-	}
-	return ax, ay, true, len(f) > 1 && f[1] == "slice"
 }

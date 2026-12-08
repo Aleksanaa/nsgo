@@ -2,7 +2,7 @@
 
 `core.Icon` draws an SVG as an icon in the text color it inherits, and `icons/lucide` is the bundled Lucide pack. Read this before changing SVG parsing, the icon element or the generated pack.
 
-An icon is a vector element, not an image: `core.SVG` turns a document into canvas operations, and every backend already plays those, so icons need no rasterizer, no per-platform SVG engine and no pixel-density variants. SVG files loaded as an `Image` take the image path instead, as in NSH: `internal/platform/imagedecode` plays `core.SVG`'s operations into pixels ([images](images.md)).
+An icon is a vector element, not an image: `core.SVG` turns a document into canvas operations on native targets, mini programs, HarmonyOS and headless `nsgotest`, and every backend already plays those, so those targets need no per-platform SVG engine and no pixel-density variants. On the web (`js && wasm && !nsgominiprogram && !nsgoharmony`), `ParseSVG` reads only the root `<svg>` element's metadata without linking `encoding/xml` or the Go SVG parser, and `SVG.Draw` / `Drawing.DrawSVG` / `Drawing.DrawSVGIn` emit a browser-rendered `image/svg+xml` blob image (injecting a zero-specificity `:where(:root)` rule for `currentColor` when needed) cached separately from `canvasImages`. SVG files loaded as an `Image` take the image path instead, as in NSH: `internal/platform/imagedecode` plays `core.SVG`'s operations into pixels ([images](images.md)).
 
 ## SVG documents
 

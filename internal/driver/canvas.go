@@ -1677,7 +1677,7 @@ func (d *Drawing) DrawSVGIn(svg *SVG, x, y, w, h float32) *Drawing {
 	color := t.st.fill
 	before := len(d.Ops)
 	svg.drawAtHooked(d, x, y, w, h, color)
-	if len(svg.ops) > 0 || svg.aspectSlice {
+	if svg.modifiesPath() {
 		d.Ops = append(d.Ops, DrawOp{Kind: DrawBeginPath})
 	}
 	d.noBind = len(d.Ops) == before

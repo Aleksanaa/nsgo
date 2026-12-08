@@ -195,6 +195,9 @@ type surface struct {
 	gestures       gestures
 	// canvasImages are the images canvases draw, bounded by count and byte budget, by ImageSource.Key.
 	canvasImages boundedImageCache[*canvasImage]
+	// svgImages caches browser-rendered SVG documents drawn through core.SVG
+	// separately from canvasImages.
+	svgImages boundedImageCache[*canvasImage]
 	// canvasGL is the WebGL context canvas ops that shade share.
 	canvasGL   *canvasGL
 	meshCanvas js.Value

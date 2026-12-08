@@ -354,6 +354,28 @@ func TestNetworkWatchersLinkOnUse(t *testing.T) {
 	}
 }
 
+// TestWebSVGLinksNoXML verifies that a web build drawing SVG icons through
+// Icon, SVGView, Drawing.DrawSVGIn and icons/lucide renders them via the
+// browser without linking encoding/xml or the Go SVG parser.
+func TestWebSVGLinksNoXML(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("needs the go command")
+	}
+	linked, syms := linkedPackagesAndSymbolsOf(t, moduleRoot+"/testdata/svgapp", "js", "wasm", "")
+	if linked["encoding/xml"] {
+		t.Error("web app drawing SVG icons links encoding/xml")
+	}
+	if syms["github.com/nsgo-dev/nsgo/internal/driver.parseSVGTree"] {
+		t.Error("web app drawing SVG icons links internal/driver.parseSVGTree")
+	}
+	if !syms["github.com/nsgo-dev/nsgo/internal/driver.ParseSVG"] {
+		t.Error("web app drawing SVG icons does not link internal/driver.ParseSVG")
+	}
+	if !syms["github.com/nsgo-dev/nsgo/internal/platform/web.(*surface).canvasImageResolver"] {
+		t.Error("web app drawing SVG icons does not enable canvas image playback")
+	}
+}
+
 // TestAutomationAppLinks verifies that calling automation.Register in ordinary
 // app source brings no automation code into the release.
 func TestAutomationAppLinks(t *testing.T) {

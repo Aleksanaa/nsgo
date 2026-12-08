@@ -1606,7 +1606,14 @@ type ImageSource struct {
 	// re-checks in imageload. Core sets it for restricted scopes via
 	// SetImageSourceCheck.
 	sourceCheck func(url string) error
+	// svgKey identifies a normalized SVG document produced by driver.SVG on
+	// js/wasm so web backends can cache it separately and skip byte hashing.
+	svgKey string
 }
+
+// IsSVGSource reports whether s is a browser-rendered SVG document produced by
+// driver.SVG on js/wasm.
+func IsSVGSource(s ImageSource) bool { return s.svgKey != "" }
 
 // Density returns the pixels a point of the image s names has: an
 // offscreen canvas's backing scale, the density an "asset:" file's name
@@ -1635,6 +1642,9 @@ func (s ImageSource) Density() float32 {
 
 // Key returns a string naming the image s loads, for caches: its URI, a digest of its bytes, an offscreen canvas's ID and version, or where its pixels are and their version. Bytes are named by what they hold, not where: a collected buffer's address can come back in a new buffer of the same length, which must not be handed the image cached for the old one (#738).
 func (s ImageSource) Key() string {
+	if s.svgKey != "" {
+		return s.svgKey
+	}
 	if s.Offscreen != nil {
 		return fmt.Sprintf("offscreen:%d:%d", s.Offscreen.ID, s.Offscreen.Version)
 	}
@@ -1651,7 +1661,7 @@ func (s ImageSource) Key() string {
 func (s ImageSource) Same(o ImageSource) bool {
 	return s.URI == o.URI && s.Size == o.Size && s.Scales == o.Scales && len(s.Data) == len(o.Data) &&
 		(len(s.Data) == 0 || &s.Data[0] == &o.Data[0]) && s.Pixels == o.Pixels && s.Offscreen.Same(o.Offscreen) && s.Version == o.Version &&
-		(s.sourceCheck != nil) == (o.sourceCheck != nil)
+		(s.sourceCheck != nil) == (o.sourceCheck != nil) && s.svgKey == o.svgKey
 }
 
 // Empty reports whether s names no image.

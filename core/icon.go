@@ -190,6 +190,9 @@ func (t *Tree) mountIcon(cx *Scope, parent *node, v Icon) {
 			d = driver.NewDrawing(t.text)
 			svg.Draw(d, size, color)
 		}
+		if len(d.Images) > 0 {
+			driver.MaybeEnableCanvasImages(unwrapPlatform(t.text))
+		}
 		cn.drawing, cn.fresh = d, true
 		t.touch(n)
 	})

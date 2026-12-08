@@ -7,7 +7,14 @@ import (
 )
 
 // maxCanvasImages bounds the unkept encoded sources a surface's canvas and shader caches retain, matching the native backends' 64-source ceiling.
-const maxCanvasImages = 64
+const (
+	maxCanvasImages = 64
+	// maxSVGImages and maxSVGImageBytes bound the browser-rendered SVG cache
+	// separately from canvasImages so icon sets and flag pickers do not evict
+	// user textures or flicker under SetImageCacheLimit(0).
+	maxSVGImages     = 512
+	maxSVGImageBytes = 4 << 20
+)
 
 // boundedImageCache is a count- and byte-bounded LRU cache for web canvas images and WebGL shader textures. Kept (pinned) entries, loads under way, and entries drawn in the current pass stay out of eviction until they finish or release.
 type boundedImageCache[T any] struct {
@@ -16,6 +23,7 @@ type boundedImageCache[T any] struct {
 	externalKept func(string) bool
 	use          uint64
 	pass         uint64
+	maxEntries   int
 	limit        int64
 	limitSet     bool
 	onEvict      func(T)
@@ -33,6 +41,22 @@ func (c *boundedImageCache[T]) effectiveLimit() int64 {
 		return driver.DefaultImageCacheLimit
 	}
 	return c.limit
+}
+
+func (c *boundedImageCache[T]) maxCount() int {
+	if c.maxEntries > 0 {
+		return c.maxEntries
+	}
+	return maxCanvasImages
+}
+
+func (c *boundedImageCache[T]) hasPending() bool {
+	for _, e := range c.entries {
+		if e.pending {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *boundedImageCache[T]) isKept(key string) bool {
@@ -198,8 +222,9 @@ func (c *boundedImageCache[T]) unkeptStats() (count int, bytes int64) {
 
 func (c *boundedImageCache[T]) evict(reserve int) {
 	limit := c.effectiveLimit()
+	maxEntries := c.maxCount()
 	unkept, unkeptBytes := c.unkeptStats()
-	for unkept+reserve > maxCanvasImages || unkeptBytes > limit || (limit == 0 && unkept > 0) {
+	for unkept+reserve > maxEntries || unkeptBytes > limit || (limit == 0 && unkept > 0) {
 		var oldest string
 		var at uint64 = math.MaxUint64
 		for k, e := range c.entries {

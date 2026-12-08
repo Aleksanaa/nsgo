@@ -183,7 +183,9 @@ func imageURL(src driver.ImageSource) (url string, object bool) {
 		opts := map[string]any{}
 		// Browsers sniff the other image types, but draw SVG only when
 		// told.
-		if head := src.Data[:min(len(src.Data), 512)]; bytes.Contains(head, []byte("<svg")) {
+		if driver.IsSVGSource(src) {
+			opts["type"] = "image/svg+xml"
+		} else if head := src.Data[:min(len(src.Data), 512)]; bytes.Contains(head, []byte("<svg")) {
 			opts["type"] = "image/svg+xml"
 		}
 		blob := g.Get("Blob").New([]any{data}, opts)
