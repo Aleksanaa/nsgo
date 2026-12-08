@@ -57,6 +57,8 @@
 //	                                                      inspect or control an App Store version's phased release
 //	nsgo publish games [-store appstore|play|all] [-file FILE] [-dry-run] [-game-id ID] [-app-id ID] [dir | file]
 //	                                                      validate and sync Game Center and Google Play Games achievements and leaderboards from YAML
+//	nsgo publish sandbox list|update|clear-history|create|delete [flags]
+//	                                                      list, update and clear purchase history for App Store sandbox testers via API key, or create/delete them with -web via a cached Apple web session
 //	nsgo publish -store appstore|play|microsoft|all [-listings DIR] [-products FILE] [-storekit FILE] [-data-safety FILE] [-app-privacy] [-dry-run] [-platform P] [-version V] [-phased-release] [-track T] [-version-code N] [-flight NAME] [-rollout FRACTION] [-json] [dir | package.msix]
 //	                                                      validate and upload store listings and products (and opt-in App Store App Privacy), or submit an MSIX/MSIXBundle to the Microsoft Store
 //	nsgo publish -data-safety FILE [-dry-run] [dir]
@@ -404,6 +406,10 @@ func main() {
 			err = publishAppleWeb(ctx, args[1:])
 			break
 		}
+		if len(args) > 0 && args[0] == "sandbox" {
+			err = publishSandbox(ctx, args[1:])
+			break
+		}
 		if len(args) > 0 && args[0] == "release" {
 			err = publishRelease(ctx, args[1:])
 			break
@@ -469,6 +475,7 @@ func usage() {
   nsgo publish apple login|status|logout [-apple-id EMAIL] [-provider ID] [-two-factor-code-command CMD]
   nsgo publish apple create [-listings DIR] [-name N] [-bundle-id ID] [-sku SKU] [-primary-locale L] [-platform P] [-version V] [-company-name C] [-access full|limited] [-user ID] [-auto-rename=false] [-dry-run] [dir]
   nsgo publish apple ids [-dry-run] [-apple-id EMAIL] [-provider ID] [-developer-team TEAM] [dir]
+  nsgo publish sandbox list|update|clear-history|create|delete [flags]
   nsgo publish -store steam [-target T,...] [-branch B] [-live] [-preview] [-dry-run] [-version V] [-output DIR] [-desc D] [dir]
   nsgo publish ios|macos [-group G,...] [-tester E,...] [-testflight FILE] [-listings DIR] [-uses-non-exempt-encryption=B] [-submit=B] [-notify=B] [-dry-run] [-paid] [-session FILE] [-json] <file>
   nsgo publish status [-store appstore|play|all] [-platform P] [-track T] [-watch] [-until C] [-interval D] [-timeout D] [-json] [dir]

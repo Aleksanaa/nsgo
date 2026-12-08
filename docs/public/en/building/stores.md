@@ -577,6 +577,31 @@ nsgo publish apple ids -developer-team ABCDE12345 # pick a Developer Portal team
 - iCloud containers are permanent in Apple Developer Portal and cannot be deleted; review `-dry-run` first.
 - After assignments change, regenerate or re-download the provisioning profiles for the affected Bundle IDs so the next store build grants them. A repeat run changes nothing.
 
+### Sandbox testers
+
+Manage App Store Connect sandbox testers for in-app purchase testing from the command line. Listing, updating territory, interrupted purchases or subscription renewal rates, and clearing purchase history use Apple's public App Store Connect v2 API with the same API key as store listings:
+
+```sh
+nsgo publish sandbox list                                                        # list all sandbox testers
+nsgo publish sandbox list -territory US -json                                    # filter by territory (alpha-2 or alpha-3)
+nsgo publish sandbox update -email tester@example.com -territory JPN \
+  -subscription-renewal-rate MONTHLY_RENEWAL_EVERY_FIVE_MINUTES \
+  -interrupt-purchases=false
+nsgo publish sandbox clear-history -email tester@example.com -confirm            # reset purchase history
+```
+
+Creating and deleting sandbox testers are opt-in (`-web`) because Apple's public App Store Connect API does not expose them. They use App Store Connect's private web session endpoints, which can break when Apple changes them, and require a cached Apple web session from `nsgo publish apple login`:
+
+```sh
+nsgo publish sandbox create -web -first-name Jane -last-name Tester \
+  -email jane+sandbox@example.com -territory USA                                 # prompts for password or reads NSGO_SANDBOX_PASSWORD
+nsgo publish sandbox delete -web -id SANDBOX_ACCOUNT_ID -confirm
+```
+
+- `-web` commands never read the API key; pass `-apple-id` or `-provider` when selecting a specific cached session or team.
+- `delete` preflights every requested ID against Apple's private account list, refuses family members, missing or duplicated IDs, or incomplete snapshots, and verifies removal with a follow-up list.
+- Google Play license testers have no API and are managed in Play Console only (Setup → License testing).
+
 ### Store compliance
 
 Track each store's questionnaires; a store build reminds you of those still `false`:
