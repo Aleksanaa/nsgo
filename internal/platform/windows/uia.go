@@ -60,7 +60,7 @@ const (
 	wmGetObject       = 0x003D
 	uiaRootObjectID   = -25
 	uiaElementGone    = 0x80040201 // UIA_E_ELEMENTNOTAVAILABLE
-	providerServer    = 0x1        // ProviderOptions_ServerSideProvider
+	providerServer    = 0x2        // ProviderOptions_ServerSideProvider
 	providerComThread = 0x20       // ProviderOptions_UseComThreading
 
 	vtEmpty   = 0
