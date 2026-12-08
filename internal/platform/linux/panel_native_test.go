@@ -213,7 +213,7 @@ func TestTransparentFittedPanelKeepsItsAnchor(t *testing.T) {
 							break
 						}
 					}
-					want, _ = driver.PlaceWindow(tc.anchor, size, area, tc.windowSide)
+					want, _ = driver.PlaceWindow(tc.anchor, size, area, tc.windowSide, driver.WindowAlignCenter)
 					scale := float64(max(gtkWidgetGetScaleFactor(p.win), 1))
 					want = driver.Point{X: driver.Points(math.Round(float64(want.X) * scale)), Y: driver.Points(math.Round(float64(want.Y) * scale))}
 					var x, y int32

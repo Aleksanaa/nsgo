@@ -257,7 +257,7 @@ type surface struct {
 	// loopback are the auth sessions without a callback scheme, which the default browser shows.
 	loopback loopback.Sessions
 	// id is the surface's tree for a surface the app opened, of kind;
-	// tray is the tray icon a SurfaceTrayIcon draws, anchor the one a panel last showed under, blurTray the one whose click last showed it, and anchorBounds and placement where core.Window.ShowAt last placed it, placement WindowPlaceDefault for nowhere. hideOnBlur hides a panel as it loses the focus, and noActivate keeps it from ever taking it.
+	// tray is the tray icon a SurfaceTrayIcon draws, anchor the one a panel last showed under, blurTray the one whose click last showed it, and anchorBounds, placement and align where core.Window.ShowAt last placed it, placement WindowPlaceDefault for nowhere. hideOnBlur hides a panel as it loses the focus, and noActivate keeps it from ever taking it.
 	id                uint32
 	kind              driver.SurfaceKind
 	tray              uint32
@@ -265,6 +265,7 @@ type surface struct {
 	blurTray          uint32
 	anchorBounds      driver.Bounds
 	placement         driver.WindowPlacement
+	align             driver.WindowAlign
 	hideOnBlur        bool
 	noActivate        bool
 	panelFramed       bool    // panel placed by PanelOptions.Frame or SetWindowFrame(Move: true)
@@ -3126,7 +3127,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 	if s.showFirst {
 		s.showFirst = false
 		if s.kind == driver.SurfacePanel {
-			s.showPanel(0, driver.Bounds{}, driver.WindowPlaceDefault)
+			s.showPanel(0, driver.Bounds{}, driver.WindowPlaceDefault, driver.WindowAlignCenter)
 		} else {
 			s.orderFront()
 			if s.fullScreenTransition.next != nil {

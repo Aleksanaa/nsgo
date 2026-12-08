@@ -76,6 +76,9 @@ func (s *surface) applyPanelFrame(frame apple.CGRect) {
 		w.Send(selSetFrameOrigin, frame.Origin)
 		s.pointer.tested = false
 		s.queuePanelRepick()
+		if !s.closed {
+			s.refresh()
+		}
 		return
 	}
 	before := objc.Send[apple.CGRect](s.native, selBounds).Size

@@ -101,6 +101,16 @@ desktop.OpenPanel(cx, desktop.PanelOptions{Width: 320, Height: 64, Transparent: 
 })
 ```
 
+- `Window.ShowAt` and `Window.MoveTo` place a panel beside a screen rectangle such as `Tray.ClickBounds()`, passing an optional `core.AlignStart`, `core.AlignCenter` or `core.AlignEnd` to align along the anchor's side before clamping into the display. `Window.Frame()` and `desktop.Frame(cx)` track where the panel ended up, so its content can position a caret after clamping:
+
+```go
+if anchor, ok := tray.ClickBounds(); ok {
+	_ = panel.ShowAt(anchor, core.PlaceBottom, core.AlignEnd)
+}
+// Inside the panel or an effect:
+frame := panel.Frame()
+```
+
 - `Dock` keeps a panel at a screen edge, as for an input method's candidates:
 
 ```go

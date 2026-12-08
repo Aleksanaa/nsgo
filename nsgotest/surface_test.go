@@ -1,6 +1,7 @@
 package nsgotest
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -192,8 +193,8 @@ func TestSurfaceWindowRecordsPanelCommands(t *testing.T) {
 	want := []WindowRequest{
 		{Action: WindowSetFrame, Frame: frame},
 		{Action: WindowShow},
-		{Action: WindowShow, AnchorBounds: anchor, Placement: driver.WindowPlaceBottom},
-		{Action: WindowSetAnchor, AnchorBounds: movedAnchor, Placement: driver.WindowPlaceTop},
+		{Action: WindowShow, AnchorBounds: anchor, Placement: driver.WindowPlaceBottom, Align: core.AlignCenter},
+		{Action: WindowSetAnchor, AnchorBounds: movedAnchor, Placement: driver.WindowPlaceTop, Align: core.AlignCenter},
 		{Action: WindowOrderFront},
 		{Action: WindowHide},
 	}
@@ -298,5 +299,95 @@ func TestSurfaceWindowRecordsPanelWithoutMainWindow(t *testing.T) {
 	}
 	if len(app.Window) != 0 {
 		t.Fatalf("app.Window = %+v, want none", app.Window)
+	}
+}
+
+func TestPanelShowAtAlignAndFrame(t *testing.T) {
+	if Target() != "" {
+		t.Skip("checks the headless model")
+	}
+	var panel *desktop.Window
+	var width *core.Signal[core.Points]
+	app := StartApp(t, func(cx *core.Scope) {
+		cx.SetMainView(func(*core.Scope) core.Node { return core.View{} })
+		width = core.NewSignal(cx, core.Points(340))
+		panel = desktop.OpenPanel(cx, desktop.PanelOptions{Width: 340, Height: 220, FitContent: true}, func(cx *core.Scope) core.Node {
+			return core.View{
+				StyleFunc: func() core.Style { return core.Style{Width: core.Pt(width.Get()), Height: core.Pt(220)} },
+				Children: []core.Node{
+					core.Text{TestID: "frame", ContentFunc: func() string {
+						f := desktop.Frame(cx)
+						return fmt.Sprintf("%.0f,%.0f,%.0f,%.0f", f.X, f.Y, f.Width, f.Height)
+					}},
+				},
+			}
+		})
+	}, Environment(core.Environment{
+		OS:    core.OSMacOS,
+		Idiom: core.IdiomDesktop,
+		Displays: []core.DisplayInfo{{
+			ID:           "main",
+			Frame:        core.Bounds{Size: core.Size{Width: 1440, Height: 900}},
+			VisibleFrame: core.Bounds{Origin: core.Point{X: 0, Y: 25}, Size: core.Size{Width: 1440, Height: 875}},
+			Scale:        2,
+			Main:         true,
+		}},
+	}))
+
+	icon := core.Bounds{Origin: core.Point{X: 1380, Y: 0}, Size: core.Size{Width: 24, Height: 24}}
+	app.Post(func() {
+		if err := panel.ShowAt(icon, core.PlaceBottom, core.AlignEnd); err != nil {
+			t.Errorf("ShowAt: %v", err)
+		}
+	})
+	app.Settle()
+	want := core.WindowFrame{X: 1064, Y: 30, Move: true, Width: 340, Height: 220}
+	var got core.WindowFrame
+	app.Post(func() { got = panel.Frame() })
+	app.Settle()
+	if got != want {
+		t.Fatalf("panel.Frame() = %+v, want %+v", got, want)
+	}
+	panelSurf := app.Surface("index:1")
+	if text := panelSurf.Find("id:frame").Text; text != "1064,30,340,220" {
+		t.Fatalf("inside desktop.Frame = %q, want 1064,30,340,220", text)
+	}
+	if !slices.ContainsFunc(panelSurf.model.Window, func(r WindowRequest) bool {
+		return r.Action == WindowShow && r.AnchorBounds == icon && r.Align == core.AlignEnd
+	}) {
+		t.Fatalf("window requests %+v did not record AlignEnd", panelSurf.model.Window)
+	}
+
+	// Moving to an icon past the right edge clamps and updates Frame.
+	edgeIcon := core.Bounds{Origin: core.Point{X: 1424, Y: 0}, Size: core.Size{Width: 24, Height: 24}}
+	app.Post(func() {
+		if err := panel.MoveTo(edgeIcon, core.PlaceBottom, core.AlignEnd); err != nil {
+			t.Errorf("MoveTo: %v", err)
+		}
+	})
+	app.Settle()
+	wantClamped := core.WindowFrame{X: 1100, Y: 30, Move: true, Width: 340, Height: 220}
+	app.Post(func() { got = panel.Frame() })
+	app.Settle()
+	if got != wantClamped {
+		t.Fatalf("clamped panel.Frame() = %+v, want %+v", got, wantClamped)
+	}
+	if text := panelSurf.Find("id:frame").Text; text != "1100,30,340,220" {
+		t.Fatalf("clamped inside desktop.Frame = %q, want 1100,30,340,220", text)
+	}
+
+	// Resizing a FitContent panel keeps its end edge pinned to the anchor.
+	app.Post(func() {
+		if err := panel.MoveTo(icon, core.PlaceBottom, core.AlignEnd); err != nil {
+			t.Errorf("MoveTo: %v", err)
+		}
+		width.Set(240)
+	})
+	app.Settle()
+	wantResized := core.WindowFrame{X: 1164, Y: 30, Move: true, Width: 240, Height: 220}
+	app.Post(func() { got = panel.Frame() })
+	app.Settle()
+	if got != wantResized {
+		t.Fatalf("resized panel.Frame() = %+v, want %+v", got, wantResized)
 	}
 }

@@ -195,6 +195,7 @@ func (a *App) closeSurface(id uint32) {
 		}
 		delete(a.surfaceModels, id)
 	}
+	delete(a.panels, id)
 }
 
 // surfaceWork reports whether any modeled headless surface needs another frame.

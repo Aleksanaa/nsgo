@@ -146,13 +146,13 @@ func (w *window) panelSize() (int32, int32) {
 	return width, height
 }
 
-// showPanel shows a panel beside at on side when side is set (core.Window.ShowAt), presenting it for the keyboard unless it never takes it. Where the panel cannot be placed it stays hidden and the app hears why. An unmanaged panel goes where it is placed before it maps, so it never shows elsewhere first, and to the upper middle of the primary display when unplaced, where no window manager places it.
-func (w *window) showPanel(at driver.Bounds, side driver.WindowPlacement) {
+// showPanel shows a panel beside at on side aligned by align when side is set (core.Window.ShowAt), presenting it for the keyboard unless it never takes it. Where the panel cannot be placed it stays hidden and the app hears why. An unmanaged panel goes where it is placed before it maps, so it never shows elsewhere first, and to the upper middle of the primary display when unplaced, where no window manager places it.
+func (w *window) showPanel(at driver.Bounds, side driver.WindowPlacement, align driver.WindowAlign) {
 	if w.dock.Edge != driver.WindowPlaceDefault {
 		w.showDockedPanel()
 		return
 	}
-	w.anchorBounds, w.panelSide = at, side
+	w.anchorBounds, w.panelSide, w.panelAlign = at, side, align
 	if side != driver.WindowPlaceDefault {
 		w.panelFramed = false
 	}
@@ -177,7 +177,7 @@ func (w *window) showPanel(at driver.Bounds, side driver.WindowPlacement) {
 	}
 }
 
-// placePanel moves the panel's X window beside w.anchorBounds on w.panelSide's side, inside the visible frame of the display that holds the rectangle's center, else to w.panelOrigin when placed by PanelOptions.Frame or SetWindowFrame, else to the upper middle of the primary display; false where GDK does not draw on X11.
+// placePanel moves the panel's X window beside w.anchorBounds on w.panelSide's side aligned by w.panelAlign, inside the visible frame of the display that holds the rectangle's center, else to w.panelOrigin when placed by PanelOptions.Frame or SetWindowFrame, else to the upper middle of the primary display; false where GDK does not draw on X11.
 func (w *window) placePanel() bool {
 	display, xid, ok := w.x11Window()
 	if !ok {
@@ -206,7 +206,7 @@ func (w *window) placePanel() bool {
 					break
 				}
 			}
-			p, _ = driver.PlaceWindow(at, size, area, w.panelSide)
+			p, _ = driver.PlaceWindow(at, size, area, w.panelSide, w.panelAlign)
 		}
 	}
 	// GDK's displays and sizes are in its logical pixels, X's in the device pixels of GDK's whole scale.
@@ -220,6 +220,10 @@ func (w *window) placePanel() bool {
 		x11MoveWindow(display, xid, x, y)
 	}
 	x11Flush(display)
+	if w.canPlace() {
+		watchX11Frames()
+	}
+	w.updateEnvironment()
 	return true
 }
 

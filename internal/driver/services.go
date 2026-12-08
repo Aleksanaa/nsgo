@@ -315,9 +315,10 @@ type WindowCommand struct {
 	Anchor uint32
 	// BlurTray is the tray icon whose click showed a panel (WindowShow or WindowOrderFront), so a HideOnBlur panel that hides when that icon is clicked does not let the same click show it again; zero falls back to Anchor.
 	BlurTray uint32
-	// AnchorBounds is the rectangle, in the screen coordinates of DisplayInfo, that WindowShow and WindowSetAnchor place a panel beside, on Placement's side; WindowPlaceDefault places none.
+	// AnchorBounds is the rectangle, in the screen coordinates of DisplayInfo, that WindowShow and WindowSetAnchor place a panel beside, on Placement's side aligned by Align; WindowPlaceDefault places none.
 	AnchorBounds Bounds
 	Placement    WindowPlacement
+	Align        WindowAlign
 	// Workspaces are what WindowSetWorkspaces sets.
 	Workspaces WindowWorkspaces
 	// PointerEvents is what WindowSetPointerEvents sets.

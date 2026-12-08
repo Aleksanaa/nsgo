@@ -24,11 +24,11 @@ func TestHideOnBlurPanelWatchesClicksWhileShown(t *testing.T) {
 			content := core.View{Style: core.Style{FlexGrow: 1}}
 			withFramePanel(t, core.PanelOptions{Width: 120, Height: 80}, content, func(s *surface) {
 				s.hideOnBlur, s.noActivate = tc.hideOnBlur, tc.noActivate
-				s.showPanel(0, driver.Bounds{}, driver.WindowPlaceDefault)
+				s.showPanel(0, driver.Bounds{}, driver.WindowPlaceDefault, driver.WindowAlignCenter)
 				if got := s.outsideClicks != 0; got != tc.watched {
 					t.Fatalf("watching clicks after showing: %v; want %v", got, tc.watched)
 				}
-				s.showPanel(0, driver.Bounds{}, driver.WindowPlaceDefault)
+				s.showPanel(0, driver.Bounds{}, driver.WindowPlaceDefault, driver.WindowAlignCenter)
 				first := s.outsideClicks
 				s.hidePanel(false)
 				if s.outsideClicks != 0 {
@@ -37,7 +37,7 @@ func TestHideOnBlurPanelWatchesClicksWhileShown(t *testing.T) {
 				if tc.watched && first == 0 {
 					t.Fatal("showing again dropped the monitor")
 				}
-				s.showPanel(0, driver.Bounds{}, driver.WindowPlaceDefault)
+				s.showPanel(0, driver.Bounds{}, driver.WindowPlaceDefault, driver.WindowAlignCenter)
 				s.destroy()
 				if s.outsideClicks != 0 {
 					t.Fatal("still watching clicks after closing")

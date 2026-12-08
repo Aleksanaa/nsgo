@@ -137,7 +137,7 @@ func TestTransparentFittedPanelKeepsItsAnchor(t *testing.T) {
 		t.Helper()
 		wantW, wantH := primary.px(width), primary.px(height)
 		placedSize := driver.Size{Width: driver.Points(float64(wantW) / primary.scale), Height: driver.Points(float64(wantH) / primary.scale)}
-		wantOrigin, _ := driver.PlaceWindow(anchor, placedSize, vis, driver.WindowPlaceTop)
+		wantOrigin, _ := driver.PlaceWindow(anchor, placedSize, vis, driver.WindowPlaceTop, driver.WindowAlignCenter)
 		wx, wy := primary.pixel(wantOrigin.X, wantOrigin.Y)
 		want := rect{wx, wy, wx + wantW, wy + wantH}
 

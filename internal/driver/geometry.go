@@ -37,21 +37,43 @@ const (
 	WindowPlaceRight
 )
 
+// WindowAlign aligns a panel along its anchor's side (core.Window.ShowAt), kept apart from core.Align so that the platforms do not depend on core.
+type WindowAlign uint8
+
+const (
+	// WindowAlignCenter centers the panel along its anchor's side.
+	WindowAlignCenter WindowAlign = iota
+	// WindowAlignStart aligns the panel's start edge (left for top/bottom, top for left/right) with the anchor's.
+	WindowAlignStart
+	// WindowAlignEnd aligns the panel's end edge (right for top/bottom, bottom for left/right) with the anchor's.
+	WindowAlignEnd
+)
+
 // panelGap is the space between a panel and the rectangle it is placed beside.
 const panelGap Points = 6
 
-// PlaceWindow returns the top-left corner of a panel of size placed beside anchor in area, a display's visible frame, and the side it took: side, below for WindowPlaceDefault, unless the panel overflows area there and fits on the opposite side. Along the side it is centered on anchor, and either way it is kept inside area, at its top-left corner when it is larger.
-func PlaceWindow(anchor Bounds, size Size, area Bounds, side WindowPlacement) (Point, WindowPlacement) {
+// PlaceWindow returns the top-left corner of a panel of size placed beside anchor in area, a display's visible frame, and the side it took: side, below for WindowPlaceDefault, unless the panel overflows area there and fits on the opposite side. Along the side it is aligned to anchor by align (centered for WindowAlignCenter), and either way it is kept inside area, at its top-left corner when it is larger.
+func PlaceWindow(anchor Bounds, size Size, area Bounds, side WindowPlacement, align WindowAlign) (Point, WindowPlacement) {
+	along := func(origin, anchorLen, panelLen Points) Points {
+		switch align {
+		case WindowAlignStart:
+			return origin
+		case WindowAlignEnd:
+			return origin + anchorLen - panelLen
+		default:
+			return origin + (anchorLen-panelLen)/2
+		}
+	}
 	at := func(p WindowPlacement) Point {
 		switch p {
 		case WindowPlaceTop:
-			return Point{X: anchor.Origin.X + (anchor.Size.Width-size.Width)/2, Y: anchor.Origin.Y - size.Height - panelGap}
+			return Point{X: along(anchor.Origin.X, anchor.Size.Width, size.Width), Y: anchor.Origin.Y - size.Height - panelGap}
 		case WindowPlaceLeft:
-			return Point{X: anchor.Origin.X - size.Width - panelGap, Y: anchor.Origin.Y + (anchor.Size.Height-size.Height)/2}
+			return Point{X: anchor.Origin.X - size.Width - panelGap, Y: along(anchor.Origin.Y, anchor.Size.Height, size.Height)}
 		case WindowPlaceRight:
-			return Point{X: anchor.Origin.X + anchor.Size.Width + panelGap, Y: anchor.Origin.Y + (anchor.Size.Height-size.Height)/2}
+			return Point{X: anchor.Origin.X + anchor.Size.Width + panelGap, Y: along(anchor.Origin.Y, anchor.Size.Height, size.Height)}
 		default:
-			return Point{X: anchor.Origin.X + (anchor.Size.Width-size.Width)/2, Y: anchor.Origin.Y + anchor.Size.Height + panelGap}
+			return Point{X: along(anchor.Origin.X, anchor.Size.Width, size.Width), Y: anchor.Origin.Y + anchor.Size.Height + panelGap}
 		}
 	}
 	// fits says whether the panel at p stays in area across the side it is on; along the side it is clamped anyway.

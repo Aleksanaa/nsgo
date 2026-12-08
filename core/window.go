@@ -130,9 +130,10 @@ type Window struct {
 	// contentOpen keeps the first window's view mounted independently of
 	// app-level work the root function owns.
 	contentOpen *Signal[bool]
-	// anchorBounds and placement are where ShowAt or MoveTo last asked a panel to go, placement WindowPlaceDefault for none: every later show, focus and toggle keeps them.
+	// anchorBounds, placement and align are where ShowAt or MoveTo last asked a panel to go, placement WindowPlaceDefault for none: every later show, focus and toggle keeps them.
 	anchorBounds    Bounds
 	placement       driver.WindowPlacement
+	align           driver.WindowAlign
 	closed          bool
 	closing         []*closingHandler
 	placementErrors []*placementErrorHandler
@@ -416,7 +417,7 @@ func (w *Window) Show() {
 		return
 	}
 	w.visible.Set(true)
-	w.command(driver.WindowCommand{Action: driver.WindowShow, AnchorBounds: w.anchorBounds, Placement: w.placement})
+	w.command(driver.WindowCommand{Action: driver.WindowShow, AnchorBounds: w.anchorBounds, Placement: w.placement, Align: w.align})
 }
 
 // showAt shows a panel under tray icon id, forgetting where ShowAt placed it.
@@ -430,12 +431,12 @@ func (w *Window) showAt(tray uint32) {
 		return
 	}
 	w.visible.Set(true)
-	w.anchorBounds, w.placement = Bounds{}, driver.WindowPlaceDefault
+	w.anchorBounds, w.placement, w.align = Bounds{}, driver.WindowPlaceDefault, driver.WindowAlignCenter
 	w.command(driver.WindowCommand{Action: driver.WindowShow, Anchor: tray, BlurTray: tray})
 }
 
-// ShowAt shows a panel beside anchor, a rectangle in the desktop's screen coordinates (those of Env.Displays and SetWindowFrame) such as a text caret's, on placement's side of it, below for PlaceDefault: it flips to the opposite side when only that one fits on the display that holds anchor's center, and is clamped into that display's visible frame when neither does. A zero-sized anchor is a point, such as the pointer's. Show, Focus and Toggle keep the placement until a tray icon shows the panel under itself. It returns an unavailable error for a window that is not a panel; a platform that cannot place it, Linux on Wayland, reports so to OnPlacementError and leaves it hidden.
-func (w *Window) ShowAt(anchor Bounds, placement Placement) error {
+// ShowAt shows a panel beside anchor, a rectangle in the desktop's screen coordinates (those of Env.Displays and SetWindowFrame) such as a tray icon's or a text caret's, on placement's side of it, below for PlaceDefault: it flips to the opposite side when only that one fits on the display that holds anchor's center, and is clamped into that display's visible frame when neither does. An optional align aligns the panel along anchor's side: AlignStart (left for top/bottom, top for left/right), AlignCenter (the default) or AlignEnd (right for top/bottom, bottom for left/right). A zero-sized anchor is a point, such as the pointer's. Show, Focus and Toggle keep the placement until a tray icon shows the panel under itself, and Frame reports where the panel ended up. It returns an unavailable error for a window that is not a panel; a platform that cannot place it, Linux on Wayland, reports so to OnPlacementError and leaves it hidden.
+func (w *Window) ShowAt(anchor Bounds, placement Placement, align ...Align) error {
 	if w == nil || w.closed {
 		return nil
 	}
@@ -445,14 +446,18 @@ func (w *Window) ShowAt(anchor Bounds, placement Placement) error {
 	if w.edgeDocked {
 		return Unavailable("an edge-docked panel cannot be placed beside a screen rectangle")
 	}
-	w.anchorBounds, w.placement = anchor, windowPlacement(placement)
+	var a Align
+	if len(align) > 0 {
+		a = align[0]
+	}
+	w.anchorBounds, w.placement, w.align = anchor, windowPlacement(placement), windowAlign(a)
 	w.visible.Set(true)
-	w.command(driver.WindowCommand{Action: driver.WindowShow, AnchorBounds: w.anchorBounds, Placement: w.placement})
+	w.command(driver.WindowCommand{Action: driver.WindowShow, AnchorBounds: w.anchorBounds, Placement: w.placement, Align: w.align})
 	return nil
 }
 
-// MoveTo places a panel beside anchor as ShowAt does, without showing, hiding or focusing it: a panel that shows moves there at once, as one following a caret does, and a hidden one goes there when it next shows. It returns an unavailable error for a window that is not a panel.
-func (w *Window) MoveTo(anchor Bounds, placement Placement) error {
+// MoveTo places a panel beside anchor as ShowAt does, with an optional alignment along anchor's side, without showing, hiding or focusing it: a panel that shows moves there at once, as one following a caret does, and a hidden one goes there when it next shows. It returns an unavailable error for a window that is not a panel.
+func (w *Window) MoveTo(anchor Bounds, placement Placement, align ...Align) error {
 	if w == nil || w.closed {
 		return nil
 	}
@@ -462,8 +467,12 @@ func (w *Window) MoveTo(anchor Bounds, placement Placement) error {
 	if w.edgeDocked {
 		return Unavailable("an edge-docked panel cannot be placed beside a screen rectangle")
 	}
-	w.anchorBounds, w.placement = anchor, windowPlacement(placement)
-	w.command(driver.WindowCommand{Action: driver.WindowSetAnchor, AnchorBounds: w.anchorBounds, Placement: w.placement})
+	var a Align
+	if len(align) > 0 {
+		a = align[0]
+	}
+	w.anchorBounds, w.placement, w.align = anchor, windowPlacement(placement), windowAlign(a)
+	w.command(driver.WindowCommand{Action: driver.WindowSetAnchor, AnchorBounds: w.anchorBounds, Placement: w.placement, Align: w.align})
 	return nil
 }
 
@@ -478,6 +487,18 @@ func windowPlacement(placement Placement) driver.WindowPlacement {
 		return driver.WindowPlaceRight
 	default:
 		return driver.WindowPlaceBottom
+	}
+}
+
+// windowAlign is align for the platform, centering when unset or unrecognized.
+func windowAlign(align Align) driver.WindowAlign {
+	switch align {
+	case AlignStart:
+		return driver.WindowAlignStart
+	case AlignEnd:
+		return driver.WindowAlignEnd
+	default:
+		return driver.WindowAlignCenter
 	}
 }
 
@@ -541,6 +562,14 @@ func (w *Window) Visible() bool { return w != nil && !w.closed && w.visible.Get(
 
 // Closed reports whether the window is closed.
 func (w *Window) Closed() bool { return w == nil || w.closed }
+
+// Frame returns where the window or panel is and how large, in desktop screen points, tracked, as desktop.Frame returns it for the window a scope is in: it updates as the window moves, resizes or is placed by ShowAt, MoveTo, Show or PanelOptions.Dock. It is zero on a nil or closed window, and before the platform reports its frame; Move is false when the platform reports no position, as on Wayland.
+func (w *Window) Frame() WindowFrame {
+	if w == nil || w.closed {
+		return WindowFrame{}
+	}
+	return w.t.root.Env().WindowFrame()
+}
 
 // NativeHandle returns the window's identity on its platform, tracked, for system APIs NSGo does not wrap, such as capture filters: the NSWindow's windowNumber (a CGWindowID) and the NSWindow on macOS, the top-level HWND on Windows, the XID on X11. Its platform reports it once it created the window, on Linux as the window first shows, and it holds while the window is open. It returns false on a nil or closed window, before the platform reported it, and where the platform has none: Wayland, phones, the web and nsgotest's headless model. Env.NativeWindow is the same for the window a scope is in, the main window the platform opens for a root view included.
 func (w *Window) NativeHandle() (NativeHandle, bool) {

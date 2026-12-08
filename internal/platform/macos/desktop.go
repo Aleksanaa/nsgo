@@ -163,14 +163,14 @@ func (s *surface) command(c *driver.WindowCommand) {
 	case driver.WindowOrderFront:
 		if s.kind == driver.SurfacePanel {
 			s.blurTray = c.BlurTray
-			s.showPanel(s.anchor, s.anchorBounds, s.placement)
+			s.showPanel(s.anchor, s.anchorBounds, s.placement, s.align)
 		} else {
 			s.orderFront()
 		}
 	case driver.WindowShow:
 		if s.kind == driver.SurfacePanel {
 			s.blurTray = c.BlurTray
-			s.showPanel(c.Anchor, c.AnchorBounds, c.Placement)
+			s.showPanel(c.Anchor, c.AnchorBounds, c.Placement, c.Align)
 		} else {
 			s.show(c.Anchor)
 		}
@@ -226,7 +226,7 @@ func (s *surface) command(c *driver.WindowCommand) {
 		if s.kind != driver.SurfacePanel {
 			break
 		}
-		s.anchor, s.anchorBounds, s.placement = 0, c.AnchorBounds, c.Placement
+		s.anchor, s.anchorBounds, s.placement, s.align = 0, c.AnchorBounds, c.Placement, c.Align
 		if c.Placement != driver.WindowPlaceDefault {
 			s.panelFramed = false
 		}
@@ -234,7 +234,7 @@ func (s *surface) command(c *driver.WindowCommand) {
 		// Moving a panel that shows leaves the key window as it is.
 		if c.Placement != driver.WindowPlaceDefault && objc.Send[bool](s.window, sel("isVisible")) {
 			frame := objc.Send[apple.CGRect](s.window, sel("frame"))
-			frame.Origin = placePanel(c.AnchorBounds, frame.Size, c.Placement)
+			frame.Origin = placePanel(c.AnchorBounds, frame.Size, c.Placement, c.Align)
 			s.applyPanelFrame(frame)
 		}
 	}

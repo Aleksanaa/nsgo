@@ -1395,6 +1395,12 @@ func (a *App) apply(b *driver.MountBatch) {
 			if it.Surface().Kind == driver.SurfaceOverlay {
 				a.openOverlay(it.Surface())
 			}
+			if it.Surface().Kind == driver.SurfacePanel {
+				if a.panels == nil {
+					a.panels = map[uint32]*panelModel{}
+				}
+				a.panels[it.Surface().ID] = &panelModel{size: driver.Size{Width: it.Surface().Width, Height: it.Surface().Height}}
+			}
 			if it.Surface().Transparent && (it.Surface().Kind == driver.SurfaceWindow || it.Surface().Kind == driver.SurfacePanel) {
 				if a.clear == nil {
 					a.clear = map[uint32]bool{}

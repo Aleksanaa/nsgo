@@ -650,6 +650,95 @@ func TestPanelPlacement(t *testing.T) {
 	}
 }
 
+func TestPanelShowAtAlignAndFrame(t *testing.T) {
+	var owner *Scope
+	var panel *Window
+	var seen []WindowFrame
+	w := newWindows(t, func(cx *Scope) {
+		owner = cx
+		panel = cx.OpenPanel(PanelOptions{Width: 340, Height: 220, HideOnBlur: true}, func(*Scope) Node {
+			return Text{Content: "menu"}
+		})
+		cx.NewTray(TrayOptions{Icon: []byte{1}, Panel: panel})
+		cx.Effect(func() {
+			if f := panel.Frame(); f.Move {
+				seen = append(seen, f)
+			}
+		})
+	})
+	last := func(want driver.WindowAction) driver.WindowCommand {
+		t.Helper()
+		w.commit()
+		cmds := w.take(panel.t.id, driver.ItemWindow)
+		if len(cmds) != 1 || cmds[0].Window().Action != want {
+			t.Fatalf("commands %+v, want one of action %d", cmds, want)
+		}
+		return *cmds[0].Window()
+	}
+
+	icon := Bounds{Origin: Point{X: 1380, Y: 0}, Size: Size{Width: 24, Height: 24}}
+	if err := panel.ShowAt(icon, PlaceBottom, AlignEnd); err != nil {
+		t.Fatal(err)
+	}
+	if c := last(driver.WindowShow); c.AnchorBounds != icon || c.Placement != driver.WindowPlaceBottom || c.Align != driver.WindowAlignEnd {
+		t.Fatalf("ShowAt AlignEnd sent %+v", c)
+	}
+	// Show keeps the alignment.
+	panel.Hide()
+	last(driver.WindowHide)
+	panel.Show()
+	if c := last(driver.WindowShow); c.Placement != driver.WindowPlaceBottom || c.Align != driver.WindowAlignEnd {
+		t.Fatalf("Show after ShowAt AlignEnd sent %+v", c)
+	}
+	// MoveTo updates the alignment, and an unrecognized alignment centers.
+	if err := panel.MoveTo(icon, PlaceTop, AlignStart); err != nil {
+		t.Fatal(err)
+	}
+	if c := last(driver.WindowSetAnchor); c.Placement != driver.WindowPlaceTop || c.Align != driver.WindowAlignStart {
+		t.Fatalf("MoveTo AlignStart sent %+v", c)
+	}
+	if err := panel.ShowAt(icon, PlaceBottom, AlignStretch); err != nil {
+		t.Fatal(err)
+	}
+	if c := last(driver.WindowShow); c.Align != driver.WindowAlignCenter {
+		t.Fatalf("ShowAt AlignStretch sent %+v", c)
+	}
+	// Tray click forgets ShowAt alignment.
+	if err := panel.ShowAt(icon, PlaceBottom, AlignEnd); err != nil {
+		t.Fatal(err)
+	}
+	last(driver.WindowShow)
+	panel.Hide()
+	last(driver.WindowHide)
+	w.dispatch(0, driver.Event{Kind: driver.EventTray, Count: 1})
+	if c := last(driver.WindowShow); c.Anchor != 1 || c.Placement != driver.WindowPlaceDefault || c.Align != driver.WindowAlignCenter {
+		t.Fatalf("tray click sent %+v", c)
+	}
+
+	// Window.Frame tracks the platform's reported frame and zeroes when nil or closed.
+	if got := panel.Frame(); got != (WindowFrame{}) {
+		t.Fatalf("initial panel.Frame() = %+v, want zero", got)
+	}
+	placed := WindowFrame{X: 1064, Y: 30, Move: true, Width: 340, Height: 220}
+	panel.t.SetEnvironment(driver.Environment{WindowFrame: placed})
+	w.commit()
+	if got := panel.Frame(); got != placed {
+		t.Fatalf("panel.Frame() = %+v, want %+v", got, placed)
+	}
+	if len(seen) != 1 || seen[0] != placed {
+		t.Fatalf("effect saw frames %+v, want [%+v]", seen, placed)
+	}
+	var nilWin *Window
+	if got := nilWin.Frame(); got != (WindowFrame{}) {
+		t.Fatalf("nil Window.Frame() = %+v, want zero", got)
+	}
+	panel.Close()
+	owner.Batch(func() {})
+	if got := panel.Frame(); got != (WindowFrame{}) {
+		t.Fatalf("closed Window.Frame() = %+v, want zero", got)
+	}
+}
+
 func TestPanelFitsContent(t *testing.T) {
 	var panel *Window
 	var height *Signal[Points]

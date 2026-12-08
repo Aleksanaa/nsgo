@@ -159,7 +159,7 @@ type window struct {
 	focused           bool
 	focusedPartCanvas *view
 	focusedPartID     string
-	// noActivate keeps a panel from the focus (SurfaceConfig.NoActivate), which X11 does by leaving it unmanaged: no window manager places, decorates or focuses it. anchorBounds and panelSide are where core.Window.ShowAt last placed it, panelSide WindowPlaceDefault for nowhere.
+	// noActivate keeps a panel from the focus (SurfaceConfig.NoActivate), which X11 does by leaving it unmanaged: no window manager places, decorates or focuses it. anchorBounds, panelSide and panelAlign are where core.Window.ShowAt last placed it, panelSide WindowPlaceDefault for nowhere.
 	noActivate bool
 	dock       driver.PanelDock
 	// fitWidth and fitHeight are a fitted panel's last WindowFitSize in GTK's logical pixels, 0 before one (fitPanel).
@@ -171,6 +171,7 @@ type window struct {
 	panelSide           driver.WindowPlacement
 	panelFramed         bool
 	panelOrigin         driver.Point
+	panelAlign          driver.WindowAlign
 	// level is the level SetWindowLevel last asked for, which X11 asks the window manager for again as the window maps once levelWatched.
 	level        driver.WindowLevel
 	levelWatched bool
@@ -1989,7 +1990,7 @@ func (w *window) presentFirst() {
 		return
 	}
 	if w.kind == driver.SurfacePanel {
-		w.showPanel(w.anchorBounds, w.panelSide)
+		w.showPanel(w.anchorBounds, w.panelSide, w.panelAlign)
 		return
 	}
 	w.visible = true
@@ -2148,7 +2149,7 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 	case driver.WindowShow:
 		w.focused = false
 		if w.kind == driver.SurfacePanel {
-			w.showPanel(c.AnchorBounds, c.Placement)
+			w.showPanel(c.AnchorBounds, c.Placement, c.Align)
 			break
 		}
 		w.visible = true
@@ -2167,7 +2168,7 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 	case driver.WindowOrderFront:
 		w.focused = false
 		if w.kind == driver.SurfacePanel {
-			w.showPanel(w.anchorBounds, w.panelSide)
+			w.showPanel(w.anchorBounds, w.panelSide, w.panelAlign)
 			break
 		}
 		w.visible = true
@@ -2180,7 +2181,7 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 		}
 	case driver.WindowSetAnchor:
 		if w.kind == driver.SurfacePanel {
-			w.anchorBounds, w.panelSide = c.AnchorBounds, c.Placement
+			w.anchorBounds, w.panelSide, w.panelAlign = c.AnchorBounds, c.Placement, c.Align
 			if c.Placement != driver.WindowPlaceDefault {
 				w.panelFramed = false
 			}

@@ -562,6 +562,7 @@ type App struct {
 	main          *core.Tree
 	surfaces      map[uint32]bool
 	clear         map[uint32]bool
+	panels        map[uint32]*panelModel
 	// own are the changes SetWindowEnvironment made to one window's environment, by surface, which surfaceEnv applies over the app's until SetEnvironment sets every window's again.
 	own   map[uint32][]func(*driver.Environment)
 	root  *core.Scope
@@ -1046,6 +1047,7 @@ func (a *App) Settle() {
 			a.traceBatch(b, time.Since(began))
 			a.responseTree = t
 			a.setTransparent(t, b)
+			a.placePanel(t, b)
 			if s := a.surfaceModels[t.ID()]; s != nil {
 				s.updateTitle(b)
 			}
@@ -1660,10 +1662,117 @@ func (a *App) surfaceEnv(surface *core.Tree, env driver.Environment) driver.Envi
 	env.WindowTransparent = a.clear[surface.ID()]
 	env.NativeWindow = driver.NativeHandle{}
 	env.PortalParent = ""
+	if p := a.panels[surface.ID()]; p != nil && p.hasFrame {
+		env.WindowFrame = p.frame
+	}
 	for _, change := range a.own[surface.ID()] {
 		change(&env)
 	}
 	return env
+}
+
+// panelModel tracks a panel's headless placement state so ShowAt, MoveTo and
+// FitContent report its placed WindowFrame in tests, matching desktop backends.
+type panelModel struct {
+	size         driver.Size
+	visible      bool
+	anchorBounds driver.Bounds
+	placement    driver.WindowPlacement
+	align        driver.WindowAlign
+	frame        driver.WindowFrame
+	hasFrame     bool
+}
+
+func (a *App) placePanel(t *core.Tree, b *driver.MountBatch) {
+	if a.appTree == nil || t == a.appTree {
+		return
+	}
+	p := a.panels[t.ID()]
+	if p == nil {
+		return
+	}
+	changed := false
+	place := func() {
+		area := driver.Bounds{Size: a.size}
+		if a.env != nil && len(a.env.Displays) > 0 {
+			center := driver.Point{
+				X: p.anchorBounds.Origin.X + p.anchorBounds.Size.Width/2,
+				Y: p.anchorBounds.Origin.Y + p.anchorBounds.Size.Height/2,
+			}
+			chosen := a.env.Displays[0]
+			for _, d := range a.env.Displays {
+				if d.Frame.Contains(center) {
+					chosen = d
+					break
+				}
+			}
+			switch {
+			case chosen.VisibleFrame.Size.Width > 0 && chosen.VisibleFrame.Size.Height > 0:
+				area = chosen.VisibleFrame
+			case chosen.Frame.Size.Width > 0 && chosen.Frame.Size.Height > 0:
+				area = chosen.Frame
+			}
+		}
+		origin, _ := driver.PlaceWindow(p.anchorBounds, p.size, area, p.placement, p.align)
+		next := driver.WindowFrame{X: origin.X, Y: origin.Y, Move: true, Width: p.size.Width, Height: p.size.Height}
+		if !p.hasFrame || p.frame != next {
+			p.frame = next
+			p.hasFrame = true
+			changed = true
+		}
+	}
+	for _, it := range b.Items {
+		if it.Kind != driver.ItemWindow {
+			continue
+		}
+		c := it.Window()
+		switch c.Action {
+		case driver.WindowShow:
+			p.visible = true
+			if c.Placement != driver.WindowPlaceDefault {
+				p.anchorBounds, p.placement, p.align = c.AnchorBounds, c.Placement, c.Align
+				place()
+			} else if c.Anchor != 0 {
+				p.anchorBounds, p.placement, p.align = driver.Bounds{}, driver.WindowPlaceDefault, driver.WindowAlignCenter
+			}
+		case driver.WindowOrderFront:
+			p.visible = true
+			if p.placement != driver.WindowPlaceDefault {
+				place()
+			}
+		case driver.WindowHide:
+			p.visible = false
+		case driver.WindowSetAnchor:
+			p.anchorBounds, p.placement, p.align = c.AnchorBounds, c.Placement, c.Align
+			if p.visible && p.placement != driver.WindowPlaceDefault {
+				place()
+			}
+		case driver.WindowFitSize:
+			p.size = driver.Size{Width: c.Frame.Width, Height: c.Frame.Height}
+			if p.visible && p.placement != driver.WindowPlaceDefault {
+				place()
+			} else if p.hasFrame {
+				next := p.frame
+				next.Width, next.Height = p.size.Width, p.size.Height
+				if next != p.frame {
+					p.frame = next
+					changed = true
+				}
+			}
+		}
+	}
+	if !changed {
+		return
+	}
+	var base driver.Environment
+	if a.env != nil {
+		base = *a.env
+	}
+	env := a.surfaceEnv(t, base)
+	t.SetEnvironment(env)
+	if s := a.surfaceModels[t.ID()]; s != nil && s.model != a {
+		s.model.env = &env
+	}
 }
 
 // setTransparent records the transparency a window's batch b asks for (WindowSetTransparent) and reports it in the window's environment, as a compositing desktop does.

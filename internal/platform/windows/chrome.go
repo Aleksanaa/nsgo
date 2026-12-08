@@ -361,16 +361,16 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 			break
 		}
 		if w.kind == driver.SurfacePanel {
-			w.anchor, w.blurTray, w.anchorBounds, w.placement = c.Anchor, c.BlurTray, c.AnchorBounds, c.Placement
+			w.anchor, w.blurTray, w.anchorBounds, w.placement, w.align = c.Anchor, c.BlurTray, c.AnchorBounds, c.Placement, c.Align
 			if w.dock.Edge != driver.WindowPlaceDefault {
 				if !w.placeDockedPanel() {
 					break
 				}
 			} else if w.anchor != 0 || w.placement != driver.WindowPlaceDefault {
 				w.panelFramed = false
-				w.placePanel(w.anchor, w.anchorBounds, w.placement)
+				w.placePanel(w.anchor, w.anchorBounds, w.placement, w.align)
 			} else if !w.panelFramed {
-				w.placePanel(w.anchor, w.anchorBounds, w.placement)
+				w.placePanel(w.anchor, w.anchorBounds, w.placement, w.align)
 			} else {
 				w.cancelPanelFrame()
 			}
@@ -407,9 +407,9 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 				}
 			} else if w.anchor != 0 || w.placement != driver.WindowPlaceDefault {
 				w.panelFramed = false
-				w.placePanel(w.anchor, w.anchorBounds, w.placement)
+				w.placePanel(w.anchor, w.anchorBounds, w.placement, w.align)
 			} else if !w.panelFramed {
-				w.placePanel(w.anchor, w.anchorBounds, w.placement)
+				w.placePanel(w.anchor, w.anchorBounds, w.placement, w.align)
 			} else {
 				w.cancelPanelFrame()
 			}
@@ -456,14 +456,14 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 		}
 	case driver.WindowSetAnchor:
 		if w.kind == driver.SurfacePanel {
-			w.anchor, w.anchorBounds, w.placement = 0, c.AnchorBounds, c.Placement
+			w.anchor, w.anchorBounds, w.placement, w.align = 0, c.AnchorBounds, c.Placement, c.Align
 			if c.Placement != driver.WindowPlaceDefault {
 				w.panelFramed = false
 			}
 			// Moving a panel that shows changes neither the z-order nor the focus.
 			if w.visible && w.placement != driver.WindowPlaceDefault {
 				w.cancelPanelFrame()
-				w.placeBeside(w.anchorBounds, w.placement)
+				w.placeBeside(w.anchorBounds, w.placement, w.align)
 			}
 		}
 	}

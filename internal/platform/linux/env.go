@@ -194,7 +194,11 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 	var frame driver.WindowFrame
 	if w.win != 0 {
 		var width, height int32
-		gtkWindowGetDefaultSize(w.win, &width, &height)
+		if w.kind == driver.SurfacePanel {
+			width, height = w.panelSize()
+		} else {
+			gtkWindowGetDefaultSize(w.win, &width, &height)
+		}
 		frame.Width, frame.Height = driver.Points(width), driver.Points(height)
 		if position, ok := w.framePosition(); ok {
 			frame.X, frame.Y, frame.Move = position.X, position.Y, true

@@ -66,7 +66,7 @@ func TestPanelFrameRestoresNativeChrome(t *testing.T) {
 			withFramePanel(t, core.PanelOptions{Width: 6, Height: 100, Transparent: tc.transparent}, content, func(s *surface) {
 				w := s.window
 				if !tc.transparent {
-					s.showPanel(0, driver.Bounds{}, driver.WindowPlaceDefault)
+					s.showPanel(0, driver.Bounds{}, driver.WindowPlaceDefault, driver.WindowAlignCenter)
 				}
 				start := nativePanelFrame(s)
 				check := func(width, height, radius float64, titled bool) {
@@ -160,7 +160,7 @@ func TestPanelFrameMotionUsesElapsedTimeAndCancels(t *testing.T) {
 			env.ReduceMotion = reduce
 			return env
 		}
-		s.showPanel(0, driver.Bounds{}, driver.WindowPlaceDefault)
+		s.showPanel(0, driver.Bounds{}, driver.WindowPlaceDefault, driver.WindowAlignCenter)
 		if !objc.Send[bool](s.window, sel("isVisible")) {
 			t.Fatal("the nonactivating panel did not show")
 		}
@@ -265,7 +265,7 @@ func TestPanelFrameRepicksStationaryNativeHover(t *testing.T) {
 		if target == nil {
 			t.Fatal("the panel's hover target did not mount")
 		}
-		s.showPanel(0, driver.Bounds{}, driver.WindowPlaceDefault)
+		s.showPanel(0, driver.Bounds{}, driver.WindowPlaceDefault, driver.WindowAlignCenter)
 		point := objc.Send[apple.CGPoint](s.window, sel("convertPointToScreen:"), at)
 		front := func() int {
 			return objc.Send[int](objc.ID(apple.Class("NSWindow")), sel("windowNumberAtPoint:belowWindowWithWindowNumber:"), point, 0)
