@@ -88,6 +88,18 @@ func TestWebPixelImageUpdatesInPlace(t *testing.T) {
 	if s.canvasFrame(c.Source) != drawing {
 		t.Fatal("redrawing a canvas at the same version created a second bitmap")
 	}
+	p2 := goimage.NewRGBA(goimage.Rect(0, 0, 4, 4))
+	drawing2 := s.canvasFrame(driver.ImageSource{Pixels: p2})
+	if allocs := testing.AllocsPerRun(100, func() {
+		if s.canvasFrame(c.Source) != drawing || s.canvasFrame(driver.ImageSource{Pixels: p2}) != drawing2 {
+			t.Fatal("canvasFrame hit returned unexpected bitmap")
+		}
+	}); allocs != 0 {
+		t.Fatalf("canvasFrame cache hits allocated %.2f times per run, want 0", allocs)
+	}
+	if len(s.canvasFrames) != 2 || s.canvasFrames[0].pixels != p || s.canvasFrames[1].pixels != p2 {
+		t.Fatal("canvasFrame cache hit changed least-recently-drawn order")
+	}
 
 	c.Source = driver.ImageSource{Data: []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"/>`)}
 	s.setImage(v, &c)

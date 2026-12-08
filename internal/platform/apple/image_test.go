@@ -135,6 +135,128 @@ func TestCanvasFramesKeepTheLatest(t *testing.T) {
 	}
 }
 
+func TestCanvasFrameCacheHitZeroAllocs(t *testing.T) {
+	runMain()
+	savedFrames := canvasFrames
+	savedPixels := canvasFramePixels
+	savedUse := canvasImageUse
+	savedPass := canvasPass
+	savedLastPass := canvasLastPass
+	savedPosted := canvasPassPosted
+	canvasFrames = nil
+	canvasFramePixels = 0
+	canvasPassPosted = false
+	t.Cleanup(func() {
+		runMain()
+		for _, f := range canvasFrames {
+			f.image.release()
+		}
+		canvasFrames = savedFrames
+		canvasFramePixels = savedPixels
+		canvasImageUse = savedUse
+		canvasPass = savedPass
+		canvasLastPass = savedLastPass
+		canvasPassPosted = savedPosted
+	})
+
+	frames := make([]*image.RGBA, 4)
+	srcs := make([]driver.ImageSource, len(frames))
+	for i := range frames {
+		frames[i] = image.NewRGBA(image.Rect(0, 0, 4, 4))
+		frames[i].SetRGBA(0, 0, color.RGBA{R: uint8(40 * (i + 1)), A: 255})
+		srcs[i] = driver.ImageSource{Pixels: frames[i]}
+	}
+
+	// Draw the pixel images on a canvas over several passes and verify their cached images stay alive.
+	ctx, _ := bitmap(4, 4)
+	defer Release(ctx)
+	d := &driver.Drawing{}
+	for _, src := range srcs {
+		d.DrawImageIn(src, 0, 0, 4, 4)
+	}
+	var cached [4]*loadedImage
+	for pass := range 3 {
+		Play(ctx, d, d.Ops, CanvasHost{Ratio: 1})
+		if len(canvasFrames) != len(frames) {
+			t.Fatalf("pass %d: len(canvasFrames) = %d, want %d", pass, len(canvasFrames), len(frames))
+		}
+		for i, f := range canvasFrames {
+			if f.pixels != frames[i] {
+				t.Fatalf("pass %d: slot %d holds wrong pixels", pass, i)
+			}
+			if pass == 0 {
+				cached[i] = f.image
+			} else if f.image != cached[i] {
+				t.Fatalf("pass %d: frame %d created a new image", pass, i)
+			}
+		}
+		runMain()
+	}
+
+	assertOrder := func(want ...int) {
+		t.Helper()
+		if len(canvasFrames) != len(want) {
+			t.Fatalf("len(canvasFrames) = %d, want %d", len(canvasFrames), len(want))
+		}
+		for i, idx := range want {
+			if canvasFrames[i].pixels != frames[idx] {
+				t.Fatalf("slot %d = frame %p, want frames[%d] (%p)", i, canvasFrames[i].pixels, idx, frames[idx])
+			}
+		}
+	}
+
+	// Hits at the front, middle, and end preserve least-recently-drawn order and advance used.
+	if im := canvasFrame(srcs[0]); im != cached[0] {
+		t.Fatal("front hit returned a new image")
+	}
+	assertOrder(1, 2, 3, 0)
+
+	if im := canvasFrame(srcs[2]); im != cached[2] {
+		t.Fatal("middle hit returned a new image")
+	}
+	assertOrder(1, 3, 0, 2)
+
+	prevUsed := canvasFrames[3].used
+	if im := canvasFrame(srcs[2]); im != cached[2] {
+		t.Fatal("tail hit returned a new image")
+	}
+	assertOrder(1, 3, 0, 2)
+	if canvasFrames[3].used <= prevUsed {
+		t.Fatalf("tail hit did not advance used: %d <= %d", canvasFrames[3].used, prevUsed)
+	}
+
+	// Repeated hits across cached frames rotate in place with zero allocations.
+	order := [4]driver.ImageSource{srcs[1], srcs[3], srcs[0], srcs[2]}
+	expected := [4]*loadedImage{cached[1], cached[3], cached[0], cached[2]}
+	allocs := testing.AllocsPerRun(100, func() {
+		for i := range order {
+			if canvasFrame(order[i]) != expected[i] {
+				t.Fatal("canvasFrame hit returned unexpected image")
+			}
+		}
+	})
+	if allocs != 0 {
+		t.Fatalf("canvasFrame cache hits allocated %.2f times per pass, want 0", allocs)
+	}
+	assertOrder(1, 3, 0, 2)
+	runMain()
+
+	// Eviction drops the least-recently-drawn frame (frames[1]) first once two passes have elapsed.
+	for range maxCanvasFrames - len(frames) {
+		canvasFrame(driver.ImageSource{Pixels: image.NewRGBA(image.Rect(0, 0, 2, 2))})
+	}
+	runMain()
+	canvasFrame(driver.ImageSource{Pixels: image.NewRGBA(image.Rect(0, 0, 2, 2))})
+	for _, f := range canvasFrames {
+		if f.pixels == frames[1] {
+			t.Fatal("least-recently-drawn frame was not evicted first")
+		}
+	}
+	if canvasFrames[0].pixels != frames[3] {
+		t.Fatal("oldest remaining frame is not frames[3]")
+	}
+}
+
 // BenchmarkCanvasFramesPerPass draws twice as many pixel copies a pass as maxCanvasFrames, a HUD's icons and a ground, as a game does each frame (#2743).
 func BenchmarkCanvasFramesPerPass(b *testing.B) {
 	frames := make([]*image.RGBA, 2*maxCanvasFrames)

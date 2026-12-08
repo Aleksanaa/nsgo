@@ -1318,7 +1318,8 @@ func canvasFrame(src driver.ImageSource) *loadedImage {
 	for i, f := range canvasFrames {
 		if f.pixels == src.Pixels {
 			f.used = canvasImageUse
-			canvasFrames = append(append(canvasFrames[:i:i], canvasFrames[i+1:]...), f)
+			copy(canvasFrames[i:], canvasFrames[i+1:])
+			canvasFrames[len(canvasFrames)-1] = f
 			return f.image
 		}
 	}

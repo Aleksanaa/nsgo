@@ -1376,7 +1376,8 @@ func pixelCount(p *image.RGBA) int { return p.Rect.Dx() * p.Rect.Dy() }
 func (w *window) canvasFrame(src driver.ImageSource) *imageSlot {
 	for i, s := range w.canvasFrames {
 		if s.src.Pixels == src.Pixels {
-			w.canvasFrames = append(append(w.canvasFrames[:i:i], w.canvasFrames[i+1:]...), s)
+			copy(w.canvasFrames[i:], w.canvasFrames[i+1:])
+			w.canvasFrames[len(w.canvasFrames)-1] = s
 			return s
 		}
 	}

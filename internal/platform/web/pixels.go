@@ -81,7 +81,8 @@ type canvasFrame struct {
 func (s *surface) canvasFrame(src driver.ImageSource) *canvasImage {
 	for i, f := range s.canvasFrames {
 		if f.pixels == src.Pixels {
-			s.canvasFrames = append(append(s.canvasFrames[:i:i], s.canvasFrames[i+1:]...), f)
+			copy(s.canvasFrames[i:], s.canvasFrames[i+1:])
+			s.canvasFrames[len(s.canvasFrames)-1] = f
 			return f.image
 		}
 	}

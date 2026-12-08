@@ -370,3 +370,52 @@ func TestCanvasImageCacheByteBudgetAndReconfiguration(t *testing.T) {
 		t.Fatal("last pin release retained the native resource")
 	}
 }
+
+func TestCanvasFrameCacheHitZeroAllocs(t *testing.T) {
+	w := &window{}
+	defer w.closeCanvasImages()
+
+	var frames [4]*image.RGBA
+	var srcs [4]driver.ImageSource
+	var cached [4]*imageSlot
+	for i := range frames {
+		frames[i] = image.NewRGBA(image.Rect(0, 0, 4, 4))
+		srcs[i] = driver.ImageSource{Pixels: frames[i]}
+		cached[i] = w.canvasFrame(srcs[i])
+	}
+
+	assertOrder := func(want ...int) {
+		t.Helper()
+		if len(w.canvasFrames) != len(want) {
+			t.Fatalf("len(w.canvasFrames) = %d, want %d", len(w.canvasFrames), len(want))
+		}
+		for i, idx := range want {
+			if w.canvasFrames[i].src.Pixels != frames[idx] {
+				t.Fatalf("slot %d = %p, want frames[%d] (%p)", i, w.canvasFrames[i].src.Pixels, idx, frames[idx])
+			}
+		}
+	}
+
+	if w.canvasFrame(srcs[0]) != cached[0] {
+		t.Fatal("front hit returned a new slot")
+	}
+	assertOrder(1, 2, 3, 0)
+	if w.canvasFrame(srcs[2]) != cached[2] {
+		t.Fatal("middle hit returned a new slot")
+	}
+	assertOrder(1, 3, 0, 2)
+
+	order := [4]driver.ImageSource{srcs[1], srcs[3], srcs[0], srcs[2]}
+	expected := [4]*imageSlot{cached[1], cached[3], cached[0], cached[2]}
+	allocs := testing.AllocsPerRun(100, func() {
+		for i := range order {
+			if w.canvasFrame(order[i]) != expected[i] {
+				t.Fatal("canvasFrame hit returned unexpected slot")
+			}
+		}
+	})
+	if allocs != 0 {
+		t.Fatalf("canvasFrame cache hits allocated %.2f times per pass, want 0", allocs)
+	}
+	assertOrder(1, 3, 0, 2)
+}
