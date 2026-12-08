@@ -30,6 +30,7 @@ type webEnvironmentOptions struct {
 	vtbl    *[11]uintptr
 	vtbl4   *[5]uintptr
 	refs    atomic.Int32
+	args    string
 	schemes []*webSchemeRegistration
 }
 
@@ -40,10 +41,10 @@ type webSchemeRegistration struct {
 	name string
 }
 
-// newWebEnvironmentOptions returns options registering schemes, holding the caller's reference.
-func newWebEnvironmentOptions(schemes []string) *webEnvironmentOptions {
+// newWebEnvironmentOptions returns options registering schemes and additional browser arguments, holding the caller's reference.
+func newWebEnvironmentOptions(schemes []string, args string) *webEnvironmentOptions {
 	webOptionsVtblsOnce.Do(makeWebEnvironmentOptionsVtbls)
-	o := &webEnvironmentOptions{vtbl: &webEnvironmentOptionsVtbl, vtbl4: &webEnvironmentOptions4Vtbl}
+	o := &webEnvironmentOptions{vtbl: &webEnvironmentOptionsVtbl, vtbl4: &webEnvironmentOptions4Vtbl, args: args}
 	for _, name := range schemes {
 		r := &webSchemeRegistration{vtbl: &webSchemeRegistrationVtbl, name: name}
 		r.refs.Store(1)
@@ -178,7 +179,16 @@ func makeWebEnvironmentOptionsVtbls() {
 		syscall.NewCallback(webOptionsQueryInterface),
 		syscall.NewCallback(webOptionsAddRef),
 		syscall.NewCallback(webOptionsRelease),
-		nullString, // get_AdditionalBrowserArguments
+		syscall.NewCallback(func(o *webEnvironmentOptions, out *uintptr) uintptr { // get_AdditionalBrowserArguments
+			if out == nil {
+				return ePointer
+			}
+			if o.args == "" {
+				*out = 0
+				return sOK
+			}
+			return putString(out, o.args)
+		}),
 		notImpl,    // put_AdditionalBrowserArguments
 		nullString, // get_Language
 		notImpl,    // put_Language

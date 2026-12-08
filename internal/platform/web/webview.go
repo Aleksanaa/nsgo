@@ -4,6 +4,7 @@ package web
 
 import (
 	"cmp"
+	"errors"
 	"math/rand/v2"
 	"strconv"
 	"strings"
@@ -184,6 +185,24 @@ func (s *surface) setWeb(v *view, c *driver.WebConfig) {
 func (s *surface) loadFrame(v *view, src driver.WebSource) {
 	w := v.web
 	c := &w.config
+	if c.Proxy.URL != "" {
+		refusedURL := src.Src
+		var report js.Func
+		report = js.FuncOf(func(js.Value, []js.Value) any {
+			report.Release()
+			if s.view(v.id) == v {
+				s.send(v, driver.Event{
+					Kind:       driver.EventError,
+					Text:       "nsgo: the web cannot route a web view through a proxy, so the view loads nothing",
+					Data:       &driver.WebFailure{Err: errors.ErrUnsupported},
+					Navigation: &driver.WebNavigation{URL: refusedURL},
+				})
+			}
+			return nil
+		})
+		js.Global().Call("queueMicrotask", report)
+		return
+	}
 	if c.Restricted && src.HTML == "" && src.Src != "" && !c.SourceNavigable(src.Src) {
 		refusedURL := src.Src
 		var report js.Func

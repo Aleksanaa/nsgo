@@ -75,6 +75,8 @@ cx.WebCookies(core.WebCookieFilter{Domain: "example.com"}, func(cookies []core.W
 })
 ```
 
+For a web view with a named `DataStore` (macOS 14+, iOS 17+, Windows and Linux), pass `DataStore` on `core.WebCookieFilter` and use `cx.SetWebCookiesIn`, `cx.ClearWebsiteDataIn` and `cx.DeleteWebsiteDataStore`.
+
 ## Sign in with Apple
 
 `cx.SignInWithApple` shows Apple's sign-in sheet on macOS, iOS and tvOS. Apple gives the email and name only the first time, so keep them. The server checks the token's nonce.

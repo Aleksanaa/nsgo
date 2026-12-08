@@ -542,7 +542,7 @@ type window struct {
 	frameWanted, fullRate atomic.Bool
 	chrome                chrome
 	webs                  map[*webView]bool
-	cookies               *cookieView            // the hidden web view of the cookie requests, nil for none
+	cookies               map[string]*cookieView // hidden web views for cookie requests by DataStore name, nil for none
 	cacheDir              string                 // where web views keep their profile
 	frames                []func(time.Time) bool // frame clients (onFrame)
 	// animator runs the animated values on the frame clock, whose times

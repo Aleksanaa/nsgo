@@ -18,11 +18,16 @@ func (s *surface) withoutWebCookies(id uint32, b *driver.MountBatch) *driver.Mou
 		if !cookies(it) {
 			continue
 		}
-		if r := it.Cookies(); r.Op == driver.WebCookiesList && r.Filter.URL == "" {
+		r := it.Cookies()
+		if r.DataStore != "" || r.Op == driver.WebCookiesDelete {
+			s.dispatchTo(id, driver.Event{Kind: driver.EventWebCookies, Count: it.Count, Text: driver.NoWebDataStore})
+			continue
+		}
+		if r.Op == driver.WebCookiesList && r.Filter.URL == "" {
 			s.dispatchTo(id, driver.Event{Kind: driver.EventWebCookies, Count: it.Count, Text: driver.NoWebCookieDomains})
 			continue
 		}
-		s.send(msgCookies, func(w *writer) { writeWebCookies(w, id, it.Count, it.Cookies()) })
+		s.send(msgCookies, func(w *writer) { writeWebCookies(w, id, it.Count, r) })
 	}
 	out := *b
 	out.Items = slices.DeleteFunc(slices.Clone(b.Items), cookies)

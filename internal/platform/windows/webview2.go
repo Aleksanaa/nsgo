@@ -544,6 +544,7 @@ type webEnvironment struct {
 	started    bool
 	w          *window
 	folder     string
+	args       string   // AdditionalBrowserArguments (such as --proxy-server)
 	schemes    []string // asked for until it starts
 	registered []string
 }
@@ -565,15 +566,17 @@ type webEnvironmentKey struct {
 
 var getCurrentThreadID = kernel32.NewProc("GetCurrentThreadId")
 
-// withWebEnvironment calls fn on the calling UI thread once its environment of profile folder is made, or cannot be; w posts the failure to start. schemes are the app schemes the web view serves.
-func withWebEnvironment(w *window, folder string, schemes []string, fn func(*comObject, error)) {
+// withWebEnvironment calls fn on the calling UI thread once its environment of profile folder is made, or cannot be; w posts the failure to start. schemes are the app schemes the web view serves and args are optional AdditionalBrowserArguments.
+func withWebEnvironment(w *window, folder string, schemes []string, args string, fn func(*comObject, error)) {
 	thread, _, _ := getCurrentThreadID.Call()
 	key := webEnvironmentKey{thread, folder}
 	webEnvironmentsMu.Lock()
 	e := webEnvironments[key]
 	if e == nil {
-		e = &webEnvironment{w: w, folder: folder}
+		e = &webEnvironment{w: w, folder: folder, args: args}
 		webEnvironments[key] = e
+	} else if !e.started && e.args == "" && args != "" {
+		e.args = args
 	}
 	webEnvironmentsMu.Unlock()
 	if !e.started {
@@ -590,6 +593,30 @@ func withWebEnvironment(w *window, folder string, schemes []string, fn func(*com
 		return
 	}
 	e.waiting = append(e.waiting, fn)
+}
+
+// hasWebEnvironment reports whether the calling UI thread has a cached environment for folder.
+func hasWebEnvironment(folder string) bool {
+	thread, _, _ := getCurrentThreadID.Call()
+	webEnvironmentsMu.Lock()
+	_, ok := webEnvironments[webEnvironmentKey{thread, folder}]
+	webEnvironmentsMu.Unlock()
+	return ok
+}
+
+// releaseWebEnvironment evicts and releases the calling UI thread's cached environment for folder.
+func releaseWebEnvironment(folder string) {
+	thread, _, _ := getCurrentThreadID.Call()
+	key := webEnvironmentKey{thread, folder}
+	webEnvironmentsMu.Lock()
+	e := webEnvironments[key]
+	delete(webEnvironments, key)
+	delete(webFolderSchemes, folder)
+	webEnvironmentsMu.Unlock()
+	if e != nil && e.env != nil {
+		e.env.release()
+		e.env = nil
+	}
 }
 
 // startWebEnvironments starts the calling UI thread's environments that wait to, once a batch made their web views.
@@ -613,7 +640,7 @@ func startWebEnvironments() {
 	for _, e := range start {
 		e.unregistered(e.schemes)
 		e.schemes = nil
-		if err := startWebEnvironment(e, e.folder, e.registered); err != nil {
+		if err := startWebEnvironment(e, e.folder, e.registered, e.args); err != nil {
 			// Reported from a message of its own, as the environment's callbacks come.
 			e.w.post(func() { e.finish(nil, err) })
 		}
@@ -651,8 +678,8 @@ func initCOM() error {
 	return nil
 }
 
-// startWebEnvironment starts making the environment of profile folder, registering app schemes.
-func startWebEnvironment(e *webEnvironment, folder string, schemes []string) error {
+// startWebEnvironment starts making the environment of profile folder, registering app schemes and optional browser arguments.
+func startWebEnvironment(e *webEnvironment, folder string, schemes []string, args string) error {
 	if err := initCOM(); err != nil {
 		return err
 	}
@@ -670,8 +697,8 @@ func startWebEnvironment(e *webEnvironment, folder string, schemes []string) err
 	}
 	var options *webEnvironmentOptions
 	var optionsPtr uintptr
-	if len(schemes) > 0 {
-		options = newWebEnvironmentOptions(schemes)
+	if len(schemes) > 0 || args != "" {
+		options = newWebEnvironmentOptions(schemes, args)
 		optionsPtr = options.ptr()
 	}
 	var h *comHandler

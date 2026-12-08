@@ -92,6 +92,10 @@ type webView struct {
 	ready, closed bool
 	// failed is set when no web view can be made: a placeholder shows.
 	failed bool
+	// inPrivate is set when the controller runs in-private (Incognito, or Proxy without a DataStore).
+	inPrivate bool
+	// proxyErr is non-nil when WebConfig.Proxy is invalid; configure reports OnError instead of connecting directly.
+	proxyErr error
 
 	config, applied        driver.WebConfig
 	configured, hasApplied bool
@@ -158,18 +162,30 @@ type webCommand struct {
 	data    any
 }
 
-// newWeb makes v's portal and starts making its controller for config c, which the controller's creation reads (Incognito): an environment already made calls back before configure.
+// newWeb makes v's portal and starts making its controller for config c, which the controller's creation reads (Incognito, DataStore, Proxy): an environment already made calls back before configure.
 func (w *window) newWeb(v *view, c *driver.WebConfig) *webView {
 	wv := &webView{w: w, v: v, config: *c}
 	w.webs[wv] = true
+	folder, args, inPrivate, err := webViewEnvironmentSpec(w.profileFolder(), c)
+	if err != nil {
+		wv.proxyErr = err
+		wv.failed = true
+		return wv
+	}
+	wv.inPrivate = inPrivate
 	p, err := w.newPortal()
 	if err != nil {
 		wv.unavailable()
 		return wv
 	}
 	wv.portal = p
-	withWebEnvironment(w, w.profileFolder(), slices.Sorted(maps.Keys(c.SchemeHandlers)), wv.environmentReady)
+	withWebEnvironment(w, folder, slices.Sorted(maps.Keys(c.SchemeHandlers)), args, wv.environmentReady)
 	return wv
+}
+
+// storeFolder returns the WebView2 user data folder for dataStore (empty is the default store).
+func (w *window) storeFolder(dataStore string) string {
+	return webStoreFolder(w.profileFolder(), dataStore)
 }
 
 // profileFolder is where w's web views keep their profile.
@@ -245,7 +261,7 @@ func (wv *webView) environmentReady(env *comObject, err error) {
 		wv.controllerReady(c)
 	})
 	create := func() uintptr {
-		if !wv.config.Incognito {
+		if !wv.inPrivate {
 			return env3.call(envCreateCompositionController, wv.w.hwnd, h.ptr())
 		}
 		env10 := env.query(&iidEnvironment10)
@@ -327,8 +343,8 @@ func (wv *webView) controllerReady(comp *comObject) {
 	// The root visual target shows once the composition commits: the
 	// next frame does.
 	wv.w.redrawAll()
-	if !wv.config.Incognito {
-		wv.w.closeCookieViewWhenUnneeded()
+	if !wv.inPrivate {
+		wv.w.closeCookieViewWhenUnneeded(wv.config.DataStore)
 	}
 }
 
@@ -770,6 +786,15 @@ func webError(status int32) string {
 // configure takes c, applying it once the controller exists.
 func (wv *webView) configure(c *driver.WebConfig) {
 	wv.config, wv.configured = *c, true
+	if wv.proxyErr != nil {
+		wv.report(driver.Event{
+			Kind:       driver.EventError,
+			Text:       wv.proxyErr.Error(),
+			Data:       &driver.WebFailure{Err: wv.proxyErr},
+			Navigation: &driver.WebNavigation{URL: c.Source.Src},
+		})
+		return
+	}
 	if wv.ready {
 		wv.serveSchemes()
 		wv.paintBackground()

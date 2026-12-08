@@ -402,6 +402,10 @@ type App struct {
 	SetWebCookies func(cookies []core.WebCookie) error
 	// WebsiteDataClears counts the app's core.Scope.ClearWebsiteData, each of which empties WebCookies.
 	WebsiteDataClears int
+	// WebDataStores holds the cookies of each named persistent data store (core.Scope.SetWebCookiesIn, core.Scope.WebCookies with DataStore, ClearWebsiteDataIn and DeleteWebsiteDataStore).
+	WebDataStores map[string][]core.WebCookie
+	// DeletedWebDataStores records each named store deleted by core.Scope.DeleteWebsiteDataStore.
+	DeletedWebDataStores []string
 	// Shares are the shares the app asked for, oldest first; each sheet
 	// shows.
 	Shares []Share

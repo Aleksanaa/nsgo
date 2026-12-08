@@ -1317,6 +1317,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) {
 	b = filterAuthSessions(s.authSessions.Load(), b, func(ev driver.Event) { s.dispatchTo(v.id, ev) })
 	b = filterCaptures(s.captures.Load(), b, func(ev driver.Event) { s.dispatchTo(v.id, ev) })
 	b = filterWebSubresources(s.webSubresources.Load(), b, func(ev driver.Event) { s.dispatchTo(v.id, ev) })
+	b = filterWebProxy(b, func(ev driver.Event) { s.dispatchTo(v.id, ev) })
 	b = filterWebSnapshots(s.webSnapshots.Load(), b, func(ev driver.Event) { s.dispatchTo(v.id, ev) })
 	b = s.withoutUpdateChecks(v.id, withoutDesktopItems(b))
 	if wh := webViews.Load(); wh != nil {

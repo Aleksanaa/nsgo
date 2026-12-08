@@ -1,6 +1,7 @@
 package android
 
 import (
+	"errors"
 	"slices"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -46,6 +47,37 @@ func filterWebSubresources(capable bool, b *driver.MountBatch, dispatch func(dri
 
 // noWebSubresources is the error of a web view whose subresource policy the Android runtime cannot hold.
 const noWebSubresources = "nsgo: this Android runtime cannot restrict a web view's subresources, so the view loads nothing"
+
+// filterWebProxy refuses a web view with a Proxy on Android (where per-view proxies are unsupported), loading about:blank and reporting an EventError wrapping errors.ErrUnsupported so traffic never silently bypasses the requested proxy.
+func filterWebProxy(b *driver.MountBatch, dispatch func(driver.Event)) *driver.MountBatch {
+	proxied := func(it driver.MountItem) bool {
+		return it.Kind == driver.ItemWeb && it.Web() != nil && it.Web().Proxy.URL != ""
+	}
+	if !slices.ContainsFunc(b.Items, proxied) {
+		return b
+	}
+	out := *b
+	out.Items = slices.Clone(b.Items)
+	for i, it := range out.Items {
+		if !proxied(it) {
+			continue
+		}
+		c := *it.Web()
+		refusedURL := c.Source.Src
+		c.Proxy, c.Source = driver.WebProxy{}, driver.WebSource{Src: "about:blank"}
+		out.Items[i].Payload = &c
+		dispatch(driver.Event{
+			Kind:       driver.EventError,
+			ID:         it.ID,
+			Text:       noWebProxy,
+			Data:       &driver.WebFailure{Err: errors.ErrUnsupported},
+			Navigation: &driver.WebNavigation{URL: refusedURL},
+		})
+	}
+	return &out
+}
+
+const noWebProxy = "nsgo: Android does not support per-view web view proxies, so the view loads nothing"
 
 // filterWebSnapshots answers each WebSnapshot web command unavailable and drops it when the runtime does not set capWebSnapshot, as one built before WebNode.snapshot would never answer it. It copies b rather than change it, since a test's observer may hold the batch.
 func filterWebSnapshots(capable bool, b *driver.MountBatch, dispatch func(driver.Event)) *driver.MountBatch {

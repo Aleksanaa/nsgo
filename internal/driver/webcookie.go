@@ -33,9 +33,11 @@ const (
 	WebSameSiteNone
 )
 
-// WebCookiesRequest is an ItemWebCookies' request of the persistent store: Op says what it does with it.
+// WebCookiesRequest is an ItemWebCookies' request of a persistent store: Op says what it does with it, and DataStore names the store (empty is the app's default store).
 type WebCookiesRequest struct {
 	Op WebCookiesOp
+	// DataStore names a persistent store (WebConfig.DataStore); empty addresses the app's default store.
+	DataStore string
 	// Cookies are what WebCookiesSet adds, replacing those of the same name, domain and path.
 	Cookies []WebCookie
 	// Filter picks the cookies WebCookiesList answers with.
@@ -54,15 +56,21 @@ const (
 	WebCookiesList
 	// WebCookiesClear removes everything the store holds: cookies, local and session storage, IndexedDB, service workers and caches.
 	WebCookiesClear
+	// WebCookiesDelete removes a named persistent data store from disk.
+	WebCookiesDelete
 )
 
-// WebCookieFilter picks cookies of the store, as core.WebCookieFilter: those a request to URL would send, or those of Domain and every host under it; the zero filter picks all. Core sends at most one of them, URL an http or https URL with a host and Domain a host in lower case without a leading dot.
+// WebCookieFilter picks cookies of a store, as core.WebCookieFilter: those a request to URL would send, or those of Domain and every host under it; the zero filter picks all. DataStore names a persistent store (empty picks the app's default store). Core sends at most one of URL or Domain, URL an http or https URL with a host and Domain a host in lower case without a leading dot.
 type WebCookieFilter struct {
 	URL, Domain string
+	DataStore   string
 }
 
 // NoWebCookieDomains is EventWebCookies' Text where the store lists cookies only by URL, as Android's CookieManager does.
 const NoWebCookieDomains = "nsgo: this platform lists web view cookies only by URL"
+
+// NoWebDataStore is EventWebCookies' Text where the platform does not support named persistent web view data stores.
+const NoWebDataStore = "nsgo: this platform does not support named web view data stores"
 
 // FilterWebCookies returns the cookies of cookies that f picks and that have not expired at now, in the order of their host, path and name: those a platform lists whole, as Apple's, Windows' and Linux's stores do, go through it.
 func FilterWebCookies(cookies []WebCookie, f WebCookieFilter, now time.Time) []WebCookie {

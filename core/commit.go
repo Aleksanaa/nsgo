@@ -16,6 +16,7 @@ func sameWebConfig(a, b driver.WebConfig) bool {
 	return a.Source == b.Source && a.InjectedJavaScript == b.InjectedJavaScript &&
 		a.InjectedJavaScriptBeforeContent == b.InjectedJavaScriptBeforeContent &&
 		a.UserAgent == b.UserAgent && a.UserAgentSuffix == b.UserAgentSuffix && maps.Equal(a.Headers, b.Headers) && a.Incognito == b.Incognito &&
+		a.DataStore == b.DataStore && a.Proxy.Equal(b.Proxy) &&
 		a.NoScroll == b.NoScroll && a.NoJavaScript == b.NoJavaScript && a.PinchZoom == b.PinchZoom &&
 		a.BackForwardGestures == b.BackForwardGestures && a.Mobile == b.Mobile && a.DownloadDir == b.DownloadDir &&
 		a.Restricted == b.Restricted && a.Hosts == b.Hosts && a.Schemes == b.Schemes && a.Media == b.Media && a.Muted == b.Muted &&

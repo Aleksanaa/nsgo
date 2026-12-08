@@ -4,6 +4,7 @@ package apple
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/ebitengine/purego"
@@ -15,23 +16,98 @@ import (
 
 const webKitPath = "/System/Library/Frameworks/WebKit.framework/WebKit"
 
-// WebCookies carries out an ItemWebCookies in WKWebsiteDataStore's default store, whose WKHTTPCookieStore every web view but an Incognito one reads: it sets the cookies, lists them or removes every type of website data, and answers once WebKit has. The store exists without a web view, and WebKit writes it to disk, so a cookie with an expiry outlives the app. A target without WebKit, tvOS, has no store.
+// WebCookies carries out an ItemWebCookies in WKWebsiteDataStore's default store or a named persistent store (macOS 14+ / iOS 17+): it sets the cookies, lists them, removes every type of website data, or removes a named data store from disk, and answers once WebKit has. The store exists without a web view, and WebKit writes it to disk, so a cookie with an expiry outlives the app. A target without WebKit, tvOS, has no store.
 func WebCookies(id uint32, r driver.WebCookiesRequest, dispatch func(driver.Event)) {
 	if _, err := purego.Dlopen(webKitPath, purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
 		dispatch(driver.NoWebCookies(&driver.MountItem{Count: id}))
 		return
 	}
 	loadWebKit()
-	store := objc.ID(Class("WKWebsiteDataStore")).Send(sel("defaultDataStore"))
+	if r.Op == driver.WebCookiesDelete {
+		if r.DataStore == "" {
+			dispatch(driver.Event{Kind: driver.EventWebCookies, Count: id, Text: "nsgo: cannot delete the default web view data store"})
+			return
+		}
+		deleteWebDataStore(id, r.DataStore, dispatch)
+		return
+	}
+	store, ok := webDataStoreForName(r.DataStore)
+	if !ok {
+		dispatch(driver.Event{Kind: driver.EventWebCookies, Count: id, Text: driver.NoWebDataStore})
+		return
+	}
 	switch r.Op {
 	case driver.WebCookiesList:
-		cookies := store.Send(sel("httpCookieStore"))
-		launchNetworkProcess(store, func() { listWebCookies(id, cookies, r.Filter, dispatch) })
+		// Named WKWebsiteDataStore instances are autoreleased; retain store and its cookie store until the async WebKit callbacks finish.
+		store.Send(sel("retain"))
+		cookies := store.Send(sel("httpCookieStore")).Send(sel("retain"))
+		launchNetworkProcess(store, func() {
+			defer store.Send(sel("release"))
+			defer cookies.Send(sel("release"))
+			listWebCookies(id, cookies, r.Filter, dispatch)
+		})
 	case driver.WebCookiesClear:
 		clearWebsiteData(id, store, dispatch)
 	default:
 		setWebCookies(id, store.Send(sel("httpCookieStore")), r.Cookies, dispatch)
 	}
+}
+
+// hasLiveWebDataStore reports whether any mounted WKWebView currently uses dataStore.
+func hasLiveWebDataStore(dataStore string) bool {
+	for _, w := range webHandlers {
+		if w != nil && w.web != 0 && !w.config.Incognito && w.config.DataStore == dataStore {
+			return true
+		}
+	}
+	return false
+}
+
+// deleteWebDataStore removes the named persistent WKWebsiteDataStore from disk via removeDataStoreForIdentifier:completionHandler: (macOS 14+ / iOS 17+).
+// When no mounted view uses name anymore, WebKit may still report "in use" briefly while its network/web processes finish releasing the store, so it retries briefly in that case.
+func deleteWebDataStore(id uint32, name string, dispatch func(driver.Event)) {
+	cls := objc.ID(Class("WKWebsiteDataStore"))
+	if !responds(cls, "removeDataStoreForIdentifier:completionHandler:") {
+		dispatch(driver.Event{Kind: driver.EventWebCookies, Count: id, Text: driver.NoWebDataStore})
+		return
+	}
+	uuidStr := driver.WebDataStoreUUID(name)
+	var attempt func(retries int)
+	attempt = func(retries int) {
+		uuid := nsUUID(uuidStr)
+		if uuid == 0 {
+			dispatch(driver.Event{Kind: driver.EventWebCookies, Count: id, Text: driver.NoWebDataStore})
+			return
+		}
+		defer uuid.Send(sel("release"))
+		done := objcblock.New(func(_ objc.Block, nsErr objc.ID) {
+			var text string
+			var inUse bool
+			if nsErr != 0 {
+				text = GoString(nsErr.Send(sel("localizedDescription")))
+				if text == "" {
+					text = "nsgo: WebKit could not delete the data store"
+				}
+				// WebKit reports WKWebSiteDataStore / "Data store is in use (by network process)" briefly while an unmounted WKWebView's network process finishes shutting down.
+				domain := GoString(nsErr.Send(sel("domain")))
+				inUse = (domain == "WKWebSiteDataStore" || domain == "WKErrorDomain" || strings.Contains(strings.ToLower(text), "in use")) &&
+					retries > 0
+			}
+			OnMain(func() {
+				if inUse && !hasLiveWebDataStore(name) {
+					time.AfterFunc(50*time.Millisecond, func() {
+						OnMain(func() { attempt(retries - 1) })
+					})
+					return
+				}
+				dispatch(driver.Event{Kind: driver.EventWebCookies, Count: id, Text: text})
+			})
+		})
+		cls.Send(sel("removeDataStoreForIdentifier:completionHandler:"), uuid, done)
+		done.Release()
+	}
+	// Run on the next main-thread turn so any WKWebView closed earlier in the same mount batch has drained from the current autorelease pool.
+	OnMain(func() { attempt(60) })
 }
 
 // prepareHTTPCookies builds every NSHTTPCookie before any is written to WebKit, failing the whole batch if Foundation refuses any cookie.
@@ -59,8 +135,10 @@ func setWebCookies(id uint32, store objc.ID, cookies []driver.WebCookie, dispatc
 		return
 	}
 	pending := len(built)
+	store.Send(sel("retain"))
 	finish := func() {
 		if pending--; pending == 0 {
+			store.Send(sel("release"))
 			dispatch(driver.Event{Kind: driver.EventWebCookies, Count: id})
 		}
 	}
@@ -82,6 +160,7 @@ func launchNetworkProcess(store objc.ID, next func()) {
 
 // listWebCookies answers with the cookies of store that f picks, which getAllCookies: lists whole for FilterWebCookies to filter.
 func listWebCookies(id uint32, store objc.ID, f driver.WebCookieFilter, dispatch func(driver.Event)) {
+	store.Send(sel("retain"))
 	list := objcblock.New(func(_ objc.Block, all objc.ID) {
 		// The array is WebKit's for the block's run alone, so its cookies are read here.
 		n := objc.Send[uint](all, sel("count"))
@@ -89,7 +168,10 @@ func listWebCookies(id uint32, store objc.ID, f driver.WebCookieFilter, dispatch
 		for i := range n {
 			cookies = append(cookies, webCookie(all.Send(sel("objectAtIndex:"), i)))
 		}
-		dispatch(driver.Event{Kind: driver.EventWebCookies, Count: id, Data: driver.FilterWebCookies(cookies, f, time.Now())})
+		OnMain(func() {
+			store.Send(sel("release"))
+			dispatch(driver.Event{Kind: driver.EventWebCookies, Count: id, Data: driver.FilterWebCookies(cookies, f, time.Now())})
+		})
 	})
 	store.Send(sel("getAllCookies:"), list)
 	list.Release()
@@ -97,10 +179,14 @@ func listWebCookies(id uint32, store objc.ID, f driver.WebCookieFilter, dispatch
 
 // clearWebsiteData removes every type of website data store holds, over all time, and answers once WebKit has.
 func clearWebsiteData(id uint32, store objc.ID, dispatch func(driver.Event)) {
+	store.Send(sel("retain"))
 	types := objc.ID(Class("WKWebsiteDataStore")).Send(sel("allWebsiteDataTypes"))
 	since := objc.ID(Class("NSDate")).Send(sel("distantPast"))
 	done := objcblock.New(func(objc.Block) {
-		dispatch(driver.Event{Kind: driver.EventWebCookies, Count: id})
+		OnMain(func() {
+			store.Send(sel("release"))
+			dispatch(driver.Event{Kind: driver.EventWebCookies, Count: id})
+		})
 	})
 	store.Send(sel("removeDataOfTypes:modifiedSince:completionHandler:"), types, since, done)
 	done.Release()

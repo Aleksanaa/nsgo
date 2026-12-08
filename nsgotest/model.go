@@ -1747,22 +1747,40 @@ func (a *App) signInWithApple(it *driver.MountItem) {
 	a.post(ev)
 }
 
-// webCookies answers an ItemWebCookies as a platform with a web view cookie store does: it sets cookies in WebCookies, lists those of them the filter picks and that have not expired at the clock's wall time, or clears the store.
+// webCookies answers an ItemWebCookies as a platform with a web view cookie store does: it sets cookies in WebCookies (or WebDataStores[r.DataStore]), lists those of them the filter picks and that have not expired at the clock's wall time, clears the store, or deletes a named store.
 func (a *App) webCookies(id uint32, r *driver.WebCookiesRequest) {
 	switch r.Op {
 	case driver.WebCookiesList:
-		a.post(driver.Event{Kind: driver.EventWebCookies, Count: id, Data: driver.FilterWebCookies(a.WebCookies, r.Filter, a.Clock.WallTime())})
+		var stored []core.WebCookie
+		if r.DataStore == "" {
+			stored = a.WebCookies
+		} else {
+			stored = a.WebDataStores[r.DataStore]
+		}
+		a.post(driver.Event{Kind: driver.EventWebCookies, Count: id, Data: driver.FilterWebCookies(stored, r.Filter, a.Clock.WallTime())})
 	case driver.WebCookiesClear:
-		a.WebCookies = nil
-		a.WebsiteDataClears++
+		if r.DataStore == "" {
+			a.WebCookies = nil
+			a.WebsiteDataClears++
+		} else if a.WebDataStores != nil {
+			a.WebDataStores[r.DataStore] = nil
+		}
+		a.post(driver.Event{Kind: driver.EventWebCookies, Count: id})
+	case driver.WebCookiesDelete:
+		if r.DataStore == "" {
+			a.post(driver.Event{Kind: driver.EventWebCookies, Count: id, Text: "nsgo: cannot delete the default web view data store"})
+			return
+		}
+		delete(a.WebDataStores, r.DataStore)
+		a.DeletedWebDataStores = append(a.DeletedWebDataStores, r.DataStore)
 		a.post(driver.Event{Kind: driver.EventWebCookies, Count: id})
 	default:
-		a.setWebCookies(id, r.Cookies)
+		a.setWebCookies(id, r.DataStore, r.Cookies)
 	}
 }
 
-// setWebCookies answers an ItemWebCookies as a platform with a web view cookie store does, keeping the cookies in WebCookies unless SetWebCookies refuses them.
-func (a *App) setWebCookies(id uint32, cookies []core.WebCookie) {
+// setWebCookies answers an ItemWebCookies as a platform with a web view cookie store does, keeping the cookies in WebCookies (or WebDataStores[dataStore]) unless SetWebCookies refuses them.
+func (a *App) setWebCookies(id uint32, dataStore string, cookies []core.WebCookie) {
 	ev := driver.Event{Kind: driver.EventWebCookies, Count: id}
 	if a.SetWebCookies != nil {
 		if err := a.SetWebCookies(slices.Clone(cookies)); err != nil {
@@ -1772,15 +1790,28 @@ func (a *App) setWebCookies(id uint32, cookies []core.WebCookie) {
 		}
 	}
 	now := a.Clock.WallTime()
+	var target *[]core.WebCookie
+	if dataStore == "" {
+		target = &a.WebCookies
+	} else {
+		if a.WebDataStores == nil {
+			a.WebDataStores = map[string][]core.WebCookie{}
+		}
+		list := a.WebDataStores[dataStore]
+		target = &list
+	}
 	for _, c := range cookies {
 		// The store keeps a cookie without a path at "/", as the platforms list it.
 		c.Path = c.CookiePath()
-		a.WebCookies = slices.DeleteFunc(a.WebCookies, func(o core.WebCookie) bool {
+		*target = slices.DeleteFunc(*target, func(o core.WebCookie) bool {
 			return o.Name == c.Name && strings.EqualFold(o.Domain, c.Domain) && o.CookiePath() == c.CookiePath()
 		})
 		if c.Expires.IsZero() || c.Expires.After(now) {
-			a.WebCookies = append(a.WebCookies, c)
+			*target = append(*target, c)
 		}
+	}
+	if dataStore != "" {
+		a.WebDataStores[dataStore] = *target
 	}
 	a.post(ev)
 }

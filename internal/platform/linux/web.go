@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -56,6 +57,9 @@ var (
 	webkitNetworkSessionNew                        func(*byte, *byte) uintptr
 	webkitNetworkSessionNewEphemeral               func() uintptr
 	webkitNetworkSessionGetCookieManager           func(uintptr) uintptr
+	webkitNetworkSessionSetProxySettings           func(uintptr, int32, uintptr)
+	webkitNetworkProxySettingsNew                  func(*byte, uintptr) uintptr
+	webkitNetworkProxySettingsFree                 func(uintptr)
 	webkitDownloadGetWebView                       func(uintptr) uintptr
 	webkitDownloadGetRequest                       func(uintptr) uintptr
 	webkitDownloadSetDestination                   func(uintptr, *byte)
@@ -190,6 +194,9 @@ func bindWebKit(webkit, jsc, soup uintptr) {
 	reg(&webkitNetworkSessionNew, "webkit_network_session_new")
 	reg(&webkitNetworkSessionNewEphemeral, "webkit_network_session_new_ephemeral")
 	reg(&webkitNetworkSessionGetCookieManager, "webkit_network_session_get_cookie_manager")
+	reg(&webkitNetworkSessionSetProxySettings, "webkit_network_session_set_proxy_settings")
+	reg(&webkitNetworkProxySettingsNew, "webkit_network_proxy_settings_new")
+	reg(&webkitNetworkProxySettingsFree, "webkit_network_proxy_settings_free")
 	reg(&webkitDownloadGetWebView, "webkit_download_get_web_view")
 	reg(&webkitDownloadGetRequest, "webkit_download_get_request")
 	reg(&webkitDownloadSetDestination, "webkit_download_set_destination")
@@ -274,23 +281,26 @@ func bindWebKit(webkit, jsc, soup uintptr) {
 
 // WebKit's enums.
 const (
-	webkitAllFrames        = 0 // WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES
-	webkitTopFrame         = 1 // WEBKIT_USER_CONTENT_INJECT_TOP_FRAME
-	webkitAtStart          = 0 // WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START
-	webkitAtEnd            = 1 // WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_END
-	webkitUserStyle        = 0 // WEBKIT_USER_STYLE_LEVEL_USER
-	webkitLoadStarted      = 0
-	webkitLoadCommitted    = 2
-	webkitLoadFinished     = 3
-	webkitNetworkCancelled = 302 // WEBKIT_NETWORK_ERROR_CANCELLED
-	webkitNetworkUnknown   = 301 // WEBKIT_NETWORK_ERROR_UNKNOWN_PROTOCOL
-	webkitNetworkFailed    = 399 // WEBKIT_NETWORK_ERROR_FAILED
-	webkitPolicyInterrupt  = 102 // WEBKIT_POLICY_ERROR_FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE
-	webkitNewWindowAction  = 1   // WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION
-	webkitResponse         = 2   // WEBKIT_POLICY_DECISION_TYPE_RESPONSE
-	webkitBackForward      = 2   // WEBKIT_NAVIGATION_TYPE_BACK_FORWARD
-	webkitCookieSQLite     = 1   // WEBKIT_COOKIE_PERSISTENT_STORAGE_SQLITE
-	gtkOverflowHidden      = 1
+	webkitAllFrames           = 0 // WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES
+	webkitTopFrame            = 1 // WEBKIT_USER_CONTENT_INJECT_TOP_FRAME
+	webkitAtStart             = 0 // WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START
+	webkitAtEnd               = 1 // WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_END
+	webkitUserStyle           = 0 // WEBKIT_USER_STYLE_LEVEL_USER
+	webkitLoadStarted         = 0
+	webkitLoadCommitted       = 2
+	webkitLoadFinished        = 3
+	webkitNetworkCancelled    = 302 // WEBKIT_NETWORK_ERROR_CANCELLED
+	webkitNetworkUnknown      = 301 // WEBKIT_NETWORK_ERROR_UNKNOWN_PROTOCOL
+	webkitNetworkFailed       = 399 // WEBKIT_NETWORK_ERROR_FAILED
+	webkitPolicyInterrupt     = 102 // WEBKIT_POLICY_ERROR_FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE
+	webkitNewWindowAction     = 1   // WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION
+	webkitResponse            = 2   // WEBKIT_POLICY_DECISION_TYPE_RESPONSE
+	webkitBackForward         = 2   // WEBKIT_NAVIGATION_TYPE_BACK_FORWARD
+	webkitCookieSQLite        = 1   // WEBKIT_COOKIE_PERSISTENT_STORAGE_SQLITE
+	webkitNetworkProxyDefault = 0   // WEBKIT_NETWORK_PROXY_MODE_DEFAULT
+	webkitNetworkProxyNoProxy = 1   // WEBKIT_NETWORK_PROXY_MODE_NO_PROXY
+	webkitNetworkProxyCustom  = 2   // WEBKIT_NETWORK_PROXY_MODE_CUSTOM
+	gtkOverflowHidden         = 1
 )
 
 // webHandler is the name pages post to, as
@@ -338,6 +348,7 @@ type web struct {
 	pointer       driver.Point                 // where the pointer is in the page
 	scroll        uintptr                      // capture scroll controller for NoScroll pages
 	ruling        bool                         // WebKit compiles WebConfig.Subresources' filter, which loads wait for
+	proxyErr      error                        // non-nil when WebConfig.Proxy is invalid; loadWeb reports OnError instead of connecting directly
 
 	lastNavigation   driver.WebNavigation
 	navigationQueued bool
@@ -511,17 +522,23 @@ func addScriptIn(content uintptr, source string, frames, at int32) {
 	webkitUserScriptUnref(script)
 }
 
-// makeWeb makes v's page in the app's network session, or an ephemeral one of its own for Incognito, and hosts it.
+// makeWeb makes v's page in the app's network session (or a named store's, or an ephemeral one of its own for Incognito or a proxy without a DataStore) and hosts it.
 func (w *window) makeWeb(v *view) {
 	wv := v.web
+	ephemeral := wv.config.Incognito || (wv.config.DataStore == "" && wv.config.Proxy.URL != "")
 	var session uintptr
-	if wv.config.Incognito {
+	if ephemeral {
 		// The page holds its own reference; wv.session is released when the view closes.
 		wv.session = webkitNetworkSessionNewEphemeral()
 		gSignalConnect(wv.session, "download-started", cbWebDownloadStarted, 0)
 		session = wv.session
 	} else {
-		session = w.webSession()
+		session = w.webSessionFor(wv.config.DataStore)
+	}
+	if wv.config.Proxy.URL != "" || (!ephemeral && wv.config.DataStore != "") {
+		if err := applyWebProxy(session, wv.config.Proxy); err != nil {
+			wv.proxyErr = err
+		}
 	}
 	wv.widget = gObjectNew(webkitWebViewGetType(), cstr("network-session"), session, uintptr(0))
 	wv.content = webkitWebViewGetUserContentManager(wv.widget)
@@ -613,17 +630,20 @@ func registerWebSchemes(wv *web) {
 	}
 }
 
-// webSessions are the network sessions by app ID: one network process, and one set of cookies and storage, serves every web view of an app that is not Incognito. A session lives as long as the process, so views mounted again find it.
-var webSessions = map[string]uintptr{}
+type webSessionKey struct {
+	appID, dataStore string
+}
 
-// webSession returns the network session of w's app, which keeps
-// website data in $XDG_DATA_HOME/<app id>/webkit and its cache in
-// $XDG_CACHE_HOME/<app id>/webkit, with cookies in cookies.sqlite there.
-func (w *window) webSession() uintptr {
-	if s := webSessions[w.appID]; s != 0 {
+// webSessions are the persistent network sessions by app ID and DataStore name: one network process, and one set of cookies and storage, serves every web view of an app sharing that store. A session lives as long as the process (or until DeleteWebsiteDataStore), so views mounted again find it.
+var webSessions = map[webSessionKey]uintptr{}
+
+// webSessionFor returns the persistent network session for w's app and dataStore (empty for the default store), which keeps website data in $XDG_DATA_HOME/<app id>/webkit (or webkit/stores/<key>) and its cache in $XDG_CACHE_HOME/<app id>/webkit (or webkit/stores/<key>), with cookies in cookies.sqlite there.
+func (w *window) webSessionFor(dataStore string) uintptr {
+	key := webSessionKey{appID: w.appID, dataStore: dataStore}
+	if s := webSessions[key]; s != 0 {
 		return s
 	}
-	data, cache := webFolders(w.appID)
+	data, cache := webStoreFolders(w.appID, dataStore)
 	if err := os.MkdirAll(data, 0o755); err != nil {
 		log.Printf("nsgo: web view: %v", err)
 	}
@@ -633,8 +653,42 @@ func (w *window) webSession() uintptr {
 	if cookies := webkitNetworkSessionGetCookieManager(s); cookies != 0 {
 		webkitCookieManagerSetPersistent(cookies, cstr(filepath.Join(data, "cookies.sqlite")), webkitCookieSQLite)
 	}
-	webSessions[w.appID] = s
+	webSessions[key] = s
 	return s
+}
+
+// applyWebProxy applies p to session; an empty URL resets session to WebKitGTK's default proxy mode.
+func applyWebProxy(session uintptr, p driver.WebProxy) error {
+	if p.URL == "" {
+		webkitNetworkSessionSetProxySettings(session, webkitNetworkProxyDefault, 0)
+		return nil
+	}
+	parsed, err := driver.ParseWebProxy(p)
+	if err != nil {
+		return err
+	}
+	var ignorePtr uintptr
+	var ignoreBufs [][]byte
+	var ignorePtrs []uintptr
+	if len(parsed.Bypass) > 0 {
+		ignoreBufs = make([][]byte, len(parsed.Bypass))
+		ignorePtrs = make([]uintptr, len(parsed.Bypass)+1)
+		for i, host := range parsed.Bypass {
+			buf := append([]byte(host), 0)
+			ignoreBufs[i] = buf
+			ignorePtrs[i] = uintptr(unsafe.Pointer(&buf[0]))
+		}
+		ignorePtr = uintptr(unsafe.Pointer(&ignorePtrs[0]))
+	}
+	settings := webkitNetworkProxySettingsNew(cstr(parsed.URI()), ignorePtr)
+	runtime.KeepAlive(ignoreBufs)
+	runtime.KeepAlive(ignorePtrs)
+	if settings == 0 {
+		return fmt.Errorf("nsgo: WebKitGTK could not create proxy settings for %s", parsed.ServerURL())
+	}
+	webkitNetworkSessionSetProxySettings(session, webkitNetworkProxyCustom, settings)
+	webkitNetworkProxySettingsFree(settings)
+	return nil
 }
 
 // webSchemeCallback answers a request for an app-owned scheme from the handler of the view whose page made it. Every request is finished, with an error when no live view serves its scheme, so no page waits on one.
@@ -847,12 +901,32 @@ func webFolders(id string) (data, cache string) {
 	return filepath.Join(data, "webkit"), filepath.Join(cache, "webkit")
 }
 
+// webStoreFolders are where web views of app id and dataStore keep their data and cache.
+func webStoreFolders(id, dataStore string) (data, cache string) {
+	data, cache = webFolders(id)
+	if dataStore == "" {
+		return data, cache
+	}
+	key := driver.WebDataStoreKey(dataStore)
+	return filepath.Join(data, "stores", key), filepath.Join(cache, "stores", key)
+}
+
 // loadWeb loads v's source once its page is mapped. With WebKit's
 // DMA-BUF renderer a page loaded before it is mapped can stay blank for
 // good (NSH's Linux backend found so), so WebKit's MiniBrowser loads
 // after mapping too.
 func (w *window) loadWeb(v *view) {
 	wv := v.web
+	if wv.proxyErr != nil {
+		w.report(v, driver.Event{
+			Kind:       driver.EventError,
+			ID:         v.id,
+			Text:       wv.proxyErr.Error(),
+			Data:       &driver.WebFailure{Err: wv.proxyErr},
+			Navigation: &driver.WebNavigation{URL: wv.source.Src},
+		})
+		return
+	}
 	if gtkWidgetGetMapped(wv.widget) == 0 || wv.ruling {
 		wv.pending = true
 		return

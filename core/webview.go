@@ -34,6 +34,10 @@ type WebView struct {
 	Headers map[string]string
 	// Incognito keeps website data in memory for this view, apart from the app's other web views, on Apple platforms, Windows, Linux and HarmonyOS. Android has one cookie store and one set of website data per app, so there it only keeps the view from the HTTP cache, DOM storage and saved form data. It is read when the native view is first made; changing it afterwards has no effect.
 	Incognito bool
+	// DataStore names a persistent website data store (profile) kept apart from the app's default store and from every other name on macOS 14+, iOS 17+, Windows and Linux: cookies, localStorage, IndexedDB and caches survive restarts and are shared only by web views with the same DataStore. Empty uses the app's default shared store, and Incognito takes precedence over DataStore. Android, HarmonyOS, the web and Apple platforms before macOS 14 / iOS 17 have no per-view named stores and keep the app's shared store. It is read when the native view is first made; changing it afterwards has no effect.
+	DataStore string
+	// Proxy routes this web view's network traffic through an HTTP, HTTPS or SOCKS5 proxy (such as WebProxy{URL: "socks5://127.0.0.1:1080"}) on macOS 14+, iOS 17+, Windows and Linux. Because these platforms attach proxy settings to the data store or network session, a proxy set with a DataStore applies to every view sharing that store (pass the same Proxy on each, as Windows reads it when the store's environment first starts); a proxy set without DataStore or Incognito uses an ephemeral store of its own so views on the default store stay direct. Apple's Network.framework always connects directly to loopback IP literals (127.0.0.1, ::1), while Windows and Linux route loopback addresses through the proxy unless listed in Bypass. Android, HarmonyOS, the web and Apple platforms before macOS 14 / iOS 17 cannot route a single view through a proxy and report OnError (wrapping errors.ErrUnsupported) without loading the page, as does an invalid proxy URL on any platform. It is read when the native view is first made; changing it afterwards has no effect.
+	Proxy WebProxy
 	// NoScroll keeps the user from scrolling the page; NoJavaScript keeps
 	// pages from running scripts.
 	NoScroll     bool
@@ -184,7 +188,7 @@ func (t *Tree) mountWebView(cx *Scope, parent *node, w WebView) {
 	n.ownExtra().web = &webNode{
 		config: driver.WebConfig{Source: w.Source, InjectedJavaScript: w.InjectedJavaScript,
 			InjectedJavaScriptBeforeContent: w.InjectedJavaScriptBeforeContent, UserAgent: w.UserAgent, UserAgentSuffix: w.UserAgentSuffix,
-			Headers: cloneWebHeaders(w.Headers), Incognito: w.Incognito,
+			Headers: cloneWebHeaders(w.Headers), Incognito: w.Incognito, DataStore: w.DataStore, Proxy: w.Proxy.Clone(),
 			SchemeHandlers: webSchemesOf(cx),
 			NoScroll:       w.NoScroll, NoJavaScript: w.NoJavaScript, PinchZoom: w.PinchZoom, BackForwardGestures: w.BackForwardGestures,
 			Mobile: w.Mobile,

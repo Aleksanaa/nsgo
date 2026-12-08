@@ -5,6 +5,7 @@ package harmonyos
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"io"
@@ -603,6 +604,20 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem) {
 		m.o.op("vseek", it.ID).num(it.Time.Seconds())
 	case driver.ItemWeb:
 		if c := it.Web(); c != nil {
+			if c.Proxy.URL != "" {
+				// HarmonyOS ArkWeb has no per-view proxy setting: load nothing rather than bypassing the requested proxy.
+				held := *c
+				refusedURL := held.Source.Src
+				held.Proxy, held.Source = driver.WebProxy{}, driver.WebSource{Src: "about:blank"}
+				c = &held
+				m.s.dispatch(driver.Event{
+					Kind:       driver.EventError,
+					ID:         it.ID,
+					Text:       "nsgo: HarmonyOS does not support per-view web view proxies, so the view loads nothing",
+					Data:       &driver.WebFailure{Err: errors.ErrUnsupported},
+					Navigation: &driver.WebNavigation{URL: refusedURL},
+				})
+			}
 			if c.Subresources != nil {
 				// ArkWeb's onInterceptRequest is not bridged yet: a view with a policy loads nothing rather than everything.
 				held := *c
@@ -1338,6 +1353,10 @@ func (m *mounter) webCookies(it *driver.MountItem) {
 	}
 	if it.Cookies() == nil {
 		m.s.dispatch(driver.Event{Kind: driver.EventWebCookies, Count: it.Count, Text: "harmonyos: empty web cookies request"})
+		return
+	}
+	if it.Cookies().DataStore != "" || it.Cookies().Op == driver.WebCookiesDelete {
+		m.s.dispatch(driver.Event{Kind: driver.EventWebCookies, Count: it.Count, Text: driver.NoWebDataStore})
 		return
 	}
 	if it.Cookies().Op == driver.WebCookiesSet && len(it.Cookies().Cookies) == 0 {

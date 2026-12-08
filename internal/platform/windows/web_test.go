@@ -14,8 +14,12 @@ import (
 )
 
 func TestWebEnvironmentOptionsRegisterSchemes(t *testing.T) {
-	o := newWebEnvironmentOptions([]string{"app", "gallery"})
+	wantArgs := `--proxy-server=socks5://127.0.0.1:1080 --proxy-bypass-list="<-loopback>"`
+	o := newWebEnvironmentOptions([]string{"app", "gallery"}, wantArgs)
 	opts := (*comObject)(unsafe.Pointer(o))
+	if got := opts.getString(3); got != wantArgs { // get_AdditionalBrowserArguments
+		t.Errorf("additional args %q, want %q", got, wantArgs)
+	}
 	if v := opts.getString(7); v != webTargetCompatibleVersion { // get_TargetCompatibleBrowserVersion
 		t.Errorf("target version %q", v)
 	}

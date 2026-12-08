@@ -3,6 +3,7 @@
 package linux
 
 import (
+	"os"
 	"time"
 	"unsafe"
 
@@ -73,7 +74,7 @@ func bindWebCookies(webkit, soup uintptr) {
 	purego.RegisterLibFunc(&soupCookieFree, soup, "soup_cookie_free")
 }
 
-// webCookies carries out an ItemWebCookies in the app's network session, which every web view but an Incognito one uses and which keeps cookies in its SQLite file (webSession), so it needs no web view: it sets cookies or lists them in its cookie manager, or clears every type of data its website data manager keeps, and answers once WebKit has.
+// webCookies carries out an ItemWebCookies in the app's network session (or a named DataStore's), which keeps cookies in its SQLite file (webSessionFor), so it needs no web view: it sets cookies or lists them in its cookie manager, clears every type of data its website data manager keeps, or deletes a named store, and answers once WebKit has.
 func (w *window) webCookies(id uint32, r driver.WebCookiesRequest) {
 	answer := func(ev driver.Event) {
 		if !w.closing {
@@ -81,11 +82,19 @@ func (w *window) webCookies(id uint32, r driver.WebCookiesRequest) {
 			w.engine.Dispatch(ev)
 		}
 	}
+	if r.Op == driver.WebCookiesDelete {
+		if r.DataStore == "" {
+			answer(driver.Event{Text: "nsgo: cannot delete the default web view data store"})
+			return
+		}
+		w.deleteWebsiteDataStore(r.DataStore, answer)
+		return
+	}
 	if err := openWebKit(); err != nil {
 		answer(driver.Event{Text: "nsgo: " + err.Error()})
 		return
 	}
-	session := w.webSession()
+	session := w.webSessionFor(r.DataStore)
 	if r.Op == driver.WebCookiesClear {
 		clearWebsiteData(session, answer)
 		return
@@ -100,6 +109,36 @@ func (w *window) webCookies(id uint32, r driver.WebCookiesRequest) {
 		return
 	}
 	setWebCookies(manager, r.Cookies, answer)
+}
+
+// deleteWebsiteDataStore clears any live session for dataStore, evicts it from webSessions and removes its data and cache folders from disk.
+func (w *window) deleteWebsiteDataStore(dataStore string, answer func(driver.Event)) {
+	key := webSessionKey{appID: w.appID, dataStore: dataStore}
+	data, cache := webStoreFolders(w.appID, dataStore)
+	removeDirs := func() error {
+		err1 := os.RemoveAll(data)
+		err2 := os.RemoveAll(cache)
+		if err1 != nil {
+			return err1
+		}
+		return err2
+	}
+	if session := webSessions[key]; session != 0 {
+		delete(webSessions, key)
+		clearWebsiteData(session, func(ev driver.Event) {
+			gObjectUnref(session)
+			if err := removeDirs(); err != nil && ev.Text == "" {
+				ev.Text = "nsgo: " + err.Error()
+			}
+			answer(ev)
+		})
+		return
+	}
+	if err := removeDirs(); err != nil {
+		answer(driver.Event{Text: "nsgo: " + err.Error()})
+		return
+	}
+	answer(driver.Event{})
 }
 
 // setWebCookies adds cookies in manager and answers once WebKit has added them all, rejecting any cookie libsoup would refuse or silently drop before writing any.

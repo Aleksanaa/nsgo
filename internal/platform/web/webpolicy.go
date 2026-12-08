@@ -21,7 +21,8 @@ func sameWebFrame(a, b *driver.WebConfig) bool {
 	if a.Source != b.Source || a.InjectedJavaScript != b.InjectedJavaScript ||
 		a.InjectedJavaScriptBeforeContent != b.InjectedJavaScriptBeforeContent ||
 		a.NoScroll != b.NoScroll || a.NoJavaScript != b.NoJavaScript || a.Media != b.Media ||
-		a.Restricted != b.Restricted || a.Hosts != b.Hosts || a.Schemes != b.Schemes {
+		a.Restricted != b.Restricted || a.Hosts != b.Hosts || a.Schemes != b.Schemes ||
+		!a.Proxy.Equal(b.Proxy) {
 		return false
 	}
 	if len(a.SchemeHandlers) != len(b.SchemeHandlers) {

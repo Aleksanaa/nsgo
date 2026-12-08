@@ -1,12 +1,15 @@
 package driver
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -199,6 +202,14 @@ type WebConfig struct {
 	// Incognito keeps website data in memory for this view. Platforms read
 	// this when the native view is first made.
 	Incognito bool
+	// DataStore names a persistent website data store kept apart from the
+	// app's default store and from other named stores. Empty uses the
+	// default store; Incognito takes precedence. Platforms read this when
+	// the native view is first made.
+	DataStore string
+	// Proxy routes network traffic through a proxy server. Platforms read
+	// this when the native view is first made.
+	Proxy WebProxy
 	// SchemeHandlers are app-owned URL schemes and their responders.
 	// Platforms read them when the native view is first made.
 	SchemeHandlers map[string]WebSchemeHandler
@@ -227,6 +238,158 @@ type WebConfig struct {
 	Media WebMedia
 	// Subresources, when set, are the only subresources the pages may load; the platform refuses the rest as they start. Platforms read it when the native view is first made.
 	Subresources *WebSubresources
+}
+
+// WebProxy routes a web view's network traffic through a proxy server.
+type WebProxy struct {
+	// URL is the proxy server URL: "http://host:port", "https://host:port" or "socks5://host:port".
+	// Empty uses the system's default network settings.
+	URL string
+	// Bypass lists hosts or domain patterns that connect directly instead of through the proxy,
+	// such as "localhost", "127.0.0.1" or "*.internal".
+	Bypass []string
+}
+
+// Equal reports whether p and q name the same proxy configuration.
+func (p WebProxy) Equal(q WebProxy) bool {
+	return p.URL == q.URL && slices.Equal(p.Bypass, q.Bypass)
+}
+
+// Clone copies p so later changes to its Bypass slice do not affect what a backend holds.
+func (p WebProxy) Clone() WebProxy {
+	return WebProxy{URL: p.URL, Bypass: slices.Clone(p.Bypass)}
+}
+
+// ParsedWebProxy is a validated, normalized WebProxy ready for a backend.
+type ParsedWebProxy struct {
+	Scheme   string // "http", "https" or "socks5"
+	Host     string // unbracketed hostname or IP literal
+	Port     string // numeric port 1..65535
+	Username string
+	Password string
+	HasAuth  bool
+	Bypass   []string
+}
+
+// joinHostPort formats host and port without importing net (keeping core free of net).
+func joinHostPort(host, port string) string {
+	if strings.Contains(host, ":") {
+		return "[" + host + "]:" + port
+	}
+	return host + ":" + port
+}
+
+// ServerURL returns "scheme://host:port" without credentials (with IPv6 hosts bracketed).
+func (p ParsedWebProxy) ServerURL() string {
+	if p.Scheme == "" {
+		return ""
+	}
+	return p.Scheme + "://" + joinHostPort(p.Host, p.Port)
+}
+
+// URI returns the full proxy URI including optional userinfo.
+func (p ParsedWebProxy) URI() string {
+	if p.Scheme == "" {
+		return ""
+	}
+	u := url.URL{Scheme: p.Scheme, Host: joinHostPort(p.Host, p.Port)}
+	if p.HasAuth {
+		if p.Password != "" {
+			u.User = url.UserPassword(p.Username, p.Password)
+		} else {
+			u.User = url.User(p.Username)
+		}
+	}
+	return u.String()
+}
+
+// ParseWebProxy validates p and returns its normalized components. An empty URL returns a zero ParsedWebProxy and nil error.
+func ParseWebProxy(p WebProxy) (ParsedWebProxy, error) {
+	if p.URL == "" {
+		return ParsedWebProxy{}, nil
+	}
+	badChars := func(s string) bool {
+		return strings.ContainsFunc(s, func(r rune) bool {
+			return r <= 0x20 || r == 0x7f || r == '"' || r == '\'' || r == ';'
+		})
+	}
+	if badChars(p.URL) {
+		return ParsedWebProxy{}, fmt.Errorf("nsgo: invalid web view proxy URL %q", p.URL)
+	}
+	u, err := url.Parse(p.URL)
+	if err != nil || u.Opaque != "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+		return ParsedWebProxy{}, fmt.Errorf("nsgo: invalid web view proxy URL %q", p.URL)
+	}
+	var scheme, defaultPort string
+	switch strings.ToLower(u.Scheme) {
+	case "http":
+		scheme, defaultPort = "http", "80"
+	case "https":
+		scheme, defaultPort = "https", "443"
+	case "socks5", "socks5h":
+		scheme, defaultPort = "socks5", "1080"
+	default:
+		return ParsedWebProxy{}, fmt.Errorf("nsgo: unsupported web view proxy scheme %q (want http, https or socks5)", u.Scheme)
+	}
+	host := u.Hostname()
+	if host == "" || badChars(host) {
+		return ParsedWebProxy{}, fmt.Errorf("nsgo: web view proxy URL %q has no host", p.URL)
+	}
+	port := u.Port()
+	if port == "" {
+		port = defaultPort
+	} else {
+		n, err := strconv.Atoi(port)
+		if err != nil || n < 1 || n > 65535 {
+			return ParsedWebProxy{}, fmt.Errorf("nsgo: web view proxy URL %q has invalid port %q", p.URL, port)
+		}
+		port = strconv.Itoa(n)
+	}
+	out := ParsedWebProxy{Scheme: scheme, Host: host, Port: port}
+	if u.User != nil {
+		out.HasAuth = true
+		out.Username = u.User.Username()
+		out.Password, _ = u.User.Password()
+	}
+	for _, entry := range p.Bypass {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		if badChars(entry) {
+			return ParsedWebProxy{}, fmt.Errorf("nsgo: invalid web view proxy bypass rule %q", entry)
+		}
+		out.Bypass = append(out.Bypass, entry)
+	}
+	return out, nil
+}
+
+// WebDataStoreKey returns a deterministic, filesystem- and profile-safe ASCII key for a named web view data store.
+func WebDataStoreKey(name string) string {
+	sum := sha256.Sum256([]byte("nsgo-web-datastore:" + name))
+	return "nsgo-" + hex.EncodeToString(sum[:16])
+}
+
+// WebDataStoreUUID returns a deterministic RFC 9562 UUIDv8 string for a named web view data store, used by Apple's WKWebsiteDataStore(forIdentifier:).
+func WebDataStoreUUID(name string) string {
+	sum := sha256.Sum256([]byte("nsgo-web-datastore-uuid:" + name))
+	var b [16]byte
+	copy(b[:], sum[:16])
+	b[6] = (b[6] & 0x0f) | 0x80 // version 8
+	b[8] = (b[8] & 0x3f) | 0x80 // RFC 4122/9562 variant
+	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
+// WebProxyKey returns a deterministic ASCII key identifying p, used to isolate per-proxy WebView2 environments on Windows.
+func WebProxyKey(p ParsedWebProxy) string {
+	h := sha256.New()
+	h.Write([]byte("nsgo-web-proxy:"))
+	h.Write([]byte(p.URI()))
+	for _, b := range p.Bypass {
+		h.Write([]byte{0})
+		h.Write([]byte(b))
+	}
+	return "proxy-" + hex.EncodeToString(h.Sum(nil)[:16])
 }
 
 // WebSubresources says what a web view's pages may load besides the top-level page: scripts, stylesheets, images, fonts, media, fetch and XMLHttpRequest, WebSockets and frames.

@@ -5,6 +5,7 @@ package windows
 // The web views' cookie store (core.Scope.SetWebCookies, WebCookies and ClearWebsiteData). WebView2 reaches a profile's cookies and browsing data only through a web view of it (ICoreWebView2_2::get_CookieManager, ICoreWebView2_13::get_Profile), so a request uses one of the window's that shows pages of the app's profile, and while there is none, a hidden web view of the window's own, made for it in the profile's environment (starting it, with the schemes the request names, as a web view's first batch would). The hidden view stays until a web view of the profile shows pages or the window closes: WebView2's processes, and the session cookies they hold, end with the profile's last web view. Its cookie calls apply after they return, so a request setting cookies answers once GetCookies lists them, failing after webCookieSettle. The vtable indexes follow WebView2.idl, as webview2.go's do.
 
 import (
+	"os"
 	"time"
 	"unsafe"
 
@@ -77,7 +78,7 @@ type cookieView struct {
 	requests int
 }
 
-// webCookies carries out an ItemWebCookies.
+// webCookies carries out an ItemWebCookies for the default store or a named DataStore.
 func (w *window) webCookies(id uint32, r driver.WebCookiesRequest) {
 	finished := false
 	var view *cookieView
@@ -92,7 +93,7 @@ func (w *window) webCookies(id uint32, r driver.WebCookiesRequest) {
 		}
 		if view != nil {
 			view.requests--
-			w.closeCookieViewWhenUnneeded()
+			w.closeCookieViewWhenUnneeded(r.DataStore)
 		}
 		if w.engine != nil && w.hwnd != 0 {
 			ev.Kind, ev.Count = driver.EventWebCookies, id
@@ -100,19 +101,59 @@ func (w *window) webCookies(id uint32, r driver.WebCookiesRequest) {
 		}
 	}
 	fail := func(text string) { finish(driver.Event{Text: text}) }
+	if r.Op == driver.WebCookiesDelete {
+		if r.DataStore == "" {
+			fail("nsgo: cannot delete the default web view data store")
+			return
+		}
+		folder := w.storeFolder(r.DataStore)
+		if w.pageWebView(r.DataStore) == nil && w.cookies[r.DataStore] == nil && !hasWebEnvironment(folder) {
+			if err := os.RemoveAll(folder); err != nil {
+				fail("nsgo: " + err.Error())
+				return
+			}
+			finish(driver.Event{})
+			return
+		}
+	}
 	// A web view that closes in the middle of the request may never call its handlers. Clearing deletes the profile's caches from disk, which can take longer than a cookie call, so it waits longer before calling the request lost.
 	wait := webCookieSettle + time.Second
-	if r.Op == driver.WebCookiesClear {
+	if r.Op == driver.WebCookiesClear || r.Op == driver.WebCookiesDelete {
 		wait = webDataClearWait
 	}
 	time.AfterFunc(wait, func() {
 		w.post(func() { fail("nsgo: WebView2 did not answer the cookie request") })
 	})
 	start := func(web *comObject) {
-		if r.Op == driver.WebCookiesClear {
+		if r.Op == driver.WebCookiesClear || r.Op == driver.WebCookiesDelete {
 			clearBrowsingData(web, func(err error) {
 				if err != nil {
 					fail("nsgo: " + err.Error())
+					return
+				}
+				if r.Op == driver.WebCookiesDelete {
+					folder := w.storeFolder(r.DataStore)
+					// Defer closing the hidden view and removing the folder to its own message so we never close a WebView2 controller inside its own completion handler, and only report completion once teardown finishes.
+					w.post(func() {
+						if finished {
+							return
+						}
+						if view != nil {
+							view.requests--
+							view = nil
+						}
+						if cv := w.cookies[r.DataStore]; cv != nil && cv.requests == 0 {
+							w.closeCookieViewFor(r.DataStore)
+						}
+						if w.pageWebView(r.DataStore) == nil && w.cookies[r.DataStore] == nil {
+							releaseWebEnvironment(folder)
+							if err := os.RemoveAll(folder); err != nil {
+								fail("nsgo: " + err.Error())
+								return
+							}
+						}
+						finish(driver.Event{})
+					})
 					return
 				}
 				finish(driver.Event{})
@@ -175,7 +216,7 @@ func (w *window) webCookies(id uint32, r driver.WebCookiesRequest) {
 			return
 		}
 		// A view the batch that asked deletes closes after this, so the request starts again on another, or the hidden one, as it does.
-		if page = w.pageWebView(); page != nil {
+		if page = w.pageWebView(r.DataStore); page != nil {
 			if page.cookieRequests == nil {
 				page.cookieRequests = map[uint32]func(){}
 			}
@@ -185,11 +226,16 @@ func (w *window) webCookies(id uint32, r driver.WebCookiesRequest) {
 		}
 		// Counted before it may answer, which an error made at once does.
 		if w.cookies == nil {
-			w.cookies = &cookieView{}
+			w.cookies = map[string]*cookieView{}
 		}
-		view = w.cookies
+		cv := w.cookies[r.DataStore]
+		if cv == nil {
+			cv = &cookieView{}
+			w.cookies[r.DataStore] = cv
+		}
+		view = cv
 		view.requests++
-		w.ensureCookieView(r.Schemes, func(web *comObject, err error) {
+		w.ensureCookieView(r.DataStore, r.Schemes, func(web *comObject, err error) {
 			if finished {
 				return
 			}
@@ -203,19 +249,19 @@ func (w *window) webCookies(id uint32, r driver.WebCookiesRequest) {
 	run()
 }
 
-// pageWebView returns a web view of w that shows pages of the app's profile, nil for none.
-func (w *window) pageWebView() *webView {
+// pageWebView returns a web view of w that shows pages of dataStore's persistent profile, nil for none.
+func (w *window) pageWebView(dataStore string) *webView {
 	for wv := range w.webs {
-		if wv.ready && !wv.closed && !wv.failed && wv.web != nil && !wv.config.Incognito {
+		if wv.ready && !wv.closed && !wv.failed && wv.web != nil && !wv.inPrivate && wv.config.DataStore == dataStore {
 			return wv
 		}
 	}
 	return nil
 }
 
-// ensureCookieView makes w's hidden web view, w.cookies, in the profile's environment unless it has one, and calls fn with its ICoreWebView2 once it does, or with why it could not be made.
-func (w *window) ensureCookieView(schemes []string, fn func(*comObject, error)) {
-	cv := w.cookies
+// ensureCookieView makes w's hidden web view for dataStore in its environment unless it has one, and calls fn with its ICoreWebView2 once it does, or with why it could not be made.
+func (w *window) ensureCookieView(dataStore string, schemes []string, fn func(*comObject, error)) {
+	cv := w.cookies[dataStore]
 	if cv.web != nil {
 		fn(cv.web, nil)
 		return
@@ -233,7 +279,7 @@ func (w *window) ensureCookieView(schemes []string, fn func(*comObject, error)) 
 			fn(web, err)
 		}
 	}
-	withWebEnvironment(w, w.profileFolder(), schemes, func(env *comObject, err error) {
+	withWebEnvironment(w, w.storeFolder(dataStore), schemes, "", func(env *comObject, err error) {
 		if err != nil {
 			ready(nil, err)
 			return
@@ -277,30 +323,38 @@ func (w *window) ensureCookieView(schemes []string, fn func(*comObject, error)) 
 	})
 }
 
-// closeCookieViewWhenUnneeded closes w's hidden web view once no request uses it and a web view of the profile shows pages, which keeps WebView2's processes, and the session cookies, alive. It closes from a message of its own: a request finishes in a completion handler of the hidden view's, and closing a web view inside one of its handlers ends the message loop.
-func (w *window) closeCookieViewWhenUnneeded() {
-	cv := w.cookies
-	if cv == nil || cv.web == nil || cv.requests > 0 || w.pageWebView() == nil {
+// closeCookieViewWhenUnneeded closes w's hidden web view for dataStore once no request uses it and a web view of that store shows pages, which keeps WebView2's processes, and the session cookies, alive. It closes from a message of its own: a request finishes in a completion handler of the hidden view's, and closing a web view inside one of its handlers ends the message loop.
+func (w *window) closeCookieViewWhenUnneeded(dataStore string) {
+	cv := w.cookies[dataStore]
+	if cv == nil || cv.web == nil || cv.requests > 0 || w.pageWebView(dataStore) == nil {
 		return
 	}
 	w.post(func() {
-		if w.cookies == cv && cv.requests == 0 && w.pageWebView() != nil {
-			w.closeCookieView()
+		if w.cookies[dataStore] == cv && cv.requests == 0 && w.pageWebView(dataStore) != nil {
+			w.closeCookieViewFor(dataStore)
 		}
 	})
 }
 
-// closeCookieView closes w's hidden web view, as the window closes or once it is not needed.
-func (w *window) closeCookieView() {
-	cv := w.cookies
+// closeCookieViewFor closes w's hidden web view for dataStore.
+func (w *window) closeCookieViewFor(dataStore string) {
+	cv := w.cookies[dataStore]
 	if cv == nil {
 		return
 	}
-	w.cookies = nil
+	delete(w.cookies, dataStore)
 	if cv.controller != nil {
 		cv.controller.call(controllerClose)
 	}
 	releaseAll(&cv.web, &cv.controller, &cv.comp)
+}
+
+// closeCookieView closes all hidden web views of w, as the window closes.
+func (w *window) closeCookieView() {
+	for name := range w.cookies {
+		w.closeCookieViewFor(name)
+	}
+	w.cookies = nil
 }
 
 // cookieManagerOf returns web's profile's cookie manager, a reference the caller releases, nil without ICoreWebView2_2.

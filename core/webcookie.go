@@ -29,6 +29,11 @@ const (
 
 // SetWebCookies adds cookies to the store every web view of the app shares, replacing those of the same name, domain and path, HttpOnly ones included, which page scripts can neither read nor write, and calls done on the engine's goroutine once the store holds them, so that a page loaded after it sends them: an app carries a sign-in into its web views this way. An Expires in the past removes the same name, domain and path. It works whether or not a web view is shown. The store is the persistent one: a cookie with an Expires outlives the app, and an Incognito web view never sees these, but on Android, which keeps one cookie store per app. Apple platforms write WKWebsiteDataStore's default store, Windows the WebView2 profile the app's web views share, through a hidden web view while none shows, Linux the app's WebKitGTK network session, Android CookieManager and HarmonyOS ArkWeb's WebCookieManager. Where the platform has no store, as on the web and where Env.HasWebView is false, done gets an Unavailable error, and a cookie no platform would take, such as one without a name or a domain, SameSite None without Secure, or a "__Secure-" or "__Host-" name without what its prefix needs, fails before any is written; on Linux, libsoup also refuses domains on the Public Suffix List (including its private section) before any cookie in the batch is written. Code an Access holds needs the webview capability's cookies (AccessCookies) for each cookie's URL.
 func (cx *Scope) SetWebCookies(cookies []WebCookie, done func(err error)) {
+	cx.SetWebCookiesIn("", cookies, done)
+}
+
+// SetWebCookiesIn is SetWebCookies for the named persistent data store dataStore (WebView.DataStore), or the app's default store when dataStore is empty. Named stores are supported on macOS 14+, iOS 17+, Windows and Linux; other platforms answer with an Unavailable error when dataStore is non-empty.
+func (cx *Scope) SetWebCookiesIn(dataStore string, cookies []WebCookie, done func(err error)) {
 	answer := func(err error) {
 		if done != nil {
 			done(err)
@@ -38,7 +43,7 @@ func (cx *Scope) SetWebCookies(cookies []WebCookie, done func(err error)) {
 	if t == nil {
 		return
 	}
-	r := driver.WebCookiesRequest{Cookies: make([]WebCookie, len(cookies))}
+	r := driver.WebCookiesRequest{DataStore: dataStore, Cookies: make([]WebCookie, len(cookies))}
 	for i, c := range cookies {
 		c, err := checkWebCookie(c)
 		if err != nil {
@@ -58,10 +63,10 @@ func (cx *Scope) SetWebCookies(cookies []WebCookie, done func(err error)) {
 	cx.webCookies(t, r, func(_ driver.Event, err error) { answer(err) })
 }
 
-// WebCookieFilter picks cookies of the store the app's web views share: those a request to URL, an http or https URL, would send, by their domain, path and Secure, or those of Domain, a host, and every host under it. The zero filter picks all; a filter takes one or the other.
+// WebCookieFilter picks cookies of a store: those a request to URL, an http or https URL, would send, by their domain, path and Secure, or those of Domain, a host, and every host under it. DataStore names a persistent web view data store (WebView.DataStore); empty picks the app's default store. The zero filter picks all cookies of the default store; a filter takes URL or Domain, not both.
 type WebCookieFilter = driver.WebCookieFilter
 
-// WebCookies lists the cookies of the store every web view of the app shares that f picks, HttpOnly ones included, which page scripts cannot read, and calls done with them on the engine's goroutine, in the order of their host, path and name; an app reads the cookies of a sign-in made in its web views this way, to call the site from Go or to show where the user is signed in. It works whether or not a web view is shown, and reads the persistent store alone, so an Incognito web view's cookies are never among them. Apple platforms, Windows, Linux and HarmonyOS (API 23+, via WebCookieManager.fetchAllCookies) list each cookie with every field, filtering in Go; Android's CookieManager (and HarmonyOS prior to API 23, via fetchCookieSync) answers only the names and values a URL would send, so there a URL filter fills Domain with the URL's host and leaves the other fields empty, and a Domain filter or the zero one gets an Unavailable error. Where the platform has no store, as on the web and where Env.HasWebView is false, done gets an Unavailable error too. Code an Access holds needs the webview capability's cookies (AccessCookies) for the filter's URL, for "https://" and the domain, or for "" to list the whole store.
+// WebCookies lists the cookies of the store f.DataStore names (or the app's default shared store when empty) that f picks, HttpOnly ones included, which page scripts cannot read, and calls done with them on the engine's goroutine, in the order of their host, path and name; an app reads the cookies of a sign-in made in its web views this way, to call the site from Go or to show where the user is signed in. It works whether or not a web view is shown, and reads the persistent store alone, so an Incognito web view's cookies are never among them. Apple platforms, Windows, Linux and HarmonyOS (API 23+, via WebCookieManager.fetchAllCookies) list each cookie with every field, filtering in Go; Android's CookieManager (and HarmonyOS prior to API 23, via fetchCookieSync) answers only the names and values a URL would send, so there a URL filter fills Domain with the URL's host and leaves the other fields empty, and a Domain filter or the zero one gets an Unavailable error. Named stores (f.DataStore != "") are supported on macOS 14+, iOS 17+, Windows and Linux; other platforms answer with an Unavailable error. Where the platform has no store, as on the web and where Env.HasWebView is false, done gets an Unavailable error too. Code an Access holds needs the webview capability's cookies (AccessCookies) for the filter's URL, for "https://" and the domain, or for "" to list the whole store.
 func (cx *Scope) WebCookies(f WebCookieFilter, done func(cookies []WebCookie, err error)) {
 	answer := func(cookies []WebCookie, err error) {
 		if done != nil {
@@ -81,7 +86,7 @@ func (cx *Scope) WebCookies(f WebCookieFilter, done func(cookies []WebCookie, er
 		answer(nil, AccessDenied(AccessWebView, resource))
 		return
 	}
-	cx.webCookies(t, driver.WebCookiesRequest{Op: driver.WebCookiesList, Filter: f}, func(ev driver.Event, err error) {
+	cx.webCookies(t, driver.WebCookiesRequest{Op: driver.WebCookiesList, DataStore: f.DataStore, Filter: f}, func(ev driver.Event, err error) {
 		cookies, _ := ev.Data.([]WebCookie)
 		if err != nil {
 			cookies = nil
@@ -94,6 +99,11 @@ func (cx *Scope) WebCookies(f WebCookieFilter, done func(cookies []WebCookie, er
 
 // ClearWebsiteData removes everything the store every web view of the app shares holds, cookies, local and session storage, IndexedDB, service workers and caches, and calls done on the engine's goroutine once it is gone, so that a page loaded after it starts signed out and with empty storage: an app's "sign out of every site" or "clear browsing data". A page a web view shows keeps what it already read until it loads again. It works whether or not a web view is shown, and leaves Incognito web views alone, which keep their data in memory. Apple platforms remove all of WKWebsiteDataStore's default store's website data types, Windows clears the WebView2 profile's browsing data (ClearBrowsingDataAll), through a hidden web view while none shows, Linux clears the app's WebKitGTK network session's website data manager, Android removes CookieManager's cookies and WebStorage's data, which leaves the HTTP cache of web views, and HarmonyOS clears ArkWeb's persistent WebCookieManager cookies, WebStorage data and application web cache. Where the platform has no store, as on the web and where Env.HasWebView is false, done gets an Unavailable error. Code an Access holds needs the webview capability's cookies (AccessCookies) for "".
 func (cx *Scope) ClearWebsiteData(done func(err error)) {
+	cx.ClearWebsiteDataIn("", done)
+}
+
+// ClearWebsiteDataIn is ClearWebsiteData for the named persistent data store dataStore (WebView.DataStore), or the app's default store when dataStore is empty. Named stores are supported on macOS 14+, iOS 17+, Windows and Linux; other platforms answer with an Unavailable error when dataStore is non-empty.
+func (cx *Scope) ClearWebsiteDataIn(dataStore string, done func(err error)) {
 	answer := func(err error) {
 		if done != nil {
 			done(err)
@@ -107,10 +117,32 @@ func (cx *Scope) ClearWebsiteData(done func(err error)) {
 		answer(AccessDenied(AccessWebView, ""))
 		return
 	}
-	cx.webCookies(t, driver.WebCookiesRequest{Op: driver.WebCookiesClear}, func(_ driver.Event, err error) { answer(err) })
+	cx.webCookies(t, driver.WebCookiesRequest{Op: driver.WebCookiesClear, DataStore: dataStore}, func(_ driver.Event, err error) { answer(err) })
 }
 
-// webCookies sends r, with the schemes the current scope serves, and calls answer with the platform's event and its error: Unavailable where the platform has no store or no listing by domain.
+// DeleteWebsiteDataStore removes the named persistent web view data store dataStore (WebView.DataStore) and all of its website data from disk, and calls done on the engine's goroutine once it is gone. The app's default store (empty name) cannot be deleted; use ClearWebsiteData to empty it. Named stores are supported on macOS 14+, iOS 17+, Windows and Linux; other platforms answer with an Unavailable error. Code an Access holds needs the webview capability's cookies (AccessCookies) for "".
+func (cx *Scope) DeleteWebsiteDataStore(dataStore string, done func(err error)) {
+	answer := func(err error) {
+		if done != nil {
+			done(err)
+		}
+	}
+	t := cx.tree()
+	if t == nil {
+		return
+	}
+	if dataStore == "" {
+		answer(errors.New("core: DeleteWebsiteDataStore requires a non-empty data store name"))
+		return
+	}
+	if cx.denied(serviceWebCookies, "") {
+		answer(AccessDenied(AccessWebView, ""))
+		return
+	}
+	cx.webCookies(t, driver.WebCookiesRequest{Op: driver.WebCookiesDelete, DataStore: dataStore}, func(_ driver.Event, err error) { answer(err) })
+}
+
+// webCookies sends r, with the schemes the current scope serves, and calls answer with the platform's event and its error: Unavailable where the platform has no store, no listing by domain or no named stores.
 func (cx *Scope) webCookies(t *Tree, r driver.WebCookiesRequest, answer func(driver.Event, error)) {
 	t.enableWebView()
 	r.Schemes = slices.Sorted(maps.Keys(webSchemesOf(cx.current())))
@@ -118,7 +150,7 @@ func (cx *Scope) webCookies(t *Tree, r driver.WebCookiesRequest, answer func(dri
 		switch ev.Text {
 		case "":
 			answer(ev, nil)
-		case driver.NoWebCookieStore, driver.NoWebCookieDomains:
+		case driver.NoWebCookieStore, driver.NoWebCookieDomains, driver.NoWebDataStore:
 			answer(ev, Unavailable(ev.Text))
 		default:
 			answer(ev, errors.New(ev.Text))

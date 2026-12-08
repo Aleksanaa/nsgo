@@ -306,6 +306,8 @@ type (
 	WebInputFeatures = driver.WebInputFeatures
 	// WebSubresources is what a web view's pages may load besides the top-level page (WebView.Subresources): the http, https, ws and wss URLs of Hosts, patterns as Access.WebHosts writes them, and the URLs of Schemes, such as "data" and "blob".
 	WebSubresources = driver.WebSubresources
+	// WebProxy routes a web view's network traffic through an HTTP, HTTPS or SOCKS5 proxy server (WebView.Proxy), with optional hosts or domain patterns to bypass.
+	WebProxy = driver.WebProxy
 	// WebSnapshot is what Ref.Snapshot renders of a web view's page.
 	WebSnapshot = driver.WebSnapshot
 	// PasteEvent is what the user pasted into an input, read from the clipboard as they pasted: its HTML when the clipboard holds it, its plain text (empty without any), files with their bytes, such as an image copied in another app, and the file: URLs of local files copied in a file manager, which FileFromURL opens.
