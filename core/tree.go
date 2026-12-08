@@ -175,7 +175,7 @@ type Tree struct {
 	full, fullRound, checking bool
 	hoistedDirty              bool
 	// boundaries are the relayout boundaries a change inside marked.
-	boundaries []*node
+	boundaries    []*node
 	canvases      []*node
 	offscreens    map[uint64]*OffscreenImage
 	measures      measureCache
