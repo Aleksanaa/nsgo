@@ -5,6 +5,7 @@ package android
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"strconv"
 	"sync"
@@ -35,6 +36,7 @@ const (
 type downloads struct {
 	mu      sync.Mutex
 	last    uint32
+	closed  bool
 	waiting map[uint32]*download
 }
 
@@ -80,6 +82,10 @@ func (s *surface) fetch(ctx context.Context, op byte, url, dst string, header im
 	f := &s.downloads
 	d := &download{progress: progress, done: make(chan *reader, 1)}
 	f.mu.Lock()
+	if f.closed {
+		f.mu.Unlock()
+		return nil, io.ErrClosedPipe
+	}
 	f.last++
 	n := f.last
 	if f.waiting == nil {
@@ -87,7 +93,7 @@ func (s *surface) fetch(ctx context.Context, op byte, url, dst string, header im
 	}
 	f.waiting[n] = d
 	f.mu.Unlock()
-	s.send(msgFetch, func(w *writer) {
+	if err := s.send(msgFetch, func(w *writer) {
 		w.u32(n)
 		w.byte(op)
 		w.str(url)
@@ -105,9 +111,17 @@ func (s *surface) fetch(ctx context.Context, op byte, url, dst string, header im
 				w.str(v)
 			}
 		}
-	})
+	}); err != nil {
+		f.mu.Lock()
+		delete(f.waiting, n)
+		f.mu.Unlock()
+		return nil, err
+	}
 	select {
 	case r := <-d.done:
+		if r == nil {
+			return nil, io.ErrClosedPipe
+		}
 		if msg := r.str(); msg != "" {
 			return nil, errors.New("android: " + msg)
 		}
@@ -131,6 +145,18 @@ func (s *surface) fetch(ctx context.Context, op byte, url, dst string, header im
 			w.byte(fetchCancel)
 		})
 		return nil, ctx.Err()
+	}
+}
+
+// close wakes downloads when the runtime's pipe closes.
+func (f *downloads) close() {
+	f.mu.Lock()
+	f.closed = true
+	waiting := f.waiting
+	f.waiting = nil
+	f.mu.Unlock()
+	for _, d := range waiting {
+		close(d.done)
 	}
 }
 
