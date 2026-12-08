@@ -35,11 +35,11 @@
 //	                                                      upload built packages to itch.io
 //	nsgo publish miniprogram -target minigame_wechat|minigame_douyin|miniprogram_wechat|miniprogram_douyin [-version V] [-desc D] [-preview qr.png | -check] [dir | built project]
 //	                                                      preview or upload a built mini game or mini program with WeChat's or Douyin's tool
-//	nsgo publish ios|macos <file>
+//	nsgo publish ios|macos [-json] <file>
 //	                                                      upload a signed IPA or PKG to App Store Connect
 //	nsgo publish games [-store appstore|play|all] [-file FILE] [-dry-run] [-game-id ID] [-app-id ID] [dir | file]
 //	                                                      validate and sync Game Center and Google Play Games achievements and leaderboards from YAML
-//	nsgo publish -store appstore|play|microsoft|all [-listings DIR] [-data-safety FILE] [-dry-run] [-platform P] [-version V] [-track T] [-version-code N] [-flight NAME] [-rollout FRACTION] [dir | package.msix]
+//	nsgo publish -store appstore|play|microsoft|all [-listings DIR] [-data-safety FILE] [-dry-run] [-platform P] [-version V] [-track T] [-version-code N] [-flight NAME] [-rollout FRACTION] [-json] [dir | package.msix]
 //	                                                      validate and upload store listings, or submit an MSIX/MSIXBundle to the Microsoft Store
 //	nsgo publish -data-safety FILE [-dry-run] [dir]
 //	                                                      validate and upload Google Play's Data safety CSV declaration
@@ -47,9 +47,9 @@
 //	                                                      upload a signed channel APK and release notes to Android stores outside Google Play
 //	nsgo publish -store steam [-target T,...] [-branch B] [-live] [-preview] [-dry-run] [-version V] [-output DIR] [-desc D] [dir]
 //	                                                      write SteamPipe VDFs and upload built Steam depots through steamcmd
-//	nsgo publish -target android -track TRACK [-rollout FRACTION] [-release-name NAME] [-in-app-update-priority N] [-listings DIR] [-data-safety FILE] [-dry-run] [dir | bundle.aab]
+//	nsgo publish -target android -track TRACK [-rollout FRACTION] [-release-name NAME] [-in-app-update-priority N] [-listings DIR] [-data-safety FILE] [-dry-run] [-json] [dir | bundle.aab]
 //	                                                      upload an Android App Bundle and commit a Play track release (creating declared closed tracks and syncing testers)
-//	nsgo publish -target android -track TRACK -rollout-action increase|halt|resume|complete [-rollout FRACTION] [-dry-run] [dir]
+//	nsgo publish -target android -track TRACK -rollout-action increase|halt|resume|complete [-rollout FRACTION] [-dry-run] [-json] [dir]
 //	                                                      change a staged release without uploading
 //	nsgo publish -target android -internal-sharing [-json] [-dry-run] [dir | bundle.aab]
 //	                                                      upload an Android App Bundle to Google Play Internal App Sharing and print its download URL
@@ -86,8 +86,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
-	"strconv"
-	"strings"
 	"syscall"
 )
 
@@ -332,10 +330,6 @@ func main() {
 			err = publishMiniProgram(ctx, args[1:])
 			break
 		}
-		if len(args) > 0 && (args[0] == "ios" || args[0] == "macos") {
-			err = publishApple(ctx, args[0], args[1:])
-			break
-		}
 		if len(args) > 0 && args[0] == "games" {
 			err = publishGamesCommand(ctx, args[1:])
 			break
@@ -348,90 +342,13 @@ func main() {
 			err = publishPlayPromoteCmd(ctx, args[1:])
 			break
 		}
-		fs := flag.NewFlagSet("publish", flag.ExitOnError)
-		var o publishOptions
-		target := fs.String("target", "", "publish an Android App Bundle to Google Play with `android`, or comma-separated desktop targets with -store steam")
-		fs.StringVar(&o.store, "store", "", "publish to comma-separated `stores`: appstore, play, microsoft or all; appgallery, xiaomi, oppo, vivo or taptap for Android channel APKs; steam for Steam depots")
-		fs.StringVar(&o.listings, "listings", "", "the store listings `directory` holding listing.yaml and locale subdirectories (default: nsgo.yaml's store.dir, else store)")
-		fs.StringVar(&o.dataSafety, "data-safety", "", "Google Play Data safety CSV `file` exported from Play Console (default: store.data_safety, listing.yaml's google_play.data_safety, or data_safety.csv in the store listings directory)")
-		fs.BoolVar(&o.dryRun, "dry-run", false, "validate listings, Google Play publish inputs, Data safety CSV, channel APKs, Microsoft Store diff, or SteamPipe VDFs without uploading or committing")
-		fs.StringVar(&o.androidChannel, "android-channel", "", "the android.channels `name` whose APK to upload (default: the store name)")
-		fs.StringVar(&o.releaseNotes, "release-notes", "", "a text or Markdown `file` of release notes for Android channel store uploads")
-		fs.StringVar(&o.platform, "platform", "", "the App Store Connect `platform`: ios, macos, tvos or visionos (default: listing.yaml's app_store.platform, else ios)")
-		fs.StringVar(&o.version, "version", "", "the app `version` string for App Store Connect or Steam depots (default: listing.yaml's app_store.version, else nsgo.yaml's version)")
-		fs.StringVar(&o.flight, "flight", "", "the Microsoft Store package `flight` friendly name or ID (with -store microsoft)")
-		fs.StringVar(&o.steam.branch, "branch", "", "Steam `branch` to set live with -store steam -live (non-default branches only, such as beta)")
-		fs.BoolVar(&o.steam.live, "live", false, "set the uploaded Steam build live on -branch (requires -store steam and a non-default -branch)")
-		fs.BoolVar(&o.steam.preview, "preview", false, "run SteamPipe in preview mode (Preview 1) to validate without uploading (requires -store steam)")
-		fs.StringVar(&o.steam.output, "output", "", "the build's output `directory` for Steam depots (default: nsgo.yaml's build.output)")
-		fs.StringVar(&o.steam.desc, "desc", "", "Steam build `description` (default: \"<name> <version>\")")
-		var play playPublishOptions
-		var rollout *float64
-		fs.StringVar(&o.track, "track", "", "the Google Play `track`: with -target android, the track to publish to or manage; with -store, the track to update release notes on (default: listing.yaml's google_play.track)")
-		fs.BoolVar(&play.internalSharing, "internal-sharing", false, "upload an Android App Bundle to Google Play Internal App Sharing without assigning a track")
-		fs.BoolVar(&play.jsonOut, "json", false, "print machine-readable JSON output for -internal-sharing")
-		fs.Func("rollout", "staged rollout `fraction`, strictly between 0 and 1 (e.g. 0.1 for 10%); for -target android or -store microsoft", func(s string) error {
-			f, err := strconv.ParseFloat(s, 64)
-			if err == nil {
-				rollout = &f
-			}
-			return err
-		})
-		fs.StringVar(&play.action, "rollout-action", "", "change the track's staged release: `increase|halt|resume|complete` (no bundle upload)")
-		fs.StringVar(&play.name, "release-name", "", "Google Play release `name` for a new bundle")
-		fs.Func("in-app-update-priority", "Google Play in-app update `priority` for a new bundle, 0–5", func(s string) error {
-			n, err := strconv.Atoi(s)
-			if err == nil {
-				play.priority = &n
-			}
-			return err
-		})
-		fs.Func("version-code", "Google Play release `version code` to update notes on with -store play; required when the track has multiple releases", func(s string) error {
-			n, err := strconv.ParseInt(s, 10, 64)
-			if err != nil || n <= 0 {
-				return errors.New("version code must be a positive integer")
-			}
-			o.playRelease.versionCode = strconv.FormatInt(n, 10)
-			return nil
-		})
-		fs.BoolVar(&o.playRelease.changesNotSentForReview, "changes-not-sent-for-review", false, "commit Google Play changes without submitting them for review")
-		if err = parseCommand(fs, args, 1); err != nil {
-			break
+		var code int
+		code, err = runStorePublish(ctx, args, os.Stdout)
+		if err != nil && ctx.Err() == nil {
+			report(err)
+			os.Exit(code)
 		}
-		if strings.EqualFold(strings.TrimSpace(o.store), storeTargetSteam) {
-			if play != (playPublishOptions{}) || rollout != nil {
-				err = errors.New("publish: -store steam takes -target, -output, -version, -desc, -branch, -live, -preview and -dry-run")
-				break
-			}
-			o.target = *target
-			err = publishWithContext(ctx, o, fs.Arg(0))
-			break
-		}
-		switch *target {
-		case "android":
-			rest := o
-			rest.track, rest.listings, rest.dataSafety = "", "", ""
-			rest.dryRun = false
-			rest.playRelease.changesNotSentForReview = false
-			if rest != (publishOptions{}) {
-				err = errors.New("publish: -target android takes -track or -internal-sharing, Google Play release flags and an App Bundle or project directory")
-				break
-			}
-			play.fraction = rollout
-			play.track, play.listings, play.dataSafety = o.track, o.listings, o.dataSafety
-			play.dryRun = o.dryRun
-			play.changesNotSentForReview = o.playRelease.changesNotSentForReview
-			err = publishPlay(ctx, play, fs.Arg(0))
-		case "":
-			if play != (playPublishOptions{}) {
-				err = errors.New("publish: -rollout-action, -release-name, -in-app-update-priority, -internal-sharing and -json require -target android")
-				break
-			}
-			o.rollout = rollout
-			err = publishWithContext(ctx, o, fs.Arg(0))
-		default:
-			err = fmt.Errorf("publish: unknown target %q", *target)
-		}
+		return
 	default:
 		var code int
 		var found bool
@@ -475,18 +392,18 @@ func usage() {
   nsgo sign  [-target ios,tvos,watchos,macos] [-dry-run] [dir]
   nsgo publish itch -target web,macos_arm64 [dir]
   nsgo publish miniprogram -target minigame_wechat|minigame_douyin|miniprogram_wechat|miniprogram_douyin [-version V] [-desc D] [-preview qr.png | -check] [dir | built project]
-  nsgo publish -store appstore|play|microsoft|all [-listings DIR] [-data-safety FILE] [-dry-run] [-platform P] [-version V] [-track T] [-version-code N] [-flight NAME] [-rollout FRACTION] [dir | package.msix]
+  nsgo publish -store appstore|play|microsoft|all [-listings DIR] [-data-safety FILE] [-dry-run] [-platform P] [-version V] [-track T] [-version-code N] [-flight NAME] [-rollout FRACTION] [-json] [dir | package.msix]
   nsgo publish -data-safety FILE [-dry-run] [dir]
   nsgo publish -store appgallery|xiaomi|oppo|vivo|taptap [-android-channel NAME] [-release-notes FILE] [-listings DIR] [-dry-run] [dir | app.apk]
   nsgo publish games [-store appstore|play|all] [-file FILE] [-dry-run] [-game-id ID] [-app-id ID] [dir | file]
   nsgo publish -store steam [-target T,...] [-branch B] [-live] [-preview] [-dry-run] [-version V] [-output DIR] [-desc D] [dir]
-  nsgo publish ios|macos <file>
-  nsgo publish -target android -track TRACK [-rollout FRACTION] [-release-name NAME] [-in-app-update-priority N] [-listings DIR] [-data-safety FILE] [-dry-run] [dir | bundle.aab]
-  nsgo publish -target android -track TRACK -rollout-action increase|halt|resume|complete [-rollout FRACTION] [-dry-run] [dir]
+  nsgo publish ios|macos [-json] <file>
+  nsgo publish -target android -track TRACK [-rollout FRACTION] [-release-name NAME] [-in-app-update-priority N] [-listings DIR] [-data-safety FILE] [-dry-run] [-json] [dir | bundle.aab]
+  nsgo publish -target android -track TRACK -rollout-action increase|halt|resume|complete [-rollout FRACTION] [-dry-run] [-json] [dir]
   nsgo publish -target android -internal-sharing [-json] [-dry-run] [dir | bundle.aab]
   nsgo publish preflight [manifest|permissions|signing] [-json] [-scanners NAMES] [-fail-on LEVEL] [-previous FILE] [-target-sdk N] [dir | bundle.aab]
   nsgo publish promote -from TRACK -to TRACK [-rollout FRACTION] [-replace-staged] [-listings DIR] [-dry-run] [dir]
-  Google Play commits also take -changes-not-sent-for-review.
+  Google Play commits also take -changes-not-sent-for-review; store publish commands take -json and exit 0-7.
 
 dev and build take -name, -id and -version, which replace nsgo.yaml's
 values, and -plugin name.setting=value, which sets a plugin's, and -h

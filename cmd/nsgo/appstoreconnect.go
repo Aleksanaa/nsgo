@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -28,7 +29,7 @@ func newAppleUploader() (appleUploader, error) {
 	}
 	priv, err := loadECDSAPrivateKey(key)
 	if err != nil {
-		return appleUploader{}, fmt.Errorf("App Store Connect key: %w", err)
+		return appleUploader{}, authError(storeTargetAppStore, fmt.Errorf("App Store Connect key: %w", err))
 	}
 	u := appleUploader{
 		store: &appStoreClient{
@@ -64,18 +65,43 @@ func newAppleUploader() (appleUploader, error) {
 func (u appleUploader) close() { u.removeKeyFiles() }
 
 func (u appleUploader) publish(ctx context.Context, file string, build appleUpload) error {
-	if err := u.checkBuild(ctx, build); err != nil {
-		return err
+	_, _, err := u.publishResult(ctx, file, build)
+	return err
+}
+
+func (u appleUploader) publishResult(ctx context.Context, file string, build appleUpload) (applePublishResult, []string, error) {
+	appID, err := u.checkBuild(ctx, build)
+	if err != nil {
+		return applePublishResult{}, nil, err
 	}
 	event("uploading %s %s (%s) to App Store Connect and waiting for processing", build.bundle, build.version, build.build)
 	cmd := exec.CommandContext(ctx, "xcrun", "altool", "--upload-package", file, "--wait", "--show-progress",
 		"--api-key", u.keyID, "--api-issuer", u.issuer, "--p8-file-path", u.keyFile)
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("App Store Connect upload or processing failed: %w", err)
+		wrapped := fmt.Errorf("App Store Connect upload or processing failed: %w", err)
+		if errors.Is(err, exec.ErrNotFound) {
+			return applePublishResult{}, nil, wrapped
+		}
+		return applePublishResult{}, nil, apiError(storeTargetAppStore, 0, "UPLOAD_FAILED", wrapped)
 	}
 	done("App Store Connect processed %s %s (%s)", build.bundle, build.version, build.build)
-	return nil
+	res := applePublishResult{
+		AppID:       appID,
+		BundleID:    build.bundle,
+		Platform:    build.platform,
+		Version:     build.version,
+		BuildNumber: build.build,
+	}
+	var warnings []string
+	buildID, state, lookupErr := u.lookupBuild(ctx, appID, build)
+	if lookupErr != nil {
+		warnings = append(warnings, fmt.Sprintf("App Store Connect build lookup after upload failed: %v", lookupErr))
+	} else {
+		res.BuildID = buildID
+		res.ProcessingState = state
+	}
+	return res, warnings, nil
 }
 
 func (u appleUploader) list(ctx context.Context, resource string, query url.Values) ([]ascResource, error) {
@@ -89,36 +115,54 @@ func (u appleUploader) list(ctx context.Context, resource string, query url.Valu
 	return result.Data, nil
 }
 
-func (u appleUploader) checkBuild(ctx context.Context, build appleUpload) error {
+func (u appleUploader) buildQuery(appID string, build appleUpload, processingStates, fields string) url.Values {
+	query := url.Values{
+		"filter[app]":                        {appID},
+		"filter[version]":                    {build.build},
+		"filter[preReleaseVersion.platform]": {build.platform},
+		"fields[builds]":                     {fields},
+		"limit":                              {"1"},
+	}
+	if processingStates != "" {
+		query.Set("filter[processingState]", processingStates)
+	}
+	// macOS build numbers are shared across all versions of an app. iOS starts a new sequence for each app version.
+	if build.platform == "IOS" {
+		query.Set("filter[preReleaseVersion.version]", build.version)
+	}
+	return query
+}
+
+func (u appleUploader) checkBuild(ctx context.Context, build appleUpload) (string, error) {
 	apps, err := u.list(ctx, "apps", url.Values{
 		"filter[bundleId]": {build.bundle},
 		"fields[apps]":     {"bundleId"},
 		"limit":            {"2"},
 	})
 	if err != nil {
-		return err
+		return "", err
 	}
 	if len(apps) != 1 || apps[0].ID == "" || apps[0].Attributes["bundleId"] != build.bundle {
-		return fmt.Errorf("App Store Connect has no matching app for %s visible to the API key", build.bundle)
+		return "", apiError(storeTargetAppStore, 0, "APP_NOT_FOUND", fmt.Errorf("App Store Connect has no matching app for %s visible to the API key", build.bundle))
 	}
-	query := url.Values{
-		"filter[app]":                        {apps[0].ID},
-		"filter[version]":                    {build.build},
-		"filter[preReleaseVersion.platform]": {build.platform},
-		"filter[processingState]":            {"PROCESSING,VALID"},
-		"fields[builds]":                     {"version"},
-		"limit":                              {"1"},
-	}
-	// macOS build numbers are shared across all versions of an app. iOS starts a new sequence for each app version.
-	if build.platform == "IOS" {
-		query.Set("filter[preReleaseVersion.version]", build.version)
-	}
-	builds, err := u.list(ctx, "builds", query)
+	builds, err := u.list(ctx, "builds", u.buildQuery(apps[0].ID, build, "PROCESSING,VALID", "version"))
 	if err != nil {
-		return err
+		return "", err
 	}
 	if len(builds) != 0 {
-		return fmt.Errorf("App Store Connect already has build %s for %s (%s), increment build_number and build the package again", build.build, build.bundle, build.platform)
+		return "", validationError(fmt.Errorf("App Store Connect already has build %s for %s (%s), increment build_number and build the package again", build.build, build.bundle, build.platform))
 	}
-	return nil
+	return apps[0].ID, nil
+}
+
+func (u appleUploader) lookupBuild(ctx context.Context, appID string, build appleUpload) (id, processingState string, err error) {
+	builds, err := u.list(ctx, "builds", u.buildQuery(appID, build, "", "version,processingState"))
+	if err != nil {
+		return "", "", err
+	}
+	if len(builds) == 0 {
+		return "", "", nil
+	}
+	state, _ := builds[0].Attributes["processingState"].(string)
+	return builds[0].ID, state, nil
 }

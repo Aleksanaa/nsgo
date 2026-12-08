@@ -285,11 +285,16 @@ type publishOptions struct {
 // publishWithContext validates and uploads store listings, Microsoft Store
 // packages, Android channel APKs, Google Play Data safety CSVs, or Steam depots.
 func publishWithContext(ctx context.Context, o publishOptions, path string) error {
+	_, err := publishWithContextResult(ctx, o, path)
+	return err
+}
+
+func publishWithContextResult(ctx context.Context, o publishOptions, path string) (*publishOutput, error) {
 	if strings.EqualFold(strings.TrimSpace(o.store), storeTargetSteam) {
 		if o.listings != "" || o.platform != "" || o.track != "" || o.flight != "" || o.rollout != nil || o.androidChannel != "" || o.releaseNotes != "" || o.dataSafety != "" || o.playRelease != (playListingReleaseOptions{}) {
-			return errors.New("publish: -store steam takes -target, -output, -version, -desc, -branch, -live, -preview and -dry-run")
+			return nil, usageError(errors.New("publish: -store steam takes -target, -output, -version, -desc, -branch, -live, -preview and -dry-run"))
 		}
-		return publishSteam(ctx, steamPublishOptions{
+		return nil, publishSteam(ctx, steamPublishOptions{
 			targets:           splitList(o.target),
 			version:           o.version,
 			dryRun:            o.dryRun,
@@ -297,17 +302,17 @@ func publishWithContext(ctx context.Context, o publishOptions, path string) erro
 		}, path)
 	}
 	if o.steam != (steamPublishFlags{}) {
-		return errors.New("publish: -branch, -live, -preview, -output and -desc require -store steam")
+		return nil, usageError(errors.New("publish: -branch, -live, -preview, -output and -desc require -store steam"))
 	}
 	if o.store == "" && o.listings == "" && !o.dryRun && o.platform == "" && o.version == "" && o.track == "" && o.flight == "" && o.rollout == nil && o.androidChannel == "" && o.releaseNotes == "" && o.dataSafety == "" && o.playRelease == (playListingReleaseOptions{}) {
-		return errors.New("publish: name what to publish: -store, -listings or -dry-run for store listings, Microsoft Store or Android channel stores, -data-safety for Google Play Data safety, -store steam for Steam depots, -target android for an App Bundle, or games, ios, macos, itch or miniprogram")
+		return nil, usageError(errors.New("publish: name what to publish: -store, -listings or -dry-run for store listings, Microsoft Store or Android channel stores, -data-safety for Google Play Data safety, -store steam for Steam depots, -target android for an App Bundle, or games, ios, macos, itch or miniprogram"))
 	}
 	if o.dataSafety != "" && o.store == "" && o.listings == "" && o.platform == "" && o.version == "" && o.track == "" && o.flight == "" && o.rollout == nil && o.androidChannel == "" && o.releaseNotes == "" && o.playRelease == (playListingReleaseOptions{}) {
-		return publishPlayDataSafety(ctx, o, path)
+		return nil, publishPlayDataSafety(ctx, o, path)
 	}
 	targets, err := parseStoreTargets(o.store)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var listingTargets, channelTargets []string
 	var wantMicrosoft bool
@@ -323,34 +328,36 @@ func publishWithContext(ctx context.Context, o publishOptions, path string) erro
 	}
 	if !wantMicrosoft {
 		if o.flight != "" {
-			return errors.New("publish: -flight requires -store microsoft")
+			return nil, usageError(errors.New("publish: -flight requires -store microsoft"))
 		}
 		if o.rollout != nil {
-			return errors.New("publish: -rollout requires -target android or -store microsoft")
+			return nil, usageError(errors.New("publish: -rollout requires -target android or -store microsoft"))
 		}
 	}
 	if (o.androidChannel != "" || o.releaseNotes != "") && len(channelTargets) == 0 {
-		return errors.New("publish: -android-channel and -release-notes require an Android channel store (appgallery, xiaomi, oppo, vivo or taptap)")
+		return nil, usageError(errors.New("publish: -android-channel and -release-notes require an Android channel store (appgallery, xiaomi, oppo, vivo or taptap)"))
 	}
 	if len(listingTargets) == 0 {
 		if wantMicrosoft && len(channelTargets) == 0 {
 			if o.playRelease != (playListingReleaseOptions{}) {
-				return errors.New("publish: -version-code and -changes-not-sent-for-review require Google Play")
+				return nil, usageError(errors.New("publish: -version-code and -changes-not-sent-for-review require Google Play"))
 			}
 			if o.platform != "" || o.version != "" || o.track != "" || o.dataSafety != "" {
-				return errors.New("publish: -platform, -version and -track do not apply to -store microsoft")
+				return nil, usageError(errors.New("publish: -platform, -version and -track do not apply to -store microsoft"))
 			}
 		} else {
 			if o.platform != "" || o.version != "" || o.track != "" || o.dataSafety != "" || o.playRelease.versionCode != "" {
-				return errors.New("publish: -platform, -version, -track and -version-code apply only to appstore and play store listings")
+				return nil, usageError(errors.New("publish: -platform, -version, -track and -version-code apply only to appstore and play store listings"))
 			}
 		}
 	}
 	if len(listingTargets) > 0 && len(channelTargets) > 0 && strings.EqualFold(filepath.Ext(path), ".apk") {
-		return errors.New("publish: cannot pass an .apk file when also publishing appstore or play listings")
+		return nil, usageError(errors.New("publish: cannot pass an .apk file when also publishing appstore or play listings"))
 	}
+	var out *publishOutput
 	if len(listingTargets) > 0 {
-		if err := publishStoreListings(ctx, storePublishOptions{
+		var err error
+		out, err = publishStoreListingsResult(ctx, storePublishOptions{
 			stores:           listingTargets,
 			listingsDir:      o.listings,
 			dryRun:           o.dryRun,
@@ -361,8 +368,9 @@ func publishWithContext(ctx context.Context, o publishOptions, path string) erro
 			playRelease:      o.playRelease,
 			appStoreClient:   o.appStoreClient,
 			googlePlayClient: o.googlePlayClient,
-		}, path); err != nil {
-			return err
+		}, path)
+		if err != nil {
+			return out, err
 		}
 	}
 	if wantMicrosoft {
@@ -374,7 +382,7 @@ func publishWithContext(ctx context.Context, o publishOptions, path string) erro
 			client:      o.microsoftClient,
 			output:      o.output,
 		}, path); err != nil {
-			return err
+			return out, err
 		}
 	}
 	if len(channelTargets) > 0 {
@@ -391,10 +399,10 @@ func publishWithContext(ctx context.Context, o publishOptions, path string) erro
 			skipSubmit:   o.playRelease.changesNotSentForReview,
 			clients:      clients,
 		}, path); err != nil {
-			return err
+			return out, err
 		}
 	}
-	return nil
+	return out, nil
 }
 
 // storePublishOptions configures a store listing publish run.
@@ -417,8 +425,13 @@ type storePublishOptions struct {
 // to App Store Connect and/or Google Play. Validation always completes before
 // credentials are read or any upload HTTP request is sent.
 func publishStoreListings(ctx context.Context, o storePublishOptions, path string) error {
+	_, err := publishStoreListingsResult(ctx, o, path)
+	return err
+}
+
+func publishStoreListingsResult(ctx context.Context, o storePublishOptions, path string) (*publishOutput, error) {
 	if o.playRelease != (playListingReleaseOptions{}) && !slices.Contains(o.stores, storeTargetPlay) {
-		return errors.New("publish: -version-code and -changes-not-sent-for-review require Google Play")
+		return nil, usageError(errors.New("publish: -version-code and -changes-not-sent-for-review require Google Play"))
 	}
 	if o.dataSafety != "" && !slices.Contains(o.stores, storeTargetPlay) {
 		return errors.New("publish: -data-safety requires Google Play")
@@ -432,14 +445,14 @@ func publishStoreListings(ctx context.Context, o storePublishOptions, path strin
 	if err == nil {
 		p = loaded
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
+		return nil, validationError(err)
 	}
 
 	listingsDir := resolveStoreListingsDir(o.listingsDir, baseDir, p)
 
 	listings, err := loadStoreListings(listingsDir, p)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if o.platform != "" {
 		listings.Manifest.AppStore.Platform = o.platform
@@ -455,36 +468,91 @@ func publishStoreListings(ctx context.Context, o storePublishOptions, path strin
 			return loc.GooglePlay.ReleaseNotes != ""
 		})
 		if strings.TrimSpace(listings.Manifest.GooglePlay.Track) == "" || !hasNotes {
-			return errors.New("publish: -version-code requires a Google Play track and localized release notes")
+			return nil, validationError(errors.New("publish: -version-code requires a Google Play track and localized release notes"))
 		}
 	}
 
 	if err := listings.validate(o.stores); err != nil {
-		return err
+		return nil, err
+	}
+
+	dirLocales := make([]string, len(listings.Locales))
+	for i, loc := range listings.Locales {
+		dirLocales[i] = loc.Locale
+	}
+	result := &listingsResult{
+		Dir:     rel(listings.Dir),
+		Stores:  slices.Clone(o.stores),
+		Locales: dirLocales,
+	}
+	out := &publishOutput{
+		SchemaVersion: publishJSONSchemaVersion,
+		OK:            true,
+		Command:       "publish listings",
+		Action:        "upload",
+		DryRun:        o.dryRun,
+		Listings:      result,
 	}
 
 	var dataSafety *playDataSafety
 	if slices.Contains(o.stores, storeTargetPlay) {
 		dataSafety, err = resolveAndLoadPlayDataSafety(o.dataSafety, listings.DataSafety, listings.Dir, baseDir, p)
 		if err != nil {
-			return err
+			return nil, validationError(err)
 		}
 	}
 
 	if o.dryRun {
+		out.Action = "validate"
+		if slices.Contains(o.stores, storeTargetAppStore) {
+			platform, _ := normalizeAppStorePlatform(listings.Manifest.AppStore.Platform)
+			ascLocales := make([]string, len(listings.Locales))
+			for i, loc := range listings.Locales {
+				ascLocales[i] = loc.AppStore.Locale
+			}
+			result.AppStore = &appStoreListingsResult{
+				AppID:    strings.TrimSpace(listings.Manifest.AppStore.AppID),
+				BundleID: listings.Manifest.AppStore.BundleID,
+				Platform: platform,
+				Version:  listings.Manifest.AppStore.Version,
+				Locales:  ascLocales,
+				Planned:  planAppStoreListings(listings),
+			}
+		}
+		if slices.Contains(o.stores, storeTargetPlay) {
+			playLocales := make([]string, len(listings.Locales))
+			for i, loc := range listings.Locales {
+				playLocales[i] = loc.GooglePlay.Locale
+			}
+			var versionCodes []string
+			if o.playRelease.versionCode != "" {
+				versionCodes = []string{o.playRelease.versionCode}
+			}
+			result.GooglePlay = &googlePlayListingsResult{
+				Package:                 listings.Manifest.GooglePlay.PackageName,
+				Committed:               false,
+				Track:                   strings.TrimSpace(listings.Manifest.GooglePlay.Track),
+				VersionCodes:            versionCodes,
+				ChangesNotSentForReview: o.playRelease.changesNotSentForReview,
+				Locales:                 playLocales,
+				Planned:                 planGooglePlayListings(listings),
+			}
+		}
 		done("validated %d store listing locale(s) for %s (%s)", len(listings.Locales), strings.Join(o.stores, ", "), rel(listings.Dir))
 		if dataSafety != nil {
 			done("validated Google Play Data safety declaration (%s, %d row(s))", rel(dataSafety.Path), dataSafety.Rows)
 		}
-		return nil
+		return out, nil
 	}
 
 	for _, store := range o.stores {
 		switch store {
 		case storeTargetAppStore:
-			if err := uploadAppStoreListings(ctx, listings, o.appStoreClient); err != nil {
-				return err
+			ascRes, err := uploadAppStoreListingsResult(ctx, listings, o.appStoreClient)
+			if err != nil {
+				return out, err
 			}
+			result.AppStore = &ascRes
 			done("uploaded %d locale(s) to App Store Connect (%s %s)", len(listings.Locales), listings.Manifest.AppStore.BundleID, listings.Manifest.AppStore.Version)
 		case storeTargetPlay:
 			client := o.googlePlayClient
@@ -492,22 +560,24 @@ func publishStoreListings(ctx context.Context, o storePublishOptions, path strin
 				var err error
 				client, err = newGooglePlayClientFromEnv(ctx)
 				if err != nil {
-					return err
+					return out, err
 				}
 			}
-			if err := uploadGooglePlayListings(ctx, listings, client, o.playRelease); err != nil {
-				return err
+			playRes, err := uploadGooglePlayListingsResult(ctx, listings, client, o.playRelease)
+			if err != nil {
+				return out, err
 			}
+			result.GooglePlay = &playRes
 			done("uploaded %d locale(s) to Google Play (%s)", len(listings.Locales), listings.Manifest.GooglePlay.PackageName)
 			if dataSafety != nil {
 				if _, err := syncGooglePlayDataSafety(ctx, client, listings.Manifest.GooglePlay.PackageName, dataSafety, p); err != nil {
-					return err
+					return out, err
 				}
 			}
 			reportPlayReview(o.playRelease.changesNotSentForReview)
 		}
 	}
-	return nil
+	return out, nil
 }
 
 func resolveStoreListingsDir(dir, baseDir string, p *project) string {
@@ -574,11 +644,11 @@ func parseStoreTargets(raw string) ([]string, error) {
 		case storeTargetTapTap:
 			add(storeTargetTapTap)
 		default:
-			return nil, fmt.Errorf("publish: unknown -store %q; use appstore, play, microsoft, appgallery, xiaomi, oppo, vivo, taptap, all or steam", part)
+			return nil, usageError(fmt.Errorf("publish: unknown -store %q; use appstore, play, microsoft, appgallery, xiaomi, oppo, vivo, taptap, all or steam", part))
 		}
 	}
 	if len(out) == 0 {
-		return nil, errors.New("publish: -store must name appstore, play, microsoft, appgallery, xiaomi, oppo, vivo, taptap, all or steam")
+		return nil, usageError(errors.New("publish: -store must name appstore, play, microsoft, appgallery, xiaomi, oppo, vivo, taptap, all or steam"))
 	}
 	return out, nil
 }
@@ -593,14 +663,14 @@ func loadStoreListings(dir string, p *project) (*storeListings, error) {
 	manifestPath := filepath.Join(absDir, "listing.yaml")
 	data, err := os.ReadFile(manifestPath)
 	if err != nil {
-		return nil, fmt.Errorf("store listings: %w", err)
+		return nil, validationError(fmt.Errorf("store listings: %w", err))
 	}
 	var manifest storeManifest
 	if err := decodeStrictYAML(data, &manifest); err != nil {
-		return nil, fmt.Errorf("%s: %w", rel(manifestPath), err)
+		return nil, validationError(fmt.Errorf("%s: %w", rel(manifestPath), err))
 	}
 	if manifest.Version != storeListingSchemaVersion {
-		return nil, fmt.Errorf("%s: version must be %d (got %d)", rel(manifestPath), storeListingSchemaVersion, manifest.Version)
+		return nil, validationError(fmt.Errorf("%s: version must be %d (got %d)", rel(manifestPath), storeListingSchemaVersion, manifest.Version))
 	}
 	manifestDataSafety, err := resolveSafeListingFile(absDir, manifest.GooglePlay.DataSafety, "google_play.data_safety")
 	if err != nil {
@@ -646,28 +716,28 @@ func loadStoreListings(dir string, p *project) (*storeListings, error) {
 				if manifestDataSafety != "" && strings.HasPrefix(manifestDataSafety, localeDir+string(filepath.Separator)) {
 					continue
 				}
-				return nil, fmt.Errorf("%s: missing listing.yaml in locale directory %q", rel(localeDir), locale)
+				return nil, validationError(fmt.Errorf("%s: missing listing.yaml in locale directory %q", rel(localeDir), locale))
 			}
-			return nil, fmt.Errorf("%s: %w", rel(localeYAMLPath), err)
+			return nil, validationError(fmt.Errorf("%s: %w", rel(localeYAMLPath), err))
 		}
 		var lf localeListingFile
 		if err := decodeStrictYAML(raw, &lf); err != nil {
-			return nil, fmt.Errorf("%s: %w", rel(localeYAMLPath), err)
+			return nil, validationError(fmt.Errorf("%s: %w", rel(localeYAMLPath), err))
 		}
 		if lf.Version != storeListingSchemaVersion {
-			return nil, fmt.Errorf("%s: version must be %d (got %d)", rel(localeYAMLPath), storeListingSchemaVersion, lf.Version)
+			return nil, validationError(fmt.Errorf("%s: version must be %d (got %d)", rel(localeYAMLPath), storeListingSchemaVersion, lf.Version))
 		}
 		desc, err := loadMarkdownOrYAML(localeDir, "description.md", "description", lf.Description)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", locale, err)
+			return nil, validationError(fmt.Errorf("%s: %w", locale, err))
 		}
 		notes, err := loadMarkdownOrYAML(localeDir, "release_notes.md", "release_notes", lf.ReleaseNotes)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", locale, err)
+			return nil, validationError(fmt.Errorf("%s: %w", locale, err))
 		}
 		promo, err := loadMarkdownOrYAML(localeDir, "promotional_text.md", "promotional_text", lf.PromotionalText)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", locale, err)
+			return nil, validationError(fmt.Errorf("%s: %w", locale, err))
 		}
 
 		ascLocale := strings.TrimSpace(firstNonEmpty(lf.AppStore.Locale, mapToAppStoreLocale(locale)))
@@ -693,23 +763,23 @@ func loadStoreListings(dir string, p *project) (*storeListings, error) {
 
 		ascScreenshots, err := resolveMediaMap(absDir, localeDir, lf.AppStore.Screenshots)
 		if err != nil {
-			return nil, fmt.Errorf("%s/listing.yaml: app_store.screenshots: %w", locale, err)
+			return nil, validationError(fmt.Errorf("%s/listing.yaml: app_store.screenshots: %w", locale, err))
 		}
 		ascPreviews, err := resolveMediaMap(absDir, localeDir, lf.AppStore.Previews)
 		if err != nil {
-			return nil, fmt.Errorf("%s/listing.yaml: app_store.previews: %w", locale, err)
+			return nil, validationError(fmt.Errorf("%s/listing.yaml: app_store.previews: %w", locale, err))
 		}
 		playScreenshots, err := resolveMediaMap(absDir, localeDir, lf.GooglePlay.Screenshots)
 		if err != nil {
-			return nil, fmt.Errorf("%s/listing.yaml: google_play.screenshots: %w", locale, err)
+			return nil, validationError(fmt.Errorf("%s/listing.yaml: google_play.screenshots: %w", locale, err))
 		}
 		featureGraphic, err := resolveOptionalMediaPath(absDir, localeDir, lf.GooglePlay.FeatureGraphic)
 		if err != nil {
-			return nil, fmt.Errorf("%s/listing.yaml: google_play.feature_graphic: %w", locale, err)
+			return nil, validationError(fmt.Errorf("%s/listing.yaml: google_play.feature_graphic: %w", locale, err))
 		}
 		playIcon, err := resolveOptionalMediaPath(absDir, localeDir, lf.GooglePlay.Icon)
 		if err != nil {
-			return nil, fmt.Errorf("%s/listing.yaml: google_play.icon: %w", locale, err)
+			return nil, validationError(fmt.Errorf("%s/listing.yaml: google_play.icon: %w", locale, err))
 		}
 		msScreenshots, err := resolveMediaMap(absDir, localeDir, lf.MicrosoftStore.Screenshots)
 		if err != nil {
@@ -999,7 +1069,7 @@ func (l *storeListings) validate(targets []string) error {
 	}
 
 	if len(errs) > 0 {
-		return fmt.Errorf("store listings validation failed:\n  %s", strings.Join(errs, "\n  "))
+		return validationError(fmt.Errorf("store listings validation failed:\n  %s", strings.Join(errs, "\n  ")), errs...)
 	}
 	return nil
 }

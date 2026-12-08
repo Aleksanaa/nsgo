@@ -127,7 +127,7 @@ nsgo publish -store appstore,play                 # validate and upload to App S
 
 Validation runs before reading credentials or sending HTTP requests. Canonical locale directories like `zh-Hans` map to `zh-Hans` on App Store Connect and `zh-CN` on Google Play unless overridden.
 
-To update only store metadata and target Play release notes on a track with multiple releases, add `-track TRACK -version-code N` to `nsgo publish -store play`.
+To update only store metadata and target Play release notes on a track with multiple releases, add `-track TRACK -version-code N` to `nsgo publish -store play`. Store publish commands (`-target android`, `ios|macos`, and `-store`) take `-json` to write one versioned JSON result (`schema_version: 1`) to stdout while keeping progress on stderr, and exit `0` success, `1` general, `2` usage, `3` auth, `4` store API, `5` network, `6` validation, `7` threshold breach ([App stores](https://nsgo.dev/docs/building/stores.md#ci-json-output-and-exit-codes)).
 
 Sync Game Center and Google Play Games achievements, leaderboards and optional Game Center leaderboard sets from one `store/games.yaml` (`version: 1`) with `nsgo publish games [-store appstore|play|all] [-file FILE] [-dry-run] [-game-id ID] [-app-id ID] [dir | file]`. Validation runs before credentials or HTTP requests; App Store stages unreleased items for review by default (`app_store.stage_releases: false` to skip), and Play Games uses the existing `androidpublisher` credentials with `google_play.game_id` (`-game-id` / `NSGO_PLAY_GAME_ID`), noting that Play Games icons are still uploaded in Play Console ([Game Center and Play Games](https://nsgo.dev/docs/building/stores.md#game-center-and-play-games)).
 

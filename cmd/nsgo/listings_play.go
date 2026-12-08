@@ -236,9 +236,9 @@ func formatGooglePlayMissingCredentialsError(adcErr error) error {
 	options := fmt.Sprintf("set %s to a service account JSON key or file path, or configure Application Default Credentials (for example, `gcloud auth application-default login --impersonate-service-account=<service-account>`, %s, or Workload Identity Federation)", googlePlayServiceAccountEnvVar, googleAppCredentialsEnvVar)
 	msg := sanitizeGoogleCredentialsError(adcErr)
 	if msg == "" || (os.Getenv(googleAppCredentialsEnvVar) == "" && strings.Contains(msg, "could not find default credentials")) {
-		return fmt.Errorf("Google Play credentials missing: %s", options)
+		return authError(storeTargetPlay, fmt.Errorf("Google Play credentials missing: %s", options))
 	}
-	return fmt.Errorf("Google Play credentials: %s (%s)", msg, options)
+	return authError(storeTargetPlay, fmt.Errorf("Google Play credentials: %s (%s)", msg, options))
 }
 
 func sanitizeGoogleCredentialsError(err error) string {
@@ -274,22 +274,22 @@ func newGooglePlayClientFromServiceAccount(jsonOrPath, baseURL string, httpClien
 			if pathErr, ok := errors.AsType[*os.PathError](err); ok {
 				err = pathErr.Err
 			}
-			return nil, fmt.Errorf("Google Play service account: read %s: %w", googlePlayServiceAccountEnvVar, err)
+			return nil, authError(storeTargetPlay, fmt.Errorf("Google Play service account: read %s: %w", googlePlayServiceAccountEnvVar, err))
 		}
 	}
 	var sa googleServiceAccount
 	if err := json.Unmarshal(data, &sa); err != nil {
-		return nil, fmt.Errorf("Google Play service account: %w", err)
+		return nil, authError(storeTargetPlay, fmt.Errorf("Google Play service account: %w", err))
 	}
 	if sa.ClientEmail == "" || sa.PrivateKey == "" {
-		return nil, errors.New("Google Play service account JSON requires client_email and private_key")
+		return nil, authError(storeTargetPlay, errors.New("Google Play service account JSON requires client_email and private_key"))
 	}
 	if sa.TokenURI == "" {
 		sa.TokenURI = defaultGooglePlayTokenURL
 	}
 	privKey, err := parseRSAPrivateKey(sa.PrivateKey)
 	if err != nil {
-		return nil, fmt.Errorf("Google Play service account private_key: %w", err)
+		return nil, authError(storeTargetPlay, fmt.Errorf("Google Play service account private_key: %w", err))
 	}
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 60 * time.Second}
@@ -369,10 +369,21 @@ func signGoogleServiceAccountJWT(email, tokenURI string, key *rsa.PrivateKey, no
 	return signingInput + "." + enc.EncodeToString(sig), nil
 }
 
+// oauthTokenError is a non-2xx response from Google's OAuth2 token endpoint.
+type oauthTokenError struct {
+	StatusCode int
+	Code       string
+	Body       string
+}
+
+func (e *oauthTokenError) Error() string {
+	return fmt.Sprintf("Google OAuth2 token exchange failed (HTTP %d): %s", e.StatusCode, e.Body)
+}
+
 func fetchGooglePlayAccessToken(ctx context.Context, client *http.Client, email, tokenURI string, key *rsa.PrivateKey, now time.Time) (string, int, error) {
 	assertion, err := signGoogleServiceAccountJWT(email, tokenURI, key, now)
 	if err != nil {
-		return "", 0, err
+		return "", 0, authError(storeTargetPlay, err)
 	}
 	form := url.Values{
 		"grant_type": {"urn:ietf:params:oauth:grant-type:jwt-bearer"},
@@ -385,15 +396,30 @@ func fetchGooglePlayAccessToken(ctx context.Context, client *http.Client, email,
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", 0, fmt.Errorf("Google OAuth2 token exchange: %w", err)
+		wrapped := fmt.Errorf("Google OAuth2 token exchange: %w", err)
+		if errors.Is(err, context.Canceled) {
+			return "", 0, wrapped
+		}
+		return "", 0, networkError(storeTargetPlay, wrapped)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return "", 0, err
+		if errors.Is(err, context.Canceled) {
+			return "", 0, err
+		}
+		return "", 0, networkError(storeTargetPlay, err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", 0, fmt.Errorf("Google OAuth2 token exchange failed (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+		var payload struct {
+			Error string `json:"error"`
+		}
+		_ = json.Unmarshal(raw, &payload)
+		return "", 0, &oauthTokenError{
+			StatusCode: resp.StatusCode,
+			Code:       strings.TrimSpace(payload.Error),
+			Body:       strings.TrimSpace(string(raw)),
+		}
 	}
 	var tokenResp struct {
 		AccessToken string `json:"access_token"`
@@ -403,7 +429,7 @@ func fetchGooglePlayAccessToken(ctx context.Context, client *http.Client, email,
 		return "", 0, err
 	}
 	if tokenResp.AccessToken == "" {
-		return "", 0, errors.New("Google OAuth2 token exchange returned empty access_token")
+		return "", 0, authError(storeTargetPlay, errors.New("Google OAuth2 token exchange returned empty access_token"))
 	}
 	return tokenResp.AccessToken, tokenResp.ExpiresIn, nil
 }
@@ -435,10 +461,28 @@ func (c *googlePlayClient) authorizationHeader(ctx context.Context) (string, err
 	}
 	token, err := c.tokenFunc(ctx)
 	if err != nil {
+		var wrapped error
 		if id := c.credential.identity(); id != "" {
-			return "", fmt.Errorf("Google Play auth (%s): %w", id, err)
+			wrapped = fmt.Errorf("Google Play auth (%s): %w", id, err)
+		} else {
+			wrapped = fmt.Errorf("Google Play auth: %w", err)
 		}
-		return "", fmt.Errorf("Google Play auth: %w", err)
+		if errors.Is(err, context.Canceled) {
+			return "", wrapped
+		}
+		if _, ok := errors.AsType[*oauthTokenError](err); ok {
+			return "", wrapped
+		}
+		if _, ok := errors.AsType[*oauth2.RetrieveError](err); ok {
+			return "", wrapped
+		}
+		if _, ok := errors.AsType[*publishError](err); ok {
+			return "", wrapped
+		}
+		if isNetworkError(err) {
+			return "", networkError(storeTargetPlay, wrapped)
+		}
+		return "", authError(storeTargetPlay, wrapped)
 	}
 	return "Bearer " + token, nil
 }
@@ -475,12 +519,20 @@ func (c *googlePlayClient) doJSON(ctx context.Context, method, path string, reqB
 	}
 	resp, err := c.client().Do(req)
 	if err != nil {
-		return fmt.Errorf("Google Play %s %s: %w", method, path, err)
+		wrapped := fmt.Errorf("Google Play %s %s: %w", method, path, err)
+		if errors.Is(err, context.Canceled) {
+			return wrapped
+		}
+		return networkError(storeTargetPlay, wrapped)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return fmt.Errorf("Google Play %s %s: %w", method, path, err)
+		wrapped := fmt.Errorf("Google Play %s %s: %w", method, path, err)
+		if errors.Is(err, context.Canceled) {
+			return wrapped
+		}
+		return networkError(storeTargetPlay, wrapped)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return c.parseError(method, path, resp.StatusCode, raw)
@@ -513,12 +565,19 @@ func (c *googlePlayClient) uploadImage(ctx context.Context, packageName, editID,
 	}
 	resp, err := c.client().Do(req)
 	if err != nil {
-		return fmt.Errorf("Google Play upload %s: %w", filepath.Base(filePath), err)
+		wrapped := fmt.Errorf("Google Play upload %s: %w", filepath.Base(filePath), err)
+		if errors.Is(err, context.Canceled) {
+			return wrapped
+		}
+		return networkError(storeTargetPlay, wrapped)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return err
+		if errors.Is(err, context.Canceled) {
+			return err
+		}
+		return networkError(storeTargetPlay, err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return c.parseError(http.MethodPost, path, resp.StatusCode, raw)
@@ -594,12 +653,19 @@ func (c *googlePlayClient) uploadBundle(ctx context.Context, packageName, editID
 	}
 	resp, err := c.client().Do(req)
 	if err != nil {
-		return 0, fmt.Errorf("Google Play upload App Bundle: %w", err)
+		wrapped := fmt.Errorf("Google Play upload App Bundle: %w", err)
+		if errors.Is(err, context.Canceled) {
+			return 0, wrapped
+		}
+		return 0, networkError(storeTargetPlay, wrapped)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return 0, err
+		if errors.Is(err, context.Canceled) {
+			return 0, err
+		}
+		return 0, networkError(storeTargetPlay, err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return 0, c.parseError(http.MethodPost, path, resp.StatusCode, raw)
@@ -624,11 +690,16 @@ func imageMIMEType(path string) string {
 
 // uploadGooglePlayListings creates an edit, uploads all localized listings,
 // screenshots, graphics and optional track release notes, validates, and commits.
-func uploadGooglePlayListings(ctx context.Context, listings *storeListings, client *googlePlayClient, o playListingReleaseOptions) (err error) {
+func uploadGooglePlayListings(ctx context.Context, listings *storeListings, client *googlePlayClient, o playListingReleaseOptions) error {
+	_, err := uploadGooglePlayListingsResult(ctx, listings, client, o)
+	return err
+}
+
+func uploadGooglePlayListingsResult(ctx context.Context, listings *storeListings, client *googlePlayClient, o playListingReleaseOptions) (res googlePlayListingsResult, err error) {
 	if client == nil {
 		client, err = newGooglePlayClientFromEnv(ctx)
 		if err != nil {
-			return err
+			return googlePlayListingsResult{}, err
 		}
 	}
 	if cred := client.credentialSummary(); cred != "" {
@@ -637,21 +708,24 @@ func uploadGooglePlayListings(ctx context.Context, listings *storeListings, clie
 	pkg := listings.Manifest.GooglePlay.PackageName
 	editID, editBase, err := client.openEdit(ctx, pkg)
 	if err != nil {
-		return err
+		return googlePlayListingsResult{}, err
 	}
 	defer client.discardFailedEdit(ctx, editBase, &err)
 
 	var notesTrack *playTrack
+	var noteVersionCodes []string
 	if track := strings.TrimSpace(listings.Manifest.GooglePlay.Track); track != "" {
 		if notes := listings.playReleaseNotes(); len(notes) != 0 {
 			current, err := readGooglePlayTrack(ctx, client, editBase, track)
 			if err != nil {
-				return err
+				return googlePlayListingsResult{}, err
 			}
-			if err := current.setReleaseNotes(o.versionCode, notes); err != nil {
-				return err
+			codes, err := current.setReleaseNotes(o.versionCode, notes)
+			if err != nil {
+				return googlePlayListingsResult{}, err
 			}
 			notesTrack = &current
+			noteVersionCodes = codes
 		}
 	}
 
@@ -685,13 +759,15 @@ func uploadGooglePlayListings(ctx context.Context, listings *storeListings, clie
 	}
 	if len(details) > 0 {
 		if err := client.doJSON(ctx, http.MethodPatch, editBase+"/details", details, nil); err != nil {
-			return err
+			return googlePlayListingsResult{}, err
 		}
 	}
 
 	// Update localized store listings and upload images.
+	locales := make([]string, 0, len(listings.Locales))
 	for _, loc := range listings.Locales {
 		g := loc.GooglePlay
+		locales = append(locales, g.Locale)
 		langEsc := url.PathEscape(g.Locale)
 		body := map[string]any{
 			"language":         g.Locale,
@@ -703,7 +779,7 @@ func uploadGooglePlayListings(ctx context.Context, listings *storeListings, clie
 			body["video"] = g.VideoURL
 		}
 		if err := client.doJSON(ctx, http.MethodPut, editBase+"/listings/"+langEsc, body, nil); err != nil {
-			return err
+			return googlePlayListingsResult{}, err
 		}
 
 		for _, imgType := range sortedMapKeys(g.Screenshots) {
@@ -713,43 +789,56 @@ func uploadGooglePlayListings(ctx context.Context, listings *storeListings, clie
 			}
 			imgTypeEsc := url.PathEscape(imgType)
 			if err := client.doJSON(ctx, http.MethodDelete, fmt.Sprintf("%s/listings/%s/%s", editBase, langEsc, imgTypeEsc), nil, nil); err != nil {
-				return err
+				return googlePlayListingsResult{}, err
 			}
 			for _, f := range files {
 				if err := client.uploadImage(ctx, pkg, editID, g.Locale, imgType, f); err != nil {
-					return err
+					return googlePlayListingsResult{}, err
 				}
 			}
 		}
 		if g.FeatureGraphic != "" {
 			if err := client.doJSON(ctx, http.MethodDelete, fmt.Sprintf("%s/listings/%s/featureGraphic", editBase, langEsc), nil, nil); err != nil {
-				return err
+				return googlePlayListingsResult{}, err
 			}
 			if err := client.uploadImage(ctx, pkg, editID, g.Locale, "featureGraphic", g.FeatureGraphic); err != nil {
-				return err
+				return googlePlayListingsResult{}, err
 			}
 		}
 		if g.Icon != "" {
 			if err := client.doJSON(ctx, http.MethodDelete, fmt.Sprintf("%s/listings/%s/icon", editBase, langEsc), nil, nil); err != nil {
-				return err
+				return googlePlayListingsResult{}, err
 			}
 			if err := client.uploadImage(ctx, pkg, editID, g.Locale, "icon", g.Icon); err != nil {
-				return err
+				return googlePlayListingsResult{}, err
 			}
 		}
 	}
 
+	var trackID string
 	if notesTrack != nil {
 		if err := client.writeTrack(ctx, editBase, *notesTrack); err != nil {
-			return err
+			return googlePlayListingsResult{}, err
 		}
+		trackID = notesTrack.ID
 	}
 
 	// Validate and commit the edit.
 	if err := client.doJSON(ctx, http.MethodPost, editBase+":validate", nil, nil); err != nil {
-		return err
+		return googlePlayListingsResult{}, err
 	}
-	return client.commitEdit(ctx, editBase, o.changesNotSentForReview)
+	if err := client.commitEdit(ctx, editBase, o.changesNotSentForReview); err != nil {
+		return googlePlayListingsResult{}, err
+	}
+	return googlePlayListingsResult{
+		Package:                 pkg,
+		EditID:                  editID,
+		Committed:               true,
+		Track:                   trackID,
+		VersionCodes:            noteVersionCodes,
+		ChangesNotSentForReview: o.changesNotSentForReview,
+		Locales:                 locales,
+	}, nil
 }
 
 type playListingReleaseOptions struct {
@@ -768,32 +857,33 @@ func (l *storeListings) playReleaseNotes() []playReleaseNote {
 	return notes
 }
 
-func (track *playTrack) setReleaseNotes(versionCode string, notes []playReleaseNote) error {
+func (track *playTrack) setReleaseNotes(versionCode string, notes []playReleaseNote) ([]string, error) {
 	if versionCode == "" {
 		switch len(track.Releases) {
 		case 0:
 			// Keep a notes-only release a draft; this does not assign a bundle.
 			track.Releases = []playRelease{{Status: "draft", ReleaseNotes: notes}}
+			return nil, nil
 		case 1:
 			track.Releases[0].ReleaseNotes = notes
+			return slices.Clone(track.Releases[0].VersionCodes), nil
 		default:
-			return fmt.Errorf("Google Play track %q has multiple releases; use -version-code to select the release for the notes", track.ID)
+			return nil, validationError(fmt.Errorf("Google Play track %q has multiple releases; use -version-code to select the release for the notes", track.ID))
 		}
-		return nil
 	}
 	var release *playRelease
 	for i := range track.Releases {
 		r := &track.Releases[i]
 		if slices.Contains(r.VersionCodes, versionCode) {
 			if release != nil {
-				return fmt.Errorf("Google Play track %q has multiple releases with version code %s", track.ID, versionCode)
+				return nil, validationError(fmt.Errorf("Google Play track %q has multiple releases with version code %s", track.ID, versionCode))
 			}
 			release = r
 		}
 	}
 	if release == nil {
-		return fmt.Errorf("Google Play track %q has no release with version code %s", track.ID, versionCode)
+		return nil, validationError(fmt.Errorf("Google Play track %q has no release with version code %s", track.ID, versionCode))
 	}
 	release.ReleaseNotes = notes
-	return nil
+	return slices.Clone(release.VersionCodes), nil
 }

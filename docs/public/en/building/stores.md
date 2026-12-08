@@ -301,6 +301,30 @@ Good to know:
 - Scroll edge effects and some backdrop blurs use private Core Animation APIs, as Apple's own controls do; App Review could object.
 - `apple.multiple_scenes: true` lets iPad users open several windows of the app.
 
+## CI JSON output and exit codes
+
+Store publishing commands (`nsgo publish -target android`, `nsgo publish ios|macos`, and `nsgo publish -store`) accept `-json` and share documented exit codes:
+
+```sh
+nsgo publish -target android -track internal -json
+nsgo publish ios -json path/to/Hello.ipa
+nsgo publish -store all -dry-run -json
+```
+
+- With `-json`, standard output receives one versioned JSON object (`schema_version: 1`) containing `ok`, `command`, `action`, `warnings`, the store identifiers returned (`google_play.package`, `version_code`, `track`, `edit_id`, `committed`; `app_store.app_id`, `build_id`, `processing_state`; `listings.app_store.version_id`, `listings.google_play.edit_id`, or `planned` entries under `-dry-run`), and `error` on failure. Progress and diagnostics stay on standard error.
+- Without `-json`, standard output stays empty and human output on standard error is unchanged.
+
+| Exit code | Error code | Meaning |
+| --- | --- | --- |
+| `0` | — | Command succeeded |
+| `1` | `GENERAL_ERROR` | Other or unexpected error |
+| `2` | `USAGE_ERROR` | Invalid flags, missing required option, or extra arguments |
+| `3` | `AUTH_ERROR` | Missing or invalid credentials, or store refused authentication (`401`/`403`) |
+| `4` | `API_ERROR` | Store API returned an error (`error.http_status` and `error.reason` in JSON) |
+| `5` | `NETWORK_ERROR` | Transport, DNS, connection, or timeout failure |
+| `6` | `VALIDATION_ERROR` | Local or preflight validation failed before upload (for example an over-long listing field or duplicate build) |
+| `7` | `THRESHOLD_BREACHED` | Release gate or metric threshold breached |
+
 ## Store asset packs
 
 Large assets can download separately from the base app, on Android and iOS:

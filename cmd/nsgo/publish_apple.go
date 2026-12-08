@@ -23,29 +23,31 @@ type appleUpload struct {
 }
 
 func publishApple(ctx context.Context, target string, args []string) error {
-	flags := flag.NewFlagSet("publish "+target, flag.ExitOnError)
+	_, _, _, err := publishAppleResult(ctx, target, args)
+	return err
+}
+
+func publishAppleResult(ctx context.Context, target string, args []string) (out *publishOutput, jsonOutput bool, help bool, err error) {
+	flags := flag.NewFlagSet("publish "+target, flag.ContinueOnError)
+	flags.BoolVar(&jsonOutput, "json", false, "write a machine-readable JSON result object to stdout; progress stays on stderr")
 	ext := ".ipa"
 	if target == "macos" {
 		ext = ".pkg"
 	}
-	if err := parseCommand(flags, args, 1); err != nil {
-		return err
+	help, err = parseStoreFlagSet(flags, args, 1)
+	if help || err != nil {
+		return nil, jsonOutput, help, err
 	}
 	if file := flags.Arg(0); !strings.EqualFold(filepath.Ext(file), ext) {
-		return fmt.Errorf("%s: give the signed %s file from a store build", flags.Name(), ext)
+		return nil, jsonOutput, false, usageError(fmt.Errorf("%s: give the signed %s file from a store build", flags.Name(), ext))
 	}
 	if runtime.GOOS != "darwin" {
-		return fmt.Errorf("%s runs on macOS with Xcode", flags.Name())
+		return nil, jsonOutput, false, fmt.Errorf("%s runs on macOS with Xcode", flags.Name())
 	}
 	file, err := filepath.Abs(flags.Arg(0))
 	if err != nil {
-		return err
+		return nil, jsonOutput, false, err
 	}
-	uploader, err := newAppleUploader()
-	if err != nil {
-		return err
-	}
-	defer uploader.close()
 	var build appleUpload
 	if target == "ios" {
 		build, err = readAppleIPA(ctx, file)
@@ -53,9 +55,25 @@ func publishApple(ctx context.Context, target string, args []string) error {
 		build, err = readApplePkg(ctx, file)
 	}
 	if err != nil {
-		return fmt.Errorf("%s: %w", rel(file), err)
+		return nil, jsonOutput, false, validationError(fmt.Errorf("%s: %w", rel(file), err))
 	}
-	return uploader.publish(ctx, file, build)
+	uploader, err := newAppleUploader()
+	if err != nil {
+		return nil, jsonOutput, false, err
+	}
+	defer uploader.close()
+	res, warnings, err := uploader.publishResult(ctx, file, build)
+	if err != nil {
+		return nil, jsonOutput, false, err
+	}
+	return &publishOutput{
+		SchemaVersion: publishJSONSchemaVersion,
+		OK:            true,
+		Command:       "publish " + target,
+		Action:        "upload",
+		AppStore:      &res,
+		Warnings:      warnings,
+	}, jsonOutput, false, nil
 }
 
 func readAppleIPA(ctx context.Context, file string) (appleUpload, error) {

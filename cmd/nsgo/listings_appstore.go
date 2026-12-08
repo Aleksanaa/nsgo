@@ -43,7 +43,7 @@ func newAppStoreClientFromEnv() (*appStoreClient, error) {
 	}
 	privKey, err := loadECDSAPrivateKey(key)
 	if err != nil {
-		return nil, fmt.Errorf("app store connect key: %w", err)
+		return nil, authError(storeTargetAppStore, fmt.Errorf("app store connect key: %w", err))
 	}
 	return &appStoreClient{
 		baseURL:    defaultAppStoreConnectBaseURL,
@@ -59,7 +59,7 @@ func appStoreCredentialsFromEnv() (key, keyID, issuer string, err error) {
 		keyID = strings.TrimSpace(os.Getenv(appStoreKeyEnv[1]))
 		issuer = strings.TrimSpace(os.Getenv(appStoreKeyEnv[2]))
 		if keyID == "" || issuer == "" {
-			return "", "", "", fmt.Errorf("%s requires %s and %s", appStoreKeyEnv[0], appStoreKeyEnv[1], appStoreKeyEnv[2])
+			return "", "", "", authError(storeTargetAppStore, fmt.Errorf("%s requires %s and %s", appStoreKeyEnv[0], appStoreKeyEnv[1], appStoreKeyEnv[2]))
 		}
 		return v, keyID, issuer, nil
 	}
@@ -67,13 +67,13 @@ func appStoreCredentialsFromEnv() (key, keyID, issuer string, err error) {
 		keyID = strings.TrimSpace(os.Getenv(notaryKeyEnv[1]))
 		issuer = strings.TrimSpace(os.Getenv(notaryKeyEnv[2]))
 		if keyID == "" || issuer == "" {
-			return "", "", "", fmt.Errorf("%s requires %s and %s", notaryKeyEnv[0], notaryKeyEnv[1], notaryKeyEnv[2])
+			return "", "", "", authError(storeTargetAppStore, fmt.Errorf("%s requires %s and %s", notaryKeyEnv[0], notaryKeyEnv[1], notaryKeyEnv[2]))
 		}
 		return v, keyID, issuer, nil
 	}
-	return "", "", "", fmt.Errorf("App Store Connect credentials missing: set %s, %s and %s (or %s, %s and %s)",
+	return "", "", "", authError(storeTargetAppStore, fmt.Errorf("App Store Connect credentials missing: set %s, %s and %s (or %s, %s and %s)",
 		appStoreKeyEnv[0], appStoreKeyEnv[1], appStoreKeyEnv[2],
-		notaryKeyEnv[0], notaryKeyEnv[1], notaryKeyEnv[2])
+		notaryKeyEnv[0], notaryKeyEnv[1], notaryKeyEnv[2]))
 }
 
 func loadECDSAPrivateKey(keyOrPath string) (*ecdsa.PrivateKey, error) {
@@ -84,6 +84,11 @@ func loadECDSAPrivateKey(keyOrPath string) (*ecdsa.PrivateKey, error) {
 		var err error
 		pemBytes, err = os.ReadFile(keyOrPath)
 		if err != nil {
+			if looksLikeCredentialSecret(keyOrPath) {
+				if pathErr, ok := errors.AsType[*os.PathError](err); ok {
+					err = pathErr.Err
+				}
+			}
 			return nil, err
 		}
 	}
@@ -177,18 +182,30 @@ func (c *appStoreClient) doJSON(ctx context.Context, method, path string, reqBod
 	if c.tokenFunc != nil {
 		token, err := c.tokenFunc(ctx)
 		if err != nil {
-			return fmt.Errorf("App Store Connect auth: %w", err)
+			wrapped := fmt.Errorf("App Store Connect auth: %w", err)
+			if isNetworkError(err) {
+				return networkError(storeTargetAppStore, wrapped)
+			}
+			return authError(storeTargetAppStore, wrapped)
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	resp, err := c.client().Do(req)
 	if err != nil {
-		return fmt.Errorf("App Store Connect %s %s: %w", method, path, err)
+		wrapped := fmt.Errorf("App Store Connect %s %s: %w", method, path, err)
+		if errors.Is(err, context.Canceled) {
+			return wrapped
+		}
+		return networkError(storeTargetAppStore, wrapped)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return fmt.Errorf("App Store Connect %s %s: %w", method, path, err)
+		wrapped := fmt.Errorf("App Store Connect %s %s: %w", method, path, err)
+		if errors.Is(err, context.Canceled) {
+			return wrapped
+		}
+		return networkError(storeTargetAppStore, wrapped)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return parseAppStoreError(method, path, resp.StatusCode, raw)
@@ -201,17 +218,36 @@ func (c *appStoreClient) doJSON(ctx context.Context, method, path string, reqBod
 	return nil
 }
 
+// appStoreError is a non-2xx App Store Connect API response.
 type appStoreError struct {
-	StatusCode int
-	Message    string
+	Method, Path string
+	StatusCode   int
+	Code         string
+	Title        string
+	Detail       string
+	Parts        []string
+	Body         string
 }
 
-func (e *appStoreError) Error() string { return e.Message }
-
+func (e *appStoreError) Error() string {
+	what := fmt.Sprintf("App Store Connect %s %s (HTTP %d)", e.Method, e.Path, e.StatusCode)
+	if e.StatusCode == http.StatusUnauthorized || e.StatusCode == http.StatusForbidden {
+		what = fmt.Sprintf("App Store Connect refused the API key for %s %s (HTTP %d), check the key ID, issuer and the key's access to the app", e.Method, e.Path, e.StatusCode)
+	}
+	if len(e.Parts) > 0 {
+		return fmt.Sprintf("%s: %s", what, strings.Join(e.Parts, "; "))
+	}
+	if e.Body != "" {
+		return fmt.Sprintf("%s: %s", what, e.Body)
+	}
+	return what
+}
 func parseAppStoreError(method, path string, status int, raw []byte) error {
-	what := fmt.Sprintf("App Store Connect %s %s (HTTP %d)", method, path, status)
-	if status == http.StatusUnauthorized || status == http.StatusForbidden {
-		what = fmt.Sprintf("App Store Connect refused the API key for %s %s (HTTP %d), check the key ID, issuer and the key's access to the app", method, path, status)
+	e := &appStoreError{
+		Method:     method,
+		Path:       path,
+		StatusCode: status,
+		Body:       strings.TrimSpace(string(raw)),
 	}
 	var payload struct {
 		Errors []struct {
@@ -222,22 +258,20 @@ func parseAppStoreError(method, path string, status int, raw []byte) error {
 		} `json:"errors"`
 	}
 	if err := json.Unmarshal(raw, &payload); err == nil && len(payload.Errors) > 0 {
+		e.Code = payload.Errors[0].Code
+		e.Title = payload.Errors[0].Title
+		e.Detail = payload.Errors[0].Detail
 		parts := make([]string, 0, len(payload.Errors))
-		for _, e := range payload.Errors {
-			msg := strings.TrimSpace(strings.Join([]string{e.Code, e.Title, e.Detail}, ": "))
+		for _, item := range payload.Errors {
+			msg := strings.TrimSpace(strings.Join([]string{item.Code, item.Title, item.Detail}, ": "))
 			msg = strings.Trim(msg, ": ")
 			if msg != "" {
 				parts = append(parts, msg)
 			}
 		}
-		if len(parts) > 0 {
-			return &appStoreError{StatusCode: status, Message: fmt.Sprintf("%s: %s", what, strings.Join(parts, "; "))}
-		}
+		e.Parts = parts
 	}
-	if body := strings.TrimSpace(string(raw)); body != "" {
-		return &appStoreError{StatusCode: status, Message: fmt.Sprintf("%s: %s", what, body)}
-	}
-	return &appStoreError{StatusCode: status, Message: what}
+	return e
 }
 
 type ascResource struct {
@@ -268,16 +302,21 @@ type ascUploadOperation struct {
 // uploadAppStoreListings uploads all localized metadata, screenshots and previews
 // to App Store Connect API v1.
 func uploadAppStoreListings(ctx context.Context, listings *storeListings, client *appStoreClient) error {
+	_, err := uploadAppStoreListingsResult(ctx, listings, client)
+	return err
+}
+
+func uploadAppStoreListingsResult(ctx context.Context, listings *storeListings, client *appStoreClient) (appStoreListingsResult, error) {
 	if client == nil {
 		var err error
 		client, err = newAppStoreClientFromEnv()
 		if err != nil {
-			return err
+			return appStoreListingsResult{}, err
 		}
 	}
 	platform, ok := normalizeAppStorePlatform(listings.Manifest.AppStore.Platform)
 	if !ok {
-		return fmt.Errorf("unsupported App Store platform %q", listings.Manifest.AppStore.Platform)
+		return appStoreListingsResult{}, validationError(fmt.Errorf("unsupported App Store platform %q", listings.Manifest.AppStore.Platform))
 	}
 
 	appID := strings.TrimSpace(listings.Manifest.AppStore.AppID)
@@ -285,10 +324,10 @@ func uploadAppStoreListings(ctx context.Context, listings *storeListings, client
 		var apps ascListResponse
 		q := "/v1/apps?filter[bundleId]=" + url.QueryEscape(listings.Manifest.AppStore.BundleID)
 		if err := client.doJSON(ctx, http.MethodGet, q, nil, &apps); err != nil {
-			return err
+			return appStoreListingsResult{}, err
 		}
 		if len(apps.Data) == 0 {
-			return fmt.Errorf("App Store Connect: no app found for bundle ID %q", listings.Manifest.AppStore.BundleID)
+			return appStoreListingsResult{}, apiError(storeTargetAppStore, 0, "APP_NOT_FOUND", fmt.Errorf("App Store Connect: no app found for bundle ID %q", listings.Manifest.AppStore.BundleID))
 		}
 		appID = apps.Data[0].ID
 	}
@@ -296,14 +335,14 @@ func uploadAppStoreListings(ctx context.Context, listings *storeListings, client
 	// 1. Update appInfo categories (when configured) and appInfoLocalizations (name, subtitle, privacyPolicyUrl).
 	appInfoID, err := client.resolveAppInfoID(ctx, appID)
 	if err != nil {
-		return err
+		return appStoreListingsResult{}, err
 	}
 	if err := client.updateAppInfoCategories(ctx, appInfoID, listings.Manifest.AppStore.PrimaryCategory, listings.Manifest.AppStore.SecondaryCategory); err != nil {
-		return err
+		return appStoreListingsResult{}, err
 	}
 	existingInfoLocs, err := client.listLocalizations(ctx, fmt.Sprintf("/v1/appInfos/%s/appInfoLocalizations", url.PathEscape(appInfoID)))
 	if err != nil {
-		return err
+		return appStoreListingsResult{}, err
 	}
 	for _, loc := range listings.Locales {
 		a := loc.AppStore
@@ -325,7 +364,7 @@ func uploadAppStoreListings(ctx context.Context, listings *storeListings, client
 				},
 			}
 			if err := client.doJSON(ctx, http.MethodPatch, "/v1/appInfoLocalizations/"+url.PathEscape(locID), body, nil); err != nil {
-				return err
+				return appStoreListingsResult{}, err
 			}
 		} else {
 			attrs["locale"] = a.Locale
@@ -341,7 +380,7 @@ func uploadAppStoreListings(ctx context.Context, listings *storeListings, client
 				},
 			}
 			if err := client.doJSON(ctx, http.MethodPost, "/v1/appInfoLocalizations", body, nil); err != nil {
-				return err
+				return appStoreListingsResult{}, err
 			}
 		}
 	}
@@ -349,16 +388,18 @@ func uploadAppStoreListings(ctx context.Context, listings *storeListings, client
 	// 2. Resolve or create appStoreVersion.
 	versionID, err := client.resolveOrCreateVersion(ctx, appID, platform, listings.Manifest.AppStore.Version, listings.Manifest.AppStore.Copyright)
 	if err != nil {
-		return err
+		return appStoreListingsResult{}, err
 	}
 
 	// 3. Update appStoreVersionLocalizations (description, keywords, whatsNew, promotionalText, supportUrl, marketingUrl).
 	existingVerLocs, err := client.listLocalizations(ctx, fmt.Sprintf("/v1/appStoreVersions/%s/appStoreVersionLocalizations", url.PathEscape(versionID)))
 	if err != nil {
-		return err
+		return appStoreListingsResult{}, err
 	}
+	locales := make([]string, 0, len(listings.Locales))
 	for _, loc := range listings.Locales {
 		a := loc.AppStore
+		locales = append(locales, a.Locale)
 		attrs := map[string]any{
 			"description": a.Description,
 			"supportUrl":  a.SupportURL,
@@ -387,7 +428,7 @@ func uploadAppStoreListings(ctx context.Context, listings *storeListings, client
 				},
 			}
 			if err := client.doJSON(ctx, http.MethodPatch, "/v1/appStoreVersionLocalizations/"+url.PathEscape(verLocID), body, nil); err != nil {
-				return err
+				return appStoreListingsResult{}, err
 			}
 		} else {
 			attrs["locale"] = a.Locale
@@ -404,7 +445,7 @@ func uploadAppStoreListings(ctx context.Context, listings *storeListings, client
 			}
 			var created ascSingleResponse
 			if err := client.doJSON(ctx, http.MethodPost, "/v1/appStoreVersionLocalizations", body, &created); err != nil {
-				return err
+				return appStoreListingsResult{}, err
 			}
 			verLocID = created.Data.ID
 		}
@@ -412,17 +453,25 @@ func uploadAppStoreListings(ctx context.Context, listings *storeListings, client
 		// 4. Upload screenshots for this localization.
 		if len(a.Screenshots) > 0 {
 			if err := client.uploadScreenshots(ctx, verLocID, a.Screenshots); err != nil {
-				return fmt.Errorf("%s screenshots: %w", a.Locale, err)
+				return appStoreListingsResult{}, fmt.Errorf("%s screenshots: %w", a.Locale, err)
 			}
 		}
 		// 5. Upload app previews for this localization.
 		if len(a.Previews) > 0 {
 			if err := client.uploadPreviews(ctx, verLocID, a.Previews); err != nil {
-				return fmt.Errorf("%s previews: %w", a.Locale, err)
+				return appStoreListingsResult{}, fmt.Errorf("%s previews: %w", a.Locale, err)
 			}
 		}
 	}
-	return nil
+	return appStoreListingsResult{
+		AppID:     appID,
+		BundleID:  listings.Manifest.AppStore.BundleID,
+		Platform:  platform,
+		Version:   listings.Manifest.AppStore.Version,
+		AppInfoID: appInfoID,
+		VersionID: versionID,
+		Locales:   locales,
+	}, nil
 }
 
 func (c *appStoreClient) resolveAppInfoID(ctx context.Context, appID string) (string, error) {
@@ -700,12 +749,17 @@ func (c *appStoreClient) uploadMediaAsset(ctx context.Context, resType, endpoint
 		}
 		resp, err := c.client().Do(req)
 		if err != nil {
-			return fmt.Errorf("upload %s: %w", filepath.Base(filePath), err)
+			wrapped := fmt.Errorf("upload %s: %w", filepath.Base(filePath), err)
+			if errors.Is(err, context.Canceled) {
+				return wrapped
+			}
+			return networkError(storeTargetAppStore, wrapped)
 		}
 		respBytes, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return fmt.Errorf("upload %s failed with HTTP %d: %s", filepath.Base(filePath), resp.StatusCode, strings.TrimSpace(string(respBytes)))
+			return apiError(storeTargetAppStore, resp.StatusCode, http.StatusText(resp.StatusCode),
+				fmt.Errorf("upload %s failed with HTTP %d: %s", filepath.Base(filePath), resp.StatusCode, strings.TrimSpace(string(respBytes))))
 		}
 	}
 
