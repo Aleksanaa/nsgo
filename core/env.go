@@ -13,64 +13,66 @@ import (
 // Env is the environment as signals, one per part, so a binding runs
 // again only when a part it read changes.
 type Env struct {
-	owner                   *Scope
-	lazy, probed            driver.EnvLazy
-	network                 *networkState
-	deviceName, deviceModel *Signal[string]
-	hardwareConcurrency     *Signal[int]
-	deviceMemoryGB          *Signal[float32]
-	window                  *Signal[Size]
-	safe, titleBar          *Signal[Edges]
-	menuButton              *Signal[Bounds]
-	maximized               *Signal[bool]
-	fullScreen              *Signal[bool]
-	canFullScreen           *Signal[bool]
-	minimized               *Signal[bool]
-	windowFrame             *Signal[WindowFrame]
-	nativeWindow            *Signal[NativeHandle]
-	portalParent            *Signal[string]
-	keyboard                *Signal[Points]
-	keyboardDuration        *Signal[time.Duration]
-	dark, reduce, reader    *Signal[bool]
-	contrast                *Signal[bool]
-	screenColor, speech     *Signal[bool]
-	audio, speak, gamepads  *Signal[bool]
-	gpu                     *Signal[bool]
-	audioSchedule           *Signal[bool]
-	hapticPatterns          *Signal[bool]
-	clipboardItems          *Signal[bool]
-	clipboardFiles          *Signal[bool]
-	nowPlaying              *Signal[bool]
-	camera                  *Signal[bool]
-	scanCode                *Signal[bool]
-	cameraPreview           *Signal[bool]
-	cameras                 *Signal[*cameraList]
-	discoverServices        *Signal[bool]
-	canSendInput            *Signal[bool]
-	webInputFeatures        *Signal[driver.WebInputFeatures]
-	canLockPointer          *Signal[bool]
-	canLookUp               *Signal[bool]
-	canQuickLook            *Signal[bool]
-	canDockPanels           *Signal[bool]
-	windowCapabilities      *Signal[WindowCapabilities]
-	level, place            *Signal[bool]
-	workspaces              *Signal[bool]
-	hasWebView              *Signal[bool]
-	appleSignIn             *Signal[bool]
-	miniSignIn              *Signal[bool]
-	miniAPIs                *Signal[MiniProgramAPI]
-	purchases               *Signal[bool]
-	ageRange                *Signal[bool]
-	canRequestReview        *Signal[bool]
-	gameServices            *Signal[bool]
-	cloudStorage            *Signal[bool]
-	scheduled               *Signal[bool]
-	notificationActions     *Signal[bool]
-	notificationReply       *Signal[bool]
-	notificationSound       *Signal[bool]
-	transparent, taskbar    *Signal[bool]
-	excludeCapture          *Signal[bool]
-	fontScale, ratio        *Signal[float32]
+	owner                                          *Scope
+	lazy, probed                                   driver.EnvLazy
+	network                                        *networkState
+	deviceName, deviceModel                        *Signal[string]
+	hardwareConcurrency                            *Signal[int]
+	deviceMemoryGB                                 *Signal[float32]
+	window                                         *Signal[Size]
+	safe, titleBar                                 *Signal[Edges]
+	menuButton                                     *Signal[Bounds]
+	maximized                                      *Signal[bool]
+	fullScreen                                     *Signal[bool]
+	canFullScreen                                  *Signal[bool]
+	minimized                                      *Signal[bool]
+	windowFrame                                    *Signal[WindowFrame]
+	nativeWindow                                   *Signal[NativeHandle]
+	portalParent                                   *Signal[string]
+	keyboard                                       *Signal[Points]
+	keyboardDuration                               *Signal[time.Duration]
+	dark, reduce, reader                           *Signal[bool]
+	contrast                                       *Signal[bool]
+	captions, monoAudio, differentiateWithoutColor *Signal[bool]
+	dimFlashingLights, switchControl               *Signal[bool]
+	screenColor, speech                            *Signal[bool]
+	audio, speak, gamepads                         *Signal[bool]
+	gpu                                            *Signal[bool]
+	audioSchedule                                  *Signal[bool]
+	hapticPatterns                                 *Signal[bool]
+	clipboardItems                                 *Signal[bool]
+	clipboardFiles                                 *Signal[bool]
+	nowPlaying                                     *Signal[bool]
+	camera                                         *Signal[bool]
+	scanCode                                       *Signal[bool]
+	cameraPreview                                  *Signal[bool]
+	cameras                                        *Signal[*cameraList]
+	discoverServices                               *Signal[bool]
+	canSendInput                                   *Signal[bool]
+	webInputFeatures                               *Signal[driver.WebInputFeatures]
+	canLockPointer                                 *Signal[bool]
+	canLookUp                                      *Signal[bool]
+	canQuickLook                                   *Signal[bool]
+	canDockPanels                                  *Signal[bool]
+	windowCapabilities                             *Signal[WindowCapabilities]
+	level, place                                   *Signal[bool]
+	workspaces                                     *Signal[bool]
+	hasWebView                                     *Signal[bool]
+	appleSignIn                                    *Signal[bool]
+	miniSignIn                                     *Signal[bool]
+	miniAPIs                                       *Signal[MiniProgramAPI]
+	purchases                                      *Signal[bool]
+	ageRange                                       *Signal[bool]
+	canRequestReview                               *Signal[bool]
+	gameServices                                   *Signal[bool]
+	cloudStorage                                   *Signal[bool]
+	scheduled                                      *Signal[bool]
+	notificationActions                            *Signal[bool]
+	notificationReply                              *Signal[bool]
+	notificationSound                              *Signal[bool]
+	transparent, taskbar                           *Signal[bool]
+	excludeCapture                                 *Signal[bool]
+	fontScale, ratio                               *Signal[float32]
 	// typeScale is the platform's body text over the components' (Environment.TypeScale).
 	typeScale *Signal[float32]
 	// locale and systemRTL are the platform's or the host's; forced is
@@ -134,106 +136,111 @@ func newFalseSignal(cx *Scope) *Signal[bool] { return NewSignal(cx, false) }
 func newEnv(cx *Scope, app *Env) *Env {
 	f := func() *Signal[bool] { return newFalseSignal(cx) }
 	e := &Env{
-		owner:                cx,
-		deviceName:           NewSignal(cx, ""),
-		deviceModel:          NewSignal(cx, ""),
-		hardwareConcurrency:  NewSignal(cx, 0),
-		deviceMemoryGB:       NewSignal(cx, float32(0)),
-		window:               NewSignal(cx, Size{}),
-		geometry:             NewSignalFunc(cx, driver.Divide(Size{}, nil), Geometry.Equal),
-		verticalBar:          NewSignal(cx, VerticalBarUnspecified),
-		interfaceOrientation: NewSignal(cx, Orientation(0)),
-		safe:                 NewSignal(cx, Edges{}),
-		titleBar:             NewSignal(cx, Edges{}),
-		menuButton:           NewSignal(cx, Bounds{}),
-		maximized:            f(),
-		fullScreen:           f(),
-		canFullScreen:        f(),
-		minimized:            f(),
-		windowFrame:          NewSignal(cx, WindowFrame{}),
-		nativeWindow:         NewSignal(cx, NativeHandle{}),
-		portalParent:         NewSignal(cx, ""),
-		keyboard:             NewSignal(cx, Points(0)),
-		keyboardDuration:     NewSignal(cx, 250*time.Millisecond),
-		dark:                 f(),
-		reduce:               f(),
-		contrast:             f(),
-		systemRTL:            f(),
-		reader:               f(),
-		screenColor:          f(),
-		speech:               f(),
-		clipboardItems:       f(),
-		clipboardFiles:       f(),
-		audio:                f(),
-		audioSchedule:        f(),
-		hapticPatterns:       f(),
-		nowPlaying:           f(),
-		speak:                f(),
-		gamepads:             f(),
-		gpu:                  f(),
-		camera:               f(),
-		scanCode:             f(),
-		cameraPreview:        f(),
-		cameras:              NewSignal(cx, &cameraList{}),
-		discoverServices:     f(),
-		canSendInput:         f(),
-		webInputFeatures:     NewSignal(cx, driver.WebInputFeatures(0)),
-		canLockPointer:       f(),
-		canLookUp:            f(),
-		canQuickLook:         f(),
-		canDockPanels:        f(),
-		windowCapabilities:   NewSignal(cx, WindowCapabilities{}),
-		level:                f(),
-		place:                f(),
-		workspaces:           f(),
-		hasWebView:           f(),
-		appleSignIn:          f(),
-		miniSignIn:           f(),
-		miniAPIs:             NewSignal(cx, MiniProgramAPI(0)),
-		purchases:            f(),
-		ageRange:             f(),
-		canRequestReview:     f(),
-		gameServices:         f(),
-		cloudStorage:         f(),
-		scheduled:            f(),
-		notificationActions:  f(),
-		notificationReply:    f(),
-		notificationSound:    f(),
-		transparent:          f(),
-		taskbar:              f(),
-		excludeCapture:       f(),
-		fontScale:            NewSignal(cx, float32(1)),
-		typeScale:            NewSignal(cx, float32(1)),
-		ratio:                NewSignal(cx, float32(1)),
-		locale:               NewSignal(cx, ""),
-		forced:               NewSignal(cx, ""),
-		settings:             NewSignal(cx, LocaleSettings{}),
-		displays:             NewSignal(cx, &displayList{}),
-		display:              NewSignal(cx, DisplayInfo{}),
-		os:                   NewSignal(cx, OS("")),
-		version:              NewSignal(cx, OSVersion{}),
-		displayServer:        NewSignal(cx, ""),
-		idiom:                NewSignal(cx, IdiomPhone),
-		pointer:              NewSignal(cx, PointerCoarse),
-		lifecycle:            NewSignal(cx, LifecycleActive),
-		thermal:              NewSignal(cx, ThermalUnknown),
-		lowPower:             NewSignal(cx, LowPowerUnknown),
-		battery:              NewSignal(cx, Battery{}),
-		appClip:              f(),
-		openedURL:            NewSignal(cx, ""),
-		launchedAtLogin:      f(),
-		frontmost:            NewSignal(cx, FrontmostAppInfo{}),
-		canReadFrontmost:     f(),
-		canReadIdleTime:      f(),
-		customCursor:         f(),
-		canRenderDrawings:    f(),
-		secureRandom:         NewSignal(cx, true),
-		appearance:           NewSignal(cx, AppearanceSystem),
-		appleKeys:            f(),
-		keyCodeNames:         NewSignalFunc(cx, map[string]string(nil), maps.Equal[map[string]string]),
-		material:             NewSignal(cx, WindowMaterialNone),
-		clear:                f(),
-		tokens:               NewSignalFunc(cx, hostColors{}, nil),
+		owner:                     cx,
+		deviceName:                NewSignal(cx, ""),
+		deviceModel:               NewSignal(cx, ""),
+		hardwareConcurrency:       NewSignal(cx, 0),
+		deviceMemoryGB:            NewSignal(cx, float32(0)),
+		window:                    NewSignal(cx, Size{}),
+		geometry:                  NewSignalFunc(cx, driver.Divide(Size{}, nil), Geometry.Equal),
+		verticalBar:               NewSignal(cx, VerticalBarUnspecified),
+		interfaceOrientation:      NewSignal(cx, Orientation(0)),
+		safe:                      NewSignal(cx, Edges{}),
+		titleBar:                  NewSignal(cx, Edges{}),
+		menuButton:                NewSignal(cx, Bounds{}),
+		maximized:                 f(),
+		fullScreen:                f(),
+		canFullScreen:             f(),
+		minimized:                 f(),
+		windowFrame:               NewSignal(cx, WindowFrame{}),
+		nativeWindow:              NewSignal(cx, NativeHandle{}),
+		portalParent:              NewSignal(cx, ""),
+		keyboard:                  NewSignal(cx, Points(0)),
+		keyboardDuration:          NewSignal(cx, 250*time.Millisecond),
+		dark:                      f(),
+		reduce:                    f(),
+		contrast:                  f(),
+		systemRTL:                 f(),
+		reader:                    f(),
+		captions:                  f(),
+		monoAudio:                 f(),
+		differentiateWithoutColor: f(),
+		dimFlashingLights:         f(),
+		switchControl:             f(),
+		screenColor:               f(),
+		speech:                    f(),
+		clipboardItems:            f(),
+		clipboardFiles:            f(),
+		audio:                     f(),
+		audioSchedule:             f(),
+		hapticPatterns:            f(),
+		nowPlaying:                f(),
+		speak:                     f(),
+		gamepads:                  f(),
+		gpu:                       f(),
+		camera:                    f(),
+		scanCode:                  f(),
+		cameraPreview:             f(),
+		cameras:                   NewSignal(cx, &cameraList{}),
+		discoverServices:          f(),
+		canSendInput:              f(),
+		webInputFeatures:          NewSignal(cx, driver.WebInputFeatures(0)),
+		canLockPointer:            f(),
+		canLookUp:                 f(),
+		canQuickLook:              f(),
+		canDockPanels:             f(),
+		windowCapabilities:        NewSignal(cx, WindowCapabilities{}),
+		level:                     f(),
+		place:                     f(),
+		workspaces:                f(),
+		hasWebView:                f(),
+		appleSignIn:               f(),
+		miniSignIn:                f(),
+		miniAPIs:                  NewSignal(cx, MiniProgramAPI(0)),
+		purchases:                 f(),
+		ageRange:                  f(),
+		canRequestReview:          f(),
+		gameServices:              f(),
+		cloudStorage:              f(),
+		scheduled:                 f(),
+		notificationActions:       f(),
+		notificationReply:         f(),
+		notificationSound:         f(),
+		transparent:               f(),
+		taskbar:                   f(),
+		excludeCapture:            f(),
+		fontScale:                 NewSignal(cx, float32(1)),
+		typeScale:                 NewSignal(cx, float32(1)),
+		ratio:                     NewSignal(cx, float32(1)),
+		locale:                    NewSignal(cx, ""),
+		forced:                    NewSignal(cx, ""),
+		settings:                  NewSignal(cx, LocaleSettings{}),
+		displays:                  NewSignal(cx, &displayList{}),
+		display:                   NewSignal(cx, DisplayInfo{}),
+		os:                        NewSignal(cx, OS("")),
+		version:                   NewSignal(cx, OSVersion{}),
+		displayServer:             NewSignal(cx, ""),
+		idiom:                     NewSignal(cx, IdiomPhone),
+		pointer:                   NewSignal(cx, PointerCoarse),
+		lifecycle:                 NewSignal(cx, LifecycleActive),
+		thermal:                   NewSignal(cx, ThermalUnknown),
+		lowPower:                  NewSignal(cx, LowPowerUnknown),
+		battery:                   NewSignal(cx, Battery{}),
+		appClip:                   f(),
+		openedURL:                 NewSignal(cx, ""),
+		launchedAtLogin:           f(),
+		frontmost:                 NewSignal(cx, FrontmostAppInfo{}),
+		canReadFrontmost:          f(),
+		canReadIdleTime:           f(),
+		customCursor:              f(),
+		canRenderDrawings:         f(),
+		secureRandom:              NewSignal(cx, true),
+		appearance:                NewSignal(cx, AppearanceSystem),
+		appleKeys:                 f(),
+		keyCodeNames:              NewSignalFunc(cx, map[string]string(nil), maps.Equal[map[string]string]),
+		material:                  NewSignal(cx, WindowMaterialNone),
+		clear:                     f(),
+		tokens:                    NewSignalFunc(cx, hostColors{}, nil),
 	}
 	if app != nil {
 		e.forced, e.appearance, e.tokens = app.forced, app.appearance, app.tokens
@@ -324,6 +331,11 @@ func (e *Env) set(v Environment) {
 	e.contrast.Set(v.IncreaseContrast)
 	e.systemRTL.Set(v.RTL)
 	e.reader.Set(v.ScreenReader)
+	e.captions.Set(v.Captions)
+	e.monoAudio.Set(v.MonoAudio)
+	e.differentiateWithoutColor.Set(v.DifferentiateWithoutColor)
+	e.dimFlashingLights.Set(v.DimFlashingLights)
+	e.switchControl.Set(v.SwitchControl)
 	e.clipboardItems.Set(v.ClipboardItems)
 	e.clipboardFiles.Set(v.ClipboardFiles)
 	e.gamepads.Set(v.Gamepads)
@@ -663,6 +675,21 @@ func (e *Env) IncreaseContrast() bool { return e.contrast.Get() }
 
 // ScreenReader reports whether a screen reader is running.
 func (e *Env) ScreenReader() bool { return e.reader.Get() }
+
+// Captions reports whether the user enabled closed captions or subtitles system-wide.
+func (e *Env) Captions() bool { return e.captions.Get() }
+
+// MonoAudio reports whether the user asked the system to combine stereo audio channels into mono.
+func (e *Env) MonoAudio() bool { return e.monoAudio.Get() }
+
+// DifferentiateWithoutColor reports whether the user asked apps not to rely on color alone to convey information.
+func (e *Env) DifferentiateWithoutColor() bool { return e.differentiateWithoutColor.Get() }
+
+// DimFlashingLights reports whether the user asked to dim or reduce flashing and strobing content.
+func (e *Env) DimFlashingLights() bool { return e.dimFlashingLights.Get() }
+
+// SwitchControl reports whether a switch control or switch access assistive service is running.
+func (e *Env) SwitchControl() bool { return e.switchControl.Get() }
 
 // CanPickScreenColor reports whether Scope.PickScreenColor works here:
 // macOS, Windows, Linux where the desktop Screenshot portal is available,

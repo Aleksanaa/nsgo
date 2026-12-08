@@ -12,21 +12,23 @@ import (
 func buildEnvironment(scale float64, safe driver.Edges, flags uint32, locale string, rtl bool, settings driver.LocaleSettings, version driver.OSVersion, lifecycle driver.Lifecycle) driver.Environment {
 	steps := int(flags>>8) - 128
 	return driver.Environment{
-		SafeArea:         safe,
-		Dark:             flags&1 != 0,
-		ReduceMotion:     flags&2 != 0,
-		IncreaseContrast: flags&8 != 0,
-		ScreenReader:     flags&4 != 0,
-		FontScale:        fontScale(steps),
-		RTL:              rtl,
-		PixelRatio:       float32(scale),
-		Locale:           locale,
-		LocaleSettings:   settings,
-		OS:               driver.OSIOS,
-		OSVersion:        version,
-		Idiom:            driver.IdiomWatch,
-		Lifecycle:        lifecycle,
-		Speak:            true,
+		SafeArea:                  safe,
+		Dark:                      flags&1 != 0,
+		ReduceMotion:              flags&2 != 0,
+		IncreaseContrast:          flags&8 != 0,
+		ScreenReader:              flags&4 != 0,
+		DifferentiateWithoutColor: flags&16 != 0,
+		SwitchControl:             flags&32 != 0,
+		FontScale:                 fontScale(steps),
+		RTL:                       rtl,
+		PixelRatio:                float32(scale),
+		Locale:                    locale,
+		LocaleSettings:            settings,
+		OS:                        driver.OSIOS,
+		OSVersion:                 version,
+		Idiom:                     driver.IdiomWatch,
+		Lifecycle:                 lifecycle,
+		Speak:                     true,
 	}
 }
 

@@ -69,6 +69,16 @@ type Environment struct {
 	// IncreaseContrast says the user asked the system for stronger contrast.
 	IncreaseContrast bool
 	ScreenReader     bool
+	// Captions says the user enabled closed captions or subtitles system-wide.
+	Captions bool
+	// MonoAudio says the user asked to combine stereo audio channels into mono.
+	MonoAudio bool
+	// DifferentiateWithoutColor says the user asked not to rely on color alone to convey information.
+	DifferentiateWithoutColor bool
+	// DimFlashingLights says the user asked to dim or reduce flashing and strobing content.
+	DimFlashingLights bool
+	// SwitchControl says a switch control or switch access assistive service is active.
+	SwitchControl bool
 	// ScreenColor says ItemPickScreenColor works here.
 	ScreenColor bool
 	// Speech says ItemSpeech recognizes speech here, Speak that ItemSpeak speaks text, Audio that ItemAudio plays sounds and players, Gamepads that package gamepad reads game controllers, GPU that KindGPU views can create a GPU device here.
@@ -429,6 +439,11 @@ func (e Environment) Equal(other Environment) bool {
 		e.ReduceMotion == other.ReduceMotion &&
 		e.IncreaseContrast == other.IncreaseContrast &&
 		e.ScreenReader == other.ScreenReader &&
+		e.Captions == other.Captions &&
+		e.MonoAudio == other.MonoAudio &&
+		e.DifferentiateWithoutColor == other.DifferentiateWithoutColor &&
+		e.DimFlashingLights == other.DimFlashingLights &&
+		e.SwitchControl == other.SwitchControl &&
 		e.ScreenColor == other.ScreenColor &&
 		e.Speech == other.Speech &&
 		e.Speak == other.Speak &&

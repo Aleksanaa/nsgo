@@ -1067,6 +1067,8 @@ struct Root: View {
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	@Environment(\.colorSchemeContrast) private var contrast
 	@Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+	@Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
+	@Environment(\.accessibilitySwitchControlEnabled) private var switchControl
 	@Environment(\.scenePhase) private var phase
 	@Environment(\.dynamicTypeSize) private var typeSize
 	@State private var touching = false
@@ -1109,6 +1111,8 @@ struct Root: View {
 			.onChange(of: reduceMotion) { report(geo) }
 			.onChange(of: contrast) { report(geo) }
 			.onChange(of: voiceOver) { report(geo) }
+			.onChange(of: differentiateWithoutColor) { report(geo) }
+			.onChange(of: switchControl) { report(geo) }
 			.onChange(of: typeSize) { report(geo) }
 		}
 		.coordinateSpace(.named("nsgo"))
@@ -1129,7 +1133,8 @@ struct Root: View {
 	}
 
 	/// report sends the surface's size, scale, safe area and traits: dark
-	/// (1), reduce motion (2) and VoiceOver (4), with the text size's
+	/// (1), reduce motion (2), VoiceOver (4), contrast (8), differentiate
+	/// without color (16) and switch control (32), with the text size's
 	/// step from the default in the bits above 8.
 	func report(_ geo: GeometryProxy) {
 		store.size = geo.size
@@ -1140,6 +1145,8 @@ struct Root: View {
 		if reduceMotion { flags |= 2 }
 		if contrast == .increased { flags |= 8 }
 		if voiceOver { flags |= 4 }
+		if differentiateWithoutColor { flags |= 16 }
+		if switchControl { flags |= 32 }
 		let steps: [DynamicTypeSize] = [.xSmall, .small, .medium, .large, .xLarge, .xxLarge, .xxxLarge,
 			.accessibility1, .accessibility2, .accessibility3, .accessibility4, .accessibility5]
 		let step = (steps.firstIndex(of: typeSize) ?? 3) - 3

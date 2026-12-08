@@ -1505,16 +1505,20 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 	}
 
 	return driver.Environment{
-		DeviceName:          deviceName,
-		DeviceModel:         deviceModel,
-		HardwareConcurrency: hardwareConcurrency,
-		DeviceMemoryGB:      deviceMemoryGB,
-		Dark:                strings.Contains(appearance, "Dark"),
-		FontScale:           1,
-		ReduceMotion:        objc.Send[bool](ws, sel("accessibilityDisplayShouldReduceMotion")),
-		IncreaseContrast:    objc.Send[bool](ws, sel("accessibilityDisplayShouldIncreaseContrast")),
-		ScreenReader:        objc.Send[bool](ws, sel("isVoiceOverEnabled")),
-		ScreenColor:         true,
+		DeviceName:                deviceName,
+		DeviceModel:               deviceModel,
+		HardwareConcurrency:       hardwareConcurrency,
+		DeviceMemoryGB:            deviceMemoryGB,
+		Dark:                      strings.Contains(appearance, "Dark"),
+		FontScale:                 1,
+		ReduceMotion:              objc.Send[bool](ws, sel("accessibilityDisplayShouldReduceMotion")),
+		IncreaseContrast:          objc.Send[bool](ws, sel("accessibilityDisplayShouldIncreaseContrast")),
+		ScreenReader:              objc.Send[bool](ws, sel("isVoiceOverEnabled")),
+		Captions:                  apple.CaptionsEnabled(),
+		DifferentiateWithoutColor: objc.Send[bool](ws, sel("accessibilityDisplayShouldDifferentiateWithoutColor")),
+		DimFlashingLights:         apple.DimFlashingLightsEnabled(),
+		SwitchControl:             objc.Send[bool](ws, sel("isSwitchControlEnabled")),
+		ScreenColor:               true,
 
 		DiscoverServices:   true,
 		ScanCode:           hasCamera,
@@ -1828,6 +1832,7 @@ func observeApp() {
 	center := objc.ID(apple.Class("NSNotificationCenter")).Send(sel("defaultCenter"))
 	apple.Observe(center, apple.Global(foundation, "NSCurrentLocaleDidChangeNotification"), refresh)
 	apple.ObserveProcessPower(func() { refresh(0) })
+	apple.ObserveMediaAccessibility(func() { refresh(0) })
 	requestRefresh := func() {
 		for s := range surfaces {
 			s.requestRefresh()
@@ -1842,6 +1847,7 @@ func observeApp() {
 	camera.OnChange(requestRefresh)
 	appObserver = objc.ID(classObserver).Send(selNew)
 	ws.Send(sel("addObserver:forKeyPath:options:context:"), appObserver, apple.NSString("voiceOverEnabled"), uint(0), uintptr(0))
+	ws.Send(sel("addObserver:forKeyPath:options:context:"), appObserver, apple.NSString("switchControlEnabled"), uint(0), uintptr(0))
 }
 
 // filter sees the app's key, mouse and wheel events before their views

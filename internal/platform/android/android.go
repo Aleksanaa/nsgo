@@ -613,6 +613,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			env, third, fourth := readEnvironmentCapabilities(&r)
 			fifth := readFifthCapabilities(&r)
 			env.InterfaceOrientation = readInterfaceOrientation(&r)
+			readAccessibilityFlags(&r, &env)
 			s.webSubresources.Store(fifth&capWebSubresources != 0)
 			s.webSnapshots.Store(fifth&capWebSnapshot != 0)
 			s.extendedMessages.Store(third&capExtendedMessages != 0)

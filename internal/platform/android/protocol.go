@@ -585,6 +585,7 @@ func readEnvironment(r *reader) driver.Environment {
 	env, _, _ := readEnvironmentCapabilities(r)
 	_ = readFifthCapabilities(r)
 	env.InterfaceOrientation = readInterfaceOrientation(r)
+	readAccessibilityFlags(r, &env)
 	return env
 }
 
@@ -666,6 +667,23 @@ func readInterfaceOrientation(r *reader) driver.Orientation {
 	return driver.SingleOrientation(driver.Orientation(r.byte()))
 }
 
+// Accessibility preference bits following the interface orientation byte (Protocol.A11Y_*).
+const (
+	a11yCaptions      = 1
+	a11yMonoAudio     = 2
+	a11ySwitchControl = 4
+)
+
+// readAccessibilityFlags reads the optional accessibility preferences byte following interface orientation; older runtimes leave it out.
+func readAccessibilityFlags(r *reader, env *driver.Environment) {
+	if len(r.buf) == 0 {
+		return
+	}
+	flags := r.byte()
+	env.Captions = flags&a11yCaptions != 0
+	env.MonoAudio = flags&a11yMonoAudio != 0
+	env.SwitchControl = flags&a11ySwitchControl != 0
+}
 // capFolderHandles is the fourth capability byte's bit for a runtime that keeps opened document descriptors across folder reads (Protocol.CAP_FOLDER_HANDLES): an older runtime treats every folder op other than folderList as a stateless folderRead, so Go opens handles only when this bit is set.
 const capFolderHandles = 16
 

@@ -238,6 +238,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		ReduceMotion:          !systemFlag(spiGetClientAreaAnimation, true),
 		IncreaseContrast:      highContrastEnabled(),
 		ScreenReader:          systemFlag(spiGetScreenReader, false),
+		MonoAudio:             regDWORD(`Software\Microsoft\Multimedia\Audio`, "AccessibilityMonoMixState", 0) != 0,
 		ScreenColor:           true,
 		RTL:                   rightToLeft(locale),
 		PixelRatio:            float32(w.scale),

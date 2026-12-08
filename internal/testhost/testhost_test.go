@@ -11,6 +11,7 @@ func TestPinFullEnvironment(t *testing.T) {
 	platform := driver.Environment{
 		OS: driver.OSMacOS, Idiom: driver.IdiomDesktop, SafeArea: driver.Edges{Top: 20},
 		Dark: true, ReduceMotion: true, IncreaseContrast: true,
+		Captions: true, MonoAudio: true, DifferentiateWithoutColor: true, DimFlashingLights: true, SwitchControl: true,
 		Camera: true, ScanCode: true, CameraPreview: true, HapticPatterns: true,
 		ThermalState: driver.ThermalSerious, LowPowerMode: driver.LowPowerOn,
 		Battery:         driver.Battery{Level: 0.9, State: driver.BatteryUnplugged},
@@ -28,6 +29,7 @@ func TestPinFullEnvironment(t *testing.T) {
 
 	full := driver.Environment{
 		Dark: true, ReduceMotion: true, IncreaseContrast: true,
+		Captions: true, MonoAudio: true, DifferentiateWithoutColor: true, DimFlashingLights: true, SwitchControl: true,
 		Camera: true, ScanCode: true, CameraPreview: true, HapticPatterns: true,
 		ThermalState: driver.ThermalCritical, LowPowerMode: driver.LowPowerOn,
 		Battery:         driver.Battery{Level: 0.2, State: driver.BatteryCharging},

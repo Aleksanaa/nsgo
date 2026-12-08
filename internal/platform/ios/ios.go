@@ -385,6 +385,8 @@ var (
 
 	uiApplicationMain                           func(argc int, argv unsafe.Pointer, principal, delegate uintptr) int
 	uiReduceMotion, uiVoiceOver, uiDarkerColors func() bool
+	uiClosedCaptioning, uiMonoAudio             func() bool
+	uiDifferentiateWithoutColor, uiSwitchCtrl   func() bool
 	uiAccessibilityPost                         func(notification uint32, argument objc.ID)
 	announcement                                uint32 // UIAccessibilityAnnouncementNotification
 	traits                                      = map[string]uint64{}
@@ -401,6 +403,10 @@ func loadUIKit() {
 	purego.RegisterLibFunc(&uiReduceMotion, uikit, "UIAccessibilityIsReduceMotionEnabled")
 	purego.RegisterLibFunc(&uiVoiceOver, uikit, "UIAccessibilityIsVoiceOverRunning")
 	purego.RegisterLibFunc(&uiDarkerColors, uikit, "UIAccessibilityDarkerSystemColorsEnabled")
+	purego.RegisterLibFunc(&uiClosedCaptioning, uikit, "UIAccessibilityIsClosedCaptioningEnabled")
+	purego.RegisterLibFunc(&uiMonoAudio, uikit, "UIAccessibilityIsMonoAudioEnabled")
+	purego.RegisterLibFunc(&uiDifferentiateWithoutColor, uikit, "UIAccessibilityShouldDifferentiateWithoutColor")
+	purego.RegisterLibFunc(&uiSwitchCtrl, uikit, "UIAccessibilityIsSwitchControlRunning")
 	purego.RegisterLibFunc(&uiAccessibilityPost, uikit, "UIAccessibilityPostNotification")
 	loadAccessibility(uikit)
 
@@ -998,34 +1004,39 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 		DisplayID:           displayID,
 		SafeArea: driver.Edges{Top: driver.Points(in.Top), Right: driver.Points(in.Right),
 			Bottom: driver.Points(in.Bottom), Left: driver.Points(in.Left)},
-		KeyboardHeight:       s.keyboard,
-		KeyboardDuration:     s.keyboardDuration,
-		Dark:                 objc.Send[int](traits, sel("userInterfaceStyle")) == dark,
-		FontScale:            float32(objc.Send[float64](body, sel("pointSize")) / 17),
-		TypeScale:            s.typeScale(idiom),
-		ReduceMotion:         uiReduceMotion(),
-		IncreaseContrast:     uiDarkerColors(),
-		ScreenReader:         uiVoiceOver(),
-		RTL:                  rtl,
-		PixelRatio:           float32(scale),
-		Locale:               locale,
-		LocaleSettings:       apple.LocaleSettings(),
-		OS:                   driver.OSIOS,
-		OSVersion:            osVersion(),
-		Idiom:                idiom,
-		Gamepads:             true,
-		CanRenderDrawings:    true,
-		CanRequestReview:     reviewOK,
-		CloudStorage:         cloudOK,
-		VerticalBarEdge:      verticalBarEdge(traits),
-		InterfaceOrientation: s.interfaceOrientation(idiom),
-		Lifecycle:            appLifecycle(),
-		ThermalState:         thermal,
-		LowPowerMode:         lowPower,
-		Battery:              apple.ProcessBattery(),
-		AppClip:              appClip(),
-		OpenedURL:            openedURL,
-		Lazy:                 lazyMask,
+		KeyboardHeight:            s.keyboard,
+		KeyboardDuration:          s.keyboardDuration,
+		Dark:                      objc.Send[int](traits, sel("userInterfaceStyle")) == dark,
+		FontScale:                 float32(objc.Send[float64](body, sel("pointSize")) / 17),
+		TypeScale:                 s.typeScale(idiom),
+		ReduceMotion:              uiReduceMotion(),
+		IncreaseContrast:          uiDarkerColors(),
+		ScreenReader:              uiVoiceOver(),
+		Captions:                  uiClosedCaptioning() || apple.CaptionsEnabled(),
+		MonoAudio:                 uiMonoAudio(),
+		DifferentiateWithoutColor: uiDifferentiateWithoutColor(),
+		DimFlashingLights:         apple.DimFlashingLightsEnabled(),
+		SwitchControl:             uiSwitchCtrl(),
+		RTL:                       rtl,
+		PixelRatio:                float32(scale),
+		Locale:                    locale,
+		LocaleSettings:            apple.LocaleSettings(),
+		OS:                        driver.OSIOS,
+		OSVersion:                 osVersion(),
+		Idiom:                     idiom,
+		Gamepads:                  true,
+		CanRenderDrawings:         true,
+		CanRequestReview:          reviewOK,
+		CloudStorage:              cloudOK,
+		VerticalBarEdge:           verticalBarEdge(traits),
+		InterfaceOrientation:      s.interfaceOrientation(idiom),
+		Lifecycle:                 appLifecycle(),
+		ThermalState:              thermal,
+		LowPowerMode:              lowPower,
+		Battery:                   apple.ProcessBattery(),
+		AppClip:                   appClip(),
+		OpenedURL:                 openedURL,
+		Lazy:                      lazyMask,
 	}
 	applyCapabilities(&env, idiom, capabilities{
 		speech:        apple.SpeechAvailable(),
@@ -1100,10 +1111,13 @@ func (s *surface) observe() {
 	refresh := func(objc.ID) { s.refresh() }
 	s.stops = append(s.stops, apple.ObserveProcessPower(s.refresh))
 	s.stops = append(s.stops, apple.ObserveBattery(s.refresh))
+	s.stops = append(s.stops, apple.ObserveMediaAccessibility(s.refresh))
 	on := func(name objc.ID, fn func(objc.ID)) { s.stops = append(s.stops, apple.Observe(center, name, fn)) }
 	for _, name := range []string{"UIContentSizeCategoryDidChangeNotification",
 		"UIAccessibilityReduceMotionStatusDidChangeNotification", "UIAccessibilityDarkerSystemColorsStatusDidChangeNotification",
-		"UIAccessibilityVoiceOverStatusDidChangeNotification", "UIScreenModeDidChangeNotification",
+		"UIAccessibilityVoiceOverStatusDidChangeNotification", "UIAccessibilityClosedCaptioningStatusDidChangeNotification",
+		"UIAccessibilityMonoAudioStatusDidChangeNotification", "UIAccessibilityShouldDifferentiateWithoutColorDidChangeNotification",
+		"UIAccessibilitySwitchControlStatusDidChangeNotification", "UIScreenModeDidChangeNotification",
 		"UIScreenDidConnectNotification", "UIScreenDidDisconnectNotification"} {
 		on(apple.Global(uikitPath, name), refresh)
 	}

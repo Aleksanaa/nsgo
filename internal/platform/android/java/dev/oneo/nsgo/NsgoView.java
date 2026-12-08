@@ -1,5 +1,6 @@
 package dev.oneo.nsgo;
 
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -80,6 +81,7 @@ import android.view.WindowInsetsAnimation;
 import android.view.WindowInsetsController;
 import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.CaptioningManager;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.LinearInterpolator;
 import android.view.animation.PathInterpolator;
@@ -266,6 +268,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
     // The environment, on the UI thread: the insets in pixels and what was last sent.
     private final AccessibilityManager accessibility;
+    private final CaptioningManager captioning;
     private final UiModeManager uiMode;
     private final PowerManager power;
     private final BroadcastReceiver powerMode = new BroadcastReceiver() {
@@ -278,6 +281,13 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     private Object thermalListener;
     private final HapticPatterns hapticPatterns;
     private final AccessibilityManager.TouchExplorationStateChangeListener screenReader = on -> environment();
+    private final AccessibilityManager.AccessibilityStateChangeListener accessibilityState = on -> environment();
+    private final CaptioningManager.CaptioningChangeListener captioningListener = new CaptioningManager.CaptioningChangeListener() {
+        @Override
+        public void onEnabledChanged(boolean enabled) {
+            environment();
+        }
+    };
     /** The UiModeManager.ContrastChangeListener on API 34 and later: an Object, so older Androids, which have no such class, never resolve it. */
     private Object contrast;
     private final ContentObserver motion = new ContentObserver(ui) {
@@ -554,6 +564,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         density = context.getResources().getDisplayMetrics().density;
         ime = context.getSystemService(InputMethodManager.class);
         accessibility = context.getSystemService(AccessibilityManager.class);
+        captioning = context.getSystemService(CaptioningManager.class);
         uiMode = context.getSystemService(UiModeManager.class);
         power = context.getSystemService(PowerManager.class);
         hapticPatterns = new HapticPatterns(context);
@@ -735,13 +746,21 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         if (displayManager != null) displayManager.registerDisplayListener(displayListener, ui);
         // Embedded hosts may already have a focused sibling; keep it there.
         if (getRootView().findFocus() == null) requestFocus();
-        accessibility.addTouchExplorationStateChangeListener(screenReader);
+        if (accessibility != null) {
+            accessibility.addTouchExplorationStateChangeListener(screenReader);
+            accessibility.addAccessibilityStateChangeListener(accessibilityState);
+        }
+        if (captioning != null) captioning.addCaptioningChangeListener(captioningListener);
         listenPower();
         if (Build.VERSION.SDK_INT >= 34 && uiMode != null && contrast == null) listenContrast();
         getContext().getContentResolver().registerContentObserver(
                 Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, motion);
         getContext().getContentResolver().registerContentObserver(
                 Settings.System.getUriFor(Settings.System.TIME_12_24), false, motion);
+        getContext().getContentResolver().registerContentObserver(
+                Settings.System.getUriFor("master_mono"), false, motion);
+        getContext().getContentResolver().registerContentObserver(
+                Settings.Secure.getUriFor(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES), false, motion);
         if (primary != null) return;
         // Back goes to the app only while it can answer, so not on a detached view or an ended engine.
         boolean answers = attached || engine == null || engine.canStart();
@@ -888,7 +907,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         releaseEnvironment();
         // An app waiting for the folds starts as the view leaves its window, as it would have without them.
         releaseStart();
-        accessibility.removeTouchExplorationStateChangeListener(screenReader);
+        if (accessibility != null) {
+            accessibility.removeTouchExplorationStateChangeListener(screenReader);
+            accessibility.removeAccessibilityStateChangeListener(accessibilityState);
+        }
+        if (captioning != null) captioning.removeCaptioningChangeListener(captioningListener);
         stopPower();
         if (contrast != null) stopContrast();
         getContext().getContentResolver().unregisterContentObserver(motion);
@@ -1823,6 +1846,13 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     | (AgeSignals.isSdkPresent() ? Protocol.CAP_AGE_SIGNALS : 0));
             // Current interface orientation (one bit of Protocol.ORIENTATION_*, or 0 on TV / without a display).
             d.writeByte(interfaceOrientation(config, idiom));
+            // System accessibility preferences beyond the first byte: closed captions, mono audio and Switch Access.
+            boolean captions = captioning != null && captioning.isEnabled();
+            boolean monoAudio = Settings.System.getInt(getContext().getContentResolver(), "master_mono", 0) != 0;
+            boolean switchControl = switchControlEnabled();
+            d.writeByte((captions ? Protocol.A11Y_CAPTIONS : 0)
+                    | (monoAudio ? Protocol.A11Y_MONO_AUDIO : 0)
+                    | (switchControl ? Protocol.A11Y_SWITCH_CONTROL : 0));
         } catch (IOException impossible) {
             throw new AssertionError(impossible);
         }
@@ -1853,6 +1883,30 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         return Protocol.interfaceOrientation(display.getRotation(), portrait);
     }
 
+    /** Reports whether a Switch Access or Universal Switch accessibility service is currently enabled. */
+    private boolean switchControlEnabled() {
+        if (accessibility == null) return false;
+        java.util.List<AccessibilityServiceInfo> services =
+                accessibility.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK);
+        if (services == null) return false;
+        for (AccessibilityServiceInfo info : services) {
+            if (info == null) continue;
+            if (isSwitchAccessServiceId(info.getId())) return true;
+            if (info.getResolveInfo() != null && info.getResolveInfo().serviceInfo != null) {
+                if (isSwitchAccessServiceId(info.getResolveInfo().serviceInfo.packageName)
+                        || isSwitchAccessServiceId(info.getResolveInfo().serviceInfo.name)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    static boolean isSwitchAccessServiceId(String id) {
+        if (id == null || id.isEmpty()) return false;
+        String lower = id.toLowerCase(java.util.Locale.ROOT);
+        return lower.contains("switchaccess") || lower.contains("universalswitch");
+    }
 
     private void listenPower() {
         if (power == null) return;

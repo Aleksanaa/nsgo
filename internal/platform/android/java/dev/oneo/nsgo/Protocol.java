@@ -275,6 +275,10 @@ final class Protocol {
     static final int CAP_NOW_PLAYING = 4;
     /** The environment's fifth capability byte's bit for a runtime that reads EXT_AGE_SIGNALS with Play's Age Signals SDK present (capAgeSignals in protocol.go). */
     static final int CAP_AGE_SIGNALS = 8;
+    /** The environment's accessibility preferences byte, after interface orientation (a11y* in protocol.go). */
+    static final int A11Y_CAPTIONS = 1;
+    static final int A11Y_MONO_AUDIO = 2;
+    static final int A11Y_SWITCH_CONTROL = 4;
     static final int CAP_PLAY_UPDATES = 128;
     /** The environment's third capability byte's bit for a device that plays timed vibration patterns (capHapticPatterns in protocol.go). */
     static final int CAP_HAPTIC_PATTERNS = 16;
