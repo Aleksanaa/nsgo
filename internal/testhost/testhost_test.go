@@ -86,6 +86,27 @@ func TestPinPartialEnvironment(t *testing.T) {
 	if got := Pin(platform, EnvironmentPin{Full: &full, Locale: &locale}); got.Locale != locale || !got.Dark {
 		t.Errorf("locale over full pin: locale = %q, dark = %v; want %q and dark", got.Locale, got.Dark, locale)
 	}
+
+	platform.InterfaceOrientation = driver.OrientationPortrait
+	left, right, zero := driver.OrientationLandscapeLeft, driver.OrientationLandscapeRight, driver.Orientation(0)
+	for _, tc := range []struct {
+		name string
+		pin  EnvironmentPin
+		want driver.Orientation
+	}{
+		{"default keeps platform", EnvironmentPin{}, driver.OrientationPortrait},
+		{"orientation only", EnvironmentPin{InterfaceOrientation: &left}, driver.OrientationLandscapeLeft},
+		{"zero orientation keeps platform", EnvironmentPin{InterfaceOrientation: &zero}, driver.OrientationPortrait},
+		{"full orientation", EnvironmentPin{Full: &driver.Environment{InterfaceOrientation: right}}, driver.OrientationLandscapeRight},
+		{"zero over full keeps platform", EnvironmentPin{Full: &driver.Environment{InterfaceOrientation: right}, InterfaceOrientation: &zero}, driver.OrientationPortrait},
+		{"override over full", EnvironmentPin{Full: &driver.Environment{InterfaceOrientation: right}, InterfaceOrientation: &left}, driver.OrientationLandscapeLeft},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := Pin(platform, tc.pin).InterfaceOrientation; got != tc.want {
+				t.Errorf("InterfaceOrientation = %v, want %v", got, tc.want)
+			}
+		})
+	}
 }
 
 func TestPinDisplay(t *testing.T) {

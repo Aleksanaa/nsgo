@@ -779,6 +779,58 @@ func TestDisplaySwitchShowsItsEnvironmentWithItsSize(t *testing.T) {
 	}
 }
 
+func TestRotationShowsInterfaceOrientationWithSizeAndSafeArea(t *testing.T) {
+	portraitSize := driver.Size{Width: 390, Height: 844}
+	landscapeSize := driver.Size{Width: 844, Height: 390}
+	portraitEnv := driver.Environment{
+		SafeArea:             driver.Edges{Top: 59, Bottom: 34},
+		InterfaceOrientation: driver.OrientationPortrait,
+	}
+	leftEnv := driver.Environment{
+		SafeArea:             driver.Edges{Right: 59, Bottom: 21},
+		InterfaceOrientation: driver.OrientationLandscapeLeft,
+	}
+	rightEnv := driver.Environment{
+		SafeArea:             driver.Edges{Left: 59, Bottom: 21},
+		InterfaceOrientation: driver.OrientationLandscapeRight,
+	}
+	type seen struct {
+		size   driver.Size
+		safe   driver.Edges
+		orient driver.Orientation
+	}
+	var mu sync.Mutex
+	var runs []seen
+	p := &recorder{mounted: make(chan struct{}, 1)}
+	e := Start(p, func(cx *core.Scope) core.Node {
+		cx.Effect(func() {
+			s := seen{cx.Env().Window(), cx.Env().SafeArea(), cx.Env().InterfaceOrientation()}
+			mu.Lock()
+			runs = append(runs, s)
+			mu.Unlock()
+		})
+		return core.View{}
+	}, Options{Size: portraitSize, Environment: portraitEnv})
+	defer e.Close()
+	<-p.mounted
+
+	e.ResizeWithEnvironment(landscapeSize, driver.Geometry{}, leftEnv)
+	e.Sync()
+	e.ResizeWithEnvironment(landscapeSize, driver.Geometry{}, rightEnv)
+	e.Sync()
+
+	mu.Lock()
+	defer mu.Unlock()
+	want := []seen{
+		{portraitSize, portraitEnv.SafeArea, driver.OrientationPortrait},
+		{landscapeSize, leftEnv.SafeArea, driver.OrientationLandscapeLeft},
+		{landscapeSize, rightEnv.SafeArea, driver.OrientationLandscapeRight},
+	}
+	if !slices.Equal(runs, want) {
+		t.Errorf("runs %+v, want %+v", runs, want)
+	}
+}
+
 func TestStartLaysOutWithItsGeometry(t *testing.T) {
 	// An app started on a half-open foldable: its first commit has the two regions the start's size came with, not one replaced by them in the next.
 	p := &recorder{mounted: make(chan struct{}, 1)}

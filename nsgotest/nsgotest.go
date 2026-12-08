@@ -123,6 +123,12 @@ func VerticalBarEdge(edge driver.VerticalBarEdge) Option {
 	return func(a *App) { a.verticalBarEdge = &edge }
 }
 
+// InterfaceOrientation sets the surface's interface orientation (core.Env.InterfaceOrientation), taking precedence over Environment in either order. On a target it pins only that orientation; 0 keeps the platform's orientation.
+func InterfaceOrientation(orientation core.Orientation) Option {
+	o := driver.SingleOrientation(orientation)
+	return func(a *App) { a.interfaceOrientation = &o }
+}
+
 // HotKeyTaken has the headless platform answer the global shortcuts of keys, in core.Scope.OnKey's form, as desktop.HotKeyTaken, so a test runs an app's path for a combination another app holds; other keys register.
 func HotKeyTaken(keys ...string) Option {
 	return func(a *App) {
@@ -620,6 +626,8 @@ type App struct {
 	idiom *driver.Idiom
 	// verticalBarEdge overrides env's edge at startup and on a running target.
 	verticalBarEdge *driver.VerticalBarEdge
+	// interfaceOrientation overrides env's interface orientation at startup and on a running target.
+	interfaceOrientation *driver.Orientation
 	// locale is the Locale option's, applied over env.
 	locale *string
 	// envGiven is set by the Environment option: env is then the test's whole, and a headless start keeps the defaults only of an env the other options made.
@@ -806,6 +814,14 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 			env = *a.env
 		}
 		env.VerticalBarEdge = *a.verticalBarEdge
+		a.env = &env
+	}
+	if a.interfaceOrientation != nil {
+		env := driver.Environment{}
+		if a.env != nil {
+			env = *a.env
+		}
+		env.InterfaceOrientation = *a.interfaceOrientation
 		a.env = &env
 	}
 	if a.locale != nil {
@@ -1737,6 +1753,34 @@ func (a *App) VerticalBarEdge() driver.VerticalBarEdge {
 		return a.env.VerticalBarEdge
 	}
 	return driver.VerticalBarUnspecified
+}
+
+// SetInterfaceOrientation updates only the surface's interface orientation on the current environment and settles. On a target, 0 restores the platform's orientation.
+func (a *App) SetInterfaceOrientation(orientation core.Orientation) {
+	a.t.Helper()
+	o := driver.SingleOrientation(orientation)
+	if a.target != nil {
+		a.interfaceOrientation = &o
+		a.target.setEnvironment()
+		return
+	}
+	var env driver.Environment
+	if a.env != nil {
+		env = *a.env
+	}
+	env.InterfaceOrientation = o
+	a.SetEnvironment(env)
+}
+
+// InterfaceOrientation returns the surface's interface orientation reported to the app's environment.
+func (a *App) InterfaceOrientation() core.Orientation {
+	if a.root != nil {
+		return a.root.Env().InterfaceOrientation()
+	}
+	if a.env != nil {
+		return driver.SingleOrientation(a.env.InterfaceOrientation)
+	}
+	return 0
 }
 
 // SetWindowEnvironment reports one window's environment changed by change, as a platform reports a window minimized, zoomed, full screen or out of sight while the app's other windows stay as they are, and settles: the window the app opened titled title, or the main window for "". The app's own surface, whose Lifecycle is every window's together, and the other windows keep the app's environment. Changes add up until SetEnvironment sets every window's again; each is applied again whenever the window's environment is reported, so change should only set fields of env. It needs a desktop environment, where the app opens windows, and runs headless only.

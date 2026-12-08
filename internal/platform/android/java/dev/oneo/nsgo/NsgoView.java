@@ -1821,10 +1821,36 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             // The fourth's bits are all taken too: a fifth ends the environment. Its bits: Protocol.CAP_WEB_SNAPSHOT, Protocol.CAP_WEB_SUBRESOURCES, Protocol.CAP_NOW_PLAYING and Protocol.CAP_AGE_SIGNALS.
             d.writeByte(Protocol.CAP_WEB_SNAPSHOT | Protocol.CAP_WEB_SUBRESOURCES | Protocol.CAP_NOW_PLAYING
                     | (AgeSignals.isSdkPresent() ? Protocol.CAP_AGE_SIGNALS : 0));
+            // Current interface orientation (one bit of Protocol.ORIENTATION_*, or 0 on TV / without a display).
+            d.writeByte(interfaceOrientation(config, idiom));
         } catch (IOException impossible) {
             throw new AssertionError(impossible);
         }
         return bytes.toByteArray();
+    }
+
+    /** Reports the surface's interface orientation using UIKit's UIInterfaceOrientation convention, or 0 on TV / without a display. */
+    private int interfaceOrientation(Configuration config, int idiom) {
+        if (idiom == Protocol.IDIOM_TV) return 0;
+        Display display = getDisplay();
+        if (display == null) {
+            Activity a = activity();
+            if (a != null && a.getWindowManager() != null) {
+                display = a.getWindowManager().getDefaultDisplay();
+            }
+        }
+        if (display == null) return 0;
+        boolean portrait;
+        if (config.orientation == Configuration.ORIENTATION_PORTRAIT) {
+            portrait = true;
+        } else if (config.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+            portrait = false;
+        } else {
+            android.graphics.Point size = new android.graphics.Point();
+            display.getRealSize(size);
+            portrait = size.y >= size.x;
+        }
+        return Protocol.interfaceOrientation(display.getRotation(), portrait);
     }
 
 

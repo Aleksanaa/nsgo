@@ -526,7 +526,8 @@ func loadUIKit() {
 			{Cmd: sel("sceneDidDisconnect:"), Fn: sceneDidDisconnect},
 			{Cmd: sel("sceneDidBecomeActive:"), Fn: rebuildKeyMenus},
 			{Cmd: sel("scene:continueUserActivity:"), Fn: sceneContinueActivity},
-			{Cmd: sel("scene:openURLContexts:"), Fn: sceneOpenURLContexts}})
+			{Cmd: sel("scene:openURLContexts:"), Fn: sceneOpenURLContexts},
+			{Cmd: sel("windowScene:didUpdateCoordinateSpace:interfaceOrientation:traitCollection:"), Fn: sceneDidUpdateGeometry}})
 }
 
 func register(name string, super objc.Class, protocols []*objc.Protocol, methods []objc.MethodDef) objc.Class {
@@ -702,6 +703,15 @@ func attachScene(cfg driver.SurfaceConfig) {
 func sceneDidDisconnect(self objc.ID, _ objc.SEL, scene objc.ID) {
 	if s := sceneSurface(sessionID(scene.Send(sel("session")))); s != nil {
 		s.detach()
+	}
+}
+
+// sceneDidUpdateGeometry schedules a surface layout pass when the window scene's
+// coordinate space, interface orientation or trait collection changes, including
+// 180-degree rotations where the view's bounds size stays unchanged.
+func sceneDidUpdateGeometry(_ objc.ID, _ objc.SEL, scene, _ objc.ID, _ int, _ objc.ID) {
+	if s := sceneSurface(sessionID(scene.Send(sel("session")))); s != nil {
+		s.layoutChanged()
 	}
 }
 
@@ -988,33 +998,34 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 		DisplayID:           displayID,
 		SafeArea: driver.Edges{Top: driver.Points(in.Top), Right: driver.Points(in.Right),
 			Bottom: driver.Points(in.Bottom), Left: driver.Points(in.Left)},
-		KeyboardHeight:    s.keyboard,
-		KeyboardDuration:  s.keyboardDuration,
-		Dark:              objc.Send[int](traits, sel("userInterfaceStyle")) == dark,
-		FontScale:         float32(objc.Send[float64](body, sel("pointSize")) / 17),
-		TypeScale:         s.typeScale(idiom),
-		ReduceMotion:      uiReduceMotion(),
-		IncreaseContrast:  uiDarkerColors(),
-		ScreenReader:      uiVoiceOver(),
-		RTL:               rtl,
-		PixelRatio:        float32(scale),
-		Locale:            locale,
-		LocaleSettings:    apple.LocaleSettings(),
-		OS:                driver.OSIOS,
-		OSVersion:         osVersion(),
-		Idiom:             idiom,
-		Gamepads:          true,
-		CanRenderDrawings: true,
-		CanRequestReview:  reviewOK,
-		CloudStorage:      cloudOK,
-		VerticalBarEdge:   verticalBarEdge(traits),
-		Lifecycle:         appLifecycle(),
-		ThermalState:      thermal,
-		LowPowerMode:      lowPower,
-		Battery:           apple.ProcessBattery(),
-		AppClip:           appClip(),
-		OpenedURL:         openedURL,
-		Lazy:              lazyMask,
+		KeyboardHeight:       s.keyboard,
+		KeyboardDuration:     s.keyboardDuration,
+		Dark:                 objc.Send[int](traits, sel("userInterfaceStyle")) == dark,
+		FontScale:            float32(objc.Send[float64](body, sel("pointSize")) / 17),
+		TypeScale:            s.typeScale(idiom),
+		ReduceMotion:         uiReduceMotion(),
+		IncreaseContrast:     uiDarkerColors(),
+		ScreenReader:         uiVoiceOver(),
+		RTL:                  rtl,
+		PixelRatio:           float32(scale),
+		Locale:               locale,
+		LocaleSettings:       apple.LocaleSettings(),
+		OS:                   driver.OSIOS,
+		OSVersion:            osVersion(),
+		Idiom:                idiom,
+		Gamepads:             true,
+		CanRenderDrawings:    true,
+		CanRequestReview:     reviewOK,
+		CloudStorage:         cloudOK,
+		VerticalBarEdge:      verticalBarEdge(traits),
+		InterfaceOrientation: s.interfaceOrientation(idiom),
+		Lifecycle:            appLifecycle(),
+		ThermalState:         thermal,
+		LowPowerMode:         lowPower,
+		Battery:              apple.ProcessBattery(),
+		AppClip:              appClip(),
+		OpenedURL:            openedURL,
+		Lazy:                 lazyMask,
 	}
 	applyCapabilities(&env, idiom, capabilities{
 		speech:        apple.SpeechAvailable(),

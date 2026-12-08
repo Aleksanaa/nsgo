@@ -65,3 +65,20 @@ func sceneOrientation(scene objc.ID) uint {
 	}
 	return 1 << orientation
 }
+
+// interfaceOrientation reads the window scene's UIInterfaceOrientation, or 0 on
+// tvOS, Mac Catalyst / Designed for iPad, or when no window scene is attached.
+func (s *surface) interfaceOrientation(idiom driver.Idiom) driver.Orientation {
+	if idiom == driver.IdiomTV || idiom == driver.IdiomMac {
+		return 0
+	}
+	window := s.uiWindow()
+	if window == 0 || !objc.Send[bool](window, sel("respondsToSelector:"), sel("windowScene")) {
+		return 0
+	}
+	scene := window.Send(sel("windowScene"))
+	if scene == 0 || !objc.Send[bool](scene, sel("respondsToSelector:"), sel("interfaceOrientation")) {
+		return 0
+	}
+	return mapInterfaceOrientation(objc.Send[int](scene, sel("interfaceOrientation")))
+}

@@ -107,9 +107,15 @@ func (s *surface) watchChanges() {
 		return nil
 	}))
 	s.doc.Call("addEventListener", "visibilitychange", displayChanged)
-	if screen := g.Get("screen"); screen.Truthy() && screen.Get("addEventListener").Type() == js.TypeFunction {
-		screen.Call("addEventListener", "change", displayChanged)
+	if screen := g.Get("screen"); screen.Truthy() {
+		if screen.Get("addEventListener").Type() == js.TypeFunction {
+			screen.Call("addEventListener", "change", displayChanged)
+		}
+		if orientation := screen.Get("orientation"); orientation.Truthy() && eventTarget(orientation) {
+			orientation.Call("addEventListener", "change", w.changed)
+		}
 	}
+	g.Call("addEventListener", "orientationchange", w.changed)
 	s.measureDisplayRate()
 	s.watchBattery()
 	g.Call("addEventListener", "pageshow", w.changed)
@@ -198,34 +204,54 @@ func (s *surface) updateEnv() {
 		s.measureDisplayRate()
 	}
 	if env := s.environment(); !env.Equal(s.env) {
-		if env.Lifecycle == driver.LifecycleBackground || !env.HapticPatterns {
-			s.stopHapticPattern()
-		}
-		repaint := env.PixelRatio != s.env.PixelRatio
-		darkChanged := env.Dark != s.env.Dark
-		s.env = env
+		s.applyEnvChange(env)
 		s.engine.SetEnvironment(env)
-		for _, v := range s.views {
-			if repaint && v != nil && v.kind == driver.KindCanvas {
-				if ch := canvases.Load(); ch != nil {
-					ch.paint(s, v)
-				}
-			}
-			if repaint && v != nil && v.gl != nil {
-				if sh := shaders.Load(); sh != nil {
-					sh.shadeLater(s, v)
-				}
-			}
-			if repaint && v != nil && v.gpu != nil {
-				if g := gpus.Load(); g != nil {
-					g.resize(s, v)
-				}
+	}
+}
+
+func (s *surface) applyEnvChange(env driver.Environment) {
+	if env.Lifecycle == driver.LifecycleBackground || !env.HapticPatterns {
+		s.stopHapticPattern()
+	}
+	repaint := env.PixelRatio != s.env.PixelRatio
+	darkChanged := env.Dark != s.env.Dark
+	s.env = env
+	for _, v := range s.views {
+		if repaint && v != nil && v.kind == driver.KindCanvas {
+			if ch := canvases.Load(); ch != nil {
+				ch.paint(s, v)
 			}
 		}
-		if repaint || darkChanged {
-			s.refreshGlassAppearance()
+		if repaint && v != nil && v.gl != nil {
+			if sh := shaders.Load(); sh != nil {
+				sh.shadeLater(s, v)
+			}
+		}
+		if repaint && v != nil && v.gpu != nil {
+			if g := gpus.Load(); g != nil {
+				g.resize(s, v)
+			}
 		}
 	}
+	if repaint || darkChanged {
+		s.refreshGlassAppearance()
+	}
+}
+
+// webInterfaceOrientation reads screen.orientation.type where the browser exposes it.
+func webInterfaceOrientation(screen js.Value) driver.Orientation {
+	if !screen.Truthy() {
+		return 0
+	}
+	orientation := screen.Get("orientation")
+	if !orientation.Truthy() {
+		return 0
+	}
+	typ := orientation.Get("type")
+	if typ.Type() != js.TypeString {
+		return 0
+	}
+	return parseScreenOrientation(typ.String())
 }
 
 // motionReduced is the app's reduced motion: the page's, or what a test pins over it.
@@ -370,20 +396,21 @@ func (s *surface) environment() driver.Environment {
 			Top: length("paddingTop"), Right: length("paddingRight"),
 			Bottom: length("paddingBottom"), Left: length("paddingLeft"),
 		},
-		Dark:             w.dark.Get("matches").Bool(),
-		ReduceMotion:     w.reduce.Get("matches").Bool(),
-		IncreaseContrast: w.contrast.Get("matches").Bool(),
-		FontScale:        float32(length("width") / 16),
-		PixelRatio:       float32(g.Get("devicePixelRatio").Float()),
-		OS:               driver.OSWeb,
-		CanSetPageHead:   s.whole,
-		HasWebView:       true,
-		CustomCursor:     true,
-		AppleKeyboard:    apple,
-		Idiom:            driver.IdiomPhone,
-		FullScreen:       s.browserFullscreen(),
-		CanFullScreen:    s.browserCanFullscreen(),
-		Battery:          webBattery(w.batteryLevel, w.batteryCharge, w.batteryKnown),
+		Dark:                 w.dark.Get("matches").Bool(),
+		ReduceMotion:         w.reduce.Get("matches").Bool(),
+		IncreaseContrast:     w.contrast.Get("matches").Bool(),
+		FontScale:            float32(length("width") / 16),
+		PixelRatio:           float32(g.Get("devicePixelRatio").Float()),
+		OS:                   driver.OSWeb,
+		CanSetPageHead:       s.whole,
+		HasWebView:           true,
+		CustomCursor:         true,
+		AppleKeyboard:        apple,
+		Idiom:                driver.IdiomPhone,
+		InterfaceOrientation: webInterfaceOrientation(g.Get("screen")),
+		FullScreen:           s.browserFullscreen(),
+		CanFullScreen:        s.browserCanFullscreen(),
+		Battery:              webBattery(w.batteryLevel, w.batteryCharge, w.batteryKnown),
 	}
 	if s.whole {
 		env.OpenedURL = g.Get("location").Get("href").String()

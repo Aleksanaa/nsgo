@@ -148,6 +148,8 @@ type Environment struct {
 	CanExcludeFromCapture bool
 	// VerticalBarEdge is the edge the system chose for a vertical bar where it may place one, as iOS 27.1 does; Unspecified elsewhere. It is not geometry: Tree.Resize reports that.
 	VerticalBarEdge VerticalBarEdge
+	// InterfaceOrientation is the current interface orientation, one bit of Orientation (matching UIKit's UIInterfaceOrientation), or 0 where there is none, as on desktops.
+	InterfaceOrientation Orientation
 	// RTL lays the app out right to left.
 	RTL bool
 	// PixelRatio is device pixels per point; 0 means 1.
@@ -471,6 +473,7 @@ func (e Environment) Equal(other Environment) bool {
 		e.CanSkipTaskbar == other.CanSkipTaskbar &&
 		e.CanExcludeFromCapture == other.CanExcludeFromCapture &&
 		e.VerticalBarEdge == other.VerticalBarEdge &&
+		e.InterfaceOrientation == other.InterfaceOrientation &&
 		e.RTL == other.RTL &&
 		e.PixelRatio == other.PixelRatio &&
 		e.Locale == other.Locale &&

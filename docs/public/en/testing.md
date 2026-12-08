@@ -66,6 +66,7 @@ Each step waits until the app settles and its animations end.
 - `nsgotest.NewHTTPTransport` answers HTTP requests in the process, headless and on the web.
 - `nsgotest.Storage` starts with saved data; `nsgotest.Environment` sets the platform, appearance, idiom and more; `nsgotest.Locale` and `nsgotest.Idiom` set one thing.
 - `nsgotest.VerticalBarEdge` sets the initial vertical bar edge. On a target, `app.SetVerticalBarEdge` changes just that edge without replacing other settings; pass `core.VerticalBarUnspecified` to use the platform's edge.
+- `nsgotest.InterfaceOrientation` sets the initial interface orientation. On a target, `app.SetInterfaceOrientation` changes just the orientation without replacing other settings; pass `0` to use the platform's orientation.
 - Headless runs use the phone idiom; pass `nsgotest.Idiom(core.IdiomDesktop)` for desktop layouts.
 
 ## Time

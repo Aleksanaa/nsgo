@@ -1724,17 +1724,82 @@ const (
 	ModalFormSheet
 )
 
-// Orientation is a set of interface orientations.
+// Orientation is a bitmask of interface orientations, named after UIKit's
+// UIInterfaceOrientation. In UIKit, interface orientation describes how the
+// interface is rotated relative to the device, which is opposite to
+// UIDeviceOrientation for landscape: OrientationLandscapeLeft has the device's
+// natural bottom (home edge) on the left and its natural top (camera/notch) on
+// the right (device turned 90° clockwise from portrait);
+// OrientationLandscapeRight has the natural bottom on the right and the natural
+// top on the left (device turned 90° counter-clockwise from portrait).
 type Orientation uint8
 
 const (
+	// OrientationPortrait is upright, with the device's natural top at the top
+	// and its natural bottom at the bottom.
 	OrientationPortrait Orientation = 1 << iota
+	// OrientationPortraitUpsideDown is rotated 180°, with the device's natural
+	// bottom at the top and its natural top at the bottom.
 	OrientationPortraitUpsideDown
+	// OrientationLandscapeLeft is landscape with the device's natural bottom
+	// (home edge) on the left and its natural top (camera/notch) on the right
+	// (UIKit UIInterfaceOrientationLandscapeLeft).
 	OrientationLandscapeLeft
+	// OrientationLandscapeRight is landscape with the device's natural bottom
+	// (home edge) on the right and its natural top (camera/notch) on the left
+	// (UIKit UIInterfaceOrientationLandscapeRight).
 	OrientationLandscapeRight
 
 	OrientationLandscape = OrientationLandscapeLeft | OrientationLandscapeRight
 )
+
+// SingleOrientation returns o if it names one of the four interface
+// orientations, or 0 otherwise.
+func SingleOrientation(o Orientation) Orientation {
+	switch o {
+	case OrientationPortrait, OrientationPortraitUpsideDown, OrientationLandscapeLeft, OrientationLandscapeRight:
+		return o
+	default:
+		return 0
+	}
+}
+
+// String returns the orientation's name, or "|" between names for a mask.
+func (o Orientation) String() string {
+	switch o {
+	case 0:
+		return "unknown"
+	case OrientationPortrait:
+		return "portrait"
+	case OrientationPortraitUpsideDown:
+		return "portrait-upside-down"
+	case OrientationLandscapeLeft:
+		return "landscape-left"
+	case OrientationLandscapeRight:
+		return "landscape-right"
+	}
+	var out string
+	for _, part := range []struct {
+		bit  Orientation
+		name string
+	}{
+		{OrientationPortrait, "portrait"},
+		{OrientationPortraitUpsideDown, "portrait-upside-down"},
+		{OrientationLandscapeLeft, "landscape-left"},
+		{OrientationLandscapeRight, "landscape-right"},
+	} {
+		if o&part.bit != 0 {
+			if out != "" {
+				out += "|"
+			}
+			out += part.name
+		}
+	}
+	if out == "" {
+		return "unknown"
+	}
+	return out
+}
 
 // ScreenAnimation is how a screen of a stack enters and leaves: a push
 // takes the pushed screen's, a pop the popped one's. ScreenDefault is the

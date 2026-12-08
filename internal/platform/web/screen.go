@@ -220,35 +220,3 @@ func (s *surface) unlockOrientation() {
 		}
 	}
 }
-
-func browserOrientation(mask driver.Orientation, current string) string {
-	const portrait = driver.OrientationPortrait | driver.OrientationPortraitUpsideDown
-	switch mask {
-	case portrait | driver.OrientationLandscape:
-		return "any"
-	case portrait:
-		return "portrait"
-	case driver.OrientationLandscape:
-		return "landscape"
-	}
-	first := ""
-	for _, direction := range []struct {
-		flag driver.Orientation
-		name string
-	}{
-		{driver.OrientationPortrait, "portrait-primary"},
-		{driver.OrientationPortraitUpsideDown, "portrait-secondary"},
-		{driver.OrientationLandscapeLeft, "landscape-primary"},
-		{driver.OrientationLandscapeRight, "landscape-secondary"},
-	} {
-		if mask&direction.flag != 0 {
-			if direction.name == current {
-				return current
-			}
-			if first == "" {
-				first = direction.name
-			}
-		}
-	}
-	return first
-}

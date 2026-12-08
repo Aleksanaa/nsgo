@@ -45,7 +45,7 @@ Location works on Apple platforms, Android, Windows, Linux (GeoClue) and secure 
 
 ## Motion
 
-`cx.WatchMotion` streams the accelerometer, gyroscope, magnetometer and fused motion, every 20 ms by default. It needs `core.PermissionMotion`. Browsers give motion on phones only; on Safari, ask from a press.
+`cx.WatchMotion` streams the accelerometer, gyroscope, magnetometer and fused motion, every 20 ms by default. It needs `core.PermissionMotion`. Browsers give motion on phones only; on Safari, ask from a press. Samples are in the natural device frame; call `v.InOrientation(cx.Env().InterfaceOrientation())` on a `core.SensorVector` to rotate it into the current interface frame.
 
 ## Fitness, regions and bounded motion
 

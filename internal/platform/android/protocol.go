@@ -583,6 +583,8 @@ func readResize(r *reader) (driver.Size, driver.Geometry, *driver.Environment) {
 // readEnvironment reads the environment NsgoView.environment writes.
 func readEnvironment(r *reader) driver.Environment {
 	env, _, _ := readEnvironmentCapabilities(r)
+	_ = readFifthCapabilities(r)
+	env.InterfaceOrientation = readInterfaceOrientation(r)
 	return env
 }
 
@@ -652,6 +654,16 @@ func readFifthCapabilities(r *reader) byte {
 		return r.byte()
 	}
 	return 0
+}
+
+// readInterfaceOrientation reads the interface orientation byte appended after
+// the fifth capability byte; an older runtime that ends at the fifth byte
+// reports 0.
+func readInterfaceOrientation(r *reader) driver.Orientation {
+	if len(r.buf) == 0 {
+		return 0
+	}
+	return driver.SingleOrientation(driver.Orientation(r.byte()))
 }
 
 // capFolderHandles is the fourth capability byte's bit for a runtime that keeps opened document descriptors across folder reads (Protocol.CAP_FOLDER_HANDLES): an older runtime treats every folder op other than folderList as a stateless folderRead, so Go opens handles only when this bit is set.

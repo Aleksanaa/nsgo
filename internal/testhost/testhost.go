@@ -255,6 +255,9 @@ type EnvironmentPin struct {
 	// VerticalBarEdge takes precedence over Full's edge, including when
 	// explicitly Unspecified to keep the platform's edge.
 	VerticalBarEdge *driver.VerticalBarEdge
+	// InterfaceOrientation takes precedence over Full's orientation, including
+	// when explicitly 0 to keep the platform's orientation.
+	InterfaceOrientation *driver.Orientation
 	// Locale, the Locale option's, takes precedence over Full's locale.
 	Locale *string
 }
@@ -263,6 +266,7 @@ type EnvironmentPin struct {
 // The OS, idiom, safe area and other fields not pinned stay the platform's.
 func Pin(env driver.Environment, p EnvironmentPin) driver.Environment {
 	edge := driver.VerticalBarUnspecified
+	var orientation driver.Orientation
 	if pin := p.Full; pin != nil {
 		env.Dark, env.ReduceMotion, env.IncreaseContrast = pin.Dark, pin.ReduceMotion, pin.IncreaseContrast
 		env.Camera, env.ScanCode, env.CameraPreview = pin.Camera, pin.ScanCode, pin.CameraPreview
@@ -292,6 +296,7 @@ func Pin(env driver.Environment, p EnvironmentPin) driver.Environment {
 			env.DeviceModel = pin.DeviceModel
 		}
 		edge = pin.VerticalBarEdge
+		orientation = driver.SingleOrientation(pin.InterfaceOrientation)
 	}
 	if p.Locale != nil {
 		env.Locale = *p.Locale
@@ -301,6 +306,12 @@ func Pin(env driver.Environment, p EnvironmentPin) driver.Environment {
 	}
 	if edge != driver.VerticalBarUnspecified {
 		env.VerticalBarEdge = edge
+	}
+	if p.InterfaceOrientation != nil {
+		orientation = driver.SingleOrientation(*p.InterfaceOrientation)
+	}
+	if orientation != 0 {
+		env.InterfaceOrientation = orientation
 	}
 	return env
 }

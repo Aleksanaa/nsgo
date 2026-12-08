@@ -590,6 +590,36 @@ final class Protocol {
     static final int ORIENTATION_LANDSCAPE_RIGHT = 8;
     static final int ORIENTATION_LANDSCAPE = 12;
 
+    /**
+     * Maps Android's Display.getRotation() (0/1/2/3 for 0°/90°/180°/270°) and
+     * whether the current configuration is portrait to NSGo's Orientation bit
+     * (matching UIKit's UIInterfaceOrientation).
+     */
+    static int interfaceOrientation(int rotation, boolean portrait) {
+        if (portrait) {
+            switch (rotation) {
+                case 0: // Surface.ROTATION_0
+                case 3: // Surface.ROTATION_270
+                    return ORIENTATION_PORTRAIT;
+                case 2: // Surface.ROTATION_180
+                case 1: // Surface.ROTATION_90
+                    return ORIENTATION_PORTRAIT_UPSIDE_DOWN;
+                default:
+                    return 0;
+            }
+        }
+        switch (rotation) {
+            case 0: // Surface.ROTATION_0
+            case 1: // Surface.ROTATION_90
+                return ORIENTATION_LANDSCAPE_RIGHT;
+            case 2: // Surface.ROTATION_180
+            case 3: // Surface.ROTATION_270
+                return ORIENTATION_LANDSCAPE_LEFT;
+            default:
+                return 0;
+        }
+    }
+
     static final int ITEM_KEEP_IMAGE = 112;
     static final int ITEM_RELEASE_IMAGE = 113;
     static final int ITEM_REQUEST_REVIEW = 115;

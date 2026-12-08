@@ -929,7 +929,12 @@ func (t *target) advance(d time.Duration, run bool) {
 }
 
 func (a *App) environmentPin() testhost.EnvironmentPin {
-	return testhost.EnvironmentPin{Full: a.env, VerticalBarEdge: a.verticalBarEdge, Locale: a.locale}
+	return testhost.EnvironmentPin{
+		Full:                 a.env,
+		VerticalBarEdge:      a.verticalBarEdge,
+		InterfaceOrientation: a.interfaceOrientation,
+		Locale:               a.locale,
+	}
 }
 
 func (t *target) setEnvironment() {

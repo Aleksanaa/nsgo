@@ -83,6 +83,23 @@ const (
 // magnetic field µT. A face-up device at rest reads +9.80665 on z.
 type SensorVector struct{ X, Y, Z float64 }
 
+// InOrientation rotates v from the natural portrait device frame into the
+// interface frame of orientation (x right on screen, y up on screen, z out of
+// the screen). For OrientationPortrait, zero, or any mask that does not name a
+// single interface orientation, v is returned unchanged.
+func (v SensorVector) InOrientation(orientation Orientation) SensorVector {
+	switch orientation {
+	case OrientationPortraitUpsideDown:
+		return SensorVector{X: -v.X, Y: -v.Y, Z: v.Z}
+	case OrientationLandscapeLeft:
+		return SensorVector{X: v.Y, Y: -v.X, Z: v.Z}
+	case OrientationLandscapeRight:
+		return SensorVector{X: -v.Y, Y: v.X, Z: v.Z}
+	default:
+		return v
+	}
+}
+
 // SensorQuaternion rotates the device frame into east-north-up world axes
 // when HeadingReferenced, or an arbitrary horizontal frame otherwise.
 type SensorQuaternion struct{ X, Y, Z, W float64 }

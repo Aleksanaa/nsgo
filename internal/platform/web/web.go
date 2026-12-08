@@ -533,7 +533,13 @@ func open(app engine.App, opts Options, test *testOpen) *surface {
 	}
 	// The host can change size without the window doing so.
 	observer := js.Global().Get("ResizeObserver").New(js.FuncOf(func(js.Value, []js.Value) any {
-		s.engine.Resize(s.size(), driver.Geometry{})
+		size := s.size()
+		if env := s.environment(); !env.Equal(s.env) {
+			s.applyEnvChange(env)
+			s.engine.ResizeWithEnvironment(size, driver.Geometry{}, env)
+		} else {
+			s.engine.Resize(size, driver.Geometry{})
+		}
 		s.requestGlassPaint()
 		return nil
 	}))

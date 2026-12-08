@@ -15,8 +15,9 @@ import (
 // TestRotationPublishesSizeAndSafeAreaTogether observes every reactive update, including those during UIKit's transition, rather than only its final layout.
 func TestRotationPublishesSizeAndSafeAreaTogether(t *testing.T) {
 	type observation struct {
-		size core.Size
-		safe core.Edges
+		size   core.Size
+		safe   core.Edges
+		orient core.Orientation
 	}
 	var mu sync.Mutex
 	var observed []observation
@@ -27,7 +28,7 @@ func TestRotationPublishesSizeAndSafeAreaTogether(t *testing.T) {
 		phone = cx.Env().OS() == core.OSIOS && cx.Env().Idiom() == core.IdiomPhone
 		cx.RequestOrientation(core.OrientationPortrait)
 		cx.Effect(func() {
-			value := observation{cx.Env().Window(), cx.Env().SafeArea()}
+			value := observation{cx.Env().Window(), cx.Env().SafeArea(), cx.Env().InterfaceOrientation()}
 			mu.Lock()
 			observed = append(observed, value)
 			mu.Unlock()
@@ -47,8 +48,8 @@ func TestRotationPublishesSizeAndSafeAreaTogether(t *testing.T) {
 		t.Helper()
 		app.Post(func() { scope.RequestOrientation(mask) })
 		app.WaitUntil(5*time.Second, func() bool {
-			size := latest().size
-			return size.Width > 0 && size.Height > 0 && (size.Height > size.Width) == portrait
+			got := latest()
+			return got.size.Width > 0 && got.size.Height > 0 && (got.size.Height > got.size.Width) == portrait && got.orient == mask
 		})
 		// Let the native transition finish while the effect continues recording.
 		until := time.Now().Add(500 * time.Millisecond)
@@ -62,6 +63,9 @@ func TestRotationPublishesSizeAndSafeAreaTogether(t *testing.T) {
 	left := rotate(core.OrientationLandscapeLeft, false)
 	rotate(core.OrientationPortrait, true)
 	right := rotate(core.OrientationLandscapeRight, false)
+	if portrait.orient != core.OrientationPortrait || left.orient != core.OrientationLandscapeLeft || right.orient != core.OrientationLandscapeRight {
+		t.Fatalf("settled orientations = portrait:%v left:%v right:%v", portrait.orient, left.orient, right.orient)
+	}
 	if portrait.safe == left.safe || portrait.safe == right.safe {
 		t.Skip("this surface has no orientation-dependent safe area")
 	}

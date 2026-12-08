@@ -16,7 +16,6 @@ import android.os.Bundle;
 import android.view.ContextThemeWrapper;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
-import android.view.Surface;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
@@ -186,15 +185,14 @@ public class NsgoActivity extends Activity {
         // if it is allowed, else lock to an allowed one in the same axis when possible.
         boolean upright = getResources().getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT;
         int rotation = getWindowManager().getDefaultDisplay().getRotation();
-        boolean reverse = rotation == Surface.ROTATION_180 || rotation == Surface.ROTATION_270;
-        int current = upright ? (reverse ? upsideDown : portrait) : (reverse ? right : left);
+        int current = Protocol.interfaceOrientation(rotation, upright);
         int sameAxis = mask & (upright ? bothPortrait : Protocol.ORIENTATION_LANDSCAPE);
         int chosen = (current & mask) != 0 ? current : Integer.lowestOneBit(sameAxis != 0 ? sameAxis : mask);
         switch (chosen) {
             case portrait: return ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
             case upsideDown: return ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT;
-            case left: return ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE;
-            case right: return ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE;
+            case right: return ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE;
+            case left: return ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE;
             default: return ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
         }
     }

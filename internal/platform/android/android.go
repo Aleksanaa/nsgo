@@ -612,6 +612,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 		case msgEnvironment:
 			env, third, fourth := readEnvironmentCapabilities(&r)
 			fifth := readFifthCapabilities(&r)
+			env.InterfaceOrientation = readInterfaceOrientation(&r)
 			s.webSubresources.Store(fifth&capWebSubresources != 0)
 			s.webSnapshots.Store(fifth&capWebSnapshot != 0)
 			s.extendedMessages.Store(third&capExtendedMessages != 0)

@@ -140,6 +140,8 @@ cx.OnBatteryChange(func(b core.Battery) { log.Printf("battery %v %v", b.Level, b
 
 ## Interface orientation
 
+`cx.Env().InterfaceOrientation()` returns the surface's current interface orientation — `core.OrientationPortrait`, `core.OrientationPortraitUpsideDown`, `core.OrientationLandscapeLeft` or `core.OrientationLandscapeRight`, or `0` where there is none (as on desktops) — and updates on rotation alongside `Window` and `SafeArea`. Names follow UIKit's `UIInterfaceOrientation`: `OrientationLandscapeLeft` puts the device's natural bottom (home edge) on the left and its natural top (camera/notch) on the right; `OrientationLandscapeRight` puts the natural bottom on the right and natural top on the left.
+
 `cx.RequestOrientation(core.OrientationLandscape)` asks for landscape, such as for a full-screen player, until its scope ends. In a browser, enter full screen first with `desktop.ToggleFullScreen(cx)` from a press; `cx.OnOrientationError` reports browser refusals (`core.ErrOrientationNotAllowed`) and unsupported browsers (`core.ErrOrientationUnsupported`).
 
 ## System edge gestures

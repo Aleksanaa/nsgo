@@ -2025,6 +2025,39 @@ func TestVerticalBarEdgeOptionAndSetter(t *testing.T) {
 	}
 }
 
+func TestInterfaceOrientationOptionAndSetter(t *testing.T) {
+	app := Start(t, func(cx *core.Scope) core.Node {
+		return core.Text{ContentFunc: func() string {
+			return cx.Env().InterfaceOrientation().String() + ":" + string(cx.Env().OS())
+		}, TestID: "orient"}
+	}, InterfaceOrientation(core.OrientationLandscapeLeft), Environment(core.Environment{OS: core.OSIOS, Dark: true, InterfaceOrientation: core.OrientationPortrait}))
+
+	if got := app.InterfaceOrientation(); got != core.OrientationLandscapeLeft {
+		t.Fatalf("app.InterfaceOrientation() = %v, want landscape-left", got)
+	}
+	if got := app.Find("id:orient").Text; got != "landscape-left:ios" {
+		t.Fatalf("initial text = %q, want landscape-left:ios", got)
+	}
+	app.SetInterfaceOrientation(core.OrientationLandscapeRight)
+	if got := app.InterfaceOrientation(); got != core.OrientationLandscapeRight {
+		t.Fatalf("after SetInterfaceOrientation(landscape-right): %v", got)
+	}
+	if got := app.Find("id:orient").Text; got != "landscape-right:ios" {
+		t.Fatalf("updated text = %q, want landscape-right:ios (preserving OS)", got)
+	}
+	app.SetInterfaceOrientation(core.OrientationPortraitUpsideDown)
+	if got := app.Find("id:orient").Text; got != "portrait-upside-down:ios" {
+		t.Fatalf("upside-down text = %q, want portrait-upside-down:ios", got)
+	}
+	app.SetInterfaceOrientation(0)
+	if got := app.InterfaceOrientation(); got != 0 {
+		t.Fatalf("after SetInterfaceOrientation(0): %v", got)
+	}
+	if got := app.Find("id:orient").Text; got != "unknown:ios" {
+		t.Fatalf("reset text = %q, want unknown:ios", got)
+	}
+}
+
 func TestAdvanceRespectsPreferredFrameRate(t *testing.T) {
 	var frames []time.Time
 	app := Start(t, func(cx *core.Scope) core.Node {
@@ -2344,7 +2377,7 @@ func TestLocaleOptionChangesOnlyTheLocale(t *testing.T) {
 	if got, want := read(Locale("zh-CN")), fmt.Sprintf(`locale="zh-CN" dark=false drawings=%v`, drawings); got != want {
 		t.Errorf("with Locale = %s, want %s", got, want)
 	}
-	for _, opt := range []Option{Idiom(core.IdiomDesktop), VerticalBarEdge(core.VerticalBarTrailing)} {
+	for _, opt := range []Option{Idiom(core.IdiomDesktop), VerticalBarEdge(core.VerticalBarTrailing), InterfaceOrientation(core.OrientationPortrait)} {
 		if got, want := read(opt), fmt.Sprintf(`locale="" dark=false drawings=%v`, drawings); got != want {
 			t.Errorf("with another part's option = %s, want %s", got, want)
 		}
