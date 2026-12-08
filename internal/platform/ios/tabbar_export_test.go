@@ -20,3 +20,21 @@ func TabBadgeForTest(index int) (item uintptr, badge, value string) {
 	})
 	return
 }
+
+// TabItemForTest reads the tab's identity, title, accessibility label and selection state from UIKit.
+func TabItemForTest(index int) (item uintptr, title, label string, selected bool) {
+	onMainSync(func() {
+		for _, bar := range tabBars {
+			if index >= len(bar.items) {
+				continue
+			}
+			it := bar.items[index]
+			item = uintptr(it)
+			title = apple.GoString(it.Send(sel("title")))
+			label = apple.GoString(it.Send(sel("accessibilityLabel")))
+			selected = bar.bar != 0 && bar.bar.Send(sel("selectedItem")) == it
+			return
+		}
+	})
+	return
+}

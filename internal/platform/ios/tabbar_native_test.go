@@ -25,20 +25,36 @@ func TestTabBarRetitlesUIKitItemsInPlace(t *testing.T) {
 		}
 		bar.SetProp("items", items("Search"))
 		before := slices.Clone(bar.items)
+		if len(before) != 2 {
+			t.Fatalf("UIKit items = %d, want 2", len(before))
+		}
+		if label := apple.GoString(before[0].Send(sel("accessibilityLabel"))); label != "Home" {
+			t.Errorf("initial UIKit tab 0 accessibility label = %q, want Home", label)
+		}
+		if label := apple.GoString(before[1].Send(sel("accessibilityLabel"))); label != "Search" {
+			t.Errorf("initial UIKit tab 1 accessibility label = %q, want Search", label)
+		}
 		bar.SetProp("label", "Rubriques")
-		bar.SetProp("items", items("Rechercher"))
-		if len(before) != 2 || !slices.Equal(before, bar.items) {
-			t.Errorf("UIKit item identities changed with the title")
-			return
-		}
-		if selected := bar.bar.Send(sel("selectedItem")); selected != before[1] {
-			t.Errorf("UIKit selection changed after retitling")
-		}
-		if name := apple.GoString(bar.bar.Send(sel("accessibilityLabel"))); name != "Rubriques" {
-			t.Errorf("UIKit tab bar accessibility label = %q", name)
-		}
-		if title := apple.GoString(before[1].Send(sel("title"))); title != "Rechercher" {
-			t.Errorf("UIKit tab title = %q", title)
+		for _, want := range []string{"Rechercher", "", "搜索"} {
+			bar.SetProp("items", items(want))
+			if !slices.Equal(before, bar.items) {
+				t.Fatalf("UIKit item identities changed with title %q", want)
+			}
+			if selected := bar.bar.Send(sel("selectedItem")); selected != before[1] {
+				t.Errorf("UIKit selection changed after retitling to %q", want)
+			}
+			if name := apple.GoString(bar.bar.Send(sel("accessibilityLabel"))); name != "Rubriques" {
+				t.Errorf("UIKit tab bar accessibility label = %q, want Rubriques", name)
+			}
+			if label := apple.GoString(before[0].Send(sel("accessibilityLabel"))); label != "Home" {
+				t.Errorf("unchanged UIKit tab 0 accessibility label = %q, want Home", label)
+			}
+			if title := apple.GoString(before[1].Send(sel("title"))); title != want {
+				t.Errorf("UIKit tab title = %q, want %q", title, want)
+			}
+			if label := apple.GoString(before[1].Send(sel("accessibilityLabel"))); label != want {
+				t.Errorf("UIKit tab accessibility label = %q, want %q", label, want)
+			}
 		}
 	})
 }
@@ -262,6 +278,9 @@ func TestTabBarSVGTemplateImages(t *testing.T) {
 		}
 		if title := apple.GoString(bar.items[0].Send(sel("title"))); title != "Accueil" {
 			t.Errorf("retitled tab 0 = %q, want Accueil", title)
+		}
+		if label := apple.GoString(bar.items[0].Send(sel("accessibilityLabel"))); label != "Accueil" {
+			t.Errorf("retitled tab 0 accessibility label = %q, want Accueil", label)
 		}
 
 		// Changing the SVG replaces the UIKit items with the new template image.

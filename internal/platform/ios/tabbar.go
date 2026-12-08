@@ -526,8 +526,12 @@ func (t *tabBar) setItems(list []any) {
 	scale := t.displayScale()
 	if tabBarIconsEqual(t.specs, specs) && (!tabBarHasDrawings(specs) || t.scale == scale) {
 		for i, item := range t.items {
-			if apple.GoString(item.Send(sel("title"))) != specs[i].title {
-				item.Send(sel("setTitle:"), apple.NSString(specs[i].title))
+			title := specs[i].title
+			if apple.GoString(item.Send(sel("title"))) != title {
+				item.Send(sel("setTitle:"), apple.NSString(title))
+			}
+			if apple.GoString(item.Send(sel("accessibilityLabel"))) != title {
+				item.Send(sel("setAccessibilityLabel:"), nsOrNil(title))
 			}
 		}
 		t.specs = specs
@@ -551,6 +555,7 @@ func (t *tabBar) setItems(list []any) {
 		image := objc.ID(resolveTabBarImage(spec, systemImage, svgImage))
 		item := objc.ID(apple.Class("UITabBarItem")).Send(selAlloc).
 			Send(sel("initWithTitle:image:tag:"), apple.NSString(spec.title), image, i)
+		item.Send(sel("setAccessibilityLabel:"), nsOrNil(spec.title))
 		t.items = append(t.items, item)
 		array.Send(sel("addObject:"), item)
 		item.Send(selRelease)

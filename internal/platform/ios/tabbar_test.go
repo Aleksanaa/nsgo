@@ -44,3 +44,44 @@ func TestTabBarBadgesNative(t *testing.T) {
 		})
 	}
 }
+
+func TestTabBarRetitleAccessibilityLabelNative(t *testing.T) {
+	if nsgotest.Target() == "tvos_simulator" {
+		t.Skip("requires the iOS tab bar")
+	}
+	var setTitles func([2]string)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		titles := core.NewSignal(cx, [2]string{"ホーム", "設定"})
+		selected := core.NewSignal(cx, 1)
+		setTitles = titles.Set
+		return mobile.TabBar{
+			TestID:   "bar",
+			Selected: selected.Get,
+			ItemsFunc: func() []mobile.TabBarItem {
+				ts := titles.Get()
+				return []mobile.TabBarItem{
+					{Title: ts[0], Icon: "house"},
+					{Title: ts[1], Icon: "gear"},
+				}
+			},
+		}
+	})
+	app.WaitFor("id:bar", 5*time.Second)
+	var items [2]uintptr
+	for _, want := range [][2]string{{"ホーム", "設定"}, {"首页", "设置"}, {"Home", "Settings"}} {
+		app.Post(func() { setTitles(want) })
+		app.WaitUntil(5*time.Second, func() bool {
+			for i, title := range want {
+				id, gotTitle, gotLabel, selected := ios.TabItemForTest(i)
+				if id == 0 || gotTitle != title || gotLabel != title || selected != (i == 1) {
+					return false
+				}
+				if items[i] != 0 && items[i] != id {
+					t.Fatalf("title update recreated UITabBarItem %d: %x to %x", i, items[i], id)
+				}
+				items[i] = id
+			}
+			return true
+		})
+	}
+}
