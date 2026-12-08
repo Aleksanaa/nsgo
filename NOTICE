@@ -90,8 +90,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 The App Store Connect Game Center workflow in cmd/nsgo/publish_gameservices.go
-follows App Store Connect CLI, https://github.com/rorkai/App-Store-Connect-CLI,
-under the MIT License:
+and the version release and phased release workflows in
+cmd/nsgo/publish_appstore.go follow App Store Connect CLI,
+https://github.com/rorkai/App-Store-Connect-CLI, under the MIT License:
 
 MIT License
 
@@ -114,7 +115,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
 The nsgo tool identifies license text with Google's licenseclassifier,
 https://github.com/google/licenseclassifier, licensed under Apache-2.0.
 Its Go dependencies include go-diff (MIT, https://github.com/sergi/go-diff)

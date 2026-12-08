@@ -140,6 +140,21 @@ nsgo publish macos path/to/Hello.pkg
 
 工具会检查构建号，并报告 TestFlight 的处理结果。每次上传都要提高 `build_number`。在 App Store Connect 中提交审核。
 
+App Review 通过后，可以在任意操作系统上手动发布版本或控制 7 天分阶段发布（1%、2%、5%、10%、20%、50%、100%）：
+
+```sh
+nsgo publish -store appstore -phased-release              # 或在 store/listing.yaml 中设置 app_store.phased_release: true
+nsgo publish appstore release                             # 发布处于 PENDING_DEVELOPER_RELEASE 状态的版本
+nsgo publish appstore phased-release status               # 查看版本状态、发布天数与百分比
+nsgo publish appstore phased-release enable               # 在发布前开启分阶段发布
+nsgo publish appstore phased-release pause                # 暂停进行中的分阶段发布
+nsgo publish appstore phased-release resume               # 恢复已暂停的分阶段发布
+nsgo publish appstore phased-release complete             # 立即向 100% 用户发布
+nsgo publish appstore phased-release disable              # 在发布前关闭尚未开始的分阶段发布
+```
+
+每条命令会从 `nsgo.yaml` 与可选的 `store/listing.yaml` 解析 bundle ID、平台与版本（可用 `-platform`、`-version`、`-bundle-id`、`-app-id` 或 `-listings` 覆盖），并在写入前拒绝 App Store Connect 不允许的状态操作。
+
 须知：
 
 - 每个 Apple 包都带有隐私清单；`apple.privacy` 添加应用自己的声明。

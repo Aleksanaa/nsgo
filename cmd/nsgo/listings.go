@@ -82,6 +82,7 @@ type appStoreManifestConfig struct {
 	Copyright         string `yaml:"copyright"`
 	PrimaryCategory   string `yaml:"primary_category"`
 	SecondaryCategory string `yaml:"secondary_category"`
+	PhasedRelease     *bool  `yaml:"phased_release"`
 }
 
 type googlePlayManifestConfig struct {
@@ -264,6 +265,7 @@ type publishOptions struct {
 	dryRun         bool
 	platform       string
 	version        string
+	phasedRelease  *bool
 	track          string
 	target         string
 	flight         string
@@ -291,7 +293,7 @@ func publishWithContext(ctx context.Context, o publishOptions, path string) erro
 
 func publishWithContextResult(ctx context.Context, o publishOptions, path string) (*publishOutput, error) {
 	if strings.EqualFold(strings.TrimSpace(o.store), storeTargetSteam) {
-		if o.listings != "" || o.platform != "" || o.track != "" || o.flight != "" || o.rollout != nil || o.androidChannel != "" || o.releaseNotes != "" || o.dataSafety != "" || o.playRelease != (playListingReleaseOptions{}) {
+		if o.listings != "" || o.platform != "" || o.phasedRelease != nil || o.track != "" || o.flight != "" || o.rollout != nil || o.androidChannel != "" || o.releaseNotes != "" || o.dataSafety != "" || o.playRelease != (playListingReleaseOptions{}) {
 			return nil, usageError(errors.New("publish: -store steam takes -target, -output, -version, -desc, -branch, -live, -preview and -dry-run"))
 		}
 		return nil, publishSteam(ctx, steamPublishOptions{
@@ -304,10 +306,10 @@ func publishWithContextResult(ctx context.Context, o publishOptions, path string
 	if o.steam != (steamPublishFlags{}) {
 		return nil, usageError(errors.New("publish: -branch, -live, -preview, -output and -desc require -store steam"))
 	}
-	if o.store == "" && o.listings == "" && !o.dryRun && o.platform == "" && o.version == "" && o.track == "" && o.flight == "" && o.rollout == nil && o.androidChannel == "" && o.releaseNotes == "" && o.dataSafety == "" && o.playRelease == (playListingReleaseOptions{}) {
-		return nil, usageError(errors.New("publish: name what to publish: -store, -listings or -dry-run for store listings, Microsoft Store or Android channel stores, -data-safety for Google Play Data safety, -store steam for Steam depots, -target android for an App Bundle, or games, ios, macos, itch or miniprogram"))
+	if o.store == "" && o.listings == "" && !o.dryRun && o.platform == "" && o.version == "" && o.phasedRelease == nil && o.track == "" && o.flight == "" && o.rollout == nil && o.androidChannel == "" && o.releaseNotes == "" && o.dataSafety == "" && o.playRelease == (playListingReleaseOptions{}) {
+		return nil, usageError(errors.New("publish: name what to publish: -store, -listings or -dry-run for store listings, Microsoft Store or Android channel stores, -data-safety for Google Play Data safety, -store steam for Steam depots, -target android for an App Bundle, or appstore, games, ios, macos, itch or miniprogram"))
 	}
-	if o.dataSafety != "" && o.store == "" && o.listings == "" && o.platform == "" && o.version == "" && o.track == "" && o.flight == "" && o.rollout == nil && o.androidChannel == "" && o.releaseNotes == "" && o.playRelease == (playListingReleaseOptions{}) {
+	if o.dataSafety != "" && o.store == "" && o.listings == "" && o.platform == "" && o.version == "" && o.phasedRelease == nil && o.track == "" && o.flight == "" && o.rollout == nil && o.androidChannel == "" && o.releaseNotes == "" && o.playRelease == (playListingReleaseOptions{}) {
 		return nil, publishPlayDataSafety(ctx, o, path)
 	}
 	targets, err := parseStoreTargets(o.store)
@@ -342,11 +344,11 @@ func publishWithContextResult(ctx context.Context, o publishOptions, path string
 			if o.playRelease != (playListingReleaseOptions{}) {
 				return nil, usageError(errors.New("publish: -version-code and -changes-not-sent-for-review require Google Play"))
 			}
-			if o.platform != "" || o.version != "" || o.track != "" || o.dataSafety != "" {
+			if o.platform != "" || o.version != "" || o.phasedRelease != nil || o.track != "" || o.dataSafety != "" {
 				return nil, usageError(errors.New("publish: -platform, -version and -track do not apply to -store microsoft"))
 			}
 		} else {
-			if o.platform != "" || o.version != "" || o.track != "" || o.dataSafety != "" || o.playRelease.versionCode != "" {
+			if o.platform != "" || o.version != "" || o.phasedRelease != nil || o.track != "" || o.dataSafety != "" || o.playRelease.versionCode != "" {
 				return nil, usageError(errors.New("publish: -platform, -version, -track and -version-code apply only to appstore and play store listings"))
 			}
 		}
@@ -363,6 +365,7 @@ func publishWithContextResult(ctx context.Context, o publishOptions, path string
 			dryRun:           o.dryRun,
 			platform:         o.platform,
 			version:          o.version,
+			phasedRelease:    o.phasedRelease,
 			track:            o.track,
 			dataSafety:       o.dataSafety,
 			playRelease:      o.playRelease,
@@ -407,14 +410,15 @@ func publishWithContextResult(ctx context.Context, o publishOptions, path string
 
 // storePublishOptions configures a store listing publish run.
 type storePublishOptions struct {
-	stores      []string
-	listingsDir string
-	dryRun      bool
-	platform    string
-	version     string
-	track       string
-	dataSafety  string
-	playRelease playListingReleaseOptions
+	stores        []string
+	listingsDir   string
+	dryRun        bool
+	platform      string
+	version       string
+	phasedRelease *bool
+	track         string
+	dataSafety    string
+	playRelease   playListingReleaseOptions
 
 	// Injectable API clients for testing.
 	appStoreClient   *appStoreClient
@@ -430,6 +434,9 @@ func publishStoreListings(ctx context.Context, o storePublishOptions, path strin
 }
 
 func publishStoreListingsResult(ctx context.Context, o storePublishOptions, path string) (*publishOutput, error) {
+	if o.phasedRelease != nil && !slices.Contains(o.stores, storeTargetAppStore) {
+		return nil, usageError(errors.New("publish: -phased-release requires App Store Connect"))
+	}
 	if o.playRelease != (playListingReleaseOptions{}) && !slices.Contains(o.stores, storeTargetPlay) {
 		return nil, usageError(errors.New("publish: -version-code and -changes-not-sent-for-review require Google Play"))
 	}
@@ -459,6 +466,9 @@ func publishStoreListingsResult(ctx context.Context, o storePublishOptions, path
 	}
 	if o.version != "" {
 		listings.Manifest.AppStore.Version = o.version
+	}
+	if o.phasedRelease != nil {
+		listings.Manifest.AppStore.PhasedRelease = o.phasedRelease
 	}
 	if o.track != "" {
 		listings.Manifest.GooglePlay.Track = o.track

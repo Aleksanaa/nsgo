@@ -319,17 +319,35 @@ func uploadAppStoreListingsResult(ctx context.Context, listings *storeListings, 
 		return appStoreListingsResult{}, validationError(fmt.Errorf("unsupported App Store platform %q", listings.Manifest.AppStore.Platform))
 	}
 
-	appID := strings.TrimSpace(listings.Manifest.AppStore.AppID)
-	if appID == "" {
-		var apps ascListResponse
-		q := "/v1/apps?filter[bundleId]=" + url.QueryEscape(listings.Manifest.AppStore.BundleID)
-		if err := client.doJSON(ctx, http.MethodGet, q, nil, &apps); err != nil {
+	appID, err := client.resolveAppID(ctx, listings.Manifest.AppStore.AppID, listings.Manifest.AppStore.BundleID)
+	if err != nil {
+		return appStoreListingsResult{}, err
+	}
+
+	// Preflight phased release state before any writes when phased_release is configured.
+	var (
+		preloadedVersion *appStoreVersion
+		existingPhased   *appStorePhasedRelease
+		phasedOp         phasedReleaseSyncOp
+	)
+	if listings.Manifest.AppStore.PhasedRelease != nil {
+		wantPhased := *listings.Manifest.AppStore.PhasedRelease
+		preloadedVersion, err = client.lookupAppStoreVersion(ctx, appID, platform, listings.Manifest.AppStore.Version)
+		if err != nil {
 			return appStoreListingsResult{}, err
 		}
-		if len(apps.Data) == 0 {
-			return appStoreListingsResult{}, apiError(storeTargetAppStore, 0, "APP_NOT_FOUND", fmt.Errorf("App Store Connect: no app found for bundle ID %q", listings.Manifest.AppStore.BundleID))
+		if preloadedVersion != nil {
+			existingPhased, err = client.getPhasedRelease(ctx, preloadedVersion.ID)
+			if err != nil {
+				return appStoreListingsResult{}, err
+			}
+			phasedOp, err = planAppStorePhasedReleaseSync(*preloadedVersion, existingPhased, wantPhased)
+			if err != nil {
+				return appStoreListingsResult{}, err
+			}
+		} else if wantPhased {
+			phasedOp = phasedSyncCreate
 		}
-		appID = apps.Data[0].ID
 	}
 
 	// 1. Update appInfo categories (when configured) and appInfoLocalizations (name, subtitle, privacyPolicyUrl).
@@ -385,10 +403,34 @@ func uploadAppStoreListingsResult(ctx context.Context, listings *storeListings, 
 		}
 	}
 
-	// 2. Resolve or create appStoreVersion.
-	versionID, err := client.resolveOrCreateVersion(ctx, appID, platform, listings.Manifest.AppStore.Version, listings.Manifest.AppStore.Copyright)
-	if err != nil {
-		return appStoreListingsResult{}, err
+	// 2. Resolve or create appStoreVersion and apply phased release if configured.
+	var versionID string
+	switch {
+	case preloadedVersion != nil:
+		versionID = preloadedVersion.ID
+		if err := client.updateVersionCopyright(ctx, versionID, listings.Manifest.AppStore.Copyright); err != nil {
+			return appStoreListingsResult{}, err
+		}
+	case listings.Manifest.AppStore.PhasedRelease != nil:
+		versionID, err = client.createVersion(ctx, appID, platform, listings.Manifest.AppStore.Version, listings.Manifest.AppStore.Copyright)
+		if err != nil {
+			return appStoreListingsResult{}, err
+		}
+	default:
+		versionID, err = client.resolveOrCreateVersion(ctx, appID, platform, listings.Manifest.AppStore.Version, listings.Manifest.AppStore.Copyright)
+		if err != nil {
+			return appStoreListingsResult{}, err
+		}
+	}
+	switch phasedOp {
+	case phasedSyncCreate:
+		if _, err := client.createPhasedRelease(ctx, versionID, phasedReleaseInactive); err != nil {
+			return appStoreListingsResult{}, err
+		}
+	case phasedSyncDelete:
+		if err := client.deletePhasedRelease(ctx, existingPhased.ID); err != nil {
+			return appStoreListingsResult{}, err
+		}
 	}
 
 	// 3. Update appStoreVersionLocalizations (description, keywords, whatsNew, promotionalText, supportUrl, marketingUrl).
@@ -531,6 +573,20 @@ func (c *appStoreClient) listLocalizations(ctx context.Context, path string) (ma
 	return out, nil
 }
 
+func (c *appStoreClient) updateVersionCopyright(ctx context.Context, id, copyright string) error {
+	if copyright == "" {
+		return nil
+	}
+	body := map[string]any{
+		"data": map[string]any{
+			"type":       "appStoreVersions",
+			"id":         id,
+			"attributes": map[string]any{"copyright": copyright},
+		},
+	}
+	return c.doJSON(ctx, http.MethodPatch, "/v1/appStoreVersions/"+url.PathEscape(id), body, nil)
+}
+
 func (c *appStoreClient) resolveOrCreateVersion(ctx context.Context, appID, platform, version, copyright string) (string, error) {
 	q := fmt.Sprintf("/v1/apps/%s/appStoreVersions?filter[platform]=%s&filter[versionString]=%s",
 		url.PathEscape(appID), url.QueryEscape(platform), url.QueryEscape(version))
@@ -540,20 +596,15 @@ func (c *appStoreClient) resolveOrCreateVersion(ctx context.Context, appID, plat
 	}
 	if len(resp.Data) > 0 {
 		id := resp.Data[0].ID
-		if copyright != "" {
-			body := map[string]any{
-				"data": map[string]any{
-					"type":       "appStoreVersions",
-					"id":         id,
-					"attributes": map[string]any{"copyright": copyright},
-				},
-			}
-			if err := c.doJSON(ctx, http.MethodPatch, "/v1/appStoreVersions/"+url.PathEscape(id), body, nil); err != nil {
-				return "", err
-			}
+		if err := c.updateVersionCopyright(ctx, id, copyright); err != nil {
+			return "", err
 		}
 		return id, nil
 	}
+	return c.createVersion(ctx, appID, platform, version, copyright)
+}
+
+func (c *appStoreClient) createVersion(ctx context.Context, appID, platform, version, copyright string) (string, error) {
 	attrs := map[string]any{
 		"platform":      platform,
 		"versionString": version,

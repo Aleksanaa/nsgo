@@ -485,6 +485,13 @@ func runStorePublish(ctx context.Context, args []string, stdout io.Writer) (int,
 	fs.StringVar(&o.releaseNotes, "release-notes", "", "a text or Markdown `file` of release notes for Android channel store uploads")
 	fs.StringVar(&o.platform, "platform", "", "the App Store Connect `platform`: ios, macos, tvos or visionos (default: listing.yaml's app_store.platform, else ios)")
 	fs.StringVar(&o.version, "version", "", "the app `version` string for App Store Connect or Steam depots (default: listing.yaml's app_store.version, else nsgo.yaml's version)")
+	fs.BoolFunc("phased-release", "enable (or disable with -phased-release=false) App Store phased release for the version", func(s string) error {
+		b, err := strconv.ParseBool(s)
+		if err == nil {
+			o.phasedRelease = &b
+		}
+		return err
+	})
 	fs.StringVar(&o.flight, "flight", "", "the Microsoft Store package `flight` friendly name or ID (with -store microsoft)")
 	fs.StringVar(&o.steam.branch, "branch", "", "Steam `branch` to set live with -store steam -live (non-default branches only, such as beta)")
 	fs.BoolVar(&o.steam.live, "live", false, "set the uploaded Steam build live on -branch (requires -store steam and a non-default -branch)")

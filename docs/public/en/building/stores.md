@@ -295,6 +295,21 @@ nsgo publish macos path/to/Hello.pkg
 
 The tool checks the build number and reports processing for TestFlight. Raise `build_number` for each upload. Submit for review in App Store Connect.
 
+Once App Review approves a version, release a manually held version or control its 7-day phased release (1%, 2%, 5%, 10%, 20%, 50%, 100%) from any OS:
+
+```sh
+nsgo publish -store appstore -phased-release              # or set app_store.phased_release: true in store/listing.yaml
+nsgo publish appstore release                             # release a version in PENDING_DEVELOPER_RELEASE
+nsgo publish appstore phased-release status               # report version state, rollout day and percentage
+nsgo publish appstore phased-release enable               # turn phased release on before release
+nsgo publish appstore phased-release pause                # pause an active phased rollout
+nsgo publish appstore phased-release resume               # resume a paused phased rollout
+nsgo publish appstore phased-release complete             # release immediately to 100% of users
+nsgo publish appstore phased-release disable              # remove an unstarted phased release before release
+```
+
+Each command resolves the bundle ID, platform and version from `nsgo.yaml` and optional `store/listing.yaml` (override with `-platform`, `-version`, `-bundle-id`, `-app-id` or `-listings`), and refuses actions in states App Store Connect would reject before writing.
+
 Good to know:
 
 - Every Apple bundle carries a privacy manifest; `apple.privacy` adds your app's declarations.
