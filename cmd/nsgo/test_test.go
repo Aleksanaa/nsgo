@@ -993,6 +993,117 @@ func TestTestHostError(t *testing.T) {
 	}
 }
 
+func TestTargetHeadlessWarning(t *testing.T) {
+	got := targetHeadlessWarning("example.com/rec/pkg", "macos")
+	for _, want := range []string{"example.com/rec/pkg", "runs headless on macos", `import _ "github.com/nsgo-dev/nsgo"`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("targetHeadlessWarning = %q, want %q", got, want)
+		}
+	}
+
+	mod := t.TempDir()
+	sub := filepath.Join(mod, "pkg")
+	writeFiles(t, mod, map[string]string{
+		"go.mod":     "module example.com/rec\n\ngo 1.26\n",
+		"pkg/pkg.go": "package pkg\n",
+	})
+	if got := testPackageName(&project{Dir: mod}); got != "example.com/rec" {
+		t.Errorf("testPackageName(root) = %q, want example.com/rec", got)
+	}
+	if got := testPackageName(&project{Dir: sub}); got != "example.com/rec/pkg" {
+		t.Errorf("testPackageName(sub) = %q, want example.com/rec/pkg", got)
+	}
+	t.Run("relative dir", func(t *testing.T) {
+		t.Chdir(sub)
+		if got := testPackageName(&project{Dir: "."}); got != "example.com/rec/pkg" {
+			t.Errorf("testPackageName(.) = %q, want example.com/rec/pkg", got)
+		}
+	})
+	outside := t.TempDir()
+	if got := testPackageName(&project{Dir: outside}); got != rel(outside) {
+		t.Errorf("testPackageName(outside) = %q, want %q", got, rel(outside))
+	}
+}
+
+// TestTargetTestsWarnWhenRunningHeadless verifies that a desktop target run on
+// a package whose tests do not link github.com/nsgo-dev/nsgo warns naming the
+// package and the blank import fix, while a host-linked package prints no such
+// warning and an unavailable target fails without a spurious headless warning.
+func TestTargetTestsWarnWhenRunningHeadless(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs target executables")
+	}
+	target := map[string]string{"darwin": "macos", "linux": "linux", "windows": "windows"}[runtime.GOOS]
+	if target == "" {
+		t.Skip("needs a desktop target runner")
+	}
+	elsewhere := "windows"
+	if target == "windows" {
+		elsewhere = "linux"
+	}
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum, err := os.ReadFile(filepath.Join(root, "go.sum"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mod, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	requires := strings.Replace(string(mod), "module github.com/nsgo-dev/nsgo", "module example.com/lib", 1)
+	requires, _, _ = strings.Cut(requires, "\ntool ")
+	requires += "\nrequire github.com/nsgo-dev/nsgo v0.0.0\n\nreplace github.com/nsgo-dev/nsgo => " + root + "\n"
+
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"go.mod":                 requires,
+		"go.sum":                 string(sum),
+		"unhosted/plain_test.go": "package unhosted\n\nimport \"testing\"\n\nfunc TestPlain(t *testing.T) {}\n",
+		"hosted/hosted_test.go":  "package hosted\n\nimport (\n\t\"os\"\n\t\"testing\"\n\n\t_ \"github.com/nsgo-dev/nsgo\"\n)\n\nfunc TestMain(m *testing.M) { os.Exit(m.Run()) }\n\nfunc TestHosted(t *testing.T) {}\n",
+	})
+	p, err := loadForTest(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOFLAGS", "")
+
+	var runErr error
+	unhostedOut := captureStderr(t, func() {
+		runErr = runTests(t.Context(), p, testOptions{target: target, patterns: []string{"./unhosted"}})
+	})
+	if runErr != nil {
+		t.Fatalf("unhosted target run failed: %v\n%s", runErr, unhostedOut)
+	}
+	wantWarn := yellow("warn") + " " + targetHeadlessWarning("example.com/lib/unhosted", target)
+	if !strings.Contains(unhostedOut, wantWarn) {
+		t.Errorf("unhosted stderr missing %q:\n%s", wantWarn, unhostedOut)
+	}
+
+	hostedOut := captureStderr(t, func() {
+		runErr = runTests(t.Context(), p, testOptions{target: target, patterns: []string{"./hosted"}})
+	})
+	if runErr != nil {
+		t.Fatalf("hosted target run failed: %v\n%s", runErr, hostedOut)
+	}
+	if strings.Contains(hostedOut, "runs headless") {
+		t.Errorf("hosted stderr printed headless warning:\n%s", hostedOut)
+	}
+
+	elsewhereOut := captureStderr(t, func() {
+		runErr = runTests(t.Context(), p, testOptions{target: elsewhere, patterns: []string{"./unhosted"}})
+	})
+	if runErr == nil {
+		t.Fatalf("target %s unexpectedly succeeded:\n%s", elsewhere, elsewhereOut)
+	}
+	if strings.Contains(elsewhereOut, "runs headless") {
+		t.Errorf("unavailable target %s printed spurious headless warning:\n%s", elsewhere, elsewhereOut)
+	}
+}
+
 // TestBackendTestsLinkTheirHost has the tool see a backend's own tests as linking the test host, which they register without NSGo's root package, which imports the backend and so cannot be imported back; and keeps hostBackends to the backends that register one.
 func TestBackendTestsLinkTheirHost(t *testing.T) {
 	if testing.Short() {

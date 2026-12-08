@@ -102,6 +102,9 @@ func runTargetTests(ctx context.Context, p *project, opts testOptions) error {
 	}
 	progress.done(fmt.Sprintf("built the tests for %s", opts.target), "")
 	defer runner.close()
+	if !hosted {
+		warn("%s", targetHeadlessWarning(testPackageName(p), opts.target))
+	}
 	shots := opts.screenshots
 	if shots == "" {
 		shots = filepath.Join(p.Dir, ".nsgo", "test", "screenshots", opts.target)
@@ -207,6 +210,25 @@ func testHostError(target string, hosted, testMain bool) error {
 		return fmt.Errorf("test: -target %s runs the tests in NSGo's test host, which needs the main thread: add func TestMain(m *testing.M) { nsgotest.Main(m) }", target)
 	}
 	return nil
+}
+
+// targetHeadlessWarning says that pkg's tests run headless on target because
+// they do not link NSGo's test host, and names the blank import that links it.
+func targetHeadlessWarning(pkg, target string) string {
+	return fmt.Sprintf("%s runs headless on %s because its tests do not link NSGo's test host: import _ %q in a test file", pkg, target, nsgoModule)
+}
+
+// testPackageName returns the Go import path of p's package, falling back to
+// its relative directory when p is outside a Go module.
+func testPackageName(p *project) string {
+	dir := p.Dir
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
+	if path, err := importPathOf(dir); err == nil && path != "" {
+		return path
+	}
+	return rel(p.Dir)
 }
 
 // traceWriter passes a test's trace lines on as they come: the batches

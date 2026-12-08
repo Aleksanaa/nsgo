@@ -151,6 +151,8 @@ On macOS, test windows accept only the test host's input. Desktop focus changes 
 
 Test windows take keys without activating the app. AppKit may refuse a field's click while another app is active, which `Focus` and `Type` diagnose. `-activate` lets the test app take the keyboard on an unlocked desktop before a field click or key step. It needs tests that import `github.com/nsgo-dev/nsgo` (a blank import is enough) and call `nsgotest.Main` in `TestMain`.
 
+Packages whose tests do not import `github.com/nsgo-dev/nsgo` (a blank import `_ "github.com/nsgo-dev/nsgo"` in a test file is enough) warn and run headless on desktop, web, simulator and HarmonyOS targets, and are refused on `android`, `ios` and `tui`.
+
 `app.Screenshot("en/library")` saves `.nsgo/test/screenshots/<target>/en/library.png`, `app.Capture()` returns the pixels, and both skip headless. Captures on macOS, iOS and tvOS use sRGB, and the macOS WindowServer capture includes an open native popup clipped to the window and marks any degraded AppKit fallback with `(fallback)` beside the saved path in `nsgo test` output. Android captures the rendered window including shaders.
 
 `-trace` prints each step's commits, `-junit report.xml` writes a report, `-bench` runs benchmarks, `-failfast` before the packages stops a run at its first failing test (ending tests still running headless, and starting no further test or repetition on a target), and `-env KEY=VALUE` reaches a phone's tests.
