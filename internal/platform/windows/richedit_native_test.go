@@ -218,3 +218,144 @@ func TestRichEditNativeEditingUndoMaskingScrollAndDraw(t *testing.T) {
 		}
 	})
 }
+
+// TestRichEditMultiInputFocusAndIMEHandoff verifies that switching directly
+// between two simultaneously mounted windowless RichEdit inputs hands off
+// UI-activation, focus, and IME context cleanly without losing input on the
+// second field (#3411).
+func TestRichEditMultiInputFocusAndIMEHandoff(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	if !richEditAvailable() {
+		t.Skip("msftedit.dll windowless RichEdit unavailable on this architecture")
+	}
+
+	const title = "nsgo-richedit-multi"
+	app := func(cx *core.Scope) core.Node {
+		from := core.NewSignal(cx, "")
+		to := core.NewSignal(cx, "")
+		secret := core.NewSignal(cx, "")
+		cx.Effect(func() {
+			cx.SetTitle(fmt.Sprintf("%s|%s|%s|%s", title, from.Get(), to.Get(), secret.Get()))
+		})
+		return core.View{
+			Style: core.Style{Width: driver.Pt(320), Height: driver.Pt(200), Padding: driver.All(10), Gap: 8,
+				Background: driver.RGB(0xffffff)},
+			Children: []core.Node{
+				core.Input{
+					TestID: "from", Value: from.Get, OnChange: from.Set,
+					Style: core.Style{Width: driver.Pt(280), Height: driver.Pt(32), FontSize: 14},
+				},
+				core.Input{
+					TestID: "to", Value: to.Get, OnChange: to.Set,
+					Style: core.Style{Width: driver.Pt(280), Height: driver.Pt(32), FontSize: 14},
+				},
+				core.Input{
+					TestID: "secret", Value: secret.Get, OnChange: secret.Set, Masked: true,
+					Style: core.Style{Width: driver.Pt(280), Height: driver.Pt(32), FontSize: 14},
+				},
+			},
+		}
+	}
+
+	hwnd := startApp(t, title, app, 320, 200)
+	waitForTitle(t, hwnd, title+"|||", 5*time.Second)
+
+	findField := func(w *window, testID string) *textInput {
+		for _, v := range w.views {
+			if v != nil && v.props.TestID == testID && v.field != nil {
+				return v.field
+			}
+		}
+		return nil
+	}
+
+	clickField := func(testID string) {
+		var x, y int32
+		onMain(t, hwnd, func(w *window) {
+			in := findField(w, testID)
+			if in == nil || in.v == nil {
+				t.Fatalf("missing field %q", testID)
+			}
+			b, ok := w.surfaceBounds(in.v)
+			if !ok {
+				t.Fatalf("field %q has no bounds", testID)
+			}
+			x = w.px(b.Origin.X + b.Size.Width/2)
+			y = w.px(b.Origin.Y + b.Size.Height/2)
+		})
+		click(t, hwnd, x, y)
+	}
+
+	// 1. Click the first input and type CJK text via WM_IME_CHAR.
+	clickField("from")
+	onMain(t, hwnd, func(w *window) {
+		from, to := findField(w, "from"), findField(w, "to")
+		if w.focusedField() != from || from.re == nil || !from.re.focused || !from.re.imeActive {
+			t.Fatalf("from focus state = focusedField:%v reFocused:%v imeActive:%v",
+				w.focusedField() == from, from.re != nil && from.re.focused, from.re != nil && from.re.imeActive)
+		}
+		if to.re != nil && (to.re.focused || to.re.imeActive) {
+			t.Fatalf("to should not be focused yet: focused=%v imeActive=%v", to.re.focused, to.re.imeActive)
+		}
+		if !w.imeState.synced || !w.imeState.enabled {
+			t.Fatalf("imeState = %+v, want synced & enabled", w.imeState)
+		}
+		for _, r := range "广州南" {
+			w.ime(wmImeChar, uintptr(r), 1)
+		}
+	})
+	waitForTitle(t, hwnd, title+"|广州南||", 5*time.Second)
+
+	// 2. Click the second input directly while the first is focused and type CJK text.
+	clickField("to")
+	onMain(t, hwnd, func(w *window) {
+		from, to := findField(w, "from"), findField(w, "to")
+		if w.focusedField() != to {
+			t.Fatalf("focusedField = %v, want to", w.focusedField())
+		}
+		if from.re.focused || from.re.imeActive {
+			t.Fatalf("from retained focus/IME after switch: focused=%v imeActive=%v", from.re.focused, from.re.imeActive)
+		}
+		if to.re == nil || !to.re.focused || !to.re.imeActive {
+			t.Fatalf("to did not acquire RichEdit focus/IME: re=%v focused=%v imeActive=%v",
+				to.re != nil, to.re != nil && to.re.focused, to.re != nil && to.re.imeActive)
+		}
+		if !w.imeState.enabled {
+			t.Fatalf("imeState disabled after switching between editable fields")
+		}
+		for _, r := range "上海虹桥" {
+			w.ime(wmImeChar, uintptr(r), 1)
+		}
+	})
+	waitForTitle(t, hwnd, title+"|广州南|上海虹桥|", 5*time.Second)
+
+	// 3. Switch to a masked field (detaches IME), then back to "from" (re-attaches IME) and type.
+	clickField("secret")
+	onMain(t, hwnd, func(w *window) {
+		to, secret := findField(w, "to"), findField(w, "secret")
+		if w.focusedField() != secret || secret.re == nil || !secret.re.focused || secret.re.imeActive {
+			t.Fatalf("secret focus state = focusedField:%v reFocused:%v imeActive:%v",
+				w.focusedField() == secret, secret.re != nil && secret.re.focused, secret.re != nil && secret.re.imeActive)
+		}
+		if to.re.focused || to.re.imeActive {
+			t.Fatalf("to retained focus/IME after switching to secret")
+		}
+		if w.imeState.enabled {
+			t.Fatal("imeState remained enabled on masked field")
+		}
+	})
+
+	clickField("from")
+	onMain(t, hwnd, func(w *window) {
+		from := findField(w, "from")
+		if w.focusedField() != from || from.re == nil || !from.re.focused || !from.re.imeActive || !w.imeState.enabled {
+			t.Fatalf("from did not regain focus/IME after secret: focusedField:%v reFocused:%v imeActive:%v imeEnabled:%v",
+				w.focusedField() == from, from.re != nil && from.re.focused, from.re != nil && from.re.imeActive, w.imeState.enabled)
+		}
+		w.editKey(vkEnd, false, false, false)
+	})
+	typeText(hwnd, "!")
+	waitForTitle(t, hwnd, title+"|广州南!|上海虹桥|", 5*time.Second)
+}

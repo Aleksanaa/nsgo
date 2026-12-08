@@ -761,3 +761,25 @@ func (s *richEditScrollState) setPos(bar, pos int32) {
 func imeFollowsCaret(richEdit, composing bool) bool {
 	return !richEdit || composing
 }
+
+// imeContextTracker tracks whether the host HWND currently has an associated
+// IME input context. Calling ImmAssociateContextEx unconditionally on every
+// focus switch between windowless RichEdit controls overwrites TSF focus on
+// Windows 10 (CUAS re-associates the HWND's default ITfDocumentMgr) without
+// sending WM_IME_SETCONTEXT, leaving the newly focused RichEdit without active
+// IME/TSF focus (#3411).
+type imeContextTracker struct {
+	synced  bool
+	enabled bool
+}
+
+// sync updates the tracked IME association state and reports whether the host
+// must call ImmAssociateContextEx to transition to want.
+func (t *imeContextTracker) sync(want bool) bool {
+	if t.synced && t.enabled == want {
+		return false
+	}
+	t.synced = true
+	t.enabled = want
+	return true
+}

@@ -633,6 +633,7 @@ type window struct {
 	focus, restore, selecting    *textInput
 	reTimers                     map[uintptr]richEditTimerEntry
 	nextReTimer                  uintptr
+	imeState                     imeContextTracker
 	controlFocus, restoreControl *view
 	// textSelection is the selection of an area, and selected the texts
 	// that highlight a part of it (selection.go).
@@ -3047,6 +3048,9 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			return 1
 		}
 	case wmInputLanguageChange:
+		if in := w.focusedField(); in != nil && in.re != nil {
+			in.re.sendMessage(wmInputLanguageChange, wParam, lParam)
+		}
 		w.updateEnvironment()
 	case wmDisplayChange:
 		resetDisplayModes()

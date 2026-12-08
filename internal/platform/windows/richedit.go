@@ -77,6 +77,8 @@ type richEditHost struct {
 	width, height float32 // content box size in DIPs
 	yOffset       float32 // single-line vertical centering offset in DIPs
 	activated     bool
+	focused       bool
+	imeActive     bool
 	composing     bool
 
 	// suppressNotify silences re-entrant TxNotify callbacks while NSGo applies programmatic text/selection/config updates to RichEdit.
@@ -214,6 +216,9 @@ func (h *richEditHost) close() {
 	}
 	h.suppressNotify++
 	if h.ts2 != nil {
+		if h.focused {
+			h.focusLose()
+		}
 		if h.activated {
 			h.ts2.call(tsOnTxInPlaceDeactivate)
 			h.activated = false
@@ -279,6 +284,43 @@ func (h *richEditHost) sendMessage(msg uint32, wParam, lParam uintptr) (uintptr,
 	var res uintptr
 	hr := h.ts2.call(tsTxSendMessage, uintptr(msg), wParam, lParam, uintptr(unsafe.Pointer(&res)))
 	return res, !failed(hr)
+}
+
+// focusGain UI-activates the windowless RichEdit, delivers WM_SETFOCUS so
+// RichEdit claims TSF focus, and activates its IME context when imeEnabled
+// is true. Callers must associate the host HWND's IME context (updateIME)
+// before calling focusGain so ImmAssociateContextEx never steals TSF focus
+// afterward (#3411).
+func (h *richEditHost) focusGain(imeEnabled bool) {
+	if h == nil || h.ts2 == nil || h.focused {
+		return
+	}
+	h.focused = true
+	h.ts2.call(tsOnTxUIActivate)
+	h.sendMessage(wmSetFocus, 0, 0)
+	if imeEnabled {
+		h.sendMessage(wmImeSetContext, 1, iscShowUIAll&^iscShowUIComposit)
+		h.imeActive = true
+	}
+}
+
+// focusLose deactivates the windowless RichEdit's TSF focus, IME context,
+// and UI-active state.
+func (h *richEditHost) focusLose() {
+	if h == nil || h.ts2 == nil {
+		return
+	}
+	h.composing = false
+	if !h.focused {
+		return
+	}
+	h.focused = false
+	h.sendMessage(wmKillFocus, 0, 0)
+	if h.imeActive {
+		h.sendMessage(wmImeSetContext, 0, iscShowUIAll&^iscShowUIComposit)
+		h.imeActive = false
+	}
+	h.ts2.call(tsOnTxUIDeactivate)
 }
 
 func (h *richEditHost) applyAllConfig(initial bool) {

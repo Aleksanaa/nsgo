@@ -361,3 +361,31 @@ func TestRichEditIMEFollowsCaretOnlyWhileComposing(t *testing.T) {
 		}
 	}
 }
+
+func TestIMEContextTrackerTransitions(t *testing.T) {
+	var tr imeContextTracker
+	// Initial window setup detaches the IME context once.
+	if !tr.sync(false) || !tr.synced || tr.enabled {
+		t.Fatalf("initial sync(false) = (%+v), want changed=true synced=true enabled=false", tr)
+	}
+	if tr.sync(false) {
+		t.Fatal("repeated sync(false) should not call ImmAssociateContextEx again")
+	}
+	// Focusing the first editable field associates the default IME context.
+	if !tr.sync(true) || !tr.enabled {
+		t.Fatalf("sync(true) = (%+v), want changed=true enabled=true", tr)
+	}
+	// Switching directly to a second editable field must skip ImmAssociateContextEx
+	// so Windows 10 CUAS does not steal TSF focus from the new RichEdit (#3411).
+	if tr.sync(true) {
+		t.Fatal("switching between two editable fields must not re-associate IME context")
+	}
+	// Blurring or focusing a masked/read-only field detaches the IME context.
+	if !tr.sync(false) || tr.enabled {
+		t.Fatalf("sync(false) after focus = (%+v), want changed=true enabled=false", tr)
+	}
+	// Re-focusing an editable field re-associates the IME context.
+	if !tr.sync(true) || !tr.enabled {
+		t.Fatalf("sync(true) after blur = (%+v), want changed=true enabled=true", tr)
+	}
+}
