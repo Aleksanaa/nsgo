@@ -2124,11 +2124,11 @@ func extractAppleServiceErrorCodes(body []byte) []string {
 	return codes
 }
 
-// --- CLI: nsgo publish apple login|status|logout ---
+// --- CLI: nsgo publish apple login|status|logout|create ---
 
 func publishAppleWeb(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("publish apple: use login, status or logout")
+		return errors.New("publish apple: use login, status, logout or create")
 	}
 	switch sub, rest := args[0], args[1:]; sub {
 	case "login":
@@ -2137,8 +2137,10 @@ func publishAppleWeb(ctx context.Context, args []string) error {
 		return publishAppleWebStatus(ctx, rest, appleWebClientOptions{})
 	case "logout":
 		return publishAppleWebLogout(ctx, rest)
+	case "create":
+		return publishAppStoreCreateCommand(ctx, rest)
 	default:
-		return fmt.Errorf("publish apple: unknown subcommand %q (use login, status or logout)", sub)
+		return fmt.Errorf("publish apple: unknown subcommand %q (use login, status, logout or create)", sub)
 	}
 }
 

@@ -121,10 +121,10 @@ Privacy publishing flow in cmd/nsgo/publish_appstore_privacy.go, the screenshot
 dimension catalog, PNG alpha validation and incremental media set sync and
 reordering in cmd/nsgo/listings_media.go and cmd/nsgo/listings_appstore.go, the
 planned resumable release and metadata diff workflow in
-cmd/nsgo/publish_release.go, and
-the Apple web-session agreements workflow in cmd/nsgo/publish_appstore_agreements.go
-follow App Store Connect CLI, https://github.com/rorkai/App-Store-Connect-CLI,
-under the MIT License:
+cmd/nsgo/publish_release.go, the Apple web-session agreements workflow in
+cmd/nsgo/publish_appstore_agreements.go, and the App Store Connect app-record
+creation flow in cmd/nsgo/publish_appstore_create.go follow App Store Connect CLI,
+https://github.com/rorkai/App-Store-Connect-CLI, under the MIT License:
 
 MIT License
 

@@ -92,7 +92,7 @@ nsgo publish release -store play -rollout 0.5
 
 ## Publish to Google Play
 
-Give a service account release access in Play Console ([setup](https://developers.google.com/android-publisher/getting_started)), then:
+Create the app once in Play Console — Google Play has no public API to create a store app (only the Custom App Publishing API for private Managed Google Play apps) — and give a service account release access ([setup](https://developers.google.com/android-publisher/getting_started)), then:
 
 ```sh
 nsgo build -target android -channel store
@@ -577,6 +577,23 @@ compliance:
 When `store/app_store/declarations.yaml` declares `age_rating`, the `compliance.app_store.age_rating` reminder no longer fires. Complete Apple's [age rating](https://developer.apple.com/help/app-store-connect/manage-app-information/set-an-app-age-rating), [privacy](https://developer.apple.com/help/app-store-connect/manage-app-information/manage-app-privacy) and [encryption](https://developer.apple.com/help/app-store-connect/manage-app-information/determine-and-upload-app-encryption-documentation) answers, Google's [Data safety](https://support.google.com/googleplay/android-developer/answer/10787469) and Steam's [Content Survey](https://partner.steamgames.com/doc/gettingstarted/contentsurvey). `apple.info.ITSAppUsesNonExemptEncryption` answers the encryption question in the build.
 
 ## App Store Connect
+
+### Create the app record
+
+Before uploading builds or listings for a new app, register its bundle ID in Apple Developer and create the App Store Connect app record. Apple's public App Store Connect API cannot create apps; `nsgo publish apple create` opts into App Store Connect's private web endpoints using the cached web session from `nsgo publish apple login` (never store your Apple ID password in the repository):
+
+```sh
+nsgo publish apple login -apple-id you@example.com
+nsgo publish apple create -dry-run                  # check whether the record exists and preview the payload
+nsgo publish apple create                           # create the app record, or no-op if the bundle ID already exists
+```
+
+- Reads defaults from `nsgo.yaml` (`name`, `id`, `version`, `build.targets` and `i18n.source`) and `store/listing.yaml` (`default_locale`, primary locale `title`, `app_store.bundle_id`, `app_store.sku`, `app_store.platform` / `platforms`, `app_store.version`, `app_store.company_name`, `app_store.user_access` and `app_store.users`). Flags override any field (`-name`, `-bundle-id`, `-sku`, `-primary-locale`, `-platform`, `-version`, `-company-name`, `-access full|limited`, repeatable `-user ID`, `-auto-rename=false`).
+- Re-running when the bundle ID already has an App Store Connect record reports it and changes nothing.
+- `-access full` or `-access limited` applies team access through the web session; adding `-user ID` with `-access limited` grants specific limited-visibility users through the public App Store Connect API key.
+- API-key commands (`nsgo publish -store appstore`, `nsgo publish ios`, `nsgo publish macos` and `nsgo publish games`) never read the web session.
+
+### Upload builds
 
 Register missing bundle IDs and capabilities and fetch App Store provisioning profiles into the tool's cache with `nsgo sign` (see [App Store Connect signing](signing.md#app-store-connect-signing)), or name profiles in `nsgo.yaml`'s `sign` section, then build, upload and distribute to TestFlight:
 

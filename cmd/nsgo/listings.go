@@ -80,7 +80,12 @@ type appStoreManifestConfig struct {
 	BundleID            string                   `yaml:"bundle_id"`
 	AppID               string                   `yaml:"app_id"`
 	Platform            string                   `yaml:"platform"`
+	Platforms           []string                 `yaml:"platforms"`
 	Version             string                   `yaml:"version"`
+	SKU                 string                   `yaml:"sku"`
+	CompanyName         string                   `yaml:"company_name"`
+	UserAccess          string                   `yaml:"user_access"`
+	Users               []string                 `yaml:"users"`
 	Copyright           string                   `yaml:"copyright"`
 	PrimaryCategory     string                   `yaml:"primary_category"`
 	SecondaryCategory   string                   `yaml:"secondary_category"`
@@ -1271,6 +1276,14 @@ func loadStoreListings(dir string, p *project) (*storeListings, error) {
 	manifest.AppStore.AppClip.BundleID = strings.TrimSpace(manifest.AppStore.AppClip.BundleID)
 	manifest.AppStore.AppClip.Action = strings.ToUpper(strings.TrimSpace(manifest.AppStore.AppClip.Action))
 	manifest.AppStore.AppClip.AdvancedExperiences = strings.TrimSpace(manifest.AppStore.AppClip.AdvancedExperiences)
+	if manifest.AppStore.Platform == "" {
+		for _, candidate := range manifest.AppStore.Platforms {
+			if c := strings.TrimSpace(candidate); c != "" && !strings.EqualFold(c, "universal") {
+				manifest.AppStore.Platform = c
+				break
+			}
+		}
+	}
 	if manifest.AppStore.Platform == "" {
 		manifest.AppStore.Platform = "ios"
 	}
