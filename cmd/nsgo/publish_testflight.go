@@ -665,6 +665,11 @@ func (u appleUploader) publishWithPlan(ctx context.Context, file string, build a
 }
 
 func (u appleUploader) publishWithPlanResult(ctx context.Context, file string, build appleUpload, plan testFlightPlan) (applePublishResult, []string, error) {
+	if u.roleCheck != nil {
+		if err := u.roleCheck(ctx); err != nil {
+			return applePublishResult{}, nil, err
+		}
+	}
 	if err := checkAppleAgreementsPreflight(ctx, u.webAgreements, u.paidApp, u.webAgreementsStrict); err != nil {
 		return applePublishResult{}, nil, err
 	}

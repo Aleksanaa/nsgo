@@ -602,6 +602,21 @@ nsgo publish sandbox delete -web -id SANDBOX_ACCOUNT_ID -confirm
 - `delete` preflights every requested ID against Apple's private account list, refuses family members, missing or duplicated IDs, or incomplete snapshots, and verifies removal with a follow-up list.
 - Google Play license testers have no API and are managed in Play Console only (Setup → License testing).
 
+### App Store Connect API keys
+
+With a cached Account Holder or Admin web session (`nsgo publish apple login`), manage App Store Connect API keys and check a configured key's role before uploading:
+
+```sh
+nsgo publish apple api-keys create -name "CI Release" -role APP_MANAGER -output ~/keys/AuthKey.p8
+nsgo publish apple api-keys list
+nsgo publish apple api-keys revoke -key-id KEY_ID -confirm
+nsgo publish apple api-keys check -steps uploads,metadata
+```
+
+- `create` writes the one-time `.p8` file with mode `0600` to `-output` (refusing paths inside an NSGo project or Git repository, or existing files) and prints `NSGO_APP_STORE_KEY`, `NSGO_APP_STORE_KEY_ID` and `NSGO_APP_STORE_ISSUER` for CI.
+- `check` reads `-key-id` (defaulting to `NSGO_APP_STORE_KEY_ID` or `NSGO_NOTARY_KEY_ID`) and verifies it is active and holds a role allowed for `-steps` (`uploads`, `metadata`, `signing`, `sales`, `finance`, `reviews`, `marketing`).
+- Pass `-check-role` to `nsgo publish ios`, `nsgo publish macos`, `nsgo publish -store appstore` or `nsgo publish games -store appstore` to run that role check before any upload.
+
 ### Store compliance
 
 Track each store's questionnaires; a store build reminds you of those still `false`:

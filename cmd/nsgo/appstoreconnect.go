@@ -21,6 +21,7 @@ type appleUploader struct {
 	paidApp             bool
 	keyID, issuer       string
 	keyFile             string
+	roleCheck           func(context.Context) error
 	removeKeyFiles      func()
 	pollInterval        time.Duration
 	waitTimeout         time.Duration

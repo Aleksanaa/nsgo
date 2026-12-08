@@ -33,6 +33,9 @@ func publishAppleResult(ctx context.Context, target string, args []string) (out 
 	flags.BoolVar(&jsonOutput, "json", false, "write a machine-readable JSON result object to stdout; progress stays on stderr")
 	sessionPath := flags.String("session", "", "path to cached Apple web session JSON `file` for agreement preflight (default: NSGO_APPLE_WEB_SESSION or user cache)")
 	paid := flags.Bool("paid", false, "warn when the Paid Applications Agreement is not active")
+	checkRole := flags.Bool("check-role", false, "verify the configured App Store Connect API key's role via a cached Apple web session before uploading")
+	appleID := flags.String("apple-id", "", "Apple ID `email` whose cached web session -check-role uses (default: NSGO_APPLE_ID or last signed-in session)")
+	appleProvider := flags.String("apple-provider", "", "App Store Connect `provider` ID or public provider ID to select for -check-role (default: NSGO_APPLE_PROVIDER)")
 	var o applePublishOptions
 	flags.StringVar(&o.groups, "group", "", "comma-separated TestFlight beta `groups` (names or IDs) to distribute the build to")
 	flags.StringVar(&o.testers, "tester", "", "comma-separated individual TestFlight tester `emails` to assign the build to")
@@ -60,6 +63,9 @@ func publishAppleResult(ctx context.Context, target string, args []string) (out 
 			o.notify = notify
 		}
 	})
+	if (*appleID != "" || *appleProvider != "") && !*checkRole {
+		return nil, jsonOutput, false, usageError(fmt.Errorf("%s: -apple-id and -apple-provider require -check-role", flags.Name()))
+	}
 	if file := flags.Arg(0); !strings.EqualFold(filepath.Ext(file), ext) {
 		return nil, jsonOutput, false, usageError(fmt.Errorf("%s: give the signed %s file from a store build", flags.Name(), ext))
 	}
@@ -94,6 +100,19 @@ func publishAppleResult(ctx context.Context, target string, args []string) (out 
 		return nil, jsonOutput, false, err
 	}
 	defer uploader.close()
+	if *checkRole {
+		keyID := uploader.keyID
+		id, prov := *appleID, *appleProvider
+		uploader.roleCheck = func(ctx context.Context) error {
+			_, err := verifyConfiguredAppleAPIKeyRole(ctx, appleAPIKeyRoleCheckOptions{
+				keyID:         keyID,
+				steps:         []applePublishStep{applePublishStepUploads},
+				appleID:       id,
+				appleProvider: prov,
+			})
+			return err
+		}
+	}
 	webClient, strict, err := loadOptionalAppleWebAgreementsClient(*sessionPath)
 	if err != nil {
 		return nil, jsonOutput, false, err

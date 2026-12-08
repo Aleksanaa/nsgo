@@ -302,15 +302,20 @@ type resolvedGameLeaderboardSetLocale struct {
 }
 
 type gameServicesPublishOptions struct {
-	store  string
-	file   string
-	dryRun bool
-	gameID string
-	appID  string
+	store         string
+	file          string
+	dryRun        bool
+	gameID        string
+	appID         string
+	checkRole     bool
+	appleID       string
+	appleProvider string
 
 	// Injectable API clients for testing.
 	appStoreClient   *appStoreClient
 	googlePlayClient *googlePlayClient
+	appleWebClient   *appleWebClient
+	appleWebOptions  appleWebClientOptions
 }
 
 type gameServicesSyncResult struct {
@@ -349,8 +354,14 @@ func publishGamesCommand(ctx context.Context, args []string) error {
 	fs.BoolVar(&o.dryRun, "dry-run", false, "parse and validate the game services file without calling store APIs")
 	fs.StringVar(&o.gameID, "game-id", "", "Google Play Games numeric application `ID` (overrides google_play.game_id and "+playGameIDEnvVar+")")
 	fs.StringVar(&o.appID, "app-id", "", "App Store Connect app `ID` (overrides app_store.app_id)")
+	fs.BoolVar(&o.checkRole, "check-role", false, "verify the configured App Store Connect API key's role via a cached Apple web session before syncing")
+	fs.StringVar(&o.appleID, "apple-id", "", "Apple ID `email` whose cached web session -check-role uses (default: NSGO_APPLE_ID or last signed-in session)")
+	fs.StringVar(&o.appleProvider, "apple-provider", "", "App Store Connect `provider` ID or public provider ID to select for -check-role (default: NSGO_APPLE_PROVIDER)")
 	if err := parseCommand(fs, args, 1); err != nil {
 		return err
+	}
+	if (o.appleID != "" || o.appleProvider != "") && !o.checkRole {
+		return errors.New("publish games: -apple-id and -apple-provider require -check-role")
 	}
 	_, err := publishGameServices(ctx, o, fs.Arg(0))
 	return err
@@ -363,6 +374,9 @@ func publishGameServices(ctx context.Context, o gameServicesPublishOptions, path
 	stores, err := parseStoreTargets(o.store)
 	if err != nil {
 		return nil, err
+	}
+	if o.checkRole && !slices.Contains(stores, storeTargetAppStore) {
+		return nil, errors.New("publish games: -check-role requires App Store (omit -store or include appstore in -store)")
 	}
 
 	var p *project
@@ -393,6 +407,23 @@ func publishGameServices(ctx context.Context, o gameServicesPublishOptions, path
 	}
 	if err := cfg.validate(stores); err != nil {
 		return nil, err
+	}
+
+	if o.checkRole && slices.Contains(stores, storeTargetAppStore) {
+		refuseSwitch := ""
+		if o.dryRun {
+			refuseSwitch = "-dry-run"
+		}
+		if _, err := verifyConfiguredAppleAPIKeyRole(ctx, appleAPIKeyRoleCheckOptions{
+			steps:             []applePublishStep{applePublishStepMetadata},
+			appleID:           o.appleID,
+			appleProvider:     o.appleProvider,
+			refuseSwitchUnder: refuseSwitch,
+			webClient:         o.appleWebClient,
+			webOptions:        o.appleWebOptions,
+		}); err != nil {
+			return nil, err
+		}
 	}
 
 	if o.dryRun {
