@@ -156,7 +156,7 @@ func Fragment(dst vec4, pos vec2) vec4 {
 `)
 
 d.SetShader(sdf.Paint(core.Uniforms{"Color": core.RGB(0xff3b30), "Glow": pulse}))
-d.DrawAtlas(glyphs, rects, xforms, nil)
+d.DrawAtlas(glyphs, sprites)
 d.ClearShader()
 ```
 

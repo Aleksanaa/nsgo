@@ -122,6 +122,17 @@ func TestCanvasSamples(t *testing.T) {
 	}
 }
 
+func TestAtlasBatchMatchesImages(t *testing.T) {
+	p := canvastest.AtlasBatchPair(TextEngine{})
+	for _, flipped := range []bool{false, true} {
+		want := play(t, p.Name+"-want", p.Want, p.Width, p.Height, flipped)
+		got := play(t, p.Name+"-got", p.Got, p.Width, p.Height, flipped)
+		if msg := p.Compare(want, got); msg != "" {
+			t.Errorf("flipped %v: %s", flipped, msg)
+		}
+	}
+}
+
 // BenchmarkPlayChart plays the Stocks demo's intraday chart five hours
 // into its session: an area, its line, the average and 300 volume bars
 // under a pulsing point, clipped to the point as its animation's frames

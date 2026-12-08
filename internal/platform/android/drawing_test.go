@@ -12,9 +12,12 @@ import (
 func TestCanvasAtlasWire(t *testing.T) {
 	src := driver.ImageSource{URI: "asset:atlas.png"}
 	tile := driver.Bounds{Origin: driver.Point{X: 12, Y: 24}, Size: driver.Size{Width: 8, Height: 4}}
+	tint := driver.RGBA(0xff4020, 0.25)
 	d := driver.NewDrawing(nil).SetImageSmoothing(false).
-		DrawAtlas(src, []driver.Bounds{tile, tile},
-			[]driver.RSXform{{SCos: 2, TX: 16, TY: 32}, {SSin: -2, TX: 6, TY: 4}}, []float32{0.25}).
+		DrawAtlas(src, []driver.AtlasSprite{
+			{Rect: tile, Transform: driver.AtlasTransform{A: -2, D: 2, TX: 16, TY: 32}, Color: tint},
+			{Rect: tile, Transform: driver.AtlasTransform{B: -2, C: 2, TX: 6, TY: 4}},
+		}).
 		SetAlpha(0.5)
 	var w writer
 	writeDrawing(&w, d)
@@ -27,16 +30,22 @@ func TestCanvasAtlasWire(t *testing.T) {
 	if key, nearest, count := r.str(), r.byte(), r.u32(); key != src.Key() || nearest != 1 || count != 2 {
 		t.Fatalf("encoded atlas is %q with sampling %d and %d sprites", key, nearest, count)
 	}
-	want := []float32{
-		12, 24, 8, 4, 2, 0, 16, 32, 0.25,
-		12, 24, 8, 4, 0, -2, 6, 4, 1,
+	wantFloats := [][]float32{
+		{12, 24, 8, 4, -2, 0, 0, 2, 16, 32},
+		{12, 24, 8, 4, 0, -2, 2, 0, 6, 4},
 	}
-	got := make([]float32, len(want))
-	for i := range got {
-		got[i] = r.float()
-	}
-	if !slices.Equal(got, want) {
-		t.Errorf("atlas data = %v, want %v", got, want)
+	wantColors := []uint32{uint32(tint), 0}
+	for i := range wantFloats {
+		got := make([]float32, len(wantFloats[i]))
+		for j := range got {
+			got[j] = r.float()
+		}
+		if !slices.Equal(got, wantFloats[i]) {
+			t.Errorf("sprite %d floats = %v, want %v", i, got, wantFloats[i])
+		}
+		if col := r.u32(); col != wantColors[i] {
+			t.Errorf("sprite %d color = %#x, want %#x", i, col, wantColors[i])
+		}
 	}
 	if kind, alpha := r.byte(), r.float(); kind != byte(driver.DrawAlpha) || alpha != 0.5 {
 		t.Errorf("op following the atlas is %d with alpha %v", kind, alpha)

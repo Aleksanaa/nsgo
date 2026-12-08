@@ -60,15 +60,13 @@ func checkAtlas(t *testing.T, smoothing bool, source func(cx *core.Scope) func()
 	left := core.Bounds{Size: core.Size{Width: 24, Height: 24}}
 	right := left
 	right.Origin.X = 24
-	rects := []core.Bounds{left, right, left, right, left}
-	xforms := []core.RSXform{
-		{SCos: 1, TX: 8, TY: 8},
-		{SCos: 0.5, TX: 24, TY: 16},
-		{SCos: 2, TX: 56, TY: 16},
-		{SCos: 0.8, SSin: 0.6, TX: 28, TY: 42},
-		{SCos: 0.8, TX: 72.2, TY: 65.2},
+	sprites := []core.AtlasSprite{
+		{Rect: left, Transform: core.AtlasTransform{A: 1, D: 1, TX: 8, TY: 8}},
+		{Rect: right, Transform: core.AtlasTransform{A: -0.5, D: 0.5, TX: 36, TY: 16}, Color: core.RGBA(0xffffff, 0.6)},
+		{Rect: left, Transform: core.AtlasTransform{A: 2, D: 2, TX: 56, TY: 16}, Color: core.RGBA(0x60ff80, 0.75)},
+		{Rect: right, Transform: core.AtlasTransform{A: 0.8, B: 0.6, C: -0.6, D: 0.8, TX: 28, TY: 42}, Color: core.RGBA(0xffffff, 0.8)},
+		{Rect: left, Transform: core.AtlasTransform{A: -0.8, D: 0.8, TX: 91.4, TY: 65.2}, Color: core.RGBA(0xff8040, 0.75)},
 	}
-	alphas := []float32{1, 0.6, 0.75, 0.8, 0.75}
 	var useAtlas *core.Signal[bool]
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		useAtlas = core.NewSignal(cx, false)
@@ -84,20 +82,19 @@ func checkAtlas(t *testing.T, smoothing bool, source func(cx *core.Scope) func()
 				d.BeginPath().Rect(8, 72, 24, 16)
 				d.SetAlpha(0.8)
 				if atlas {
-					d.DrawAtlas(src, rects[:3], xforms[:3], alphas[:3])
-					d.DrawAtlas(src, rects[3:4], xforms[3:4], alphas[3:4])
-					d.DrawAtlas(src, rects[4:], xforms[4:], alphas[4:])
+					d.DrawAtlas(src, sprites[:3])
+					d.DrawAtlas(src, sprites[3:4])
+					d.DrawAtlas(src, sprites[4:])
 				} else {
-					for i, r := range rects {
+					for _, sp := range sprites {
+						r, tr := sp.Rect, sp.Transform
 						x, y, w, h := float32(r.Origin.X), float32(r.Origin.Y), float32(r.Size.Width), float32(r.Size.Height)
-						transform := xforms[i]
-						c, s := transform.SCos, transform.SSin
-						d.Save().SetAlpha(0.8 * alphas[i])
-						if s == 0 {
-							d.DrawImageFrom(src, x, y, w, h, transform.TX, transform.TY, w*c, h*c)
-						} else {
-							d.Transform(c, s, -s, c, transform.TX, transform.TY)
+						d.Save()
+						d.Transform(tr.A, tr.B, tr.C, tr.D, tr.TX, tr.TY)
+						if sp.Color == 0 || sp.Color == 0xffffffff {
 							d.DrawImageFrom(src, x, y, w, h, 0, 0, w, h)
+						} else {
+							d.DrawTintedImageFrom(src, sp.Color, x, y, w, h, 0, 0, w, h)
 						}
 						d.Restore()
 					}

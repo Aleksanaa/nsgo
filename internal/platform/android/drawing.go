@@ -241,7 +241,8 @@ func writeAtlas(w *writer, d *driver.Drawing, op *driver.DrawOp) {
 		w.points(b.Origin.Y)
 		w.points(b.Size.Width)
 		w.points(b.Size.Height)
-		w.floats(t.SCos, t.SSin, t.TX, t.TY, sprite.Alpha)
+		w.floats(t.A, t.B, t.C, t.D, t.TX, t.TY)
+		w.u32(uint32(sprite.Color))
 	}
 }
 

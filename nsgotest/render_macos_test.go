@@ -49,6 +49,23 @@ func TestWindowlessCanvasSamples(t *testing.T) {
 	}
 }
 
+func TestWindowlessAtlasBatchMatchesImages(t *testing.T) {
+	requireWindowlessHost(t)
+	pair := canvastest.AtlasBatchPair(PlatformTextEngine())
+	size := core.Size{Width: core.Points(pair.Width), Height: core.Points(pair.Height)}
+	want, err := Render(pair.Want, size, canvastest.Scale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Render(pair.Got, size, canvastest.Scale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if msg := pair.Compare(want, got); msg != "" {
+		t.Error(msg)
+	}
+}
+
 func TestWindowlessScaleAndTransparency(t *testing.T) {
 	requireWindowlessHost(t)
 	draw := func(s float32) *core.Drawing {

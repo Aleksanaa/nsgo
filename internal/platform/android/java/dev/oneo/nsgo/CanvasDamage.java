@@ -260,8 +260,8 @@ final class CanvasDamage {
     }
 
     private static final class Scanner {
-        /** 9 floats per atlas sprite, matching AtlasMesh.SPRITE_BYTES and drawing.go's writeAtlas. */
-        private static final int ATLAS_SPRITE_BYTES = 9 * 4;
+        /** 10 floats + 1 uint32 color per atlas sprite, matching AtlasMesh.SPRITE_BYTES and drawing.go's writeAtlas. */
+        private static final int ATLAS_SPRITE_BYTES = 11 * 4;
 
         private final byte[] rawA, rawB;
         private final ByteBuffer a, b;
@@ -761,10 +761,11 @@ final class CanvasDamage {
                 sp.getFloat(); // rx
                 sp.getFloat(); // ry
                 double w = sp.getFloat(), h = sp.getFloat();
-                double sc = sp.getFloat(), ss = sp.getFloat(), tx = sp.getFloat(), ty = sp.getFloat();
-                sp.getFloat(); // alpha
+                double a = sp.getFloat(), b = sp.getFloat(), c = sp.getFloat(), d = sp.getFloat();
+                double tx = sp.getFloat(), ty = sp.getFloat();
+                sp.getInt(); // color
                 local.set(m.a, m.b, m.c, m.d, m.e, m.f);
-                local.then(sc, ss, -ss, sc, tx, ty);
+                local.then(a, b, c, d, tx, ty);
                 out.add(local, 0, 0);
                 out.add(local, w, 0);
                 out.add(local, 0, h);

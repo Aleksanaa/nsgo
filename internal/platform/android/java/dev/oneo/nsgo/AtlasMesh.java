@@ -2,6 +2,7 @@ package dev.oneo.nsgo;
 
 import android.graphics.BitmapShader;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Shader;
@@ -12,7 +13,7 @@ import java.util.Arrays;
 
 /** Draws ordered atlas tiles with one shared bitmap shader per drawing. */
 final class AtlasMesh {
-    static final int SPRITE_BYTES = 9 * Float.BYTES;
+    static final int SPRITE_BYTES = 10 * Float.BYTES + Integer.BYTES;
     private static final int CHUNK = 512;
     private static final int VERTICES = 4;
     private static final int TRIANGLE_INDICES = 6;
@@ -38,15 +39,15 @@ final class AtlasMesh {
         // rotated edges and for crops outside the bitmap.
         for (int i = 0; i < count; i++) {
             float x = sprites.getFloat(), y = sprites.getFloat(), w = sprites.getFloat(), h = sprites.getFloat();
-            float c = sprites.getFloat(), s = sprites.getFloat();
+            float a = sprites.getFloat(), b = sprites.getFloat(), c = sprites.getFloat(), d = sprites.getFloat();
             int left = Math.round(x * density), top = Math.round(y * density);
             int right = Math.round((x + w) * density), bottom = Math.round((y + h) * density);
-            if (s != 0 || c <= 0 || left < 0 || top < 0 || right > bitmapWidth || bottom > bitmapHeight
+            if (b != 0 || c != 0 || a == 0 || d == 0 || left < 0 || top < 0 || right > bitmapWidth || bottom > bitmapHeight
                     || left >= right || top >= bottom) return false;
             float tx = sprites.getFloat(), ty = sprites.getFloat();
-            sprites.getFloat(); // opacity
+            sprites.getInt(); // color
             if (!pixel(tx * scaleX + offsetX) || !pixel(ty * scaleY + offsetY)
-                    || !pixel((tx + w * c) * scaleX + offsetX) || !pixel((ty + h * c) * scaleY + offsetY)) return false;
+                    || !pixel((tx + w * a) * scaleX + offsetX) || !pixel((ty + h * d) * scaleY + offsetY)) return false;
         }
 
         sprites.position(0);
@@ -62,21 +63,31 @@ final class AtlasMesh {
 
         for (int first = 0; first < count; first += capacity) {
             int n = Math.min(capacity, count - first);
+            int emitted = 0;
             for (int i = 0; i < n; i++) {
                 float sx = sprites.getFloat(), sy = sprites.getFloat(), w = sprites.getFloat(), h = sprites.getFloat();
-                float c = sprites.getFloat();
-                sprites.getFloat(); // axis-aligned
+                float a = sprites.getFloat();
+                sprites.getFloat(); // b == 0
+                sprites.getFloat(); // c == 0
+                float d = sprites.getFloat();
                 float x = sprites.getFloat(), y = sprites.getFloat();
-                int color = Math.round(sprites.getFloat() * alpha * 255) << 24 | 0x00ffffff;
+                int rawColor = sprites.getInt();
+                int argb = rawColor == 0 ? Color.WHITE : Text.argb(rawColor);
+                int outAlpha = Math.round(Color.alpha(argb) * alpha);
+                if (outAlpha == 0) continue;
+                int color = (outAlpha << 24) | (argb & 0x00ffffff);
                 int l = Math.round(sx * density), t = Math.round(sy * density);
                 int r = Math.round((sx + w) * density), b = Math.round((sy + h) * density);
-                int start = VERTICES * i;
-                putQuad(positions, 2 * start, x, y, x + w * c, y + h * c);
+                int start = VERTICES * emitted;
+                putQuad(positions, 2 * start, x, y, x + w * a, y + h * d);
                 putQuad(texels, 2 * start, l, t, r, b);
                 Arrays.fill(colors, start, start + VERTICES, color);
+                emitted++;
             }
-            canvas.drawVertices(Canvas.VertexMode.TRIANGLES, n * VERTICES * 2, positions, 0, texels, 0,
-                    colors, 0, indices, 0, n * TRIANGLE_INDICES, paint);
+            if (emitted > 0) {
+                canvas.drawVertices(Canvas.VertexMode.TRIANGLES, emitted * VERTICES * 2, positions, 0, texels, 0,
+                        colors, 0, indices, 0, emitted * TRIANGLE_INDICES, paint);
+            }
         }
         return true;
     }

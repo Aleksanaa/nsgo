@@ -59,9 +59,11 @@ func TestPlanAtlasSprites(t *testing.T) {
 	img := driver.ImageSource{URI: "atlas.png"}
 	d := driver.NewDrawing(nil).SetShader(shader()).DrawAtlas(
 		img,
-		[]driver.Bounds{{Origin: driver.Point{X: 8, Y: 0}, Size: driver.Size{Width: 8, Height: 4}}},
-		[]driver.RSXform{{SCos: 0, SSin: 2, TX: 50, TY: 10}},
-		[]float32{0.5},
+		[]driver.AtlasSprite{{
+			Rect:      driver.Bounds{Origin: driver.Point{X: 8, Y: 0}, Size: driver.Size{Width: 8, Height: 4}},
+			Transform: driver.AtlasTransform{B: 2, C: -2, TX: 50, TY: 10},
+			Color:     driver.Color(0xff008080),
+		}},
 	)
 	p, ok := Plan(d, &d.Ops[0], Affine{A: 1, D: 1}, image.Rect(0, 0, 200, 200), Image{W: 16, H: 4, PixelsW: 32, PixelsH: 8})
 	if !ok {
@@ -77,7 +79,8 @@ func TestPlanAtlasSprites(t *testing.T) {
 	if math.Abs(float64(x-42)) > 1e-4 || math.Abs(float64(y-26)) > 1e-4 || far.PosX != 16 || far.PosY != 4 || far.DstX != 32 || far.DstY != 8 {
 		t.Fatalf("far corner at %v, %v: %+v", x, y, far)
 	}
-	if far.A != 0.5 || far.R != 0.5 {
+	wantA := float32(128.0 / 255.0)
+	if math.Abs(float64(far.A-wantA)) > 1e-5 || math.Abs(float64(far.R-wantA)) > 1e-5 || far.G != 0 || math.Abs(float64(far.B-wantA*wantA)) > 1e-5 {
 		t.Fatalf("sprite color %+v", far)
 	}
 }

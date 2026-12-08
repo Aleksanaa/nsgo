@@ -85,9 +85,11 @@ func TestCanvasSendsPixelCopiesOnceAndByKey(t *testing.T) {
 // TestCanvasExpandedAtlasSendsPixelsOnce checks that an atlas of a pixel copy expanded for an older host carries the bytes with its first sprite only.
 func TestCanvasExpandedAtlasSendsPixelsOnce(t *testing.T) {
 	px := image.NewRGBA(image.Rect(0, 0, 4, 4))
-	rects := []driver.Bounds{{Size: driver.Size{Width: 2, Height: 2}}, {Origin: driver.Point{X: 2}, Size: driver.Size{Width: 2, Height: 2}}}
-	xforms := []driver.RSXform{{SCos: 1}, {SCos: 1, TX: 8}}
-	d := driver.NewDrawing(nil).DrawAtlas(driver.ImageSource{Pixels: px, Version: 1}, rects, xforms, nil)
+	sprites := []driver.AtlasSprite{
+		{Rect: driver.Bounds{Size: driver.Size{Width: 2, Height: 2}}, Transform: driver.AtlasTransform{A: 1, D: 1}},
+		{Rect: driver.Bounds{Origin: driver.Point{X: 2}, Size: driver.Size{Width: 2, Height: 2}}, Transform: driver.AtlasTransform{A: 1, D: 1, TX: 8}},
+	}
+	d := driver.NewDrawing(nil).DrawAtlas(driver.ImageSource{Pixels: px, Version: 1}, sprites)
 	var withBytes, named int
 	for _, o := range decodeCanvas(t, d, d.Ops, false) {
 		if o.K != int(driver.DrawImage) {
@@ -100,6 +102,29 @@ func TestCanvasExpandedAtlasSendsPixelsOnce(t *testing.T) {
 	}
 	if named != 2 || withBytes != 1 {
 		t.Fatalf("%d sprite images, %d with bytes; want 2 and 1", named, withBytes)
+	}
+}
+
+// TestCanvasExpandedAtlasTransparentSliceDoesNotConsumePixels checks that an
+// all-transparent expanded slice does not mark pixel bytes sent before a
+// subsequent visible sprite uses the same pixel buffer.
+func TestCanvasExpandedAtlasTransparentSliceDoesNotConsumePixels(t *testing.T) {
+	px := image.NewRGBA(image.Rect(0, 0, 4, 4))
+	sprites := []driver.AtlasSprite{
+		// Transparent tinted sprite forces expanded path first, but emits nothing.
+		{Rect: driver.Bounds{Size: driver.Size{Width: 2, Height: 2}}, Transform: driver.AtlasTransform{A: 1, D: 1}, Color: driver.RGBA(255, 0, 0, 0)},
+		// Visible untinted sprite follows on packed path and must still receive pixel bytes.
+		{Rect: driver.Bounds{Origin: driver.Point{X: 2}, Size: driver.Size{Width: 2, Height: 2}}, Transform: driver.AtlasTransform{A: 1, D: 1, TX: 8}},
+	}
+	d := driver.NewDrawing(nil).DrawAtlas(driver.ImageSource{Pixels: px, Version: 1}, sprites)
+	var withBytes int
+	for _, o := range decodeCanvas(t, d, d.Ops, true) {
+		if o.Pixels != "" {
+			withBytes++
+		}
+	}
+	if withBytes != 1 {
+		t.Fatalf("ops with pixel bytes = %d, want 1", withBytes)
 	}
 }
 

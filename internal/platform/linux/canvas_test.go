@@ -107,3 +107,15 @@ func TestPathPairs(t *testing.T) {
 		})
 	}
 }
+
+func TestAtlasBatchMatchesImages(t *testing.T) {
+	if err := openLibs(); err != nil {
+		t.Skip(err)
+	}
+	w := &window{animator: driver.NewAnimator(nil), env: driver.Environment{PixelRatio: canvastest.Scale}}
+	p := canvastest.AtlasBatchPair(w)
+	want, got := playImage(w, p.Want, p.Width, p.Height), playImage(w, p.Got, p.Width, p.Height)
+	if msg := p.Compare(want, got); msg != "" {
+		t.Error(msg)
+	}
+}

@@ -58,17 +58,18 @@ func TestCanvasShading(t *testing.T) {
 func sdfGlyphRun(paint driver.ShaderPaint) *driver.Drawing {
 	disc := driver.ImageSource{Pixels: canvastest.SDFDisc(), Size: driver.Size{Width: 32, Height: 32}}
 	const n = 500
-	rects := make([]driver.Bounds, n)
-	xforms := make([]driver.RSXform, n)
+	sprites := make([]driver.AtlasSprite, n)
 	for i := range n {
-		rects[i] = driver.Bounds{Size: driver.Size{Width: 32, Height: 32}}
-		xforms[i] = driver.RSXform{SCos: 0.5, TX: float32(i%25) * 16, TY: float32(i/25) * 16}
+		sprites[i] = driver.AtlasSprite{
+			Rect:      driver.Bounds{Size: driver.Size{Width: 32, Height: 32}},
+			Transform: driver.AtlasTransform{A: 0.5, D: 0.5, TX: float32(i%25) * 16, TY: float32(i/25) * 16},
+		}
 	}
 	d := driver.NewDrawing(nil)
 	if driver.PaintShader(paint) != nil {
 		d.SetShader(paint)
 	}
-	return d.DrawAtlas(disc, rects, xforms, nil)
+	return d.DrawAtlas(disc, sprites)
 }
 
 // TestShadedGlyphRun draws the benchmark's 500 glyphs in one op.

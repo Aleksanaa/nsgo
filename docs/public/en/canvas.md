@@ -48,7 +48,7 @@ d.DrawSVGIn(badge, 12, 12, 180, 60)
 ```
 
 - `SetImageSmoothing(false)` keeps pixel art sharp.
-- `DrawAtlas` draws many sprites from one image; `DrawVertices` draws a textured mesh; `DrawTintedImage` tints one.
+- `DrawAtlas` draws many sprites from one image with per-sprite 2×3 affine transforms (`core.AtlasTransform`, including mirroring) and multiply tint colors (`core.AtlasSprite`); `DrawVertices` draws a textured mesh; `DrawTintedImage` tints one.
 - `SetTextRendering(core.TextRenderingGeometricPrecision)` lets moving text glide instead of snapping to pixels.
 
 ## Accessibility
@@ -156,7 +156,7 @@ func Fragment(dst vec4, pos vec2) vec4 {
 `)
 
 d.SetShader(sdf.Paint(core.Uniforms{"Color": core.RGB(0xff3b30), "Glow": pulse}))
-d.DrawAtlas(glyphs, rects, xforms, nil)
+d.DrawAtlas(glyphs, sprites)
 d.ClearShader()
 ```
 

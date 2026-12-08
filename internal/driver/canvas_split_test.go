@@ -50,7 +50,7 @@ func TestSplitCanvasWithoutBindingsHasNoStaticPart(t *testing.T) {
 func TestSplitCanvasKeepsAtlasAsStaticPaint(t *testing.T) {
 	d := &Drawing{}
 	tile := Bounds{Size: Size{Width: 10, Height: 10}}
-	d.DrawAtlas(ImageSource{URI: "asset:atlas.png"}, []Bounds{tile}, []RSXform{{SCos: 1}}, nil)
+	d.DrawAtlas(ImageSource{URI: "asset:atlas.png"}, []AtlasSprite{{Rect: tile, Transform: AtlasTransform{A: 1, D: 1}}})
 	d.Translate(10, 0).Bind(ArgX, testNode(1)).FillRect(0, 0, 10, 10)
 	s := SplitCanvas(d)
 	if !s.Static(d) || !s.Skips(0, &d.Ops[0]) {

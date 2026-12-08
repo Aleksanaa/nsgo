@@ -70,7 +70,7 @@ type canvasOp struct {
 	Tint *uint32 `json:"tint,omitempty"`
 	// Nearest is whether the image is drawn with smoothing off, each source pixel a hard-edged block (driver.ImageSamplingNearest).
 	Nearest bool `json:"n,omitempty"`
-	// Sprites packs an atlas's sprites, nine numbers each: the source rectangle's x, y, width and height in the image's points, the transform's SCos, SSin, TX and TY, and the opacity factor.
+	// Sprites packs an atlas's untinted RSXform sprites, nine numbers each: the source rectangle's x, y, width and height in the image's points, the transform's SCos, SSin, TX and TY, and the opacity factor.
 	Sprites []float32 `json:"sp,omitempty"`
 	// V is a mesh's vertices, x, y, u, v each, in canvas and image points; VA its triangles' mean alpha, when a vertex color is not opaque white; and E each triangle's edges shared with another opaque triangle, as meshSeams makes them. A mesh samples nearest by Nearest.
 	V  []float32 `json:"v,omitempty"`
@@ -130,13 +130,36 @@ func (k *pixelKeys) key(px *image.RGBA) string {
 	return n.key
 }
 
-// atlasSprites packs an atlas for the host's player, which draws every sprite from one decoded image in one op, as canvas2d's player does.
+// atlasSpriteColor splits a sprite's Color into an opaque RGB tint (0xffffffff
+// when white or zero) and an opacity factor in [0, 1].
+func atlasSpriteColor(c driver.Color) (rgbTint uint32, alpha float32) {
+	if c == 0 {
+		return 0xffffffff, 1
+	}
+	a := c & 0xff
+	if a == 0 {
+		return 0xffffffff, 0
+	}
+	return uint32(c | 0xff), float32(a) / 255
+}
+
+// atlasCanPack reports whether s can be played by the committed host's packed
+// 9-float DrawAtlas op (untinted, uniform scaled rotation without mirroring).
+func atlasCanPack(s driver.AtlasSprite) bool {
+	rgb, _ := atlasSpriteColor(s.Color)
+	t := s.Transform
+	return rgb == 0xffffffff && t.A == t.D && t.C == -t.B
+}
+
+// atlasSprites packs a run of untinted RSXform sprites for the host's player,
+// nine numbers each, as Index.ets's drawAtlas reads them.
 func atlasSprites(sprites driver.AtlasSprites) []float32 {
 	out := make([]float32, 0, len(sprites)*9)
 	for _, s := range sprites {
 		b, t := s.Rect, s.Transform
+		_, a := atlasSpriteColor(s.Color)
 		out = append(out, float32(b.Origin.X), float32(b.Origin.Y), float32(b.Size.Width), float32(b.Size.Height),
-			t.SCos, t.SSin, t.TX, t.TY, s.Alpha)
+			t.A, t.B, t.TX, t.TY, a)
 	}
 	return out
 }
@@ -237,8 +260,30 @@ func canvasJSON(d *driver.Drawing, ops []driver.DrawOp, packed bool) string {
 				out = appendAtlas(out, imgSrc, o.Sampling, sprites, alpha, sent)
 				continue
 			}
-			c.image(imgSrc, o.Sampling, sent)
-			c.Sprites = atlasSprites(sprites)
+			// Split into contiguous packed runs for untinted RSXform sprites
+			// and expanded ops for mirrored, non-uniformly scaled, skewed or
+			// tinted sprites so the committed HarmonyOS host plays all of them.
+			for j := 0; j < len(sprites); {
+				if atlasCanPack(sprites[j]) {
+					end := j + 1
+					for end < len(sprites) && atlasCanPack(sprites[end]) {
+						end++
+					}
+					op := canvasOp{K: int(driver.DrawAtlas)}
+					op.image(imgSrc, o.Sampling, sent)
+					op.Sprites = atlasSprites(sprites[j:end])
+					out = append(out, op)
+					j = end
+					continue
+				}
+				end := j + 1
+				for end < len(sprites) && !atlasCanPack(sprites[end]) {
+					end++
+				}
+				out = appendAtlas(out, imgSrc, o.Sampling, sprites[j:end], alpha, sent)
+				j = end
+			}
+			continue
 		}
 		out = append(out, c)
 	}
@@ -252,17 +297,31 @@ func canvasJSON(d *driver.Drawing, ops []driver.DrawOp, packed bool) string {
 // appendAtlas replays an atlas through the image ops every host plays: a save, the sprite's transform, its alpha and the image, then a restore.
 func appendAtlas(out []canvasOp, imgSrc *driver.ImageSource, sampling driver.ImageSampling, sprites driver.AtlasSprites, alpha float32, sent map[*image.RGBA]bool) []canvasOp {
 	img := canvasOp{K: int(driver.DrawImage)}
-	img.image(imgSrc, sampling, sent)
+	imgInit := false
 	for _, sprite := range sprites {
+		rgbTint, spriteAlpha := atlasSpriteColor(sprite.Color)
+		if spriteAlpha == 0 {
+			continue
+		}
+		if !imgInit {
+			img.image(imgSrc, sampling, sent)
+			imgInit = true
+		}
 		t, b := sprite.Transform, sprite.Rect
 		x, h := float32(b.Origin.X), float32(b.Size.Height)
 		img.X1, img.Y1 = &x, float32(b.Origin.Y)
 		img.W, img.H = float32(b.Size.Width), h
 		img.X2, img.Y2 = img.W, &h
-		a := alpha * sprite.Alpha
+		if rgbTint != 0xffffffff {
+			tint := rgbTint
+			img.Tint = &tint
+		} else {
+			img.Tint = nil
+		}
+		a := alpha * spriteAlpha
 		out = append(out,
 			canvasOp{K: int(driver.DrawSave)},
-			canvasOp{K: int(driver.DrawTransform), X1: &t.SCos, Y1: t.SSin, X2: -t.SSin, Y2: &t.SCos, X: t.TX, Y: t.TY},
+			canvasOp{K: int(driver.DrawTransform), X1: &t.A, Y1: t.B, X2: t.C, Y2: &t.D, X: t.TX, Y: t.TY},
 			canvasOp{K: int(driver.DrawAlpha), A: &a},
 			img,
 			canvasOp{K: int(driver.DrawRestore)},

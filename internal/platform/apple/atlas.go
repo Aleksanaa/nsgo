@@ -123,11 +123,25 @@ func (p *player) atlas(op *driver.DrawOp) {
 	p.atlasCG(op, sprites, im)
 }
 
+// atlasColorParts splits a sprite's Color into an opaque RGB tint (untinted
+// when white or zero) and an opacity factor in [0, 1].
+func atlasColorParts(c driver.Color) (rgbTint driver.Color, alpha float64) {
+	if c == 0 {
+		return untinted, 1
+	}
+	a := c & 0xff
+	if a == 0 {
+		return untinted, 0
+	}
+	return c | 0xff, float64(a) / 255
+}
+
 func (p *player) atlasCG(op *driver.DrawOp, sprites driver.AtlasSprites, im *loadedImage) {
 	st := p.st()
 	flat := !st.shadow && !st.composite.Unbounded()
 	for _, sprite := range sprites {
-		flat = flat && sprite.Transform.SSin == 0 && sprite.Transform.SCos > 0
+		t := sprite.Transform
+		flat = flat && t.B == 0 && t.C == 0 && t.A > 0 && t.D > 0
 	}
 	ctx := p.ctx
 	if flat {
@@ -139,16 +153,20 @@ func (p *player) atlasCG(op *driver.DrawOp, sprites driver.AtlasSprites, im *loa
 		alpha := st.alpha
 		p.draw(p.shares(paintShaded), func() {
 			for _, sprite := range sprites {
-				tile, temporary := im.crop(sprite.Rect, untinted)
+				rgbTint, spriteAlpha := atlasColorParts(sprite.Color)
+				if spriteAlpha == 0 {
+					continue
+				}
+				tile, temporary := im.crop(sprite.Rect, rgbTint)
 				if tile == 0 {
 					continue
 				}
-				if next := st.alpha * float64(sprite.Alpha); next != alpha {
+				if next := st.alpha * spriteAlpha; next != alpha {
 					alpha = next
 					cgContextSetAlpha(ctx, alpha)
 				}
 				t := sprite.Transform
-				w, h := float64(sprite.Rect.Size.Width)*float64(t.SCos), float64(sprite.Rect.Size.Height)*float64(t.SCos)
+				w, h := float64(sprite.Rect.Size.Width)*float64(t.A), float64(sprite.Rect.Size.Height)*float64(t.D)
 				cgContextDrawImage(ctx, Rect(float64(t.TX), -float64(t.TY)-h, w, h), tile)
 				if temporary {
 					Release(tile)
@@ -159,19 +177,23 @@ func (p *player) atlasCG(op *driver.DrawOp, sprites driver.AtlasSprites, im *loa
 		return
 	}
 	for _, sprite := range sprites {
-		tile, temporary := im.crop(sprite.Rect, untinted)
+		rgbTint, spriteAlpha := atlasColorParts(sprite.Color)
+		if spriteAlpha == 0 {
+			continue
+		}
+		tile, temporary := im.crop(sprite.Rect, rgbTint)
 		if tile == 0 {
 			continue
 		}
 		w, h := float64(sprite.Rect.Size.Width), float64(sprite.Rect.Size.Height)
 		t := sprite.Transform
-		c, s := float64(t.SCos), float64(t.SSin)
+		ta, tb, tc, td := float64(t.A), float64(t.B), float64(t.C), float64(t.D)
 		cgContextSaveGState(ctx)
-		cgContextSetAlpha(ctx, st.alpha*float64(sprite.Alpha))
+		cgContextSetAlpha(ctx, st.alpha*spriteAlpha)
 		p.layered(false, paintShaded, false, func() {
 			setImageSampling(ctx, op.Sampling)
 			// Local sprite transform followed by the image's vertical flip.
-			cgContextConcatCTM(ctx, affine{A: c, B: s, C: s, D: -c, X: float64(t.TX) - s*h, Y: float64(t.TY) + c*h})
+			cgContextConcatCTM(ctx, affine{A: ta, B: tb, C: -tc, D: -td, X: float64(t.TX) + tc*h, Y: float64(t.TY) + td*h})
 			cgContextDrawImage(ctx, Rect(0, 0, w, h), tile)
 		})
 		cgContextRestoreGState(ctx)
@@ -185,13 +207,17 @@ func (p *player) atlasCG(op *driver.DrawOp, sprites driver.AtlasSprites, im *loa
 func (p *player) atlasImages(op *driver.DrawOp, sprites driver.AtlasSprites) {
 	ctx, alpha := p.ctx, p.st().alpha
 	for _, sprite := range sprites {
+		rgbTint, spriteAlpha := atlasColorParts(sprite.Color)
+		if spriteAlpha == 0 {
+			continue
+		}
 		t, b := sprite.Transform, sprite.Rect
-		c, s := float64(t.SCos), float64(t.SSin)
 		cgContextSaveGState(ctx)
-		cgContextConcatCTM(ctx, affine{A: c, B: s, C: -s, D: c, X: float64(t.TX), Y: float64(t.TY)})
-		cgContextSetAlpha(ctx, alpha*float64(sprite.Alpha))
+		cgContextConcatCTM(ctx, affine{A: float64(t.A), B: float64(t.B), C: float64(t.C), D: float64(t.D), X: float64(t.TX), Y: float64(t.TY)})
+		cgContextSetAlpha(ctx, alpha*spriteAlpha)
 		w, h := float32(b.Size.Width), float32(b.Size.Height)
-		p.image(&driver.DrawOp{Kind: driver.DrawImage, ImageIndex: op.ImageIndex, Sampling: op.Sampling, W: w, H: h,
+		p.image(&driver.DrawOp{Kind: driver.DrawImage, ImageIndex: op.ImageIndex, Sampling: op.Sampling,
+			Tinted: rgbTint != untinted, Color: rgbTint, W: w, H: h,
 			X1: float32(b.Origin.X), Y1: float32(b.Origin.Y), X2: w, Y2: h})
 		cgContextRestoreGState(ctx)
 	}

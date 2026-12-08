@@ -74,16 +74,16 @@ type (
 	// DecayConfig slows a value from Velocity (units per second; the value's
 	// current velocity when 0) by Deceleration per millisecond (0.998 when 0).
 	DecayConfig = driver.DecayConfig
-	// AtlasSprite is a recorded source rectangle, transform and opacity.
+	// AtlasSprite is a recorded source rectangle, transform and multiply color.
 	AtlasSprite = driver.AtlasSprite
 	// AtlasSprites is the sprite list recorded by a DrawAtlas operation.
 	AtlasSprites = driver.AtlasSprites
+	// AtlasTransform is a 2×3 affine transform for one DrawAtlas sprite.
+	AtlasTransform = driver.AtlasTransform
 	// DrawKind is a drawing operation.
 	DrawKind = driver.DrawKind
 	// DrawOp is one operation; Kind says which fields it uses.
 	DrawOp = driver.DrawOp
-	// RSXform scales, rotates and translates one DrawAtlas sprite.
-	RSXform = driver.RSXform
 	// ShaderPaint is a compiled program with its uniforms and images, which
 	// Drawing.DrawShader and Drawing.SetShader shade with
 	// (ShaderProgram.Paint).

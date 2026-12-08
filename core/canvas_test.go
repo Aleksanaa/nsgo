@@ -117,13 +117,22 @@ func TestFontChangeDoesNotDrawDisposedCanvases(t *testing.T) {
 
 func TestCanvasSteadyStateRedrawAllocatesNothing(t *testing.T) {
 	atlas := Src("asset:sprites.png")
-	rects := make([]Bounds, 100)
-	xforms := make([]RSXform, 100)
-	alphas := make([]float32, 100)
-	for i := range 100 {
-		rects[i] = Bounds{Origin: Point{X: Points((i % 8) * 32), Y: Points((i / 8) * 32)}, Size: Size{Width: 32, Height: 32}}
-		xforms[i] = RSXform{SCos: 1, TX: float32((i % 10) * 16), TY: float32((i / 10) * 16)}
-		alphas[i] = 1
+	sprites := make([]AtlasSprite, 100)
+	for i := range sprites {
+		xform := AtlasTransform{A: 1, D: 1, TX: float32((i % 10) * 16), TY: float32((i / 10) * 16)}
+		if i%2 == 1 {
+			xform.A = -1
+			xform.TX += 32
+		}
+		var col Color
+		if i%4 == 0 {
+			col = RGBA(0xff4040, 0.8)
+		}
+		sprites[i] = AtlasSprite{
+			Rect:      Bounds{Origin: Point{X: Points((i % 8) * 32), Y: Points((i / 8) * 32)}, Size: Size{Width: 32, Height: 32}},
+			Transform: xform,
+			Color:     col,
+		}
 	}
 	verts := []CanvasVertex{
 		{Position: Point{X: 0, Y: 0}, TexCoord: Point{X: 0, Y: 0}},
@@ -143,7 +152,7 @@ func TestCanvasSteadyStateRedrawAllocatesNothing(t *testing.T) {
 				f := frame.Get()
 				shift := float32(f % 32)
 				for range 3 {
-					d.DrawAtlas(atlas, rects, xforms, alphas)
+					d.DrawAtlas(atlas, sprites)
 				}
 				d.DrawVertices(atlas, verts)
 				for i := range 200 {

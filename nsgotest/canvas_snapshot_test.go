@@ -23,8 +23,11 @@ func TestCanvasDrawingSnapshotSurvivesRedraws(t *testing.T) {
 				d.SetAlpha(float32(n)/8).Bind(core.ArgA, alpha)
 				src := atlas
 				src.Version = uint64(n)
-				d.DrawAtlas(src, []core.Bounds{{Size: core.Size{Width: 1, Height: 1}}},
-					[]core.RSXform{{SCos: 1, TX: float32(n)}}, nil)
+				d.DrawAtlas(src, []core.AtlasSprite{{
+					Rect:      core.Bounds{Size: core.Size{Width: 1, Height: 1}},
+					Transform: core.AtlasTransform{A: -1, D: 1, TX: float32(n)},
+					Color:     core.RGBA(0xff4020, 0.5),
+				}})
 				d.Node(core.CanvasNode{TestID: "score", Value: float32(n), Max: 10,
 					Bounds: core.Bounds{Size: core.Size{Width: 10, Height: 10}}})
 			},
@@ -37,8 +40,13 @@ func TestCanvasDrawingSnapshotSurvivesRedraws(t *testing.T) {
 			t.Fatalf("frame %d: drawing ops = %v, recorded ops = %v, played ops = %v", frame, d.Ops, recorded, played)
 		}
 		img := d.Image(&recorded[1])
-		if img == nil || img.Version != uint64(frame) || len(d.Sprites) != 1 || d.Sprites[0].Transform.TX != float32(frame) {
-			t.Fatalf("frame %d: image = %+v; sprites = %v", frame, img, d.Sprites)
+		wantSprite := core.AtlasSprite{
+			Rect:      core.Bounds{Size: core.Size{Width: 1, Height: 1}},
+			Transform: core.AtlasTransform{A: -1, D: 1, TX: float32(frame)},
+			Color:     core.RGBA(0xff4020, 0.5),
+		}
+		if img == nil || img.Version != uint64(frame) || len(d.Sprites) != 1 || d.Sprites[0] != wantSprite {
+			t.Fatalf("frame %d: image = %+v; sprites = %+v, want %+v", frame, img, d.Sprites, wantSprite)
 		}
 		if len(d.Nodes) != 1 || d.Nodes[0].Value != float32(frame) || node.Value != float32(frame) {
 			t.Fatalf("frame %d: drawing nodes = %+v; child node = %+v", frame, d.Nodes, node)

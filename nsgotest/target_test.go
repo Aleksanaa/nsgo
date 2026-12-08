@@ -438,8 +438,10 @@ func TestTargetObserveRetainsPooledCanvasDrawingsUnderConcurrentDrain(t *testing
 	tree.Resize(core.Size{Width: 400, Height: 300}, core.Geometry{})
 
 	atlas := core.Src("asset:perf/sprite-atlas.png")
-	srcRects := []core.Bounds{{Size: core.Size{Width: 32, Height: 32}}}
-	xforms := []core.RSXform{{SCos: 1, TX: 8, TY: 8}}
+	sprites := []core.AtlasSprite{{
+		Rect:      core.Bounds{Size: core.Size{Width: 32, Height: 32}},
+		Transform: core.AtlasTransform{A: 1, D: 1, TX: 8, TY: 8},
+	}}
 	var frame *core.Signal[int]
 	tree.Mount(func(cx *core.Scope) core.Node {
 		frame = core.NewSignal(cx, 0)
@@ -451,7 +453,7 @@ func TestTargetObserveRetainsPooledCanvasDrawingsUnderConcurrentDrain(t *testing
 				for i := range 64 {
 					d.DrawImageFrom(atlas, 0, 0, 32, 32, float32((i*17+v)%300), float32((i*13+v)%200), 16, 16)
 				}
-				d.DrawAtlas(atlas, srcRects, xforms, nil)
+				d.DrawAtlas(atlas, sprites)
 			},
 		}
 	})

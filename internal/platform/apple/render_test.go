@@ -25,7 +25,10 @@ func tintAtlasDrawing(px *image.RGBA, size driver.Size) *driver.Drawing {
 	for i, c := range []driver.Color{driver.RGB(0xff0000), driver.RGB(0x00ff00), driver.RGB(0xff0000), driver.RGB(0x00ff00)} {
 		d.DrawTintedImageIn(src, c, float32(i*8), 0, 8, 8)
 	}
-	d.DrawAtlas(src, []driver.Bounds{{Size: driver.Size{Width: 2, Height: 2}}}, []driver.RSXform{{SCos: 1, TX: 32, TY: 0}}, []float32{1})
+	d.DrawAtlas(src, []driver.AtlasSprite{{
+		Rect:      driver.Bounds{Size: driver.Size{Width: 2, Height: 2}},
+		Transform: driver.AtlasTransform{A: 1, D: 1, TX: 32, TY: 0},
+	}})
 	return d
 }
 

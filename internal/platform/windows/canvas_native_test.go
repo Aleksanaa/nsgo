@@ -84,6 +84,26 @@ func TestPathPairs(t *testing.T) {
 	}
 }
 
+func TestAtlasBatchMatchesImages(t *testing.T) {
+	g, err := devices()
+	if err != nil {
+		t.Skip(err)
+	}
+	w := &window{scale: canvastest.Scale, animator: driver.NewAnimator(nil)}
+	defer w.closeCanvasImages()
+	p := canvastest.AtlasBatchPair(w)
+	render := func(d *driver.Drawing) *image.RGBA {
+		v := &view{drawing: d}
+		defer v.canvasCache.release()
+		return drawImage(t, g, p.Width, p.Height, func(pt *painter) {
+			pt.canvas(v, float32(p.Width), float32(p.Height))
+		}, w)
+	}
+	if msg := p.Compare(render(p.Want), render(p.Got)); msg != "" {
+		t.Error(msg)
+	}
+}
+
 // TestCanvasResolution plays a canvas at half the screen's density into a
 // bitmap with half the pixels a side, stretched to the canvas smoothly and
 // to the nearest pixel.

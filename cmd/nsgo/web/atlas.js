@@ -1,20 +1,25 @@
-// Shared with the mini-program host. Each sprite occupies nine little-endian
-// float32s, as packed by internal/platform/canvas2d/atlas.go.
-function drawAtlas(ctx, img, bytes, density) {
+// Shared with the mini-program host. Each sprite occupies eleven little-endian
+// float32s followed by one uint32 image index, as packed by
+// internal/platform/canvas2d/atlas.go.
+function drawAtlas(ctx, img, bytes, density, tints) {
   const sprites = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const alpha = ctx.globalAlpha;
-  for (let i = 0; i < bytes.byteLength; i += 36) {
+  for (let i = 0; i < bytes.byteLength; i += 48) {
     const sx = sprites.getFloat32(i, true) * density, sy = sprites.getFloat32(i + 4, true) * density;
     const w = sprites.getFloat32(i + 8, true), h = sprites.getFloat32(i + 12, true);
-    const c = sprites.getFloat32(i + 16, true), s = sprites.getFloat32(i + 20, true);
-    const x = sprites.getFloat32(i + 24, true), y = sprites.getFloat32(i + 28, true);
-    ctx.globalAlpha = alpha * sprites.getFloat32(i + 32, true);
-    if (s === 0 && c > 0) {
-      ctx.drawImage(img, sx, sy, w * density, h * density, x, y, w * c, h * c);
+    const a = sprites.getFloat32(i + 16, true), b = sprites.getFloat32(i + 20, true);
+    const c = sprites.getFloat32(i + 24, true), d = sprites.getFloat32(i + 28, true);
+    const x = sprites.getFloat32(i + 32, true), y = sprites.getFloat32(i + 36, true);
+    const spriteAlpha = sprites.getFloat32(i + 40, true);
+    const idx = sprites.getUint32(i + 44, true);
+    const src = idx === 0 ? img : tints[idx - 1];
+    ctx.globalAlpha = alpha * spriteAlpha;
+    if (b === 0 && c === 0 && a > 0 && d > 0) {
+      ctx.drawImage(src, sx, sy, w * density, h * density, x, y, w * a, h * d);
     } else {
       ctx.save();
-      ctx.transform(c, s, -s, c, x, y);
-      ctx.drawImage(img, sx, sy, w * density, h * density, 0, 0, w, h);
+      ctx.transform(a, b, c, d, x, y);
+      ctx.drawImage(src, sx, sy, w * density, h * density, 0, 0, w, h);
       ctx.restore();
     }
   }

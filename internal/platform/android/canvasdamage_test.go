@@ -251,8 +251,9 @@ func TestAndroidCanvasDamageMatchesDriver(t *testing.T) {
 	{
 		src := driver.ImageSource{URI: "asset:atlas.png"}
 		tile := driver.Bounds{Origin: driver.Point{X: 0, Y: 0}, Size: driver.Size{Width: 16, Height: 12}}
-		d := driver.NewDrawing(nil).Translate(0, 0).DrawAtlas(src, []driver.Bounds{tile},
-			[]driver.RSXform{{SCos: 1, SSin: 0, TX: 20, TY: 30}}, []float32{1})
+		d := driver.NewDrawing(nil).Translate(0, 0).DrawAtlas(src, []driver.AtlasSprite{
+			{Rect: tile, Transform: driver.AtlasTransform{A: -1, D: 1, TX: 36, TY: 30}, Color: driver.RGB(0xff4040)},
+		})
 		cases = append(cases, damageCase{
 			name:   "atlas_moved",
 			before: d,

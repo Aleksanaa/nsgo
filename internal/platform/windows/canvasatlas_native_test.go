@@ -30,58 +30,78 @@ func TestCanvasAtlasDrawsLikeImages(t *testing.T) {
 	other := driver.Bounds{Origin: driver.Point{X: 32}, Size: whole.Size}
 	testCases := []struct {
 		name    string
-		rects   []driver.Bounds
-		xforms  []driver.RSXform
-		alphas  []float32
+		sprites []driver.AtlasSprite
 		setup   func(*driver.Drawing)
 		world   matrix
 		batched bool
 	}{
 		{
-			name:    "downsampled and one-to-one",
-			rects:   []driver.Bounds{whole, other},
-			xforms:  []driver.RSXform{{SCos: 0.25, TX: 4, TY: 3}, {SCos: 0.5, TX: 9, TY: 9}},
-			alphas:  []float32{1, 0.5},
+			name: "downsampled and one-to-one",
+			sprites: []driver.AtlasSprite{
+				{Rect: whole, Transform: driver.AtlasTransform{A: 0.25, D: 0.25, TX: 4, TY: 3}},
+				{Rect: other, Transform: driver.AtlasTransform{A: 0.5, D: 0.5, TX: 9, TY: 9}, Color: driver.RGBA(0xffffff, 0.5)},
+			},
 			world:   translation(3, 2),
 			batched: true,
 		},
 		{
-			name:    "nearest native batch",
-			rects:   []driver.Bounds{whole, other},
-			xforms:  []driver.RSXform{{SCos: 0.25, TX: 4, TY: 3}, {SCos: 0.5, TX: 9, TY: 9}},
+			name: "nearest native batch",
+			sprites: []driver.AtlasSprite{
+				{Rect: whole, Transform: driver.AtlasTransform{A: 0.25, D: 0.25, TX: 4, TY: 3}},
+				{Rect: other, Transform: driver.AtlasTransform{A: 0.5, D: 0.5, TX: 9, TY: 9}},
+			},
 			setup:   func(d *driver.Drawing) { d.SetImageSmoothing(false) },
 			world:   translation(3, 2),
 			batched: true,
 		},
 		{
-			name:   "nearest enlarged crop",
-			rects:  []driver.Bounds{whole},
-			xforms: []driver.RSXform{{SCos: 1.5, TX: 2, TY: 3}},
-			setup:  func(d *driver.Drawing) { d.SetImageSmoothing(false) },
-			world:  identity,
+			name: "mirrored and tinted native batch",
+			sprites: []driver.AtlasSprite{
+				{Rect: whole, Transform: driver.AtlasTransform{A: -0.25, D: 0.25, TX: 12, TY: 3}, Color: driver.RGB(0xff4040)},
+				{Rect: other, Transform: driver.AtlasTransform{A: 0.5, D: -0.5, TX: 9, TY: 25}, Color: driver.RGBA(0x40ff80, 0.75)},
+			},
+			setup:   func(d *driver.Drawing) { d.SetImageSmoothing(false) },
+			world:   translation(3, 2),
+			batched: true,
 		},
 		{
-			name:   "rotated",
-			rects:  []driver.Bounds{whole},
-			xforms: []driver.RSXform{{SCos: 0.5, SSin: 0.25, TX: 10, TY: 4}},
-			world:  identity,
+			name: "nearest enlarged crop",
+			sprites: []driver.AtlasSprite{
+				{Rect: whole, Transform: driver.AtlasTransform{A: 1.5, D: 1.5, TX: 2, TY: 3}, Color: driver.RGB(0x80c0ff)},
+			},
+			setup: func(d *driver.Drawing) { d.SetImageSmoothing(false) },
+			world: identity,
 		},
 		{
-			name:   "fractional crop",
-			rects:  []driver.Bounds{{Origin: driver.Point{X: 4.25, Y: 2}, Size: driver.Size{Width: 12, Height: 10}}},
-			xforms: []driver.RSXform{{SCos: 0.5, TX: 7, TY: 6}},
-			world:  identity,
+			name: "rotated",
+			sprites: []driver.AtlasSprite{
+				{Rect: whole, Transform: driver.AtlasTransform{A: 0.5, B: 0.25, C: -0.25, D: 0.5, TX: 10, TY: 4}},
+			},
+			world: identity,
 		},
 		{
-			name:   "subpixel view translation",
-			rects:  []driver.Bounds{whole},
-			xforms: []driver.RSXform{{SCos: 0.5, TX: 7, TY: 6}},
-			world:  translation(0.25, 0),
+			name: "fractional crop",
+			sprites: []driver.AtlasSprite{
+				{
+					Rect:      driver.Bounds{Origin: driver.Point{X: 4.25, Y: 2}, Size: driver.Size{Width: 12, Height: 10}},
+					Transform: driver.AtlasTransform{A: 0.5, D: 0.5, TX: 7, TY: 6},
+				},
+			},
+			world: identity,
 		},
 		{
-			name:   "composite and shadow",
-			rects:  []driver.Bounds{whole, other},
-			xforms: []driver.RSXform{{SCos: 0.5, TX: 6, TY: 7}, {SCos: 0.5, TX: 14, TY: 11}},
+			name: "subpixel view translation",
+			sprites: []driver.AtlasSprite{
+				{Rect: whole, Transform: driver.AtlasTransform{A: 0.5, D: 0.5, TX: 7, TY: 6}},
+			},
+			world: translation(0.25, 0),
+		},
+		{
+			name: "composite and shadow",
+			sprites: []driver.AtlasSprite{
+				{Rect: whole, Transform: driver.AtlasTransform{A: 0.5, D: 0.5, TX: 6, TY: 7}},
+				{Rect: other, Transform: driver.AtlasTransform{A: 0.5, D: 0.5, TX: 14, TY: 11}},
+			},
 			setup: func(d *driver.Drawing) {
 				d.SetFillColor(driver.RGB(0x786499)).FillRect(3, 4, 20, 18)
 				d.SetComposite(driver.CompositeDestinationOver).SetShadow(driver.RGB(0x405060), 2, 3, 4)
@@ -98,18 +118,19 @@ func TestCanvasAtlasDrawsLikeImages(t *testing.T) {
 				tt.setup(atlas)
 				tt.setup(images)
 			}
-			atlas.DrawAtlas(source, tt.rects, tt.xforms, tt.alphas)
-			for i, r := range tt.rects {
-				xform := tt.xforms[i]
-				alpha := float32(1)
-				if i < len(tt.alphas) {
-					alpha = tt.alphas[i]
+			atlas.DrawAtlas(source, tt.sprites)
+			for _, sp := range tt.sprites {
+				r, xform := sp.Rect, sp.Transform
+				images.Save().
+					Transform(xform.A, xform.B, xform.C, xform.D, xform.TX, xform.TY)
+				if sp.Color == 0 || sp.Color == 0xffffffff {
+					images.DrawImageFrom(source, float32(r.Origin.X), float32(r.Origin.Y), float32(r.Size.Width), float32(r.Size.Height),
+						0, 0, float32(r.Size.Width), float32(r.Size.Height))
+				} else {
+					images.DrawTintedImageFrom(source, sp.Color, float32(r.Origin.X), float32(r.Origin.Y), float32(r.Size.Width), float32(r.Size.Height),
+						0, 0, float32(r.Size.Width), float32(r.Size.Height))
 				}
-				images.Save().SetAlpha(alpha).
-					Transform(xform.SCos, xform.SSin, -xform.SSin, xform.SCos, xform.TX, xform.TY).
-					DrawImageFrom(source, float32(r.Origin.X), float32(r.Origin.Y), float32(r.Size.Width), float32(r.Size.Height),
-						0, 0, float32(r.Size.Width), float32(r.Size.Height)).
-					Restore()
+				images.Restore()
 			}
 			const size = 40
 			paint := func(p *painter, d *driver.Drawing, draw func(*view)) {

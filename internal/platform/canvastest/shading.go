@@ -105,14 +105,14 @@ const ShadingWidth, ShadingHeight = 300, 200
 // clip, an alpha, an operator and transforms, which ShadingProbes check.
 func DrawShading(d *driver.Drawing, p ShadingPaints) {
 	disc := driver.ImageSource{Pixels: SDFDisc(), Size: driver.Size{Width: 32, Height: 32}}
-	tile := []driver.Bounds{{Size: driver.Size{Width: 32, Height: 32}}}
+	tile := driver.Bounds{Size: driver.Size{Width: 32, Height: 32}}
 	d.SetShader(p.SDF([4]float64{1, 0, 0, 1}, 0))
-	d.DrawAtlas(disc, tile, []driver.RSXform{{SCos: 1, TX: 10, TY: 10}}, nil)
-	d.DrawAtlas(disc, tile, []driver.RSXform{{SCos: 4, TX: 60, TY: 10}}, nil)
+	d.DrawAtlas(disc, []driver.AtlasSprite{{Rect: tile, Transform: driver.AtlasTransform{A: 1, D: 1, TX: 10, TY: 10}}})
+	d.DrawAtlas(disc, []driver.AtlasSprite{{Rect: tile, Transform: driver.AtlasTransform{A: 4, D: 4, TX: 60, TY: 10}}})
 	q := float32(2 * math.Sqrt2 / 2)
-	d.DrawAtlas(disc, tile, []driver.RSXform{{SCos: q, SSin: q, TX: 230, TY: 10}}, nil)
+	d.DrawAtlas(disc, []driver.AtlasSprite{{Rect: tile, Transform: driver.AtlasTransform{A: q, B: q, C: -q, D: q, TX: 230, TY: 10}}})
 	d.SetShader(p.SDF([4]float64{0, 1, 0, 1}, 0.2))
-	d.DrawAtlas(disc, tile, []driver.RSXform{{SCos: 1, TX: 10, TY: 60}}, nil)
+	d.DrawAtlas(disc, []driver.AtlasSprite{{Rect: tile, Transform: driver.AtlasTransform{A: 1, D: 1, TX: 10, TY: 60}}})
 	d.ClearShader()
 
 	bluePaint, redPaint, greenPaint := p.Solid([4]float64{0, 0, 1, 1}), p.Solid([4]float64{1, 0, 0, 1}), p.Solid([4]float64{0, 1, 0, 1})

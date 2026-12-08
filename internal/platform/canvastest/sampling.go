@@ -39,7 +39,8 @@ func DrawSampling(d *driver.Drawing, src driver.ImageSource, size float32) {
 func DrawAtlasSampling(d *driver.Drawing, src driver.ImageSource, size float32) {
 	rect := driver.Bounds{Size: driver.Size{Width: 16, Height: 16}}
 	draw := func(x, y float32) {
-		d.DrawAtlas(src, []driver.Bounds{rect}, []driver.RSXform{{SCos: size / 16, TX: x, TY: y}}, nil)
+		s := size / 16
+		d.DrawAtlas(src, []driver.AtlasSprite{{Rect: rect, Transform: driver.AtlasTransform{A: s, D: s, TX: x, TY: y}}})
 	}
 	draw(0, 0)
 	d.Save().SetImageSmoothing(false)

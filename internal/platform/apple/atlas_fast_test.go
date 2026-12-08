@@ -167,29 +167,53 @@ func TestAtlasFastMatchesCoreGraphics(t *testing.T) {
 		}
 	}
 
-	rects := make([]driver.Bounds, 24)
-	xformsAxis := make([]driver.RSXform, 24)
-	xformsRot := make([]driver.RSXform, 24)
-	alphas := make([]float32, 24)
+	spritesAxis := make([]driver.AtlasSprite, 24)
+	spritesRot := make([]driver.AtlasSprite, 24)
+	spritesMirrorTint := make([]driver.AtlasSprite, 24)
+	tints := [...]driver.Color{
+		0,
+		driver.RGB(0xff4040),
+		driver.RGBA(0x40ff80, 0.75),
+		driver.RGBA(0x4080ff, 0.5),
+	}
 	for i := range 24 {
 		tx := float32((i % 2) * 16)
 		ty := float32(((i / 2) % 2) * 16)
-		rects[i] = driver.Bounds{
+		rect := driver.Bounds{
 			Origin: driver.Point{X: driver.Points(tx), Y: driver.Points(ty)},
 			Size:   driver.Size{Width: 16, Height: 16},
 		}
 		px := float32(8 + (i%6)*22)
 		py := float32(8 + (i/6)*22)
-		xformsAxis[i] = driver.RSXform{SCos: 1.5, TX: px, TY: py}
+		alpha := 0.25 + 0.75*float32(i%5)/4
+		whiteAlpha := driver.RGBA(0xffffff, alpha)
+		spritesAxis[i] = driver.AtlasSprite{
+			Rect:      rect,
+			Transform: driver.AtlasTransform{A: 1.5, D: 1.5, TX: px, TY: py},
+			Color:     whiteAlpha,
+		}
 		ang := float64(i) * 0.25
 		scale := 1.25
-		xformsRot[i] = driver.RSXform{
-			SCos: float32(math.Cos(ang) * scale),
-			SSin: float32(math.Sin(ang) * scale),
-			TX:   px + 12,
-			TY:   py + 8,
+		c, s := float32(math.Cos(ang)*scale), float32(math.Sin(ang)*scale)
+		spritesRot[i] = driver.AtlasSprite{
+			Rect:      rect,
+			Transform: driver.AtlasTransform{A: c, B: s, C: -s, D: c, TX: px + 12, TY: py + 8},
+			Color:     whiteAlpha,
 		}
-		alphas[i] = 0.25 + 0.75*float32(i%5)/4
+		mt := driver.AtlasTransform{A: 1.25, D: 1.25, TX: px, TY: py}
+		if i%2 == 1 {
+			mt.A = -1.25
+			mt.TX = px + 20
+		}
+		if i%3 == 2 {
+			mt.D = -1.25
+			mt.TY = py + 20
+		}
+		spritesMirrorTint[i] = driver.AtlasSprite{
+			Rect:      rect,
+			Transform: mt,
+			Color:     tints[i%len(tints)],
+		}
 	}
 
 	cases := []struct {
@@ -204,7 +228,7 @@ func TestAtlasFastMatchesCoreGraphics(t *testing.T) {
 			w:    160, h: 120,
 			draw: func(d *driver.Drawing) {
 				d.SetFillColor(driver.RGB(0x131628)).FillRect(0, 0, 160, 120)
-				d.Save().SetImageSmoothing(false).DrawAtlas(srcPixels, rects, xformsAxis, alphas).Restore()
+				d.Save().SetImageSmoothing(false).DrawAtlas(srcPixels, spritesAxis).Restore()
 			},
 			maxDiff:  1,
 			maxRatio: 0.0,
@@ -214,7 +238,7 @@ func TestAtlasFastMatchesCoreGraphics(t *testing.T) {
 			w:    160, h: 120,
 			draw: func(d *driver.Drawing) {
 				d.SetFillColor(driver.RGB(0x131628)).FillRect(0, 0, 160, 120)
-				d.DrawAtlas(srcPixels, rects, xformsAxis, alphas)
+				d.DrawAtlas(srcPixels, spritesAxis)
 			},
 			// Bilinear vs CoreGraphics default (bicubic) kernel differs modestly on 1px high-contrast stripes.
 			maxDiff:  20,
@@ -225,7 +249,17 @@ func TestAtlasFastMatchesCoreGraphics(t *testing.T) {
 			w:    160, h: 120,
 			draw: func(d *driver.Drawing) {
 				d.SetFillColor(driver.RGB(0x203040)).FillRect(0, 0, 160, 120)
-				d.Save().SetImageSmoothing(false).SetAlpha(0.75).DrawAtlas(srcPNG, rects, xformsAxis, alphas).Restore()
+				d.Save().SetImageSmoothing(false).SetAlpha(0.75).DrawAtlas(srcPNG, spritesAxis).Restore()
+			},
+			maxDiff:  2,
+			maxRatio: 0.0,
+		},
+		{
+			name: "mirror-and-tint-nearest",
+			w:    160, h: 120,
+			draw: func(d *driver.Drawing) {
+				d.SetFillColor(driver.RGB(0x131628)).FillRect(0, 0, 160, 120)
+				d.Save().SetImageSmoothing(false).DrawAtlas(srcPixels, spritesMirrorTint).Restore()
 			},
 			maxDiff:  2,
 			maxRatio: 0.0,
@@ -235,7 +269,7 @@ func TestAtlasFastMatchesCoreGraphics(t *testing.T) {
 			w:    160, h: 120,
 			draw: func(d *driver.Drawing) {
 				d.SetFillColor(driver.RGB(0x181c2e)).FillRect(0, 0, 160, 120)
-				d.Save().SetImageSmoothing(false).DrawAtlas(srcPixels, rects, xformsRot, alphas).Restore()
+				d.Save().SetImageSmoothing(false).DrawAtlas(srcPixels, spritesRot).Restore()
 			},
 			// CoreGraphics anti-aliases rotated quad perimeters (~3.8% border pixels); all interiors match exactly.
 			maxDiff:  2,
@@ -247,7 +281,7 @@ func TestAtlasFastMatchesCoreGraphics(t *testing.T) {
 			draw: func(d *driver.Drawing) {
 				d.SetFillColor(driver.RGB(0x131628)).FillRect(0, 0, 160, 120)
 				d.Save().BeginPath().RoundRect(16, 16, 128, 88, 20).Clip()
-				d.SetAlpha(0.8).SetImageSmoothing(false).DrawAtlas(srcPixels, rects, xformsAxis, alphas)
+				d.SetAlpha(0.8).SetImageSmoothing(false).DrawAtlas(srcPixels, spritesAxis)
 				d.Restore()
 			},
 			maxDiff:  2,
@@ -258,8 +292,8 @@ func TestAtlasFastMatchesCoreGraphics(t *testing.T) {
 			w:    160, h: 120,
 			draw: func(d *driver.Drawing) {
 				d.SetFillColor(driver.RGB(0xe0e4f0)).FillRect(0, 0, 160, 120)
-				d.Save().SetShadow(driver.RGBA(0x000000, 0.5), 3, 3, 4).DrawAtlas(srcPixels, rects[:4], xformsAxis[:4], alphas[:4]).Restore()
-				d.Save().SetComposite(driver.CompositeMultiply).DrawAtlas(srcPixels, rects[4:8], xformsAxis[4:8], alphas[4:8]).Restore()
+				d.Save().SetShadow(driver.RGBA(0x000000, 0.5), 3, 3, 4).DrawAtlas(srcPixels, spritesAxis[:4]).Restore()
+				d.Save().SetComposite(driver.CompositeMultiply).DrawAtlas(srcPixels, spritesAxis[4:8]).Restore()
 			},
 			maxDiff:  0,
 			maxRatio: 0.0,
@@ -270,22 +304,30 @@ func TestAtlasFastMatchesCoreGraphics(t *testing.T) {
 			draw: func(d *driver.Drawing) {
 				d.SetFillColor(driver.RGB(0x131628)).FillRect(0, 0, 320, 180)
 				d.Save().SetImageSmoothing(false)
-				r := make([]driver.Bounds, 1000)
-				xf := make([]driver.RSXform, 1000)
-				al := make([]float32, 1000)
-				for i := range 1000 {
-					r[i] = driver.Bounds{
-						Origin: driver.Point{X: driver.Points((i % 4) * 16), Y: 0},
-						Size:   driver.Size{Width: 16, Height: 16},
+				sp := make([]driver.AtlasSprite, 1000)
+				for i := range sp {
+					tx := float32((i*37)%304) + 4
+					ty := float32((i*53)%164) + 4
+					xf := driver.AtlasTransform{A: 0.5, D: 0.5, TX: tx, TY: ty}
+					if i%2 == 1 {
+						xf.A = -0.5
+						xf.TX = tx + 8
 					}
-					xf[i] = driver.RSXform{
-						SCos: 0.5,
-						TX:   float32((i*37)%304) + 4,
-						TY:   float32((i*53)%164) + 4,
+					a := 0.25 + 0.5*float32(i%7)/6
+					col := driver.RGBA(0xffffff, a)
+					if i%4 == 0 {
+						col = driver.RGBA(0xff6040, a)
 					}
-					al[i] = 0.25 + 0.5*float32(i%7)/6
+					sp[i] = driver.AtlasSprite{
+						Rect: driver.Bounds{
+							Origin: driver.Point{X: driver.Points((i % 4) * 16), Y: 0},
+							Size:   driver.Size{Width: 16, Height: 16},
+						},
+						Transform: xf,
+						Color:     col,
+					}
 				}
-				d.DrawAtlas(srcPixels, r, xf, al)
+				d.DrawAtlas(srcPixels, sp)
 				d.Restore()
 			},
 			maxDiff:  2,
@@ -328,11 +370,10 @@ func TestAtlasBitmapTargetDirectAndDamageClip(t *testing.T) {
 	sheet := makeTestSpriteSheet()
 	src := driver.ImageSource{Pixels: sheet, Size: driver.Size{Width: 64, Height: 64}}
 	d := driver.NewDrawing(nil)
-	d.SetImageSmoothing(false).DrawAtlas(src,
-		[]driver.Bounds{{Origin: driver.Point{X: 16, Y: 0}, Size: driver.Size{Width: 16, Height: 16}}},
-		[]driver.RSXform{{SCos: 4, TX: 0, TY: 0}},
-		[]float32{1},
-	)
+	d.SetImageSmoothing(false).DrawAtlas(src, []driver.AtlasSprite{{
+		Rect:      driver.Bounds{Origin: driver.Point{X: 16, Y: 0}, Size: driver.Size{Width: 16, Height: 16}},
+		Transform: driver.AtlasTransform{A: 4, D: 4, TX: 0, TY: 0},
+	}})
 	ctxRef, imgRef := bitmap(64, 64)
 	defer runtime.KeepAlive(imgRef)
 	defer Release(ctxRef)
@@ -355,11 +396,10 @@ func TestRenderDrawingDrawAtlas(t *testing.T) {
 	src := driver.ImageSource{Pixels: sheet, Size: driver.Size{Width: 64, Height: 64}}
 	d := driver.NewDrawing(nil)
 	d.SetFillColor(driver.RGB(0x101010)).FillRect(0, 0, 32, 32)
-	d.SetImageSmoothing(false).DrawAtlas(src,
-		[]driver.Bounds{{Origin: driver.Point{X: 16, Y: 0}, Size: driver.Size{Width: 16, Height: 16}}},
-		[]driver.RSXform{{SCos: 1, TX: 8, TY: 8}},
-		[]float32{1},
-	)
+	d.SetImageSmoothing(false).DrawAtlas(src, []driver.AtlasSprite{{
+		Rect:      driver.Bounds{Origin: driver.Point{X: 16, Y: 0}, Size: driver.Size{Width: 16, Height: 16}},
+		Transform: driver.AtlasTransform{A: 1, D: 1, TX: 8, TY: 8},
+	}})
 	got, err := RenderDrawing(d, driver.Size{Width: 32, Height: 32}, 2)
 	if err != nil {
 		t.Fatal(err)
@@ -385,21 +425,23 @@ func caveRunAtlasDrawing(n int, nearest bool) *driver.Drawing {
 		}
 	}
 	src := driver.ImageSource{Pixels: img, Size: driver.Size{Width: 128, Height: 128}}
-	rects := make([]driver.Bounds, n)
-	xforms := make([]driver.RSXform, n)
-	alphas := make([]float32, n)
+	sprites := make([]driver.AtlasSprite, n)
 	for i := range n {
 		frame := i % 3
-		rects[i] = driver.Bounds{
-			Origin: driver.Point{X: driver.Points(frame * 8), Y: 0},
-			Size:   driver.Size{Width: 8, Height: 8},
+		a := 0.2 + 0.55*float32(0.5+0.5*math.Sin(float64(i)*0.17))
+		sprites[i] = driver.AtlasSprite{
+			Rect: driver.Bounds{
+				Origin: driver.Point{X: driver.Points(frame * 8), Y: 0},
+				Size:   driver.Size{Width: 8, Height: 8},
+			},
+			Transform: driver.AtlasTransform{
+				A:  0.5,
+				D:  0.5,
+				TX: float32((i*37)%312) + 2,
+				TY: float32((i*53)%172) + 2,
+			},
+			Color: driver.RGBA(0xffffff, a),
 		}
-		xforms[i] = driver.RSXform{
-			SCos: 0.5,
-			TX:   float32((i*37)%312) + 2,
-			TY:   float32((i*53)%172) + 2,
-		}
-		alphas[i] = 0.2 + 0.55*float32(0.5+0.5*math.Sin(float64(i)*0.17))
 	}
 	d := driver.NewDrawing(nil)
 	d.Save()
@@ -407,7 +449,7 @@ func caveRunAtlasDrawing(n int, nearest bool) *driver.Drawing {
 		d.SetImageSmoothing(false)
 	}
 	d.Scale(4, 4) // 320x180 -> 1280x720
-	d.DrawAtlas(src, rects, xforms, alphas)
+	d.DrawAtlas(src, sprites)
 	d.Restore()
 	return d
 }

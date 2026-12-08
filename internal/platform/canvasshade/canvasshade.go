@@ -181,15 +181,21 @@ func Plan(d *driver.Drawing, op *driver.DrawOp, m Affine, clip image.Rectangle, 
 				return Pass{}, false
 			}
 			for _, s := range sprites {
+				if s.Color != 0 && s.Color&0xff == 0 {
+					continue
+				}
 				r, t := s.Rect, s.Transform
 				ox, oy := float64(r.Origin.X), float64(r.Origin.Y)
-				cs, sn, tx, ty := f(t.SCos), f(t.SSin), f(t.TX), f(t.TY)
+				a, b, cc, dd, tx, ty := f(t.A), f(t.B), f(t.C), f(t.D), f(t.TX), f(t.TY)
 				at := func(u, v float64) (float64, float64) {
 					u, v = u-ox, v-oy
-					return cs*u - sn*v + tx, sn*u + cs*v + ty
+					return a*u + cc*v + tx, b*u + dd*v + ty
 				}
-				a := min(max(s.Alpha, 0), 1)
-				quad(ox, oy, ox+float64(r.Size.Width), oy+float64(r.Size.Height), at, dst, pos, [4]float32{a, a, a, a})
+				c := white
+				if s.Color != 0 {
+					c = premultiplied(s.Color)
+				}
+				quad(ox, oy, ox+float64(r.Size.Width), oy+float64(r.Size.Height), at, dst, pos, c)
 			}
 		case driver.DrawVertices:
 			vertices := d.MeshVertices(op)

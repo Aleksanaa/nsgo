@@ -286,8 +286,11 @@ func (s *damageState) opBox(d *Drawing, op *DrawOp) box {
 	case DrawAtlas:
 		for _, sprite := range d.AtlasSprites(op) {
 			t := sprite.Transform
-			x, y := float64(t.SCos), float64(t.SSin)
-			m := s.m.then(canvasMatrix{a: x, b: y, c: -y, d: x, e: float64(t.TX), f: float64(t.TY)})
+			m := s.m.then(canvasMatrix{
+				a: float64(t.A), b: float64(t.B),
+				c: float64(t.C), d: float64(t.D),
+				e: float64(t.TX), f: float64(t.TY),
+			})
 			w, h := float64(sprite.Rect.Size.Width), float64(sprite.Rect.Size.Height)
 			for _, p := range [4]cpoint{{}, {w, 0}, {0, h}, {w, h}} {
 				b.add(m.apply(p))

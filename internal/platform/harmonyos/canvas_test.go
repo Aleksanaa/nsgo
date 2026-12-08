@@ -54,15 +54,21 @@ func TestImageSendsItsSampling(t *testing.T) {
 	}
 }
 
-// TestCanvasSendsAtlasPacked checks that an atlas reaches the host as one op holding its image, whether it samples nearest and its sprites packed nine numbers each, in the order Index.ets's drawAtlas reads them, rather than as an image op per sprite.
+// TestCanvasSendsAtlasPacked checks that an untinted RSXform atlas reaches the host as one op holding its image, whether it samples nearest and its sprites packed nine numbers each, in the order Index.ets's drawAtlas reads them, while mirrored or tinted sprites expand into transform and tinted image ops.
 func TestCanvasSendsAtlasPacked(t *testing.T) {
 	src := driver.ImageSource{URI: "asset:atlas.png", Data: []byte{1, 2, 3}}
-	rects := []driver.Bounds{
-		{Origin: driver.Point{X: 4, Y: 8}, Size: driver.Size{Width: 12, Height: 16}},
-		{Origin: driver.Point{X: 0, Y: 0}, Size: driver.Size{Width: 2, Height: 3}},
+	sprites := []driver.AtlasSprite{
+		{
+			Rect:      driver.Bounds{Origin: driver.Point{X: 4, Y: 8}, Size: driver.Size{Width: 12, Height: 16}},
+			Transform: driver.AtlasTransform{A: 2, D: 2, TX: 11, TY: 23},
+			Color:     driver.Color(0xffffff40), // alpha 64/255
+		},
+		{
+			Rect:      driver.Bounds{Origin: driver.Point{X: 0, Y: 0}, Size: driver.Size{Width: 2, Height: 3}},
+			Transform: driver.AtlasTransform{A: 0.5, B: -1, C: 1, D: 0.5, TX: -3, TY: 7},
+		},
 	}
-	xforms := []driver.RSXform{{SCos: 2, TX: 11, TY: 23}, {SCos: 0.5, SSin: -1, TX: -3, TY: 7}}
-	d := driver.NewDrawing(nil).SetAlpha(0.5).SetImageSmoothing(false).DrawAtlas(src, rects, xforms, []float32{0.25})
+	d := driver.NewDrawing(nil).SetAlpha(0.5).SetImageSmoothing(false).DrawAtlas(src, sprites)
 	ops := decodeCanvas(t, d, d.Ops, true)
 	if len(ops) != 2 {
 		t.Fatalf("got %d ops, want the alpha and one atlas: %+v", len(ops), ops)
@@ -75,11 +81,25 @@ func TestCanvasSendsAtlasPacked(t *testing.T) {
 		t.Errorf("atlas op = %+v", atlas)
 	}
 	want := []float32{
-		4, 8, 12, 16, 2, 0, 11, 23, 0.25,
+		4, 8, 12, 16, 2, 0, 11, 23, 64.0 / 255.0,
 		0, 0, 2, 3, 0.5, -1, -3, 7, 1,
 	}
 	if !slices.Equal(atlas.Sprites, want) {
 		t.Errorf("sprites = %v, want %v", atlas.Sprites, want)
+	}
+
+	// Mixed batch: packed untinted RSXform run followed by mirrored/tinted sprite.
+	mixed := append(sprites, driver.AtlasSprite{
+		Rect:      driver.Bounds{Origin: driver.Point{X: 4, Y: 8}, Size: driver.Size{Width: 12, Height: 16}},
+		Transform: driver.AtlasTransform{A: -2, D: 2, TX: 35, TY: 23},
+		Color:     driver.Color(0xff402080),
+	})
+	dm := driver.NewDrawing(nil).SetAlpha(0.5).SetImageSmoothing(false).DrawAtlas(src, mixed)
+	mops := decodeCanvas(t, dm, dm.Ops, true)
+	// Alpha + packed DrawAtlas + Save + Transform + Alpha + DrawImage + Restore = 7 ops.
+	if len(mops) != 7 || mops[1].K != int(driver.DrawAtlas) || mops[5].K != int(driver.DrawImage) ||
+		mops[5].Tint == nil || *mops[5].Tint != 0xff4020ff || *mops[3].X1 != -2 {
+		t.Fatalf("mixed atlas ops = %+v", mops)
 	}
 }
 
@@ -87,7 +107,7 @@ func TestCanvasSendsAtlasPacked(t *testing.T) {
 func TestCanvasDropsAnAtlasWithoutAnImage(t *testing.T) {
 	d := &driver.Drawing{
 		Images:  []driver.ImageSource{{URI: "a.png"}},
-		Sprites: []driver.AtlasSprite{{Rect: driver.Bounds{Size: driver.Size{Width: 1, Height: 1}}, Transform: driver.RSXform{SCos: 1}, Alpha: 1}},
+		Sprites: []driver.AtlasSprite{{Rect: driver.Bounds{Size: driver.Size{Width: 1, Height: 1}}, Transform: driver.AtlasTransform{A: 1, D: 1}}},
 		Ops:     []driver.DrawOp{{Kind: driver.DrawAtlas, SpriteStart: 0, SpriteLen: 1}, {Kind: driver.DrawAtlas, ImageIndex: 1}},
 	}
 	for _, packed := range []bool{true, false} {
@@ -97,15 +117,22 @@ func TestCanvasDropsAnAtlasWithoutAnImage(t *testing.T) {
 	}
 }
 
-// TestCanvasExpandsAtlasForAnOlderHost checks that a host which does not report CanvasAtlas, such as a committed prebuilt host built before the packed op, gets each sprite as a save, its transform, its alpha times the saved alpha, the image with its sampler and a restore.
+// TestCanvasExpandsAtlasForAnOlderHost checks that a host which does not report CanvasAtlas, such as a committed prebuilt host built before the packed op, gets each sprite as a save, its transform, its alpha times the saved alpha, the image with its sampler and tint, and a restore.
 func TestCanvasExpandsAtlasForAnOlderHost(t *testing.T) {
 	src := driver.ImageSource{URI: "asset:atlas.png"}
-	rects := []driver.Bounds{
-		{Origin: driver.Point{X: 4, Y: 8}, Size: driver.Size{Width: 12, Height: 16}},
-		{Origin: driver.Point{X: 0, Y: 0}, Size: driver.Size{Width: 2, Height: 3}},
+	tint := driver.Color(0xff402040) // alpha 64/255
+	sprites := []driver.AtlasSprite{
+		{
+			Rect:      driver.Bounds{Origin: driver.Point{X: 4, Y: 8}, Size: driver.Size{Width: 12, Height: 16}},
+			Transform: driver.AtlasTransform{A: -2, D: 2, TX: 11, TY: 23},
+			Color:     tint,
+		},
+		{
+			Rect:      driver.Bounds{Origin: driver.Point{X: 0, Y: 0}, Size: driver.Size{Width: 2, Height: 3}},
+			Transform: driver.AtlasTransform{A: 0.5, B: -1, C: 1, D: 0.5, TX: -3, TY: 7},
+		},
 	}
-	xforms := []driver.RSXform{{SCos: 2, TX: 11, TY: 23}, {SCos: 0.5, SSin: -1, TX: -3, TY: 7}}
-	d := driver.NewDrawing(nil).SetAlpha(0.5).SetImageSmoothing(false).DrawAtlas(src, rects, xforms, []float32{0.25})
+	d := driver.NewDrawing(nil).SetAlpha(0.5).SetImageSmoothing(false).DrawAtlas(src, sprites)
 	ops := decodeCanvas(t, d, d.Ops, false)
 	var kinds []int
 	for _, o := range ops {
@@ -120,19 +147,26 @@ func TestCanvasExpandsAtlasForAnOlderHost(t *testing.T) {
 		t.Fatalf("kinds = %v, want %v", kinds, want)
 	}
 	for i, w := range []struct {
-		a              float32
-		sc, ss, tx, ty float32
-		sx, sy, sw, sh float32
-	}{{0.125, 2, 0, 11, 23, 4, 8, 12, 16}, {0.5, 0.5, -1, -3, 7, 0, 0, 2, 3}} {
+		alpha              float32
+		a, b, c, d, tx, ty float32
+		sx, sy, sw, sh     float32
+		tint               uint32
+	}{
+		{0.5 * (64.0 / 255.0), -2, 0, 0, 2, 11, 23, 4, 8, 12, 16, 0xff4020ff},
+		{0.5, 0.5, -1, 1, 0.5, -3, 7, 0, 0, 2, 3, 0},
+	} {
 		tr, al, img := ops[1+5*i+1], ops[1+5*i+2], ops[1+5*i+3]
-		if *tr.X1 != w.sc || tr.Y1 != w.ss || tr.X2 != -w.ss || *tr.Y2 != w.sc || tr.X != w.tx || tr.Y != w.ty {
+		if *tr.X1 != w.a || tr.Y1 != w.b || tr.X2 != w.c || *tr.Y2 != w.d || tr.X != w.tx || tr.Y != w.ty {
 			t.Errorf("sprite %d transform = %+v", i, tr)
 		}
-		if *al.A != w.a {
-			t.Errorf("sprite %d alpha = %v, want %v", i, *al.A, w.a)
+		if *al.A != w.alpha {
+			t.Errorf("sprite %d alpha = %v, want %v", i, *al.A, w.alpha)
 		}
 		if *img.X1 != w.sx || img.Y1 != w.sy || img.W != w.sw || img.H != w.sh || img.X2 != w.sw || *img.Y2 != w.sh || img.Img != src.URI || !img.Nearest {
 			t.Errorf("sprite %d image = %+v", i, img)
+		}
+		if w.tint == 0 && img.Tint != nil || w.tint != 0 && (img.Tint == nil || *img.Tint != w.tint) {
+			t.Errorf("sprite %d tint = %v, want %#x", i, img.Tint, w.tint)
 		}
 	}
 }

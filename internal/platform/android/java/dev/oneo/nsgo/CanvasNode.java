@@ -1387,15 +1387,33 @@ class CanvasNode extends View {
             paint.reset();
             paint.setAntiAlias(true);
             paint.setFilterBitmap(!nearest);
+            int lastTintRGB = 0x00ffffff;
+            ColorMatrixColorFilter lastFilter = null;
             for (int i = 0; i < count; i++) {
                 float x = sprites.getFloat(), y = sprites.getFloat(), w = sprites.getFloat(), h = sprites.getFloat();
-                float c = sprites.getFloat(), s = sprites.getFloat(), tx = sprites.getFloat(), ty = sprites.getFloat();
-                float alpha = sprites.getFloat() * state.alpha;
+                float a = sprites.getFloat(), b = sprites.getFloat(), c = sprites.getFloat(), d = sprites.getFloat();
+                float tx = sprites.getFloat(), ty = sprites.getFloat();
+                int rawColor = sprites.getInt();
+                int argb = rawColor == 0 ? Color.WHITE : Text.argb(rawColor);
+                int alpha255 = Math.round(Color.alpha(argb) * state.alpha);
+                if (alpha255 == 0) continue;
                 from.set(Math.round(x * p.scale), Math.round(y * p.scale),
                         Math.round((x + w) * p.scale), Math.round((y + h) * p.scale));
-                paint.setAlpha(Math.round(255 * alpha));
-                if (s == 0 && c > 0) {
-                    to.set(tx, ty, tx + w * c, ty + h * c);
+                paint.setAlpha(alpha255);
+                int rgb = argb & 0x00ffffff;
+                if (rgb != lastTintRGB) {
+                    lastTintRGB = rgb;
+                    if (rgb == 0x00ffffff) {
+                        lastFilter = null;
+                    } else {
+                        ColorMatrix matrix = new ColorMatrix();
+                        matrix.setScale(Color.red(argb) / 255f, Color.green(argb) / 255f, Color.blue(argb) / 255f, 1f);
+                        lastFilter = new ColorMatrixColorFilter(matrix);
+                    }
+                    paint.setColorFilter(lastFilter);
+                }
+                if (b == 0 && c == 0 && a > 0 && d > 0) {
+                    to.set(tx, ty, tx + w * a, ty + h * d);
                     if (simple) {
                         canvas.drawBitmap(p.bitmap, from, to, paint);
                     } else {
@@ -1405,7 +1423,7 @@ class CanvasNode extends View {
                 }
                 to.set(0, 0, w, h);
                 Matrix local = new Matrix();
-                local.setValues(new float[]{c, -s, tx, s, c, ty, 0, 0, 1});
+                local.setValues(new float[]{a, c, tx, b, d, ty, 0, 0, 1});
                 canvas.save();
                 canvas.concat(local);
                 Matrix original = new Matrix(state.ctm);
@@ -1414,6 +1432,7 @@ class CanvasNode extends View {
                 state.ctm.set(original);
                 canvas.restore();
             }
+            paint.setColorFilter(null);
             canvas.restore();
         }
 
