@@ -121,6 +121,56 @@ func TestPersistedSetReportsAFullStorage(t *testing.T) {
 	}
 }
 
+func TestPersistedSetKeepsOldValueWhenLoadOrWriteFails(t *testing.T) {
+	readErr := errors.New("unreadable")
+	unreadable := newGraph(NewStore(&recorder{err: readErr})).root
+	p := NewPersisted(unreadable, "sidebar", true, PersistOptions{})
+	runs := 0
+	unreadable.renderEffect(func() { p.Get(); runs++ })
+	if !p.Get() || runs != 1 {
+		t.Fatalf("initial value = %v, runs = %d", p.Get(), runs)
+	}
+	if err := p.Set(false); !errors.Is(err, readErr) {
+		t.Fatalf("Set = %v, want %v", err, readErr)
+	}
+	if err := p.Update(func(open bool) bool { return !open }); !errors.Is(err, readErr) {
+		t.Fatalf("Update = %v, want %v", err, readErr)
+	}
+	if !p.Get() || runs != 1 {
+		t.Fatalf("after failed load: value = %v, runs = %d", p.Get(), runs)
+	}
+
+	writeErr := errors.New("refused")
+	refuse := false
+	b := &checkedRecorder{refuse: func(StorageChange) error {
+		if refuse {
+			return writeErr
+		}
+		return nil
+	}}
+	cx := newGraph(NewStore(b)).root
+	q := NewPersisted(cx, "sidebar", true, PersistOptions{})
+	if err := q.Set(false); err != nil || q.Get() {
+		t.Fatalf("initial Set: value = %v, err = %v", q.Get(), err)
+	}
+	qRuns := 0
+	cx.renderEffect(func() { q.Get(); qRuns++ })
+	refuse = true
+	if err := q.Set(true); !errors.Is(err, writeErr) {
+		t.Fatalf("Set = %v, want %v", err, writeErr)
+	}
+	if err := q.Update(func(open bool) bool { return !open }); !errors.Is(err, writeErr) {
+		t.Fatalf("Update = %v, want %v", err, writeErr)
+	}
+	if q.Get() || qRuns != 1 {
+		t.Fatalf("after failed write: value = %v, runs = %d", q.Get(), qRuns)
+	}
+	refuse = false
+	if err := q.Set(true); err != nil || !q.Get() || qRuns != 2 {
+		t.Fatalf("after retry: value = %v, err = %v, runs = %d", q.Get(), err, qRuns)
+	}
+}
+
 func TestPersistedGetUntrackedDoesNotSubscribe(t *testing.T) {
 	cx := testRoot(RootOptions{})
 	p := NewPersisted(cx, "view", "list", PersistOptions{})
