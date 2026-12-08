@@ -1824,6 +1824,7 @@ func (w *rasterWorker) prepare(base *softDrawCtx, workers, band, nb, nv, fLocalN
 	fragLocals := w.ctx.fragLocals
 	interpVaryings := w.ctx.interpVaryings
 	callStack := w.ctx.callStack
+	localStorage := w.ctx.localStorage
 
 	if cap(bindingCache) < nb {
 		bindingCache = make([]irVal, nb)
@@ -1854,6 +1855,7 @@ func (w *rasterWorker) prepare(base *softDrawCtx, workers, band, nb, nv, fLocalN
 	w.ctx.fragLocals = fragLocals
 	w.ctx.interpVaryings = interpVaryings
 	w.ctx.callStack = callStack
+	w.ctx.localStorage = localStorage
 	// Vertex shading and clipping stay on the draw's goroutine.
 	w.ctx.vertLocals = nil
 	w.ctx.clipBufA = nil
@@ -2302,16 +2304,13 @@ func (d *GPUSoftwareDevice) execComputePass(pass GPUPass) error {
 			sp:         pipe.prog,
 		}
 		block := prog.ComputeFunc.Block
+		locals := make([]irVal, len(block.LocalVars))
 		for wgZ := range numZ {
 			for wgY := range numY {
 				for wgX := range numX {
 					for lz := uint32(0); lz < ws[2]; lz++ {
 						for ly := uint32(0); ly < ws[1]; ly++ {
 							for lx := uint32(0); lx < ws[0]; lx++ {
-								locals := make([]irVal, len(block.LocalVars))
-								for i, lt := range block.LocalVars {
-									locals[i] = zeroIRVal(lt)
-								}
 								vm := &irVM{
 									ctx:           ctx,
 									locals:        locals,
@@ -2321,6 +2320,7 @@ func (d *GPUSoftwareDevice) execComputePass(pass GPUPass) error {
 									numWorkgroups: [3]uint32{numX, numY, numZ},
 									localIdx:      lz*ws[1]*ws[0] + ly*ws[0] + lx,
 								}
+								vm.initLocals(block, 0, -1)
 								vm.execBlock(block)
 							}
 						}
@@ -2405,8 +2405,10 @@ type softDrawCtx struct {
 	stencilRef     uint8
 
 	sp *softProgram
-	// callStack holds the locals of the shader functions being called, a frame per call, so a call allocates none.
+	// callStack holds the locals of the shader functions being called, a frame per call.
 	callStack []irVal
+	// localStorage owns aggregate backing arrays separately from their live values.
+	localStorage map[irLocalFrame][][]irVal
 	// bands and band restrict rasterization to the rows this worker owns: those whose rasterBandRows-row band index is band modulo bands. Zero bands means every row.
 	bands, band int
 	// batch, when set, collects the draw's clipped triangles for the workers to rasterize instead of rasterizing them as they come.
@@ -2461,15 +2463,11 @@ type shadedVertex struct {
 func (c *softDrawCtx) runVertexInto(out *shadedVertex, attrs []irVal, vertID, instID uint32) {
 	p := c.prog
 	na, nv := len(p.Attributes), len(p.Varyings)
-	pseudo := na + nv + 1
 	locals := c.vertLocals
 	copy(locals, attrs)
 	locals[na] = irVal{typ: shaderir.Type{Main: shaderir.Vec4}, f: [16]float32{0, 0, 0, 1}}
 	for i, vt := range p.Varyings {
 		locals[na+1+i] = zeroIRVal(vt)
-	}
-	for i, lt := range p.VertexFunc.Block.LocalVars {
-		locals[pseudo+i] = zeroIRVal(lt)
 	}
 	vm := irVM{
 		ctx:    c,
@@ -2477,6 +2475,7 @@ func (c *softDrawCtx) runVertexInto(out *shadedVertex, attrs []irVal, vertID, in
 		vertID: vertID,
 		instID: instID,
 	}
+	vm.initLocals(p.VertexFunc.Block, na+nv+1, -1)
 	vm.execBlock(p.VertexFunc.Block)
 	out.pos = [4]float32{locals[na].f[0], locals[na].f[1], locals[na].f[2], locals[na].f[3]}
 	for i := range nv {
@@ -2495,7 +2494,6 @@ func (c *softDrawCtx) runFragment(fragCoord [4]float32, varyings []irVal, frontF
 	}
 	nv := len(p.Varyings)
 	no := len(p.FragmentOutputs)
-	pseudo := nv + 1 + no
 	locals := c.fragLocals
 	locals[0] = irVal{typ: shaderir.Type{Main: shaderir.Vec4}, f: [16]float32{fragCoord[0], fragCoord[1], fragCoord[2], fragCoord[3]}}
 	for i := 0; i < nv && i < len(varyings); i++ {
@@ -2504,15 +2502,13 @@ func (c *softDrawCtx) runFragment(fragCoord [4]float32, varyings []irVal, frontF
 	for i, ot := range p.FragmentOutputs {
 		locals[nv+1+i] = zeroIRVal(ot)
 	}
-	for i, lt := range p.FragmentFunc.Block.LocalVars {
-		locals[pseudo+i] = zeroIRVal(lt)
-	}
 	vm := irVM{
 		ctx:         c,
 		locals:      locals,
 		frontFacing: frontFacing,
 		fragCoord:   fragCoord,
 	}
+	vm.initLocals(p.FragmentFunc.Block, nv+1+no, -1)
 	vm.execBlock(p.FragmentFunc.Block)
 	if vm.discarded {
 		return outs, true
@@ -3614,12 +3610,13 @@ func encodePixelBytes(dst []byte, format GPUTextureFormat, c [4]float32) {
 // --- Pure-Go shaderir Interpreter ---
 
 type irVal struct {
-	typ    shaderir.Type
-	f      [16]float32
-	i      [4]int32
-	u      [4]uint32
-	b      bool
-	fields []irVal // for Struct and Array
+	typ      shaderir.Type
+	f        [16]float32
+	i        [4]int32
+	u        [4]uint32
+	b        bool
+	borrowed bool // aggregate fields refer to reusable local storage, directly or via a constructor
+	fields   []irVal
 }
 
 func zeroIRVal(t shaderir.Type) irVal {
@@ -3639,6 +3636,49 @@ func zeroIRVal(t shaderir.Type) irVal {
 	return v
 }
 
+// irLocalFrame identifies static locals at a call stack offset (-1 for an entry point).
+// The offset keeps live frames separate even if they refer to the same block.
+type irLocalFrame struct {
+	block *shaderir.Block
+	base  int
+}
+
+// irFieldCount counts the fields in the whole tree, excluding its root.
+func irFieldCount(t shaderir.Type) int {
+	switch t.Main {
+	case shaderir.Struct:
+		n := len(t.Sub)
+		for _, sub := range t.Sub {
+			n += irFieldCount(sub)
+		}
+		return n
+	case shaderir.Array:
+		return t.Length * (1 + irFieldCount(t.Sub[0]))
+	}
+	return 0
+}
+
+// resetIRVal rebuilds an aggregate in its slot's own backing storage from its
+// static type. An assignment may have replaced the root or any of its fields,
+// so following the previous value's slices here could reset someone else's data.
+func resetIRVal(t shaderir.Type, storage *[]irVal) irVal {
+	v := irVal{typ: t}
+	switch t.Main {
+	case shaderir.Struct:
+		v.fields, *storage = (*storage)[:len(t.Sub):len(t.Sub)], (*storage)[len(t.Sub):]
+		for i, sub := range t.Sub {
+			v.fields[i] = resetIRVal(sub, storage)
+		}
+	case shaderir.Array:
+		v.fields, *storage = (*storage)[:t.Length:t.Length], (*storage)[t.Length:]
+		for i := range t.Length {
+			v.fields[i] = resetIRVal(t.Sub[0], storage)
+		}
+	}
+	v.borrowed = len(v.fields) != 0
+	return v
+}
+
 func cloneIRVal(v irVal) irVal {
 	if len(v.fields) > 0 {
 		f := make([]irVal, len(v.fields))
@@ -3647,6 +3687,7 @@ func cloneIRVal(v irVal) irVal {
 		}
 		v.fields = f
 	}
+	v.borrowed = false
 	return v
 }
 
@@ -3845,6 +3886,9 @@ func encodeBytes(t shaderir.Type, data []byte, offset int, v irVal) {
 type irVM struct {
 	ctx           *softDrawCtx
 	locals        []irVal
+	localFrame    irLocalFrame
+	localOffset   int
+	zeroSlots     [][]irVal
 	vertID        uint32
 	instID        uint32
 	frontFacing   bool
@@ -3859,6 +3903,36 @@ type irVM struct {
 	broken        bool
 	continued     bool
 	retVal        irVal
+}
+
+func (vm *irVM) initLocals(block *shaderir.Block, offset, base int) {
+	vm.localFrame = irLocalFrame{block: block, base: base}
+	vm.localOffset = offset
+	for i, t := range block.LocalVars {
+		vm.locals[offset+i] = vm.zeroLocal(i, t)
+	}
+}
+
+func (vm *irVM) zeroLocal(slot int, t shaderir.Type) irVal {
+	if t.Main != shaderir.Struct && t.Main != shaderir.Array {
+		return irVal{typ: t}
+	}
+	if vm.zeroSlots == nil {
+		vm.zeroSlots = vm.ctx.localStorage[vm.localFrame]
+		if vm.zeroSlots == nil {
+			vm.zeroSlots = make([][]irVal, len(vm.localFrame.block.LocalVars))
+			if vm.ctx.localStorage == nil {
+				vm.ctx.localStorage = make(map[irLocalFrame][][]irVal)
+			}
+			vm.ctx.localStorage[vm.localFrame] = vm.zeroSlots
+		}
+	}
+	fields := vm.zeroSlots[slot]
+	if fields == nil {
+		fields = make([]irVal, irFieldCount(t))
+		vm.zeroSlots[slot] = fields
+	}
+	return resetIRVal(t, &fields)
 }
 
 func (vm *irVM) execBlock(b *shaderir.Block) {
@@ -3876,7 +3950,12 @@ func (vm *irVM) execBlock(b *shaderir.Block) {
 			vm.execBlock(s.Blocks[0])
 		case shaderir.Init:
 			if s.InitIndex >= 0 && s.InitIndex < len(vm.locals) {
-				vm.locals[s.InitIndex] = zeroIRVal(vm.locals[s.InitIndex].typ)
+				slot := s.InitIndex - vm.localOffset
+				if types := vm.localFrame.block.LocalVars; slot >= 0 && slot < len(types) {
+					vm.locals[s.InitIndex] = vm.zeroLocal(slot, types[slot])
+				} else {
+					vm.locals[s.InitIndex] = zeroIRVal(vm.locals[s.InitIndex].typ)
+				}
 			}
 		case shaderir.Assign:
 			val := vm.evalExpr(s.Exprs[1])
@@ -4232,6 +4311,7 @@ func (vm *irVM) evalExpr(e shaderir.Expr) irVal {
 		for i, a := range e.Exprs {
 			if i < len(v.fields) {
 				v.fields[i] = vm.evalExpr(a)
+				v.borrowed = v.borrowed || v.fields[i].borrowed
 			}
 		}
 		return v
@@ -4764,9 +4844,6 @@ func (vm *irVM) evalCall(e shaderir.Expr) irVal {
 				locals[i] = vm.evalExpr(a)
 			}
 		}
-		for i, lt := range fn.Block.LocalVars {
-			locals[len(fn.InParams)+i] = zeroIRVal(lt)
-		}
 		sub := irVM{
 			ctx:           vm.ctx,
 			locals:        locals,
@@ -4780,10 +4857,16 @@ func (vm *irVM) evalCall(e shaderir.Expr) irVal {
 			numWorkgroups: vm.numWorkgroups,
 			localIdx:      vm.localIdx,
 		}
+		sub.initLocals(fn.Block, len(fn.InParams), base)
 		sub.execBlock(fn.Block)
 		vm.ctx.callStack = vm.ctx.callStack[:base]
 		if sub.discarded {
 			vm.discarded = true
+		}
+		// Calls may reuse this frame while an earlier result is still being
+		// evaluated by the caller (e.g. the first argument of another call).
+		if sub.retVal.borrowed {
+			return cloneIRVal(sub.retVal)
 		}
 		return sub.retVal
 	}

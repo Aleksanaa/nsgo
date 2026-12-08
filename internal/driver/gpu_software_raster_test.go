@@ -200,6 +200,141 @@ func TestGPUSoftwareRasterWorkersMatchSerial(t *testing.T) {
 	}
 }
 
+func TestGPUSoftwareAggregateLocals(t *testing.T) {
+	const src = `
+struct Cell { value: f32 }
+alias Cells = array<Cell, 2>;
+struct Values { cells: Cells }
+struct Result { data: Values }
+struct Stage {
+	@builtin(position) pos: vec4<f32>,
+	@location(0) previous: f32,
+}
+
+@vertex
+fn vs_main(@location(0) pos: vec2<f32>) -> Stage {
+	var v: Values;
+	var out: Stage;
+	out.pos = vec4<f32>(pos, 0.0, 1.0);
+	out.previous = v.cells[0].value;
+	v.cells[0].value = 1.0;
+	return out;
+}
+
+fn makeResult(x: f32, fill: bool) -> Result {
+	var v: Values;
+	if fill {
+		v.cells[0].value = x;
+	}
+	return Result(v);
+}
+
+fn difference(a: Result, b: Result) -> f32 {
+	return a.data.cells[0].value - b.data.cells[0].value;
+}
+
+@fragment
+fn fs_main(in: Stage) -> @location(0) vec4<f32> {
+	var v: Values;
+	let previous = v.cells[0].value;
+	v.cells[0].value = 0.5;
+	let copied = v;
+	v.cells[0].value = 0.75;
+
+	var carry = 0.0;
+	for (var i = 0; i < 2; i = i + 1) {
+		var block: Values;
+		carry = carry + block.cells[0].value;
+		block.cells[0] = v.cells[0];
+	}
+
+	// Both makeResult calls use the same frame. The second must start at zero
+	// and must not change the aggregate captured by the first argument.
+	let blue = difference(makeResult(1.0, true), makeResult(0.0, false));
+	return vec4<f32>(previous + in.previous + carry, copied.cells[0].value, blue, 1.0);
+}
+`
+	p, err := wgsl.CompilePipeline(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, workers := range []int{1, 2} {
+		t.Run(fmt.Sprintf("workers=%d", workers), func(t *testing.T) {
+			dev := NewGPUSoftwareDevice(8, 8, GPUViewConfig{ColorFormat: GPUFormatRGBA8Unorm})
+			defer dev.Close()
+			dev.rasterWorkers = workers
+			vertices := packF32s(-1, -1, 3, -1, -1, 3)
+			_, err := dev.Submit(GPUFrame{
+				Ops: []GPUResourceOp{
+					{Kind: GPUOpCreateBuffer, ID: 1, Buffer: &GPUBufferDesc{Size: uint64(len(vertices)), Usage: GPUBufferVertex, Data: vertices}},
+					{Kind: GPUOpCreatePipeline, ID: 2, Pipeline: &GPUPipelineDesc{
+						Vertex:   GPUShaderStage{IR: p.IR, EntryPoint: "vs_main"},
+						Fragment: GPUShaderStage{IR: p.IR, EntryPoint: "fs_main"},
+						VertexBuffers: []GPUVertexBufferLayout{{
+							Stride: 8, Attributes: []GPUVertexAttribute{{Format: GPUVertexFloat32x2, Location: 0}},
+						}},
+						Targets: []GPUColorTargetState{{Format: GPUFormatRGBA8Unorm, WriteMask: GPUColorWriteAll}},
+					}},
+				},
+				Passes: []GPUPass{{
+					ColorAttachments: []GPUColorAttachment{{LoadOp: GPULoadClear, StoreOp: GPUStoreStore}},
+					Commands: []GPUCommand{
+						{Kind: GPUCmdSetPipeline, ID: 2},
+						{Kind: GPUCmdSetVertexBuffer, ID: 1},
+						{Kind: GPUCmdDraw, U0: 3},
+					},
+				}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []byte{0, 128, 255, 255}
+			pixels := dev.SurfaceImage().Pix
+			for i := 0; i < len(pixels); i += 4 {
+				if got := pixels[i : i+4]; !bytes.Equal(got, want) {
+					t.Fatalf("pixel %d = %v, want %v", i/4, got, want)
+				}
+			}
+		})
+	}
+}
+
+// BenchmarkGPUSoftwareAggregateLocals isolates stage and loop-local
+// initialization from rasterization and from aggregate copies on assignment.
+func BenchmarkGPUSoftwareAggregateLocals(b *testing.B) {
+	const src = `
+struct Cell { data: vec4<f32> }
+struct Values { cells: array<Cell, 8> }
+@fragment
+fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+	var root: Values;
+	for (var i = 0; i < 4; i = i + 1) {
+		var scope: Values;
+		root.cells[0].data = root.cells[0].data + scope.cells[i].data;
+		scope.cells[3].data = pos;
+	}
+	return root.cells[0].data;
+}
+`
+	p, err := wgsl.CompilePipeline(src)
+	if err != nil {
+		b.Fatal(err)
+	}
+	prog := p.IR
+	block := prog.FragmentFunc.Block
+	ctx := softDrawCtx{
+		prog:       prog,
+		sp:         newSoftProgram(prog),
+		fragLocals: make([]irVal, block.LocalVarIndexOffset+len(block.LocalVars)),
+	}
+	pos := [4]float32{1, 1, 0, 1}
+	ctx.runFragment(pos, nil, true)
+	b.ReportAllocs()
+	for b.Loop() {
+		ctx.runFragment(pos, nil, true)
+	}
+}
+
 func BenchmarkGPUSoftwareLitScene(b *testing.B) {
 	for _, workers := range []int{1, 0} {
 		name := "serial"
