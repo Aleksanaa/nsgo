@@ -309,6 +309,8 @@ func iosDeviceTestRunner(ctx context.Context, p *project, sys *appleOS, dir stri
 			defer cancel(nil)
 			launchTimer := time.AfterFunc(simulatorLaunchTimeout, func() { cancel(errDeviceLaunchTimeout) })
 			defer launchTimer.Stop()
+			// devicectl's console drops or stalls on a screenshot's few hundred kilobytes of chunks, so the test host saves each to a file in its container, which fetch copies back.
+			env = append(slices.Clip(env), screenshotFileDirEnv+"="+iosScreenshotDir)
 			cmd, logs, err := iosDeviceTestProcess(runCtx, device.UDID, p.ID, token, args, env)
 			if err != nil {
 				return -1, err
@@ -360,7 +362,30 @@ func iosDeviceTestRunner(ctx context.Context, p *project, sys *appleOS, dir stri
 		},
 		close:          func() {},
 		timesFromStart: true,
+		fetch:          func(file string) ([]byte, error) { return copyFromIOSContainer(ctx, device.UDID, p.ID, file) },
 	}, nil
+}
+
+// iosScreenshotDir is where, in its container, a test host on an iPhone saves its screenshots: tmp, which iOS clears on its own.
+const iosScreenshotDir = "tmp/nsgo-screenshots"
+
+// copyFromIOSContainer reads file, a path relative to the app id's data container on the device, with devicectl.
+func copyFromIOSContainer(ctx context.Context, device, id, file string) ([]byte, error) {
+	if !filepath.IsLocal(file) {
+		return nil, fmt.Errorf("%q is not a path inside the app's container", file)
+	}
+	dir, err := os.MkdirTemp("", "nsgo-screenshot-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	dst := filepath.Join(dir, "shot.png")
+	cmd := exec.CommandContext(ctx, "xcrun", "devicectl", "device", "copy", "from", "--device", device,
+		"--domain-type", "appDataContainer", "--domain-identifier", id, "--source", file, "--destination", dst)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return os.ReadFile(dst)
 }
 
 // iosDeviceTestProcess connects both bridged app streams to the marked-run reader: Go writes panic diagnostics to stderr, including failures before the first test begins. Discarding stderr leaves only devicectl's exit status.

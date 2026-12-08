@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/xml"
+	"errors"
 	"flag"
 	"fmt"
 	"hash/crc32"
@@ -1112,7 +1113,7 @@ func TestSaveScreenshotsKeepsNamesAndRejectsDuplicates(t *testing.T) {
 		return out
 	}
 	seen := map[string]bool{}
-	if _, saved, err := saveScreenshots(line("en/my library")+"\n"+line("ja/my library")+"\n", dir, seen); err != nil {
+	if _, saved, err := saveScreenshots(line("en/my library")+"\n"+line("ja/my library")+"\n", dir, seen, nil); err != nil {
 		t.Fatal(err)
 	} else if len(saved) != 2 {
 		t.Fatalf("saved %v, want two screenshots", saved)
@@ -1122,14 +1123,14 @@ func TestSaveScreenshotsKeepsNamesAndRejectsDuplicates(t *testing.T) {
 			t.Errorf("screenshot %s: %v", name, err)
 		}
 	}
-	if _, saved, err := saveScreenshots(line("en/my library")+"\n"+line("after")+"\n", dir, seen); err == nil {
+	if _, saved, err := saveScreenshots(line("en/my library")+"\n"+line("after")+"\n", dir, seen, nil); err == nil {
 		t.Fatal("duplicate screenshot path succeeded")
 	} else if len(saved) != 1 || filepath.Base(saved[0].path) != "after.png" {
 		t.Fatalf("saved %v beside a duplicate, want after.png", saved)
 	}
 	// Two shots of one name in one process, the second larger, fail without corrupting the first.
 	two := strings.Join(chunks("twice", []byte("a larger second shot"), 8), "\n") + "\n"
-	if _, saved, err := saveScreenshots(line("twice")+"\n"+two, dir, map[string]bool{}); err == nil {
+	if _, saved, err := saveScreenshots(line("twice")+"\n"+two, dir, map[string]bool{}, nil); err == nil {
 		t.Fatal("a name shot twice in one process succeeded")
 	} else if len(saved) != 1 {
 		t.Fatalf("saved %v, want the first shot", saved)
@@ -1137,11 +1138,11 @@ func TestSaveScreenshotsKeepsNamesAndRejectsDuplicates(t *testing.T) {
 	if b, err := os.ReadFile(filepath.Join(dir, "twice.png")); err != nil || len(b) != 8 {
 		t.Fatalf("twice.png holds %d bytes (%v), want the first shot's 8", len(b), err)
 	}
-	if _, _, err := saveScreenshots(line("../outside")+"\n", dir, map[string]bool{}); err == nil {
+	if _, _, err := saveScreenshots(line("../outside")+"\n", dir, map[string]bool{}, nil); err == nil {
 		t.Fatal("parent screenshot path succeeded")
 	}
 	for _, name := range []string{".", "./"} {
-		if _, _, err := saveScreenshots(line(name)+"\n", dir, map[string]bool{}); err == nil {
+		if _, _, err := saveScreenshots(line(name)+"\n", dir, map[string]bool{}, nil); err == nil {
 			t.Errorf("screenshot %q succeeded", name)
 		}
 	}
@@ -1149,7 +1150,7 @@ func TestSaveScreenshotsKeepsNamesAndRejectsDuplicates(t *testing.T) {
 		t.Error("screenshot \".\" wrote a file beside the directory")
 	}
 	// A path an earlier screenshot made a directory cannot be written.
-	if _, saved, err := saveScreenshots(line("shot.png/a")+"\n"+line("shot.png")+"\n", dir, map[string]bool{}); err == nil {
+	if _, saved, err := saveScreenshots(line("shot.png/a")+"\n"+line("shot.png")+"\n", dir, map[string]bool{}, nil); err == nil {
 		t.Fatal("a screenshot over a directory succeeded")
 	} else if len(saved) != 1 {
 		t.Fatalf("saved %v, want only shot.png/a.png", saved)
@@ -1168,25 +1169,25 @@ func TestSaveScreenshotsKeepsNamesAndRejectsDuplicates(t *testing.T) {
 		{"total", cut("total", func(l []string) []string { l[2] = strings.Replace(l[2], parts, "/99 ", 1); return l }), `screenshot "total": chunk 3 declares 99 parts`},
 		{"base64", cut("base64", func(l []string) []string { l[1] = l[1][:len(l[1])-8] + "!!!!!!!!"; return l }), `screenshot "base64": illegal base64`},
 	} {
-		if _, saved, err := saveScreenshots(c.out, dir, map[string]bool{}); err == nil || !strings.Contains(err.Error(), c.want) || len(saved) != 0 {
+		if _, saved, err := saveScreenshots(c.out, dir, map[string]bool{}, nil); err == nil || !strings.Contains(err.Error(), c.want) || len(saved) != 0 {
 			t.Errorf("%s: saved %v, error %v; want %q", c.name, saved, err, c.want)
 		}
 		if _, err := os.Stat(filepath.Join(dir, c.name+".png")); err == nil {
 			t.Errorf("%s: wrote a file", c.name)
 		}
 	}
-	if _, saved, err := saveScreenshots(strings.Join(chunks("complete", png, 8), "\n")+"\n", dir, map[string]bool{}); err != nil || len(saved) != 1 {
+	if _, saved, err := saveScreenshots(strings.Join(chunks("complete", png, 8), "\n")+"\n", dir, map[string]bool{}, nil); err != nil || len(saved) != 1 {
 		t.Fatalf("complete chunks: saved %v, error %v", saved, err)
 	} else if b, _ := os.ReadFile(saved[0].path); string(b) != string(png) {
 		t.Fatalf("complete chunks saved %q, want %q", b, png)
 	}
 	// Names that differ only in case are one file where the volume ignores case.
 	seen = map[string]bool{}
-	if _, _, err := saveScreenshots(line("en/Home")+"\n", dir, seen); err != nil {
+	if _, _, err := saveScreenshots(line("en/Home")+"\n", dir, seen, nil); err != nil {
 		t.Fatal(err)
 	}
 	_, folds := os.Stat(filepath.Join(dir, "en", "home.png"))
-	_, _, err := saveScreenshots(line("en/home")+"\n", dir, seen)
+	_, _, err := saveScreenshots(line("en/home")+"\n", dir, seen, nil)
 	if folds == nil && err == nil {
 		t.Error("en/home overwrote en/Home on a case-insensitive volume")
 	} else if folds != nil && err != nil {
@@ -1209,7 +1210,7 @@ func TestSaveScreenshotsMarksFallback(t *testing.T) {
 	}
 	normalLine := "nsgo-screenshot " + encode("composited") + " 1/1 8:7a0709a4 iVBORw0KGgo="
 	out := normalLine + "\n" + strings.Join(multiFallback, "\n") + "\n"
-	_, saved, err := saveScreenshots(out, dir, map[string]bool{})
+	_, saved, err := saveScreenshots(out, dir, map[string]bool{}, nil)
 	if err != nil {
 		t.Fatalf("saveScreenshots: %v", err)
 	}
@@ -1228,7 +1229,7 @@ func TestSaveScreenshotsMarksFallback(t *testing.T) {
 	// Chunks of one shot that disagree on fallback fail without saving.
 	mixed := append([]string(nil), multiFallback...)
 	mixed[len(mixed)-1] = strings.Replace(mixed[len(mixed)-1], ":fallback ", " ", 1)
-	if _, got, err := saveScreenshots(strings.Join(mixed, "\n")+"\n", dir, map[string]bool{}); err == nil || len(got) != 0 {
+	if _, got, err := saveScreenshots(strings.Join(mixed, "\n")+"\n", dir, map[string]bool{}, nil); err == nil || len(got) != 0 {
 		t.Fatalf("mixed fallback chunks: saved=%v err=%v, want error and no saved file", got, err)
 	}
 }
@@ -1238,8 +1239,8 @@ func TestToolFailureIsTheMessage(t *testing.T) {
 	dir := t.TempDir()
 	shot := "nsgo-screenshot ~" + base64.RawURLEncoding.EncodeToString([]byte("home")) + " 1/1 8:7a0709a4 iVBORw0KGgo=\n"
 	passed := "=== RUN   TestShot\n    shot_test.go:9: took it\n" + shot + shot + "--- PASS: TestShot (0.01s)\nPASS\n"
-	dup, _ := targetResult("TestShot", 0, passed, 0, nil, dir, map[string]bool{})
-	exited, _ := targetResult("TestExit", 0, "=== RUN   TestExit\n--- PASS: TestExit (0.01s)\nPASS\n", 1, nil, dir, map[string]bool{})
+	dup, _ := targetResult("TestShot", 0, passed, 0, nil, dir, map[string]bool{}, nil)
+	exited, _ := targetResult("TestExit", 0, "=== RUN   TestExit\n--- PASS: TestExit (0.01s)\nPASS\n", 1, nil, dir, map[string]bool{}, nil)
 	for _, c := range []struct {
 		res  *testResult
 		want string
@@ -1489,5 +1490,49 @@ func TestRunCoversGatesDevClient(t *testing.T) {
 		if got := runCovers(t.Context(), tc.dir, tc.patterns, dev); got != tc.want {
 			t.Errorf("%s: runCovers(%q) = %v, want %v", tc.name, tc.patterns, got, tc.want)
 		}
+	}
+}
+
+// An iPhone's test host saves a screenshot to a file in its container and prints only where it is, since devicectl's console drops a burst of chunks; the tool copies the file and checks it against the length and CRC-32 the line declares: https://github.com/nsgo-dev/nsgo/issues/3390.
+func TestSaveScreenshotsCopiesAFileSavedOnTheTarget(t *testing.T) {
+	png := []byte("\x89PNG\r\n\x1a\nnot really a picture")
+	encode := func(name string) string { return "~" + base64.RawURLEncoding.EncodeToString([]byte(name)) }
+	line := func(name, sum string) string {
+		return "nsgo-screenshot " + encode(name) + " 1/1 " + sum + " @tmp/nsgo-screenshots/shot-1-1.png\n"
+	}
+	sum := fmt.Sprintf("%d:%08x", len(png), crc32.ChecksumIEEE(png))
+	var asked []string
+	fetch := func(file string) ([]byte, error) {
+		asked = append(asked, file)
+		return png, nil
+	}
+
+	dir := t.TempDir()
+	text, saved, err := saveScreenshots("before\n"+line("home", sum)+"after\n", dir, map[string]bool{}, fetch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text != "before\nafter\n" {
+		t.Errorf("output without the screenshot = %q", text)
+	}
+	if len(saved) != 1 || !slices.Equal(asked, []string{"tmp/nsgo-screenshots/shot-1-1.png"}) {
+		t.Fatalf("saved %v after copying %v, want home.png from the file the line names", saved, asked)
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, "home.png")); err != nil || !bytes.Equal(got, png) {
+		t.Fatalf("home.png = %q, %v; want the copied file", got, err)
+	}
+
+	// A copy that does not hold what the line declares fails rather than saving it.
+	if _, saved, err := saveScreenshots(line("short", "3:00000000"), t.TempDir(), map[string]bool{}, fetch); err == nil || len(saved) != 0 {
+		t.Fatalf("a copy with the wrong CRC saved %v, %v", saved, err)
+	}
+	// A target that cannot copy files names the shot.
+	if _, _, err := saveScreenshots(line("nowhere", sum), t.TempDir(), map[string]bool{}, nil); err == nil || !strings.Contains(err.Error(), `"nowhere"`) {
+		t.Fatalf("no fetch: %v", err)
+	}
+	// A failed copy names the shot and the file.
+	broken := func(string) ([]byte, error) { return nil, errors.New("device gone") }
+	if _, _, err := saveScreenshots(line("gone", sum), t.TempDir(), map[string]bool{}, broken); err == nil || !strings.Contains(err.Error(), "shot-1-1.png") || !strings.Contains(err.Error(), "device gone") {
+		t.Fatalf("failed copy: %v", err)
 	}
 }

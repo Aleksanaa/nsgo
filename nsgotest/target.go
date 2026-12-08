@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -1255,11 +1256,40 @@ func (a *App) Screenshot(name string) {
 	if fallback {
 		sum += ":fallback"
 	}
+	// A target whose console cannot carry the chunks, as an iPhone's, has the tool copy the PNG from a file instead.
+	if dir := os.Getenv("NSGO_TEST_SCREENSHOT_DIR"); dir != "" {
+		file, err := writeScreenshotFile(dir, png)
+		if err == nil {
+			fmt.Printf("nsgo-screenshot ~%s 1/1 %s @%s\n", encoded, sum, file)
+			return
+		}
+		a.t.Logf("nsgotest: screenshot %q: %v; printing it instead", name, err)
+	}
 	const chunk = 3000
 	n := (len(data) + chunk - 1) / chunk
 	for i := range n {
 		fmt.Printf("nsgo-screenshot ~%s %d/%d %s %s\n", encoded, i+1, n, sum, data[i*chunk:min((i+1)*chunk, len(data))])
 	}
+}
+
+// screenshotFiles numbers the screenshot files a test process writes.
+var screenshotFiles atomic.Int64
+
+// writeScreenshotFile saves png under dir, a directory relative to the home directory, and returns the file's path relative to it.
+func writeScreenshotFile(dir string, png []byte) (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	file := filepath.Join(dir, fmt.Sprintf("shot-%d-%d.png", os.Getpid(), screenshotFiles.Add(1)))
+	path := filepath.Join(home, file)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(path, png, 0o644); err != nil {
+		return "", err
+	}
+	return filepath.ToSlash(file), nil
 }
 
 // screenshotPNG settles and captures the app as the platform shows it.

@@ -38,7 +38,12 @@ type targetRunner struct {
 	close func()
 	// timesFromStart reports that run holds the test to -timeout itself, from the moment the test host starts, so the context it gets carries no deadline.
 	timesFromStart bool
+	// fetch, when set, copies a file a test host wrote on the target, named relative to its home, as a screenshot it saved to a file rather than printing it (screenshotFileDirEnv).
+	fetch func(file string) ([]byte, error)
 }
+
+// screenshotFileDirEnv names the directory, relative to the test host's home, nsgotest saves its screenshots to as files, printing only where it put each, for a target whose console drops a burst of output, as devicectl's does for an iPhone: https://github.com/nsgo-dev/nsgo/issues/3390.
+const screenshotFileDirEnv = "NSGO_TEST_SCREENSHOT_DIR"
 
 // targetDeviceLostError stops a target run once when the device disappears; a transient test-level failure remains attached to that test instead.
 type targetDeviceLostError struct{ err error }
@@ -153,7 +158,7 @@ tests:
 			if repeated {
 				dir = filepath.Join(shots, fmt.Sprintf("run-%d", iteration))
 			}
-			t, saved := targetResult(name, depth, out.String(), code, err, dir, savedPaths)
+			t, saved := targetResult(name, depth, out.String(), code, err, dir, savedPaths, runner.fetch)
 			if t.Elapsed == 0 {
 				t.Elapsed = time.Since(started)
 			}
@@ -487,8 +492,8 @@ func formatSavedScreenshot(s savedScreenshot) string {
 }
 
 // targetResult turns one test process's output into its result and saves the screenshots it carries in dir, returning the files written.
-func targetResult(name string, depth int, out string, code int, runErr error, dir string, seen map[string]bool) (*testResult, []savedScreenshot) {
-	text, saved, saveErr := saveScreenshots(out, dir, seen)
+func targetResult(name string, depth int, out string, code int, runErr error, dir string, seen map[string]bool, fetch func(string) ([]byte, error)) (*testResult, []savedScreenshot) {
+	text, saved, saveErr := saveScreenshots(out, dir, seen, fetch)
 	t := parseTestOutput(name, depth, text, code, runErr)
 	// A screenshot the tool cannot save, as one whose path an earlier one took, fails its test, and the run goes on.
 	if saveErr != nil {
@@ -586,11 +591,11 @@ func parseTestOutput(name string, depth int, out string, code int, runErr error)
 	return t
 }
 
-// screenshotLine is how nsgotest hands the tool a screenshot: its encoded name, the chunk's number and count, the PNG's length and CRC-32 (with optional :fallback when taken through a degraded capture path), then the PNG in base64, in chunks a device's log keeps whole.
+// screenshotLine is how nsgotest hands the tool a screenshot: its encoded name, the chunk's number and count, the PNG's length and CRC-32 (with optional :fallback when taken through a degraded capture path), then the PNG in base64, in chunks a device's log keeps whole. A shot saved to a file on the target (screenshotFileDirEnv) is one chunk whose payload is @ and the file's path, which base64 cannot start with.
 var screenshotLine = regexp.MustCompile(`nsgo-screenshot (\S+) (\d+)/(\d+) (\d+):([0-9a-f]{8})(?::(fallback))? (\S*)`)
 
-// saveScreenshots saves the screenshots out carries in dir and returns out without them, the files written and an error for each shot whose chunks are missing, repeated, inconsistent or do not add up to the PNG they declare, or whose path is invalid, taken before or cannot be written, which it skips.
-func saveScreenshots(out, dir string, seen map[string]bool) (string, []savedScreenshot, error) {
+// saveScreenshots saves the screenshots out carries in dir, those saved to files on the target copied with fetch, and returns out without them, the files written and an error for each shot whose chunks are missing, repeated, inconsistent or do not add up to the PNG they declare, or whose path is invalid, taken before or cannot be written, which it skips.
+func saveScreenshots(out, dir string, seen map[string]bool, fetch func(string) ([]byte, error)) (string, []savedScreenshot, error) {
 	var kept strings.Builder
 	// Each Screenshot call is a shot of its own, so a name taken twice in one process is a duplicate rather than one image's chunks overwritten.
 	type shot struct {
@@ -674,8 +679,18 @@ func saveScreenshots(out, dir string, seen map[string]bool) (string, []savedScre
 			errs = append(errs, fmt.Errorf("screenshot %q: missing chunks %s of %d", name, strings.Join(missing, ", "), s.total))
 			continue
 		}
-		data, err := base64.StdEncoding.DecodeString(strings.Join(s.parts, ""))
-		if err != nil {
+		var data []byte
+		var err error
+		if file, ok := strings.CutPrefix(s.parts[0], "@"); ok && s.total == 1 {
+			if fetch == nil {
+				errs = append(errs, fmt.Errorf("screenshot %q: saved on the target as %s, which this target cannot copy", name, file))
+				continue
+			}
+			if data, err = fetch(file); err != nil {
+				errs = append(errs, fmt.Errorf("screenshot %q: copy %s from the target: %w", name, file, err))
+				continue
+			}
+		} else if data, err = base64.StdEncoding.DecodeString(strings.Join(s.parts, "")); err != nil {
 			errs = append(errs, fmt.Errorf("screenshot %q: %w", name, err))
 			continue
 		}
