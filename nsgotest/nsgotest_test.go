@@ -1281,6 +1281,47 @@ func TestStartAppKeepsTheAppsScope(t *testing.T) {
 	app.Find("id:main")
 }
 
+// Keys provided on the app scope in StartApp are visible via Key.Use inside
+// the main window opened by SetMainView on desktop platforms, both on initial
+// open and after closing and reopening via desktop.OnReopen (#3450).
+func TestStartAppMainViewInheritsProvidedKeys(t *testing.T) {
+	if Target() != "" {
+		t.Skip("checks the headless desktop environments")
+	}
+	appKey := core.NewKey("startapp-key", "")
+	for _, os := range []core.OS{core.OSMacOS, core.OSWindows, core.OSLinux} {
+		var seen []string
+		view := func(cx *core.Scope) core.Node {
+			val := appKey.Use(cx)
+			seen = append(seen, val)
+			return core.Text{Content: val, TestID: "provided"}
+		}
+		app := StartApp(t, func(cx *core.Scope) {
+			desktop.SetShutdownMode(cx, desktop.ShutdownOnExplicit)
+			appKey.Provide(cx, "hello-"+string(os))
+			cx.SetMainView(view)
+			desktop.OnReopen(cx, func() {
+				cx.SetMainView(view)
+			})
+		}, Environment(core.Environment{OS: os, Idiom: core.IdiomDesktop}))
+
+		want := "hello-" + string(os)
+		if got := app.Find("id:provided").Text; got != want {
+			t.Fatalf("%v: initial main window read %q, want %q", os, got, want)
+		}
+		if !app.CloseWindow() {
+			t.Fatalf("%v: main window did not close", os)
+		}
+		app.Report(Event{Kind: driver.EventReopen})
+		if got := app.Find("id:provided").Text; got != want {
+			t.Fatalf("%v: reopened main window read %q, want %q", os, got, want)
+		}
+		if !slices.Equal(seen, []string{want, want}) {
+			t.Fatalf("%v: main view reads = %q, want [%q %q]", os, seen, want, want)
+		}
+	}
+}
+
 // A key nothing else takes chooses the enabled application-menu item it is the shortcut of, in a submenu too and a role's own on a Mac; a disabled item takes nothing, and on a Mac, as AppKit stops at the first item with the key, leaves nothing to a later item with it, which Windows chooses; a NotInText one leaves the key to a focused field and keeps it from a later item with it on every desktop, and Linux offers the menu no key pressed without Control, Alt or the logo key while a field has the focus (#710).
 func TestApplicationMenuShortcuts(t *testing.T) {
 	if Target() != "" {

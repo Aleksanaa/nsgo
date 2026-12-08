@@ -1445,10 +1445,12 @@ func TestExplicitScopeOwnsOpenedWindowPanelAndTray(t *testing.T) {
 	}
 
 	// Disposing app closes everything owned by app.
+	mainWin := appScope.MainWindow()
 	appScope.Dispose()
 	w.commit()
-	if !settings.Closed() || !panel.Closed() || !tray.removed {
-		t.Fatalf("app-owned resources survived app dispose: settings=%v panel=%v tray=%v", settings.Closed(), panel.Closed(), tray.removed)
+	if !settings.Closed() || !panel.Closed() || !tray.removed || !mainWin.Closed() {
+		t.Fatalf("app-owned resources survived app dispose: settings=%v panel=%v tray=%v main=%v",
+			settings.Closed(), panel.Closed(), tray.removed, mainWin.Closed())
 	}
 }
 
@@ -1621,5 +1623,66 @@ func TestMainWindowOpensAtTheFrameTheAppFunctionSets(t *testing.T) {
 				t.Fatalf("another window opened with %+v, want Run's size", o)
 			}
 		})
+	}
+}
+
+// The main window SetMainView opens belongs to the AppRoot scope, so values
+// provided on the app scope reach the main view on initial open, after
+// replacing the view, and after closing and reopening via OnReopen (#3450).
+func TestSetMainViewInheritsAppRootContext(t *testing.T) {
+	ctxKey := NewKey("app-ctx", "")
+	var appScope *Scope
+	var seen []string
+	view := func(cx *Scope) Node {
+		v := ctxKey.Use(cx)
+		seen = append(seen, v)
+		return Text{Content: v}
+	}
+	w := newWindows(t, func(app *Scope) {
+		appScope = app
+		app.SetShutdownMode(ShutdownOnExplicit)
+		ctxKey.Provide(app, "from-app")
+		app.SetMainView(view)
+		app.OnReopen(func() {
+			app.SetMainView(view)
+		})
+	})
+	opened := w.take(0, driver.ItemOpenSurface)
+	if len(opened) != 1 {
+		t.Fatalf("opened %d surfaces, want 1", len(opened))
+	}
+	firstID := opened[0].Surface().ID
+	if got := w.texts(firstID); !slices.Equal(got, []string{"from-app"}) {
+		t.Fatalf("initial main window texts = %q, want [from-app]", got)
+	}
+
+	// Replacing the main view while the window is open keeps the inherited value.
+	appScope.SetMainView(func(cx *Scope) Node {
+		v := ctxKey.Use(cx)
+		seen = append(seen, "replaced:"+v)
+		return Text{Content: "replaced:" + v}
+	})
+	w.commit()
+	if got := w.texts(firstID); len(got) == 0 || got[len(got)-1] != "replaced:from-app" {
+		t.Fatalf("replaced main window texts = %q, want last replaced:from-app", got)
+	}
+
+	// Closing the main window and reopening via OnReopen still inherits app context.
+	w.dispatch(firstID, driver.Event{Kind: driver.EventWindowClose})
+	if appScope.MainWindow() != nil {
+		t.Fatal("main window stayed open after close")
+	}
+	w.dispatch(0, driver.Event{Kind: driver.EventReopen})
+	reopened := w.take(0, driver.ItemOpenSurface)
+	if len(reopened) != 1 {
+		t.Fatalf("reopened %d surfaces, want 1", len(reopened))
+	}
+	secondID := reopened[0].Surface().ID
+	if got := w.texts(secondID); !slices.Equal(got, []string{"from-app"}) {
+		t.Fatalf("reopened main window texts = %q, want [from-app]", got)
+	}
+	wantSeen := []string{"from-app", "replaced:from-app", "from-app"}
+	if !slices.Equal(seen, wantSeen) {
+		t.Fatalf("seen = %q, want %q", seen, wantSeen)
 	}
 }

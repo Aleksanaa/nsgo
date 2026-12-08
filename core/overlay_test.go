@@ -651,6 +651,29 @@ func TestScenesOpenNoWindowsOnDesktops(t *testing.T) {
 	}
 }
 
+// TestScenesInheritAppRootContext checks that additional scenes opened on iOS/iPadOS
+// inherit Key.Provide values from the AppRoot scope, matching the first scene (#3450).
+func TestScenesInheritAppRootContext(t *testing.T) {
+	ctxKey := NewKey("scene-ctx", "")
+	w := newOverlays(t, OSIOS, AppRoot(func(cx *Scope) {
+		ctxKey.Provide(cx, "shared-app")
+		cx.SetMainView(func(cx *Scope) Node {
+			return Text{Content: ctxKey.Use(cx)}
+		})
+	}))
+	if got := w.texts(0); !slices.Equal(got, []string{"shared-app"}) {
+		t.Fatalf("first scene texts = %q, want [shared-app]", got)
+	}
+	w.dispatch(0, driver.Event{Kind: driver.EventOpenScene, Count: 2})
+	opened := w.take(0, driver.ItemOpenSurface)
+	if len(opened) != 1 {
+		t.Fatalf("opened %d scenes, want 1", len(opened))
+	}
+	if got := w.texts(opened[0].Surface().ID); !slices.Equal(got, []string{"shared-app"}) {
+		t.Fatalf("second scene texts = %q, want [shared-app]", got)
+	}
+}
+
 // An overlay with no anchor and Centered sits in the middle of its host,
 // along each axis its insets leave open.
 func TestOverlayCentered(t *testing.T) {

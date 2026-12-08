@@ -209,6 +209,7 @@ type runtime struct {
 	env                 *Env
 	tree                *Tree
 	root                *Scope
+	appScope            *Scope // the scope AppRoot ran in, which owns the main window and further scenes
 	store               *Store
 	storage             *storageWatch
 	secrets             driver.SecretStore

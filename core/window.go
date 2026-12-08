@@ -279,7 +279,7 @@ func (rt *runtime) openScene(scene uint32) {
 	if rt.mainView != nil {
 		content = rt.showMainView
 	}
-	rt.openSurface(rt.root, nil, driver.SurfaceConfig{Kind: driver.SurfaceScene, Scene: scene}, content)
+	rt.openSurface(rt.mainOwner(), nil, driver.SurfaceConfig{Kind: driver.SurfaceScene, Scene: scene}, content)
 }
 
 // platformRoot mounts the root view's contents separately from the root
@@ -595,6 +595,17 @@ func (cx *Scope) MainWindow() *Window {
 	return nil
 }
 
+// mainOwner returns the scope that owns surfaces opened for the app itself,
+// such as the main window SetMainView opens and further iPadOS scenes:
+// the AppRoot scope when present so they inherit context values provided on
+// the app scope, else the graph's root.
+func (rt *runtime) mainOwner() *Scope {
+	if rt.appScope != nil {
+		return rt.appScope
+	}
+	return rt.root
+}
+
 // SetMainView is the core's part of nsgo.SetMainView, which apps use: it
 // shows view in the main window, which it opens where the platform opens
 // windows, or in the app's one surface elsewhere. A later call replaces
@@ -609,7 +620,7 @@ func (cx *Scope) SetMainView(view func(cx *Scope) Node) {
 	if f := rt.mainFrame; f.Width > 0 && f.Height > 0 {
 		opts.Width, opts.Height, opts.Frame = f.Width, f.Height, f
 	}
-	rt.ownMain = rt.root.openWindow(opts, rt.showMainView, true)
+	rt.ownMain = rt.mainOwner().openWindow(opts, rt.showMainView, true)
 	rt.main = rt.ownMain
 }
 
@@ -638,6 +649,7 @@ func (rt *runtime) showMainView(*Scope) Node {
 // the platform opens windows, where it stays empty.
 func AppRoot(app func(cx *Scope)) func(cx *Scope) Node {
 	return func(cx *Scope) Node {
+		cx.rt.appScope = cx
 		app(cx)
 		if cx.rt.windows != nil {
 			return nil
