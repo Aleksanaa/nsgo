@@ -46,6 +46,7 @@ func Root(cx *core.Scope) core.Node {
 
 - [Dialog](ui/dialog.md): modals, sheets and alerts.
 - [Menu](ui/menu.md): menus and context menus.
+- [Command](ui/command.md): command palettes and dialogs.
 
 ## Toasts
 
@@ -53,6 +54,6 @@ func Root(cx *core.Scope) core.Node {
 
 ## More in the gallery
 
-Tables, charts, a code editor, rich text, a terminal, a dock, a command palette, and color, date and emoji pickers.
+Tables, charts, a code editor, rich text, a terminal, a dock, and color, date and emoji pickers.
 
 Some larger components can be copied into your app to edit: chat, code editor, commit graph, diff view, file picker, flow diagram, rich editor and terminal. See [Copying components](copying-components.md).

@@ -289,6 +289,133 @@ func TestCommandDialogFitsTheFieldUntilASearch(t *testing.T) {
 	}
 }
 
+func TestCommandDialogTextFuncsUpdateWhileOpen(t *testing.T) {
+	each(t, func(t *testing.T, e core.Environment) {
+		var open, filesOnly, loading, blank *core.Signal[bool]
+		var wantPlaceholder, wantSearchLabel, wantEmpty, wantLoading string
+		highlighted := ""
+		ran := ""
+		app, _ := start(t, e, func(cx *core.Scope) core.Node {
+			open = core.NewSignal(cx, true)
+			filesOnly = core.NewSignal(cx, false)
+			loading = core.NewSignal(cx, false)
+			blank = core.NewSignal(cx, false)
+			wantPlaceholder = locales.CommandSearchPlaceholder(cx)
+			wantSearchLabel = locales.CommandSearch(cx)
+			wantEmpty = locales.CommandNoMatches(cx)
+			wantLoading = locales.CommandLoading(cx)
+			pick := func(commands, files string) func() string {
+				return func() string {
+					if blank.Get() {
+						return ""
+					}
+					if filesOnly.Get() {
+						return files
+					}
+					return commands
+				}
+			}
+			return CommandDialog{
+				Open:         open.Get,
+				OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
+				TestID:       "palette",
+				Command: Command{
+					Placeholder:     "Static placeholder",
+					PlaceholderFunc: pick("Search commands…", "Search files…"),
+					SearchLabel:     "Static search label",
+					SearchLabelFunc: pick("Search commands", "Search files"),
+					EmptyText:       "Static empty",
+					EmptyTextFunc:   pick("No commands match", "No files match"),
+					LoadingText:     "Static loading",
+					LoadingTextFunc: pick("Searching commands…", "Searching files…"),
+					Loading:         loading.Get,
+					OnSelect:        func(id string) { ran = id },
+					OnHighlightChange: func(id *string) {
+						if id != nil {
+							highlighted = *id
+						} else {
+							highlighted = ""
+						}
+					},
+					Items: func() []base.CommandItem {
+						return []base.CommandItem{{ID: "a", Label: "Alpha"}, {ID: "g", Label: "Gamma"}}
+					},
+				},
+			}
+		})
+		app.Settle()
+		app.Type("role:textbox", "a")
+		app.Key("down")
+		app.Select("role:textbox", 0, 1)
+		before := app.Find("role:textbox")
+		if !before.Focused || before.Text != "a" || before.Input.Placeholder != "Search commands…" || before.Props.Label != "Search commands" || highlighted != "g" {
+			t.Fatalf("initial state: focus=%v text=%q placeholder=%q label=%q highlighted=%q", before.Focused, before.Text, before.Input.Placeholder, before.Props.Label, highlighted)
+		}
+		if got := app.Find("id:palette").Props.Label; got != "Search commands" {
+			t.Fatalf("initial dialog label = %q, want Search commands", got)
+		}
+
+		// Switch mode while open: placeholder, search label and dialog label update in place without losing query, focus, selection or highlight.
+		app.Post(func() { filesOnly.Set(true) })
+		app.Settle()
+		after := app.Find("role:textbox")
+		if after.ID != before.ID || !after.Focused || after.Text != "a" || after.Selection.Start != 0 || after.Selection.End != 1 ||
+			after.Input.Placeholder != "Search files…" || after.Props.Label != "Search files" {
+			t.Fatalf("mode switch lost field state or words: id=%v/%v focus=%v text=%q sel=%+v placeholder=%q label=%q",
+				after.ID, before.ID, after.Focused, after.Text, after.Selection, after.Input.Placeholder, after.Props.Label)
+		}
+		if got := app.Find("id:palette").Props.Label; got != "Search files" {
+			t.Fatalf("updated dialog label = %q, want Search files", got)
+		}
+		if highlighted != "g" {
+			t.Fatalf("highlight changed to %q, want g", highlighted)
+		}
+		app.Key("enter")
+		if ran != "g" {
+			t.Fatalf("enter ran %q after mode switch, want g", ran)
+		}
+
+		// Empty state updates in place as the signal changes.
+		app.Type("role:textbox", "zzz")
+		emptyBefore := app.Find("text:No files match")
+		app.Post(func() { filesOnly.Set(false) })
+		app.Settle()
+		emptyAfter := app.Find("text:No commands match")
+		if emptyAfter.ID != emptyBefore.ID {
+			t.Fatal("EmptyTextFunc remounted the empty message")
+		}
+		if field := app.Find("role:textbox"); field.ID != before.ID || !field.Focused || field.Input.Placeholder != "Search commands…" || field.Props.Label != "Search commands" {
+			t.Fatalf("field lost state on empty update: id=%v/%v focus=%v placeholder=%q label=%q", field.ID, before.ID, field.Focused, field.Input.Placeholder, field.Props.Label)
+		}
+
+		// Loading state updates in place as the signal changes.
+		app.Post(func() { loading.Set(true) })
+		app.Settle()
+		loadBefore := app.Find("text:Searching commands…")
+		app.Post(func() { filesOnly.Set(true) })
+		app.Settle()
+		loadAfter := app.Find("text:Searching files…")
+		if loadAfter.ID != loadBefore.ID {
+			t.Fatal("LoadingTextFunc remounted the loading message")
+		}
+
+		// Returning empty strings falls back to the localized defaults rather than the replaced static strings.
+		app.Post(func() { blank.Set(true) })
+		app.Settle()
+		if field := app.Find("role:textbox"); field.ID != before.ID || field.Input.Placeholder != wantPlaceholder || field.Props.Label != wantSearchLabel {
+			t.Fatalf("blank fallback field: placeholder=%q (want %q) label=%q (want %q)", field.Input.Placeholder, wantPlaceholder, field.Props.Label, wantSearchLabel)
+		}
+		if !app.Exists("text:" + wantLoading) {
+			t.Fatalf("blank LoadingTextFunc did not fall back to %q", wantLoading)
+		}
+		app.Post(func() { loading.Set(false) })
+		app.Settle()
+		if !app.Exists("text:" + wantEmpty) {
+			t.Fatalf("blank EmptyTextFunc did not fall back to %q", wantEmpty)
+		}
+	})
+}
+
 // october is the selector of a day of October 2026 by its label.
 func october(cx *core.Scope) func(int) string {
 	return func(d int) string {

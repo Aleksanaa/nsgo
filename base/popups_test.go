@@ -489,6 +489,54 @@ func TestCommandPendingAndError(t *testing.T) {
 	}
 }
 
+func TestCommandSearchFieldTextFuncs(t *testing.T) {
+	var placeholder, searchLabel *core.Signal[string]
+	ran := ""
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		placeholder = core.NewSignal(cx, "Search commands…")
+		searchLabel = core.NewSignal(cx, "Search commands")
+		return base.Command{
+			Label:           "Commands",
+			PlaceholderFunc: placeholder.Get,
+			SearchLabelFunc: searchLabel.Get,
+			AutoFocus:       true,
+			Style:           core.Style{Height: core.Pt(300)},
+			OnSelect:        func(id string) { ran = id },
+			Items: func() []base.CommandItem {
+				return []base.CommandItem{{ID: "a", Label: "Alpha"}, {ID: "g", Label: "Gamma"}}
+			},
+		}
+	})
+	app.Type("role:textbox", "a")
+	app.Key("down")
+	before := app.Find("role:textbox")
+	if before.Input.Placeholder != "Search commands…" || before.Props.Label != "Search commands" {
+		t.Fatalf("initial placeholder=%q label=%q", before.Input.Placeholder, before.Props.Label)
+	}
+	app.Post(func() {
+		placeholder.Set("Search files…")
+		searchLabel.Set("Search files")
+	})
+	app.Settle()
+	after := app.Find("role:textbox")
+	if after.ID != before.ID || !after.Focused || after.Text != "a" || after.Input.Placeholder != "Search files…" || after.Props.Label != "Search files" {
+		t.Fatalf("after update: id=%v/%v focus=%v text=%q placeholder=%q label=%q", after.ID, before.ID, after.Focused, after.Text, after.Input.Placeholder, after.Props.Label)
+	}
+	app.Key("enter")
+	if ran != "g" {
+		t.Fatalf("highlight did not survive update: ran %q, want g", ran)
+	}
+	app.Post(func() {
+		placeholder.Set("")
+		searchLabel.Set("")
+	})
+	app.Settle()
+	fallback := app.Find("role:textbox")
+	if fallback.ID != before.ID || fallback.Input.Placeholder != "" || fallback.Props.Label != "Commands" {
+		t.Fatalf("after clearing funcs: id=%v/%v placeholder=%q label=%q", fallback.ID, before.ID, fallback.Input.Placeholder, fallback.Props.Label)
+	}
+}
+
 func TestCommandInputSource(t *testing.T) {
 	var open *core.Signal[bool]
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {

@@ -46,13 +46,8 @@ func (d CommandDialog) render(cx *core.Scope, compact bool) core.Node {
 	if !compact {
 		style = core.Style{Width: core.Pt(640)}.Merge(style)
 	}
-	label := c.Label
-	if label == "" {
-		label = c.SearchLabel
-	}
-	if label == "" {
-		label = locales.CommandSearch(cx)
-	}
-	return Dialog{Open: d.Open, OnOpenChange: d.OnOpenChange, OnClose: d.OnClose, Bare: true, Inset: d.Inset, Style: style, Label: label, TestID: d.TestID,
+	searchLabel, searchLabelFunc := textBinding(c.SearchLabel, c.SearchLabelFunc, "", func() string { return locales.CommandSearch(cx) })
+	label, labelFunc := textBinding(c.Label, nil, searchLabel, searchLabelFunc)
+	return Dialog{Open: d.Open, OnOpenChange: d.OnOpenChange, OnClose: d.OnClose, Bare: true, Inset: d.Inset, Style: style, Label: label, LabelFunc: labelFunc, TestID: d.TestID,
 		Children: []core.Node{c}}
 }

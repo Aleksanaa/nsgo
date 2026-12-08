@@ -267,7 +267,7 @@ base.Carousel.Label base.CarouselItem.Label base.CarouselNext.Label base.Carouse
 base.CarouselPaginationItem.Label base.CarouselPrevious.Label base.ColorArea.Label base.ColorChoice.Text
 base.ColorEyeDropper.Label base.ColorField.Label base.ColorField.Placeholder base.ColorMenuParts.Label
 base.ColorSlider.Label base.ColorSwatch.Label base.Combobox.Label base.Combobox.Placeholder
-base.Command.Label base.Command.Placeholder base.CommandEntry.Label base.CommandEntry.Description
+base.Command.Label base.CommandEntry.Label base.CommandEntry.Description
 base.CommandItem.Label base.CommandItem.Description base.DatePicker.Label base.DatePreset.Label
 base.Link.Label base.Link.Hint base.List.Label
 base.Pagination.Label base.RadioGroup.Label base.ResizeHandle.Label
@@ -279,7 +279,7 @@ base.TreeItem.Label
 
 ui.AccordionItem.Text ui.Avatar.Label ui.AvatarGroup.Label ui.AvatarGroupMember.Label ui.Carousel.Label
 ui.Collapsible.Text ui.ColorWell.Label ui.Combobox.Label ui.Combobox.Placeholder ui.Command.Label
-ui.Command.Placeholder ui.DatePicker.Label ui.DatePicker.Placeholder ui.DockTabLabel.Text ui.FormField.Title
+ui.DatePicker.Label ui.DatePicker.Placeholder ui.DockTabLabel.Text ui.FormField.Title
 ui.HoldToConfirm.Hint ui.HoldToConfirm.Text
 ui.Image.Label ui.ImageCompare.Label ui.Link.Label ui.Link.Text ui.List.Label ui.MenuLabel.Text
 ui.Pagination.Label ui.PlainShell.Title
@@ -294,13 +294,13 @@ ui.ToggleButton.Label ui.ToggleButton.Text ui.ToggleGroup.Label ui.Toolbar.Label
 ui.Tree.Label
 
 base.AvatarGroup.OverflowLabel base.CalendarConfig.NextLabel base.CalendarConfig.PreviousLabel
-base.Combobox.ClearButtonLabel base.Command.SearchLabel base.CommandEntry.ShortcutLabel
+base.Combobox.ClearButtonLabel base.CommandEntry.ShortcutLabel
 base.DatePicker.ClearButtonLabel base.DatePicker.TimeFieldLabel
 base.NumberInput.IncrementLabel base.NumberInput.DecrementLabel
 base.Pagination.NextLabel base.Pagination.PreviousLabel base.ResizablePanelGroup.HandleLabel
 base.Select.ClearButtonLabel base.SuggestItem.Detail
-ui.Carousel.PreviousLabel ui.Carousel.NextLabel ui.Combobox.Empty ui.Command.SearchLabel
-ui.Command.EmptyText ui.Command.LoadingText ui.DatePicker.TimeLabel ui.DockArea.HandleLabel ui.DockTabLabel.CloseLabel
+ui.Carousel.PreviousLabel ui.Carousel.NextLabel ui.Combobox.Empty
+ui.DatePicker.TimeLabel ui.DockArea.HandleLabel ui.DockTabLabel.CloseLabel
 ui.HoldToConfirm.ConfirmedText ui.ImageCompare.BeforeLabel ui.ImageCompare.AfterLabel ui.NavHeader.BackLabel
 ui.NumberInput.IncrementLabel ui.NumberInput.LeadingText ui.NumberInput.DecrementLabel
 ui.Pagination.PreviousLabel ui.Pagination.NextLabel ui.ResizablePanelGroup.HandleLabel

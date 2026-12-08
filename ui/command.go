@@ -16,6 +16,8 @@ type Command struct {
 	Items func() []base.CommandItem
 	// Placeholder and SearchLabel are the field's, EmptyText what shows while none matches, LoadingText while Loading: all have words of their own.
 	Placeholder, SearchLabel, EmptyText, LoadingText string
+	// PlaceholderFunc, SearchLabelFunc, EmptyTextFunc and LoadingTextFunc replace those strings and may change while the palette shows.
+	PlaceholderFunc, SearchLabelFunc, EmptyTextFunc, LoadingTextFunc func() string
 	// Empty shows in EmptyText's place while none matches.
 	Empty core.Node
 	// Header and Footer go above the search bar and below the rows, and SearchSuffix after the field, as they are.
@@ -59,16 +61,10 @@ type Command struct {
 // Render implements core.Node.
 func (c Command) Render(cx *core.Scope) core.Node {
 	colors := ColorsOf(cx)
-	placeholder, searchLabel, loading, label := c.Placeholder, c.SearchLabel, c.LoadingText, c.Label
-	if placeholder == "" {
-		placeholder = locales.CommandSearchPlaceholder(cx)
-	}
-	if searchLabel == "" {
-		searchLabel = locales.CommandSearch(cx)
-	}
-	if loading == "" {
-		loading = locales.CommandLoading(cx)
-	}
+	placeholder, placeholderFunc := textBinding(c.Placeholder, c.PlaceholderFunc, "", func() string { return locales.CommandSearchPlaceholder(cx) })
+	searchLabel, searchLabelFunc := textBinding(c.SearchLabel, c.SearchLabelFunc, "", func() string { return locales.CommandSearch(cx) })
+	loading, loadingFunc := textBinding(c.LoadingText, c.LoadingTextFunc, "", func() string { return locales.CommandLoading(cx) })
+	label := c.Label
 	if label == "" {
 		label = locales.CommandList(cx)
 	}
@@ -78,11 +74,8 @@ func (c Command) Render(cx *core.Scope) core.Node {
 	}
 	empty := c.Empty
 	if empty == nil {
-		text := c.EmptyText
-		if text == "" {
-			text = locales.CommandNoMatches(cx)
-		}
-		empty = commandMessage(cx, text)
+		emptyText, emptyTextFunc := textBinding(c.EmptyText, c.EmptyTextFunc, "", func() string { return locales.CommandNoMatches(cx) })
+		empty = commandMessage(cx, emptyText, emptyTextFunc)
 	}
 	renderItem := c.RenderItem
 	if renderItem == nil {
@@ -91,7 +84,7 @@ func (c Command) Render(cx *core.Scope) core.Node {
 	group, groupLook := listGroupStyle(cx)
 	group.Padding = core.Symmetric(8, 10)
 	return base.Command{Items: c.Items, Query: c.Query, DefaultQuery: c.DefaultQuery, OnQueryChange: c.OnQueryChange, Filter: c.Filter, NoFilter: c.NoFilter,
-		Placeholder: placeholder, SearchLabel: searchLabel, AutoFocus: c.AutoFocus, Ref: c.Ref, OnSelect: c.OnSelect, OnHighlightChange: c.OnHighlightChange,
+		Placeholder: placeholder, PlaceholderFunc: placeholderFunc, SearchLabel: searchLabel, SearchLabelFunc: searchLabelFunc, AutoFocus: c.AutoFocus, Ref: c.Ref, OnSelect: c.OnSelect, OnHighlightChange: c.OnHighlightChange,
 		OnCancel: c.OnCancel, ExpandOnSearch: c.ExpandOnSearch, ExpandedStyle: expanded, Loading: c.Loading, Error: c.Error,
 		InputSource: c.InputSource, KeepInputSource: c.KeepInputSource, Label: label, TestID: c.TestID, Style: style,
 		SearchBarStyle: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.All(18), FlexShrink: core.NoShrink},
@@ -109,15 +102,15 @@ func (c Command) Render(cx *core.Scope) core.Node {
 			return core.Style{Focus: &core.Style{Background: Alpha(colors.Text(), 0.1)}, Checked: &core.Style{Background: Alpha(colors.Text(), 0.04)}}
 		},
 		GroupStyle: group, GroupStyleFunc: groupLook, NoSeparator: true,
-		Empty: empty, Pending: commandMessage(cx, loading),
-		RenderError: func(message string) core.Node { return commandMessage(cx, message) },
+		Empty: empty, Pending: commandMessage(cx, loading, loadingFunc),
+		RenderError: func(message string) core.Node { return commandMessage(cx, message, nil) },
 		RenderItem:  renderItem, RenderGroup: c.RenderGroup}
 }
 
 // commandMessage is what shows in a palette's rows' place.
-func commandMessage(cx *core.Scope, text string) core.Node {
+func commandMessage(cx *core.Scope, text string, textFunc func() string) core.Node {
 	return core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Padding: core.All(16), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-		Children: []core.Node{core.Text{Content: text, LiveRegion: core.LiveRegionPolite, Style: TypeBody.Merge(core.Style{TextAlign: core.TextAlignCenter}),
+		Children: []core.Node{core.Text{Content: text, ContentFunc: textFunc, LiveRegion: core.LiveRegionPolite, Style: TypeBody.Merge(core.Style{TextAlign: core.TextAlignCenter}),
 			StyleFunc: Colored(ColorsOf(cx).Muted)}}}
 }
 
