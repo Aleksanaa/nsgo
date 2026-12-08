@@ -275,8 +275,10 @@ var (
 
 	gdkDisplayGetMonitorAtSurface func(uintptr, uintptr) uintptr
 	gdkMonitorGetRefreshRate      func(uintptr) int32
-	// Optional GDK functions, nil where GTK lacks them: the fractional monitor scale (GTK 4.14), and the work area GTK 4 has only for X11 monitors, where GTK was built with X11.
+	// Optional GDK functions, nil where GTK lacks them: the fractional monitor scale (GTK 4.14), the X11 and Wayland display types, and the work area GTK 4 has only for X11 monitors, where GTK was built with X11.
 	gdkMonitorGetScale       func(uintptr) float64
+	gdkX11DisplayType        func() uintptr
+	gdkWaylandDisplayType    func() uintptr
 	gdkX11MonitorGetType     func() uintptr
 	gdkX11MonitorGetWorkarea func(uintptr, *gdkMonitorRectangle)
 
@@ -684,6 +686,12 @@ func bind() {
 	purego.RegisterLibFunc(&gdkMonitorGetConnector, gtkLib, "gdk_monitor_get_connector")
 	if _, err := purego.Dlsym(gtkLib, "gdk_monitor_get_scale"); err == nil {
 		purego.RegisterLibFunc(&gdkMonitorGetScale, gtkLib, "gdk_monitor_get_scale")
+	}
+	if _, err := purego.Dlsym(gtkLib, "gdk_x11_display_get_type"); err == nil {
+		purego.RegisterLibFunc(&gdkX11DisplayType, gtkLib, "gdk_x11_display_get_type")
+	}
+	if _, err := purego.Dlsym(gtkLib, "gdk_wayland_display_get_type"); err == nil {
+		purego.RegisterLibFunc(&gdkWaylandDisplayType, gtkLib, "gdk_wayland_display_get_type")
 	}
 	if _, err := purego.Dlsym(gtkLib, "gdk_x11_monitor_get_workarea"); err == nil {
 		if _, err := purego.Dlsym(gtkLib, "gdk_x11_monitor_get_type"); err == nil {

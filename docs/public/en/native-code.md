@@ -109,7 +109,7 @@ var (
 
 ### Linux
 
-Load libraries with `purego.Dlopen`. A native view is a `GtkWidget`.
+Load libraries with `purego.Dlopen`. A native view is a `GtkWidget`. `cx.Env().DisplayServer()` reports whether GDK draws on `"x11"` (including Xwayland under `GDK_BACKEND=x11`) or `"wayland"`, and is empty off Linux.
 
 ```go
 //go:build linux && !android

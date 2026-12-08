@@ -118,6 +118,7 @@ cx.OnQuit(func(ctx context.Context) { saveDraft(ctx) })
 - `cx.OnOpenFiles` receives documents opened with the app.
 - `desktop.FrontmostApp` says which app is in front, for desktop pets and time trackers.
 - `cx.Env().DeviceName()` and `DeviceModel()` identify the device.
+- `cx.Env().DisplayServer()` reports `"x11"` or `"wayland"` from GDK's display on Linux, and is empty elsewhere.
 - `cx.Env().ThermalState()` and `LowPowerMode()` help an app ease its work.
 
 ## Battery

@@ -290,7 +290,7 @@ jobs:
           export SWAYSOCK WAYLAND_DISPLAY
           test -n "$SWAYSOCK"
           test -n "$WAYLAND_DISPLAY"
-          go tool nsgo test -run "^TestWaylandFrontmost" ./internal/platform/linux -- -count=1
+          go tool nsgo test -run "^(TestWaylandFrontmost|TestDisplayServer)" ./internal/platform/linux -- -count=1
           SCRIPT
           dbus-run-session -- bash "$XDG_RUNTIME_DIR/check.sh"
       - name: Test Linux display frame timestamps

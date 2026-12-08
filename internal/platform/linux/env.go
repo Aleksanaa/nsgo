@@ -217,6 +217,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		Displays:          displays(),
 		DisplayID:         w.currentDisplayID(),
 		OS:                driver.OSLinux,
+		DisplayServer:     displayServer(),
 		CanLockPointer:    w.canLockPointer(),
 		CanRenderDrawings: true,
 		HasWebView:        true,
@@ -272,6 +273,31 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		WindowTransparent: w.transparent && displayComposites(),
 		Lazy:              lazyMask,
 	}
+}
+
+// displayServer reports which display server GDK draws on: "x11" (Xwayland included), "wayland", or "" when no display is open or GDK uses another backend.
+func displayServer() string {
+	if gdkDisplayGetDefault == nil || gTypeIsA == nil {
+		return ""
+	}
+	return displayServerFor(gdkDisplayGetDefault(), gTypeIsA, gdkX11DisplayType, gdkWaylandDisplayType)
+}
+
+func displayServerFor(display uintptr, isA func(uintptr, uintptr) int32, x11Type, waylandType func() uintptr) string {
+	if display == 0 || isA == nil {
+		return ""
+	}
+	if x11Type != nil {
+		if t := x11Type(); t != 0 && isA(display, t) != 0 {
+			return "x11"
+		}
+	}
+	if waylandType != nil {
+		if t := waylandType(); t != 0 && isA(display, t) != 0 {
+			return "wayland"
+		}
+	}
+	return ""
 }
 
 // deviceIdentity returns the name GNOME's and KDE's settings show, machine-info's PRETTY_HOSTNAME or else the hostname, read on every environment refresh so a rename reaches the app, and the hardware's model.

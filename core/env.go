@@ -78,6 +78,7 @@ type Env struct {
 	rtl            *Memo[bool]
 	os             *Signal[OS]
 	version        *Signal[OSVersion]
+	displayServer  *Signal[string]
 	idiom          *Signal[Idiom]
 	pointer        *Signal[Pointer]
 	lifecycle      *Signal[Lifecycle]
@@ -197,6 +198,7 @@ func newEnv(cx *Scope, app *Env) *Env {
 		display:             NewSignal(cx, DisplayInfo{}),
 		os:                  NewSignal(cx, OS("")),
 		version:             NewSignal(cx, OSVersion{}),
+		displayServer:       NewSignal(cx, ""),
 		idiom:               NewSignal(cx, IdiomPhone),
 		pointer:             NewSignal(cx, PointerCoarse),
 		lifecycle:           NewSignal(cx, LifecycleActive),
@@ -341,6 +343,7 @@ func (e *Env) set(v Environment) {
 	e.display.Set(display)
 	e.os.Set(v.OS)
 	e.version.Set(v.OSVersion)
+	e.displayServer.Set(v.DisplayServer)
 	e.appleKeys.Set(!v.Simulated && (v.OS == OSMacOS || v.OS == OSIOS) || v.AppleKeyboard)
 	e.idiom.Set(v.Idiom)
 	e.pointer.Set(pointerOf(v))
@@ -926,6 +929,9 @@ func (e *Env) hostUntracked() OS {
 // OSVersion returns the system's version: Android's API level as its
 // major, zero on the web.
 func (e *Env) OSVersion() OSVersion { return e.version.Get() }
+
+// DisplayServer returns the Linux display server GDK draws on: "x11" (Xwayland included) or "wayland", and "" off Linux or before a display is open.
+func (e *Env) DisplayServer() string { return e.displayServer.Get() }
 
 // Idiom returns the kind of device.
 func (e *Env) Idiom() Idiom { return e.idiom.Get() }

@@ -109,7 +109,7 @@ var (
 
 ### Linux
 
-用 `purego.Dlopen` 加载库。原生视图是一个 `GtkWidget`。
+用 `purego.Dlopen` 加载库。原生视图是一个 `GtkWidget`。`cx.Env().DisplayServer()` 返回 GDK 实际绘制的显示服务器：`"x11"`（包含 `GDK_BACKEND=x11` 下的 Xwayland）或 `"wayland"`，在非 Linux 平台上为空。
 
 ```go
 //go:build linux && !android

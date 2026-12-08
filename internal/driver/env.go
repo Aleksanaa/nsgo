@@ -150,7 +150,9 @@ type Environment struct {
 	// platforms, Windows and Linux (the kernel's), Android's API level
 	// as Major, and zero on the web.
 	OSVersion OSVersion
-	Idiom     Idiom
+	// DisplayServer is the Linux display server GDK draws on: "x11" (Xwayland included) or "wayland", and "" off Linux or before a display is open.
+	DisplayServer string
+	Idiom         Idiom
 	// Pointer is the precision of the primary pointing device when the platform reports it directly (such as CSS's pointer media query on the web); zero derives it from Idiom.
 	Pointer Pointer
 	// Simulated is whether OS and Idiom are ones the platform imitates rather than runs on, as a web build does for --nsgo-os, or whose native parts it lacks, as a mini program on its device's OS: the app's own views take that OS's paths, while its native components, system header, menus and window functions are absent.
@@ -430,6 +432,7 @@ func (e Environment) Equal(other Environment) bool {
 		e.LocaleSettings == other.LocaleSettings &&
 		e.OS == other.OS &&
 		e.OSVersion == other.OSVersion &&
+		e.DisplayServer == other.DisplayServer &&
 		e.Idiom == other.Idiom &&
 		e.Pointer == other.Pointer &&
 		e.Simulated == other.Simulated &&

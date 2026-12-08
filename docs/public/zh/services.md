@@ -118,6 +118,7 @@ cx.OnQuit(func(ctx context.Context) { saveDraft(ctx) })
 - `cx.OnOpenFiles` 接收用应用打开的文档。
 - `desktop.FrontmostApp` 说明哪个应用在最前面，用于桌面宠物和时间记录工具。
 - `cx.Env().DeviceName()` 和 `DeviceModel()` 识别设备。
+- `cx.Env().DisplayServer()` 在 Linux 上按 GDK 的显示返回 `"x11"` 或 `"wayland"`，其他平台为空。
 - `cx.Env().ThermalState()` 和 `LowPowerMode()` 帮助应用减轻负载。
 
 ## 电池
