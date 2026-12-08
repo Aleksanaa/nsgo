@@ -157,3 +157,28 @@ func checkNumberInputValue(t *testing.T, app *nsgotest.App, value *core.Signal[f
 		t.Fatalf("value = %v, shown %q; want %v, shown %q", got, text, want, wantText)
 	}
 }
+
+// TestNumberInputNarrowWidthKeepsSteppers gives the input a width that fits the desktop's chevron column but not the touch form's square buttons, and finds both forms holding every part of the input inside it.
+func TestNumberInputNarrowWidthKeepsSteppers(t *testing.T) {
+	headless(t)
+	eachMode(t, func(t *testing.T, e core.Environment, m mode, device, _ bool) {
+		touch := m == on || m == auto && device
+		app, _ := start(t, e, func(cx *core.Scope) core.Node {
+			SetAdapt(cx, Adapt{Touch: TouchMode(m)})
+			return core.View{Style: core.Style{AlignItems: core.AlignStart}, Children: []core.Node{
+				NumberInput{TestID: "number", Label: "Count", Value: func() float64 { return 5 }, OnChange: func(float64) {}, Min: 1, Max: 20, Step: 1,
+					Style: core.Style{Width: core.Pt(96)}},
+			}}
+		})
+		input := app.Find("id:number")
+		field := input.WindowFrame()
+		for _, part := range input.Children {
+			if f := part.WindowFrame(); f.Origin.X+f.Size.Width > field.Origin.X+field.Size.Width+0.5 {
+				t.Fatalf("a part %v runs past the input %v", f, field)
+			}
+		}
+		if !touch && field.Size.Width != 96 {
+			t.Fatalf("the desktop input is %v wide, want the app's 96", field.Size.Width)
+		}
+	})
+}

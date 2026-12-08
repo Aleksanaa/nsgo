@@ -159,7 +159,24 @@ func (n NumberInput) look(cx *core.Scope, in base.NumberInput) base.NumberInput 
 	if !n.HideSteppers {
 		n.steppers(cx, &in)
 	}
+	in.Style.MinWidth = core.Pt(n.minWidth(cx, in.Scrub != nil))
 	return in
+}
+
+// minWidth holds the field's least width, the handle and the steppers with the border, so a width an app gives for one form, such as the desktop's narrow chevron column, grows to fit the touch form's square buttons instead of clipping the plus.
+func (n NumberInput) minWidth(cx *core.Scope, handle bool) core.Points {
+	w := core.Points(32 + 2)
+	if handle {
+		w += ButtonHeight - 6
+	}
+	switch {
+	case n.HideSteppers:
+	case touchForm(cx):
+		w += 2 * fieldHeight(cx)
+	default:
+		w += 22
+	}
+	return w
 }
 
 // handle is what the leading handle shows.
