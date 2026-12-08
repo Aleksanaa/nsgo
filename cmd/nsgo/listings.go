@@ -350,7 +350,7 @@ func publishWithContextResult(ctx context.Context, o publishOptions, path string
 		return nil, usageError(errors.New("publish: -branch, -live, -preview, -output and -desc require -store steam"))
 	}
 	if o.store == "" && o.listings == "" && o.products == "" && o.storeKit == "" && !o.appPrivacy && o.appleID == "" && o.appleProvider == "" && !o.dryRun && o.platform == "" && o.version == "" && o.phasedRelease == nil && o.track == "" && o.flight == "" && o.rollout == nil && o.androidChannel == "" && o.releaseNotes == "" && o.dataSafety == "" && o.playRelease == (playListingReleaseOptions{}) {
-		return nil, usageError(errors.New("publish: name what to publish: -store, -listings, -products, -storekit, -app-privacy or -dry-run for store listings, products, Microsoft Store or Android channel stores, -data-safety for Google Play Data safety, -store steam for Steam depots, -target android for an App Bundle, or apple, appstore, games, ios, macos, reports, review, reviews, status, vitals, itch or miniprogram"))
+		return nil, usageError(errors.New("publish: name what to publish: -store, -listings, -products, -storekit, -app-privacy or -dry-run for store listings, products, Microsoft Store or Android channel stores, -data-safety for Google Play Data safety, -store steam for Steam depots, -target android for an App Bundle, or apple, appstore, games, ios, macos, release, reports, review, reviews, status, vitals, itch or miniprogram"))
 	}
 	if (o.appleID != "" || o.appleProvider != "") && !o.appPrivacy {
 		return nil, usageError(errors.New("publish: -apple-id and -apple-provider require -app-privacy"))

@@ -62,6 +62,34 @@ nsgo publish -store microsoft -flight beta              # publish to a package f
 - `-rollout <fraction>` sets a gradual rollout percentage (`0.1` for 10%); omit it for 100%.
 - App submissions also update Microsoft Store listings from `store/` (or `-listings DIR`) when present. Repeated runs with the same package and metadata make no changes.
 
+## One-command store release
+
+`nsgo publish release` runs preflight checks, diffs remote store state, uploads packages, syncs changed metadata and media, attaches builds, and starts review submission or a Google Play rollout across both stores in one resumable command:
+
+```yaml
+store:
+  dir: store
+  app_store:
+    platform: ios
+    submit: true
+  google_play:
+    track: production
+    rollout: 0.1
+    release_name: "1.4"
+    in_app_update_priority: 3
+```
+
+```sh
+nsgo publish release -plan                  # inspect every pending change across both stores without writing
+nsgo publish release -plan -json            # machine-readable release plan
+nsgo publish release                        # apply pending changes; re-running resumes after a failure
+nsgo publish release -store play -rollout 0.5
+```
+
+- Preflight validates listings, compliance keys, and built packages before any store write.
+- Every step is idempotent: already-uploaded builds and version codes are reused, unchanged metadata and media are skipped, and an existing App Store review submission is reported rather than duplicated.
+- Completed steps are checkpointed in `.nsgo/publish-release.json` (override with `-state`, or pass `-fresh` to ignore a saved checkpoint).
+
 ## Publish to Google Play
 
 Give a service account release access in Play Console ([setup](https://developers.google.com/android-publisher/getting_started)), then:

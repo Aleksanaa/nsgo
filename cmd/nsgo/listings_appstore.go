@@ -293,10 +293,15 @@ func parseAppStoreError(method, path string, status int, raw []byte) error {
 	return e
 }
 
+type ascRawRelationship struct {
+	Data json.RawMessage `json:"data,omitempty"`
+}
+
 type ascResource struct {
-	Type       string         `json:"type"`
-	ID         string         `json:"id,omitempty"`
-	Attributes map[string]any `json:"attributes,omitempty"`
+	Type          string                        `json:"type"`
+	ID            string                        `json:"id,omitempty"`
+	Attributes    map[string]any                `json:"attributes,omitempty"`
+	Relationships map[string]ascRawRelationship `json:"relationships,omitempty"`
 }
 
 type ascListResponse struct {

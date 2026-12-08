@@ -1150,3 +1150,47 @@ store:
 		})
 	}
 }
+
+func TestLoadStoreReleaseConfig(t *testing.T) {
+	dir := t.TempDir()
+	writeYAML(t, dir, `name: App
+store:
+  dir: store
+  app_store:
+    app_id: "123456"
+    platform: IOS
+    submit: true
+  google_play:
+    track: production
+    rollout: 0.25
+    release_name: "1.4"
+    in_app_update_priority: 3
+    changes_not_sent_for_review: true
+`)
+	cfg, err := project.Load(dir)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Store.AppStore.Platform != "ios" || !cfg.Store.AppStore.Submit || cfg.Store.AppStore.AppID != "123456" {
+		t.Fatalf("unexpected AppStore config: %+v", cfg.Store.AppStore)
+	}
+	if cfg.Store.GooglePlay.Track != "production" || cfg.Store.GooglePlay.Rollout == nil || *cfg.Store.GooglePlay.Rollout != 0.25 || cfg.Store.GooglePlay.InAppUpdatePriority == nil || *cfg.Store.GooglePlay.InAppUpdatePriority != 3 || !cfg.Store.GooglePlay.ChangesNotSentForReview {
+		t.Fatalf("unexpected GooglePlay config: %+v", cfg.Store.GooglePlay)
+	}
+
+	for _, tc := range []struct{ name, yaml, want string }{
+		{"bad platform", "store:\n  app_store:\n    platform: android\n", "store.app_store.platform"},
+		{"bad track", "store:\n  google_play:\n    track: prod/1\n", "store.google_play.track"},
+		{"rollout zero", "store:\n  google_play:\n    rollout: 0\n", "store.google_play.rollout"},
+		{"rollout one", "store:\n  google_play:\n    rollout: 1\n", "store.google_play.rollout"},
+		{"priority out of range", "store:\n  google_play:\n    in_app_update_priority: 6\n", "store.google_play.in_app_update_priority"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := t.TempDir()
+			writeYAML(t, d, "name: App\n"+tc.yaml)
+			if _, err := project.Load(d); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Load error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}

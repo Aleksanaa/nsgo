@@ -966,6 +966,34 @@ func (c *Config) validateUpdates() error {
 	return nil
 }
 
+func (c *Config) validateStore() error {
+	if p := strings.TrimSpace(c.Store.AppStore.Platform); p != "" {
+		switch strings.ToLower(p) {
+		case "ios", "macos", "tvos", "visionos":
+			c.Store.AppStore.Platform = strings.ToLower(p)
+		default:
+			return fmt.Errorf("store.app_store.platform %q is invalid; use ios, macos, tvos or visionos", p)
+		}
+	}
+	if track := strings.TrimSpace(c.Store.GooglePlay.Track); track != "" {
+		if strings.ContainsAny(track, "/ \t\n\r") {
+			return fmt.Errorf("store.google_play.track %q contains invalid characters", track)
+		}
+		c.Store.GooglePlay.Track = track
+	}
+	if f := c.Store.GooglePlay.Rollout; f != nil {
+		if !(*f > 0 && *f < 1) {
+			return fmt.Errorf("store.google_play.rollout %g must be strictly between 0 and 1", *f)
+		}
+	}
+	if pr := c.Store.GooglePlay.InAppUpdatePriority; pr != nil {
+		if *pr < 0 || *pr > 5 {
+			return fmt.Errorf("store.google_play.in_app_update_priority %d must be between 0 and 5", *pr)
+		}
+	}
+	return nil
+}
+
 func (c *Config) validateLinuxCategories() error {
 	categories := c.LinuxCategories()
 	if len(categories) == 0 {

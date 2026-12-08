@@ -738,7 +738,27 @@ type StoreConfig struct {
 	// relative to nsgo.yaml. When unset, publish uses data_safety.csv inside
 	// the store listings directory when present.
 	DataSafety string `yaml:"data_safety"`
-	Vitals StoreVitalsConfig `yaml:"vitals"`
+	// AppStore holds App Store Connect release defaults for nsgo publish release.
+	AppStore AppStoreReleaseConfig `yaml:"app_store"`
+	// GooglePlay holds Google Play release defaults for nsgo publish release.
+	GooglePlay GooglePlayReleaseConfig `yaml:"google_play"`
+	Vitals     StoreVitalsConfig       `yaml:"vitals"`
+}
+
+// AppStoreReleaseConfig is nsgo.yaml's store.app_store section.
+type AppStoreReleaseConfig struct {
+	AppID    string `yaml:"app_id"`
+	Platform string `yaml:"platform"`
+	Submit   bool   `yaml:"submit"`
+}
+
+// GooglePlayReleaseConfig is nsgo.yaml's store.google_play section.
+type GooglePlayReleaseConfig struct {
+	Track                   string   `yaml:"track"`
+	Rollout                 *float64 `yaml:"rollout"`
+	ReleaseName             string   `yaml:"release_name"`
+	InAppUpdatePriority     *int     `yaml:"in_app_update_priority"`
+	ChangesNotSentForReview bool     `yaml:"changes_not_sent_for_review"`
 }
 
 // StoreVitalsConfig sets post-release vitals thresholds for nsgo publish vitals.
@@ -999,6 +1019,9 @@ func (c *Config) Validate() error {
 	c.I18n.Dir = c.Resolve(c.I18n.Dir)
 	if c.Store.Dir != "" {
 		c.Store.Dir = c.Resolve(c.Store.Dir)
+	}
+	if err := c.validateStore(); err != nil {
+		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
 	if c.Store.DataSafety != "" {
 		trimmed := strings.TrimSpace(c.Store.DataSafety)
