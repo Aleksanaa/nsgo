@@ -38,7 +38,7 @@ return terminal.View{
 
 ## Search and command marks
 
-- `Search(text)` highlights matches, `SearchNext` and `SearchPrevious` step through them, and `EndSearch` clears them.
+- `Search(text)` highlights ASCII case-insensitive literal matches, and `SearchWith(query, opts)` adds `SearchOptions` (`CaseSensitive`, `Regex`, `WholeWord`), returning any regex compile error without altering existing search state. `SearchNext` and `SearchPrevious` step through matches, `SearchStatus` reads progress and counts, and `EndSearch` clears them.
 - When the shell emits OSC 133 shell integration markers, `Options.OnCommandMark` reports prompt start (`A`), input start (`B`), output start (`C`) and command end (`D`) as structured `CommandMark` events with command text and exit status when available.
 - `Terminal.CommandMarks` lists the marks currently in the scrollback and screen; `Terminal.PreviousCommandMark` and `Terminal.NextCommandMark` (and the `PreviousCommandMark` / `NextCommandMark` actions in `Keybinds` or `Ref.Perform`) jump between command prompts in the scrollback.
 

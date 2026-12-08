@@ -38,7 +38,7 @@ return terminal.View{
 
 ## 搜索与命令标记
 
-- `Search(text)` 高亮匹配项，`SearchNext` 和 `SearchPrevious` 逐个跳转，`EndSearch` 清除。
+- `Search(text)` 高亮忽略 ASCII 大小写的字面量匹配项，`SearchWith(query, opts)` 通过 `SearchOptions`（`CaseSensitive`、`Regex`、`WholeWord`）支持区分大小写、正则表达式和全词匹配，并在正则表达式无效时返回编译错误且不改变现有搜索状态；`SearchNext` 和 `SearchPrevious` 逐个跳转，`SearchStatus` 读取进度和计数，`EndSearch` 清除。
 - 当 shell 输出 OSC 133 集成标记时，`Options.OnCommandMark` 会以结构化的 `CommandMark` 事件报告提示符开始（`A`）、输入开始（`B`）、输出开始（`C`）和命令结束（`D`），包含可用的命令文本和退出状态。
 - `Terminal.CommandMarks` 返回当前回滚区和屏幕中的命令标记；`Terminal.PreviousCommandMark` 和 `Terminal.NextCommandMark`（以及 `Keybinds` / `Ref.Perform` 中的同名 `Action`）可在回滚区中跳转到上一个或下一个命令提示符。
 

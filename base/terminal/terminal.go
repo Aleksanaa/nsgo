@@ -130,10 +130,11 @@ type Terminal struct {
 	theme     *Theme
 	// mirrors are the terminal's Mirrors, each passing on what programs
 	// copy; asked is the size a view last asked Conn for.
-	mirrors []*Mirror
-	asked   gridSize
-	find    search
-	marks   commandTracker
+	mirrors    []*Mirror
+	asked      gridSize
+	find       search
+	contentGen uint64
+	marks      commandTracker
 	// lang is the language of the app showing the terminal, which says
 	// the terminal's own lines.
 	lang string
@@ -412,6 +413,7 @@ func (t *Terminal) write(p []byte) {
 	var dirChanged bool
 	if t.term != nil {
 		t.term.Write(p)
+		t.contentGen++
 		ev, t.events = t.events, events{}
 		if ev.title {
 			title = t.term.Title()
@@ -470,6 +472,7 @@ func (t *Terminal) ended() {
 			msg = "\r\n" + msg
 		}
 		t.term.Write([]byte("\x1b[0;2m" + msg + "\x1b[0m"))
+		t.contentGen++
 	}
 	t.mu.Unlock()
 	t.finish()
@@ -579,6 +582,7 @@ func (t *Terminal) Reset() {
 	if t.term != nil {
 		t.term.SetSelection(nil)
 		t.term.Reset()
+		t.contentGen++
 		t.held = false
 		t.lastDir = fileURLPath(t.term.Pwd())
 		t.syncMarks()
@@ -632,6 +636,7 @@ func (t *Terminal) ClearScreen() bool {
 	// Under the lock, so that no output comes between the cursor read and
 	// the rows deleted.
 	t.term.Write([]byte(seq))
+	t.contentGen++
 	t.syncMarks()
 	t.mu.Unlock()
 	t.redraw()
@@ -841,6 +846,7 @@ func (t *Terminal) resize(s gridSize) {
 	}
 	t.size = s
 	t.term.Resize(s.cols, s.rows, s.cellW, s.cellH)
+	t.contentGen++
 	switch src := t.src.(type) {
 	case *pty.PTY:
 		src.Resize(s.cols, s.rows, s.cols*s.cellW, s.rows*s.cellH)

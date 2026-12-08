@@ -387,7 +387,7 @@ func (v *view) draw(d *core.Drawing, size core.Size) {
 		t.term.SetMode(vt.ModeSyncOutput, false)
 		t.held = false
 	}
-	searching := t.find.drive(t.term)
+	searching := t.driveSearch()
 	searched := t.find.status
 	if !t.held {
 		t.rs.Update(t.term)
