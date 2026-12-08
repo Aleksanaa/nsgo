@@ -74,12 +74,13 @@ func windowSurface(w objc.ID) *surface {
 // classPanel is the class of panels: borderless windows that take the keyboard without activating the app; classStillPanel that of panels that never take it (SurfaceConfig.NoActivate), so the app the user types in keeps its key window and caret.
 var classPanel, classStillPanel objc.Class
 
-// Window style masks and levels.
+// Window style masks, levels and animation behaviors.
 const (
 	styleTitled, styleClosable, styleMiniaturizable, styleResizable = 1, 2, 4, 8
 	styleNonactivating                                              = 1 << 7
 	levelStatus                                                     = 25
 	joinsAllSpaces, fullScreenAuxiliary                             = 1, 1 << 8
+	animationBehaviorNone                                           = 2 // NSWindowAnimationBehaviorNone
 )
 
 // openSurface opens the surface cfg asks for and attaches it to the
@@ -165,6 +166,9 @@ func (o *surface) openSurface(cfg driver.SurfaceConfig) {
 	if cfg.ExcludeFromCapture {
 		s.setExcludedFromCapture(true)
 	}
+	if cfg.Kind == driver.SurfacePanel && cfg.Frame.Move && cfg.Dock.Edge == driver.WindowPlaceDefault {
+		s.setWindowFrame(cfg.Frame)
+	}
 	if cfg.Kind == driver.SurfaceWindow {
 		s.titleBar, s.titleHeight = cfg.TitleBar, cfg.TitleBarHeight
 		if cfg.TitleBar == driver.TitleBarHidden {
@@ -209,13 +213,18 @@ func newPanel(cfg driver.SurfaceConfig, backgroundTest bool) objc.ID {
 	if classPanel == 0 {
 		no := func(objc.ID, objc.SEL) bool { return false }
 		yes := func(objc.ID, objc.SEL) bool { return true }
-		classPanel = register("NsgoPanel", apple.Class("NSPanel"), nil, []objc.MethodDef{
+		panelSuper := apple.Class("NSPanel")
+		classPanel = register("NsgoPanel", panelSuper, nil, []objc.MethodDef{
 			{Cmd: sel("canBecomeKeyWindow"), Fn: yes},
+			{Cmd: sel("forwardInvocation:"), Fn: unconstrainedFrameForward},
 		})
-		classStillPanel = register("NsgoStillPanel", apple.Class("NSPanel"), nil, []objc.MethodDef{
+		installUnconstrainedFrame(classPanel, panelSuper)
+		classStillPanel = register("NsgoStillPanel", panelSuper, nil, []objc.MethodDef{
 			{Cmd: sel("canBecomeKeyWindow"), Fn: no},
 			{Cmd: sel("canBecomeMainWindow"), Fn: no},
+			{Cmd: sel("forwardInvocation:"), Fn: unconstrainedFrameForward},
 		})
+		installUnconstrainedFrame(classStillPanel, panelSuper)
 	}
 	class := classPanel
 	if cfg.NoActivate || backgroundTest {
@@ -243,6 +252,9 @@ func newPanel(cfg driver.SurfaceConfig, backgroundTest bool) objc.ID {
 	p.Send(sel("setHidesOnDeactivate:"), false)
 	p.Send(sel("setLevel:"), levelStatus)
 	p.Send(sel("setCollectionBehavior:"), uint(joinsAllSpaces|fullScreenAuxiliary))
+	if cfg.NoAnimation {
+		p.Send(sel("setAnimationBehavior:"), animationBehaviorNone)
+	}
 	return p
 }
 
@@ -293,15 +305,20 @@ func (s *surface) show(anchor uint32) {
 	}
 }
 
-// showPanel shows a panel and gives it the keyboard, unless it never takes it: beside at on side when side is set (core.Window.ShowAt), else under tray icon anchor, else in the upper middle of the screen with the mouse, as Spotlight shows.
+// showPanel shows a panel and gives it the keyboard, unless it never takes it: beside at on side when side is set (core.Window.ShowAt), else under tray icon anchor, else at its explicit frame when placed by PanelOptions.Frame or SetWindowFrame, else in the upper middle of the screen with the mouse, as Spotlight shows.
 func (s *surface) showPanel(anchor uint32, at driver.Bounds, side driver.WindowPlacement) {
 	s.anchor, s.anchorBounds, s.placement = anchor, at, side
 	if s.dock.Edge != driver.WindowPlaceDefault {
 		if !s.placeDockedPanel() {
 			return
 		}
-	} else {
+	} else if anchor != 0 || side != driver.WindowPlaceDefault {
+		s.panelFramed = false
 		s.movePanel(anchor, at, side)
+	} else if !s.panelFramed {
+		s.movePanel(anchor, at, side)
+	} else {
+		s.panelMotion.Stop()
 	}
 	s.orderPanelFront()
 }

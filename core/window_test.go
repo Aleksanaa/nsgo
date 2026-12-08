@@ -1781,7 +1781,6 @@ func TestSetMainViewInheritsAppRootContext(t *testing.T) {
 		t.Fatalf("seen = %q, want %q", seen, wantSeen)
 	}
 }
-
 // Opened windows, panels and tray views inherit WindowCapabilities from the
 // app's environment before the platform reports their own environment, and a
 // docked panel clears only per-window CanPlaceWindows (#2906).
@@ -1843,5 +1842,72 @@ func TestWindowCapabilitiesInheritedAtMount(t *testing.T) {
 	}
 	if got := dockedScope.Env().WindowCapabilities(); got != caps {
 		t.Errorf("docked panel WindowCapabilities = %+v, want %+v", got, caps)
+	}
+}
+
+func TestPanelFrameAndNoAnimationOptions(t *testing.T) {
+	exact := WindowFrame{X: 0, Y: 0, Move: true, Width: 1920, Height: 1080}
+	var panel *Window
+	var inside *Scope
+	w := newWindows(t, func(cx *Scope) {
+		panel = cx.OpenPanel(PanelOptions{
+			Frame:       exact,
+			Transparent: true,
+			NoAnimation: true,
+		}, func(cx *Scope) Node {
+			inside = cx
+			return View{}
+		})
+		// Position-only Frame uses Width/Height.
+		cx.OpenPanel(PanelOptions{
+			Width:  200,
+			Height: 120,
+			Frame:  WindowFrame{X: 16, Y: 24, Move: true},
+		}, func(*Scope) Node { return View{} })
+		// Non-moving Frame is ignored.
+		cx.OpenPanel(PanelOptions{
+			Width:  240,
+			Height: 160,
+			Frame:  WindowFrame{X: 10, Y: 20, Width: 800, Height: 600},
+		}, func(*Scope) Node { return View{} })
+		// Dock ignores Frame.
+		cx.OpenPanel(PanelOptions{
+			Width:  240,
+			Height: 160,
+			Frame:  exact,
+			Dock:   PanelDock{Edge: PlaceBottom},
+		}, func(*Scope) Node { return View{} })
+	})
+	opened := w.take(0, driver.ItemOpenSurface)
+	if len(opened) != 4 {
+		t.Fatalf("opened %d panels, want 4", len(opened))
+	}
+	if cfg := opened[0].Surface(); cfg.Frame != exact || cfg.Width != 1920 || cfg.Height != 1080 || !cfg.NoAnimation || !cfg.Transparent {
+		t.Fatalf("exact-frame panel config = %+v", cfg)
+	}
+	if cfg := opened[1].Surface(); cfg.Frame != (WindowFrame{X: 16, Y: 24, Move: true, Width: 200, Height: 120}) || cfg.Width != 200 || cfg.Height != 120 || cfg.NoAnimation {
+		t.Fatalf("position-only panel config = %+v", cfg)
+	}
+	if cfg := opened[2].Surface(); cfg.Frame != (WindowFrame{}) || cfg.Width != 240 || cfg.Height != 160 {
+		t.Fatalf("non-moving frame panel config = %+v", cfg)
+	}
+	if cfg := opened[3].Surface(); cfg.Frame != (WindowFrame{}) || cfg.Dock.Edge != driver.WindowPlaceBottom || cfg.Width != 240 || cfg.Height != 160 {
+		t.Fatalf("docked panel config = %+v", cfg)
+	}
+
+	// SetWindowFrame(Move: true) clears a prior ShowAt anchor so a later Show keeps the exact frame.
+	if err := panel.ShowAt(Bounds{Origin: Point{X: 100, Y: 100}, Size: Size{Width: 20, Height: 20}}, PlaceBottom); err != nil {
+		t.Fatal(err)
+	}
+	w.commit()
+	w.take(panel.t.id, driver.ItemWindow)
+
+	inside.SetWindowFrame(exact)
+	panel.Show()
+	w.commit()
+	cmds := w.take(panel.t.id, driver.ItemWindow)
+	if len(cmds) != 2 || cmds[0].Window().Action != driver.WindowSetFrame || cmds[0].Window().Frame != exact ||
+		cmds[1].Window().Action != driver.WindowShow || cmds[1].Window().Placement != driver.WindowPlaceDefault {
+		t.Fatalf("commands after SetWindowFrame+Show = %+v", cmds)
 	}
 }

@@ -15,7 +15,7 @@ type (
 	Window = core.Window
 	// WindowOptions are a window's title, size, constraints, key and where it takes the pointer.
 	WindowOptions = core.WindowOptions
-	// PanelOptions are a panel's size, whether it takes its content's, whether it hides as it loses the focus, whether it never takes it, whether it draws anything of its own, and where it takes the pointer.
+	// PanelOptions are a panel's size, exact frame, whether it takes its content's, whether it hides as it loses the focus, whether it never takes it, whether it skips show/hide transitions, whether it draws anything of its own, and where it takes the pointer.
 	PanelOptions = core.PanelOptions
 	// PanelDock keeps a panel centered along a display's usable edge.
 	PanelDock = core.PanelDock
@@ -75,6 +75,10 @@ func OpenWindow(cx *core.Scope, opts WindowOptions, content func(cx *core.Scope)
 // A popup card draws itself on a Transparent panel, which shows nothing around it, sized to it with FitContent, up to Width and Height:
 //
 //	lookup := desktop.OpenPanel(cx, desktop.PanelOptions{Width: 380, Height: 520, FitContent: true, Transparent: true, HideOnBlur: true}, Card)
+//
+// An overlay that must cover a display or sit at exact screen coordinates sets PanelOptions.Frame (with Move: true), and NoAnimation to appear without a show/hide fade:
+//
+//	overlay := desktop.OpenPanel(cx, desktop.PanelOptions{Frame: desktop.WindowFrame{X: b.Origin.X, Y: b.Origin.Y, Move: true, Width: b.Size.Width, Height: b.Size.Height}, Transparent: true, NoAnimation: true}, Picker)
 func OpenPanel(cx *core.Scope, opts PanelOptions, content func(cx *core.Scope) core.Node) *Window {
 	return cx.OpenPanel(opts, content)
 }

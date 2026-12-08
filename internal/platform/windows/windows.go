@@ -418,11 +418,12 @@ type window struct {
 	// axFocusView and axFocusPart hold the canvas node targeted by ItemAccessibilityFocus or UIA SetFocus.
 	axFocusView driver.NodeID
 	axFocusPart int
-	// anchor is the tray icon a panel last showed under, blurTray the one whose click last showed it, 0 for none, and anchorBounds and placement where core.Window.ShowAt last placed it, placement WindowPlaceDefault for nowhere. noActivate keeps a panel from ever taking the focus.
+	// anchor is the tray icon a panel last showed under, blurTray the one whose click last showed it, 0 for none, and anchorBounds and placement where core.Window.ShowAt last placed it, placement WindowPlaceDefault for nowhere. panelFramed keeps an explicit frame set by PanelOptions.Frame or SetWindowFrame(Move: true). noActivate keeps a panel from ever taking the focus.
 	anchor       uint32
 	blurTray     uint32
 	anchorBounds driver.Bounds
 	placement    driver.WindowPlacement
+	panelFramed  bool
 	// level is where the window stacks among the others (setLevel). A panel
 	// starts at the floating level, above the ordinary windows, which it keeps
 	// when it shows or fronts; SetWindowLevel(WindowLevelNormal) moves it back
@@ -1190,10 +1191,22 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 	if child.transparent {
 		child.applyBare()
 	}
+	if cfg.Kind == driver.SurfacePanel && cfg.NoAnimation && dwmSetWindowAttribute.Find() == nil {
+		on := int32(1)
+		dwmSetWindowAttribute.Call(hwnd, dwmwaTransitionsForceDisabled, uintptr(unsafe.Pointer(&on)), 4)
+	}
 	if cfg.Kind == driver.SurfaceWindow {
 		child.placeNew(opts.Width, opts.Height, true)
 		if opts.Frame.Move {
 			child.placeAt(opts.Frame)
+		}
+	} else if cfg.Kind == driver.SurfacePanel && opts.Frame.Move && cfg.Dock.Edge == driver.WindowPlaceDefault {
+		if dpi, _, _ := getDpiForWindow.Call(hwnd); dpi != 0 {
+			child.scale = float64(dpi) / 96
+		}
+		child.setWindowFrame(opts.Frame)
+		if dpi, _, _ := getDpiForWindow.Call(hwnd); dpi != 0 {
+			child.scale = float64(dpi) / 96
 		}
 	} else {
 		// At its monitor's scale, as placeNew sizes a window.
@@ -2133,7 +2146,14 @@ func (w *window) presentFirst() {
 	}
 	w.visible = true
 	if w.kind == driver.SurfacePanel {
-		w.placePanel(w.anchor, w.anchorBounds, w.placement)
+		if w.anchor != 0 || w.placement != driver.WindowPlaceDefault {
+			w.panelFramed = false
+			w.placePanel(w.anchor, w.anchorBounds, w.placement)
+		} else if !w.panelFramed {
+			w.placePanel(w.anchor, w.anchorBounds, w.placement)
+		} else {
+			w.cancelPanelFrame()
+		}
 		w.orderFront()
 		return
 	}

@@ -776,6 +776,11 @@ func (w *window) setFrame(f driver.WindowFrame) {
 	}
 	gtkWindowSetDefaultSize(w.win, width, height)
 	if f.Move {
+		if w.kind == driver.SurfacePanel {
+			w.panelFramed = true
+			w.panelOrigin = driver.Point{X: f.X, Y: f.Y}
+			w.anchorBounds, w.panelSide = driver.Bounds{}, driver.WindowPlaceDefault
+		}
 		w.setFramePosition(driver.Point{X: f.X, Y: f.Y})
 	}
 }

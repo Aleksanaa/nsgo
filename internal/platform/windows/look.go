@@ -15,13 +15,14 @@ import (
 // A window off the taskbar is a tool window, which neither the taskbar nor Alt+Tab lists; a framed one then shows a tool window's smaller caption. The taskbar adds or deletes the button of a window that shows as the style changes (ITaskbarList).
 
 const (
-	dwmwaNCRenderingPolicy      = 2
-	dwmwaWindowCornerPreference = 33
-	dwmNCRPUseWindowStyle       = 0
-	dwmNCRPDisabled             = 1
-	dwmCornerDefault            = 0 // DWMWCP_DEFAULT
-	dwmCornerDoNotRound         = 1 // DWMWCP_DONOTROUND
-	dwmCornerRound              = 2 // DWMWCP_ROUND
+	dwmwaNCRenderingPolicy        = 2
+	dwmwaTransitionsForceDisabled = 3
+	dwmwaWindowCornerPreference   = 33
+	dwmNCRPUseWindowStyle         = 0
+	dwmNCRPDisabled               = 1
+	dwmCornerDefault              = 0 // DWMWCP_DEFAULT
+	dwmCornerDoNotRound           = 1 // DWMWCP_DONOTROUND
+	dwmCornerRound                = 2 // DWMWCP_ROUND
 
 	taskbarAddTab    = 4
 	taskbarDeleteTab = 5

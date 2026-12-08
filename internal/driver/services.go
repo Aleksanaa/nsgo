@@ -236,7 +236,8 @@ type SurfaceConfig struct {
 	// platform's default.
 	Width, Height Points
 	// Frame, when it moves, places a window instead of centering it,
-	// kept on a screen (WindowFrame.OnScreen).
+	// kept on a screen (WindowFrame.OnScreen), or places a panel at that
+	// exact screen rectangle without clamping into the visible frame.
 	Frame WindowFrame
 	// Hidden opens it without showing it, as panels open.
 	Hidden bool
@@ -251,6 +252,8 @@ type SurfaceConfig struct {
 	HideOnBlur bool
 	// NoActivate keeps a panel from ever taking the keyboard or activating the app, shown, focused or clicked.
 	NoActivate bool
+	// NoAnimation turns off the platform's show and hide transition for a panel (NSWindowAnimationBehaviorNone on macOS, DWMWA_TRANSITIONS_FORCEDISABLED on Windows).
+	NoAnimation bool
 	// Dock attaches a panel to a display's usable edge instead of an anchor rectangle.
 	Dock PanelDock
 	// PointerEvents is where a window or a panel takes the pointer (WindowSetPointerEvents).

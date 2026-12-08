@@ -366,8 +366,13 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 				if !w.placeDockedPanel() {
 					break
 				}
-			} else {
+			} else if w.anchor != 0 || w.placement != driver.WindowPlaceDefault {
+				w.panelFramed = false
 				w.placePanel(w.anchor, w.anchorBounds, w.placement)
+			} else if !w.panelFramed {
+				w.placePanel(w.anchor, w.anchorBounds, w.placement)
+			} else {
+				w.cancelPanelFrame()
 			}
 			// Placement can apply another batch through the native resize.
 			if !w.visible || w.destroying || w.hwnd == 0 {
@@ -400,8 +405,13 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 				if !w.placeDockedPanel() {
 					break
 				}
-			} else {
+			} else if w.anchor != 0 || w.placement != driver.WindowPlaceDefault {
+				w.panelFramed = false
 				w.placePanel(w.anchor, w.anchorBounds, w.placement)
+			} else if !w.panelFramed {
+				w.placePanel(w.anchor, w.anchorBounds, w.placement)
+			} else {
+				w.cancelPanelFrame()
 			}
 			if !w.visible || w.destroying || w.hwnd == 0 {
 				break
@@ -446,7 +456,10 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 		}
 	case driver.WindowSetAnchor:
 		if w.kind == driver.SurfacePanel {
-			w.anchorBounds, w.placement = c.AnchorBounds, c.Placement
+			w.anchor, w.anchorBounds, w.placement = 0, c.AnchorBounds, c.Placement
+			if c.Placement != driver.WindowPlaceDefault {
+				w.panelFramed = false
+			}
 			// Moving a panel that shows changes neither the z-order nor the focus.
 			if w.visible && w.placement != driver.WindowPlaceDefault {
 				w.cancelPanelFrame()

@@ -226,7 +226,10 @@ func (s *surface) command(c *driver.WindowCommand) {
 		if s.kind != driver.SurfacePanel {
 			break
 		}
-		s.anchorBounds, s.placement = c.AnchorBounds, c.Placement
+		s.anchor, s.anchorBounds, s.placement = 0, c.AnchorBounds, c.Placement
+		if c.Placement != driver.WindowPlaceDefault {
+			s.panelFramed = false
+		}
 		s.panelMotion.Stop()
 		// Moving a panel that shows leaves the key window as it is.
 		if c.Placement != driver.WindowPlaceDefault && objc.Send[bool](s.window, sel("isVisible")) {

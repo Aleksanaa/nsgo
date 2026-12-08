@@ -319,3 +319,147 @@ func TestPanelFrameRepicksStationaryNativeHover(t *testing.T) {
 		wantEvent(driver.EventMouseLeave)
 	})
 }
+
+func TestPanelExactFrameCoversDisplayOnFirstShow(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		transparent bool
+		noAnimation bool
+	}{
+		{"transparent-no-animation", true, true},
+		{"opaque-default-animation", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var wantFrame core.WindowFrame
+			var wantRect apple.CGRect
+			onMain(func() {
+				loadAppKit()
+				all := displays()
+				frames := screenFrames("frame")
+				if len(all) == 0 || len(frames) == 0 {
+					t.Skip("no native display")
+				}
+				d := all[0]
+				wantFrame = core.WindowFrame{
+					X:      d.Frame.Origin.X,
+					Y:      d.Frame.Origin.Y,
+					Move:   true,
+					Width:  d.Frame.Size.Width,
+					Height: d.Frame.Size.Height,
+				}
+				wantRect = frames[0]
+			})
+			assertExact := func(t *testing.T, label string, s *surface) {
+				t.Helper()
+				got := nativePanelFrame(s)
+				if math.Abs(got.Origin.X-wantRect.Origin.X) > 0.5 ||
+					math.Abs(got.Origin.Y-wantRect.Origin.Y) > 0.5 ||
+					math.Abs(got.Size.Width-wantRect.Size.Width) > 0.5 ||
+					math.Abs(got.Size.Height-wantRect.Size.Height) > 0.5 {
+					t.Fatalf("%s: native frame = %+v, want exact display frame %+v", label, got, wantRect)
+				}
+				reported := s.windowFrame()
+				if math.Abs(float64(reported.X-wantFrame.X)) > 0.5 ||
+					math.Abs(float64(reported.Y-wantFrame.Y)) > 0.5 ||
+					math.Abs(float64(reported.Width-wantFrame.Width)) > 0.5 ||
+					math.Abs(float64(reported.Height-wantFrame.Height)) > 0.5 {
+					t.Fatalf("%s: reported frame = %+v, want %+v", label, reported, wantFrame)
+				}
+			}
+
+			// 1. PanelOptions.Frame + NoAnimation: exact frame right after first Show, Hide+Show, and Focus.
+			withFramePanel(t, core.PanelOptions{
+				Frame:       wantFrame,
+				Transparent: tc.transparent,
+				NoAnimation: tc.noAnimation,
+			}, core.View{Style: core.Style{FlexGrow: 1}}, func(s *surface) {
+				wantAnim := 0
+				if tc.noAnimation {
+					wantAnim = animationBehaviorNone
+				}
+				if gotAnim := objc.Send[int](s.window, sel("animationBehavior")); gotAnim != wantAnim {
+					t.Fatalf("animationBehavior = %d, want %d", gotAnim, wantAnim)
+				}
+				assertExact(t, "before first show", s)
+
+				s.command(&driver.WindowCommand{Action: driver.WindowShow})
+				if !objc.Send[bool](s.window, sel("isVisible")) {
+					t.Fatal("panel did not become visible on first Show")
+				}
+				assertExact(t, "right after first Show", s)
+
+				s.command(&driver.WindowCommand{Action: driver.WindowHide})
+				s.command(&driver.WindowCommand{Action: driver.WindowShow})
+				assertExact(t, "after Hide and Show", s)
+
+				s.command(&driver.WindowCommand{Action: driver.WindowHide})
+				s.command(&driver.WindowCommand{Action: driver.WindowOrderFront})
+				assertExact(t, "after Focus (WindowOrderFront)", s)
+
+				// ShowAt overrides the exact frame back to anchored placement.
+				s.command(&driver.WindowCommand{
+					Action:       driver.WindowShow,
+					AnchorBounds: driver.Bounds{Origin: driver.Point{X: 100, Y: 100}, Size: driver.Size{Width: 40, Height: 20}},
+					Placement:    driver.WindowPlaceBottom,
+				})
+				if s.panelFramed {
+					t.Fatal("ShowAt did not clear exact-frame mode")
+				}
+			})
+
+			// 2. Minimal repro through core: SetWindowFrame(Move: true) then panel.Show() in one Post keeps display.Frame.
+			onMain(func() {
+				loadAppKit()
+				pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+				defer pool.Send(sel("drain"))
+				var panelWin *core.Window
+				var panelCx *core.Scope
+				ready := make(chan struct{}, 1)
+				owner := newSurface(Options{Width: 320, Height: 200}, false)
+				owner.engine = engine.Start(owner, core.AppRoot(func(cx *core.Scope) {
+					cx.SetShutdownMode(core.ShutdownOnExplicit)
+					panelWin = cx.OpenPanel(core.PanelOptions{
+						Width:       200,
+						Height:      120,
+						NoActivate:  true,
+						Transparent: tc.transparent,
+						NoAnimation: tc.noAnimation,
+					}, func(cx *core.Scope) core.Node {
+						panelCx = cx
+						return core.View{Style: core.Style{FlexGrow: 1}}
+					})
+					ready <- struct{}{}
+				}), engine.Options{Size: driver.Size{Width: 320, Height: 200}, Environment: owner.environment(), Windows: &engine.WindowOptions{Width: 320, Height: 200}})
+				defer owner.destroy()
+				<-ready
+				var panel *surface
+				defer func() {
+					if panel != nil {
+						panel.destroy()
+					}
+				}()
+				if !panelTestPump(func() bool {
+					for s := range surfaces {
+						if s.windowOwner == owner && s.kind == driver.SurfacePanel {
+							panel = s
+							return int(s.root) < len(s.views) && s.views[s.root] != nil && s.views[s.root].framed
+						}
+					}
+					return false
+				}, 3*time.Second) {
+					t.Fatal("the app's native panel did not lay out")
+				}
+				panelCx.Post(func() {
+					panelCx.SetWindowFrame(wantFrame)
+					panelWin.Show()
+				})
+				if !panelTestPump(func() bool {
+					return objc.Send[bool](panel.window, sel("isVisible"))
+				}, 3*time.Second) {
+					t.Fatal("panel did not become visible after core SetWindowFrame + Show")
+				}
+				assertExact(t, "after core SetWindowFrame before Show", panel)
+			})
+		})
+	}
+}

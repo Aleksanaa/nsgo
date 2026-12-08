@@ -88,6 +88,7 @@ desktop.RegisterHotKey(cx, "alt+space", lookup.Toggle)
 
 - `Transparent` 面板只显示你画的内容，所以只有卡片的圆角和阴影可见。`FitContent` 让面板适应内容尺寸。
 - `HideOnBlur` 在失去焦点时隐藏；`NoActivate` 让键盘焦点留在原处。
+- `Frame`（设置 `Move: true`）在 `Show`、`Focus` 或 `Toggle` 时按精确屏幕坐标放置面板，不裁剪到显示器的可见区域，适合需要覆盖整块屏幕（包括菜单栏和 Dock）的浮层；在 `Show` 之前调用带 `Move: true` 的 `desktop.SetWindowFrame` 同样会保留该精确区域。`NoAnimation` 关闭平台的显示和隐藏过渡动画（macOS 上为 `NSWindowAnimationBehaviorNone`，Windows 上禁用 DWM 过渡）。
 - 在 macOS 上，背景材质会让透明面板后面的桌面呈现磨砂效果：
 
 ```go

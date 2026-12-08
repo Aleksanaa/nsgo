@@ -19,20 +19,20 @@ const (
 // SurfaceConfig records a surface's opening options. ID identifies the
 // surface, and Main reports whether it is the app's main window.
 type SurfaceConfig struct {
-	ID                             uint32
-	Kind                           SurfaceKind
-	Title                          string
-	Width, Height                  core.Points
-	Frame                          core.WindowFrame
-	Hidden                         bool
-	Focusable, Passive, Accessible bool
-	Material                       core.WindowMaterial
-	Constraints                    core.WindowConstraints
-	HideOnBlur, NoActivate         bool
-	Dock                           core.PanelDock
-	PointerEvents                  core.WindowPointerEvents
-	Transparent, NoShadow          bool
-	SkipTaskbar                    bool
+	ID                                  uint32
+	Kind                                SurfaceKind
+	Title                               string
+	Width, Height                       core.Points
+	Frame                               core.WindowFrame
+	Hidden                              bool
+	Focusable, Passive, Accessible      bool
+	Material                            core.WindowMaterial
+	Constraints                         core.WindowConstraints
+	HideOnBlur, NoActivate, NoAnimation bool
+	Dock                                core.PanelDock
+	PointerEvents                       core.WindowPointerEvents
+	Transparent, NoShadow               bool
+	SkipTaskbar                         bool
 	// ExcludeFromCapture reports a window or a panel opened out of captures (core.WindowOptions.ExcludeFromCapture, core.PanelOptions.ExcludeFromCapture).
 	ExcludeFromCapture bool
 	// Maximized reports a window opened maximized (core.WindowOptions.Maximized).
@@ -60,7 +60,7 @@ func surfaceRecord(c *driver.SurfaceConfig) SurfaceConfig {
 		ID: c.ID, Kind: surfaceKinds[c.Kind], Title: c.Title,
 		Width: c.Width, Height: c.Height, Frame: c.Frame, Hidden: c.Hidden,
 		Focusable: c.Focusable, Passive: c.Passive, Accessible: c.Accessible,
-		Material: c.Material, Constraints: c.Constraints, HideOnBlur: c.HideOnBlur, NoActivate: c.NoActivate,
+		Material: c.Material, Constraints: c.Constraints, HideOnBlur: c.HideOnBlur, NoActivate: c.NoActivate, NoAnimation: c.NoAnimation,
 		Dock:          core.PanelDock{Edge: dockEdge(c.Dock.Edge), Display: c.Dock.Display, Margin: c.Dock.Margin},
 		PointerEvents: c.PointerEvents, Transparent: c.Transparent, NoShadow: c.NoShadow, SkipTaskbar: c.SkipTaskbar,
 		ExcludeFromCapture: c.ExcludeFromCapture, Maximized: c.Maximized, TitleBar: c.TitleBar, TitleBarHeight: c.TitleBarHeight, Tray: c.Tray, Scene: c.Scene, Workspaces: c.Workspaces, Main: c.Main,

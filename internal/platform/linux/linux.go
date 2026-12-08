@@ -169,6 +169,8 @@ type window struct {
 	unmanaged           bool
 	anchorBounds        driver.Bounds
 	panelSide           driver.WindowPlacement
+	panelFramed         bool
+	panelOrigin         driver.Point
 	// level is the level SetWindowLevel last asked for, which X11 asks the window manager for again as the window maps once levelWatched.
 	level        driver.WindowLevel
 	levelWatched bool
@@ -654,6 +656,10 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 	}
 	child.kind, child.hideOnBlur, child.noActivate, child.opts = cfg.Kind, cfg.HideOnBlur, cfg.NoActivate, opts
 	child.dock = cfg.Dock
+	if cfg.Kind == driver.SurfacePanel && cfg.Frame.Move && cfg.Dock.Edge == driver.WindowPlaceDefault {
+		child.panelFramed = true
+		child.panelOrigin = driver.Point{X: cfg.Frame.X, Y: cfg.Frame.Y}
+	}
 	child.trayID = cfg.Tray
 	// Applied as the window maps (windowMappedCallback).
 	child.workspaces = cfg.Workspaces
@@ -2175,6 +2181,9 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 	case driver.WindowSetAnchor:
 		if w.kind == driver.SurfacePanel {
 			w.anchorBounds, w.panelSide = c.AnchorBounds, c.Placement
+			if c.Placement != driver.WindowPlaceDefault {
+				w.panelFramed = false
+			}
 			if w.visible && w.panelSide != driver.WindowPlaceDefault && !w.placePanel() {
 				w.placementFailed()
 			}

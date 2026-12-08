@@ -74,6 +74,26 @@ func TestSurfaceConfigRecordsDockedPanel(t *testing.T) {
 	}
 }
 
+func TestSurfaceConfigRecordsExactFramePanel(t *testing.T) {
+	if Target() != "" {
+		t.Skip("checks the headless model")
+	}
+	frame := desktop.WindowFrame{X: 0, Y: 0, Move: true, Width: 1728, Height: 1117}
+	app := StartApp(t, func(cx *core.Scope) {
+		cx.SetMainView(func(*core.Scope) core.Node { return core.View{} })
+		desktop.OpenPanel(cx, desktop.PanelOptions{
+			Frame:       frame,
+			Transparent: true,
+			NoAnimation: true,
+		}, func(*core.Scope) core.Node { return core.View{} })
+	}, Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	config := app.Surface("index:1").Config()
+	if config.Kind != SurfacePanel || config.Frame != frame || config.Width != 1728 || config.Height != 1117 ||
+		!config.Transparent || !config.NoAnimation {
+		t.Fatalf("exact-frame panel opened as %+v", config)
+	}
+}
+
 func TestStatusBarRecordsResolvedSettings(t *testing.T) {
 	if Target() != "" {
 		t.Skip("checks the headless model")

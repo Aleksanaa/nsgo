@@ -1314,6 +1314,10 @@ func (w *window) setWindowFrame(f driver.WindowFrame) {
 	}
 	if panel {
 		w.panelFrameSerial++
+		if f.Move {
+			w.panelFramed = true
+			w.anchor, w.anchorBounds, w.placement = 0, driver.Bounds{}, driver.WindowPlaceDefault
+		}
 	}
 	serial := w.panelFrameSerial
 	if w.zoomed() || isIconicWindow(w.hwnd) {

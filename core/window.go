@@ -92,6 +92,8 @@ type PanelDock struct {
 type PanelOptions struct {
 	// Width and Height are the content's size in points, 360 by 420 when either is zero; with FitContent, its largest.
 	Width, Height Points
+	// Frame, when it moves, places the panel at that exact screen rectangle (as desktop.SetWindowFrame takes it) when Show, Focus or Toggle shows it, without clamping into a display's visible frame, so an overlay can cover a whole display, menu bar and Dock included. Positive Width and Height in Frame override Width and Height. Dock, ShowAt, MoveTo and tray clicks override it.
+	Frame WindowFrame
 	// FitContent sizes the panel to its content, as an overlay sizes, up to Width and Height: before it first shows, and again as the content grows or shrinks, keeping the edge it is placed by, the side of what ShowAt placed it beside, the top under a tray icon or elsewhere.
 	FitContent bool
 	// Transparent has the panel draw nothing of its own: no background, no system frame and no shadow, so only what the content draws shows, its own corners and BoxShadow inside the panel's bounds. On macOS, a view's backdrop blur with an IOS.BackdropMaterial frosts the desktop behind the panel within the view's corners. Env.WindowTransparent, read in the panel, reports whether the platform could; where it could not, as Linux without a compositor, the panel keeps its background.
@@ -101,6 +103,8 @@ type PanelOptions struct {
 	HideOnBlur bool
 	// NoActivate keeps the panel from ever taking the keyboard or activating the app, shown, focused or clicked, so the app the user types in keeps its focus and caret, as an input method's candidate window or an on-screen keyboard needs. Focus and Toggle then only bring it to the front, and HideOnBlur never hides it, as it never has the focus to lose. Linux supports this on X11 and on a Wayland panel with Dock and layer-shell; an ordinary Wayland toplevel may take focus as it shows.
 	NoActivate bool
+	// NoAnimation turns off the platform's show and hide transition for the panel (NSWindowAnimationBehaviorNone on macOS, DWM transitions disabled on Windows), so an overlay appears and disappears on the first frame without fading.
+	NoAnimation bool
 	// Dock keeps the panel at a screen edge through Show, Focus, Toggle and content resizing. A docked panel cannot use ShowAt or MoveTo. Wayland needs gtk4-layer-shell and a supporting compositor; an unavailable dock is reported to Window.OnPlacementError and stays hidden.
 	Dock PanelDock
 	// Material is the material behind the content (WindowMaterial).
@@ -211,13 +215,26 @@ func (cx *Scope) OpenPanel(opts PanelOptions, content func(cx *Scope) Node) *Win
 	if rt.windows == nil || cx.Disposed() {
 		return nil
 	}
+	docked := opts.Dock.Edge >= PlaceBottom && opts.Dock.Edge <= PlaceRight
+	if !docked && opts.Frame.Move {
+		if opts.Frame.Width > 0 {
+			opts.Width = opts.Frame.Width
+		}
+		if opts.Frame.Height > 0 {
+			opts.Height = opts.Frame.Height
+		}
+	}
 	if opts.Width <= 0 || opts.Height <= 0 {
 		opts.Width, opts.Height = 360, 420
 	}
-	cfg := driver.SurfaceConfig{Kind: driver.SurfacePanel, Width: opts.Width, Height: opts.Height, Hidden: true,
-		HideOnBlur: opts.HideOnBlur, NoActivate: opts.NoActivate, Material: opts.Material,
+	var frame WindowFrame
+	if !docked && opts.Frame.Move {
+		frame = WindowFrame{X: opts.Frame.X, Y: opts.Frame.Y, Move: true, Width: opts.Width, Height: opts.Height}
+	}
+	cfg := driver.SurfaceConfig{Kind: driver.SurfacePanel, Width: opts.Width, Height: opts.Height, Frame: frame, Hidden: true,
+		HideOnBlur: opts.HideOnBlur, NoActivate: opts.NoActivate, NoAnimation: opts.NoAnimation, Material: opts.Material,
 		PointerEvents: cx.windowPointer(opts.PointerEvents), Transparent: opts.Transparent, ExcludeFromCapture: opts.ExcludeFromCapture}
-	if opts.Dock.Edge >= PlaceBottom && opts.Dock.Edge <= PlaceRight {
+	if docked {
 		margin := opts.Dock.Margin
 		if math.IsNaN(float64(margin)) || math.IsInf(float64(margin), 0) {
 			margin = 0
@@ -393,7 +410,7 @@ func (w *Window) command(c driver.WindowCommand) {
 	t.changed = true
 }
 
-// Show shows the window: a window without taking the focus from another app; a panel where ShowAt or MoveTo last placed it, else at its platform's default spot, taking the keyboard, without activating the app where the platform can, unless PanelOptions.NoActivate keeps it from the keyboard.
+// Show shows the window: a window without taking the focus from another app; a panel where PanelOptions.Dock, ShowAt, MoveTo, PanelOptions.Frame or desktop.SetWindowFrame last placed it, else at its platform's default spot, taking the keyboard, without activating the app where the platform can, unless PanelOptions.NoActivate keeps it from the keyboard.
 func (w *Window) Show() {
 	if w == nil || w.closed {
 		return

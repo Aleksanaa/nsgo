@@ -153,6 +153,9 @@ func (w *window) showPanel(at driver.Bounds, side driver.WindowPlacement) {
 		return
 	}
 	w.anchorBounds, w.panelSide = at, side
+	if side != driver.WindowPlaceDefault {
+		w.panelFramed = false
+	}
 	w.applyFit()
 	if (w.unmanaged || side != driver.WindowPlaceDefault && w.noActivate) && !w.placePanel() {
 		w.placementFailed()
@@ -165,38 +168,46 @@ func (w *window) showPanel(at driver.Bounds, side driver.WindowPlacement) {
 	}
 	gtkWindowPresent(w.win)
 	// A window manager places a window it manages as it maps, so this one moves once it shows.
-	if side != driver.WindowPlaceDefault && !w.placePanel() {
-		w.placementFailed()
+	if side != driver.WindowPlaceDefault {
+		if !w.placePanel() {
+			w.placementFailed()
+		}
+	} else if w.panelFramed {
+		w.placePanel()
 	}
 }
 
-// placePanel moves the panel's X window beside w.anchorBounds on w.panelSide's side, inside the visible frame of the display that holds the rectangle's center, else to the upper middle of the primary display; false where GDK does not draw on X11.
+// placePanel moves the panel's X window beside w.anchorBounds on w.panelSide's side, inside the visible frame of the display that holds the rectangle's center, else to w.panelOrigin when placed by PanelOptions.Frame or SetWindowFrame, else to the upper middle of the primary display; false where GDK does not draw on X11.
 func (w *window) placePanel() bool {
 	display, xid, ok := w.x11Window()
 	if !ok {
 		return false
 	}
-	all := displays()
-	if len(all) == 0 {
-		return false
-	}
-	width, height := w.panelSize()
-	size := driver.Size{Width: driver.Points(width), Height: driver.Points(height)}
 	var p driver.Point
-	if w.panelSide == driver.WindowPlaceDefault {
-		f := all[0].Frame
-		p = driver.Point{X: f.Origin.X + (f.Size.Width-size.Width)/2, Y: f.Origin.Y + f.Size.Height/3 - size.Height/2}
+	if w.panelSide == driver.WindowPlaceDefault && w.panelFramed {
+		p = w.panelOrigin
 	} else {
-		at := w.anchorBounds
-		center := driver.Point{X: at.Origin.X + at.Size.Width/2, Y: at.Origin.Y + at.Size.Height/2}
-		area := all[0].VisibleFrame
-		for _, d := range all {
-			if d.Frame.Contains(center) {
-				area = d.VisibleFrame
-				break
-			}
+		all := displays()
+		if len(all) == 0 {
+			return false
 		}
-		p, _ = driver.PlaceWindow(at, size, area, w.panelSide)
+		width, height := w.panelSize()
+		size := driver.Size{Width: driver.Points(width), Height: driver.Points(height)}
+		if w.panelSide == driver.WindowPlaceDefault {
+			f := all[0].Frame
+			p = driver.Point{X: f.Origin.X + (f.Size.Width-size.Width)/2, Y: f.Origin.Y + f.Size.Height/3 - size.Height/2}
+		} else {
+			at := w.anchorBounds
+			center := driver.Point{X: at.Origin.X + at.Size.Width/2, Y: at.Origin.Y + at.Size.Height/2}
+			area := all[0].VisibleFrame
+			for _, d := range all {
+				if d.Frame.Contains(center) {
+					area = d.VisibleFrame
+					break
+				}
+			}
+			p, _ = driver.PlaceWindow(at, size, area, w.panelSide)
+		}
 	}
 	// GDK's displays and sizes are in its logical pixels, X's in the device pixels of GDK's whole scale.
 	// A fitted panel moves and resizes in one XConfigureWindow request so a window manager cannot reply with a ConfigureNotify at the old size before GTK's frame clock applies gtk_window_set_default_size.
